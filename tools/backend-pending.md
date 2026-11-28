@@ -1,5 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026 19:57Z: lobby csprogs = + P1908 (Maps switches, ink-centred kit labels) LIVE (worldofsurf-4f)
+All 12 lobbies: csprogs cd1ae20d over b14b5f87; qwprogs 638934dd unchanged (P1908 is client/menu only). Built from
+deploy/p1906-lobby (6fc82e4e, rebuilt the live pair exactly) + the src of 88b712fb applied with `git apply --3way` (m_goldsrc.qc
+differs from main on the 0.1.73 base), release 0.1.73's fteqcc; 0 warnings, qcframes clean. Set kept as local branch
+deploy/p1908-lobby (5e340e2b). Backups *.pre1908-20261128T195620Z; data tar
+/srv/nvme/agent-work/uikit-20261129-4f/data-pre1908-20261128T195620Z.tar (217 files); codes.txt 197 (csprogs appended).
+0 players; notices sent; restarts 19:56:56-57:16Z; every server<N>.log since its last progs load: 0
+SIGSEGV/Host_Error/PR_ExecuteProgram/runaway; 12 active. Script FTESurf-worktrees/uikit-20261129-4f/tools/deploy1908.sh.
+Next lobby build: start from deploy/p1908-lobby.
+
 ## 28 Nov 2026 19:26Z: lobby csprogs = + P1906 (tabs and keycaps on the kit) LIVE (worldofsurf-4f)
 All 12 lobbies: csprogs b14b5f87 over e629ad35; qwprogs 638934dd unchanged (P1906 is client/menu only). Built from
 worldofsurf-62's set (WOS branch deploy/p1875-lobby 7ba59d36, which rebuilt the live 638934dd / e629ad35 exactly) + the src of
