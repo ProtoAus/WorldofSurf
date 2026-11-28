@@ -7151,17 +7151,17 @@ below is the collection side and the rules that still only note.
   through a view-only completion without inventing readiness for a previously
   completed or historically unknown recording source. Late matching recordings now run nonce/angle joins
   without HID, history resets or key recounts; all co-ready sources get turns.
-  Patch 1873 re-reads a checked source alone, toward FAULT only, once its
-  stat (with ctime) and sha256 change and it has settled; a replaced .rec is
-  judged only while it claims the receipt's positive signed finish, because
-  the lobby rewrites it on a later finish of the same runid. A replaced .rec
-  of an unkept/abandoned run is never judged; a later finish at exactly the
-  signed tick count cannot be told apart and would be (no digest covers the
-  .rec). Receipts last read before P1873 stored no print and are not
-  watched; unknown historical readiness still needs an explicit full reread.
-  Header-only recording hints are bounded to 64 lines (4095 characters
-  each); unusual longer headers require explicit full rereads. Discovery
-  cost at fleet scale is not yet calibrated.
+  Patch 1873 inspects a checked source again once its stat (with ctime) and
+  sha256 change and it has settled, but NEVER changes the receipt row: the
+  lobby rewrites the .rec on a later finish of the same runid (equal ticks
+  do not prove the same finish) and the collector never replaces a .view or
+  .hid, so the outcome is a host-integrity note (sweepmeta
+  replaced:<runid>|<source>, shown on the admin run page). Receipts last
+  read before P1873 stored no print and are not watched; unknown historical
+  readiness still needs an explicit full reread. Header-only recording hints
+  are bounded to 64 lines (4095 characters each); unusual longer headers
+  require explicit full rereads. Discovery cost at fleet scale is not yet
+  calibrated.
   The no-mouse BLIND rule asks only
   whether any count exists: one 1-count frame turns a console-driven run OK again.
 

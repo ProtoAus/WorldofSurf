@@ -446,6 +446,26 @@ def rec_startlag(path):
     return (int(m.group(1)), float(m.group(2)), float(m.group(3))) if m else None
 
 
+def replaced_notes(conn, runid):
+    """P1873: sweep.py's host-integrity notes for an evidence file replaced after its receipt was
+    read (sweepmeta replaced:<runid>|<source>, JSON, latest per source).  Display only: a
+    replacement never changes the receipt row.  Missing table or a malformed note: left out."""
+    try:
+        rows = conn.execute("SELECT k, v FROM sweepmeta WHERE k >= ? AND k < ? ORDER BY k LIMIT 3",
+                            ("replaced:%s|" % runid, "replaced:%s}" % runid)).fetchall()
+    except sqlite3.Error:
+        return []
+    notes = []
+    for _k, v in rows:
+        try:
+            note = json.loads(v) if isinstance(v, str) and len(v) <= 4096 else None
+        except ValueError:
+            note = None
+        if isinstance(note, dict):
+            notes.append({f: str(note.get(f) or "")[:300] for f in ("source", "file", "at", "outcome")})
+    return notes
+
+
 def receipt_for(conn, rid, runid, *, own_association_budget=False):
     """The run's receipt verdict and what else its key has signed, or None.
 
@@ -493,6 +513,7 @@ def receipt_for(conn, rid, runid, *, own_association_budget=False):
         if rp is not None and rp[1] == 0 and rp[2] == "run" and rp[0] != out["ticks"]:
             out["other_finish"] = out["ticks"]
     out["identity_bound"] = bool(out.pop("identity", ""))
+    out["replaced"] = replaced_notes(conn, runid)
     out.setdefault("angles_reason", "")
     out["journal_metrics"] = receipt_metrics(out.get("journal_metrics", ""))
     # An unmigrated row is "this sweep never asked", which is NOT the same fact

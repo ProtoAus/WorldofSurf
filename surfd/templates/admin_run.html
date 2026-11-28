@@ -478,6 +478,13 @@ function renderRun(j) {
     key.title = c.pub;
     put("key", key);
     if (c.reason) put("reason", el("span", "reason", c.reason));
+    // P1873: a host-integrity note, not a finding about the run; the row above is unchanged.
+    if (c.replaced && c.replaced.length) {
+      const box = el("div");
+      for (const n of c.replaced)
+        box.append(el("div", "reason", n.source + " (" + n.file + ") at " + n.at + ": " + n.outcome));
+      put("Evidence file replaced after it was checked (server-side)", box);
+    }
     put("read", el("span", "nowrap", fmtDate(c.at)));
     const associations = renderReceiptAssociations(c, put);
     const {shared, manykeys} = associations;

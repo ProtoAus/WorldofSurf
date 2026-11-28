@@ -468,11 +468,21 @@ class ReceiptIdentityChanged(Exception):
 
 
 class ReplacementNotJudged(Exception):
-    """P1873: a replaced .rec that does not claim the receipt's signed finish is a later run's."""
+    """P1873: a replaced .rec that does not claim the receipt's signed finish; says why."""
 
 
-# P1873: failed reads of one replaced source before its change is accepted unjudged (an hour of passes).
+# P1873: failed inspections of one replaced source before it is given up on (an hour of passes).
 REPLACE_TRIES = 12
+
+
+def replaced_outcome(got, kind):
+    """P1873: what today's reader says about a replaced source, for the host-integrity note only."""
+    if kind in (got[17] if len(got) > 17 else ()):
+        return "differs from the signed digest"
+    for state, why in ((got[0], got[4]), (got[3], got[13]), (got[6] if kind == "hid" else "", got[7])):
+        if state == "FAULT":
+            return ("reader would FAULT: " + why)[:300]
+    return "reader would pass"
 
 
 def stat_print(st):
@@ -535,18 +545,25 @@ def _rec_head_runid(path):
     return None
 
 
-def _claims_signed_finish(rcptcheck, r):
-    """P1873: the joined .rec finishes at the positive ticks the receipt signs.  The lobby rewrites
-    data/evidence/<map>/<runid>.rec on a later finish of the same runid (sv_timer.qc fremove+frename,
-    Patch 426 keeps the runid), so a replacement claiming any other finish is a later run."""
+def _unclaimed_finish(rcptcheck, r):
+    """P1873: None when the joined .rec finishes at the positive ticks the receipt signs, else why
+    not.  The lobby rewrites data/evidence/<map>/<runid>.rec on a later finish of the same runid
+    (sv_timer.qc fremove+frename; Patch 426 keeps the runid), and equal ticks still do not prove
+    the same finish, so even a claiming one is only described, never stored as a verdict."""
     value = rcptcheck.signed_get(r, "ticks") or ""
-    if not r.recpath or not re.fullmatch(r"[0-9]{1,11}", value) or int(value) <= 0:
-        return False
+    if not r.recpath:
+        return "no recording of this run here, not judged"
+    if not re.fullmatch(r"[0-9]{1,11}", value) or int(value) <= 0:
+        return "the receipt signs no finish, not judged"
     try:
         rec = rcptcheck.recording_report(r)
     except Exception:
-        return False
-    return bool(rec.ok) and rec.finish_ticks == int(value)
+        rec = None
+    if rec is None or not rec.ok or rec.finish_ticks is None:
+        return "no readable finish, not judged"
+    if rec.finish_ticks != int(value):
+        return "later finish (%d ticks), not judged" % rec.finish_ticks
+    return None
 
 
 def _checked_sources(r, base, kinds, before):
@@ -582,7 +599,7 @@ def _parse_print(k):
 
 def keep_prints(conn, rel, sources):
     """Store what a completed read checked (scheduling only): per source, the sha256 of the bytes
-    judged and stat_print, 0 = re-read, -n = n failed re-reads of a change.  One rec per receipt:
+    judged and stat_print, 0 = look again, -n = n failed inspections of a change.  One rec per receipt:
     the one joined.  A map directory named with '|' is not watched (the key would not parse)."""
     if "|" in rel:
         return
@@ -712,7 +729,8 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
     separately: a pruned REC cannot move the historical receipt verdict.
     -> (verdict, pub, map, angles, reason, sig, journal, journal_reason, owed,
         partial, identity, view_missing, rec_missing, angles_reason, journal_metrics, ticks,
-        sources), or None. `sources` is _checked_sources() for this mode. view_only checks the view and
+        sources, digest_bad), or None. `sources` is _checked_sources() for this mode; `digest_bad`
+    the sibling kinds whose bytes are not the signed ones. view_only checks the view and
     recording/angles without observing HID. `view_missing` is a captured absence,
     not a later stat. `sig` is 1 when the signature verified, which a FAULT for any other
     reason can still have; `owed` is 1 when the journal is ABSENT and the
@@ -758,8 +776,9 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
             rcptcheck.join_rec(aux)
             if aux.ioerror:
                 return None
-            if not _claims_signed_finish(rcptcheck, aux):
-                raise ReplacementNotJudged("the recording does not claim the signed finish")
+            why = _unclaimed_finish(rcptcheck, aux)
+            if why:
+                raise ReplacementNotJudged(why)
             r = aux
         else:
             rcptcheck.join_rec(r)
@@ -785,7 +804,7 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
                 "", "", 0, deferred, identity,
                 r.file_bytes.get(os.path.splitext(path)[0] + ".view", False) is None, not r.recpath,
                 r.angles_detail[:1000], "", signed_ticks(rcptcheck, r),
-                _checked_sources(r, base, kinds, before))
+                _checked_sources(r, base, kinds, before), sorted(r.digest_bad))
     if not journal_only:
         rcptcheck.join_rec(r)
         rcptcheck.join_ticks(r)
@@ -805,7 +824,7 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
         return ("FAULT", r.head.get("pub", ""), r.head.get("map", ""),
                 "BLIND", observed[0][:300], 1 if r.ok is True else 0,
                 journal, detail[:300], 0, True, identity, False, False,
-                "angle check deferred after signed sibling I/O; no angle measurement", "", signed_ticks(rcptcheck, r), {})
+                "angle check deferred after signed sibling I/O; no angle measurement", "", signed_ticks(rcptcheck, r), {}, [])
     if not journal_only:
         rcptcheck.join_angles(r, {})
     refused = not journal_only and _join_view_refused(r, path)
@@ -844,7 +863,7 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
             not journal_only and not r.recpath, r.angles_detail[:1000],
             json.dumps(r.journal_metrics, sort_keys=True, separators=(",", ":"), allow_nan=False)
             if r.journal_metrics is not None else "", signed_ticks(rcptcheck, r),
-            _checked_sources(r, base, kinds, before))
+            _checked_sources(r, base, kinds, before), sorted(r.digest_bad))
 
 
 def signed_ticks(rcptcheck, r):
@@ -951,9 +970,9 @@ def receipt_step(conn, limit=200, now=None):
         # read captures a missing view in scheduling metadata. Unknown historical
         # readiness is not inferred from today's files. --reread-receipts remains
         # the explicit full-read/threshold decision, never an identity waiver.
-        # P1873: a source a completed read checked is re-read alone once its
-        # stat and bytes change, toward FAULT only; a .rec only while it claims
-        # the signed finish. Reads before P1873 stored no print: not watched.
+        # P1873: a source a completed read checked is inspected again once its
+        # stat and bytes change. The outcome is a host-integrity note, never a
+        # receipt change. Reads before P1873 stored no print: not watched.
         rows = {r[0]: tuple(r[1:]) for r in
                 conn.execute("SELECT runid, stale, journal, identity, pub, signed_at, map FROM receipts")}
         baselines = {r[0][len("receipt_baseline:"):] for r in conn.execute(
@@ -1030,8 +1049,57 @@ def receipt_step(conn, limit=200, now=None):
                     set_print(f, src, entry[1], -tries)
                 else:
                     set_print(f, src, entry[1], stat_print(st))
-                    print("sweep: %s: replaced %s unread after %d tries; accepted unjudged"
+                    print("sweep: %s: replaced %s unread after %d tries; given up"
                           % (runid, os.path.splitext(srcpath(f, src))[1], tries), file=sys.stderr)
+
+        def replacement_turn(f, runid, src):
+            # P1873: inspect one replaced source. NEVER writes `receipts`: a later
+            # finish can rewrite the .rec honestly (Patch 426 keeps the runid) and
+            # the collector never replaces a .view/.hid, so this is host integrity,
+            # kept as the latest note per source for admin. -> 1 when deferred.
+            entry = prints[prel(f)][src]
+            judged, before = entry[1], entry[2]
+            kind = src.split(":")[0]
+            nkey = "replaced:%s|%s" % (runid, kind)
+            hashed = _hash_print(srcpath(f, src))
+            if hashed is None or hashed[2] > cutoff:
+                replace_failed(f, src, runid)
+                return 1
+            if hashed[0] == judged:     # restore, copy, touch, KEEP link: no new note
+                outcome = "same bytes"
+                if not conn.execute("SELECT 1 FROM sweepmeta WHERE k = ?", (nkey,)).fetchone():
+                    with conn:
+                        set_print(f, src, judged, hashed[1])
+                    return 0
+            else:
+                prior = rows[runid]
+                try:
+                    got = read_receipt(f, journal_only=kind == "hid", view_only=kind == "view",
+                                       rec_only=kind == "rec", defer_view=True, replaced=src,
+                                       expected_identity=prior[2], expected_pub=prior[3])
+                except ReceiptIdentityChanged as exc:
+                    print("%s: %s" % (os.path.basename(f), exc), file=sys.stderr)
+                    replace_failed(f, src, runid)
+                    return 1
+                except ReplacementNotJudged as exc:
+                    outcome = str(exc)
+                else:
+                    if (got is None or got[9]
+                            or any(v[2] == 0 or v[3] > cutoff for v in got[16].values())):
+                        replace_failed(f, src, runid)   # unread, deferred, torn or unsettled
+                        return 1
+                    outcome = replaced_outcome(got, kind)
+            note = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "source": kind,
+                    "file": os.path.basename(srcpath(f, src))[:200], "outcome": outcome,
+                    "old": {"sha256": judged, "print": before if before > 0 else None},
+                    "new": {"sha256": hashed[0], "print": hashed[1]}}
+            with conn:
+                set_print(f, src, judged, hashed[1])
+                conn.execute("INSERT OR REPLACE INTO sweepmeta (k, v) VALUES (?, ?)",
+                             (nkey, json.dumps(note, sort_keys=True, separators=(",", ":"))))
+            print("sweep: %s: %s replaced after it was checked (server-side): %s"
+                  % (runid, os.path.splitext(srcpath(f, src))[1], outcome), file=sys.stderr)
+            return 0
 
         def rec_due(f):
             if rkey(f) not in rec_wait:
@@ -1143,6 +1211,10 @@ def receipt_step(conn, limit=200, now=None):
                     queued[key] = sequence
                     conn.execute("INSERT INTO sweepmeta (k, v) VALUES (?, ?)", (key, sequence))
         todo.sort(key=lambda item: (item[1] in watched, queued[qkey(item[1])]))
+        # Behind other work, but at least one a pass: failing work ahead cannot starve them.
+        first = next((i for i, item in enumerate(todo) if item[1] in watched), None)
+        if first is not None and 0 < limit <= first:
+            todo.insert(limit - 1, todo.pop(first))
         unread = {f: m for m, f in fresh if m is not None and m <= cutoff}
         n = bad = jfault = attempts = 0
         for mtime, path, is_fresh in todo:
@@ -1210,17 +1282,8 @@ def receipt_step(conn, limit=200, now=None):
                 retry += 1
                 continue
             if replacing:
-                # Hash under the attempt limit: the same bytes as judged (a
-                # restore, copy, touch or KEEP link) refresh the print unjudged.
-                hashed = _hash_print(srcpath(path, replacing))
-                if hashed is None or hashed[2] > cutoff:
-                    replace_failed(path, replacing, runid)
-                    retry += 1
-                    continue
-                if hashed[0] == prints[prel(path)][replacing][1]:
-                    with conn:
-                        set_print(path, replacing, hashed[0], hashed[1])
-                    continue
+                retry += replacement_turn(path, runid, replacing)
+                continue
             prior = rows.get(runid)
             partial_key = "receipt_partial:" + os.path.relpath(path, surfd.EVIDENCE_DIR)
             partial_state = conn.execute("SELECT v FROM sweepmeta WHERE k = ?",
@@ -1232,27 +1295,17 @@ def receipt_step(conn, limit=200, now=None):
             try:
                 got = read_receipt(path, journal_only=journal_only, view_only=view_only,
                                    rec_only=rec_only,
-                                   defer_view=(vkey(path) in view_wait or rkey(path) in rec_wait
-                                               or replacing == "hid"),   # that one file only
+                                   defer_view=vkey(path) in view_wait or rkey(path) in rec_wait,
                                    expected_identity=prior[2] if prior else None,
                                    expected_pub=prior[3] if prior else None,
-                                   server_allow=allow[:3], accounts=conn, replaced=replacing)
+                                   server_allow=allow[:3], accounts=conn)
             except ReceiptIdentityChanged as exc:
                 print("%s: %s" % (os.path.basename(path), exc), file=sys.stderr)
-                if replacing:
-                    replace_failed(path, replacing, runid)
                 retry += 1
-                continue
-            except ReplacementNotJudged as exc:
-                with conn:
-                    set_print(path, replacing, hashed[0], hashed[1])
-                print("sweep: %s: replaced .rec not judged: %s" % (runid, exc), file=sys.stderr)
                 continue
             # A failed read or a file gone since listing measured no evidence.
             # Leave it retryable, and never claim coverage past an unread run.
             if got is None or not os.path.exists(path):
-                if replacing:
-                    replace_failed(path, replacing, runid)
                 retry += 1
                 continue
             verdict, pub, mapname, angles, reason, sig, journal, jreason, owed = got[:9]
@@ -1262,21 +1315,6 @@ def receipt_step(conn, limit=200, now=None):
             rticks = got[15] if len(got) > 15 else -2
             sources = got[16] if len(got) > 16 else {}
             signed_at = prior[4] if prior else max(1, int(mtime))
-            if replacing:
-                if any(v[2] == 0 or v[3] > cutoff for v in sources.values()):
-                    replace_failed(path, replacing, runid)   # torn or unsettled: judges nothing
-                    retry += 1
-                    continue
-                if partial:
-                    replace_failed(path, replacing, runid)   # measured faults land; the rest retries
-                ext = os.path.splitext(srcpath(path, replacing))[1]
-                mark = "replaced %s read %s: " % (ext, time.strftime("%Y-%m-%d %H:%MZ", time.gmtime(t0)))
-                old = conn.execute("SELECT verdict FROM receipts WHERE runid = ?", (runid,)).fetchone()
-                if verdict == "FAULT":
-                    print("sweep: %s: %s FAULT%s: %s" % (runid, mark.rstrip(": "),
-                          " (row already FAULT, kept)" if old and old[0] == "FAULT" else "", reason[:200]),
-                          file=sys.stderr)
-                reason, areason, jreason = (mark + reason)[:300], (mark + areason)[:1000], (mark + jreason)[:300]
             if view_only or rec_only:
                 old = conn.execute("SELECT verdict FROM receipts WHERE runid = ?", (runid,)).fetchone()
                 fault = verdict == "FAULT" and old is not None and old[0] != "FAULT"
@@ -1286,15 +1324,12 @@ def receipt_step(conn, limit=200, now=None):
                                      " WHERE runid = ?", (reason, runid))
                     # Earlier angle faults are historical evidence; absence or a
                     # later clean/BLIND pair cannot clear them. No journal update.
-                    # A replaced source can only add a FAULT.
-                    if angles and (not replacing or angles == "FAULT"):
+                    if angles:
                         conn.execute("UPDATE receipts SET angles = ?, angles_reason = ?"
                                      " WHERE runid = ? AND angles != 'FAULT'", (angles, areason, runid))
                     if not partial:
                         conn.execute("DELETE FROM sweepmeta WHERE k = ?", (qkey(path),))
                         keep_prints(conn, prel(path), sources)
-                    if not partial and not replacing:
-                        # A replacement read leaves arrival readiness for its own turn.
                         if view_only or (rec_only and not got[11]):
                             conn.execute("DELETE FROM sweepmeta WHERE k = ?", (vkey(path),))
                         if got[12]:
@@ -1345,12 +1380,8 @@ def receipt_step(conn, limit=200, now=None):
                     if fault:
                         conn.execute("UPDATE receipts SET verdict = 'FAULT', reason = ?"
                                      " WHERE runid = ?", (reason, runid))
-                    if not replacing:
-                        conn.execute("UPDATE receipts SET journal = ?, journal_reason = ?, journal_metrics = ?"
-                                     " WHERE runid = ?", (journal, jreason, jmetrics, runid))
-                    elif journal == "FAULT":   # a replaced journal can only add a FAULT
-                        conn.execute("UPDATE receipts SET journal = ?, journal_reason = ?, journal_metrics = ?"
-                                     " WHERE runid = ? AND journal != 'FAULT'", (journal, jreason, jmetrics, runid))
+                    conn.execute("UPDATE receipts SET journal = ?, journal_reason = ?, journal_metrics = ?"
+                                 " WHERE runid = ?", (journal, jreason, jmetrics, runid))
                     conn.execute("DELETE FROM sweepmeta WHERE k = ?", (qkey(path),))
                     keep_prints(conn, prel(path), sources)
                 n += 1
