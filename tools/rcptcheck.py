@@ -133,6 +133,8 @@ class Receipt(object):
         # that gets reworded.
         self.angles = ""
         self.angles_detail = ""
+        self.angle_anchor = None        # P1872: the journal anchor's own word ("held", "fault", ...), when judged
+        self.angle_anchor_fault = None  # ...and, when it faulted, its fault line whatever came first
         # The journal's CONTENT verdict, and the same rule about wording: a
         # caller must not have to match on prose.  "" = not checked, ABSENT =
         # no journal beside this receipt, OK, FAULT, or BLIND = no fault, but
@@ -757,6 +759,12 @@ def join_angles(r, want):
     # tight rule never judged -- which is most of them -- came back a confident
     # OK.  reccheck now says which rule decided, in one word.
     r.angles = "FAULT" if bad else ("BLIND" if blind else "OK")
+    r.angle_anchor = v.info.get("angle_anchor")
+    own = [m for m in bad if "its input journal never recorded" in m]
+    if own:
+        r.angle_anchor_fault = ("the signature is over this .view, the .view hashes to the digest that was signed, "
+                                "AND the .view shows angles its signed input journal never recorded: %s"
+                                % own[0].split(": ", 1)[-1])
     if bad:
         # SAID IN FULL, because the three facts TOGETHER are the finding and any
         # one of them alone reads as something milder.

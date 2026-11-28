@@ -1,5 +1,17 @@
 # BACKLOG.md
 
+## P1872 journal anchor -- what it leaves (29 Nov, worldofsurf-62; root FTESurf-private/worktrees/acland-20261128-62)
+- OPEN, for a follow-up recorder patch: the run's opening is not judged. The anchor holds moves to the journal from
+  the journal's first `f`; moves the run makes before BOTH the .view and the journal have opened are an allowance
+  bounded only by ANCHOR_LEAD (64 numbered moves; live max 48), and their sent angles are checked by nothing. The
+  client decides when both files open, so that bound is a constant, not a measurement. It cannot be closed in the
+  readers: live 29 Nov, 132 of 145 judged receipts have 1-45 such moves (both files open late on an honest client),
+  so "never clear a run with any" would leave 91% of honest runs BLIND. Fix in the recorder, either: the engine
+  opens the journal and the .view before the run timer starts, so an honest run has none and any reads BLIND; or
+  the .rec carries a server-measured round trip at the start, so the allowance is sized per run instead of 64.
+  Falsifier for the fix: a receipt whose first .view frame and first journal `f` both come after the run's first
+  numbered move reads BLIND (today: OK when that gap is <= 64 and nothing else is off).
+
 ## P1897 bug-report credit limits (29 Nov, worldofsurf-4f)
 - cl_report.qc Report_Credit names the stored id once; it is lost if the CSQC VM restarts (map change, disconnect)
   before reportd answers or the lobby replies, and an older lobby ignores the event. Falsify: send an F3 report and

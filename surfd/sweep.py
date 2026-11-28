@@ -942,17 +942,18 @@ def late_journal_angles(r, rcptcheck):
         rcptcheck.join_rec(auxiliary)
         if auxiliary.ioerror or not auxiliary.recpath or rcptcheck._end_ticks(auxiliary.recdata) != ticks:
             return
-        before = len(auxiliary.faults)
         rcptcheck.join_angles(auxiliary, {})
         if auxiliary.ioerror or not auxiliary.angles:
             return
     except Exception:
         return
-    own = [f for f in auxiliary.faults[before:] if "its signed input journal never recorded" in f]
+    # The anchor's word as a key, not the combined fault line (which names it only when its fault comes first).
+    own = getattr(auxiliary, "angle_anchor_fault", None) \
+        if getattr(auxiliary, "angle_anchor", None) == "fault" else None
     r.angles = "FAULT" if own else "OK" if auxiliary.angles == "OK" else "BLIND"
     r.angles_detail = auxiliary.angles_detail
-    for fault in own:
-        r.fault(fault)
+    if own:
+        r.fault(own)
 
 
 def receipt_rec_runids(mapname):

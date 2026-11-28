@@ -4946,16 +4946,17 @@ def journal_anchor(r, frames, anchor, cmd):
         if spent > budget:
             break
     # A move with no frame of its own (P1860 lets up to 5% through): its sent angle is P136's resample of the views
-    # around its command, so it must lie on the path between two recorded angles of commands c-2..c+1.  One the
-    # journal cannot judge (a window too wide, or dropped from a running view before the journal opened) is
-    # unexplained; only moves before both files opened are the opening.
+    # around its command, so it must lie on the path between two recorded angles of commands c-2..c+1 -- a window
+    # that reaches the journal's first records from its first `f` on.  One the journal cannot judge (a window too
+    # wide, or dropped from a running view before the journal opened) is unexplained; only moves before both files
+    # opened are the opening.
     unframed = 0
     for c, pt, y in cmd["unframed"]:
         if spent > budget:
             break
         if c > top:
             continue
-        if c < first:
+        if c < anchor.first:
             unframed += c >= lo
             continue
         a, b = _anchor_window(anchor, c - 2, c + 1)
@@ -4969,8 +4970,8 @@ def journal_anchor(r, frames, anchor, cmd):
     run = cmd["run"]
     spanned = sum(1 for c in run if first <= c <= top)
     lead = sum(1 for c in run if c < first)
-    early = sum(1 for c, _p, _y in cmd["unframed"] if c < first)
-    preview = sum(1 for c, _p, _y in cmd["unframed"] if c < min(first, lo))
+    early = sum(1 for c, _p, _y in cmd["unframed"] if c < anchor.first)
+    preview = sum(1 for c, _p, _y in cmd["unframed"] if c < min(anchor.first, lo))
     cover = 100.0 * judged / len(frames)
     worst = max(bad.items(), key=lambda kv: kv[1]) if bad else None
     r.info["angle_journal"] = ("%d of %d frames held to the input journal, which spans %d of %d numbered moves: %d of "

@@ -3125,6 +3125,37 @@ def case_journal_anchor_budget():
               % (moves, want, calls[0], r.info.get("angle_anchor")))
 
 
+def case_journal_anchor_opening():
+    """P1872 round 4: a move with no frame of its own is judged from the journal's first `f` (its c-2..c+1 window
+    reaches the first records); only moves from the sidecar's first frame up to that `f` are drops, and moves before
+    both files opened are the opening."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reccheck_opening", RECCHECK)
+    rcm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rcm)
+    import hidcheck
+    a = hidcheck.ViewAnchor()
+    for c in range(1000, 3000):     # one `f` a command from 1000, each followed by its frame's angle
+        a.pitch.append(0.0)
+        a.yaw.append(c * 0.1 % 360)
+        a.lo.append(c)
+    a.hi.extend(list(a.lo[1:]) + [2 ** 62])
+    a.first, a.last, a.anglecause, a.ended = 1000, 2999, True, True
+    for name, start, c, deg, want in (
+            ("at the journal's first command + 1, its recorded angle", 999, 1001, 0.0, "held"),
+            ("at the journal's first command, its recorded angle", 999, 1000, 0.0, "held"),
+            ("at the journal's first command + 1, 45 deg off", 999, 1001, 45.0, "unexplained"),
+            ("one command before the journal, the sidecar running", 998, 999, 0.0, "unexplained"),
+            ("before the sidecar and the journal opened", 999, 998, 0.0, "held")):
+        frames = [[0.0, float(k), 0.0, 0.0, (k * 0.1) % 360, 0.0] for k in range(start, 3000) if k != c]
+        r = rcm.Report("x")
+        rcm.journal_anchor(r, frames, a, {"unframed": [(c, 0.0, (c * 0.1 + deg) % 360)],
+                                          "run": list(range(990, 3000))})
+        check(r.info.get("angle_anchor") == want and not r.faults,
+              "one frameless move %s: %s (%s; %s)" % (name, want, r.info.get("angle_anchor"),
+                                                       r.info.get("angle_journal", "")[150:260]))
+
+
 def case_journal_anchor_edges():
     """P1872, round 1: the branches the first arms did not reach."""
     L = build(sweep=600, packets=3000, cmdseq=1000)
@@ -5352,6 +5383,7 @@ def main():
                case_angle_command_excuses_a_remote_clients_clock_join,
                case_angle_frameless_moves_cannot_clear,
                case_journal_anchor, case_journal_anchor_records, case_journal_anchor_edges, case_journal_anchor_budget,
+               case_journal_anchor_opening,
                case_angle_sweep_offset_gate,
                case_angle_sweep_join_keeps_the_one_frame_fault,
                case_angle_sweep_join_is_v9_only,

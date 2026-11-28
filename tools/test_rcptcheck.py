@@ -1003,6 +1003,18 @@ def test_journal_anchor():
               (r.angles, any("journal never recorded" in f for f in r.faults), bool(r.faults)), ("FAULT", False, True))
         check("anchor: ...the late join stores the anchor's word only, never that fault",
               late_word(rp), ("BLIND", []))
+        # Both rules fault and the other rule's comes first: the anchor's own fault is still the one stored.
+        rp = receipt("20261129-000117-0", kept=True, rot=0.5, lie=True)[0]
+        r = rcptcheck.read(rp)
+        rcptcheck.join_rec(r)
+        rcptcheck.join_angles(r, {})
+        check("anchor: both rules fault, the combined line naming the other first (control)",
+              (getattr(r, "angle_anchor", None), "journal never recorded" in r.faults[0],
+               bool(getattr(r, "angle_anchor_fault", None))),
+              ("fault", False, True))
+        got = late_word(rp)
+        check("anchor: ...the late join stores the anchor's own fault, keyed on its word",
+              (got[0], len(got[1]), "its signed input journal never recorded" in "".join(got[1])), ("FAULT", 1, True))
         # A late journal: the journal-only reread re-runs the angle join, for a kept finish only, and stores only
         # the anchor's word: its own fault, OK or BLIND, never over a stored FAULT.
         conn = surfd.connect()
