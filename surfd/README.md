@@ -93,7 +93,7 @@ this machine -- the assumption `replays.node` exists to stop us baking in.
 GET /api/join?map=<name>                                    -- schema 4
   -> 200 {"map","timed","state","wait","addr","name","players","max","why"}
   -> 400 bad map        the name is not one we will put in a path
-  -> 404 not installed  no such .bsp in SURFD_MAPS
+  -> 404 not installed  no eligible .bsp in SURFD_MAPS or verified GoldSrc package
   -> 429 rate limited   JOIN_RATE_MAX per RATE_WINDOW per source
   -> 503 every server is busy   (carries `lobbies`: what people ARE playing)
 ```
@@ -103,6 +103,39 @@ Three outcomes, in order: a live lobby is already on that map and is handed
 back (`state: "ready"`, no claim or map load); one is already on its way there
 (`state: "loading"`); or an idle one is claimed and told to move on its next
 heartbeat (`state: "loading"`, `why: "starting"`).
+
+### Enable GoldSrc on public lobbies
+
+GoldSrc `_gs` maps use the same join and heartbeat flow but return `timed: 0`.
+They don't need Source zones and aren't added to the Source rotation, timed
+pool or tournaments. An explicit `map_pool` disable still blocks a join.
+
+1. Use a dedicated engine with GoldSrc automount (P1656) and the automatic
+   per-map movement profile (P1659). On the selected ordinary lobbies, keep
+   `tournament_enable 0`, `fs_automount 1` and `sv_movementprofile default`.
+   `sv_goldsrcprofile` picks the GoldSrc profile (default `ag-250`); on return
+   to a Source map, the engine restores its normal movement settings.
+2. Stage the matching `ftesurf/data/goldsrc.net.txt` and unpacked
+   `ftesurf/downloads/goldsrc/<id>.pk3` from the existing GoldSrc library in
+   the shared `SURFD_GAME` basedir. Use the published catalogue and package
+   pair (the mirror object is `.pk3.xz`, not the file the engine mounts).
+   Publish files by atomic rename. Do not extract the maps into `maps/` or
+   make their assets global. Verify a server can load a staged map from console
+   before adding its node. Start with a catalogue row needing no stock assets.
+3. If the server needs stock assets for some maps, use licensed local game
+   directories resolvable through `steam_libraries.txt` in the engine basedir.
+   Set `SURFD_GOLDSRC_STOCK` to the mask available to **all** opted-in nodes:
+   1 = Half-Life (`valve`), 2 = CS 1.6 (`cstrike`), 4 = Condition Zero (`czero`).
+   Leave it at 0 until those mounts have been verified; rows that need missing
+   stock assets are not offered. Clients still need their own stock assets
+   where the catalogue requires them.
+4. Deploy the updated directory and client menu. Set `SURFD_GOLDSRC_NODES`
+   to the whitespace-separated heartbeat node IDs for the upgraded ordinary
+   lobbies sharing that basedir. Empty disables GoldSrc admission. Verify
+   Start on a staged GoldSrc map claims an idle lobby, then join that map
+   from a second client. Verify a Source map still joins normally. To roll
+   back, clear the node list; this stops new GoldSrc claims, without kicking
+   anyone or changing Source routing.
 
 **P997 / schema24: least-recently-used idle reuse.** New-map requests select the
 oldest-used live, unclaimed, zero-player lobby, with node as a stable tie-break.

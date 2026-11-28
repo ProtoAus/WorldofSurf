@@ -261,7 +261,7 @@ void() Mgs_Append;
 void() Mgs_Ask;
 void() Mgs_Shutdown;
 void() Mgs_Command;
-void(float row) Mgs_Launch;
+float(string id) Mgs_Launch;
 void(vector rp, vector rs, float nx, float compact, float real, float lit, string rid) Mgs_Card;
 float() Mgs_KindW;
 float(vector pos) Mgs_KindChips;
@@ -4156,7 +4156,8 @@ void() m_open;
 */
 void(string mapname) ui_launch_local =
 {
-	Mzd_Play(mapname);
+	if (!Mgs_Launch(mapname))
+		Mzd_Play(mapname);
 };
 
 float(string mapname) ui_dl_holds;    // below the download state: TRUE while this map's own download runs
@@ -4535,12 +4536,7 @@ void(float eventmax) ui_launch_mode =
 	// Only a data-marked Story Play passes eventmax. Ordinary launches clear
 	// earlier requests, including another attempt on the exact same map.
 	ui_eventfog_target(eventmax ? mapname : "");
-	if (Mgs_Row(ms_selected))       // P1658: no lobby hosts a GoldSrc map; no directory ask
-	{
-		Mgs_Launch(ms_selected);
-		return;
-	}
-	if (ui_online_opt())
+	if (!Mgs_Gx(ms_selected) && ui_online_opt())
 	if (Lob_JoinAsk(mapname))
 	{
 		/*
@@ -5290,9 +5286,7 @@ void() ui_join_tick =
 		  because the player pressed Start rather than Join.
 		*/
 		if (!Lob_JoinTimed())
-			print(sprintf("^3online:^7 %s has no zone file, so nothing on it "
-			              "can be timed -- you are playing, not racing.\n",
-			              mapname));
+			print(sprintf("^3online:^7 %s is untimed in this lobby.\n", mapname));
 		print(sprintf("^5online:^7 joining %s for %s (%s)\n",
 		              addr, mapname, Lob_JoinWhy()));
 		// Seen only when the connect is held below: a direct one closes the menu.
@@ -7097,6 +7091,16 @@ float() ui_dl_gutter =
 	return ceil(w) + DL_PAD * 2 + 4;        // +4: the gutter's own right margin
 };
 
+// A held join can outlive the directory reply that supplied its map name.
+void(string name) ui_dl_setname =
+{
+	if (!strcmp(dl_name, name))
+		return;
+	if (dl_name != "")
+		strunzone(dl_name);
+	dl_name = (name != "") ? strzone(name) : "";
+};
+
 // `force` re-gets a map we hold the wrong BUILD of.  It cannot touch a Steam
 // install: the download's fsroot is FS_GAMEONLY on this path, so the file lands
 // in ftesurf/maps/ and shadows the lower mount, and Patch 465's .tmp-then-rename
@@ -7113,7 +7117,7 @@ void(string name, optional float force) ui_dl_start =
 	float r = (isserver() && !cvar("cl_download_localgame")) ? 3 : downloadmap(name, force);
 	if (r == 3)
 	{
-		dl_name  = name;
+		ui_dl_setname(name);
 		dl_state = DL_ACTIVE;
 		dl_pct = dl_rate = dl_done = dl_total = 0;
 		dl_t0 = 0;              // set at the real start; until then the strip shows the message
@@ -7123,7 +7127,7 @@ void(string name, optional float force) ui_dl_start =
 	}
 	if (r == 1)
 	{
-		dl_name  = name;
+		ui_dl_setname(name);
 		dl_state = DL_ACTIVE;
 		dl_pct = dl_rate = dl_done = dl_total = 0;
 		dl_t0 = dl_moved = time;
@@ -7142,7 +7146,7 @@ void(string name, optional float force) ui_dl_start =
 	}
 	else
 	{
-		dl_name  = name;
+		ui_dl_setname(name);
 		dl_state = DL_FAIL;
 		dl_until = time + DL_HOLD;
 		ui_st_result(sprintf("Download of %s failed", name), -1);
@@ -7192,7 +7196,7 @@ void() Dl_Tick =
 		if (time > dl_until)
 		{
 			dl_state = DL_IDLE;
-			dl_name = "";
+			ui_dl_setname("");
 		}
 		return;
 	}
@@ -7303,11 +7307,16 @@ float(string addr, string mapname) ui_prejoin =
 		return FALSE;           // no downloadmap builtin: nothing to offer
 
 	row = ui_map_index(mapname);
-	if (row < 0)
-		return FALSE;           // not in the list, so nothing is known of it
+	if (row < 0 || Mgs_Gx(row))
+		return FALSE;           // no downloadable row; the engine decides
 
-	ui_dlkb_finish();           // Patch 999 review: a wrong build must not just connect
-	have = bufstr_get(ms_have, row);
+	if (Mgs_Row(row))
+		have = Mgs_Installed(mapname) > 0 ? "1" : "0";
+	else
+	{
+		ui_dlkb_finish();        // Patch 999 review: a wrong build must not just connect
+		have = bufstr_get(ms_have, row);
+	}
 	if (have == "1")
 		return FALSE;           // agrees with the Pi as far as a size can say
 
@@ -7440,8 +7449,7 @@ float() ui_dl_cancel =
 		dl_afterlocal = 0;      // never asked of the engine: nothing to stop there
 		ui_st_result(sprintf("Download of %s cancelled", dl_name), 0);
 		dl_state = DL_IDLE;
-		dl_name = "";
-		return TRUE;
+		ui_dl_setname("");
 	}
 	if (!ui_dl_cancel_ready())
 		return FALSE;
@@ -7450,7 +7458,7 @@ float() ui_dl_cancel =
 	print(sprintf("^5online:^7 cancelled the download of %s\n", dl_name));
 	ui_st_result(sprintf("Download of %s cancelled", dl_name), 0);
 	dl_state = DL_IDLE;
-	dl_name = "";
+	ui_dl_setname("");
 	return TRUE;
 };
 

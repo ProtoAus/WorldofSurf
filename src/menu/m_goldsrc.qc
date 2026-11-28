@@ -759,16 +759,17 @@ float(vector pos) Mgs_KindChips =
 	return x;
 };
 
-// ui_launch_mode, past its gates: no lobby hosts these maps, so the local game -- with no
-// zone fetch (no zone file exists for a _gs id) -- or the download a missing one needs first.
-void(float row) Mgs_Launch =
+// Offline play or a failed lobby ask. No Source zone refresh for a GoldSrc map.
+float(string id) Mgs_Launch =
 {
-	local string id, h;
-	id = bufstr_get(ms_name, row);
-	h = bufstr_get(ms_have, row);
-	if (!Mgs_IdOK(id))
-		return;                         // the saved file is read on its shape; an id is walked here
-	if (h == "1")
+	local float row;
+	row = Mgs_Find(id);
+	if (row < 0 || !Mgs_IdOK(id))
+		return FALSE;
+	row = row + mgs_row0;
+	if (Mgs_Gx(row))
+		ui_st_result(sprintf("%s is not available: %s", Mgs_Show(row), Mgs_Note(row)), -1);
+	else if (Mgs_Installed(id) > 0)
 	{
 		if (strlen(mzd_play))           // a Source map waiting on its zone refresh would start over this one
 		{
@@ -777,10 +778,9 @@ void(float row) Mgs_Launch =
 		}
 		ui_playlocal_now(id);
 	}
-	else if (h == "0")
-		ui_dl_start(id, FALSE);
 	else
-		ui_st_result(sprintf("%s is not available: %s", Mgs_Show(row), Mgs_Note(row)), -1);
+		ui_dl_start(id, FALSE);
+	return TRUE;
 };
 
 // `ui_goldsrc`: the catalogue and its rows.  `fetch` asks again; `lib [0-3]` picks the library

@@ -3082,6 +3082,72 @@ def _join_reply(status, payload):
                     status=status, mimetype="application/json")
 
 
+_GOLDSRC_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,56}_gs")
+_SHA256 = re.compile(rb"[0-9a-f]{64}")
+
+
+def _gs_file_key(st):
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("not a regular file")
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+@functools.lru_cache(maxsize=2)
+def _gs_catalog(path, key):
+    with open(path, "rb") as f:
+        data = f.read(mapmanifest.MAX_LIST + 1)
+        if _gs_file_key(os.fstat(f.fileno())) != key or len(data) > mapmanifest.MAX_LIST:
+            raise ValueError("GoldSrc catalogue changed or is too large")
+    lines = data.splitlines()
+    if not lines or lines[0] != b"FTESURF-GOLDSRC 1":
+        raise ValueError("GoldSrc catalogue header")
+    rows = {}
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) != 9 or not line.startswith(b"gs "):  # gx rows are not downloadable
+            continue
+        _, raw_id, kind, xzsize, size, sha, needs, flags, xzsha = fields
+        name = raw_id.decode("ascii", errors="replace")
+        if (not _GOLDSRC_ID.fullmatch(name) or len(kind) > 15 or not _SHA256.fullmatch(sha)
+                or not _SHA256.fullmatch(xzsha) or not re.fullmatch(rb"[1-9][0-9]{0,9}", size)
+                or not re.fullmatch(rb"[1-9][0-9]{0,9}", xzsize)
+                or not re.fullmatch(rb"[0-7]", needs) or not flags.isdigit()):
+            continue
+        if name in rows:
+            raise ValueError("duplicate GoldSrc catalogue row")
+        rows[name] = (int(size), sha.decode("ascii"), int(needs))
+    return rows
+
+
+@functools.lru_cache(maxsize=512)
+def _gs_package_matches(path, key, sha):
+    with open(path, "rb") as f:
+        if _gs_file_key(os.fstat(f.fileno())) != key:
+            return False
+        return (hashlib.file_digest(f, "sha256").hexdigest() == sha
+                and _gs_file_key(os.fstat(f.fileno())) == key)
+
+
+def _join_goldsrc_installed(mapname):
+    if not _GOLDSRC_ID.fullmatch(mapname):
+        return False
+    game = os.path.join(setting("SURFD_GAME", "/srv/nvme/ftesurf-server/game"), "ftesurf")
+    catalog = os.path.join(game, "data", "goldsrc.net.txt")
+    path = os.path.join(game, "downloads", "goldsrc", mapname + ".pk3")
+    try:
+        stock = int(setting("SURFD_GOLDSRC_STOCK", "0"))
+        row = _gs_catalog(catalog, _gs_file_key(os.stat(catalog))).get(mapname)
+        if not row or not 0 <= stock <= 7:
+            return False
+        size, sha, needs = row
+        if needs & ~stock:
+            return False
+        key = _gs_file_key(os.stat(path))
+        return key[2] == size and _gs_package_matches(path, key, sha)
+    except (OSError, ValueError):
+        return False
+
+
 @app.get("/api/join")
 def join_map():
     now = int(time.time())
@@ -3095,7 +3161,16 @@ def join_map():
     if not mapname:
         return _join_reply(400, {"error": "bad map"})
 
-    map_dir, map_path, zone_files = _join_map_files(mapname)
+    goldsrc_nodes = None
+    if mapname.endswith("_gs"):
+        # Opt in only upgraded lobbies sharing SURFD_GAME and its stock mounts.
+        goldsrc_nodes = frozenset(setting("SURFD_GOLDSRC_NODES", "").split())
+        if not goldsrc_nodes:
+            return _join_reply(503, {"error": "GoldSrc lobbies are not available"})
+        map_dir = mapname if _join_goldsrc_installed(mapname) else None
+        map_path, zone_files = None, frozenset()
+    else:
+        map_dir, map_path, zone_files = _join_map_files(mapname)
     if not map_dir:
         # A SENTENCE, NOT A 404 WITH NO BODY.  This is the single most likely
         # refusal -- 781 of the library's names are only a typo away from each
@@ -3103,21 +3178,22 @@ def join_map():
         return _join_reply(404, {"error": "that map is not installed on this server",
                                  "map": mapname})
 
-    import mapmanifest
     try:
-        if mapname in mapmanifest.disabled(get_db(), (mapname,), zone_files):
+        # Packaged GoldSrc joins are untimed; only the explicit pool veto applies.
+        policy_names = (mapname,) if goldsrc_nodes is None else ()
+        if mapname in mapmanifest.disabled(get_db(), policy_names, zone_files):
             return _join_reply(403, {"error": "that map is disabled in the map pool",
                                      "map": mapname})
     except sqlite3.Error:
         return _join_reply(503, {"error": "map pool unavailable"})
-    timed = 1 if zone_files else int(bool(zonefit.timer_read(map_path)))
+    timed = int(bool(zone_files or (map_path and zonefit.timer_read(map_path))))
 
     db = get_db()
     try:
         with db:
             # Only directory/claim decisions hold the lock, not library scans.
             db.execute("BEGIN IMMEDIATE")
-            return _join_lobby(db, int(time.time()), src, mapname, map_dir, timed)
+            return _join_lobby(db, int(time.time()), src, mapname, map_dir, timed, goldsrc_nodes)
     except sqlite3.Error as exc:
         log.exception("join db error from %s: %s", src, exc)
         return _join_reply(500, {"error": "storage error"})
@@ -3156,10 +3232,17 @@ def _tournament_held(db, now):
         (now - TOURNAMENT_HOLD_TTL, now, now)))
 
 
-def _join_lobby(db, now, src, mapname, map_dir, timed):
+def _join_lobby(db, now, src, mapname, map_dir, timed, goldsrc_nodes=None):
     """Read/select/claim under join_map's single write transaction."""
     db.execute("DELETE FROM assignments WHERE asked_at < ?", (now - ASSIGN_TTL,))
     rows = live_rows(now)
+    if goldsrc_nodes is not None:
+        # Tournament-enabled servers don't switch their movement with BSP format.
+        eligible = goldsrc_nodes.difference(r[0] for r in db.execute("SELECT node FROM tournament_nodes"))
+        rows = [r for r in rows if r["node"] in eligible]
+        if not rows:
+            return _join_reply(503, {"error": "no GoldSrc lobby is online right now"})
+        return _join_pick(db, now, src, mapname, map_dir, timed, rows)
     held = _tournament_held(db, now)
     if held:
         # Held servers take a request only when nothing else can (second pass).

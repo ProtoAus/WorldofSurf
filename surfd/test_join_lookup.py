@@ -2,6 +2,7 @@
 """P1835: actual /api/join admission with an isolated library and SQLite DB.
 Run: TMPDIR=<owned scratch> python -B surfd/test_join_lookup.py
 """
+import hashlib
 import importlib
 import logging
 import os
@@ -68,11 +69,12 @@ class JoinLookup(unittest.TestCase):
             handler.close()
             logger.removeHandler(handler)
 
-    def beat(self, players=0):
+    def beat(self, players=0, node='p27510', mapname='surf_idle'):
         reply = self.S.app.test_client().post('/api/heartbeat', data=dict(
-            key='fixturekey', node='p27510', map='surf_idle', players=str(players),
-            max='16', port='27510', name='Fixture'))
+            key='fixturekey', node=node, map=mapname, players=str(players),
+            max='16', port=node[1:], name='Fixture'))
         self.assertEqual(reply.status_code, 200)
+        return reply.get_data(as_text=True)
 
     def put(self, name='surf_test', body=b'invalid BSP', zone=None):
         (self.maps / (name + '.bsp')).write_bytes(body)
@@ -93,6 +95,74 @@ class JoinLookup(unittest.TestCase):
                 return conn.execute(sql, args).fetchall()
         finally:
             conn.close()
+
+    def gs_fixture(self, name, needs=0):
+        game = self.home / 'game' / 'ftesurf'
+        catalog = game / 'data' / 'goldsrc.net.txt'
+        package = game / 'downloads' / 'goldsrc' / (name + '.pk3')
+        for path in (catalog, package):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        body = b'fixture bytes checked against the catalogue'
+        sha = hashlib.sha256(body).hexdigest()
+        catalog.write_text(f'FTESURF-GOLDSRC 1\ngs {name} bhop 100 {len(body)} {sha} {needs} 0 {sha}\n')
+        package.write_bytes(body)
+        return catalog, package, body
+
+    def test_goldsrc_directed_join_and_untimed_arrival(self):
+        name = 'bhop_gold_gs'
+        self.gs_fixture(name)
+        self.beat(node='p27511')
+        with patch.dict(os.environ, SURFD_GOLDSRC_NODES='p27511', SURFD_GOLDSRC_STOCK='0'), \
+                patch.object(self.S.zonefit, 'timer_read', side_effect=AssertionError('Source parser')):
+            status, body = self.join(name)
+            self.assertEqual((status, body['state'], body['timed']), (200, 'loading', 0))
+            self.assertEqual(self.db('SELECT node,map_dir FROM assignments'), [('p27511', name)])
+            self.assertEqual(self.beat(node='p27510'), 'ok')
+            self.assertEqual(self.beat(node='p27511'), 'map ' + name)
+            self.assertEqual(self.join(name)[1]['why'], 'loading')
+            self.assertEqual(self.beat(node='p27511', mapname=name, players=1), 'ok')
+            self.assertEqual(self.db('SELECT node FROM assignments'), [])
+            status, body = self.join(name)
+            self.assertEqual((status, body['state'], body['timed']), (200, 'ready', 0))
+            self.db('INSERT INTO map_pool VALUES (?,0,0)', (name,))
+            self.assertEqual(self.join(name)[0], 403)
+
+    def test_goldsrc_refuses_missing_stale_and_incomplete_packages(self):
+        name = 'kz_gold_gs'
+        catalog, package, body = self.gs_fixture(name, needs=3)
+        self.put(name, timer_bsp(), zone=0)  # loose .bsp and zones don't stand in for a package
+        with patch.dict(os.environ, SURFD_GOLDSRC_NODES=''):
+            self.assertEqual(self.join(name)[0], 503)
+        with patch.dict(os.environ, SURFD_GOLDSRC_NODES='p27510', SURFD_GOLDSRC_STOCK='1'):
+            self.assertEqual(self.join(name)[0], 404)
+        with patch.dict(os.environ, SURFD_GOLDSRC_NODES='p27510', SURFD_GOLDSRC_STOCK='3'):
+            self.assertEqual(self.join(name)[0], 200)
+            package.write_bytes(b'x' * len(body))
+            self.assertEqual(self.join(name)[0], 404)  # same size, wrong bytes
+            package.unlink()
+            self.assertEqual(self.join(name)[0], 404)
+            package.mkdir()
+            self.assertEqual(self.join(name)[0], 404)
+            package.rmdir()
+            package.write_bytes(body)
+            self.assertEqual(self.join(name)[0], 200)
+            catalog.write_text(f'FTESURF-GOLDSRC 1\ngx {name} bhop any\n')
+            self.assertEqual(self.join(name)[0], 404)
+
+    def test_goldsrc_does_not_claim_busy_or_tournament_node(self):
+        name = 'surf_gold_gs'
+        self.gs_fixture(name)
+        self.beat(players=1)
+        self.beat(node='p27511')
+        self.db('INSERT INTO tournament_nodes(node,seen) VALUES (?,?)', ('p27511', int(time.time())))
+        with patch.dict(os.environ, SURFD_GOLDSRC_NODES='p27510 p27511', SURFD_GOLDSRC_STOCK='0'):
+            self.assertEqual(self.join(name)[0], 503)
+            self.assertEqual(self.db('SELECT node FROM assignments'), [])
+            # Removing tournament capability isn't enough to take a reserved lobby.
+            self.db('DELETE FROM tournament_nodes')
+            self.db("INSERT INTO tournament_reservations VALUES ('p27511','fixture')")
+            self.assertEqual(self.join(name)[0], 503)
+            self.assertEqual(self.db('SELECT node FROM assignments'), [])
 
     def test_mixed_case_and_current_files(self):
         self.put('surf_TEST')
