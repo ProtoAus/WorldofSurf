@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P1893 overhead name colours
+
+- Once the new client progs are running on a lobby, give the avatar body and cross different colours. Ask another player to confirm your overhead name matches the body rather than the cross, and that it updates when you change the body colour without reconnecting. Linux loopback rendered checks passed; live lobby and Windows checks are pending.
+
 ## P1862 CS:GO weapon workshop (branch wshop-p1862; local games only until lobby progs ship)
 
 - In a local game (`map surf_beginner`), type `usp`, `glock`, `scout` with CS:S installed but not in `fs_load`: each gun should appear after a moment, and `fs_loadlist` should still not list CS:S. Bind slot1/slot2/slot3 in Keys (Game column; Weapon workshop and Patch notes now sit under Menus) and switch with them; both Keys tabs should fit without rows over the buttons or keyboard.

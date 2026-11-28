@@ -21,6 +21,9 @@
 
 ## next
 
+### P1893 Player name colours
+- Names above players now match the base colour of their avatar, even if the cross is a different colour.
+
 ## 0.1.73 2026-11-28
 
 ### P1890 Menu highlights and the sky room sun

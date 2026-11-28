@@ -23,9 +23,9 @@ void() PlayerLabels_Register =
 void(vector scr) PlayerLabels_Draw =
 {
 	local entity b;
-	local vector eye, head, v, forward, screen;
-	local float slot, dist, far, a, icon, tsz, nw, x, visible, camera_jump;
-	local string nm, who;
+	local vector eye, head, v, forward, screen, textsize, tint;
+	local float slot, dist, far, a, icon, tsz, nw, x, visible, camera_jump, n, c, utf8bytes;
+	local string nm, who, base;
 
 	tag_drawn = 0;
 	tag_lasttraces = 0;
@@ -43,6 +43,7 @@ void(vector scr) PlayerLabels_Draw =
 	far = bound(0, cvar("hud_playerlabels_far"), 6000);
 	Font_Set(ui_font_ui);
 	tsz = max(8, Font_Px(6 * max(1, ui_cv_scale)));
+	textsize = [tsz, tsz];
 	icon = tsz * 1.6;
 	for (b = pb_list; b; b = b.pb_nextbody)
 	{
@@ -85,8 +86,21 @@ void(vector scr) PlayerLabels_Draw =
 		nm = "";
 		if (a > 0)
 		{
-			nm = Chat_Fit(getplayerkeyvalue(slot, "name"), tsz * 24, tsz);
-			nw = stringwidth(nm, TRUE, [tsz, tsz]);
+			// Measure and draw the plain name so inline colours can't override the tint.
+			nm = strdecolorize(getplayerkeyvalue(slot, "name"));
+			nw = stringwidth(nm, FALSE, textsize);
+			if (nw > tsz * 24)
+			{
+				utf8bytes = (cvar("com_parseutf8") > 0 && !cvar("utf8_enable"));
+				for (n = strlen(nm) - 1; n > 0; n = n - 1)
+				{
+					c = str2chr(nm, n);
+					if (utf8bytes && c >= 128 && c < 192) continue; // don't split a UTF-8 glyph
+					if (stringwidth(substring(nm, 0, n), FALSE, textsize) <= tsz * 22) break;
+				}
+				nm = strcat(substring(nm, 0, n), "..");
+				nw = stringwidth(nm, FALSE, textsize);
+			}
 		}
 		x = screen_x - (icon + a * (nw + tsz * 0.5)) * 0.5;
 		tag_alpha = a;
@@ -99,8 +113,11 @@ void(vector scr) PlayerLabels_Draw =
 			sui_roundbox([x, screen_y - icon * 0.5], [icon, icon], icon * 0.25, Av_WornRGB(slot), 1);
 		if (a > 0)
 		{
-			drawstring([x + icon + tsz * 0.5 + 1, screen_y - tsz * 0.5 + 1], nm, [tsz, tsz], '0 0 0', a, 0);
-			drawstring([x + icon + tsz * 0.5, screen_y - tsz * 0.5], nm, [tsz, tsz], '1 1 1', a, 0);
+			// The renderer's lower overlay is the body; the upper overlay is the cross.
+			base = getplayerkeyvalue(slot, "bottomcolor_rgb");
+			tint = (base != "") ? stov(base) : Av_WornRGB(slot);
+			drawrawstring([x + icon + tsz * 0.5 + 1, screen_y - tsz * 0.5 + 1], nm, textsize, '0 0 0', a, 0);
+			drawrawstring([x + icon + tsz * 0.5, screen_y - tsz * 0.5], nm, textsize, tint, a, 0);
 		}
 		tag_drawn = tag_drawn + 1;
 	}
