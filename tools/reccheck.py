@@ -48,6 +48,7 @@ Usage:
 
 import argparse
 import array
+import bisect
 import glob
 import io
 import math
@@ -4867,7 +4868,90 @@ def angle_join(r, rec, frames):
                 "122 across the corpus" % (longest, ANG_CUT, frac))
 
 
-def check_view(path, rec_report=None, *, data=None):
+# P1872: THE JOURNAL ANCHOR.  Every rule above compares two files of which the client writes one, so a sidecar
+# that draws its altered angles (an extra frame at the sent angle) passes them all.  The input journal records every
+# angle the view held at an input frame and every angle set between them (hidcheck.view_anchor).  A .view frame of
+# command c must show one of the angles recorded for a frame that could have built c or c-1 (one drawn just after
+# a send carries the next number), or the angle in force when that window opened.  Where the journal has no `f`
+# for a stretch (no input events) the window spans it, and what it holds is keyboard turn and server sets, so a
+# view-only turn is bounded by those.  Only beside the command rule: the windows rest on the .view's command
+# column, which only that rule pins to the server's record (a recording without `cseq` is not anchored).
+# Fleet, 29 Nov (278 pairs, 7.16M frames): every frame of the 152 anglecause journals within ANCHOR_EPS of a
+# recorded angle, the 126 older ones within 1.01 deg (their server sets between input and render are unrecorded);
+# coverage 88-100%.
+ANCHOR_EPS = 0.0055         # the .view's %.2f print against the journal's %.6f of the same float
+ANCHOR_CUT = ANG_SOLO       # deg off every angle the window recorded that counts against a frame (anglecause)
+ANCHOR_CUT_OLD = 3.0        # ...on a journal without anglecause
+ANCHOR_MIN = 3              # commands with such a frame, and
+ANCHOR_HOLD = 0.1           # per cent of the judged commands: past both a fault; any fewer, never cleared
+ANCHOR_COVER = 75.0         # per cent of the .view's frames judged, or the angles are never cleared
+ANCHOR_WINDOW = 2000        # records a frame's window may hold; wider is left unjudged (fleet max 401)
+
+
+def journal_anchor(r, frames, anchor):
+    """P1872: hold each .view frame to the angles its journal recorded -> r.info angle_journal and angle_anchor
+    ("held", "unexplained", "blind" or "fault"; anything but "held" keeps the angles from clearing)."""
+    lo, hi = min(f[1] for f in frames), max(f[1] for f in frames)
+    why = anchor.why
+    if why is None and any(b[1] < a[1] for a, b in zip(frames, frames[1:])):
+        why = "the sidecar's command numbers restart"
+    elif why is None and (anchor.last < lo or anchor.first > hi):
+        why = "its command numbers %d..%d do not meet the sidecar's %d..%d" % (anchor.first, anchor.last, lo, hi)
+    if why:
+        r.info["angle_anchor"] = "blind"
+        r.info["angle_journal"] = "NOT JUDGED -- " + why
+        r.note("the input journal cannot anchor this sidecar: %s -- the angles are not cleared (P1872)" % why)
+        return
+    cut = ANCHOR_CUT if anchor.anglecause else ANCHOR_CUT_OLD
+    P, Y, LO, HI = anchor.pitch, anchor.yaw, anchor.lo, anchor.hi
+    # It opens a frame or two after the sidecar and, closed by its `end`, shuts after it; cut short, it stops at its
+    # last command.
+    top = float("inf") if anchor.ended else anchor.last
+    judged = near = 0
+    cmds, bad = set(), {}
+    memo = None     # a held view repeats one frame over one window
+    for f in frames:
+        c = int(f[1])
+        if not anchor.first + 2 <= c <= top:
+            continue
+        a = max(bisect.bisect_left(HI, c - 1) - 1, 0)
+        b = bisect.bisect_right(LO, c)
+        if not 0 < b - a <= ANCHOR_WINDOW:
+            continue
+        judged += 1
+        cmds.add(c)
+        if memo is None or memo[0] != (a, b, f[3], f[4]):
+            memo = ((a, b, f[3], f[4]),
+                    min(max(angdelta(f[4], Y[i]), angdelta(f[3], P[i])) for i in range(a, b)))
+        d = memo[1]
+        if d > cut:
+            bad[c] = max(bad.get(c, 0.0), d)
+        elif d > ANCHOR_EPS:
+            near += 1
+    cover = 100.0 * judged / len(frames)
+    worst = max(bad.items(), key=lambda kv: kv[1]) if bad else None
+    r.info["angle_journal"] = ("%d of %d frames (%.0f%%) held to the input journal: %d of %d commands show an angle "
+                               "it never recorded (past %g deg%s); %d frame(s) off by less"
+                               % (judged, len(frames), cover, len(bad), len(cmds), cut,
+                                  ", worst %.2f at command %d" % (worst[1], worst[0]) if worst else "", near))
+    if len(bad) >= ANCHOR_MIN and 100.0 * len(bad) / len(cmds) > ANCHOR_HOLD:
+        r.info["angle_anchor"] = "fault"
+        r.fault("the sidecar shows angles its input journal never recorded: %d of %d commands past %g deg, "
+                "worst %.2f" % (len(bad), len(cmds), cut, worst[1]))
+    elif bad:
+        r.info["angle_anchor"] = "unexplained"
+        r.note("%d command(s) of the sidecar show an angle the input journal never recorded (worst %.2f deg), under "
+               "the fault bar (%d and %g%% of judged commands): the angles are not cleared (P1872)"
+               % (len(bad), worst[1], ANCHOR_MIN, ANCHOR_HOLD))
+    elif cover < ANCHOR_COVER:
+        r.info["angle_anchor"] = "blind"
+        r.note("the input journal anchored %.0f%% of the sidecar's frames, under the %g%% it needs: the angles are "
+               "not cleared (P1872)" % (cover, ANCHOR_COVER))
+    else:
+        r.info["angle_anchor"] = "held"
+
+
+def check_view(path, rec_report=None, *, data=None, journal=None):
     """The angle sidecar.  cltime cmdframe ticks pitch yaw keys.
 
     VERSION 2 (build 22) added one header key, `hid`, saying whether a raw input
@@ -4875,16 +4959,18 @@ def check_view(path, rec_report=None, *, data=None):
     reader is still correct about every one of them -- the bump exists because
     this tool reports an unexpected header key as a finding, and a build that
     makes its own checker complain teaches everyone to stop reading it.
+
+    `journal` (P1872) is the run's hidcheck.ViewAnchor, or None when no journal is at hand.
     """
     r = Report(path)
     try:
-        return _check_view(r, path, rec_report, data=data)
+        return _check_view(r, path, rec_report, data=data, journal=journal)
     except NumericFieldError as exc:
         r.fault(str(exc))
         return r
 
 
-def _check_view(r, path, rec_report=None, *, data=None):
+def _check_view(r, path, rec_report=None, *, data=None, journal=None):
     lines = read_lines(path, data)
 
     if not lines or not lines[0].startswith("FTESURF-VIEW"):
@@ -5053,6 +5139,8 @@ def _check_view(r, path, rec_report=None, *, data=None):
                     % (vmax, rec_report.info["ticks"]))
     if rec_report is not None:
         angle_join(r, rec_report, frames)
+        if journal is not None and "angle_cmd" in r.info:
+            journal_anchor(r, frames, journal)      # P1872: see ANCHOR_EPS
     return r
 
 
@@ -5453,7 +5541,8 @@ def emit(r, verbose):
                   "angle_source", "angle_joined", "angle_lag", "angle_dev",
                   # P1613: the command rule's figure was computed and never printed (21 Nov fleet check).
                   "angle_cmd",
-                  "angle_solo", "angle_rule", "angle_off"):
+                  "angle_solo", "angle_rule", "angle_off",
+                  "angle_journal", "angle_anchor"):     # P1872
             if k in r.info:
                 v = r.info[k]
                 print("       %-14s %s" % (k, ("%.3f" % v) if isinstance(v, float) else v))
@@ -5462,6 +5551,15 @@ def emit(r, verbose):
     if verbose:
         for m in r.notes:
             print("     - %s" % m)
+
+
+def _journal_beside(path):
+    """P1872: the ViewAnchor of the .hid beside a recording, or None when there is none."""
+    if not os.path.exists(path):
+        return None
+    import hidcheck
+    with open(path, "rb") as fh:
+        return hidcheck.view_anchor(fh.read())
 
 
 def main():
@@ -5531,7 +5629,7 @@ def main():
 
         view = os.path.splitext(p)[0] + ".view"
         if os.path.exists(view):
-            v = check_view(view, r)
+            v = check_view(view, r, journal=_journal_beside(os.path.splitext(p)[0] + ".hid"))
             emit(v, a.verbose)
             bad += 0 if v.ok else 1
 

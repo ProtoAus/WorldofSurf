@@ -2816,6 +2816,232 @@ def case_angle_frameless_moves_cannot_clear():
           "a recording without `cseq`: no command rule, no P1860 (%s)" % verdict(r0))
 
 
+def journal_for(lines, view, anglecause=True, start=2, stop=None, keyboard=(), sets=None):
+    """P1872: the input journal that goes with `view` (a view_for of `lines`), from test_hidcheck's writer: one input
+    frame per rendered frame from frame `start` (the journal opens a frame or two after the sidecar) up to `stop`,
+    labelled with the command it built (a frame drawn just after a send carries the next number), turning by exact
+    mouse counts.  Frames in `keyboard` turn by keyboard and drain no input, so they write no `f`.  A `stop` is the
+    cap: the journal is truncated there.  `sets` {frame: deg}: a server set turned the yaw by deg after that frame's
+    input (the caller draws the frame turned); the next frame's counts turn it back, and with anglecause the
+    journal records the set angle as that frame's baseline.  -> text."""
+    import struct
+    from test_hidcheck import Journal
+    rows = [l.split() for l in lines if l.startswith("in ")]
+    exact = [round(float(f[8]) / QUANTUM) * QUANTUM for f in rows]   # build() turns in whole quanta
+    j = Journal(sens=1.0, myaw=2.0 ** -7)       # k = -2^-7: a whole-quantum turn is an exact count
+    if anglecause:
+        j.lines.insert(j.lines.index("begin"), "anglecause 1")
+    body = [ln.split() for ln in view[4:]]
+    stop = len(body) if stop is None else stop
+    last, yaw = None, None
+    sets = sets or {}
+    f32 = lambda x: struct.pack(">f", ((x + 180.0) % 360.0) - 180.0).hex()
+    for i, p in enumerate(body):
+        c = int(p[1])
+        label = c - 1 if last is not None and c != last else c
+        last = c
+        target = exact[c - 1000]
+        if i == stop:
+            j.truncate()
+        if i < start or i >= stop:
+            yaw = target
+            continue
+        d = 0.0 if yaw is None else target - yaw
+        wrapped = ((target + 180.0) % 360.0) - 180.0
+        if i in keyboard:
+            if d:
+                j.view(0, 0, 0.0, wrapped, kyaw=d)
+        elif d or yaw is None or i == start:
+            j.frame(label)
+            if d:
+                j.mouse(d / j.k, 0)
+            j.view(d / j.k, 0, 0.0, wrapped)
+            if i - 1 in sets and anglecause:
+                n = sum(1 for x in j.lines if x.startswith("v "))
+                j.lines += ["anglebaseline 0 %d 00000000 %s 00000000" % (i, f32(yaw)),
+                            "angleend 0 %d 00000000 %s 00000000 %d" % (i, f32(target), n)]
+        yaw = target + sets.get(i, 0.0)
+    return j.end()
+
+
+def drawn_lie(lines, view, moves, dq, deg=None):
+    """P1872: the moves' sent yaw dq whole quanta off (as the recorder writes it), and after each lied move's frame one
+    more frame of the same command and tick drawn `deg` degrees off (default: at the lie).  -> (lines, view)"""
+    out, k = [], 0
+    for l in lines:
+        if l.startswith("in "):
+            if k in moves and dq:
+                p = l.split(" ")
+                p[8] = "%.4f" % ((round(float(p[8]) / QUANTUM) + dq) * QUANTUM)
+                l = " ".join(p)
+            k += 1
+        out.append(l)
+    deg = dq * QUANTUM if deg is None else deg
+    drawn = list(view[:4])
+    for ln in view[4:]:
+        drawn.append(ln)
+        p = ln.split()
+        if int(p[1]) - 1000 in moves:
+            p[0] = "%.4f" % (float(p[0]) + 0.0001)
+            p[4] = "%.2f" % ((((float(p[4]) + deg) + 180.0) % 360.0) - 180.0)
+            drawn.append(" ".join(p))
+    return out, drawn
+
+
+def anchor_run(lines, view, journal=None):
+    """P1872: reccheck's CLI on a .rec, its .view and (when given) the .hid beside them -> (verdict, info, faults,
+    notes).  The verdict is rcptcheck's word: a journal that did not hold the view keeps a tight pair BLIND."""
+    d = tempfile.mkdtemp(prefix="reccheck_j")
+    try:
+        p = os.path.join(d, "t.rec")
+        for path, text in ((p, "\n".join(lines) + "\n"), (p[:-4] + ".view", "\n".join(view) + "\n"),
+                           (p[:-4] + ".hid", journal)):
+            if text is not None:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+        proc = subprocess.run([sys.executable, "-X", "utf8", RECCHECK, "-v", p],
+                              capture_output=True, text=True, encoding="utf-8")
+        if "Traceback" in proc.stderr or "file(s) checked" not in proc.stdout:
+            raise AssertionError("reader did not complete: %s\n%s" % (proc.stdout, proc.stderr))
+        out = proc.stdout.split("\nok   t.view")[-1].split("\nFAIL t.view")[-1]
+        info = {}
+        for l in out.splitlines():
+            t = l.split(None, 1)
+            if len(t) == 2 and t[0].startswith("angle_"):
+                info[t[0]] = t[1]
+        faults = [l.strip()[2:] for l in out.splitlines() if l.strip().startswith("! ")]
+        notes = [l.strip()[2:] for l in out.splitlines() if l.strip().startswith("- ")]
+        verdict = "FAULT" if faults else (
+            "OK" if info.get("angle_rule") == "tight" and info.get("angle_anchor", "held") == "held" else "BLIND")
+        return verdict, info, faults, notes
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def case_journal_anchor():
+    """P1872.  A sidecar that draws its altered angles passes every rule that holds the .view to the .rec, since
+    the client writes the .view.  The input journal anchors it: each frame must show an angle the journal recorded
+    for its command window.  Honest shapes stay clean; a journal that cannot anchor is BLIND, never a fault."""
+    L = build(sweep=600, packets=3000, cmdseq=1000)
+    v = view_for(L)
+    J = journal_for(L, v)
+    rows = [l for l in L if l.startswith("in ")]
+    qlie = lambda moves, dq: drawn_lie(L, v, moves, dq)[0]
+    drawn = lambda view, moves, deg: drawn_lie(L, view, moves, 0, deg)[1]
+    lie = lambda f: "never recorded" in " ".join(f)
+    hv, hi, hf, _hn = anchor_run(L, v, J)
+    check(hv == "OK" and hi.get("angle_anchor") == "held" and "0 of " in hi.get("angle_journal", "")
+          and "commands show an angle" in hi.get("angle_journal", ""),
+          "honest swept pair with its journal: tight OK, anchor held (%s; %s)" % (hv, hi.get("angle_journal")))
+    d30, d90 = round(30.0 / QUANTUM), round(90.0 / QUANTUM)
+    one_in_5 = set(range(100, 2400, 5))
+    block = set(range(1500, 1800))
+    for name, moves, dq in (("+30 deg on 1 move in 5", one_in_5, d30), ("+90 deg on 1 move in 5", one_in_5, d90),
+                            ("+30 deg on 300 contiguous moves", block, d30)):
+        Ll, vl = qlie(moves, dq), drawn(v, moves, dq * QUANTUM)
+        bv, _bi, _bf, _bn = anchor_run(Ll, vl)
+        check(bv == "OK", "the hole: %s, an extra frame drawn at the lie, no journal: reads clean (%s)" % (name, bv))
+        av, ai, af, _an = anchor_run(Ll, vl, J)
+        check(av == "FAULT" and lie(af) and ai.get("angle_anchor") == "fault",
+              "...and with the honest journal beside it: FAULT (%s; %s)" % (av, af[:1]))
+    # An extra frame PAST the lie (F2: the sent angle reads as between two frames): its far end is no recorded angle.
+    Lf = qlie(one_in_5, d30)
+    fv, _fi, ff, _fn = anchor_run(Lf, drawn(v, one_in_5, 2 * d30 * QUANTUM), J)
+    check(fv == "FAULT" and lie(ff), "extra frame past a +30 deg lie on 1 move in 5: FAULT (%s)" % fv)
+    # The extra frame at a REAL angle from later in the run: recorded, but not in this command's window.
+    rv, _ri, rf, _rn = anchor_run(qlie(one_in_5, 18 * 600), drawn(v, one_in_5, 18 * 600 * QUANTUM), J)
+    check(rv == "FAULT" and lie(rf), "extra frame at the run's own angle 18 moves later: FAULT (%s)" % rv)
+    # Two lied commands: under ANCHOR_MIN, so not a fault -- and not cleared either.
+    two = {700, 1900}
+    sv, si, sf, _sn = anchor_run(qlie(two, d30), drawn(v, two, d30 * QUANTUM), J)
+    check(sv == "BLIND" and not sf and si.get("angle_anchor") == "unexplained",
+          "two lied commands: BLIND, not a fault (%s; %s)" % (sv, si.get("angle_anchor")))
+    # Honest shapes.
+    kb = set(range(400, 700))
+    kv, ki, kf, _kn = anchor_run(L, v, journal_for(L, v, keyboard=kb))
+    check(kv == "OK" and not kf, "keyboard turning over 300 frames, no `f` among them: OK (%s; %s)"
+          % (kv, ki.get("angle_journal")))
+    vd = view_for(L, dense=4)
+    dv, di, df, _dn = anchor_run(L, vd, journal_for(L, vd))
+    check(not df and di.get("angle_anchor") == "held",
+          "four frames a move (high fps): anchor held, no fault (%s; %s)" % (dv, di.get("angle_journal")))
+    vs = view_for(L, shift=-3)
+    lv, li, lf, _ln = anchor_run(L, vs, journal_for(L, vs))
+    check(not lf and li.get("angle_anchor") == "held",
+          "a remote client (tick column 3 behind): anchor held, no fault (%s)" % lv)
+    ov, oi, of_, _on = anchor_run(L, v, journal_for(L, v, anglecause=False))
+    check(ov == "OK" and oi.get("angle_anchor") == "held", "an honest journal without anglecause: OK (%s)" % ov)
+    # A journal that cannot anchor: BLIND, never a fault.
+    n = len(v) - 4
+    tv, ti, tf, tn = anchor_run(L, v, journal_for(L, v, stop=n // 2))
+    check(tv == "BLIND" and not tf and ti.get("angle_anchor") == "blind" and any("P1872" in x for x in tn),
+          "a journal covering half the sidecar: BLIND, not a fault (%s; %s)" % (tv, ti.get("angle_journal")))
+    bad = J.replace("\nv ", "\nv x ", 1)
+    uv, ui, uf, _un = anchor_run(L, v, bad)
+    check(uv == "BLIND" and not uf and ui.get("angle_journal", "").startswith("NOT JUDGED"),
+          "a malformed journal view record: BLIND, not a fault (%s; %s)" % (uv, ui.get("angle_journal")))
+    other = "\n".join("f %s %s %d" % (l.split()[1], l.split()[2], int(l.split()[3]) + 50000) if l.startswith("f ")
+                      else l for l in J.split("\n"))
+    xv, xi, xf, _xn = anchor_run(L, v, other)
+    check(xv == "BLIND" and not xf, "another run's journal (its command numbers elsewhere): BLIND (%s; %s)"
+          % (xv, xi.get("angle_journal")))
+    # A server set landing after a frame's input, before it is drawn: the sidecar shows it a frame early.
+    def turned(view, frame, deg):
+        out = list(view)
+        p = out[4 + frame].split()
+        p[4] = "%.2f" % ((((float(p[4]) + deg) + 180.0) % 360.0) - 180.0)
+        out[4 + frame] = " ".join(p)
+        return out
+    for deg, ac, want in ((40.0, True, "held"), (2.0, False, "held"), (40.0, False, "unexplained")):
+        ev, ei, ef, _en = anchor_run(L, turned(v, 900, deg), journal_for(L, v, anglecause=ac, sets={900: deg}))
+        check(not ef and ei.get("angle_anchor") == want,
+              "a %g deg server set drawn before the next input, %s: anchor %s, no fault (%s; %s)"
+              % (deg, "anglecause records it" if ac else "no anglecause", want, ev, ei.get("angle_anchor")))
+    nv_, _ni, nf, _nn = anchor_run(L, v)
+    check(nv_ == "OK" and not nf, "no journal: the verdict the other rules give (%s)" % nv_)
+    # Without `cseq` the command rule cannot pin the .view's command column, so nothing is anchored (stated limit).
+    L0 = build(sweep=600, packets=3000)
+    v0 = view_for(L0)
+    Ll0, vl0 = drawn_lie(L0, v0, one_in_5, d30)
+    zv, zi, zf, _zn = anchor_run(Ll0, vl0, journal_for(L0, v0))
+    check(zv == "OK" and "angle_anchor" not in zi, "a recording without `cseq`: not anchored, the old verdict (%s)"
+          % zv)
+    # The honest still camera with a journal that holds one `v`: OK.
+    Ls = build(sweep=0, packets=400, cmdseq=1000)
+    vss = view_for(Ls)
+    cv, ci, cf, _cn = anchor_run(Ls, vss, journal_for(Ls, vss))
+    check(not cf and ci.get("angle_anchor") == "held", "a still camera: anchor held (%s; %s)"
+          % (cv, ci.get("angle_journal")))
+    check(len(rows) == 3000, "the fixture has 3000 moves")
+
+
+def case_journal_anchor_records():
+    """P1872: what the anchor reads off a journal.  A server angle set that lands after a frame's input and before
+    it is drawn shows on the sidecar first; anglecause records it as the next frame's baseline, written after that
+    frame's v -- it must be read as the angle that frame started from, not the one it ended on."""
+    import struct
+    import hidcheck as hc
+    J = ["FTESURF-HID 1", "anglecause 1", "begin"]
+    f32 = lambda x: struct.pack(">f", x).hex()
+    J += ["f 1000 0.001000 100", "m 0 0 1 0", "v 10 1 0 0 0.000000 10.000000 0 0",
+          "f 1000 0.002010 101", "m 0 0 1 0", "v 10 1 0 0 0.000000 45.500000 0 0",
+          "anglebaseline 0 1 %s %s 00000000" % (f32(0.0), f32(45.0)),
+          "angleend 0 1 %s %s 00000000 2" % (f32(0.0), f32(45.5)),
+          "f 1000 0.003020 101", "m 0 0 1 0", "v 10 1 0 0 0.000000 46.000000 0 0", "end 10 0.003030 6 3 0 0 0 0"]
+    a = hc.view_anchor(("\n".join(J) + "\n").encode())
+    check(a.why is None and list(a.yaw) == [10.0, 45.0, 45.5, 46.0],
+          "the baseline goes before its own frame's v (%s; %s)" % (a.why, list(a.yaw)))
+    check(list(a.lo) == [100, 101, 101, 101] and list(a.hi) == [101, 101, 101, 2 ** 62],
+          "each record's command bounds: last `f` before, first after (%s %s)" % (list(a.lo), list(a.hi)))
+    back = [x.replace("f 1000 0.003020 101", "f 1000 0.003020 99") for x in J]
+    check(hc.view_anchor(("\n".join(back) + "\n").encode()).why == "the journal's command numbers go backwards",
+          "command numbers going backwards: unusable")
+    lone = [x for x in J if not x.startswith("angleend")]
+    check(hc.view_anchor(("\n".join(lone) + "\n").encode()).why is not None, "a baseline without its end: unusable")
+    check(hc.view_anchor(b"FTESURF-HID 1\nbegin\nf 1 0.000001 5\nend 1 0.000002 0 1 0 0 0 0\n").why is not None,
+          "no v records: unusable")
+
+
 def case_angle_command_rule():
     """P1613.  THE COMMAND RULE: the recorder numbers each move's usercmd (`cseq`) and the .view stamps each frame
     with its usercmd (`cmdframe`), so each move is held against exactly its own command's frames -- no snapshot tick,
@@ -4899,6 +5125,7 @@ def main():
                case_angle_command_rule,
                case_angle_command_excuses_a_remote_clients_clock_join,
                case_angle_frameless_moves_cannot_clear,
+               case_journal_anchor, case_journal_anchor_records,
                case_angle_sweep_offset_gate,
                case_angle_sweep_join_keeps_the_one_frame_fault,
                case_angle_sweep_join_is_v9_only,

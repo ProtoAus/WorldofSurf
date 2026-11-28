@@ -614,6 +614,30 @@ def join_uploaded(r, want):
         check_file(r, key, path, sibling=True)
 
 
+def angle_journal(r, want):
+    """P1872: the signed journal as a hidcheck.ViewAnchor for the angle check -> (anchor, why).  (None, None): the
+    receipt signs no kept journal, so there is nothing to anchor to (NOEV marks a missing one); (None, why): it signs
+    one that is not here or cannot anchor, so the angles may not clear -- never a fault.  An unreadable journal does
+    not defer the angle check: a late view's read must not wait on its journal (sweep source fairness)."""
+    f = (signed_get(r, "hid") or "").split()
+    if len(f) != 3 or f[0] == "-" or f[2] != "1":
+        return None, None
+    path = want["hid"] if isinstance(want.get("hid"), str) else os.path.splitext(r.path)[0] + ".hid"
+    try:
+        data = file_bytes(r, path)
+    except OSError as exc:
+        return None, "the journal could not be read (%s)" % (exc.strerror or type(exc).__name__)
+    if data is None:
+        return None, "the journal this receipt signs is not here"
+    if hashlib.sha256(data).hexdigest() != f[0]:
+        return None, "the journal here is not the one this receipt signs"
+    try:
+        import hidcheck
+        return hidcheck.view_anchor(data), None
+    except Exception as exc:
+        return None, "the journal could not be read for the anchor (%r)" % exc
+
+
 def join_angles(r, want):
     """Does the .view the digest names describe the .rec the runid names?
 
@@ -639,7 +663,8 @@ def join_angles(r, want):
             return
         import reccheck
         rec = recording_report(r)
-        v = reccheck.check_view(view, rec, data=data)
+        anchor, unanchored = angle_journal(r, want)
+        v = reccheck.check_view(view, rec, data=data, journal=anchor)
     except OSError as exc:
         r.ioerror = True
         r.note("the angle cross-check is deferred (%r)" % exc)
@@ -651,7 +676,8 @@ def join_angles(r, want):
     bad = [m for m in v.faults if "does not describe this recording" in m
            or "does not match its sidecar" in m
            or "the sidecar is not this recording's" in m
-           or "does not show what this recording sent" in m]       # P1613's command rule
+           or "does not show what this recording sent" in m       # P1613's command rule
+           or "its input journal never recorded" in m]             # P1872's journal anchor
     independent = [m for m in v.faults if m not in bad]
     # A usable angular comparison does not make an invalid sidecar valid.
     # Unknown validation messages are faults too, not a whitelist escape.
@@ -678,8 +704,11 @@ def join_angles(r, want):
             return
     solo = v.info.get("angle_solo", "")
     cmdl = v.info.get("angle_cmd", "")     # P1613
+    unanchored = unanchored if cmdl else None   # P1872 anchors only beside the command rule (reccheck ANCHOR_EPS)
+    jrnl = ("not anchored to the input journal: " + unanchored if unanchored
+            else v.info.get("angle_journal", ""))    # P1872
     # Reserve sweep's bounded detail field for measurements before validation prose.
-    detail = [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + independent[:1]
+    detail = [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + ([jrnl] if jrnl else []) + independent[:1]
     detail.extend(n for n in v.notes if n.startswith("the tight angle rule did not judge this pair:"))
     r.angles_detail = "; ".join(detail)
     # BLIND IS ABOUT THE SWEEP RULE ONLY.  Nearly every run the fleet records
@@ -695,15 +724,19 @@ def join_angles(r, want):
     # and when reccheck reworded that line the branch went dead: every pair the
     # tight rule never judged -- which is most of them -- came back a confident
     # OK.  reccheck now says which rule decided, in one word.
-    blind = v.info.get("angle_rule", "sweep-only") != "tight"
+    # P1872: a journal here that did not hold the view to its recorded angles keeps the pair from clearing too.
+    blind = (v.info.get("angle_rule", "sweep-only") != "tight" or bool(unanchored)
+             or v.info.get("angle_anchor", "held") != "held")
     r.angles = "FAULT" if bad else ("BLIND" if blind else "OK")
     if bad:
         # SAID IN FULL, because the three facts TOGETHER are the finding and any
         # one of them alone reads as something milder.
         # Keep this primary: sweep stores the first fault as its short reason.
         r.fault("the signature is over this .view, the .view hashes to the "
-                "digest that was signed, AND the .view does not describe this "
-                "recording: %s" % bad[0].split(": ", 1)[-1])
+                "digest that was signed, AND the .view %s: %s"
+                % ("shows angles its signed input journal never recorded"
+                   if "its input journal never recorded" in bad[0] else "does not describe this recording",
+                   bad[0].split(": ", 1)[-1]))
         if validation:
             r.fault(validation)
     elif r.angles == "BLIND":

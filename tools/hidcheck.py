@@ -72,6 +72,7 @@ Usage:
 """
 
 import argparse
+import array
 import bisect
 import glob
 import io
@@ -3655,6 +3656,130 @@ def check_identity(r, head, views, controller=False, unavailable=False,
                               "keyboard turn)%s" % (len(y_judged), y_not))
     else:
         r.info["identity"] = "exact on all %d judged frames%s" % (len(y_judged), y_not)
+
+
+# P1872: THE VIEW ANCHOR.  The .view is written by the player's own game, so no rule over the .view and the .rec
+# alone can tell a frame the player saw from one drawn to match an altered sent angle.  The journal records every
+# angle the view held at an input frame ('v' is written whenever anything moved or the angle changed) and, with
+# anglecause, the angle at the start of the frame when something set it in between (anglebaseline) and each
+# operation's result (angleop).  view_anchor() extracts exactly those, for reccheck.journal_anchor().
+ANCHOR_MAX = 4000000        # angle or `f` records held; past it the anchor is unusable, never a partial one
+_ANCHOR_LABEL = 2 ** 31     # `f` prints cl.movesequence with %i
+
+
+class ViewAnchor:
+    """Angle records in the order the client's view held them, each with `lo`/`hi`: the command numbers of the last
+    `f` before it and of the first `f` after it (cl.movesequence never decreases, so the frame that wrote it was
+    building a command in [lo, hi]).  `why` is None when usable, else why nothing may be judged from it."""
+
+    def __init__(self):
+        self.pitch, self.yaw = array.array("d"), array.array("d")
+        self.lo, self.hi = array.array("q"), array.array("q")
+        self.first = self.last = None   # the first and last `f` command number
+        self.anglecause = False
+        self.ended = False          # closed by its `end` (after the sidecar), not cut short or truncated
+        self.why = None
+
+
+def view_anchor(data):
+    """Bytes of a .hid -> ViewAnchor.  Never raises on content: a record this needs that does not parse makes the
+    whole anchor unusable (the journal's own check faults the record), never a partial one."""
+    a = ViewAnchor()
+    text = io.StringIO(data.decode("utf-8", errors="replace"), newline=None)
+    if text.readline().split() != ["FTESURF-HID", "1"]:
+        a.why = "not a version 1 journal"
+        return a
+    for line in text:
+        t = line.split()
+        if t and t[0] == "begin":
+            break
+        if t and t[0] == "anglecause":
+            a.anglecause = t[1:] == ["1"]
+    else:
+        a.why = "the journal has no 'begin'"
+        return a
+    lpos, lval = array.array("q"), array.array("q")     # per `f`: the records held before it, its command number
+    nv = 0
+    base = None         # an anglebaseline waiting for its angleend
+    vlast = False       # the last record held is a `v`
+    for n, line in enumerate(text):
+        t = line.split()
+        if not t:
+            continue
+        k = t[0]
+        if k in ("end", "truncated"):
+            a.ended = k == "end"
+            break
+        try:
+            if k == "f":
+                if len(t) != 4 or not t[3].lstrip("-").isdigit() or not t[3].isascii():
+                    raise ValueError
+                q = int(t[3])
+                if abs(q) >= _ANCHOR_LABEL:
+                    raise ValueError
+                if a.last is not None and q < a.last:
+                    a.why = "the journal's command numbers go backwards"
+                    return a
+                lpos.append(len(a.pitch))
+                lval.append(q)
+                a.last = q
+                if a.first is None:
+                    a.first = q
+                continue
+            if k == "v":
+                if len(t) not in (7, 9):
+                    raise ValueError
+                pose = (float(t[5]), float(t[6]))
+                if not all(math.isfinite(x) and abs(x) <= V_YAW_MAX for x in pose):
+                    raise ValueError
+                nv += 1
+            elif k == "anglebaseline":
+                if len(t) != 6:
+                    raise ValueError
+                base = (t[2], _angle_pose(t[3:6]))
+                continue
+            elif k == "angleend":
+                if len(t) != 7 or base is None or base[0] != t[2]:
+                    raise ValueError
+                ordinal = _angle_uint(t[6])
+                pose, base, k = base[1], None, "anglebaseline"
+                if ordinal and vlast and ordinal == nv:
+                    # Written after its own frame's v, but the angle the frame STARTED from: put it before that v.
+                    p, y, lo = a.pitch.pop(), a.yaw.pop(), a.lo.pop()
+                    a.pitch.append(pose[0])
+                    a.yaw.append(pose[1])
+                    a.lo.append(lo)
+                    pose, k = (p, y), "v"
+            elif k == "angleop":
+                if len(t) not in (15, 16):
+                    raise ValueError
+                pose = _angle_pose(t[11:14])
+            else:
+                continue
+        except ValueError:
+            a.why = "body line %d: an unusable %r record" % (n + 1, k)
+            return a
+        a.pitch.append(pose[0])
+        a.yaw.append(pose[1])
+        a.lo.append(a.last if a.last is not None else -1)
+        vlast = k == "v"
+        if len(a.pitch) > ANCHOR_MAX or len(lpos) > ANCHOR_MAX:
+            a.why = "more than %d records" % ANCHOR_MAX
+            return a
+    if base is not None:
+        a.why = "an anglebaseline without its angleend"
+    elif not nv:
+        a.why = "no 'v' records (no recorded view angles)"
+    elif not lpos:
+        a.why = "no 'f' record (no command numbers)"
+    if a.why:
+        return a
+    j, top = 0, 2 ** 62
+    for i in range(len(a.pitch)):
+        while j < len(lpos) and lpos[j] <= i:
+            j += 1
+        a.hi.append(lval[j] if j < len(lpos) else top)
+    return a
 
 
 def cross_check(hid, viewpath):

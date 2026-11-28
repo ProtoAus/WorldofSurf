@@ -1,5 +1,21 @@
 # AGENT_NOTES.md
 
+## P1872 journal anchor: what it does to angle fixtures (29 Nov 2026)
+
+- `rcptcheck.join_angles` now hands the signed, digest-matching `.hid` to `reccheck.check_view(journal=...)`
+  (`hidcheck.view_anchor` parses it). Only on recordings with `cseq` (the command rule ran). Each `.view` frame of
+  command c must show an angle the journal recorded for a frame that could have built c or c-1, or the one in
+  force when that window opened: `angle_anchor` held / unexplained / blind / fault. Anything but held keeps the
+  pair from OK; a fault needs ANCHOR_MIN commands past the cut (0.05 deg with anglecause, 3 without).
+- A test pairing a journal with a view it does not describe now reads BLIND (labels elsewhere) or FAULT (labels
+  overlapping, angles different). Build the journal from the view: `test_reccheck.journal_for`. A receipt that
+  signs a kept journal with none on disk is BLIND on a `cseq` recording; one that signs none is unchanged.
+- Fleet 29 Nov, 278 journal+view pairs (7.16M frames): every frame of the 152 anglecause journals within print
+  resolution (0.0055 deg) of a recorded angle; older journals within 1.01 deg. The anglebaseline line follows its
+  own frame's `v` in the file but is the angle that frame started from; read in file order it faked 0.046 deg.
+- reccheck's CLI picks up the `.hid` beside a `.rec`; `case_journal_anchor*` in test_reccheck and
+  `test_journal_anchor` in test_rcptcheck are the arms.
+
 ## P1874 per-player map state at !r and arm: driving it from a test (29 Nov 2026)
 
 - SV_MapStateReset (sv_entities.qc): a warp (SV_ZoneMoveAt except a stage restart; a save load into a start; a
