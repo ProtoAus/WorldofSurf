@@ -185,6 +185,7 @@ void() PutClientInServer =
 	SV_TpDestReset(self);             // Patch 1050: first, so its OnEndTouch writes are cleared below
 	self.targetname   = "";
 	self.run_srcclass = "";           // Patch 865: AddOutput classname, same reasoning
+	self.run_namesrc = self.run_classsrc = world;     // P1874
 	self.vbsp_ctx     = "";           // Patch 1036: AddContext, same reasoning
 	self.run_speedmod  = 0;
 	self.bank_speed_player = world;
@@ -1224,7 +1225,10 @@ void() SV_PeStateApply =
 	self.flags = self.flags - (self.flags & FL_ONGROUND);
 	self.run_wasground = FALSE;
 	if (self.pe_st_hasname)
+	{
 		self.targetname = self.pe_st_name;  // P1405: the name the report's player had
+		self.run_namesrc = world;           // P1874: no trigger wrote it
+	}
 	sprint(self, PRINT_HIGH, sprintf("pe_state: on command %.0f at %v vel %v\n", seq, self.origin, self.velocity));
 };
 

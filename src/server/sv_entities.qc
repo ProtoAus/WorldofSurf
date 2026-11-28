@@ -521,7 +521,7 @@ string  vbsp_io_value;
 .string vbsp_tpdest;
 float   vbsp_tpdest_map;		// a SetRemoteDestination has run on this map (progs reload per map)
 float   vbsp_pstate_map;		// P1874: a player was given a name/class or spent a trigger_once on this map
-.entity run_namesrc;			// P1874: the entity whose output last wrote this player's name or class
+.entity run_namesrc, run_classsrc;	// P1874: whose output wrote this player's name / class (world: none)
 entity  vbsp_io_src;			// P1874: the source of the input SV_ApplyInputRaw is delivering
 
 // Source keys this section reads.  `wait` and `count` are Quake field names
@@ -2866,7 +2866,7 @@ void(entity t, string param) SV_IOAddOutput =
 		{
 			t.run_srcclass = v;
 			vbsp_pstate_map = TRUE;     // P1874
-			t.run_namesrc = vbsp_io_src;
+			t.run_classsrc = vbsp_io_src;
 			if (SV_DevOn())
 				dprint(sprintf("addoutput: %s classname %s\n", t.netname, v));
 		}
@@ -6739,19 +6739,40 @@ float(entity d, entity p, float ctx) SV_MapStateRow =
 	return FALSE;
 };
 
+// P1874: is t one of the start area's own sources at an arm -- a trigger p still stands in, or a spent
+// trigger_once p's body is inside (spending one clears p's touch masks)?  The body's box must overlap it:
+// the masks of a trigger p was teleported out of hold p until the next command's end edge.
+float(entity t, entity p, int bit) SV_MapStateHeld =
+{
+	if (!t || wasfreed(t))
+		return FALSE;
+	if (p.absmin_x > t.absmax_x || p.absmax_x < t.absmin_x)
+		return FALSE;
+	if (p.absmin_y > t.absmax_y || p.absmax_y < t.absmin_y)
+		return FALSE;
+	if (p.absmin_z > t.absmax_z || p.absmax_z < t.absmin_z)
+		return FALSE;
+	if (SV_TouchHolds(t, p, bit))
+		return TRUE;
+	if (t.vbsp_once_done & bit)
+		return TRUE;
+	return FALSE;
+};
+
 // P1874: what a map wrote onto one player -- an AddOutput name or class, the trigger_onces they spent, the
 // name/class writes still queued for them -- back to a fresh connect's.  Before, a name lived until respawn
 // and a spent trigger_once until disconnect, so name filters judged a new attempt by the last one.
-//   warp (SV_ZoneMoveAt but a stage restart, a load into a start): the body leaves its triggers, so their
-//     touches end first as at respawn (a start trigger names the player again on arrival) and contexts go too.
+//   warp (SV_ZoneMoveAt but a stage restart; a load into a start; a resume abort): the body leaves its
+//     triggers, so their touches end first as at respawn (a start trigger names the player again on
+//     arrival) and contexts go too.
 //   arm (SV_TimerArm's new admission): nothing moves, so no touch ends (an OnEndTouch would fire inside the
-//     box); a name whose trigger the player still stands in, a spent trigger_once the body is inside and a
-//     queued write from a trigger still held are the start area's own and stay.
-// OnTrigger's shared `wait` window is left alone.
+//     box); a name or class whose own source SV_MapStateHeld calls held, a spent trigger_once the body is
+//     inside and a queued write from a held source are the start area's own and stay.
+// OnTrigger's shared `wait` window is left alone.  A source goes with every value written without one.
 void(entity p, float warp, string why) SV_MapStateReset =
 {
 	local entity e, nx;
-	local float n, spent, kept, dropped, keep;
+	local float n, spent, kept, dropped, keepn, keepc;
 	local int bit;
 	local string nm, cl, cx;
 
@@ -6761,18 +6782,19 @@ void(entity p, float warp, string why) SV_MapStateReset =
 		bit = (int)1 << (int)n;
 	if (warp && vbsp_pstate_map)
 		SV_TouchRelocate(p);
-	keep = FALSE;
+	keepn = keepc = FALSE;
 	if (!warp)
-		keep = SV_TouchHolds(p.run_namesrc, p, bit);
+	{
+		keepn = SV_MapStateHeld(p.run_namesrc, p, bit);
+		keepc = SV_MapStateHeld(p.run_classsrc, p, bit);
+	}
 	spent = kept = dropped = 0;
 	if (bit && vbsp_pstate_map)
 		for (e = nextent(world); e; e = nextent(e))
 			if (e.vbsp_once_done & bit)
 			{
 				if (!warp)
-				if (p.absmin_x <= e.absmax_x && p.absmax_x >= e.absmin_x)
-				if (p.absmin_y <= e.absmax_y && p.absmax_y >= e.absmin_y)
-				if (p.absmin_z <= e.absmax_z && p.absmax_z >= e.absmin_z)
+				if (SV_MapStateHeld(e, p, bit))
 				{
 					kept = kept + 1;
 					continue;
@@ -6784,7 +6806,7 @@ void(entity p, float warp, string why) SV_MapStateReset =
 	{
 		nx = find(e, classname, "vbsp_iodelay");	// before the remove
 		if (SV_MapStateRow(e, p, warp))
-		if (warp || !SV_TouchHolds(e.owner.owner, p, bit))
+		if (warp || !SV_MapStateHeld(e.owner.owner, p, bit))
 		{
 			remove(e);
 			dropped = dropped + 1;
@@ -6798,15 +6820,20 @@ void(entity p, float warp, string why) SV_MapStateReset =
 		cx = p.vbsp_ctx;
 		p.vbsp_ctx = "";
 	}
-	if (!keep)
+	if (!keepn)
 	{
 		p.targetname = "";
+		p.run_namesrc = world;
+	}
+	if (!keepc)
+	{
 		p.run_srcclass = "";
+		p.run_classsrc = world;
 	}
 	if (SV_DevOn())
-	if (((nm != "" || cl != "") && !keep) || cx != "" || spent || dropped)
-		dprint(strcat(sprintf("mapstate: %s at %s: name '%s' class '%s' %s", p.netname, why, nm, cl,
-		                      keep ? "kept (its trigger still holds the player)" : "cleared"),
+	if ((nm != "" && !keepn) || (cl != "" && !keepc) || cx != "" || spent || dropped)
+		dprint(strcat(sprintf("mapstate: %s at %s: name '%s' %s, class '%s' %s", p.netname, why,
+		                      nm, keepn ? "kept" : "cleared", cl, keepc ? "kept" : "cleared"),
 		              sprintf(", %g trigger_once re-armed (%g kept), %g queued write(s) dropped", spent, kept, dropped),
 		              (cx != "") ? ", contexts cleared\n" : "\n"));
 };

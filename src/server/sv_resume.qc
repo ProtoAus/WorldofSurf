@@ -1251,6 +1251,7 @@ void(entity e) SV_MsAbort =
 	// the body at its spawn); SV_MsAbortHere takes the park point's instead.
 	SV_TimerIdle(e);
 	e.run_t_azone = -1;
+	SV_MapStateReset(e, TRUE, "a resume abort");     // P1874: as a load into a start; the carrier goes below
 	e.velocity = '0 0 0';
 	SV_ClearCarrier(e);
 	e.movetype = MOVETYPE_WALK;

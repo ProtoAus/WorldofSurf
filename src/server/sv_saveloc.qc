@@ -2387,6 +2387,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		SV_TouchRelocate(e);
 		e.targetname = savedname;
 		e.run_srcclass = savedcls;     // Patch 865: the class filters' marker
+		e.run_namesrc = e.run_classsrc = world;     // P1874: restored, not written by a trigger
 	}
 	if (hasctx)
 	{

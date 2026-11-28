@@ -19,8 +19,14 @@
 - Measured limit of the census (census1874/tools/lasting.py; lists in census1874/data/all-lists.json, private):
   50 timed library maps where a Disable/Enable/Kill a player's own earlier attempt fired is not re-armed before
   the gate and the bank does not price it ("strong"); 143 weaker ("plausible"). Rotation (93 maps): one strong,
-  bhop_bowling (bowling minigame: pin Kills and teleport Enables on shared timers), not examined in game; 8
-  plausible, of which gigaheish and ahop_coast were run (above). P1874 resets per-player state only.
+  bhop_bowling; 8 plausible, of which gigaheish and ahop_coast were run (above). P1874 resets per-player state only.
+- bhop_bowling (read from the lump, not run): a player's own earlier attempt does not carry over (main: a lane
+  entry resets math_rounds and disables teleport_to_end; bonus: teleport_start resets counter_current_level).
+  Its counters (math_rounds, counter_downed_pins, counter_validate, counter_current_level) are shared map
+  entities, so a second client can play the bonus for you; the bank charges only the final Enable. Whether the
+  func_physbox pins fall in our engine is unchecked.
+- Not reset: a delayed rename relayed through another entity (logic_relay etc.) is not matched as a queued
+  write to the player (24 zoned maps, all <= 1 s); response contexts survive a walk-in arm.
 - A stage restart (`!r`/`!s N` on the stage a run is on) keeps the run's names and spent trigger_onces, as it
   keeps its clock. A finished stage run's handover arm keeps what the previous stage gave. A walk-in arm keeps
   response contexts (the momentum_tools bhop port sets them in the air); warps and loads into a start clear them.
