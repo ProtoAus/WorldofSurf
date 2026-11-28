@@ -21,6 +21,11 @@
 
 ## next
 
+### P1901 Net graph
+- New net_graph console command, like Counter-Strike: Source's, drawn at the bottom right with no backdrop. net_graph 1 shows FPS with your 1% and 0.1% lows, then ping, jitter, the server tick, packets out and in a second, and packet loss.
+- net_graph 2 adds a dot for every server packet (its ping), scrolling left one step per tick: red bars are lost packets, yellow ones packets the server held back, and orange dots arrived late or bunched.
+- net_graph 3 also graphs your slowest frame between packets, so a frame rate stutter and a network spike line up. net_graphpos 2 or 3 moves it to the centre or left; net_graphheight lifts it.
+
 ### P1899 Smoother save practice
 - Loading your save again after falling back into the start no longer freezes the game for a moment while it re-reads the save's files.
 - Letting go of a save at speed no longer snaps you back and forward when the lobby answers a moment late.

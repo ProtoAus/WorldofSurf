@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P1901 net_graph
+
+- On a lobby, type `net_graph 3`: bottom right, two lines (FPS / 1% Lows / 0.1% Lows, then Ping / Jitter / Tick / Out / In / Loss) over a dot graph and a frame bar graph, no backdrop. Check it reads on a bright sky and a dark map, that the dots move left one step per tick, and that ping and Tick match the scoreboard and the map's mode (66.7 surf, 100 bhop). Try `net_graph 1` and `2`, `net_graphpos 2` / `3`, and with `show_fps 1` (the overlay should sit above its counter). Say whether the sizes, colours and the four-a-second text refresh feel right. Linux headless checks only so far (local server, faked loss); Windows and a real lobby line are untested.
+
 ## P1896 main-menu leaderboard, P1897 profile community stats
 
 - Main menu > Maps, pick a map, open its leaderboard, then join a lobby on the same map and press Tab: the two should look and behave alike (tabs, mode chips, podium plates, hover). In the menu board: click a row (their Stats page; Back returns to the board), type a name in Search players, press "my profile", scroll far down a big board (more rows load), switch WOS / Momentum / CS:S and the stages in the TRACK list, and Esc. Linux headless screenshots only so far; hover, keys and Windows are untested.
