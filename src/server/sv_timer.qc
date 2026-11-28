@@ -4666,10 +4666,23 @@ void(entity e, string s) SV_RecPut =
 
 // Native wire emission calls this only from an idle VM. No live recorder means
 // no authority row and no client marker; no file ownership is handed to C.
-string(entity e, string opid, string basis, string wirefmt, string wirehex) SV_RecAngleOperation =
+// P1865: `context` is "" for QW ABS; for qwdel2n it is "<target f32x3 hex> <lastcmd s16x3 hex> <lastcmd's
+// command sequence> <outgoing seq>", written as four more words. qwdel2n rows stay off until `rec_anglecause_delta 1`: older readers and the old
+// native verifier fault them, so readers must be updated first. With the switch on, no row inside a pause or spec
+// window (the reader refuses angleop there; the client then gets no marker and its observation abstains). With it
+// off, every row -- QW ABS only -- is written exactly as P1565 writes it, so the REC stays byte-identical to main.
+string(entity e, string opid, string basis, string wirefmt, string wirehex, string context) SV_RecAngleOperationCtx =
 {
-	local float before, cap;
+	local float before, cap, delta, on;
+	delta = (wirefmt == "qwdel2n");
+	on = cvar("rec_anglecause_delta");
+	if (delta && (!on || tokenize(context) != 4))
+		return "";
+	if (!delta && context != "")
+		return "";
 	if (!e.rec_rec_anglecause || !SV_RecLive(e) || e.rec_rec_full)
+		return "";
+	if (on && (e.rec_rec_sesspend || e.run_sp_open))
 		return "";
 	if (e.run_t_state != TS_RUNNING || e.run_t_frzon || !e.run_t_clock)
 		return "";
@@ -4681,10 +4694,40 @@ string(entity e, string opid, string basis, string wirefmt, string wirehex) SV_R
 	before = e.rec_rec_lines;
 	SV_RecPut(e, strcat(sprintf("angleop %d %d %d %s ",
 		e.rec_rec_pk, e.run_movetick, e.rec_rec_in, e.rec_rec_nonce),
-		sprintf("%s %s %s %s", opid, basis, wirefmt, wirehex)));
+		sprintf("%s %s %s %s", opid, basis, wirefmt, wirehex), delta ? strcat(" ", context) : ""));
 	if (e.rec_rec_full || e.rec_rec_lines != before + 1)
 		return "";
 	return e.rec_rec_nonce;
+};
+
+// P1565's five-argument name, kept so an engine without SV_RecAngleOperationCtx still records QW ABS (never a delta).
+string(entity e, string opid, string basis, string wirefmt, string wirehex) SV_RecAngleOperation =
+{
+	return SV_RecAngleOperationCtx(e, opid, basis, wirefmt, wirehex, "");
+};
+
+// P1865: the first command the server received acknowledging a delta's packet -- "<cmd sequence> <angles s16x3
+// hex>" -- tied to the operation, so a reader can hold the journal frame that built that command to it. `nonce` is
+// the one the operation row returned; a different nonce now (a resumed run) writes nothing. Same gates as the
+// operation row; no row leaves the operation unbound (never a fault).
+void(entity e, string opid, string nonce, string context) SV_RecAngleAck =
+{
+	local float cap;
+	if (!cvar("rec_anglecause_delta") || tokenize(context) != 2)
+		return;
+	if (!e.rec_rec_anglecause || !SV_RecLive(e) || e.rec_rec_full)
+		return;
+	if (e.rec_rec_sesspend || e.run_sp_open)
+		return;
+	if (e.run_t_state != TS_RUNNING || e.run_t_frzon || !e.run_t_clock)
+		return;
+	if (strlen(e.rec_rec_nonce) != 32 || nonce != e.rec_rec_nonce)
+		return;
+	cap = e.rec_rec_stream ? FS_RECMAX_STREAM : FS_RECMAX_BUF;
+	if (e.rec_rec_lines >= cap)
+		return;
+	SV_RecPut(e, strcat(sprintf("angleack %d %d %d %s ", e.rec_rec_pk, e.run_movetick, e.rec_rec_in, e.rec_rec_nonce),
+		strcat(opid, " ", context)));
 };
 
 /*
