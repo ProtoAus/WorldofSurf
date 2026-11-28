@@ -180,8 +180,7 @@ float(vector pos, string key) MSet_Keycap =
 {
 	local float w;
 	w = max(MSET_CH, ceil(MT_Width(key, 16, 0)) + 20);
-	sui_style_box(pos, [w, MSET_CH], 6, SUI_THEME_CHIP, SUI_THEME_EDGE_HI, 1);
-	MT_Place(pos, [w, MSET_CH], key, 16, COL_TEXT, 1);
+	UK_KeycapBox(pos, [w, MSET_CH], key, 16, 1);           // P1906: the kit's keycap
 	return w;
 };
 
@@ -403,11 +402,15 @@ void(vector pos, vector size) MSet_Rail =
 		sui_action_element([8, y], [size_x - 16, ih], id, sui_noop);
 		on = (mset_sec == i);
 		hot = sui_is_hovered(id);
-		if (on || hot) sui_roundbox([8, y], [size_x - 16, ih], 8, on ? COL_ROW_SEL : COL_ROW_HOVER, 1);
-		if (on) sui_roundbox([8, y + 10], [3, ih - 20], 1, COL_ACCENT, 1);
-		sui_text([22, y + (ih >= 52 ? 9 : 10)], SZ_LABEL, ui_fit_text(MSet_Name(i), size_x - 40, SZ_LABEL), on ? COL_ACCENT : COL_TEXT, 1, 0);
+		// P1906: a tab, so the kit's outlined pill; the name and its line under it centred.
+		UK_PillLook([8, y], [size_x - 16, ih], "", 16, on, hot, sui_is_held(id), 1, -1);
 		if (ih >= 52)
-			sui_text([22, y + 31], '12 12 0', ui_fit_text(MSet_Sub(i), size_x - 40, '12 12 0'), COL_DIM, 1, 0);
+		{
+			UK_Label([24, y + 6], [size_x - 48, 22], MSet_Name(i), 16, on ? COL_ACCENT : COL_TEXT, 1);
+			UK_Label([24, y + 27], [size_x - 48, 18], MSet_Sub(i), 12, COL_DIM, 1);
+		}
+		else
+			UK_Label([24, y], [size_x - 48, ih], MSet_Name(i), 16, on ? COL_ACCENT : COL_TEXT, 1);
 		if (sui_is_released(id)) MSet_Open(i);
 		y = y + ih + 4;
 	}
@@ -427,7 +430,7 @@ float(float width) MSet_Strip =
 	{
 		w = ceil(MT_Width(MSet_Name(i), 16, 0)) + 28;
 		if (x > 0 && x + w > width) { x = 0; y = y + MSET_CH + 6; }
-		if (MT_Button(sprintf("set_sec%g", i), [x, y], [w, MSET_CH], MSet_Name(i), 0, TRUE, mset_sec == i)) MSet_Open(i);
+		if (UK_Chip(sprintf("set_sec%g", i), [x, y], [w, MSET_CH], MSet_Name(i), 16, mset_sec == i)) MSet_Open(i);
 		x = x + w + 6;
 	}
 	return y + MSET_CH;

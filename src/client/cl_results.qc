@@ -1007,12 +1007,7 @@ void(vector scr) Results_DrawToast =
 // A keycap, then what it does (Scores_Hint's shape).  -> where the next one starts.
 float(float x, float y, string key, string what, float sz, float a) Results_Hint =
 {
-	local float kw;
-	kw = stringwidth(key, TRUE, [sz, sz]) + sz;
-	_sui_round_draw([x, y - 2 * ui_cv_scale, 0], [kw, sz + 4 * ui_cv_scale, 0], 3 * ui_cv_scale,
-	                SUI_THEME_CHIP, a);
-	HUD_Text([x + sz * 0.5, y], key, sz, SUI_THEME_TEXT, a);
-	x = x + kw + sz * 0.4;
+	x = x + UK_Keycap(x, y, key, sz, Font_Px(sz) + 4 * ui_cv_scale, a) + sz * 0.4;    // P1906: the kit's keycap
 	if (what == "")
 		return x;
 	HUD_Text([x, y], what, sz, SUI_THEME_DIM, a);

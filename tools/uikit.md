@@ -44,6 +44,7 @@ hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is
 | `UK_SegWell(pos, sz)` + `UK_Seg(id, pos, sz, label, tsz, on)` | segmented tabs |
 | `UK_Switch` / `UK_Switch3` | 2- and 3-way sliding switches |
 | `UK_Hint(xr, y, tsz, key, what)` | keycap hint, right to left |
+| `UK_Keycap(x, ty, key, tsz, h, a)`, `UK_KeycapBox(pos, sz, key, tsz, a)` | the one outlined keycap; `UK_Keycap` puts the key on the line of words at `ty` |
 | `UK_Rank(xr, rowy, d, rowh, cw, tsz, rank, a, plate)`, `UK_RankColour` | rank with podium plates |
 | `UK_Tag(xr, yc, tsz, label, col)`, `UK_TagW` | coloured pill (groups) |
 | `UK_RowBar`, `UK_Rule`, `UK_Caption` | row highlight, hairline, muted heading |
@@ -89,6 +90,13 @@ Pills: `ui_chip`, `ui_filter_chip`, `HE_Chip` (its show/hide box stays a checkbo
 Segments: `KC_Seg`, `MSet_Seg`, `Mrow_Switch`, and the wells of `Scores_ViewSwitch`, the board's Online/Local,
 `KC_Header` and hud_player's pages. `KC_KbChip`'s key name is centred.
 
+## On the kit since P1906
+
+Keycaps: `UK_Hint` (both leaderboards' footers), `Results_Hint`, `Account_Cap`, `MSet_Keycap`.
+Tabs: the top menu bar (`MH_Tabs`: the screens are one segmented control in the display face, Disconnect and Quit
+action boxes), Settings' side rail (`MSet_Rail`: outlined pills, name and subtitle centred) and its narrow strip
+(`MSet_Strip`: pills), and hud_gfx's tab column (pills, still picked on the press).
+
 ## Still local (move to the kit when next touched)
 
 Kept apart on purpose: `KeyMenu_Row` (the save-lock and 7 other key menus: a row with a numbered keycap, not a
@@ -96,11 +104,12 @@ button), `KC_KbChip` (a key on the keyboard map), `TASOptUI_Cell` (a table cell)
 navigation), `LineGraph_Chip` (a pill with a series dot), `ui_mode_switch` (Surf/Bhop knob switch),
 `MT_Pill` = `Tour_Pill` (status tags), `Gfx_Chip` (hud_gfx, above).
 Still to unify:
-- Segmented/tabs: `MSet_Seg`'s narrow stepper fallback, `MH_Tabs`, `MUp_DrawTabs`, `MSet_Rail` and cl_gfx's tabs.
+- `MSet_Seg`'s narrow stepper fallback (its value box), hud_gfx's other controls (steppers, value, close, footer: Lex's
+  favourite, left un-outlined; offer before changing).
 - Sliders (4 looks): `MSet_Slider`, `KC_Slider`, `WPU_Slider`, `Av_Slider`. Progress bars (5): `MH_Progress`,
   `MUp_Bar`, m_maprows download bar, `ui_status_bar`, `Cmp_Bar`.
 - Fields: `ui_field*`, `KC_FieldDraw`, `Rp_FieldBox` (FOCUS peach, not ACCENT), `Chat_DrawField`.
-- Key hints/keycaps: `Results_Hint`, `Account_Cap` (rimmed), `MU_HomeHint`, `MSet_Keycap` (rimmed), `KC_Cap`, `HUD_Key`.
+- Keycaps still their own: `KC_Cap` (the keyboard map), `HUD_Key` (the input display), `KeyMenu_Row`'s state caps.
 - Fit helpers: `ui_fit_text`, `MT_Fit`, `KC_Fit`, `Tour_HudFit`, `Chat_Fit` -> `UK_Fit`.
 - The HUD box title bar (title, countdown, hairline) is copied 7 times: cl_vote, cl_prederr, cl_crash,
   cl_tasupload, cl_resume, cl_saveloc, cl_share. No shared close (X) button exists.

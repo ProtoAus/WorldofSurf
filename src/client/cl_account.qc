@@ -1057,9 +1057,7 @@ float(float x, float y, float sz, string cap, string what) Account_Cap =
 	if (cap == "")
 		return x;
 	px = Font_Px(sz);
-	cw = stringwidth(cap, TRUE, [px, px]) + px * 0.9;
-	Account_Box([x, y - px * (0.28 + FONT_CAPDROP)], [cw, px * 1.56], ceil(px * 0.3), SUI_THEME_CHIP, SUI_THEME_EDGE_HI, 1);
-	HUD_Text([x + px * 0.45, y], cap, sz, SUI_THEME_DIM, 1);
+	cw = UK_Keycap(x, y, cap, px, ceil(px * 1.56), 1);     // P1906: the kit's keycap
 	x = x + cw + px * 0.5;
 	HUD_Text([x, y], what, sz, SUI_THEME_MUTED, 1);
 	return x + stringwidth(what, TRUE, [px, px]) + px * 1.3;

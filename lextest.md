@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P1906 tabs and keycaps
+
+- Main menu: hover and click the top bar's tabs (the lit tab should follow the screen, Quit still quits), open Settings and click each section in the side list, and open the Graphics menu (gfx_menu) and switch its tabs. Key hints (leaderboard footer, results card, Steam link) should all be the same outlined keycap. Linux headless screenshots only.
+
 ## P1900 one button style
 
 - Open the HUD editor (hud_edit), key settings (config_menu), the Tournament tab, Settings and the Maps screen, and hover and click a few buttons, chips and tabs: hover rims, the selected look and the pressed look should all read clearly, and every label should sit centred. `ui_gallery` (menu) and `hud_gallery` (in a map) show every control side by side. The Graphics menu (gfx_menu) is meant to look exactly as before. Linux headless screenshots only; hover, keys and Windows untested.

@@ -351,17 +351,34 @@ float(string id, vector pos, vector sz, string label, float tsz, float primary) 
 };
 
 // A key hint ending at `xr`: a keycap, then what it does. -> where the next one to its left ends.
+// P1906: the one keycap, outlined as every control is: a box holding `key` centred.
+void(vector pos, vector sz, string key, float tsz, float a) UK_KeycapBox =
+{
+	UK_Box(pos, sz, ceil(sz_y * 0.25), SUI_THEME_CHIP, SUI_THEME_EDGE_HI, a);
+	UK_Label(pos, sz, key, tsz, SUI_THEME_TEXT, a);
+};
+
+// A keycap at x whose key sits on the line of words drawn at `ty` (their top), `h` tall. -> its width.
+float(float x, float ty, string key, float tsz, float h, float a) UK_Keycap =
+{
+	local float w, px;
+	px = Font_Px(tsz);
+	w = max(h, ceil(stringwidth(key, TRUE, [px, px]) + px));
+	UK_KeycapBox([x, ty - (h - px) * 0.5 - px * FONT_CAPDROP], [w, h], key, px, a);
+	return w;
+};
+
+// A key hint ending at `xr`: a keycap, then what it does. -> where the next one to its left ends.
 float(float xr, float y, float tsz, string key, string what) UK_Hint =
 {
-	local float kw, ww;
+	local float kw, ww, px;
 
-	tsz = Font_Px(tsz);
-	ww = stringwidth(what, TRUE, [tsz, tsz]);
-	kw = stringwidth(key, TRUE, [tsz, tsz]) + tsz;
-	sui_text([xr - ww, y], [tsz, tsz], what, SUI_THEME_DIM, 1, 0);
-	UK_Fill([xr - ww - tsz * 0.5 - kw, y - 3], [kw, tsz + 6], 4, SUI_THEME_CHIP, 1);
-	sui_text([xr - ww - kw, y], [tsz, tsz], key, SUI_THEME_TEXT, 1, 0);
-	return xr - ww - tsz * 0.5 - kw - tsz * 1.4;
+	px = Font_Px(tsz);
+	ww = stringwidth(what, TRUE, [px, px]);
+	sui_text([xr - ww, y], [px, px], what, SUI_THEME_DIM, 1, 0);
+	kw = max(px + 6, ceil(stringwidth(key, TRUE, [px, px]) + px));
+	UK_Keycap(xr - ww - px * 0.5 - kw, y, key, px, px + 6, 1);
+	return xr - ww - px * 0.5 - kw - px * 1.4;
 };
 
 // ---- rows ----------------------------------------------------------------------

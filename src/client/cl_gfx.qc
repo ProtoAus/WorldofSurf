@@ -1050,8 +1050,9 @@ void(vector scr) Gfx_Draw =
 	at = pos + [pad, th, 0];
 	for (i = 0; i < GFX_TABS; i = i + 1)
 	{
-		if (Gfx_Chip(sprintf("gfx_tab%g", i), at + [0, i * (rh + gap), 0], [tw, rh, 0], tsz * 0.6,
-		             Gfx_TabName(i), tsz, i == ui_gfx_page, TRUE))
+		// P1906 (Lex): the tabs are the kit's outlined pills; still picked on the press, as every Gfx_Chip is.
+		UK_Chip(sprintf("gfx_tab%g", i), at + [0, i * (rh + gap), 0], [tw, rh, 0], Gfx_TabName(i), tsz, i == ui_gfx_page);
+		if (sui_is_clicked(sprintf("gfx_tab%g", i)))
 		{
 			ui_gfx_page = i;
 			gfx_drop = 0;

@@ -21,6 +21,11 @@
 
 ## next
 
+### P1906 Tabs and keycaps in the new style
+- The main menu's top bar is now one outlined tab bar, with Quit (and Disconnect, when connected) as buttons at its ends.
+- Settings' section list and the Graphics menu's tabs use the same outlined pills, with centred labels.
+- Key hints on the leaderboards, the results card, account linking and Settings share one outlined keycap.
+
 ### P1905 Smoother bhop_canals
 - bhop_canals no longer hitches slightly four times a second: the game stopped looking for ambient soundscapes the map names but never defines.
 - Maps with water or linked portals do a little less work every frame.
