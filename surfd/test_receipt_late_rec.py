@@ -114,9 +114,9 @@ def case_outcomes():
                         verdict='FAULT' if before['verdict'] == 'FAULT' or ctl.faults else 'VALID',
                         reason=before['reason'] if before['verdict'] == 'FAULT' else ctl.faults[0][:300] if ctl.faults else '')
             check(kind + ': only measured pair findings change', (row(c), keys(c), waits(c)), (want, before_keys, 0))
-            # A completed source replacement is outside this scheduler.
+            # P1873 re-reads a replaced recording once it settles (test_receipt_replace.py).
             put(path, rec.replace('\nbegin', '\nnonce ' + 'f' * 32 + '\nbegin', 1).encode('utf-8'))
-            check(kind + ': completed recording replacement not scheduled', sw.receipt_step(c, now=now + 120), (0, 0))
+            check(kind + ': unsettled recording replacement not read yet', sw.receipt_step(c, now=now + 120), (0, 0))
         finally:
             restore_game(rc)
 

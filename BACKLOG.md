@@ -7151,11 +7151,13 @@ below is the collection side and the rules that still only note.
   through a view-only completion without inventing readiness for a previously
   completed or historically unknown recording source. Late matching recordings now run nonce/angle joins
   without HID, history resets or key recounts; all co-ready sources get turns.
-  Completed-source replacements, unknown historical readiness and initial
-  partial full reads without a later complete observation remain outside
-  automatic arrival scheduling. Header-only recording hints are bounded to
-  64 lines (4095 characters each); unusual longer headers require explicit
-  full rereads. Discovery cost at fleet scale is not yet calibrated.
+  Patch 1873 re-reads a checked source alone, toward FAULT only, once its
+  size, mtime or inode changes and it has settled; receipts last read before
+  it stored no print and are not watched. Unknown historical readiness still
+  needs an explicit full reread. Header-only recording hints (also used to
+  confirm a replaced .rec still names its run) are bounded to 64 lines (4095
+  characters each); unusual longer headers require explicit full rereads.
+  Discovery cost at fleet scale is not yet calibrated.
   The no-mouse BLIND rule asks only
   whether any count exists: one 1-count frame turns a console-driven run OK again.
 

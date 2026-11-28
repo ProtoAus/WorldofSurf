@@ -95,7 +95,7 @@ def case_completion():
             put(rp[:-5] + '.view', b'completed source replacement')
             with mock.patch.object(rc, 'read', wraps=rc.read) as reads:
                 got = sw.receipt_step(c, now=now + 120)
-            check('completed replacement is NOT scheduled', (got, reads.call_count), ((0, 0), 0))
+            check('unsettled replacement is not read yet (P1873)', (got, reads.call_count), ((0, 0), 0))
         finally:
             restore_game(rc)
             c.close()
