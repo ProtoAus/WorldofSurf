@@ -28,6 +28,16 @@
 ### P1898 Correct shadows on skyless maps
 - Removed the false sunlight shadow in the first room of surf_anubis and other Source maps without sky surfaces. Torch lighting and model shadows still work, and outdoor sun shadows are unchanged.
 
+### P1897 Tournaments and reports on player stats
+- Player stats (main menu and the in-game profile) now show tournament wins, tournaments played with your best place, bug reports and prederror reports, each with its own icon.
+- A bug report sent with F3 while you are on a lobby now counts on your profile.
+
+### P1896 Main menu leaderboard
+- The main menu's leaderboard now looks and works like the in-game one: a solid panel, game tabs, mode chips, podium ranks, an age column, and a picture or initial for every player.
+- It lists every stage and bonus of the map again, instead of only Main and a retry button.
+- Search for a player or open your own profile from the leaderboard; clicking a row opens that player's stats, and Back returns to the board.
+- Buttons and switches on the stats page are easier to see over the menu background.
+
 ### P1893 Player name colours
 - Names above players now match the base colour of their avatar, even if the cross is a different colour.
 

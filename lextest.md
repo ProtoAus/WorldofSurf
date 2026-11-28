@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P1896 main-menu leaderboard, P1897 profile community stats
+
+- Main menu > Maps, pick a map, open its leaderboard, then join a lobby on the same map and press Tab: the two should look and behave alike (tabs, mode chips, podium plates, hover). In the menu board: click a row (their Stats page; Back returns to the board), type a name in Search players, press "my profile", scroll far down a big board (more rows load), switch WOS / Momentum / CS:S and the stages in the TRACK list, and Esc. Linux headless screenshots only so far; hover, keys and Windows are untested.
+- Stats page (menu) and P > Stats in game: the row of four tiles under the figures should show your tournament wins and tournaments played (from the live tournament stats until the next surfd generation carries them), bug reports and prederror reports. Once the lobby progs with P1897 are live, send one F3 report on a lobby and reopen your profile a minute later: bug reports should be one higher.
+
 ## P1893 overhead name colours
 
 - Once the new client progs are running on a lobby, give the avatar body and cross different colours. Ask another player to confirm your overhead name matches the body rather than the cross, and that it updates when you change the body colour without reconnecting. Linux loopback rendered checks passed; live lobby and Windows checks are pending.

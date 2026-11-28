@@ -1,5 +1,16 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026: P1897 profile figures ride the NEXT surfd generation (worldofsurf-4f; no generation of mine)
+surfd's player profile answer gains `tournaments` {played, wins, shared, best, rating} and `bug_reports`.
+- Changed surfd files: surfd.py (bug_reports, BUGPOINTS_DIR / REPORT_CREDITS / BUG_DAY, game_player), party_lobbies.py
+  (standings lifted to module level, profile_tournaments), test_web.py, test_party_lobbies.py, test_reportd.py.
+  NO new file under surfd/; NO table, column or other DDL (read-only: tournament_matches/accounts, two text files).
+- New read paths: /srv/nvme/ftesurf-server/game/ftesurf/data/bugpoints/*.txt (the lobbies' P1897 ledger) and
+  /srv/nvme/ftesurf-ops/reportd-state/credits.txt (proto 0600; surfd runs as proto). An unreadable one omits the field.
+- reportd.py's half (credits.txt lines, revokes on the source delete) is NOT generation-managed: it deploys by file
+  replace + HUP (ftesurf-reportd.service header). Until the generation, the game shows tournaments from
+  /api/tournament-lobbies?stats=1 and bug reports as "--".
+
 ## 28 Nov 2026: P1865 writer LANDED, deploys with the NEXT release (worldofsurf-62)
 Engine main 957309de8..49bbbff22 + ledger 34f2a800d; game main 96cf85ba (server angle-operation context for relative
 angle sets; `rec_anglecause_delta` OFF by default). The readers are live since 13:48. For the release session: ship it as
