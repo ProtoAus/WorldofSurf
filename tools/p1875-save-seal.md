@@ -18,7 +18,9 @@ had at least its stated lines.
   failed first rename moves the old state aside, renames the new one in and puts the old one back if that
   fails. An unconfirmed prefix still places its state (recprefixok 0, no seal): P969's warm rewinds are kept.
 - A crash between those two renames leaves the old state at `state.old` (`state.p<port>.old`); the save scan
-  and every state read put it back as state.txt first, and it gets the same checks.
+  and every state read put it back as state.txt first, and it gets the same checks. Beside a state.txt it is
+  superseded and removed; a delete removes it too. Existence is asked of the directory (search_begin), not
+  fopen's name hash, which can predate another lobby's newer state.txt.
 - `recdigest <sha256 hex>`: a chain over the prefix rows, seed `SHA256("FTESURF-RECDIGEST 1")`, then
   `H = SHA256(H "\n" row)` per row. SV_RecPut extends it as each row is written, buffered or streamed
   (`rec_dg`, keyed to the recording's serial and warm-rewind generation). A save records the running value
@@ -46,7 +48,7 @@ had at least its stated lines.
 
 ## Verified
 
-Round 3 (this commit): subject qwprogs 574bd58e against the control built from a separate worktree at a40db151
+Round 3/4: subject qwprogs 574bd58e (round 3; round 4, e8c58a71, re-ran L/R/W/H/X/O plus the new arm) against the control built from a separate worktree at a40db151
 (qwprogs 2781e89d); csprogs/menu byte-identical, 0 warnings in all three VMs, qcframes clean. 25 sessions per
 build plus the rewind arm, each a headless listen game on bhop_eazy (private sway, software GL), the client
 pinned to one copied binary (sha a84f78e2, 0.1.73) for both builds, the build's progs copied in and hashed per
@@ -64,6 +66,7 @@ fix1875-rig (drive.py, gen.py, grade.py, out/; earlier rounds in out/round1, out
 | park by quit, resume in a new process: buffered honest / +1 / -1 / edited row | honest recorded; the rest unrecorded | all four recorded |
 | the same, streamed | honest recorded; +1 / edited unrecorded; -1 unrecorded (existing EOF check) | -1 unrecorded, the rest recorded |
 | save 2's state.txt left at state.old | `state.txt recovered from ...state.old`, "save 2 -- run resumed" | save 2 not listed (`sl_goto 2` loads save 1) |
+| (round 4) save 2 with state.txt and a stale state.old; list, load save 2, delete it; list again in a new process | `superseded ... removed`, save 2 loads; after the delete save002 holds no state file and stays unlisted | loads save 2 and deletes it; the state.old stays on disk |
 
 Cost. QC on this PC (100k rows of 98 bytes, other sessions' rigs running): hashing a file ~1.35 us a row; the
 zoned running chain ~1.5 us per recorded row. Python hashlib proxies, same chain over 98-byte rows: 0.9 us a

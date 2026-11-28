@@ -1303,16 +1303,32 @@ float(float id, string tmp, string p) SL_StatePlace =
 	return FALSE;
 };
 
+// P1875: on disk now.  search_begin lists the directory; fopen's name hash is this lobby's last map load,
+// blind to another lobby's newer file (Patch 751).
+float(string p) SL_OnDisk =
+{
+	local searchhandle h;
+	local float n;
+
+	h = search_begin(p, 0, TRUE);
+	if (h < 0)
+		return FALSE;
+	n = search_getsize(h);
+	search_end(h);
+	return (n > 0);
+};
+
 // P1875: a crash between SL_StatePlace's renames leaves the old state at `old`: put it back where readers
-// look.  It is read with every check a state.txt gets (its prefix may be newer: the seal refuses that pair).
+// look (read with every check a state.txt gets; its prefix may be newer, which the seal refuses).  Beside a
+// state.txt it is superseded (the crash came after the second rename): it goes, or a delete would revive it.
 void(string dir, string old) SL_StateRecover =
 {
-	local filestream f;
-
-	f = fopen(strcat(dir, "state.txt"), FILE_READ);
-	if (f >= 0)
+	if (!SL_OnDisk(old))
+		return;
+	if (SL_OnDisk(strcat(dir, "state.txt")))
 	{
-		fclose(f);
+		if (fremove(old) == 0)
+			dprint(sprintf("saveloc: %s superseded by %sstate.txt; removed\n", old, dir));
 		return;
 	}
 	if (frename(old, strcat(dir, "state.txt")) == 0)
@@ -6964,6 +6980,7 @@ void(entity e, float n) SV_SaveLocDeleteRow =
 	SV_SaveSyncGone(e, r);              // Patch 811: the install's copy goes as well
 	SV_RecCopyDrop(SL_RecPath(id));     // Patch 375: a pending copy must not recreate it
 	fremove(SL_StatePath(id));
+	fremove(SL_StateSide(id, "old"));   // P1875: or SL_StateRecover would bring this state back
 	fremove(SL_RecPath(id));
 	fremove(SL_ViewPath(id));
 	fremove(SL_SeqPath(id));
@@ -7714,6 +7731,7 @@ void(entity e) SV_RetryApply =
 	  it.  The client removes its own, on the next retry.
 	*/
 	fremove(SL_StatePath(FS_RETRY_SLOT));
+	fremove(SL_StateSide(FS_RETRY_SLOT, "old"));     // P1875
 	fremove(SL_RecPath(FS_RETRY_SLOT));
 
 	if (e.run_t_state == TS_RUNNING)

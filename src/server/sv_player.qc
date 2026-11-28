@@ -505,6 +505,8 @@ void() ClientDisconnect =
 	SV_RecFailDrop(self);               // Patch 817: an edict is reused uncleared
 	SV_TimerReleaseSlot(self);
 	SV_RecEndHold(self, "", "", 0);     // Patch 426: nobody is left to sign it
+	SV_RecDigestAnchor(self, "", 0);    // P1875: after the park; QW keeps the edict's fields for the next player
+	SV_RecCPClear(self);
 
 	/*
 	  Patch 270, Stage 2.  Beside SV_TimerReleaseSlot because it is the same
