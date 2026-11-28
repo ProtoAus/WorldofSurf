@@ -8919,15 +8919,18 @@ publicly WITH its fix, not before it.
     `BLIND`, never `OK`. Coverage is a line count in the attacker's own file,
     so it gates the CLEAN verdict and not the fault: hiding ticks costs a
     forger his `OK`, which is all it buys and is worth saying as such.
-  - P1877 (29 Nov): the one-frame rule CONVICTS only at an alignment, on a
-    client it covers. Under 75% cover, at a fallback 0 the frames contradict
-    (the sweep moved, or a later offset P1599's vote would name lines them up
-    as well or better), or on moves its command rule placed on their own
-    command's drawn path (any delay), a would-be FAULT is BLIND with the reason
-    in `angle_solo` and the note; a clean result keeps its verdict. 84 of the
-    87 live angle FAULTs (28 Nov) were this rule in those states. Price:
-    one-move snaps on an unaligned remote pair without command numbers, and a
-    one-move lead along the turn on a numbered pair, are BLIND, not FAULT.
+  - P1877 (29 Nov): where no offset aligns to 0.05 deg the one-frame rule
+    joins within a tick of the delay the frames name (P1599's vote, or a
+    refused winner missing at most half what offset 0 misses: ANG_LAG_NAMES,
+    which moves the sweep's join too), or at 0 and a later offset that
+    together line the files up; such a join convicts but never clears. Under
+    75% cover it does not convict at all: a one-frame tick is a hitch, and
+    excusing only off-path disagreements still faulted 66 honest fleet pairs.
+    P1856's one-frame excusal applies only at an exact join (inside the
+    window it only excused leads). 84 of the 87 live angle FAULTs (28 Nov)
+    were the fallback-0 or partial-cover shape; 3 more were the sweep at 0
+    on runs whose vote saw 3-8 moves. Limit: a 1-move lead (or lag) along
+    the turn lands inside the window; at partial cover nothing convicts.
   - a non-finite column is its own fault, and a sidecar too broken to join at
     all makes the RECEIPT read FAULT rather than leaving the verdict empty.
   HISTORICAL HOLD FALSE POSITIVE (closed by Patch 785): save-lock/replay holds
