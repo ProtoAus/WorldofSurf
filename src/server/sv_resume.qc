@@ -41,6 +41,9 @@ float ms_maint_root, ms_maint_open, ms_maint_handle, ms_maint_index;
 #define MS_PENDMAX 30       // seconds a Yes waits on the account check before it is refused
 .float  rec_ms_src, rec_ms_dst, rec_ms_left, rec_ms_total, rec_ms_flagofs;
 .float  rec_ms_ver;              // actual copied header; v11 must not become v10
+.string rec_ms_dg, rec_ms_dgwant;   // P1875: the copy's running chain; the slot's `recdigest`
+.float  rec_ms_dgst;                // P1875: as rs_digest_state, for the copy
+#define MS_DIGESTMAX 4194304        // P1875: the park reads a stream back in one frame (~1.3 us a row on the dev PC; tools/p1875-save-seal.md)
 entity  rec_ms_owner;   // one copy per lobby: the first fgets reads the whole file
 
 // ms.txt, read by SV_MsReadMeta and consumed in the same call.
@@ -53,6 +56,8 @@ float  ms_pm, ms_pe, ms_portal, ms_pauses, ms_rsess, ms_posts, ms_pinned, ms_ful
 float  ms_stseg, ms_sttick, ms_starmed, ms_legzone, ms_legtrack, ms_legseg;
 string ms_why, ms_mapcrc, ms_zonecrc, ms_zonerule, ms_rec, ms_rid;
 string ms_key;                  // Patch 629: the key the parked run was begun under, or ""
+string ms_digest;               // P1875: `recdigest`, the parked prefix's chain; ms_digestn counts the keys
+float  ms_digestn;
 vector ms_org, ms_ang;
 
 /*
@@ -140,7 +145,7 @@ float(entity e) SV_MsAppliedGapValid =
 	return TRUE;
 };
 
-void(entity e, float ticks, string why, string mode, float bytes) SV_MsWriteMeta =
+void(entity e, float ticks, string why, string mode, float bytes, string dg) SV_MsWriteMeta =
 {
 	local filestream f;
 
@@ -173,6 +178,8 @@ void(entity e, float ticks, string why, string mode, float bytes) SV_MsWriteMeta
 	fputs(f, sprintf("maxvel %.9g\n", cvar("sv_maxvelocity")));     // P841
 	fputs(f, sprintf("rec %s\n", mode));
 	fputs(f, sprintf("recbytes %d\n", bytes));
+	if (strlen(dg))
+		fputs(f, strcat("recdigest ", dg, "\n"));     // P1875: the rows the resume may take back
 	// Every `end` counter, and what SV_RecOpen resets: the resume continues them.
 	fputs(f, sprintf("reclines %d %d %d %d\n", e.rec_rec_lines, e.rec_rec_n, e.rec_rec_padn, e.rec_rec_cp));
 	fputs(f, sprintf("recrows %d %d %d %d\n", e.rec_rec_in, e.rec_rec_pk, e.rec_rec_warp, e.rec_rec_ride));
@@ -203,7 +210,8 @@ float(string path) SV_MsReadMeta =
 	ms_bytes = -1;
 	ms_stseg = ms_legzone = -1;
 	ms_sttick = ms_starmed = ms_legtrack = ms_legseg = 0;
-	ms_why = ms_mapcrc = ms_zonecrc = ms_zonerule = ms_rid = ms_key = "";
+	ms_why = ms_mapcrc = ms_zonecrc = ms_zonerule = ms_rid = ms_key = ms_digest = "";
+	ms_digestn = 0;
 	ms_rec = "none";
 	ms_org = ms_ang = '0 0 0';
 
@@ -214,6 +222,12 @@ float(string path) SV_MsReadMeta =
 	while ((k = fgets(f)) != "")
 	{
 		n = tokenize(k);
+		if (!strcmp(argv(0), "recdigest"))     // P1875: a bare or repeated key counts, and refuses
+		{
+			ms_digestn = ms_digestn + 1;
+			ms_digest = (n == 2) ? argv(1) : "";
+			continue;
+		}
 		if (n < 2)
 		{
 			if (!strcmp(argv(0), "parkutc")) ms_utcbad = TRUE;
@@ -476,10 +490,57 @@ float(entity e) SV_MsEligible =
 
 void(entity e) SV_MsCheck;
 
+// P1875: a parked stream's chain, read back once at the park; "" (count-only, as before) when it is
+// not exactly n rows or is past MS_DIGESTMAX.
+string(string path, float n, float bytes) SV_MsStreamDigest =
+{
+	local filestream f;
+	local float i;
+	local string h, l;
+
+	if (bytes <= 0 || bytes > MS_DIGESTMAX)
+		return "";
+	f = fopen(path, FILE_READ);
+	if (f < 0)
+		return "";
+	h = SV_RecDigestSeed();
+	for (i = 0; i < n; i = i + 1)
+	{
+		l = fgets(f);
+		if (l == "" || strlen(l) >= 4095)
+		{
+			fclose(f);
+			return "";
+		}
+		h = digest_hex("SHA256", h, "\n", l);
+	}
+	l = fgets(f);
+	fclose(f);
+	if (l != "" || strlen(h) != 64)
+		return "";
+	return h;
+};
+
+// P1875: what the stream copy must reproduce, kept per player (ms_* is every player's between frames).
+void(entity e, string dg, float n) SV_MsDigestKeep =
+{
+	if (e.rec_ms_dg != "")
+		strunzone(e.rec_ms_dg);
+	if (e.rec_ms_dgwant != "")
+		strunzone(e.rec_ms_dgwant);
+	e.rec_ms_dg = e.rec_ms_dgwant = "";
+	e.rec_ms_dgst = n ? 2 : 0;
+	if (n == 1 && SV_RecIsHex(dg, 64))
+	{
+		e.rec_ms_dgst = 1;
+		e.rec_ms_dgwant = strzone(dg);
+	}
+};
+
 void(entity e, string why) SV_MsPark =
 {
 	local float ticks, bytes;
-	local string mode, oldroot, key;
+	local string mode, oldroot, key, dg;
 	local entity p;
 	local filestream f;
 
@@ -521,6 +582,7 @@ void(entity e, string why) SV_MsPark =
 	SV_MsWipe(e, "ms.txt");
 	mode = "none";
 	bytes = -1;
+	dg = "";
 	if (SV_RecLive(e))
 	{
 		SV_RecParkLine(e, why, ticks);
@@ -532,7 +594,10 @@ void(entity e, string why) SV_MsPark =
 			e.rec_rec_fh = -1;
 			e.rec_rec_stream = FALSE;
 			if (frename(SV_RecPartPath(e), SV_MsPath(e, "run.rec")) == 0)
+			{
 				mode = "stream";
+				dg = SV_MsStreamDigest(SV_MsPath(e, "run.rec"), e.rec_rec_lines, bytes);
+			}
 			else
 				fremove(SV_RecPartPath(e));
 		}
@@ -544,7 +609,9 @@ void(entity e, string why) SV_MsPark =
 	sl_root = SV_MsRoot(e);
 	SV_SaveWriteState(e, 0, 0);
 	sl_root = oldroot;
-	SV_MsWriteMeta(e, ticks, why, mode, bytes);
+	if (!strcmp(mode, "buffer"))
+		dg = rec_prefix_digest;         // P1875: set only for a prefix read back whole
+	SV_MsWriteMeta(e, ticks, why, mode, bytes, dg);
 
 	// The recording is in the slot now: nothing for the idle below to keep or drop.
 	if (e.rec_rec_buf >= 1)
@@ -849,6 +916,7 @@ void(entity e) SV_MsAccept =
 
 	e.run_ms_readyby = time + 10;
 	e.rec_ms_total = ms_lines;
+	SV_MsDigestKeep(e, ms_digest, ms_digestn);
 	e.rec_ms_src = e.rec_ms_dst = -1;
 	e.run_ms_norec = FALSE;
 	if (!SV_RecEnabled())
@@ -870,33 +938,43 @@ void(entity e) SV_MsAccept =
 	SV_MsCountdown(e);
 };
 
+// The copy is not what ms.txt says: continue unrecorded.
+void(entity e) SV_MsCopyFail =
+{
+	fclose(e.rec_ms_src);
+	fclose(e.rec_ms_dst);
+	e.rec_ms_src = e.rec_ms_dst = -1;
+	fremove(SV_RecPartPath(e));
+	rec_ms_owner = world;
+	e.run_ms_norec = TRUE;
+	sprint(e, PRINT_CHAT, "^3resume:^7 the recording could not be restored -- the run continues unrecorded\n");
+	SV_MsCountdown(e);
+};
+
 void(entity e) SV_MsCopyStep =
 {
 	local float i, cap, pct;
-	local string l;
+	local string l, h;
 
 	cap = cvar("run_resume_copylines");
 	if (cap < 1)
 		cap = 2000;
+	h = e.rec_ms_dg;
+	if (e.rec_ms_left == e.rec_ms_total)
+		h = SV_RecDigestSeed();
 	for (i = 0; i < cap; i = i + 1)
 	{
 		if (e.rec_ms_left <= 0)
 			break;
 		l = fgets(e.rec_ms_src);
 		// "" is EOF (the file has no blank lines); fgets caps a line at 4095.
-		// Either way the file is not what ms.txt says: continue unrecorded.
 		if (l == "" || strlen(l) >= 4095)
 		{
-			fclose(e.rec_ms_src);
-			fclose(e.rec_ms_dst);
-			e.rec_ms_src = e.rec_ms_dst = -1;
-			fremove(SV_RecPartPath(e));
-			rec_ms_owner = world;
-			e.run_ms_norec = TRUE;
-			sprint(e, PRINT_CHAT, "^3resume:^7 the recording could not be restored -- the run continues unrecorded\n");
-			SV_MsCountdown(e);
+			SV_MsCopyFail(e);
 			return;
 		}
+		if (e.rec_ms_dgst)
+			h = digest_hex("SHA256", h, "\n", l);     // P1875: the slot's row, before the header rewrite
 		// A paused v9 stream becomes v10; v11 keeps its input/clock contract.
 		if (e.rec_ms_left == e.rec_ms_total)
 		{
@@ -918,8 +996,23 @@ void(entity e) SV_MsCopyStep =
 		e.run_ms_pct = pct;
 		SV_MsKeySet(e, sprintf("R %d", pct));
 	}
+	if (e.rec_ms_dgst)
+	{
+		l = e.rec_ms_dg;            // h may still be this string: zone the new one first
+		e.rec_ms_dg = strzone(h);
+		if (l != "")
+			strunzone(l);
+	}
 	if (e.rec_ms_left > 0)
 		return;
+	// P1875: a sealed slot ends at its count and reproduces its chain.
+	if (e.rec_ms_dgst)
+	if (e.rec_ms_dgst != 1 || fgets(e.rec_ms_src) != "" || strcmp(e.rec_ms_dg, e.rec_ms_dgwant))
+	{
+		dprint(sprintf("resume: %s does not match its recdigest; continuing unrecorded\n", SV_MsPath(e, "run.rec")));
+		SV_MsCopyFail(e);
+		return;
+	}
 	fclose(e.rec_ms_src);
 	e.rec_ms_src = -1;
 	rec_ms_owner = world;
@@ -1013,10 +1106,15 @@ void(entity e) SV_MsRecAttach =
 		sl_root = SV_MsRoot(e);
 		// P969: Multi-Session has its own metadata; no plain-save confirmation claim.
 		rs_prefix_state = 0;
+		SV_RecDigestSet(ms_digest, ms_digestn);     // P1875: ms.txt's seal, when the slot has one
 		ok = SV_RecRewind(e, SL_RecPath(0), ms_lines, -1, ms_n, ms_padn, ms_cp);
 		sl_root = oldroot;
 		if (!ok)
+		{
+			e.run_ms_norec = TRUE;
+			sprint(e, PRINT_CHAT, "^3resume:^7 the recording could not be restored -- the run continues unrecorded\n");
 			return;
+		}
 	}
 	else
 		return;

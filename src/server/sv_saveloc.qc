@@ -1273,14 +1273,25 @@ string(entity e) SV_AGWaterSave =
 	return line;
 };
 
+// P1875: a state file appears whole or not at all.  The Windows dedicated server's CRT rename does not
+// replace (sv_sys_win.c), so there the old file goes first: a crash between leaves no state, never a torn one.
+float(string tmp, string p) SL_StatePlace =
+{
+	if (frename(tmp, p) == 0)
+		return TRUE;
+	fremove(p);
+	return (frename(tmp, p) == 0);
+};
+
 // TRUE only for matching immediate state readback and no known buffered-prefix
 // failure. Other save callers retain their warm/legacy behavior; retry needs it.
 float(entity e, float id, float seq) SV_SaveWriteState =
 {
 	local filestream f;
-	local float i, mark, prefixok;
-	local string p, agwater, snapshot;
+	local float i, mark, prefixok, placed;
+	local string p, tmp, agwater, snapshot;
 
+	rec_prefix_digest = "";         // P1875: SV_MsPark reads it after this call
 	snapshot = "";
 	if (checkbuiltin(pm_snapshot))
 	{
@@ -1298,7 +1309,8 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 		}
 	}
 	p = SL_StatePath(id);
-	f = fopen(p, FILE_WRITE);
+	tmp = strcat(SL_Dir(id), "state.tmp");   // P1875: placed over p below, after the prefix and readback
+	f = fopen(tmp, FILE_WRITE);
 	if (f < 0)
 	{
 		sprint(e, PRINT_HIGH, sprintf("^1save: cannot write %s\n", p));
@@ -1637,8 +1649,17 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	fputs(f, sprintf("recserial %d\n", e.rec_rec_serial));
 	SV_RecSaveKeys(e, f);           // Patch 375: the lineage, and a stream's counters
 
-	if (!SL_StateCloseConfirmed(f, p))
+	// P1875: an unconfirmed prefix still places its state (recprefixok 0, no recdigest): warm use stays (P969).
+	// QC || does not short-circuit: the rename must not run after a failed readback.
+	placed = SL_StateCloseConfirmed(f, tmp);
+	if (placed)
+		placed = SL_StatePlace(tmp, p);
+	if (!placed)
+	{
+		fremove(tmp);
+		dprint(sprintf("saveloc: %s was not placed\n", p));
 		return FALSE;
+	}
 	return (prefixok != 0);
 };
 
@@ -4839,10 +4860,10 @@ string(string rid, float slot) SV_GiftRunId =
 */
 float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 {
-	local float id, seq, row, blk, base, cnt, srow, i, n, rows, ticks, rbuf, okp, ok, segs;
+	local float id, seq, row, blk, base, cnt, srow, i, n, rows, ticks, rbuf, okp, ok, segs, dgn, dgt;
 	local int bytes, got;
 	local filestream f;
-	local string srec, line, tmp, rid;
+	local string srec, line, tmp, rid, dg;
 
 	sl_giftwhy = "";
 	if (strlen(serverkey("*movementprofile")))
@@ -4886,6 +4907,8 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 	bytes = -1i;
 	okp = TRUE;
 	segs = 0;
+	dg = "";
+	dgn = 0;
 	n = buf_getsize(rows);
 	for (i = 0; i < n; i = i + 1)
 	{
@@ -4894,6 +4917,15 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 			bytes = stoi(substring(line, 9, -1));
 		if (line == "recprefixok 0")
 			okp = FALSE;
+		if (!strncmp(line, "recdigest", 9))        // P1875: as SV_RecKeyRead takes it
+		{
+			dgt = tokenize(line);
+			if (!strcmp(argv(0), "recdigest"))
+			{
+				dgn = dgn + 1;
+				dg = (dgt == 2) ? argv(1) : "";
+			}
+		}
 		if (!strncmp(line, "recseg ", 7))      // P1752
 		{
 			if (segs < 1)
@@ -4956,6 +4988,13 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 		buf_del(segs);
 	if (ok && buf_getsize(rbuf) < 1)
 		ok = FALSE;
+	// P1875: a sealed save's rows are checked before its runid changes and the gift is sealed anew.
+	if (ok && dgn)
+	if (dgn != 1 || !SV_RecIsHex(dg, 64) || strcmp(SV_RecDigest(rbuf, buf_getsize(rbuf)), dg))
+	{
+		sl_giftwhy = "that save's recording does not match its state";
+		ok = FALSE;
+	}
 	if (!ok)
 	{
 		if (rbuf >= 1) buf_del(rbuf);
@@ -5034,6 +5073,8 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 				continue;               // its own below; a gift passed on unloaded names its new sender
 			else if (!strncmp(line, "recseg ", 7))
 				continue;               // P1752: the sender's spines; the gift's run.rec is this slot's own
+			else if (!strncmp(line, "recdigest ", 10))
+				line = strcat("recdigest ", SV_RecDigest(rbuf, buf_getsize(rbuf)));   // P1875: its new runid row
 			fputs(f, strcat(line, "\n"));
 		}
 		// The takeover adopts this as the run's (rs_rid): written even when the sender's had none.

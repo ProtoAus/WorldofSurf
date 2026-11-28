@@ -2668,6 +2668,9 @@ float  rs_segs;                         // the save being loaded: its "<spine> <
 float  rs_rwsegs;                       // SV_RecRewind -> SV_RecRewindStream (eight parameters already)
 float rec_prefix_ok;                   // P969: per-call output, initialized by SV_RecWritePrefix
 float rs_prefix_state;                 // P969: 0 legacy/stream, 1 confirmed, 2 failed; consumed like rs_bytes
+string rec_prefix_digest;              // P1875: SV_RecWritePrefix's chain of the confirmed rows, or ""; this frame only
+string rs_digest;                      // P1875: the save being loaded: its `recdigest` (zoned), consumed like rs_bytes
+float  rs_digest_state;                // P1875: 0 no key (older save), 1 one well-formed key, 2 malformed or repeated
 int   rs_bytes;                         // the save being loaded: 0 = no stream copy
 float rs_gen, rs_ver, rs_flagofs, rs_pend;
 float rs_views, rs_parks;
@@ -8050,11 +8053,33 @@ string(entity e) SV_RecKeptLeaf =
   not an error: the padding ring will supply the approach when the run does
   begin.
 */
+/*
+  P1875: a SHA-256 chain over a prefix's rows (seed, then H = SHA256(H "\n" row) per row), so a cold load
+  can tell the rows its save confirmed from any other file of the same count.  Integrity, not
+  authentication: the key sits in a plain-text state file.  "" when the builtin cannot hash.
+*/
+string() SV_RecDigestSeed = { return digest_hex("SHA256", "FTESURF-RECDIGEST 1"); };
+
+string(float buf, float n) SV_RecDigest =
+{
+	local float i;
+	local string h;
+
+	h = SV_RecDigestSeed();
+	for (i = 0; i < n; i = i + 1)
+		h = digest_hex("SHA256", h, "\n", bufstr_get(buf, i));
+	if (strlen(h) != 64)
+		return "";
+	return h;
+};
+
 float(entity e, string path) SV_RecWritePrefix =
 {
 	local float fh, mark, readback, i, ok;
+	local string row, h;
 
 	rec_prefix_ok = -1;
+	rec_prefix_digest = "";
 	rec_snap_bytes = 0i;
 	/*
 	  BUILD 66: a streamed run has no prefix to write.  Returning 0 is the
@@ -8096,6 +8121,7 @@ float(entity e, string path) SV_RecWritePrefix =
 	// Buffered fclose cannot report a failed disk write. Check logical rows,
 	// not just existence/size; this is no byte seal or future-mutation promise.
 	ok = FALSE;
+	h = SV_RecDigestSeed();
 	readback = buf_create_ex("string", 0);
 	if (readback >= 1)
 	{
@@ -8107,15 +8133,21 @@ float(entity e, string path) SV_RecWritePrefix =
 			i = 0;
 			while (i < mark && ok)
 			{
-				if (strcmp(bufstr_get(readback, i), bufstr_get(e.rec_rec_buf, i)))
+				row = bufstr_get(readback, i);
+				if (strcmp(row, bufstr_get(e.rec_rec_buf, i)))
 					ok = FALSE;
+				h = digest_hex("SHA256", h, "\n", row);     // P1875: the chain over the rows read back
 				i = i + 1;
 			}
 		}
 		buf_del(readback);
 	}
 	if (ok)
+	{
 		rec_prefix_ok = 1;
+		if (strlen(h) == 64)
+			rec_prefix_digest = h;
+	}
 	else
 	{
 		dprint(sprintf("timer: prefix write not confirmed (warm mark kept): %s\n", path));
@@ -8189,6 +8221,9 @@ void(entity e, filestream f) SV_RecSaveKeys =
 	// P969: an additive save key, not a recording-format or warm-lineage claim.
 	if (rec_prefix_ok >= 0)
 		fputs(f, sprintf("recprefixok %d\n", rec_prefix_ok));
+	if (rec_prefix_ok == 1)
+	if (strlen(rec_prefix_digest) == 64)
+		fputs(f, strcat("recdigest ", rec_prefix_digest, "\n"));   // P1875; left set for SV_MsPark
 	rec_prefix_ok = -1;
 	fputs(f, sprintf("recgen %d\n", e.rec_rec_gen));
 	if (e.rec_rec_branch != "")
@@ -8233,9 +8268,23 @@ void(entity e, filestream f) SV_RecSaveKeys =
 	rec_snap_bytes = 0;
 };
 
+// P1875: what SV_RecRewind's cold path checks; a second or malformed key reads 2 and refuses there.
+void(string dg, float st) SV_RecDigestSet =
+{
+	if (rs_digest != "")
+		strunzone(rs_digest);
+	rs_digest = "";
+	if (st == 1 && SV_RecIsHex(dg, 64))
+		rs_digest = strzone(dg);
+	else if (st)
+		st = 2;
+	rs_digest_state = st;
+};
+
 void() SV_RecKeysReset =
 {
 	rs_prefix_state = 0;              // missing key: historical uncertainty, not new confirmation
+	SV_RecDigestSet("", 0);
 	rs_bytes = 0;
 	if (rs_segs >= 1)
 		buf_del(rs_segs);
@@ -8266,6 +8315,11 @@ float(string k, float n) SV_RecKeyRead =
 		if (n == 2)
 		if (!strcmp(argv(1), "1"))
 			rs_prefix_state = 1;
+		return TRUE;
+	}
+	if (!strcmp(k, "recdigest"))
+	{
+		SV_RecDigestSet((n == 2) ? argv(1) : "", rs_digest_state ? 2 : 1);
 		return TRUE;
 	}
 	if (n < 2)
@@ -8773,11 +8827,15 @@ void(entity e, string why, float ticks) SV_RecParkLine =
 float(entity e, string path, float mark, float serial,
       float samples, float padn, float cps) SV_RecRewind =
 {
-	local float buf, prefix_state;
+	local float buf, prefix_state, digest_state;
+	local string digest;
 	local int sb;
 
 	prefix_state = rs_prefix_state;
 	rs_prefix_state = 0;
+	digest_state = rs_digest_state;     // P1875: consumed here like the P969 key
+	digest = strcat(rs_digest);         // a temp copy; the zoned one goes now
+	SV_RecDigestSet("", 0);
 	sb = rs_bytes;                      // Patch 375: consumed by whichever load asked
 	rs_bytes = 0;
 	if (rs_rwsegs >= 1)
@@ -8846,9 +8904,18 @@ float(entity e, string path, float mark, float serial,
 	}
 
 	// P969: a newly confirmed buffered prefix stated this exact logical mark.
-	if (prefix_state == 1)
+	if (prefix_state == 1 || digest_state)
 	if (buf_getsize(buf) != mark)
 	{
+		dprint(sprintf("timer: %s has %g lines, its save says %g; not resumed\n", path, buf_getsize(buf), mark));
+		buf_del(buf);
+		return FALSE;
+	}
+	// P1875: and a sealed one, these rows.  A malformed or repeated key refuses too.
+	if (digest_state)
+	if (digest_state != 1 || strcmp(SV_RecDigest(buf, mark), digest))
+	{
+		dprint(sprintf("timer: %s does not match its save's recdigest; not resumed\n", path));
 		buf_del(buf);
 		return FALSE;
 	}

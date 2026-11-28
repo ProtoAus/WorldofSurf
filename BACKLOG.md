@@ -8434,14 +8434,14 @@ below is the collection side and the rules that still only note.
   `!r` clears it -- the same scope every other taint has, but the comment claims
   more. `SV_SaveLocReplay` also lacks the `run_ms_phase` refusal SV_SaveLocLoad has
   (sv_saveloc.qc:2299), so it can taint a run mid-resume. Patch 441 review.
-- **A save's state/prefix pair is not an atomic durable transaction.** P969
-  confirms a fresh buffered prefix separately from its warm mark; it does not
-  seal both files together or authenticate editable state metadata. Historical
-  slots have no confirmation key and remain unbound. SV_SaveWriteState / the
-  cold SV_RecRewind path. Falsifier: a failed update of one member must not cold
-  attach another prefix using older metadata, without fabricating confirmation
-  for old slots. Later same-count content changes also need a separate binding;
-  P969's logical readback is confirmation at write time, not that guarantee.
+- **Lobby streamed saves and rewind-ring saves carry no prefix seal.** P1875
+  seals buffered saves and Multi-Session slots (`recdigest`, tools/p1875-save-seal.md);
+  a lobby save's stream copy (SV_RecSnapshot, P1752 spines) and a rewind-ring save
+  (SV_RewindWriteState) still attach on byte/row counts alone, and a streamed
+  Multi-Session slot over MS_DIGESTMAX (4 MiB) is count-only. A seal for those needs
+  the chain built while the stream is written, not a readback. Falsifier: a same-size
+  edit of a lobby save's copy must not cold attach. The seal is integrity, not
+  authentication (plain-text keys); historical keyless slots remain unbound.
 - **TF_RECORDING can be left set with no recorder behind it.**
   SV_RecRewindStream's two cold-failure exits destroy the old recorder and return
   FALSE without clearing the bit, and SV_RecClose early-returns on `!SV_RecLive`
