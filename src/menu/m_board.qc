@@ -9,7 +9,7 @@
   switch, a close or the deadline is dropped and said so.  mlb_map and the four
   strbufs exist only while the panel is open.
 
-  Compiled after m_main.qc (it draws with ui_button, ui_chip, ui_fit_text);
+  Compiled after m_main.qc; drawn with the UI kit (sh_uikit.qc) as the in-game board (P1896).
   m_main.qc calls in through the Mlb_* prototypes beside its SCREEN_* defines.
   Every request and reply prints a `board:` line; ui_board_test drives it.
 */
@@ -19,9 +19,13 @@
 #define MLB_AHEAD     10      // ask for the next page this many rows before the end
 #define MLB_DEADLINE  10      // s; the engine's HTTP client has no timeout of its own
 #define MLB_DROPS     8       // abandoned ids remembered, so a late reply is reported
-#define MLB_ROW_H     24
-#define MLB_RANK_R    52      // the rank column's right edge, in a row
-#define MLB_NAME_X    68
+#define MLB_ROW_H     28      // P1896: UK_Scale(16)'s uk_rowh, the in-game board's row at 1080p
+#define MLB_LEG_H     36      // ...and its leg row: max(rowh, t + ts + 8)
+// P1896: the in-game board's name colours (cl_scores.qc SBC_LINUX, SBC_PAD) and its row bits here.
+#define MLB_LINUX   '0.247 0.757 1'
+#define MLB_PADCOL  '1 0.416 0.302'
+#define MLB_M_LINUX 1
+#define MLB_M_PAD   2
 
 #define MLB_T_KSF     0
 #define MLB_T_MOM     1
@@ -67,6 +71,15 @@ vector mlb_scroll;
 float  mlb_going, mlb_goto;   // ui_board_test's scroll, held until the rows exist
 string mlb_near, mlb_jumpnote;
 string() MH_Me;
+// P1896: the player search, from cl_profile.qc (compiled after this file in m_progs.src).
+void() Profile_Frame;
+void() Profile_Reset;
+void(string id, vector p, vector sz, float tsz) Profile_Field;
+void(vector p, float w, float tsz, float hint) Profile_Drop;
+string() Profile_TakePick;
+float mlb_course_failed;      // P1896: the course list's ask failed (a 404 on play.proto.bar)
+float mlb_legs_grouped;       // ...so the legs came from the groups answer, without counts
+int    mlb_t;                 // the last page's server clock (AGE)
 float  mlb_offset;           // first held row's offset, including a profile seek
 float mlb_course_req, mlb_time_req, mlb_aux_sent, mlb_course_known;
 // P1199: the legs /board/api/map lists for this style, with each game's count (n, nm, nk).
@@ -90,6 +103,7 @@ strbuf mlb_bwho;               // Patch 789: the row's picture mark, "" none
 strbuf mlb_bhand;              // P1198: the row's 12-hex handle (surfd's web_handle), "" none
 strbuf mlb_bms;                // P1199: the row's exact ms as an int string, for DELTA
 strbuf mlb_bsegs;              // P1615: a segmented row's segment count (surfd `segs`), "" unknown
+strbuf mlb_bx;                 // P1896: "<when> <MLB_M_* bits>" (AGE; Linux / controller names)
 int    mlb_refms;              // the #1 row's ms (DELTA's reference)
 float  mlb_anyav;               // some row has one: every name moves over
 
@@ -575,6 +589,7 @@ void() Mlb_AuxAsk =
 	local float i;
 	mlb_course_req = mlb_time_req = 0;
 	mlb_course_known = mlb_play_known = FALSE;
+	mlb_course_failed = mlb_legs_grouped = FALSE;
 	mlb_lgn = 0;
 	mlb_legscroll = '0 0 0';
 	mlb_map_seconds = mlb_map_attempts = 0;
@@ -589,7 +604,7 @@ void() Mlb_AuxAsk =
 	mlb_course_req = Lob_NextReq();
 	// Reuse the site's existing bounded course catalogue.
 	url = strcat(dir, "/board/api/map?map=", uri_escape(mlb_map), "&track=0&leg=0&tier=ranked&style=", uri_escape(mlb_style));
-	if (!uri_get(url, mlb_course_req)) mlb_course_req = 0;
+	if (!uri_get(url, mlb_course_req)) { mlb_course_req = 0; mlb_course_failed = TRUE; }
 	who = MH_Me();
 	if (!MF_Hex(who, 12) && !MF_Hex(who, 8)) return;
 	mlb_stats_who = strzone(who);
@@ -605,6 +620,8 @@ float(float id, float code, string body) Mlb_AuxReply =
 	if (id != mlb_course_req && id != mlb_time_req) return FALSE;
 	courses = (id == mlb_course_req);
 	if (courses) mlb_course_req = 0; else mlb_time_req = 0;
+	if (courses)
+		mlb_course_failed = TRUE;       // until the list below is in: Mlb_LegsFromGroups takes over
 	if (!mlb_open || code || strlen(body) > 262144) return TRUE;
 	root = json_parse(body);
 	if (!root) return TRUE;
@@ -640,8 +657,9 @@ float(float id, float code, string body) Mlb_AuxReply =
 			mlb_lgx[j] = max(0, json_get_float(json_find_object_child(row, "nt")));
 		}
 		mlb_course_known = TRUE;
+		mlb_course_failed = FALSE;
 		for (i = 0; i < mlb_lgn; i = i + 1)
-			if (mlb_lgt[i] == mlb_track && mlb_lgl[i] == mlb_leg) mlb_legscroll_y = max(0, (i - 2) * 40);
+			if (mlb_lgt[i] == mlb_track && mlb_lgl[i] == mlb_leg) mlb_legscroll_y = max(0, (i - 2) * MLB_LEG_H);
 	}
 	else
 	{
@@ -765,6 +783,8 @@ void(string why) Mlb_Close =
 	buf_del(mlb_bhand);
 	buf_del(mlb_bms);
 	buf_del(mlb_bsegs);
+	buf_del(mlb_bx);
+	Profile_Reset();                    // the search field and its list are the board's while it is up
 	print(sprintf("^5board:^7 closed %s (%s)\n", mlb_map, why));
 	strunzone(mlb_style);
 	strunzone(mlb_map);
@@ -807,6 +827,7 @@ void(string mapname, float t) Mlb_Open =
 	mlb_bhand = buf_create();
 	mlb_bms   = buf_create();
 	mlb_bsegs = buf_create();
+	mlb_bx    = buf_create();
 	mlb_anyav = FALSE;
 	mlb_open  = TRUE;
 	mlb_tab   = mlb_lasttab = t;
@@ -815,6 +836,7 @@ void(string mapname, float t) Mlb_Open =
 	Mlb_ClearRows();
 	// The screen's hover and the search box's focus go: keys would type under it.
 	sui_reset_actions();
+	Profile_Reset();
 	print(sprintf("^5board:^7 opened %s on %s; dates are local, %g min from UTC\n",
 	              mlb_map, Mlb_Tier(t), mlb_tzoff / 60));
 	Mlb_Fetch(FALSE);
@@ -848,6 +870,9 @@ void(float i, int row) Mlb_Row =
 	bufstr_set(mlb_bhand, i, (s != "") ? substring(strtolower(digest_hex("SHA256", s)), 0, 12) : "");
 	ms = json_get_integer(json_find_object_child(row, "segs"));
 	bufstr_set(mlb_bsegs, i, (ms > 0i) ? Mlb_Itos(ms) : "");
+	bufstr_set(mlb_bx, i, sprintf("%s %g", Mlb_Itos(json_get_integer(json_find_object_child(row, "when"))),
+	           ((json_get_float(json_find_object_child(row, "plat")) > PLAT_VERIFIED) ? MLB_M_LINUX : 0)
+	           | ((json_get_float(json_find_object_child(row, "pad")) > 0) ? MLB_M_PAD : 0)));
 };
 
 void(string label, float i) Mlb_PrintRow =
@@ -890,6 +915,7 @@ void(float d) Mlb_DropHead =
 		bufstr_set(mlb_bhand, k - d, bufstr_get(mlb_bhand, k));
 		bufstr_set(mlb_bms, k - d, bufstr_get(mlb_bms, k));
 		bufstr_set(mlb_bsegs, k - d, bufstr_get(mlb_bsegs, k));
+		bufstr_set(mlb_bx, k - d, bufstr_get(mlb_bx, k));
 	}
 	mlb_n = mlb_n - d;
 	mlb_offset = mlb_offset + d;
@@ -971,6 +997,7 @@ void(float id, float code, string body, float append) Mlb_Page =
 	}
 	tier = json_get_string(json_find_object_child(root, "tier"));
 	off  = json_get_float(json_find_object_child(root, "offset"));
+	if (json_get_integer(json_find_object_child(root, "t")) > 0i) mlb_t = json_get_integer(json_find_object_child(root, "t"));
 	rows = json_find_object_child(root, "rows");
 	got  = json_get_length(rows);
 	lim  = append ? mlb_mlim : MLB_PAGE;
@@ -1040,6 +1067,7 @@ void(float id, float code, string body) Mlb_PageEarlier =
 	}
 	rows = json_find_object_child(root, "rows");
 	off = json_get_float(json_find_object_child(root, "offset"));
+	if (json_get_integer(json_find_object_child(root, "t")) > 0i) mlb_t = json_get_integer(json_find_object_child(root, "t"));
 	n = json_get_length(rows);
 	if (strcasecmp(json_get_string(json_find_object_child(root, "map")), mlb_map) ||
 	    strcmp(json_get_string(json_find_object_child(root, "tier")), Mlb_ReqTier()) ||
@@ -1074,6 +1102,7 @@ void(float id, float code, string body) Mlb_PageEarlier =
 		bufstr_set(mlb_bhand, k + n, bufstr_get(mlb_bhand, k));
 		bufstr_set(mlb_bms, k + n, bufstr_get(mlb_bms, k));
 		bufstr_set(mlb_bsegs, k + n, bufstr_get(mlb_bsegs, k));
+		bufstr_set(mlb_bx, k + n, bufstr_get(mlb_bx, k));
 	}
 	f = mlb_focus;
 	for (i = 0; i < n; i = i + 1)
@@ -1201,14 +1230,46 @@ float(float li, float ms) Mlb_GroupOf =
 	return 7;
 };
 
-// A group as a pill ("G1" on its colour), its right edge at xr, centred on yc.
-void(float xr, float yc, float g) Mlb_GroupBadge =
+/*
+  P1896: play.proto.bar forwards /api/board only (surfd/play.nginx), so the course list's
+  /board/api/map is a 404 there and the sidebar held only the open leg and a retry. Once that
+  ask has failed and the groups answer for this map and style is in, its legs are the list
+  (every leg with a full set of cuts, main first; the open leg is kept). Their counts are
+  unknown, so Mlb_DrawLegs leaves the count line off.
+*/
+void() Mlb_LegsFromGroups =
 {
-	local float w;
+	local float i, j, have;
 
-	w = stringwidth(FS_GroupName(g), TRUE, '12 12 0') + 12;
-	sui_roundbox([xr - w, yc - 9], [w, 18], 9, FS_GroupColour(g), 0.95);
-	sui_text([xr - w + 6, yc - 6], '12 12 0', FS_GroupName(g), '0.08 0.08 0.1', 1, 0);
+	if (mlb_course_known || mlb_course_req || !mlb_course_failed || mlb_greq || mlb_gat < 0)
+		return;
+	mlb_lgn = 1;
+	mlb_lgt[0] = mlb_lgl[0] = mlb_lgr[0] = mlb_lgm[0] = mlb_lgk[0] = mlb_lgx[0] = 0;
+	have = (mlb_track == 0 && mlb_leg == 0);
+	for (i = 0; i < mlb_gn; i = i + 1)
+	{
+		j = (mlb_gt[i] == 0 && mlb_gl[i] == 0) ? 0 : mlb_lgn;
+		if (j == mlb_lgn)
+		{
+			if (mlb_lgn >= MLB_LEGS) continue;
+			mlb_lgn = mlb_lgn + 1;
+		}
+		mlb_lgt[j] = mlb_gt[i]; mlb_lgl[j] = mlb_gl[i];
+		mlb_lgr[j] = mlb_lgm[j] = mlb_lgk[j] = mlb_lgx[j] = 0;
+		if (mlb_gt[i] == mlb_track && mlb_gl[i] == mlb_leg) have = TRUE;
+	}
+	if (!have)
+	if (mlb_lgn < MLB_LEGS)
+	{
+		mlb_lgt[mlb_lgn] = mlb_track; mlb_lgl[mlb_lgn] = mlb_leg;
+		mlb_lgr[mlb_lgn] = mlb_lgm[mlb_lgn] = mlb_lgk[mlb_lgn] = mlb_lgx[mlb_lgn] = 0;
+		mlb_lgn = mlb_lgn + 1;
+	}
+	mlb_course_known = TRUE;
+	mlb_legs_grouped = TRUE;
+	for (i = 0; i < mlb_lgn; i = i + 1)
+		if (mlb_lgt[i] == mlb_track && mlb_lgl[i] == mlb_leg) mlb_legscroll_y = max(0, (i - 2) * MLB_LEG_H);
+	print(sprintf("^5board:^7 legs from groups: %g\n", mlb_lgn));
 };
 
 float(float reqid, float code, string body) Mlb_Reply =
@@ -1385,12 +1446,16 @@ void() Mlb_Poll =
 };
 
 // The podium wears the theme's butter, silver and peach.
-vector(float r) Mlb_RankCol =
+
+// The row's "<when> <marks>" (mlb_bx): field 0 the server's `when`, 1 the MLB_M_* bits.
+string(float i, float f) Mlb_X =
 {
-	if (r == 1) return SUI_THEME_WARN;
-	if (r == 2) return '0.78 0.80 0.88';
-	if (r == 3) return SUI_THEME_FOCUS;
-	return SUI_THEME_MUTED;
+	local string s;
+	local float k;
+	s = bufstr_get(mlb_bx, i);
+	k = strstrofs(s, " ", 0);
+	if (k < 0) return f ? "0" : s;
+	return f ? substring(s, k + 1, -1) : substring(s, 0, k);
 };
 
 // P1615: "" when the row has no count (not segmented, or no recording on the board).
@@ -1403,105 +1468,165 @@ string(float i) Mlb_SegTip =
 	return strcmp(s, "1") ? strcat(s, " segments") : "1 segment";
 };
 
-void(vector rp, float i, float rw, float tr, float dlr, float dr, float nx, float nw) Mlb_DrawRow =
+// The name's tooltip: segments, then the in-game board's platform words (Scores_OnlineTip).
+string(float i) Mlb_NameTip =
 {
-	local float ty, li, g, gp;
-	local string s;
+	local string t;
+	local float m;
+	t = Mlb_SegTip(i);
+	m = stof(Mlb_X(i, 1));
+	if (m & MLB_M_LINUX) t = strcat("Linux: Not mouse verified", strcmp(t, "") ? "\n" : "", t);
+	if (m & MLB_M_PAD) t = strcat("Controller", strcmp(t, "") ? "\n" : "", t);
+	return t;
+};
+
+// AGE: both ends the server's (the reply's `t` less the row's `when`), as cl_online.qc's Online_AgeString.
+string(float i) Mlb_Age =
+{
+	local int w;
+	local float a;
+	w = Mlb_Stoi(Mlb_X(i, 0));
+	if (w <= 0i || mlb_t <= 0i || mlb_t < w)
+		return "--";
+	a = (float)(mlb_t - w);
+	if (a < 120) return "now";
+	if (a < 3600) return sprintf("%gm", floor(a / 60));
+	if (a < 86400) return sprintf("%gh", floor(a / 3600));
+	if (a < 86400 * 365) return sprintf("%gd", floor(a / 86400));
+	return sprintf("%gy", floor(a / (86400 * 365)));
+};
+
+// The row is this menu's own player (MH_Me: a 12-hex handle or an 8-hex mark).
+float(float i) Mlb_IsMe =
+{
+	local string me, h;
+	me = MH_Me();
+	h = bufstr_get(mlb_bhand, i);
+	if (me == "" || h == "")
+		return FALSE;
+	return !strcmp(substring(h, 0, strlen(me)), me);
+};
+
+// Column edges for a table `rw` wide, cl_scores.qc Scores_Cols's: rank/time/delta right edges,
+// owner and age left edges. The owner takes the slack.
+float mlb_c_rank, mlb_c_owner, mlb_c_ownw, mlb_c_time, mlb_c_delta, mlb_c_age, mlb_cw;
+void(float rw) Mlb_Cols =
+{
+	local float g, x;
+	g = mlb_cw * 1.5;
+	x = mlb_cw * 0.8;
+	mlb_c_rank = x + mlb_cw * 3.4;
+	x = x + mlb_cw * 5;
+	mlb_c_owner = x;
+	mlb_c_ownw = max(mlb_cw * 12, rw - mlb_cw * 35.7);
+	x = x + mlb_c_ownw + g + mlb_cw * 8.5;
+	mlb_c_time = x;
+	x = x + g + mlb_cw * 9;
+	mlb_c_delta = x;
+	mlb_c_age = x + g * 1.6;
+};
+
+// One row, laid out as the in-game online board's (Scores_DrawOnlineRows).  -> the row was clicked.
+float(vector lp, float i, float rw) Mlb_DrawRow =
+{
+	local float d, li, g, gp, m, av, hot, click, tw, has, tip;
+	local string s, id;
 	local int ms;
+	local vector nc;
+
+	d = lp_y + (uk_rowh - uk_tm) * 0.5;
+	has = (bufstr_get(mlb_bhand, i) != "");
+	// P1206: keyed by player and rank, not row: a page landing mid-click shifts the rows.
+	id = strcat("mlb_row", bufstr_get(mlb_bhand, i), "_", bufstr_get(mlb_brank, i));
+	// Every hit area first: the name's (its tooltip) and the time's (P1615 segments) sit over the row's.
+	sui_action_element(lp, [rw, uk_rowh], id, sui_noop);
+	tip = (Mlb_NameTip(i) != "");
+	if (tip)
+		sui_action_element([lp_x + mlb_c_owner, lp_y], [mlb_c_ownw, uk_rowh], strcat(id, "_n"), sui_noop);
+	Font_Set(ui_font_mono);
+	s = bufstr_get(mlb_btime, i);
+	tw = UK_TextW(s, uk_tm);
+	if (strcmp(bufstr_get(mlb_bsegs, i), ""))
+		sui_action_element([lp_x + mlb_c_time - tw, lp_y], [tw, uk_rowh], strcat(id, "_t"), sui_noop);
+	hot = (sui_is_hovered(id) || sui_is_hovered(strcat(id, "_n")) || sui_is_hovered(strcat(id, "_t")));
+	hot = (hot && has);
+	click = (sui_is_released(id) || sui_is_released(strcat(id, "_n")) || sui_is_released(strcat(id, "_t")));
+	click = (click && has);
+	if (tip) sui_tooltip_for(strcat(id, "_n"), Mlb_NameTip(i), 2);
+	sui_tooltip_for(strcat(id, "_t"), Mlb_SegTip(i), 2);
 
 	if (i == mlb_focus)
-		sui_fill(rp, [rw, MLB_ROW_H], SUI_THEME_SELECTED, 0.85, 0);
-	else if (i & 1)
-		sui_fill(rp, [rw, MLB_ROW_H], COL_ROW, 0.6, 0);
-	ty = rp_y + (MLB_ROW_H - SZ_LABEL_H) * 0.5;
-	// P1590: the row's group as a strip; a line in the new group's colour where it changes.
+		UK_RowBar(lp, rw, uk_rowh, ceil(mlb_cw * 0.6), SUI_THEME_SELECTED, 0.85);
+	else if (Mlb_IsMe(i))
+		UK_RowBar(lp, rw, uk_rowh, ceil(mlb_cw * 0.6), SUI_THEME_SELECTED, 0.45);
+	if (hot)
+		UK_RowBar(lp, rw, uk_rowh, ceil(mlb_cw * 0.6), SUI_THEME_HOVER, 1);
+	// P1590: the row's group as a strip at its left edge.
 	li = Mlb_GroupsLeg(mlb_track, mlb_leg);
 	g = Mlb_GroupOf(li, stof(bufstr_get(mlb_bms, i)));
 	if (g >= 0)
-	{
-		sui_fill([rp_x + 2, rp_y + 3], [3, MLB_ROW_H - 6], FS_GroupColour(g), 0.9, 0);
-		gp = (i > 0) ? Mlb_GroupOf(li, stof(bufstr_get(mlb_bms, i - 1))) : -1;
-		if (gp >= 0)
-		if (gp != g)
-			sui_fill([rp_x, rp_y - 1], [rw, 2], FS_GroupColour(g), 0.95, 0);
-	}
+		sui_fill([lp_x + 2, lp_y + 3], [3, uk_rowh - 6], FS_GroupColour(g), 0.9, 0);
 
-	Font_Set(ui_font_mono);
-	s = bufstr_get(mlb_brank, i);
-	sui_text([rp_x + MLB_RANK_R - stringwidth(s, TRUE, SZ_ROW), ty], SZ_ROW, s,
-	         Mlb_RankCol(stof(s)), 1, 0);
-	s = bufstr_get(mlb_btime, i);
-	sui_text([rp_x + tr - stringwidth(s, TRUE, SZ_ROW), ty], SZ_ROW, s, COL_TEXT, 1, 0);
+	UK_Rank(lp_x + mlb_c_rank, lp_y, d, uk_rowh, mlb_cw, uk_tm, stof(bufstr_get(mlb_brank, i)), 1, TRUE);
+	UK_TextR([lp_x + mlb_c_time, d], uk_tm, s, SUI_THEME_TEXT, 1);
 	s = bufstr_get(mlb_bms, i);
-	if (dlr > 0 && mlb_refms > 0i && s != "")
+	if (mlb_refms > 0i && s != "")
 	{
 		ms = Mlb_Stoi(s);
-		s = (ms == mlb_refms) ? "best" : ((ms > mlb_refms) ? Mlb_Delta(ms - mlb_refms) : "");
-		sui_text([rp_x + dlr - stringwidth(s, TRUE, SZ_ROW), ty], SZ_ROW, s,
-		         (ms == mlb_refms) ? SUI_THEME_GOOD : COL_FAIL, 0.9, 0);
+		if (ms == mlb_refms)
+			UK_TextR([lp_x + mlb_c_delta, d], uk_tm, "best", SUI_THEME_GOOD, 0.9);
+		else if (ms > mlb_refms)
+			UK_TextR([lp_x + mlb_c_delta, d], uk_tm, Mlb_Delta(ms - mlb_refms), SUI_THEME_BAD, 0.9);
 	}
-	s = bufstr_get(mlb_bdate, i);
-	if (dr > 0)
-		sui_text([rp_x + dr - stringwidth(s, TRUE, SZ_ROW), ty], SZ_ROW, s, COL_DIM, 1, 0);
 	Font_Set(ui_font_ui);
 
+	// The owner: a picture where surfd has one, else the name's letter, so the names stay a column.
+	av = uk_rowh - 4;
 	s = bufstr_get(mlb_bwho, i);
-	if (mlb_anyav)
+	m = FALSE;
+	if (s != "")
+		m = MP_Draw([lp_x + mlb_c_owner, lp_y + 2], av, s, 1);
+	UK_Face([lp_x + mlb_c_owner, lp_y + 2], av, m, bufstr_get(mlb_bname, i));
+	m = stof(Mlb_X(i, 1));
+	nc = SUI_THEME_TEXT;
+	if (Mlb_IsMe(i)) nc = SUI_THEME_GOOD;
+	if (m & MLB_M_LINUX) nc = MLB_LINUX;        // P1603: over "mine", whose row fill still says so
+	if (m & MLB_M_PAD) nc = MLB_PADCOL;         // P1694
+	if (hot) nc = SUI_THEME_ACCENT;
+	UK_Text([lp_x + mlb_c_owner + av + ceil(mlb_cw * 0.6), d], uk_t,
+	        UK_Fit(bufstr_get(mlb_bname, i), mlb_c_ownw - av - mlb_cw, uk_t), nc, 0.9);
+	UK_Text([lp_x + mlb_c_age, d], uk_t, Mlb_Age(i), SUI_THEME_DIM, 0.9);
+
+	// P1590: a line in the new group's colour where the group changes, its pill at the right.
+	gp = (i > 0) ? Mlb_GroupOf(li, stof(bufstr_get(mlb_bms, i - 1))) : -1;
+	if (g >= 0)
+	if (gp >= 0)
+	if (gp != g)
 	{
-		if (s != "")
-		{
-			if (!MP_Draw([rp_x + nx, rp_y + 2], MLB_ROW_H - 4, s, 1))
-				sui_roundbox([rp_x + nx, rp_y + 2], [MLB_ROW_H - 4, MLB_ROW_H - 4], 4, SUI_THEME_CHIP, 1);
-			// P1206: keyed by player and rank, not row: a page landing mid-click shifts the rows.
-			sui_action_element([rp_x + nx, rp_y + 2], [MLB_ROW_H - 4, MLB_ROW_H - 4],
-			                   strcat("mlb_profile", bufstr_get(mlb_bhand, i), "_", bufstr_get(mlb_brank, i)), sui_noop);
-			if (sui_is_released(strcat("mlb_profile", bufstr_get(mlb_bhand, i), "_", bufstr_get(mlb_brank, i))))
-				MStats_Player(bufstr_get(mlb_bhand, i));
-		}
-		sui_text([rp_x + nx + MLB_ROW_H, ty], SZ_ROW,
-		         ui_fit_text(bufstr_get(mlb_bname, i), nw - MLB_ROW_H, SZ_ROW), COL_TEXT, 1, 0);
+		sui_fill([lp_x, lp_y - 1], [rw, 2], FS_GroupColour(g), 0.95, 0);
+		UK_Tag(lp_x + rw - mlb_cw, lp_y, uk_ts, FS_GroupName(g), FS_GroupColour(g));
 	}
-	else
-		sui_text([rp_x + nx, ty], SZ_ROW,
-		         ui_fit_text(bufstr_get(mlb_bname, i), nw, SZ_ROW), COL_TEXT, 1, 0);
-	if (bufstr_get(mlb_bhand, i) != "")         // P1198: the name opens their Stats page too
-	{
-		ty = mlb_anyav ? MLB_ROW_H : 0;
-		s = strcat("mlb_name", bufstr_get(mlb_bhand, i), "_", bufstr_get(mlb_brank, i));
-		sui_action_element([rp_x + nx + ty, rp_y], [nw - ty, MLB_ROW_H], s, sui_noop);
-		if (sui_is_released(s)) MStats_Player(bufstr_get(mlb_bhand, i));
-		sui_tooltip_for(s, Mlb_SegTip(i), 2);
-	}
-	// P1615: the time too, so pointing at the run says how many segments it took.
-	if (strcmp(bufstr_get(mlb_bsegs, i), ""))
-	{
-		s = strcat("mlb_segs", bufstr_get(mlb_bhand, i), "_", bufstr_get(mlb_brank, i));
-		sui_action_element([rp_x + tr - stringwidth(bufstr_get(mlb_btime, i), TRUE, SZ_ROW), rp_y],
-		                   [stringwidth(bufstr_get(mlb_btime, i), TRUE, SZ_ROW), MLB_ROW_H], s, sui_noop);
-		sui_tooltip_for(s, Mlb_SegTip(i), 2);
-	}
+	return click;
 };
 
 // The row after the last one held: what comes next, or why nothing does.
-void(vector rp, float rw) Mlb_DrawTail =
+void(vector lp, float rw) Mlb_DrawTail =
 {
-	local float ty;
 	local vector tp;
 
-	ty = rp_y + (MLB_ROW_H - SZ_LABEL_H) * 0.5;
-	tp = [rp_x + MLB_NAME_X, ty];
+	tp = [lp_x + mlb_c_owner, lp_y + (uk_rowh - uk_t) * 0.5];
 	if (mlb_mfail)
 	{
-		sui_text(tp, SZ_ROW,
-		         ui_fit_text(strcat("could not load more: ", Mlb_Why(mlb_mcode)),
-		                     rw - MLB_NAME_X - 100, SZ_ROW), COL_FAIL, 1, 0);
-		if (ui_button("mlb_retry2", [rp_x + rw - 88, rp_y + 1], [80, MLB_ROW_H - 2], "retry"))
+		UK_Text(tp, uk_t, UK_Fit(strcat("could not load more: ", Mlb_Why(mlb_mcode)), rw - mlb_c_owner - uk_t * 7, uk_t),
+		        SUI_THEME_BAD, 1);
+		if (UK_Chip("mlb_retry2", [lp_x + rw - uk_t * 5.5, lp_y + (uk_rowh - uk_chiph) * 0.5], [uk_t * 5, uk_chiph],
+		            "retry", uk_ts, FALSE))
 			Mlb_Retry();
 	}
 	else if (mlb_mreq || mlb_more)
-		sui_text(tp, SZ_ROW, "loading...", COL_DIM, 1, 0);
+		UK_Text(tp, uk_t, "loading...", SUI_THEME_DIM, 1);
 	else
-		sui_text(tp, SZ_ROW, "end of the list", COL_DIM, 1, 0);
+		UK_Text(tp, uk_t, "end of the list", SUI_THEME_DIM, 1);
 };
 
 // Everything but a list: off, unset, failed, asking, or a board with no times.
@@ -1509,247 +1634,225 @@ void(vector p, float w) Mlb_DrawBody =
 {
 	if (mlb_state == MLBS_OFF)
 	{
-		sui_text(p, SZ_LABEL, "Online play is off", COL_TEXT, 1, 0);
-		sui_text(p + '0 24 0', SZ_LABEL,
-		         ui_fit_text(strcat(SUI_ESC_MUTED, "leaderboards come from a server, which needs the online terms"),
-		                     w, SZ_LABEL), COL_DIM, 1, 0);
-		if (ui_button("mlb_terms", p + '0 56 0', [150, 30], "read the terms"))
+		UK_Empty(p, w, uk_t, "the online terms have not been accepted",
+		         "leaderboards come from a server, which needs the online terms", SUI_THEME_DIM);
+		if (UK_Chip("mlb_terms", p + [0, uk_t * 4], [uk_t * 9, uk_chiph], "read the terms", uk_ts, FALSE))
 			menu_screen = SCREEN_TERMS;     // m_draw closes the panel off this screen
 	}
 	else if (mlb_state == MLBS_NODIR)
-	{
-		sui_text(p, SZ_LABEL, "No leaderboard server is set", COL_TEXT, 1, 0);
-		sui_text(p + '0 24 0', SZ_LABEL,
-		         ui_fit_text(strcat(SUI_ESC_MUTED, "lobby_dir is empty -- set it to a directory, e.g. https://play.proto.bar"),
-		                     w, SZ_LABEL), COL_DIM, 1, 0);
-	}
+		UK_Empty(p, w, uk_t, "this install is not pointed at a leaderboard",
+		         "lobby_dir is empty -- set it to a directory, e.g. https://play.proto.bar", SUI_THEME_DIM);
 	else if (mlb_state == MLBS_FAIL)
 	{
-		sui_text(p, SZ_LABEL, ui_fit_text(Mlb_Why(mlb_code), w, SZ_LABEL), COL_FAIL, 1, 0);
-		sui_text(p + '0 24 0', SZ_LABEL,
-		         ui_fit_text(strcat(SUI_ESC_MUTED, "asked ", cvar_string("lobby_dir")), w, SZ_LABEL),
-		         COL_DIM, 1, 0);
-		if (ui_button("mlb_retry", p + '0 56 0', [84, 30], "retry"))
+		UK_Empty(p, w, uk_t, Mlb_Why(mlb_code), strcat("asked ", cvar_string("lobby_dir")), SUI_THEME_BAD);
+		if (UK_Chip("mlb_retry", p + [0, uk_t * 4], [uk_t * 5, uk_chiph], "retry", uk_ts, FALSE))
 			Mlb_Retry();
 	}
 	else if (mlb_state == MLBS_OK)
-		sui_text(p, SZ_LABEL, ui_fit_text(Mlb_EmptyLine(), w, SZ_LABEL), COL_TEXT, 1, 0);
+		UK_Empty(p, w, uk_t, Mlb_EmptyLine(), "", SUI_THEME_DIM);
 	else
-		sui_text(p, SZ_LABEL, "loading...", COL_DIM, 1, 0);
+		UK_Empty(p, w, uk_t, "asking the leaderboard...", "", SUI_THEME_DIM);
+};
+
+// The legs, a sidebar (the in-game board's "sb_legs"): name, then this tab's count.
+void(vector p, vector ls) Mlb_DrawLegs =
+{
+	local vector lp, rs;
+	local float idx, on, hot, c;
+	local string id, s;
+
+	rs = [ls_x - ceil(mlb_cw), max(uk_rowh, ceil(uk_t + uk_ts + 8))];
+	if (!mlb_course_known)
+	{
+		UK_Text(p + [mlb_cw, 4], uk_t, (mlb_course_req || mlb_greq) ? "loading..." : Mlb_LegName(mlb_track, mlb_leg),
+		        SUI_THEME_DIM, 1);
+		if (!mlb_course_req && !mlb_greq && cvar("rec_terms") >= FS_TERMS_ONLINE && cvar_string("lobby_dir") != "")
+		if (UK_Chip("mlb_legs_retry", p + [mlb_cw, uk_t * 2.5], [uk_t * 5, uk_chiph], "retry", uk_ts, FALSE))
+			Mlb_AuxAsk();
+		return;
+	}
+	sui_list_view_begin("mlb_legs", p, ls, rs, mlb_lgn, mlb_legscroll, [0, ceil(mlb_cw)]);
+	lp = '0 0 0';
+	for (idx = sui_list_item(lp); idx > -1; idx = sui_list_item(lp))
+	{
+		id = sprintf("mlb_leg%g", idx);
+		sui_action_element(lp, rs, id, sui_noop);
+		on = (mlb_lgt[idx] == mlb_track && mlb_lgl[idx] == mlb_leg);
+		hot = sui_is_hovered(id);
+		if (on || hot)
+			sui_roundbox(lp + '0 1 0', rs - '0 2 0', ceil(mlb_cw * 0.6), on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
+		UK_Text(lp + [mlb_cw, mlb_legs_grouped ? floor((rs_y - uk_t) * 0.5) : 2], uk_t,
+		        UK_Fit(Mlb_LegName(mlb_lgt[idx], mlb_lgl[idx]), rs_x - mlb_cw * 5, uk_t),
+		        on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
+		if (!mlb_legs_grouped)       // a grouped list knows the legs, not this tab's counts
+		{
+			c = Mlb_LegCount(idx, mlb_tab);
+			s = (c > 0) ? sprintf("%g %s", c, (c == 1) ? "time" : "times") : "no times";
+			UK_Text(lp + [mlb_cw, uk_t + 4], uk_ts, s, on ? SUI_THEME_TEXT : SUI_THEME_MUTED, 1);
+		}
+		c = Mlb_GroupsLeg(mlb_lgt[idx], mlb_lgl[idx]);       // P1590: your group here
+		if (c >= 0)
+		if (mlb_gg[c] >= 0)
+		if (mlb_gg[c] <= 6)
+			UK_Tag(lp_x + rs_x - mlb_cw * 0.6, lp_y + rs_y * 0.5, uk_ts, FS_GroupName(mlb_gg[c]), FS_GroupColour(mlb_gg[c]));
+		if (sui_is_released(id)) Mlb_SetLeg(mlb_lgt[idx], mlb_lgl[idx]);
+	}
+	sui_list_view_end();
 };
 
 /*
   Over the create screen, from m_draw, which has already struck that screen's
   controls from sui's hit list, so the rows, wheel and keys under the panel are
   dead while it is up.
-  P1199: laid out as the in-game board (cl_scores.qc): game tabs, styles, the legs
-  in a sidebar, and # / player / time / delta / date.  Scrolling is the paging
-  (Mlb_More, Mlb_Earlier); there is no earlier/top/refresh.
+  P1896: the in-game board's panel (cl_scores.qc Scores_Draw), drawn with the kit at its 1080p type:
+  title and player search; the game tabs; the mode row; legs beside # / player / time / delta / age;
+  a footer of counts and keys. Scrolling is the paging (Mlb_More, Mlb_Earlier).
 */
-// P1590: ui_chip in a mode's own colour (FS_ModeColour; x < 0 the theme's); the unlit dim.
-float(vector pos, string id, string label, vector col, float on) Mlb_ModeChip =
-{
-	local float w, hot;
-	local vector sz, tc;
-
-	w  = ui_chip_w(label);
-	sz = [w, CHIP_H];
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (on && col_x >= 0)
-		sui_style_box(pos, sz, CHIP_H * 0.5, col * 0.42, col, 1);
-	else if (on)
-		sui_roundbox(pos, sz, CHIP_H * 0.5, COL_ROW_SEL, 1);
-	else
-		sui_roundbox(pos, sz, CHIP_H * 0.5, hot ? COL_ROW_HOVER : COL_ROW, hot ? 1 : 0.55);
-	tc = (col_x >= 0) ? col : COL_TEXT;
-	if (on) tc = (col_x >= 0) ? '1 1 1' : COL_ACCENT;
-	sui_text([pos_x + CHIP_PAD * 0.5, pos_y + (CHIP_H - SZ_LABEL_H) * 0.5], SZ_LABEL, label, tc,
-	         (on || hot) ? 1 : 0.45, 0);
-	return w;
-};
-
-// The same direct three-stop game selector as the in-game board.
-void(vector p) Mlb_SourceDraw =
-{
-	local float step, i, t, x;
-	local string id, label;
-	step = ceil(stringwidth("Momentum", TRUE, SZ_LABEL) + SZ_LABEL_H * 0.9);
-	sui_roundbox(p + [step * 0.5, 6], [step * 2, 4], 2, SUI_THEME_WELL, 1);
-	for (i = 0; i < 3; i = i + 1)
-	{
-		t = (i == 0) ? MLB_T_OURS : ((i == 1) ? MLB_T_MOM : MLB_T_KSF);
-		id = strcat("mlb_tab", ftos(t));
-		x = p_x + step * (i + 0.5);
-		sui_action_element([p_x + step * i, p_y], [step, 32], id, sui_noop);
-		sui_roundbox([x - 2, p_y + 6], [4, 4], 2, SUI_THEME_EDGE_HI, 1);
-		if (t == mlb_tab)
-			sui_roundbox([x - 6, p_y + 2], [12, 12], 6, COL_ACCENT, 1);
-		label = Mlb_TabName(t);
-		sui_text([x - stringwidth(label, TRUE, SZ_LABEL) * 0.5, p_y + 16], SZ_LABEL, label,
-		         t == mlb_tab ? COL_ACCENT : COL_DIM, sui_is_hovered(id) ? 1 : 0.8, 0);
-		if (sui_is_clicked(id) || sui_is_held(id))
-			Mlb_SetTab(t);
-	}
-};
-
 void(vector screensize) Mlb_Draw =
 {
-	local vector p, sz, ls, rp, lp, lsz;
-	local float w, h, x, t, k, ly, rw, tr, dlr, dr, nx, nw, idx, cw, closeit, sidew, lx, on, hot, c, ksffetch;
-	local string s, id;
+	local vector p, sz, rp, rs, lp;
+	local float w, h, x, t, k, idx, on, ksffetch, closeit, sidew, segw, chipw, fetchw, pfw, rw, listh, pick;
+	local float ytabs, ymode, yhead, ylist, yfoot, yc, cw;
+	local string s, who;
 
 	if (!mlb_open)
 		return;
+	who = "";
 	Mlb_Poll();
 	Mlb_GroupsNeed();
+	Mlb_LegsFromGroups();
+	Profile_Frame();                    // the search field's asks (cl_profile.qc)
 
-	w  = min(screensize_x - 64, 980);
-	h  = min(screensize_y - 64, 720);
-	p  = [floor((screensize_x - w) * 0.5), floor((screensize_y - h) * 0.5)];
+	UK_Scale(16);
+	uk_rowh = MLB_ROW_H;                // the list view's and the paging maths' row, whatever a font ladder gives
+	Font_Set(ui_font_mono);
+	mlb_cw = uk_tm * 0.6;               // cl_scores.qc's SB_EM
+	Font_Set(ui_font_ui);
+	cw = mlb_cw;
+	sidew = UK_TextW("TRACK", uk_ts);
+	for (idx = 0; idx < mlb_lgn; idx = idx + 1)
+		sidew = max(sidew, UK_TextW(Mlb_LegName(mlb_lgt[idx], mlb_lgl[idx]), uk_t));
+	sidew = ceil(max(cw * 15, sidew + cw * 3 + UK_TagW("G7", uk_ts)));
+	segw = ceil(cw * 11.5);
+	chipw = ceil(cw * 8.5);
+
+	w = min(screensize_x - 48, 1100);
+	h = min(screensize_y - 48, 780);
+	p = [floor((screensize_x - w) * 0.5), floor((screensize_y - h) * 0.5)];
 	sz = [w, h];
-
-	sui_fill('0 0 0', screensize, '0 0 0', 0.6, 0);
-	sui_style_panel(p, sz, 12, 1);
-	sui_push_frame(p, sz);
+	UK_WindowBegin(screensize, p, sz, "", SUI_THEME_TEXT);
 
 	// Closed at the end: the rows below still read the buffers a close frees.
 	closeit = FALSE;
-	ksffetch = (mlb_tab != MLB_T_OURS && !FS_BoardSegmented(mlb_style) && strcmp(mlb_style, "tas"));    // P1448: KSF and Momentum
-	if (ui_button("mlb_jumpme", [w - 234, 12], [126, 30], "Jump to me")) Mlb_JumpToMe();
-	if (ui_button("mlb_close", [w - 100, 12], [84, 30], "close"))
+	pick = -1;
+
+	// ---- the title, its search and the way out ----------------------------------
+	x = w - uk_pad - chipw;
+	if (UK_Chip("mlb_close", [x, uk_pad + (uk_ctlh - uk_chiph) * 0.5 - 3], [chipw, uk_chiph], "close", uk_ts, FALSE))
 		closeit = TRUE;
+	pfw = min(cw * 26, w - uk_pad * 5 - chipw * 2 - UK_TextW(mlb_map, uk_tt));
+	if (pfw < cw * 14) pfw = 0;
+	if (pfw)
+	{
+		x = x - uk_pad * 0.5 - pfw;
+		Profile_Field("pf_qm", [x, uk_pad - 3], [pfw, uk_ctlh], uk_t);
+	}
+	x = x - uk_pad * 0.5 - chipw;
+	if (UK_Chip("mlb_me", [x, uk_pad + (uk_ctlh - uk_chiph) * 0.5 - 3], [chipw, uk_chiph], "my profile", uk_ts, FALSE))
+		who = "me";
+	UK_Text([uk_pad, uk_pad], uk_tt, UK_Fit(mlb_map, x - uk_pad * 2, uk_tt), SUI_THEME_TEXT, 1);
 
-	sui_text([16, 14], SZ_HEAD, ui_fit_text(mlb_map, w - 266, SZ_HEAD), COL_ACCENT, 1, 0);
-	s = sprintf("%s / %s / %s", (Mlb_Mode() == FS_MODE_TAS) ? "Community" : Mlb_TabName(mlb_tab),
-	            Mlb_LegName(mlb_track, mlb_leg), FS_ModeName(Mlb_Mode()));
-	sui_text([16, 38], '12 12 0', ui_fit_text(s, w - 32, '12 12 0'), COL_DIM, 1, 0);
-
-	// Reserve Fetch's slot even when it is not available.
-	ly = 56;
+	// ---- the games, one control; what refreshes them, to its right ------------
+	ytabs = UK_WindowTop();
+	ksffetch = (mlb_tab != MLB_T_OURS && !FS_BoardSegmented(mlb_style) && strcmp(mlb_style, "tas"));    // P1448
 	if (Mlb_Mode() == FS_MODE_TAS)
-		sui_text([16, ly + 5], SZ_LABEL, "TAS -- assisted, not verified", SUI_THEME_WARN, 1, 0);
+		UK_Text([uk_pad, ytabs + (uk_ctlh - uk_t) * 0.5], uk_t, "Community TAS board: every game", SUI_THEME_TEXT, 1);
 	else
-		Mlb_SourceDraw([16, ly]);
-	if (ksffetch)
-	if (ui_button("mlb_ksmore", [w - 196, ly], [80, 30], "Fetch")) Mlb_KsfMore();
-	if (ui_button("mlb_refresh", [w - 108, ly], [92, 30], "refresh"))
+	{
+		UK_SegWell([uk_pad, ytabs], [segw * 3, uk_ctlh]);
+		for (k = 0; k < 3; k = k + 1)
+		{
+			t = (k == 0) ? MLB_T_OURS : ((k == 1) ? MLB_T_MOM : MLB_T_KSF);
+			if (UK_Seg(sprintf("mlb_tab%g", t), [uk_pad + segw * k, ytabs], [segw, uk_ctlh], Mlb_TabName(t), uk_t, t == mlb_tab))
+			if (t != mlb_tab)
+				Mlb_SetTab(t);
+		}
+	}
+	yc = ytabs + floor((uk_ctlh - uk_chiph) * 0.5);
+	x = w - uk_pad - chipw;
+	if (UK_Chip("mlb_refresh", [x, yc], [chipw, uk_chiph], "refresh", uk_ts, FALSE))
 	{
 		Mlb_ClearRows();
 		t = Mlb_CFind(Mlb_CKey(mlb_tab));
 		if (t >= 0) mlb_ct[t] = 0;
 		Mlb_Fetch(FALSE);
 	}
+	fetchw = ceil(UK_TextW("Fetch", uk_t) + uk_pad * 1.5);
+	if (ksffetch)
+	if (UK_Chip("mlb_ksmore", [x - fetchw - 6, yc], [fetchw, uk_chiph], "Fetch", uk_ts, mlb_kreq != 0))
+		Mlb_KsfMore();
 
-	// Keep the default mode visible without moving the optional chips.
-	x = 16;
-	ly = ly + 40;
+	// ---- the mode row: Normal is implicit; the lit mode toggles back to it -----
+	ymode = ytabs + uk_ctlh + uk_pad * 0.5;
 	on = Mlb_Mode();
-	sui_text([x, ly + 7], SZ_LABEL, on == 0 ? "Normal" : "Mode", COL_DIM, 1, 0);
-	x = x + ceil(stringwidth("Normal", TRUE, SZ_LABEL)) + CHIP_GAP;
+	UK_Text([uk_pad, ymode + (uk_chiph - uk_ts) * 0.5], uk_ts, (on == 0) ? "Mode: Normal" : "Mode", SUI_THEME_DIM, 1);
+	x = uk_pad + ceil(UK_TextW("Mode: Normal", uk_ts) + uk_pad);
 	for (k = 0; k < FS_MODES; k = k + 1)
 	{
 		t = FS_ModeAt(k);
 		if (t == 0) continue;
-		id = strcat("mlb_style", ftos(t));
 		s = FS_ModeName(t);
-		cw = ui_chip_w(s);
-		if (x + cw > w - 16 && x > 16) { x = 16; ly = ly + CHIP_H + 8; }
-		x = x + Mlb_ModeChip([x, ly], id, s, FS_ModeColour(t), t == on) + CHIP_GAP;
-		if (sui_is_released(id))
-			Mlb_SetStyle(FS_ModeStyle(FS_ModeToggle(on, t)));
-	}
-	ly = ly + CHIP_H + 12;
-	s = mlb_play_known ? sprintf("Your map time: %gh %gm | %g main/bonus attempts", floor(mlb_map_seconds / 3600), floor(mlb_map_seconds / 60) % 60, mlb_map_attempts) : (mlb_time_req ? "Loading your map time / attempts..." : "Map playtime / attempts: not recorded yet");
-	if (mlb_play_known && mlb_leg == 0)
-		s = strcat(s, sprintf(" | this course: %g", mlb_attempts[bound(0, mlb_track, 64)]));
-	sui_text([16, ly], '12 12 0', ui_fit_text(s, w - 32, '12 12 0'), COL_DIM, 1, 0);
-	ly = ly + 22;
-	sui_fill([16, ly], [w - 32, 1], SUI_THEME_EDGE, 1, 0);
-	ly = ly + 12;
-
-	// ---- the legs, a sidebar (cl_scores.qc's "sb_legs") -----------------------
-	sidew = (w >= 760) ? 190 : 150;
-	sui_text([20, ly], SZ_LABEL, "TRACK", COL_DIM, 1, 0);
-	ly = ly + 26;
-	lsz = [sidew - 12, 40];
-	ls = [sidew, h - ly - 44];
-	if (!mlb_course_known)
-	{
-		sui_text([20, ly + 8], SZ_LABEL, mlb_course_req ? "loading..." : Mlb_LegName(mlb_track, mlb_leg), COL_DIM, 1, 0);
-		if (!mlb_course_req && cvar("rec_terms") >= FS_TERMS_ONLINE && cvar_string("lobby_dir") != "")
-		if (ui_button("mlb_legs_retry", [20, ly + 36], [84, 26], "retry")) Mlb_AuxAsk();
-	}
-	else
-	{
-		sui_list_view_begin("mlb_legs", [16, ly], ls, lsz, mlb_lgn, mlb_legscroll, [0, 10]);
-		lp = '0 0 0';
-		for (idx = sui_list_item(lp); idx > -1; idx = sui_list_item(lp))
+		rw = UK_ChipW(s, uk_t, uk_pad);
+		if (x + rw > w - uk_pad - uk_t * 9 - uk_pad && x > uk_pad * 6)
 		{
-			id = sprintf("mlb_leg%g", idx);
-			sui_action_element(lp, lsz, id, sui_noop);
-			on = (mlb_lgt[idx] == mlb_track && mlb_lgl[idx] == mlb_leg);
-			hot = sui_is_hovered(id);
-			if (on || hot)
-				sui_roundbox(lp + '0 1 0', lsz - '0 2 0', 7, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
-			sui_text(lp + '8 3 0', SZ_LABEL, ui_fit_text(Mlb_LegName(mlb_lgt[idx], mlb_lgl[idx]), lsz_x - 16, SZ_LABEL),
-			         on ? COL_ACCENT : (hot ? COL_TEXT : COL_DIM), 1, 0);
-			c = Mlb_LegCount(idx, mlb_tab);
-			s = (c > 0) ? sprintf("%g %s", c, (c == 1) ? "time" : "times") : "no times";
-			sui_text(lp + '8 22 0', '12 12 0', s, on ? COL_TEXT : SUI_THEME_MUTED, 1, 0);
-			c = Mlb_GroupsLeg(mlb_lgt[idx], mlb_lgl[idx]);       // P1590: your group here
-			if (c >= 0)
-			if (mlb_gg[c] >= 0)
-			if (mlb_gg[c] <= 6)
-				Mlb_GroupBadge(lp_x + lsz_x - 6, lp_y + 29, mlb_gg[c]);
-			if (sui_is_released(id)) Mlb_SetLeg(mlb_lgt[idx], mlb_lgl[idx]);
+			x = uk_pad + ceil(UK_TextW("Mode: Normal", uk_ts) + uk_pad);
+			ymode = ymode + uk_chiph + 4;
 		}
-		sui_list_view_end();
+		if (UK_ModeChip(sprintf("mlb_style%g", t), [x, ymode], [rw, uk_chiph], s, FS_ModeColour(t), uk_ts, t == on))
+			Mlb_SetStyle(FS_ModeStyle(FS_ModeToggle(on, t)));
+		x = x + rw + 4;
 	}
+	if (on == FS_MODE_TAS)
+	if (x + uk_pad + UK_TextW("assisted, not verified", uk_ts) < w - uk_pad * 2 - uk_t * 9)
+		UK_Text([x + uk_pad * 0.5, ymode + (uk_chiph - uk_ts) * 0.5], uk_ts, "assisted, not verified", SUI_THEME_WARN, 1);
+	if (UK_Chip("mlb_jumpme", [w - uk_pad - uk_t * 9, ymode], [uk_t * 9, uk_chiph], "Jump to me", uk_ts, FALSE))
+		Mlb_JumpToMe();
+	UK_Rule([uk_pad, ymode + uk_chiph + uk_pad * 0.5], w - uk_pad * 2);
+	yhead = ymode + uk_chiph + uk_pad;
+	ylist = yhead + uk_ts + uk_pad * 0.5;
 
-	// ---- the runs -----------------------------------------------------------------
-	lx = 16 + sidew + 12;
-	ls = [w - lx - 16, h - ly - 44];
-	rw = ls_x - 14;
-	Font_Set(ui_font_mono);
-	// Keep rank / time / gap / player in the in-game board's order.
-	tr = MLB_RANK_R + 20 + stringwidth("0:00:00.000", TRUE, SZ_ROW);
-	dlr = (rw >= 490) ? tr + 20 + stringwidth("+00:00.000", TRUE, SZ_ROW) : 0;
-	nx = ((dlr > 0) ? dlr : tr) + 24;
-	dr = (rw >= 620) ? rw - 12 : 0;
-	nw = ((dr > 0) ? dr - stringwidth("0000-00-00", TRUE, SZ_ROW) - 24 : rw - 12) - nx;
+	// ---- the legs and the runs ----------------------------------------------------
+	yfoot = h - uk_pad - uk_ts * 2 - 6;
+	listh = yfoot - ceil(uk_pad * 0.75) - ylist;
+	UK_Caption([uk_pad + cw, yhead], uk_ts, "TRACK");
+	Mlb_DrawLegs([uk_pad, ylist], [sidew, listh]);
 
-	Font_Set(ui_font_ui);
-
-	sui_text([lx + 1 + MLB_RANK_R - stringwidth("#", TRUE, SZ_LABEL), ly - 22], SZ_LABEL, "#", COL_DIM, 1, 0);
-	sui_text([lx + 1 + nx, ly - 22], SZ_LABEL, "PLAYER", COL_DIM, 1, 0);
-	sui_text([lx + 1 + tr - stringwidth("TIME", TRUE, SZ_LABEL), ly - 22], SZ_LABEL, "TIME", COL_DIM, 1, 0);
-	if (dlr > 0)
-		sui_text([lx + 1 + dlr - stringwidth("DELTA", TRUE, SZ_LABEL), ly - 22], SZ_LABEL, "DELTA", COL_DIM, 1, 0);
-	if (dr > 0)
-		sui_text([lx + 1 + dr - stringwidth("DATE", TRUE, SZ_LABEL), ly - 22], SZ_LABEL, "DATE", COL_DIM, 1, 0);
-
-	sui_style_box([lx, ly], ls, 9, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-
+	rp = [uk_pad * 2 + sidew, yhead];
+	rs = [w - uk_pad * 3 - sidew, listh];
+	rw = rs_x - uk_pad * 0.5;
+	Mlb_Cols(rw);
+	UK_TextR([rp_x + mlb_c_rank, yhead], uk_ts, "#", SUI_THEME_MUTED, 1);
+	UK_Caption([rp_x + mlb_c_owner, yhead], uk_ts, "PLAYER");
+	UK_TextR([rp_x + mlb_c_time, yhead], uk_ts, "TIME", SUI_THEME_MUTED, 1);
+	UK_TextR([rp_x + mlb_c_delta, yhead], uk_ts, "DELTA", SUI_THEME_MUTED, 1);
+	UK_Caption([rp_x + mlb_c_age, yhead], uk_ts, "AGE");
 	if (mlb_state == MLBS_OK && mlb_n > 0)
 	{
 		if (mlb_going)
 			mlb_scroll_y = mlb_goto * MLB_ROW_H;
-
 		// One row past the rows held: loading, an error, or the end.
-		sui_list_view_begin("mlb_list", [lx + 1, ly + 1], [ls_x - 2, ls_y - 2],
-		                    [rw, MLB_ROW_H], mlb_n + 1, mlb_scroll, [0, 10]);
-		rp = '0 0 0';
-		for (idx = sui_list_item(rp); idx > -1; idx = sui_list_item(rp))
+		sui_list_view_begin("mlb_list", [rp_x, ylist], rs, [rw, MLB_ROW_H], mlb_n + 1, mlb_scroll, [0, ceil(cw)]);
+		lp = '0 0 0';
+		for (idx = sui_list_item(lp); idx > -1; idx = sui_list_item(lp))
 		{
 			if (idx >= mlb_n)
-				Mlb_DrawTail(rp, rw);
-			else
-				Mlb_DrawRow(rp, idx, rw, tr, dlr, dr, nx, nw);
+				Mlb_DrawTail(lp, rw);
+			else if (Mlb_DrawRow(lp, idx, rw))
+				pick = idx;
 		}
 		sui_list_view_end();
 
-		if (floor((mlb_scroll_y + ls_y - 2) / MLB_ROW_H) + MLB_AHEAD >= mlb_n)
+		if (floor((mlb_scroll_y + rs_y) / MLB_ROW_H) + MLB_AHEAD >= mlb_n)
 			Mlb_More();
 		if (floor(mlb_scroll_y / MLB_ROW_H) < MLB_AHEAD)
 			Mlb_Earlier();                  // P1107: and the page above, near the top
@@ -1766,7 +1869,7 @@ void(vector screensize) Mlb_Draw =
 	}
 	else
 	{
-		Mlb_DrawBody([lx + 16, ly + 16], ls_x - 32);
+		Mlb_DrawBody([rp_x + cw, ylist + uk_pad * 0.5], rw - cw * 2);
 		if (mlb_going)
 		if (mlb_state != MLBS_FETCH && mlb_state != MLBS_IDLE)
 		{
@@ -1775,7 +1878,27 @@ void(vector screensize) Mlb_Draw =
 		}
 	}
 
-	s = mlb_jumpnote != "" ? mlb_jumpnote : Mlb_Source();
+	// ---- the footer: what is listed, and the keys ----------------------------------
+	UK_Rule([uk_pad, ylist + listh + floor(uk_pad * 0.3)], w - uk_pad * 2);
+	x = UK_Hint(w - uk_pad, yfoot, uk_ts, "esc", "close");
+	x = UK_Hint(x, yfoot, uk_ts, "click", "profile");
+	if (mlb_state == MLBS_OK)
+	if (mlb_ufail && mlb_offset > 0)        // an earlier page that did not land stops the scroll upward
+	{
+		if (UK_Chip("mlb_reload", [x - cw * 15, yfoot - 5], [cw * 15, uk_chiph], "reload from #1", uk_ts, FALSE))
+		{
+			mlb_offset = 0;
+			strunzone(mlb_focuswho); mlb_focuswho = "";
+			mlb_focusrank = 0;
+			mlb_focusms = 0i;
+			Mlb_ClearRows(); Mlb_Fetch(FALSE);
+		}
+		x = x - cw * 15 - uk_pad;
+	}
+	s = Mlb_Source();
+	if (mlb_state == MLBS_OK)
+		s = sprintf("%g of %g %s   %s", mlb_n, Mlb_BoardCount(), (Mlb_BoardCount() == 1) ? "time" : "times", s);
+	if (mlb_jumpnote != "") s = mlb_jumpnote;
 	if (mlb_kstate != "" && time < mlb_kafter + 10)
 	{
 		if (mlb_kreq && time > mlb_kdead)
@@ -1783,30 +1906,24 @@ void(vector screensize) Mlb_Draw =
 		else
 			s = sprintf("Fetch: %s. Up to 100 more times and their replays follow. Reopen in a few minutes.", mlb_kstate);
 	}
-	x = w - 16;
-	if (mlb_state == MLBS_OK)
-	{
-		// An earlier page that did not land stops the scroll upward; this is its retry.
-		if (mlb_ufail && mlb_offset > 0)
-		{
-			x = x - 150;
-			if (ui_button("mlb_reload", [x, h - 36], [150, 28], "reload from #1"))
-			{
-				mlb_offset = 0;
-				strunzone(mlb_focuswho); mlb_focuswho = "";
-				mlb_focusrank = 0;
-				mlb_focusms = 0i;
-				Mlb_ClearRows(); Mlb_Fetch(FALSE);
-			}
-			x = x - 12;
-		}
-		id = sprintf("%g of %g", mlb_n, Mlb_BoardCount());
-		x = x - stringwidth(id, TRUE, SZ_LABEL);
-		sui_text([x, h - 30], SZ_LABEL, id, COL_DIM, 1, 0);
-	}
-	sui_text([16, h - 30], SZ_LABEL, ui_fit_text(s, x - 32, SZ_LABEL), COL_DIM, 1, 0);
+	UK_Text([uk_pad, yfoot], uk_ts, UK_Fit(s, x - uk_pad * 2, uk_ts), SUI_THEME_DIM, 1);
+	s = mlb_play_known ? sprintf("your map time %gh %gm, %g main/bonus attempts", floor(mlb_map_seconds / 3600),
+	                             floor(mlb_map_seconds / 60) % 60, mlb_map_attempts)
+	                   : (mlb_time_req ? "loading your map time / attempts..." : "map playtime / attempts: not recorded yet");
+	if (mlb_play_known && mlb_leg == 0)
+		s = strcat(s, sprintf(", this course %g", mlb_attempts[bound(0, mlb_track, 64)]));
+	UK_Text([uk_pad, yfoot + uk_ts + 6], uk_ts, UK_Fit(s, w - uk_pad * 2, uk_ts), SUI_THEME_MUTED, 0.9);
 
-	sui_pop_frame();
+	// The search's list LAST: over everything, and the element sui answers for.
+	if (pfw)
+		Profile_Drop([w - uk_pad - chipw - uk_pad * 0.5 - pfw, uk_pad - 3 + uk_ctlh + 4], pfw, uk_t, uk_ts);
+	UK_WindowEnd();
+
+	// Acted on after the bracket, with every buffer still held: P1198's Stats page, Back returns here.
+	if (who == "me") { MStats_Player(MH_Me()); return; }
+	s = Profile_TakePick();
+	if (s != "") { MStats_Player(s); return; }
+	if (pick >= 0) { MStats_Player(bufstr_get(mlb_bhand, pick)); return; }
 	if (closeit)
 		Mlb_Close("close button");
 };

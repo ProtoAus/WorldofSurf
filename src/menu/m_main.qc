@@ -230,6 +230,8 @@ void() MStats_Open;
 void() MStats_Close;
 void(string who) MStats_SetOther;
 void(string who) MStats_Player;
+float() Profile_Over;                   // client/cl_profile.qc, compiled later (P1896)
+void() Profile_Unfocus;
 float() MStats_InvOpen;
 void() MStats_InvClose;
 void() MStats_InvToggle;
@@ -9216,6 +9218,12 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 		ui_f2_open("");
 		return TRUE;
 	}
+	// P1896: a press beside the player search (the Stats page's, the board's) closes its list; the menu never
+	// runs Profile_FieldEvent, which does that in CSQC.
+	if (evtype == IE_KEYDOWN && scanx == K_MOUSE1)
+	if (menu_screen == SCREEN_STATS || Mlb_IsOpen())
+	if (!Profile_Over())
+		Profile_Unfocus();
 	if (menu_screen == SCREEN_MAPUPLOAD)
 	if (MUp_Input(evtype, scanx))
 		return TRUE;

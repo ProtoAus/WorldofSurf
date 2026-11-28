@@ -1279,91 +1279,27 @@ void() Profile_Frame =
 // A pill.  -> it was let go of.
 float(string id, vector pos, vector sz, string label, float tsz, float on) Profile_Chip =
 {
-	local float tw, hot;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (hot)
-		sui_style_box(pos, sz, sz_y * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, SUI_THEME_EDGE_HI, 1);
-	else
-		sui_roundbox(pos, sz, sz_y * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_CHIP, 1);
-	tw = stringwidth(label, TRUE, [tsz, tsz]);
-	sui_text([pos_x + (sz_x - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], label,
-	         on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
-	return sui_is_released(id);
+	return UK_Chip(id, pos, sz, label, tsz, on);
 };
 
 // One half of a two-way switch, on a WELL pill its owner drew.  -> let go of.
 float(string id, vector pos, vector sz, string label, float tsz, float on) Profile_Seg =
 {
-	local float hot, tw;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (on)
-		sui_roundbox(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
-	else if (hot)
-		sui_roundbox(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, SUI_THEME_HOVER, 1);
-	tw = stringwidth(label, TRUE, [tsz, tsz]);
-	sui_text([pos_x + (sz_x - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], label,
-	         on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
-	return sui_is_released(id);
+	return UK_Seg(id, pos, sz, label, tsz, on);
 };
 
 // P1104: a two-way switch: one pill, the chosen side's knob sliding under its label, and a
 // click anywhere on it flips it.  `slide` eases toward `right`.  -> clicked.
 float(string id, vector pos, vector sz, string left, string right, float onright, float tsz, float *slide) Profile_Switch =
 {
-	local float hot, half, tw;
-	local vector kp;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	*slide = *slide + (onright - *slide) * 0.25;     // per frame: the menu VM has no frametime
-	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
-	half = floor(sz_x * 0.5);
-	kp = pos + [2 + *slide * (sz_x - half), 2];
-	sui_roundbox(kp, [half - 4, sz_y - 4], (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
-	tw = stringwidth(left, TRUE, [tsz, tsz]);
-	sui_text([pos_x + (half - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], left,
-	         onright ? (hot ? SUI_THEME_TEXT : SUI_THEME_DIM) : SUI_THEME_ACCENT, 1, 0);
-	tw = stringwidth(right, TRUE, [tsz, tsz]);
-	sui_text([pos_x + half + (sz_x - half - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], right,
-	         onright ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
-	return sui_is_released(id);
+	return UK_Switch(id, pos, sz, left, right, onright, tsz, slide);
 };
 
 // P1122: Profile_Switch with three places, the knob under the chosen third; a click picks
 // its third.  `slide` eases toward `on` (0..2).  -> the third clicked, or -1.
 float(string id, vector pos, vector sz, string a, string b, string c, float on, float tsz, float *slide) Profile_Switch3 =
 {
-	local float i, third, tw, hot, got;
-	local string s, sid;
-
-	third = floor(sz_x / 3);
-	hot = FALSE;
-	for (i = 0; i < 3; i = i + 1)
-	{
-		sid = sprintf("%s%g", id, i);
-		sui_action_element(pos + [i * third, 0], [(i == 2) ? sz_x - third * 2 : third, sz_y], sid, sui_noop);
-		if (sui_is_hovered(sid))
-			hot = TRUE;
-	}
-	*slide = *slide + (on - *slide) * 0.25;
-	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
-	sui_roundbox(pos + [2 + *slide * third, 2], [third - 4, sz_y - 4], (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
-	got = -1;
-	for (i = 0; i < 3; i = i + 1)
-	{
-		s = (i == 0) ? a : ((i == 1) ? b : c);
-		sid = sprintf("%s%g", id, i);
-		tw = stringwidth(s, TRUE, [tsz, tsz]);
-		sui_text([pos_x + i * third + (third - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], s,
-		         (i == on) ? SUI_THEME_ACCENT : (sui_is_hovered(sid) ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
-		if (sui_is_released(sid))
-			got = i;
-	}
-	return got;
+	return UK_Switch3(id, pos, sz, a, b, c, on, tsz, slide);
 };
 
 // The kinds in switch order (Surf, Bhop, All, as Lex named them) and pf_cm's (0 all, 1 surf, 2 bhop).
@@ -1395,17 +1331,12 @@ void(string id, vector p, vector sz, float tsz, string text, float caret, string
 // A player's picture, or the first letter of their name on a disc.
 void(vector pos, float px, string mark, float has, string name) Profile_Face =
 {
-	local string s;
+	local float drawn;
 
+	drawn = FALSE;
 	if (has)
-	if (SteamPic_Draw(pos, px, mark, 1))
-		return;
-	sui_roundbox(pos, [px, px], px * 0.5, SUI_THEME_CHIP, 1);
-	s = strtoupper(substring(strdecolorize(name), 0, 1));
-	if (s == "")
-		s = "?";
-	sui_text([pos_x + (px - stringwidth(s, TRUE, [px * 0.5, px * 0.5])) * 0.5, pos_y + px * 0.25],
-	         [px * 0.5, px * 0.5], s, SUI_THEME_DIM, 1, 0);
+		drawn = SteamPic_Draw(pos, px, mark, 1);
+	UK_Face(pos, px, drawn, name);
 };
 
 /*
@@ -1669,15 +1600,7 @@ string() Profile_TakePick =
 // One headline figure, and a note beside it.
 void(vector p, vector sz, string big, string note, string small, float tsz, float hint, vector col) Profile_Tile =
 {
-	sui_roundbox(p, sz, ceil(hint * 0.6), SUI_THEME_WELL, 1);
-	Font_Set(ui_font_mono);
-	sui_text([p_x + hint, p_y + ceil(hint * 0.7)], [tsz, tsz], big, col, 1, 0);
-	p_z = stringwidth(big, TRUE, [tsz, tsz]);
-	Font_Set(ui_font_ui);
-	if (note != "")
-		sui_text([p_x + hint * 1.6 + p_z, p_y + ceil(hint * 0.7) + tsz - hint - 1], [hint, hint],
-		         Chat_Fit(note, sz_x - hint * 2.6 - p_z, hint), SUI_THEME_MUTED, 1, 0);
-	sui_text([p_x + hint, p_y + sz_y - hint - ceil(hint * 0.6)], [hint, hint], small, SUI_THEME_MUTED, 1, 0);
+	UK_Tile(p, sz, big, note, small, tsz, hint, col);
 };
 
 // P1104: Profile_Tile that opens its figure's list: lit while that list is on show.  -> clicked.

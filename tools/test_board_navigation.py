@@ -138,9 +138,10 @@ class BoardNavigation(unittest.TestCase):
         self.assertIn('if (Scores_IsOnline())\n\t\t\tfetchw', scores)
         self.assertIn('x = x - fetchw;\n\t\tif (Scores_CanFetch())', scores)
         board = source('src/menu/m_board.qc')
-        self.assertIn('Mlb_SourceDraw([16, ly]);', board)
-        self.assertIn('"mlb_ksmore", [w - 196, ly]', board)
-        self.assertIn('"mlb_refresh", [w - 108, ly]', board)
+        # P1896: the menu board's game segments, then refresh at the right and Fetch left of it, on one row.
+        self.assertIn('UK_SegWell([uk_pad, ytabs], [segw * 3, uk_ctlh]);', board)
+        self.assertIn('UK_Chip("mlb_refresh", [x, yc], [chipw, uk_chiph], "refresh"', board)
+        self.assertIn('UK_Chip("mlb_ksmore", [x - fetchw - 6, yc], [fetchw, uk_chiph], "Fetch"', board)
         self.assertNotIn('ly = ly + 38;', board)
 
     def test_menu_default_near_preserves_profile_seek_and_missing_player_rows(self):

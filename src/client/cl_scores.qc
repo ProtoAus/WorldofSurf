@@ -1457,21 +1457,12 @@ float sb_szui;                   // the UI face's row size this frame
   draw rows outside the scroll box.  The snap happens here so that no call site
   can forget it, which is the same reasoning HUD_Text is built on.
 */
-void(vector pos, float sz, string text, vector col, float a) Scores_Text =
-{
-	sz = Font_Px(sz);
-	sui_text(pos, [sz, sz], text, col, a, 0);
-};
+void(vector pos, float sz, string text, vector col, float a) Scores_Text = { UK_Text(pos, sz, text, col, a); };
 
 // ...and right-aligned, for the numeric columns.  A right edge has to be
 // MEASURED rather than counted: the mono face makes a column's width a function
 // of its character count, but the string in it may be shorter than the column.
-void(vector pos, float sz, string text, vector col, float a) Scores_TextR =
-{
-	sz = Font_Px(sz);
-	pos_x = pos_x - stringwidth(text, TRUE, [sz, sz]);
-	sui_text(pos, [sz, sz], text, col, a, 0);
-};
+void(vector pos, float sz, string text, vector col, float a) Scores_TextR = { UK_TextR(pos, sz, text, col, a); };
 
 // Patch 374: the Verified mark, drawn as two lines.  None of the three faces
 // has U+2713, and a missing glyph draws as a box with its hex code in it.
@@ -1517,7 +1508,7 @@ void(vector lp, float col, float d, string text, vector c, float a) Scores_Cell 
 // A row's highlight: a rounded bar.
 void(vector lp, float w, vector c, float a) Scores_RowFill =
 {
-	sui_roundbox(lp + '0 1 0', [w, rec_sb_rowh - 2], ceil(rec_sb_cw * 0.6), c, a);
+	UK_RowBar(lp, w, rec_sb_rowh, ceil(rec_sb_cw * 0.6), c, a);
 };
 
 // The rank. The podium wears a plate (butter, silver, peach), as the room
@@ -1525,26 +1516,7 @@ void(vector lp, float w, vector c, float a) Scores_RowFill =
 // filtered-out run can sort into the first three of the local list.
 void(vector lp, float d, float rank, float a, float plate) Scores_RankCell =
 {
-	local vector c;
-	local float w, x;
-	local string t;
-
-	t = sprintf("%g", rank);
-	if (plate)
-	if (rank >= 1)
-	if (rank <= 3)
-	{
-		c = SUI_THEME_WARN;
-		if (rank == 2) c = '0.78 0.80 0.88';
-		if (rank == 3) c = SUI_THEME_FOCUS;
-		w = ceil(rec_sb_cw * 2.2);
-		x = lp_x + sb_colx[SBK_RANK] - rec_sb_cw * 0.5 - w * 0.5;
-		sui_roundbox([x, lp_y + 3], [w, rec_sb_rowh - 6], ceil(rec_sb_cw * 0.45), c, a);
-		Scores_Text([x + (w - stringwidth(t, TRUE, [rec_sb_szrow, rec_sb_szrow])) * 0.5, d],
-		            rec_sb_szrow, t, SUI_THEME_WELL, a);
-		return;
-	}
-	Scores_TextR([lp_x + sb_colx[SBK_RANK], d], rec_sb_szrow, t, SUI_THEME_MUTED, a);
+	UK_Rank(lp_x + sb_colx[SBK_RANK], lp_y, d, rec_sb_rowh, rec_sb_cw, rec_sb_szrow, rank, a, plate);
 };
 
 // The gap to the best time, without its empty minutes: "+2.070", not "+0:02.070".
@@ -1565,60 +1537,19 @@ string(string t) Scores_Delta =
 // from the row size so the chips and the rows are one type scale.
 float(string id, vector pos, vector sz, string label, float on) Scores_Chip =
 {
-	local float tsz, tw;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	// A pill: the fill says lit, a hairline says the cursor is on it.
-	if (sui_is_hovered(id))
-		sui_style_box(pos, sz, sz_y * 0.5, on ? SBC_SEL : SBC_HOT, SUI_THEME_EDGE_HI, 1);
-	else
-		sui_roundbox(pos, sz, sz_y * 0.5, on ? SBC_SEL : SBC_PANEL, 1);
-	// Centred, in the small face on a short chip. The caller has the UI face set.
-	tsz = (sz_y < rec_sb_szrow * 1.7) ? rec_sb_szhead : sb_szui;
-	tw  = stringwidth(label, TRUE, [tsz, tsz]);
-	Scores_Text([pos_x + (sz_x - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], tsz, label,
-	            on ? SBC_LINE : (sui_is_hovered(id) ? SBC_TEXT : SBC_DIM), 1);
-	return sui_is_released(id);
+	return UK_Chip(id, pos, sz, label, (sz_y < rec_sb_szrow * 1.7) ? rec_sb_szhead : sb_szui, on);
 };
 
 // P1590: a mode on the mode row. Lit: filled (with its own colour where it has one);
 // the rest dim. `col` x < 0 is the theme's (FS_ModeColour).
 float(string id, vector pos, vector sz, string label, vector col, float on) Scores_ModeChip =
 {
-	local float tsz, tw, hot;
-	local vector tc;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (on && col_x >= 0)
-		sui_style_box(pos, sz, sz_y * 0.5, col * 0.42, col, 1);
-	else if (on)
-		sui_roundbox(pos, sz, sz_y * 0.5, SBC_SEL, 1);
-	else
-		sui_roundbox(pos, sz, sz_y * 0.5, hot ? SBC_HOT : SBC_PANEL, hot ? 1 : 0.55);
-	tsz = (sz_y < rec_sb_szrow * 1.7) ? rec_sb_szhead : sb_szui;
-	tw  = stringwidth(label, TRUE, [tsz, tsz]);
-	tc = (col_x >= 0) ? col : SBC_TEXT;
-	if (on) tc = (col_x >= 0) ? '1 1 1' : SBC_LINE;
-	Scores_Text([pos_x + (sz_x - tw) * 0.5, pos_y + (sz_y - tsz) * 0.5], tsz, label, tc,
-	            (on || hot) ? 1 : 0.45);
-	return sui_is_released(id);
+	return UK_ModeChip(id, pos, sz, label, col, (sz_y < rec_sb_szrow * 1.7) ? rec_sb_szhead : sb_szui, on);
 };
 
 // P1590: a group as a pill ("G1" on its colour), its right edge at xr, centred on yc.
-float(float g, float tsz) Scores_GroupBadgeW =
-{
-	return ceil(stringwidth(FS_GroupName(g), TRUE, [Font_Px(tsz), Font_Px(tsz)]) + tsz);
-};
-void(float xr, float yc, float g, float tsz) Scores_GroupBadge =
-{
-	local float w, h;
-
-	w = Scores_GroupBadgeW(g, tsz);
-	h = ceil(tsz * 1.4);
-	sui_roundbox([xr - w, yc - h * 0.5], [w, h], h * 0.5, FS_GroupColour(g), 0.95);
-	Scores_Text([xr - w + tsz * 0.5, yc - Font_Px(tsz) * 0.5], tsz, FS_GroupName(g), '0.08 0.08 0.1', 1);
-};
+float(float g, float tsz) Scores_GroupBadgeW = { return UK_TagW(FS_GroupName(g), tsz); };
+void(float xr, float yc, float g, float tsz) Scores_GroupBadge = { UK_Tag(xr, yc, tsz, FS_GroupName(g), FS_GroupColour(g)); };
 
 /*
 ===========================================================================
@@ -3464,50 +3395,29 @@ void(vector rp, float col, string label) Scores_HeadCell =
 		Scores_Text([rp_x + sb_colx[col], rp_y], rec_sb_szhead, label, SUI_THEME_MUTED, 1);
 };
 
-// One segment of the source tabs. (`tab`, not `id`: tools/compare_chip_smoke.py
-// finds Scores_Chip by its one `sui_action_element(pos, sz, id, ...)` line.)
+// One segment of the source tabs.
 float(string tab, vector pos, vector sz, string label, float on) Scores_Seg =
 {
-	local float hot, tw;
-
-	sui_action_element(pos, sz, tab, sui_noop);
-	hot = sui_is_hovered(tab);
-	if (on)
-		sui_roundbox(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
-	else if (hot)
-		sui_roundbox(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, SUI_THEME_HOVER, 1);
-	tw = stringwidth(label, TRUE, [sb_szui, sb_szui]);
-	Scores_Text([pos_x + (sz_x - tw) * 0.5, pos_y + (sz_y - sb_szui) * 0.5], sb_szui, label,
-	            on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
-	return sui_is_released(tab);
+	return UK_Seg(tab, pos, sz, label, sb_szui, on);
 };
 
 // A key hint ending at `xr`: a keycap, then what it does. Returns where the one
 // to its left should end.
 float(float xr, float y, string key, string what) Scores_Hint =
 {
-	local float kw, ww, sz;
-
-	sz = rec_sb_szhead;
-	ww = stringwidth(what, TRUE, [sz, sz]);
-	kw = stringwidth(key, TRUE, [sz, sz]) + sz;
-	Scores_Text([xr - ww, y], sz, what, SUI_THEME_DIM, 1);
-	sui_roundbox([xr - ww - sz * 0.5 - kw, y - 3], [kw, sz + 6], 4, SUI_THEME_CHIP, 1);
-	Scores_Text([xr - ww - kw, y], sz, key, SUI_THEME_TEXT, 1);
-	return xr - ww - sz * 0.5 - kw - sz * 1.4;
+	return UK_Hint(xr, y, rec_sb_szhead, key, what);
 };
 
 // The board's type for a row `px` tall. Each face snaps on its own ladder, so
 // the mono and UI sizes can sit a rung apart.
 void(float px) Scores_Type =
 {
-	Font_Set(ui_font_mono);
-	rec_sb_szrow = Font_Px(px);
-	rec_sb_cw    = rec_sb_szrow * SB_EM;
-	Font_Set(ui_font_ui);
-	sb_szui        = Font_Px(px);
-	rec_sb_szhead  = Font_Px(max(px * 0.75, 11));   // the small labels stop at 12 px
-	rec_sb_sztitle = Font_Px(px * 1.5);
+	UK_Scale(px);
+	rec_sb_szrow   = uk_tm;
+	rec_sb_cw      = rec_sb_szrow * SB_EM;
+	sb_szui        = uk_t;
+	rec_sb_szhead  = uk_ts;            // the small labels stop at 12 px
+	rec_sb_sztitle = uk_tt;
 };
 
 // The wider source's row for this owner width (the online tabs add a replay

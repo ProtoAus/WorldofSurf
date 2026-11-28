@@ -1,0 +1,398 @@
+/*
+  sh_uikit.qc -- P1896: the UI kit. One copy of each control both VMs draw (after sh_ui.qc in
+  cl_progs.src and m_progs.src). The controls are the in-game leaderboard's (cl_scores.qc), which
+  Lex picked as the look (29 Nov); cl_scores.qc, cl_profile.qc and m_board.qc draw through them.
+
+  Rules every control keeps:
+  - Immediate mode inside a sui_begin bracket; a clickable one returns TRUE on its release frame.
+  - Colours are SUI_THEME_* only. Sizes come from one type size: UK_Scale(px) sets the uk_* metrics
+    (the in-game board's ladder), or pass a label size `tsz` explicitly.
+  - A control's own fill ignores menu glass (sui_style_glass): only panels and wells go see-through,
+    so a chip over Milk reads as clearly as one over the HUD.
+  Recipes and the list of local widgets still to move here: tools/uikit.md.
+*/
+
+#define UK_INK      '0.08 0.08 0.1'     // dark text on a coloured pill
+#define UK_SILVER   '0.78 0.80 0.88'    // the #2 plate, between WARN and FOCUS
+
+// The metrics UK_Scale sets: one panel's type size and everything spaced from it.
+float uk_t;         // UI-face body and control text
+float uk_tm;        // mono-face row text (times, ranks)
+float uk_ts;        // small labels: column heads, captions, chip text (never under 11)
+float uk_tt;        // panel title
+float uk_pad;       // panel padding
+float uk_gap;       // between controls on a strip
+float uk_rowh;      // a list row
+float uk_ctlh;      // a tab strip, a text field
+float uk_chiph;     // a chip
+float uk_rad;       // a panel's corner
+
+// Leaves the UI face set. At px 16 (1080p, hud_scale 2): t 16, ts 12, tt 24, rowh 28, ctlh 31, chiph 24.
+void(float px) UK_Scale =
+{
+	Font_Set(ui_font_mono);
+	uk_tm = Font_Px(px);
+	Font_Set(ui_font_ui);
+	uk_t  = Font_Px(px);
+	uk_ts = Font_Px(max(px * 0.75, 11));
+	uk_tt = Font_Px(px * 1.5);
+	uk_pad = uk_tm;
+	uk_gap = max(4, ceil(uk_t * 0.375));
+	uk_rowh = ceil(uk_tm * 1.75);
+	uk_ctlh = ceil(uk_tm * 1.9);
+	uk_chiph = ceil(uk_ts * 2);
+	uk_rad = ceil(uk_pad * 0.75);
+};
+
+// ---- primitives --------------------------------------------------------------
+
+// A control's fill: rounded, at full strength under menu glass (sui_roundbox halves theme surfaces there).
+void(vector pos, vector size, float radius, vector col, float a) UK_Fill =
+{
+	sui_transform_box(pos, size);
+	_sui_round_draw(pos, size, radius, col, a);
+};
+
+// A control's fill with a one-pixel rim.
+void(vector pos, vector size, float radius, vector fill, vector rim) UK_Box =
+{
+	sui_transform_box(pos, size);
+	_sui_round_draw(pos, size, radius, rim, 1);
+	_sui_round_draw(pos + '1 1 0', size - '2 2 0', max(0, radius - 1), fill, 1);
+};
+
+// Text at the current face's nearest baked size (Font_Px).
+void(vector pos, float sz, string text, vector col, float a) UK_Text =
+{
+	sz = Font_Px(sz);
+	sui_text(pos, [sz, sz], text, col, a, 0);
+};
+
+// ...its right edge at pos_x (measured: kerned strings are not a character count).
+void(vector pos, float sz, string text, vector col, float a) UK_TextR =
+{
+	sz = Font_Px(sz);
+	pos_x = pos_x - stringwidth(text, TRUE, [sz, sz]);
+	sui_text(pos, [sz, sz], text, col, a, 0);
+};
+
+// ...centred on pos_x.
+void(vector pos, float sz, string text, vector col, float a) UK_TextC =
+{
+	sz = Font_Px(sz);
+	pos_x = pos_x - stringwidth(text, TRUE, [sz, sz]) * 0.5;
+	sui_text(pos, [sz, sz], text, col, a, 0);
+};
+
+float(string text, float sz) UK_TextW =
+{
+	sz = Font_Px(sz);
+	return stringwidth(text, TRUE, [sz, sz]);
+};
+
+// `s` cut to `w` with "..", by binary search (m_main.qc ui_fit_text's).
+string(string s, float w, float sz) UK_Fit =
+{
+	local float lo, hi, mid;
+	local vector v;
+
+	sz = Font_Px(sz);
+	v = [sz, sz];
+	if (stringwidth(s, TRUE, v) <= w)
+		return s;
+	lo = 0;
+	hi = strlen(s);
+	while (lo < hi)
+	{
+		mid = floor((lo + hi + 1) * 0.5);
+		if (stringwidth(strcat(substring(s, 0, mid), ".."), TRUE, v) <= w)
+			lo = mid;
+		else
+			hi = mid - 1;
+	}
+	return strcat(substring(s, 0, lo), "..");
+};
+
+// A hairline across `w`.
+void(vector pos, float w) UK_Rule =
+{
+	sui_fill(pos, [w, 1], SUI_THEME_EDGE, 1, 0);
+};
+
+// A column head or section caption: small, muted.
+void(vector pos, float tsz, string text) UK_Caption =
+{
+	UK_Text(pos, tsz, text, SUI_THEME_MUTED, 1);
+};
+
+// ---- controls ----------------------------------------------------------------
+
+// A pill toggle or action: the fill says lit, a rim says the cursor is on it.
+float(string id, vector pos, vector sz, string label, float tsz, float on) UK_Chip =
+{
+	local float hot;
+
+	sui_action_element(pos, sz, id, sui_noop);
+	hot = sui_is_hovered(id);
+	if (hot)
+		UK_Box(pos, sz, sz_y * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, SUI_THEME_EDGE_HI);
+	else
+		UK_Fill(pos, sz, sz_y * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_CHIP, 1);
+	tsz = Font_Px(tsz);
+	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz],
+	         label, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+	return sui_is_released(id);
+};
+
+// A chip's width for its label: the in-game board pads by 1.4 of its row type.
+float(string label, float tsz, float pad) UK_ChipW =
+{
+	return ceil(UK_TextW(label, tsz) + pad * 1.4);
+};
+
+// A mode on a mode row: lit in its own colour (col_x < 0: the theme's), the rest dim.
+float(string id, vector pos, vector sz, string label, vector col, float tsz, float on) UK_ModeChip =
+{
+	local float hot;
+	local vector tc;
+
+	sui_action_element(pos, sz, id, sui_noop);
+	hot = sui_is_hovered(id);
+	if (on && col_x >= 0)
+		UK_Box(pos, sz, sz_y * 0.5, col * 0.42, col);
+	else if (on)
+		UK_Fill(pos, sz, sz_y * 0.5, SUI_THEME_SELECTED, 1);
+	else
+		UK_Fill(pos, sz, sz_y * 0.5, hot ? SUI_THEME_HOVER : SUI_THEME_CHIP, hot ? 1 : 0.55);
+	tc = (col_x >= 0) ? col : SUI_THEME_TEXT;
+	if (on) tc = (col_x >= 0) ? '1 1 1' : SUI_THEME_ACCENT;
+	tsz = Font_Px(tsz);
+	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz],
+	         label, tc, (on || hot) ? 1 : 0.45, 0);
+	return sui_is_released(id);
+};
+
+// The recessed pill a row of UK_Seg segments sits on.
+void(vector pos, vector sz) UK_SegWell =
+{
+	sui_roundbox(pos, sz, sz_y * 0.5, SUI_THEME_WELL, 1);
+};
+
+// One segment of a segmented control (tabs), on a UK_SegWell its owner drew.
+float(string id, vector pos, vector sz, string label, float tsz, float on) UK_Seg =
+{
+	local float hot;
+
+	sui_action_element(pos, sz, id, sui_noop);
+	hot = sui_is_hovered(id);
+	if (on || hot)
+		UK_Fill(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
+	tsz = Font_Px(tsz);
+	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz],
+	         label, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+	return sui_is_released(id);
+};
+
+// A two-way switch: the knob eases under the chosen side; a click anywhere flips it.
+float(string id, vector pos, vector sz, string left, string right, float onright, float tsz, float *slide) UK_Switch =
+{
+	local float hot, half;
+
+	sui_action_element(pos, sz, id, sui_noop);
+	hot = sui_is_hovered(id);
+	*slide = *slide + (onright - *slide) * 0.25;     // per frame: the menu VM has no frametime
+	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
+	half = floor(sz_x * 0.5);
+	UK_Fill(pos + [2 + *slide * (sz_x - half), 2], [half - 4, sz_y - 4], (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
+	tsz = Font_Px(tsz);
+	sui_text([pos_x + (half - stringwidth(left, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], left,
+	         onright ? (hot ? SUI_THEME_TEXT : SUI_THEME_DIM) : SUI_THEME_ACCENT, 1, 0);
+	sui_text([pos_x + half + (sz_x - half - stringwidth(right, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5],
+	         [tsz, tsz], right, onright ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+	return sui_is_released(id);
+};
+
+// Three places; a click picks its third. -> the third clicked, or -1.
+float(string id, vector pos, vector sz, string a, string b, string c, float on, float tsz, float *slide) UK_Switch3 =
+{
+	local float i, third, hot, got;
+	local string s, sid;
+
+	third = floor(sz_x / 3);
+	hot = FALSE;
+	for (i = 0; i < 3; i = i + 1)
+	{
+		sid = sprintf("%s%g", id, i);
+		sui_action_element(pos + [i * third, 0], [(i == 2) ? sz_x - third * 2 : third, sz_y], sid, sui_noop);
+		if (sui_is_hovered(sid))
+			hot = TRUE;
+	}
+	*slide = *slide + (on - *slide) * 0.25;
+	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
+	UK_Fill(pos + [2 + *slide * third, 2], [third - 4, sz_y - 4], (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
+	tsz = Font_Px(tsz);
+	got = -1;
+	for (i = 0; i < 3; i = i + 1)
+	{
+		s = (i == 0) ? a : ((i == 1) ? b : c);
+		sid = sprintf("%s%g", id, i);
+		sui_text([pos_x + i * third + (third - stringwidth(s, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5],
+		         [tsz, tsz], s, (i == on) ? SUI_THEME_ACCENT : (sui_is_hovered(sid) ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+		if (sui_is_released(sid))
+			got = i;
+	}
+	return got;
+};
+
+// A boxed button, measured: `sz_x` is a floor. `primary` is the one that moves you forward.
+float(string id, vector pos, vector sz, string label, float tsz, float primary) UK_Button =
+{
+	local float hot;
+
+	tsz = Font_Px(tsz);
+	sz_x = max(sz_x, stringwidth(label, TRUE, [tsz, tsz]) + tsz);
+	sui_action_element(pos, sz, id, sui_noop);
+	hot = sui_is_hovered(id);
+	if (primary)
+		UK_Box(pos, sz, 7, hot ? SUI_THEME_GOOD : SUI_THEME_GOOD_BG, SUI_THEME_GOOD);
+	else
+		UK_Box(pos, sz, 7, sui_is_held(id) ? SUI_THEME_PRESSED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP),
+		       hot ? SUI_THEME_ACCENT : SUI_THEME_EDGE);
+	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], label,
+	         primary ? (hot ? SUI_THEME_WELL : SUI_THEME_GOOD) : (hot ? SUI_THEME_ACCENT : SUI_THEME_TEXT), 1, 0);
+	return sui_is_released(id);
+};
+
+// A key hint ending at `xr`: a keycap, then what it does. -> where the next one to its left ends.
+float(float xr, float y, float tsz, string key, string what) UK_Hint =
+{
+	local float kw, ww;
+
+	tsz = Font_Px(tsz);
+	ww = stringwidth(what, TRUE, [tsz, tsz]);
+	kw = stringwidth(key, TRUE, [tsz, tsz]) + tsz;
+	sui_text([xr - ww, y], [tsz, tsz], what, SUI_THEME_DIM, 1, 0);
+	UK_Fill([xr - ww - tsz * 0.5 - kw, y - 3], [kw, tsz + 6], 4, SUI_THEME_CHIP, 1);
+	sui_text([xr - ww - kw, y], [tsz, tsz], key, SUI_THEME_TEXT, 1, 0);
+	return xr - ww - tsz * 0.5 - kw - tsz * 1.4;
+};
+
+// ---- rows ----------------------------------------------------------------------
+
+// A row's highlight: a rounded bar the row's height less a pixel each side.
+void(vector lp, float w, float h, float radius, vector col, float a) UK_RowBar =
+{
+	sui_roundbox(lp + '0 1 0', [w, h - 2], radius, col, a);
+};
+
+vector(float rank) UK_RankColour =
+{
+	if (rank == 1) return SUI_THEME_WARN;
+	if (rank == 2) return UK_SILVER;
+	if (rank == 3) return SUI_THEME_FOCUS;
+	return SUI_THEME_MUTED;
+};
+
+// A rank, right-aligned at xr; the podium wears a plate where `plate` says it earned one.
+// `cw` is the row face's character width; `d` the row text's y. Mono face set by the caller.
+void(float xr, float rowy, float d, float rowh, float cw, float tsz, float rank, float a, float plate) UK_Rank =
+{
+	local float w, x;
+	local string t;
+
+	t = sprintf("%g", rank);
+	if (plate)
+	if (rank >= 1)
+	if (rank <= 3)
+	{
+		w = ceil(cw * 2.2);
+		x = xr - cw * 0.5 - w * 0.5;
+		UK_Fill([x, rowy + 3], [w, rowh - 6], ceil(cw * 0.45), UK_RankColour(rank), a);
+		UK_TextC([x + w * 0.5, d], tsz, t, SUI_THEME_WELL, a);
+		return;
+	}
+	UK_TextR([xr, d], tsz, t, SUI_THEME_MUTED, a);
+};
+
+// A coloured tag pill ("G1", a badge) with dark text, its right edge at xr, centred on yc.
+float(string label, float tsz) UK_TagW =
+{
+	return ceil(UK_TextW(label, tsz) + tsz);
+};
+void(float xr, float yc, float tsz, string label, vector col) UK_Tag =
+{
+	local float w, h;
+
+	w = UK_TagW(label, tsz);
+	h = ceil(tsz * 1.4);
+	UK_Fill([xr - w, yc - h * 0.5], [w, h], h * 0.5, col, 0.95);
+	UK_Text([xr - w + tsz * 0.5, yc - Font_Px(tsz) * 0.5], tsz, label, UK_INK, 1);
+};
+
+// A player's picture, or their name's first letter on a disc (cl_profile.qc Profile_Face's look).
+// `drawn` is the VM's picture call's result (SteamPic_Draw / MP_Draw): FALSE draws the disc.
+void(vector pos, float px, float drawn, string name) UK_Face =
+{
+	local string s;
+
+	if (drawn)
+		return;
+	UK_Fill(pos, [px, px], px * 0.5, SUI_THEME_CHIP, 1);
+	s = strtoupper(substring(strdecolorize(name), 0, 1));
+	if (s == "")
+		s = "?";
+	sui_text([pos_x + (px - stringwidth(s, TRUE, [px * 0.5, px * 0.5])) * 0.5, pos_y + px * 0.25],
+	         [px * 0.5, px * 0.5], s, SUI_THEME_DIM, 1, 0);
+};
+
+// ---- blocks ------------------------------------------------------------------
+
+// A figure: a big number, a note beside it, a small label under it.
+void(vector p, vector sz, string big, string note, string small, float tsz, float hint, vector col) UK_Tile =
+{
+	local float bw;
+
+	sui_roundbox(p, sz, ceil(hint * 0.6), SUI_THEME_WELL, 1);
+	Font_Set(ui_font_mono);
+	sui_text([p_x + hint, p_y + ceil(hint * 0.7)], [tsz, tsz], big, col, 1, 0);
+	bw = stringwidth(big, TRUE, [tsz, tsz]);
+	Font_Set(ui_font_ui);
+	if (note != "")
+		sui_text([p_x + hint * 1.6 + bw, p_y + ceil(hint * 0.7) + tsz - hint - 1], [hint, hint],
+		         UK_Fit(note, sz_x - hint * 2.6 - bw, hint), SUI_THEME_MUTED, 1, 0);
+	sui_text([p_x + hint, p_y + sz_y - hint - ceil(hint * 0.6)], [hint, hint], small, SUI_THEME_MUTED, 1, 0);
+};
+
+// What a list says instead of rows: a line, and a dimmer one under it.
+void(vector p, float w, float tsz, string line, string sub, vector col) UK_Empty =
+{
+	sui_text(p, [tsz, tsz], UK_Fit(line, w, tsz), col, 1, 0);
+	if (sub != "")
+		sui_text(p + [0, ceil(tsz * 1.6)], [tsz, tsz], UK_Fit(sub, w, tsz), SUI_THEME_DIM, 0.7, 0);
+};
+
+// ---- the window template -------------------------------------------------------
+// A modal panel: the screen dimmed, an opaque panel (glass off while it draws), a title and an
+// optional subtitle; its frame stays pushed until UK_WindowEnd. Content starts at [uk_pad, UK_WindowTop()].
+float uk_win_glass;
+vector uk_win_sz;
+
+void(vector scr, vector p, vector sz, string title, vector tcol) UK_WindowBegin =
+{
+	uk_win_glass = sui_style_glass;
+	sui_style_glass = FALSE;
+	uk_win_sz = sz;
+	sui_fill('0 0 0', scr, '0 0 0', 0.55, 0);
+	sui_style_panel(p, sz, uk_rad, 0.98);
+	sui_push_frame(p, sz);
+	if (title != "")
+		UK_Text([uk_pad, uk_pad], uk_tt, title, tcol, 1);
+};
+
+float() UK_WindowTop = { return uk_pad + uk_tt + ceil(uk_pad * 0.75); };
+
+void() UK_WindowEnd =
+{
+	sui_pop_frame();
+	sui_style_glass = uk_win_glass;
+};

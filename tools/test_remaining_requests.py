@@ -57,8 +57,8 @@ class RemainingRequests(unittest.TestCase):
         self.assertIn('x = x + ceil(stringwidth("Mode: Normal"', source)
         self.assertNotIn("THE ONLINE LIST'S FILTER -- a switch", source)
         menu = (ROOT / 'src/menu/m_board.qc').read_text()
-        self.assertIn('on == 0 ? "Normal" : "Mode"', menu)
-        self.assertIn('x = x + ceil(stringwidth("Normal"', menu)
+        self.assertIn('(on == 0) ? "Mode: Normal" : "Mode"', menu)          # P1896: the in-game board's words
+        self.assertIn('x = uk_pad + ceil(UK_TextW("Mode: Normal", uk_ts) + uk_pad);', menu)
 
 
 if __name__ == '__main__':
