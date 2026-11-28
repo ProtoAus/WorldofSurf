@@ -1,6 +1,18 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 29 Nov 2026: P1897 profile figures ride the NEXT surfd generation (worldofsurf-4f; no generation of mine)
+## 28 Nov 2026 17:39Z: lobby progs = 0.1.73 + P1896 + P1897 LIVE; reportd P1897 17:41Z (worldofsurf-4f)
+All 12 lobbies: qwprogs 9ab42595 / csprogs 078143a0 over the 0.1.73 pair bed635e8 / 9d0dd4ae (backups
+*.pre1897-20261128T173856Z; data tar /srv/nvme/agent-work/uikit-20261129-4f/data-pre1897-20261128T173856Z.tar, 214 files).
+Built from v0.1.73 + the src of d1c253de and 4ceaf4de with 0.1.73's fteqcc (it reproduces the live 0.1.73 pair but the
+date byte): main's P1865 writer and P1893 are NOT live. Lobby engine unchanged. codes.txt 194 (+078143a0). Restarted
+17:39:35-55Z with 0 players; every server<N>.log spawned clean. Script FTESurf-worktrees/uikit-20261129-4f/tools/deploy1897.sh.
+- Next lobby progs build: start from these (P1896/P1897 are on main), so they are not lost.
+- reportd: app/reportd.py b2afec44 (= 4ceaf4de) over bb46e2e2 (backup reportd.py.pre1897-20261128T174127Z), kill -HUP,
+  new worker; it now appends credits.txt (reportd-state, proto 0600). Seed (tools/p1897_seed.py --before 1795887694, the
+  swap): 1 report (5 stored, 3 with no account) -> data/bugpoints/seed.txt and credits.txt.
+- Lex's dev install (WOS/ftesurf): the same qw/cs + menu.dat 9696abf3 (0.1.73 dev string), backups *.pre1897-20261128T174223Z.
+
+## 28 Nov 2026: P1897 profile figures ride the NEXT surfd generation (worldofsurf-4f; no generation of mine)
 surfd's player profile answer gains `tournaments` {played, wins, shared, best, rating} and `bug_reports`.
 - Changed surfd files: surfd.py (bug_reports, BUGPOINTS_DIR / REPORT_CREDITS / BUG_DAY, game_player), party_lobbies.py
   (standings lifted to module level, profile_tournaments), test_web.py, test_party_lobbies.py, test_reportd.py.
