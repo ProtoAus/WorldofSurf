@@ -269,16 +269,19 @@ function renderReceiptAssociations(c, put) {
        + partial(a.keys_more)));
   return result;
 }
-function renderVerdictSummary(verdicts, history) {
+// explain = j.verdict_explanation: the verdict the top box states, which can sit outside the shown window (P1876).
+function renderVerdictSummary(verdicts, history, explain) {
   const cur = verdicts.filter(v => v.current), stale = verdicts.length - cur.length;
   const partial = history && history.more;
   const tail = partial ? " shown; older attempts omitted (limit " + history.limit + ")" : "";
   if (!verdicts.length) {
     summarise("verdsum", false, el("span", "muted", "not verified yet"));
-  } else if (cur.length) {
-    summarise("verdsum", cur[0].verdict !== "PASS",
-              pill(cur[0].verdict, VERDICT_CLS[cur[0].verdict]),
-              cur.length + " current" + (stale ? ", " + stale + " stale" : "") + tail);
+  } else if (cur.length || (explain && partial)) {
+    const v = explain ? explain.verdict : cur[0].verdict;
+    const outside = explain && partial && !cur.some(r => r.verdict === explain.verdict);
+    summarise("verdsum", v !== "PASS", pill(v, VERDICT_CLS[v]),
+              cur.length + " current" + (stale ? ", " + stale + " stale" : "") + tail +
+              (outside ? "; the current " + v + " is older than the " + history.limit + " shown" : ""));
   } else {
     summarise("verdsum", true, pill(verdicts[0].verdict),
               "lapsed \u2014 " + (partial ? "" : "all ") + stale +
@@ -355,8 +358,10 @@ function renderRun(j) {
 
   const tb = document.querySelector("#verdicts tbody");
   tb.replaceChildren();
-  for (const v of j.verdicts) {
+  const FIRST = 20;   // P1876: 200 rows were a 14,684 px table
+  for (const [i, v] of j.verdicts.entries()) {
     const tr = el("tr", v.current ? "" : "stale");
+    if (i >= FIRST) { tr.hidden = true; tr.dataset.more = "1"; }
     const vp = pill(v.verdict, v.current ? VERDICT_CLS[v.verdict] : "");
     vp.dataset.tip = VERDICT_TIP[v.verdict] || "";
     const vc = el("td"); vc.appendChild(vp);
@@ -385,8 +390,13 @@ function renderRun(j) {
   if (!j.verdicts.length) {
     const tr = el("tr"), td = el("td", "empty", "not verified yet");
     td.colSpan = 7; tr.appendChild(td); tb.appendChild(tr);
+  } else if (j.verdicts.length > FIRST) {
+    const tr = el("tr"), td = el("td"), btn = el("button", "", "Show all " + j.verdicts.length + " attempts");
+    btn.type = "button";
+    btn.addEventListener("click", () => { tb.querySelectorAll("tr[data-more]").forEach(r => { r.hidden = false; }); tr.remove(); });
+    td.colSpan = 7; td.appendChild(btn); tr.appendChild(td); tb.appendChild(tr);
   }
-  renderVerdictSummary(j.verdicts, j.verdict_history);
+  renderVerdictSummary(j.verdicts, j.verdict_history, j.verdict_explanation);
 
   const RCPT_CLS = {VALID: "up", FAULT: "down"};
   const ANG_CLS = {OK: "up", BLIND: "warn", FAULT: "down"};
@@ -540,7 +550,8 @@ function renderSimilarity(value) {
     moves_a: "A moves", moves_b: "B moves", tick_a: "A tick rate (Hz)", tick_b: "B tick rate (Hz)"};
   for (const pair of value.pairs) {
     const panel = el("details");
-    panel.append(el("summary", "", pair.verdict + " — " + identities[pair.identity] +
+    const other = String(pair.a_id) === String(RID) ? pair.b_id : pair.a_id;
+    panel.append(el("summary", "", pair.verdict + " — run #" + other + " — " + identities[pair.identity] +
       " — observed " + fmtDate(pair.at)));
     const links = el("p");
     for (const [name, id] of [["A", pair.a_id], ["B", pair.b_id]]) {

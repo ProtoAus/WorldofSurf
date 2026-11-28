@@ -118,7 +118,7 @@ console.log(box.flatten());
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout
 
-    def dom(self, verdicts, history):
+    def dom(self, verdicts, history, explain=None):
         if not shutil.which('node'):
             self.skipTest('Node absent; actual DOM tested on Windows')
         text = Path(self.a.__file__).with_name('templates').joinpath('admin_run.html').read_text(encoding='utf-8')
@@ -136,14 +136,15 @@ const el=(t,c,s)=>new E(s),pill=(s,c)=>new E(s),VERDICT_CLS={};
 let result;
 const summarise=(id,flag,...parts)=>{result={id,flag,text:parts.map(p=>p instanceof E?p.text:String(p)).join(' ')};};
 ''' + block + r'''
-renderVerdictSummary(JSON.parse(process.argv[2]),JSON.parse(process.argv[3]));
+renderVerdictSummary(JSON.parse(process.argv[2]),JSON.parse(process.argv[3]),process.argv[4]?JSON.parse(process.argv[4]):undefined);
 console.log(JSON.stringify(result));
 '''
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'render.js'
             path.write_text(js, encoding='utf-8')
             projected = [{k: v[k] for k in ('current', 'verdict')} for v in verdicts]
-            p = subprocess.run(['node', str(path), json.dumps(projected), json.dumps(history)], capture_output=True, text=True)
+            argv = ['node', str(path), json.dumps(projected), json.dumps(history)] + ([json.dumps(explain)] if explain else [])
+            p = subprocess.run(argv, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)
             return json.loads(p.stdout)
 
@@ -165,6 +166,22 @@ console.log(JSON.stringify(result));
         self.assertIn('1 current, 1 stale shown', result['text'])
         self.assertIn('older attempts omitted', result['text'])
         self.assertFalse(result['flag'])
+
+    def test_summary_follows_the_explained_verdict_outside_the_window(self):
+        # P1876: 200 newer ERRORs shown, the current PASS older than the window: the card must say PASS, unflagged.
+        errors = [{'current': True, 'verdict': 'ERROR'}] * 200
+        result = self.dom(errors, {'limit': 200, 'more': True}, {'verdict': 'PASS', 'reason': 'x', 'why': None})
+        self.assertTrue(result['text'].startswith('PASS'), result['text'])
+        self.assertIn('the current PASS is older than the 200 shown', result['text'])
+        self.assertFalse(result['flag'])
+        inside = self.dom([{'current': True, 'verdict': 'PASS'}], {'limit': 200, 'more': True}, {'verdict': 'PASS'})
+        self.assertNotIn('older than', inside['text'])
+
+    def test_long_table_collapses_and_pairs_name_the_other_run(self):
+        text = Path(self.a.__file__).with_name('templates').joinpath('admin_run.html').read_text(encoding='utf-8')
+        self.assertIn('if (i >= FIRST) { tr.hidden = true;', text)
+        self.assertIn('"Show all " + j.verdicts.length + " attempts"', text)
+        self.assertIn('" — run #" + other', text)
 
 
 if __name__ == '__main__':

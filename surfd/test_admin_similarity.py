@@ -201,7 +201,7 @@ class E {constructor(tag,cls,text){this.text=String(text??'');this.children=[];t
 append(...nodes){this.children.push(...nodes);} replaceChildren(){this.children=[];}
 set innerHTML(v){throw Error('HTML sink');}}
 const box=new E('div');const document={getElementById:()=>box};
-const el=(t,c,s)=>new E(t,c,s),fmtDate=n=>'date '+n;
+const el=(t,c,s)=>new E(t,c,s),fmtDate=n=>'date '+n,RID=-1;  // P1876: pair summaries name the other run
 '''+block+r'''
 renderSimilarity(JSON.parse(process.argv[2]));
 const flat=n=>typeof n==='string'?n:n.text+n.children.map(flat).join('');
