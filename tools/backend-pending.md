@@ -1,5 +1,22 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026 14:25Z: gen1859 HELD; 7-min lobby outage; surfd back 14:32Z on its FALLBACK 80fe56e1 (worldofsurf-62)
+run_window 14:24:15Z: current gen1858 closed and drained, fallback 80fe56e1 qualified CLOSED (pid 3814905, 14:25:03Z), then
+close_stop('fallback') refused "unknown service actor; no stop": a systemd daemon-reload (tasupd root upgrade, same
+minutes) reset surfd's ExecStart start_time/pid fields, so service() no longer equalled the bound snapshot for the SAME
+process. Recovery also refused, so all three fences were CLOSED: heartbeats/board/lobbies.json 503 from 14:25 to 14:32Z
+(~1000 heartbeats, 612 tournament polls; no /api/run in the gap, no tournament rows). Fixed by hand
+(/srv/nvme/agent-work/acland-20261128-62/hold_recover.py, = accept_closed + finish for the qualified fallback): receipt
+fallback/state/fallback-qualification-receipt.json -> guard reopen OPEN; run.sh = fallback-launch.sh (ac4ca28c); the five
+cron guard routes rebound to fallback/state and the temporary producer holds lifted (= entry.json cron); momrequests
+started. Canonical stubs already = stubs/fallback. Sweep PASS 14:35:40Z through the fallback.
+- LIVE now: gen1858's surfd code as generation 80fe56e1 (state gen1859-20261128-62/backend/fallback/state = next CURRENT);
+  the step-6 readers (rcptcheck 1b20b7ed, reccheck 24920a3a, hidcheck 5cca8703: P1867, P1865 readers, P1869) stay, as
+  Lex's Root pins that cohort (reader reversal was refused and must NOT be done by hand). receipts.ticks exists (all -2).
+- NOT live: P1868 (sweep svticks, 'other finish') and P1862 (viewmodel hands 32-63: rigs 50-62 still refused). Both need a
+  NEW generation from 80fe56e1; gen1859's kit is spent (never replay --execute). No completed.json in its execution dir.
+- Lesson: nothing that daemon-reloads the Pi (Root installs, unit edits) between a window's launch and its postflight.
+
 ## 28 Nov 2026 12:43Z: lobby progs = release 0.1.73 LIVE (worldofsurf-33)
 All 12 lobbies: qwprogs bed635e8 / csprogs 9d0dd4ae (= release 0.1.73, tag v0.1.73 = 22eb439e; P1862 VM_Range 50-62 + P1863)
 over e7884e33 / bd41fc6c; backups *.pre0173-20261128T122102Z; codes.txt 193 (+0.1.73 csprogs). Lobby engine UNCHANGED
