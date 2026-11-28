@@ -2025,11 +2025,14 @@ def case_split_part_rows_are_not_joined():
             out.append(l)
         return out
 
-    def joined(f):
-        return any("not this recording" in x or "does not describe" in x for x in f)
+    def joined(f, n=()):
+        # P1877: every other row a tick stale ties offsets 0 and +1, so the one-frame rule abstains (BLIND) where it
+        # used to fault; either way the rows were joined.
+        return any("not this recording" in x or "does not describe" in x for x in f) or \
+            any("its join is not an alignment" in x for x in n)
 
     f, n = run(split(8), view=view)
-    check(not joined(f), "a later part's row (fl 8) with the command's angles is not joined to its tick's frame")
+    check(not joined(f, n), "a later part's row (fl 8) with the command's angles is not joined to its tick's frame")
     if f:
         print("        %s" % f)
     check(not any("not a split's later part" in x for x in n), "...and draws no note")
@@ -2038,10 +2041,10 @@ def case_split_part_rows_are_not_joined():
                      ("two ticks after the row before", dict(step=2)),
                      ("in a file without `tickparts 1`", dict(header=False))):
         f, n = run(split(8, **kw), view=view)
-        check(joined(f) and any("not a split's later part" in x for x in n),
-              "an fl 8 row %s is joined (and faults) and is noted" % what)
-    f, _ = run(split(0), view=view)
-    check(joined(f), "...and the same rows without fl 8 are a fault (the control)")
+        check(joined(f, n) and any("not a split's later part" in x for x in n),
+              "an fl 8 row %s is joined (and faults, or ties the offset: P1877) and is noted" % what)
+    f, n = run(split(0), view=view)
+    check(joined(f, n), "...and the same rows without fl 8 are joined (the control)")
 
     def chain(length, at=100):
         # One usercmd's later parts: rows at+1 .. at+length repeat row `at` one tick apart.
@@ -2388,13 +2391,16 @@ def case_angle_lag_is_recovered():
     keep = _rc.ANG_LAG_FLOOR
     _rc.ANG_LAG_FLOOR = -1.0            # no offset can ever be accepted
     try:
-        f2 = run_inproc(L2, view_for(L2, shift=-3))
+        r2 = report_inproc(L2, view_for(L2, shift=-3))
     finally:
         _rc.ANG_LAG_FLOOR = keep
-    check(any("the sidecar is not this recording's" in x for x in f2),
-          "CONTROL: with the search switched off the same pair faults")
-    check(not run_inproc(L2, view_for(L2, shift=-3)),
-          "...and with it back on, in the same process, it does not")
+    # P1877: it used to fault there; now the frames name +3 against the fallback 0, so the one-frame rule abstains.
+    check(not r2.faults and "NO ALIGNMENT, NOT JUDGED (P1877)" in r2.info.get("angle_solo", ""),
+          "CONTROL: with the search switched off the same pair has no alignment and is not cleared (%s)"
+          % r2.info.get("angle_solo", "")[-40:])
+    r3 = report_inproc(L2, view_for(L2, shift=-3))
+    check(not r3.faults and r3.info.get("angle_rule") == "tight",
+          "...and with it back on, in the same process, it is cleared at +3")
 
 
 def case_angle_lag_has_no_window():
@@ -2535,15 +2541,17 @@ def case_angle_lag_is_not_claimed_when_the_winner_is_bad():
     to the offset the frames name, which says so in its own note."""
     L = build(sweep=128, packets=400)
     f, n = run(L, view=view_for(L, rot=90.0, lo=0.25, hi=0.9, shift=-3))
-    check(not any(("-3 ticks" in x or "+3 ticks" in x) and "the sweep rules judge at" not in x for x in n),
+    check(not any(("-3 ticks" in x or "+3 ticks" in x) and "the sweep rules judge at" not in x and "(P1877)" not in x
+                  for x in n),
           "no offset is claimed for a sidecar that is wrong at all of them")
     check(any("lines these two files up" in x for x in n),
           "...and the checker says the search found nothing, not nothing at all")
     if not any("lines these two files up" in x for x in n):
         print("        notes=%s" % n)
-    check(any("the sidecar is not this recording's" in x for x in f)
-          and any("the sidecar does not describe this recording" in x for x in f),
-          "...and both rules still fault it, the sweep rules joined at the named offset")
+    check(any("the sidecar does not describe this recording" in x for x in f)
+          and not any("the sidecar is not this recording's" in x for x in f)
+          and any("its join is not an alignment" in x for x in n),
+          "...and the sweep rules fault it at the named offset; the one-frame rule, at a fallback 0, abstains (P1877)")
 
 
 def wobble_view(lines, a=-3, b=-4, stretch=40, **kw):
@@ -3453,16 +3461,16 @@ def case_angle_command_excuses_a_remote_clients_clock_join():
     def unnumbered_tail(lines, after):
         rows = [i for i, l in enumerate(lines) if l.startswith("in ")]
         return lines[:rows[after]] + ["cseq -1"] + lines[rows[after]:]
+    noalign = lambda rep: "NO ALIGNMENT, NOT JUDGED (P1877)" in rep.info.get("angle_solo", "")
     L = build(sweep=600, packets=400, cmdseq=1000)
     w = wobble_view(L)
     h = report_inproc(L, w)
-    check(not fault(h) and excused(h), "an honest remote pair (delay 3-4 ticks, one frame a tick): excused, no fault (%s | %s)"
-          % (h.faults[:1], h.info.get("angle_cmd", "")[-90:]))
+    # P1877: the one-frame rule now abstains here before any excusal: its 0 is a fallback the frames contradict.
+    check(not fault(h) and noalign(h), "an honest remote pair (delay 3-4 ticks, one frame a tick): no fault, the "
+          "one-frame rule has no alignment (P1877) (%s | %s)" % (h.faults[:1], h.info.get("angle_solo", "")[-60:]))
     # Review round 2: an excused tick was never checked to 0.05 deg, so it is no cover -- the pair is BLIND, not OK.
     tight = lambda rep: rep.info.get("angle_rule") == "tight"
-    check(not tight(h) and "excused; " in h.info.get("angle_solo", ""),
-          "...and its excused ticks are not one-frame cover: the tight rule did not clear it (%s)"
-          % h.info.get("angle_solo", "")[-80:])
+    check(not tight(h), "...and the tight rule did not clear it (%s)" % h.info.get("angle_solo", "")[-80:])
     st = view_for(L, shift=-3)
     hs = report_inproc(L, st)
     check(not fault(hs) and not excused(hs) and tight(hs),
@@ -3492,14 +3500,20 @@ def case_angle_command_excuses_a_remote_clients_clock_join():
             check(fault(rep) or not tight(rep), "F3 remote: a %g-move lead on 1 move in %d, %s: never a tight OK (%s)"
                   % (moves, every, vname, rep.info.get("angle_rule")))
     plain = build(sweep=600, packets=400)
-    check(fault(report_inproc(plain, wobble_view(plain))), "CONTROL: the same pair without command numbers keeps its fault")
+    pr = report_inproc(plain, wobble_view(plain))
+    check(not fault(pr) and noalign(pr) and not tight(pr),
+          "the same pair without command numbers: BLIND too (P1877; it faulted at the fallback 0 before)")
     al = report_inproc(L, view_for(L))
     check(not fault(al) and not excused(al), "an aligned honest pair needs and gets no excusal")
     # Review F1: an unnumbered tail (a forward sequence jump past 2^24 writes `cseq -1`) excuses nothing.
     tail = unnumbered_tail(L, 140)
-    for name, lie in (("30 deg on moves 145-394", snapped(tail, 10 ** 6, 30.0, 250, start=145)),
-                      ("a 90 deg snap on 1 move in 7", snapped(tail, 7, 90.0, 1, start=145))):
-        check(fault(report_inproc(lie, w)), "F1: unnumbered tail + %s, remote: still a fault" % name)
+    check(fault(report_inproc(snapped(tail, 10 ** 6, 30.0, 250, start=145), w)),
+          "F1: unnumbered tail + 30 deg on moves 145-394, remote: still a fault")
+    # P1877's price: one-move snaps inflate the sweep's own allowance, and the one-frame rule convicted them only at a
+    # fallback offset the frames contradict -- where it convicts the honest pair above too.
+    f1 = report_inproc(snapped(tail, 7, 90.0, 1, start=145), w)
+    check(fault(f1) or not tight(f1), "F1: unnumbered tail + a 90 deg snap on 1 move in 7, remote: never a tight OK "
+          "(%s)" % ("FAULT" if fault(f1) else f1.info.get("angle_rule")))
     # Review F2: frames renumbered so 4 chunks of 60 lied moves never join; they keep their disagreements.
     L3 = build(sweep=97, packets=3000, cmdseq=1000)
     w3 = wobble_view(L3)
@@ -3512,14 +3526,24 @@ def case_angle_command_excuses_a_remote_clients_clock_join():
     check(not fault(report_inproc(L3, recmd(view_for(L3), lambda cc, k: cc + 100000 if any(st <= k < st + 60 for st in starts) else cc))),
           "...the same renumbering on an honest ALIGNED run is not a fault (renumbering alone is not judged)")
     rr = report_inproc(L3, renum)
-    check(fault(rr), "...while on a remote run renumbered moves are not excused, so the clock join's verdict stands (%s)"
-          % rr.info.get("angle_cmd", "")[-70:])
-    # Review F3: on an aligned pair the one-frame rule keeps its force against leads along the turn.
-    for moves, every in ((1.0, 4), (1.5, 1), (2.0, 1)):
+    check(not excused(rr) and not tight(rr), "...while on a remote run renumbered moves are not excused, so the clock "
+          "join's verdict stands (BLIND since P1877) (%s)" % rr.info.get("angle_cmd", "")[-70:])
+    # Review F3: on an aligned pair the one-frame rule keeps its force against leads along the turn past its own
+    # command's drawn path.  A 1-move lead lies on that path, which since P1877 the one-frame rule does not overrule
+    # at any delay: BLIND, never OK -- the command rule's stated limit.
+    for moves, every in ((1.5, 1), (2.0, 1)):
         check(fault(report_inproc(leads(L, every, moves), view_for(L))),
               "F3: a %g-move lead on 1 move in %d, aligned: still a fault" % (moves, every))
-    # A snap the client never drew, on a remote client: off the drawn path, so never excused.
-    check(fault(report_inproc(snapped(L3, 300, 30.0, 3), w3)), "a 30 deg snap on 3 moves in 300, remote: still a fault")
+    f3 = report_inproc(leads(L, 4, 1.0), view_for(L))
+    check(not fault(f3) and excused(f3) and not tight(f3),
+          "F3: a 1-move lead on 1 move in 4, aligned: excused on its own command's drawn path, BLIND (P1877)")
+    # A snap the client never drew, on a remote client: off the drawn path, so never excused.  On 1.0% of moves it is
+    # under the command rule's ANG_CMD_HOLD, and the one-frame rule's 0 is a fallback (P1877): BLIND, never OK.
+    s3 = report_inproc(snapped(L3, 300, 30.0, 3), w3)
+    check(not excused(s3) and (fault(s3) or not tight(s3)), "a 30 deg snap on 3 moves in 300, remote: never excused, "
+          "never a tight OK")
+    s4 = report_inproc(snapped(L3, 300, 30.0, 4), w3)
+    check(fault(s4), "...on 4 moves in 300 the command rule convicts it")
     # Round 3 (attack): the command column and frame grouping are the client's.  Aligned labels with commands
     # stamped two ahead, and one number on many frames, each turned a parent FAULT into a tight OK.
     F = build(sweep=600, packets=3000, cmdseq=1000)
@@ -3639,7 +3663,8 @@ def case_angle_command_excuses_a_remote_clients_clock_join():
         f = report_inproc(L, w)
     finally:
         _rc.ANG_CMD_REMOTE = keep
-    check(fault(f) and not excused(f), "CONTROL: with the remote gate unreachable the honest remote pair faults again")
+    check(not fault(f) and not excused(f) and noalign(f), "with the remote gate unreachable the honest remote pair "
+          "is still no fault: the one-frame rule has no alignment there (P1877)")
 
 
 def case_angle_sweep_joins_at_the_named_offset():
@@ -3669,10 +3694,10 @@ def case_angle_sweep_joins_at_the_named_offset():
     check(any("the sidecar does not describe this recording" in x for x in f2),
           "CONTROL: without the named offset the same pair is the sweep rule's fault")
     check(not run_inproc(L, view), "...and with it back, in the same process, it is not")
-    # The one-frame rule is untouched: one frame a tick, the same wobble, still its fault at offset 0.
-    f3, _ = run(L, view=wobble_view(L))
-    check(any("the sidecar is not this recording's" in x for x in f3),
-          "with one frame a tick the one-frame rule still judges at offset 0 and faults (unchanged)")
+    # One frame a tick, the same wobble: the one-frame rule's 0 is a fallback the frames contradict (P1877).
+    f3, n3 = run(L, view=wobble_view(L))
+    check(not f3 and any("its join is not an alignment" in x for x in n3),
+          "with one frame a tick the one-frame rule abstains at a fallback offset 0, no fault (P1877)")
     # Still faults: a 90 deg block, and another run's sidecar.
     f4, _ = run(L, view=wobble_view(L, dense=3, rot=90.0, lo=0.4, hi=0.7))
     check(any("the sidecar does not describe this recording" in x for x in f4),
@@ -3731,10 +3756,10 @@ def case_angle_sweep_offset_gate():
           "...but within ANG_LAG_FREE the shortfall is the delay's residue: +%d and +3 join on 10 of 100" % F)
 
 
-def tail_view(lines, n, pad=0):
+def tail_view(lines, n, pad=0, rot=90.0, dense=3):
     """A dense sidecar 90 deg off everywhere, plus exact frames at run ticks 0.. for the last `n` in-range moves
     (and `pad` moves past the end): every exact match sits in one short stretch, at one far offset."""
-    base = view_for(lines, rot=90.0, dense=3)
+    base = view_for(lines, rot=rot, dense=dense)
     rows = [l.split() for l in lines if l.startswith("in ")]
     E = int([l for l in lines if l.startswith("end ")][0].split()[1])
     tail = [f for f in rows if E - n < int(f[2]) - HORIZON <= E + pad]
@@ -3824,6 +3849,119 @@ def case_angle_delay_residue_is_not_thin_cover():
           % (M, [x[:60] for x in rep.faults[:2]]))
 
 
+def early_view(lines, every, w=0.6, dense=1):
+    """view_for, but every `every`-th move's tick holds ONE frame, drawn before that tick's turn was all in: it shows
+    the angle `w` of the way from the previous move's.  The command sampled later, so its sent angle lies between that
+    frame and the next command's first (a hitch on a fast client; a frame drawn early on a slow one).  Other ticks
+    hold `dense` frames of the move's own angle."""
+    rows = [l.split() for l in lines if l.startswith("in ")]
+    end = [l.split() for l in lines if l.startswith("end ")]
+    top = int(end[0][1]) if end else 10 ** 9
+    out, prev = ["FTESURF-VIEW 2", "map bhop_eazy", "hid 1", "begin"], None
+    for j, f in enumerate(rows):
+        tk, pt, yw = int(f[2]) - HORIZON, float(f[7]), float(f[8])
+        if 0 <= tk <= top:
+            if prev is not None and j % every == 0:
+                dy = ((yw - prev[1] + 180.0) % 360.0) - 180.0
+                fr = [(prev[0] + w * (pt - prev[0]), ((prev[1] + w * dy) + 180.0) % 360.0 - 180.0)]
+            else:
+                fr = [(pt, yw)] * dense
+            for k, (a, b) in enumerate(fr):
+                out.append("%.4f %d %d %.2f %.2f 0" % (10.0 + (tk + k / float(len(fr))) * TICK, 1000 + j, tk, a, b))
+        prev = (pt, yw)
+    return out
+
+
+def case_angle_one_frame_rule_needs_an_alignment():
+    """P1877.  THE ONE-FRAME RULE CONVICTS ONLY WHERE IT ALIGNED FRAMES TO MOVES, ON A CLIENT IT COVERS.
+
+    Live 28 Nov: 84 of the 87 stored angle FAULTs were this rule -- judged at offset 0 after the frames had named
+    another, or on a fast LAN client at 1-27% cover, or over a command rule that read 0.00%.  Each arm below faulted
+    on the parent reader; each control shows which gate acted, and that a lie at a real alignment still faults."""
+    verdict = lambda rep: "FAULT" if rep.faults else ("OK" if rep.info.get("angle_rule") == "tight" else "BLIND")
+    solo = lambda rep: rep.info.get("angle_solo", "")
+    # A lagged honest client: 350 ms, the delay wobbling a tick, one frame a tick.  No offset aligns to 0.05 deg, the
+    # sweep joins at +23 and passes; the parent judged the one-frame rule at the fallback 0 (65-69% of ticks off on a
+    # real 350 ms rig).
+    L = build(sweep=128, packets=1200)
+    lagged = report_inproc(L, wobble_view(L, a=-23, b=-24))
+    check(verdict(lagged) == "BLIND" and "NO ALIGNMENT, NOT JUDGED (P1877)" in solo(lagged),
+          "a lagged honest pair (+23/+24, vote failing): BLIND, not FAULT (%s; %s)"
+          % (verdict(lagged), solo(lagged)[-50:]))
+    check(any("its join is not an alignment: the sweep joins at +2" in x for x in lagged.notes),
+          "...and the note names the abstention and the offset the frames name")
+    steady = report_inproc(L, view_for(L, shift=-23))
+    check(verdict(steady) == "OK", "CONTROL: the same delay held steady aligns at +23 and clears (%s)"
+          % verdict(steady))
+    snaps = report_inproc(snapped(L, 70, 1.0), view_for(L, shift=-23))
+    check(any("the sidecar is not this recording's" in x for x in snaps.faults),
+          "CONTROL: 1 deg snaps on 1 move in 70 at that confident +23 still fault (%s)" % solo(snaps)[:60])
+    # A local client whose command was built after an early frame on 1 tick in 5, numbered: the command rule finds
+    # every move on its own command's drawn path; the one-frame rule may not overrule it.
+    C = build(sweep=128, packets=600, cmdseq=1000)
+    local = report_inproc(C, early_view(C, 5))
+    check(verdict(local) == "BLIND" and "excused" in local.info.get("angle_cmd", "")
+          and not any("does not show what this recording sent" in x for x in local.faults),
+          "a local honest pair, command rule clean, 20%% of one-frame ticks off: BLIND, not FAULT (%s; %s)"
+          % (verdict(local), local.info.get("angle_cmd", "")[-45:]))
+    P = build(sweep=128, packets=600)
+    plain = report_inproc(P, early_view(P, 5))
+    check(verdict(plain) == "FAULT", "CONTROL: the same pair without command numbers keeps its fault at a confident 0 "
+          "(%s)" % verdict(plain))
+    lead = report_inproc(leads(C, 5, 2.0), view_for(C))
+    check(verdict(lead) == "FAULT", "CONTROL: 2-move leads on 1 move in 5 (off their own command's drawn path) still "
+          "fault on that numbered local pair (%s)" % verdict(lead))
+    loc5 = report_inproc(snapped(P, 20, 1.0), view_for(P))
+    check(verdict(loc5) == "FAULT", "CONTROL: 1 deg snaps on 5%% of moves at a confident 0 still fault (%s)"
+          % verdict(loc5))
+    # A fast client (three frames a tick) whose hitch ticks hold one early frame: 33% cover.  The parent faulted it.
+    fast = report_inproc(P, early_view(P, 3, dense=3))
+    check(verdict(fast) == "BLIND" and "PARTIAL COVER, NOT JUDGED (P1877)" in solo(fast),
+          "a low-cover pair (33%% of moves held one frame, all off): BLIND, not FAULT (%s; %s)"
+          % (verdict(fast), solo(fast)[:60]))
+    fastc = report_inproc(C, early_view(C, 3, dense=3))
+    check(verdict(fastc) == "BLIND", "...numbered, with the command rule clean: BLIND (%s)" % verdict(fastc))
+    full = report_inproc(P, early_view(P, 3))
+    check(verdict(full) == "FAULT", "CONTROL: the same early frames at full cover fault (%s)" % verdict(full))
+    # A 0/+1 wobble -- every other move a tick stale: the frames name +1 exactly as well as 0, so neither is an
+    # alignment.  The sweep's vote breaks that tie toward 0 and stays there; the rival test is what abstains.
+    rows, out = [l.split() for l in P if l.startswith("in ")], []
+    k = 0
+    for l in P:
+        if l.startswith("in "):
+            if k % 2:
+                f = l.split()
+                f[7:9] = rows[k - 1][7:9]
+                l = " ".join(f)
+            k += 1
+        out.append(l)
+    tie = report_inproc(out, view_for(P))
+    check(verdict(tie) == "BLIND" and any("which lines them up as well" in x for x in tie.notes),
+          "every other move a tick stale (offsets 0 and +1 tie): BLIND, the tie named (%s)" % verdict(tie))
+    # A sidecar 0.3 deg off everywhere (under the sweep's cut) plus exact frames replaying the last 60 moves at run
+    # ticks 0..: the replay names a far offset that joins little, which no more contradicts the join at 0 than it
+    # could be accepted (ANG_LAG_COVER), so the one-frame rule still convicts.
+    F = build(sweep=600, packets=1400)
+    far = report_inproc(F, tail_view(F, 60, rot=0.3, dense=1))
+    check(verdict(far) == "FAULT" and any("the sidecar is not this recording's" in x for x in far.faults),
+          "a 0.3 deg rotation behind a replayed tail naming a far, thin offset: still the one-frame rule's fault (%s)"
+          % solo(far)[-50:])
+    # The same rotation with three 12-move stretches replayed at +20, +30 and +40: each offset gets 12 exact votes but
+    # none a majority, so none is named (P1599's test) and the one-frame rule still convicts at 0.
+    byraw = {int(f[2]) - HORIZON: (float(f[7]), float(f[8])) for f in (l.split() for l in F if l.startswith("in "))}
+    v = view_for(F, rot=0.3)
+    body = [ln.split() for ln in v[4:]]
+    for at, off in ((200, 20), (500, 30), (800, 40)):
+        for k in range(at, at + 12):
+            t, src = int(body[k][2]), byraw.get(int(body[k][2]) + off)
+            if src:
+                body[k][3], body[k][4] = "%.2f" % src[0], "%.2f" % src[1]
+    spread = report_inproc(F, v[:4] + [" ".join(r) for r in body])
+    check(any("the sidecar is not this recording's" in x for x in spread.faults),
+          "a 0.3 deg rotation with stretches replayed at three offsets, none named by a majority: still the "
+          "one-frame rule's fault (%s)" % solo(spread)[-50:])
+
+
 def case_angle_sweep_join_keeps_the_one_frame_fault():
     """P1599 REVIEW ROUND 2.  Every sampled move voted, including those after the clock stopped, so a sidecar
     whose frames carry post-end moves' angles named an offset at which no in-range move had a frame: the empty
@@ -3842,8 +3980,9 @@ def case_angle_sweep_join_keeps_the_one_frame_fault():
             k += 1
     check(k > 100, "fixture: the recording pads past its end (%d moves after it)" % k)
     rep = report_inproc(L, view)
-    check(any("the sidecar is not this recording's" in x for x in rep.faults),
-          "frames carrying post-end moves' angles are still the one-frame rule's fault")
+    check(any("the sidecar does not describe this recording" in x for x in rep.faults)
+          and "PARTIAL COVER, NOT JUDGED (P1877)" in rep.info.get("angle_solo", ""),
+          "frames carrying post-end moves' angles still fault (the sweep; the one-frame rule at 11% cover: P1877)")
     check(not any("the sweep rules judge at" in x for x in rep.notes) and rep.info.get("angle_rule") is not None,
           "...the sweep does not move to an offset only skipped moves name, and the rule is reported")
     if not rep.faults:
@@ -5389,6 +5528,7 @@ def main():
                case_angle_sweep_join_is_v9_only,
                case_angle_join_must_cover_the_run,
                case_angle_delay_residue_is_not_thin_cover,
+               case_angle_one_frame_rule_needs_an_alignment,
                case_angle_omission_does_not_read_as_cover,
                case_angle_tight_rule_abstains_where_the_epoch_moves,
                case_angle_tight_rule_is_keyed_on_the_source_not_the_version,

@@ -1258,6 +1258,17 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   misses (exact a tick off, or between two drawn frames) at least as many as unexplained ones: 71 of 72 honest
   remote pairs -- which still judges a fixed-delay client but not one that fakes wobble; (d) per-player history
   (a key that has aligned before keeps today's verdict).
+- P1877 (29 Nov, worldofsurf-62) supersedes P1609: the one-frame rule convicts only at an alignment, on a client it
+  covers. A would-be FAULT is BLIND (reason in `angle_solo` and the note) when the sweep's join moved (P1599), when a
+  later offset P1599's vote would name lines the files up as well as the join or better, or under ANG_SOLO_COVER; and
+  its disagreements on moves the command rule placed on their own command's drawn path are excused at any delay
+  (P1856's were remote only), capped at BLIND. Live 28 Nov: 84 of 87 angle FAULTs were this rule (73 at a fallback 0,
+  the sweep at +2..+34; 11 on one LAN key at 1-27% cover). Prices, pinned by test_reccheck: a one-move snap on a
+  pair with no alignment that the command rule cannot see (an unnumbered tail, or 1.0% of moves, under ANG_CMD_HOLD)
+  and a one-move lead along the turn on a numbered zero-ping pair (P1856 review F3) are BLIND, not FAULT. A lie at a
+  real alignment still faults however many moves it covers (no floor on the judged offset's own score). Left: a delay
+  that steps mid-run unevenly still faults (one offset per run); 3 short remote runs' sweep FAULTs (the vote too thin
+  to move the sweep's join: 3-8 matched moves) are the sweep rule's.
 - P1610 (18-19 Nov, worldofsurf-58) PARKED -- the command rule with the command number inferred from move order
   (branch p1610-cmdjoin, 36648c5d): each move joined to the .view frames of its own usercmd (`cmdframe`, which no
   network delay touches) instead of the snapshot tick label; a sent angle must equal one of those frames or lie on
@@ -1296,7 +1307,7 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
 - The 9 one-frame FAULTs where the frames name offset 0 itself (8 on the owner's key, 21 Sep - 1 Nov): the sent
   angle lies between two drawn frames. "On the drawn path within a tick" passes all 9 (0.00-0.57%) and catches
   10 deg snaps on 2% of moves on all 9; it is weaker against a small lie along the turn (the 0.5 deg rotation test
-  would likely fail). Its own patch if wanted.
+  would likely fail). Its own patch if wanted. (P1877: all at 1-27% cover, so BLIND now.)
 - Stored FAULT rows: `--reread-receipts` overwrites in place with no history, and its summary does not report
   FAULT -> VALID. Export (runid, verdict, reason, angles, angles_reason) before any re-read, P1580's activation
   included; that re-read is what applies P1599 to old rows. No column says which reader version judged a row.

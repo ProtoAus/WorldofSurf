@@ -8919,6 +8919,15 @@ publicly WITH its fix, not before it.
     `BLIND`, never `OK`. Coverage is a line count in the attacker's own file,
     so it gates the CLEAN verdict and not the fault: hiding ticks costs a
     forger his `OK`, which is all it buys and is worth saying as such.
+  - P1877 (29 Nov): the one-frame rule CONVICTS only at an alignment, on a
+    client it covers. Under 75% cover, at a fallback 0 the frames contradict
+    (the sweep moved, or a later offset P1599's vote would name lines them up
+    as well or better), or on moves its command rule placed on their own
+    command's drawn path (any delay), a would-be FAULT is BLIND with the reason
+    in `angle_solo` and the note; a clean result keeps its verdict. 84 of the
+    87 live angle FAULTs (28 Nov) were this rule in those states. Price:
+    one-move snaps on an unaligned remote pair without command numbers, and a
+    one-move lead along the turn on a numbered pair, are BLIND, not FAULT.
   - a non-finite column is its own fault, and a sidecar too broken to join at
     all makes the RECEIPT read FAULT rather than leaving the verdict empty.
   HISTORICAL HOLD FALSE POSITIVE (closed by Patch 785): save-lock/replay holds

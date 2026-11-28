@@ -4136,6 +4136,10 @@ ANG_SOLO_HOLD = 1.0      # per cent of them past ANG_SOLO that is a fault
 # 65 and stay OK -- review 7 measured 98% exempt, sidecar turned 90 deg, `tight`.
 # Only `split_rows` and `in_per_packet` show it; the recorded input still
 # changes only at a joined row.
+# P1877: it gates the FAULT too.  Under it the client draws faster than it
+# sends, so a one-frame tick is a hitch whose command came from another frame:
+# live 28 Nov, 11 FAULTs on one honest LAN key at 1-27% cover.  A forger loses
+# nothing he could not reach by rendering fast; see angle_join.
 #
 # 75% because that is the middle of the empty band, and the band is what makes
 # the number safe rather than the number itself.  Honest v9 coverage measured
@@ -4178,7 +4182,7 @@ ANG_LAG_SEP = 1.0        # ...by this many points as well, since 0 x 4 <= 0
 ANG_LAG_FLOOR = 2.0      # ...and must itself align, not merely align least badly
 ANG_LAG_MIN = 50         # ...on at least this many joined moves
 # P1599: when no offset aligns to 0.05 deg, the SWEEP rules join at the offset the frames' own angles name; the
-# one-frame rule keeps its join and verdicts. A sweep judged at offset 0 on a delayed pair faults whatever the
+# one-frame rule keeps its join, not its FAULT (P1877). A sweep judged at offset 0 on a delayed pair faults whatever the
 # pair holds: 148 of 234 lobby angle FAULTs (17 Nov) came from that alone, and at the named offset the sweep
 # rule peaks at 3.4% (cut 5%). Another run's .view on the same map: <= 30% of >= 10 matched moves name its
 # winner, and it is >= 57% past the sweep cut there. Accepted cost (Lex, 17 Nov): on a client that aligns
@@ -4481,6 +4485,7 @@ def angle_join(r, rec, frames):
             votes[o] = votes.get(o, 0) + 1
     lag, bestsc, runner, top = 0, 100.0, 100.0, 0
     thin = None             # (offset, joined, offset 0's join) when only ANG_LAG_COVER turned an aligned offset down
+    rival = None            # P1877: (score, offset, moves naming it), see below
     if votes and seen:
         # THE VOTES ONLY NOMINATE; score() DECIDES.  A run that revisits an
         # angle -- any run that turns more than once round -- scatters votes
@@ -4501,6 +4506,16 @@ def angle_join(r, rec, frames):
         if lag and not (aligned and (abs(lag) <= ANG_LAG_FREE or j >= ANG_LAG_COVER * j0)):
             thin = (lag, j, j0) if aligned else None
             lag, bestsc = 0, score(0)[0]
+        # P1877: a later offset the frames name -- as P1599 names one: a majority of the in-range matched moves within
+        # a tick of it, ANG_LAG_VOTE_MIN at least -- that lines them up within ANG_LAG_SEP of the join's own score or
+        # better (a refused winner, a tie) leaves the one-frame rule no alignment to convict on.  A rotated or another
+        # run's sidecar names nothing (<= 30% of matched moves, P1599), so it is still judged at 0; so are leads, which
+        # name an earlier offset (a delay only lags the sidecar), and a far offset joining little (ANG_LAG_COVER).
+        def named(o):
+            return sum(1 for offs in moveoffs if offs & {o - 1, o, o + 1})
+        rival = min(((sc, o, named(o)) for (sc, jo), o, _n in scored if 0 < o != lag and sc < bestsc + ANG_LAG_SEP
+                     and (o <= ANG_LAG_FREE or jo >= ANG_LAG_COVER * j0)
+                     and named(o) >= max(ANG_LAG_VOTE_MIN, ANG_LAG_VOTE * len(moveoffs))), default=None)
     else:
         bestsc = score(0)[0]
     try:
@@ -4562,6 +4577,8 @@ def angle_join(r, rec, frames):
            else frozenset())
     # No per-move "the join was on time" test: round 3's (the join found the move's own frame) refused honest lobby
     # runs, whose commands are built between frames, and the client writes the column it reads (round 4).
+    # P1877: the one-frame rule defers to the command rule at any delay (P1856's remote gate stays on the sweep's).
+    own1 = cmd["onpath"] if cmd is not None and cmd["joined"] >= ANG_CMD_MIN else frozenset()
     joined = uncovered = ghosted = prestart = postend = 0
     travel = 0.0
     devs = []
@@ -4607,7 +4624,7 @@ def angle_join(r, rec, frames):
         g = byt.get(tk)
         if g and len(g) == 1:   # the one-frame rule keeps this join; P1599 moves only the sweep's
             dev = max(angdelta(y, g[0][4]), angdelta(p, g[0][3]))
-            solo_raw.append((dev, i in own))
+            solo_raw.append((dev, i in own1))
         if slag != lag:
             g = byt.get(raw - slag)
         if not g:
@@ -4649,11 +4666,34 @@ def angle_join(r, rec, frames):
     held = len(solo_raw)
     raw_bad = sum(1 for d, _e in solo_raw if d > ANG_SOLO)
     excused_solo = excused_sweep = 0
-    solo_would = tight and held >= ANG_SOLO_MIN and 100.0 * raw_bad / held > ANG_SOLO_HOLD
+    # P1877: THE ONE-FRAME RULE CONVICTS ONLY AT AN ALIGNMENT, ON A CLIENT IT COVERS.  Live 28 Nov, 84 of 87 stored
+    # angle FAULTs were this rule: 73 at a fallback 0 while the sweep joined at the +2..+34 the frames name (<= 3.4%
+    # past its cut there), 11 on one LAN key at 1-27% cover; the command rule read 0.00% on the 3 it judged.  Under
+    # ANG_SOLO_COVER the client draws faster than it sends, so a tick that held one frame is a hitch whose command was
+    # built from another frame (the 2 covered fleet pairs align to 0.02-0.11%).  A blocked FAULT is BLIND, never OK;
+    # a clean result keeps main's verdict.
+    nojoin = None
+    if slag != lag:
+        nojoin = ("the sweep joins at %+d ticks, the offset the frames' own angles name; this rule's %+d is a fallback"
+                  % (slag, lag))
+    elif rival is not None:
+        nojoin = ("the frames name %+d (%d of %d sampled matched moves within a tick), which lines them up %s "
+                  "(%.1f%% against %.1f%% past %g deg at %+d)"
+                  % (rival[1], rival[2], len(moveoffs), "better" if rival[0] <= bestsc - ANG_LAG_SEP else "as well",
+                     rival[0], bestsc, ANG_SOLO, lag))
+    solo_pc = 100.0 * held / max(1, len(mts) - ghosted - prestart - postend)   # the cover below, before excusals
+    blocked = None
+    if tight and held >= ANG_SOLO_MIN and 100.0 * raw_bad / held > ANG_SOLO_HOLD:
+        if nojoin:
+            blocked = "its join is not an alignment: %s (P1877)" % nojoin
+        elif solo_pc < ANG_SOLO_COVER:
+            blocked = ("%d of %d one-frame ticks disagree, but only %.0f%% of moves held one rendered frame, under the "
+                       "%g%% it needs to convict (P1877)" % (raw_bad, held, solo_pc, ANG_SOLO_COVER))
+    solo_would = tight and held >= ANG_SOLO_MIN and 100.0 * raw_bad / held > ANG_SOLO_HOLD and not blocked
     sweep_would = bool(joined) and not rec.angle_epoch and sweep_faults(past, longest)
     cmd_faults = cmd is not None and cmd["joined"] >= ANG_CMD_MIN and \
         100.0 * cmd["bad"] / cmd["joined"] > ANG_CMD_HOLD
-    if own and (solo_would or sweep_would) and not cmd_faults and not r.faults:     # r.faults: round 7
+    if (own or own1) and (solo_would or sweep_would) and not cmd_faults and not r.faults:     # r.faults: round 7
         tallied = sweep_tally(True) if sweep_would else None
         cand = sum(1 for d, e in solo_raw if e and d > ANG_SOLO) if solo_would else 0
         if (not sweep_would or (tallied[3] and not sweep_faults(tallied[0], tallied[1]))) and \
@@ -4701,11 +4741,15 @@ def angle_join(r, rec, frames):
                                   100.0 * cmd["exact"] / cj if cj else 0.0, 100.0 * cmd["between"] / cj if cj else 0.0,
                                   cmd["unstep"], cmd["unnumbered"], cmd["frameless"],
                                   "" if cjudged else " -- NOT JUDGED"))
-        if excused_solo or excused_sweep:
+        if (excused_solo or excused_sweep) and cmd["delay"] >= ANG_CMD_REMOTE:
             r.info["angle_cmd"] += (" -- remote (delay %d): excused %d one-frame, %d sweep (P1856)"
                                     % (cmd["delay"], excused_solo, excused_sweep))
             r.note("%d one-frame and %d sweep disagreement(s) of a remote client lay on their own command's drawn path "
                    "with the clock join late: excused (P1856)" % (excused_solo, excused_sweep))
+        elif excused_solo:
+            r.info["angle_cmd"] += " -- delay %d: excused %d one-frame (P1877)" % (cmd["delay"], excused_solo)
+            r.note("%d one-frame disagreement(s) lay on their own command's drawn path: the command rule judged them "
+                   "and the tick join does not overrule it (P1877)" % excused_solo)
         if not cjudged:
             r.note("the command rule did not judge this pair: %d moves joined to a frame of their own command, "
                    "under the %d it needs" % (cj, ANG_CMD_MIN))
@@ -4738,7 +4782,7 @@ def angle_join(r, rec, frames):
     unseen = cmd["unnumbered"] + cmd["comparable"] - cmd["joined"] if cmd is not None else 0
     unseen_pc = 100.0 * unseen / comparable
     blinded = unseen_pc > ANG_CMD_FRAMELESS
-    covered = judged and cover >= ANG_SOLO_COVER and not excused and not blinded
+    covered = judged and cover >= ANG_SOLO_COVER and not excused and not blinded and not blocked
     if tight:
         # THE COVERAGE IS PRINTED FIRST AND ALWAYS, INCLUDING AT ZERO.  What
         # this rule examined is as much the answer as what it found, and the
@@ -4750,16 +4794,19 @@ def angle_join(r, rec, frames):
                                 "%d past %g deg (%.2f%%, worst %.4f)%s%s"
                                 % (held, comparable, 100.0 * held / comparable, sbad, ANG_SOLO,
                                    sfrac, max(solo) if solo else 0.0,
-                                   " -- %d excused; %d of the %d checked past %g deg; cover %.0f%% (P1856)"
-                                   % (excused_solo, sbad, len(solo), ANG_SOLO, cover) if excused_solo else "",
+                                   " -- %d excused; %d of the %d checked past %g deg; cover %.0f%% (%s)"
+                                   % (excused_solo, sbad, len(solo), ANG_SOLO, cover,
+                                      "P1856" if cmd["delay"] >= ANG_CMD_REMOTE else "P1877") if excused_solo else "",
                                    "" if covered else
                                    (" -- NOT ENOUGH TO JUDGE" if not judged else
+                                    " -- %s, NOT JUDGED (P1877)" % ("NO ALIGNMENT" if nojoin else "PARTIAL COVER")
+                                    if blocked else
                                     " -- EXCUSALS, NOT CLEARED" if excused else
                                     " -- NOT CLEARED (P1860)" if blinded and cover >= ANG_SOLO_COVER
                                     else " -- PARTIAL COVER")))
         if slag != lag:
             r.info["angle_solo"] += " -- one-frame join at %+d ticks" % lag
-        if judged and sfrac > ANG_SOLO_HOLD:
+        if judged and sfrac > ANG_SOLO_HOLD and not blocked:
             # KEPT UNDER ~150 CHARACTERS ON PURPOSE.  rcptcheck wraps this in
             # another 130 and surfd stores the result in `receipts.reason`
             # truncated at 300, so the first draft's explanatory tail was cut
@@ -4788,9 +4835,12 @@ def angle_join(r, rec, frames):
         elif held < ANG_SOLO_MIN:
             why = ("only %d moves held one rendered frame, under the %d it needs"
                    % (held, ANG_SOLO_MIN))
+        elif blocked:
+            why = blocked
         elif excused:
-            why = ("%d one-frame and %d sweep disagreement(s) were excused by the command rule (P1856), which "
-                   "cannot clear a run" % (excused_solo, excused_sweep))
+            why = ("%d one-frame and %d sweep disagreement(s) were excused by the command rule (%s), which "
+                   "cannot clear a run" % (excused_solo, excused_sweep,
+                                           "P1856" if cmd["delay"] >= ANG_CMD_REMOTE else "P1877"))
         elif blinded and cover >= ANG_SOLO_COVER:
             why = ("%d of %d moves have no command number, no frame of their own command or frames out of step "
                    "(%.1f%%), over the %g%% it allows (P1860)" % (unseen, comparable, unseen_pc, ANG_CMD_FRAMELESS))
