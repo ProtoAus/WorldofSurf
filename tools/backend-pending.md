@@ -1,5 +1,17 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026: P1904 GoldSrc lobby joins, pending activation
+
+`surfd/surfd.py` only, no schema change. Carry it into the next guarded successor
+from the live source, not a copied main-tree daemon. The NanoPi dedicated binary
+has GoldSrc automount/profile support; as checked it has no GoldSrc catalogue or
+package library in its game basedir. Follow [GoldSrc lobby setup](../surfd/README.md#enable-goldsrc-on-public-lobbies).
+Start with the published `bkz_goldbhop_gs` (stock mask 0) on one verified ordinary
+node. Do not turn on GoldSrc admission before staging packages. No new lobby
+progs or native binaries are required by this change; updated menu is in the
+next client release. Isolated native smoke proved picker → idle lobby → AG
+movement and untimed signon, missing-package refusal, and Source reassignment.
+
 ## 28 Nov 2026 17:39Z: lobby progs = 0.1.73 + P1896 + P1897 LIVE; reportd P1897 17:41Z (worldofsurf-4f)
 All 12 lobbies: qwprogs 9ab42595 / csprogs 078143a0 over the 0.1.73 pair bed635e8 / 9d0dd4ae (backups
 *.pre1897-20261128T173856Z; data tar /srv/nvme/agent-work/uikit-20261129-4f/data-pre1897-20261128T173856Z.tar, 214 files).

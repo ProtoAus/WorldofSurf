@@ -21,6 +21,9 @@
 
 ## next
 
+### P1904 GoldSrc maps in public lobbies
+- Start an available GoldSrc map from the online map picker to join a lobby or start it on an empty one. GoldSrc lobby play is untimed for now.
+
 ### P1901 Net graph
 - New net_graph console command, like Counter-Strike: Source's, drawn at the bottom right with no backdrop. net_graph 1 shows FPS with your 1% and 0.1% lows, then ping, jitter, the server tick, packets out and in a second, and packet loss.
 - net_graph 2 adds a dot for every server packet (its ping), scrolling left one step per tick: red bars are lost packets, yellow ones packets the server held back, and orange dots arrived late or bunched.
