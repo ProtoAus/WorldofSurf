@@ -1303,6 +1303,22 @@ float(float id, string tmp, string p) SL_StatePlace =
 	return FALSE;
 };
 
+// P1875: a crash between SL_StatePlace's renames leaves the old state at `old`: put it back where readers
+// look.  It is read with every check a state.txt gets (its prefix may be newer: the seal refuses that pair).
+void(string dir, string old) SL_StateRecover =
+{
+	local filestream f;
+
+	f = fopen(strcat(dir, "state.txt"), FILE_READ);
+	if (f >= 0)
+	{
+		fclose(f);
+		return;
+	}
+	if (frename(old, strcat(dir, "state.txt")) == 0)
+		dprint(sprintf("saveloc: %sstate.txt recovered from %s\n", dir, old));
+};
+
 // TRUE only for matching immediate state readback and no known buffered-prefix
 // failure. Other save callers retain their warm/legacy behavior; retry needs it.
 float(entity e, float id, float seq) SV_SaveWriteState =
@@ -2081,6 +2097,7 @@ float(float id) SL_StateSnapshot =
 	local float rows;
 	local int bytes;
 
+	SL_StateRecover(SL_Dir(id), SL_StateSide(id, "old"));     // P1875
 	f = fopen(SL_StatePath(id), FILE_READ);
 	if (f < 0) return -1;
 	rows = buf_create_ex("string", 0);
@@ -3419,6 +3436,19 @@ void(float blk) SV_SaveLocScanBlk =
 	{
 		sl_spref = hash_createtab(1024, EV_FLOAT);
 		sl_sprefon = TRUE;
+	}
+	// P1875: this process's old states left by a crash, back to state.txt so the listing below sees them.
+	h = search_begin(sprintf("%s/*/%s", sl_root, Lobby_Active() ? sprintf("state.p%s.old", cvar_string("sv_port")) : "state.old"),
+	                 SL_NAMESORT, TRUE);
+	if (h >= 0)
+	{
+		for (i = 0; i < search_getsize(h); i = i + 1)
+		{
+			fn = search_getfilename(h, i);
+			SL_StateRecover(substring(fn, 0, strlen(fn) - strlen(Lobby_Active() ? sprintf("state.p%s.old",
+			                cvar_string("sv_port")) : "state.old")), fn);
+		}
+		search_end(h);
 	}
 	h = search_begin(sprintf("%s/*/state.txt", sl_root), SL_NAMESORT, TRUE);
 	if (h < 0)
@@ -5025,7 +5055,7 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 		ok = FALSE;
 	// P1875: a sealed save's rows are checked before its runid changes and the gift is sealed anew.
 	if (ok && dgn)
-	if (dgn != 1 || !SV_RecIsHex(dg, 64) || strcmp(SV_RecDigest(rbuf, buf_getsize(rbuf)), dg))
+	if (dgn != 1 || !SV_RecIsHex(dg, 64) || strcmp(SV_RecDigest(rbuf, buf_getsize(rbuf), 0), dg))
 	{
 		sl_giftwhy = "that save's recording does not match its state";
 		ok = FALSE;
@@ -5109,7 +5139,7 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 			else if (!strncmp(line, "recseg ", 7))
 				continue;               // P1752: the sender's spines; the gift's run.rec is this slot's own
 			else if (SL_DigestRow(line))
-				line = strcat("recdigest ", SV_RecDigest(rbuf, buf_getsize(rbuf)));   // P1875: its new runid row
+				line = strcat("recdigest ", SV_RecDigest(rbuf, buf_getsize(rbuf), 0));   // P1875: its new runid row
 			fputs(f, strcat(line, "\n"));
 		}
 		// The takeover adopts this as the run's (rs_rid): written even when the sender's had none.
@@ -7587,7 +7617,7 @@ void(entity e) SV_RetryPoint =
 		sprint(e, PRINT_HIGH, "^3retry: save point not confirmed on disk; map not restarted\n");
 		return;
 	}
-	SV_RecSealHeld(SL_RecPath(FS_RETRY_SLOT), rec_prefix_digest);     // P1875: the restore need not rehash it
+	SV_RecSealHeld(SL_RecPath(FS_RETRY_SLOT), rec_prefix_digest);     // P1875: the restore must find this seal
 
 	rec_retry_sent = TRUE;
 	cvar_set("rec_retry_armed", "1");
@@ -7628,16 +7658,18 @@ void(entity e) SV_RetryApply =
 	// Patch 333: same root the retry point was written under.
 	SV_SaveRootFor(e);
 
-	// P1875: inside P1692's time away, so the seal this process wrote is compared, not the file rehashed.
-	rs_dgtrust = SV_RecSealPeek(SL_RecPath(FS_RETRY_SLOT));
+	// P1875: the restore finds the seal written above and rehashes the file (the folder is every lobby's);
+	// the hash's seconds come off P1692's time away below.
+	rs_dgwant = SV_RecSealPeek(SL_RecPath(FS_RETRY_SLOT));
 	SV_RecSealHeld(SL_RecPath(FS_RETRY_SLOT), "");
+	rs_dgsecs = 0;
 	if (!SV_SaveApplyState(e, FS_RETRY_SLOT, TRUE))
 	{
-		rs_dgtrust = "";
+		rs_dgwant = "";
 		sprint(e, PRINT_HIGH, "^3retry: the saved state could not be read\n");
 		return;
 	}
-	rs_dgtrust = "";
+	rs_dgwant = "";
 
 	// P1313: keep the restored speed, not a fresh clean arm carrying it.
 	// Use the existing horizontal reset rule, including bhop modes, not the
@@ -7654,7 +7686,12 @@ void(entity e) SV_RetryApply =
 	if (e.run_t_state == TS_RUNNING)
 	{
 		if (rec_retry_at > 0 && rec_retry_at <= gettime(1))
+		{
 			e.run_t_retryat = rec_retry_at;
+			if (rs_dgsecs > 0 && rec_retry_at + rs_dgsecs <= gettime(1))
+				e.run_t_retryat = rec_retry_at + rs_dgsecs;     // P1875: the seal check is not time away
+			dprint(sprintf("retry: seal check %.3f s, not charged\n", rs_dgsecs));
+		}
 		else
 		{
 			sprint(e, PRINT_HIGH, "^3retry^7 -- the time away could not be counted: practice\n");

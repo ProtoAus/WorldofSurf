@@ -2671,29 +2671,71 @@ float rs_prefix_state;                 // P969: 0 legacy/stream, 1 confirmed, 2 
 string rec_prefix_digest;              // P1875: SV_RecWritePrefix's chain of the confirmed rows, or ""; this frame only
 string rs_digest;                      // P1875: the save being loaded: its `recdigest` (zoned), consumed like rs_bytes
 float  rs_digest_state;                // P1875: 0 no key (older save), 1 one well-formed key, 2 malformed or repeated
-string rs_dgtrust;                     // P1875: a digest this process wrote for the file about to load (gamestate)
+string rs_dgwant;                      // P1875: the seal a retry's restore must find (this process wrote it), or ""
+float  rs_dgsecs;                      // P1875: seconds SV_RecRewind spent hashing a file (kept out of P1692's charge)
 .string rec_dg;                        // P1875: the running chain over rows [0, rec_dg_n) of this serial and gen
 .float  rec_dg_n, rec_dg_ser, rec_dg_gen;
+.float  rec_dg_cp, rec_dg_cpser;       // P1875: strbuf, [k] = the chain after k*RECDG_STEP rows of serial cpser ("" unknown)
+#define RECDG_STEP 4096
 
 /*
   P1875: a SHA-256 chain over a prefix's rows (seed, then H = SHA256(H "\n" row) per row), so a cold load
   can tell the rows its save confirmed from any other file of the same count.  Integrity, not
   authentication: the key sits in a plain-text state file.  "" when the builtin cannot hash.
-  SV_RecPut extends it per row (rec_dg), so a save records it and only a cold load hashes a file.
+  SV_RecPut extends it per row (rec_dg), so a save records it; loads, retries and resumes hash the file.
 */
 string() SV_RecDigestSeed = { return digest_hex("SHA256", "FTESURF-RECDIGEST 1"); };
 
-string(float buf, float n) SV_RecDigest =
+// cp >= 1: also keep the chain at every RECDG_STEP rows there.
+string(float buf, float n, float cp) SV_RecDigest =
 {
 	local float i;
 	local string h;
 
 	h = SV_RecDigestSeed();
 	for (i = 0; i < n; i = i + 1)
+	{
 		h = digest_hex("SHA256", h, "\n", bufstr_get(buf, i));
+		if (cp >= 1)
+		if ((i + 1) % RECDG_STEP == 0)
+			bufstr_set(cp, (i + 1) / RECDG_STEP, h);
+	}
 	if (strlen(h) != 64)
 		return "";
 	return h;
+};
+
+// Checkpoints: bounded (one string per RECDG_STEP rows), so a cut re-anchors by hashing < RECDG_STEP rows.
+void(entity e) SV_RecCPClear =
+{
+	if (e.rec_dg_cp >= 1)
+		buf_del(e.rec_dg_cp);
+	e.rec_dg_cp = 0;
+	e.rec_dg_cpser = e.rec_rec_serial;
+};
+
+void(entity e, float n, string h) SV_RecCPSet =
+{
+	if (n <= 0 || n % RECDG_STEP)
+		return;
+	if (e.rec_dg_cp < 1 || e.rec_dg_cpser != e.rec_rec_serial)
+	{
+		SV_RecCPClear(e);
+		e.rec_dg_cp = buf_create_ex("string", 0);
+	}
+	if (e.rec_dg_cp >= 1)
+		bufstr_set(e.rec_dg_cp, n / RECDG_STEP, h);
+};
+
+// Rows from n on are about to be rewritten: forget the checkpoints past n.
+void(entity e, float n) SV_RecCPCut =
+{
+	local float k;
+
+	if (e.rec_dg_cp < 1)
+		return;
+	for (k = floor(n / RECDG_STEP) + 1; k < buf_getsize(e.rec_dg_cp); k = k + 1)
+		bufstr_set(e.rec_dg_cp, k, "");
 };
 
 // The chain is h after n rows of this serial and gen ("" or a bad h: unknown until a save rehashes).
@@ -2715,8 +2757,12 @@ void(entity e, string h, float n) SV_RecDigestAnchor =
 		strunzone(old);
 };
 
-// A row before the end was rewritten in place (line 0's marker, the flags line).
-void(entity e) SV_RecDigestDrop = { e.rec_dg_n = -1; };
+// A row before the end was rewritten in place (line 0's marker, the flags line): every checkpoint holds it.
+void(entity e) SV_RecDigestDrop =
+{
+	e.rec_dg_n = -1;
+	SV_RecCPClear(e);
+};
 
 // The chain over exactly n rows of the live recorder, or "".
 string(entity e, float n) SV_RecDigestLive =
@@ -2726,8 +2772,8 @@ string(entity e, float n) SV_RecDigestLive =
 	return e.rec_dg;
 };
 
-// Seals this process wrote, by recording path ("" clears): a retry's restart or a resume here compares
-// the key with this instead of rehashing its own file.  gamestate outlives map changes, not the process.
+// P1875: the seal a retry wrote, by recording path ("" clears), so its restore after map_restart can insist
+// on it (another lobby may have rewritten the shared slot).  gamestate outlives map changes, not the process.
 void(string path, string dg) SV_RecSealHeld =
 {
 	if (strlen(dg) == 64)
@@ -2743,7 +2789,45 @@ void(entity e, float i, string s) SV_RecDigestPut =
 	if (i == 0)
 		SV_RecDigestAnchor(e, SV_RecDigestSeed(), 0);
 	if (SV_RecDigestLive(e, i) != "")
+	{
 		SV_RecDigestAnchor(e, digest_hex("SHA256", e.rec_dg, "\n", s), i + 1);
+		SV_RecCPSet(e, i + 1, e.rec_dg);
+	}
+};
+
+// The chain at row n of the live buffer, from the nearest checkpoint at or below it; FALSE with no buffer.
+float(entity e, float n) SV_RecDigestRestore =
+{
+	local float k, i;
+	local string h;
+
+	if (e.rec_rec_buf < 1 || n > buf_getsize(e.rec_rec_buf))
+	{
+		SV_RecDigestAnchor(e, "", n);
+		return FALSE;
+	}
+	if (e.rec_dg_cp < 1 || e.rec_dg_cpser != e.rec_rec_serial)
+		SV_RecCPClear(e);
+	k = floor(n / RECDG_STEP);
+	h = "";
+	while (k > 0 && h == "")
+	{
+		if (e.rec_dg_cp >= 1 && k < buf_getsize(e.rec_dg_cp))
+			h = bufstr_get(e.rec_dg_cp, k);
+		if (h == "")
+			k = k - 1;
+	}
+	if (h == "")
+		h = SV_RecDigestSeed();
+	for (i = k * RECDG_STEP; i < n; i = i + 1)
+	{
+		h = digest_hex("SHA256", h, "\n", bufstr_get(e.rec_rec_buf, i));
+		SV_RecCPSet(e, i + 1, h);
+	}
+	SV_RecDigestAnchor(e, h, n);
+	if (SV_DevOn())
+		dprint(sprintf("timer: chain restored from row %g (%g rows hashed)\n", k * RECDG_STEP, n - k * RECDG_STEP));
+	return TRUE;
 };
 int   rs_bytes;                         // the save being loaded: 0 = no stream copy
 float rs_gen, rs_ver, rs_flagofs, rs_pend;
@@ -8138,7 +8222,7 @@ string(entity e) SV_RecKeptLeaf =
 float(entity e, string path) SV_RecWritePrefix =
 {
 	local float fh, mark, readback, i, ok;
-	local string row, h, live;
+	local string row, live;
 
 	rec_prefix_ok = -1;
 	rec_prefix_digest = "";
@@ -8183,8 +8267,7 @@ float(entity e, string path) SV_RecWritePrefix =
 	// Buffered fclose cannot report a failed disk write. Check logical rows,
 	// not just existence/size; this is no byte seal or future-mutation promise.
 	ok = FALSE;
-	live = strcat(SV_RecDigestLive(e, mark));   // P1875: the running chain, or "" (rehash below)
-	h = SV_RecDigestSeed();
+	live = strcat(SV_RecDigestLive(e, mark));   // P1875: the running chain, or "" (restored below)
 	readback = buf_create_ex("string", 0);
 	if (readback >= 1)
 	{
@@ -8199,8 +8282,6 @@ float(entity e, string path) SV_RecWritePrefix =
 				row = bufstr_get(readback, i);
 				if (strcmp(row, bufstr_get(e.rec_rec_buf, i)))
 					ok = FALSE;
-				if (live == "")
-					h = digest_hex("SHA256", h, "\n", row);     // P1875: the chain is unknown: these rows
 				i = i + 1;
 			}
 		}
@@ -8209,11 +8290,11 @@ float(entity e, string path) SV_RecWritePrefix =
 	if (ok)
 	{
 		rec_prefix_ok = 1;
-		if (live == "")
+		if (live == "")             // memory == disk (above): the chain from its nearest checkpoint
 		{
-			SV_RecDigestAnchor(e, h, mark);
 			if (SV_DevOn())
-				dprint(sprintf("timer: save rehashed %g rows (no running chain)\n", mark));
+				dprint("timer: save has no running chain\n");
+			SV_RecDigestRestore(e, mark);
 		}
 		rec_prefix_digest = strcat(SV_RecDigestLive(e, mark));    // a copy: the next row frees the chain's
 	}
@@ -8638,6 +8719,7 @@ float(entity e, string path, float mark, float serial,
 				{
 					SV_RecRestore(e, mark, samples, padn, cps);
 					SV_RecGenPush(e, mark);
+					SV_RecCPCut(e, mark);       // P1875: the stream's chain stays unknown (no rows in memory)
 					SV_RecSpineAfterWarm(e, b, rs_rwsegs);   // P1752: takes the segments
 					rs_rwsegs = 0;
 					SV_RecNoncePublish(e, FALSE);   // Patch 416: same file
@@ -8904,8 +8986,8 @@ void(entity e, string why, float ticks) SV_RecParkLine =
 float(entity e, string path, float mark, float serial,
       float samples, float padn, float cps) SV_RecRewind =
 {
-	local float buf, prefix_state, digest_state, sealok;
-	local string digest, trust;
+	local float buf, prefix_state, digest_state, sealok, cp, t0;
+	local string digest, want;
 	local int sb;
 
 	prefix_state = rs_prefix_state;
@@ -8913,8 +8995,8 @@ float(entity e, string path, float mark, float serial,
 	digest_state = rs_digest_state;     // P1875: consumed here like the P969 key
 	digest = strcat(rs_digest);         // a temp copy; the zoned one goes now
 	SV_RecDigestSet("", 0);
-	trust = rs_dgtrust;
-	rs_dgtrust = "";
+	want = rs_dgwant;
+	rs_dgwant = "";
 	sb = rs_bytes;                      // Patch 375: consumed by whichever load asked
 	rs_bytes = 0;
 	if (rs_rwsegs >= 1)
@@ -8954,8 +9036,13 @@ float(entity e, string path, float mark, float serial,
 		e.rec_rec_full  = FALSE;     // room again, so the cap may be re-reported
 		e.rec_rec_leg   = e.run_t_track * 100 + FS_LegOf(e.run_t_startseg, e.run_t_stagerun) + 1;
 		e.run_t_flags   = e.run_t_flags | TF_RECORDING;
-		// P1875: these rows were the save's: its seal is the chain at the mark.
-		SV_RecDigestAnchor(e, (digest_state == 1) ? digest : "", mark);
+		// P1875: these rows were the save's: its seal is the chain at the mark; without one (a rewind
+		// save, an unconfirmed or older save) the nearest checkpoint below it is.
+		SV_RecCPCut(e, mark);
+		if (digest_state == 1)
+			SV_RecDigestAnchor(e, digest, mark);
+		else
+			SV_RecDigestRestore(e, mark);
 		SV_RecRecount(e);            // build 87
 		SV_RecNoncePublish(e, FALSE);   // Patch 416: same file, same nonce, tell it again
 		return TRUE;
@@ -8992,21 +9079,31 @@ float(entity e, string path, float mark, float serial,
 		buf_del(buf);
 		return FALSE;
 	}
-	// P1875: and a sealed one, these rows: hashed, unless this process wrote that seal for this file
-	// (a retry's restart, a Multi-Session resume here).  A malformed or repeated key refuses too.
+	// P1875: a retry's restore must find the seal this process wrote (the folder is every lobby's).
+	if (want != "")
+	if (digest_state != 1 || strcmp(want, digest))
+	{
+		dprint(sprintf("timer: %s is not the save this server wrote; not resumed\n", path));
+		buf_del(buf);
+		return FALSE;
+	}
+	// And a sealed one, these rows, hashed (keeping its checkpoints).  A malformed or repeated key refuses.
+	cp = 0;
 	if (digest_state)
 	{
 		sealok = (digest_state == 1);
 		if (sealok)
 		{
-			if (!strcmp(trust, digest))
-				dprint(sprintf("timer: %s seal held by this process; not rehashed\n", path));
-			else
-				sealok = !strcmp(SV_RecDigest(buf, mark), digest);
+			cp = buf_create_ex("string", 0);
+			t0 = gettime(1);
+			sealok = !strcmp(SV_RecDigest(buf, mark, cp), digest);
+			rs_dgsecs = rs_dgsecs + (gettime(1) - t0);
 		}
 		if (!sealok)
 		{
 			dprint(sprintf("timer: %s does not match its save's recdigest; not resumed\n", path));
+			if (cp >= 1)
+				buf_del(cp);
 			buf_del(buf);
 			return FALSE;
 		}
@@ -9027,10 +9124,18 @@ float(entity e, string path, float mark, float serial,
 
 	e.rec_rec_serial = SV_RecNextSerial();
 	SV_RecGenBegin(e);
-	// P1875: the rows just checked.  A v9/v10 line 0 can still flip at a pause: rehash those at a save.
-	if (digest_state == 1)
-	if (bufstr_get(buf, 0) != "FTESURF-REC 9" && bufstr_get(buf, 0) != "FTESURF-REC 10")
-		SV_RecDigestAnchor(e, digest, mark);
+	// P1875: the rows just checked, and their checkpoints.  A v9/v10 line 0 can still flip at a pause.
+	SV_RecCPClear(e);
+	if (cp >= 1)
+	{
+		if (bufstr_get(buf, 0) != "FTESURF-REC 9" && bufstr_get(buf, 0) != "FTESURF-REC 10")
+		{
+			SV_RecDigestAnchor(e, digest, mark);
+			e.rec_dg_cp = cp;
+		}
+		else
+			buf_del(cp);
+	}
 
 	/*
 	  WHICH LEG this buffer is now for, so the client names its sidecar after the

@@ -43,7 +43,6 @@ float ms_maint_root, ms_maint_open, ms_maint_handle, ms_maint_index;
 .float  rec_ms_ver;              // actual copied header; v11 must not become v10
 .string rec_ms_dg, rec_ms_dgwant;   // P1875: the copy's running chain; the slot's `recdigest`
 .float  rec_ms_dgst;                // P1875: as rs_digest_state, for the copy
-.float  rec_ms_dgheld;              // P1875: this process parked that seal (SV_RecSealHeld): no rehash
 entity  rec_ms_owner;   // one copy per lobby: the first fgets reads the whole file
 
 // ms.txt, read by SV_MsReadMeta and consumed in the same call.
@@ -499,12 +498,10 @@ void(entity e, string dg, float n) SV_MsDigestKeep =
 		strunzone(e.rec_ms_dgwant);
 	e.rec_ms_dg = e.rec_ms_dgwant = "";
 	e.rec_ms_dgst = n ? 2 : 0;
-	e.rec_ms_dgheld = FALSE;
 	if (n == 1 && SV_RecIsHex(dg, 64))
 	{
 		e.rec_ms_dgst = 1;
 		e.rec_ms_dgwant = strzone(dg);
-		e.rec_ms_dgheld = !strcmp(SV_RecSealPeek(SV_MsPath(e, "run.rec")), dg);
 	}
 };
 
@@ -583,7 +580,6 @@ void(entity e, string why) SV_MsPark =
 	if (strcmp(mode, "buffer") && strcmp(mode, "stream"))
 		dg = "";
 	SV_MsWriteMeta(e, ticks, why, mode, bytes, dg);
-	SV_RecSealHeld(SV_MsPath(e, "run.rec"), dg);
 
 	// The recording is in the slot now: nothing for the idle below to keep or drop.
 	if (e.rec_rec_buf >= 1)
@@ -945,7 +941,7 @@ void(entity e) SV_MsCopyStep =
 			SV_MsCopyFail(e);
 			return;
 		}
-		if (e.rec_ms_dgst && !e.rec_ms_dgheld)
+		if (e.rec_ms_dgst)
 			h = digest_hex("SHA256", h, "\n", l);     // P1875: the slot's row, before the header rewrite
 		// A paused v9 stream becomes v10; v11 keeps its input/clock contract.
 		if (e.rec_ms_left == e.rec_ms_total)
@@ -968,7 +964,7 @@ void(entity e) SV_MsCopyStep =
 		e.run_ms_pct = pct;
 		SV_MsKeySet(e, sprintf("R %d", pct));
 	}
-	if (e.rec_ms_dgst && !e.rec_ms_dgheld)
+	if (e.rec_ms_dgst)
 	{
 		l = e.rec_ms_dg;            // h may still be this string: zone the new one first
 		e.rec_ms_dg = strzone(h);
@@ -977,14 +973,12 @@ void(entity e) SV_MsCopyStep =
 	}
 	if (e.rec_ms_left > 0)
 		return;
-	// P1875: a sealed slot ends at its count and reproduces its chain (or this process parked that seal).
+	// P1875: a sealed slot ends at its count and reproduces its chain (hashed here: every lobby shares the folder).
 	if (e.rec_ms_dgst)
 	{
 		i = (e.rec_ms_dgst == 1 && fgets(e.rec_ms_src) == "");
-		if (i && !e.rec_ms_dgheld)
+		if (i)
 			i = !strcmp(e.rec_ms_dg, e.rec_ms_dgwant);
-		if (i && e.rec_ms_dgheld)
-			dprint(sprintf("resume: %s seal held by this process; not rehashed\n", SV_MsPath(e, "run.rec")));
 		if (!i)
 		{
 			dprint(sprintf("resume: %s does not match its recdigest; continuing unrecorded\n", SV_MsPath(e, "run.rec")));
@@ -1073,7 +1067,6 @@ void(entity e) SV_MsRecAttach =
 		SV_RecGenBegin(e);              // new local attachment, actual copied schema
 		// P1875: the copy proved the slot's rows (a v9 line 0 was rewritten above: rehash at a save).
 		SV_RecDigestAnchor(e, (e.rec_ms_dgst == 1 && e.rec_ms_ver >= 11) ? e.rec_ms_dgwant : "", ms_lines);
-		SV_RecSealHeld(SV_MsPath(e, "run.rec"), "");
 		e.rec_rec_ver = e.rec_ms_ver;
 		e.rec_rec_samplet = -1;        // prefix history: wait a tick after restored clock
 		e.rec_rec_inmt = -1;            // no `in` row read back: a cold load before one writes no pause
@@ -1088,11 +1081,8 @@ void(entity e) SV_MsRecAttach =
 		sl_root = SV_MsRoot(e);
 		// P969: Multi-Session has its own metadata; no plain-save confirmation claim.
 		rs_prefix_state = 0;
-		SV_RecDigestSet(ms_digest, ms_digestn);     // P1875: ms.txt's seal, when the slot has one
-		rs_dgtrust = SV_RecSealPeek(SV_MsPath(e, "run.rec"));
-		SV_RecSealHeld(SV_MsPath(e, "run.rec"), "");
+		SV_RecDigestSet(ms_digest, ms_digestn);     // P1875: ms.txt's seal, when the slot has one (hashed)
 		ok = SV_RecRewind(e, SL_RecPath(0), ms_lines, -1, ms_n, ms_padn, ms_cp);
-		rs_dgtrust = "";
 		sl_root = oldroot;
 		if (!ok)
 		{
