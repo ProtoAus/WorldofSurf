@@ -92,6 +92,12 @@ float  ss_def_n, ss_rule_n;
 // The map's env_soundscape entities, from the entity lump.
 strbuf ss_ent_name, ss_ent_org, ss_ent_rad;
 float  ss_ent_n;
+// P1905: the rows' radius and origin parsed once per build (Snds_Pick; Snds_Free clears the count).
+float  *ss_pk_rad;
+float  *ss_pk_d;
+vector *ss_pk_org;
+float  ss_pk_n;
+float  ss_pk_live;             // rows whose soundscape resolves (Snds_DefIndex): with none, every pick is a no-op
 
 float  ss_built;		// the buffers exist (handle 0 is VALID -- see below)
 float  ss_active;		// index into ss_def_*, or -1
@@ -117,6 +123,7 @@ void() Snds_Free =
 	buf_del(ss_ent_name);	buf_del(ss_ent_org);	buf_del(ss_ent_rad);
 	ss_built = FALSE;
 	ss_def_n = ss_rule_n = ss_ent_n = 0;
+	ss_pk_n = 0;                    // P1905: parse the next build's rows again
 };
 
 void() Snds_Alloc =
@@ -828,37 +835,67 @@ void() Snds_LoadScripts =
 */
 float ss_traces;			// last evaluation's trace count, for the report
 
+// P1905: candidates tried nearest first, rows parsed once: the walk in file order parsed two strings a row and traced
+// until the nearest visible was settled -- the same answer (nearest in range with line of sight, the lowest row on a tie).
 float(vector eye) Snds_Pick =
 {
-	local float i, best, bestd, rad, range;
-	local vector org;
-
-	best = -1;
-	bestd = 0;
+	local float i, best, bestd, rad, range, left;
+	if (!ss_pk_rad)
+	{
+		ss_pk_rad = memalloc(sizeof(float) * SS_MAXENT);
+		ss_pk_d = memalloc(sizeof(float) * SS_MAXENT);
+		ss_pk_org = memalloc(sizeof(vector) * SS_MAXENT);
+	}
+	if (ss_pk_n != ss_ent_n)
+	{
+		ss_pk_live = 0;
+		for (i = 0; i < ss_ent_n; i = i + 1)
+		{
+			ss_pk_rad[i] = stof(bufstr_get(ss_ent_rad, i));
+			ss_pk_org[i] = stov(bufstr_get(ss_ent_org, i));
+			if (Snds_DefIndex(bufstr_get(ss_ent_name, i)) >= 0)
+				ss_pk_live = ss_pk_live + 1;
+		}
+		ss_pk_n = ss_ent_n;
+	}
 	ss_traces = 0;
-
+	// Snds_Frame starts only a row whose name resolves, so with none every answer leaves the active one alone:
+	// bhop_canals' 93 rows name soundscapes no opened script defines, and it traced all of them 4 times a second.
+	if (!ss_pk_live)
+		return -1;
+	left = 0;
 	for (i = 0; i < ss_ent_n; i = i + 1)
 	{
-		rad = stof(bufstr_get(ss_ent_rad, i));
-		org = stov(bufstr_get(ss_ent_org, i));
-		range = vlen(eye - org);
-
+		rad = ss_pk_rad[i];
+		range = vlen(eye - ss_pk_org[i]);
+		ss_pk_d[i] = -1;
 		// -1 is an EXACT compare, exactly as Source has it: -2 would not work
 		// there either (soundscape.cpp:271).
-		if (!(rad > range || rad == -1))
-			continue;
-		if (best >= 0 && range >= bestd)
-			continue;		// cannot win -- do not spend a trace on it
-
-		traceline(org, eye, MOVE_NOMONSTERS, world);
-		ss_traces = ss_traces + 1;
-		if (trace_fraction < 1 || trace_startsolid)
-			continue;
-
-		best = i;
-		bestd = range;
+		if (rad > range || rad == -1)
+		{
+			ss_pk_d[i] = range;
+			left = left + 1;
+		}
 	}
-	return best;
+	while (left > 0)
+	{
+		best = -1;
+		bestd = 0;
+		for (i = 0; i < ss_ent_n; i = i + 1)
+			if (ss_pk_d[i] >= 0)
+			if (best < 0 || ss_pk_d[i] < bestd)
+			{
+				best = i;
+				bestd = ss_pk_d[i];
+			}
+		ss_pk_d[best] = -1;
+		left = left - 1;
+		traceline(ss_pk_org[best], eye, MOVE_NOMONSTERS, world);
+		ss_traces = ss_traces + 1;
+		if (trace_fraction >= 1 && !trace_startsolid)
+			return best;
+	}
+	return -1;
 };
 
 /*

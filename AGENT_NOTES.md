@@ -5105,6 +5105,9 @@ renderer; source and build in `src/viewer/` (its README). The bundle
 - An undefined macro used before its #define (TR_LEAD from cl_trail.qc, compiled after
   cl_board.qc) made fteqcc segfault with no output; build.ps1 only says "fteqcc failed".
   Bisect by file against the last good commit.
+- P1905: `float *a, *b;` (two pointers in one declaration, cl_soundscape.qc) compiled that file and
+  made fteqcc segfault (rc 139, no message) while compiling cl_trail.qc, 80 files later. Declare
+  one pointer per line.
 - Rig: surf_dune's run lasts about a second after `cmd zone_goto 0` and a walk (its fail lands in
   START, which re-arms), so open the rewind about 0.8 s in; cl_maxfps 1000 for a deep trim.
   `rewind status` prints the live sidecar's backward steps. tools/p808rewind.py; `--lobby` gives the

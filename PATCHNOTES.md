@@ -21,6 +21,10 @@
 
 ## next
 
+### P1905 Smoother bhop_canals
+- bhop_canals no longer hitches slightly four times a second: the game stopped looking for ambient soundscapes the map names but never defines.
+- Maps with water or linked portals do a little less work every frame.
+
 ### P1904 GoldSrc maps in public lobbies
 - Start an available GoldSrc map from the online map picker to join a lobby or start it on an empty one. GoldSrc lobby play is untimed for now.
 
