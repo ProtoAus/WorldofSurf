@@ -21,7 +21,9 @@ genkit/advance.py works as usual for the next kit.
 - LIVE now: P1868 (receipts.ticks filled by the sweep; top-10/NOEV attach a receipt only to its own finish), P1862
   (viewmodel hands 32-63), plus the step-6 readers (P1867, P1865 readers, P1869) live since 13:48.
 - 15f: verdicts exported to gen1859-20261128-62/receipts-before-reread-20261128T170054Z.tsv (2,967 rows);
-  --reread-receipts marked 2,967 at 17:03Z; passes running (expect the 6 P1867 FAULTs -> VALID, rows gain ticks).
+  --reread-receipts marked 2,967 at 17:03Z; DONE 17:29Z (stale 0): exactly the 6 P1867 FAULTs -> VALID, no other
+  verdict/angles/journal moved, every row (2,968) has its ticks; Top 10 shows exactly 3 'other finish' rows (bhop_g3
+  2767, ahop_coast 17130, ahop_coast 16704), as the shadow predicted.
 
 ## 28 Nov 2026 14:25Z: gen1859 HELD; 7-min lobby outage; surfd back 14:32Z on its FALLBACK 80fe56e1 (worldofsurf-62)
 run_window 14:24:15Z: current gen1858 closed and drained, fallback 80fe56e1 qualified CLOSED (pid 3814905, 14:25:03Z), then
