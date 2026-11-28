@@ -1,5 +1,12 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026 18:56Z: lobby csprogs = + P1900 (one button style) LIVE (worldofsurf-4f)
+All 12 lobbies: csprogs e629ad35 over 078143a0; qwprogs 9ab42595 unchanged (P1900 is client/menu only). Built as before
+(v0.1.73 + the src of d1c253de, 4ceaf4de, fc55c646 with 0.1.73's fteqcc): main's P1865 writer, P1874, P1893, P1899 are NOT
+live. Backups *.pre1900-20261128T185500Z; data tar /srv/nvme/agent-work/uikit-20261129-4f/data-pre1900-20261128T185500Z.tar;
+codes.txt 195. Restarted 18:56:07-27Z (one player had left by then); every server<N>.log spawned clean.
+Script FTESurf-worktrees/uikit-20261129-4f/tools/deploy1900.sh. Next lobby build: include fc55c646 (worldofsurf-62's P1874/P1875 will).
+
 ## 28 Nov 2026: P1904 GoldSrc lobby joins, pending activation
 
 `surfd/surfd.py` only, no schema change. Carry it into the next guarded successor
