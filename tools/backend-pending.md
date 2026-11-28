@@ -1,5 +1,31 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026: P1909 lobby map editor — source merged, activation pending
+
+Game source `d56f7d5cbae79986fb010e7b3bf6d01e7f954290`, staged as a clean detached checkout in
+`/srv/nvme/ftesurf-ops/mapupd-src-p1909`. 51 mapupd tests passed on Linux and the NanoPi; all three QC
+programs built without warnings; the isolated Source lobby consumed first publish, replacement and removal
+without a map restart. `surf_hallow` exists in the mounted Momentum library; no changes were submitted to it.
+
+Public `/mapup/api/health` still serves `a0cf69682ea08fd2b9bdab3adc4f8468f8e734fb`. Installing the root-owned
+installer failed with `sudo: a password is required`; no service, nginx or lobby QC was changed. From the NanoPi,
+with an authorized root session, follow [the mapupd upgrade procedure](mapupd.md), using this exact detached source:
+
+```sh
+src=/srv/nvme/ftesurf-ops/mapupd-src-p1909
+rev=d56f7d5cbae79986fb010e7b3bf6d01e7f954290
+prev=a0cf69682ea08fd2b9bdab3adc4f8468f8e734fb
+install -m 700 "$src/tools/install_mapupd.py" /root/install_mapupd-p1909.py
+python3 -I /root/install_mapupd-p1909.py --source "$src" --commit "$rev" --upgrade-from "$prev"
+# If the above dry run passes and the live predecessor still matches:
+python3 -I /root/install_mapupd-p1909.py --source "$src" --commit "$rev" --upgrade-from "$prev" --apply
+```
+
+After readback of health's source and `POST /mapup/api/edit-info` for `surf_hallow`, deploy the lobby pair through
+preserved rollout (not main's wholesale server QC): local `8e95cbb8` is P1909 only on the 19:57Z P1908 set
+`5e340e2b`. Recheck the actual fleet predecessor before rollout. In-game F8 requires the updated client menu;
+exercise the signed publish with a test map or the owner before changing real map values. No native engine update.
+
 ## 28 Nov 2026 19:57Z: lobby csprogs = + P1908 (Maps switches, ink-centred kit labels) LIVE (worldofsurf-4f)
 All 12 lobbies: csprogs cd1ae20d over b14b5f87; qwprogs 638934dd unchanged (P1908 is client/menu only). Built from
 deploy/p1906-lobby (6fc82e4e, rebuilt the live pair exactly) + the src of 88b712fb applied with `git apply --3way` (m_goldsrc.qc
