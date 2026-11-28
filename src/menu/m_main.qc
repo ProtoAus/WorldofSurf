@@ -7921,67 +7921,94 @@ float() ui_mode_switch_w =
 
 float(vector pos) ui_mode_switch =
 {
-	local float bhop, w, surfw;
-	local vector track, glyph;
+	local float bhop, w, surfw, tw, hot;
 	bhop = (ms_modes == 2);
 	w = ui_mode_switch_w();
-	glyph = sui_native_text_size(UI_MAP_FILTER_FONT);
-	surfw = stringwidth("Surf", TRUE, glyph);
+	surfw = ui_filter_chip_w("Surf");
+	tw = UK_ToggleTrackW(UI_MAP_FILTER_H);
 	sui_action_element(pos, [w, UI_MAP_FILTER_H], "cs_mode_toggle", sui_noop);
-	sui_native_text(pos + [8, (UI_MAP_FILTER_H - glyph_y) * 0.5], "Surf",
-		UI_MAP_FILTER_FONT, bhop ? COL_DIM : COL_ACCENT, 1);
-	track = pos + [8 + surfw + 10, (UI_MAP_FILTER_H - 22) * 0.5];
-	sui_roundbox(track, '46 22 0', 11, COL_ROW_SEL, 1);
-	sui_roundbox(track + [bhop ? 27 : 3, 3], '16 16 0', 8, COL_ACCENT, 1);
-	sui_native_text([track_x + 56, pos_y + (UI_MAP_FILTER_H - glyph_y) * 0.5],
-		"Bhop", UI_MAP_FILTER_FONT, bhop ? COL_ACCENT : COL_DIM, 1);
+	hot = sui_is_hovered("cs_mode_toggle");
+	// P1908: the kit's outlined track; both sides are a choice, so the knob is always lit.
+	UK_Label(pos, [surfw, UI_MAP_FILTER_H], "Surf", UI_MAP_FILTER_FONT, bhop ? (hot ? COL_TEXT : COL_DIM) : COL_ACCENT, 1);
+	UK_ToggleTrack(pos + [surfw, 0], UI_MAP_FILTER_H, bhop, hot, TRUE, 1);
+	UK_Label(pos + [surfw + tw, 0], [w - surfw - tw, UI_MAP_FILTER_H], "Bhop", UI_MAP_FILTER_FONT,
+	         bhop ? COL_ACCENT : (hot ? COL_TEXT : COL_DIM), 1);
 	sui_tooltip_for("cs_mode_toggle", "Switch between Surf and Bhop maps.", 2);
 	if (sui_is_released("cs_mode_toggle")) ui_modes_set(ui_modes_click(ms_modes, 0));
 	return w + 4;
 };
 
 // P1583: under Bhop, chips adding the bhop family's other categories (a player: "coast in all bhop related modes").
-string(float k) ui_also_label = { return k ? "+ kz/climb" : "+ ahop"; };
-float() ui_also_w = { return ui_filter_chip_w(ui_also_label(0)) + ui_filter_chip_w(ui_also_label(1)) + 8; };
+// P1908: on/off, so the kit's toggles; under Surf (`live` 0) drawn dim in the same room so later groups keep
+// their place (P1677).
+string(float k) ui_also_label = { return k ? "kz/climb" : "ahop"; };
+float() ui_also_w = { return UK_ToggleW(ui_also_label(0), UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12
+                           + UK_ToggleW(ui_also_label(1), UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12; };
 
-// P1677: `live` 0 (Surf) draws them inert in the same room, so the groups after them do not shift.
 float(vector pos, float live) ui_also_chips =
 {
-	local float k, x, bit, w;
+	local float k, x, bit;
 	local string id;
-	local vector glyph;
 	x = 0;
 	for (k = 0; k < 2; k = k + 1)
 	{
-		if (!live)
-		{
-			w = ui_filter_chip_w(ui_also_label(k));
-			glyph = sui_native_text_size(UI_MAP_FILTER_FONT);
-			sui_roundbox(pos + [x, 0], [w, UI_MAP_FILTER_H], 8, COL_ROW, 0.4);
-			sui_native_text(pos + [x + 8, (UI_MAP_FILTER_H - glyph_y) * 0.5], ui_also_label(k), UI_MAP_FILTER_FONT, COL_DIM, 0.45);
-			x = x + w + 4;
-			continue;
-		}
 		id = k ? "cs_also_climb" : "cs_also_ahop";
 		bit = ui_cat_bit(k ? GC_CLIMB : GC_AHOP);
-		x = x + ui_filter_chip(pos + [x, 0], id, ui_also_label(k), (ms_also & bit) != 0) + 4;
-		sui_tooltip_for(id, k ? "Also list climb and KZ maps under Bhop." : "Also list ahop maps (Half-Life 2 movement) under Bhop.", 2);
-		if (sui_is_released(id))
+		if (UK_Toggle(id, pos + [x, 0], UI_MAP_FILTER_H, ui_also_label(k), UI_MAP_FILTER_FONT, live && (ms_also & bit) != 0, live))
 		{
 			if (ms_also & bit)
 				ui_also_set(ms_also - bit);
 			else
 				ui_also_set(ms_also | bit);
 		}
+		if (live)
+			sui_tooltip_for(id, k ? "Also list climb and KZ maps under Bhop." : "Also list ahop maps (Half-Life 2 movement) under Bhop.", 2);
+		x = x + UK_ToggleW(ui_also_label(k), UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12;
 	}
 	return x;
 };
 
+// P1908 (Lex): either/or groups are switches -- Tier and Sort the board's Online / Local segments, Library its
+// WOS / Momentum / CS:S stops -- and Extra's two are toggles. Ids stay cs_tier<N>, cs_srcf<N>, cs_sort<N>.
+string(float group, float n) ui_filter_labels =
+{
+	local float f;
+	local string s;
+	s = "";
+	for (f = 0; f < n; f = f + 1)
+		s = strcat(s, f ? "|" : "", ui_filter_label(group, f));
+	return s;
+};
+
+#define UI_MAP_STOP_FONT 16
+#define UI_MAP_TIER_PAD 22                  // a lit digit reads as a pill, not a square
+float(float n) ui_srcf_stepw =
+{
+	local float f, w, px;
+	px = Font_Px(UI_MAP_STOP_FONT);
+	w = 0;
+	for (f = 0; f < n; f = f + 1)
+		w = max(w, stringwidth(ui_srcf_label(f), TRUE, [px, px]));
+	return ceil(w) + 18;
+};
+
+void(float group, float f, float n) ui_filter_tip =
+{
+	local string id;
+	id = ui_filter_id(group, f);
+	if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
+	if (group == 2 && f == 3) sui_tooltip_for(id, "Half-Life 1, Adrenaline Gamer and CS 1.6 bhop and kz maps, on a list of their own: no tiers, zones or pictures yet.", 2);
+	else if (group == 2 && f == 0 && n > SRCF_NCHIPS) sui_tooltip_for(id, "Momentum Mod's and CS:S maps together. GoldSrc maps are listed only under goldsrc.", 2);
+	else if (group == 2) sui_tooltip_for(id, "Momentum Mod's maps, or CS:S maps: by catalogue, not by folder.", 2);
+	if (group == 3) sui_tooltip_for(id, f ? "Only your favourite maps: the star on a map's picture adds it." : "Also show maps without zones or a picture. Search always finds them.", 2);
+	if (group == 4) sui_tooltip_for(id, "Your clean main finishes in WOS, tier order within each. Needs a linked account online; while unknown the list stays in tier order.", 2);
+};
+
 float(float width, float y) ui_map_filters =
 {
-	local float group, f, n, x, gw, cw, on, bit, next, also, gsl;
+	local float group, f, n, x, gw, on, got, also, gsl;
 	local vector glyph;
-	local string heading, label, id, note;
+	local string heading, labels, note;
 	x = 16;
 	note = MCard_DoneNote();
 	if (!ms_compsort && strcmp(note, MCD_LOADING)) note = "";   // P1228: loading shows whatever the sort
@@ -7992,8 +8019,11 @@ float(float width, float y) ui_map_filters =
 		ui_filter_font(ui_font_display);
 		gw = stringwidth(heading, TRUE, sui_native_text_size(UI_MAP_FILTER_HEADING)) + 12;
 		ui_filter_font(ui_font_ui);
-		for (f = 0; f < n; f = f + 1)
-			gw = gw + ui_filter_chip_w(ui_filter_label(group, f)) + 4;
+		labels = ui_filter_labels(group, n);
+		if (group == 0 || group == 4) gw = gw + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, group ? 16 : UI_MAP_TIER_PAD) + 4;
+		if (group == 2) gw = gw + ui_srcf_stepw(n) * n + 4;
+		if (group == 3) gw = gw + UK_ToggleW("show all", UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12
+		                        + UK_ToggleW("favourites", UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 4;
 		// P1583 review: the switch can flip while it draws; the chips follow the state this group was measured in.
 		also = (ms_modes == 2);
 		// P1658: under the GoldSrc library the Mode group is its own kinds (all, bhop, kz,
@@ -8013,34 +8043,42 @@ float(float width, float y) ui_map_filters =
 		if (group == 1 && gsl) x = x + Mgs_KindChips([x, y]);
 		if (group == 1 && !gsl) x = x + ui_mode_switch([x, y]);
 		if (group == 1 && !gsl) x = x + ui_also_chips([x, y], also);
-		for (f = 0; f < n; f = f + 1)
+		if (group == 0)
 		{
-			label = ui_filter_label(group, f);
-			id = ui_filter_id(group, f);
-			bit = group == 1 ? ui_cat_bit(ui_mode_id(f)) : (group == 2 ? ui_srcf_bit(f) : 0);
-			on = group == 0 ? (ms_tier == f) : (group == 1 ? (f == 0 ? ms_modes == FS_MODES_ALL : (ms_modes & bit) != 0) : (group == 2 ? ms_srcf == bit : (group == 3 ? (f ? ms_favonly : ms_showall) : ms_compsort == f)));
-			cw = ui_filter_chip_w(label);
-			if (x + cw > width + 16) { x = 16; y = y + UI_MAP_FILTER_PITCH; }
-			x = x + ui_filter_chip([x, y], id, label, on) + 4;
-			if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
-			if (group == 1) sui_tooltip_for(id, f ? "Show/hide this gametype." : "Every gametype; again for none, to pick one alone.", 2);
-			if (group == 2 && f == 3) sui_tooltip_for(id, "Half-Life 1, Adrenaline Gamer and CS 1.6 bhop and kz maps, on a list of their own: no tiers, zones or pictures yet.", 2);
-			else if (group == 2 && f == 0 && n > SRCF_NCHIPS) sui_tooltip_for(id, "Momentum Mod's and CS:S maps together. GoldSrc maps are listed only under goldsrc.", 2);
-			else if (group == 2) sui_tooltip_for(id, "Momentum Mod's maps, or CS:S maps: by catalogue, not by folder.", 2);
-			if (group == 3) sui_tooltip_for(id, f ? "Only your favourite maps: the star on a map's picture adds it." : "Also show maps without zones or a picture. Search always finds them.", 2);
-			if (group == 4) sui_tooltip_for(id, "Your clean main finishes in WOS, tier order within each. Needs a linked account online; while unknown the list stays in tier order.", 2);
-			if (!sui_is_released(id)) continue;
-			if (group == 0) ms_tier = f;
-			else if (group == 1) { next = ui_modes_click(ms_modes, f); if (next != ms_modes) ui_modes_set(next); }
-			else if (group == 2)
-			{
-				ms_srcf = bit;
-				if (bit == SRC_BIT_GS) ms_tier = 0;     // P1658: no GoldSrc map has a tier
-			}
-			else if (group == 3 && f) ms_favonly = !ms_favonly;
-			else if (group == 3) ui_showall_set(!ms_showall);
-			else ui_compsort_set(f);
+			got = UK_Segs("cs_tier", [x, y], UI_MAP_FILTER_H, labels, n, ms_tier, UI_MAP_FILTER_FONT, UI_MAP_TIER_PAD);
+			if (got >= 0) ms_tier = got;
+			x = x + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, UI_MAP_TIER_PAD) + 4;
 		}
+		if (group == 2)
+		{
+			on = -1;
+			for (f = 0; f < n; f = f + 1)
+				if (ms_srcf == ui_srcf_bit(f)) on = f;
+			got = UK_Stops("cs_srcf", [x, y], [ui_srcf_stepw(n) * n, UI_MAP_FILTER_H], labels, n, on, UI_MAP_STOP_FONT);
+			if (got >= 0)
+			{
+				ms_srcf = ui_srcf_bit(got);
+				if (ms_srcf == SRC_BIT_GS) ms_tier = 0;     // P1658: no GoldSrc map has a tier
+			}
+			x = x + ui_srcf_stepw(n) * n + 4;
+		}
+		if (group == 3)
+		{
+			if (UK_Toggle("cs_showall", [x, y], UI_MAP_FILTER_H, "show all", UI_MAP_FILTER_FONT, ms_showall, TRUE))
+				ui_showall_set(!ms_showall);
+			x = x + UK_ToggleW("show all", UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12;
+			if (UK_Toggle("cs_favonly", [x, y], UI_MAP_FILTER_H, "favourites", UI_MAP_FILTER_FONT, ms_favonly, TRUE))
+				ms_favonly = !ms_favonly;
+			x = x + UK_ToggleW("favourites", UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 4;
+		}
+		if (group == 4)
+		{
+			got = UK_Segs("cs_sort", [x, y], UI_MAP_FILTER_H, labels, n, ms_compsort, UI_MAP_FILTER_FONT, 16);
+			if (got >= 0) ui_compsort_set(got);
+			x = x + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, 16) + 4;
+		}
+		for (f = 0; f < n; f = f + 1)
+			ui_filter_tip(group, f, n);
 		if (group == 4 && note != "")
 		{
 			glyph = sui_native_text_size(UI_MAP_FILTER_FONT);
@@ -9598,6 +9636,13 @@ float(string cmd) m_consolecommand =
 	if (argv(0) == "ui_settings")      // P1453: the Settings screen, for arms; P1638: [section|probe]
 	{
 		MSet_Command(argv(1));
+		return TRUE;
+	}
+
+	if (argv(0) == "ui_maps")          // P1908: the Maps screen through the top bar's door, for arms
+	{
+		menu_screen = SCREEN_CREATE;
+		ui_create_open();
 		return TRUE;
 	}
 

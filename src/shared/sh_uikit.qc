@@ -145,16 +145,41 @@ vector(float style) UK_StyleTint =
 };
 
 // A control's label, centred: across, and down by the capitals (FONT_CAPDROP), on whole pixels; cut to fit.
+// P1908: a label centres the ink it has. Capitals or figures centre the capitals; an all-lowercase label
+// ("pick a map") its x-height, which, centred by capitals, sat 2.5 px low on the Maps pills (measured at
+// 1080p: caps +1.0, x-height +2.5 on 32 px pills in the menu's 16 px face; the HUD's caps sat on centre).
+#ifdef MENU
+#define UK_CAPDROP (FONT_CAPDROP - 0.06)
+#else
+#define UK_CAPDROP FONT_CAPDROP
+#endif
+#define UK_XRAISE 0.09
+
+float(string s) UK_HasCaps =
+{
+	local float i, n, c;
+	n = strlen(s);
+	for (i = 0; i < n; i = i + 1)
+	{
+		c = str2chr(s, i);
+		if ((c >= 65 && c <= 90) || (c >= 48 && c <= 57))
+			return TRUE;
+	}
+	return FALSE;
+};
+
 void(vector pos, vector sz, string label, float tsz, vector col, float a) UK_Label =
 {
 	local vector v;
+	local float drop;
 	tsz = Font_Px(tsz);
 	v = [tsz, tsz];
 	if (stringwidth(label, TRUE, v) > sz_x)
 	if (strlen(label) > 2)                  // a "+" or "X" is drawn whole, not cut to ".."
 		label = UK_Fit(label, sz_x, tsz);
+	drop = UK_HasCaps(label) ? UK_CAPDROP : UK_CAPDROP - UK_XRAISE;
 	sui_text([floor(pos_x + (sz_x - stringwidth(label, TRUE, v)) * 0.5 + 0.5),
-	          floor(pos_y + (sz_y - tsz) * 0.5 + tsz * FONT_CAPDROP + 0.5)], v, label, col, a, 0);
+	          floor(pos_y + (sz_y - tsz) * 0.5 + tsz * drop + 0.5)], v, label, col, a, 0);
 };
 
 // The plain pill's look alone, for a control that keeps its own hit handling (hud_edit's chips).
@@ -296,6 +321,121 @@ float(string id, vector pos, vector sz, string a, string b, string c, float on, 
 		         (i == on) ? SUI_THEME_ACCENT : (sui_is_hovered(sid) ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
 		if (sui_is_released(sid))
 			got = i;
+	}
+	return got;
+};
+
+// The i-th of "a|b|c".
+string(string s, float i) UK_Part =
+{
+	local float at;
+	for (; i > 0; i = i - 1)
+	{
+		at = strstrofs(s, "|", 0);
+		if (at < 0) return "";
+		s = substring(s, at + 1, -1);
+	}
+	at = strstrofs(s, "|", 0);
+	return (at < 0) ? s : substring(s, 0, at);
+};
+
+// P1908 (Lex likes the board's WOS / Momentum / CS:S): `n` stops of "a|b|c" on a thin track, each label under
+// its dot, the knob on `on` (-1: none). A press or a drag picks; the stops' ids are id0, id1, ...
+// -> the stop picked when it is not `on`, or -1.
+float(string id, vector pos, vector sz, string labels, float n, float on, float tsz) UK_Stops =
+{
+	local float i, sp, r, yt, kx, got, hot, lh;
+	local string sid;
+
+	sp = sz_x / n;
+	r = max(3, floor(sz_y * 0.16));
+	yt = pos_y + r + 2;
+	lh = sz_y - (r * 2 + 2);
+	got = -1;
+	for (i = 0; i < n; i = i + 1)
+	{
+		sid = sprintf("%s%g", id, i);
+		sui_action_element([pos_x + sp * i, pos_y], [sp, sz_y], sid, sui_noop);
+		if (sui_is_clicked(sid) || sui_is_held(sid))
+		{
+			kx = bound(0, floor((_cursor_position_x - pos_x) / sp), n - 1);
+			if (kx != on) got = kx;
+		}
+	}
+	if (got >= 0) on = got;
+	UK_Fill([pos_x + sp * 0.5, yt - 2], [sp * (n - 1), 4], 2, SUI_THEME_WELL, 1);
+	for (i = 0; i < n; i = i + 1)
+	{
+		sid = sprintf("%s%g", id, i);
+		hot = sui_is_hovered(sid);
+		kx = floor(pos_x + sp * (i + 0.5));
+		UK_Fill([kx - 2, yt - 2], '4 4 0', 2, SUI_THEME_EDGE_HI, 1);
+		if (i == on) UK_Fill([kx - r, yt - r], [r * 2, r * 2], r, SUI_THEME_ACCENT, 1);
+		UK_Label([pos_x + sp * i, pos_y + sz_y - lh], [sp, lh], UK_Part(labels, i), tsz,
+		         (i == on) ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
+	}
+	return got;
+};
+
+// An on/off switch: `label`, then an outlined track whose knob sits right, lit, when on.
+float(float h) UK_ToggleTrackW = { return floor(h * 1.375); };
+float(string label, float tsz, float h) UK_ToggleW =
+{
+	tsz = Font_Px(tsz);
+	return ceil(stringwidth(label, TRUE, [tsz, tsz])) + 8 + UK_ToggleTrackW(h);
+};
+
+// The track alone, `on` 0..1 for the knob's place (a sliding knob passes a fraction).
+void(vector pos, float h, float on, float hot, float lit, float a) UK_ToggleTrack =
+{
+	local float tw, th, k;
+	tw = UK_ToggleTrackW(h);
+	th = floor(h * 0.6875);
+	k = th - 6;
+	pos_y = pos_y + floor((h - th) * 0.5);
+	UK_Box(pos, [tw, th], th * 0.5, SUI_THEME_WELL, lit ? SUI_THEME_ACCENT : (hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE), a);
+	UK_Fill(pos + [3 + on * (tw - k - 6), 3], [k, k], k * 0.5, lit ? SUI_THEME_ACCENT : SUI_THEME_DIM, a);
+};
+
+// `live` FALSE draws it dim and takes no click. -> released over it.
+float(string id, vector pos, float h, string label, float tsz, float on, float live) UK_Toggle =
+{
+	local float w, lw, hot, a;
+	w = UK_ToggleW(label, tsz, h);
+	lw = w - UK_ToggleTrackW(h);
+	if (live) sui_action_element(pos, [w, h], id, sui_noop);
+	hot = live && sui_is_hovered(id);
+	a = live ? 1 : 0.45;
+	UK_Label(pos, [lw - 8, h], label, tsz, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), a);
+	UK_ToggleTrack(pos + [lw, 0], h, on ? 1 : 0, hot, on, a);
+	return live && sui_is_released(id);
+};
+
+// A segmented control: `n` of "a|b|c" on one well, each its label's width + `pad` (UK_SegsW: the whole width);
+// the segments' ids are id0, id1, ... -> the segment released, or -1.
+float(string labels, float n, float tsz, float pad) UK_SegsW =
+{
+	local float i, w;
+	tsz = Font_Px(tsz);
+	w = 0;
+	for (i = 0; i < n; i = i + 1)
+		w = w + ceil(stringwidth(UK_Part(labels, i), TRUE, [tsz, tsz])) + pad;
+	return w;
+};
+
+float(string id, vector pos, float h, string labels, float n, float on, float tsz, float pad) UK_Segs =
+{
+	local float i, x, w, got;
+	local string s;
+	UK_SegWell(pos, [UK_SegsW(labels, n, tsz, pad), h]);
+	x = 0;
+	got = -1;
+	for (i = 0; i < n; i = i + 1)
+	{
+		s = UK_Part(labels, i);
+		w = ceil(stringwidth(s, TRUE, [Font_Px(tsz), Font_Px(tsz)])) + pad;
+		if (UK_Seg(sprintf("%s%g", id, i), pos + [x, 0], [w, h], s, tsz, i == on)) got = i;
+		x = x + w;
 	}
 	return got;
 };

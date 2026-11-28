@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P1908 Maps filters as switches
+
+- Maps screen: click through Tier (any, 1-10), Library (both / momentum / cs:s, drag the dot too), Sort, and the show all / favourites / ahop / kz-climb toggles under Bhop; the list should filter as before. Check the text in every button sits in the middle. Top bar: floating titles with an underline again. Linux headless screenshots only (1280x720 and 1080p).
+
 ## P1906 tabs and keycaps
 
 - Main menu: hover and click the top bar's tabs (the lit tab should follow the screen, Quit still quits), open Settings and click each section in the side list, and open the Graphics menu (gfx_menu) and switch its tabs. Key hints (leaderboard footer, results card, Steam link) should all be the same outlined keycap. Linux headless screenshots only.

@@ -51,6 +51,13 @@ void(vector screensize) MGal_Draw =
 	mgal_slide = 0;
 	UK_Switch("mg_k7", MGal_At(200, "switch"), [200, 30], "World of Surf", "Everything", FALSE, 12, &mgal_slide);
 
+	MGal_Row("Kit: switches", "UK_Segs, UK_Stops, UK_Toggle (P1908)");
+	UK_Segs("mg_w1", MGal_At(UK_SegsW("any|1|2|3", 4, 16, 22), "segments"), 30, "any|1|2|3", 4, 0, 16, 22);
+	UK_Stops("mg_w2", MGal_At(300, "stops"), [300, 32], "both|momentum|cs:s", 3, 0, 16);
+	UK_Toggle("mg_w3", MGal_At(UK_ToggleW("show all", 16, 30), "toggle"), 30, "show all", 16, FALSE, TRUE);
+	UK_Toggle("mg_w4", MGal_At(UK_ToggleW("show all", 16, 30), "toggle on"), 30, "show all", 16, TRUE, TRUE);
+	UK_Toggle("mg_w5", MGal_At(UK_ToggleW("ahop", 16, 30), "disabled"), 30, "ahop", 16, FALSE, FALSE);
+
 	MGal_Row("Kit: action box", "UK_ButtonEx, every style");
 	UK_ButtonEx("mg_x1", MGal_At(96, "plain"), [96, 30], "Close", 16, UK_PLAIN, TRUE, FALSE);
 	UK_ButtonEx("mg_x2", MGal_At(96, "go"), [96, 30], "Create", 16, UK_GO, TRUE, FALSE);

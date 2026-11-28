@@ -21,6 +21,11 @@
 
 ## next
 
+### P1908 Maps filters as switches, centred labels
+- The Maps screen's Tier and Sort choices are now segmented switches (like the leaderboard's Online / Local), Library is the leaderboard's WOS / Momentum / CS:S style slider, and Extra's options and ahop / kz-climb are on/off toggles.
+- Text in buttons and pills is centred on its letters: all-lowercase labels no longer sit low.
+- The main menu's top bar is back to floating titles.
+
 ### P1906 Tabs and keycaps in the new style
 - The main menu's top bar is now one outlined tab bar, with Quit (and Disconnect, when connected) as buttons at its ends.
 - Settings' section list and the Graphics menu's tabs use the same outlined pills, with centred labels.

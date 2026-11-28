@@ -7,7 +7,11 @@ old main-menu board). `cl_scores.qc`, `cl_profile.qc` and `m_board.qc` draw thro
 ## Rules
 
 Lex, 29 Nov (P1900): **toggles, tabs and filters are pills; actions are the tournament menu's rounded box;
-every control wears the switches' outline; every label is centred** (across, and down by FONT_CAPDROP).
+every control wears the switches' outline; every label is centred** (across, and down by its ink: capitals or
+figures centre the capitals, an all-lowercase label its x-height; UK_Label, P1908).
+Lex, 29 Nov (P1908): **a choice of one is a switch, not a row of pills**: the board's Online / Local segments
+(`UK_Segs`) or its WOS / Momentum / CS:S stops (`UK_Stops`); an on/off setting is a toggle (`UK_Toggle`). The main
+menu's top bar stays floating display-font titles with an underline (`MH_Tabs`): not a switch.
 hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is one call away from the kit.
 `ui_gallery` (menu) and `hud_gallery` (in a map) draw every control by its own code, side by side.
 
@@ -42,6 +46,9 @@ hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is
 | `UK_ButtonEx(id, pos, sz, label, tsz, style, enabled, selected)`, `UK_Button(...)` | the action box (MT_Button's): UK_PLAIN, UK_GO, UK_DANGER, UK_ACCENT, UK_QUIET |
 | `UK_ModeChip(id, pos, sz, label, col, tsz, on)` | a mode lit in its own colour (`FS_ModeColour`) |
 | `UK_SegWell(pos, sz)` + `UK_Seg(id, pos, sz, label, tsz, on)` | segmented tabs |
+| `UK_Segs(id, pos, h, "a\|b\|c", n, on, tsz, pad)` + `UK_SegsW` | a whole segmented control; ids id0, id1, ... |
+| `UK_Stops(id, pos, sz, "a\|b\|c", n, on, tsz)` | the board's dot stops (press or drag); -> the stop picked or -1 |
+| `UK_Toggle(id, pos, h, label, tsz, on, live)` + `UK_ToggleW`, `UK_ToggleTrack` | on/off switch, label then track |
 | `UK_Switch` / `UK_Switch3` | 2- and 3-way sliding switches |
 | `UK_Hint(xr, y, tsz, key, what)` | keycap hint, right to left |
 | `UK_Keycap(x, ty, key, tsz, h, a)`, `UK_KeycapBox(pos, sz, key, tsz, a)` | the one outlined keycap; `UK_Keycap` puts the key on the line of words at `ty` |
@@ -93,9 +100,14 @@ Segments: `KC_Seg`, `MSet_Seg`, `Mrow_Switch`, and the wells of `Scores_ViewSwit
 ## On the kit since P1906
 
 Keycaps: `UK_Hint` (both leaderboards' footers), `Results_Hint`, `Account_Cap`, `MSet_Keycap`.
-Tabs: the top menu bar (`MH_Tabs`: the screens are one segmented control in the display face, Disconnect and Quit
-action boxes), Settings' side rail (`MSet_Rail`: outlined pills, name and subtitle centred) and its narrow strip
+Tabs: Settings' side rail (`MSet_Rail`: outlined pills, name and subtitle centred) and its narrow strip
 (`MSet_Strip`: pills), and hud_gfx's tab column (pills, still picked on the press).
+
+## On the kit since P1908
+
+The Maps screen's filters: Tier, Sort and GoldSrc's kinds are `UK_Segs`, Library is `UK_Stops`, Extra's two and
+Mode's ahop / kz-climb are `UK_Toggle`; the Surf / Bhop switch draws `UK_ToggleTrack`. Ids unchanged (cs_tier<N>,
+cs_srcf<N>, cs_sort<N>, cs_gsk<N>, cs_showall, cs_favonly, cs_also_*). P1906's segmented top bar was undone.
 
 ## Still local (move to the kit when next touched)
 

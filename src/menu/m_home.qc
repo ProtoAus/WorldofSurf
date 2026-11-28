@@ -226,47 +226,33 @@ string(float slot, float n) MH_TabLabel =
 
 void(vector screensize) MH_Tabs =
 {
-	local float x, w, total, segtotal, wellx, i, j, first, n, gap, pad, target, on, h, act, hit;
+	local float x, w, total, i, j, first, n, gap, target, on;
 	local string id, label;
-	local vector pos, textsize;
+	local vector pos, textsize, colour;
 	pos = MH_ShellOrigin(screensize);
 	screensize = MH_ShellSize(screensize);
 	mh_header_pos = pos; mh_header_size = [screensize_x, screensize_x < 900 ? 32 : 40];
-	h = mh_header_size_y;
 	// Keep native display-font sizes even when the extra button needs a smaller row.
 	textsize = screensize_x < 900 ? '24 24 0' : '32 32 0';
 	Font_Set(ui_font_display);
 	// Slot -1 is the connected-only action. Keep existing tab indices and targets.
 	first = (!strcmp(serverkey("constate"), "active") && !isdemo()) ? -1 : 0;
 	n = MT_TabVisible() ? 7 : 6;
-	// P1906 (Lex): the screens are one outlined segmented control in the display face; Disconnect and Quit,
-	// actions, are the kit's boxes at its ends.
-	gap = 10;
-	pad = ceil(textsize_y * 0.45);
-	total = gap * ((first < 0) ? 2 : 1);
+	total = 0;
 	for (j = first; j < n; j = j + 1)
-		total = total + stringwidth(MH_TabLabel(j, n), TRUE, textsize) + pad * 2;
-	if (total + 8 > screensize_x)
+		total = total + stringwidth(MH_TabLabel(j, n), TRUE, textsize);
+	if (total + 12 * (n - first - 1) + 8 > screensize_x)
 	{
 		textsize = '16 16 0';
 		Font_Set(ui_font_dispsm);
-		pad = ceil(textsize_y * 0.45);
-		total = gap * ((first < 0) ? 2 : 1);
+		total = 0;
 		for (j = first; j < n; j = j + 1)
-			total = total + stringwidth(MH_TabLabel(j, n), TRUE, textsize) + pad * 2;
+			total = total + stringwidth(MH_TabLabel(j, n), TRUE, textsize);
 	}
+	gap = bound(12, floor((screensize_x - total - 8) / (n - first - 1)), 28);
+	total = total + gap * (n - first - 1);
 	x = max(4, floor((screensize_x - total) * 0.5));
-	segtotal = 0;
-	wellx = x;
-	for (j = first; j < n; j = j + 1)
-	{
-		i = (n == 7 && j == 4) ? 6 : ((n == 7 && j > 4) ? j - 1 : j);
-		w = stringwidth(MH_TabLabel(j, n), TRUE, textsize) + pad * 2;
-		if (i < 0) wellx = x + w + gap;
-		else if (i != 5) segtotal = segtotal + w;
-	}
 	sui_push_frame(pos, mh_header_size);
-	UK_SegWell([wellx, 0], [segtotal, h]);
 	for (j = first; j < n; j = j + 1)
 	{
 		i = (n == 7 && j == 4) ? 6 : ((n == 7 && j > 4) ? j - 1 : j);
@@ -278,15 +264,13 @@ void(vector screensize) MH_Tabs =
 		if (i == 2 || i == 3) on = (menu_screen == SCREEN_STORY && sty_tab == i - 2);
 		if (i < 0 || i == 5) on = FALSE;
 		id = i < 0 ? "home_disconnect" : (i == 5 ? "home_quit" : strcat("home_tab", ftos(i)));
-		w = stringwidth(label, TRUE, textsize) + pad * 2;
-		act = (i < 0 || i == 5);
-		if (i == 5) x = x + gap;
-		if (act)
-			hit = UK_ButtonEx(id, [x, 0], [w, h], label, textsize_y, (i < 0) ? UK_DANGER : UK_PLAIN, TRUE, FALSE);
-		else
-			hit = UK_Seg(id, [x, 0], [w, h], label, textsize_y, on);
-		x = x + w + ((i < 0) ? gap : 0);
-		if (!hit) continue;
+		colour = i < 0 ? '1 0.35 0.35' : '1 1 1';
+		w = stringwidth(label, TRUE, textsize);
+		sui_action_element([x - 6, 0], [w + 12, mh_header_size_y], id, sui_noop);
+		sui_text([x, floor((mh_header_size_y - textsize_y) * 0.5)], textsize, label, colour, 1, 0);
+		if (on || sui_is_hovered(id)) sui_fill([x, mh_header_size_y - 2], [w, 2], colour, 1, 0);
+		x = x + w + gap;
+		if (!sui_is_released(id)) continue;
 		sui_text_unfocus();
 		if (i < 0) { if (!ui_synth()) localcmd("disconnect\n"); }
 		else if (i == 1) { menu_screen = target; ui_create_open(); }

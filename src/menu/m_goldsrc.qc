@@ -729,34 +729,35 @@ string(float k) Mgs_KindLabel =
 	return (k == 0) ? "all" : ((k == 1) ? "bhop" : ((k == 2) ? "kz" : "installed"));
 };
 
+// P1908: one of four, so the kit's segmented control (ids cs_gsk<N>).
+string() Mgs_KindLabels =
+{
+	return strcat(Mgs_KindLabel(0), "|", Mgs_KindLabel(1), "|", strcat(Mgs_KindLabel(2), "|", Mgs_KindLabel(3)));
+};
+
 float() Mgs_KindW =
 {
-	local float k, w;
-	w = 0;
-	for (k = 0; k < 4; k = k + 1)
-		w = w + ui_filter_chip_w(Mgs_KindLabel(k)) + 4;
-	return w;
+	return UK_SegsW(Mgs_KindLabels(), 4, UI_MAP_FILTER_FONT, 16) + 4;
 };
 
 float(vector pos) Mgs_KindChips =
 {
-	local float k, x;
+	local float k, got;
 	local string id;
-	x = 0;
+	got = UK_Segs("cs_gsk", pos, UI_MAP_FILTER_H, Mgs_KindLabels(), 4, mgs_kind, UI_MAP_FILTER_FONT, 16);
 	for (k = 0; k < 4; k = k + 1)
 	{
 		id = strcat("cs_gsk", ftos(k));
-		x = x + ui_filter_chip(pos + [x, 0], id, Mgs_KindLabel(k), mgs_kind == k) + 4;
 		sui_tooltip_for(id, (k == 0) ? "Every GoldSrc map. The ones that cannot be offered are last, with the reason."
 		                    : ((k == 1) ? "Bhop maps." : ((k == 2) ? "KZ (climb) maps." : "The GoldSrc maps on this PC.")), 2);
-		if (sui_is_released(id))
-		if (mgs_kind != k)
-		{
-			mgs_kind = k;
-			ui_refilter();              // before the list draws, further down this frame
-		}
 	}
-	return x;
+	if (got >= 0)
+	if (mgs_kind != got)
+	{
+		mgs_kind = got;
+		ui_refilter();              // before the list draws, further down this frame
+	}
+	return Mgs_KindW();
 };
 
 // Offline play or a failed lobby ask. No Source zone refresh for a GoldSrc map.
