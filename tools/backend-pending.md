@@ -1,5 +1,18 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026 19:21Z: lobby qwprogs = + P1874 (map-state reset at restarts) + P1875 (save/recording seal) LIVE (9f141c55 subagent)
+All 12 lobbies: qwprogs 638934dd over 9ab42595; csprogs e629ad35 unchanged (both patches are server-only). Built from v0.1.73 +
+the src of d1c253de, 4ceaf4de, fc55c646 (that base alone rebuilds the live 9ab42595 / e629ad35 exactly) + the src of c60a8841,
+1e4a903d, 8f8798a6, 3e8489d8, 5685abfd, f1675a22, 74903245 (no conflicts; patch-ids equal main's), release 0.1.73's fteqcc; 0
+warnings, qcframes clean. Main's P1865 writer (96cf85ba, needs a newer lobby engine), P1893, P1899, P1904 menu are NOT live.
+Backup qwprogs.dat.pre1875-20261128T191925Z; data tar /srv/nvme/agent-work/lobby1875-20261128-9f/data-pre1875-20261128T191925Z.tar
+(217 files); codes.txt 195 (nothing appended). 0 players; 60 s + 10 s notices; swap 19:21:06Z, restarts 19:21:08-28Z; every
+server<N>.log loaded the progs with 0 SIGSEGV/Host_Error/PR_ExecuteProgram/runaway; 12 active, lobbies.json 12. Lobby engine unchanged.
+Smoke on these bytes (listen lobby, lobby.cfg, pinned client a84f78e2): surf_666 walk finishes; rec_retry restores ("retry: seal
+check", "run restored at") and finishes; save + warm load and a cold load in a fresh process resume ("save 1 -- run resumed at
+0:01.440"); surf_heaven !r clears a map-given name ("mapstate: ... name 'ericpass' cleared"; the base keeps it).
+Script FTESurf-worktrees/lobby1875-20261128-9f/tools/deploy1875.sh (log in artifacts/). Next lobby build: start from this set.
+
 ## 28 Nov 2026 18:56Z: lobby csprogs = + P1900 (one button style) LIVE (worldofsurf-4f)
 All 12 lobbies: csprogs e629ad35 over 078143a0; qwprogs 9ab42595 unchanged (P1900 is client/menu only). Built as before
 (v0.1.73 + the src of d1c253de, 4ceaf4de, fc55c646 with 0.1.73's fteqcc): main's P1865 writer, P1874, P1893, P1899 are NOT
