@@ -876,9 +876,10 @@ closure must fail closed, not claim bounded orphan cleanup. Run
 child-only lease/after-exit drain, blocked-work/reap and allocation controls;
 other systems explicitly skip the Linux-only arms rather than claiming passes.
 
-`--sims-sql-steps` defaults to 1,000,000 SQLite VM instructions across selected
-collector reads; zero disables collection. Source cursor/pending and peer cursor/
-candidate/late-recheck reads share the allowance. Queries abstain as a whole on
+`--sims-sql-steps` defaults to 4,000,000 SQLite VM instructions across selected
+collector reads (P1878: a full source rotation measured 3.08M on 28 Nov); zero
+disables collection. Source cursor/pending and peer cursor/candidate/late-recheck
+reads share the allowance. Queries abstain as a whole on
 exhaustion, without partial selection or invented observations. Late-recheck
 exhaustion still flushes prior successful comparisons; no new peer is admitted.
 The sweep connection owner explicitly grants the progress-handler slot per read;
@@ -934,7 +935,10 @@ ID, then wraps ascending: one durable source cursor and independent per-source
 peer cursors in additive internal `sim_cursor` state. Failed admissions advance;
 stored/rechecked/unadmitted work does not. Selection judges 8 run ids a read; a pass
 that stops short (read, time or pair budget) commits the source cursor past the runs it
-found ineligible, so the next pass resumes there (P1858). Diagnostic reads never
+found ineligible, so the next pass resumes there (P1858). A read-limited pass that found
+nothing pending and moved the cursor notes `sims SQL read limit reached (rotation continues
+after run N, none pending this pass)`; `coverage not measured` stays for a cursor that did not
+move or a pending run found (P1878). Diagnostic reads never
 create/advance cursors; old databases start at zero. This is attempt progress, never a judgment or a coverage
 counter; cursors are not public. Historical observations are not rewritten, with one
 exception (P1859): a skip a reader may stop making (unmodelled, malformed, no rows), made

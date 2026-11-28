@@ -548,8 +548,9 @@ _SOURCE_CURSOR_RETIRE = 2        # independent metadata cleanup, not admission
 _SOURCE_PROBE = 8
 
 
-def _keep_progress(conn, passed):
-    """P1858: commit the rotation past runs found ineligible; contention only loses that progress."""
+def _keep_progress(conn, passed, progress=None):
+    """P1858: commit the rotation past runs found ineligible; contention only loses that progress.
+    P1878: a commit that landed is recorded in progress['at'] for the pass's note."""
     if passed is None:
         return
     try:
@@ -557,6 +558,9 @@ def _keep_progress(conn, passed):
     except Exception as exc:
         if not _database_busy(exc):
             raise
+        return
+    if progress is not None:
+        progress["at"] = passed
 
 
 _CURSOR_RETIRE_LIMIT = 64
@@ -987,7 +991,7 @@ def _pending_sources(conn, limit, read_budget):
     return recovered, inflight
 
 
-def _owned_sources(conn, limit, read_budget, budget, revision=1):
+def _owned_sources(conn, limit, read_budget, budget, revision=1, progress=None):
     """Select only the next needed source, around one fixed rotation anchor.
 
     Eligibility is current at each read, not a snapshot of the initial window.
@@ -995,6 +999,8 @@ def _owned_sources(conn, limit, read_budget, budget, revision=1):
     P1858: each read judges at most _SOURCE_PROBE run rows; a pass whose read
     budget runs out commits the cursor past the rows it found ineligible, so
     the next pass resumes there instead of re-scanning the same prefix forever.
+    P1878: progress (a dict) gets the cursor read at entry ('from') and the last
+    one _keep_progress committed ('at').
     """
     after, inflight = 0, None
     if not budget.available():
@@ -1007,6 +1013,8 @@ def _owned_sources(conn, limit, read_budget, budget, revision=1):
             inflight = value
         else:
             after = value
+    if progress is not None:
+        progress["from"] = after
     sql = "SELECT r.* FROM replays r WHERE " + _pending_where(revision)
     args = ()
     selected = 0
@@ -1027,7 +1035,7 @@ def _owned_sources(conn, limit, read_budget, budget, revision=1):
         last = after if upper else None
         while selected < limit:
             if not budget.available():
-                _keep_progress(conn, passed)
+                _keep_progress(conn, passed, progress)
                 return
             bounds = " AND r.id > ?" if upper else " AND r.id <= ?"
             values = (last if upper else after,)
@@ -1042,13 +1050,13 @@ def _owned_sources(conn, limit, read_budget, budget, revision=1):
                 rows = _read(conn, sql + " AND r.id >= ? AND r.id <= ? ORDER BY r.id LIMIT 1",
                              (*args, probe[0][0], probe[-1][0]), read_budget)
             except ReadLimit:
-                _keep_progress(conn, passed)
+                _keep_progress(conn, passed, progress)
                 raise
             if rows:
                 last = rows[0]["id"]
                 if passed is not None:
                     # Round 2: a caller that stops before admitting this row keeps the batches judged before it.
-                    _keep_progress(conn, last - 1)
+                    _keep_progress(conn, last - 1, progress)
                 passed = None       # admission commits the cursor itself
                 selected += 1
                 yield rows[0]
@@ -1262,12 +1270,13 @@ def _similarity_step(conn, surfd, limit=50, now=None, tools_dir=None,
     if rs is None:
         return 0, 0, "similarity skipped: %s" % why
     retired = 0
+    progress = {}
     try:
         ensure_schema(conn)
         if budget.available():
             retired = _retire_peer_cursors(conn, read_budget=read_budget)
         rows = _owned_sources(conn, limit, read_budget, budget,
-                              reader_revision(rs) if _has_reader_column(conn) else 1)
+                              reader_revision(rs) if _has_reader_column(conn) else 1, progress)
     except ReadDeadline:
         return 0, 0, "sims time limit reached (selected SQL read interrupted; coverage not measured)"
     except ReadLimit:
@@ -1280,6 +1289,7 @@ def _similarity_step(conn, surfd, limit=50, now=None, tools_dir=None,
     database_busy = False
     diagnostics = {"source_unavailable": 0, "pair_failed": 0}
     source_read_limited = False
+    found = 0
     selection_error = ""
     # Test admission BEFORE next(): advancing the iterator performs selected SQL.
     while budget.available():
@@ -1299,6 +1309,7 @@ def _similarity_step(conn, surfd, limit=50, now=None, tools_dir=None,
             else:
                 selection_error = "similarity step failed: %r" % exc
             break
+        found += 1
         if not budget.available():
             break  # selection time also counts against source admission
         admitted = read_limited = False
@@ -1371,7 +1382,14 @@ def _similarity_step(conn, surfd, limit=50, now=None, tools_dir=None,
     if selection_error:
         note = (note + " " if note else "") + selection_error
     if source_read_limited or (read_budget is not None and read_budget.exhausted):
-        note = (note + " " if note else "") + "sims SQL read limit reached (coverage not measured)"
+        # P1878: nothing pending found and the cursor moved = a rotation spread over passes, not a stall.  A cursor
+        # that did not move, or a pending run found (its pairs may be cut short), keeps "coverage not measured".
+        at = progress.get("at")
+        if not found and at is not None and at != progress.get("from"):
+            limited = "sims SQL read limit reached (rotation continues after run %d, none pending this pass)" % at
+        else:
+            limited = "sims SQL read limit reached (coverage not measured)"
+        note = (note + " " if note else "") + limited
     if budget.remaining <= 0:
         note = (note + " " if note else "") + (
             "sims pair limit reached (%d attempted; coverage not measured)" % budget.attempted)

@@ -1671,8 +1671,10 @@ def main(argv=None):
     ap.add_argument("--sims-seconds", type=float, default=10.0,
                     help="cooperative similarity admission seconds (default 10; 0 disables); "
                          "in-flight work finishes, not a hard timeout")
-    ap.add_argument("--sims-sql-steps", type=int, default=1000000,
-                    help="selected similarity SQL read instruction allowance (default 1000000; "
+    # P1878: one full source rotation measured 3.08M steps on live 28 Nov (16,362 pairs, 219 batches); 4M holds it
+    # in one pass (3.125M used, 0.34 s) until stored pairs grow ~28%, then it spreads over passes again.
+    ap.add_argument("--sims-sql-steps", type=int, default=4000000,
+                    help="selected similarity SQL read instruction allowance (default 4000000; "
                          "0 disables collection); not time, write or RSS bound")
     ap.add_argument("--sims-lock-ms", type=int, default=1000,
                     help="similarity SQLite wait per lock operation (default 1000 ms; "

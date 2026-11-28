@@ -107,6 +107,60 @@ class RotationResume(unittest.TestCase):
             moved += cur != COMPLETE + 400
         self.assertGreater(moved, 5, 'too few limited passes moved the cursor to test anything')
 
+    def test_a_limited_pass_says_whether_the_rotation_moved(self):
+        # P1878: a read-limited pass that found nothing pending and moved the cursor names where the rotation goes on;
+        # one that could not judge a single batch (the cursor did not move: a real stall) keeps "coverage not measured".
+        moved = stalled = 0
+        original = simcheck._read
+        for budget in range(2000, 200000, 3000):
+            self.tearDown()
+            self.setUp()
+            probes = []
+
+            def counted(conn, sql, parameters=(), read_budget=None):
+                if sql.startswith("SELECT r.id FROM replays r WHERE r.kind = 'run'"):
+                    probes.append(1)
+                return original(conn, sql, parameters, read_budget)
+
+            with mock.patch.object(simcheck, '_read', side_effect=counted):
+                out = self.step(budget)
+            if self.compared or 'SQL read limit' not in out[2]:
+                continue
+            cur = simcheck._cursor(self.conn, 'source')
+            if cur != COMPLETE + 400:
+                moved += 1
+                self.assertEqual(out, (0, 0, 'sims SQL read limit reached (rotation continues after run %d, none pending'
+                                             ' this pass)' % cur), 'budget %d' % budget)
+            else:
+                stalled += bool(probes)     # the stall inside source selection, not before it
+                self.assertIn('coverage not measured', out[2], 'budget %d' % budget)
+                self.assertNotIn('rotation continues', out[2], 'budget %d' % budget)
+        self.assertGreater(moved, 5, 'too few limited passes moved the cursor to test anything')
+        self.assertGreater(stalled, 0, 'no budget stalled inside source selection')
+
+    def test_limited_passes_over_a_finished_fleet_go_round_the_ring(self):
+        # P1878, live 28 Nov: every pair stored and one turn larger than the pass budget.  Each pass moves the cursor
+        # and says so, and the cursor wraps from the newest run back to the oldest.
+        self.conn.execute("INSERT INTO sims(a_id,b_id,map,track,leg,verdict,at) VALUES(?,?,'gap',0,0,'skip',0)",
+                          (COMPLETE + 1, COMPLETE + 2))
+        self.conn.commit()
+        reads = simcheck.ReadBudget(self.conn, 10 ** 7)
+        with mock.patch.object(simcheck, '_recsim', return_value=(self.mod, 'fake')):
+            self.assertEqual(simcheck.similarity_step(self.conn, self.surfd, limit=1, max_pairs=1, max_seconds=30,
+                                                      read_budget=reads), (0, 0, ''))
+        turn = 10 ** 7 - reads.remaining
+        prev, wrapped = simcheck._cursor(self.conn, 'source'), 0
+        for _ in range(8):
+            out = self.step(turn // 3)
+            cur = simcheck._cursor(self.conn, 'source')
+            self.assertEqual(out, (0, 0, 'sims SQL read limit reached (rotation continues after run %d, none pending'
+                                         ' this pass)' % cur), 'turn %d steps' % turn)
+            self.assertNotEqual(cur, prev)
+            wrapped += cur < prev
+            prev = cur
+        self.assertEqual(self.compared, [])
+        self.assertGreater(wrapped, 0, 'the cursor never wrapped (turn %d steps)' % turn)
+
     def test_a_deadline_between_reads_keeps_the_progress(self):
         clock = [0.0]
         reads = []
