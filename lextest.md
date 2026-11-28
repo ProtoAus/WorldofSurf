@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P1900 one button style
+
+- Open the HUD editor (hud_edit), key settings (config_menu), the Tournament tab, Settings and the Maps screen, and hover and click a few buttons, chips and tabs: hover rims, the selected look and the pressed look should all read clearly, and every label should sit centred. `ui_gallery` (menu) and `hud_gallery` (in a map) show every control side by side. The Graphics menu (gfx_menu) is meant to look exactly as before. Linux headless screenshots only; hover, keys and Windows untested.
+
 ## P1901 net_graph
 
 - On a lobby, type `net_graph 3`: bottom right, two lines (FPS / 1% Lows / 0.1% Lows, then Ping / Jitter / Tick / Out / In / Loss) over a dot graph and a frame bar graph, no backdrop. Check it reads on a bright sky and a dark map, that the dots move left one step per tick, and that ping and Tick match the scoreboard and the map's mode (66.7 surf, 100 bhop). Try `net_graph 1` and `2`, `net_graphpos 2` / `3`, and with `show_fps 1` (the overlay should sit above its counter). Say whether the sizes, colours and the four-a-second text refresh feel right. Linux headless checks only so far (local server, faked loss); Windows and a real lobby line are untested.

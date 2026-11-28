@@ -29,6 +29,11 @@
 - net_graph 2 adds a dot for every server packet (its ping), scrolling left one step per tick: red bars are lost packets, yellow ones packets the server held back, and orange dots arrived late or bunched.
 - net_graph 3 also graphs your slowest frame between packets, so a frame rate stutter and a network spike line up. net_graphpos 2 or 3 moves it to the centre or left; net_graphheight lifts it.
 
+### P1900 One button style
+- Buttons, chips and tabs across the menus and the HUD now share one look: toggles, tabs and filters are outlined pills, and actions are one rounded box with go, danger and accent colours.
+- Every button label is centred, and main-menu buttons no longer fade into the background.
+- The HUD editor, key settings, tournament screens, zone editor, Settings and the Maps screen use the new look; the Graphics menu keeps its own.
+
 ### P1899 Smoother save practice
 - Loading your save again after falling back into the start no longer freezes the game for a moment while it re-reads the save's files.
 - Letting go of a save at speed no longer snaps you back and forward when the lobby answers a moment late.
