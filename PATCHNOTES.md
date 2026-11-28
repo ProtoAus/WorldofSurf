@@ -21,6 +21,9 @@
 
 ## next
 
+### P1910 Sprite culling costs less
+- The new sprite culling no longer spends part of its saving re-checking large sprites and light shafts against the map's visibility data.
+
 ### P1907 Faster sprite-heavy maps
 - Sprites, light glows and light shafts hidden behind the map's walls are no longer drawn or checked against the sky and for glare: bhop_canals runs about 10% faster on the same route, with an identical picture.
 - The on-screen mouse trail costs half as much to draw.

@@ -278,6 +278,8 @@ float  *spr_pvsok;
 entity *beam_probe;                     // the shafts (k < beam_spot_n); lasers move and are not culled
 float  *beam_pvsep;
 float  *beam_pvsok;
+float  *spr_pvssk;                      // P1910: in the sky camera's PVS, judged once at link (both are fixed)
+float  *beam_pvssk;
 
 /*
 ===========================================================================
@@ -2363,6 +2365,8 @@ void() Sprite_PVSFrame =
 		beam_probe = memalloc(sizeof(entity) * BEAM_MAX);
 		beam_pvsep = memalloc(sizeof(float) * BEAM_MAX);
 		beam_pvsok = memalloc(sizeof(float) * BEAM_MAX);
+		spr_pvssk = memalloc(sizeof(float) * SPR_MAX);
+		beam_pvssk = memalloc(sizeof(float) * BEAM_MAX);
 		for (i = 0; i < BEAM_MAX; i = i + 1)
 			beam_pvsep[i] = -1;
 	}
@@ -2382,14 +2386,16 @@ void(float i) Sprite_PVSRenew =
 		r = max(spr_rad[i], 2 * glowp_backoff[spr_pset[i]]) + 1;
 		setorigin(e, spr_org[i]);
 		setsize(e, '-1 -1 -1' * r, '1 1 1' * r);
+		spr_pvssk[i] = 0;
+		if (vbsp_skyroom_have)
+			spr_pvssk[i] = checkpvs(vbsp_skyroom_pos, e);	// the 3D sky's, whatever its sky state says
 	}
 	spr_pvsep[i] = scene_pvs_epoch;
-	spr_pvsok[i] = checkpvs(scene_pvs_eye, e);
+	spr_pvsok[i] = spr_pvssk[i];
+	if (!spr_pvsok[i])
+		spr_pvsok[i] = checkpvs(scene_pvs_eye, e);
 	if (!spr_pvsok[i])
 		spr_pvsok[i] = Portal_EyesSee(e);
-	if (!spr_pvsok[i])
-	if (vbsp_skyroom_have)
-		spr_pvsok[i] = checkpvs(vbsp_skyroom_pos, e);	// the 3D sky's, whatever its sky state says
 };
 // The shaft's quad: its two ends, out by the wider half-width.
 void(float k) Beam_PVSRenew =
@@ -2409,14 +2415,16 @@ void(float k) Beam_PVSRenew =
 		w = '1 1 1' * (max(beam_w0[k], beam_w1[k]) * 0.5 + 1);
 		setorigin(e, '0 0 0');
 		setsize(e, [min(a_x, b_x), min(a_y, b_y), min(a_z, b_z)] - w, [max(a_x, b_x), max(a_y, b_y), max(a_z, b_z)] + w);
+		beam_pvssk[k] = 0;
+		if (vbsp_skyroom_have)
+			beam_pvssk[k] = checkpvs(vbsp_skyroom_pos, e);
 	}
 	beam_pvsep[k] = scene_pvs_epoch;
-	beam_pvsok[k] = checkpvs(scene_pvs_eye, e);
+	beam_pvsok[k] = beam_pvssk[k];
+	if (!beam_pvsok[k])
+		beam_pvsok[k] = checkpvs(scene_pvs_eye, e);
 	if (!beam_pvsok[k])
 		beam_pvsok[k] = Portal_EyesSee(e);
-	if (!beam_pvsok[k])
-	if (vbsp_skyroom_have)
-		beam_pvsok[k] = checkpvs(vbsp_skyroom_pos, e);
 };
 
 void() Sprite_Glare =
