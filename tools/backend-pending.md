@@ -1,5 +1,10 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026 12:43Z: lobby progs = release 0.1.73 LIVE (worldofsurf-33)
+All 12 lobbies: qwprogs bed635e8 / csprogs 9d0dd4ae (= release 0.1.73, tag v0.1.73 = 22eb439e; P1862 VM_Range 50-62 + P1863)
+over e7884e33 / bd41fc6c; backups *.pre0173-20261128T122102Z; codes.txt 193 (+0.1.73 csprogs). Lobby engine UNCHANGED
+(fteqw-svarm64 df333e50 = 7b08b0476, gen1858's verifier pin). Record tools/release-0.1.73.md.
+
 ## 28 Nov 2026: P1862 rides generation 1859 (Claude Code efb4d888; gen1858 was already frozen at 9b5d96fe, worldofsurf-62)
 surfd/viewmodel.py only: account setup field 3 (hands) accepts rows 32-63, matching sh_viewmodel.qc VM_HANDS (the 13
 CS:GO faction rigs are rows 50-62). No schema change; tools/test_viewmodel_ranges.py checks every field against the QC.
