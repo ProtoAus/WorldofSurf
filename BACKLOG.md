@@ -8437,11 +8437,11 @@ below is the collection side and the rules that still only note.
 - **Lobby streamed saves and rewind-ring saves carry no prefix seal.** P1875
   seals buffered saves and Multi-Session slots (`recdigest`, tools/p1875-save-seal.md);
   a lobby save's stream copy (SV_RecSnapshot, P1752 spines) and a rewind-ring save
-  (SV_RewindWriteState) still attach on byte/row counts alone, and a streamed
-  Multi-Session slot over MS_DIGESTMAX (4 MiB) is count-only. A seal for those needs
-  the chain built while the stream is written, not a readback. Falsifier: a same-size
-  edit of a lobby save's copy must not cold attach. The seal is integrity, not
-  authentication (plain-text keys); historical keyless slots remain unbound.
+  (SV_RewindWriteState) still attach on byte/row counts alone. The running chain
+  (`rec_dg`) already covers a stream; what is missing is recording it per save and a
+  copy-side check for SV_RecRewindStream's cold rebuild and the gift's stream branch.
+  Falsifier: a same-size edit of a lobby save's copy must not cold attach. The seal is
+  integrity, not authentication (plain-text keys); historical keyless slots remain unbound.
 - **TF_RECORDING can be left set with no recorder behind it.**
   SV_RecRewindStream's two cold-failure exits destroy the old recorder and return
   FALSE without clearing the bit, and SV_RecClose early-returns on `!SV_RecLive`

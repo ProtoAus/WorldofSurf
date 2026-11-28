@@ -1273,14 +1273,34 @@ string(entity e) SV_AGWaterSave =
 	return line;
 };
 
-// P1875: a state file appears whole or not at all.  The Windows dedicated server's CRT rename does not
-// replace (sv_sys_win.c), so there the old file goes first: a crash between leaves no state, never a torn one.
-float(string tmp, string p) SL_StatePlace =
+// P1875: a slot file's private name for this process (the lobbies share data/saves), as SV_MsClaimLeaf.
+string(float id, string ext) SL_StateSide =
 {
+	if (Lobby_Active())
+		return sprintf("%sstate.p%s.%s", SL_Dir(id), cvar_string("sv_port"), ext);
+	return strcat(SL_Dir(id), "state.", ext);
+};
+
+// P1875: a state file appears whole or not at all.  POSIX rename replaces; Windows renames do not (CRT
+// rename on the dedicated server, MoveFileW in the client), so there the old state is moved aside first and
+// put back if the new one cannot follow: a crash between leaves the old state at `old`, never a torn one.
+float(float id, string tmp, string p) SL_StatePlace =
+{
+	local string old;
+
 	if (frename(tmp, p) == 0)
 		return TRUE;
-	fremove(p);
-	return (frename(tmp, p) == 0);
+	old = SL_StateSide(id, "old");
+	fremove(old);
+	if (frename(p, old) != 0)
+		return FALSE;
+	if (frename(tmp, p) == 0)
+	{
+		fremove(old);
+		return TRUE;
+	}
+	frename(old, p);
+	return FALSE;
 };
 
 // TRUE only for matching immediate state readback and no known buffered-prefix
@@ -1309,7 +1329,7 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 		}
 	}
 	p = SL_StatePath(id);
-	tmp = strcat(SL_Dir(id), "state.tmp");   // P1875: placed over p below, after the prefix and readback
+	tmp = SL_StateSide(id, "tmp");     // P1875: placed over p below, after the prefix and readback
 	f = fopen(tmp, FILE_WRITE);
 	if (f < 0)
 	{
@@ -1653,7 +1673,7 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	// QC || does not short-circuit: the rename must not run after a failed readback.
 	placed = SL_StateCloseConfirmed(f, tmp);
 	if (placed)
-		placed = SL_StatePlace(tmp, p);
+		placed = SL_StatePlace(id, tmp, p);
 	if (!placed)
 	{
 		fremove(tmp);
@@ -4858,9 +4878,21 @@ string(string rid, float slot) SV_GiftRunId =
   The copy gets its own runid (SV_GiftRunId) and `recserial 0`, so it never warm-loads.
   -> -1 no run is sent (the caller sends the position, as before; sl_giftwhy says why), 0 refused, 1 sent.
 */
+// P1875: a `recdigest` row as SV_SaveApplyStateRows reads one (tokenized, so leading blanks too): its
+// token count, or 0.
+float(string line) SL_DigestRow =
+{
+	local float n;
+
+	n = tokenize(line);
+	if (n < 1 || strcmp(argv(0), "recdigest"))
+		return 0;
+	return n;
+};
+
 float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 {
-	local float id, seq, row, blk, base, cnt, srow, i, n, rows, ticks, rbuf, okp, ok, segs, dgn, dgt;
+	local float id, seq, row, blk, base, cnt, srow, i, n, rows, ticks, rbuf, okp, ok, segs, dgn, dgt, ended;
 	local int bytes, got;
 	local filestream f;
 	local string srec, line, tmp, rid, dg;
@@ -4909,18 +4941,21 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 	segs = 0;
 	dg = "";
 	dgn = 0;
+	ended = FALSE;
 	n = buf_getsize(rows);
 	for (i = 0; i < n; i = i + 1)
 	{
 		line = bufstr_get(rows, i);
+		if (!strlen(line))
+			ended = TRUE;               // the reader stops here (and the copy below)
 		if (!strncmp(line, "recbytes ", 9))
 			bytes = stoi(substring(line, 9, -1));
 		if (line == "recprefixok 0")
 			okp = FALSE;
-		if (!strncmp(line, "recdigest", 9))        // P1875: as SV_RecKeyRead takes it
+		if (!ended)
 		{
-			dgt = tokenize(line);
-			if (!strcmp(argv(0), "recdigest"))
+			dgt = SL_DigestRow(line);       // P1875
+			if (dgt)
 			{
 				dgn = dgn + 1;
 				dg = (dgt == 2) ? argv(1) : "";
@@ -5073,7 +5108,7 @@ float(entity t, entity e, float sid, float sseq) SV_SaveLocGift =
 				continue;               // its own below; a gift passed on unloaded names its new sender
 			else if (!strncmp(line, "recseg ", 7))
 				continue;               // P1752: the sender's spines; the gift's run.rec is this slot's own
-			else if (!strncmp(line, "recdigest ", 10))
+			else if (SL_DigestRow(line))
 				line = strcat("recdigest ", SV_RecDigest(rbuf, buf_getsize(rbuf)));   // P1875: its new runid row
 			fputs(f, strcat(line, "\n"));
 		}
@@ -7552,6 +7587,7 @@ void(entity e) SV_RetryPoint =
 		sprint(e, PRINT_HIGH, "^3retry: save point not confirmed on disk; map not restarted\n");
 		return;
 	}
+	SV_RecSealHeld(SL_RecPath(FS_RETRY_SLOT), rec_prefix_digest);     // P1875: the restore need not rehash it
 
 	rec_retry_sent = TRUE;
 	cvar_set("rec_retry_armed", "1");
@@ -7592,11 +7628,16 @@ void(entity e) SV_RetryApply =
 	// Patch 333: same root the retry point was written under.
 	SV_SaveRootFor(e);
 
+	// P1875: inside P1692's time away, so the seal this process wrote is compared, not the file rehashed.
+	rs_dgtrust = SV_RecSealPeek(SL_RecPath(FS_RETRY_SLOT));
+	SV_RecSealHeld(SL_RecPath(FS_RETRY_SLOT), "");
 	if (!SV_SaveApplyState(e, FS_RETRY_SLOT, TRUE))
 	{
+		rs_dgtrust = "";
 		sprint(e, PRINT_HIGH, "^3retry: the saved state could not be read\n");
 		return;
 	}
+	rs_dgtrust = "";
 
 	// P1313: keep the restored speed, not a fresh clean arm carrying it.
 	// Use the existing horizontal reset rule, including bhop modes, not the
