@@ -320,6 +320,9 @@ $ShipGlobs = @(
     # P1408: snowcover/weather_sky v1-v2 are only the winter tests' "before" baselines (v3 ships).
     @{ Path = 'ftesurf/glsl';           Filter = '*'; Deny = @('*.prev', 'ftesurf_snowcover_v1.glsl',
         'ftesurf_snowcover_v2.glsl', 'ftesurf_weather_sky_v1.glsl', 'ftesurf_weather_sky_v2.glsl') }
+    # P1892's per-map priority warm lists (gl_shader.c MapReady_Priority reads glsl/mapwarm/<map>.txt). The glob above
+    # does not recurse: 0.1.73 shipped without them. Installed launchers take any ftesurf/glsl/ path (ftesurf_update.rs).
+    @{ Path = 'ftesurf/glsl/mapwarm';   Filter = '*.txt' }
     @{ Path = 'ftesurf/models';         Filter = '*' }
     # P1408: export.cfg is r_exportalleffects output (cfg/test/b56p) and ftesurf_src.cfg a test fixture.
     @{ Path = 'ftesurf/particles';      Filter = '*'; Deny = @('export.cfg', 'ftesurf_src.cfg', '*.pre*') }
