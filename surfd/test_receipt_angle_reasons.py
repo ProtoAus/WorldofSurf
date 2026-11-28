@@ -58,7 +58,7 @@ def observed(rc, rp):
 
 def case_real_observations():
     for kind, verdict, phrase in (
-            ('OK', 'OK', 'moves held one frame'),
+            ('OK', 'BLIND', 'moves held one frame'),       # P1872: tight, but no journal anchor
             ('legacy', 'BLIND', 'in rows (.v_angle, pre-v9)'),
             ('epoch', 'BLIND', 'joined across a resume'),
             ('short', 'BLIND', 'under the 100 it needs'),
@@ -145,7 +145,7 @@ def case_partial_history():
             put(recpath, rec.encode())
             ctl = observed(rc, rp)
             check(kind + ': repaired reader CONTROL ACTS', (ctl.angles, bool(ctl.faults)),
-                  ('BLIND' if kind == 'legacy' else 'OK', False))
+                  ('BLIND', False))       # P1872: no journal anchor, so never OK
             check(kind + ': recovery full read ACTS (historical fault still counted)',
                   sw.receipt_step(c, now=now + 120), (1, 1))
             recovered = row(c)
@@ -185,11 +185,11 @@ def case_initial_partial_and_bound():
             check('no history: captured initial full completion ACTS', sw.receipt_step(c, now=now + 60), (1, 0))
         check('no history: actual angle measurement replaces only deferred placeholder',
               (angles.call_count, row(c)['angles'], row(c).get('angles_reason'), row(c)['journal']),
-              (1, 'OK', ctl.angles_detail[:1000], 'OK'))
+              (1, 'BLIND', ctl.angles_detail[:1000], 'OK'))
         sw.mark_receipts_stale(c)
         check('no history: explicit full reread ACTS', sw.receipt_step(c, now=now + 90), (1, 0))
         check('no history: completed full read replaces deferred pair together',
-              (row(c)['angles'], row(c).get('angles_reason')), ('OK', ctl.angles_detail[:1000]))
+              (row(c)['angles'], row(c).get('angles_reason')), ('BLIND', ctl.angles_detail[:1000]))
         sw.mark_receipts_stale(c)
         real_join = rc.join_angles
 
@@ -200,7 +200,7 @@ def case_initial_partial_and_bound():
         with mock.patch.object(rc, 'join_angles', side_effect=large_detail):
             check('bound: reader CONTROL supplies oversized diagnostic', sw.receipt_step(c, now=now + 120), (1, 0))
         check('bound: diagnostic capped, verdict unchanged',
-              (row(c)['angles'], row(c).get('angles_reason')), ('OK', ('measured detail ' + 'x' * 2000)[:1000]))
+              (row(c)['angles'], row(c).get('angles_reason')), ('BLIND', ('measured detail ' + 'x' * 2000)[:1000]))
     finally:
         restore_game(rc)
 
@@ -215,8 +215,9 @@ def case_journal_only():
         put(rp[:-5] + '.hid', hid)
         with mock.patch.object(rc, 'join_angles', wraps=rc.join_angles) as angles:
             got = sw.receipt_step(c, now=now + 60)
-        check('journal-only: journal read ACTS without angle reinterpretation', (got, angles.call_count, row(c)['journal']),
-              ((1, 0), 0, 'OK'))
+        # P1872: a late journal re-runs the angle join (it anchors the view); this pre-v9 pair stays BLIND.
+        check('journal-only: journal read ACTS and re-joins the angles', (got, angles.call_count, row(c)['journal']),
+              ((1, 0), 1, 'OK'))
         check('journal-only: exact prior angle pair survives',
               (row(c)['angles'], row(c).get('angles_reason')), (before['angles'], before.get('angles_reason')))
     finally:

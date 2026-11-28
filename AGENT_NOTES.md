@@ -2,19 +2,21 @@
 
 ## P1872 journal anchor: what it does to angle fixtures (29 Nov 2026)
 
-- `rcptcheck.join_angles` now hands the signed, digest-matching `.hid` to `reccheck.check_view(journal=...)`
-  (`hidcheck.view_anchor` parses it). Only on recordings with `cseq` (the command rule ran). Each `.view` frame of
-  command c must show an angle the journal recorded for a frame that could have built c or c-1, or the one in
-  force when that window opened: `angle_anchor` held / unexplained / blind / fault. Anything but held keeps the
-  pair from OK; a fault needs ANCHOR_MIN commands past the cut (0.05 deg with anglecause, 3 without).
-- A test pairing a journal with a view it does not describe now reads BLIND (labels elsewhere) or FAULT (labels
-  overlapping, angles different). Build the journal from the view: `test_reccheck.journal_for`. A receipt that
-  signs a kept journal with none on disk is BLIND on a `cseq` recording; one that signs none is unchanged.
+- Angles read OK only on a journal anchor that held (`angle_anchor` held) over a journal hidcheck itself passes.
+  No kept journal signed, none on disk, no `cseq` in the recording, no `anglecause` in the journal, a journal cut
+  short, one that opens over ANCHOR_LEAD moves into the run or judges under ANCHOR_COVER of the frames: BLIND, never
+  OK. A fault needs ANCHOR_MIN commands past ANCHOR_CUT (0.05 deg) and ANCHOR_HOLD of the judged ones; fewer: BLIND.
+- `rcptcheck.join_angles` hands the signed, digest-matching `.hid` to `reccheck.check_view(journal=...)`
+  (`hidcheck.view_anchor`). A .view frame of command c must show an angle recorded at command c, or the one in force
+  when that window opened; a move with no frame of its own must send an angle on the path of commands c-2..c+1.
+- Fixtures: a clean pair without a journal now reads BLIND (the surfd receipt suites' 'OK' became 'BLIND'). For an
+  OK, build the journal from the view with `test_reccheck.journal_for` on a `build(cmdseq=...)` recording; a
+  journal that does not describe the view reads BLIND (labels elsewhere) or FAULT (labels overlapping).
+- The sweep's journal-only reread re-runs the angle join (`sweep.late_journal_angles`, on a clone) and stores the
+  angles unless they are FAULT; it calls `join_rec` once more than before.
 - Fleet 29 Nov, 278 journal+view pairs (7.16M frames): every frame of the 152 anglecause journals within print
-  resolution (0.0055 deg) of a recorded angle; older journals within 1.01 deg. The anglebaseline line follows its
-  own frame's `v` in the file but is the angle that frame started from; read in file order it faked 0.046 deg.
-- reccheck's CLI picks up the `.hid` beside a `.rec`; `case_journal_anchor*` in test_reccheck and
-  `test_journal_anchor` in test_rcptcheck are the arms.
+  resolution (0.0055 deg) of a recorded angle. The anglebaseline line follows its own frame's `v` in the file but is
+  the angle that frame started from; read in file order it faked 0.046 deg. Journals open 2-48 moves into the run.
 
 ## P1874 per-player map state at !r and arm: driving it from a test (29 Nov 2026)
 

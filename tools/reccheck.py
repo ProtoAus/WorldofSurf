@@ -4276,14 +4276,15 @@ def command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames):
     """P1613 -> dict: comparable, joined, exact, between, bad, unstep, worst; P1856: onpath (the joined move indices
     on their OWN command's drawn path -- its frames, or on to the next command's first frame -- held views excluded)
     and delay (the run's median move-to-frame delay in ticks, which says whether the client was remote); P1860:
-    unnumbered, frameless."""
+    unnumbered, frameless; P1872: run (each numbered in-run move's command) and unframed ((command, pitch, yaw) of
+    each with no frame of its own)."""
     bycmd = {}
     pos = {}
     for k, f in enumerate(frames):
         bycmd.setdefault(int(f[1]), []).append(f)
         pos[id(f)] = k
     out = {"comparable": 0, "joined": 0, "exact": 0, "between": 0, "bad": 0, "unstep": 0, "worst": 0.0,
-           "unnumbered": 0, "frameless": 0}
+           "unnumbered": 0, "frameless": 0, "run": [], "unframed": []}
     picked = []
     onpath = set()
     for i in range(len(mts)):
@@ -4296,9 +4297,11 @@ def command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames):
             out["unnumbered"] += 1      # P1860: in the run, so it counts against ANG_CMD_FRAMELESS
             continue
         out["comparable"] += 1
+        out["run"].append(c)
         g = bycmd.get(c)
         if g is None:
             out["frameless"] += 1
+            out["unframed"].append((c, pits[i], yaws[i]))
             continue
         y, pt = yaws[i], pits[i]
         if any(angdelta(y, f[4]) <= ANG_SOLO and angdelta(pt, f[3]) <= ANG_SOLO for f in g):
@@ -4554,6 +4557,7 @@ def angle_join(r, rec, frames):
     cmds = getattr(rec, "angle_cmds", None)
     cmd = (command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames)
            if tight and cmds is not None and len(cmds) == len(mts) else None)
+    r.cmdrule = None    # P1872: set once the pair is joined (below), for journal_anchor
     own = (cmd["onpath"] if cmd is not None and cmd["joined"] >= ANG_CMD_MIN and cmd["delay"] >= ANG_CMD_REMOTE
            else frozenset())
     # No per-move "the join was on time" test: round 3's (the join found the move's own frame) refused honest lobby
@@ -4685,6 +4689,7 @@ def angle_join(r, rec, frames):
                                    "frame under it" % (slag, slag))
         r.info["angle_dev"] += " -- the sweep's join, at %+d ticks" % slag
     # ---- the command rule (P1613) ----------------------------------------
+    r.cmdrule = cmd
     if cmd is not None:
         cj = cmd["joined"]
         cbad = 100.0 * cmd["bad"] / cj if cj else 0.0
@@ -4871,30 +4876,40 @@ def angle_join(r, rec, frames):
 # P1872: THE JOURNAL ANCHOR.  Every rule above compares two files of which the client writes one, so a sidecar
 # that draws its altered angles (an extra frame at the sent angle) passes them all.  The input journal records every
 # angle the view held at an input frame and every angle set between them (hidcheck.view_anchor).  A .view frame of
-# command c must show one of the angles recorded for a frame that could have built c or c-1 (one drawn just after
-# a send carries the next number), or the angle in force when that window opened.  Where the journal has no `f`
+# command c must show an angle recorded for a frame that could have built c (one drawn just after a send already
+# carries c while its input built c-1, and that input's records end after the next `f`), or the angle in force
+# when that window opened.  Where the journal has no `f`
 # for a stretch (no input events) the window spans it, and what it holds is keyboard turn and server sets, so a
-# view-only turn is bounded by those.  Only beside the command rule: the windows rest on the .view's command
-# column, which only that rule pins to the server's record (a recording without `cseq` is not anchored).
+# view-only turn is bounded by those.  A move with no frame of its own is held the same way by its sent angle.
+# Only beside the command rule (it pins the .view's command column to the server's record; a recording with
+# restore or session history never reaches it, see angle_epoch) and only on an anglecause journal (without it a
+# server set drawn before the next input is unrecorded): otherwise not anchored.
 # Fleet, 29 Nov (278 pairs, 7.16M frames): every frame of the 152 anglecause journals within ANCHOR_EPS of a
-# recorded angle, the 126 older ones within 1.01 deg (their server sets between input and render are unrecorded);
-# coverage 88-100%.
+# recorded angle (the same with a window from c-1); the 143 anchored pairs cover 99.74-100% of their frames, and
+# their journals open 2-48 moves into the run (the client hears of the start a round trip late).
 ANCHOR_EPS = 0.0055         # the .view's %.2f print against the journal's %.6f of the same float
-ANCHOR_CUT = ANG_SOLO       # deg off every angle the window recorded that counts against a frame (anglecause)
-ANCHOR_CUT_OLD = 3.0        # ...on a journal without anglecause
+ANCHOR_CUT = ANG_SOLO       # deg off every angle the window recorded that counts against a frame
 ANCHOR_MIN = 3              # commands with such a frame, and
 ANCHOR_HOLD = 0.1           # per cent of the judged commands: past both a fault; any fewer, never cleared
-ANCHOR_COVER = 75.0         # per cent of the .view's frames judged, or the angles are never cleared
-ANCHOR_WINDOW = 2000        # records a frame's window may hold; wider is left unjudged (fleet max 401)
+ANCHOR_COVER = 98.0         # per cent of the .view's frames the journal must judge
+ANCHOR_LEAD = 96            # numbered moves the run may make before the journal opens (fleet max 48)
+ANCHOR_WINDOW = 512         # records a frame's window may hold; wider is left unjudged (fleet max 401)
+ANCHOR_BUDGET = 64          # window records read per frame on average; past it nothing is judged
 
 
-def journal_anchor(r, frames, anchor):
-    """P1872: hold each .view frame to the angles its journal recorded -> r.info angle_journal and angle_anchor
-    ("held", "unexplained", "blind" or "fault"; anything but "held" keeps the angles from clearing)."""
+def _anchor_window(anchor, lo, hi):
+    """[a, b): the records whose command bounds meet [lo, hi], and the one in force before them."""
+    return max(bisect.bisect_left(anchor.hi, lo) - 1, 0), bisect.bisect_right(anchor.lo, hi)
+
+
+def journal_anchor(r, frames, anchor, cmd):
+    """P1872: hold each .view frame, and each move with no frame of its own, to the angles the journal recorded ->
+    r.info angle_journal and angle_anchor ("held", "unexplained", "blind" or "fault"; anything but "held" keeps
+    the angles from clearing).  `cmd` is command_rule's result."""
     lo, hi = min(f[1] for f in frames), max(f[1] for f in frames)
     why = anchor.why
-    if why is None and any(b[1] < a[1] for a, b in zip(frames, frames[1:])):
-        why = "the sidecar's command numbers restart"
+    if why is None and not anchor.anglecause:
+        why = "the journal records no anglecause (server sets drawn before the next input are not in it)"
     elif why is None and (anchor.last < lo or anchor.first > hi):
         why = "its command numbers %d..%d do not meet the sidecar's %d..%d" % (anchor.first, anchor.last, lo, hi)
     if why:
@@ -4902,51 +4917,76 @@ def journal_anchor(r, frames, anchor):
         r.info["angle_journal"] = "NOT JUDGED -- " + why
         r.note("the input journal cannot anchor this sidecar: %s -- the angles are not cleared (P1872)" % why)
         return
-    cut = ANCHOR_CUT if anchor.anglecause else ANCHOR_CUT_OLD
-    P, Y, LO, HI = anchor.pitch, anchor.yaw, anchor.lo, anchor.hi
-    # It opens a frame or two after the sidecar and, closed by its `end`, shuts after it; cut short, it stops at its
-    # last command.
-    top = float("inf") if anchor.ended else anchor.last
-    judged = near = 0
+    P, Y = anchor.pitch, anchor.yaw
+    # It opens a frame or two after the sidecar; closed by its `end` it shuts after it, cut short it may have
+    # stopped inside its last command.
+    first, top = anchor.first + 2, float("inf") if anchor.ended else anchor.last - 1
+    judged = near = spent = 0
     cmds, bad = set(), {}
     memo = None     # a held view repeats one frame over one window
     for f in frames:
         c = int(f[1])
-        if not anchor.first + 2 <= c <= top:
+        if not first <= c <= top:
             continue
-        a = max(bisect.bisect_left(HI, c - 1) - 1, 0)
-        b = bisect.bisect_right(LO, c)
+        a, b = _anchor_window(anchor, c, c)
         if not 0 < b - a <= ANCHOR_WINDOW:
             continue
         judged += 1
         cmds.add(c)
         if memo is None or memo[0] != (a, b, f[3], f[4]):
+            spent += b - a
             memo = ((a, b, f[3], f[4]),
                     min(max(angdelta(f[4], Y[i]), angdelta(f[3], P[i])) for i in range(a, b)))
         d = memo[1]
-        if d > cut:
+        if d > ANCHOR_CUT:
             bad[c] = max(bad.get(c, 0.0), d)
         elif d > ANCHOR_EPS:
             near += 1
+        if spent > ANCHOR_BUDGET * len(frames):
+            break
+    # A move with no frame of its own (P1860 lets up to 5% through): its sent angle is P136's resample of the views
+    # around its command, so it must lie on the path between two recorded angles of commands c-2..c+1.
+    unframed = 0
+    for c, pt, y in cmd["unframed"]:
+        if not first <= c <= top:
+            continue
+        a, b = _anchor_window(anchor, c - 2, c + 1)
+        if not 0 < b - a <= ANCHOR_WINDOW:
+            continue
+        spent += b - a
+        if not any(angdelta(y, Y[i]) <= ANCHOR_CUT and angdelta(pt, P[i]) <= ANCHOR_CUT for i in range(a, b)) and \
+                not any(_onseg(y, Y[i], Y[i + 1]) and _onseg(pt, P[i], P[i + 1]) for i in range(a, b - 1)):
+            unframed += 1
+    run = cmd["run"]
+    spanned = sum(1 for c in run if first <= c <= top)
+    lead = sum(1 for c in run if c < first)
     cover = 100.0 * judged / len(frames)
     worst = max(bad.items(), key=lambda kv: kv[1]) if bad else None
-    r.info["angle_journal"] = ("%d of %d frames (%.0f%%) held to the input journal: %d of %d commands show an angle "
-                               "it never recorded (past %g deg%s); %d frame(s) off by less"
-                               % (judged, len(frames), cover, len(bad), len(cmds), cut,
-                                  ", worst %.2f at command %d" % (worst[1], worst[0]) if worst else "", near))
+    r.info["angle_journal"] = ("%d of %d frames held to the input journal, which spans %d of %d numbered moves: %d of "
+                               "%d commands show an angle it never recorded (past %g deg%s), %d of %d moves with no "
+                               "frame send one; %d frame(s) off by less"
+                               % (judged, len(frames), spanned, len(run), len(bad), len(cmds), ANCHOR_CUT,
+                                  ", worst %.2f at command %d" % (worst[1], worst[0]) if worst else "",
+                                  unframed, len(cmd["unframed"]), near))
     if len(bad) >= ANCHOR_MIN and 100.0 * len(bad) / len(cmds) > ANCHOR_HOLD:
         r.info["angle_anchor"] = "fault"
         r.fault("the sidecar shows angles its input journal never recorded: %d of %d commands past %g deg, "
-                "worst %.2f" % (len(bad), len(cmds), cut, worst[1]))
-    elif bad:
-        r.info["angle_anchor"] = "unexplained"
-        r.note("%d command(s) of the sidecar show an angle the input journal never recorded (worst %.2f deg), under "
-               "the fault bar (%d and %g%% of judged commands): the angles are not cleared (P1872)"
-               % (len(bad), worst[1], ANCHOR_MIN, ANCHOR_HOLD))
-    elif cover < ANCHOR_COVER:
+                "worst %.2f" % (len(bad), len(cmds), ANCHOR_CUT, worst[1]))
+    elif spent > ANCHOR_BUDGET * len(frames):
         r.info["angle_anchor"] = "blind"
-        r.note("the input journal anchored %.0f%% of the sidecar's frames, under the %g%% it needs: the angles are "
-               "not cleared (P1872)" % (cover, ANCHOR_COVER))
+        r.note("the input journal's windows are too wide to judge (over %d records a frame): the angles are not "
+               "cleared (P1872)" % ANCHOR_BUDGET)
+    elif bad or unframed:
+        r.info["angle_anchor"] = "unexplained"
+        r.note("%d command(s) of the sidecar and %d move(s) with no frame show an angle the input journal never "
+               "recorded, under the fault bar (%d and %g%% of judged commands): the angles are not cleared (P1872)"
+               % (len(bad), unframed, ANCHOR_MIN, ANCHOR_HOLD))
+    elif not anchor.ended or lead > ANCHOR_LEAD or cover < ANCHOR_COVER:
+        r.info["angle_anchor"] = "blind"
+        r.note("the input journal %s: the angles are not cleared (P1872)"
+               % ("was cut short (truncated, or never closed)" if not anchor.ended else
+                  "opens %d moves into the run, past the %d allowed" % (lead, ANCHOR_LEAD) if lead > ANCHOR_LEAD else
+                  "judges %.1f%% of the sidecar's frames, under the %g%% it needs" % (cover, ANCHOR_COVER)))
     else:
         r.info["angle_anchor"] = "held"
 
@@ -5139,8 +5179,8 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
                     % (vmax, rec_report.info["ticks"]))
     if rec_report is not None:
         angle_join(r, rec_report, frames)
-        if journal is not None and "angle_cmd" in r.info:
-            journal_anchor(r, frames, journal)      # P1872: see ANCHOR_EPS
+        if journal is not None and getattr(r, "cmdrule", None) is not None:
+            journal_anchor(r, frames, journal, r.cmdrule)   # P1872: only where the command rule ran
     return r
 
 

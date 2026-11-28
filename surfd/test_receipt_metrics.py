@@ -115,7 +115,7 @@ def case_keyboard_observations():
             check('keys: independent identity ACTS', snapshot(c)['metrics']['identity_judged'], 5)
             check('keys: diagnostics never accuse; existing faults retained',
                   (row(c)['journal'], row(c)['verdict'], row(c)['angles']),
-                  ('FAULT' if options.get('malformed') else 'OK', 'VALID', 'OK'))
+                  ('FAULT' if options.get('malformed') else 'OK', 'VALID', 'BLIND'))   # P1872: no anchor
             saved = row(c)
             with mock.patch.object(rc, 'join_journal', wraps=rc.join_journal) as acted:
                 got = sw.receipt_step(c, now=now + 60)
@@ -166,7 +166,8 @@ def case_late_journal_and_io():
         with mock.patch.object(rc, 'join_angles', wraps=rc.join_angles) as angles:
             got = sw.receipt_step(c, now=now+120)
         ctl = observation(rc, rp)
-        check('late: journal-only CONTROL ACTS', (got, angles.call_count), ((1, 0), 0))
+        check('late: journal-only CONTROL ACTS (P1872: re-joins the angles once)', (got, angles.call_count),
+              ((1, 0), 1))
         check('late: measured snapshot installed', snapshot(c), ctl.journal_metrics)
         check('late: no key sighting replay', keys(c), sightings)
     finally:

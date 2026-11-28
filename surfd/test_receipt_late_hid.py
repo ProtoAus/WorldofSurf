@@ -93,7 +93,10 @@ def case_outcomes():
                 mock.patch.object(rc, "join_angles", wraps=rc.join_angles) as angles:
             got = sweep.receipt_step(conn, now=now + 180)
         check(kind + ": late arrival actually joins", (got, uploaded.call_count), ((1, bad), 1))
-        check(kind + ": no historical rec/angle reinterpretation", (rec.call_count, angles.call_count), (0, 0))
+        # P1872: a late journal looks for the recording to re-anchor the angles (sweep.late_journal_angles, on a
+        # clone, for a verified receipt whose journal digest holds); none is on disk here, so no angle join runs.
+        check(kind + ": no historical rec/angle reinterpretation", (rec.call_count, angles.call_count),
+              (int(not bad and kind != "prior-fault"), 0))
         after = row(conn)
         expected = dict(before, journal=journal, journal_reason=control.journal_detail[:300],
                         journal_metrics=json.dumps(control.journal_metrics, sort_keys=True,
@@ -128,7 +131,8 @@ def case_pruned_recording():
         put(rp[:-5] + ".hid", healthy)
         with mock.patch.object(rc, "join_rec", wraps=rc.join_rec) as rec:
             got = sweep.receipt_step(conn, now=now + 120)
-        check("prune: late HID acts without rejoining removed recording", (got, rec.call_count), ((1, 0), 0))
+        check("prune: late HID acts without rejoining removed recording (P1872: looked for, not found)",
+              (got, rec.call_count), ((1, 0), 1))
         after = row(conn)
         check("prune: primary historical fault preserved", {k: v for k, v in after.items()
               if k not in ("journal", "journal_reason", "journal_metrics")}, {k: v for k, v in before.items()

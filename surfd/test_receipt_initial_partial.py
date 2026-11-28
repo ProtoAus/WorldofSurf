@@ -82,7 +82,7 @@ def case_completion():
             before, key_before = first_partial(sw, c, rp, now, failed)
             control = sw.read_receipt(rp)
             check('CONTROL uninterrupted actual readers judge contents',
-                  (control[0], control[3], control[6], control[9]), ('FAULT', 'OK', 'OK', False))
+                  (control[0], control[3], control[6], control[9]), ('FAULT', 'BLIND', 'OK', False))   # P1872: no anchor
             with mock.patch.object(rc, 'join_angles', wraps=rc.join_angles) as angles, \
                     mock.patch.object(rc, 'join_journal', wraps=rc.join_journal) as journal:
                 got = sw.receipt_step(c, limit=1, now=now + 60)
@@ -91,7 +91,7 @@ def case_completion():
             check(failed + ': fault attribution/time/key observations preserved',
                   (unchanged_history(row(c), before), keys(c)), (True, key_before))
             check(failed + ': newly measured contents and completion stored',
-                  (row(c)['angles'], row(c)['journal'], row(c)['stale'], state(c)), ('OK', 'OK', 0, []))
+                  (row(c)['angles'], row(c)['journal'], row(c)['stale'], state(c)), ('BLIND', 'OK', 0, []))
             put(rp[:-5] + '.view', b'completed source replacement')
             with mock.patch.object(rc, 'read', wraps=rc.read) as reads:
                 got = sw.receipt_step(c, now=now + 120)
@@ -121,7 +121,7 @@ def case_repeated_partial():
         check('recovery after repeat ACTS', sw.receipt_step(c, now=now + 120), (1, 0))
         check('recovery retains original fault but measures recovered contents',
               (unchanged_history(row(c), before), row(c)['angles'], row(c)['journal'], keys(c)),
-              (True, 'OK', 'OK', key_before))
+              (True, 'BLIND', 'OK', key_before))
     finally:
         restore_game(rc)
         c.close()
@@ -165,7 +165,7 @@ def case_identity_and_loss():
             put(rp[:-5] + '.view', view)
             check(changed + ': original restoration full completion ACTS', sw.receipt_step(c, now=now + 120), (1, 0))
             check(changed + ': restored result complete, sightings unchanged',
-                  (row(c)['angles'], row(c)['journal'], state(c), keys(c)), ('OK', 'OK', [], key_before))
+                  (row(c)['angles'], row(c)['journal'], state(c), keys(c)), ('BLIND', 'OK', [], key_before))
         finally:
             restore_game(rc)
             c.close()
@@ -188,7 +188,7 @@ def case_absence_and_arrival():
         check('late recording ACTS on original receipt', sw.receipt_step(c, now=now + 180), (1, 0))
         check('late pair retains history and key sightings',
               (unchanged_history(row(c), before), row(c)['angles'], waits(c), keys(c)),
-              (True, 'OK', (0, 0), key_before))
+              (True, 'BLIND', (0, 0), key_before))
     finally:
         restore_game(rc)
         c.close()
@@ -251,7 +251,7 @@ def case_explicit_repaired():
         put(recpath, rec)
         control = sw.read_receipt(rp)
         check('explicit repair CONTROL current full reader actually clears contradiction',
-              (control[0], control[3], control[6], control[9]), ('VALID', 'OK', 'OK', False))
+              (control[0], control[3], control[6], control[9]), ('VALID', 'BLIND', 'OK', False))
         sw.mark_receipts_stale(c)
         check('explicit repair: only automatic token retired, row still awaits read',
               (state(c), row(c)['verdict'], row(c)['stale']), ([], 'FAULT', 2))

@@ -112,7 +112,7 @@ def case_outcomes():
             check(kind + ': CONTROL view digest ACTS', bool(control.digest_bad), kind in ('digest', 'unsigned'))
             check(kind + ': CONTROL pair ACTS', control.angles,
                   '' if kind == 'no-rec' else 'FAULT' if kind in ('off-angle', 'digest', 'unsigned')
-                  else 'BLIND' if kind == 'legacy-pair' else 'OK')
+                  else 'BLIND')     # P1872: no journal anchor, so never OK
             # Even a replaced/unreadable HID must not be read on this source retry.
             put(rp[:-5] + '.hid', b'unrelated late journal replacement')
             with mock.patch.object(rc, 'join_rec', wraps=rc.join_rec) as rec_join, \
@@ -215,9 +215,9 @@ def case_races_and_coarrival():
         check('coarrival: both missing states captured', (before['journal'], waits(conn)), ('ABSENT', 1))
         put(rp[:-5] + '.view', view);put(rp[:-5] + '.hid', suite._journal_text().encode('utf-8'))
         check('coarrival: bounded first source ACTS', sweep.receipt_step(conn, limit=1, now=now + 240), (1, 0))
-        check('coarrival: view moves, journal untouched', (row(conn)['angles'], row(conn)['journal'], waits(conn)), ('OK', 'ABSENT', 0))
+        check('coarrival: view moves, journal untouched', (row(conn)['angles'], row(conn)['journal'], waits(conn)), ('BLIND', 'ABSENT', 0))
         check('coarrival: bounded second source ACTS', sweep.receipt_step(conn, limit=1, now=now + 300), (1, 0))
-        check('coarrival: journal recovery preserves pair/keys', (row(conn)['angles'], row(conn)['journal'], keys(conn)), ('OK', 'OK', before_keys))
+        check('coarrival: journal recovery preserves pair/keys', (row(conn)['angles'], row(conn)['journal'], keys(conn)), ('BLIND', 'OK', before_keys))
     finally:
         restore_game(rc)
 
@@ -247,10 +247,10 @@ def case_source_fairness():
                 check(failed + ': co-ready source pass %d bounded/ACTS' % i, (got, reads.call_count), ((i, 0), 1))
             check(failed + ': healthy source not blocked on same receipt',
                   (row(conn)['angles'], row(conn)['journal'], keys(conn)),
-                  (('', 'OK', before_keys) if failed == 'view' else ('OK', 'ABSENT', before_keys)))
+                  (('', 'OK', before_keys) if failed == 'view' else ('BLIND', 'ABSENT', before_keys)))
             check(failed + ': failed source restoration ACTS', sweep.receipt_step(conn, now=now + 300), (1, 0))
             check(failed + ': both sources complete without key recount',
-                  (row(conn)['angles'], row(conn)['journal'], waits(conn), keys(conn)), ('OK', 'OK', 0, before_keys))
+                  (row(conn)['angles'], row(conn)['journal'], waits(conn), keys(conn)), ('BLIND', 'OK', 0, before_keys))
         finally:
             restore_game(rc)
 
@@ -311,7 +311,7 @@ def case_selection_race():
                 with mock.patch.object(rc, 'join_journal', wraps=rc.join_journal) as journal:
                     got = sweep.receipt_step(conn, now=now + 120)
                 check(label + ': stable-view restoration ACTS without HID', (got, journal.call_count), ((1, 0), 0))
-                check(label + ': restored join preserves completed HID finding', row(conn), dict(before, angles='OK', angles_reason=angle_reason(rc, rp)))
+                check(label + ': restored join preserves completed HID finding', row(conn), dict(before, angles='BLIND', angles_reason=angle_reason(rc, rp)))
                 check(label + ': completion retires only view readiness', (waits(conn), keys(conn)), (0, before_keys))
             finally:
                 restore_game(rc)
@@ -332,7 +332,7 @@ def case_captured_absence():
         check('capture: full read acts, late bytes do not change its snapshot',
               (got, row(conn)['angles'], waits(conn)), ((1, 0), '', 1))
         check('capture: subsequent observed arrival actually joins', sweep.receipt_step(conn, now=now + 120), (1, 0))
-        check('capture: pair judged and readiness retired', (row(conn)['angles'], waits(conn)), ('OK', 0))
+        check('capture: pair judged and readiness retired', (row(conn)['angles'], waits(conn)), ('BLIND', 0))
     finally:
         restore_game(rc)
 
@@ -364,7 +364,7 @@ def case_deferred_fault():
         # must survive the completion of this source's interrupted read.
         put(recpath, text.replace('\nnonce ' + '0' * 32, '').encode('utf-8'))
         check('partial: recovery actually finishes view check', sweep.receipt_step(conn, now=now + 120), (1, 0))
-        check('partial: recovery cannot erase fault', row(conn), dict(expected, angles='OK', angles_reason=angle_reason(rc, rp)))
+        check('partial: recovery cannot erase fault', row(conn), dict(expected, angles='BLIND', angles_reason=angle_reason(rc, rp)))
         check('partial: only completed view retires readiness', (waits(conn), keys(conn)), (0, before_keys))
     finally:
         restore_game(rc)

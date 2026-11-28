@@ -614,28 +614,51 @@ def join_uploaded(r, want):
         check_file(r, key, path, sibling=True)
 
 
+def journal_report(r, path, data):
+    """hidcheck's report on the captured journal bytes.  The REC is the caller's server-custody artifact, not
+    authenticated by the client's signature: the signed nonce/digest and fault-free REC joins must already agree
+    before its rows can license a source reset."""
+    import hidcheck
+    rec = getattr(r, "rec_report", None)
+    operations = getattr(rec, "angle_ops", None)
+    if (operations is not None and r.ok is True and not r.faults
+            and not rec.faults and signed_get(r, "nonce")):
+        return hidcheck.check_hid(path, data=data, angle_authority={
+            "nonce": signed_get(r, "nonce"), "operations": operations})
+    return hidcheck.check_hid(path, data=data)
+
+
+def journal_word(h):
+    """The journal column's word for a hidcheck report (see join_journal)."""
+    if h.faults:
+        return "FAULT"
+    if h.info.get("identity_unresolved") or not h.info.get("identity_judged") or h.info.get("identity_blind"):
+        return "BLIND"
+    return "OK"
+
+
 def angle_journal(r, want):
-    """P1872: the signed journal as a hidcheck.ViewAnchor for the angle check -> (anchor, why).  (None, None): the
-    receipt signs no kept journal, so there is nothing to anchor to (NOEV marks a missing one); (None, why): it signs
-    one that is not here or cannot anchor, so the angles may not clear -- never a fault.  An unreadable journal does
-    not defer the angle check: a late view's read must not wait on its journal (sweep source fairness)."""
+    """P1872: the signed journal for the angle check -> (anchor, path, data, why): a hidcheck.ViewAnchor and the
+    captured bytes, or why there is none (the angles then never clear -- never a fault either).  An unreadable
+    journal does not defer the angle check: a late view's read must not wait on its journal (sweep source
+    fairness); the journal-only reread re-runs the angle join when it arrives."""
     f = (signed_get(r, "hid") or "").split()
     if len(f) != 3 or f[0] == "-" or f[2] != "1":
-        return None, None
+        return None, None, None, "the receipt signs no kept journal"
     path = want["hid"] if isinstance(want.get("hid"), str) else os.path.splitext(r.path)[0] + ".hid"
     try:
         data = file_bytes(r, path)
     except OSError as exc:
-        return None, "the journal could not be read (%s)" % (exc.strerror or type(exc).__name__)
+        return None, None, None, "the journal could not be read (%s)" % (exc.strerror or type(exc).__name__)
     if data is None:
-        return None, "the journal this receipt signs is not here"
+        return None, None, None, "the journal this receipt signs had not arrived when this was read"
     if hashlib.sha256(data).hexdigest() != f[0]:
-        return None, "the journal here is not the one this receipt signs"
+        return None, None, None, "the journal here is not the one this receipt signs"
     try:
         import hidcheck
-        return hidcheck.view_anchor(data), None
+        return hidcheck.view_anchor(data), path, data, None
     except Exception as exc:
-        return None, "the journal could not be read for the anchor (%r)" % exc
+        return None, None, None, "the journal could not be read for the anchor (%r)" % exc
 
 
 def join_angles(r, want):
@@ -663,7 +686,7 @@ def join_angles(r, want):
             return
         import reccheck
         rec = recording_report(r)
-        anchor, unanchored = angle_journal(r, want)
+        anchor, hidpath, hiddata, unanchored = angle_journal(r, want)
         v = reccheck.check_view(view, rec, data=data, journal=anchor)
     except OSError as exc:
         r.ioerror = True
@@ -704,11 +727,20 @@ def join_angles(r, want):
             return
     solo = v.info.get("angle_solo", "")
     cmdl = v.info.get("angle_cmd", "")     # P1613
-    unanchored = unanchored if cmdl else None   # P1872 anchors only beside the command rule (reccheck ANCHOR_EPS)
-    jrnl = ("not anchored to the input journal: " + unanchored if unanchored
-            else v.info.get("angle_journal", ""))    # P1872
+    # P1872: angles clear only on a journal anchor that held, over a journal whose own check reads OK.
+    blind = v.info.get("angle_rule", "sweep-only") != "tight" or v.info.get("angle_anchor") != "held"
+    jrnl = v.info.get("angle_journal") or "not anchored to the input journal: " + (
+        "the recording carries no command numbers" if not cmdl else unanchored or "no anchor was judged")
+    if not blind and not bad:
+        try:
+            word = journal_word(journal_report(r, hidpath, hiddata))
+        except Exception as exc:
+            word = "BLIND (%r)" % exc
+        if word != "OK":
+            blind = True
+            jrnl += "; the journal's own check reads %s, so it cannot clear the angles" % word
     # Reserve sweep's bounded detail field for measurements before validation prose.
-    detail = [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + ([jrnl] if jrnl else []) + independent[:1]
+    detail = [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + [jrnl] + independent[:1]
     detail.extend(n for n in v.notes if n.startswith("the tight angle rule did not judge this pair:"))
     r.angles_detail = "; ".join(detail)
     # BLIND IS ABOUT THE SWEEP RULE ONLY.  Nearly every run the fleet records
@@ -724,9 +756,6 @@ def join_angles(r, want):
     # and when reccheck reworded that line the branch went dead: every pair the
     # tight rule never judged -- which is most of them -- came back a confident
     # OK.  reccheck now says which rule decided, in one word.
-    # P1872: a journal here that did not hold the view to its recorded angles keeps the pair from clearing too.
-    blind = (v.info.get("angle_rule", "sweep-only") != "tight" or bool(unanchored)
-             or v.info.get("angle_anchor", "held") != "held")
     r.angles = "FAULT" if bad else ("BLIND" if blind else "OK")
     if bad:
         # SAID IN FULL, because the three facts TOGETHER are the finding and any
@@ -805,18 +834,7 @@ def join_journal(r):
         # this file, and the sweep puts this directory on sys.path before it
         # imports rcptcheck at all.  A host that has rcptcheck but not hidcheck
         # still reports everything else the receipt knows.
-        import hidcheck
-        rec = getattr(r, "rec_report", None)
-        operations = getattr(rec, "angle_ops", None)
-        # The REC is the caller's server-custody artifact, not authenticated by
-        # the client's signature. The signed nonce/digest and fault-free REC
-        # joins must already agree before its rows can license a source reset.
-        if (operations is not None and r.ok is True and not r.faults
-                and not rec.faults and signed_get(r, "nonce")):
-            h = hidcheck.check_hid(path, data=data, angle_authority={
-                "nonce": signed_get(r, "nonce"), "operations": operations})
-        else:
-            h = hidcheck.check_hid(path, data=data)
+        h = journal_report(r, path, data)
     except Exception as exc:
         # A journal too broken to parse is a finding about the file, but this
         # function must not take the receipt step down with it -- the sweep's own
@@ -856,7 +874,7 @@ def join_journal(r):
         r.journal_detail = "%s | %s" % (fault_summary, r.journal_detail)
         r.note("the journal beside this receipt does not hold up: %s"
                % h.faults[0][:300])
-    elif unresolved or not h.info.get("identity_judged") or h.info.get("identity_blind"):
+    elif journal_word(h) == "BLIND":
         # THE THIRD VERDICT.  A teleport and a whole-angle rewrite are the same
         # bytes here, and a journal the identity judged nothing in has measured
         # nothing: neither is guilty, and neither is OK.

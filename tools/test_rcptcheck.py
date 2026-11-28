@@ -84,8 +84,8 @@ def test_swap(kind, broken_first=False):
         row = conn.execute("SELECT verdict, sig, angles, journal, journal_reason FROM receipts").fetchone()
         check("swap %s: the substitution hook ACTED" % kind, state["swaps"], 1)
         check("swap %s: one captured read only" % kind, state["reads"], 1)
-        check("swap %s: angle verdict uses the signed snapshot" % kind,
-              tuple(row[:3]), ("VALID", 1, "OK"))
+        check("swap %s: angle verdict uses the signed snapshot (P1872: no journal anchor, so BLIND)" % kind,
+              tuple(row[:3]), ("VALID", 1, "BLIND"))
         check("swap %s: journal uses the signed snapshot" % kind,
               row[3], "FAULT" if broken_first else "OK")
         if broken_first:
@@ -121,7 +121,7 @@ def test_rec_swap():
         check("rec swap: replacement ACTED", state["swaps"], 1)
         check("rec swap: identity, nonce and angles share one read", state["reads"], 1)
         check("rec swap: original nonce and angles still describe captured rec",
-              (got[0], got[3]), ("VALID", "OK"))
+              (got[0], got[3]), ("VALID", "BLIND"))
         check("rec swap: CONTROL next observation catches changed nonce",
               sweep.read_receipt(rp)[0], "FAULT")
         body_only = rec.replace("\nend ", "\nnonce 1 " + "0" * 32 + "\nend ", 1)
@@ -172,7 +172,7 @@ def test_explicit_view_and_bad_digest():
             rcptcheck.check_file(r, "view", path)
             rcptcheck.join_angles(r, {"view": path})
         check("explicit view: replacement ACTED and only one read", state, {"reads": 1, "swaps": 1})
-        check("explicit view: angle parser uses explicitly hashed bytes", (r.angles, r.faults), ("OK", []))
+        check("explicit view: angle parser uses explicitly hashed bytes", (r.angles, r.faults), ("BLIND", []))
         r = rcptcheck.read(rp)
         rcptcheck.join_rec(r)
         rcptcheck.check_file(r, "view", path)
@@ -199,7 +199,7 @@ def test_missing_view_and_io():
             fh.write(view.encode("utf-8"))
         rcptcheck.join_angles(r, {})
         check("view arrival: absence captured before upload remains unjudged", r.angles, "")
-        check("view arrival: CONTROL next observation judges it", sweep.read_receipt(rp)[3], "OK")
+        check("view arrival: CONTROL next observation judges it", sweep.read_receipt(rp)[3], "BLIND")
         real_open = builtins.open
         attempts = []
 
@@ -219,7 +219,7 @@ def test_missing_view_and_io():
         check("snapshot I/O: CLI still has a nonzero-result diagnostic", r.faults[0].startswith("--view "), True)
         with mock.patch("builtins.open", side_effect=eio):
             check("snapshot I/O: sweep defers the observation", sweep.read_receipt(rp), None)
-        check("snapshot I/O: CONTROL restored access really measures angles", sweep.read_receipt(rp)[3], "OK")
+        check("snapshot I/O: CONTROL restored access really measures angles", sweep.read_receipt(rp)[3], "BLIND")
     finally:
         rc.GAME = os.path.join(os.path.dirname(fx.TOOLS), "ftesurf")
 
@@ -414,7 +414,7 @@ def test_usable_angles_keep_view_faults():
             rcptcheck.join_angles(r, {"view": "usable.view"})
         check("usable %s: captured digest check ACTED" % label,
               (("view", "usable.view") in r.digest_checked, r.digest_bad), (True, {}))
-        expected = "OK" if label == "valid" else "FAULT"
+        expected = "BLIND" if label == "valid" else "FAULT"      # P1872: no journal anchor
         check("usable %s: parsed faults cannot become a receipt OK" % label,
               (r.angles, bool(r.faults)), (expected, expected == "FAULT"))
         if reason not in ("", "angular"):
@@ -458,7 +458,7 @@ def test_signed_usable_view_faults():
                 got = sweep.read_receipt(path, **mode)
                 check("signed usable %s %s: content grade and signature stay independent"
                       % (label, mode), (got[0], got[3], got[5]),
-                      (expected, "OK" if label == "valid" else "FAULT", 1))
+                      (expected, "BLIND" if label == "valid" else "FAULT", 1))
                 if reason:
                     check("signed usable %s %s: content reason survives the sweep fields" % (label, mode),
                           reason in got[13] and (label == "mixed" or reason in got[4]), True)
@@ -485,7 +485,7 @@ def test_initial_clock_origin():
                             (vectors.HORIZON, vectors.HORIZON - 50))
     nonfinite = vectors.view_for(base)
     nonfinite[4] = "10.01 1 nan 0 0 0"
-    cases = [("trusted", trusted, good, False, "OK"),
+    cases = [("trusted", trusted, good, False, "BLIND"),     # P1872: tight, but no journal anchor
              ("before-origin", invalid, good, True, "BLIND"),
              ("restored", restored, vectors.view_for(base, rot=5), False, "BLIND"),
              ("restored-nonfinite", restored, nonfinite, False, "FAULT")]
@@ -504,6 +504,9 @@ def test_initial_clock_origin():
               bool(r.rec_report.faults), bad_rec)
         check("origin %s: receipt classification respects clock authority" % label,
               (r.angles, bool(r.faults)), (expected, expected == "FAULT"))
+        if expected != "FAULT":
+            check("origin %s: the tight rule judged it only on the trusted clock" % label,
+                  "the tight angle rule did not judge" not in r.angles_detail, label == "trusted")
         if label != "trusted":
             check("origin %s: no unsupported angular conviction" % label,
                   any("not this recording's" in x or "does not describe this recording" in x
@@ -873,23 +876,25 @@ def test_server_allowlist():
 
 def test_journal_anchor():
     """P1872: the receipt's angle verdict holds the sidecar to the journal it signs.  A drawn lie that every
-    .view/.rec rule passes faults; a signed journal that is not here or cannot anchor never clears; none signed, or
-    a recording without command numbers, changes nothing."""
+    .view/.rec rule passes faults; angles clear only on an anchor that held over a journal hidcheck passes; a late
+    journal re-anchors them in the sweep's journal-only reread."""
+    import time
     import test_reccheck as rt
     surfd, sweep, _runs = fx.fresh()
     sweep.TOOLS = fx.TOOLS
     base = rt.build(sweep=600, packets=3000, cmdseq=1000)
     lied = set(range(100, 2400, 5))
 
-    def receipt(rid, lie=False, journal=True, signed_other=False, unsigned=False, cseq=True):
+    def receipt(rid, lie=False, journal=True, signed_other=False, unsigned=False, cseq=True, jtext=None,
+                stop=None, age=1):
         L = [("runid " + rid) if l.startswith("runid ") else l for l in base
              if cseq or not l.startswith(("cmdseq ", "cseq "))]
         v = rt.view_for(L)
-        J = rt.journal_for(L, v).encode("utf-8")
+        J = (jtext or rt.journal_for(L, v, stop=stop)).encode("utf-8")
         if lie:
             L, v = rt.drawn_lie(L, v, lied, round(30.0 / rt.QUANTUM))
         rp, _pub = fx.make_receipt(surfd.EVIDENCE_DIR, rid, view=("\n".join(v) + "\n").encode("utf-8"),
-                                   hid=None if unsigned else J, age=1)
+                                   hid=None if unsigned else J, age=age)
         fx.with_rec(surfd, sweep, rid, "\n".join(L) + "\n")
         hp = rp[:-5] + ".hid"
         if not journal:
@@ -897,7 +902,7 @@ def test_journal_anchor():
         if signed_other:
             with open(hp, "wb") as fh:
                 fh.write(J.replace(b"\nv ", b"\nv  ", 1))
-        return rp
+        return rp, J
 
     def joined(rp):
         r = rcptcheck.read(rp)
@@ -909,41 +914,70 @@ def test_journal_anchor():
         return r
 
     try:
-        r = joined(receipt("20261129-000100-0"))
+        r = joined(receipt("20261129-000100-0")[0])
         check("anchor: honest pair and its journal: VALID, angles OK", (r.faults, r.angles), ([], "OK"))
         check("anchor: the detail carries the journal's measurement",
-              "held to the input journal: 0 of" in r.angles_detail, True)
-        r = joined(receipt("20261129-000101-0", lie=True))
+              "held to the input journal" in r.angles_detail and "0 of 2498 commands" in r.angles_detail, True)
+        r = joined(receipt("20261129-000101-0", lie=True)[0])
         check("anchor: a drawn lie with its honest journal: angles FAULT", r.angles, "FAULT")
         check("anchor: ...and the receipt faults, saying so first",
               bool(r.faults) and "shows angles its signed input journal never recorded" in r.faults[0], True)
-        r = joined(receipt("20261129-000102-0", lie=True, journal=False))
+        r = joined(receipt("20261129-000102-0", lie=True, journal=False)[0])
         check("anchor: a signed journal not here: angles BLIND, not a fault", (r.faults, r.angles), ([], "BLIND"))
-        check("anchor: ...and the detail says why", "journal this receipt signs is not here" in r.angles_detail, True)
-        r = joined(receipt("20261129-000103-0", lie=True, unsigned=True))
-        check("anchor: no kept journal signed: unchanged, OK (NOEV's case)", (r.faults, r.angles), ([], "OK"))
-        r = joined(receipt("20261129-000107-0", lie=True, cseq=False))
-        check("anchor: a recording without command numbers: not anchored, unchanged", (r.faults, r.angles),
-              ([], "OK"))
-        rp = receipt("20261129-000108-0", lie=True)
+        check("anchor: ...and the detail says why", "had not arrived when this was read" in r.angles_detail, True)
+        r = joined(receipt("20261129-000103-0", unsigned=True)[0])
+        check("anchor: no kept journal signed, honest pair: BLIND, never OK", (r.faults, r.angles), ([], "BLIND"))
+        r = joined(receipt("20261129-000107-0", cseq=False)[0])
+        check("anchor: a recording without command numbers: BLIND, never OK", (r.faults, r.angles), ([], "BLIND"))
+        check("anchor: ...the detail says so", "carries no command numbers" in r.angles_detail, True)
+        r = joined(receipt("20261129-000109-0", stop=1250)[0])
+        check("anchor: a truncated journal under an honest pair: BLIND (the anchor did not hold)",
+              (r.faults, r.angles), ([], "BLIND"))
+        L = [l for l in base]
+        J = rt.journal_for(L, rt.view_for(L))
+        k = J.index("\nv ", J.index("\nv ", 2000) + 1)
+        broken = J[:k] + "\nv 30 7" + J[J.index(" ", k + 7):]        # one view record's counts: identity broken
+        check("anchor: the identity-broken fixture ACTS on hidcheck",
+              rcptcheck.journal_word(hidcheck.check_hid("x.hid", data=broken.encode())), "FAULT")
+        r = joined(receipt("20261129-000110-0", jtext=broken)[0])
+        check("anchor: a journal hidcheck does not pass: angles BLIND though its angles anchor",
+              (r.faults, r.angles, "own check reads FAULT" in r.angles_detail), ([], "BLIND", True))
+        rp = receipt("20261129-000108-0", lie=True)[0]
         r = rcptcheck.read(rp)
         rcptcheck.join_rec(r)
         r.file_bytes[rp[:-5] + ".hid"] = OSError(5, "Input/output error")
         rcptcheck.join_angles(r, {})
         check("anchor: an unreadable journal: BLIND, the angle check not deferred", (r.angles, r.ioerror),
               ("BLIND", False))
-        r = joined(receipt("20261129-000104-0", signed_other=True))
+        r = joined(receipt("20261129-000104-0", signed_other=True)[0])
         check("anchor: a journal here that is not the signed one: angles BLIND, never OK", r.angles, "BLIND")
         check("anchor: ...and the digest fault is join_uploaded's, as before",
               any("hashes to" in f for f in r.faults), True)
         # The consumer: the sweep's full read and its late-view read store the anchored verdict.
-        rp = receipt("20261129-000105-0", lie=True)
+        rp = receipt("20261129-000105-0", lie=True)[0]
         got = sweep.read_receipt(rp)
         check("anchor: sweep full read stores the fault", (got[0], got[3]), ("FAULT", "FAULT"))
         got = sweep.read_receipt(rp, view_only=True)
         check("anchor: sweep late-view read holds the view to the journal too", (got[0], got[3]), ("FAULT", "FAULT"))
-        got = sweep.read_receipt(receipt("20261129-000106-0"))
+        got = sweep.read_receipt(receipt("20261129-000106-0")[0])
         check("anchor: sweep full read of the honest pair", (got[0], got[3]), ("VALID", "OK"))
+        # A late journal: the journal-only reread re-runs the angle join (S6).
+        conn = surfd.connect()
+        now = int(time.time())
+        for rid, lie_, want in (("20261129-000111-0", False, ("VALID", "OK")),
+                                ("20261129-000112-0", True, ("FAULT", "FAULT"))):
+            name = "drawn lie" if lie_ else "honest"
+            rp, J = receipt(rid, lie=lie_, journal=False, age=now - 2 * surfd.EVIDENCE_SETTLE)
+            sweep.receipt_step(conn, now=now)
+            row = lambda: conn.execute("SELECT verdict, angles, journal FROM receipts WHERE runid = ?",
+                                       (rid,)).fetchone()
+            check("anchor late %s: first read, journal pending: angles BLIND" % name, tuple(row()),
+                  ("VALID", "BLIND", "PENDING"))
+            with open(rp[:-5] + ".hid", "wb") as fh:
+                fh.write(J)
+            sweep.receipt_step(conn, now=now + 60)
+            check("anchor late %s: the journal arrives: angles re-anchored" % name, tuple(row())[:2], want)
+        conn.close()
     finally:
         rcptcheck.GAME = os.path.join(os.path.dirname(fx.TOOLS), "ftesurf")
 

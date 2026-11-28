@@ -3725,6 +3725,9 @@ def view_anchor(data):
                 a.last = q
                 if a.first is None:
                     a.first = q
+                if len(lpos) > ANCHOR_MAX:
+                    a.why = "more than %d records" % ANCHOR_MAX
+                    return a
                 continue
             if k == "v":
                 if len(t) not in (7, 9):
@@ -3753,7 +3756,10 @@ def view_anchor(data):
             elif k == "angleop":
                 if len(t) not in (15, 16):
                     raise ValueError
-                pose = _angle_pose(t[11:14])
+                pre, pose = _angle_pose(t[8:11]), _angle_pose(t[11:14])
+                a.pitch.append(pre[0])      # the angle it turned from, then its result
+                a.yaw.append(pre[1])
+                a.lo.append(a.last if a.last is not None else -1)
             else:
                 continue
         except ValueError:
@@ -3763,7 +3769,7 @@ def view_anchor(data):
         a.yaw.append(pose[1])
         a.lo.append(a.last if a.last is not None else -1)
         vlast = k == "v"
-        if len(a.pitch) > ANCHOR_MAX or len(lpos) > ANCHOR_MAX:
+        if len(a.pitch) > ANCHOR_MAX:
             a.why = "more than %d records" % ANCHOR_MAX
             return a
     if base is not None:

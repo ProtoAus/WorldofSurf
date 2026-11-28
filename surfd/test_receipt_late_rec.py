@@ -103,7 +103,8 @@ def case_outcomes():
                 sw.receipt_step(c, now=now)
                 before, before_keys = row(c), keys(c)
             put(path, rec.encode('utf-8'))
-            expected_angle = 'BLIND' if kind == 'BLIND' else 'FAULT' if kind in ('angles', 'digest', 'unsigned') else 'OK'
+            # P1872: no journal anchor in these fixtures, so a clean pair is BLIND, never OK.
+            expected_angle = 'FAULT' if kind in ('angles', 'digest', 'unsigned') else 'BLIND'
             ctl = control(rc, rp, expected_angle, kind in ('angles', 'nonce', 'digest', 'unsigned', 'ticks'))
             with mock.patch.object(rc, 'join_rec', wraps=rc.join_rec) as joins, \
                     mock.patch.object(rc, 'join_journal', wraps=rc.join_journal) as journal:
@@ -145,10 +146,10 @@ def case_arrival_order_and_locations():
                     check('rec-first: nonce read ACTS without view', sw.receipt_step(c, now=now + 60), (1, 0))
                     check('rec-first: only recording readiness retired', (waits(c, 'view'), waits(c)), (1, 0))
                     put(rp[:-5] + '.view', view)
-                control(rc, rp, 'OK')
+                control(rc, rp, 'BLIND')
                 check(leg + '/' + first + ': final pair ACTS', sw.receipt_step(c, now=now + 120), (1, 0))
                 check('arrival order: pair only, no history/key reset', (row(c), keys(c), waits(c), waits(c, 'view')),
-                      (dict(before, angles='OK', angles_reason=angle_reason(rc, rp)), before_keys, 0, 0))
+                      (dict(before, angles='BLIND', angles_reason=angle_reason(rc, rp)), before_keys, 0, 0))
             finally:
                 restore_game(rc)
 
@@ -207,7 +208,7 @@ def case_identity():
             check(kind + ': replacement rejected before joins', (got, joins.call_count, row(c), keys(c), waits(c)), ((0, 0), 0, before, before_keys, 1))
             put(rp, saved); os.utime(rp, (old,) * 2); put(rp[:-5] + '.view', view)
             check(kind + ': original recovery ACTS', sw.receipt_step(c, now=now + 120), (1, 0))
-            check(kind + ': recovery preserves binding and keys', (row(c), keys(c)), (dict(before, angles='OK', angles_reason=angle_reason(rc, rp)), before_keys))
+            check(kind + ': recovery preserves binding and keys', (row(c), keys(c)), (dict(before, angles='BLIND', angles_reason=angle_reason(rc, rp)), before_keys))
         finally:
             restore_game(rc)
 
@@ -245,7 +246,7 @@ def case_io_races_and_fairness():
             check(failure + ': unmeasured read keeps history and readiness', (got, row(c), keys(c), waits(c)), ((0, 0), before, before_keys, 1))
             put(path, rec.encode('utf-8'))
             check(failure + ': recovery ACTS', sw.receipt_step(c, now=now + 120), (1, 0))
-            check(failure + ': pair measured and readiness retired', (row(c), waits(c)), (dict(before, angles='OK', angles_reason=angle_reason(rc, rp)), 0))
+            check(failure + ': pair measured and readiness retired', (row(c), waits(c)), (dict(before, angles='BLIND', angles_reason=angle_reason(rc, rp)), 0))
         finally:
             restore_game(rc)
     s, sw, c, rp, _pub, now, old, rc, rec, view, path, hid = setup('20261006-000406-0', missing_view=True)
@@ -272,7 +273,7 @@ def case_io_races_and_fairness():
         check('fairness: healthy fresh receipt and HID progressed', (c.execute("SELECT COUNT(*) FROM receipts WHERE runid='20261006-000407-0'").fetchone()[0], row(c)['journal']), (1, 'OK'))
         check('fairness: pair readiness retained', (waits(c), waits(c, 'view')), (2, 1))
         check('fairness: error removal ACTS', sw.receipt_step(c, now=now + 180), (1, 0))
-        check('fairness: pair resolved without losing HID', (row(c)['angles'], row(c)['journal']), ('OK', 'OK'))
+        check('fairness: pair resolved without losing HID', (row(c)['angles'], row(c)['journal']), ('BLIND', 'OK'))
     finally:
         restore_game(rc)
 
@@ -294,7 +295,7 @@ def case_completed_and_unknown_rec_not_rearmed():
             check(kind + ': late view without rec ACTS', sw.receipt_step(c, now=now + 60), (1, 0))
             check(kind + ': late view cannot invent rec readiness', (row(c), keys(c), waits(c), waits(c, 'view')), (before, before_keys, 0, 0))
             put(path, rec.replace('\nbegin', '\nnonce ' + '0' * 32 + '\nbegin', 1).encode('utf-8'))
-            control(rc, rp, 'OK', fault=True)
+            control(rc, rp, 'BLIND', fault=True)
             with mock.patch.object(rc, 'join_rec', wraps=rc.join_rec) as joins:
                 got = sw.receipt_step(c, now=now + 120)
             check(kind + ': completed/unknown rec replacement not auto-scheduled', (got, joins.call_count, row(c), keys(c)), ((0, 0), 0, before, before_keys))

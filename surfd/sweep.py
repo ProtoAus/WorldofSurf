@@ -844,6 +844,8 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
         # says is about some other journal (review of 70f1ea3).
         r.journal = "FAULT"
         r.journal_detail = "not the journal the receipt signed: %s" % r.digest_bad["hid"]
+    if journal_only:
+        late_journal_angles(r, rcptcheck)
     if not journal_only:
         # LAST: only the first fault is stored, and any fault stops the journal
         # custody above, so these must not displace or block tamper evidence.
@@ -921,6 +923,29 @@ def join_journal_authority(r, rcptcheck, *, discover_rec=False):
     r.journal = auxiliary.journal
     r.journal_detail = auxiliary.journal_detail
     r.journal_metrics = auxiliary.journal_metrics
+
+
+def late_journal_angles(r, rcptcheck):
+    """P1872: a journal that arrives after the full read re-runs the angle join, which holds the view to it.  On a
+    clone, as join_journal_authority does: only the angle verdict and its own fault come back; REC join faults stay
+    the full read's.  receipt_step stores the angles where they are not FAULT (the late-view path's rule)."""
+    if r.ok is not True or "hid" in r.digest_bad:
+        return
+    auxiliary = copy.deepcopy(r)
+    try:
+        rcptcheck.join_rec(auxiliary)
+        if auxiliary.ioerror or not auxiliary.recpath:
+            return
+        before = len(auxiliary.faults)
+        rcptcheck.join_angles(auxiliary, {})
+        if auxiliary.ioerror or not auxiliary.angles:
+            return
+    except Exception:
+        return
+    r.angles, r.angles_detail = auxiliary.angles, auxiliary.angles_detail
+    if auxiliary.angles == "FAULT":
+        for fault in auxiliary.faults[before:]:
+            r.fault(fault)
 
 
 def receipt_rec_runids(mapname):
@@ -1409,6 +1434,9 @@ def receipt_step(conn, limit=200, now=None):
                                      " WHERE runid = ?", (reason, runid))
                     conn.execute("UPDATE receipts SET journal = ?, journal_reason = ?, journal_metrics = ?"
                                  " WHERE runid = ?", (journal, jreason, jmetrics, runid))
+                    if angles:      # P1872: the late journal re-anchors the angles, never clearing a FAULT
+                        conn.execute("UPDATE receipts SET angles = ?, angles_reason = ?"
+                                     " WHERE runid = ? AND angles != 'FAULT'", (angles, areason, runid))
                     conn.execute("DELETE FROM sweepmeta WHERE k = ?", (qkey(path),))
                     keep_prints(conn, prel(path), sources)
                 n += 1
