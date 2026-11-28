@@ -188,6 +188,117 @@ class Flow(unittest.TestCase):
         self.assertEqual(b2['ok'], 0)
         self.assertIn('already in the library', b2['error'])
 
+    def edit(self, name='surf_old', rev='-', ratings='', shot=None):
+        pic = '%s %d png' % (sha(shot), len(shot)) if shot else '-'
+        return self.begin(f'FTESURF-MAPEDIT 1\nmap {name}\nrev {rev}\nshot {pic}\n' + ratings)[0]
+
+    def edit_info(self, name='surf_old'):
+        return self.post('edit-info', json={'map': name})
+
+    def test_edit_publishes_ratings_and_two_versioned_pictures_without_bsp_or_zones(self):
+        bsp = self.maps / 'surf_old.bsp'
+        zone = self.zones[0] / 'surf_old.json'
+        zone.write_bytes(b'existing zone, not part of this request')
+        baseline = self.edit_info()
+        self.assertEqual((baseline['rev'], baseline['mom'], baseline['css'], baseline['pic']), ('-', 2, 0, '-'))
+        first = png()
+        b = self.edit(ratings='0,5,4,-,-\n2,8,-,X,S\n', shot=first)
+        self.assertEqual(b.get('need'), 'shot', b)
+        tok = b['session']
+        self.assertEqual(self.part(tok, 'bsp', vbsp(extra=b'replace'))['ok'], 0)
+        self.assertEqual(self.part(tok, 'zone', zone.read_bytes())['ok'], 0)
+        self.assertEqual(self.finish(tok)['ok'], 0)  # thumbnail missing, no partial tier publication
+        self.assertEqual(self.edit_info()['rev'], '-')
+        self.assertEqual(self.part(tok, 'shot', first)['ok'], 1)
+        self.assertEqual(self.finish(tok)['published'], 1)
+        info = self.edit_info()
+        self.assertEqual(info['ratings'], {'0': '5,4,-,-', '2': '8,-,X,S'})
+        self.assertEqual((info['mom'], info['css']), (5, 4))
+        self.assertRegex(info['pic'], M.EDIT_PIC)
+        for suffix in ('.jpg', '-thumb.jpg'):
+            self.assertTrue((self.media / 'uploads' / (info['pic'] + suffix)).read_bytes().startswith(b'\xff\xd8'))
+        self.assertEqual(bsp.read_bytes(), vbsp())
+        self.assertEqual(zone.read_bytes(), b'existing zone, not part of this request')
+        self.assertIn('variant surf_old surf_old_css', (self.media / 'mapmeta.txt').read_text())
+        self.assertIn('dl surf_old surf m 5 10 2026-01-01 0 5 4', self.list.read_text())
+        self.assertIn(info['pic'], (self.media / 'mapmeta.txt').read_text())
+        b = self.edit(rev=info['rev'], ratings='0,-,0,-,-\n2,-,-,0,-\n')
+        self.assertEqual(b.get('need'), '', b)
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        info2 = self.edit_info()
+        self.assertEqual(info2['ratings'], {'0': '5,0,-,-', '2': '8,-,0,S'})
+        self.assertEqual(info2['pic'], info['pic'])
+        self.assertNotEqual(info2['rev'], info['rev'])
+        previous = [self.media / 'uploads' / (info2['pic'] + suffix) for suffix in ('.jpg', '-thumb.jpg')]
+        for image in previous:
+            os.utime(image, (1, 1))  # in use for more than the grace period; it must survive the swap
+        b = self.edit(rev=info2['rev'], shot=png(400, 240))
+        self.assertEqual(self.part(b['session'], 'shot', png(400, 240))['ok'], 1)
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        self.assertNotEqual(self.edit_info()['pic'], info['pic'])
+        self.assertEqual(self.edit_info()['ratings'], info2['ratings'])
+        self.assertTrue(all(p.is_file() for p in previous))
+        for image in previous:
+            os.utime(image, (1, 1))  # now an old unreferenced version
+        self.app.config['MAPUPD_HEAL']()
+        self.assertFalse(any(p.exists() for p in previous))
+
+    def test_edit_keeps_membership_and_syncs_css_primary_sort_tier(self):
+        self.list.write_text('FTESURF-MAPDL 1\ndl surf_old surf km 2 10 2026-01-01 0 0 2\n')
+        meta = self.media / 'mapmeta.txt'
+        meta.write_text(META_HEAD + 'meta surf_old 2 1 0 0 - - - 1 ksf 2 - - -\n# end 1\n')
+        b = self.edit(ratings='0,-,0,-,-\n')
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        self.assertIn('dl surf_old surf km 0 10 2026-01-01 0 0 0', self.list.read_text())
+        self.assertIn('meta surf_old 0 1 0 0 - - - 1 ksf 0 ', meta.read_text())
+        b = self.edit(rev=self.edit_info()['rev'], ratings='0,-,6,-,-\n')
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        self.assertIn('meta surf_old 6 1 0 0 - - - 1 ksf 6 ', meta.read_text())
+
+    def test_edit_role_stale_revision_bad_picture_and_unknown_map(self):
+        rate = mock.patch.object(M, 'PEER_RATE', 100)  # this test exercises validation, not the request throttle
+        rate.start()
+        self.addCleanup(rate.stop)
+        for name in ('surf_missing', '../surf_old'):
+            self.assertEqual(self.edit_info(name)['ok'], 0)
+            self.assertEqual(self.edit(name, ratings='0,4,-,-,-\n')['ok'], 0)
+        for bad in ('0,11,-,-,-\n', '0,-,-,S,-\n', '1,-,5,-,-\n', '0,2,-,-,-\n0,3,-,-,-\n', 'bsp 123\n', '',
+                    '1,-,-,O,-\n', '100,7,-,-,-\n', '0,-,-,-,-\n'):
+            self.assertEqual(self.edit(ratings=bad)['ok'], 0, bad)
+        b = self.edit(ratings='0,8,-,-,-\n', shot=b'not an image')
+        self.assertEqual(self.part(b['session'], 'shot', b'not an image')['ok'], 1)
+        self.assertEqual(self.finish(b['session'])['ok'], 0)
+        self.assertEqual(self.edit_info()['rev'], '-')
+        b = self.edit(ratings='0,4,-,-,-\n')
+        with sqlite3.connect(self.store / 'mapupd.db') as db:
+            db.execute('DELETE FROM roles')
+        self.assertIn('not a map uploader', self.finish(b['session'])['error'])
+        self.assertIn('not a map uploader', self.edit(ratings='0,4,-,-,-\n')['error'])
+        self.assertEqual(self.edit_info()['rev'], '-')
+        with sqlite3.connect(self.store / 'mapupd.db') as db:
+            db.execute('INSERT INTO roles VALUES(?)', (SID,))
+        b = self.edit(ratings='0,4,-,-,-\n')
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        self.assertIn('since you opened it', self.edit(ratings='0,5,-,-,-\n')['error'])
+
+    def test_edit_heals_catalogue_after_refresh_preserving_link_and_legacy_picture(self):
+        meta = self.media / 'mapmeta.txt'
+        orig_dl, orig_meta = self.list.read_bytes(), meta.read_bytes()
+        self.upload('surf_other', shot=png())
+        b = self.edit('surf_other', ratings='0,6,7,-,-\n')
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        b = self.edit(ratings='0,-,5,-,-\n')
+        self.assertEqual(self.finish(b['session'])['published'], 1)
+        self.list.write_bytes(orig_dl)
+        meta.write_bytes(orig_meta)
+        self.app.config['MAPUPD_HEAL']()
+        self.assertEqual(len(M.mapmanifest.read_list(self.list)), 2)
+        self.assertIn('surf_other', meta.read_text())
+        self.assertIn(' surf_other\n', meta.read_text())  # legacy picture key is independent of tier source
+        self.assertIn('variant surf_old surf_old_css', meta.read_text())
+        self.assertIn('rank 5 ', meta.read_text())
+        self.assertEqual(self.app.config['MAPUPD_HEAL'](), (0, 0))
+
     def test_heal_puts_rows_back(self):
         bsp = vbsp()
         tok = self.begin(manifest('surf_healed', bsp))[0]['session']

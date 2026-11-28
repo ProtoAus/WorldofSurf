@@ -21,6 +21,10 @@
 
 ## next
 
+### P1909 Edit a lobby map without re-uploading it
+- Mapper Admins can use F8 to load the current lobby map, change its Momentum and Counter-Strike: Source main and bonus ratings, and pick a screenshot for its thumbnail.
+- Publish changes keeps the map file and zones intact. Updated lobbies pick up the ratings without a map restart.
+
 ### P1908 Maps filters as switches, centred labels
 - The Maps screen's Tier and Sort choices are now segmented switches (like the leaderboard's Online / Local), Library is the leaderboard's WOS / Momentum / CS:S style slider, and Extra's options and ahop / kz-climb are on/off toggles.
 - Text in buttons and pills is centred on its letters: all-lowercase labels no longer sit low.

@@ -138,8 +138,64 @@ def initialize(store):
     os.chmod(store / 'mapupd.db', 0o600)
 
 
+EDIT_HEADER = 'FTESURF-MAPEDIT 1'
+EDIT_REV = re.compile(r'[0-9a-f]{32}')
+EDIT_PIC = re.compile(r'mup-[0-9a-f]{32}')
+EDIT_LETTERS = 'YXSABCDFG?'
+
+
+def valid_rating(track, values):
+    if len(values) != 4:
+        return False
+    mom, css, unit, strafe = values
+    numeric = lambda s: s == '-' or bool(re.fullmatch(r'[0-9]|10', s))
+    letter = lambda s: len(s) == 1 and s in ('-0' + EDIT_LETTERS)
+    return (numeric(mom) and numeric(css) and letter(unit) and letter(strafe)
+            and (css == '-' if track else unit == strafe == '-'))
+
+
+def rating_lines(lines):
+    ratings = {}
+    for line in lines:
+        track, _, fields = line.partition(',')
+        values = fields.split(',')
+        if (not re.fullmatch(r'0|[1-9][0-9]?', track) or track in ratings
+                or not valid_rating(int(track), values) or all(v == '-' for v in values)):
+            raise Refused('Invalid map ratings: use 0–10 for numeric tiers or the CS:S bonus letters.')
+        ratings[track] = values
+    return ratings
+
+
+def shot_field(value):
+    if value == '-':
+        return None
+    fields = value.split(' ')
+    if (len(fields) != 3 or not HEX64.fullmatch(fields[0]) or not re.fullmatch('[0-9]{1,8}', fields[1])
+            or fields[2] not in SHOT_EXT):
+        raise Refused('Invalid picture (use .png, .jpg or .tga).')
+    size = int(fields[1])
+    if not 0 < size <= MAX_SHOT:
+        raise Refused('Choose a nonempty picture under 16 MB.')
+    return fields[0], size, fields[2]
+
+
+def parse_edit(text):
+    lines = text.split('\n')
+    if not (5 <= len(lines) <= 105 and lines[0] == EDIT_HEADER and lines[-1] == ''):
+        raise Refused('Invalid edit manifest.')
+    head = re.fullmatch(r'map (\S+)\nrev (-|[0-9a-f]{32})\nshot (.+)', '\n'.join(lines[1:4]))
+    if not head or not mapmanifest.NAME.fullmatch(head[1]):
+        raise Refused('Invalid map name or revision.')
+    shot, ratings = shot_field(head[3]), rating_lines(lines[4:-1])
+    if not shot and not ratings:
+        raise Refused('Change a tier or choose a screenshot first.')
+    return dict(edit=True, map=head[1], rev=head[2], shot=shot, ratings=ratings, bsp=None, zone=None)
+
+
 def parse_manifest(text):
     """The manifest's fields, or Refused. Exactly the menu's lines, in its order (m_mapupload.qc MUp_Manifest)."""
+    if text.startswith(EDIT_HEADER + '\n'):
+        return parse_edit(text)
     lines = text.split('\n')
     if len(lines) != 12 or lines[0] != 'FTESURF-MAPUP 1' or lines[11] != '':
         raise Refused('That upload is not one this service reads: update your game.')
@@ -256,10 +312,61 @@ def meta_row(u):
         1 if u['mode'] == 'surf' else 2, author[:64])
 
 
-def heal_list(path, uploads, today, log=print):
+def edit_path(maps, name):
+    return Path(maps) / 'mapupd' / (name + '.txt')
+
+
+def read_edit(path, name):
+    try:
+        with path.open(encoding='ascii') as f:
+            body = f.read(SMALL_BODY + 1)
+    except FileNotFoundError:
+        return dict(rev='-', pic='-', ratings={})
+    lines = body.splitlines()
+    head = lines[0].split() if lines else []
+    if (len(body) > SMALL_BODY or not body.endswith('\n') or len(head) != 4 or head[:2] != ['mapedit', name]
+            or not EDIT_REV.fullmatch(head[2]) or (head[3] != '-' and not EDIT_PIC.fullmatch(head[3]))):
+        raise Refused('The saved map edit could not be read; tell Proto.')
+    return dict(rev=head[2], pic=head[3], ratings=rating_lines(lines[1:]))
+
+
+def list_edit(line, ratings):
+    if '0' not in ratings:
+        return line
+    a = line.split()
+    if len(a) < 10:
+        return line
+    for i, value in zip((8, 9), ratings['0'][:2]):
+        if value != '-':
+            a[i] = value
+    mom, css = a[8:10]
+    a[4] = mom if mom != '0' else css      # source flags are catalogue membership, not ratings
+    return ' '.join(a)
+
+
+def meta_edit(line, edit):
+    a = line.split()
+    if len(a) < 10:
+        return line
+    a += ['-'] * (16 - len(a))
+    if '0' in edit['ratings']:
+        mom, css = edit['ratings']['0'][:2]
+        if mom != '-':
+            a[2], a[10] = mom, 'over'
+        if css != '-':
+            a[11] = css
+            if a[10] == 'ksf':
+                a[2] = css
+    if edit['pic'] != '-':
+        a[15] = edit['pic']
+    return ' '.join(a)
+
+
+def heal_list(path, uploads, today, log=print, edits=None):
     """Each upload's row in the map list (mapwatch rewrites it every few hours). Read with mapmanifest's own rules
     before and after: a list it would refuse is never written."""
-    if not path or not uploads:
+    edits = edits or {}
+    if not path or not (uploads or edits):
         return 0
     path = Path(path)
     try:
@@ -270,10 +377,16 @@ def heal_list(path, uploads, today, log=print):
         log('map list unreadable, not healed:', e)
         return 0
     add = [list_row(u, today) for u in uploads if u['map'] not in have]
-    if not add:
+    lines = text.splitlines() + add
+    changed = len(add)
+    for i, ln in enumerate(lines):
+        a = ln.split()
+        if len(a) >= 10 and a[0] == 'dl' and (e := edits.get(a[1].lower())):
+            lines[i] = list_edit(ln, e['ratings'])
+            changed += int(lines[i] != ln)
+    if not changed:
         return 0
-    new = text if text.endswith('\n') else text + '\n'
-    new += ''.join(r + '\n' for r in add)
+    new = '\n'.join(lines) + '\n'
     tmp = path.with_name('.mapdl.mapupd.tmp')
     tmp.write_text(new, encoding='utf-8')
     try:
@@ -287,13 +400,14 @@ def heal_list(path, uploads, today, log=print):
         tmp.unlink(missing_ok=True)
         log('map list not healed:', e)
         return 0
-    return len(add)
+    return changed
 
 
-def heal_meta(path, uploads, log=print):
+def heal_meta(path, uploads, log=print, edits=None, catalogue=()):
     """Each upload's row in the site's map table, before its "# end N" (the menu takes the table only when N is its
     count of meta rows), and a new "# stamp" so a menu takes this copy."""
-    if not path or not uploads:
+    edits = edits or {}
+    if not path or not (uploads or edits):
         return 0
     path = Path(path)
     try:
@@ -305,18 +419,28 @@ def heal_meta(path, uploads, log=print):
     if not lines or lines[0] != 'FTESURF-MAPMETA 1':
         log('map table not one the menu reads; not healed')
         return 0
-    have = {ln.split()[1] for ln in lines if ln.startswith('meta ') and len(ln.split()) > 1}
+    have = {ln.split()[1].lower() for ln in lines if ln.startswith('meta ') and len(ln.split()) > 1}
     add = [meta_row(u) for u in uploads if u['map'] not in have]
-    if not add:
-        return 0
+    names = have | {u['map'] for u in uploads}
+    for row in catalogue:
+        if row['map'] in edits and row['map'] not in names:
+            add.append('meta %s %s - - - - - - %d %s %s - - -' % (
+                row['map'], row['mt'] or '-', 1 if row['mode'] == 'surf' else 2,
+                'rank' if row['mt'] else '-', row['kt'] or '-'))
     ends = [i for i, ln in enumerate(lines) if re.fullmatch(r'# end [0-9]{1,6}', ln)]
-    if len(ends) != 1:
-        log('map table has no single end line; not healed')
+    rows = sum(1 for ln in lines if ln.startswith('meta '))
+    if len(ends) != 1 or int(lines[ends[0]].split()[-1]) != rows:
+        log('map table has no valid end line; not healed')
         return 0
-    rows = sum(1 for ln in lines if ln.startswith('meta ')) + len(add)
-    lines[ends[0]] = '# end %d' % rows
-    last_meta = max((i for i, ln in enumerate(lines) if ln.startswith('meta ')), default=ends[0] - 1)
-    lines[last_meta + 1:last_meta + 1] = add
+    lines[ends[0]:ends[0] + 1] = add + ['# end %d' % (rows + len(add))]
+    changed = len(add)
+    for i, ln in enumerate(lines):
+        a = ln.split()
+        if len(a) >= 10 and a[0] == 'meta' and (e := edits.get(a[1].lower())):
+            lines[i] = meta_edit(ln, e)
+            changed += int(lines[i] != ln)
+    if not changed:
+        return 0
     stamp = time.strftime('%Y%m%d%H%M%S', time.gmtime())
     lines = [('# stamp ' + stamp) if re.fullmatch(r'# stamp [0-9]{14}', ln) else ln for ln in lines]
     tmp = path.with_name('.mapmeta.mapupd.tmp')
@@ -331,7 +455,7 @@ def heal_meta(path, uploads, log=print):
         tmp.unlink(missing_ok=True)
         log('map table not healed:', e)
         return 0
-    return len(add)
+    return changed
 
 
 def drop_rows(path, prefix, meta=False):
@@ -633,7 +757,7 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
         free_bytes = lambda: min(shutil.disk_usage(maps_dir).free, shutil.disk_usage(store).free)
     verifier = []
     seen, seen_lock = {}, threading.Lock()
-    state_lock = threading.Lock()       # one finish at a time: two can never publish one name
+    state_lock = threading.RLock()      # a publish and its heal (also called by the minute tick)
     inflight, inflight_lock = set(), threading.Lock()   # (token, part) being received: one stream a file
     with connect(db_path) as db:
         secret = db.execute("SELECT v FROM meta WHERE k='secret'").fetchone()['v']
@@ -725,6 +849,64 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
         with connect(db_path, readonly=True) as db:
             require_role(db, sid, mapper)
 
+    def require_editable(m):
+        if not media_dir or not library_has(maps_dir, m['map']):
+            raise Refused('That exact map is not in the editable server library.')
+        e = read_edit(edit_path(maps_dir, m['map']), m['map'])
+        if 'rev' in m and m['rev'] != e['rev']:
+            raise Refused('This map was edited since you opened it. Reload the lobby map before publishing.')
+        return e
+
+    def catalogue():
+        try:
+            return mapmanifest.read_list(list_path) if list_path else []
+        except (OSError, ValueError):
+            return []
+
+    @app.post('/mapup/api/edit-info')
+    def edit_info():
+        data = request.get_json(silent=True)
+        name = data.get('map') if isinstance(data, dict) else None
+        if not isinstance(name, str) or not mapmanifest.NAME.fullmatch(name):
+            return fail('Invalid map name.')
+        try:
+            e = require_editable(dict(map=name))
+            dl = next((r for r in catalogue() if r['map'] == name), {})
+            with connect(db_path, readonly=True) as db:
+                upload = db.execute('SELECT * FROM uploads WHERE map=?', (name,)).fetchone()
+            meta = meta_row(upload).split() if upload else []
+            try:
+                with (media_dir / 'mapmeta.txt').open(encoding='utf-8') as f:
+                    for ln in f:
+                        a = ln.split()
+                        if len(a) >= 10 and a[0] == 'meta' and a[1].lower() == name:
+                            meta = a
+                            break
+            except OSError:
+                pass   # no table yet: the upload record / list / current lobby can still supply data
+            def number(value, top):
+                return int(value) if re.fullmatch('[0-9]{1,2}', str(value)) and int(value) <= top else 0
+            mom, css = number(dl.get('mt'), 10), number(dl.get('kt'), 10)
+            stages = bonuses = 0
+            if meta:
+                stages, bonuses = number(meta[4], 99), number(meta[5], 99)
+                if len(meta) >= 11 and meta[10] in ('rank', 'sugg', 'over', 'upload'):
+                    mom = number(meta[2], 10)
+                if len(meta) >= 12 and meta[11] != '-':
+                    css = number(meta[11], 10)
+            if '0' in e['ratings']:
+                m, k = e['ratings']['0'][:2]
+                mom, css = int(m) if m != '-' else mom, int(k) if k != '-' else css
+            pic = e['pic']
+            if pic == '-' and (media_dir / 'uploads' / (name + '.jpg')).is_file():
+                pic = name
+            rows = {track: ','.join(values) for track, values in e['ratings'].items()}
+            return answer(map=name, rev=e['rev'], mom=mom, css=css, stages=stages, bonuses=bonuses, pic=pic, ratings=rows)
+        except (Refused, OSError, ValueError, sqlite3.Error) as e:
+            if not isinstance(e, Refused):
+                log('edit info failed:', e)
+            return fail(str(e) if isinstance(e, Refused) else 'The map information could not be loaded; try again.')
+
     @app.post('/mapup/api/begin')
     def begin():
         raw = request.get_data(cache=False)
@@ -753,13 +935,17 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
                 raise Refused('Link your Steam account in Settings first.')
             if state != accounts.RANK_LINKED:
                 raise Refused('This Steam account cannot upload.')
-            why = taken(m['map'], maps_dir, list_path, media_dir)
-            if why:
-                raise Refused(why)
-            if free_bytes() < 2 * m['bsp'][1] + FREE_FLOOR:
+            if not m.get('edit'):
+                why = taken(m['map'], maps_dir, list_path, media_dir)
+                if why:
+                    raise Refused(why)
+            size = m['bsp'][1] if m['bsp'] else m['shot'][1] if m['shot'] else 0
+            if size and free_bytes() < 2 * size + FREE_FLOOR:
                 raise Refused('The server is short of disk space; ask Proto.')
             with connect(db_path) as db, writing(db):
                 require_role(db, sid, mapper)
+                if m.get('edit'):
+                    require_editable(m)
                 db.execute('DELETE FROM nonces WHERE seen<?', (now - CODE_TTL - 60,))
                 try:
                     db.execute('INSERT INTO nonces VALUES(?,?)', (nonce, now))
@@ -770,6 +956,8 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
                 # an earlier attempt at this map by the same account is replaced (a failed one must not lock anyone out)
                 for old in db.execute('SELECT token, steamid FROM sessions WHERE map=?', (m['map'],)).fetchall():
                     if old['steamid'] != sid:
+                        if m.get('edit'):
+                            continue   # optimistic revision check decides which editor gets to publish
                         raise Refused('Someone else is uploading %s right now.' % m['map'])
                     drop_session(db, old['token'])
                 # at three open, the oldest goes (attempts at other names must not lock anyone out either)
@@ -778,7 +966,7 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
                     drop_session(db, old['token'])
                 n, kb = db.execute('SELECT COUNT(*), COALESCE(SUM(kb), 0) FROM uploads WHERE steamid=? AND at>?',
                                    (sid, now - 86400)).fetchone()
-                if n >= DAY_UPLOADS or (kb + m['bsp'][1] // 1024) > DAY_KB:
+                if not m.get('edit') and (n >= DAY_UPLOADS or (kb + size // 1024) > DAY_KB):
                     raise Refused('That is today\'s limit for one account (%d maps, %d GB); try tomorrow.'
                                   % (DAY_UPLOADS, DAY_KB >> 20))
                 token = secrets.token_hex(16)
@@ -786,6 +974,8 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
                            (token, sid, m['map'], manifest, now))
             log('begin', m['map'], 'by', sid[-4:], msha[:12])
             need = [k for k in ('bsp', 'shot', 'zone') if m[k]]
+            if m.get('edit'):
+                return answer(session=token, need=' '.join(need))
             # P1799: zones already up for this name (published first, or Momentum's) are said plainly
             held = zones_held(m['map'], zone_check)
             return answer(session=token, need=' '.join(need), zones=1 if held else 0,
@@ -794,6 +984,9 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
             return fail(str(e))
         except (UnicodeDecodeError, ValueError):
             return fail('Invalid request.')
+        except (OSError, sqlite3.Error) as e:
+            log('begin failed:', e)
+            return fail('The upload service could not start this request; try again.')
 
     def session(token, now):
         with connect(db_path) as db:
@@ -888,6 +1081,54 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
             for block in iter(lambda: f.read(1 << 20), b''):
                 h.update(block)
         return h.hexdigest()
+
+    def publish_edit(row, m):
+        name, token = m['map'], row['token']
+        shot = spool / (token + '.shot')
+        pictures = []
+        if m['shot']:
+            if file_sha(shot) != m['shot'][0]:
+                raise Refused('The picture changed on the server before publishing; try again.')
+            pictures = render_pictures(shot)
+        rev = secrets.token_hex(16)
+        path = edit_path(maps_dir, name)
+        # Serialize with remove as well as with other finishes. No zones or BSPs are written.
+        with zone_lock(zonepub_lock, lock_wait):
+            e = require_editable(m)
+            with connect(db_path, readonly=True) as db:
+                if not db.execute('SELECT 1 FROM sessions WHERE token=?', (token,)).fetchone():
+                    raise Refused('That edit was replaced or expired; reload the lobby map.')
+            require_uploader(row['steamid'])
+            for track, patch in m['ratings'].items():
+                prev = e['ratings'].get(track, ['-'] * 4)
+                e['ratings'][track] = [old if new == '-' else new for old, new in zip(prev, patch)]
+            if pictures:
+                previous = e['pic']
+                e['pic'] = 'mup-' + rev
+                dest = media_dir / 'uploads'
+                dest.mkdir(exist_ok=True)
+                for suffix, data in zip(('.jpg', '-thumb.jpg'), pictures):
+                    atomic_write(dest / (e['pic'] + suffix), data)
+                    if previous != '-':
+                        try:
+                            # Start the stale-client grace period when this URL is retired, not when it was created.
+                            os.utime(dest / (previous + suffix), None)
+                        except FileNotFoundError:
+                            pass
+            path.parent.mkdir(exist_ok=True)
+            # Both immutable images are complete before the single authoritative pointer moves.
+            lines = ['mapedit %s %s %s' % (name, rev, e['pic'])]
+            lines += [','.join([k] + e['ratings'][k]) for k in sorted(e['ratings'], key=int)]
+            atomic_write(path, ('\n'.join(lines) + '\n').encode('ascii'))
+        try:
+            with connect(db_path) as db, writing(db):
+                drop_session(db, token)
+            heal()
+        except (OSError, ValueError, sqlite3.Error) as e:
+            log('cleanup or catalogue projection after edit:', e)  # already published; next tick repairs projection
+        log('edited', name, rev[:12], 'by', row['steamid'][-4:])
+        return answer(published=1, map=name, note='Saved changes to %s. Updated lobbies pick up ratings automatically; '
+                      'the map browser refreshes separately.' % name)
 
     def publish(row, m, now):
         name, token = m['map'], row['token']
@@ -1036,11 +1277,39 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
             return [dict(r) for r in db.execute('SELECT * FROM uploads ORDER BY at')]
 
     def heal(now=None):
+        with state_lock:
+            return heal_locked(now)
+
+    def heal_locked(now):
         # only maps still in the library: one an operator took out loses its rows with mapwatch's next run
         us = [u for u in uploads() if library_has(maps_dir, u['map'])]
         today = time.strftime('%Y-%m-%d', time.gmtime(now or clock()))
-        a = heal_list(list_path, us, today, log)
-        b = heal_meta(media_dir / 'mapmeta.txt', us, log) if media_dir else 0
+        edits, pictures = {}, set()
+        pictures_safe = True
+        for p in (Path(maps_dir) / 'mapupd').glob('*.txt'):
+            name = p.stem
+            if not mapmanifest.NAME.fullmatch(name):
+                continue
+            try:
+                edit = read_edit(p, name)
+                if edit['rev'] != '-':
+                    pictures.add(edit['pic'])
+                    if library_has(maps_dir, name):
+                        if edit['pic'] == '-' and media_dir and (media_dir / 'uploads' / (name + '.jpg')).is_file():
+                            edit['pic'] = name     # legacy uploads already have a picture; tier changes do not hide it
+                        edits[name] = edit
+            except (OSError, ValueError, Refused) as e:
+                pictures_safe = False     # do not guess which image that unreadable record still references
+                log('map edit not projected:', name, e)
+        cat = catalogue() if edits else []
+        a = heal_list(list_path, us, today, log, edits)
+        b = heal_meta(media_dir / 'mapmeta.txt', us, log, edits, cat) if media_dir else 0
+        if media_dir and pictures_safe:
+            cutoff = time.time() - 86400 * 7
+            for p in (media_dir / 'uploads').glob('mup-*.jpg'):
+                stem = p.stem.removesuffix('-thumb')
+                if EDIT_PIC.fullmatch(stem) and stem not in pictures and p.stat().st_mtime < cutoff:
+                    p.unlink(missing_ok=True)
         if a or b:
             log('healed', a, 'list rows and', b, 'table rows')
         # and the spool: a file no open session owns (a crash between write and cleanup)
@@ -1072,6 +1341,8 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
             if not state_lock.acquire(timeout=30):
                 raise Refused('Another map is being published; try again in a minute.')
             try:
+                if m.get('edit'):
+                    return publish_edit(row, m)
                 u = publish(row, m, now)
             finally:
                 state_lock.release()
@@ -1176,6 +1447,7 @@ def main():
                                             [Path(d) for d in args.zone_dir or ()], zr, stamp)
                     with connect(db_path) as db, writing(db):   # progress, before anything else can fail
                         db.execute('UPDATE upload_zones SET aside=? WHERE map=?', (json.dumps(kept), name))
+                edit_path(maps, name).unlink(missing_ok=True)
                 if args.media:
                     for f in (name + '.jpg', name + '-thumb.jpg'):
                         (Path(args.media) / 'uploads' / f).unlink(missing_ok=True)

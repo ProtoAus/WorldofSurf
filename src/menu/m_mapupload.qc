@@ -48,7 +48,7 @@ float mup_hkind, mup_hfh;                    // the file being hashed (fh + 1), 
 int mup_hdone, mup_htotal;
 // the code for the current manifest
 string mup_msha, mup_nonce, mup_noncefor, mup_creqfor;   // creqfor: the manifest the code in flight was asked for
-float mup_nonceat, mup_creq, mup_changed;
+float mup_nonceat, mup_creq, mup_creqat, mup_changed;
 string mup_up1, mup_up2, mup_up3;            // the files an upload sends, fixed at its press (the window may change)
 float mup_sentat, mup_wasopen;               // when the request in flight went; the menu was open before F8
 // the upload
@@ -60,6 +60,13 @@ float mup_confirm;                           // P1799: the "no zone file" box is
 string mup_nozoneok;                         // ...the manifest its Upload anyway was pressed for
 float mup_zearm;                             // the Zone editor tab's second press, until this time, leaves a game
 string mup_zonetime;                         // when the local zone file MUp_ZoneFind found was saved
+
+#define MUE_LETTERS "0YXSABCDFG?"
+float mue_mode, mue_ready, mue_req, mue_at, mue_track, mue_stages, mue_bonuses;
+string mue_map, mue_ip, mue_rev, mue_pic;
+float mue_base[400], mue_value[400];           // four fields per whole track, 0 = main; no stage tier edits
+
+string() MUp_ShotMap = { return mue_mode ? mue_map : mup_name; };
 
 string(string old, string v) MUp_Keep =
 {
@@ -171,12 +178,12 @@ void() MUp_ListShots =
 	MUp_PicsFree();
 	buf_del(mup_shots);
 	mup_shots = buf_create();
-	mup_shotfor = MUp_Keep(mup_shotfor, mup_name);
+	mup_shotfor = MUp_Keep(mup_shotfor, MUp_ShotMap());
 	for (pass = 0; pass < 2; pass = pass + 1)
 	{
 		if (pass == 0) pat = "dropped/*";
-		else if (mup_allshots || mup_name == "") pat = "screenshots/*";
-		else pat = strcat("screenshots/", mup_name, "_*");
+		else if (mup_allshots || mup_shotfor == "") pat = "screenshots/*";
+		else pat = strcat("screenshots/", mup_shotfor, "_*");
 		h = search_begin(pat, SB_NAMESORT, TRUE);
 		if (h < 0) continue;
 		n = search_getsize(h);
@@ -315,6 +322,7 @@ void() MUp_Init =
 	mup_sha1 = mup_sha2 = mup_sha3 = mup_hpath1 = mup_hpath2 = mup_hpath3 = "";
 	mup_msha = mup_nonce = mup_noncefor = mup_session = mup_left = mup_part = mup_note = mup_shotfor = "";
 	mup_creqfor = mup_up1 = mup_up2 = mup_up3 = "";
+	mue_map = mue_ip = mue_rev = mue_pic = "";
 	mup_stages = 2;
 	registercvar("ui_dropfiles", "0", 0);
 };
@@ -324,7 +332,7 @@ void() MUp_Open =
 	MUp_Init();
 	if (!mup_open) { mup_back = menu_screen; mup_wasopen = menu_active; }
 	mup_open = TRUE;
-	if (!MUp_Busy()) { MUp_Rehash(); MUp_ZoneFind(); }  // P1799: zones the editor saved meanwhile
+	if (!MUp_Busy()) { MUp_Rehash(); if (!mue_mode) MUp_ZoneFind(); }  // P1799: zones the editor saved meanwhile
 	cvar_set("ui_zoneedit_want", "");                   // a Zone editor press whose map never came up
 	mup_confirm = FALSE;
 	menu_screen = SCREEN_MAPUPLOAD;
@@ -362,6 +370,11 @@ void(string path, string name) Menu_FileDropped =
 	if (MUp_Busy()) { mup_note = MUp_Keep(mup_note, "Wait for this upload to finish before dropping more files."); return; }
 	MUp_Rehash();
 	e = MUp_Ext(path);
+	if (mue_mode && (e == "bsp" || e == "json"))
+	{
+		mup_note = MUp_Keep(mup_note, "This edits the existing map. Choose a picture, not a BSP or zone file.");
+		return;
+	}
 	if (e == "bsp")
 	{
 		MUp_ListMaps();
@@ -388,9 +401,10 @@ void(string path, string name) Menu_FileDropped =
 // The file a hash slot holds, "" when it holds none. kind: 1 map, 2 picture, 3 zone.
 string(float kind) MUp_Want =
 {
-	if (kind == 1) return mup_bsp;
+	if (kind == 1) return mue_mode ? "" : mup_bsp;
 	if (kind == 2) return mup_shot;
-	return mup_usezone ? mup_zone : "";
+	if (!mue_mode && mup_usezone) return mup_zone;
+	return "";
 };
 string(float kind) MUp_Hashed = { return (kind == 1) ? mup_hpath1 : (kind == 2) ? mup_hpath2 : mup_hpath3; };
 string(float kind) MUp_Sha = { return (kind == 1) ? mup_sha1 : (kind == 2) ? mup_sha2 : mup_sha3; };
@@ -473,13 +487,154 @@ float() MUp_Official =
 	return FALSE;
 };
 
+void(string s) MUp_Fail;
+
+string() Mue_LobbyMap =
+{
+	local string name;
+	if (clientstate() != 2 || serverkey("constate") != "active" || isdemo() || isserver() || !MUp_Official()) return "";
+	name = strtolower(serverkey("map"));
+	if (strstrofs("abcdefghijklmnopqrstuvwxyz0123456789", substring(name, 0, 1), 0) < 0) return "";
+	return Mdl_Made(name, "abcdefghijklmnopqrstuvwxyz0123456789_-", 64) ? name : "";
+};
+
+float() Mue_SameLobby = { return mue_map != "" && mue_map == Mue_LobbyMap() && mue_ip == serverkey("ip"); };
+
+void() Mue_NewUpload =
+{
+	mue_mode = mue_req = mue_ready = 0;
+	mup_state = mup_confirm = 0;
+	mup_shot = MUp_Keep(mup_shot, "");
+	mup_note = MUp_Keep(mup_note, "");
+	MUp_Rehash();
+	MUp_ZoneFind();
+	MUp_ListShots();
+};
+
+void() Mue_Load =
+{
+	local string name;
+	if (MUp_Busy()) return;
+	if (ms_consent < FS_TERMS_ONLINE) { MUp_Fail("Accept the online terms first (F2, Terms)."); return; }
+	name = Mue_LobbyMap();
+	if (name == "") { MUp_Fail("Join a World of Surf lobby to edit its map."); return; }
+	mue_mode = TRUE;
+	mue_ready = mup_state = mup_confirm = mue_track = 0;
+	mue_map = MUp_Keep(mue_map, name);
+	mue_ip = MUp_Keep(mue_ip, serverkey("ip"));
+	mue_pic = MUp_Keep(mue_pic, "");
+	mup_shot = MUp_Keep(mup_shot, "");
+	mup_note = MUp_Keep(mup_note, "Loading map information...");
+	mup_shotscroll = '0 0 0';
+	MUp_Rehash();
+	MUp_ListShots();
+	mue_at = time;
+	mue_req = Lob_NextReq();
+	if (!uri_post(strcat(MUP_BASE, "edit-info"), mue_req, "application/json", sprintf("{\"map\":\"%s\"}", mue_map)))
+	{
+		mue_req = 0;
+		MUp_Fail("The map upload service could not be reached.");
+	}
+};
+
+float(string s, float letter) Mue_Value =
+{
+	if (letter) return strlen(s) == 1 ? max(0, strstrofs(MUE_LETTERS, s, 0)) : 0;
+	return bound(0, floor(stof(s)), 10);
+};
+
+void(float root) Mue_Read =
+{
+	local float i, j, at, node, ratings, live;
+	local string edit, row, value, rev, pic;
+	rev = json_get_string(json_find_object_child(root, "rev"));
+	if (json_get_string(json_find_object_child(root, "map")) != mue_map || !Mue_SameLobby()
+	    || (rev != "-" && (strlen(rev) != 32 || !Mdl_Made(rev, "0123456789abcdef", 32))))
+	{
+		MUp_Fail("Could not load the map information. Click Load lobby map to try again.");
+		return;
+	}
+	mue_rev = MUp_Keep(mue_rev, rev);
+	pic = json_get_string(json_find_object_child(root, "pic"));
+	mue_pic = MUp_Keep(mue_pic, (pic == mue_map || Mmm_EditPicOK(pic)) ? pic : "");
+	mue_stages = bound(0, floor(json_get_float(json_find_object_child(root, "stages"))), 99);
+	mue_bonuses = bound(0, floor(json_get_float(json_find_object_child(root, "bonuses"))), 99);
+	ratings = json_find_object_child(root, "ratings");
+	live = serverkey("mapratings") == strcat("v1:", serverkey("map"));
+	for (i = 0; i < 100; ++i)
+	{
+		at = i * 4;
+		mue_base[at] = mue_base[at + 1] = mue_base[at + 2] = mue_base[at + 3] = 0;
+		if (!i)
+		{
+			mue_base[0] = bound(0, floor(json_get_float(json_find_object_child(root, "mom"))), 10);
+			mue_base[1] = bound(0, floor(json_get_float(json_find_object_child(root, "css"))), 10);
+		}
+		if (live)
+		{
+			row = serverkey(sprintf("maprating_%g_0", i));
+			if (tokenizebyseparator(row, ",") == 7)
+			{
+				if (i || argv(2) != "-") mue_base[at] = Mue_Value(argv(2), FALSE);
+				if (!i && argv(4) != "-") mue_base[1] = Mue_Value(argv(4), FALSE);
+				if (i) { mue_base[at + 2] = Mue_Value(argv(5), TRUE); mue_base[at + 3] = Mue_Value(argv(6), TRUE); }
+			}
+		}
+		node = json_find_object_child(ratings, ftos(i));
+		edit = json_get_string(node);
+		if (tokenizebyseparator(edit, ",") == 4)
+			for (j = 0; j < 4; ++j)
+			{
+				value = argv(j);
+				if (value != "-") mue_base[at + j] = Mue_Value(value, j >= 2);
+			}
+		for (j = 0; j < 4; ++j) mue_value[at + j] = mue_base[at + j];
+	}
+	mue_ready = TRUE;
+	mup_note = MUp_Keep(mup_note, "Only changed tiers and a newly selected picture will be published.");
+	print(sprintf("map upload: loaded edit for %s\n", mue_map));
+};
+
+string(float at) Mue_Field =
+{
+	local float value;
+	value = mue_value[at];
+	if (value == mue_base[at]) return "-";
+	if (at - floor(at / 4) * 4 >= 2) return substring(MUE_LETTERS, value, 1);
+	return ftos(value);
+};
+
+string() Mue_Patch =
+{
+	local string patch;
+	local float i, at;
+	patch = "";
+	for (i = 0; i < 100; ++i)
+	{
+		at = 4 * i;
+		if (mue_value[at] == mue_base[at] && mue_value[at + 1] == mue_base[at + 1]
+		 && mue_value[at + 2] == mue_base[at + 2] && mue_value[at + 3] == mue_base[at + 3]) continue;
+		patch = strcat(patch, sprintf("%g,%s,%s,%s,%s\n", i, Mue_Field(at), Mue_Field(at + 1), Mue_Field(at + 2), Mue_Field(at + 3)));
+	}
+	return patch;
+};
+
 // what's still missing, as the line under Upload says it; "" when the manifest is whole
 string() MUp_Missing =
 {
 	local float k;
-	if (mup_bsp == "") return "Choose a map: pick one from the list, Browse, or drop a .bsp on the window.";
-	if (!MUp_NameOK(mup_name)) return "The name must be surf_ or bhop_ then lowercase letters, digits, _ or -.";
-	if (!MUp_AuthorOK(strtrim(mup_author))) return "The author name may use letters, digits, spaces and _ . ' - only.";
+	if (mue_mode)
+	{
+		if (!Mue_SameLobby()) return "The lobby or map changed. Load the lobby map again.";
+		if (!mue_ready) return mue_req ? "Loading map information..." : "Load the lobby map to edit it.";
+		if (mup_shot == "" && Mue_Patch() == "") return "Change a tier or choose a screenshot.";
+	}
+	else
+	{
+		if (mup_bsp == "") return "Choose a map: pick one from the list, Browse, or drop a .bsp on the window.";
+		if (!MUp_NameOK(mup_name)) return "The name must be surf_ or bhop_ then lowercase letters, digits, _ or -.";
+		if (!MUp_AuthorOK(strtrim(mup_author))) return "The author name may use letters, digits, spaces and _ . ' - only.";
+	}
 	for (k = 1; k <= 3; k = k + 1)
 		if (MUp_Want(k) != "")
 		{
@@ -487,7 +642,7 @@ string() MUp_Missing =
 			if (MUp_Sha(k) == "!") return sprintf("%s cannot be read (it must be a loose file under 1 GB).", MUp_Base(MUp_Want(k)));
 		}
 	if (mup_shot != "" && mup_size2 > 16777216i) return "The picture is over 16 MB: pick a smaller one.";
-	if (mup_usezone && mup_zone != "" && mup_size3 > 262144i) return "The zone file is over 256 KB.";
+	if (!mue_mode && mup_usezone && mup_zone != "" && mup_size3 > 262144i) return "The zone file is over 256 KB.";
 	if (!MUp_Official()) return "Upload from the main menu, a game you host, or one of our lobbies.";
 	return "";
 };
@@ -497,6 +652,8 @@ string() MUp_Manifest =
 {
 	local string shot, zone, au;
 	shot = (mup_shot != "") ? sprintf("%s %s %s", mup_sha2, itos(mup_size2), MUp_Ext(mup_shot)) : "-";
+	if (mue_mode)
+		return strcat(sprintf("FTESURF-MAPEDIT 1\nmap %s\nrev %s\nshot %s\n", mue_map, mue_rev, shot), Mue_Patch());
 	zone = (mup_usezone && mup_zone != "") ? sprintf("%s %s", mup_sha3, itos(mup_size3)) : "-";
 	au = strtrim(mup_author);
 	if (au == "") au = "-";
@@ -508,6 +665,7 @@ string() MUp_Manifest =
 void(string s) MUp_Fail =
 {
 	mup_state = 5;
+	mup_req = mup_partreq = 0;
 	mup_note = MUp_Keep(mup_note, s);
 	print(sprintf("map upload: %s\n", s));
 };
@@ -521,9 +679,11 @@ void() MUp_CodeFrame =
 	m = strtolower(digest_hex("SHA256", MUp_Manifest()));
 	if (strcmp(m, mup_msha)) { mup_msha = MUp_Keep(mup_msha, m); mup_changed = time; }
 	if (!strcmp(mup_noncefor, mup_msha) && time - mup_nonceat < MUP_CODE_LIFE) return;
+	if (mup_creq && time - mup_creqat > 30) mup_creq = 0;
 	if (mup_creq || time - mup_changed < 1.5) return;
 	if (ms_consent < FS_TERMS_ONLINE) return;
 	mup_creq = Lob_NextReq();
+	mup_creqat = time;
 	mup_creqfor = MUp_Keep(mup_creqfor, mup_msha);
 	if (!uri_post(strcat(MUP_BASE, "challenge"), mup_creq, "application/json", sprintf("{\"manifest\":\"%s\"}", mup_msha)))
 	{
@@ -542,7 +702,7 @@ void(float anyway) MUp_Press =
 	if (ms_consent < FS_TERMS_ONLINE) { MUp_Fail("Accept the online terms first (F2, Terms)."); return; }
 	if (!checkbuiltin(uri_postfile) || !checkbuiltin(friends_sign)) { MUp_Fail("This game is too old to upload maps: update it."); return; }
 	mup_msha = MUp_Keep(mup_msha, strtolower(digest_hex("SHA256", MUp_Manifest())));
-	if (!(mup_usezone && mup_zone != ""))
+	if (!mue_mode && !(mup_usezone && mup_zone != ""))
 	if (strcmp(mup_nozoneok, mup_msha))
 	{
 		if (!anyway)
@@ -557,7 +717,7 @@ void(float anyway) MUp_Press =
 	mup_confirm = FALSE;
 	if (strcmp(mup_noncefor, mup_msha) || time - mup_nonceat >= MUP_CODE_LIFE)
 	{
-		mup_note = MUp_Keep(mup_note, "Getting ready... press Upload again in a moment.");
+		mup_note = MUp_Keep(mup_note, "Getting ready... press the publish button again in a moment.");
 		return;
 	}
 	proof = friends_sign(mup_nonce, "mapupload", mup_msha);
@@ -574,8 +734,12 @@ void(float anyway) MUp_Press =
 	if (!uri_post(strcat(MUP_BASE, "begin"), mup_req, "text/plain", body)) { MUp_Fail("play.proto.bar could not be reached."); return; }
 	mup_state = 1;
 	mup_partsdone = 0; mup_donekb = 0;
-	mup_totalkb = ceil(itof(mup_size1) / 1024) + ((mup_shot != "") ? ceil(itof(mup_size2) / 1024) : 0)
-		+ ((mup_usezone && mup_zone != "") ? ceil(itof(mup_size3) / 1024) : 0);
+	mup_totalkb = (mup_shot != "") ? ceil(itof(mup_size2) / 1024) : 0;
+	if (!mue_mode)
+	{
+		mup_totalkb += ceil(itof(mup_size1) / 1024);
+		if (mup_usezone && mup_zone != "") mup_totalkb += ceil(itof(mup_size3) / 1024);
+	}
 	mup_note = MUp_Keep(mup_note, "Checking your account...");
 };
 
@@ -611,12 +775,18 @@ float(float reqid, float code, string body) MUp_Reply =
 	local float root, ok;
 	local string err, said;
 	if (!reqid) return FALSE;
-	if (reqid != mup_creq && reqid != mup_req && reqid != mup_partreq) return FALSE;
+	if (reqid != mue_req && reqid != mup_creq && reqid != mup_req && reqid != mup_partreq) return FALSE;
 	root = json_parse(body);
 	ok = (!code && json_get_float(json_find_object_child(root, "ok")) == 1);
 	err = json_get_string(json_find_object_child(root, "error"));
 	if (err == "") err = code ? sprintf("play.proto.bar answered %g.", code) : "The upload service gave no answer.";
-	if (reqid == mup_creq)
+	if (reqid == mue_req)
+	{
+		mue_req = 0;
+		if (ok) Mue_Read(root);
+		else MUp_Fail(err);
+	}
+	else if (reqid == mup_creq)
 	{
 		mup_creq = 0;
 		if (ok)
@@ -624,7 +794,7 @@ float(float reqid, float code, string body) MUp_Reply =
 			mup_nonce = MUp_Keep(mup_nonce, json_get_string(json_find_object_child(root, "nonce")));
 			mup_noncefor = MUp_Keep(mup_noncefor, mup_creqfor);
 			mup_nonceat = time;
-			if (mup_state == 0 && substring(mup_note, 0, 13) == "Getting ready") mup_note = MUp_Keep(mup_note, "Ready: press Upload.");
+			if (mup_state == 0 && substring(mup_note, 0, 13) == "Getting ready") mup_note = MUp_Keep(mup_note, "Ready to publish.");
 		}
 		else
 		{
@@ -662,6 +832,11 @@ float(float reqid, float code, string body) MUp_Reply =
 		mup_note = MUp_Keep(mup_note, json_get_string(json_find_object_child(root, "note")));
 		print(sprintf("map upload: %s\n", mup_note));
 		mup_listed_at = 0;
+		if (mue_mode)
+		{
+			mue_ready = FALSE;
+			Mmm_RefreshMeta();
+		}
 	}
 	if (root) json_free(root);
 	return TRUE;
@@ -821,7 +996,7 @@ void(vector p, float w, float hgt) MUp_DrawShots =
 		if (sui_is_released(id) && !MUp_Busy()) mup_shot = MUp_Keep(mup_shot, (!strcmp(f, mup_shot)) ? "" : f);
 	}
 	if (!n)
-		sui_text('10 10 0', SZ_LABEL, (mup_name != "" && !mup_allshots) ? sprintf("No screenshots/%s_* yet (F9 in game, or drop one)", mup_name)
+		sui_text('10 10 0', SZ_LABEL, (mup_shotfor != "" && !mup_allshots) ? sprintf("No screenshots/%s_* yet (F9 in game, or drop one)", mup_shotfor)
 			: "No screenshots yet (F9 in game, or drop one)", COL_DIM, 1, 0);
 	sui_scroll_view_end();
 };
@@ -903,6 +1078,56 @@ float(vector p, float w) MUp_DrawTabs =
 	return FALSE;
 };
 
+void(vector p, float w, string id, string label, float at, float letter) Mue_DrawRating =
+{
+	local string value;
+	local float v;
+	v = mue_value[at];
+	if (ui_button(strcat(id, "-"), [p_x + w - 126, p_y], [28, 28], "-", v > 0 && !MUp_Busy()))
+		mue_value[at] = v - 1;
+	if (ui_button(strcat(id, "+"), [p_x + w - 28, p_y], [28, 28], "+", v < 10 && !MUp_Busy()))
+		mue_value[at] = v + 1;
+	v = mue_value[at];
+	value = !v ? "Unrated" : letter ? substring(MUE_LETTERS, v, 1) : ftos(v);
+	sui_text(p + '0 6 0', SZ_LABEL, label, COL_DIM, 1, 0);
+	MT_Place([p_x + w - 98, p_y], [70, 28], value, 14, (v == mue_base[at]) ? COL_TEXT : COL_ACCENT, 1);
+};
+
+void(vector p, float w) Mue_DrawDetails =
+{
+	local string label, pic;
+	local float at;
+	local vector size;
+	sui_text(p, SZ_LABEL, mue_map, COL_ACCENT, 1, 0);
+	if (!mue_ready || !Mue_SameLobby()) return;
+	sui_text(p + '0 26 0', SZ_LABEL, sprintf("Stage count: %s   Bonus count: %s", mue_stages ? ftos(mue_stages) : "-",
+		mue_bonuses ? ftos(mue_bonuses) : "-"), COL_DIM, 1, 0);
+	if (ui_button("mue_prev", p + '0 58 0', [36, 28], "<") && !MUp_Busy()) mue_track = max(0, mue_track - 1);
+	if (ui_button("mue_next", p + [w - 36, 58], [36, 28], ">") && !MUp_Busy()) mue_track = min(99, mue_track + 1);
+	label = mue_track ? sprintf("Bonus %g", mue_track) : "Main track";
+	MT_Place(p + '36 58 0', [w - 72, 28], label, 16, COL_TEXT, 1);
+	at = 4 * mue_track;
+	Mue_DrawRating(p + '0 100 0', w, "mue_mom", "Momentum tier", at, FALSE);
+	if (!mue_track)
+		Mue_DrawRating(p + '0 136 0', w, "mue_css", "CS:S tier", 1, FALSE);
+	else
+	{
+		Mue_DrawRating(p + '0 136 0', w, "mue_unit", "CS:S bonus (Unit)", at + 2, TRUE);
+		Mue_DrawRating(p + '0 172 0', w, "mue_strafe", "CS:S bonus (Strafe)", at + 3, TRUE);
+	}
+	if (mue_pic != "" && ms_consent >= FS_TERMS_ONLINE && checkbuiltin(drawgetimagesize_async))
+	{
+		pic = Mmm_UploadPic(mue_pic);
+		size = drawgetimagesize_async(pic);
+		sui_text(p + '0 218 0', SZ_LABEL, "Published picture", COL_DIM, 1, 0);
+		if (size_x > 0 && size_y > 0)
+		{
+			size = size * min(min(w, 230) / size_x, 110 / size_y);
+			sui_pic(p + '0 242 0', size, pic, '1 1 1', 1, 0);
+		}
+	}
+};
+
 void(vector screensize) MUp_Draw =
 {
 	local vector p, q;
@@ -910,6 +1135,11 @@ void(vector screensize) MUp_Draw =
 	local string why, label;
 	local vector pr;
 	acts = _action_elements_index;
+	if (mue_req && time - mue_at > 20)
+	{
+		mue_req = 0;
+		MUp_Fail("The map information request timed out. Click Load lobby map to try again.");
+	}
 	MUp_HashFrame();
 	MUp_CodeFrame();
 	// an answer that never comes: a request out 90 s, or a file sent and its reply a minute late
@@ -925,20 +1155,39 @@ void(vector screensize) MUp_Draw =
 	p = [floor((screensize_x - w) * 0.5), floor((screensize_y - h) * 0.5)];
 	sui_style_panel(p, [w, h], 12, 1);
 	Font_Set(ui_font_ui);
-	sui_text(p + '18 16 0', SZ_HEAD, "Upload a map", COL_TEXT, 1, 0);
-	sui_text(p + '18 46 0', SZ_LABEL, "Mapper Admin access required. Publishing goes live for everyone. Drop a .bsp, picture or zone .json here.", COL_DIM, 1, 0);
+	sui_text(p + '18 16 0', SZ_HEAD, mue_mode ? "Edit lobby map" : "Upload a map", COL_TEXT, 1, 0);
+	sui_text(p + '18 50 0', SZ_LABEL, mue_mode ? "Mapper Admin only. BSP and zones stay unchanged." : "Mapper Admin access required.", COL_DIM, 1, 0);
 	if (ui_button("mup_close", [p_x + w - 16 - 90, p_y + 14], [90, 30], "Close") && !MUp_Busy())
 	{
 		MUp_Close();
 		return;
 	}
-	if (MUp_DrawTabs(p, w)) return;
+	if (!mue_mode && MUp_DrawTabs(p, w)) return;
+	if (mue_mode && ui_button("mue_new", [p_x + w - 250, p_y + 14], [132, 30], "New upload") && !MUp_Busy())
+		Mue_NewUpload();
+	if (Mue_LobbyMap() != "")
+		if (ui_button("mue_load", [p_x + w - 164, p_y + 47], [148, 28], mue_mode ? "Load lobby map" : "Edit lobby map") && !MUp_Busy())
+			Mue_Load();
 	colw = floor((w - 18 * 2 - 24) * 0.42);
 	q = p + '18 82 0';
-	MUp_DrawMaps(q, colw);
-	MUp_DrawDetails(q + '0 230 0', colw);
-	MUp_DrawShots(q + [colw + 24, 0], w - 36 - colw - 24, h - 82 - 112 - 80);
-	MUp_DrawExtras([q_x + colw + 24, p_y + h - 112 - 66], w - 36 - colw - 24);
+	if (mue_mode)
+	{
+		Mue_DrawDetails(q, colw);
+		MUp_DrawShots(q + [colw + 24, 0], w - 36 - colw - 24, h - 82 - 146);
+		label = mup_shot == "" ? "No replacement selected" : MUp_Base(mup_shot);
+		MT_Place([q_x + colw + 24, p_y + h - 144], [w - 208 - colw, 28], label, 13, COL_DIM, 0);
+		if (mup_shot != "" && ui_button("mue_unpick", [p_x + w - 158, p_y + h - 144], [32, 28], "X", !MUp_Busy()))
+			mup_shot = MUp_Keep(mup_shot, "");
+		if (checkbuiltin(sys_openfiledialog) && ui_button("mue_browse", [p_x + w - 118, p_y + h - 144], [100, 28], "Browse...", !MUp_Busy()))
+			if (!sys_openfiledialog(1)) mup_note = MUp_Keep(mup_note, "No file picker here. Drag a picture onto the window or pick one above.");
+	}
+	else
+	{
+		MUp_DrawMaps(q, colw);
+		MUp_DrawDetails(q + '0 230 0', colw);
+		MUp_DrawShots(q + [colw + 24, 0], w - 36 - colw - 24, h - 82 - 112 - 80);
+		MUp_DrawExtras([q_x + colw + 24, p_y + h - 112 - 66], w - 36 - colw - 24);
+	}
 
 	// the bottom strip: status, progress, Upload
 	q = [p_x + 18, p_y + h - 96];
@@ -964,11 +1213,13 @@ void(vector screensize) MUp_Draw =
 	else if (mup_state == 1 || mup_state == 3) { frac = (mup_state == 3); label = mup_note; }
 	else if (mup_state == 4) { frac = 1; label = "Published"; }
 	MUp_Bar(q, w - 36 - 180, frac, (label != "") ? label : (why != "") ? why : "Ready.");
-	if (mup_state != 1 && mup_state != 2 && mup_state != 3)
-		ui_button("mup_upload", [p_x + w - 18 - 168, q_y - 4], [168, 30], (mup_state == 4) ? "Upload another" : "Upload", why == "");
+	if (mue_mode && mup_state == 4)
+		MT_Value([p_x + w - 18 - 168, q_y - 4], [168, 30], "Changes published", COL_ACCENT);
+	else if (mup_state != 1 && mup_state != 2 && mup_state != 3)
+		ui_button("mup_upload", [p_x + w - 18 - 168, q_y - 4], [168, 30], mue_mode ? "Publish changes" : (mup_state == 4) ? "Upload another" : "Upload", why == "");
 	else
 		MT_Value([p_x + w - 18 - 168, q_y - 4], [168, 30], "Uploading...", COL_DIM);
-	if (mup_state == 4 && sui_is_released("mup_upload"))
+	if (!mue_mode && mup_state == 4 && sui_is_released("mup_upload"))
 	{
 		mup_state = 0;
 		mup_bsp = MUp_Keep(mup_bsp, ""); mup_name = MUp_Keep(mup_name, ""); mup_shot = MUp_Keep(mup_shot, "");
@@ -1038,6 +1289,8 @@ float(string verb, string arg) MUp_Command =
 		print("map upload: not a path the window offers\n");
 		return TRUE;
 	}
+	if (verb == "edit") { Mue_Load(); return TRUE; }
+	if (mue_mode && (verb == "pick" || verb == "zone")) { print("map upload: edit mode does not accept a BSP or zones\n"); return TRUE; }
 	if (verb == "pick") { MUp_PickMap(arg); return TRUE; }
 	if (verb == "shot") { mup_shot = MUp_Keep(mup_shot, arg); return TRUE; }
 	if (verb == "zone") { mup_zone = MUp_Keep(mup_zone, arg); mup_usezone = (arg != ""); return TRUE; }
@@ -1052,11 +1305,12 @@ float(string verb, string arg) MUp_Command =
 	{
 		print(sprintf("map upload: state %g name %s map %s shot %s zone %s(%g)\n", mup_state, mup_name, mup_bsp, mup_shot,
 			mup_zone, mup_usezone));
+		if (mue_mode) print(sprintf("map upload: edit %s loaded %g\n", mue_map, mue_ready));
 		print(sprintf("map upload: missing \"%s\" code %s confirm %g note \"%s\"\n", MUp_Missing(),
 			(!strcmp(mup_noncefor, mup_msha) && mup_msha != "") ? "ready" : "none", mup_confirm, mup_note));
 		return TRUE;
 	}
-	print("ui_mapupload [pick|shot|zone <path>|send|anyway|status]\n");
+	print("ui_mapupload [pick|shot|zone <path>|edit|send|anyway|status]\n");
 	return TRUE;
 };
 
@@ -1089,6 +1343,7 @@ void() MUp_PollRequest =
 	MUp_Open();
 	if (!menu_active) m_open();
 	if (MUp_Busy()) { strunzone(want); return; }
+	if (mue_mode) Mue_NewUpload();
 	MUp_ListMaps();
 	f = "";
 	for (i = 0; i < buf_getsize(mup_maps); i = i + 1)

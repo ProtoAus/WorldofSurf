@@ -185,7 +185,13 @@ float(string uuid) Mmm_UrlPage =
 	return MMM_VPAGE + bufstr_add(mmm_urls, strcat(MMM_BASE, "thumbs/", uuid, ".jpg"), TRUE);
 };
 
-// P1746: an uploaded map's thumbnail (mapupd.make_pictures), for a row whose tier source is "upload"
+// Map edits give the card and thumbnail a new immutable URL on each replacement.
+float(string key) Mmm_EditPicOK =
+{
+	return strlen(key) == 36 && substring(key, 0, 4) == "mup-" && Mdl_Made(substring(key, 4, 32), "0123456789abcdef", 32);
+};
+
+// P1746: an uploaded map's thumbnail, also used with a versioned map-edit picture key.
 float(string name) Mmm_UrlUploadPage =
 {
 	if (!Mdl_Made(name, MDL_NAMECH, 64) || ms_consent < FS_TERMS_ONLINE)
@@ -230,10 +236,16 @@ void(float kind) Mmm_Get =
 
 // Every frame, beside Mdl_Ask: once a session, after consent.
 void() Mmm_Step;
+float mmm_refresh;
+void() Mmm_RefreshMeta = { mmm_refresh = TRUE; };
 void() Mmm_Ask =
 {
 	if (mmm_done)
-		return;
+	{
+		if (!mmm_refresh || ms_consent < FS_TERMS_ONLINE) return;
+		mmm_refresh = FALSE;
+		mmm_done = mmm_took = 0;
+	}
 	if (mmm_job)
 	{
 		Mmm_Step();

@@ -255,6 +255,7 @@ void() StartFrame =
 	SV_BrushRenderTestFrame();
 	SV_UpdateMovementServerInfo();
 	SV_ZoneFrame();
+	SV_MapTierFrame();
 	if (zone_entsready && zone_loaded) lobby_map_ready = TRUE;
 	SV_HeldFrame();                // previous message/callback closure is now complete
 	SV_TASShareFrame();            // deferred local project open, outside its HTTP callback

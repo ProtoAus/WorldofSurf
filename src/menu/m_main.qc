@@ -1602,6 +1602,7 @@ string(string f) ui_mapname =
 // KSF's own tier, mapmeta.txt column 11 (ROADMAP 7), "-" when KSF has none or
 // the file predates it. Captured in ms_ksftier, never merged into ms_tierv.
 #define MT_KTIER    7
+#define MT_EDITPIC  8
 
 /*
   Runs at the END of ui_load_maps, once ms_count is final.
@@ -1628,7 +1629,7 @@ void() ui_meta_load =
 	local hashtable byname;
 	local string ln, key;
 	local float i, n, row, hit, maxpage, maxhd, vp;
-	local string pth, pg, cl;
+	local string pth, pg, cl, editpic, ksf;
 
 	if (ms_tierv >= 0) buf_del(ms_tierv);
 	if (ms_modev >= 0) buf_del(ms_modev);
@@ -1691,7 +1692,7 @@ void() ui_meta_load =
 				bufstr_set(ms_momtsrc, row, "");
 			}
 		}
-		else if (stof(ui_source_tier(argv(2))) > 0)
+		else if (stof(ui_source_tier(argv(2))) > 0 || (argv(10) == "over" && argv(2) == "0"))
 		{
 			if (n >= 11 && !strcmp(argv(10), "ksf"))
 				bufstr_set(ms_ksftier, row, ui_source_tier(argv(2)));
@@ -1709,7 +1710,7 @@ void() ui_meta_load =
 			}
 		}
 		if (n >= 12)
-			if (stof(ui_source_tier(argv(11))) > 0)
+			if (stof(ui_source_tier(argv(11))) > 0 || argv(11) == "0")
 				bufstr_set(ms_ksftier, row, ui_source_tier(argv(11)));
 		bufstr_set(ms_modev, row, argv(9));
 
@@ -1739,6 +1740,13 @@ void() ui_meta_load =
 		}
 		if (n >= 13)
 			bufstr_set(ms_author, row, argv(12));
+		editpic = "-";
+		if (n >= 16 && (Mmm_EditPicOK(argv(15)) || argv(15) == key)) editpic = argv(15);
+		if (editpic != "-")
+		{
+			vp = Mmm_UrlUploadPage(editpic);
+			if (vp >= 0) { pg = ftos(vp); cl = "0"; }
+		}
 		if (pg == "-")
 		{
 			vp = Mmm_UrlPage(argv(8));
@@ -1754,7 +1762,7 @@ void() ui_meta_load =
 		                                        argv(3), argv(4), argv(5),
 		                                        pg, cl, argv(8)),
 		                                (n >= 11) ? argv(10) : "-", " ",
-		                                (n >= 12) ? argv(11) : "-"));
+		                                (n >= 12) ? argv(11) : "-", " ", editpic));
 
 		if (pg != "-")
 		{
@@ -1796,20 +1804,22 @@ void() ui_meta_load =
 		{
 			if (stof(bufstr_get(ms_tierv, i)) > 0)
 				continue;
-			if (stof(bufstr_get(ms_dltier, i)) <= 0)
-				continue;
-
-			bufstr_set(ms_tierv, i, bufstr_get(ms_dltier, i));
+			n = tokenize(bufstr_get(ms_meta, i));
+			ksf = bufstr_get(ms_dltier, i);
+			if (n > MT_KTIER && (argv(MT_TSRC) == "over" || argv(MT_KTIER) != "-"))
+				ksf = bufstr_get(ms_ksftier, i);
+			if (stof(ksf) <= 0) continue;
+			bufstr_set(ms_tierv, i, ksf);
 			// Only the provenance changes.  A row with no tier lands here too
 			// (7 today: surf_omnibus's 11 stages, and the cell mapthumbs gives
 			// it), so what mapmeta knew is kept; no row at all is all "-".
-			n = tokenize(bufstr_get(ms_meta, i));
 			if (n > MT_UUID)
 				bufstr_set(ms_meta, i, strcat(sprintf("%s %s %s %s %s %s ksf ",
 				                                      argv(MT_LINEAR), argv(MT_STAGES),
 				                                      argv(MT_BONUS), argv(MT_PAGE),
 				                                      argv(MT_CELL), argv(MT_UUID)),
-				                              (n > MT_KTIER) ? argv(MT_KTIER) : "-"));
+				                              (n > MT_KTIER) ? argv(MT_KTIER) : "-", " ",
+				                              (n > MT_EDITPIC) ? argv(MT_EDITPIC) : "-"));
 			else
 				bufstr_set(ms_meta, i, "- - - - - - ksf -");
 			fb = fb + 1;
@@ -2542,7 +2552,14 @@ void(float row) ui_load_card =
 	// P1453: the map's own picture, as ui_map_backdrop picks one -- the browser's if it holds this
 	// map's, else the smallest local copy (the card is about 284x160 at 1080p), else the R2 copy online.
 	uuid = LS_Tok(meta, MT_UUID);
-	if (row == ms_bgfor && ms_bgpic != "")
+	want = LS_Tok(meta, MT_EDITPIC);
+	if (want != "" && want != "-" && ms_consent >= FS_TERMS_ONLINE && checkbuiltin(drawgetimagesize_async))
+	{
+		ls_cardpic = strzone(Mmm_UploadPic(want));
+		ls_cardpicown = TRUE;
+		precache_pic(ls_cardpic, 0);
+	}
+	else if (row == ms_bgfor && ms_bgpic != "")
 		ls_cardpic = strzone(ms_bgpic);
 	else if (ui_bguuid(uuid))
 	{
@@ -6022,6 +6039,15 @@ void(vector screensize) ui_map_backdrop =
 			else if (Mdl_Made(bufstr_get(ms_name, ms_selected), MDL_NAMECH, 64))
 				want = strcat("https://dl.proto.bar/ftesurf/mapshots/", bufstr_get(ms_name, ms_selected), ".jpg");
 			if (strlen(want)) ms_bgremote = TRUE;
+		}
+		if (ms_consent >= FS_TERMS_ONLINE && checkbuiltin(drawgetimagesize_async) && ms_selected >= 0 && ms_selected < ms_count)
+		{
+			tokenize(bufstr_get(ms_meta, ms_selected));
+			if (argv(MT_EDITPIC) != "" && argv(MT_EDITPIC) != "-")
+			{
+				want = Mmm_UploadPic(argv(MT_EDITPIC));
+				ms_bgremote = TRUE;
+			}
 		}
 		if (strlen(want))
 		{

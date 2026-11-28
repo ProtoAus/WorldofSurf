@@ -71,6 +71,46 @@ Every write is checked with the reader's rules first (`mapmanifest.read_list`; o
 and refused if the file changed while it was read. R2 mirrors the BSP at its next :05/:35 run; until then players
 download it from the Pi. Uploaded zones are not in zonepub's history (the zoning page does not list them).
 
+## P1909: Edit the current lobby map
+
+Join an official lobby on the exact build you want, then **F8 → Edit lobby map**. Switch left/right between
+**Main track** and the numbered bonuses. Change Momentum and CS:S (KSF) on the main track, or Momentum and
+CS:S Unit/Strafe ratings on a bonus. **Unrated** explicitly clears the selected rating; untouched fields stay as
+published. Pick a screenshot in the right pane (try **All screenshots**, **Browse…**, or drag in a PNG/JPEG/TGA),
+then **Publish changes**. Use **Load lobby map** to discard the draft and load the current revisions. Stage count,
+bonus geometry, zones and the BSP are unchanged. It edits this build, not another one linked to the same map.
+
+`POST /mapup/api/edit-info` returns public map information and the revision for an installed library BSP. To write,
+`challenge/begin/part/finish` use the same linked Mapper Admin proof as new uploads, with the exact body:
+
+```
+FTESURF-MAPEDIT 1
+map surf_example
+rev -
+shot -
+0,5,4,-,-
+2,-,-,A,S
+```
+
+`rev` is `-` before the first edit, otherwise the returned 32 lowercase hex digits. A rating row is
+`track,momentum,css,unit,strafe` (0 = main): `-` leaves the field alone; `0` explicitly clears it. A shot field is
+`sha256 size extension` or `-`. An edit can only send a screenshot part; there is no BSP or zone operation. If two
+people edit the same revision, the latter gets a conflict and must reload.
+
+The commit point is `game/momentum/maps/mapupd/<map>.txt` (same filesystem as the BSP): an atomic replacement,
+after both JPEGs exist under a new immutable name. Active updated lobbies re-read the current map approximately every
+10 seconds, on top of their stock tiers and zone-file ratings. Main-track tiers and the photo are also projected onto
+the version-independent public catalogue; the minute tick repairs a projection overwritten by mapwatch/media refresh.
+Other clients see the updated browser photo when they next fetch map media. Old, unreferenced versions of edited
+photos are kept for seven days so an older catalogue does not break immediately.
+
+Install the mapupd upgrade first (no SQLite schema, nginx or unit change is required), then roll the server QC through
+the normal preserved lobby deployment and include the new menu/client QC in the client build. Check that the published
+momentum library is mounted in the lobby VFS, and use a private test map for a signed metadata/photo smoke before
+asking a mapper to publish to a real map. Do not substitute `remove` for rolling back an edit: that command removes
+the entire uploaded map. Restore an earlier saved record and its images, or reverse the edited fields through F8;
+regenerate the public projections from their normal sources when reverting an override file.
+
 ## The store
 
 `mapupd.db`: roles, nonces, sessions, uploads, and (P1799) `upload_zones(map, sha, aside)`: the SHA-256 of the zone
