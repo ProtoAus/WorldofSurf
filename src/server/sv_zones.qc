@@ -1217,6 +1217,7 @@ void(float n, vector at, float atyaw, float atpit, float haveat, float havepit)
 	  Released first; the move below zeroes the velocity the release hands back.
 	*/
 	SV_SaveLocCancel(self);
+	SV_MapStateReset(self, TRUE, "a reset");      // P1874: before the move, so left triggers end here
 
 	/*
 	  NOT CALLED AT ALL when the caller brought its own point.  SV_ZoneDest is a

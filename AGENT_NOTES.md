@@ -1,5 +1,19 @@
 # AGENT_NOTES.md
 
+## P1874 per-player map state at !r and arm: driving it from a test (29 Nov 2026)
+
+- SV_MapStateReset (sv_entities.qc) clears a map-given name/class and the player's spent trigger_onces at every
+  SV_ZoneMoveAt and at SV_TimerArm's new admission (not the stage handover). Subject line, developer 1:
+  `mapstate: <name> at a reset|a new attempt: name '..' class '..' cleared, N trigger_once re-armed`.
+- Readouts both builds print (sv_cheats 1): `cmd ent_named <name>` lists the PLAYER too when the map named it,
+  with each entity's solid (an I/O-disabled brush or trigger reads 0); `cmd ent_io`'s "input(s) delivered" counts
+  every fire, the only way to see a trigger_once fire again. trigger_once bits exist only with lobby_enable 1.
+- A listen game in headless sway can stall several seconds after the first far setpos while props load: the body
+  does not move and no trigger fires. Warm each area once before the measured setpos.
+- Census traps (census1874/tools/lasting.py): a re-arm counts as "start" only inside the MAIN start zone and the
+  route direction is not modelled. gigaheish's #41 encloses the stage-4 arrival and ahop_coast's C05_CP1_trigger
+  sits before the cp3 zone in travel order (entry 10689 -9136, westward, enclosed tunnel); both re-arm in time.
+
 ## P1838 lobby load/index qualification (25 Nov 2026)
 
 - Filesystem hash sizing is not just an allocation change. The old generic removal hashes case-sensitively while this index inserts/looks up case-insensitively. Act mixed-case duplicate deletion, reinsertion and shallower replacement before accepting a larger table; the initial timing-only result did not catch this. Keep an old-unlink negative control.

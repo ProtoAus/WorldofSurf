@@ -25,6 +25,7 @@ void(entity pl, int bit) SV_LookOnce =
 	if (bit)
 	{
 		self.vbsp_once_done  = self.vbsp_once_done | bit;
+		vbsp_pstate_map = TRUE;         // P1874
 		self.vbsp_touch_in   = self.vbsp_touch_in   & ~bit;
 		self.vbsp_touch_seen = self.vbsp_touch_seen & ~bit;
 		self.vbsp_touch_out  = self.vbsp_touch_out  & ~bit;

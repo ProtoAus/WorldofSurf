@@ -14548,7 +14548,7 @@ float(entity e, string word, float n) SV_TimerChatLeg =
 // until you leave THAT zone -- see the start check in SV_TimerFrame.
 void(entity e, float z) SV_TimerArm =
 {
-	local float attempts, rested, samearm;
+	local float attempts, rested, samearm, handover;
 	// P1643: the scan re-arms the box SV_ZoneMoveAt just armed (and a step back in from the
 	// hull band); the same armed attempt keeps what it has already shown.
 	samearm = ((e.run_t_state == TS_ARMED) && (e.run_t_armzone == z));
@@ -14557,7 +14557,18 @@ void(entity e, float z) SV_TimerArm =
 		e.run_t_armpushed = FALSE;      // P1657 review 5
 	// Same-box occupancy reconciliation is not a new admission.
 	if (e.bank_attempt == 0i || e.run_t_state != TS_ARMED || e.run_t_armzone != z)
+	{
+		// P1874: a new attempt starts with what the map gives a fresh connect (SV_MapStateReset), except a
+		// finished stage run's handover into the next box, which is the same pass (SV_TimerHandArm).
+		handover = FALSE;
+		if (e.run_t_state == TS_FINISHED)
+		if (e.run_t_pendarm >= 0)
+		if (SV_ZoneSameBox(z, e.run_t_pendarm))
+			handover = TRUE;
+		if (!handover)
+			SV_MapStateReset(e, FALSE, "a new attempt");
 		SV_BankNewAttempt(e);
+	}
 	attempts = 0;
 	if (e.run_t_state == TS_ARMED)
 	if (SV_ZoneSameBox(z, e.run_t_armzone))

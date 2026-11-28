@@ -3,6 +3,7 @@
 # P1901: net_graph, a Counter-Strike: Source style network/FPS overlay (client only; no protocol, VM or qcbuild change).
 # P1898: The Source world sun-shadow pass requires real sky surfaces. Baked lighting and model shadows stay.
 # Client renderer only; no protocol or qcbuild change. Source pin, not an installed-binary receipt.
+# P1874: a map-given player name/class and spent trigger_onces reset at !r and at a new attempt's arm (server QuakeC only; no engine pin, protocol or qcbuild change).
 # P1862: CS:GO weapon workshop (CS:S session mount, scoped Legacy aliases, paint-kit catalogue, seed placement; client only).
 # P1861: CS:GO Legacy gloves/hands no longer write past the hl2 plugin's pose buffer (client plugin only).
 # P1857: review-only season strafe flag (tools/seasonflag.py, proto timer, admin Top 10 card). No engine pin change.

@@ -520,6 +520,7 @@ string  vbsp_io_value;
 // an earlier run must not send a fresh one forward (greenbox disables its checkpoints map-wide).
 .string vbsp_tpdest;
 float   vbsp_tpdest_map;		// a SetRemoteDestination has run on this map (progs reload per map)
+float   vbsp_pstate_map;		// P1874: a player was given a name/class or spent a trigger_once on this map
 
 // Source keys this section reads.  `wait` and `count` are Quake field names
 // but neither is declared by the shipped SSQC defs, so both are ours.
@@ -2847,6 +2848,8 @@ void(entity t, string param) SV_IOAddOutput =
 	if (k == "targetname")
 	{
 		t.targetname = v;
+		if (t.classname == "player")
+			vbsp_pstate_map = TRUE;     // P1874
 		return;
 	}
 
@@ -2857,6 +2860,7 @@ void(entity t, string param) SV_IOAddOutput =
 		if (t.classname == "player")
 		{
 			t.run_srcclass = v;
+			vbsp_pstate_map = TRUE;     // P1874
 			if (SV_DevOn())
 				dprint(sprintf("addoutput: %s classname %s\n", t.netname, v));
 		}
@@ -6685,6 +6689,48 @@ void(entity p) SV_TpDestReset =
 		return;
 	p.vbsp_tpdest = "";
 	SV_TouchRelocate(p);
+};
+
+// P1874: what a map wrote onto one player -- an AddOutput name or class, the trigger_onces they spent and
+// their share of OnTrigger's `wait` window -- back to a fresh connect's, at a reset gesture (warp TRUE:
+// SV_ZoneMoveAt) and at a new attempt's arm.  Before, a name lived until respawn and a spent trigger_once
+// until disconnect, so name filters judged a new attempt by the last one.  Touches end first and their
+// writes go too, as at respawn; a start trigger names the player again on its next touch.  A warp
+// relocates on any map that wrote such state (a left trigger's OnEndTouch would land after the clear);
+// an arm only when this player holds some.
+void(entity p, float warp, string why) SV_MapStateReset =
+{
+	local entity e;
+	local float n, spent;
+	local int bit;
+	local string nm, cl;
+
+	n = num_for_edict(p) - 1;
+	bit = 0;
+	if (n >= 0 && n < 32)
+		bit = (int)1 << (int)n;
+	spent = 0;
+	if (bit && vbsp_pstate_map)
+		for (e = nextent(world); e; e = nextent(e))
+			if (e.vbsp_once_done & bit)
+				spent = spent + 1;
+	nm = p.targetname;
+	cl = p.run_srcclass;
+	if (nm == "" && cl == "" && !spent)
+		if (!warp || !vbsp_pstate_map)
+			return;
+	SV_TouchRelocate(p);
+	if (bit)
+		for (e = nextent(world); e; e = nextent(e))
+		{
+			e.vbsp_once_done = e.vbsp_once_done & ~bit;
+			e.vbsp_io_gate_seen = e.vbsp_io_gate_seen & ~bit;
+		}
+	p.targetname = "";
+	p.run_srcclass = "";
+	if (SV_DevOn())
+		dprint(sprintf("mapstate: %s at %s: name '%s' class '%s' cleared, %g trigger_once re-armed\n",
+		               p.netname, why, nm, cl, spent));
 };
 
 /*
@@ -14834,6 +14880,7 @@ void() trigger_multiple_touch =
 		if (vbsp_retrigger && bit)
 		{
 			self.vbsp_once_done  = self.vbsp_once_done | bit;
+			vbsp_pstate_map = TRUE;     // P1874
 			self.vbsp_touch_in   = self.vbsp_touch_in   & ~bit;
 			self.vbsp_touch_seen = self.vbsp_touch_seen & ~bit;
 			self.vbsp_touch_out  = self.vbsp_touch_out  & ~bit;

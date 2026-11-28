@@ -8,6 +8,18 @@
 - surfd bug_reports re-reads every lobby ledger under _bp_lock on any change; bounded by RP_BUG_DAY a lobby a day.
   Per-day files (or a streamed index) if the ledgers ever grow large.
 
+## P1874 map state between attempts -- what it leaves (29 Nov, worldofsurf-62; root FTESurf-private/worktrees/acland-20261128-62)
+- Shared switches are one world for every player. bhop_gigaheish's `nocheat` func_brush and ahop_coast's
+  C05_water_01..03 teleports are re-armed by the maps themselves before a run can reach them (gigaheish's
+  trigger round the stage-4 arrival, OnEndTouch Enable; ahop_coast's C05_CP1_trigger inside the enclosed
+  section-5 entry tunnel), so one player's earlier pass does not carry into their next run (rig1874 arms,
+  both builds). Another player's pass made WHILE you are between that re-arm and the gate still changes your
+  world. Closing it needs per-player copies (P1744's booster worlds) for func_brush and teleport switches;
+  falsifier: two clients, B crosses gigaheish's side trigger after A leaves the arrival, A reads `nocheat`.
+- A delayed output to !activator that is still pending at `!r` lands after SV_MapStateReset (bhop_badges_mini's
+  OnLand renames run 0.09-0.1 s). Response contexts (AddContext) are cleared only at respawn, as before.
+- A finished stage run's handover arm keeps what the previous stage gave (as a full run's splits do).
+
 ## ahop_coast movement reports (27 Nov)
 - Release of forward on a downhill displacement: the current mover stopped normally in `pm_stepsim chain`
   from `8379.3 -6097.4 13968.2`, yaw 101, at 100 and 66.667 Hz under the map's bhop rules.
