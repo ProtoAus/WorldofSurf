@@ -271,6 +271,13 @@ float *spr_skythr;                      // P1497: how far the eye may move befor
 // both: sprite i at i, beam j at SPR_MAX + j (P1497 review: beams at spr_n + j read a neighbour's when spr_n grew)
 float  spr_skysolidgen, spr_skysolidseen; // P1242: bumped by cl_portal.qc when a door's collision changes
 float  spr_skyhid;                      // skipped last frame (vbsp_sprite_debug)
+// P1907 (Sprite_PVSFrame): each sprite's and light shaft's PVS probe and its cached answer
+entity *spr_probe;
+float  *spr_pvsep;                      // the epoch spr_pvsok was judged in; -1 = the probe is not on this slot's sprite
+float  *spr_pvsok;
+entity *beam_probe;                     // the shafts (k < beam_spot_n); lasers move and are not culled
+float  *beam_pvsep;
+float  *beam_pvsok;
 
 /*
 ===========================================================================
@@ -966,6 +973,8 @@ void(vector org, vector ang, float kind, float mat, float scale,
 	spr_add[i]   = additive;
 	spr_pset[i]  = spra_pset;
 	spr_gskip[i] = world;           // resolved after both walks, Sprite_ResolveSkips
+	if (spr_pvsep)
+		spr_pvsep[i] = -1;              // P1907: relink the probe
 
 	if (kind == SPRK_ORIENTED)
 	{
@@ -1068,6 +1077,8 @@ void(vector org, vector ang, float hw, float hh, vector col, float alpha,
 	spr_add[i]   = SPRA_ADD;
 	spr_pset[i]  = pset;
 	spr_gskip[i] = world;
+	if (spr_pvsep)
+		spr_pvsep[i] = -1;              // P1907
 
 	/*
 	  The forward vector doubles as the one-sided flag: makevectors can never
@@ -1161,6 +1172,8 @@ void(vector org, vector ang, float len, float wid, float ignoresolid, vector col
 	beam_w0[i]  = wid;
 	beam_w1[i]  = wid * (curlen / len);
 	beam_rad[i] = curlen * 0.5 + wid;
+	if (beam_pvsep)
+		beam_pvsep[i] = -1;             // P1907
 	beam_n = beam_n + 1;
 };
 
@@ -2322,6 +2335,90 @@ float(float share) Sprite_TraceOver =
 	return gettime(2) - spr_tt0 >= spr_tcap * share;
 };
 
+// P1907: a sprite or light shaft whose box meets no leaf in the view's PVS (portal eyes included, Scene_InPVS's rules)
+// is not drawn and spends no sky or glare ray. On bhop_canals 94-100% of both went to such sprites and no clear centre
+// ray reached one (0 of 217); Source draws no renderable outside the visible leaves either. Exempt: untested and 3D-sky
+// ones, and any in the sky camera's PVS. The box holds the drawn quad and every glare ray's end (aim and corners are
+// within 2 GlowProxySize of the origin). Probes are linked once per slot (Sprite_Add marks a reused one); answers are
+// cached per Scene_PVSFrame epoch.
+float  spr_pvsgate, spr_pvsframe;       // this frame: the cull is on
+float  spr_pvsdraw;                     // drawn sprites it culled last frame (vbsp_sprite_debug)
+float  spr_pvssky, spr_pvsglare;        // sky-test and glare visits it spared, since load
+void() Sprite_PVSFrame =
+{
+	local float i;
+	if (spr_pvsframe == cltime)
+		return;
+	spr_pvsframe = cltime;
+	Scene_PVSFrame();
+	spr_pvsgate = (scene_pvs_on && cvar("vbsp_sprite_pvs"));
+	if (spr_pvsgate)
+	if (!spr_pvsep)
+	{
+		spr_probe = memalloc(sizeof(entity) * SPR_MAX);
+		spr_pvsep = memalloc(sizeof(float) * SPR_MAX);
+		spr_pvsok = memalloc(sizeof(float) * SPR_MAX);
+		for (i = 0; i < SPR_MAX; i = i + 1)
+			spr_pvsep[i] = -1;
+		beam_probe = memalloc(sizeof(entity) * BEAM_MAX);
+		beam_pvsep = memalloc(sizeof(float) * BEAM_MAX);
+		beam_pvsok = memalloc(sizeof(float) * BEAM_MAX);
+		for (i = 0; i < BEAM_MAX; i = i + 1)
+			beam_pvsep[i] = -1;
+	}
+};
+void(float i) Sprite_PVSRenew =
+{
+	local entity e;
+	local float r;
+	e = spr_probe[i];
+	if (!e)
+	{
+		e = spawn();
+		spr_probe[i] = e;
+	}
+	if (spr_pvsep[i] < 0)
+	{
+		r = max(spr_rad[i], 2 * glowp_backoff[spr_pset[i]]) + 1;
+		setorigin(e, spr_org[i]);
+		setsize(e, '-1 -1 -1' * r, '1 1 1' * r);
+	}
+	spr_pvsep[i] = scene_pvs_epoch;
+	spr_pvsok[i] = checkpvs(scene_pvs_eye, e);
+	if (!spr_pvsok[i])
+		spr_pvsok[i] = Portal_EyesSee(e);
+	if (!spr_pvsok[i])
+	if (vbsp_skyroom_have)
+		spr_pvsok[i] = checkpvs(vbsp_skyroom_pos, e);	// the 3D sky's, whatever its sky state says
+};
+// The shaft's quad: its two ends, out by the wider half-width.
+void(float k) Beam_PVSRenew =
+{
+	local entity e;
+	local vector a, b, w;
+	e = beam_probe[k];
+	if (!e)
+	{
+		e = spawn();
+		beam_probe[k] = e;
+	}
+	if (beam_pvsep[k] < 0)
+	{
+		a = beam_org[k];
+		b = beam_end[k];
+		w = '1 1 1' * (max(beam_w0[k], beam_w1[k]) * 0.5 + 1);
+		setorigin(e, '0 0 0');
+		setsize(e, [min(a_x, b_x), min(a_y, b_y), min(a_z, b_z)] - w, [max(a_x, b_x), max(a_y, b_y), max(a_z, b_z)] + w);
+	}
+	beam_pvsep[k] = scene_pvs_epoch;
+	beam_pvsok[k] = checkpvs(scene_pvs_eye, e);
+	if (!beam_pvsok[k])
+		beam_pvsok[k] = Portal_EyesSee(e);
+	if (!beam_pvsok[k])
+	if (vbsp_skyroom_have)
+		beam_pvsok[k] = checkpvs(vbsp_skyroom_pos, e);
+};
+
 void() Sprite_Glare =
 {
 	local float  i, n, budget, decay, target, step, back, jmp, spd;
@@ -2341,6 +2438,7 @@ void() Sprite_Glare =
 	local entity pass;              // P799: carries SPR_GLARE_MASK
 
 	eye = getproperty(VF_ORIGIN);
+	Sprite_PVSFrame();	// P1907
 	if (!spr_gtracer)
 	{
 		spr_gtracer = spawn();
@@ -2676,6 +2774,22 @@ void() Sprite_Glare =
 		  Source's 4.  See Glow_ParamSet for why the floor is a max and not a
 		  replacement.
 		*/
+		// P1907: outside the PVS every ray would be blocked: the answer a blocked visit gives, without the rays
+		if (spr_pvsgate)
+		if (spr_sky[i] != SKY_UNTESTED)
+		if (spr_sky[i] != SKY_ROOM)
+		{
+			if (spr_pvsep[i] != scene_pvs_epoch)
+				Sprite_PVSRenew(i);
+			if (!spr_pvsok[i])
+			{
+				spr_gtraced[i] = spr_gtraced[i] + 1;
+				spr_gep[i] = spr_gepoch;
+				spr_gvis[i] = 0;
+				spr_pvsglare = spr_pvsglare + 1;
+				continue;
+			}
+		}
 		back = glowp_backoff[spr_pset[i]];
 		if (vlen(d) > back)
 			aim = spr_org[i] - normalize(d) * back;
@@ -3059,10 +3173,11 @@ void(vector eye) Sprite_SkyTick =
 {
 	local float i, k, n, rays, look, st, nst, tanx, maxdist, slope, glowcos, zc, burst, hold;
 	local vector d, fwd;
-	local float k2, slot;
+	local float k2, slot, pvsout;
 
 	n = spr_n + beam_n;
 	burst = FALSE;
+	Sprite_PVSFrame();	// P1907
 	spr_skypreon = cvar("vbsp_sprite_skypre");	// P1886
 	hold = bound(16, cvar("vbsp_sprite_skyhold"), 256);	// P1497; at most the 256-unit jump that starts a burst
 	if (vlen(eye - spr_skyeye) > 256)
@@ -3137,6 +3252,30 @@ void(vector eye) Sprite_SkyTick =
 				if (zc > 0)
 				if (vlen(d - fwd * zc) - zc * tanx > spr_rad[i] * slope)
 					continue;
+			}
+		}
+		// P1907: not drawn while outside the PVS, so its verdict waits, due the moment it is back
+		if (spr_pvsgate)
+		if (st != SKY_UNTESTED)
+		{
+			pvsout = FALSE;
+			if (i < spr_n)
+			{
+				if (spr_pvsep[i] != scene_pvs_epoch)
+					Sprite_PVSRenew(i);
+				pvsout = !spr_pvsok[i];
+			}
+			else if (i - spr_n < beam_spot_n)
+			{
+				if (beam_pvsep[i - spr_n] != scene_pvs_epoch)
+					Beam_PVSRenew(i - spr_n);
+				pvsout = !beam_pvsok[i - spr_n];
+			}
+			if (pvsout)
+			{
+				spr_skyat[slot] = '1000000 1000000 1000000';
+				spr_pvssky = spr_pvssky + 1;
+				continue;
 			}
 		}
 		if (Sprite_TraceOver(0.5))
@@ -3233,7 +3372,7 @@ void() Sprite_DrawLists =
 
 void() Sprite_Draw =
 {
-	local float  i, m, maxdist, drawn, dbg, mo, orientmode;
+	local float  i, m, maxdist, drawn, dbg, mo, orientmode, pvsdraw;
 	local vector eye, fwd, vright, vpright, vpup, r, u, dd;
 	local vector a, b, c, d, side, mid;
 	local float  flags, glare, useglare, useglare_on, underon, ub;
@@ -3297,6 +3436,8 @@ void() Sprite_Draw =
 	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
 	fwd = v_forward;
+	Sprite_PVSFrame();	// P1907
+	pvsdraw = 0;
 	Sprite_TraceStart();	// P1488
 	if (cvar("vbsp_sprite_skyrays") > 0)
 		Sprite_SkyTick(eye);
@@ -3407,6 +3548,8 @@ void() Sprite_Draw =
 		              underon, cvar("vbsp_sprite_under_rays"), spr_under_n, spr_utraced));
 		print(sprintf("  behind the sky (vbsp_sprite_skyrays %g): %g skipped last frame\n",
 		              cvar("vbsp_sprite_skyrays"), spr_skyhid));
+		print(sprintf("  outside the PVS (vbsp_sprite_pvs %g, on %g): %g not drawn last frame; %g sky and %g glare visits without rays since load\n",
+		              cvar("vbsp_sprite_pvs"), spr_pvsgate, spr_pvsdraw, spr_pvssky, spr_pvsglare));
 		print(Sprite_SkyAxisCensus(eye, fwd));
 		print(sprintf("  lasers (vbsp_lasers %g): %g of %g kept at load as %g beam entries, %g drawn last frame\n",
 		              spr_want_las, vbsp_las_n, vbsp_las_seen, beam_n - beam_spot_n, las_drawn));
@@ -3477,6 +3620,18 @@ void() Sprite_Draw =
 				continue;
 			if (fwd * dd < -spr_rad[i])
 				continue;
+			if (spr_pvsgate)	// P1907
+			if (spr_sky[i] != SKY_UNTESTED)
+			if (spr_sky[i] != SKY_ROOM)
+			{
+				if (spr_pvsep[i] != scene_pvs_epoch)
+					Sprite_PVSRenew(i);
+				if (!spr_pvsok[i])
+				{
+					pvsdraw = pvsdraw + 1;
+					continue;
+				}
+			}
 
 			if (spr_kind[i] == SPRK_ORIENTED)
 			{
@@ -3660,6 +3815,18 @@ void() Sprite_Draw =
 			skyhid = skyhid + 1;
 			continue;
 		}
+		if (spr_pvsgate)	// P1907
+		if (spr_sky[i] != SKY_UNTESTED)
+		if (spr_sky[i] != SKY_ROOM)
+		{
+			if (spr_pvsep[i] != scene_pvs_epoch)
+				Sprite_PVSRenew(i);
+			if (!spr_pvsok[i])
+			{
+				pvsdraw = pvsdraw + 1;
+				continue;
+			}
+		}
 
 		dd = spr_org[i] - eye;
 		dist = vlen(dd);
@@ -3827,6 +3994,18 @@ void() Sprite_Draw =
 			continue;
 		if (fwd * dd < -beam_rad[i])
 			continue;
+		if (spr_pvsgate)	// P1907
+		if (beam_sky[i] != SKY_UNTESTED)
+		if (beam_sky[i] != SKY_ROOM)
+		{
+			if (beam_pvsep[i] != scene_pvs_epoch)
+				Beam_PVSRenew(i);
+			if (!beam_pvsok[i])
+			{
+				pvsdraw = pvsdraw + 1;
+				continue;
+			}
+		}
 
 		side = crossproduct(normalize(beam_end[i] - beam_org[i]), normalize(dd));
 		if (side == '0 0 0')
@@ -3850,6 +4029,7 @@ void() Sprite_Draw =
 		drawn = drawn + 1;
 	}
 	spr_skyhid = skyhid;
+	spr_pvsdraw = pvsdraw;
 	drawn = drawn + Laser_Draw(eye, fwd, maxdist, skyon);   // P1252: adds its sky skips to spr_skyhid
 	drawn = drawn + Fx_Draw(eye, fwd, maxdist);             // P1430: tesla and env_beam arcs
 	drawn = drawn + Explode_Draw(eye, fwd);                 // P1435

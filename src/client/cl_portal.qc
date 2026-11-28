@@ -174,7 +174,7 @@ void(vector root, vector ang) Portal_Offer =
 {
 	local entity head, d, best;
 	local vector rel;
-	local float i, k, n, levels, cap, width;
+	local float i, k, n, levels, cap, width, sig;
 
 	lpd_offertime = cltime;
 	lpd_offereye = root;
@@ -236,6 +236,16 @@ void(vector root, vector ang) Portal_Offer =
 		}
 	}
 	lpd_neyes = n;
+	if (scene_pvs_on)	// Scene_PVSFrame keeps 0 while it is off
+	if (scene_pvs_clok > 0)
+	{	// P1907: renew cached PVS answers now: this can run after this frame's Scene_PVSFrame (a predraw)
+		sig = Portal_EyesSig();
+		if (sig != scene_pvs_psig)
+		{
+			scene_pvs_psig = sig;
+			scene_pvs_epoch = scene_pvs_epoch + 1;
+		}
+	}
 };
 
 // P1285: e is in the PVS of a door exit the last offer walked (eyes 1..), so cl_zones.qc does not hide a
@@ -249,6 +259,19 @@ float(entity e) Portal_EyesSee =
 		if (checkpvs(lpd_eyepvs[i], e))
 			return TRUE;
 	return FALSE;
+};
+
+// P1907: changes when Portal_EyesSee's eyes come, go or change cluster (Scene_PVSFrame renews cached answers then).
+// Only called with the pvscluster builtin present. A collision costs at most the 0.1 s renewal.
+float() Portal_EyesSig =
+{
+	local float i, s;
+	if (cltime - lpd_offertime > 0.5)
+		return 0;
+	s = lpd_neyes;
+	for (i = 1; i < lpd_neyes; i = i + 1)
+		s = s + (pvscluster(lpd_eyepvs[i]) + 3) * (i + 1) * 32;
+	return s;
 };
 
 float() FS_PortalPredraw =

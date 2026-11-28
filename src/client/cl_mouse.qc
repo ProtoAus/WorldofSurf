@@ -344,8 +344,8 @@ void(vector a, vector b, vector o, vector wh, float t, vector ca, float la, vect
 
 void(vector scr) MPad_Draw =
 {
-	local vector o, wh, p, d, q, dq, a;
-	local float px, py, i, slot, os, age, oage, life, ds, sx, sy, t, ost;
+	local vector o, wh, p, d, q, dq, a, sa, sb, sd;
+	local float px, py, i, slot, os, age, oage, life, ds, sx, sy, t, ost, l;
 
 	MPad_Frame();                   // hidden too: switching on shows now
 	if (!cvar("hud_mouse"))
@@ -379,17 +379,22 @@ void(vector scr) MPad_Draw =
 		}
 		MPad_Seg(ui_mp_pos - ui_mp_acc, ui_mp_pos, o, wh, t,
 		         MPad_Colour(ost), 0.85, MPad_Colour(ui_mp_st), 0.85);
+		// P1907: each sample is read once (the older one becomes the next stroke's newer); with the engine's emitters a
+		// stroke that crosses no edge is Line_Seg2D's flat strip inline, without its two calls (same arguments).
+		slot = ui_mp_head - 1;
+		if (slot < 0)
+			slot = slot + MPWIN;
+		p = ui_mp_sp[slot];
+		d = ui_mp_sd[slot];
+		os = slot;
+		q = p;
+		dq = d;
 		for (i = 0; i < ui_mp_len; i = i + 1)
 		{
-			slot = ui_mp_head - 1 - i;
-			if (slot < 0)
-				slot = slot + MPWIN;
-			p = ui_mp_sp[slot];
 			age = board_now - p_z;
 			if (age >= life)
 				break;
 			// The stroke starts at the older sample, faded to that sample's age.
-			d = ui_mp_sd[slot];
 			oage = life;
 			ost = d_z;
 			if (i + 1 < ui_mp_len)
@@ -409,10 +414,26 @@ void(vector scr) MPad_Draw =
 				MPad_Seg(a, [p_x, p_y, 0], o, wh, t,
 				         MPad_Colour(ost), 0.85 * (1 - oage / life),
 				         MPad_Colour(d_z), 0.85 * (1 - age / life));
+			else if (ln_nat)
+			{
+				sa = [o_x + a_x * wh_x, o_y + a_y * wh_y, 0];
+				sb = [o_x + p_x * wh_x, o_y + p_y * wh_y, 0];
+				sd = sb - sa;
+				l = vlen(sd);
+				if (l >= 0.001)
+				{
+					sd = [sd_y, 0 - sd_x, 0] * (1 / l);
+					lines_segment(sa, sd, ost ? MPC_STRAFE : MPC_TURN, 0.85 * (1 - oage / life),
+					              sb, sd, d_z ? MPC_STRAFE : MPC_TURN, 0.85 * (1 - age / life));
+				}
+			}
 			else
 				Line_Seg2D([o_x + a_x * wh_x, o_y + a_y * wh_y, 0], [o_x + p_x * wh_x, o_y + p_y * wh_y, 0],
 				           ost ? MPC_STRAFE : MPC_TURN, 0.85 * (1 - oage / life),
 				           d_z ? MPC_STRAFE : MPC_TURN, 0.85 * (1 - age / life));
+			slot = os;
+			p = q;
+			d = dq;
 		}
 	}
 

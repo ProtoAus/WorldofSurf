@@ -21,6 +21,11 @@
 
 ## next
 
+### P1907 Faster sprite-heavy maps
+- Sprites, light glows and light shafts hidden behind the map's walls are no longer drawn or checked against the sky and for glare: bhop_canals runs about 10% faster on the same route, with an identical picture.
+- The on-screen mouse trail costs half as much to draw.
+- The first bhop_canals run on a fresh install or after a graphics driver update hitches less: more of its shaders are prepared while the map loads.
+
 ### P1909 Edit a lobby map without re-uploading it
 - Mapper Admins can use F8 to load the current lobby map, change its Momentum and Counter-Strike: Source main and bonus ratings, and pick a screenshot for its thumbnail.
 - Publish changes keeps the map file and zones intact. Updated lobbies pick up the ratings without a map restart.
