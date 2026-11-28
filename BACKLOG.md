@@ -7156,7 +7156,8 @@ below is the collection side and the rules that still only note.
   lobby rewrites the .rec on a later finish of the same runid (equal ticks
   do not prove the same finish) and the collector never replaces a .view or
   .hid, so the outcome is a host-integrity note (sweepmeta
-  replaced:<runid>|<source>, shown on the admin run page). Receipts last
+  replaced:<runid>|<source>, shown on the admin run page); a replaced .rec
+  is only described (its finish against the receipt's). Receipts last
   read before P1873 stored no print and are not watched; unknown historical
   readiness still needs an explicit full reread. Header-only recording hints
   are bounded to 64 lines (4095 characters each); unusual longer headers

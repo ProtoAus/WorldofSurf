@@ -36,6 +36,7 @@ import copy
 import filecmp
 import glob
 import hashlib
+import io
 import ipaddress
 import json
 import logging
@@ -467,22 +468,53 @@ class ReceiptIdentityChanged(Exception):
     """The path no longer describes the receipt whose observation we stored."""
 
 
-class ReplacementNotJudged(Exception):
-    """P1873: a replaced .rec that does not claim the receipt's signed finish; says why."""
-
-
 # P1873: failed inspections of one replaced source before it is given up on (an hour of passes).
 REPLACE_TRIES = 12
 
 
 def replaced_outcome(got, kind):
-    """P1873: what today's reader says about a replaced source, for the host-integrity note only."""
-    if kind in (got[17] if len(got) > 17 else ()):
-        return "differs from the signed digest"
-    for state, why in ((got[0], got[4]), (got[3], got[13]), (got[6] if kind == "hid" else "", got[7])):
-        if state == "FAULT":
-            return ("reader would FAULT: " + why)[:300]
-    return "reader would pass"
+    """P1873: a replaced .view/.hid's own join findings only.  Receipt-level faults (signature,
+    ticks) and other sources' findings are not this file's."""
+    bad = (got[17] if len(got) > 17 else {}).get(kind)
+    if bad:
+        return "differs from the signed digest" if " hashes to " in bad else bad
+    if kind == "hid":
+        return "matches the signed digest; journal %s%s" % (got[6] or "unread", ": " + got[7] if got[7] else "")
+    return "matches the signed digest"
+
+
+def _rec_outcome(path, data, runid, ticks):
+    """P1873: a replaced .rec described, never judged: equal ticks do not prove the same finish
+    (Patch 426 keeps the runid across re-finishes).  `ticks` is the receipt's stored finish.
+    None when the file is another run's recording."""
+    head = {}
+    for line in io.StringIO(data.decode("utf-8", "replace"), newline=None):
+        if line.strip() == "begin":
+            break
+        key, _sp, value = line.strip().partition(" ")
+        head[key] = value
+    if head.get("runid", "") != runid:
+        return None
+    if TOOLS not in sys.path:
+        sys.path.insert(0, TOOLS)
+    try:
+        import reccheck
+        rec = reccheck.check_rec(path, data=data)
+    except Exception:
+        rec = None
+    abandoned = getattr(rec, "info", {}).get("abandoned") if rec is not None else None
+    if abandoned is not None:
+        what = "an abandon row (%d ticks)" % abandoned
+    elif rec is None or not rec.ok or rec.finish_ticks is None:
+        what = "no readable finish"
+    elif rec.finish_ticks == ticks:
+        what = "finish %d ticks" % rec.finish_ticks
+    else:
+        what = "a different finish or abandon (%d ticks)" % rec.finish_ticks
+    signed = ("%d ticks" % ticks if ticks > 0 else "abandon (0)" if ticks == 0
+              else "unkept (-1)" if ticks == -1 else "unknown")
+    return ("replaced after it was checked: %s vs the receipt's %s; equal ticks do not prove "
+            "the same finish" % (what, signed))
 
 
 def stat_print(st):
@@ -542,27 +574,6 @@ def _rec_head_runid(path):
                 return head.get("runid", "")
             key, _sp, value = line.strip().partition(" ")
             head[key] = value
-    return None
-
-
-def _unclaimed_finish(rcptcheck, r):
-    """P1873: None when the joined .rec finishes at the positive ticks the receipt signs, else why
-    not.  The lobby rewrites data/evidence/<map>/<runid>.rec on a later finish of the same runid
-    (sv_timer.qc fremove+frename; Patch 426 keeps the runid), and equal ticks still do not prove
-    the same finish, so even a claiming one is only described, never stored as a verdict."""
-    value = rcptcheck.signed_get(r, "ticks") or ""
-    if not r.recpath:
-        return "no recording of this run here, not judged"
-    if not re.fullmatch(r"[0-9]{1,11}", value) or int(value) <= 0:
-        return "the receipt signs no finish, not judged"
-    try:
-        rec = rcptcheck.recording_report(r)
-    except Exception:
-        rec = None
-    if rec is None or not rec.ok or rec.finish_ticks is None:
-        return "no readable finish, not judged"
-    if rec.finish_ticks != int(value):
-        return "later finish (%d ticks), not judged" % rec.finish_ticks
     return None
 
 
@@ -730,15 +741,14 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
     -> (verdict, pub, map, angles, reason, sig, journal, journal_reason, owed,
         partial, identity, view_missing, rec_missing, angles_reason, journal_metrics, ticks,
         sources, digest_bad), or None. `sources` is _checked_sources() for this mode; `digest_bad`
-    the sibling kinds whose bytes are not the signed ones. view_only checks the view and
+    {kind: fault} for siblings that are not the signed bytes. view_only checks the view and
     recording/angles without observing HID. `view_missing` is a captured absence,
     not a later stat. `sig` is 1 when the signature verified, which a FAULT for any other
     reason can still have; `owed` is 1 when the journal is ABSENT and the
     receipt signs a kept one's digest, i.e. it may still be uploading.
     `server_allow` (server_allowlist()[:3]) and `accounts` (a connection) feed
     the full read's address and account-key joins; partial rereads skip both.
-    `replaced` (P1873: "view", "hid" or "rec:<path>") reads that one changed source;
-    ReplacementNotJudged when a replaced .rec does not claim the signed finish.
+    `replaced` (P1873: "view" or "hid") reads that one changed source alone.
 
     IMPORTED INSIDE THE FUNCTION so that a host without the tools deployed runs
     the verification it has always run.  This step is an addition to the sweep,
@@ -771,15 +781,6 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
         # and no replacement of the original signature or signing observation.
         if replaced == "view":
             pass    # P1873: the signed digest judges it; the current .rec may be a later finish
-        elif replaced:
-            aux = copy.deepcopy(r)
-            rcptcheck.join_rec(aux)
-            if aux.ioerror:
-                return None
-            why = _unclaimed_finish(rcptcheck, aux)
-            if why:
-                raise ReplacementNotJudged(why)
-            r = aux
         else:
             rcptcheck.join_rec(r)
         if rec_only and not r.recpath:
@@ -804,7 +805,7 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
                 "", "", 0, deferred, identity,
                 r.file_bytes.get(os.path.splitext(path)[0] + ".view", False) is None, not r.recpath,
                 r.angles_detail[:1000], "", signed_ticks(rcptcheck, r),
-                _checked_sources(r, base, kinds, before), sorted(r.digest_bad))
+                _checked_sources(r, base, kinds, before), dict(r.digest_bad))
     if not journal_only:
         rcptcheck.join_rec(r)
         rcptcheck.join_ticks(r)
@@ -824,7 +825,7 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
         return ("FAULT", r.head.get("pub", ""), r.head.get("map", ""),
                 "BLIND", observed[0][:300], 1 if r.ok is True else 0,
                 journal, detail[:300], 0, True, identity, False, False,
-                "angle check deferred after signed sibling I/O; no angle measurement", "", signed_ticks(rcptcheck, r), {}, [])
+                "angle check deferred after signed sibling I/O; no angle measurement", "", signed_ticks(rcptcheck, r), {}, {})
     if not journal_only:
         rcptcheck.join_angles(r, {})
     refused = not journal_only and _join_view_refused(r, path)
@@ -863,7 +864,7 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
             not journal_only and not r.recpath, r.angles_detail[:1000],
             json.dumps(r.journal_metrics, sort_keys=True, separators=(",", ":"), allow_nan=False)
             if r.journal_metrics is not None else "", signed_ticks(rcptcheck, r),
-            _checked_sources(r, base, kinds, before), sorted(r.digest_bad))
+            _checked_sources(r, base, kinds, before), dict(r.digest_bad))
 
 
 def signed_ticks(rcptcheck, r):
@@ -1039,8 +1040,21 @@ def receipt_step(conn, limit=200, now=None):
             entry[:] = [_print_key(prel(f), digest, src), digest, value]
             conn.execute("INSERT OR REPLACE INTO sweepmeta (k, v) VALUES (?, ?)", (entry[0], value))
 
-        def replace_failed(f, src, runid):
-            # Bounded: after REPLACE_TRIES the change is accepted unjudged, said once.
+        def write_note(f, src, runid, outcome, new_sha, new_print):
+            # P1873's host-integrity note: latest per source, bounded, logged once.
+            entry = prints[prel(f)][src]
+            kind = src.split(":")[0]
+            note = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "source": kind,
+                    "file": os.path.basename(srcpath(f, src))[:200], "outcome": outcome[:300],
+                    "old": {"sha256": entry[1], "print": entry[2] if entry[2] > 0 else None},
+                    "new": {"sha256": new_sha, "print": new_print}}
+            conn.execute("INSERT OR REPLACE INTO sweepmeta (k, v) VALUES (?, ?)",
+                         ("replaced:%s|%s" % (runid, kind), json.dumps(note, sort_keys=True, separators=(",", ":"))))
+            print("sweep: %s: %s replaced after it was checked (server-side): %s"
+                  % (runid, os.path.splitext(srcpath(f, src))[1], outcome[:300]), file=sys.stderr)
+
+        def replace_failed(f, src, runid, why):
+            # Bounded: after REPLACE_TRIES the change is noted as not inspected.
             entry = prints[prel(f)][src]
             tries = 1 - min(entry[2], 0)
             st = _stat(srcpath(f, src))
@@ -1048,9 +1062,9 @@ def receipt_step(conn, limit=200, now=None):
                 if tries < REPLACE_TRIES or st is None:
                     set_print(f, src, entry[1], -tries)
                 else:
+                    write_note(f, src, runid, "replaced; not inspected after %d tries (%s)" % (tries, why),
+                               None, stat_print(st))
                     set_print(f, src, entry[1], stat_print(st))
-                    print("sweep: %s: replaced %s unread after %d tries; given up"
-                          % (runid, os.path.splitext(srcpath(f, src))[1], tries), file=sys.stderr)
 
         def replacement_turn(f, runid, src):
             # P1873: inspect one replaced source. NEVER writes `receipts`: a later
@@ -1058,16 +1072,38 @@ def receipt_step(conn, limit=200, now=None):
             # the collector never replaces a .view/.hid, so this is host integrity,
             # kept as the latest note per source for admin. -> 1 when deferred.
             entry = prints[prel(f)][src]
-            judged, before = entry[1], entry[2]
+            judged = entry[1]
             kind = src.split(":")[0]
-            nkey = "replaced:%s|%s" % (runid, kind)
-            hashed = _hash_print(srcpath(f, src))
+            p = srcpath(f, src)
+            hashed = _hash_print(p)
             if hashed is None or hashed[2] > cutoff:
-                replace_failed(f, src, runid)
+                replace_failed(f, src, runid, "unreadable or changing")
                 return 1
-            if hashed[0] == judged:     # restore, copy, touch, KEEP link: no new note
-                outcome = "same bytes"
-                if not conn.execute("SELECT 1 FROM sweepmeta WHERE k = ?", (nkey,)).fetchone():
+            noted = conn.execute("SELECT v FROM sweepmeta WHERE k = ?", ("replaced:%s|%s" % (runid, kind),)).fetchone()
+            try:
+                seen = json.loads(noted[0])["new"]["sha256"] if noted else None
+            except (TypeError, ValueError, KeyError):
+                seen = None
+            if hashed[0] == seen or (hashed[0] == judged and not noted):
+                # Bytes already noted, or the checked ones with nothing noted (a
+                # touch, copy or KEEP link): only the stat moved.
+                with conn:
+                    set_print(f, src, judged, hashed[1])
+                return 0
+            if hashed[0] == judged:
+                outcome = "the file matches the checked bytes again"
+            elif kind == "rec":
+                try:
+                    with open(p, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    data = None
+                if data is None or hashlib.sha256(data).hexdigest() != hashed[0]:
+                    replace_failed(f, src, runid, "changed while inspected")
+                    return 1
+                ticks = conn.execute("SELECT ticks FROM receipts WHERE runid = ?", (runid,)).fetchone()
+                outcome = _rec_outcome(p, data, runid, ticks[0] if ticks else -2)
+                if outcome is None:     # another run's recording now: not this receipt's
                     with conn:
                         set_print(f, src, judged, hashed[1])
                     return 0
@@ -1075,30 +1111,20 @@ def receipt_step(conn, limit=200, now=None):
                 prior = rows[runid]
                 try:
                     got = read_receipt(f, journal_only=kind == "hid", view_only=kind == "view",
-                                       rec_only=kind == "rec", defer_view=True, replaced=src,
+                                       defer_view=True, replaced=src,
                                        expected_identity=prior[2], expected_pub=prior[3])
                 except ReceiptIdentityChanged as exc:
                     print("%s: %s" % (os.path.basename(f), exc), file=sys.stderr)
-                    replace_failed(f, src, runid)
+                    replace_failed(f, src, runid, "receipt identity changed")
                     return 1
-                except ReplacementNotJudged as exc:
-                    outcome = str(exc)
-                else:
-                    if (got is None or got[9]
-                            or any(v[2] == 0 or v[3] > cutoff for v in got[16].values())):
-                        replace_failed(f, src, runid)   # unread, deferred, torn or unsettled
-                        return 1
-                    outcome = replaced_outcome(got, kind)
-            note = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "source": kind,
-                    "file": os.path.basename(srcpath(f, src))[:200], "outcome": outcome,
-                    "old": {"sha256": judged, "print": before if before > 0 else None},
-                    "new": {"sha256": hashed[0], "print": hashed[1]}}
+                if (got is None or got[9]
+                        or any(v[2] == 0 or v[3] > cutoff for v in got[16].values())):
+                    replace_failed(f, src, runid, "unread, deferred, torn or unsettled")
+                    return 1
+                outcome = replaced_outcome(got, kind)
             with conn:
+                write_note(f, src, runid, outcome, hashed[0], hashed[1])
                 set_print(f, src, judged, hashed[1])
-                conn.execute("INSERT OR REPLACE INTO sweepmeta (k, v) VALUES (?, ?)",
-                             (nkey, json.dumps(note, sort_keys=True, separators=(",", ":"))))
-            print("sweep: %s: %s replaced after it was checked (server-side): %s"
-                  % (runid, os.path.splitext(srcpath(f, src))[1], outcome), file=sys.stderr)
             return 0
 
         def rec_due(f):
@@ -1170,7 +1196,8 @@ def receipt_step(conn, limit=200, now=None):
                [(None, f, False) for f in files if name(f) in rows and due(f)]
         # A queue position belongs to a path, not an index into a rebuilt list.
         # New items join the tail; an attempted item goes back to the tail.
-        # sweepmeta holds scheduling only -- never evidence or key sightings.
+        # sweepmeta holds scheduling and P1873's host-integrity notes -- never
+        # receipt evidence or key sightings.
         qkey = lambda f: "receipt_retry:" + os.path.relpath(f, surfd.EVIDENCE_DIR)
         queued = {r[0]: r[1] for r in conn.execute(
             "SELECT k, v FROM sweepmeta WHERE k GLOB 'receipt_retry:*'")}

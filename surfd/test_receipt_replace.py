@@ -5,7 +5,7 @@ The owner-safe rule: an inspection NEVER changes the receipt row (verdict, angle
 journal, reason) or key sightings. A later finish rewrites the .rec honestly (Patch
 426 keeps the runid; equal ticks do not prove the same finish) and the collector
 never replaces a .view/.hid, so the outcome is a host-integrity note for admin
-(sweepmeta replaced:<runid>|<source>). Signed temporary fixtures, no live evidence;
+(sweepmeta replaced:<runid>|<source>); a .rec is only described. Signed temporary fixtures;
 independent rcptcheck reads are the controls. Attempts stay bounded and fair.
 """
 import builtins
@@ -90,14 +90,15 @@ def rec_text(rid, packets=T, **kw):
     return ('\n'.join(('runid ' + rid) if l.startswith('runid ') else l for l in lines) + '\n').encode('utf-8')
 
 
-def add_receipt(H, rid, ticks=T, journal_fault=False, missing_rec=False, missing_view=False, mapname=MAP):
+def add_receipt(H, rid, ticks=T, journal_fault=False, missing_rec=False, missing_view=False, mapname=MAP,
+                tamper=False):
     rec, view = suite.angle_pair(rid)
     rc = suite.with_rec(H.surfd, H.sweep, rid, rec, mapname=mapname)
     recpath = os.path.join(rc.GAME, 'data', 'evidence', mapname, rid + '.rec')
     age(recpath, H.old)
     hid = suite._journal_text(break_pitch=journal_fault).encode('utf-8')
     rp, _pub = suite.make_receipt(H.surfd.EVIDENCE_DIR, rid, mapname=mapname, age=H.old, hid=hid,
-                                  view=view.encode('utf-8'))
+                                  view=view.encode('utf-8'), tamper=tamper)
     if ticks != -1:     # a kept finish (or 0, an abandon): the receipt signs it, the server counted it
         text = open(rp, encoding='utf-8').read()
         put(rp, resign(text.replace('signed ticks -1', 'signed ticks %d' % ticks)
@@ -139,6 +140,11 @@ def home(rids, **kw):
 def at(H, k):
     """A step time past the settle window of a file written now."""
     return H.now + H.surfd.EVIDENCE_SETTLE + 60 * k
+
+
+def recnote(what, signed='400 ticks'):
+    return ("replaced after it was checked: %s vs the receipt's %s; equal ticks do not prove the same finish"
+            % (what, signed))
 
 
 def replacement(kind, f, rid):
@@ -196,6 +202,16 @@ def eio_on(*paths):
             raise OSError(5, 'synthetic I/O error')
         return real_open(p, *args, **kwargs)
     return mock.patch('builtins.open', side_effect=fail)
+
+
+class TailError:
+    """A handle whose header lines read and whose body read fails (as in test_receipt_late_rec)."""
+    def __init__(self, fh): self.fh = fh
+    def __enter__(self): return self
+    def __exit__(self, *args): return self.fh.__exit__(*args)
+    def __iter__(self): return iter(self.fh)
+    def __getattr__(self, attr): return getattr(self.fh, attr)
+    def read(self, *args): raise OSError(5, 'Input/output error')
 
 
 def admin_notes(H, rid):
@@ -267,12 +283,12 @@ def case_replaced_notes():
             err = io.StringIO()
             with watched(H) as w:
                 got = step(H, 1, err=err)
-            want_mode = {'view': 'view_only', 'hid': 'journal_only', 'rec': 'rec_only'}[kind]
+            # A .rec is described, not read: equal ticks do not prove the same finish.
+            want_mode = {'view': ['view_only'], 'hid': ['journal_only'], 'rec': []}[kind]
             check(kind + ': inspected alone, nothing counted as a read',
-                  (got, w.reads.call_count, mode(w.entry), (kwargs(w.entry).get('replaced') or '').split(':')[0]),
-                  ((0, 0), 1, [want_mode], kind))
+                  (got, w.reads.call_count, mode(w.entry)), ((0, 0), 0 if kind == 'rec' else 1, want_mode))
             check(kind + ': receipt row and key sightings byte-identical', frozen(H), before)
-            want = ('reader would FAULT: ' + ctl.faults[0])[:300] if kind == 'rec' else 'differs from the signed digest'
+            want = recnote('finish 400 ticks') if kind == 'rec' else 'differs from the signed digest'
             n = note(H.conn, rid, kind) or {}
             check(kind + ': host-integrity note', (n.get('source'), n.get('outcome'), n.get('new', {}).get('sha256'),
                   n.get('old', {}).get('sha256') == prints(H.conn)[kind][0], n.get('at', '')[-1:]),
@@ -290,16 +306,20 @@ def case_replaced_notes():
 
 def case_later_finishes():
     rid = '20261129-000602-0'
+    abandon = lambda f: f['bytes']['rec'].replace(b'\nend ', b'\nabandon 400\nend ', 1)
     for label, ticks, new, reader, want in (
-            ('later finish', T, lambda f: rec_text(rid, packets=500), 'FAULT', 'later finish (500 ticks), not judged'),
+            ('later finish', T, lambda f: rec_text(rid, packets=500), 'FAULT',
+             recnote('a different finish or abandon (500 ticks)')),
             ('same-tick finish, other session nonce', T, lambda f: replacement('rec', f, rid), 'FAULT',
-             'reader would FAULT'),
+             recnote('finish 400 ticks')),
             ('forged rec with a bad line', T, lambda f: f['bytes']['rec'].replace(
-                b'\nin 0 ', b'\n0.0100 0.00 0.00 64.00 x\nin 0 ', 1), 'unreadable', 'no readable finish, not judged'),
-            ('unkept receipt', -1, lambda f: replacement('rec', f, rid), 'FAULT', 'the receipt signs no finish, not judged'),
+                b'\nin 0 ', b'\n0.0100 0.00 0.00 64.00 x\nin 0 ', 1), 'unreadable', recnote('no readable finish')),
+            ('abandon row', T, abandon, 'clean', recnote('an abandon row (400 ticks)')),
+            ('unkept receipt', -1, lambda f: replacement('rec', f, rid), 'FAULT',
+             recnote('a different finish or abandon (400 ticks)', 'unkept (-1)')),
             ('abandon receipt (ticks 0)', 0, lambda f: rec_text(rid, packets=0), 'FAULT',
-             'the receipt signs no finish, not judged'),
-            ('no finish', T, lambda f: rec_text(rid, inend=False), 'unreadable', 'no readable finish, not judged'),
+             recnote('finish 0 ticks', 'abandon (0)')),
+            ('no finish', T, lambda f: rec_text(rid, inend=False), 'unreadable', recnote('no readable finish')),
             ('another run', T, lambda f: rec_text('20261129-000699-0'), 'none', None)):
         H = home([rid], ticks=ticks)
         f = H.files[rid]
@@ -311,12 +331,11 @@ def case_later_finishes():
             state = ('none' if ctl.recpath is None else 'FAULT' if ctl.faults or ctl.angles == 'FAULT'
                      else 'unreadable' if not H.rc.recording_report(ctl).ok else 'clean')
             check(label + ': CONTROL what the readers say of it', state, reader)
-            err = io.StringIO()
-            got = step(H, 1, err=err)
-            check(label + ': receipt row and keys byte-identical', (got, frozen(H)), ((0, 0), before))
-            got_outcome = outcome(H.conn, rid, 'rec')
-            check(label + ': note says what it is', got_outcome if want is None or not want.endswith('FAULT')
-                  else (got_outcome or '')[:len(want)], want)
+            with watched(H) as w:
+                got = step(H, 1)
+            check(label + ': described without the reader; row and keys byte-identical',
+                  (got, w.reads.call_count, frozen(H)), ((0, 0), 0, before))
+            check(label + ': note says what it is', outcome(H.conn, rid, 'rec'), want)
         finally:
             restore_game(H.rc)
             H.conn.close()
@@ -330,7 +349,27 @@ def case_later_finishes():
             step(H, i, limit=1)
         check('view after a later finish: two notes, no receipt change',
               (outcome(H.conn, rid, 'rec'), outcome(H.conn, rid, 'view'), frozen(H)),
-              ('later finish (500 ticks), not judged', 'differs from the signed digest', before))
+              (recnote('a different finish or abandon (500 ticks)'), 'differs from the signed digest', before))
+    finally:
+        restore_game(H.rc)
+        H.conn.close()
+
+
+def case_own_findings():
+    # A receipt whose signature does not verify, read first with the wrong view: the
+    # signed view arriving later is described by its own join, not by the receipt's faults.
+    rid = '20261129-000619-0'
+    H = home([])
+    try:
+        f = add_receipt(H, rid, ticks=-1, tamper=True)
+        put(f['view'], b'the wrong view first\n')
+        age(f['view'], H.old)
+        check('own: CONTROL the receipt is a FAULT for its signature', (step(H, 0), one(H.conn, rid)['sig']), ((1, 1), 0))
+        before = frozen(H)
+        put(f['view'], f['bytes']['view'])
+        step(H, 1)
+        check('own: the view note is the view\'s own finding', (outcome(H.conn, rid, 'view'), frozen(H)),
+              ('matches the signed digest', before))
     finally:
         restore_game(H.rc)
         H.conn.close()
@@ -379,7 +418,21 @@ def case_same_bytes():
         put(f['view'], f['bytes']['view'])
         step(H, 2)
         check('restored after a replacement: the note says so', (outcome(H.conn, rid, 'view'), frozen(H)),
-              ('same bytes', before))
+              ('the file matches the checked bytes again', before))
+        noted = note(H.conn, rid, 'view')
+        os.chmod(f['view'], 0o600)          # a stat-only change to a noted file
+        with watched(H) as w:
+            step(H, 3)
+        check('noted, then a stat-only change: hashed, no reader, note kept', (w.hashes.call_count, w.reads.call_count,
+              note(H.conn, rid, 'view')), (1, 0, noted))
+        put(f['view'], replacement('view', f, rid))
+        step(H, 4)
+        noted = note(H.conn, rid, 'view')
+        os.link(f['view'], f['view'] + '.keep')
+        with watched(H) as w:
+            step(H, 5)
+        check('a noted replacement then KEEP-linked: no reader, note kept', (w.hashes.call_count, w.reads.call_count,
+              note(H.conn, rid, 'view'), noted['outcome']), (1, 0, noted, 'differs from the signed digest'))
     finally:
         restore_game(H.rc)
         H.conn.close()
@@ -444,15 +497,15 @@ def case_absence():
         before = frozen(H)
         put(f['rec'], replacement('rec', f, rid))
         step(H, 1)
-        check('prune: CONTROL replaced rec noted', (outcome(H.conn, rid, 'rec') or '')[:18], 'reader would FAULT')
+        check('prune: CONTROL replaced rec noted', outcome(H.conn, rid, 'rec'), recnote('finish 400 ticks'))
         os.remove(f['rec'])
         with watched(H) as w:
             got = step(H, 2)
         check('prune: a missing rec is not looked at', (got, w.hashes.call_count, w.reads.call_count), ((0, 0), 0, 0))
         put(f['rec'], f['bytes']['rec'])
         step(H, 3)
-        check('prune: the original back is noted as the same bytes', (outcome(H.conn, rid, 'rec'), frozen(H)),
-              ('same bytes', before))
+        check('prune: the original back is noted as such', (outcome(H.conn, rid, 'rec'), frozen(H)),
+              ('the file matches the checked bytes again', before))
     finally:
         restore_game(H.rc)
         H.conn.close()
@@ -504,8 +557,10 @@ def case_bounds():
                 with watched(H) as w:
                     step(H, i + 1, err=err)
                 hashed += w.hashes.call_count
-        check('tries: bounded, then given up and said once',
-              (hashed, err.getvalue().count('given up'), frozen(H)), (H.sweep.REPLACE_TRIES, 1, before))
+        check('tries: bounded, then noted as not inspected, said once',
+              (hashed, err.getvalue().count('not inspected after'), outcome(H.conn, a, 'view'), frozen(H)),
+              (H.sweep.REPLACE_TRIES, 1, 'replaced; not inspected after %d tries (unreadable or changing)'
+               % H.sweep.REPLACE_TRIES, before))
     finally:
         restore_game(H.rc)
         H.conn.close()
@@ -520,8 +575,8 @@ def case_bounds():
                 with watched(H) as w:
                     step(H, i + 1)
                 reads += w.reads.call_count
-        check('rec + unreadable view: deferred inspections bounded, nothing stored',
-              (reads, note(H.conn, a, 'rec'), frozen(H)), (H.sweep.REPLACE_TRIES, None, before))
+        check('rec + unreadable view: the .rec is described alone, once',
+              (reads, outcome(H.conn, a, 'rec'), frozen(H)), (0, recnote('finish 400 ticks'), before))
     finally:
         restore_game(H.rc)
         H.conn.close()
@@ -595,6 +650,17 @@ def case_failure_paths():
     finally:
         restore_game(H.rc)
         H.conn.close()
+    H = home([rid])
+    f = H.files[rid]
+    try:
+        put(f['rec'], replacement('rec', f, rid))
+        real = H.sweep._hash_print
+        with mock.patch.object(H.sweep, '_hash_print', side_effect=lambda p: ('f' * 64,) + real(p)[1:]):
+            step(H, 1)
+        check('rec bytes not the hashed ones: no note, a try', (note(H.conn, rid, 'rec'), value(H.conn, 'rec')), (None, -1))
+    finally:
+        restore_game(H.rc)
+        H.conn.close()
 
 
 def case_turns():
@@ -645,6 +711,22 @@ def case_turns():
     finally:
         restore_game(H.rc)
         H.conn.close()
+    H = home([rid])
+    f = H.files[rid]
+    try:
+        put(f['view'], replacement('view', f, rid))
+        real_open = builtins.open
+        tail = lambda p, *a, **k: TailError(real_open(p, *a, **k)) if p == f['rec'] else real_open(p, *a, **k)
+        with mock.patch('builtins.open', side_effect=tail):
+            control_r = H.rc.read(f['rcpt'])
+            H.rc.join_rec(control_r)
+            check('one file: CONTROL the .rec body read fails', control_r.ioerror, True)
+            step(H, 1)
+        check('one file: an unreadable .rec does not block the view', outcome(H.conn, rid, 'view'),
+              'differs from the signed digest')
+    finally:
+        restore_game(H.rc)
+        H.conn.close()
 
 
 def preset_turn(H, f, v=1):
@@ -667,15 +749,14 @@ def case_arrivals():
         put(f['view'], f['bytes']['view'])
         put(f['rec'], clean_variant(f))
         preset_turn(H, f)
-        modes = []
+        turns = []
         for i in (1, 2):
             with watched(H) as w:
                 step(H, i, limit=1)
-            modes.append((mode(w.entry), bool(kwargs(w.entry).get('replaced'))))
-        check('arrival: inspection turn first, then the arrival', modes,
-              [(['rec_only'], True), (['view_only'], False)])
+            turns.append((w.hashes.call_count, mode(w.entry)))
+        check('arrival: inspection turn first, then the arrival', turns, [(1, []), (0, ['view_only'])])
         check('arrival: the arrival still records its pair; the inspection only noted',
-              (row(H.conn)['angles'], waits(H.conn), outcome(H.conn, rid, 'rec')), ('OK', 0, 'reader would pass'))
+              (row(H.conn)['angles'], waits(H.conn), outcome(H.conn, rid, 'rec')), ('OK', 0, recnote('finish 400 ticks')))
     finally:
         restore_game(H.rc)
         H.conn.close()
@@ -741,13 +822,13 @@ def case_headers():
             data = (rec_text('20261129-000699-0') if whose == 'other' else replacement('rec', f, rid))
             put(f['rec'], data.replace(b'begin\n', long_head + b'begin\n', 1))
             check(whose + ': CONTROL the hint cannot tell', H.sweep._rec_head_runid(f['rec']), None)
-            reads = []
+            hashed = []
             for i in (1, 2):
                 with watched(H) as w:
                     step(H, i)
-                reads.append(w.reads.call_count)
-            check(whose + ': long header is inspected once', (reads, (outcome(H.conn, rid, 'rec') or '')[:18]),
-                  ([1, 0], 'no recording of th' if whose == 'other' else 'reader would FAULT'))
+                hashed.append(w.hashes.call_count)
+            check(whose + ': long header is inspected once', (hashed, outcome(H.conn, rid, 'rec')),
+                  ([1, 0], None if whose == 'other' else recnote('finish 400 ticks')))
         finally:
             restore_game(H.rc)
             H.conn.close()
@@ -816,6 +897,20 @@ def case_order():
     H = home([a])
     try:
         put(H.files[a]['view'], replacement('view', H.files[a], a))
+        step(H, 1, limit=0)
+        fresh = ['20261129-000620-0', '20261129-000621-0']
+        for rid in fresh:
+            add_receipt(H, rid)
+        with watched(H) as w:
+            step(H, 2, limit=2)
+        check('share: the watched one takes the last slot of the pass, not the first',
+              [os.path.basename(c.args[0]) for c in w.entry.call_args_list], [fresh[0] + '.rcpt', a + '.rcpt'])
+    finally:
+        restore_game(H.rc)
+        H.conn.close()
+    H = home([a])
+    try:
+        put(H.files[a]['view'], replacement('view', H.files[a], a))
         fails = [add_receipt(H, rid)['rcpt'] for rid in ('20261129-000617-0', '20261129-000618-0')]
         with eio_on(*fails):
             for i in range(3):
@@ -828,7 +923,8 @@ def case_order():
 
 
 def main():
-    for case in (case_units, case_replaced_notes, case_later_finishes, case_same_bytes, case_ctime_and_time,
+    for case in (case_units, case_replaced_notes, case_later_finishes, case_own_findings, case_same_bytes,
+                 case_ctime_and_time,
                  case_absence, case_bounds, case_failure_paths, case_turns, case_arrivals, case_one_rec_print,
                  case_headers, case_scope, case_order):
         print(case.__name__ + ':')
