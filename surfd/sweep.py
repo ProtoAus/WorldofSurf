@@ -844,8 +844,11 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
         # says is about some other journal (review of 70f1ea3).
         r.journal = "FAULT"
         r.journal_detail = "not the journal the receipt signed: %s" % r.digest_bad["hid"]
-    if journal_only:
+    if journal_only and replaced is None:
         late_journal_angles(r, rcptcheck)
+    settle = getattr(rcptcheck, "settle_angles", None)     # P1872: after every journal override above
+    if settle is not None:
+        settle(r)
     if not journal_only:
         # LAST: only the first fault is stored, and any fault stops the journal
         # custody above, so these must not displace or block tamper evidence.
@@ -927,14 +930,17 @@ def join_journal_authority(r, rcptcheck, *, discover_rec=False):
 
 def late_journal_angles(r, rcptcheck):
     """P1872: a journal that arrives after the full read re-runs the angle join, which holds the view to it.  On a
-    clone, as join_journal_authority does: only the angle verdict and its own fault come back; REC join faults stay
-    the full read's.  receipt_step stores the angles where they are not FAULT (the late-view path's rule)."""
-    if r.ok is not True or "hid" in r.digest_bad:
+    clone, as join_journal_authority does, and only against the recording of the finish the receipt signs (the
+    P1867 join): what comes back is the anchor's word -- its own fault, OK, or BLIND -- never another rule's fault
+    (those stay the full read's).  receipt_step stores it unless the angles are FAULT (the late-view rule)."""
+    value = rcptcheck.signed_get(r, "ticks") or ""
+    ticks = int(value) if value.isascii() and value.isdigit() and len(value) <= 11 else 0
+    if r.ok is not True or "hid" in r.digest_bad or r.journal in ("", "ABSENT", "PENDING") or ticks <= 0:
         return
     auxiliary = copy.deepcopy(r)
     try:
         rcptcheck.join_rec(auxiliary)
-        if auxiliary.ioerror or not auxiliary.recpath:
+        if auxiliary.ioerror or not auxiliary.recpath or rcptcheck._end_ticks(auxiliary.recdata) != ticks:
             return
         before = len(auxiliary.faults)
         rcptcheck.join_angles(auxiliary, {})
@@ -942,10 +948,11 @@ def late_journal_angles(r, rcptcheck):
             return
     except Exception:
         return
-    r.angles, r.angles_detail = auxiliary.angles, auxiliary.angles_detail
-    if auxiliary.angles == "FAULT":
-        for fault in auxiliary.faults[before:]:
-            r.fault(fault)
+    own = [f for f in auxiliary.faults[before:] if "its signed input journal never recorded" in f]
+    r.angles = "FAULT" if own else "OK" if auxiliary.angles == "OK" else "BLIND"
+    r.angles_detail = auxiliary.angles_detail
+    for fault in own:
+        r.fault(fault)
 
 
 def receipt_rec_runids(mapname):

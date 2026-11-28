@@ -9,11 +9,19 @@
 - `rcptcheck.join_angles` hands the signed, digest-matching `.hid` to `reccheck.check_view(journal=...)`
   (`hidcheck.view_anchor`). A .view frame of command c must show an angle recorded at command c, or the one in force
   when that window opened; a move with no frame of its own must send an angle on the path of commands c-2..c+1.
+  A frameless move the journal cannot judge (its window over ANCHOR_WINDOW records, or dropped from a running .view
+  before the journal opened) counts as unexplained (BLIND), never skipped; only moves before both files opened are
+  the opening, which ANCHOR_LEAD (64) bounds. One record budget covers frames and frameless moves together.
+- Angles end OK only beside a journal column that ends OK (`rcptcheck.settle_angles`, after join_journal and after
+  the sweep's journal overrides).
 - Fixtures: a clean pair without a journal now reads BLIND (the surfd receipt suites' 'OK' became 'BLIND'). For an
   OK, build the journal from the view with `test_reccheck.journal_for` on a `build(cmdseq=...)` recording; a
   journal that does not describe the view reads BLIND (labels elsewhere) or FAULT (labels overlapping).
-- The sweep's journal-only reread re-runs the angle join (`sweep.late_journal_angles`, on a clone) and stores the
-  angles unless they are FAULT; it calls `join_rec` once more than before.
+- The sweep's journal-only reread re-runs the angle join (`sweep.late_journal_angles`, on a clone) only for a kept
+  finish whose recording on disk is the signed one (equal end ticks), never for a P1873 replaced-journal
+  inspection. It stores the anchor's word alone (its own fault, OK or BLIND; another rule's fault stays the full
+  read's) and never over stored angles FAULT. Unkept receipts (`signed ticks -1`) read no recording there.
+- test_receipt_replace builds its pair with `anchored_pair` (recording, view, journal) so its controls read OK.
 - Fleet 29 Nov, 278 journal+view pairs (7.16M frames): every frame of the 152 anglecause journals within print
   resolution (0.0055 deg) of a recorded angle. The anglebaseline line follows its own frame's `v` in the file but is
   the angle that frame started from; read in file order it faked 0.046 deg. Journals open 2-48 moves into the run.

@@ -166,8 +166,7 @@ def case_late_journal_and_io():
         with mock.patch.object(rc, 'join_angles', wraps=rc.join_angles) as angles:
             got = sw.receipt_step(c, now=now+120)
         ctl = observation(rc, rp)
-        check('late: journal-only CONTROL ACTS (P1872: re-joins the angles once)', (got, angles.call_count),
-              ((1, 0), 1))
+        check('late: journal-only CONTROL ACTS', (got, angles.call_count), ((1, 0), 0))
         check('late: measured snapshot installed', snapshot(c), ctl.journal_metrics)
         check('late: no key sighting replay', keys(c), sightings)
     finally:

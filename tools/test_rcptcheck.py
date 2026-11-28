@@ -886,15 +886,24 @@ def test_journal_anchor():
     lied = set(range(100, 2400, 5))
 
     def receipt(rid, lie=False, journal=True, signed_other=False, unsigned=False, cseq=True, jtext=None,
-                stop=None, age=1):
+                stop=None, age=1, kept=False, rot=0):
         L = [("runid " + rid) if l.startswith("runid ") else l for l in base
              if cseq or not l.startswith(("cmdseq ", "cseq "))]
         v = rt.view_for(L)
         J = (jtext or rt.journal_for(L, v, stop=stop)).encode("utf-8")
         if lie:
             L, v = rt.drawn_lie(L, v, lied, round(30.0 / rt.QUANTUM))
+        if rot:     # the recording turned against the view and journal: the one-frame rule faults, the anchor holds
+            L = rt.drawn_lie(L, v, set(range(len(base))), round(rot / rt.QUANTUM))[0]
         rp, _pub = fx.make_receipt(surfd.EVIDENCE_DIR, rid, view=("\n".join(v) + "\n").encode("utf-8"),
                                    hid=None if unsigned else J, age=age)
+        if kept:    # a kept finish: the receipt signs the recording's 3000 ticks and the server counted them
+            from test_receipt_late_rec import resign
+            text = open(rp, encoding="utf-8").read()
+            with open(rp, "w", encoding="utf-8") as fh:
+                fh.write(resign(text.replace("signed ticks -1", "signed ticks 3000")
+                                .replace("svticks -1", "svticks 3000")))
+            os.utime(rp, (age, age))
         fx.with_rec(surfd, sweep, rid, "\n".join(L) + "\n")
         hp = rp[:-5] + ".hid"
         if not journal:
@@ -961,22 +970,63 @@ def test_journal_anchor():
         check("anchor: sweep late-view read holds the view to the journal too", (got[0], got[3]), ("FAULT", "FAULT"))
         got = sweep.read_receipt(receipt("20261129-000106-0")[0])
         check("anchor: sweep full read of the honest pair", (got[0], got[3]), ("VALID", "OK"))
-        # A late journal: the journal-only reread re-runs the angle join (S6).
+        # The angles read OK only beside a journal column that ends OK, whatever set it last.
+        rp = receipt("20261129-000115-0", kept=True)[0]
+        with mock.patch.object(sweep, "join_journal_authority",
+                               side_effect=lambda r, rc, discover_rec=False: setattr(r, "journal", "BLIND")):
+            got = sweep.read_receipt(rp)
+        check("anchor: a journal column that ends BLIND leaves the angles BLIND", (got[3], got[6]), ("BLIND", "BLIND"))
+        with mock.patch.object(rcptcheck, "join_angles", wraps=rcptcheck.join_angles) as ja:
+            late = sweep.read_receipt(rp, journal_only=True)
+            n_late = ja.call_count
+            sweep.read_receipt(rp, journal_only=True, replaced="hid")
+        check("anchor: a replaced journal's inspection never re-joins the angles (the late read does: control)",
+              (late[3], n_late, ja.call_count), ("OK", 1, 1))
+
+        def late_word(rp, **patch):
+            r = rcptcheck.read(rp)
+            r.journal = "OK"
+            with contextlib.ExitStack() as stack:
+                for name, value in patch.items():
+                    stack.enter_context(mock.patch.object(rcptcheck, name, return_value=value))
+                sweep.late_journal_angles(r, rcptcheck)
+            return r.angles, r.faults
+
+        check("anchor: the late join against the signed finish (control)", late_word(rp), ("OK", []))
+        check("anchor: the late join never re-judges against a recording of another finish",
+              late_word(rp, _end_ticks=2999), ("", []))
+        rp = receipt("20261129-000116-0", kept=True, rot=0.5)[0]
+        r = rcptcheck.read(rp)
+        rcptcheck.join_rec(r)
+        rcptcheck.join_angles(r, {})
+        check("anchor: a recording turned against its view: the one-frame rule faults it (control)",
+              (r.angles, any("journal never recorded" in f for f in r.faults), bool(r.faults)), ("FAULT", False, True))
+        check("anchor: ...the late join stores the anchor's word only, never that fault",
+              late_word(rp), ("BLIND", []))
+        # A late journal: the journal-only reread re-runs the angle join, for a kept finish only, and stores only
+        # the anchor's word: its own fault, OK or BLIND, never over a stored FAULT.
         conn = surfd.connect()
         now = int(time.time())
-        for rid, lie_, want in (("20261129-000111-0", False, ("VALID", "OK")),
-                                ("20261129-000112-0", True, ("FAULT", "FAULT"))):
-            name = "drawn lie" if lie_ else "honest"
-            rp, J = receipt(rid, lie=lie_, journal=False, age=now - 2 * surfd.EVIDENCE_SETTLE)
+        for rid, how, first, want in (
+                ("20261129-000111-0", "honest", ("VALID", "BLIND", "PENDING"), ("VALID", "OK")),
+                ("20261129-000112-0", "drawn lie", ("VALID", "BLIND", "PENDING"), ("FAULT", "FAULT")),
+                ("20261129-000113-0", "stored FAULT", ("FAULT", "FAULT", "PENDING"), ("FAULT", "FAULT")),
+                ("20261129-000114-0", "unkept", ("VALID", "BLIND", "PENDING"), ("VALID", "BLIND"))):
+            rp, J = receipt(rid, lie=how == "drawn lie", journal=False, age=now - 2 * surfd.EVIDENCE_SETTLE,
+                            kept=how != "unkept", rot=0.5 if how == "stored FAULT" else 0)
             sweep.receipt_step(conn, now=now)
-            row = lambda: conn.execute("SELECT verdict, angles, journal FROM receipts WHERE runid = ?",
+            row = lambda: conn.execute("SELECT verdict, angles, journal, angles_reason FROM receipts WHERE runid = ?",
                                        (rid,)).fetchone()
-            check("anchor late %s: first read, journal pending: angles BLIND" % name, tuple(row()),
-                  ("VALID", "BLIND", "PENDING"))
+            check("anchor late %s: first read, journal pending" % how, tuple(row())[:3], first)
             with open(rp[:-5] + ".hid", "wb") as fh:
                 fh.write(J)
-            sweep.receipt_step(conn, now=now + 60)
-            check("anchor late %s: the journal arrives: angles re-anchored" % name, tuple(row())[:2], want)
+            with mock.patch.object(rcptcheck, "join_angles", wraps=rcptcheck.join_angles) as joined:
+                sweep.receipt_step(conn, now=now + 60)
+            check("anchor late %s: the journal arrives" % how, tuple(row())[:2] + (joined.call_count,),
+                  want + (0 if how == "unkept" else 1,))
+            if how == "stored FAULT":
+                check("anchor late stored FAULT: the late join's own word was BLIND (control)",
+                      sweep.read_receipt(rp, journal_only=True)[3], "BLIND")
         conn.close()
     finally:
         rcptcheck.GAME = os.path.join(os.path.dirname(fx.TOOLS), "ftesurf")

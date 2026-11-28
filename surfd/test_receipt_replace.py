@@ -86,17 +86,31 @@ def frozen(H):
 
 def rec_text(rid, packets=T, **kw):
     import test_reccheck as fx
-    lines = fx.build(packets=packets, sweep=0.0, **kw)
+    lines = fx.build(packets=packets, sweep=600, cmdseq=1000, **kw)   # P1872: the shape anchored_pair records
     return ('\n'.join(('runid ' + rid) if l.startswith('runid ') else l for l in lines) + '\n').encode('utf-8')
+
+
+def anchored_pair(rid, journal_fault=False):
+    """P1872: a numbered, turning recording, its view and the journal that describes it (angles can read OK only
+    on a journal anchor that held).  journal_fault breaks one view record's counts: hidcheck faults the journal."""
+    if suite.TOOLS not in sys.path:
+        sys.path.insert(0, suite.TOOLS)
+    import test_reccheck as fx
+    lines = [('runid ' + rid) if l.startswith('runid ') else l for l in fx.build(packets=T, sweep=600, cmdseq=1000)]
+    vlines = fx.view_for(lines)
+    hid = fx.journal_for(lines, vlines)
+    if journal_fault:
+        k = hid.index('\nv ', hid.index('\nv ', len(hid) // 2) + 1)
+        hid = hid[:k] + '\nv 30 7' + hid[hid.index(' ', k + 7):]
+    return '\n'.join(lines) + '\n', '\n'.join(vlines) + '\n', hid.encode('utf-8')
 
 
 def add_receipt(H, rid, ticks=T, journal_fault=False, missing_rec=False, missing_view=False, mapname=MAP,
                 tamper=False):
-    rec, view = suite.angle_pair(rid)
+    rec, view, hid = anchored_pair(rid, journal_fault)
     rc = suite.with_rec(H.surfd, H.sweep, rid, rec, mapname=mapname)
     recpath = os.path.join(rc.GAME, 'data', 'evidence', mapname, rid + '.rec')
     age(recpath, H.old)
-    hid = suite._journal_text(break_pitch=journal_fault).encode('utf-8')
     rp, _pub = suite.make_receipt(H.surfd.EVIDENCE_DIR, rid, mapname=mapname, age=H.old, hid=hid,
                                   view=view.encode('utf-8'), tamper=tamper)
     if ticks != -1:     # a kept finish (or 0, an abandon): the receipt signs it, the server counted it
@@ -129,8 +143,10 @@ def home(rids, **kw):
     partial = kw.get('missing_rec') or kw.get('missing_view')
     for rid in rids:
         r = one(H.conn, rid)
+        # P1872: angles read OK only over a journal hidcheck passes, so a faulty journal leaves them BLIND.
         check(rid + ': CONTROL every source judged', (r['verdict'], r['angles'], r['journal']),
-              ('VALID', '' if partial else 'OK', 'FAULT' if kw.get('journal_fault') else 'OK'))
+              ('VALID', '' if partial else 'BLIND' if kw.get('journal_fault') else 'OK',
+               'FAULT' if kw.get('journal_fault') else 'OK'))
         want = [k for k in ('hid', 'rec', 'view') if not (k == 'rec' and kw.get('missing_rec'))
                 and not (k == 'view' and kw.get('missing_view'))]
         check(rid + ': each checked source has a print', sorted(prints(H.conn, rid)), want)

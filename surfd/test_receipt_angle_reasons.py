@@ -215,9 +215,8 @@ def case_journal_only():
         put(rp[:-5] + '.hid', hid)
         with mock.patch.object(rc, 'join_angles', wraps=rc.join_angles) as angles:
             got = sw.receipt_step(c, now=now + 60)
-        # P1872: a late journal re-runs the angle join (it anchors the view); this pre-v9 pair stays BLIND.
-        check('journal-only: journal read ACTS and re-joins the angles', (got, angles.call_count, row(c)['journal']),
-              ((1, 0), 1, 'OK'))
+        check('journal-only: journal read ACTS without angle reinterpretation', (got, angles.call_count, row(c)['journal']),
+              ((1, 0), 0, 'OK'))
         check('journal-only: exact prior angle pair survives',
               (row(c)['angles'], row(c).get('angles_reason')), (before['angles'], before.get('angles_reason')))
     finally:

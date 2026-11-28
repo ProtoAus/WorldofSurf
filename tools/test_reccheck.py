@@ -3080,6 +3080,51 @@ def journal_ops(text, view, ops):
     return "\n".join(out)
 
 
+def case_journal_anchor_budget():
+    """P1872 round 2: one record budget covers the frames and the moves with no frame together, and stops both
+    loops (a short sidecar beside many frameless moves must not cost a scan per move)."""
+    import importlib.util
+    import types
+    spec = importlib.util.spec_from_file_location("reccheck_budget", RECCHECK)
+    rcm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rcm)
+    a = types.SimpleNamespace(pitch=[], yaw=[], lo=[], hi=[], first=0, last=2099, anglecause=True, ended=True,
+                              why=None)
+    for c in range(2100):       # one record a command up to 99, then a hundred (a dense keyboard turn)
+        for j in range(1 if c < 100 else 100):
+            a.pitch.append(0.0)
+            a.yaw.append(c + j / 100.0)
+            a.lo.append(c)
+            a.hi.append(c)
+    frames = [(0.01 * c, c, c, 0.0, float(c), 0) for c in range(10, 50)]
+    calls = [0]
+    real = rcm.angdelta
+
+    def counted(x, y):
+        calls[0] += 1
+        return real(x, y)
+
+    rcm.angdelta = counted
+
+    class R:
+        def __init__(self):
+            self.info, self.faults, self.notes = {}, [], []
+
+        def fault(self, m):
+            self.faults.append(m)
+
+        def note(self, m):
+            self.notes.append(m)
+
+    for moves, want, most in ((3, "unexplained", 5000), (1997, "blind", 20000)):
+        r, calls[0] = R(), 0
+        rcm.journal_anchor(r, frames, a, {"run": list(range(2100)),
+                                          "unframed": [(c, 0.0, c + 90.0) for c in range(102, 102 + moves)]})
+        check(r.info.get("angle_anchor") == want and not r.faults and calls[0] < most,
+              "40 frames and %d frameless moves in ~400-record windows: %s after %d comparisons (%s)"
+              % (moves, want, calls[0], r.info.get("angle_anchor")))
+
+
 def case_journal_anchor_edges():
     """P1872, round 1: the branches the first arms did not reach."""
     L = build(sweep=600, packets=3000, cmdseq=1000)
@@ -3141,8 +3186,42 @@ def case_journal_anchor_edges():
           "frames whose window holds 520 keyboard records: not judged, so BLIND (%s; %s)"
           % (kv, ki.get("angle_journal")))
     kv, ki, _kf, kn = anchor_run(L, v, journal_for(L, v, keyboard=set(range(600, 1100))))
-    check(ki.get("angle_anchor") == "blind" and any("too wide" in x for x in kn),
-          "500 keyboard frames each scanning ~500 records: over the budget, BLIND (%s)" % kv)
+    judged_ = int(ki.get("angle_journal", "0").split()[0])
+    check(ki.get("angle_anchor") == "blind" and any("too wide" in x for x in kn) and judged_ < 2000,
+          "500 keyboard frames each scanning ~500 records: over the budget, BLIND, judging stopped (%s; %d)"
+          % (kv, judged_))
+    # Round 2: frameless moves in a window too wide to judge (520 keyboard records) are unexplained, never passed.
+    gone_k = set(range(600, 1120))
+    vgk = v[:4] + [ln for ln in v[4:] if int(ln.split()[1]) - 1000 not in gone_k]
+    Lk = drawn_lie(L, v, set(range(600, 720)), round(120.0 / QUANTUM))[0]
+    gv_, gi_, gf_, _gn_ = anchor_run(Lk, vgk, journal_for(L, v, keyboard=set(range(600, 1120))))
+    check(gv_ == "BLIND" and gi_.get("angle_anchor") == "unexplained",
+          "frameless moves inside a 520-record keyboard window: unexplained, BLIND (%s; %s)"
+          % (gv_, gi_.get("angle_journal")))
+    # ...and on a run long enough that P1860's frameless share alone would not stop it.
+    Lb = build(sweep=600, packets=12600, cmdseq=1000)   # ~10.5k numbered moves in the run
+    vb = view_for(Lb)
+    kb = set(range(5000, 5514))
+    vbk = vb[:4] + [ln for ln in vb[4:] if int(ln.split()[1]) - 1000 not in kb]
+    bv_, bi_, bf_, _bn_ = anchor_run(drawn_lie(Lb, vb, kb, round(120.0 / QUANTUM))[0], vbk,
+                                     journal_for(Lb, vb, keyboard=kb))
+    check(bv_ == "BLIND" and bi_.get("angle_anchor") == "unexplained" and not bf_,
+          "10.5k moves, 514 frameless in one keyboard window sending +120 deg: BLIND, not OK (%s; %s)"
+          % (bv_, bi_.get("angle_journal")))
+    # Frameless moves are held by the path c-2..c+1: between two recorded angles, and three commands stale / two ahead.
+    few = set(range(300, 2300, 50))
+    vfew = v[:4] + [ln for ln in v[4:] if int(ln.split()[1]) - 1000 not in few]
+    for name_, dq_ in (("halfway to the next command's angle", 300), ("three commands stale", -3 * 600),
+                       ("two commands ahead", 2 * 600)):
+        Lp = drawn_lie(L, v, few, dq_)[0]
+        pv_, pi_, pf_, _pn_ = anchor_run(Lp, vfew, J)
+        check(pv_ == "OK" and pi_.get("angle_anchor") == "held",
+              "%d frameless moves sending the angle %s: on the path, OK (%s; %s)"
+              % (len(few), name_, pv_, pi_.get("angle_journal")))
+    Lp = drawn_lie(L, v, few, 4 * 600)[0]
+    pv_, pi_, _pf_, _pn_ = anchor_run(Lp, vfew, J)
+    check(pv_ == "BLIND" and pi_.get("angle_anchor") == "unexplained",
+          "...four commands ahead: off the path, BLIND (%s)" % pv_)
     # Command numbers below the sidecar's (the journal closed by its `end`): BLIND, never judged against its tail.
     low = "\n".join("f %s %s %d" % (l.split()[1], l.split()[2], int(l.split()[3]) - 2600) if l.startswith("f ")
                     else l for l in J.split("\n"))
@@ -3155,11 +3234,24 @@ def case_journal_anchor_edges():
         check(cv == want and not cf, "a journal opening at frame %d of %d: %s (%s; %s)"
               % (start, n, want, cv, ci.get("angle_journal")))
     # A remote client: the view and the journal both open when it hears of the start, a round trip late.
-    for late, want in ((40, "OK"), (120, "BLIND")):
+    for late, want in ((40, "OK"), (70, "BLIND")):
         vl_ = v[:4] + [ln for ln in v[4:] if int(ln.split()[1]) - 1000 >= late]
         lv_, li_, lf_, _ln_ = anchor_run(L, vl_, journal_for(L, vl_))
         check(lv_ == want and not lf_, "view and journal opening %d moves into the run: %s (%s; %s)"
               % (late, want, lv_, li_.get("angle_journal")))
+    # Round 2: a 90-move opening (93 before the journal) with a lie sent in it is past the allowance.
+    vl_ = v[:4] + [ln for ln in v[4:] if int(ln.split()[1]) - 1000 >= 90]
+    Lo = drawn_lie(L, v, set(range(90)), round(45.0 / QUANTUM))[0]
+    ov_, oi_, of_, _on_ = anchor_run(Lo, vl_, journal_for(L, vl_))
+    check(ov_ == "BLIND" and oi_.get("angle_anchor") == "blind",
+          "the first 90 frames gone, the journal opening there, +45 deg sent before it: BLIND (%s; %s)"
+          % (ov_, oi_.get("angle_journal")))
+    # Round 2: frames dropped from a running view before the journal opens are no opening.
+    vdrop = v[:4] + [ln for i, ln in enumerate(v[4:]) if i < 10 or i >= 40]
+    dv_, di_, df_, _dn_ = anchor_run(L, vdrop, journal_for(L, vdrop, start=10))
+    check(dv_ == "BLIND" and di_.get("angle_anchor") == "unexplained",
+          "the view running, then 30 moves without frames before the journal opens: BLIND (%s; %s)"
+          % (dv_, di_.get("angle_journal")))
     # Cut short ten frames before the end (truncated): never cleared, though it judged nearly every frame.
     tv_, ti_, tf_, _tn_ = anchor_run(L, v, journal_for(L, v, stop=n - 10))
     check(tv_ == "BLIND" and not tf_ and ti_.get("angle_anchor") == "blind",
@@ -5259,7 +5351,7 @@ def main():
                case_angle_command_rule,
                case_angle_command_excuses_a_remote_clients_clock_join,
                case_angle_frameless_moves_cannot_clear,
-               case_journal_anchor, case_journal_anchor_records, case_journal_anchor_edges,
+               case_journal_anchor, case_journal_anchor_records, case_journal_anchor_edges, case_journal_anchor_budget,
                case_angle_sweep_offset_gate,
                case_angle_sweep_join_keeps_the_one_frame_fault,
                case_angle_sweep_join_is_v9_only,

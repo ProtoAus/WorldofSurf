@@ -1412,22 +1412,17 @@ def case_delayed_journal_angle_authority():
             check(kind + ": actual scheduler selects journal_only",
                   entry.call_args.kwargs.get("journal_only"), True)
             check(kind + ": one receipt/HID snapshot", list(reads.values()), [1, 1])
-            # P1872: plus one for the late journal's angle re-join (sweep.late_journal_angles).
             check(kind + ": optional REC only when operation present",
-                  joined.call_count, (0 if kind in ("no-operation", "no-op") else 1) + 1)
+                  joined.call_count, 0 if kind in ("no-operation", "no-op") else 1)
             after = dict(conn.execute("SELECT * FROM receipts").fetchone())
             expected = "OK" if kind in ("supported", "prior-fault") else "BLIND"
             check(kind + ": late source result", after["journal"], expected)
             if expected == "OK":
                 check(kind + ": same source-bound result as full read",
                       (after["journal_reason"], after["journal_metrics"]), (full[7], full[14]))
-            # P1872: the late journal re-runs the angle join, so the angle pair may move -- never off a FAULT.
-            moved = ("journal", "journal_reason", "journal_metrics", "angles", "angles_reason")
             check(kind + ": historical columns unchanged",
-                  {k: v for k, v in after.items() if k not in moved},
-                  {k: v for k, v in before.items() if k not in moved})
-            check(kind + ": a late journal never clears an angle FAULT",
-                  before["angles"] != "FAULT" or after["angles"] == "FAULT", True)
+                  {k: v for k, v in after.items() if k not in ("journal", "journal_reason", "journal_metrics")},
+                  {k: v for k, v in before.items() if k not in ("journal", "journal_reason", "journal_metrics")})
             check(kind + ": pubkey sightings unchanged",
                   [tuple(row) for row in conn.execute("SELECT * FROM pubkeys")], before_keys)
         finally:

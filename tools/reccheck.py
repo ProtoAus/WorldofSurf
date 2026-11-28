@@ -4892,7 +4892,7 @@ ANCHOR_CUT = ANG_SOLO       # deg off every angle the window recorded that count
 ANCHOR_MIN = 3              # commands with such a frame, and
 ANCHOR_HOLD = 0.1           # per cent of the judged commands: past both a fault; any fewer, never cleared
 ANCHOR_COVER = 98.0         # per cent of the .view's frames the journal must judge
-ANCHOR_LEAD = 96            # numbered moves the run may make before the journal opens (fleet max 48)
+ANCHOR_LEAD = 64            # numbered moves the run may make before the journal opens (fleet max 48)
 ANCHOR_WINDOW = 512         # records a frame's window may hold; wider is left unjudged (fleet max 401)
 ANCHOR_BUDGET = 64          # window records read per frame on average; past it nothing is judged
 
@@ -4922,6 +4922,7 @@ def journal_anchor(r, frames, anchor, cmd):
     # stopped inside its last command.
     first, top = anchor.first + 2, float("inf") if anchor.ended else anchor.last - 1
     judged = near = spent = 0
+    budget = ANCHOR_BUDGET * len(frames)
     cmds, bad = set(), {}
     memo = None     # a held view repeats one frame over one window
     for f in frames:
@@ -4942,16 +4943,24 @@ def journal_anchor(r, frames, anchor, cmd):
             bad[c] = max(bad.get(c, 0.0), d)
         elif d > ANCHOR_EPS:
             near += 1
-        if spent > ANCHOR_BUDGET * len(frames):
+        if spent > budget:
             break
     # A move with no frame of its own (P1860 lets up to 5% through): its sent angle is P136's resample of the views
-    # around its command, so it must lie on the path between two recorded angles of commands c-2..c+1.
+    # around its command, so it must lie on the path between two recorded angles of commands c-2..c+1.  One the
+    # journal cannot judge (a window too wide, or dropped from a running view before the journal opened) is
+    # unexplained; only moves before both files opened are the opening.
     unframed = 0
     for c, pt, y in cmd["unframed"]:
-        if not first <= c <= top:
+        if spent > budget:
+            break
+        if c > top:
+            continue
+        if c < first:
+            unframed += c >= lo
             continue
         a, b = _anchor_window(anchor, c - 2, c + 1)
         if not 0 < b - a <= ANCHOR_WINDOW:
+            unframed += 1
             continue
         spent += b - a
         if not any(angdelta(y, Y[i]) <= ANCHOR_CUT and angdelta(pt, P[i]) <= ANCHOR_CUT for i in range(a, b)) and \
@@ -4960,19 +4969,22 @@ def journal_anchor(r, frames, anchor, cmd):
     run = cmd["run"]
     spanned = sum(1 for c in run if first <= c <= top)
     lead = sum(1 for c in run if c < first)
+    early = sum(1 for c, _p, _y in cmd["unframed"] if c < first)
+    preview = sum(1 for c, _p, _y in cmd["unframed"] if c < min(first, lo))
     cover = 100.0 * judged / len(frames)
     worst = max(bad.items(), key=lambda kv: kv[1]) if bad else None
     r.info["angle_journal"] = ("%d of %d frames held to the input journal, which spans %d of %d numbered moves: %d of "
                                "%d commands show an angle it never recorded (past %g deg%s), %d of %d moves with no "
-                               "frame send one; %d frame(s) off by less"
+                               "frame send one or cannot be judged (%d before the journal opened, %d of them before "
+                               "the sidecar); %d frame(s) off by less"
                                % (judged, len(frames), spanned, len(run), len(bad), len(cmds), ANCHOR_CUT,
                                   ", worst %.2f at command %d" % (worst[1], worst[0]) if worst else "",
-                                  unframed, len(cmd["unframed"]), near))
+                                  unframed, len(cmd["unframed"]), early, preview, near))
     if len(bad) >= ANCHOR_MIN and 100.0 * len(bad) / len(cmds) > ANCHOR_HOLD:
         r.info["angle_anchor"] = "fault"
         r.fault("the sidecar shows angles its input journal never recorded: %d of %d commands past %g deg, "
                 "worst %.2f" % (len(bad), len(cmds), ANCHOR_CUT, worst[1]))
-    elif spent > ANCHOR_BUDGET * len(frames):
+    elif spent > budget:
         r.info["angle_anchor"] = "blind"
         r.note("the input journal's windows are too wide to judge (over %d records a frame): the angles are not "
                "cleared (P1872)" % ANCHOR_BUDGET)

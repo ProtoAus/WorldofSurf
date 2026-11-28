@@ -778,6 +778,19 @@ def join_angles(r, want):
 
 
 def join_journal(r):
+    """_join_journal, then P1872's last word: angles read OK only beside a journal column that reads OK."""
+    _join_journal(r)
+    settle_angles(r)
+
+
+def settle_angles(r):
+    """P1872: an OK angle verdict over a journal column that does not read OK becomes BLIND."""
+    if r.angles == "OK" and r.journal != "OK":
+        r.angles = "BLIND"
+        r.angles_detail += "; the journal column reads %s, so the angles are not cleared" % (r.journal or "nothing")
+
+
+def _join_journal(r):
     """Run hidcheck over the sibling .hid and hold its verdict.
 
     WHY THIS IS SEPARATE FROM join_uploaded, WHICH ALREADY LOOKS AT THIS FILE.
