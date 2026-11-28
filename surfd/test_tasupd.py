@@ -781,12 +781,16 @@ class Service(unittest.TestCase):
         self.assertIn('owner approved', page)
         self.assertNotIn('unchckd', self.cli('list', '--state', 'unreviewed')[1])
 
-    def test_published_at_once_still_holds_physics_that_looks_wrong(self):
+    def test_published_at_once_physics_that_looks_wrong_is_shown_labelled(self):
+        # P1871 (Lex 28 Nov: "just put them up"): a suspect HOLD is shown at once, "not fully checked", reasons on the run
         self.auto()
         c, _ = self.sign_in(ALICE)
         j = self.upload(c, edited_speed()).get_json()                   # energy past the air cap: suspect
-        self.assertEqual((j['verdict'], j['state']), ('HOLD', 'held'), j)
-        self.assertEqual(self.app.test_client().get('/tasup/api/board?map=synth&track=0').get_json()['runs'], [])
+        self.assertEqual((j['verdict'], j['state'], j['unchecked']), ('HOLD', 'shown', 1), j)
+        self.assertTrue(any(r['level'] == 'HOLD' for r in j['reasons']), j)
+        runs = self.app.test_client().get('/tasup/api/board?map=synth&track=0').get_json()['runs']
+        self.assertEqual([r['id'] for r in runs], [j['id']])
+        self.assertIn('not fully checked', self.app.test_client().get('/tasup/run/%d' % j['id']).get_data(as_text=True))
 
     def test_published_at_once_a_new_record_says_so(self):
         self.auto()
@@ -802,7 +806,7 @@ class Service(unittest.TestCase):
         self.assertEqual(j['state'], 'shown', j)
         self.assertIn('a new record, published without review', j['reasons'][-1]['what'])
 
-    def test_published_at_once_still_holds_copies_and_a_checker_that_could_not_run(self):
+    def test_published_at_once_still_holds_copies_and_shows_a_checker_that_could_not_run(self):
         self.auto()
         c, _ = self.sign_in(ALICE)
         rows, fin = fx.simulate()
@@ -814,9 +818,8 @@ class Service(unittest.TestCase):
         z['tracks']['main']['zones']['end']['regions'][0]['bottom'] = None
         Path(self.zdirs[1], 'synth.json').write_text(json.dumps(z))
         j = self.upload(c, rec(*variant(9.0))).get_json()
-        self.assertEqual(j['state'], 'held', j)
+        self.assertEqual((j['state'], j['unchecked']), ('shown', 1), j)      # P1871: shown, labelled
         self.assertIn('could not finish', json.dumps(j['reasons']))
-        self.assertNotIn('published without review', json.dumps(j['reasons']))   # a held run does not say so
 
     def test_an_unreadable_record_holds(self):
         self.surfd('DROP TABLE runs')

@@ -55,11 +55,12 @@ TICK = 0.015                        # the board is the game's 66.67 Hz; another 
 MAX_TRACK = 99
 USER_DAY, DAY_ITEMS, DAY_BYTES = 30, 1000, 1024 ** 3   # uploads an account / everyone a day
 HELD_CAP = 10                       # an account's runs waiting for the owner
-# P1716 (Lex 22 Nov, on a made-up record staying up until he notices: "thats fine"; 20 Nov: "as long as the run makes
-# sense physics wise"): a new record, and a HOLD that only says the checker could not see (tasplaus unseen: resumes, gaps,
-# lost packets, no zones), are shown at once as "not fully checked" (runs.unchecked), their reasons on the run. Still held:
-# a HOLD saying the physics looks wrong (tasplaus suspect), a copy of another player's motion, a checker that could not
-# run. create_app(review=True) / TASUPD_REVIEW=1 holds as before.
+# P1716 (Lex 22 Nov, on a made-up record staying up until he notices: "thats fine"): a new record and a HOLD that only
+# says the checker could not see were shown at once as "not fully checked" (runs.unchecked), their reasons on the run.
+# P1871 (Lex 28 Nov, after a held sandtrap2 bonus record: "I don't want to have to ... just put them up"): so is a HOLD
+# saying the physics looks wrong (tasplaus suspect) and a checker that could not run. Still held: a copy of another
+# player's motion (an author's run is not someone else's upload). A FAIL is still refused. create_app(review=True) /
+# TASUPD_REVIEW=1 holds as before.
 REVIEW_DEFAULT = False
 STORE_CAP = 4 * 1024 ** 3
 # P1806 (a player, 25 Nov: "Website doesn't save your steam login"): was 12 h. Cookie `sid.gen.auth.iat.key.mac`: auth =
@@ -1501,8 +1502,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         zone_sure = (bool(zones) and not res.get('unlisted') and not res.get('crashed') and not res.get('suspect', True)
                      and not any(k in (r.get('what') or '') for r in res['reasons']
                                  for k in ('no zones', 'start zone', 'never reaches', 'reaches the end zone')))
-        suspect = res.get('suspect', res['verdict'] == tp.HOLD)   # P1716: a checker without the flag: every HOLD
-        state = 'shown' if res['verdict'] == tp.PASS or not (review or res.get('crashed') or suspect) else 'held'
+        state = 'held' if review and res['verdict'] != tp.PASS else 'shown'   # P1871: suspect and crashed shown, labelled
         lo, hi = end - max(30, end // 10), end + max(30, end // 10)
         # At most COPY_PER_PLAYER nearest in length per other account, shown and removed ones first: a few
         # accounts' parked runs cannot push the run being copied out of the candidates (review 4).
