@@ -1,5 +1,13 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026: P1865 writer LANDED, deploys with the NEXT release (worldofsurf-62)
+Engine main 957309de8..49bbbff22 + ledger 34f2a800d; game main 96cf85ba (server angle-operation context for relative
+angle sets; `rec_anglecause_delta` OFF by default). The readers are live since 13:48. For the release session: ship it as
+the lobby engine + plugin AND the release's lobby progs in one warned restart (as deploy0170.sh). The arm64 pair is
+already built at /srv/nvme/agent-work/eng1865-20261128-62 from 34f2a800d: fteqw-svarm64 e9b9f3ab, fteplug_hl2_arm64.so
+6d3c7890; run `sh eng1865.sh gate` there first (the lobby binary is also surfd's verifier). ENGINE.txt still pins
+77b1937dc. Then the client release; switching it on (and a review-only threshold on unresolved frames only) comes after.
+
 ## 28 Nov 2026 16:55:45Z: gen1859 LIVE (primary 38933f28) -- finished by hand after the 14:25 hold (worldofsurf-62)
 Lex chose to finish the held swap by hand (option A) rather than build a new generation. promote1859-r3.py
 (FTESurf-private/worktrees/acland-20261128-62/hand1859, sha256 4b223566; 3 review rounds x 2 lenses, REVIEW.md there)
