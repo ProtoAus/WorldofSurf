@@ -138,7 +138,9 @@
   @media (max-width:720px) { body > header { gap:12px; padding:0 14px; } nav.nav { gap:14px; order:3; width:100%; }
     main { padding:18px 14px 48px; } td.reason { min-width:0; }
     /* P1876: engine/progs keep their full values in hover text; the reason column needs the room */
-    #verdicts th:nth-child(5), #verdicts th:nth-child(6), #verdicts td:nth-child(5), #verdicts td:nth-child(6) { display:none; } }
+    #verdicts th:nth-child(5), #verdicts th:nth-child(6), #verdicts td:nth-child(5), #verdicts td:nth-child(6) { display:none; }
+    #verdicts thead { display:none; } #verdicts tr { display:flex; flex-wrap:wrap; gap:0 10px; }
+    #verdicts td.reason { flex-basis:100%; } }
 </style>
 <script>
 "use strict";
