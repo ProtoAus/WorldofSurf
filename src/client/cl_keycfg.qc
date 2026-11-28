@@ -1491,23 +1491,13 @@ float(string s, float want) KC_TextW =
 // A flat button in hud_edit's chip style. TRUE on the frame it is released.
 float(string id, vector pos, vector sz, string label, vector fill, vector fg, float sc) KC_Button =
 {
-	local float hot;
-	local vector glyph;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (sui_is_held(id))
-		fill = SUI_THEME_PRESSED;
-	else if (hot)
-		fill = SUI_THEME_HOVER;
-	if (hot)
-		sui_style_box(pos, sz, 3 * sc, fill, SUI_THEME_EDGE_HI, 1);
-	else
-		sui_roundbox(pos, sz, 3 * sc, fill, 1);
-	glyph = sui_native_text_size(8 * sc);
-	sui_native_text([pos_x + (sz_x - KC_TextW(label, 8 * sc)) * 0.5, pos_y + (sz_y - glyph_y) * 0.5, 0],
-	                label, 8 * sc, hot ? SUI_THEME_TEXT : fg, 1);
-	return sui_is_released(id);
+	local float style, sel;
+	// P1900: the kit's action box; the caller's fill names the state (fg follows from it).
+	style = UK_PLAIN;
+	sel = (fill == SUI_THEME_SELECTED);
+	if (fill == SUI_THEME_BAD_BG) style = UK_DANGER;
+	if (fill == SUI_THEME_WELL) style = UK_QUIET;
+	return UK_ButtonEx(id, pos, sz, label, 8 * sc, style, TRUE, sel);
 };
 
 // One key slot of row i.
@@ -1818,19 +1808,7 @@ void(float sc) KC_KbCache =
 // One side of the tab switch, on a WELL pill KC_Header drew (Profile_Seg's look).
 float(string id, vector pos, vector sz, string label, float on, float sc) KC_Seg =
 {
-	local float hot;
-	local vector glyph;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (on)
-		sui_roundbox(pos + [sc, sc, 0], sz - [2 * sc, 2 * sc, 0], (sz_y - 2 * sc) * 0.5, SUI_THEME_SELECTED, 1);
-	else if (hot)
-		sui_roundbox(pos + [sc, sc, 0], sz - [2 * sc, 2 * sc, 0], (sz_y - 2 * sc) * 0.5, SUI_THEME_HOVER, 1);
-	glyph = sui_native_text_size(7 * sc);
-	sui_native_text([pos_x + (sz_x - KC_TextW(label, 7 * sc)) * 0.5, pos_y + (sz_y - glyph_y) * 0.5, 0], label,
-	                7 * sc, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
-	return sui_is_released(id);
+	return UK_Seg(id, pos, sz, label, 7 * sc, on);      // P1900
 };
 
 // Both tabs' title row: the title, the tab switch, "Esc closes". -> the tab clicked, or -1.
@@ -1844,7 +1822,7 @@ float(vector p, float panw, float pad, float sc) KC_Header =
 	segw = 44 * sc;
 	h = 13 * sc;
 	x = p_x + pad + KC_TextW("Key configuration", 10 * sc) + 10 * sc;
-	sui_roundbox([x, p_y + 4 * sc, 0], [segw * 2, h, 0], h * 0.5, SUI_THEME_WELL, 1);
+	UK_SegWell([x, p_y + 4 * sc, 0], [segw * 2, h, 0]);
 	t = -1;
 	if (KC_Seg("kc_tab0", [x, p_y + 4 * sc, 0], [segw, h, 0], "Actions", kc_tab == KC_TAB_ROWS, sc))
 		t = KC_TAB_ROWS;
@@ -1969,7 +1947,7 @@ void(float c, vector o, float u, float sc) KC_Cap =
 float(string id, vector pos, vector sz, string label, float code, float on, float sc) KC_KbChip =
 {
 	local float hot;
-	local vector glyph, fill;
+	local vector fill;
 
 	sui_action_element(pos, sz, id, sui_noop);
 	hot = sui_is_hovered(id);
@@ -1981,9 +1959,7 @@ float(string id, vector pos, vector sz, string label, float code, float on, floa
 		sui_style_box(pos, sz, 2.5 * sc, fill, on ? SUI_THEME_TEXT : SUI_THEME_EDGE_HI, 1);
 	else
 		sui_roundbox(pos, sz, 2.5 * sc, fill, 1);
-	glyph = sui_native_text_size(7 * sc);
-	sui_native_text([pos_x + 4 * sc, pos_y + (sz_y - glyph_y) * 0.5, 0], label, 7 * sc,
-	                on ? SUI_THEME_WELL : SUI_THEME_TEXT, 1);
+	UK_Label(pos, sz, label, 7 * sc, on ? SUI_THEME_WELL : SUI_THEME_TEXT, 1);    // P1900: centred
 	return sui_is_clicked(id);
 };
 

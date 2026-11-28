@@ -6,6 +6,11 @@ old main-menu board). `cl_scores.qc`, `cl_profile.qc` and `m_board.qc` draw thro
 
 ## Rules
 
+Lex, 29 Nov (P1900): **toggles, tabs and filters are pills; actions are the tournament menu's rounded box;
+every control wears the switches' outline; every label is centred** (across, and down by FONT_CAPDROP).
+hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is one call away from the kit.
+`ui_gallery` (menu) and `hud_gallery` (in a map) draw every control by its own code, side by side.
+
 - Colours: `SUI_THEME_*` only (sh_ui.qc). Pill text on a coloured fill is `UK_INK`.
 - One type size drives a panel: `UK_Scale(px)` sets the metrics below. The in-game board uses its
   hud_scale ladder (`Scores_Type`), the menu board `UK_Scale(16)`. Controls also take an explicit `tsz`.
@@ -31,11 +36,13 @@ old main-menu board). `cl_scores.qc`, `cl_profile.qc` and `m_board.qc` draw thro
 | call | what |
 |---|---|
 | `UK_Text/TextR/TextC(pos, sz, text, col, a)`, `UK_TextW`, `UK_Fit(s, w, sz)` | snapped text, right/centre aligned, width, cut with ".." |
-| `UK_Chip(id, pos, sz, label, tsz, on)`, `UK_ChipW(label, tsz, pad)` | pill toggle/action |
+| `UK_Label(pos, sz, label, tsz, col, a)` | a control's label, centred both ways, cut to fit |
+| `UK_ChipEx(id, pos, sz, label, tsz, on, style, live, rad)`, `UK_Chip(...)`, `UK_ChipW` | the outlined pill: toggle, tab, filter; styles tint it |
+| `UK_PillLook(pos, sz, label, tsz, on, hot, held, a, rad)` | the pill's look for a control with its own hit handling |
+| `UK_ButtonEx(id, pos, sz, label, tsz, style, enabled, selected)`, `UK_Button(...)` | the action box (MT_Button's): UK_PLAIN, UK_GO, UK_DANGER, UK_ACCENT, UK_QUIET |
 | `UK_ModeChip(id, pos, sz, label, col, tsz, on)` | a mode lit in its own colour (`FS_ModeColour`) |
 | `UK_SegWell(pos, sz)` + `UK_Seg(id, pos, sz, label, tsz, on)` | segmented tabs |
 | `UK_Switch` / `UK_Switch3` | 2- and 3-way sliding switches |
-| `UK_Button(id, pos, sz, label, tsz, primary)` | boxed button (dialogs) |
 | `UK_Hint(xr, y, tsz, key, what)` | keycap hint, right to left |
 | `UK_Rank(xr, rowy, d, rowh, cw, tsz, rank, a, plate)`, `UK_RankColour` | rank with podium plates |
 | `UK_Tag(xr, yc, tsz, label, col)`, `UK_TagW` | coloured pill (groups) |
@@ -75,18 +82,25 @@ void(vector scr) MyPanel_Draw =
 - What the kit pre-bakes instead is the design: tokens set once a frame (`UK_Scale`), ready controls and the
   window template, so a new panel is assembly rather than another copy of a chip.
 
+## On the kit since P1900
+
+Action boxes: `ui_button`, `ui_board_button`, `MT_Button`, `Tour_Btn`, `KC_Button`, `ZoneEdit_Button`, `ZonePub_Button`.
+Pills: `ui_chip`, `ui_filter_chip`, `HE_Chip` (its show/hide box stays a checkbox), `Pl_BlockChip` (danger).
+Segments: `KC_Seg`, `MSet_Seg`, `Mrow_Switch`, and the wells of `Scores_ViewSwitch`, the board's Online/Local,
+`KC_Header` and hud_player's pages. `KC_KbChip`'s key name is centred.
+
 ## Still local (move to the kit when next touched)
 
-From the P1896 audit (29 Nov). Same widget, different copies:
-- Buttons: `ui_button` (m_main), `MT_Button` (m_tournament), `Tour_Btn` (cl_tournament), `KC_Button`,
-  `HE_Chip`, `ZoneEdit_Button`, `ZonePub_Button`, `ui_board_button`, `Mrow_Action`.
-- Pills/chips: `ui_chip`, `ui_filter_chip` (radius 8, not a pill), `Gfx_Chip`, `Pl_BlockChip`, `KC_Chip`,
-  `KC_KbChip`, `LineGraph_Chip`, `MT_Pill` = `Tour_Pill`.
-- Segmented: `KC_Seg`, `MSet_Seg`, `Scores_ViewSwitch`'s and `KC_Header`'s wells.
+Kept apart on purpose: `KeyMenu_Row` (the save-lock and 7 other key menus: a row with a numbered keycap, not a
+button), `KC_KbChip` (a key on the keyboard map), `TASOptUI_Cell` (a table cell), `ui_option` (main-menu
+navigation), `LineGraph_Chip` (a pill with a series dot), `ui_mode_switch` (Surf/Bhop knob switch),
+`MT_Pill` = `Tour_Pill` (status tags), `Gfx_Chip` (hud_gfx, above).
+Still to unify:
+- Segmented/tabs: `MSet_Seg`'s narrow stepper fallback, `MH_Tabs`, `MUp_DrawTabs`, `MSet_Rail` and cl_gfx's tabs.
 - Sliders (4 looks): `MSet_Slider`, `KC_Slider`, `WPU_Slider`, `Av_Slider`. Progress bars (5): `MH_Progress`,
   `MUp_Bar`, m_maprows download bar, `ui_status_bar`, `Cmp_Bar`.
 - Fields: `ui_field*`, `KC_FieldDraw`, `Rp_FieldBox` (FOCUS peach, not ACCENT), `Chat_DrawField`.
-- Key hints/keycaps: `Results_Hint`, `Account_Cap`, `MU_HomeHint`, `MSet_Keycap`, `KC_Cap`, `HUD_Key`.
+- Key hints/keycaps: `Results_Hint`, `Account_Cap` (rimmed), `MU_HomeHint`, `MSet_Keycap` (rimmed), `KC_Cap`, `HUD_Key`.
 - Fit helpers: `ui_fit_text`, `MT_Fit`, `KC_Fit`, `Tour_HudFit`, `Chat_Fit` -> `UK_Fit`.
 - The HUD box title bar (title, countdown, hairline) is copied 7 times: cl_vote, cl_prederr, cl_crash,
   cl_tasupload, cl_resume, cl_saveloc, cl_share. No shared close (X) button exists.

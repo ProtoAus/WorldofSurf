@@ -402,6 +402,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	registercommand("lightingorigin_info");
 	registercommand("sp_dump");     // P1387: the server's `cmd spdump` asks for it
 	Gfx_RegisterCvars();
+	Gal_Register();                 // P1900: hud_gallery
 	GameMode_RegisterCvars();     // P1598: hud_gamemode
 	Vote_RegisterCvars();           // Patch 372: the vote box
 	Watch_RegisterCvars();
@@ -2437,6 +2438,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		WPU_Draw(scr);
 		TASUI_Draw(scr);
 		Gfx_Draw(scr);                  // P1566: the last bracket before the board's, so its clicks are its own
+		Gal_Draw(scr);                  // P1900: look-only, takes no clicks
 		Tour_Draw(scr);
 		GameMode_Draw(scr);             // P1598: never in a frame with Gfx_Draw's bracket (it yields)
 		Friends_Finish();
@@ -2944,6 +2946,8 @@ float(string cmd) CSQC_ConsoleCommand =
 	// BUILD 33 gave it arguments -- see Gfx_Console.
 	if (argv(0) == "gfx_menu")
 		return Gfx_Console();
+	if (Gal_Console())              // P1900: `hud_gallery`
+		return TRUE;
 	if (GameMode_Console())         // P1598: `hud_gamemode`
 		return TRUE;
 	if (argv(0) == "config_menu")      // Patch 762

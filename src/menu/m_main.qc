@@ -232,6 +232,8 @@ void(string who) MStats_SetOther;
 void(string who) MStats_Player;
 float() Profile_Over;                   // client/cl_profile.qc, compiled later (P1896)
 void() Profile_Unfocus;
+float mgal_on;                          // P1900: ui_gallery (m_gallery.qc)
+void(vector screensize) MGal_Draw;
 float() MStats_InvOpen;
 void() MStats_InvClose;
 void() MStats_InvToggle;
@@ -693,25 +695,8 @@ float(string id, vector pos, float minw, float h, string label, vector col) ui_o
 // `primary` marks the one button that moves you forward.
 float(string id, vector pos, vector size, string label, float primary = FALSE) ui_button =
 {
-	float w = stringwidth(label, TRUE, SZ_LABEL) + 16;
-	if (w < size_x)
-		w = size_x;
-	size_x = w;
-
-	sui_action_element(pos, size, id, sui_noop);
-
-	float hot = sui_is_hovered(id);
-	if (primary)
-		sui_style_box(pos, size, 7, hot ? SUI_THEME_GOOD : SUI_THEME_GOOD_BG, SUI_THEME_GOOD, 1);
-	else
-		sui_style_box(pos, size, 7,
-		              sui_is_held(id) ? SUI_THEME_PRESSED : (hot ? COL_ROW_HOVER : COL_ROW),
-		              hot ? COL_ACCENT : SUI_THEME_EDGE, 1);
-	sui_text([pos_x + 10, pos_y + (size_y - SZ_LABEL_H) * 0.5], SZ_LABEL, label,
-	         primary ? (hot ? SUI_THEME_WELL : SUI_THEME_GOOD) : (hot ? COL_ACCENT : COL_TEXT),
-	         1, 0);
-
-	return sui_is_released(id);
+	size_x = max(size_x, stringwidth(label, TRUE, SZ_LABEL) + 16);
+	return UK_ButtonEx(id, pos, size, label, SZ_LABEL_H, primary ? UK_GO : UK_PLAIN, TRUE, FALSE);   // P1900
 };
 
 /*
@@ -1038,23 +1023,9 @@ float(string label) ui_chip_w =
 
 float(vector pos, string id, string label, float on) ui_chip =
 {
-	local float w, hot;
-	local vector sz;
-
-	w  = ui_chip_w(label);
-	sz = [w, CHIP_H];
-
-	sui_action_element(pos, sz, id, sui_noop);
-
-	hot = sui_is_hovered(id);
-	// A pill: lit by its fill and accent text, outlined only under the cursor.
-	if (hot)
-		sui_style_box(pos, sz, CHIP_H * 0.5, on ? COL_ROW_SEL : COL_ROW_HOVER, SUI_THEME_EDGE_HI, 1);
-	else
-		sui_roundbox(pos, sz, CHIP_H * 0.5, on ? COL_ROW_SEL : COL_ROW, 1);
-	sui_text([pos_x + CHIP_PAD * 0.5, pos_y + (CHIP_H - SZ_LABEL_H) * 0.5],
-	         SZ_LABEL, label, on ? COL_ACCENT : (hot ? COL_TEXT : COL_DIM), 1, 0);
-
+	local float w;
+	w = ui_chip_w(label);
+	UK_ChipEx(id, pos, [w, CHIP_H], label, SZ_LABEL_H, on, UK_PLAIN, TRUE, -1);       // P1900
 	return w;
 };
 
@@ -7890,23 +7861,14 @@ void(string what, string arg) ui_strip_test =
 // it would land here for Enter to open the panel.
 void(vector pos, vector sz, string sel) ui_board_button =
 {
-	local float hot;
-
-	if (sel == "")
+	// P1900: the kit's action box; no map picked is its disabled look.
+	if (!UK_ButtonEx("cs_board", pos, sz, "leaderboard", SZ_LABEL_H, UK_PLAIN, sel != "", FALSE, TRUE))
 	{
-		sui_style_box(pos, sz, 7, COL_ROW, SUI_THEME_EDGE, 0.5);
-		sui_text([pos_x + 8, pos_y + (sz_y - SZ_LABEL_H) * 0.5], SZ_LABEL,
-		         "leaderboard", COL_DIM, 0.5, 0);
+		if (sel != "")
+			sui_tooltip_for("cs_board", "The picked map's main-track times: CS:S, Momentum Mod and World of Surf's own lobbies.", 2);
 		return;
 	}
-	sui_action_element(pos, sz, "cs_board", sui_noop, TRUE);
-	hot = sui_is_hovered("cs_board");
-	sui_style_box(pos, sz, 7, hot ? COL_ROW_HOVER : COL_ROW, hot ? COL_ACCENT : SUI_THEME_EDGE, 1);
-	sui_text([pos_x + 8, pos_y + (sz_y - SZ_LABEL_H) * 0.5], SZ_LABEL, "leaderboard",
-	         hot ? COL_ACCENT : COL_TEXT, 1, 0);
-	sui_tooltip_for("cs_board", "The picked map's main-track times: CS:S, Momentum Mod and World of Surf's own lobbies.", 2);
-	if (sui_is_released("cs_board"))
-		Mlb_Open(sel, -1);
+	Mlb_Open(sel, -1);
 };
 
 #define UI_MAP_FILTER_FONT 16
@@ -7928,16 +7890,9 @@ float(string label) ui_filter_chip_w =
 
 float(vector pos, string id, string label, float on) ui_filter_chip =
 {
-	local float w, hot;
-	local vector glyph;
+	local float w;
 	w = ui_filter_chip_w(label);
-	glyph = sui_native_text_size(UI_MAP_FILTER_FONT);
-	sui_action_element(pos, [w, UI_MAP_FILTER_H], id, sui_noop);
-	hot = sui_is_hovered(id);
-	sui_roundbox(pos, [w, UI_MAP_FILTER_H], 8, on ? COL_ROW_SEL : COL_ROW, 1);
-	if (hot) sui_style_box(pos, [w, UI_MAP_FILTER_H], 8, COL_ROW_SEL, SUI_THEME_EDGE_HI, 1);
-	sui_native_text(pos + [8, (UI_MAP_FILTER_H - glyph_y) * 0.5], label,
-		UI_MAP_FILTER_FONT, on ? COL_ACCENT : COL_TEXT, 1);
+	UK_ChipEx(id, pos, [w, UI_MAP_FILTER_H], label, UI_MAP_FILTER_FONT, on, UK_PLAIN, TRUE, -1);    // P1900
 	return w;
 };
 
@@ -8792,6 +8747,7 @@ void() m_init =
 	registercommand("ui_tournament_say");
 	registercommand("ui_compsort");
 	registercommand("ui_stats");
+	registercommand("ui_gallery");
 	registercommand("ui_build");
 	registercommand("ui_mapnet");
 	registercommand("ui_find");
@@ -9137,6 +9093,7 @@ void(vector screensize) m_draw =
 	}
 	MU_Hint(screensize);
 	MM_DrawFps(screensize);
+	if (mgal_on) MGal_Draw(screensize);
 	sui_menu_nav();
 	Font_Reset();
 	sui_end();
@@ -9169,6 +9126,7 @@ void() m_open =
 
 void() m_close =
 {
+	mgal_on = FALSE;                    // P1900: the gallery is a look, not a screen
 	/*
 	  CLOSING THE MENU ABANDONS A PENDING JOIN.  Build 67: the answer to
 	  /api/join arrives several frames after the button, and without this an ESC
@@ -9605,6 +9563,14 @@ float(string cmd) m_consolecommand =
 	{
 		if (argv(1) == "refresh") MCard_DoneRefresh();
 		ui_compsort_print();
+		return TRUE;
+	}
+
+	if (argv(0) == "ui_gallery")         // P1900
+	{
+		mgal_on = (argv(1) == "open") ? TRUE : ((argv(1) == "close") ? FALSE : !mgal_on);
+		if (mgal_on && !menu_active) m_open();
+		print(sprintf("ui_gallery: %s\n", mgal_on ? "open" : "closed"));
 		return TRUE;
 	}
 

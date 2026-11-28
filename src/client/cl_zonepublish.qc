@@ -342,16 +342,7 @@ float(vector at, float w, float sz, string s, vector col, float draw) ZonePub_Wr
 // One button; hovered from SUI (registered above the blocker), clicked in ZonePub_Key.
 void(vector p, vector s, string id, string word, float sz, float primary, float live) ZonePub_Button =
 {
-	local float w;
-	local vector col;
-	if (live) sui_action_element(p, s, id, sui_noop);
-	if (!live) sui_style_box(p, s, 4, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-	else if (primary)
-		sui_style_box(p, s, 4, sui_is_hovered(id) ? SUI_THEME_PRESSED : SUI_THEME_SELECTED, SUI_THEME_EDGE_HI, 1);
-	else sui_style_box(p, s, 4, sui_is_hovered(id) ? SUI_THEME_HOVER : SUI_THEME_CHIP, SUI_THEME_EDGE, 1);
-	col = !live ? SUI_THEME_MUTED : (primary ? SUI_THEME_ACCENT : SUI_THEME_TEXT);
-	w = stringwidth(word, TRUE, [sz, sz]);
-	sui_text(p + [(s_x - w) * 0.5, (s_y - sz) * 0.5], [sz, sz], word, col, 1, 0);
+	UK_ButtonEx(id, p, s, word, sz, primary ? UK_ACCENT : UK_PLAIN, live, FALSE);    // P1900: the kit's action box
 };
 
 // Drawn inside ZoneEdit_Panel's sui bracket, after the panel, so it is on top.

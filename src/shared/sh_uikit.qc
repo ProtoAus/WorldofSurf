@@ -7,8 +7,8 @@
   - Immediate mode inside a sui_begin bracket; a clickable one returns TRUE on its release frame.
   - Colours are SUI_THEME_* only. Sizes come from one type size: UK_Scale(px) sets the uk_* metrics
     (the in-game board's ladder), or pass a label size `tsz` explicitly.
-  - A control's own fill ignores menu glass (sui_style_glass): only panels and wells go see-through,
-    so a chip over Milk reads as clearly as one over the HUD.
+  - Controls, including segment wells and switch tracks, ignore menu glass (sui_style_glass): only panels go
+    see-through, so a chip over Milk reads as clearly as one over the HUD.
   Recipes and the list of local widgets still to move here: tools/uikit.md.
 */
 
@@ -53,12 +53,12 @@ void(vector pos, vector size, float radius, vector col, float a) UK_Fill =
 	_sui_round_draw(pos, size, radius, col, a);
 };
 
-// A control's fill with a one-pixel rim.
-void(vector pos, vector size, float radius, vector fill, vector rim) UK_Box =
+// A control's fill with a one-pixel rim (the switches' outline).
+void(vector pos, vector size, float radius, vector fill, vector rim, float a) UK_Box =
 {
 	sui_transform_box(pos, size);
-	_sui_round_draw(pos, size, radius, rim, 1);
-	_sui_round_draw(pos + '1 1 0', size - '2 2 0', max(0, radius - 1), fill, 1);
+	_sui_round_draw(pos, size, radius, rim, a);
+	_sui_round_draw(pos + '1 1 0', size - '2 2 0', max(0, radius - 1), fill, a);
 };
 
 // Text at the current face's nearest baked size (Font_Px).
@@ -102,15 +102,15 @@ string(string s, float w, float sz) UK_Fit =
 		return s;
 	lo = 0;
 	hi = strlen(s);
-	while (lo < hi)
+	while (lo < hi)         // characters, not bytes: a cut never splits a UTF-8 sequence (MT_Fit's rule)
 	{
 		mid = floor((lo + hi + 1) * 0.5);
-		if (stringwidth(strcat(substring(s, 0, mid), ".."), TRUE, v) <= w)
+		if (stringwidth(strcat(substring(s, 0, UI_CharBytes(s, mid)), ".."), TRUE, v) <= w)
 			lo = mid;
 		else
 			hi = mid - 1;
 	}
-	return strcat(substring(s, 0, lo), "..");
+	return strcat(substring(s, 0, UI_CharBytes(s, lo)), "..");
 };
 
 // A hairline across `w`.
@@ -126,22 +126,83 @@ void(vector pos, float tsz, string text) UK_Caption =
 };
 
 // ---- controls ----------------------------------------------------------------
+// Lex (29 Nov): toggles, tabs and filters are pills; actions are the tournament menu's rounded box; every
+// control wears the switches' outline; every label is centred both ways.
 
-// A pill toggle or action: the fill says lit, a rim says the cursor is on it.
+#define UK_PLAIN   0
+#define UK_GO      1                    // mint: the step forward (start, create, ready)
+#define UK_DANGER  2                    // rose: leave, delete, forfeit
+#define UK_ACCENT  3                    // sky: an emphasised action
+#define UK_QUIET   4                    // a well: an action that is there but not wanted now
+#define UK_WARN    5                    // butter: an action with a cost (discard a local file)
+
+vector(float style) UK_StyleTint =
+{
+	if (style == UK_DANGER) return SUI_THEME_BAD;
+	if (style == UK_ACCENT) return SUI_THEME_ACCENT;
+	if (style == UK_WARN) return SUI_THEME_WARN;
+	return SUI_THEME_GOOD;
+};
+
+// A control's label, centred: across, and down by the capitals (FONT_CAPDROP), on whole pixels; cut to fit.
+void(vector pos, vector sz, string label, float tsz, vector col, float a) UK_Label =
+{
+	local vector v;
+	tsz = Font_Px(tsz);
+	v = [tsz, tsz];
+	if (stringwidth(label, TRUE, v) > sz_x)
+	if (strlen(label) > 2)                  // a "+" or "X" is drawn whole, not cut to ".."
+		label = UK_Fit(label, sz_x, tsz);
+	sui_text([floor(pos_x + (sz_x - stringwidth(label, TRUE, v)) * 0.5 + 0.5),
+	          floor(pos_y + (sz_y - tsz) * 0.5 + tsz * FONT_CAPDROP + 0.5)], v, label, col, a, 0);
+};
+
+// The plain pill's look alone, for a control that keeps its own hit handling (hud_edit's chips).
+void(vector pos, vector sz, string label, float tsz, float on, float hot, float held, float a, float rad) UK_PillLook =
+{
+	local vector fill;
+	if (rad < 0) rad = sz_y * 0.5;
+	fill = on ? SUI_THEME_SELECTED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP);
+	if (held) fill = SUI_THEME_PRESSED;
+	UK_Box(pos, sz, rad, fill, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE), a);
+	UK_Label(pos, sz, label, tsz, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), (a < 1) ? 0.35 : 1);
+};
+
+// The one pill: a toggle, tab or filter. Outlined as the switches are (sky when on, brighter under the cursor);
+// a style tints it (UK_GO / UK_DANGER / UK_ACCENT); `live` FALSE is the disabled look and takes no click.
+// `rad` < 0 is a full pill. -> released over it.
+float(string id, vector pos, vector sz, string label, float tsz, float on, float style, float live, float rad) UK_ChipEx =
+{
+	local float hot, held, a;
+	local vector fill, rim, tc, tint;
+
+	if (rad < 0) rad = sz_y * 0.5;
+	if (live) sui_action_element(pos, sz, id, sui_noop);
+	hot = (live && sui_is_hovered(id));
+	held = (live && sui_is_held(id));
+	a = live ? 1 : 0.5;
+	if (style)
+	{
+		tint = UK_StyleTint(style);
+		fill = hot ? tint : (SUI_THEME_CHIP * 0.72 + tint * 0.24);
+		if (held) fill = tint * 0.8;
+		rim = tint;
+		tc = hot ? SUI_THEME_WELL : tint;
+	}
+	else
+	{
+		UK_PillLook(pos, sz, label, tsz, on, hot, held, a, rad);
+		return live && sui_is_released(id);
+	}
+	UK_Box(pos, sz, rad, fill, rim, a);
+	UK_Label(pos, sz, label, tsz, tc, live ? 1 : 0.35);
+	return live && sui_is_released(id);
+};
+
+// A pill toggle or action (UK_ChipEx plain, live, round).
 float(string id, vector pos, vector sz, string label, float tsz, float on) UK_Chip =
 {
-	local float hot;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (hot)
-		UK_Box(pos, sz, sz_y * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, SUI_THEME_EDGE_HI);
-	else
-		UK_Fill(pos, sz, sz_y * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_CHIP, 1);
-	tsz = Font_Px(tsz);
-	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz],
-	         label, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
-	return sui_is_released(id);
+	return UK_ChipEx(id, pos, sz, label, tsz, on, UK_PLAIN, TRUE, -1);
 };
 
 // A chip's width for its label: the in-game board pads by 1.4 of its row type.
@@ -150,7 +211,7 @@ float(string label, float tsz, float pad) UK_ChipW =
 	return ceil(UK_TextW(label, tsz) + pad * 1.4);
 };
 
-// A mode on a mode row: lit in its own colour (col_x < 0: the theme's), the rest dim.
+// A mode on a mode row: lit in its own colour (col_x < 0: the theme's), the rest dim but outlined.
 float(string id, vector pos, vector sz, string label, vector col, float tsz, float on) UK_ModeChip =
 {
 	local float hot;
@@ -159,23 +220,22 @@ float(string id, vector pos, vector sz, string label, vector col, float tsz, flo
 	sui_action_element(pos, sz, id, sui_noop);
 	hot = sui_is_hovered(id);
 	if (on && col_x >= 0)
-		UK_Box(pos, sz, sz_y * 0.5, col * 0.42, col);
+		UK_Box(pos, sz, sz_y * 0.5, col * 0.42, col, 1);
 	else if (on)
-		UK_Fill(pos, sz, sz_y * 0.5, SUI_THEME_SELECTED, 1);
+		UK_Box(pos, sz, sz_y * 0.5, SUI_THEME_SELECTED, SUI_THEME_ACCENT, 1);
 	else
-		UK_Fill(pos, sz, sz_y * 0.5, hot ? SUI_THEME_HOVER : SUI_THEME_CHIP, hot ? 1 : 0.55);
+		UK_Box(pos, sz, sz_y * 0.5, hot ? SUI_THEME_HOVER : SUI_THEME_CHIP, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE,
+		       hot ? 1 : 0.55);
 	tc = (col_x >= 0) ? col : SUI_THEME_TEXT;
 	if (on) tc = (col_x >= 0) ? '1 1 1' : SUI_THEME_ACCENT;
-	tsz = Font_Px(tsz);
-	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz],
-	         label, tc, (on || hot) ? 1 : 0.45, 0);
+	UK_Label(pos, sz, label, tsz, tc, (on || hot) ? 1 : 0.45);
 	return sui_is_released(id);
 };
 
-// The recessed pill a row of UK_Seg segments sits on.
+// The outlined track a row of UK_Seg segments, or a switch's knob, sits in.
 void(vector pos, vector sz) UK_SegWell =
 {
-	sui_roundbox(pos, sz, sz_y * 0.5, SUI_THEME_WELL, 1);
+	UK_Box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
 };
 
 // One segment of a segmented control (tabs), on a UK_SegWell its owner drew.
@@ -187,9 +247,7 @@ float(string id, vector pos, vector sz, string label, float tsz, float on) UK_Se
 	hot = sui_is_hovered(id);
 	if (on || hot)
 		UK_Fill(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
-	tsz = Font_Px(tsz);
-	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz],
-	         label, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+	UK_Label(pos, sz, label, tsz, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
 	return sui_is_released(id);
 };
 
@@ -201,21 +259,19 @@ float(string id, vector pos, vector sz, string left, string right, float onright
 	sui_action_element(pos, sz, id, sui_noop);
 	hot = sui_is_hovered(id);
 	*slide = *slide + (onright - *slide) * 0.25;     // per frame: the menu VM has no frametime
-	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
+	UK_Box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
 	half = floor(sz_x * 0.5);
 	UK_Fill(pos + [2 + *slide * (sz_x - half), 2], [half - 4, sz_y - 4], (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
-	tsz = Font_Px(tsz);
-	sui_text([pos_x + (half - stringwidth(left, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], left,
-	         onright ? (hot ? SUI_THEME_TEXT : SUI_THEME_DIM) : SUI_THEME_ACCENT, 1, 0);
-	sui_text([pos_x + half + (sz_x - half - stringwidth(right, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5],
-	         [tsz, tsz], right, onright ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+	UK_Label(pos, [half, sz_y], left, tsz, onright ? (hot ? SUI_THEME_TEXT : SUI_THEME_DIM) : SUI_THEME_ACCENT, 1);
+	UK_Label(pos + [half, 0], [sz_x - half, sz_y], right, tsz,
+	         onright ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
 	return sui_is_released(id);
 };
 
 // Three places; a click picks its third. -> the third clicked, or -1.
 float(string id, vector pos, vector sz, string a, string b, string c, float on, float tsz, float *slide) UK_Switch3 =
 {
-	local float i, third, hot, got;
+	local float i, third, hot, got, w;
 	local string s, sid;
 
 	third = floor(sz_x / 3);
@@ -228,39 +284,70 @@ float(string id, vector pos, vector sz, string a, string b, string c, float on, 
 			hot = TRUE;
 	}
 	*slide = *slide + (on - *slide) * 0.25;
-	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
+	UK_Box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
 	UK_Fill(pos + [2 + *slide * third, 2], [third - 4, sz_y - 4], (sz_y - 4) * 0.5, SUI_THEME_SELECTED, 1);
-	tsz = Font_Px(tsz);
 	got = -1;
 	for (i = 0; i < 3; i = i + 1)
 	{
 		s = (i == 0) ? a : ((i == 1) ? b : c);
 		sid = sprintf("%s%g", id, i);
-		sui_text([pos_x + i * third + (third - stringwidth(s, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5],
-		         [tsz, tsz], s, (i == on) ? SUI_THEME_ACCENT : (sui_is_hovered(sid) ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+		w = (i == 2) ? sz_x - third * 2 : third;
+		UK_Label(pos + [i * third, 0], [w, sz_y], s, tsz,
+		         (i == on) ? SUI_THEME_ACCENT : (sui_is_hovered(sid) ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
 		if (sui_is_released(sid))
 			got = i;
 	}
 	return got;
 };
 
-// A boxed button, measured: `sz_x` is a floor. `primary` is the one that moves you forward.
+// The one action box: the tournament menu's rounded box (MT_Button) in every state. `style` UK_PLAIN, UK_GO,
+// UK_DANGER, UK_ACCENT or UK_QUIET; `selected` a lit toggle on a plain box; disabled takes no click.
+float(string id, vector pos, vector sz, string label, float tsz, float style, float enabled, float selected,
+      float nokb = FALSE) UK_ButtonEx =
+{
+	local float hot, held;
+	local vector fill, edge, colour, tint;
+
+	if (enabled) sui_action_element(pos, sz, id, sui_noop, nokb);       // nokb: arrow keys skip it
+	hot = (enabled && sui_is_hovered(id));
+	held = (enabled && sui_is_held(id));
+	if (style == UK_QUIET)
+	{
+		fill = held ? SUI_THEME_PRESSED : (hot ? SUI_THEME_HOVER : SUI_THEME_WELL);
+		edge = hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE;
+		colour = hot ? SUI_THEME_TEXT : SUI_THEME_MUTED;
+	}
+	else if (style)
+	{
+		tint = UK_StyleTint(style);
+		fill = hot ? tint : (SUI_THEME_CHIP * 0.72 + tint * 0.24);
+		if (held) fill = tint * 0.8;
+		edge = tint;
+		colour = hot ? SUI_THEME_WELL : tint;
+	}
+	else
+	{
+		// A selected toggle is a stronger sky fill with white text, so it never reads as the hover.
+		fill = held ? SUI_THEME_PRESSED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP);
+		if (selected) fill = SUI_THEME_CHIP * (hot ? 0.5 : 0.62) + SUI_THEME_ACCENT * (hot ? 0.48 : 0.38);
+		edge = (hot || selected) ? SUI_THEME_ACCENT : SUI_THEME_EDGE;
+		colour = selected ? SUI_THEME_TEXT : (hot ? SUI_THEME_ACCENT : SUI_THEME_TEXT);
+	}
+	if (!enabled)
+	{
+		fill = SUI_THEME_CHIP; edge = SUI_THEME_EDGE; colour = SUI_THEME_MUTED;
+		if (selected) { fill = SUI_THEME_CHIP * 0.7 + SUI_THEME_ACCENT * 0.22; colour = SUI_THEME_DIM; }
+	}
+	UK_Box(pos, sz, min(7, ceil(sz_y * 0.25)), fill, edge, enabled ? 1 : 0.7);
+	UK_Label(pos + [min(8, sz_y * 0.25), 0], sz - [min(16, sz_y * 0.5), 0], label, tsz, colour, 1);
+	return enabled && sui_is_released(id);
+};
+
+// A boxed button, measured: `sz_x` is a floor. `primary` is the one that moves you forward (UK_GO).
 float(string id, vector pos, vector sz, string label, float tsz, float primary) UK_Button =
 {
-	local float hot;
-
-	tsz = Font_Px(tsz);
-	sz_x = max(sz_x, stringwidth(label, TRUE, [tsz, tsz]) + tsz);
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (primary)
-		UK_Box(pos, sz, 7, hot ? SUI_THEME_GOOD : SUI_THEME_GOOD_BG, SUI_THEME_GOOD);
-	else
-		UK_Box(pos, sz, 7, sui_is_held(id) ? SUI_THEME_PRESSED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP),
-		       hot ? SUI_THEME_ACCENT : SUI_THEME_EDGE);
-	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5], [tsz, tsz], label,
-	         primary ? (hot ? SUI_THEME_WELL : SUI_THEME_GOOD) : (hot ? SUI_THEME_ACCENT : SUI_THEME_TEXT), 1, 0);
-	return sui_is_released(id);
+	sz_x = max(sz_x, UK_TextW(label, tsz) + tsz);
+	return UK_ButtonEx(id, pos, sz, label, tsz, primary ? UK_GO : UK_PLAIN, TRUE, FALSE);
 };
 
 // A key hint ending at `xr`: a keycap, then what it does. -> where the next one to its left ends.

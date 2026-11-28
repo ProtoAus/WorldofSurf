@@ -26,20 +26,17 @@ void() Mrow_Open =
 */
 float(vector pos, float rh) Mrow_Switch =
 {
-	local float k, hov, top;
+	local float k, top;
 	local string id, lbl;
 	local vector p;
 
+	UK_SegWell([pos_x - 2 * MSW_W - 4, pos_y - 3], [2 * MSW_W + 6, MSW_H + 4]);   // P1900: the kit's segments
 	for (k = 0; k < 2; k = k + 1)
 	{
 		p = [pos_x - (2 - k) * MSW_W - (1 - k) * 2, pos_y - 1];
 		id = k ? "cs_viewlist" : "cs_viewcards";
 		lbl = k ? "List" : "Cards";
-		sui_action_element(p, [MSW_W, MSW_H], id, sui_noop);
-		hov = sui_is_hovered(id);
-		sui_roundbox(p, [MSW_W, MSW_H], 5, (k == ms_dense) ? COL_ACCENT : (hov ? COL_ROW_HOVER : COL_ROW), 1);
-		sui_text([p_x + (MSW_W - stringwidth(lbl, TRUE, MROW_SM)) * 0.5, p_y + 3], MROW_SM, lbl,
-		         (k == ms_dense) ? SUI_THEME_WELL : COL_DIM, 1, 0);
+		UK_Seg(id, p - '2 2 0', [MSW_W + 4, MSW_H + 4], lbl, 12, k == ms_dense);
 		sui_tooltip_for(id, k ? "A compact list: one line a map, no pictures or record times."
 		                      : "Cards: a picture and your times for each map.", 2);
 		if (sui_is_released(id))

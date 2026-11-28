@@ -370,4 +370,5 @@ client/cl_crash.qc          // P1418: after cl_prederr.qc (PE_Local, PE_BoxUp)
 client/cl_report.qc
 // Tournament consumes the UI/account helpers above; main owns its lifecycle hooks.
 client/cl_tournament.qc
+client/cl_gallery.qc        // P1900: hud_gallery, every button/chip/tab drawn by its own code
 client/cl_main.qc

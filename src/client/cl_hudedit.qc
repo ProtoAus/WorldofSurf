@@ -1183,15 +1183,9 @@ void() HUD_EditOpen =
 float(string id, vector pos, vector sz, string label, float on, float sc,
       string tip) HE_Chip =
 {
-	local vector glyph, fill;
 	local float hot;
 	sui_action_element(pos, sz, id, sui_noop);
-	// The fill carries the state; a hairline appears only under the cursor (an
-	// outline on every chip made thirty of them read as a grid of boxes).
 	hot = sui_is_hovered(id);
-	fill = on ? SUI_THEME_SELECTED : SUI_THEME_CHIP;
-	if (hot) fill = SUI_THEME_HOVER;
-	if (sui_is_held(id)) fill = SUI_THEME_PRESSED;
 	if (strcmp(label, "") == 0)
 	{
 		// The show/hide square: an accent pip in the box when on, empty when off.
@@ -1201,13 +1195,8 @@ float(string id, vector pos, vector sz, string label, float on, float sc,
 			sui_roundbox(pos + [3 * sc, 3 * sc, 0], sz - [6 * sc, 6 * sc, 0], 2 * sc,
 			             SUI_THEME_ACCENT, 1);
 	}
-	else if (hot)
-		sui_style_box(pos, sz, 3 * sc, fill, SUI_THEME_EDGE_HI, 1);
-	else
-		sui_roundbox(pos, sz, 3 * sc, fill, 1);
-	glyph = sui_native_text_size(8 * sc);
-	sui_native_text([pos_x + 4 * sc, pos_y + (sz_y - glyph_y) * 0.5, 0],
-		label, 8 * sc, (on || hot) ? SUI_THEME_TEXT : SUI_THEME_DIM, 1);
+	else    // P1900 (Lex): the kit's outlined pill, label centred. P790's rectangles had no rim at rest.
+		UK_PillLook(pos, sz, label, 8 * sc, on, hot, sui_is_held(id), 1, -1);
 
 	sui_tooltip_for(id, tip, sc);
 	return sui_is_released(id);

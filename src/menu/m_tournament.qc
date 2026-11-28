@@ -1275,39 +1275,7 @@ float(vector pos, string text, vector colour, float right = FALSE) MT_Pill =
 float(string id, vector pos, vector size, string label, float style = 0,
 	float enabled = TRUE, float selected = FALSE) MT_Button =
 {
-	local float hot, held;
-	local vector fill, edge, colour, tint;
-	if (enabled) sui_action_element(pos, size, id, sui_noop);
-	hot = (enabled && sui_is_hovered(id));
-	held = (enabled && sui_is_held(id));
-	if (style)
-	{
-		tint = SUI_THEME_GOOD;
-		if (style == 2) tint = SUI_THEME_BAD;
-		if (style == 3) tint = SUI_THEME_ACCENT;
-		fill = hot ? tint : (SUI_THEME_CHIP * 0.72 + tint * 0.24);
-		if (held) fill = tint * 0.8;
-		edge = tint;
-		colour = hot ? SUI_THEME_WELL : tint;
-	}
-	else
-	{
-		// QC's ?: binds tighter than &&/||: group boolean conditions explicitly.
-		// A selected toggle is a stronger sky fill with white text, so it never
-		// reads like the hover state under a parked cursor.
-		fill = held ? SUI_THEME_PRESSED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP);
-		if (selected) fill = SUI_THEME_CHIP * (hot ? 0.5 : 0.62) + SUI_THEME_ACCENT * (hot ? 0.48 : 0.38);
-		edge = (hot || selected) ? SUI_THEME_ACCENT : SUI_THEME_EDGE;
-		colour = selected ? SUI_THEME_TEXT : (hot ? SUI_THEME_ACCENT : SUI_THEME_TEXT);
-	}
-	if (!enabled)
-	{
-		fill = SUI_THEME_CHIP; edge = SUI_THEME_EDGE; colour = SUI_THEME_MUTED;
-		if (selected) { fill = SUI_THEME_CHIP * 0.7 + SUI_THEME_ACCENT * 0.22; colour = SUI_THEME_DIM; }
-	}
-	sui_style_box(pos, size, 7, fill, edge, enabled ? 1 : 0.7);
-	if (label != "") MT_Place(pos + '8 0 0', size - '16 0 0', label, 16, colour, 1);
-	return enabled && sui_is_released(id);
+	return UK_ButtonEx(id, pos, size, label, 16, style, enabled, selected);     // P1900: the kit's action box is this
 };
 
 // [-] value [+] (numeric) or [<] choice [>]; returns -1, 0 or +1.

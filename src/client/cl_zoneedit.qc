@@ -1370,14 +1370,13 @@ string(string id) ZoneEdit_Tip =
 
 float(vector p, vector s, string id, string word, float tsz, vector col) ZoneEdit_Button =
 {
-	local float w;
-
-	sui_action_element(p, s, id, sui_noop);
-	sui_style_box(p, s, 4, sui_is_hovered(id) ? SUI_THEME_HOVER
-	                : ((col == ZEC_SEL) ? SUI_THEME_SELECTED : SUI_THEME_CHIP),
-	              (col == ZEC_SEL) ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
-	w = stringwidth(word, TRUE, [tsz, tsz]);
-	sui_text(p + [max(4, (s_x - w) * 0.5), (s_y - tsz) * 0.5], [tsz, tsz], word, col, 1, 0);
+	local float style;
+	// P1900: the kit's action box; `col` names the state (selected, already done, a warning).
+	style = UK_PLAIN;
+	if (col == ZEC_DIM) style = UK_QUIET;
+	if (col == ZEC_WARN) style = UK_WARN;
+	if (col == SUI_THEME_BAD) style = UK_DANGER;
+	UK_ButtonEx(id, p, s, word, tsz, style, TRUE, col == ZEC_SEL);
 	if (ze_cursor) sui_tooltip_for(id, ZoneEdit_Tip(id), ui_cv_scale);
 	return ZoneEdit_Clicked(id);
 };

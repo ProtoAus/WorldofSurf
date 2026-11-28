@@ -1116,7 +1116,7 @@ void(vector scr) Av_Draw =
 	segw = tsz * 7;
 	if (me)
 	{
-		sui_roundbox([p_x + pad, y], [segw * 3, tabh], tabh * 0.5, SUI_THEME_WELL, 1);
+		UK_SegWell([p_x + pad, y], [segw * 3, tabh]);
 		// NOT av_t0 and av_t1: the trail's swatches are av_t1 to av_t12, and a
 		// press on the red one turned the page instead (663's review).
 		if (Profile_Seg("av_pg0", [p_x + pad, y], [segw, tabh], "Customize", tsz, av_tab == AV_TAB_LOOK))

@@ -199,14 +199,8 @@ float(float evtype, float scanx) Players_Wheel =
 // Block's lit state is rose, not the accent a lit chip wears.
 float(string id, vector pos, vector sz, string label, float tsz, float on) Pl_BlockChip =
 {
-	local float hot;
 	if (!on) return Profile_Chip(id, pos, sz, label, tsz, FALSE);
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	sui_style_box(pos, sz, sz_y * 0.5, SUI_THEME_BAD_BG, hot ? SUI_THEME_BAD : SUI_THEME_BAD_BG, 1);
-	sui_text([pos_x + (sz_x - stringwidth(label, TRUE, [tsz, tsz])) * 0.5, pos_y + (sz_y - tsz) * 0.5],
-	         [tsz, tsz], label, SUI_THEME_BAD, 1, 0);
-	return sui_is_released(id);
+	return UK_ChipEx(id, pos, sz, label, tsz, FALSE, UK_DANGER, TRUE, -1);       // P1900: the kit's danger pill
 };
 
 // The room's main PBs (Players_Best), asked once a map and board generation. P1590: the

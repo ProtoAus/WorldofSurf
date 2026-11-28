@@ -123,12 +123,12 @@ float(string id, float y, string opts, float cur) MSet_Seg =
 	if (total + 8 <= mset_cw)
 	{
 		x = mset_cx + 4;
-		sui_style_box([mset_cx, y - 4], [total + 8, MSET_CH + 8], 10, SUI_THEME_WELL, SUI_THEME_EDGE_HI, 1);
+		UK_SegWell([mset_cx, y - 4], [total + 8, MSET_CH + 8]);     // P1900: the kit's outlined segments
 		for (i = 0; i < n; i = i + 1)
 		{
 			w = max(52, ceil(MT_Width(MSet_Opt(opts, i), 16, 0)) + 24);
 			cid = sprintf("%s%g", id, i);
-			if (MT_Button(cid, [x, y], [w, MSET_CH], MSet_Opt(opts, i), 0, TRUE, i == cur)) hit = i;
+			if (UK_Seg(cid, [x - 2, y - 2], [w + 4, MSET_CH + 4], MSet_Opt(opts, i), 16, i == cur)) hit = i;
 			x = x + w + 4;
 		}
 	}

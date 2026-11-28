@@ -64,3 +64,4 @@ client/cl_profile.qc
 menu/m_stats.qc
 menu/m_mapupload.qc         // P1746: F8 map upload (after m_main, m_tournament, m_friends, m_mapmedia helpers)
 menu/m_vidrec.qc            // P1747: the Record window
+menu/m_gallery.qc           // P1900: ui_gallery, every menu button/chip/tab drawn by its own code

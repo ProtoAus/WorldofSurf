@@ -3539,7 +3539,7 @@ void(float mid, float y, float th) Scores_ViewSwitch =
 	sw = ceil(max(stringwidth("Scoreboard", TRUE, [sb_szui, sb_szui]),
 	              stringwidth("Players", TRUE, [sb_szui, sb_szui])) + sb_szui * 2.5);
 	p = [floor(mid - sw), y];
-	sui_style_box(p, [sw * 2, th], th * 0.5, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
+	UK_SegWell(p, [sw * 2, th]);
 	if (Scores_Seg("sb_vboard", p, [sw, th], "Scoreboard", rec_sb_tab != SB_T_PLAYERS))
 		Scores_ShowBoard();
 	if (Scores_Seg("sb_vplayers", p + [sw, 0], [sw, th], "Players", rec_sb_tab == SB_T_PLAYERS))
@@ -3857,7 +3857,7 @@ void(vector scr) Scores_Draw =
 		Scores_SpecHandOff();
 		return;
 	}
-	sui_roundbox([x0 + pad, ytabs], [segw * n, tabh], tabh * 0.5, SUI_THEME_WELL, 1);
+	UK_SegWell([x0 + pad, ytabs], [segw * n, tabh]);
 	// A source or a leg chosen is the board asked for again: a player's times
 	// (Patch 666) give the table back.
 	// The player chose; the follow leaves it. The mode carries over (Scores_ModeSet).

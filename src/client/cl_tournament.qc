@@ -438,31 +438,10 @@ float(vector pos, string text, vector colour, float right = FALSE) Tour_Pill =
 // style: 0 plain, 1 go, 2 danger. Acting buttons need a fresh snapshot.
 float(string id, vector pos, vector size, string label, float style, float enabled) Tour_Btn =
 {
-	local float hot, held;
-	local vector fill, edge, colour, tint;
 	if (id != "tour_close" && id != "tour_refresh" && id != "tour_maps_prev" && id != "tour_maps_next"
 		&& id != "tour_create_seats" && id != "tour_create_time" && id != "tour_create" && id != "tour_spec_next")
 		enabled = (enabled && tour_id != "" && cltime - tour_received <= 20);
-	if (enabled) sui_action_element(pos, size, id, sui_noop);
-	hot = (enabled && sui_is_hovered(id));
-	held = (enabled && sui_is_held(id));
-	if (style)
-	{
-		tint = (style == 2) ? SUI_THEME_BAD : SUI_THEME_GOOD;
-		fill = hot ? tint : (SUI_THEME_CHIP * 0.72 + tint * 0.24);
-		if (held) fill = tint * 0.8;
-		edge = tint; colour = hot ? SUI_THEME_WELL : tint;
-	}
-	else
-	{
-		fill = held ? SUI_THEME_PRESSED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP);
-		edge = hot ? SUI_THEME_ACCENT : SUI_THEME_EDGE;
-		colour = hot ? SUI_THEME_ACCENT : SUI_THEME_TEXT;
-	}
-	if (!enabled) { fill = SUI_THEME_CHIP; edge = SUI_THEME_EDGE; colour = SUI_THEME_MUTED; }
-	sui_style_box(pos, size, 7, fill, edge, enabled ? 1 : 0.7);
-	Tour_Place(pos + '8 0 0', size - '16 0 0', label, 16, colour, 1);
-	return enabled && sui_is_released(id);
+	return UK_ButtonEx(id, pos, size, label, 16, style, enabled, FALSE);    // P1900: the kit's action box
 };
 
 // The cached atlas cell, or the map's name as a title card.
