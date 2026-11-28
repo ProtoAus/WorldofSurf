@@ -2210,6 +2210,50 @@ def main():
         fh.write("aa010ba5 20261123_120100 surf_ace\n")
     check("...and recounts when a file grows", m.report_points("aa010ba5"), 3)
 
+    # ---- P1897: bug reports, where a lobby ledger line and reportd's credit agree on an id ----
+    print("\n--- P1897: bug reports --")
+    bpd = os.path.join(os.environ["SURFD_HOME"], "bugpoints")
+    cred = os.path.join(os.environ["SURFD_HOME"], "credits.txt")
+    m.BUGPOINTS_DIR, m.REPORT_CREDITS = bpd, cred
+    check("no lobby ledger directory: None (the answer omits the field)", m.bug_reports("aa010ba5"), None)
+    os.makedirs(bpd, exist_ok=True)
+    with open(os.path.join(bpd, "p27510.txt"), "w") as fh:
+        fh.write("aa010ba5 20261129_120000 11\naa010ba5 20261129_120100 12\n2da02252 20261129_120200 13\n"
+                 "2da02252 20261129_120300 99\nnot-a-mark 20261129_1 14\n")
+    check("no credits file yet: nothing agrees, zeros", [m.bug_reports("aa010ba5"), m.bug_reports("2da02252")], [0, 0])
+    with open(cred, "w") as fh:
+        fh.write("aa010ba5 1795900000 11\naa010ba5 1795900060 12\n2da02252 1795900120 13\n"
+                 "2da02252 1795900180 15\naa010ba5 1795900240 13\n")
+    check("an id counts only where both name the same account (99, 15 one-sided; 13 claimed twice, lobby says 2da02252)",
+          [m.bug_reports("aa010ba5"), m.bug_reports("2da02252"), m.bug_reports("ffffffff")], [2, 1, 0])
+    with open(os.path.join(bpd, "p27520.txt"), "w") as fh:
+        fh.write("2da02252 20261129_130000 15\n")
+    check("...and recounts when another lobby's file appears", m.bug_reports("2da02252"), 2)
+    with open(cred, "a") as fh:
+        fh.write("revoke 1795900300 12\n")
+    check("a revoke line takes its id back (the flood delete)", m.bug_reports("aa010ba5"), 1)
+    with open(os.path.join(bpd, "p27530.txt"), "w") as fh:
+        fh.write("".join("bbbbbbbb 20261129_10%02d00 %d\n" % (k, 100 + k) for k in range(12)))
+        fh.write("bbbbbbbb 20261130_100000 200\n")
+    with open(cred, "a") as fh:
+        fh.write("".join("bbbbbbbb 1795900000 %d\n" % rid for rid in list(range(100, 112)) + [200]))
+    check("at most BUG_DAY a UTC day by the lobby line's date: 12 on one day count 10, plus 1 the next",
+          m.bug_reports("bbbbbbbb"), m.BUG_DAY + 1)
+    os.chmod(cred, 0)
+    m._bp_cache["sig"] = None           # a first read (a chmod leaves mtime and size, which the cache keys on)
+    try:
+        if os.access(cred, os.R_OK):
+            check("(running as root: the unreadable-file case cannot be made here)", True, True)
+        else:
+            check("a credits file that cannot be read hides the field (None), not a count of 0",
+                  m.bug_reports("aa010ba5"), None)
+    finally:
+        os.chmod(cred, 0o600)
+    tp = body(g5("limit=1"))
+    check("the profile answer carries both: bug reports (none for this player) and tournaments (zeros: no finished match)",
+          (tp.get("bug_reports"), tp.get("tournaments")),
+          (0, {"played": 0, "wins": 0, "shared": 0, "best": 0, "rating": 0}))
+
     print("\n%d failed" % len(FAILED))
     for f in FAILED:
         print("  " + f)

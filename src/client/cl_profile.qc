@@ -77,6 +77,11 @@ float pf_inventory_known, pf_play_known, pf_play_seconds, pf_ownsanta, pf_santa;
 float pf_on_play_known, pf_on_play_seconds, pf_on_attempts;
 float  pf_src, pf_n, pf_maps, pf_last, pf_wr, pf_wrc, pf_top10, pf_av, pf_total, pf_t;
 var float pf_rpts = -1;       // P1737: report points (surfd's report_points); -1 an older surfd that sends none
+var float pf_bugs = -1;       // P1897: bug reports credited (surfd's bug_reports); -1 not sent
+var float pf_tplayed = -1;    // P1897: tournaments played (surfd's `tournaments`, else its stats board); -1 unknown
+float  pf_twins, pf_tshared, pf_tbest;
+float  pf_tq_req;             // ...the stats board, asked for a surfd whose profile has no `tournaments`
+string pf_tq_for;             // the handle it was asked for
 float  pf_bt_ours, pf_bt_mom, pf_bt_ksf;
 float  pf_ksfstate, pf_ksfskip; // 1 pending, 2 checked, 3 bounded/incomplete
 float  pf_momstate;             // P1448: Momentum's walk, the same values
@@ -546,6 +551,8 @@ void(string who) Profile_Show =
 	pf_ksfstate = 0;
 	pf_ksfskip = 0;
 	pf_momstate = 0;
+	pf_rpts = pf_bugs = pf_tplayed = -1;
+	pf_tq_req = 0;
 	pf_f_req = 0;
 	strunzone(pf_f_note); pf_f_note = "";
 	pf_scroll = '0 0 0';
@@ -774,6 +781,45 @@ void(int c, float k) Profile_CompRead =
 	}
 };
 
+// P1897: a surfd before P1897 sends no `tournaments`: its stats board (the menu's Leaderboard view, the top
+// 200 by rating) has the same figures, keyed on the account mark the handle begins with.
+void() Profile_TourAsk =
+{
+	if (pf_tq_req || !Profile_OnlineTerms() || strlen(pf_handle) != 12)
+		return;
+	if (pf_tq_for != "") strunzone(pf_tq_for);
+	pf_tq_for = strzone(pf_handle);
+	pf_tq_req = Profile_Get(sprintf("%s/api/tournament-lobbies?stats=1&limit=200", cvar_string("lobby_dir")));
+};
+
+void(string bdy) Profile_TourParse =
+{
+	local int root, rows, row;
+	local float i, n;
+
+	if (strcmp(pf_tq_for, pf_handle))
+		return;                         // another player is on show now
+	root = json_parse(bdy);
+	if (!root)
+		return;
+	rows = json_find_object_child(json_find_object_child(root, "stats"), "rows");
+	n = json_get_length(rows);
+	// Not listed in a full page may be past it: unknown, not none.
+	if (rows && n < 200)
+		pf_tplayed = pf_twins = pf_tshared = pf_tbest = 0;
+	for (i = 0; i < min(200, n); i = i + 1)
+	{
+		row = json_get_child_at_index(rows, i);
+		if (strcmp(json_get_string(json_find_object_child(row, "who")), substring(pf_tq_for, 0, 8)))
+			continue;
+		pf_tplayed = json_get_float(json_find_object_child(row, "played"));
+		pf_twins   = json_get_float(json_find_object_child(row, "wins"));
+		pf_tshared = json_get_float(json_find_object_child(row, "shared"));
+		pf_tbest   = json_get_float(json_find_object_child(row, "best"));
+	}
+	json_free(root);
+};
+
 void(string bdy) Profile_Parse =
 {
 	local int root, c, items, row;
@@ -802,6 +848,14 @@ void(string bdy) Profile_Parse =
 	pf_wrc    = json_get_float(json_find_object_child(root, "wrc"));
 	pf_top10  = json_get_float(json_find_object_child(root, "top10"));
 	pf_rpts   = json_find_object_child(root, "report_points") ? json_get_float(json_find_object_child(root, "report_points")) : -1;
+	pf_bugs   = json_find_object_child(root, "bug_reports") ? json_get_float(json_find_object_child(root, "bug_reports")) : -1;
+	c = json_find_object_child(root, "tournaments");
+	pf_tplayed = c ? json_get_float(json_find_object_child(c, "played")) : -1;
+	pf_twins   = json_get_float(json_find_object_child(c, "wins"));
+	pf_tshared = json_get_float(json_find_object_child(c, "shared"));
+	pf_tbest   = json_get_float(json_find_object_child(c, "best"));
+	if (!c)
+		Profile_TourAsk();
 	c = json_find_object_child(root, "wos");
 	pf_wos_has   = (c != 0);
 	pf_wos_n     = json_get_float(json_find_object_child(c, "n"));
@@ -1107,6 +1161,14 @@ void(string bdy) Profile_ParseHits =
 // URI_Get_Callback's (cl_online.qc).  -> the reply was one of this file's.
 float(float reqid, float code, string bdy) Profile_Reply =
 {
+	if (pf_tq_req)
+	if (reqid == pf_tq_req)
+	{
+		pf_tq_req = 0;
+		if (!code)
+			Profile_TourParse(bdy);
+		return TRUE;
+	}
 	if (pf_f_req)
 	if (reqid == pf_f_req)
 	{
@@ -1884,6 +1946,18 @@ float(vector p, vector sz, float tsz, float hint) Profile_DrawOn =
   The site's page in its order: figures, maps finished by difficulty, results
   best first.
 */
+// P1897: a figure, or "--" while its source is unknown (`known` < 0).
+string(float v, float known) Profile_Count = { return (known < 0) ? "--" : ftos(v); };
+
+// P1897: Profile_Tile with its kind's icon in the corner, in the figure's colour.
+void(vector p, vector sz, float icon, string big, string note, string small, float tsz, float hint, vector col) Profile_IconTile =
+{
+	local float px;
+	Profile_Tile(p, sz, big, note, small, tsz, hint, strcmp(big, "--") ? col : SUI_THEME_MUTED);
+	px = ceil(tsz * 1.1);
+	UK_Icon(icon, [p_x + sz_x - hint - px, p_y + ceil(hint * 0.7)], px, col, (!strcmp(big, "--") || !strcmp(big, "0")) ? 0.45 : 1);
+};
+
 void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 {
 	local float i, x, y, w, tw, th, n, cols, rowh, lh, c0, c1, c2, c3, bw, at, r, retry;
@@ -1926,7 +2000,7 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 	p_y = p_y + ceil(hint * 1.8);
 	sz_y = sz_y - ceil(hint * 1.8);
 	// ---- the figures
-	n = 4 + (pf_c_has ? 1 : 0) + (pf_rpts >= 0 ? 1 : 0);
+	n = 4 + (pf_c_has ? 1 : 0);
 	th = ceil(ttl + hint * 3.2);
 	tw = floor((sz_x - (n - 1) * hint) / n);
 	x = p_x;
@@ -1981,13 +2055,29 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 		else
 			Profile_Tile([x, y], [tw, th], s, "", "maps finished", ttl, hint, SUI_THEME_GOOD);
 	}
-	if (pf_rpts >= 0)               // P1737: prederror reports sent (one point each)
-	{
-		x = x + tw + hint;
-		Profile_Tile([x, y], [tw, th], ftos(pf_rpts), "", (pf_rpts == 1) ? "report point" : "report points", ttl, hint,
-		             SUI_THEME_TEXT);
-	}
 	y = y + th + hint;
+
+	// ---- P1897: what they gave the game: tournaments, their wins, bug and prederror reports
+	if (pf_tplayed >= 0 || pf_bugs >= 0 || pf_rpts >= 0)
+	{
+		tw = floor((sz_x - 3 * hint) / 4);
+		x = p_x;
+		Profile_IconTile([x, y], [tw, th], UK_ICON_TROPHY, Profile_Count(pf_twins, pf_tplayed),
+		                 (pf_tshared > 0) ? sprintf("+%g shared", pf_tshared) : "",
+		                 (pf_twins == 1) ? "tournament win" : "tournament wins", ttl, hint,
+		                 (pf_tplayed >= 0 && pf_twins > 0) ? SUI_THEME_WARN : SUI_THEME_TEXT);
+		x = x + tw + hint;
+		Profile_IconTile([x, y], [tw, th], UK_ICON_FLAG, Profile_Count(pf_tplayed, pf_tplayed),
+		                 (pf_tbest > 0) ? sprintf("best #%g", pf_tbest) : "",
+		                 (pf_tplayed == 1) ? "tournament played" : "tournaments played", ttl, hint, SUI_THEME_ACCENT2);
+		x = x + tw + hint;
+		Profile_IconTile([x, y], [tw, th], UK_ICON_BUG, Profile_Count(pf_bugs, pf_bugs), "",
+		                 (pf_bugs == 1) ? "bug report" : "bug reports", ttl, hint, SUI_THEME_GOOD);
+		x = x + tw + hint;
+		Profile_IconTile([x, y], [tw, th], UK_ICON_SIGNAL, Profile_Count(pf_rpts, pf_rpts), "",
+		                 (pf_rpts == 1) ? "prederror report" : "prederror reports", ttl, hint, SUI_THEME_INFO);
+		y = y + th + hint;
+	}
 
 	{
 		// P1448: the line is there for everyone now, with its Fetch chip at the right.

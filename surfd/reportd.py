@@ -55,6 +55,12 @@ PREDERR_STEM = re.compile(r"[0-9A-Za-z_.-]{1,160}")
 ENV_RECHECK = 1                   # seconds between stats of SURFD_ENV
 META_DEPTH = 3
 CATEGORIES = ("perf", "render", "bug", "map", "feature", "other")
+# P1897: "<8-hex account mark> <unix> <id>" in the state dir, one line per stored report whose meta names a mark.
+# The mark is the client's claim; surfd's bug_reports counts an id only where a lobby's own ledger line agrees.
+# "revoke <unix> <id>" takes one back: written for the reports a source delete (the flood tool) removes. A report
+# deleted on its own (triage) keeps its credit.
+CREDITS = "credits.txt"
+MARK = re.compile(r"[0-9a-f]{8}")
 COPIED = ("player", "map", "server", "build")   # meta keys copied to sortable columns
 COPIED_MAX = 128
 
@@ -391,6 +397,28 @@ def over_limit(conn, tag, now):
     return None
 
 
+def credit_lines(state, lines):
+    """Append whole lines to credits.txt (0600). -> False when they could not be written."""
+    try:
+        fd = os.open(os.path.join(state, CREDITS), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="ascii") as out:
+            out.write("".join(l + "\n" for l in lines))
+        return True
+    except OSError as exc:
+        log.error("credits.txt not written (%s)", type(exc).__name__)
+        return False
+
+
+def credit(state, meta, rid, now):
+    """P1897: this report's credit line when its meta names an account mark. Never fails the report."""
+    try:
+        mark = json.loads(meta).get("ahash")
+    except (ValueError, AttributeError):
+        return
+    if isinstance(mark, str) and MARK.fullmatch(mark):
+        credit_lines(state, ["%s %d %d" % (mark, int(now), rid)])
+
+
 def store(conn, directory, tag, now, fields):
     """(id, None) once committed, or (None, (status, message)). The limits are
     checked again under the write lock; only then is the JPEG written, to a
@@ -543,7 +571,7 @@ def parse_ids(text):
 
 def delete(conn, directory, where, args):
     """Rows matching `where` go in one transaction with the totals; their files
-    after the commit (a missing one is fine)."""
+    after the commit (a missing one is fine). -> the ids deleted."""
     try:
         conn.execute("BEGIN IMMEDIATE")
         found = conn.execute("SELECT id, shot <> '', shot_bytes FROM reports WHERE " + where,
@@ -565,7 +593,7 @@ def delete(conn, directory, where, args):
             pass
         except OSError as exc:
             log.error("report %d: screenshot not removed (%s)", rid, type(exc).__name__)
-    return len(found)
+    return [r[0] for r in found]
 
 
 # ---- the app ---------------------------------------------------------------
@@ -755,6 +783,7 @@ def create_app(state=None, env_file=None, clock=time.time, environ=None):
             return fail(500, "storage error")
         if refused:
             return fail(*refused)
+        credit(state, fields["meta"], rid, now)
         log.info("report %d stored (source %s, %s, %d text chars, %d byte shot)", rid, tag,
                  fields["category"] or "-", len(fields["body"]), len(fields["shot"]))
         return jsonify({"ok": True, "id": rid})
@@ -797,17 +826,20 @@ def create_app(state=None, env_file=None, clock=time.time, environ=None):
         wrapper.__name__ = fn.__name__
         return wrapper
 
-    def removed(where, args, what, newer=None):
-        """Delete; `newer` (where, args) counts what a source delete left alone."""
+    def removed(where, args, what, newer=None, revoke=False):
+        """Delete; `newer` (where, args) counts what a source delete left alone; `revoke` takes their credits back."""
         try:
             with closing(connect()) as conn:
-                gone = delete(conn, shots, where, args)
+                ids = delete(conn, shots, where, args)
+                gone = len(ids)
                 kept = conn.execute("SELECT COUNT(*) FROM reports WHERE " + newer[0],
                                     newer[1]).fetchone()[0] if newer else 0
         except sqlite3.Error as exc:
             log.error("delete failed: %s", exc)
             return fail(500, "storage error")
         log.info("deleted %d report(s) (%s)", gone, what)
+        if revoke and ids:
+            credit_lines(state, ["revoke %d %d" % (int(clock()), rid) for rid in ids])
         message = "deleted %d" % gone
         if kept:
             message += " (%d newer from this source kept)" % kept
@@ -887,7 +919,7 @@ def create_app(state=None, env_file=None, clock=time.time, environ=None):
         if upto is None:
             return fail(400, "upto must be the highest report number the page loaded")
         return removed("source = ? AND id <= ?", (tag, upto), "source %s to #%d" % (tag, upto),
-                       newer=("source = ? AND id > ?", (tag, upto)))
+                       newer=("source = ? AND id > ?", (tag, upto)), revoke=True)
 
     @app.after_request
     def harden(resp):

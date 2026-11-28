@@ -124,6 +124,34 @@ def turn_clock(m, now):
     return m
 
 
+_STATS = {}  # database file -> its standings view: one in production, one a test app
+
+
+def standings(db, now):
+    """{matches, rows, by}: tournament_rules.standings over every finished match (rowid = creation order), `by` keyed on
+    the account mark. A replay of every state at most every STATS_TTL per worker: a change-detecting key missed
+    same-length updates (review), and this bounds the cost. The stats view and the profile answer (P1897) share it."""
+    view = _STATS.setdefault(db.execute('PRAGMA database_list').fetchone()[2], dict(at=None, rows=[], by={}, matches=0))
+    if view['at'] is None or not 0 <= now - view['at'] < STATS_TTL:
+        banned = {accounts.who_of(r[0]) for r in db.execute('SELECT steamid FROM accounts WHERE banned_at>0')}
+        states = []
+        for (raw,) in db.execute('SELECT state FROM tournament_matches ORDER BY rowid'):
+            try:
+                states.append(json.loads(raw))
+            except ValueError:
+                continue
+        rows = rules.standings(states, banned)
+        view.update(at=now, rows=rows, by={r['who']: r for r in rows},
+                    matches=sum(1 for m in states if isinstance(m, dict) and m.get('phase') == 'finished' and m.get('_started')))
+    return view
+
+
+def profile_tournaments(db, mark, now):
+    """P1897: one account's tournament figures for the profile answer; zeros for one that never finished a started match."""
+    row = standings(db, now)['by'].get(mark) or {}
+    return {k: int(row.get(k, 0)) for k in ('played', 'wins', 'shared', 'best', 'rating')}
+
+
 def register(app, d):
     try:
         tools = d.setting('SURFD_TOOLS') or str(Path(d.setting('SURFD_GAME') or '/srv/nvme/ftesurf-server/game') / 'tools')
@@ -231,23 +259,9 @@ def register(app, d):
                     launch = dict(id=m['id'], epoch=m['epoch'], addr=m['addr'], map=m['schedule'][0], ready=ready)
         return dict(ok=1, status=status, me=accounts.who_of(sid), party=snapshot(db, m, now) if m else None, launch=launch)
 
-    stats_cache = dict(at=None, rows=[], matches=0)
-
     def stats_view(db, limit):
-        # Finished matches stay in tournament_matches (rowid = creation order). A replay of every state, at most every
-        # STATS_TTL per worker: a change-detecting key missed same-length updates (review), and this bounds the cost.
-        now = d.clock()
-        if stats_cache['at'] is None or not 0 <= now - stats_cache['at'] < STATS_TTL:
-            banned = {accounts.who_of(r[0]) for r in db.execute('SELECT steamid FROM accounts WHERE banned_at>0')}
-            states = []
-            for (raw,) in db.execute('SELECT state FROM tournament_matches ORDER BY rowid'):
-                try:
-                    states.append(json.loads(raw))
-                except ValueError:
-                    continue
-            stats_cache.update(at=now, rows=rules.standings(states, banned),
-                               matches=sum(1 for m in states if isinstance(m, dict) and m.get('phase') == 'finished' and m.get('_started')))
-        return dict(matches=stats_cache['matches'], rows=stats_cache['rows'][:limit])
+        view = standings(db, d.clock())
+        return dict(matches=view['matches'], rows=view['rows'][:limit])
 
     @app.get('/api/tournament-lobbies', endpoint='party_browse')
     def browse():

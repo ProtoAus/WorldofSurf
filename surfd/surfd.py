@@ -156,6 +156,81 @@ def report_points(mark):
         return _rp_cache["counts"].get(mark, 0)
 
 
+# P1897: bug reports (F3, reportd). A report counts for an account only where two independent lines agree on
+# its id: the lobby's data/bugpoints/p<port>.txt ("<mark> <utc> <id>", written from the lobby's own *ahash when
+# the client names the id reportd gave it; sv_prederr.qc CSEv_rp_bug_f) and reportd's credits.txt ("<mark>
+# <unix> <id>" from the stored report's meta, less "revoke <unix> <id>" lines). Neither the client's claim nor the
+# lobby's word alone makes a count. At most BUG_DAY count an account a UTC day (the lobby line's date), so a
+# player posting reports of their own cannot farm one (P1737 caps prederror points at 20).
+BUGPOINTS_DIR = os.environ.get(
+    "SURFD_BUGPOINTS", "/srv/nvme/ftesurf-server/game/ftesurf/data/bugpoints")
+REPORT_CREDITS = os.environ.get(
+    "SURFD_REPORT_CREDITS", "/srv/nvme/ftesurf-ops/reportd-state/credits.txt")
+BUG_DAY = 10
+_bp_lock = threading.Lock()
+_bp_cache = {"sig": None, "counts": {}}
+_HEX8 = re.compile(r"[0-9a-f]{8}")
+_RID = re.compile(r"[0-9]{1,12}")
+
+
+def _report_credits(path):
+    """{(mark, id)} reportd credits, less its revokes; an absent file is none yet (OSError otherwise)."""
+    have, gone = set(), set()
+    try:
+        fh = open(path, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return have
+    with fh:
+        for line in fh:
+            part = line.split()
+            if len(part) < 3 or not _RID.fullmatch(part[2]):
+                continue
+            if part[0] == "revoke":
+                gone.add(int(part[2]))
+            elif _HEX8.fullmatch(part[0]):
+                have.add((part[0], int(part[2])))
+    return {k for k in have if k[1] not in gone}
+
+
+def bug_reports(mark):
+    """Reports both ledgers credit to `mark`, BUG_DAY a day at most; None when a ledger file cannot be read (the
+    answer then omits the field rather than show a short count). A missing credits file is none yet."""
+    try:
+        names = sorted(n for n in os.listdir(BUGPOINTS_DIR) if n.endswith(".txt"))
+        lobby = [os.path.join(BUGPOINTS_DIR, n) for n in names]
+        sig = [(p, st.st_mtime_ns, st.st_size) for p in lobby for st in [os.stat(p)]]
+        try:
+            st = os.stat(REPORT_CREDITS)
+            sig.append((REPORT_CREDITS, st.st_mtime_ns, st.st_size))
+        except FileNotFoundError:
+            pass
+    except OSError:
+        return None
+    with _bp_lock:
+        if tuple(sig) != _bp_cache["sig"]:
+            try:
+                credited = _report_credits(REPORT_CREDITS)
+                seen, per_day = set(), {}
+                for path in lobby:          # only credited pairs are kept: a lobby file cannot grow memory
+                    with open(path, encoding="utf-8", errors="replace") as fh:
+                        for line in fh:
+                            part = line.split()
+                            if len(part) < 3 or not _HEX8.fullmatch(part[0]) or not _RID.fullmatch(part[2]):
+                                continue
+                            key = (part[0], int(part[2]))
+                            if key in credited and key not in seen:
+                                seen.add(key)
+                                day = (part[0], part[1][:8])
+                                per_day[day] = per_day.get(day, 0) + 1
+            except OSError:
+                return None
+            counts = {}
+            for (who, _day), n in per_day.items():
+                counts[who] = counts.get(who, 0) + min(n, BUG_DAY)
+            _bp_cache["sig"], _bp_cache["counts"] = tuple(sig), counts
+        return _bp_cache["counts"].get(mark, 0)
+
+
 # Schema 6.  The lobbies' data/evidence/<map>/<runid>.rec (SV_RecKeepEvidence),
 # read-only here and swept by them after run_evidence_days; KEEP_DIR holds
 # surfd's hard links to the ones that back a stage row, <KEEP_DIR>/<map_dir>/<leaf>.
@@ -8837,11 +8912,19 @@ def game_player(raw, now):
              "when": r["submitted"], "r": rk, "of": of}
             for r, rk, of in picked[offset:offset + limit]]
     rpts = report_points(handle[:8])    # P1737
+    bugs = bug_reports(handle[:8])      # P1897
+    try:
+        tours = party_lobbies.profile_tournaments(db, handle[:8], time.time())
+    except Exception as exc:            # the stats replay must not 500 the profile: it only hides the tiles
+        log.warning("profile tournaments: %s", exc)
+        tours = None
     return Response(game_json(
         {"v": 1, "t": now, "who": handle, "name": me["name"], "src": me["src"],
          "n": me["n"], "maps": me["maps"], "last": me["last"],
          "wr": wr, "wrc": wrc, "top10": top10,
          **({} if rpts is None else {"report_points": rpts}),
+         **({} if bugs is None else {"bug_reports": bugs}),
+         **({} if tours is None else {"tournaments": tours}),
          "by_tier": {"ranked": me["ranked"], "momentum": me["mom"], "ksf": me["ksf"]},
          "av": 1 if player in have else 0, "completion": comp,
          "completion_wos": _completion_wos(ranked, main_maps), "wos": _wos_figures(ranked),

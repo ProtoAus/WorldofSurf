@@ -512,6 +512,86 @@ void() CSEv_pe_pts_ =
 	stuffcmd(self, sprintf("prederr_points %g\n", SV_PePoints(SV_PeSafe(infokey(self, "*ahash"), 64))));
 };
 
+/*
+  P1897 (Lex 29 Nov: show how many bug reports someone has made): reportd answers a stored F3 report with its id
+  and the client names it here; the lobby writes its own account mark for it to data/bugpoints/p<port>.txt
+  ("<account> <utc> <id>", per lobby for the reason above). surfd counts an id only where reportd's credits.txt
+  names the same account for it (surfd.py bug_reports, RP_BUG_DAY a day there too), so an id that was no report, or
+  another's, counts nothing. RP_BUG_DAY lines an account a UTC day bound this lobby's file; the day's counts are
+  read back from it, so a reconnect does not reset them. `report credited <id> <1|0>` tells the client.
+*/
+#define RP_BUG_DAY     10
+.float rp_bugt;
+hashtable rp_bug_day;
+float rp_bug_ok;
+string rp_bug_today;
+
+string() SV_RpBugFile = { return sprintf("data/bugpoints/p%s.txt", SV_PeSafe(cvar_string("sv_port"), 8)); };
+
+void() SV_RpBugLoad =
+{
+	local float fh;
+	local string l, d;
+	d = strftime(FALSE, "%Y%m%d");
+	if (rp_bug_ok)
+	if (!strcmp(d, rp_bug_today))
+		return;
+	if (rp_bug_ok)
+		hash_destroytab(rp_bug_day);
+	rp_bug_day = hash_createtab(64, EV_FLOAT);
+	rp_bug_ok = TRUE;
+	if (rp_bug_today != "")
+		strunzone(rp_bug_today);
+	rp_bug_today = strzone(d);
+	fh = fopen(SV_RpBugFile(), FS_FILE_READSTREAM);
+	if (fh < 0)
+		return;
+	while ((l = fgets(fh)))
+	{
+		if (tokenize(l) < 3)
+			continue;
+		if (substring(argv(1), 0, 8) != rp_bug_today)
+			continue;
+		hash_add(rp_bug_day, argv(0), hash_get(rp_bug_day, argv(0), 0, EV_FLOAT) + 1, HASH_REPLACE | EV_FLOAT);
+	}
+	fclose(fh);
+};
+
+void(float id) CSEv_rp_bug_f =
+{
+	local string acct;
+	local float fh, c;
+	if (self.classname != "player" || clienttype(self) != CLIENTTYPE_REAL)
+		return;
+	if (id < 1 || id > 16777216 || id != floor(id))
+		return;
+	if (self.rp_bugt)                   // unset at a connect: a reply landing in a map's first seconds still counts
+	if (time < self.rp_bugt + 5 && time >= self.rp_bugt)
+	{
+		stuffcmd(self, sprintf("report credited %.0f 0\n", id));
+		return;
+	}
+	self.rp_bugt = time;
+	acct = SV_PeSafe(infokey(self, "*ahash"), 64);
+	if (strlen(acct) != FS_WHO_IDLEN)
+		return;
+	SV_RpBugLoad();
+	c = hash_get(rp_bug_day, acct, 0, EV_FLOAT);
+	fh = -1;
+	if (c < RP_BUG_DAY)
+		fh = fopen(SV_RpBugFile(), FILE_APPEND);
+	if (fh < 0)
+	{
+		stuffcmd(self, sprintf("report credited %.0f 0\n", id));
+		return;
+	}
+	fputs(fh, sprintf("%s %s %.0f\n", acct, strftime(FALSE, "%Y%m%d_%H%M%S"), id));
+	fclose(fh);
+	hash_add(rp_bug_day, acct, c + 1, HASH_REPLACE | EV_FLOAT);
+	stuffcmd(self, sprintf("report credited %.0f 1\n", id));
+	print(sprintf("report: %s named bug report %.0f\n", self.netname, id));
+};
+
 void(float idx, string s) CSEv_pe_fs =
 {
 	if (self.classname != "player" || clienttype(self) != CLIENTTYPE_REAL)

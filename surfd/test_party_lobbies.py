@@ -32,6 +32,7 @@ class PartyAPI(unittest.TestCase):
 
     def setUp(self):
         fixture.API.setUp(self)
+        P._STATS.clear()                # P1897: the standings cache outlives a reload and keys on the shared test.db
         for table in ('tournament_parties', 'tournament_party_members', 'tournament_party_requests', 'tournament_party_proofs', 'lobby_handoffs'):
             self.db.execute('DELETE FROM '+table)
         self.seeds = [bytes([i+1])*32 for i in range(3)]

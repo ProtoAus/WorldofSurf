@@ -190,6 +190,20 @@ class Submit(Base):
         self.assertEqual((player, mapname, build, shot), ("xy", "5", "", ""))
         self.assertEqual(self.files(), ["1.jpg"])
 
+    def test_credit_line_only_for_a_stored_report_naming_a_mark(self):
+        # P1897: surfd's bug_reports intersects these lines with the lobbies' own ledger.
+        credits = os.path.join(self.state, "credits.txt")
+        meta = dict(doc()["meta"], ahash="2da02252")
+        self.assertEqual(self.post(doc(meta=meta)).get_json(), {"ok": True, "id": 1})
+        self.assertEqual(self.post(doc(meta=dict(meta, ahash="NOT-HEX!"))).get_json()["id"], 2)
+        self.assertEqual(self.post(doc()).get_json()["id"], 3)                    # no mark at all
+        with open(credits) as fh:
+            self.assertEqual(fh.read(), "2da02252 %d 1\n" % int(self.clock.now))
+        self.assertEqual(self.post(doc(subject=""), ip="198.51.102.1").status_code, 400)   # refused: no line
+        with open(credits) as fh:
+            self.assertEqual(len(fh.read().splitlines()), 1)
+        self.assertEqual(oct(os.stat(credits).st_mode & 0o777), "0o600")
+
     def test_bidi_and_zero_width_are_stripped(self):
         hidden = "\u061c\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
         r = self.post(doc(subject="evil" + hidden + "name", body="a" + hidden + "b",
@@ -520,6 +534,8 @@ class Admin(Base):
             self.assertEqual(self.form(path, {"ids": bad, "csrf": self.csrf}).status_code, 400, bad)
         # 4 was the highest id: AUTOINCREMENT does not hand it out again.
         self.assertEqual(self.post(ip="203.0.40.1").get_json()["id"], 5)
+        credits = os.path.join(self.state, "credits.txt")
+        self.assertFalse(os.path.exists(credits) and "revoke" in open(credits).read())   # P1897: triage keeps credit
 
     def test_delete_every_report_from_one_source_up_to_what_was_loaded(self):
         self.seed()
@@ -541,6 +557,10 @@ class Admin(Base):
         self.assertEqual(self.sql("SELECT rows, shot_bytes FROM report_totals"), [(3, len(JPEG))])
         r = self.form(path, dict(form, upto="5"))
         self.assertEqual(r.get_json(), {"ok": True, "message": "deleted 1"})
+        # P1897: the flood tool revokes the credit of each report it removed (surfd's bug_reports honours it).
+        with open(os.path.join(self.state, "credits.txt")) as fh:
+            revoked = sorted(int(l.split()[2]) for l in fh if l.startswith("revoke "))
+        self.assertEqual(revoked, [1, 3, 5])
 
     def test_page_nav_and_csp(self):
         self.seed()

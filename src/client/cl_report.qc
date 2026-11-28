@@ -363,6 +363,31 @@ void() Report_Send =
 	print(sprintf("^5report^7: sent %g bytes to %s\n", strlen(env), cvar_string("cl_report_url")));
 };
 
+// P1897: name the stored report's id to an account lobby (sv_prederr.qc CSEv_rp_bug_f), which credits it on the
+// profile once reportd's own line agrees. Nothing on a server that keeps no account (no *ahash).
+void(string body) Report_Credit =
+{
+	local int root;
+	local float id;
+	if (getplayerkeyvalue(player_localnum, "*ahash") == "")
+		return;
+	root = json_parse(body);
+	if (!root)
+		return;
+	id = json_get_float(json_find_object_child(root, "id"));
+	json_free(root);
+	if (id >= 1)
+		sendevent("rp_bug", "f", id);   // the lobby answers `report credited` (Report_Credited)
+};
+
+// `report credited <id> <1|0>` from the lobby: whether the report now counts on the profile.
+void() Report_Credited =
+{
+	if (rpo_state != RP_SENT)
+		return;
+	Rp_Status(stof(argv(3)) ? "sent -- thank you! It counts on your profile." : "sent -- thank you!", FALSE);
+};
+
 // URI_Get_Callback (cl_online.qc). TRUE when the reply is this panel's.
 float(float reqid, float code, string body) Report_Reply =
 {
@@ -379,6 +404,7 @@ float(float reqid, float code, string body) Report_Reply =
 	{
 		rpo_state = RP_SENT;
 		Rp_Status("sent -- thank you!", FALSE);
+		Report_Credit(body);
 		Rp_SetSubj("");
 		Rp_SetBody("");
 		rpo_cat = 0;
@@ -959,6 +985,11 @@ float() Report_Console =
 	if (argv(0) != "report")
 		return FALSE;
 	a = argv(1);
+	if (a == "credited")
+	{
+		Report_Credited();
+		return TRUE;
+	}
 	if (a == "")
 	{
 		if (rpo_open) Report_Close();

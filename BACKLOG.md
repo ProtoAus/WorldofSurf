@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## P1897 bug-report credit limits (29 Nov, worldofsurf-4f)
+- cl_report.qc Report_Credit names the stored id once; it is lost if the CSQC VM restarts (map change, disconnect)
+  before reportd answers or the lobby replies, and an older lobby ignores the event. Falsify: send an F3 report and
+  change map before the reply; `report credited` never arrives and the count stays. Fix: keep unanswered ids and
+  re-send them on the next connect.
+- surfd bug_reports re-reads every lobby ledger under _bp_lock on any change; bounded by RP_BUG_DAY a lobby a day.
+  Per-day files (or a streamed index) if the ledgers ever grow large.
+
 ## ahop_coast movement reports (27 Nov)
 - Release of forward on a downhill displacement: the current mover stopped normally in `pm_stepsim chain`
   from `8379.3 -6097.4 13968.2`, yaw 101, at 100 and 66.667 Hz under the map's bhop rules.

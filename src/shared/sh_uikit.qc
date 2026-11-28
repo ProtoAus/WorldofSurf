@@ -345,6 +345,67 @@ void(vector pos, float px, float drawn, string name) UK_Face =
 	         [px * 0.5, px * 0.5], s, SUI_THEME_DIM, 1, 0);
 };
 
+// ---- icons -------------------------------------------------------------------
+// Flat vector icons in a px box, drawn from fills and one polygon (no art files).
+#define UK_ICON_TROPHY  1
+#define UK_ICON_FLAG    2
+#define UK_ICON_BUG     3
+#define UK_ICON_SIGNAL  4
+
+void(vector at, float px, vector a, vector b, vector c, vector col, float alpha) UK_Tri =
+{
+	a = at + a * px; b = at + b * px; c = at + c * px;
+	sui_transform_point(a); sui_transform_point(b); sui_transform_point(c);
+	R_BeginPolygon("", 1024, TRUE);         // DRAWFLAG_TWOSIDED; MENU has no named constant
+	R_PolygonVertex(a, '0 0 0', col, alpha);
+	R_PolygonVertex(b, '0 0 0', col, alpha);
+	R_PolygonVertex(c, '0 0 0', col, alpha);
+	R_EndPolygon();
+};
+
+// A box in icon units (0..1 of px), rounded by `r` units.
+void(vector at, float px, vector p0, vector p1, float r, vector col, float alpha) UK_IconBox =
+{
+	UK_Fill(at + p0 * px, (p1 - p0) * px, r * px, col, alpha);
+};
+
+void(float kind, vector at, float px, vector col, float alpha) UK_Icon =
+{
+	local float i;
+	if (kind == UK_ICON_TROPHY)
+	{
+		UK_IconBox(at, px, '0.22 0.08 0', '0.78 0.42 0', 0.16, col, alpha);       // the cup
+		UK_Tri(at, px, '0.22 0.38 0', '0.78 0.38 0', '0.5 0.6 0', col, alpha);
+		UK_IconBox(at, px, '0.06 0.12 0', '0.24 0.18 0', 0.03, col, alpha);       // handles
+		UK_IconBox(at, px, '0.06 0.12 0', '0.12 0.34 0', 0.03, col, alpha);
+		UK_IconBox(at, px, '0.76 0.12 0', '0.94 0.18 0', 0.03, col, alpha);
+		UK_IconBox(at, px, '0.88 0.12 0', '0.94 0.34 0', 0.03, col, alpha);
+		UK_IconBox(at, px, '0.44 0.56 0', '0.56 0.76 0', 0, col, alpha);          // stem
+		UK_IconBox(at, px, '0.28 0.76 0', '0.72 0.9 0', 0.04, col, alpha);        // base
+	}
+	else if (kind == UK_ICON_FLAG)
+	{
+		UK_IconBox(at, px, '0.18 0.06 0', '0.27 0.94 0', 0.04, col, alpha);       // the pole
+		UK_Tri(at, px, '0.27 0.08 0', '0.86 0.28 0', '0.27 0.5 0', col, alpha);
+	}
+	else if (kind == UK_ICON_BUG)
+	{
+		for (i = 0; i < 3; i = i + 1)                                             // legs
+		{
+			UK_IconBox(at, px, [0.12, 0.42 + i * 0.16], [0.88, 0.48 + i * 0.16], 0.03, col, alpha * 0.85);
+		}
+		UK_IconBox(at, px, '0.28 0.3 0', '0.72 0.92 0', 0.22, col, alpha);        // body
+		UK_IconBox(at, px, '0.36 0.08 0', '0.64 0.34 0', 0.14, col, alpha);       // head
+		UK_IconBox(at, px, '0.485 0.36 0', '0.515 0.9 0', 0, SUI_THEME_WELL, alpha * 0.8);
+	}
+	else if (kind == UK_ICON_SIGNAL)
+	{
+		for (i = 0; i < 4; i = i + 1)                                             // rising bars
+			UK_IconBox(at, px, [0.08 + i * 0.23, 0.9 - (0.25 + i * 0.21)], [0.25 + i * 0.23, 0.9], 0.04, col,
+			           alpha * (0.55 + i * 0.15));
+	}
+};
+
 // ---- blocks ------------------------------------------------------------------
 
 // A figure: a big number, a note beside it, a small label under it.
