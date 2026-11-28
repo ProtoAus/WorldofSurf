@@ -16,9 +16,14 @@
   both builds). Another player's pass made WHILE you are between that re-arm and the gate still changes your
   world. Closing it needs per-player copies (P1744's booster worlds) for func_brush and teleport switches;
   falsifier: two clients, B crosses gigaheish's side trigger after A leaves the arrival, A reads `nocheat`.
-- A delayed output to !activator that is still pending at `!r` lands after SV_MapStateReset (bhop_badges_mini's
-  OnLand renames run 0.09-0.1 s). Response contexts (AddContext) are cleared only at respawn, as before.
-- A finished stage run's handover arm keeps what the previous stage gave (as a full run's splits do).
+- Measured limit of the census (census1874/tools/lasting.py; lists in census1874/data/all-lists.json, private):
+  50 timed library maps where a Disable/Enable/Kill a player's own earlier attempt fired is not re-armed before
+  the gate and the bank does not price it ("strong"); 143 weaker ("plausible"). Rotation (93 maps): one strong,
+  bhop_bowling (bowling minigame: pin Kills and teleport Enables on shared timers), not examined in game; 8
+  plausible, of which gigaheish and ahop_coast were run (above). P1874 resets per-player state only.
+- A stage restart (`!r`/`!s N` on the stage a run is on) keeps the run's names and spent trigger_onces, as it
+  keeps its clock. A finished stage run's handover arm keeps what the previous stage gave. A walk-in arm keeps
+  response contexts (the momentum_tools bhop port sets them in the air); warps and loads into a start clear them.
 
 ## ahop_coast movement reports (27 Nov)
 - Release of forward on a downhill displacement: the current mover stopped normally in `pm_stepsim chain`

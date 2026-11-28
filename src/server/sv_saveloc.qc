@@ -5537,7 +5537,10 @@ void(entity e, float n) SV_SaveLocLoad =
 	if (SL_RowSpeed(r) < SL_ARM_SPEED)
 	if (sl_mapsame)
 	if (SL_RowGrounded(e, r))
+	{
 		e.run_t_azone = -1;
+		SV_MapStateReset(e, TRUE, "a load into a start");     // P1874: that arm admits a clean attempt
+	}
 
 	/*
 	  Patch 428 r3: A DEMOTED SAVE ARMS NOTHING.  It restores an idle timer with

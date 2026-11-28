@@ -50,7 +50,8 @@
 - Names above players now match the base colour of their avatar, even if the cross is a different colour.
 
 ### P1874 A restart starts the map fresh for you
-- After !r, or when you go back into the start for a new attempt, what the map gave you on the last attempt (a name or class some maps check, and one-time triggers you already used) is reset, as if you had just joined.
+- When !r, !m, !s or !b starts a new attempt, or you go back into the start, what the map gave you on the last attempt (a name or class some maps check, one-time triggers you already used) is reset, as if you had just joined.
+- Restarting the stage you are on in the middle of a run keeps it, as it keeps the clock.
 
 ## 0.1.73 2026-11-28
 

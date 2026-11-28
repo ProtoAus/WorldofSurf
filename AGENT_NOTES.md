@@ -2,12 +2,14 @@
 
 ## P1874 per-player map state at !r and arm: driving it from a test (29 Nov 2026)
 
-- SV_MapStateReset (sv_entities.qc) clears a map-given name/class and the player's spent trigger_onces at every
-  SV_ZoneMoveAt and at SV_TimerArm's new admission (not the stage handover). Subject line, developer 1:
-  `mapstate: <name> at a reset|a new attempt: name '..' class '..' cleared, N trigger_once re-armed`.
+- SV_MapStateReset (sv_entities.qc): a warp (SV_ZoneMoveAt except a stage restart; a save load into a start)
+  ends the player's touches, then clears name/class/contexts, spent trigger_onces and queued name/class/context
+  rows; a new attempt's arm (not the handover) moves nothing, so it ends no touch and keeps what a trigger the
+  player stands in gave. Subject line, developer 1: `mapstate: <name> at <why>: name '..' class '..'
+  cleared|kept ..., N trigger_once re-armed (K kept), M queued write(s) dropped`. Printed only when it changed.
 - Readouts both builds print (sv_cheats 1): `cmd ent_named <name>` lists the PLAYER too when the map named it,
   with each entity's solid (an I/O-disabled brush or trigger reads 0); `cmd ent_io`'s "input(s) delivered" counts
-  every fire, the only way to see a trigger_once fire again. trigger_once bits exist only with lobby_enable 1.
+  every fire (a trigger_once refiring, a delayed row landing). trigger_once bits exist only with lobby_enable 1.
 - A listen game in headless sway can stall several seconds after the first far setpos while props load: the body
   does not move and no trigger fires. Warm each area once before the measured setpos.
 - Census traps (census1874/tools/lasting.py): a re-arm counts as "start" only inside the MAIN start zone and the
