@@ -21,6 +21,9 @@
 
 ## next
 
+### P1898 Correct shadows on skyless maps
+- Removed the false sunlight shadow in the first room of surf_anubis and other Source maps without sky surfaces. Torch lighting and model shadows still work, and outdoor sun shadows are unchanged.
+
 ### P1893 Player name colours
 - Names above players now match the base colour of their avatar, even if the cross is a different colour.
 
