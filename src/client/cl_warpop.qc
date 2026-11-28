@@ -96,6 +96,14 @@ float  wop_holdnc;              // P1706: the mode a noclip op under a hold aske
 vector wop_predload_org;        // P1706: where that predicted load lands (WarpOp_PredLoad matches its event)
 float  wop_predload;            // P1706: the command of the last load-type op carried predicted; -1 blind
 float  wop_relpred;             // P1706: ...and of the last release carried predicted; 0 blind
+// P1899: this client's own predicted body after each command (the next command's pre-move input, never a
+// chain start's), so a still held baseline at a predicted release can start from it instead.
+#define WOP_PMR 64
+float  wop_pmr_seq[WOP_PMR], wop_pmr_pmt[WOP_PMR], wop_pmr_gnd[WOP_PMR];
+vector wop_pmr_org[WOP_PMR], wop_pmr_vel[WOP_PMR];
+float  wop_pmr_noted;           // the release whose held answer was told to the prederr reporter
+float  wop_strload;             // the command the last stringcmd load went out on (WarpOp_StringLoad)
+void(float when, float seq, float hi, string why) PE_ExpectSpan;    // cl_prederr.qc
 float  wop_rwgo_on;             // P1706: the hold is a WOP_RWGO's (its release speed is wop_rwgo_vel)
 vector wop_rwgo_vel;
 void(float seq) Rewind_OpGoCarried;     // cl_rewind.qc
@@ -1469,7 +1477,7 @@ float() WarpOp_PredLoad =
 };
 
 // P1706: SaveLoc_Cmd sent a load as a stringcmd: whatever event comes next is not an op's.
-void() WarpOp_StringLoad = { wop_predload = -1; };
+void() WarpOp_StringLoad = { wop_predload = -1; wop_strload = clientcommandframe; };
 
 // P1706: kept frame n follows a predicted release the stats in hand are older than (TF_FROZEN is stale).
 float(float n) WarpOp_FrozenStale =
@@ -1708,7 +1716,7 @@ float pe_pm_seq, pe_pm_off;             // P1403: the last replayed command and 
 // Every replay of every unacknowledged command.
 void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMove =
 {
-	local float i;
+	local float i, h, k;
 
 	wop_premove_t = cltime;
 	// P1403: a chain starts where the command goes back (TG_ChainStart's test); its base is the snapshot it
@@ -1719,6 +1727,15 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 		{
 			PE_AckSnap(seq - 1);
 			wop_ackorg = predinput_origin;      // P1555: the acknowledged origin (WarpOp_DestMayFlip)
+		}
+		else if (offset == 0)
+		{
+			h = (seq - 1) & (WOP_PMR - 1);      // P1899: this client's body after seq - 1
+			wop_pmr_seq[h] = seq - 1;
+			wop_pmr_org[h] = predinput_origin;
+			wop_pmr_vel[h] = predinput_velocity;
+			wop_pmr_gnd[h] = predinput_onground;
+			wop_pmr_pmt[h] = predinput_pmtype;
 		}
 		pe_pm_seq = seq;
 		pe_pm_off = offset;
@@ -1741,6 +1758,37 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 		{
 			predinput_apply = predinput_apply | WOP_MODE;
 			predinput_pmtype = (wop_heldmode == WOP_PM_NONE) ? WOP_PM_NORMAL : wop_heldmode;
+		}
+		// P1899: still and held at the release's own command or the next, which this client carried predicted:
+		// the lobby answered 62 of 547 releases this way (Lex, 26-29 Nov), then two ticks out a command later --
+		// where this client already was. Start from this client's body there, only while the answer is held
+		// where this client was held before the release, and no load went as a stringcmd since (its hold is
+		// the server's own; review); a held answer past that is the server's (a refused release snaps back one
+		// command later than before).
+		else if (!getstatf(STAT_FS_SPEC))
+		if (wop_relpred == wop_rellast)
+		if (wop_strload < wop_rellast)
+		if (seq - 1 - wop_rellast <= 1)
+		{
+			h = (seq - 1) & (WOP_PMR - 1);
+			k = (wop_rellast - 1) & (WOP_PMR - 1);
+			if (wop_pmr_seq[h] == seq - 1)
+			if (wop_pmr_pmt[h] != WOP_PM_NONE)
+			if (wop_pmr_seq[k] == wop_rellast - 1)
+			if (wop_pmr_pmt[k] == WOP_PM_NONE)
+			if (vlen(wop_pmr_org[k] - predinput_origin) < 1)
+			{
+				predinput_apply = predinput_apply | WOP_BODY | WOP_MODE;
+				predinput_origin = wop_pmr_org[h];
+				predinput_velocity = wop_pmr_vel[h];
+				predinput_onground = wop_pmr_gnd[h];
+				predinput_pmtype = wop_pmr_pmt[h];
+				if (wop_pmr_noted != wop_rellast)
+				{
+					wop_pmr_noted = wop_rellast;
+					PE_ExpectSpan(cltime, wop_rellast, wop_rellast + 1, "a held answer at a predicted release");
+				}
+			}
 		}
 	}
 	if (!seat)

@@ -1084,6 +1084,7 @@ void() Rec_ViewDrop =
 // Patch 817: the frames of the attempt a re-arm ended, for a save or go on the rewind
 // over it (the server keeps its recording, SV_RecFailKeep); until a run is recording.
 float rec_fa_view, rec_fa_lines;
+float *rec_fa_mark;             // P1899: rec_rp_mark as it stood over rec_fa_view (Rec_ViewLoaded takes it back)
 
 void() Rec_ViewFailDrop =
 {
@@ -1095,7 +1096,13 @@ void() Rec_ViewFailDrop =
 
 void() Rec_ViewFailKeep =
 {
+	local float i;
+
 	Rec_ViewFailDrop();
+	if (!rec_fa_mark)
+		rec_fa_mark = memalloc(sizeof(float) * (FS_MAXSAVES + 1));
+	for (i = 0; i <= FS_MAXSAVES; i = i + 1)
+		rec_fa_mark[i] = rec_rp_mark[i];
 	rec_fa_view = rec_rp_view;
 	rec_fa_lines = rec_rp_lines;
 	rec_rp_view = 0;
@@ -1853,6 +1860,8 @@ void(float id) Rec_ViewSaved =
 		return;
 
 	rec_rp_mark[id] = 0;
+	if (rec_fa_mark)
+		rec_fa_mark[id] = 0;        // P1899: the number holds another save now
 
 	// Patch 477 review rounds 7-8: a rewind's row (SL_DEMOTED, saved off the
 	// server's ring) is no prefix of the sidecar held here, which Rec_ViewTrim
@@ -1956,6 +1965,27 @@ void(float id) Rec_ViewLoaded =
 		for (i = 0; i <= FS_MAXSAVES; i = i + 1)
 			if (rec_rp_mark[i] > rec_rp_lines)
 				rec_rp_mark[i] = 0;
+		return;
+	}
+
+	// P1899: the attempt a cancel kept (Rec_ViewFailKeep) still ends this save's prefix at its mark: take it
+	// back instead of reading the file; the marks past the cut go, as above.
+	if (rec_fa_view >= 1)
+	if (rec_fa_mark)
+	if (!rec_rp_gift[id])
+	if (rec_fa_mark[id] > FS_VIEWHEAD)
+	if (rec_fa_mark[id] <= rec_fa_lines)
+	if (rec_rp_markrow[id] != "")
+	if (!strcmp(bufstr_get(rec_fa_view, rec_fa_mark[id] - 1), rec_rp_markrow[id]))
+	{
+		if (rec_rp_view >= 1)
+			buf_del(rec_rp_view);
+		rec_rp_view = rec_fa_view;
+		rec_rp_lines = rec_fa_mark[id];
+		rec_fa_view = rec_fa_lines = 0;
+		for (i = 0; i <= FS_MAXSAVES; i = i + 1)
+			rec_rp_mark[i] = (rec_fa_mark[i] <= rec_rp_lines) ? rec_fa_mark[i] : 0;
+		rec_rp_full = FALSE;
 		return;
 	}
 
@@ -2185,6 +2215,8 @@ void() Rec_ViewSaveEvents =
 					// No other resume's file at this reused id may stand in for it.
 					fremove(Rec_SavePath(id));
 					rec_rp_mark[id] = 0;
+					if (rec_fa_mark)
+						rec_fa_mark[id] = 0;    // P1899
 					rec_rp_deep = TRUE;
 					Rec_ViewSaved(id);
 					if (rec_rp_view >= 1)

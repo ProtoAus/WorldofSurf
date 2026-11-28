@@ -36,6 +36,7 @@ float  pe_name_err, pe_name_seq; // the last report written: its worst line
 float  pe_box_pending;          // a report written during an upload gets its box after it
 float  pe_join_t;               // P1238: cltime of the last map start
 float  pe_exp_t[PE_EXPECT], pe_exp_seq[PE_EXPECT];
+float  pe_exp_hi[PE_EXPECT];     // P1899: 0, or the last command an exact span covers (from pe_exp_seq)
 string pe_exp_reason[PE_EXPECT]; // literal reasons; no zoned strings owned here
 float  pe_exp_n, pe_exp_next;    // P1321: bounded history, not just the newest pending reset
 string pe_exp_why;              // the reason belonging to the matching request
@@ -136,11 +137,20 @@ void(float when, float seq, string why) PE_ExpectAt =
 {
 	pe_exp_t[pe_exp_next] = when;
 	pe_exp_seq[pe_exp_next] = seq;
+	pe_exp_hi[pe_exp_next] = 0;
 	pe_exp_reason[pe_exp_next] = why;
 	pe_exp_next = pe_exp_next + 1;
 	if (pe_exp_next >= PE_EXPECT)
 		pe_exp_next = 0;
 	pe_exp_n = min(pe_exp_n + 1, PE_EXPECT);
+};
+
+// P1899: an expectation for exactly commands seq..hi (no round-trip slack either side).
+void(float when, float seq, float hi, string why) PE_ExpectSpan =
+{
+	PE_ExpectAt(when, seq, why);
+	pe_exp_hi[pe_exp_next ? pe_exp_next - 1 : PE_EXPECT - 1] = hi;
+	PE_Note(sprintf("expect commands %g-%g: %s", seq, hi, why));
 };
 
 void() PE_ResetExpected =
@@ -366,7 +376,16 @@ float(float seq, float now, float ping, float netfps) PE_ExpectedAt =
 		slot = pe_exp_next - i;
 		if (slot < 0)
 			slot = slot + PE_EXPECT;
-		if (now >= pe_exp_t[slot] && now - pe_exp_t[slot] < 1 + 2 * ping
+		if (pe_exp_hi[slot])
+		{
+			if (now >= pe_exp_t[slot] && now - pe_exp_t[slot] < 1 + 2 * ping
+			    && seq >= pe_exp_seq[slot] && seq <= pe_exp_hi[slot])
+			{
+				pe_exp_why = pe_exp_reason[slot];
+				return TRUE;
+			}
+		}
+		else if (now >= pe_exp_t[slot] && now - pe_exp_t[slot] < 1 + 2 * ping
 		    && seq >= pe_exp_seq[slot] - 2 && seq <= pe_exp_seq[slot] + ceil(ping * netfps) + 8)
 		{
 			pe_exp_why = pe_exp_reason[slot];

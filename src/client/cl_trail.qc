@@ -145,6 +145,9 @@ void() Trail_Reset =
 	tr_kept = tr_kfrom = tr_emit = 0;
 	if (tr_raw >= 1)
 		buf_del(tr_raw);
+	if (tr_old >= 1)
+		buf_del(tr_old);            // P1899
+	tr_old = tr_oldn = 0;
 	tr_raw = tr_rawn = tr_stitch = tr_slseq = tr_practice = tr_catching = ln_holdslot = 0;
 	tr_timedgo_ack = tr_saveack = tr_rep_ack = tr_rep_go = 0;
 	Trail_ReplayClear();
@@ -533,6 +536,8 @@ void() Trail_Frame =
 			if (seq_mk_id == id)
 				seq_mk_id = -1;
 			rec_rp_mark[id] = 0;
+			if (rec_fa_mark)
+				rec_fa_mark[id] = 0;    // P1899: nor a kept attempt's prefix
 			rec_rp_gift[id] = TRUE;
 		}
 		if (op == SLOP_SAVED)

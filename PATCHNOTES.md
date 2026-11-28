@@ -21,6 +21,10 @@
 
 ## next
 
+### P1899 Smoother save practice
+- Loading your save again after falling back into the start no longer freezes the game for a moment while it re-reads the save's files.
+- Letting go of a save at speed no longer snaps you back and forward when the lobby answers a moment late.
+
 ### P1898 Correct shadows on skyless maps
 - Removed the false sunlight shadow in the first room of surf_anubis and other Source maps without sky surfaces. Torch lighting and model shadows still work, and outdoor sun shadows are unchanged.
 

@@ -41,8 +41,23 @@ void() Trail_CatchDrop =
 	Line_Clear(tr_live);
 };
 
+// P1899: the rows Trail_RawClear replaced (a new run after a cancel, a cold load), kept for a load of a save
+// marked on them (Trail_MarkedOld). Lex's practice on surf_hallow, load -> fail back in the start -> load, read
+// trail.txt in that frame every time (loads hitched 46-108 ms).
+float tr_old, tr_oldn, tr_oldtick;
+
 void() Trail_RawClear =
 {
+	if (tr_raw >= 1)
+	if (tr_rawn > 0)
+	{
+		if (tr_old >= 1)
+			buf_del(tr_old);
+		tr_old = tr_raw;
+		tr_oldn = tr_rawn;
+		tr_oldtick = tr_tick;
+		tr_raw = 0;
+	}
 	if (tr_raw >= 1)
 		buf_del(tr_raw);
 	tr_raw = buf_create_ex("string", 0);
@@ -363,6 +378,18 @@ float(float id, float ticks) Trail_Marked =
 	return !strcmp(bufstr_get(tr_raw, n - 1), tr_wm_row[id]);
 };
 
+// P1899: the same test against the kept rows (Trail_RawClear).
+float(float id, float ticks) Trail_MarkedOld =
+{
+	local float n;
+	if (!tr_wm_n || id < 0 || id > FS_MAXSAVES || tr_old < 1)
+		return FALSE;
+	n = tr_wm_n[id];
+	if (n < 1 || n > tr_oldn || tr_wm_ticks[id] != ticks || tr_wm_tick[id] != tr_oldtick || tr_oldtick != tr_tick)
+		return FALSE;
+	return !strcmp(bufstr_get(tr_old, n - 1), tr_wm_row[id]);
+};
+
 void(float id, float ticks) Trail_Save =
 {
 	local float f, n, t, raw, tick, timed, observed, last;
@@ -412,6 +439,27 @@ float(float id, float ticks) Trail_Load =
 {
 	local float f, tick, saved, i, argc, timed, endt;
 	local string s, last;
+	// P1899: marked on the kept rows -- swap them back in; these become the kept ones (or go, when empty).
+	if (!Trail_Marked(id, ticks))
+	if (Trail_MarkedOld(id, ticks))
+	{
+		f = tr_raw;
+		i = tr_rawn;
+		tr_raw = tr_old;
+		tr_rawn = tr_oldn;
+		tr_old = tr_oldn = 0;
+		if (f >= 1)
+		{
+			if (i > 0)
+			{
+				tr_old = f;
+				tr_oldn = i;
+				tr_oldtick = tr_tick;
+			}
+			else
+				buf_del(f);
+		}
+	}
 	// P1756: before the open -- FILE_READ reads the whole file on the first fgets.
 	if (Trail_Marked(id, ticks))
 	{
