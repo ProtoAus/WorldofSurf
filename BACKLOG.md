@@ -1259,17 +1259,20 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   remote pairs -- which still judges a fixed-delay client but not one that fakes wobble; (d) per-player history
   (a key that has aligned before keeps today's verdict).
 - P1877 (29 Nov, worldofsurf-62) supersedes P1609. Where no offset aligns to 0.05 deg, the one-frame rule joins within
-  a tick of the delay the frames name (the sweep's join; P1599's vote, or a refused winner missing at most
-  ANG_LAG_NAMES of what offset 0 misses -- which also moves the sweep's join for votes too thin to name it), or at 0
-  and a later offset that together line the files up; such a join convicts a lie off every frame there but never
-  clears (BLIND). Under ANG_SOLO_COVER the rule does not convict (BLIND). P1856's one-frame excusal applies only at an
-  exact join. Round 1 review: abstaining at the fallback let the lie that broke the alignment escape, and a local
-  command-rule excusal reopened P1856's F3 -- both fixed. Live 28 Nov: 87 angle FAULTs, 84 the one-frame rule at a
-  fallback 0 or partial cover, 3 the sweep at 0 on 3-tick-late runs whose vote saw 3-8 moves. Left: a 1-move lead or
-  lag along the turn lands inside the window; at partial cover a lazy cheat (no .view edits) is BLIND, not FAULT --
-  a hitch-shaped excusal (sent angle on the drawn path through the hitch's neighbours) still faulted 66 honest fleet
-  pairs at 1-53% cover (remote label jitter, P1856 FINDINGS: p99 up to 9.5 ticks), so that needs another anchor
-  (the command rule on numbered runs already judges them); a delay that steps mid-run unevenly still faults.
+  a tick of the delay the frames name (the sweep's join: P1599's vote, or -- when nothing aligns -- a refused winner
+  missing at most ANG_LAG_NAMES of what offset 0 misses, which also moves the sweep's join for votes too thin to name
+  it). On a covered client whose join would fault, a delay step (second offset within ANG_CMD_STEP, its stretches
+  changing places with the first at most ANG_STEP_SEGS times, runs under ANG_STEP_RUN ignored) takes over those
+  stretches for the one-frame and sweep joins. A widened or stepped join convicts a lie off every frame there but
+  never clears (BLIND); under ANG_SOLO_COVER the rule does not convict. P1856's one-frame excusal applies only at an
+  exact join. Review rounds 1-2 closed: the lie that broke the alignment escaping; a local command-rule excusal
+  reopening F3; a second offset without distance or contiguity letting interleaved stale angles explain themselves.
+  Live 28 Nov: 87 angle FAULTs, 84 the one-frame rule at a fallback 0 or partial cover, 3 the sweep at 0 on
+  3-tick-late runs whose vote saw 3-8 moves. Left: a 1-move lead or lag along the turn lands inside the window; a lie
+  that is exactly a constant tick delay over one stretch reads as a step; an honest client whose delay spikes three
+  or more times mid-run faults (live exposure 0); at partial cover a lazy cheat without .view edits is BLIND -- a
+  hitch-shaped excusal still faulted 66 honest fleet pairs at 1-53% cover (remote label jitter, P1856 FINDINGS: p99
+  up to 9.5 ticks), so that needs another anchor (the command rule judges numbered runs).
 - P1610 (18-19 Nov, worldofsurf-58) PARKED -- the command rule with the command number inferred from move order
   (branch p1610-cmdjoin, 36648c5d): each move joined to the .view frames of its own usercmd (`cmdframe`, which no
   network delay touches) instead of the snapshot tick label; a sent angle must equal one of those frames or lie on

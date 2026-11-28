@@ -4199,6 +4199,13 @@ ANG_LAG_FREE = 50
 # P1877: a refused winner missing at most this share of what offset 0 misses names the delay for the sweep rules when
 # too few moves matched exactly for the vote (3 live runs 3 ticks late: 3-8 matched, 15-37% past at +3, 62-92% at 0).
 ANG_LAG_NAMES = 0.5
+# P1877: a delay that steps mid-run may take over a second offset for the one-frame and sweep joins only where the
+# moves it alone lines up change places with the first offset's at most this often, in run order (a step 1, a spike
+# 2): a step holds for a stretch, a lie on 1 move in 4 is interleaved.  Its distance is ANG_CMD_STEP at most.  A run
+# of fewer than ANG_STEP_RUN such ticks is not part of a step and stays unexplained: on a covered fleet pair one
+# stray honest tick another offset happened to explain spent the change budget a real spike needed.
+ANG_STEP_SEGS = 3
+ANG_STEP_RUN = 5
 # THERE IS NO WINDOW, BECAUSE A WINDOW HAS AN EDGE AND THE EDGE CONVICTS.
 # Measured by a reviewer: at 12 ticks of lag an honest pair is clean and at 13
 # it draws both faults -- and widening 12 to 25 only moved the cliff to 26.
@@ -4487,7 +4494,6 @@ def angle_join(r, rec, frames):
             votes[o] = votes.get(o, 0) + 1
     lag, bestsc, runner, top = 0, 100.0, 100.0, 0
     thin = None             # (offset, joined, offset 0's join) when only ANG_LAG_COVER turned an aligned offset down
-    rival = None            # P1877: a second offset that lines the files up with `lag` (see below)
     refused = None          # P1877: (offset, score, joined) of a winner the alignment test turned down
     if votes and seen:
         # THE VOTES ONLY NOMINATE; score() DECIDES.  A run that revisits an
@@ -4510,22 +4516,6 @@ def angle_join(r, rec, frames):
             thin = (lag, j, j0) if aligned else None
             refused = (lag, bestsc, j)
             lag, bestsc = 0, score(0)[0]
-        # P1877: a later candidate that, within a tick and with `lag`, lines up all but ANG_LAG_FLOOR of the sampled
-        # moves -- a delay wobbling between them -- is a second join for the one-frame rule.  Leads name an earlier
-        # offset (a delay only lags the sidecar); a rotated, replayed or another run's sidecar is explained by no
-        # such pair.
-        if bestsc > ANG_LAG_FLOOR:
-            def clean(off):
-                return {i for i in idx if (mts[i] - instart - off) in byt and coverable(mts[i] - instart)
-                        and max(min(angdelta(yaws[i], f[4]) for f in byt[mts[i] - instart - off]),
-                                min(angdelta(pits[i], f[3]) for f in byt[mts[i] - instart - off])) <= ANG_SOLO}
-            atlag = {i for i in idx if (mts[i] - instart - lag) in byt and coverable(mts[i] - instart)}
-            ok0 = clean(lag)
-            for (_sc, _jo), o, _n in sorted(scored, key=lambda s: s[0][0]):
-                if len(atlag) >= ANG_LAG_MIN and 0 < o != lag and \
-                        len(atlag - ok0 - clean(o - 1) - clean(o) - clean(o + 1)) <= ANG_LAG_FLOOR / 100.0 * len(atlag):
-                    rival = o
-                    break
     else:
         bestsc = score(0)[0]
     try:
@@ -4557,29 +4547,34 @@ def angle_join(r, rec, frames):
     # P1599 (see ANG_LAG_VOTE): the sweep rules' join. joinable() is the join loop's own test, so a moved join
     # holds at least ANG_LAG_VOTE_MIN moves and `if not joined` below cannot drop the one-frame rule's verdict.
     slag, sexact, snear, smatched = lag, 0, 0, 0
+    scorenamed = False      # P1877: the sweep's offset came from score(), not from the vote
     def joinable(off):
         return sum(1 for t in mts if coverable(t - instart) and (t - instart - off) in byt)
     if tight:   # calibrated on v9 lobby pairs; a .v_angle source has no one-frame rule to stay behind
         slag, sexact, snear, smatched = sweep_offset(lag, bestsc, moveoffs, joinable)
         # P1877: a refused winner that lines the files up clearly better than the fallback names the delay even when
         # too few moves matched exactly for the vote (ANG_LAG_NAMES).
-        if slag == lag and refused and 0 < refused[0] \
+        # As in sweep_offset, only when nothing aligns (offset 0 misses over ANG_LAG_FLOOR).
+        if slag == lag and refused and 0 < refused[0] and bestsc > ANG_LAG_FLOOR \
                 and refused[1] <= ANG_LAG_NAMES * bestsc and joinable(refused[0]) >= ANG_LAG_VOTE_MIN \
                 and (refused[0] <= ANG_LAG_FREE or refused[2] >= ANG_LAG_COVER * j0):
-            slag = refused[0]
+            slag, scorenamed = refused[0], True
             sexact = sum(1 for offs in moveoffs if slag in offs)
             snear = sum(1 for offs in moveoffs if offs & {slag - 1, slag, slag + 1})
             smatched = len(moveoffs)
-    if slag != lag:
+    if scorenamed:
+        r.note("the sweep rules judge at %+d ticks, where the files line up best (%.1f%% of sampled moves past %g deg "
+               "against %.1f%% at %+d; only %d sampled moves matched exactly, too few for the vote); so does the "
+               "one-frame rule, within a tick (P1877)" % (slag, refused[1], ANG_SOLO, bestsc, lag, smatched))
+    elif slag != lag:
         r.note("the sweep rules judge at %+d ticks, the offset the frames' own angles name (of %d sampled "
                "matched moves, %d name it exactly and %d lie within a tick of it); so does the one-frame rule, "
                "within a tick (P1877)" % (slag, smatched, sexact, snear))
     # P1877: the one-frame rule joins at one exact alignment (`lag`), or -- where the frames name a delay that does
-    # not hold to 0.05 deg -- at that delay within a tick, or at `lag` and the offset it wobbles to.  Only the first
-    # can clear a run.
-    soffs = (slag - 1, slag, slag + 1) if slag != lag else \
-        tuple(sorted({lag, rival - 1, rival, rival + 1})) if rival is not None else (lag,)
-    sj = slag if slag != lag else lag
+    # not hold to 0.05 deg -- within a tick of it; a delay step adds a second piece below.  Only an exact join, in one
+    # piece, can clear a run.  `sj` is in `soffs`, so the join loop's min() always has the tick's own frame.
+    soffs = (slag - 1, slag, slag + 1) if slag != lag else (lag,)
+    sj = slag
 
     # THE RESIDUE OF A LAG IS INTRINSIC AND NOT A BUG.  A sidecar that lags by N
     # ticks has nothing to say about the run's first N, and no arithmetic
@@ -4606,6 +4601,7 @@ def angle_join(r, rec, frames):
     travel = 0.0
     devs = []
     solo_raw = []       # (deviation, excusable) per one-frame tick
+    solo_mv, sweep_mv = [], []      # P1877: (move, raw tick[, its sweeps]) beside solo_raw and sweep_raw
     sweep_raw = []      # (normalised residual, excusable) per joined move, in order
     py = pp = None
     for i in range(len(mts)):
@@ -4650,6 +4646,7 @@ def angle_join(r, rec, frames):
             # left (a lead inside its command's drawn path, say) it would only excuse.
             solo_raw.append((min(max(angdelta(y, f[4]), angdelta(p, f[3]))
                                  for x in soffs for f in byt.get(raw - x, ())), i in own and len(soffs) == 1))
+            solo_mv.append((i, raw))
         g = byt.get(tk)
         if slag != lag:
             g = byt.get(raw - slag)
@@ -4666,6 +4663,7 @@ def angle_join(r, rec, frames):
         n = max(dy / max(sy, 1.0), dp / max(sp, 1.0))
         devs.append(max(dy, dp))
         sweep_raw.append((n, i in own))
+        sweep_mv.append((i, raw, sy, sp))
 
     def sweep_tally(excuse):
         past = stretch = longest = excused = 0
@@ -4689,6 +4687,61 @@ def angle_join(r, rec, frames):
     # figures and texts unchanged.
     sweep_faults = lambda past, longest: 100.0 * past / joined > ANG_HOLD or longest > ANG_RUN
     past, longest, worst, _none = sweep_tally(False)
+    # P1877 (ANG_STEP_SEGS): on a covered client whose join would fault, look for a delay step.  Counted on the
+    # one-frame ticks the rule judges; the nearest offset that leaves the fewest ticks unexplained wins.
+    step = None
+    if tight and len(solo_raw) >= ANG_SOLO_MIN and \
+            100.0 * len(solo_raw) / max(1, len(mts) - ghosted - prestart - postend) >= ANG_SOLO_COVER and \
+            (100.0 * sum(1 for d, _e in solo_raw if d > ANG_SOLO) / len(solo_raw) > ANG_SOLO_HOLD
+             or (joined and sweep_faults(past, longest))):
+        win = [x - sj for x in soffs]
+
+        def at(i, raw, c):
+            return min((max(angdelta(yaws[i], f[4]), angdelta(pits[i], f[3]))
+                        for x in win for f in byt.get(raw - c - x, ())), default=None)
+        for c in sorted(range(sj - ANG_CMD_STEP, sj + ANG_CMD_STEP + 1), key=lambda c: abs(c - sj)):
+            if c - sj in win:
+                continue
+            runs, nx = [], 0        # runs of ticks clean only at the first join (False) or only at c (True)
+            for (d0, _e), (i, raw) in zip(solo_raw, solo_mv):
+                d1 = at(i, raw, c)
+                ok0, ok1 = d0 <= ANG_SOLO, d1 is not None and d1 <= ANG_SOLO
+                if ok0 != ok1:
+                    if runs and runs[-1][0] == ok1:
+                        runs[-1][1].append(i)
+                    else:
+                        runs.append((ok1, [i]))
+                elif not ok0:
+                    nx += 1
+            nx += sum(len(ii) for o, ii in runs if o and len(ii) < ANG_STEP_RUN)
+            kept = []
+            for o, ii in runs:
+                if o and len(ii) < ANG_STEP_RUN:
+                    continue
+                if kept and kept[-1][0] == o:
+                    kept[-1] = (o, kept[-1][1] + ii)
+                else:
+                    kept.append((o, ii))
+            segs = [(ii[0], ii[-1]) for o, ii in kept if o]
+            if segs and len(kept) - 1 <= ANG_STEP_SEGS and (step is None or nx < step[0]):
+                step = (nx, c, segs)
+    if step:
+        _nx, c, segs = step
+        step = (c, segs)
+        inseg = lambda i: any(a <= i <= b for a, b in segs)
+        # A join in two pieces is not exact: no P1856 excusal on it, and it cannot clear.
+        for k, (i, raw) in enumerate(solo_mv):
+            d1 = at(i, raw, c) if inseg(i) else None
+            solo_raw[k] = (solo_raw[k][0] if d1 is None else min(solo_raw[k][0], d1), False)
+        for k, (i, raw, sy, sp) in enumerate(sweep_mv):
+            g = byt.get(raw - c) if inseg(i) else None
+            if g:
+                dy = min(angdelta(yaws[i], f[4]) for f in g)
+                dp = min(angdelta(pits[i], f[3]) for f in g)
+                if max(dy / max(sy, 1.0), dp / max(sp, 1.0)) < sweep_raw[k][0]:
+                    sweep_raw[k] = (max(dy / max(sy, 1.0), dp / max(sp, 1.0)), sweep_raw[k][1])
+                    devs[k] = max(dy, dp)
+        past, longest, worst, _none = sweep_tally(False)
     held = len(solo_raw)
     raw_bad = sum(1 for d, _e in solo_raw if d > ANG_SOLO)
     excused_solo = excused_sweep = 0
@@ -4787,7 +4840,10 @@ def angle_join(r, rec, frames):
     unseen = cmd["unnumbered"] + cmd["comparable"] - cmd["joined"] if cmd is not None else 0
     unseen_pc = 100.0 * unseen / comparable
     blinded = unseen_pc > ANG_CMD_FRAMELESS
-    covered = judged and cover >= ANG_SOLO_COVER and not excused and not blinded and len(soffs) == 1
+    covered = judged and cover >= ANG_SOLO_COVER and not excused and not blinded and len(soffs) == 1 and not step
+    joinat = "/".join("%+d" % x for x in soffs) + ("" if not step else ", %+d over run ticks %s" % (step[0], ", ".join(
+        "%d-%d" % (mts[a] - instart, mts[b] - instart) for a, b in step[1])))     # P1877: where the rule joined
+    solo_faulted = False
     if tight:
         # THE COVERAGE IS PRINTED FIRST AND ALWAYS, INCLUDING AT ZERO.  What
         # this rule examined is as much the answer as what it found, and the
@@ -4807,19 +4863,21 @@ def angle_join(r, rec, frames):
                                     " -- NOT CLEARED (P1860)" if blinded and cover >= ANG_SOLO_COVER
                                     else " -- PARTIAL COVER, NOT JUDGED (P1877)" if partial
                                     else " -- PARTIAL COVER" if cover < ANG_SOLO_COVER
-                                    else " -- NO EXACT ALIGNMENT, NOT CLEARED (P1877)")))
-        if len(soffs) > 1:
-            r.info["angle_solo"] += " -- one-frame join at %s ticks (P1877)" % "/".join("%+d" % x for x in soffs)
+                                    else " -- %s, NOT CLEARED (P1877)"
+                                    % ("NO EXACT ALIGNMENT" if len(soffs) > 1 else "A DELAY STEP"))))
+        if len(soffs) > 1 or step:
+            r.info["angle_solo"] += " -- one-frame join at %s ticks (P1877)" % joinat
         if judged and sfrac > ANG_SOLO_HOLD and not partial:
             # KEPT UNDER ~150 CHARACTERS ON PURPOSE.  rcptcheck wraps this in
             # another 130 and surfd stores the result in `receipts.reason`
             # truncated at 300, so the first draft's explanatory tail was cut
             # off mid-word in the database.  The explanation belongs here.
+            solo_faulted = True
             r.fault("the sidecar is not this recording's: %.1f%% of %d ticks "
                     "that held one rendered frame disagree by over %g deg%s, "
                     "worst %.2f (honest worst measured: 0.0104)"
-                    % (sfrac, held, ANG_SOLO, "" if len(soffs) == 1 else " from every frame at %s ticks"
-                       % "/".join("%+d" % x for x in soffs), max(solo)))
+                    % (sfrac, held, ANG_SOLO, "" if len(soffs) == 1 and not step else
+                       " from every frame at %s ticks" % joinat, max(solo)))
 
     # THE VERDICT IN ONE WORD, FOR THE CALLER THAT HAS TO STORE ONE.  rcptcheck
     # used to reach this by testing whether `angle_off` started with "BLIND",
@@ -4847,17 +4905,20 @@ def angle_join(r, rec, frames):
             why = ("%d of %d moves have no command number, no frame of their own command or frames out of step "
                    "(%.1f%%), over the %g%% it allows (P1860)" % (unseen, comparable, unseen_pc, ANG_CMD_FRAMELESS))
         elif cover >= ANG_SOLO_COVER:
-            why = ("no offset lines the files up to %g deg, so it joined at %s ticks, where the frames name the delay, "
-                   "and that cannot clear a run (P1877)" % (ANG_SOLO, "/".join("%+d" % x for x in soffs)))
+            # Not said over a fault the widened join raised: rcptcheck would store it as that fault's detail.
+            why = None if solo_faulted else (
+                "no single offset lines the files up to %g deg, so it joined at %s ticks, and a join that wide or in "
+                "two pieces cannot clear a run (P1877)" % (ANG_SOLO, joinat))
         elif partial:
             why = ("%d of %d one-frame ticks disagree, but only %.0f%% of moves held one rendered frame, under the "
                    "%g%% it needs to convict (P1877)" % (raw_bad, held, solo_pc, ANG_SOLO_COVER))
         else:
             why = ("%d of %d moves held one rendered frame (%.0f%%), under the "
                    "%g%% it needs" % (len(solo), comparable, cover, ANG_SOLO_COVER))
-        r.note("the tight angle rule did not judge this pair: %s -- what is "
-               "left is the sweep rule, which is blind to a lie smaller than "
-               "the tick's own sweep" % why)
+        if why:
+            r.note("the tight angle rule did not judge this pair: %s -- what is "
+                   "left is the sweep rule, which is blind to a lie smaller than "
+                   "the tick's own sweep" % why)
 
     if travel < ANG_BLIND:
         # SAID AS LOUDLY AS A FAULT WOULD BE, AND NO LONGER A RETURN.  The
@@ -4891,11 +4952,18 @@ def angle_join(r, rec, frames):
         r.info["angle_off"] = ("%.2f%% of joined moves past %gx the tick's sweep, "
                                "longest run %d (worst %.1fx, %.0f deg swept)"
                                % (frac, ANG_CUT, longest, worst, travel))
-    if slag != lag:
+    if scorenamed:
+        r.info["angle_off"] += (" -- joined at %+d ticks, where the files line up best (%.1f%% past %g deg against "
+                                "%.1f%% at %+d; %d sampled moves matched exactly); the one-frame figures are within a "
+                                "tick of it too (P1877)" % (slag, refused[1], ANG_SOLO, bestsc, lag, smatched))
+    elif slag != lag:
         # rcptcheck stores angle_off and angle_solo, not the note: the offsets and the vote ride here.
         r.info["angle_off"] += (" -- joined at %+d ticks: of %d sampled matched moves, %d name it exactly and %d "
                                 "lie within a tick of it; the one-frame figures are within a tick of it too (P1877)"
                                 % (slag, smatched, sexact, snear))
+    if step:
+        r.info["angle_off"] += " -- and at %+d over run ticks %s, a delay step (P1877)" % (step[0], joinat.split(
+            "over run ticks ", 1)[1])
     # BOTH RULES MAY FIRE ON ONE PAIR AND THAT IS KEPT DELIBERATELY.  A
     # reviewer read the two faults as one finding said twice; suppressing the
     # sweep one lost the thing it alone says -- that the disagreement is a

@@ -3895,8 +3895,10 @@ def case_angle_one_frame_rule_needs_an_alignment():
                              view_for(C, shift=-23)),
                             ("1 deg snaps on 1 move in 30, +23/+24 wobble", snapped(L, 30, 1.0), w)):
         rep = report_inproc(rec, view)
-        check(any("the sidecar is not this recording's" in x for x in rep.faults),
-              "%s: still the one-frame rule's fault (%s)" % (name, solo(rep)[-40:]))
+        check(any("the sidecar is not this recording's" in x for x in rep.faults)
+              and not any("the tight angle rule did not judge" in x for x in rep.notes),
+              "%s: still the one-frame rule's fault, and no 'did not judge' note beside it (%s)"
+              % (name, solo(rep)[-40:]))
     # The window's stated limit: a lead of exactly one move lands on the next tick's frame.
     lim = report_inproc(snapped(L, 10, deg=q), steady)
     check(verdict(lim) == "BLIND", "the stated limit: 1-move leads on 1 move in 10 at a steady +23 land within the "
@@ -3929,8 +3931,12 @@ def case_angle_one_frame_rule_needs_an_alignment():
           % solo(m60)[:40])
     full = report_inproc(P, ev)
     check(verdict(full) == "FAULT", "CONTROL: the same early frames at full cover fault (%s)" % verdict(full))
-    # A 0/+1 wobble -- every other move a tick stale: 0 and +1 together line the files up, so the one-frame rule
-    # joins at both (within a tick) and convicts nothing it cannot see off all of them.
+    # STALE ANGLES INTERLEAVED ARE NOT A DELAY STEP (review round 2: a second offset with no distance or contiguity
+    # bound let k-back stale angles on 1 move in 4 explain themselves, for any k).
+    for k in (1, 2, 5, 20, 40):
+        rep = report_inproc(snapped(P, 4, deg=-k * q, start=2), view_for(P))
+        check(verdict(rep) == "FAULT", "%d-move-stale angles on 1 move in 4 at a confident 0: FAULT (%s)"
+              % (k, verdict(rep)))
     rows, out = [l.split() for l in P if l.startswith("in ")], []
     k = 0
     for l in P:
@@ -3941,11 +3947,71 @@ def case_angle_one_frame_rule_needs_an_alignment():
                 l = " ".join(f)
             k += 1
         out.append(l)
-    tie = report_inproc(out, view_for(P))
-    check(verdict(tie) == "BLIND" and any("so it joined at +0/+1/+2 ticks" in x for x in tie.notes),
-          "every other move a tick stale (a 0/+1 wobble): BLIND, joined at +0..+2 (%s)" % verdict(tie))
-    tie2 = report_inproc(snapped(out, 30, 1.0, start=7), view_for(P))
-    check(verdict(tie2) == "FAULT", "...with 1 deg snaps on 1 move in 30 as well: FAULT (%s)" % verdict(tie2))
+    check(verdict(report_inproc(out, view_for(P))) == "FAULT", "every other move a tick stale: FAULT")
+    # AN HONEST DELAY STEP (ANG_STEP_SEGS): a covered client whose delay steps mid-run, or spikes, for a stretch.
+    # The parent faulted every one; the join takes the second offset over the stretch, one-frame and sweep alike.
+    H = build(sweep=600, packets=1200)
+
+    def step_view(lines, k, lo, hi, stray=None):
+        """view_for, the tick column lowered by k over frames lo..hi of the run (labels hold, never step back);
+        `stray`: that frame shows the angle of the move 2 before it (one frame drawn late)."""
+        body = [ln.split() for ln in view_for(lines)[4:]]
+        n, top, end = len(body), 0, max(int(f[2]) for f in body)
+        for j, f in enumerate(body):
+            t = int(f[2]) - (k if lo * n <= j < hi * n else 0)
+            top = min(end, max(top, t, 0))
+            f[2] = "%d" % top
+        if stray is not None:           # one move whose frame came late and whose angle was drawn 2 early
+            body[stray - 2][3:5], body[stray][3:5] = body[stray][3:5], body[stray - 3][3:5]
+        return view_for(lines)[:4] + [" ".join(f) for f in body]
+
+    def stale_ticks(lines, ticks, which):
+        """The `in` rows numbered in `which` carry the angles of the row `ticks` run ticks before them."""
+        rows = [l.split() for l in lines if l.startswith("in ")]
+        bytick = {int(f[2]): f for f in rows}
+        out, k = [], 0
+        for l in lines:
+            if l.startswith("in "):
+                src = bytick.get(int(l.split()[2]) - ticks)
+                if k in which and src:
+                    f = l.split()
+                    f[7:9] = src[7:9]
+                    l = " ".join(f)
+                k += 1
+            out.append(l)
+        return out
+    for k, lo, hi in ((4, 0.5, 1.0), (-2, 0.5, 1.0), (2, 0.49, 0.51), (5, 0.49, 0.51), (2, 0.985, 1.0)):
+        rep = report_inproc(H, step_view(H, k, lo, hi))
+        check(verdict(rep) == "BLIND" and "A DELAY STEP" in solo(rep),
+              "an honest delay step of %+d over %g-%g of the run: BLIND, not FAULT (%s; %s)"
+              % (k, lo, hi, verdict(rep), rep.faults[:1] or solo(rep)[-60:]))
+    sp = report_inproc(H, step_view(H, 2, 0.49, 0.51, stray=300))
+    check(verdict(sp) == "BLIND", "...a spike beside one stray frame drawn late: BLIND (ANG_STEP_RUN) (%s)"
+          % verdict(sp))
+    far12 = report_inproc(H, step_view(H, 12, 0.5, 1.0))
+    check(verdict(far12) == "FAULT", "a step of +12, past ANG_CMD_STEP: FAULT (%s)" % verdict(far12))
+    # The bound, and its price: three spikes change places six times, over ANG_STEP_SEGS, so even an honest client
+    # spiking three times faults.  (A lie that is exactly a constant tick delay over one stretch reads as one step.)
+    def spikes(lines, k, at):
+        body = [ln.split() for ln in step_view(lines, 0, 0, 0)[4:]]
+        n, top, end = len(body), 0, max(int(f[2]) for f in body)
+        for j, f in enumerate(body):
+            t = int(f[2]) - (k if any(a * n <= j < (a + 0.02) * n for a in at) else 0)
+            top = min(end, max(top, t, 0))
+            f[2] = "%d" % top
+        return view_for(lines)[:4] + [" ".join(f) for f in body]
+    three = report_inproc(H, spikes(H, 2, (0.2, 0.5, 0.8)))
+    check(verdict(three) == "FAULT", "three 2-tick delay spikes: FAULT, the bound's price (%s)" % verdict(three))
+    two = report_inproc(H, spikes(H, 2, (0.5, 0.98)))
+    check(verdict(two) == "BLIND", "...a spike and a step at the end (3 change places): BLIND (%s)" % verdict(two))
+    # The step needs cover too: on a fast client (2 frames on 2 ticks in 3) the same stale stretch, 4 ticks back, is
+    # past the sweep's cut and stays its fault.
+    dv2 = view_for(H, dense=2)
+    fast = dv2[:4] + [ln for j, ln in enumerate(dv2[4:]) if not (j % 2 and int(ln.split()[2]) % 3 == 0)]
+    fs = report_inproc(stale_ticks(H, 4, set(range(400, 700))), fast)
+    check(any("does not describe this recording" in x or "does not match its sidecar" in x for x in fs.faults),
+          "a 4-tick-stale stretch at 33%% cover stays the sweep's fault (no step under ANG_SOLO_COVER) (%s)"
+          % verdict(fs))
     # A sidecar 0.3 deg off everywhere (under the sweep's cut) plus exact frames replaying the last 60 moves at run
     # ticks 0..: the far offset the replay names joins little (ANG_LAG_COVER), so the one-frame rule convicts at 0.
     F = build(sweep=600, packets=1400)
@@ -3986,6 +4052,26 @@ def case_angle_one_frame_rule_needs_an_alignment():
     thin3 = report_inproc(D, dv[:4] + [" ".join(f) for f in d3])
     check(not thin3.faults, "...and with 0.2 deg on 3 ticks in 10 (+6 misses 30%%, as the live runs' 15-37%%) (%s)"
           % thin3.faults[:1])
+    d7 = [ln.split() for ln in dv[4:]]
+    for k, f in enumerate(d7):
+        if k % 150:
+            f[4] = "%.2f" % (float(f[4]) + (0.2 if int(f[2]) % 10 < 7 else 0.03))
+    thin7 = report_inproc(D, dv[:4] + [" ".join(f) for f in d7])
+    check(any("does not describe this recording" in x for x in thin7.faults),
+          "CONTROL: with 0.2 deg on 7 ticks in 10 (+6 misses 70%% of what 0 misses) the join stays at 0 (%s)"
+          % [x[:60] for x in thin7.faults[:1]])
+    # As in sweep_offset, the join moves only when nothing aligns: with offset 0's misses under ANG_LAG_FLOOR (here
+    # raised over them, the winner refused by ANG_LAG_EDGE) the same pair keeps its join at 0.
+    import reccheck as _rg
+    kf, ke = _rg.ANG_LAG_FLOOR, _rg.ANG_LAG_EDGE
+    _rg.ANG_LAG_FLOOR, _rg.ANG_LAG_EDGE = 150.0, 100.0
+    try:
+        gu = report_inproc(D, dv[:4] + [" ".join(f) for f in db])
+    finally:
+        _rg.ANG_LAG_FLOOR, _rg.ANG_LAG_EDGE = kf, ke
+    check(any("does not describe this recording" in x for x in gu.faults)
+          and not any("the sweep rules judge at" in x for x in gu.notes),
+          "with offset 0's misses under ANG_LAG_FLOOR the join does not move (%s)" % [x[:50] for x in gu.notes[:1]])
     blk = report_inproc(snapped(D, 10 ** 6, 30.0, 60, start=150), dv[:4] + [" ".join(f) for f in db])
     check(any("does not describe this recording" in x or "does not match its sidecar" in x for x in blk.faults),
           "CONTROL: the same pair with 60 moves 30 deg off: the sweep still faults at +6")
