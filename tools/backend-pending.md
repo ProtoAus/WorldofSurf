@@ -1,5 +1,20 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 28 Nov 2026 16:55:45Z: gen1859 LIVE (primary 38933f28) -- finished by hand after the 14:25 hold (worldofsurf-62)
+Lex chose to finish the held swap by hand (option A) rather than build a new generation. promote1859-r3.py
+(FTESurf-private/worktrees/acland-20261128-62/hand1859, sha256 4b223566; 3 review rounds x 2 lenses, REVIEW.md there)
+drives the kit's own operator (successor.py at its PIN ee2fa658, REF 399bb44e, REV 50da6a7b): park cron, close_stop
+fallback 80fe56e1, drained capture, close_unused + start_closed('primary', 'primary-admission'), accept_closed, finish.
+Launched 16:54:16Z (slot :54), lobbies 503 16:54:19-16:55:44 (~85 s), all 12 back 16:56Z. Evidence
+gen1859-20261128-62/backend/operator/hand-promote-20261128T165418Z (completed.json). Postflight (hand-path copy
+tools/postflight_hand.py: same live checks, evidence graded from the hand dir) PASS, failures []; mapwatch PENDING
+(rerun --mapwatch-only after 18:23Z). record_built filled: primary 38933f28 / manifest 5c946cbc = next CURRENT, so
+genkit/advance.py works as usual for the next kit.
+- LIVE now: P1868 (receipts.ticks filled by the sweep; top-10/NOEV attach a receipt only to its own finish), P1862
+  (viewmodel hands 32-63), plus the step-6 readers (P1867, P1865 readers, P1869) live since 13:48.
+- 15f: verdicts exported to gen1859-20261128-62/receipts-before-reread-20261128T170054Z.tsv (2,967 rows);
+  --reread-receipts marked 2,967 at 17:03Z; passes running (expect the 6 P1867 FAULTs -> VALID, rows gain ticks).
+
 ## 28 Nov 2026 14:25Z: gen1859 HELD; 7-min lobby outage; surfd back 14:32Z on its FALLBACK 80fe56e1 (worldofsurf-62)
 run_window 14:24:15Z: current gen1858 closed and drained, fallback 80fe56e1 qualified CLOSED (pid 3814905, 14:25:03Z), then
 close_stop('fallback') refused "unknown service actor; no stop": a systemd daemon-reload (tasupd root upgrade, same
