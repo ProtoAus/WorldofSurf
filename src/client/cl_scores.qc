@@ -2378,7 +2378,11 @@ float(vector rp, vector rs, float tick, float pad) Scores_DrawLocalRows =
 string(float idx) Scores_HelpTag =
 {
 	local string h, ev;
-	ev = (ob_noev[idx] > 0) ? " ^x888no evidence^7" : "";     // P1699
+	ev = (ob_plat[idx] > PLAT_VERIFIED) ? " ^x3CFLinux^7" : "";   // P1879: a word as well as the colour
+	if (ob_noev[idx] > 0)                                       // P1699
+		ev = strcat(ev, " ^x888no evidence^7");
+	else if (ob_noev[idx] < 0)                                  // P1879: the 21-28 Nov upload-bug notice
+		ev = strcat(ev, " ^x888upload bug^7");
 	if (ob_oldgame[idx] > 0)                                    // P1710
 		ev = strcat(ev, " ^x888unchecked^7");
 	h = bufstr_get(ob_bhelp, idx);
@@ -2399,6 +2403,7 @@ string(float idx) Scores_HelpTip =
 
 // P1603: the owner cell's hover, the platform mark's line over the runners' ("" neither). Any mark
 // above 0 reads as Linux's until a later value has its own words: unverified is the safe side.
+// P1879: the site's words (board.js PLAT_TIP, NOEV_TIP, NOEVBUG_TIP).
 string(float idx) Scores_OnlineTip =
 {
 	local string t;
@@ -2407,11 +2412,12 @@ string(float idx) Scores_OnlineTip =
 		t = strcat((ob_segs[idx] == 1) ? "1 segment" : sprintf("%g segments", ob_segs[idx]),
 		           strcmp(t, "") ? "\n" : "", t);
 	if (ob_plat[idx] > PLAT_VERIFIED)
-		t = strcat("Linux: Not mouse verified", strcmp(t, "") ? "\n" : "", t);
+		t = strcat("Linux: keyboard and mouse input can't be fully verified on Linux. That is a limit of Linux, not a fault in this run.",
+		           strcmp(t, "") ? "\n" : "", t);
 	if (ob_pad[idx] > 0)            // P1694
 		t = strcat("Controller", strcmp(t, "") ? "\n" : "", t);
-	if (ob_noev[idx] > 0)           // P1699
-		t = strcat(t, strcmp(t, "") ? "\n" : "", "No evidence: this top-10 run's view file or input journal never arrived");
+	if (ob_noev[idx])               // P1699, P1879
+		t = strcat(t, strcmp(t, "") ? "\n" : "", Online_NoevTip(ob_noev[idx]));
 	if (ob_oldgame[idx] > 0)        // P1710
 		t = strcat(t, strcmp(t, "") ? "\n" : "", "Unchecked: this run's game was too old to report its script and controller checks; it stays up, valid as of its date");
 	return t;
@@ -4891,8 +4897,9 @@ void() Scores_Status =
 	if (shown)
 	{
 		Font_Set(ui_font_ui);
-		for (i = 0; i < ob_n && i < 12; i = i + 1)
-			print(sprintf("  drawn %g \"%s\"\n", i, Scores_OnlineName(i)));
+		for (i = 0; i < ob_n && i < 12; i = i + 1)   // P1879: and its hover, one line
+			print(sprintf("  drawn %g \"%s\"  tip \"%s\"\n", i, Scores_OnlineName(i),
+			              strreplace("\n", " | ", Scores_OnlineTip(i))));
 		Font_Reset();
 	}
 	print(sprintf("  follow %g leg %g/%g ticks %g  seek %g wait %g  rank %g\n",

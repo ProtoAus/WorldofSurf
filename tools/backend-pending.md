@@ -1,5 +1,21 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## P1879 evidence marks for every platform, upload-bug notice, Linux tag -- NEXT generation (worldofsurf-62, 29 Nov)
+Lex 29 Nov: runs stay up, tagged; the journal is expected from every lobby run; Linux runs say what Linux cannot prove;
+"leave their runs, with place a notice for the reason. as long as we have the history". Members: surfd/surfd.py
+(noev_reasons on every platform; `noevbug` before SURFD_NOEV_BUGFIX_UNTIL, `noev` after; SURFD_NOEV_SINCE and
+SURFD_NOEV_BUGFIX_UNTIL settings), web/board.js + board.css (Linux tag, per-reason tooltips, the notice). No new files,
+no schema change. board.js/css alone could go ahead via publish_board.py (it reads `plat`, and `noev` as before).
+Lobby QC (cl_online/cl_scores: Linux tag, reasons, the notice) rides a lobby progs deploy; menu.dat's Linux tooltip
+rides a release. Switch-on is the owner's, in surfd.env, after the generation (README "Evidence marks"):
+  SURFD_NOEV=1  SURFD_NOEV_JOURNAL_SINCE=1795255218 (0.1.55)  [SURFD_NOEV_SINCE 21 Nov and
+  SURFD_NOEV_BUGFIX_UNTIL 1795844880 = 0.1.72 are the defaults]
+Pi, 29 Nov ~05:10Z (read-only): Linux ranked rows since 21 Nov with a receipt have a journal read (BLIND/OK) in 94 of
+115 before 0.1.72 and 12 of 12 after; Linux replays with a receipt: 80 of 80. Windows rows: 60 of 229 before, 100 of
+139 after. Simulated top 10 (a read-only script, not surfd) from 0.1.72: Windows 35 complete, 3 journal, 3 view,
+2 receipt; Linux 3 complete, 1 receipt.
+Check: surfd/test_noev.py (subject 0 failed; control 19 failed).
+
 ## 29 Nov 2026 04:27:50Z: gen1877 LIVE (primary 236fa666, source ba7c18b6) -- P1872 + P1877 readers, P1873, P1876, P1878, P1897, P1904 (worldofsurf-62)
 Lex Root 04:09:49Z (backup .owner-backup-p1877-hhyazfix; observe 39b2b81f / policy 6508780b / proposal c70e574a). Readers
 hand-installed 04:10:17Z (hidcheck 4ace77ed, rcptcheck 0aed5b64, reccheck 62fe8ddb; *.pre1877-20261129T041017Z). PIN f5507eff,

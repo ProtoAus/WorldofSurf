@@ -1,6 +1,9 @@
 # The engine build this QuakeC requires.
 # P1918: world surfaces take r_shadows_worldbias (0) in the sun cascades (client renderer + hl2 plugin; no protocol, VM or qcbuild change).
 # P1916: Wayland reads input at frame start (with vsync off it was read only after the swap); P1914 review fixes (client only; no protocol, VM or qcbuild change). Commit includes P1917.
+# P1879: the no-evidence mark needs the input journal on every platform; 21-28 Nov runs get an upload-bug notice
+# (`noevbug`) instead; a visible Linux tag on the site and lobby boards (surfd, board.js, csprogs; menu wording rides
+# a release). No engine pin, protocol or qcbuild change. Still off until surfd.env SURFD_NOEV=1.
 # P1917: on a cascade-sun map a Source model keeps its lamps' light under the live sun (client renderer + hl2 plugin; no protocol, VM or qcbuild change).
 # P1915: with bloom on, the auto-exposure measures the scene before its bloom (client renderer only; no protocol, VM or qcbuild change).
 # P1914: r_latewarp, a late camera warp just before the GL swap, off by default (client renderer and a read-only input peek; no protocol, VM or qcbuild change).

@@ -1475,7 +1475,9 @@ string(float i) Mlb_NameTip =
 	local float m;
 	t = Mlb_SegTip(i);
 	m = stof(Mlb_X(i, 1));
-	if (m & MLB_M_LINUX) t = strcat("Linux: Not mouse verified", strcmp(t, "") ? "\n" : "", t);
+	if (m & MLB_M_LINUX)            // P1879: the site's and the lobby board's words
+		t = strcat("Linux: keyboard and mouse input can't be fully verified on Linux. That is a limit of Linux, not a fault in this run.",
+		           strcmp(t, "") ? "\n" : "", t);
 	if (m & MLB_M_PAD) t = strcat("Controller", strcmp(t, "") ? "\n" : "", t);
 	return t;
 };

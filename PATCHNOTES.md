@@ -107,6 +107,10 @@
 ### P1893 Player name colours
 - Names above players now match the base colour of their avatar, even if the cross is a different colour.
 
+### P1879 Clearer leaderboard tags
+- Linux runs show a small Linux tag on the leaderboards: the game cannot fully check keyboard and mouse input on Linux. The run stays ranked.
+- A top run whose evidence never arrived says which piece is missing when you hover its tag. Runs from 21-28 Nov say it was lost to an upload bug that is now fixed, and are not held against the player.
+
 ### P1874 A restart starts the map fresh for you
 - When !r, !m, !s or !b starts a new attempt, or you go back into the start, what the map gave you on the last attempt (a name or class some maps check, one-time triggers you already used) is reset, as if you had just joined.
 - Restarting the stage you are on in the middle of a run keeps it, as it keeps the clock.

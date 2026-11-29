@@ -255,7 +255,11 @@ EVIDENCE_SETTLE = 600    # s; a file with no `end` younger than this may be mid-
 # P1699 (Lex, 21 Nov: "Show it with a 'no evidence' mark"): a WOS top-10 main-course or bonus run whose evidence never
 # arrived is marked on the boards. Runs before NOEV_SINCE are not judged (older rows predate receipts); a run is judged
 # only once the receipt reader's watermark is NOEV_MARGIN past its submission.
-NOEV_SINCE = 1795219200  # 2026-11-21 00:00 UTC
+NOEV_SINCE = 1795219200  # 2026-11-21 00:00 UTC; SURFD_NOEV_SINCE overrides (epoch seconds)
+# P1879 (Lex, 29 Nov: "leave their runs, with place a notice for the reason. as long as we have the history"): a run
+# submitted before NOEV_BUGFIX_UNTIL, the 0.1.72 release that fixed Windows uploads (P1854), carries its reason as
+# `noevbug` -- a notice that a game bug lost the evidence -- instead of `noev`.
+NOEV_BUGFIX_UNTIL = 1795844880  # 2026-11-28 05:48 UTC; SURFD_NOEV_BUGFIX_UNTIL overrides
 NOEV_MARGIN = 120        # s; the receipt is written at the run's end, a moment before the post
 # s; how long sweep.py holds a receipt's signed journal PENDING (re-read when
 # the .hid appears) before calling it ABSENT.  A 4 MiB journal is 5462 768-byte
@@ -829,13 +833,23 @@ PUBLIC_HOST = load_public_host(setting("SURFD_PUBLIC_HOST"))
 # previous 14 days lacked a view file or a Windows journal (uploads are opt-in or best effort), so it would mark
 # almost every top-10 run; it goes on once top-10 evidence is uploaded reliably.
 NOEV_ON = (setting("SURFD_NOEV") or "").strip() == "1"
+
+
+def _epoch_setting(name, default, unset):
+    raw = (setting(name) or "").strip()
+    if re.fullmatch(r"[0-9]{1,12}", raw):
+        return int(raw)
+    if raw:
+        log.warning("%s %r is not epoch seconds; %s", name, raw[:32], unset)
+    return default
+
+
+NOEV_SINCE = _epoch_setting("SURFD_NOEV_SINCE", NOEV_SINCE, "runs are judged from 21 Nov")
+NOEV_BUGFIX_UNTIL = _epoch_setting("SURFD_NOEV_BUGFIX_UNTIL", NOEV_BUGFIX_UNTIL, "the notice ends at 0.1.72")
 # P1703 (Lex, 21 Nov: runs before the journal became part of online play are "dated, and accepted"): a missing
-# Windows journal counts only for runs submitted from SURFD_NOEV_JOURNAL_SINCE (epoch seconds; set it when the release
-# whose menu asks for terms 10 is out). Unset: the journal is never required.
-_njs = (setting("SURFD_NOEV_JOURNAL_SINCE") or "").strip()
-NOEV_JOURNAL_SINCE = int(_njs) if re.fullmatch(r"[0-9]{1,12}", _njs) else 0
-if _njs and not re.fullmatch(r"[0-9]{1,12}", _njs):
-    log.warning("SURFD_NOEV_JOURNAL_SINCE %r is not epoch seconds; the journal is not required", _njs[:32])
+# journal counts only for runs submitted from SURFD_NOEV_JOURNAL_SINCE (set it to the release whose menu asks for
+# terms 10). Unset: the journal is never required. P1879: on every platform, Linux included.
+NOEV_JOURNAL_SINCE = _epoch_setting("SURFD_NOEV_JOURNAL_SINCE", 0, "the journal is not required")
 # RANKED MEANS LINKED (Patch 629, ROADMAP 14.3 a).  On unless the setting is
 # "0": a ranked row is stored under the SteamID of the account the run's
 # connection proved a key of, and a run with no such account goes to the
@@ -3601,11 +3615,11 @@ def board_counts(db, mapname, track, leg, style, base=None, name=""):
 
 
 def noev_reasons(db, cands):
-    """P1699: {runid: why} for (runid, submitted, plat, ticks) WOS top-10 candidates whose evidence is missing --
+    """P1699: {(runid, ticks): why} for (runid, submitted, ticks) WOS top-10 candidates whose evidence is missing --
     "receipt" (none was read, or the run has no id), "finish" (P1868: the runid's receipt is for another finish, a
-    save-load after a finish keeping the runid), "view" (no view file uploaded) or "journal" (a Windows run's input
-    journal never arrived), keyed (runid, ticks). A run the receipt reader has not passed yet, or before NOEV_SINCE,
-    is not judged."""
+    save-load after a finish keeping the runid), "view" (no view file uploaded) or "journal" (the input journal never
+    arrived; P1879: any platform). A run the receipt reader has not passed yet, or before NOEV_SINCE, is not
+    judged. Read from the stored runs/receipts rows on every request: nothing is written or removed."""
     cands = [c for c in cands if c[1] >= NOEV_SINCE]
     if not NOEV_ON or not cands:
         return {}
@@ -3626,7 +3640,7 @@ def noev_reasons(db, cands):
                             % (tcol, ",".join("?" * len(part))), part):
             got[r[0]] = (r[1], r[2], r[3])
     out = {}
-    for runid, submitted, plat, ticks in cands:
+    for runid, submitted, ticks in cands:
         if through < submitted + NOEV_MARGIN:
             continue
         rc = got.get(runid) if runid not in ("", "-") else None
@@ -3636,7 +3650,7 @@ def noev_reasons(db, cands):
             out[(runid, ticks)] = "finish"
         elif not rc[0]:
             out[(runid, ticks)] = "view"
-        elif not plat and rc[1] == "ABSENT" and NOEV_JOURNAL_SINCE and submitted >= NOEV_JOURNAL_SINCE:
+        elif rc[1] == "ABSENT" and NOEV_JOURNAL_SINCE and submitted >= NOEV_JOURNAL_SINCE:
             out[(runid, ticks)] = "journal"
     return out
 
@@ -3742,6 +3756,8 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
                 rows[-1]["get"] = token
     # P1699: a WOS top-10 main-course or bonus run whose evidence never arrived (noev_reasons). On a combined board a
     # WOS row's place there bounds its WOS rank from above; past 10 the rank is counted on the board's index.
+    # P1879: `noevbug` before NOEV_BUGFIX_UNTIL, `noev` after; a game whose board knows only `noev` (P1699) shows
+    # nothing for the notice rather than "no evidence". Rows are only annotated, never dropped or reordered.
     if style != STYLE_TAS and leg == 0 and (tier == TIER_RANKED or combined) and rows:
         cands = []
         for out, row in zip(rows, fetched):
@@ -3755,11 +3771,11 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
                     (row["rmap"], track, leg, TIER_RANKED, style,
                      row["millis"], row["submitted"], row["player"])).fetchone()[0]
             if rk <= 10:
-                cands.append((row["runid"], row["submitted"], row["plat"], row["ticks"], out))
-        why = noev_reasons(db, [c[:4] for c in cands])
-        for runid, _sub, _plat, ticks, out in cands:
+                cands.append((row["runid"], row["submitted"], row["ticks"], out))
+        why = noev_reasons(db, [c[:3] for c in cands])
+        for runid, sub, ticks, out in cands:
             if (runid, ticks) in why:
-                out["noev"] = why[(runid, ticks)]
+                out["noevbug" if sub < NOEV_BUGFIX_UNTIL else "noev"] = why[(runid, ticks)]
     return rows
 
 

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """P1699: a WOS top-10 main-course or bonus run whose evidence never arrived carries `noev` on the board rows
 (the reason: receipt, view or journal), once the receipt reader's watermark has passed it.
+P1879: the journal is required on every platform; runs from 21 Nov to the 0.1.72 upload fix carry `noevbug`
+(a notice) instead; the Linux `plat` mark is independent of both; no row is ever dropped.
 
     python surfd/test_noev.py
 """
+import calendar
 import os
+import re
 import sqlite3
 import sys
 
@@ -51,6 +55,126 @@ def marks(body):
     return {r["player"]: r.get("noev") for r in rows}
 
 
+T21 = calendar.timegm((2026, 11, 21, 0, 0, 0))      # NOEV_SINCE's default
+T072 = calendar.timegm((2026, 11, 28, 5, 48, 0))    # 0.1.72 published (P1854's Windows upload fix)
+WHYS = ("receipt", "finish", "view", "journal")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def tags(rows, by="player"):
+    """{row: (noev, noevbug, plat)} with None for an absent key."""
+    return {r[by]: (r.get("noev"), r.get("noevbug"), r.get("plat")) for r in rows}
+
+
+def bare(rows, by="player"):
+    """Rows without the two evidence keys: what the mark must never change."""
+    return [{k: v for k, v in r.items() if k not in ("noev", "noevbug")} for r in rows]
+
+
+def p1879_bands():
+    mod = test_board.fresh()
+    setup(mod)
+    # ranks 1-10: each reason on Windows (w-) and Linux (l-), then a complete pair; 11 and 12 are never judged
+    seed = [("w-%s" % w, None) for w in WHYS] + [("l-%s" % w, "1") for w in WHYS] \
+        + [("w-ok", None), ("l-ok", "1"), ("l-r11", "1"), ("w-r12", None)]
+    for i, (player, plat) in enumerate(seed):
+        body = test_board.submit(mod, player=player, name=player.upper(), ticks=str(4000 + i * 100),
+                                 runid="r-" + player, plat=plat)
+        if not (isinstance(body, dict) and body.get("stored")):
+            check("P1879 seed %s stored" % player, False, body)
+    for i, (player, _plat) in enumerate(seed[:10]):
+        why = player[2:]
+        if why == "receipt":
+            continue
+        receipt(mod, "r-" + player, angles="" if why == "view" else "OK",
+                journal="ABSENT" if why == "journal" else "OK",
+                ticks=4000 + i * 100 + (7 if why == "finish" else 0))
+    watermark(mod, 2000000000)
+    players = [p for p, _ in seed]
+    linux = {p: (1 if plat else None) for p, plat in seed}
+
+    def page(**kw):
+        return test_board.board(mod, limit="50", **kw)["rows"]
+
+    mod.NOEV_ON = False
+    off = page()
+    eq("P1879 control: all 12 runs listed in time order with the switch off", [r["player"] for r in off], players)
+    eq("P1879: the Linux tag with the switch off is plat 1 on every Linux row, ranks 11 included",
+       {p: t[2] for p, t in tags(off).items()}, linux)
+    eq("P1879 control: no evidence key with the switch off", {t[:2] for t in tags(off).values()}, {(None, None)})
+
+    mod.NOEV_ON = True
+    mod.NOEV_JOURNAL_SINCE = T21
+    until = getattr(mod, "NOEV_BUGFIX_UNTIL", None)
+    eq("P1879: the notice ends at the 0.1.72 release by default", until, T072)
+    eq("P1879: NOEV_SINCE stays 21 Nov by default", mod.NOEV_SINCE, T21)
+    want_reason = {p: (p[2:] if i < 8 else None) for i, p in enumerate(players)}
+    bands = (("before 21 Nov", T21 - 1, None), ("21 Nov exactly", T21, "noevbug"),
+             ("a second before 0.1.72", T072 - 1, "noevbug"), ("0.1.72 exactly", T072, "noev"),
+             ("after 0.1.72", T072 + 86400, "noev"))
+    for label, at, key in bands:
+        sql(mod, "UPDATE runs SET submitted = ?", (at,))
+        for tier in ("ranked", "combined"):
+            mod.NOEV_ON = False
+            control = page(tier=tier)
+            mod.NOEV_ON = True
+            rows = page(tier=tier)
+            want = {p: ((want_reason[p] if key == "noev" else None),
+                        (want_reason[p] if key == "noevbug" else None), linux[p]) for p in players}
+            eq("P1879 %s, %s board: %s" % (label, tier, key or "nothing judged"), tags(rows), want)
+            eq("P1879 %s, %s board: every run still listed, in order, nothing else changed" % (label, tier),
+               (len(rows), bare(rows)), (len(players), control))
+    # the website's route (rows without `player`; names are the players upper-cased)
+    sql(mod, "UPDATE runs SET submitted = ?", (T072 - 1,))
+    resp = mod.app.test_client().get("/board/api/map", query_string={"map": "surf_test", "track": "0", "leg": "0",
+                                                                     "style": "clean"})
+    web = resp.get_json().get("rows", []) if resp.status_code == 200 else []
+    eq("P1879 site board: the notice, the reason and the Linux tag reach /board/api/map",
+       tags(web, "name"), {p.upper(): (None, want_reason[p], linux[p]) for p in players})
+    return mod
+
+
+def p1879_settings():
+    names = ("SURFD_NOEV_SINCE", "SURFD_NOEV_BUGFIX_UNTIL", "SURFD_NOEV_JOURNAL_SINCE")
+    saved = {k: os.environ.get(k) for k in names}
+    try:
+        os.environ.update({"SURFD_NOEV_SINCE": "1795000000", "SURFD_NOEV_BUGFIX_UNTIL": "1795900000",
+                           "SURFD_NOEV_JOURNAL_SINCE": "1795255218"})
+        mod = test_board.fresh()
+        eq("P1879: SURFD_NOEV_SINCE / _BUGFIX_UNTIL / _JOURNAL_SINCE are read as epoch seconds",
+           (mod.NOEV_SINCE, getattr(mod, "NOEV_BUGFIX_UNTIL", None), mod.NOEV_JOURNAL_SINCE),
+           (1795000000, 1795900000, 1795255218))
+        os.environ.update({"SURFD_NOEV_SINCE": "28 Nov", "SURFD_NOEV_BUGFIX_UNTIL": "-1",
+                           "SURFD_NOEV_JOURNAL_SINCE": "soon"})
+        mod = test_board.fresh()
+        eq("P1879: a value that is not epoch seconds keeps the default",
+           (mod.NOEV_SINCE, getattr(mod, "NOEV_BUGFIX_UNTIL", None), mod.NOEV_JOURNAL_SINCE), (T21, T072, 0))
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def p1879_boards_read_every_word():
+    """Every reason word the API can carry has its words on the site and in the lobby's board (csprogs)."""
+    with open(os.path.join(HERE, "web", "board.js"), encoding="utf-8") as fh:
+        js = fh.read()
+
+    def keys(var):
+        m = re.search(r"var %s = \{(.*?)\};" % var, js, re.S)
+        return set(re.findall(r"(\w+):", m.group(1))) if m else set()
+    eq("P1879 site: a 'No evidence' tooltip for every reason", set(WHYS) <= keys("NOEV_TIP"), True)
+    eq("P1879 site: an upload-bug notice for every reason", set(WHYS) <= keys("NOEVBUG_WHAT"), True)
+    eq("P1879 site: rows read `noevbug`", "o.noevbug" in js, True)
+    eq("P1879 site: the Linux tag is a visible tag, not only a colour", "tag('ostag', PLAT_TAG, PLAT_TIP)" in js, True)
+    with open(os.path.join(HERE, "..", "src", "client", "cl_online.qc"), encoding="utf-8") as fh:
+        qc = fh.read()
+    eq("P1879 lobby board: cl_online.qc reads `noevbug` and every reason word",
+       all('"%s"' % w in qc for w in WHYS + ("noevbug",)), True)
+
+
 def main():
     mod = test_board.fresh()
     setup(mod)
@@ -64,7 +188,7 @@ def main():
         receipt(mod, "r-p%02d" % i)
     receipt(mod, "r-p02", angles="")                     # no view
     receipt(mod, "r-p03", journal="ABSENT")              # a Windows run without its journal
-    receipt(mod, "r-p04", journal="ABSENT")              # a Linux run (plat 1): no journal is expected
+    receipt(mod, "r-p04", journal="ABSENT")              # a Linux run (plat 1): P1879, the journal is expected too
     # p10 and p11 (ranks 11 and 12) have no receipt
     m = marks(test_board.board(mod))
     eq("no watermark: nothing is marked", [k for k, v in m.items() if v], [])
@@ -87,8 +211,8 @@ def main():
     mod.NOEV_JOURNAL_SINCE = 1
     m = marks(test_board.board(mod))
     eq("ranked board: the missing pieces are named",
-          {k: v for k, v in m.items() if v}, {"p02": "view", "p03": "journal", "p09": "receipt"})
-    eq("a Linux run without a journal is not marked", m.get("p04"), None)
+          {k: v for k, v in m.items() if v}, {"p02": "view", "p03": "journal", "p04": "journal", "p09": "receipt"})
+    eq("P1879: a Linux run without a journal is marked like a Windows one", m.get("p04"), "journal")
     eq("ranks 11 and 12 (no receipts) are not judged", (m.get("p10"), m.get("p11")), (None, None))
     eq("complete evidence carries no key", "noev" in [r for r in test_board.board(mod)["rows"]
                                                          if r["player"] == "p00"][0], False)
@@ -115,7 +239,7 @@ def main():
              " 66.666667, 1000, 0, '', '', 1, 0)")
     m = marks(test_board.board(mod, tier="combined", limit="20"))
     eq("combined board: the same WOS runs are marked, p09 at place 11 included",
-          {k: v for k, v in m.items() if v}, {"p02": "view", "p03": "journal", "p09": "receipt"})
+          {k: v for k, v in m.items() if v}, {"p02": "view", "p03": "journal", "p04": "journal", "p09": "receipt"})
 
     # runs before NOEV_SINCE are not judged
     old = mod.NOEV_SINCE
@@ -130,6 +254,10 @@ def main():
     test_board.submit(mod, player="st", name="St", ticks="500", leg="2", runid="r-st")
     m = marks(test_board.board(mod, leg=2))
     eq("a stage row is not marked", m.get("st"), None)
+
+    p1879_bands()
+    p1879_settings()
+    p1879_boards_read_every_word()
 
     print("%d failed" % len(FAILS))
     sys.exit(1 if FAILS else 0)
