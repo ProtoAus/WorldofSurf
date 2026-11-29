@@ -1,5 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 10:27Z: gen1923 LIVE (P1922 .view run clock + P1923 stand-in receipt address) + receipts re-read (worldofsurf-62)
+Guarded generation gen1923-20261129-62 from main edf94af3 (members sweep.py, templates/admin_run.html, admin_top10.html),
+primary 03ec149d, manifest aab60512; fallback = gen1879 code; native 83b65d72 unchanged; readers rcptcheck fcedbaef +
+reccheck 33855bfd hand-installed 10:01:33Z (backups .pre1923-20261129T100133Z); no schema change. Lex's Root install
+10:01:10Z; swap launched 10:24:15Z, returned 10:27Z; POSTFLIGHT PASS (mapwatch due after 12:23Z). SURFD_NOEV=1 unchanged.
+Receipt re-read 10:28-11:03Z (Lex chose it 29 Nov; export receipts-before-reread-20261129T102820Z.tsv): exactly the 7
+expected moves -- 5 ".view run clock goes backwards" FAULTs (21 Sep-14 Oct) -> VALID with angles BLIND, 1 proxy-address
+FAULT -> VALID with its note (admin shows it amber), 1 LAN receipt reason-only -- nothing else. All 3,106 receipts VALID.
+DB backup surfd.db.bak-pre1923-20261129T095343Z.
+
 ## 29 Nov 2026 11:01Z: lobbies = 0.1.75 progs LIVE, engine + plugin unchanged (worldofsurf-97)
 All 12 lobbies restarted 11:01:13-11:01:33Z (tools/deploy0175.sh in release0175-97, progs only): qwprogs 1e6f0be0, csprogs 5e04be4e
 (release 0.1.75). Engine pair stays fteqw-svarm64 83b65d72 + fteplug_hl2_arm64.so b2358a53 (b6603fe98; P1919 is client-only), so
