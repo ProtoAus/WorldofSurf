@@ -1428,7 +1428,8 @@ attestation). Synthetic input and quiet controls show acting/non-acting behavior
 prove that YOUR real keyboard reads as zero. P1450/P1452 retain that acceptance limit. Restart
 captures are partial, not whole legacy totals, and queued-transition noise is not yet calibrated.
 
-Small check when the build is installed: run `exec cfg/test/p1424human.cfg` (it loads bhop_eazy,
+Small check (29 Nov: use `exec cfg/test/p1424kbd.cfg` instead -- load any map yourself, stay in the start zone; it records
+40 s to data/p1424_W.hid and does not quit; p1424human.cfg needs bhop_eazy installed and floods the console). Old recipe: run `exec cfg/test/p1424human.cfg` (it loads bhop_eazy,
 then records for 40 s). Click into the window and play normally -- move, jump, strafe, open chat
 and type a word or two. When it quits, the file is data/p1424_H.hid. Expected: `tools/hidcheck.py
 data/p1424_H.hid` shows `kbdobserve 1`, many '+' records, and legacy_keys 0. Any non-zero
