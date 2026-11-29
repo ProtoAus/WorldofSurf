@@ -65,6 +65,15 @@ the name -- the first worldofsurf-identity feed (P1593 stage 3) at the earliest,
 `ftesurf_update.rs` and `updatefeed.py`. The Linux archive then carries the plugin and its own
 `THIRD-PARTY.txt`.
 
+Windows launcher on a Linux host (P1913): `WOS-Launcher.exe` is built and signed by the launcher repo's
+`windows` workflow (Quakers-Launcher `.github/workflows/windows.yml`, signing through SignPath Foundation;
+`.signpath/README.md`). Start a manual run on `main` with **sign** ticked, approve it in SignPath, then
+pass its run id: `-WindowsLauncherRoot <launcher worktree at that run's commit> -WindowsBootstrapRun <run id>`.
+`Use-CIBootstrap` (bootstrap.ps1) refuses a run of another commit, branch, event or workflow, an
+unsuccessful run, a zip that misses GitHub's digest, another signer, or a signed exe that differs from
+the run's unsigned build beyond its signature (`test_bootstrap_reuse.ps1`). Without it, a Linux host
+reuses the previous release's Windows launcher (`-ReuseWindowsBootstrap`, same source only).
+
 The 128 MiB stage budget is the normal published 0.1.45/0.1.46 budget, not a
 bypass: their Windows stages are 125.72/126.87 MiB, already above the 80 MiB
 small-stage default. Keep the per-file limit and deny checks; review the actual

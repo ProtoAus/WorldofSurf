@@ -128,6 +128,9 @@ param(
     # and the WOS-Launcher-<version>.exe it names. Used only when that release recorded exactly this
     # launcher source (commit + full source fingerprint, clean); its bytes must hash to the record.
     [string] $ReuseWindowsBootstrap,
+    # P1913, Linux host: the id of a launcher-repo "windows" workflow run (a manual run on main with "sign") whose
+    # SignPath-signed exe becomes the Windows bootstrap; it must have built -WindowsLauncherRoot's clean commit.
+    [string] $WindowsBootstrapRun,
     # No inferred live feed or update rollback/Force override. Retained platforms need bytes.
     [switch] $FirstUpdateFeed,
     [string] $PreviousUpdateFeed,
@@ -508,6 +511,11 @@ function Get-BwLimit {
 # =============================================================================
 if ($Offline -and -not ($DryRun -or $PreflightOnly)) { Fail '-Offline is local preview only' }
 if ($BuildEngine -and -not $Build) { Fail '-BuildEngine requires -Build' }
+if ($WindowsBootstrapRun) {
+    if ($ReuseWindowsBootstrap) { Fail 'choose -ReuseWindowsBootstrap OR -WindowsBootstrapRun' }
+    if ($HostIsWindows) { Fail '-WindowsBootstrapRun is for a Linux host; a Windows host builds the bootstrap' }
+    foreach ($t in @('gh', 'openssl')) { if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { Fail "-WindowsBootstrapRun needs $t on PATH" } }
+}
 if ($PublishPrepared) {
     $allowed = @('PublishPrepared', 'PreparedSha256', 'DryRun', 'Offline', 'SkipUpload', 'SkipSite', 'VerifyFull', 'NoLobbyCheck', 'BwLimit', 'Tag', 'Prune', 'PruneKeep')
     foreach ($key in $PSBoundParameters.Keys) { if ($key -notin $allowed) { Fail "-$key is a preparation/destination input; prepared promotion cannot override it" } }
@@ -1089,12 +1097,15 @@ if ($Linux) {
 #  4.  STAGE
 # =============================================================================
 Step 'Build separately delivered Rust bootstrap'
-# A Linux host has no MSVC toolchain: it reuses the previous release's Windows bootstrap only when
-# that release recorded this exact source (Use-PublishedBootstrap); a Windows host rebuilds it.
+# A Linux host has no MSVC toolchain: it takes the signed exe of a launcher CI run of this exact commit
+# (-WindowsBootstrapRun, Use-CIBootstrap) or reuses the previous release's Windows bootstrap when that
+# release recorded this exact source (Use-PublishedBootstrap); a Windows host rebuilds it.
 if ($frozenWinBootstrap.commit -cne $bootstrapSource.commit -or $frozenWinBootstrap.source_sha256 -cne $bootstrapSource.source_sha256) {
     Info "Windows bootstrap source $($frozenWinBootstrap.commit.Substring(0, 9)), Linux $($bootstrapSource.commit.Substring(0, 9)) (P1668: separate)"
 }
-$bootstrap = if ($HostIsWindows) { Build-Bootstrap $frozenWinBootstrap } else {
+$bootstrap = if ($HostIsWindows) { Build-Bootstrap $frozenWinBootstrap } elseif ($WindowsBootstrapRun) {
+    $ciDir = Join-Path $OutDir "ci-bootstrap-$Ver-$WindowsBootstrapRun-$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))"
+    try { Use-CIBootstrap $frozenWinBootstrap (Get-CIBootstrapRun $WindowsBootstrapRun $ciDir) } catch { Fail $_.Exception.Message } } else {
     try { Use-PublishedBootstrap $frozenWinBootstrap $ReuseWindowsBootstrap } catch { Fail $_.Exception.Message } }
 $linuxBootstrap = if ($Linux) { Build-Bootstrap $bootstrapSource $LinuxDistro $LinuxBuildChroot } else { $null }
 if ($Linux) {
