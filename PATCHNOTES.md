@@ -21,6 +21,9 @@
 
 ## next
 
+### P1942 Smaller updates from the server
+- The movement-prediction data the server sends you with every update now goes in a compact binary form, about half its old size. Each update is around 10 bytes smaller (about a fifth of a quiet update). Older games and servers keep the old form automatically.
+
 ### P1941 Steadier lobby traffic and colours with many players
 - With more than 12 players, avatars and chat names no longer keep changing colour. Players who share a colour now keep it until one frees up.
 - Busy lobbies send player poses spread evenly over the ticks instead of all at once, so updates stay small and smooth. A test lobby of 25 sent about a third less data.
