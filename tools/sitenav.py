@@ -36,7 +36,7 @@ PUBLIC = (
     ('tas', 'TAS uploads', 'https://play.proto.bar/tasup/'),
 )
 DOWNLOAD = ('Download', './#download')
-FOOTER_EXTRA = (('Source', 'https://github.com/ProtoAus/WorldofSurf'),)
+FOOTER_EXTRA = (('Source', 'https://github.com/ProtoAus/WorldofSurf'), ('Code signing policy', 'codesigning.html'))
 ADMIN = (
     ('fleet', 'Fleet', '/admin/'),
     ('maps', 'Maps', '/admin/maps'),
@@ -115,7 +115,7 @@ def header(a, indent):
 def footer(a, indent):
     base = a.get('base', './')
     items = [(label, href(base, path)) for _key, label, path in PUBLIC]
-    items += [(DOWNLOAD[0], href(base, DOWNLOAD[1]))] + list(FOOTER_EXTRA)
+    items += [(DOWNLOAD[0], href(base, DOWNLOAD[1]))] + [(label, href(base, path)) for label, path in FOOTER_EXTRA]
     body = ''.join('<a href="%s">%s</a>' % (esc(u), esc(l)) for l, u in items)
     return indent + '<div class="fnav">' + body + '</div>\n'
 
