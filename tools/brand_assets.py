@@ -63,6 +63,11 @@ def sources():
             '<rect width="256" height="256" rx="48" fill="#59bfff"/>',
             lettering(font, "WOS", (22, 56, 212, 144), "#00131f"),
         ]))
+        # WOS-Launcher.exe's icon (Quakers-Launcher assets/wos-dl.ico): the WOS icon's grid, red = the site's #ff5c5c.
+        dl = svg(256, 256, "WOS DL — World of Surf launcher", '\n'.join([
+            '<rect width="256" height="256" rx="48" fill="#ff5c5c"/>',
+            lettering(font, "DL", (22, 56, 212, 144), "#00131f"),
+        ]))
         social = svg(1200, 630, "World of Surf", '\n'.join([
             '<rect width="1200" height="630" fill="#070b12"/>',
             '<path d="M96 64H1104" stroke="#59bfff" stroke-width="4"/>',
@@ -81,6 +86,7 @@ def sources():
             KIT / "wos-mono.svg": svg(256, 160, "WOS — World of Surf",
                                       lettering(font, "WOS", (8, 8, 240, 144), "#000000")),
             KIT / "social.svg": social,
+            KIT / "wos-dl.svg": dl,
         }
 
 
@@ -108,12 +114,16 @@ def exports(browser_path):
             for size in (180, 192, 512):
                 name = "apple-touch-icon.png" if size == 180 else f"worldofsurf-{size}.png"
                 files[SITE / name] = raster(icon, size, size)
-            ico = io.BytesIO()
-            # Render each small size at its native pixel grid; no thumbnail resampling.
-            sizes = (16, 24, 32, 48, 64, 128, 256)
-            images = [Image.open(io.BytesIO(raster(icon, n, n))).convert("RGBA") for n in sizes]
-            images[-1].save(ico, format="ICO", sizes=[(n, n) for n in sizes], append_images=images[:-1])
-            files[KIT / "worldofsurf.ico"] = ico.getvalue()
+            def ico(source):
+                out = io.BytesIO()
+                # Render each small size at its native pixel grid; no thumbnail resampling.
+                sizes = (16, 24, 32, 48, 64, 128, 256)
+                images = [Image.open(io.BytesIO(raster(source, n, n))).convert("RGBA") for n in sizes]
+                images[-1].save(out, format="ICO", sizes=[(n, n) for n in sizes], append_images=images[:-1])
+                return out.getvalue()
+
+            files[KIT / "worldofsurf.ico"] = ico(icon)
+            files[KIT / "wos-dl.ico"] = ico(src[KIT / "wos-dl.svg"])
             print("Raster browser:", browser.version)
             return files
         finally:
@@ -143,6 +153,9 @@ def main():
     parser.add_argument("--browser", help="absolute path to an installed Chromium/Edge executable")
     parser.add_argument("--out", type=Path, default=ROOT, help="output root (default: this source tree)")
     parser.add_argument("--check", action="store_true", help="compare exports without writing")
+    # Another browser build rasters other pixels: limit a new asset's export to its own files.
+    parser.add_argument("--only", action="append", metavar="PREFIX",
+                        help="write/check only paths starting with PREFIX (repeatable), e.g. src/brand/wos-dl")
     args = parser.parse_args()
     files = {p: s.encode("utf-8") for p, s in sources().items()}
     if args.browser:
@@ -151,6 +164,8 @@ def main():
         print("SVG only; pass --browser to include PNG/ICO exports.")
     files.update(linux_icons(files, ROOT))
     for rel, data in files.items():
+        if args.only and not any(rel.as_posix().startswith(o) for o in args.only):
+            continue
         path = args.out / rel
         if args.check:
             if not path.is_file() or path.read_bytes() != data:

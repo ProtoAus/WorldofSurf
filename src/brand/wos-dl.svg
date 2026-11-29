@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+<title id="title">WOS DL — World of Surf launcher</title>
+<rect width="256" height="256" rx="48" fill="#ff5c5c"/>
+<path fill="#00131f" transform="translate(47.874286 200.000000) scale(0.205714 -0.205714)" d="M41 700H209Q291 700 332.0 656.0Q373 612 373 527V173Q373 88 332.0 44.0Q291 0 209 0H41ZM207 100Q234 100 248.5 116.0Q263 132 263 168V532Q263 568 248.5 584.0Q234 600 207 600H151V100ZM447 700H557V100H738V0H447Z"/>
+</svg>

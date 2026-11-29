@@ -19,6 +19,7 @@ engine attribution, never the product's short name.
 | Square exports | `../release/site/worldofsurf-{192,512}.png` |
 | Apple touch export | `../release/site/apple-touch-icon.png`, 180×180 |
 | Future native icon | `worldofsurf.ico`, native-grid 16/24/32/48/64/128/256 entries; **not wired to the engine yet** |
+| Launcher icon (P1913) | `wos-dl.svg` / `wos-dl.ico`: the compact icon's grid with **DL** on red `#ff5c5c`; copied to Quakers-Launcher `assets/wos-dl.ico` for WOS-Launcher.exe |
 
 The vectors contain outlined glyphs: no runtime font loading, embedded script,
 remote content, or dependency on an installed system font. Keep proportions and
@@ -49,6 +50,9 @@ python tools/test_rebrand_browser.py --browser "C:/Program Files (x86)/Microsoft
 ```
 
 No browser download is needed; pass a locally installed Chromium executable.
+A different browser build rasters different pixels (Chromium 158 does not reproduce the Edge 155
+exports), so export a new asset alone with `--only`, e.g. `--only src/brand/wos-dl`; P1913's DL icon
+was rastered by Chromium 158.0.8127.88.
 `--out <root>` exports into that root's `src/brand` and `src/release/site` rather
 than this checkout. Omitting `--browser` rebuilds/checks **SVG only**. Nothing is
 installed into an owner's game or live website. Browser raster versions can
