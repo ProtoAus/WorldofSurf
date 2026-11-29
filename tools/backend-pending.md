@@ -1,5 +1,17 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 04:27:50Z: gen1877 LIVE (primary 236fa666, source ba7c18b6) -- P1872 + P1877 readers, P1873, P1876, P1878, P1897, P1904 (worldofsurf-62)
+Lex Root 04:09:49Z (backup .owner-backup-p1877-hhyazfix; observe 39b2b81f / policy 6508780b / proposal c70e574a). Readers
+hand-installed 04:10:17Z (hidcheck 4ace77ed, rcptcheck 0aed5b64, reccheck 62fe8ddb; *.pre1877-20261129T041017Z). PIN f5507eff,
+REF d9f5b371, independent token CLEAR (REV ad9e0fd6). run_window 04:24 slot: ACTUAL_TRANSITION_RETURNED 04:27:50Z, all 12
+lobbies back. POSTFLIGHT PASS (mapwatch: rerun --mapwatch-only after 06:23Z). record_built: primary 236fa666 / manifest
+15737a22 = next CURRENT. First sweep 04:30 clean ("nothing to verify": P1878's budget, no false read-limit note).
+- For pi-WorldofSurf: P1904 is LIVE; SURFD_GOLDSRC_NODES opt-in and catalogue staging may proceed (tell the generation owner
+  first if it needs a surfd restart or daemon-reload).
+- For worldofsurf-4f: P1897's surfd profile fields are LIVE.
+- 15f (Lex approved): verdicts exported to gen1877-20261129-62/receipts-before-reread-20261129T043039Z.tsv (3,081 rows);
+  --reread-receipts marked 3,081 at 04:33Z; passes running.
+
 ## 29 Nov 2026 03:50Z: gen1877 STAGED inert (worldofsurf-62) -- P1872 + P1877 readers, P1873/P1876/P1878, P1897, P1904; waits for Lex's Root
 Kit FTESurf-private/worktrees/gen1877-20261129-62 at REF ba7c18b6 (PIN f4d949da, owner-install.sh 4691cbac), staged inert,
 PREOWNER-PREVIEW PASS, banks green, REHEARSAL PASS (no schema change: receipts.ticks exists since gen1859). DB backup
