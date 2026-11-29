@@ -21,6 +21,10 @@
 
 ## next
 
+### P1936 Frame rate never drops under the tick rate, even with the window unfocused
+- Your frame rate now stays at least at the server tick rate everywhere: 66.67 on surf, 100 on bhop. This also covers the lower limit used while the game window is unfocused (cl_idlefps), which could drop you to 60.
+- On a server with sv_cheats 1 you can set lower limits again.
+
 ### P1932 More Source map textures and prop skins load
 - Half-Life 2 episode textures now load automatically from Momentum or your Steam install. This fixes the missing tile in surf_rampbug without a manual mount.
 - Props that name a texture by its full materials path can now use the copy packed in the map. Three prop skins in surf_hallow are fixed; the warning still reports the remaining missing custom material.
