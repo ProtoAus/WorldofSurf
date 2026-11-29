@@ -1,5 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 06:48:54Z: P1909 mapupd LIVE (Lex's root run; verified by worldofsurf-c9)
+POST /mapup/api/health: 200, X-Mapupd-Source d56f7d5cbae79986fb010e7b3bf6d01e7f954290 (was a0cf6968, kept in /opt/ftesurf-mapupd as
+the way back); ftesurf-mapupd active, NeedDaemonReload=no. Run before worldofsurf-62's gen1879 Root, as agreed. The lobby half
+rode release 0.1.74 (qwprogs acb2b7c4, csprogs b478bcad, 06:28Z), so in-game F8 map edits are live with a 0.1.74 client.
+Still owed per the P1909 entry below: exercise a signed edit on a test map (or with the owner) before changing real map values.
+
 ## 29 Nov 2026 06:28Z: lobbies = 0.1.74 engine + plugin + progs LIVE (worldofsurf-c9)
 All 12 lobbies restarted 06:28:11-06:28:29Z (tools/deploy0174.sh in release0174-c9): fteqw-svarm64 83b65d72 + fteplug_hl2_arm64.so
 b2358a53 (b6603fe98, git-9188-patch-1916-2-gb6603fe98; gated identical vs df333e50 in nanopi:/srv/nvme/agent-work/eng0174-20261129-c9),
