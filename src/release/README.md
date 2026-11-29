@@ -69,10 +69,15 @@ Windows launcher on a Linux host (P1913): `WOS-Launcher.exe` is built and signed
 `windows` workflow (Quakers-Launcher `.github/workflows/windows.yml`, signing through SignPath Foundation;
 `.signpath/README.md`). Start a manual run on `main` with **sign** ticked, approve it in SignPath, then
 pass its run id: `-WindowsLauncherRoot <launcher worktree at that run's commit> -WindowsBootstrapRun <run id>`.
-`Use-CIBootstrap` (bootstrap.ps1) refuses a run of another commit, branch, event or workflow, an
-unsuccessful run, a zip that misses GitHub's digest, another signer, or a signed exe that differs from
-the run's unsigned build beyond its signature (`test_bootstrap_reuse.ps1`). Without it, a Linux host
-reuses the previous release's Windows launcher (`-ReuseWindowsBootstrap`, same source only).
+The run is fetched and checked in the Preflight step, before any build. `Use-CIBootstrap` (bootstrap.ps1)
+refuses a run of another commit, branch, event or workflow, an unsuccessful run, a zip that misses
+GitHub's digest, a signature that does not verify or was made for another file, a signer certificate
+that is not SignPath Foundation's, not for code signing or not chained to a trusted root (the system
+bundle plus `src/release/codesign-roots.pem`; add a root there only from the CA itself), or a signed exe
+that differs from the run's unsigned build beyond its signature (`test_bootstrap_reuse.ps1`). The same
+release must build the Linux launcher from the same launcher commit: the two must share one dependency
+set. Without `-WindowsBootstrapRun`, a Linux host reuses the previous release's Windows launcher
+(`-ReuseWindowsBootstrap`, same source only).
 
 The 128 MiB stage budget is the normal published 0.1.45/0.1.46 budget, not a
 bypass: their Windows stages are 125.72/126.87 MiB, already above the 80 MiB

@@ -162,20 +162,20 @@ function Use-PublishedBootstrap ($Source, [string]$From) {
 }
 
 # P1913, Linux host: the Windows bootstrap from the launcher repo's CI (.github/workflows/windows.yml), signed through
-# SignPath Foundation. Get-CIBootstrapRun saves GitHub's own record of the run and its artifact zips (gh); Use-CIBootstrap
-# checks them offline: the run built THIS clean commit on main from a manual dispatch and succeeded (its signature step
-# is Windows' own Authenticode check), every zip hashes to GitHub's digest, the exe's signature certificates name the
-# signer, and apart from the signature the exe is byte for byte the run's unsigned build.
+# SignPath Foundation. Get-CIBootstrapRun saves GitHub's own record of the run and its artifact zips (gh, github.com);
+# Use-CIBootstrap checks them offline: the run built THIS clean commit on main from a manual dispatch and succeeded (its
+# sign job is Windows' own Authenticode check), every zip hashes to GitHub's digest, the exe's signature verifies, was
+# made by the signer's certificate and covers this exe, and apart from it the exe is byte for byte the unsigned build.
 $script:CIBootstrapRepo = 'ProtoAus/Quakers-Launcher'
 $script:CIBootstrapFiles = [ordered]@{ 'WOS-Launcher-signed' = 'WOS-Launcher.exe'; 'WOS-Launcher-unsigned' = 'WOS-Launcher.exe'; 'provenance' = 'provenance.json' }
 
 function Get-CIBootstrapRun ([string]$RunId, [string]$Dir, [string]$Repo = $script:CIBootstrapRepo) {
     if ($RunId -cnotmatch '^[0-9]{1,20}$') { throw "not a GitHub Actions run id: '$RunId'" }
     if (Test-Path -LiteralPath $Dir) { throw "$Dir exists; the CI bootstrap needs a new folder" }
-    New-Item -ItemType Directory -Path $Dir | Out-Null
+    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
     # gh writes the response body to stdout; the shell redirect keeps a zip's bytes.
     $save = { param($path, $file)
-        $r = Invoke-NativeRaw @('sh', '-c', 'gh api -H "Accept: application/vnd.github+json" "$1" > "$2"', 'gh-api', $path, $file)
+        $r = Invoke-NativeRaw @('sh', '-c', 'gh api --hostname github.com -H "Accept: application/vnd.github+json" "$1" > "$2"', 'gh-api', $path, $file)
         if ($r.Rc -ne 0) { throw "gh api $path failed: $($r.Lines -join ' ')" } }
     & $save "repos/$Repo/actions/runs/$RunId" (Join-Path $Dir 'run.json')
     & $save "repos/$Repo/actions/runs/$RunId/artifacts?per_page=100" (Join-Path $Dir 'artifacts.json')
@@ -193,26 +193,68 @@ function Get-PECertificateTable ([byte[]]$Bytes) {
     if ($Bytes.Length -lt 64 -or $Bytes[0] -ne 0x4D -or $Bytes[1] -ne 0x5A -or $pe -lt 64 -or $pe + 176 -gt $Bytes.Length -or
         [BitConverter]::ToUInt32($Bytes, $pe) -ne 0x00004550 -or [BitConverter]::ToUInt16($Bytes, $pe + 4) -ne 0x8664 -or
         [BitConverter]::ToUInt16($Bytes, $pe + 24) -ne 0x20B) { throw 'not an x86-64 PE32+ executable' }
+    if ([BitConverter]::ToUInt32($Bytes, $pe + 24 + 108) -lt 5) { throw 'the PE header has no security directory slot' }
     $at = $pe + 24 + 112 + 4 * 8    # IMAGE_DIRECTORY_ENTRY_SECURITY; its offset is a file offset
     [ordered]@{ Checksum = $pe + 24 + 64; Entry = $at; Offset = [BitConverter]::ToUInt32($Bytes, $at); Size = [BitConverter]::ToUInt32($Bytes, $at + 4) }
 }
 
-# Subjects' CNs of every certificate in the exe's PKCS#7 signature (openssl; the signer's and the timestamp chain).
-function Get-PESignatureNames ([byte[]]$Bytes) {
+# The exe's Authenticode signature, checked offline. openssl's PKCS#7 verifier (smime: cms cannot parse Authenticode)
+# checks the SignerInfo signature and writes the certificate that made it; that certificate must chain, through the
+# signature's own certificates, to a root in $Roots (no time check: the signature's timestamp outlives the certificate)
+# and allow Code Signing, since smime -noverify leaves its name unauthenticated; the signed content's SHA-256 must be
+# this file's Authenticode hash (all bytes before the certificate table, leaving out the checksum and the security
+# entry). Returns the signer's and its issuer's commonNames.
+function Get-CodeSignRoots {
+    $roots = @()
+    $dir = ((& openssl version -d) -replace '^OPENSSLDIR: "(.*)"$', '$1')
+    foreach ($f in @((Join-Path $dir 'cert.pem'), '/etc/ssl/certs/ca-certificates.crt')) { if (Test-Path -LiteralPath $f -PathType Leaf) { $roots += $f; break } }
+    $pinned = Join-Path $PSScriptRoot 'codesign-roots.pem'   # code-signing roots the system bundle lacks
+    if (Test-Path -LiteralPath $pinned -PathType Leaf) { $roots += $pinned }
+    return $roots
+}
+
+function Get-PEAuthenticodeSigner ([byte[]]$Bytes, [string[]]$Roots = (Get-CodeSignRoots)) {
     $t = Get-PECertificateTable $Bytes
     if (-not $t.Size) { throw 'the exe carries no signature' }
     if ($t.Offset + $t.Size -gt $Bytes.Length -or $t.Size -lt 16) { throw 'the signature table runs past the file' }
     $len = [BitConverter]::ToUInt32($Bytes, $t.Offset)
     if ($len -lt 16 -or $len -gt $t.Size -or [BitConverter]::ToUInt16($Bytes, $t.Offset + 4) -ne 0x0200 -or
         [BitConverter]::ToUInt16($Bytes, $t.Offset + 6) -ne 0x0002) { throw 'the signature is not a PKCS#7 WIN_CERTIFICATE' }
-    $der = [IO.Path]::GetTempFileName()
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('wossig-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         $sig = [byte[]]::new($len - 8); [Array]::Copy($Bytes, $t.Offset + 8, $sig, 0, $len - 8)
+        $der = Join-Path $tmp 'sig.p7'; $pem = Join-Path $tmp 'signer.pem'; $content = Join-Path $tmp 'content.bin'
         [IO.File]::WriteAllBytes($der, $sig)
-        $r = Invoke-NativeRaw @('openssl', 'pkcs7', '-inform', 'DER', '-in', $der, '-print_certs', '-noout')
-        if ($r.Rc -ne 0) { throw "openssl cannot read the signature: $($r.Lines -join ' ')" }
-    } finally { Remove-Item -LiteralPath $der -Force -ErrorAction SilentlyContinue }
-    @($r.Lines | ForEach-Object { if ($_ -cmatch '^subject=(?:.*?(?:,\s*|/))?CN\s*=\s*([^,/]+)') { $Matches[1].Trim() } })
+        $r = Invoke-NativeRaw @('openssl', 'smime', '-verify', '-inform', 'DER', '-in', $der, '-noverify', '-binary', '-signer', $pem, '-out', $content)
+        if ($r.Rc -ne 0) { throw "the signature does not verify: $($r.Lines -join ' ')" }
+        if ([regex]::Matches([IO.File]::ReadAllText($pem), '-----BEGIN CERTIFICATE-----').Count -ne 1) { throw 'the signature has more than one signer' }
+        if (-not $Roots.Count) { throw 'no trusted roots to check the signer against' }
+        $bag = Join-Path $tmp 'bag.pem'; $trust = Join-Path $tmp 'roots.pem'
+        $r = Invoke-NativeRaw @('openssl', 'pkcs7', '-inform', 'DER', '-in', $der, '-print_certs', '-out', $bag)
+        if ($r.Rc -ne 0) { throw "openssl cannot list the signature's certificates: $($r.Lines -join ' ')" }
+        [IO.File]::WriteAllText($trust, (($Roots | ForEach-Object { [IO.File]::ReadAllText($_) }) -join "`n"))
+        $r = Invoke-NativeRaw @('openssl', 'verify', '-no_check_time', '-purpose', 'any', '-no-CApath', '-no-CAstore', '-CAfile', $trust, '-untrusted', $bag, $pem)
+        if ($r.Rc -ne 0) { throw "the signer's certificate does not chain to a trusted root (add the CA's root to src/release/codesign-roots.pem only from the CA itself): $($r.Lines -join ' ')" }
+        $r = Invoke-NativeRaw @('openssl', 'x509', '-in', $pem, '-noout', '-ext', 'extendedKeyUsage')
+        if ($r.Rc -ne 0 -or -not ($r.Lines -match '(^|[ ,])Code Signing(,|$)')) { throw 'the signer''s certificate is not for code signing' }
+        $ih = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+        $ih.AppendData($Bytes, 0, $t.Checksum); $ih.AppendData($Bytes, $t.Checksum + 4, $t.Entry - $t.Checksum - 4)
+        $ih.AppendData($Bytes, $t.Entry + 8, $t.Offset - $t.Entry - 8); $h = $ih.GetHashAndReset()
+        $c = [Convert]::ToHexString([IO.File]::ReadAllBytes($content))
+        # sha256 AlgorithmIdentifier, then the DigestInfo's OCTET STRING (04 20) closing SpcIndirectDataContent.
+        if (-not $c.Contains('0609608648016503040201') -or -not $c.EndsWith('0420' + [Convert]::ToHexString($h))) { throw 'the signature was made for another file' }
+        # One attribute per line; esc_ctrl and esc_2253 keep a value from faking another attribute or line.
+        $n = Invoke-NativeRaw @('openssl', 'x509', '-in', $pem, '-noout', '-subject', '-issuer', '-nameopt', 'esc_ctrl,esc_2253,utf8,sep_multiline,space_eq,lname')
+        if ($n.Rc -ne 0) { throw "openssl cannot read the signer certificate: $($n.Lines -join ' ')" }
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    $out = [ordered]@{ Subject = [Collections.Generic.List[string]]::new(); Issuer = [Collections.Generic.List[string]]::new() }
+    $part = $null
+    foreach ($line in $n.Lines) {
+        if ($line -ceq 'subject=') { $part = 'Subject' } elseif ($line -ceq 'issuer=') { $part = 'Issuer' }
+        elseif ($part -and $line -cmatch '^\s+commonName = (.*)$') { $out[$part].Add($Matches[1]) }
+    }
+    return $out
 }
 
 # True when $Signed is $Unsigned plus an Authenticode signature: the same bytes except the PE checksum and the
@@ -228,15 +270,17 @@ function Test-PESignedFrom ([byte[]]$Signed, [byte[]]$Unsigned) {
     return [Convert]::ToHexString($h::HashData($a)) -ceq [Convert]::ToHexString($h::HashData($b))
 }
 
-function Use-CIBootstrap ($Source, [string]$Dir, [string]$Signer = 'SignPath Foundation', [string]$Repo = $script:CIBootstrapRepo) {
+function Use-CIBootstrap ($Source, [string]$Dir, [string]$Signer = 'SignPath Foundation', [string]$Repo = $script:CIBootstrapRepo, [string[]]$Roots = (Get-CodeSignRoots)) {
     if ($Source.dirty_source.Count) { throw 'the Windows launcher source is dirty' }
     $run = [IO.File]::ReadAllText((Join-Path $Dir 'run.json')) | ConvertFrom-Json -AsHashtable
     $id = "$($run['id'])"
     if ("$($run['head_sha'])" -cne $Source.commit) { throw "CI run $id built $($run['head_sha']), not the Windows launcher source $($Source.commit)" }
-    if ("$($run['path'])" -cne '.github/workflows/windows.yml' -or "$($run['repository']['full_name'])" -cne $Repo -or
-        "$($run['head_repository']['full_name'])" -cne $Repo) { throw "CI run $id is not $Repo's windows workflow" }
-    if ("$($run['head_branch'])" -cne 'main' -or "$($run['event'])" -cne 'workflow_dispatch') { throw "CI run $id is not a manual run on main" }
-    if ("$($run['status'])" -cne 'completed' -or "$($run['conclusion'])" -cne 'success') { throw "CI run $id did not succeed ($($run['status']) $($run['conclusion']))" }
+    if ("$($run['path'])" -cne '.github/workflows/windows.yml') { throw "CI run $id is not the windows workflow ($($run['path']))" }
+    if ("$($run['repository']['full_name'])" -cne $Repo -or "$($run['head_repository']['full_name'])" -cne $Repo) { throw "CI run $id is not a run of $Repo's own code" }
+    if ("$($run['head_branch'])" -cne 'main') { throw "CI run $id is not on main ($($run['head_branch']))" }
+    if ("$($run['event'])" -cne 'workflow_dispatch') { throw "CI run $id is not a manual run ($($run['event']))" }
+    if ("$($run['status'])" -cne 'completed') { throw "CI run $id has not finished ($($run['status']))" }
+    if ("$($run['conclusion'])" -cne 'success') { throw "CI run $id did not succeed ($($run['conclusion']))" }
     $arts = @(([IO.File]::ReadAllText((Join-Path $Dir 'artifacts.json')) | ConvertFrom-Json -AsHashtable)['artifacts'])
     $files = @{}
     foreach ($name in $script:CIBootstrapFiles.Keys) {
@@ -256,11 +300,12 @@ function Use-CIBootstrap ($Source, [string]$Dir, [string]$Signer = 'SignPath Fou
     }
     $prov = [Text.Encoding]::UTF8.GetString($files['provenance']) | ConvertFrom-Json -AsHashtable
     $unsignedSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($files['WOS-Launcher-unsigned'])).ToLower()
-    if ("$($prov['commit'])" -cne $Source.commit -or "$($prov['run_id'])" -cne $id) { throw 'provenance.json names another commit or run' }
+    if ("$($prov['commit'])" -cne $Source.commit) { throw 'provenance.json names another commit' }
+    if ("$($prov['run_id'])" -cne $id) { throw 'provenance.json names another run' }
     if ("$($prov['unsigned_sha256'])" -cne $unsignedSha) { throw 'provenance.json does not describe the unsigned exe' }
     if ("$($prov['target'])" -cnotmatch '^x86_64-pc-windows-(msvc|gnu)$') { throw "CI target '$($prov['target'])' is not Windows x86_64" }
-    $names = @(Get-PESignatureNames $files['WOS-Launcher-signed'])
-    if ($names -cnotcontains $Signer) { throw "the exe is not signed by $Signer (certificates: $($names -join '; '))" }
+    $sig = Get-PEAuthenticodeSigner $files['WOS-Launcher-signed'] $Roots
+    if ($sig.Subject.Count -ne 1 -or $sig.Subject[0] -cne $Signer) { throw "the exe is signed by '$($sig.Subject -join "', '")', not $Signer" }
     if (-not (Test-PESignedFrom $files['WOS-Launcher-signed'] $files['WOS-Launcher-unsigned'])) { throw 'the signed exe differs from the run''s unsigned build beyond its signature' }
     $binary = Join-Path $Dir 'WOS-Launcher.exe'
     [IO.File]::WriteAllBytes($binary, $files['WOS-Launcher-signed'])
@@ -270,7 +315,7 @@ function Use-CIBootstrap ($Source, [string]$Dir, [string]$Signer = 'SignPath Fou
             commit = $Source.commit; source_sha256 = $Source.source_sha256
             dirty_source = $Source.dirty_source; rustc = "$($prov['rustc'])"; target = "$($prov['target'])"
             sha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
-            builder = "GitHub Actions $Repo run $id ($($run['html_url'])); Authenticode-signed by $Signer"
+            builder = "GitHub Actions $Repo run $id ($($run['html_url'])); Authenticode-signed by $Signer (issuer $($sig.Issuer -join ', '))"
             policy = 'separate archive bootstrap; never replaced by the ordinary update manifest'
         }
     }

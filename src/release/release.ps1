@@ -513,6 +513,7 @@ if ($Offline -and -not ($DryRun -or $PreflightOnly)) { Fail '-Offline is local p
 if ($BuildEngine -and -not $Build) { Fail '-BuildEngine requires -Build' }
 if ($WindowsBootstrapRun) {
     if ($ReuseWindowsBootstrap) { Fail 'choose -ReuseWindowsBootstrap OR -WindowsBootstrapRun' }
+    if ($WindowsBootstrapRun -cnotmatch '^[0-9]{1,20}$') { Fail "-WindowsBootstrapRun is a GitHub Actions run id (digits), not '$WindowsBootstrapRun'" }
     if ($HostIsWindows) { Fail '-WindowsBootstrapRun is for a Linux host; a Windows host builds the bootstrap' }
     foreach ($t in @('gh', 'openssl')) { if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { Fail "-WindowsBootstrapRun needs $t on PATH" } }
 }
@@ -567,6 +568,13 @@ if (-not (Test-Path -LiteralPath $SevenZip)) {
 }
 foreach ($t in @('git', 'rclone', 'curl', 'ssh', 'scp')) {
     if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { Fail "$t is not on PATH" }
+}
+# P1913: fetch and check the CI launcher here, so a wrong run fails before any build; the stage uses this copy.
+$ciBootstrap = $null
+if ($WindowsBootstrapRun -and -not $SetupSite) {
+    $ciDir = Join-Path $OutDir "ci-bootstrap-$targetVersion-$WindowsBootstrapRun-$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))"
+    try { $ciBootstrap = Use-CIBootstrap $frozenWinBootstrap (Get-CIBootstrapRun $WindowsBootstrapRun $ciDir) } catch { Fail $_.Exception.Message }
+    Good "Windows launcher: $($ciBootstrap.provenance.builder)"
 }
 if (-not (Test-Path -LiteralPath $VersionFile)) {
     Fail "no VERSION file at $VersionFile. Create it with a single line, e.g. 0.1.0"
@@ -1103,9 +1111,7 @@ Step 'Build separately delivered Rust bootstrap'
 if ($frozenWinBootstrap.commit -cne $bootstrapSource.commit -or $frozenWinBootstrap.source_sha256 -cne $bootstrapSource.source_sha256) {
     Info "Windows bootstrap source $($frozenWinBootstrap.commit.Substring(0, 9)), Linux $($bootstrapSource.commit.Substring(0, 9)) (P1668: separate)"
 }
-$bootstrap = if ($HostIsWindows) { Build-Bootstrap $frozenWinBootstrap } elseif ($WindowsBootstrapRun) {
-    $ciDir = Join-Path $OutDir "ci-bootstrap-$Ver-$WindowsBootstrapRun-$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))"
-    try { Use-CIBootstrap $frozenWinBootstrap (Get-CIBootstrapRun $WindowsBootstrapRun $ciDir) } catch { Fail $_.Exception.Message } } else {
+$bootstrap = if ($HostIsWindows) { Build-Bootstrap $frozenWinBootstrap } elseif ($ciBootstrap) { $ciBootstrap } else {
     try { Use-PublishedBootstrap $frozenWinBootstrap $ReuseWindowsBootstrap } catch { Fail $_.Exception.Message } }
 $linuxBootstrap = if ($Linux) { Build-Bootstrap $bootstrapSource $LinuxDistro $LinuxBuildChroot } else { $null }
 if ($Linux) {
