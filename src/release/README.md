@@ -71,10 +71,12 @@ Windows launcher on a Linux host (P1913): `WOS-Launcher.exe` is built and signed
 pass its run id: `-WindowsLauncherRoot <launcher worktree at that run's commit> -WindowsBootstrapRun <run id>`.
 The run is fetched and checked in the Preflight step, before any build. `Use-CIBootstrap` (bootstrap.ps1)
 refuses a run of another commit, branch, event or workflow, an unsuccessful run, a zip that misses
-GitHub's digest, a signature that does not verify or was made for another file, a signer certificate
-that is not SignPath Foundation's, not for code signing or not chained to a trusted root (the system
-bundle plus `src/release/codesign-roots.pem`; add a root there only from the CA itself), or a signed exe
-that differs from the run's unsigned build beyond its signature (`test_bootstrap_reuse.ps1`). The same
+GitHub's digest, a signature that does not verify, is not Authenticode or was made for another file, a
+signer certificate that is not SignPath Foundation's or not a code-signing certificate chained to a root
+pinned in `src/release/codesign-roots.pem`, or a signed exe that differs from the run's unsigned build
+beyond its signature (`test_bootstrap_reuse.ps1`). Only pinned roots are trusted, never the system TLS
+bundle; none is pinned yet, so the first signed release adds SignPath Foundation's root, taken from its
+CA's own site and checked against the chain Windows accepted in the CI run. The same
 release must build the Linux launcher from the same launcher commit: the two must share one dependency
 set. Without `-WindowsBootstrapRun`, a Linux host reuses the previous release's Windows launcher
 (`-ReuseWindowsBootstrap`, same source only).

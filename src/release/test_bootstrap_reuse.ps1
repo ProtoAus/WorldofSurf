@@ -74,8 +74,9 @@ try {
         }
     }
 
-    # P1913: Use-CIBootstrap over offline fixtures of GitHub's run record and artifact zips. openssl makes a test root
-    # and leaf certificates and signs the Authenticode-shaped content; each refusal below is one guard's own message.
+    # P1913: Use-CIBootstrap over offline fixtures of GitHub's run record and artifact zips. openssl makes a test root,
+    # CA/B-style code-signing leaves and SignedData of Authenticode's content type and shape (SpcPeImageData, then the
+    # SHA-256 DigestInfo); each refusal below is one guard's own message.
     if (-not (Test-WindowsHost) -and (Get-Command openssl -ErrorAction SilentlyContinue)) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $pki = Join-Path $root 'pki'; New-Item -ItemType Directory -Path $pki | Out-Null
@@ -86,7 +87,7 @@ try {
         $script:serial = 1000
         function Leaf ([string]$tag, [string]$subj, [string]$eku = 'codeSigning', [switch]$Self) {
             $k = Join-Path $pki "$tag.key"; $c = Join-Path $pki "$tag.crt"; $csr = Join-Path $pki "$tag.csr"; $ext = Join-Path $pki "$tag.ext"
-            [IO.File]::WriteAllText($ext, "basicConstraints=CA:FALSE`nextendedKeyUsage=$eku`n")
+            [IO.File]::WriteAllText($ext, "basicConstraints=CA:FALSE`nkeyUsage=critical,digitalSignature`nextendedKeyUsage=$eku`n")
             Ossl @('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', $k, '-subj', $subj, '-out', $csr)
             $script:serial++
             if ($Self) { Ossl @('x509', '-req', '-in', $csr, '-signkey', $k, '-out', $c, '-days', '2', '-extfile', $ext) }
@@ -99,6 +100,7 @@ try {
         $self = Leaf 'self' '/O=SignPath Foundation/CN=SignPath Foundation' -Self
         $near = Leaf 'near' '/O=SignPath Foundatiox/CN=SignPath Foundatiox'
         $tls = Leaf 'tls' '/O=SignPath Foundation/CN=SignPath Foundation' 'serverAuth'
+        $twoCN = Leaf 'twocn' '/O=SignPath Foundation/CN=SignPath Foundation/CN=Other'
         # PE32+ (magic 0x20B, 16 data directories) with an empty security directory; 1001 bytes, so 7 bytes of padding.
         function PlainPE ([int]$dirs = 16) {
             $b = [byte[]]::new(1001); $b[0] = 0x4D; $b[1] = 0x5A; $b[60] = 64; $b[64] = 0x50; $b[65] = 0x45; $b[68] = 0x64; $b[69] = 0x86
@@ -110,21 +112,27 @@ try {
             $ih.AppendData($img, 0, 152); $ih.AppendData($img, 156, 76); $ih.AppendData($img, 240, $img.Length - 240); $ih.GetHashAndReset()
         }
         $script:sigN = 0
-        function Sign ([byte[]]$plain, $leaf, [string]$extra = '', [byte]$pad = 0, [int]$trail = 0, [byte[]]$hashOf = $null, [switch]$BreakSig, [byte]$rev = 2, $second = $null, [int]$grow = 0) {
-            $off = ($plain.Length + 7) -band -8
+        function Sign ([byte[]]$plain, $leaf, [string]$extra = '', [byte]$pad = 0, [int]$trail = 0, [byte[]]$hashOf = $null, [switch]$BreakSig, [byte]$rev = 2,
+                       $second = $null, [int]$grow = 0, [switch]$IdData, [switch]$NotPE, [switch]$Sha384, [int]$tailJunk = 0, [int]$extraPad = 0, [int]$lenField = -1, [scriptblock]$p7Edit = $null) {
+            $off = (($plain.Length + 7) -band -8) + $extraPad
             $img = [byte[]]::new($off); [Array]::Copy($plain, $img, $plain.Length); for ($i = $plain.Length; $i -lt $off; $i++) { $img[$i] = $pad }
             $h = AuthHash $(if ($hashOf) { $hashOf } else { $img })
             $script:sigN++; $cf = Join-Path $pki "c$script:sigN.bin"; $pf = Join-Path $pki "c$script:sigN.p7"
-            [IO.File]::WriteAllBytes($cf, [byte[]](@(0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x04, 0x20) + $h))
-            $a = @('smime', '-sign', '-binary', '-nodetach', '-outform', 'DER', '-in', $cf, '-signer', $leaf.Crt, '-inkey', $leaf.Key, '-out', $pf)
-            if ($second) { $a = @('cms', '-sign', '-binary', '-nodetach', '-outform', 'DER', '-in', $cf, '-signer', $leaf.Crt, '-inkey', $leaf.Key, '-signer', $second.Crt, '-inkey', $second.Key, '-out', $pf) }
+            # SpcAttributeTypeAndOptionalValue { SpcPeImageData OID (..2.1.15), {} }, DigestInfo { { sha256, NULL }, OCTET STRING }
+            $spc = @(0x30, 0x0E, 0x06, 0x0A, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x01, $(if ($NotPE) { 0x19 } else { 0x0F }), 0x30, 0x00)
+            $dig = @(0x30, 0x31, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, $(if ($Sha384) { 0x02 } else { 0x01 }), 0x05, 0x00, 0x04, 0x20)
+            [IO.File]::WriteAllBytes($cf, [byte[]]($spc + $dig + $h + [byte[]]::new($tailJunk)))
+            $a = @('cms', '-sign', '-binary', '-nodetach', '-outform', 'DER', '-econtent_type', '1.3.6.1.4.1.311.2.1.4', '-in', $cf, '-signer', $leaf.Crt, '-inkey', $leaf.Key, '-out', $pf)
+            if ($IdData) { $a = @('smime', '-sign', '-binary', '-nodetach', '-outform', 'DER', '-in', $cf, '-signer', $leaf.Crt, '-inkey', $leaf.Key, '-out', $pf) }
+            if ($second) { $a += @('-signer', $second.Crt, '-inkey', $second.Key) }
             if ($extra) { $a += @('-certfile', $extra) }
             Ossl $a
             $p7 = [IO.File]::ReadAllBytes($pf)
             if ($BreakSig) { $p7[$p7.Length - 1] = $p7[$p7.Length - 1] -bxor 1 }   # the SignerInfo signature ends the blob
-            $len = 8 + $p7.Length; $size = ($len + 7) -band -8
+            if ($p7Edit) { $p7 = [byte[]](& $p7Edit $p7) }
+            $len = 8 + $p7.Length; $size = ($len + 7) -band -8; $lf = if ($lenField -ge 0) { $lenField } else { $len }
             $out = [byte[]]::new($off + $size + $trail); [Array]::Copy($img, $out, $off)
-            [Array]::Copy([BitConverter]::GetBytes([uint32]$len), 0, $out, $off, 4); $out[$off + 5] = $rev; $out[$off + 6] = 0x02
+            [Array]::Copy([BitConverter]::GetBytes([uint32]$lf), 0, $out, $off, 4); $out[$off + 5] = $rev; $out[$off + 6] = 0x02
             [Array]::Copy($p7, 0, $out, $off + 8, $p7.Length)
             [Array]::Copy([BitConverter]::GetBytes([uint32]$off), 0, $out, 232, 4); [Array]::Copy([BitConverter]::GetBytes([uint32]($size + $grow)), 0, $out, 236, 4)
             $out[152] = 0x5A   # signtool rewrites the checksum
@@ -133,7 +141,7 @@ try {
         $roots = @($caCrt); $runId = '4242'
         $signedGood = Sign $u $good
         function CIFixture ([string]$name, [hashtable]$run = @{}, [byte[]]$signed = $signedGood, [byte[]]$unsigned = $u, [hashtable]$prov = @{},
-                            [string]$badDigest = '', [string]$twoEntries = '', [string]$dupArtifact = '', [hashtable]$artRun = @{}) {
+                            [string]$badDigest = '', [string]$twoEntries = '', [string]$dupArtifact = '', [hashtable]$artRun = @{}, [string]$entryName = '') {
             $d = Join-Path $root "ci-$name"; New-Item -ItemType Directory -Path $d | Out-Null
             $r = [ordered]@{ id = [long]$runId; head_sha = $commit; path = '.github/workflows/windows.yml'; head_branch = 'main'; event = 'workflow_dispatch'
                 status = 'completed'; conclusion = 'success'; html_url = 'https://github.com/x/runs/4242'
@@ -149,6 +157,7 @@ try {
                 $zip = Join-Path $d "$n.zip"; $z = [IO.Compression.ZipFile]::Open($zip, 'Create')
                 try {
                     $names = @($content[$n][0]); if ($n -ceq $twoEntries) { $names += 'extra.txt' }
+                    if ($entryName -and $n -ceq 'WOS-Launcher-signed') { $names = @($entryName) }
                     foreach ($e in $names) { $s = $z.CreateEntry($e).Open(); try { $s.Write($content[$n][1], 0, $content[$n][1].Length) } finally { $s.Dispose() } }
                 } finally { $z.Dispose() }
                 $dg = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
@@ -188,22 +197,38 @@ try {
             'a non-Windows target'               = @{ f = { CIFixture 'ptarget' -prov @{ target = 'x86_64-unknown-linux-gnu' } }; m = '*is not Windows x86_64*' }
             'another signer, SignPath cert in the bag' = @{ f = { CIFixture 'signer' -signed (Sign $u $other $good.Crt) }; m = "*signed by 'Somebody Else'*" }
             'a CN smuggled inside O'             = @{ f = { CIFixture 'evil' -signed (Sign $u $evil) }; m = "*signed by 'Attacker'*" }
-            'a self-signed SignPath name'        = @{ f = { CIFixture 'self' -signed (Sign $u $self) }; m = '*does not chain*' }
+            'a self-signed SignPath name'        = @{ f = { CIFixture 'self' -signed (Sign $u $self) }; m = '*code-signing certificate chained to a pinned root*' }
             'a renamed certificate'              = @{ f = {
                     $b = Sign $u $near; $hex = [Convert]::ToHexString($b)
                     $from = [Convert]::ToHexString([Text.Encoding]::ASCII.GetBytes('SignPath Foundatiox')); $to = [Convert]::ToHexString([Text.Encoding]::ASCII.GetBytes('SignPath Foundation'))
-                    CIFixture 'renamed' -signed ([Convert]::FromHexString($hex.Replace($from, $to))) }; m = '*does not chain*' }
-            'a certificate not for code signing' = @{ f = { CIFixture 'tls' -signed (Sign $u $tls) }; m = '*not for code signing*' }
+                    CIFixture 'renamed' -signed ([Convert]::FromHexString($hex.Replace($from, $to))) }; m = '*code-signing certificate chained to a pinned root*' }
+            'a certificate not for code signing' = @{ f = { CIFixture 'tls' -signed (Sign $u $tls) }; m = '*code-signing certificate chained to a pinned root*' }
+            'a certificate with two CNs'         = @{ f = { CIFixture 'twocn' -signed (Sign $u $twoCN) }; m = "*signed by 'SignPath Foundation', 'Other'*" }
+            'a non-Authenticode content type'    = @{ f = { CIFixture 'iddata' -signed (Sign $u $good -IdData) }; m = '*not Authenticode (content type)*' }
+            'content that is not a PE digest'    = @{ f = { CIFixture 'notpe' -signed (Sign $u $good -NotPE) }; m = '*not a PE image digest*' }
+            'a digest that is not SHA-256'       = @{ f = { CIFixture 'sha384' -signed (Sign $u $good -Sha384) }; m = '*made for another file*' }
+            'bytes after the digest'             = @{ f = { CIFixture 'junk' -signed (Sign $u $good -tailJunk 2) }; m = '*made for another file*' }
+            'a WIN_CERTIFICATE length under 16'  = @{ f = { CIFixture 'len' -signed (Sign $u $good -lenField 8) }; m = '*not a PKCS#7 WIN_CERTIFICATE*' }
+            'padding of 8 bytes or more'         = @{ f = { CIFixture 'pad8' -signed (Sign $u $good -extraPad 8) }; m = '*beyond its signature*' }
+            'an "unsigned" build ending in the signature' = @{ f = { $cu = [byte[]]$signedGood.Clone(); [Array]::Clear($cu, 232, 8)
+                    CIFixture 'carries' -unsigned $cu }; m = '*beyond its signature*' }
+            'an artifact of another commit'      = @{ f = { CIFixture 'artsha' -artRun @{ head_sha = 'e' * 40 } }; m = '*is not from run*' }
+            'a zip entry of another name'        = @{ f = { CIFixture 'entry' -entryName 'Other.exe' }; m = '*must hold exactly*' }
             'a signature made for another file'  = @{ f = { $o = Sign (PlainPE) $good; $x = [byte[]]$u.Clone(); $x[700] = 1
                     $xi = [byte[]]::new(1008); [Array]::Copy($x, $xi, 1001); CIFixture 'otherfile' -signed (Sign $u $good -hashOf $xi) }; m = '*made for another file*' }
             'a broken signature'                 = @{ f = { CIFixture 'broken' -signed (Sign $u $good -BreakSig) }; m = '*does not verify*' }
             'an unsigned exe'                    = @{ f = { CIFixture 'nosig' -signed $u }; m = '*carries no signature*' }
+            'a signature that is not PKCS#7'     = @{ f = { CIFixture 'garbage' -signed (Sign $u $good -p7Edit { param($x) $g = [byte[]]$x.Clone(); for ($i = 0; $i -lt 64; $i++) { $g[$i] = 0x31 }; $g }) }; m = '*not PKCS#7 SignedData*' }
+            'a content type under the wrong tag' = @{ f = { CIFixture 'tag' -signed (Sign $u $good -p7Edit { param($x)
+                    $hx = [Convert]::ToHexString($x); $i = $hx.IndexOf('060A2B060104018237020104'); if ($i -lt 0 -or $i % 2) { throw 'fixture: OID not found' }
+                    $y = [byte[]]$x.Clone(); $y[$i / 2] = 0x04; $y }) }; m = '*not PKCS#7 SignedData*' }
+            'a truncated signature'              = @{ f = { CIFixture 'trunc' -signed (Sign $u $good -p7Edit { param($x) $x[0..39] }) }; m = '*not PKCS#7 SignedData*' }
             'a bad WIN_CERTIFICATE header'       = @{ f = { CIFixture 'rev' -signed (Sign $u $good -rev 1) }; m = '*not a PKCS#7 WIN_CERTIFICATE*' }
             'data after the signature'           = @{ f = { CIFixture 'trail' -signed (Sign $u $good -trail 64) }; m = '*beyond its signature*' }
             'non-zero padding'                   = @{ f = { CIFixture 'pad' -signed (Sign $u $good -pad 0x41) }; m = '*beyond its signature*' }
             'an "unsigned" build already signed' = @{ f = { $su = Sign $u $good; CIFixture 'presigned' -signed (Sign $su $good) -unsigned $su }; m = '*beyond its signature*' }
             'a table that runs past the file'    = @{ f = { CIFixture 'grow' -signed (Sign $u $good -grow 64) }; m = '*runs past the file*' }
-            'two signers'                        = @{ f = { CIFixture 'two' -signed (Sign $u $good -second $other) }; m = '*more than one signer*' }
+            'two signers'                        = @{ f = { CIFixture 'two' -signed (Sign $u $good -second $other) }; m = '*exactly one signer*' }
             'a PE without a security slot'       = @{ f = { $p4 = PlainPE 4; CIFixture 'slots' -signed (Sign $p4 $good) -unsigned $p4 }; m = '*no security directory slot*' }
         }
         foreach ($k in $cases.Keys) { $c = $cases[$k]; $d = & $c.f; Check "CI: $k refused" { Throws { CI $d } $c.m } }
@@ -211,10 +236,10 @@ try {
         $ciSwap = CIFixture 'swap' -signed (Sign $u2 $good)
         Check 'CI: a signed exe that is not the run''s unsigned build refused' { Throws { CI $ciSwap } '*beyond its signature*' }
         Check 'CI: dirty source refused' { Throws { CI $ciGood $dirtyNow } '*dirty*' }
-        Check 'CI: no trusted roots refused' { Throws { Use-CIBootstrap $source $ciGood -Roots @() } '*no trusted roots*' }
+        Check 'CI: no pinned roots refused' { Throws { Use-CIBootstrap $source $ciGood -Roots @() } '*no code-signing root is pinned*' }
         Check 'CI: an existing download folder refused' { Throws { Get-CIBootstrapRun '4242' $ciGood } '*exists*' }
         Check 'CI: a run id that is not a number refused' { Throws { Get-CIBootstrapRun '12;rm' (Join-Path $root 'x') } '*not a GitHub Actions run id*' }
-        Check 'CI: the system roots alone do not trust the test root' { Throws { Use-CIBootstrap $source $ciGood } '*does not chain*' }
+        Check 'CI: the default (pinned) roots do not trust the test root' { Throws { Use-CIBootstrap $source $ciGood } '*pinned*' }
         $ciMut = Join-Path $root 'bootstrap-ci-mutant.ps1'
         $ciText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'bootstrap.ps1'))
         $ciGuard = 'if (-not (Test-PESignedFrom $files['

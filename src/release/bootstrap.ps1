@@ -199,18 +199,36 @@ function Get-PECertificateTable ([byte[]]$Bytes) {
 }
 
 # The exe's Authenticode signature, checked offline. openssl's PKCS#7 verifier (smime: cms cannot parse Authenticode)
-# checks the SignerInfo signature and writes the certificate that made it; that certificate must chain, through the
-# signature's own certificates, to a root in $Roots (no time check: the signature's timestamp outlives the certificate)
-# and allow Code Signing, since smime -noverify leaves its name unauthenticated; the signed content's SHA-256 must be
-# this file's Authenticode hash (all bytes before the certificate table, leaving out the checksum and the security
-# entry). Returns the signer's and its issuer's commonNames.
+# checks the SignerInfo signature and writes the certificate that made it; that certificate must be a code-signing
+# certificate chained, through the signature's own certificates, to a PINNED root (no time check: the signature's
+# timestamp outlives the certificate), since smime -noverify leaves its name unauthenticated. The content must be
+# Authenticode's (SpcIndirectDataContent of SpcPeImageData) and end with this file's SHA-256 Authenticode hash (all
+# bytes before the certificate table, leaving out the checksum and the security entry). Returns the signer's and its
+# issuer's commonNames.
 function Get-CodeSignRoots {
-    $roots = @()
-    $dir = ((& openssl version -d) -replace '^OPENSSLDIR: "(.*)"$', '$1')
-    foreach ($f in @((Join-Path $dir 'cert.pem'), '/etc/ssl/certs/ca-certificates.crt')) { if (Test-Path -LiteralPath $f -PathType Leaf) { $roots += $f; break } }
-    $pinned = Join-Path $PSScriptRoot 'codesign-roots.pem'   # code-signing roots the system bundle lacks
-    if (Test-Path -LiteralPath $pinned -PathType Leaf) { $roots += $pinned }
-    return $roots
+    # Only roots taken from the CA itself; never the system TLS bundle (a locally added root would widen it).
+    $pinned = Join-Path $PSScriptRoot 'codesign-roots.pem'
+    if (Test-Path -LiteralPath $pinned -PathType Leaf) { return @($pinned) }
+    return @()
+}
+
+# The eContentType of a DER PKCS#7 SignedData: ContentInfo { OID, [0] { SignedData { version, digestAlgorithms, { OID ...
+function Get-PKCS7ContentType ([byte[]]$Der) {
+    $pos = 0
+    $tl = { param($want, [switch]$Enter)
+        if ($script:p7pos + 2 -gt $Der.Length -or $Der[$script:p7pos] -ne $want) { throw 'the signature is not PKCS#7 SignedData' }
+        $n = [int]$Der[$script:p7pos + 1]; $h = 2
+        if ($n -band 0x80) { $k = $n -band 0x7F; if ($k -lt 1 -or $k -gt 3) { throw 'the signature is not PKCS#7 SignedData' }
+            $n = 0; for ($i = 0; $i -lt $k; $i++) { $n = $n * 256 + $Der[$script:p7pos + 2 + $i] }; $h += $k }
+        $start = $script:p7pos + $h
+        if ($start + $n -gt $Der.Length) { throw 'the signature is not PKCS#7 SignedData' }
+        $script:p7pos = if ($Enter) { $start } else { $start + $n }
+        return [Convert]::ToHexString($Der, $start, $n) }
+    $script:p7pos = 0
+    & $tl 0x30 -Enter | Out-Null
+    if ((& $tl 0x06) -cne '2A864886F70D010702') { throw 'the signature is not PKCS#7 SignedData' }
+    & $tl 0xA0 -Enter | Out-Null; & $tl 0x30 -Enter | Out-Null; & $tl 0x02 | Out-Null; & $tl 0x31 | Out-Null; & $tl 0x30 -Enter | Out-Null
+    return (& $tl 0x06)
 }
 
 function Get-PEAuthenticodeSigner ([byte[]]$Bytes, [string[]]$Roots = (Get-CodeSignRoots)) {
@@ -226,24 +244,25 @@ function Get-PEAuthenticodeSigner ([byte[]]$Bytes, [string[]]$Roots = (Get-CodeS
         $sig = [byte[]]::new($len - 8); [Array]::Copy($Bytes, $t.Offset + 8, $sig, 0, $len - 8)
         $der = Join-Path $tmp 'sig.p7'; $pem = Join-Path $tmp 'signer.pem'; $content = Join-Path $tmp 'content.bin'
         [IO.File]::WriteAllBytes($der, $sig)
+        if ((Get-PKCS7ContentType $sig) -cne '2B060104018237020104') { throw 'the signature is not Authenticode (content type)' }
         $r = Invoke-NativeRaw @('openssl', 'smime', '-verify', '-inform', 'DER', '-in', $der, '-noverify', '-binary', '-signer', $pem, '-out', $content)
         if ($r.Rc -ne 0) { throw "the signature does not verify: $($r.Lines -join ' ')" }
-        if ([regex]::Matches([IO.File]::ReadAllText($pem), '-----BEGIN CERTIFICATE-----').Count -ne 1) { throw 'the signature has more than one signer' }
-        if (-not $Roots.Count) { throw 'no trusted roots to check the signer against' }
+        if ([regex]::Matches([IO.File]::ReadAllText($pem), '-----BEGIN CERTIFICATE-----').Count -ne 1) { throw 'the signature must have exactly one signer' }
+        $Roots = @($Roots | Where-Object { $_ })   # an empty list arrives as `$null
+        if (-not $Roots.Count) { throw 'no code-signing root is pinned: add the signer CA''s root to src/release/codesign-roots.pem, taken from the CA itself' }
         $bag = Join-Path $tmp 'bag.pem'; $trust = Join-Path $tmp 'roots.pem'
         $r = Invoke-NativeRaw @('openssl', 'pkcs7', '-inform', 'DER', '-in', $der, '-print_certs', '-out', $bag)
         if ($r.Rc -ne 0) { throw "openssl cannot list the signature's certificates: $($r.Lines -join ' ')" }
         [IO.File]::WriteAllText($trust, (($Roots | ForEach-Object { [IO.File]::ReadAllText($_) }) -join "`n"))
-        $r = Invoke-NativeRaw @('openssl', 'verify', '-no_check_time', '-purpose', 'any', '-no-CApath', '-no-CAstore', '-CAfile', $trust, '-untrusted', $bag, $pem)
-        if ($r.Rc -ne 0) { throw "the signer's certificate does not chain to a trusted root (add the CA's root to src/release/codesign-roots.pem only from the CA itself): $($r.Lines -join ' ')" }
-        $r = Invoke-NativeRaw @('openssl', 'x509', '-in', $pem, '-noout', '-ext', 'extendedKeyUsage')
-        if ($r.Rc -ne 0 -or -not ($r.Lines -match '(^|[ ,])Code Signing(,|$)')) { throw 'the signer''s certificate is not for code signing' }
+        $r = Invoke-NativeRaw @('openssl', 'verify', '-no_check_time', '-purpose', 'codesign', '-no-CApath', '-no-CAstore', '-CAfile', $trust, '-untrusted', $bag, $pem)
+        if ($r.Rc -ne 0) { throw "the signer's certificate is not a code-signing certificate chained to a pinned root (src/release/codesign-roots.pem): $($r.Lines -join ' ')" }
         $ih = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
         $ih.AppendData($Bytes, 0, $t.Checksum); $ih.AppendData($Bytes, $t.Checksum + 4, $t.Entry - $t.Checksum - 4)
         $ih.AppendData($Bytes, $t.Entry + 8, $t.Offset - $t.Entry - 8); $h = $ih.GetHashAndReset()
         $c = [Convert]::ToHexString([IO.File]::ReadAllBytes($content))
-        # sha256 AlgorithmIdentifier, then the DigestInfo's OCTET STRING (04 20) closing SpcIndirectDataContent.
-        if (-not $c.Contains('0609608648016503040201') -or -not $c.EndsWith('0420' + [Convert]::ToHexString($h))) { throw 'the signature was made for another file' }
+        # smime writes SpcIndirectDataContent's value: SpcAttributeTypeAndOptionalValue (SpcPeImageData), then DigestInfo.
+        if ($c -cnotmatch '^30[0-7][0-9A-F]060A2B06010401823702010F') { throw 'the signature is not Authenticode (not a PE image digest)' }
+        if ($c -cnotmatch ('0609608648016503040201(0500)?0420' + [Convert]::ToHexString($h) + '$')) { throw 'the signature was made for another file' }
         # One attribute per line; esc_ctrl and esc_2253 keep a value from faking another attribute or line.
         $n = Invoke-NativeRaw @('openssl', 'x509', '-in', $pem, '-noout', '-subject', '-issuer', '-nameopt', 'esc_ctrl,esc_2253,utf8,sep_multiline,space_eq,lname')
         if ($n.Rc -ne 0) { throw "openssl cannot read the signer certificate: $($n.Lines -join ' ')" }
