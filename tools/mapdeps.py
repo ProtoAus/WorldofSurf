@@ -71,7 +71,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vbsp_env import Bsp                                    # noqa: E402
 
-STEAM = r"C:\Program Files (x86)\Steam\steamapps\common"
+STEAM = os.environ.get("FTESURF_STEAM_COMMON", r"C:\Program Files (x86)\Steam\steamapps\common")
 FTESURF = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                        "ftesurf")
 
@@ -91,8 +91,8 @@ def source_csgo_root(steam_common):
     return os.path.join(steam_common, "Counter-Strike Global Offensive", "csgo")
 
 
-#The configured base games, followed by the engine's automatic Momentum HL2
-#pack, in runtime priority order. An absent standalone HL2 install is OK.
+#The configured base games, followed by the engine's automatic Source base
+#archives (see source_base_pack), in runtime priority order.
 MOUNTED = [
     ("momentum", os.path.join(STEAM, "Momentum Mod Playtest", "momentum")),
     ("cstrike",  os.path.join(STEAM, "Counter-Strike Source", "cstrike")),
@@ -128,8 +128,8 @@ ADDONS = [
     #rj_tattarrattat's grate). No VPK of its own: see LOOSE_ADDONS.
     ("momplatform", os.path.join(STEAM, "Momentum Mod Playtest", "platform"),
      "steam:Momentum Mod Playtest/platform"),
-    #P679: Momentum's shared HL2 pack is now automatic base content (MOUNTED).
-    #Pack indexes *_dir.vpk only, not Momentum's other-game placeholder VPKs.
+    #Momentum's HL2 and episode archives are automatic base content (MOUNTED),
+    #not optional per-map dependencies. The placeholder VPKs are not indexed.
 ]
 
 #Addons whose content is loose files only: installed means the folder exists, not a *_dir.vpk.
@@ -272,11 +272,15 @@ class Pack:
     reference can name, and walking those is pure cost.
     """
 
-    def __init__(self, name, root):
+    def __init__(self, name, root, *, archives=None):
         self.name = name
         self.root = root
         self.loose = {}
         self.vpks = []
+
+        if archives is not None:
+            self.vpks = [v for f in archives if (v := optional_vpk(root, f))]
+            return  # the engine mounts the selected archives, not this directory
 
         for sub in ("materials", "models"):
             base = os.path.join(root, sub)
@@ -324,6 +328,29 @@ class Pack:
             if key in v:
                 return v.size(key)
         return 0
+
+
+def optional_vpk(root, archive):
+    try:
+        vpk = Vpk(os.path.join(root, archive))
+    except (OSError, struct.error):
+        return None
+    return vpk if vpk.entries else None
+
+
+def source_base_pack(momentum_mount, steam_common):
+    """Mirror FS_Addon_MountSourceBase: HL2, EP2, EP1; no other mount/ files."""
+    pack = Pack("mount", momentum_mount, archives=("hl2_dir.vpk",))
+    for bundled, gamedir, installed in (
+        ("ep2_dir.vpk", "ep2", "ep2_pak_dir.vpk"),
+        ("ep1_dir.vpk", "episodic", "ep1_pak_dir.vpk"),
+    ):
+        vpk = optional_vpk(momentum_mount, bundled)
+        if vpk is None:
+            vpk = optional_vpk(os.path.join(steam_common, "Half-Life 2", gamedir), installed)
+        if vpk is not None:
+            pack.vpks.append(vpk)
+    return pack
 
 
 class BspPak(Pack):
@@ -765,10 +792,10 @@ def resolve_model(rs, mdl, need, seen):
 def mdl_materials(data, mdl):
     """For each texture a .mdl names, its material candidates in probe order.
 
-    mod_hl2.c:630-655 tries every texture under each $cdmaterials path in turn
-    and the first .vmt that exists wins; a model with no path list uses its own
-    directory.  Names only -- no materials/ prefix and no .vmt, the form
-    resolve_material takes.  Offsets are the studiohdr_t fields the loader reads:
+    mod_hl2.c tries every texture under each $cdmaterials path in turn
+    (or the model stem when there is no list). An explicitly materials-rooted
+    texture can be tried directly after those legacy paths. Names are relative
+    to materials/, as resolve_material expects. Offsets match studiohdr_t:
     texture count/offset at 204/208, cdtexture count/offset at 212/216, and a
     64-byte mstudiotexture_t whose name offset is relative to itself.
     """
@@ -785,14 +812,20 @@ def mdl_materials(data, mdl):
 
         paths = [cstr(struct.unpack_from("<i", data, patho + i * 4)[0])
                  for i in range(pathn)]
+        def clean(p):
+            return re.sub(r"/+", "/", p.replace("\\", "/")).lstrip("/")
+
+        candidates_from = paths or [mdl[:-4] + "/"]
         out = []
         for i in range(texn):
             base = texo + i * 64
             name = cstr(base + struct.unpack_from("<i", data, base)[0])
-            if paths:
-                out.append([p + name for p in paths])
-            else:
-                out.append([mdl[:-4] + "/" + name])
+            joined = [clean(p + name) for p in candidates_from]
+            explicit = clean(name)
+            prefix = "materials/"
+            if explicit.lower().startswith(prefix) and len(explicit) > len(prefix):
+                joined.append(explicit[len(prefix):])
+            out.append(joined)
         return out
     except (struct.error, ValueError, IndexError):
         return []
@@ -1006,10 +1039,13 @@ def main():
     print("indexing mounted packs...")
     live = []
     for name, root in MOUNTED:
-        if not os.path.isdir(root):
+        if name == "mount":
+            p = source_base_pack(root, STEAM)
+        elif os.path.isdir(root):
+            p = Pack(name, root)
+        else:
             print("  %-10s MISSING %s" % (name, root))
             continue
-        p = Pack(name, root)
         live.append(p)
         print("  %-10s %7d files" % (name, len(p)))
 

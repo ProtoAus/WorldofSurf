@@ -27,6 +27,10 @@ GAMES = [
     ("Portal", "Portal/portal", ["portal_pak_dir.vpk"]),
     ("HL2", "Half-Life 2/hl2", ["hl2_misc_dir.vpk", "hl2_textures_dir.vpk", "hl2_pak_dir.vpk"]),
     ("HL2", "Momentum Mod Playtest/mount", ["hl2_dir.vpk"]),
+    ("HL2:EP2", "Momentum Mod Playtest/mount", ["ep2_dir.vpk"]),
+    ("HL2:EP2", "Half-Life 2/ep2", ["ep2_pak_dir.vpk"]),
+    ("HL2:EP1", "Momentum Mod Playtest/mount", ["ep1_dir.vpk"]),
+    ("HL2:EP1", "Half-Life 2/episodic", ["ep1_pak_dir.vpk"]),
 ]
 ORDER = []
 for _g in GAMES:

@@ -21,6 +21,10 @@
 
 ## next
 
+### P1932 More Source map textures and prop skins load
+- Half-Life 2 episode textures now load automatically from Momentum or your Steam install. This fixes the missing tile in surf_rampbug without a manual mount.
+- Props that name a texture by its full materials path can now use the copy packed in the map. Three prop skins in surf_hallow are fixed; the warning still reports the remaining missing custom material.
+
 ### P1931 Finish messages explain why Steam ranking was unavailable
 - The finish banner and results card now distinguish an unrecognized lobby address (which can happen with a proxy or VPN), an unverified Steam link, and an install that is not linked to Steam. Ranking rules are unchanged.
 
