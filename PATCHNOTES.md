@@ -21,6 +21,10 @@
 
 ## next
 
+### P1920 No false prediction-error report when you resume a run
+- Resuming a paused run no longer files and sends a prediction-error report (and earns a report point) for the move back to where you paused.
+- The same goes for a save load sent the slow way, Teleport on the scoreboard, zone_goto and stage or bonus warps typed as chat.
+
 ### P1918 No sun through walls; the sun stays behind hills
 - Sunlight no longer leaks through as a thin bright line where a wall meets the ground or a slope.
 - The sun and its glow are hidden by hills, trees and buildings in front of them, instead of shining through their edges.

@@ -3074,7 +3074,7 @@ float() Scores_TpHandOff =
 {
 	if (!pl_tppick)
 		return FALSE;
-	wop_strat = cltime;     // P1547
+	WarpOp_StrMove("tp_player, a teleport to a player");     // P1547, P1920
 	localcmd(sprintf("cmd tp_player %g\n", pl_tppick));
 	pl_tppick = 0;
 	Scores_Close();

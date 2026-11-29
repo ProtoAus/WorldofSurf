@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P1920: no prederror report for a requested unpredicted move (Multi-Session resume, stringcmd load, tp_player, zone_goto, chat warps) (client QuakeC only; no engine pin, protocol or qcbuild change).
 # P1918: world surfaces take r_shadows_worldbias (0) in the sun cascades (client renderer + hl2 plugin; no protocol, VM or qcbuild change).
 # P1916: Wayland reads input at frame start (with vsync off it was read only after the swap); P1914 review fixes (client only; no protocol, VM or qcbuild change). Commit includes P1917.
 # P1879: the no-evidence mark needs the input journal on every platform; 21-28 Nov runs get an "upload lost" notice

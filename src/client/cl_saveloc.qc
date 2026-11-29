@@ -315,6 +315,8 @@ void() WarpOp_StringLoad;               // P1706
 // P1547: cltime a body-moving stringcmd went (a reset's fallback, zone_goto, ms_resume): WarpOp_Save
 // waits it out, as that reliable could still be run after a save on a later command.
 float wop_strat;
+// P1920: ...and the snap that answers it is that move, not a misprediction (P1238). why: a literal.
+void(string why) WarpOp_StrMove = { wop_strat = cltime; PE_Expect(why); };
 
 void(string c) SaveLoc_Cmd =
 {

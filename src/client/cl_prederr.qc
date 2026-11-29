@@ -40,6 +40,7 @@ float  pe_exp_hi[PE_EXPECT];     // P1899: 0, or the last command an exact span 
 string pe_exp_reason[PE_EXPECT]; // literal reasons; no zoned strings owned here
 float  pe_exp_n, pe_exp_next;    // P1321: bounded history, not just the newest pending reset
 string pe_exp_why;              // the reason belonging to the matching request
+float  pe_ms_mt;                // P1920: STAT_FS_MOVETYPE last frame
 
 // P1403: one row per acknowledged snapshot, taken where prediction starts from it (the first command
 // after the ack, before its move): when, which command it acknowledged, the newest sent, its state.
@@ -177,6 +178,26 @@ void(string msg) PE_ServerPrint =
 		PE_ExpectAt(cltime, servercommandframe - 2, "noclip turned on or off");
 		PE_Note(sprintf("expect at cltime %.3f: noclip turned on or off", cltime));
 	}
+};
+
+// P1920: the accept parks the body at the pause (SV_MsAccept, MOVETYPE_NONE) when the server decides: seconds
+// after the Yes if it waited on the account check (W). The stat rides the snapshot that moves the body;
+// *resume is reliable and can trail it, so W counts with the phases after it.
+void() PE_ResumeFrame =
+{
+	local float mt;
+	local string pre;
+	mt = getstatf(STAT_FS_MOVETYPE);
+	if (mt == MOVETYPE_NONE && pe_ms_mt != MOVETYPE_NONE)
+	{
+		pre = substring(Timer_ResumeKey(), 0, 2);
+		if (!strcmp(pre, "W ") || !strcmp(pre, "R ") || !strcmp(pre, "C "))
+		{
+			PE_ExpectAt(cltime, servercommandframe - 2, "a Multi-Session resume parked the body at its pause");
+			PE_Note(sprintf("expect at cltime %.3f: a Multi-Session resume parked the body", cltime));
+		}
+	}
+	pe_ms_mt = mt;
 };
 
 void() PE_MapReset =
@@ -421,6 +442,7 @@ void() PE_Frame =
 	}
 	if (!pe_ok)
 		return;
+	PE_ResumeFrame();                   // P1920: before this frame's lines are judged
 	c = cvar("cl_prederror_count");
 	if (c != pe_count)
 	{

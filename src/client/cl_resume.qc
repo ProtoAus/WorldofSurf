@@ -71,7 +71,7 @@ float(float typ, float scan) Timer_ResumeInputKey =
 		ui_ms_answerat = cltime;
 		if (ui_ms_why != "") strunzone(ui_ms_why);
 		ui_ms_why = "";
-		wop_strat = cltime;     // P1547
+		WarpOp_StrMove("a Multi-Session resume (ms_resume)");     // P1547, P1920
 		localcmd("cmd ms_resume\n");
 	}
 	else

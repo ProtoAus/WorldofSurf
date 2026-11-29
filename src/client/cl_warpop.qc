@@ -1477,7 +1477,13 @@ float() WarpOp_PredLoad =
 };
 
 // P1706: SaveLoc_Cmd sent a load as a stringcmd: whatever event comes next is not an op's.
-void() WarpOp_StringLoad = { wop_predload = -1; wop_strload = clientcommandframe; };
+// P1920: nor is its snap a misprediction (surf_tensor2's 5768 and 11146 unit reports).
+void() WarpOp_StringLoad =
+{
+	wop_predload = -1;
+	wop_strload = clientcommandframe;
+	PE_Expect("a load sent as a stringcmd");
+};
 
 // P1706: kept frame n follows a predicted release the stats in hand are older than (TF_FROZEN is stale).
 float(float n) WarpOp_FrozenStale =
@@ -1903,9 +1909,9 @@ float(string text) WarpOp_Chat =
 		w = substring(text, 0, sp);
 		tail = substring(text, sp + 1, strlen(text) - (sp + 1));
 	}
-	// P1547: these go to `say`, a stringcmd that moves the body (WarpOp_Save waits it out).
+	// P1547: these go to `say`, a stringcmd that moves the body (WarpOp_Save waits it out). P1920: expected.
 	if (w == "!r" || w == "!m" || w == "!resume" || w == "!restart")
-		wop_strat = cltime;
+		WarpOp_StrMove("a chat command that moves the body (!resume, !restart, !r or !m with words)");
 	if (w != "!s" && w != "!b")
 		return FALSE;
 	for (i = 0; i < strlen(tail); i = i + 1)
@@ -1913,7 +1919,7 @@ float(string text) WarpOp_Chat =
 		c = str2chr(tail, i);
 		if (c < '0' || c > '9')
 		{
-			wop_strat = cltime;     // P1547: to `say`
+			WarpOp_StrMove("a stage or bonus warp sent as chat");     // P1547: to `say`; P1920
 			return FALSE;
 		}
 	}
@@ -1922,14 +1928,14 @@ float(string text) WarpOp_Chat =
 	{
 		if (n > WOP_STAGES)
 		{
-			wop_strat = cltime;     // P1547: to `say`
+			WarpOp_StrMove("a stage or bonus warp sent as chat");     // P1547: to `say`; P1920
 			return FALSE;
 		}
 		return WarpOp_Reset(WOP_STAGE1 + n - 1);
 	}
 	if (n > WOP_BONUSES)
 	{
-		wop_strat = cltime;         // P1547: to `say`
+		WarpOp_StrMove("a stage or bonus warp sent as chat");     // P1547: to `say`; P1920
 		return FALSE;
 	}
 	return WarpOp_Reset(WOP_BONUS1 + n - 1);
@@ -2109,7 +2115,7 @@ float() WarpOp_Console =
 			{
 				if (n > WOP_BONUSES)
 				{
-					wop_strat = cltime;                     // P1547
+					WarpOp_StrMove("a stage or bonus warp sent as chat");     // P1547, P1920
 					localcmd(sprintf("cmd say \"!b %g\"\n", n));
 				}
 				else if (!WarpOp_Reset(WOP_BONUS1 + n - 1))
