@@ -10,7 +10,11 @@ lobbies back. POSTFLIGHT PASS (mapwatch: rerun --mapwatch-only after 06:23Z). re
   first if it needs a surfd restart or daemon-reload).
 - For worldofsurf-4f: P1897's surfd profile fields are LIVE.
 - 15f (Lex approved): verdicts exported to gen1877-20261129-62/receipts-before-reread-20261129T043039Z.tsv (3,081 rows);
-  --reread-receipts marked 3,081 at 04:33Z; passes running.
+  --reread-receipts marked 3,081 at 04:33Z; DONE ~05:05Z (stale 0): exactly 87 FAULT -> VALID/BLIND (Akatosh 36, DRAGON 25,
+  Proto 9, Markbeaton54 4, nodsnotter 3, linguini15 2, 4 unnamed keys, Mark, G0Dz, MetalGio, Yesh M'Lord) and 2 VALID/OK ->
+  VALID/BLIND; nothing else moved (changes in gen1877-20261129-62/reread-changes-20261129.json). 6 FAULTs remain: 5 are the
+  .view "run clock goes backwards" fault on segmented/rewound runs (honest per BACKLOG; separate fix), 1 is an address check
+  ("signed on '198.19.0.15:27620', none of this host's server addresses") to investigate.
 
 ## 29 Nov 2026 03:50Z: gen1877 STAGED inert (worldofsurf-62) -- P1872 + P1877 readers, P1873/P1876/P1878, P1897, P1904; waits for Lex's Root
 Kit FTESurf-private/worktrees/gen1877-20261129-62 at REF ba7c18b6 (PIN f4d949da, owner-install.sh 4691cbac), staged inert,
