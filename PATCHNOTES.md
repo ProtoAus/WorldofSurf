@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.75 2026-11-29
+
 ### P1924 Maps screen Library switch clicks where you click
 - The Library switch on the Maps screen (both, momentum, cs:s, goldsrc) now picks the option you click. Before, a click could land one option to the right, which made momentum hard to pick.
 - Choosing goldsrc no longer moves the filters around, so you can switch straight back to the other libraries.

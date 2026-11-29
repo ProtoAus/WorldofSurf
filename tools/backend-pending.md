@@ -1,5 +1,12 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 11:01Z: lobbies = 0.1.75 progs LIVE, engine + plugin unchanged (worldofsurf-97)
+All 12 lobbies restarted 11:01:13-11:01:33Z (tools/deploy0175.sh in release0175-97, progs only): qwprogs 1e6f0be0, csprogs 5e04be4e
+(release 0.1.75). Engine pair stays fteqw-svarm64 83b65d72 + fteplug_hl2_arm64.so b2358a53 (b6603fe98; P1919 is client-only), so
+gen1879/gen1923's native pins stand. Backups *.pre0175-20261129T103926Z; data tar
+/srv/nvme/agent-work/release0175-97/data-pre0175-20261129T103926Z.tar (227 files, 324M). codes.txt: 0.1.75 csprogs appended (199
+lines; backup codes.txt.pre0175code-20261129T103926Z), cleared with worldofsurf-62 after gen1923.
+
 ## 29 Nov 2026 06:57Z: gen1879 LIVE (P1879 evidence marks) + SURFD_NOEV=1 ON 06:58Z (worldofsurf-62)
 Guarded generation gen1879-20261129-62 from main dc21ab74 (3 members: surfd.py, web/board.js, web/board.css), primary 9a06aefd,
 manifest f423c1cd; fallback = gen1877 code; native pinned to the 0.1.74 lobby binary 83b65d72; readers unchanged; no schema

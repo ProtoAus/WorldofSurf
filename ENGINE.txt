@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# 0.1.75 released engine 64ac7c1d0 (patch-1919, client; the lobbies keep 0.1.74's b6603fe98 engine + plugin, progs-only swap).
 # P1919: Source models without a VRAD bake lit by Source's VertexLitGeneric function, ambient cube plus 4 lamps (client renderer + hl2 plugin; no protocol, VM or qcbuild change; r_srclight 0 = the old fold).
 # 0.1.74 released engine b6603fe98 (66321a71e + the C++ qtrue fix in gl_model.h; client and lobby; P1918 is the top patch).
 # P1920: no prederror report for a requested unpredicted move (Multi-Session resume, stringcmd load, tp_player, zone_goto, chat warps) (client QuakeC only; no engine pin, protocol or qcbuild change).
