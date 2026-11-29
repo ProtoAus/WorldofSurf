@@ -943,6 +943,30 @@ void(entity e) SV_NoclipWatch =
 	e.run_lastcheats   = sc;
 };
 
+// P1939: the phase string rides almost every reply and the client reads it with strtof, so send the
+// shortest decimal that reads back as the same float: 0.01200001 for 0.0120000103 (a measured spawn), 0.005
+// for 0.00499999989. Only from 1e-4 up, where a <=8-digit decimal cannot double-round
+// differently through atof (checked for every float to 2000). The carry sits still for hundreds of ticks,
+// so the digits are kept per player and recounted only when it moves.
+.float svpm_phase_cf, svpm_phase_cp;    // the carry last counted, and the %g precision it needs
+float(float f) SV_PhasePrec =
+{
+	if (f >= 0.0001 || f <= -0.0001)
+	{
+		if (stof(sprintf("%.6g", f)) == f) return 6;
+		if (stof(sprintf("%.7g", f)) == f) return 7;
+		if (stof(sprintf("%.8g", f)) == f) return 8;
+	}
+	return 9;
+};
+string(float f, float p) SV_PhaseNum =
+{
+	if (p == 6) return sprintf("%.6g", f);
+	if (p == 7) return sprintf("%.7g", f);
+	if (p == 8) return sprintf("%.8g", f);
+	return sprintf("%.9g", f);
+};
+
 void() PlayerPostThink =
 {
 	local vector dest;
@@ -954,10 +978,15 @@ void() PlayerPostThink =
 	SV_PeNameSync(self);                // P1405: the client's name filters
 	SV_VsVelPost(self);                 // P1205: a VScript velocity write from this command's touches
 	SV_SourcePhaseClear(self);
+	if (self.run_movecarry != self.svpm_phase_cf || !self.svpm_phase_cp)
+	{
+		self.svpm_phase_cf = self.run_movecarry;
+		self.svpm_phase_cp = SV_PhasePrec(self.run_movecarry);
+	}
 	if (strcmp(serverkey("*movementprofile"), "cs16-v1"))
-		self.svpm_phase_stat = strzone(sprintf("%.0f:%.0f:%.0f:%.9g", num_for_edict(self), self.svpm_phase_lo, self.svpm_phase_hi, self.run_movecarry));
+		self.svpm_phase_stat = strzone(sprintf("%.0f:%.0f:%.0f:%s", num_for_edict(self), self.svpm_phase_lo, self.svpm_phase_hi, SV_PhaseNum(self.run_movecarry, self.svpm_phase_cp)));
 	else // P1589: cs16's stamina rides the phase so the client's replay seed has it
-		self.svpm_phase_stat = strzone(sprintf("%.0f:%.0f:%.0f:%.9g:%.9g", num_for_edict(self), self.svpm_phase_lo, self.svpm_phase_hi, self.run_movecarry, self.run_movestamina));
+		self.svpm_phase_stat = strzone(sprintf("%.0f:%.0f:%.0f:%s:%s", num_for_edict(self), self.svpm_phase_lo, self.svpm_phase_hi, SV_PhaseNum(self.run_movecarry, self.svpm_phase_cp), SV_PhaseNum(self.run_movestamina, SV_PhasePrec(self.run_movestamina))));
 	self.run_pkn = self.run_pkn + 1;    // Patch 382: the trigger gate's packet count
 
 	SV_WatchHoldMove(self);             // Patch 499: ahead of the watcher that reads it

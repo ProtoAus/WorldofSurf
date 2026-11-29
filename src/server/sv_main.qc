@@ -171,6 +171,41 @@ void() EndFrame =
 	SV_TimerFinishFrame();
 };
 
+// P1939: an engine without P1935 still requests the old default rate 30000, which a lobby's body stream
+// alone can nearly fill (lobby_av_budget 24000), so its replies choke. Once a second, raise exactly that
+// request for this connection: forceinfokey never touches the player's config, and any other rate -- or
+// a patch-1939+ engine's (the first tag carrying P1935's own migration) -- is left alone. 0 = off.
+float sv_ratelift_next;
+void() SV_RateLift =
+{
+	local entity p;
+	local string v;
+	local float lift, i;
+
+	if (time < sv_ratelift_next && sv_ratelift_next - time <= 1)
+		return;
+	sv_ratelift_next = time + 1;
+	lift = cvar("lobby_ratelift");
+	if (!lobby_on || lift <= 0)
+		return;
+	p = SV_PlNext(world);
+	while (p)
+	{
+		if (clienttype(p) == CLIENTTYPE_REAL)
+		if (!strcmp(infokey(p, "rate"), "30000"))
+		{
+			v = infokey(p, "*ver");             // "FTE git-9201-patch-1937-0-g..."; other clients name no patch
+			i = strstrofs(v, "-patch-");
+			if (i < 0 || stof(substring(v, i + 7, 6)) < 1939)
+			{
+				forceinfokey(p, "rate", sprintf("%.0f", lift));
+				dprint(sprintf("rate: client %g (%s) 30000 -> %s\n", num_for_edict(p), v, infokey(p, "rate")));
+			}
+		}
+		p = SV_PlNext(p);
+	}
+};
+
 float sf_cvreg;
 void() SV_IdleMaintenanceFrame =
 {
@@ -272,6 +307,7 @@ void() StartFrame =
 		registercvar("lobby_shoot", "0");
 		registercvar("lobby_mapedits", "0");
 		registercvar("run_momtriggers", "1");
+		registercvar("lobby_ratelift", "200000");   // P1939
 		sf_cvreg = TRUE;
 	}
 	vbsp_shoot_ok = (cvar("run_shoot") && (!lobby_on || cvar("lobby_shoot")));
@@ -279,6 +315,7 @@ void() StartFrame =
 	// Patch 869: Momentum's bhop-control triggers (multihop, onehop, progress,
 	// reversespeed, userinput); 0 makes them inert.
 	vbsp_momtrig = (cvar("run_momtriggers") != 0);   // 0 or 1: saves read -1 as "no key"
+	SV_RateLift();                  // P1939: released clients' old default rate
 	Pose_Frame();                   // Patch 383: spectator counts and the publish gap
 	Pose_SpecBy();                  // Patch 429: who watches whom, after the counts
 	SV_RunKeyFrame();               // P1821: everyone's run and stage for the player lists

@@ -21,6 +21,11 @@
 
 ## next
 
+### P1939 Lobbies no longer cut your updates if you never changed rate
+- If your game still uses the old default rate of 30000, lobbies now raise it to 200000 while you play there. Your saved settings are not changed, and any other rate you set is kept.
+- cmd rate now tells you whether choke came from your rate limit or from packets arriving bunched together. Raising rate only fixes the first one.
+- cl_status shows the right packet and byte rates after a stall; it read up to four times too high before.
+
 ### P1940 More Momentum bhop times and replays on the web leaderboard
 - The Momentum importer now finds bhop boards even on maps whose names do not start with bhop_.
 - Half-Life 1 physics runs have their own Momentum BHOP-HL1 board on the website, separate from standard bhop. Available replays stay with their original times.
