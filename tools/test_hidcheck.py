@@ -330,6 +330,39 @@ def case_clean():
           "clean run: deg_per_count is sensitivity*m_yaw = 0.0066")
 
 
+def case_latewarp_record_is_a_note():
+    """Patch 1938: 'lw <dt> <mode> <max> <positional>' declares the r_latewarp in force.  NOTE ONLY: a journal with and
+    without it gives the same verdict, and a mutated delta is still a fault with it present."""
+    def journal(lw, nudge=0.0):
+        j = Journal()
+        if lw:
+            j.lines.append("lw 0 2 6 1")
+        yaw = 0.0
+        for i in range(50):
+            dx = (i % 7) - 3
+            j.frame(3000 + i)
+            if dx:
+                j.mouse(dx, 0)
+            yaw += j.k * dx + (nudge if i == 30 else 0.0)
+            j.view(dx, 0, 10.0, yaw)
+        if lw:	# the client writes it at close, before `end` (Journal.end appends the trailer)
+            j.lines.append("lwraise 0 3 2382 0")
+        return run(j.end())
+    import re
+    def same(x, y):	# the record is one line more, so findings name lines one later: the verdict is what must match
+        norm = lambda fs: [re.sub(r"line \d+", "line N", f) for f in fs]
+        return x.ok == y.ok and norm(x.faults) == norm(y.faults)
+    a, b = journal(False), journal(True)
+    check(a.ok and b.ok and same(a, b), "same verdict with and without 'lw' (%s)" % (b.faults[:1] or "none"))
+    check(has_note(b, "r_latewarp 2 6 1 in force"), "the record is noted")
+    check(not has_note(b, "unknown record kind"), "and not as an unknown kind")
+    check(b.info.get("latewarp") == ["2 6 1"], "info carries it")
+    check(has_note(b, "3 forwarded mouse stamps raised to keep order, max 2382 us; 0 lines clamped"), "lwraise is noted")
+    check(b.info.get("latewarp_raised") == "3 2382 0", "and carried in info")
+    c, d = journal(False, 0.5), journal(True, 0.5)
+    check(not c.ok and not d.ok and same(c, d), "a mutated delta faults the same with 'lw' present")
+
+
 def case_mutated_delta():
     """momentum.dll's shape: the angle is nudged past what the counts justify.
 
@@ -3940,7 +3973,7 @@ def case_keytimes():
 
 def main():
     print("test_hidcheck.py -- the Patch 293 yaw identity\n")
-    for fn in (case_clean, case_mutated_delta, case_subtle_mutation,
+    for fn in (case_clean, case_latewarp_record_is_a_note, case_mutated_delta, case_subtle_mutation,
                case_strafe_not_governed, case_ghost_turn, case_wrap,
                case_filter_skips, case_pre293, case_stripped_header,
                case_pre305_downgrade, case_rejected_reports,

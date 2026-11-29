@@ -979,6 +979,28 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
                     hooks_sum = vals
             continue
 
+        if kind == "lw":
+            # Patch 1938: 'lw <dt> <mode> <max> <positional>', dt 0 -- the r_latewarp in force, written at journal open
+            # and whenever it changes (a run latches it at its start).  DISPLAY ONLY: the counts and angles of every
+            # other record are what the game simulated, so this is a note and never a verdict input; an older hidcheck
+            # notes it as an unknown kind, and both give the same verdict.
+            r.info.setdefault("latewarp", []).append(" ".join(tok[2:5]))
+            r.note("line %d: r_latewarp %s in force (mode, max deg, positional; display only)"
+                   % (lineno + 1, " ".join(tok[2:5])))
+            continue
+
+        if kind == "lwraise":
+            # Patch 1938: 'lwraise <dt> <n> <max_us>' at journal close -- r_latewarp 2's forwarded reports whose arrival
+            # stamp the client raised so time never runs backwards, and the largest raise.  A note, never a verdict input.
+            # The fourth value (later in Patch 1938's review): lines the client clamped to dt 0 anyway, which would hide
+            # a backwards stamp from this tool -- it must be 0, and a nonzero one is reported, not judged.
+            r.info["latewarp_raised"] = " ".join(tok[2:5])
+            r.note("line %d: %s forwarded mouse stamps raised to keep order, max %s us; %s lines clamped to dt 0 "
+                   "(r_latewarp 2; display only)"
+                   % (lineno + 1, tok[2] if len(tok) > 2 else "?", tok[3] if len(tok) > 3 else "?",
+                      tok[4] if len(tok) > 4 else "?"))
+            continue
+
         if kind not in KINDS:
             r.note("line %d: unknown record kind %r" % (lineno + 1, kind))
             continue

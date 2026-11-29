@@ -5322,6 +5322,8 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
         r.fault("unknown .view version %d (this tool knows 1, 2)" % vver)
         return r
     vallowed = {"map"} | ({"hid"} if vver >= 2 else set())
+    if vver >= 2:
+        vallowed |= {"latewarp", "positional"}  # Patch 1938: the run's r_latewarp, declared (display only)
 
     i = 1
     head = {}
@@ -5343,6 +5345,15 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
     # had one.  hidcheck.py is what cross-checks it against an actual .hid.
     if "hid" in head:
         r.info["hid"] = head["hid"].strip()
+
+    # Patch 1938: what r_latewarp showed on top of this run -- `latewarp <mode> <max>`, and `positional 1` for mode 2's
+    # moving warp.  DISPLAY ONLY: the frame lines below stay the angles each frame was simulated and drawn at, which is
+    # all this tool checks them against.  A note, never a verdict input (an older reccheck notes an unknown key; both
+    # give the same verdict).
+    if "latewarp" in head:
+        r.info["latewarp"] = head["latewarp"].strip()
+        r.note("r_latewarp %s declared for this run%s (display only)"
+               % (head["latewarp"].strip(), ", positional" if head.get("positional", "").strip() == "1" else ""))
 
     frames = []
     view_ghosts = []        # (lineno, state, cltime, ticks) -- the sidecar's ghost edges

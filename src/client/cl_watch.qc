@@ -854,15 +854,24 @@ float(string s, float limit) Watch_ViewNumber =
 float wt_ownrows;	// P1727: rows the last Watch_OwnViewValid's row loop reached (its runaway cost)
 float(float buf, string map, string nonce, float cached) Watch_OwnViewValid =
 {
-	local float i, j, n, rows, first, frames, column, limit;
+	local float i, j, n, rows, first, frames, column, limit, lw;
 	local string s;
 
 	rows = buf_getsize(buf);
-	first = FS_VIEWHEAD + cached;
+	// Patch 1938: a run's file may declare its r_latewarp between `hid` and `begin` (`latewarp <mode> <max>`, then
+	// optionally `positional 1`; cl_replay.qc Rec_ViewWriteDeclared): up to two lines more than FS_VIEWHEAD.
+	lw = 0;
+	if (substring(bufstr_get(buf, 3 + cached), 0, 9) == "latewarp ")
+	{
+		lw = 1;
+		if (bufstr_get(buf, 4 + cached) == "positional 1")
+			lw = 2;
+	}
+	first = FS_VIEWHEAD + cached + lw;
 	if (rows <= first + cached)
 		return FALSE;
 	// P1727: no longer than Rec_ViewPut writes (its line cap counts the header), so the open stays bounded.
-	if (rows > FS_VIEWMAX + cached * 2)
+	if (rows > FS_VIEWMAX + cached * 2 + lw)
 		return FALSE;
 	// Recover only the currently emitted native schema, not unknown versions.
 	if (strcmp(bufstr_get(buf, 0), "FTESURF-VIEW 2"))

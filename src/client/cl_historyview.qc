@@ -103,6 +103,7 @@ string(string key) HV_Resolve =
 	return hv_resolved;
 };
 
+void(float fh, float b, float lines) Rec_ViewWriteDeclared;	// Patch 1938: cl_replay.qc (declares the run's r_latewarp)
 string(float view, float lines, string map, string profile, string rid, string nonce, string attachment) HV_Capture =
 {
 	local float fh;
@@ -121,7 +122,7 @@ string(float view, float lines, string map, string profile, string rid, string n
 			fh = fopen(tmp, FILE_WRITE);
 			if (fh >= 0)
 			{
-				buf_writefile(fh, view, 0, lines); fclose(fh);
+				Rec_ViewWriteDeclared(fh, view, lines); fclose(fh);	// Patch 1938: a run file, never loaded back
 				if (HV_Rename(tmp, strcat(key, ".view")) != 0)
 					print("history: pending camera view could not be published; partial retained\n");
 			}

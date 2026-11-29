@@ -59,6 +59,21 @@
 - Short fixtures: test_rcptcheck's retry run-clock vectors end their .view 35 ticks before a 40-tick recording, so an
   end tolerance of ANG_LAG_FREE (50) cleared their forged last-frame 0; keep the end bound under the fixture gap.
 
+## P1938 r_latewarp in a run's evidence (29 Nov 2026; worldofsurf-c9, design worldofsurf-62)
+
+- A run's files may declare the warp shown on top of the simulated angles: `.view` header `latewarp <mode> <max>` (+
+  `positional 1`) between `hid` and `begin`, ONLY in files a run leaves (the live buffer and save/retry files keep the
+  4-line FS_VIEWHEAD header); journal `lw <dt 0> <mode> <max> <positional>` at open, at a run's latch and at changes
+  within a run (none after the recording flag falls), and `lwraise <dt 0> <raised> <max_us> <clamped>` at close.
+  Readers treat all of them as notes, never verdict inputs. Frame lines and counts are never warped.
+- Under `lw 2`, within one drain the forwarded mouse reports always come BEFORE the main queue's keys (the pump drains the
+  presenter's queue first, under its input lock): key/mouse order inside a frame is not physical order. Stamps never run
+  backwards (raised and counted in `lwraise`; `clamped` must be 0).
+- A save or retry prefix loaded cold may hold frames shown under an EARLIER run's latch; the header declares only the
+  latch of the run whose file it is.
+- r_latewarp_debugspin's counts are flagged and dropped at the drain unless the server runs sv_cheats with no run
+  recording and no journal open: a stock client cannot put them into a run or a journal.
+
 ## P1872 journal anchor: what it does to angle fixtures (29 Nov 2026)
 
 - Angles read OK only on a journal anchor that held (`angle_anchor` held) over a journal hidcheck itself passes.

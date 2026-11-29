@@ -947,6 +947,53 @@ void(string s) Rec_ViewPut =
 // Build 22 made it four; see the `hid` key below.
 #define FS_VIEWHEAD 4
 
+/*
+  FTESurf Patch 1938 -- WHAT r_latewarp SHOWED ON TOP OF THIS RUN.
+
+  Lex (29 Nov) lets r_latewarp run during recorded runs.  It is display-only: the
+  frame lines stay the angles each frame was SIMULATED and drawn at, and the
+  journal's counts are untouched.  What the player saw on top -- the finished
+  picture turned (mode 1), or shown again at the display rate turned and, with
+  `positional 1`, moved (mode 2) -- is declared once, in the header, as
+  worldofsurf-62's evidence design asks (a body line that is not a record would
+  fault today's reccheck; an unknown header key is only noted).
+
+  The engine latched the mode at this run's start and publishes it read-only
+  (r_latewarp_runmode/runmax/runpos), and draws the run unwarped until this
+  csprogs sets latewarp_runack -- which Rec_ViewBegin does, every run, and an
+  older csprogs has no such global at all.  Mode 0 declares nothing.
+
+  ONLY THE FILES A RUN LEAVES carry the lines, written in between `hid` and
+  `begin` as the file goes out (Rec_ViewWriteDeclared).  The buffer keeps its
+  FS_VIEWHEAD-line header: save states and the retry sidecar are written from it
+  and LOADED BACK into it, and every mark and frame count assumes those four.
+  So a prefix loaded cold from one may hold frames shown under an EARLIER run's
+  latch (worldofsurf-62): the header declares only this run's.
+*/
+float latewarp_runack;
+float() Rec_LateWarpDeclared =
+{
+	return cvar("r_latewarp_runmode") > 0;
+};
+string() Rec_LateWarpLine =
+{
+	return sprintf("latewarp %g %g", cvar("r_latewarp_runmode"), cvar("r_latewarp_runmax"));
+};
+void(float fh, float b, float lines) Rec_ViewWriteDeclared =
+{
+	if (!Rec_LateWarpDeclared() || lines < FS_VIEWHEAD || strcmp(bufstr_get(b, FS_VIEWHEAD - 1), "begin"))
+	{
+		buf_writefile(fh, b, 0, lines);
+		return;
+	}
+	buf_writefile(fh, b, 0, FS_VIEWHEAD - 1);	// FTESURF-VIEW, map, hid
+	fputs(fh, strcat(Rec_LateWarpLine(), "\n"));
+	if (cvar("r_latewarp_runpos"))
+		fputs(fh, "positional 1\n");
+	buf_writefile(fh, b, FS_VIEWHEAD - 1, lines - (FS_VIEWHEAD - 1));	// begin, and the frames
+};
+
+
 void() Rec_ViewBegin =
 {
 	local float i;
@@ -1011,6 +1058,9 @@ void() Rec_ViewBegin =
 	*/
 	Rec_ViewPut(sprintf("hid %g", Rec_HidOK() ? 1 : 0));
 	Rec_ViewPut("begin");
+	// Patch 1938: this run's files will declare its r_latewarp (Rec_ViewWriteDeclared), so the engine may show it
+	// (the engine clears this at every run edge; until it is set, the run is drawn unwarped).
+	latewarp_runack = 1;
 };
 
 /*
@@ -1245,7 +1295,7 @@ void() Rec_ViewEnd =
 				dprint(sprintf("replay: cannot stage %s\n", dst));
 			else
 			{
-				buf_writefile(fh, rec_rp_view, 0, rec_rp_lines);
+				Rec_ViewWriteDeclared(fh, rec_rp_view, rec_rp_lines);	// Patch 1938
 				fclose(fh);
 				if (rec_rp_lastview != "")
 					strunzone(rec_rp_lastview);
@@ -1303,7 +1353,7 @@ void() Rec_ViewEnd =
 	{
 		// Four arguments: the three-argument form of buf_writefile computes its
 		// end as `used - start`, not `used`.  See server/sv_timer.qc.
-		buf_writefile(fh, rec_rp_view, 0, rec_rp_lines);
+		Rec_ViewWriteDeclared(fh, rec_rp_view, rec_rp_lines);	// Patch 1938
 		fclose(fh);
 		dprint(sprintf("replay: wrote %s (%g frames)\n",
 		               dst, rec_rp_lines - FS_VIEWHEAD));
@@ -1406,6 +1456,12 @@ void(float seg, float dur, float at) Rec_ViewStage =
 	bufstr_set(buf, buf_getsize(buf), "FTESURF-VIEW 2");
 	bufstr_set(buf, buf_getsize(buf), sprintf("map %s", Rec_MapName()));
 	bufstr_set(buf, buf_getsize(buf), sprintf("hid %g", Rec_HidOK() ? 1 : 0));
+	if (Rec_LateWarpDeclared())	// Patch 1938: a stage's file declares it too (never loaded back)
+	{
+		bufstr_set(buf, buf_getsize(buf), Rec_LateWarpLine());
+		if (cvar("r_latewarp_runpos"))
+			bufstr_set(buf, buf_getsize(buf), "positional 1");
+	}
 	bufstr_set(buf, buf_getsize(buf), "begin");
 
 	frames = 0;

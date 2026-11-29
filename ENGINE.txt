@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P1938: r_latewarp runs during recorded runs, declared in the run's files (.view header `latewarp`, journal `lw`/`lwraise`); mode 2 no longer cheats-only (client + csprogs; no protocol, VM or qcbuild change).
 # P1940: import Momentum bhop boards by supported mode; put BHOP-HL1 times and replays on their own web leaderboard. Backend only; no engine pin, protocol, schema or qcbuild change.
 # P1937: r_latewarp_pos, experimental: r_latewarp 2 also moves the picture with you between frames (client renderer only; no protocol, VM or qcbuild change).
 # P1936: every frame cap (cl_maxfps, cl_idlefps, minimized) stays at the movement tick rate unless the server runs sv_cheats 1 (client only; no protocol, VM or qcbuild change).
@@ -953,7 +954,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   991b55cf84da055553a5f4deabdad5bcf0565a55
+commit   cc4b1e5dce2b183770077fa375c786653669aa65
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -965,8 +966,8 @@ commit   991b55cf84da055553a5f4deabdad5bcf0565a55
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-1939
-patch    1940
+tag      patch-1938
+patch    1938
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
 # P1939: lobbies lift a released client's exact default rate 30000 to lobby_ratelift (200000) for the connection only (forceinfokey, never the config); cmd rate names rate vs merged chokes; the phase stat sends the shortest decimal that reads back as the same float; NET_GetRates divides. Lobby half deployable as qwprogs + lobby.cfg; the counters need the lobby engine swap. tools/p1939-netrate.md.
 # Patch 1440 (engine client gl_alias.c, gl_model.h, com_mesh.h, plugin.c; hl2 plugin mod_hl2.c, mod_vbsp.c; QC sv_entities.qc, sv_gameui.qc): Source MDL bodyparts draw the model the entity's body picks -- fteplug_hl2 tags a multi-model bodypart (first 32) as a geomset and writes its base/count into two arrays appended to model_t, GL_ChooseSkin draws (body / base) % count, Source's m_nBody; the exe answers "FTESurfModelTail/1440" and the plugin writes the tail only then (an older exe keeps every alternative drawn, no write past model_t). QC sets the networked .body from the SetBodyGroup key and input; SetAnimation also plays on a non-solid prop_dynamic. bhop_crash_egypt's crates draw whole and shatter frame by frame. Collision unchanged (lobby server and client must agree). Native: tag patch-1440 = ae448df27 (engine main, on P1442); both installs run exe edf50724 / fteqwsv64 0388bbe7 / fteplug_hl2 8d47ecb8 (git-8573-patch-1440-0-gae448df27). Rides the next release. tools/p1440-bodygroups.md.

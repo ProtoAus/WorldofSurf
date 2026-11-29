@@ -2479,6 +2479,23 @@ def case_angle_ghost_is_not_a_fault():
           "a ghost the SIDECAR declares exempts nothing")
 
 
+def case_view_latewarp_declared():
+    """Patch 1938: a run's .view may declare the r_latewarp shown on top of it, between `hid` and `begin`.  NOTES
+    ONLY: the same run with and without the declaration draws identical faults, and a declared warp exempts a lying
+    sidecar from nothing -- the frame lines are still the simulated angles."""
+    L = build(packets=400)
+    v = view_for(L)
+    f1, n1 = run(L, view=v)
+    f2, n2 = run(L, view=v[:3] + ["latewarp 2 6", "positional 1"] + v[3:])
+    check(f1 == f2, "the declaration changes no fault (%s vs %s)" % (f1[:1], f2[:1]))
+    check(any("r_latewarp 2 6 declared for this run, positional" in x for x in n2), "the declaration is noted")
+    check(not any("unknown .view header key" in x for x in n2), "and no longer as an unknown key")
+    L2 = build(packets=400)
+    lie = view_for(L2, rot=90.0, lo=0.30, hi=0.65)
+    f3, _ = run(L2, view=lie[:3] + ["latewarp 1 6"] + lie[3:])
+    check(any("the sidecar is not this recording's" in x for x in f3), "a declared warp exempts a lying sidecar from nothing")
+
+
 def case_angle_negative_run_clock_is_a_fault():
     """`SV_TimerTicks` RETURNS A COUNT OR ZERO, NEVER A NEGATIVE, so a sidecar
     whose run clock counts backwards did not get it from the server.  It is the
@@ -6269,7 +6286,7 @@ def main():
                case_input_cadence, case_input_cadence_startlag,
                case_final_attempt, case_final_attempt_restores, case_final_attempt_frames,
                case_final_attempt_abstains, case_final_attempt_journal,
-               case_angle_splice, case_angle_no_sidecar_is_silent):
+               case_angle_splice, case_angle_no_sidecar_is_silent, case_view_latewarp_declared):
         # argv: case-name prefixes to run (default all).
         if sys.argv[1:] and not fn.__name__.startswith(tuple(sys.argv[1:])):
             continue
