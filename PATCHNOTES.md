@@ -28,6 +28,10 @@
 ### P1931 Finish messages explain why Steam ranking was unavailable
 - The finish banner and results card now distinguish an unrecognized lobby address (which can happen with a proxy or VPN), an unverified Steam link, and an install that is not linked to Steam. Ranking rules are unchanged.
 
+### P1928 Experimental camera warp at your monitor's refresh rate (needs cheats)
+- New console option r_latewarp 2 (Linux, Wayland): between game frames, the newest frame is turned to your mouse at your monitor's refresh rate, so turning stays fresh up to 360 Hz even when the game draws fewer frames.
+- It only runs where cheats are allowed (a local game, or a server with sv_cheats 1); everywhere else it acts as r_latewarp 1. The HUD and viewmodel stay put. r_latewarp_stats shows presents per second.
+
 ## 0.1.76 2026-11-29
 
 ### P1926 Missing walls and other stages showing through fixed
