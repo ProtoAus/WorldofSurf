@@ -35,7 +35,9 @@
   A sample is published (copied to pb_q*, SendFlags set) on a teleport, a
   held-flag change, every moved tick while spectated (to the watchers alone,
   when no other rule would have sent it), every moved tick up to the
-  pb_capticks gap otherwise, and while unchanged as one rest marker then a
+  pb_capticks gap otherwise (P1941: on the body's own slot phase of the server
+  frame, so a full lobby's bodies do not all land in one snapshot), and while
+  unchanged as one rest marker then a
   keepalive every POSE_KEEPALIVE s of wall time -- also while held, when no
   tick moves, so no viewer extrapolates a held body.
 ===========================================================================
@@ -81,6 +83,7 @@
 .float  pb_px;              // run_portalx at the last capture
 // ...the published sample.
 .float  pb_pubt;            // run_movetick it was taken at
+.float  pb_pubf;            // pb_frame of the last routine publish (P1941)
 .float  pb_kat;             // server time it was published
 .float  pb_rest;            // it repeats the pose before it
 .float  pb_held;            // its PBF_HELD
@@ -113,6 +116,7 @@
 .entity pb_kwatch;          // on a viewer: whom its last forced STATE went to
 
 float pb_capticks;          // minimum published gap, ticks
+float pb_frame;             // server frames, Pose_Frame (P1941)
 float pb_nav;               // streaming avatars
 // Counters for `cmd pose_stats`, per map.
 float pb_nsend, pb_nbytes, pb_npose, pb_bpose, pb_nspec, pb_bspec;
@@ -259,6 +263,7 @@ void(entity av, entity p, float resume, float watch) Pose_Publish =
 	if (!watch)
 	{
 		av.pb_pubt = p.run_movetick;
+		av.pb_pubf = pb_frame;
 		av.pb_kat = time;
 		av.SendFlags = av.SendFlags | PB_POSE;
 	}
@@ -276,7 +281,7 @@ void(entity av, entity p, float resume, float watch) Pose_Publish =
 void(entity p) Pose_Capture =
 {
 	local entity av;
-	local float d, tick, tp, held, heldchg, ka, changed, force, due, alone;
+	local float d, tick, tp, held, heldchg, ka, changed, force, due, alone, f, ph;
 	local vector pred;
 
 	av = p.lobby_av;
@@ -329,7 +334,17 @@ void(entity p) Pose_Capture =
 	// Patch 744: bracketed.  `=` binds tighter than `||`, so this was `tp` alone and a
 	// watched body at rest published at the keepalive's 2 Hz.
 	force   = (tp || heldchg || (p.pb_specn > 0 && d > 0));
-	due     = (p.run_movetick - av.pb_pubt >= pb_capticks);
+	// P1941: a moved tick since the last publish, on this slot's phase of a gap over one tick. Every
+	// body left gap 1 publishing on the same tick, so they stayed in step: a full lobby's poses all in
+	// every second snapshot. Same frame again (two commands) refreshes; a missed phase goes next packet.
+	f       = pb_frame - av.pb_pubf;
+	ph      = 0;
+	if (pb_capticks > 1)
+	{
+		ph = pb_frame + num_for_edict(p);
+		ph = ph - pb_capticks * floor(ph / pb_capticks);
+	}
+	due     = (p.run_movetick - av.pb_pubt >= 1 && (f == 0 || f > pb_capticks || ph == 0));
 
 	// What every viewer is sent without force.  Held: no tick moves, so `due`
 	// never comes; the keepalive is the clock.
@@ -512,6 +527,7 @@ void() Pose_Frame =
 	local float n, spec, rate, budget, tick, c;
 
 	pb_nav = 0;
+	pb_frame = pb_frame + 1;
 	if (!lobby_on || !lobby_avatars)
 		return;
 

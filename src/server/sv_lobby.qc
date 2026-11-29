@@ -718,6 +718,11 @@ float(entity p) Lobby_ColourFor =
 			idx = 1;
 		tries = tries + 1;
 	}
+	// P1941: none free (13+ players): keep sharing the held one. Both holders of a shared colour
+	// used to re-roll every pass, so bodies and chat names changed colour and five userinfo keys
+	// went to every client for every such player, 4 Hz after a join (~1.4 KB a pass at 25 bots).
+	if (tries >= FS_AVCOLOURS && p.lobby_colour >= 1 && p.lobby_colour <= FS_AVCOLOURS)
+		return p.lobby_colour;
 	return idx;
 };
 

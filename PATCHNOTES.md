@@ -21,6 +21,10 @@
 
 ## next
 
+### P1941 Steadier lobby traffic and colours with many players
+- With more than 12 players, avatars and chat names no longer keep changing colour. Players who share a colour now keep it until one frees up.
+- Busy lobbies send player poses spread evenly over the ticks instead of all at once, so updates stay small and smooth. A test lobby of 25 sent about a third less data.
+
 ### P1939 Lobbies no longer cut your updates if you never changed rate
 - If your game still uses the old default rate of 30000, lobbies now raise it to 200000 while you play there. Your saved settings are not changed, and any other rate you set is kept.
 - cmd rate now tells you whether choke came from your rate limit or from packets arriving bunched together. Raising rate only fixes the first one.
