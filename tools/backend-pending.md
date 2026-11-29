@@ -1,5 +1,14 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 03:50Z: gen1877 STAGED inert (worldofsurf-62) -- P1872 + P1877 readers, P1873/P1876/P1878, P1897, P1904; waits for Lex's Root
+Kit FTESurf-private/worktrees/gen1877-20261129-62 at REF ba7c18b6 (PIN f4d949da, owner-install.sh 4691cbac), staged inert,
+PREOWNER-PREVIEW PASS, banks green, REHEARSAL PASS (no schema change: receipts.ticks exists since gen1859). DB backup
+surfd.db.bak-pre1877-20261129T034732Z (sha 80a06549, quick_check ok, 3,081 receipts). Independent kit review running.
+- Readers (step 6 hand install after the Root): hidcheck 4ace77ed, rcptcheck 0aed5b64, reccheck 62fe8ddb.
+- After LIVE (Lex approved, 28 Nov ~22:30Z): export receipts, then --reread-receipts; expect the 87 one-frame/sweep false
+  FAULTs -> VALID/BLIND and 2 VALID/OK -> BLIND; report the list. Then tell pi-WorldofSurf (P1904 opt-in may follow).
+- No daemon-reload (system or --user) and no surfd.env / served-path edits on the Pi from the window launch to postflight.
+
 ## 28 Nov 2026: P1909 lobby map editor — source merged, activation pending
 
 Game source `d56f7d5cbae79986fb010e7b3bf6d01e7f954290`, staged as a clean detached checkout in
