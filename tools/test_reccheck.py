@@ -5840,7 +5840,8 @@ P1927_SEED = "seed 0 0 64 0 0 0 0 ducked=0 ducktime=0 msec_carry=0.003"
 
 def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag=0, land=0, hold=36,
               trimmed=False, rot=None, cmdseq=True, final_cs=None, gap=3, sweep=64, tail=(), cs_restart=None,
-              abandoned_cmds=None, park_at=None, fresh_cs=True, holdclock="1", viewing=None, extra_fzin=False):
+              abandoned_cmds=None, park_at=None, fresh_cs=True, holdclock="1", viewing=None, extra_fzin=False,
+              late_cs=None):
     """P1927: a numbered recording the server cut back at each restore (SV_RecRewind), and its .view.  The run is
     ticks 0..ticks-1 at one move a tick; `restores` are the ticks the loaded saves were made at.  Before each, an
     abandoned attempt of `abandon` ticks: its rows are gone, its frames stay unless `trimmed` (a trimmed client keeps
@@ -5854,9 +5855,10 @@ def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag
     minus `lag`, from `land` past each restore, turning `sweep` quanta a tick (64: under a turn over 900 ticks, so no
     angle recurs to name a false delay); `rot` {segment: deg} turns a segment's frames (0 the prefix, k the
     attempt after restore k, "abandoned" the abandoned attempts).  `park_at` parks the run (a Multi-Session drop)
-    at that tick.  Review 1's abstentions: `fresh_cs` False writes no `cseq` after the last restore; `holdclock`
-    states the warm shape's header key; `viewing` (retry shape) closes a replay-viewing window of that many seconds
-    after the attempt's last move; `extra_fzin` (warm shape) ends the attempt with a release row no hold follows.  `abandoned_cmds` (k: first command) numbers the
+    at that tick.  Review 1's abstentions: `fresh_cs` False writes no `cseq` after the last restore (`late_cs`: one
+    at that tick instead, inside the attempt); `holdclock` states the warm shape's header key; `viewing` (retry
+    shape) closes a replay-viewing window of that many seconds after the attempt's last move; `extra_fzin` (warm
+    shape) ends the attempt with a release row no hold follows.  `abandoned_cmds` (k: first command) numbers the
     abandoned frames from there instead (a client still sending after its load request).  `tail` goes before
     `inend`.  -> (lines, view, fx): fx["targets"] {command: the exact yaw it sent} for journal_for, fx["cut"] the
     view index of the last attempt's first frame."""
@@ -5942,6 +5944,8 @@ def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag
                 n_in, frozen = n_in + 2, hold
                 cmd, pk, mt, r = cmd + hold + 1, pk + hold + 1, mt + hold + 1, r + 1
                 continue
+        if late_cs is not None and r == late_cs:
+            L.append("cseq %d" % cmd)
         L += [row("in", pk, mt, yaw(r)), sample((r + off) * TICK)]
         fx["targets"][cmd] = yaw(r)
         n_in += 1
@@ -6126,6 +6130,7 @@ def case_final_attempt_abstains():
                     ({"tail": ["resume bad 7"]}, "a restore record after it is malformed"),
                     # review 1: each guard below had no arm
                     ({"fresh_cs": False}, "no `cseq` re-anchors its first move"),
+                    ({"fresh_cs": False, "late_cs": 450}, "no `cseq` re-anchors its first move"),
                     ({"shape": "warm", "holdclock": "2"}, "unsupported hold clock"),
                     ({"shape": "retry", "viewing": 2}, "the viewing clock moves after its first move"),
                     ({"shape": "warm", "extra_fzin": True}, "a release input follows it outside its own hold"),
