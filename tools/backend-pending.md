@@ -1,5 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 19:47Z: gen1940 LIVE (P1940 Momentum BHOP-HL1 board + P1927 restore-attempt angles) (worldofsurf-62)
+Guarded generation gen1940-20261130-62 from main 7b040502 (13 P1940 members: accounts, admin, fetchq, mapwatch [held: live
+3fa1b596 + six declared hunks = 42179d7b], momboards, momfetch, momgrab, momindex, momrequest, momwatch, steamsync, surfd,
+web/board.js), primary 3cb799a2, manifest 256efbeb; fallback = gen1923 code; readers rcptcheck eae70c2a + reccheck 726fca0b
+hand-installed 19:22:40Z (backups .pre1940-20261129T192240Z); native 83b65d72; no schema change. Lex chose "Review, push,
+then deploy" + bundle P1927 (30 Nov); P1940 independent review round 1 BLOCKING (runs_live index) fixed, re-check CLEAR.
+Lex's Root install 19:22:17Z; swap launched 19:44:15Z, returned 19:47Z; POSTFLIGHT PASS (mapwatch due after 00:23Z). No
+receipt re-read (P1927 moves no live verdict). Next: pi-WorldofSurf's four-board HL1 backfill. P1938's readers (lw/latewarp
+notes) ride the next generation. DB backup surfd.db.bak-pre1940-20261129T190217Z.
+
 ## 29 Nov 2026 13:23Z: lobbies = 0.1.76 progs LIVE, engine + plugin unchanged (worldofsurf-97)
 All 12 lobbies restarted 13:23Z (tools/deploy0176.sh in release0176-97, progs only, forced after the 20 min wait on Lex's word):
 qwprogs f2e38062, csprogs 808c08a7 (release 0.1.76). Engine pair stays 83b65d72 / b2358a53 (b6603fe98). Backups
