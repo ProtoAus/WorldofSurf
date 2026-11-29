@@ -1262,15 +1262,19 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   a tick of the delay the frames name (the sweep's join: P1599's vote, or -- when nothing aligns -- a refused winner
   missing at most ANG_LAG_NAMES of what offset 0 misses, which also moves the sweep's join for votes too thin to name
   it). On a covered client whose join would fault, a delay step (second offset within ANG_CMD_STEP, its stretches
-  changing places with the first at most ANG_STEP_SEGS times, runs under ANG_STEP_RUN ignored) takes over those
+  changing places with the first at most ANG_STEP_SEGS times, runs under ANG_STEP_RUN ignored, a delay >= 0) takes
+  over those
   stretches for the one-frame and sweep joins. A widened or stepped join convicts a lie off every frame there but
   never clears (BLIND); under ANG_SOLO_COVER the rule does not convict. P1856's one-frame excusal applies only at an
   exact join. Review rounds 1-2 closed: the lie that broke the alignment escaping; a local command-rule excusal
   reopening F3; a second offset without distance or contiguity letting interleaved stale angles explain themselves.
   Live 28 Nov: 87 angle FAULTs, 84 the one-frame rule at a fallback 0 or partial cover, 3 the sweep at 0 on
   3-tick-late runs whose vote saw 3-8 moves. Left: a 1-move lead or lag along the turn lands inside the window; a lie
-  that is exactly a constant tick delay over one stretch reads as a step; an honest client whose delay spikes three
-  or more times mid-run faults (live exposure 0); at partial cover a lazy cheat without .view edits is BLIND -- a
+  that is exactly a constant tick delay (>= 0) over one stretch reads as a step. Known honest prices (review 3's
+  honest lens on the 2 covered fleet pairs at base +10; main faults them all, none is live; the round-4 stray merge
+  rescues none): two spikes back to base (4 change places, over ANG_STEP_SEGS); three delay levels; a one-tick drift
+  +10 -> +14; a step then a spike to a third offset; isolated +-1 label jitter on ~10% of frames at an exact
+  alignment (one pair). At partial cover a lazy cheat without .view edits is BLIND -- a
   hitch-shaped excusal still faulted 66 honest fleet pairs at 1-53% cover (remote label jitter, P1856 FINDINGS: p99
   up to 9.5 ticks), so that needs another anchor (the command rule judges numbered runs).
 - P1610 (18-19 Nov, worldofsurf-58) PARKED -- the command rule with the command number inferred from move order

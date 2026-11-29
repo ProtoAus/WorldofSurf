@@ -4201,9 +4201,12 @@ ANG_LAG_FREE = 50
 ANG_LAG_NAMES = 0.5
 # P1877: a delay that steps mid-run may take over a second offset for the one-frame and sweep joins only where the
 # moves it alone lines up change places with the first offset's at most this often, in run order (a step 1, a spike
-# 2): a step holds for a stretch, a lie on 1 move in 4 is interleaved.  Its distance is ANG_CMD_STEP at most.  A run
-# of fewer than ANG_STEP_RUN such ticks is not part of a step and stays unexplained: on a covered fleet pair one
-# stray honest tick another offset happened to explain spent the change budget a real spike needed.
+# 2): a step holds for a stretch, a lie on 1 move in 4 is interleaved.  Its distance is ANG_CMD_STEP at most, and it
+# is a delay (>= 0): an earlier offset is a lead (review 3).  A run of fewer than ANG_STEP_RUN such ticks is not part
+# of a step and stays unexplained: on a covered fleet pair one stray honest tick another offset happened to explain
+# spent the change budget a real spike needed.  Likewise a short run clean only at the first offset inside a step
+# does not split it -- if it is at most a tenth of the stretch either side, or alternating bursts (6 lied, 4 not)
+# would merge into one "step".
 ANG_STEP_SEGS = 3
 ANG_STEP_RUN = 5
 # THERE IS NO WINDOW, BECAUSE A WINDOW HAS AN EDGE AND THE EDGE CONVICTS.
@@ -4699,7 +4702,7 @@ def angle_join(r, rec, frames):
         def at(i, raw, c):
             return min((max(angdelta(yaws[i], f[4]), angdelta(pits[i], f[3]))
                         for x in win for f in byt.get(raw - c - x, ())), default=None)
-        for c in sorted(range(sj - ANG_CMD_STEP, sj + ANG_CMD_STEP + 1), key=lambda c: abs(c - sj)):
+        for c in sorted(range(max(0, sj - ANG_CMD_STEP), sj + ANG_CMD_STEP + 1), key=lambda c: abs(c - sj)):
             if c - sj in win:
                 continue
             runs, nx = [], 0        # runs of ticks clean only at the first join (False) or only at c (True)
@@ -4715,13 +4718,16 @@ def angle_join(r, rec, frames):
                     nx += 1
             nx += sum(len(ii) for o, ii in runs if o and len(ii) < ANG_STEP_RUN)
             kept = []
-            for o, ii in runs:
-                if o and len(ii) < ANG_STEP_RUN:
-                    continue
-                if kept and kept[-1][0] == o:
-                    kept[-1] = (o, kept[-1][1] + ii)
-                else:
-                    kept.append((o, ii))
+            for pas in (0, 1):      # 0: drop short runs at c; 1: then short runs at the first offset inside a step
+                src, kept = kept if pas else runs, []
+                for t, (o, ii) in enumerate(src):
+                    if len(ii) < ANG_STEP_RUN and (o if not pas else not o and 0 < t < len(src) - 1 and
+                                                   10 * len(ii) <= min(len(src[t - 1][1]), len(src[t + 1][1]))):
+                        continue
+                    if kept and kept[-1][0] == o:
+                        kept[-1] = (o, kept[-1][1] + ii)
+                    else:
+                        kept.append((o, ii))
             segs = [(ii[0], ii[-1]) for o, ii in kept if o]
             if segs and len(kept) - 1 <= ANG_STEP_SEGS and (step is None or nx < step[0]):
                 step = (nx, c, segs)

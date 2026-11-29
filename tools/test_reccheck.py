@@ -3952,18 +3952,28 @@ def case_angle_one_frame_rule_needs_an_alignment():
     # The parent faulted every one; the join takes the second offset over the stretch, one-frame and sweep alike.
     H = build(sweep=600, packets=1200)
 
-    def step_view(lines, k, lo, hi, stray=None):
-        """view_for, the tick column lowered by k over frames lo..hi of the run (labels hold, never step back);
-        `stray`: that frame shows the angle of the move 2 before it (one frame drawn late)."""
+    def relabel(lines, spans, base=0, dup=None, stray=None):
+        """view_for with the tick column lowered by `base`, and by k more over each (k, first, end) frame span (labels
+        hold, never step back); `dup(j)`: frame j is drawn twice; `stray`: that frame came late and the one 2 before
+        it shows its angle."""
         body = [ln.split() for ln in view_for(lines)[4:]]
-        n, top, end = len(body), 0, max(int(f[2]) for f in body)
+        top, end = 0, max(int(f[2]) for f in body)
         for j, f in enumerate(body):
-            t = int(f[2]) - (k if lo * n <= j < hi * n else 0)
+            t = int(f[2]) - base - sum(k for k, a, b in spans if a <= j < b)
             top = min(end, max(top, t, 0))
             f[2] = "%d" % top
-        if stray is not None:           # one move whose frame came late and whose angle was drawn 2 early
+        if stray is not None:
             body[stray - 2][3:5], body[stray][3:5] = body[stray][3:5], body[stray - 3][3:5]
-        return view_for(lines)[:4] + [" ".join(f) for f in body]
+        out = view_for(lines)[:4]
+        for j, f in enumerate(body):
+            out.append(" ".join(f))
+            if dup and dup(j):
+                out.append(" ".join(["%.4f" % (float(f[0]) + 0.3 * TICK)] + f[1:]))
+        return out
+
+    def step_view(lines, k, lo, hi, stray=None, base=0):
+        n = len(view_for(lines)) - 4
+        return relabel(lines, [(k, lo * n, hi * n)], base=base, stray=stray)
 
     def stale_ticks(lines, ticks, which):
         """The `in` rows numbered in `which` carry the angles of the row `ticks` run ticks before them."""
@@ -3980,30 +3990,70 @@ def case_angle_one_frame_rule_needs_an_alignment():
                 k += 1
             out.append(l)
         return out
-    for k, lo, hi in ((4, 0.5, 1.0), (-2, 0.5, 1.0), (2, 0.49, 0.51), (5, 0.49, 0.51), (2, 0.985, 1.0)):
-        rep = report_inproc(H, step_view(H, k, lo, hi))
-        check(verdict(rep) == "BLIND" and "A DELAY STEP" in solo(rep),
-              "an honest delay step of %+d over %g-%g of the run: BLIND, not FAULT (%s; %s)"
-              % (k, lo, hi, verdict(rep), rep.faults[:1] or solo(rep)[-60:]))
+    for k, lo, hi, base in ((4, 0.5, 1.0, 0), (-2, 0.5, 1.0, 4), (2, 0.49, 0.51, 0), (5, 0.49, 0.51, 0),
+                            (2, 0.985, 1.0, 0), (8, 0.5, 1.0, 0)):
+        rep = report_inproc(H, step_view(H, k, lo, hi, base=base))
+        check(verdict(rep) == "BLIND" and "over run ticks" in solo(rep),
+              "an honest delay step of %+d over %g-%g of the run, from +%d: BLIND, not FAULT (%s; %s)"
+              % (k, lo, hi, base, verdict(rep), rep.faults[:1] or solo(rep)[-60:]))
     sp = report_inproc(H, step_view(H, 2, 0.49, 0.51, stray=300))
     check(verdict(sp) == "BLIND", "...a spike beside one stray frame drawn late: BLIND (ANG_STEP_RUN) (%s)"
           % verdict(sp))
-    far12 = report_inproc(H, step_view(H, 12, 0.5, 1.0))
-    check(verdict(far12) == "FAULT", "a step of +12, past ANG_CMD_STEP: FAULT (%s)" % verdict(far12))
+    for k in (9, 12):
+        far = report_inproc(H, step_view(H, k, 0.5, 1.0))
+        check(verdict(far) == "FAULT", "a step of +%d, past ANG_CMD_STEP: FAULT (%s)" % (k, verdict(far)))
     # The bound, and its price: three spikes change places six times, over ANG_STEP_SEGS, so even an honest client
     # spiking three times faults.  (A lie that is exactly a constant tick delay over one stretch reads as one step.)
     def spikes(lines, k, at):
-        body = [ln.split() for ln in step_view(lines, 0, 0, 0)[4:]]
-        n, top, end = len(body), 0, max(int(f[2]) for f in body)
-        for j, f in enumerate(body):
-            t = int(f[2]) - (k if any(a * n <= j < (a + 0.02) * n for a in at) else 0)
-            top = min(end, max(top, t, 0))
-            f[2] = "%d" % top
-        return view_for(lines)[:4] + [" ".join(f) for f in body]
+        n = len(view_for(lines)) - 4
+        return relabel(lines, [(k, a * n, (a + 0.02) * n) for a in at])
     three = report_inproc(H, spikes(H, 2, (0.2, 0.5, 0.8)))
     check(verdict(three) == "FAULT", "three 2-tick delay spikes: FAULT, the bound's price (%s)" % verdict(three))
     two = report_inproc(H, spikes(H, 2, (0.5, 0.98)))
     check(verdict(two) == "BLIND", "...a spike and a step at the end (3 change places): BLIND (%s)" % verdict(two))
+    # The step offset applies over its stretches only: angles 4 ticks stale on 1 move in 10 of the first half, which +4
+    # would explain anywhere, stay a fault beside an honest +4 step over the second half.
+    hn = len(view_for(H)) - 4
+    out1 = report_inproc(stale_ticks(H, 4, set(range(100, 550, 10))), relabel(H, [(4, hn // 2, hn)]))
+    check(verdict(out1) == "FAULT", "a +4 step over the second half beside 4-tick-stale angles on 1 in 10 of the first "
+          "half: FAULT (%s)" % verdict(out1))
+    two = report_inproc(H, spikes(H, 2, (0.3, 0.6)))
+    check(verdict(two) == "FAULT", "two spikes back to base (4 change places, over ANG_STEP_SEGS): FAULT, a price (%s)"
+          % verdict(two))
+    # ANG_STEP_RUN from both sides: a 5-tick spike on a short run is a step; a 4-tick stray beside a spike is not.
+    Hs = build(sweep=600, packets=400)
+    sh = report_inproc(Hs, relabel(Hs, [(2, 150, 159)]))
+    check(verdict(sh) == "BLIND", "a spike of 5 one-frame ticks (1.5%% of a short run): BLIND (%s)" % solo(sh)[:50])
+    st4 = report_inproc(H, relabel(H, [(2, 300, 308), (2, int(0.5 * hn), int(0.52 * hn))]))
+    check(verdict(st4) == "BLIND", "a 4-tick stray at the spike's offset beside the spike: BLIND (%s)" % verdict(st4))
+    # A stray clean only at the first offset inside a spike does not split it (review 3) -- but a delay toggling by 2
+    # for 30 frames in every 34 is too many places to be one step.
+    sv = relabel(H, [(2, int(0.4 * hn), int(0.45 * hn))])
+    mid = [ln.split() for ln in sv[4:]][int(0.425 * hn)]
+    st1 = [(" ".join(f[:7] + mid[3:5] + f[9:])
+            if l.startswith("in ") and int(f[2]) - HORIZON == int(mid[2]) else l)
+           for l, f in ((l, l.split()) for l in H)]
+    sp1 = report_inproc(st1, sv)
+    check(verdict(sp1) == "BLIND", "a spike with one tick inside it clean only at offset 0: BLIND (%s)" % verdict(sp1))
+    tg = report_inproc(H, relabel(H, [(2, a, a + 30) for a in range(300, 700, 34)]))
+    check(verdict(tg) == "FAULT", "a delay toggling 2 ticks for 30 frames in 34: FAULT (%s)" % verdict(tg))
+    # A step is a delay: from a confident 0 an earlier offset is a lead (review 3).
+    for t, m0, m1 in ((-6, 400, 600), (-1, 400, 440)):
+        ld = report_inproc(stale_ticks(H, t, set(range(m0, m1))), view_for(H))
+        check(verdict(ld) == "FAULT", "a %d-tick lead over moves %d-%d at a confident 0: FAULT (%s)"
+              % (-t, m0, m1, verdict(ld)))
+    # The search runs when only the sweep would fault: a +4 step over 15% of the run drawn twice a tick but on 1 tick
+    # in 20 (its one-frame ticks under ANG_SOLO_HOLD) is the sweep's to clear.
+    a15, b15 = int(0.6 * hn), int(0.75 * hn)
+    so = report_inproc(H, relabel(H, [(4, a15, b15)], dup=lambda j: a15 <= j < b15 and j % 20))
+    check(verdict(so) == "BLIND" and "over run ticks" in solo(so), "a step only the sweep would fault on: BLIND (%s)"
+          % verdict(so))
+    # No P1856 excusal on a stepped join: a remote +3 pair with a 12-frame spike and half-move leads on 1 move in 100
+    # (on their own command's drawn path) keeps its fault.
+    C3 = build(sweep=600, packets=1200, cmdseq=1000)
+    pe = report_inproc(snapped(C3, 100, deg=0.5 * 600 * QUANTUM), relabel(C3, [(3, 500, 512)], base=3))
+    check(verdict(pe) == "FAULT", "a stepped remote pair's leads are not excused (P1856 at an exact join only) (%s)"
+          % verdict(pe))
     # The step needs cover too: on a fast client (2 frames on 2 ticks in 3) the same stale stretch, 4 ticks back, is
     # past the sweep's cut and stays its fault.
     dv2 = view_for(H, dense=2)

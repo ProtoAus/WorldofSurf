@@ -8923,15 +8923,17 @@ publicly WITH its fix, not before it.
     joins within a tick of the delay the frames name (P1599's vote, or --
     only when nothing aligns -- a refused winner missing at most half what
     offset 0 misses: ANG_LAG_NAMES, which moves the sweep's join too). On a
-    covered client whose join would fault, a delay STEP within ANG_CMD_STEP
-    may take a second offset over the stretches it alone lines up, if they
-    change places with the first at most ANG_STEP_SEGS times in run order
-    (runs under ANG_STEP_RUN ticks ignored): a step holds, a lie on 1 move in
-    4 interleaves. A widened or stepped join convicts but never clears. Under
+    covered client whose join would fault, a delay STEP (>= 0, within
+    ANG_CMD_STEP) may take a second offset over the stretches it alone lines
+    up, if they change places with the first at most ANG_STEP_SEGS times in
+    run order (runs under ANG_STEP_RUN ticks ignored, and a short stray at
+    the first offset inside a step does not split it): a step holds, a lie on
+    1 move in 4 interleaves. A widened or stepped join convicts but never clears. Under
     75% cover the rule does not convict (a hitch-shaped excusal still faulted
     66 honest fleet pairs). P1856's one-frame excusal applies only at an
     exact join. Limits: a 1-move lead or lag inside the window; a lie that is
-    exactly a constant tick delay over one stretch; 3+ honest spikes fault.
+    exactly a constant tick delay over one stretch; honest prices (two spikes,
+    three levels, drift, +-1 jitter on 10% of frames) in BACKLOG.
   - a non-finite column is its own fault, and a sidecar too broken to join at
     all makes the RECEIPT read FAULT rather than leaving the verdict empty.
   HISTORICAL HOLD FALSE POSITIVE (closed by Patch 785): save-lock/replay holds
