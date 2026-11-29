@@ -22,20 +22,21 @@
 ## next
 
 ### P1942 Smaller updates from the server
-- The movement-prediction data the server sends you with every update now goes in a compact binary form, about half its old size. Each update is around 10 bytes smaller (about a fifth of a quiet update). Older games and servers keep the old form automatically.
+- The movement-prediction data the server sends with every update now uses a compact binary form, about half its old size: around 10 bytes less per update, a fifth of a quiet one.
+- Older games and servers keep the old form automatically.
 
 ### P1941 Steadier lobby traffic and colours with many players
 - With more than 12 players, avatars and chat names no longer keep changing colour. Players who share a colour now keep it until one frees up.
 - Busy lobbies send player poses spread evenly over the ticks instead of all at once, so updates stay small and smooth. A test lobby of 25 sent about a third less data.
 
+### P1940 More Momentum bhop times and replays on the web leaderboard
+- The Momentum importer now finds bhop boards even on maps whose names do not start with bhop_.
+- Half-Life 1 physics runs have their own Momentum BHOP-HL1 board on the website, separate from standard bhop. Available replays stay with their original times.
+
 ### P1939 Lobbies no longer cut your updates if you never changed rate
 - If your game still uses the old default rate of 30000, lobbies now raise it to 200000 while you play there. Your saved settings are not changed, and any other rate you set is kept.
 - cmd rate now tells you whether choke came from your rate limit or from packets arriving bunched together. Raising rate only fixes the first one.
 - cl_status shows the right packet and byte rates after a stall; it read up to four times too high before.
-
-### P1940 More Momentum bhop times and replays on the web leaderboard
-- The Momentum importer now finds bhop boards even on maps whose names do not start with bhop_.
-- Half-Life 1 physics runs have their own Momentum BHOP-HL1 board on the website, separate from standard bhop. Available replays stay with their original times.
 
 ### P1938 The refresh-rate camera warp now works everywhere, including timed runs
 - r_latewarp 2 (and r_latewarp_pos) no longer needs cheats, and both r_latewarp modes now keep working while a run is timed and recorded. Your run records what the game simulated, and notes which warp setting you used.
