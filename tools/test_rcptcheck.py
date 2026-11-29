@@ -577,6 +577,28 @@ def test_retry_clock_faults():
               (r.angles, bool(r.faults)), (expected, expected == "FAULT"))
 
 
+def test_view_run_clock_resets():
+    """P1922: the receipt keeps a run-clock step the recording explains out of its faults, and no other."""
+    import test_reccheck as vectors
+
+    base = vectors.build(sweep=128, packets=600)
+    cases = [("restart (the 5 live receipts)", base, vectors.restart_view(base), ("BLIND", False)),
+             ("restart short of the end", base, vectors.restart_view(base, upto=400), ("FAULT", True))]
+    for label, ticks, restore, want in (
+            ("restore (rewind go 475 -> 343)", list(range(31)) + list(range(13, 41)), "resume 1 %s", ("BLIND", False)),
+            ("restore below where it lands", list(range(31)) + list(range(8, 41)), "resume 1 %s", ("FAULT", True)),
+            ("no restore (drop session)", list(range(31)) + list(range(11, 41)), None, ("FAULT", True))):
+        cases.append((label,) + vectors.rewind_pair(ticks, restore) + (want,))
+    for label, lines, view, want in cases:
+        data = ("\n".join(view) + "\n").encode("utf-8")
+        r = rcptcheck.Receipt("clock.rcpt")
+        r.recpath, r.recdata = "clock.rec", ("\n".join(lines) + "\n").encode("utf-8")
+        r.file_bytes["clock.view"] = data
+        r.signed = [("view", hashlib.sha256(data).hexdigest())]
+        rcptcheck.join_angles(r, {"view": "clock.view"})
+        check("run-clock %s: angles, receipt fault" % label, (r.angles, bool(r.faults)), want)
+
+
 def test_unavailable_hid_capture_keeps_content_refusal():
     import test_hidcheck as vectors
 
@@ -1051,7 +1073,7 @@ def main():
              test_missing_view_and_io, test_selected_rec_tail_io,
              test_unsigned_sibling_io, test_parser_bytes,
              test_unavailable_angles_keep_view_faults, test_usable_angles_keep_view_faults,
-             test_signed_usable_view_faults, test_initial_clock_origin, test_retry_clock_faults,
+             test_signed_usable_view_faults, test_initial_clock_origin, test_retry_clock_faults, test_view_run_clock_resets,
              test_unavailable_hid_capture_keeps_content_refusal,
              test_device_namespace_content_join, test_pointer_coordinate_content_join,
              test_observer_numeric_content_join, test_model_numeric_content_join,

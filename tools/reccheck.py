@@ -528,6 +528,7 @@ class Report:
         self.angle_cmds = None     # P1613: each joined move's usercmd number (0: none), parallel to angles
         self.angle_epoch = []
         self.view_reset_budget = 0  # server restore/session history, never sidecar claims
+        self.view_restores = []     # P1922: valid resume/retry run ticks, body order (same guard as the budget)
 
     def fault(self, msg):
         self.faults.append(msg)
@@ -3940,10 +3941,13 @@ def _check_rec(r, path, verbose=False, *, data=None):
         # A restored prefix may carry a client-clock restart. Cold restores also
         # open a mover session: count that same boundary once, not twice.
         events = [(ln, 0) for ln, *_ in pauses] + [(ln, 2) for ln, *_ in sessions]
+        restores = []
         for group, width in ((retries, 1), (resumes, 2)):
             for ln, a in group:
                 if valid_restore_args(a, width):
                     events.append((ln, 1))
+                    restores.append((ln, exact_finish_ticks(a[-1])))
+        r.view_restores = [t for _ln, t in sorted(restores)]
         pending_restore = False
         for _ln, kind in sorted(events):
             if kind == 0:
@@ -5136,6 +5140,53 @@ def journal_anchor(r, frames, anchor, cmd):
         r.info["angle_anchor"] = "held"
 
 
+VIEW_OPEN_TICK = 7      # fleet 29 Nov: 765 receipt views open at run tick 0-7 (547 at 0, 180 at 1)
+VIEW_END_SHORT = 16     # ...and 764 end 1-6 ticks short of the recording's end (the other: a resumed run's, 364)
+
+
+def view_run_clock(r, frames, rec):
+    """P1922: -> the frames a join may judge.  Walked from the end, a run-clock step back is explained by
+    (a) the recording's next earlier valid restore (`resume`/`retry`, body order) to a tick at or below where it
+        lands: the frames before it past that tick are the attempt the restore abandoned (a rewind go or TAS
+        back the client did not trim, Rec_ViewTrim), and a step inside them needs nothing; or
+    (b) a restart where a run begins (<= VIEW_OPEN_TICK) whose frames reach the recording's end within
+        VIEW_END_SHORT: everything before is an earlier attempt (clients before mid-October kept one sidecar
+        across a pass back through the start box).
+    Dropped frames are never joined, so a sidecar cannot offer two frames for one tick; leaving frames out
+    already only costs coverage.  Any other step faults, and with no recording every step does."""
+    restores = rec.view_restores if rec is not None else []
+    end = rec.info.get("ticks") if rec is not None else None
+    drop = bytearray(len(frames))
+    avail = len(restores)
+    i = len(frames) - 1
+    while i > 0:
+        a, b = frames[i - 1][2], frames[i][2]
+        if b >= a:
+            i -= 1
+            continue
+        j = next((k for k in range(avail - 1, -1, -1) if restores[k] <= b), None)
+        if j is not None:
+            avail, t = j, restores[j]
+            k = i - 1
+            while k >= 0 and frames[k][2] > t:
+                drop[k] = 1
+                k -= 1
+            r.note("run clock steps back at frame %d (%g after %g) to the recording's restore at tick %d: the %d "
+                   "frame(s) of the attempt it abandoned are not judged" % (i, b, a, t, i - 1 - k))
+            i = k
+        elif end is not None and b <= VIEW_OPEN_TICK and frames[-1][2] >= end - VIEW_END_SHORT:
+            drop[:i] = b"\1" * i
+            r.note("run clock restarts at frame %d (%g after %g) and the frames after it reach the recording's "
+                   "end: the %d frame(s) before are an earlier attempt the recording does not contain, not judged "
+                   "(the .view marks no attempt; a client must open a new sidecar for each)" % (i, b, a, i))
+            break
+        else:
+            r.fault("run clock goes backwards at frame %d: %g after %g -- the one column that must not, and the "
+                    "recording declares no restore or run start that explains it" % (i, b, a))
+            return frames
+    return [f for f, d in zip(frames, drop) if not d] if any(drop) else frames
+
+
 def check_view(path, rec_report=None, *, data=None, journal=None):
     """The angle sidecar.  cltime cmdframe ticks pitch yaw keys.
 
@@ -5303,11 +5354,8 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
     # only key a cross-file join may use across one.  Field 2 is
     # STAT_FS_TIMERTICKS, which the server restores unrounded precisely so that
     # it stays continuous through a restart the other two clocks do not.
-    for i, (a, b) in enumerate(zip(frames, frames[1:])):
-        if b[2] < a[2]:
-            r.fault("run clock goes backwards at frame %d: %g after %g -- the "
-                    "one column that must not" % (i + 1, b[2], a[2]))
-            break
+    # P1922: it steps back only where the recording explains it; see view_run_clock.
+    judged = view_run_clock(r, frames, rec_report)
 
     span = frames[-1][0] - frames[0][0]
     if span > 0:
@@ -5318,14 +5366,14 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
         r.info["frames_per_cmd"] = len(frames) / cmds
 
     if rec_report and "ticks" in rec_report.info:
-        vmax = max(f[2] for f in frames)
+        vmax = max(f[2] for f in judged)
         if vmax > rec_report.info["ticks"]:
             r.fault("sidecar reaches tick %g, the recording ends at %d"
                     % (vmax, rec_report.info["ticks"]))
     if rec_report is not None:
-        angle_join(r, rec_report, frames)
+        angle_join(r, rec_report, judged)
         if journal is not None and getattr(r, "cmdrule", None) is not None:
-            journal_anchor(r, frames, journal, r.cmdrule)   # P1872: only where the command rule ran
+            journal_anchor(r, judged, journal, r.cmdrule)   # P1872: only where the command rule ran
     return r
 
 
