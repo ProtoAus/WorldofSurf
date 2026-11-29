@@ -21,6 +21,9 @@
 
 ## next
 
+### P1925 CS:S content loads automatically when installed
+- If Counter-Strike: Source is installed, its content now loads automatically, as in Momentum Mod, even when your game list file does not name it. Maps using CS:S textures and props no longer show them missing.
+
 ## 0.1.75 2026-11-29
 
 ### P1924 Maps screen Library switch clicks where you click
