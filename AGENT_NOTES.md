@@ -12,13 +12,13 @@
   VIEW_RESTORE_LAND past its tick are not joined either. angle_join, the command rule and the journal anchor then
   run unchanged (the journal is one stream across a load; a count that goes backwards already makes it blind).
 - It stays unavailable (as before) when the attempt's first move has no command number (local TAS writes `cseq -1`
-  after each resume), a `pause` follows the restore, the viewing clock moves after its first move, an `fzin`
+  after each resume) or no `cseq` re-anchors it, a `pause` follows the restore, the viewing clock moves after its first move, an `fzin`
   follows it outside its own save-lock hold (429 of the Pi's 439 fzin recordings carry a restore), a malformed
   restore follows, the reset-history guard is closed, P1922 faulted the run clock, or the hold clock is unusable.
 - Verdicts: what convicts is computed over the attempt alone (ANG_SOLO_MIN, ANG_CMD_MIN, P1877's 75% floor); the
-  sweep rule also needs ANG_ATTEMPT_MIN (100) joined moves. Any in-run move before the last restore keeps
-  angle_rule at "partial", so the receipt reads BLIND, never OK: the prefix is ranked time this patch does not judge
-  (BACKLOG). `angle_final` says what was judged and leads the receipt's stored angle detail.
+  sweep rule also needs ANG_ATTEMPT_MIN (100) joined moves (and below it does not count as "would fault" for
+  P1856). Moves before the last restore are not yet judged, so any in-run move there keeps angle_rule at "partial"
+  and the receipt reads BLIND at best (BACKLOG). `angle_final` says what was judged and leads the stored detail.
 - Fixtures: `test_reccheck.segmented(shape)` builds load / warm (save-lock hold + fzin, v11) / retry (v13) pairs
   from the grammar; `journal_for(..., targets=fx["targets"])` builds their journal.
 - Fleet 29 Nov: 3118 live receipts, 26 runids with a restore, no `retry`; 4 numbered with a .view. Their attempts

@@ -1235,20 +1235,16 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   8 local surf_sandtrap2 TAS runs); P1922's reader follows the recording's `resume` past them, so it is size only.
   Suspected for the rewind (not measured): Rec_ViewSaveEvents' seeding guard skips a session's first event pair
   (SAVED+LOADED in one frame: rec_rp_slseq 0, seq 2), so Rewind_GoLoaded's deep trim never runs.
-- P1927 judges the attempt after a recording's last restore on its own (reccheck.final_attempt). Still open: the
-  moves BEFORE it are the run's own prefix (SV_RecRewind cut the abandoned rows) and nothing judges them, so a
-  restored run reads BLIND at best and a lie in its prefix stays BLIND. Next: give each earlier attempt its own
-  anchor (each restore's first move is at its tick) and its own frames (between P1922's steps, or by the command run
-  that starts at each restore's `cseq`), then let the clear count every attempt. Falsifier: two loads, a 0.5 deg
-  lie between them (test_reccheck case_final_attempt_restores' LIMIT arm) must FAULT.
+- P1927 judges the attempt after a recording's last restore on its own (reccheck.final_attempt). Moves before the
+  last restore are not yet judged, so a restored run reads BLIND at best; next: per-attempt anchors with their own
+  falsifiers (each restore's first move is at its tick; its frames are the command run its `cseq` starts).
 - Restored recordings with no command numbers (every pre-cmdseq receipt, local TAS `cseq -1`) and an `fzin` outside
   the restore's own hold stay unavailable; a live `retry` has never been recorded (its shape is from the grammar).
-- The one-frame rule false-faults a delay-0 client that builds commands between frames: on main an unrestored local
-  bhop_canals save prefix (25 Nov) FAULTs, 24.9% of 16393 one-frame ticks 0.06-1.5 deg off, while every command's
-  frames carry its own tick and the command rule finds 0.00% off path (the sent angle lies on the path to the next
-  frame). P1856's excusal needs a remote delay (>= 2 ticks). P1927 judges restored attempts the same way, so 4 more
-  local save prefixes of those sessions FAULT (3.8-13.2%, cover 76-85%; 3 others stay under the 75% floor). No live
-  receipt (lobby clients are remote). Falsifier: those saves read BLIND, and a 0.5 deg lie on them still faults.
+- The one-frame rule false-FAULTs clients with a command delay under 2 ticks (LAN or listen server near the tick
+  rate), where the frame belongs to the move's own command: the command rule finds 0.00% off path (the sent angle
+  lies on the path to the next frame), and P1856's excusal needs a remote delay. Today it affects only local saves
+  (unrestored on main, and restored attempts since P1927); no live receipt. Falsifier: such a pair reads BLIND,
+  while a 0.5 deg lie on it still faults.
 - P1599 (Lex: ship, 17 Nov) moves only the sweep rules to the offset the frames name when nothing aligns, which
   clears the false angle FAULTs on lobby receipts (231 of 2,322 before). Record: tools/p1599-claim.md.
 - GIVEN UP BY CHOICE: a single pair cannot separate "client that aligns exactly + a small lie" from "honest

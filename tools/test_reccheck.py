@@ -5840,7 +5840,7 @@ P1927_SEED = "seed 0 0 64 0 0 0 0 ducked=0 ducktime=0 msec_carry=0.003"
 
 def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag=0, land=0, hold=36,
               trimmed=False, rot=None, cmdseq=True, final_cs=None, gap=3, sweep=64, tail=(), cs_restart=None,
-              abandoned_cmds=None, park_at=None):
+              abandoned_cmds=None, park_at=None, fresh_cs=True, holdclock="1", viewing=None, extra_fzin=False):
     """P1927: a numbered recording the server cut back at each restore (SV_RecRewind), and its .view.  The run is
     ticks 0..ticks-1 at one move a tick; `restores` are the ticks the loaded saves were made at.  Before each, an
     abandoned attempt of `abandon` ticks: its rows are gone, its frames stay unless `trimmed` (a trimmed client keeps
@@ -5854,7 +5854,9 @@ def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag
     minus `lag`, from `land` past each restore, turning `sweep` quanta a tick (64: under a turn over 900 ticks, so no
     angle recurs to name a false delay); `rot` {segment: deg} turns a segment's frames (0 the prefix, k the
     attempt after restore k, "abandoned" the abandoned attempts).  `park_at` parks the run (a Multi-Session drop)
-    at that tick.  `abandoned_cmds` (k: first command) numbers the
+    at that tick.  Review 1's abstentions: `fresh_cs` False writes no `cseq` after the last restore; `holdclock`
+    states the warm shape's header key; `viewing` (retry shape) closes a replay-viewing window of that many seconds
+    after the attempt's last move; `extra_fzin` (warm shape) ends the attempt with a release row no hold follows.  `abandoned_cmds` (k: first command) numbers the
     abandoned frames from there instead (a client still sending after its load request).  `tail` goes before
     `inend`.  -> (lines, view, fx): fx["targets"] {command: the exact yaw it sent} for journal_for, fx["cut"] the
     view index of the last attempt's first frame."""
@@ -5865,7 +5867,7 @@ def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag
     L = ["FTESURF-REC %d" % ver, "map bhop_eazy", "track 0", "startseg 0", "leg 0", "tickrate %g" % TICK,
          "movetickrate %g" % TICK, "clock counted", "owner Nobody", "runid 20260914-000000-0", "mapcrc 676de275",
          "zonesrc online", "zonecrc c50cfd70", "zonerule 1 1 0", "instart %d %d" % (HORIZON, HORIZON), "flags 0",
-         "pmpin " + PIN] + {"warm": ["holdclock 1"], "retry": ["viewclock 1"]}.get(shape, []) + \
+         "pmpin " + PIN] + {"warm": ["holdclock " + holdclock], "retry": ["viewclock 1"]}.get(shape, []) + \
         (["cmdseq 1"] if cmdseq else []) + ["begin", P1927_SEED]
     sample = lambda t: "%.4f 0.00 0.00 64.00 0.00 0.00 0.00 0.0 90.0 0 0 0 0 0 0.0000 0.0000 0.0000" % t
     L += [sample(-(PAD - i) * TICK) for i in range(PAD)]
@@ -5921,7 +5923,7 @@ def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag
                 L.append("resume 1 %d" % (t + off))
                 mt += abandon
             floor = t + off + land
-            if cmdseq:
+            if cmdseq and (marks or fresh_cs):
                 L.append("cseq %d" % (final_cs if (not marks and final_cs is not None) else cmd))
             start = (mt, t + off - (off if shape == "retry" else 0))
             if not marks:
@@ -5947,13 +5949,20 @@ def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag
             frame(cmd, r + off - lag, yaw(r), seg)
         pk, mt, cmd, r = pk + 1, mt + 1, cmd + 1, r + 1
     L += list(tail)
+    if extra_fzin:
+        L.append(row("fzin", pk, mt, yaw(r - 1)))
+        n_in += 1
+    total = gap * n_sess
+    if viewing:
+        L += ["viewclock replay 1 100 %.9g" % total, "viewclock replay 0 %.9g %.9g" % (100 + viewing, total + viewing)]
+        off, total = viewing_ticks(total + viewing, TICK), total + viewing
     if shape == "warm":
         L.append("clockend counted %d %d %d" % (start[0], start[1], frozen))
     elif shape == "retry":
-        L.append("clockend viewing %d %d 0 %.9g" % (start[0], start[1], gap * n_sess))
+        L.append("clockend viewing %d %d 0 %.9g" % (start[0], start[1], total))
     L.append("inend %d %.9g" % (mt, carry))
     trail = [ticks + off, sum(1 for l in L if l[:1].isdigit() or l[:1] == "-"), PAD, 0, n_in, 0, 0, 0, 0, 0, n_sess]
-    trail += [1] * (ver >= 11) + [0] * (ver >= 12) + [n_sess] * (ver >= 13)
+    trail += [1] * (ver >= 11) + [2 * bool(viewing)] * (ver >= 12) + [n_sess] * (ver >= 13)
     L.append("end " + " ".join(str(x) for x in trail))
     if fx["cut"] is None:
         fx["cut"] = len(V)
@@ -6026,7 +6035,7 @@ def case_final_attempt():
         L3, V3, _fx = segmented(shape, rot={0: 0.5})
         verdict, info, faults, _n = anchor_run(L3, V3)
         check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial",
-              "%s: LIMIT: a lie before the restore (the run's own prefix) is not judged by this patch" % shape)
+              "%s: LIMIT: moves before the restore are not judged (BLIND at best)" % shape)
 
 
 def case_final_attempt_restores():
@@ -6041,7 +6050,7 @@ def case_final_attempt_restores():
     L2, V2, _fx = segmented(restores=(250, 600), rot={1: 0.5})
     verdict, _i, faults, _n = anchor_run(L2, V2)
     check(verdict == "BLIND" and not faults,
-          "two loads: LIMIT: a lie in the attempt between them (part of the ranked run) is not judged")
+          "two loads: LIMIT: moves before the second restore are not judged (BLIND at best)")
     for shape in ("load", "warm"):
         L, V, fx = segmented(shape, restores=(300, 300))
         verdict, info, faults, notes = anchor_run(L, V)
@@ -6114,14 +6123,23 @@ def case_final_attempt_abstains():
     for kw, why in (({"cmdseq": False}, "its first move carries no command number"),
                     ({"final_cs": -1}, "its first move carries no command number"),
                     ({"park_at": 500}, "a pause follows it"),
-                    ({"tail": ["resume bad 7"]}, "a restore record after it is malformed")):
-        L, V, fx = segmented(**kw)
+                    ({"tail": ["resume bad 7"]}, "a restore record after it is malformed"),
+                    # review 1: each guard below had no arm
+                    ({"fresh_cs": False}, "no `cseq` re-anchors its first move"),
+                    ({"shape": "warm", "holdclock": "2"}, "unsupported hold clock"),
+                    ({"shape": "retry", "viewing": 2}, "the viewing clock moves after its first move"),
+                    ({"shape": "warm", "extra_fzin": True}, "a release input follows it outside its own hold"),
+                    ({"trimmed": True, "tail": None}, "the recording's own faults leave no reset history")):
+        dup = kw.get("tail", ()) is None
+        L, V, fx = segmented(**dict(kw, tail=()) if dup else kw)
+        if dup:     # a second trailer: a recording fault closes the reset-history guard (no view step to explain)
+            L = L + [next(l for l in L if l.startswith("end "))]
         f, _n = run(L)
         verdict, info, faults, notes = anchor_run(L, turned(V, fx["cut"], 20.0))
-        check(not f and verdict == "BLIND" and info.get("angle_rule") == "unavailable"
-              and any(why in x for x in notes),
-              "%s: unavailable even under a 20 deg lie, and says why (%s)" % (sorted(kw)[0], why))
-        if f or verdict != "BLIND":
+        check((not f or dup and f == ["line %d: a second 'end' record" % len(L)])
+              and verdict == "BLIND" and info.get("angle_rule") == "unavailable" and any(why in x for x in notes),
+              "%s: unavailable even under a 20 deg lie, and says why (%s)" % (" ".join(sorted(kw)), why))
+        if (f and not dup) or verdict != "BLIND":
             print("        %s %s" % (f, faults))
     L, V, fx = segmented()
     verdict, info, faults, notes = anchor_run(L, V[:fx["cut"]])

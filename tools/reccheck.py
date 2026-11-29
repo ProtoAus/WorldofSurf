@@ -1636,7 +1636,8 @@ def _check_rec(r, path, verbose=False, *, data=None):
     clockends = []          # v11 close declarations; not restore/epoch authority
     has_fzin = False
     # P1927: each valid restore [line, tick, angle rows before it, view_ticks there, view_ticks at its first angle
-    # row]; and where the records that could move the clock inside the attempt after the last one sit.
+    # row, a `cseq` before that row]; and where the records that could move the clock inside the attempt after the
+    # last one sit.
     restore_marks = []
     fzin_lines, hold_lines, clock_edges = [], [], []
     savejoin = None         # (line, required next phase, pause reason); shape, never proof
@@ -1971,6 +1972,8 @@ def _check_rec(r, path, verbose=False, *, data=None):
             else:
                 cs_next = max(n, 0)
                 cs_seen = cs_fresh = True
+                if restore_marks and restore_marks[-1][4] is None:
+                    restore_marks[-1][5] = True     # P1927: SV_RecRestore re-anchors the attempt's first move
             continue
         if kind == "parkclock":
             park_edges += 1
@@ -2039,7 +2042,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
                         "after" % (lineno + 1))
         elif kind == "resume":
             if valid_restore_args(tok[1:], 2):
-                restore_marks.append([lineno + 1, exact_finish_ticks(tok[-1]), len(ang_mt), view_ticks, None])
+                restore_marks.append([lineno + 1, exact_finish_ticks(tok[-1]), len(ang_mt), view_ticks, None, False])
                 if view_open is not None:
                     r.fault("line %d: viewclock open across resume" % (lineno + 1))
                 else:
@@ -2070,7 +2073,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
                 r.note("line %d: 'takeover' not directly after a 'resume'" % (lineno + 1))
         elif kind == "retry":
             if valid_restore_args(tok[1:], 1):
-                restore_marks.append([lineno + 1, exact_finish_ticks(tok[-1]), len(ang_mt), view_ticks, None])
+                restore_marks.append([lineno + 1, exact_finish_ticks(tok[-1]), len(ang_mt), view_ticks, None, False])
                 if view_open is not None:
                     r.fault("line %d: viewclock open across retry" % (lineno + 1))
                 else:
@@ -4014,7 +4017,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
         # counted clock on the mover counter there), plus any clock lane the landing adds (P1692's parkclock).
         # Anything else that moves the clock after the restore keeps the whole file unavailable.
         if r.angle_epoch and restore_marks:
-            ln, tick, k0, vt0, vt1 = restore_marks[-1]
+            ln, tick, k0, vt0, vt1, fresh = restore_marks[-1]
             why = None
             if max(l for l, _a in resumes + retries) != ln:
                 why = "a restore record after it is malformed"
@@ -4026,6 +4029,8 @@ def _check_rec(r, path, verbose=False, *, data=None):
                 why = "no move follows it"
             elif r.angle_cmds is None or ang_cs[k0] < 1:
                 why = "its first move carries no command number"
+            elif not fresh:
+                why = "no `cseq` re-anchors its first move"     # the recorder always writes one (SV_RecRestore)
             elif any(l > ln for l, *_p in pauses):
                 why = "a pause follows it"      # (a session needs one: a cold restore's own comes before its rows)
             elif any(l > ln and n > k0 for l, n in clock_edges):
@@ -4820,7 +4825,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     solo_would = tight and held >= ANG_SOLO_MIN and 100.0 * raw_bad / held > ANG_SOLO_HOLD
     partial = solo_would and solo_pc < ANG_SOLO_COVER
     solo_would = solo_would and not partial
-    sweep_would = bool(joined) and not rec.angle_epoch and sweep_faults(past, longest)
+    sweep_would = bool(joined) and not rec.angle_epoch and sweep_faults(past, longest) and joined >= floor
     cmd_faults = cmd is not None and cmd["joined"] >= ANG_CMD_MIN and \
         100.0 * cmd["bad"] / cmd["joined"] > ANG_CMD_HOLD
     if own and (solo_would or sweep_would) and not cmd_faults and not r.faults:     # r.faults: round 7
