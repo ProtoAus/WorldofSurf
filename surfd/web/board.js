@@ -79,7 +79,7 @@
   var NOEVBUG_TIP = {};
   Object.keys(NOEVBUG_WHAT).forEach(function (k) {
     NOEVBUG_TIP[k] = 'Some of this run\'s files were lost by a game bug from 21 to 28 Nov (now fixed). Not the '
-      + 'player\'s fault. The run stays ranked. Missing: ' + NOEVBUG_WHAT[k] + '.';
+      + 'player\'s fault. The run stays on the board. Missing: ' + NOEVBUG_WHAT[k] + '.';
   });
   // P1710: surfd's `oldgame` (the run's game could not count scripts or controller use): it ranks, marked.
   var OLDGAME_TIP = 'Unchecked: this run\'s game was too old to report its script and controller checks. It stays up, valid as of its date.';

@@ -131,5 +131,5 @@ string(float c) FS_NoevTip =
 	c = -c;
 	what = (c == NOEV_VIEW) ? "the recording of where the player looked"
 	     : (c == NOEV_JOURNAL) ? "the recording of keyboard and mouse timing" : "the game's signed record of this run";
-	return sprintf("Some of this run's files were lost by a game bug from 21 to 28 Nov (now fixed). Not the player's fault. The run stays ranked. Missing: %s.", what);
+	return sprintf("Some of this run's files were lost by a game bug from 21 to 28 Nov (now fixed). Not the player's fault. The run stays on the board. Missing: %s.", what);
 };

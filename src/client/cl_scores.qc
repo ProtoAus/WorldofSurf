@@ -2386,7 +2386,7 @@ string(float idx) Scores_EvWhy =
 string(float idx) Scores_HelpTag =
 {
 	local string h, ev;
-	ev = (ob_plat[idx] > PLAT_VERIFIED) ? " ^x3CFLinux^7" : "";   // P1879: a word as well as the colour
+	ev = (ob_plat[idx] > PLAT_VERIFIED) ? " ^x8ABLinux^7" : "";   // P1879: a word, greyer than the name's sky blue
 	// P1699/P1879: the evidence word; in the WHY column when it is shown (Scores_EvWhy), so the name keeps its width
 	if (!sb_colon[SBK_TAG])
 	if (ob_noev[idx])
