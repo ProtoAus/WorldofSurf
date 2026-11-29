@@ -1135,6 +1135,39 @@ def test_journal_anchor():
         rcptcheck.GAME = os.path.join(os.path.dirname(fx.TOOLS), "ftesurf")
 
 
+def test_final_attempt():
+    """P1927: after a declared restore the receipt judges the last attempt on its own: honest it reads BLIND (the
+    moves before it are this run's own and not judged), a lie in it FAULTs, and a doctored abandoned attempt or a
+    recording without command numbers changes nothing."""
+    import test_reccheck as vectors
+
+    cases = []
+    for shape in ("load", "warm", "retry"):
+        L, V, fx = vectors.segmented(shape)
+        L2, V2, _fx = vectors.segmented(shape, rot={"abandoned": 40.0})
+        cases += [("%s honest" % shape, L, V, ("BLIND", False)),
+                  ("%s, a lie in the last attempt" % shape, L, vectors.turned(V, fx["cut"], 0.5), ("FAULT", True)),
+                  ("%s, the abandoned attempt doctored" % shape, L2, V2, ("BLIND", False))]
+    L, V, fx = vectors.segmented(cmdseq=False)
+    cases.append(("no command numbers, a lie", L, vectors.turned(V, fx["cut"], 20.0), ("BLIND", False)))
+    for label, lines, view, want in cases:
+        data = ("\n".join(view) + "\n").encode("utf-8")
+        r = rcptcheck.Receipt("final.rcpt")
+        r.recpath, r.recdata = "final.rec", ("\n".join(lines) + "\n").encode("utf-8")
+        r.file_bytes["final.view"] = data
+        r.signed = [("view", hashlib.sha256(data).hexdigest())]
+        rcptcheck.join_angles(r, {"view": "final.view"})
+        check("final attempt %s: angles, receipt fault" % label, (r.angles, bool(r.faults)), want)
+        if want[0] == "FAULT":
+            check("final attempt %s: the receipt's first fault is the angle finding" % label,
+                  r.faults[:1] != [] and r.faults[0].startswith(
+                      "the signature is over this .view, the .view hashes to the digest that was signed, AND the "
+                      ".view does not describe this recording"), True)
+        check("final attempt %s: the stored detail says what was judged" % label,
+              r.angles_detail.startswith("judged alone: the attempt after the restore at tick 300"),
+              not label.startswith("no command"))
+
+
 def main():
     tests = (lambda: test_swap("view"), lambda: test_swap("hid"),
              lambda: test_swap("hid", broken_first=True), test_rec_swap,
@@ -1146,7 +1179,7 @@ def main():
              test_unavailable_hid_capture_keeps_content_refusal,
              test_device_namespace_content_join, test_pointer_coordinate_content_join,
              test_observer_numeric_content_join, test_model_numeric_content_join,
-             test_clock_content_join, test_server_allowlist, test_journal_anchor)
+             test_clock_content_join, test_server_allowlist, test_journal_anchor, test_final_attempt)
     for test in tests:
         try:
             test()

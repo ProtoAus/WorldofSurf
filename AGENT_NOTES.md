@@ -1,5 +1,31 @@
 # AGENT_NOTES.md
 
+## P1927 angles after a restore: the last attempt judged alone (30 Nov 2026)
+
+- A restore does not leave an abandoned attempt in the .rec: SV_RecRewind cuts the body back to the loaded save's
+  mark, so what precedes the last `resume`/`retry` is the run's own prefix; the abandoned attempt survives only as
+  .view frames. SV_RecRestore re-anchors `cseq` after every restore (on one connection the numbers run on).
+- `reccheck.final_attempt` joins the moves after the last valid restore on their own: the first is at the
+  restore's tick (SV_TimerResume rebases the counted clock on the mover counter there), plus any clock lane the
+  landing adds (P1692's `parkclock`). Its frames are the tail of P1922's kept frames whose command numbers run on,
+  without a step back, from the attempt's first command; with no P1922 step at that restore, frames up to
+  VIEW_RESTORE_LAND past its tick are not joined either. angle_join, the command rule and the journal anchor then
+  run unchanged (the journal is one stream across a load; a count that goes backwards already makes it blind).
+- It stays unavailable (as before) when the attempt's first move has no command number (local TAS writes `cseq -1`
+  after each resume), a `pause` follows the restore, the viewing clock moves after its first move, an `fzin`
+  follows it outside its own save-lock hold (429 of the Pi's 439 fzin recordings carry a restore), a malformed
+  restore follows, the reset-history guard is closed, P1922 faulted the run clock, or the hold clock is unusable.
+- Verdicts: what convicts is computed over the attempt alone (ANG_SOLO_MIN, ANG_CMD_MIN, P1877's 75% floor); the
+  sweep rule also needs ANG_ATTEMPT_MIN (100) joined moves. Any in-run move before the last restore keeps
+  angle_rule at "partial", so the receipt reads BLIND, never OK: the prefix is ranked time this patch does not judge
+  (BACKLOG). `angle_final` says what was judged and leads the receipt's stored angle detail.
+- Fixtures: `test_reccheck.segmented(shape)` builds load / warm (save-lock hold + fzin, v11) / retry (v13) pairs
+  from the grammar; `journal_for(..., targets=fx["targets"])` builds their journal.
+- Fleet 29 Nov: 3118 live receipts, 26 runids with a restore, no `retry`; 4 numbered with a .view. Their attempts
+  join at a steady client delay (21-36 ticks; on the one measured, its prefix's own): command rule 0.00% off path,
+  sweep <= 0.53%, three journals hold every frame. All stay BLIND; the full-read shadow over every live receipt
+  changed no verdict, angles or journal word (only those 4 receipts' stored detail).
+
 ## P1923 a receipt's signed address is the client's (29 Nov 2026)
 
 - `signed server` is the client's netchan address (`cls.netchan.remote_address`, cl_receipt.c rec_sign). Behind

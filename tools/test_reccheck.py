@@ -2823,7 +2823,7 @@ def case_angle_frameless_moves_cannot_clear():
           "a recording without `cseq`: no command rule, no P1860 (%s)" % verdict(r0))
 
 
-def journal_for(lines, view, anglecause=True, start=2, stop=None, keyboard=(), sets=None, keys=()):
+def journal_for(lines, view, anglecause=True, start=2, stop=None, keyboard=(), sets=None, keys=(), targets=None):
     """P1872: the input journal that goes with `view` (a view_for of `lines`), from test_hidcheck's writer: one input
     frame per rendered frame from frame `start` (the journal opens a frame or two after the sidecar) up to `stop`,
     labelled with the command it built (a frame drawn just after a send carries the next number), turning by exact
@@ -2831,7 +2831,8 @@ def journal_for(lines, view, anglecause=True, start=2, stop=None, keyboard=(), s
     cap: the journal is truncated there.  `sets` {frame: deg}: a server set turned the yaw by deg after that frame's
     input (the caller draws the frame turned); the next frame's counts turn it back, and with anglecause the
     journal records the set angle as that frame's baseline.  A frame in `keys` that did not turn drained a key
-    press: an `f`, no `v`.  -> text."""
+    press: an `f`, no `v`.  `targets` {command: exact yaw} (P1927's segmented()) replaces the row-per-command
+    lookup; a frame of a command it lacks turns to its own printed yaw.  -> text."""
     import struct
     from test_hidcheck import Journal
     rows = [l.split() for l in lines if l.startswith("in ")]
@@ -2848,7 +2849,8 @@ def journal_for(lines, view, anglecause=True, start=2, stop=None, keyboard=(), s
         c = int(p[1])
         label = c - 1 if last is not None and c != last else c
         last = c
-        target = exact[c - 1000]
+        target = exact[c - 1000] if targets is None else \
+            targets.get(c, round(float(p[4]) / QUANTUM) * QUANTUM)
         if i == stop:
             j.truncate()
         if i < start or i >= stop:
@@ -5830,6 +5832,333 @@ def case_input_cadence():
         check(bool(f) and not any("cadence COMPLETE" in s for s in n), "other version %d never gains ordinary14 cadence exemption" % ver)
 
 
+# ---------------------------------------------------------------------------
+# P1927: the attempt after a restore, judged on its own.
+# ---------------------------------------------------------------------------
+P1927_SEED = "seed 0 0 64 0 0 0 0 ducked=0 ducktime=0 msec_carry=0.003"
+
+
+def segmented(shape="load", restores=(300,), ticks=900, abandon=60, jump=40, lag=0, land=0, hold=36,
+              trimmed=False, rot=None, cmdseq=True, final_cs=None, gap=3, sweep=64, tail=(), cs_restart=None,
+              abandoned_cmds=None, park_at=None):
+    """P1927: a numbered recording the server cut back at each restore (SV_RecRewind), and its .view.  The run is
+    ticks 0..ticks-1 at one move a tick; `restores` are the ticks the loaded saves were made at.  Before each, an
+    abandoned attempt of `abandon` ticks: its rows are gone, its frames stay unless `trimmed` (a trimmed client keeps
+    the old clock's frames up to the restore's tick); the commands count on, `jump` more sent over the load.
+      load  -- a cold load (rig1872; live receipts): pause <mt> load, resume, session, seed
+      warm  -- a warm save-lock load (live receipts): resume, a held row (fl 4), fzin, hold <mt> <frozen>, rows on
+               the thawed clock (v11, holdclock 1, clockend counted)
+      retry -- P1692 (v13): pause <mt> retry, retry, session on the restarted map's counter, parkclock <gap>
+    Each restore is followed by `cseq` (SV_RecRestore re-anchors it): the next number, `final_cs` instead for the
+    last (-1: an unnumbered command), or from `cs_restart` after a retry.  Frames: one a tick at the move's run tick
+    minus `lag`, from `land` past each restore, turning `sweep` quanta a tick (64: under a turn over 900 ticks, so no
+    angle recurs to name a false delay); `rot` {segment: deg} turns a segment's frames (0 the prefix, k the
+    attempt after restore k, "abandoned" the abandoned attempts).  `park_at` parks the run (a Multi-Session drop)
+    at that tick.  `abandoned_cmds` (k: first command) numbers the
+    abandoned frames from there instead (a client still sending after its load request).  `tail` goes before
+    `inend`.  -> (lines, view, fx): fx["targets"] {command: the exact yaw it sent} for journal_for, fx["cut"] the
+    view index of the last attempt's first frame."""
+    from reccheck import viewing_ticks
+    rot = rot or {}
+    ver = {"load": 10, "warm": 11, "retry": 13}[shape]
+    G = viewing_ticks(gap, TICK) if shape == "retry" else 0
+    L = ["FTESURF-REC %d" % ver, "map bhop_eazy", "track 0", "startseg 0", "leg 0", "tickrate %g" % TICK,
+         "movetickrate %g" % TICK, "clock counted", "owner Nobody", "runid 20260914-000000-0", "mapcrc 676de275",
+         "zonesrc online", "zonecrc c50cfd70", "zonerule 1 1 0", "instart %d %d" % (HORIZON, HORIZON), "flags 0",
+         "pmpin " + PIN] + {"warm": ["holdclock 1"], "retry": ["viewclock 1"]}.get(shape, []) + \
+        (["cmdseq 1"] if cmdseq else []) + ["begin", P1927_SEED]
+    sample = lambda t: "%.4f 0.00 0.00 64.00 0.00 0.00 0.00 0.0 90.0 0 0 0 0 0 0.0000 0.0000 0.0000" % t
+    L += [sample(-(PAD - i) * TICK) for i in range(PAD)]
+    yaw = lambda r: ((90.0 + r * sweep * QUANTUM + 180.0) % 360.0) - 180.0   # both files print -180..180
+    V = ["FTESURF-VIEW 2", "map bhop_eazy", "hid 1", "begin"]
+    fx = {"targets": {}, "cut": None}
+    clt = [10.0]
+
+    def frame(cmd, label, y, seg):
+        y = ((y + rot.get(seg, 0.0) + 180.0) % 360.0) - 180.0
+        V.append("%.4f %d %d 0.00 %.2f 0" % (clt[0], cmd, max(0, label), y))
+        clt[0] += TICK
+
+    def row(kind, pk, mt, y, fl=0):
+        return "%s %d %d %.9g 0 0 0 0.0000 %.4f 0.0000 0 %d" % (kind, pk, mt, carry, y, fl)
+
+    pk, mt, cmd, n_in, n_sess, seg, frozen, carry = 0, HORIZON, 1000, 0, 0, 0, 0, 0.003
+    start, floor, off = (HORIZON, 0), 0, 0      # clockend's origin; the attempt's first framed tick; run tick - r
+    if cmdseq:
+        L.append("cseq %d" % cmd)
+    marks, r = list(restores), 0
+    while r < ticks:
+        if park_at is not None and r == park_at:     # a Multi-Session park inside the attempt
+            n_sess += 1
+            L += ["pause %d %.9g %d drop" % (mt, carry, r + off),
+                  "session %d %d %.9g %d" % (n_sess + 1, 5, carry, r + off), P1927_SEED]
+            L[L.index("flags 0")] = "flags 16384"
+            mt = 5
+        restored = False
+        while marks and r == marks[0]:
+            restored = True
+            t = marks.pop(0)
+            seg += 1
+            a0 = (abandoned_cmds or {}).get(seg, cmd)
+            for a in range(abandon):        # the abandoned attempt: its frames only
+                if not trimmed or t + a - lag <= t:
+                    frame(a0 + a, t + off + a - lag, 37.0 + 0.5 * a, "abandoned")
+            cmd += abandon + jump
+            pk += abandon
+            if shape == "load":
+                n_sess += 1
+                L += ["pause %d %.9g %d load" % (mt - 1, carry, t + off), "resume 1 %d" % (t + off),
+                      "session %d %d %.9g %d" % (n_sess + 1, mt + abandon + 37, carry, t + off), P1927_SEED]
+                mt += abandon + 37
+            elif shape == "retry":
+                n_sess += 1
+                L += ["pause %d %.9g %d retry" % (mt - 1, carry, t + off), "retry %d" % (t + off),
+                      "session %d %d %.9g %d" % (n_sess + 1, 3, carry, t + off), P1927_SEED,
+                      "parkclock %.9g %.9g" % (gap, gap * n_sess)]
+                mt, off = 3, off + G
+                cmd = cs_restart if cs_restart is not None else cmd
+            else:
+                L.append("resume 1 %d" % (t + off))
+                mt += abandon
+            floor = t + off + land
+            if cmdseq:
+                L.append("cseq %d" % (final_cs if (not marks and final_cs is not None) else cmd))
+            start = (mt, t + off - (off if shape == "retry" else 0))
+            if not marks:
+                fx["cut"] = len(V)
+        if restored:
+            if shape == "warm":
+                # the save-lock hold: one held row at the restore's tick, the hold's commands write none, the release
+                # moves before the thaw (fzin), and the clock runs on with the frozen ticks taken off
+                L.append(row("in", pk, mt, yaw(r), 4))
+                fx["targets"][cmd] = yaw(r)
+                if r - lag >= floor:
+                    frame(cmd, r - lag, yaw(r), seg)
+                if cmdseq:
+                    L.append("cseq %d" % (cmd + hold))
+                L += [row("fzin", pk + hold, mt + hold, yaw(r)), "hold %d %d" % (mt + hold + 1, hold)]
+                n_in, frozen = n_in + 2, hold
+                cmd, pk, mt, r = cmd + hold + 1, pk + hold + 1, mt + hold + 1, r + 1
+                continue
+        L += [row("in", pk, mt, yaw(r)), sample((r + off) * TICK)]
+        fx["targets"][cmd] = yaw(r)
+        n_in += 1
+        if seg == 0 or r + off - lag >= floor:
+            frame(cmd, r + off - lag, yaw(r), seg)
+        pk, mt, cmd, r = pk + 1, mt + 1, cmd + 1, r + 1
+    L += list(tail)
+    if shape == "warm":
+        L.append("clockend counted %d %d %d" % (start[0], start[1], frozen))
+    elif shape == "retry":
+        L.append("clockend viewing %d %d 0 %.9g" % (start[0], start[1], gap * n_sess))
+    L.append("inend %d %.9g" % (mt, carry))
+    trail = [ticks + off, sum(1 for l in L if l[:1].isdigit() or l[:1] == "-"), PAD, 0, n_in, 0, 0, 0, 0, 0, n_sess]
+    trail += [1] * (ver >= 11) + [0] * (ver >= 12) + [n_sess] * (ver >= 13)
+    L.append("end " + " ".join(str(x) for x in trail))
+    if fx["cut"] is None:
+        fx["cut"] = len(V)
+    return L, V, fx
+
+
+def turned(view, cut, deg, upto=None):
+    """The view's frames from index `cut` (to `upto`) turned by `deg`: a lie drawn into that stretch."""
+    out = list(view)
+    for i in range(cut, len(view) if upto is None else upto):
+        p = out[i].split()
+        p[4] = "%.2f" % ((((float(p[4]) + deg) + 180.0) % 360.0) - 180.0)
+        out[i] = " ".join(p)
+    return out
+
+
+def p1927_lie(lines, view, cmds, dq):
+    """P1872's drawn lie in a segmented() pair: the moves of commands `cmds` sent dq quanta off (as the recorder
+    writes it), and after each one's frame a second frame of that command and tick drawn at the lie.  Every rule
+    that holds the .view to the .rec passes it; only the journal can tell.  -> (lines, view)"""
+    out, nxt = [], 0
+    for l in lines:
+        p = l.split(" ")
+        if p[0] == "cseq":
+            nxt = max(int(p[1]), 0)
+        elif p[0] in ("in", "fzin"):
+            if p[0] == "in" and nxt in cmds:
+                p[8] = "%.4f" % ((round(float(p[8]) / QUANTUM) + dq) * QUANTUM)
+                l = " ".join(p)
+            nxt = nxt + 1 if nxt else 0
+        out.append(l)
+    drawn = list(view[:4])
+    for ln in view[4:]:
+        drawn.append(ln)
+        p = ln.split()
+        if int(p[1]) in cmds:
+            p[0] = "%.4f" % (float(p[0]) + 0.0001)
+            p[4] = "%.2f" % ((((float(p[4]) + dq * QUANTUM) + 180.0) % 360.0) - 180.0)
+            drawn.append(" ".join(p))
+    return out, drawn
+
+
+def case_final_attempt():
+    """P1927: the attempt after a declared restore is judged on its own, re-anchored at the restore's tick, in the
+    three shapes the server writes.  What precedes it is this run's own prefix (SV_RecRewind cut the abandoned rows),
+    not judged here, so the angles never clear while it holds in-run moves; a lie inside the attempt convicts."""
+    for shape in ("load", "warm", "retry"):
+        L, V, fx = segmented(shape)
+        f, _n = run(L)
+        check(not f, "CONTROL %s: the restored recording parses without faults" % shape)
+        if f:
+            print("        %s" % f)
+        verdict, info, faults, notes = anchor_run(L, V)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial"
+              and "judged alone" in info.get("angle_final", "")
+              and "BEFORE THE LAST RESTORE NOT JUDGED" in info.get("angle_solo", ""),
+              "%s: the attempt after the restore is judged; the moves before it keep the angles from clearing" % shape)
+        if faults or info.get("angle_rule") != "partial":
+            print("        %s %s %s" % (faults, info.get("angle_rule"), [n for n in notes if "P1927" in n]))
+        for deg, rule in ((0.5, "the sidecar is not this recording's"), (20.0, "does not show what this recording sent")):
+            verdict, info, faults, _n = anchor_run(L, turned(V, fx["cut"], deg))
+            check(verdict == "FAULT" and any(rule in x for x in faults),
+                  "%s: the attempt drawn %g deg off faults (%s)" % (shape, deg, rule))
+            if verdict != "FAULT" or not any(rule in x for x in faults):
+                print("        %s %s" % (faults, info.get("angle_solo")))
+        L2, V2, _fx = segmented(shape, rot={"abandoned": 40.0})
+        verdict, info, faults, _n = anchor_run(L2, V2)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial",
+              "%s: the abandoned attempt's frames, drawn 40 deg off, are never joined" % shape)
+        L3, V3, _fx = segmented(shape, rot={0: 0.5})
+        verdict, info, faults, _n = anchor_run(L3, V3)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial",
+              "%s: LIMIT: a lie before the restore (the run's own prefix) is not judged by this patch" % shape)
+
+
+def case_final_attempt_restores():
+    """P1927: several restores (the last one's attempt is judged), the same save loaded again at one tick, and a
+    retry's command count restarting: the attempt's frames are the tail whose numbers run on from its first."""
+    L, V, fx = segmented(restores=(250, 600))
+    verdict, info, faults, _n = anchor_run(L, V)
+    check(verdict == "BLIND" and not faults and "restore at tick 600" in info.get("angle_final", ""),
+          "two loads: the attempt after the second is judged")
+    verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
+    check(verdict == "FAULT", "two loads: a lie after the second faults")
+    L2, V2, _fx = segmented(restores=(250, 600), rot={1: 0.5})
+    verdict, _i, faults, _n = anchor_run(L2, V2)
+    check(verdict == "BLIND" and not faults,
+          "two loads: LIMIT: a lie in the attempt between them (part of the ranked run) is not judged")
+    for shape in ("load", "warm"):
+        L, V, fx = segmented(shape, restores=(300, 300))
+        verdict, info, faults, notes = anchor_run(L, V)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial"
+              and dropped(notes) == [(300, 120)],
+              "%s: one save loaded twice at one tick, both abandoned attempts dropped, the last judged" % shape)
+        verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
+        check(verdict == "FAULT", "%s: ...and a lie after the second load faults" % shape)
+    for kw, what in (({"cs_restart": 5}, "a retry restarting the command count"),
+                     ({"restores": (250, 600)}, "two retries, each charged its time away")):
+        L, V, fx = segmented("retry", **kw)
+        verdict, info, faults, _n = anchor_run(L, V)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial", "%s: judged" % what)
+        if faults or info.get("angle_rule") != "partial":
+            print("        %s %s" % (faults, info.get("angle_final")))
+        verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
+        check(verdict == "FAULT", "%s: a lie after it faults" % what)
+
+
+def case_final_attempt_frames():
+    """P1927: which frames are the attempt's.  A trimmed client (the live shape: the old clock's frames kept below the
+    restore's tick and on it, on earlier commands) 21 ticks behind; a landing P1922 accepts at +7 and one it refuses
+    at +8; and an abandoned attempt that never passed the landing, drawn on the attempt's own command numbers (a
+    client still sending after its load request), which no step marks: frames up to VIEW_RESTORE_LAND past the
+    restore are not joined there."""
+    for shape in ("load", "warm"):
+        L, V, fx = segmented(shape, trimmed=True, lag=21, land=1)
+        verdict, info, faults, _n = anchor_run(L, V)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial"
+              and "no step marks it" in info.get("angle_final", "") and "+21 ticks" in info.get("angle_lag", ""),
+              "%s: a trimmed client 21 ticks behind: judged at +21, nothing marks the restore" % shape)
+        if faults:
+            print("        %s %s" % (faults, info.get("angle_lag")))
+        verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
+        check(verdict == "FAULT", "%s: ...and a lie in that attempt faults" % shape)
+    L, V, fx = segmented(land=7)
+    verdict, info, faults, notes = anchor_run(L, V)
+    check(verdict == "BLIND" and not faults and dropped(notes) == [(300, 60)]
+          and "judged alone" in info.get("angle_final", "") and "no step marks it" not in info["angle_final"]
+          and "593 frames" in info["angle_final"],
+          "a landing at +7 (P1922's bound): the step marks the restore, the frames from the landing are joined")
+    L, V, fx = segmented(land=8)
+    verdict, info, faults, _n = anchor_run(L, V)
+    check(any("run clock goes backwards" in x for x in faults) and "angle_final" not in info,
+          "a landing at +8: P1922's fault stands and no attempt is joined over it")
+    # Each of these leaves frames of the abandoned attempt (drawn 37 deg off) where a 150-move attempt's join would
+    # take them; any one let in faults it (each rule of final_attempt has its own).
+    for kw, what in (({"abandon": 3, "land": 3, "abandoned_cmds": {1: 1343}},
+                      "on the attempt's first commands inside the landing, no step (the landing window)"),
+                     ({"abandon": 11, "land": 10},
+                      "past the landing window on earlier commands, a slow landing at +10, no step (the command floor)"),
+                     ({"shape": "retry", "gap": 0, "cs_restart": 5, "abandon": 11, "land": 10},
+                      "of a retry whose command count restarts below them, no step (the count runs on)"),
+                     ({"trimmed": True, "lag": 21, "abandon": 10, "land": 1, "abandoned_cmds": {1: 1350}},
+                      "below the tick, on the attempt's commands: a client 21 ticks behind loading 10 ticks after "
+                      "its save (the tick floor)")):
+        L, V, fx = segmented(restores=(300,), ticks=450, **kw)
+        f, _n = run(L)
+        verdict, info, faults, _n = anchor_run(L, V)
+        check(not f and verdict == "BLIND" and not faults and "judged alone" in info.get("angle_final", ""),
+              "abandoned frames %s: not joined, no fault" % what)
+        if f or faults:
+            print("        %s %s %s" % (f, faults, info.get("angle_final")))
+
+
+def case_final_attempt_abstains():
+    """P1927: where the attempt cannot be measured the pair stays unavailable (BLIND), as before: no command numbers
+    (the local TAS runs write `cseq -1` after each resume), a Multi-Session park inside the attempt, a malformed
+    restore after it.  A short attempt is judged but the sweep rule does not convict it under ANG_ATTEMPT_MIN."""
+    for kw, why in (({"cmdseq": False}, "its first move carries no command number"),
+                    ({"final_cs": -1}, "its first move carries no command number"),
+                    ({"park_at": 500}, "a pause follows it"),
+                    ({"tail": ["resume bad 7"]}, "a restore record after it is malformed")):
+        L, V, fx = segmented(**kw)
+        f, _n = run(L)
+        verdict, info, faults, notes = anchor_run(L, turned(V, fx["cut"], 20.0))
+        check(not f and verdict == "BLIND" and info.get("angle_rule") == "unavailable"
+              and any(why in x for x in notes),
+              "%s: unavailable even under a 20 deg lie, and says why (%s)" % (sorted(kw)[0], why))
+        if f or verdict != "BLIND":
+            print("        %s %s" % (f, faults))
+    L, V, fx = segmented()
+    verdict, info, faults, notes = anchor_run(L, V[:fx["cut"]])
+    check(verdict == "BLIND" and info.get("angle_rule") == "unavailable" and any("no frame of it" in x for x in notes),
+          "no frame after the restore: unavailable as before, not a missing verdict")
+    L, V, fx = segmented(ticks=330)
+    verdict, info, faults, notes = anchor_run(L, turned(V, fx["cut"], 20.0))
+    check(verdict == "BLIND" and not faults and any("needs %d joined moves" % 100 in x for x in notes),
+          "a 30-move attempt drawn 20 deg off: the sweep rule does not convict it (ANG_ATTEMPT_MIN)")
+
+
+def case_final_attempt_journal():
+    """P1927: the input journal is one stream across a load (command numbers run on), so the anchor holds the
+    attempt's frames to it unchanged.  Only an attempt with no in-run move before it can clear (a save loaded at
+    tick 0), and a drawn lie in the attempt -- invisible to the .view/.rec rules -- faults on the journal."""
+    L, V, fx = segmented(restores=(0,))
+    J = journal_for(L, V, targets=fx["targets"])
+    verdict, info, faults, _n = anchor_run(L, V, J)
+    check(verdict == "OK" and info.get("angle_anchor") == "held",
+          "a save loaded at tick 0: nothing precedes the attempt, its angles clear on the journal")
+    if verdict != "OK":
+        print("        %s %s %s" % (faults, info.get("angle_rule"), info.get("angle_journal")))
+    L, V, fx = segmented()
+    J = journal_for(L, V, targets=fx["targets"])
+    verdict, info, faults, _n = anchor_run(L, V, J)
+    check(verdict == "BLIND" and info.get("angle_anchor") == "held",
+          "a load at tick 300: the anchor holds over the attempt, the prefix keeps it BLIND")
+    lied = set(range(1450, 1850, 4))
+    L2, V2 = p1927_lie(L, V, lied, round(30.0 / QUANTUM))
+    verdict, info, faults, _n = anchor_run(L2, V2, J)
+    check(verdict == "FAULT" and info.get("angle_anchor") == "fault"
+          and not any("not this recording's" in x or "does not show" in x or "does not describe" in x for x in faults),
+          "a lie drawn into the attempt passes the .view/.rec rules and faults on the journal")
+    if info.get("angle_anchor") != "fault":
+        print("        %s %s" % (faults, info.get("angle_journal")))
+
+
 def main():
     for fn in (case_takeover, case_bank_taint, case_tas_ancestry, case_sparse_practice_board, case_sparse_release_board, case_sv_sample_fresh_cursor, case_sv_resume_parkclock, case_sv_timer_viewclock, case_sv_timer_viewclock_review, case_control,
                case_no_horizon, case_horizon_without_rows,
@@ -5915,6 +6244,8 @@ def main():
                case_view_restore_history, case_view_resume_slot_history,
                case_view_clock_restart, case_view_clock_restart_commands, case_view_clock_restore,
                case_input_cadence, case_input_cadence_startlag,
+               case_final_attempt, case_final_attempt_restores, case_final_attempt_frames,
+               case_final_attempt_abstains, case_final_attempt_journal,
                case_angle_splice, case_angle_no_sidecar_is_silent):
         # argv: case-name prefixes to run (default all).
         if sys.argv[1:] and not fn.__name__.startswith(tuple(sys.argv[1:])):
