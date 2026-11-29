@@ -1227,6 +1227,10 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   8 local surf_sandtrap2 TAS runs); P1922's reader follows the recording's `resume` past them, so it is size only.
   Suspected for the rewind (not measured): Rec_ViewSaveEvents' seeding guard skips a session's first event pair
   (SAVED+LOADED in one frame: rec_rp_slseq 0, seq 2), so Rewind_GoLoaded's deep trim never runs.
+- GAP: any `resume`/`retry` in a .rec makes angle_join return "unavailable" for both angle rules (angle_epoch).
+  Since the 20 Nov ruling that a mid-run retry stays ranked, one retry switches the angle cross-check off for that
+  ranked run, and on Linux (no journal) the .view is its only angle evidence. Closing it needs a join re-anchored
+  at each declared restore, with its own falsifiers; P1922 only stops the false run-clock fault.
 - P1599 (Lex: ship, 17 Nov) moves only the sweep rules to the offset the frames name when nothing aligns, which
   clears the false angle FAULTs on lobby receipts (231 of 2,322 before). Record: tools/p1599-claim.md.
 - GIVEN UP BY CHOICE: a single pair cannot separate "client that aligns exactly + a small lie" from "honest

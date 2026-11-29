@@ -4286,15 +4286,23 @@ def restart_view(lines, attempts=(300,), land=0, rot=0.0, upto=None):
     return ["FTESURF-VIEW 2", "map bhop_eazy", "hid 1", "begin"] + early + final
 
 
-def rewind_pair(view_ticks, restore="resume 1 %s"):
+def rewind_pair(view_ticks, restore="resume 1 %s", at=(10,), why=None):
     """P1922: a rewind go / TAS back the client did not trim.  Real pairs: rig1872 (resume 1 341, the .view 475
-    -> 343) and round8 (resume 2 30, 35 -> 30).  The cold load's `pause`/`resume`/`session` sit at run tick 11."""
+    -> 343) and round8 (resume 2 30, 35 -> 30).  A cold load's `pause`/restore/`session` after each packet in
+    `at`, at run tick packet + 1 (11 by default)."""
+    why = why or ("retry" if restore and restore.startswith("retry") else "load" if restore else "drop")
     out = []
-    for line in build(ver=10, sessions=((10, 3, "load" if restore else "drop"),)):
+    for line in build(ver=10, sessions=tuple((pk, 3, why) for pk in at)):
         out.append(line)
         if line.startswith("pause ") and restore:
             out.append(restore % line.split()[3])
     return out, ["FTESURF-VIEW 2", "map bhop_eazy", "hid 1", "begin"] + frame_rows(view_ticks, t0=10.0, c0=100)
+
+
+def dropped(notes):
+    """-> [(restore tick, frames dropped)] from view_run_clock's notes, in note order (the walk runs from the end)."""
+    return [(int(m.group(1)), int(m.group(2))) for m in
+            (re.search(r"restore at tick (\d+): the (\d+) frame", x) for x in notes) if m]
 
 
 def case_view_clock_restart():
@@ -4302,12 +4310,14 @@ def case_view_clock_restart():
     base = build(sweep=128, packets=600)
     f, _n, report = run(base, view=view_for(base), report=True)
     check(not f and "angle_rule     tight" in report, "CONTROL: the attempt alone joins under the tight rule")
-    for label, view in (("one earlier attempt, back to 0", restart_view(base)),
-                        ("two earlier attempts, back to 1", restart_view(base, attempts=(200, 150), land=1)),
-                        ("an earlier attempt longer than this run", restart_view(base, attempts=(900,)))):
+    for label, view, restarts in (("one earlier attempt, back to 0", restart_view(base), 1),
+                                  ("two earlier attempts, back to 1", restart_view(base, attempts=(200, 150), land=1), 2),
+                                  ("an earlier attempt longer than this run", restart_view(base, attempts=(900,)), 1)):
         f, n, report = run(base, view=view, report=True)
-        check(not f and "angle_rule     tight" in report and any("earlier attempt" in x for x in n),
-              "%s: not a fault, and the angle rules still judge this recording's attempt" % label)
+        check(not f and "angle_rule     tight" in report and any("earlier attempt" in x for x in n)
+              and "view_restarts  %d" % restarts in report,
+              "%s: not a fault, the angle rules still judge this recording's attempt, %d restart(s) counted"
+              % (label, restarts))
         if f:
             print("        %s" % f)
     f, _ = run(base, view=restart_view(base, rot=5))
@@ -4331,37 +4341,89 @@ def case_view_clock_restart():
     f, _ = run(base, view=view[:i] + [" ".join(fields)] + view[i:])
     check(any("run clock goes backwards" in x for x in f),
           "FORGED: a step back to tick 8 mid-attempt is no run start, even with an earlier restart explained")
+    bad = head(base[:], "flags", 1)
+    bad.append(next(l for l in bad if l.startswith("end ")))
+    f, _ = run(bad, view=restart_view(base))
+    check(any("run clock goes backwards" in x for x in f),
+          "a recording with its own fault grants no restart (the reset-history guard)")
     f, _ = run(restart_view(base), name="t.view")
-    check(any("run clock goes backwards" in x for x in f), "a standalone sidecar has no recording to explain it")
+    check(any("a sidecar alone has no recording to explain it" in x for x in f),
+          "a standalone sidecar has no recording to explain it, and says so")
+
+
+def case_view_clock_restart_commands():
+    """P1922: where the recording numbers its moves, a restart's dropped frames must come before them."""
+    base = build(sweep=128, packets=600, cmdseq=1000)
+    honest = view_for(base)
+    f, _ = run(base, view=honest)
+    check(not f, "CONTROL: a numbered recording and its sidecar")
+    f, n = run(base, view=restart_view(base))
+    check(not f and any("earlier attempt" in x for x in n), "earlier attempt's commands (0..299) before 1000: a restart")
+    # Latency: the first frames after the start command still show the old clock.
+    lag = restart_view(base)
+    body = [k for k, l in enumerate(lag) if len(l.split()) == 6 and float(l.split()[0]) >= 10.0]
+    for n_old, k in enumerate(body[:6]):
+        t = lag[k].split()
+        t[2] = str(300 + n_old)
+        lag[k] = " ".join(t)
+    f, n = run(base, view=lag)
+    check(not f and any("earlier attempt" in x for x in n),
+          "old-clock frames on commands 1000-1005 (one round trip) are still the earlier attempt")
+    probe = honest[:]
+    i = next(k for k, l in enumerate(probe) if len(l.split()) == 6 and int(l.split()[2]) >= 300)
+    t = probe[i].split()
+    t[2] = "5"
+    probe.insert(i, " ".join(t))
+    f, _ = run(base, view=probe)
+    check(any("run clock goes backwards" in x for x in f),
+          "FORGED: a step to tick 5 mid-run drops this run's own commands: not a restart")
+    plain = build(sweep=128, packets=600)
+    f, n = run(plain, view=view_for(plain)[:i] + [" ".join(t)] + view_for(plain)[i:])
+    check(not f and any("earlier attempt" in x for x in n),
+          "LIMIT: with no command numbers (the five old runs) the same probe reads as a restart")
 
 
 def case_view_clock_restore():
-    """P1922: a step back explained by the recording's restore; the abandoned frames past it are not judged."""
-    L, view = rewind_pair(range(0, 31))
+    """P1922: a step back explained by the recording's restore; the abandoned frames from it on are not judged."""
+    R = lambda a, b: list(range(a, b))
+    L, view = rewind_pair(R(0, 31))
     f, _ = run(L, view=view)
     check(not f, "CONTROL: a trimmed sidecar beside a cold load (no step)")
-    for label, ticks in (("lands on the restore (round8 35 -> 30)", list(range(0, 36)) + list(range(11, 41))),
-                         ("lands 2 ticks after it (rig1872 475 -> 343)", list(range(0, 31)) + list(range(13, 41))),
-                         ("the abandoned attempt ran past the recording's end", list(range(0, 61)) + list(range(11, 41))),
-                         ("an earlier untrimmed load inside the abandoned stretch (its resume cut by the later one)",
-                          list(range(0, 31)) + list(range(25, 36)) + list(range(11, 41)))):
-        L, view = rewind_pair(ticks)
+    for label, ticks, kw, want in (
+            ("lands on the restore (round8 35 -> 30)", R(0, 36) + R(11, 41), {}, [(11, 25)]),
+            ("lands 2 ticks after it (rig1872 475 -> 343)", R(0, 31) + R(13, 41), {}, [(11, 20)]),
+            ("lands 7 ticks after it", R(0, 31) + R(18, 41), {}, [(11, 20)]),
+            ("the abandoned attempt ran past the recording's end", R(0, 61) + R(11, 41), {}, [(11, 50)]),
+            ("the same save loaded twice, each frame from its tick (the first resume cut by the second)",
+             R(0, 31) + R(11, 21) + R(11, 41), {}, [(11, 30)]),
+            ("an earlier untrimmed load inside the abandoned stretch", R(0, 31) + R(25, 36) + R(11, 41), {},
+             [(11, 31)]),
+            ("two restores, each step its own (latest first)", R(0, 31) + R(11, 26) + R(18, 41),
+             {"at": (10, 17), "restore": "resume 1 %s"}, [(18, 8), (11, 20)]),
+            ("a retry", R(0, 31) + R(11, 41), {"restore": "retry %s"}, [(11, 20)])):
+        L, view = rewind_pair(ticks, **kw)
         f, n, report = run(L, view=view, report=True)
-        check(not f and any("restore at tick 11" in x for x in n) and "angle_rule     unavailable" in report,
-              "%s: not a fault, never an angle OK" % label)
-        if f:
-            print("        %s" % f)
+        check(not f and dropped(n) == want and "angle_rule     unavailable" in report,
+              "%s: not a fault, %s dropped, never an angle OK" % (label, want))
+        if f or dropped(n) != want:
+            print("        %s %s" % (f, dropped(n)))
     for label, ticks, restore in (
-            ("lands below the restore", list(range(0, 31)) + list(range(8, 41)), "resume 1 %s"),
-            ("two steps, one restore", list(range(0, 31)) + list(range(11, 21)) + list(range(15, 41)), "resume 1 %s"),
-            ("an invalid resume slot grants nothing", list(range(0, 31)) + list(range(11, 41)), "resume bad %s"),
-            ("no restore at all (a drop session)", list(range(0, 31)) + list(range(11, 41)), None)):
+            ("lands 8 ticks after the restore", R(0, 31) + R(19, 41), "resume 1 %s"),
+            ("lands below the restore", R(0, 31) + R(8, 41), "resume 1 %s"),
+            ("two steps, one restore", R(0, 31) + R(11, 26) + R(20, 41), "resume 1 %s"),
+            ("an invalid resume slot grants nothing", R(0, 31) + R(11, 41), "resume bad %s"),
+            ("no restore at all (a drop session)", R(0, 31) + R(11, 41), None)):
         L, view = rewind_pair(ticks, restore)
         f, _ = run(L, view=view)
         check(any("run clock goes backwards" in x for x in f), "FORGED: %s still faults" % label)
-    L, view = rewind_pair(list(range(0, 31)) + list(range(11, 41)))
+    L, view = rewind_pair(R(0, 31) + R(20, 26) + R(24, 41))
+    f, _ = run(L, view=view)
+    check(any("run clock goes backwards at frame 31: 20 after 30" in x and "(2 such steps)" in x for x in f),
+          "the fault names the first unexplained step in file order, and how many there are")
+    L, view = rewind_pair(R(0, 31) + R(11, 41))
     f, _ = run(view, name="t.view")
-    check(any("run clock goes backwards" in x for x in f), "a standalone sidecar has no restore to follow")
+    check(any("a sidecar alone has no recording to explain it" in x for x in f),
+          "a standalone sidecar has no restore to follow")
 
 
 def case_view_restore_history():
@@ -5826,7 +5888,7 @@ def main():
                case_imposition_boundary_authority,
                case_view_retry_history,
                case_view_restore_history, case_view_resume_slot_history,
-               case_view_clock_restart, case_view_clock_restore,
+               case_view_clock_restart, case_view_clock_restart_commands, case_view_clock_restore,
                case_input_cadence, case_input_cadence_startlag,
                case_angle_splice, case_angle_no_sidecar_is_silent):
         # argv: case-name prefixes to run (default all).

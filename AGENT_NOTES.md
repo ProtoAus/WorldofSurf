@@ -2,12 +2,16 @@
 
 ## P1922 .view run clock follows the recording's resets (29 Nov 2026)
 
-- `reccheck.view_run_clock`, walked from the .view's end: a run-clock step back is explained by the recording's next
-  earlier valid `resume`/`retry` (`Report.view_restores`, body order, same eligibility guard as view_reset_budget) to
-  a tick <= where it lands -- the frames before it past that tick are dropped, with any steps inside them -- or by a
-  restart at <= VIEW_OPEN_TICK (7) whose frames reach the recording's end within VIEW_END_SHORT (16): all before is
-  dropped. Dropped frames never reach angle_join, journal_anchor or the past-the-end check. Anything else faults;
-  a standalone .view has no authority. Every restore epoch already leaves both angle rules unavailable.
+- `reccheck.view_run_clock`, walked from the .view's end, needs the recording's reset history
+  (`Report.view_history_ok`, view_reset_budget's guard). A step back is explained by the latest unused valid
+  `resume`/`retry` (`Report.view_restores`, body order) at tick t when it lands in [t, t + VIEW_RESTORE_LAND (7)]:
+  frames before it at tick >= t are dropped, steps among them included (>= so a save loaded twice, both attempts
+  framing tick t, still resolves). Or by a restart at <= VIEW_OPEN_TICK (7) whose frames reach the end within
+  VIEW_END_SHORT (16): all before is dropped; where the .rec numbers its moves, every dropped frame's command must
+  precede its first move past 57 ticks (a strict "before the first move" faults any latency: old-clock frames run
+  on for a round trip after the start command). `view_restarts` counts restart steps, so a client regression shows
+  without a fault. Dropped frames never reach angle_join, journal_anchor or the past-the-end check. Anything else
+  faults, naming the first unexplained step in file order; a standalone .view explains none.
 - The 5 live FAULTs (bhop, 21 Sep - 14 Oct) are the restart shape: no reset record in the .rec (it opens at the
   restart), cltime/command continuous, run clock back to 0/1, last frame 1 tick short. Fleet 29 Nov: 805 evidence
   views, only those 5 step; first frames at tick 0-7, end shortfall 1-6 (764 of 765 joined pairs).

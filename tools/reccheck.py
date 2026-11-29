@@ -529,6 +529,7 @@ class Report:
         self.angle_epoch = []
         self.view_reset_budget = 0  # server restore/session history, never sidecar claims
         self.view_restores = []     # P1922: valid resume/retry run ticks, body order (same guard as the budget)
+        self.view_history_ok = False  # P1922: that guard held, so the reset history may explain a .view step
 
     def fault(self, msg):
         self.faults.append(msg)
@@ -3938,6 +3939,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
     # These independent closing diagnostics do not invalidate reset history;
     # any other recording fault keeps the existing eligibility guard closed.
     if len(r.faults) == independent_closing_faults:
+        r.view_history_ok = True
         # A restored prefix may carry a client-clock restart. Cold restores also
         # open a mover session: count that same boundary once, not twice.
         events = [(ln, 0) for ln, *_ in pauses] + [(ln, 2) for ln, *_ in sessions]
@@ -5142,48 +5144,68 @@ def journal_anchor(r, frames, anchor, cmd):
 
 VIEW_OPEN_TICK = 7      # fleet 29 Nov: 765 receipt views open at run tick 0-7 (547 at 0, 180 at 1)
 VIEW_END_SHORT = 16     # ...and 764 end 1-6 ticks short of the recording's end (the other: a resumed run's, 364)
+VIEW_RESTORE_LAND = 7   # a restore's first frame: rig1872 +2; round8 and 42 local TAS steps +0
 
 
 def view_run_clock(r, frames, rec):
     """P1922: -> the frames a join may judge.  Walked from the end, a run-clock step back is explained by
-    (a) the recording's next earlier valid restore (`resume`/`retry`, body order) to a tick at or below where it
-        lands: the frames before it past that tick are the attempt the restore abandoned (a rewind go or TAS
-        back the client did not trim, Rec_ViewTrim), and a step inside them needs nothing; or
-    (b) a restart where a run begins (<= VIEW_OPEN_TICK) whose frames reach the recording's end within
-        VIEW_END_SHORT: everything before is an earlier attempt (clients before mid-October kept one sidecar
-        across a pass back through the start box).
-    Dropped frames are never joined, so a sidecar cannot offer two frames for one tick; leaving frames out
-    already only costs coverage.  Any other step faults, and with no recording every step does."""
-    restores = rec.view_restores if rec is not None else []
-    end = rec.info.get("ticks") if rec is not None else None
+    (a) the recording's latest unused valid restore (`resume`/`retry`, body order) at tick t, landing in
+        [t, t + VIEW_RESTORE_LAND]: the frames before it at t or later are the attempt the restore abandoned
+        (a rewind go or TAS back the client did not trim, Rec_ViewTrim), steps among them included; or
+    (b) a restart where a run begins (<= VIEW_OPEN_TICK), its frames reaching the recording's end within
+        VIEW_END_SHORT: all before is an earlier attempt (clients before mid-October kept one sidecar across a
+        pass back through the start box).  Where the recording numbers its moves, every dropped frame's command
+        must come before its first move past VIEW_OPEN_TICK + ANG_LAG_FREE ticks: frames keep the old clock for
+        a round trip after the start command is sent, so "before its first move" would fault any latency.
+    Both need the recording's reset history (view_history_ok).  Dropped frames are never joined, so no tick
+    gets frames from two attempts.  Any other step faults, naming the first in file order."""
+    hist = rec is not None and rec.view_history_ok
+    restores = rec.view_restores if hist else []
+    end = rec.info.get("ticks") if hist else None
+    gate = None
+    if hist and rec.angle_cmds and rec.angles:
+        mts, instart = rec.angles[0], rec.angles[3]
+        gate = next((c for mt, c in zip(mts, rec.angle_cmds)
+                     if c > 0 and mt - instart > VIEW_OPEN_TICK + ANG_LAG_FREE), float("inf"))
     drop = bytearray(len(frames))
     avail = len(restores)
+    bad = []
     i = len(frames) - 1
     while i > 0:
         a, b = frames[i - 1][2], frames[i][2]
         if b >= a:
             i -= 1
             continue
-        j = next((k for k in range(avail - 1, -1, -1) if restores[k] <= b), None)
+        j = next((k for k in range(avail - 1, -1, -1)
+                  if restores[k] <= b <= restores[k] + VIEW_RESTORE_LAND), None)
         if j is not None:
             avail, t = j, restores[j]
             k = i - 1
-            while k >= 0 and frames[k][2] > t:
+            while k >= 0 and frames[k][2] >= t:
                 drop[k] = 1
                 k -= 1
             r.note("run clock steps back at frame %d (%g after %g) to the recording's restore at tick %d: the %d "
                    "frame(s) of the attempt it abandoned are not judged" % (i, b, a, t, i - 1 - k))
             i = k
-        elif end is not None and b <= VIEW_OPEN_TICK and frames[-1][2] >= end - VIEW_END_SHORT:
+            continue
+        if (end is not None and b <= VIEW_OPEN_TICK and frames[-1][2] >= end - VIEW_END_SHORT
+                and (gate is None or max(f[1] for f in frames[:i]) < gate)):
             drop[:i] = b"\1" * i
+            r.info["view_restarts"] = sum(1 for k in range(1, i + 1)
+                                          if frames[k - 1][2] > frames[k][2] <= VIEW_OPEN_TICK)
             r.note("run clock restarts at frame %d (%g after %g) and the frames after it reach the recording's "
                    "end: the %d frame(s) before are an earlier attempt the recording does not contain, not judged "
                    "(the .view marks no attempt; a client must open a new sidecar for each)" % (i, b, a, i))
             break
-        else:
-            r.fault("run clock goes backwards at frame %d: %g after %g -- the one column that must not, and the "
-                    "recording declares no restore or run start that explains it" % (i, b, a))
-            return frames
+        bad.append((i, a, b))
+        i -= 1
+    if bad:
+        i, a, b = bad[-1]
+        r.fault("run clock goes backwards at frame %d: %g after %g -- the one column that must not; %s"
+                % (i, b, a, "a sidecar alone has no recording to explain it" if rec is None else
+                   "the recording declares no restore or run start that explains it%s"
+                   % (" (%d such steps)" % len(bad) if len(bad) > 1 else "")))
+        return frames
     return [f for f, d in zip(frames, drop) if not d] if any(drop) else frames
 
 
@@ -5765,7 +5787,7 @@ def emit(r, verbose):
                   # Patch 1581 / P1604: were never printed, so -v could not say whether n covers static props.
                   "propmiss", "propstatic",
                   "ticks", "time", "rate", "view_version", "hid", "frames",
-                  "fps", "usercmds", "frames_per_cmd",
+                  "fps", "usercmds", "frames_per_cmd", "view_restarts",
                   # Added in the same edit as angle_join, per the rule four
                   # paragraphs up.  `angle_off` prints on every joined pair
                   # including BLIND, because "nothing disagreed" and "nothing

@@ -586,7 +586,7 @@ def test_view_run_clock_resets():
              ("restart short of the end", base, vectors.restart_view(base, upto=400), ("FAULT", True))]
     for label, ticks, restore, want in (
             ("restore (rewind go 475 -> 343)", list(range(31)) + list(range(13, 41)), "resume 1 %s", ("BLIND", False)),
-            ("restore below where it lands", list(range(31)) + list(range(8, 41)), "resume 1 %s", ("FAULT", True)),
+            ("a landing below the restore", list(range(31)) + list(range(8, 41)), "resume 1 %s", ("FAULT", True)),
             ("no restore (drop session)", list(range(31)) + list(range(11, 41)), None, ("FAULT", True))):
         cases.append((label,) + vectors.rewind_pair(ticks, restore) + (want,))
     for label, lines, view, want in cases:
