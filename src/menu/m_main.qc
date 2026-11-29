@@ -7971,6 +7971,10 @@ string(float k) ui_also_label = { return k ? "kz/climb" : "ahop"; };
 float() ui_also_w = { return UK_ToggleW(ui_also_label(0), UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12
                            + UK_ToggleW(ui_also_label(1), UI_MAP_FILTER_FONT, UI_MAP_FILTER_H) + 12; };
 
+// P1924: the Mode group keeps one width under every library, the wider of its two forms, so choosing GoldSrc or
+// leaving it never reflows the rows under a held mouse (the Library switch jumped a row and flipped back every frame).
+float() ui_mode_group_w = { return max(Mgs_KindW(), ui_mode_switch_w() + 4 + ui_also_w()); };
+
 float(vector pos, float live) ui_also_chips =
 {
 	local float k, x, bit;
@@ -8056,7 +8060,7 @@ float(float width, float y) ui_map_filters =
 		// installed): it has no surf maps, and its kz maps need no "+ kz/climb" chip.
 		gsl = (ms_srcf == SRC_BIT_GS);
 		if (gsl) also = FALSE;
-		if (group == 1) gw = gw + (gsl ? Mgs_KindW() : ui_mode_switch_w() + 4 + ui_also_w());
+		if (group == 1) gw = gw + ui_mode_group_w();
 		if (group == 4 && note != "") gw = gw + stringwidth(note, TRUE, sui_native_text_size(UI_MAP_FILTER_FONT)) + 6;
 		if (x > 16 && x + gw > width + 16) { x = 16; y = y + UI_MAP_FILTER_PITCH; }
 		// Keep the display headings distinct, at the same native scale as their width.
@@ -8066,9 +8070,14 @@ float(float width, float y) ui_map_filters =
 			UI_MAP_FILTER_HEADING, COL_TEXT, 1);
 		x = x + stringwidth(heading, TRUE, glyph) + 12;
 		ui_filter_font(ui_font_ui);
-		if (group == 1 && gsl) x = x + Mgs_KindChips([x, y]);
-		if (group == 1 && !gsl) x = x + ui_mode_switch([x, y]);
-		if (group == 1 && !gsl) x = x + ui_also_chips([x, y], also);
+		if (group == 1)
+		{
+			if (gsl)
+				Mgs_KindChips([x, y]);
+			else
+				ui_also_chips([x + ui_mode_switch([x, y]), y], also);
+			x = x + ui_mode_group_w();
+		}
 		if (group == 0)
 		{
 			got = UK_Segs("cs_tier", [x, y], UI_MAP_FILTER_H, labels, n, ms_tier, UI_MAP_FILTER_FONT, UI_MAP_TIER_PAD);

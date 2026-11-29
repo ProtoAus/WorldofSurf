@@ -823,7 +823,7 @@ void() Mgs_Command =
 	              mgs_tn, mgs_tgx, mgs_tkey, mgs_rows, mgs_row0, mgs_ninst, mgs_loadms));
 	print(sprintf("ui_goldsrc: fetch req %g job %g done %g fresh %g consent %g\n",
 	              mgs_req, mgs_job, mgs_done, mgs_fresh, ms_consent));
-	print(sprintf("ui_goldsrc: lib %g kind %g view %g\n", ms_srcf == SRC_BIT_GS, mgs_kind, ms_viewcount));
+	print(sprintf("ui_goldsrc: lib %g kind %g view %g srcf %g\n", ms_srcf == SRC_BIT_GS, mgs_kind, ms_viewcount, ms_srcf));	// P1924: srcf for the Library arm
 	if (mgs_rows)       // asked only when there are rows to say it on
 		print(sprintf("ui_goldsrc: steam valve %g cstrike %g czero %g (0 missing, 1 installed, 2 mounted, -1 unknown)\n",
 		              mgs_need[0], mgs_need[1], mgs_need[2]));

@@ -346,6 +346,7 @@ float(string id, vector pos, vector sz, string labels, float n, float on, float 
 {
 	local float i, sp, r, yt, kx, got, hot, lh;
 	local string sid;
+	local vector fp;
 
 	sp = sz_x / n;
 	r = max(3, floor(sz_y * 0.16));
@@ -358,7 +359,8 @@ float(string id, vector pos, vector sz, string labels, float n, float on, float 
 		sui_action_element([pos_x + sp * i, pos_y], [sp, sz_y], sid, sui_noop);
 		if (sui_is_clicked(sid) || sui_is_held(sid))
 		{
-			kx = bound(0, floor((_cursor_position_x - pos_x) / sp), n - 1);
+			fp = sui_current_frame_pos();	//P1924: pos is in the frame, the cursor on the screen (the Maps
+			kx = bound(0, floor((_cursor_position_x - fp_x - pos_x) / sp), n - 1);	//screen's frame put every press 1.3 stops right)
 			if (kx != on) got = kx;
 		}
 	}
