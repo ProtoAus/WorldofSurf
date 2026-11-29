@@ -21,6 +21,9 @@
 
 ## next
 
+### P1915 Bloom no longer darkens the picture
+- With bloom on, the automatic exposure ignores the bloom glow, so turning bloom on no longer dims the whole scene on Source maps: only bright areas glow and blow out, as in Momentum.
+
 ### P1914 Optional late camera warp (off by default)
 - New console option r_latewarp 1 (OpenGL): just before each frame is shown, the picture is turned to your newest mouse movement, so turning looks up to a frame fresher. The HUD and viewmodel stay where they are.
 - It switches itself off while a run is being timed and recorded, in menus, and wherever the mouse does not turn the view. Off by default; r_latewarp_stats shows what it did.
