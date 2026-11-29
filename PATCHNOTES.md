@@ -21,6 +21,11 @@
 
 ## next
 
+### P1912 bhop_canals closer to Momentum
+- Sunlight no longer leaks through as a bright line where walls meet the ground or ceiling in dark areas.
+- Fog now follows the scene's exposure, so distant areas look less washed out and white.
+- Bloom (if you turn it on) glows white around the sun instead of yellow.
+
 ### P1911 Higher frame rate on every map
 - Higher frame rate on every map, with an identical picture: bhop_canals runs about 2-9% faster depending on the spot.
 - The renderer no longer walks all of the map's geometry twice per view, re-finds the map areas of entities that have not moved, or looks settings up by name each time the game asks.
