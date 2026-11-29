@@ -303,6 +303,12 @@ string(entity e) Account_ProvenKey =
 	return e.acct_pub;
 };
 
+// A reporting hint, not a proof rule. Snapshot with the run form, not the reply.
+float(entity e) Account_BadLobbyAddress =
+{
+	return (e.acct_fail == ACCT_F_SERVER && Account_ProvenKey(e) == "");
+};
+
 // Why a run of this connection's has no proven key, in words for its player.
 // Whether "no key yet" is this connection's settled state: its game has asked,
 // or has had the time to.  Until then the reason is not latched (sv_lobby.qc).

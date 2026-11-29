@@ -410,7 +410,7 @@ void(float track, float leg, float ticks, float uncert,
 float(string raw, float track, float leg, float ticks, __inout float rank,
       __inout float of, __inout float tier, __inout float stored) Results_KeyRank =
 {
-	local float n, st;
+	local float n, st, why;
 
 	rank = 0;
 	of   = 0;
@@ -438,12 +438,20 @@ float(string raw, float track, float leg, float ticks, __inout float rank,
 		stored = stof(argv(7));
 		tier   = stof(argv(9));
 	}
-	if (tier == WRT_COMMUNITY)
+	why = WRWHY_NONE;
+	if (n >= 11)
+		why = stof(argv(10));
 	if (st == WR_RANKED || st == WR_STORED)
-		return WR_UNRANKED;
-	if (tier == WRT_NOACCOUNT)
-	if (st == WR_RANKED || st == WR_STORED)
-		return WR_NOACCOUNT;
+	{
+		if (tier == WRT_NOACCOUNT)
+			return (why == WRWHY_UNLINKED) ? WR_NOACCOUNT : WR_UNPROVEN;
+		if (tier == WRT_COMMUNITY)
+		{
+			if (why == WRWHY_SERVERADDR) return WR_SERVERADDR;
+			if (why == WRWHY_UNPROVEN) return WR_UNPROVEN;
+			return WR_UNRANKED;
+		}
+	}
 
 	rank = stof(argv(5));
 	of   = stof(argv(6));
@@ -462,8 +470,17 @@ float(float track, float leg, float ticks,
 	                       track, leg, ticks, rank, of, tier, stored);
 };
 
+// Shared by the result card and the finish banner (including its chat line).
+string(float st) Results_AccountNote =
+{
+	if (st == WR_NOACCOUNT) return "no Steam account linked";
+	if (st == WR_SERVERADDR) return "lobby address not recognized";
+	if (st == WR_UNPROVEN) return "Steam link not verified";
+	return "";
+};
+
 /*
-  The sentence the world row draws, as a PURE function of the state.
+  The sentence the world row draws for this result.
 
   SPLIT OUT SO THE CONSOLE CAN PRINT THE SAME STRING THE CARD DRAWS, on the
   SV_RulesetBroken precedent (p313): the card cannot be opened without a real
@@ -472,8 +489,8 @@ float(float track, float leg, float ticks,
   at all.  Asking it costs nothing and has no side effect, so `results wrank`
   reports the truth rather than a second copy of it.
 
-  SIX SENTENCES, and the last three are about the SERVER rather than the run --
-  which is why they are reached only when nothing was published about this run.
+  The fallback notes are about the server; use them only if no applicable
+  answer about the run was published.
 */
 string(float wst, float wrank, float wof, float flags) Results_WorldNote =
 {
@@ -491,9 +508,9 @@ string(float wst, float wrank, float wof, float flags) Results_WorldNote =
 			why = "not certified";
 		return strcat("--  unranked: ", why);
 	}
-	// Patch 629: the run itself was fine; the game has no Steam account behind it.
-	if (wst == WR_NOACCOUNT)
-		return "--  unranked: no Steam account linked (type link)";
+	why = Results_AccountNote(wst);
+	if (why != "")
+		return strcat("--  unranked: ", why, (wst == WR_NOACCOUNT) ? " (type link)" : "");
 
 	// Deliberately shown.  The gap between finishing and the directory
 	// answering is the moment the player is asking "did that count?", and an

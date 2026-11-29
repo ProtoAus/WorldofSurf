@@ -3334,7 +3334,7 @@ float   rec_rewind_cold;         // SV_RecRewind's last success read its prefix 
 .float  rec_hm_closing, rec_hm_closeby, rec_hm_abandoned;
 .float rec_hm_viewseq; // local presentation observer; not a recorder-prefix witness
 .float  rec_hm_ticks, rec_hm_stamp, rec_hm_tag, rec_hm_flags, rec_hm_track, rec_hm_leg, rec_hm_full;
-.float  rec_hm_rcpt, rec_hm_postflags, rec_hm_pwhy, rec_hm_ckshort;
+.float  rec_hm_rcpt, rec_hm_postflags, rec_hm_pwhy, rec_hm_ckshort, rec_hm_badaddr;
 .string rec_hm_who, rec_hm_rid, rec_hm_nonce, rec_hm_postbody, rec_hm_posturl;
 
 float() SV_RecNextSerial =
@@ -7442,6 +7442,7 @@ void(entity e, float leg, float ticks, float flags) SV_HeldQueuePost =
 	e.rec_hm_postflags = flags;
 	e.rec_hm_pwhy = e.lobby_rq_pwhy;
 	e.rec_hm_ckshort = e.lobby_rq_ckshort;
+	e.rec_hm_badaddr = Account_BadLobbyAddress(e);
 };
 
 void(entity e, float published) SV_HeldFinishClose =
@@ -7514,6 +7515,7 @@ void(entity e, float published) SV_HeldFinishClose =
 				                    e.rec_hm_full ? ", TRUNCATED" : "");
 			e.lobby_rq_pwhy = e.rec_hm_pwhy;
 			e.lobby_rq_ckshort = e.rec_hm_ckshort;
+			e.lobby_rq_badaddr = e.rec_hm_badaddr;
 			Lobby_PostFinishedBody(e, e.rec_hm_track, e.rec_hm_leg, e.rec_hm_ticks,
 			                       e.rec_hm_postflags, e.rec_hm_posturl, body, recording);
 		}

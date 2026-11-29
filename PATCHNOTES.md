@@ -21,6 +21,9 @@
 
 ## next
 
+### P1931 Finish messages explain why Steam ranking was unavailable
+- The finish banner and results card now distinguish an unrecognized lobby address (which can happen with a proxy or VPN), an unverified Steam link, and an install that is not linked to Steam. Ranking rules are unchanged.
+
 ## 0.1.76 2026-11-29
 
 ### P1926 Missing walls and other stages showing through fixed

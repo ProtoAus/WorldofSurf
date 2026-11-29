@@ -179,6 +179,7 @@ float() Tour_Occupants;
 .float   lobby_rq_leg;
 .float   lobby_rq_ticks;
 .float   lobby_rq_flags;        // the submitted flags: FS_CertWhy for the unranked line
+.float   lobby_rq_badaddr;      // account address refusal at finish, not at HTTP reply
 .float   lobby_rq_pwhy;         // Patch 840: PW_* behind "input mode" (Lobby_RqDetail)
 .float   lobby_rq_ckshort;      // ...and seconds behind, behind "slow clock"
 // Patch 856: what the run on the clock did, for the Story ladder: stage resets and
@@ -198,14 +199,16 @@ float() Tour_Occupants;
 .float   lobby_sq_track;
 .float   lobby_sq_leg;
 .float   lobby_sq_flags;
+.float   lobby_sq_badaddr;
 // The stage before it, if its reply is still out: that reply is told in chat
 // but never written to *srank, which now describes the newer stage.
 .float   lobby_sq_old;
 .float   lobby_sq_oldtrack;
 .float   lobby_sq_oldleg;
 .float   lobby_sq_oldflags;
+.float   lobby_sq_oldbadaddr;
 .float   lobby_sq_told;         // TF_UNCERT reasons already said for stage rows (this map)
-.float   lobby_acct_told;       // Patch 629: 1 unlinked, 2 unproven, 4 banned, 8 held: said this connection
+.float   lobby_acct_told;       // said this connection: 1 unlinked, 2 unproven, 4 banned, 8 held, 16 address
 // Patch 629: the key the connection had proved when the run in hand got its id
 // (SV_RecOpen), or that it was parked under (sv_resume.qc); zoned.  A run is
 // posted under a key only while that is still the connection's: a paused run
@@ -2058,6 +2061,7 @@ void(float reqid, float code, string body) Account_Reply;
 float(float reqid, float code, string body) Social_Reply;
 // Patch 629 (sv_account.qc): the key a connection proved, and why it has none.
 string(entity e) Account_ProvenKey;
+float(entity e) Account_BadLobbyAddress;
 string(entity e) Account_UnprovenWhy;
 float(entity e) Account_UnprovenSettled;
 float() Account_On;
@@ -2610,7 +2614,7 @@ void(entity e, string key, float track, float leg, float ticks) Lobby_RankPendin
 };
 
 void(entity e, string key, float state, float rank, float of,
-     float stored, float prevms, float tier) Lobby_RankAnswer =
+     float stored, float prevms, float tier, float why) Lobby_RankAnswer =
 {
 	local string subject;
 
@@ -2623,8 +2627,17 @@ void(entity e, string key, float state, float rank, float of,
 	subject = sprintf("%s %s %s %s", argv(0), argv(1), argv(2), argv(3));
 
 	forceinfokey(e, key,
-	             sprintf("%s %g %g %g %g %d %g", subject, state, rank, of,
-	                     stored, prevms, tier));
+	             strcat(sprintf("%s %g %g %g %g %d %g", subject, state, rank, of,
+	                            stored, prevms, tier), sprintf(" %g", why)));
+};
+
+// The directory owns the verdict. The lobby can explain an unproven reply,
+// but its connection hint cannot turn any other reply into an account demotion.
+float(string why, float badaddr) Lobby_AccountRankNote =
+{
+	if (!strcmp(why, "unlinked")) return WRWHY_UNLINKED;
+	if (!strcmp(why, "unproven")) return badaddr ? WRWHY_SERVERADDR : WRWHY_UNPROVEN;
+	return WRWHY_NONE;
 };
 
 // A demoted run is TOLD, in the chatbox (PRINT_CHAT; PRINT_HIGH only reaches
@@ -2774,6 +2787,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 	local entity who;
 	local int   root;
 	local float rank, of, stored, prevms, tier, isstage, isold, strk, sleg, sfl, u;
+	local float badaddr, rankwhy;
 	local string key, awhy;
 
 	local float okv;
@@ -2785,12 +2799,13 @@ void(float reqid, float code, string body) Lobby_RunReply =
 	  world is a perfectly valid entity to hold, so the guard is on USING it,
 	  not on the search.
 	*/
-	isstage = isold = FALSE;
+	isstage = isold = badaddr = FALSE;
 	strk = sleg = sfl = 0;
 	who = findfloat(world, lobby_rq_id, reqid);
 	if (who != world)
 	{
 		who.lobby_rq_id = 0;            // answered; do not match it twice
+		badaddr = who.lobby_rq_badaddr;
 		if (who.lobby_rq_local_serial > 0)
 			forceinfokey(who, "*story_ack", ftos(who.lobby_rq_local_serial));
 	}
@@ -2807,6 +2822,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 			strk = who.lobby_sq_track;
 			sleg = who.lobby_sq_leg;
 			sfl  = who.lobby_sq_flags;
+			badaddr = who.lobby_sq_badaddr;
 		}
 		else
 		{
@@ -2818,6 +2834,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 				strk = who.lobby_sq_oldtrack;
 				sleg = who.lobby_sq_oldleg;
 				sfl  = who.lobby_sq_oldflags;
+				badaddr = who.lobby_sq_oldbadaddr;
 			}
 		}
 	}
@@ -2856,11 +2873,13 @@ void(float reqid, float code, string body) Lobby_RunReply =
 		Lobby_StoryTell(who, root);
 	if (root)
 		json_free(root);
-	// For the finish card: unranked for want of an account, not for the run.
-	if (awhy == "unlinked")
+	// Keep the old tier semantics for readers without the reason field. In
+	// particular an unproven run must not say "unlinked" or show a rank.
+	rankwhy = Lobby_AccountRankNote(awhy, badaddr);
+	if (rankwhy == WRWHY_UNLINKED)
 		tier = WRT_NOACCOUNT;
-	if (awhy == "unproven")
-		tier = WRT_NOACCOUNT;
+	else if (rankwhy != WRWHY_NONE)
+		tier = WRT_COMMUNITY;
 	// A request that never connected arrives as code 0 with NOTHING in it
 	// (httpclient.c; sv_account.qc met it first), and a cut-off one with half
 	// a body: neither read as "the directory took the run".  Every answer
@@ -2892,7 +2911,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 		{
 			// Not stored, on any board: surfd's word, said once a connection.
 			if (!isold)
-				Lobby_RankAnswer(who, key, WR_NOBOARD, 0, 0, 0, 0, 0);
+				Lobby_RankAnswer(who, key, WR_NOBOARD, 0, 0, 0, 0, 0, WRWHY_NONE);
 			if (!(who.lobby_acct_told & 4))
 			{
 				who.lobby_acct_told = who.lobby_acct_told | 4;
@@ -2905,7 +2924,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 			// Not stored either: the run is a Steam account's, and this post did
 			// not carry that account's key (a paused run picked up without it).
 			if (!isold)
-				Lobby_RankAnswer(who, key, WR_NOBOARD, 0, 0, 0, 0, 0);
+				Lobby_RankAnswer(who, key, WR_NOBOARD, 0, 0, 0, 0, 0, WRWHY_NONE);
 			if (!(who.lobby_acct_told & 8))
 			{
 				who.lobby_acct_told = who.lobby_acct_told | 8;
@@ -2919,10 +2938,10 @@ void(float reqid, float code, string body) Lobby_RunReply =
 			{
 				if (rank > 0)
 					Lobby_RankAnswer(who, key, WR_RANKED, rank, of,
-					                 stored, prevms, tier);
+					                 stored, prevms, tier, rankwhy);
 				else
 					Lobby_RankAnswer(who, key, WR_STORED, 0, 0,
-					                 stored, prevms, tier);
+					                 stored, prevms, tier, rankwhy);
 			}
 
 			// P1226: a stored row changes a board anyone here may be showing; serverinfo reaches
@@ -2951,8 +2970,17 @@ void(float reqid, float code, string body) Lobby_RunReply =
 				       "to a Steam account. Type ^3link^7 in the console and your next run "
 				       "ranks\n");
 			}
-			if (awhy == "unproven")
-			if (!(who.lobby_acct_told & 2))
+			if (rankwhy == WRWHY_SERVERADDR)
+			{
+				if (!(who.lobby_acct_told & 16))
+				{
+					who.lobby_acct_told = who.lobby_acct_told | 16;
+					sprint(who, PRINT_CHAT, "^5board:^7 ^3unranked^7: the leaderboard does not "
+					       "recognize the lobby address you joined on, so it could not "
+					       "verify your Steam link for this run\n");
+				}
+			}
+			else if (rankwhy == WRWHY_UNPROVEN && !(who.lobby_acct_told & 2))
 			{
 				// Said once, once the reason is the connection's settled one.
 				if (Account_UnprovenSettled(who))
@@ -2963,6 +2991,8 @@ void(float reqid, float code, string body) Lobby_RunReply =
 					sprint(who, PRINT_CHAT, "^5board:^7 ^3unranked^7: this run began before this "
 					       "game was checked, or was paused by a game with another key. "
 					       "Your next run ranks\n");
+				else if (Account_BadLobbyAddress(who))
+					sprint(who, PRINT_CHAT, "^5board:^7 ^3unranked^7: Steam link was not verified for this run\n");
 				else
 					sprint(who, PRINT_CHAT, sprintf("^5board:^7 ^3unranked^7: %s\n",
 					                                Account_UnprovenWhy(who)));
@@ -3013,12 +3043,12 @@ void(float reqid, float code, string body) Lobby_RunReply =
 		else if (isold)
 			isold = FALSE;              // an older stage's failure: nothing to say
 		else if (code == 204)
-			Lobby_RankAnswer(who, key, WR_NOBOARD, 0, 0, 0, 0, 0);
+			Lobby_RankAnswer(who, key, WR_NOBOARD, 0, 0, 0, 0, 0, WRWHY_NONE);
 		else if (isstage)
-			Lobby_RankAnswer(who, key, WR_FAILED, 0, 0, 0, 0, 0);  // the finish's notice is not spent on a stage
+			Lobby_RankAnswer(who, key, WR_FAILED, 0, 0, 0, 0, 0, WRWHY_NONE);  // not the finish's notice
 		else
 		{
-			Lobby_RankAnswer(who, "*wrank", WR_FAILED, 0, 0, 0, 0, 0);
+			Lobby_RankAnswer(who, "*wrank", WR_FAILED, 0, 0, 0, 0, 0, WRWHY_NONE);
 
 			/*
 			  LATCHED PER PLAYER, on the lobby_said_noid precedent and for the
@@ -3416,6 +3446,7 @@ void(entity e, float track, float leg, float ticks, float flags,
 	recording = "";
 	if (rec != "")
 		recording = sprintf("%s (%g bytes%s)", rec, recbytes, rectrunc ? ", TRUNCATED" : "");
+	if (body != "") e.lobby_rq_badaddr = Account_BadLobbyAddress(e);
 	Lobby_PostFinishedBody(e, track, leg, ticks, flags,
 	                       cvar_string("lobby_master"), body, recording);
 };
@@ -3449,12 +3480,14 @@ float(entity e, float track, float leg, float ticks, float flags) Lobby_SubmitSt
 		e.lobby_sq_oldtrack = e.lobby_sq_track;
 		e.lobby_sq_oldleg   = e.lobby_sq_leg;
 		e.lobby_sq_oldflags = e.lobby_sq_flags;
+		e.lobby_sq_oldbadaddr = e.lobby_sq_badaddr;
 	}
 	e.lobby_sq_local_serial = story_serial;
 	e.lobby_sq_id    = Lobby_NextRunId();
 	e.lobby_sq_track = track;
 	e.lobby_sq_leg   = leg;
 	e.lobby_sq_flags = flags;
+	e.lobby_sq_badaddr = Account_BadLobbyAddress(e);
 	Lobby_RankPending(e, "*srank", track, leg, ticks);
 
 	lobby_run_sent = lobby_run_sent + 1;

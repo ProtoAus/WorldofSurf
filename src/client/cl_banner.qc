@@ -307,11 +307,11 @@ void(float tail) Bn_PlaceRaw =
 		ui_bn_plc = RSC_DIM;
 		return;
 	}
-	if (st == WR_NOACCOUNT)
+	w = Results_AccountNote(st);
+	if (w != "")
 	{
-		// Patch 629: nothing wrong with the run.
 		ui_bn_pl1 = "UNRANKED";
-		ui_bn_pl2 = "no Steam account linked";
+		ui_bn_pl2 = w;
 		ui_bn_plc = BNC_UNRANKED;
 		ui_bn_pl2c = BNC_UNRANKED;
 		return;

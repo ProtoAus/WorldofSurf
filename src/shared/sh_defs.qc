@@ -756,7 +756,9 @@ float(float seq) FS_SaveOpTag = { return seq - 16000000 * floor(seq / 16000000) 
 #define WR_STORED       4       // accepted, but the answer carried no position
 #define WR_UNRANKED     5       // CLIENT-ONLY, never on the wire: an answer that
                                 // landed on the community tier (Results_KeyRank)
-#define WR_NOACCOUNT    6       // CLIENT-ONLY too: ...because the run is no account's
+#define WR_NOACCOUNT    6       // CLIENT-ONLY: the lobby confirmed this install is unlinked
+#define WR_UNPROVEN     7       // CLIENT-ONLY: no verified Steam account for this run
+#define WR_SERVERADDR   8       // CLIENT-ONLY: the lobby address was not recognized
 
 /*
   PATCH 355: THREE TRAILING FIELDS, and the reader requires only the first seven,
@@ -770,7 +772,14 @@ float(float seq) FS_SaveOpTag = { return seq - 16000000 * floor(seq / 16000000) 
 */
 #define WRT_RANKED      0
 #define WRT_COMMUNITY   1
-#define WRT_NOACCOUNT   2       // Patch 629: community, for want of a linked Steam account
+#define WRT_NOACCOUNT   2       // Patch 629: community; pre-reason keys conflate unlinked and unproven
+
+// Optional field 11 of *wrank / *srank: the reason for an account demotion.
+// Unproven replies use WRT_COMMUNITY so older clients never read a ranked result.
+#define WRWHY_NONE       0
+#define WRWHY_UNLINKED   1
+#define WRWHY_UNPROVEN   2
+#define WRWHY_SERVERADDR 3
 
 /*
   PATCH 372: THE MAP CLOCK AND ITS VOTES, as serverinfo (sv_vote.qc Vote_Publish
