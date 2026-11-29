@@ -184,14 +184,26 @@ void(string mat, vector eye, float hs, vector col, float a) Sun_Quad =
 
 	if (a <= 0)
 		return;
-	base = eye + sun_dir * 100;
 	rt = normalize(crossproduct(sun_dir, '0 0 1'));
 	if (rt == '0 0 0')
 		rt = '1 0 0';
 	up = normalize(crossproduct(rt, sun_dir));
-	rt = rt * hs;
-	up = up * hs;
-	R_BeginPolygon(mat, DRAWFLAG_ADD | DRAWFLAG_NODEPTHTEST);
+	if (cvar("vbsp_sun_depth"))
+	{	// P1918: out past the map (the far plane is at infinity), depth-tested, so hills, trees and props cover the disc and
+		// its glow pixel by pixel instead of the whole quad drawing over them by the nine rays' fraction (Lex 29 Nov: "you can
+		// see it shining though the side of the mountin"); the rays still fade it behind the 3D skybox's geometry
+		base = eye + sun_dir * 60000;
+		rt = rt * hs * 600;
+		up = up * hs * 600;
+		R_BeginPolygon(mat, DRAWFLAG_ADD);
+	}
+	else
+	{
+		base = eye + sun_dir * 100;
+		rt = rt * hs;
+		up = up * hs;
+		R_BeginPolygon(mat, DRAWFLAG_ADD | DRAWFLAG_NODEPTHTEST);
+	}
 	R_PolygonVertex(base - rt + up, '0 0 0', col, a);
 	R_PolygonVertex(base + rt + up, '1 0 0', col, a);
 	R_PolygonVertex(base + rt - up, '1 1 0', col, a);

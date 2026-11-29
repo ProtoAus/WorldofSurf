@@ -225,6 +225,7 @@ void() Ropes_Draw =
 void() Ropes_RegisterCvars =
 {
 	registercvar("vbsp_sun", "1");
+	registercvar("vbsp_sun_depth", "1");	// P1918: the sun's quads depth-tested past the map (cl_sun.qc Sun_Quad)
 	registercvar("vbsp_ropes", "1");
 	registercvar("vbsp_ropes_dist", "4096");
 };
