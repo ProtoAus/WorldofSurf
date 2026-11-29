@@ -129,7 +129,7 @@ console.log(box.flatten());
             # Execute the predecessor's actual inline summary, not an absent-helper red.
             start = text.index('  const cur = j.verdicts.filter(')
             block = ('function renderVerdictSummary(verdicts, history) {const j={verdicts};' +
-                     text[start:text.index('  const RCPT_CLS', start)] + '}')
+                     text[start:text.index('  const ANG_CLS', start)] + '}')
         js = r'''
 class E {constructor(text){this.text=String(text??'');} set innerHTML(v){throw Error('HTML sink');}}
 const el=(t,c,s)=>new E(s),pill=(s,c)=>new E(s),VERDICT_CLS={};

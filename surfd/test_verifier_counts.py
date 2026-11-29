@@ -168,7 +168,7 @@ class Counts(unittest.TestCase):
     def test_actual_dom(self):
         if not shutil.which('node'):self.skipTest('Node absent; DOM must be tested on Windows')
         text=open(os.path.join(os.path.dirname(__file__),'templates','admin_run.html'),encoding='utf-8').read()
-        block=text[text.index('  const tb = document.querySelector("#verdicts tbody");'):text.index('  const RCPT_CLS')]
+        block=text[text.index('  const tb = document.querySelector("#verdicts tbody");'):text.index('  const ANG_CLS')]
         helper=text[text.index('function renderVerdictSummary('):text.index('function renderRun(')]
         js=r'''
 const j={verdicts:[JSON.parse(process.argv[2])]};

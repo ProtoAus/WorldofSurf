@@ -860,6 +860,75 @@ def test_server_allowlist():
           (r.faults, any("a LAN address" in m for m in r.notes)), ([], True))
     check("server: CONTROL a LAN address not listed as LAN faults",
           len(judged("192.168.1.102:27620", h={"180.150.62.57"}).faults), 1)
+    note = lambda r: getattr(r, "server_note", "")     # the control runs main's Receipt
+    check("server: the LAN note is kept for the stored row (P1923)",
+          "a LAN address" in note(r), True)
+    # P1923: fake-IP DNS hands the client a 198.18.0.0/15 stand-in, and rec_sign signs what its netchan talks to.
+    # rcptcheck classifies it (stand_in, pure); only a caller that knows the run's install key (the sweep)
+    # passes known_install, and without it a stand-in faults like any foreign host.
+    live = ({"180.150.62.57"}, ports, {"192.168.1.102"})
+    classify = getattr(rcptcheck, "stand_in", lambda got: None)     # the controls run older code
+
+    def known(server, svport=None, h=live[0], p=live[1]):
+        rp, _pub = fx.make_receipt(surfd.EVIDENCE_DIR, "20261116-000301-0", server=server, svport=svport)
+        r = rcptcheck.read(rp)
+        try:
+            rcptcheck.join_server_allowed(r, h, p, live[2], known_install=True)
+        except TypeError as exc:                                     # older code: no such parameter
+            r.fault("TypeError: %s" % exc)
+        return r
+
+    for edge in ("198.18.0.0:27620", "198.19.255.255:27620", "[::ffff:198.18.40.2]:27620",
+                 "dtls://198.18.40.2:27620"):
+        check("stand-in: %s is one" % edge, classify(edge), True)
+    for out in ("198.17.255.255:27620", "198.20.0.0:27620", "[2001:db8::c613:f]:27620", "[::c613:f]:27620",
+                "180.150.62.57:27620", "198.18.40.2", "fake.198.18.40.2:27620", ""):
+        check("stand-in: CONTROL %r is not" % out, classify(out), False)
+    r = judged("198.18.40.2:27620", *live)
+    check("stand-in: without known_install it FAULTs as before (the CLI has no database)",
+          (r.ok, len(r.faults), "none of this host's server addresses" in r.faults[0] if r.faults else None,
+           note(r)), (True, 1, True, ""))
+    r = known("198.18.40.2:27620")
+    check("stand-in: with known_install, a note and no FAULT",
+          (r.faults, "198.18.0.0/15" in note(r), note(r) in r.notes), ([], True, True))
+    for edge in ("[::ffff:198.18.40.2]", "dtls://198.18.40.2"):
+        check("stand-in: with known_install, %s too" % edge, known(edge + ":27620").faults, [])
+    for out in ("198.20.0.0", "[2001:db8::c613:f]", "203.0.113.9"):
+        r = known(out + ":27620")
+        check("stand-in: CONTROL known_install never excuses %s" % out,
+              (len(r.faults), "none of this host's server addresses" in r.faults[0] if r.faults else None,
+               note(r)), (1, True, ""))
+    r = known("198.18.40.2:27620", svport="27520")
+    check("stand-in: known, but signed for another lobby's port (svport) FAULTs",
+          (len(r.faults), "is on 27520" in r.faults[0] if r.faults else None, note(r)), (1, True, ""))
+    r = known("198.18.40.2:27698")
+    check("stand-in: known, but on a port none of the lobbies' FAULTs",
+          (len(r.faults), "port 27698" in r.faults[0] if r.faults else None, note(r)), (1, True, ""))
+    check("stand-in: CONTROL that port with no port set is a note", known("198.18.40.2:27698", p=None).faults, [])
+    r = judged("198.18.40.2:27620", None)
+    check("stand-in: unset hosts still check nothing (no note stored)", (r.faults, note(r)), ([], ""))
+    check("stand-in: CONTROL a public address of ours stores no note",
+          note(known("180.150.62.57:27620")), "")
+
+    # Our nonce and our port, but no database to tie the key to the run's install: the sweep's read faults
+    # a stand-in exactly as a foreign host.
+    rid = "20261116-000303-0"
+    rec, view = fx.angle_pair(rid)
+    rec = rec.replace("\nbegin\n", "\nnonce d6c6820bca16750c77166d96dcf02787\nbegin\n", 1)
+    _sweep.TOOLS = fx.TOOLS
+    rc = fx.with_rec(surfd, _sweep, rid, rec)
+    try:
+        for server in ("198.18.40.2:27620", "203.0.113.9:27620"):
+            rp, _pub = fx.make_receipt(surfd.EVIDENCE_DIR, rid, server=server, view=view.encode("utf-8"))
+            r = rcptcheck.read(rp)
+            rcptcheck.join_rec(r)
+            agreed = any("nonce agrees with the .rec" in m for m in r.notes)
+            got = _sweep.read_receipt(rp, server_allow=live)
+            check("no database %s: the .rec's nonce agrees (CONTROL: the join acted)" % server, agreed, True)
+            check("no database %s: FAULT" % server, (got[0], got[5]), ("FAULT", 1))
+            check("no database %s: the stored reason names the address" % server, server in got[4], True)
+    finally:
+        rc.GAME = os.path.join(os.path.dirname(fx.TOOLS), "ftesurf")
     check("server: CONTROL that port passes with no port set",
           judged("180.150.62.57:27698", p=None).faults, [])
     r = judged("203.0.113.9:27510", h=None)

@@ -717,6 +717,31 @@ def join_account_key(r, conn):
         r.note("account key not checked: %r" % exc)
 
 
+def standin_install(r, conn, signed_at):
+    """P1923: had this receipt's run's install signed with its key before the receipt was signed?  The
+    run's install is runpins.install (run_identity pins one per runid/map/track at the run's first post,
+    which lands before the receipt); `installs` holds (install, key) pairs, first_at when surfd first saw
+    one, from runs whose connection proved the key on our address.  -> "known", "unknown" (no runpins row
+    counts: the read already waited EVIDENCE_SETTLE) or "unreadable" (a read error: not a measurement)."""
+    runid, mapname, pub = r.head.get("runid", ""), r.head.get("map", ""), r.head.get("pub", "")
+    if r.ok is not True or not runid or not pub:
+        return "unknown"
+    try:
+        have = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('runpins', 'installs')")}
+        if have != {"runpins", "installs"}:
+            return "unknown"
+        pinned = [row[0] for row in conn.execute(
+            "SELECT DISTINCT install FROM runpins WHERE runid = ? AND map = ?", (runid, mapname))]
+        if not pinned:
+            return "unknown"
+        return "known" if conn.execute(
+            "SELECT 1 FROM installs WHERE pub = ? AND first_at < ? AND install IN (%s) LIMIT 1"
+            % ", ".join("?" * len(pinned)), [pub, signed_at] + pinned).fetchone() else "unknown"
+    except sqlite3.Error:
+        return "unreadable"
+
+
 def _join_view_refused(r, path):
     """P1704: the collector refuses a view that is not the one the receipt signed and keeps the first offer as
     <runid>.viewrefused (an honest client cannot send one: rec_sign's pin, the statement's server). The netchan route
@@ -856,11 +881,31 @@ def read_receipt(path, journal_only=False, expected_identity=None, expected_pub=
         # here would fail the whole receipt step every pass.
         allowed = getattr(rcptcheck, "join_server_allowed", None)
         if allowed is not None:
-            allowed(r, *(server_allow or (None, None, None)))
+            known = {}
+            stand_in = getattr(rcptcheck, "stand_in", None)
+            got_server = rcptcheck.signed_get(r, "server")
+            if (server_allow and server_allow[0] and accounts is not None and stand_in is not None
+                    and stand_in(got_server)):
+                # The port rules first: a stand-in failing them faults now, with no database read.
+                _host, port, _shaped = rcptcheck.split_server(got_server)
+                sv = (r.head.get("svport") or "").strip()
+                if (not sv or sv == port) and (not server_allow[1] or int(port) in server_allow[1]):
+                    try:
+                        signed_at = int(os.path.getmtime(path))     # the lobby writes it at the run's end
+                    except OSError:
+                        return None
+                    state = standin_install(r, accounts, signed_at)
+                    if state == "unreadable" and not r.faults:
+                        return None     # a read error is not a measurement: read again, store nothing
+                    if state == "known":
+                        known = {"known_install": True}
+            allowed(r, *(server_allow or (None, None, None)), **known)
         if accounts is not None:
             join_account_key(r, accounts)
     verdict = "VALID" if (r.ok is True and not r.faults) else "FAULT"
-    reason = r.faults[0] if r.faults else ""
+    # P1923: a VALID row's reason is only ever the address join's note (a stand-in tied to a known install
+    # key, a LAN address); admin shows a VALID row with a reason as "address unmeasured".
+    reason = r.faults[0] if r.faults else (getattr(r, "server_note", "") if verdict == "VALID" else "")
     return (verdict, r.head.get("pub", ""), r.head.get("map", ""),
             r.angles, reason[:300], 1 if r.ok is True else 0,
             r.journal, (r.journal_detail or "")[:300],

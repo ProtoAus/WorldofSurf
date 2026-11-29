@@ -150,6 +150,9 @@ class Receipt(object):
         # ABSENT, and the receipt signs a kept journal's digest: it may still be
         # uploading.  sweep.py reads this to hold the row PENDING.
         self.journal_owed = False
+        # P1923: join_server_allowed's word on an address that names no server (LAN, a proxy's
+        # stand-in), neither passed nor faulted; sweep.py stores it as a VALID row's reason.
+        self.server_note = ""
 
     def fault(self, m):
         self.faults.append(m)
@@ -487,6 +490,30 @@ def join_server(r, expect):
 
 SERVER_SCHEMES = ("dtls://", "tls://", "tcp://", "ws://", "wss://", "udp://")
 
+# P1923: fake-IP DNS in proxy tools and VPNs (Clash, Surge, sing-box) answers a hostname with an address
+# from 198.18.0.0/15 (RFC 2544 benchmarking, not globally reachable) and the client's netchan -- which is
+# what rec_sign signs -- talks to that stand-in.  It names whatever hostname was looked up, ours or not.
+PROXY_NETS = (ipaddress.ip_network("198.18.0.0/15"),)
+
+
+def split_server(got):
+    """(host, port, shaped) of a signed server, its transport scheme stripped."""
+    addr = got
+    for scheme in SERVER_SCHEMES:       # NET_AdrToString's prefixes (net_wins.c)
+        if addr.lower().startswith(scheme):
+            addr = addr[len(scheme):]
+            break
+    host, sep, port = addr.rpartition(":")
+    return host, port, bool(sep and host and re.fullmatch(r"[0-9]{1,5}", port))
+
+
+def stand_in(got):
+    """P1923: True when a signed server is host:port with the host in PROXY_NETS.  Pure; the
+    sweep decides whether one is tied to a known install key (join_server_allowed's known_install)."""
+    host, _port, shaped = split_server(got or "")
+    mine = server_host(host) if shaped else ""
+    return not isinstance(mine, str) and any(mine.version == net.version and mine in net for net in PROXY_NETS)
+
 
 def server_host(text):
     """A host as compared by join_server_allowed: an address object when it is
@@ -499,7 +526,7 @@ def server_host(text):
     return getattr(addr, "ipv4_mapped", None) or addr
 
 
-def join_server_allowed(r, hosts, ports=None, lan=None):
+def join_server_allowed(r, hosts, ports=None, lan=None, known_install=False):
     """The signed address against every address this host's lobbies answer on.
 
     Plan item 12, the relayed nonce.  `hosts`: public literal hosts; `ports`:
@@ -508,18 +535,19 @@ def join_server_allowed(r, hosts, ports=None, lan=None):
     the same.  The unsigned `svport` the writing lobby recorded must equal the
     signed port, configured or not.  No hosts is "not configured" for the host:
     a note, never a fault.
+
+    P1923: a stand-in (PROXY_NETS) is an address the client cannot prove --
+    the address is its netchan view (cl_receipt.c), and nothing else in a
+    receipt shows where it was signed.  It is a note (svport and `ports` still
+    apply) only when the caller passes `known_install`: the run's install has
+    signed with this key before (sweep.standin_install).  Otherwise, and always
+    from the CLI, which has no database, it faults like any foreign host.
     """
     got = signed_get(r, "server")
     if got is None:
         r.note("the receipt signs no server address")
         return
-    addr = got
-    for scheme in SERVER_SCHEMES:       # NET_AdrToString's prefixes (net_wins.c)
-        if addr.lower().startswith(scheme):
-            addr = addr[len(scheme):]
-            break
-    host, sep, port = addr.rpartition(":")
-    shaped = bool(sep and host and re.fullmatch(r"[0-9]{1,5}", port))
+    host, port, shaped = split_server(got)
     sv = (r.head.get("svport") or "").strip()
     if shaped and sv and sv != port:
         r.fault("signed for port %s, but the lobby that wrote this receipt is on %s -- "
@@ -532,10 +560,21 @@ def join_server_allowed(r, hosts, ports=None, lan=None):
     if not shaped:
         r.fault("the signed server %r is not host:port" % got[:80])
         return
-    if lan and server_host(host) in {server_host(h) for h in lan}:
-        r.note("signed on %r, a LAN address: a server at that address on another network "
-               "would read the same, so it is neither passed nor faulted" % got[:80])
-    elif server_host(host) not in {server_host(h) for h in hosts}:
+    mine = server_host(host)
+    ours = mine in {server_host(h) for h in hosts}
+    if lan and mine in {server_host(h) for h in lan}:
+        r.server_note = ("signed on %r, a LAN address: a server at that address on another network "
+                         "would read the same, so it is neither passed nor faulted" % got[:80])
+        r.note(r.server_note)
+    elif not ours and known_install and stand_in(got):
+        if ports and int(port) not in ports:
+            r.fault("signed on %r: port %s is none of this host's lobby ports" % (got[:80], port))
+        else:
+            r.server_note = ("signed on %r, a proxy's stand-in (198.18.0.0/15, fake-IP DNS): an address the "
+                             "client cannot prove, from a key this run's install has signed with before, so it "
+                             "is neither passed nor faulted" % got[:80])
+            r.note(r.server_note)
+    elif not ours:
         r.fault("signed on %r, which is none of this host's server addresses -- "
                 "a signature made on another server is not a receipt here" % got[:80])
     elif ports and int(port) not in ports:

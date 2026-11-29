@@ -1,5 +1,18 @@
 # AGENT_NOTES.md
 
+## P1923 a receipt's signed address is the client's (29 Nov 2026)
+
+- `signed server` is the client's netchan address (`cls.netchan.remote_address`, cl_receipt.c rec_sign). Behind
+  fake-IP DNS (proxy tools, proxy-mode VPNs) it is a 198.18.0.0/15 stand-in, not ours. Nothing else in a receipt
+  shows where it was signed: the nonce, svport, svticks and .rec are our lobby's (no server signature).
+- So a stand-in is an address the client cannot prove. The sweep (`standin_install`; rcptcheck has no database)
+  notes it only when it is tied to a known install key: the port rules pass, runpins names the run's install and
+  `installs` paired that install with the receipt's key before the receipt (`first_at` < its mtime). No pin
+  (pins land before the receipt; reads wait EVIDENCE_SETTLE) and anything else FAULTs as before; a DB read error
+  is read again. Fixtures: `test_sweep.case_receipt_proxy_address` seeds both tables.
+- Admin shows any VALID receipt with a stored reason (only the address join writes one) as amber "address
+  unmeasured" (`rcptLook` in admin_run.html / admin_top10.html).
+
 ## P1922 .view run clock follows the recording's resets (29 Nov 2026)
 
 - `reccheck.view_run_clock`, walked from the .view's end, needs the recording's reset history

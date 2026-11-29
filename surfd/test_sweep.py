@@ -380,6 +380,8 @@ def case_receipt_server_allowlist():
           (got[3][0], "port 27698" in got[3][1]), ("FAULT", True))
     check("allowlist: faults counted", bad, 2)
     check("allowlist: a server FAULT keeps sig 1 (nothing demoted)", (got[2][2], got[3][2]), (1, 1))
+    check("allowlist: the LAN row stores its note as the reason; the public row none (P1923)",
+          ("a LAN address" in got[1][1], got[0][1]), (True, ""))
 
     bad, got, _err = server_arm(servers, "hosts only", SURFD_RCPT_HOSTS="180.150.62.57,192.168.1.102")
     check("hosts only: CONTROL the wrong port passes with no port set, third host still FAULT",
@@ -418,6 +420,93 @@ def case_receipt_server_allowlist():
           (got[0][0], "hashes to" in got[0][1], "203.0.113.9" in got[0][1]), ("FAULT", True, False))
     check("ordering: CONTROL the address alone is the reason when nothing else faults",
           (got[1][0], "203.0.113.9:27510" in got[1][1]), ("FAULT", True))
+
+
+def case_receipt_proxy_address():
+    """P1923: a client behind fake-IP DNS signs the 198.18.0.0/15 stand-in its netchan talks to.  Every
+    receipt here has our .rec with its nonce and the signed .view.  A stand-in is a stored note on a VALID
+    row only when runpins names the run's install and `installs` paired that install with this key before
+    the receipt was signed; no pin, no pair, a later pair or another install's FAULT as before."""
+    surfd, sweep, runs = fresh()
+    sweep.TOOLS = TOOLS
+    conn = surfd.connect()
+    now = int(time.time())
+    old = now - 2 * surfd.EVIDENCE_SETTLE                 # settled
+    S = "76561198000000009"
+    # (signed server, svport, runpins install or None, installs install or None, pair first_at, tamper)
+    arms = [("198.18.40.2:27620", None, "inst-a", "inst-a", 1, False),      # 0 known install key
+            ("198.18.40.2:27620", None, "inst-b", None, 1, False),          # 1 no installs row
+            ("198.18.40.2:27620", None, "inst-c", "inst-other", 1, False),  # 2 another install's
+            ("198.18.40.2:27620", None, None, None, 1, False),              # 3 no pin
+            ("198.18.40.2:27620", None, "inst-h", "inst-h", now, False),    # 4 pair first seen after
+            ("203.0.113.9:27620", None, "inst-d", "inst-d", 1, False),      # 5 a foreign public host
+            ("180.150.62.57:27620", None, None, None, 1, False),            # 6 ours
+            ("198.18.40.2:27620", "27620", "inst-e", "inst-e", 1, False),   # 7 svport set, equal
+            ("198.18.40.2:27620", "27520", "inst-f", "inst-f", 1, False),   # 8 svport another lobby's
+            ("198.18.4.2:27510", None, "inst-g", "inst-g", 1, True),        # 9 not the signed .view
+            ("198.18.40.2:27698", None, "inst-i", "inst-i", 1, False)]      # 10 no lobby's port
+    rid = lambda i: "20261129-0001%02d-0" % i
+    for i, (server, svport, pin, inst, first, tamper) in enumerate(arms):
+        rec, view = angle_pair(rid(i))
+        rec = rec.replace("\nbegin\n", "\nnonce d6c6820bca16750c77166d96dcf02787\nbegin\n", 1)
+        rc = with_rec(surfd, sweep, rid(i), rec)
+        rp, pub = make_receipt(surfd.EVIDENCE_DIR, rid(i), server=server, age=old, svport=svport,
+                               view=view.encode("utf-8"))
+        if tamper:
+            with open(rp[:-5] + ".view", "wb") as fh:
+                fh.write(view.replace("\n", "\n\n", 1).encode("utf-8"))
+            os.utime(rp[:-5] + ".view", (old, old))
+        if pin:
+            conn.execute("INSERT INTO runpins (runid, map, track, install, player, why, at, pub)"
+                         " VALUES (?, 'bhop_eazy', 0, ?, ?, 'unproven', 1, '')", (rid(i), pin, pin))
+        if inst:
+            conn.execute("INSERT OR IGNORE INTO installs (steamid, install, pub, first_at, last_at)"
+                         " VALUES (?, ?, ?, ?, ?)", (S, inst, pub, first, first))
+    conn.commit()
+    try:
+        with rcpt_settings(SURFD_RCPT_HOSTS="180.150.62.57", SURFD_RCPT_LAN="192.168.1.102",
+                           SURFD_RCPT_PORTS=LOBBY_PORTS):
+            n, bad = sweep.receipt_step(conn)
+        rows = {r[0]: tuple(r[1:]) for r in
+                conn.execute("SELECT runid, verdict, reason, sig, angles FROM receipts")}
+        got = [rows.get(rid(i), (None, "", None, None)) for i in range(len(arms))]
+        check("stand-in: all eleven read and stored, eight FAULTs", (n, bad), (11, 8))
+        check("stand-in: CONTROL the .rec and .view joined on the honest rows (angles measured)",
+              [got[i][3] for i in (0, 1, 2, 3, 4, 5, 6, 7)], ["BLIND"] * 8)
+        check("stand-in: the run's install had signed with this key: VALID, the note as the reason",
+              (got[0][0], "198.18.40.2:27620" in got[0][1], "stand-in" in got[0][1], got[0][2]),
+              ("VALID", True, True, 1))
+        main_words = "none of this host's server addresses"
+        for i, label in ((1, "no installs row"), (2, "an installs row for ANOTHER install"),
+                         (3, "a run with no pin"), (4, "a pair first seen after the receipt")):
+            check("stand-in: %s FAULTs as before" % label, (got[i][0], main_words in got[i][1]), ("FAULT", True))
+        check("stand-in: CONTROL a foreign public host FAULTs even with a known install key",
+              (got[5][0], "203.0.113.9:27620" in got[5][1]), ("FAULT", True))
+        check("stand-in: CONTROL our public address is VALID with no reason", got[6][:2], ("VALID", ""))
+        check("stand-in: svport set and equal to the signed port: VALID with the note",
+              (got[7][0], "stand-in" in got[7][1]), ("VALID", True))
+        check("stand-in: svport another lobby's FAULTs",
+              (got[8][0], "lobby that wrote this receipt is on 27520" in got[8][1]), ("FAULT", True))
+        check("stand-in: a mismatched .view stores the digest fault, not the note",
+              (got[9][0], "hashes to" in got[9][1], "198.18.4.2" in got[9][1]), ("FAULT", True, False))
+        check("stand-in: a port none of the lobbies' FAULTs", (got[10][0], main_words in got[10][1]),
+              ("FAULT", True))
+        # A read error is not a measurement: read again, store nothing -- but the port rules come first.
+        broken = sqlite3.connect(":memory:")
+        broken.close()
+        import rcptcheck as _rc
+        allow = (frozenset(["180.150.62.57"]), frozenset(int(p) for p in LOBBY_PORTS.split(",")), None)
+        path = lambda i: os.path.join(surfd.EVIDENCE_DIR, "bhop_eazy", rid(i) + ".rcpt")
+        check("stand-in: an unreadable database reads as unreadable",
+              getattr(sweep, "standin_install", lambda *a: None)(_rc.read(path(0)), broken, now), "unreadable")
+        check("stand-in: ... and the full read stores nothing (None)",
+              sweep.read_receipt(path(0), server_allow=allow, accounts=broken), None)
+        for i, label in ((8, "svport another lobby's"), (10, "no lobby's port")):
+            got_i = sweep.read_receipt(path(i), server_allow=allow, accounts=broken)
+            check("stand-in: %s FAULTs before any database read" % label,
+                  got_i[0] if got_i else None, "FAULT")
+    finally:
+        rc.GAME = os.path.join(os.path.dirname(TOOLS), "ftesurf")
 
 
 def case_receipt_account_key():
@@ -2257,7 +2346,7 @@ def main():
                  case_receipt_valid_and_once, case_receipt_fault, case_receipt_view_refused_is_a_fault,
                  case_receipt_settle,
                  case_receipt_key_binding, case_receipt_unbound_is_not_a_fault,
-                 case_receipt_server_allowlist, case_receipt_account_key,
+                 case_receipt_server_allowlist, case_receipt_proxy_address, case_receipt_account_key,
                  case_receipt_reread,
                  case_receipt_angles_reach_the_database,
                  case_receipt_journal_reaches_the_database,

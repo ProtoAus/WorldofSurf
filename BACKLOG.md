@@ -1219,6 +1219,14 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   and the row stores VALID, indistinguishable from checked-and-passed, and is not read again without a re-read.
 - test_sweep leaks an empty %TEMP%\elsewhere-* directory per run (test_sweep.py ~2008).
 
+## Receipt stand-in addresses after P1923 (29 Nov)
+
+- Account proofs signed for a stand-in address are refused (`accounts.ours`), so a fake-IP client's runs post
+  under its install, not its account. Not loosened: the proof's address is one the client cannot prove.
+  Falsifier: a /api/account connect proof signed for 198.18.x.y:<node port> answers "server".
+- Not recognised as stand-ins: NAT64 (64:ff9b::/96), IPv6 or custom fake-IP ranges; an honest public relay
+  (accelerator, tunnel) still FAULTs. None among the live receipts on 29 Nov.
+
 ## Angle cross-check after P1599 -- what is left (17 Nov, ftesurf-a8)
 
 - (18 Nov) Stored rows re-read with P1599's reader (P1580 activation, backend-pending): 151 angle FAULT -> BLIND.

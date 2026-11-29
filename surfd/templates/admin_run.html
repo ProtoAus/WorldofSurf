@@ -305,6 +305,12 @@ function renderExplain(cur) {
   box.append(head, el("p", "", cur.why.text),
              el("div", "raw", "Checker said: " + (cur.reason || "-")));
 }
+// P1923: a VALID receipt's stored reason is only ever the address join's note (sweep.read_receipt): signed and
+// joined, but the address is one the client cannot prove -- amber, not green.
+function rcptLook(verdict, reason) {
+  if (verdict === "VALID" && reason) return {word: "address unmeasured", cls: "warn"};
+  return {word: verdict, cls: {VALID: "up", FAULT: "down"}[verdict]};
+}
 function renderRun(j) {
   const r = j.run;
   document.getElementById("title").textContent = "#" + r.id;
@@ -398,7 +404,6 @@ function renderRun(j) {
   }
   renderVerdictSummary(j.verdicts, j.verdict_history, j.verdict_explanation);
 
-  const RCPT_CLS = {VALID: "up", FAULT: "down"};
   const ANG_CLS = {OK: "up", BLIND: "warn", FAULT: "down"};
   // BLIND: no fault, but frames the identity could not attribute (teleports
   // among them) or nothing it could judge.  PENDING: a signed journal not yet here.
@@ -414,7 +419,8 @@ function renderRun(j) {
       put("covers", pill("another finish (" + c.other_finish + " ticks)", "warn",
                          "a save-load after a finish keeps the run id; this run has no receipt of its own and " +
                          "everything below describes the other finish"));
-    put("signature", pill(c.verdict, RCPT_CLS[c.verdict]));
+    const look = rcptLook(c.verdict, c.reason);
+    put("signature", pill(look.word, look.cls));
     put("reread binding", el("span", "muted", c.identity_bound
       ? "bound to captured receipt metadata"
       : "unknown (legacy observation; automatic rereads deferred)"));
@@ -489,7 +495,7 @@ function renderRun(j) {
     const associations = renderReceiptAssociations(c, put);
     const {shared, manykeys} = associations;
     summarise("rcptsum", c.verdict !== "VALID" || c.angles === "FAULT" || shared,
-              pill(c.verdict, RCPT_CLS[c.verdict]),
+              pill(look.word, look.cls),
               c.angles ? pill("angles " + c.angles, ANG_CLS[c.angles])
                        : el("span", "muted", "angles unchecked"),
               shared ? pill(associations.playerCount + " players on this key", "warn") : null,

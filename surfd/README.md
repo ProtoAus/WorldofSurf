@@ -793,7 +793,14 @@ can set `receipts.verdict` FAULT with its `reason`, which only admin reads
   note, never passed or faulted, since another network's server at that
   address signs the same string. Hosts unset or empty: the host is not
   checked. An entry that does not parse turns the setting check off and prints
-  why to stderr.
+  why to stderr. P1923: a host in 198.18.0.0/15 (fake-IP DNS in proxy tools
+  hands that range out for a hostname, and the client signs the stand-in its
+  netchan talks to) is a note only when it passes the port rules, `runpins`
+  names the run's install, and `installs` paired that install with the
+  receipt's key before the receipt was signed (`first_at`); otherwise it
+  faults like any foreign host. A database read error reads it again. Either note
+  is stored as the VALID row's `reason`, which admin shows as amber "address
+  unmeasured". `rcptcheck.py` alone has no database and faults stand-ins.
 * **The key against the account** (ROADMAP 14.3 b): a run credited to an
   account (`replays.player` in `accounts`, else a non-imported `runs` row with
   the runid) whose receipt key is in none of that account's `keylinks`,

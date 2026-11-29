@@ -56,7 +56,6 @@
 const FLAG = {{ flag | tojson }};
 const VERDICT_CLS = {PASS: "up", HOLD: "warn", REFUSE: "down"};
 const DECISION_CLS = {approve: "up", reject: "down"};
-const RCPT_CLS = {VALID: "up", FAULT: "down"};
 const CHECK_CLS = {OK: "up", BLIND: "info", PENDING: "info", ABSENT: "warn", FAULT: "down"};
 let days = {{ days | tojson }}, offset = 0, seq = 0;
 
@@ -65,6 +64,12 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text != null) e.textContent = String(text);
   return e;
+}
+// P1923: a VALID receipt's stored reason is only ever the address join's note (sweep.read_receipt): signed and
+// joined, but the address is one the client cannot prove -- amber, not green.
+function rcptLook(verdict, reason) {
+  if (verdict === "VALID" && reason) return {word: "address unmeasured", cls: "warn"};
+  return {word: verdict, cls: {VALID: "up", FAULT: "down"}[verdict]};
 }
 function pill(word, cls, title) {
   const e = word ? el("span", "pill " + (cls || ""), word) : el("span", "muted", "-");
@@ -94,7 +99,8 @@ function row(r) {
   const tr = el("tr", r.rid ? "link" : "");
   if (r.rid) tr.dataset.rid = r.rid;
   // the receipt: VALID/FAULT, and "unsigned" when the client did not sign (no evidence for the run's inputs)
-  const rcpt = r.rverdict ? pill(r.rverdict + (r.sig ? "" : " unsigned"), r.sig ? RCPT_CLS[r.rverdict] : "warn",
+  const look = rcptLook(r.rverdict, r.rreason);
+  const rcpt = r.rverdict ? pill(look.word + (r.sig ? "" : " unsigned"), r.sig ? look.cls : "warn",
                                  r.rreason || "")
     : r.rother != null ? pill("other finish", "warn", "this run id's receipt is for a finish at " + r.rother +
                               " ticks (a save-load after a finish keeps the run id); this one has none of its own")
