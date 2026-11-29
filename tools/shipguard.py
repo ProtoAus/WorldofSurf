@@ -266,6 +266,9 @@ DENY_PREFIX = {
                             "refreshed before local play; it beats the shipped library "
                             "(P815), an own edit beats it, and failed refreshes retain "
                             "existing zones.",
+    "maps/mapupd/": "P1909: per-map edit files mapupd commits on the lobby server at runtime "
+                    "(game/momentum/maps/mapupd/<map>.txt, tools/mapupd.md); SV_MapEditOpen "
+                    "reads them. Never shipped.",
     "maps/settings/local/": "Player-authored editor overrides and transaction "
                             "siblings; QC writes into data/maps/settings/local, "
                             "native hosted games only. Not shipped rulesets.",
