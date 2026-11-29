@@ -21,6 +21,10 @@
 
 ## next
 
+### P1918 No sun through walls; the sun stays behind hills
+- Sunlight no longer leaks through as a thin bright line where a wall meets the ground or a slope.
+- The sun and its glow are hidden by hills, trees and buildings in front of them, instead of shining through their edges.
+
 ### P1917 Props catch their lamps' light
 - On maps with cascade sun shadows (bhop_canals), props under lamps now light up on the side facing the lamp, with lit lids, edges and rims, instead of looking flat and evenly lit.
 
