@@ -21,6 +21,9 @@
 
 ## next
 
+### P1911 Higher frame rate on every map
+- The renderer no longer walks every piece of the map's geometry twice for each view, re-finds the map areas of entities that have not moved, or looks settings up by name each time the game asks: bhop_canals runs about 2-9% faster depending on the spot, with an identical picture.
+
 ### P1910 Sprite culling costs less
 - The new sprite culling no longer spends part of its saving re-checking large sprites and light shafts against the map's visibility data.
 
