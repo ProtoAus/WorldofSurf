@@ -19,6 +19,19 @@ import reccheck
 import test_rcptcheck as snapshots
 
 
+def anchored_pair(runid, ver):
+    """P1872: angles read OK only on a journal anchor that held, so a v9 pair comes with the input journal that
+    describes it (a numbered, turning recording, its view and journal); an older recording stays a plain pair."""
+    if ver != 9:
+        recording, view = fixtures.angle_pair(runid, ver=ver)
+        return recording, view, None
+    import test_reccheck as fx
+    lines = [('runid ' + runid) if l.startswith('runid ') else l
+             for l in fx.build(packets=400, sweep=600, cmdseq=1000, ver=ver)]
+    view = fx.view_for(lines)
+    return '\n'.join(lines) + '\n', '\n'.join(view) + '\n', fx.journal_for(lines, view).encode('utf-8')
+
+
 class FinishTicks(unittest.TestCase):
     def setUp(self):
         self.m, self.sw, _runs = fixtures.fresh()
@@ -30,7 +43,7 @@ class FinishTicks(unittest.TestCase):
 
     def signed(self, ticks=None, server_ticks=None, rec=True, ver=9):
         runid = '20261008-000300-0'
-        recording, view = fixtures.angle_pair(runid, ver=ver)
+        recording, view, hid = anchored_pair(runid, ver)
         recording = recording.replace('\nbegin\n', '\nnonce d6c6820bca16750c77166d96dcf02787\nbegin\n', 1)
         # The existing grammar fixture chooses nontrivial per-move durations.
         report = reccheck.check_rec('fixture.rec', data=recording.encode())
@@ -40,7 +53,7 @@ class FinishTicks(unittest.TestCase):
             ticks = actual
         if server_ticks is None:
             server_ticks = ticks
-        path, _pub = fixtures.make_receipt(self.m.EVIDENCE_DIR, runid, view=view.encode(), age=1)
+        path, _pub = fixtures.make_receipt(self.m.EVIDENCE_DIR, runid, view=view.encode(), age=1, hid=hid)
         with open(path, encoding='utf-8') as fh:
             lines = fh.read().splitlines()
         lines = [('signed ticks %s' % ticks) if line.startswith('signed ticks ') else
