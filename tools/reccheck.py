@@ -5201,10 +5201,11 @@ def view_run_clock(r, frames, rec):
         i -= 1
     if bad:
         i, a, b = bad[-1]
-        r.fault("run clock goes backwards at frame %d: %g after %g -- the one column that must not; %s"
-                % (i, b, a, "a sidecar alone has no recording to explain it" if rec is None else
-                   "the recording declares no restore or run start that explains it%s"
-                   % (" (%d such steps)" % len(bad) if len(bad) > 1 else "")))
+        why = ("a sidecar alone has no recording to explain it" if rec is None else
+               "the recording's own faults leave no reset history to explain it" if not hist else
+               "the recording declares no restore or run start that explains it")
+        r.fault("run clock goes backwards at frame %d: %g after %g -- the one column that must not; %s%s"
+                % (i, b, a, why, " (%d such steps)" % len(bad) if len(bad) > 1 else ""))
         return frames
     return [f for f, d in zip(frames, drop) if not d] if any(drop) else frames
 

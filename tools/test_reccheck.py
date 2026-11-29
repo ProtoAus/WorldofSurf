@@ -4344,11 +4344,29 @@ def case_view_clock_restart():
     bad = head(base[:], "flags", 1)
     bad.append(next(l for l in bad if l.startswith("end ")))
     f, _ = run(bad, view=restart_view(base))
-    check(any("run clock goes backwards" in x for x in f),
-          "a recording with its own fault grants no restart (the reset-history guard)")
+    check(any("run clock goes backwards" in x and "own faults leave no reset history" in x for x in f),
+          "a recording with its own fault grants no restart (the reset-history guard), and says so")
     f, _ = run(restart_view(base), name="t.view")
     check(any("a sidecar alone has no recording to explain it" in x for x in f),
           "a standalone sidecar has no recording to explain it, and says so")
+
+
+def lag_restart(base, lag):
+    """P1922: a numbered run restarted through the start box on a client `lag` ticks behind: frames keep the old
+    clock until the restart's snapshot arrives, then show the move's tick - lag, and drawing goes on to the finish."""
+    early = frame_rows(range(300), yaw=37.0)
+    out, old = [], 300
+    for line in view_for(base)[4:]:
+        t = line.split()
+        tk = int(t[2])
+        t[2] = str(old if tk < lag else tk - lag)
+        old += tk < lag
+        out.append(" ".join(t))
+    last = out[-1].split()
+    for k in range(1, lag + 1):
+        out.append("%.4f %d %d %s %s 0" % (float(last[0]) + k * TICK, int(last[1]) + k, int(last[2]) + k,
+                                           last[3], last[4]))
+    return ["FTESURF-VIEW 2", "map bhop_eazy", "hid 1", "begin"] + early + out
 
 
 def case_view_clock_restart_commands():
@@ -4369,6 +4387,13 @@ def case_view_clock_restart_commands():
     f, n = run(base, view=lag)
     check(not f and any("earlier attempt" in x for x in n),
           "old-clock frames on commands 1000-1005 (one round trip) are still the earlier attempt")
+    still = build(packets=600, cmdseq=1000)
+    f, n = run(still, view=lag_restart(still, 45))
+    check(not f and any("earlier attempt" in x for x in n),
+          "a client 45 ticks behind: old-clock frames on the first 45 ticks' commands are still the earlier attempt")
+    f, _ = run(still, view=lag_restart(still, 60))
+    check(any("run clock goes backwards" in x for x in f),
+          "60 ticks behind: the dropped frames reach commands past tick 57 (VIEW_OPEN_TICK + ANG_LAG_FREE): a fault")
     probe = honest[:]
     i = next(k for k, l in enumerate(probe) if len(l.split()) == 6 and int(l.split()[2]) >= 300)
     t = probe[i].split()
