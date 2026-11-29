@@ -405,7 +405,7 @@ def sync(conn, key, http, go, limit, out=print):
                                  (p["name"], avatar, sid))
     # The rows follow the account.  Only a name a game can show: one that
     # cleans to nothing would relabel a player's history "player".
-    not_imported = "tier NOT IN (%s)" % ", ".join("'%s'" % t for t in S.TIERS_IMPORTED)
+    not_imported = "tier NOT IN (%s)" % ", ".join("'%s'" % t for t in S.TIERS_FOREIGN)
     where = " WHERE player = ? AND " + not_imported + " AND name <> ?"
     for sid, raw in conn.execute("SELECT steamid, name FROM accounts WHERE name <> ''").fetchall():
         if not accounts.account_named(raw):

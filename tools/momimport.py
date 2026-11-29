@@ -394,6 +394,9 @@ def main():
         except Exception as e:
             bad.append((p, str(e)))
             continue
+        if w.gamemode == 3:
+            bad.append((p, 'BHOP-HL1 must be imported through the hash-keyed momgrab importer'))
+            continue
         oracle = None
         if len(w.src_sha1) >= SHA_FLOOR:
             i = bisect.bisect_left(keys, w.src_sha1)

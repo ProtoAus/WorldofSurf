@@ -161,8 +161,8 @@ def refresh_queue(boards_dir, qpath, top, limit):
     keeps a player's superseded times, so only each player's fastest row counts
     -- an old personal best's demo is not their row's run."""
     q = _load(qpath)
-    if not isinstance(q, dict) or q.get("top") != top or q.get("v") != 2:
-        q = {"v": 2, "top": top, "seen": {}, "boards": {}}
+    if not isinstance(q, dict) or q.get("top") != top or q.get("v") != 3:
+        q = {"v": 3, "top": top, "seen": {}, "boards": {}}
     try:
         names = sorted(f for f in os.listdir(boards_dir) if f.endswith(".json"))
     except OSError:
@@ -190,7 +190,8 @@ def refresh_queue(boards_dir, qpath, top, limit):
                                              int(doc.get("trackNum")))
         except (TypeError, ValueError):
             mp = None
-        if not mp:
+        gm = doc.get("gamemode")
+        if not mp or (gm is not None and (type(gm) is not int or not S.momentum_tier(gm))):
             q["boards"].pop(f, None)
             continue
         best = {}
@@ -203,6 +204,8 @@ def refresh_queue(boards_dir, qpath, top, limit):
                     best[sid] = [h, sid, ms]
         rows = sorted(best.values(), key=lambda x: (x[2], x[1]))[:top]
         q["boards"][f] = {"map": mp, "track": track, "leg": leg, "rows": rows}
+        if gm is not None:
+            q["boards"][f]["gamemode"] = gm
     gone = set(q["boards"]) - set(names)
     for f in gone:
         q["boards"].pop(f, None)
@@ -220,16 +223,24 @@ def held_runs():
     conn = S.connect()
     try:
         out = {}
-        for mp, tr, lg, pl, ms in conn.execute(
-                "SELECT map, track, leg, player, millis FROM replays WHERE kind='momentum'"):
-            out.setdefault((mp, tr, lg, pl), []).append(ms)
+        for mp, tr, lg, pl, ms, tier, leaf in conn.execute(
+                "SELECT map, track, leg, player, millis, tier, leaf FROM replays WHERE kind='momentum'"):
+            if tier == S.TIER_MOMENTUM_HL1:
+                h = S._MOMHL1_LEAF_OK.fullmatch(leaf)
+                if h:
+                    out[(mp, tr, lg, pl, h[1])] = [ms]
+            else:
+                out.setdefault((mp, tr, lg, pl), []).append(ms)
         return out
     finally:
         conn.close()
 
 
-def is_held(held, b, sid, ms):
-    return any(abs(x - ms) <= LINK_MS for x in held.get((b["map"], b["track"], b["leg"], sid), ()))
+def is_held(held, b, sid, ms, h=None):
+    k = (b["map"], b["track"], b["leg"], sid)
+    if b.get("gamemode") == 3:
+        k += (h,)
+    return any(abs(x - ms) <= LINK_MS for x in held.get(k, ()))
 
 
 def waiting(later, h, now, zstd):
@@ -249,7 +260,7 @@ def pick(q, done, later, held, prio, n, now, zstd):
         for place, (h, sid, ms) in enumerate(b["rows"], 1):
             if h in done or waiting(later, h, now, zstd) or ms > MAX_SECONDS * 1000:
                 continue
-            if is_held(held, b, sid, ms):
+            if is_held(held, b, sid, ms, h):
                 continue
             out.append((0 if b["map"] in prio else 1, place, f, h, sid, ms, b))
     out.sort(key=lambda c: c[:4])
@@ -449,6 +460,13 @@ def convert_demo(path, board, ms, maps_dir, bsp_cache, out_root):
             return "otherplayer", None
     if (head["map"] or "").lower() != board["map"]:
         return "othermap", None
+    gm = head["game_mode"]
+    if (board.get("gamemode") is not None and gm != board["gamemode"]
+            or (gm == 3) != (board.get("gamemode") == 3)):
+        return "othermode", None
+    sha = os.path.basename(path)[:-4]
+    if gm == 3 and not HASH_RE.fullmatch(sha):
+        return "unreadable", None
     track, leg = momimport.track_leg(head["track_type"], head["track_number"])
     if (track, leg) != (board["track"], board["leg"]):
         return "othertrack", None
@@ -463,9 +481,19 @@ def convert_demo(path, board, ms, maps_dir, bsp_cache, out_root):
     want = (head["map_sha1"] or "").upper()
     have = bsp_sha1(board["map"], maps_dir, bsp_cache)
     build = "nomap" if have is None else ("ok" if have == want else "other")
-    if build == "other":
+    if build == "other" or (gm == 3 and build != "ok"):
         return "otherbuild", None
-    sha = os.path.basename(path)[:-4]
+    if gm == 3:
+        # Reused raw downloads must still match the exact PB's content key.
+        digest, n = hashlib.sha1(), 0
+        with open(path, 'rb') as source:
+            for block in iter(lambda: source.read(1 << 16), b''):
+                n += len(block)
+                if n > MAX_BYTES:
+                    return 'toobig', None
+                digest.update(block)
+        if digest.hexdigest() != sha:
+            return 'badhash', None
     row = {"map": head["map"], "track": track, "leg": leg, "ticks": ticks}
     try:
         text, _info = momreimport.convert(row, path, None,
@@ -476,9 +504,14 @@ def convert_demo(path, board, ms, maps_dir, bsp_cache, out_root):
         return ("zstd" if "zstandard" in str(e) else "refused"), None
     except Exception:
         return "refused", None
-    leaf = "%07d_%s_run.rec" % (ticks, momimport.who(head["player"], head["steam_id"]))
+    leaf = ('momhl1-%s.rec' % sha if gm == 3 else
+            "%07d_%s_run.rec" % (ticks, momimport.who(head["player"], head["steam_id"])))
     dst = os.path.join(out_root, head["map"], momimport.leg_dir(track, leg), leaf)
     if os.path.exists(dst):
+        if gm == 3:
+            existing, _ = momindex.read_one(dst)
+            if not existing or existing['player'] != str(head['steam_id']) or existing['ticks'] != ticks:
+                return "refused", None
         return "have", dst
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with io.open(dst + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
@@ -507,21 +540,22 @@ def file_rec(conn, dst):
         rid = conn.execute("SELECT id FROM replays WHERE map=? AND track=? AND leg=?"
                            " AND leaf=?", (map_dir.lower(), track, leg, leaf)).fetchone()[0]
         linked = link_exact(conn, rid, map_dir.lower(), track, leg, info["player"],
-                            info["millis"])
+                            info["millis"], info["tier"], leaf)
     return added, linked
 
 
-def link_exact(conn, rid, mp, track, leg, player, ms):
+def link_exact(conn, rid, mp, track, leg, player, ms, tier=S.TIER_MOMENTUM, leaf=""):
     """Point the row at this recording when the row's time is the recording's
     and its current link is not -- a player who improved holds the old run's
     link until now.  A matching link is never replaced."""
     return conn.execute(
         "UPDATE runs SET replay_id=? WHERE map=? AND track=? AND leg=? AND tier=?"
         " AND style=? AND player=? AND abs(millis - ?) <= ?"
+        " AND (tier <> 'momentum_hl1' OR ? = ('momhl1-' || momdemo || '.rec'))"
         " AND (replay_id = 0 OR NOT EXISTS (SELECT 1 FROM replays p"
-        "      WHERE p.id = runs.replay_id AND abs(p.millis - runs.millis) <= ?))",
-        (rid, mp, track, leg, S.TIER_MOMENTUM, S.STYLE_CLEAN, player, ms, LINK_MS,
-         LINK_MS)).rowcount
+        "      WHERE p.id = runs.replay_id AND p.tier = runs.tier AND abs(p.millis - runs.millis) <= ?"
+        "      AND (runs.tier <> 'momentum_hl1' OR p.leaf = ('momhl1-' || runs.momdemo || '.rec'))))",
+        (rid, mp, track, leg, tier, S.STYLE_CLEAN, player, ms, LINK_MS, leaf, LINK_MS)).rowcount
 
 
 # --------------------------------------------------------------------------
@@ -536,15 +570,16 @@ def request_picks(done, later, now, zstd):
             if done.get(h) not in (None, "ok", "have"):
                 momrequest.set_state(conn, h, "failed", done[h], now)
                 continue
-            linked = conn.execute("SELECT replay_id FROM runs WHERE map=? AND track=?"
-                                  " AND leg=? AND tier='momentum' AND style='clean'"
-                                  " AND player=? AND millis=? AND momdemo=?",
-                                  (r["map"], r["track"], r["leg"], r["player"],
-                                   r["millis"], h)).fetchone()
-            if linked is None:
+            rows = conn.execute("SELECT replay_id, tier FROM runs WHERE map=? AND track=?"
+                                " AND leg=? AND tier IN ('momentum','momentum_hl1') AND style='clean'"
+                                " AND player=? AND millis=? AND momdemo=?",
+                                (r["map"], r["track"], r["leg"], r["player"],
+                                 r["millis"], h)).fetchall()
+            if len(rows) != 1:
                 momrequest.set_state(conn, h, "failed", "record changed", now)
                 continue
-            if linked[0] > 0:
+            rid, tier = rows[0]
+            if rid > 0:
                 momrequest.finish(conn, h, now)
                 continue
             if waiting(later, h, now, zstd):
@@ -554,6 +589,8 @@ def request_picks(done, later, now, zstd):
                 momrequest.set_state(conn, h, "failed", "toolong", now)
                 continue
             b = {k: r[k] for k in ("map", "track", "leg", "player")}
+            if tier == S.TIER_MOMENTUM_HL1:
+                b['gamemode'] = 3
             todo.append((0, 0, "request", h, r["player"], r["millis"], b))
         return todo
     finally:

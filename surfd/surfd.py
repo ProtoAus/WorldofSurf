@@ -522,6 +522,12 @@ TIERS = (TIER_RANKED, TIER_COMMUNITY)
 # this one except a local importer with filesystem access; the network path
 # cannot name it. Reading is a different question, which is what TIERS_READ is.
 TIER_MOMENTUM = "momentum"
+TIER_MOMENTUM_HL1 = "momentum_hl1"
+
+
+def momentum_tier(gamemode):
+    """Momentum modes stored by WOS; never a native submission tier."""
+    return {1: TIER_MOMENTUM, 2: TIER_MOMENTUM, 3: TIER_MOMENTUM_HL1}.get(gamemode)
 
 # Counter-Strike: Source, from the ksf.surf timer network (surfd/ksfimport.py).
 # TIMES ONLY: KSF publishes no replay this project can fetch -- no demo URL, no
@@ -535,7 +541,8 @@ TIER_KSF = "ksf"
 # Every tier that came from somewhere other than this game.  One tuple so a
 # reader, a query or a future third source is added in one place rather than in
 # each of the four predicates that need to know.
-TIERS_IMPORTED = (TIER_MOMENTUM, TIER_KSF)
+TIERS_IMPORTED = (TIER_MOMENTUM, TIER_KSF)  # legacy imported/combined board membership
+TIERS_FOREIGN = TIERS_IMPORTED + (TIER_MOMENTUM_HL1,)
 
 # READ-ONLY PSEUDO-TIERS: they name a QUERY, not a class of run.  No row is ever
 # stored under either, which is why both are absent from TIERS and from the runs
@@ -552,7 +559,7 @@ TIERS_IMPORTED = (TIER_MOMENTUM, TIER_KSF)
 # answers exactly what it answered before, which test_momindex.py pins.
 TIER_IMPORTED = "imported"
 TIER_COMBINED = "combined"
-TIERS_READ = TIERS + TIERS_IMPORTED + (TIER_IMPORTED, TIER_COMBINED)
+TIERS_READ = TIERS + TIERS_IMPORTED + (TIER_IMPORTED, TIER_COMBINED, TIER_MOMENTUM_HL1)
 
 # What each pseudo-tier expands to.  Kept beside the names so the expansion and
 # the name cannot drift; board_rows is the only reader.
@@ -2106,11 +2113,12 @@ def migrate():
             if inventory.ensure_badge_schema(conn):
                 tournaments.backfill_beta_badges(conn)
         if RANKED_LINKED:
+            # ranked_now only moves ranked tiers. Keep the schema-26 runs_live predicate.
             moved = accounts.ranked_now(conn, TIERS_IMPORTED)
             if moved != (0, 0):
                 log.info("ranked means linked: moved %d board row(s) and %d recording(s)"
                          " that were not an account's to the community tier", *moved)
-        moved = accounts.bans_now(conn, TIERS_IMPORTED)
+        moved = accounts.bans_now(conn, TIERS_FOREIGN)
         if moved != (0, 0):
             log.warning("a banned account had %d board row(s) and %d recording(s) on a"
                         " tier readers name; set aside", *moved)
@@ -2327,6 +2335,8 @@ _LEAF_OK = re.compile(
 # An evidence file's leaf: its runid (sv_timer.qc SV_RecOpen) + ".rec".
 # P1569: a shared save's copy (P1567) swaps the 'p' for the receiver's slot letter (SV_GiftRunId).
 _EVLEAF_OK = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9]{1,3}(?:-[A-Za-z][0-9]{1,5})?\.rec$")
+# Momentum HL1 uses the full foreign replay hash. Never valid as a native leaf.
+_MOMHL1_LEAF_OK = re.compile(r"momhl1-([0-9a-f]{40})\.rec\Z")
 # P1870: tasindex's leaf, tasup-<upload id>-<first 16 of its sha256>.rec; never a _LEAF_OK name (submit_run's leaf lookup).
 _TASLEAF_OK = re.compile(r"^tasup-[1-9][0-9]{0,9}-[0-9a-f]{16}\.rec$")
 
@@ -3573,18 +3583,18 @@ def _board_scope(mapname, base, col):
     if not base:
         return col + "map=?", (mapname,)
     imports = sorted({base} | {k for k, b in _variants["ports"].items() if b == base})
-    tiers = ",".join("?" * len(TIERS_IMPORTED))
+    tiers = ",".join("?" * len(TIERS_FOREIGN))
     names = ",".join("?" * len(imports))
     return ("((%stier IN (%s) AND %smap IN (%s)) OR"
             " (%stier NOT IN (%s) AND %smap=?))"
             % (col, tiers, col, names, col, tiers, col),
-            TIERS_IMPORTED + tuple(imports) + TIERS_IMPORTED + (mapname,))
+            TIERS_FOREIGN + tuple(imports) + TIERS_FOREIGN + (mapname,))
 
 
 def _board_tier_scope(mapname, base, tier):
     """_board_scope for ONE tier: the branch of its OR that tier takes, so the tier's query
     seeks runs_board by (map, track, leg, tier, style) instead of testing an OR."""
-    if base and tier in TIERS_IMPORTED:
+    if base and tier in TIERS_FOREIGN:
         imports = sorted({base} | {k for k, b in _variants["ports"].items() if b == base})
         return "map IN (%s)" % ",".join("?" * len(imports)), tuple(imports)
     return "map=?", (mapname,)
@@ -3604,7 +3614,7 @@ def _board_name_key(name):
 def board_counts(db, mapname, track, leg, style, base=None, name=""):
     """Row counts per tier of one board: {"ranked": n, "community": n, ...}."""
     counts = {TIER_RANKED: 0, TIER_COMMUNITY: 0}
-    for t in TIERS_IMPORTED:
+    for t in TIERS_FOREIGN:
         counts[t] = 0
     scope, sargs = _board_scope(mapname, base, "")
     match, nargs = "", ()
@@ -3755,7 +3765,7 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
         if row["rtier"] == TIER_KSF:
             # Keep the real source-map cache folder; never rewrite the recording.
             rows[-1]["map"] = row["rmap"]
-        if row["rtier"] == TIER_MOMENTUM:
+        if row["rtier"] in (TIER_MOMENTUM, TIER_MOMENTUM_HL1):
             import momrequest
             token = momrequest.handle(row)
             if token:
@@ -3987,8 +3997,10 @@ def _runs_full(db, leg):
     # out the same way; unforced, with no sqlite_stat1, the planner scanned runs_board's
     # 3.47M entries: 2.1 s cold (0.37 s warm) a new main row, 0.65 s a stage row, against
     # 0.01 s, on a 2 Nov snapshot. A runs_live that is missing falls back to the scan.
-    cond = "%s AND tier NOT IN (%s)" % ("leg=0" if leg == 0 else "leg>0",
-                                        ", ".join("'%s'" % t for t in TIERS_IMPORTED))
+    # Keep the original indexed term for schema-26 databases and filter HL1
+    # inside that index. No rebuild of the production runs table is needed.
+    cond = "%s AND tier NOT IN (%s) AND tier <> '%s'" % (
+        "leg=0" if leg == 0 else "leg>0", ", ".join("'%s'" % t for t in TIERS_IMPORTED), TIER_MOMENTUM_HL1)
     try:
         n = db.execute("SELECT COUNT(*) FROM runs INDEXED BY runs_live WHERE " + cond).fetchone()[0]
     except sqlite3.OperationalError as e:
@@ -5093,7 +5105,7 @@ def _ban_late(db, player):
             # is not banned (the final check of this patch).
             row = db.execute(sql, (player,)).fetchone()
             if row is not None and row[0]:
-                moved, recs = accounts.ban_rows(db, player, True, TIERS_IMPORTED)
+                moved, recs = accounts.ban_rows(db, player, True, TIERS_FOREIGN)
         if moved or recs:
             log.warning("account %s was banned while a run of its was being filed:"
                         " %d board rows, %d recordings set aside", player, moved, recs)
@@ -5193,9 +5205,10 @@ def board():
         # hold: queue the map for the KSF and Momentum top-ups (ksfimport.py
         # --watch, momwatch --want).  Only a board we already hold rows for,
         # so a sweep of invented names fills nothing; see note_want.
-        if (not name and tier in TIERS_IMPORTED + (TIER_IMPORTED, TIER_COMBINED)
-                and len(rows) < limit
-                and any(counts.get(t, 0) for t in TIERS_IMPORTED)):
+        if (not name and len(rows) < limit and (
+                (tier == TIER_MOMENTUM_HL1 and counts.get(TIER_MOMENTUM_HL1))
+                or (tier in TIERS_IMPORTED + (TIER_IMPORTED, TIER_COMBINED)
+                    and any(counts.get(t, 0) for t in TIERS_IMPORTED)))):
             note_want(db, base or mapname)      # the crawls know the plain name
         # `av` ONLY ON A ROW WHOSE PLAYER HAS A PICTURE THE GAME CAN FETCH
         # (Patch 639: its text copy is on disk), so every other row, and every
@@ -5229,7 +5242,9 @@ def board():
                 [(TIER_RANKED, counts.get(TIER_RANKED, 0)),
                  (TIER_COMMUNITY, counts.get(TIER_COMMUNITY, 0)),
                  (TIER_IMPORTED, sum(counts.get(t, 0) for t in TIERS_IMPORTED))]
-                + [(t, counts.get(t, 0)) for t in TIERS_IMPORTED]),
+                + [(t, counts.get(t, 0)) for t in TIERS_IMPORTED]
+                + ([(TIER_MOMENTUM_HL1, counts[TIER_MOMENTUM_HL1])]
+                   if counts.get(TIER_MOMENTUM_HL1) else [])),
             "offset": offset,
             "rows": rows,
             **({"family": _ksf_playback_family(mapname, base)}
@@ -5296,7 +5311,10 @@ def replay_file(row):
         ok, root, sub = _EVLEAF_OK.match(leaf), KEEP_DIR, (map_dir, leaf)
     elif kind in ("run", "momentum", "ksf", "tasup"):
         # Imported text uses the native archive leaf grammar, not its authority.
-        ok = (_TASLEAF_OK if kind == "tasup" else _LEAF_OK).match(leaf)
+        if kind == "momentum" and "tier" in row.keys() and row["tier"] == TIER_MOMENTUM_HL1:
+            ok = _MOMHL1_LEAF_OK.fullmatch(leaf)
+        else:
+            ok = (_TASLEAF_OK if kind == "tasup" else _LEAF_OK).match(leaf)
         root = {"run": RUNS_DIR, "momentum": MOMENTUM_DIR, "ksf": KSF_DIR, "tasup": TASUP_DIR}[kind]
         sub = (map_dir, leg_dir(row["track"], row["leg"]), leaf)
     else:
@@ -5717,7 +5735,7 @@ def replay(rid):
     try:
         db = get_db()
         row = db.execute(
-            "SELECT p.map_dir, p.map, p.track, p.leg, p.leaf, p.kind, p.bytes,"
+            "SELECT p.map_dir, p.map, p.track, p.leg, p.leaf, p.kind, p.tier, p.bytes,"
             " p.player, p.runid,"
             " COALESCE((SELECT a.banned_at FROM accounts a"
             "            WHERE a.steamid = p.player), 0) AS owner_banned, "
@@ -7325,7 +7343,7 @@ WEB_DEFAULT_BOARDS = ((0, 0, STYLE_CLEAN), (0, 0, STYLE_SEGMENTED), (0, 0, STYLE
 # Which tiers a public caller may ask for by name.  `ranked` is still what
 # an absent parameter means, so every link shared before this existed opens
 # the board it opened then.
-WEB_READ_TIERS = (TIER_RANKED, TIER_IMPORTED, TIER_COMBINED) + TIERS_IMPORTED
+WEB_READ_TIERS = (TIER_RANKED, TIER_IMPORTED, TIER_COMBINED, TIER_MOMENTUM_HL1) + TIERS_IMPORTED
 
 _web_lock = threading.Lock()
 _web_maps = {"at": None, "body": b"", "busy": False}
@@ -7897,17 +7915,18 @@ def web_map():
         # one game's filter the style tabs counted both).
         boards = [{"track": r["track"], "leg": r["leg"], "style": r["style"],
                    "n": r["nr"], "ni": r["nim"], "nm": r["nm"], "nk": r["nim"] - r["nm"],
-                   "nt": r["nt"]}
+                   "nt": r["nt"], "nh": r["nh"]}
                   for r in db.execute(
             "SELECT track, leg, style,"
             "       SUM(CASE WHEN tier=? THEN 1 ELSE 0 END) AS nr,"
             "       SUM(CASE WHEN tier IN (?,?) THEN 1 ELSE 0 END) AS nim,"
             "       SUM(CASE WHEN tier=? THEN 1 ELSE 0 END) AS nm,"
+            "       SUM(CASE WHEN tier=? THEN 1 ELSE 0 END) AS nh,"
             "       SUM(CASE WHEN tier=? AND style=? THEN 1 ELSE 0 END) AS nt"
-            "  FROM runs WHERE " + scope + " AND (tier IN (?,?,?) OR (tier=? AND style=?))"
-            " GROUP BY 1, 2, 3 HAVING nr + nim + nt > 0 ORDER BY 1, 2, 3",
-            (TIER_RANKED,) + TIERS_IMPORTED + (TIER_MOMENTUM, TIER_COMMUNITY, STYLE_TAS) + scope_args
-            + (TIER_RANKED,) + TIERS_IMPORTED + (TIER_COMMUNITY, STYLE_TAS)).fetchall()]
+            "  FROM runs WHERE " + scope + " AND (tier IN (?,?,?,?) OR (tier=? AND style=?))"
+            " GROUP BY 1, 2, 3 HAVING nr + nim + nh + nt > 0 ORDER BY 1, 2, 3",
+            (TIER_RANKED,) + TIERS_IMPORTED + (TIER_MOMENTUM, TIER_MOMENTUM_HL1, TIER_COMMUNITY, STYLE_TAS)
+            + scope_args + (TIER_RANKED, TIER_MOMENTUM_HL1) + TIERS_IMPORTED + (TIER_COMMUNITY, STYLE_TAS)).fetchall()]
         if not boards and not (mapname in bsp and mapname in zoned):
             return fail(404, "no such map")
         # AFTER the 404, so only a map we have just agreed exists is queued and
@@ -8004,7 +8023,7 @@ WEB_HEAD_KEYS = ("map", "track", "leg", "startseg", "tickrate", "movetickrate",
 WEB_RUN_KINDS = ("run", "momentum", "ksf")
 # Tiers whose recordings are public.  Community runs are demoted and the web
 # board has never listed them (Patch 355), so their paths stay private too.
-WEB_RUN_TIERS = (TIER_RANKED,) + TIERS_IMPORTED
+WEB_RUN_TIERS = (TIER_RANKED, TIER_MOMENTUM_HL1) + TIERS_IMPORTED
 
 MOMTRACKS_PATH = os.environ.get("SURFD_MOMTRACKS",
                                 os.path.join(DATA_DIR, "momtracks.tsv"))
@@ -9248,6 +9267,7 @@ def _web_run_file(rid, now, bucket, cap):
     if row is None:
         return None, None, fail(404, "no such run")
     if (row["kind"] not in WEB_RUN_KINDS or row["tier"] not in WEB_RUN_TIERS
+            or (row["tier"] == TIER_MOMENTUM_HL1 and row["kind"] != 'momentum')
             or row["rejected"]):
         return None, None, fail(404, "no such run")
 
@@ -9418,8 +9438,9 @@ def _register_admin():
                                        rank_of=rank_of, leg_dir=leg_dir,
                                        max_errors=VERIFY_MAX_ERRORS),
                              bans=dict(set_ban=accounts.set_ban,
-                                       ban_list=accounts.ban_list,
-                                       imported=TIERS_IMPORTED,
+                                       ban_list=lambda conn, tiers: accounts.ban_list(
+                                           conn, tiers, index_imported=TIERS_IMPORTED),
+                                       imported=TIERS_FOREIGN,
                                        ranked_linked=RANKED_LINKED,
                                        changed=avatars_reset))
     except Exception as exc:                       # pragma: no cover

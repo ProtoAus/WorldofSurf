@@ -70,7 +70,7 @@ def scan(root):
             if track is None:
                 continue
             for leaf in sorted(os.listdir(lroot)):
-                if not leaf.endswith(".rec") or not S._LEAF_OK.match(leaf):
+                if not (S._LEAF_OK.fullmatch(leaf) or S._MOMHL1_LEAF_OK.fullmatch(leaf)):
                     continue
                 yield map_dir, track, leg, leaf, os.path.join(lroot, leaf)
 
@@ -128,6 +128,12 @@ def read_one(path):
     if not is_steamid64(f[5]):
         return None, "no steamid"
     steamid = f[5]
+    leaf = os.path.basename(path)
+    hl1 = S._MOMHL1_LEAF_OK.fullmatch(leaf)
+    if hl1 and (f[2] != '3' or f[1] != hl1[1]):
+        return None, "HL1 replay provenance mismatch"
+    if not hl1 and f[2] == '3':
+        return None, "legacy HL1 replay needs explicit migration"
 
     ticks = S.strict_int(str(end), 1, S.MAX_TICKS)
     if ticks is None:
@@ -146,6 +152,7 @@ def read_one(path):
         "rate": rate,
         "millis": int(round(ticks * 1000.0 / rate)),
         "runid": S.clean_text(hdr.get("runid", "")),
+        "tier": S.TIER_MOMENTUM_HL1 if hl1 else S.TIER_MOMENTUM,
         "bytes": size,
         "ratio": q[0] if q else "0",
     }, None
@@ -156,6 +163,9 @@ def index_one(conn, map_dir, track, leg, leaf, i, now, board=True):
     player's best and `board`, its board row.  Returns (replay added, board row
     set)."""
     mp = map_dir.lower()
+    tier = i.get("tier", S.TIER_MOMENTUM)
+    if tier == S.TIER_MOMENTUM_HL1 and not S._MOMHL1_LEAF_OK.fullmatch(leaf):
+        raise ValueError("bad HL1 replay leaf")
     cur = conn.execute(
         "INSERT INTO replays (map, map_dir, track, leg, leaf, tier,"
         "   style, player, name, ticks, tickrate, millis, flags, node,"
@@ -165,11 +175,12 @@ def index_one(conn, map_dir, track, leg, leaf, i, now, board=True):
         "   ticks=excluded.ticks, tickrate=excluded.tickrate,"
         "   millis=excluded.millis, name=excluded.name,"
         "   bytes=excluded.bytes, player=excluded.player",
-        (mp, map_dir, track, leg, leaf, S.TIER_MOMENTUM,
+        (mp, map_dir, track, leg, leaf, tier,
          S.STYLE_CLEAN, i["player"], i["name"], i["ticks"], i["rate"],
          i["millis"], now, i["bytes"], i["runid"]))
     added = cur.rowcount
-    if not board:
+    # A standalone HL1 demo is not an official PB. Only momboards writes that board.
+    if not board or tier == S.TIER_MOMENTUM_HL1:
         return added, 0
     rid = conn.execute(
         "SELECT id FROM replays WHERE map=? AND track=? AND leg=? AND leaf=?",
@@ -225,12 +236,18 @@ def main():
 
             if args.prune:
                 gone = [r["id"] for r in conn.execute(
-                    "SELECT id, map, map_dir, track, leg, leaf, kind FROM replays"
+                    "SELECT id, map, map_dir, track, leg, leaf, kind, tier FROM replays"
                     " WHERE kind='momentum'")
-                    if (r["map"], r["track"], r["leg"], r["leaf"]) not in seen]
+                    if (r["map"], r["track"], r["leg"], r["leaf"]) not in seen
+                    and S._MAPNAME_OK.fullmatch(r["map_dir"] or "")
+                    and (S._LEAF_OK.fullmatch(r["leaf"]) or S._MOMHL1_LEAF_OK.fullmatch(r["leaf"]))
+                    and not os.path.lexists(os.path.join(args.root, r["map_dir"],
+                             S.leg_dir(r["track"], r["leg"]), r["leaf"]))]
                 for rid in gone:
                     conn.execute("DELETE FROM runs WHERE replay_id=? AND tier=?",
                                  (rid, S.TIER_MOMENTUM))
+                    conn.execute("UPDATE runs SET replay_id=0 WHERE replay_id=? AND tier=?",
+                                 (rid, S.TIER_MOMENTUM_HL1))
                     conn.execute("DELETE FROM replays WHERE id=?", (rid,))
                 print("pruned          %d row(s) whose file is gone" % len(gone))
 

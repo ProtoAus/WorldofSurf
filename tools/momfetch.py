@@ -32,10 +32,10 @@ server -- so the total traffic is ONE sweep instead of one request per player
 per map per visit, which is the outcome the button rule exists to avoid.  It is
 still somebody else's bandwidth; hence the delay.
 
-TRACK NUMBERS COME FROM THE GAME'S OWN CATALOGUE, not from guessing.  There is
-no endpoint that maps a name to an id or lists a map's tracks; `_cache/*.dat`
-is the only source, which tools/msml.py reads.  A board that the catalogue does
-not claim is never asked for.
+TRACK NUMBERS COME FROM MOMENTUM'S CATALOGUE, not from guessing. The installed
+maps export (`--tracks`) selects offered boards from Momentum's metadata. Old
+exports and the game's `_cache/*.dat` retain the legacy selection. A board the
+catalogue does not claim is never asked for.
 
 DEPTH: `--depth`, AND THE UNIT OF WORK IS A PAGE RATHER THAN A BOARD.  Until
 2026-09-29 every URL here carried a literal `&skip=0`, so 25 places was not a
@@ -325,7 +325,14 @@ def read_tracks(path):
                 continue
             m = cat.setdefault(name, {"id": mid, "name": name, "tier": tier,
                                       "boards": []})
-            m["boards"].append((gm, tt, tn))
+            b = (gm, tt, tn)
+            if mid != m["id"]:
+                continue
+            m["boards"].append(b)
+            if len(f) >= 7:
+                offered = m.setdefault("offered", set())
+                if f[6] == "1":
+                    offered.add(b)
     for m in cat.values():
         m["boards"] = sorted(set(m["boards"]))
     return cat
@@ -467,13 +474,7 @@ def end_rewalk(out, state, walking, p):
 
 
 def gm_of(name):
-    """A map's own gamemode by the community naming, or None.
-
-    Every map in the catalogue claims a board in nearly every gamemode and
-    almost all of them are empty -- wrlines: "all 546 surf maps here claim
-    twelve".  Asking for all of them would be 44,676 requests for 3,678
-    boards' worth of data.
-    """
+    """Fallback for legacy six-column exports and the game cache."""
     n = name.lower()
     if n.startswith("surf_"):
         return msml.GM_SURF
@@ -482,7 +483,20 @@ def gm_of(name):
     return None
 
 
-def parse_board(doc):
+IMPORT_MODES = (msml.GM_SURF, msml.GM_BHOP, 3)
+
+
+def import_boards(m):
+    """Only offered boards. Merely having a catalogue tuple does not mean
+    the board is supported: a map can advertise placeholders in all modes."""
+    offered = m.get("offered")
+    if offered is None:
+        gm = gm_of(m["name"])
+        return [b for b in m["boards"] if b[0] == gm]
+    return [b for b in m["boards"] if b in offered and b[0] in IMPORT_MODES]
+
+
+def parse_board(doc, expected=None):
     """(totalCount, [row]) from one leaderboard reply; unusable rows dropped."""
     if not isinstance(doc, dict):
         return 0, []
@@ -494,6 +508,10 @@ def parse_board(doc):
     for e in data if isinstance(data, list) else []:
         if not isinstance(e, dict):
             continue
+        if expected is not None:
+            ident = tuple(e.get(k) for k in ('mapID', 'gamemode', 'trackType', 'trackNum', 'style'))
+            if any(type(v) is not int for v in ident) or ident != (*expected, 0):
+                raise ValueError('leaderboard identity mismatch')
         h, t = e.get("replayHash"), e.get("time")
         h = h.lower() if isinstance(h, str) else ""
         # P1117 review 5: every field bounded (a board file keeps them for good), a
@@ -539,7 +557,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", help="the game's momentum/_cache")
     ap.add_argument("--tracks",
-                    help="a TSV from tools/msml.py --out, for a box with no\ngame install: map, mapid, tier, gamemode, trackType, trackNum")
+                    help="mapwatch's momtracks.tsv or a legacy tools/msml.py --out TSV")
     ap.add_argument("--maps", help="momentum/maps, to skip maps we cannot host")
     ap.add_argument("--out", required=True, help="where board JSON is cached")
     ap.add_argument("--take", type=int, default=25, help="places per REQUEST (max 100)")
@@ -549,7 +567,7 @@ def main():
     ap.add_argument("--delay", type=float, default=1.0, help="seconds between requests")
     ap.add_argument("--max", type=int, default=100000, help="requests this invocation")
     ap.add_argument("--gamemode", type=int, action="append", default=[],
-                    help="limit to these (1 surf, 2 bhop); default both")
+                    help="limit to these (1 surf, 2 bhop, 3 bhop-hl1); default all offered")
     ap.add_argument("--main-only", action="store_true", help="skip stages and bonuses")
     ap.add_argument("--refresh", action="store_true", help="re-ask for cached boards")
     ap.add_argument("--map", action="append", default=[], help="only these map names")
@@ -562,7 +580,7 @@ def main():
     a = ap.parse_args()
 
     take = max(1, min(a.take, TAKE_MAX))
-    want_gm = set(a.gamemode) or {msml.GM_SURF, msml.GM_BHOP}
+    want_gm = set(a.gamemode) or set(IMPORT_MODES)
     only = {m.lower() for m in a.map}
     picked = set(a.board)
 
@@ -583,19 +601,16 @@ def main():
 
     jobs = []
     for name, m in sorted(cat.items()):
-        gm = gm_of(name)
-        if gm is None or gm not in want_gm:
-            continue
         if have is not None and name.lower() not in have:
             continue                      # a board for a map nobody here can load
         if only and name.lower() not in only:
             continue
-        for bgm, tt, tn in m["boards"]:
-            if bgm != gm:
+        for gm, tt, tn in import_boards(m):
+            if gm not in want_gm:
                 continue
             if a.main_only and tt != msml.TRACK_MAIN:
                 continue
-            if picked and board_key(m["id"], bgm, tt, tn) not in picked:
+            if picked and board_key(m["id"], gm, tt, tn) not in picked:
                 continue
             jobs.append((name, m["id"], gm, tt, tn))
 
@@ -684,7 +699,7 @@ def main():
         if asked:
             time.sleep(a.delay)
         url = ("%s/maps/%d/leaderboard?gamemode=%d&trackType=%d&trackNum=%d"
-               "&take=%d&skip=%d" % (API, mid, gm, tt, tn, take, skip))
+               "&style=0&take=%d&skip=%d" % (API, mid, gm, tt, tn, take, skip))
         try:
             body = get(url)
         except NoSuchBoard:
@@ -747,7 +762,11 @@ def main():
             if walking.get(p) == skip:
                 end_rewalk(a.out, rw, walking, p)
             break
-        total, data = parse_board(doc)
+        try:
+            total, data = parse_board(doc, (mid, gm, tt, tn))
+        except ValueError as e:
+            refused = "%s g%d t%d%d: %s" % (name, gm, tt, tn, e)
+            break                         # keep the cached board and its cursor untouched
         if not data:
             # An empty FIRST page is a board the catalogue claims and nobody has
             # run.  An empty later page is the board ending sooner than its own

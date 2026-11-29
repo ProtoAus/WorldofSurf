@@ -556,10 +556,26 @@ def mom_row(m, gamemode=None):
     zh = str(cv.get("zoneHash") or "").lower()
     gm = gamemode if gamemode in (1, 2, 3) else (1 if name.lower().startswith("surf_") else 2)
     mode = "surf" if gm == 1 else "bhop"
-    tier, ranked, boards = leaderboard_boards(m.get("leaderboards"), gm)
+    lbs = m.get("leaderboards")
+    tier, ranked, boards = leaderboard_boards(lbs, gm)
+    offered = offered_boards(lbs, gm)
     return {"name": name, "id": m["id"], "sha": sha, "url": url, "mode": mode,
             "zh": zh if HEX40.fullmatch(zh) else None, "tier": tier, "ranked": ranked,
-            "src": "mom", "boards": boards, "gamemode": gm}
+            "src": "mom", "boards": boards, "gamemode": gm, "offered": offered}
+
+
+def offered_boards(lbs, gm):
+    # The census selects one primary mode for mechanics, not for imports.
+    allowed = {2, 3} if gm in (2, 3) else {gm}
+    offered = set()
+    for lb in lbs if isinstance(lbs, list) else []:
+        if not isinstance(lb, dict) or type(lb.get("type")) is not int or lb["type"] not in (0, 1, 3):
+            continue                  # type 2 is unsupported, even if it has old runs
+        b = tuple(lb.get(k) for k in ("gamemode", "trackType", "trackNum"))
+        if (all(type(x) is int for x in b) and b[0] in allowed
+                and type(lb.get("style")) is int and lb['style'] == 0):
+            offered.add(b)
+    return sorted(offered)
 
 
 def leaderboard_boards(lbs, gm):
@@ -623,7 +639,8 @@ def beta_boards(pacer, extra, inv, asked, tracks_path, now, deadline):
         tier, _, boards = leaderboard_boards(m.get("leaderboards"), gm)
         if boards:
             out[k] = {"name": r["name"], "id": r["id"], "tier": tier,
-                      "boards": boards, "gamemode": gm}
+                      "boards": boards, "gamemode": gm,
+                      "offered": offered_boards(m.get("leaderboards"), gm)}
     return out, ""
 
 
@@ -811,7 +828,10 @@ def beta_leftovers(conn, name, mapid, approved, boards_dir, files, now, plan=Non
             if d and d not in post and d not in undated:
                 tr["beta"].setdefault(d, ms / 1000.0)
         rep_h = set().union(*(set(tr["beta"]) for tr in T.values()))
-    for row in conn.execute("SELECT * FROM replays WHERE kind='momentum' AND map=?", (mp,)).fetchall():
+    # This purge plan has evidence for the legacy board only. Never retire
+    # an HL1 replay by matching its time to coverage of the standard board.
+    for row in conn.execute("SELECT * FROM replays WHERE kind='momentum' AND map=?"
+                            " AND tier<>?", (mp, S.TIER_MOMENTUM_HL1)).fetchall():
         tl, h = (row["track"], row["leg"]), runid_hash(row["runid"])
         if plan and tl not in cover:
             continue
@@ -1765,7 +1785,7 @@ def approvals(a, st, appr, now, deadline, pacer, dead, save):
         print("  betaplan.json not written (%s)" % e)
 
 
-TRACKS_HEAD = "# map\tmapid\ttier\tgamemode\ttrackType\ttrackNum\n"
+TRACKS_HEAD = "# map\tmapid\ttier\tgamemode\ttrackType\ttrackNum\timportable\n"
 TRACKS_BOARDS_MAX = 512     # boards a map may claim; surf_kitsune has 81
 
 
@@ -1794,7 +1814,11 @@ def tracks_rows(mom, inv, old_lines):
         f = lines[0].split("\t") if lines else []
         tier = r["tier"] if type(r.get("tier")) is int else (
             int(f[2]) if len(f) > 2 and f[2].isdigit() else 0)
-        new = ["%s\t%d\t%d\t%d\t%d\t%d\n" % ((key, r["id"], tier) + tuple(b))
+        offered = r.get("offered")  # absent on legacy catalogue rows
+        if offered is not None:
+            offered = set(map(tuple, offered))
+        new = ["%s\t%d\t%d\t%d\t%d\t%d%s\n" % ((key, r["id"], tier) + tuple(b) +
+               (("\t1" if tuple(b) in offered else "\t0") if offered is not None else "",))
                for b in r["boards"]]
         if sorted(lines) != sorted(new):
             out[key] = new
@@ -2454,7 +2478,7 @@ def played():
         try:
             out = {str(r[0]).lower() for r in conn.execute(
                 "SELECT DISTINCT map FROM runs WHERE tier NOT IN (%s)"
-                % ",".join("?" * len(S.TIERS_IMPORTED)), S.TIERS_IMPORTED)}
+                % ",".join("?" * len(S.TIERS_FOREIGN)), S.TIERS_FOREIGN)}
         finally:
             conn.close()
     except Exception as e:

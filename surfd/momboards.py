@@ -75,7 +75,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 # Momentum's own tick interval per gamemode, measured over 7486 .mtv headers:
 # surf 0.015 (66.67, exactly ours), bhop 0.01.  Not a guess and not a default.
-TICK = {1: 0.015, 2: 0.01}
+TICK = {1: 0.015, 2: 0.01, 3: 0.01}
 
 # How far under Momentum's own #1 a demo-derived row may sit before it is
 # reported as impossible.  See the block over `api_best`.
@@ -138,6 +138,7 @@ def flush(conn, rows):
             for item in rows[at:at + FLUSH_TX]:
                 mp, track, leg, sid, alias, ticks, rate, ms, when = item[:9]
                 demo = item[9] if len(item) > 9 else ""
+                tier = item[10] if len(item) > 10 else S.TIER_MOMENTUM
                 cur = conn.execute(
                     "INSERT INTO runs (map, track, leg, tier, style, player, name,"
                     "   ticks, tickrate, millis, flags, node, runid, submitted, replay_id, momdemo)"
@@ -147,19 +148,20 @@ def flush(conn, rows):
                     "   name=excluded.name, submitted=excluded.submitted, momdemo=excluded.momdemo,"
                     "   replay_id=CASE WHEN EXISTS (SELECT 1 FROM replays p"
                     "       WHERE p.id = runs.replay_id"
-                    "       AND abs(p.millis - excluded.millis) > %d)"
+                    "       AND (abs(p.millis - excluded.millis) > %d OR (excluded.tier='momentum_hl1'"
+                    "            AND p.leaf <> ('momhl1-' || excluded.momdemo || '.rec'))))"
                     "     THEN 0 ELSE runs.replay_id END"
                     " WHERE excluded.millis < runs.millis" % LINK_SLACK_MS,
-                    (mp, track, leg, S.TIER_MOMENTUM, S.STYLE_CLEAN, sid, alias,
+                    (mp, track, leg, tier, S.STYLE_CLEAN, sid, alias,
                      ticks, rate, ms, when, demo))
                 wrote += cur.rowcount
                 # A metadata-only backfill on equal times. Never attach a slower
                 # cached PB's hash to the faster row already indexed.
                 if demo:
-                    meta = conn.execute("UPDATE runs SET momdemo=? WHERE map=? AND track=? AND leg=?"
-                                 " AND tier=? AND style=? AND player=? AND millis=?"
-                                 " AND momdemo != ?", (demo, mp, track, leg, S.TIER_MOMENTUM,
-                                 S.STYLE_CLEAN, sid, ms, demo))
+                    meta = conn.execute("UPDATE runs SET momdemo=?,"
+                                 " replay_id=CASE WHEN tier='momentum_hl1' THEN 0 ELSE replay_id END"
+                                 " WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player=? AND millis=?"
+                                 " AND momdemo != ?", (demo, mp, track, leg, tier, S.STYLE_CLEAN, sid, ms, demo))
                     wrote += meta.rowcount
     return wrote
 
@@ -208,8 +210,8 @@ def report_impossible(conn, files, a):
     api_best = {}
     for p in files:
         doc = load(p)
-        if not doc or not (doc.get("rows") or []):
-            continue
+        if not doc or doc.get("gamemode") == 3 or not (doc.get("rows") or []):
+            continue    # this legacy maintenance command never compares across Momentum modes
         tt, tn = doc.get("trackType", 0), doc.get("trackNum", 1)
         tr, lg = track_leg(tt, tn)
         mp = S.clean_map(doc.get("map") or "")
@@ -321,8 +323,9 @@ def main():
             continue
         boards += 1
         gm = doc.get("gamemode")
-        tick = TICK.get(gm)
-        if tick is None:
+        tick = TICK.get(gm) if type(gm) is int else None
+        tier = S.momentum_tier(gm) if tick is not None else None
+        if tier is None:
             skipped += 1
             continue
         mp = S.clean_map(doc.get("map") or "")
@@ -363,7 +366,7 @@ def main():
                 uids[sid] = uid
             rows.append((mp, track, leg, sid,
                          S.clean_text(r.get("alias") or "?") or "?",
-                         int(round(ms / 1000.0 / tick)), 1.0 / tick, ms, when, demo))
+                         int(round(ms / 1000.0 / tick)), 1.0 / tick, ms, when, demo, tier))
             seen += 1
         # FLUSHED PER CHUNK, not once at the end.  The whole-corpus list is what
         # made a full pass cost 2.3 GB; this caps it at CHUNK tuples.  Safe to
@@ -439,15 +442,15 @@ def link_demos(conn):
     if dropped:
         print("stale demo links dropped %d row(s)" % dropped)
     reps = {}
-    for rid, mp, tr, lg, pl, ms in conn.execute(
-            "SELECT id, map, track, leg, player, millis FROM replays WHERE kind='momentum'"):
-        reps.setdefault((mp, tr, lg, pl), []).append((ms, rid))
+    for rid, mp, tr, lg, pl, ms, tier, leaf in conn.execute(
+            "SELECT id, map, track, leg, player, millis, tier, leaf FROM replays WHERE kind='momentum'"):
+        reps.setdefault((mp, tr, lg, pl, tier), []).append((ms, rid, leaf))
     hits = []
     # The full unique key, style included, so each probe is a point lookup: both
     # writers of this tier (flush, momindex) write STYLE_CLEAN and nothing else.
-    for (mp, tr, lg, pl), lst in reps.items():
-        key = (mp, tr, lg, S.TIER_MOMENTUM, S.STYLE_CLEAN, pl)
-        r = conn.execute("SELECT millis FROM runs WHERE map=? AND track=? AND leg=? AND tier=?"
+    for (mp, tr, lg, pl, tier), lst in reps.items():
+        key = (mp, tr, lg, tier, S.STYLE_CLEAN, pl)
+        r = conn.execute("SELECT millis, momdemo FROM runs WHERE map=? AND track=? AND leg=? AND tier=?"
                          " AND style=? AND player=? AND replay_id=0", key).fetchone()
         if r is None:
             continue
@@ -456,7 +459,8 @@ def link_demos(conn):
         # from becoming the watch link of the official time; the upper bound keeps a
         # superseded personal best -- slower than the row it would watch -- from
         # linking to a time it does not match.  Both bounds are link_exact's rule.
-        ok = sorted(x for x in lst if abs(x[0] - r[0]) <= LINK_SLACK_MS)
+        ok = sorted(x for x in lst if abs(x[0] - r[0]) <= LINK_SLACK_MS
+                    and (tier != S.TIER_MOMENTUM_HL1 or x[2] == 'momhl1-' + r[1] + '.rec'))
         if ok:
             hits.append((ok[0][1],) + key + (ok[0][1],))
     if not hits:
@@ -471,7 +475,8 @@ def link_demos(conn):
             " AND style=? AND player=? AND replay_id=0"
             " AND EXISTS (SELECT 1 FROM replays WHERE id=? AND kind='momentum'"
             "             AND map=runs.map AND track=runs.track AND leg=runs.leg"
-            "             AND player=runs.player AND abs(millis - runs.millis) <= %d)"
+            "             AND tier=runs.tier AND player=runs.player AND abs(millis - runs.millis) <= %d"
+            "             AND (runs.tier <> 'momentum_hl1' OR leaf = ('momhl1-' || runs.momdemo || '.rec')))"
             % LINK_SLACK_MS, hits)
     return conn.total_changes - t0
 
@@ -485,10 +490,11 @@ def unlink_stale(conn):
     the outer loop (one runs_replay probe each), never a scan of the 2.9M runs.
     """
     hits = conn.execute(
-        "SELECT r.map, r.track, r.leg, r.style, r.player, r.replay_id"
+        "SELECT r.map, r.track, r.leg, r.tier, r.style, r.player, r.replay_id"
         " FROM replays p CROSS JOIN runs r ON r.replay_id = p.id"
-        " WHERE r.tier = ? AND abs(p.millis - r.millis) > ?",
-        (S.TIER_MOMENTUM, LINK_SLACK_MS)).fetchall()
+        " WHERE r.tier IN (?,?) AND (abs(p.millis - r.millis) > ? OR p.tier <> r.tier"
+        " OR (r.tier='momentum_hl1' AND p.leaf <> ('momhl1-' || r.momdemo || '.rec')))",
+        (S.TIER_MOMENTUM, S.TIER_MOMENTUM_HL1, LINK_SLACK_MS)).fetchall()
     if not hits:
         return 0
     t0 = conn.total_changes
@@ -497,9 +503,9 @@ def unlink_stale(conn):
             "UPDATE runs SET replay_id=0 WHERE map=? AND track=? AND leg=? AND tier=?"
             " AND style=? AND player=? AND replay_id=?"
             " AND EXISTS (SELECT 1 FROM replays p WHERE p.id = runs.replay_id"
-            "             AND abs(p.millis - runs.millis) > %d)" % LINK_SLACK_MS,
-            [(mp, tr, lg, S.TIER_MOMENTUM, st, pl, rid)
-             for mp, tr, lg, st, pl, rid in hits])
+            "             AND (abs(p.millis - runs.millis) > %d OR p.tier <> runs.tier"
+            "             OR (runs.tier='momentum_hl1' AND p.leaf <> ('momhl1-' || runs.momdemo || '.rec'))))"
+            % LINK_SLACK_MS, hits)
     return conn.total_changes - t0
 
 

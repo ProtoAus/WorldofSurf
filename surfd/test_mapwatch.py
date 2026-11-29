@@ -396,13 +396,12 @@ def case_p1117_momtracks():
         tick(maps, state, "--go", "--tracks", tracks)
     check("...a run with the list rewrites it: new maps, changed ids, the rest untouched",
           read(tracks).decode(),
-          "# map\tmapid\ttier\tgamemode\ttrackType\ttrackNum\n"
-          "bhop_beta\t7\t3\t2\t0\t1\nbhop_d\t100\t3\t2\t0\t1\n"
-          "surf_a\t101\t2\t1\t1\t2\nsurf_a\t101\t2\t1\t0\t1\nsurf_a\t101\t2\t1\t1\t1\n"
-          "surf_b\t102\t5\t1\t0\t1\nsurf_c\t103\t4\t1\t0\t1\n")
+          W.TRACKS_HEAD + "bhop_beta\t7\t3\t2\t0\t1\nbhop_d\t100\t3\t2\t0\t1\t1\n"
+          "surf_a\t101\t2\t1\t0\t1\t1\nsurf_a\t101\t2\t1\t1\t1\t1\nsurf_a\t101\t2\t1\t1\t2\t1\n"
+          "surf_b\t102\t5\t1\t0\t1\t1\nsurf_c\t103\t4\t1\t0\t1\t1\n")
     check("...and says what it did",
           [l.strip() for l in out.getvalue().splitlines() if "momtracks:" in l],
-          ["momtracks: 5 map(s), 3 new or changed"])
+          ["momtracks: 5 map(s), 4 new or changed"])
     os.utime(tracks, (1000000000, 1000000000))
     tick(maps, state, "--go", "--tracks", tracks)
     check("...a run with nothing new does not write it", os.stat(tracks).st_mtime, 1000000000)
@@ -456,8 +455,8 @@ def case_p1253_beta_boards():
     check("P1253: each held Beta map is asked for its own boards, the unlisted one first",
           beta_asks(), [url["surf_bz"], url["surf_ba"]])
     check("...and its Normal boards are written under its id",
-          lines("surf_bz"), ["surf_bz\t%d\t0\t1\t0\t1" % w.ids["surf_bz"],
-                             "surf_bz\t%d\t0\t1\t1\t1" % w.ids["surf_bz"]])
+          lines("surf_bz"), ["surf_bz\t%d\t0\t1\t0\t1\t1" % w.ids["surf_bz"],
+                             "surf_bz\t%d\t0\t1\t1\t1\t1" % w.ids["surf_bz"]])
     a = asked()
     check("...and each is due again BETA_BOARDS_DAYS later, with its id kept",
           (a["surf_bz"]["id"], 0 <= a["surf_bz"]["next"] - t0 - W.BETA_BOARDS_DAYS * 86400 <= 5),

@@ -168,14 +168,9 @@ def stalest_boards(cat, boards, cut, n):
     asked = rotation_state(boards)
     maps = []
     for name, m in cat.items():
-        gm = momfetch.gm_of(name)
-        if gm is None:
-            continue
         old = []
-        for bgm, tt, tn in m["boards"]:
-            if bgm != gm:
-                continue
-            key = momfetch.board_key(m["id"], bgm, tt, tn)
+        for gm, tt, tn in momfetch.import_boards(m):
+            key = momfetch.board_key(m["id"], gm, tt, tn)
             try:
                 mt = os.path.getmtime(os.path.join(boards, key + ".json"))
             except OSError:
@@ -395,14 +390,9 @@ def main():
         if m is None:
             unknown.append(name)
             continue
-        gm = momfetch.gm_of(m["name"])
-        if gm is None:
-            continue
-        for bgm, tt, tn in m["boards"]:
-            if bgm != gm:
-                continue
+        for gm, tt, tn in momfetch.import_boards(m):
             p = os.path.join(a.boards,
-                             momfetch.board_key(m["id"], bgm, tt, tn) + ".json")
+                             momfetch.board_key(m["id"], gm, tt, tn) + ".json")
             stale = True
             try:
                 stale = os.path.getmtime(p) < cut
@@ -535,10 +525,11 @@ def main():
     if left > 0 and not quiet:
         tracked = {}
         for name, m in cat.items():
-            gm, mp = momfetch.gm_of(name), S.clean_map(name)
-            for bgm, tt, tn in m["boards"]:
-                if gm is not None and bgm == gm and mp:
-                    tracked[(m["id"], bgm, tt, tn)] = mp
+            mp = S.clean_map(name)
+            if mp:
+                for gm, tt, tn in momfetch.import_boards(m):
+                    if gm != 3:  # profile walks remain on the legacy Momentum tier
+                        tracked[(m["id"], gm, tt, tn)] = mp
         spent = 0
         conn = S.connect()
         try:

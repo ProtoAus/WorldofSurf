@@ -797,19 +797,23 @@ def account_name(db, steamid):
     return game_name(row[0]) if row is not None and account_named(row[0]) else ""
 
 
-def ban_counts_sql(imported):
-    """Rows shown and set aside, per player of our own tiers.  `+player`: with
-    an index by player there (Patch 636), a bare GROUP BY player left the
-    small index of our own rows for a walk of every row in the table."""
-    not_imported = "tier NOT IN (%s)" % ", ".join("'%s'" % t for t in imported)
+def ban_counts_sql(imported, *, index_imported=None):
+    """Rows shown and set aside, per player of our own tiers. Keep the exact
+    runs_live predicate as a term, and filter newer tiers separately. `+player`
+    prevents the planner picking the player index and walking the whole table."""
+    indexed = imported if index_imported is None else index_imported
+    not_imported = "tier NOT IN (%s)" % ", ".join("'%s'" % t for t in indexed)
+    for tier in imported:
+        if tier not in indexed:
+            not_imported += " AND tier <> '%s'" % tier
     return ("SELECT player, SUM(tier NOT LIKE 'banned:%'), SUM(tier LIKE 'banned:%') FROM runs"
             " WHERE " + not_imported + " GROUP BY +player")
 
 
-def ban_list(conn, imported):
+def ban_list(conn, imported, *, index_imported=None):
     """Every account, for the admin's page: banned first, then newest seen."""
     # One pass over the index of our own rows, not two per account.
-    counts = {r[0]: (r[1], r[2]) for r in conn.execute(ban_counts_sql(imported))}
+    counts = {r[0]: (r[1], r[2]) for r in conn.execute(ban_counts_sql(imported, index_imported=index_imported))}
     out = []
     for r in conn.execute(
             "SELECT a.steamid, a.name, a.seen_at, a.created_at, a.banned_at, a.ban_note,"

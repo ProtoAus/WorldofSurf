@@ -78,9 +78,9 @@ def mom_board(path, mp, track, leg):
         st = os.stat(path)
     except OSError:
         return None
-    key = (st.st_mtime_ns, st.st_size)
+    key = (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
     if _tracks["key"] != key:
-        boards = {}
+        boards, legacy, curated = {}, {}, set()
         with io.open(path, encoding="utf-8", errors="replace") as fh:
             for ln in fh:
                 f = ln.rstrip("\n").split("\t")
@@ -91,8 +91,14 @@ def mom_board(path, mp, track, leg):
                 except ValueError:
                     continue
                 name = f[0].lower()
-                if gm == _gm_of(name):
-                    boards[(name,) + track_leg(tt, tn)] = (mid, gm, tt, tn)
+                k = (name,) + track_leg(tt, tn)
+                if len(f) >= 7:
+                    curated.add(name)
+                    if f[6] == "1" and gm in (1, 2):
+                        boards[k] = (mid, gm, tt, tn)
+                elif gm == _gm_of(name):
+                    legacy[k] = (mid, gm, tt, tn)
+        boards.update((k, v) for k, v in legacy.items() if k[0] not in curated)
         _tracks["key"], _tracks["boards"] = key, boards
     return _tracks["boards"].get((mp.lower(), track, leg))
 

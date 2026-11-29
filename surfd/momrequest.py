@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS momrequests (
 
 def handle(row):
     h = row["momdemo"]
-    if row["rtier"] == "momentum" and isinstance(h, str) and HASH.fullmatch(h):
+    if row["rtier"] in ("momentum", "momentum_hl1") and isinstance(h, str) and HASH.fullmatch(h):
         return "%d/%s" % (row["rowid"], h)
     return ""
 
@@ -38,7 +38,7 @@ def reply(db, rowid, h, now, enqueue=False):
         db.execute("BEGIN IMMEDIATE")
     try:
         row = db.execute("SELECT * FROM runs WHERE rowid=? AND momdemo=?"
-                         " AND tier='momentum' AND style='clean'", (rowid, h)).fetchone()
+                         " AND tier IN ('momentum','momentum_hl1') AND style='clean'", (rowid, h)).fetchone()
         if row is None:
             return 409, {"state": "failed", "why": "record changed; refresh the board"}
         if row["replay_id"] > 0:
@@ -88,10 +88,11 @@ def set_state(db, h, state, why, now):
 
 def finish(db, h, now):
     """Only the requested player's current, matching PB counts as delivered."""
-    r = db.execute("SELECT r.replay_id FROM runs r JOIN momrequests q"
-                   " ON r.map=q.map AND r.track=q.track AND r.leg=q.leg"
-                   " AND r.player=q.player AND r.millis=q.millis AND r.momdemo=q.hash"
-                   " WHERE q.hash=? AND r.tier='momentum' AND r.style='clean'", (h,)).fetchone()
-    ok = r is not None and r[0] > 0
+    ok = db.execute("SELECT 1 FROM runs r JOIN momrequests q"
+                    " ON r.map=q.map AND r.track=q.track AND r.leg=q.leg"
+                    " AND r.player=q.player AND r.millis=q.millis AND r.momdemo=q.hash"
+                    " JOIN replays p ON p.id=r.replay_id AND p.tier=r.tier"
+                    " WHERE q.hash=? AND r.tier IN ('momentum','momentum_hl1') AND r.style='clean'"
+                    " AND (r.tier <> 'momentum_hl1' OR p.leaf=('momhl1-' || q.hash || '.rec'))", (h,)).fetchone() is not None
     set_state(db, h, 'ready' if ok else 'failed', '' if ok else 'record changed or demo not linked', now)
     return ok

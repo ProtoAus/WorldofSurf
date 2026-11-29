@@ -102,7 +102,7 @@ class FakeMomentum(object):
 
     def __call__(self, url):
         m = re.match(r".*/maps/(\d+)/leaderboard\?gamemode=(\d)&trackType=(\d)"
-                     r"&trackNum=(\d+)&take=(\d+)&skip=(\d+)$", url)
+                     r"&trackNum=(\d+)&style=0&take=(\d+)&skip=(\d+)$", url)
         mid, gm, tt, tn, take, skip = (int(x) for x in m.groups())
         self.asked.append((mid, tt, tn, skip))
         if (mid, tt, tn, skip) in getattr(self, "gone", ()) or                 (mid, tt, tn) in getattr(self, "ends", {}) and skip >= self.ends[(mid, tt, tn)]:
@@ -112,7 +112,8 @@ class FakeMomentum(object):
         for r in range(skip + 1, min(n, skip + take) + 1):
             p = place(mid, tt, tn, r)
             data.append({"rank": r, "time": p["time"], "replayHash": p["hash"],
-                         "createdAt": p["created"],
+                         "createdAt": p["created"], "mapID": mid, "gamemode": gm,
+                         "trackType": tt, "trackNum": tn, "style": 0,
                          "user": {"id": r, "steamID": p["steamid"], "alias": p["alias"]}})
         return json.dumps({"totalCount": n, "data": data}).encode()
 
@@ -586,6 +587,7 @@ def case_p1117r5_momfetch():
     def low(url):
         return json.dumps({"totalCount": 5, "data": [{
             "rank": 1, "time": 0.5, "replayHash": fast["hash"], "createdAt": "2026-10-29T00:00:00.000Z",
+            "mapID": 1, "gamemode": 1, "trackType": 0, "trackNum": 1, "style": 0,
             "user": {"id": 151, "steamID": sid, "alias": "x"}}]}).encode()
     fetch(low, ["--tracks", tsv, "--out", boards, "--take", "100", "--depth", "0", "--delay", "0",
                 "--max", "1", "--refresh", "--go", "--board", "1_g1_t01"])
@@ -691,7 +693,9 @@ def case_p1117r6_momfetch():
     iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
 
     def one(rows, total):
-        return lambda url: json.dumps({"totalCount": total, "data": rows}).encode()
+        ident = dict(mapID=1, gamemode=1, trackType=0, trackNum=1, style=0)
+        return lambda url: json.dumps({"totalCount": total,
+                                       "data": [{**ident, **r} for r in rows]}).encode()
 
     def ask(boards, tsv, reply):
         fetch(reply, ["--tracks", tsv, "--out", boards, "--take", "100", "--depth", "0", "--delay", "0",

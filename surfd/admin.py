@@ -2235,7 +2235,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                 return jsonify({"ok": False, "error": "not logged in"}), 401
             conn = db_connect()
             try:
-                row = conn.execute("SELECT map_dir, track, leg, leaf, kind"
+                row = conn.execute("SELECT map_dir, track, leg, leaf, kind, tier"
                                    " FROM replays WHERE id = ?", (rid,)).fetchone()
             finally:
                 conn.close()
@@ -2258,7 +2258,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                 return jsonify({"ok": False, "error": "not logged in"}), 401
             conn = db_connect()
             try:
-                row = conn.execute("SELECT map_dir, track, leg, leaf, kind"
+                row = conn.execute("SELECT map_dir, track, leg, leaf, kind, tier"
                                    " FROM replays WHERE id = ?", (rid,)).fetchone()
             finally:
                 conn.close()

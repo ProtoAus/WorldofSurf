@@ -108,6 +108,7 @@
   var SRC = {
     momentum: ['MOM', 'Imported from Momentum Mod. The time is theirs; the line '
       + 'is reconstructed from their demo and is lower fidelity than ours.'],
+    momentum_hl1: ['MOM HL1', 'Imported from the Momentum Mod BHOP-HL1 leaderboard.'],
     ksf: ['KSF', 'Imported from the KSF Counter-Strike: Source servers. Time '
       + 'only — KSF publishes no demo we can read.'],
     ranked: ['WOS', 'Set on an official World of Surf server and re-simulated here.']
@@ -219,7 +220,9 @@
   function momUrl(id) { return 'https://dashboard.momentum-mod.org/profile/' + encodeURIComponent(id); }
   function boardUrl(tier, map) {
     if (tier === 'ksf') { return 'https://ksf.surf/maps/' + encodeURIComponent(map) + '/records'; }
-    if (tier === 'momentum') { return 'https://dashboard.momentum-mod.org/maps/' + encodeURIComponent(map); }
+    if (tier === 'momentum' || tier === 'momentum_hl1') {
+      return 'https://dashboard.momentum-mod.org/maps/' + encodeURIComponent(map);
+    }
     return null;
   }
 
@@ -397,6 +400,7 @@
 
   var TIER_TABS = [['ranked', 'WOS'], ['ksf', 'CS:S (KSF)'], ['momentum', 'Momentum Mod']];
   var TIER_NAMES = { ranked: 'WOS', ksf: 'CS:S (KSF)', momentum: 'Momentum Mod',
+                     momentum_hl1: 'Momentum BHOP-HL1',
                      combined: 'All games', imported: 'Imported records', community: 'Community' };
 
   function renderTabs(v, counts) {
@@ -424,6 +428,7 @@
           : v.tier === 'ranked' || v.tier === 'community' ? b.n
           : v.tier === 'combined' ? b.n + n0(b.ni)
           : v.tier === 'momentum' ? n0(b.nm)
+          : v.tier === 'momentum_hl1' ? n0(b.nh)
           : v.tier === 'ksf' ? n0(b.nk) : n0(b.ni);
       }
     });
@@ -438,7 +443,7 @@
     });
 
     var cnt = { ranked: n0(counts.ranked), momentum: n0(counts.momentum),
-                ksf: n0(counts.ksf) };
+                momentum_hl1: n0(counts.momentum_hl1), ksf: n0(counts.ksf) };
     if (v.style === 'tas') {
       srcs.appendChild(el('span', 'of', 'Community · assisted, not verified physics'));
       return;
@@ -447,7 +452,9 @@
     if (v.tier === 'combined' || v.tier === 'imported') {
       srcs.appendChild(el('span', 'of', TIER_NAMES[v.tier]));
     }
-    TIER_TABS.forEach(function (p) {
+    var withHL1 = v.tier === 'momentum_hl1' || v.boards.some(function (b) { return b.nh > 0; });
+    var tabs = withHL1 ? TIER_TABS.concat([['momentum_hl1', TIER_NAMES.momentum_hl1]]) : TIER_TABS;
+    tabs.forEach(function (p) {
       srcs.appendChild(tabButton(p[1],
         KSF_STYLES.indexOf(v.style) >= 0 && p[0] !== 'ksf' ? null : cnt[p[0]], p[0] === v.tier,
         function () { go(v, v.track, v.leg,
@@ -527,7 +534,7 @@
     var box = $('ksftopup');
     box.textContent = '';
     var ksf = body.ksf_topup || { state: 'idle' }, mom = body.mom_topup || { state: 'idle' };
-    if (v.tier === 'ranked' || v.style === 'tas' || v.style === 'segmented' ||
+    if (v.tier === 'ranked' || v.tier === 'momentum_hl1' || v.style === 'tas' || v.style === 'segmented' ||
         !(ksf.eligible || mom.eligible && v.style === 'clean')) { return; }
     var busy = function (x) { return ['queued', 'partial'].indexOf(x.state) >= 0; };
     var button = tabButton('Fetch', null, false, function () {
