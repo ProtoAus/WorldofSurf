@@ -24,6 +24,10 @@
 ### P1917 Props catch their lamps' light
 - On maps with cascade sun shadows (bhop_canals), props under lamps now light up on the side facing the lamp, with lit lids, edges and rims, instead of looking flat and evenly lit.
 
+### P1916 Lower mouse latency on Linux (Wayland)
+- On Linux under Wayland with vsync off, the game now reads your mouse when each frame starts instead of only after the previous frame was shown: turning is about 2 ms more responsive with a frame cap (250 fps).
+- The optional late camera warp (r_latewarp) no longer glitches for a frame when the window is resized while it is on.
+
 ### P1915 Bloom no longer darkens the picture
 - With bloom on, the automatic exposure ignores the bloom glow, so turning bloom on no longer dims the whole scene on Source maps: only bright areas glow and blow out, as in Momentum.
 
