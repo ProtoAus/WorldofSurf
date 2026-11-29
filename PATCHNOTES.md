@@ -21,6 +21,10 @@
 
 ## next
 
+### P1919 Props lit by each lamp, as in Source
+- Barrels, cans and other props without baked lighting are now lit the way Source lights them: each nearby lamp from its own direction, so props get a lit side and a shadowed side instead of looking flat.
+- r_srclight 0 brings back the old prop lighting.
+
 ## 0.1.74 2026-11-29
 
 ### P1920 No false prediction-error report when you resume a run
