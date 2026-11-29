@@ -33,6 +33,10 @@
 - Your frame rate now stays at least at the server tick rate everywhere: 66.67 on surf, 100 on bhop. This also covers the lower limit used while the game window is unfocused (cl_idlefps), which could drop you to 60.
 - On a server with sv_cheats 1 you can set lower limits again.
 
+### P1935 More room for full-speed updates in busy lobbies
+- The default gameplay rate is now 200,000 bytes per second on the client and server. This gives larger updates room without changing the movement tick rate. Lower custom rates still work.
+- net_graph now shows server choke separately from packet loss. If both In and Out are low with no choke, check your client frame rate too.
+
 ### P1932 More Source map textures and prop skins load
 - Half-Life 2 episode textures now load automatically from Momentum or your Steam install. This fixes the missing tile in surf_rampbug without a manual mount.
 - Props that name a texture by its full materials path can now use the copy packed in the map. Three prop skins in surf_hallow are fixed; the warning still reports the remaining missing custom material.
