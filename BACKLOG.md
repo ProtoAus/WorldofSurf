@@ -418,13 +418,13 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   its frame (put back on every return), in main's csprogs too.
 
 ## P1879 evidence marks and the Linux tag -- what it leaves (29 Nov, worldofsurf-62)
-- Switch-on (owner, surfd.env, after the generation): SURFD_NOEV=1, SURFD_NOEV_JOURNAL_SINCE=1795255218 (0.1.55);
-  this replaces the two P1703/P1699 items below. Bands: surfd/README.md "Evidence marks".
+- Switch-on (owner, surfd.env, after the generation): SURFD_NOEV=1 (the journal date defaults to 0.1.55); this
+  replaces the two P1703/P1699 items below. Bands: surfd/README.md "Evidence marks".
 - A Windows player still on a client before 0.1.72 keeps losing uploads after 28 Nov 05:48Z and is marked "no
   evidence", not "upload bug" (the owner's band rule). surfd cannot see the client version; the post carries none.
-- The main-menu board (m_board.qc, P1896) shows no evidence tag and no Linux word (colour and the new tooltip only).
+- A narrow lobby board (no WHY column) puts the evidence word after the name again, which takes the name's width.
 - The site's player page rows carry no `plat`, so no Linux tag there.
-- The in-game tags were checked from `scores status` text in a rig, not pixels: lextest.md P1879.
+- Rig screenshots at 1920x1080 only (lobby and main-menu boards, 24-character names); other sizes: lextest.md P1879.
 
 ## P1703 journal in online play -- what it leaves (21 Nov, worldofsurf-47)
 - Set surfd.env SURFD_NOEV_JOURNAL_SINCE to the release time of the build whose menu asks for terms 10 (before it,

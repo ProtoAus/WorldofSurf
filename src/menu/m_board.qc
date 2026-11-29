@@ -26,6 +26,7 @@
 #define MLB_PADCOL  '1 0.416 0.302'
 #define MLB_M_LINUX 1
 #define MLB_M_PAD   2
+#define MLB_M_EV    4         // P1879: the marks hold 4 x the evidence code, noev 1-4 and noevbug 5-8
 
 #define MLB_T_KSF     0
 #define MLB_T_MOM     1
@@ -103,7 +104,7 @@ strbuf mlb_bwho;               // Patch 789: the row's picture mark, "" none
 strbuf mlb_bhand;              // P1198: the row's 12-hex handle (surfd's web_handle), "" none
 strbuf mlb_bms;                // P1199: the row's exact ms as an int string, for DELTA
 strbuf mlb_bsegs;              // P1615: a segmented row's segment count (surfd `segs`), "" unknown
-strbuf mlb_bx;                 // P1896: "<when> <MLB_M_* bits>" (AGE; Linux / controller names)
+strbuf mlb_bx;                 // P1896: "<when> <MLB_M_* marks>" (AGE; Linux / controller names; P1879 evidence)
 int    mlb_refms;              // the #1 row's ms (DELTA's reference)
 float  mlb_anyav;               // some row has one: every name moves over
 
@@ -847,6 +848,7 @@ void(float i, int row) Mlb_Row =
 {
 	local string s;
 	local int ms;
+	local float ev;
 
 	bufstr_set(mlb_brank, i, ftos(json_get_float(json_find_object_child(row, "r"))));
 	if (mlb_focuswho != "")
@@ -870,16 +872,34 @@ void(float i, int row) Mlb_Row =
 	bufstr_set(mlb_bhand, i, (s != "") ? substring(strtolower(digest_hex("SHA256", s)), 0, 12) : "");
 	ms = json_get_integer(json_find_object_child(row, "segs"));
 	bufstr_set(mlb_bsegs, i, (ms > 0i) ? Mlb_Itos(ms) : "");
+	ev = FS_NoevCode(json_get_string(json_find_object_child(row, "noev")));
+	if (!ev)
+	{
+		ev = FS_NoevCode(json_get_string(json_find_object_child(row, "noevbug")));
+		if (ev) ev = ev + 4;
+	}
 	bufstr_set(mlb_bx, i, sprintf("%s %g", Mlb_Itos(json_get_integer(json_find_object_child(row, "when"))),
-	           ((json_get_float(json_find_object_child(row, "plat")) > PLAT_VERIFIED) ? MLB_M_LINUX : 0)
-	           | ((json_get_float(json_find_object_child(row, "pad")) > 0) ? MLB_M_PAD : 0)));
+	           (((json_get_float(json_find_object_child(row, "plat")) > PLAT_VERIFIED) ? MLB_M_LINUX : 0)
+	            | ((json_get_float(json_find_object_child(row, "pad")) > 0) ? MLB_M_PAD : 0)) + ev * MLB_M_EV));
+};
+
+// P1879: the row's tags as the name draws them (`board` status lines).
+string(float i, float f) Mlb_X;
+float(float i) Mlb_Ev;
+string(float i) Mlb_TagWords =
+{
+	local string t;
+	t = (stof(Mlb_X(i, 1)) & MLB_M_LINUX) ? " Linux" : "";
+	if (Mlb_Ev(i))
+		t = sprintf("%s %s (%s)", t, FS_NoevTag(Mlb_Ev(i)), FS_NoevWord(Mlb_Ev(i)));
+	return t;
 };
 
 void(string label, float i) Mlb_PrintRow =
 {
-	print(sprintf("^5board:^7   %s #%s %S %s %s\n", label, bufstr_get(mlb_brank, i),
+	print(sprintf("^5board:^7   %s #%s %S %s %s%s\n", label, bufstr_get(mlb_brank, i),
 	              bufstr_get(mlb_bname, i), bufstr_get(mlb_btime, i),
-	              bufstr_get(mlb_bdate, i)));
+	              bufstr_get(mlb_bdate, i), Mlb_TagWords(i)));
 };
 
 void(float id, float code, float append) Mlb_Fail =
@@ -1458,6 +1478,14 @@ string(float i, float f) Mlb_X =
 	return f ? substring(s, k + 1, -1) : substring(s, 0, k);
 };
 
+// P1879: the row's evidence as an FS_NoevCode (0 none, below 0 the upload-lost notice).
+float(float i) Mlb_Ev =
+{
+	local float e;
+	e = floor(stof(Mlb_X(i, 1)) / MLB_M_EV);
+	return (e > 4) ? 4 - e : e;
+};
+
 // P1615: "" when the row has no count (not segmented, or no recording on the board).
 string(float i) Mlb_SegTip =
 {
@@ -1475,10 +1503,9 @@ string(float i) Mlb_NameTip =
 	local float m;
 	t = Mlb_SegTip(i);
 	m = stof(Mlb_X(i, 1));
-	if (m & MLB_M_LINUX)            // P1879: the site's and the lobby board's words
-		t = strcat("Linux: keyboard and mouse input can't be fully verified on Linux. That is a limit of Linux, not a fault in this run.",
-		           strcmp(t, "") ? "\n" : "", t);
+	if (m & MLB_M_LINUX) t = strcat(PLAT_LINUX_TIP, strcmp(t, "") ? "\n" : "", t);   // P1879: the site's words
 	if (m & MLB_M_PAD) t = strcat("Controller", strcmp(t, "") ? "\n" : "", t);
+	if (Mlb_Ev(i)) t = strcat(t, strcmp(t, "") ? "\n" : "", FS_NoevTip(Mlb_Ev(i)));
 	return t;
 };
 
@@ -1531,8 +1558,8 @@ void(float rw) Mlb_Cols =
 // One row, laid out as the in-game online board's (Scores_DrawOnlineRows).  -> the row was clicked.
 float(vector lp, float i, float rw) Mlb_DrawRow =
 {
-	local float d, li, g, gp, m, av, hot, click, tw, has, tip;
-	local string s, id;
+	local float d, li, g, gp, m, av, hot, click, tw, has, tip, x, lw, ew;
+	local string s, id, et;
 	local int ms;
 	local vector nc;
 
@@ -1595,8 +1622,18 @@ float(vector lp, float i, float rw) Mlb_DrawRow =
 	if (m & MLB_M_LINUX) nc = MLB_LINUX;        // P1603: over "mine", whose row fill still says so
 	if (m & MLB_M_PAD) nc = MLB_PADCOL;         // P1694
 	if (hot) nc = SUI_THEME_ACCENT;
-	UK_Text([lp_x + mlb_c_owner + av + ceil(mlb_cw * 0.6), d], uk_t,
-	        UK_Fit(bufstr_get(mlb_bname, i), mlb_c_ownw - av - mlb_cw, uk_t), nc, 0.9);
+	// P1879: "Linux" and the evidence tag after the name, as the in-game board's (Scores_HelpTag); the name gives way.
+	lw = (m & MLB_M_LINUX) ? UK_TextW(" Linux", uk_ts) : 0;
+	et = FS_NoevTag(Mlb_Ev(i));
+	ew = (et != "") ? UK_TextW(strcat(" ", et), uk_ts) : 0;
+	x = lp_x + mlb_c_owner + av + ceil(mlb_cw * 0.6);
+	s = UK_Fit(bufstr_get(mlb_bname, i), max(mlb_cw * 4, mlb_c_ownw - av - mlb_cw - lw - ew), uk_t);
+	UK_Text([x, d], uk_t, s, nc, 0.9);
+	x = x + UK_TextW(s, uk_t);
+	if (lw > 0)
+		UK_Text([x, d + (uk_t - uk_ts) * 0.5], uk_ts, " Linux", MLB_LINUX, 0.9);
+	if (ew > 0)
+		UK_Text([x + lw, d + (uk_t - uk_ts) * 0.5], uk_ts, strcat(" ", et), SUI_THEME_DIM, (Mlb_Ev(i) < 0) ? 0.6 : 0.9);
 	UK_Text([lp_x + mlb_c_age, d], uk_t, Mlb_Age(i), SUI_THEME_DIM, 0.9);
 
 	// P1590: a line in the new group's colour where the group changes, its pill at the right.

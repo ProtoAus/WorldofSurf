@@ -260,6 +260,7 @@ NOEV_SINCE = 1795219200  # 2026-11-21 00:00 UTC; SURFD_NOEV_SINCE overrides (epo
 # submitted before NOEV_BUGFIX_UNTIL, the 0.1.72 release that fixed Windows uploads (P1854), carries its reason as
 # `noevbug` -- a notice that a game bug lost the evidence -- instead of `noev`.
 NOEV_BUGFIX_UNTIL = 1795844880  # 2026-11-28 05:48 UTC; SURFD_NOEV_BUGFIX_UNTIL overrides
+NOEV_JOURNAL_SINCE = 1795255218  # 2026-11-21 10:00:18 UTC, 0.1.55 (P1703); SURFD_NOEV_JOURNAL_SINCE overrides
 NOEV_MARGIN = 120        # s; the receipt is written at the run's end, a moment before the post
 # s; how long sweep.py holds a receipt's signed journal PENDING (re-read when
 # the .hid appears) before calling it ABSENT.  A 4 MiB journal is 5462 768-byte
@@ -844,12 +845,17 @@ def _epoch_setting(name, default, unset):
     return default
 
 
+_noev_defaults = (NOEV_SINCE, NOEV_BUGFIX_UNTIL)
 NOEV_SINCE = _epoch_setting("SURFD_NOEV_SINCE", NOEV_SINCE, "runs are judged from 21 Nov")
 NOEV_BUGFIX_UNTIL = _epoch_setting("SURFD_NOEV_BUGFIX_UNTIL", NOEV_BUGFIX_UNTIL, "the notice ends at 0.1.72")
+if NOEV_BUGFIX_UNTIL < NOEV_SINCE:
+    log.warning("SURFD_NOEV_BUGFIX_UNTIL %d is before SURFD_NOEV_SINCE %d; both keep their defaults",
+                NOEV_BUGFIX_UNTIL, NOEV_SINCE)
+    NOEV_SINCE, NOEV_BUGFIX_UNTIL = _noev_defaults
 # P1703 (Lex, 21 Nov: runs before the journal became part of online play are "dated, and accepted"): a missing
-# journal counts only for runs submitted from SURFD_NOEV_JOURNAL_SINCE (set it to the release whose menu asks for
-# terms 10). Unset: the journal is never required. P1879: on every platform, Linux included.
-NOEV_JOURNAL_SINCE = _epoch_setting("SURFD_NOEV_JOURNAL_SINCE", 0, "the journal is not required")
+# journal counts only for runs submitted from NOEV_JOURNAL_SINCE. P1879: on every platform, from 0.1.55 by default
+# (Lex: "everyone should have their journals on if they are connected to a lobby"), so SURFD_NOEV=1 is the policy.
+NOEV_JOURNAL_SINCE = _epoch_setting("SURFD_NOEV_JOURNAL_SINCE", NOEV_JOURNAL_SINCE, "the journal counts from 0.1.55")
 # RANKED MEANS LINKED (Patch 629, ROADMAP 14.3 a).  On unless the setting is
 # "0": a ranked row is stored under the SteamID of the account the run's
 # connection proved a key of, and a run with no such account goes to the
@@ -3618,9 +3624,9 @@ def noev_reasons(db, cands):
     """P1699: {(runid, ticks): why} for (runid, submitted, ticks) WOS top-10 candidates whose evidence is missing --
     "receipt" (none was read, or the run has no id), "finish" (P1868: the runid's receipt is for another finish, a
     save-load after a finish keeping the runid), "view" (no view file uploaded) or "journal" (the input journal never
-    arrived; P1879: any platform). A run the receipt reader has not passed yet, or before NOEV_SINCE, is not
-    judged. Read from the stored runs/receipts rows on every request: nothing is written or removed."""
-    cands = [c for c in cands if c[1] >= NOEV_SINCE]
+    arrived; P1879: any platform). The caller passes runs from NOEV_SINCE on (board_rows); one the receipt reader
+    has not passed yet is not judged. Read from the stored runs/receipts rows on every request: nothing is written
+    or removed."""
     if not NOEV_ON or not cands:
         return {}
     try:
@@ -3756,8 +3762,9 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
                 rows[-1]["get"] = token
     # P1699: a WOS top-10 main-course or bonus run whose evidence never arrived (noev_reasons). On a combined board a
     # WOS row's place there bounds its WOS rank from above; past 10 the rank is counted on the board's index.
-    # P1879: `noevbug` before NOEV_BUGFIX_UNTIL, `noev` after; a game whose board knows only `noev` (P1699) shows
-    # nothing for the notice rather than "no evidence". Rows are only annotated, never dropped or reordered.
+    # P1879: `noevbug` (lost to the upload bug) before NOEV_BUGFIX_UNTIL, `noev` after; a game whose board knows
+    # only `noev` (P1699) shows nothing for the notice. "finish" is no upload loss: `noev` in either band. Rows are
+    # only annotated, never dropped or reordered.
     if style != STYLE_TAS and leg == 0 and (tier == TIER_RANKED or combined) and rows:
         cands = []
         for out, row in zip(rows, fetched):
@@ -3775,7 +3782,8 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
         why = noev_reasons(db, [c[:3] for c in cands])
         for runid, sub, ticks, out in cands:
             if (runid, ticks) in why:
-                out["noevbug" if sub < NOEV_BUGFIX_UNTIL else "noev"] = why[(runid, ticks)]
+                w = why[(runid, ticks)]
+                out["noevbug" if sub < NOEV_BUGFIX_UNTIL and w != "finish" else "noev"] = w
     return rows
 
 

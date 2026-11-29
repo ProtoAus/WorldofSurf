@@ -1181,20 +1181,23 @@ never arrived; every platform, from `SURFD_NOEV_JOURNAL_SINCE`). Submission time
 | submitted | key | the boards show |
 |---|---|---|
 | before `SURFD_NOEV_SINCE` | none | nothing (not judged) |
-| up to `SURFD_NOEV_BUGFIX_UNTIL` | `noevbug` | "upload bug": lost while uploads were broken, not held against the player |
+| up to `SURFD_NOEV_BUGFIX_UNTIL` | `noevbug` | "upload lost", softer: a game bug lost the files, not the player's fault |
 | from `SURFD_NOEV_BUGFIX_UNTIL` | `noev` | "no evidence" and the reason |
 
-A game whose board predates P1879 shows "no evidence" for `noev` and nothing for `noevbug`. `plat: 1` (P1603) is
-on every Linux row whatever the evidence; the site and the lobby's board show a Linux tag ("keyboard and mouse
-input can't be fully verified on Linux"). Settings, epoch seconds (environment, then surfd.env; a malformed value
-logs a warning and keeps the default):
+`finish` is no upload loss: it is `noev` in either band. The evidence keys exist only with `SURFD_NOEV=1`. A game
+whose board predates P1879 shows "no evidence" for `noev` and nothing for `noevbug`. `plat: 1` (P1603) is on every
+Linux row whatever the evidence and the switch; the site, the lobby board (csprogs) and the main-menu board show a
+"Linux" tag ("Linux can't prove key presses and mouse clicks came from a real keyboard and mouse"). The lobby
+board puts the evidence word in its WHY column where it has one, so a long name keeps its width. Settings, epoch
+seconds (environment, then surfd.env; a malformed value, or a notice ending before judging starts, logs a warning
+and keeps the defaults):
 
 | setting | default | recommended |
 |---|---|---|
-| `SURFD_NOEV` | unset = off | `1` (the owner's switch) |
+| `SURFD_NOEV` | unset = off | `1` (the owner's switch; alone it turns on the whole policy) |
 | `SURFD_NOEV_SINCE` | 1795219200 (21 Nov 2026 00:00 UTC) | the default |
 | `SURFD_NOEV_BUGFIX_UNTIL` | 1795844880 (28 Nov 05:48 UTC, 0.1.72, the Windows upload fix) | the default |
-| `SURFD_NOEV_JOURNAL_SINCE` | unset = the journal is never required | 1795255218 (21 Nov 10:00:18 UTC, 0.1.55: the journal is part of online play on every platform) |
+| `SURFD_NOEV_JOURNAL_SINCE` | 1795255218 (21 Nov 10:00:18 UTC, 0.1.55: the journal is part of online play); 0 = never | the default |
 
 Check: `python3 surfd/test_noev.py`.
 

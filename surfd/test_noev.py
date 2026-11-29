@@ -6,19 +6,65 @@ P1879: the journal is required on every platform; runs from 21 Nov to the 0.1.72
 
     python surfd/test_noev.py
 """
+import atexit
 import calendar
+import importlib
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_board  # noqa: E402
-from test_plat import check, FAILS  # noqa: E402
+os.environ.setdefault("SURFD_RANKED_LINKED", "0")
+# P1879 review: its own harness, not test_board's, whose import runs that whole suite (and its migrate-race flake).
+FAILS = []
+_HOMES = []
+atexit.register(lambda: [shutil.rmtree(h, ignore_errors=True) for h in _HOMES])
+
+
+def check(what, ok, detail=""):
+    print(("ok    " if ok else "FAIL  ") + what + (("  [%s]" % (detail,)) if detail and not ok else ""))
+    if not ok:
+        FAILS.append(what)
 
 
 def eq(label, got, want):
     check(label, got == want, (got, want))
+
+
+def fresh(key="testkey"):
+    """surfd imported against a throwaway home, as test_board.fresh."""
+    home = tempfile.mkdtemp(prefix="surfd-noev-")
+    _HOMES.append(home)
+    db = os.path.join(home, "test.db")
+    with open(os.path.join(home, "surfd.env"), "w") as fh:
+        fh.write("SURFD_KEY=%s\n" % key)
+    os.environ.update(SURFD_HOME=home, SURFD_DB=db, SURFD_ENV=os.path.join(home, "surfd.env"),
+                      SURFD_RUNS=os.path.join(home, "runs"))
+    os.makedirs(os.environ["SURFD_RUNS"], exist_ok=True)
+    for k in ("SURFD_EVIDENCE", "SURFD_KEEP", "SURFD_PUBLIC_HOST", "SURFD_TRUSTED"):
+        os.environ.pop(k, None)
+    sys.modules.pop("surfd", None)
+    mod = importlib.import_module("surfd")
+    mod._test_home, mod._test_db = home, db
+    return mod
+
+
+def submit(mod, key="testkey", **kw):
+    form = {"key": key, "map": "surf_test", "track": "0", "leg": "0", "player": "alice", "name": "Alice",
+            "ticks": "4108", "tickrate": "66.666667", "flags": "0", "node": "p27510", "runid": "r1"}
+    form.update({k: str(v) for k, v in kw.items() if v is not None})
+    resp = mod.app.test_client().post("/api/run", data=form, environ_base={"REMOTE_ADDR": "127.0.0.1"})
+    return resp.get_json() if resp.status_code == 200 else "HTTP %d" % resp.status_code
+
+
+def board(mod, **kw):
+    args = {"map": "surf_test"}
+    args.update({k: str(v) for k, v in kw.items()})
+    resp = mod.app.test_client().get("/api/board", query_string=args, environ_base={"REMOTE_ADDR": "127.0.0.1"})
+    return resp.get_json() if resp.status_code == 200 else "HTTP %d" % resp.status_code
 
 
 def sql(mod, query, args=()):
@@ -57,6 +103,7 @@ def marks(body):
 
 T21 = calendar.timegm((2026, 11, 21, 0, 0, 0))      # NOEV_SINCE's default
 T072 = calendar.timegm((2026, 11, 28, 5, 48, 0))    # 0.1.72 published (P1854's Windows upload fix)
+T055 = calendar.timegm((2026, 11, 21, 10, 0, 18))   # 0.1.55 published (P1703: the journal is part of online play)
 WHYS = ("receipt", "finish", "view", "journal")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -72,13 +119,13 @@ def bare(rows, by="player"):
 
 
 def p1879_bands():
-    mod = test_board.fresh()
+    mod = fresh()
     setup(mod)
     # ranks 1-10: each reason on Windows (w-) and Linux (l-), then a complete pair; 11 and 12 are never judged
     seed = [("w-%s" % w, None) for w in WHYS] + [("l-%s" % w, "1") for w in WHYS] \
         + [("w-ok", None), ("l-ok", "1"), ("l-r11", "1"), ("w-r12", None)]
     for i, (player, plat) in enumerate(seed):
-        body = test_board.submit(mod, player=player, name=player.upper(), ticks=str(4000 + i * 100),
+        body = submit(mod, player=player, name=player.upper(), ticks=str(4000 + i * 100),
                                  runid="r-" + player, plat=plat)
         if not (isinstance(body, dict) and body.get("stored")):
             check("P1879 seed %s stored" % player, False, body)
@@ -94,7 +141,7 @@ def p1879_bands():
     linux = {p: (1 if plat else None) for p, plat in seed}
 
     def page(**kw):
-        return test_board.board(mod, limit="50", **kw)["rows"]
+        return board(mod, limit="50", **kw)["rows"]
 
     mod.NOEV_ON = False
     off = page()
@@ -104,6 +151,8 @@ def p1879_bands():
     eq("P1879 control: no evidence key with the switch off", {t[:2] for t in tags(off).values()}, {(None, None)})
 
     mod.NOEV_ON = True
+    eq("P1879 review: the journal is required from 0.1.55 by default (SURFD_NOEV=1 alone)",
+       mod.NOEV_JOURNAL_SINCE, T055)
     mod.NOEV_JOURNAL_SINCE = T21
     until = getattr(mod, "NOEV_BUGFIX_UNTIL", None)
     eq("P1879: the notice ends at the 0.1.72 release by default", until, T072)
@@ -119,8 +168,10 @@ def p1879_bands():
             control = page(tier=tier)
             mod.NOEV_ON = True
             rows = page(tier=tier)
-            want = {p: ((want_reason[p] if key == "noev" else None),
-                        (want_reason[p] if key == "noevbug" else None), linux[p]) for p in players}
+            # review 1: "finish" is no upload loss, so it is `noev` in the notice band too
+            lost = {p: key == "noevbug" and want_reason[p] != "finish" for p in players}
+            want = {p: ((want_reason[p] if key and not lost[p] else None),
+                        (want_reason[p] if lost[p] else None), linux[p]) for p in players}
             eq("P1879 %s, %s board: %s" % (label, tier, key or "nothing judged"), tags(rows), want)
             eq("P1879 %s, %s board: every run still listed, in order, nothing else changed" % (label, tier),
                (len(rows), bare(rows)), (len(players), control))
@@ -130,7 +181,9 @@ def p1879_bands():
                                                                      "style": "clean"})
     web = resp.get_json().get("rows", []) if resp.status_code == 200 else []
     eq("P1879 site board: the notice, the reason and the Linux tag reach /board/api/map",
-       tags(web, "name"), {p.upper(): (None, want_reason[p], linux[p]) for p in players})
+       tags(web, "name"), {p.upper(): ((want_reason[p] if want_reason[p] == "finish" else None),
+                                       (want_reason[p] if want_reason[p] != "finish" else None), linux[p])
+                           for p in players})
     return mod
 
 
@@ -140,14 +193,19 @@ def p1879_settings():
     try:
         os.environ.update({"SURFD_NOEV_SINCE": "1795000000", "SURFD_NOEV_BUGFIX_UNTIL": "1795900000",
                            "SURFD_NOEV_JOURNAL_SINCE": "1795255218"})
-        mod = test_board.fresh()
+        mod = fresh()
         eq("P1879: SURFD_NOEV_SINCE / _BUGFIX_UNTIL / _JOURNAL_SINCE are read as epoch seconds",
            (mod.NOEV_SINCE, getattr(mod, "NOEV_BUGFIX_UNTIL", None), mod.NOEV_JOURNAL_SINCE),
            (1795000000, 1795900000, 1795255218))
         os.environ.update({"SURFD_NOEV_SINCE": "28 Nov", "SURFD_NOEV_BUGFIX_UNTIL": "-1",
                            "SURFD_NOEV_JOURNAL_SINCE": "soon"})
-        mod = test_board.fresh()
+        mod = fresh()
         eq("P1879: a value that is not epoch seconds keeps the default",
+           (mod.NOEV_SINCE, getattr(mod, "NOEV_BUGFIX_UNTIL", None), mod.NOEV_JOURNAL_SINCE), (T21, T072, T055))
+        os.environ.update({"SURFD_NOEV_SINCE": "1795900000", "SURFD_NOEV_BUGFIX_UNTIL": "1795800000",
+                           "SURFD_NOEV_JOURNAL_SINCE": "0"})
+        mod = fresh()
+        eq("P1879 review: a notice that ends before judging starts is refused (both defaults); 0 = never required",
            (mod.NOEV_SINCE, getattr(mod, "NOEV_BUGFIX_UNTIL", None), mod.NOEV_JOURNAL_SINCE), (T21, T072, 0))
     finally:
         for k, v in saved.items():
@@ -166,21 +224,25 @@ def p1879_boards_read_every_word():
         m = re.search(r"var %s = \{(.*?)\};" % var, js, re.S)
         return set(re.findall(r"(\w+):", m.group(1))) if m else set()
     eq("P1879 site: a 'No evidence' tooltip for every reason", set(WHYS) <= keys("NOEV_TIP"), True)
-    eq("P1879 site: an upload-bug notice for every reason", set(WHYS) <= keys("NOEVBUG_WHAT"), True)
+    eq("P1879 site: an upload-lost notice for every reason but finish",
+       {"receipt", "view", "journal"} <= keys("NOEVBUG_WHAT"), True)
     eq("P1879 site: rows read `noevbug`", "o.noevbug" in js, True)
     eq("P1879 site: the Linux tag is a visible tag, not only a colour", "tag('ostag', PLAT_TAG, PLAT_TIP)" in js, True)
-    with open(os.path.join(HERE, "..", "src", "client", "cl_online.qc"), encoding="utf-8") as fh:
-        qc = fh.read()
-    eq("P1879 lobby board: cl_online.qc reads `noevbug` and every reason word",
-       all('"%s"' % w in qc for w in WHYS + ("noevbug",)), True)
+    qc = {}
+    for f in ("client/cl_online.qc", "menu/m_board.qc", "shared/sh_boardstyle.qc"):
+        with open(os.path.join(HERE, "..", "src", f), encoding="utf-8") as fh:
+            qc[f] = fh.read()
+    eq("P1879 lobby and menu boards read `noevbug`; their shared code knows every reason word",
+       ('"noevbug"' in qc["client/cl_online.qc"], '"noevbug"' in qc["menu/m_board.qc"],
+        all('"%s"' % w in qc["shared/sh_boardstyle.qc"] for w in WHYS)), (True, True, True))
 
 
 def main():
-    mod = test_board.fresh()
+    mod = fresh()
     setup(mod)
     # twelve WOS runs, p00 fastest; p11, p10 slowest (ranks 11, 12 -> never judged)
     for i in range(12):
-        body = test_board.submit(mod, player="p%02d" % i, name="P%02d" % i, ticks=str(4000 + i * 100),
+        body = submit(mod, player="p%02d" % i, name="P%02d" % i, ticks=str(4000 + i * 100),
                                  runid="r-p%02d" % i, plat="1" if i == 4 else None)
         if not (isinstance(body, dict) and body.get("stored")):
             check("seed run %d stored" % i, False, body)
@@ -190,31 +252,34 @@ def main():
     receipt(mod, "r-p03", journal="ABSENT")              # a Windows run without its journal
     receipt(mod, "r-p04", journal="ABSENT")              # a Linux run (plat 1): P1879, the journal is expected too
     # p10 and p11 (ranks 11 and 12) have no receipt
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("no watermark: nothing is marked", [k for k, v in m.items() if v], [])
 
     sub = max(r[0] for r in sql(mod, "SELECT submitted FROM runs"))
     watermark(mod, sub + mod.NOEV_MARGIN - 1)
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("the reader has not passed them: nothing is marked", [k for k, v in m.items() if v], [])
 
     watermark(mod, sub + mod.NOEV_MARGIN + 10)
     sql(mod, "DELETE FROM receipts WHERE runid = 'r-p09'")   # rank 10, no receipt
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("SURFD_NOEV unset (the default): nothing is marked", [k for k, v in m.items() if v], [])
     mod.NOEV_ON = True
-    m = marks(test_board.board(mod))
-    eq("no journal date set: a missing Windows journal is not required", m.get("p03"), None)
+    m = marks(board(mod))
+    eq("P1879 review: SURFD_NOEV=1 alone marks a missing journal (0.1.55 default)", m.get("p03"), "journal")
+    mod.NOEV_JOURNAL_SINCE = 0
+    m = marks(board(mod))
+    eq("a journal date of 0: a missing journal is not required", m.get("p03"), None)
     mod.NOEV_JOURNAL_SINCE = sub + 1
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("runs before the journal date are accepted without one (P1703)", m.get("p03"), None)
     mod.NOEV_JOURNAL_SINCE = 1
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("ranked board: the missing pieces are named",
           {k: v for k, v in m.items() if v}, {"p02": "view", "p03": "journal", "p04": "journal", "p09": "receipt"})
     eq("P1879: a Linux run without a journal is marked like a Windows one", m.get("p04"), "journal")
     eq("ranks 11 and 12 (no receipts) are not judged", (m.get("p10"), m.get("p11")), (None, None))
-    eq("complete evidence carries no key", "noev" in [r for r in test_board.board(mod)["rows"]
+    eq("complete evidence carries no key", "noev" in [r for r in board(mod)["rows"]
                                                          if r["player"] == "p00"][0], False)
 
     # P1868: a receipt signing another finish of the same runid (a save-load after a finish) is not this run's
@@ -222,13 +287,13 @@ def main():
     sql(mod, "UPDATE receipts SET ticks = 4600 WHERE runid = 'r-p06'")      # p06 finished at 4600: its own
     sql(mod, "UPDATE receipts SET ticks = -1 WHERE runid = 'r-p07'")        # unkept: that very finish (review 2)
     sql(mod, "UPDATE receipts SET ticks = 0 WHERE runid = 'r-p08'")         # an abandon signs no finish
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("P1868: only the run whose finish the receipt is for is covered by it",
        (m.get("p05"), m.get("p06"), m.get("p07"), m.get("p08")), ("finish", None, None, "finish"))
     sql(mod, "UPDATE receipts SET ticks = -2 WHERE runid = 'r-p08'")
     # review 1: two rows sharing a runid are judged by their own ticks (p08 takes p06's runid, finishing at 4800)
     sql(mod, "UPDATE runs SET runid = 'r-p06' WHERE player = 'p08'")
-    m = marks(test_board.board(mod))
+    m = marks(board(mod))
     eq("P1868: rows sharing a runid are marked by their own finish", (m.get("p06"), m.get("p08")), (None, "finish"))
     sql(mod, "UPDATE runs SET runid = 'r-p08' WHERE player = 'p08'")
     sql(mod, "UPDATE receipts SET ticks = -2 WHERE runid IN ('r-p05', 'r-p06', 'r-p07')")
@@ -237,7 +302,7 @@ def main():
     sql(mod, "INSERT INTO runs (map, track, leg, tier, style, player, name, ticks, tickrate, millis, flags, node,"
              " runid, submitted, replay_id) VALUES ('surf_test', 0, 0, 'momentum', 'clean', '7656', 'Imp', 100,"
              " 66.666667, 1000, 0, '', '', 1, 0)")
-    m = marks(test_board.board(mod, tier="combined", limit="20"))
+    m = marks(board(mod, tier="combined", limit="20"))
     eq("combined board: the same WOS runs are marked, p09 at place 11 included",
           {k: v for k, v in m.items() if v}, {"p02": "view", "p03": "journal", "p04": "journal", "p09": "receipt"})
 
@@ -245,14 +310,14 @@ def main():
     old = mod.NOEV_SINCE
     mod.NOEV_SINCE = sub + 1
     try:
-        m = marks(test_board.board(mod))
+        m = marks(board(mod))
         eq("runs before NOEV_SINCE are not marked", [k for k, v in m.items() if v], [])
     finally:
         mod.NOEV_SINCE = old
 
     # a stage board is not judged
-    test_board.submit(mod, player="st", name="St", ticks="500", leg="2", runid="r-st")
-    m = marks(test_board.board(mod, leg=2))
+    submit(mod, player="st", name="St", ticks="500", leg="2", runid="r-st")
+    m = marks(board(mod, leg=2))
     eq("a stage row is not marked", m.get("st"), None)
 
     p1879_bands()

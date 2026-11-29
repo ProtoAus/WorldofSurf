@@ -86,3 +86,50 @@ vector(float g) FS_GroupColour =
 	if (g == 6) return '0.4 0.72 1';
 	return '0.55 0.55 0.6';
 };
+
+// P1879: surfd's evidence reason words (noev_reasons) as codes and the boards' words for them (board.js NOEV_TIP,
+// NOEVBUG_TIP). Above 0 a code is `noev` (no evidence), below 0 `noevbug` (files lost to the 21-28 Nov upload bug).
+// An unknown word reads as "receipt", as on the site.
+#define NOEV_RECEIPT 1
+#define NOEV_FINISH  2
+#define NOEV_VIEW    3
+#define NOEV_JOURNAL 4
+float(string w) FS_NoevCode =
+{
+	if (w == "") return 0;
+	if (!strcmp(w, "finish")) return NOEV_FINISH;
+	if (!strcmp(w, "view")) return NOEV_VIEW;
+	if (!strcmp(w, "journal")) return NOEV_JOURNAL;
+	return NOEV_RECEIPT;
+};
+
+string(float c) FS_NoevWord =
+{
+	c = fabs(c);
+	return (c == NOEV_FINISH) ? "finish" : (c == NOEV_VIEW) ? "view" : (c == NOEV_JOURNAL) ? "journal" : "receipt";
+};
+
+// The tag after a name ("" none) and its tooltip line.
+string(float c) FS_NoevTag =
+{
+	return (c > 0) ? "no evidence" : (c < 0) ? "upload lost" : "";
+};
+
+string(float c) FS_NoevTip =
+{
+	local string what;
+	if (c > 0)
+	{
+		if (c == NOEV_FINISH)
+			return "No evidence: the signed record we got is for a different attempt, so it can't confirm this time. The run stays on the board.";
+		if (c == NOEV_VIEW)
+			return "No evidence: the recording of where the player looked never arrived. The run stays on the board.";
+		if (c == NOEV_JOURNAL)
+			return "No evidence: the recording of keyboard and mouse timing never arrived. The run stays on the board.";
+		return "No evidence: the game's signed record of this run never arrived. The run stays on the board.";
+	}
+	c = -c;
+	what = (c == NOEV_VIEW) ? "the recording of where the player looked"
+	     : (c == NOEV_JOURNAL) ? "the recording of keyboard and mouse timing" : "the game's signed record of this run";
+	return sprintf("Some of this run's files were lost by a game bug from 21 to 28 Nov (now fixed). Not the player's fault. The run stays ranked. Missing: %s.", what);
+};

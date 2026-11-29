@@ -8,17 +8,15 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_board  # noqa: E402
 import test_noev  # noqa: E402
-from test_plat import FAILS  # noqa: E402
-from test_noev import eq  # noqa: E402
+from test_noev import eq, FAILS  # noqa: E402
 
 
 def main():
-    mod = test_board.fresh()
+    mod = test_noev.fresh()
     test_noev.setup(mod)
     for player, ticks in (("pa", 4000), ("pb", 4100)):
-        test_board.submit(mod, player=player, name=player.upper(), ticks=str(ticks), runid="r-" + player)
+        test_noev.submit(mod, player=player, name=player.upper(), ticks=str(ticks), runid="r-" + player)
     test_noev.receipt(mod, "r-pa", ticks=4000)          # pa's own finish
     test_noev.receipt(mod, "r-pb", ticks=4300)          # pb's runid: the receipt is for an earlier, slower finish
     import admin

@@ -3,9 +3,10 @@
 ## P1879 leaderboard tags (after the surfd generation and a lobby progs deploy)
 
 - On a lobby, open the leaderboard (Tab) on a map with a Linux run in the top 10: the name has a small blue "Linux" word,
-  and hovering the name says "keyboard and mouse input can't be fully verified on Linux". With SURFD_NOEV=1 a top-10 run
-  missing evidence says "no evidence" (hover names the missing piece) or, for 21-28 Nov runs, "upload bug". Check the
-  words fit beside a long name. The site board (proto.bar/worldofsurf/board) shows the same tags.
+  and hovering the name says "Linux can't prove key presses and mouse clicks came from a real keyboard and mouse". With
+  SURFD_NOEV=1 a top-10 run missing evidence says "no evidence" in the WHY column (hover names the missing piece) or,
+  for 21-28 Nov runs, a dimmer "upload lost". Same on the main-menu board (0.1.74) and the site board. Checked by rig
+  at 1920x1080 only: look at your own window size, and a narrow one (the word moves after the name there).
 
 ## P1908 Maps filters as switches
 

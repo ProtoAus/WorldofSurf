@@ -59,28 +59,27 @@
   function n0(x) { return x || 0; }
 
   // P1603: surfd's `plat` above 0 (the Linux game: no Windows raw-input check, and its journal cannot see injected
-  // keys). P1879: a visible tag on every Linux row as well as the colour; the game's words.
+  // input). P1879: a visible tag on every Linux row as well as the colour; the game's words.
   var PLAT_TAG = 'Linux';
-  var PLAT_TIP = 'Linux: keyboard and mouse input can\'t be fully verified on Linux. That is a limit of Linux, '
-    + 'not a fault in this run.';
+  var PLAT_TIP = 'Linux can\'t prove key presses and mouse clicks came from a real keyboard and mouse. '
+    + 'Mouse aim is still checked. A limit of Linux, not a fault in this run.';
   // P1694: surfd's `pad` (the run used a controller): light fire red, over Linux's sky blue.
   var PAD_TIP = 'Controller';
   // P1699: what surfd's `noev` word means on a WOS top-10 run (P1879: plain words, the game's too).
-  var NOEV_TIP = { receipt: 'No evidence: no signed receipt. The game signs every finished run; '
-                     + 'no signature arrived for this one.',
-                   finish: 'No evidence: the receipt is for a different finish. This run\'s signature '
-                     + 'belongs to another finish of the same run.',
-                   view: 'No evidence: the view file never arrived. It records where the player looked.',
-                   journal: 'No evidence: the input journal never arrived. It records the player\'s '
-                     + 'keyboard and mouse timing.' };
-  // P1879: surfd's `noevbug`, the same words for a run from 21-28 Nov, when a game bug lost uploads (P1854).
-  var NOEVBUG_TAG = 'upload bug';
-  var NOEVBUG_WHAT = { receipt: 'no signed receipt arrived', finish: 'the receipt is for a different finish',
-                       view: 'the view file never arrived', journal: 'the input journal never arrived' };
+  var NOEV_TIP = { receipt: 'No evidence: the game\'s signed record of this run never arrived. The run stays on the board.',
+                   finish: 'No evidence: the signed record we got is for a different attempt, so it can\'t confirm '
+                     + 'this time. The run stays on the board.',
+                   view: 'No evidence: the recording of where the player looked never arrived. The run stays on the board.',
+                   journal: 'No evidence: the recording of keyboard and mouse timing never arrived. The run stays '
+                     + 'on the board.' };
+  // P1879: surfd's `noevbug`, a 21-28 Nov run whose files a game bug lost (P1854); "finish" is never one.
+  var NOEVBUG_TAG = 'upload lost';
+  var NOEVBUG_WHAT = { receipt: 'the game\'s signed record of this run', view: 'the recording of where the player looked',
+                       journal: 'the recording of keyboard and mouse timing' };
   var NOEVBUG_TIP = {};
   Object.keys(NOEVBUG_WHAT).forEach(function (k) {
-    NOEVBUG_TIP[k] = 'Evidence missing (' + NOEVBUG_WHAT[k] + ') while a game upload bug was losing files, '
-      + '21-28 Nov. It was fixed in 0.1.72 and is not held against the player.';
+    NOEVBUG_TIP[k] = 'Some of this run\'s files were lost by a game bug from 21 to 28 Nov (now fixed). Not the '
+      + 'player\'s fault. The run stays ranked. Missing: ' + NOEVBUG_WHAT[k] + '.';
   });
   // P1710: surfd's `oldgame` (the run's game could not count scripts or controller use): it ranks, marked.
   var OLDGAME_TIP = 'Unchecked: this run\'s game was too old to report its script and controller checks. It stays up, valid as of its date.';
@@ -89,7 +88,7 @@
     function tag(cls, text, tip) { var t = el('span', cls, text); t.title = tip; into.appendChild(t); }
     if (o.plat > 0) { tag('ostag', PLAT_TAG, PLAT_TIP); }
     if (o.noev) { tag('noev', 'no evidence', NOEV_TIP[o.noev] || NOEV_TIP.receipt); }
-    else if (o.noevbug) { tag('noev', NOEVBUG_TAG, NOEVBUG_TIP[o.noevbug] || NOEVBUG_TIP.receipt); }
+    else if (o.noevbug) { tag('noev lost', NOEVBUG_TAG, NOEVBUG_TIP[o.noevbug] || NOEVBUG_TIP.receipt); }
     if (o.oldgame) { tag('noev', 'unchecked', OLDGAME_TIP); }
   }
   function markOf(o) { return o.pad ? ' pad' : (o.plat > 0 ? ' linux' : ''); }

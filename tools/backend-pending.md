@@ -7,9 +7,9 @@ Lex 29 Nov: runs stay up, tagged; the journal is expected from every lobby run; 
 SURFD_NOEV_BUGFIX_UNTIL settings), web/board.js + board.css (Linux tag, per-reason tooltips, the notice). No new files,
 no schema change. board.js/css alone could go ahead via publish_board.py (it reads `plat`, and `noev` as before).
 Lobby QC (cl_online/cl_scores: Linux tag, reasons, the notice) rides a lobby progs deploy; menu.dat's Linux tooltip
-rides a release. Switch-on is the owner's, in surfd.env, after the generation (README "Evidence marks"):
-  SURFD_NOEV=1  SURFD_NOEV_JOURNAL_SINCE=1795255218 (0.1.55)  [SURFD_NOEV_SINCE 21 Nov and
-  SURFD_NOEV_BUGFIX_UNTIL 1795844880 = 0.1.72 are the defaults]
+rides a release (0.1.74: Linux word, evidence tags and tooltips). Switch-on is the owner's, in surfd.env, after
+the generation (README "Evidence marks"): SURFD_NOEV=1 alone (round 2: the journal date defaults to 0.1.55,
+1795255218; SURFD_NOEV_SINCE 21 Nov and SURFD_NOEV_BUGFIX_UNTIL 1795844880 = 0.1.72 are defaults too).
 Pi, 29 Nov ~05:10Z (read-only): Linux ranked rows since 21 Nov with a receipt have a journal read (BLIND/OK) in 94 of
 115 before 0.1.72 and 12 of 12 after; Linux replays with a receipt: 80 of 80. Windows rows: 60 of 229 before, 100 of
 139 after. Simulated top 10 (a read-only script, not surfd) from 0.1.72: Windows 35 complete, 3 journal, 3 view,

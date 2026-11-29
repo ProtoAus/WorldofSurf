@@ -2374,15 +2374,23 @@ float(vector rp, vector rs, float tick, float pad) Scores_DrawLocalRows =
   its tag ran over the time and changed how it read (1:06.990 as 2:06.990, the
   review).  The UI face must be set: the cut is measured.
 */
+// P1879: the WHY column's evidence word for a WOS row ("" none, or the column is not shown).
+string(float idx) Scores_EvWhy =
+{
+	if (!sb_colon[SBK_TAG] || Online_WhyString(idx) != "")
+		return "";
+	return FS_NoevTag(ob_noev[idx]);
+};
+
 // P1569: a helped run's runner count ("" none) and the hover line naming every runner.
 string(float idx) Scores_HelpTag =
 {
 	local string h, ev;
 	ev = (ob_plat[idx] > PLAT_VERIFIED) ? " ^x3CFLinux^7" : "";   // P1879: a word as well as the colour
-	if (ob_noev[idx] > 0)                                       // P1699
-		ev = strcat(ev, " ^x888no evidence^7");
-	else if (ob_noev[idx] < 0)                                  // P1879: the 21-28 Nov upload-bug notice
-		ev = strcat(ev, " ^x888upload bug^7");
+	// P1699/P1879: the evidence word; in the WHY column when it is shown (Scores_EvWhy), so the name keeps its width
+	if (!sb_colon[SBK_TAG])
+	if (ob_noev[idx])
+		ev = strcat(ev, (ob_noev[idx] > 0) ? " ^x888" : " ^x666", FS_NoevTag(ob_noev[idx]), "^7");
 	if (ob_oldgame[idx] > 0)                                    // P1710
 		ev = strcat(ev, " ^x888unchecked^7");
 	h = bufstr_get(ob_bhelp, idx);
@@ -2412,12 +2420,11 @@ string(float idx) Scores_OnlineTip =
 		t = strcat((ob_segs[idx] == 1) ? "1 segment" : sprintf("%g segments", ob_segs[idx]),
 		           strcmp(t, "") ? "\n" : "", t);
 	if (ob_plat[idx] > PLAT_VERIFIED)
-		t = strcat("Linux: keyboard and mouse input can't be fully verified on Linux. That is a limit of Linux, not a fault in this run.",
-		           strcmp(t, "") ? "\n" : "", t);
+		t = strcat(PLAT_LINUX_TIP, strcmp(t, "") ? "\n" : "", t);
 	if (ob_pad[idx] > 0)            // P1694
 		t = strcat("Controller", strcmp(t, "") ? "\n" : "", t);
 	if (ob_noev[idx])               // P1699, P1879
-		t = strcat(t, strcmp(t, "") ? "\n" : "", Online_NoevTip(ob_noev[idx]));
+		t = strcat(t, strcmp(t, "") ? "\n" : "", FS_NoevTip(ob_noev[idx]));
 	if (ob_oldgame[idx] > 0)        // P1710
 		t = strcat(t, strcmp(t, "") ? "\n" : "", "Unchecked: this run's game was too old to report its script and controller checks; it stays up, valid as of its date");
 	return t;
@@ -2807,6 +2814,16 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 			if (s != "")
 				Scores_Cell(lp, SBK_TAG, d,
 				            s, SBC_WARN, 0.85);
+			else if (Scores_EvWhy(idx) != "")       // P1879: the evidence word, its tooltip on hover
+			{
+				s = strcat("sb_why", ftos(idx));
+				sui_action_element([lp_x + sb_colx[SBK_TAG], lp_y], [rec_sb_cw * 9.5, rec_sb_rowh], s, sui_noop);
+				Scores_Cell(lp, SBK_TAG, d, Scores_EvWhy(idx), SBC_DIM, (ob_noev[idx] > 0) ? 0.85 : 0.5);
+				if (sui_is_released(s))
+					pick = idx + 1;             // still the row's click
+				if (sui_is_hovered(s))
+					sui_tooltip_for(s, FS_NoevTip(ob_noev[idx]), ui_cv_scale);
+			}
 		}
 		Scores_LineCell(lp, idx);           // Patch 433
 		// P1590: a line in the new group's colour where the group changes, over both rows.
@@ -4898,8 +4915,8 @@ void() Scores_Status =
 	{
 		Font_Set(ui_font_ui);
 		for (i = 0; i < ob_n && i < 12; i = i + 1)   // P1879: and its hover, one line
-			print(sprintf("  drawn %g \"%s\"  tip \"%s\"\n", i, Scores_OnlineName(i),
-			              strreplace("\n", " | ", Scores_OnlineTip(i))));
+			print(sprintf("  drawn %g \"%s\"  why \"%s\"  tip \"%s\"\n", i, Scores_OnlineName(i),
+			              Scores_EvWhy(i), strreplace("\n", " | ", Scores_OnlineTip(i))));
 		Font_Reset();
 	}
 	print(sprintf("  follow %g leg %g/%g ticks %g  seek %g wait %g  rank %g\n",

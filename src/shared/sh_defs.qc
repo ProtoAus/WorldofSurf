@@ -2293,7 +2293,9 @@ float(float ver) FS_ProfileFields =
 // reserved for movement styles). A client without in_rawinput ranks and is marked; the .rec's
 // `plat`, surfd's `plat` and the boards' sky blue carry it. 0 when absent; later values extend it.
 #define PLAT_VERIFIED 0     // Windows raw input: the guard checks applied
-#define PLAT_LINUX    1     // no in_rawinput (in_win.c only): "Linux: Not mouse verified"
+#define PLAT_LINUX    1     // no in_rawinput (in_win.c only); its journal cannot see injected keys or clicks
+// P1879: the boards' Linux tooltip (board.js PLAT_TIP has the same words).
+#define PLAT_LINUX_TIP "Linux can't prove key presses and mouse clicks came from a real keyboard and mouse. Mouse aim is still checked. A limit of Linux, not a fault in this run."
 // P1083 (owner, 28 Oct): ranked runs use the standard move size, 450 per axis
 // (cl_forwardspeed/backspeed/sidespeed/upspeed, cl_movespeedkey 1). CSQC caps there.
 #define RUN_MOVE_STD 450

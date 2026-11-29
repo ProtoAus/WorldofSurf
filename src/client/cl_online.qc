@@ -286,8 +286,8 @@ float  *ob_ver;
 float  *ob_plat;
 float  *ob_pad;            // P1694: surfd's `pad`, 1 = the run used a controller; sent only when set
 float  *ob_oldgame;        // P1710: surfd's `oldgame`, 1 = its game could not count scripts/controller; only when set
-float  *ob_noev;           // P1699: surfd's `noev` as an OB_NOEV_* code (no evidence); P1879: minus the code for
-                           // `noevbug`, the upload-bug notice (21-28 Nov), so "> 0" still means "no evidence"
+float  *ob_noev;           // P1699: surfd's `noev` as a NOEV_* code; P1879: minus the code for `noevbug` (the
+                           // 21-28 Nov upload loss), so "> 0" still means "no evidence" (sh_boardstyle.qc)
 float  *ob_segs;           // P1615: a segmented row's segment count (surfd `segs`), 0 unknown
 
 float  ob_bget;            // strbuf: NanoPi Momentum demo handle per row
@@ -577,48 +577,6 @@ void(float track, float leg, string tier, string style) Online_JumpToMe =
 	Online_FetchAt(track, leg, tier, style, who);
 };
 
-// P1879: surfd's evidence reason words (noev_reasons). An unknown word reads as "receipt", as on the site.
-#define OB_NOEV_RECEIPT 1
-#define OB_NOEV_FINISH  2
-#define OB_NOEV_VIEW    3
-#define OB_NOEV_JOURNAL 4
-float(string w) Online_NoevCode =
-{
-	if (w == "") return 0;
-	if (!strcmp(w, "finish")) return OB_NOEV_FINISH;
-	if (!strcmp(w, "view")) return OB_NOEV_VIEW;
-	if (!strcmp(w, "journal")) return OB_NOEV_JOURNAL;
-	return OB_NOEV_RECEIPT;
-};
-
-string(float c) Online_NoevWord =
-{
-	c = fabs(c);
-	return (c == OB_NOEV_FINISH) ? "finish" : (c == OB_NOEV_VIEW) ? "view"
-	     : (c == OB_NOEV_JOURNAL) ? "journal" : "receipt";
-};
-
-// The board's tooltip line for ob_noev's code (the site's NOEV_TIP / NOEVBUG_TIP words).
-string(float c) Online_NoevTip =
-{
-	local string what;
-	if (c > 0)
-	{
-		if (c == OB_NOEV_FINISH)
-			return "No evidence: the receipt is for a different finish. This run's signature belongs to another finish of the same run.";
-		if (c == OB_NOEV_VIEW)
-			return "No evidence: the view file never arrived. It records where the player looked.";
-		if (c == OB_NOEV_JOURNAL)
-			return "No evidence: the input journal never arrived. It records the player's keyboard and mouse timing.";
-		return "No evidence: no signed receipt. The game signs every finished run; no signature arrived for this one.";
-	}
-	c = -c;
-	what = (c == OB_NOEV_FINISH) ? "the receipt is for a different finish"
-	     : (c == OB_NOEV_VIEW) ? "the view file never arrived"
-	     : (c == OB_NOEV_JOURNAL) ? "the input journal never arrived" : "no signed receipt arrived";
-	return sprintf("Evidence missing (%s) while a game upload bug was losing files, 21-28 Nov. It was fixed in 0.1.72 and is not held against the player.", what);
-};
-
 // One /api/board row into slot i.  Both the first page and appended pages use it.
 // P1569: `helpers` -- the other runners of a helped run (surfd reads them from its recording).
 void(float i, int a) Online_RowHelpers =
@@ -667,9 +625,9 @@ void(float i, int row) Online_RowSet =
 	ob_plat[i]  = json_get_float(json_find_object_child(row, "plat"));
 	ob_pad[i]   = json_get_float(json_find_object_child(row, "pad"));
 	ob_oldgame[i] = json_get_float(json_find_object_child(row, "oldgame"));
-	ob_noev[i]  = Online_NoevCode(json_get_string(json_find_object_child(row, "noev")));
+	ob_noev[i]  = FS_NoevCode(json_get_string(json_find_object_child(row, "noev")));
 	if (!ob_noev[i])
-		ob_noev[i] = -Online_NoevCode(json_get_string(json_find_object_child(row, "noevbug")));
+		ob_noev[i] = -FS_NoevCode(json_get_string(json_find_object_child(row, "noevbug")));
 	ob_segs[i]  = json_get_float(json_find_object_child(row, "segs"));
 	s           = json_get_string(json_find_object_child(row, "tr"));
 	ob_src[i]   = !strcmp(s, OB_TIER_MOM) ? OB_SRC_MOM :
@@ -2650,7 +2608,7 @@ void() Online_Status =
 		if (ob_pad[i] > 0)
 			word = strcat(word, " pad");	// P1694: the name's fire red
 		if (ob_noev[i])
-			word = strcat(word, (ob_noev[i] > 0) ? " noev " : " noevbug ", Online_NoevWord(ob_noev[i]));	// P1699, P1879
+			word = strcat(word, (ob_noev[i] > 0) ? " noev " : " noevbug ", FS_NoevWord(ob_noev[i]));	// P1699, P1879
 		if (ob_oldgame[i] > 0)
 			word = strcat(word, " oldgame");	// P1710: the name's "unchecked"
 		if (ob_segs[i] > 0)
