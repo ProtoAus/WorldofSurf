@@ -21,6 +21,9 @@
 
 ## next
 
+### P1926 Missing walls and other stages showing through fixed
+- Fixed maps drawing wrongly since 0.1.74: parts of the level you are in could be missing (the start of surf_cement), and walls from other stages showed through (surf_kitsune2). Frame rate at those spots is back too.
+
 ### P1925 CS:S content loads automatically when installed
 - If Counter-Strike: Source is installed, its content now loads automatically, as in Momentum Mod, even when your game list file does not name it. Maps using CS:S textures and props no longer show them missing.
 
