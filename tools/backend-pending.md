@@ -1,5 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 06:57Z: gen1879 LIVE (P1879 evidence marks) + SURFD_NOEV=1 ON 06:58Z (worldofsurf-62)
+Guarded generation gen1879-20261129-62 from main dc21ab74 (3 members: surfd.py, web/board.js, web/board.css), primary 9a06aefd,
+manifest f423c1cd; fallback = gen1877 code; native pinned to the 0.1.74 lobby binary 83b65d72; readers unchanged; no schema
+change. Lex's Root install 06:49:07Z (after P1909's); swap launched 06:54:15Z, returned 06:57Z; POSTFLIGHT PASS (mapwatch due
+after 12:23Z). surfd.env gained `SURFD_NOEV=1` at 06:58Z (backup surfd.env.pre1879-20261129T065800Z) and a HUP; board
+published live-9a06aefd0f51 at 07:00Z with the new board.js/css. First sweep 07:00:33Z clean.
+Top 10s of the 113 maps with ranked runs since 21 Nov: 41 "upload lost" notices (36 view, 5 journal), 7 "no evidence"
+(3 view, 3 journal, 1 receipt), 35 Linux tags. Off again: restore the env backup and HUP surfd (no generation needed).
+DB backup surfd.db.bak-pre1879-20261129T063248Z.
+
 ## 29 Nov 2026 06:48:54Z: P1909 mapupd LIVE (Lex's root run; verified by worldofsurf-c9)
 POST /mapup/api/health: 200, X-Mapupd-Source d56f7d5cbae79986fb010e7b3bf6d01e7f954290 (was a0cf6968, kept in /opt/ftesurf-mapupd as
 the way back); ftesurf-mapupd active, NeedDaemonReload=no. Run before worldofsurf-62's gen1879 Root, as agreed. The lobby half
