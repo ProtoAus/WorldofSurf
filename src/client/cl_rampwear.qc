@@ -257,7 +257,7 @@ float(float reqid, float responsecode, string body) RampWear_Reply =
 
 void() RampWear_Init =
 {
-	registercvar("r_rampwear", "0", 0);
+	registercvar("r_rampwear", "1", 0);	// FTESurf Patch 1921: on by default (Lex, 29 Nov); r_rampwear_dirt stays 0
 	registercvar("r_rampwear_dirt", "0", 0);
 	registercvar("r_rampwear_scratch", "1.5", 0);
 	registercvar("r_rampwear_distance", "12000", CVAR_ARCHIVE);

@@ -21,6 +21,9 @@
 
 ## next
 
+### P1921 Ramp marks on by default
+- Ramp marks (the cosmetic scratches on ramps) are now on by default. Ramp dirt stays off; both are under Ramp marks and Ramp dirt in the settings.
+
 ### P1919 Props lit by each lamp, as in Source
 - Barrels, cans and other props without baked lighting are now lit the way Source lights them: each nearby lamp from its own direction, so props get a lit side and a shadowed side instead of looking flat.
 - r_srclight 0 brings back the old prop lighting.
