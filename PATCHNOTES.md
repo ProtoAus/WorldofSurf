@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.76 2026-11-29
+
 ### P1926 Missing walls and other stages showing through fixed
 - Fixed maps drawing wrongly since 0.1.74: parts of the level you are in could be missing (the start of surf_cement), and walls from other stages showed through (surf_kitsune2). Frame rate at those spots is back too.
 

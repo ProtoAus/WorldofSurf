@@ -1,5 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 13:23Z: lobbies = 0.1.76 progs LIVE, engine + plugin unchanged (worldofsurf-97)
+All 12 lobbies restarted 13:23Z (tools/deploy0176.sh in release0176-97, progs only, forced after the 20 min wait on Lex's word):
+qwprogs f2e38062, csprogs 808c08a7 (release 0.1.76). Engine pair stays 83b65d72 / b2358a53 (b6603fe98). Backups
+*.pre0176-20261129T130114Z; data tar /srv/nvme/agent-work/release0176-97/data-pre0176-20261129T130114Z.tar (232 files, 299M).
+codes.txt: 0.1.76 csprogs appended (200 lines), cleared with worldofsurf-62.
+
 ## 29 Nov 2026 10:27Z: gen1923 LIVE (P1922 .view run clock + P1923 stand-in receipt address) + receipts re-read (worldofsurf-62)
 Guarded generation gen1923-20261129-62 from main edf94af3 (members sweep.py, templates/admin_run.html, admin_top10.html),
 primary 03ec149d, manifest aab60512; fallback = gen1879 code; native 83b65d72 unchanged; readers rcptcheck fcedbaef +

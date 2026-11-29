@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# 0.1.76 released engine 3a89ddf29 (patch-1926 = P1925 CS:S automount + P1926 r_chainlist 0; client; the lobbies keep b6603fe98, progs-only swap).
 # P1926: r_chainlist defaults to 0 (P1911's world batch list left stale surfaces drawn and real ones missing after a map load; client renderer only; no protocol, VM or qcbuild change).
 # P1925: an installed CS:S mounts itself (fs_cssauto), as Momentum mounts it (client filesystem; no protocol, VM or qcbuild change).
 # 0.1.75 released engine 64ac7c1d0 (patch-1919, client; the lobbies keep 0.1.74's b6603fe98 engine + plugin, progs-only swap).
