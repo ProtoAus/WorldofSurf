@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.74 2026-11-29
+
 ### P1920 No false prediction-error report when you resume a run
 - Resuming a paused run no longer files and sends a prediction-error report (and earns a report point) for the move back to where you paused.
 - The same goes for a save load sent the slow way, Teleport on the scoreboard, zone_goto and stage or bonus warps typed as chat.

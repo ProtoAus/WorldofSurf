@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# 0.1.74 released engine b6603fe98 (66321a71e + the C++ qtrue fix in gl_model.h; client and lobby; P1918 is the top patch).
 # P1920: no prederror report for a requested unpredicted move (Multi-Session resume, stringcmd load, tp_player, zone_goto, chat warps) (client QuakeC only; no engine pin, protocol or qcbuild change).
 # P1918: world surfaces take r_shadows_worldbias (0) in the sun cascades (client renderer + hl2 plugin; no protocol, VM or qcbuild change).
 # P1916: Wayland reads input at frame start (with vsync off it was read only after the swap); P1914 review fixes (client only; no protocol, VM or qcbuild change). Commit includes P1917.
@@ -941,7 +942,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   66321a71ee8723399fd9b8aea9829408ec4b4dc4
+commit   b6603fe9841636635db9adcc8c9dcfa33eaade33
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary

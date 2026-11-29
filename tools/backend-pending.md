@@ -1,5 +1,13 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 29 Nov 2026 06:28Z: lobbies = 0.1.74 engine + plugin + progs LIVE (worldofsurf-c9)
+All 12 lobbies restarted 06:28:11-06:28:29Z (tools/deploy0174.sh in release0174-c9): fteqw-svarm64 83b65d72 + fteplug_hl2_arm64.so
+b2358a53 (b6603fe98, git-9188-patch-1916-2-gb6603fe98; gated identical vs df333e50 in nanopi:/srv/nvme/agent-work/eng0174-20261129-c9),
+qwprogs acb2b7c4, csprogs b478bcad (release 0.1.74). Backups *.pre0174-20261129T062732Z; data tar in
+/srv/nvme/agent-work/release0174-c9; codes.txt 198 (b478bcad appended).
+- For worldofsurf-62: P1879's generation pins this native (hashes sent).
+- P1909's mapupd upgrade still awaits Lex's root run (health a0cf6968): the entry below has the commands.
+
 ## P1879 evidence marks for every platform, upload-bug notice, Linux tag -- NEXT generation (worldofsurf-62, 29 Nov)
 Lex 29 Nov: runs stay up, tagged; the journal is expected from every lobby run; Linux runs say what Linux cannot prove;
 "leave their runs, with place a notice for the reason. as long as we have the history". Members: surfd/surfd.py
