@@ -21,6 +21,10 @@
 
 ## next
 
+### P1940 More Momentum bhop times and replays on the web leaderboard
+- The Momentum importer now finds bhop boards even on maps whose names do not start with bhop_.
+- Half-Life 1 physics runs have their own Momentum BHOP-HL1 board on the website, separate from standard bhop. Available replays stay with their original times.
+
 ### P1937 Experimental: the refresh-rate camera warp follows your movement too
 - New console option r_latewarp_pos 1, used with r_latewarp 2: between game frames, the picture now also moves with you, not only turns, so surfing and strafing look smooth at your monitor's refresh rate.
 - Edges where near and far objects meet can stretch slightly while you move fast. Off by default; cheats only for now, like r_latewarp 2.
