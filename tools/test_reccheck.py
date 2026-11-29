@@ -4042,6 +4042,21 @@ def case_angle_one_frame_rule_needs_an_alignment():
         ld = report_inproc(stale_ticks(H, t, set(range(m0, m1))), view_for(H))
         check(verdict(ld) == "FAULT", "a %d-tick lead over moves %d-%d at a confident 0: FAULT (%s)"
               % (-t, m0, m1, verdict(ld)))
+    # Its edges: a 1-move lead over 40 consecutive moves is no step (c >= 0, not -1); a step back to 0 from a
+    # delay the frames name is one (c may be 0); a stray splits a step when the stretch on either side of it is under
+    # ten times its length (the smaller side counts), and a run of 5 at the first offset always does.
+    l40 = report_inproc(snapped(H, 10 ** 6, deg=600 * QUANTUM, run=40, start=300), view_for(H))
+    check(verdict(l40) == "FAULT", "a 1-move lead over moves 300-339: FAULT (%s)" % verdict(l40))
+    back = report_inproc(H, relabel(H, [(2, 3, 300), (2, 600, 800)]))
+    check(verdict(back) == "BLIND", "a delay of +2 over most of the run, back to 0 twice: BLIND (%s)" % verdict(back))
+    sv2 = relabel(H, [(2, 400, 440)])
+    mid2 = [ln.split() for ln in sv2[4:]][432]
+    st2 = [(" ".join(f[:7] + mid2[3:5] + f[9:])
+            if l.startswith("in ") and int(f[2]) - HORIZON == int(mid2[2]) else l)
+           for l, f in ((l, l.split()) for l in H)]
+    check(verdict(report_inproc(st2, sv2)) == "FAULT", "a stray 8 ticks before a spike's end splits it: FAULT")
+    check(verdict(report_inproc(H, relabel(H, [(2, 300, 400), (2, 407, 507)]))) == "FAULT",
+          "two 100-frame spikes 7 frames apart are two spikes: FAULT")
     # The search runs when only the sweep would fault: a +4 step over 15% of the run drawn twice a tick but on 1 tick
     # in 20 (its one-frame ticks under ANG_SOLO_HOLD) is the sweep's to clear.
     a15, b15 = int(0.6 * hn), int(0.75 * hn)
