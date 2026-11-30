@@ -27,6 +27,11 @@ Watch_ScanPair and Watch_ViewMap statement for statement, and float32 is
 emulated wherever the QC tests a threshold -- the VM's floats are 32-bit, and a
 pair that sits on a threshold is decided by the rounding.  A count that differs
 from the game's is SUSPECT until one side is shown wrong.
+Not modelled: where the view's frames go since P1367/P1751 (the ping taken out)
+and P1953 (frames placed by command number, replaced attempts and spans that do
+not match the .rec left out, Watch_ViewFar).  The `view` counters of a recording
+those change, and its `wtr` angles, differ from the game's without either being
+wrong; fit, snap and duck are unaffected.
 Stdlib only.
 """
 

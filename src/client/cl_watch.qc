@@ -274,16 +274,27 @@ float  rec_wt_spress;
   lags), lerped toward the next knot of the same span.  A span breaks at any
   record, a WT_VGAP of cltime, cltime or ticks going backwards, or a tick stat
   stalled WT_VGAP (those lines are dropped); `ghost` windows belong to none.
+
+  P1953: that is the fallback.  The tick stat arrives a round trip late, so a
+  recording that numbers its usercmds (`cmdseq 1`) places each frame by its own
+  command number instead (Watch_CmdScan, Watch_CmdTime): off is then the mean of
+  cltime - run time plus half a tick, as a command spans a tick of frames and its
+  angle is the last of them.  A frame whose command is not in the .rec is not this
+  run's (an attempt a restart or a load replaced) and is left out.
 */
 #define WT_VKMAX  256
 #define WT_VKSPAN 192           // knots per run length; the rest absorb span starts
 #define WT_VGAP   0.1
+#define WT_VSHORT 0.3           // s: a knot this short may borrow the one before (Watch_ViewShort)
+#define WT_VDIP   0.008         // s: one knot this far under both beside it is a burst of ticks, not the ping
 float  rec_wt_vkline[WT_VKMAX];  // first and last line
 float  rec_wt_vkend[WT_VKMAX];
 float  rec_wt_vkc0[WT_VKMAX];    // their cltimes
 float  rec_wt_vkc1[WT_VKMAX];
 float  rec_wt_vkoff[WT_VKMAX];
 float  rec_wt_vkbrk[WT_VKMAX];   // 1 = starts a span
+float  rec_wt_vkshort[WT_VKMAX]; // P1953: under WT_VSHORT long and not a span's first
+float  rec_wt_vksl[WT_VKMAX];    // and its offset's slope toward the next of its span
 float  rec_wt_vkn;
 float  rec_wt_vkover;
 float  rec_wt_vspans;
@@ -296,6 +307,11 @@ float  rec_wt_vcc0;
 float  rec_wt_vcc1;
 float  rec_wt_vcoff;
 float  rec_wt_vcbrk;
+float  rec_wt_vco0;              // P1953: for the mean, the first offset, the sum of
+                                 // the rest's differences, the count
+float  rec_wt_vcsum;
+float  rec_wt_vccnt;
+float  rec_wt_vguard;            // frames Watch_ViewFar gave to the .rec
 float  rec_wt_vk0;               // ...its span's first knot, and first cltime
 float  rec_wt_vsc0;
 float  rec_wt_vin;
@@ -341,6 +357,8 @@ float  rec_wt_fit;
 float  rec_wt_noview;            // `replay <path> noview`: open without the sidecar
 float  rec_wt_loadms;
 float  rec_wt_vmapms;
+float  rec_wt_vlate;             // P1953: the view is loaded and not placed yet (Watch_ViewLate)
+float  rec_wt_vhitch;            // frames left that do not advance the clock
 float  rec_wt_trfn;              // `replay trace frames`: real frames left to print
 // The engine's host_frametime, bound by name (pr_csqc.c:9079).
 float  clframetime;
@@ -642,6 +660,7 @@ float  rec_wt_svheld;            // a snapshot is out; Watch_Stop must restore i
 
 // The .view sample columns.
 #define WT_V_CLTIME 0
+#define WT_V_CMD    1           // clientcommandframe
 #define WT_V_TICKS  2
 #define WT_V_PITCH  3
 #define WT_V_YAW    4
@@ -707,6 +726,7 @@ void() Watch_Free =
 	rec_wt_rec  = 0;
 	rec_wt_view = 0;
 	rec_wt_vown = FALSE;
+	rec_wt_vlate = FALSE;
 	rec_wt_recn = rec_wt_viewn = 0;
 	if (rec_wt_inf)
 		memfree(rec_wt_inf);
@@ -1281,6 +1301,193 @@ void(float t, vector o, vector v, float fl, float key) Watch_ScanPair =
 	}
 };
 
+/*
+  P1953: which run time the server ran each numbered usercmd at, from the .rec.
+
+  `cseq n` numbers the next `in`/`fzin` row and each later row counts on by one; a
+  later part of a split command (fl 8, the last column, on either) repeats its
+  command's, and one straight after a `cseq n` has that n, so n + 1 is next.  The
+  sample after a packet's rows is its last row's time, one tick a row.  Kept as
+  ranges that count a command a tick; a change of either starts another.  More than
+  WT_CNMAX ranges, or WT_CBMAX reconnects (the count starts again), is left to the
+  fallback.
+*/
+#define WT_CNMAX 2048
+#define WT_CNP   64             // rows kept for one sample
+#define WT_CBMAX 16
+float(float c, float j) Watch_ViewTau;
+float  rec_wt_cmdseq;           // the header's `cmdseq`
+float  rec_wt_cn0[WT_CNMAX];    // first and last number
+float  rec_wt_cn1[WT_CNMAX];
+float  rec_wt_cnrt[WT_CNMAX];    // the first one's run time
+float  rec_wt_cnn;              // ranges; 0 = frames are placed by the tick stat
+float  rec_wt_cnc;              // the range the last lookup found
+float  rec_wt_cb0[WT_CBMAX];    // where the count started again
+float  rec_wt_cbn;
+float  rec_wt_vcin;             // view frames placed by number, and not in the .rec
+float  rec_wt_vcout;
+float  wt_cnp[WT_CNP];
+#define WT_CNWORK 2000000       // steps of block searches, about 6 VM steps each: a file made to miss is refused
+float  wt_cnwork;
+float  wt_walk;                 // .rec lines one lookup reads past its index line
+#define WT_WALKALL 1500000      // and all of them together, about 6 steps a line
+float  wt_walked;
+
+// Number N ran at T.  FALSE: there is no room for another range.
+float(float N, float T) Watch_CmdAdd =
+{
+	local float m;
+
+	m = rec_wt_cnn - 1;
+	if (m >= 0)
+	if (N == rec_wt_cn1[m] + 1)
+	if (fabs(T - rec_wt_cnrt[m] - (N - rec_wt_cn0[m]) * rec_wt_tickrate) < rec_wt_tickrate * 0.25)
+	{
+		rec_wt_cn1[m] = N;
+		return TRUE;
+	}
+	if (rec_wt_cnn >= WT_CNMAX)
+		return FALSE;
+	if (m < 0 || N <= rec_wt_cn1[max(m, 0)])
+	{
+		if (rec_wt_cbn >= WT_CBMAX)
+			return FALSE;
+		rec_wt_cb0[rec_wt_cbn] = rec_wt_cnn;
+		rec_wt_cbn = rec_wt_cbn + 1;
+	}
+	rec_wt_cn0[rec_wt_cnn] = rec_wt_cn1[rec_wt_cnn] = N;
+	rec_wt_cnrt[rec_wt_cnn] = T;
+	rec_wt_cnn = rec_wt_cnn + 1;
+	return TRUE;
+};
+
+void() Watch_CmdScan =
+{
+	local float i, c, n, np, q, l, t, fz, fresh;
+	local string s;
+
+	rec_wt_cnn = rec_wt_cnc = rec_wt_cbn = wt_cnwork = 0;
+	if (rec_wt_view < 1 || !rec_wt_cmdseq || rec_wt_tickrate <= 0)
+		return;
+	n  = -1;                    // the next row's number, -1 none
+	np = 0;
+	fresh = FALSE;              // a cseq since the last row
+	for (i = rec_wt_rec0; i < rec_wt_recn; i = i + 1)
+	{
+		s = bufstr_get(rec_wt_rec, i);
+		c = str2chr(s, 0);
+		if (c == 45 || (c >= 48 && c <= 57))
+		{
+			if (np < 1)
+				continue;
+			t = stof(s);
+			if (np <= WT_CNP && fabs(t) < 16777216)
+			{
+				for (q = 0; q < np; q = q + 1)
+					if (wt_cnp[q] >= 0)
+					if (!Watch_CmdAdd(wt_cnp[q], t - (np - 1 - q) * rec_wt_tickrate))
+					{
+						rec_wt_cnn = 0;
+						return;
+					}
+			}
+			np = 0;
+			continue;
+		}
+		if (c == 105 || c == 102)       // `in ` and `fzin `, not `inend`
+		{
+			fz = (c == 102);
+			if (fz)
+			{
+				if (substring(s, 0, 5) != "fzin ")
+					continue;
+			}
+			else if (str2chr(s, 2) != 32)
+				continue;
+			l = strlen(s);
+			c = -1;
+			if (str2chr(s, l - 2) == 32 && str2chr(s, l - 1) < 56)  // fl under 8
+			{
+				c = n;
+				if (n >= 0)
+					n = n + 1;
+			}
+			else if (fresh && n >= 0)
+				n = n + 1;          // that cseq was this later part's command
+			fresh = FALSE;
+			if (fz)
+				continue;
+			if (np < WT_CNP)
+				wt_cnp[np] = c;
+			np = np + 1;
+			continue;
+		}
+		if (c == 99)
+		{
+			if (substring(s, 0, 5) == "cseq ")
+			{
+				fresh = TRUE;
+				n = stof(substring(s, 5, 16));
+				if (!(n >= 0 && n < 16777216))      // past 2^24 a float cannot count on
+					n = -1;
+			}
+			continue;
+		}
+		if (c == 112)
+		{
+			if (substring(s, 0, 6) == "pause ")
+				np = 0;
+			continue;
+		}
+		if (c == 114 || c == 115)
+			if (substring(s, 0, 7) == "resume " || substring(s, 0, 8) == "session " || substring(s, 0, 6) == "retry ")
+				np = 0;
+	}
+};
+
+/*
+  The run time of usercmd N, -1 when the .rec does not have it.  The tick stat k on
+  the same line is a round trip behind it, which tells a number one connection used
+  from the same number on the next.  -2: too much searching (WT_CNWORK).
+*/
+float(float N, float k) Watch_CmdTime =
+{
+	local float b, lo, hi, m, T;
+
+	for (b = -1; b < rec_wt_cbn; b = b + 1)
+	{
+		if (b < 0)
+			lo = rec_wt_cnc;
+		else
+		{
+			wt_cnwork = wt_cnwork + 1;
+			if (wt_cnwork > WT_CNWORK)
+				return -2;
+			lo = rec_wt_cb0[b];
+			hi = rec_wt_cnn - 1;
+			if (b + 1 < rec_wt_cbn)
+				hi = rec_wt_cb0[b + 1] - 1;
+			while (lo < hi)
+			{
+				wt_cnwork = wt_cnwork + 1;
+				m = ceil((lo + hi) / 2);
+				if (rec_wt_cn0[m] <= N)
+					lo = m;
+				else
+					hi = m - 1;
+			}
+		}
+		if (!(N >= rec_wt_cn0[lo] && N <= rec_wt_cn1[lo]))      // a nan is not in it
+			continue;
+		T = rec_wt_cnrt[lo] + (N - rec_wt_cn0[lo]) * rec_wt_tickrate;
+		if (!(T >= 0 && T - k * rec_wt_tickrate >= -0.5 && T - k * rec_wt_tickrate <= 3))
+			continue;
+		rec_wt_cnc = lo;
+		return T;
+	}
+	return -1;
+};
+
 void(float ln, float c, float o, float brk) Watch_VKnotOpen =
 {
 	rec_wt_vcline = ln;
@@ -1289,6 +1496,9 @@ void(float ln, float c, float o, float brk) Watch_VKnotOpen =
 	rec_wt_vcc1   = c;
 	rec_wt_vcoff  = o;
 	rec_wt_vcbrk  = brk;
+	rec_wt_vco0   = o;
+	rec_wt_vcsum  = 0;
+	rec_wt_vccnt  = 1;
 };
 
 void() Watch_VKnotClose =
@@ -1303,6 +1513,10 @@ void() Watch_VKnotClose =
 	rec_wt_vkc0[rec_wt_vkn]   = rec_wt_vcc0;
 	rec_wt_vkc1[rec_wt_vkn]   = rec_wt_vcc1;
 	rec_wt_vkoff[rec_wt_vkn]  = rec_wt_vcoff;
+	if (rec_wt_cnn)
+		rec_wt_vkoff[rec_wt_vkn] = rec_wt_vco0 + rec_wt_vcsum / rec_wt_vccnt + rec_wt_tickrate * 0.5;
+	rec_wt_vksl[rec_wt_vkn]   = 0;
+	rec_wt_vkshort[rec_wt_vkn] = (!rec_wt_cnn && !rec_wt_vcbrk && rec_wt_vcc1 - rec_wt_vcc0 < WT_VSHORT);
 	rec_wt_vkbrk[rec_wt_vkn]  = rec_wt_vcbrk;
 	rec_wt_vkn = rec_wt_vkn + 1;
 };
@@ -1320,12 +1534,52 @@ void() Watch_VSpanEnd =
 		rec_wt_vspans = rec_wt_vspans + 1;
 };
 
+/*
+  P1953: a knot more than WT_VDIP under both beside it takes their average (a burst of
+  ticks reads early).  Every comparison is with what the knots READ, so one repair
+  never feeds the next.  A short knot on the right may read late itself: then the
+  lower of the two.  Beside a gap the knot across it counts only where the two agree
+  to WT_VDIP, which a load's or a restart's never do.
+*/
+void() Watch_ViewDips =
+{
+	local float i, a, b, o;
+
+	a = rec_wt_vkoff[0];
+	for (i = 1; i < rec_wt_vkn - 1; i = i + 1)
+	{
+		o = rec_wt_vkoff[i];
+		b = rec_wt_vkoff[i + 1];
+		if (o < min(a, b) - WT_VDIP)
+		if ((!rec_wt_vkbrk[i] && !rec_wt_vkbrk[i + 1]) || fabs(a - b) < WT_VDIP)
+		{
+			if (rec_wt_vkshort[i + 1])
+				rec_wt_vkoff[i] = min(a, b);
+			else
+				rec_wt_vkoff[i] = (a + b) * 0.5;
+		}
+		a = o;
+	}
+};
+
+// Kept with the knot: a clip that takes the next one away must not move this one's frames.
+void() Watch_ViewSlopes =
+{
+	local float i;
+
+	for (i = 0; i < rec_wt_vkn - 1; i = i + 1)
+		if (!rec_wt_vkbrk[i + 1])
+		if (rec_wt_vkc0[i + 1] > rec_wt_vkc0[i])
+			rec_wt_vksl[i] = (rec_wt_vkoff[i + 1] - rec_wt_vkoff[i]) / (rec_wt_vkc0[i + 1] - rec_wt_vkc0[i]);
+};
+
 // Every .view line tokenized once; after pass two, which supplies t0 and t1.
 void() Watch_ViewMap =
 {
-	local float i, n, c, k, o, t0, stride, pend, ghost, prevc, prevk, kc;
+	local float i, n, c, k, o, t0, stride, pend, ghost, prevc, prevk, kc, prevo;
 	local string s;
 
+	rec_wt_vcin = rec_wt_vcout = 0;
 	rec_wt_vkn = rec_wt_vkover = rec_wt_vspans = rec_wt_vshort = rec_wt_vstall = 0;
 	rec_wt_vkstep = 0;
 	rec_wt_vin = FALSE;
@@ -1344,6 +1598,7 @@ void() Watch_ViewMap =
 	prevc = 0;
 	prevk = -1;
 	kc    = 0;
+	prevo = o = 0;
 	for (i = rec_wt_view0; i < rec_wt_viewn; i = i + 1)
 	{
 		s = bufstr_get(rec_wt_view, i);
@@ -1360,10 +1615,45 @@ void() Watch_ViewMap =
 		if (ghost)
 			continue;
 		n = tokenize(s);
-		if (n < 6)
-			continue;
 		c = stof(argv(WT_V_CLTIME));
 		k = stof(argv(WT_V_TICKS));
+		if (n < 6 || !(fabs(c) < 16777216 && fabs(k) < 16777216 &&
+		               fabs(stof(argv(WT_V_PITCH))) < 16777216 && fabs(stof(argv(WT_V_YAW))) < 16777216))
+		{
+			// A damaged line (short, nan, inf, an angle Interp_Wrap reads as 0) ends the span: the lookup walks every line between a
+			// knot's first and last, and would stop at it.
+			if (rec_wt_vin)
+				Watch_VSpanEnd();
+			pend = TRUE;
+			continue;
+		}
+		if (rec_wt_cnn)
+		{
+			k = Watch_CmdTime(stof(argv(WT_V_CMD)), k);
+			if (k < -1)
+			{
+				rec_wt_vkn = 0;
+				rec_wt_vin = FALSE;
+				return;
+			}
+			if (k < 0)
+			{
+				// Left out, but the lookup walks it: a time out of order ends the span.
+				rec_wt_vcout = rec_wt_vcout + 1;
+				if (rec_wt_vin)
+				if (c < prevc || c - prevc > WT_VGAP)
+				{
+					Watch_VSpanEnd();
+					pend = TRUE;
+				}
+				continue;
+			}
+			rec_wt_vcin = rec_wt_vcin + 1;
+			o = c - k;
+			k = k / rec_wt_tickrate;
+		}
+		else
+			o = c - k * rec_wt_tickrate;
 		if (k != prevk)
 			kc = c;
 		else if (c - kc > WT_VGAP)
@@ -1376,12 +1666,11 @@ void() Watch_ViewMap =
 			continue;
 		}
 		if (rec_wt_vin)
-		if (c - prevc > WT_VGAP || c < prevc || k < prevk)
+		if (c - prevc > WT_VGAP || c < prevc || k < prevk || (rec_wt_cnn && fabs(o - prevo) > WT_VGAP))
 		{
 			Watch_VSpanEnd();
 			pend = TRUE;
 		}
-		o = c - k * rec_wt_tickrate;
 		if (pend)
 		{
 			rec_wt_vk0  = rec_wt_vkn;
@@ -1401,12 +1690,19 @@ void() Watch_ViewMap =
 			rec_wt_vcc1  = c;
 			if (o < rec_wt_vcoff)
 				rec_wt_vcoff = o;
+			rec_wt_vcsum = rec_wt_vcsum + (o - rec_wt_vco0);
+			rec_wt_vccnt = rec_wt_vccnt + 1;
 		}
 		prevc = c;
 		prevk = k;
+		prevo = o;
 	}
 	if (rec_wt_vin)
 		Watch_VSpanEnd();
+
+	if (!rec_wt_cnn)
+		Watch_ViewDips();
+	Watch_ViewSlopes();
 
 	for (i = 1; i < rec_wt_vkn; i = i + 1)
 		if (!rec_wt_vkbrk[i])
@@ -1417,62 +1713,172 @@ void() Watch_ViewMap =
 		}
 };
 
+// P1953: the last indexed .rec line at or before time t.
+float(float t) Watch_RecLine =
+{
+	local float lo, hi, m;
+
+	lo = 0;
+	hi = rec_wt_ixn - 1;
+	while (lo < hi)
+	{
+		m = ceil((lo + hi) / 2);
+		if (rec_wt_ixt[m] <= t)
+			lo = m;
+		else
+			hi = m - 1;
+	}
+	return rec_wt_ixline[lo];
+};
+
+float  wt_prt;                  // the view line Watch_ViewProbe picked: its run time
+float  wt_prp;                  // and angles
+float  wt_pry;
+
+// P1953: the view line a fraction f (0..1) of the way through the time knots a..b-1 cover.
+float(float a, float b, float f) Watch_ViewProbe =
+{
+	local float j, t, d, ln;
+	local string s;
+
+	t = 0;
+	for (j = a; j < b; j = j + 1)
+		t = t + rec_wt_vkc1[j] - rec_wt_vkc0[j];
+	if (t <= 0)
+		return FALSE;
+	t = t * f;
+	for (j = a; j < b - 1; j = j + 1)
+	{
+		d = rec_wt_vkc1[j] - rec_wt_vkc0[j];
+		if (t < d)
+			break;
+		t = t - d;
+	}
+	d  = rec_wt_vkc1[j] - rec_wt_vkc0[j];
+	ln = rec_wt_vkline[j];
+	if (d > 0)
+		ln = ln + floor((rec_wt_vkend[j] - ln) * min(t / d, 1));
+	s = bufstr_get(rec_wt_view, ln);
+	if (!Watch_IsSample(s))
+		return FALSE;
+	tokenize(s);
+	wt_prp = stof(argv(WT_V_PITCH));
+	wt_pry = stof(argv(WT_V_YAW));
+	wt_prt = Watch_ViewTau(stof(argv(WT_V_CLTIME)), j);
+	return (fabs(wt_prt) < 16777216 && fabs(wt_prp) < 16777216 && fabs(wt_pry) < 16777216);
+};
+
 /*
-  An own online view's lead over the .rec.  Its tick column is STAT_FS_TIMERTICKS as it
-  ARRIVED, a round trip late, so every knot offset places a remote player's frames one
-  ping early: the camera turns before the body does, from t = 0 on.  Measured on the
-  lobby's uploaded views: 0 ms on the LAN, 225-435 ms for remote players (6-53 degrees
-  mean error, 0.1-0.7 once shifted).  Found by matching the view's angles to the .rec's
-  over -2 ticks .. WT_LAGMAX and taken out of every knot.
-  P1751: run on every view, not only an own online one.  The Local tab's lobby copies
-  (P1564) carry the runner's .view beside the .rec with the same lead (Akatosh's ahop_coast
-  runs: 314-326 ms, steady from t = 0); WT_LAGGAIN leaves an aligned view (LAN, local) as it is.
+  A view placed by the tick stat leads the .rec by the runner's ping: that stat is as
+  it ARRIVED, a round trip late, so the camera turns before the body does, from t = 0
+  on.  Measured on the lobby's uploaded views: 0 ms on the LAN, 225-435 ms for remote
+  players.  Found by matching the view's angles to the .rec's over -2 ticks ..
+  WT_LAGMAX, then finer than a tick, and taken out of every knot.  Run on every view
+  (P1751), as the Local tab's copies have it too.
+
+  P1953: it also sets the last part of a tick where numbers chose the frames
+  (Watch_ViewPlace).  The probes are spread over the view's TIME.  They were one a knot, and a knot is a second or more, so a run
+  under about 17 s never had the 16 it needed and kept the whole ping (a 14.4 s bonus:
+  13 probes, 23 degrees of error while turning).
 */
-#define WT_LAGP    64           // probes, spread over the knots
-#define WT_LAGMAX  1.2          // s of lead searched
-#define WT_LAGN    128          // candidate shifts (WT_LAGMAX at a 0.01 tick + 3)
+#define WT_LAGP    64           // probes
+#define WT_LAGMIN  8            // fewer are not judged
+#define WT_LAGN    192          // whole-tick shifts tried (a damaged header's tick is as small as it likes)
+#define WT_LAGMAX  1.2          // s of lead searched, and at most 0.4 of the run
 #define WT_LAGR    192          // .rec samples kept per probe (1.23 s at 100/s, with room)
-#define WT_LAGGAIN 0.5          // degrees the best shift must beat no shift by
-float  wt_lag_err[WT_LAGN], wt_lag_cnt[WT_LAGN];
-float  wt_lag_rt[WT_LAGR], wt_lag_ry[WT_LAGR], wt_lag_rp[WT_LAGR];
+#define WT_LAGGAIN 0.1          // degrees the best shift must beat no shift by
+#define WT_LAGCAP  10           // degrees one probe can count
+#define WT_LAGSNAP 20           // degrees between two samples: a teleport, not a flick's tick
+float  wt_lagt[WT_LAGP], wt_lagp[WT_LAGP], wt_lagy[WT_LAGP];    // each probe: run time, angles
+float  wt_lagn[WT_LAGP], wt_lagk[WT_LAGP];                      // its .rec samples, and a cursor
+float *wt_lags;                 // those samples: t, pitch, yaw
+float  wt_lagc;                 // probes
 float  rec_wt_vlag;             // s taken out of the knots (0: none)
 float  rec_wt_vlagp;            // probes it was judged on
 
-void() Watch_ViewLag =
+// Mean yaw + pitch (each probe at most WT_LAGCAP) from the .rec with the view moved sh later.
+//
+// The view turns up to a tick to either side of a teleport's tick, so beside one (a step
+// of WT_LAGSNAP in the samples from one before to two after) the nearer end of those
+// also counts.  Without that a few probes on teleports moved well placed frames: the cap
+// alone left 5.6 ms with 8 of 64.
+float(float sh) Watch_LagErr =
 {
-	local float nd, d, j, jstep, T, py, pp, lo, hi, i, ix, n, t, k, f, c, y, e, best, bestd, zero;
+	local float i, b, k, n, t, f, e, y, q, q0, q1, w;
+
+	e = 0;
+	for (i = 0; i < wt_lagc; i = i + 1)
+	{
+		t = wt_lagt[i] + sh;
+		b = i * WT_LAGR * 3;
+		n = wt_lagn[i];
+		k = wt_lagk[i];
+		while (k > 0)
+		{
+			if (wt_lags[b + k * 3] <= t)
+				break;
+			k = k - 1;
+		}
+		while (k + 2 < n)
+		{
+			if (wt_lags[b + (k + 1) * 3] > t)
+				break;
+			k = k + 1;
+		}
+		wt_lagk[i] = k;
+		q0 = b + max(k - 1, 0) * 3;
+		q1 = b + min(k + 2, n - 1) * 3;
+		k = b + k * 3;
+		f = 0;
+		if (wt_lags[k + 3] > wt_lags[k])
+			f = (t - wt_lags[k]) / (wt_lags[k + 3] - wt_lags[k]);
+		y = wt_lags[k + 2] + Interp_Arc(wt_lags[k + 2], wt_lags[k + 5]) * f;
+		w = fabs(Interp_Arc(y, wt_lagy[i]))
+		    + fabs(wt_lags[k + 1] + (wt_lags[k + 4] - wt_lags[k + 1]) * f - wt_lagp[i]);
+		for (q = q0; q < q1; q = q + 3)
+			if (fabs(Interp_Arc(wt_lags[q + 2], wt_lags[q + 5])) > WT_LAGSNAP)
+			{
+				w = min(w, fabs(Interp_Arc(wt_lags[q0 + 2], wt_lagy[i])) + fabs(wt_lags[q0 + 1] - wt_lagp[i]));
+				w = min(w, fabs(Interp_Arc(wt_lags[q1 + 2], wt_lagy[i])) + fabs(wt_lags[q1 + 1] - wt_lagp[i]));
+				break;
+			}
+		e = e + min(WT_LAGCAP, w);
+	}
+	return e / wt_lagc;
+};
+
+float  wt_lagzero;              // Watch_LagFind: the error with no shift, and with the one found
+float  wt_lagbest;
+
+// The shift that fits best; 0 when nothing beats no shift by WT_LAGGAIN, or too few probes.
+float() Watch_LagFind =
+{
+	local float i, j, n, c, t, lo, hi, win, d, h, e, best, bs, zero, b;
 	local string s;
 
-	rec_wt_vlag = rec_wt_vlagp = 0;
-	if (rec_wt_vkn < 4 || rec_wt_tickrate <= 0)
-		return;
-	nd = floor(WT_LAGMAX / rec_wt_tickrate) + 3;
-	if (nd > WT_LAGN)
-		nd = WT_LAGN;
-	for (d = 0; d < nd; d = d + 1)
+	rec_wt_vlagp = wt_lagc = 0;
+	if (rec_wt_vkn < 1 || rec_wt_tickrate <= 0)
+		return 0;
+	win = min(WT_LAGMAX, rec_wt_t1 * 0.4);
+	wt_lags = memalloc(sizeof(float) * WT_LAGP * WT_LAGR * 3);
+	for (j = 0; j < WT_LAGP; j = j + 1)
 	{
-		wt_lag_err[d] = 0;
-		wt_lag_cnt[d] = 0;
-	}
-
-	jstep = max(1, floor(rec_wt_vkn / WT_LAGP));
-	for (j = 0; j < rec_wt_vkn; j = j + jstep)
-	{
-		T = rec_wt_vkc0[j] - rec_wt_vkoff[j];
-		lo = T - 2 * rec_wt_tickrate;
-		hi = T + WT_LAGMAX + 2 * rec_wt_tickrate;
+		if (!Watch_ViewProbe(0, rec_wt_vkn, (j + 0.5) / WT_LAGP))
+			continue;
+		lo = wt_prt - 2 * rec_wt_tickrate;
+		hi = wt_prt + win + 2 * rec_wt_tickrate;
 		if (lo < 0 || hi > rec_wt_t1)
 			continue;
-		tokenize(bufstr_get(rec_wt_view, rec_wt_vkline[j]));
-		pp = stof(argv(WT_V_PITCH));
-		py = stof(argv(WT_V_YAW));
-
-		ix = 0;
-		for (i = 1; i < rec_wt_ixn; i = i + 1)
-			if (rec_wt_ixt[i] <= lo)
-				ix = i;
+		wt_lagt[wt_lagc] = wt_prt;
+		wt_lagp[wt_lagc] = wt_prp;
+		wt_lagy[wt_lagc] = wt_pry;
+		b = wt_lagc * WT_LAGR * 3;
 		n = 0;
-		for (i = rec_wt_ixline[ix]; i < rec_wt_recn; i = i + 1)
+		if (wt_walked > WT_WALKALL)
+			break;
+		i = Watch_RecLine(lo);
+		d = i;
+		for (h = i + wt_walk; i < rec_wt_recn && i < h; i = i + 1)
 		{
 			s = bufstr_get(rec_wt_rec, i);
 			c = str2chr(s, 0);
@@ -1481,58 +1887,386 @@ void() Watch_ViewLag =
 			t = stof(s);
 			if (t < lo)
 				continue;
-			if (t > hi || n >= WT_LAGR)
+			if (n >= WT_LAGR)
 				break;
 			tokenize(s);
-			wt_lag_rt[n] = t;
-			wt_lag_rp[n] = stof(argv(WT_C_PITCH));
-			wt_lag_ry[n] = stof(argv(WT_C_YAW));
+			wt_lags[b + n * 3]     = t;
+			wt_lags[b + n * 3 + 1] = stof(argv(WT_C_PITCH));
+			wt_lags[b + n * 3 + 2] = stof(argv(WT_C_YAW));
 			n = n + 1;
+			if (t > hi)
+				break;
 		}
+		wt_walked = wt_walked + i - d;
 		if (n < 2)
 			continue;
-
-		k = 0;
-		for (d = 0; d < nd; d = d + 1)
-		{
-			t = T + (d - 2) * rec_wt_tickrate;
-			while (k + 2 < n && wt_lag_rt[k + 1] <= t)
-				k = k + 1;
-			if (t < wt_lag_rt[k] || t > wt_lag_rt[k + 1])
-				continue;
-			f = 0;
-			if (wt_lag_rt[k + 1] > wt_lag_rt[k])
-				f = (t - wt_lag_rt[k]) / (wt_lag_rt[k + 1] - wt_lag_rt[k]);
-			y = wt_lag_ry[k] + Interp_Arc(wt_lag_ry[k], wt_lag_ry[k + 1]) * f;
-			e = fabs(Interp_Arc(y, py))
-			  + fabs(wt_lag_rp[k] + (wt_lag_rp[k + 1] - wt_lag_rp[k]) * f - pp);
-			wt_lag_err[d] = wt_lag_err[d] + e;
-			wt_lag_cnt[d] = wt_lag_cnt[d] + 1;
-		}
-		rec_wt_vlagp = rec_wt_vlagp + 1;
+		wt_lagn[wt_lagc] = n;
+		wt_lagk[wt_lagc] = 0;
+		wt_lagc = wt_lagc + 1;
 	}
-	if (rec_wt_vlagp < 16 || wt_lag_cnt[2] < rec_wt_vlagp / 2)
-		return;
+	if (wt_lagc < WT_LAGMIN)
+	{
+		memfree(wt_lags);
+		return 0;
+	}
 
-	zero = wt_lag_err[2] / wt_lag_cnt[2];   // slot 2 is no shift
-	best = zero;
-	bestd = 2;
-	for (d = 0; d < nd; d = d + 1)
-		if (wt_lag_cnt[d] >= rec_wt_vlagp / 2)
-		if (wt_lag_err[d] / wt_lag_cnt[d] < best)
+	zero = best = Watch_LagErr(0);
+	bs = 0;
+	for (d = -2; d < WT_LAGN && d * rec_wt_tickrate <= win; d = d + 1)
+	{
+		e = Watch_LagErr(d * rec_wt_tickrate);
+		if (e < best)
 		{
-			best = wt_lag_err[d] / wt_lag_cnt[d];
-			bestd = d;
+			best = e;
+			bs = d * rec_wt_tickrate;
 		}
+	}
+	for (h = rec_wt_tickrate * 0.5; h > rec_wt_tickrate / 16; h = h * 0.5)
+	{
+		d = bs;
+		e = Watch_LagErr(d - h);
+		if (e < best)
+		{
+			best = e;
+			bs = d - h;
+		}
+		e = Watch_LagErr(d + h);
+		if (e < best)
+		{
+			best = e;
+			bs = d + h;
+		}
+	}
+	memfree(wt_lags);
+	rec_wt_vlagp = wt_lagc;
+	wt_lagzero = zero;
+	wt_lagbest = best;
 	if (zero - best < WT_LAGGAIN)
+		return 0;
+	return bs;
+};
+
+void(float sh) Watch_ViewShift;
+
+void() Watch_ViewLag =
+{
+	rec_wt_vlag = Watch_LagFind();
+	if (!rec_wt_vlag)
 		return;
-	rec_wt_vlag = (bestd - 2) * rec_wt_tickrate;
+	Watch_ViewShift(rec_wt_vlag);
+	if (fabs(rec_wt_vlag) >= rec_wt_tickrate)
+		print(sprintf("replay: the per-frame view was %.0f ms %s the recording (the runner's ping); "
+		              "aligned (%.1f to %.1f degrees over %g probes)\n",
+		              fabs(rec_wt_vlag) * 1000, (rec_wt_vlag < 0) ? "behind" : "ahead of",
+		              wt_lagzero, wt_lagbest, rec_wt_vlagp));
+};
+
+void(float a, float b) Watch_VKnotCopy =
+{
+	rec_wt_vkline[b] = rec_wt_vkline[a];
+	rec_wt_vkend[b]  = rec_wt_vkend[a];
+	rec_wt_vkc0[b]   = rec_wt_vkc0[a];
+	rec_wt_vkc1[b]   = rec_wt_vkc1[a];
+	rec_wt_vkoff[b]  = rec_wt_vkoff[a];
+	rec_wt_vkbrk[b]  = rec_wt_vkbrk[a];
+	rec_wt_vkshort[b] = rec_wt_vkshort[a];
+	rec_wt_vksl[b]   = rec_wt_vksl[a];
+};
+
+/*
+  P1953: a later span replaces what an earlier one says from its own first tick on.
+  A restart or a load leaves the replaced attempt's frames in the file, and the
+  lookup takes the first knot that fits (one recording: its first 19 s from the
+  attempt before it, 48 degrees out).  Before the lag, and again after it: the stat
+  is a ping behind, so the last ping of frames before a load was played after the
+  save it went back to.  Then only where the run's clock stopped or went back (the
+  offset grew), or cltime went back (a save from an earlier map session); before a
+  plain gap they are the run's.
+*/
+void() Watch_ViewClip =
+{
+	local float a, b, j, n, i, cut, lost;
+	local string s;
+
+	for (b = 1; b < rec_wt_vkn; b = b + 1)
+	{
+		if (!rec_wt_vkbrk[b])
+			continue;
+		if (rec_wt_vlag)
+		if (rec_wt_vkoff[b] - rec_wt_vkoff[b - 1] <= WT_VGAP)
+		if (rec_wt_vkc0[b] >= rec_wt_vkc1[b - 1])
+			continue;
+		cut = rec_wt_vkc0[b] - rec_wt_vkoff[b] - rec_wt_vlag;
+		n = 0;
+		lost = FALSE;
+		for (j = 0; j < b; j = j + 1)
+		{
+			if (rec_wt_vkc0[j] - rec_wt_vkoff[j] >= cut)
+			{
+				lost = TRUE;
+				continue;
+			}
+			if (Watch_ViewTau(rec_wt_vkc1[j], j) > cut)
+			{
+				for (i = rec_wt_vkend[j]; i > rec_wt_vkline[j]; i = i - 1)
+				{
+					s = bufstr_get(rec_wt_view, i);
+					if (Watch_IsSample(s))
+					if (Watch_ViewTau(stof(s), j) <= cut)
+						break;
+				}
+				rec_wt_vkend[j] = i;
+				rec_wt_vkc1[j]  = stof(bufstr_get(rec_wt_view, i));
+			}
+			if (n != j)
+				Watch_VKnotCopy(j, n);
+			if (lost)
+				rec_wt_vkbrk[n] = 1;        // not the span before it
+			lost = FALSE;
+			n = n + 1;
+		}
+		if (n == b)
+			continue;
+		for (a = b; a < rec_wt_vkn; a = a + 1)
+			Watch_VKnotCopy(a, n + a - b);
+		rec_wt_vkn = rec_wt_vkn - (b - n);
+		b = n;
+	}
+};
+
+// P1953: the .rec's angles at time t, in wt_prp and wt_pry.
+float(float t) Watch_RecAng =
+{
+	local float i, a, u, at, f, c;
+	local string s;
+
+	a = -1;
+	u = at = 0;
+	if (wt_walked > WT_WALKALL)
+		return FALSE;
+	i = Watch_RecLine(t);
+	wt_walked = wt_walked - i;
+	for (f = i + wt_walk; i < rec_wt_recn && i < f; i = i + 1)
+	{
+		s = bufstr_get(rec_wt_rec, i);
+		c = str2chr(s, 0);
+		if (c != 45 && (c < 48 || c > 57))
+			continue;
+		u = stof(s);
+		if (u > t)
+			break;
+		a  = i;
+		at = u;
+	}
+	wt_walked = wt_walked + i;
+	if (a < 0 || !(u > t) || i >= rec_wt_recn)
+		return FALSE;
+	f = (t - at) / (u - at);
+	tokenize(bufstr_get(rec_wt_rec, a));
+	wt_prp = stof(argv(WT_C_PITCH));
+	wt_pry = stof(argv(WT_C_YAW));
+	tokenize(bufstr_get(rec_wt_rec, i));
+	wt_prp = wt_prp + (stof(argv(WT_C_PITCH)) - wt_prp) * f;
+	wt_pry = wt_pry + Interp_Arc(wt_pry, stof(argv(WT_C_YAW))) * f;
+	return TRUE;
+};
+
+// The shift the angles ask for, taken out of every knot.
+void(float sh) Watch_ViewShift =
+{
+	local float j;
+
+	rec_wt_vlag = sh;
 	for (j = 0; j < rec_wt_vkn; j = j + 1)
-		rec_wt_vkoff[j] = rec_wt_vkoff[j] - rec_wt_vlag;
-	print(sprintf("replay: the per-frame view was %.0f ms %s the recording (the runner's ping); "
-	              "aligned (%.1f to %.1f degrees over %g probes)\n",
-	              fabs(rec_wt_vlag) * 1000, (rec_wt_vlag < 0) ? "behind" : "ahead of",
-	              zero, best, rec_wt_vlagp));
+		rec_wt_vkoff[j] = rec_wt_vkoff[j] - sh;
+};
+
+/*
+  P1953: every span is held against the .rec's angles and one that does not match is
+  left out, so its time shows the .rec's own.  A load can leave an attempt the run
+  did not keep, and no shift makes those frames right.
+*/
+#define WT_VCHK    24           // probes a span, fewer when there are many spans: each one walks
+#define WT_VCHKALL 1536         // up to 1/512 of the .rec
+#define WT_VCHKMIN 4            // fewer are not judged
+#define WT_VCHKBAD 3            // degrees (yaw + pitch, the median)
+float  rec_wt_vdrop;            // spans left out
+float  wt_vchk[WT_VCHK];
+
+void() Watch_ViewCheck =
+{
+	local float a, b, j, n, k, e, out, p, y, want;
+
+	rec_wt_vdrop = 0;
+	out = 0;
+	n = 0;
+	if (rec_wt_vkn > 0)
+		rec_wt_vkbrk[0] = 1;
+	for (a = 0; a < rec_wt_vkn; a = a + 1)
+		if (rec_wt_vkbrk[a])
+			n = n + 1;
+	want = bound(WT_VCHKMIN, floor(WT_VCHKALL / max(n, 1)), WT_VCHK);
+	for (a = 0; a < rec_wt_vkn; a = b)
+	{
+		for (b = a + 1; b < rec_wt_vkn; b = b + 1)
+			if (rec_wt_vkbrk[b])
+				break;
+		n = 0;
+		for (j = 0; j < want; j = j + 1)
+		{
+			if (!Watch_ViewProbe(a, b, (j + 0.5) / want))
+				continue;
+			p = wt_prp;
+			y = wt_pry;
+			if (wt_prt < 0)
+				continue;
+			if (!Watch_RecAng(wt_prt))
+				continue;
+			e = fabs(Interp_Arc(wt_pry, y)) + fabs(wt_prp - p);
+			if (!(e < 360))         // a damaged .rec angle matches nothing
+				e = 360;
+			for (k = n; k > 0; k = k - 1)
+			{
+				if (wt_vchk[k - 1] <= e)
+					break;
+				wt_vchk[k] = wt_vchk[k - 1];
+			}
+			wt_vchk[k] = e;
+			n = n + 1;
+		}
+		if (n >= WT_VCHKMIN)
+		if (wt_vchk[floor(n / 2)] > WT_VCHKBAD)
+		{
+			rec_wt_vdrop = rec_wt_vdrop + 1;
+			continue;
+		}
+		for (j = a; j < b; j = j + 1)
+		{
+			if (out != j)
+				Watch_VKnotCopy(j, out);
+			out = out + 1;
+		}
+	}
+	rec_wt_vkn = out;
+};
+
+// Mean yaw + pitch (each probe at most WT_LAGCAP) from the .rec over knots j-1 and j.
+float(float j) Watch_PairErr =
+{
+	local float i, n, e, p, y;
+
+	n = e = 0;
+	for (i = 0; i < 12; i = i + 1)
+	{
+		if (!Watch_ViewProbe(j - 1, j + 1, (i + 0.5) / 12))
+			continue;
+		p = wt_prp;
+		y = wt_pry;
+		if (wt_prt < 0)
+			continue;
+		if (!Watch_RecAng(wt_prt))
+			continue;
+		e = e + min(WT_LAGCAP, fabs(Interp_Arc(wt_pry, y)) + fabs(wt_prp - p));
+		n = n + 1;
+	}
+	if (n < 1)
+		return -1;              // nothing to judge by
+	return e / n;
+};
+
+/*
+  A short knot takes the offset before it only where the angles fit that better (a 0.05 s
+  one read 52 ms late: the stat only lags).  After the dips, or it copies one, and
+  before the second clip: lowered, it can start after the next span does, and a clip
+  that took it away first hid a dip and left a second 8 degrees out.
+*/
+void() Watch_ViewShort =
+{
+	local float j, e0, e1, o, sl;
+
+	for (j = 1; j < rec_wt_vkn; j = j + 1)
+	{
+		if (rec_wt_vkbrk[j] || !rec_wt_vkshort[j] || rec_wt_vkoff[j] <= rec_wt_vkoff[max(j - 1, 0)] + 0.002)
+			continue;
+		e0 = Watch_PairErr(j);
+		o  = rec_wt_vkoff[j];
+		sl = rec_wt_vksl[j - 1];
+		rec_wt_vkoff[j]    = rec_wt_vkoff[j - 1];
+		rec_wt_vksl[j - 1] = 0;
+		e1 = Watch_PairErr(j);
+		if (e0 < 0 || e1 < 0 || !(e1 < e0 - 0.05))
+		{
+			rec_wt_vkoff[j]    = o;
+			rec_wt_vksl[j - 1] = sl;
+		}
+	}
+};
+
+/*
+  P1953: the view's knots, placed, cleaned and checked.
+
+  The numbers say which frames are the run's and which command each was.  Where in
+  its tick a command's angle was taken depends on the frame rate (the half tick is
+  right only well above the tick rate) and the mover's carry, so the angles set the
+  last part.  Further out than WT_CNOUT ticks, the numbers are wrong.
+*/
+#define WT_CNOUT 2.5
+void() Watch_ViewPlace =
+{
+	local float j, sh, t;
+
+	rec_wt_vlag = rec_wt_vlagp = rec_wt_vdrop = rec_wt_vguard = 0;
+	wt_walked = 0;
+	wt_walk = 1024 + 4 * ceil((rec_wt_recn - rec_wt_rec0) / WT_IDX);
+	Watch_CmdScan();
+	if (rec_wt_cnn)
+	{
+		Watch_ViewMap();
+		t = 0;
+		for (j = 0; j < rec_wt_vkn; j = j + 1)
+			t = t + rec_wt_vkc1[j] - rec_wt_vkc0[j];
+		if (rec_wt_vkn > 0)
+		{
+			// Where the angles could judge, they do, however few frames match (another finish of
+			// the run shares only its start).  Elsewhere a fifth of the frames, or half the run.
+			sh = Watch_LagFind();
+			if (fabs(sh) < rec_wt_tickrate * WT_CNOUT)
+			if (rec_wt_vlagp > 0 || rec_wt_vcin * 4 >= rec_wt_vcout || t >= rec_wt_t1 * 0.5)
+			{
+				Watch_ViewShift(sh);
+				Watch_ViewCheck();
+				if (rec_wt_vkn > 0)
+					return;
+			}
+		}
+		rec_wt_cnn  = 0;        // not numbers this .rec can place them by
+		rec_wt_vlag = 0;
+	}
+	Watch_ViewMap();
+	Watch_ViewClip();
+	Watch_ViewLag();
+	Watch_ViewShort();
+	Watch_ViewClip();
+	Watch_ViewCheck();
+};
+
+/*
+  The open's view is placed here, in a call of its own (the first frame, or the
+  first command): a long file's open is already near QC's 100 M step limit (P1727)
+  and this walks the .rec once more and the view up to twice.  The time it takes is
+  not played.
+*/
+void() Watch_ViewLate =
+{
+	if (!rec_wt_vlate)
+		return;
+	rec_wt_vlate  = FALSE;
+	rec_wt_vhitch = 2;
+	rec_wt_vmapms = gettime(1);
+	Watch_ViewPlace();
+	rec_wt_vmapms = (gettime(1) - rec_wt_vmapms) * 1000;
+	rec_wt_vkc = 0;
+	rec_wt_vj  = -1;
 };
 
 /*
@@ -1666,6 +2400,7 @@ void() Watch_Scan =
 	rec_wt_endticks = 0;
 	rec_wt_recflags = -1;
 	rec_wt_tickrate = 0;
+	rec_wt_cmdseq   = 0;
 	if (!wt_trn) wt_trn = memalloc(sizeof(wt_trn_t));
 	wt_trn_moves = wt_trn_aa = wt_trn_speed = wt_trn_cap = 0;
 	mrate           = 0;
@@ -1712,6 +2447,7 @@ void() Watch_Scan =
 		if (argv(0) == "startseg")    rec_wt_startseg = stof(argv(1));
 		if (argv(0) == "leg")         rec_wt_leg      = stof(argv(1));
 		if (argv(0) == "tickrate")    rec_wt_tickrate = stof(argv(1));
+		if (argv(0) == "cmdseq")      rec_wt_cmdseq   = stof(argv(1));    // P1953
 		if (argv(0) == "movetickrate") mrate           = stof(argv(1));
 		if (argv(0) == "owner")       rec_wt_owner    = UI_OwnerLine(s);
 		if (argv(0) == "flags")       rec_wt_recflags = stof(argv(1));
@@ -1773,7 +2509,7 @@ void() Watch_Scan =
 	if (mrate > 0)
 		rec_wt_tickrate = mrate;
 
-	if (rec_wt_tickrate <= 0)
+	if (!(rec_wt_tickrate > 0))         // P1953: or a nan, which hung the first seek
 		rec_wt_tickrate = PM_TICK;
 
 	if (!rec_wt_vhsrc)
@@ -2124,12 +2860,10 @@ void() Watch_Scan =
 		}
 	}
 
-	rec_wt_vmapms = gettime(1);
-	Watch_ViewMap();
-	rec_wt_vlag = rec_wt_vlagp = 0;
-	if (rec_wt_view >= 1)       // P1751: every view (see Watch_ViewLag)
-		Watch_ViewLag();
-	rec_wt_vmapms = (gettime(1) - rec_wt_vmapms) * 1000;
+	rec_wt_vkn    = rec_wt_cnn = 0;
+	rec_wt_vmapms = 0;
+	rec_wt_vlag   = rec_wt_vlagp = rec_wt_vdrop = rec_wt_vguard = 0;
+	rec_wt_vlate  = (rec_wt_view >= 1);     // Watch_ViewLate
 
 	/*
 	  BUILD 76: THE CEILING IS 5, AND WITHOUT THIS LINE THE NOTE WOULD HAVE FIRED
@@ -3027,15 +3761,7 @@ void(float want) Watch_RecSeek =
 */
 float(float c, float j) Watch_ViewTau =
 {
-	local float off;
-
-	off = rec_wt_vkoff[j];
-	if (j + 1 < rec_wt_vkn)
-	if (!rec_wt_vkbrk[j + 1])
-	if (rec_wt_vkc0[j + 1] > rec_wt_vkc0[j])
-		off = off + (rec_wt_vkoff[j + 1] - off) * (c - rec_wt_vkc0[j])
-		                                        / (rec_wt_vkc0[j + 1] - rec_wt_vkc0[j]);
-	return c - off;
+	return c - (rec_wt_vkoff[j] + rec_wt_vksl[j] * (c - rec_wt_vkc0[j]));
 };
 
 // The line after vj in its span, if any.  Its tau is stof of the line (cltime
@@ -3184,6 +3910,40 @@ float() Watch_ViewAngles =
 	rec_wt_yaw   = Interp_Wrap(ang_y);
 	rec_wt_keys  = rec_wt_vjkeys;
 	rec_wt_psrel = (rec_wt_vjkeys & FSI_PSREL) ? TRUE : FALSE;
+	return TRUE;
+};
+
+// v is off the way from a to b by more than WT_VFAR each side.  A well placed flick's angles lie on the way.
+#define WT_VFAR 20
+float(float a, float b, float v) Watch_OffWay =
+{
+	return fabs(Interp_Arc(a, v)) + fabs(Interp_Arc(v, b)) - fabs(Interp_Arc(a, b)) > 2 * WT_VFAR;
+};
+
+/*
+  P1953: the view disagrees with both ends of the .rec's interval, beside a teleport.
+  That turns the body at a tick and the player's view up to a tick to either side of
+  it (later, unpredicted), which drew one place with the other's view.  Nowhere else:
+  a ping that moves mid-run would make the camera jump between the two.
+*/
+float() Watch_ViewFar =
+{
+	local float k, d;
+
+	if (rec_wt_ctb - rec_wt_cta > 3 * rec_wt_tickrate)
+		return FALSE;
+	for (k = max(rec_wt_snc - 1, 0); k < rec_wt_snn && k <= rec_wt_snc; k = k + 1)
+	{
+		d = rec_wt_time - rec_wt_snt[k];        // the sample before it
+		if (d > -2 * rec_wt_tickrate && d < 5 * rec_wt_tickrate)    // it lands up to 3 ticks after that
+			break;
+	}
+	if (k >= rec_wt_snn || k > rec_wt_snc)
+		return FALSE;
+	if (!Watch_OffWay(rec_wt_cpa_x, rec_wt_cpb_x, rec_wt_pitch))
+	if (!Watch_OffWay(rec_wt_cpa_y, rec_wt_cpb_y, rec_wt_yaw))
+		return FALSE;
+	rec_wt_vguard = rec_wt_vguard + 1;
 	return TRUE;
 };
 
@@ -4472,6 +5232,12 @@ void() Watch_Sample =
 	rec_wt_keys  = 0;
 	rec_wt_psrel = FALSE;
 	rec_wt_asrc  = Watch_ViewAngles();
+	if (rec_wt_asrc)
+	if (Watch_ViewFar())
+	{
+		rec_wt_asrc  = FALSE;
+		rec_wt_psrel = FALSE;
+	}
 	if (!rec_wt_asrc)
 	{
 		if (rec_wt_cfit == INTERP_SNAP
@@ -5133,8 +5899,7 @@ float(string path, string ksfmap, float ksfbonus, string ksfstyle) Watch_OpenIn 
 	Watch_LineRange();
 	Watch_BuildSeq();
 	rec_wt_loadms = (gettime(1) - rec_wt_loadms) * 1000;
-	print(sprintf("replay: opened in %.0f ms (view map %.0f ms)\n",
-	              rec_wt_loadms, rec_wt_vmapms));
+	print(sprintf("replay: opened in %.0f ms\n", rec_wt_loadms));
 
 	if (!rec_wt_v4)
 		print("^3replay: this recording is FTESURF-REC 3 -- no ramp contact and no "
@@ -6250,6 +7015,8 @@ void(float navfocus) Watch_Frame =
 		              rec_wt_ftline ? "shown" : "left out"));
 	}
 
+	Watch_ViewLate();
+
 	dt = cltime - rec_wt_lastreal;
 	rec_wt_lastreal = cltime;
 	dtcl = dt;
@@ -6271,6 +7038,12 @@ void(float navfocus) Watch_Frame =
 	}
 	if (dt < 0 || dt > 0.5)             // a hitch, a load, or the first frame
 		dt = 0;
+	if (rec_wt_vhitch)                  // P1953: or the view's placing
+	{
+		rec_wt_vhitch = rec_wt_vhitch - 1;
+		rec_wt_clkerr = 0;
+		dt = 0;
+	}
 
 	/*
 	  BUILD 25: the VIEWER's frame rate, for the info panel.
@@ -6537,6 +7310,8 @@ void() Watch_Status =
 		return;
 	}
 
+	Watch_ViewLate();
+
 	print(sprintf("replay: %s\n", rec_wt_path));
 	print(sprintf("  owner %s  map %s  track %d seg %d  end %d  samples %d\n",
 	              (rec_wt_owner != "") ? rec_wt_owner : "-",
@@ -6676,9 +7451,15 @@ void() Watch_Status =
 		              rec_wt_vkover, rec_wt_vshort, rec_wt_vstall, rec_wt_vkstep * 1000));
 	else
 		print("  view none\n");
-	if (rec_wt_vlagp > 0)
-		print(sprintf("  view lead %.0f ms taken out (%g probes)\n",
+	if (rec_wt_cnn)
+		print(sprintf("  view placed by command number: %g frames in %g range(s), %g not this run's, %.1f ms by angle\n",
+		              rec_wt_vcin, rec_wt_cnn, rec_wt_vcout, rec_wt_vlag * 1000));
+	else if (rec_wt_vlagp > 0)
+		print(sprintf("  view lead %.1f ms taken out (%g probes)\n",
 		              rec_wt_vlag * 1000, rec_wt_vlagp));
+	if (rec_wt_view >= 1)
+		print(sprintf("  view check: %g span(s) left out, %g frame(s) used the .rec\n",
+		              rec_wt_vdrop, rec_wt_vguard));
 	print(sprintf("  load %.0f ms  view map %.0f ms\n", rec_wt_loadms, rec_wt_vmapms));
 	print(sprintf("  now angles %s  fit %g  eye %.2f  view line %g (knot %g)\n",
 	              rec_wt_asrc ? "view" : "rec", rec_wt_fit, rec_wt_eyeh, rec_wt_vj,
@@ -6985,6 +7766,8 @@ float(string cmd) Watch_ConsoleCommand =
 	// Patch 378: see Watch_Trace; `frames` prints the next n real frames instead.
 	if (a == "trace")
 	{
+		Watch_ViewLate();               // not for `stop` or another open
+		tokenize(cmd);                  // it tokenizes too
 		if (argv(2) == "frames")
 		{
 			rec_wt_trfn = stof(argv(3));

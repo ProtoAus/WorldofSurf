@@ -21,6 +21,13 @@
 
 ## next
 
+### P1953 Replays no longer fishtail
+- Replays of short runs, such as bonuses and stages, now line the runner's view up with their movement. Before, a runner with a high ping looked like they were fishtailing.
+- Newer runs usually match each view to its exact tick. Other runs use a closer match that works on short runs too, so you can just watch them again.
+- If a run was restarted or loaded from a save, its replay should no longer show the view from the part that was replaced.
+- If you finished a run more than once, views that clearly don't fit the finish you're watching are left out.
+- Around teleports, the view and the movement now turn together more closely. Playback skips ahead much less at the start.
+
 ### P1948 Your player colours stay yours
 - The body colour you pick is always the one you wear, even when another player in the lobby has the same one.
 - Your body and belt are separate choices. With a linked account they follow you to other lobbies and installs.

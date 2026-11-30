@@ -925,6 +925,16 @@ rank, native pin/tag, QC Build or historical regrading change. Full scope in
 - An own online replay's .view is joined by STAT_FS_TIMERTICKS as RECEIVED, so it sits one RTT early;
   the owner (Pi LAN) never sees it. Measure with the lobby's uploads: game/ftesurf/data/evidence/<map>/
   <runid>.view against the .rec under data/runs/<map>/<leg>/ whose header says `runid <id>`.
+- P1953: a fix for that measured from probes one a knot (a second or more) and needing 16 never ran on a run under
+  about 17 s. Test replay work on a SHORT run with a real ping, and compare what is drawn (`replay trace n dt`, and
+  `replay trace frames n` while playing) with the .rec's angles, mean and worst second: the mean hid the teleports.
+  One run id and one nonce can cover several finishes, so never pair a .view with a .rec by either alone: check the
+  view's signed hash, then the finish's ticks, then the command numbers, and never choose by the smallest angle error.
+  Test frame rates at and below the tick rate, save loads with no numbers, split frozen rows and fast flicks.
+  Compare every drawn second with main's, not only means and worst seconds: a mean of 0.69 to 0.55 hid a second that
+  went from 1.6 to 8.6. When two repairs feed each other, test them together on the file that failed.
+  Give every damaged file its own game (one step-limit error ends CSQC for the rest) and run it on main too. Write a
+  check on a file's number as the test a nan FAILS (`!(x >= a && x <= b)`), and end the span at a damaged line.
 - The Pi had no data/mapmeta.txt until P1369 (lobby modes came from the map name).
 - Developer-only engine prints (SETINFO, PF_ForceInfoKey) reach a log only with `log_developer 1`;
   `conbridge send "-forward"` is eaten as an option (`send -- "-forward"`); a file added under data/

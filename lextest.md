@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P1953 replays that fishtailed
+
+- Watch the surf_tensor2 bonus 1 run that was reported, at normal speed and 0.25x: the view should follow the carving
+  with no swing to either side. The recording in the Pi backup went from 23.3 to 0.11 degrees of error while turning, but
+  that is only believed to be the reported run. Ask the player to watch theirs again after the update.
+- Watch a replay with a save load, one with a teleport and one with very fast flicks: no old view, no flash, no jumps.
+
 ## P1943 hud_edit scrolling and strafe bar size
 
 - Open hud_edit and click Display Info (and Line labels): the text should stay the same size, with a scroll bar on the

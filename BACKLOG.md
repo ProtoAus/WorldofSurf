@@ -1,5 +1,43 @@
 # BACKLOG.md
 
+## P1953 replay view -- what it leaves (30 Nov, worldofsurf-0b; root FTESurf-worktrees/viewfix-20261130-0b)
+- A very long replay still cannot open, before P1953 and after it: a 78-minute run (859,276 lines) passes QC's 100 M
+  step limit in Watch_BuildSeq, inside Watch_Open, and CSQC stops. The same run cut to 64 minutes (700,000 lines, with
+  a 399,000-line .view) opens now and did not before: the view's placing left the open (Watch_ViewLate). The next cost
+  to move out is Watch_BuildSeq's.
+- tools/watchtrace.py models none of the view's placing since P1367; its docstring says which results that changes.
+- P1953 does NOT always pick the right finish. A save loaded and finished again keeps its run id and nonce, and
+  Watch_OnlineOwnView finds your view by nonce and map alone: the staged file is the newest finish's, and the cached
+  copy is the first one you watched and is never replaced (read from the code, not reproduced). When numbers place
+  the view, frames not in the .rec are left out; the fallback can still draw them. Spans with 4 or more checks and a
+  median over 3 degrees out use the .rec's angles; a wrong finish's span inside that is still shown. The fix
+  needs something unique to the finish and no view when unsure. Its own patch: it may reach cl_replay.qc and staging.
+  Cases to test: three finishes, equal tick counts, finishing out of order, a reconnect, late and missing files.
+- The sharp-turn check (Watch_ViewFar) works only beside a body teleport: one of the first 256 in the file, and not when
+  seeking exactly to the last sample. A view turned with no teleport is not caught.
+- Numbers are used up to 2048 ranges. A run with more (long runs below the tick rate, where commands cover several
+  ticks; AG commands too) is placed by its angles. One shift is used for the run, so if only part of a file's numbers
+  is wrong, that part stays wrong. The angles judge a shift only with 8 or more probes and a gain of 0.1 degrees.
+- Placed by the tick stat: a replaced part whose offset grew by under 0.1 s is not cut; a save loaded with no .view of its
+  own could cut good frames (those show the .rec; read from the code); and a real one-knot ping drop over 8 ms is read
+  as a burst of ticks (WT_VDIP: 45 repaired in 518 such recordings in the model). Knots at the ends of the file are not
+  repaired.
+- Every placement keeps one offset per knot of 1 s or more, command numbers included. A client that stutters inside one
+  is not followed: in a numbered 301 s run, frames of 16-21 ms (6 is typical) moved its clock by about a tick for two
+  seconds, and second 270 is 2.36 degrees out (main 0.92). Exact would be a run time for every frame.
+- One 3000 deg/s flick a second at 100 tick can bias the angle search (reviewer's model: 8 of 12 runs over 0.3 tick out
+  when the true error was half a tick; the cap alone 0). None at 0.2 flicks a second or at a 15 ms tick. Untested idea:
+  call a step a teleport only when it is much larger than those beside it (WT_LAGSNAP).
+- Watch_ViewShort and both Watch_ViewCheck passes share one line budget, so a huge file with many spans can leave later
+  spans unjudged. If `cseq -1` covers most of a run, a few matches can replace a good view with the .rec's angles.
+- Against main. In the game, 48 replay cases and 4,256 drawn seconds: 22 seconds are 0.5 degrees or more worse, the
+  largest 0.92 to 2.75 (an edited file) and 0.92 to 2.36 (real, above); 485 over 2 degrees are now under 1. One 18 s
+  recording has more checks over 2 degrees (0.2 to 0.4%) though its mean fell from 0.58 to 0.13. In the model of 518
+  recordings placed by the tick stat, seconds over 2 degrees fall from 590 to 27, and 12 are a degree or more worse
+  (the largest by about 1.4). Over all 760, in the model, 3 ordinary seconds are 3 degrees or more worse, each on two
+  samples, and 5 beside sharp turns (seconds over 5 degrees there fall from 136 to 12).
+- A view over 256 knots (hundreds of gaps in the file) is placed up to the 256th; the rest shows the .rec's angles.
+
 ## P1872 journal anchor -- what it leaves (29 Nov, worldofsurf-62; root FTESurf-private/worktrees/acland-20261128-62)
 - OPEN, for a follow-up recorder patch: the run's opening is not judged. The anchor holds moves to the journal from
   the journal's first `f`; moves the run makes before BOTH the .view and the journal have opened are an allowance
