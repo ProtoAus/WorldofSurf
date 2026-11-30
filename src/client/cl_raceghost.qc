@@ -579,8 +579,8 @@ void() RG_AddTAS =
 	rg_n = 1;
 };
 
-// Before clearscene, after Trail_Frame (whose kept frames RG_Clock reads).
-void() RG_Frame =
+// After Trail_Frame (whose kept frames RG_Clock reads) and camera ownership is resolved.
+void(float jargonview, float tasrun) RG_Frame =
 {
 	local float st, i, k, lines, s, leg, sync, had;
 	local string pbr, mp;
@@ -598,7 +598,7 @@ void() RG_Frame =
 	if (tr_tasref)
 	{
 		rg_now = RG_Clock();
-		if (rg_now < 0 || rec_wt_on || Spec_Active())
+		if (rg_now < 0 || jargonview || rec_wt_on || Spec_Active())
 			return;
 		if (getstatf(STAT_FS_TASPAUSE) == 1 && !ui_rw_on)
 			rg_now = getstatf(STAT_FS_TIMERTICKS) * Timer_Tick();  // paused: no prediction lead
@@ -606,6 +606,9 @@ void() RG_Frame =
 		RG_AddTAS();
 		return;
 	}
+	// P1902: no automatic race ghosts in TAS or in Jargon's third-person views.
+	if (tasrun || jargonview)
+		rg_cv = 0;
 	// Patch 779: the Comparison window reads this frame's choice with the ghost off;
 	// with rg_cv 0 nothing below draws a body, a highlight or a tag.
 	if (!rg_cv)

@@ -18,6 +18,8 @@ var float autocvar_tas_viz_lines = 64;
 var float autocvar_tas_viz_fade = 3;
 var float autocvar_tas_viz_cam = 0;
 vector tov_start;
+float tov_startyaw, tov_startduck, tov_havepose;
+float jg_fly;                   // cl_jargon.qc: the route editor owns its own camera and body
 float tov_lastev, tov_lastline;   // the last line event; the last candidate line (the camera and the 2D pass follow them)
 var float autocvar_tas_viz_nearkeep = 0, autocvar_tas_viz_nearset = 0;   // gl_mindist before the camera raised it, and what it wrote
 vector tov_camo, tov_cama;  // tas_viz_cam's view this frame
@@ -55,14 +57,16 @@ void() TASOptViz_Event =
 	if (kind == 1 || kind == 2 || kind == 3) tov_lastline = cltime;
 	if (cvar("developer") && kind != 1 && kind != 2 && kind != 3) print(sprintf("tas_viz: event %g, %g points\n", kind, n));
 	if (kind == 0)
-	{	// a new search: its start, and its target when one is set
+	{	// a new search: start, optional target and (P1902) start yaw/duck
 		for (i = 0; i < TOV_LINES; i = i + 1) tov_n[i] = 0;
 		tov_bestn = 0; tov_final = 0; tov_tgton = 0; tov_tgtt = cltime;
+		tov_havepose = FALSE;
 		for (i = 0; i < n; i = i + 1)
 		{
 			p_x = readfloat(); p_y = readfloat(); p_z = readfloat();     // floats, each (SV_TASOptVizWrite)
 			if (i == 0) tov_start = p;
 			if (i == 1) { tov_tgt = p; tov_tgton = 1; }
+			if (i == 2) { tov_startyaw = p_x; tov_startduck = p_y; tov_havepose = TRUE; }
 		}
 		return;
 	}
@@ -345,8 +349,10 @@ float tov_mindist;          // gl_mindist before the camera's render (0: not cha
 entity tov_body;
 float() TASOptViz_CamOn =
 {
+	if (!autocvar_tas_viz_cam) return FALSE;
+	if (jg_fly || rec_gh_on || rec_wt_on || rw_on || Spec_Active() || !LT_StatsAreMine()) return FALSE;
 	if (autocvar_tas_viz_cam == 2) return (taso_state == 1 && !taso_armed) || (taso_state == 2 && cltime - taso_endt < 4);
-	if (!autocvar_tas_viz_cam || !tov_tgton || cltime - tov_tgtt > 120) return FALSE;
+	if (!tov_tgton || cltime - tov_tgtt > 120) return FALSE;
 	if (cltime - tov_lastev > 3) return FALSE;      // stopped, TAS off: no lines for 3 s, the view is the player's (review)
 	return !tov_final;          // the played line arrived: it rides, first person
 };
@@ -360,9 +366,9 @@ void() TASOptViz_Cam =
 		if (fabs(cvar("gl_mindist") - autocvar_tas_viz_nearset) < 0.01) cvar_set("gl_mindist", ftos(autocvar_tas_viz_nearkeep));
 		cvar_set("tas_viz_nearset", "0");
 	}
+	if (!TASOptViz_CamOn()) { tov_cok = 0; return; }
 	if (autocvar_tas_viz_cam == 2)
 	{	// the chase: behind the body along its eased heading, pulled in short of walls (VF_ORIGIN is the eye here)
-		if (!TASOptViz_CamOn()) { tov_cok = 0; return; }
 		o = getproperty(VF_ORIGIN);
 		h = getproperty(VF_ANGLES);
 		if (!tov_cok) { tov_cprev = o; tov_cyaw = h_y; tov_cok = 1; }
@@ -385,7 +391,7 @@ void() TASOptViz_Cam =
 		tov_camo = cam; tov_cama = h; tov_camf = cltime;
 		return;
 	}
-	if (!TASOptViz_CamOn()) return;
+	tov_cok = 0;
 	d = vlen(tov_tgt - tov_start);
 	y = vectoyaw(tov_tgt - tov_start) + 12 * sin(cltime * 0.35);          // the slow sway
 	makevectors([0, y, 0]);
@@ -413,18 +419,38 @@ void() TASOptViz_Cam =
 			tov_body ? checkpvs(cam, tov_body) : -1));
 };
 
-// the body where it waits while the stretch is searched: added where the ghost's stand-in is (cl_main.qc beside
-// Ghost_Frame, before the engine's entities) and dressed as it is
+// Chase shows the live rider; Overview shows the same frozen pose the search started from.
 void() TASOptViz_Body =
 {
-	local vector feet, h;
+	local vector feet, aim;
+	local float yaw;
+	local string mdl;
 	if (!TASOptViz_CamOn()) return;
-	if (autocvar_tas_viz_cam == 2) { feet = getproperty(VF_ORIGIN) - '0 0 1' * getstatf(STAT_VIEWHEIGHT); h = [0, tov_cyaw, 0]; }
-	else { feet = (pmove_org != '0 0 0') ? pmove_org : tov_start; h = [0, vectoyaw(tov_tgt - feet), 0]; }
+	if (autocvar_tas_viz_cam == 2)
+	{
+		feet = (pmove_org != '0 0 0') ? pmove_org : rec_gh_bodyfeet;
+		aim = getproperty(VF_CL_VIEWANGLES);
+		yaw = aim_y;
+		mdl = Ghost_Model();
+	}
+	else
+	{
+		if (!tov_havepose)
+		{
+			// Older servers send only position and target. Latch the local view once, not the waypoint bearing.
+			aim = getproperty(VF_CL_VIEWANGLES);
+			tov_startyaw = aim_y;
+			tov_startduck = (getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0;
+			tov_havepose = TRUE;
+		}
+		feet = tov_start;
+		yaw = tov_startyaw;
+		mdl = tov_startduck ? "models/player_duck.iqm" : "models/player.iqm";
+	}
 	if (!tov_body) { tov_body = spawn(); tov_body.solid = SOLID_NOT; }
-	setmodel(tov_body, Ghost_Model());
+	if (strcmp(tov_body.model, mdl)) setmodel(tov_body, mdl);
 	setorigin(tov_body, feet);
-	tov_body.angles = h;
+	tov_body.angles = [0, yaw, 0];
 	tov_body.alpha = 1;
 	tov_body.colormod = '1 1 1';
 	Av_GhostDress(tov_body);

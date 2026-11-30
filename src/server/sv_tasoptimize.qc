@@ -2434,7 +2434,7 @@ void(entity e, float kind, float n, float w) SV_TASOptVizWrite =
 	WriteByte(MSG_MULTICAST, kind); WriteByte(MSG_MULTICAST, n);
 	if (n >= 1) { WriteFloat(MSG_MULTICAST, topt_vp[b]); WriteFloat(MSG_MULTICAST, topt_vp[b+1]); WriteFloat(MSG_MULTICAST, topt_vp[b+2]); }
 	q = [topt_vp[b], topt_vp[b+1], topt_vp[b+2]];
-	for (k = 1; k < n && kind == 0; k = k + 1)      // a search's start and target: any distance apart, floats
+	for (k = 1; k < n && kind == 0; k = k + 1)      // start packet: target and optional body pose, all floats
 		{ WriteFloat(MSG_MULTICAST, topt_vp[b+k*3]); WriteFloat(MSG_MULTICAST, topt_vp[b+k*3+1]); WriteFloat(MSG_MULTICAST, topt_vp[b+k*3+2]); }
 	for (k = 1; k < n && kind != 0; k = k + 1)
 	{
@@ -2457,7 +2457,9 @@ void(entity e, float kind, float ran) SV_TASOptVizSend =
 		k = 2 * TOPT_VIZN * 3;
 		topt_vp[k] = e.origin_x; topt_vp[k+1] = e.origin_y; topt_vp[k+2] = e.origin_z;
 		topt_vp[k+3] = e.topt_tgt_x; topt_vp[k+4] = e.topt_tgt_y; topt_vp[k+5] = e.topt_tgt_z;
-		SV_TASOptVizWrite(e, 0, e.topt_tgtuse ? 2 : 1, 2);
+		// P1902: the start and pose describe the same state. Older clients read and ignore the third triple.
+		topt_vp[k+6] = e.topt_yaw0; topt_vp[k+7] = (e.pmove_flags & PMF_DUCKED) != 0; topt_vp[k+8] = 0;
+		SV_TASOptVizWrite(e, 0, e.topt_tgtuse ? 3 : 1, 2);
 		e.topt_vbn = e.topt_vcn = 0;
 		return;
 	}

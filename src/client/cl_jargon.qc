@@ -31,7 +31,7 @@ string jg_planned;              // the file the shown plan is of
 // "Edit in the world" (Lex, 10 Nov: close the window, noclip round, Esc opens it again): a camera the movement keys fly,
 // client-side as the ghost's is (cl_ghost.qc Ghost_Fly) -- the body stays where it waits, its TAS state untouched (ghost
 // itself cancels TAS), so "From here" still works after the edit; the body drawn as the ghost's stand-in
-float jg_fly, jg_flyt, jg_btn;
+float jg_flyt, jg_btn;
 vector jg_camorg, jg_bodyang, jg_move;
 
 string(string p) TASJargon_Base =
@@ -581,7 +581,7 @@ void() TASJargon_FlyFrame =
 	jg_flyt = cltime;
 	jg_camorg = Ghost_Fly(jg_camorg, getproperty(VF_CL_VIEWANGLES), jg_move, jg_btn, dt);
 	setproperty(VF_ORIGIN, jg_camorg);
-	Ghost_DrawBodyAt((pmove_org != '0 0 0') ? pmove_org : jg_camorg - '0 0 64', jg_bodyang_y);
+	Ghost_DrawBodyAt((pmove_org != '0 0 0') ? pmove_org : rec_gh_bodyfeet, jg_bodyang_y);
 };
 
 // the route point (tas route) an air point of the plan came from: the nearest at its place

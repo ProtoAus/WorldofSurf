@@ -1939,7 +1939,7 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 {
 	local vector scr, wp_baseview;
-	local float navfocus, worldonly;
+	local float navfocus, worldonly, jargonview;
 
 	SaveEvent_Frame();          // input can run later; render events need it too
 	TimeScale_ViewSeats();
@@ -2065,7 +2065,6 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Watch_Camera();
 	Rewind_Camera();                // Patch 477: the cursor's chase view
 	Rewind_Present();               // visual cursor snapshot before HUD/timer draws
-	RG_Frame();                     // Patch 746: after the kept frames (Trail_Frame) and this frame's cursor
 
 	/*
 	  BUILD 30: the ghost camera, and the body it left behind.
@@ -2081,8 +2080,10 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	  braces.
 	*/
 	Ghost_Frame();
-	TASOptViz_Body();               // P1449: tas_viz_cam's overview shows the body (cl_tasoptviz.qc)
-	TASJargon_FlyFrame();           // P1449: Jargon's route editor camera (cl_jargon.qc)
+	TASJargon_FlyFrame();           // the editor takes precedence over the search camera
+	TASOptViz_Body();
+	jargonview = (jg_fly || TASOptViz_CamOn());
+	RG_Frame(jargonview, LT_StatsAreMine() && (getstatf(STAT_FS_TIMERFLAGS) & TF_TAS));
 
 	// Patch 457: your own trail, which nothing else draws -- lobby_av_self 0
 	// means your avatar is never networked back to you.  Straight after
@@ -2151,9 +2152,9 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		RG_DrawBodies();            // P746: capture/state still advances above.
 	LOD_OverviewFrame(worldonly);   // P1345: retain authored LOD visibility without effects predraws.
 	Prox_Frame();                   // P810: before addentities/Prox_Delta, even in the overview.
-	addentities(TASOptViz_CamOn() ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));     // P1483: no hands under a third-person Jargon camera
+	addentities(jargonview ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
 	VM_Frame();                    // P1348: nonvisual preference/profile sync stays active.
-	if (worldonly)
+	if (worldonly || jargonview)
 		WP_OverviewFrame();         // discard hidden bursts, recoil and inspect events.
 	else
 	{
