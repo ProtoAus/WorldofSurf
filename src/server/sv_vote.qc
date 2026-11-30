@@ -916,30 +916,47 @@ void(entity p) Vote_SvStatus =
 // rebuilt from argv(from..argc-1) -- before anything here tokenizes.
 float(entity p, string w, string tail, float from, float argc) Vote_Say =
 {
-	local float i;
+	local float i, n;
 
 	if (w != "!rtv") if (w != "!nominate") if (w != "!extend")
 	if (w != "!timeleft") if (w != "!nextmap")
 		return FALSE;
-	// before any are joined: each join copies all the text so far
-	if (argc - from > 64)
+	if (w != "!nominate")
 	{
-		Vote_Tell(p, "that's too long");
-		return TRUE;
+		// "!rtv pls" is chat.  Nothing has to be joined to see that.
+		if (argc - from > 64)
+			return FALSE;
+		if (strtrim(tail) != "")
+			return FALSE;
+		for (i = from; i < argc; i = i + 1)
+			if (strtrim(argv(i)) != "")
+				return FALSE;
+		tail = "";
 	}
-	for (i = from; i < argc; i = i + 1)
+	else
 	{
-		if (strlen(tail) + 1 + strlen(argv(i)) > 512)
+		// Before any are joined: each join copies all the text so far.
+		n = strlen(tail);
+		if (argc - from > 64)
+			n = 513;
+		else
 		{
-			Vote_Tell(p, "that's too long");
+			for (i = from; i < argc; i = i + 1)
+				n = n + 1 + strlen(argv(i));
+		}
+		if (n > 512)
+		{
+			if (time >= p.vote_cmdat)
+			{
+				p.vote_cmdat = time + 1;
+				Vote_Tell(p, "that's too long");
+			}
 			return TRUE;
 		}
-		tail = strcat(tail, " ", strtolower(argv(i)));
+		for (i = from; i < argc; i = i + 1)
+			tail = strcat(tail, " ", strtolower(argv(i)));
+		tail = strtrim(tail);
 	}
-	tail = strtrim(tail);
-	if (w != "!nominate")
-	if (tail != "")
-		return FALSE;                           // "!rtv pls" is chat
 	if (Tour_Owns())
 	{
 		Vote_Tell(p, "map votes are unavailable during a tournament");
