@@ -97,7 +97,7 @@ float() Tour_Occupants;
 .vector  lobby_bot;             // ...and the body's.  Published as topcolor/bottomcolor.
 .float   lobby_csent;
 .vector  lobby_rgb;              // PATCH 341: worn RGB 0..1, custom or palette echo
-.float   lobby_custom;           // PATCH 341: lobbyrgb was valid; not a palette entry
+.float   lobby_custom;           // a custom RGB, not a palette entry
 
 /*
   BUILD 57, STAGE T -- THE LOBBY BITS ON THE WIRE, AS STAT_FS_LOBBY.
@@ -388,15 +388,8 @@ string(entity p) Lobby_Model =
 /*
   The palette, as the colour you actually want to SEE -- not as colormod values.
 
-  Twelve, because twelve is the most that stay tellable apart at a glance on a
-  32-unit-wide box seen across a surf map, and because at 12 nobody in a lobby
-  of 12 or fewer shares one.
-
-  PLAIN HUE ORDER, and the spacing lives in the ASSIGNMENT instead (see the
-  stride in Lobby_ColourFor).  Two separate jobs: this list wants to be
-  readable, so that `setinfo lobbycolor 3` is memorably yellow and a person can
-  pick from it; the slot mapping wants consecutive joiners to look nothing
-  alike.  Doing both here would mean a scrambled list nobody can read.
+  Twelve hues that stay tellable apart on a 32-unit-wide box across a surf
+  map. Keep plain hue order so `setinfo lobbycolor 3` is memorably yellow.
 
   These twelve were chosen by search, not by eye, against the real pipeline --
   divided by the skin, quantised to the wire, decoded, and multiplied back
@@ -632,98 +625,24 @@ float(float i) Lobby_TcOf =
 	return 6;					// white
 };
 
-/*
-  Is this palette index already spoken for by somebody else?
-
-  O(players) per call and called at most once per player per second, so 32
-  players is about a thousand field compares a second -- against a zone scan
-  that is already doing tens of thousands of polygon tests.  Not worth
-  optimising into a bitmask that could then disagree with the players.
-*/
-float(entity p, float idx) Lobby_ColourTaken =
-{
-	local entity o;
-
-	o = SV_PlNext(world);
-	while (o)
-	{
-		if (o != p && o.lobby_colour == idx)
-			return TRUE;
-		o = SV_PlNext(o);
-	}
-	return FALSE;
-};
-
-/*
-  Which colour this player should be.
-
-  Their own pick wins if they made one and it is free; then the colour they
-  already hold if it is still free; then a RANDOM free one (Patch 340 -- it
-  used to be the slot index, strided and rotated).  A colour freed by a
-  departure is available again the moment the 1 Hz re-resolve runs.
-
-  `setinfo lobbycolor <n>` is how a player picks.  infokey is real in SSQC in
-  this engine -- PF_infokey_s, builtin 80 (pr_cmds.c:11437), not PF_Fixme.
-  Userinfo does NOT archive itself (cfg_save_infos 0); the client's panel keeps
-  its picks in cl_lobby* cvars and re-sends them (cl_avatar.qc, Patch 1177).
-  0 or empty means "you choose".
-*/
+// A saved swatch belongs to the profile, not to a seat in this lobby.
+// Auto follows the linked account once it binds; otherwise use the game's GUID.
 float(entity p) Lobby_ColourFor =
 {
-	local float idx, tries;
-	local string s;
+	local float idx;
+	local string id;
 
-	// The player's own request, honoured only if it is in range and free.
-	s = infokey(p, "lobbycolor");
-	if (s != "")
-	{
-		idx = stof(s);
-		if (idx >= 1 && idx <= FS_AVCOLOURS && !Lobby_ColourTaken(p, idx))
-			return idx;
-	}
+	idx = stof(infokey(p, "lobbycolor"));
+	if (idx >= 1 && idx <= FS_AVCOLOURS && floor(idx) == idx)
+		return idx;
 
-	/*
-	  PATCH 340: THE COLOUR YOU ALREADY HOLD WINS NEXT, and this line is what
-	  makes the random pick below safe at all.  This function is re-run for
-	  every player once a second (the userinfo re-read above); a bare random()
-	  here would re-roll everybody's colour every second.  Held-and-free is
-	  stable, so the roll happens once per connection -- at
-	  Lobby_ClientConnect's clear -- and a colour only MOVES when its holder
-	  leaves or somebody's explicit pick takes it, which is exactly the
-	  re-resolve the 1 Hz loop exists for.
-	*/
-	if (p.lobby_colour >= 1 && p.lobby_colour <= FS_AVCOLOURS
-	    && !Lobby_ColourTaken(p, p.lobby_colour))
-		return p.lobby_colour;
-
-	/*
-	  PATCH 340: RANDOM, where this used to be the slot index strided by 5 and
-	  rotated by a per-map shuffle.  The ask is "a random colour skin when they
-	  connect", and random is also strictly better at the thing the stride was
-	  built for: two people who join together cannot land on adjacent hues
-	  because they cannot land on the SAME hue at all -- Lobby_ColourTaken
-	  excludes it, which the stride's permutation could not promise once
-	  explicit picks had reserved entries out from under it.  The shuffle and
-	  its latch died with the stride; a random pick needs no rotation.
-
-	  Bounded by the palette size, so a full lobby simply wraps and shares
-	  rather than spinning.
-	*/
-	idx   = floor(random() * FS_AVCOLOURS) + 1;
-	tries = 0;
-	while (Lobby_ColourTaken(p, idx) && tries < FS_AVCOLOURS)
-	{
-		idx = idx + 1;
-		if (idx > FS_AVCOLOURS)
-			idx = 1;
-		tries = tries + 1;
-	}
-	// P1941: none free (13+ players): keep sharing the held one. Both holders of a shared colour
-	// used to re-roll every pass, so bodies and chat names changed colour and five userinfo keys
-	// went to every client for every such player, 4 Hz after a join (~1.4 KB a pass at 25 bots).
-	if (tries >= FS_AVCOLOURS && p.lobby_colour >= 1 && p.lobby_colour <= FS_AVCOLOURS)
-		return p.lobby_colour;
-	return idx;
+	id = infokey(p, "*ahash");
+	if (id == "")
+		id = infokey(p, "guid");
+	if (id == "")
+		return 3;
+	idx = crc16(FALSE, id);
+	return 1 + idx - FS_AVCOLOURS * floor(idx / FS_AVCOLOURS);
 };
 
 /*
@@ -1542,14 +1461,6 @@ void() Lobby_Frame =
 	lobby_self = cvar("lobby_av_self");
 	lobby_stream = cvar("lobby_av_stream");
 
-	/*
-	  Patch 340: the per-map shuffle latch died with the stride it rotated --
-	  Lobby_ColourFor rolls a free colour at random now, and a random pick
-	  needs no rotation.  The latch had to live HERE rather than in worldspawn
-	  for the StartFrame-vs-SpawnInitialEntities ordering the registercvar
-	  block above documents; nothing replaced it because nothing needs it.
-	*/
-
 	// Dimensions are cheap and must track the cvar live -- see the essay on
 	// Lobby_ApplyDimensions.  Done for every player whether or not the lobby
 	// is on, because turning the lobby OFF has to put them back.
@@ -1611,11 +1522,7 @@ void() Lobby_Frame =
 	/*
 	  Re-resolve colours once a second.
 
-	  There is no userinfo-change callback in SSQC, so a `setinfo lobbycolor`
-	  typed mid-game can only be noticed by looking.  Re-resolving from scratch
-	  rather than diffing the info string also picks up the other case that has
-	  no callback either: somebody LEFT, and the colour they were holding is now
-	  free for whoever wanted it.
+	  Re-read userinfo to pick up edits, the saved look, and late account binds.
 
 	  Assigning .colormod unconditionally is safe and is not a per-second
 	  network cost -- the delta compressor compares the packed bytes and only
@@ -1639,16 +1546,11 @@ void() Lobby_Frame =
 				p = SV_PlNext(p);
 				continue;
 			}
-			p.lobby_colour = Lobby_ColourFor(p);
-
-			/*
-			  PATCH 341: `setinfo lobbyrgb "r g b"` BEATS THE PALETTE for the
-			  body, and the palette stays for everything pre-generated: the
-			  nearest index becomes .lobby_colour, so trail, motes, chat tc and
-			  the taken-colour logic all keep working unchanged, while colormod
-			  and glowmod take the exact triple in Lobby_ApplyColour/FX.
-			*/
-			rgbv = Lobby_ParseRGB(infokey(p, "lobbyrgb"));
+			// Newer body RGB wins over legacy lobbyrgb and swatches. Only
+			// palette-based effects approximate it; the model and HUD get exact RGB.
+			rgbv = Lobby_ParseRGB(infokey(p, "lobbybody"));
+			if (rgbv_x < 0)
+				rgbv = Lobby_ParseRGB(infokey(p, "lobbyrgb"));
 			if (rgbv_x >= 0)
 			{
 				p.lobby_custom = TRUE;
@@ -1737,9 +1639,7 @@ void() Lobby_Frame =
 				  invisible.  Falling the other way would have made the default
 				  body take the mark's colour, i.e. a pattern nobody asked for.
 				*/
-				bv = Lobby_ParseRGB(infokey(p, "lobbybody"));
-				if (bv_x < 0)
-					bv = p.lobby_rgb;
+				bv = p.lobby_rgb;
 				tv = Lobby_ParseRGB(infokey(p, "lobbymark"));
 				if (tv_x < 0)
 					tv = bv;
@@ -1775,11 +1675,8 @@ void() Lobby_Frame =
 			  alike -- the colour of their avatar.  forceinfokey rather than a
 			  stuffed `setinfo` because it writes the server's copy AND
 			  broadcasts the userinfo change (PF_ForceInfoKey_Internal ->
-			  SV_BroadcastUserinfoChange, pr_cmds.c:10001) without touching the
-			  client's config: the colour belongs to the connection, and a
-			  re-roll on the next connect must not fight an archived value.
-			  Unchanged writes are detected engine-side and cost no broadcast,
-			  so the unconditional 1 Hz call is the cheap one.
+			  SV_BroadcastUserinfoChange, pr_cmds.c:10001) without overwriting
+			  the profile's chosen settings. Unchanged writes don't broadcast.
 
 			  `lc` is the palette index itself, for the two CSQC panels that
 			  draw swatches (the player list, the customizer).  tc is lossy --
@@ -1787,12 +1684,8 @@ void() Lobby_Frame =
 			  the console colour as "your colour" would disagree with the avatar
 			  standing next to it.
 
-			  cl_pcolour is the OWNER's mirror, on change only: the customizer
-			  reads it to mark the swatch the server actually resolved, which is
-			  not necessarily the one asked for (a taken colour falls through to
-			  the random pick).  The slot id rides the *phash infokey, set by
-			  Account_Mark at connect and when an account answers; this one can change
-			  mid-connection when somebody leaves, so it rides the loop.
+			  cl_pcolour is the owner's palette mirror; an RGB body uses the
+			  nearest palette entry for effects but wears the exact colour.
 			*/
 			forceinfokey(p, "tc", ftos(Lobby_TcOf(p.lobby_colour)));
 			forceinfokey(p, "lc", ftos(p.lobby_colour));
@@ -2178,15 +2071,8 @@ void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
   occupied lobby, which is the shape the bug was reported in: a server sitting
   at "1 / 32 players" with nobody on it.
 
-  THIS FILE ALREADY SAID SO, NINETY LINES DOWN.  Lobby_ClientDisconnect clears
-  .lobby_colour with the comment "Lobby_ColourTaken walks entities whose
-  classname is still 'player', and a disconnected client's edict is not freed
-  -- it is kept and recycled (sv_main.c:2516-2522)".  The consequence was
-  written down for the colour allocator and then not applied to the counter
-  directly above it.  Fixing the count rather than clearing the classname on
-  disconnect, because the classname is load-bearing for the colour allocator,
-  for sv_entities.qc's trigger dispatch and for anything else that finds
-  players -- and because the engine already knows the answer.
+  Keep classname intact on disconnect: it is used by trigger dispatch and
+  other player lookups. Count only the live clients instead.
 
   clienttype() IS the engine's own liveness flag, not a QC approximation:
   PF_clienttype (pr_cmds.c:4253-4271) bounds-checks the edict against
@@ -3910,14 +3796,5 @@ void(entity p) Lobby_ClientDisconnect =
 {
 	Lobby_AvatarFree(p);
 
-	/*
-	  Release the colour.
-
-	  Load-bearing, not tidiness.  Lobby_ColourTaken walks entities whose
-	  classname is still "player", and a disconnected client's edict is not
-	  freed -- it is kept and recycled (sv_main.c:2516-2522).  Leave the index
-	  set and a departed player goes on holding their colour against everybody
-	  still here, so the palette shrinks by one per person who ever leaves.
-	*/
 	p.lobby_colour = 0;
 };

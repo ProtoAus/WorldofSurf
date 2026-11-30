@@ -234,6 +234,9 @@ vector() Av_MyRGB =
 {
 	local vector v;
 
+	v = Av_Parse255(getplayerkeyvalue(player_localnum, "lobbybody"));
+	if (v_x >= 0)
+		return v / 255;
 	v = Av_Parse255(getplayerkeyvalue(player_localnum, "lobbyrgb"));
 	if (v_x >= 0)
 		return v / 255;
@@ -304,15 +307,7 @@ string(vector rgb) Av_HexRGB =
 };
 
 // Everything that is not the cross.  Falls back to the worn body colour.
-vector() Av_MyBody =
-{
-	local vector v;
-
-	v = Av_Parse255(getplayerkeyvalue(player_localnum, "lobbybody"));
-	if (v_x >= 0)
-		return v / 255;
-	return Av_MyRGB();
-};
+vector() Av_MyBody = { return Av_MyRGB(); };
 
 /*
   The cross, and it falls back to the BODY rather than the other way round: with
@@ -409,22 +404,15 @@ void() Av_SendRGB =
 	       sprintf("%g %g %g", floor(av_rgb_x + 0.5), floor(av_rgb_y + 0.5), floor(av_rgb_z + 0.5)));
 };
 
-// A palette pick is a palette pick: the custom triple goes away with it, and so
-// do both halves, so the whole body follows the swatch that was just clicked.
-void() Av_ClearRGB =
+// Reset only the body. The belt is an independent saved choice.
+void() Av_AutoBody =
 {
+	Av_Put("lobbycolor", "0");
 	Av_Put("lobbyrgb", "");
-	Av_Put("lobbymark", "");
 	Av_Put("lobbybody", "");
-	av_rgb = Av_MyRGB() * 255;
 };
 
-/*
-  Patch 773: a palette swatch sets the half the sliders edit.  The body's pick is
-  the palette ask a lobby resolves for everyone (a colour another player holds is
-  not granted), so body, trail and chat stay one colour; solo nothing resolves it
-  and Av_MyRGB wears the ask.  The belt takes the colour exactly.
-*/
+// A swatch sets only the selected half, just like the RGB sliders.
 void(float i) Av_PickPalette =
 {
 	av_rgb = Av_PaletteRGB(i) * 255;
@@ -1203,12 +1191,9 @@ void(vector scr) Av_Draw =
 		want = Av_MyInfo("lobbycolor");     // your ask (0 = auto)
 		rgbstr = getplayerkeyvalue(player_localnum, "lobbyrgb");
 		chw = ceil(hint * 6.5);
-		if (Profile_Chip("av_cauto", [x + lw - chw, y - 3], [chw, ceil(hint * 1.8)], "Random", hint,
+		if (Profile_Chip("av_cauto", [x + lw - chw, y - 3], [chw, ceil(hint * 1.8)], "Auto body", hint,
 		                 want == 0 && rgbstr == "" && getplayerkeyvalue(player_localnum, "lobbybody") == ""))
-		{
-			Av_SetInfo("lobbycolor", 0);
-			Av_ClearRGB();
-		}
+			Av_AutoBody();
 		/*
 		  Patch 773: the sliders follow what the half wears when that CHANGES: a lobby
 		  echoes a setinfo a round trip later, and reading it every frame snapped a
@@ -1511,6 +1496,8 @@ float(string cmd) Av_ConsoleCommand =
 		av_half = 1;
 		Av_PickPalette(stof(argv(2)));
 	}
+	else if (argv(1) == "auto")
+		Av_AutoBody();
 	else if (argv(1) == "look")             // ...and each look key, asked and saved
 		Av_PrintLook();
 	else if (argv(1) == "status")
