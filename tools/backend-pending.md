@@ -1,5 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 30 Nov 2026 03:12Z: lobby csprogs = 0.1.77 + P1943 (hud_edit scrolls, strafe bar size) LIVE (worldofsurf-83)
+All 12 lobbies: csprogs 0ba7b73f over 5851689c; qwprogs 1d4c4934 and the arm64 pair 7c9d3818/c94db873 unchanged. Built from
+main 64a2dbe2 (v0.1.77's src + P1943 only, NOT the P1902/P1944 src that landed after it) with release 0.1.77's fteqcc, which
+rebuilds v0.1.77's live pair exactly; 0 warnings, qcframes clean. Backup csprogs.dat.pre1943-20261130T031241Z; data tar
+/srv/nvme/agent-work/hudedit-20261130-83/data-pre1943-20261130T031241Z.tar (230 files). codes.txt 202 (csprogs appended on
+Lex's yes; backup codes.txt.pre1943code-20261130T031241Z). 0 players, so no notice was sent; restarts 03:12:52-03:13:12Z.
+Afterwards: 12 active, 0 systemd auto-restarts, all 12 answer a status query; every server<N>.log since its last progs load
+(126-640 lines each): 0 SIGSEGV/Host_Error/PR_ExecuteProgram/runaway/boundcheck. No real client has joined to download it yet.
+Script FTESurf-worktrees/hudedit-20261130-83/tools/deploy1943.sh. Next lobby build: from main 64a2dbe2's src or later.
+
 ## 30 Nov 2026 00:17Z: lobbies = 0.1.77 engine + plugin + progs LIVE (worldofsurf-b7)
 All 12 lobbies restarted 00:17:10-00:17:30Z (tools/deploy0177.sh in release0177-b7, one restart, lobbies empty): fteqw-svarm64
 7c9d3818 + fteplug_hl2_arm64.so c94db873 (release engine adcccf37f, git-9208-patch-1942-0-gadcccf37f; built and gated old == new in
