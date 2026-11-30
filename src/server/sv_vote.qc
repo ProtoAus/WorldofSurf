@@ -921,8 +921,21 @@ float(entity p, string w, string tail, float from, float argc) Vote_Say =
 	if (w != "!rtv") if (w != "!nominate") if (w != "!extend")
 	if (w != "!timeleft") if (w != "!nextmap")
 		return FALSE;
+	// before any are joined: each join copies all the text so far
+	if (argc - from > 64)
+	{
+		Vote_Tell(p, "that's too long");
+		return TRUE;
+	}
 	for (i = from; i < argc; i = i + 1)
+	{
+		if (strlen(tail) + 1 + strlen(argv(i)) > 512)
+		{
+			Vote_Tell(p, "that's too long");
+			return TRUE;
+		}
 		tail = strcat(tail, " ", strtolower(argv(i)));
+	}
 	tail = strtrim(tail);
 	if (w != "!nominate")
 	if (tail != "")

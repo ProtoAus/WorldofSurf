@@ -2712,7 +2712,9 @@ void(string cmd) SV_ParseClientCommand =
 	  teleporting whoever typed it.  A tail that is not purely digits also falls
 	  through, so `!s 2 lol` is chat rather than a stage warp.
 	*/
-	if (c == "say" || c == "say_team")
+	// No chat command is this long.  Joining words copies all the text so far for each one, so a longer
+	// message goes straight to the engine's own chat, which has its own limits.
+	if ((c == "say" || c == "say_team") && cmdargc <= 64 && strlen(cmd) <= 1024)
 	{
 		local string msg, w, tail, norm;
 		local float  n, sp, i, ch, alldigits;
