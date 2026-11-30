@@ -50,6 +50,7 @@ hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is
 | `UK_Stops(id, pos, sz, "a\|b\|c", n, on, tsz)` | the board's dot stops (press or drag); -> the stop picked or -1 |
 | `UK_Toggle(id, pos, h, label, tsz, on, live)` + `UK_ToggleW`, `UK_ToggleTrack` | on/off switch, label then track |
 | `UK_Switch` / `UK_Switch3` | 2- and 3-way sliding switches |
+| `UK_Slider(id, pos, sz, frac)` | a drag bar; -> the fraction picked while held, or -1 |
 | `UK_Hint(xr, y, tsz, key, what)` | keycap hint, right to left |
 | `UK_Keycap(x, ty, key, tsz, h, a)`, `UK_KeycapBox(pos, sz, key, tsz, a)` | the one outlined keycap; `UK_Keycap` puts the key on the line of words at `ty` |
 | `UK_Rank(xr, rowy, d, rowh, cw, tsz, rank, a, plate)`, `UK_RankColour` | rank with podium plates |
@@ -118,7 +119,7 @@ navigation), `LineGraph_Chip` (a pill with a series dot), `ui_mode_switch` (Surf
 Still to unify:
 - `MSet_Seg`'s narrow stepper fallback (its value box), hud_gfx's other controls (steppers, value, close, footer: Lex's
   favourite, left un-outlined; offer before changing).
-- Sliders (4 looks): `MSet_Slider`, `KC_Slider`, `WPU_Slider`, `Av_Slider`. Progress bars (5): `MH_Progress`,
+- Sliders (4 looks, to `UK_Slider`, P1943): `MSet_Slider`, `KC_Slider`, `WPU_Slider`, `Av_Slider`. Progress bars (5): `MH_Progress`,
   `MUp_Bar`, m_maprows download bar, `ui_status_bar`, `Cmp_Bar`.
 - Fields: `ui_field*`, `KC_FieldDraw`, `Rp_FieldBox` (FOCUS peach, not ACCENT), `Chat_DrawField`.
 - Keycaps still their own: `KC_Cap` (the keyboard map), `HUD_Key` (the input display), `KeyMenu_Row`'s state caps.

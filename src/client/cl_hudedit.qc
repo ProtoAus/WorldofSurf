@@ -56,6 +56,14 @@ float  ui_he_snapx, ui_he_snapy;// the lines snapped to this frame, -1 = none
 float  ui_he_pdrag;
 vector ui_he_pgrab, ui_he_p0;
 
+// P1943: the list scrolls where it is taller than the window, at the panel's own text size.
+vector he_scroll;               // _y = pixels of it above the view
+float  he_rowh;                 // a row's height, for the wheel
+float  he_reveal;               // bring the open pane into view on the next draw...
+float  he_keepy;                // ...its row at this screen y (the one clicked), -1 = anywhere
+vector he_lay;                  // where the rows last were: scroll, height, panel top
+float  he_wheel;                // notches whose press the list took (1 up, 2 down)
+
 /*
   BUILD 66 -- `reset all` IS ARMED BEFORE IT FIRES.
 
@@ -424,6 +432,8 @@ void() HE_BuildTable =
           b   Patch 630: boxes, one per value, names "S;M;L;XL".  No auto.
           n   Patch 901: a typed number.  values "scale min max", names the
               unit: the row shows cvar*scale and writes back typed/scale.
+          r   P1943: a drag bar.  values "scale min max step", names the unit,
+              as n's; a value typed at the console past an end still shows.
 
   Returns "" to end the element's list.  Rows are asked for in order and the
   first "" stops the walk, so a gap in the numbering would silently truncate a
@@ -579,21 +589,25 @@ string(string id, float row) HE_OptDef =
 
 	if (id == "strafe")
 	{
-		if (row == 0) return "hud_strafe_strict|Strict ramp|t||"
+		if (row == 0) return "hud_strafe_width|Width|r|100 25 400 5|%"
+		                     "|How long the bar is. 100% is the shipped length; it never runs past the screen.";
+		if (row == 1) return "hud_strafe_height|Height|r|100 25 400 5|%"
+		                     "|How thick the bar is. The text above and below it has its own size.";
+		if (row == 2) return "hud_strafe_strict|Strict ramp|t||"
 		                     "|On a ramp with no usable plane, show nothing rather than a flat-air target.";
-		if (row == 1) return "hud_strafe_orient|Orient plane|t||"
+		if (row == 3) return "hud_strafe_orient|Orient plane|t||"
 		                     "|Work out which way the ramp faces before grading. Off uses the raw plane.";
-		if (row == 2) return "hud_strafe_sens|Sensitivity|c|0.5 1 2 3 4|0.5x;1x;2x;3x;4x"
+		if (row == 4) return "hud_strafe_sens|Sensitivity|c|0.5 1 2 3 4|0.5x;1x;2x;3x;4x"
 		                     "|How far the bar moves per unit of error. Lower shows a wider range; 4x is the old bar.";
-		if (row == 3) return "hud_strafe_curve|Curve|c|0.5 1|sqrt;linear"
+		if (row == 5) return "hud_strafe_curve|Curve|c|0.5 1|sqrt;linear"
 		                     "|Shape of the fill. sqrt magnifies small errors near the centre.";
-		if (row == 4) return "hud_strafe_groundhold|Hop hold|c|0 0.12 0.25|off;0.12s;0.25s"
+		if (row == 6) return "hud_strafe_groundhold|Hop hold|c|0 0.12 0.25|off;0.12s;0.25s"
 		                     "|Ignore ground contact shorter than this, so a bhop landing does not flicker the bar.";
-		if (row == 5) return "hud_strafe_rates|Rate digits|t||"
+		if (row == 7) return "hud_strafe_rates|Rate digits|t||"
 		                     "|The two numbers above the bar: what you are turning at, and what you should be.";
-		if (row == 6) return "hud_strafe_why|Reason text|t||"
+		if (row == 8) return "hud_strafe_why|Reason text|t||"
 		                     "|The sentence that appears when there is no target -- ramp: no plane held, and so on.";
-		if (row == 7) return "hud_strafe_best|Best line|c|0 1 2|off;short;full"
+		if (row == 9) return "hud_strafe_best|Best line|c|0 1 2|off;short;full"
 		                     "|The line under the bar. short says u/s/tick instead of u/s per tick at best.";
 		return "";
 	}
@@ -1139,6 +1153,9 @@ void() HUD_EditOpen =
 	// first question, and a panel that reopened onto whatever you last expanded
 	// would answer a question you had not asked yet.
 	ui_he_sel   = -1;
+	he_scroll   = '0 0 0';
+	he_reveal   = FALSE;
+	he_wheel    = 0;
 
 	UI_CursorClaim(UIC_HUDEDIT);
 
@@ -1361,10 +1378,12 @@ float(float c) HUD_EditPaste =
 
 void(string cv, string vals, string unit, string tip, vector pos, vector sz, float sc) HE_NumRow =
 {
-	local vector glyph, tp;
-	local float tw, uw, room, scroll;
+	local vector glyph, tp, at;
+	local float tw, uw, room, scroll, top, bot;
 	glyph = sui_native_text_size(8 * sc);
-	he_nrow_p = pos;
+	at = pos;                       // P1943: on the screen; pos is in the scrolled list
+	sui_transform_box(at, sz);
+	he_nrow_p = at;
 	he_nrow_s = sz;
 	he_nrow_t = cltime;
 	if (he_fcv != cv)
@@ -1389,24 +1408,89 @@ void(string cv, string vals, string unit, string tip, vector pos, vector sz, flo
 	sui_text_metrics(4 * sc - scroll, glyph);
 	sui_text_input("he_num", pos, sz, he_ftext, he_fcaret);
 	tp = [pos_x + 4 * sc, pos_y + (sz_y - glyph_y) * 0.5, 0];
-	drawsetcliparea(tp_x, pos_y, room + 2, sz_y);
+	top = at_y;
+	bot = at_y + sz_y;
+	if (sui_is_clipping())          // inside the list's own clip, put back below
+	{
+		top = max(top, _sui_clip_area_mins_y);
+		bot = min(bot, _sui_clip_area_maxs_y);
+	}
+	drawsetcliparea(at_x + 4 * sc, top, room + 2, max(1, bot - top));
 	if (he_ftext == "")
 		sui_native_text(tp, HE_NumShow(cv, vals), 8 * sc, SUI_THEME_MUTED, 1);
 	else
 		sui_native_text(tp - [scroll, 0, 0], he_ftext, 8 * sc, SUI_THEME_TEXT, 1);
 	tw = stringwidth(substring(he_ftext, 0, he_fcaret), TRUE, glyph);
 	if (sui_text_has_focus("he_num"))
-		drawfill(tp + [tw - scroll, -1, 0], [1, glyph_y + 2, 0], SUI_THEME_ACCENT, 1, 0);
+		sui_fill(tp + [tw - scroll, -1, 0], [1, glyph_y + 2, 0], SUI_THEME_ACCENT, 1, 0);
 	drawresetcliparea();
+	if (sui_is_clipping())
+		drawsetcliparea(_sui_clip_area_mins_x, _sui_clip_area_mins_y,
+		                _sui_clip_area_maxs_x - _sui_clip_area_mins_x,
+		                _sui_clip_area_maxs_y - _sui_clip_area_mins_y);
 	sui_native_text([pos_x + sz_x - uw - 4 * sc, tp_y, 0],
 	                unit, 8 * sc, (he_fnote != "") ? SUI_THEME_BAD : SUI_THEME_MUTED, 1);
 	sui_tooltip_for("he_num", (he_fnote != "") ? strcat("Enter ", he_fnote, ". ESC leaves it.")
 	                : "Type, then Enter. Empty or ESC leaves it as it was.", sc);
 };
 
+// P1943: kind r, the bar then its value.
+void(string cv, string vals, string unit, string tip, vector pos, vector sz, float sc) HE_SlideRow =
+{
+	local float mul, lo, hi, inc, v, got, valw;
+	local string id, s;
+	local vector glyph;
+
+	tokenize(vals);
+	mul = stof(argv(0));
+	lo  = stof(argv(1));
+	hi  = stof(argv(2));
+	inc = stof(argv(3));
+	id  = strcat("he_o_", cv);
+	glyph = sui_native_text_size(8 * sc);
+	valw  = 28 * sc;
+	v   = cvar(cv) * mul;
+	got = UK_Slider(id, pos, [sz_x - valw, sz_y, 0], (v - lo) / (hi - lo));
+	if (got >= 0)
+	{
+		got = rint((lo + got * (hi - lo)) / inc) * inc;
+		if (fabs(got - v) > 0.01)
+		{
+			localcmd(sprintf("seta %s %s\n", cv, HE_NumTrim(got / mul)));
+			ui_he_dirty = TRUE;
+			v = got;
+		}
+	}
+	s = strcat(sprintf("%g", rint(v * 100) / 100), unit);
+	sui_native_text([pos_x + sz_x - stringwidth(s, TRUE, glyph), pos_y + (sz_y - glyph_y) * 0.5, 0],
+	                s, 8 * sc, SUI_THEME_TEXT, 1);
+	sui_tooltip_for(id, tip, sc);
+};
+
+// P1943: the wheel scrolls the list, over the panel only: default.cfg has both notches on +jump, so
+// off it they stay the game's. A notch's release goes where its press went.
+float(float evtype, float scanx) HE_Wheel =
+{
+	local float bit, had;
+	bit = (scanx == K_MWHEELUP) ? 1 : 2;
+	had = he_wheel & bit;
+	he_wheel = he_wheel - had;
+	if (evtype == IE_KEYUP)
+		return had;
+	if (_cursor_is_mouse_active)
+		_sui_mouse_move(_cursor_position, FALSE);
+	if (sui_hover_index("he_panel") < 0)
+		return FALSE;
+	if (!sui_click_held())          // a chip still held would fire from wherever it went
+		he_scroll_y = max(0, he_scroll_y + ((bit == 1) ? -3 : 3) * he_rowh);   // its end: the next draw's
+	he_wheel = he_wheel | bit;
+	return TRUE;
+};
+
 void(vector scr) HUD_EditDraw =
 {
 	local float i, k, r, sc, psc, lim, held, mode, x, y, w, rowh, panw, ii;
+	local float viewh, listh, gut, top;         // P1943
 	local vector p, sz, a, b, np, fix, op, os;
 	local string s;
 
@@ -1499,6 +1583,8 @@ void(vector scr) HUD_EditDraw =
 			sz = [he_nw[i] * sc, he_nh[i] * sc, 0];
 			if (he_id[i] == "keys" || he_id[i] == "mouse")
 				sz = sz * ui_cv_keysmul;        // Patch 630: hud_keys_size
+			if (he_id[i] == "strafe")           // P1943: 40 is the shipped 6 and its text
+				sz = HUD_StrafeSize(scr) + [0, (he_nh[i] - 6) * sc, 0];
 			p  = HE_BoxOf(i, a, sz);
 		}
 
@@ -1643,23 +1729,11 @@ void(vector scr) HUD_EditDraw =
 	psc = sc;
 	if (psc > 2) psc = 2;
 
-	/*
-	  BUILD 65 -- AND IT SHRINKS RATHER THAN RUNNING OFF THE BOTTOM.
-
-	  The list is five rows longer than build 64's and an open pane adds up to
-	  twelve more, so the worst case is roughly twice the old height.  The clamp
-	  below only ever MOVED the panel, which cannot help once it is taller than the
-	  window: the `done` chip would sit past the bottom edge with no way to press
-	  it, and this panel is modal.
-
-	  Halving psc is the whole fix and it is honest about what it costs -- the
-	  chips get small, but small and reachable beats crisp and off-screen.  Tested
-	  against the real worst case (16 rows, the segment pane's ten options, four
-	  fixed) rather than against the current one, because the current one is what
-	  the `+ 7` was fitted to and that is how it drifted.
-	*/
+	// P1943: taller than the window, the list scrolls between the title and the `reset all` /
+	// `done` block.  From build 65 the whole panel halved its scale instead, and 8 px text blurred.
 	rowh = 15 * psc;
 	panw = 170 * psc;
+	he_rowh = rowh;
 
 	/*
 	  BUILD 65 -- THE HEIGHT IS COMPUTED, NOT CONSTANT.
@@ -1721,23 +1795,20 @@ void(vector scr) HUD_EditDraw =
 	// Its own local rather than writing sz_y early: `sz` still holds the last
 	// element's box from pass one, and assigning one component of a vector the
 	// compiler thinks is unset is a warning that would be right in general.
-	panh = rowh * (nlist + nopt + HE_FIXEDROWS) + 26 * psc;
-	if (panh > scr_y && psc > 1)
-	{
-		psc  = 1;
-		rowh = 15 * psc;
-		panw = 170 * psc;
-		panh = rowh * (nlist + nopt + HE_FIXEDROWS) + 26 * psc;
-	}
+	listh = rowh * (nlist + nopt);
+	panh  = rowh * HE_FIXEDROWS + 26 * psc;         // all of it but the list
+	viewh = max(rowh, min(listh, scr_y - panh));
+	panh  = panh + viewh;
 
 	p    = [scr_x * cvar("hud_edit_panel_x"), scr_y * cvar("hud_edit_panel_y"), 0];
 	sz   = [panw, panh, 0];
 
-	// Kept on screen whatever the window is and wherever it was left.
+	// Kept on screen whatever the window is and wherever it was left; on whole
+	// pixels, which the list's text takes from its frame.
 	if (p_x > scr_x - sz_x) p_x = scr_x - sz_x;
 	if (p_y > scr_y - sz_y) p_y = scr_y - sz_y;
-	if (p_x < 0) p_x = 0;
-	if (p_y < 0) p_y = 0;
+	p_x = max(0, floor(p_x));
+	p_y = max(0, floor(p_y));
 
 	sui_action_element(p, sz, "he_panel", sui_noop);
 	sui_style_panel(p, sz, 7 * psc, 1);
@@ -1780,6 +1851,27 @@ void(vector scr) HUD_EditDraw =
 	sui_native_text([x, y, 0], "HUD layout", 10 * psc, HEC_TEXT, 1);
 	sui_native_text([p_x + panw - 34 * psc, y + psc, 0], "move", 7 * psc, HEC_DIM, 0.8);
 	y = y + 14 * psc;
+
+	// P1943: the opened pane in view, its row still under the cursor where there is room for that.
+	if (he_reveal)
+	{
+		he_reveal = FALSE;
+		r = 0;
+		for (i = 0; i < ui_he_sel; i = i + 1)
+			if (he_listed[i])
+				r = r + rowh;
+		if (he_keepy >= 0)
+			he_scroll_y = r + y - he_keepy;
+		he_scroll_y = min(max(he_scroll_y, r + rowh * (1 + nopt) - viewh), r);
+	}
+
+	// The thumb takes the right-hand padding, so the rows keep their width. From here to the
+	// view's end x and y are in the list.
+	top = y;
+	gut = (listh > viewh) ? 6 * psc : 0;
+	sui_scroll_view_begin("he_rows", [x, top, 0], [w + gut, viewh, 0], [w, listh, 0], he_scroll,
+	                      [0, gut, 0], rowh);
+	x = y = 0;
 
 	/*
 	===========================================================================
@@ -1850,6 +1942,8 @@ void(vector scr) HUD_EditDraw =
 			// Click the open one to close it.  A pane you can only swap and never
 			// dismiss makes the list unreadable.
 			ui_he_sel = selrow ? -1 : i;
+			he_reveal = !selrow;
+			he_keepy  = top + y - he_scroll_y;
 		}
 
 		/*
@@ -2003,8 +2097,21 @@ void(vector scr) HUD_EditDraw =
 			if (okind == "n")
 			{
 				sui_native_text([ox, y + (rowh - 7 * psc) * 0.5, 0], olab, 7 * psc, HEC_DIM, 0.9);
-				HE_NumRow(ocv, oval, onam, otip, [ox + ow * 0.62, y + 1 * psc, 0],
-				          [ow * 0.38, rowh - 4 * psc, 0], psc);
+				// Scrolled out of view it is not drawn, so a field open on it is dropped
+				// as a closed pane's is: no keys go to a field nobody can see.
+				if (y + rowh > he_scroll_y)
+				if (y < he_scroll_y + viewh)
+					HE_NumRow(ocv, oval, onam, otip, [ox + ow * 0.62, y + 1 * psc, 0],
+					          [ow * 0.38, rowh - 4 * psc, 0], psc);
+				y = y + rowh;
+				continue;
+			}
+
+			if (okind == "r")
+			{
+				sui_native_text([ox, y + (rowh - 7 * psc) * 0.5, 0], olab, 7 * psc, HEC_DIM, 0.9);
+				HE_SlideRow(ocv, oval, onam, otip, [ox + ow * 0.30, y + 1 * psc, 0],
+				            [ow * 0.70 - 2 * psc, rowh - 2 * psc, 0], psc);
 				y = y + rowh;
 				continue;
 			}
@@ -2105,8 +2212,10 @@ void(vector scr) HUD_EditDraw =
 		  chip on the list row itself -- see the three-control note above.
 		*/
 	}
+	sui_scroll_view_end();
 
-	y = y + 5 * psc;
+	x = p_x + 6 * psc;
+	y = top + viewh + 5 * psc;
 	drawfill([x, y, 0], [w, 1, 0], HEC_GHOST, 0.3, 0);
 	y = y + 5 * psc;
 
@@ -2158,6 +2267,17 @@ void(vector scr) HUD_EditDraw =
 	// Patch 901: a field whose pane closed is dropped, not left taking keys.
 	if (he_fcv != "" && !he_fseen)
 		HE_NumStop();
+
+	// P1943: sui looks for what is under the cursor only when the mouse moves.  The rows just
+	// moved under a still one, so look again, or a click lands on the row that was there.
+	a = [he_scroll_y, listh, p_y];
+	if (a != he_lay)
+	if (!sui_click_held())
+	{
+		he_lay = a;
+		if (_cursor_is_mouse_active)
+			_sui_mouse_move(_cursor_position, FALSE);
+	}
 	sui_end();
 	Font_Reset();
 
@@ -2318,6 +2438,7 @@ void() HE_ResetAll =
 	         "seta hud_ghost_offset 0.5\nseta hud_ghost_alpha 0.25\nseta hud_ghost_dither 1\nseta hud_ghost_near 256\n"
 	         "seta hud_ghost_names 1\n");
 	localcmd("seta hud_chat 1\n");          // Patch 798: default.cfg never sets it
+	localcmd("seta hud_strafe_width 1\nseta hud_strafe_height 1\n");      // P1943
 	localcmd("seta cl_sl_leadin 0\n"); // only the game code registers it (P1582: off)
 	// Patch 824: the Chat pane's, literals for the same reason (only the game code registers them).
 	localcmd("seta hud_chat_size 20\nseta hud_chat_w 0.3\nseta hud_chat_rows 12\nseta hud_chat_full 1\n"
@@ -2987,7 +3108,11 @@ float(string cmd) HUD_EditConsoleCommand =
 			// and it has already said so.  Selecting into an editor that is not
 			// open would leave the selection armed for whenever it next was.
 			if (ui_he_open)
+			{
 				ui_he_sel = i;
+				he_reveal = TRUE;
+				he_keepy  = -1;
+			}
 			return TRUE;
 		}
 
@@ -3089,6 +3214,9 @@ float(float evtype, float scanx, float chary, float devid) HUD_EditInputEvent =
 			sui_input_event(evtype, scanx, chary, devid);
 			return TRUE;
 		}
+
+		if (scanx == K_MWHEELUP || scanx == K_MWHEELDOWN)
+			return HE_Wheel(evtype, scanx);
 
 		if (evtype == IE_KEYDOWN && scanx == K_ESCAPE)
 		{

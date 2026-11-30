@@ -413,6 +413,36 @@ float(string id, vector pos, float h, string label, float tsz, float on, float l
 	return live && sui_is_released(id);
 };
 
+// A drag bar, `frac` of it filled; a press or drag anywhere on it picks. -> the fraction picked while held, or -1.
+float(string id, vector pos, vector sz, float frac) UK_Slider =
+{
+	local float r, th, kw, kx, hot, got, y;
+	local vector fp;
+
+	sui_action_element(pos, sz, id, sui_noop);
+	hot = (sui_is_hovered(id) || sui_is_held(id));
+	kw = max(6, floor(sz_y * 0.4));
+	got = -1;
+	if (sui_is_held(id))
+	{
+		fp = sui_current_frame_pos();   // the cursor is on the screen, pos in the frame (P1924)
+		got = bound(0, (_cursor_position_x - fp_x - pos_x - kw * 0.5) / max(1, sz_x - kw), 1);
+		frac = got;
+	}
+	frac = bound(0, frac, 1);
+	th = max(4, floor(sz_y * 0.28));
+	r = th * 0.5;
+	y = pos_y + floor((sz_y - th) * 0.5);
+	kx = floor(frac * (sz_x - kw) + 0.5);
+	UK_Box([pos_x, y], [sz_x, th], r, SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
+	if (kx > 0)
+		UK_Fill([pos_x, y], [kx + kw * 0.5, th], r, SUI_THEME_ACCENT, hot ? 1 : 0.75);
+	th = floor(sz_y * 0.75);
+	UK_Fill([pos_x + kx, pos_y + floor((sz_y - th) * 0.5)], [kw, th], kw * 0.5,
+	        hot ? SUI_THEME_TEXT : SUI_THEME_DIM, 1);
+	return got;
+};
+
 // A segmented control: `n` of "a|b|c" on one well, each its label's width + `pad` (UK_SegsW: the whole width);
 // the segments' ids are id0, id1, ... -> the segment released, or -1.
 float(string labels, float n, float tsz, float pad) UK_SegsW =

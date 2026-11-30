@@ -37,6 +37,7 @@ float  ui_cv_mapinfo, ui_cv_mappos_x, ui_cv_mappos_y;   // build 34: the top-rig
 float  ui_cv_mapclock;      // Patch 372: time left and the next map, in that block
 float  ui_cv_smooth, ui_cv_window, ui_cv_band, ui_cv_curve, ui_cv_minspeed;
 float  ui_cv_ssens;                     // Patch 393: hud_strafe_sens
+float  ui_cv_swidth, ui_cv_sheight;     // P1943: the strafe bar's size, x the shipped 260 x 6 units
 float  ui_sb_err, ui_sb_frac;           // the last drawn fill, for hud_strafe_probe
 #define STRAFE_SENS_REF 4               // the sens that reproduces the pre-393 bar
 float  ui_cv_srates, ui_cv_swhy, ui_cv_sbest;   // build 66: the bar's text blocks
@@ -788,6 +789,8 @@ void() HUD_ReadCvars =
 	ui_cv_curve     = cvar("hud_strafe_curve");
 	if (ui_cv_curve < 0.2) ui_cv_curve = 1;
 	if (ui_cv_curve > 2)   ui_cv_curve = 1;
+	ui_cv_swidth    = cvar("hud_strafe_width");  if (ui_cv_swidth <= 0)  ui_cv_swidth = 1;
+	ui_cv_sheight   = cvar("hud_strafe_height"); if (ui_cv_sheight <= 0) ui_cv_sheight = 1;
 	ui_cv_minspeed  = cvar("hud_strafe_minspeed");
 	if (ui_cv_minspeed < 0) ui_cv_minspeed = 200;
 
@@ -1192,6 +1195,10 @@ void() HUD_RegisterCvars =
 	// Patch 393: how far the bar moves per unit of that error.  4 is the bar
 	// above; the default 1 shows four times the range (a 5x-ideal turn fills it).
 	registercvar("hud_strafe_sens", "1", CVAR_ARCHIVE);
+
+	// P1943: the bar's length and thickness, times the shipped ones; the text has its own size.
+	registercvar("hud_strafe_width",  "1", CVAR_ARCHIVE);
+	registercvar("hud_strafe_height", "1", CVAR_ARCHIVE);
 	registercommand("hud_strafe_probe");
 
 	/*
@@ -4403,6 +4410,12 @@ string(vector wishdir, float nz, vector rnorm) HUD_StrafeWhy =
 	return "ramp: no target";
 };
 
+// P1943: the bar alone, without its text; never longer than the screen. hud_edit's placeholder asks too.
+vector(vector scr) HUD_StrafeSize =
+{
+	return [min(260 * ui_cv_scale * ui_cv_swidth, scr_x), max(1, 6 * ui_cv_scale * ui_cv_sheight), 0];
+};
+
 /*
   The strafe bar, above the crosshair.
 
@@ -4426,12 +4439,13 @@ void(vector scr, float speed, float onground, vector gnorm, vector wishdir,
 	local float gfric, stopspeed, vf, best, havebest;
 	local float gain, ideal, q, cscale, frac, err, nz, wn, regime;
 	local float w, h, bx, by, fillfrom, fillto, t, ty;
-	local vector p, col, rnorm;
+	local vector p, col, rnorm, bar;
 	local string msg;
 
 	p = [scr_x * ui_cv_strafepos_x, scr_y * ui_cv_strafepos_y, 0];
-	w = 260 * ui_cv_scale;
-	h = 6 * ui_cv_scale;
+	bar = HUD_StrafeSize(scr);
+	w = bar_x;
+	h = bar_y;
 	bx = p_x - w * 0.5;
 	by = p_y;
 
@@ -6459,7 +6473,7 @@ void(vector scr) HUD_Draw =
 	  frame's bar.  Seeded here as well, for the frames where the bar does not
 	  run at all (hud_strafe 0, or noclip).
 	*/
-	ui_strafe_bottom = scr_y * ui_cv_strafepos_y + 23 * ui_cv_scale;
+	ui_strafe_bottom = scr_y * ui_cv_strafepos_y + (6 * ui_cv_sheight + 17) * ui_cv_scale;
 
 	/*
 	  BUILD 24, AND THE PANEL STACK IS NOW THE SAME ONE IN BOTH DIRECTIONS.

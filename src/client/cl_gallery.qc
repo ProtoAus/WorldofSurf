@@ -119,12 +119,13 @@ void(vector scr) Gal_Draw =
 	gal_s_slide3 = 2;
 	Profile_Switch3("gal_s4", Gal_At(t * 12, "3-way"), [t * 12, h], "Surf", "Bhop", "All", 2, uk_ts, &gal_s_slide3);
 
-	Gal_Row("HE_Chip, HE_NumRow", "cl_hudedit.qc  hud_edit");
+	Gal_Row("HE_Chip, HE_NumRow, UK_Slider", "cl_hudedit.qc (kit)  hud_edit");
 	HE_Chip("gal_h1", Gal_At(t * 6, "chip"), [t * 6, h], "Timer", FALSE, sc, "");
 	HE_Chip("gal_h2", Gal_At(t * 6, "chip on"), [t * 6, h], "Timer", TRUE, sc, "");
 	HE_Chip("gal_h3", Gal_At(h, "box"), [h, h], "", FALSE, sc, "");
 	HE_Chip("gal_h4", Gal_At(h, "box on"), [h, h], "", TRUE, sc, "");
 	HE_NumRow("_gallery_num", "0 1 2 3 4 5", "px", "", Gal_At(t * 6, "number"), [t * 6, h], sc);
+	UK_Slider("gal_h5", Gal_At(t * 8, "slider"), [t * 8, h], 0.4);
 
 	Gal_Row("KeyMenu_Row", "cl_saveloc.qc  save-lock menu");
 	KeyMenu_Row(Gal_At(t * 10, "normal"), t * 10, h, "1", "Save here", KM_NORMAL, t, sc);

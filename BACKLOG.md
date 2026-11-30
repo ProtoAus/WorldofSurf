@@ -6353,10 +6353,6 @@ From its one review; the numbers are that review's runs at 1600x900 unless said.
   Falsifier: `hud_keys_x 0.8875`, `hud_keys_y 0.84`, `hud_keys_size 2`,
   `hud_edit on`, `hud_edit status`: the keys row's box must end inside the
   window.
-- **In a 720-line window the whole editor panel halves when Speed is open.**
-  The pane has five rows where it had four, so the panel is 742 px tall at full
-  scale (was 712). `cl_hudedit.qc:HUD_EditDraw`, the `panh > scr_y` test.
-  Segments and Run lines already did this.
 - **`hud_scale 1`, size M: a 2.5 px gap, drawn as 2 and 3.** The block's cells
   are not rounded to whole units (`HUD_KeysGeom`); at hud_scale 2 every size is
   whole.

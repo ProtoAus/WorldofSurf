@@ -21,6 +21,11 @@
 
 ## next
 
+### P1943 HUD editor scrolls instead of shrinking, and a resizable strafe bar
+- When the HUD editor is taller than your window, its list now scrolls with the wheel or the scroll bar and the text stays full size and sharp. The title, reset all and done always stay in view.
+- The Strafe bar settings have new Width and Height sliders, from 25% to 400% of the normal size. The bar's text keeps its own size.
+- With the pointer off the panel, the wheel still does what you bound it to.
+
 ## 0.1.77 2026-11-30
 
 ### P1942 Smaller updates from the server

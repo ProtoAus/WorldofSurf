@@ -1898,8 +1898,8 @@ void(string id, vector pos, vector size, vector contentsize, __inout vector offs
 	
 	sui_clip_to_frame();
 	
-
-	sui_push_frame(-1 * offset, contentsize);
+	// P1943: whole pixels, or a dragged thumb leaves the rows' text between two. `offset` keeps its fraction.
+	sui_push_frame([0 - rint(offset_x), 0 - rint(offset_y)], contentsize);
 };
 
 void() sui_scroll_view_end =

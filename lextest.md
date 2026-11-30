@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P1943 hud_edit scrolling and strafe bar size
+
+- Open hud_edit and click Display Info (and Line labels): the text should stay the same size, with a scroll bar on the
+  right. Scroll with the wheel and by dragging the bar. With the pointer off the panel, the wheel should still jump.
+- Strafe bar > Width and Height: drag both and watch the bar change, then surf with the size you like. The rig measured
+  the fill and centre tick only while turning on the ground, at 50% and 200%; not in the air or on a ramp.
+
 ## P1879 leaderboard tags (after the surfd generation and a lobby progs deploy)
 
 - On a lobby, open the leaderboard (Tab) on a map with a Linux run in the top 10: the name has a small blue "Linux" word,
