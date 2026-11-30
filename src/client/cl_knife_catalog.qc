@@ -182,14 +182,22 @@ string(string surfaces, string shader) KCAT_Rules =
 string(float row) KCAT_LitRules =
 {
 	local float i, count;
-	local string result, previous, shader, surface, texture;
+	local string result, previous, shader, surface, texture, program;
 	result = "";
 	count = min(128, tokenizebyseparator(KCAT_Get(row, KCAT_LIT), "|"));
 	for (i = 0; i + 1 < count; i = i + 2)
 	{
 		surface = argv(i); texture = argv(i + 1);
+		program = "defaultskin";
+		if (!strcmp(texture, "materials/models/weapons/v_models/arms/bare/bare_arm_133.vtf"))
+		{
+			// This same surface appears on bare hands and beneath fingerless glove finishes.
+			// Use the mounted Legacy skin, not a loose replacement or a map's texture.
+			texture = "materials/ftesurf/legacy/v_models/arms/bare/bare_arm_133.vtf";
+			program = "knife_skin";
+		}
 		shader = strcat("ftesurf/knife_lit/", texture);
-		shaderforname(shader, sprintf("{\nprogram defaultskin\n{ map %s }\n}\n", texture));
+		shaderforname(shader, sprintf("{\nprogram %s\n{ map %s }\n}\n", program, texture));
 		previous = result;
 		result = strzone(strcat(result, sprintf("replace \"%s\" \"%s\"\n", surface, shader)));
 		if (strcmp(previous, "")) strunzone(previous);
