@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.77 2026-11-30
+
 ### P1942 Smaller updates from the server
 - The movement-prediction data the server sends with every update now uses a compact binary form, about half its old size: around 10 bytes less per update, a fifth of a quiet one.
 - Older games and servers keep the old form automatically.

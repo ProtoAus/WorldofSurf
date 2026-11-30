@@ -1,5 +1,14 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 30 Nov 2026 00:17Z: lobbies = 0.1.77 engine + plugin + progs LIVE (worldofsurf-b7)
+All 12 lobbies restarted 00:17:10-00:17:30Z (tools/deploy0177.sh in release0177-b7, one restart, lobbies empty): fteqw-svarm64
+7c9d3818 + fteplug_hl2_arm64.so c94db873 (release engine adcccf37f, git-9208-patch-1942-0-gadcccf37f; built and gated old == new in
+nanopi:/srv/nvme/agent-work/eng0177-20261130-b7: 145 lines identical, both canals saves EXACT REPLAY, extras identical), qwprogs
+1d4c4934, csprogs 5851689c (release 0.1.77; codes.txt 201 lines, cleared with worldofsurf-62). Backups *.pre0177-20261130T001633Z;
+data tar /srv/nvme/agent-work/release0177-b7/data-pre0177-20261130T001633Z.tar. lobby.cfg unchanged (7de89a38, P1939's).
+Lex chose (in 62's session) to FOLD the native re-pin into the next backend generation with real changes: gen1940 keeps running
+with the new lobby binary; 62 records 7c9d3818/c94db873 as that generation's pin (with P1938's readers).
+
 ## 29 Nov 2026 19:47Z: gen1940 LIVE (P1940 Momentum BHOP-HL1 board + P1927 restore-attempt angles) (worldofsurf-62)
 Guarded generation gen1940-20261130-62 from main 7b040502 (13 P1940 members: accounts, admin, fetchq, mapwatch [held: live
 3fa1b596 + six declared hunks = 42179d7b], momboards, momfetch, momgrab, momindex, momrequest, momwatch, steamsync, surfd,

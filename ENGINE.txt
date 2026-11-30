@@ -6,6 +6,7 @@
 # P1928: r_latewarp 2, display-rate reprojection on Wayland GL, cheats-only and off by default (client renderer, window system and a read-only input scale; no protocol, VM or qcbuild change).
 # P1932: automatic Source episode VPKs and explicit materials/ probe for prop skins (client filesystem plus HL2 plugin; no protocol, VM or qcbuild change).
 # P1931: distinguish an unrecognized lobby address, an unverified Steam link, and an unlinked install in finish reports (QuakeC only; engine pin and ranking rules unchanged).
+# 0.1.77 released engine adcccf37f (patch-1942; stamp git-9208-patch-1942-0-gadcccf37f): P1928-P1942 client and server; the lobbies took the arm64 pair 7c9d3818/c94db873 (gated old == new) with the release progs.
 # 0.1.76 released engine 3a89ddf29 (patch-1926 = P1925 CS:S automount + P1926 r_chainlist 0; client; the lobbies keep b6603fe98, progs-only swap).
 # P1926: r_chainlist defaults to 0 (P1911's world batch list left stale surfaces drawn and real ones missing after a map load; client renderer only; no protocol, VM or qcbuild change).
 # P1925: an installed CS:S mounts itself (fs_cssauto), as Momentum mounts it (client filesystem; no protocol, VM or qcbuild change).
