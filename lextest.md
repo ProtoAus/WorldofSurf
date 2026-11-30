@@ -10614,3 +10614,8 @@ acceptance. Report the door/route and whether standing or ducked if it feels wro
 
 - Start Jargon in Overview while facing across the route, also while ducked: one rider at the start, facing where you aimed. In Chase the model turns with your aim.
 - Stop Jargon and choose **Edit in world**: only the editor's stand-in remains. Race ghosts stay hidden in TAS and return on a normal run.
+
+## P1948 saved player colours
+
+- Two players pick the same body swatch in one lobby: both wear it. Change lobby: body and belt stay the same.
+- **Auto body** changes the body only, and gives the same colour after a restart and in another lobby. The belt stays as it was.

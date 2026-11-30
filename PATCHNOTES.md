@@ -21,6 +21,11 @@
 
 ## next
 
+### P1948 Your player colours stay yours
+- The body colour you pick is always the one you wear, even when another player in the lobby has the same one.
+- Your body and belt are separate choices. With a linked account they follow you to other lobbies and installs.
+- Auto now gives you the same colour every time, based on your account or install. It changes your body only, not your belt.
+
 ### P1947 Grass and other see-through detail sprites keep their softness
 - On maps whose grass is meant to be see-through, such as ahop_coast, it no longer gets cut to hard edges or thins out before its real fade distance.
 
