@@ -21,10 +21,28 @@
 
 ## next
 
+### P1947 Grass and other see-through detail sprites keep their softness
+- On maps whose grass is meant to be see-through, such as ahop_coast, it no longer gets cut to hard edges or thins out before its real fade distance.
+
+### P1944 Glove, shadow, water, particle and texture fixes
+- Skin under fingerless gloves no longer turns black on maps that bring their own arm textures.
+- Fixed a fault in blob shadows found from a crash report. Shadows set to 2 still means shadow maps; any other value above 0 sets how dark blob shadows are, up to 1.
+- In Source map water, the old Quake whole-view wobble is gone. Maps with their own underwater effect now show it on OpenGL.
+- See-through surfaces in thick fog no longer glow brighter than the fog.
+- Glowing particles no longer darken what is behind them at the end of their fade.
+- Blocky textures stay crisp up close and are smoothed in the distance (OpenGL).
+
 ### P1943 HUD editor scrolls instead of shrinking, and a resizable strafe bar
 - When the HUD editor is taller than your window, its list now scrolls with the wheel or the scroll bar and the text stays full size and sharp. The title, reset all and done always stay in view.
 - The Strafe bar settings have new Width and Height sliders, from 25% to 400% of the normal size. The bar's text keeps its own size.
 - With the pointer off the panel, the wheel still does what you bound it to.
+
+### P1930 Clearer view out of Source water
+- Looking up out of a pool no longer covers the dry scenery above it in underwater fog (OpenGL).
+
+### P1902 Jargon's third-person rider and TAS ghosts
+- Overview shows the rider facing their aim at the start of the search, not the next waypoint. Chase follows the rider's current aim, even when they surf sideways.
+- Automatic race ghosts stay out of TAS runs. Switching between the search camera and the route editor no longer draws both rider models at once.
 
 ## 0.1.77 2026-11-30
 

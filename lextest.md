@@ -10602,3 +10602,15 @@ position, momentum and the camera together, including upside-down/ceiling doors.
 Automated/native and dedicated-socket geometry checks are recorded in
 `tools/p725portals.md`; they are not a complete human playthrough or a mouse-feel
 acceptance. Report the door/route and whether standing or ducked if it feels wrong.
+
+## P1944 and P1947 look check (30 Nov 2026, integration build)
+
+- surf_despair: near setpos `10051.4 11566.2 12160 -3.2 -2.2 0`, look at the distant brick. It is smoother than before: is that better? Close up it should stay blocky.
+- surf_tensor2, underwater: no whole-view bending; the map's own ripple shows; no bright haze patch.
+- Fingerless gloves (for example glove row 37) on surf_pantheon_css: skin shows, not solid black.
+- surf_anubis torch: no dark flicker as a flame dies. ahop_coast grass: softer and fuller, still fading out at distance.
+
+## P1902 Jargon rider pose and TAS ghosts
+
+- Start Jargon in Overview while facing across the route, also while ducked: one rider at the start, facing where you aimed. In Chase the model turns with your aim.
+- Stop Jargon and choose **Edit in world**: only the editor's stand-in remains. Race ghosts stay hidden in TAS and return on a normal run.
