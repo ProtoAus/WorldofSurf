@@ -34,6 +34,10 @@ def anchored_pair(runid, ver):
 
 class FinishTicks(unittest.TestCase):
     def setUp(self):
+        # P1954: a clean angle result shows here that the right recording was joined, so these turn it on.
+        for holder, attr in ((fixtures, 'CLEAR_ANGLES'), (rcptcheck, 'ANGLES_CLEAR')):
+            self.addCleanup(setattr, holder, attr, getattr(holder, attr))
+            setattr(holder, attr, True)
         self.m, self.sw, _runs = fixtures.fresh()
         self.sw.TOOLS = fixtures.TOOLS
         self.old_game = rcptcheck.GAME

@@ -57,6 +57,11 @@ import ed25519
 SURFDIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(SURFDIR, "ftesurf")
 
+# P1954: the angle check reads FAULT or BLIND; it gives no clean result.  Nothing outside this file changes that (no
+# argument, environment, file or header); only the tests of the rules below set ANGLES_CLEAR.
+ANGLES_CLEAR = False
+ANGLES_OFF = "clean angle results are off"
+
 # Observations only; missing keys mean unmeasured, never an invented zero.
 JOURNAL_METRICS = frozenset((
     "view_records", "frames_not_governed", "identity_frames", "identity_pitch_frames",
@@ -780,9 +785,12 @@ def join_angles(r, want):
         if word != "OK":
             blind = True
             jrnl += "; the journal's own check reads %s, so it cannot clear the angles" % word
+    off_note = []
+    if not blind and not bad and not ANGLES_CLEAR:      # P1954
+        blind, off_note = True, [ANGLES_OFF]
     # Reserve sweep's bounded detail field for measurements before validation prose.
     fin = v.info.get("angle_final")    # P1927: the figures describe the attempt after the last restore
-    detail = ([fin] if fin else []) + [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + [jrnl] + \
+    detail = off_note + ([fin] if fin else []) + [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + [jrnl] + \
         independent[:1]
     detail.extend(n for n in v.notes if n.startswith("the tight angle rule did not judge this pair:"))
     r.angles_detail = "; ".join(detail)
@@ -833,7 +841,11 @@ def join_journal(r):
 
 
 def settle_angles(r):
-    """P1872: an OK angle verdict over a journal column that does not read OK becomes BLIND."""
+    """P1872: an OK angle verdict over a journal column that does not read OK becomes BLIND.  P1954: so does any
+    other, whatever set it."""
+    if r.angles == "OK" and not ANGLES_CLEAR:
+        r.angles = "BLIND"
+        r.angles_detail = "%s; %s" % (ANGLES_OFF, r.angles_detail)
     if r.angles == "OK" and r.journal != "OK":
         r.angles = "BLIND"
         r.angles_detail += "; the journal column reads %s, so the angles are not cleared" % (r.journal or "nothing")

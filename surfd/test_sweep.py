@@ -47,6 +47,9 @@ def check(label, got, want):
         FAILED.append("%s: got %r, want %r" % (label, got, want))
 
 
+CLEAR_ANGLES = False    # P1954: suites about the rules of a clean angle result set this; the shipped default is off
+
+
 def fresh():
     home = tempfile.mkdtemp(prefix="surfd-sweep-")
     _HOMES.append(home)
@@ -62,6 +65,8 @@ def fresh():
     for m in ("surfd", "sweep"):
         sys.modules.pop(m, None)
     sweep = importlib.import_module("sweep")    # imports surfd, as cron does
+    if CLEAR_ANGLES:
+        sweep.ANGLES_CLEAR = True
     return sys.modules["surfd"], sweep, runs
 
 
@@ -1740,7 +1745,7 @@ def case_pending_reread_moves_only_the_journal():
         got = real(path, **kw)
         reads.append(path)
         if len(reads) == 1:
-            return ("FAULT", got[1], got[2], "BROKEN", "the .rec states another nonce") \
+            return ("FAULT", got[1], got[2], "FAULT", "the .rec states another nonce") \
                 + tuple(got[5:])
         return got
 
@@ -1756,7 +1761,7 @@ def case_pending_reread_moves_only_the_journal():
         sweep.receipt_step(conn, now=now + 600)
         check("the journal arrives: it is read again", len(reads), 2)
         check("...and only the journal moved", row(),
-              ("FAULT", "BROKEN", "the .rec states another nonce", "OK"))
+              ("FAULT", "FAULT", "the .rec states another nonce", "OK"))
     finally:
         sweep.read_receipt = real
 

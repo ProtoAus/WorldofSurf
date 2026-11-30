@@ -1,5 +1,17 @@
 # AGENT_NOTES.md
 
+## P1954 the angle check gives no clean result (30 Nov 2026)
+
+- `rcptcheck` answers FAULT or BLIND for angles. A pair that would have been clean is BLIND, its reason starting
+  "clean angle results are off" with the measurement kept after it. FAULTs, the receipt verdict, the journal result
+  and the metrics are unchanged. Angles were already BLIND or empty on every stored receipt, and nothing public
+  depends on OK rather than BLIND (`noev_reasons` only asks whether the angle word is empty).
+- `sweep.stored_angles` holds the same rule for what is stored, whichever reader answered: only empty, BLIND or FAULT.
+  It runs on the read and again after recovery, which can reuse an older row's word.
+- `ANGLES_CLEAR` (rcptcheck and sweep) is a constant. Only the tests of the rules for a clean result set it
+  (test_rcptcheck's anchor cases, test_receipt_ticks, test_receipt_replace). tools/test_receipt_angles_off.py runs
+  as shipped. No re-read is needed.
+
 ## P1927 angles after a restore: the last attempt judged alone (30 Nov 2026)
 
 - A restore does not leave an abandoned attempt in the .rec: SV_RecRewind cuts the body back to the loaded save's

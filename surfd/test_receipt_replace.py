@@ -21,6 +21,10 @@ import types
 from unittest import mock
 
 import test_sweep as suite
+sys.path.insert(0, suite.TOOLS)
+import rcptcheck
+# P1954: a clean angle result tells a judged source from an unjudged one here, so this suite turns it on.
+suite.CLEAR_ANGLES = rcptcheck.ANGLES_CLEAR = True
 from test_receipt_late_view import row, keys, put as put_bytes, restore_game
 from test_receipt_late_rec import resign
 

@@ -966,6 +966,16 @@ def test_server_allowlist():
 
 
 def test_journal_anchor():
+    """P1954: the rules of a clean angle result, which is off by default (tools/test_receipt_angles_off.py)."""
+    import test_sweep as fx
+    fx.CLEAR_ANGLES = rcptcheck.ANGLES_CLEAR = True
+    try:
+        _journal_anchor()
+    finally:
+        fx.CLEAR_ANGLES = rcptcheck.ANGLES_CLEAR = False
+
+
+def _journal_anchor():
     """P1872: the receipt's angle verdict holds the sidecar to the journal it signs.  A drawn lie that every
     .view/.rec rule passes faults; angles clear only on an anchor that held over a journal hidcheck passes; a late
     journal re-anchors them in the sweep's journal-only reread."""

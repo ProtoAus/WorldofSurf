@@ -973,6 +973,18 @@ def join_journal_authority(r, rcptcheck, *, discover_rec=False):
     r.journal_metrics = auxiliary.journal_metrics
 
 
+ANGLES_CLEAR = False    # P1954: as rcptcheck's; nothing outside this file changes it, only tests set it
+ANGLES_OFF = "clean angle results are off"
+
+
+def stored_angles(angles, areason):
+    """P1954: the angle word and reason that may be stored: FAULT, BLIND or none.  Any other word, from any reader or
+    from an older row, is stored as BLIND."""
+    if angles in ("", "BLIND", "FAULT") or (ANGLES_CLEAR and angles == "OK"):
+        return angles, areason
+    return "BLIND", ("%s; %s" % (ANGLES_OFF, areason))[:1000]
+
+
 def late_journal_angles(r, rcptcheck):
     """P1872: a journal that arrives after the full read re-runs the angle join, which holds the view to it.  On a
     clone, as join_journal_authority does, and only against the recording of the finish the receipt signs (the
@@ -1415,7 +1427,7 @@ def receipt_step(conn, limit=200, now=None):
                 continue
             verdict, pub, mapname, angles, reason, sig, journal, jreason, owed = got[:9]
             partial, identity = got[9:11]
-            areason = got[13]
+            angles, areason = stored_angles(angles, got[13])
             jmetrics = got[14]
             rticks = got[15] if len(got) > 15 else -2
             sources = got[16] if len(got) > 16 else {}
@@ -1519,6 +1531,7 @@ def receipt_step(conn, limit=200, now=None):
                         journal, jreason, jmetrics = old[3], old[4], old[6]
                     if automatic_partial:
                         observed_at, sig = old[7], old[8]
+            angles, areason = stored_angles(angles, areason)    # after the older row's word above
             # First signed_at is the file's mtime: the lobby writes it at the
             # run's end. Preserve that observation across known rereads; a
             # retimed copy is not a later signature. Resume runids start earlier.
