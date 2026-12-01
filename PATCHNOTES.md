@@ -21,6 +21,9 @@
 
 ## next
 
+### P1954 Less frame time spent on movement prediction at high ping
+- The client reuses more prediction work when collision geometry has not changed. This can improve FPS in high-ping lobbies without changing movement rules or reducing network latency.
+
 ## 0.1.78 2026-12-01
 
 ### P1953 Replays no longer fishtail
