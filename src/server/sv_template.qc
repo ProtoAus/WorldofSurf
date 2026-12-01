@@ -339,6 +339,7 @@ float(entity p, vector morg, vector mang) SV_TplInstance =
 			return FALSE;
 		}
 		copyentity(q, e);
+		e.pg_contact = 0;               // P1929
 		e.classname = q.tpl_pclass;
 		e.targetname = q.tpl_pname;
 		e.parentname = q.tpl_pparent;

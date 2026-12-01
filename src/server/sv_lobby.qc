@@ -3007,6 +3007,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 float(entity e) SV_RunPlat;         // P1603, sv_timer.qc
 .float run_t_pad, run_st_pad;       // P1694, sv_timer.qc
 .float run_t_oldgame;               // P1710, sv_timer.qc
+.float run_t_pgused;                // P1929, sv_timer.qc
 float(entity e) SV_OldGameInput;    // P1710, sv_timer.qc
 float(entity e) SV_ProfileBroken;
 
@@ -3017,6 +3018,10 @@ string(entity e, float track, float leg, float ticks, float flags,
 {
 	local string url, key, body, guid, nm;
 	local float rate, mine;
+
+	// Portal-gun practice is local only, for both stage and finish posts.
+	if (e.run_t_pgused || cvar("sv_portalgun_stage") == 1)
+		return "";
 
 	// Registered at the read, like every other cvar in this file, and for the
 	// reason Lobby_Heartbeat gives: this can be reached before worldspawn.

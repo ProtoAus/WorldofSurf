@@ -1,0 +1,558 @@
+.entity pg_wire, pg_blue, pg_orange;
+.float pg_primary, pg_secondary, pg_nextshot;
+.float pg_serial, pg_shotphase, pg_orangeshot, pg_placed, pg_flight, pg_firetime;
+.vector pg_start, pg_aim, pg_endpoint;
+.float pg_seenx;                // run_portalx when PG_Crossed last looked
+.float pg_moveevents, pg_seenevent;
+.float pg_crossserial, pg_crosstime, pg_crossslot;
+float(entity gate, entity player) portalgate = #0:portalgate;
+float(entity player) portalpractice = #0:portalpractice;
+float(entity gate, entity player) portalowned = #0:portalowned;
+float(entity owner, entity guest, float on) portalshare = #0:portalshare;
+entity(entity guest) portalshareowner = #0:portalshareowner;
+float pg_nextsweep;
+
+entity(entity guest) PG_SharedFrom =
+{
+	if (cvar("sv_portalgun_lobbies") == 1 && checkbuiltin(portalshareowner)) return portalshareowner(guest);
+	return world;
+};
+
+float(entity pl) PG_Live =
+{
+	// A held gun with no portals placed and an admitted guest are both in Practice.
+	return (pl.pg_wire && PG_IsWeapon(pl.weapon)) || PG_SharedFrom(pl);
+};
+
+float(entity pl) PG_Allowed;
+void(entity pl) PG_CancelShares;
+
+void(entity owner, entity guest) PG_Unshare =
+{
+	if (!owner || !guest || !checkbuiltin(portalshare) || !portalshare(owner, guest, 0)) return;
+	if (owner.pg_wire) owner.pg_wire.SendFlags = 1;
+	stuffcmd(owner, sprintf("share_pg %g 0\n", num_for_edict(guest) - 1));
+	stuffcmd(guest, sprintf("share_pg %g 0\n", num_for_edict(owner) - 1));
+};
+
+void(entity pl, entity peer) PG_StopShare =
+{
+	PG_Unshare(pl, peer);
+	PG_Unshare(peer, pl);
+};
+
+float(entity owner, entity guest) PG_CanShare =
+{
+	return cvar("sv_portalgun_lobbies") == 1 && checkbuiltin(portalshare) && checkbuiltin(portalshareowner) &&
+	       PG_Allowed(owner) && PG_Allowed(guest) && owner.pg_wire && PG_IsWeapon(owner.weapon) &&
+	       owner.pg_wire.pg_blue && owner.pg_wire.pg_orange && !guest.pg_wire && !PG_SharedFrom(guest) &&
+	       guest.movetype == MOVETYPE_WALK && !guest.run_pmhold;
+};
+
+// What setpos marks, and the gun's own mark.
+void(entity pl) PG_Mark =
+{
+	pl.run_t_pgused = TRUE;
+	SV_TimerCheat(pl);
+	pl.run_t_handcarry = pl.run_t_handcarry | TF_CHEAT;
+	pl.run_t_placed = TRUE;
+};
+
+// Before each command, maintain the practice mark while equipped or shared.
+// In PostThink, forward only committed native gun crossings for the sound.
+void(entity pl) PG_Crossed =
+{
+	local float crossed;
+	local entity wire, owner;
+	crossed = (pl.run_portalx != pl.pg_seenx);
+	pl.pg_seenx = pl.run_portalx;
+	if (pl.pg_moveevents != pl.pg_seenevent)
+	{
+		owner = PG_SharedFrom(pl);
+		wire = pl.pg_wire;
+		if (owner) wire = owner.pg_wire;
+		if (pl.pg_moveevents > pl.pg_seenevent && wire)
+		{
+			wire.pg_crossslot = num_for_edict(pl);
+			wire.pg_crossserial = (wire.pg_crossserial % 255) + 1;
+			wire.pg_crosstime = time;
+			wire.SendFlags = 1;
+		}
+		pl.pg_seenevent = pl.pg_moveevents;
+	}
+	if (!PG_Live(pl)) return;
+	if (crossed || !pl.run_t_pgused || !pl.run_t_placed || !(pl.run_t_handcarry & TF_CHEAT) || !(pl.run_t_flags & TF_CHEAT))
+		PG_Mark(pl);
+};
+
+float(entity owner, entity guest) PG_AdmitShare =
+{
+	if (!PG_CanShare(owner, guest)) return FALSE;
+	// First mark the attempt; only then publish collision access to native PMove.
+	PG_Mark(guest);
+	if (!portalshare(owner, guest, 1)) return FALSE;
+	owner.pg_wire.SendFlags = 1;
+	stuffcmd(owner, sprintf("share_pg %g 1\n", num_for_edict(guest) - 1));
+	stuffcmd(guest, sprintf("share_pg %g 1\n", num_for_edict(owner) - 1));
+	return TRUE;
+};
+
+float(entity pl) PG_Allowed =
+{
+	if (cvar("sv_portalgun_lobbies") == 1 && (!cvar("lobby_enable") || !cvar("lobby_nocollide"))) return FALSE;
+	return !pl.run_tas_used && checkextension("FTESURF_PORTAL_PRACTICE2") && checkbuiltin(portalgate) &&
+	       checkbuiltin(portalowned) && checkbuiltin(portalpractice) && portalpractice(pl) && run_t_cheatwatch && cvar("run_cheatwatch") &&
+	       cvar("pm_physicsmode") == 1 && cvar("pm_sourceversion") >= 6 &&
+	       pl.run_inserver &&
+	       pl.classname == "player" && !pl.deadflag && pl.health > 0;
+};
+
+void(entity pl) PG_Clear =
+{
+	local entity wire;
+	wire = pl.pg_wire;
+	if (!wire) return;
+	if (wire.pg_blue) remove(wire.pg_blue);
+	if (wire.pg_orange) remove(wire.pg_orange);
+	wire.pg_blue = wire.pg_orange = world;
+	wire.think = __NULL__;
+	wire.nextthink = 0;
+	wire.pg_shotphase = 0;
+	wire.SendFlags = 1;
+};
+
+void(entity pl) PG_Drop =
+{
+	local entity peer, owner;
+	owner = PG_SharedFrom(pl);
+	if (owner) PG_Unshare(owner, pl);
+	if (!pl.pg_wire && !PG_IsWeapon(pl.weapon)) return;
+	PG_CancelShares(pl);
+	if (cvar("sv_portalgun_lobbies") == 1)
+		for (peer = SV_PlNext(world); peer; peer = SV_PlNext(peer))
+			PG_Unshare(pl, peer);
+	if (cvar("developer")) dprint(sprintf("portalgun: dropped, %g gates were up\n",
+		(pl.pg_wire.pg_blue != world) + (pl.pg_wire.pg_orange != world)));
+	if (PG_IsWeapon(pl.weapon)) pl.weapon = pl.weaponframe = 0;
+	PG_Clear(pl);
+	if (pl.pg_wire) remove(pl.pg_wire);
+	pl.pg_wire = world;
+};
+
+void() PG_Guard =
+{
+	local entity g, next, pl, wire, host;
+	for (pl = SV_PlNext(world); pl; pl = SV_PlNext(pl))
+	{
+		host = PG_SharedFrom(pl);
+		if (host && (!PG_Allowed(pl) || pl.run_pmhold || pl.movetype != MOVETYPE_WALK)) PG_Unshare(host, pl);
+		wire = pl.pg_wire;
+		if (!wire) continue;
+		if (!PG_IsWeapon(pl.weapon) || !PG_Allowed(pl) || pl.run_pmhold || pl.movetype != MOVETYPE_WALK) PG_Drop(pl);
+		else if ((wire.pg_blue && !portalowned(wire.pg_blue, pl)) || (wire.pg_orange && !portalowned(wire.pg_orange, pl)))
+			PG_Clear(pl);
+		else if ((cvar("sv_portalgun_stage") == 1 || cvar("sv_portalgun_lobbies") == 1) && time >= wire.ltime)
+		{
+			wire.ltime = time + 0.067;
+			wire.SendFlags = 1;
+		}
+	}
+	// Restored gates are not in the engine registry. Sweep orphan records.
+	if (time < pg_nextsweep && pg_nextsweep - time <= 1) return;
+	pg_nextsweep = time + 1;
+	for (g = find(world, classname, "portalgun_gate"); g; g = next)
+	{
+		next = find(g, classname, "portalgun_gate");
+		wire = g.owner.pg_wire;
+		if (!wire || (g != wire.pg_blue && g != wire.pg_orange)) remove(g);
+	}
+};
+
+void(entity p) PG_Write =
+{
+	WriteByte(MSG_ENTITY, p != world);
+	if (!p) return;
+	WriteFloat(MSG_ENTITY, p.origin_x);
+	WriteFloat(MSG_ENTITY, p.origin_y);
+	WriteFloat(MSG_ENTITY, p.origin_z);
+	WriteFloat(MSG_ENTITY, p.angles_x);
+	WriteFloat(MSG_ENTITY, p.angles_y);
+	WriteFloat(MSG_ENTITY, p.angles_z);
+};
+
+float(entity to, float flags) PG_Send =
+{
+	local float cancross, pose, fx, linked;
+	local entity blue, orange;
+	if (!PG_Allowed(self.owner)) return FALSE;
+	cancross = (to == self.owner || PG_SharedFrom(to) == self.owner);
+	if (!cancross && cvar("sv_portalgun_stage") != 1 && cvar("sv_portalgun_lobbies") != 1) return FALSE;
+	pose = (to == self.owner || checkpvs(to.origin + to.view_ofs, self.owner));
+	blue = self.pg_blue;
+	orange = self.pg_orange;
+	linked = (blue && orange && blue.camera_transform && orange.camera_transform);
+	// Spectators get cosmetic portals in their PVS, never remote collision.
+	if (!cancross && cvar("sv_portalgun_lobbies") == 1)
+	{
+		if (blue && !checkpvs(to.origin + to.view_ofs, blue)) blue = world;
+		if (orange && !checkpvs(to.origin + to.view_ofs, orange)) orange = world;
+	}
+	if (!cancross && !pose && !blue && !orange && cvar("sv_portalgun_lobbies") == 1) return FALSE;
+	fx = (cancross || pose || (self.pg_orangeshot ? orange : blue));
+	WriteByte(MSG_ENTITY, ENTWIRE_TYPED);
+	WriteByte(MSG_ENTITY, ENTWIRE_PORTALGUN);
+	WriteShort(MSG_ENTITY, num_for_edict(self.owner));
+	WriteByte(MSG_ENTITY, self.owner.weapon);
+	WriteByte(MSG_ENTITY, cancross);
+	WriteByte(MSG_ENTITY, linked);
+	// Do not publish a remote live pose outside its world visibility set.
+	if (pose)
+	{
+		WriteByte(MSG_ENTITY, 1);
+		WriteFloat(MSG_ENTITY, self.owner.origin_x);
+		WriteFloat(MSG_ENTITY, self.owner.origin_y);
+		WriteFloat(MSG_ENTITY, self.owner.origin_z);
+		WriteFloat(MSG_ENTITY, self.owner.v_angle_y);
+	}
+	else WriteByte(MSG_ENTITY, 0);
+	PG_Write(blue);
+	PG_Write(orange);
+	WriteByte(MSG_ENTITY, cancross || pose ? self.pg_crossserial : 0);
+	WriteShort(MSG_ENTITY, cancross || pose ? self.pg_crossslot : 0);
+	// PlayerPostThink can run at a command-local time slightly ahead of SendEntity.
+	WriteFloat(MSG_ENTITY, max(0, time - self.pg_crosstime));
+	WriteByte(MSG_ENTITY, self.pg_serial);
+	WriteByte(MSG_ENTITY, fx ? self.pg_shotphase : 0);
+	WriteByte(MSG_ENTITY, self.pg_orangeshot);
+	WriteByte(MSG_ENTITY, self.pg_placed);
+	WriteFloat(MSG_ENTITY, self.pg_flight);
+	WriteFloat(MSG_ENTITY, time - self.pg_firetime);
+	WriteFloat(MSG_ENTITY, !fx ? 0 : (pose || cancross ? self.pg_start_x : self.pg_endpoint_x));
+	WriteFloat(MSG_ENTITY, !fx ? 0 : (pose || cancross ? self.pg_start_y : self.pg_endpoint_y));
+	WriteFloat(MSG_ENTITY, !fx ? 0 : (pose || cancross ? self.pg_start_z : self.pg_endpoint_z));
+	WriteFloat(MSG_ENTITY, fx ? self.pg_endpoint_x : 0);
+	WriteFloat(MSG_ENTITY, fx ? self.pg_endpoint_y : 0);
+	WriteFloat(MSG_ENTITY, fx ? self.pg_endpoint_z : 0);
+	return TRUE;
+};
+
+void(entity p, entity partner) PG_Link =
+{
+	p.lpd_ok = FALSE;
+	// The server world never gets a SOLID_PORTAL from the gun. Only its
+	// in-memory registry can admit this aperture to the practice mover.
+	p.camera_transform = __NULL__;
+	if (FS_PortalSetup(p, partner)) p.camera_transform = PG_MoveTransform;
+	setorigin(p, p.origin);
+};
+
+// Source SURF_SKY2D | SURF_SKY | SURF_WARP | SURF_TRANS | SURF_TRIGGER | SURF_NODRAW.
+#define PG_BAD_SURFACE 0xdei
+#define PG_RANGE 32768
+#define PG_SHOT_SPEED 36000
+#define PG_FLIGHT_MIN 0.022
+#define PG_FLIGHT_MAX 0.105
+
+float() PG_WallHit =
+{
+	return trace_fraction < 1 && !trace_startsolid && !trace_allsolid &&
+	       trace_ent == world && !(trace_surfaceflags & PG_BAD_SURFACE) &&
+	       !(trace_endcontents & (CONTENTBIT_WATER | CONTENTBIT_SLIME | CONTENTBIT_LAVA | CONTENTBIT_PLAYERCLIP));
+};
+
+float(vector p, vector ex, entity door) PG_TooClose =
+{
+	local vector lo, hi;
+	lo = door.absmin - ex;
+	hi = door.absmax + ex;
+	return p_x >= lo_x && p_x <= hi_x && p_y >= lo_y && p_y <= hi_y && p_z >= lo_z && p_z <= hi_z;
+};
+
+float(string why) PG_Reject =
+{
+	if (cvar("developer"))
+		dprint(sprintf("portalgun reject %s: hit %v normal %v ent %s fraction %g solid %g/%g\n",
+			why, trace_endpos, trace_plane_normal, trace_ent.classname,
+			trace_fraction, trace_startsolid, trace_allsolid));
+	return FALSE;
+};
+
+#define PG_SHIFT 72             // how far a shot near an edge may move its portal
+#define PG_SHIFTSTEP 8
+
+float pg_quiet;                 // the search for a spot tries many
+
+float(string why) PG_Unfit = { return pg_quiet ? FALSE : PG_Reject(why); };
+
+// Whether a portal centred here fits.  A shot, a shifted shot and the shot's landing all ask this.
+float(vector center, vector normal, vector right, vector up, float plane, entity pl, entity partner) PG_Fits =
+{
+	local vector at, ex, clearance, hull;
+	local float x, y, support, halfheight;
+	local entity d;
+
+	for (y = -2; y <= 2; ++y)
+	for (x = -2; x <= 2; ++x)
+	{
+		at = center + right * (x * PG_HW * 0.5) + up * (y * PG_HH * 0.5);
+		traceline(at + normal * 4, at - normal * 4, MOVE_NORMAL, pl);
+		if (!PG_WallHit() || trace_plane_normal * normal < 0.9999 || fabs(trace_plane_dist - plane) > 0.0625)
+			return PG_Unfit("aperture");
+	}
+	// Check that an upright Source hull has room just outside the wall.
+	halfheight = cvar("pm_standheight") * 0.5;
+	if (halfheight <= 0) halfheight = 31;
+	hull = [16, 16, halfheight];
+	support = PG_HullSupport(normal);
+	for (y = -1; y <= 1; ++y)
+	for (x = -1; x <= 1; ++x)
+	{
+		clearance = center + right * (x * PG_HW * 0.45) + up * (y * PG_HH * 0.45) + normal * (support + PG_EXIT_MARGIN);
+		tracebox(clearance, -hull, hull, clearance + normal * 8, MOVE_NORMAL, pl);
+		if (trace_startsolid || trace_allsolid || trace_fraction < 1) return PG_Unfit("exit clearance");
+	}
+
+	// Check overlap on the supporting surface, not the hull-contact plane.
+	ex = FS_PortalExtent(normal, right, up, PG_HW, PG_HH) + '1 1 1';
+	for (d = find(world, classname, "linked_portal_door"); d; d = find(d, classname, "linked_portal_door"))
+		if (d.lpd_ok)
+		if (PG_TooClose(center, ex, d)) return PG_Unfit("map portal overlap");
+	if (partner)
+	if (PG_TooClose(center, ex, partner)) return PG_Unfit("pair overlap");
+	return TRUE;
+};
+
+// A walk-height wall shot should line up with the floor, rather than
+// baking a few units of aiming error into a different-height landing.
+// Keep deliberate high shots, non-flat floors and other surfaces as aimed.
+#define PG_WALK_SNAP 9
+vector(vector center, vector normal, vector right, vector up, float plane, entity pl, entity partner) PG_WalkAlign =
+{
+	local vector at, aligned;
+	local float fits;
+	if (max(fabs(normal_x), fabs(normal_y)) <= 0.99999) return center;
+	at = center + normal * (PG_HullSupport(normal) + PG_EXIT_MARGIN);
+	traceline(at, at - '0 0 1' * (PG_HH + 8 + PG_WALK_SNAP), MOVE_NORMAL, pl);
+	if (!PG_WallHit() || trace_plane_normal_z < 0.9999) return center;
+	aligned = center;
+	aligned_z = trace_endpos_z + PG_HH + 8;
+	if (fabs(aligned_z - center_z) > PG_WALK_SNAP) return center;
+	pg_quiet = TRUE;
+	fits = PG_Fits(aligned, normal, right, up, plane, pl, partner);
+	pg_quiet = FALSE;
+	return fits ? aligned : center;
+};
+
+// The nearest spot on the same surface that fits, or '0 0 0' (pg_shifted FALSE): rings outward, then back toward the aim.
+float pg_shifted;
+vector(vector center, vector normal, vector right, vector up, float plane, entity pl, entity partner) PG_Shift =
+{
+	local float d, a, lo, hi, mid;
+	local vector dir, best;
+
+	pg_shifted = FALSE;
+	best = '0 0 0';
+	pg_quiet = TRUE;
+	for (d = PG_SHIFTSTEP; d <= PG_SHIFT && !pg_shifted; d = d + PG_SHIFTSTEP)
+	for (a = 0; a < 16 && !pg_shifted; ++a)
+	{
+		dir = right * cos(a * 0.3926991) + up * sin(a * 0.3926991);
+		if (PG_Fits(center + dir * d, normal, right, up, plane, pl, partner))
+		{
+			lo = d - PG_SHIFTSTEP;
+			hi = d;
+			while (hi - lo > 0.25)
+			{
+				mid = (lo + hi) * 0.5;
+				if (PG_Fits(center + dir * mid, normal, right, up, plane, pl, partner))
+					hi = mid;
+				else
+					lo = mid;
+			}
+			best = center + dir * hi;
+			pg_shifted = TRUE;
+		}
+	}
+	pg_quiet = FALSE;
+	return best;
+};
+
+float(entity wire, float commit) PG_PlaceTry =
+{
+	local vector aim, normal, center, up, ang, right, at, ex;
+	local float plane;
+	local entity p, partner, pl;
+
+	pl = wire.owner;
+	aim = wire.pg_aim;
+	at = wire.pg_start;
+	traceline(at, at + aim * PG_RANGE, MOVE_NORMAL, pl);
+	if (!commit) wire.pg_endpoint = trace_endpos;
+	if (!PG_WallHit()) return PG_Reject("aim");
+	normal = trace_plane_normal;
+	if (normal * aim > -0.01) return FALSE;
+	plane = trace_plane_dist;
+	center = trace_endpos + normal * (plane - trace_endpos * normal);
+	up = '0 0 1' - normal * normal_z;
+	if (vlen(up) < 0.01)
+		up = aim - normal * (aim * normal);
+	if (vlen(up) < 0.01)
+	{
+		makevectors([0, wire.angles_y, 0]);
+		up = v_forward;
+	}
+	ang = vectoangles(normal, normalize(up));
+	ang_x = -ang_x; // vectoangles returns model pitch; makevectors expects view pitch
+	makevectors(ang);
+	right = v_right;
+	up = v_up;
+	if (v_forward * normal < 0.9999) return PG_Reject("basis");
+	ex = FS_PortalExtent(normal, right, up, PG_HW, PG_HH) + '1 1 1';
+	partner = wire.pg_orangeshot ? wire.pg_blue : wire.pg_orange;
+	if (commit)
+	{	// where the shot was launched at, never a new search
+		at = wire.pg_endpoint - center;
+		if (fabs(at * normal) > 0.125 || vlen(at) > PG_SHIFT + 0.5) return PG_Reject("surface moved");
+		center = wire.pg_endpoint;
+		if (!PG_Fits(center, normal, right, up, plane, pl, partner)) return FALSE;
+	}
+	else
+	{
+		center = PG_WalkAlign(center, normal, right, up, plane, pl, partner);
+		if (!PG_Fits(center, normal, right, up, plane, pl, partner))
+		{
+			at = PG_Shift(center, normal, right, up, plane, pl, partner);
+			if (!pg_shifted) return FALSE;
+			center = at;
+		}
+		wire.pg_endpoint = center;
+		return TRUE;
+	}
+	p = wire.pg_orangeshot ? wire.pg_orange : wire.pg_blue;
+	if (!p)
+	{
+		p = spawn();
+		if (!portalgate(p, pl))
+		{	// the engine's answer is the one that counts; never leave a portal up that it will not use
+			remove(p);
+			sprint(pl, PRINT_HIGH, "Portal gun: the engine refused the gate or the staging gate limit was reached.\n");
+			return PG_Reject("engine refused");
+		}
+		p.owner = pl;
+		p.classname = "portalgun_gate";
+		if (wire.pg_orangeshot) wire.pg_orange = p;
+		else wire.pg_blue = p;
+	}
+	p.angles = ang;
+	p.lpd_fa = normal;
+	p.lpd_hw = PG_HW;
+	p.lpd_hh = PG_HH;
+	setsize(p, -ex, ex);
+	p.origin = center;
+	PG_Mark(pl);
+	PG_Link(p, partner);
+	if (partner) PG_Link(partner, p);
+	wire.SendFlags = 1;
+	return TRUE;
+};
+
+void() PG_Impact =
+{
+	if (self.owner.pg_wire != self || !PG_Allowed(self.owner)) return;
+	if (self.pg_placed) self.pg_placed = PG_PlaceTry(self, TRUE);
+	self.pg_shotphase = 2;
+	self.SendFlags = 1;
+	if (cvar("developer")) dprint(sprintf("portalgun impact: serial %g orange %g placed %g elapsed %.3f\n",
+		self.pg_serial, self.pg_orangeshot, self.pg_placed, time - self.pg_firetime));
+};
+
+void(entity pl) PG_Input =
+{
+	local float primary, secondary, placed;
+	local entity wire;
+	if (!PG_Allowed(pl)) { PG_Drop(pl); return; }
+	primary = (pl.button0 && !pl.pg_primary);       // = binds tighter than &&
+	secondary = (pl.button3 && !pl.pg_secondary);
+	pl.pg_primary = pl.button0;
+	pl.pg_secondary = pl.button3;
+	if ((!primary && !secondary) || time < pl.pg_nextshot || pl.run_pmhold || pl.movetype != MOVETYPE_WALK)
+		return;
+	wire = pl.pg_wire;
+	if (!wire) return;
+	makevectors(pl.v_angle);
+	wire.angles = pl.v_angle;
+	wire.pg_aim = v_forward;
+	wire.pg_start = pl.origin + pl.view_ofs;
+	wire.pg_orangeshot = secondary;
+	wire.pg_serial = 1 + (wire.pg_serial % 255);
+	placed = wire.pg_placed = PG_PlaceTry(wire, FALSE);
+	wire.pg_firetime = time;
+	wire.pg_flight = bound(PG_FLIGHT_MIN, vlen(wire.pg_endpoint - wire.pg_start) / PG_SHOT_SPEED, PG_FLIGHT_MAX);
+	wire.pg_shotphase = 1;
+	wire.SendFlags = 1;
+	wire.think = PG_Impact;
+	wire.nextthink = time + wire.pg_flight;
+	if (cvar("developer")) dprint(sprintf("portalgun launch: serial %g orange %g flight %.3f distance %.1f\n",
+		wire.pg_serial, secondary, wire.pg_flight, vlen(wire.pg_endpoint - wire.pg_start)));
+	pl.vbsp_weaponmode = secondary;
+	SV_WeaponEvent(pl, placed ? FS_WEV_FIRE : FS_WEV_ALT);
+	pl.pg_nextshot = time + 0.35;
+	if (!placed) sprint(pl, PRINT_HIGH, "Portal gun: the aperture does not fit here.\n");
+};
+
+void(entity pl) PG_Info =
+{
+	local entity wire, p;
+	wire = pl.pg_wire;
+	if (wire)
+	{
+		p = wire.pg_blue;
+		if (p) sprint(pl, PRINT_HIGH, sprintf("portalgun blue: %v normal %v linked %g\n", p.origin, p.lpd_fa, p.lpd_ok));
+		p = wire.pg_orange;
+		if (p) sprint(pl, PRINT_HIGH, sprintf("portalgun orange: %v normal %v linked %g\n", p.origin, p.lpd_fa, p.lpd_ok));
+	}
+	sprint(pl, PRINT_HIGH, sprintf("portalgun player: %v velocity %v crossings %g last-exit-velocity %v\n", pl.origin, pl.velocity, pl.run_portalx, pl.run_portalvel));
+	if (cvar("developer"))
+	{
+		sprint(pl, PRINT_HIGH, sprintf("portalgun events: native %g seen %g serial %g\n", pl.pg_moveevents, pl.pg_seenevent, wire.pg_crossserial));
+		sprint(pl, PRINT_HIGH, sprintf("portalgun session: equipped %g from %g\n", wire != world, num_for_edict(PG_SharedFrom(pl))));
+	}
+	sprint(pl, PRINT_HIGH, sprintf("portalgun attempt: marked %g run-practice %g stage-practice %g\n",
+		pl.run_t_pgused != 0, pl.run_t_dirty != 0, pl.run_st_dirty != 0));
+};
+
+void(entity pl, float kind) PG_Equip =
+{
+	if (!checkextension("FTESURF_PORTAL_PRACTICE2"))
+	{
+		sprint(pl, PRINT_HIGH, "Portal gun requires the updated test engine.\n");
+		return;
+	}
+	if (!PG_Allowed(pl))
+	{
+		sprint(pl, PRINT_HIGH, "Portal gun is available offline or on a lobby that enables portal practice.\n");
+		return;
+	}
+	if (pl.run_pmhold || pl.movetype != MOVETYPE_WALK) return;
+	if (pl.weapon == kind) return;
+	if (PG_SharedFrom(pl))
+	{
+		sprint(pl, PRINT_HIGH, "Stop your portal share before equipping a gun.\n");
+		return;
+	}
+	PG_Mark(pl);
+	if (!pl.pg_wire)
+	{
+		pl.pg_wire = spawn();
+		pl.pg_wire.owner = pl;
+		pl.pg_wire.SendEntity = PG_Send;
+		pl.pg_wire.pvsflags = PVSF_IGNOREPVS;
+	}
+	pl.pg_wire.SendFlags = 1;
+	pl.weapon = kind;
+	pl.weaponframe = pl.vbsp_weaponmode = pl.vbsp_burstleft = pl.vbsp_burstat = 0;
+	pl.pg_primary = pl.button0;
+	pl.pg_secondary = pl.button3;
+	pl.pg_nextshot = time + 0.75;
+	sprint(pl, PRINT_HIGH, "Portal gun (practice): attack = blue, attack2 = orange, portalgun_clear = clear.\n");
+};

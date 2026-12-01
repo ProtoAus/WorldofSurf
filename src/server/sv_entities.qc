@@ -9729,6 +9729,7 @@ void(entity door) SV_PortalRefresh =
 	local vector ext;
 
 	door.solid = SOLID_NOT;
+	door.pg_contact = 0;            // P1929
 	door.lpd_ok = FALSE;
 	if (door.partnername != "")
 	{
@@ -16036,6 +16037,7 @@ void(void() spawnfunc) CheckSpawn =
 	local string pn, trec, tio;
 	local float nlate;
 
+	self.pg_contact = 0;            // P1929: only sv_portalgun.qc sets it; the loader fills any field a map key names
 	if (GS_Map())                   // P1655: GoldSrc classes spawn in sv_goldsrc.qc; FALSE leaves this one here
 	if (GS_Spawn())
 		return;

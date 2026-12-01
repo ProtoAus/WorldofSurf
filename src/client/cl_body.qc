@@ -332,8 +332,12 @@ void() Body_TrigSeed =
 			Trig_NetState(e.pb_trigmodel, 1, e.pb_trigon);
 };
 
+void(entity wire) PG_Remove;
+void(entity wire) PG_Net;
+
 void() CSQC_Ent_Remove =
 {
+	if (self.classname == "portalgun_wire") PG_Remove(self);
 	if (self.pb_portalwire)
 	{
 		self.pb_portalon = FALSE;
@@ -885,6 +889,11 @@ void(float isnew) CSQC_Ent_Update =
 			Trk_NetProp(self);
 		else if (f == ENTWIRE_SPSTATE)
 			Sp_NetState(self);
+		else if (f == ENTWIRE_PORTALGUN)
+		{
+			self.classname = "portalgun_wire";
+			PG_Net(self);
+		}
 		else if (f == ENTWIRE_PORTALSTATE)
 		{
 			self.pb_portalwire = TRUE;

@@ -858,9 +858,16 @@ float() SV_CheatsOn =
 	return cvar("sv_cheats") ? TRUE : FALSE;
 };
 
+// P1929, sv_portalgun.qc.  The mark says this attempt used the portal gun; only a clean arm ends it.
+.float run_t_pgused;
+float(entity pl) PG_Live;
+void(entity pl) PG_Mark;
+
 float(entity e) SV_CheatLevel =
 {
 	if (SV_TimeScaleTainted(e))
+		return TRUE;
+	if (PG_Live(e))                  // P1929: a portal pair still in the map, whatever sv_cheats says now
 		return TRUE;
 	/*
 	  The NOCLIP half still carries the run_class gate, so at 0 noclip alone
@@ -2373,6 +2380,7 @@ void(entity e) SV_TimerMapTeleport =
 .int    rec_fa_bytes;            // 0: the file did not survive (a failed rename)
 .float  rec_fa_pbad, rec_fa_rbreach;    // the attempt's start latches (SV_TimerArm resets them)
 .float  rec_fa_plat;             // P1603: its run_t_plat (SV_TimerArm resets that too)
+.float  rec_fa_pgused;           // P1929: its run_t_pgused, likewise
 .float  rec_fa_pad;              // P1694: its run_t_pad, likewise
 .string rec_fa_path, rec_fa_branch, rec_fa_rid;    // zoned
 // Patch 376: the client's mouse counts, in-band (engine cl_input.c CL_SendCounts),
@@ -6002,6 +6010,7 @@ void(entity e) SV_RecFailDrop =
 	e.rec_fa_bytes = 0i;
 	e.rec_fa_plat = PLAT_VERIFIED;
 	e.rec_fa_pad = 0;
+	e.rec_fa_pgused = 0;
 };
 
 // Patch 817: before SV_TimerArm's discard of a run that was on the clock.  What
@@ -6027,6 +6036,7 @@ void(entity e) SV_RecFailKeep =
 	e.rec_fa_rbreach = e.run_t_rbreach;
 	e.rec_fa_plat = e.run_t_plat;       // P1603: a mark a file gave it is in no live client
 	e.rec_fa_pad = e.run_t_pad;         // P1694
+	e.rec_fa_pgused = e.run_t_pgused;   // P1929: `!r` ends the live mark, not the kept attempt's
 	e.rec_fa_genbuf = e.rec_rec_genbuf;
 	e.rec_rec_genbuf = 0;               // SV_RecGenReset would delete it
 	if (e.rec_rec_branch != "")
@@ -7761,6 +7771,7 @@ void(entity e, string path) SV_TASUpNote =
 {
 	local float fh, i, c, size, b, mode;
 	local string body, l, list, part;
+	if (e.run_t_pgused) return;     // P1929
 	if (!SV_TASUpHost(e) || !SV_TASUpCourse(path) || !SV_TASUpLoose(path)) return;
 	fh = fopen(path, FILE_READ);
 	if (fh < 0) return;
@@ -15047,6 +15058,10 @@ void(entity e, float z) SV_TimerArm =
 	// arrives is still that placement's.  The rest in SV_TimerJumpWatch or `!r` clears it.
 	if (run_t_startrest && e.run_t_placed)
 		e.run_t_dirty = TRUE;
+	// P1929: only an arm that setpos too would leave clean ends the portal gun's mark
+	if (!e.run_t_placed)
+	if (!PG_Live(e))
+		e.run_t_pgused = FALSE;
 	e.run_st_dirty = e.run_t_dirty;
 	e.run_st_nocliponly = (e.movetype == MOVETYPE_NOCLIP && !SV_CheatsOn());
 
@@ -15618,7 +15633,7 @@ void(entity e, float ticks) SV_TimerFinish =
 
 	tag = RT_LAST;
 	if (e.run_t_flags & TF_TAS)
-		tag = RT_TAS;
+		tag = e.run_t_pgused ? RT_LAST : RT_TAS;       // P1929: the Upload tab and its offers read TAS-named files
 	else if (ispb)
 		tag = RT_PB;
 	else if ((e.run_t_flags & TF_SHADOW) && !(e.run_t_flags & TF_CHEAT))

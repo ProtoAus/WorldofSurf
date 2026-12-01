@@ -160,7 +160,7 @@ void() WPU_Apply =
 		}
 	}
 	else { wp_ent.skeletonindex = 0; wpu_glovepainted = FALSE; }
-	key = kind * 4 + style + isolated * 256 + VM_IsMirroring() * 128;
+	key = kind * 4 + style + isolated * 256 + VM_IsMirroring() * 128 + wp_portalhands * 512;
 	if (key == wpu_skinstate && wkit_primarymodel == wp_ent.modelindex && wkit_mode == mode && wkit_kind == kit && wkit_pistol == pistol &&
 	    wpu_kitmount == cvar("fs_legacy_viewmodels") && wkit_silencer == wp_hidesilencer) return;
 	wkit_silencer = wp_hidesilencer;
@@ -168,6 +168,13 @@ void() WPU_Apply =
 	wpu_skinstate = key; wkit_primarymodel = wp_ent.modelindex; wkit_mode = mode; wkit_kind = kit; wkit_pistol = pistol;
 	wp_ent.forceshader = 0;
 	wkit_avail = wpu_painted = FALSE;
+	if (wp_weapon == FS_WEAPON_PORTALGUN)
+	{
+		rules = KCAT_Rules("studio:portalgun_reference.smd:l0:m0", wp_portalhands ? "ftesurf_pg_hands" : "ftesurf_pg_nohands");
+		setcustomskin(wp_ent, "", rules);
+		strunzone(rules);
+		return;
+	}
 	if (pistol)
 	{
 		scope = "";

@@ -48,6 +48,7 @@
 #define TPLFX_V2 2              //   the identity carries the instance number and the tail is three bytes (not
                                 //   in sprite recordings from before the particle half)
 #define ENTWIRE_WTEXT 12        // P1438: a point_worldtext's Enable/Disable and SetMessage (cl_wtext.qc); 11 is P1432's
+#define ENTWIRE_PORTALGUN 17  // per-recipient traversal + linked appearance without the partner transform
 #define WT_SET_MSG 1            // P1438: which of ENTWIRE_WTEXT's optional fields follow
 #define WT_SET_COL 2
 #define WT_SET_SIZE 4
@@ -112,6 +113,13 @@
 #define FS_WEAPON_USP   2
 #define FS_WEAPON_SCOUT 4
 #define FS_WEAPON_GLOCK 8
+#define FS_WEAPON_PORTALGUN 16
+#define FS_WEAPON_PORTALGUN2 32
+#define PG_MODEL_ROOT "models/weapons/v_portalgun"
+#define PG2_MODEL_ROOT "models/ftesurf/pg2/v_portalgun"
+float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON_PORTALGUN2; };
+#define PG_HW 40
+#define PG_HH 56
 // STAT_WEAPONFRAME byte: 5-bit serial, 1-bit weapon mode, 2-bit event kind.
 #define FS_WEV_FIRE 0
 #define FS_WEV_ALT 1

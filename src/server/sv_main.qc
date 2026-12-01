@@ -231,6 +231,7 @@ void() SV_IdleMaintenanceFrame =
 
 void() StartFrame =
 {
+	PG_Guard();
 	sv_plok = sv_acok = FALSE;      // P1406: no stale chain while the lump work below runs
 	SV_ClockServerFrame();          // Patch 840: the server's own frame gap
 	SV_PeFrame();                   // P1238: server frame stalls for prederror reports

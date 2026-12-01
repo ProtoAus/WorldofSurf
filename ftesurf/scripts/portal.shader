@@ -79,3 +79,247 @@ ftesurf_portal
 		depthwrite
 	}
 }
+
+// Portal 1's embedded arm uses the complete skin atlas found in Portal 2.
+// The similarly named Portal 1 VTF is a different unwrap and leaves black seams.
+ftesurf_pg_hands
+{
+	{
+		program defaultskin
+		map materials/models/weapons/v_hands.vtf
+	}
+}
+
+ftesurf_pg_nohands
+{
+	surfaceparm nodraw
+}
+
+// Textures resolve directly from Portal 1's mounted VPK.
+ftesurf_pg_reticle
+{
+	nomipmaps
+	nopicmip
+	{
+		map materials/sprites/hud/portal_crosshairs.vtf
+		blendfunc blend
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_muzzle
+{
+	cull none
+	{
+		map materials/sprites/portalgun_effects.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+// Stock Source particle layers: charge, projectile ball, fiber, arrival trail.
+ftesurf_pg_charge
+{
+	cull none
+	{
+		map materials/particle/particle_glow_05.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_core
+{
+	cull none
+	{
+		map materials/particle/particle_glow_01.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_fiber
+{
+	cull none
+	{
+		map materials/sprites/strider_bluebeam.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_spark
+{
+	cull none
+	{
+		map materials/particle/particle_glow_03.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_blue_sprite
+{
+	cull none
+	{
+		map materials/effects/portal_1_particle.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_orange_sprite
+{
+	cull none
+	{
+		map materials/effects/portal_2_particle.vtf
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_held_shell
+{
+	cull none
+	{
+		map $whiteimage
+		rgbgen const ( 0.82 0.85 0.88 )
+	}
+}
+ftesurf_pg_held_dark
+{
+	cull none
+	{
+		map $whiteimage
+		rgbgen const ( 0.12 0.13 0.16 )
+	}
+}
+ftesurf_pg_held_core
+{
+	cull none
+	{
+		map $whiteimage
+		rgbgen const ( 0.19 0.55 0.97 )
+	}
+}
+
+// Aperture scene is native FTE. The palette/noise are read from Portal 1.
+ftesurf_pg_blue_open
+{
+	portal
+	portalfbo
+	portalfboscale 1
+	cull none
+	diffusemap materials/models/portals/portal-blue-color.vtf
+	normalmap materials/models/portals/noise-blur-256x256.vtf
+	{
+		program ftesurf_portalgun#OPEN
+		map $refraction
+		depthwrite
+	}
+}
+
+ftesurf_pg_orange_open
+{
+	portal
+	portalfbo
+	portalfboscale 1
+	cull none
+	diffusemap materials/models/portals/portal-orange-color.vtf
+	normalmap materials/models/portals/noise-blur-256x256.vtf
+	{
+		program ftesurf_portalgun#OPEN
+		map $refraction
+		depthwrite
+	}
+}
+
+ftesurf_pg_blue_closed
+{
+	cull none
+	diffusemap materials/models/portals/portal-blue-color.vtf
+	normalmap materials/models/portals/noise-blur-256x256.vtf
+	{
+		program ftesurf_portalgun
+		map $diffuse
+		depthwrite
+	}
+}
+
+ftesurf_pg_orange_closed
+{
+	cull none
+	diffusemap materials/models/portals/portal-orange-color.vtf
+	normalmap materials/models/portals/noise-blur-256x256.vtf
+	{
+		program ftesurf_portalgun
+		map $diffuse
+		depthwrite
+	}
+}
+
+// Lobby clients need no retail assets to see the gun, portals or particles.
+ftesurf_pg_open_default
+{
+	portal
+	portalfbo
+	portalfboscale 1
+	cull none
+	{
+		program ftesurf_portalgun#OPEN#PROCEDURAL
+		map $refraction
+		depthwrite
+	}
+}
+
+ftesurf_pg_closed_default
+{
+	cull none
+	{
+		program ftesurf_portalgun#PROCEDURAL
+		map $whiteimage
+		depthwrite
+	}
+}
+
+// A linked ring without a destination scene: neither decoy closed surface nor view into culled world.
+ftesurf_pg_link_default
+{
+	cull none
+	{
+		program ftesurf_portalgun#PROCEDURAL#RIMONLY
+		map $whiteimage
+		blendfunc GL_SRC_ALPHA GL_ONE
+	}
+}
+
+ftesurf_pg_sprite_default
+{
+	cull none
+	{
+		program ftesurf_pg_particle
+		map $whiteimage
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}
+
+ftesurf_pg_strand_default
+{
+	cull none
+	{
+		map $whiteimage
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen vertex
+		alphagen vertex
+	}
+}

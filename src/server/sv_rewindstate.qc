@@ -76,6 +76,7 @@ void(entity e, float b) SV_RewindStateSample =
 	m[b+RW_MCBASE+8] = e.rec_mc_read_z;
 	m[b+RW_MCCAP] = 1;
 	m[b+RW_PLACED] = SV_TimerPlacedNow(e) ? 1 : 0;  // P1643
+	m[b+RW_PGUSED] = e.run_t_pgused ? 1 : 0;        // P1929
 	m[b+RW_NATIVEBASE] = m[b+RW_NATIVEBASE+1] = 0;
 	if (e.run_tas_mode && e.run_tas_rwcap)
 	if (b < RW_CAP * RW_STRIDE)
@@ -301,6 +302,8 @@ float(entity e, float id, float seq, float go) SV_RewindWriteState =
 		fputs(f, strcat("pmsnapshot ", bufstr_get(e.rw_snapshots, b / RW_STRIDE), "\n"));
 	fputs(f, sprintf("flags %d\npb %d\ndirty %d\ncheat %d\nhopped %d\nfromsave %d\nhandcarry %d\n",
 	                 flags, m[b+19], m[b+20], m[b+21], m[b+22], m[b+23], m[b+50]));
+	if (m[b+RW_PGUSED] || e.run_t_pgused || (fa && e.rec_fa_pgused))     // P1929: the sample's or any later one, so a rewind to before the portal keeps the mark
+		fputs(f, "pgused 1\n");
 	if (run_t_startrest)
 		fputs(f, sprintf("placed %d\n", m[b+RW_PLACED] ? 1 : 0));     // P1643: the latch as the sample saw it
 	// P1603: the ring keeps no mark: a kept attempt's own (SV_RecFailKeep; a resume or a sent save can

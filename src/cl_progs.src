@@ -261,6 +261,7 @@ client/cl_raceghost.qc
 // clock) and cl_timer.qc; cl_board.qc and cl_timer.qc prototype its two hooks.
 client/cl_compare.qc
 client/cl_portal.qc
+client/cl_portalgun.qc
 // Patch 810: Source's PlayerProximity fade.  After cl_hud.qc (HUD_Feet); cl_main.qc calls it.
 client/cl_proximity.qc
 // AFTER cl_scores.qc, which owns Scores_LastOf -- the rank scan parses the same
@@ -346,6 +347,7 @@ client/cl_knife_catalog.qc
 client/cl_knife_catalog_data.qc
 client/cl_viewmodel.qc
 client/cl_weapon.qc
+client/cl_portalfx.qc
 client/cl_paintkit.qc
 client/cl_paintkit_data.qc
 client/cl_weaponui.qc
