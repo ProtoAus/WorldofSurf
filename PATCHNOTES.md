@@ -52,6 +52,10 @@
 ### P1930 Clearer view out of Source water
 - Looking up out of a pool no longer covers the dry scenery above it in underwater fog (OpenGL).
 
+### P1929 Portal gun for Practice
+- In Practice, place two portals and carry your momentum through them. On servers that enable portal guns, other players can see the held gun, shots and portals.
+- You can invite another player to use your portals in Practice. Portal-assisted attempts do not count toward the ranked board. Lobby hosts must opt in.
+
 ### P1902 Jargon's third-person rider and TAS ghosts
 - Overview shows the rider facing their aim at the start of the search, not the next waypoint. Chase follows the rider's current aim, even when they surf sideways.
 - Automatic race ghosts stay out of TAS runs. Switching between the search camera and the route editor no longer draws both rider models at once.
