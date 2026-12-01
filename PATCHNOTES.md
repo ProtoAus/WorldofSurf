@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.78 2026-12-01
+
 ### P1953 Replays no longer fishtail
 - Replays of short runs, such as bonuses and stages, now line the runner's view up with their movement. Before, a runner with a high ping looked like they were fishtailing.
 - Newer runs usually match each view to its exact tick. Other runs use a closer match that works on short runs too, so you can just watch them again.
