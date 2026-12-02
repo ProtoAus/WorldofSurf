@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## P2093 net_graph traffic rates
+- Join a lobby and type `net_graph 2`. Below `Out`/`In` in `pps`, check the new row for outgoing and incoming bytes/s and bits/s. Compare it with `cl_status` after a few seconds: it shows actual traffic, not the `cmd rate` limit. Check that the row stays readable at your usual HUD scale. In a saved demo, the bandwidth row should show `--`; `net_graph 0` hides the whole overlay.
+
 ## P2092 ahop_coast bridge train
 - Rebuild with the pinned engine and HL2 plugin, load `ahop_coast` and return to save 10/13 by the blue truck. The rust-red tanker and freight cars should be visible beside it toward the tunnel without touching any prop settings. OpenGL with the default prop cache was verified; a Windows check on your usual renderer is still useful.
 

@@ -21,6 +21,9 @@
 
 ## next
 
+### P2093 Upload and download speeds in net_graph
+- `net_graph 1`, `2`, and `3` now show measured outgoing and incoming traffic in bytes/s and bits/s, alongside the existing packet counts. Server rate limits are unchanged.
+
 ### P2092 The bridge train is visible on ahop_coast
 - The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
 
