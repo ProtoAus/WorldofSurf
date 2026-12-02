@@ -22,7 +22,7 @@
 ## next
 
 ### P2096 Smoother fast turns with LateWarp 2
-- Wayland OpenGL LateWarp 2 smooths the jump when a fast turn reaches the angle limit. Optional `r_latewarp_overscan` (0–25 percent per edge, off by default) adds scene coverage without changing displayed FOV.
+- Wayland OpenGL LateWarp 2 smooths the jump when a fast turn reaches the angle limit. Optional `r_latewarp_overscan` (0-25 percent per edge, off by default) adds scene coverage without changing displayed FOV.
 
 ### P2094 Portal Practice and clearer portal apertures
 - Fixed distant portal apertures flickering against walls in OpenGL.
