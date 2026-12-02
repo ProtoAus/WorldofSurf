@@ -21,6 +21,9 @@
 
 ## next
 
+### P2096 Smoother fast turns with LateWarp 2
+- Wayland OpenGL LateWarp 2 smooths the jump when a fast turn reaches the angle limit. Optional `r_latewarp_overscan` (0–25 percent per edge, off by default) adds scene coverage without changing displayed FOV.
+
 ### P2094 Portal Practice and clearer portal apertures
 - Fixed distant portal apertures flickering against walls in OpenGL.
 - On servers that enable portal Practice, use `portalgun` to equip it. Place both portals, look at a player, and choose Share portals from the Share menu (F by default). Only players who equip a portal gun or accept a share enter Practice.

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2096: smoother Wayland OpenGL LateWarp 2 and optional overscan.
 # P2094: portal Practice lobby profile and OpenGL aperture flicker fix.
 # P2091: replay capture hides net_graph in HUD Hidden; adjustable motion blur.
 # P1948: saved player colours; a pick always wins, Auto is a stable hash, duplicates allowed (QuakeC only; no engine pin, protocol or qcbuild change).
@@ -962,7 +963,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   01ed0eb76b04e966ac947053a4a30841a6a03472
+commit   b890e2462897fd56765efe2b9337f4f36902958d
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -974,8 +975,8 @@ commit   01ed0eb76b04e966ac947053a4a30841a6a03472
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2094-release0180
-patch    2094
+tag      patch-2096-release0180
+patch    2096
 # P2093: measured net_graph bandwidth; P2092: restore ahop_coast train.
 # P1954: optional client prediction-cache improvement; no server or protocol dependency.
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
