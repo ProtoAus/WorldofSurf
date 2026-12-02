@@ -525,7 +525,7 @@ void(entity pl, float kind) PG_Equip =
 {
 	if (!checkextension("FTESURF_PORTAL_PRACTICE2"))
 	{
-		sprint(pl, PRINT_HIGH, "Portal gun requires the updated test engine.\n");
+		sprint(pl, PRINT_HIGH, "Portal gun requires a server engine with portal Practice support.\n");
 		return;
 	}
 	if (!PG_Allowed(pl))
@@ -554,5 +554,7 @@ void(entity pl, float kind) PG_Equip =
 	pl.pg_primary = pl.button0;
 	pl.pg_secondary = pl.button3;
 	pl.pg_nextshot = time + 0.75;
-	sprint(pl, PRINT_HIGH, "Portal gun (practice): attack = blue, attack2 = orange, portalgun_clear = clear.\n");
+	sprint(pl, PRINT_HIGH, "Portal gun (Practice): attack = blue, attack2 = orange, portalgun_clear = clear.\n");
+	if (cvar("sv_portalgun_lobbies") == 1)
+		sprint(pl, PRINT_HIGH, "Place both portals, then look at a player and use Share (F by default) to invite them.\n");
 };

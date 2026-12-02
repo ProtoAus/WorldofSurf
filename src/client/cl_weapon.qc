@@ -1131,7 +1131,10 @@ float() WP_Command =
 			return TRUE;
 		}
 		if (serverkey("sv_portalgun_stage") != "1" && (!isserver() || cvar("net_enabled") || !cvar("sv_cheats")))
-			print("Portal gun: start a local practice map with net_enabled 0 and sv_cheats 1.\n");
+		{
+			if (!isserver()) print("Portal gun: this server has not enabled portal Practice.\n");
+			else print("Portal gun: join a lobby with portal Practice or start a local map with net_enabled 0 and sv_cheats 1.\n");
+		}
 		else if (cmd == "portalgun2")
 		{
 			if (WP_PortalAssets(PG2_MODEL_ROOT)) localcmd("cmd portalgun2\n");

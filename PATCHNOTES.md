@@ -21,6 +21,17 @@
 
 ## next
 
+### P2094 Portal Practice and clearer portal apertures
+- Fixed distant portal apertures flickering against walls in OpenGL.
+- On servers that enable portal Practice, use `portalgun` to equip it. Place both portals, look at a player, and choose Share portals from the Share menu (F by default). Only players who equip a portal gun or accept a share enter Practice.
+- The bundled lobby profile now enables portal Practice. Existing hosted lobbies need a separate server update.
+
+### P2091 Replay video hides net_graph and lets you tune motion blur
+- HUD Hidden now keeps the network graph out of the video and restores it when recording stops.
+- Film blur uses more subframes. Choose Custom to adjust how many subframes are rendered and how long the shutter stays open, without changing the video's frame rate. Motion blur needs FFmpeg.
+
+## 0.1.79 2026-12-02
+
 ### P2093 Upload and download speeds in net_graph
 - `net_graph 1`, `2`, and `3` now show measured outgoing and incoming traffic in bytes/s and bits/s, alongside the existing packet counts. Server rate limits are unchanged.
 

@@ -211,12 +211,15 @@ ftesurf_pg_held_core
 	}
 }
 
-// Aperture scene is native FTE. The palette/noise are read from Portal 1.
+// Gun portals sit on solid walls. The tiny world-space lift falls below a
+// depth step at a distance, so bias the material by two steps toward the eye.
+// Keep depth testing on, and leave freestanding map portals and collision alone.
 ftesurf_pg_blue_open
 {
 	portal
 	portalfbo
 	portalfboscale 1
+	depthpush -2
 	cull none
 	diffusemap materials/models/portals/portal-blue-color.vtf
 	normalmap materials/models/portals/noise-blur-256x256.vtf
@@ -232,6 +235,7 @@ ftesurf_pg_orange_open
 	portal
 	portalfbo
 	portalfboscale 1
+	depthpush -2
 	cull none
 	diffusemap materials/models/portals/portal-orange-color.vtf
 	normalmap materials/models/portals/noise-blur-256x256.vtf
@@ -244,6 +248,7 @@ ftesurf_pg_orange_open
 
 ftesurf_pg_blue_closed
 {
+	depthpush -2
 	cull none
 	diffusemap materials/models/portals/portal-blue-color.vtf
 	normalmap materials/models/portals/noise-blur-256x256.vtf
@@ -256,6 +261,7 @@ ftesurf_pg_blue_closed
 
 ftesurf_pg_orange_closed
 {
+	depthpush -2
 	cull none
 	diffusemap materials/models/portals/portal-orange-color.vtf
 	normalmap materials/models/portals/noise-blur-256x256.vtf
@@ -272,6 +278,7 @@ ftesurf_pg_open_default
 	portal
 	portalfbo
 	portalfboscale 1
+	depthpush -2
 	cull none
 	{
 		program ftesurf_portalgun#OPEN#PROCEDURAL
@@ -282,6 +289,7 @@ ftesurf_pg_open_default
 
 ftesurf_pg_closed_default
 {
+	depthpush -2
 	cull none
 	{
 		program ftesurf_portalgun#PROCEDURAL
@@ -293,6 +301,7 @@ ftesurf_pg_closed_default
 // A linked ring without a destination scene: neither decoy closed surface nor view into culled world.
 ftesurf_pg_link_default
 {
+	depthpush -2
 	cull none
 	{
 		program ftesurf_portalgun#PROCEDURAL#RIMONLY
