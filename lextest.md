@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2091 replay video: blur and HUD
+
+- On a fast replay with `net_graph 3`, record Hidden and Shown. Hidden should be clean, Shown should include the graph, and you should get `net_graph 3` back afterward. Check Stop and leaving the map during a take as well as completion.
+- Compare Film with Custom at 60 fps, starting at 16 subframes / 50% shutter. Try 25% for shorter trails and 100% for longer ones. Try the sliders with mouse and keyboard. More subframes should cost render time, not change the length or frame rate of the saved video. Automated capture used a short fixture at 30 fps on Linux; Windows and the look on a real fast run still need a pass.
+
 ## P1953 replays that fishtailed
 
 - Watch the surf_tensor2 bonus 1 run that was reported, at normal speed and 0.25x: the view should follow the carving

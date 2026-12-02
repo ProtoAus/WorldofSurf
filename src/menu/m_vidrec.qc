@@ -6,18 +6,22 @@
   to ffmpeg (capturedriver ffmpeg), which scales a supersampled render down and, for motion blur, averages subframes:
   a real shutter over the frame's own time, not the old frame blended into the new one.
 */
-#define MVR_NSAVE 28
+#define MVR_NSAVE 29
+#define MVR_CUSTOM 3
+#define MVR_MAXRATE 1000           // Media_RecordFilm never steps below 1 ms
 string mvr_names[MVR_NSAVE] = {"capturedriver", "capturecodec", "capturerate", "capturefixed", "capturedemowidth",
 	"capturedemoheight", "capture_outwidth", "capture_outheight", "capture_outrate", "capture_blurframes", "capture_codec",
 	"capture_crf", "capturesound", "hl2_water", "hl2_refract", "r_capturerate", "r_capturehalfrate", "r_capturestagger",
 	"r_watertargetsize", "r_refractreflect_scale", "r_waterforcereflectentities", "hl2_water_lod", "show_fps",
-	"hud_watch_skipidle", "hud_watch_skipfail", "cl_idlefps", "vid_conautoscale", "con_notifylines"};
+	"hud_watch_skipidle", "hud_watch_skipfail", "cl_idlefps", "vid_conautoscale", "con_notifylines", "net_graph"};
 string mvr_saved[MVR_NSAVE];
 float mvr_inited, mvr_back, mvr_wasopen;
 float mvr_res, mvr_fps, mvr_ss, mvr_blur, mvr_hud, mvr_maxq, mvr_codec;
+float mvr_samples, mvr_shutter;
 float mvr_state, mvr_t0;            // 0 idle, 1 settings applied, 2 rewinding, 3 recording, 4 finishing, 5 done
 float mvr_ff;                       // this recording went to ffmpeg (not PNG frames)
 float mvr_seenenc;                  // capture_ffmpeg_last has said "encoding <this recording>"
+float mvr_takehud;                  // HUD choice for the current take, not the next one
 #define MVR_RESTORE "data/vidrec_restore.txt"   // the saved settings while a recording runs: a quit or crash leaves them
 vector mvr_screen;                  // the menu's size, which vid_conautoscale 1 makes the window's pixels
 string mvr_out, mvr_note;
@@ -35,6 +39,7 @@ void() MVR_Init =
 	if (mvr_inited) return;
 	mvr_inited = TRUE;
 	mvr_res = 1; mvr_fps = 1; mvr_ss = 1; mvr_hud = 0; mvr_maxq = TRUE;    // 1080p60, 2x supersampled, clean, max water
+	mvr_samples = 16; mvr_shutter = 50;
 	mvr_out = ""; mvr_note = "";
 	registercvar("ui_vidrec_open", "0", 0);
 };
@@ -55,9 +60,21 @@ vector() MVR_Out =
 	return '3840 2160 0';
 };
 float() MVR_SS = { return (mvr_ss == 0) ? 1 : (mvr_ss == 1) ? 2 : 4; };
-// subframes a video frame when blurring (render rate = fps x this), and how many of them the shutter keeps open
-float() MVR_Sub = { return mvr_blur ? ((mvr_fps == 0) ? 8 : (mvr_fps == 1) ? 6 : 4) : 1; };
-float() MVR_Blend = { return mvr_blur ? MVR_Sub() / ((mvr_blur == 1) ? 4 : 2) : 0; };
+float(float v) MVR_Whole = { return floor(v + 0.5); };
+float() MVR_MaxSub = { return floor(MVR_MAXRATE / MVR_Fps()); };
+float(float ff) MVR_Sub =
+{
+	// PNG fallback has no temporal filter or output-rate conversion.
+	if (!ff || !mvr_blur) return 1;
+	return min(MVR_MaxSub(), (mvr_blur == MVR_CUSTOM) ? mvr_samples : (mvr_blur == 1) ? 8 : 16);
+};
+float(float sub) MVR_Blend =
+{
+	local float shutter;
+	if (sub <= 1) return 0;
+	shutter = (mvr_blur == MVR_CUSTOM) ? mvr_shutter : (mvr_blur == 1) ? 25 : 50;
+	return bound(1, MVR_Whole(sub * shutter / 100), sub);
+};
 string() MVR_Codec = { return (mvr_codec == 1) ? "h264_nvenc" : (mvr_codec == 2) ? "hevc" : (mvr_codec == 3) ? "av1" : "h264"; };
 float() MVR_Busy = { return mvr_state >= 1 && mvr_state <= 4; };
 
@@ -144,17 +161,19 @@ string(string s) MVR_SafeName =
 void() MVR_Start =
 {
 	local vector out, rnd;
-	local float ss, sub, ff;
+	local float ss, sub, blend, ff;
 	local string map;
 	if (clientstate() != 2 || cvar_string("vidrec_replay") == "") { mvr_note = MVR_Keep(mvr_note, "Open a replay first."); return; }
 	if (!cvar_type("capturefixed")) { mvr_note = MVR_Keep(mvr_note, "This game is too old to record videos: update it."); return; }
 	ff = (cvar_string("capture_ffmpeg") != "");
 	mvr_ff = ff;
+	mvr_takehud = mvr_hud;
 	out = MVR_Out();
 	ss = MVR_SS();
 	rnd = out * ss;
 	if (rnd_x > 8192 || rnd_y > 8192) { ss = 2; rnd = out * 2; }       // a GL framebuffer's practical edge
-	sub = MVR_Sub();
+	sub = MVR_Sub(ff);
+	blend = MVR_Blend(sub);
 	tokenize(cvar_string("vidrec_replay"));
 	// vidrec_replay is another VM's (any server's CSQC can set it): only a plain name goes into the capture
 	// command the menu runs at local trust, or a crafted one would add commands after the quotes
@@ -166,7 +185,7 @@ void() MVR_Start =
 	cvar_set("capturefixed", "1");
 	cvar_set("capturerate", ftos(MVR_Fps() * sub));
 	cvar_set("capture_outrate", (sub > 1) ? ftos(MVR_Fps()) : "0");
-	cvar_set("capture_blurframes", ftos(MVR_Blend()));
+	cvar_set("capture_blurframes", ftos(blend));
 	cvar_set("capturedemowidth", ftos(rnd_x));
 	cvar_set("capturedemoheight", ftos(rnd_y));
 	cvar_set("capture_outwidth", ftos(out_x));
@@ -179,10 +198,14 @@ void() MVR_Start =
 	cvar_set("hud_watch_skipfail", "0");
 	cvar_set("cl_idlefps", "0");
 	// the HUD laid out as it is on this screen: a supersampled (or bigger than the window) render scales 2D up to match
-	if (mvr_hud && mvr_screen_x >= 320)
+	if (mvr_takehud && mvr_screen_x >= 320)
 		cvar_set("vid_conautoscale", ftos(max(1, rint(rnd_x / mvr_screen_x * 4) / 4)));
-	if (!mvr_hud)
+	if (!mvr_takehud)
+	{
 		cvar_set("con_notifylines", "0");
+		// The engine draws its graph even when CSQC skips the HUD.
+		if (cvar_type("net_graph")) cvar_set("net_graph", "0");
+	}
 	if (mvr_maxq)
 	{	// every reflection and refraction at full size, redrawn each frame (their usual rate is 60 a second)
 		cvar_set("hl2_water", "2");
@@ -200,7 +223,7 @@ void() MVR_Start =
 	mvr_note = MVR_Keep(mvr_note, sprintf("Recording %s ...", mvr_out));
 	menu_screen = (mvr_back == SCREEN_VIDREC) ? SCREEN_MAIN : mvr_back;   // ESC later opens the menu, not this
 	print(sprintf("vidrec: %s, rendered %gx%g, %g fps%s, %s\n", mvr_out, rnd_x, rnd_y, MVR_Fps(),
-		(sub > 1) ? sprintf(" (%g subframes, %g blended)", sub, MVR_Blend()) : "", ff ? MVR_Codec() : "PNG frames"));
+		(sub > 1) ? sprintf(" (%g subframes, %g blended)", sub, blend) : "", ff ? MVR_Codec() : "PNG frames"));
 	m_close();                      // a menu over the game pauses the capture
 };
 
@@ -230,7 +253,7 @@ void() MVR_Frame =
 	if (mvr_state == 1 && gettime(0) - mvr_t0 > 0.75)
 	{	// the settings had their shader reloads; now the replay goes back to its start
 		cvar_set("vidrec_ready", "0");
-		localcmd(sprintf("vidrec_cs prep %g\n", mvr_hud));
+		localcmd(sprintf("vidrec_cs prep %g\n", mvr_takehud));
 		mvr_state = 2;
 		mvr_t0 = gettime(0);
 	}
@@ -328,10 +351,24 @@ float(vector p, string label, string id, string opts, float cur) MVR_Row =
 	return cur;
 };
 
+float(vector p, float w, string label, string id, vector range, float value) MVR_Slider =
+{
+	local float x, t;
+	sui_text(p, SZ_LABEL, label, COL_DIM, 1, 0);
+	x = p_x + 150;
+	value = MVR_Whole(sui_slidercontrol(id, [x, p_y - 4], [w, 26], range, value, sui_slider_noop));
+	t = (value - range_x) / (range_y - range_x);
+	sui_roundbox([x, p_y + 6], [w, 6], 3, SUI_THEME_EDGE_HI, 1);
+	sui_roundbox([x + floor(w * t) - 7, p_y + 2], '14 14 0', 7,
+		(sui_is_hovered(id) || sui_is_held(id)) ? COL_ACCENT : COL_TEXT, 1);
+	sui_text([x + w + 16, p_y], SZ_LABEL, ftos(value), COL_TEXT, 1, 0);
+	return value;
+};
+
 void(vector screensize) MVR_Draw =
 {
 	local vector p, out, rnd;
-	local float w, h, y, ss, ff, secs, frames;
+	local float w, h, y, ss, ff, secs, frames, sub, step, cap, chosen;
 	local string rep, line;
 	mvr_screen = screensize;
 	w = min(760, screensize_x - 24);
@@ -351,32 +388,45 @@ void(vector screensize) MVR_Draw =
 		MVR_Close();
 		return;
 	}
-	y = p_y + 92;
-	mvr_res = MVR_Row([p_x + 18, y], "Size", "mvr_res", "Window;1080p;1440p;4K", mvr_res); y = y + 40;
-	mvr_fps = MVR_Row([p_x + 18, y], "Frame rate", "mvr_fps", "30;60;120", mvr_fps); y = y + 40;
-	mvr_ss = MVR_Row([p_x + 18, y], "Supersampling", "mvr_ss", "Off;2x;4x", mvr_ss); y = y + 40;
-	mvr_blur = MVR_Row([p_x + 18, y], "Motion blur", "mvr_blur", "Off;Light;Film", mvr_blur); y = y + 40;
-	mvr_hud = MVR_Row([p_x + 18, y], "HUD", "mvr_hud", "Hidden;Shown", mvr_hud); y = y + 40;
-	mvr_maxq = MVR_Row([p_x + 18, y], "Water & glass", "mvr_q", "As set;Maximum", mvr_maxq); y = y + 40;
-	mvr_codec = MVR_Row([p_x + 18, y], "Encoder", "mvr_codec", "H.264;NVENC (fast);HEVC;AV1", mvr_codec); y = y + 44;
+	ff = (cvar_string("capture_ffmpeg") != "");
+	step = (h < 520) ? 28 : 36;
+	y = p_y + 78;
+	mvr_res = MVR_Row([p_x + 18, y], "Size", "mvr_res", "Window;1080p;1440p;4K", mvr_res); y = y + step;
+	mvr_fps = MVR_Row([p_x + 18, y], "Frame rate", "mvr_fps", "30;60;120", mvr_fps); y = y + step;
+	mvr_ss = MVR_Row([p_x + 18, y], "Supersampling", "mvr_ss", "Off;2x;4x", mvr_ss); y = y + step;
+	mvr_blur = MVR_Row([p_x + 18, y], "Motion blur", "mvr_blur", "Off;Light;Film;Custom", mvr_blur); y = y + step;
+	if (ff && mvr_blur == MVR_CUSTOM)
+	{
+		ss = bound(40, w - 230, 220);
+		cap = MVR_MaxSub();
+		sub = min(cap, mvr_samples);
+		chosen = MVR_Slider([p_x + 18, y], ss, "Subframes", "mvr_sub", [2, cap, cap - 2], sub); y = y + 28;
+		if (chosen != sub) mvr_samples = chosen;
+		mvr_shutter = MVR_Slider([p_x + 18, y], ss, "Shutter (%)", "mvr_shutter", '1 100 99', mvr_shutter); y = y + 28;
+	}
+	mvr_hud = MVR_Row([p_x + 18, y], "HUD", "mvr_hud", "Hidden;Shown", mvr_hud); y = y + step;
+	mvr_maxq = MVR_Row([p_x + 18, y], "Water & glass", "mvr_q", "As set;Maximum", mvr_maxq); y = y + step;
+	mvr_codec = MVR_Row([p_x + 18, y], "Encoder", "mvr_codec", "H.264;NVENC (fast);HEVC;AV1", mvr_codec); y = y + step + 4;
 	out = MVR_Out();
 	ss = MVR_SS();
 	rnd = out * ss;
 	if (rnd_x > 8192 || rnd_y > 8192) rnd = out * 2;
 	frames = ceil((secs + 1) * MVR_Fps());
-	line = sprintf("Renders %gx%g, saves %gx%g at %g fps: %g frames", rnd_x, rnd_y, out_x, out_y, MVR_Fps(), frames);
-	if (mvr_blur) line = strcat(line, sprintf(", each the average of %g of %g subframes", MVR_Blend(), MVR_Sub()));
-	y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 20, line, COL_TEXT, TRUE) + 6;
-	ff = (cvar_string("capture_ffmpeg") != "");
+	sub = MVR_Sub(ff);
+	line = sprintf("Renders %gx%g, saves %gx%g at %g fps: ~%g frames", rnd_x, rnd_y, out_x, out_y, MVR_Fps(), frames);
+	if (sub > 1) line = strcat(line, sprintf(" (uses %g of %g subframes)", MVR_Blend(sub), sub));
+	y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, line, COL_TEXT, TRUE) + 4;
 	if (!cvar_type("capturefixed"))
 		line = "This game is too old to record videos: update it.";
-	else if (ff)
-		line = sprintf("Frames go to ffmpeg (%s). The game runs slower than real time while it records; that is normal.", cvar_string("capture_ffmpeg"));
+	else if (!ff)
+		line = "No ffmpeg: saves PNG frames and audio without blur. Install ffmpeg for video and motion blur.";
+	else if (mvr_blur == MVR_CUSTOM)
+		line = "More subframes smooth the blur but take longer. A longer shutter makes longer trails.";
 	else
-		line = "ffmpeg was not found, so it saves PNG frames and the audio instead. Install ffmpeg, or put ffmpeg beside the game, for a video file.";
-	y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 20, line, COL_DIM, TRUE) + 6;
-	if (!isserver() && rep != "")
-		y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 20, "Best in a game you host: on a lobby, other players and moving map parts keep the server's clock.", SUI_THEME_WARN, TRUE) + 6;
+		line = "Recording can take longer than playback.";
+	y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, line, COL_DIM, TRUE) + 4;
+	if (!isserver() && rep != "" && y + 36 <= p_y + h - 54)
+		ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, "Best in a game you host: on a lobby, other players and moving map parts keep the server's clock.", SUI_THEME_WARN, TRUE);
 	if (!MVR_Busy())
 	{
 		if (ui_button("mvr_go", [p_x + w - 18 - 168, p_y + h - 50], [168, 32], "Record", (rep != "" && cvar_type("capturefixed"))))
@@ -404,15 +454,21 @@ float(float evtype, float scanx) MVR_Input =
 	return FALSE;
 };
 
-// ui_vidrec set <size> <fps> <ss> <blur> <hud> <water> <encoder> (the chip indices), start, status: tests and binds
+// Chip indices for `set`; subframes and shutter percent for `blur`.
 float() MVR_Command =
 {
 	MVR_Init();
 	if (argv(1) == "set")
 	{
 		mvr_res = bound(0, stof(argv(2)), 3); mvr_fps = bound(0, stof(argv(3)), 2); mvr_ss = bound(0, stof(argv(4)), 2);
-		mvr_blur = bound(0, stof(argv(5)), 2); mvr_hud = bound(0, stof(argv(6)), 1); mvr_maxq = bound(0, stof(argv(7)), 1);
+		mvr_blur = bound(0, MVR_Whole(stof(argv(5))), MVR_CUSTOM); mvr_hud = bound(0, stof(argv(6)), 1); mvr_maxq = bound(0, stof(argv(7)), 1);
 		mvr_codec = bound(0, stof(argv(8)), 3);
+	}
+	else if (argv(1) == "blur" && argv(2) != "" && argv(3) != "")
+	{
+		mvr_samples = bound(2, MVR_Whole(stof(argv(2))), floor(MVR_MAXRATE / 30));
+		mvr_shutter = bound(1, MVR_Whole(stof(argv(3))), 100);
+		mvr_blur = MVR_CUSTOM;
 	}
 	else if (argv(1) == "start" && !MVR_Busy())
 		MVR_Start();
@@ -420,6 +476,6 @@ float() MVR_Command =
 		print(sprintf("vidrec: state %g replay \"%s\" out %s note \"%s\" last \"%s\"\n", mvr_state, cvar_string("vidrec_replay"), mvr_out,
 			mvr_note, cvar_string("capture_ffmpeg_last")));
 	else
-		print("ui_vidrec [set <size> <fps> <ss> <blur> <hud> <water> <encoder>|start|status]\n");
+		print("ui_vidrec [set <size> <fps> <ss> <blur> <hud> <water> <encoder>|blur <subframes> <shutter-percent>|start|status]\n");
 	return TRUE;
 };

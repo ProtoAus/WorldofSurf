@@ -21,6 +21,10 @@
 
 ## next
 
+### P2091 Replay video hides net_graph and lets you tune motion blur
+- HUD Hidden now keeps the network graph out of the video and restores it when recording stops.
+- Film blur uses more subframes. Choose Custom to adjust how many subframes are rendered and how long the shutter stays open, without changing the video's frame rate. Motion blur needs FFmpeg.
+
 ### P1953 Replays no longer fishtail
 - Replays of short runs, such as bonuses and stages, now line the runner's view up with their movement. Before, a runner with a high ping looked like they were fishtailing.
 - Newer runs usually match each view to its exact tick. Other runs use a closer match that works on short runs too, so you can just watch them again.

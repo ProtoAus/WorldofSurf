@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2091: replay video hides and restores net_graph; Custom motion blur tunes subframes and shutter (menu QuakeC only, no engine pin, protocol or qcbuild change).
 # P1948: saved player colours; a pick always wins, Auto is a stable hash, duplicates allowed (QuakeC only; no engine pin, protocol or qcbuild change).
 # P1947: translucent detail-sprite atlases keep their opacity (hl2 plugin only; no protocol, VM or qcbuild change).
 # P1944: blob-shadow strips, Source water haze and warp, additive fades, point-sampled minification, fingerless-glove skin (client renderer, hl2 plugin, csprogs; no protocol or qcbuild change).
@@ -973,7 +974,7 @@ commit   2d19b2a14bd62cf85a74dca867dccc34cf5144b7
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-1947
-patch    1948
+patch    2091
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
 # P1939: lobbies lift a released client's exact default rate 30000 to lobby_ratelift (200000) for the connection only (forceinfokey, never the config); cmd rate names rate vs merged chokes; the phase stat sends the shortest decimal that reads back as the same float; NET_GetRates divides. Lobby half deployable as qwprogs + lobby.cfg; the counters need the lobby engine swap. tools/p1939-netrate.md.
 # P1941 (game QC only, sv_pose.qc/sv_lobby.qc): lobby bodies publish on their slot phase of the gap, so a full lobby no longer sends every pose in the same snapshot; past 12 players a shared colour is kept instead of re-rolled each pass (the re-roll re-broadcast five userinfo keys per player). 24 bots: mean update 470 -> 299 B, downstream 31.3 -> 19.9 KB/s.
