@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## P2092 ahop_coast bridge train
+- Rebuild with the pinned engine and HL2 plugin, load `ahop_coast` and return to save 10/13 by the blue truck. The rust-red tanker and freight cars should be visible beside it toward the tunnel without touching any prop settings. OpenGL with the default prop cache was verified; a Windows check on your usual renderer is still useful.
+
 ## P2091 replay video: blur and HUD
 
 - On a fast replay with `net_graph 3`, record Hidden and Shown. Hidden should be clean, Shown should include the graph, and you should get `net_graph 3` back afterward. Check Stop and leaving the map during a take as well as completion.

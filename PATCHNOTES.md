@@ -21,6 +21,9 @@
 
 ## next
 
+### P2092 The bridge train is visible on ahop_coast
+- The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
+
 ### P2091 Replay video hides net_graph and lets you tune motion blur
 - HUD Hidden now keeps the network graph out of the video and restores it when recording stops.
 - Film blur uses more subframes. Choose Custom to adjust how many subframes are rendered and how long the shutter stays open, without changing the video's frame rate. Motion blur needs FFmpeg.
