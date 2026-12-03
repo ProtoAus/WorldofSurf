@@ -58,15 +58,32 @@
 ### P2100 Global chat drops the misleading [menu] label
 - Cross-lobby messages no longer show [menu] before the sender's name. The sender's map or course still appears when provided.
 
-### P2093 Upload and download speeds in net_graph
-- `net_graph 1`, `2`, and `3` show measured bandwidth alongside the existing packet counts. Server rate limits are unchanged.
+## 0.1.80 2026-12-02
 
-### P2092 The bridge train is visible on ahop_coast
-- The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
+### P2096 Smoother fast turns with LateWarp 2
+- Wayland OpenGL LateWarp 2 smooths the jump when a fast turn reaches the angle limit. Optional `r_latewarp_overscan` (0-25 percent per edge, off by default) adds scene coverage without changing displayed FOV.
+
+### P2094 Portal Practice and clearer portal apertures
+- Fixed distant portal apertures flickering against walls in OpenGL.
+- On servers that enable portal Practice, use `portalgun` to equip it. Place both portals, look at a player, and choose Share portals from the Share menu (F by default). Only players who equip a portal gun or accept a share enter Practice.
+- The bundled lobby profile now enables portal Practice. Existing hosted lobbies need a separate server update.
 
 ### P2091 Replay video hides net_graph and lets you tune motion blur
 - HUD Hidden now keeps the network graph out of the video and restores it when recording stops.
 - Film blur uses more subframes. Choose Custom to adjust how many subframes are rendered and how long the shutter stays open, without changing the video's frame rate. Motion blur needs FFmpeg.
+
+## 0.1.79 2026-12-02
+
+### P2093 Upload and download speeds in net_graph
+- `net_graph 1`, `2`, and `3` now show measured outgoing and incoming traffic in bytes/s and bits/s, alongside the existing packet counts. Server rate limits are unchanged.
+
+### P2092 The bridge train is visible on ahop_coast
+- The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
+
+### P1954 Less frame time spent on movement prediction at high ping
+- The client reuses more prediction work when collision geometry has not changed. This can improve FPS in high-ping lobbies without changing movement rules or reducing network latency.
+
+## 0.1.78 2026-12-01
 
 ### P1953 Replays no longer fishtail
 - Replays of short runs, such as bonuses and stages, now line the runner's view up with their movement. Before, a runner with a high ping looked like they were fishtailing.
@@ -98,6 +115,10 @@
 
 ### P1930 Clearer view out of Source water
 - Looking up out of a pool no longer covers the dry scenery above it in underwater fog (OpenGL).
+
+### P1929 Portal gun for Practice
+- In Practice, place two portals and carry your momentum through them. On servers that enable portal guns, other players can see the held gun, shots and portals.
+- You can invite another player to use your portals in Practice. Portal-assisted attempts do not count toward the ranked board. Lobby hosts must opt in.
 
 ### P1902 Jargon's third-person rider and TAS ghosts
 - Overview shows the rider facing their aim at the start of the search, not the next waypoint. Chase follows the rider's current aim, even when they surf sideways.
