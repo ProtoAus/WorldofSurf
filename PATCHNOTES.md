@@ -33,7 +33,7 @@
 
 ### P2113 Portal guns and clearer sharing
 - Type `!portalgun` or `!portalgun2` in chat to equip either gun and enter Practice. This works on solo local Source maps and lobbies with portal Practice enabled, without changing cheats or network settings.
-- Place both portals, then choose Share > Share portals (Practice). The guest gets an offer card; you both get feedback when it is answered or ends. The game tells you what blocked a portal, paint, layout, or save share instead of closing the card silently.
+- Place both portals, then choose Share > Share portals (Practice). The guest gets an offer card, and both players get feedback when it is answered or ends. If a portal, paint, layout, or save share is blocked, the game tells you why.
 - Equipped weapons use mouse 1 and 2 for primary and secondary attack during play. Your saved bindings are unchanged and take over again when you drop or disable the weapon. Set `cl_weapon_mouse 0` to keep using your usual attack binds.
 
 ### P2112 Live speed cap and lobby readback
