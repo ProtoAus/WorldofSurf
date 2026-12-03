@@ -3,7 +3,7 @@
 
 No surfd schema migration or leaderboard writes. Run behind the existing HTTPS
 host on a loopback socket; do not replace a sealed surfd generation. The
-operator creates this service's separate store and grants roles explicitly.
+operator grants the Zoner badge in the authenticated Accounts panel.
 P815: with publish directories configured, an admin's accepted upload is written into
 each of them (the lobbies' zones/local and the site's zones); since P1180 at once, and every
 lobby on the map reloads (zonepub_publish.py, zonepub.md). /api/zones/history and
@@ -25,6 +25,7 @@ import threading
 import time
 from flask import Flask, jsonify, request
 import accounts
+import inventory
 import zonepub_publish as pub
 
 MAX_ZONE_BYTES = 262144
@@ -38,6 +39,7 @@ KIND = -6
 NAME = re.compile(r'[a-z0-9_-]{1,64}')
 HEX64 = re.compile(r'[0-9a-f]{64}')
 PREFIX = re.compile(rb'^\{"nonce":"([0-9a-f]{32})","pub":"([0-9a-f]{64})","sig":"([0-9a-f]{128})","game":"([0-9a-f]{64})","zones":')
+# Keep the old roles table intact so a rollback can still use it.
 SQL = '''
 CREATE TABLE IF NOT EXISTS roles(steamid TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS challenges(nonce TEXT PRIMARY KEY, map TEXT NOT NULL,
@@ -350,15 +352,16 @@ def create_app(store, account_db, game_files, clock=time.time, verify=None, publ
         if ok is None: return fail('Signature verifier unavailable', 503)
         if not ok: return fail('Invalid upload proof', 403)
         try:
-            # Existing linked Steam identity and bans; no caller-provided identity.
+            # Resolve the signed key and its current badge in a single read-only snapshot.
             with connect(account_db, readonly=True) as main:
+                main.execute('BEGIN')
                 state, sid = accounts.ranked_as(main, pub_key)
-            if state != accounts.RANK_LINKED: return fail('Link an unbanned Steam account first', 403)
+                if state != accounts.RANK_LINKED: return fail('Link an unbanned Steam account first', 403)
+                if not inventory.has_zoner_badge(main, sid):
+                    return fail('This Steam account needs the Zoner badge to publish zones', 403)
             now = int(clock())
             with connect(store) as db:
                 db.execute('BEGIN IMMEDIATE')
-                if db.execute('SELECT 1 FROM roles WHERE steamid=?', (sid,)).fetchone() is None:
-                    return fail('This Steam account is not a zone admin', 403)
                 grant = db.execute('SELECT * FROM challenges WHERE nonce=? AND created>=?', (slot, now-180)).fetchone()
                 if grant is None: return fail('Upload confirmation expired or already used', 409)
                 if not secrets.compare_digest(hashlib.sha256(raw).hexdigest(), grant['sha']):
@@ -521,9 +524,6 @@ def main():
     ap.add_argument('--store', type=Path, required=True)
     sub = ap.add_subparsers(dest='command', required=True)
     sub.add_parser('init')
-    for word in ('grant', 'revoke'):
-        sub.add_parser(word).add_argument('--identity-file', type=Path, required=True,
-                                         help='private file containing the approved SteamID64')
     st = sub.add_parser('stage')
     st.add_argument('--draft', required=True)
     st.add_argument('--reviewed-sha256', required=True)
@@ -581,14 +581,6 @@ def main():
     if args.command == 'stage':
         stage(args.store,args.draft,args.reviewed_sha256,args.bsp,args.output,args.times,args.reviewed_bsp_sha256)
         print('Reviewed geometry staged only; no live zones or existing times changed')
-        return
-    if args.command in ('grant','revoke'):
-        sid = args.identity_file.read_text().strip()
-        if not re.fullmatch(r'7656119[0-9]{10}', sid): ap.error('Expected a SteamID64 in the private identity file')
-        with connect(args.store) as db:
-            if args.command == 'grant': db.execute('INSERT OR IGNORE INTO roles VALUES(?)', (sid,))
-            else: db.execute('DELETE FROM roles WHERE steamid=?', (sid,))
-        print('Zone role updated')
         return
     # Development only; production uses a separately owned Gunicorn unit.
     create_app(args.store, args.accounts, args.game, publish_dirs=args.publish_dir).run(host='127.0.0.1', port=args.port)

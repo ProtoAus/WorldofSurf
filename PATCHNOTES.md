@@ -21,6 +21,9 @@
 
 ## next
 
+### P2107 Zoner badge grants zone publishing
+- A linked, unbanned account with the Zoner badge can submit zones from the zone editor. No separate Zone Admin grant is needed.
+
 ### P2104 Search the admin Accounts page
 - Find players by name, SteamID, badge, item, account status, or note. The page now explains which badges are recognition and which permissions allow publishing.
 

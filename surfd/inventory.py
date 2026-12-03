@@ -1,4 +1,4 @@
-"""Account cosmetics and badge grants. Only Mapper Admin is an upload permission.
+"""Account cosmetics and badge grants, including Zoner and Mapper Admin permissions.
 
 Caller owns BEGIN IMMEDIATE for grants/equipment. Account identity comes only
 from social.session or the authenticated, CSRF-checked operator panel. Catalog
@@ -12,12 +12,13 @@ CAPACITY = 16
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
 CHRISTMAS_EVENT = "christmas-2026"
-ROLES = {"zoner": 2, "developer": 4}
+ZONER = "zoner"
+ROLES = {ZONER: 2, "developer": 4}
 MAPPER_ADMIN = "mapper-admin"
 TOURNAMENT_TESTER = "tournament-tester"
 EXTRA_BADGES = {MAPPER_ADMIN: 8, TOURNAMENT_TESTER: 16}
 BADGE_CATALOG = {
-    "zoner": ("Zoner", "Recognition only. Does not grant the zone editor role."),
+    ZONER: ("Zoner", "Allows this linked Steam account to publish zones from the zone editor. Removing the badge revokes future submissions."),
     "developer": ("Developer", "Recognition only. Does not grant site or game administration."),
     MAPPER_ADMIN: ("Mapper Admin", "Allows this linked Steam account to publish maps through F8. It does not grant zone editor or site administration. The legacy upload allowlist is managed separately."),
     TOURNAMENT_TESTER: ("Tournament Tester", "Recognition for playing a live round during the tournament beta. No permissions."),
@@ -118,6 +119,12 @@ def christmas_active():
 def linked(db, sid):
     return db.execute("SELECT 1 FROM accounts a JOIN keylinks k ON k.steamid=a.steamid"
                       " WHERE a.steamid=? AND a.banned_at=0 LIMIT 1", (sid,)).fetchone() is not None
+
+
+def has_zoner_badge(db, sid):
+    """Stored operator grant; caller must verify linked, unbanned identity."""
+    return db.execute("SELECT 1 FROM account_cosmetics WHERE steamid=? AND (badges & ?) != 0",
+                      (sid, ROLES[ZONER])).fetchone() is not None
 
 
 def bump(db, sid):

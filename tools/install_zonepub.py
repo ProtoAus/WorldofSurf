@@ -50,6 +50,8 @@ FILES = {'surfd/zonepub.py':'zonepub.py', 'surfd/zonepub_wsgi.py':'zonepub_wsgi.
          'surfd/zonepub_publish.py':'zonepub_publish.py',
          'surfd/tascontent.py':'tascontent.py',
          'surfd/accounts.py':'accounts.py', 'surfd/steam.py':'steam.py',
+         'surfd/inventory.py':'inventory.py',
+         'surfd/fetchq.py':'fetchq.py',                                     # ksfprofile imports this
          'surfd/ksfprofile.py':'ksfprofile.py', 'surfd/momprofile.py':'momprofile.py',  # accounts imports these
          'surfd/rcon.py':'rcon.py',                                        # P1081: reload now
          'tools/ed25519.py':'tools/ed25519.py'}
@@ -61,11 +63,33 @@ def safe_path(p):
     if not re.fullmatch(r'/[a-zA-Z0-9_./-]+', str(p)) or '..' in p.parts: raise ValueError('Unsafe configured path')
 
 
-def check_accounts(path):
+def check_accounts(path, legacy_store=None):
     # The real DB is data/surfd.db; a historical empty sibling also exists.
-    with contextlib.closing(sqlite3.connect('file:'+str(path)+'?mode=ro', uri=True)) as db:
+    with contextlib.closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=.25)) as db:
         db.execute('SELECT steamid,banned_at FROM accounts LIMIT 0')
         db.execute('SELECT pub,steamid FROM keylinks LIMIT 0')
+        db.execute('SELECT steamid,badges FROM account_cosmetics LIMIT 0')
+        if legacy_store is not None:
+            db.execute('ATTACH DATABASE ? AS old_zone', (legacy_store.resolve().as_uri()+'?mode=ro',))
+            # 2 is the persisted Zoner bit in account_cosmetics (inventory.ROLES).
+            missing = db.execute('SELECT COUNT(*) FROM old_zone.roles r JOIN accounts a ON a.steamid=r.steamid'
+                                 ' WHERE a.banned_at=0 AND EXISTS (SELECT 1 FROM keylinks k WHERE k.steamid=r.steamid)'
+                                 ' AND NOT EXISTS (SELECT 1 FROM account_cosmetics c WHERE c.steamid=r.steamid'
+                                 ' AND (c.badges & 2) != 0)').fetchone()[0]
+            if missing:
+                raise RuntimeError(f'{missing} linked, unbanned legacy zone admin(s) lack the Zoner badge; '
+                                   'review their access before upgrading')
+
+
+def check_upgrade_accounts(release, account_db, legacy_store):
+    record = json.loads((release/'SOURCE.json').read_text())
+    # Once badges are active, later revocations must not be mistaken for lost legacy access.
+    check_accounts(account_db, None if record.get('zone_auth') == 'zoner-badge' else legacy_store)
+
+
+def write_source_receipt(release, commit, blobs):
+    (release/'SOURCE.json').write_text(json.dumps(dict(commit=commit, zone_auth='zoner-badge',
+        files={k:sha(v) for k,v in blobs.items()}), indent=2)+'\n')
 
 
 def check_port(port=8087):
@@ -195,12 +219,14 @@ def upgrade(a):
         raise RuntimeError('No installed zone service to upgrade (unit, state and nginx snippet)')
     old=UNIT.read_text()
     cur,new=upgraded_unit(old,a.commit)
+    _, env, _ = parse_unit(old)
     release=ROOT/a.commit
     if release.exists() or release.is_symlink():
         raise RuntimeError('%s already exists (a failed upgrade leaves it after the unit swap): inspect it, '
                            'then remove it as root to retry' % release)
     # The way back must exist, be what is running, and the unit on disk be what systemd runs.
     if (ROOT/cur).is_symlink() or not (ROOT/cur).is_dir(): raise RuntimeError('The installed release is missing; no way back')
+    check_upgrade_accounts(ROOT/cur, Path(env['ZONEPUB_ACCOUNTS']), Path(env['ZONEPUB_STORE']))
     if run('/usr/bin/systemctl','show','--value','--property=NeedDaemonReload','ftesurf-zonepub.service').stdout.strip()!=b'no':
         raise RuntimeError('The unit on disk has edits systemd has not loaded; inspect it first')
     if run('/usr/bin/systemctl','show','--value','--property=ActiveState','ftesurf-zonepub.service').stdout.decode().strip()!='active':
@@ -208,7 +234,8 @@ def upgrade(a):
     check_imports(blobs)
     service_witness(ROOT/cur)
     probe_app(cur)                  # the starting point answers as the release its unit names
-    print('Preflight: clean source; installed release %s answers; state, grants and nginx are kept' % cur[:12])
+    print('Preflight: clean source; installed release %s answers; badge cutover checks passed; '
+          'stored state and nginx are kept' % cur[:12])
     if not a.apply:
         print('DRY RUN: no changes; owner may rerun under sudo with --apply')
         return
@@ -217,7 +244,7 @@ def upgrade(a):
     try:
         for dest,body in blobs.items():
             p=release/dest;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(body);p.chmod(0o644)
-        (release/'SOURCE.json').write_text(json.dumps(dict(commit=a.commit,files={k:sha(v) for k,v in blobs.items()}),indent=2)+'\n')
+        write_source_receipt(release, a.commit, blobs)
         # The schema is CREATE ... IF NOT EXISTS: a release's new tables, nothing else.
         run('/usr/sbin/runuser','-u','proto','--','/usr/bin/python3',str(release/'zonepub.py'),'--store',str(STATE/'zones.sqlite3'),'init')
     except BaseException:
@@ -301,7 +328,7 @@ def main():
     release.mkdir(parents=True,mode=0o755)
     for dest,body in blobs.items():
         p=release/dest;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(body);p.chmod(0o644)
-    (release/'SOURCE.json').write_text(json.dumps(dict(commit=a.commit,files={k:sha(v) for k,v in blobs.items()}),indent=2)+'\n')
+    write_source_receipt(release, a.commit, blobs)
     owner=pwd.getpwnam('proto');STATE.mkdir(mode=0o700);os.chown(STATE,owner.pw_uid,owner.pw_gid)
     run('/usr/sbin/runuser','-u','proto','--','/usr/bin/python3',str(release/'zonepub.py'),'--store',str(STATE/'zones.sqlite3'),'init')
     env=dict(ZONEPUB_STORE=str(STATE/'zones.sqlite3'),ZONEPUB_ACCOUNTS=str(a.account_db),

@@ -224,9 +224,10 @@ and public HTTPS and on any failure puts the old unit back and the old release s
 Not checked: that the uploader's BSP is the build the lobbies load (zones are
 by map name). A wrong-build upload is visible at once in the game; roll it back.
 
-Roles are server-side, deny-by-default and revocable. A confirmed display name or
-Steam identity is not a role grant. A banned/unlinked/non-admin account is denied.
-No admin secret/SSH key is shipped in QC, and a client cvar cannot grant access.
+The **Zoner badge** is the server-side, deny-by-default publishing grant. A signed
+upload must resolve to a linked, unbanned Steam account that currently holds this
+badge. Names, client claims, and other badges don't grant access. Removing Zoner
+blocks future submissions; it doesn't undo a publication already accepted.
 
 ## Isolated service
 
@@ -265,7 +266,7 @@ real directories owned by proto). Read-only account schema checks reject the his
 (the real default is `surfd/data/surfd.db`). Before exposing the route it verifies
 the new master's origin/lifetime/socket and exact source header over loopback;
 public HTTPS must then return the same source. It never restarts or migrates the main surfd service. Root permission
-is required only for `--apply`; granting a service role is a separate decision.
+is required only for `--apply`; granting the Zoner badge is a separate decision.
 
 ```sh
 python3 tools/install_zonepub.py --source /path/to/clean/source \
@@ -274,14 +275,16 @@ python3 tools/install_zonepub.py --source /path/to/clean/source \
 # Owner reviews the dry run, then explicitly reruns with --apply.
 ```
 
-Do not put real identities in command arguments, public docs, logs or Git. A
-private owner-approved identity file is used for the separate role operation:
+Grant or remove Zoner through the authenticated **Admin → Accounts → Manage Inventory**
+control for the linked Steam account. Do not put real identities in command arguments,
+public docs, logs or Git.
 
-```sh
-python3 surfd/zonepub.py --store /private/path/zones.sqlite3 grant \
-  --identity-file /private/path/approved-zone-admin
-# Same command with revoke removes future upload permission immediately.
-```
+P2107 upgrade: review existing Zoner holders before enabling publishing. The installer
+refuses if a currently linked, unbanned legacy zone admin would lose access. For each
+such account, add Zoner in Accounts if access should continue, or explicitly revoke
+its legacy grant with the old release if it should end. Upgrade the zone service first,
+then deploy the Accounts wording; old `grant`/`revoke` commands are not a second source
+of authority. The legacy table remains unchanged so the old release can be restored.
 
 Do not infer a grant from a sample, repository owner or earlier identity
 confirmation. Until explicit approval, leave the role table empty.

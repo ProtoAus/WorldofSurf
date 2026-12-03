@@ -192,7 +192,7 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(b'id="account-search"', page.data)
         self.assertIn(b'Developer', page.data)
         self.assertIn(b'Zoner', page.data)
-        self.assertIn(b'Zone Admin', page.data)
+        self.assertIn(b'to publish zones from the zone editor', page.data)
         self.assertIn(b'Mapper Admin', page.data)
         self.assertIn(b'Tournament Tester', page.data)
         for value, roles, badges in (("zoner", 5, 24), ("developer", 1, 24),

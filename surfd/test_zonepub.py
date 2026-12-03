@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Real Ed25519, account/role, nonce, bounds and preservation falsifiers."""
-from contextlib import closing
 import hashlib
 import importlib.util
 import json
@@ -46,15 +45,22 @@ class Upload(unittest.TestCase):
         z.initialize(self.store)
         self.game.write_bytes(b'synthetic game whitelist fixture')
         self.code = hashlib.sha256(self.game.read_bytes()).hexdigest()
-        db = sqlite3.connect(self.main)
-        db.executescript('CREATE TABLE accounts(steamid TEXT PRIMARY KEY,banned_at INTEGER); CREATE TABLE keylinks(pub TEXT,steamid TEXT);')
-        db.execute('INSERT INTO accounts VALUES(?,0)', (SID,)); db.execute('INSERT INTO keylinks VALUES(?,?)',(PUB,SID)); db.commit(); db.close()
+        self.main.touch()
+        with z.connect(self.main) as db:
+            db.executescript('CREATE TABLE accounts(steamid TEXT PRIMARY KEY,banned_at INTEGER);'
+                             'CREATE TABLE keylinks(pub TEXT,steamid TEXT);' + inventory.SQL)
+            inventory.ensure_event_schema(db)
+            inventory.ensure_badge_schema(db)
+            db.execute('INSERT INTO accounts VALUES(?,0)', (SID,))
+            db.execute('INSERT INTO keylinks VALUES(?,?)', (PUB,SID))
         self.now = 10000
         self.app = z.create_app(self.store,self.main,[self.game],clock=lambda:self.now,verify=ed25519)
         self.c = Coded(self.app.test_client())
         self.raw = (json.dumps(zone(), indent=2)+'\n').encode()
     def grant(self):
-        with z.connect(self.store) as db: db.execute('INSERT OR IGNORE INTO roles VALUES(?)',(SID,))
+        with z.connect(self.main) as db: inventory.administer(db, SID, 'add-role', 'zoner')
+    def revoke(self):
+        with z.connect(self.main) as db: inventory.administer(db, SID, 'remove-role', 'zoner')
     def challenge(self, raw=None, name='surf_fixture'):
         r = self.c.post('/api/zones/challenge',json=dict(map=name,sha=hashlib.sha256(raw or self.raw).hexdigest()))
         self.assertEqual(r.status_code,200,r.data)
@@ -80,30 +86,35 @@ class Upload(unittest.TestCase):
     def test_linked_nonadmin_is_denied(self):
         self.assertEqual(self.upload(self.challenge()).status_code,403)
         self.assertFalse(self.drafts())
-    def test_zoner_badge_does_not_grant_zone_publish(self):
-        with closing(sqlite3.connect(self.main)) as db, db:
-            db.row_factory = sqlite3.Row
-            db.executescript(inventory.SQL)
-            inventory.ensure_event_schema(db)
-            inventory.ensure_badge_schema(db)
-            self.assertEqual(inventory.administer(db, SID, 'add-role', 'zoner')['roles'], 3)
+    def test_other_badges_do_not_grant_zone_publish(self):
+        with z.connect(self.main) as db:
+            for badge in ('developer', 'mapper-admin', 'tournament-tester'):
+                inventory.administer(db, SID, 'add-role', badge)
         denied = self.upload(self.challenge())
-        self.assertEqual((denied.status_code, denied.json['error']), (403, 'This Steam account is not a zone admin'))
+        self.assertEqual((denied.status_code, denied.json['error']),
+                         (403, 'This Steam account needs the Zoner badge to publish zones'))
         self.assertFalse(self.drafts())
+
+    def test_zoner_badge_is_the_grant_not_the_legacy_role(self):
         self.grant()
         self.assertEqual(self.upload(self.challenge()).json['ok'], 1)
         with z.connect(self.store) as db:
-            db.execute('DELETE FROM roles WHERE steamid=?', (SID,))
-        self.assertEqual(self.upload(self.challenge()).status_code, 403)
-        with closing(sqlite3.connect(self.main)) as db:
-            db.row_factory = sqlite3.Row
-            self.assertEqual(inventory.public(db, SID)['roles'], 3)
+            db.execute('INSERT INTO roles VALUES(?)', (SID,))
+        nonce = self.challenge(name='surf_after_revoke')
+        self.revoke()
+        self.assertEqual(self.upload(nonce).status_code, 403)
         self.assertEqual(len(self.drafts()), 1)
+
+    def test_missing_badge_schema_fails_closed(self):
+        with z.connect(self.main) as db:
+            db.execute('DROP TABLE account_cosmetics')
+        self.assertEqual(self.upload(self.challenge()).status_code, 503)
+        self.assertFalse(self.drafts())
     def test_refusal_reaches_the_game_with_its_reason(self):
         # P826: on the wire a refusal is 200, ok=0, the reason and the code (the raw client).
         r = self.c.c.post('/api/zones/draft',data=self.envelope(self.challenge()),content_type='application/json')
         self.assertEqual((r.status_code, r.json['ok'], r.json['status']), (200, 0, 403))
-        self.assertEqual(r.json['error'], 'This Steam account is not a zone admin')
+        self.assertEqual(r.json['error'], 'This Steam account needs the Zoner badge to publish zones')
         self.assertFalse(self.drafts())
     def test_banned_and_unlinked_are_denied(self):
         self.grant()
@@ -125,7 +136,7 @@ class Upload(unittest.TestCase):
         n=self.challenge(); self.now+=181
         self.assertEqual(self.upload(n).status_code,409)
         n=self.challenge()
-        with z.connect(self.store) as db: db.execute('DELETE FROM roles')
+        self.revoke()
         self.assertEqual(self.upload(n).status_code,403)
         self.assertEqual(len(self.drafts()),1)
     def test_unknown_game_and_proof_attempt_budget(self):

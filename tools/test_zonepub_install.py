@@ -23,13 +23,43 @@ class Install(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'accounts.sqlite3'
             with contextlib.closing(sqlite3.connect(p)) as db:
-                db.executescript('CREATE TABLE accounts(steamid TEXT,banned_at INTEGER);CREATE TABLE keylinks(pub TEXT,steamid TEXT);')
+                db.executescript('CREATE TABLE accounts(steamid TEXT,banned_at INTEGER);'
+                                 'CREATE TABLE keylinks(pub TEXT,steamid TEXT);'
+                                 'CREATE TABLE account_cosmetics(steamid TEXT,badges INTEGER);')
             raw=p.read_bytes();i.check_accounts(p);self.assertEqual(p.read_bytes(),raw)
             empty=Path(d)/'empty.sqlite3';empty.write_bytes(b'')
             with self.assertRaises(sqlite3.Error):i.check_accounts(empty)
             missing=Path(d)/'missing.sqlite3'
             with self.assertRaises(sqlite3.Error):i.check_accounts(missing)
             self.assertFalse(missing.exists())
+
+    def test_upgrade_refuses_active_legacy_only_grants_until_badge_present(self):
+        with tempfile.TemporaryDirectory() as d:
+            accounts, legacy = (Path(d)/name for name in ('accounts.db', 'zones.db'))
+            with contextlib.closing(sqlite3.connect(accounts)) as db, db:
+                db.executescript("CREATE TABLE accounts(steamid TEXT,banned_at INTEGER);"
+                                 "CREATE TABLE keylinks(pub TEXT,steamid TEXT);"
+                                 "CREATE TABLE account_cosmetics(steamid TEXT,badges INTEGER);"
+                                 "INSERT INTO accounts VALUES('linked',0),('banned',1),('unlinked',0);"
+                                 "INSERT INTO keylinks VALUES('one','linked'),('two','linked'),('x','banned');"
+                                 "INSERT INTO account_cosmetics VALUES('linked',4);")
+            with contextlib.closing(sqlite3.connect(legacy)) as db, db:
+                db.executescript("CREATE TABLE roles(steamid TEXT PRIMARY KEY);"
+                                 "INSERT INTO roles VALUES('linked'),('banned'),('unlinked');")
+            release = Path(d)
+            (release/'SOURCE.json').write_text('{}')  # legacy receipt has no zone_auth
+            before = (accounts.read_bytes(), legacy.read_bytes())
+            with self.assertRaisesRegex(RuntimeError, '^1 linked, unbanned legacy'):
+                i.check_upgrade_accounts(release, accounts, legacy)
+            self.assertEqual((accounts.read_bytes(), legacy.read_bytes()), before)
+            with contextlib.closing(sqlite3.connect(accounts)) as db, db:
+                db.execute("UPDATE account_cosmetics SET badges=6 WHERE steamid='linked'")
+            i.check_upgrade_accounts(release, accounts, legacy)
+            i.write_source_receipt(release, 'a'*40, {})
+            with contextlib.closing(sqlite3.connect(accounts)) as db, db:
+                db.execute("UPDATE account_cosmetics SET badges=4 WHERE steamid='linked'")
+            i.check_upgrade_accounts(release, accounts, legacy)
+            self.assertEqual(legacy.read_bytes(), before[1])
 
     def test_listener_preflight_refuses_occupied_port(self):
         with socket.socket() as held:
@@ -57,7 +87,7 @@ class Install(unittest.TestCase):
         root=Path(__file__).resolve().parent.parent
         blobs={dest:(root/src).read_bytes() for src,dest in i.FILES.items()}
         i.check_imports(blobs)
-        for module in ('steam.py', 'ksfprofile.py', 'momprofile.py', 'tascontent.py'):
+        for module in ('steam.py', 'ksfprofile.py', 'momprofile.py', 'tascontent.py', 'inventory.py', 'fetchq.py'):
             with self.subTest(module=module):
                 incomplete = dict(blobs)
                 incomplete.pop(module)
