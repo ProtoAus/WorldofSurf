@@ -21,11 +21,14 @@
 
 ## next
 
+### P2101 Aligned network rates in net_graph
+- Both rate rows put In first and Out second, with the columns lined up. Bandwidth is shown only in kB/s.
+
 ### P2100 Global chat drops the misleading [menu] label
 - Cross-lobby messages no longer show [menu] before the sender's name. The sender's map or course still appears when provided.
 
 ### P2093 Upload and download speeds in net_graph
-- `net_graph 1`, `2`, and `3` now show measured outgoing and incoming traffic in bytes/s and bits/s, alongside the existing packet counts. Server rate limits are unchanged.
+- `net_graph 1`, `2`, and `3` show measured bandwidth alongside the existing packet counts. Server rate limits are unchanged.
 
 ### P2092 The bridge train is visible on ahop_coast
 - The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
