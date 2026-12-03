@@ -21,6 +21,9 @@
 
 ## next
 
+### P2100 Global chat drops the misleading [menu] label
+- Cross-lobby messages no longer show [menu] before the sender's name. The sender's map or course still appears when provided.
+
 ### P2093 Upload and download speeds in net_graph
 - `net_graph 1`, `2`, and `3` now show measured outgoing and incoming traffic in bytes/s and bits/s, alongside the existing packet counts. Server rate limits are unchanged.
 
