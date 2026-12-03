@@ -6,7 +6,7 @@
   empty, a screenshot taken the moment the panel was asked for, and details the
   player does not have to type (map, place, save cursor, timer, frame rate,
   settings, build). Send POSTs one JSON object to cl_report_url, surfd's
-  /api/report (surfd/reports.py), which rate-limits and stores it; the owner reads
+  /api/report (surfd/reportd.py), which rate-limits and stores it; the owner reads
   reports on the admin site (/admin/reports).
 
       report                  toggle (F3)
@@ -14,6 +14,9 @@
       report subject <text>   set the subject     report body <text>   set the text
       report cat <id>         perf render bug map feature other
       report send             what the Send button does
+      report net              record 30 seconds and send a separate network/FPS report
+      report net cancel       discard a recording (or a failed upload)
+      report net retry        resend the retained report after a failed upload
 
   The fields take printable ASCII only, as the chat's do: the service stores what
   arrives and the admin page shows it.
@@ -33,6 +36,16 @@
 #define UIC_REPORT   8192           // cl_hud.qc's cursor register
 
 string(void *data, int bytes) base64encode = #0:base64encode;   // pr_bgcmd.c; checkbuiltin-gated
+string(float action) netcapture = #0:netcapture;                // P2108; checkbuiltin-gated
+
+#define RP_NET_RECORD 1
+#define RP_NET_SEND   2
+#define RP_NET_RETRY  3
+#define RP_NET_DONE   4
+#define RP_NET_REQ    7400000          // separate from ordinary report callback ids
+float rpnet_state, rpnet_at, rpnet_poll, rpnet_req, rpnet_nextreq;
+void(float code, string body) Rp_NetReply;
+string rpnet_payload, rpnet_result, rpnet_meta;
 
 float  rpo_open;                     // 0 closed, 1 the screenshot is being taken, 2 drawn
 float  rpo_waitn;                    // frames left before the panel draws (the shot reads the backbuffer)
@@ -394,6 +407,11 @@ float(float reqid, float code, string body) Report_Reply =
 	local float a, b;
 	local string err;
 
+	if (rpnet_req && reqid == rpnet_req)
+	{
+		Rp_NetReply(code, body);
+		return TRUE;
+	}
 	if (!rpo_req || reqid != rpo_req)
 		return FALSE;
 	rpo_req = 0;
@@ -819,12 +837,145 @@ void(vector p, vector s, float sc) Rp_DrawShot =
 	drawpic([p_x + (s_x - d_x) * 0.5, p_y + (s_y - d_y) * 0.5, 0], rpo_shot, d, '1 1 1', rpo_shotuse ? 1 : 0.25, 0);
 };
 
+// P2108: send neither the screenshot nor the ordinary report context (address,
+// account hash, positions). Use existing report transport and a separate state.
+void() Rp_NetDrop =
+{
+	netcapture(2);
+	if (rpnet_payload != "") strunzone(rpnet_payload);
+	if (rpnet_meta != "") strunzone(rpnet_meta);
+	if (rpnet_result != "") strunzone(rpnet_result);
+	rpnet_payload = rpnet_meta = rpnet_result = "";
+	rpnet_state = rpnet_req = 0;
+};
+
+void() Rp_NetUpload =
+{
+	rpnet_state = RP_NET_SEND;
+	rpnet_at = gettime(0);
+	if (rpnet_nextreq < RP_NET_REQ) rpnet_nextreq = RP_NET_REQ + floor(random() * 80000);
+	rpnet_req = rpnet_nextreq = rpnet_nextreq + 1;
+	if (!uri_post(cvar_string("cl_report_url"), rpnet_req, "application/json", rpnet_payload))
+	{
+		rpnet_req = 0;
+		rpnet_state = RP_NET_RETRY;
+		print("^3Network check:^7 could not start upload. report net retry or report net cancel.\n");
+	}
+};
+
+void(float code, string body) Rp_NetReply =
+{
+	local float id;
+	if (rpnet_state != RP_NET_SEND)
+		return;
+	rpnet_req = 0;
+	if ((code == 0 || code == 200) && (strstrofs(body, "\"ok\":true") >= 0 || strstrofs(body, "\"ok\": true") >= 0))
+	{
+		id = strstrofs(body, "\"id\":");
+		if (id >= 0 && stof(substring(body, id + 5, 16)) > 0)
+		{
+			id = stof(substring(body, id + 5, 16));
+			Rp_NetDrop();
+			rpnet_result = strzone(sprintf("Network check sent (#%.0f)", id));
+			rpnet_state = RP_NET_DONE;
+			rpnet_at = gettime(0);
+			print(rpnet_result, "\n");
+			return;
+		}
+	}
+	rpnet_state = RP_NET_RETRY;
+	print("^3Network check:^7 no report receipt; the capture is still here. report net retry or report net cancel.\n");
+};
+
+void() Rp_NetStart =
+{
+	local string reply, m;
+	if (!checkbuiltin(netcapture))
+	{
+		print("^3Network check:^7 please update your World of Surf client.\n");
+		return;
+	}
+	if (rpnet_state == RP_NET_RECORD || rpnet_state == RP_NET_SEND)
+	{
+		print("^3Network check:^7 already in progress.\n");
+		return;
+	}
+	if (rpnet_state == RP_NET_RETRY)
+	{
+		print("^3Network check:^7 report net retry or report net cancel first.\n");
+		return;
+	}
+	Rp_NetDrop();
+	reply = netcapture(1);
+	if (reply != "recording")
+	{
+		print("^3Network check:^7 join an online lobby first (not a replay).\n");
+		return;
+	}
+	m = strcat("{", Rp_KV("map", serverkey("map")), ",", Rp_KV("server", serverkey("hostname")));
+	m = strcat(m, ",", Rp_KV("player", getplayerkeyvalue(player_localnum, "name")));
+	m = strcat(m, ",", Rp_KV("utc", strftime(FALSE, "%Y-%m-%d %H:%M:%S")));
+	m = strcat(m, ",", Rp_KV("build", sprintf("%s / %s", cvar_string("update_version"), getplayerkeyvalue(player_localnum, "*ver"))));
+	m = strcat(m, ",", Rp_KV("csprogs", serverkey("*csprogs")));
+	m = strcat(m, ",", Rp_KV("settings", sprintf("rate %g sv_maxrate %g cl_netfps %g cl_maxfps %g vsync %g pred_memo %g %s",
+		cvar("rate"), serverkeyfloat("sv_maxrate"), cvar("cl_netfps"), cvar("cl_maxfps"), cvar("vid_vsync"),
+		cvar("cl_predict_memo"), cvar_string("vid_renderer"))), "}");
+	rpnet_meta = strzone(m);
+	rpnet_state = RP_NET_RECORD;
+	rpnet_poll = rpnet_at = gettime(0);
+	Report_Close();
+	print("^3Network check:^7 keep playing for 30s. Sends timing, map/lobby, settings and your name, but no screenshot. report net cancel to discard.\n");
+};
+
+void(vector scr, float show) Rp_NetFrame =
+{
+	local string msg, reply;
+	local vector p, size;
+	local float now;
+	if (!rpnet_state)
+		return;
+	now = gettime(0);
+	if (rpnet_state == RP_NET_RECORD && now >= rpnet_poll)
+	{
+		rpnet_poll = now + 0.25;
+		reply = netcapture(0);
+		if (reply == "")
+		{
+			Rp_NetDrop();
+			return;
+		}
+		if (reply != "recording")
+		{
+			rpnet_payload = strzone(strcat("{\"v\":1,\"subject\":\"Network / FPS capture\",\"category\":\"perf\",\"body\":\"",
+				Rp_Json(reply), "\",\"meta\":", rpnet_meta, "}"));
+			Rp_NetUpload();
+		}
+	}
+	if (rpnet_state == RP_NET_SEND && now - rpnet_at > RP_SEND_T)
+		Rp_NetReply(-1, "");
+	if (rpnet_state == RP_NET_DONE && now - rpnet_at > 6)
+	{
+		Rp_NetDrop();
+		return;
+	}
+	if (!show)
+		return;
+	msg = sprintf("Network check: %.0fs left, then sends automatically", max(0, ceil(30 - (now - rpnet_at))));
+	if (rpnet_state == RP_NET_SEND) msg = "Network check: sending...";
+	if (rpnet_state == RP_NET_RETRY) msg = "No network report receipt. F3 to retry or discard.";
+	if (rpnet_state == RP_NET_DONE) msg = rpnet_result;
+	size = '8 8 0';
+	p = [max(4, (scr_x - stringwidth(msg, FALSE, size)) * 0.5), 12, 0];
+	drawstring(p, msg, size, '1 0.86 0.55', 1, 0);
+};
+
 void(vector scr) Report_Draw =
 {
 	local float sc, fit, pad, panw, panh, y, x, colw, rw, bw, i, cw, ch, done, cancel, send;
 	local vector p, glyph, shs;
 	local string foot;
 	local vector footc;
+	local float netstart;
 
 	if (clframetime > 0)
 		rpo_fps = rpo_fps ? rpo_fps * 0.97 + (1 / clframetime) * 0.03 : 1 / clframetime;
@@ -869,7 +1020,7 @@ void(vector scr) Report_Draw =
 	panh = 270 * sc;
 	p = [floor((scr_x - panw) * 0.5), floor((scr_y - panh) * 0.5), 0];
 	glyph = sui_native_text_size(7 * sc);
-	done = cancel = send = FALSE;
+	done = cancel = send = netstart = FALSE;
 
 	sui_begin(scr_x, scr_y);
 	Font_Set(ui_font_ui);
@@ -941,6 +1092,26 @@ void(vector scr) Report_Draw =
 	sui_native_text([x, y, 0], "graphics settings, game version", 7 * sc, SUI_THEME_MUTED, 1);
 	y = y + 9 * sc;
 	sui_native_text([x, y, 0], "your name (for questions back)", 7 * sc, SUI_THEME_MUTED, 1);
+	y = y + 12 * sc;
+	if (rpnet_state == RP_NET_SEND)
+		sui_native_text([x, y, 0], "Network check: sending...", 7 * sc, SUI_THEME_MUTED, 1);
+	else if (KC_Button("rpo_net", [x, y, 0], [rw, 12 * sc, 0],
+	              (rpnet_state == RP_NET_RETRY) ? "Retry network report" : (rpnet_state == RP_NET_RECORD) ? "Discard network check" : "Record + send network check",
+	              SUI_THEME_CHIP, SUI_THEME_TEXT, sc))
+	{
+		if (rpnet_state == RP_NET_RETRY) Rp_NetUpload();
+		else if (rpnet_state == RP_NET_RECORD) Rp_NetDrop();
+		else netstart = TRUE;
+	}
+	sui_tooltip_for("rpo_net", "30s while you play. Sends timing, map/lobby, settings and your name, but no screenshot.", sc);
+	if (rpnet_state == RP_NET_RETRY)
+	{
+		if (KC_Button("rpo_netdrop", [x, y + 14 * sc, 0], [rw, 12 * sc, 0], "Discard network report",
+		              SUI_THEME_CHIP, SUI_THEME_DIM, sc))
+			Rp_NetDrop();
+	}
+	else if (rpnet_state == 0 || rpnet_state == RP_NET_DONE)
+		sui_native_text([x, y + 15 * sc, 0], "30s while you play; no screenshot sent", 7 * sc, SUI_THEME_MUTED, 1);
 
 	// Bottom: what happened last, then the two buttons.
 	y = p_y + panh - pad - 14 * sc;
@@ -966,6 +1137,8 @@ void(vector scr) Report_Draw =
 	sui_end();
 	Font_Reset();
 
+	if (netstart)
+		Rp_NetStart();
 	if (send)
 		Report_Send();
 	if (cancel)
@@ -985,6 +1158,22 @@ float() Report_Console =
 	if (argv(0) != "report")
 		return FALSE;
 	a = argv(1);
+	if (a == "net")
+	{
+		// Server-stuffed commands must not start, send or discard a capture.
+		if (!checkbuiltin(cmdlevel_local)) return TRUE;
+		if (!cmdlevel_local()) return TRUE;
+		a = argv(2);
+		if (a == "") Rp_NetStart();
+		else if (a == "retry" && rpnet_state == RP_NET_RETRY) Rp_NetUpload();
+		else if (a == "cancel" && (rpnet_state == RP_NET_RECORD || rpnet_state == RP_NET_RETRY))
+		{
+			Rp_NetDrop();
+			print("Network check discarded.\n");
+		}
+		else print("report net [retry|cancel] (retry after failed upload; cancel before sending)\n");
+		return TRUE;
+	}
 	if (a == "credited")
 	{
 		Report_Credited();

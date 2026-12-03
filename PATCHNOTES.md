@@ -21,6 +21,9 @@
 
 ## next
 
+### P2108 Report bad ping or stutter from the game
+- Press F3 and choose Record + send network check. Keep playing for 30 seconds; the game sends timing and FPS data to the reports inbox without a screenshot. You can discard a recording or retry a failed upload.
+
 ### P2107 Zoner badge grants zone publishing
 - A linked, unbanned account with the Zoner badge can submit zones from the zone editor. No separate Zone Admin grant is needed.
 

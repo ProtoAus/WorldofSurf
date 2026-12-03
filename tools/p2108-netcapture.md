@@ -1,0 +1,13 @@
+# P2108: In-game network / FPS capture
+
+In an online QW lobby, press **F3 → Record + send network check** and keep playing. The console shortcut is `report net`. The capture runs for 30 real seconds and posts one **Network / FPS capture** report through the existing `/api/report` inbox. A report number means the service acknowledged it. Before upload, reopen F3 and discard, or use `report net cancel`. If there is no receipt, F3 offers retry or discard (`report net retry` / `report net cancel`). There is no background retry. A map/connection change clears the recording; an unsubmitted report is in memory only. Offline games, demos, and old engines cannot capture.
+
+The recorder asks the network for no extra gameplay traffic. It does not enable HUD diagnostics or change rates, interpolation, prediction or graphics settings. The upload has no screenshot, IP field, account hash, chat, coordinates, or packet contents. The metadata includes the displayed player name, map, lobby, UTC start, client/QC build, and selected network/render settings. The existing report endpoint's HTTP limits and storage rules still apply.
+
+## Reading a report
+
+There are fifteen 2-second buckets. `rx` is accepted QW reply packets; `tx-seq` is the command sequence advance sampled while drawing (not a UDP wire count). `gaps` is the part of a QW sequence gap not covered by reported choke; `choke` counts the server-declared portion of the gap. The report does not distinguish bandwidth choke from one send covering several commands. Use server `cmd rate` diagnostics to get those causes. The byte totals are netchan totals, not link overhead or VPN bytes.
+
+`RTT n avg max` is the round trip on fresh move ACKs, not a separate ping probe. `dev avg` measures the absolute mismatch between engine packet-read spacing and server-time spacing (adjusted to the tick where available); `read gap max` measures time between client reads, including stretches with no reply. `frames` shows the inter-frame average and maximum, counts at or above 25/50 ms, and separately tallies throttled idle time. `predict` is elapsed CPU-side time in the render prediction call, including its setup, not GPU or total client CPU time. A simultaneous frame hitch and read gap can indicate client-side batching. A read gap without a frame hitch points toward late updates, but this capture alone cannot separate VPN/route from server scheduling. No kernel RX or server trace is attached.
+
+Engine regression: `python3 tools/test_netcapture.py` in the engine checkout. See the owned task's runtime artifacts for a Linux real-UDP/reportd control. Shipping requires both the new engine client and advertised CSQC; no reportd schema or game protocol change.

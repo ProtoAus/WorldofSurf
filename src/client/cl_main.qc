@@ -2266,6 +2266,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Vote_Sync();                        // Patch 372: outside notmenu, so a vote opened under the console still raises the box
 	Ov_Think();                         // P1439: env_screenoverlay's run does not pause for a menu
 
+	Rp_NetFrame(scr, notmenu && !VRec_Clean());  // finish even while the menu is up
 	if (notmenu && !VRec_Clean())       // P1747: a video recorded without the HUD has no 2D at all
 	{
 		// Patch 606: the UI style for every 2D panel this frame, including the
