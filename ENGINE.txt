@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2103: NaissanceE opts in to authored Source lights and grouped OpenGL prop passes on map load (client and HL2 plugin; no movement, protocol or qcbuild change).
 # P2101: net_graph shows kB/s only and aligns In before Out on both rate rows (client HUD only; no VM, protocol or qcbuild change).
 # P2100: global chat no longer assumes unrecognized location tags mean [menu] (client QC only; no engine pin, protocol or qcbuild change).
 # P2093: net_graph shows measured incoming and outgoing bytes/s and bits/s (client HUD only; no VM, protocol or qcbuild change).
@@ -965,7 +966,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   00fa6998ca941b72d7bcc81386ff94afaaed3f60
+commit   369219a6a28af4c9a301f276fbb02076660f9b4c
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -977,8 +978,8 @@ commit   00fa6998ca941b72d7bcc81386ff94afaaed3f60
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2102
-patch    2102
+tag      patch-2103
+patch    2103
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
 # P1939: lobbies lift a released client's exact default rate 30000 to lobby_ratelift (200000) for the connection only (forceinfokey, never the config); cmd rate names rate vs merged chokes; the phase stat sends the shortest decimal that reads back as the same float; NET_GetRates divides. Lobby half deployable as qwprogs + lobby.cfg; the counters need the lobby engine swap. tools/p1939-netrate.md.
 # P1941 (game QC only, sv_pose.qc/sv_lobby.qc): lobby bodies publish on their slot phase of the gap, so a full lobby no longer sends every pose in the same snapshot; past 12 players a shared colour is kept instead of re-rolled each pass (the re-roll re-broadcast five userinfo keys per player). 24 bots: mean update 470 -> 299 B, downstream 31.3 -> 19.9 KB/s.

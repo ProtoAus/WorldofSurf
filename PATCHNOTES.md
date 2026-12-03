@@ -21,6 +21,10 @@
 
 ## next
 
+### P2103 NaissanceE keeps its authored lighting
+- NaissanceE loads its realtime lights automatically. OpenGL combines eligible prop lighting passes to reduce draw work without turning off lights or trimming distant props.
+- Strata static props can render at their authored scale on each axis. Ranked collision and movement rules are unchanged.
+
 ### P2102 Portal guns in lobby Practice
 - `portalgun` and `portalgun2` equip a gun in the lobby. They automatically use your Steam install of Portal or Portal 2 if available, or the built-in gun model if not. No cheats or manual mount required.
 - Place both portals, then use Share > Portals or `share portals <player slot>` to invite someone. They must accept. The owner and guest enter Practice; other players keep their ranked runs.
