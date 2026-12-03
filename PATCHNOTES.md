@@ -21,6 +21,10 @@
 
 ## next
 
+### P2115 Paint a run from the scoreboard
+- Choose Add paint next to Lines on a run with a demo. Your Player HUD paint brush marks the ramps the rider touched, including overhead ramps on a headsurf.
+- A HUD-free overview follows the painting from behind the rider's approach. Press Esc to return to play early; the paint stays on the map until you clear it or leave.
+
 ### P2114 Keep player updates in busy server snapshots
 - QuakeWorld servers leave room for player state before sending optional stats. This prevents near-full snapshots from carrying only the previous player position. No client update is required once a server runs the fix.
 

@@ -29,7 +29,7 @@ void() Ar2_ClientFail =
 
 void() Ar2_ClientPromote =
 {
-	local float fh, automatic;
+	local float fh, automatic, paint;
 	local string path, count;
 	// Check the writer's namespace again, uncached. This excludes known
 	// occupants/errors, not arbitrary external-writer races.
@@ -38,14 +38,14 @@ void() Ar2_ClientPromote =
 	if (fh >= 0) { fclose(fh); Ar2_ClientFail(); return; }
 	if (frename(strcat(ar_path, ".part"), ar_path) != 0) { Ar2_ClientFail(); return; }
 	ar_part_owned = 0;
-	path = strzone(ar_path); count = strzone(itos(ar2_written)); automatic = ar_auto;
+	path = strzone(ar_path); count = strzone(itos(ar2_written)); automatic = ar_auto; paint = ar_paint;
 	rec_sb_legbuilt = -2;
 	Archive_ClientCancel(); ar_state = 0;
 	if (automatic) History_Received(TRUE);
 	else
 	{
 		print(strcat("scores: owner archive received and SHA256-verified ", count, " bytes\n"));
-		Scores_Close(); Watch_Open(path);
+		Scores_Close(); Watch_OpenBoard(path, paint);
 	}
 	strunzone(path); strunzone(count);
 };

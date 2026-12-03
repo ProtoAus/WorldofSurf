@@ -180,6 +180,7 @@ void() CSQC_WorldLoaded =
 	MapMsg_Reset();                 // Patch 870: no text or fade carried across a map change
 	Trail_RequestReset();
 	Rewind_Reset();                 // Patch 477: and the rewind on top of it
+	if (runpaint_on) Watch_Stop();
 	Paint_WorldLoaded();            // Patch 772: the engine dropped the decals with the map
 	Share_WorldLoaded();            // Patch 777: the server's links went with it
 	PTrail_Reset();                 // ...and no trail line spans the load
@@ -1678,7 +1679,7 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		if (SaveLoc_Key(scanx, evtype == IE_KEYDOWN))
 			return TRUE;
 	}
-	if (rec_wt_open)
+	if (rec_wt_open && !runpaint_on)
 		if (Watch_InputEvent(evtype, scanx, chary, devid))
 			return TRUE;
 	if (rw_on)                      // Patch 477
@@ -1812,6 +1813,11 @@ float(float evtype, float scanx, float chary, float devid) CL_InputEvent =
 	local float bit, took;
 
 	Watch_Track(evtype, scanx, chary); // Observes releases even when an earlier panel takes them.
+	if (runpaint_on && evtype == IE_KEYDOWN && scanx == K_ESCAPE)
+	{
+		Watch_Stop();
+		return TRUE;
+	}
 	Rewind_Track(evtype, scanx, chary); // Patch 477: ahead of every handler that may take a press
 	TASTimeline_RecipeTrack(evtype, scanx); // lossless supported-domain key pairing, not provenance
 	Chat_Track(evtype, scanx);      // round 25: and which presses are repeats, for the draft
@@ -1941,7 +1947,7 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 {
 	local vector scr, wp_baseview;
-	local float navfocus, worldonly, jargonview;
+	local float navfocus, worldonly, jargonview, cleanview, paintdt;
 
 	SaveEvent_Frame();          // input can run later; render events need it too
 	TimeScale_ViewSeats();
@@ -2022,7 +2028,10 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Online_MigrateFrame();
 	Online_Prefetch();              // Patch 781: the sections, ahead of the board
 	Watch_Frame((notmenu && !chat_typing && UI_CursorHeld() == UIC_WATCH));
+	paintdt = notmenu ? bound(0, clframetime, 0.08) : 0;
+	RunPaint_Frame(paintdt);
 	VRec_Frame(notmenu);            // P1747: after the replay's clock
+	cleanview = (VRec_Clean() || runpaint_on);
 	// Patch 475: the live line's sampler.  Before clearscene with the other
 	// readers, and it takes at most one sample per command frame.
 	Trail_SaveAnswerFrame();
@@ -2059,7 +2068,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	  detached camera suppresses it, matching HUD_DrawCrosshair.
 	*/
 	setproperty(VF_DRAWCROSSHAIR,
-	            (rec_gh_on || cvar("hud_crosshair") >= 0) ? 0 : 1);
+	            (rec_gh_on || runpaint_on || cvar("hud_crosshair") >= 0) ? 0 : 1);
 
 	// The recorded camera, over the top of whatever the engine put in the
 	// refdef.  After clearscene, which resets both properties.
@@ -2084,7 +2093,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Ghost_Frame();
 	TASJargon_FlyFrame();           // the editor takes precedence over the search camera
 	TASOptViz_Body();
-	jargonview = (jg_fly || TASOptViz_CamOn());
+	jargonview = (jg_fly || TASOptViz_CamOn() || runpaint_on);
 	RG_Frame(jargonview, LT_StatsAreMine() && (getstatf(STAT_FS_TIMERFLAGS) & TF_TAS));
 
 	// Patch 457: your own trail, which nothing else draws -- lobby_av_self 0
@@ -2102,9 +2111,10 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Spec_Frame();
 	TASUI_Camera(); // view-only pitch; subsequent real save/correction wins
 	SaveLoc_Camera();               // Patch 430: a load drawn before its reply
+	if (runpaint_on) RunPaint_Camera(paintdt);
 	// P1345: an existing overview must not shake; an indoor shake can cross its boundary.
 	worldonly = CL_SceneWorldOnly();
-	if (!worldonly)
+	if (!worldonly && !runpaint_on)
 	{
 		local vector mmsh;
 		mmsh = MapMsg_ShakeOffset();
@@ -2169,7 +2179,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// Zones go in BEFORE renderscene: R_BeginPolygon queues into the scene,
 	// and the default shader is depth-tested, so this is what makes a zone
 	// behind a wall correctly disappear behind it.
-	if (!worldonly)
+	if (!worldonly && !runpaint_on)
 	{
 		Zone_Draw();
 		TASOptViz_Draw();           // P1449: tas optimize's candidates, same depth-tested pass
@@ -2177,7 +2187,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		TASJargon_DrawWorld();
 		PTrail_DrawAll();           // P772: after the predraws that feed it
 	}
-	ZoneEdit_Draw3D(!worldonly); // P1348: maintain input/drag without submitting overlays
+	ZoneEdit_Draw3D(!worldonly && !runpaint_on); // P1348: maintain input/drag without submitting overlays
 	if (!worldonly)
 	{
 		Sprite_Draw();
@@ -2218,7 +2228,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Trig_Frame();
 
 	TASOptUI_Frame();               // P1483: a start queued behind a stop (cl_tasoptui.qc)
-	TASOptViz_Cam();                // P1449: tas_viz_cam -- before anything reads the view
+	if (!runpaint_on) TASOptViz_Cam(); // the paint camera was set before view-relative scene passes
 	Spec_Trace();                   // Patch 385: what is actually drawn
 	Scores_LinesFrame();            // Patch 433: the board lines' downloads and builds
 	Scores_LinesPin();              // ...and their projection (Watch_Path pins only in mode 2)
@@ -2239,16 +2249,16 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
 	local float pg_keepnear;
-	pg_keepnear = (!worldonly && notmenu && !VRec_Clean()) ? PG_BeginNearView() : 0;
+	pg_keepnear = (!worldonly && notmenu && !cleanview) ? PG_BeginNearView() : 0;
 	renderscene();
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
 	TASOptViz_AfterScene();         // P1449: tas_viz_cam's near plane back
 	if (!worldonly)
 	{
 		Inv_GlowPass(TRUE);
-		if (notmenu && !VRec_Clean()) PG_DrawBackOutlines();
+		if (notmenu && !cleanview) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);
-		if (notmenu) WP_ScopeDraw(scr);
+		if (notmenu && !runpaint_on) WP_ScopeDraw(scr);
 	} // CSS mask under HUD/windows, no weapon crosshair
 
 	// Headless self-check (see menu/m_main.qc's ui_bootcheck).  Reports the
@@ -2268,8 +2278,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Vote_Sync();                        // Patch 372: outside notmenu, so a vote opened under the console still raises the box
 	Ov_Think();                         // P1439: env_screenoverlay's run does not pause for a menu
 
-	Rp_NetFrame(scr, notmenu && !VRec_Clean());  // finish even while the menu is up
-	if (notmenu && !VRec_Clean())       // P1747: a video recorded without the HUD has no 2D at all
+	Rp_NetFrame(scr, notmenu && !cleanview);  // finish even while the menu is up
+	if (notmenu && !cleanview)         // a clean capture or paint cinematic has no 2D
 	{
 		// Patch 606: the UI style for every 2D panel this frame, including the
 		// HUD-stack menus that draw outside a sui bracket.

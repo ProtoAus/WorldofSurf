@@ -234,6 +234,7 @@ client/cl_ptrail.qc
 client/cl_inventory.qc
 client/cl_avatar.qc
 client/cl_paint.qc
+client/cl_runpaint.qc        // replay sample reader above + the local paint brush
 // Patch 383: lobby bodies from the pose stream (CSQC_Ent_Update/Remove).  After
 // cl_avatar.qc (Av_ColourModRGB, Av_PaletteRGB) and cl_netmon.qc (getdeltacount);
 // before cl_players.qc, cl_scores.qc and cl_main.qc, which call Body_*.

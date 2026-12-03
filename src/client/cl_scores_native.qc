@@ -1,6 +1,6 @@
 //Opt-in ranked table only; shell/room share the existing SUI bracket.
 float scn_handle, scn_failed, scn_painted, scn_revision, scn_count, scn_oldcount;
-//256 widgets at the bridge; this table budgets 24 nine-cell rows + 6 metadata.
+//256 widgets at the bridge; this table budgets 24 ten-cell rows + 7 metadata.
 #define SCN_ROWS 24
 #define SCN_VALUES 1024
 #define SCN_LABELS 256
@@ -313,6 +313,8 @@ void(float row, float slot) Scores_NativeRow =
 	type = 3;
 	if (!strcmp(key, "") || !usable) { type = 1; selected = 0; lineword = "--"; }
 	Scores_NativeCell(token * 16 + 9, token, type, selected, lineword);
+	if (usable && Scores_HasPaint(row)) Scores_NativeCell(token * 16 + 10, token, 2, 0, "Add paint");
+	else Scores_NativeCell(token * 16 + 10, token, 1, 0, "");
 };
 
 float() Scores_NativeFontPx =
@@ -373,7 +375,7 @@ float(vector p, vector sz) Scores_NativeDraw =
 	if (scn_failed) return FALSE;
 	if (!Scores_NativeFront()) { Scores_NativeClose(); return FALSE; }
 	if (!NUI_ModelAvailable()) { Scores_NativeClose(); return FALSE; }
-	pagesize = NUI_ModelLimit() >= 256 ? SCN_ROWS : 6;
+	pagesize = NUI_ModelLimit() >= 256 ? SCN_ROWS : 5;
 	pagechanged = (pagesize != scn_pagesize);
 	if (pagechanged) scn_page = floor(scn_page / pagesize) * pagesize;
 	scn_pagesize = pagesize;
@@ -484,9 +486,10 @@ float(vector p, vector sz) Scores_NativeDraw =
 		Scores_NativeCell(4, 1, more ? 2 : 1, 0, "Next");
 		//Display-only checkbox metadata: row token highlights, label pins a standing.
 		Scores_NativeCell(5, 1, 3, 0, standing);
-		//Keep the original schema/default compatible; older providers reject the
-		//optional font metadata and get the same gesture-latched legacy cover.
+		// Old providers reject the paint schema and get the same gesture-latched
+		// SUI fallback. Never present a table with the action missing.
 		if (fontpx != 13) Scores_NativeCell(6, 1, 1, 0, ftos(fontpx));
+		Scores_NativeCell(7, 1, 1, 0, "paint");
 		for (i = 0; i < SCN_ROWS; i = i + 1)
 		{
 			bufstr_set(scn_keys, SCN_ROWS + i, "");
@@ -553,6 +556,11 @@ float(vector p, vector sz) Scores_NativeDraw =
 			break;
 		}
 		if (role == 5) { scn_pick = pick; break; }
+		if (role == 10 && Scores_HasPaint(pick))
+		{
+			rec_sb_paintpick = pick + 1;
+			break;
+		}
 		if (role == 9)
 		{
 			rec_sb_lnpick = pick + 1;

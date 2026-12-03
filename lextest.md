@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2115 scoreboard Add paint
+- On the Local or Online board, click **Add paint** beside **Lines** on a row with a demo. Try Kitsune stage 2, then a longer headsurf run (e.g. Classics stage 13). Check that the paint uses your Player HUD brush, stays on the actual ramp, and that the camera follows the fresh paint without hiding behind walls. On a long run, watch the transitions between ramps and say if the moving shots feel too close or too quick.
+- Press Esc halfway through a second run. Check that normal camera and HUD return, existing paint remains, and Lines and Watch still work. If using `ui_native_scores 1`, check that both actions fit at your usual window width. Owner visual / input acceptance pending.
+
 ## P2113 portal Practice and share feedback
 - With an updated Windows client, type `!portalgun` on a solo Source map with cheats off. Fire both mouse buttons, switch to a different weapon, then drop it to confirm your usual mouse bindings take over again.
 - After a coordinated lobby update, look at a friend, press F, then 4. Try before and after placing both portals. Confirm that the guest can use F3 or F4 on the offer and that both players see the result. Repeat with the guest's `share_offers 0` to check the explanation instead of a popup.

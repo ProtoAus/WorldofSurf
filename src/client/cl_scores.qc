@@ -191,6 +191,7 @@ float rec_sb_graphpick;
 float rec_sb_momwant;            // explicit watch intent for a queued NanoPi demo
 void() LineGraph_Open;
 float rec_sb_wantrep;
+float rec_sb_wantpaint, rec_sb_paintpick;
 float rec_sb_wantleg;            // Patch 395: open it at this board leg (its run's file)
 string rec_sb_wantmark;          // Patch 789: the row's picture mark ("-" an online row without one)
 float rec_sb_olpick;             // `scores olpick <row>` + 1: the next draw's click
@@ -873,7 +874,7 @@ string(float idx) Scores_LegTier =
 float ar_query, ar_track, ar_leg, ar_state, ar_rows, ar_owners, ar_dates, ar_flags;
 float ar_fh, ar_seq, ar_bytes, ar_at, ar_refresh, ar_transfer, ar_total;
 string ar_map, ar_path, ar_profile;
-float ar_auto, ar_part_owned;
+float ar_auto, ar_part_owned, ar_paint;
 float ar2_clientmode, ar2_verifyfh;
 int ar2_total, ar2_written, ar2_verifysteps;
 string ar2_hash;
@@ -897,7 +898,7 @@ void() Archive_ClientCancel =
 		strunzone(ar_path);
 		ar_path = "";
 	}
-	ar_part_owned = 0;
+	ar_part_owned = ar_paint = 0;
 	if (ar_state >= 2) ar_state = 0;
 };
 
@@ -954,7 +955,7 @@ void() Archive_ClientNeed =
 	Archive_ClientList(track, leg, 0, FALSE);
 };
 
-void(float row) Archive_ClientGet =
+void(float row, float paint) Archive_ClientGetIn =
 {
 	local float fh;
 	local string path;
@@ -992,14 +993,17 @@ void(float row) Archive_ClientGet =
 	ar_fh = fopen(strcat(ar_path, ".part"), ar2_clientmode ? FS_FILE_WRITESTREAM : FILE_WRITE) + 1;
 	if (ar_fh <= 0) { Archive_ClientCancel(); return; }
 	ar_part_owned = 1;
+	ar_paint = paint;
 	ar_state = 2; ar_seq = ar_bytes = ar_total = 0; ar_at = cltime + 15;
 	localcmd(sprintf("cmd archive %s %d %d %d\n", ar2_clientmode ? "get2" : "get", ar_query, row, ar_transfer));
 	if (!ar_auto) print("scores: fetching your completed recording...\n");
 };
 
+void(float row) Archive_ClientGet = { Archive_ClientGetIn(row, FALSE); };
+
 void(float ev) Archive_ClientEvent =
 {
-	local float query, row, flags, status, seq, done, transfer, total, fh;
+	local float query, row, flags, status, seq, done, transfer, total, fh, paint;
 	local string leaf, owner, date, data, path, attachment;
 	query = readlong();
 	if (ev == AR_EV_KEEP)
@@ -1092,10 +1096,10 @@ void(float ev) Archive_ClientEvent =
 			History_Received(TRUE);
 			return;
 		}
-		path = strzone(ar_path);
+		path = strzone(ar_path); paint = ar_paint;
 		print(sprintf("scores: owner archive received %d bytes\n", ar_bytes));
 		Archive_ClientCancel(); ar_state = 0;
-		Scores_Close(); Watch_Open(path); strunzone(path);
+		Scores_Close(); Watch_OpenBoard(path, paint); strunzone(path);
 	}
 };
 
@@ -1140,18 +1144,20 @@ float() Archive_ClientRows =
 	return TRUE;
 };
 
-void(float row) Scores_LocalWatch =
+void(float row, float paint) Scores_LocalWatchIn =
 {
 	local string path;
 	path = bufstr_get(rec_sb_bpath, row);
 	if (!strcmp(substring(path, 0, 8), "archive:"))
-		Archive_ClientGet(stof(substring(path, 8, 8)));
+		Archive_ClientGetIn(stof(substring(path, 8, 8)), paint);
 	else
 	{
 		Scores_Close();
-		Watch_Open(path);
+		Watch_OpenBoard(path, paint);
 	}
 };
+
+void(float row) Scores_LocalWatch = { Scores_LocalWatchIn(row, FALSE); };
 
 /*
   The rows for one leg.
@@ -1491,9 +1497,10 @@ void(vector pos, float sz, vector col, float a) Scores_Tick =
 #define SBK_KIND  6
 #define SBK_TAG   7
 #define SBK_LINE  8
-float sb_colx[9];
-float sb_colr[9];               // right-aligned
-float sb_colon[9];              // drawn at this window width
+#define SBK_PAINT 9
+float sb_colx[10];
+float sb_colr[10];              // right-aligned
+float sb_colon[10];             // drawn at this window width
 float sb_avpad;                 // Patch 640: the owner column's picture slot; 0 on a board with none
 
 // One cell of a row, at its column's place and alignment.
@@ -2093,6 +2100,30 @@ void(vector lp, float idx) Scores_LineCell =
 		rec_sb_lnpick = idx + 1;
 };
 
+float(float row) Scores_HasPaint =
+{
+	if (Scores_IsOnline())
+		return Online_RowRep(row) >= 1 || strcmp(bufstr_get(ob_bget, row), "");
+	return rec_sb_rowtag[row] != RT_LOBBY && strcmp(bufstr_get(rec_sb_bpath, row), "");
+};
+
+void(vector lp, float row) Scores_PaintCell =
+{
+	local string id;
+	local vector p, sz;
+	local float hot;
+	if (!Scores_HasPaint(row)) return;
+	id = strcat("sb_paint", ftos(row));
+	p = [lp_x + sb_colx[SBK_PAINT], lp_y + 2];
+	sz = [rec_sb_cw * 8.6, rec_sb_rowh - 4];
+	sui_action_element(p, sz, id, sui_noop);
+	hot = sui_is_hovered(id);
+	sui_style_box(p, sz, 3, SUI_THEME_CHIP, hot ? SUI_THEME_TEXT : SUI_THEME_EDGE_HI, 1);
+	Scores_Text([p_x + rec_sb_cw * 0.45, lp_y + (rec_sb_rowh - rec_sb_szhead) * 0.5],
+	            rec_sb_szhead, "Add paint", hot ? SUI_THEME_TEXT : SBC_GOOD, 1);
+	if (sui_is_released(id)) rec_sb_paintpick = row + 1;
+};
+
 /*
 ===========================================================================
   The rows -- one drawer per source
@@ -2360,6 +2391,7 @@ float(vector rp, vector rs, float tick, float pad) Scores_DrawLocalRows =
 				            "old clock", SBC_DIM, on ? 0.7 : 0.25);
 		}
 		Scores_LineCell(lp, idx);           // Patch 433
+		Scores_PaintCell(lp, idx);
 	}
 	sui_list_view_end();
 
@@ -2826,6 +2858,7 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 			}
 		}
 		Scores_LineCell(lp, idx);           // Patch 433
+		Scores_PaintCell(lp, idx);
 		// P1590: a line in the new group's colour where the group changes, over both rows.
 		gp = (idx > 0) ? Groups_Of(li, ob_ms[idx - 1]) : -1;
 		if (g >= 0)
@@ -2903,13 +2936,14 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
   had moved on.  Closing the board cancels the intent; the bytes are still
   cached, so the next click on that row is instant.
 */
-void(float pick) Scores_OnlineHandOff =
+void(float pick, float paint) Scores_OnlineHandOff =
 {
 	local string path;
 	local float rep, st, code, leg;
 
 	if (pick >= 0)
 	{
+		rec_sb_wantpaint = paint;
 		// A new row replaces the watch intent, not a selected line's job.
 		if (rec_sb_momwant) Online_MomClear();
 		rec_sb_momwant = FALSE;
@@ -3014,13 +3048,14 @@ void(float pick) Scores_OnlineHandOff =
 	  neither -- but it clears rec_sb_wantleg, so the leg is taken first.
 	*/
 	leg = rec_sb_wantleg;
+	paint = rec_sb_wantpaint;
 	wt_nextmark = rec_sb_wantmark;  // Patch 789: handed over with the open, like the leg
 	rec_sb_wantrep = 0;
 	rec_sb_wantleg = 0;
 	rec_sb_wantmark = "";
 	Scores_Close();
 	rec_wt_wantleg = leg;           // Patch 431: cut to the stage as it opens
-	Watch_Open(path);
+	Watch_OpenBoard(path, paint);
 	Online_ReplayClear();
 };
 
@@ -3281,14 +3316,14 @@ void(vector p, vector sz, float pad, vector scr, float pick) Scores_Finish =
 	if (Scores_SearchPick())
 	{
 		sb_ownerpick = -1;
-		rec_sb_lnpick = rec_sb_lnall = rec_sb_graphpick = 0;
+		rec_sb_paintpick = rec_sb_lnpick = rec_sb_lnall = rec_sb_graphpick = 0;
 		return;
 	}
 	if (sb_ownerpick >= 0)
 	{
 		s = strzone(FS_GuidId(bufstr_get(ob_bplayer, sb_ownerpick)));
 		sb_ownerpick = -1;
-		rec_sb_lnpick = rec_sb_lnall = rec_sb_graphpick = sb_pfme = sb_onact = 0;
+		rec_sb_paintpick = rec_sb_lnpick = rec_sb_lnall = rec_sb_graphpick = sb_pfme = sb_onact = 0;
 		Profile_TakePick();
 		if (rec_sb_open)
 		{
@@ -3301,7 +3336,19 @@ void(vector p, vector sz, float pad, vector scr, float pick) Scores_Finish =
 		return;
 	}
 	if (Scores_SpecHandOff())
+	{
+		rec_sb_paintpick = 0;
 		return;
+	}
+	if (rec_sb_paintpick)
+	{
+		pick = rec_sb_paintpick - 1;
+		rec_sb_paintpick = 0;
+		if (!Scores_HasPaint(pick)) return;
+		if (Scores_IsOnline()) Scores_OnlineHandOff(pick, TRUE);
+		else Scores_LocalWatchIn(pick, TRUE);
+		return;
+	}
 
 	if (rec_sb_graphpick)
 	{
@@ -3337,7 +3384,7 @@ void(vector p, vector sz, float pad, vector scr, float pick) Scores_Finish =
 	*/
 	if (Scores_IsOnline())
 	{
-		Scores_OnlineHandOff(pick);
+		Scores_OnlineHandOff(pick, FALSE);
 		return;
 	}
 
@@ -3385,7 +3432,7 @@ float(float ow, float online) Scores_Cols =
 
 	cw = rec_sb_cw;
 	g  = cw * 1.5;
-	for (i = 0; i < 9; i = i + 1)
+	for (i = 0; i < 10; i = i + 1)
 		sb_colr[i] = FALSE;
 
 	x = cw * 0.8;
@@ -3404,8 +3451,9 @@ float(float ow, float online) Scores_Cols =
 	if (sb_colon[SBK_DATE]) { sb_colx[SBK_DATE] = x; x = x + cw * (online ? 5 : 10) + g; }
 	if (sb_colon[SBK_KIND]) { sb_colx[SBK_KIND] = x; x = x + cw * 8.5 + g; }
 	if (sb_colon[SBK_TAG])  { sb_colx[SBK_TAG] = x;  x = x + cw * 9.5 + g; }
-	if (sb_colon[SBK_LINE]) { sb_colx[SBK_LINE] = x + cw * 0.5; x = x + cw * 3; }
-	return x + cw * 0.5;
+	if (sb_colon[SBK_LINE]) { sb_colx[SBK_LINE] = x + cw * 0.5; x = x + cw * 4.8; }
+	sb_colx[SBK_PAINT] = x;
+	return x + cw * 9.3;
 };
 
 void(vector rp, float col, string label) Scores_HeadCell =
@@ -4159,7 +4207,7 @@ void() Scores_Close =
 	  paths where the board is already shut and the intent must still go.
 	*/
 	Scores_NativeClose();
-	rec_sb_wantrep = 0;
+	rec_sb_wantrep = rec_sb_wantpaint = rec_sb_paintpick = 0;
 	if (rec_sb_momwant) Online_MomClear();
 	rec_sb_momwant = FALSE;
 	rec_sb_wantleg = 0;
@@ -4200,6 +4248,7 @@ void() Scores_Close =
 
 void() Scores_Open =
 {
+	if (runpaint_on) Watch_Stop();
 	if (rec_sb_open)
 		return;
 	Scores_NativeReset(!sc_held);
@@ -4422,6 +4471,7 @@ float(string cmd) Scores_ConsoleCommand =
 {
 	if (argv(0) == "+showscores")
 	{
+		if (runpaint_on) Watch_Stop();
 		if (!sc_held && !rec_sb_open) Scores_NativeReset(TRUE);
 		sc_held = TRUE;
 		// P1226: rows on hand for more than 15 s are asked again as the board comes up.
@@ -4458,6 +4508,14 @@ float(string cmd) Scores_ConsoleCommand =
 			Scores_Close();
 		else if (argv(1) == "open")
 			Scores_Open();
+		else if (argv(1) == "paint")
+		{
+			local float row;
+			row = floor(stof(argv(2)));
+			if (!rec_sb_open || argv(2) == "" || row < 0 || row >= (Scores_IsOnline() ? ob_n : rec_sb_rown))
+				print("scores paint <row>: open the board, then give a 0-based row\n");
+			else rec_sb_paintpick = row + 1;
+		}
 		else if (argv(1) == "pick")
 		{
 			// Patch 385: a room-list row click, minus the hit test -- the next

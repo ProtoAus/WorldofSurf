@@ -716,8 +716,12 @@ void() Watch_ChromeTextClear =
 	wt_chrome_title = wt_chrome_duration = wt_chrome_paused = "";
 };
 
+float runpaint_on;
+void() RunPaint_Begin;
+
 void() Watch_Free =
 {
+	runpaint_on = FALSE;
 	Watch_ChromeTextClear();
 	if (rec_wt_rec >= 1)
 		buf_del(rec_wt_rec);
@@ -5696,7 +5700,7 @@ void() Rewind_HandOver;
 void() Rewind_Abandon;
 void() WarpOp_DropRelease;      // cl_warpop.qc, P1544
 
-float(string path, string ksfmap, float ksfbonus, string ksfstyle) Watch_OpenIn =
+float(string path, string ksfmap, float ksfbonus, string ksfstyle, float paint) Watch_OpenMode =
 {
 	local float buf, leg;
 	local string vp, mark;
@@ -5768,7 +5772,9 @@ float(string path, string ksfmap, float ksfbonus, string ksfstyle) Watch_OpenIn 
 
 	vp = strzone(strcat(substring(path, 0, strlen(path) - 4), ".view"));
 	buf = 0;
-	if (rec_wt_noview || ksfmap != "")
+	if (paint)
+		buf = 0;                  // the cinematic never reads the rider's view angles
+	else if (rec_wt_noview || ksfmap != "")
 		print("replay: noview -- the sidecar is not loaded\n");
 	else
 		buf = buf_create_ex("string", 0);
@@ -5886,6 +5892,32 @@ float(string path, string ksfmap, float ksfbonus, string ksfstyle) Watch_OpenIn 
 	rec_wt_rcur   = -1;
 	rec_wt_lastreal = cltime;
 	rec_wt_clkerr   = 0;
+	if (paint)
+	{
+		if (rec_wt_playmap == "" || strcmp(rec_wt_playmap, serverkey("map")))
+		{
+			print("add paint: load the demo's map (or a linked port) first\n");
+			Watch_Stop();
+			Watch_Free();
+			return FALSE;
+		}
+		if (leg > 0 && rec_wt_winseg < 0)
+		{
+			print("add paint: no samples for this stage\n");
+			Watch_Stop();
+			Watch_Free();
+			return FALSE;
+		}
+		Spec_HandOver();
+		rec_wt_open = TRUE;
+		rec_wt_slseq = SaveEvent_Seq();
+		Rewind_HandOver();
+		localcmd("cmd rec_watch 1\n");
+		PVS_Forget();
+		UI_CursorRelease(UIC_WATCH);
+		RunPaint_Begin();
+		return TRUE;
+	}
 	// A validated recording takes over. Return your column before the build
 	// pass borrows its save slot; rec_watch below transfers the server pin.
 	Spec_HandOver();
@@ -5954,6 +5986,16 @@ float(string path, string ksfmap, float ksfbonus, string ksfstyle) Watch_OpenIn 
 		print("        ^5hud_watch_info 1^7 for the run's frame rate, tick rate, "
 		      "sample rate and file details\n");
 	return TRUE;
+};
+
+float(string path, string ksfmap, float ksfbonus, string ksfstyle) Watch_OpenIn =
+{
+	return Watch_OpenMode(path, ksfmap, ksfbonus, ksfstyle, FALSE);
+};
+
+void(string path, float paint) Watch_OpenBoard =
+{
+	Watch_OpenMode(path, "", 0, "", paint);
 };
 
 // Keep the established one-argument call contract (including compiler lowering).
@@ -7002,6 +7044,9 @@ void(float navfocus) Watch_Frame =
 		Watch_Stop();
 		return;
 	}
+
+	if (runpaint_on)
+		return;                    // the cinematic has its own contact clock, not a scrubber
 
 	// Patch 778: the line filter's switch rebuilds what was built, as a cut does.
 	if (rec_wt_ftn > 0)

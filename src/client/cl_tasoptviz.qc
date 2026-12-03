@@ -350,7 +350,7 @@ entity tov_body;
 float() TASOptViz_CamOn =
 {
 	if (!autocvar_tas_viz_cam) return FALSE;
-	if (jg_fly || rec_gh_on || rec_wt_on || rw_on || Spec_Active() || !LT_StatsAreMine()) return FALSE;
+	if (jg_fly || rec_gh_on || rec_wt_on || runpaint_on || rw_on || Spec_Active() || !LT_StatsAreMine()) return FALSE;
 	if (autocvar_tas_viz_cam == 2) return (taso_state == 1 && !taso_armed) || (taso_state == 2 && cltime - taso_endt < 4);
 	if (!tov_tgton || cltime - tov_tgtt > 120) return FALSE;
 	if (cltime - tov_lastev > 3) return FALSE;      // stopped, TAS off: no lines for 3 s, the view is the player's (review)
@@ -394,12 +394,10 @@ void() TASOptViz_Cam =
 	tov_cok = 0;
 	d = vlen(tov_tgt - tov_start);
 	y = vectoyaw(tov_tgt - tov_start) + 12 * sin(cltime * 0.35);          // the slow sway
-	makevectors([0, y, 0]);
-	h = v_forward;
 	f = (tov_bestn >= 2) ? tov_best[floor(tov_bestn * 0.5)] + TOV_LIFT : tov_start + TOV_LIFT;
 	r = bound(400, 0.3 * d, 1800);          // 0.45 d out to 3000 u: the body a speck (rig tjg9)
 	o = tov_start + TOV_LIFT;
-	cam = o - h * r * 0.7071 + '0 0 1' * r * 0.7071;
+	cam = Overview_ApproachEye(o, y, r * 0.7071, r * 0.7071);
 	for (r = 0; r < 20 && (pointcontents(cam) == CONTENT_SOLID || pointcontents(cam) == CONTENT_SKY); r = r + 1)
 		cam = cam + (f - cam) * 0.15;
 	if (tov_body)
