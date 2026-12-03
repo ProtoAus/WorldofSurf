@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2114: reserve QW snapshot framing ahead of optional stats (server only; no client, protocol or qcbuild change).
 # P2108: F3 reports can record 30 seconds of live network, prediction and FPS timing (client + CSQC; no protocol or qcbuild change).
 # P2107: use the Zoner badge as the zone publishing grant (backend only; no engine pin or qcbuild change).
 # P2104: searchable web admin Accounts and clear badge vs. zone publishing permission (web only; no engine pin or qcbuild change).
@@ -969,7 +970,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   d30f626bc783b42a59a81f320ea783e42cee1e60
+commit   b0552bcbb45fde7a293f0149c7d715962492a850
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -981,8 +982,8 @@ commit   d30f626bc783b42a59a81f320ea783e42cee1e60
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2113
-patch    2113
+tag      patch-2114
+patch    2114
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
 # P1939: lobbies lift a released client's exact default rate 30000 to lobby_ratelift (200000) for the connection only (forceinfokey, never the config); cmd rate names rate vs merged chokes; the phase stat sends the shortest decimal that reads back as the same float; NET_GetRates divides. Lobby half deployable as qwprogs + lobby.cfg; the counters need the lobby engine swap. tools/p1939-netrate.md.

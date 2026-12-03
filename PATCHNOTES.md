@@ -21,6 +21,9 @@
 
 ## next
 
+### P2114 Keep player updates in busy server snapshots
+- QuakeWorld servers leave room for player state before sending optional stats. This prevents near-full snapshots from carrying only the previous player position. No client update is required once a server runs the fix.
+
 ### P2113 Portal guns and clearer sharing
 - Type `!portalgun` or `!portalgun2` in chat to equip either gun and enter Practice. This works on solo local Source maps and lobbies with portal Practice enabled, without changing cheats or network settings.
 - Place both portals, then choose Share > Share portals (Practice). The guest gets an offer card; you both get feedback when it is answered or ends. The game tells you what blocked a portal, paint, layout, or save share instead of closing the card silently.
