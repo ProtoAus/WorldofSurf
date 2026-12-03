@@ -21,6 +21,10 @@
 
 ## next
 
+### P2112 Live speed cap and lobby readback
+- On GoldSrc and stock HL2 movement, the host can change `sv_maxvelocity` live with `sv_cheats 1`, even on maps without zones. Turning cheats off restores the normal cap.
+- The console shows the server's `sv_maxvelocity` when you join. Type `sv_maxvelocity` to check it again at any time.
+
 ### P2111 Import local GoldSrc maps on Linux
 - Open Maps > Library > GoldSrc and choose Import local maps to scan extracted map folders and ZIP or RAR archives. Imports appear in the finder and work offline.
 - Imports leave your originals alone, skip duplicate maps, and stay separate from same-named Source maps. Installed Steam assets load as needed; the finder warns about missing assets.
