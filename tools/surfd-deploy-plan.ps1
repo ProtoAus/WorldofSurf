@@ -51,6 +51,10 @@ function Get-SurfdDeployPlan {
     # generation. Close both groups: selecting accounts can add app, and a KSF
     # selection can add app too. Always inspect COMMIT paths, not tree files.
     $socialEntries = @('surfd/surfd.py', 'surfd/accounts.py', 'surfd/social.py')
+    if ($all -contains 'surfd/story_editor.py') {
+        # The menu signs edits against the app's parser and checks inventory badges.
+        $socialEntries += @('surfd/story_editor.py', 'surfd/inventory.py')
+    }
     # Pool policy, file-zone index, admin writer/template and completion readers
     # are one generation; an app-only swap must not leave an older signature.
     $mapEntries = @('surfd/surfd.py', 'surfd/admin.py', 'surfd/mapmanifest.py',

@@ -30,6 +30,15 @@
 #define STY_FAIL        3
 
 float sty_ready, sty_tab, sty_plist, sty_n, sty_idxcount;
+float sty_canedit;
+float(float req, float code, string body) Ste_Reply;
+float(vector size, float L) Ste_Draw;
+float() Ste_Back;
+float ste_open;
+string sty_query[STY_LISTS];
+float sty_querycursor[STY_LISTS];
+float sty_filterbuf, sty_filterlist, sty_filtercount;
+string sty_filterquery;
 float sty_rules[STY_LISTS];
 float sty_lvmap[STY_LISTS], sty_lvinfo[STY_LISTS], sty_lvtxt[STY_LISTS], sty_lvidx[STY_LISTS];
 float sty_chtitle[STY_LISTS], sty_chbar[STY_LISTS], sty_rows[STY_LISTS], sty_prog[STY_LISTS];
@@ -261,7 +270,7 @@ void(string who) Sty_View =
 void(string body) Sty_ParseList =
 {
 	local int root, lists, o, chs, lvs, lv, hold, ch, c;
-	local float L, n, j, k, m, track, chap, timed, kinds, tb, kb, ks, kg;
+	local float L, n, j, k, m, track, chap, timed, kinds, tb, kb, ks, kg, kp;
 	local string info, rev, mk;
 	local int win;
 	local float dated;
@@ -277,6 +286,7 @@ void(string body) Sty_ParseList =
 	rev = json_get_string(json_find_object_child(root, "rev"));
 	if (strcmp(rev, sty_revision)) Sty_ClearPreview();
 	Sty_Set(rev, sty_revision);
+	sty_filterlist = -1;
 	for (L = 0; L < n; L = L + 1)
 	{
 		o = json_get_child_at_index(lists, L);
@@ -315,32 +325,36 @@ void(string body) Sty_ParseList =
 				bufstr_set(sty_rows[L], sty_nrow[L], strcat("c ", ftos(chap)));
 				sty_nrow[L] = sty_nrow[L] + 1;
 			}
-			bufstr_set(sty_rows[L], sty_nrow[L], strcat("l ", ftos(k)));
-			sty_nrow[L] = sty_nrow[L] + 1;
+			if (!json_get_float(json_find_object_child(lv, "unlisted")))
+			{
+				bufstr_set(sty_rows[L], sty_nrow[L], strcat("l ", ftos(k)));
+				sty_nrow[L] = sty_nrow[L] + 1;
+			}
 			bufstr_set(sty_lvmap[L], k, substring(json_get_string(json_find_object_child(lv, "map")), 0, 64));
 			// Per medal slot: -1 unset, 0 decided by board rows, 1 coming soon.
 			kinds = 0;
 			info = "";
-			for (m = 0; m < 3; m = m + 1)
-				bufstr_set(sty_lvtxt[L], k * 3 + m, "");
+			for (m = 0; m < 4; m = m + 1)
+				bufstr_set(sty_lvtxt[L], k * 4 + m, "");
 			ch = json_find_object_child(lv, "ch");
 			tb = json_get_length(ch);
-			kb = ks = kg = -1;
-			for (m = 0; m < tb && m < 3; m = m + 1)
+			kb = ks = kg = kp = -1;
+			for (m = 0; m < tb && m < 4; m = m + 1)
 			{
 				c = json_get_child_at_index(ch, m);
 				mk = json_get_string(json_find_object_child(c, "m"));
-				j = (mk == "b") ? 0 : (mk == "s") ? 1 : (mk == "g") ? 2 : -1;
+				j = (mk == "b") ? 0 : (mk == "s") ? 1 : (mk == "g") ? 2 : (mk == "p") ? 3 : -1;
 				if (j < 0) continue;
-				bufstr_set(sty_lvtxt[L], k * 3 + j, substring(json_get_string(json_find_object_child(c, "t")), 0, 80));
-				bufstr_set(sty_rules[L], k * 3 + j, sprintf("%s %g %g",
+				bufstr_set(sty_lvtxt[L], k * 4 + j, substring(json_get_string(json_find_object_child(c, "t")), 0, 80));
+				bufstr_set(sty_rules[L], k * 4 + j, sprintf("%s %g %g",
 				           json_get_string(json_find_object_child(c, "k")),
 				           json_get_float(json_find_object_child(c, "v")),
 				           json_get_float(json_find_object_child(c, "w"))));
 				kinds = (json_get_float(json_find_object_child(c, "live")) == 1) ? 0 : 1;
 				if (j == 0) kb = kinds;
 				else if (j == 1) ks = kinds;
-				else kg = kinds;
+				else if (j == 2) kg = kinds;
+				else kp = kinds;
 			}
 			info = sprintf("%g %g %g %g %g %g ", track, json_get_float(json_find_object_child(lv, "chap")), timed,
 			               json_get_float(json_get_child_at_index(hold, 0)),
@@ -350,10 +364,11 @@ void(string body) Sty_ParseList =
 			win = json_find_object_child(lv, "in");
 			dated = json_get_length(win);
 			bufstr_set(sty_lvinfo[L], k, strcat(info, sprintf("%g %g %g ", kb, ks, kg),
-			           sprintf("%g %d %d %g", dated == 2,
+			           sprintf("%g %d %d %g %g %g", dated == 2,
 			                   json_get_float(json_get_child_at_index(win, 0)),
 			                   json_get_float(json_get_child_at_index(win, 1)),
-			                   !strcmp(json_get_string(json_find_object_child(lv, "mode")), "maxfog"))));
+			                   !strcmp(json_get_string(json_find_object_child(lv, "mode")), "maxfog"),
+				           kp, json_get_float(json_get_child_at_index(hold, 3)))));
 		}
 		// Chapters after the last level still get their header row.
 		while (chap < sty_nch[L] - 1)
@@ -362,7 +377,12 @@ void(string body) Sty_ParseList =
 			bufstr_set(sty_rows[L], sty_nrow[L], strcat("c ", ftos(chap)));
 			sty_nrow[L] = sty_nrow[L] + 1;
 		}
-		if (sty_sel[L] >= sty_nlv[L]) sty_sel[L] = 0;
+		if (sty_sel[L] >= sty_nlv[L] || json_get_float(json_find_object_child(json_get_child_at_index(lvs, sty_sel[L]), "unlisted")))
+		{
+			for (j = 0; j < sty_nlv[L]; j++)
+				if (!json_get_float(json_find_object_child(json_get_child_at_index(lvs, j), "unlisted"))) break;
+			sty_sel[L] = j;
+		}
 	}
 	sty_n = n;
 	sty_lrecv = time;
@@ -464,7 +484,7 @@ void(string body) Sty_ParsePlayers =
 			json_get_float(json_find_object_child(o, "t")), json_get_float(json_find_object_child(o, "open")),
 			json_get_float(json_find_object_child(o, "g")), json_get_float(json_find_object_child(o, "s")),
 			json_get_float(json_find_object_child(o, "b")), av),
-			"\"", uri_escape(substring(json_get_string(json_find_object_child(o, "name")), 0, 64)), "\""));
+			ftos(json_get_float(json_find_object_child(o, "p"))), " \"", uri_escape(substring(json_get_string(json_find_object_child(o, "name")), 0, 64)), "\""));
 	}
 	sty_npl = n;
 	sty_plfor = sty_kfor;
@@ -512,6 +532,7 @@ void(string body) Sty_MeReply =
 		return;
 	}
 	who = json_get_string(json_find_object_child(root, "who"));
+	sty_canedit = json_get_float(json_find_object_child(root, "story_edit")) == 1;
 	json_free(root);
 	sty_mphase = 0;
 	sty_mnext = time + 600;
@@ -550,6 +571,7 @@ void(string body) Sty_MeReply =
 float(float reqid, float code, string body) Sty_Reply =
 {
 	if (!reqid) return FALSE;
+	if (Ste_Reply(reqid, code, body)) return TRUE;
 	if (reqid == sty_mreq && sty_mphase)
 	{
 		if (code) { Sty_Log(sprintf("^5story:^7 who-am-I returned %g\n", code)); sty_mphase = 0; }
@@ -677,8 +699,8 @@ void() Sty_Preview =
 		medal = held;
 		if (sty_preview[L]) medal = max(medal, stof(bufstr_get(sty_preview[L], i)));
 		prior = medal;
-		for (m = 0; m < 3; m = m + 1)
-			if (Sty_LocalTask(bufstr_get(sty_rules[L], i * 3 + m), leg, ms, fails, mask, top, prevms)) medal = max(medal, m + 1);
+		for (m = 0; m < 4; m = m + 1)
+			if (Sty_LocalTask(bufstr_get(sty_rules[L], i * 4 + m), leg, ms, fails, mask, top, prevms)) medal = max(medal, m + 1);
 		if (medal <= prior) continue;
 		changed = TRUE;
 		if (!sty_preview[L]) sty_preview[L] = buf_create();
@@ -820,6 +842,7 @@ void() Sty_Open =
 
 void() Sty_Esc =
 {
+	if (Ste_Back()) return;
 	if (ui_join_busy())
 	{
 		ui_status_cancel();
@@ -1004,6 +1027,7 @@ void(vector pos, vector size, float row) Sty_Thumb =
 
 vector(float m) Sty_MedalCol =
 {
+	if (m == 3) return '0.63 0.90 1';
 	if (m == 2) return STY_GOLD;
 	if (m == 1) return STY_SILVER;
 	return STY_BRONZE;
@@ -1026,18 +1050,11 @@ void(vector pos, float m, float state, float a) Sty_Pip =
 	sui_roundbox(pos + '2 2 0', '10 10 0', 5, SUI_THEME_WELL, a);
 };
 
-float(vector v, float m) Sty_K =
+// The level's medal slots: -1 unset, 0 active, 1 reserved.
+float(float L, float i, float m) Sty_K =
 {
-	if (m == 0) return v_x;
-	if (m == 1) return v_y;
-	return v_z;
-};
-
-// The level's medal slots, -1 unset, as read from its info line.
-vector(float L, float i) Sty_Kinds =
-{
-	if (tokenize(bufstr_get(sty_lvinfo[L], i)) < 9) return '-1 -1 -1';
-	return [stof(argv(6)), stof(argv(7)), stof(argv(8))];
+	if (tokenize(bufstr_get(sty_lvinfo[L], i)) < 15) return -1;
+	return stof(argv(m == 3 ? 13 : 6 + m));
 };
 
 string(float s) Sty_Span =
@@ -1061,16 +1078,17 @@ string(float L, float i) Sty_When =
 
 void(vector pos, float w) Sty_Hero =
 {
-	local float L, t, nx, bar, frac, g, s, b, i, p, x;
+	local float L, t, nx, bar, frac, g, s, b, i, p, x, pt;
 	local string line, togo;
 
 	L = min(sty_tab, STY_LISTS - 1);
 	t = Sty_Total(L);
-	g = s = b = 0;
+	pt = g = s = b = 0;
 	for (i = 0; i < sty_nlv[L]; i = i + 1)
 	{
 		p = Sty_Medal(L, i);
-		if (p == 3) g = g + 1;
+		if (p == 4) pt = pt + 1;
+		else if (p == 3) g = g + 1;
 		else if (p == 2) s = s + 1;
 		else if (p == 1) b = b + 1;
 	}
@@ -1110,16 +1128,17 @@ void(vector pos, float w) Sty_Hero =
 	sui_text([pos_x + x + 120, pos_y + 49], SZ_LABEL, sprintf("%g silver", s), COL_DIM, 1, 0);
 	Sty_Pip([pos_x + x + 210, pos_y + 50], 0, 1, 1);
 	sui_text([pos_x + x + 230, pos_y + 49], SZ_LABEL, sprintf("%g bronze", b), COL_DIM, 1, 0);
-	if (sty_nch[L])
-		sui_text([pos_x + x + 330, pos_y + 49], SZ_LABEL,
-		         sprintf("chapter %g of %g", min(Sty_OpenChapter(L), sty_nch[L]), sty_nch[L]), COL_DIM, 1, 0);
+	if (pt && w - x > 405)
+	{
+		Sty_Pip([pos_x + x + 330, pos_y + 50], 3, 1, 1);
+		sui_text([pos_x + x + 350, pos_y + 49], SZ_LABEL, sprintf("%g platinum", pt), COL_DIM, 1, 0);
+	}
 };
 
 void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 {
 	local float bar, got, off, i, locked, m, p;
 	local string title, meta;
-	local vector k;
 
 	bar = stof(bufstr_get(sty_chbar[L], j));
 	locked = (j >= Sty_OpenChapter(L));
@@ -1129,10 +1148,9 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 		if (tokenize(bufstr_get(sty_lvinfo[L], i)) < 9) continue;
 		if (stof(argv(1)) != j) continue;
 		if (stof(argv(2)) != 1) continue;       // untimed: nothing to offer yet
-		k = [stof(argv(6)), stof(argv(7)), stof(argv(8))];
 		p = 0;
-		for (m = 0; m < 3; m = m + 1)
-			if (Sty_K(k, m) == 0) p = m + 1;
+		for (m = 0; m < 4; m = m + 1)
+			if (Sty_K(L, i, m) == 0) p = m + 1;
 		off = off + p;
 		got = got + Sty_Medal(L, i);
 	}
@@ -1156,7 +1174,7 @@ void(vector rp, vector rs, float L, float i, float on, float hot) Sty_LevelRow =
 {
 	local float track, chap, timed, locked, row, a, med, ms, m, nx, tw, mw;
 	local string map, sub, tm, when, nm;
-	local vector kinds;
+
 
 	map = bufstr_get(sty_lvmap[L], i);
 	when = Sty_When(L, i);
@@ -1164,7 +1182,6 @@ void(vector rp, vector rs, float L, float i, float on, float hot) Sty_LevelRow =
 	track = stof(argv(0));
 	chap = stof(argv(1));
 	timed = stof(argv(2));
-	kinds = Sty_Kinds(L, i);
 	locked = (chap >= Sty_OpenChapter(L));
 	a = locked ? 0.35 : 1;
 	med = Sty_Medal(L, i);
@@ -1206,18 +1223,18 @@ void(vector rp, vector rs, float L, float i, float on, float hot) Sty_LevelRow =
 	else
 	{
 		// The first medal above the one held that the file sets.
-		for (m = med; m < 3; m = m + 1)
-			if (Sty_K(kinds, m) >= 0) break;
-		if (m >= 3)
+		for (m = med; m < 4; m = m + 1)
+			if (Sty_K(L, i, m) >= 0) break;
+		if (m >= 4)
 			tm = "all medals";
 		else
-			tm = strcat("next: ", bufstr_get(sty_lvtxt[L], i * 3 + m),
-			            Sty_K(kinds, m) > 0 ? " (coming soon)" : "");
+			tm = strcat("next: ", bufstr_get(sty_lvtxt[L], i * 4 + m),
+			            Sty_K(L, i, m) > 0 ? " (coming soon)" : "");
 		sub = strcat(sub, sub == "" ? "" : "  ", tm);
 	}
 	sui_text([nx + 92, rp_y + 29], SZ_LABEL, ui_fit_text(sub, tw, SZ_LABEL), COL_DIM, a, 0);
-	for (m = 0; m < 3; m = m + 1)
-		Sty_Pip([rp_x + rs_x - 190 + m * 20, rp_y + 19], m, Sty_K(kinds, m) < 0 ? -1 : (med >= m + 1) ? 1 : 0, a);
+	for (m = 0; m < 4; m = m + 1)
+		Sty_Pip([rp_x + rs_x - 210 + m * 20, rp_y + 19], m, Sty_K(L, i, m) < 0 ? -1 : (med >= m + 1) ? 1 : 0, a);
 	Font_Set(ui_font_mono);
 	tm = ms > 0 ? Time_MsString((int)ms) : "--";
 	sui_text([rp_x + rs_x - 12 - stringwidth(tm, TRUE, SZ_ROW), rp_y + 18], SZ_ROW, tm,
@@ -1261,11 +1278,47 @@ void(float L, float i) Sty_Play =
 	ui_plain_only = FALSE;
 };
 
+float(float L, float i, string query) Sty_Match =
+{
+	if (strlen(query) == 0) return TRUE;
+	if (i < 0 || i >= sty_nlv[L]) return FALSE;
+	return strstrofs(strtolower(bufstr_get(sty_lvmap[L], i)), query) >= 0;
+};
+
+float(float L) Sty_Filter =
+{
+	local float i, k, header, used, count;
+	local string row, query;
+	query = strtolower(sty_query[L]);
+	header = count = used = 0;
+	if (strlen(query) == 0) return sty_nrow[L];
+	if (sty_filterlist == L && query == sty_filterquery) return sty_filtercount;
+	if (!sty_filterbuf) sty_filterbuf = buf_create();
+	for (i = 0; i < sty_nrow[L]; i = i + 1)
+	{
+		row = bufstr_get(sty_rows[L], i);
+		tokenize(row);
+		k = stof(argv(1));
+		if (argv(0) == "c") { header = i; used = FALSE; continue; }
+		if (!Sty_Match(L, k, query)) continue;
+		if (!used)
+		{
+			bufstr_set(sty_filterbuf, count++, bufstr_get(sty_rows[L], header));
+			used = TRUE;
+		}
+		bufstr_set(sty_filterbuf, count++, row);
+	}
+	sty_filterlist = L;
+	Sty_Set(query, sty_filterquery);
+	sty_filtercount = count;
+	return count;
+};
+
 void(vector pos, vector size, float L) Sty_Side =
 {
-	local float i, track, chap, timed, locked, med, ms, m, y, hb, hs, hg, hv, k, row, th;
+	local float i, track, chap, timed, locked, med, ms, m, y, hb, hs, hg, hp, hv, k, row, th;
 	local string map, st, txt, au, facts, src;
-	local vector kinds, col;
+	local vector col;
 
 	sui_style_box(pos, size, 9, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
 	i = sty_sel[L];
@@ -1281,8 +1334,7 @@ void(vector pos, vector size, float L) Sty_Side =
 	}
 	tokenize(bufstr_get(sty_lvinfo[L], i));
 	track = stof(argv(0)); chap = stof(argv(1)); timed = stof(argv(2));
-	hb = stof(argv(3)); hs = stof(argv(4)); hg = stof(argv(5));
-	kinds = Sty_Kinds(L, i);
+	hb = stof(argv(3)); hs = stof(argv(4)); hg = stof(argv(5)); hp = stof(argv(14));
 	locked = (chap >= Sty_OpenChapter(L));
 	med = Sty_Medal(L, i);
 	ms = Sty_Ms(L, i);
@@ -1293,7 +1345,7 @@ void(vector pos, vector size, float L) Sty_Side =
 	facts = Sty_Facts(row, TRUE);
 	src = Sty_Sources(row);
 	k = ((au != "") ? 1 : 0) + ((facts != "") ? 1 : 0) + ((src != "") ? 1 : 0);   // a QC string != is not 0/1
-	th = min(floor((size_x - 24) * 9 / 16), size_y - 24 - 280 - 20 * k);
+	th = min(floor((size_x - 24) * 9 / 16), size_y - 24 - 306 - 20 * k);
 	if (th >= 48)
 	{
 		Sty_Thumb([pos_x + 12, y], [size_x - 24, th], row);
@@ -1315,12 +1367,12 @@ void(vector pos, vector size, float L) Sty_Side =
 		sui_text([pos_x + 12, y], SZ_LABEL, txt, COL_DIM, 1, 0);
 		y = y + 24;
 	}
-	for (m = 0; m < 3; m = m + 1)
+	for (m = 0; m < 4; m = m + 1)
 	{
-		txt = bufstr_get(sty_lvtxt[L], i * 3 + m);
-		hv = (m == 0) ? hb : (m == 1) ? hs : hg;
+		txt = bufstr_get(sty_lvtxt[L], i * 4 + m);
+		hv = (m == 0) ? hb : (m == 1) ? hs : (m == 2) ? hg : hp;
 		col = COL_DIM;
-		k = Sty_K(kinds, m);
+		k = Sty_K(L, i, m);
 		if (k < 0) { txt = "Not set yet"; st = ""; }
 		else if (med >= m + 1) { st = "Done"; col = SUI_THEME_GOOD; }
 		else if (k > 0) { st = "Coming soon"; col = SUI_THEME_ACCENT2; }
@@ -1352,7 +1404,7 @@ void(vector pos, vector size, float L) Sty_Side =
 
 void(vector pos, vector size) Sty_Players =
 {
-	local float idx, n, t, open, g, s, b, x;
+	local float idx, n, t, open, g, s, b, pt, x;
 	local string who, av, nm, rid, col;
 	local vector rp, rs;
 
@@ -1371,10 +1423,10 @@ void(vector pos, vector size) Sty_Players =
 	for (idx = sui_list_item(rp); idx > -1; idx = sui_list_item(rp))
 	{
 		n = tokenize(bufstr_get(sty_pl, idx));
-		if (n < 8) continue;
+		if (n < 9) continue;
 		who = argv(0); t = stof(argv(1)); open = stof(argv(2));
 		g = stof(argv(3)); s = stof(argv(4)); b = stof(argv(5)); av = argv(6);
-		nm = uri_unescape(argv(7));
+		pt = stof(argv(7)); nm = uri_unescape(argv(8));
 		rs = [size_x - 16, STY_PROW_H];
 		rid = strcat("sty_p", ftos(idx));
 		sui_action_element(rp, rs, rid, sui_noop);
@@ -1404,6 +1456,8 @@ void(vector pos, vector size) Sty_Players =
 		sui_text([rp_x + rs_x - 400, rp_y + 10], SZ_HEAD, ftos(t), STY_GOLD, 1, 0);
 		Font_Set(ui_font_ui);
 		sui_text([rp_x + rs_x - 330, rp_y + 15], SZ_LABEL, sprintf("chapter %g", open), COL_DIM, 1, 0);
+		Sty_Pip([rp_x + rs_x - 264, rp_y + 15], 3, 1, 1);
+		sui_text([rp_x + rs_x - 244, rp_y + 14], SZ_LABEL, ftos(pt), COL_TEXT, 1, 0);
 		Sty_Pip([rp_x + rs_x - 210, rp_y + 15], 2, 1, 1);
 		sui_text([rp_x + rs_x - 190, rp_y + 14], SZ_LABEL, ftos(g), COL_TEXT, 1, 0);
 		Sty_Pip([rp_x + rs_x - 150, rp_y + 15], 1, 1, 1);
@@ -1433,6 +1487,11 @@ void(vector screensize) screen_story =
 	sui_text([pos_x + 16, pos_y + 12], SZ_HEAD, "story", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
 
+	if (ste_open && Ste_Draw(size, sty_tab))
+	{
+		sui_pop_frame();
+		return;
+	}
 	// Tabs: the lists the board sent, then Players.
 	x = 16;
 	for (k = 0; k < STY_TABS; k = k + 1)
@@ -1466,6 +1525,7 @@ void(vector screensize) screen_story =
 		sui_text([16, 74], SZ_LABEL, ui_fit_text(sty_note, size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
 	else if (sty_me == "" && sty_mphase == 0)
 		sui_text([16, 74], SZ_LABEL, ui_fit_text("Finish a run on a lobby and your medals start here.", size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
+	if (sty_tab < sty_n) Ste_Draw(size, sty_tab);
 
 	y = 92;
 	by = size_y - 46;
@@ -1477,29 +1537,51 @@ void(vector screensize) screen_story =
 	{
 		L = sty_tab;
 		Sty_Hero([16, y], size_x - 32);
-		y = y + 88;
+		y = y + 72;
+		msg = strcat(sty_query[L], "");
+		ui_field(sprintf("sty_find%g", L), [16, y], [min(360, size_x - 120), 28],
+		         sty_query[L], sty_querycursor[L], "Search maps by name...");
+		if (strlen(sty_query[L]))
+		if (ui_button("sty_clear_find", [min(384, size_x - 96), y], [64, 28], "Clear"))
+		{
+			Sty_Set("", sty_query[L]);
+			sty_querycursor[L] = 0;
+		}
+		if (strcmp(msg, sty_query[L]))
+		{
+			if (L == 0) sty_scr0 = '0 0 0';
+			else if (L == 1) sty_scr1 = '0 0 0';
+			else sty_scr3 = '0 0 0';
+		}
+		y = y + 36;
+		n = Sty_Filter(L);
 		side = (size_x >= 900) ? STY_SIDE_W : 0;
 		ls = [size_x - 32 - (side ? side + 12 : 0), by - y - 12];
 		sui_style_box([16, y], ls, 9, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-		if (sty_nrow[L] == 0)
-			sui_text([28, y + 12], SZ_ROW, sty_lnote != "" ? sty_lnote :
-			         (sty_lst == STY_ASK ? "Loading the ladder..." : "No ladder yet."), COL_DIM, 1, 0);
+		if (n == 0)
+		{
+			msg = sty_lst == STY_ASK ? "Loading the ladder..." : "No ladder yet.";
+			if (sty_lnote != "") msg = sty_lnote;
+			if (sty_query[L] != "" && sty_nrow[L] > 0) msg = "No matching maps.";
+			sui_text([28, y + 12], SZ_ROW, msg, COL_DIM, 1, 0);
+		}
 		else
 		{
 			if (L == 0)
 				sui_list_view_begin("sty_list0", [17, y + 1], ls - '2 2 0', [ls_x - 16, STY_ROW_H],
-				                    sty_nrow[L], sty_scr0, [0, 10]);
+				                    n, sty_scr0, [0, 10]);
 			else if (L == 1)
 				sui_list_view_begin("sty_list1", [17, y + 1], ls - '2 2 0', [ls_x - 16, STY_ROW_H],
-				                    sty_nrow[L], sty_scr1, [0, 10]);
+				                    n, sty_scr1, [0, 10]);
 			else
 				sui_list_view_begin("sty_list2", [17, y + 1], ls - '2 2 0', [ls_x - 16, STY_ROW_H],
-				                    sty_nrow[L], sty_scr3, [0, 10]);
+				                    n, sty_scr3, [0, 10]);
 			rp = '0 0 0';
 			for (idx = sui_list_item(rp); idx > -1; idx = sui_list_item(rp))
 			{
 				rs = [ls_x - 16, STY_ROW_H];
-				n = tokenize(bufstr_get(sty_rows[L], idx));
+				if (sty_query[L] == "") tokenize(bufstr_get(sty_rows[L], idx));
+				else tokenize(bufstr_get(sty_filterbuf, idx));
 				k = stof(argv(1));
 				if (argv(0) == "c")
 				{
@@ -1516,7 +1598,7 @@ void(vector screensize) screen_story =
 			}
 			sui_list_view_end();
 		}
-		if (side)
+		if (side && Sty_Match(L, sty_sel[L], strtolower(sty_query[L])))
 			Sty_Side([size_x - 16 - side, y], [side, ls_y], L);
 	}
 
@@ -1534,7 +1616,7 @@ void(vector screensize) screen_story =
 	{
 		L = sty_tab;
 		k = sty_sel[L];
-		msg = (k < sty_nlv[L]) ? bufstr_get(sty_lvmap[L], k) : "";
+		msg = (k < sty_nlv[L] && Sty_Match(L, k, strtolower(sty_query[L]))) ? bufstr_get(sty_lvmap[L], k) : "";
 		if (ui_join_busy())
 			msg = "";
 		if (msg != "" && !Sty_Locked(L, k) && (sty_who == "" || !strcmp(sty_who, sty_me)))

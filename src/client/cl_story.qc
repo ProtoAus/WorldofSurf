@@ -81,7 +81,7 @@ void() StoryToast_Poll =
 	if (tokenize(argv(0)) < 3)
 		return;
 	m = argv(1);
-	sty_tm = !strcmp(m, "g") ? 3 : !strcmp(m, "s") ? 2 : 1;
+	sty_tm = m == "p" ? 4 : m == "g" ? 3 : m == "s" ? 2 : 1;
 	sty_ttot = stof(argv(2));
 	sty_tstart = cltime;
 	sty_tend = cltime + 7;
@@ -102,6 +102,7 @@ void(vector scr) StoryToast_Draw =
 	head = "BRONZE MEDAL";
 	if (sty_tm == 2) { col = '0.78 0.80 0.88'; head = "SILVER MEDAL"; }
 	if (sty_tm == 3) { col = SUI_THEME_WARN; head = "GOLD MEDAL"; }
+	if (sty_tm == 4) { col = '0.63 0.90 1'; head = "PLATINUM MEDAL"; }
 	foot = sprintf("%g trophies", sty_ttot);
 	if (sty_tch != "")
 		foot = sprintf("%s  -  %s is open", foot, sty_tch);

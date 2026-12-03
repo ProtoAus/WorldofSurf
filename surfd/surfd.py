@@ -45,6 +45,7 @@ from flask import Flask, Response, g, jsonify, request, send_file
 import hidupload        # signed, bounded raw journals; never a run verdict
 import accounts         # Steam accounts: schema 12 and its routes
 import social           # Steam friends; authenticated lobby-only capabilities
+import story_editor
 import party_lobbies
 import tournaments      # Free alpha; durable reservations even while feature is off
 import viewmodel        # bounded account setup; additive schema 23
@@ -6156,12 +6157,24 @@ STORY_SPOTS_MAX = 8         # per map
 STORY_SPOT_LINES = 3000000  # a recording read past this many lines keeps what it found
 STORY_RUNS_MAX = 2000000    # story_runs rows; past it finishes are not logged
 STORY_SPOT_REACH = 128      # a spot's default radius, units
-STORY_MEDALS = {"bronze": "b", "silver": "s", "gold": "g"}
-STORY_POINTS = {"b": 1, "s": 2, "g": 3}
+STORY_MEDALS = dict(zip(story_editor.MEDALS, "bsgp"))
+STORY_POINTS = {m: p for p, m in enumerate("bsgp", 1)}
+
+
+def story_editor_on():
+    return story_editor.fcntl is not None and setting("SURFD_STORY_EDITOR") == "1"
+
+
+def story_edit(payload):
+    result = story_editor.edit(payload, STORY_FILE, STORY_FILE_MAX, story_parse, _story_words,
+                               lambda: map_index()[0], clean_map, MAX_TRACK, _story_live)
+    if payload["action"] != "read":
+        log.info("story: catalogue published from in-game editor, revision %s", result["rev"][:12])
+    return result
 # A challenge and the words after it: t a time, n a count, p a percent, s a spot.
 STORY_ARGS = {"finish": "", "time": "t", "reach": "n", "stage": "nt", "nofail": "",
               "wonly": "", "nojump": "", "sw": "", "hsw": "", "speed": "n", "via": "s",
-              "first": "", "rank": "n", "improve": "p", "maxfog": ""}
+              "first": "", "rank": "n", "improve": "p", "maxfog": "", "soon": ""}
 STORY_KINDS = tuple(STORY_ARGS)
 STORY_NMAX = {"reach": MAX_LEG, "stage": MAX_LEG, "speed": 99999, "rank": 1000}
 # FSI_* (shared/sh_defs.qc), the lobby's smask, and SV_StoryFrame's STY_HSWBAD.
@@ -6286,7 +6299,8 @@ def story_text(ch, track):
         return "Beat your best by %d%%" % v
     return {"nofail": "First try every stage", "wonly": "W only", "nojump": "No jumping",
             "sw": "Sideways: W and S only", "hsw": "Half-sideways: two keys at once",
-            "first": "Be the first to finish", "maxfog": "Finish with Max Fog for the whole run"}[k]
+            "first": "Be the first to finish", "maxfog": "Finish with Max Fog for the whole run",
+            "soon": "Requirement not set"}[k]
 
 
 def _story_arg(kind, code, word):
@@ -6396,6 +6410,16 @@ def story_parse(text):
                     continue
                 lvl = {"map": name, "track": track, "ch": [], "win": None}
             chap["levels"].append(lvl)
+        elif key == "no_medals":
+            if lvl is None or not lvl["map"] or args or lvl.get("no_medals"):
+                bad(n, "no_medals goes once inside a mapped level")
+            else:
+                lvl["no_medals"] = True
+        elif key == "unlisted":
+            if lvl is None or not lvl["map"] or args or lvl.get("unlisted"):
+                bad(n, "unlisted goes once inside a mapped level")
+            else:
+                lvl["unlisted"] = True
         elif key == "course":
             if lvl is None or not lvl["map"] or args != ["zones"]:
                 bad(n, "course zones inside a level")
@@ -6437,7 +6461,7 @@ def story_parse(text):
             vals = [_story_arg(kind, c, a) for c, a in zip(spec or "", args[1:need])]
             if spec is None or len(args) not in (need, need + 1) or None in vals:
                 bad(n, "%s: finish | time m:ss | reach N | stage N m:ss | nofail | wonly | "
-                       "nojump | sw | hsw | speed N | via <spot> | first | rank N | improve N%% | maxfog"
+                       "nojump | sw | hsw | speed N | via <spot> | first | rank N | improve N%% | maxfog | soon"
                     % key)
                 continue
             ch = {"m": m, "k": kind}
@@ -6456,7 +6480,10 @@ def story_parse(text):
     for L in lists:
         for c in L["chapters"]:
             for lv in c["levels"]:
-                if lv["map"] and not lv["ch"]:
+                if lv.get("unlisted"):
+                    lv.update(map="", track=0, ch=[], win=None)
+                    continue
+                if lv["map"] and not lv["ch"] and not lv.get("no_medals"):
                     lv["ch"].append({"m": "b", "k": "finish", "t": story_text(
                         {"k": "finish"}, lv["track"])})
                 lv["ch"].sort(key=lambda c: STORY_POINTS[c["m"]])
@@ -6474,7 +6501,7 @@ def story_unspotted(lists):
 
 def _story_live(ch, lv):
     """Whether a challenge can be decided: a `via` needs its spot marked."""
-    return ch["k"] != "via" or ch["v"] in lv.get("spots", {})
+    return ch["k"] != "soon" and (ch["k"] != "via" or ch["v"] in lv.get("spots", {}))
 
 
 def _story_conf():
@@ -6896,8 +6923,8 @@ def _story_calc(db, lists, now):
                     break
                 opened = j + 1
             mine[who] = {"t": t, "open": opened, "lv": got,
-                         "n": [sum(1 for _, p, _ in got if p == v) for v in (1, 2, 3)]}
-        hold = [[0, 0, 0] for _ in levels]
+                         "n": [sum(1 for _, p, _ in got if p == v) for v in (1, 2, 3, 4)]}
+        hold = [[0] * (4 if any(ch["m"] == "p" for ch in lv["ch"]) else 3) for lv in levels]
         for e in mine.values():
             for i, p, _ in e["lv"]:
                 for v in range(p):
@@ -7225,7 +7252,7 @@ def story_finish(db, before, mapname, track, leg, who, pub, name, ms, prevms, no
                         opened = L["titles"][j] or "Chapter %d" % (j + 1)
                 clean = lambda s: re.sub(r'[\\"|;]', "", s)
                 events.append({"l": clean(L["title"]), "n": i + 1, "map": clean(lv["name"]),
-                               "m": "bsg"[pts - 1], "t": clean(text), "tot": base,
+                               "m": "bsgp"[pts - 1], "t": clean(text), "tot": base,
                                "ch": clean(opened)})
         if events:
             _story_kick(_story["conf"], crev, now)
@@ -7285,7 +7312,7 @@ def game_story(what, now):
             # day, and `in` the same from now (the menu cannot hold an epoch exactly).
             "levels": [dict({"map": lv["name"], "track": lv["track"], "chap": lv["chap"],
                         "timed": 1 if lv["timed"] else 0, "hold": h,
-                        "mode": lv.get("mode", ""),
+                        "unlisted": int(lv.get("unlisted", False)), "mode": lv.get("mode", ""),
                         "from": lv["win"][0] if lv["win"] else 0,
                         "to": lv["win"][1] if lv["win"] else 0,
                         "ch": [{"m": c["m"], "k": c["k"], "t": c["t"],
@@ -7300,11 +7327,11 @@ def game_story(what, now):
         if L is None:
             return fail(404, "no such list")
         rows = sorted(L["mine"].items(), key=lambda kv: (
-            -kv[1]["t"], -kv[1]["n"][2], -kv[1]["n"][1], calc["names"][kv[0]].casefold(), kv[0]))
+            -kv[1]["t"], -kv[1]["n"][3], -kv[1]["n"][2], -kv[1]["n"][1], calc["names"][kv[0]].casefold(), kv[0]))
         rows = [kv for kv in rows if kv[1]["t"] > 0]
         body.update(list=lid, total=len(rows), players=[
             {"who": web_handle(w), "name": calc["names"][w], "t": e["t"], "open": e["open"],
-             "g": e["n"][2], "s": e["n"][1], "b": e["n"][0], "av": av(w)}
+             "p": e["n"][3], "g": e["n"][2], "s": e["n"][1], "b": e["n"][0], "av": av(w)}
             for w, e in rows[:STORY_PLAYERS_MAX]])
     else:
         h = request.args.get("who", "")
@@ -9483,7 +9510,7 @@ social.register(app, types.SimpleNamespace(
     get_db=get_db, clock=lambda: time.time(), secret=lambda: SECRET,
     setting=setting, rate_key=rate_key,
     rate_ok=rate_ok, clean_text=clean_text, clean_map=clean_map, game_json=game_json, lobby_ttl=LOBBY_TTL,
-    story_who=story_who))
+    story_who=story_who, story_editor_on=story_editor_on, story_edit=story_edit))
 
 hidupload.register(app, types.SimpleNamespace(
     setting=setting, log=log, clock=lambda: time.time(), rate_ok=rate_ok, rate_key=rate_key,

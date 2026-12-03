@@ -1,6 +1,7 @@
 // The Story and Event lists (Patches 854, 856). The server reads its copy,
 // /srv/nvme/surfd/data/story.txt, within a minute of a change: edit this one
-// and run `python tools/story_push.py` (it checks the file first).
+// and run `python tools/story_push.py` (it checks the file first). If the live
+// in-game editor is enabled, reconcile any live edits before pushing this copy.
 //
 //   list <id> "Title"           a ladder; the menu shows up to three, then Players
 //   unlock 60%                  a chapter opens at this share of the trophies
@@ -14,7 +15,9 @@
 //   level <map> [bonus N]       one level; `level soon` is an empty slot
 //     mode maxfog              Play enables personal fog, not a global map change
 //     course zones             Play requires this exact course in effective server zones
-//     bronze|silver|gold <challenge> ["text"]
+//     unlisted                 hide this level, retaining its slot and authored rules
+//     no_medals                omit the default bronze when no medals are set
+//     bronze|silver|gold|platinum <challenge> ["text"]
 //     spot <name> <x> <y> <z> [radius]   a place on this map for `via`; stand
 //                               there and type `cmd viewpos` in game for x y z
 //                               (radius 128 if left out)
@@ -37,9 +40,10 @@
 //   rank N             top N of the WOS players on it (inside the dates)
 //   improve N%         one run N% faster than your best before it
 //   maxfog             one fresh full lobby run with Max Fog on throughout
-// A level with no medal lines gets a bronze for finishing. Medals count WOS
+//   soon               reserve a medal without awarding it yet
+// A level with no medal lines gets a bronze for finishing (unless `no_medals`). Medals count WOS
 // runs only (lobby runs, no saves; never Momentum or KSF), and a level is worth
-// its best medal: bronze 1, silver 2, gold 3. The one-run challenges count runs
+// its best medal: bronze 1, silver 2, gold 3, platinum 4. The one-run challenges count runs
 // from 20 Oct 2026 on, when the lobbies started reporting them.
 //
 // Ordinary Story: bronze full finish; silver G6, gold G4 (P1681; were G4/G2), from the static public

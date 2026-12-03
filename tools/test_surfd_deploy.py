@@ -325,6 +325,20 @@ function scp { Set-Content $env:DEPLOY_TEST_MARKER scp; throw 'network forbidden
         self.assertIn('social runtime dependency', r.stderr)
         self.assertTrue((repo/'surfd/accounts.py').is_file())
 
+    def test_story_editor_ships_with_the_social_route_and_badge_reader(self):
+        repo, _, _ = self.fixture_repo()
+        entries = {'surfd/surfd.py', 'surfd/accounts.py', 'surfd/social.py',
+                   'surfd/story_editor.py', 'surfd/inventory.py'}
+        for name in entries - {'surfd/surfd.py'}:
+            (repo/name).write_text('synthetic Story editor dependency\n')
+            git(repo, 'add', '--', name)
+        git(repo, '-c', 'user.name=Offline fixture', '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Story editor generation')
+        for entry in entries:
+            p = self.plan(repo, 'HEAD', [entry])
+            self.assertEqual(set(p['Files']), entries)
+            self.assertEqual(set(p['AddedDependencies']), entries - {entry})
+
     def test_map_pool_app_admin_and_template_ship_together(self):
         repo, _, _ = self.fixture_repo()
         entries = {'surfd/surfd.py', 'surfd/admin.py', 'surfd/mapmanifest.py',

@@ -2588,9 +2588,9 @@ void(entity e, float rank, float of, float prevms) Lobby_SayBoardPB =
 
 /*
   Patch 856: the Story medals this finish earned -- surfd's `story`, [{l, n, map,
-  m, t, tot, ch}] (story_finish).  Each goes to the finisher's chat, a gold to the
+  m, t, tot, ch}] (story_finish).  Each goes to the finisher's chat, gold or platinum to the
   lobby, and the best of them into `*story` for the HUD's toast (cl_story.qc):
-  "<serial> <b|s|g> <trophies>|<map>|<challenge> -- <list> <n>|<chapter opened>".
+  "<serial> <b|s|g|p> <trophies>|<map>|<challenge> -- <list> <n>|<chapter opened>".
   surfd strips \ " | ; from the free text; | is taken out here too.
 */
 void(entity e, int root) Lobby_StoryTell =
@@ -2613,11 +2613,13 @@ void(entity e, int root) Lobby_StoryTell =
 		if (!strcmp(mk, "b")) m = 1;
 		if (!strcmp(mk, "s")) m = 2;
 		if (!strcmp(mk, "g")) m = 3;
+		if (!strcmp(mk, "p")) m = 4;
 		if (!m)
 			continue;
 		word = "^xc85bronze";
 		if (m == 2) word = "^xccesilver";
 		if (m == 3) word = "^xfc3gold";
+		if (m == 4) word = "^xaffplatinum";
 		// | splits the toast's fields: never trusted to have been stripped.
 		mp = strreplace("|", "/", substring(json_get_string(json_find_object_child(o, "map")), 0, 48));
 		t  = strreplace("|", "/", substring(json_get_string(json_find_object_child(o, "t")), 0, 64));
@@ -2628,7 +2630,7 @@ void(entity e, int root) Lobby_StoryTell =
 		       mp, t, ln, json_get_float(json_find_object_child(o, "tot"))));
 		if (ch != "")
 			sprint(e, PRINT_CHAT, sprintf("^5story:^7 chapter ^3%s^7 is open\n", ch));
-		if (m == 3)
+		if (m >= 3)
 		if (Lobby_AnnOn())
 			Lobby_SayOthers(e, sprintf("^5story:^7 %s took %s^7 on %s (%s)\n",
 			                Lobby_ChatName(e), word, mp, ln));

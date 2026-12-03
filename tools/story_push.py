@@ -45,7 +45,9 @@ def promotion_command(stage, want, expected=None):
         guard = (f'if test -L {dst} || ! test -f {dst} || '
                  f'test "$(sha256sum -- {dst} | cut -d " " -f1)" != {shlex.quote(expected)}; '
                  'then echo "Story predecessor changed; refusing promotion" >&2; exit 23; fi; ')
+    lock = shlex.quote(REMOTE + '.lock')
     return (f'set -e; trap {shlex.quote(cleanup)} EXIT; test ! -L {s}; {check}; '
+            f'umask 077; test ! -L {lock}; exec 9>>{lock}; flock -w 5 9; '
             f'{guard}chmod 600 {s}; mv -f -- {s} {dst}; sha256sum -- {dst}')
 
 

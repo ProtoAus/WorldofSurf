@@ -19,7 +19,7 @@ TOURNAMENT_TESTER = "tournament-tester"
 EXTRA_BADGES = {MAPPER_ADMIN: 8, TOURNAMENT_TESTER: 16}
 BADGE_CATALOG = {
     ZONER: ("Zoner", "Allows this linked Steam account to publish zones from the zone editor. Removing the badge revokes future submissions."),
-    "developer": ("Developer", "Recognition only. Does not grant site or game administration."),
+    "developer": ("Developer", "Allows Story/Event catalogue editing when enabled. Does not grant other game or site administration."),
     MAPPER_ADMIN: ("Mapper Admin", "Allows this linked Steam account to publish maps through F8. It does not grant zone editor or site administration. The legacy upload allowlist is managed separately."),
     TOURNAMENT_TESTER: ("Tournament Tester", "Recognition for playing a live round during the tournament beta. No permissions."),
 }

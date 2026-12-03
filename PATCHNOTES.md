@@ -21,6 +21,11 @@
 
 ## next
 
+### P2110 Find and manage Story and Event maps
+- Search by map name in either ladder, with chapter order and trophy unlocks unchanged.
+- Where enabled, linked Developer accounts can add, unlist or relist maps and edit medal rules and chapter unlocks in-game. The editor shows empty map slots and missing medal rules.
+- A Platinum challenge, where configured, is worth four trophies.
+
 ### P2109 Vulkan preview: improved water, skies and props
 - Vulkan now includes the shaders it needs for these Source maps. Expect closer water, fog, sky, and prop lighting on Tensor2, Demise, Coast, and Canals.
 - OpenGL remains the default. Vulkan is still a preview and can run slower, especially in the Demise forest.

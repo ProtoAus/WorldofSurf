@@ -21,6 +21,7 @@ import accounts
 import viewmodel
 import inventory
 import playstats
+import story_editor
 
 MAX_FRIENDS = 128
 PRESENCE_TTL = 16
@@ -68,7 +69,8 @@ MENU_STATEMENT = "FTESURF-FRIENDS 1\nserver play.proto.bar:443\nnonce %s\nop %s\
 def menu_target(op, who):
     return ((op in ("list", "presence", "chat") and who == "-")
             or (op == "join" and len(who) == 8 and bool(MARK.fullmatch(who)))
-            or (op == "message" and bool(CHAT_TARGET.fullmatch(who))))
+            or (op == "message" and bool(CHAT_TARGET.fullmatch(who)))
+            or (op == "storyedit" and bool(TOKEN.fullmatch(who))))
 SQL = """
 CREATE TABLE IF NOT EXISTS social_friends (
  lo TEXT NOT NULL, hi TEXT NOT NULL, asker TEXT NOT NULL,
@@ -595,6 +597,8 @@ def register(app, d):
             return reply({"ok": 0, "error": "Friends: try again shortly"}, 429)
         if not menu_target(op, who):
             return reply({"ok": 0, "error": "Bad Friends action"}, 400)
+        if op == "storyedit" and not (getattr(d, "story_editor_on", None) and d.story_editor_on()):
+            return reply({"ok": 0, "error": "Story editing is not enabled"}, 403)
         nonce, expires = secrets.token_hex(16), str(now + MENU_TTL)
         ticket = menu_ticket(nonce, op, who, expires, peer)
         if not ed or not ticket:
@@ -626,11 +630,49 @@ def register(app, d):
         msg = (MENU_STATEMENT % (nonce, op, who)).encode("ascii")
         if not ed.verify(bytes.fromhex(pub), msg, bytes.fromhex(sig)):
             return reply({"ok": 0, "error": "Friends identity could not be verified"}, 403)
+        if op == "storyedit":
+            if not (getattr(d, "story_editor_on", None) and d.story_editor_on()):
+                return reply({"ok": 0, "error": "Story editing is not enabled"}, 403)
+            raw = f.get("payload", "").encode("utf-8")
+            if len(raw) > story_editor.PAYLOAD_MAX or hashlib.sha256(raw).hexdigest() != who:
+                return reply({"ok": 0, "error": "Story edit does not match the signed request"}, 400)
+            try:
+                payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    raise ValueError()
+            except (ValueError, RecursionError):
+                return reply({"ok": 0, "error": "Invalid Story edit"}, 400)
+            write = payload.get("action") != "read"
+            try:
+                db = d.get_db()
+                with db:
+                    db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                    if not story_editor.allowed(db, pub):
+                        return reply({"ok": 0, "error": "A linked Developer account is required"}, 403)
+                    if write:
+                        db.execute("DELETE FROM social_menu_messages WHERE until<?", (now,))
+                        proof = digest("storyedit:" + nonce + pub)
+                        used = db.execute("INSERT OR IGNORE INTO social_menu_messages(proof,until) VALUES(?,?)",
+                                          (proof, int(expires)))
+                        if not used.rowcount:
+                            return reply({"ok": 0, "error": "That Story edit has already been submitted"}, 409)
+                    result = d.story_edit(payload)
+                return reply(result)
+            except story_editor.Rejected as exc:
+                return reply({"ok": 0, "error": str(exc)}, exc.status)
+            except (sqlite3.Error, OSError):
+                return reply({"ok": 0, "error": "Story catalogue unavailable; reload before retrying"}, 503)
         if op == "list" and f.get("story") == "1" and getattr(d, "story_who", None):
             # P854: the Story screen asks who this key plays as, on the same
             # read-only proof; an unlinked install answers too.
             try:
-                return reply({"ok": 1, "who": d.story_who(d.get_db(), pub)})
+                db = d.get_db()
+                can_edit = bool(getattr(d, "story_editor_on", None) and d.story_editor_on()
+                                and story_editor.allowed(db, pub))
+                result = {"ok": 1, "who": d.story_who(db, pub)}
+                if can_edit:
+                    result["story_edit"] = 1
+                return reply(result)
             except sqlite3.Error:
                 return reply({"ok": 0, "error": "Story unavailable"}, 503)
         try:
