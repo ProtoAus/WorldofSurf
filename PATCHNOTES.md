@@ -21,6 +21,10 @@
 
 ## next
 
+### P2109 Vulkan preview: improved water, skies and props
+- Vulkan now includes the shaders it needs for these Source maps. Expect closer water, fog, sky, and prop lighting on Tensor2, Demise, Coast, and Canals.
+- OpenGL remains the default. Vulkan is still a preview and can run slower, especially in the Demise forest.
+
 ### P2108 Report bad ping or stutter from the game
 - Press F3 and choose Record + send network check. Keep playing for 30 seconds; the game sends timing and FPS data to the reports inbox without a screenshot. You can discard a recording or retry a failed upload.
 
