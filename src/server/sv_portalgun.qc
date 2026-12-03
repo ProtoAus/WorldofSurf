@@ -27,26 +27,41 @@ float(entity pl) PG_Live =
 float(entity pl) PG_Allowed;
 void(entity pl) PG_CancelShares;
 
-void(entity owner, entity guest) PG_Unshare =
+float(entity owner, entity guest) PG_Unshare =
 {
-	if (!owner || !guest || !checkbuiltin(portalshare) || !portalshare(owner, guest, 0)) return;
+	if (!owner || !guest || !checkbuiltin(portalshare) || !portalshare(owner, guest, 0)) return FALSE;
 	if (owner.pg_wire) owner.pg_wire.SendFlags = 1;
 	stuffcmd(owner, sprintf("share_pg %g 0\n", num_for_edict(guest) - 1));
 	stuffcmd(guest, sprintf("share_pg %g 0\n", num_for_edict(owner) - 1));
+	sprint(owner, PRINT_HIGH, sprintf("^7share: portal sharing with %s ended\n", guest.netname));
+	sprint(guest, PRINT_HIGH, sprintf("^7share: portal sharing with %s ended\n", owner.netname));
+	return TRUE;
 };
 
-void(entity pl, entity peer) PG_StopShare =
+float(entity pl, entity peer) PG_StopShare =
 {
-	PG_Unshare(pl, peer);
-	PG_Unshare(peer, pl);
+	local float stopped;
+	stopped = PG_Unshare(pl, peer);
+	return PG_Unshare(peer, pl) || stopped;
 };
 
-float(entity owner, entity guest) PG_CanShare =
+string(entity owner, entity guest) PG_ShareBlock =
 {
-	return cvar("sv_portalgun_lobbies") == 1 && checkbuiltin(portalshare) && checkbuiltin(portalshareowner) &&
-	       PG_Allowed(owner) && PG_Allowed(guest) && owner.pg_wire && PG_IsWeapon(owner.weapon) &&
-	       owner.pg_wire.pg_blue && owner.pg_wire.pg_orange && !guest.pg_wire && !PG_SharedFrom(guest) &&
-	       guest.movetype == MOVETYPE_WALK && !guest.run_pmhold;
+	local entity wire;
+	if (cvar("sv_portalgun_lobbies") != 1 || !checkbuiltin(portalshare) || !checkbuiltin(portalshareowner))
+		return "portal sharing is available only in a lobby with portal Practice enabled";
+	if (!PG_Allowed(owner) || owner.movetype != MOVETYPE_WALK || owner.run_pmhold)
+		return "you cannot share portals in your current mode";
+	wire = owner.pg_wire;
+	if (!wire || !PG_IsWeapon(owner.weapon)) return "equip a portal gun with !portalgun or !portalgun2 first";
+	if (!wire.pg_blue || !wire.pg_orange || !wire.pg_blue.camera_transform || !wire.pg_orange.camera_transform)
+		return "place both portals before sharing";
+	if (!PG_Allowed(guest) || guest.movetype != MOVETYPE_WALK || guest.run_pmhold)
+		return "the recipient must be an active player who can enter portal Practice";
+	if (guest.pg_wire) return "the recipient already has a portal gun equipped";
+	if (PG_SharedFrom(guest) == owner) return "the recipient already has access to these portals";
+	if (PG_SharedFrom(guest)) return "the recipient is already using someone else's portals";
+	return "";
 };
 
 // What setpos marks, and the gun's own mark.
@@ -87,7 +102,7 @@ void(entity pl) PG_Crossed =
 
 float(entity owner, entity guest) PG_AdmitShare =
 {
-	if (!PG_CanShare(owner, guest)) return FALSE;
+	if (PG_ShareBlock(owner, guest) != "") return FALSE;
 	// First mark the attempt; only then publish collision access to native PMove.
 	PG_Mark(guest);
 	if (!portalshare(owner, guest, 1)) return FALSE;
@@ -530,11 +545,19 @@ void(entity pl, float kind) PG_Equip =
 	}
 	if (!PG_Allowed(pl))
 	{
-		sprint(pl, PRINT_HIGH, "Portal gun is available offline or on a lobby that enables portal practice.\n");
+		sprint(pl, PRINT_HIGH, "Portal gun: join an active Source run locally or in a lobby with portal Practice enabled.\n");
 		return;
 	}
-	if (pl.run_pmhold || pl.movetype != MOVETYPE_WALK) return;
-	if (pl.weapon == kind) return;
+	if (pl.run_pmhold || pl.movetype != MOVETYPE_WALK)
+	{
+		sprint(pl, PRINT_HIGH, "Portal gun: return to normal movement to equip it.\n");
+		return;
+	}
+	if (pl.weapon == kind)
+	{
+		sprint(pl, PRINT_HIGH, "Portal gun is already equipped (Practice).\n");
+		return;
+	}
 	if (PG_SharedFrom(pl))
 	{
 		sprint(pl, PRINT_HIGH, "Stop your portal share before equipping a gun.\n");

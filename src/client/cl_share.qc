@@ -4,12 +4,13 @@
 
   `share` (F) picks the player nearest your crosshair and opens a card:
   1 paint together (both see both, live), 2 send my paint (this map's saved
-  layout, else what is up), 3 send my selected save.  The other player gets
+  layout, else what is up), 3 send my selected save, 4 share portal Practice.
+  The other player gets
   a card of their own and answers F3 / F4 (`share yes` / `share no`); the
   server (sv_share.qc) moves nothing until they do.
 
       share [yes|no|stop [slot]|status]
-      share paint|layout|save <slot>     the card's three rows, by slot
+      share paint|layout|save|portals <slot>   the card's four rows, by slot
 
   The server's half arrives as stuffcmds (share_ask, share_cancel, share_link,
   share_send: numbers only) and the discs as SVC_CGAMEPACKET, CSQC_Parse_Event.
@@ -82,13 +83,34 @@ string(float slot) Share_Name =
 	return (n == "") ? sprintf("player %g", slot + 1) : n;
 };
 
-void(string s) Share_Note =
+void(string s) Share_Toast =
 {
 	if (sh_note)
 		strunzone(sh_note);
 	sh_note = strzone(s);
-	sh_noteend = cltime + 3;
+	sh_noteend = cltime + 5;
+};
+
+void(string s) Share_Note =
+{
+	Share_Toast(s);
 	print(strcat("share: ", s, "\n"));
+};
+
+// The plain server print is the fallback if the share HUD is hidden.
+void(string msg) Share_ServerPrint =
+{
+	local float i, len;
+	i = 0;
+	if (substring(msg, 0, 2) == "^7" || substring(msg, 0, 2) == "^3") i = 2;
+	if (substring(msg, i, 6) != "share:") return;
+	i = i + 6;
+	if (substring(msg, i, 2) == "^7") i = i + 2;
+	if (substring(msg, i, 1) == " ") i = i + 1;
+	if (substring(msg, i, 8) == "relayed ") return; // `share status` is console-only
+	len = strlen(msg);
+	if (substring(msg, len - 1, 1) == "\n") len = len - 1;
+	if (len > i) Share_Toast(substring(msg, i, len - i));
 };
 
 void() Share_WorldLoaded =
@@ -102,7 +124,8 @@ void() Share_WorldLoaded =
 		sh_rx[i] = 0;
 		sh_rxs[i] = 0;
 	}
-	sh_nlink = sh_to = sh_from = sh_pick = 0;
+	sh_nlink = sh_to = sh_from = sh_pick = sh_kmine = 0;
+	sh_noteend = 0;
 	sh_bto = sh_qn = 0;
 	sh_sent = sh_got = sh_lost = sh_rxtot = sh_rxack = 0;
 };
@@ -141,6 +164,7 @@ void(float slot, float kind, float id) Share_Queue =
 		sh_qid[sh_qn] = id;
 		sh_qn = sh_qn + 1;
 	}
+	else if (kind == SH_LAYOUT) Share_Note("too many paint transfers queued");
 };
 
 void() Share_StreamNext =
@@ -358,7 +382,7 @@ void() CSQC_Parse_Event =
 		if (from < SH_SLOTS)
 		{
 			sh_rx[from] = sh_rx[from] + 1;
-			sh_rxs[from] = sh_rxs[from] + 1;
+			if (t == SH_EV_DISC) sh_rxs[from] = sh_rxs[from] + 1;
 		}
 		if (n != '0 0 0')
 			Paint_Receive(o, normalize(n), c * (1 / 255), size, alpha, (t == SH_EV_LDISC) ? 0 : from + 1);
@@ -449,7 +473,10 @@ void(float slot, float kind) Share_Offer =
 void(float yes) Share_Answer =
 {
 	if (!sh_from)
+	{
+		Share_Note("no pending offer to answer");
 		return;
+	}
 	localcmd(sprintf("cmd share answer %g %g\n", yes ? 1 : 0, sh_fid));
 	sh_from = 0;
 };
@@ -475,7 +502,7 @@ void(float row) Share_Choose =
 	else if (row == 4)
 	{
 		if (sh_pg[slot]) localcmd(sprintf("cmd share portalstop %g\n", slot));
-		else if (pg_localwire && pg_localwire.pg_blue && pg_localwire.pg_orange) Share_Offer(slot, SH_PORTALS);
+		else Share_Offer(slot, SH_PORTALS); // let the server explain why if the pair is not ready
 	}
 };
 
@@ -498,9 +525,15 @@ void() Share_Frame =
 		}
 	}
 	if (sh_to && cltime > sh_toend)
+	{
 		sh_to = 0;
+		Share_Note("share menu expired; look at the player and open it again");
+	}
 	if (sh_from && cltime > sh_fend)
+	{
 		sh_from = 0;
+		Share_Note("the offer expired");
+	}
 	if (sh_bto || sh_qn)
 		Share_StreamStep();
 	// The server's window for you moves on these (sv_share.qc SH_RXWIN).
@@ -557,7 +590,6 @@ float(float scan) Share_Key =
 	}
 	if (!sh_to || scan == K_F3 || scan == K_F4)
 		return FALSE;
-	if (scan == '4' && !sh_pg[sh_to - 1] && (!pg_localwire || serverkeyfloat("sv_portalgun_lobbies") != 1)) return FALSE;
 	if (scan == '0' || scan == K_ESCAPE)
 		sh_to = 0;
 	else
@@ -608,8 +640,7 @@ void(vector scr) Share_Draw =
 	else
 	{
 		slot = sh_to - 1;
-		rows = 3;
-		if (sh_pg[slot] || (pg_localwire && serverkeyfloat("sv_portalgun_lobbies") == 1)) rows = 4;
+		rows = 4;
 		t = strcat("Share with ", Share_Name(slot));
 	}
 	// Patch 789: the other player's picture before their name.
@@ -651,14 +682,8 @@ void(vector scr) Share_Draw =
 		KeyMenu_Row([p_x, y], w, h, "3", idx >= 1 ? sprintf("Send save %g/%g", idx, cnt) : "Send save (none)",
 		            idx >= 1 ? KM_NORMAL : KM_INERT, lsz, sc);
 		y = y + h;
-		if (rows == 4)
-		{
-			idx = FALSE;
-				if (pg_localwire && pg_localwire.pg_blue && pg_localwire.pg_orange) idx = TRUE;
-			KeyMenu_Row([p_x, y], w, h, "4", sh_pg[slot] ? "Stop sharing portals" : (idx ? "Share portals (Practice)" : "Share portals (place both)"),
-			            (sh_pg[slot] || idx) ? KM_NORMAL : KM_INERT, lsz, sc);
-			y = y + h;
-		}
+		KeyMenu_Row([p_x, y], w, h, "4", sh_pg[slot] ? "Stop sharing portals" : "Share portals (Practice)", KM_NORMAL, lsz, sc);
+		y = y + h;
 		l = "0 close";
 	}
 	y = y + 3 * sc;
@@ -714,7 +739,12 @@ float(string cmd) Share_ConsoleCommand =
 			localcmd("cmd share status\n");
 		}
 		else if (v == "paint" || v == "layout" || v == "save" || v == "portals")
-			Share_Offer(stof(argv(2)), v == "paint" ? SH_LIVE : (v == "layout" ? SH_LAYOUT : (v == "save" ? SH_SAVE : SH_PORTALS)));
+		{
+			slot = stof(argv(2));
+			if (argv(2) != sprintf("%g", slot) || slot < 0 || slot >= SH_SLOTS || slot != floor(slot))
+				Share_Note("select a player with Share, or specify their slot");
+			else Share_Offer(slot, v == "paint" ? SH_LIVE : (v == "layout" ? SH_LAYOUT : (v == "save" ? SH_SAVE : SH_PORTALS)));
+		}
 		else
 			print("share [yes|no|stop [slot]|status], share paint|layout|save|portals <slot>\n");
 		return TRUE;
@@ -730,7 +760,8 @@ float(string cmd) Share_ConsoleCommand =
 	{
 		if (!cvar("share_offers"))
 		{
-			localcmd(sprintf("cmd share answer 0 %g\n", stof(argv(5))));
+			Share_Note("declining incoming offer because share offers are off");
+			localcmd(sprintf("cmd share answer 0 %g 1\n", stof(argv(5))));
 			return TRUE;
 		}
 		sh_fid = stof(argv(5));

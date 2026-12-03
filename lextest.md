@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2113 portal Practice and share feedback
+- With an updated Windows client, type `!portalgun` on a solo Source map with cheats off. Fire both mouse buttons, switch to a different weapon, then drop it to confirm your usual mouse bindings take over again.
+- After a coordinated lobby update, look at a friend, press F, then 4. Try before and after placing both portals. Confirm that the guest can use F3 or F4 on the offer and that both players see the result. Repeat with the guest's `share_offers 0` to check the explanation instead of a popup.
+
 ## P2102 portal guns in lobby Practice
 - On an updated lobby, equip with `portalgun` or `portalgun2`, place both ends with the two attack buttons, then offer them from Share > Portals. Have a friend accept and walk through. The owner's rim colours should stay blue and orange to the owner and look different to the friend. `share stop` leaves a share; `drop` clears the gun and pair.
 - On Windows, check that both gun models load directly from Steam without manual mounts, and that a client with neither game installed sees the bundled gun and rims. Check the portal view on your usual renderer. The hosted lobbies still need a coordinated server update before this check.

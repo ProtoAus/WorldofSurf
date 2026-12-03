@@ -2752,6 +2752,12 @@ void(string cmd) SV_ParseClientCommand =
 		w = (sp < 0) ? norm : substring(norm, 0, sp);
 		tail = (sp < 0) ? "" : substring(norm, sp + 1, strlen(norm) - (sp + 1));
 
+		if (tail == "" && (w == "!portalgun" || w == "!portalgun2"))
+		{
+			PG_Equip(self, w == "!portalgun2" ? FS_WEAPON_PORTALGUN2 : FS_WEAPON_PORTALGUN);
+			return;
+		}
+
 		if (!strcmp(w, "!time"))
 		{
 			PublicTime_Command(self, tail);

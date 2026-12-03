@@ -78,6 +78,7 @@ void() WP_Register =
 {
 	KCAT_Register();
 	registercvar("cl_viewweapon", "0", CVAR_ARCHIVE);
+	registercvar("cl_weapon_mouse", "1", CVAR_ARCHIVE);
 	registercvar("cl_viewweapon_left", "0", CVAR_ARCHIVE);
 	registercvar("cl_viewweapon_bob", "0.2", CVAR_ARCHIVE);
 	registercvar("cl_viewweapon_sway", "0.2", CVAR_ARCHIVE);
@@ -140,6 +141,22 @@ float(float w) WP_LegacyGun =
 
 #define PG_FALLBACK_MODEL "models/ftesurf_portalgun_held.obj"
 string(float kind) WP_PortalRoot;
+void(float kind) WP_MountPortal;
+
+float() CSQC_WeaponMouse =
+{
+	local float w, mt;
+
+	if (!cvar("cl_weapon_mouse") || !LT_StatsAreMine() || getstatf(STAT_FS_SPEC) ||
+	    getstatf(STAT_HEALTH) <= 0 || rec_gh_on || rec_wt_on || rw_on || VM_IsMirroring()) return FALSE;
+	w = getstatf(STAT_ACTIVEWEAPON);
+	mt = getstatf(STAT_FS_MOVETYPE);
+	if (PG_IsWeapon(w)) return mt == MOVETYPE_WALK;
+	if (mt != MOVETYPE_WALK && mt != MOVETYPE_NOCLIP) return FALSE;
+	return cvar("cl_viewweapon") > 0 &&
+	       (w == FS_WEAPON_KNIFE || w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT || w == FS_WEAPON_GLOCK);
+};
+
 string(float w) WP_Model =
 {
 	local string root;
@@ -708,8 +725,9 @@ void() WP_Frame =
 	}
 	w = VM_Weapon();
 	seq = VM_Event();
-	if (!w && PG_IsWeapon(wp_weapon) && wp_ready &&
-	    isserver() && !cvar("net_enabled") && cvar("sv_cheats"))
+	if (PG_IsWeapon(w)) WP_MountPortal(w);
+	else WP_MountPortal(0);
+	if (!w && PG_IsWeapon(wp_weapon) && wp_ready && isserver())
 	{
 		if (!wp_portalholster) wp_portalholster = WP_Animate("holster", TRUE);
 		if (wp_portalholster && time < wp_until)
@@ -1098,7 +1116,15 @@ float(string root) WP_PortalAssets =
 };
 
 #define PG1_SCOPED_ROOT "models/ftesurf/pg1/v_portalgun"
-float wp_pg1inst, wp_pg2inst, wp_pg_mounts;
+float wp_pg1inst, wp_pg2inst, wp_pg_mounts, wp_pg_requested;
+void(float kind) WP_MountPortal =
+{
+	if (wp_pg_requested == kind) return;
+	wp_pg_requested = kind;
+	if (!PG_IsWeapon(kind) || !cvar_type("fs_portal_mounts")) return;
+	wp_pg1inst = wp_pg2inst = 0;
+	localcmd(kind == FS_WEAPON_PORTALGUN2 ? "fs_portal2_mount\n" : "fs_portal_mount\n");
+};
 string(float kind) WP_PortalRoot =
 {
 	local float mounts;
@@ -1140,19 +1166,8 @@ float() WP_Command =
 	if (cmd == "portalgun" || cmd == "portalgun2")
 	{
 		if (argv(1) != "") return TRUE;
-		if (serverkey("sv_portalgun_lobbies") != "1" && serverkey("sv_portalgun_stage") != "1" &&
-		    (!isserver() || cvar("net_enabled") || !cvar("sv_cheats")))
-		{
-			if (!isserver()) print("Portal gun: this server has not enabled portal Practice.\n");
-			else print("Portal gun: join a lobby with portal Practice or start a local map with net_enabled 0 and sv_cheats 1.\n");
-			return TRUE;
-		}
-		wp_pg1inst = wp_pg2inst = 0;
-		// Request only the selected local Steam pack. The server still owns
-		// equip and movement; a missing pack just selects the bundled model.
-		if (cvar_type("fs_portal_mounts"))
-			localcmd(cmd == "portalgun2" ? "fs_portal2_mount\ncmd portalgun2\n" : "fs_portal_mount\ncmd portalgun\n");
-		else localcmd(cmd == "portalgun2" ? "cmd portalgun2\n" : "cmd portalgun\n");
+		// The server applies the same Practice policy as the chat aliases.
+		localcmd(cmd == "portalgun2" ? "cmd portalgun2\n" : "cmd portalgun\n");
 		return TRUE;
 	}
 	if (!strcmp(cmd, "css_weapon_mount_done"))

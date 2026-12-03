@@ -32,9 +32,9 @@
 #define SH_LAYOUT  2
 #define SH_SAVE    3
 #define SH_PORTALS 4
-float(entity owner, entity guest) PG_CanShare;
+string(entity owner, entity guest) PG_ShareBlock;
 float(entity owner, entity guest) PG_AdmitShare;
-void(entity player, entity other) PG_StopShare;
+float(entity player, entity other) PG_StopShare;
 #define SH_EV_DISC  1       // live, or a live share's first dump: the sender's
 #define SH_EV_END   2
 #define SH_EV_LDISC 3       // a layout the receiver took: theirs now
@@ -63,6 +63,8 @@ float *sh_link;             // [a * FS_MAXPLAYERS + b]: live paint between two s
 float *sh_send;             // [a * FS_MAXPLAYERS + b]: until when a may stream a layout to b
 float *sh_left;             // ...how many discs b said yes to
 float *sh_sendid;           // ...and which offer it was
+float *sh_written;          // discs actually queued for this layout recipient
+float sh_layoutsweep;
 float *sh_cool;             // until when a may not ask b again
 float sh_seq;
 
@@ -88,6 +90,7 @@ void() Share_Alloc =
 	sh_send = memalloc(sizeof(float) * FS_MAXPLAYERS * FS_MAXPLAYERS);
 	sh_left = memalloc(sizeof(float) * FS_MAXPLAYERS * FS_MAXPLAYERS);
 	sh_sendid = memalloc(sizeof(float) * FS_MAXPLAYERS * FS_MAXPLAYERS);
+	sh_written = memalloc(sizeof(float) * FS_MAXPLAYERS * FS_MAXPLAYERS);
 	sh_cool = memalloc(sizeof(float) * FS_MAXPLAYERS * FS_MAXPLAYERS);
 };
 
@@ -139,10 +142,24 @@ void(float from, entity t) Share_Cool =
 	sh_cool[from * FS_MAXPLAYERS + Share_Slot(t)] = time + SH_COOL;
 };
 
+void(entity t) Share_Expire =
+{
+	local entity e;
+	e = Share_Player(t.sh_from - 1);
+	if (e)
+	{
+		Share_Cool(Share_Slot(e), t);
+		sprint(e, PRINT_HIGH, sprintf("^7share: %s did not answer; the offer expired\n", t.netname));
+	}
+	Share_Drop(t);
+	sprint(t, PRINT_HIGH, "^7share: the offer expired\n");
+};
+
 void(entity e, float slot, float kind, float n) Share_Offer =
 {
 	local entity t;
 	local float blk, row;
+	local string reason;
 
 	t = Share_Player(slot);
 	if (t == world || t == e)
@@ -155,10 +172,14 @@ void(entity e, float slot, float kind, float n) Share_Offer =
 		sprint(e, PRINT_HIGH, "^3share:^7 wait a moment before asking again\n");
 		return;
 	}
-	if (t.sh_from && time < t.sh_until)
+	if (t.sh_from)
 	{
-		sprint(e, PRINT_HIGH, sprintf("^3share:^7 %s has an offer up; ask again in a moment\n", t.netname));
-		return;
+		if (time < t.sh_until)
+		{
+			sprint(e, PRINT_HIGH, sprintf("^3share:^7 %s has an offer up; ask again in a moment\n", t.netname));
+			return;
+		}
+		Share_Expire(t);
 	}
 	if (sh_cool)
 	if (time < sh_cool[Share_Slot(e) * FS_MAXPLAYERS + slot])
@@ -200,15 +221,24 @@ void(entity e, float slot, float kind, float n) Share_Offer =
 	}
 	else if (kind == SH_PORTALS)
 	{
-		if (!PG_CanShare(e, t))
+		reason = PG_ShareBlock(e, t);
+		if (reason != "")
 		{
-			sprint(e, PRINT_HIGH, "^3share:^7 place both portals first; your guest must not have a gun or an active portal share\n");
+			sprint(e, PRINT_HIGH, sprintf("^3share:^7 %s\n", reason));
 			return;
 		}
 		n = 0;
 	}
-	else if (kind != SH_LIVE && kind != SH_LAYOUT)
+	else if (kind == SH_LAYOUT && n < 1)
+	{
+		sprint(e, PRINT_HIGH, "^3share:^7 there is no paint to send\n");
 		return;
+	}
+	else if (kind != SH_LIVE && kind != SH_LAYOUT)
+	{
+		sprint(e, PRINT_HIGH, "^3share:^7 unknown share option\n");
+		return;
+	}
 	e.sh_offerat = time;
 	sh_seq = (sh_seq % 99999) + 1;  // %g below prints it whole
 	t.sh_from = Share_Slot(e) + 1;
@@ -217,18 +247,25 @@ void(entity e, float slot, float kind, float n) Share_Offer =
 	t.sh_until = time + SH_WAIT;
 	t.sh_id = sh_seq;
 	stuffcmd(t, sprintf("share_ask %g %g %g %g %g\n", Share_Slot(e), kind, t.sh_n, SH_WAIT, sh_seq));
-	sprint(e, PRINT_HIGH, sprintf("^7share: asked %s\n", t.netname));
+	sprint(e, PRINT_HIGH, sprintf("^7share: sent an offer to %s; waiting for an answer\n", t.netname));
+	sprint(t, PRINT_HIGH, sprintf("^7share: offer from %s. F3 accepts, F4 declines (share yes / share no).\n", e.netname));
 };
 
 // `id` is the offer the card showed: a press that crosses a newer offer answers nothing.
-void(entity t, float yes, float id) Share_Answer =
+void(entity t, float yes, float id, float disabled) Share_Answer =
 {
 	local entity e;
 	local float kind, ok, pair;
+	local string reason;
 
 	if (!t.sh_from || id != t.sh_id)
 	{
 		sprint(t, PRINT_HIGH, "^3share:^7 that offer is gone\n");
+		return;
+	}
+	if (time >= t.sh_until)
+	{
+		Share_Expire(t);
 		return;
 	}
 	e = Share_Player(t.sh_from - 1);
@@ -239,25 +276,27 @@ void(entity t, float yes, float id) Share_Answer =
 		sprint(t, PRINT_HIGH, "^3share:^7 they have left\n");
 		return;
 	}
-	if (time > t.sh_until)
-	{
-		sprint(t, PRINT_HIGH, "^3share:^7 that offer ran out\n");
-		return;
-	}
 	if (!yes)
 	{
 		Share_Cool(Share_Slot(e), t);
-		sprint(e, PRINT_HIGH, sprintf("^7share: %s said no\n", t.netname));
+		sprint(e, PRINT_HIGH, sprintf("^7share: %s %s\n", t.netname, disabled ? "has share offers turned off" : "declined the offer"));
+		sprint(t, PRINT_HIGH, disabled ? "^7share: offer declined because share offers are off\n" : "^7share: you declined the offer\n");
 		return;
 	}
 	if (kind == SH_PORTALS)
 	{
-		if (PG_AdmitShare(e, t))
+		reason = PG_ShareBlock(e, t);
+		if (reason == "" && PG_AdmitShare(e, t))
 		{
 			sprint(e, PRINT_HIGH, sprintf("^7share: %s can use your portals in Practice\n", t.netname));
 			sprint(t, PRINT_HIGH, sprintf("^7share: using %s's portals in Practice; share stop to leave\n", e.netname));
 		}
-		else sprint(t, PRINT_HIGH, "^3share:^7 that portal pair is no longer available\n");
+		else
+		{
+			if (reason == "") reason = "the engine could not grant access to that portal pair";
+			sprint(e, PRINT_HIGH, sprintf("^3share:^7 portal offer failed: %s\n", reason));
+			sprint(t, PRINT_HIGH, sprintf("^3share:^7 portal offer failed: %s\n", reason));
+		}
 	}
 	else if (kind == SH_LIVE)
 	{
@@ -273,7 +312,10 @@ void(entity t, float yes, float id) Share_Answer =
 		sh_send[pair] = time + 120;
 		sh_left[pair] = min(t.sh_n, SH_LAYMAX);
 		sh_sendid[pair] = t.sh_id;
+		sh_written[pair] = 0;
 		stuffcmd(e, sprintf("share_send %g %g\n", Share_Slot(t), t.sh_id));
+		sprint(e, PRINT_HIGH, sprintf("^7share: %s accepted your paint layout\n", t.netname));
+		sprint(t, PRINT_HIGH, sprintf("^7share: receiving %s's paint layout\n", e.netname));
 	}
 	else if (kind == SH_SAVE)
 	{
@@ -283,6 +325,7 @@ void(entity t, float yes, float id) Share_Answer =
 		{
 			sprint(e, PRINT_HIGH, ok ? sprintf("^7share: %s has your save and its run\n", t.netname)
 			                         : sprintf("^3share:^7 %s could not take the save\n", t.netname));
+			if (!ok) sprint(t, PRINT_HIGH, "^3share:^7 could not receive the save\n");
 			return;
 		}
 		// No run behind it: the replay-point row (sl_saveview), a practice placement.
@@ -300,37 +343,59 @@ void(entity t, float yes, float id) Share_Answer =
 		                         : sprintf("^3share:^7 %s could not take the save\n", t.netname));
 		if (ok)
 			sprint(t, PRINT_HIGH, sprintf("^7share: position only -- %s\n", sl_giftwhy));
+		else sprint(t, PRINT_HIGH, "^3share:^7 could not receive the save position\n");
 	}
 };
 
-void(entity e, float slot) Share_Stop =
+void(entity e, entity t, float pair) Share_LayoutStop =
+{
+	sh_send[pair] = 0;
+	sprint(e, PRINT_HIGH, sprintf("^7share: paint layout to %s ended early (%g marks sent)\n", t.netname, sh_written[pair]));
+	sprint(t, PRINT_HIGH, sprintf("^7share: paint layout from %s ended early (%g marks sent)\n", e.netname, sh_written[pair]));
+};
+
+float(entity e, float slot) Share_Stop =
 {
 	local entity t;
-	local float i;
+	local float i, me, stopped, pair;
+
+	me = Share_Slot(e);
+	stopped = FALSE;
 
 	for (i = 0; i < FS_MAXPLAYERS; i = i + 1)
 	{
 		if (slot >= 0 && i != slot)
 			continue;
-		if (sh_send)
-			sh_send[i * FS_MAXPLAYERS + Share_Slot(e)] = 0;     // a layout coming to you ends too
 		t = Share_Player(i);
-		if (t && t != e) PG_StopShare(e, t);
-		if (!Share_Linked(Share_Slot(e), i))
-			continue;
-		t = edict_num(i + 1);
+		if (!t || t == e) continue;
+		if (PG_StopShare(e, t)) stopped = TRUE;
+		if (sh_send)
+		{
+			pair = me * FS_MAXPLAYERS + i;
+			if (sh_send[pair]) { Share_LayoutStop(e, t, pair); stopped = TRUE; }
+			pair = i * FS_MAXPLAYERS + me;
+			if (sh_send[pair]) { Share_LayoutStop(t, e, pair); stopped = TRUE; }
+		}
+		if (!Share_Linked(me, i)) continue;
+		stopped = TRUE;
 		Share_SetLink(e, t, 0);
 		sprint(e, PRINT_HIGH, sprintf("^7share: stopped painting with %s\n", t.netname));
 		if (clienttype(t) == CLIENTTYPE_REAL)
 			sprint(t, PRINT_HIGH, sprintf("^7share: %s stopped painting with you\n", e.netname));
 	}
+	return stopped;
 };
 
 void(entity e) PG_CancelShares =
 {
 	local entity t;
 	for (t = SV_PlNext(world); t; t = SV_PlNext(t))
-		if (t.sh_kind == SH_PORTALS && t.sh_from == Share_Slot(e) + 1) Share_Drop(t);
+		if (t.sh_kind == SH_PORTALS && t.sh_from == Share_Slot(e) + 1)
+		{
+			Share_Drop(t);
+			sprint(t, PRINT_HIGH, "^7share: portal offer cancelled because the owner no longer has the gun\n");
+			sprint(e, PRINT_HIGH, sprintf("^7share: portal offer to %s cancelled (gun unavailable)\n", t.netname));
+		}
 };
 
 void(entity e) Share_Disconnect =
@@ -340,6 +405,11 @@ void(entity e) Share_Disconnect =
 
 	me = Share_Slot(e);
 	Share_Stop(e, -1);
+	if (e.sh_from)
+	{
+		p = Share_Player(e.sh_from - 1);
+		if (p) sprint(p, PRINT_HIGH, sprintf("^7share: offer cancelled because %s left\n", e.netname));
+	}
 	e.sh_from = 0;
 	e.sh_offerat = 0;
 	e.sh_in = e.sh_inack = e.sh_rsent = e.sh_racked = 0;
@@ -356,31 +426,38 @@ void(entity e) Share_Disconnect =
 	p = find(world, classname, "player");
 	while (p)
 	{
-		if (p.sh_from == me + 1)
-		if (clienttype(p) == CLIENTTYPE_REAL)
+		if (p.sh_from == me + 1 && clienttype(p) == CLIENTTYPE_REAL)
+		{
 			Share_Drop(p);
+			sprint(p, PRINT_HIGH, "^7share: offer cancelled because the sender left\n");
+		}
 		p = find(p, classname, "player");
 	}
 };
 
-// Offers nobody answered: the card has gone on the receiver's side already.
 void() Share_Frame =
 {
-	local entity p, e;
-
-	p = SV_PlNext(world);
-	while (p)
+	local entity p, t;
+	local float i, base, pair, sweep;
+	sweep = FALSE;
+	if (sh_send && time >= sh_layoutsweep)
 	{
-		if (p.sh_from)
-		if (time > p.sh_until)
+		sweep = TRUE;
+		sh_layoutsweep = time + 1;
+	}
+	for (p = SV_PlNext(world); p; p = SV_PlNext(p))
+	{
+		if (p.sh_from && time >= p.sh_until) Share_Expire(p);
+		if (!sweep) continue;
+		base = Share_Slot(p) * FS_MAXPLAYERS;
+		for (i = 0; i < FS_MAXPLAYERS; i = i + 1)
 		{
-			e = Share_Player(p.sh_from - 1);
-			Share_Cool(p.sh_from - 1, p);
-			p.sh_from = 0;
-			if (e != world)
-				sprint(e, PRINT_HIGH, sprintf("^7share: %s did not answer\n", p.netname));
+			pair = base + i;
+			if (!sh_send[pair] || time < sh_send[pair]) continue;
+			t = Share_Player(i);
+			if (t) Share_LayoutStop(p, t, pair);
+			else sh_send[pair] = 0;
 		}
-		p = SV_PlNext(p);
 	}
 };
 
@@ -393,7 +470,7 @@ void(entity e, float cmdargc) Share_Command =
 	if (v == "offer" && cmdargc >= 4)
 		Share_Offer(e, stof(argv(2)), stof(argv(3)), stof(argv(4)));
 	else if (v == "answer")
-		Share_Answer(e, stof(argv(2)) != 0, stof(argv(3)));
+		Share_Answer(e, argv(2) == "1", stof(argv(3)), argv(4) == "1");
 	else if (v == "ack")
 	{
 		// What the receiver has parsed: never back, never past what was written.
@@ -402,13 +479,20 @@ void(entity e, float cmdargc) Share_Command =
 			e.sh_racked = n;
 	}
 	else if (v == "portalstop" && cmdargc == 3)
-		PG_StopShare(e, Share_Player(stof(argv(2))));
+	{
+		if (!PG_StopShare(e, Share_Player(stof(argv(2)))))
+			sprint(e, PRINT_HIGH, "^7share: no active portal share with that player\n");
+	}
 	else if (v == "stop")
-		Share_Stop(e, (cmdargc >= 3) ? stof(argv(2)) : -1);
+	{
+		if (!Share_Stop(e, (cmdargc >= 3) ? stof(argv(2)) : -1))
+			sprint(e, PRINT_HIGH, "^7share: no active share to stop\n");
+	}
 	else if (v == "status")
 		sprint(e, PRINT_HIGH, sprintf("share: relayed %g, dropped %g, dropped for you %g, unacknowledged %g, offer from %g kind %g\n",
 		                              e.sh_relayed, e.sh_dropped, e.sh_rdropped, e.sh_rsent - e.sh_racked,
 		                              e.sh_from - 1, e.sh_kind));
+	else sprint(e, PRINT_HIGH, "^3share:^7 unknown share command\n");
 };
 
 // Every event this client sends is counted as it arrives, admitted or not, and
@@ -464,12 +548,12 @@ float(entity e, entity t, float extra) Share_Room =
 	return TRUE;
 };
 
-void(entity e, entity t, float ev, vector o, vector n, vector c) Share_Write =
+float(entity e, entity t, float ev, vector o, vector n, vector c) Share_Write =
 {
 	local float rgb;
 
 	if (!Share_Room(e, t, 0))
-		return;
+		return FALSE;
 	n = normalize(n);
 	rgb = floor(c_x);
 	WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
@@ -489,6 +573,7 @@ void(entity e, entity t, float ev, vector o, vector n, vector c) Share_Write =
 	msg_entity = t;
 	multicast('0 0 0', SH_MC_ONE);
 	e.sh_relayed = e.sh_relayed + 1;
+	return TRUE;
 };
 
 // A disc just painted: to everyone painting with this player.
@@ -558,7 +643,7 @@ void(float code, vector o, vector n, vector c) CSEv_pl_fvvv =
 		pair = Share_Slot(self) * FS_MAXPLAYERS + Share_Slot(t);
 		sh_left[pair] = sh_left[pair] - 1;
 		sh_send[pair] = max(sh_send[pair], time + 60);      // a slow stream is still a live one
-		Share_Write(self, t, SH_EV_LDISC, o, n, c);
+		if (Share_Write(self, t, SH_EV_LDISC, o, n, c)) sh_written[pair] = sh_written[pair] + 1;
 	}
 	else
 		Share_Write(self, t, SH_EV_DISC, o, n, c);
@@ -567,13 +652,23 @@ void(float code, vector o, vector n, vector c) CSEv_pl_fvvv =
 void(float code, float count) CSEv_ple_ff =
 {
 	local entity t;
+	local float pair, written, expected;
 
 	Share_Got(self, TRUE);
 	t = Share_StreamTo(code, TRUE);
 	if (t == world)
 		return;
 	if (floor(code) & 64)
-		sh_send[Share_Slot(self) * FS_MAXPLAYERS + Share_Slot(t)] = 0;
+	{
+		pair = Share_Slot(self) * FS_MAXPLAYERS + Share_Slot(t);
+		sh_send[pair] = 0;
+		written = sh_written[pair];
+		expected = sh_left[pair] + written;
+		if (count >= 0) expected = max(expected, min(SH_LAYMAX, floor(count)));
+		sprint(self, PRINT_HIGH, sprintf("^7share: paint layout to %s: %g/%g marks sent\n", t.netname, written, expected));
+		sprint(t, PRINT_HIGH, sprintf("^7share: paint layout from %s: %g/%g marks sent\n", self.netname, written, expected));
+		return; // layout totals are reported above; SH_EV_END counts live paint only
+	}
 	// Charged like a disc, and to the receiver's window: a flood of these cannot fill
 	// their backlog either (review round 1).
 	if (!Share_Admit(self, '0 0 0', '0 0 1', '0 1 1'))

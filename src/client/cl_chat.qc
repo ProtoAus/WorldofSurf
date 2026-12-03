@@ -488,6 +488,7 @@ void(string line) Chat_Push =
   echo-everything-else rule that comes with it.
 */
 void(string msg) Ev_ServerPrint;   // cl_entview.qc, Patch 776: keeps ent_info's reply for a pinned card
+void(string msg) Share_ServerPrint;
 
 void(string msg, float level) CSQC_Parse_Print =
 {
@@ -498,6 +499,7 @@ void(string msg, float level) CSQC_Parse_Print =
 		PE_Note(strcat("sv ", (substring(msg, strlen(msg) - 1, 1) == "\n") ? substring(msg, 0, strlen(msg) - 1) : msg));
 		PE_ServerPrint(msg);
 		Ev_ServerPrint(msg);
+		Share_ServerPrint(msg);
 		print(msg);
 		return;
 	}

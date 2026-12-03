@@ -1707,6 +1707,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 
 	if (evtype == IE_KEYDOWN)
 	{
+		// An incoming offer takes its displayed answer keys ahead of passive shortcuts.
+		if ((scanx == K_F3 || scanx == K_F4) && Share_Key(scanx)) return TRUE;
 		// Patch 776: ent_view's mouse1/mouse2, before Keys_Edge so the key HUD
 		// shows no duck or jump the game never got.  See Ev_PassiveMouse.
 		if (Ev_PassiveMouse(scanx))
