@@ -21,6 +21,9 @@
 
 ## next
 
+### P2100 Global chat drops the misleading [menu] label
+- Cross-lobby messages no longer show [menu] before the sender's name. The sender's map or course still appears when provided.
+
 ### P2096 Smoother fast turns with LateWarp 2
 - Wayland OpenGL LateWarp 2 smooths the jump when a fast turn reaches the angle limit. Optional `r_latewarp_overscan` (0-25 percent per edge, off by default) adds scene coverage without changing displayed FOV.
 

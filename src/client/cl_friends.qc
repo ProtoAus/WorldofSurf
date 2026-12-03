@@ -486,8 +486,7 @@ float(string cmd) Friends_ConsoleCommand =
 		s = uri_unescape(argv(3));
 		if (!Chat_Silenced(nm))
 		{
-			// P1187: a lobby tags its posts "[#4] " or "[lobby] " (sv_social.qc Social_RoomTag);
-			// untagged is the menu.
+			// Preserve legacy lobby tags. Other bodies may start with a map/course, not a menu label.
 			k = strstrofs(s, "] ", 0);
 			if (substring(s, 0, 8) == "[lobby] ")
 				k = 6;
@@ -499,7 +498,7 @@ float(string cmd) Friends_ConsoleCommand =
 			else if (k > 0)
 				s = strcat("^5", substring(s, 0, k + 1), "^7 ", nm, "^7: ", substring(s, k + 2, -1));
 			else
-				s = strcat("^5[menu]^7 ", nm, "^7: ", s);
+				s = strcat(nm, "^7: ", s);
 			if (Friends_MarkSafe(argv(1))) chat_push_mark = argv(1);
 			Chat_Push(s);
 			print(strcat(s, "\n"));

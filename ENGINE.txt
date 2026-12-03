@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2100: global chat no longer assumes unrecognized location tags mean [menu] (client QC only; no engine pin, protocol or qcbuild change).
 # P2096: smoother Wayland OpenGL LateWarp 2 and optional overscan.
 # P2094: portal Practice lobby profile and OpenGL aperture flicker fix.
 # P2091: replay capture hides net_graph in HUD Hidden; adjustable motion blur.
@@ -976,7 +977,7 @@ commit   b890e2462897fd56765efe2b9337f4f36902958d
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2096-release0180
-patch    2096
+patch    2100
 # P2093: measured net_graph bandwidth; P2092: restore ahop_coast train.
 # P1954: optional client prediction-cache improvement; no server or protocol dependency.
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
