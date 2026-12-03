@@ -21,6 +21,9 @@
 
 ## next
 
+### P2116 Reframe as the next ramp is painted
+- Add paint looks ahead and glides with the brush on connected ramps. After a big gap or around a blocked corner, it cuts to the new ramp as the paint arrives instead of flying through the map.
+
 ### P2115 Paint a run from the scoreboard
 - Choose Add paint next to Lines on a run with a demo. Your Player HUD paint brush marks the ramps the rider touched, including overhead ramps on a headsurf.
 - A HUD-free overview follows the painting from behind the rider's approach. Press Esc to return to play early; the paint stays on the map until you clear it or leave.

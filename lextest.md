@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## P2116 Add paint camera handoffs
+- Play **Add paint** on Classics stage 13. Look for a glide along each connected stretch and a cut to the brush at the next distant or hidden ramp, without a view through the wall. If a shot feels late, note the ramp or the rough point in the sequence. Human acceptance pending; automated capture and dot coverage checked.
+
 ## P2115 scoreboard Add paint
 - On the Local or Online board, click **Add paint** beside **Lines** on a row with a demo. Try Kitsune stage 2, then a longer headsurf run (e.g. Classics stage 13). Check that the paint uses your Player HUD brush, stays on the actual ramp, and that the camera follows the fresh paint without hiding behind walls. On a long run, watch the transitions between ramps and say if the moving shots feel too close or too quick.
 - Press Esc halfway through a second run. Check that normal camera and HUD return, existing paint remains, and Lines and Watch still work. If using `ui_native_scores 1`, check that both actions fit at your usual window width. Owner visual / input acceptance pending.

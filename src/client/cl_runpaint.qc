@@ -2,6 +2,7 @@
 // run line: its chords can cross a gap, cut a corner, or bridge a teleport.
 #define RUNPAINT_STEP 0.010
 #define RUNPAINT_LOOK 64
+#define RUNPAINT_LEAD 16
 #define RUNPAINT_HOLD 3
 
 typedef struct {
@@ -15,8 +16,8 @@ RunPaintDot runpaint_q[RUNPAINT_LOOK];
 float runpaint_head, runpaint_count, runpaint_row, runpaint_fail, runpaint_eof;
 float runpaint_credit, runpaint_age, runpaint_hold, runpaint_placed, runpaint_havecam;
 float runpaint_size, runpaint_alpha, runpaint_random, runpaint_start, runpaint_end;
-float runpaint_stamp, runpaint_yaw, runpaint_aimyaw;
-vector runpaint_rgb, runpaint_hit, runpaint_normal, runpaint_goal, runpaint_focus, runpaint_eye;
+float runpaint_stamp, runpaint_yaw, runpaint_aimyaw, runpaint_eyeok;
+vector runpaint_rgb, runpaint_hit, runpaint_normal, runpaint_goal, runpaint_focus, runpaint_eye, runpaint_camnormal;
 entity runpaint_probe;
 
 void() RunPaint_Begin =
@@ -33,7 +34,7 @@ void() RunPaint_Begin =
 	runpaint_head = runpaint_count = runpaint_fail = runpaint_eof = FALSE;
 	runpaint_age = runpaint_hold = runpaint_placed = runpaint_havecam = 0;
 	runpaint_credit = RUNPAINT_STEP;
-	runpaint_aimyaw = 0;
+	runpaint_aimyaw = runpaint_eyeok = 0;
 	runpaint_random = !strcmp(cvar_string("paint_color"), "random");
 	runpaint_rgb = Paint_RGB();
 	runpaint_size = Paint_Size();
@@ -117,7 +118,7 @@ void() RunPaint_Fill =
 			if (moved < 60) continue;
 			if (!RunPaint_Contact(org, hi, '0 0 1', slot))
 			if (!RunPaint_Contact(org, hi, '0 0 -1', slot)) continue;
-				if (!(flags & WT_F_RAMPI))
+			if (!(flags & WT_F_RAMPI))
 			if (fabs(vel * runpaint_q[slot].normal) > max(48, moved * 0.12)) continue;
 		}
 		runpaint_q[slot].time = tick;
@@ -126,10 +127,54 @@ void() RunPaint_Fill =
 	}
 };
 
+// Decide on the incoming *contact*, not from a position on the line between
+// them. A big gap through empty space isn't a camera move worth showing.
+string(vector hit, vector normal, float tick, float next) RunPaint_Edit =
+{
+	local float dist, gap, turn;
+	local vector n, a;
+	dist = vlen(runpaint_q[next].hit - hit);
+	gap = (runpaint_q[next].time - tick) / rec_wt_tickrate;
+	n = runpaint_q[next].normal;
+	turn = normal * n;
+	if (dist > 800 || (dist > 170 && gap > 0.65)) return "gap";
+	if (dist > 28 && turn < -0.25) return "opposite face";
+	if (dist > 72 && turn < 0.8)
+	{
+		a = runpaint_q[next].hit + n * 28;
+		traceline(hit + normal * 28, a, MOVE_NOMONSTERS, world);
+		if (trace_fraction < 1) return "hidden ramp";
+	}
+	return "";
+};
+
+vector(float i) RunPaint_LookAhead =
+{
+	local vector a, lead;
+	local float prev, next, j, count;
+	a = runpaint_q[i].hit + runpaint_q[i].normal * 24;
+	lead = a;
+	prev = i;
+	count = min(runpaint_count, RUNPAINT_LEAD + 1);
+	for (j = 1; j < count; j = j + 1)
+	{
+		next = (i + j) % RUNPAINT_LOOK;
+		if (strcmp(RunPaint_Edit(runpaint_q[prev].hit, runpaint_q[prev].normal, runpaint_q[prev].time, next), "")) break;
+		if (vlen(runpaint_q[next].hit - runpaint_q[i].hit) > 245) break;
+		lead = runpaint_q[next].hit + runpaint_q[next].normal * 24;
+		prev = next;
+	}
+	traceline(a, lead, MOVE_NOMONSTERS, world);
+	if (trace_startsolid) return a;
+	if (trace_fraction < 1) lead = a + (trace_endpos - a) * 0.85;
+	return lead;
+};
+
 void(float dt) RunPaint_Frame =
 {
-	local float i, h, cut, n;
-	local vector hit, norm, v, a;
+	local float i, h, n, jump;
+	local vector hit, norm, v, a, lead;
+	local string cut;
 
 	if (!runpaint_on || dt <= 0) return;
 	runpaint_age = runpaint_age + dt;
@@ -154,19 +199,26 @@ void(float dt) RunPaint_Frame =
 		norm = runpaint_q[i].normal;
 		v = runpaint_q[i].vel;
 		a = hit + norm * 24;
-		cut = (!runpaint_havecam || vlen(hit - runpaint_hit) > 900 ||
-		       runpaint_q[i].time - runpaint_stamp > rec_wt_tickrate * 1.5);
-		// Leave the shot on a ramp until the action is moving out of frame.
-		if (cut || vlen(a - runpaint_goal) > 220)
+		cut = "opening";
+		if (runpaint_havecam) cut = RunPaint_Edit(runpaint_hit, runpaint_normal, runpaint_stamp, i);
+		// Don't reveal the next ramp on a frame that still belongs to this shot.
+		jump = strcmp(cut, "");
+		if (jump && n) break;
+		if (jump || vlen(a - runpaint_goal) > 150)
 		{
-			runpaint_goal = a + normalize([v_x, v_y, v_z * 0.35]) * 100;
+			lead = RunPaint_LookAhead(i);
+			runpaint_goal = a + (lead - a) * 0.65;
 			if (vlen([v_x, v_y, 0]) >= 40) runpaint_aimyaw = vectoyaw(v);
-		}
-		if (cut)
-		{
-			runpaint_focus = runpaint_goal = a;
-			runpaint_yaw = runpaint_aimyaw;
-			runpaint_eye = '0 0 0';
+			if (jump)
+			{
+				runpaint_focus = runpaint_goal;
+				runpaint_camnormal = norm;
+				runpaint_yaw = runpaint_aimyaw;
+				runpaint_eyeok = FALSE;
+				PVS_Forget();
+				dprint(sprintf("add paint: shot cut (%s) before dot %g\n", cut, runpaint_placed + 1));
+			}
+			else dprint(sprintf("add paint: shot move before dot %g\n", runpaint_placed + 1));
 		}
 		runpaint_havecam = TRUE;
 		runpaint_hit = hit;
@@ -199,13 +251,14 @@ vector(vector pivot, float yaw, float back, float lift) Overview_ApproachEye =
 void(float dt) RunPaint_Camera =
 {
 	local vector anchor, target, cam, best, angles;
-	local float i, yaw, d, span, bestspan, side, turn;
+	local float i, yaw, d, span, bestspan, side, turn, blocked;
 
 	if (!runpaint_havecam) return;
 	yaw = runpaint_aimyaw - runpaint_yaw;
 	yaw = yaw - 360 * floor((yaw + 180) / 360);
 	runpaint_yaw = runpaint_yaw + yaw * min(1, dt * 2.4);
-	runpaint_focus = runpaint_focus + (runpaint_goal - runpaint_focus) * min(1, dt * 5);
+	runpaint_focus = runpaint_focus + (runpaint_goal - runpaint_focus) * min(1, dt * 6);
+	runpaint_camnormal = normalize(runpaint_camnormal + (runpaint_normal - runpaint_camnormal) * min(1, dt * 5));
 	anchor = runpaint_hit + runpaint_normal * 24;
 	target = runpaint_focus;
 	traceline(anchor, target, MOVE_NOMONSTERS, world);
@@ -218,7 +271,7 @@ void(float dt) RunPaint_Camera =
 	for (i = 0; i < 3; i = i + 1)
 	{
 		turn = (i == 0) ? 0 : ((i == 1) ? 46 : -46);
-		cam = Overview_ApproachEye(target + runpaint_normal * 150, yaw + turn, d, side * d * 0.72);
+		cam = Overview_ApproachEye(target + runpaint_camnormal * 150, yaw + turn, d, side * d * 0.72);
 		traceline(anchor, cam, MOVE_NOMONSTERS, world);
 		span = trace_fraction;
 		if (trace_startsolid) span = 0;
@@ -230,11 +283,33 @@ void(float dt) RunPaint_Camera =
 		if (!i && span > 0.63) break; // prefer behind unless it's boxed in
 	}
 	if (!bestspan) return;
-	if (runpaint_eye == '0 0 0') runpaint_eye = best;
-	cam = runpaint_eye + (best - runpaint_eye) * min(1, dt * 6);
-	traceline(anchor, cam, MOVE_NOMONSTERS, world);
-	if (trace_fraction < 1 || pointcontents(cam) == CONTENT_SKY) cam = best;
+	cam = best;
+	if (runpaint_eyeok)
+	{
+		cam = runpaint_eye + (best - runpaint_eye) * min(1, dt * 7);
+		// Check both the dolly's path and the composition. If the corner
+		// hides the new paint from our old eye, cut instead of crossing it.
+		traceline(runpaint_eye, cam, MOVE_NOMONSTERS, world);
+		blocked = (trace_startsolid || trace_fraction < 1);
+		if (!blocked)
+		{
+			traceline(anchor, cam, MOVE_NOMONSTERS, world);
+			blocked = (trace_startsolid || trace_fraction < 1 || pointcontents(cam) == CONTENT_SKY);
+		}
+		if (blocked)
+		{
+			traceline(anchor, runpaint_eye, MOVE_NOMONSTERS, world);
+			if (!trace_startsolid && trace_fraction == 1) cam = runpaint_eye;
+			else
+			{
+				cam = best;
+				PVS_Forget();
+				dprint(sprintf("add paint: shot cut (occluded view) at dot %g\n", runpaint_placed));
+			}
+		}
+	}
 	runpaint_eye = cam;
+	runpaint_eyeok = TRUE;
 	// Aim primarily at the smoothed center, but keep the brush in frame.
 	angles = vectoangles((target * 0.68 + anchor * 0.32) - cam);
 	setproperty(VF_ORIGIN, cam);

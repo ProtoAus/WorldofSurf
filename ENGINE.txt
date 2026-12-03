@@ -983,7 +983,8 @@ commit   a960f941e1f322ac68a046461208749728b274e0
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2115
-patch    2115
+patch    2116
+# P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.
 # P1935: client and server now default to a 200000 B/s gameplay rate. lobby.cfg also sets the cap for older server executables. net_graph separates reported choke from other sequence gaps. tools/p1935-netrate.md. This is a source pin, not a binary deployment record.
