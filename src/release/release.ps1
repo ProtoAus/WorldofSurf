@@ -442,7 +442,10 @@ $DenyPatterns = @(
     '(^|/)(client|momentum)\.dll$'     # cheat samples -- moved to C:\FTESurf-private
     '(^|/)Turnbind\.exe$'              #   2026-09-14; kept as a tripwire, see header
     '(^|/)config\.json$'               #   (Turnbind's, among others)
-    '\.(cpp|env|bsp|log|py|pyc)$'      # py: strafepro is Python, and tools\ never ships
+    '\.(cpp|env|bsp|log|pyc)$'
+    # P2111: only the two named shipped GoldSrc source helpers. The Linux stage
+    # verifies both against native binary pins. Other Python still trips the guard.
+    '^(?!ftesurf/scripts/goldsrc/(?:gsrcimport|gsrcpack)\.py$).*\.py$'
     '(^|/)(testrun|test)/'             # P330: cfg/testrun became cfg/test; data/testrun rec fixtures stay denied too
     '(^|/)\.git'
     '(^|/)crashaddr\.txt$'
