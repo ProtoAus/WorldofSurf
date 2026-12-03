@@ -40,7 +40,16 @@
     </div>
   </div>
   <div class="card">
-    <h2>Accounts <span class="muted" style="font-weight:400" id="summary"></span></h2>
+    <h2>Accounts</h2>
+    <div class="row" role="search" aria-label="Accounts">
+      <label for="account-search">Search accounts</label>
+      <input type="search" id="account-search" placeholder="Name, SteamID, badge, item, state or note"
+             autocomplete="off" spellcheck="false" maxlength="200" aria-controls="accounts">
+      <button type="button" id="account-clear">Clear</button>
+    </div>
+    <p class="muted" id="summary" role="status">Loading accounts…</p>
+    <p class="note"><strong>Zoner</strong> is a recognition badge. Publishing zones requires a separate
+    <strong>Zone Admin</strong> grant. <strong>Mapper Admin</strong> allows F8 map publishing, not zone publishing.</p>
     <div class="scroll">
       <table id="accounts"><thead><tr>
         <th>name</th><th>SteamID</th><th class="num">installs</th>
@@ -76,8 +85,25 @@ const kitChoice = document.getElementById("kit-choice");
 const kitHint = document.getElementById("kit-hint");
 const kitApply = document.getElementById("kit-apply");
 let kitAccount, kitActions;
+const accountSearch = document.getElementById("account-search");
+const accountClear = document.getElementById("account-clear");
+let accounts = null;
 
 function badgeMask(c) { return c.roles | (c.badges || 0); }
+function cosmetics(a) { return a.cosmetics || {roles: 0, items: []}; }
+function badgeNames(c) {
+  const mask = badgeMask(c);
+  return mask & 1 ? ["Tester", ...BADGES.filter(entry => mask & entry.bit).map(entry => entry.name)] : [];
+}
+function matchesAccount(a, words) {
+  if (!words.length) return true;
+  const c = cosmetics(a), names = badgeNames(c);
+  const fields = [a.name, a.name?.replace(/\^[0-9]/g, ""), a.steamid, a.note,
+    a.banned ? "banned" : "ok active", ...names];
+  if (names.length) fields.push(...ITEMS.filter(entry => c.items.some(i => i.id === entry.id)).map(entry => entry.name));
+  const text = fields.join(" ").toLowerCase();
+  return words.every(word => text.includes(word));
+}
 function showKitAction() {
   const action = kitActions[kitChoice.value];
   kitApply.disabled = !action;
@@ -183,13 +209,10 @@ function accountRow(a) {
   b.dataset.seen = String(a.banned);
   b.dataset.name = a.name || "(never signed in)";
   act.appendChild(b);
-  const kit = el("td", "kit-cell"), c = a.cosmetics || {roles: 0, items: []};
-  const mask = badgeMask(c);
-  if (mask & 1) {
-    const names = ["Tester", ...BADGES.filter(entry => mask & entry.bit).map(entry => entry.name)];
-    const summary = el("div", "muted", names.length + (names.length === 1 ? " badge" : " badges") +
-      " · " + c.items.length + (c.items.length === 1 ? " item" : " items"));
-    summary.title = names.join(", ");
+  const kit = el("td", "kit-cell"), c = cosmetics(a), names = badgeNames(c);
+  if (names.length) {
+    const summary = el("div", "muted", names.join(", ") + " · " + c.items.length +
+      (c.items.length === 1 ? " item" : " items"));
     const manage = el("button", "", "Manage…");
     manage.dataset.sid = a.steamid;
     manage.setAttribute("aria-label", "Manage inventory and badges for " + (a.name || a.steamid));
@@ -211,24 +234,45 @@ async function load() {
     r = await fetch("/admin/api/accounts", {credentials: "same-origin"});
     if (r.status === 401) { location.href = "/admin/login"; return; }
     j = await r.json();
-  } catch (e) { toast("could not load accounts: " + e.message, false); return; }
-  if (!j.ok) { toast(j.error || "failed", false); return; }
-  const tb = document.querySelector("#accounts tbody");
-  tb.replaceChildren();
-  for (const a of j.accounts) tb.appendChild(accountRow(a));
-  if (!tb.children.length) {
-    const tr = el("tr"), td = el("td", "empty", "nobody has signed in through Steam yet");
-    td.colSpan = 10; tr.appendChild(td); tb.appendChild(tr);
-  }
-  const banned = j.accounts.filter(a => a.banned).length;
-  document.getElementById("summary").textContent =
-    "— " + j.accounts.length + " accounts, " + banned + " banned";
+  } catch (e) { accountsError("Could not load accounts: " + e.message); return; }
+  if (!j.ok) { accountsError(j.error || "Could not load accounts."); return; }
+  accounts = j.accounts;
+  renderAccounts();
   const m = document.getElementById("mode");
   m.className = j.ranked_linked ? "note" : "note bad";
   m.textContent = j.ranked_linked
     ? "A banned account's rows leave every board (kept, and back on an unban), its runs are not stored, and its installs are told when they connect."
     : "Ranked times do not need a linked account yet (SURFD_RANKED_LINKED=0): a ban is told to the account's installs and stops it linking, but its runs are still stored, under the install's own id.";
 }
+
+function accountsError(message) {
+  if (!accounts) document.getElementById("summary").textContent = "Could not load accounts.";
+  toast(message, false);
+}
+function renderAccounts() {
+  if (!accounts) return;
+  const query = accountSearch.value.trim().toLowerCase();
+  const words = query ? query.split(/\s+/) : [];
+  const matches = accounts.filter(a => matchesAccount(a, words));
+  const rows = document.createDocumentFragment();
+  for (const a of matches) rows.appendChild(accountRow(a));
+  if (!matches.length) {
+    const empty = accounts.length ? "No accounts match your search." : "Nobody has signed in through Steam yet.";
+    const tr = el("tr"), td = el("td", "empty", empty);
+    td.colSpan = 10; tr.appendChild(td); rows.appendChild(tr);
+  }
+  document.querySelector("#accounts tbody").replaceChildren(rows);
+  lock(busy);
+  const banned = matches.filter(a => a.banned).length;
+  document.getElementById("summary").textContent =
+    `Showing ${matches.length} of ${accounts.length} accounts · ${banned} banned in results`;
+}
+accountSearch.addEventListener("input", renderAccounts);
+accountClear.addEventListener("click", () => {
+  accountSearch.value = "";
+  renderAccounts();
+  accountSearch.focus();
+});
 
 document.getElementById("ban").addEventListener("click", () => {
   const sid = document.getElementById("sid").value.trim();

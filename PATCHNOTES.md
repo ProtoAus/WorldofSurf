@@ -21,6 +21,9 @@
 
 ## next
 
+### P2104 Search the admin Accounts page
+- Find players by name, SteamID, badge, item, account status, or note. The page now explains which badges are recognition and which permissions allow publishing.
+
 ### P2103 NaissanceE keeps its authored lighting
 - NaissanceE loads its realtime lights automatically. OpenGL combines eligible prop lighting passes to reduce draw work without turning off lights or trimming distant props.
 - Strata static props can render at their authored scale on each axis. Ranked collision and movement rules are unchanged.

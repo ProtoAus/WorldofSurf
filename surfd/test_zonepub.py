@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real Ed25519, account/role, nonce, bounds and preservation falsifiers."""
+from contextlib import closing
 import hashlib
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import unittest
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import ed25519
+import inventory
 import zonepub as z
 
 SEED = bytes(range(32))
@@ -78,6 +80,25 @@ class Upload(unittest.TestCase):
     def test_linked_nonadmin_is_denied(self):
         self.assertEqual(self.upload(self.challenge()).status_code,403)
         self.assertFalse(self.drafts())
+    def test_zoner_badge_does_not_grant_zone_publish(self):
+        with closing(sqlite3.connect(self.main)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.executescript(inventory.SQL)
+            inventory.ensure_event_schema(db)
+            inventory.ensure_badge_schema(db)
+            self.assertEqual(inventory.administer(db, SID, 'add-role', 'zoner')['roles'], 3)
+        denied = self.upload(self.challenge())
+        self.assertEqual((denied.status_code, denied.json['error']), (403, 'This Steam account is not a zone admin'))
+        self.assertFalse(self.drafts())
+        self.grant()
+        self.assertEqual(self.upload(self.challenge()).json['ok'], 1)
+        with z.connect(self.store) as db:
+            db.execute('DELETE FROM roles WHERE steamid=?', (SID,))
+        self.assertEqual(self.upload(self.challenge()).status_code, 403)
+        with closing(sqlite3.connect(self.main)) as db:
+            db.row_factory = sqlite3.Row
+            self.assertEqual(inventory.public(db, SID)['roles'], 3)
+        self.assertEqual(len(self.drafts()), 1)
     def test_refusal_reaches_the_game_with_its_reason(self):
         # P826: on the wire a refusal is 200, ok=0, the reason and the code (the raw client).
         r = self.c.c.post('/api/zones/draft',data=self.envelope(self.challenge()),content_type='application/json')
