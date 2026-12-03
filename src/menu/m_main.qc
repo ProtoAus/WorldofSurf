@@ -252,6 +252,10 @@ float() Mgs_First;              // the first GoldSrc row; they are the list's la
 float() Mgs_Count;
 float(float row) Mgs_Row;
 float(float row) Mgs_Gx;        // a row the catalogue lists as not available
+float(float row) Mgs_Local;
+string(float row) Mgs_Show;
+float() Mgs_CanImport;
+float(float width, float y) Mgs_ImportStrip;
 float(float row) Mgs_Cat;
 float(float row) Mgs_Keep;
 float(string id) Mgs_Find;
@@ -3497,7 +3501,8 @@ void() ui_refilter =
 			if (bufstr_get(ms_var, i) == "") continue;
 			if (bufstr_get(ms_enabled, stof(bufstr_get(ms_var, i))) == "0") continue;
 		}
-		if (q != "" && strstrofs(strtolower(bufstr_get(ms_name, i)), q) < 0)
+		if (q != "" && strstrofs(strtolower(bufstr_get(ms_name, i)), q) < 0 &&
+			(!gsl || strstrofs(Mgs_Show(i), q) < 0))
 		{
 			// ...unless it is the name of the build folded into this row.
 			if (bufstr_get(ms_var, i) == "")
@@ -4150,6 +4155,14 @@ void(string mapname) ui_launch_local =
 
 float(string mapname) ui_dl_holds;    // below the download state: TRUE while this map's own download runs
 
+void() ui_playlocal_close =
+{
+	// The search that found this map has done its job. Arm the field to select
+	// itself next time it is clicked; the box still draws the current selection.
+	ms_query_stale = TRUE;
+	m_close();
+};
+
 void(string mapname) ui_playlocal_now =
 {
 	if (ui_dl_holds(mapname))
@@ -4167,12 +4180,7 @@ void(string mapname) ui_playlocal_now =
 	localcmd("set sv_zones_curated 1\n");
 	localcmd(sprintf("map %S\n", mapname));
 
-	// The search that found this map has done its job.  Arm the field to select
-	// itself the next time it is clicked -- not now, because ms_selected stays
-	// and the box draws the selection right-aligned beside the query.
-	ms_query_stale = TRUE;
-
-	m_close();
+	ui_playlocal_close();
 };
 
 /*
@@ -4524,7 +4532,7 @@ void(float eventmax) ui_launch_mode =
 	// Only a data-marked Story Play passes eventmax. Ordinary launches clear
 	// earlier requests, including another attempt on the exact same map.
 	ui_eventfog_target(eventmax ? mapname : "");
-	if (!Mgs_Gx(ms_selected) && ui_online_opt())
+	if (!Mgs_Gx(ms_selected) && !Mgs_Local(ms_selected) && ui_online_opt())
 	if (Lob_JoinAsk(mapname))
 	{
 		/*
@@ -8045,7 +8053,7 @@ float(float width, float y) ui_map_filters =
 	for (group = 0; group < 5; group = group + 1)
 	{
 		heading = group == 0 ? "Tier" : (group == 1 ? "Mode" : (group == 2 ? "Library" : (group == 3 ? "Extra" : "Sort")));
-		n = group == 0 ? 11 : (group == 1 ? 0 : (group == 2 ? SRCF_NCHIPS + (Mgs_Count() > 0) : (group == 3 ? 2 : 3)));
+		n = group == 0 ? 11 : (group == 1 ? 0 : (group == 2 ? SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()) : (group == 3 ? 2 : 3)));
 		ui_filter_font(ui_font_display);
 		gw = stringwidth(heading, TRUE, sui_native_text_size(UI_MAP_FILTER_HEADING)) + 12;
 		ui_filter_font(ui_font_ui);
@@ -8152,6 +8160,8 @@ void(vector screensize) screen_create =
 	sui_push_frame(pos, size);
 	// Always visible: only the old collapse button is retired.
 	y = ui_map_filters(inner, 48);
+	if (ms_srcf == SRC_BIT_GS)
+		y = Mgs_ImportStrip(inner, y);
 
 	/*
 	  ---- map picker: ONE box, and the list is always open ----------------

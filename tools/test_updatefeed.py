@@ -128,6 +128,31 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(feed.object_bytes(self.root / 'feed/objects', row['hash'], row['size']),
                              (self.win / path).read_bytes())
 
+    def test_local_goldsrc_helpers_ship_as_ordinary_signed_files(self):
+        source = Path(__file__).resolve().parents[1] / 'ftesurf/scripts/goldsrc'
+        self.build(name='prior', version='0.1.24')
+        previous = (self.root / 'prior/update.json').read_bytes()
+        for game in feed.IDENTITIES:
+            with self.subTest(game=game):
+                linux = stage(self.root / ('linux-' + game), 'linux64', game)
+                output = self.root / ('feed-' + game)
+                expected = {}
+                for name in ('gsrcimport.py', 'gsrcpack.py'):
+                    path = f'{game}/scripts/goldsrc/{name}'
+                    expected[path] = (source / name).read_bytes()
+                    (linux / path).parent.mkdir(parents=True, exist_ok=True)
+                    (linux / path).write_bytes(expected[path])
+                prior = previous if game == feed.WORLDOFSURF else None
+                feed.build({'linux64': linux}, output, '0.1.25',
+                           ['https://dl.proto.bar/ftesurf/update'], SEED, KEY, game=game, previous=prior)
+                payload = feed.verify((output / 'update.json').read_bytes(), KEY)
+                rows = {f['path']: f for f in payload['files']}
+                self.assertFalse(payload.get('files_ext'))
+                for path, data in expected.items():
+                    row = rows[path]
+                    self.assertEqual(feed.object_bytes(output / 'objects', row['hash'], row['size']), data)
+                self.assertFalse(feed.managed(f'{game}/downloads/goldsrc/imported/catalog.txt', game))
+
     def test_p1668_linux_imgui_rides_files_ext(self):
         """Still never a "files" path (every reader before launcher 0.1.7 and every engine would refuse the whole feed);
         a Linux stage's plugin goes to "files_ext", which only launcher 0.1.7+ reads."""

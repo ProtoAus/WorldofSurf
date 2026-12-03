@@ -52,7 +52,10 @@ var float mgs_tcat = -1;        // GC_BHOP | GC_CLIMB | GC_OTHER
 var float mgs_tkb = -1;         // gs: the download in KB, as mapdl.txt sizes are (a float holds 2^24 exactly)
 var float mgs_tneed = -1;       // gs: the needs sum
 var float mgs_twhy = -1;        // gx: why not; gs: what it lacks (P1669, Mgs_Warn); in words
-float  mgs_tn, mgs_tgx;         // rows; how many of them are gx
+float  mgs_tn, mgs_tgx, mgs_tlocal;  // total; unavailable official rows; local rows at the end
+float  mgs_importstate, mgs_importpending;
+float(float action, string id) goldsrcimport = #0;
+void() Mgs_ImportTick;
 float  mgs_tnb, mgs_tnk;        // gs rows that are bhop, kz
 string mgs_tkey;                // strzoned
 hashtable mgs_byid;             // id -> index + 1
@@ -66,7 +69,9 @@ float  mgs_loadms, mgs_parsems; // the last Mgs_Append, and its Mgs_Load share
 float() Mgs_Count = { return mgs_rows; };
 float() Mgs_First = { return mgs_rows ? min(mgs_row0, ms_count) : ms_count; };
 float(float row) Mgs_Row = { return (mgs_rows > 0 && row >= mgs_row0 && row < ms_count); };
-float(float row) Mgs_Gx = { return (Mgs_Row(row) && row - mgs_row0 >= mgs_tn - mgs_tgx); };
+float(float row) Mgs_Local = { return (Mgs_Row(row) && row - mgs_row0 >= mgs_tn - mgs_tlocal); };
+float(float row) Mgs_Gx = { return (Mgs_Row(row) && !Mgs_Local(row) && row - mgs_row0 >= mgs_tn - mgs_tlocal - mgs_tgx); };
+float() Mgs_CanImport = { return checkbuiltin(goldsrcimport) && mgs_importstate != -1; };
 
 // ui_cat_load: the catalogue's kind as a gametype, 0 for a row that is not GoldSrc.
 float(float row) Mgs_Cat =
@@ -96,8 +101,12 @@ float(string id) Mgs_Find =
 // Dl_Tick: -1 not a GoldSrc id, else whether its package is installed now.
 float(string id) Mgs_Installed =
 {
-	if (Mgs_Find(id) < 0)
+	local float i;
+	i = Mgs_Find(id);
+	if (i < 0)
 		return -1;
+	if (i >= mgs_tn - mgs_tlocal)
+		return goldsrcimport(2, id);
 	if (!ui_dl_kb_ready())
 		return 0;
 	return mapfilekb(id) > 0;
@@ -315,6 +324,7 @@ void() Mgs_Step =
 // Every frame, beside Mmm_Ask (m_draw): the fetch, its check, and the list's reload.
 void() Mgs_Ask =
 {
+	Mgs_ImportTick();
 	if (mgs_fresh)
 	{
 		if (!menu_active)
@@ -417,7 +427,14 @@ void() Mgs_TableClear =
 	mgs_tid = -1;
 	mgs_byid = 0;
 	mgs_tkey = "";
-	mgs_tn = mgs_tgx = mgs_tnb = mgs_tnk = 0;
+	mgs_tn = mgs_tgx = mgs_tnb = mgs_tnk = mgs_tlocal = 0;
+};
+
+void() Mgs_TableAlloc =
+{
+	mgs_tid = buf_create(); mgs_tshow = buf_create(); mgs_tcat = buf_create();
+	mgs_tkb = buf_create(); mgs_tneed = buf_create(); mgs_twhy = buf_create();
+	mgs_byid = hash_createtab(4096, EV_FLOAT);
 };
 
 string(string why, float n) Mgs_Why =
@@ -487,9 +504,7 @@ void() Mgs_Load =
 	Mgs_TableClear();
 	mgs_parses = mgs_parses + 1;
 	mgs_tkey = strzone(key);
-	mgs_tid = buf_create(); mgs_tshow = buf_create(); mgs_tcat = buf_create();
-	mgs_tkb = buf_create(); mgs_tneed = buf_create(); mgs_twhy = buf_create();
-	mgs_byid = hash_createtab(4096, EV_FLOAT);
+	Mgs_TableAlloc();
 	xid = buf_create();                         // the gx rows, held until the gs rows are all in
 	xcat = buf_create();
 	xwhy = buf_create();
@@ -539,6 +554,92 @@ void() Mgs_Load =
 	}
 };
 
+// Local rows never take part in the official download or lobby lookups.
+void() Mgs_LoadLocal =
+{
+	local filestream f;
+	local string ln, id, show, kind;
+	local float i, cat, bytes, need, flags;
+	if (!checkbuiltin(goldsrcimport) || mgs_tlocal)
+		return;
+	f = fopen("downloads/goldsrc/imported/catalog.txt", FILE_READ);
+	if (f < 0)
+		return;
+	if (fgets(f) != "FTESURF-GOLDSRC-LOCAL 1")
+	{
+		fclose(f);
+		return;
+	}
+	if (mgs_tid < 0)
+		Mgs_TableAlloc();
+	for (i = 0; i < 4096; i++)
+	{
+		ln = fgets(f);
+		if (ln == "") break;
+		if (tokenize(ln) != 8 || argv(0) != "local") continue;
+		id = argv(1); show = argv(2); kind = argv(3);
+		bytes = stof(argv(4)); need = stof(argv(6)); flags = stof(argv(7));
+		if (substring(id, 0, 8) != "localgs_" || !Mgs_IdOK(id) || !Mdl_Made(show, MGS_IDCH, 60) ||
+			Mgs_Find(id) >= 0 || bytes <= 0 || bytes > 1073741824 || need < 0 || need > 7 || flags < 0 || flags > 127)
+			continue;
+		cat = kind == "bhop" ? GC_BHOP : (kind == "kz" ? GC_CLIMB : GC_OTHER);
+		Mgs_TableAdd(id, cat, ftos(ceil(bytes / 1024)), ftos(need), Mgs_Missing(flags));
+		bufstr_set(mgs_tshow, mgs_tn - 1, show);
+		mgs_tlocal++;
+		if (cat == GC_BHOP) mgs_tnb++;
+		if (cat == GC_CLIMB) mgs_tnk++;
+	}
+	fclose(f);
+};
+
+void() Mgs_ImportStart =
+{
+	if (Mgs_CanImport() && mgs_importstate != 1)
+		mgs_importstate = goldsrcimport(1, "");
+};
+
+void() Mgs_ImportTick =
+{
+	local float state;
+	if (!checkbuiltin(goldsrcimport))
+		return;
+	state = goldsrcimport(0, "");
+	if (state == 2 && mgs_importstate != 2)
+		mgs_importpending = TRUE;
+	mgs_importstate = state;
+	if (!mgs_importpending || !menu_active)
+		return;
+	mgs_importpending = FALSE;
+	Mgs_TableClear();
+	if (ms_count)
+		ui_maplist_changed();
+	else
+	{
+		ui_load_maps();
+		ui_refilter();
+	}
+};
+
+float(float width, float y) Mgs_ImportStrip =
+{
+	local string label, msg;
+	local float w;
+	if (!Mgs_CanImport())
+		return y;
+	label = mgs_importstate == 1 ? "Importing..." : "Import local maps";
+	w = UK_ToggleW(label, UI_MAP_FILTER_FONT, UI_MAP_FILTER_H);
+	if (UK_Toggle("cs_gsimport", [16, y], UI_MAP_FILTER_H, label, UI_MAP_FILTER_FONT, FALSE, mgs_importstate != 1))
+		Mgs_ImportStart();
+	sui_tooltip_for("cs_gsimport", "Scan map folders and ZIP/RAR archives in downloads/goldsrc (archives go in zipfiles). Imports are local practice only.", 2);
+	msg = "";
+	if (mgs_importstate == 2) msg = sprintf("Scan complete: %g local map%s available", mgs_tlocal, mgs_tlocal == 1 ? "" : "s");
+	if (mgs_importstate == -2) msg = "Import failed (see console)";
+	if (mgs_importstate == -3) msg = "Importer tool not installed";
+	if (msg != "" && width > w + 30)
+		sui_text([w + 26, y + 6], '14 14 0', ui_fit_text(msg, width - w - 20, '14 14 0'), COL_DIM, 1, 0);
+	return y + UI_MAP_FILTER_H + 10;
+};
+
 /*
   ui_load_maps, after ui_dl_load and before ui_meta_load (which sizes itself from ms_count):
   the catalogue's rows appended to every buffer that exists by then.  Installed is one search
@@ -554,13 +655,14 @@ void() Mgs_Append =
 
 	t0 = gettime(1);
 	Mgs_Load();
+	Mgs_LoadLocal();
 	mgs_parsems = (gettime(1) - t0) * 1000;
 	mgs_row0 = ms_count;
 	mgs_rows = mgs_ninst = 0;
 	if (!mgs_tn)
 	{
-		if (ms_srcf == SRC_BIT_GS)
-			ms_srcf = 0;                        // its list is gone: back to the Source ones
+		if (ms_srcf == SRC_BIT_GS && !Mgs_CanImport())
+			ms_srcf = 0;
 		return;
 	}
 
@@ -592,14 +694,14 @@ void() Mgs_Append =
 	for (t = 0; t < mgs_tn; t = t + 1)
 	{
 		id = bufstr_get(mgs_tid, t);
-		have = FALSE;
-		if (t < ngs)
+		have = t >= mgs_tn - mgs_tlocal;
+		if (t < ngs - mgs_tlocal)
 			have = hash_get(inst, id, 0, EV_FLOAT);
 		// At ms_count, never bufstr_add: see ui_dl_load.
 		bufstr_set(ms_name, ms_count, id);
 		bufstr_set(ms_src, ms_count, gsbit);
 		bufstr_set(ms_lst, ms_count, gsbit);
-		bufstr_set(ms_have, ms_count, (t >= ngs) ? "x" : (have ? "1" : "0"));
+		bufstr_set(ms_have, ms_count, have ? "1" : (t >= ngs - mgs_tlocal ? "x" : "0"));
 		bufstr_set(ms_new, ms_count, "0");
 		bufstr_set(ms_dlkb, ms_count, bufstr_get(mgs_tkb, t));
 		bufstr_set(ms_dltier, ms_count, "0");
@@ -689,7 +791,7 @@ string(float row) Mgs_Note =
 string(float row) Mgs_Sub =
 {
 	local string s, t;
-	s = strcat(MGS_ESC, "GoldSrc^7 | ", Mgs_Kind(row));
+	s = strcat(MGS_ESC, Mgs_Local(row) ? "Local GoldSrc^7 | " : "GoldSrc^7 | ", Mgs_Kind(row));
 	t = Mgs_Size(row);
 	if (t != "")
 		s = strcat(s, " | ", t);
@@ -770,17 +872,34 @@ float(string id) Mgs_Launch =
 	row = row + mgs_row0;
 	if (Mgs_Gx(row))
 		ui_st_result(sprintf("%s is not available: %s", Mgs_Show(row), Mgs_Note(row)), -1);
-	else if (Mgs_Installed(id) > 0)
+	else
 	{
+		if (Mgs_Local(row))
+		{
+			if (!goldsrcimport(3, id))
+			{
+				ui_st_result("Local package missing or changed; import it again", -1);
+				return TRUE;
+			}
+		}
+		else if (Mgs_Installed(id) <= 0)
+		{
+			ui_dl_start(id, FALSE);
+			return TRUE;
+		}
 		if (strlen(mzd_play))           // a Source map waiting on its zone refresh would start over this one
 		{
 			strunzone(mzd_play);
 			mzd_play = "";
 		}
-		ui_playlocal_now(id);
+		if (Mgs_Local(row))
+		{
+			cvar_set("hostname", "World of Surf");
+			ui_playlocal_close();
+		}
+		else
+			ui_playlocal_now(id);
 	}
-	else
-		ui_dl_start(id, FALSE);
 	return TRUE;
 };
 
@@ -789,14 +908,23 @@ float(string id) Mgs_Launch =
 void() Mgs_Command =
 {
 	local float r;
-	if (argv(1) == "fetch")
+	if (argv(1) == "import")
+		Mgs_ImportStart();
+	else if (argv(1) == "playlocal")
+	{
+		r = ui_map_index(argv(2));
+		if (Mgs_Local(r))
+			Mgs_Launch(bufstr_get(ms_name, r));
+		return;
+	}
+	else if (argv(1) == "fetch")
 	{
 		if (!mgs_job)
 			mgs_done = mgs_req = 0;
 	}
 	else if (argv(1) == "lib")
 	{
-		if (mgs_rows)
+		if (mgs_rows || Mgs_CanImport())
 		{
 			ms_srcf = SRC_BIT_GS;
 			ms_tier = 0;
@@ -821,6 +949,7 @@ void() Mgs_Command =
 	}
 	print(sprintf("ui_goldsrc: table %g rows (%g gx) %S; list rows %g from %g, installed %g, %.1f ms\n",
 	              mgs_tn, mgs_tgx, mgs_tkey, mgs_rows, mgs_row0, mgs_ninst, mgs_loadms));
+	print(sprintf("ui_goldsrc: local %g import state %g\n", mgs_tlocal, mgs_importstate));
 	print(sprintf("ui_goldsrc: fetch req %g job %g done %g fresh %g consent %g\n",
 	              mgs_req, mgs_job, mgs_done, mgs_fresh, ms_consent));
 	print(sprintf("ui_goldsrc: lib %g kind %g view %g srcf %g\n", ms_srcf == SRC_BIT_GS, mgs_kind, ms_viewcount, ms_srcf));	// P1924: srcf for the Library arm

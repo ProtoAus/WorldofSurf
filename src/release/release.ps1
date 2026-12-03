@@ -269,6 +269,9 @@ $ShipGameFiles = @(
     'ftesurf/scripts/wadcolours.txt'
     # P1625: which game ships each materials/ and models/ folder (tools/assetgames.py, tracked); the missing-content warning names it
     'ftesurf/scripts/assetgames.txt'
+    # P2111: existing signed scripts/ namespace; no updater allowlist changes.
+    'ftesurf/scripts/goldsrc/gsrcimport.py'
+    'ftesurf/scripts/goldsrc/gsrcpack.py'
     # WITHOUT THIS THE DOWNLOAD BUTTON DOES NOT EXIST.  ui_dl_load reads it to
     # append the maps you do NOT have; with no file the list is built purely
     # from search_begin and every row is already installed, so nothing draws a
@@ -453,7 +456,8 @@ $LinuxTop  = 'FTESurf'
 $LinuxExec = @('ftesurf64', 'ftesurf.sh', 'WOS-Launcher')
 $LinuxRequired = @('ftesurf64', 'fteplug_hl2_amd64.so', 'ftesurf.sh', 'WOS-Launcher', 'notices/bootstrap.txt', 'default.fmf', 'LICENSE',
     'INSTALL.txt', 'VERSION.txt', 'SOURCE.txt', 'ftesurf/csprogs.dat', 'ftesurf/qwprogs.dat', 'ftesurf/menu.dat',
-    'ftesurf/fs_addons.default.txt', 'ftesurf/fs_addons.txt', 'ftesurf/cfg/default.cfg')
+    'ftesurf/fs_addons.default.txt', 'ftesurf/fs_addons.txt', 'ftesurf/cfg/default.cfg',
+    'ftesurf/scripts/goldsrc/gsrcimport.py', 'ftesurf/scripts/goldsrc/gsrcpack.py')
 # P1654/P1668: the Linux ui_imgui plugin ships. The archive carries it; the signed feed names it only in
 # "files_ext" (tools\updatefeed.py EXT), which installed launchers before 0.1.7 and every engine ignore (in "files"
 # they would refuse the whole feed); launcher 0.1.7 installs it, and P1666 engines install that launcher.
@@ -1576,6 +1580,11 @@ if ($Linux) {
         Fail 'staged Linux bootstrap changed since its build'
     }
     Copy-Item -LiteralPath $lxExe  -Destination (Join-Path $LxTree 'ftesurf64')
+    $gsiExe = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $LxTree 'ftesurf64')))
+    foreach ($gsi in @(@{File='gsrcimport.py'; Pin='GSIMPORT_MAIN:'}, @{File='gsrcpack.py'; Pin='GSIMPORT_PACK:'})) {
+        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $LxTree ('ftesurf/scripts/goldsrc/' + $gsi.File))).Hash.ToLowerInvariant()
+        if (-not $gsiExe.Contains($gsi.Pin + $digest)) { Fail "Linux GoldSrc helper $($gsi.File) does not match the engine pin" }
+    }
     Copy-Item -LiteralPath $lxPlug -Destination (Join-Path $LxTree 'fteplug_hl2_amd64.so')
     if ($LinuxShipImgui) {
         Copy-Item -LiteralPath $lxImg -Destination (Join-Path $LxTree $LinuxImguiName)
@@ -1675,6 +1684,9 @@ yours), OpenGL, and an X11 or Wayland desktop.
     drive, add the folder that contains steamapps:
         fs_steamlibs add /mnt/games/SteamLibrary
         fs_restart
+
+Local GoldSrc imports (Maps > Library > GoldSrc > Import local maps) need
+/usr/bin/python3, libarchive for RAR, and /usr/bin/unrar for some older RARs.
 
 If it crashes: ftesurf.sh keeps the engine's error output in stderr.log, and a
 crash writes crash.log -- both in the FTESurf folder.  Post both on the Discord

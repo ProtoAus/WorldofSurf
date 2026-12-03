@@ -21,6 +21,10 @@
 
 ## next
 
+### P2111 Import local GoldSrc maps on Linux
+- Open Maps > Library > GoldSrc and choose Import local maps to scan extracted map folders and ZIP or RAR archives. Imports appear in the finder and work offline.
+- Imports leave your originals alone, skip duplicate maps, and stay separate from same-named Source maps. Installed Steam assets load as needed; the finder warns about missing assets.
+
 ### P2110 Find and manage Story and Event maps
 - Search by map name in either ladder, with chapter order and trophy unlocks unchanged.
 - Where enabled, linked Developer accounts can add, unlist or relist maps and edit medal rules and chapter unlocks in-game. The editor shows empty map slots and missing medal rules.

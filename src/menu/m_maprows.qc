@@ -155,7 +155,7 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 	if (gs)
 	{
 		name = Mgs_Show(real);
-		tag = strcat(MGS_ESC, "GoldSrc");
+		tag = strcat(MGS_ESC, Mgs_Local(real) ? "GoldSrc local" : "GoldSrc");
 		tier = Mgs_Kind(real);
 		det = strcat(gx ? "not available: " : "", Mgs_Note(real));
 		size = Mgs_Size(real);
