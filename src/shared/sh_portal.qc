@@ -225,3 +225,27 @@ vector(vector org, vector ang) FS_PortalTransform =
 
 	return FS_PortalWarp(self, org);
 };
+
+// Dynamic portals cut arbitrary solid BSP, unlike authored apertures that can
+// leave the hull overlapping an exit carve. Land the whole upright hull on
+// the open side, preserving the tangential position and rotated velocity.
+float(vector n) PG_HullSupport =
+{
+	local float halfheight;
+	halfheight = cvar("pm_standheight") * 0.5;
+	if (halfheight <= 0) halfheight = 31;
+	return 16 * (fabs(n_x) + fabs(n_y)) + halfheight * fabs(n_z);
+};
+
+.float pg_contact;
+#define PG_EXIT_MARGIN 2
+
+vector(vector org, vector ang) PG_MoveTransform =
+{
+	local vector p;
+	local float ahead;
+	p = FS_PortalTransform(org, ang);
+	if (!self.lpd_ok) return p;
+	ahead = (p - self.lpd_ob) * self.lpd_fb;
+	return p + self.lpd_fb * max(0, PG_HullSupport(self.lpd_fb) + PG_EXIT_MARGIN - ahead);
+};

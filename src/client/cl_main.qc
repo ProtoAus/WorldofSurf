@@ -2159,6 +2159,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	else
 	{
 		WP_Frame();                // after the final camera, view-relative model
+		PG_FXFrame();              // world-space cosmetic shot and impact
+		PG_SelfFrame();            // P1929: you, through the portals
 		WP_ScopeView();            // camera-only zoom, never input/shot direction
 	}
 
@@ -2234,11 +2236,15 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
+	local float pg_keepnear;
+	pg_keepnear = (!worldonly && notmenu && !VRec_Clean()) ? PG_BeginNearView() : 0;
 	renderscene();
+	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
 	TASOptViz_AfterScene();         // P1449: tas_viz_cam's near plane back
 	if (!worldonly)
 	{
 		Inv_GlowPass(TRUE);
+		if (notmenu && !VRec_Clean()) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);
 		if (notmenu) WP_ScopeDraw(scr);
 	} // CSS mask under HUD/windows, no weapon crosshair

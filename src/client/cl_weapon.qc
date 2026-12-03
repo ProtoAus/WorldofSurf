@@ -1,6 +1,8 @@
 /* Opt-in mounted CSS presentation; server owns selection and map-target shots. */
 entity wp_ent;
 void() WPU_Apply; // cl_weaponui.qc, before the model is submitted
+float(string path) WP_PortalFile;
+float wp_portalhands;
 float wp_weapon, wp_sequence, wp_until, wp_animat, wp_ready, wp_shots, wp_duration;
 float wp_eventat, wp_drawing, wp_events, wp_sndnext, wp_callbacks;
 float wp_scriptbytes, wp_scriptalias, wp_scripthits;
@@ -99,6 +101,29 @@ void() WP_Register =
 	registercommand("drop");
 	registercommand("knife"); registercommand("usp");
 	registercommand("scout"); registercommand("glock");
+	registercommand("portalgun"); registercommand("portalgun2"); registercommand("portalgun_clear");
+	registercvar("cl_portalgun_offset_z", "-2", CVAR_ARCHIVE);
+	registercvar("cl_portalgun_offset_forward", "0", CVAR_ARCHIVE);
+	registercvar("cl_portalgun_pitch", "0", CVAR_ARCHIVE);
+	registercvar("cl_portalgun_fov", "68", CVAR_ARCHIVE);
+	registercvar("cl_portalgun_reticle_scale", "1", CVAR_ARCHIVE);
+	registercvar("cl_portalgun_experimental_hands", "0", CVAR_ARCHIVE);
+	registercvar("cl_portalgun_grip_version", "0", CVAR_ARCHIVE);
+	if (cvar("cl_portalgun_grip_version") < 2)
+	{
+		// Reset only either of the previous shipped experimental presets.
+		if ((cvar("cl_portalgun_offset_z") == -1 && cvar("cl_portalgun_offset_forward") == 5 &&
+		     cvar("cl_portalgun_pitch") == -4 && cvar("cl_portalgun_fov") == 90) ||
+		    (cvar("cl_portalgun_offset_z") == 5 && cvar("cl_portalgun_offset_forward") == 3 &&
+		     cvar("cl_portalgun_pitch") == -6 && cvar("cl_portalgun_fov") == 92))
+		{
+			cvar_set("cl_portalgun_offset_z", "-2");
+			cvar_set("cl_portalgun_offset_forward", "0");
+			cvar_set("cl_portalgun_pitch", "0");
+			cvar_set("cl_portalgun_fov", "68");
+		}
+		cvar_set("cl_portalgun_grip_version", "2");
+	}
 };
 
 float(float w) WP_IsPistol = { return w == FS_WEAPON_USP || w == FS_WEAPON_GLOCK; };
@@ -113,8 +138,16 @@ float(float w) WP_LegacyGun =
 		cvar("fs_legacy_viewmodels") == 1 && !((int)wp_legacy_failed & (int)w);
 };
 
+#define PG_FALLBACK_MODEL "models/ftesurf_portalgun_held.obj"
+string(float kind) WP_PortalRoot;
 string(float w) WP_Model =
 {
+	local string root;
+	if (PG_IsWeapon(w))
+	{
+		root = WP_PortalRoot(w);
+		return root == "" ? PG_FALLBACK_MODEL : strcat(root, ".mdl");
+	}
 	if (w == FS_WEAPON_KNIFE)
 	{
 		return KCAT_Get(KCAT_Knife(), KCAT_MODEL);
@@ -149,6 +182,7 @@ float(string name, float oneshot) WP_Animate =
 	local float f, duration;
 	local string candidate;
 
+	if (!strcmp(wp_model, PG_FALLBACK_MODEL)) return wp_ent.modelindex != 0;
 	f = frameforname(wp_ent.modelindex, name);
 	if (f < 0) f = frameforname(wp_ent.modelindex, strcat("@", name));
 	if (f < 0 && WP_LegacyGun(wp_weapon) && wp_weapon == FS_WEAPON_USP)
@@ -392,9 +426,19 @@ void() WP_Muzzle =
 	wp_flashes = wp_flashes + 1;
 };
 
+vector() WP_MuzzlePoint =
+{
+	local vector right, forward, up, org;
+	forward = v_forward; right = v_right; up = v_up;
+	org = gettaginfo(wp_ent, wp_muzzletag);
+	org += v_forward * wp_muzzleorg_x - v_right * wp_muzzleorg_y + v_up * wp_muzzleorg_z;
+	if ((int)wp_ent.renderflags & RF_XFLIP) org_y = -org_y;
+	v_forward = forward; v_right = right; v_up = up;
+	return org;
+};
+
 void() WP_FlashFrame =
 {
-	local vector right, forward, up;
 	if (cltime >= wp_flashuntil || wp_muzzletag <= 0) return;
 	if (!wp_flashent)
 	{
@@ -403,12 +447,7 @@ void() WP_FlashFrame =
 		setmodel(wp_flashent, "models/ftesurf/muzzle.md3");
 		wp_flashent.forceshader = shaderforname("ftesurf/muzzleflash", "{\nprogram default2d\nsort additive\ncull none\n{ map materials/effects/muzzleflash4.vtf\nblendfunc add\nrgbgen entity\nalphagen entity\n}\n}\n");
 	}
-	forward = v_forward; right = v_right; up = v_up;   // gettaginfo sets v_* to the tag's axes
-	wp_flashent.origin = gettaginfo(wp_ent, wp_muzzletag);
-	wp_flashent.origin = wp_flashent.origin + v_forward * wp_muzzleorg_x - v_right * wp_muzzleorg_y + v_up * wp_muzzleorg_z;
-	if ((int)wp_ent.renderflags & RF_XFLIP)   // as the projection flip: about the view's centre, not the offset gun
-		wp_flashent.origin_y = -wp_flashent.origin_y;
-	v_forward = forward; v_right = right; v_up = up;
+	wp_flashent.origin = WP_MuzzlePoint();
 	wp_flashent.angles = [0, 0, wp_flashroll];
 	wp_flashent.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
 	wp_flashent.effects = WP_EF_NOGUNBOB;
@@ -637,9 +676,11 @@ void() WP_RequestCSSContent =
 		print("Weapon content unavailable. Install Counter-Strike: Source and mount it with fs_load, or update the client for automatic mounting.\n");
 };
 
+float wp_portalholster;
+
 void() WP_OverviewFrame =
 {
-	wp_weapon = 0;
+	wp_weapon = wp_portalholster = 0;
 	wp_ready = wp_drawing = wp_motionvalid = FALSE;
 	wp_until = wp_flashuntil = wp_burstleft = wp_burstat = 0;
 	wp_kick = wp_kickvel = wp_zoom = wp_scopepending = wp_ownzoom = wp_rezoomat = 0;
@@ -660,13 +701,28 @@ void() WP_Frame =
 		if (!VM_IsMirroring() && wp_wasmirror) wp_restorezoom = TRUE;
 		wp_wasmirror = VM_IsMirroring();
 		wp_vmserial = vm_serial;
-		wp_weapon = 0;
+		wp_weapon = wp_portalholster = 0;
 		wp_ready = wp_motionvalid = FALSE;
 		wp_until = wp_flashuntil = wp_kick = wp_kickvel = wp_burstleft = 0;
 		wp_zoom = wp_scopepending = 0;
 	}
 	w = VM_Weapon();
 	seq = VM_Event();
+	if (!w && PG_IsWeapon(wp_weapon) && wp_ready &&
+	    isserver() && !cvar("net_enabled") && cvar("sv_cheats"))
+	{
+		if (!wp_portalholster) wp_portalholster = WP_Animate("holster", TRUE);
+		if (wp_portalholster && time < wp_until)
+		{
+			w = wp_weapon;
+			seq = wp_sequence;
+		}
+	}
+	else if (wp_portalholster)
+	{
+		// A re-equip during the old clip starts a fresh draw.
+		wp_weapon = wp_portalholster = 0;
+	}
 	if (cvar("cl_wshop_guns") != wp_wantlegacy)
 	{
 		wp_wantlegacy = cvar("cl_wshop_guns");
@@ -676,11 +732,11 @@ void() WP_Frame =
 	mdl = WP_Model(w);
 	legacy = WP_LegacyGun(w);
 	if (w == FS_WEAPON_USP || w == FS_WEAPON_GLOCK) wp_lastpistol = w;
-	if (!strcmp(mdl, "") || VM_Cvar("cl_viewweapon") <= 0 ||
+	if (!strcmp(mdl, "") || (!PG_IsWeapon(w) && VM_Cvar("cl_viewweapon") <= 0) ||
 	    (!VM_IsMirroring() && (!LT_StatsAreMine() || getstatf(STAT_FS_SPEC))) ||
 	    rec_gh_on || rec_wt_on || rw_on)
 	{
-		wp_weapon = 0;
+		wp_weapon = wp_portalholster = 0;
 		wp_ready = FALSE;
 		wp_drawing = FALSE;
 		wp_motionvalid = FALSE;
@@ -738,7 +794,7 @@ void() WP_Frame =
 			wp_modelmissing = TRUE;
 			if (legacy) wp_legacy_failed = (float)((int)wp_legacy_failed | (int)w);
 			else if (w == FS_WEAPON_KNIFE && KCAT_Knife() > 0) WP_MountKnifeContent(-1);
-			else WP_RequestCSSContent();
+			else if (!PG_IsWeapon(w)) WP_RequestCSSContent();
 			return;
 		}
 		fclose(file);
@@ -758,10 +814,13 @@ void() WP_Frame =
 			}
 		}
 		setmodel(wp_ent, wp_model);
+		wp_portalhands = (w == FS_WEAPON_PORTALGUN && cvar("cl_portalgun_experimental_hands") &&
+		                 WP_PortalFile("materials/models/weapons/v_hands.vtf"));   // = binds tighter than &&
 		wp_ent.skeletonindex = 0;
 		wp_flashuntil = 0;
 		if (wp_ent.modelindex != 0)
 		{
+			wp_muzzletag = 0;
 			WP_LoadMuzzle(); // CSQC's private model slots are NEGATIVE.
 			wp_ready = WP_Animate((w == FS_WEAPON_GLOCK) ? "glock_draw" :
 				(w == FS_WEAPON_USP && legacy && WP_Silenced()) ? "draw_silenced" :
@@ -778,7 +837,7 @@ void() WP_Frame =
 	}
 	if (!wp_ready)
 	{
-		if (wp_modelmissing && !legacy && !(w == FS_WEAPON_KNIFE && KCAT_Knife() > 0) &&
+		if (wp_modelmissing && !legacy && !PG_IsWeapon(w) && !(w == FS_WEAPON_KNIFE && KCAT_Knife() > 0) &&
 		    cvar_type("fs_css_weapon_assets") && cvar("fs_css_weapon_assets") >= 0)
 			WP_RequestCSSContent();
 		return;
@@ -789,7 +848,14 @@ void() WP_Frame =
 		wp_sequence = seq;
 		wp_mode = floor(seq / 4) % 2;
 		kind = seq % 4;
-		if (kind == FS_WEV_MODE)
+		if (PG_IsWeapon(w))
+		{
+			wp_shots += 1;
+			WP_Animate(kind == FS_WEV_ALT ? "fizzle" : "fire1", TRUE);
+			GA_Emit(strcat(w == FS_WEAPON_PORTALGUN2 ? "ftesurf/pg2/" : "weapons/portalgun/",
+				wp_mode ? "portalgun_shoot_red1.wav" : "portalgun_shoot_blue1.wav"), VM_Cvar("cl_weapon_sfx"));
+		}
+		else if (kind == FS_WEV_MODE)
 		{
 			if (w == FS_WEAPON_USP) WP_Animate(legacy ? (WP_Silenced() ? "attach" : "detach") : (wp_mode ? "add_silencer" : "detach_silencer"), TRUE);
 			else if (w == FS_WEAPON_SCOUT)
@@ -838,7 +904,17 @@ void() WP_Frame =
 	wp_ent.origin = '0 0 0';
 	wp_ent.angles = '0 0 0';
 	wp_ent.effects = WP_EF_NOGUNBOB;
+	if (PG_IsWeapon(w)) wp_ent.effects |= EF_FULLBRIGHT;
 	WP_Motion();
+	if (PG_IsWeapon(w))
+	{
+		if (!strcmp(wp_model, PG_FALLBACK_MODEL)) wp_ent.origin += '16 -6 -8';
+		wp_ent.origin_x += bound(0, cvar("cl_portalgun_offset_forward"), 12);
+		wp_ent.origin_z += bound(-10, cvar("cl_portalgun_offset_z"), 5);
+		wp_ent.angles_x += bound(-10, cvar("cl_portalgun_pitch"), 10);
+		if (vm_capfov && cvar("cl_portalgun_fov") > 0)
+			setproperty(VM_FOVPROPERTY, bound(55, cvar("cl_portalgun_fov"), 108));
+	}
 	if (legacy || (w == FS_WEAPON_KNIFE && KCAT_Knife() > 0))
 		wp_ent.origin += [cvar("viewmodel_offset_y"), -cvar("viewmodel_offset_x"), cvar("viewmodel_offset_z")];   // RF_XFLIP mirrors it for the left hand
 	// USP-S silencer: hidden by a skin rule (WPU_Apply; CSQC ents carry no .body) once unsilenced,
@@ -852,7 +928,7 @@ void() WP_Frame =
 	wp_ent.scale = 1;
 	wp_ent.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
 	// CS:S guns are left-authored. Legacy viewmodels, like the knife, are right-authored.
-	if (w == FS_WEAPON_KNIFE || legacy)
+	if (w == FS_WEAPON_KNIFE || PG_IsWeapon(w) || legacy)
 	{
 		if (VM_Cvar("cl_viewweapon_left")) wp_ent.renderflags |= RF_XFLIP;
 	}
@@ -1006,6 +1082,48 @@ void(float kind) WP_ChooseKnife =
 	else WP_MountKnifeContent(kind);
 };
 
+float(string path) WP_PortalFile =
+{
+	local float fd;
+	fd = fopen(path, FILE_READ);
+	if (fd < 0) return FALSE;
+	fclose(fd);
+	return TRUE;
+};
+
+float(string root) WP_PortalAssets =
+{
+	return WP_PortalFile(strcat(root, ".mdl")) && WP_PortalFile(strcat(root, ".vvd")) &&
+	       WP_PortalFile(strcat(root, ".dx90.vtx"));
+};
+
+#define PG1_SCOPED_ROOT "models/ftesurf/pg1/v_portalgun"
+float wp_pg1inst, wp_pg2inst, wp_pg_mounts;
+string(float kind) WP_PortalRoot =
+{
+	local float mounts;
+	mounts = cvar("fs_portal_mounts");
+	if (mounts != wp_pg_mounts)
+	{
+		wp_pg_mounts = mounts;
+		wp_pg1inst = wp_pg2inst = 0;
+	}
+	if (kind == FS_WEAPON_PORTALGUN2)
+	{
+		if (!wp_pg2inst) wp_pg2inst = WP_PortalAssets(PG2_MODEL_ROOT) ? 1 : -1;
+		return wp_pg2inst == 1 ? PG2_MODEL_ROOT : "";
+	}
+	if (!wp_pg1inst)
+	{
+		if (WP_PortalAssets(PG1_SCOPED_ROOT)) wp_pg1inst = 2;
+		// Keep older manual mounts working, unless the unscoped name could be Portal 2.
+		else if (!(mounts & 2) && WP_PortalAssets(PG_MODEL_ROOT)) wp_pg1inst = 1;
+		else wp_pg1inst = -1;
+	}
+	if (wp_pg1inst == 2) return PG1_SCOPED_ROOT;
+	return wp_pg1inst == 1 ? PG_MODEL_ROOT : "";
+};
+
 float() WP_Command =
 {
 	local string cmd, arg, eventname, resolved;
@@ -1014,12 +1132,35 @@ float() WP_Command =
 	local int *header;
 
 	cmd = argv(0);
+	if (cmd == "portalgun_clear")
+	{
+		if (argv(1) == "") localcmd("cmd portalgun_clear\n");
+		return TRUE;
+	}
+	if (cmd == "portalgun" || cmd == "portalgun2")
+	{
+		if (argv(1) != "") return TRUE;
+		if (serverkey("sv_portalgun_lobbies") != "1" && serverkey("sv_portalgun_stage") != "1" &&
+		    (!isserver() || cvar("net_enabled") || !cvar("sv_cheats")))
+		{
+			if (!isserver()) print("Portal gun: this server has not enabled portal Practice.\n");
+			else print("Portal gun: join a lobby with portal Practice or start a local map with net_enabled 0 and sv_cheats 1.\n");
+			return TRUE;
+		}
+		wp_pg1inst = wp_pg2inst = 0;
+		// Request only the selected local Steam pack. The server still owns
+		// equip and movement; a missing pack just selects the bundled model.
+		if (cvar_type("fs_portal_mounts"))
+			localcmd(cmd == "portalgun2" ? "fs_portal2_mount\ncmd portalgun2\n" : "fs_portal_mount\ncmd portalgun\n");
+		else localcmd(cmd == "portalgun2" ? "cmd portalgun2\n" : "cmd portalgun\n");
+		return TRUE;
+	}
 	if (!strcmp(cmd, "css_weapon_mount_done"))
 	{
 		// Completion cannot equip anything, or retry a different selection.
 		if (strcmp(argv(1), "") || !wp_modelmissing || VM_Weapon() != wp_weapon ||
 		    strcmp(wp_model, WP_Model(wp_weapon))) return TRUE;
-		if ((wp_weapon == FS_WEAPON_KNIFE && KCAT_Knife() > 0) || WP_LegacyGun(wp_weapon)) return TRUE;
+		if (PG_IsWeapon(wp_weapon) || (wp_weapon == FS_WEAPON_KNIFE && KCAT_Knife() > 0) || WP_LegacyGun(wp_weapon)) return TRUE;
 		f = fopen(wp_model, FILE_READ);
 		if (f < 0) return TRUE;
 		fclose(f);

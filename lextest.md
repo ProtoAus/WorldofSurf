@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2102 portal guns in lobby Practice
+- On an updated lobby, equip with `portalgun` or `portalgun2`, place both ends with the two attack buttons, then offer them from Share > Portals. Have a friend accept and walk through. The owner's rim colours should stay blue and orange to the owner and look different to the friend. `share stop` leaves a share; `drop` clears the gun and pair.
+- On Windows, check that both gun models load directly from Steam without manual mounts, and that a client with neither game installed sees the bundled gun and rims. Check the portal view on your usual renderer. The hosted lobbies still need a coordinated server update before this check.
+
 ## P2101 net_graph traffic rates
 - In a client with P2101, join a lobby and type `net_graph 2`. Check that `In` is first and `Out` is second on both rows and that the columns line up at your usual HUD scale. The upper row uses `pps`; the lower row uses only `kB/s` (divide `cl_status` bytes/sec by 1000). The bandwidth row should show `--` in a saved demo; `net_graph 0` hides the overlay.
 

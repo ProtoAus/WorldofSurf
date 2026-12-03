@@ -3705,19 +3705,17 @@ string(float n) HUD_CrosshairPic =
 };
 
 float() WP_IsScoped; // cl_weapon.qc, after HUD in declaration order
+float(vector scr) PG_Reticle;
 void(vector scr) HUD_DrawCrosshair =
 {
 	local float n, size, a;
 	local string pic;
 
-	if (WP_IsScoped()) return;
+	if (WP_IsScoped() || rec_gh_on) return;
+	if (PG_Reticle(scr)) return;
 	n = cvar("hud_crosshair");
 	if (n < 1)
 		return;                     // the engine's, or none; see the essay above
-
-	// Viewed runs keep the normal HUD; only the ghost's detached camera hides it.
-	if (rec_gh_on)
-		return;
 
 	n = HUD_CrosshairN(n);
 	pic = HUD_CrosshairPic(n);

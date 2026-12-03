@@ -21,6 +21,11 @@
 
 ## next
 
+### P2102 Portal guns in lobby Practice
+- `portalgun` and `portalgun2` equip a gun in the lobby. They automatically use your Steam install of Portal or Portal 2 if available, or the built-in gun model if not. No cheats or manual mount required.
+- Place both portals, then use Share > Portals or `share portals <player slot>` to invite someone. They must accept. The owner and guest enter Practice; other players keep their ranked runs.
+- Your own portals stay blue and orange. Other players' pairs use different colours, even when shared with you.
+
 ### P2101 Aligned network rates in net_graph
 - Both rate rows put In first and Out second, with the columns lined up. Bandwidth is shown only in kB/s.
 

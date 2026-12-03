@@ -162,6 +162,12 @@ PATTERNISH = re.compile(r"[*?<>]|\.\.\.|\s")
 
 # The literal must EQUAL the key.
 DENY_EXACT = {
+    "models/weapons/v_portalgun": "Optional locally mounted Portal viewmodel and its dependencies. "
+                                  "Retail assets are not redistributable; lobbies have an original fallback model.",
+    "models/ftesurf/pg1/v_portalgun": "Runtime alias for the optional locally installed Portal viewmodel. "
+                                     "Retail assets are not redistributable; lobbies have an original fallback model.",
+    "models/ftesurf/pg2/v_portalgun": "Runtime alias for the optional locally installed Portal 2 viewmodel. "
+                                     "Retail assets are not redistributable; lobbies have an original fallback model.",
     "maps/": "A search root, not a file (m_main.qc's map enumeration).",
     "data/runs": "P1797: the player's own TAS runs folder (cl_tasupload.qc: sys_openfolder and the Upload "
                  "tab's hint), written at runtime by sv_timer.qc. Never shipped.",

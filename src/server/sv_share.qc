@@ -31,6 +31,10 @@
 #define SH_LIVE    1
 #define SH_LAYOUT  2
 #define SH_SAVE    3
+#define SH_PORTALS 4
+float(entity owner, entity guest) PG_CanShare;
+float(entity owner, entity guest) PG_AdmitShare;
+void(entity player, entity other) PG_StopShare;
 #define SH_EV_DISC  1       // live, or a live share's first dump: the sender's
 #define SH_EV_END   2
 #define SH_EV_LDISC 3       // a layout the receiver took: theirs now
@@ -194,6 +198,15 @@ void(entity e, float slot, float kind, float n) Share_Offer =
 		t.sh_sseq = rec_sl_seq[row];
 		n = floor(vlen([t.sh_sv_x, t.sh_sv_y, 0]));
 	}
+	else if (kind == SH_PORTALS)
+	{
+		if (!PG_CanShare(e, t))
+		{
+			sprint(e, PRINT_HIGH, "^3share:^7 place both portals first; your guest must not have a gun or an active portal share\n");
+			return;
+		}
+		n = 0;
+	}
 	else if (kind != SH_LIVE && kind != SH_LAYOUT)
 		return;
 	e.sh_offerat = time;
@@ -237,7 +250,16 @@ void(entity t, float yes, float id) Share_Answer =
 		sprint(e, PRINT_HIGH, sprintf("^7share: %s said no\n", t.netname));
 		return;
 	}
-	if (kind == SH_LIVE)
+	if (kind == SH_PORTALS)
+	{
+		if (PG_AdmitShare(e, t))
+		{
+			sprint(e, PRINT_HIGH, sprintf("^7share: %s can use your portals in Practice\n", t.netname));
+			sprint(t, PRINT_HIGH, sprintf("^7share: using %s's portals in Practice; share stop to leave\n", e.netname));
+		}
+		else sprint(t, PRINT_HIGH, "^3share:^7 that portal pair is no longer available\n");
+	}
+	else if (kind == SH_LIVE)
 	{
 		Share_SetLink(e, t, 1);
 		sprint(e, PRINT_HIGH, sprintf("^7share: painting with %s\n", t.netname));
@@ -292,6 +314,8 @@ void(entity e, float slot) Share_Stop =
 			continue;
 		if (sh_send)
 			sh_send[i * FS_MAXPLAYERS + Share_Slot(e)] = 0;     // a layout coming to you ends too
+		t = Share_Player(i);
+		if (t && t != e) PG_StopShare(e, t);
 		if (!Share_Linked(Share_Slot(e), i))
 			continue;
 		t = edict_num(i + 1);
@@ -300,6 +324,13 @@ void(entity e, float slot) Share_Stop =
 		if (clienttype(t) == CLIENTTYPE_REAL)
 			sprint(t, PRINT_HIGH, sprintf("^7share: %s stopped painting with you\n", e.netname));
 	}
+};
+
+void(entity e) PG_CancelShares =
+{
+	local entity t;
+	for (t = SV_PlNext(world); t; t = SV_PlNext(t))
+		if (t.sh_kind == SH_PORTALS && t.sh_from == Share_Slot(e) + 1) Share_Drop(t);
 };
 
 void(entity e) Share_Disconnect =
@@ -370,6 +401,8 @@ void(entity e, float cmdargc) Share_Command =
 		if (n >= e.sh_racked && n <= e.sh_rsent)
 			e.sh_racked = n;
 	}
+	else if (v == "portalstop" && cmdargc == 3)
+		PG_StopShare(e, Share_Player(stof(argv(2))));
 	else if (v == "stop")
 		Share_Stop(e, (cmdargc >= 3) ? stof(argv(2)) : -1);
 	else if (v == "status")

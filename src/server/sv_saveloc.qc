@@ -1575,6 +1575,8 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	*/
 	fputs(f, sprintf("cheat %d\n", e.run_t_cheat));
 	fputs(f, sprintf("handcarry %d\n", e.run_t_handcarry));     // Patch 478 r11: retry and Multi-Session
+	if (e.run_t_pgused)             // P1929
+		fputs(f, "pgused 1\n");
 	if (run_t_startrest)            // P1643: the spot was not walked to; no key under rule 0 (read as older)
 		fputs(f, sprintf("placed %d\n", SV_TimerPlacedNow(e) ? 1 : 0));
 	/*
@@ -2188,6 +2190,7 @@ float(entity e) SL_RewindInSavejoin =
 	return FALSE;
 };
 
+void(entity pl) PG_Drop;
 float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 {
 	local string k, snapshot;
@@ -2199,6 +2202,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	local float cht;                // build 44, the cheat latch
 	local float hcy;                // Patch 478 r11, run_t_handcarry
 	local float plc, plcseen, dmt;  // P1643, run_t_placed
+	local float pgu;                // P1929, run_t_pgused
 	local float hop;                // Patch 445, the hopped-start taint
 	local float fgv, fgvseen;        // Patch 972, exact retry's pending grant
 	local float ckwt, ckn, ckncr, ckcr, ckd, cktr, ckpk, ckup, cku, ckcb;   // Patch 840, `slowclk`
@@ -2261,6 +2265,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	sl_aprwd = FALSE;
 	hcy = 0;
 	plc = plcseen = dmt = 0;        // P1643: a file without the key is read below the loop
+	pgu = 0;
 	// Patch 445.  A pre-445 file reads 0, which is the pre-445 BEHAVIOUR rather
 	// than merely a safe value: before this key existed a retry always came back
 	// unhopped.  Explicit because fteqcc does not zero locals.
@@ -2361,6 +2366,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		if (k == "dirty")      { dty = stof(argv(1)); continue; }
 		if (k == "cheat")      { cht = stof(argv(1)); continue; }
 		if (k == "handcarry")  { hcy = stof(argv(1)); continue; }
+		if (!strcmp(k, "pgused"))  { pgu = stof(argv(1)) ? 1 : 0; continue; }    // P1929
 		if (!strcmp(k, "placed"))  { plc = stof(argv(1)) ? 1 : 0; plcseen = TRUE; continue; }    // P1643
 		if (!strcmp(k, "demoted")) { dmt = TRUE; continue; }
 		if (k == "hopped")     { hop = stof(argv(1)); continue; }
@@ -2524,6 +2530,9 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	  because they answer different questions at different moments.
 	*/
 	hadrec = e.run_t_flags & TF_RECORDING;
+
+	// Restore the run, not a live portal session. PG_Drop does not clear its mark.
+	PG_Drop(e);
 
 	// Patch 360: a run that posted stages keeps its recording as it stands, before
 	// the restore below rewrites its clock and flags and the rewind drops it.
@@ -2976,6 +2985,8 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	// stage itself -- the slot's counters are in ms.txt, not in this file.
 	if (retry == 2)
 	{
+		if (pgu || e.run_t_pgused)      // P1929: resume returns here too
+			PG_Mark(e);
 		SV_NoColRegrant(e, sl_mapsame ? savednocol : "");   // P1204: resume returns here (review 1)
 		return TRUE;
 	}
@@ -3280,6 +3291,8 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		}
 		SV_SaveLoadTag(e, hop, rwd);    // Patch 477: on the state the load ended in
 	}
+	if (pgu || e.run_t_pgused)      // P1929: a load, retry or resume can only raise it
+		PG_Mark(e);
 	// Retry/void/clean-save branches may replace latches, not retained TAS ancestry.
 	if (e.run_tas_used)
 		SV_TASMark(e);
@@ -3835,6 +3848,7 @@ float  sl_fseq, sl_fticks, sl_fgo;
 float  sl_fhasname;
 float  sl_ftas;                 // P1052: the saved file's ancestry, not the demoter's
 float  sl_ftasnative;           // optional origin; never infer it from the demoter
+float  sl_fpgused;              // P1929: the saved file's portal gun mark, likewise
 string sl_fname;
 string sl_fcls;                 // Patch 865
 string sl_fctx;                 // Patch 1036: the `contexts`/`context` lines, kept verbatim
@@ -3857,6 +3871,7 @@ float(float id, float rows) SV_SaveReadIdentRows =
 	sl_fhasname = FALSE;
 	sl_ftas = 0;
 	sl_ftasnative = -1;
+	sl_fpgused = 0;
 	tasnseen = 0;
 	sl_fname = "";
 	sl_fcls = "";
@@ -3892,6 +3907,7 @@ float(float id, float rows) SV_SaveReadIdentRows =
 			continue;
 		}
 		if (n < 2) continue;
+		if (!strcmp(k, "pgused")) { sl_fpgused = stof(argv(1)) ? 1 : 0; continue; }     // P1929
 		if (k == "flags") { sl_ftas = (stof(argv(1)) & TF_TAS) ? (TF_TAS | TF_CHEAT | TF_PRACTICE) : 0; continue; }
 		if (k == "targetname") { sl_fname = argv(1); sl_fhasname = TRUE; continue; }
 		if (k == "srcclass")   { sl_fcls = argv(1); continue; }
@@ -4040,6 +4056,8 @@ void(float row) SV_SaveDemote =
 	}
 	if (sl_fctx != "")
 		fputs(f, sl_fctx);             // Patch 1036
+	if (sl_fpgused)                 // P1929
+		fputs(f, "pgused 1\n");
 	if (sl_ftas)
 	{
 		fputs(f, sprintf("flags %d\n", sl_ftas));
@@ -4246,7 +4264,8 @@ void(entity e) SV_SaveLocCreate =
 #define RW_MCBASE    69         // selected REC14 recorder/mouse-command ledger, not live head
 #define RW_MCCAP     (RW_MCBASE + 9)
 #define RW_PLACED    (RW_MCCAP + 1) // P1643: run_t_placed at the sample
-#define RW_STATECOLS (RW_PLACED + 1 - RW_STATEBASE)
+#define RW_PGUSED    (RW_PLACED + 1) // P1929: run_t_pgused at the sample
+#define RW_STATECOLS (RW_PGUSED + 1 - RW_STATEBASE)
 #define RW_NATIVEBASE (RW_STATEBASE + RW_STATECOLS) // P1061: token, native dense slot
 #define RW_SPLITBASE (RW_NATIVEBASE + 2)
 #define RW_CPBASE    (RW_SPLITBASE + FS_MAXSPLITS)
@@ -4609,7 +4628,7 @@ float(entity e, float t) SV_RewindFindTick =
 float(entity e, float id, float seq, float go) SV_SaveWriteAt =
 {
 	local filestream f;
-	local float plc;
+	local float plc, pgu;
 	local float *m;
 
 	if (strlen(serverkey("*movementprofile"))) return FALSE;
@@ -4619,11 +4638,15 @@ float(entity e, float id, float seq, float go) SV_SaveWriteAt =
 	// P1643: a point with no ring sample is the client's own (sl_saveview, savesync add); a sample carries
 	// the latch as it stood (RW_PLACED, as SV_RewindWriteState writes it).
 	plc = TRUE;
+	pgu = FALSE;
 	if (rw_statebase >= 0)
 	{
 		m = rw_slot[num_for_edict(e)];
 		if (m)
+		{
 			plc = m[rw_statebase + RW_PLACED] ? TRUE : FALSE;
+			pgu = m[rw_statebase + RW_PGUSED] ? TRUE : FALSE;
+		}
 	}
 	f = fopen(SL_StatePath(id), FILE_WRITE);
 	if (f < 0)
@@ -4653,6 +4676,8 @@ float(entity e, float id, float seq, float go) SV_SaveWriteAt =
 		fputs(f, sprintf("flags %d\n", SV_TASFlags(e)));
 		fputs(f, sprintf("tasnative %d\n", e.run_tas_used ? 1 : 0));
 	}
+	if (pgu || e.run_t_pgused || e.rec_fa_pgused)       // P1929: the sample's; a restart ends the live one and may keep no attempt
+		fputs(f, "pgused 1\n");
 	if (run_t_startrest)
 		fputs(f, sprintf("placed %d\n", plc));
 	fputs(f, "demoted 1\n");
@@ -5289,6 +5314,8 @@ float(entity e) SL_ArmBoxAt =
 
 void(entity e, float r) SV_SaveLocPlace =
 {
+	// A saved position may carry the Practice mark, never live portal access.
+	PG_Drop(e);
 	if (e.rec_sl_exact && e.rec_sl_exactseq == rec_sl_seq[r])
 	{
 		setorigin(e, e.rec_sl_exactorg);

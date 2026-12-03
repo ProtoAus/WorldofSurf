@@ -238,6 +238,7 @@ void() PutClientInServer =
 	self.fixangle    = TRUE;
 	self.max_health  = 100;
 	self.items       = 0;
+	PG_Drop(self);
 	self.weapon      = 0;           // Unarmed on spawn; explicit give/select opts in.
 	self.weaponframe = 0;
 	self.vbsp_lastshot = self.vbsp_nextshot = 0;
@@ -448,6 +449,7 @@ void() ClientConnect =
 void(entity e) SV_TASToolsDisconnect;   // P1449: sv_tasautosurf.qc
 void() ClientDisconnect =
 {
+	PG_Drop(self);
 	SV_TASToolsDisconnect(self);        // P1449 review: a demo's file handle, a search, an autosurf
 	SV_TASContactSpansFree(self);
 	SV_TASShareCancel(self);           // callbacks/deferred opens belong to this connection
@@ -601,12 +603,13 @@ void(entity e, float blocked) SV_TimeScaleReturnCancel;
 
 void() SV_PeStateApply;                 // P1404, below SV_SetPosSelf
 
-void() PlayerPreThink =
+void() SV_PreThinkCommand =
 {
 	local float speedmod, speedcap;
 
 	if (self.movetype == MOVETYPE_NOCLIP)   // P1643 review 4: per command, before a save op below can run
 		self.run_t_placed = TRUE;
+	PG_Crossed(self);               // P1929: the same, for the move before this command
 	// P1694: this command's controller count, above every early return and before a save op below can run
 	// review 4: a replay or rewind watch pins the body too; review 5: run_t_freeze, not run_t_frzon (cleared a packet late)
 	SV_PadCmd(self, self.run_pmhold || self.run_t_viewowner || self.rec_wt_hold || self.run_t_freeze
@@ -821,6 +824,14 @@ void() PlayerPreThink =
 	SV_NoColPre(self);              // P1193 review 2: after this tick's warp op and any new attempt
 };
 
+// P1929: a restart, rest or load the command carried clears marks set at its top, so set them again as the last thing
+// before the engine moves the body.  Its early returns come back here too.
+void() PlayerPreThink =
+{
+	SV_PreThinkCommand();
+	PG_Crossed(self);
+};
+
 /*
   BUILD 13b -- noclip marks the run as practice, WHEREVER noclip came from.
 
@@ -971,6 +982,7 @@ void() PlayerPostThink =
 {
 	local vector dest;
 
+	PG_Crossed(self);               // P1929: above every early return and the timer's scan
 	SV_HeldCheck(self);
 	SV_TASAutoKeysStat(self);           // the keys HUD shows what a TAS tape or Jargon pressed (Lex), before the paused return
 	if (self.tq_hold) { Pose_Capture(self); return; } // no save-spectate rollback; P1672: avatars still pose (and say held)
@@ -1054,7 +1066,8 @@ void() PlayerPostThink =
 	// +use, for maps that wire a func_button.  A rising edge on .button5 and a
 	// short trace; nothing at all happens on a map that wires nothing.
 	SV_UseFrame(self);
-	SV_ShootFrame(self);            // map-target attack; shared damage gates retained
+	if (PG_IsWeapon(self.weapon)) PG_Input(self);
+	else SV_ShootFrame(self);       // map-target attack; shared damage gates retained
 
 	/*
 	  The timer, the zone scan and the recorder, once per usercmd.
@@ -1893,9 +1906,25 @@ void(string cmd) SV_ParseClientCommand =
 		SV_EntFire(self, argv(1), argv(2), argv(3));
 		return;
 	}
+	if (!strcmp(c, "portalgun") || !strcmp(c, "portalgun2"))
+	{
+		if (cmdargc == 1) PG_Equip(self, !strcmp(c, "portalgun2") ? FS_WEAPON_PORTALGUN2 : FS_WEAPON_PORTALGUN);
+		return;
+	}
+	if (!strcmp(c, "portalgun_clear"))
+	{
+		if (cmdargc == 1) PG_Clear(self);
+		return;
+	}
+	if (!strcmp(c, "portalgun_info"))
+	{
+		if (cmdargc == 1 && PG_Allowed(self)) PG_Info(self);
+		return;
+	}
 	if (!strcmp(c, "weapon_drop"))
 	{
-		// Presentation only: no physical item, damage or input/movement change.
+		PG_Drop(self);
+		// No physical item is left behind.
 		self.weapon = self.weaponframe = 0;
 		self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = 0;
 		return;
@@ -1930,6 +1959,7 @@ void(string cmd) SV_ParseClientCommand =
 			    self.run_pmhold || (self.movetype != MOVETYPE_WALK && self.movetype != MOVETYPE_NOCLIP)) return;
 			if (self.weapon != go)
 			{
+				PG_Drop(self);
 				self.weapon = go;
 				self.weaponframe = 0;
 				self.vbsp_lastshot = self.button0;

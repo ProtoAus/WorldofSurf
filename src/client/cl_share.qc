@@ -18,6 +18,7 @@
 #define SH_LIVE    1
 #define SH_LAYOUT  2
 #define SH_SAVE    3
+#define SH_PORTALS 4
 #define SH_EV_DISC  1      // live, or a live share's first dump: the sender's
 #define SH_EV_END   2
 #define SH_EV_LDISC 3      // a layout you took: yours now
@@ -45,6 +46,7 @@ float sh_to, sh_toend;      // the share card: slot + 1, and until when
 float sh_ton;               // ...the paint row's count when it opened
 float sh_from, sh_fkind, sh_fn, sh_fend;    // an offer to us: slot + 1, kind, count, until
 float sh_link[SH_SLOTS];
+float sh_pg[SH_SLOTS];
 float sh_nlink;
 float sh_rx[SH_SLOTS];      // discs received from each slot this map
 float *sh_buf;              // the stream going out, PD_N a disc
@@ -68,6 +70,7 @@ void() Share_RegisterCvars =
 	registercommand("share_ask");
 	registercommand("share_cancel");
 	registercommand("share_send");
+	registercommand("share_pg");
 	registercvar("share_offers", "1", CVAR_ARCHIVE);    // 0: every offer is declined unseen
 };
 
@@ -95,6 +98,7 @@ void() Share_WorldLoaded =
 	for (i = 0; i < SH_SLOTS; i = i + 1)
 	{
 		sh_link[i] = 0;
+		sh_pg[i] = 0;
 		sh_rx[i] = 0;
 		sh_rxs[i] = 0;
 	}
@@ -468,6 +472,11 @@ void(float row) Share_Choose =
 		Share_Offer(slot, SH_LAYOUT);
 	else if (row == 3)
 		Share_Offer(slot, SH_SAVE);
+	else if (row == 4)
+	{
+		if (sh_pg[slot]) localcmd(sprintf("cmd share portalstop %g\n", slot));
+		else if (pg_localwire && pg_localwire.pg_blue && pg_localwire.pg_orange) Share_Offer(slot, SH_PORTALS);
+	}
 };
 
 // After the camera is final (CSQC_UpdateView): the pick, the stream, the cards' clocks.
@@ -513,6 +522,7 @@ float(float scan) Share_KeyBit =
 	if (scan == K_F3) return 4;
 	if (scan == K_F4) return 5;
 	if (scan == K_ESCAPE) return 6;
+	if (scan == '4') return 7;
 	return -1;
 };
 
@@ -547,10 +557,11 @@ float(float scan) Share_Key =
 	}
 	if (!sh_to || scan == K_F3 || scan == K_F4)
 		return FALSE;
+	if (scan == '4' && !sh_pg[sh_to - 1] && (!pg_localwire || serverkeyfloat("sv_portalgun_lobbies") != 1)) return FALSE;
 	if (scan == '0' || scan == K_ESCAPE)
 		sh_to = 0;
 	else
-		Share_Choose(b);
+		Share_Choose(scan == '4' ? 4 : b);
 	sh_kmine = sh_kmine | bit;
 	return TRUE;
 };
@@ -587,6 +598,8 @@ void(vector scr) Share_Draw =
 			l = "wants to paint together";
 		else if (sh_fkind == SH_LAYOUT)
 			l = sprintf("sends you their paint (%g marks)", sh_fn);
+		else if (sh_fkind == SH_PORTALS)
+			l = "shares portals (accepting enters Practice)";
 		else
 			l = sprintf("sends you a save (%g u/s)", sh_fn);
 		rows = 2;
@@ -596,12 +609,14 @@ void(vector scr) Share_Draw =
 	{
 		slot = sh_to - 1;
 		rows = 3;
+		if (sh_pg[slot] || (pg_localwire && serverkeyfloat("sv_portalgun_lobbies") == 1)) rows = 4;
 		t = strcat("Share with ", Share_Name(slot));
 	}
 	// Patch 789: the other player's picture before their name.
 	pic = SteamPic_Of(SteamPic_SlotMark(slot));
 	tx = (pic != "") ? hh : 0;
 	w = max(w, stringwidth(t, TRUE, [lsz, lsz]) + 40 * sc + tx);
+	if (sh_from) w = max(w, stringwidth(l, TRUE, [lsz, lsz]) + 14 * sc);
 	p = [(scr_x - w) * 0.5, scr_y * 0.72, 0];       // under the speed readout
 	_sui_round_draw(p, [w, 3 * sc + hh + (sh_from ? h : 0) + rows * h + 3 * sc + ssz + 4 * sc, 0], 5 * sc,
 	                SUI_THEME_PANEL, 0.9);
@@ -636,6 +651,14 @@ void(vector scr) Share_Draw =
 		KeyMenu_Row([p_x, y], w, h, "3", idx >= 1 ? sprintf("Send save %g/%g", idx, cnt) : "Send save (none)",
 		            idx >= 1 ? KM_NORMAL : KM_INERT, lsz, sc);
 		y = y + h;
+		if (rows == 4)
+		{
+			idx = FALSE;
+				if (pg_localwire && pg_localwire.pg_blue && pg_localwire.pg_orange) idx = TRUE;
+			KeyMenu_Row([p_x, y], w, h, "4", sh_pg[slot] ? "Stop sharing portals" : (idx ? "Share portals (Practice)" : "Share portals (place both)"),
+			            (sh_pg[slot] || idx) ? KM_NORMAL : KM_INERT, lsz, sc);
+			y = y + h;
+		}
 		l = "0 close";
 	}
 	y = y + 3 * sc;
@@ -690,13 +713,19 @@ float(string cmd) Share_ConsoleCommand =
 			Share_Status();
 			localcmd("cmd share status\n");
 		}
-		else if (v == "paint" || v == "layout" || v == "save")
-			Share_Offer(stof(argv(2)), v == "paint" ? SH_LIVE : (v == "layout" ? SH_LAYOUT : SH_SAVE));
+		else if (v == "paint" || v == "layout" || v == "save" || v == "portals")
+			Share_Offer(stof(argv(2)), v == "paint" ? SH_LIVE : (v == "layout" ? SH_LAYOUT : (v == "save" ? SH_SAVE : SH_PORTALS)));
 		else
-			print("share [yes|no|stop [slot]|status], share paint|layout|save <slot>\n");
+			print("share [yes|no|stop [slot]|status], share paint|layout|save|portals <slot>\n");
 		return TRUE;
 	}
 	// The server's half (sv_share.qc): numbers only.
+	if (c == "share_pg")
+	{
+		slot = stof(argv(1));
+		if (slot >= 0 && slot < SH_SLOTS && slot == floor(slot)) sh_pg[slot] = stof(argv(2)) == 1;
+		return TRUE;
+	}
 	if (c == "share_ask")
 	{
 		if (!cvar("share_offers"))
