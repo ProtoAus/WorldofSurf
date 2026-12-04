@@ -1346,6 +1346,7 @@ vector(float i) Emit_PsysVel =
 */
 #define FL_SLOTS       30       // per size class: 6 + 6 flame effects, 1 embers, 2 + 2 smoke, 13 under
 #define FL_UNDER       17       // slots 0-12 again, drawn before the blended surfaces
+#define FL_ORBREACH    4000     // legacy flame without the atlas
 #define FL_ATLAS       "materials/particle/fire_burning_character/fire_burning_character.vtf"
 #define FL_SMOKE1      "materials/particle/smoke1/smoke1.vtf"
 #define FL_VISTA       "materials/particle/vistasmokev1/vistasmokev1.vtf"
@@ -1358,7 +1359,9 @@ vector(float i) Emit_PsysVel =
 float *em_flfx;                 // [4 * FL_SLOTS] handles, filled as classes are defined
 float  em_flwant;               // size classes this map's fires use, a bit each
 float  em_flmask;               // those of them defined so far (Emit_FlameStep)
-string em_flwhy;                // "" = this map's env_fire use the sheet; else why not
+string em_flwhy;                // why this map cannot request the sheet at all, or ""
+float  em_fltex;                // upload status of the atlas sampled by the flame shaders
+float  em_flshader;             // flame shaders requested for this renderer
 string em_smwhy;                // "" = and their smoke is drawn; else why not
 float  em_smwant;               // size classes with a fire that smokes, a bit each
 float  em_flsmoke;              // sheet fires with smoke
@@ -1802,9 +1805,25 @@ void(float cls) Emit_FlameDefine =
 */
 float() Emit_FlameStep =
 {
-	local float cls, bit;
+	local float cls, bit, status;
 
-	if (em_flwant == em_flmask)
+	if (!em_flwant)
+		return FALSE;
+	status = resourcestatus(RESTYPE_TEXTURE, 0, FL_ATLAS);
+	// A renderer restart forgets the image and shader, even if the load
+	// failed last time and no effects were defined for the repair to probe.
+	if (status != em_fltex && (status == RESSTATE_NOTKNOWN || status == RESSTATE_NOTLOADED))
+		em_flshader = FALSE;
+	if (!em_flshader)
+	{
+		Emit_FlameShader();
+		em_flshader = TRUE;
+		status = resourcestatus(RESTYPE_TEXTURE, 0, FL_ATLAS);
+	}
+	em_fltex = status;
+	// A found VTF may still be loading or fail to decode. Sampling the
+	// unbound texture in the sheet's alpha blend draws black quads.
+	if (em_fltex != RESSTATE_LOADED || em_flwant == em_flmask)
 		return FALSE;
 	for (cls = 0; cls < 4; cls = cls + 1)
 	{
@@ -1812,8 +1831,6 @@ float() Emit_FlameStep =
 		if (em_flwant & bit)
 		if (!(em_flmask & bit))
 		{
-			if (!em_flmask)
-				Emit_FlameShader();
 			Emit_FlameDefine(cls);
 			em_flmask = em_flmask | bit;
 			return TRUE;
@@ -1843,6 +1860,7 @@ float() Emit_FlameRepair =
 	if (particleeffectquery(em_flfx[cls * FL_SLOTS + FL_UNDER], 0) != "")
 		return FALSE;
 	em_flmask = 0;
+	em_flshader = FALSE;
 	return TRUE;
 };
 
@@ -3744,6 +3762,8 @@ void() Emit_LoadForMap =
 	em_fxwait = 0;
 	em_bfired = em_bfsrv = em_bactive = 0;
 	em_flwant = em_flmask = 0;
+	em_flshader = FALSE;
+	em_fltex = RESSTATE_NOTKNOWN;
 	em_flwhy = Emit_FlameWhy();
 	em_smwhy = Emit_SmokeWhy();
 	em_smwant = em_flsmoke = em_flglow = em_flunder = em_flover = 0;
@@ -4321,7 +4341,7 @@ void() Emit_LoadForMap =
 			  per-entity number to honour here and this constant is the whole
 			  policy.  Source itself culls these only by PVS.
 			*/
-			dist = 4000;
+			dist = FL_ORBREACH;
 			vel = '0 0 1' * (firesize * 0.55);
 			jit = firesize * 0.18;
 			eff = FX_FIRE;
@@ -4809,6 +4829,7 @@ void() Emit_Frame =
 {
 	local float i, n, ft, thr, budget, dscale, d, lights, lit, k, mdem, under;
 	local float wdust, wember, wbubble, wfire, wspark, wsmoke, wstack, wpsys, wunder, bfirst;
+	local float orbfire, firesize;
 	local vector eye, v;
 	local vector jn, jr, jf;
 	local float ja, jl;
@@ -5000,12 +5021,13 @@ void() Emit_Frame =
 			continue;
 		}
 
+		orbfire = (k == EK_FIRE && em_eff[i] < 0 && em_fltex != RESSTATE_LOADED);
 		if (dscale > 0)
 		{
 			// centre minus radius, so a 1024-unit dustcloud is not culled by
 			// its own middle while its near face is at your feet.
 			d = vlen(em_mid[i] - eye) - em_rad[i];
-			if (d > em_dist[i] * dscale)
+			if (d > (orbfire ? FL_ORBREACH : em_dist[i]) * dscale)
 			{
 				i = i + 1;
 				continue;
@@ -5019,8 +5041,12 @@ void() Emit_Frame =
 		em_want[i] = em_rate[i];
 		// A sheet fire reaches as far as Source's and thins on the way, so the
 		// hundred in range on surf_anubis do not cost the near ones their flame.
-		if (k == EK_FIRE)
-		if (em_eff[i] < 0)
+		if (orbfire)
+		{
+			v = em_vel[i];
+			em_want[i] = 8 + (v_z / 0.55) * 0.12;
+		}
+		else if (k == EK_FIRE && em_eff[i] < 0)
 		{
 			em_flin = em_flin + 1;
 			d = vlen(em_mid[i] - eye);
@@ -5098,6 +5124,7 @@ void() Emit_Frame =
 			// Patch 843: something between the eye and the flame puts it under
 			// the blended surfaces (+16: over the rim of its brazier).
 			under = FALSE;
+			if (em_fltex == RESSTATE_LOADED)
 			if (em_eff[i] < 0)
 			if (em_kind[i] == EK_FIRE)
 			if (wunder)
@@ -5127,9 +5154,20 @@ void() Emit_Frame =
 					Emit_PsysSpawn(i, v);
 				else if (em_eff[i] < 0)
 				{
-					// -1 to -4 are the size classes, -5 to -8 the same with smoke.
-					k = -1 - em_eff[i];
-					pointparticles(Emit_FlameSlot(k & 3, k >= 4, under), em_mid[i], '0 0 1', 1);
+					if (em_fltex == RESSTATE_LOADED)
+					{
+						// -1 to -4 are the size classes, -5 to -8 the same with smoke.
+						k = -1 - em_eff[i];
+						pointparticles(Emit_FlameSlot(k & 3, k >= 4, under), em_mid[i], '0 0 1', 1);
+					}
+					else
+					{
+						// Sheet emitters store a point, not the legacy orb spawn box.
+						jn = em_vel[i];
+						firesize = jn_z / 0.55;
+						jn = [random() * 0.44 - 0.22, random() * 0.44 - 0.22, random() * 0.1];
+						pointparticles(em_fx[FX_FIRE], em_mid[i] + jn * firesize, v, 1);
+					}
 				}
 				else if (em_life[i])
 				{
@@ -5387,6 +5425,9 @@ void() Emit_List =
 	{
 		if (em_flwhy != "")
 			print(sprintf("  env_fire: orbs, because %s\n", em_flwhy));
+		else if (em_flwant && em_fltex != RESSTATE_LOADED)
+			print(em_fltex == RESSTATE_LOADING ? "  env_fire: orbs, because the fire atlas is still loading\n"
+			      : "  env_fire: orbs, because the fire atlas could not be loaded\n");
 		else
 		{
 			// Slots 0-12 of a class are its flame and embers, 13-16 its smoke,
