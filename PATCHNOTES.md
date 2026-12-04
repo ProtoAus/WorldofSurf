@@ -21,6 +21,10 @@
 
 ## next
 
+### P2144 Vulkan preview: closer lighting, skies and effects
+- On Vulkan, Source maps now look much closer to OpenGL: prop colours, sunlit terrain, sky smoke, fading layers, underwater views, bloom and colour grading.
+- OpenGL remains the default and is unchanged. Vulkan is still a preview and runs slower than OpenGL on most maps.
+
 ### P2143 Smoother first runs on Tensor2 and Demise
 - surf_tensor2 and surf_demise also prepare their shaders on the loading screen now, removing hitches on a first run and as you spawn. Loading time is unchanged.
 

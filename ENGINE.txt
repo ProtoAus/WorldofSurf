@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   f62d55f6913b2376c5b55351971f5fdc4e6b802e
+commit   49afc80fc6b9f939bdd55287557ed5f0706488c7
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   f62d55f6913b2376c5b55351971f5fdc4e6b802e
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2141
-patch    2143
+tag      patch-2144
+patch    2144
+# P2144: Vulkan preview Source lighting, skies, water and effects closer to OpenGL; MSAA $currentrender from FP16 targets (client engine and HL2 plugin; OpenGL unchanged; no protocol or qcbuild change).
 # P2143: ship OpenGL shader route lists for surf_tensor2 and surf_demise (data only; no engine pin, protocol or qcbuild change).
 # P2142: ship OpenGL shader route lists for surf_pantheon (census) and surf_boreas (data only; no engine pin, protocol or qcbuild change).
 # P2141: Canals OpenGL shader route warm-up on by default; the normal map list still runs after it (engine only; no protocol, data format or qcbuild change).
