@@ -21,6 +21,9 @@
 
 ## next
 
+### P2129 Fix pasting into F3 reports
+- Pasting into Subject or What happened no longer doubles every character.
+
 ### P2128 Keep torches lit when the flame texture fails
 - Torches no longer draw black squares when the Source flame texture fails to load. They use the built-in fire effect until the texture is ready.
 
