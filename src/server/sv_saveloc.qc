@@ -7139,13 +7139,19 @@ void(entity e) SV_SaveLocLast =
   `cmd sl_delall` is deliberately NOT gated: the console is already the place
   where you mean what you type.
 */
-#define SL_DELBATCH 2               // Patch 428: rows a server frame; ~7 ms on the Pi
+#define SL_DELSKIP 2               // leave two ordinary frames between single-row steps
+#define SL_DELHITCH 0.030          // log slow synchronous work, no player/path data
 
 void(entity e) SV_SaveLocDeleteAll =
 {
-	local float n, blk;
+	local float n, blk, started, elapsed, allowed;
 
-	if (!SV_SaveLocBegin(e, FALSE))
+	started = gettime(1);
+	allowed = SV_SaveLocBegin(e, FALSE);
+	elapsed = gettime(1) - started;
+	if (elapsed >= SL_DELHITCH)
+		print(sprintf("saveloc: delete-all prepare took %.1f ms\n", elapsed * 1000));
+	if (!allowed)
 		return;
 
 	blk = SL_Blk(e);
@@ -7156,21 +7162,16 @@ void(entity e) SV_SaveLocDeleteAll =
 		return;
 	}
 
-	// Patch 428: started here, finished by SV_SaveLocFrame a batch a SERVER
-	// FRAME.  One delete measured ~3.5 ms on the Pi (FS_Remove walks every search
-	// path to update the name hash), so 999 in this call froze the lobby ~3.5 s.
-	// A batch a PACKET froze it just the same: SV_ReadPackets drains the socket
-	// in one loop, and a batch as long as the packet interval never lets it end.
+	// Queue even the first batch. Running it here let two players' requests
+	// in one SV_ReadPackets drain bypass the shared StartFrame budget.
 	n = rec_sl_nb[blk];
 	e.rec_sl_delall = 1;
-	if (n > SL_DELBATCH)
-		sprint(e, PRINT_HIGH, sprintf("^3deleting %g save state(s)...\n", n));
-	SV_SaveLocDeleteAllStep(e);
+	sprint(e, PRINT_HIGH, sprintf("^3deleting %g save state(s)...\n", n));
 };
 
 void(entity e) SV_SaveLocDeleteAllStep =
 {
-	local float blk, i, before;
+	local float blk, before, started, elapsed, stopped;
 
 	blk = SL_Blk(e);
 	/*
@@ -7179,32 +7180,31 @@ void(entity e) SV_SaveLocDeleteAllStep =
 	  guards that, and a gate that closes mid-sweep (lobby_nosaveloc) or a block
 	  that went stale (a lobby flip) stops it where it is.
 	*/
-	if (!SV_SaveLocAllowed(e, TRUE) || !SL_Fresh(e, blk))
-		i = -1;
-	else
+	stopped = !SV_SaveLocAllowed(e, TRUE) || !SL_Fresh(e, blk);
+	if (!stopped && rec_sl_nb[blk] > 0)
 	{
+		started = gettime(1);
 		SV_SaveRootSet(e);          // another player's command may have re-pointed it
 		rec_sl_quiet = TRUE;
-		for (i = 0; i < SL_DELBATCH && rec_sl_nb[blk] > 0; i = i + 1)
-		{
-			before = rec_sl_nb[blk];
-			SV_SaveLocDeleteRow(e, rec_sl_nb[blk]);
-			if (rec_sl_nb[blk] >= before)
-			{
-				i = -1;             // declined or failed: stop, do not spin
-				break;
-			}
-			e.rec_sl_delall = e.rec_sl_delall + 1;
-		}
+		before = rec_sl_nb[blk];
+		SV_SaveLocDeleteRow(e, before);
 		rec_sl_quiet = FALSE;
 		SV_SaveGenBump(blk);            // Patch 751
-		if (i >= 0 && rec_sl_nb[blk] > 0)
-			return;                 // more next frame
+		elapsed = gettime(1) - started;
+		if (elapsed >= SL_DELHITCH)
+			print(sprintf("saveloc: delete-all row took %.1f ms\n", elapsed * 1000));
+		stopped = (rec_sl_nb[blk] >= before);   // declined or failed: stop, do not spin
+		if (!stopped)
+		{
+			e.rec_sl_delall = e.rec_sl_delall + 1;
+			if (rec_sl_nb[blk] > 0)
+				return;
+		}
 	}
 
 	// What was actually removed, not what was planned: they differ if it stopped.
 	// No count left: after a lobby flip blk is not the block that was swept.
-	if (i < 0)
+	if (stopped)
 		sprint(e, PRINT_HIGH, sprintf("^3save: delete-all stopped after %g\n",
 		                              e.rec_sl_delall - 1));
 	else
@@ -7216,17 +7216,22 @@ void(entity e) SV_SaveLocDeleteAllStep =
 	e.rec_sl_delall = 0;
 };
 
-// Patch 428: StartFrame.  ONE batch a server frame, whoever is sweeping --
-// two sweeps at once would each cost the frame SL_DELBATCH (review round 1) --
-// and the sweeps take turns in entnum order after the last one served (round 2:
-// lowest-first let low slots hold a higher slot's list refused).
+// Patch 428: sweep in StartFrame. One row per turn across the entire lobby;
+// keep normal frame turns between I/O, even if there are several sweeps. Take
+// turns in entnum order after the last one served so no player starves.
 float sl_sweeplast;
+float sl_sweepdelay;
 
 void() SV_SaveLocFrame =
 {
 	local entity p, first, next;
 
 	SV_SaveLocAlloc();
+	if (sl_sweepdelay > 0)
+	{
+		sl_sweepdelay = sl_sweepdelay - 1;
+		return;
+	}
 	first = next = world;
 	p = world;
 	while ((p = SV_PlNext(p)))
@@ -7249,6 +7254,7 @@ void() SV_SaveLocFrame =
 	if (!next)
 		return;
 	sl_sweeplast = num_for_edict(next);
+	sl_sweepdelay = SL_DELSKIP;
 	SV_SaveLocDeleteAllStep(next);
 };
 

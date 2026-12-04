@@ -91,9 +91,8 @@ float sl_delall_at;              // P1753: cltime a delete-all went
 #define SL_DELPEND 8
 float sl_delpend[SL_DELPEND];
 float sl_delpendi, sl_delallsent;
-float sl_delall_show;           // round 1: the panel reads 0 through the sweep (SL_DELBATCH rows a frame)
-float sl_delall_cnt, sl_delall_cntat;   // round 2: the count it last saw, and when that changed
-float sl_delall_moved;          // ...the count has dropped since it went (the first SL_DELBATCH runs in the command)
+float sl_delall_show;           // the panel reads 0 while the paced sweep may be active
+float sl_delall_cnt, sl_delall_cntat;   // last observed count and progress time
 float rec_sl_armdel;             // cltime of the first press; 0 = not armed
 
 #define FS_SL_ARMTIME 3
@@ -285,7 +284,7 @@ float rec_sl_ackseen;
 
 void() SaveLoc_Resync =
 {
-	local float ack, k;
+	local float ack, k, cnt;
 
 	if (!LT_StatsAreMine())
 		return;
@@ -300,6 +299,24 @@ void() SaveLoc_Resync =
 	if (ack > rec_sl_sent)
 		rec_sl_sent = ack;
 	rec_sl_ackseen = ack;
+
+	// An ACK can precede the queued first row. Large or concurrent sweeps can
+	// also outlive the old 10-second prediction window. Keep watching while
+	// the list is shrinking; finish at zero, or expire a refusal/stopped sweep.
+	if (sl_delall_show)
+	{
+		cnt = getstatf(STAT_FS_SAVECOUNT);
+		if (cnt < 1 || cltime < sl_delall_cntat || (cnt > sl_delall_cnt && ack >= sl_delallsent))
+			sl_delall_show = 0;
+		else
+		{
+			if (cnt < sl_delall_cnt)
+				sl_delall_cntat = cltime;
+			sl_delall_cnt = cnt;
+			if (cltime - sl_delall_cntat > ((ack >= sl_delallsent) ? 4 : 10))
+				sl_delall_show = 0;
+		}
+	}
 };
 
 string() SaveLoc_SaveCommand;   // cl_rewind.qc: live, rewind or replay cursor
@@ -371,7 +388,6 @@ void(string c) SaveLoc_Cmd =
 			sl_delallsent = sl_delall_show = rec_sl_sent;
 			sl_delall_cnt = getstatf(STAT_FS_SAVECOUNT);
 			sl_delall_cntat = cltime;
-			sl_delall_moved = FALSE;
 		}
 		if (!strcmp(c, "sl_load"))
 		if (rec_sl_pv_on)
@@ -1307,25 +1323,7 @@ void() SaveLoc_PanelList =
 		return;
 	SaveLoc_Resync();
 	ack = getstatf(STAT_FS_SLACK);
-	// Round 2: through the sweep, before any pending save (SV_SaveLocBegin refuses saves while it runs). Its first
-	// SL_DELBATCH runs in the command, so an ack with the count never dropped is a refusal (rate, saves off), and a
-	// count still for 0.5 s after dropping is a sweep that stopped.
-	if (sl_delall_show)
-	{
-		if (sl_pl_cnt != sl_delall_cnt)
-		{
-			sl_delall_cnt = sl_pl_cnt;
-			sl_delall_cntat = cltime;
-			if (ack >= sl_delallsent)
-				sl_delall_moved = TRUE;     // round 3: an earlier sl_del's drop lands before this ack
-		}
-		if (ack >= sl_delallsent && !sl_delall_moved)
-			sl_delall_show = 0;
-		if (ack >= sl_delallsent && sl_delall_moved && cltime - sl_delall_cntat > 0.5)
-			sl_delall_show = 0;
-		if (sl_pl_cnt < 1 || cltime - sl_delall_at > 10 || cltime < sl_delall_at)
-			sl_delall_show = 0;
-	}
+	// SaveLoc_Resync keeps the paced sweep ahead of any predicted save.
 	if (sl_delall_show)
 	{
 		sl_pl_idx = sl_pl_cnt = 0;

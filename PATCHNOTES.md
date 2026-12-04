@@ -21,6 +21,9 @@
 
 ## next
 
+### P2136 Keep lobbies responsive during bulk save deletion
+- Deleting many saves now spreads cleanup across server frames and takes turns with other players' deletions. Large lists take longer to clear, but cause fewer interruptions for everyone surfing.
+
 ### P2135 Open the starting doors on ahop_coast
 - Both leaves now swing open from either approach, block movement where the actual doors are, and reopen if a player blocks them while closing.
 
