@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2123: Source ramp contacts use geometric entry before collision backoff (client and server engine; mover 18).
 # P2122: circular Vulkan paint, corrected rampwear and checked streaming allocations (engine + CSQC; no protocol or qcbuild change).
 # P2121: restore both missing bhop_2006isback portal links (server + client QC; no engine pin, protocol or qcbuild change).
 # P2120: predict Chaos ring and Deadline final-stage key filters (server + client QC; existing string stat delta, no engine pin or qcbuild change).
@@ -976,7 +977,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   eb26137513d08e900728e6ba91cabe93eb2bbdcc
+commit   68788a79f4d434836d6ed261ba4458dd12665c72
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -988,8 +989,8 @@ commit   eb26137513d08e900728e6ba91cabe93eb2bbdcc
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2122
-patch    2122
+tag      patch-2123
+patch    2123
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

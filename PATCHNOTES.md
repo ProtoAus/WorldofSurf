@@ -21,6 +21,9 @@
 
 ## next
 
+### P2123 Keep speed through ramp seams
+- Fixed a collision bug that could treat the seam between ramps as flat ground or clip your speed against the wrong face. This fixes the three snags on surf_skatelife Bonus 1 without removing real landings or bevels.
+
 ### P2122 Fix paint and rampwear on Vulkan
 - Paint sprays in circles instead of squares, and rampwear no longer turns ramps blue.
 - Vulkan handles heavy streaming allocations without passing failed buffers to the graphics driver.

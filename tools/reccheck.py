@@ -789,8 +789,8 @@ def prove_input_cadence(lines, head):
     if not 0 < rate <= 1 or rate != q(file_float(head["tickrate"])):
         return None, "unsupported actual divisor"
     pin = pairs(head["pmpin"].split())
-    if pin.get("physmode") != 1 or pin.get("pmsrcver") != 17:
-        return None, "requires supported Source pin version 17"
+    if pin.get("physmode") != 1 or pin.get("pmsrcver") not in (17, 18):
+        return None, "requires supported Source pin version 17 or 18"
     if pin.get("ticrate") != rate:
         raise ValueError("pmpin ticrate differs from actual divisor")
     bootstrap = head["instart"].split()

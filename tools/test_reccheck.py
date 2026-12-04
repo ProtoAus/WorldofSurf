@@ -5775,6 +5775,11 @@ def case_input_cadence():
             if f: print("        %s" % f)
     ok_clean(input_cadence_fixture(zero=True), "true zero-duration input owns its later same-time boundary")
     b = input_cadence_fixture()
+    v18 = [row.replace("pmsrcver=17", "pmsrcver=18") for row in b]
+    f, n = run(v18)
+    check(not f and any("cadence COMPLETE" in x for x in n), "Source mover 18 uses the same input clock as 17")
+    v19 = [row.replace("pmsrcver=18", "pmsrcver=19") for row in v18]
+    faults_with(v19, "ABOVE the tick rate", "unknown future mover cannot use the cadence rule")
     # Native exact replay seeds directly and does not compare this pre-input
     # pose: every printed position/velocity component needs an explicit join.
     for col in range(1, 7):
