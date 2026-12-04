@@ -176,6 +176,7 @@ void() CSQC_WorldLoaded =
 	LineGraph_Reset();
 	Trail_Reset();
 	Report_Init();                  // P1391: F3 opens the report panel unless F3 is bound
+	Scores_CompareClear();          // a board reference is for the map it was picked on
 	RG_Reset();                     // Patch 746: and the race ghost's two PB slots
 	MapMsg_Reset();                 // Patch 870: no text or fade carried across a map change
 	Trail_RequestReset();

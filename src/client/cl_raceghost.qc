@@ -485,8 +485,8 @@ void(float s, float t) RG_At =
   A the slot's, so the ghost is at A + (rg_now - M) + hud_ghost_offset.
 */
 float rg_am;
-// Patch 779: the first slot anchored this frame, its anchor and rg_am, whether or not
-// its body is drawn (one past its end is dropped): the Comparison window's line.
+// The selected board run, otherwise the first ghost anchored this frame,
+// with both clocks at the anchor. The HUD does not need a visible ghost.
 float rg_cmpslot, rg_cmpanc, rg_cmpam;
 float(float c) RG_Anchor =
 {
@@ -524,7 +524,7 @@ float(float c, vector col) RG_Add =
 	a = RG_Anchor(c);
 	if (a < 0)
 		return FALSE;
-	if (rg_cmpslot < 0)
+	if (rg_cmpslot < 0 && sb_cmp < 0)
 	{
 		rg_cmpslot = c;
 		rg_cmpanc  = a;
@@ -579,6 +579,33 @@ void() RG_AddTAS =
 	rg_n = 1;
 };
 
+float(float s, string mp) RG_BoardHere =
+{
+	if (rg_slgen[s] != ln_graphgen[s])
+	{
+		rg_slgen[s] = ln_graphgen[s];
+		if (rg_slmap[s]) strunzone(rg_slmap[s]);
+		rg_slmap[s] = strzone(mp);
+	}
+	return !strcmp(rg_slmap[s], mp);
+};
+
+// Resolve the HUD reference without adding a body or falling back while it loads.
+void() RG_CompareBoard =
+{
+	local float s, a;
+
+	if (sb_cmp < 0 || !cvar("hud_compare")) return;
+	if (sb_ln_st[sb_cmp] != SBL_ON) return;
+	s = LN_BOARDSLOT(sb_cmp);
+	if (!RG_BoardHere(s, serverkey("map"))) return;
+	a = RG_Anchor(s);
+	if (a < 0) return;
+	rg_cmpslot = s;
+	rg_cmpanc  = a;
+	rg_cmpam   = rg_am;
+};
+
 // After Trail_Frame (whose kept frames RG_Clock reads) and camera ownership is resolved.
 void(float jargonview, float tasrun) RG_Frame =
 {
@@ -595,24 +622,11 @@ void(float jargonview, float tasrun) RG_Frame =
 			rg_rescan = TRUE;       // a run ended: its PB may be new
 		rg_laststate = st;
 	}
-	if (tr_tasref)
-	{
-		rg_now = RG_Clock();
-		if (rg_now < 0 || jargonview || rec_wt_on || Spec_Active())
-			return;
-		if (getstatf(STAT_FS_TASPAUSE) == 1 && !ui_rw_on)
-			rg_now = getstatf(STAT_FS_TIMERTICKS) * Timer_Tick();  // paused: no prediction lead
-		rg_cv = rg_cv | 1;          // its body whatever hud_ghost says: TAS asked for it
-		RG_AddTAS();
-		return;
-	}
 	// P1902: no automatic race ghosts in TAS or in Jargon's third-person views.
-	if (tasrun || jargonview)
+	if (!tr_tasref && (tasrun || jargonview))
 		rg_cv = 0;
-	// Patch 779: the Comparison window reads this frame's choice with the ghost off;
-	// with rg_cv 0 nothing below draws a body, a highlight or a tag.
-	if (!rg_cv)
-	if (!cvar("hud_compare"))
+	// With rg_cv 0 only the HUD needs a reference.
+	if (!tr_tasref && !rg_cv && !cvar("hud_compare"))
 		return;
 
 	rg_track  = getstatf(STAT_FS_TIMERTRACK);
@@ -624,6 +638,25 @@ void(float jargonview, float tasrun) RG_Frame =
 	rg_runleg = (rg_runleg > 0) ? rg_runleg - floor(rg_runleg / 100) * 100 - 1 : -1;
 	rg_base   = getstatf(STAT_FS_STAGEBASE) * Timer_Tick();
 	rg_armed  = (getstatf(STAT_FS_STAGEST) & SF_ARMED) ? TRUE : FALSE;
+
+	if (tr_tasref)
+	{
+		rg_now = RG_Clock();
+		if (rg_now < 0 || jargonview || rec_wt_on || Spec_Active())
+			return;
+		if (getstatf(STAT_FS_TASPAUSE) == 1 && !ui_rw_on)
+			rg_now = getstatf(STAT_FS_TIMERTICKS) * Timer_Tick();  // paused: no prediction lead
+		if (sb_cmp >= 0)
+		if (sb_ln_st[sb_cmp] == SBL_ON)
+		{
+			s = LN_BOARDSLOT(sb_cmp);
+			if (ln_leg[s] <= 0 && !RG_StageDone(s)) RG_StageScan(s);
+		}
+		RG_CompareBoard();
+		rg_cv = rg_cv | 1;          // its body whatever hud_ghost says: TAS asked for it
+		RG_AddTAS();
+		return;
+	}
 
 	/*
 	  The PBs: the run's whenever asked, and a stage's for a stage run or a stage
@@ -664,11 +697,16 @@ void(float jargonview, float tasrun) RG_Frame =
 	if (sync || rg_legnow > 1)
 	{
 		s = -1;
-		if (rg_pbst[1] == RGP_ON)
+		if (sb_cmp >= 0)
+		if (sb_ln_st[sb_cmp] == SBL_ON)
+		if (ln_leg[LN_BOARDSLOT(sb_cmp)] <= 0)
+		if (!RG_StageDone(LN_BOARDSLOT(sb_cmp)))
+			s = LN_BOARDSLOT(sb_cmp);
+		if (s < 0 && rg_pbst[1] == RGP_ON)
 		if (!RG_StageDone(LN_S_GHR))
 			s = LN_S_GHR;
 		for (i = 0; i < SB_LNMAX && s < 0 && lines > 0; i = i + 1)
-			if (sb_ln_st[i] == SBL_ON)
+			if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 			if (ln_leg[LN_BOARDSLOT(i)] <= 0)
 			if (!RG_StageDone(LN_BOARDSLOT(i)))
 				s = LN_BOARDSLOT(i);
@@ -679,6 +717,7 @@ void(float jargonview, float tasrun) RG_Frame =
 	rg_now = RG_Clock();
 	if (rg_now < 0 || rec_wt_on || Spec_Active())
 		return;
+	RG_CompareBoard();
 
 	// A stage's own PB first; the whole run's only where that is not this run's
 	// ghost (drawn, or finished and gone: the review's whole-run pop-in) or on its
@@ -704,16 +743,10 @@ void(float jargonview, float tasrun) RG_Frame =
 	mp = serverkey("map");
 	k = 0;
 	for (i = 0; i < SB_LNMAX && k < lines; i = i + 1)
-		if (sb_ln_st[i] == SBL_ON)
+		if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 		{
 			s = LN_BOARDSLOT(i);
-			if (rg_slgen[s] != ln_graphgen[s])
-			{
-				rg_slgen[s] = ln_graphgen[s];
-				if (rg_slmap[s]) strunzone(rg_slmap[s]);
-				rg_slmap[s] = strzone(mp);
-			}
-			if (strcmp(rg_slmap[s], mp))
+			if (!RG_BoardHere(s, mp))
 				continue;
 			if (pbr != "")
 			if (sb_ln_path[i])
