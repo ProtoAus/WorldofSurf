@@ -21,6 +21,9 @@
 
 ## next
 
+### P2133 Reopen the floating console after clicking X
+- Pressing `~` reopens the console without immediately closing it, even if the pointer is still over the X.
+
 ### P2132 Make it clear when F3 sends your report
 - Write one report, then send it now or play for 30 seconds to send it automatically with network timing. No second Send needed.
 - F3 shows your report number after it goes through. If there is no confirmation, retry without recording again or go back to your draft.
