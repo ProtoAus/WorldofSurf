@@ -15881,6 +15881,23 @@ void(entity e, float cpn, float ticks) SV_TimerCheckpoint =
   A stage or end zone crossed WHILE RUNNING.  Nothing here arms anything --
   arming is a separate question about a possibly different zone, asked below.
 */
+// agtricks lists five required, ordered checkpoints in its zone file. The
+// first region is loaded as START; the four remaining regions are splits.
+// Scope this rule to its main track: the flags on other maps have historically
+// been advisory in WoS and aren't being audited here.
+float(entity e) SV_AgRoute = { return e.run_t_track == 0 && mapname == "agtricks"; };
+
+float(entity e) SV_TimerEndAllowed =
+{
+	if (e.run_t_track != 0)
+		return TRUE;
+	if (mapname == "agtricks")
+		return e.run_t_cpmax >= 4;
+	if (vbsp_io_on && mapname == "bhop_cooksassistant")
+		return SV_CookReady(e);
+	return TRUE;
+};
+
 void(entity e, float z) SV_TimerEvent =
 {
 	local float ty, sg, ticks;
@@ -15896,6 +15913,8 @@ void(entity e, float z) SV_TimerEvent =
 
 	if (ty == ZONE_END)
 	{
+		if (!SV_TimerEndAllowed(e))
+			return;
 		SV_TimerFinish(e, ticks);
 
 		/*
@@ -16538,6 +16557,13 @@ void(entity e, float z) SV_TimerTryArm =
 	// (SetCurrentProgressTrigger, which clears onehops), running or not.
 	if (zone_type[z] == ZONE_START || zone_type[z] == ZONE_STAGE)
 		SV_MomProgressAt(e, z);
+
+	// agtricks finishes inside START. Don't re-arm a completed route before
+	// its END event, or on the final walk from START to END.
+	if (zone_type[z] == ZONE_START && e.run_t_state == TS_RUNNING)
+	if (SV_AgRoute(e) && SV_TimerEndAllowed(e))
+	if (e.run_t_tpfin || !e.run_t_tpnow)
+		return;
 
 	/*
 	  On bhop, merely entering a START is not a new attempt while a clock is live
@@ -17880,7 +17906,7 @@ void(entity e) SV_TimerFrame =
 	if (zone_track[ez] == e.run_t_track)
 	{
 		if (zone_type[ez] == ZONE_END)
-			e.run_t_tpfin = TRUE;
+			e.run_t_tpfin = SV_TimerEndAllowed(e);
 		else if (e.run_t_stagerun)
 		if (zone_type[ez] == ZONE_STAGE)
 		if (zone_seg[ez] == e.run_t_startseg + 1)
@@ -18106,6 +18132,7 @@ void(entity e) SV_TimerFrame =
 					if (zone_cp[cp] > 0)
 					{
 						if (zone_cp[cp] > e.run_t_cpmax)
+						if (!SV_AgRoute(e) || zone_cp[cp] == e.run_t_cpmax + 1)
 							SV_TimerCheckpoint(e, zone_cp[cp], SV_TimerTicks(e));
 					}
 				}

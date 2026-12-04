@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## Checkpoint routes: `bhop_cooksassistant` and `agtricks`
+
+- **Cook's Assistant:** Approach both castle entrances without the ingredients: each soft barrier should slow motion toward the castle (not retreating), and its teleporter should send you back. Try visiting Flour before Wheat and visiting the same pickup twice; neither should count as a missing ingredient. Collect Eggs, Milk, Wheat and Flour (Wheat unlocks Flour), then return through either entrance to finish. On two clients, one player's pickups and restarts should not open or close the other's gate. After `!r`, the gate should be closed again for the restarting runner.
+- **agtricks:** Jump straight from START into END: no finish. Visit the last checkpoint before the others: it shouldn't give credit yet. Start again, follow the four post-start checks in order, and take the last teleporter into the start room: the run should finish without re-arming. Try the return after only three post-start checks: no finish.
+
 ## P2127 Maps game-icon hover
 - On an updated client, open **Maps** in **Cards** view and move between two game icons on a map that needs more than one game. Pause briefly over each icon and check that the tooltip shows that game's full name, even if the icon is dimmed. Click an icon to check that it still selects the card. The rendered Linux fixture passed with synthetic Steam cache icons; real Steam art, Windows and manual mouse input remain untested.
 

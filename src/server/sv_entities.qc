@@ -1803,14 +1803,30 @@ string(string s, string parm) SV_CtxParse =
 	return s;
 };
 
+// Cook's Assistant uses four named AddCollectible callers. Keep the bits in
+// the per-player map state already carried by saveloc and rewind.
+#define COOK_PICKUPS "_wos_cook_pickups"
+#define COOK_WHEAT 4i
+int(entity p) SV_CookPickups = { return (int)stof(SV_CtxValue(p, COOK_PICKUPS)); };
+float(entity p) SV_CookReady = { return SV_CookPickups(p) == 15i; };
+
+float(entity t) SV_CookFlour =
+{
+	return t.targetname == "Flour" && t.classname == "trigger_multiple" && mapname == "bhop_cooksassistant";
+};
+
+float(entity f) SV_CookFilter =
+{
+	return f.classname == "filter_momentum_collectibles" && f.targetname == "stoppers" && mapname == "bhop_cooksassistant";
+};
+
 // Saves and rewinds carry contexts beside targetname, as map progress: a `contexts 1` marker and one
-// `context <key> <value>` per entry.  Written only while contexts gate filters, so a save made with them
-// off reads as one that predates them and leaves the player's list alone.
+// `context <key> <value>` per entry. Written while the map uses contexts for progress.
 void(float f, string s) SV_CtxWrite =
 {
 	local float p, c, n;
 
-	if (!vbsp_ctx_on || !vbsp_io_on)
+	if (!vbsp_io_on || (!vbsp_ctx_on && mapname != "bhop_cooksassistant"))
 		return;
 	fputs(f, "contexts 1\n");
 	for (p = 0; (n = strstrofs(s, "\n", p)) >= 0; p = n + 1)
@@ -2545,6 +2561,8 @@ float(entity f, entity act, float depth) SV_FilterPassesD =
 		pass = (act.classname == "player" && act.run_prognum >= f.progress_check);	// Patch 869
 	else if (f.classname == "filter_activator_context" && vbsp_ctx_on)
 		pass = SV_CtxFilter(f, act);			// Patch 1036
+	else if (SV_CookFilter(f))
+		pass = (act.classname == "player" && SV_CookReady(act));
 	else
 		return TRUE;						// censused by the caller -- fail open
 	if (SV_Key2(f.Negated, f.negated))
@@ -2586,7 +2604,7 @@ float(entity f, float depth) SV_FilterKnownD =
 	}
 	return (f.classname == "filter_activator_name" || f.classname == "filter_activator_team" ||
 	        f.classname == "filter_activator_class" || f.classname == "filter_velocity" ||
-	        f.classname == "filter_momentum_progress" ||
+	        f.classname == "filter_momentum_progress" || SV_CookFilter(f) ||
 	        (f.classname == "filter_activator_context" && vbsp_ctx_on));
 };
 
@@ -2623,6 +2641,7 @@ float(entity trig, entity act) SV_PassesFilter =
 		if (trig.ui_filter.classname != "filter_activator_class")
 		if (trig.ui_filter.classname != "filter_velocity")
 		if (trig.ui_filter.classname != "filter_momentum_progress")
+		if (!SV_CookFilter(trig.ui_filter))
 		if (trig.ui_filter.classname != "filter_activator_context" || !vbsp_ctx_on)
 			if (SV_CensusAdd(strcat("filter ", trig.ui_filter.classname)))
 				dprint(sprintf("^3filter: %s is not implemented -- '%s' passes "
@@ -2657,6 +2676,13 @@ void() filter_multi =
 // Patch 1036: re-created after the lump like its Patch 865 siblings, so no later edict renumbers.
 // Off (vbsp_contexts 0) it is an unimplemented class and passes, as the freed entity did.
 void() filter_activator_context = { SV_LateStash("targetname Negated negated vbsp_ctx_kv vbsp_ctx_any"); };
+void() filter_momentum_collectibles =
+{
+	if (SV_CookFilter(self))
+		SV_LateStash("targetname Negated negated");
+	else
+		remove(self);   // only the cook's four-ingredient gate is supported
+};
 
 /*
   INPUTS.
@@ -5631,6 +5657,34 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 		SV_PpInput(t, o, act, in);                  // P1744
 		return;
 	}
+	if (in == "addcollectible" || in == "clearcollectibles")
+	if (mapname == "bhop_cooksassistant" && t.classname == "player")
+	{
+		local entity source;
+		local int pickups, bit;
+
+		if (in == "clearcollectibles")
+		{
+			SV_CtxRemove(t, COOK_PICKUPS);
+			return;
+		}
+		source = o.owner;
+		if (!source || wasfreed(source) || source.classname != "trigger_multiple")
+			return;
+		pickups = SV_CookPickups(t);
+		bit = 0i;
+		if (source.targetname == "Eggs")       bit = 1i;
+		else if (source.targetname == "Milk")  bit = 2i;
+		else if (source.targetname == "Wheat") bit = COOK_WHEAT;
+		else if (source.targetname == "Flour" && (pickups & COOK_WHEAT)) bit = 8i;
+		if (bit && !(pickups & bit) && t.movetype == MOVETYPE_WALK)
+			SV_CtxAdd(t, sprintf("%s:%d", COOK_PICKUPS, (float)(pickups | bit)));
+		return;
+	}
+	// Wheat opens Flour for its collector, not for the lobby. The start room
+	// clears the returning player's ingredients without closing anyone else's Flour.
+	if ((in == "enable" || in == "disable") && SV_CookFlour(t))
+		return;
 	if (in == "enable")         { SV_IOEnable(t, TRUE);                 return; }
 	if (in == "disable")        { SV_IOEnable(t, FALSE);                return; }
 	/*
@@ -6828,6 +6882,8 @@ void(entity p, float warp, string why) SV_MapStateReset =
 		cx = p.vbsp_ctx;
 		p.vbsp_ctx = "";
 	}
+	else if (mapname == "bhop_cooksassistant")
+		SV_CtxRemove(p, COOK_PICKUPS);
 	if (!keepn)
 	{
 		p.targetname = "";
@@ -10787,6 +10843,43 @@ void(entity p, vector vel, string kind, entity bp, int ba, float bb) SV_MomSetVe
 	if (p.velocity != oldv || (p.flags & FL_ONGROUND) != oldg || p.run_basevel != oldbc)
 		SV_BankCauseAffect(p, bp, ba, bb);
 	SV_RecWarp(p, kind);
+};
+
+// pushdir faces out of the barrier. Brake only velocity into it; lateral
+// motion and the way back out are unaffected.
+void() SV_CookSoftBarrierTouch =
+{
+	local float inward, dt;
+
+	if (!vbsp_io_on || !SV_MomTrigGate())
+		return;
+	inward = other.velocity * self.movedir;
+	if (inward >= 0)
+		return;
+	dt = input_timelength > 0 ? input_timelength : frametime;
+	if (dt <= 0)
+		return;
+	SV_TrigStamp(other);
+	other.velocity = other.velocity - self.movedir * (inward * (1 - pow(0.8, dt / 0.015)));
+	SV_RecWarp(other, "speed");
+};
+
+void() trigger_softbarrier =
+{
+	if (mapname != "bhop_cooksassistant" || self.filtername != "stoppers" || !self.model)
+	{
+		self.model = "";
+		self.modelindex = 0;
+		self.solid = SOLID_NOT;
+		return;
+	}
+	if (!SV_MomTrigSpawn())
+		return;
+	makevectors(self.pushdir);
+	self.movedir = v_forward;
+	self.touch = SV_CookSoftBarrierTouch;
+	if (SV_Key2(self.StartDisabled, self.startdisabled))
+		self.solid = SOLID_NOT;
 };
 
 /*
@@ -15099,6 +15192,9 @@ void() trigger_multiple_touch =
 		return;
 	if (SV_Key2(self.StartDisabled, self.startdisabled))
 		return;
+	if (SV_CookFlour(self))
+	if (!vbsp_io_on || !(SV_CookPickups(other) & COOK_WHEAT))
+		return;
 	if (!SV_TouchFilter(self, other))
 		return;
 
@@ -15348,6 +15444,8 @@ void() trigger_multiple =
 	SV_TrigSolid();
 	self.touch = trigger_multiple_touch;
 
+	if (SV_CookFlour(self))
+		self.StartDisabled = self.startdisabled = 0;
 	if (SV_Key2(self.StartDisabled, self.startdisabled))
 		self.solid = SOLID_NOT;
 };

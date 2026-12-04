@@ -8146,31 +8146,22 @@ below is the collection side and the rules that still only note.
   hopping out of the start is the sport there — and `SV_TimerMapInit` applies it from the
   map's own metadata, including on a listen server. That is roughly half the roster, and
   it means Patch 445 changes nothing for those maps. Round 6, lens B.
-- **FOUR SHIPPED TRACKS HAVE AN END REGION THAT OVERLAPS THEIR OWN START, so a finish
-  there should read as a CANCEL and the track cannot be completed at all.** MEASURED by
-  `tools/census/endnearstart.py` over all 537 zone files: `agtricks` main,
-  `surf_flyin_fortress` main, `surf_ethereal` b1 and `surf_quirky` b9 have an END whose
-  prism is identical to or nested inside their segment-0 START, both polygons
-  axis-aligned so the figure is exact (flyin_fortress' END is the same rectangle 0.011 u
-  shorter; agtricks' is a 128x128 END inside an 1856x704 START). A fifth,
-  `surf_pools` b2, is an AABB artefact — its rotated polygons do not actually overlap.
+- **THREE SHIPPED TRACKS STILL HAVE AN END REGION OVERLAPPING THEIR OWN START.**
+  `tools/census/endnearstart.py` found `surf_flyin_fortress` main, `surf_ethereal` b1
+  and `surf_quirky` b9 have an END prism identical to or inside segment-0 START.
+  `surf_flyin_fortress`'s END is the same rectangle 0.011 u shorter. The scan's
+  `surf_pools` b2 match is an AABB artefact: the polygons do not actually overlap.
   MECHANISM, read but NOT run: in `SV_TimerFrame` the occupancy step runs BEFORE the
   event dispatch, so re-entering the START while `TS_RUNNING` reaches `SV_TimerTryArm`,
   and `run_rearmstops 1` (the shipped default) re-arms and prints "run cancelled (back in
   the start)". The dispatch then finds the state is no longer `TS_RUNNING` and
   `SV_TimerEvent` returns. FTESurf also ignores an END's `filtername` — nothing in `src/`
   reads that key — so the region loads unfiltered even where the mapper meant it not to.
-  A map-caused denial: on those tracks no time can ever be set. Found by Patch 448's
-  round 8 while checking whether the finish clear was reachable there; it is not, which is
-  incidentally good for 448 and bad for the player. **Next step is to drive one of the
-  four and read whether the cancel line appears** — the geometry and the control flow are
-  established, the live behaviour is not. **DRIVEN 4 Oct on surf_ethereal b1: the
-  cancel.** Patch 478's round-7 integrity review traced a few-tick finish instead (the END
-  tests the hull, the arm the point); two out-and-backs -- one walked from the bonus
-  spawn, one from a setpos 20 u inside the +x edge -- both read "run cancelled (back in
-  the start)" and re-armed, no finish. So the denial stands where the rings are identical.
-  agtricks (bhop mode, a 128x128 END nested in the START, where re-entry defers) is not
-  installed here and is untested.
+  **DRIVEN 4 Oct on surf_ethereal b1: the cancel.** Patch 478's round-7 review
+  traced a possible few-tick finish instead (the END tests the hull, the arm the
+  point); two tested out-and-backs both re-armed without finishing. Next: exercise
+  an intended completion and a short out-and-back on each remaining track.
+  `agtricks` was the fourth overlap; P2138 verified both routes for it and fixed it.
 - **A hopped-start tag survives a VOID, though no longer a finish.** Patch 448 fixed the
   finish half and **Patch 454 fixed 448's argument**: the finish no longer clears the tag
   outright — it ARMS a forgiveness that is taken once the player is grounded at or below

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2138 Fix the checkpoint routes on bhop_cooksassistant and agtricks
+- Collect all four ingredients to finish bhop_cooksassistant. The castle's soft barriers slow you down on the way in until your ingredients are ready.
+- On agtricks, complete the checkpoints before returning to the start to finish. Jumping straight into the finish no longer counts.
+
 ### P2137 Replace broken light sprites with a soft glow
 - Missing or unreadable glow textures no longer draw large purple checkerboards on maps like surf_tensor2. The game draws a built-in soft glow instead and still uses the original when it loads.
 
