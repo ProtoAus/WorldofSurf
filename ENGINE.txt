@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2119: restore Funhouse's moving brushes and attached teleport hulls (server + client QC; no engine pin, protocol or qcbuild change).
 # P2118: send bhop_anomalous func_wall brush entities to lobby clients (server QC only; no engine pin, protocol or qcbuild change).
 # P2117: open the solid stage 8 gate on surf_vegetables (server QC only; no engine pin, protocol or qcbuild change).
 # P2114: reserve QW snapshot framing ahead of optional stats (server only; no client, protocol or qcbuild change).
@@ -985,7 +986,7 @@ commit   a960f941e1f322ac68a046461208749728b274e0
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2115
-patch    2118
+patch    2119
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

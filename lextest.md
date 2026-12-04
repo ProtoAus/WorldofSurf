@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## P2119 Funhouse moving obstacles
+- Load `surf_funhouse_v1` in solo and on an updated lobby. Check the two swinging pendulums and the sliding surf platforms through a full reversal. Ride a moving platform, then try the rotating teleport and the teleport under the sliding floor: the old, empty position should not teleport you. Note any collision or visual jumps on a real connection; Windows and a full surf run are pending.
+
 ## P2116 Add paint camera handoffs
 - Play **Add paint** on Classics stage 13. Look for a glide along each connected stretch and a cut to the brush at the next distant or hidden ramp, without a view through the wall. If a shot feels late, note the ramp or the rough point in the sequence. Human acceptance pending; automated capture and dot coverage checked.
 

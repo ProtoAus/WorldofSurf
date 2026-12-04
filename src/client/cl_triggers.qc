@@ -203,6 +203,7 @@ float  tg_c_nodest;
 float  tg_c_casefix;                    // P1396: targets/landmarks repaired as SV_RepairTargetCase
 string tg_map;
 float  tg_needload;             // lump was not readable yet; Trig_Frame retries
+float  tg_funmove;              // Funhouse moving-hull flag at the last lump load
 float  tg_gs;                   // P1655: the map is a GoldSrc BSP (*bspversion 30); Source maps read 0
 float  tg_hookseen;             // one-shot "hook alive" print, for tests
 
@@ -218,6 +219,7 @@ float  tg_sk_why[TG_SKIP_MAX];
 string tg_sk_cls[TG_SKIP_MAX];
 string tg_sk_name[TG_SKIP_MAX];
 #define TG_SK_IO    5
+#define TG_SK_MOVING 6
 
 void(float why, string cls, string name) TG_Skip =
 {
@@ -2746,6 +2748,15 @@ void() Trig_LoadForMap =
 			tg_landmark[i] = TT_CaseFix(tg_landmark[i]);
 		}
 
+	// The server moves these two brush volumes after each accepted pusher step.
+	// A BSP-lump probe would fire at the spawn pose instead. Keep the destinations
+	// in the server-teleport list, but do not run those contacts in prediction.
+	tg_funmove = (serverkey("fs_funmove") == "1" && serverkey("map") == "surf_funhouse_v1");
+	if (tg_funmove)
+		for (i = 0; i < tg_n; i++)
+			if (tg_kind[i] == TG_TELE && (tg_ent[i].model == "*20" || tg_ent[i].model == "*450"))
+				TG_DemoteIO(i, TG_SK_MOVING);
+
 	TG_ShapeBoxes();
 
 	// Filter resolution, after the walk.  A trigger whose verdict is not a
@@ -2870,7 +2881,8 @@ void() Trig_Frame =
 	tg_grav_srv = (serverkey("fs_grav") == "1");
 	Trig_IOMapSpawn();
 	// P1655: the lump was read before *bspversion arrived (the race Patch 1037 notes above)
-	if ((serverkey("*bspversion") == "30") != tg_gs)
+	if ((serverkey("*bspversion") == "30") != tg_gs ||
+	    (serverkey("fs_funmove") == "1" && serverkey("map") == "surf_funhouse_v1") != tg_funmove)
 		tg_needload = 1;
 	if (!tg_needload)
 		return;
@@ -2913,6 +2925,7 @@ float(string cmd) Trig_ConsoleCommand =
 			              (tg_sk_why[i] == TG_SK_FILT) ? "filtered" :
 			              (tg_sk_why[i] == TG_SK_DIS) ? "startdisabled" :
 			              (tg_sk_why[i] == TG_SK_OVER) ? "over cap" :
+			              (tg_sk_why[i] == TG_SK_MOVING) ? "moving hull" :
 			              (tg_sk_why[i] == TG_SK_IO) ? "io-wired" : "no brush",
 			              tg_sk_cls[i], tg_sk_name[i]));
 		for (i = 0; i < tg_n; i = i + 1)

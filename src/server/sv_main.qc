@@ -168,6 +168,8 @@ void() SV_UpdateMovementServerInfo =
 // after this callback wait for the next one; no past frame stamp grants a clear.
 void() EndFrame =
 {
+	if (vbsp_fun_child_count)
+		SV_FunhouseFollowers();
 	SV_TimerFinishFrame();
 };
 
@@ -260,6 +262,7 @@ void() StartFrame =
 		SV_PortalWindowsActivate();
 		SV_SkyRoomAll();            // P1202: before the I/O build, whose OnMapSpawn may SetAnimation
 		SV_TrkResolve();            // P1378: before OnMapSpawn's inputs; P1390: after the sky marks
+		SV_FunhouseLink();
 		SV_EntityIOBuild();
 
 		SV_PropStaticMissing();     // P1604: into propmiss before the report prints it

@@ -1570,6 +1570,13 @@ void(entity t) SV_SpKillKids;
 void(entity e) SV_SpPlace;
 float(entity t, string in, string pm) SV_SpinInput;
 float(entity e, string lk) SV_LinearOutputKnown;
+float() SV_FunhouseRotator;
+float() SV_FunhouseSlider;
+.float vbsp_fun_rotating;
+.vector vbsp_fun_offset;
+.entity vbsp_fun_parent;
+entity vbsp_fun_children[3];
+float vbsp_fun_child_count;
 //P1378: passable tracktrains, defined beside func_tracktrain below.
 float(entity t, string in, string pm) SV_TrkInput;
 float(entity to, float sf) SV_TrkSend;
@@ -8123,6 +8130,7 @@ void() SV_EntityReset =
 	vbsp_io_n = vbsp_io_fired = 0;
 	vbsp_sp_resolved = FALSE;		// Patch 860
 	vbsp_sp_nextt = 0;
+	vbsp_fun_child_count = 0;
 
 	/*
 	  Build 63.  vbsp_io_depth in particular MUST be cleared here, and it is the
@@ -11901,6 +11909,8 @@ void() func_rotating =
 	self.movetype = MOVETYPE_PUSH;          // bmodels.cpp:626/631, both branches
 	self.solid = (self.spawnflags & SF_ROTATING_NOT_SOLID) ? SOLID_NOT : SOLID_BSP;
 	self.vbsp_io_solid = self.solid;
+	if (SV_FunhouseRotator())
+		return;
 	self.vbsp_sp_cand = SPK_ROT;
 	self.vbsp_sp_spawnt = time;
 	SV_SpWake();
@@ -12108,7 +12118,7 @@ void() func_movelinear       =
 	SV_SpawnPassableBrush(SF_MOVELINEAR_NOTSOLID);
 	if (!self.model)
 		return;							// removed there
-	if (SV_SpawnVegetablesGate())
+	if (SV_SpawnVegetablesGate() || SV_FunhouseSlider())
 		return;
 	if (self.spawnflags & SF_MOVELINEAR_NOTSOLID)
 	if (SV_SpRawSelfOnly(self))
@@ -13742,6 +13752,11 @@ float(entity t, string in, string pm) SV_SpinInput =
 {
 	local float v;
 
+	if (t.vbsp_fun_rotating && in == "reverse")
+	{
+		t.avelocity = '0 0 0' - t.avelocity;
+		return TRUE;
+	}
 	if (!vbsp_sp_resolved)
 	if (t.vbsp_sp_cand || t.classname == "phys_motor")	// P1726 review 1: a motor has no cand (keeps it out of
 		SV_SpResolve();                                  // func_rotating's loop); a delay-0 TurnOn at spawn lands
@@ -14559,6 +14574,113 @@ float() SV_SpawnVegetablesGate =
 	self.vbsp_door_closed = self.origin;
 	self.vbsp_door_open = self.origin + '0 0 257';
 	return TRUE;
+};
+
+// P2119: Funhouse's solid movers use the native pusher clock and snapshot poses.
+// The rotator carrying the teleport is non-solid. The two decorative logos still
+// use SV_SpResolve. No other BSP opts into solid motion.
+float() SV_FunhouseMap =
+{
+	return !strcmp(mapname, "surf_funhouse_v1") && !strcmp(infokey(world, "*mapcrc"), "a42689c1");
+};
+
+void() SV_FunhouseRotate =
+{
+	// A native pusher with nextthink == 0 does not move. Refresh on its own ltime.
+	self.nextthink = self.ltime + 60;
+};
+
+float() SV_FunhouseRotator =
+{
+	if (strcmp(self.model, "*15") && strcmp(self.model, "*17") &&
+	    strcmp(self.model, "*18") && strcmp(self.model, "*19"))
+		return FALSE;
+	if (!SV_FunhouseMap())
+		return FALSE;
+	self.vbsp_fun_rotating = TRUE;
+	self.avelocity_z = self.maxspeed;
+	if (self.solid == SOLID_NOT)
+		self.movetype = MOVETYPE_NOCLIP;
+	else
+	{
+		self.think = SV_FunhouseRotate;
+		SV_FunhouseRotate();
+	}
+	return TRUE;
+};
+
+float() SV_FunhouseSlider =
+{
+	if (strcmp(self.model, "*29") && strcmp(self.model, "*32") && strcmp(self.model, "*33") && strcmp(self.model, "*34"))
+		return FALSE;
+	if (!SV_FunhouseMap())
+		return FALSE;
+	self.vbsp_mv_kind = MVK_LINEAR;
+	self.vbsp_mv_state = TS_AT_BOTTOM;
+	self.vbsp_door_slide = TRUE;
+	self.vbsp_door_closed = self.origin;
+	self.vbsp_door_open = self.origin;
+	// This lump has cardinal yaw 90/270 and every slider starts fully closed.
+	self.vbsp_door_open_y += (self.movedir_y == 270) ? -self.movedistance : self.movedistance;
+	return TRUE;
+};
+
+void() SV_FunhouseLink =
+{
+	local entity e, p;
+
+	if (!SV_FunhouseMap())
+	{
+		forceinfokey(world, "fs_funmove", "");
+		return;
+	}
+	for (e = nextent(world); e; e = nextent(e))
+	{
+		if (strcmp(e.model, "*20") && strcmp(e.model, "*31") && strcmp(e.model, "*450"))
+			continue;
+		p = SV_TrkParent(e);
+		if ((!p.vbsp_fun_rotating && p.vbsp_mv_kind != MVK_LINEAR) || vbsp_fun_child_count >= 3)
+			continue;
+		e.vbsp_fun_parent = p;
+		e.vbsp_fun_offset = e.origin - p.origin;
+		vbsp_fun_children[vbsp_fun_child_count] = e;
+		vbsp_fun_child_count++;
+	}
+	forceinfokey(world, "fs_funmove", vbsp_fun_child_count ? "1" : "");
+};
+
+void() SV_FunhouseFollowers =
+{
+	local float i;
+	local entity e, p;
+	local vector o, a;
+
+	for (i = 0; i < vbsp_fun_child_count; i++)
+	{
+		e = vbsp_fun_children[i];
+		if (wasfreed(e) || !e.vbsp_fun_parent)
+			continue;
+		p = e.vbsp_fun_parent;
+		if (wasfreed(p) || (!p.vbsp_fun_rotating && p.vbsp_mv_kind != MVK_LINEAR))
+		{
+			e.vbsp_fun_parent = world;
+			continue;
+		}
+		o = e.vbsp_fun_offset;
+		a = p.angles;
+		if (a != '0 0 0')
+		{
+			SV_SpBasis(a);
+			o = vbsp_sp_bf * o_x + vbsp_sp_bl * o_y + vbsp_sp_bu * o_z;
+		}
+		o += p.origin;
+		if (e.origin == o && e.angles == a)
+			continue;
+		// Use the accepted pusher pose, including on a blocked tick. Keep each
+		// child's own BSP hull; the spike button is a follower, not a second driver.
+		e.angles = a;
+		setorigin(e, o);
+	}
 };
 
 // BSP checksum is XOR-MD4 of the complete verified VBSP20 file, not a name guess.

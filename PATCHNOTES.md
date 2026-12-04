@@ -21,6 +21,9 @@
 
 ## next
 
+### P2119 Restore the moving obstacles in surf_funhouse_v1
+- Funhouse's pendulums, sliding platforms and other moving obstacles move again. The client smooths their movement, and the moving teleports travel with their brushes.
+
 ### P2118 Restore missing walls on bhop_anomalous
 - Lobby clients can see and predict collision with the map's brush walls again. Rejoin an updated lobby to get the fix; no client download is needed.
 
