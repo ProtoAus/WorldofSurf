@@ -9847,6 +9847,7 @@ void() linked_portal_door =
 
 	self.lpd_hw = self.width > 0 ? self.width : 128;
 	self.lpd_hh = self.height > 0 ? self.height : 128;
+	self.partnername = FS_PortalMapPartner(mapname, self.targetname, self.origin, self.partnername);
 	self.startactive = (self.startactive != 0 && !self.StartDisabled);
 	self.SendEntity = SV_PortalSend;
 	self.SendFlags = 1;

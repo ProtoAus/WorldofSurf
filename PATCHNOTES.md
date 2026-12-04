@@ -21,6 +21,9 @@
 
 ## next
 
+### P2121 Restore two-way portals on bhop_2006isback
+- The portals between stages 2 and 3 and between stages 3 and 4 now show the destination and work in both directions. The client predicts the crossing without waiting for the lobby server.
+
 ### P2119 Restore the moving obstacles in surf_funhouse_v1
 - Funhouse's pendulums, sliding platforms and other moving obstacles move again. The client smooths their movement, and the moving teleports travel with their brushes.
 

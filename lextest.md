@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## P2121 bhop_2006isback two-way portals
+- On the next client and an updated lobby, cross between stages 2 and 3 and between stages 3 and 4, then turn around and come back. The far side should be visible from both ends, and crossing at a run should neither stop you nor snap your view back. Linux OpenGL dedicated-loopback prediction and screenshots checked; Windows and hosted play remain untested.
+
 ## P2119 Funhouse moving obstacles
 - Load `surf_funhouse_v1` in solo and on an updated lobby. Check the two swinging pendulums and the sliding surf platforms through a full reversal. Ride a moving platform, then try the rotating teleport and the teleport under the sliding floor: the old, empty position should not teleport you. Note any collision or visual jumps on a real connection; Windows and a full surf run are pending.
 

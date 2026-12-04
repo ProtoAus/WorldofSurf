@@ -62,6 +62,19 @@
 ===========================================================================
 */
 
+// P2121: two bhop_2006isback doors omit the reverse partner. Repair the
+// initial BSP definitions on both VMs; explicit links and runtime I/O win.
+string(string map, string name, vector org, string partner) FS_PortalMapPartner =
+{
+	if (partner != "" || map != "bhop_2006isback")
+		return partner;
+	if (name == "startstage3" && org == '-1824 -5008 632')
+		return "exitstage2";
+	if (name == "exitstage3" && org == '-3472 -384 624')
+		return "startstage4";
+	return partner;
+};
+
 // Source v4 uses an exact centre-plane crossing; the thin box below is only
 // its broad phase. The following slab rationale describes legacy movers.
 // The aperture is a plane, so the collision box wants to be as close to one as

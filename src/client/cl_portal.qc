@@ -689,7 +689,8 @@ void() Portal_LoadForMap =
 		e = spawn();
 		e.classname   = "vbsp_portal";
 		e.lpd_name    = nm;
-		e.lpd_partner = pn;
+		e.origin      = stov(sorg);
+		e.lpd_partner = FS_PortalMapPartner(vbsp_lpd_map, nm, e.origin, pn);
 
 		/*
 		  The active test mirrors the SERVER's, character for character, because
@@ -699,7 +700,7 @@ void() Portal_LoadForMap =
 		  here too.  stof("") is 0, which does exactly that.  All 443 doors
 		  write startactive, so this is lockstep rather than a live case.
 		*/
-		e.lpd_active = ((pn != "") && stof(ssa) != 0 && stof(sd) == 0);
+		e.lpd_active = (e.lpd_partner != "" && stof(ssa) != 0 && stof(sd) == 0);
 
 		/*
 		  Patch 207: the signature is taken from THIS walk, not from a fresh one
@@ -714,7 +715,6 @@ void() Portal_LoadForMap =
 		sigcount = sigcount + 1;
 		if (sigfirst == "")
 			sigfirst = sorg;
-		e.origin      = stov(sorg);
 		e.angles      = stov(sang);
 
 		/*
