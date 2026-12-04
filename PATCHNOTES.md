@@ -21,6 +21,9 @@
 
 ## next
 
+### P2134 Type in chat without opening the console
+- The key above Tab now types both forms of the Russian letter yo while chat is focused, in-game and on the main menu. The same key still opens the console when you are not typing in chat.
+
 ### P2133 Reopen the floating console after clicking X
 - Pressing `~` reopens the console without immediately closing it, even if the pointer is still over the X.
 

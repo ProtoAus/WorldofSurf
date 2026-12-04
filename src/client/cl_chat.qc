@@ -2095,6 +2095,9 @@ void(float scanx, float chary) Chat_FieldKey =
 		Chat_Insert(g);                 // (an empty one would still cut the selection)
 };
 
+// Opt in to receiving the physical grave key (and its layout's text) only while drafting.
+float() CSQC_ConsoleKeyText = { return chat_typing; };
+
 float(float evtype, float scanx, float chary, float devid) Chat_InputEvent =
 {
 	local string b, cmdt;
@@ -2120,9 +2123,8 @@ float(float evtype, float scanx, float chary, float devid) Chat_InputEvent =
 		return TRUE;
 	}
 
-	// Typing.  Presses belong to the draft except the console's own key, which
-	// has to stay reachable; releases are its own only (Chat_Took).  The cursor
-	// is the panel's, and TRUE for it keeps the view still.
+	// While typing, even a console-bound press belongs to the draft. Releases
+	// are its own only (Chat_Took); taking the mouse keeps the view still.
 	if (evtype == IE_MOUSEABS)
 	{
 		chat_ms = [scanx, chary];
@@ -2145,11 +2147,6 @@ float(float evtype, float scanx, float chary, float devid) Chat_InputEvent =
 	if (evtype != IE_KEYDOWN)
 		return TRUE;
 
-	if (getkeybind(scanx) == "toggleconsole")
-	{
-		Chat_Close();                    // abandon, do not fight the console
-		return FALSE;
-	}
 	if (!chat_rep)                   // round 25: a repeat of a key held into the draft is not its press
 		Chat_Took(scanx, TRUE);
 	chat_blink = cltime;

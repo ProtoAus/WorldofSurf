@@ -9433,6 +9433,11 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 	{
 		if (getkeybind(scanx) == "toggleconsole")
 		{
+			// SUI queues text without claiming the key; let the chat field keep it.
+			if ((menu_screen == SCREEN_CHAT || ui_browser_screen()) && sui_text_has_focus("mc_text"))
+				return TRUE;
+			if (menu_screen == SCREEN_TOURNAMENT && sui_text_has_focus("mt_chat_text"))
+				return TRUE;
 			localcmd("toggleconsole\n");
 			return TRUE;
 		}
