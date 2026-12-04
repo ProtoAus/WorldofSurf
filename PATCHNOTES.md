@@ -24,6 +24,9 @@
 ### P2118 Restore missing walls on bhop_anomalous
 - Lobby clients can see and predict collision with the map's brush walls again. Rejoin an updated lobby to get the fix; no client download is needed.
 
+### P2117 Open the stage 8 gate on surf_vegetables
+- The floor trigger now opens the gate to stage 9. The gate closes again five seconds after it finishes opening.
+
 ### P2116 Reframe as the next ramp is painted
 - Add paint looks ahead and glides with the brush on connected ramps. After a big gap or around a blocked corner, it cuts to the new ramp as the paint arrives instead of flying through the map.
 

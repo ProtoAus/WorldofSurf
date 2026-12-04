@@ -144,6 +144,7 @@ void(entity e, vector bv) SV_RecRidePay;
 // mover at all" -- which is what keeps the breakable aliases out (see below).
 #define MVK_BUTTON                  1
 #define MVK_DOOR                    2
+#define MVK_LINEAR                  3
 
 // func_brush "solidity"
 #define SOLIDITY_TOGGLE 0       // follows StartDisabled
@@ -624,10 +625,8 @@ entity  vbsp_onjump_head;
                                             NEW failure mode that frozen-and-
                                             silent does not have.
 
-  That costs the headline number: func_movelinear's 818 OnFullyOpen across 63
-  maps stay dead until a real mover exists.  It is the right trade, because
-  func_movelinear has no Source configuration in which it does not move, so
-  faking its arrival would be fabrication with no C++ to point at.
+  These restrictions apply to frozen movers. Admitted linear movers fire
+  arrival outputs only after actual travel; see SV_LinearOutputKnown.
 
   .speed, .lip and .wait are the map's own keys; `wait` is already declared
   above for trigger_multiple and is the same key here.
@@ -1570,7 +1569,7 @@ void(entity m, entity b) SV_MotorSync;     // P1726
 void(entity t) SV_SpKillKids;
 void(entity e) SV_SpPlace;
 float(entity t, string in, string pm) SV_SpinInput;
-float(entity e, string lk) SV_SpinOutputKnown;
+float(entity e, string lk) SV_LinearOutputKnown;
 //P1378: passable tracktrains, defined beside func_tracktrain below.
 float(entity t, string in, string pm) SV_TrkInput;
 float(entity to, float sf) SV_TrkSend;
@@ -3854,9 +3853,8 @@ float(string lk) SV_IOOutputKnown =
 	  DELIBERATELY ABSENT, and this is the half of the list that needs saying
 	  out loud rather than being inferred from what is here:
 
-	    onfullyopen / onfullyclosed  are claims about where a brush IS, and
-	      nothing in this build moves one.  func_movelinear's 818 OnFullyOpen
-	      across 63 maps stay censused, correctly.
+	    onfullyopen / onfullyclosed  are claims about where a brush IS. They
+	      are recognized separately for admitted movers, not for frozen doors.
 	    (ondamaged / onbreak were here until Patch 865 gave them fire sites.)
 	*/
 	if (lk == "onin")         return TRUE;	// SV_ButtonAtTop
@@ -5850,8 +5848,11 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 	*/
 	if (t.vbsp_mv_kind)
 	{
-		if (in == "lock")     { SV_MoverLock(t, TRUE);                    return; }
-		if (in == "unlock")   { SV_MoverLock(t, FALSE);                   return; }
+		if (t.vbsp_mv_kind != MVK_LINEAR)
+		{
+			if (in == "lock")   { SV_MoverLock(t, TRUE);                  return; }
+			if (in == "unlock") { SV_MoverLock(t, FALSE);                 return; }
+		}
 
 		if (t.vbsp_mv_kind == MVK_BUTTON)
 		{
@@ -5859,7 +5860,7 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 			if (in == "pressin")  { SV_ButtonPress(t, act, BUTTON_ACTIVATE); return; }
 			if (in == "pressout") { SV_ButtonPress(t, act, BUTTON_RETURN);   return; }
 		}
-		if (t.vbsp_mv_kind == MVK_DOOR)
+		if (t.vbsp_mv_kind == MVK_DOOR || t.vbsp_mv_kind == MVK_LINEAR)
 		{
 			if (in == "open")  { SV_DoorOpen(t, act);  return; }
 			if (in == "close") { SV_DoorClose(t, act); return; }
@@ -7450,7 +7451,7 @@ void(entity e) SV_EntityIOBuildOne =
 		  its fire site.  The warning below is unchanged.
 		*/
 		lk = strtolower(k);
-		if (!SV_IOOutputKnown(lk) && !SV_RotButtonOutputKnown(e, lk) && !SV_SpinOutputKnown(e, lk))
+		if (!SV_IOOutputKnown(lk) && !SV_RotButtonOutputKnown(e, lk) && !SV_LinearOutputKnown(e, lk))
 			if (SV_CensusAdd(strcat("output ", lk)))
 				dprint(sprintf("^3entity I/O: nothing fires '%s' -- %s's "
 				               "outputs on it are parsed and never run\n",
@@ -12101,11 +12102,14 @@ void() func_lod =
 	self.vbsp_lodhide = TRUE;
 	self.effects = self.effects | EF_NODRAW;
 };
+float() SV_SpawnVegetablesGate;
 void() func_movelinear       =
 {
 	SV_SpawnPassableBrush(SF_MOVELINEAR_NOTSOLID);
 	if (!self.model)
 		return;							// removed there
+	if (SV_SpawnVegetablesGate())
+		return;
 	if (self.spawnflags & SF_MOVELINEAR_NOTSOLID)
 	if (SV_SpRawSelfOnly(self))
 	{
@@ -13851,9 +13855,9 @@ float(entity t, string in, string pm) SV_SpinInput =
 	return TRUE;
 };
 
-float(entity e, string lk) SV_SpinOutputKnown =
+float(entity e, string lk) SV_LinearOutputKnown =
 {
-	if (e.vbsp_sp_cand != SPK_LIN)
+	if (e.vbsp_sp_cand != SPK_LIN && e.vbsp_mv_kind != MVK_LINEAR)
 		return FALSE;
 	return lk == "onfullyopen" || lk == "onfullyclosed";
 };
@@ -13997,12 +14001,12 @@ void(entity t, void() fn, float dt) SV_MoverArm =
 	t.nextthink = t.ltime + dt;		// ltime.  NEVER time.  See above.
 };
 
-.float vbsp_door_slide;         // exact bunnyrace BSP + door fingerprint only
+.float vbsp_door_slide;         // explicitly admitted solid pusher
 .vector vbsp_door_closed, vbsp_door_open;
 
 void() SV_BunnyDoorReturn = { SV_DoorClose(self, self.vbsp_mv_act); };
 
-void() SV_BunnyDoorArrived =
+void() SV_SlideDoorArrived =
 {
 	self.velocity = '0 0 0';
 	self.nextthink = 0;
@@ -14010,7 +14014,8 @@ void() SV_BunnyDoorArrived =
 	{
 		setorigin(self, self.vbsp_door_open);
 		self.vbsp_mv_state = TS_AT_TOP;
-		SV_MoverArm(self, SV_BunnyDoorReturn, self.vbsp_mv_wait);
+		if (self.vbsp_mv_kind == MVK_DOOR)
+			SV_MoverArm(self, SV_BunnyDoorReturn, self.vbsp_mv_wait);
 		SV_FireOutput(self, "OnFullyOpen", self.vbsp_mv_act);
 	}
 	else
@@ -14021,13 +14026,13 @@ void() SV_BunnyDoorArrived =
 	}
 };
 
-void(entity t, vector goal) SV_BunnyDoorMove =
+void(entity t, vector goal) SV_SlideDoorMove =
 {
 	local float dt;
 	dt = vlen(goal - t.origin) / t.speed;
 	if (dt < 0.001) dt = 0.001;
 	t.velocity = (goal - t.origin) / dt;
-	SV_MoverArm(t, SV_BunnyDoorArrived, dt);
+	SV_MoverArm(t, SV_SlideDoorArrived, dt);
 };
 
 /*
@@ -14434,7 +14439,7 @@ void(entity pl) SV_ShootFrame =
 */
 void(entity t, entity act) SV_DoorOpen =
 {
-	if (t.vbsp_mv_kind != MVK_DOOR)
+	if (t.vbsp_mv_kind != MVK_DOOR && t.vbsp_mv_kind != MVK_LINEAR)
 		return;
 	if (t.vbsp_mv_locked)
 		return;
@@ -14443,21 +14448,23 @@ void(entity t, entity act) SV_DoorOpen =
 	t.vbsp_mv_state = TS_GOING_UP;
 	t.vbsp_mv_act   = act;
 	if (t.vbsp_door_slide)
-		SV_BunnyDoorMove(t, t.vbsp_door_open);
-	SV_FireOutput(t, "OnOpen", act);
+		SV_SlideDoorMove(t, t.vbsp_door_open);
+	if (t.vbsp_mv_kind == MVK_DOOR)
+		SV_FireOutput(t, "OnOpen", act);
 };
 
 void(entity t, entity act) SV_DoorClose =
 {
-	if (t.vbsp_mv_kind != MVK_DOOR)
+	if (t.vbsp_mv_kind != MVK_DOOR && t.vbsp_mv_kind != MVK_LINEAR)
 		return;
 	if (t.vbsp_mv_state == TS_AT_BOTTOM || t.vbsp_mv_state == TS_GOING_DOWN)
 		return;
 	t.vbsp_mv_state = TS_GOING_DOWN;
 	t.vbsp_mv_act   = act;
 	if (t.vbsp_door_slide)
-		SV_BunnyDoorMove(t, t.vbsp_door_closed);
-	SV_FireOutput(t, "OnClose", act);
+		SV_SlideDoorMove(t, t.vbsp_door_closed);
+	if (t.vbsp_mv_kind == MVK_DOOR)
+		SV_FireOutput(t, "OnClose", act);
 };
 
 /*
@@ -14534,6 +14541,25 @@ void() SV_MoverSetup =
 
 .vector movedir;
 .float hammerid;
+
+// P2117: stage 8 needs this solid brush out of the way. Leave other solid
+// movelinears frozen; the map's own OnFullyOpen schedules the Close input.
+float() SV_SpawnVegetablesGate =
+{
+	if (strcmp(mapname, "surf_vegetables") || strcmp(self.targetname, "end_door_moving")
+	 || strcmp(self.model, "*261") || self.solid != SOLID_BSP || self.spawnflags || strcmp(self.parentname, ""))
+		return FALSE;
+	if (self.origin != '5655 2494.5 -3156' || self.angles != '0 0 0'
+	 || self.movedir != '-90 0 0' || self.startposition || self.movedistance != 257 || self.speed != 100)
+		return FALSE;
+
+	self.vbsp_mv_kind = MVK_LINEAR;
+	self.vbsp_mv_state = TS_AT_BOTTOM;
+	self.vbsp_door_slide = TRUE;
+	self.vbsp_door_closed = self.origin;
+	self.vbsp_door_open = self.origin + '0 0 257';
+	return TRUE;
+};
 
 // BSP checksum is XOR-MD4 of the complete verified VBSP20 file, not a name guess.
 // These two doors close three seconds after arriving. Other doors stay state-only.

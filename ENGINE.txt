@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2118: send bhop_anomalous func_wall brush entities to lobby clients (server QC only; no engine pin, protocol or qcbuild change).
+# P2117: open the solid stage 8 gate on surf_vegetables (server QC only; no engine pin, protocol or qcbuild change).
 # P2114: reserve QW snapshot framing ahead of optional stats (server only; no client, protocol or qcbuild change).
 # P2108: F3 reports can record 30 seconds of live network, prediction and FPS timing (client + CSQC; no protocol or qcbuild change).
 # P2107: use the Zoner badge as the zone publishing grant (backend only; no engine pin or qcbuild change).
