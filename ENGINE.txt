@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2118: send bhop_anomalous func_wall brush entities to lobby clients (server QC only; no engine pin, protocol or qcbuild change).
 # P2114: reserve QW snapshot framing ahead of optional stats (server only; no client, protocol or qcbuild change).
 # P2108: F3 reports can record 30 seconds of live network, prediction and FPS timing (client + CSQC; no protocol or qcbuild change).
 # P2107: use the Zoner badge as the zone publishing grant (backend only; no engine pin or qcbuild change).
@@ -983,7 +984,7 @@ commit   a960f941e1f322ac68a046461208749728b274e0
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2115
-patch    2116
+patch    2118
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

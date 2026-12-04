@@ -11712,7 +11712,14 @@ void() func_wall =
 	// absolute coordinates turn about the world origin (bhop_goldsrc2's panel *80 at 0 90 0).
 	// Not for the aliases that call this (func_lod and the button stand-ins).
 	if (self.classname == "func_wall")
+	{
 		self.angles = '0 0 0';
+		// bhop_anomalous has no VIS lump and all playable leaves are in area 0.
+		// The server's area filter still drops these brush models from snapshots,
+		// leaving their collision on the server but not in client prediction.
+		if (mapname == "bhop_anomalous" && substring(self.model, 0, 1) == "*")
+			self.pvsflags = (self.pvsflags & ~3) | PVSF_IGNOREPVS;
+	}
 	setmodel(self, self.model);
 	self.movetype = MOVETYPE_PUSH;
 	self.solid = SOLID_BSP;
