@@ -21,6 +21,9 @@
 
 ## next
 
+### P2143 Smoother first runs on Tensor2 and Demise
+- surf_tensor2 and surf_demise also prepare their shaders on the loading screen now, removing hitches on a first run and as you spawn. Loading time is unchanged.
+
 ### P2142 Smoother first runs on Pantheon and Boreas
 - surf_pantheon and surf_boreas now prepare their shaders on the loading screen like Canals, so a first run no longer hitches as new surfaces come into view. Loading time is unchanged on Pantheon and about half a second longer on Boreas.
 

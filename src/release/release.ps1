@@ -254,6 +254,8 @@ $ShipGameFiles = @(
     'ftesurf/glsl/maproute/bhop_canals.txt'
     'ftesurf/glsl/maproute/surf_pantheon.txt'
     'ftesurf/glsl/maproute/surf_boreas.txt'
+    'ftesurf/glsl/maproute/surf_tensor2.txt'
+    'ftesurf/glsl/maproute/surf_demise.txt'
     'ftesurf/csprogs.dat'
     'ftesurf/qwprogs.dat'
     'ftesurf/menu.dat'
