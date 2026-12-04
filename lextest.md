@@ -3,6 +3,9 @@
 ## P2121 bhop_2006isback two-way portals
 - On the next client and an updated lobby, cross between stages 2 and 3 and between stages 3 and 4, then turn around and come back. The far side should be visible from both ends, and crossing at a run should neither stop you nor snap your view back. Linux OpenGL dedicated-loopback prediction and screenshots checked; Windows and hosted play remain untested.
 
+## P2120 surf_chaos rings and surf_deadline final-stage key
+- On an updated lobby, run all five rings in `surf_chaos` and collect the last-stage key in `surf_deadline` at your usual ping and on a high-ping connection. On a valid pass the view should stay on the route with speed intact; deliberately skipping a ring or the key should still give one real fail teleport. Try again immediately after a restart to check that the old key/ring does not carry into the new attempt. Linux dedicated route probes passed; full runs, live WAN, and Windows visual acceptance are pending.
+
 ## P2119 Funhouse moving obstacles
 - Load `surf_funhouse_v1` in solo and on an updated lobby. Check the two swinging pendulums and the sliding surf platforms through a full reversal. Ride a moving platform, then try the rotating teleport and the teleport under the sliding floor: the old, empty position should not teleport you. Note any collision or visual jumps on a real connection; Windows and a full surf run are pending.
 

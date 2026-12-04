@@ -605,6 +605,15 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_SLACK,          EV_FLOAT, rec_sl_ack);
 	clientstat(STAT_FS_SLTRAILTAG,     EV_FLOAT, rec_sl_eventtag);
 	clientstat(STAT_FS_CTX,            EV_STRING, vbsp_ctx);          // Patch 1036: the mirror's seed
+	if (mapname == "surf_chaos" || mapname == "surf_deadline")
+	{
+		// P2120: seed route filters with the seat's movement snapshot, not the
+		// independently delivered *tn userinfo. No new stat on unaudited maps.
+		clientstat(STAT_FS_ROUTENAME, EV_STRING, targetname);
+		forceinfokey(world, "fs_routename", "1");
+	}
+	else
+		forceinfokey(world, "fs_routename", "");
 	clientstat(STAT_FS_LEGTRACK,       EV_FLOAT,  run_leg_track);     // Patch 1051: goto_start's choice
 	clientstat(STAT_FS_LEGSEG,         EV_FLOAT,  run_leg_seg);
 	clientstat(STAT_FS_SLSAVEACK,      EV_FLOAT, rec_sl_answer_tag);

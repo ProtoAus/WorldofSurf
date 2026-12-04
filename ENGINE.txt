@@ -1,6 +1,7 @@
 # The engine build this QuakeC requires.
 # P2122: circular Vulkan paint, corrected rampwear and checked streaming allocations (engine + CSQC; no protocol or qcbuild change).
 # P2121: restore both missing bhop_2006isback portal links (server + client QC; no engine pin, protocol or qcbuild change).
+# P2120: predict Chaos ring and Deadline final-stage key filters (server + client QC; existing string stat delta, no engine pin or qcbuild change).
 # P2119: restore Funhouse's moving brushes and attached teleport hulls (server + client QC; no engine pin, protocol or qcbuild change).
 # P2118: send bhop_anomalous func_wall brush entities to lobby clients (server QC only; no engine pin, protocol or qcbuild change).
 # P2117: open the solid stage 8 gate on surf_vegetables (server QC only; no engine pin, protocol or qcbuild change).

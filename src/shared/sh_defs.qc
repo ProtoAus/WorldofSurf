@@ -198,6 +198,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 // P1754: "K <crc16 of the STAT_FS_WOPCUR string> <its length>" then nine run clocks -- cursor, next, prev, first,
 // last, +2, -2, +3, -3: T a running clock a load resumes at T ticks, -2 - T a finished run's T, -1 none (SV_WarpOpClk).
 #define STAT_FS_WOPCLK 213
+#define STAT_FS_ROUTENAME 214   // P2120: seat's authoritative targetname on audited route maps
 #define WOPCLK_ROWS 9
 #define STAT_FS_TASPLANAMOUNT 205
 #define STAT_FS_TASPITCHFOLLOW 206
