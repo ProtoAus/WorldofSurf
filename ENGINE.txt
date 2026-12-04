@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2128: fall back to built-in fire when the Source flame atlas does not load (client QC only; no engine pin or qcbuild change).
+# P2127: show game names on hover over Maps dependency icons (menu QC only; no engine pin, protocol or qcbuild change).
 # P2126: faster native Source map and lightmap loading (HL2 plugin; no mover, protocol or qcbuild change).
 # P2125: optional Canals OpenGL shader warm-up during activation (engine + shipped map list; no protocol or qcbuild change).
 # P2124: choose one Comparison HUD reference directly from the leaderboard (client QC only; no engine pin, protocol or qcbuild change).

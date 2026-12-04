@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## P2127 Maps game-icon hover
+- On an updated client, open **Maps** in **Cards** view and move between two game icons on a map that needs more than one game. Pause briefly over each icon and check that the tooltip shows that game's full name, even if the icon is dimmed. Click an icon to check that it still selects the card. The rendered Linux fixture passed with synthetic Steam cache icons; real Steam art, Windows and manual mouse input remain untested.
+
 ## Leaderboard Compare (pending in-game check)
 - On a test build, open the in-game leaderboard and pin it with right-click. On a leg with two recordings, click **Compare** beside **Line**, close the board, and start that leg. The HUD should name the selected runner and show your deltas. Compare the second row, then click it again: the first button should turn off when you switch, and the second click on the same row should hide the HUD. A separately checked **Line** should stay checked throughout. Try a real run from the Online board if that is how you usually race. A rendered Linux loopback already exercised the mouse handler and HTTP replay downloads; this checks the HUD during actual surfing.
 

@@ -24,6 +24,9 @@
 ### P2128 Keep torches lit when the flame texture fails
 - Torches no longer draw black squares when the Source flame texture fails to load. They use the built-in fire effect until the texture is ready.
 
+### P2127 See which games a map needs
+- Hover over a game icon on a Maps card to see the full name of the required game.
+
 ### P2126 Load big Source maps faster
 - Maps such as Canals and Fairy load several seconds faster without lowering lighting quality or reducing shader preparation.
 

@@ -2353,17 +2353,31 @@ string(string spec) ui_dep_gamename =
 	p = strstrofs(spec, "/", 0);
 	return (p > 0) ? substring(spec, 0, p) : spec;
 };
-// The row's mount games as 20 px icons, right to left ending at x `right` (row-relative); the width used.  No click
-// element of their own: one over the row would take its clicks (the detail line names them, red when missing).
-float(vector rp, float right, float row, float idx) ui_dep_icons =
+// Steam folder names omit punctuation in some game titles.
+string(string game) ui_dep_title =
+{
+	if (!strcmp(game, "Counter-Strike Source")) return "Counter-Strike: Source";
+	if (!strcmp(game, "Counter-Strike Global Offensive")) return "Counter-Strike: Global Offensive";
+	if (!strcmp(game, "Half-Life 2 Episode One")) return "Half-Life 2: Episode One";
+	if (!strcmp(game, "Half-Life 2 Episode Two")) return "Half-Life 2: Episode Two";
+	if (!strcmp(game, "Half-Life Source")) return "Half-Life: Source";
+	if (!strcmp(game, "Day of Defeat Source")) return "Day of Defeat: Source";
+	if (!strcmp(game, "GarrysMod")) return "Garry's Mod";
+	return game;
+};
+
+// Mount icons, right to left; return the width used, including gaps.
+float(vector rp, float right, float row) ui_dep_icons =
 {
 	local string d;
-	local float n, i, k, x, inst;
+	local float n, i, k, x, inst, tips;
+	local vector pos;
 	d = bufstr_get(ms_deps, row);
 	if (d == "")
 		return 0;
 	n = tokenize(d);
 	x = right;
+	tips = (!Mlb_IsOpen() && !mgal_on);
 	for (i = n - 1; i >= 0; i = i - 1)
 	{
 		k = stof(argv(i));
@@ -2371,7 +2385,11 @@ float(vector rp, float right, float row, float idx) ui_dep_icons =
 			continue;
 		x = x - 20;
 		inst = (dep_state[k] > 0);
-		sui_pic(rp + [x, 0], '20 20 0', dep_icon[k], '1 1 1', inst ? 1 : 0.35, 0);   // faded: not installed
+		pos = rp + [x, 0];
+		sui_pic(pos, '20 20 0', dep_icon[k], '1 1 1', inst ? 1 : 0.35, 0);   // faded: not installed
+		if (tips)
+			sui_tooltip_at(pos, '20 20 0', sprintf("cs_dep_%d_%d", row, k),
+			               strcat("Requires ", ui_dep_title(dep_game[k])), 2);
 		x = x - 4;
 	}
 	return right - x;
@@ -8480,9 +8498,10 @@ void(vector screensize) screen_create =
 					// P1740: the star, in the picture's top-right corner
 					Fav_Button(tp + [(compact ? 128 : 160) - 26, 4], 22, strcat("cs_fav", ftos(idx)), bufstr_get(ms_name, real));
 					float ty = compact ? 8 : 5;                 // P1741: the wide row's lines, 90 px high
-					// P1739: the mount games' icons, at the name line's right end (the text column's)
-					float iw = ui_dep_icons(rp + [0, ty], rs_x - (compact ? 8 : 164), real, idx);
 					cw = rs_x - nx - (compact ? 8 : 164);
+					MCard_Draw([rp_x + nx, rp_y + (compact ? 32 : 28)], cw, compact, bufstr_get(ms_name, er), rid);
+					// Offer the icon tip after the card-wide records tip so the icon wins on hover.
+					float iw = ui_dep_icons(rp + [0, ty], rs_x - (compact ? 8 : 164), real);
 					float cwn = cw - iw;                       // the name line leaves the icons their room
 					neww = !strcmp(bufstr_get(ms_new, real), "1") ? stringwidth("NEW", TRUE, namesize) + 4 : 0;
 					mnmf = ui_fit_text(bufstr_get(ms_name, real), cwn - neww, namesize);
@@ -8520,7 +8539,6 @@ void(vector screensize) screen_create =
 					sui_text([rp_x + nx, rp_y + (compact ? 50 : 43)], '12 12 0', ui_fit_text(sub, cw, '12 12 0'), COL_DIM, 1, 0);
 					if (strcmp(bufstr_get(ms_var, real), ""))
 						ui_build_switch(compact ? rp + '4 84 0' : [rp_x + rs_x - 130, rp_y + 66], real, idx);
-					MCard_Draw([rp_x + nx, rp_y + (compact ? 32 : 28)], cw, compact, bufstr_get(ms_name, er), rid);
 				}
 
 				/*

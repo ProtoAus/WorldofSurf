@@ -627,19 +627,32 @@ void(vector pos, vector size, float hot) sui_style_thumb =
 		drawfill([x + 1, y + i * 3, 0], [w - 2, 1, 0], SUI_THEME_WELL, 0.7, 0);
 };
 
-void(string id, string text, float scale) sui_tooltip_for =
+void(string id, string text, float scale) _sui_tooltip_offer =
 {
-	if (_holding_click) return;
+	if (_holding_click || !_cursor_is_mouse_active) return;
 	if (strcmp(text, "") == 0) return;
-	// A mouse's hover only: the keyboard cursor rests on a control from the moment
-	// a menu opens, and a tip nobody asked for covers its neighbours.
-	if (!_cursor_is_mouse_active) return;
-	if (!sui_is_hovered(id)) return;
 	// Last matching control wins, like SUI's hit list. These are frame-local.
 	sui_tip_candidate_id = id;
 	sui_tip_candidate_text = text;
 	sui_tip_candidate_scale = max(0.5, scale);
 };
+
+void(string id, string text, float scale) sui_tooltip_for =
+{
+	if (sui_is_hovered(id)) _sui_tooltip_offer(id, text, scale);
+};
+
+#ifdef MENU
+// A painted region, not a control: do not add it to the click or keyboard hit list.
+void(vector pos, vector size, string id, string text, float scale) sui_tooltip_at =
+{
+	sui_transform_box(pos, size);
+	if (!is_2dpoint_in_bbox(_cursor_position, pos, size)) return;
+	if (_sui_is_clipping)
+		if (!is_2dpoint_in_bounds(_cursor_position, _sui_clip_area_mins, _sui_clip_area_maxs)) return;
+	_sui_tooltip_offer(id, text, scale);
+};
+#endif
 
 // Cached only when text, face, scale or wrap width changes. Substring/strlen
 // follow the VM's character encoding; no tokenizer state is changed here.
