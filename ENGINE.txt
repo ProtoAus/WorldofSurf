@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2125: optional Canals OpenGL shader warm-up during activation (engine + shipped map list; no protocol or qcbuild change).
 # P2124: choose one Comparison HUD reference directly from the leaderboard (client QC only; no engine pin, protocol or qcbuild change).
 # P2123: Source ramp contacts use geometric entry before collision backoff (client and server engine; mover 18).
 # P2122: circular Vulkan paint, corrected rampwear and checked streaming allocations (engine + CSQC; no protocol or qcbuild change).
@@ -978,7 +979,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   68788a79f4d434836d6ed261ba4458dd12665c72
+commit   9e1014579b6046fedfc4498eaaf406596a3eef69
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -990,8 +991,8 @@ commit   68788a79f4d434836d6ed261ba4458dd12665c72
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2123
-patch    2123
+tag      patch-2125
+patch    2125
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

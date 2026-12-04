@@ -21,6 +21,10 @@
 
 ## next
 
+### P2125 Optional Canals shader warm-up on OpenGL
+- For a smoother first run on Canals, enter r_mapready_routeprepare 18 in the console before loading the map. It can spend longer on the loading screen to avoid shader hitches during play.
+- The option is off by default and doesn't change rendering quality. If you've already played the map and have a warm shader cache, leave it off.
+
 ### P2124 Compare runs from the leaderboard
 - Click Compare beside Line to turn on the Comparison HUD against that recording. Pick another row to switch targets, or click the active button again to turn it off. Your Line checkboxes stay as they were.
 
