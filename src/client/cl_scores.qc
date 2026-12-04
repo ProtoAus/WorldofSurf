@@ -1497,10 +1497,13 @@ void(vector pos, float sz, vector col, float a) Scores_Tick =
 #define SBK_KIND  6
 #define SBK_TAG   7
 #define SBK_LINE  8
-#define SBK_PAINT 9
-float sb_colx[10];
-float sb_colr[10];              // right-aligned
-float sb_colon[10];             // drawn at this window width
+#define SBK_CMP   9
+#define SBK_PAINT 10
+#define SBK_COUNT 11
+float sb_colx[SBK_COUNT];
+float sb_colr[SBK_COUNT];       // right-aligned
+float sb_colon[SBK_COUNT];      // drawn at this window width
+float sb_cmpw, sb_rowbuttonsz, sb_paintw;
 float sb_avpad;                 // Patch 640: the owner column's picture slot; 0 on a board with none
 
 // One cell of a row, at its column's place and alignment.
@@ -1601,6 +1604,10 @@ string *sb_ln_hint;          // strzoned; an online one's cache folder
 float  *sb_ln_rep;
 float  *sb_ln_leg;
 float  *sb_ln_st;
+float  *sb_ln_draw;           // the Line checkbox, independent of a Compare selection
+var float sb_cmp = -1;        // at most one board line index held for the HUD
+float rec_sb_cmppick;         // Compare clicked this frame, row + 1
+void() Cmp_ResetReference;
 /*
   Patch 437: a line's leg, added to the row's.  The board passes 0 for every LOCAL
   row (a local board has no leg column to derive one from), so a stage window is
@@ -1651,6 +1658,21 @@ string(float row) Scores_LineKey =
 	return strcat("l:", bufstr_get(rec_sb_bpath, row));
 };
 
+float(float row) Scores_LineAvailable =
+{
+	local string path;
+
+	if (Scores_IsOnline())
+	{
+		if (row < 0 || row >= ob_n) return FALSE;
+		return Online_RowRep(row) >= 1 || strcmp(bufstr_get(ob_bget, row), "");
+	}
+	if (row < 0 || row >= rec_sb_rown) return FALSE;
+	if (rec_sb_rowtag[row] == RT_LOBBY) return FALSE;
+	path = bufstr_get(rec_sb_bpath, row);
+	return strcmp(path, "") && strcmp(substring(path, 0, 8), "archive:");
+};
+
 float(string key) Scores_LineFind =
 {
 	local float i;
@@ -1664,6 +1686,12 @@ float(string key) Scores_LineFind =
 
 void(float i) Scores_LineFree =
 {
+	if (sb_cmp == i)
+	{
+		sb_cmp = -1;
+		Cmp_ResetReference();
+	}
+	sb_ln_draw[i] = FALSE;
 	if (wt_lj_phase)
 	if (wt_lj_slot == LN_BOARDSLOT(i))
 		Watch_LineJobStop();
@@ -1687,39 +1715,9 @@ void(float i) Scores_LineFree =
 	sb_ln_st[i] = SBL_FREE;
 };
 
-void(float row) Scores_LineToggle =
+void(float row, float i, string key) Scores_LineQueue =
 {
-	local string key, s;
-	local float i;
-
-	if (rec_sb_tab == SB_T_LOCAL)
-	if (!strcmp(substring(bufstr_get(rec_sb_bpath, row), 0, 8), "archive:"))
-	{
-		print("scores: watch this owner recording once to fetch its line.\n");
-		return;
-	}
-	key = Scores_LineKey(row);
-	if (key == "")
-	{
-		print("^3scores:^7 no recording behind that row -- no line to draw.\n");
-		return;
-	}
-	i = Scores_LineFind(key);
-	if (i >= 0)
-	{
-		Scores_LineFree(i);
-		if (!sb_ln_quiet)
-			print(sprintf("scores: line %g off\n", i + 1));
-		return;
-	}
-	for (i = 0; i < Scores_LineMax(); i = i + 1)
-		if (sb_ln_st[i] == SBL_FREE)
-			break;
-	if (i >= Scores_LineMax())
-	{
-		Scores_LineFull();
-		return;
-	}
+	local string s;
 	sb_ln_key[i] = strzone(key);
 	sb_ln_rep[i] = 0;
 	sb_ln_leg[i] = 0;
@@ -1752,14 +1750,120 @@ void(float row) Scores_LineToggle =
 		sb_ln_path[i] = strzone(bufstr_get(rec_sb_bpath, row));
 		sb_ln_name[i] = strzone(bufstr_get(rec_sb_bowner, row));
 	}
-	if (!sb_ln_quiet)
-		print(sprintf("scores: line %g on: %s\n", i + 1, key));
+};
+
+float() Scores_LineVacant =
+{
+	local float i, n;
+
+	n = Scores_LineMax();
+	for (i = 0; i < n; i = i + 1)
+		if (sb_ln_st[i] == SBL_FREE)
+			return i;
+	return -1;
+};
+
+float(string key) Scores_LineChecked =
+{
+	local float i;
+
+	i = Scores_LineFind(key);
+	if (i < 0) return FALSE;
+	return sb_ln_draw[i];
+};
+
+void(float i) Scores_LineUntick =
+{
+	sb_ln_draw[i] = FALSE;
+	if (sb_cmp != i) Scores_LineFree(i);
+};
+
+void(float row) Scores_LineToggle =
+{
+	local string key;
+	local float i;
+
+	if (!Scores_LineAvailable(row))
+	{
+		if (rec_sb_tab == SB_T_LOCAL && row >= 0 && row < rec_sb_rown)
+		if (!strcmp(substring(bufstr_get(rec_sb_bpath, row), 0, 8), "archive:"))
+		{
+			print("scores: watch this owner recording once to fetch its line.\n");
+			return;
+		}
+		print("^3scores:^7 no recording behind that row -- no line to draw.\n");
+		return;
+	}
+	key = Scores_LineKey(row);
+	i = Scores_LineFind(key);
+	if (i >= 0)
+	{
+		if (sb_ln_draw[i])
+		{
+			Scores_LineUntick(i);
+			if (!sb_ln_quiet) print(sprintf("scores: line %g off\n", i + 1));
+			return;
+		}
+	}
+	else
+	{
+		i = Scores_LineVacant();
+		if (i < 0) { Scores_LineFull(); return; }
+		Scores_LineQueue(row, i, key);
+	}
+	sb_ln_draw[i] = TRUE;
+	if (!sb_ln_quiet) print(sprintf("scores: line %g on: %s\n", i + 1, key));
+};
+
+void() Scores_CompareClear =
+{
+	local float i;
+
+	i = sb_cmp;
+	sb_cmp = -1;
+	Cmp_ResetReference();
+	if (i >= 0)
+	if (!sb_ln_draw[i]) Scores_LineFree(i);
+};
+
+void(float row) Scores_CompareToggle =
+{
+	local string key;
+	local float i, draw;
+
+	if (!Scores_LineAvailable(row)) return;
+	key = Scores_LineKey(row);
+	i = Scores_LineFind(key);
+	if (i >= 0 && i == sb_cmp)
+	{
+		Scores_CompareClear();
+		cvar_set("hud_compare", "0");
+		return;
+	}
+	if (i < 0)
+	{
+		i = Scores_LineVacant();
+		if (i < 0 && sb_cmp >= 0)
+			if (!sb_ln_draw[sb_cmp]) i = sb_cmp;
+		if (i < 0) { Scores_LineFull(); return; }
+	}
+	Scores_CompareClear();
+	if (sb_ln_st[i] == SBL_FAIL)
+	{
+		draw = sb_ln_draw[i];
+		Scores_LineFree(i);
+		sb_ln_draw[i] = draw;
+	}
+	if (sb_ln_st[i] == SBL_FREE)
+		Scores_LineQueue(row, i, key);
+	sb_cmp = i;
+	cvar_set("hud_compare", "1");
 };
 
 // A row the LINE heading ticks: shown, with a recording here or on surfd.
 float(float row) Scores_LineAllRow =
 {
-	if (Scores_LineKey(row) == "")
+	if (!Scores_LineAvailable(row))
 		return FALSE;
 	if (Scores_IsOnline())
 		return (Online_RowRep(row) > 0);
@@ -1801,7 +1905,7 @@ void() Scores_LineAll =
 	any = 0;
 	for (row = 0; row < n; row = row + 1)
 		if (Scores_LineKey(row) != "")
-		if (Scores_LineFind(Scores_LineKey(row)) >= 0)
+		if (Scores_LineChecked(Scores_LineKey(row)))
 		{
 			Scores_LineToggle(row);
 			any = any + 1;
@@ -1818,10 +1922,9 @@ void() Scores_LineAll =
 	{
 		if (!Scores_LineAllRow(row))
 			continue;
-		for (i = 0; i < Scores_LineMax(); i = i + 1)
-			if (sb_ln_st[i] == SBL_FREE)
-				break;
-		if (i >= Scores_LineMax())
+		i = Scores_LineFind(Scores_LineKey(row));
+		if (i < 0) i = Scores_LineVacant();
+		if (i < 0)
 		{
 			left = left + 1;            // every slot holds a line: counted, for the sentence
 			continue;
@@ -1849,7 +1952,9 @@ void() Scores_LineAll =
 */
 void() Scores_LinesFrame =
 {
-	local float i, k;
+	local float i, k, j;
+
+	if (sb_cmp >= 0 && !cvar("hud_compare")) Scores_CompareClear();
 
 	// Patch 437: the harness handle, mirrored per frame.  Read here rather than at
 	// the call site because a line job is queued from this frame and the value has
@@ -1886,13 +1991,17 @@ void() Scores_LinesFrame =
 		}
 	}
 	if (!rec_sb_momwant && !sb_ln_momfetch)
-	for (i = 0; i < SB_LNMAX; i = i + 1)
+	for (j = -1; j < SB_LNMAX; j = j + 1)
+	{
+		i = (j < 0) ? sb_cmp : j;
+		if (i < 0) continue;
 		if (sb_ln_st[i] == SBL_MOM && cltime >= sb_ln_momdue[i])
 		{
 			if (Online_MomStart(sb_ln_get[i], !sb_ln_momsent[i])) sb_ln_momfetch = i + 1;
 			else sb_ln_st[i] = SBL_FAIL;
 			break;
 		}
+	}
 
 	if (wt_lj_phase)
 	{
@@ -1905,11 +2014,15 @@ void() Scores_LinesFrame =
 			i = LN_BOARDINDEX(wt_lj_slot);
 			sb_ln_st[i] = (k > 0) ? SBL_ON : SBL_FAIL;
 			print(sprintf("scores: line %g %s (%g points, %g teleports)\n", i + 1,
-			              (k > 0) ? "drawn" : "failed", ln_n[LN_BOARDSLOT(i)], ln_bkn[LN_BOARDSLOT(i)]));
+			              (k > 0) ? (sb_ln_draw[i] ? "drawn" : "ready to compare") : "failed",
+			              ln_n[LN_BOARDSLOT(i)], ln_bkn[LN_BOARDSLOT(i)]));
 		}
 	}
 	else if (!RG_JobStart())             // Patch 746: a ghost's PB first: it is wanted now
-		for (i = 0; i < SB_LNMAX; i = i + 1)
+		for (j = -1; j < SB_LNMAX; j = j + 1)
+		{
+			i = (j < 0) ? sb_cmp : j;
+			if (i < 0) continue;
 			if (sb_ln_st[i] == SBL_QUEUE)
 			{
 				sb_ln_st[i] = Watch_LineJobStart(LN_BOARDSLOT(i), sb_ln_path[i],
@@ -1917,6 +2030,7 @@ void() Scores_LinesFrame =
 				              ? SBL_BUILD : SBL_FAIL;
 				break;
 			}
+		}
 
 	if (sb_ln_fetch)
 	{
@@ -1959,7 +2073,11 @@ void() Scores_LinesFrame =
 		return;
 	if (sb_ln_tok < 1)
 		return;                             // Patch 649: no token yet (the block over sb_ln_tok)
-	for (i = 0; i < SB_LNMAX; i = i + 1)
+	// Compare gets the next available download, without bypassing pacing.
+	for (j = -1; j < SB_LNMAX; j = j + 1)
+	{
+		i = (j < 0) ? sb_cmp : j;
+		if (i < 0) continue;
 		if (sb_ln_st[i] == SBL_FETCH)
 		{
 			sb_ln_tok = sb_ln_tok - 1;
@@ -1973,6 +2091,7 @@ void() Scores_LinesFrame =
 			}
 			break;
 		}
+	}
 };
 
 float() Scores_LinesOn =
@@ -1980,7 +2099,7 @@ float() Scores_LinesOn =
 	local float i;
 
 	for (i = 0; i < SB_LNMAX; i = i + 1)
-		if (sb_ln_st[i] == SBL_ON)
+		if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 			return TRUE;
 	return FALSE;
 };
@@ -2008,7 +2127,7 @@ void() Scores_LinesDraw =
 		return;
 	n = 0;
 	for (i = 0; i < SB_LNMAX; i = i + 1)
-		if (sb_ln_st[i] == SBL_ON)
+		if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 			n = n + 1;
 	if (!n)
 		return;
@@ -2024,7 +2143,7 @@ void() Scores_LinesDraw =
 	Line_FollowFrame();
 	ln_mkrank = 0;
 	for (i = 0; i < SB_LNMAX; i = i + 1)
-		if (sb_ln_st[i] == SBL_ON)
+		if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 		{
 			if (ahead > 0)
 				Line_FollowWindow(LN_BOARDSLOT(i), ahead);
@@ -2049,7 +2168,7 @@ void() Scores_LinesStatus =
 		else if (sb_ln_st[i] == SBL_FETCH) w = "fetching";
 		else if (sb_ln_st[i] == SBL_QUEUE) w = "queued";
 		else if (sb_ln_st[i] == SBL_BUILD) w = "building";
-		else if (sb_ln_st[i] == SBL_ON)    w = "drawn";
+		else if (sb_ln_st[i] == SBL_ON)    w = sb_ln_draw[i] ? "drawn" : "compare";
 		s = LN_BOARDSLOT(i);
 		if (!ln_on[s])
 		{
@@ -2064,7 +2183,7 @@ void() Scores_LinesStatus =
 	}
 	w = "";
 	for (i = 0; i < SB_LNMAX; i = i + 1)
-		if (sb_ln_st[i] == SBL_ON)
+		if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 			w = strcat(w, "*");
 	print(sprintf("  lines: %g drawn, %g segments last frame\n", strlen(w), ln_nseg));
 };
@@ -2083,7 +2202,9 @@ void(vector lp, float idx) Scores_LineCell =
 	if (key == "")
 		return;
 	i  = Scores_LineFind(key);
-	st = (i >= 0) ? sb_ln_st[i] : SBL_FREE;
+	st = SBL_FREE;
+	if (i >= 0)
+		if (sb_ln_draw[i]) st = sb_ln_st[i];
 	bs = floor(Font_Px(rec_sb_szrow) * 0.75);
 	bp = [lp_x + sb_colx[SBK_LINE], lp_y + floor((rec_sb_rowh - bs) * 0.5)];
 	id = strcat("sb_ln", ftos(idx));
@@ -2098,6 +2219,11 @@ void(vector lp, float idx) Scores_LineCell =
 		sui_fill(bp + [bs * 0.3, bs * 0.3], [bs * 0.4, bs * 0.4], SBC_WARN, 0.9, 0);
 	if (sui_is_released(id))
 		rec_sb_lnpick = idx + 1;
+
+	if (Scores_LineAvailable(idx))
+	if (UK_Chip(strcat("sb_cmp", ftos(idx)), [lp_x + sb_colx[SBK_CMP], lp_y + 1],
+	            [sb_cmpw, rec_sb_rowh - 2], "Compare", sb_rowbuttonsz, i >= 0 && i == sb_cmp))
+		rec_sb_cmppick = idx + 1;
 };
 
 float(float row) Scores_HasPaint =
@@ -2114,13 +2240,12 @@ void(vector lp, float row) Scores_PaintCell =
 	local float hot;
 	if (!Scores_HasPaint(row)) return;
 	id = strcat("sb_paint", ftos(row));
-	p = [lp_x + sb_colx[SBK_PAINT], lp_y + 2];
-	sz = [rec_sb_cw * 8.6, rec_sb_rowh - 4];
+	p = [lp_x + sb_colx[SBK_PAINT], lp_y + 1];
+	sz = [sb_paintw, rec_sb_rowh - 2];
 	sui_action_element(p, sz, id, sui_noop);
 	hot = sui_is_hovered(id);
 	sui_style_box(p, sz, 3, SUI_THEME_CHIP, hot ? SUI_THEME_TEXT : SUI_THEME_EDGE_HI, 1);
-	Scores_Text([p_x + rec_sb_cw * 0.45, lp_y + (rec_sb_rowh - rec_sb_szhead) * 0.5],
-	            rec_sb_szhead, "Add paint", hot ? SUI_THEME_TEXT : SBC_GOOD, 1);
+	UK_Label(p, sz, "Add paint", sb_rowbuttonsz, hot ? SUI_THEME_TEXT : SBC_GOOD, 1);
 	if (sui_is_released(id)) rec_sb_paintpick = row + 1;
 };
 
@@ -3306,6 +3431,10 @@ float() Scores_SearchPick =
 void(vector p, vector sz, float pad, vector scr, float pick) Scores_Finish =
 {
 	local string s;
+	local float cmppick;
+
+	cmppick = rec_sb_cmppick;
+	rec_sb_cmppick = 0;
 
 	// Players is a full-width tab now; no sidebar can steal table hit targets.
 	Scores_SearchDrop();
@@ -3354,6 +3483,12 @@ void(vector p, vector sz, float pad, vector scr, float pick) Scores_Finish =
 	{
 		rec_sb_graphpick = FALSE;
 		LineGraph_Open();
+		return;
+	}
+
+	if (cmppick)
+	{
+		Scores_CompareToggle(cmppick - 1);
 		return;
 	}
 
@@ -3432,7 +3567,7 @@ float(float ow, float online) Scores_Cols =
 
 	cw = rec_sb_cw;
 	g  = cw * 1.5;
-	for (i = 0; i < 10; i = i + 1)
+	for (i = 0; i < SBK_COUNT; i = i + 1)
 		sb_colr[i] = FALSE;
 
 	x = cw * 0.8;
@@ -3452,8 +3587,12 @@ float(float ow, float online) Scores_Cols =
 	if (sb_colon[SBK_KIND]) { sb_colx[SBK_KIND] = x; x = x + cw * 8.5 + g; }
 	if (sb_colon[SBK_TAG])  { sb_colx[SBK_TAG] = x;  x = x + cw * 9.5 + g; }
 	if (sb_colon[SBK_LINE]) { sb_colx[SBK_LINE] = x + cw * 0.5; x = x + cw * 4.8; }
-	sb_colx[SBK_PAINT] = x;
-	return x + cw * 9.3;
+	sb_colx[SBK_CMP] = x;
+	sb_rowbuttonsz = min(rec_sb_szhead, rec_sb_szrow);
+	sb_cmpw = UK_ChipW("Compare", sb_rowbuttonsz, cw);
+	sb_colx[SBK_PAINT] = x + sb_cmpw + cw;
+	sb_paintw = UK_ChipW("Add paint", sb_rowbuttonsz, cw);
+	return sb_colx[SBK_PAINT] + sb_paintw + cw * 0.7;
 };
 
 void(vector rp, float col, string label) Scores_HeadCell =
@@ -4562,6 +4701,7 @@ float(string cmd) Scores_ConsoleCommand =
 			sb_ln_rep[ls]  = 0;
 			sb_ln_leg[ls]  = stof(argv(4));
 			sb_ln_st[ls]   = SBL_QUEUE;
+			sb_ln_draw[ls] = TRUE;
 			print(sprintf("scores: line %g queued: %s\n", ls + 1, argv(3)));
 			return TRUE;
 		}
@@ -4570,8 +4710,7 @@ float(string cmd) Scores_ConsoleCommand =
 		{
 			ls = stof(argv(2)) - 1;
 			if (ls >= 0 && ls < Scores_LineMax())
-			if (sb_ln_st[ls] != SBL_FREE)
-				Scores_LineFree(ls);
+				Scores_LineUntick(ls);
 			return TRUE;
 		}
 		else if (argv(1) == "lines")
@@ -4580,8 +4719,8 @@ float(string cmd) Scores_ConsoleCommand =
 			{
 				local float li;
 				for (li = 0; li < SB_LNMAX; li = li + 1)
-					if (sb_ln_st[li] != SBL_FREE)
-						Scores_LineFree(li);
+					if (sb_ln_draw[li])
+						Scores_LineUntick(li);
 			}
 			Scores_LinesStatus();
 			return TRUE;
@@ -5083,6 +5222,7 @@ void() Scores_RegisterCvars =
 	sb_ln_rep = memalloc(sizeof(float) * SB_LNMAX);
 	sb_ln_leg = memalloc(sizeof(float) * SB_LNMAX);
 	sb_ln_st = memalloc(sizeof(float) * SB_LNMAX);
+	sb_ln_draw = memalloc(sizeof(float) * SB_LNMAX);
 	sb_ln_momsent = memalloc(sizeof(float) * SB_LNMAX);
 	sb_ln_momdue = memalloc(sizeof(float) * SB_LNMAX);
 	sb_ln_get = memalloc(sizeof(string) * SB_LNMAX);

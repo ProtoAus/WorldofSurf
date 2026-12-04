@@ -54,7 +54,13 @@ void() Cmp_RegisterCvars =
 	registercvar("hud_compare_energy_range", "500", CVAR_ARCHIVE);
 	registercvar("hud_compare_time_range",   "2",   CVAR_ARCHIVE);
 	registercommand("compare");
-	cmp_lslot = cmp_cur = cmp_spfrom = -1;
+	Cmp_ResetReference();
+};
+
+void() Cmp_ResetReference =
+{
+	rg_cmpslot = cmp_lslot = cmp_cur = cmp_spfrom = -1;
+	cmp_spat = cmp_sgat = cmp_sppend = 0;
 };
 
 float() Cmp_Off =
@@ -77,6 +83,8 @@ float() Cmp_Ctx =
 	}
 	if (cmp_lslot < 0)
 		return FALSE;
+	if (sb_cmp >= 0 && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING)
+		return FALSE;          // not anchored here; only keep the clock for a finish
 	cmp_cs   = cmp_lslot;
 	cmp_ca   = cmp_lanc;
 	cmp_cam  = cmp_lam;
@@ -596,8 +604,8 @@ float(vector p, float y, float sz, float lh, string title) Cmp_Block =
 void(vector scr) Cmp_Draw =
 {
 	local vector p;
-	local float sz, lh, y, live, sp, sg;
-	local string s, img;
+	local float sz, lh, y, live, sp, sg, ctx, ref;
+	local string s, img, status;
 
 	if (!cvar("hud_compare") || Cmp_Off())
 		return;
@@ -619,7 +627,7 @@ void(vector scr) Cmp_Draw =
 	Cmp_SplitTake();
 	sp = (cvar("hud_compare_splits") && cmp_spat > 0);
 	sg = (cvar("hud_compare_segs") && cmp_sgat > 0);
-	if (!live && !sp && !sg)
+	if (!live && !sp && !sg && sb_cmp < 0)
 		return;
 
 	sz = HUD_Size("hud_compare_size", 8 * ui_cv_scale);
@@ -627,11 +635,14 @@ void(vector scr) Cmp_Draw =
 	p = [scr_x * cvar("hud_compare_x"), scr_y * cvar("hud_compare_y"), 0];
 	y = p_y;
 	Font_Set(ui_font_mono);
-	s = Cmp_Ctx() ? RG_SlotName(cmp_cs) : "--";
+	ctx = Cmp_Ctx();
+	ref = ctx ? cmp_cs : -1;
+	if (ref < 0 && sb_cmp >= 0) ref = LN_BOARDSLOT(sb_cmp);
+	s = ref >= 0 ? RG_SlotName(ref) : "--";
 	if (strlen(s) > CMP_X5 - 6)         // Patch 789: two cells kept for the picture
 		s = strcat(substring(s, 0, CMP_X5 - 7), "~");
 	// Patch 789: their picture before the name (RG_SlotName leaves the mark in rg_who).
-	img = Cmp_Ctx() ? SteamPic_Of(rg_who) : "";
+	img = ref >= 0 ? SteamPic_Of(rg_who) : "";
 	if (img != "")
 	{
 		drawpic([p_x, y, 0], img, [Font_Px(sz), Font_Px(sz)], '1 1 1', 1, 0);
@@ -640,6 +651,17 @@ void(vector scr) Cmp_Draw =
 	else
 		HUD_Text([p_x, y, 0], strcat("vs ", s), sz, '0.65 0.85 1.00', 1);
 	y = y + lh;
+	if (!live && !sp && !sg && sb_cmp >= 0)
+	{
+		if (sb_ln_st[sb_cmp] == SBL_FAIL) status = "Recording unavailable";
+		else if (sb_ln_st[sb_cmp] != SBL_ON) status = "Loading recording...";
+		else if (getstatf(STAT_FS_TIMERSTATE) != TS_RUNNING) status = "Start a run to compare";
+		else status = "No match on this leg";
+		HUD_Text([p_x, y, 0], status, sz, '0.55 0.60 0.68', 0.85);
+		Font_Reset();
+		HUD_Rect("compare", p, [sz * CMP_CW * CMP_X5, lh * 2, 0], p);
+		return;
+	}
 	if (!live || !cvar("hud_compare_graph"))
 	{
 		HUD_TextR([p_x + sz * CMP_CW * CMP_X2, y, 0], "time", sz, '0.55 0.60 0.68', 0.85);

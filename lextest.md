@@ -1,5 +1,8 @@
 # lextest.md — things waiting on a human
 
+## Leaderboard Compare (pending in-game check)
+- On a test build, open the in-game leaderboard and pin it with right-click. On a leg with two recordings, click **Compare** beside **Line**, close the board, and start that leg. The HUD should name the selected runner and show your deltas. Compare the second row, then click it again: the first button should turn off when you switch, and the second click on the same row should hide the HUD. A separately checked **Line** should stay checked throughout. Try a real run from the Online board if that is how you usually race. A rendered Linux loopback already exercised the mouse handler and HTTP replay downloads; this checks the HUD during actual surfing.
+
 ## P2121 bhop_2006isback two-way portals
 - On the next client and an updated lobby, cross between stages 2 and 3 and between stages 3 and 4, then turn around and come back. The far side should be visible from both ends, and crossing at a run should neither stop you nor snap your view back. Linux OpenGL dedicated-loopback prediction and screenshots checked; Windows and hosted play remain untested.
 

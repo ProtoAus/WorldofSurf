@@ -264,7 +264,7 @@ void() TASJargon_Guides =
 	key = sprintf("%s %g", zone_mapname, jg_cpick);
 	if (sb_ln_st)
 		for (i = 0; i < SB_LNMAX; i = i + 1)
-			if (sb_ln_st[i] == SBL_ON) key = strcat(key, " ", sb_ln_path[i], sb_ln_key[i]);
+			if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON) key = strcat(key, " ", sb_ln_path[i], sb_ln_key[i]);
 	if (key == jg_gkey && cltime < jg_grt) return;      // the folders again every 5 s (new downloads)
 	if (key != jg_gkey) { if (jg_gkey != "") strunzone(jg_gkey); jg_gkey = strzone(key); jg_pick = 0; keep = ""; }
 	else keep = (jg_pick < jg_gn) ? strzone(jg_gp[jg_pick]) : "";      // a faster download sorts in ahead: keep the file (review B)
@@ -277,7 +277,7 @@ void() TASJargon_Guides =
 	{
 		if (sb_ln_st)
 			for (i = 0; i < SB_LNMAX && jg_gn < JG_GUIDES; i = i + 1)
-				if (sb_ln_st[i] == SBL_ON)
+				if (sb_ln_draw[i] && sb_ln_st[i] == SBL_ON)
 				{
 					p = sb_ln_path[i];
 					if (p == "")

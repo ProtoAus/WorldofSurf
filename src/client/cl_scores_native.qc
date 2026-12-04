@@ -387,6 +387,11 @@ float(vector p, vector sz) Scores_NativeDraw =
 		if (!Online_Shows(rec_sb_legtrack[rec_sb_leg], rec_sb_legnum[rec_sb_leg],
 			Scores_TierOf(), Scores_StyleOf())) { Scores_NativeClose(); return FALSE; }
 	}
+	// The current native table protocol has no Compare action. Let the QC
+	// table handle a list with recordings so the row action stays available.
+	n = Scores_IsOnline() ? ob_n : rec_sb_rown;
+	for (i = 0; i < n; i = i + 1)
+		if (Scores_LineAvailable(i)) { Scores_NativeClose(); return FALSE; }
 	context = sprintf("%s|%g|%g|%g|%g|%g", rec_sb_legmap, rec_sb_leg, rec_sb_tab, rec_sb_filter,
 		Scores_ImpState(), rec_sb_ksfstyle);
 	context = strcat(context, "|", ob_name);
@@ -412,9 +417,7 @@ float(vector p, vector sz) Scores_NativeDraw =
 		for (i = 0; i < SCN_ROWS * 2; i = i + 1) scn_tokens[i] = 0;
 		if (scn_serial < 16) scn_serial = 16;
 	}
-	n = rec_sb_rown;
 	message = "";
-	if (Scores_IsOnline()) n = ob_n;
 	highlight = -1;
 	seekdone = FALSE;
 	standing = "";

@@ -21,6 +21,11 @@
 
 ## next
 
+### P2124 Compare runs from the leaderboard
+- Click Compare beside Line to turn on the Comparison HUD against that recording. Pick another row to switch targets, or click the active button again to turn it off. Your Line checkboxes stay as they were.
+
+## 0.1.82 2026-12-04
+
 ### P2123 Keep speed through ramp seams
 - Fixed a collision bug that could treat the seam between ramps as flat ground or clip your speed against the wrong face. This fixes the three snags on surf_skatelife Bonus 1 without removing real landings or bevels.
 

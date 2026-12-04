@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2124: choose one Comparison HUD reference directly from the leaderboard (client QC only; no engine pin, protocol or qcbuild change).
 # P2123: Source ramp contacts use geometric entry before collision backoff (client and server engine; mover 18).
 # P2122: circular Vulkan paint, corrected rampwear and checked streaming allocations (engine + CSQC; no protocol or qcbuild change).
 # P2121: restore both missing bhop_2006isback portal links (server + client QC; no engine pin, protocol or qcbuild change).

@@ -144,7 +144,7 @@ float(float s) LineGraph_Available =
 	if (LN_TRAIL(s)) return (s == lv_slot);
 	if (s == 0) return (rec_wt_open && ln_on[0] && lg_cv_watch);
 	if (s >= LN_S_GHOST) return FALSE;          // Patch 746: the ghost's own, no board row
-	return (sb_ln_st[LN_BOARDINDEX(s)] == SBL_ON && ln_on[s]);
+	return (sb_ln_draw[LN_BOARDINDEX(s)] && sb_ln_st[LN_BOARDINDEX(s)] == SBL_ON && ln_on[s]);
 };
 
 vector(float s) LineGraph_Colour =
