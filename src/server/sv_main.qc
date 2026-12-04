@@ -168,6 +168,8 @@ void() SV_UpdateMovementServerInfo =
 // after this callback wait for the next one; no past frame stamp grants a clear.
 void() EndFrame =
 {
+	if (vbsp_coast_blocked)
+		SV_CoastDoorResolveBlock();
 	if (vbsp_fun_child_count)
 		SV_FunhouseFollowers();
 	SV_TimerFinishFrame();

@@ -13962,15 +13962,9 @@ void() func_slide =
   and every one of them was a solid wall.  That is the sort of bug that reads
   as a blocked route rather than as a door.
 
-  WHAT IS STILL NOT DONE, deliberately: opening.  58.2% carry bit 1024,
-  "Touch Opens", and could in principle be driven from a touch function --
-  movedir, lip, speed and wait are all present on essentially every door.  It
-  is not in this build because a door frozen SHUT is visually and physically
-  the state Source shows before you touch it, so nothing looks wrong, whereas
-  a door that moves can crush a player, strand one inside it, or open into the
-  route.  Weighed against that: doors that START open are 6 instances in 3946,
-  and spawnpos 1 is another 18 -- so the frozen position is correct for 99.4%
-  of them.  Movement belongs with the entity I/O work, not bolted on here.
+  Only verified doors move. Other doors keep their authored pose: enabling
+  movement across the library without validating pivots, inputs and swept
+  collision can crush players or block routes.
 */
 #define SF_DOOR_NONSOLID_TO_PLAYER  4
 #define SF_DOOR_PASSABLE            8
@@ -14017,38 +14011,54 @@ void(entity t, void() fn, float dt) SV_MoverArm =
 	t.nextthink = t.ltime + dt;		// ltime.  NEVER time.  See above.
 };
 
-.float vbsp_door_slide;         // explicitly admitted solid pusher
-.vector vbsp_door_closed, vbsp_door_open;
+.float vbsp_door_slide, vbsp_door_rotate;   // explicitly admitted solid pushers
+.vector vbsp_door_closed, vbsp_door_open;  // origin for sliders, angles for rotators
 
-void() SV_BunnyDoorReturn = { SV_DoorClose(self, self.vbsp_mv_act); };
+void() SV_SolidDoorReturn = { SV_DoorClose(self, self.vbsp_mv_act); };
 
-void() SV_SlideDoorArrived =
+void(vector goal) SV_SolidDoorSnap =
 {
-	self.velocity = '0 0 0';
+	if (self.vbsp_door_rotate)
+	{
+		self.angles = goal;
+		setorigin(self, self.origin);
+	}
+	else
+		setorigin(self, goal);
+};
+
+void() SV_SolidDoorArrived =
+{
+	self.velocity = self.avelocity = '0 0 0';
 	self.nextthink = 0;
 	if (self.vbsp_mv_state == TS_GOING_UP)
 	{
-		setorigin(self, self.vbsp_door_open);
+		SV_SolidDoorSnap(self.vbsp_door_open);
 		self.vbsp_mv_state = TS_AT_TOP;
-		if (self.vbsp_mv_kind == MVK_DOOR)
-			SV_MoverArm(self, SV_BunnyDoorReturn, self.vbsp_mv_wait);
+		if (self.vbsp_mv_kind == MVK_DOOR && self.vbsp_mv_wait >= 0)
+				SV_MoverArm(self, SV_SolidDoorReturn, max(0.001, self.vbsp_mv_wait));
 		SV_FireOutput(self, "OnFullyOpen", self.vbsp_mv_act);
 	}
 	else
 	{
-		setorigin(self, self.vbsp_door_closed);
+		SV_SolidDoorSnap(self.vbsp_door_closed);
 		self.vbsp_mv_state = TS_AT_BOTTOM;
 		SV_FireOutput(self, "OnFullyClosed", self.vbsp_mv_act);
 	}
 };
 
-void(entity t, vector goal) SV_SlideDoorMove =
+void(entity t, vector goal) SV_SolidDoorMove =
 {
 	local float dt;
-	dt = vlen(goal - t.origin) / t.speed;
-	if (dt < 0.001) dt = 0.001;
-	t.velocity = (goal - t.origin) / dt;
-	SV_MoverArm(t, SV_SlideDoorArrived, dt);
+	local vector delta;
+
+	delta = goal - (t.vbsp_door_rotate ? t.angles : t.origin);
+	dt = max(0.001, vlen(delta) / t.speed);
+	if (t.vbsp_door_rotate)
+		t.avelocity = delta / dt;
+	else
+		t.velocity = delta / dt;
+	SV_MoverArm(t, SV_SolidDoorArrived, dt);
 };
 
 /*
@@ -14449,8 +14459,8 @@ void(entity pl) SV_ShootFrame =
   CBaseDoor's Open / Close, doors.cpp:1008 and :1091.
 
   OnOpen and OnClose fire at the START of the move and mean "this door has been
-  told to open", which is true of a frozen door -- so they fire.  OnFullyOpen
-  and OnFullyClosed are statements about where the brush IS, so they do not.
+  told to open", which is true of a frozen door -- so they fire. OnFullyOpen
+  and OnFullyClosed require a moving brush to reach its destination.
   194 OnOpen outputs across 17 maps.
 */
 void(entity t, entity act) SV_DoorOpen =
@@ -14463,8 +14473,8 @@ void(entity t, entity act) SV_DoorOpen =
 		return;
 	t.vbsp_mv_state = TS_GOING_UP;
 	t.vbsp_mv_act   = act;
-	if (t.vbsp_door_slide)
-		SV_SlideDoorMove(t, t.vbsp_door_open);
+	if (t.vbsp_door_slide || t.vbsp_door_rotate)
+		SV_SolidDoorMove(t, t.vbsp_door_open);
 	if (t.vbsp_mv_kind == MVK_DOOR)
 		SV_FireOutput(t, "OnOpen", act);
 };
@@ -14477,8 +14487,8 @@ void(entity t, entity act) SV_DoorClose =
 		return;
 	t.vbsp_mv_state = TS_GOING_DOWN;
 	t.vbsp_mv_act   = act;
-	if (t.vbsp_door_slide)
-		SV_SlideDoorMove(t, t.vbsp_door_closed);
+	if (t.vbsp_door_slide || t.vbsp_door_rotate)
+		SV_SolidDoorMove(t, t.vbsp_door_closed);
 	if (t.vbsp_mv_kind == MVK_DOOR)
 		SV_FireOutput(t, "OnClose", act);
 };
@@ -14703,6 +14713,63 @@ float(string loaded_map, string loaded_crc) SV_BunnyDoorMatch =
 	return FALSE;
 };
 
+#define SF_DOOR_ROTATE_BACKWARDS 2
+entity vbsp_coast_right, vbsp_coast_left, vbsp_coast_blocked;
+float vbsp_coast_blockstate;
+
+void() SV_CoastDoorBlocked =
+{
+	// The native pusher still holds the rejected angles inside this callback.
+	vbsp_coast_blocked = self;
+	vbsp_coast_blockstate = self.vbsp_mv_state;
+};
+
+void() SV_CoastDoorResolveBlock =
+{
+	local entity door, mate;
+	local float state;
+
+	door = vbsp_coast_blocked;
+	state = vbsp_coast_blockstate;
+	vbsp_coast_blocked = world;
+	if (wasfreed(door) || door.vbsp_mv_state != state)
+		return;
+	mate = (door == vbsp_coast_right) ? vbsp_coast_left : vbsp_coast_right;
+	if (state == TS_GOING_DOWN)
+	{
+		SV_DoorOpen(door, door.vbsp_mv_act);
+		if (mate && !wasfreed(mate)) SV_DoorOpen(mate, mate.vbsp_mv_act);
+	}
+	else if (state == TS_GOING_UP)
+	{
+		SV_DoorClose(door, door.vbsp_mv_act);
+		if (mate && !wasfreed(mate)) SV_DoorClose(mate, mate.vbsp_mv_act);
+	}
+};
+
+void() SV_SpawnCoastDoor =
+{
+	if (self.solid != SOLID_BSP || strcmp(mapname, "ahop_coast") ||
+	    strcmp(self.classname, "func_door_rotating") || strcmp(self.targetname, "C01_door") ||
+	    strcmp(infokey(world, "*mapcrc"), "f53982ca"))
+		return;
+	if (!strcmp(self.model, "*4") && self.hammerid == 47673)
+		vbsp_coast_right = self;
+	else if (!strcmp(self.model, "*6") && self.hammerid == 47682)
+		vbsp_coast_left = self;
+	else
+		return;
+
+	// Open/Close use the authored direction; neither leaf uses touch/use.
+	// Keep these as native BSP pushers so remote pmove uses the same inline
+	// hull at the received angle. Don't send a separate visual-only brush.
+	self.vbsp_door_rotate = TRUE;
+	self.vbsp_door_closed = self.angles;
+	self.vbsp_door_open = self.angles;
+	self.vbsp_door_open_y += (self.spawnflags & SF_DOOR_ROTATE_BACKWARDS) ? -self.distance : self.distance;
+	self.blocked = SV_CoastDoorBlocked;
+};
+
 void() SV_SpawnDoor =
 {
 	if (!self.model)
@@ -14718,9 +14785,7 @@ void() SV_SpawnDoor =
 	else
 		self.solid = SOLID_BSP;
 
-	// Build 63, Tier 2.  State only -- the door still does not move, and
-	// deliberately never claims to have arrived anywhere (see the vbsp_mv_*
-	// field block for the rule that decides which outputs may fire).
+	// Unverified doors stay state-only; only admitted solid pushers fire OnFully*.
 	self.vbsp_mv_kind   = MVK_DOOR;
 	self.vbsp_mv_locked = (self.spawnflags & SF_DOOR_LOCKED) ? TRUE : FALSE;
 	SV_MoverSetup();
@@ -14732,6 +14797,8 @@ void() SV_SpawnDoor =
 		self.vbsp_door_open = self.origin + ((self.hammerid == 6119) ? '-248 0 0' : '248 0 0');
 		self.vbsp_mv_travel = 248 / self.speed;
 	}
+	else
+		SV_SpawnCoastDoor();
 };
 
 void() func_door          = { SV_SpawnDoor(); };
