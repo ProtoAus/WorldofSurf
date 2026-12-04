@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2132: send the F3 draft with optional network timing and keep its receipt in F3 (client QC only; no engine pin, protocol or qcbuild change).
 # P2131: find the Steam-registered Source asset packs across libraries; skip stale or truncated copies (engine; no mover, protocol or qcbuild change).
 # P2129: stop F3 report fields doubling pasted characters (client QC only; no engine pin, protocol or qcbuild change).
 # P2128: fall back to built-in fire when the Source flame atlas does not load (client QC only; no engine pin or qcbuild change).
@@ -997,7 +998,7 @@ commit   0b2788fb147c3001fe32585cff9bc4ac18c9a303
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2131
-patch    2131
+patch    2132
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

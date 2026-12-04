@@ -21,6 +21,10 @@
 
 ## next
 
+### P2132 Make it clear when F3 sends your report
+- Write one report, then send it now or play for 30 seconds to send it automatically with network timing. No second Send needed.
+- F3 shows your report number after it goes through. If there is no confirmation, retry without recording again or go back to your draft.
+
 ### P2131 Find Steam textures and models across libraries
 - An old or incomplete game folder no longer hides a working Steam install in another library. CS:S can stay on a different drive from World of Surf.
 - Maps that need CS:GO Legacy can use either the Legacy beta or the separate Legacy app. Modern CS2 alone does not include the Source 1 assets those maps need.

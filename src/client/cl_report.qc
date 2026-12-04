@@ -14,8 +14,8 @@
       report subject <text>   set the subject     report body <text>   set the text
       report cat <id>         perf render bug map feature other
       report send             what the Send button does
-      report net              record 30 seconds and send a separate network/FPS report
-      report net cancel       discard a recording (or a failed upload)
+      report net              record 30 seconds, then send this draft with network/FPS timing
+      report net cancel       discard the recording and keep the text
       report net retry        resend the retained report after a failed upload
 
   The fields take printable ASCII only, as the chat's do: the service stores what
@@ -43,12 +43,13 @@ string(float action) netcapture = #0:netcapture;                // P2108; checkb
 #define RP_NET_RETRY  3
 #define RP_NET_DONE   4
 #define RP_NET_REQ    7400000          // separate from ordinary report callback ids
-float rpnet_state, rpnet_at, rpnet_poll, rpnet_req, rpnet_nextreq;
+float rpnet_state, rpnet_at, rpnet_poll, rpnet_req, rpnet_nextreq, rpnet_id;
 void(float code, string body) Rp_NetReply;
-string rpnet_payload, rpnet_result, rpnet_meta;
+string rpnet_envelope, rpnet_payload;
 
 float  rpo_open;                     // 0 closed, 1 the screenshot is being taken, 2 drawn
 float  rpo_waitn;                    // frames left before the panel draws (the shot reads the backbuffer)
+float  rpo_new;                      // open the new draft after the receipt is off the screen
 string rpo_shot;                     // gamedir path of this report's screenshot
 float  rpo_shotok, rpo_shotuse, rpo_shotat, rpo_flushed, rpo_shotbig;
 string rpo_subj, rpo_body;
@@ -152,6 +153,13 @@ void(string s) Rp_SetBody =
 	if (rpo_body != "") strunzone(rpo_body);
 	rpo_body = (s == "") ? "" : strzone(substring(s, 0, RP_BODY_MAX));
 	rpo_wrapdirty = TRUE;
+};
+
+void() Rp_ClearDraft =
+{
+	Rp_SetSubj("");
+	Rp_SetBody("");
+	rpo_cat = rpo_caret = rpo_scroll = 0;
 };
 
 void() Report_RegisterCvars =
@@ -283,6 +291,22 @@ void() Report_Open =
 		print("^3report^7: another panel has the mouse -- close it first\n");
 		return;
 	}
+	rpo_open = 1;
+	rpo_waitn = 2;
+	rpo_openat = cltime;
+	rpo_closeat = 0;
+	rpo_focus = (rpo_subj == "") ? 0 : 1;
+	rpo_caret = (rpo_focus ? strlen(rpo_body) : strlen(rpo_subj));
+	if (rpo_state == RP_SENT)
+	{
+		rpo_state = RP_IDLE;
+		Rp_Status("", FALSE);
+	}
+	rpo_wrapdirty = TRUE;
+	sui_reset_actions();
+	UI_CursorClaim(UIC_REPORT);
+	if (rpnet_state)
+		return;                          // F3 is showing the status, not taking a new screenshot.
 	pre = cvar_string("scr_sshot_prefix");
 	dir = "";
 	for (i = strlen(pre) - 1; i >= 0; i = i - 1)
@@ -300,16 +324,6 @@ void() Report_Open =
 	rpo_shot = strzone(sprintf("%s%s.jpg", dir, nm));
 	rpo_shotok = rpo_flushed = FALSE;
 	rpo_shotat = cltime;
-	rpo_open = 1;
-	rpo_waitn = 2;
-	rpo_openat = cltime;
-	rpo_closeat = 0;
-	rpo_focus = (rpo_subj == "") ? 0 : 1;
-	rpo_caret = (rpo_focus ? strlen(rpo_body) : strlen(rpo_subj));
-	if (rpo_state == RP_SENT) rpo_state = RP_IDLE;
-	rpo_wrapdirty = TRUE;
-	sui_reset_actions();
-	UI_CursorClaim(UIC_REPORT);
 };
 
 // The JPEG as base64, or "" (none, too big, unreadable: the report still goes).
@@ -339,24 +353,37 @@ string() Rp_ShotB64 =
 	return b;
 };
 
+string() Rp_Subject =
+{
+	local string s;
+	s = strtrim(rpo_subj);
+	if (s == "")
+	{
+		Rp_Status("Add a subject: type one or choose a preset.", TRUE);
+		rpo_focus = 0;
+		rpo_caret = strlen(rpo_subj);
+	}
+	return s;
+};
+
+string(string subject, string category) Rp_Envelope =
+{
+	return strcat("{\"v\":1,\"subject\":\"", Rp_Json(subject), "\",\"category\":\"", category,
+	              "\",\"body\":\"", Rp_Json(rpo_body), "\",\"meta\":");
+};
+
 void() Report_Send =
 {
 	local string s, env, shot;
 
-	if (rpo_state == RP_SENDING)
+	if (rpo_state != RP_IDLE || rpnet_state)
 		return;
-	s = strtrim(rpo_subj);
+	s = Rp_Subject();
 	if (s == "")
-	{
-		Rp_Status("give it a subject: type one or pick one above", TRUE);
-		rpo_focus = 0;
-		rpo_caret = strlen(rpo_subj);
 		return;
-	}
 	rpo_shotbig = FALSE;
 	shot = (rpo_shotuse && rpo_shotok) ? Rp_ShotB64() : "";
-	env = strcat("{\"v\":1,\"subject\":\"", Rp_Json(s), "\",\"category\":\"", Rp_CatId(rpo_cat), "\",\"body\":\"");
-	env = strcat(env, Rp_Json(rpo_body), "\",\"meta\":", Report_Meta(), ",\"shot\":\"");
+	env = strcat(Rp_Envelope(s, Rp_CatId(rpo_cat)), Report_Meta(), ",\"shot\":\"");
 	env = strcat(env, shot, "\"}");
 	// A map change restarts this VM's counter; a late reply must not land on a new report.
 	if (rpo_nextreq < 7300000) rpo_nextreq = 7300000 + floor(random() * 80000);
@@ -423,10 +450,7 @@ float(float reqid, float code, string body) Report_Reply =
 		rpo_state = RP_SENT;
 		Rp_Status("sent -- thank you!", FALSE);
 		Report_Credit(body);
-		Rp_SetSubj("");
-		Rp_SetBody("");
-		rpo_cat = 0;
-		rpo_caret = 0;
+		Rp_ClearDraft();
 		rpo_closeat = (rpo_open == 2) ? cltime + 1.5 : 0;
 		print("^5report^7: received by the service\n");
 		return TRUE;
@@ -562,11 +586,8 @@ void(float scanx, float chary) Rp_Key =
 	rpo_blink = cltime;
 	if (rpo_wrapdirty)
 		Rp_Wrap();
-	if (rpo_state == RP_SENDING)
-	{
-		Rp_Status("wait for this report to finish sending", TRUE);
+	if (rpo_state != RP_IDLE)
 		return;
-	}
 
 	if (scanx == K_TAB)
 	{
@@ -631,7 +652,7 @@ float(float chary) Report_Paste =
 {
 	if (rpo_open != 2)
 		return FALSE;
-	if (rpo_state == RP_SENDING)
+	if (rpo_state != RP_IDLE || rpnet_state)
 		return TRUE;
 	if (chary == 10 && !rpo_focus)
 		chary = 32;                     // a pasted line break in the subject becomes a space
@@ -677,6 +698,8 @@ float(float evtype, float scanx, float chary, float devid) Report_InputEvent =
 		Report_Close();
 		return TRUE;
 	}
+	if (rpnet_state)
+		return TRUE;
 	if (scanx == K_MWHEELUP || scanx == K_MWHEELDOWN)
 	{
 		rpo_scroll = max(0, rpo_scroll + ((scanx == K_MWHEELUP) ? -1 : 1));
@@ -728,7 +751,7 @@ void(vector p, vector s, float sc) Rp_DrawSubject =
 	drawsetcliparea(p_x + 1, p_y, s_x - 2, s_y);
 	if (rpo_subj == "")
 		sui_native_text([p_x + pad, p_y + (s_y - glyph_y) * 0.5, 0],
-		                "What is it about? Type it, or pick one below", fs, SUI_THEME_MUTED, 0.8);
+		                "Subject: type one or choose a preset", fs, SUI_THEME_MUTED, 0.8);
 	else
 		sui_native_text([p_x + pad, p_y + (s_y - glyph_y) * 0.5, 0], rpo_subj, fs, SUI_THEME_TEXT, 1);
 	if (rpo_focus == 0)
@@ -779,11 +802,8 @@ void(vector p, vector s, float sc) Rp_DrawBody =
 	if (rpo_body == "")
 	{
 		y = p_y + pad;
-		sui_native_text([p_x + pad, y, 0], "Be specific. What happened, and what did you expect?", fs, SUI_THEME_MUTED, 0.8);
-		sui_native_text([p_x + pad, y + lh, 0], "Where on the map, and does it happen every time?", fs, SUI_THEME_MUTED, 0.8);
-		sui_native_text([p_x + pad, y + lh * 2, 0], "How can someone else make it happen? Step by step helps most.", fs, SUI_THEME_MUTED, 0.8);
-		sui_native_text([p_x + pad, y + lh * 3.5, 0], "The map, your position, your save, your settings and the", fs, SUI_THEME_MUTED, 0.6);
-		sui_native_text([p_x + pad, y + lh * 4.5, 0], "screenshot on the right go with it: no need to type those.", fs, SUI_THEME_MUTED, 0.6);
+		sui_native_text([p_x + pad, y, 0], "What happened? What did you expect?", fs, SUI_THEME_MUTED, 0.8);
+		sui_native_text([p_x + pad, y + lh, 0], "Where were you, and how can we make it happen again?", fs, SUI_THEME_MUTED, 0.8);
 	}
 	for (i = rpo_scroll; i < rpo_ln_n && i < rpo_scroll + rows; i = i + 1)
 	{
@@ -837,16 +857,22 @@ void(vector p, vector s, float sc) Rp_DrawShot =
 	drawpic([p_x + (s_x - d_x) * 0.5, p_y + (s_y - d_y) * 0.5, 0], rpo_shot, d, '1 1 1', rpo_shotuse ? 1 : 0.25, 0);
 };
 
-// P2108: send neither the screenshot nor the ordinary report context (address,
-// account hash, positions). Use existing report transport and a separate state.
+// The timing option retains P2108's narrower context: no screenshot, address,
+// account hash or position. Only the player's draft is added to it.
 void() Rp_NetDrop =
 {
 	netcapture(2);
 	if (rpnet_payload != "") strunzone(rpnet_payload);
-	if (rpnet_meta != "") strunzone(rpnet_meta);
-	if (rpnet_result != "") strunzone(rpnet_result);
-	rpnet_payload = rpnet_meta = rpnet_result = "";
-	rpnet_state = rpnet_req = 0;
+	if (rpnet_envelope != "") strunzone(rpnet_envelope);
+	rpnet_payload = rpnet_envelope = "";
+	rpnet_state = rpnet_req = rpnet_id = 0;
+};
+
+void() Rp_NetCancel =
+{
+	Rp_NetDrop();
+	Rp_Status("Recording discarded. Your draft is still here.", FALSE);
+	print("Recording discarded. Your draft is still here.\n");
 };
 
 void() Rp_NetUpload =
@@ -859,57 +885,71 @@ void() Rp_NetUpload =
 	{
 		rpnet_req = 0;
 		rpnet_state = RP_NET_RETRY;
-		print("^3Network check:^7 could not start upload. report net retry or report net cancel.\n");
+		print("^3Couldn't start the upload.^7 Open F3 to retry or return to your draft.\n");
 	}
 };
 
 void(float code, string body) Rp_NetReply =
 {
+	local int root;
 	local float id;
 	if (rpnet_state != RP_NET_SEND)
 		return;
 	rpnet_req = 0;
+	id = 0;
 	if ((code == 0 || code == 200) && (strstrofs(body, "\"ok\":true") >= 0 || strstrofs(body, "\"ok\": true") >= 0))
 	{
-		id = strstrofs(body, "\"id\":");
-		if (id >= 0 && stof(substring(body, id + 5, 16)) > 0)
+		root = json_parse(body);
+		if (root)
 		{
-			id = stof(substring(body, id + 5, 16));
-			Rp_NetDrop();
-			rpnet_result = strzone(sprintf("Network check sent (#%.0f)", id));
-			rpnet_state = RP_NET_DONE;
-			rpnet_at = gettime(0);
-			print(rpnet_result, "\n");
-			return;
+			id = json_get_float(json_find_object_child(root, "id"));
+			json_free(root);
 		}
 	}
+	if (id > 0)
+	{
+		Rp_NetDrop();
+		Rp_ClearDraft();
+		rpnet_id = id;
+		rpnet_state = RP_NET_DONE;
+		rpnet_at = gettime(0);
+		print(sprintf("Report sent (#%.0f). No further action needed.\n", id));
+		return;
+	}
 	rpnet_state = RP_NET_RETRY;
-	print("^3Network check:^7 no report receipt; the capture is still here. report net retry or report net cancel.\n");
+	print("^3No report receipt.^7 Open F3 to retry or return to your draft.\n");
 };
 
-void() Rp_NetStart =
+void(string message) Rp_NetNotice =
 {
-	local string reply, m;
+	Rp_Status(message, TRUE);
+	print(message, "\n");
+};
+
+void(float shortcut) Rp_NetStart =
+{
+	local string m, subject, category;
+	if (rpo_state != RP_IDLE || rpnet_state)
+	{
+		print("^3Report:^7 open F3 to check the current report first.\n");
+		return;
+	}
 	if (!checkbuiltin(netcapture))
 	{
-		print("^3Network check:^7 please update your World of Surf client.\n");
+		Rp_NetNotice("Update your game to record network timing.");
 		return;
 	}
-	if (rpnet_state == RP_NET_RECORD || rpnet_state == RP_NET_SEND)
+	subject = strtrim(rpo_subj);
+	category = Rp_CatId(rpo_cat);
+	if (subject == "")
 	{
-		print("^3Network check:^7 already in progress.\n");
-		return;
+		if (!shortcut) { Rp_Subject(); return; }
+		subject = "Network / FPS capture";
+		if (category == "") category = "perf";
 	}
-	if (rpnet_state == RP_NET_RETRY)
+	if (netcapture(1) != "recording")
 	{
-		print("^3Network check:^7 report net retry or report net cancel first.\n");
-		return;
-	}
-	Rp_NetDrop();
-	reply = netcapture(1);
-	if (reply != "recording")
-	{
-		print("^3Network check:^7 join an online lobby first (not a replay).\n");
+		Rp_NetNotice("Recording needs an online lobby, not a local game or replay.");
 		return;
 	}
 	m = strcat("{", Rp_KV("map", serverkey("map")), ",", Rp_KV("server", serverkey("hostname")));
@@ -919,19 +959,22 @@ void() Rp_NetStart =
 	m = strcat(m, ",", Rp_KV("csprogs", serverkey("*csprogs")));
 	m = strcat(m, ",", Rp_KV("settings", sprintf("rate %g sv_maxrate %g cl_netfps %g cl_maxfps %g vsync %g pred_memo %g %s",
 		cvar("rate"), serverkeyfloat("sv_maxrate"), cvar("cl_netfps"), cvar("cl_maxfps"), cvar("vid_vsync"),
-		cvar("cl_predict_memo"), cvar_string("vid_renderer"))), "}");
-	rpnet_meta = strzone(m);
+		cvar("cl_predict_memo"), cvar_string("vid_renderer"))));
+	rpnet_envelope = strzone(strcat(Rp_Envelope(subject, category), m, ",\"network_capture\":\""));
 	rpnet_state = RP_NET_RECORD;
 	rpnet_poll = rpnet_at = gettime(0);
+	Rp_Status("", FALSE);
 	Report_Close();
-	print("^3Network check:^7 keep playing for 30s. Sends timing, map/lobby, settings and your name, but no screenshot. report net cancel to discard.\n");
+	print("^3Recording network timing:^7 play for 30 seconds. Your report will send automatically.\n");
 };
+
+float(float now) Rp_NetSeconds = { return max(0, ceil(30 - (now - rpnet_at))); };
 
 void(vector scr, float show) Rp_NetFrame =
 {
 	local string msg, reply;
 	local vector p, size;
-	local float now;
+	local float now, w, fs;
 	if (!rpnet_state)
 		return;
 	now = gettime(0);
@@ -942,43 +985,151 @@ void(vector scr, float show) Rp_NetFrame =
 		if (reply == "")
 		{
 			Rp_NetDrop();
+			Rp_NetNotice("Recording stopped before sending. F3 opens your draft.");
 			return;
 		}
 		if (reply != "recording")
 		{
-			rpnet_payload = strzone(strcat("{\"v\":1,\"subject\":\"Network / FPS capture\",\"category\":\"perf\",\"body\":\"",
-				Rp_Json(reply), "\",\"meta\":", rpnet_meta, "}"));
+			// Timing goes in meta (8 KiB), never in the 4,000-character description.
+			rpnet_payload = strzone(strcat(rpnet_envelope, Rp_Json(reply), "\"}}"));
+			strunzone(rpnet_envelope);
+			rpnet_envelope = "";
 			Rp_NetUpload();
 		}
 	}
 	if (rpnet_state == RP_NET_SEND && now - rpnet_at > RP_SEND_T)
 		Rp_NetReply(-1, "");
-	if (rpnet_state == RP_NET_DONE && now - rpnet_at > 6)
+	if (!show || rpo_open || (rpnet_state == RP_NET_DONE && now - rpnet_at > 10))
+		return;
+	msg = sprintf("Recording: %.0fs left. Your report sends automatically.", Rp_NetSeconds(now));
+	if (rpnet_state == RP_NET_SEND) msg = "Sending your report...";
+	if (rpnet_state == RP_NET_RETRY) msg = "Report not confirmed. Open F3 to retry.";
+	if (rpnet_state == RP_NET_DONE) msg = sprintf("Report sent (#%.0f). No further action needed.", rpnet_id);
+	Font_Set(ui_font_ui);
+	sui_style_hud(scr);
+	fs = min(scr_x / 42, scr_y / 48);
+	size = sui_native_text_size(fs);
+	w = KC_TextW(msg, fs);
+	p = [floor((scr_x - w) * 0.5), floor(scr_y * 0.073), 0];
+	drawfill(p - '5 4 0', [w + 10, size_y + 8, 0], '0 0 0', 0.85, 0);
+	sui_native_text(p, msg, fs, (rpnet_state == RP_NET_DONE) ? SUI_THEME_GOOD : SUI_THEME_WARN, 1);
+	Font_Reset();
+};
+
+// Size the label in physical pixels too, so short buttons still fit on low virtual resolutions.
+float(string id, vector pos, vector sz, string label, float sc, float selected, float enabled) Rp_Button =
+{
+	local float hot, held, w;
+	local vector fill, edge, glyph;
+	hot = held = FALSE;
+	if (enabled)
 	{
-		Rp_NetDrop();
-		return;
+		sui_action_element(pos, sz, id, sui_noop);
+		hot = sui_is_hovered(id);
+		held = sui_is_held(id);
 	}
-	if (!show)
-		return;
-	msg = sprintf("Network check: %.0fs left, then sends automatically", max(0, ceil(30 - (now - rpnet_at))));
-	if (rpnet_state == RP_NET_SEND) msg = "Network check: sending...";
-	if (rpnet_state == RP_NET_RETRY) msg = "No network report receipt. F3 to retry or discard.";
-	if (rpnet_state == RP_NET_DONE) msg = rpnet_result;
-	size = '8 8 0';
-	p = [max(4, (scr_x - stringwidth(msg, FALSE, size)) * 0.5), 12, 0];
-	drawstring(p, msg, size, '1 0.86 0.55', 1, 0);
+	fill = SUI_THEME_CHIP;
+	edge = SUI_THEME_EDGE;
+	if (selected) { fill = SUI_THEME_SELECTED; edge = SUI_THEME_ACCENT; }
+	if (hot) { fill = SUI_THEME_HOVER; edge = SUI_THEME_ACCENT; }
+	if (held) fill = SUI_THEME_PRESSED;
+	glyph = sui_native_text_size(8 * sc);
+	w = KC_TextW(label, 8 * sc);
+	UK_Box(pos, sz, 3 * sc, fill, edge, enabled ? 1 : 0.6);
+	sui_native_text(pos + [(sz_x - w) * 0.5, (sz_y - glyph_y) * 0.5, 0], label, 8 * sc,
+	                enabled ? SUI_THEME_TEXT : SUI_THEME_MUTED, 1);
+	return enabled && sui_is_released(id);
+};
+
+void(vector scr, float sc) Rp_NetDraw =
+{
+	local vector p, col;
+	local string title, detail, note, primary, secondary;
+	local float accept, back;
+
+	p = [floor((scr_x - 320 * sc) * 0.5), floor((scr_y - 100 * sc) * 0.5), 0];
+	primary = "Close";
+	secondary = "";
+	col = SUI_THEME_TEXT;
+	if (rpnet_state == RP_NET_RECORD)
+	{
+		title = sprintf("Recording network timing: %.0fs left", Rp_NetSeconds(gettime(0)));
+		detail = "Keep playing. When the timer ends, your report sends automatically.";
+		note = "You don't need to press Send. F3 shows the status.";
+		primary = "Keep playing";
+		secondary = "Cancel recording";
+	}
+	else if (rpnet_state == RP_NET_SEND)
+	{
+		title = "Sending your report...";
+		detail = "Recording is complete. Your text and timing are being uploaded.";
+		note = "You can close this window. Check F3 for confirmation.";
+	}
+	else if (rpnet_state == RP_NET_RETRY)
+	{
+		title = "Report not confirmed";
+		detail = "We didn't get a receipt. Your text and recording are still here.";
+		note = "Retry without recording again, or discard the recording and edit.";
+		primary = "Retry sending";
+		secondary = "Back to draft";
+		col = SUI_THEME_BAD;
+	}
+	else
+	{
+		title = sprintf("Report sent (#%.0f)", rpnet_id);
+		detail = "We received your report and the network timing. Thank you!";
+		note = "No further action needed.";
+		primary = "Done";
+		secondary = "New report";
+		col = SUI_THEME_GOOD;
+	}
+
+	sui_begin(scr_x, scr_y);
+	Font_Set(ui_font_ui);
+	sui_fill('0 0 0', [scr_x, scr_y, 0], '0 0 0', 0.35, 0);
+	sui_action_element(p, [320 * sc, 100 * sc, 0], "rpo_panel", sui_noop);
+	sui_style_panel(p, [320 * sc, 100 * sc, 0], 7 * sc, 1);
+	sui_native_text(p + [12 * sc, 12 * sc, 0], title, 11 * sc, col, 1);
+	sui_native_text(p + [12 * sc, 33 * sc, 0], detail, 8 * sc, SUI_THEME_TEXT, 1);
+	sui_native_text(p + [12 * sc, 48 * sc, 0], note, 8 * sc, SUI_THEME_MUTED, 1);
+	accept = Rp_Button("rpo_net_ok", p + [212 * sc, 70 * sc, 0], [96 * sc, 18 * sc, 0], primary, sc, TRUE, TRUE);
+	back = FALSE;
+	if (secondary != "")
+		back = Rp_Button("rpo_net_back", p + [110 * sc, 70 * sc, 0], [96 * sc, 18 * sc, 0], secondary, sc, FALSE, TRUE);
+	sui_end();
+	Font_Reset();
+
+	if (accept)
+	{
+		if (rpnet_state == RP_NET_RETRY) Rp_NetUpload();
+		else Report_Close();
+	}
+	if (back)
+	{
+		if (rpnet_state == RP_NET_DONE)
+		{
+			Rp_NetDrop();
+			Report_Close();
+			rpo_new = TRUE;
+		}
+		else Rp_NetCancel();
+	}
 };
 
 void(vector scr) Report_Draw =
 {
-	local float sc, fit, pad, panw, panh, y, x, colw, rw, bw, i, cw, ch, done, cancel, send;
-	local vector p, glyph, shs;
+	local float sc, fit, pad, panw, panh, y, x, colw, rw, bw, i, cw, ch, discard, send, netstart;
+	local vector p, glyph, shs, footc;
 	local string foot;
-	local vector footc;
-	local float netstart;
 
 	if (clframetime > 0)
 		rpo_fps = rpo_fps ? rpo_fps * 0.97 + (1 / clframetime) * 0.03 : 1 / clframetime;
+	if (rpo_new)
+	{
+		rpo_new = FALSE;
+		Report_Open();
+		return;
+	}
 	if (!rpo_open)
 		return;
 	if (rpo_open == 1)
@@ -1010,7 +1161,12 @@ void(vector scr) Report_Draw =
 	if (sc <= 0) sc = 2;
 	fit = min(scr_x * 0.96 / 440, scr_y * 0.96 / 270);
 	if (sc > fit)
-		sc = max(1, floor(fit * 2) / 2);
+		sc = (fit < 1) ? fit : floor(fit * 2) / 2;
+	if (rpnet_state)
+	{
+		Rp_NetDraw(scr, sc);
+		return;
+	}
 	pad = 8 * sc;
 	rpo_fs = 8 * sc;
 	rpo_lh = 10 * sc;
@@ -1020,7 +1176,7 @@ void(vector scr) Report_Draw =
 	panh = 270 * sc;
 	p = [floor((scr_x - panw) * 0.5), floor((scr_y - panh) * 0.5), 0];
 	glyph = sui_native_text_size(7 * sc);
-	done = cancel = send = netstart = FALSE;
+	discard = send = netstart = FALSE;
 
 	sui_begin(scr_x, scr_y);
 	Font_Set(ui_font_ui);
@@ -1030,14 +1186,14 @@ void(vector scr) Report_Draw =
 
 	y = p_y + 6 * sc;
 	sui_native_text([p_x + pad, y, 0], "Report a problem or an idea", 10 * sc, SUI_THEME_TEXT, 1);
-	sui_native_text([p_x + panw - pad - KC_TextW("Esc closes, keeps your text", 7 * sc), y + 2 * sc, 0],
-	                "Esc closes, keeps your text", 7 * sc, SUI_THEME_MUTED, 1);
+	if (rpo_state == RP_IDLE)
+		discard = Rp_Button("rpo_discard", [p_x + panw - pad - 72 * sc, y, 0], [72 * sc, 13 * sc, 0],
+		                    "Discard draft", sc, FALSE, TRUE);
 	y = y + 18 * sc;
 
-	// Left: subject, presets, text.
 	x = p_x + pad;
-	sui_native_text([x, y, 0], "Subject", 7 * sc, SUI_THEME_DIM, 1);
-	y = y + glyph_y + 2 * sc;
+	sui_native_text([x, y, 0], "1. Describe the problem", 8 * sc, SUI_THEME_TEXT, 1);
+	y = y + 11 * sc;
 	rpo_subjp = [x, y, 0];
 	rpo_subjs = [colw, 14 * sc, 0];
 	Rp_DrawSubject(rpo_subjp, rpo_subjs, sc);
@@ -1046,9 +1202,8 @@ void(vector scr) Report_Draw =
 	ch = 12 * sc;
 	for (i = 1; i <= RP_NCAT; i = i + 1)
 	{
-		if (KC_Button(sprintf("rpo_cat%g", i), [x + ((i - 1) % 3) * (cw + 4 * sc), y + floor((i - 1) / 3) * (ch + 3 * sc), 0],
-		              [cw, ch, 0], Rp_CatLabel(i), (rpo_cat == i) ? SUI_THEME_SELECTED : SUI_THEME_CHIP,
-		              (rpo_cat == i) ? SUI_THEME_TEXT : SUI_THEME_DIM, sc))
+		if (Rp_Button(sprintf("rpo_cat%g", i), [x + ((i - 1) % 3) * (cw + 4 * sc), y + floor((i - 1) / 3) * (ch + 3 * sc), 0],
+		              [cw, ch, 0], Rp_CatLabel(i), sc, rpo_cat == i, rpo_state == RP_IDLE))
 		{
 			// A preset fills an empty subject (or replaces the preset it wrote); typed text stays.
 			if (strtrim(rpo_subj) == "" || (rpo_cat && !strcmp(rpo_subj, Rp_CatLabel(rpo_cat))))
@@ -1063,65 +1218,39 @@ void(vector scr) Report_Draw =
 	sui_native_text([x + colw - KC_TextW(sprintf("%g / %g", strlen(rpo_body), RP_BODY_MAX), 7 * sc), y, 0],
 	                sprintf("%g / %g", strlen(rpo_body), RP_BODY_MAX), 7 * sc, SUI_THEME_MUTED, 1);
 	y = y + glyph_y + 2 * sc;
-	Rp_DrawBody([x, y, 0], [colw, p_y + panh - pad - 22 * sc - y, 0], sc);
+	Rp_DrawBody([x, y, 0], [colw, p_y + 193 * sc - y, 0], sc);
 
 	// Right: the screenshot and what goes with the report.
 	x = p_x + pad * 2 + colw;
 	y = p_y + 24 * sc;
-	sui_native_text([x, y, 0], "Screenshot", 7 * sc, SUI_THEME_DIM, 1);
-	y = y + glyph_y + 2 * sc;
+	sui_native_text([x, y, 0], "Screenshot (Send now only)", 8 * sc, SUI_THEME_TEXT, 1);
+	y = y + 11 * sc;
 	shs = [rw, rw * 9 / 16, 0];
 	Rp_DrawShot([x, y, 0], shs, sc);
 	y = y + shs_y + 3 * sc;
-	if (KC_Button("rpo_shotuse", [x, y, 0], [rw, 12 * sc, 0],
-	              rpo_shotuse ? "include the screenshot: yes" : "include the screenshot: no",
-	              rpo_shotuse ? SUI_THEME_CHIP : SUI_THEME_WELL, rpo_shotuse ? SUI_THEME_TEXT : SUI_THEME_MUTED, sc))
+	if (Rp_Button("rpo_shotuse", [x, y, 0], [rw, 12 * sc, 0], rpo_shotuse ? "Include screenshot: Yes" : "Include screenshot: No",
+	              sc, FALSE, rpo_state == RP_IDLE))
 		rpo_shotuse = !rpo_shotuse;
-	y = y + 12 * sc + 8 * sc;
-	sui_native_text([x, y, 0], "Also sent", 7 * sc, SUI_THEME_DIM, 1);
-	y = y + glyph_y + 2 * sc;
-	sui_native_text([x, y, 0], sprintf("map %s", serverkey("map")), 7 * sc, SUI_THEME_MUTED, 1);
-	y = y + 9 * sc;
-	sui_native_text([x, y, 0], PE_Local() ? "a local game" : Rp_Ascii(substring(serverkey("hostname"), 0, 30)), 7 * sc, SUI_THEME_MUTED, 1);
-	y = y + 9 * sc;
-	sui_native_text([x, y, 0], sprintf("position %.0f %.0f %.0f", pmove_org_x, pmove_org_y, pmove_org_z), 7 * sc, SUI_THEME_MUTED, 1);
-	y = y + 9 * sc;
-	sui_native_text([x, y, 0], sprintf("save %g of %g, the timer, %.0f fps", getstatf(STAT_FS_SAVEINDEX),
-	                                   getstatf(STAT_FS_SAVECOUNT), rpo_fps), 7 * sc, SUI_THEME_MUTED, 1);
-	y = y + 9 * sc;
-	sui_native_text([x, y, 0], "graphics settings, game version", 7 * sc, SUI_THEME_MUTED, 1);
-	y = y + 9 * sc;
-	sui_native_text([x, y, 0], "your name (for questions back)", 7 * sc, SUI_THEME_MUTED, 1);
-	y = y + 12 * sc;
-	if (rpnet_state == RP_NET_SEND)
-		sui_native_text([x, y, 0], "Network check: sending...", 7 * sc, SUI_THEME_MUTED, 1);
-	else if (KC_Button("rpo_net", [x, y, 0], [rw, 12 * sc, 0],
-	              (rpnet_state == RP_NET_RETRY) ? "Retry network report" : (rpnet_state == RP_NET_RECORD) ? "Discard network check" : "Record + send network check",
-	              SUI_THEME_CHIP, SUI_THEME_TEXT, sc))
-	{
-		if (rpnet_state == RP_NET_RETRY) Rp_NetUpload();
-		else if (rpnet_state == RP_NET_RECORD) Rp_NetDrop();
-		else netstart = TRUE;
-	}
-	sui_tooltip_for("rpo_net", "30s while you play. Sends timing, map/lobby, settings and your name, but no screenshot.", sc);
-	if (rpnet_state == RP_NET_RETRY)
-	{
-		if (KC_Button("rpo_netdrop", [x, y + 14 * sc, 0], [rw, 12 * sc, 0], "Discard network report",
-		              SUI_THEME_CHIP, SUI_THEME_DIM, sc))
-			Rp_NetDrop();
-	}
-	else if (rpnet_state == 0 || rpnet_state == RP_NET_DONE)
-		sui_native_text([x, y + 15 * sc, 0], "30s while you play; no screenshot sent", 7 * sc, SUI_THEME_MUTED, 1);
+	y = y + 19 * sc;
+	sui_native_text([x, y, 0], "Send now also includes:", 7 * sc, SUI_THEME_DIM, 1);
+	sui_native_text([x, y + 10 * sc, 0], "Name, map, lobby, position and save", 7 * sc, SUI_THEME_MUTED, 1);
+	sui_native_text([x, y + 20 * sc, 0], "Timer, FPS, settings and game version", 7 * sc, SUI_THEME_MUTED, 1);
 
-	// Bottom: what happened last, then the two buttons.
-	y = p_y + panh - pad - 14 * sc;
-	bw = 64 * sc;
-	cancel = KC_Button("rpo_cancel", [p_x + panw - pad - bw * 2 - 6 * sc, y, 0], [bw, 14 * sc, 0], "cancel",
-	                   SUI_THEME_CHIP, SUI_THEME_DIM, sc);
-	sui_tooltip_for("rpo_cancel", "Close and throw this report away.", sc);
-	send = KC_Button("rpo_send", [p_x + panw - pad - bw, y, 0], [bw, 14 * sc, 0],
-	                 (rpo_state == RP_SENDING) ? "sending..." : "send", SUI_THEME_SELECTED, SUI_THEME_TEXT, sc);
-	sui_tooltip_for("rpo_send", "Ctrl+Enter sends too.", sc);
+	x = p_x + pad;
+	y = p_y + 198 * sc;
+	bw = (panw - 3 * pad) * 0.5;
+	sui_fill([x, y, 0], [panw - 2 * pad, max(1, sc * 0.5), 0], SUI_THEME_EDGE_HI, 1, 0);
+	sui_native_text([x, y + 4 * sc, 0], "2. Choose how to send", 8 * sc, SUI_THEME_TEXT, 1);
+	sui_native_text([x, y + 16 * sc, 0], "Send without recording.", 7 * sc, SUI_THEME_TEXT, 1);
+	sui_native_text([x, y + 26 * sc, 0], "Includes your text and the optional screenshot.", 7 * sc, SUI_THEME_MUTED, 1);
+	sui_native_text([x + bw + pad, y + 16 * sc, 0], "Play for 30 seconds, then it sends automatically.", 7 * sc, SUI_THEME_TEXT, 1);
+	sui_native_text([x + bw + pad, y + 26 * sc, 0], "Includes your text and timing, no screenshot.", 7 * sc, SUI_THEME_MUTED, 1);
+	y = y + 37 * sc;
+	send = Rp_Button("rpo_send", [x, y, 0], [bw, 16 * sc, 0], "Send report now", sc, TRUE, rpo_state == RP_IDLE);
+	netstart = Rp_Button("rpo_net", [x + bw + pad, y, 0], [bw, 16 * sc, 0], "Record 30s and send report",
+	                     sc, FALSE, rpo_state == RP_IDLE);
+	sui_tooltip_for("rpo_net", "Online lobby only. Adds timing, map, lobby, your name, and selected settings.", sc);
+	y = y + 19 * sc;
 	if (rpo_status != "" && (cltime - rpo_statusat < 8 || rpo_state == RP_SENDING || rpo_statusbad))
 	{
 		foot = rpo_status;
@@ -1129,23 +1258,20 @@ void(vector scr) Report_Draw =
 	}
 	else
 	{
-		foot = "Tab moves between the boxes   Enter starts a new line   Ctrl+V pastes";
+		foot = "Esc closes (keeps draft)   |   Tab changes field   |   Ctrl+Enter sends now";
 		footc = SUI_THEME_MUTED;
 	}
-	sui_native_text([p_x + pad, y + (14 * sc - glyph_y) * 0.5, 0], foot, 7 * sc, footc, 1);
+	sui_native_text([x, y, 0], foot, 7 * sc, footc, 1);
 
 	sui_end();
 	Font_Reset();
 
-	if (netstart)
-		Rp_NetStart();
-	if (send)
-		Report_Send();
-	if (cancel)
+	if (netstart) Rp_NetStart(FALSE);
+	if (send) Report_Send();
+	if (discard)
 	{
-		Rp_SetSubj("");
-		Rp_SetBody("");
-		rpo_cat = 0;
+		Rp_ClearDraft();
+		Rp_Status("", FALSE);
 		Report_Close();
 	}
 };
@@ -1164,14 +1290,10 @@ float() Report_Console =
 		if (!checkbuiltin(cmdlevel_local)) return TRUE;
 		if (!cmdlevel_local()) return TRUE;
 		a = argv(2);
-		if (a == "") Rp_NetStart();
+		if (a == "") Rp_NetStart(TRUE);
 		else if (a == "retry" && rpnet_state == RP_NET_RETRY) Rp_NetUpload();
-		else if (a == "cancel" && (rpnet_state == RP_NET_RECORD || rpnet_state == RP_NET_RETRY))
-		{
-			Rp_NetDrop();
-			print("Network check discarded.\n");
-		}
-		else print("report net [retry|cancel] (retry after failed upload; cancel before sending)\n");
+		else if (a == "cancel" && (rpnet_state == RP_NET_RECORD || rpnet_state == RP_NET_RETRY)) Rp_NetCancel();
+		else print("report net [retry|cancel] (retry without recording again; cancel keeps the draft)\n");
 		return TRUE;
 	}
 	if (a == "credited")
@@ -1185,11 +1307,15 @@ float() Report_Console =
 		else Report_Open();
 		return TRUE;
 	}
-	if (a == "subject") { Rp_SetSubj(substring(argv(2), 0, RP_SUBJ_MAX)); return TRUE; }
-	if (a == "body") { Rp_SetBody(argv(2)); return TRUE; }
-	if (a == "cat")
+	if (a == "subject" || a == "body" || a == "cat")
 	{
-		for (i = 1; i <= RP_NCAT; i = i + 1)
+		if (rpo_state == RP_SENDING || (rpnet_state && rpnet_state != RP_NET_DONE))
+			return TRUE;
+		if (rpnet_state == RP_NET_DONE) Rp_NetDrop();
+		if (rpo_state == RP_SENT) rpo_state = RP_IDLE;
+		if (a == "subject") Rp_SetSubj(argv(2));
+		else if (a == "body") Rp_SetBody(argv(2));
+		else for (i = 1; i <= RP_NCAT; i = i + 1)
 			if (argv(2) == Rp_CatId(i)) rpo_cat = i;
 		return TRUE;
 	}
@@ -1200,6 +1326,7 @@ float() Report_Console =
 		              Rp_CatId(rpo_cat), rpo_shot, rpo_shotok, rpo_shotuse));
 		print(sprintf("report: subject [%s] body %g chars, %g lines; status [%s]\n", rpo_subj, strlen(rpo_body),
 		              rpo_ln_n, rpo_status));
+		print(sprintf("report: network state %g receipt %.0f\n", rpnet_state, rpnet_id));
 		return TRUE;
 	}
 	print("report: report [status|subject <t>|body <t>|cat <id>|send]\n");
