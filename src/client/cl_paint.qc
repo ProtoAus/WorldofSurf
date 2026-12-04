@@ -104,10 +104,11 @@ void() Paint_Shader =
 			"polygonoffset\nsort decal\n"
 			"{\nmap $whiteimage\nblendfunc blend\nrgbgen vertex\nalphagen vertex\n}\n"
 			"surfaceparm noshadows\nsurfaceparm nodlight\n}\n");
-	else    // no GLSL from us: a square, but still clipped to the faces
+	else
 		shaderforname(PAINT_SHADER,
-			"{\npolygonoffset\nsort decal\n"
-			"{\nmap $whiteimage\nblendfunc blend\nrgbgen vertex\nalphagen vertex\n}\n}\n");
+			"{\nif $vulkan\nprogram ftesurf_paint\nendif\npolygonoffset\nsort decal\n"
+			"{\nmap $whiteimage\nblendfunc blend\nrgbgen vertex\nalphagen vertex\n}\n"
+			"surfaceparm noshadows\nsurfaceparm nodlight\n}\n");
 	pt_made = TRUE;
 };
 

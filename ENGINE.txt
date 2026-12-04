@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2122: circular Vulkan paint, corrected rampwear and checked streaming allocations (engine + CSQC; no protocol or qcbuild change).
 # P2121: restore both missing bhop_2006isback portal links (server + client QC; no engine pin, protocol or qcbuild change).
 # P2119: restore Funhouse's moving brushes and attached teleport hulls (server + client QC; no engine pin, protocol or qcbuild change).
 # P2118: send bhop_anomalous func_wall brush entities to lobby clients (server QC only; no engine pin, protocol or qcbuild change).
@@ -974,7 +975,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   a960f941e1f322ac68a046461208749728b274e0
+commit   eb26137513d08e900728e6ba91cabe93eb2bbdcc
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -986,8 +987,8 @@ commit   a960f941e1f322ac68a046461208749728b274e0
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2115
-patch    2121
+tag      patch-2122
+patch    2122
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

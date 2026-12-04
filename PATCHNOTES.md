@@ -21,6 +21,10 @@
 
 ## next
 
+### P2122 Fix paint and rampwear on Vulkan
+- Paint sprays in circles instead of squares, and rampwear no longer turns ramps blue.
+- Vulkan handles heavy streaming allocations without passing failed buffers to the graphics driver.
+
 ### P2121 Restore two-way portals on bhop_2006isback
 - The portals between stages 2 and 3 and between stages 3 and 4 now show the destination and work in both directions. The client predicts the crossing without waiting for the lobby server.
 
