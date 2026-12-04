@@ -21,6 +21,9 @@
 
 ## next
 
+### P2140 Smooth small camera snaps from swinging doors
+- Small sideways corrections from a moving door now ease instead of snapping the camera. Movement and collision are unchanged.
+
 ### P2139 Clarify why a finish failed the input check
 - The finish message now says an input change was detected without implying the game switched modes or that another program caused it. Ranking rules are unchanged.
 
