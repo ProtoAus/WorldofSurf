@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2131: find the Steam-registered Source asset packs across libraries; skip stale or truncated copies (engine; no mover, protocol or qcbuild change).
 # P2129: stop F3 report fields doubling pasted characters (client QC only; no engine pin, protocol or qcbuild change).
 # P2128: fall back to built-in fire when the Source flame atlas does not load (client QC only; no engine pin or qcbuild change).
 # P2127: show game names on hover over Maps dependency icons (menu QC only; no engine pin, protocol or qcbuild change).
@@ -983,7 +984,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   b40b0e4bfc9198dfdeb3719c09cbb3073c2c96a0
+commit   0b2788fb147c3001fe32585cff9bc4ac18c9a303
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -995,8 +996,8 @@ commit   b40b0e4bfc9198dfdeb3719c09cbb3073c2c96a0
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2126
-patch    2129
+tag      patch-2131
+patch    2131
 # P2116: smoother Add paint camera handoffs (QC only).
 # P2115: native scoreboard Add paint column; older providers fall back to the QC scoreboard.
 # P2113: solo listen-server Portal Practice no longer needs cheats or disabled networking. Updated clients opt into the native gameplay-only mouse override; the bind table is unchanged.

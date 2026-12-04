@@ -21,6 +21,10 @@
 
 ## next
 
+### P2131 Find Steam textures and models across libraries
+- An old or incomplete game folder no longer hides a working Steam install in another library. CS:S can stay on a different drive from World of Surf.
+- Maps that need CS:GO Legacy can use either the Legacy beta or the separate Legacy app. Modern CS2 alone does not include the Source 1 assets those maps need.
+
 ### P2129 Fix pasting into F3 reports
 - Pasting into Subject or What happened no longer doubles every character.
 
