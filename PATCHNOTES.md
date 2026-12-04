@@ -31,6 +31,8 @@
 ### P2124 Compare runs from the leaderboard
 - Click Compare beside Line to turn on the Comparison HUD against that recording. Pick another row to switch targets, or click the active button again to turn it off. Your Line checkboxes stay as they were.
 
+## 0.1.83 2026-12-04
+
 ## 0.1.82 2026-12-04
 
 ### P2123 Keep speed through ramp seams
