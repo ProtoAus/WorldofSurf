@@ -87,6 +87,8 @@ string sprmat_name[SPRMAT_MAX];         // the STEM, as R_BeginPolygon wants it
 float  sprmat_w[SPRMAT_MAX];            // texture size in pixels, 0 = unresolved
 float  sprmat_h[SPRMAT_MAX];
 float  sprmat_orient[SPRMAT_MAX];       // BUILD 55: SPRO_*, read from the .vmt
+float  sprmat_glow03[SPRMAT_MAX];       // 0 unrelated, 1 missing VMT, 2 use VMT if its image loaded
+float  spr_lightglow_vmt;
 float  sprmat_n;
 float  sprmat_zoned;                    // names hold strzone handles to give back
 
@@ -621,6 +623,31 @@ float  vbsp_glow_n;                       // ...instantiated (BUILD 54)
   the combination the draw below forces with DRAWFLAG_ADD|DRAWFLAG_NODEPTHTEST.
 */
 #define GLOW_MATERIAL   "sprites/light_glow02_add_noz"
+#define GLOW_TEXTURE    "materials/sprites/light_glow02.vtf"
+#define GLOW03_MATERIAL "sprites/light_glow03"
+#define GLOW03_TEXTURE  "materials/sprites/light_glow03.vtf"
+#define GLOW_FALLBACK   "ftesurf_soft_sprite_glow"
+
+float(string stem) Sprite_HasGlowVMT =
+{
+	local float fh;
+	fh = fopen(strcat("materials/", stem, ".vmt"), FILE_READ);
+	if (fh < 0)
+		return FALSE;
+	fclose(fh);
+	return TRUE;
+};
+
+// FTE generates balltexture (white with a radial alpha ramp). No Steam or
+// download asset is needed. Black/transparent borders must add nothing.
+string() Sprite_GlowFallback =
+{
+	if (shaderforname(GLOW_FALLBACK,
+		"{\nprogram defaultadditivesprite\nnomipmaps\nsort additive\ncull disable\n"
+		"{\nclampmap balltexture\nrgbgen vertex\nalphagen vertex\nblendfunc gl_src_alpha gl_one\n}\n}\n"))
+		return GLOW_FALLBACK;
+	return ""; // decoration: if the renderer can't make the fallback, skip it
+};
 
 /*
   The fixed distance CalcBasis places the quad at (glow_overlay.cpp:330).  It is
@@ -765,7 +792,7 @@ float(string raw, float rate) Sprite_Material =
 {
 	local string stem, name;
 	local vector sz;
-	local float  i, o;
+	local float  i, o, glow;
 
 	stem = Sprite_MatStem(raw);
 	if (stem == "")
@@ -789,6 +816,16 @@ float(string raw, float rate) Sprite_Material =
 		return -1;
 
 	sz = drawgetimagesize(name);
+	glow = 0;
+	if (stem == GLOW03_MATERIAL)
+	{
+		glow = Sprite_HasGlowVMT(stem) ? 2 : 1;
+		// The checker can have a size of its own. Keep the original 128x128
+		// billboard scale when its actual image is unavailable.
+		if (glow == 1 || resourcestatus(RESTYPE_TEXTURE, 0, GLOW03_TEXTURE) != RESSTATE_LOADED ||
+		    sz_x <= 0 || sz_y <= 0)
+			sz = '128 128 0';
+	}
 
 	/*
 	  THE MATERIAL IS ALWAYS READ, and vbsp_sprite_orient overrides at DRAW time
@@ -823,6 +860,7 @@ float(string raw, float rate) Sprite_Material =
 	sprmat_w[i] = sz_x;
 	sprmat_h[i] = sz_y;
 	sprmat_orient[i] = o;
+	sprmat_glow03[i] = glow;
 	sprmat_n = sprmat_n + 1;
 	sprmat_zoned = TRUE;
 
@@ -2182,6 +2220,13 @@ void() Sprite_LoadForMap =
 			print(sprintf("lightglows: %g of %g drawn\n", vbsp_glow_n, vbsp_glow_seen));
 	}
 
+	spr_lightglow_vmt = FALSE;
+	if (vbsp_glow_n && Sprite_HasGlowVMT(GLOW_MATERIAL))
+	{
+		drawgetimagesize(GLOW_MATERIAL);  // request its material, not a separate copy of the VTF
+		spr_lightglow_vmt = TRUE;
+	}
+
 	if (glowp_over)
 		dprint(sprintf("sprites: %g glow parameter sets over GLOWP_MAX -- some fades will be wrong\n",
 		               glowp_over));
@@ -3406,6 +3451,8 @@ void() Sprite_Draw =
 	local float  dist, fade, pset, gmn, gmx, gout;
 	local vector toglow, base;
 	local float  skyon, skyhid;     // P1218
+	local string matname, glowmat, fallback;
+	local float  glow03_ready, fallback_checked;
 
 	if (serverkey("map") != vbsp_spr_map)
 	{
@@ -3596,11 +3643,31 @@ void() Sprite_Draw =
 	spr_dim_n = 0;
 	spr_under_n = 0;
 	orientmode = cvar("vbsp_sprite_orient");
+	glow03_ready = -1;
+	fallback = "";
+	fallback_checked = FALSE;
 
 	for (m = 0; m < sprmat_n; m = m + 1)
 	{
 		if (sprmat_w[m] <= 0)
 			continue;
+		matname = sprmat_name[m];
+		if (sprmat_glow03[m])
+		{
+			if (glow03_ready < 0)
+				glow03_ready = resourcestatus(RESTYPE_TEXTURE, 0, GLOW03_TEXTURE) == RESSTATE_LOADED;
+			if (!glow03_ready || sprmat_glow03[m] == 1)
+			{
+				if (!fallback_checked)
+					fallback = Sprite_GlowFallback();
+				fallback_checked = TRUE;
+				matname = fallback;
+				if (matname == "")
+					continue;
+			}
+			if (dbg)
+				print(sprintf("vbsp_sprite_debug: light_glow03 drawing with %s\n", matname));
+		}
 
 		// One live orientation snapshot for every batch; 2/other = material.
 		mo = sprmat_orient[m];
@@ -3786,7 +3853,7 @@ void() Sprite_Draw =
 					              i, vlen(dd), amt, gfx, spr_hw[i], glare));
 			}
 
-			Sprite_Quad(a, b, c, d, sprmat_name[m], flags, gcol, spr_alpha[i] * glare);
+			Sprite_Quad(a, b, c, d, matname, flags, gcol, spr_alpha[i] * glare);
 			drawn = drawn + 1;
 		}
 	}
@@ -3816,7 +3883,13 @@ void() Sprite_Draw =
 	  this line.
 	===========================================================================
 	*/
-	for (i = spr_drawhead[SPRMAT_MAX]; i >= 0; i = spr_drawnext[i])
+	glowmat = GLOW_MATERIAL;
+	if (spr_drawhead[SPRMAT_MAX] >= 0)
+	if (!spr_lightglow_vmt || resourcestatus(RESTYPE_TEXTURE, 0, GLOW_TEXTURE) != RESSTATE_LOADED)
+		glowmat = fallback_checked ? fallback : Sprite_GlowFallback();
+	if (dbg && spr_drawhead[SPRMAT_MAX] >= 0)
+		print(sprintf("vbsp_sprite_debug: env_lightglow drawing with %s\n", glowmat));
+	for (i = spr_drawhead[SPRMAT_MAX]; glowmat != "" && i >= 0; i = spr_drawnext[i])
 	{
 		if (skyon && spr_sky[i] == SKY_BEHIND)
 		{
@@ -3972,7 +4045,7 @@ void() Sprite_Draw =
 		*/
 		gcol = spr_col[i] * glowscale;
 
-		Sprite_Quad(a, b, c, d, GLOW_MATERIAL,
+		Sprite_Quad(a, b, c, d, glowmat,
 		            DRAWFLAG_ADD | DRAWFLAG_NODEPTHTEST,
 		            gcol, spr_alpha[i] * glare * fade);
 		drawn = drawn + 1;

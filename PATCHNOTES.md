@@ -21,6 +21,9 @@
 
 ## next
 
+### P2137 Replace broken light sprites with a soft glow
+- Missing or unreadable glow textures no longer draw large purple checkerboards on maps like surf_tensor2. The game draws a built-in soft glow instead and still uses the original when it loads.
+
 ### P2136 Keep lobbies responsive during bulk save deletion
 - Deleting many saves now spreads cleanup across server frames and takes turns with other players' deletions. Large lists take longer to clear, but cause fewer interruptions for everyone surfing.
 
