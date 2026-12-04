@@ -998,7 +998,8 @@ commit   f62d55f6913b2376c5b55351971f5fdc4e6b802e
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2141
-patch    2141
+patch    2142
+# P2142: ship OpenGL shader route lists for surf_pantheon (census) and surf_boreas (data only; no engine pin, protocol or qcbuild change).
 # P2141: Canals OpenGL shader route warm-up on by default; the normal map list still runs after it (engine only; no protocol, data format or qcbuild change).
 # P2140: ease small camera snaps at rotating Source brushes without changing collision or prediction error reporting (client engine; no protocol or QC Build change).
 # P2135: open and close the two ahop_coast starting doors using native rotating BSP collision (server QC only).

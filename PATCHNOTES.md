@@ -21,6 +21,9 @@
 
 ## next
 
+### P2142 Smoother first runs on Pantheon and Boreas
+- surf_pantheon and surf_boreas now prepare their shaders on the loading screen like Canals, so a first run no longer hitches as new surfaces come into view. Loading time is unchanged on Pantheon and about half a second longer on Boreas.
+
 ### P2141 Smoother first runs on Canals by default
 - Canals now prepares its shaders on the loading screen by default, so a first run, or the first after a game or driver update, no longer stutters. Only that load takes a couple of seconds longer; later visits load as fast as before.
 - Set r_mapready_routeprepare 0 to turn it off. OpenGL only.

@@ -250,8 +250,10 @@ $ShipRootFiles = @(
     'LICENSE'                # GPLv2. Required alongside a redistributed binary.
 )
 $ShipGameFiles = @(
-    # P2125: opt-in OpenGL route warm-up, separate from the normal map list.
+    # P2125/P2142: OpenGL route warm-up lists, separate from the normal map lists (on by default since engine P2141).
     'ftesurf/glsl/maproute/bhop_canals.txt'
+    'ftesurf/glsl/maproute/surf_pantheon.txt'
+    'ftesurf/glsl/maproute/surf_boreas.txt'
     'ftesurf/csprogs.dat'
     'ftesurf/qwprogs.dat'
     'ftesurf/menu.dat'
