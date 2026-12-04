@@ -21,6 +21,9 @@
 
 ## next
 
+### P2139 Clarify why a finish failed the input check
+- The finish message now says an input change was detected without implying the game switched modes or that another program caused it. Ranking rules are unchanged.
+
 ### P2138 Fix the checkpoint routes on bhop_cooksassistant and agtricks
 - Collect all four ingredients to finish bhop_cooksassistant. The castle's soft barriers slow you down on the way in until your ingredients are ready.
 - On agtricks, complete the checkpoints before returning to the start to finish. Jumping straight into the finish no longer counts.

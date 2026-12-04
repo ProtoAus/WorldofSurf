@@ -2404,7 +2404,7 @@ string(float why) FS_ProfileText =
 	if (why == PW_NOGRANT)  return "raw input found no mouse (try in_restart)";
 	if (why == PW_SILENT)   return "the game never reported its input settings";
 	if (why == PW_PLATFORM) return "only the Windows game ranks";   // P1603: while sv_rank_linux is 0
-	if (why == PW_CHANGED)  return "an input setting changed during the run, or a script or another program pressed a button";
+	if (why == PW_CHANGED)  return "change detected during the run";
 	if (why == PW_MOVE)     return "a move input went above the standard 450";
 	if (why == PW_CLICKS)   return "injected clicks must be blocked (set in_rawinput_nolegacy 1)";
 	if (why == PW_TOUCHPAD) return "touchpads do not rank (set in_rawinput_touchpad 0)";
@@ -2496,7 +2496,7 @@ string(float flags) FS_CertWhy =
 	if (flags & TF_SLOWCLOCK) return "slow clock";      // Patch 840
 	if (flags & TF_NOJOURNAL) return "no journal";
 	if (flags & TF_NORULESET) return "no ruleset";
-	if (flags & TF_NOPROFILE) return "input mode";
+	if (flags & TF_NOPROFILE) return "input check";
 	if (flags & TF_NOMAP)     return "other map";
 	if (flags & TF_NOCLOCK)   return "old clock";
 	if (flags & TF_NOCOUNTS)  return "input counts";

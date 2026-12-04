@@ -180,7 +180,7 @@ float() Tour_Occupants;
 .float   lobby_rq_ticks;
 .float   lobby_rq_flags;        // the submitted flags: FS_CertWhy for the unranked line
 .float   lobby_rq_badaddr;      // account address refusal at finish, not at HTTP reply
-.float   lobby_rq_pwhy;         // Patch 840: PW_* behind "input mode" (Lobby_RqDetail)
+.float   lobby_rq_pwhy;         // Patch 840: PW_* behind the input verdict (Lobby_RqDetail)
 .float   lobby_rq_ckshort;      // ...and seconds behind, behind "slow clock"
 // Patch 856: what the run on the clock did, for the Story ladder: stage resets and
 // restarts, the FSI_* bits its moves used, top horizontal speed.  Zeroed at the
@@ -2543,9 +2543,9 @@ void(entity e, float flags) Lobby_SayUnranked =
 	// Patch 840: the setting behind the word, for the one player who can change it.
 	else if (why == "slow clock")
 		why = sprintf("slow clock: the game clock lost %.1f s to real time", e.lobby_rq_ckshort);
-	else if (why == "input mode")
+	else if (why == "input check")
 	if (e.lobby_rq_pwhy != PW_OK)
-		why = strcat("input mode: ", FS_ProfileText(e.lobby_rq_pwhy));
+		why = strcat(why, ": ", FS_ProfileText(e.lobby_rq_pwhy));
 	sprint(e, PRINT_CHAT, sprintf("^5board:^7 ^3unranked (%s)^7 -- not on the "
 	       "online board\n", why));
 };
