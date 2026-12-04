@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   5c883dfeeebb3f4ffbe42e7764c8b2e90014b655
+commit   f62d55f6913b2376c5b55351971f5fdc4e6b802e
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   5c883dfeeebb3f4ffbe42e7764c8b2e90014b655
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2140
-patch    2140
+tag      patch-2141
+patch    2141
+# P2141: Canals OpenGL shader route warm-up on by default; the normal map list still runs after it (engine only; no protocol, data format or qcbuild change).
 # P2140: ease small camera snaps at rotating Source brushes without changing collision or prediction error reporting (client engine; no protocol or QC Build change).
 # P2135: open and close the two ahop_coast starting doors using native rotating BSP collision (server QC only).
 # P2134: focused game and menu chat take the console key as text; console binds still work outside chat.

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2141 Smoother first runs on Canals by default
+- Canals now prepares its shaders on the loading screen by default, so a first run, or the first after a game or driver update, no longer stutters. Only that load takes a couple of seconds longer; later visits load as fast as before.
+- Set r_mapready_routeprepare 0 to turn it off. OpenGL only.
+
 ### P2140 Smooth small camera snaps from swinging doors
 - Small sideways corrections from a moving door now ease instead of snapping the camera. Movement and collision are unchanged.
 
