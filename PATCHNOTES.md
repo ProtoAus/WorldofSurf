@@ -19,7 +19,7 @@
   changed for the player; no file names, hashes or anti-cheat details.
 -->
 
-## next
+## 0.1.84 2026-12-05
 
 ### P2167 NaissanceE: faster still
 - On bhop_naissancee_act1ab the remaining lamp light passes now skip props that already lit themselves, so the slowest views run about another 15% faster, with the same look.
