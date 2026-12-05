@@ -77,6 +77,29 @@ def fixture():
     check('tq_calls==1', 'one in-flight wire prevents overlap')
     statements += ['mt_req=mt_wire=0; MT_ClearQueue(); MT_Action("ready",mt_id,"-","-",(MT_Player(0,1)!=MT_Player(1,1)));']
     check('strstrofs(mt_payload,"&value=1",0)>=0', 'native nonunit string truth encoded canonically')
+    check('MT_LocalFlag("ready",0)==1', 'ready changes locally before ACK')
+    statements += ['MT_Fail("fixture refused"); mt_wire=0;']
+    check('MT_LocalFlag("ready",0)==0', 'refused ready rolls back')
+    draft = dict(party, phase='draft', turn_who=host, turn_kind='ban', ruleset_id='a'*64)
+    check(snapshot(draft), 'valid draft snapshot')
+    statements += ['mt_catwire=811; tq_calls=0;']
+    check('MT_Request("ban",mt_id,"-","surf_fixture_0",0,-1,FALSE)', 'ban can send during catalogue request')
+    check('tq_calls==1 && MT_DraftStatus("pool","surf_fixture_0")=="banned" && MT_Map(0,1)=="pool"', 'pending ban paints without mutating snapshot')
+    check('!MT_Request("ban",mt_id,"-","surf_fixture_1",0,-1,FALSE)', 'cannot double-ban the turn')
+    statements += ['mt_phase_wire=2; MT_Reply(mt_req,0,"{\\"ok\\":0,\\"error\\":\\"stale revision; resync\\"}"); mt_catwire=0;']
+    check('MT_DraftStatus("pool","surf_fixture_0")=="pool" && !mt_qn', 'rejected ban rolls back without replay')
+    check(snapshot(party), 'back to lobby for chat')
+    statements += ['mt_chatdraft="first"; MT_ChatSend(); mt_chatdraft="second"; MT_ChatSend(); MT_WrapChat(400);']
+    check('mt_op=="say" && mt_qn==1 && TQ_Chat(TRUE)=="firstsecond" && TQ_Chat(FALSE)==""',
+          'in-flight and queued chat paint once in input order')
+    echoed = dict(party, chat=[dict(seq=1, who=host, name='Host', text='first', at=1)])
+    statements += ['mt_phase_wire=2; MT_Reply(mt_req,0,'+literal(dict(ok=1, me=host, party=echoed))+' ); MT_WrapChat(400);']
+    check('mt_nchat==1 && TQ_Chat(FALSE)=="first" && TQ_Chat(TRUE)=="second"', 'echo replaces exactly one prediction')
+    statements += ['MT_ClearQueue(); mt_viewwire=mt_viewreq=812; MT_View(); MT_Send("say",mt_id,"-","-",0,-1,FALSE,"unsent");',
+                   'MT_Reply(812,0,'+literal(dict(ok=1, me=host, party=dict(echoed, revision=9)))+');']
+    check('mt_revision==7 && mt_req!=0', 'late parallel view cannot overwrite write lane')
+    statements += ['MT_Fail("fixture refused"); mt_wire=0;']
+    check('mt_chatdraft=="unsent" && !mt_req', 'unconfirmed chat goes back to empty composer')
     statements += ['mt_req=mt_wire=0; MT_Action("create","-","-","-",0,0);']
     check('strstrofs(mt_payload,"&buzzer_beaters=1&draft_mode=sequential",0)>=0', 'buzzer beaters default on')
     statements += ['mt_req=mt_wire=0; mt_buzzer=0; mt_blind=1; cvar_set("ui_menu_version","0.1.72");',
@@ -165,6 +188,14 @@ float(string body) TQ_Snapshot = {
 void(string body) TQ_Launch = {
     local int root;
     root=json_parse(strcat("{\"launch\":",body,"}")); MT_Launch(root); json_free(root);
+};
+string(float pending) TQ_Chat = {
+    local float i;
+    local string text;
+    text="";
+    for (i=0; i<mt_chatnl; i+=1)
+        if (stof(bufstr_get(mt_chatlines,i*5+4))==pending) text=strcat(text,bufstr_get(mt_chatlines,i*5+3));
+    return text;
 };
 void() TQ_MenuFixture = {
 '''+'\n'.join(statements)+r'''

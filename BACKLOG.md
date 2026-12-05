@@ -630,7 +630,7 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   synchronous COM calls once per open; failures back off to 60 s). Check a Windows build's first menu frame time.
 - The migration (ui_vis_source_rev) also moves players who had picked "game mix" on purpose (cfg cannot tell); a
   desktop capture may light a "microphone in use" indicator on some desktops while the visuals run.
-- Home tournament tiles (P1684) stop refreshing while you are in a room (MT_Directory is skipped when mt_id is set).
+- tools/test_tournament_menu.py: three button-colour checks are stale since P1900's button style and fail on main too (falsifier: run it on origin/main; expect 0 failures once updated).
 - P1678's correction is measured for ui_font_ui at rungs 16/20/24 only; another face or rung may need its own.
 ## P1675 start lag -- what it leaves (21 Nov, worldofsurf-6f)
 - qcframes flags csprogs: Line_Alloc's frame holds the globals ln_nath / ln_nat (cl_lines.qc, Patch 645), so they are

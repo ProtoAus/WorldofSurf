@@ -998,7 +998,9 @@ commit   83b67d3633afe3a56d3562dc563b97363765c96b
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2153
-patch    2157
+patch    2159
+# P2159: tournament room prediction with rollback, read-only 1 s member view (HMAC view ticket), GO lead and a server-timed tourney_clock line (client/menu/server QC + surfd; needs a surfd generation; no engine pin, protocol or qcbuild change).
+# P2158: tournament warmup and /ready, blind ban/pick, rejoin keeps seat and bests, buzzer beaters default on, guide line, clock in the run timer (client/menu/server QC + surfd; needs a surfd generation; no engine pin, protocol or qcbuild change).
 # P2157: website replays: watch-page CSP allows the map CDN, playback before the BSP arrives, local WOS/Steam folders for textures (website only; no engine pin, protocol or qcbuild change; needs a backend generation and the nginx snippet to go live).
 # P2153: GoldSrc .mdl env_sprite and func_train spawn as Studio models; persistent Studio buffers and a Vulkan upload barrier on BSP30 worlds (client engine + server/client QC; no protocol or qcbuild change).
 # P2150: static props placed at a scale collide at that scale (client and server engine + HL2 plugin; mover 19, a map without any records 18; reccheck recognizes 19; no QC or qcbuild change).

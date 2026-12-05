@@ -31,6 +31,7 @@ STATS_TTL = 30
 OPS = frozenset(('configure', 'create', 'state', 'join', 'leave', 'cancel', 'seat', 'accept', 'lock', 'ban', 'pick', 'ready', 'start', 'say', 'kick'))
 CHAT_KEEP = 40
 CHAT_TEXT = 200
+VIEW_TTL = 30  # signed state/actions renew this read-only member ticket
 HEX32 = re.compile(r'[0-9a-f]{32}\Z')
 _BAD_ROOMS = set()  # room ids already logged as unreadable: one log per room per process, not per poll
 DDL = (
@@ -225,6 +226,13 @@ def register(app, d):
         msg = json.dumps(['tournament-menu-v1', nonce, digest, expires, peer], separators=(',', ':'))
         return hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
 
+    def view_mac(sid, ident, until):
+        secret = d.secret()
+        if not secret:
+            return ''
+        msg = json.dumps(['tournament-view-v1', sid, ident, until], separators=(',', ':'))
+        return hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
     def expire(db, now):
         # No launched party is ever retired by a waiting-room clock.
         # Binds use the row key, never the JSON id.
@@ -309,7 +317,49 @@ def register(app, d):
                 # node changes level can hang on "Changing map".
                 ready = int(bool(match.get('_arrived')) or match['phase'] != 'loading')
                 launch = dict(id=m['id'], epoch=m['epoch'], addr=m['addr'], map=match['current_map'], ready=ready)
-        return dict(ok=1, status=status, me=accounts.who_of(sid), party=snapshot(db, m, now, accounts.who_of(sid)) if m else None, launch=launch)
+        out = dict(ok=1, status=status, me=accounts.who_of(sid), party=snapshot(db, m, now, accounts.who_of(sid)) if m else None, launch=launch)
+        if m and db.execute('SELECT 1 FROM tournament_party_members WHERE account=? AND party=?', (sid, m['id'])).fetchone():
+            until = now + VIEW_TTL
+            mac = view_mac(sid, m['id'], until)
+            if mac:
+                # Private response, sent back in a POST body, not a query string.
+                out['view'] = '.'.join((sid, m['id'], str(until), mac))
+        return out
+
+    def read_view(f, now, peer):
+        # No presence, journal, draft, or reservation writes. Signed state polls
+        # still advance expired turns and maintain the presence lease.
+        rules.require(d.rate_ok(peer, now, 960, 'party-view-peer'), 'try again shortly')
+        raw = f['view']
+        rules.require(re.fullmatch(r'[0-9]{17}\.[0-9a-f]{32}\.[0-9]{10}\.[0-9a-f]{64}', raw), 'bad view')
+        rules.require(all(re.fullmatch(r'0|[1-9][0-9]{0,9}', f[k]) for k in ('revision', 'chat')), 'bad view cursor')
+        sid, ident, stamp, mac = raw.split('.')
+        until = int(stamp)
+        expected = view_mac(sid, ident, until)
+        rules.require(expected and now <= until <= now+VIEW_TTL and hmac.compare_digest(mac, expected), 'view expired')
+        rules.require(d.rate_ok(sid, now, 90, 'party-view-account'), 'try again shortly')
+        db = d.get_db()
+        with db:
+            db.execute('BEGIN')
+            row = db.execute('SELECT p.* FROM tournament_parties p JOIN tournament_party_members m ON m.party=p.id '
+                             'JOIN accounts a ON a.steamid=m.account AND a.banned_at=0 '
+                             'WHERE p.id=? AND m.account=? AND EXISTS(SELECT 1 FROM keylinks k WHERE k.steamid=a.steamid)',
+                             (ident, sid)).fetchone()
+            rules.require(row is not None, 'not a current member')
+            try:
+                m = room_state(row)
+            except ValueError:
+                raise rules.Refusal('That room is broken; it will be cleared shortly.')
+            rules.require(m['phase'] not in rules.TERMINAL and (m.get('menu_started') or row['touched'] >= now-IDLE_TTL),
+                          'party closed')
+            # A fast view never carries the launch address/capability. Ask the
+            # signed lane now for launch detection and the ready handoff.
+            if m['revision'] == int(f['revision']) and m.get('chat_seq', 0) == int(f['chat']):
+                return response(dict(ok=1, unchanged=1, me=accounts.who_of(sid)))
+            # The viewer's own blind choice stays in its fast view (snapshot's who).
+            return response(dict(ok=1, me=accounts.who_of(sid), party=snapshot(db, m, now, accounts.who_of(sid))))
+
+    stats_cache = dict(at=None, rows=[], matches=0)
 
     def stats_view(db, limit):
         view = standings(db, d.clock())
@@ -368,8 +418,10 @@ def register(app, d):
         sid, m = '', None
         try:
             rules.require((request.content_length or 0) <= 8192, 'request too large')
-            rules.require(d.rate_ok(peer, now, 240, 'party-action'), 'try again shortly')
             f = request.form
+            if set(f) == {'view', 'revision', 'chat'} and all(len(f.getlist(k)) == 1 for k in f):
+                return read_view(f, now, peer)
+            rules.require(d.rate_ok(peer, now, 240, 'party-action'), 'try again shortly')
             rules.require(set(f) == {'payload', 'nonce', 'expires', 'ticket', 'pub', 'sig'} and all(len(f.getlist(k)) == 1 for k in f), 'bad proof fields')
             data = parse_payload(f['payload'])
             digest = hashlib.sha256(f['payload'].encode('ascii')).hexdigest()
@@ -430,10 +482,10 @@ def register(app, d):
                     rules.require(m is None or active is not None and active['party'] == m['id'], 'not a current member')
                 else:
                     rules.require(m is not None, 'party not found')
-                    # No revision check where churn could starve members: chat, join (as a spectator),
-                    # leave, and ban/pick (the turn and card status already guard those).
-                    rules.require(op in ('say', 'join', 'leave', 'ban', 'pick') or int(data['revision']) == m['revision'],
-                                  'stale revision; resync')
+                    # Legacy draft clicks used actor/verb/card alone. A predicted
+                    # click opts into CAS so it cannot land on a subsequent turn.
+                    loose = op in ('say', 'join', 'leave') or op in ('ban', 'pick') and data['value'] == '0'
+                    rules.require(loose or int(data['revision']) == m['revision'], 'stale revision; resync')
                     if op == 'join':
                         if active and active['party'] == m['id'] and m.get('menu_started'):
                             # The same signed room click reconnects existing members. Only refresh

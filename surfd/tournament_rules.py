@@ -384,7 +384,10 @@ def transition(original, op, actor, display, data, pool=()):
             m['phase'] = 'countdown'
     elif op == 'go':
         require(phase == 'countdown', 'not counting down')
-        integer(data, 'elapsed_ms', 5000, 3600000)
+        # A trusted game node can journal GO ahead of release. It enforces
+        # the remainder of the five-second hold locally before scoring.
+        lead = integer(data, 'lead_ms', 0, 4000) if 'lead_ms' in data else 0
+        integer(data, 'elapsed_ms', 5000 - lead, 3600000)
         tickrate = rate(data)
         require(abs(tickrate - 1000000 / m['settings']['tick_us']) <= 1e-4, 'wrong effective tickrate')
         m.update(phase='live', _started=1, _launched=1, _rate=tickrate)

@@ -247,6 +247,65 @@ class PartyAPI(unittest.TestCase):
         stranger = self.send(self.form('say', 2, m, text='hi'))
         self.assertEqual(stranger['ok'], 0)
 
+    def test_member_view_publishes_chat_without_mutating_presence_or_revision(self):
+        out = self.act('create')
+        m = out['party']
+        view = dict(view=out['view'], revision=m['revision'], chat=0)
+        self.assertEqual(self.send(view)['unchanged'], 1)
+        guest = self.act('join', 1, m)
+        update = self.send(view)
+        self.assertEqual(update['party']['revision'], guest['party']['revision'])
+        self.assertNotIn('launch', update)
+        view['revision'] = update['party']['revision']
+        say = self.act('say', 1, guest['party'], text='remote echo')
+        self.assertEqual(say['party']['revision'], view['revision'])
+        before = [list(self.db.execute('SELECT * FROM '+t)) for t in
+                  ('tournament_party_members', 'tournament_parties', 'tournament_party_requests', 'tournament_party_proofs')]
+        update = self.send(view)
+        self.assertEqual(update['party']['chat'][-1]['text'], 'remote echo')
+        view['chat'] = update['party']['chat'][-1]['seq']
+        self.assertEqual(self.send(view)['unchanged'], 1)
+        self.assertEqual(before, [list(self.db.execute('SELECT * FROM '+t)) for t in
+                                  ('tournament_party_members', 'tournament_parties', 'tournament_party_requests', 'tournament_party_proofs')])
+
+    def test_member_view_delivers_draft_and_prevents_a_stale_predicted_click(self):
+        m = self.act('create')['party']
+        guest = self.act('join', 1, m)
+        m = self.act('seat', 0, guest['party'], target=self.whos[1], value=1)['party']
+        m = self.act('accept', 0, m)['party']
+        m = self.act('accept', 1, m)['party']
+        m = self.act('lock', 0, m)['party']
+        view = dict(view=guest['view'], revision=m['revision'], chat=0)
+        for expected in ('ban', 'pick'):
+            while m['turn_kind'] != expected:
+                i = self.whos.index(m['turn_who'])
+                card = next(c for c in m['maps'] if c['status'] == 'pool')
+                m = self.act(m['turn_kind'], i, m, map=card['name'])['party']
+            i = self.whos.index(m['turn_who'])
+            card = next(c for c in m['maps'] if c['status'] == 'pool')
+            view['revision'] = m['revision']
+            late = self.send(self.form(expected, i, dict(m, revision=m['revision']-1), map=card['name'], value=1))
+            self.assertIn('stale revision', late['error'])
+            self.assertEqual(self.send(view)['unchanged'], 1)
+            m = self.act(expected, i, m, map=card['name'], value=1)['party']
+            update = self.send(view)['party']
+            self.assertEqual(update['revision'], m['revision'])
+            self.assertEqual(next(c['status'] for c in update['maps'] if c['name'] == card['name']),
+                             'banned' if expected == 'ban' else 'picked')
+
+    def test_member_view_refuses_kicked_expired_and_tampered_tickets(self):
+        m = self.act('create')['party']
+        guest = self.act('join', 1, m)
+        view = dict(view=guest['view'], revision=0, chat=0)
+        m = guest['party']
+        self.assertEqual(self.send(view)['ok'], 1)
+        wrong = view['view'][:-1]+('b' if view['view'][-1] == 'a' else 'a')
+        self.assertEqual(self.send(dict(view, view=wrong))['ok'], 0)
+        kicked = self.act('kick', 0, m, target=self.whos[1])
+        self.assertEqual(self.send(view)['ok'], 0)
+        self.now += P.VIEW_TTL + 1
+        self.assertFalse(self.send(dict(view, view=kicked['view']))['ok'])
+
     def test_replay_idempotency_cas_and_current_membership(self):
         f = self.form('create')
         m = self.send(f)['party']

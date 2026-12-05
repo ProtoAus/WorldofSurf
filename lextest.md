@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2158/P2159 tournaments: warmup, blind draft, rejoin, room prediction, server clock
+
+- Play a real tournament with two players at different pings, at least one through Lobbies. Check: room clicks show at once and refusals roll back with a reason; blind bans/picks stay private until the reveal; the practice round, guide line (on a map with a matching replay), /ready and /unready, and the 30 s last chance after the first finish; the countdown and GO arrive together for both players.
+- Disconnect a competitor mid-match and rejoin from Lobbies: the seat and posted times should remain. Finish in overtime and confirm you spectate a player still running.
+- Look at the compact standings: they now have a dark backdrop (this replaces P1846's "no black rectangle" goal; say if you prefer it without). The tournament clock sits above the run timer and pulses red under 30 s. "Make default" for buzzer beaters is gone; new rooms always start with them on.
+- Automated: native server fixture 64/64, menu fixture 59/62 (the 3 stale button checks fail on main too), three two-client playtests 14/14 each. Not exercised: a buzzer round's cutoff on the synchronized clock, mixed client versions, the old-service fallback.
+
 ## Checkpoint routes: `bhop_cooksassistant` and `agtricks`
 
 - **Cook's Assistant:** Approach both castle entrances without the ingredients: each soft barrier should slow motion toward the castle (not retreating), and its teleporter should send you back. Try visiting Flour before Wheat and visiting the same pickup twice; neither should count as a missing ingredient. Collect Eggs, Milk, Wheat and Flour (Wheat unlocks Flour), then return through either entrance to finish. On two clients, one player's pickups and restarts should not open or close the other's gate. After `!r`, the gate should be closed again for the restarting runner.

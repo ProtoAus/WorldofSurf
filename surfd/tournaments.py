@@ -113,7 +113,7 @@ def register(app, d):
         return d.setting('SURFD_TOURNAMENTS', '0') == '1'
 
     def reply(ok, status, match=None, error=None):
-        out = dict(v=1, ok=int(ok), status=status, match=rules.public(match) if match else None)
+        out = dict(v=1, go_lead=1, ok=int(ok), status=status, match=rules.public(match) if match else None)
         if error:
             out['error'] = error
         return out

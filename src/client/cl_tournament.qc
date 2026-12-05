@@ -23,6 +23,9 @@ vector tour_evtcolour;
 // held when it opened (+forward, +duck) still gets its release (as cl_report.qc's Rp_Took).
 #define TOUR_KN 8
 float tour_kd[TOUR_KN];
+string tour_timeid, tour_timephase;
+float tour_timeround, tour_start, tour_deadline, tour_sample, tour_sampleat, tour_countseen, tour_goshown, tour_overshown;
+float tour_timehold; // the live deadline may still become buzzer overtime: wait for the server's line
 
 float(string s, float limit) Tour_Token =
 {
@@ -88,6 +91,8 @@ void() Tour_Clear =
 	sui_reset_actions();
 	tour_stage = tour_revision = tour_np = tour_nm = tour_entered = 0;
 	tour_id = tour_phase = tour_me = tour_note = "";
+	tour_timeid = tour_timephase = tour_evt = "";
+	tour_timeround = tour_sample = tour_countseen = tour_goshown = tour_overshown = tour_timehold = 0;
 	tour_next_action = tour_request_at = tour_spec_page = tour_cards_page = 0;
 	if (tour_meta >= 0) fclose(tour_meta);
 	tour_meta = -1;
@@ -148,6 +153,37 @@ void(string action) Tour_Ask =
 	tour_note = "Sent. Waiting for the server...";
 };
 
+float() Tour_ServerClock =
+{
+	// Render `time` is the engine's interpolated map-relative server clock.
+	// Keep a relative fallback for protocols without compatible timestamps.
+	if (time >= 0 && fabs(time - tour_sample) < 30) return time;
+	return tour_sample + max(0, cltime - tour_sampleat);
+};
+string() Tour_PlayPhase =
+{
+	local float now;
+	if (tour_timeid == "") return tour_phase;
+	now = Tour_ServerClock();
+	if (tour_timephase == "armed" && now < tour_start) return "countdown";
+	if (tour_timephase == "armed" || tour_timephase == "live")
+		return (now < tour_deadline || (tour_timephase == "live" && tour_timehold)) ? "live" : "finalizing";
+	return tour_timephase;
+};
+float() Tour_Left =
+{
+	local float deadline;
+	if (tour_timeid != "" && tour_deadline > 0)
+	{
+		deadline = tour_deadline;
+		if (tour_timephase == "armed" && Tour_ServerClock() < tour_start) deadline = tour_start;
+		if (tour_timephase == "finalizing") return 0;
+		return max(0, deadline - Tour_ServerClock());
+	}
+	if (tour_timeid != "" && (tour_timeid != tour_id || tour_timephase != tour_phase)) return 0;
+	return max(0, tour_remaining - (cltime - tour_clock_at));
+};
+
 // P1649: the big centre line for a phase change, read from the staged snapshot before it is swapped
 // in (tour_phase is still the old phase). Nothing on the first snapshot of a match: a late joiner
 // is not shown a stale GO.
@@ -157,6 +193,7 @@ void(strbuf staged) Tour_Event =
 	local float i, minplace, place;
 	tokenize(tour_header);
 	nphase = argv(3);
+	if (tour_timeid == argv(1) && (nphase == "countdown" || nphase == "live")) return;
 	if (nphase == tour_phase || (strcmp(argv(1), tour_id) && !(tour_id == "" && nphase == "loading"))) return;
 	mname = uri_unescape(argv(12)); tour_evtsub = Tour_Text(argv(14), 180);
 	tour_evt = sprintf("ROUND %s OF %s", argv(6), argv(7));
@@ -220,6 +257,24 @@ float(float argc, string line) Tour_Command =
 	{
 		if (argc == 4 && stof(argv(1)) == tour_revision && !strcmp(argv(3), tour_phase))
 		{ tour_remaining = bound(0, stof(argv(2)), 900); tour_clock_at = tour_received = cltime; }
+		if ((argc != 7 && argc != 8) || !Tour_Token(argv(1), 64)) return TRUE;
+		tmp = stof(argv(2)); rev = stof(argv(6)); phase = argv(3);
+		if (tmp < 0 || tmp > 8 || tmp != floor(tmp) || rev <= 0 || rev > 16777215 || stof(argv(4)) < 0 || stof(argv(5)) < 0) return TRUE;
+		if (phase != "lobby" && phase != "draft" && phase != "loading" && phase != "countdown" && phase != "armed" &&
+		    phase != "live" && phase != "finalizing" && phase != "results" && phase != "finished" && phase != "cancelled" && phase != "aborted") return TRUE;
+		if (tour_timeid == argv(1) && (tmp < tour_timeround || rev < tour_sample)) return TRUE;
+		if (tour_timeid != argv(1) || tmp != tour_timeround)
+		{
+			tour_countseen = tour_goshown = tour_overshown = 0; tour_evt = "";
+		}
+		if (!tour_countseen && (phase == "countdown" || phase == "armed"))
+		{
+			tour_countseen = TRUE;
+			if (tour_open) Tour_Close();
+		}
+		tour_timeid = argv(1); tour_timephase = phase; tour_timeround = tmp;
+		tour_start = stof(argv(4)); tour_deadline = stof(argv(5)); tour_sample = rev; tour_sampleat = cltime;
+		tour_timehold = (argc == 8 && stof(argv(7)) == 1);
 		return TRUE;
 	}
 	if (op == "tourney_begin")
@@ -266,7 +321,7 @@ float(float argc, string line) Tour_Command =
 		keepclock = (!strcmp(tour_id, argv(1)) && !strcmp(tour_phase, argv(3)) && tour_round == stof(argv(6)));
 		if (strcmp(tour_id, argv(1))) tour_entered = 0;
 		// The countdown hands the controls back: an open panel sends empty moves (F6 reopens it).
-		if (tour_open && argv(3) == "countdown" && tour_phase != "countdown") Tour_Close();
+		if (tour_timeid != argv(1) && tour_open && argv(3) == "countdown" && tour_phase != "countdown") Tour_Close();
 		tour_id = argv(1); tour_revision = tour_stage_revision;
 		tour_phase = argv(3); tour_host = argv(4); tour_me = argv(5);
 		tour_round = stof(argv(6)); tour_rounds = stof(argv(7)); tour_seconds = stof(argv(8));
@@ -294,6 +349,23 @@ void() Tour_Frame =
 {
 	local float n, i, page, cell;
 	local string ln, who;
+	if (tour_countseen && !tour_goshown && Tour_PlayPhase() == "live")
+	{
+		tour_goshown = TRUE;
+		if (tour_open) Tour_Close(); // also free input if F6 was reopened during the countdown
+		if (Tour_ServerClock() < tour_start + 1.5)
+		{
+			tour_evt = "GO!"; tour_evtsub = ""; tour_evtat = cltime;
+			tour_evtfor = bound(0, tour_start + 1.5 - Tour_ServerClock(), 1.5);
+			tour_evtcolour = '0.45 1 0.55';
+		}
+	}
+	if (!tour_overshown && Tour_PlayPhase() == "finalizing")
+	{
+		tour_overshown = TRUE;
+		tour_evt = "ROUND OVER"; tour_evtsub = "Confirming results";
+		tour_evtat = cltime; tour_evtfor = 2; tour_evtcolour = '0.45 0.85 1';
+	}
 	if (tour_request_at && cltime > tour_request_at)
 	{ tour_request_at = 0; tour_note = "The server did not answer. Click Refresh."; }
 	if (tour_stage && cltime - tour_stage_at > 15) { tour_stage = FALSE; tour_note = "Could not load the tournament state. Click Refresh."; }
@@ -563,8 +635,8 @@ void(vector scr) Tour_Draw =
 		}
 
 	// --- hero: phase, round, map, clock
-	phase = tour_phase;
-	remaining = max(0, tour_remaining - (cltime - tour_clock_at)); // P1649: every phase's server clock counts down
+	phase = Tour_PlayPhase();
+	remaining = Tour_Left();
 	colour = SUI_THEME_DIM; line = strtoupper(phase);
 	if (phase == "live")
 	{
@@ -593,9 +665,13 @@ void(vector scr) Tour_Draw =
 	if (phase == "live" || phase == "countdown")
 		Tour_Place(at + [size_x - 40 - 216, 8], '200 80 0', Tour_Clock(remaining), 64, (remaining <= 30) ? SUI_THEME_BAD : SUI_THEME_TEXT, 2, 1);
 	else if (phase == "loading")
+	{
 		if (serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0")
 			Tour_Place(at + [size_x - 40 - 216, 8], '200 80 0', "Warmup: /ready or /unready", 16, SUI_THEME_DIM, 2);
 		else Tour_Place(at + [size_x - 40 - 216, 8], '200 80 0', myplayer ? (ready ? "You are ready" : ((serverkey("tournament_auto") == "0") ? "Click Ready on map" : "Waiting for warmup")) : "Players are loading", 16, SUI_THEME_DIM, 2);
+	}
+	else if (phase == "finalizing")
+		Tour_Place(at + [size_x - 40 - 216, 8], '200 80 0', "Round over. Confirming results", 16, SUI_THEME_DIM, 2);
 	else if (phase == "results" || phase == "finished" || phase == "aborted" || phase == "cancelled")
 		Tour_Place(at + [size_x - 40 - 216, 8], '200 80 0', sprintf((phase == "results") ? "Next round in %s" : "Back to normal play in %s", Tour_Clock(remaining)), 16, SUI_THEME_DIM, 2);
 
@@ -791,7 +867,7 @@ string(float remaining) Tour_NextStep =
 			if (stof(argv(6)) > 0 && stof(argv(7)) > 0) mytime = Time_TickString(stof(argv(6)), 1 / stof(argv(7)));
 		}
 	}
-	if (tour_phase == "loading")
+	if (Tour_PlayPhase() == "loading")
 	{
 		if (serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0")
 		{
@@ -809,16 +885,21 @@ string(float remaining) Tour_NextStep =
 		}
 		return mine ? "Loading in. Warmup starts after arrival." : "Players are loading in";
 	}
-	if (tour_phase == "countdown") return mine ? "Get ready: you're held at the start until GO" : "The round is about to start";
-	if (tour_phase == "live")
+	if (Tour_PlayPhase() == "countdown")
+	{
+		if (remaining <= 0) return "Confirming the round start";
+		return mine ? "Get ready: you're held at the start until GO" : "The round is about to start";
+	}
+	if (Tour_PlayPhase() == "finalizing") return "Round over. Confirming results";
+	if (Tour_PlayPhase() == "live")
 	{
 		if (serverkey("tournament_overtime") == "1") return mine ? "Finish your run or vote to skip (F6)" : "Waiting for runs in progress";
 		if (!mine) return "Watching: best times so far below";
 		if (mytime != "") return sprintf("Your best: %s (%g of %g). Restart to improve.", mytime, myrank, n);
 		return "No time yet: finish a clean run before the clock runs out";
 	}
-	if (tour_phase == "results") return sprintf("Round over. Next round in %s", Tour_Clock(remaining));
-	if (tour_phase == "finished" || tour_phase == "aborted" || tour_phase == "cancelled")
+	if (Tour_PlayPhase() == "results") return sprintf("Round over. Next round in %s", Tour_Clock(remaining));
+	if (Tour_PlayPhase() == "finished" || Tour_PlayPhase() == "aborted" || Tour_PlayPhase() == "cancelled")
 		return sprintf("%sBack to normal play in %s", (tour_note != "") ? strcat(tour_note, "  ") : "", Tour_Clock(remaining));
 	return "Press F6 for the tournament panel";
 };
@@ -827,8 +908,8 @@ string(float remaining) Tour_NextStep =
 // author at spawn) drew over "ROUND 1" and the countdown (Lex 21 Nov). cl_main skips MapMsg_Draw meanwhile.
 float(vector scr) Tour_CentreBusy =
 {
-	if (tour_id == "" || tour_open || rec_sb_open || UI_CursorHeld() || scr_x < 640) return FALSE; // Tour_Hud's own exits
-	if (tour_phase == "countdown" && tour_remaining - (cltime - tour_clock_at) > 0) return TRUE;
+	if ((tour_id == "" && tour_timeid == "") || tour_open || rec_sb_open || UI_CursorHeld() || scr_x < 640) return FALSE;
+	if (Tour_PlayPhase() == "countdown") return TRUE;
 	return (tour_evt != "" && cltime - tour_evtat < tour_evtfor);
 };
 
@@ -868,20 +949,23 @@ float(vector pos, string text, float px, vector colour, float right = FALSE) Tou
 vector(vector p) Tour_TimerDraw =
 {
 	local float remaining, px, alpha;
-	local string label;
+	local string label, phase;
 	local vector colour;
-	if (tour_id == "" || tour_clock_at <= 0) return '0 0 0';
-	if (tour_phase == "live") label = serverkey("tournament_overtime") == "1" ? "Overtime" : "Time left";
-	else if (tour_phase == "loading" && (serverkey("tournament_warmup") == "1" || serverkey("tournament_starts") != ""))
+	// The server-timed line (tour_deadline) or the relative fallback clock, as Tour_Left reads them.
+	if ((tour_id == "" && tour_timeid == "") || (tour_clock_at <= 0 && !(tour_timeid != "" && tour_deadline > 0))) return '0 0 0';
+	phase = Tour_PlayPhase();
+	if (phase == "live") label = serverkey("tournament_overtime") == "1" ? "Overtime" : "Time left";
+	else if (phase == "loading" && (serverkey("tournament_warmup") == "1" || serverkey("tournament_starts") != ""))
 		label = serverkey("tournament_warmup") == "1" ? "Warmup" : "Round starts";
-	else if (tour_phase == "countdown") label = "Round starts";
-	else if (tour_phase == "results") label = "Next round";
-	else if (tour_phase == "finished" || tour_phase == "aborted" || tour_phase == "cancelled") label = "Results";
+	else if (phase == "countdown") label = "Round starts";
+	else if (phase == "finalizing") label = "Round over";
+	else if (phase == "results") label = "Next round";
+	else if (phase == "finished" || phase == "aborted" || phase == "cancelled") label = "Results";
 	else return '0 0 0';
-	remaining = max(0, tour_remaining - (cltime - tour_clock_at));
-	label = strcat(label, "  ", Tour_Clock(remaining));
+	remaining = Tour_Left();
+	if (phase != "finalizing") label = strcat(label, "  ", Tour_Clock(remaining));
 	alpha = 1; colour = '0.75 0.89 1';
-	if (remaining < 30 && (tour_phase == "live" || serverkey("tournament_warmup") == "1"))
+	if (remaining < 30 && (phase == "live" || (phase == "loading" && serverkey("tournament_warmup") == "1")))
 	{
 		colour = '1 0.27 0.25';
 		alpha = 0.82 + 0.18 * cos(cltime * 2);
@@ -904,26 +988,27 @@ float(string who) Tour_PlayerSlot =
 void(vector scr) Tour_Hud =
 {
 	local vector p, at, colour, namecolour;
-	local float w, h, x, remaining, i, rows, rh, risk, big, n, dnf, sz2, lh1, lh2, pad, bigpx, scale;
+	local float w, h, x, remaining, i, rows, rh, risk, big, n, dnf, lh1, lh2, pad, bigpx, scale, subpx;
 	local float j, hintn, titlen, slot, mine, face;
-	local string line, title, name, tm, hint, who;
+	local string line, title, name, tm, hint, who, phase;
 	// Plain draws only: sui_begin empties sui's single hit-test list and sui_end clears the click and typing
 	// buffers, so an always-on bracket here broke every menu drawn after it (P1649 review). Hidden while
 	// any panel holds the cursor.
-	if (tour_id == "" || tour_open || rec_sb_open || UI_CursorHeld() || scr_x < 640) return;
-	remaining = max(0, tour_remaining - (cltime - tour_clock_at));
+	if ((tour_id == "" && tour_timeid == "") || tour_open || rec_sb_open || UI_CursorHeld() || scr_x < 640) return;
+	phase = Tour_PlayPhase(); remaining = Tour_Left();
 	Tour_Rank();
-	colour = '0.7 0.72 0.78'; line = strtoupper(tour_phase);
-	if (tour_phase == "live")
+	colour = '0.7 0.72 0.78'; line = strtoupper(phase);
+	if (phase == "live")
 	{
 		colour = '0.45 1 0.55'; line = "LIVE";
 		if (serverkey("tournament_overtime") == "1") { colour = '1 0.82 0.2'; line = "OVERTIME"; }
 	}
-	if (tour_phase == "countdown") { colour = '0.45 0.85 1'; line = "GET READY"; }
-	if (tour_phase == "loading") { colour = '1 0.82 0.2'; line = serverkey("tournament_warmup") == "1" ? "WARMUP" : "LOADING"; }
-	if (tour_phase == "results") { colour = '0.45 0.85 1'; line = "RESULTS"; }
-	if (tour_phase == "finished") { colour = '1 0.82 0.2'; line = "FINISHED"; }
-	if (tour_phase == "aborted" || tour_phase == "cancelled") { colour = '1 0.4 0.35'; line = "NO CONTEST"; }
+	if (phase == "countdown") { colour = '0.45 0.85 1'; line = "GET READY"; }
+	if (phase == "loading") { colour = '1 0.82 0.2'; line = serverkey("tournament_warmup") == "1" ? "WARMUP" : "LOADING"; }
+	if (phase == "finalizing") { colour = '0.45 0.85 1'; line = "ROUND OVER"; }
+	if (phase == "results") { colour = '0.45 0.85 1'; line = "RESULTS"; }
+	if (phase == "finished") { colour = '1 0.82 0.2'; line = "FINISHED"; }
+	if (phase == "aborted" || phase == "cancelled") { colour = '1 0.4 0.35'; line = "NO CONTEST"; }
 	title = (tour_rounds > 0) ? sprintf("Round %g of %g", max(1, tour_round), tour_rounds) : "Tournament";
 	if (tour_map != "" && tour_map != "-") title = strcat(title, "  |  ", tour_map);
 	scale = bound(1, ui_cv_scale, 2); pad = 6;
@@ -942,6 +1027,7 @@ void(vector scr) Tour_Hud =
 	if (ui_tm_hudsize_x > 0 && p_x + w + pad > ui_tm_hudpos_x && p_x < ui_tm_hudpos_x + ui_tm_hudsize_x + pad)
 	if (p_y + h + pad > ui_tm_hudpos_y)
 		p_y = max(p_y, ceil(ui_tm_hudpos_y + ui_tm_hudsize_y + pad));
+	// The round clock is drawn in the run timer panel (Tour_TimerDraw).
 	sui_roundbox(p - [pad, pad], [w + 2 * pad, h + 2 * pad], 6, SUI_THEME_WELL, 0.86);
 	Tour_HudInk(p, Tour_HudFit(line, w, lh1), lh1, colour);
 
@@ -974,7 +1060,7 @@ void(vector scr) Tour_Hud =
 		tm = (stof(argv(6)) > 0 && stof(argv(7)) > 0) ? Time_TickString(stof(argv(6)), 1 / stof(argv(7))) : "no time";
 		colour = '1 1 1';
 		if (argv(3) == "eliminated") { colour = '0.72 0.74 0.78'; tm = "out"; }
-		else if (tour_phase == "live" && risk >= 0 && (dnf ? !(stof(argv(6)) > 0) : i == risk)) colour = '1 0.45 0.4';
+		else if (phase == "live" && risk >= 0 && (dnf ? !(stof(argv(6)) > 0) : i == risk)) colour = '1 0.45 0.4';
 		if (argv(3) == "player" && stof(argv(8)) == 1) { colour = '0.45 1 0.55'; tm = "WINNER"; }
 		who = argv(1); mine = (who == tour_me); slot = Tour_PlayerSlot(who);
 		namecolour = (slot >= 0) ? Players_RGB(slot) : SUI_THEME_DIM;
@@ -993,9 +1079,11 @@ void(vector scr) Tour_Hud =
 	// Sizes are display-font rungs taken before any switch: the UI font's put "Out: ..." inside the winner line.
 	big = 44 * ui_cv_scale; pad = 10 * ui_cv_scale;
 	Font_Set(ui_font_display);
-	if (tour_phase == "countdown" && remaining > 0)
+	if (phase == "countdown")
 	{
-		line = ftos(ceil(remaining)); bigpx = Font_Px(big * 1.3);
+		line = (remaining > 0) ? ftos(ceil(remaining)) : "Waiting for start";
+		if (remaining <= 0) big *= 0.45;
+		bigpx = Font_Px(big * 1.3);
 		w = stringwidth(line, TRUE, [bigpx, bigpx]) + 6 * pad;
 		drawfill([scr_x * 0.5 - w * 0.5, scr_y * 0.34 - pad], [w, bigpx + 2 * pad], '0.05 0.06 0.09', 0.6, 0);
 		HUD_TextC([scr_x * 0.5, scr_y * 0.34, 0], line, big * 1.3, '0.45 0.85 1', 0.95);
@@ -1006,8 +1094,8 @@ void(vector scr) Tour_Hud =
 		w = stringwidth(tour_evt, TRUE, [bigpx, bigpx]); h = bigpx;
 		if (tour_evtsub != "")
 		{
-			Font_Set(ui_font_ui); sz2 = Font_Px(12 * ui_cv_scale);
-			w = max(w, stringwidth(tour_evtsub, TRUE, [sz2, sz2])); h = h + pad + sz2;
+			Font_Set(ui_font_ui); subpx = Font_Px(12 * ui_cv_scale);
+			w = max(w, stringwidth(tour_evtsub, TRUE, [subpx, subpx])); h = h + pad + subpx;
 			Font_Set(ui_font_display);
 		}
 		w = min(scr_x - 32, w + 4 * pad);

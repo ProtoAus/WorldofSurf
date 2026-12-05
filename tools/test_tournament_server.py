@@ -128,6 +128,12 @@ void() TQ_TestFrame =
     TQ_Test(tq_qwrite == queued, "overtime cap rejects late finishes");
     TQ_Test(!Tour_SkipWins(1, 1) && !Tour_SkipWins(2, 1) && !Tour_SkipWins(4, 2) &&
             Tour_SkipWins(2, 2) && Tour_SkipWins(3, 2), "skip requires a strict majority and at least two competitors");
+    tq_clockat = 0; Tour_Timing();
+    TQ_Test(strstrofs(tq_clockkey, sprintf(" live %.3f %.3f", tq_goat, tq_goat + tq_seconds), 0) >= 0,
+            "timed clock keeps the base deadline before overtime");
+    Tour_SetOvertime(TRUE); Tour_Timing();
+    TQ_Test(strstrofs(tq_clockkey, sprintf(" live %.3f %.3f", tq_goat, tq_goat + tq_seconds + TQ_BUZZER_SECONDS), 0) >= 0,
+            "timed clock deadline follows buzzer overtime");
     Tour_SetOvertime(TRUE); Tour_CloseWindow(); Tour_CloseWindow();
     TQ_Test(!tq_live && !tq_overtime && tq_qwrite == queued + 1 && bufstr_get(tq_queue, queued * 4) == "settle",
             "overtime cap settles once, behind queued scores");
@@ -187,6 +193,19 @@ void() TQ_TestFrame =
     Tour_Adopt(json_find_object_child(root, "match"), envelope); json_free(root);
     TQ_Test(tq_revision == 1 && tq_id == "cccccccccccccccccccccccccccccccc", "new match revision one accepted after release");
     envelope = strreplace("\"phase\":\"loading\"", "\"phase\":\"live\"", envelope);
+    envelope = strreplace("\"revision\":1", "\"revision\":2", envelope);
+    strunzone(tq_phase); tq_phase = strzone("countdown");
+    tq_countat = time + 3; tq_request = 321;
+    Tour_Queue("go", "&elapsed_ms=1000&lead_ms=4000", world); tq_pendingop = strzone("go");
+    tq_test_stub_observe = TRUE;
+    TQ_Test(Tour_Reply(321, 0, envelope) && tq_phase == "countdown" && !tq_live && tq_request == 321 && strlen(tq_goack),
+        "trusted early ACK arms only; keeps countdown phase and serialization slot");
+    Tour_ApplyGo();
+    TQ_Test(tq_phase == "countdown" && !tq_live, "same ACK cannot release before deadline");
+    tq_countat = time; Tour_ApplyGo();
+    TQ_Test(tq_phase == "live" && tq_live && tq_goat == time && !tq_request && !strlen(tq_goack),
+        "at deadline trusted GO releases without another request");
+    tq_test_stub_observe = FALSE;
     envelope = strreplace("\"status\":\"ok\"", "\"status\":\"disabled\"", envelope);
     strunzone(tq_phase); tq_phase = strzone("live"); tq_live = TRUE;
     tq_goat = time; tq_request = 987; tq_pendingop = strzone("state");

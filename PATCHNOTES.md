@@ -21,6 +21,19 @@
 
 ## next
 
+### P2159 Faster tournament rooms and an on-time round clock
+- Room chat, seat accepts, ready, bans and picks show as soon as you click, then settle when the tournament service confirms them. A choice the room refused rolls back and says why.
+- Other players' changes reach your room about once a second instead of every few seconds.
+- The round countdown, GO and ROUND OVER follow the game server's clock, so a slow connection no longer waits at 0 before GO or sees the round end late. Times, winners and eliminations still come from the server.
+
+### P2158 Tournament warmup, blind draft and rejoin
+- Choose a turn-based draft or blind pick/ban. In blind mode everyone has 30 seconds to ban and 30 to pick in private; missing or duplicate picks are filled from unbanned maps.
+- Banned cards are dark red and picked cards bright green. The room shows each player's game version and marks a mismatch in red.
+- If your connection drops, rejoin the same match from Lobbies and keep your seat and your posted times.
+- Each map starts with a practice round, with a guide line when a replay of that exact map is available. The first finish starts a 30-second last chance. Type /ready or /unready to start early.
+- The scored round starts with a reset. Buzzer beaters are on in new rooms: keep moving after the cutoff and during results, and watch a player still running if you finish in overtime.
+- Tournament time left sits above your run timer and pulses red under 30 seconds. The compact standings have a backdrop, wrap their hints and show the same player colours and faces as Tab.
+
 ### P2157 Watch website replays sooner
 - The website's 3D replay page loads maps from the map server again, so runs such as those on surf_centipedes play without asking for a folder.
 - The route, speed and timeline play while the map downloads. You can pick your World of Surf or Steam folders so missing textures show; nothing is uploaded.

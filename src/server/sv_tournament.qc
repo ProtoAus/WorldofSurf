@@ -25,7 +25,8 @@ float tq_expected_tick;
 int tq_observed_gen;
 string tq_observed_map, tq_observed_pin, tq_observed_crc, tq_rules_breach;
 float tq_observed_loaded, tq_observed_course, tq_observed_valid, tq_observed_swept, tq_observed_hull, tq_observed_live;
-float tq_clockat, tq_creating, tq_releasing, tq_noteat, tq_race, tq_owned;
+float tq_clockat, tq_creating, tq_releasing, tq_noteat, tq_race, tq_owned, tq_golead;
+string tq_goack, tq_clockkey;
 float tq_phaseat, tq_hostgone, tq_turnat, tq_abortqueued;
 float tq_queue, tq_qread, tq_qwrite, tq_wire, tq_wirecount;
 string tq_id, tq_phase, tq_host, tq_map, tq_reserve, tq_turn, tq_turnkind;
@@ -469,6 +470,9 @@ void() Tour_Clear =
 	tq_buzzer = tq_live = tq_broken = tq_creating = tq_releasing = tq_moving = tq_race = tq_owned = 0;
 	tq_revision = tq_round = tq_roundtotal = tq_seconds = tq_arrived = tq_arrive_sent = tq_abortqueued = 0;
 	tq_goat = tq_countat = tq_resultsat = tq_phaseat = tq_turnat = tq_hostgone = tq_clockat = 0;
+	if (strlen(tq_goack)) strunzone(tq_goack);
+	if (strlen(tq_clockkey)) strunzone(tq_clockkey);
+	tq_goack = tq_clockkey = "";
 	if (tq_wire) buf_del(tq_wire);
 	tq_wire = tq_wirecount = 0;
 	// Leave pending request/queue counters intact: release's callback still
@@ -670,7 +674,7 @@ void(string prev, string oldphase) Tour_Announce =
 			(cvar("tournament_warmup") > 0 ? "Practice before the scored round." : "The round starts by itself once everyone is here.")));
 	else if (tq_phase == "countdown")
 		bprint(PRINT_CHAT, sprintf("%s^5Round %g starts in 5 seconds.^7 Set your best time on %s before the clock runs out.\n", TQ_SAY, tq_round, tq_map));
-	else if (tq_phase == "live")
+	else if (tq_phase == "live" && tq_live && !tq_broken)
 		bprint(PRINT_CHAT, sprintf("%s^2GO!^7 %s on the clock. Restart as often as you like; your best run counts.\n", TQ_SAY, Time_Clock(tq_seconds)));
 	else if (tq_phase == "results")
 	{
@@ -884,10 +888,23 @@ float(float reqid, float code, string body) Tour_Reply =
 	local entity actor;
 	local string message, status;
 	if (!tq_request || reqid != tq_request) return FALSE;
-	tq_request = 0;
 	Tour_Observe(); // a late GO/arrival must not outrun a local table/rule change
 	root = json_parse(body);
 	ok = (!code && json_get_float(json_find_object_child(root, "ok")));
+	if (ok) tq_golead = (json_get_float(json_find_object_child(root, "go_lead")) == 1);
+	match = json_find_object_child(root, "match");
+	if (ok && tq_pendingop == "go" && tq_phase == "countdown" && !tq_broken && time < tq_countat &&
+	    json_get_string(json_find_object_child(match, "phase")) == "live" && json_get_string(json_find_object_child(match, "id")) == tq_id &&
+	    json_get_float(json_find_object_child(match, "round_index")) == tq_round)
+	{
+		// Keep the ordered request slot and the public roster in countdown.
+		// The trusted ACK already exists; no HTTP round trip at release time.
+		if (strlen(tq_goack)) strunzone(tq_goack);
+		tq_goack = strzone(body);
+		json_free(root);
+		return TRUE;
+	}
+	tq_request = 0;
 	status = json_get_string(json_find_object_child(root, "status"));
 	actor = world; // state polls carry no token; find() on "" warns on every reply
 	if (strlen(tq_pendingtoken)) actor = find(world, social_token, tq_pendingtoken);
@@ -916,7 +933,6 @@ float(float reqid, float code, string body) Tour_Reply =
 	    (tq_pendingop == "go" || tq_pendingop == "score" || tq_pendingop == "settle" ||
 	     tq_pendingop == "arrive" || tq_pendingop == "advance"))))
 		tq_broken = TRUE; // trusted control refused: use durable abort, never strand LIVE
-	match = json_find_object_child(root, "match");
 	if (ok && tq_pendingop == "release") Tour_Clear();
 	else if (match && json_get_value_type(match) == 2)
 	{
@@ -1022,7 +1038,11 @@ void() Tour_Send =
 			data = bufstr_get(tq_queue, tq_qread * 4 + 1);
 			token = bufstr_get(tq_queue, tq_qread * 4 + 3);
 		}
-		else op = "state";
+		else
+		{
+			if (tq_phase == "countdown" && !tq_broken) return; // keep the slot free for GO
+			op = "state";
+		}
 		tq_pendingop = strzone(op);
 		tq_pendingtoken = strlen(token) ? strzone(token) : "";
 		tq_pending = strzone(Tour_Form(op, data, token));
@@ -1141,6 +1161,7 @@ void() Tour_CloseWindow =
 	}
 	Tour_SetOvertime(FALSE);
 	tq_live = FALSE;
+	if (!tq_request && !strlen(tq_pending)) tq_pollat = min(tq_pollat, time);
 	Tour_Queue("settle", sprintf("&elapsed_ms=%d", max(tq_seconds * 1000, floor((time - tq_goat) * 1000))), world);
 };
 
@@ -1465,9 +1486,64 @@ void() Tour_AutoReady =
 	tq_pollat = min(tq_pollat, time);
 };
 
+// Small ordered phase message, independent of the large paced roster stream.
+// Server physics times, not "seconds left when this arrives". Re-send for
+// reconnects; no roster revision can push a client clock backwards.
+void() Tour_Timing =
+{
+	local string phase, key, cmd;
+	local float start, deadline, i, hold;
+	local entity e;
+	if (!strlen(tq_id) || tq_creating || tq_race) return;
+	phase = tq_phase; start = deadline = hold = 0;
+	if (phase == "countdown")
+	{
+		deadline = tq_countat;
+		if (strlen(tq_goack) && !tq_broken) { phase = "armed"; start = tq_countat; deadline = start + tq_seconds; }
+	}
+	else if (phase == "live")
+	{
+		// Same deadline as Tour_Remaining. hold 1: buzzer overtime may still extend it at the cutoff,
+		// so the client waits for this server's overtime or finalizing line instead of showing ROUND OVER.
+		start = tq_goat; deadline = tq_goat + tq_seconds + (tq_overtime ? TQ_BUZZER_SECONDS : 0);
+		if (!tq_live || tq_broken) phase = "finalizing";
+		else if (tq_buzzer && !tq_overtime) hold = 1;
+	}
+	else if (phase == "results") deadline = tq_resultsat + 15;
+	else if (phase == "finished" || phase == "aborted" || phase == "cancelled") deadline = tq_resultsat + 30;
+	// Loading's auto-ready deadline can move; keep the existing relative clock
+	// and serverinfo as its fallback until the race countdown takes over.
+	key = sprintf("%s %.0f %s %.3f %.3f", tq_id, tq_round, phase, start, deadline);
+	if (key == tq_clockkey && time < tq_clockat) return;
+	if (key != tq_clockkey)
+	{
+		if (strlen(tq_clockkey)) strunzone(tq_clockkey);
+		tq_clockkey = strzone(key);
+	}
+	tq_clockat = time + 0.5;
+	cmd = sprintf("tourney_clock %s %.3f %g\n", key, time, hold);
+	for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
+	{
+		e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
+		if (clienttype(e) != CLIENTTYPE_REAL) continue;
+		stuffcmd(e, cmd);
+		if (e.tq_seenrev == tq_revision) // older CSQC and loading clock
+			stuffcmd(e, sprintf("tourney_clock %g %.3f %s\n", tq_revision, Tour_Remaining(), tq_phase));
+	}
+};
+
+void() Tour_ApplyGo =
+{
+	local string ack;
+	if (!strlen(tq_goack) || (time < tq_countat && !tq_broken)) return;
+	ack = tq_goack; tq_goack = "";
+	Tour_Reply(tq_request, 0, ack);
+	strunzone(ack);
+};
+
 void() Tour_Frame =
 {
-	local float i;
+	local float i, elapsed, lead;
 	local entity e;
 	Tour_Recycle();
 	tq_owned = Tour_Owns();
@@ -1478,7 +1554,8 @@ void() Tour_Frame =
 		tq_booted = TRUE;
 		tq_pollat = time + 1;
 	}
-	if (tq_request && time - tq_sentat > TQ_HTTP_WAIT)
+	Tour_ApplyGo();
+	if (tq_request && !strlen(tq_goack) && time - tq_sentat > TQ_HTTP_WAIT)
 	{
 		tq_request = 0;
 		tq_retry = tq_retry + 1;
@@ -1555,9 +1632,14 @@ void() Tour_Frame =
 		if (tq_phase == "countdown" && !tq_broken)
 		{
 			if (time >= tq_countat && (tq_qread != tq_qwrite || tq_request)) tq_drainat = time;
-			if (time >= tq_countat && tq_qread == tq_qwrite && !tq_request)
-				Tour_Queue("go", sprintf("&elapsed_ms=%d&tickrate=%.9g",
-					max(5000, floor((time - tq_countat + 5) * 1000)), 1 / run_t_tick), world);
+			if (time >= tq_countat - (tq_golead ? 4 : 0) && tq_qread == tq_qwrite && !tq_request && !strlen(tq_pending))
+			{
+				elapsed = max(tq_golead ? 1000 : 5000, floor((time - tq_countat + 5) * 1000));
+				lead = max(0, 5000 - elapsed);
+				Tour_Queue("go", strcat(sprintf("&elapsed_ms=%.0f&tickrate=%.9g", elapsed, 1 / run_t_tick),
+					lead ? sprintf("&lead_ms=%.0f", lead) : ""), world);
+				tq_pollat = min(tq_pollat, time);
+			}
 		}
 		Tour_CloseWindow();
 		if (tq_phase == "results" && time >= tq_resultsat + 15 && tq_qread == tq_qwrite && !tq_request)
@@ -1575,16 +1657,7 @@ void() Tour_Frame =
 			Tour_Queue("release", "&restored=1", world);
 		}
 	}
+	Tour_Timing();
 	Tour_Roles();
-	if (time >= tq_clockat && strlen(tq_id))
-	{
-		tq_clockat = time + 0.5;
-		for (i = 1; i <= TQ_CLIENT_MAX; i = i + 1)
-		{
-			e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
-			if (clienttype(e) == CLIENTTYPE_REAL && e.tq_seenrev == tq_revision)
-				stuffcmd(e, sprintf("tourney_clock %g %.3f %s\n", tq_revision, Tour_Remaining(), tq_phase));
-		}
-	}
 	Tour_Send();
 };

@@ -15,6 +15,8 @@
 #define MT_SPEC_MAX 72
 string(string nonce, string op, string who) friends_sign;
 float mt_req, mt_wire, mt_phase_wire, mt_sent, mt_next, mt_dirreq, mt_dirwire, mt_dirnext, mt_enabled, mt_dirloaded;
+float mt_viewwire, mt_viewreq, mt_viewnext, mt_catwire, mt_catsent;
+string mt_viewticket;
 var float mt_dirrows = 6, mt_maprows = 6, mt_rosterrows = 8;
 float mt_engaged, mt_ok;
 // Lex 21 Nov: tournament stats (surfd ?stats=1). mt_board swaps the room list for the leaderboard.
@@ -46,10 +48,10 @@ string mt_kickwho; // host's Kick needs a second click within 3 s: a kicked play
 float mt_queue, mt_qn, mt_qstale;
 string mt_fid, mt_ftarget, mt_fmap, mt_ftext, mt_rejoin;
 float mt_fvalue, mt_fexpected, mt_fretried, mt_userop;
-// Room chat: the last 40 lines from the party snapshot, wrapped once per change/width.
+// Room chat: authoritative tail plus local pending lines, wrapped once per change/width.
 #define MT_CHAT_FIELDS 4 // who name text seat
-float mt_chat, mt_nchat, mt_chatgen, mt_chatlines, mt_chatnl, mt_chatwrapgen, mt_chatwrapw, mt_chatseen, mt_chatat;
-string mt_chatsig; // mt_chatdraft is declared in m_main.qc (console command)
+float mt_chat, mt_nchat, mt_chatseq, mt_chatgen, mt_chatlines, mt_chatnl, mt_chatwrapgen, mt_chatwrapw, mt_chatseen, mt_chatat;
+string mt_chatsig, mt_chatrestore; // mt_chatdraft is declared in m_main.qc
 float mt_chatcursor;
 // The TOURNAMENT tab shows only where the service has tournaments switched on
 // (or ui_tournaments 1): a quiet public GET, re-asked every 5 minutes.
@@ -293,7 +295,51 @@ void() MT_ClampPages =
 	mt_rosterpage = bound(0, mt_rosterpage, max(0, ceil((mt_capacity + 1 + max(1, mt_nspec)) / max(1, mt_rosterrows)) - 1));
 	mt_mappage = bound(0, mt_mappage, max(0, ceil(mt_nm / max(1, mt_maprows)) - 1));
 };
-void() MT_ClearQueue = { mt_qn = 0; };
+void() MT_ClearQueue = { if (mt_qn) mt_chatgen += 1; mt_qn = 0; };
+
+// The write lane and its FIFO are the prediction log. Never alter the room
+// snapshot: on receipt or refusal the in-flight entry simply disappears.
+// A negative result is the current write; nonnegative is a FIFO row.
+float(string op, string target, float after) MT_Pending =
+{
+	local float i, row;
+	if (mt_id == "") return -2;
+	if (after < -1 && mt_req && mt_op == op && mt_fid == mt_id && (target == "" || mt_ftarget == target)) return -1;
+	for (i = max(0, after + 1); i < mt_qn; i += 1)
+	{
+		row = i * MT_QF;
+		if (bufstr_get(mt_queue, row) == op && bufstr_get(mt_queue, row + 1) == mt_id)
+		if (target == "" || bufstr_get(mt_queue, row + 2) == target) return i;
+	}
+	return -2;
+};
+float(string op, float actual) MT_LocalFlag =
+{
+	local float slot;
+	slot = MT_Pending(op, "", -2);
+	if (slot == -2) return actual;
+	if (op == "accept") return TRUE;
+	return (slot == -1) ? mt_fvalue : stof(bufstr_get(mt_queue, slot * MT_QF + 4));
+};
+string(string field, string name) MT_DraftStatus =
+{
+	local float slot;
+	// Blind choices stay private until the reveal: no predicted card status (MT_MyChoice marks it).
+	if (field != "pool" || mt_phase != "draft" || mt_actualblind) return field;
+	slot = MT_Pending(mt_turnkind, "", -2);
+	if (slot == -2) return field;
+	if (((slot == -1) ? mt_fmap : bufstr_get(mt_queue, slot * MT_QF + 3)) != name) return field;
+	return (mt_turnkind == "ban") ? "banned" : "picked";
+};
+// Blind draft: the confirmed private choice, else the one still on its way.
+string() MT_MyChoice =
+{
+	local float slot;
+	if (mt_choice != "") return mt_choice;
+	slot = MT_Pending(mt_turnkind, "", -2);
+	if (slot == -2) return "";
+	return (slot == -1) ? mt_fmap : bufstr_get(mt_queue, slot * MT_QF + 3);
+};
 float(string op, string target) MT_Queued =
 {
 	local float i;
@@ -319,10 +365,12 @@ void(string op, string id, string target, string map, float value, float expecte
 	bufstr_set(mt_queue, slot * MT_QF + 4, ftos(value)); bufstr_set(mt_queue, slot * MT_QF + 5, ftos(expected));
 	bufstr_set(mt_queue, slot * MT_QF + 6, ftos(retried)); bufstr_set(mt_queue, slot * MT_QF + 7, text);
 	mt_qn += 1;
+	if (op == "say") mt_chatgen += 1;
 };
 void() MT_Dequeue =
 {
 	local float i, f;
+	if (bufstr_get(mt_queue, 0) == "say") mt_chatgen += 1;
 	for (i = 1; i < mt_qn; i += 1)
 		for (f = 0; f < MT_QF; f += 1) bufstr_set(mt_queue, (i - 1) * MT_QF + f, bufstr_get(mt_queue, i * MT_QF + f));
 	mt_qn = max(0, mt_qn - 1);
@@ -363,7 +411,7 @@ void() MT_ClearParty =
 	if (mt_id != "" && mt_me != mt_host) MT_ResetSettings();
 	MT_Set("", mt_id); MT_Set("", mt_host); MT_Set("", mt_phase); MT_Set("", mt_name);
 	MT_Set("", mt_turnkind); MT_Set("", mt_turnwho); MT_Set("", mt_turnname); MT_Set("", mt_reserve);
-	MT_Set("", mt_launchaddr);
+	MT_Set("", mt_launchaddr); MT_Set("", mt_viewticket); mt_viewreq = 0;
 	if (mt_players) buf_del(mt_players);
 	if (mt_maps) buf_del(mt_maps);
 	mt_players = mt_maps = mt_np = mt_nm = mt_revision = mt_fresh = mt_started = 0;
@@ -371,7 +419,7 @@ void() MT_ClearParty =
 	mt_dirty = mt_modal = mt_confirm = mt_autoaccept = mt_cfgretry = 0; mt_reserveidx = -1;
 	mt_actualblind = mt_blind = 0; MT_Set("", mt_choice);
 	if (mt_chat) buf_del(mt_chat);
-	mt_chat = mt_nchat = mt_chatat = 0; mt_chatgen += 1; MT_Set("", mt_chatsig);
+	mt_chat = mt_nchat = mt_chatseq = mt_chatat = 0; mt_chatgen += 1; MT_Set("", mt_chatsig);
 	// Without a room nothing needs the 2 s presence poll off this screen.
 	mt_engaged = FALSE;
 	MT_ClearQueue();
@@ -429,14 +477,15 @@ string(string note, float raw = FALSE) MT_Friendly =
 void(string note, float raw = FALSE) MT_Fail =
 {
 	local float stale, busy;
+	if (mt_op == "say") mt_chatgen += 1;
 	stale = (strstrofs(note, "stale revision", 0) >= 0);
 	// surfd's shared signature budget or a rate limit: back off with jitter, keep the controls.
 	busy = (strstrofs(note, "proof unavailable", 0) >= 0 || strstrofs(note, "try again shortly", 0) >= 0);
 	mt_req = mt_phase_wire = 0;
 	// Refused/invalid replies cannot keep the previous controls "fresh". In
 	// particular, repeated stale-revision clicks must not postpone resync.
-	if (!busy) mt_fresh = 0;
-	mt_next = time + (busy ? 3 + random() * 3 : 4);
+	if (!busy && (stale || mt_op == "state" || ms_consent < FS_TERMS_ONLINE)) mt_fresh = 0;
+	mt_next = time + (busy ? 3 + random() * 3 : ((mt_id != "" && mt_op != "state") ? 0 : 4));
 	if (busy) { mt_holdat = mt_next; if (mt_op == "state") note = ""; }
 	// Unlinked: the browser's Link banner says it once instead of a toast every poll.
 	if (strstrofs(note, "linked account required", 0) >= 0) { mt_needlink = TRUE; if (mt_op == "state") note = ""; }
@@ -462,6 +511,10 @@ void(string note, float raw = FALSE) MT_Fail =
 		// The directory's revision was old: rejoin from a fresh listing (MT_Reply).
 		MT_Set(mt_fid, mt_rejoin); mt_dirnext = 0; note = "";
 	}
+	else if (stale && (mt_op == "ban" || mt_op == "pick"))
+	{
+		mt_next = 0; note = "The draft changed before that choice was confirmed."; raw = FALSE;
+	}
 	else if (stale && mt_op == "lock")
 	{
 		mt_next = 0; note = "The room changed. Check the seats, then start the draft again."; raw = FALSE;
@@ -478,20 +531,24 @@ void(string note, float raw = FALSE) MT_Fail =
 	}
 	if (note != "")
 	{
+		if (mt_op == "say" && mt_chatdraft == "" && mt_fid == mt_id && mt_ftext != "-")
+		{
+			MT_Set(mt_ftext, mt_chatrestore); mt_chatdraft = mt_chatrestore; mt_chatcursor = strlen(mt_chatdraft);
+		}
 		MT_Note(MT_Friendly(note, raw)); mt_noteerr = TRUE;
 	}
 	MT_Set("", mt_payload); MT_Set("", mt_hash); MT_Set("", mt_op);
 };
 
-void(string op, string id, string target, string map, float value, float expected, float retried, string text) MT_Send =
+float(string op, string id, string target, string map, float value, float expected, float retried, string text) MT_Send =
 {
 	local string request, payload, hash;
 	local float revision;
 	MT_SettingsInit();
-	if (mt_req || mt_wire) return;
+	if (mt_req || mt_wire) return FALSE;
 	revision = (expected >= 0) ? expected : mt_revision;
-	if (ms_consent < FS_TERMS_ONLINE) { MT_Note("Read the online terms first."); return; }
-	if (clientstate() != 1) { MT_Note("Leave your current game to use tournament rooms."); return; }
+	if (ms_consent < FS_TERMS_ONLINE) { MT_Note("Read the online terms first."); return FALSE; }
+	if (clientstate() != 1) { MT_Note("Leave your current game to use tournament rooms."); return FALSE; }
 	if (id == "") id = "-";
 	if (target == "") target = "-";
 	if (map == "") map = "-";
@@ -513,33 +570,49 @@ void(string op, string id, string target, string map, float value, float expecte
 			"&draft_mode=", (op != "create" && mt_blind) ? "blind" : "sequential");
 	if (cvar_string("ui_menu_version") != "")
 		payload = strcat(payload, "&game_version=", uri_escape(substring(cvar_string("ui_menu_version"), 0, 32)));
-	if (strlen(payload) > 2048) { MT_Note("That request is too long to send."); return; }
+	if (strlen(payload) > 2048) { MT_Note("That request is too long to send."); return FALSE; }
 	hash = digest_hex("SHA256", payload);
-	if (!MT_Hex(hash, 64)) { MT_Fail("Update the game to use tournament rooms."); return; }
+	if (!MT_Hex(hash, 64)) { MT_Note("Update the game to use tournament rooms."); return FALSE; }
+	// A read started before this write may arrive after its authoritative reply.
+	mt_viewreq = 0;
 	MT_Set(payload, mt_payload); MT_Set(hash, mt_hash); MT_Set(op, mt_op);
 	MT_Set(id, mt_fid); MT_Set(target, mt_ftarget); MT_Set(map, mt_fmap); MT_Set(text, mt_ftext);
-	mt_fvalue = value; mt_fexpected = expected; mt_fretried = retried; mt_userop = (op != "state");
+	mt_fvalue = value ? 1 : 0; mt_fexpected = expected; mt_fretried = retried; mt_userop = (op != "state" && op != "say" && op != "ban" && op != "pick" && op != "accept" && op != "ready");
+	if (op == "say") mt_chatgen += 1;
 	mt_req = Lob_NextReq(); mt_wire = mt_req; mt_phase_wire = 1; mt_sent = time; mt_engaged = TRUE;
 	if (!uri_get(strcat(MT_SITE, "/api/tournament-lobbies/challenge?hash=", hash), mt_req))
 	{
 		mt_wire = 0;
 		MT_Fail("Can't reach the tournament service. Try again in a moment.");
+		return FALSE;
 	}
+	return TRUE;
 };
-
 
 // A click is never dropped because a poll holds the wire, and a repeat of the
 // same action already waiting or in flight is not a second request.
-void(string op, string id, string target, string map, float value, float expected, float retried, string text = "") MT_Request =
+float(string op, string id, string target, string map, float value, float expected, float retried, string text = "") MT_Request =
 {
 	if (op == "seat" || op == "kick")
 	{
-		if (MT_Queued(op, target)) return;
-		if (mt_req && mt_op == op && mt_ftarget == target) return;
+		if (MT_Queued(op, target)) return FALSE;
+		if (mt_req && mt_op == op && mt_ftarget == target) return FALSE;
 	}
-	else if (MT_Busy(op)) return;
-	if (mt_req || mt_wire || mt_qstale || mt_qn) { MT_Enqueue(op, id, target, map, value, expected, retried, FALSE, text); return; }
-	MT_Send(op, id, target, map, value, expected, retried, text);
+	else if (op != "say" && MT_Busy(op)) return FALSE;
+	if (op == "ban" || op == "pick")
+	{
+		if (mt_phase != "draft" || (mt_actualblind ? (mt_choice != "") : (mt_turnwho != mt_me)) || mt_turnkind != op || MT_Busy("ban") || MT_Busy("pick")) return FALSE;
+		// Queued clicks may outlive the turn. The older API uses turn+actor,
+		// not the room revision, for draft mutations; fence our local queue.
+		expected = mt_revision; value = 1; // opt in to the service's draft CAS
+	}
+	if (mt_req || mt_wire || mt_qstale || mt_qn || time < mt_holdat)
+	{
+		if (mt_qn >= MT_QMAX) { MT_Note("Too many clicks at once; wait a moment and try again."); return FALSE; }
+		MT_Enqueue(op, id, target, map, value, expected, retried, FALSE, text);
+		return TRUE;
+	}
+	return MT_Send(op, id, target, map, value, expected, retried, text);
 };
 void(string op, string id, string target, string map, float value, float expected = -1) MT_Action =
 {
@@ -738,6 +811,7 @@ float(int party) MT_Snapshot =
 	chat = json_find_object_child(party, "chat"); count = at = 0;
 	if (json_get_value_type(chat) == MT_JSON_ARRAY) count = min(json_get_length(chat), 200);
 	if (count > 0) at = json_get_float(json_find_object_child(json_get_child_at_index(chat, count - 1), "seq"));
+	mt_chatseq = at;
 	text = sprintf("%g|%g", count, at);
 	if (text != mt_chatsig)
 	{
@@ -770,6 +844,21 @@ float(int party) MT_Snapshot =
 	return TRUE;
 };
 
+float(string addr) MT_LaunchAddress =
+{
+	local float at, i, n, c, port;
+	if (!ui_addr_ok(addr)) return FALSE;
+	at = strstrofs(addr, ":", 0); n = strlen(addr); port = 0;
+	if (at < 1 || n - at - 1 < 1 || n - at - 1 > 5) return FALSE;
+	for (i = at + 1; i < n; i += 1)
+	{
+		c = str2chr(addr, i) - '0';
+		if (c < 0 || c > 9) return FALSE;
+		port = port * 10 + c;
+	}
+	return port > 0 && port <= 65535 && ui_host_allowed(addr);
+};
+
 void(int root) MT_Launch =
 {
 	local int launch;
@@ -784,7 +873,7 @@ void(int root) MT_Launch =
 	map = json_get_string(json_find_object_child(launch, "map"));
 	member = FALSE;
 	for (i = 0; i < mt_np; i += 1) if (MT_Player(i, 0) == mt_me) member = TRUE;
-	if (!member || id != mt_id || !MT_Hex(epoch, 32) || !ui_addr_ok(addr) || !ui_host_allowed(addr) || !MT_MapAllowed(map, FALSE))
+	if (!member || id != mt_id || !MT_Hex(epoch, 32) || !MT_LaunchAddress(addr) || !MT_MapAllowed(map, FALSE))
 	{
 		MT_Set("", mt_launchaddr);
 		MT_Note("The tournament started, but the server details it sent look wrong, so the game did not connect. Tell the host.");
@@ -818,16 +907,16 @@ void() MT_Catalog =
 {
 	local string key;
 	if (mt_id == "" || mt_phase != "lobby" || menu_screen != SCREEN_TOURNAMENT) return;
-	if (mt_wire || mt_req || mt_qn || mt_dirty || time < mt_catalogmin) return;
+	if (mt_catwire || mt_wire || mt_req || mt_qn || mt_dirty || time < mt_catalogmin) return;
 	key = MT_CatalogKey();
 	if (mt_catalogfresh && !strcmp(key, mt_catalogkey)) return;
 	if (!strcmp(key, mt_querykey) && time < mt_catalognext) return;
 	MT_Set(key, mt_querykey);
-	mt_req = Lob_NextReq(); mt_wire = mt_req; mt_phase_wire = 3; mt_sent = time;
-	mt_catalognext = time + 10; mt_catalogmin = time + 1; mt_userop = FALSE;
-	if (!uri_get(strcat(MT_SITE, "/api/tournament-map-pool?", key), mt_req))
+	mt_catwire = Lob_NextReq(); mt_catsent = time;
+	mt_catalognext = time + 10; mt_catalogmin = time + 1;
+	if (!uri_get(strcat(MT_SITE, "/api/tournament-map-pool?", key), mt_catwire))
 	{
-		mt_wire = mt_req = mt_phase_wire = 0;
+		mt_catwire = 0;
 		MT_Set("The map list is unavailable right now; it retries by itself.", mt_catalogmsg);
 	}
 };
@@ -900,6 +989,18 @@ void(int root) MT_CatalogReply =
 	mt_catalog = db; mt_catalogcount = n; mt_catalogtotal = total; mt_unqualified = unqualified;
 	mt_cataloghosting = json_get_float(json_find_object_child(root, "hosting"));
 	MT_Set(key, mt_catalogkey); MT_Set("", mt_catalogmsg); mt_catalogfresh = TRUE;
+};
+
+// A bounded private read does not compete with clicks for the signed action
+// lane. Older services send no ticket and keep the legacy signed poll cadence.
+void() MT_View =
+{
+	local string form;
+	if (mt_viewwire || time < mt_viewnext || mt_wire || mt_qn || mt_started || mt_id == "" || mt_viewticket == "" || menu_screen != SCREEN_TOURNAMENT) return;
+	form = strcat("view=", uri_escape(mt_viewticket), sprintf("&revision=%.0f&chat=%.0f", mt_revision, mt_chatseq));
+	mt_viewwire = Lob_NextReq(); mt_viewreq = mt_viewwire; mt_viewnext = time + 1;
+	if (!uri_get(strcat(MT_SITE, "/api/tournament-lobbies/action"), mt_viewwire, "application/x-www-form-urlencoded", form))
+		mt_viewwire = mt_viewreq = 0;
 };
 
 float(float req, float code, string body) MT_Reply =
@@ -976,19 +1077,42 @@ float(float req, float code, string body) MT_Reply =
 		json_free(root);
 		return TRUE;
 	}
-	if (!mt_wire || req != mt_wire) return FALSE;
-	mt_wire = 0;
-	if (!mt_req || req != mt_req) { mt_next = 0; return TRUE; }
-	mt_req = 0;
-	if (mt_phase_wire == 3)
+	if (mt_catwire && req == mt_catwire)
 	{
-		mt_phase_wire = 0;
-		if (clientstate() != 1 || ms_consent < FS_TERMS_ONLINE) return TRUE;
+		mt_catwire = 0;
+		if (clientstate() != 1 || ms_consent < FS_TERMS_ONLINE || mt_phase != "lobby") return TRUE;
 		MT_Set("The map list is unavailable right now; it retries by itself.", mt_catalogmsg);
 		if (code || strlen(body) > 32768) return TRUE;
 		root = json_parse(body); if (!root) return TRUE;
 		MT_CatalogReply(root); json_free(root); return TRUE;
 	}
+	if (mt_viewwire && req == mt_viewwire)
+	{
+		mt_viewwire = 0;
+		if (req != mt_viewreq || mt_wire || clientstate() != 1 || ms_consent < FS_TERMS_ONLINE) return TRUE;
+		mt_viewreq = 0; n = FALSE;
+		if (!code && strlen(body) <= 131072)
+		{
+			root = json_parse(body);
+			if (root)
+			{
+				if (json_get_float(json_find_object_child(root, "ok")) == 1 && json_get_string(json_find_object_child(root, "me")) == mt_me)
+				{
+					item = json_find_object_child(root, "party");
+					if (json_get_float(json_find_object_child(root, "unchanged")) == 1) { mt_fresh = time; n = TRUE; }
+					else if (json_get_string(json_find_object_child(item, "id")) == mt_id) n = MT_Snapshot(item);
+				}
+				json_free(root);
+			}
+		}
+		if (!n || mt_started) { MT_Set("", mt_viewticket); mt_next = 0; }
+		return TRUE;
+	}
+	if (!mt_wire || req != mt_wire) return FALSE;
+	mt_wire = 0;
+	if (!mt_req || req != mt_req) { mt_next = 0; return TRUE; }
+	mt_req = 0;
+	if (mt_op == "say" && mt_phase_wire == 2) mt_chatgen += 1;
 	if (clientstate() != 1 || ms_consent < FS_TERMS_ONLINE) { MT_Fail("That request was cancelled. Try again from the menu."); return TRUE; }
 	if (code == 429) { MT_Fail("try again shortly"); return TRUE; } // a per-IP limit: back off like a busy reply
 	if (code || strlen(body) > 131072) { MT_Fail("The tournament service didn't answer. Try again in a moment."); return TRUE; }
@@ -1031,15 +1155,18 @@ float(float req, float code, string body) MT_Reply =
 		if (mt_op != "state" && mt_noteerr) MT_Set("", mt_note);
 		if (mt_op == "configure") mt_cfgretry = 0;
 		mt_qstale = FALSE;
-		// Every poll is a signature surfd verifies in Python: seats poll every 3 s, spectators
-		// every 6 s (presence TTL 35 s); outside a room it only finds this account's own room.
-		mt_phase_wire = 0; mt_next = time + 30;
+		// Signed polls renew presence and drive overdue draft turns. A lightweight
+		// member view keeps other clients' changes off this slower cadence.
+		ticket = json_get_string(json_find_object_child(root, "view"));
+		MT_Set((mt_id != "" && !mt_started && strlen(ticket) == 126) ? ticket : "", mt_viewticket);
+		mt_phase_wire = 0; mt_next = time + 30; mt_viewnext = time + 1;
 		if (mt_id != "")
 		{
 			mt_next = time + 6;
 			me = MT_MeIndex();
 			if (me >= 0)
 			if (MT_Player(me, 2) == "player") mt_next = time + 3;
+			if (mt_viewticket != "") mt_next = time + 8;
 		}
 		if (mt_op == "join" && mt_id == mt_fid && mt_started) MT_Set("", mt_launched);
 		MT_Set("", mt_payload); MT_Set("", mt_hash); MT_Set("", mt_op);
@@ -1056,17 +1183,18 @@ void() MT_Frame =
 
 	// Logical timeout does not cancel native HTTP; only its matching callback
 	// releases the wire gate, including callbacks for abandoned logical work.
-	if (mt_req && time - mt_sent > 15)
+	if (mt_req && time - mt_sent > 15) MT_Fail("The tournament service didn't confirm that in time. Check the room before retrying.");
+	if (mt_catwire && time - mt_catsent > 15) { mt_catwire = 0; MT_Set("The map list is slow to load; retrying.", mt_catalogmsg); }
+	if (mt_viewwire && time - mt_viewnext > 4)
 	{
-		// A slow public catalogue GET must not mark the room's controls stale.
-		if (mt_phase_wire == 3) { mt_req = mt_phase_wire = 0; MT_Set("The map list is slow to load; retrying.", mt_catalogmsg); }
-		else MT_Fail("The tournament service is slow to answer; still waiting.");
+		mt_viewwire = mt_viewreq = 0;
+		MT_Set("", mt_viewticket); mt_next = 0;
 	}
 	if (mt_dirreq && time >= mt_dirnext + 10) mt_dirreq = 0;
 	if (mt_streq && time >= mt_stnext + 10) mt_streq = 0;
 	if (ms_consent < FS_TERMS_ONLINE) return;
 	// Connected: nothing queued while disconnected may be signed after a later disconnect.
-	if (clientstate() != 1) { MT_ClearQueue(); mt_qstale = FALSE; mt_ingame = TRUE; return; }
+	if (clientstate() != 1) { MT_ClearQueue(); mt_viewreq = mt_qstale = FALSE; mt_ingame = TRUE; return; }
 	// Dropped or quit out of a launched tournament: open on this tab (its Rejoin button), freshly polled.
 	if (mt_ingame)
 	{
@@ -1106,16 +1234,24 @@ void() MT_Frame =
 			expected = stof(bufstr_get(mt_queue, 5)); retried = stof(bufstr_get(mt_queue, 6));
 			text = bufstr_get(mt_queue, 7);
 			MT_Dequeue();
-			MT_Send(op, id, target, map, value, expected, retried, text);
+			if ((op == "ban" || op == "pick") && (mt_phase != "draft" || (!mt_actualblind && mt_turnwho != mt_me) || mt_turnkind != op || expected != mt_revision))
+				MT_Note("The draft changed before that choice was confirmed.");
+			else if (id == "-" || id == mt_id || op == "join")
+			if (!MT_Send(op, id, target, map, value, expected, retried, text) && op == "say" && mt_chatdraft == "")
+			{
+				MT_Set(text, mt_chatrestore); mt_chatdraft = mt_chatrestore; mt_chatcursor = strlen(text);
+			}
 		}
 		else if (host && mt_dirty && !mt_qstale && time >= mt_applyat && time >= mt_holdat)
 		{
 			mt_sentgen = mt_editgen;
 			MT_Send("configure", mt_id, "-", "-", 0, -1, FALSE, "-");
 		}
-		else if ((mt_engaged || menu_screen == SCREEN_TOURNAMENT) && time >= mt_next)
+		else if ((mt_engaged || menu_screen == SCREEN_TOURNAMENT) && time >= mt_holdat)
+		if (time >= mt_next || (mt_viewticket != "" && mt_phase == "draft" && mt_turnleft >= 0 && time >= mt_turnat + mt_turnleft))
 			MT_Send("state", "-", "-", "-", 0, -1, FALSE, "-");
 	}
+	MT_View();
 	MT_Catalog();
 };
 
@@ -1406,6 +1542,7 @@ void(vector pos, vector size, float seat, float i) MT_SeatRow =
 	}
 	who = MT_Player(i, 0); name = MT_Player(i, 1); mine = (who == mt_me);
 	online = stof(MT_Player(i, 8)); accepted = stof(MT_Player(i, 3)); ready = stof(MT_Player(i, 7));
+	if (mine) { accepted = MT_LocalFlag("accept", accepted); ready = MT_LocalFlag("ready", ready); }
 	sui_style_box(pos, size, 8, mine ? SUI_THEME_SELECTED : SUI_THEME_CHIP, mine ? SUI_THEME_ACCENT : SUI_THEME_EDGE, 1);
 	sui_fill(pos + '0 8 0', [4, size_y - 16], colour, 1, 0);
 	MT_Place(pos + '14 0 0', [24, size_y], ftos(seat + 1), 16, colour);
@@ -1683,7 +1820,7 @@ float(vector p, vector size, float i, float clickable) MT_MapCard =
 	local float hot, th, w, namew, compact;
 	local vector edge, base, tp, ts;
 	id = sprintf("mt_map%g", i);
-	status = MT_Map(i, 1);
+	status = MT_DraftStatus(MT_Map(i, 1), MT_Map(i, 0));
 	if (clickable) sui_action_element(p, size, id, sui_noop);
 	hot = (clickable && sui_is_hovered(id));
 	compact = size_y < 106;
@@ -1711,13 +1848,14 @@ float(vector p, vector size, float i, float clickable) MT_MapCard =
 		sui_fill(tp, ts, SUI_THEME_GOOD, 0.16, 0);
 		MT_Pill(tp + '6 6 0', "PICKED", SUI_THEME_GOOD);
 	}
-	else if (mt_actualblind && mt_phase == "draft" && mt_choice == MT_Map(i, 0))
+	else if (mt_actualblind && mt_phase == "draft" && MT_MyChoice() == MT_Map(i, 0))
 		MT_Pill(tp + '6 6 0', "YOUR CHOICE", SUI_THEME_FOCUS);
 	else if (status == "reserve") MT_Pill(tp + '6 6 0', "RESERVE", SUI_THEME_INFO);
 	MT_Place(p + [10, th + (compact ? 6 : 12)], [size_x - 20, 20], MT_Map(i, 0), 16, (status == "banned") ? SUI_THEME_MUTED : SUI_THEME_TEXT);
 	info = MT_Map(i, 5);
 	if (MT_Map(i, 8) != "") info = strcat(info, "  |  ", MT_Map(i, 8));
 	by = MT_Map(i, 7); w = size_x - 20;
+	if (MT_Map(i, 1) == "pool" && status != "pool") by = "Confirming";
 	if (status != "pool" && by != "")
 	{
 		namew = min(ceil(MT_Width(by, 12, 0)), w - ceil(MT_Width(info, 12, 0)) - 8);
@@ -1734,35 +1872,38 @@ float(vector p, vector size, float i, float clickable) MT_MapCard =
 void(vector size) MT_DrawDraft =
 {
 	local float i, c, bans, picks, myturn, gap, cols, cardw, cardh, thumbh, rows, top, avail, first, last, row, pagerh, need;
-	local float left, urgent, hint, want, tw, cw, me, compact, banner, foot;
+	local float left, urgent, hint, want, tw, cw, me, compact, banner, foot, pending;
 	local vector p, colour;
-	local string text, clock;
+	local string text, clock, status;
 	compact = size_y < 284;
 	MT_Label('16 14 0', "map draft", compact ? 20 : 24, SUI_THEME_ACCENT, size_x - (compact ? 165 : 250));
 	bans = picks = 0;
 	for (i = 0; i < mt_nm; i += 1)
 	{
-		if (MT_Map(i, 1) == "banned") bans += 1;
-		else if (MT_Map(i, 1) != "pool") picks += 1;
+		status = MT_DraftStatus(MT_Map(i, 1), MT_Map(i, 0));
+		if (status == "banned") bans += 1;
+		else if (status != "pool") picks += 1;
 	}
 	MT_Place([size_x - 246, 12], '230 30 0', sprintf("bans %g of %g  |  picks %g of %g", bans, mt_seated, picks, mt_seated), 12, SUI_THEME_DIM, 2);
-	myturn = (mt_turnwho != "" && mt_turnwho == mt_me);
+	pending = (MT_Pending(mt_turnkind, "", -2) != -2);
+	myturn = (mt_turnwho != "" && mt_turnwho == mt_me && !pending);
 	if (mt_actualblind)
 	{
 		me = MT_MeIndex(); myturn = FALSE;
-		if (me >= 0 && mt_choice == "") myturn = (MT_Player(me, 2) == "player");
+		if (me >= 0 && MT_MyChoice() == "") myturn = (MT_Player(me, 2) == "player");
 	}
 	colour = myturn ? SUI_THEME_FOCUS : MT_SeatColour(mt_turnseat);
 	p = [12, compact ? 42 : 52]; banner = compact ? 34 : 52;
 	sui_style_box(p, [size_x - 24, banner], 10, myturn ? (SUI_THEME_PANEL * 0.62 + SUI_THEME_FOCUS * 0.26) : SUI_THEME_CHIP, myturn ? SUI_THEME_FOCUS : SUI_THEME_EDGE, 1);
 	sui_fill(p + '0 6 0', [4, banner - 12], colour, 1, 0);
 	if (myturn) text = (mt_turnkind == "ban") ? "Your turn: ban a map" : "Your turn: pick a map";
+	else if (pending) text = (mt_turnkind == "ban") ? "Map banned" : "Map picked";
 	else text = sprintf("%s is %s", mt_turnname, (mt_turnkind == "ban") ? "banning a map" : "picking a map");
 	if (mt_actualblind)
-		text = mt_choice != "" ? "Choice locked. Waiting for reveal..." : ((mt_turnkind == "ban") ? "Blind bans" : "Blind picks");
+		text = (MT_MyChoice() != "") ? "Choice locked. Waiting for reveal..." : ((mt_turnkind == "ban") ? "Blind bans" : "Blind picks");
 	// P1650's turn clock beside it; at 0 the server bans/picks for whoever is up.
 	left = -1;
-	if (mt_turnleft >= 0) left = max(0, ceil(mt_turnleft - (time - mt_turnat)));
+	if ((!pending || mt_actualblind) && mt_turnleft >= 0) left = max(0, ceil(mt_turnleft - (time - mt_turnat)));  // one shared blind timer
 	urgent = (left >= 0 && left < 10);
 	clock = "";
 	if (left >= 0) clock = (myturn && urgent && !mt_actualblind) ? sprintf("(%g s, or one is chosen for you)", left) : sprintf("(%g s)", left);
@@ -1882,7 +2023,7 @@ void(vector size) MT_DrawSchedule =
 string(float i, float field) MT_Chat = { return bufstr_get(mt_chat, i * MT_CHAT_FIELDS + field); };
 void(float width) MT_WrapChat =
 {
-	local float i, previous, legacy, nw, w, cut, j, at, lo, hi, mid, first;
+	local float i, previous, legacy, nw, w, cut, j, at, lo, hi, mid, first, me, slot, seat, pending;
 	local vector glyph;
 	local string rest, line, prefix;
 	if (mt_chatlines && mt_chatwrapgen == mt_chatgen && mt_chatwrapw == width) return;
@@ -1892,11 +2033,25 @@ void(float width) MT_WrapChat =
 	previous = ui_font_cur; Font_Set(ui_font_ui);
 	legacy = drawfont; drawfont = Font_NativeSlot(legacy);
 	glyph = sui_native_text_size(16);
-	for (i = 0; i < mt_nchat; i += 1)
+	me = MT_MeIndex(); slot = -2;
+	prefix = rest = ""; seat = -1;
+	for (i = 0; mt_chatnl < 240; i += 1)
 	{
-		prefix = strcat(MT_Chat(i, 1), ": ");
+		pending = (i >= mt_nchat);
+		if (!pending)
+		{
+			prefix = strcat(MT_Chat(i, 1), ": "); seat = stof(MT_Chat(i, 3)); rest = MT_Chat(i, 2);
+		}
+		else
+		{
+			slot = MT_Pending("say", "", slot);
+			if (slot == -2) break;
+			prefix = (me >= 0) ? strcat(MT_Player(me, 1), ": ") : "You: ";
+			seat = (me >= 0) ? stof(MT_Player(me, 9)) : -1;
+			rest = MT_ChatText((slot == -1) ? mt_ftext : bufstr_get(mt_queue, slot * MT_QF + 7));
+		}
 		nw = ceil(stringwidth(prefix, TRUE, glyph));
-		rest = MT_Chat(i, 2); w = max(40, width - nw); first = TRUE;
+		w = max(40, width - nw); first = TRUE;
 		while (rest != "" && mt_chatnl < 240)
 		{
 			if (stringwidth(rest, TRUE, glyph) <= w) { line = rest; rest = ""; }
@@ -1929,10 +2084,11 @@ void(float width) MT_WrapChat =
 					line = substring(rest, 0, cut); rest = substring(rest, cut, strlen(rest) - cut);
 				}
 			}
-			bufstr_set(mt_chatlines, mt_chatnl * 4, MT_Chat(i, 3));
-			bufstr_set(mt_chatlines, mt_chatnl * 4 + 1, first ? prefix : "");
-			bufstr_set(mt_chatlines, mt_chatnl * 4 + 2, first ? ftos(nw) : "0");
-			bufstr_set(mt_chatlines, mt_chatnl * 4 + 3, line);
+			bufstr_set(mt_chatlines, mt_chatnl * 5, ftos(seat));
+			bufstr_set(mt_chatlines, mt_chatnl * 5 + 1, first ? prefix : "");
+			bufstr_set(mt_chatlines, mt_chatnl * 5 + 2, first ? ftos(nw) : "0");
+			bufstr_set(mt_chatlines, mt_chatnl * 5 + 3, line);
+			bufstr_set(mt_chatlines, mt_chatnl * 5 + 4, pending ? "1" : "0");
 			// Continuation lines are indented so they never line up with a speaker's name.
 			mt_chatnl += 1; first = FALSE; w = width - 14;
 		}
@@ -1945,13 +2101,15 @@ void() MT_ChatSend =
 	local string text;
 	local float n;
 	text = strtrim(mt_chatdraft);
-	if (text == "" || mt_id == "" || mt_started) return;
+	if (text == "" || text == "-" || mt_id == "" || mt_started) return;
 	// 180 bytes keep the escaped payload well inside the 2048-byte request.
 	n = min(strlen(text), 180);
 	if (n < strlen(text))
 		while (n > 0 && (str2chr(text, n) & 192) == 128) n -= 1;
-	MT_Request("say", mt_id, "-", "-", 0, -1, FALSE, substring(text, 0, n));
-	mt_chatdraft = ""; mt_chatcursor = 0;
+	if (MT_Request("say", mt_id, "-", "-", 0, -1, FALSE, strtrim(substring(text, 0, n))))
+	{
+		mt_chatdraft = ""; mt_chatcursor = 0;
+	}
 };
 
 void(vector size) MT_DrawChat =
@@ -1961,7 +2119,7 @@ void(vector size) MT_DrawChat =
 	MT_Label('16 14 0', "room chat", 24, SUI_THEME_ACCENT, size_x - 32);
 	fieldy = size_y - 48;
 	ui_field("mt_chat_text", [16, fieldy], [size_x - 32 - 88, 34], mt_chatdraft, mt_chatcursor, mt_started ? "Chat closes at launch" : "Message the room...");
-	if (MT_Button("mt_chat_send", [size_x - 96, fieldy], '80 34 0', MT_Busy("say") ? "..." : "Send", 0, (mt_ok && !mt_started && strlen(mt_chatdraft) > 0)))
+	if (MT_Button("mt_chat_send", [size_x - 96, fieldy], '80 34 0', "Send", 0, (!mt_started && strlen(mt_chatdraft) > 0)))
 		MT_ChatSend();
 	top = 52; avail = fieldy - 10 - top;
 	MT_WrapChat(size_x - 32);
@@ -1970,15 +2128,16 @@ void(vector size) MT_DrawChat =
 	y = top + avail - (mt_chatnl - first) * 20;
 	for (k = first; k < mt_chatnl; k += 1)
 	{
-		seat = stof(bufstr_get(mt_chatlines, k * 4));
+		seat = stof(bufstr_get(mt_chatlines, k * 5));
 		colour = (seat >= 0) ? MT_SeatColour(seat) : SUI_THEME_DIM;
-		nw = stof(bufstr_get(mt_chatlines, k * 4 + 2));
-		if (nw > 0) MT_Place([16, y], [nw, 20], bufstr_get(mt_chatlines, k * 4 + 1), 16, colour);
+		nw = stof(bufstr_get(mt_chatlines, k * 5 + 2));
+		if (nw > 0) MT_Place([16, y], [nw, 20], bufstr_get(mt_chatlines, k * 5 + 1), 16, colour);
 		else nw = 14;
-		MT_Place([16 + nw, y], [size_x - 32 - nw, 20], bufstr_get(mt_chatlines, k * 4 + 3), 16, SUI_THEME_TEXT);
+		colour = (bufstr_get(mt_chatlines, k * 5 + 4) == "1") ? SUI_THEME_DIM : SUI_THEME_TEXT;
+		MT_Place([16 + nw, y], [size_x - 32 - nw, 20], bufstr_get(mt_chatlines, k * 5 + 3), 16, colour);
 		y += 20;
 	}
-	if (!mt_nchat) MT_Place([16, top], [size_x - 32, 20], "Say hi. Everyone in the room sees this, players and spectators.", 12, SUI_THEME_MUTED);
+	if (!mt_chatnl) MT_Place([16, top], [size_x - 32, 20], "Say hi. Everyone in the room sees this, players and spectators.", 12, SUI_THEME_MUTED);
 };
 
 // What to do next, as one line: under the panels when the screen has room below
@@ -2028,7 +2187,8 @@ void() MT_Status =
 	}
 	else if (mt_phase == "draft")
 	{
-		if (mt_actualblind) mt_stext = (mt_turnkind == "ban") ? "Blind bans in progress." : "Blind picks in progress.";
+		if (mt_actualblind) mt_stext = (MT_MyChoice() != "") ? "Choice sent. Waiting for the reveal." : ((mt_turnkind == "ban") ? "Blind bans in progress." : "Blind picks in progress.");
+		else if (MT_Pending(mt_turnkind, "", -2) != -2) mt_stext = "Confirming your choice with the room.";
 		else if (mt_turnwho == mt_me) { mt_stext = sprintf("Your turn: %s a map.", mt_turnkind); mt_scolour = SUI_THEME_FOCUS; }
 		else mt_stext = sprintf("Waiting for %s to %s a map.", mt_turnname, mt_turnkind);
 	}
@@ -2085,7 +2245,7 @@ float(vector size, float draw, float textinside) MT_Actions =
 			x -= 10;
 		}
 		// The host's own seat is accepted automatically; the button is only the fallback.
-		if (isplayer && !myaccepted && (!host || (mt_autoaccept == mt_revision && !MT_Busy("accept"))))
+		if (isplayer && !MT_LocalFlag("accept", myaccepted) && (!host || mt_autoaccept == mt_revision))
 		{
 			x -= bw; n += 1;
 			if (draw)
@@ -2108,7 +2268,7 @@ float(vector size, float draw, float textinside) MT_Actions =
 		{
 			x -= bw; n += 1;
 			if (draw)
-			if (MT_Button("mt_ready", [x, y], [bw, 40], myready ? "Not ready" : "I'm ready", myready ? 0 : 1, mt_ok))
+			if (MT_Button("mt_ready", [x, y], [bw, 40], MT_LocalFlag("ready", myready) ? "Not ready" : "I'm ready", MT_LocalFlag("ready", myready) ? 0 : 1, mt_ok && !MT_Busy("ready")))
 				MT_Action("ready", mt_id, "-", "-", !myready);
 			x -= 10;
 		}
@@ -2465,7 +2625,14 @@ void(vector scr, float bottom) MT_DrawToast =
 	local float w, h;
 	text = ""; colour = SUI_THEME_WARN;
 	if (mt_note != "" && time - mt_notetime < 8) text = mt_note;
-	else if (mt_req && mt_userop) { text = "Sending..."; colour = SUI_THEME_DIM; }
+	else if (mt_req && mt_userop)
+	{
+		if (mt_op == "start") text = "Reserving a game server...";
+		else if (mt_op == "lock") text = "Confirming the roster...";
+		else if (mt_op == "join" || mt_op == "create") text = "Opening the room...";
+		else text = "Confirming with the room...";
+		colour = SUI_THEME_DIM;
+	}
 	else if (mt_id != "" && !mt_ok) { text = "Reconnecting to the tournament service..."; colour = SUI_THEME_DIM; }
 	if (text == "") return;
 	// Two lines on a narrow screen rather than cutting off the next step.

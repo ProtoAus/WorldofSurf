@@ -319,8 +319,11 @@ class Rules(unittest.TestCase):
             R.transition(m, 'ready', 'p1', '', dict(observation(m), generation=2))
         m = R.transition(m, 'ready', 'p1', '', data)
         m = R.transition(m, 'start', 'host', '', observation(m))
-        with self.assertRaises(R.Refusal):
-            R.transition(m, 'go', '', '', dict(observation(m), elapsed_ms=4999, tickrate=1000000/15000))
+        for elapsed, lead in ((4999, {}), (999, {'lead_ms': 4000}), (1000, {'lead_ms': 4001})):
+            with self.subTest(elapsed=elapsed, lead=lead), self.assertRaises(R.Refusal):
+                R.transition(m, 'go', '', '', dict(observation(m), elapsed_ms=elapsed, tickrate=1000000/15000, **lead))
+        armed = R.transition(m, 'go', '', '', dict(observation(m), elapsed_ms=1000, lead_ms=4000, tickrate=1000000/15000))
+        self.assertEqual(armed['phase'], 'live')
         m = R.transition(m, 'go', '', '', dict(observation(m), elapsed_ms=5000, tickrate=1000000/15000))
         self.assertEqual(m['phase'], 'live')
         with self.assertRaisesRegex(R.Refusal, 'first GO'):

@@ -1638,6 +1638,8 @@ not just HTTP status. Successful mutations return `status=ok` (release returns
   (`outcome=shared`), keeping places already earned. Repeated `accept`/`ready`
   (and party menu ready re-sends) change nothing, not even the revision.
 - `go`: `elapsed_ms=5000..3600000,tickrate=1..1000` after common 5-second countdown.
+  A game server may send it early with `lead_ms=0..4000` (then `elapsed_ms` >= 5000 - lead_ms) and
+  holds the remainder of the countdown itself; replies carry `go_lead=1` so it knows this service accepts that.
   Locks the round tickrate. The game server owns actual live/deadline clocks after
   this ACK. Neither state polling nor repeated snapshots restart those clocks.
 - `score`: `who,ticks,tickrate,current_map,generation,elapsed_ms,start_elapsed_ms,runid`.
@@ -1700,9 +1702,16 @@ The game server then manages warmup locally (`tournament_warmup`, default 180 s;
 `tournament_warmup_finish`, default 30 s). Readiness or expiry triggers its
 existing `autostart` request; scoring opens only after the acknowledged start.
 A value of 0 for `tournament_warmup` retains the old ready check.
-`say`, `join`, `leave`, `ban` and `pick` tolerate room revisions moved by
-presence or chat. A blind vote must still name a revision from its own window;
-the draft stage and card availability are validated in either mode.
+`say`, `join` and `leave` tolerate room revisions moved by presence or chat.
+`ban`/`pick` with `value=0` (older menus) do too; with `value=1` (current menus) they
+must name the current revision, so a queued click cannot land on a later turn or stage.
+A blind vote must also name a revision from its own window; the draft stage and card
+availability are validated in either mode.
+Each signed reply to a member also carries `view`, a 30 s HMAC ticket. POSTing exactly
+`view`, `revision` and `chat` to the same route returns that member's snapshot, or
+`unchanged=1` when the revision and chat sequence match, with no presence, draft or journal
+write and never a launch handoff; the menu reads it about once a second and keeps the slower
+signed poll for presence, overdue turns and launch.
 The host may remove spectators until launch, competitors in the waiting room.
 A room the directory cannot read or list (or whose JSON id differs from its row)
 is skipped and logged once per process; its members are refused with a plain
