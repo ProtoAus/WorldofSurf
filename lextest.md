@@ -1,8 +1,8 @@
 # lextest.md — things waiting on a human
 
-## P2186 Movement sounds
+## P2186/P2187 Movement sounds
 
-- In **Settings > Audio**, turn up **Movement sounds** and make sure **Effects volume** isn't muted. With Counter-Strike: Source mounted, run on the wooden floor at the start of `surf_beginner` without crouching or holding walk. Listen for wood steps, then turn Movement sounds off and repeat. The Linux smoke test verified the menu writes and sample selection, not speaker output.
+- With an updated client, check that **Settings > Audio > Movement sounds** starts on after upgrading from the old default, and make sure **Effects volume** isn't muted. With Counter-Strike: Source mounted, run on the wooden floor at the start of `surf_beginner` without crouching or holding walk. Listen for wood steps, then turn Movement sounds off and repeat. The Linux smoke test verified the menu writes and sample selection, not speaker output.
 
 ## P2158/P2159 tournaments: warmup, blind draft, rejoin, room prediction, server clock
 

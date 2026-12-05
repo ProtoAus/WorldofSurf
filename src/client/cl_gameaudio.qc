@@ -1,4 +1,4 @@
-/* Opt-in local CSS movement Foley. No movement or recording writes. */
+/* Local CSS movement Foley. No movement or recording writes. */
 float ga_valid, ga_next, ga_ground, ga_water, ga_stride, ga_stepat, ga_variant;
 float ga_steps, ga_lands, ga_splashes, ga_swims, ga_calls, ga_jumps;
 float ga_css, ga_fall, ga_jumpseq, ga_volume, ga_speed, ga_walking;
@@ -32,7 +32,7 @@ void() GA_Assets =
 
 void() GA_Register =
 {
-	registercvar("cl_game_sfx", "0", CVAR_ARCHIVE);
+	GA_RegisterLevel();
 	registercommand("gameaudio_info");
 	registercommand("gameaudio_material");
 	GA_Assets();

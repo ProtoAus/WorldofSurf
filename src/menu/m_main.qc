@@ -8719,7 +8719,7 @@ void() m_init =
 		cvar_set("hl2_hidetools", "1");
 		print("Tool brushes: hidden again (Shown in Graphics lasts one session)\n");
 	}
-	registercvar("cl_game_sfx", "0", 32);     // Same archived default as CSQC, available before joining a map.
+	GA_RegisterLevel();                       // Available in Audio before joining a map.
 	registercvar("ls_wireangle", "0", 32);     // P1453: loading-screen map models, degrees above side on
 	// P1707 (Lex, 22 Nov): a console `map` read no zones on bhop_overthinker (0; the picker's game 7, crc = the lobby's).
 	// Every game this client hosts reads the published copy (sv_zones.qc; sv_phys.c's caps too); dedicated servers --

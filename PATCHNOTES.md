@@ -21,6 +21,9 @@
 
 ## next
 
+### P2187 Movement sounds are on by default
+- Footsteps, landings and water sounds are now enabled when Counter-Strike: Source audio is mounted. This update changes the old saved Off default once; turn Movement sounds off again under Settings > Audio if you prefer silence.
+
 ### P2186 Movement sounds in Audio settings
 - Turn footsteps, landings and water sounds on or adjust their level under Settings > Audio > Movement sounds. These sounds use your installed Counter-Strike: Source audio and also follow Effects volume.
 
