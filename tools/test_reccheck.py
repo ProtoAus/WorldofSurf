@@ -6036,8 +6036,8 @@ def p1927_lie(lines, view, cmds, dq):
 
 def case_final_attempt():
     """P1927: the attempt after a declared restore is judged on its own, re-anchored at the restore's tick, in the
-    three shapes the server writes.  What precedes it is this run's own prefix (SV_RecRewind cut the abandoned rows),
-    not judged here, so the angles never clear while it holds in-run moves; a lie inside the attempt convicts."""
+    three shapes the server writes.  What precedes it is this run's own prefix (SV_RecRewind cut the abandoned rows);
+    P1927b joins it on its own too, so a lie on either side convicts and the abandoned attempt is never joined."""
     for shape in ("load", "warm", "retry"):
         L, V, fx = segmented(shape)
         f, _n = run(L)
@@ -6045,11 +6045,11 @@ def case_final_attempt():
         if f:
             print("        %s" % f)
         verdict, info, faults, notes = anchor_run(L, V)
-        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial"
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "tight"
               and "judged alone" in info.get("angle_final", "")
-              and "BEFORE THE LAST RESTORE NOT JUDGED" in info.get("angle_solo", ""),
-              "%s: the attempt after the restore is judged; the moves before it keep the angles from clearing" % shape)
-        if faults or info.get("angle_rule") != "partial":
+              and "earlier pieces: 1 judged tight" in info.get("angle_final", ""),
+              "%s: the attempt after the restore and the moves before it are each judged (P1927b)" % shape)
+        if faults or info.get("angle_rule") != "tight":
             print("        %s %s %s" % (faults, info.get("angle_rule"), [n for n in notes if "P1927" in n]))
         for deg, rule in ((0.5, "the sidecar is not this recording's"), (20.0, "does not show what this recording sent")):
             verdict, info, faults, _n = anchor_run(L, turned(V, fx["cut"], deg))
@@ -6059,12 +6059,17 @@ def case_final_attempt():
                 print("        %s %s" % (faults, info.get("angle_solo")))
         L2, V2, _fx = segmented(shape, rot={"abandoned": 40.0})
         verdict, info, faults, _n = anchor_run(L2, V2)
-        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial",
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "tight",
               "%s: the abandoned attempt's frames, drawn 40 deg off, are never joined" % shape)
-        L3, V3, _fx = segmented(shape, rot={0: 0.5})
-        verdict, info, faults, _n = anchor_run(L3, V3)
-        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial",
-              "%s: LIMIT: moves before the restore are not judged (BLIND at best)" % shape)
+        for deg in (0.5, 20.0):
+            L3, V3, _fx = segmented(shape, rot={0: deg})
+            verdict, info, faults, _n = anchor_run(L3, V3)
+            check(verdict == "FAULT" and faults and all(": before the restore at tick 300: " in x for x in faults)
+                  and info.get("angle_rule") == "partial",
+                  "%s: the moves before the restore drawn %g deg off fault, named by where they are (P1927b)"
+                  % (shape, deg))
+            if verdict != "FAULT":
+                print("        %s %s" % (faults, info.get("angle_final")))
 
 
 def case_final_attempt_restores():
@@ -6076,14 +6081,15 @@ def case_final_attempt_restores():
           "two loads: the attempt after the second is judged")
     verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
     check(verdict == "FAULT", "two loads: a lie after the second faults")
-    L2, V2, _fx = segmented(restores=(250, 600), rot={1: 0.5})
-    verdict, _i, faults, _n = anchor_run(L2, V2)
-    check(verdict == "BLIND" and not faults,
-          "two loads: LIMIT: moves before the second restore are not judged (BLIND at best)")
+    for seg, where in ((0, "before the restore at tick 250"), (1, "between the restores at ticks 250 and 600")):
+        L2, V2, _fx = segmented(restores=(250, 600), rot={seg: 0.5})
+        verdict, _i, faults, _n = anchor_run(L2, V2)
+        check(verdict == "FAULT" and faults and all(": " + where + ": " in x for x in faults),
+              "two loads: a lie %s faults (P1927b)" % where)
     for shape in ("load", "warm"):
         L, V, fx = segmented(shape, restores=(300, 300))
         verdict, info, faults, notes = anchor_run(L, V)
-        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial"
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "tight"
               and dropped(notes) == [(300, 120)],
               "%s: one save loaded twice at one tick, both abandoned attempts dropped, the last judged" % shape)
         verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
@@ -6092,8 +6098,8 @@ def case_final_attempt_restores():
                      ({"restores": (250, 600)}, "two retries, each charged its time away")):
         L, V, fx = segmented("retry", **kw)
         verdict, info, faults, _n = anchor_run(L, V)
-        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial", "%s: judged" % what)
-        if faults or info.get("angle_rule") != "partial":
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "tight", "%s: judged" % what)
+        if faults or info.get("angle_rule") != "tight":
             print("        %s %s" % (faults, info.get("angle_final")))
         verdict, _i, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
         check(verdict == "FAULT", "%s: a lie after it faults" % what)
@@ -6192,11 +6198,18 @@ def case_final_attempt_journal():
           "a save loaded at tick 0: nothing precedes the attempt, its angles clear on the journal")
     if verdict != "OK":
         print("        %s %s %s" % (faults, info.get("angle_rule"), info.get("angle_journal")))
+    Lw, Vw, fxw = segmented("warm")
+    Jw = journal_for(Lw, Vw, targets=fxw["targets"])
+    verdict, info, faults, _n = anchor_run(Lw, Vw, Jw)
+    check(verdict == "OK" and info.get("angle_anchor") == "held" and "1 anchor: held" in info.get("angle_final", ""),
+          "a warm load at tick 300: the anchor holds over the attempt and over the moves before it (P1927b)")
+    if verdict != "OK":
+        print("        %s %s" % (faults[:1], info.get("angle_final")))
     L, V, fx = segmented()
     J = journal_for(L, V, targets=fx["targets"])
     verdict, info, faults, _n = anchor_run(L, V, J)
-    check(verdict == "BLIND" and info.get("angle_anchor") == "held",
-          "a load at tick 300: the anchor holds over the attempt, the prefix keeps it BLIND")
+    check(verdict == "BLIND" and not faults and "1 anchor: another connection" in info.get("angle_final", ""),
+          "a cold load at tick 300: the moves before it are not held to the journal (a pause follows them; P1927b)")
     lied = set(range(1450, 1850, 4))
     L2, V2 = p1927_lie(L, V, lied, round(30.0 / QUANTUM))
     verdict, info, faults, _n = anchor_run(L2, V2, J)
@@ -6205,6 +6218,186 @@ def case_final_attempt_journal():
           "a lie drawn into the attempt passes the .view/.rec rules and faults on the journal")
     if info.get("angle_anchor") != "fault":
         print("        %s %s" % (faults, info.get("angle_journal")))
+
+
+def case_earlier_pieces():
+    """P1927b: each earlier piece of a restored run is joined on its own, with the same abstentions as the last
+    attempt: a Multi-Session park inside it leaves it unavailable (and its moves uncleared, never faulted on); a retry
+    that restarts the command count into the earlier piece's numbers does not lend it the attempt's frames; a lie the
+    .view/.rec rules cannot see in the earlier piece faults on the journal; a journal that does not reach the earlier
+    piece keeps the anchor from reading held."""
+    L, V, fx = segmented(park_at=100)
+    for deg in (0.0, 20.0):
+        verdict, info, faults, _n = anchor_run(L, turned(V, 4, deg, upto=204) if deg else V)
+        check(verdict == "BLIND" and not faults and info.get("angle_rule") == "partial"
+              and "1 not judged: a pause falls inside it" in info.get("angle_final", ""),
+              "a park inside the moves before the restore: not judged, never faulted (%g deg drawn into it)" % deg)
+        if faults or "a pause falls inside it" not in info.get("angle_final", ""):
+            print("        %s %s" % (faults, info.get("angle_final")))
+    for cs, lag, trimmed in ((1000, 0, False), (1100, 0, False), (1250, 21, True), (1150, 21, False)):
+        L, V, fx = segmented("retry", cs_restart=cs, lag=lag, trimmed=trimmed, land=1 if lag else 0)
+        verdict, info, faults, _n = anchor_run(L, V)
+        check(not faults and "earlier pieces: " in info.get("angle_final", "") and "not judged" not in info.get("angle_final", ""),
+              "a retry restarting the count at %d (lag %d%s): the earlier piece keeps its own frames"
+              % (cs, lag, ", trimmed" if trimmed else ""))
+        if faults:
+            print("        %s %s" % (faults, info.get("angle_final")))
+        verdict, info, faults, _n = anchor_run(L, turned(V, fx["cut"], 0.5))
+        check(verdict == "FAULT" and not any(": before the restore" in x for x in faults),
+              "...and a lie after that retry faults the attempt, not the earlier piece (count at %d)" % cs)
+    L, V, fx = segmented("warm")
+    J = journal_for(L, V, targets=fx["targets"])
+    L2, V2 = p1927_lie(L, V, set(range(1050, 1250, 4)), round(30.0 / QUANTUM))
+    verdict, info, faults, _n = anchor_run(L2, V2, J)
+    check(verdict == "FAULT" and any(": before the restore at tick 300: " in x and "never recorded" in x
+                                     for x in faults)
+          and not any("not this recording's" in x or "does not show" in x for x in faults),
+          "a lie drawn into the moves before the restore passes the .view/.rec rules and faults on the journal")
+    if verdict != "FAULT":
+        print("        %s %s" % (faults, info.get("angle_final")))
+    J2 = journal_for(L, V, targets=fx["targets"], start=fx["cut"] + 2)
+    verdict, info, faults, _n = anchor_run(L, V, J2)
+    check(verdict == "BLIND" and not faults and info.get("angle_anchor") not in (None, "held")
+          and "an earlier piece is not anchored" in info.get("angle_journal", ""),
+          "a journal that opens after the restore: the attempt's anchor holds, the earlier piece's does not, not held")
+    if verdict != "BLIND" or info.get("angle_anchor") == "held":
+        print("        %s %s %s" % (faults, info.get("angle_anchor"), info.get("angle_journal")))
+
+
+def case_earlier_pieces_reviews():
+    """P1927b review 1: an earlier piece is never held to a journal from another connection (a later session's cold
+    load restarts the command count into its numbers); its anchor fault reaches the run's anchor word even when the
+    last attempt's own anchor is not held; a piece no vote establishes a delay for (a 1-tick client whose camera snaps
+    between held angles) convicts only by the command rule; a lie in a piece whose moves vote for its delay still
+    faults on the delay rules (a zero-delay client, or a remote one whose ticks were shifted to look zero-delay); and
+    rcptcheck's stored reason keeps where the fault is."""
+    def cross(restores, cs, lag=0, land=0):
+        L, V, fx = segmented("load", restores=restores, lag=lag, land=land)
+        cut = fx["cut"]
+        last = max(i for i, l in enumerate(L) if l.startswith("cseq "))
+        c0 = int(L[last].split()[1])
+        V2 = V[:cut] + [" ".join([p[0], str(int(p[1]) - c0 + cs)] + p[2:]) for p in (x.split() for x in V[cut:])]
+        L2 = list(L)
+        L2[last] = "cseq %d" % cs
+        return L2, V2, journal_for(L2, V2, start=cut + 2, targets={})
+    for cs, lag, land in ((900, 0, 0), (1100, 0, 0), (1150, 21, 1)):
+        L, V, J = cross((150, 300), cs, lag, land)
+        verdict, info, faults, _n = anchor_run(L, V, J)
+        check(not faults and "anchor: another connection" in info.get("angle_final", ""),
+              "a later session's journal (count restarted at %d): the earlier pieces are not held to it" % cs)
+        if faults:
+            print("        %s" % faults[:1])
+    L, V, fx = segmented("warm")
+    body = len(V) - 4
+    J = journal_for(L, V, targets=fx["targets"], stop=body - 40)
+    L2, V2 = p1927_lie(L, V, set(range(1050, 1250, 4)), round(30.0 / QUANTUM))
+    verdict, info, faults, _n = anchor_run(L2, V2, J)
+    check(verdict == "FAULT" and info.get("angle_anchor") == "fault",
+          "a journal lie before the restore, the last attempt's journal cut short: the anchor word is fault")
+    import inspect
+    ns = dict(globals())
+    exec(inspect.getsource(segmented).replace(
+        "yaw = lambda r: ((90.0 + r * sweep * QUANTUM + 180.0) % 360.0) - 180.0", "yaw = lambda r: YAWF(r)")
+        .replace("def segmented(", "def segmented_y("), ns)
+    ns["YAWF"] = lambda r: ((round((90.0 + 10.0 * (((r + 13) // 40) % 2)) / QUANTUM) * QUANTUM + 180.0) % 360.0) - 180.0
+    L, V, fx = ns["segmented_y"]("load", restores=(105,), ticks=705, lag=1, land=1)
+    verdict, info, faults, _n = anchor_run(L, V)
+    check(not faults, "a 1-tick client snapping between held angles: no delay established, no fault")
+    if faults:
+        print("        %s" % faults[:1])
+    for lag, shift in ((0, 0), (21, 21)):
+        L, V, fx = segmented(lag=lag, trimmed=bool(lag), land=1 if lag else 0)
+        lied = set(range(1000, 1300, 10))
+        out = []
+        for l in L:                     # piece 0 SENT +0.5 deg on 10% of its moves; the .view stays honest
+            q = l.split(" ")
+            if q[0] == "cseq":
+                nxt = int(q[1])
+            elif q[0] == "in":
+                if nxt in lied:
+                    q[8] = "%.4f" % ((round(float(q[8]) / QUANTUM) + round(0.5 / QUANTUM)) * QUANTUM)
+                    l = " ".join(q)
+                nxt += 1
+            out.append(l)
+        V2 = list(V)
+        for i in range(4, fx["cut"]):   # the remote client's frames before the restore shifted to look zero-delay
+            q = V2[i].split()
+            q[2] = str(int(q[2]) + shift)
+            V2[i] = " ".join(q)
+        verdict, info, faults, _n = anchor_run(out, V2)
+        check(verdict == "FAULT" and any(": before the restore at tick 300: " in f for f in faults),
+              "a lie sent before the restore, delay %d%s: faults" % (lag, " shifted to 0" if shift else ""))
+        if verdict != "FAULT":
+            print("        %s %s" % (faults[:1], info.get("angle_final")))
+    check(all("before the restore" in f.split(": ", 1)[-1] for f in faults if "before the restore" in f),
+          "rcptcheck's stored reason (the text after the first ': ') keeps where the fault is")
+    # review A R2-1: a journal already open on a later connection when that player cold-loads an earlier
+    # connection's save runs on across the load (no step back anywhere); its earlier play sits at the prefix's numbers
+    def spans(restores, cs, j0):
+        L, V, fx = segmented("load", restores=restores, trimmed=True)
+        cut = fx["cut"]
+        last = max(i for i, l in enumerate(L) if l.startswith("cseq "))
+        c0 = int(L[last].split()[1])
+        V2 = V[:cut] + [" ".join([p[0], str(int(p[1]) - c0 + cs)] + p[2:]) for p in (x.split() for x in V[cut:])]
+        L2 = list(L)
+        L2[last] = "cseq %d" % cs
+        pre = ["%.4f %d %d 0.00 %.2f 0" % (1.0 + k * 0.01, c, 0, ((-30.0 + 0.25 * k + 180.0) % 360.0) - 180.0)
+               for k, c in enumerate(range(j0, cs))]
+        return L2, V2, journal_for(L2, V[:4] + pre + V2[cut:], start=2, targets={})
+    for restores, cs, j0 in (((300,), 5000, 900), ((150, 300), 2000, 500), ((300,), 1400, 1000)):
+        L, V, J = spans(restores, cs, j0)
+        verdict, info, faults, _n = anchor_run(L, V, J)
+        check(not faults, "a journal open before a cold load of an earlier connection's save (from %d): no fault" % j0)
+        if faults:
+            print("        %s" % faults[:1])
+    # review B R2-A: "another connection" is the recording's count restarting, never one forged backwards frame
+    L, V, fx = segmented("warm", sweep=16)
+    J = journal_for(L, V, targets=fx["targets"])
+    L2, V2 = p1927_lie(L, V, set(range(1050, 1250, 4)), round(30.0 / QUANTUM))
+    # (the backwards frame also cuts the last attempt's tail, so the honest pair reads BLIND: never a fault)
+    for label, lines, view, want in (("drawn lie before the restore", L2, V2, "FAULT"), ("honest", L, V, "BLIND")):
+        q = view[-1].split()
+        stepped = view + [" ".join([q[0][:-1] + "9", str(int(q[1]) - 5)] + q[2:])]
+        verdict, info, faults, _n = anchor_run(lines, stepped, J)
+        check(verdict == want, "%s + one backwards frame at the end: %s, the earlier piece still anchored" % (label, want))
+        if verdict != want:
+            print("        %s %s %s" % (verdict, faults[:1], info.get("angle_final")))
+
+    # review B R3-1: the journal's first `f` is client-written; opening it late or prepending a fake one skips nothing
+    def fake_first(J, label):
+        lines = J.split("\n")
+        i = lines.index("begin")
+        t = next(l for l in lines[i + 1:] if l.startswith("f ")).split()
+        t[3] = str(label)
+        return "\n".join(lines[:i + 1] + [" ".join(t)] + lines[i + 1:])
+    L, V, fx = segmented("warm", sweep=16)
+    L2, V2 = p1927_lie(L, V, set(range(1050, 1250, 4)), round(30.0 / QUANTUM))
+    J = journal_for(L, V, targets=fx["targets"])
+    for label, JJ in (("the journal opened 70 frames in", journal_for(L, V, targets=fx["targets"], start=70)),
+                      ("a fake first f 100 commands early", fake_first(J, 900))):
+        verdict, info, faults, _n = anchor_run(L2, V2, JJ)
+        check(verdict == "FAULT" and info.get("angle_anchor") == "fault",
+              "drawn lie before a warm restore, %s: FAULT, the earlier piece still anchored" % label)
+        if verdict != "FAULT":
+            print("        %s %s" % (verdict, info.get("angle_final")))
+    verdict, info, faults, _n = anchor_run(L, V, fake_first(J, 900))
+    check(not faults, "honest warm run, a fake first f: no fault")
+    # the recording's own count restarting after a piece, with no pause row: the journal is not held to that piece
+    L, V, fx = segmented("warm")
+    cut = fx["cut"]
+    last = max(i for i, l in enumerate(L) if l.startswith("cseq "))
+    c0, cs = int(L[last].split()[1]), 1100
+    V2 = V[:cut] + [" ".join([q[0], str(int(q[1]) - c0 + cs)] + q[2:]) for q in (x.split() for x in V[cut:])]
+    L2 = list(L)
+    L2[last] = "cseq %d" % cs
+    pre = ["%.4f %d %d 0.00 %.2f 0" % (1.0 + k * 0.01, c, 0, ((-30.0 + 0.25 * k + 180.0) % 360.0) - 180.0)
+           for k, c in enumerate(range(900, cs))]
+    J = journal_for(L2, V[:4] + pre + V2[cut:], start=2, targets={})
+    verdict, info, faults, _n = anchor_run(L2, V2, J)
+    check(not any("journal" in f for f in faults) and "anchor: another connection" in info.get("angle_final", ""),
+          "a warm run whose recorded count restarts after the piece: not held to the journal")
+    if any("journal" in f for f in faults) or "anchor: another connection" not in info.get("angle_final", ""):
+        print("        %s %s" % (faults[:1], info.get("angle_final")))
 
 
 def main():
@@ -6293,7 +6486,7 @@ def main():
                case_view_clock_restart, case_view_clock_restart_commands, case_view_clock_restore,
                case_input_cadence, case_input_cadence_startlag,
                case_final_attempt, case_final_attempt_restores, case_final_attempt_frames,
-               case_final_attempt_abstains, case_final_attempt_journal,
+               case_final_attempt_abstains, case_final_attempt_journal, case_earlier_pieces, case_earlier_pieces_reviews,
                case_angle_splice, case_angle_no_sidecar_is_silent, case_view_latewarp_declared):
         # argv: case-name prefixes to run (default all).
         if sys.argv[1:] and not fn.__name__.startswith(tuple(sys.argv[1:])):

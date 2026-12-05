@@ -356,7 +356,8 @@ class CountsJoinLedger(unittest.TestCase):
             self.assertEqual(r.info["identity_violations"], 0)
             self.assertEqual(r.info["join_declared_transform_profile"], post312)
             self.assertEqual(any("COUNTS JOIN BROKEN" in f for f in r.faults), post312)
-            self.assertEqual(receipt_for(text).journal, "FAULT" if post312 else "OK")
+            # P2170: a legacy mismatch is still no fault, but no longer clean either
+            self.assertEqual(receipt_for(text).journal, "FAULT" if post312 else "BLIND")
             if not post312:
                 self.assertIn("PREDATES engine Patch 312", " ".join(r.notes))
 

@@ -49,8 +49,8 @@ def server(fmt, raw, opid=1, context=""):
 
 def fixture(fmt="qwabs4n", disposition="direct", rewrite=0.0, with_op=True,
             serial=2, close_zero=False, wrong_input=False, no_op=False,
-            start=(0.0, 0.0), absolute_post=False):
-    raw = wire(fmt, pose=(0, 0, 0)) if no_op else wire(fmt)
+            start=(0.0, 0.0), absolute_post=False, pose=(30.0, 80.0, 0.0)):
+    raw = wire(fmt, pose=(0, 0, 0)) if no_op else wire(fmt, pose=pose)
     pre = (f32(start[0]), f32(start[1]), 0.0)
     if fmt == "qwdel2n":  # the client's own float32 add, computed here, not by the reader under test
         delta = tuple(f32(v * (360.0 / 65536)) for v in struct.unpack("<hhh", bytes.fromhex(raw[2:])))
@@ -545,6 +545,148 @@ class DeltaAngleCauseTests(unittest.TestCase):
         self.assertEqual(report.info.get("anglecause_delta_framed_frames"), 1, report.info)
         self.assertEqual(report.info.get("anglecause_accounted_operations"), 0)
         self.assertEqual(report.info.get("identity_unresolved"), 1)
+
+    def test_inconsistent_server_row_is_not_custody(self):
+        # P2170 review A F1: a row whose wire is not its target minus lastcmd licenses nothing (unbound, not held)
+        d, row = honest(dx=-15)
+        text = d.j.end()
+        self.assert_held(read(text, {"nonce": NONCE, "operations": {(NONCE, 1): row}}), framed=1)
+        bad = read(text, {"nonce": NONCE, "operations": {(NONCE, 1): dict(row, consistent=False)}})
+        self.assertFalse(bad.faults, bad.faults)
+        self.assert_unbound(bad)
+        self.assertEqual(bad.info.get("anglecause_delta_held_frames"), 0)
+
+    def test_honest_delta_past_360_stays_held_not_refused(self):
+        # P2170: the baseline is the raw view before the clamp, so a delta from a pose near 360 lands past it (here
+        # about 440-520); held to the yaw range (720) it is still a server-matched frame (held), not refused
+        for start, target in (((3.0, 350.0), (30.0, 160.0, 0.0)), ((3.0, -350.0), (0.0, -160.0, 0.0))):
+            with self.subTest(start=start):
+                d = DJ(start)
+                d.frame(dx=-3, n=12)
+                row, raw = d.server(target=target)
+                c = d.apply(row, raw, dx=-3)
+                d.frame(dx=-3, n=6)
+                text = d.j.end()
+                post = [hidcheck._angle_pose(l.split()[11:14]) for l in text.split("\n") if l.startswith("angleop ")][0]
+                self.assertGreater(abs(post[1]), 360.0, post)
+                self.assert_held(read(text, {"nonce": NONCE, "operations": {(NONCE, 1): d.ack(row, c)}}), framed=1)
+
+    def test_late_operation_binds_nothing_and_never_faults(self):
+        # P2170: a reliable set resent after a newer one is parsed late (rigs at 750 ms / 12% loss saw 7; each
+        # faulted the journal "duplicate or reversed"). It binds nothing, even with its own server row: its frame
+        # is unresolved. A repeated identity still faults.
+        d = DJ()
+        d.frame(dx=-3, n=10)
+        row1, raw1 = d.server(target=(10.0, 20.0, 0.0), seq=77, opid=1)
+        d.frame(dx=-3, n=6)
+        row2, raw2 = d.server(target=(30.0, 80.0, 0.0), seq=78, opid=2)
+        c2 = d.apply(row2, raw2, packet=78, dx=-3)
+        d.frame(dx=-3, n=6)
+        d.apply(row1, raw1, packet=77, dx=-3)
+        d.frame(dx=-3, n=4)
+        report = d.read({(NONCE, 2): d.ack(row2, c2), (NONCE, 1): d.ack(row1, c2)})
+        self.assertFalse(report.faults, report.faults)
+        self.assertEqual(report.info.get("anglecause_late_operations"), 1, report.info)
+        self.assertEqual(report.info.get("anglecause_unbound_frames"), 2, report.info)
+        self.assertEqual(report.info.get("anglecause_delta_held_frames"), 1, report.info)    # the newer one only
+        d = DJ()
+        d.frame(dx=-3, n=5)
+        row, raw = d.server(opid=2)
+        d.apply(row, raw, dx=-3)
+        d.frame(dx=-3, n=2)
+        d.apply(row, raw, dx=-3)
+        self.assertTrue(any("duplicate angle-operation identity" in f for f in d.read({}).faults))
+
+    def test_late_absolute_set_binds_nothing(self):
+        # P2170 review B F2: an absolute set carries no packet or ack, so a late one could be spent at any frame.
+        # Two sets in order are both accounted; the same journal with the second numbered below the first: that one
+        # binds nothing (its frame unresolved), no fault.
+        def build(*order):
+            j = Journal(p293=True)
+            j.lines.insert(1, "anglecause 1")
+            pose = (0.0, 0.0, 0.0)
+            j.view(0, 0, pose[0], pose[1])
+            j.lines += ["anglebaseline 0 1 " + bits(pose), "angleend 0 1 " + bits(pose) + " 1"]
+            ops, vcount, serial, label = {}, 1, 1, 0
+            for opid, shorts in zip(order, ((900, 2000), (-400, 7000), (300, -5000))):
+                serial += 1
+                raw = "0a" + struct.pack("<hhh", shorts[0], shorts[1], 0).hex()
+                target = hidcheck.angle_wire("qwabs2n", raw)
+                j.lines.append("angleop 0 %s %d 7 qwabs2n %s direct %s %s %d"
+                               % (NONCE, opid, raw, bits(pose), bits(target), serial))
+                ops[(NONCE, opid)] = server("qwabs2n", raw, opid)
+                pose = target
+                for n in range(4):
+                    label += 1
+                    out = (f32(pose[0] - j.k * 20), f32(pose[1] + j.k * 10), 0.0)
+                    j.frame(label)
+                    j.mouse(10, 20)
+                    j.view(10, 20, out[0], out[1])
+                    vcount += 1
+                    if n == 0:
+                        j.lines += ["anglebaseline 0 %d %s" % (serial, bits(pose)),
+                                    "angleend 0 %d %s %d" % (serial, bits(out), vcount)]
+                    pose = out
+            return read(j.end(), {"nonce": NONCE, "operations": ops})
+        report = build(1, 2)
+        self.assertFalse(report.faults, report.faults)
+        self.assertEqual(report.info.get("anglecause_accounted_operations"), 2, report.info)
+        self.assertEqual(report.info.get("identity_unresolved"), 0, report.info)
+        report = build(2, 1)
+        self.assertFalse(report.faults, report.faults)
+        self.assertEqual(report.info.get("anglecause_late_operations"), 1, report.info)
+        self.assertEqual(report.info.get("anglecause_accounted_operations"), 1, report.info)
+        self.assertEqual(report.info.get("identity_unresolved"), 1, report.info)
+        # review A R2-F1: two queued reliable sets overtaken by a newer one (3, 1, 2): both are late, not just the
+        # first, since lateness is against the highest number seen
+        report = build(3, 1, 2)
+        self.assertFalse(report.faults, report.faults)
+        self.assertEqual(report.info.get("anglecause_late_operations"), 2, report.info)
+        self.assertEqual(report.info.get("anglecause_accounted_operations"), 1, report.info)
+        self.assertEqual(report.info.get("identity_unresolved"), 2, report.info)
+
+    def test_pose_past_the_view_range_is_never_a_baseline(self):
+        # P2170: a baseline 1440 deg of yaw past the result matches it modulo 360, and so does one 360 deg of pitch
+        # past it (which would switch that frame's pitch judgement off); held to the views' range they bind nothing
+        # (unresolved, no fault). 360 deg of yaw past stays in range and is the same angle: accounted, exact.
+        text, scope = fixture()
+        for axis, shift, accounted in ((1, 1440.0, 0), (1, -1080.0, 0), (0, 360.0, 0), (1, 360.0, 1)):
+            with self.subTest(axis=axis, shift=shift):
+                lines = text.split("\n")
+                i = max(k for k, l in enumerate(lines) if l.startswith("anglebaseline 0 2 "))
+                pose = list(hidcheck._angle_pose(lines[i].split()[3:6]))
+                pose[axis] = f32(pose[axis] + shift)
+                lines[i] = "anglebaseline 0 2 " + bits(pose)
+                report = read("\n".join(lines), scope)
+                self.assertFalse(report.faults, report.faults)
+                self.assertEqual(report.info.get("anglecause_accounted_operations"), accounted, report.info)
+                self.assertEqual(report.info.get("identity_unresolved"), 1 - accounted, report.info)
+        # review A R2-F2: the pitch bound on both sides. A save restored at the lobby's limit comes back over the
+        # wire as 89.0002 and is accounted; a set to 95 (only a typed setpos reaches it) binds nothing
+        for pitch, accounted in ((89.0002, 1), (-89.0002, 1), (95.0, 0), (-120.0, 0)):
+            with self.subTest(target_pitch=pitch):
+                t2, s2 = fixture(pose=(pitch, 80.0, 0.0))
+                report = read(t2, s2)
+                self.assertFalse(report.faults, report.faults)
+                self.assertEqual(report.info.get("anglecause_accounted_operations"), accounted, report.info)
+        # an operation turned from 1440 deg of yaw, and an end with a roll of 360: never a source either
+        for edit in ("pre", "roll"):
+            with self.subTest(edit=edit):
+                lines = text.split("\n")
+                if edit == "pre":
+                    i = next(k for k, l in enumerate(lines) if l.startswith("angleop "))
+                    w = lines[i].split()
+                    pre = hidcheck._angle_pose(w[8:11])
+                    w[8:11] = bits((pre[0], pre[1] + 1440.0, pre[2])).split()
+                else:
+                    i = max(k for k, l in enumerate(lines) if l.startswith("angleend 0 2 "))
+                    w = lines[i].split()
+                    end = hidcheck._angle_pose(w[3:6])
+                    w[3:6] = bits((end[0], end[1], 360.0)).split()
+                lines[i] = " ".join(w)
+                report = read("\n".join(lines), scope)
+                self.assertFalse(report.faults, report.faults)
+                self.assertEqual(report.info.get("anglecause_accounted_operations"), 0, report.info)
 
     def test_packet_word_or_later_reliable_packet_is_not_custody(self):
         for packet in (78, 76):

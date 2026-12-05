@@ -840,9 +840,12 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     # (lineno, sum_mx, sum_my, raw_x, raw_y, flags, n_m, n_a, had_d)
     joins = []
     j_mx = j_my = 0.0    # running sum of this window's 'm' counts
+    j_ax = j_ay = 0.0    # P2170: magnitudes of the window's reports %g may have rounded (fractional or >= 1e6)
+    j_hx = j_hy = 0.0    # P2170: what %g can have rounded off each of the window's reports, summed
     j_nm = j_a = 0       # how many 'm' and 'a' records fell in it
     j_raw = None         # the window's 'd' record, if it had one
     bad_pointer = False  # no complete counts join from unusable coordinates
+    noncanon = 0         # P2170: count tokens the engine's %g would not print (in_generic.c prints m/v counts with %g)
     bad_observers = set()  # unusable d/v arithmetic must not become measurements
     bad_key_observer = False  # lost state/counts cannot establish whole-run coverage
     devmaps = []         # (type, id, name) -- Patch 303, the resolved table
@@ -1126,6 +1129,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 x, y = float(tok[3]), float(tok[4])
                 if not (math.isfinite(x) and math.isfinite(y)):
                     raise ValueError
+                noncanon += kind == "m" and (tok[3] != "%g" % x or tok[4] != "%g" % y)
             except ValueError:
                 bad_pointer = True
                 r.fault("line %d: %r pointer coordinates are non-numeric or "
@@ -1136,6 +1140,10 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                     mx, my = j_mx + x, j_my + y
                     if math.isfinite(mx) and math.isfinite(my):
                         j_mx, j_my = mx, my
+                        j_ax += abs(x) if x != int(x) or abs(x) >= 1e6 else 0.0
+                        j_ay += abs(y) if y != int(y) or abs(y) >= 1e6 else 0.0
+                        j_hx += print_half(x)
+                        j_hy += print_half(y)
                         j_nm += 1
                     else:
                         bad_pointer = True
@@ -1171,6 +1179,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                     continue
                 kp = float(tok[7]) if len(tok) == 9 else None
                 ky = float(tok[8]) if len(tok) == 9 else None
+                noncanon += tok[2] != "%g" % float(tok[2]) or tok[3] != "%g" % float(tok[3])
                 view = (lineno + 1, float(tok[2]), float(tok[3]),
                         int(tok[4]), float(tok[5]), float(tok[6]), kp, ky, idover)
                 views.append(view)  # descriptions, not comparative measurements
@@ -1191,11 +1200,13 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 # did not -- a missing 'd' IS the claim that they are equal.
                 exp = j_raw if j_raw is not None else (view[1], view[2])
                 joins.append((lineno + 1, j_mx, j_my, exp[0], exp[1],
-                              view[3], j_nm, j_a, j_raw is not None))
+                              view[3], j_nm, j_a, j_raw is not None, j_ax, j_ay, j_hx, j_hy))
             except ValueError:
                 bad_observers.add("v")
                 r.fault("line %d: 'v' has a non-numeric field" % (lineno + 1))
             j_mx = j_my = 0.0
+            j_ax = j_ay = 0.0
+            j_hx = j_hy = 0.0
             j_nm = j_a = 0
             j_raw = None
             continue
@@ -2405,6 +2416,8 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
         scope = angle_authority or {}
         angle_bases, angle_unbound = angle_trace.resolve(
             r, views, scope.get("operations", {}), scope.get("nonce"))
+    if noncanon:
+        r.info.setdefault("identity_blind", "%d count(s) not in the engine's %%g form" % noncanon)
     snaps = {}
     check_identity(r, idhead, views, controller=controller,
                    unavailable="v" in bad_observers,
@@ -2602,30 +2615,52 @@ def check_counts_join(r, joins, post312):
         return
     # The comparison is between integer device counts and wants to be exact. The
     # tolerance exists only because the engine writes the raw pair with %g, i.e.
-    # six significant digits, so a large sum could round in the file; it is three
-    # orders below one count and cannot mask a real mutation, whose smallest
-    # possible size is exactly one.
-    TOL = 1e-3
-    checked = broke = unjoinable = withd = 0
+    # six significant digits, so a large sum could round in the file.
+    # P2170: from what %g can have rounded, not a fixed 1e-3 (a header gain scaled
+    # up a millionfold turned a 1e-4-count view delta with no report behind it into
+    # degrees: 30 Nov review C). Whole reports under 1e6 print exactly, and so then
+    # does their sum: equal or broken. A fractional report (Wayland's 1/256 steps)
+    # and the delta it feeds lose up to 5e-6 of themselves each; only those
+    # magnitudes widen the bound (cancelling pairs of whole reports widen nothing),
+    # and past FRACTION_MAX of them in one frame the journal is never clean.
+    # Clean only within what the net sum can carry: a cancelling fractional pair adds magnitude, not net (review B
+    # R3 Q2). Broken only past what %g can have rounded off each printed report and the delta (the engine prints
+    # them with %g, which the reader holds them to): honest reports of both signs in one frame keep their rounding
+    # however much they cancel (review A R4-1, 1/256-step reversals). Between the two: never clean, not a fault.
+    def off(a, b, mags, halves):
+        if not mags and abs(a) < 1e6:
+            return 2 if abs(a - b) > 1e-9 else 0
+        if abs(a - b) <= max(1e-9, 5e-6 * (min(mags, 4 * abs(a) + 8) + abs(b))):
+            return 0
+        return 1 if abs(a - b) <= halves + print_half(b) + 1e-9 else 2
+    checked = broke = unjoinable = withd = abs_fed = rounded = 0
     transformed_checked = transformed_unjoinable = 0
     worst = []
-    for (ln, mx, my, rx, ry, flags, nm, na, had_d) in joins[1:]:
+    for (ln, mx, my, rx, ry, flags, nm, na, had_d, ax, ay, hx, hy) in joins[1:]:
+        if max(ax, ay) > FRACTION_MAX:
+            r.info.setdefault("identity_blind", "fractional reports past %g counts in one frame" % FRACTION_MAX)
         if had_d:
             withd += 1
         if na:
             unjoinable += 1
+            # P2170: only an absolute record that fed the view (its window does not join exactly) blocks a clean word;
+            # a pointer-enter or warp at the journal's start feeds nothing (14 of 22 fleet journals with one)
+            abs_fed += bool(off(mx, rx, ax, hx) or off(my, ry, ay, hy))
             if had_d:
                 transformed_unjoinable += 1
             continue
         checked += 1
         if had_d:
             transformed_checked += 1
-        if abs(mx - rx) > TOL or abs(my - ry) > TOL:
+        state = max(off(mx, rx, ax, hx), off(my, ry, ay, hy))
+        rounded += state == 1
+        if state == 2:
             broke += 1
             if len(worst) < 8:
                 worst.append((ln, mx, my, rx, ry, nm))
     r.info["join_checked"] = checked
     r.info["join_broke"] = broke
+    r.info["join_rounded"] = rounded
     r.info["join_transforms"] = withd
     # Opportunities are windows closed by emitted v records, not render frames.
     # The transform counts overlay the checked/unjoinable partition, and exclude
@@ -2636,6 +2671,15 @@ def check_counts_join(r, joins, post312):
     r.info["join_transforms_checked"] = transformed_checked
     r.info["join_transforms_unjoinable"] = transformed_unjoinable
     r.info["join_declared_transform_profile"] = bool(post312)
+    # P2170: a declared transform ('d') or absolute pointer input ('a') takes that frame's view delta out of the join,
+    # so the journal never reads clean (fleet, 6 Dec: 32 and 23 of 545 journals, of which 2 and 4 read OK).
+    if withd:
+        r.info.setdefault("identity_blind", "the input pipeline declared a transform ('d') on %d frame(s)" % withd)
+    if abs_fed:
+        r.info.setdefault("identity_blind", "absolute pointer input ('a') fed the view on %d frame(s)" % abs_fed)
+    if rounded:
+        r.info.setdefault("identity_blind", "%d frame(s) join only within the print's rounding of reports that "
+                          "cancel" % rounded)
 
     if withd:
         r.note("%d of %d view frames carry a 'd' record: the input pipeline "
@@ -2663,6 +2707,9 @@ def check_counts_join(r, joins, post312):
     detail = "; ".join("line %d: sum(m)=(%g,%g) but raw=(%g,%g) over %d report(s)"
                        % (ln, mx, my, rx, ry, nm) for (ln, mx, my, rx, ry, nm) in worst)
     if not post312:
+        # P2170: never clean either: a header without Patch 312's `input` lines would otherwise let a view delta with
+        # no raw report behind it stand (30 Nov review C, its old-header arms). Fleet, 6 Dec: 0 such journals.
+        r.info.setdefault("identity_blind", "counts join unanswerable: no Patch 312 input header")
         # ABSENT IS NOT ZERO. Without the 'd' record this file cannot say whether
         # a difference was a legitimate transform or a mutated delta, and naming
         # it a fault would accuse every pre-312 recording that merely had
@@ -2840,6 +2887,14 @@ def angle_server_row(words):
 # not judged, counted as clamp, and nothing else changes (review 3: marking the stream unusable erased other faults).
 V_YAW_MAX = 720.0
 V_PITCH_MAX = 90.0
+GAIN_MAX = 3.0          # P2170: deg per count; m_yaw 0.022 x sensitivity 100 is 2.2
+def print_half(v):
+    """P2170: the most %g (six significant digits) can have rounded off the value it printed as v: half a unit in v's
+    sixth digit. Rounding never lowers the leading digit's place, so v's place bounds the true value's."""
+    return 0.0 if not v else 5.0 * 10.0 ** (int(("%.5e" % v).split("e")[1]) - 6)
+
+
+FRACTION_MAX = 2000.0   # P2170: counts of fractional (rounded) reports in one frame
 
 
 def _rem360(x):
@@ -2867,6 +2922,7 @@ class AngleCauseTrace:
         self.bad = False
         self.frames = []          # P1865: (line, cl.movesequence) of every `f` record
         self.predicted_candidates = []
+        self.late = 0             # P2170: operations numbered below one already seen for their nonce
 
     def capture(self, words, line, views):
         if len(words) < 2 or words[1] != "0":
@@ -2888,11 +2944,16 @@ class AngleCauseTrace:
             if serial <= self.lastend:
                 raise ValueError("angle operation refers to a closed interval")
             key = (words[2], opid)
-            if key in self.keys or opid <= self.lastop.get(words[2], 0):
-                raise ValueError("duplicate or reversed angle-operation identity")
+            if key in self.keys:
+                raise ValueError("duplicate angle-operation identity")
+            # P2170: a reliable set resent after a newer one is parsed late (rigs at 750 ms / 12% loss: 5 of 109 and
+            # 2 of 107 operations), and faulted the journal. It binds nothing: an absolute set has no packet or ack
+            # to place it, so a late one could be spent at any frame (review B F2). Its frame stays unresolved.
+            late = opid < self.lastop.get(words[2], 0)
+            self.late += late
             self.keys.add(key)
-            self.lastop[words[2]] = opid
-            self.operations.append({"nonce": words[2], "opid": opid, "basis": basis,
+            self.lastop[words[2]] = max(opid, self.lastop.get(words[2], 0))
+            self.operations.append({"nonce": words[2], "opid": opid, "basis": basis, "late": late,
                                     "wirefmt": words[5], "wirehex": words[6],
                                     "disposition": words[7], "pre": pre, "post": post,
                                     "interval": serial, "line": line, "views": views,
@@ -3012,6 +3073,11 @@ class AngleCauseTrace:
             return all(abs(_rem360(x - y)) <= eps
                        for x, y in zip(a, b))
 
+        # P2170: these poses become the identity's baselines, held to the views' range: a yaw tolerance grows with
+        # |yaw|, and a pitch past V_PITCH_MAX switches that frame's pitch judgement off. Roll is always 0.
+        def ranged(*poses):
+            return all(abs(p) <= V_PITCH_MAX and abs(y) <= V_YAW_MAX and r_ == 0 for p, y, r_ in poses)
+
         for serial, end in self.ends.items():
             base = self.baselines.get(serial)
             if base is None or base[1] >= end[2] or base[2] != end[3]:
@@ -3032,7 +3098,7 @@ class AngleCauseTrace:
                 continue  # the existing identity's unjudged seed
             previous = views[ordinal - 2]
             cursor = (previous[4], previous[5], 0.0)
-            valid = close(ep, (current[4], current[5], 0.0), printed=True)
+            valid = ranged(ep, base[0]) and close(ep, (current[4], current[5], 0.0), printed=True)
             count = 0
             deltas, all_bound, predicted = [], True, []
             for op in by_interval.get(serial, []):
@@ -3040,7 +3106,7 @@ class AngleCauseTrace:
                 # P1865: a delta lands where the client's own float32 add puts it, from its observed pre.
                 target = value if kind == "abs" else tuple(_f32(d + p) for d, p in zip(value, op["pre"]))
                 server = authority.get((op["nonce"], op["opid"]))
-                bound = (server is not None and op["nonce"] == nonce
+                bound = (server is not None and op["nonce"] == nonce and not op["late"]
                          and all(server[k] == op[k] for k in
                                  ("nonce", "opid", "basis", "wirefmt", "wirehex")))
                 if bound and kind == "delta":
@@ -3054,7 +3120,7 @@ class AngleCauseTrace:
                     predicted.append((op, kind, value))
                 elif op["disposition"] != "direct":
                     nondirect.add(current[0])
-                valid = (valid and previous[0] < op["line"] < current[0]
+                valid = (valid and previous[0] < op["line"] < current[0] and ranged(op["pre"], op["post"])
                          and op["views"] == ordinal - 1 and bound
                          and op["disposition"] == "direct"
                          and close(op["pre"], cursor, printed=(count == 0))
@@ -3082,6 +3148,7 @@ class AngleCauseTrace:
         # P1865: server-matched frames held back because they carry a delta, and those whose labels agree
         r.info["anglecause_delta_held_frames"] = held
         r.info["anglecause_delta_framed_frames"] = framed
+        r.info["anglecause_late_operations"] = self.late
         r.info["anglecause_predicted_frames"] = 0   # settled by count_predicted once the identity has run
         r.info["anglecause_unapplied_frames"] = len(unbound & nondirect)   # consumed by CSQC or interleaved
         complete = not self.bad and len(r.faults) == faults_before
@@ -3094,7 +3161,7 @@ class AngleCauseTrace:
                         "anglecause_accounted_operations", "anglecause_accounted_frames",
                         "anglecause_unbound_frames", "anglecause_delta_held_frames",
                         "anglecause_delta_framed_frames", "anglecause_predicted_frames",
-                        "anglecause_unapplied_frames"):
+                        "anglecause_unapplied_frames", "anglecause_late_operations"):
                 r.info[key] = None
         return bases, unbound
 
@@ -3386,6 +3453,18 @@ def check_identity(r, head, views, controller=False, unavailable=False,
         return max(2e-6, max(abs(a), abs(b)) * (2.0 ** -22))
 
     PITCH_ENV = 89.0
+    # P2170: what a clamped frame can show: the lobbies' 89 (default.cfg), the client's own 89.9 ceiling, the engine's
+    # -70/+80. A frame the envelope test flags abstains only when its result sits on one of these, between where it
+    # started and where its counts point; anything else is judged (before, any result abstained: a free pitch turn).
+    PITCH_BOUNDS = (89.0, -89.0, 89.9, -89.9, 80.0, -70.0)     # signed: + is down (cl_maxpitch 80, cl_minpitch -70)
+
+    def clamped(bp, pred, res):
+        # ...or from a start already past the bound on its side: a set's angle comes over the wire rounded out (89
+        # restores as 89.000244, 89.9 as 89.901123) and the client clamps it back (review A R2 G1)
+        lo, hi = min(bp, bp + pred), max(bp, bp + pred)
+        return (lo - 1e-4 <= res <= hi + 1e-4 or abs(res - bp) <= 1e-4 or
+                (bp * res > 0 and 0 < abs(bp) - abs(res) <= 0.01)) \
+            and any(abs(res - b) <= 1e-4 and (b > 0) == ((pred > 0) if pred else (bp > 0)) for b in PITCH_BOUNDS)
     hk = None
     if "m_pitch" in head:
         try:
@@ -3444,8 +3523,8 @@ def check_identity(r, head, views, controller=False, unavailable=False,
                 continue
             bp = baseline[0] if baseline else p[4]
             pred = kpt * c[2] + c[6]
-            if (pred > PITCH_ENV - bp or pred < -PITCH_ENV - bp
-                    or abs(bp) > V_PITCH_MAX or abs(c[4]) > V_PITCH_MAX):
+            if (abs(bp) > V_PITCH_MAX or abs(c[4]) > V_PITCH_MAX or
+                    (pred > PITCH_ENV - bp or pred < -PITCH_ENV - bp) and clamped(bp, pred, c[4])):
                 p_abst += 1     # the clamp may have truncated it: not governed
                 p_excl["clamp"] = p_excl.get("clamp", 0) + 1
                 continue
@@ -3595,6 +3674,35 @@ def check_identity(r, head, views, controller=False, unavailable=False,
         r.info[prefix + "no_mouse_longest"] = longest_gap
     if judged and not any(c[1] or c[2] for c in applicable[1:] if c[0] in judged):
         r.info.setdefault("identity_blind", "no judged frame carried a mouse count")
+
+    # P2170: a journal whose scale or sign changed mid-journal, or that shows a view past pitch 90, is judged frame
+    # by frame as before (its faults stand) but never reads clean: one `c` record around a frame lets any counts
+    # make any turn, and a pitch past 90 frees the next frame's pitch (the clamp gate). Fleet, 6 Dec: 1 and 2 of
+    # 541 journals.
+    if any(v[8] for v in views):
+        r.info.setdefault("identity_blind", "the input scale or sign changed during the journal")
+    if any(abs(v[4]) >= V_PITCH_MAX for v in views):
+        r.info.setdefault("identity_blind", "a view at or past pitch %g" % V_PITCH_MAX)
+    # ...and so does a gain no mouse setting makes (|deg per count| past GAIN_MAX: a fraction of a count would turn
+    # degrees under the counts join's floor), a pitch the identity never judged moving, or the journal's first view
+    # not being the judged chain's start.
+    if any(v[7] is None for v in views) and any(v[7] is not None for v in views):
+        r.info.setdefault("identity_blind", "views in both the old and the current form")
+    gains = [abs(x) for v in views for x in consts(v)[:2] if x]
+    if (abs(k) if math.isfinite(k) else 0) > GAIN_MAX or any(g > GAIN_MAX for g in gains):
+        r.info.setdefault("identity_blind", "a gain past %g deg per count" % GAIN_MAX)
+    if not pitch_live and any(abs(c[4] - p[4]) > 1e-6 for p, c in zip(applicable, applicable[1:])):
+        r.info.setdefault("identity_blind", "the pitch moved and this journal judges no pitch")
+    if applicable and any(abs(v[4] - applicable[0][4]) > 1e-6 or abs(v[5] - applicable[0][5]) > 1e-6
+                          for v in views[:views.index(applicable[0])]):
+        r.info.setdefault("identity_blind", "the view moved before the first governed frame")
+    if gov_pitch and any(abs(v[4] - gov_pitch[0][4]) > 1e-6 for v in views[:views.index(gov_pitch[0])]):
+        r.info.setdefault("identity_blind", "the pitch moved before the first frame that governs it")
+    # ...and so does one whose view moved on a frame the identity does not govern (free cursor, +strafe): the next
+    # judged frame is measured from the last judged one, so a turn there and back would never be seen (fleet: 4).
+    if any((c[3] & (VF_STRAFE_X | VF_FREE) and (abs(c[4] - p[4]) > 1e-6 or abs(c[5] - p[5]) > 1e-6)) or
+           (c[3] & VF_STRAFE_Y and abs(c[4] - p[4]) > 1e-6) for p, c in zip(views, views[1:])):
+        r.info.setdefault("identity_blind", "the view moved on a frame the identity does not govern")
 
     if whole:
         r.note("%d frame(s) moved BOTH axes by something other than their recorded "

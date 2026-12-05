@@ -1285,9 +1285,12 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   8 local surf_sandtrap2 TAS runs); P1922's reader follows the recording's `resume` past them, so it is size only.
   Suspected for the rewind (not measured): Rec_ViewSaveEvents' seeding guard skips a session's first event pair
   (SAVED+LOADED in one frame: rec_rp_slseq 0, seq 2), so Rewind_GoLoaded's deep trim never runs.
-- P1927 judges the attempt after a recording's last restore on its own (reccheck.final_attempt). Moves before the
-  last restore are not yet judged, so a restored run reads BLIND at best; next: per-attempt anchors with their own
-  falsifiers (each restore's first move is at its tick; its frames are the command run its `cseq` starts).
+- P1927b judges every piece of a restored run on its own (reccheck.earlier_attempts); pieces before a cold load, retry
+  or park are judged by the .view/.rec rules but not held to the journal. Honest-player cost: a client whose command
+  delay drifts between 0 and 1 tick can fault a piece as it already faults a whole run (the one-frame entry below).
+- P2170 honest-player costs (journal): Wayland input with reports of both signs in one frame reads never clean on about
+  1% of such frames (a long jittery journal is almost always BLIND); a non-lobby server whose maxpitch is not one of the
+  clamp bounds faults a clamped view.
 - Restored recordings with no command numbers (every pre-cmdseq receipt, local TAS `cseq -1`) and an `fzin` outside
   the restore's own hold stay unavailable; a live `retry` has never been recorded (its shape is from the grammar).
 - The one-frame rule false-FAULTs clients with a command delay under 2 ticks (LAN or listen server near the tick

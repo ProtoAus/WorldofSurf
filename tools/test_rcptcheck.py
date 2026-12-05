@@ -706,8 +706,9 @@ def test_pointer_coordinate_content_join():
             rcptcheck.join_journal(r)
         check("pointer %s: actual captured digest checked" % label,
               (("hid", "pointer.hid") in r.digest_checked, r.digest_bad), (True, {}))
+        # P2170: absolute pointer input takes its frame out of the counts join: never clean
         check("pointer %s: known quality/valid content result" % label,
-              r.journal, "OK" if valid else "FAULT")
+              r.journal, ("BLIND" if "absolute" in label else "OK") if valid else "FAULT")
         metrics = r.journal_metrics["metrics"]
         check("pointer %s: consumed views without fabricated join" % label,
               (metrics.get("view_records"), metrics.get("join_checked")), (20, joined))
@@ -742,8 +743,9 @@ def test_observer_numeric_content_join():
             rcptcheck.join_journal(r)
         check("observer %s: actual captured digest checked" % label,
               (("hid", "observer.hid") in r.digest_checked, r.digest_bad), (True, {}))
+        # P2170: a declared transform ('d') takes its frame out of the counts join: never clean
         check("observer %s: quality is not a clean content result" % label,
-              r.journal, "OK" if valid else "FAULT")
+              r.journal, ("BLIND" if label == "finite raw" else "OK") if valid else "FAULT")
         metrics = r.journal_metrics["metrics"]
         check("observer %s: descriptions vs actual angle availability" % label,
               (metrics.get("view_records"), metrics.get("identity_judged")), (20, judged))
@@ -777,8 +779,9 @@ def test_model_numeric_content_join():
             rcptcheck.join_journal(r)
         check("model %s: actual cached digest checked" % label,
               (("hid", "model.hid") in r.digest_checked, r.digest_bad), (True, {}))
+        # P2170: a scale changed mid-journal is never clean
         check("model %s: quality is not clean content" % label,
-              r.journal, "OK" if valid else "FAULT")
+              r.journal, ("BLIND" if "scientific" in label else "OK") if valid else "FAULT")
         metrics = r.journal_metrics["metrics"]
         check("model %s: read records vs actual comparisons" % label,
               (metrics.get("view_records"), metrics.get("identity_judged")),

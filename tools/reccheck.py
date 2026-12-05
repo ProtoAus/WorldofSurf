@@ -49,6 +49,7 @@ Usage:
 import argparse
 import array
 import bisect
+import collections
 import copy
 import glob
 import io
@@ -533,6 +534,7 @@ class Report:
         self.view_history_ok = False  # P1922: that guard held, so the reset history may explain a .view step
         self.angle_final = None       # P1927: the attempt after the last restore, joinable on its own (check_rec)
         self.angle_final_why = None
+        self.angle_pieces = []        # P1927b: the run's earlier pieces, each joinable on its own or saying why not
 
     def fault(self, msg):
         self.faults.append(msg)
@@ -1612,6 +1614,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
     # v10: `pause` / `session`.  cur_horizon is the horizon of the session the
     # walk is in (instart's, then each session's <mt>).
     pauses = []             # (lineno, mt, ticks, why)
+    pause_moves = []        # P1927b: (lineno, angle rows before it, why)
     sessions = []           # (lineno, n, mt, ticks)
     session_edges = []      # only session records that passed their validation
     open_pause = None       # the pause no session has answered yet
@@ -2329,6 +2332,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
                     r.fault("line %d: 'pause' at movetick %d is below the last 'in' "
                             "row's %d" % (lineno + 1, pmt, in_mt))
                 pauses.append((lineno + 1, pmt, ptk, why))
+                pause_moves.append((lineno + 1, len(ang_mt), why))
                 open_pause = (lineno + 1, pmt, ptk, why)
         elif kind == "session" and ver >= 10:
             session_faults = len(r.faults)
@@ -4044,8 +4048,40 @@ def _check_rec(r, path, verbose=False, *, data=None):
                 r.angle_final = {
                     "line": ln, "tick": tick, "start": k0, "cmd": ang_cs[k0],
                     "instart": ang_mt[k0] - tick - (vt1 - vt0),
-                    # in-run moves before it: this patch does not judge them, so they keep the angles from clearing
+                    # in-run moves before it: each earlier piece that clears takes its own off (P1927b)
                     "prior": sum(1 for i in range(k0) if i >= first or ang_mt[i] - (in_start or 0) >= 0)}
+                # P1927b: the pieces before it, each [a restore (or the run's start), the next restore). Each holds
+                # this run's own moves (SV_RecRewind cut the abandoned ones), joined like the last attempt where
+                # nothing inside it moves the clock; its own landing and the next restore's `load`/`retry` pause
+                # are its edges, not inside it.
+                bounds = [(0, None, 0, None, None, True)] + [tuple(m) for m in restore_marks]
+                for j in range(len(bounds) - 1):
+                    ln0, tick0, ks, pvt0, pvt1, fresh0 = bounds[j]
+                    ln1, tick1, ke = bounds[j + 1][:3]
+                    if ke <= ks:
+                        continue        # nothing of this run's own moves came before the next load
+                    hold0 = min((h for h in hold_lines if h > ln0), default=0)
+                    pwhy = None
+                    if ang_cs[ks] < 1:
+                        pwhy = "its first move carries no command number"
+                    elif j and not fresh0:
+                        pwhy = "no `cseq` re-anchors its first move"
+                    elif not j and (in_start is None or in_run != in_start or in_start < 0):
+                        pwhy = "initial timer origin unavailable"
+                    elif any(ln0 < l < ln1 and not (n == ke and w in ("load", "retry")
+                                                    and l == max(p for p, *_ in pause_moves if p < ln1))
+                             for l, n, w in pause_moves):
+                        pwhy = "a pause falls inside it"
+                    elif any(ln0 < l < ln1 and n > ks for l, n in clock_edges):
+                        pwhy = "the viewing clock moves inside it"
+                    elif any(ln0 < l < ln1 and (not j or not l < hold0) for l in fzin_lines):
+                        pwhy = "a release input falls inside it outside its own hold"     # P842's abstention
+                    r.angle_pieces.append({
+                        "paused_after": any(l > ln0 for l, _n, _w in pause_moves),
+                        "line": ln0, "tick": tick0, "start": ks, "end": ke, "end_tick": tick1,
+                        "cmd": ang_cs[ks], "last_cmd": ang_cs[ke - 1], "why": pwhy, "restore": j - 1,
+                        "instart": (in_start or 0) if not j else ang_mt[ks] - tick0 - (pvt1 - pvt0),
+                        "inrun": sum(1 for i in range(ks, ke) if j or ang_mt[i] - (in_start or 0) >= 0)})
             else:
                 r.angle_final_why = "the attempt after the restore at tick %s (line %d) is not judged: %s" % (
                     tick, ln, why)
@@ -4646,6 +4682,11 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     # piece, can clear a run.  `sj` is in `soffs`, so the join loop's min() always has the tick's own frame.
     soffs = (slag - 1, slag, slag + 1) if slag != lag else (lag,)
     sj = slag
+    # P1927b: no rule established this pair's delay: no offset was named (nonzero lag or sweep vote) and the moves'
+    # own votes do not back 0 the way sweep_offset backs a winner (ANG_LAG_VOTE of ANG_LAG_VOTE_MIN or more)
+    backed = sum(1 for offs in moveoffs if offs & {-1, 0, 1})
+    r.angle_unaligned = (not lag and not slag and
+                         not (len(moveoffs) >= ANG_LAG_VOTE_MIN and backed >= ANG_LAG_VOTE * len(moveoffs)))
 
     # THE RESIDUE OF A LAG IS INTRINSIC AND NOT A BUG.  A sidecar that lags by N
     # ticks has nothing to say about the run's first N, and no arithmetic
@@ -4934,7 +4975,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
                                    " -- %d excused; %d of the %d checked past %g deg; cover %.0f%% (P1856)"
                                    % (excused_solo, sbad, len(solo), ANG_SOLO, cover) if excused_solo else "",
                                    "" if covered else
-                                   (" -- NOT CLEARED: %d MOVES BEFORE THE LAST RESTORE NOT JUDGED (P1927)" % prior
+                                   (" -- NOT CLEARED: %d MOVES BEFORE THE LAST RESTORE ARE NOT CLEARED (P1927b)" % prior
                                     if unjoined else
                                     " -- NOT ENOUGH TO JUDGE" if not judged else
                                     " -- EXCUSALS, NOT CLEARED" if excused else
@@ -4974,8 +5015,8 @@ def angle_join(r, rec, frames, prior=0, floor=0):
                    "use" % (source if not rec.angle_epoch else
                             "joined across a %s" % "/".join(rec.angle_epoch)))
         elif unjoined:
-            why = ("it judged only the attempt after the recording's last restore, and %d in-run moves come before "
-                   "it (P1927)" % prior)
+            why = ("it judged the attempt after the recording's last restore, and %d in-run moves before it are not "
+                   "cleared (P1927b)" % prior)
         elif held < ANG_SOLO_MIN:
             why = ("only %d moves held one rendered frame, under the %d it needs"
                    % (held, ANG_SOLO_MIN))
@@ -5482,15 +5523,96 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
                     % (vmax, rec_report.info["ticks"]))
     if rec_report is not None:
         attempt = final_attempt(r, rec_report, judged) if len(r.faults) == clockfaults else None
-        if attempt is not None:
-            rec_report, judged = attempt
+        anchors = []
         if attempt is None:
             angle_join(r, rec_report, judged)
         else:
-            angle_join(r, rec_report, judged, prior=rec_report.angle_final["prior"], floor=ANG_ATTEMPT_MIN)
+            prior, anchors = earlier_attempts(r, rec_report, judged, journal)
+            rec_report, judged = attempt
+            angle_join(r, rec_report, judged, prior=prior, floor=ANG_ATTEMPT_MIN)
         if journal is not None and getattr(r, "cmdrule", None) is not None:
             journal_anchor(r, judged, journal, r.cmdrule)   # P1872: only where the command rule ran
+        # P1927b: the anchor word is the worst of the last attempt's and every judged piece's (the sweep's late-journal
+        # reread stores a fault only on "fault"); it reads held only where all held
+        rank = {"fault": 0, "unexplained": 1, "held": 3}
+        if anchors and min(rank.get(a, 2) for a in anchors) < rank.get(r.info.get("angle_anchor"), 2):
+            r.info["angle_anchor"] = ("fault", "unexplained", "blind")[min(rank.get(a, 2) for a in anchors)]
+            r.info["angle_journal"] = "%s; an earlier piece is not anchored or faulted (P1927b)" % (
+                r.info.get("angle_journal", ""))
     return r
+
+
+def earlier_attempts(r, rec, frames, journal):
+    """P1927b: join each earlier piece of a restored run (rec.angle_pieces) on its own, as final_attempt does the last
+    one -> (the in-run moves before the last attempt that are still not cleared, each judged piece's anchor word).
+    A piece's faults are the run's, naming where they are; a piece that cannot be judged says why and keeps its moves
+    from clearing. Its frames are those P1922 kept whose command numbers lie in its own moves' range: the abandoned
+    attempt after it is numbered past its last, and the one before it below its first."""
+    left = rec.angle_final["prior"]
+    anchors = []
+    tally = collections.Counter()
+    mts, yaws, pits, _instart, source, ver = rec.angles
+    for p in rec.angle_pieces:
+        where = ("before the restore at tick %d" % p["end_tick"] if p["restore"] < 0 else
+                 "between the restores at ticks %d and %d" % (p["tick"], p["end_tick"]))
+        if p["why"]:
+            tally["not judged: " + p["why"]] += 1
+            continue
+        # final_attempt's rule on the frames that can be this piece's: numbered within its moves and drawn before
+        # the next restore's landing (a retry may restart the count into this range; its frames come later).
+        bounded = [f for f in frames if f[1] <= p["last_cmd"] and f[2] <= p["end_tick"] + VIEW_RESTORE_LAND]
+        i = len(bounded)
+        while i > 0 and bounded[i - 1][1] >= p["cmd"] and (i == len(bounded) or bounded[i - 1][1] <= bounded[i][1]):
+            i -= 1
+        sel = bounded[i:]
+        if p["restore"] >= 0 and p["restore"] not in getattr(r, "view_restore_steps", ()):
+            sel = [f for f in sel if f[2] > p["tick"] + VIEW_RESTORE_LAND]
+        if not sel:
+            tally["not judged: no frame of it is left"] += 1
+            continue
+        a = copy.copy(rec)
+        a.angles = (mts[p["start"]:p["end"]], yaws[p["start"]:p["end"]], pits[p["start"]:p["end"]], p["instart"],
+                    source, ver)
+        a.angle_cmds = rec.angle_cmds[p["start"]:p["end"]]
+        a.angle_epoch = []
+        piece = Report(r.path)
+        angle_join(piece, a, sel, floor=ANG_ATTEMPT_MIN)
+        # A piece is shorter than a run, so its own delay vote can fail where the whole run's would not (live,
+        # 1 Dec: a 416-move piece of a player turning hard voted its +31 too weakly and the sweep judged it at +0).
+        # Where nothing establishes the piece's delay, only the command rule (each move against its own command's
+        # frames, no delay) may convict it, and it does not clear.
+        unaligned = getattr(piece, "angle_unaligned", False)
+        if unaligned:
+            piece.faults = [f for f in piece.faults if "does not show what this recording sent" in f]
+            piece.info["angle_rule"] = "unaligned"
+        if journal is not None:
+            # The journal opens with its connection: once the recording's own command count restarts after this piece
+            # (a later numbered move at or below its last: a later session's cold load, a retry) the journal does not
+            # hold this piece's numbers, so it is not anchored. The server writes the count; the .view's could be
+            # stepped back by one forged frame (review B R2-A).
+            # Nor after any pause (a cold load, retry or park): a journal that spans a cold load of an earlier
+            # connection's save holds that connection's own play at numbers that may coincide (review A R2-1), so only
+            # pieces joined by warm loads, on one connection, are held to it. Both tests read server-written rows
+            # only: the journal's own first `f` is the client's to move (review B R3-1).
+            if p["paused_after"] or any(0 < c <= p["last_cmd"] for c in rec.angle_cmds[p["end"]:]):
+                anchors.append("blind")
+                tally["anchor: another connection"] += 1
+            else:
+                if getattr(piece, "cmdrule", None) is not None:
+                    journal_anchor(piece, sel, journal, piece.cmdrule)
+                anchors.append(piece.info.get("angle_anchor"))     # None (no command rule): never "held"
+                tally["anchor: %s" % anchors[-1]] += 1
+        for f in piece.faults:
+            head, sep, tail = f.partition(": ")
+            r.fault("%s: %s: %s" % (head, where, tail) if sep else "%s: %s" % (where, f))
+        rule = piece.info.get("angle_rule")
+        if rule == "tight" and not piece.faults:
+            left -= p["inrun"]
+        tally["FAULT" if piece.faults else "judged by command only" if unaligned else "judged %s" % rule] += 1
+    if tally:
+        r.info["angle_final"] = "%s; earlier pieces: %s" % (
+            r.info.get("angle_final", ""), ", ".join("%d %s" % (n, k) for k, n in sorted(tally.items())))
+    return left, anchors
 
 
 def final_attempt(r, rec, frames):
@@ -5524,7 +5646,7 @@ def final_attempt(r, rec, frames):
     a.angle_cmds = rec.angle_cmds[k:]
     a.angle_epoch = []
     r.info["angle_final"] = ("judged alone: the attempt after the restore at tick %d (line %d), %d moves from command "
-                             "%d, %d frames%s; %d in-run moves before it not judged (P1927)"
+                             "%d, %d frames%s; %d in-run moves before it, each earlier piece joined on its own (P1927b)"
                              % (t, fa["line"], len(mts) - k, c0, len(tail),
                                 "" if stepped else " (none within %d ticks: no step marks it)" % VIEW_RESTORE_LAND,
                                 fa["prior"]))

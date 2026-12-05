@@ -3151,7 +3151,9 @@ def case_teleport_at_the_clamp_is_unresolved():
     r = run(j.end())
     check(not r.faults, "teleport at the clamp: not a fault (%s)"
           % (r.faults[:1] or "none"))
-    check(r.info.get("identity_unresolved") == 1 and has_note(r, "not governed on that frame"),
+    # P2170: the frame that left the clamp did not land on a pitch bound, so its pitch is judged: both axes broke
+    check(r.info.get("identity_unresolved") == 1 and r.info.get("identity_whole") == 1
+          and has_note(r, "moved BOTH axes"),
           "teleport at the clamp: unresolved and said (%s)"
           % r.info.get("identity_unresolved"))
 

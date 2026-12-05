@@ -72,6 +72,45 @@
   sweep <= 0.53%, three journals hold every frame. All stay BLIND; the full-read shadow over every live receipt
   changed no verdict, angles or journal word (only those 4 receipts' stored detail).
 
+
+## P1927b every piece of a restored run judged (6 Dec 2026)
+
+- check_rec's `angle_pieces`: each stretch before a restore (and between restores) with its own clock origin, commands
+  and abstention (a pause, viewing-clock edge or release input inside it, no command number, no fresh cseq, no initial
+  origin). The next restore's own load/retry pause and the piece's landing are its edges.
+- earlier_attempts() joins each piece with final_attempt's frame rule on the frames numbered within the piece's own
+  commands and drawn before the next restore's landing. A piece whose delay is not established (no nonzero offset
+  named, and its moves' votes do not back 0) is convicted only by the command rule: a short piece's vote can fail
+  where a whole run's would not. Piece faults are prefixed with where they are; the final attempt's `prior` is the
+  in-run moves of pieces that did not clear; the run's anchor word is the worst of its pieces'.
+- The journal anchor holds an earlier piece only when no pause row of any kind (cold load, retry, park) follows it in
+  the recording and the recording's own command count does not restart after it: a journal can span a cold load of
+  another connection's save, whose numbers may coincide. Both tests read server-written rows only. Pieces before a
+  cold load or retry are judged by the .view/.rec rules but not anchored (they read no better than BLIND there).
+- Fixtures: test_reccheck.segmented() shapes ("load", "warm", "retry"); case_earlier_pieces and the reviews' cases.
+
+## P2170 journal angle annotations, counts join and never-clean rules (6 Dec 2026)
+
+- A late angle operation (id below one already seen for its nonce, e.g. a reliable set resent after a newer one)
+  binds nothing: its frame is unresolved, never a fault; a repeated identity still faults. Annotation poses (baseline,
+  end, operation before/after) must be in the views' range (pitch 90, yaw 720, roll 0) to become a baseline.
+- Relative sets (svcfte_setangledelta / qwdel2n) stay held (unresolved) even when server-matched: their size is the
+  target minus the client's last sent angle, so accounting them would need a join of each REC command to the frame
+  that built it that does not rest on the client's frame labels. Teleport snaps are also client-predicted
+  (cl_triggers.qc), so most server sets reach the journal as "predicted".
+- Counts join: whole reports under 1e6 print exactly and are compared exactly. With fractional (or >= 1e6) reports,
+  a frame reads clean within 5e-6 of min(magnitudes, 4|sum|+8) + |delta| (what the net sum can carry); past that but
+  within what %g can have rounded off each printed report and the delta (half a unit in each one's sixth digit) it is
+  never clean (`join_rounded`), not a fault; past that it is broken. Every `m`/`v` count must be in the engine's %g
+  form. Fractional reports past FRACTION_MAX (2000) counts in a frame, or a gain past 3 deg/count: never clean.
+- Never clean (identity_blind; every fault still stands): a `c` change of an identity scale or sign; a view at or
+  past pitch 90; the view moved on an ungoverned frame (free cursor, +strafe) or pitch on a +strafe-y frame; a
+  pre-312 header whose join differs; a `d` transform; an `a` record that fed the view; pitch moved where it is not
+  judged; mixed 7/9-field views; the first view (or first pitch-governing view) off the judged chain; a count not in
+  %g form. Pitch clamps abstain only on a signed bound (89/-89/89.9/-89.9/80/-70) on the side the counts push toward
+  (with no pitch push, the side the view started on), between the start and the prediction, or within 0.01 deg of
+  a restore that started past the bound.
+- Fixtures: test_anglecause.py (late operations, ranges), test_journal_neverclean.py.
 ## P1923 a receipt's signed address is the client's (29 Nov 2026)
 
 - `signed server` is the client's netchan address (`cls.netchan.remote_address`, cl_receipt.c rec_sign). Behind
