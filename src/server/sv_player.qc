@@ -1874,6 +1874,8 @@ void(string cmd) SV_ParseClientCommand =
 	cmdargc = tokenize(cmd);
 	c = argv(0);
 	if (c == "tour") { Tour_Command(self, cmdargc); return; }
+	if (c == "ready" || c == "unready")
+		if (Tour_WarmReady(self, c == "ready")) return;
 	// QW's final network message is "drop". Never consume lifecycle commands
 	// as weapon presentation: the engine must run its normal ClientDisconnect.
 	if (!strcmp(c, "drop") || !strcmp(c, "disconnect"))
@@ -2758,6 +2760,8 @@ void(string cmd) SV_ParseClientCommand =
 			return;
 		}
 
+		if (tail == "" && (w == "!ready" || w == "!unready" || w == "/ready" || w == "/unready"))
+			if (Tour_WarmReady(self, w == "!ready" || w == "/ready")) return;
 		if (!strcmp(w, "!time"))
 		{
 			PublicTime_Command(self, tail);

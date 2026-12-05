@@ -146,6 +146,7 @@ float(float reqid, float code, string bdy) ZoneDL_Reply;
 float(float reqid, float code, string bdy) ZonePub_Reply;
 // Patch 635, cl_players.qc: the room list's own request, answered the same way.
 float(float reqid, float code, string bdy) Players_BoardReply;
+float(float reqid, float code, string bdy) Scores_GuideReply;
 float(float reqid, float code, string bdy) Groups_Reply;      // P1590, cl_groups.qc
 // Patch 640, cl_steampic.qc: and a Steam picture's.
 float(float reqid, float code, string bdy) SteamPic_Reply;
@@ -2100,6 +2101,7 @@ void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
 	if (ZoneDL_Reply(reqid, responsecode, resourcebody))
 		return;
 	// Patch 635: and the room list's own board (cl_players.qc), the same way.
+	if (Scores_GuideReply(reqid, responsecode, resourcebody)) return;
 	if (Players_BoardReply(reqid, responsecode, resourcebody))
 		return;
 	if (Groups_Reply(reqid, responsecode, resourcebody))

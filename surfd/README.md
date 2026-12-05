@@ -1631,10 +1631,9 @@ not just HTTP status. Successful mutations return `status=ok` (release returns
   readiness. `ready` sends the same two fields and requires a surviving seat.
   Host `start` requires everyone ready and moves to countdown, not live.
   Server `autostart` needs the arrival but not the readies: the game server
-  vouches for every survivor it does not name in `absent=<who,...>` (unready
-  survivors only, else `absent list invalid`), and those are marked ready. Named
-  ones are forfeited first, sharing last place; one survivor left wins
-  (finished), otherwise countdown. All named, nobody is forfeited: in round 1
+  names missing unready survivors in `absent=<who,...>` after the arrival grace.
+  If anyone is present, countdown starts and the missing players keep their seats
+  and can return while the round is live. If all are named: in round 1
   `No contest: nobody arrived.`; after that the survivors share first place
   (`outcome=shared`), keeping places already earned. Repeated `accept`/`ready`
   (and party menu ready re-sends) change nothing, not even the revision.
@@ -1684,13 +1683,26 @@ played only as the extra round above. Later rounds need fresh arrival/readiness
 and host `start` or server `autostart`; no wall-clock readiness assumption.
 
 Menu party rooms (`/api/tournament-lobbies/action`) use the same rules before
-launch. Each party draft turn has 45 s (`turn_left` in the snapshot); any member
-action, state poll or directory poll that finds it expired makes that player's
-ban/pick from the seeded pool, recorded as theirs with a note. `join` works in
-any open room, always as a spectator, at most once per 10 s per account and
-room; after launch the joiner gets the same `launch` reply as the other members.
-`say`, `join`, `leave`, `ban` and `pick` skip the room revision check (the turn
-and card status guard ban/pick), so join/leave churn cannot keep members stale.
+launch. The default turn-based draft gives each turn 45 s (`turn_left` in the
+snapshot); any member action, state poll or directory poll that finds it expired
+makes that player's ban/pick. Hosts can instead set `draft_mode=blind` before
+locking the room. Blind has one 30 s ban window and one 30 s pick window. The
+signed player's own `my_choice` is visible only to that player; public views and
+revisions reveal nothing until expiry. Bans and picks are deduplicated; any
+missing picks are filled from the unbanned pool. `game_version` is an optional
+reported build label, not an enforced compatibility requirement.
+`join` works in any open room as a new spectator, at most once per 10 s per
+account and room.
+After launch an existing member can also click the same tournament tile in Lobbies
+again: `join` refreshes their presence and returns the current round's handoff
+without changing their seat or live scores. Connect waits for `arrive` on each map.
+The game server then manages warmup locally (`tournament_warmup`, default 180 s;
+`tournament_warmup_finish`, default 30 s). Readiness or expiry triggers its
+existing `autostart` request; scoring opens only after the acknowledged start.
+A value of 0 for `tournament_warmup` retains the old ready check.
+`say`, `join`, `leave`, `ban` and `pick` tolerate room revisions moved by
+presence or chat. A blind vote must still name a revision from its own window;
+the draft stage and card availability are validated in either mode.
 The host may remove spectators until launch, competitors in the waiting room.
 A room the directory cannot read or list (or whose JSON id differs from its row)
 is skipped and logged once per process; its members are refused with a plain

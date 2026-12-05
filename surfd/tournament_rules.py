@@ -224,6 +224,17 @@ def loading(match):
         p.update(ready=0, best_ticks=0, tickrate=0)
 
 
+def finish_draft(m):
+    selected = [c['name'] for c in m['maps'] if c['status'] == 'picked']
+    random.Random(m['_seed'] + ':maps').shuffle(selected)
+    m.update(schedule=selected[:-1], reserve=selected[-1], round_index=1,
+             turn_who='', turn_kind='')
+    for c in m['maps']:
+        if c['name'] == m['reserve']:
+            c['status'] = 'reserve'
+    loading(m)
+
+
 def transition(original, op, actor, display, data, pool=()):
     """Returns a new state; any refusal leaves the input byte-for-byte unchanged."""
     m = copy.deepcopy(original)
@@ -325,14 +336,7 @@ def transition(original, op, actor, display, data, pool=()):
         m['_turn'] += 1
         n = len(m['_order'])
         if m['_turn'] == 2*n:
-            selected = [c['name'] for c in m['maps'] if c['status'] == 'picked']
-            random.Random(m['_seed'] + ':maps').shuffle(selected)
-            m.update(schedule=selected[:-1], reserve=selected[-1], round_index=1,
-                     turn_who='', turn_kind='')
-            for c in m['maps']:
-                if c['name'] == m['reserve']:
-                    c['status'] = 'reserve'
-            loading(m)
+            finish_draft(m)
         else:
             order = m['_order'] if m['_turn'] < n else list(reversed(m['_order']))
             m['turn_who'] = order[m['_turn'] % n]
@@ -354,9 +358,8 @@ def transition(original, op, actor, display, data, pool=()):
     elif op in ('start', 'autostart'):
         require(phase == 'loading' and m['_arrived'], 'map has not arrived')
         if op == 'autostart':
-            # The game server vouches for every survivor it does not name in `absent`; it names a player
-            # 120 s after arrival at the earliest, after 60 s of continuous absence (up to 300 s while
-            # someone is still connecting). Named players are forfeited first.
+            # The game server reports missing players after the arrival grace. If anyone is
+            # ready, start the clock without forfeiting the missing seats: they can still return.
             roster = competitors(m)
             raw = data.get('absent') or ''
             require(isinstance(raw, str), 'absent list invalid')
@@ -372,16 +375,10 @@ def transition(original, op, actor, display, data, pool=()):
             elif absent and len(absent) == len(roster):
                 m.update(phase='aborted', outcome='no-contest', note='No contest: nobody arrived.')
             else:
-                gone = [unready[who] for who in absent]
                 for p in roster:
-                    if p['who'] in absent:
-                        p.update(role='eliminated', place=len(roster) - len(gone) + 1)
-                    else:
-                        p['ready'] = 1
-                if gone:
-                    m['note'] = crown(m, "%s didn't arrive and %s out." % (listed(gone), 'is' if len(gone) == 1 else 'are'))
-                    if len(competitors(m)) == 1:
-                        m['phase'] = 'finished'
+                    p['ready'] = 1
+                if absent:
+                    m['note'] = '%s can still rejoin from Lobbies.' % listed([unready[who] for who in absent])
         if m['phase'] == 'loading':
             require(all(p['ready'] for p in competitors(m)), 'every surviving competitor must ready')
             m['phase'] = 'countdown'

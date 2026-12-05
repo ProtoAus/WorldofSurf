@@ -27,7 +27,7 @@
 // 0 the replay, 1..8 the board's, 9 and 10 the live trail's pair (cl_trail.qc,
 // Patch 475 -- two so a finished run can fade while the next one builds over it).
 // 3.25 MiB a slot at LN_CAP, counted off Line_Alloc's own arenas.
-#define LN_SLOTS   70           // 0 the replay, 1..8 board lines, 9 and 10 the live run, 11..66 more, 67 68 the ghost's, 69 TAS
+#define LN_SLOTS   71           // adds a pooled tournament warmup guide after the TAS line
 #define LN_S_BOARD 1            // the first board slot and the first trail slot,
 #define LN_S_TRAIL 9            // which pick a slot's width (Line_SlotPx)
 #define LN_S_MORE  11           // Patch 649: the first of the fifty-six further board slots
@@ -38,7 +38,8 @@
 #define LN_S_GHOST 67
 #define LN_S_GHR   68
 #define LN_S_TASREF 69          // P1087: the branch a TAS go cut off (Trail_TASKeep), pooled
-#define LN_TOTAL   (LN_S_MORE * LN_CAP + (LN_S_GHR - LN_S_MORE) * LN_CAP2 + LN_CAP2 + LN_CAP)
+#define LN_S_TOUR  70
+#define LN_TOTAL   (LN_S_MORE * LN_CAP + (LN_SLOTS - LN_S_MORE - 1) * LN_CAP2 + LN_CAP)
 // A slot's first sample in the arenas, its capacity, and whether it is the live run's.
 // Patch 760: the replay's, the live run's and the race ghost's whole-run PB are fixed
 // where they always were; every other slot is given what its run needs from the rest

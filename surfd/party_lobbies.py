@@ -21,6 +21,9 @@ import tournament_rules as rules
 ONLINE_TTL = 35
 IDLE_TTL = 900
 TURN_SECONDS = 45  # per party draft ban/pick, then a seeded map is chosen for that player
+BLIND_SECONDS = 30
+OPTIONAL = ('buzzer_beaters', 'draft_mode', 'game_version')
+VERSION = re.compile(r'[A-Za-z0-9][A-Za-z0-9. +_()\-]{0,31}\Z')
 JOIN_COOLDOWN = 10  # seconds between one account's joins of one room: each join bumps the revision
 JOURNAL_KEEP = 64  # request ids per account: retries come seconds apart, and this bounds the table
 FIELDS = ('op', 'id', 'revision', 'request', 'capacity', 'round_seconds', 'target', 'map', 'value', 'kind', 'tiers', 'profile', 'pool', 'text')
@@ -48,14 +51,19 @@ def parse_payload(payload):
     rules.require(not re.search(r'%(?![0-9A-Fa-f]{2})', payload), 'bad encoding')
     try:
         # UTF-8 for chat text; every other field is still checked against ASCII patterns below.
-        pairs = parse_qsl(payload, strict_parsing=True, encoding='utf-8', errors='strict', max_num_fields=len(FIELDS) + 1)
+        pairs = parse_qsl(payload, strict_parsing=True, encoding='utf-8', errors='strict', max_num_fields=len(FIELDS) + len(OPTIONAL))
     except (ValueError, UnicodeError):
         raise rules.Refusal('bad payload')
     keys = tuple(k for k, v in pairs)
-    rules.require(keys in (FIELDS, FIELDS + ('buzzer_beaters',)), 'ordered tournament fields required')
+    tail = keys[len(FIELDS):]
+    rules.require(keys[:len(FIELDS)] == FIELDS and tail == tuple(k for k in OPTIONAL if k in tail),
+                  'ordered tournament fields required')
     data = dict(pairs)
     if 'buzzer_beaters' in data:
         rules.buzzer_setting(data)
+    if 'game_version' in data:
+        rules.require(bool(VERSION.fullmatch(data['game_version'])), 'bad game version')
+    rules.require(data.get('draft_mode', 'sequential') in ('sequential', 'blind'), 'bad draft mode')
     rules.require(data['op'] in OPS, 'bad operation')
     rules.require(data['id'] == '-' or HEX32.fullmatch(data['id']), 'bad id')
     rules.require(bool(HEX32.fullmatch(data['request'])), 'bad request')
@@ -92,13 +100,56 @@ def room_state(row):
     return m
 
 
+def blind_vote(m, who, data):
+    vote = m['_blind']
+    rules.require(data['op'] == m['turn_kind'] and vote['revision'] <= int(data['revision']) <= m['revision'] and
+                  who in m['_order'], 'not your draft stage')
+    card = next((c for c in m['maps'] if c['name'] == data['map']), None)
+    rules.require(card is not None and card['status'] == 'pool', 'map is not available')
+    votes = vote['choices']
+    rules.require(who not in votes or votes[who] == data['map'], 'choice already submitted')
+    votes[who] = data['map']
+
+
+def blind_clock(m, now):
+    # Only the timer reveals votes, regardless of how many are in. Pending choices
+    # have no public counters, no attributed cards, and never bump the revision.
+    vote = m.setdefault('_blind', dict(until=now + BLIND_SECONDS, revision=m['revision'], choices={}))
+    m['turn_who'] = ''
+    if now < vote['until']:
+        return m
+    banning = m['turn_kind'] == 'ban'
+    cards = {c['name']: c for c in m['maps']}
+    for who in m['_order']:
+        card = cards.get(vote['choices'].get(who))
+        if card and card['status'] == 'pool':
+            card.update(status='banned' if banning else 'picked', by=who)
+    m['revision'] += 1
+    if banning:
+        m['turn_kind'] = 'pick'
+        m['_blind'] = dict(until=now + BLIND_SECONDS, revision=m['revision'], choices={})
+    else:
+        missing = len(m['_order']) - sum(c['status'] == 'picked' for c in cards.values())
+        available = sorted(n for n, c in cards.items() if c['status'] == 'pool')
+        for name in random.Random(m['_seed'] + ':blind-fill').sample(available, missing):
+            cards[name]['status'] = 'picked'
+        m.pop('_blind')
+        rules.finish_draft(m)
+        m['menu_phase'] = 'ready'
+    return m
+
+
 def turn_clock(m, now):
     """Party draft clock: stamps each new turn and makes an overdue turn's ban/pick.
     Returns the new state, or None when nothing changed. Callers hold BEGIN IMMEDIATE."""
     if m is None or m.get('menu_started'):
         return None
     if m['phase'] != 'draft':
-        return {k: v for k, v in m.items() if k != '_turn_at'} if '_turn_at' in m else None
+        return {k: v for k, v in m.items() if k not in ('_turn_at', '_blind')} if '_turn_at' in m or '_blind' in m else None
+    if m.get('draft_mode') == 'blind':
+        if '_blind' not in m or now >= m['_blind']['until']:
+            return blind_clock(m, now)
+        return None
     at = m.get('_turn_at')  # [turn index, start time]
     if not (isinstance(at, list) and len(at) == 2 and at[0] == m['_turn']):
         return dict(m, _turn_at=[m['_turn'], now])
@@ -202,7 +253,7 @@ def register(app, d):
                 if row['touched'] < now-IDLE_TTL:
                     reap(row['id'])
 
-    def snapshot(db, m, now):
+    def snapshot(db, m, now, who=''):
         out = rules.public(m)
         # Detailed and public snapshots never carry a handoff or node address.
         out.pop('addr', None)
@@ -213,7 +264,11 @@ def register(app, d):
             p['menu_online'] = int(sid in seen and now-ONLINE_TTL < seen[sid] <= now)
             p.setdefault('menu_ready', 0)
         at = m.get('_turn_at')
-        if m['phase'] == 'draft' and isinstance(at, list):
+        if m['phase'] == 'draft' and '_blind' in m:
+            out['turn_left'] = max(0, m['_blind']['until'] - now)
+            if who:
+                out['my_choice'] = m['_blind']['choices'].get(who, '')
+        elif m['phase'] == 'draft' and isinstance(at, list):
             out['turn_left'] = max(0, at[1] + TURN_SECONDS - now)
         return out
 
@@ -248,16 +303,13 @@ def register(app, d):
         launch = None
         if m and m.get('menu_started'):
             member = db.execute('SELECT 1 FROM tournament_party_members WHERE account=? AND party=?', (sid, m['id'])).fetchone()
-            live = db.execute('SELECT state FROM tournament_matches WHERE id=?', (m['id'],)).fetchone()
-            if member and live and tournaments.reserved(db, m['node']):
-                match = json.loads(live['state'])
-                if match['phase'] not in rules.TERMINAL:
-                    # Clients connect only once the node has loaded the round's map (its
-                    # `arrive`): one still loading the waiting map when the node changes
-                    # level hangs on "Changing map" (SV_Begin_f from different level).
-                    ready = int(bool(match.get('_arrived')) or match['phase'] != 'loading' or match.get('generation', 1) > 1)
-                    launch = dict(id=m['id'], epoch=m['epoch'], addr=m['addr'], map=m['schedule'][0], ready=ready)
-        return dict(ok=1, status=status, me=accounts.who_of(sid), party=snapshot(db, m, now) if m else None, launch=launch)
+            match = tournaments.current(db, m['node']) if member else None
+            if match and match['id'] == m['id'] and match['phase'] not in rules.TERMINAL:
+                # Every round waits for `arrive`. A client still signing on when the
+                # node changes level can hang on "Changing map".
+                ready = int(bool(match.get('_arrived')) or match['phase'] != 'loading')
+                launch = dict(id=m['id'], epoch=m['epoch'], addr=m['addr'], map=match['current_map'], ready=ready)
+        return dict(ok=1, status=status, me=accounts.who_of(sid), party=snapshot(db, m, now, accounts.who_of(sid)) if m else None, launch=launch)
 
     def stats_view(db, limit):
         view = standings(db, d.clock())
@@ -370,7 +422,7 @@ def register(app, d):
                     rules.require(d.rate_ok(sid, now, 10, 'party-create'), 'try again shortly')
                     tournaments.map_pool(db, d, rules.settings(data))
                     m = rules.create(secrets.token_hex(16), '', name, '', who, name, data)
-                    m.update(menu_phase='waiting')
+                    m.update(menu_phase='waiting', draft_mode=data.get('draft_mode', 'sequential'))
                     m['_accounts'][who] = sid
                     db.execute('INSERT INTO tournament_parties VALUES(?,?,?)', (m['id'], d.game_json(m), now))
                     db.execute('INSERT INTO tournament_party_members VALUES(?,?,?)', (sid, m['id'], now))
@@ -383,17 +435,21 @@ def register(app, d):
                     rules.require(op in ('say', 'join', 'leave', 'ban', 'pick') or int(data['revision']) == m['revision'],
                                   'stale revision; resync')
                     if op == 'join':
-                        # Any open room, even after launch: result() then hands the joiner the launch address.
-                        rules.require(active is None and m['phase'] not in rules.TERMINAL, 'party closed or already joined')
-                        rules.require(who not in m['_accounts'] or m['_accounts'][who] == sid, 'ambiguous account handle')
-                        rules.require(who not in m.get('_kicked', ()), 'removed from this room')
-                        rules.require(who in m['_accounts'] or len(m['_accounts']) < 256, 'account history full')
-                        joins = m.setdefault('_joins', {})
-                        rules.require(now >= joins.get(who, 0) + JOIN_COOLDOWN, 'try again shortly')
-                        joins[who] = now
-                        m = rules.transition(m, 'enter', who, name, data)
-                        m['_accounts'][who] = sid
-                        db.execute('INSERT INTO tournament_party_members VALUES(?,?,?)', (sid, m['id'], now))
+                        if active and active['party'] == m['id'] and m.get('menu_started'):
+                            # The same signed room click reconnects existing members. Only refresh
+                            # menu presence; never re-seat the caller or touch the live match.
+                            rules.require(m['_accounts'].get(who) == sid, 'not a current member')
+                        else:
+                            rules.require(active is None and m['phase'] not in rules.TERMINAL, 'party closed or already joined')
+                            rules.require(who not in m['_accounts'] or m['_accounts'][who] == sid, 'ambiguous account handle')
+                            rules.require(who not in m.get('_kicked', ()), 'removed from this room')
+                            rules.require(who in m['_accounts'] or len(m['_accounts']) < 256, 'account history full')
+                            joins = m.setdefault('_joins', {})
+                            rules.require(now >= joins.get(who, 0) + JOIN_COOLDOWN, 'try again shortly')
+                            joins[who] = now
+                            m = rules.transition(m, 'enter', who, name, data)
+                            m['_accounts'][who] = sid
+                            db.execute('INSERT INTO tournament_party_members VALUES(?,?,?)', (sid, m['id'], now))
                     else:
                         rules.require(active is not None and active['party'] == m['id'], 'not a current member')
                         rules.require(not m.get('menu_started') or op == 'leave', 'chat is closed' if op == 'say' else 'already started')
@@ -454,10 +510,17 @@ def register(app, d):
                                 m = rules.transition(m, 'seat', who, name, data)
                                 for p in m['players']:
                                     p['menu_ready'] = 0
+                        elif op in ('ban', 'pick') and m.get('draft_mode') == 'blind':
+                            rules.require(m['phase'] == 'draft', 'draft is closed')
+                            blind_vote(m, who, data)
                         else:
                             if op == 'configure':
                                 tournaments.map_pool(db, d, rules.settings(data))
                             m = rules.transition(m, op, who, name, data, tournaments.map_pool(db, d, m['settings']) if op == 'lock' else ())
+                            if op == 'configure' and data.get('draft_mode', m.get('draft_mode', 'sequential')) != m.get('draft_mode', 'sequential'):
+                                m['draft_mode'] = data['draft_mode']
+                                for p in m['players']:
+                                    p.update(accepted=0, ready=0, menu_ready=0)
                             if op == 'leave':
                                 db.execute('DELETE FROM tournament_party_members WHERE account=?', (sid,))
                     if m['phase'] in rules.TERMINAL:
@@ -469,6 +532,12 @@ def register(app, d):
                 if m and m['phase'] in rules.TERMINAL:
                     db.execute('DELETE FROM tournament_parties WHERE id=?', (m['id'],))
                 elif m:
+                    # Signed transport authenticates the sender, not the reported build.
+                    if 'game_version' in data and op != 'leave':
+                        for p in m['players']:
+                            if p['who'] == who:
+                                p['game_version'] = data['game_version']
+                                break
                     db.execute('UPDATE tournament_parties SET state=?,touched=? WHERE id=?', (d.game_json(m), now, m['id']))
                     db.execute('UPDATE tournament_party_members SET seen=? WHERE account=? AND party=?', (now, sid, m['id']))
                 db.execute('INSERT INTO tournament_party_proofs VALUES(?,?)', (proof, int(until)))

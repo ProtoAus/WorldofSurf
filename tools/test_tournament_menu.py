@@ -78,13 +78,17 @@ def fixture():
     statements += ['mt_req=mt_wire=0; MT_ClearQueue(); MT_Action("ready",mt_id,"-","-",(MT_Player(0,1)!=MT_Player(1,1)));']
     check('strstrofs(mt_payload,"&value=1",0)>=0', 'native nonunit string truth encoded canonically')
     statements += ['mt_req=mt_wire=0; MT_Action("create","-","-","-",0,0);']
-    check('cvar("cl_tourney_buzzer_default")==1 && strstrofs(mt_payload,"&buzzer_beaters=1",0)>=0',
-          'buzzer beaters initially default on')
-    statements += ['mt_req=mt_wire=0; cvar_set("cl_tourney_buzzer_default","0"); MT_Action("create","-","-","-",0,0);']
-    check('strstrofs(mt_payload,"&buzzer_beaters=0",0)>=0', 'new room uses saved preference')
-    statements += ['mt_req=mt_wire=0; mt_buzzer=1; MT_Action("configure",mt_id,"-","-",0);']
-    check('strstrofs(mt_payload,"&buzzer_beaters=1",0)>=0 && cvar("cl_tourney_buzzer_default")==0',
-          'configure uses room toggle without changing default')
+    check('strstrofs(mt_payload,"&buzzer_beaters=1&draft_mode=sequential",0)>=0', 'buzzer beaters default on')
+    statements += ['mt_req=mt_wire=0; mt_buzzer=0; mt_blind=1; cvar_set("ui_menu_version","0.1.72");',
+                   'MT_Action("configure",mt_id,"-","-",0);']
+    check('strstrofs(mt_payload,"&buzzer_beaters=0&draft_mode=blind&game_version=0.1.72",0)>=0',
+          'configure can disable buzzer and select blind; action reports game version')
+    blind = dict(party, phase='draft', ruleset_id='d'*64, draft_mode='blind', my_choice=party['maps'][0]['name'],
+                 turn_kind='ban', turn_left=29,
+                 players=[dict(p, game_version='0.1.71') for p in players])
+    check(snapshot(blind) + ' && mt_actualblind && mt_choice==MT_Map(0,0) && MT_Player(0,10)=="0.1.71"',
+          'blind caller choice and reported versions adopted')
+    check(snapshot(party), 'ordinary room remains compatible')
     statements += ['mt_req=mt_wire=0;']
     for key, value in (('id', 'b'*32), ('epoch', 'g'*32), ('addr', 'evil.invalid:27510'),
                        ('addr', '127.0.0.1:27510;'), ('map', 'surf_bad;quit')):
@@ -103,6 +107,22 @@ def fixture():
     check('tq_connects==0 && !mt_req', 'consent revoked before callback refuses launch')
     statements += ['ms_consent=FS_TERMS_ONLINE; mt_wire=92; mt_req=0;', 'MT_Reply(92,0,'+literal(reply)+');']
     check('tq_connects==0 && mt_wire==0', 'late timed-out callback only drains its wire')
+    running = dict(party, phase='loading', menu_started=1, ruleset_id='d'*64)
+    pending = dict(ok=1, me=host, party=running, launch=dict(launch, ready=0))
+    ready = dict(pending, launch=launch)
+    check(snapshot(running) + ' && mt_started', 'valid launched party snapshot')
+    statements += ['MT_Set("'+ident+'@'+launch['addr']+'",mt_launched);',
+                   'bufstr_set(mt_directory,4,"live"); tq_connects=0; tq_calls=0; mt_req=mt_wire=0;',
+                   'MH_TourTile(0,\'0 0 0\',\'200 60 0\');']
+    check('menu_screen==SCREEN_TOURNAMENT && tq_calls==1 && mt_op=="join" && tq_connects==0',
+          'live Lobbies tile requests a signed reconnect, not a cached connect')
+    statements += ['mt_phase_wire=2; MT_Reply(mt_req,0,'+literal(pending)+');']
+    check('tq_connects==0 && mt_launchaddr==""', 'reconnect waits for the new round map')
+    statements += ['mt_wire=mt_req=93; mt_phase_wire=2; MT_Set("state",mt_op);', 'MT_Reply(93,0,'+literal(ready)+');']
+    check('tq_connects==1 && tq_connect=="connect 127.0.0.1:27510\\n"',
+          'arrival poll completes explicit reconnect to the same address and epoch')
+    statements += ['TQ_Launch('+literal(launch)+');']
+    check('tq_connects==1', 'arrival polls do not keep reconnecting')
     # Exercise actual button conditionals with drawing sinks. This catches QC's
     # unusual ?: precedence (the renderer otherwise receives float -> red vector).
     statements += ['sui_begin(800,600);', 'MT_Button("probe-regular",\'20 20 0\',\'140 36 0\',"Native");']
@@ -184,6 +204,12 @@ def main():
                        'void(string cmd) TQ_Connect;\n'
                        'void(vector pos,vector size,float radius,vector fill,vector edge,float alpha) TQ_Box;\n'
                        'void(vector pos,string text,float want,vector colour,float alpha) TQ_Ink;\n'+text)
+    home = src/'menu/m_home.qc'
+    text = home.read_text()
+    marker = 'if (sui_is_released(id))\n\t{\n\t\tmenu_screen = SCREEN_TOURNAMENT;'
+    if text.count(marker) != 1:
+        raise RuntimeError('Lobbies tile release fixture hook must be unique')
+    home.write_text(text.replace(marker, marker.replace('sui_is_released(id)', 'TRUE')))
     mainfile = src/'menu/m_main.qc'; text = mainfile.read_text()
     if text.count('Lob_Init();') != 1:
         raise RuntimeError('menu init fixture hook must be unique')

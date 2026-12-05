@@ -1946,6 +1946,116 @@ void() Scores_LineAll =
 		Scores_Note(sprintf("%g ticked", added));
 };
 
+// The tournament's guide has its own pooled line slot. Do not toggle a player's
+// selected rows or open/change their board. The existing replay cache is shared.
+#define GUIDE_MAX 6
+float guide_active, guide_req, guide_sent, guide_tier, guide_n, guide_i, guide_fetch, guide_st;
+float guide_rep[GUIDE_MAX];
+
+float() Scores_GuideActive =
+{
+	return serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0" && !rec_wt_on;
+};
+
+float(float reqid, float code, string body) Scores_GuideReply =
+{
+	local int root, rows, row;
+	local float i, rep;
+	if (!guide_req || reqid != guide_req) return FALSE;
+	guide_req = 0;
+	if (!Scores_GuideActive()) return TRUE;
+	root = !code ? json_parse(body) : 0;
+	if (root)
+	{
+		if (json_get_string(json_find_object_child(root, "map")) == serverkey("map"))
+		{
+			rows = json_find_object_child(root, "rows");
+			for (i = 0; i < min(20, json_get_length(rows)) && guide_n < GUIDE_MAX; i += 1)
+			{
+				row = json_get_child_at_index(rows, i);
+				rep = json_get_float(json_find_object_child(row, "rep"));
+				if (rep >= 1 && rep < 16777216 && rep == floor(rep))
+				{
+					guide_rep[guide_n] = rep; guide_n += 1;
+				}
+			}
+		}
+		json_free(root);
+	}
+	return TRUE;
+};
+
+float(string path) Scores_GuideMatches =
+{
+	local float fh, i, fields, track, leg, seg, began;
+	local string s, map, crc, expected;
+	fh = fopen(path, FILE_READ);
+	if (fh < 0) return FALSE;
+	map = crc = ""; track = leg = seg = began = 0;
+	for (i = 0; i < 128 && fseek(fh) < fsize(fh); i += 1)
+	{
+		s = fgets(fh); fields = tokenize(s);
+		if (fields && argv(0) == "begin") { began = TRUE; break; }
+		if (fields < 2) continue;
+		if (argv(0) == "map") map = strcat(argv(1), "");
+		else if (argv(0) == "mapcrc") crc = strcat(argv(1), "");
+		else if (argv(0) == "track") track = stof(argv(1));
+		else if (argv(0) == "leg") leg = stof(argv(1));
+		else if (argv(0) == "startseg") seg = stof(argv(1));
+	}
+	fclose(fh);
+	expected = serverkey("tournament_mapcrc");
+	return began && map == serverkey("map") && !track && !leg && !seg && strlen(crc) && strlen(expected) && !strcasecmp(crc, expected);
+};
+
+void() Scores_GuideFrame =
+{
+	local string dir, path;
+	local float rep;
+	if (!Scores_GuideActive())
+	{
+		if (!guide_active) return;
+		if (wt_lj_phase && wt_lj_slot == LN_S_TOUR) Watch_LineJobStop();
+		Line_Clear(LN_S_TOUR);
+		if (guide_fetch && Online_ReplayRep() == guide_fetch && !rec_sb_wantrep && !sb_ln_fetch) Online_ReplayClear();
+		guide_active = guide_req = guide_tier = guide_n = guide_i = guide_fetch = guide_st = 0;
+		return;
+	}
+	guide_active = TRUE;
+	if (guide_st || rec_sb_wantrep) return;
+	if (ui_consent_ver < FS_TERMS_ONLINE && cvar("rec_terms") < FS_TERMS_ONLINE) return;
+	dir = cvar_string("lobby_dir");
+	if (dir == "") return;
+	if (guide_req && cltime - guide_sent > OB_DEADLINE) guide_req = 0;
+	if (guide_req) return;
+	if (guide_i >= guide_n && guide_tier < 2)
+	{
+		guide_i = guide_n = 0;
+		guide_req = Online_NextReq(); guide_sent = cltime;
+		if (!uri_get(sprintf("%s/api/board?map=%s&track=0&leg=0&tier=%s&style=clean&limit=20",
+		             dir, uri_escape(serverkey("map")), guide_tier ? "community" : "ranked"), guide_req)) guide_req = 0;
+		guide_tier += 1;
+		return;
+	}
+	if (guide_i >= guide_n || sb_ln_fetch) return;
+	rep = guide_rep[guide_i];
+	if (guide_fetch == rep && Online_ReplayRep() == rep)
+	{
+		Online_ReplayPoll();
+		if (Online_ReplayState() == ORS_FETCH) return;
+		if (Online_ReplayState() == ORS_READY && wt_lj_phase) return;
+		path = Online_ReplayFile();
+		if (Online_ReplayState() == ORS_READY && path != "" && Scores_GuideMatches(path))
+			if (Watch_LineJobStart(LN_S_TOUR, path, 0)) guide_st = SBL_BUILD;
+		Online_ReplayClear(); guide_fetch = 0; guide_i += 1;
+	}
+	else if (Online_ReplayState() != ORS_FETCH && !wt_lj_phase)
+	{
+		if (Online_ReplayFetchIn(rep, Online_CacheDir(serverkey("map"), 0, 0))) guide_fetch = rep;
+		else guide_i += 1;
+	}
+};
+
 /*
   Every frame, board open or not: one builder step, and the download of a line
   waiting for its file -- only while no watch is waiting on the same fetch.
@@ -1960,6 +2070,7 @@ void() Scores_LinesFrame =
 	// the call site because a line job is queued from this frame and the value has
 	// to be the one asked for, not one a previous frame latched.
 	sb_ln_llegread = cvar("sb_ln_lineleg");
+	Scores_GuideFrame();
 	sb_ln_tok = min(SBL_BURST, sb_ln_tok + (cltime - sb_ln_tokt) / SBL_EVERY);
 	sb_ln_tokt = cltime;
 	Online_MomPoll();
@@ -2007,7 +2118,12 @@ void() Scores_LinesFrame =
 	{
 		k = Watch_LineJobStep();
 		if (k)
-		if (wt_lj_slot >= LN_S_GHOST)
+		if (wt_lj_slot == LN_S_TOUR)
+		{
+			guide_st = k > 0 ? SBL_ON : 0;
+			if (k <= 0) Line_Clear(LN_S_TOUR);
+		}
+		else if (wt_lj_slot >= LN_S_GHOST)
 			RG_JobDone(k);
 		else
 		{
@@ -2108,11 +2224,11 @@ float() Scores_LinesOn =
 // the 2D pass will use (see Watch_Path).
 void() Scores_LinesPin =
 {
-	if (!cvar("hud_lines_board") && !cvar("hud_lines_nums")
-	 && !cvar("hud_linegraph_labels"))
-		return;
-	if (!Scores_LinesOn())
-		return;
+	if (!(guide_st == SBL_ON && Scores_GuideActive()))
+	{
+		if (!cvar("hud_lines_board") && !cvar("hud_lines_nums") && !cvar("hud_linegraph_labels")) return;
+		if (!Scores_LinesOn()) return;
+	}
 	makevectors(getproperty(VF_ANGLES));
 	project(getproperty(VF_ORIGIN) + v_forward * 256);
 };
@@ -2122,6 +2238,15 @@ void() Scores_LinesDraw =
 {
 	local float i, ahead, n;
 
+	if (guide_st == SBL_ON && Scores_GuideActive())
+	{
+		Line_ViewFrame();
+		Line_StatsReset();
+		Line_WindowOff();
+		ln_nomk = TRUE;
+		Line_Draw(LN_S_TOUR, 99999999, '0 0 0', 1, 0.95);
+		ln_nomk = FALSE;
+	}
 	if (!cvar("hud_lines_board") && !cvar("hud_lines_nums")
 	 && !cvar("hud_linegraph_labels"))
 		return;

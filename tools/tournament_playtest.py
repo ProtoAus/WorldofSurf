@@ -32,7 +32,8 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 RUN_DIRS = ('forward', 'back', 'moveleft', 'moveright')
-ROUND_END_CHECKS = ('live_panel_closed', 'round_end_run_started', 'round_end_hold_voids_run', 'round_end_timer_idle')
+ROUND_END_CHECKS = ('live_panel_closed', 'results_player_moved')
+REJOIN_CHECKS = ('host_gap_kept_match_live', 'lobbies_host_rejoined')
 MAPS = ('surf_prelude', 'surf_liopleurodon2', 'surf_aircontrol',
         'surf_forbidden_ways', 'surf_lux', 'surf_lo_tek')
 ORIGINS = ('https://play.proto.bar', 'https://dl.proto.bar', 'https://proto.bar')
@@ -154,10 +155,9 @@ def stable_ports(out):
     return ports['http'], ports['game']
 
 
-def vm_key(src, vm, compiler):
-    """Everything one VM is built from: the compiler, its .src list and each listed
-    file (already origin-rewritten), so a menu edit does not rebuild csprogs."""
-    h = hashlib.sha256((digest(compiler)+'|'+vm+'|').encode())
+def vm_key(src, vm, compiler, flags):
+    """Hash compiler, flags and origin-rewritten inputs for one VM."""
+    h = hashlib.sha256(json.dumps([digest(compiler), vm, flags]).encode())
     listing = (src/(vm+'.src')).read_text()
     h.update(listing.encode())
     for line in listing.splitlines():
@@ -219,7 +219,12 @@ def prepare(args):
     (rig/'ftesurf').mkdir()
     outputs = dict(sv_progs='qwprogs.dat', cl_progs='csprogs.dat', m_progs='menu.dat')
     for vm in ('sv_progs', 'cl_progs', 'm_progs'):
-        cached = cache/(vm+'-'+vm_key(src, vm, bin_dir/'fteqcc64')[:32]+'.dat')
+        flags = ['-O2', '-Wall', '-v', '-max_strings', '4194304', '-srcfile', vm+'.src']
+        if vm == 'cl_progs':
+            flags.append('-Fomitarraydefs')
+        elif vm == 'm_progs':
+            flags += ['-DUI_MENU_VERSION="'+(ROOT/'VERSION').read_text().strip()+'"', '-DUI_MENU_DEVELOPMENT=1']
+        cached = cache/(vm+'-'+vm_key(src, vm, bin_dir/'fteqcc64', flags)[:32]+'.dat')
         if cached.is_file():
             print('Reusing compiled '+vm+' (sources unchanged)', flush=True)
             copy_file(cached, rig/'ftesurf'/outputs[vm])
@@ -227,8 +232,7 @@ def prepare(args):
             continue
         print('Preparing local '+vm+' (compiler log retained in '+str(rig)+')', flush=True)
         with (rig/(vm+'-build.log')).open('w') as log:
-            subprocess.run([str(bin_dir/'fteqcc64'), '-O2', '-Wall', '-v',
-                            '-max_strings', '4194304', '-srcfile', vm+'.src'],
+            subprocess.run([str(bin_dir/'fteqcc64'), *flags],
                            cwd=src, stdout=log, stderr=subprocess.STDOUT, check=True)
         copy_file(rig/'ftesurf'/outputs[vm], cached)
         # Keep the three newest builds of each VM.
@@ -236,7 +240,7 @@ def prepare(args):
             old.unlink()
     profile_names = ('server', 'player', 'partner')
     term_text = (ROOT/'src/shared/sh_defs.qc').read_text()
-    tier = int(re.search(r'#define\s+FS_TERMS_ONLINE\s+(\d+)', term_text)[1])
+    tier = int(re.search(r'#define\s+FS_TERMS_JOURNAL\s+(\d+)', term_text)[1])
     for who in profile_names:
         profile = rig/who
         gd = profile/'ftesurf'
@@ -464,8 +468,11 @@ def menu_tab_click(client, rig, name):
     """Narrow rooms split players/settings into tabs: open the one holding the control."""
     if menu_click(client, rig, name):
         return True
-    tab = 'mt_view_players' if name.startswith('mt_seat') else 'mt_view_maps'
-    menu_click(client, rig, tab)
+    if name.startswith('mt_seat'):
+        if not menu_click(client, rig, 'mt_players_next'):
+            menu_click(client, rig, 'mt_view_players')
+    else:
+        menu_click(client, rig, 'mt_view_maps')
     return False
 
 
@@ -501,7 +508,8 @@ def native_failures(rig):
 def run(args, rig, manifest):
     # Consent is never inherited from a played profile or silently granted to a
     # human. Only this invocation's synthetic automated actors are preaccepted.
-    tier = int(re.search(r'#define\s+FS_TERMS_ONLINE\s+(\d+)', (ROOT/'src/shared/sh_defs.qc').read_text())[1])
+    term = 'FS_TERMS_JOURNAL' if args.smoke else 'FS_TERMS_ONLINE'
+    tier = int(re.search(r'#define\s+'+term+r'\s+(\d+)', (ROOT/'src/shared/sh_defs.qc').read_text())[1])
     consent = rig/'player/ftesurf/data/consent.txt'
     human = rig.parent/'cache/human-consent.txt'
     if args.smoke:
@@ -526,7 +534,9 @@ def run(args, rig, manifest):
     setup_steps = 0
     tour = getattr(args, 'tour', False)
     tour_step = 0
-    run_step, run_dir, run_at, status_mark, live_at = 0, 0, 0.0, 0, 0.0
+    status_mark = None
+    rejoin_step, rejoin_mark = 0, 0
+    warmup_step = 0
     shots = set()
 
     def shot(client, name):
@@ -593,7 +603,8 @@ def run(args, rig, manifest):
         partner_replied = False
         while player.process.poll() is None:
             now = time.monotonic()
-            if args.smoke and (now-started > (360 if tour else 200) + (150 if args.round_end else 0) or now-stage_at > (100 if tour or args.round_end else 45)):
+            if args.smoke and (now-started > (360 if tour else 200) + (150 if args.round_end else 0) + (70 if args.blind else 0)
+                               or now-stage_at > (100 if tour or args.round_end or (stage == 'draft' and args.blind) else 45)):
                 raise RuntimeError('Bounded main-menu smoke timed out at '+stage)
             native_failures(rig)
             if server.process.poll() is not None:
@@ -670,7 +681,7 @@ def run(args, rig, manifest):
                 elif peer['role']=='player':
                     if party['phase']=='lobby' and not peer['accepted']:
                         menu_click(partner, rig, 'mt_accept')
-                    elif party['phase']=='draft' and party['turn_who']==peer['who']:
+                    elif party['phase']=='draft' and (party['turn_who']==peer['who'] or args.blind):
                         index = next(i for i,c in enumerate(party['maps']) if c['status']=='pool')
                         menu_map(partner, rig, index)
                     elif party['phase']=='loading' and not peer.get('menu_ready'):
@@ -685,6 +696,10 @@ def run(args, rig, manifest):
                             menu_tab_click(player, rig, 'mt_capacity' if party['capacity'] < seats else 'mt_capacity_down')
                         elif args.round_end and party.get('round_seconds', 60) > 60:
                             menu_tab_click(player, rig, 'mt_seconds_down')
+                        elif args.round_end and party.get('buzzer_beaters'):
+                            menu_tab_click(player, rig, 'mt_buzzer')
+                        elif args.blind and party.get('draft_mode') != 'blind':
+                            menu_tab_click(player, rig, 'mt_draftmode')
                         elif peer and peer['role']!='player':
                             shot(player, 'mt-lobby-waiting.png')
                             menu_tab_click(player, rig, 'mt_seat'+str(party['players'].index(peer)))
@@ -723,11 +738,13 @@ def run(args, rig, manifest):
                                 menu_click(player, rig, 'mt_lock')
                     elif party['phase']=='draft' and not shot(player, 'mt-draft.png') and not (
                             any(c['status']=='picked' for c in party['maps']) and shot(player, 'mt-draft-picks.png')
-                            and shot(partner, 'partner-draft-picks.png')) and party['turn_who']==host['who']:
+                            and shot(partner, 'partner-draft-picks.png')) and (party['turn_who']==host['who'] or args.blind):
                         index = next(i for i,c in enumerate(party['maps']) if c['status']=='pool')
                         menu_map(player, rig, index)
                     elif party['phase']=='loading':
-                        checks['native_draft_complete'] = bool(party['schedule'])
+                        checks['native_draft_complete'] = bool(party['schedule']) and (not args.blind or (
+                            party.get('draft_mode') == 'blind' and any(c['status'] == 'banned' and c['by'] for c in party['maps'])
+                            and any(c['status'] in ('picked', 'reserve') and c['by'] for c in party['maps'])))
                         if shot(player, 'mt-ready-check.png'):
                             pass
                         elif not host.get('menu_ready'):
@@ -759,80 +776,73 @@ def run(args, rig, manifest):
                     if e['launch']['id']==m['id'] and e['launch']['addr']==endpoint})==2
                 checks['native_occupants_two'] = occupants == 2 and active_players == 2
                 checks['native_bound_identities_two'] = sessions == 2 and all(p.get('ready') for p in m['players'] if p['role']=='player')
-                if partner and m['phase']=='loading':
-                    peer = next((p for p in m['players'] if len(actors)>1 and p['who']==actors[1]['who']), None)
-                    if peer and not peer['ready']:
-                        partner.send('tourney_open')
-                        click(partner, 'tour_ready')
-                if args.smoke and m['phase']=='loading':
-                    host = next(p for p in m['players'] if p['who']==m['host'])
-                    player.send('tourney_open')
-                    if not host['ready']:
-                        click(player, 'tour_ready')
-                    elif all(p['ready'] for p in m['players'] if p['role']=='player'):
-                        click(player, 'tour_start')
+                if args.smoke and partner and m['phase'] == 'loading' and active_players == 2:
+                    hostlog = console_text(rig, player)
+                    if warmup_step == 0 and 'Warmup is open.' in hostlog:
+                        player.send('screenshot tournament-warmup.png\ncmd say /ready\ncmd say /unready')
+                        warmup_step = 1
+                    elif warmup_step == 1 and 'Not ready. Warmup continues.' in hostlog:
+                        checks['warmup_ready_unready'] = 'Ready for the scored round.' in hostlog
+                        player.send('cmd say /ready')
+                        partner.send('cmd say /ready')
+                        warmup_step = 2
                 if m['phase']=='live':
                     checks['server_live'] = True
-                    if args.smoke and not args.round_end:
+                    if args.rejoin:
+                        if rejoin_step == 0 and checks['native_occupants_two']:
+                            player.stop()
+                            natives.remove(player)
+                            (rig/'player-console.log').rename(rig/'player-before-restart.log')
+                            player = Native(rig, 'player', player_command)
+                            natives.append(player)
+                            player.send('menu_restart')
+                            rejoin_step = 1
+                        elif rejoin_step == 1 and active_players == 1:
+                            checks['host_gap_kept_match_live'] = all(p['role'] == 'player' for p in m['players'])
+                            rejoin_mark = len(S.playtest_events)
+                            rejoin_step = 2
+                        elif rejoin_step == 2:
+                            if not menu_click(player, rig, 'home_tour'+m['id'][:12]):
+                                menu_click(player, rig, 'home_tab0')
+                            else:
+                                rejoin_step = 3
+                        elif rejoin_step == 3 and checks['native_occupants_two']:
+                            checks['lobbies_host_rejoined'] = any(e['op'] == 'join' and e['me'] == m['host'] and
+                                e['launch'] and e['launch']['id'] == m['id'] and e['launch']['ready'] == 1
+                                for e in S.playtest_events[rejoin_mark:])
+                            break
+                    if args.smoke and not (args.round_end or args.rejoin):
                         player.send('screenshot tournament-live.png')
                         break
-                    if args.round_end and run_step == 0:
+                    if args.round_end and status_mark is None:
                         player.send('screenshot tournament-live.png')
                         status_mark = len(console_text(rig, player))
                         player.send('tournament status')
-                        live_at = time.monotonic()
-                        run_step, run_dir, run_at = 1, 0, time.monotonic() + 1.2
-                    elif args.round_end and run_step == 1 and time.monotonic() > run_at:
-                        # Walk out of the start zone and keep walking until the round ends (a released key
-                        # can slide back into the start, which cancels the run). Try each direction.
-                        if not run_dir:
-                            # The host clicked Start in F6; the countdown must have closed it (P1635).
-                            checks.setdefault('live_panel_closed', 'tournament: open 0 ' in console_text(rig, player)[status_mark:])
-                        mark = len(console_text(rig, player))
-                        player.send('cmd timer')
-                        time.sleep(1.2)
-                        state = re.search(r'timer: (\w+) on', console_text(rig, player)[mark:])
-                        if state and state[1] == 'running':
-                            checks['round_end_run_started'] = True
-                            run_step, run_at = 3, time.monotonic() + 3
-                        elif run_dir >= len(RUN_DIRS):
-                            raise RuntimeError('round-end check: the host run did not start (cmd timer: %s)'
-                                               % (state[1] if state else 'no reply'))
-                        else:
-                            if run_dir:
-                                player.send('-'+RUN_DIRS[run_dir-1])
-                            else:
-                                player.send('+jump')    # hopping clears a big start zone faster (surf_aircontrol)
-                            player.send('+'+RUN_DIRS[run_dir])
-                            run_dir += 1
-                            run_at = time.monotonic() + 6
-                    elif args.round_end and run_step == 3 and time.monotonic() > run_at:
-                        mark = len(console_text(rig, player))
-                        player.send('cmd timer')
-                        time.sleep(1.2)
-                        state = re.search(r'timer: (\w+) on', console_text(rig, player)[mark:])
-                        run_at = time.monotonic() + 3
-                        if not (state and state[1] == 'running') and time.monotonic() - live_at < 25:
-                            player.send('-'+RUN_DIRS[run_dir-1])
-                            player.send('-jump')
-                            run_step, run_dir = 1, 0
-                if args.round_end and run_step == 3 and m['phase'] in ('results', 'finished', 'aborted'):
-                    player.send('-'+RUN_DIRS[run_dir-1])
-                    player.send('-jump')
-                    time.sleep(2)
+                if args.round_end and status_mark is not None and m['phase'] == 'results':
                     text = console_text(rig, player)
-                    checks['round_end_hold_voids_run'] = 'run cancelled (tournament hold)' in text
-                    player.send('cmd timer')
-                    time.sleep(1.5)
-                    checks['round_end_timer_idle'] = 'timer: idle on' in console_text(rig, player)[len(text):]
+                    checks['live_panel_closed'] = 'tournament: open 0 ' in text[status_mark:]
+                    # Verify server position, not client prediction. The dedicated VM fixture
+                    # independently checks that a pending tournament attempt is voided.
+                    player.send('cmd viewpos')
+                    time.sleep(1)
+                    position = r'setpos (-?[\d.]+ -?[\d.]+ -?[\d.]+) '
+                    p0 = re.search(position, console_text(rig, player)[len(text):])
+                    for direction in RUN_DIRS:
+                        mark = len(console_text(rig, player))
+                        player.send('+'+direction+'\n+jump\nwaitms 650\n-'+direction+'\n-jump\ncmd viewpos')
+                        time.sleep(1)
+                        p1 = re.search(position, console_text(rig, player)[mark:])
+                        if p0 and p1 and p0[1] != p1[1]:
+                            checks['results_player_moved'] = True
+                            break
                     player.send('screenshot tournament-results.png')
                     break
             time.sleep(.15)
         if args.smoke and not all(checks.get(k, False) for k in (
                 'create_from_mainmenu', 'native_seat_accept_both', 'native_draft_complete', 'room_chat_both',
                 'mainmenu_ready_both', 'prestart_zero_game_state', 'menu_started_real_match',
-                'native_handoff_both', 'native_occupants_two', 'native_bound_identities_two', 'server_live',
-                *(ROUND_END_CHECKS if args.round_end else ()))):
+                'native_handoff_both', 'native_occupants_two', 'native_bound_identities_two', 'warmup_ready_unready', 'server_live',
+                *(ROUND_END_CHECKS if args.round_end else ()), *(REJOIN_CHECKS if args.rejoin else ()))):
             raise RuntimeError('Native smoke did not complete all main-menu/game gates')
         return 0
     except BaseException as exc:
@@ -841,8 +851,9 @@ def run(args, rig, manifest):
     finally:
         expected = ('create_from_mainmenu', 'native_seat_accept_both', 'native_draft_complete',
                     *(('room_chat_both',) if args.smoke else ()), 'mainmenu_ready_both', 'prestart_zero_game_state', 'menu_started_real_match',
-                    'native_handoff_both', 'native_occupants_two', 'native_bound_identities_two', 'server_live',
-                    *(ROUND_END_CHECKS if args.round_end else ()))
+                    'native_handoff_both', 'native_occupants_two', 'native_bound_identities_two',
+                    *(('warmup_ready_unready',) if args.smoke else ()), 'server_live',
+                    *(ROUND_END_CHECKS if args.round_end else ()), *(REJOIN_CHECKS if args.rejoin else ()))
         result = dict(ok=not failure and all(checks.get(k, False) for k in expected),
                       checks=checks, failure=failure, stage=stage, prestart_samples=samples,
                       menu_events=S.playtest_events, rig=str(rig),
@@ -879,9 +890,14 @@ def main():
     ap.add_argument('--width', type=int, default=1280, help='native client width, including bounded layout checks')
     ap.add_argument('--height', type=int, default=800, help='native client height')
     ap.add_argument('--tour', action='store_true', help='smoke also opens the pool/tier dialogs, makes one live settings edit and screenshots each stage')
-    ap.add_argument('--round-end', action='store_true', help='smoke: 60 s round; the host starts a run and the round ends with it running (P1635)')
+    ap.add_argument('--blind', action='store_true', help='smoke: enable and exercise both simultaneous draft phases')
+    play = ap.add_mutually_exclusive_group()
+    play.add_argument('--round-end', action='store_true', help='smoke: verify the host can move during results after a 60 s round')
+    play.add_argument('--rejoin', action='store_true', help='smoke: restart the host client mid-round and click the same room in Lobbies')
     ap.add_argument('--smoke-seats', type=int, choices=range(2,9), default=2, help='configured capacity; smoke still seats two real native actors')
     args = ap.parse_args()
+    if (args.rejoin or args.round_end or args.blind) and not args.smoke:
+        ap.error('--rejoin, --round-end and --blind require --smoke')
     if args.width < 640 or args.height < 480:
         ap.error('native fixture requires width>=640 and height>=480')
     # A terminating supervisor/terminal should unwind owned native processes,

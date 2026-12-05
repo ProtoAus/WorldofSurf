@@ -486,21 +486,21 @@ class Rules(unittest.TestCase):
         with self.assertRaisesRegex(R.Refusal, 'host only'):
             R.transition(m, 'start', 'p1', '', data)
 
-    def test_autostart_p1650_absent_competitors_forfeit_first(self):
+    def test_autostart_keeps_absent_competitors_eligible_after_grace(self):
         m = self.drafted(3)
         data = observation(m)
         m = R.transition(R.transition(m, 'arrive', '', '', data), 'ready', 'host', '', data)
         for absent in ('host', 'stranger', 'p1,p1', 'p1,', ',p1'):
             with self.assertRaisesRegex(R.Refusal, 'absent list invalid', msg=absent):
                 R.transition(m, 'autostart', '', '', dict(data, absent=absent))
-        # p2 is vouched for (not named), p1 is forfeited.
         out = R.transition(m, 'autostart', '', '', dict(data, absent='p1'))
-        self.assertEqual((out['phase'], self.roles(out)['p1'], out['note']), ('countdown', ('eliminated', 3), "p1 didn't arrive and is out."))
-        self.assertEqual([p['ready'] for p in R.competitors(out)], [1, 1])
+        self.assertEqual((out['phase'], self.roles(out)['p1'], out['note']), ('countdown', ('player', 0), 'p1 can still rejoin from Lobbies.'))
+        self.assertEqual([p['ready'] for p in R.competitors(out)], [1, 1, 1])
         out = R.transition(m, 'autostart', '', '', dict(data, absent='p1,p2'))
-        self.assertEqual((out['phase'], out['outcome']), ('finished', 'winner'))
-        self.assertEqual(self.roles(out), dict(host=('player', 1), p1=('eliminated', 2), p2=('eliminated', 2)))
-        self.assertEqual(out['note'], "p1 and p2 didn't arrive and are out. Host wins!")
+        self.assertEqual((out['phase'], self.roles(out)), ('countdown', self.roles(m)))
+        out = R.transition(out, 'go', '', '', dict(observation(out), elapsed_ms=5000, tickrate=1000000/15000))
+        out = self.settle(out, [('host', 100), ('p1', 200)])
+        self.assertEqual(self.roles(out), dict(host=('player', 0), p1=('player', 0), p2=('eliminated', 3)))
         # Everyone absent: no contest, and nobody is forfeited or placed.
         arrived = R.transition(self.drafted(3), 'arrive', '', '', data)
         nobody = R.transition(arrived, 'autostart', '', '', dict(data, absent='p2,host,p1'))
@@ -908,8 +908,8 @@ class API(unittest.TestCase):
         fields = dict(observation(m), id=m['id'], revision=m['revision'], epoch=m['epoch'], request='b6b6')
         self.assertEqual(self.post('autostart', **dict(fields, absent=self.whos[0]))['error'], 'absent list invalid')
         first = self.post('autostart', **dict(fields, absent=self.whos[1]))
-        self.assertEqual((first['ok'], first['match']['phase'], first['match']['outcome']), (1, 'finished', 'winner'), first)
-        self.assertEqual([(p['role'], p['place']) for p in first['match']['players']], [('player', 1), ('eliminated', 2)])
+        self.assertEqual((first['ok'], first['match']['phase']), (1, 'countdown'), first)
+        self.assertEqual([(p['role'], p['place']) for p in first['match']['players']], [('player', 0), ('player', 0)])
         self.assertEqual(self.post('autostart', **dict(fields, absent=self.whos[1])), first)
         self.assertIn('reused', self.post('autostart', **dict(fields, absent=''))['error'])
 

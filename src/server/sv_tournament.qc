@@ -16,7 +16,8 @@ string tq_absentset;
 float tq_cvreg, tq_booted, tq_pollat, tq_request, tq_sentat, tq_retry;
 float tq_revision, tq_round, tq_roundtotal, tq_seconds, tq_countat, tq_goat;
 float tq_buzzer, tq_overtime;
-.float tq_skipvote;
+float tq_warmbegan, tq_warmend, tq_warmfirst, tq_warmstartat;
+.float tq_skipvote, tq_warmready, tq_watchbuzzer, tq_watchretry;
 float tq_live, tq_resultsat, tq_moving, tq_moveat, tq_arrived, tq_arrive_sent, tq_broken;
 string tq_ruleset, tq_kind, tq_profile;
 float tq_expected_tick;
@@ -45,6 +46,8 @@ void() Tour_Cvars =
 	registercvar("tournament_enable", "0");
 	registercvar("tournament_reserved", "");
 	registercvar("tournament_revision", "0");
+	registercvar("tournament_warmup", "180");  // seconds if nobody finishes; 0 keeps the legacy ready check
+	registercvar("tournament_warmup_finish", "30");
 	registercvar("tournament_autostart", "20"); // P1648: seconds after everyone is here; 0 = host only
 	registercvar("tournament_noauto", "");      // the match id an older surfd refused autostart for
 };
@@ -119,12 +122,36 @@ void(entity e) Tour_Unhold =
 	e.tq_holdmove = 0;
 };
 
-// Competitors are drawn as lobby avatars. One released from a forced spectate never ran ClientConnect (a map load
-// reconnects a spectator through SpectatorConnect), so it had none and was invisible (Lex 21 Nov); a forced
-// spectator's avatar would follow its free camera (Lobby_AvatarPose checks only the classname).
-void(entity e) Tour_Avatar =
+float(entity e) Tour_CanSurf = { return e.tq_role == 1 || e.tq_role == 3; };
+
+void(entity e) Tour_Spectate =
 {
-	if (stof(infokey(e, "*spectator"))) { Lobby_AvatarFree(e); return; }
+	Tour_Unhold(e);
+	Lobby_AvatarGhost(e, FALSE);
+	if (!stof(infokey(e, "*spectator"))) forceinfokey(e, "*tqspec", "1");
+	forceinfokey(e, "*spectator", "1");
+	e.solid = SOLID_NOT;
+	Lobby_AvatarFree(e);
+};
+
+void(entity e, float restart) Tour_Play =
+{
+	local float was_spec;
+	local entity saved;
+	was_spec = stof(infokey(e, "*spectator"));
+	if (was_spec)
+	{
+		forceinfokey(e, "*spectator", "0");
+		forceinfokey(e, "*tqspec", "");
+	}
+	if (was_spec || restart)
+	{
+		saved = self; self = e;
+		SV_PlayerRespawn();
+		if (e.tq_role == 1 && (tq_phase == "countdown" || tq_phase == "live")) SV_ZoneChatCommand("!m", 0);
+		self = saved;
+	}
+	Lobby_AvatarGhost(e, e.tq_role == 3);
 	if (!e.lobby_av && cvar("lobby_enable") && cvar("lobby_avatars")) Lobby_AvatarSpawn(e);
 };
 
@@ -139,6 +166,7 @@ void(entity e) Tour_Hold =
 		SV_WatchLetGo(e, "tournament hold");
 		// The hold freezes the body mid-run and Tour_Unhold has no rollback, so a held run
 		// must end here or it could continue after the hold and post to the ordinary board.
+		e.tq_runround = 0;
 		SV_TimerVoid(e, "tournament hold");
 		e.tq_holdmove = e.movetype; // MOVETYPE_NONE is 0: Tour_Unhold gives back WALK
 		e.tq_hold = TRUE;
@@ -156,6 +184,8 @@ void(entity e) Tour_Connected =
 	e.tq_streambuf = e.tq_streamcount = e.tq_streamrev = 0;
 	e.tq_role = e.tq_seenrev = e.tq_stream = e.tq_hold = 0;
 	e.tq_runround = e.tq_runstart = e.tq_best = e.tq_bound = e.tq_nojournal = e.tq_speccmd = e.tq_skipvote = 0;
+	e.tq_warmready = e.tq_watchbuzzer = e.tq_watchretry = 0;
+	forceinfokey(e, "*tqready", "");
 	e.tq_streamat = e.tq_lastcmd = e.tq_boundrev = 0;
 	if (strlen(e.tq_boundwho)) strunzone(e.tq_boundwho);
 	e.tq_boundwho = "";
@@ -166,13 +196,8 @@ void(entity e) Tour_Connected =
 		forceinfokey(e, "*tqspec", "");
 		Account_IssueHello(e, FALSE);
 	}
-	if (Tour_Owns())
-	{
-		if (!stof(infokey(e, "*spectator"))) { forceinfokey(e, "*tqspec", "1"); }
-		forceinfokey(e, "*spectator", "1");
-		e.solid = SOLID_NOT;
-		Lobby_AvatarFree(e);
-	}
+	Lobby_AvatarGhost(e, FALSE);
+	if (Tour_Owns()) Tour_Spectate(e);
 	// Only a tournament server has a panel to clear: Tour_Clear resets every CSQC panel's click state.
 	if (Tour_On() || Tour_Owns()) stuffcmd(e, "tourney_clear\n");
 };
@@ -182,6 +207,7 @@ void(entity e) Tour_Disconnected =
 	if (e.tq_streambuf) buf_del(e.tq_streambuf);
 	e.tq_streambuf = e.tq_streamcount = e.tq_streamrev = 0;
 	Tour_Unhold(e);
+	Lobby_AvatarGhost(e, FALSE);
 	if (strlen(e.tq_boundwho)) strunzone(e.tq_boundwho);
 	e.tq_boundwho = "";
 	e.tq_bound = e.tq_role = e.tq_stream = 0;
@@ -209,6 +235,7 @@ float() Tour_Remaining =
 	if (tq_phase == "live" && tq_live) return max(0, tq_goat + tq_seconds + (tq_overtime ? TQ_BUZZER_SECONDS : 0) - time);
 	if (tq_phase == "results") return max(0, tq_resultsat + 15 - time);
 	// P1649: what the HUD counts down to: the loading abort, the release back to public play.
+	if (tq_phase == "loading" && tq_warmbegan) return max(0, (tq_warmstartat ? tq_warmstartat : tq_warmend) - time);
 	if (tq_phase == "loading" && tq_allreadyat && !tq_autorefused && cvar("tournament_autostart") > 0)
 		return max(0, tq_allreadyat + cvar("tournament_autostart") - time);
 	if (tq_phase == "loading") return max(0, tq_phaseat + TQ_LOAD_LIMIT - time);
@@ -266,10 +293,9 @@ void(entity e) Tour_Stream =
 void(entity e) Tour_RefreshRole =
 {
 	local int root, players, row;
-	local float i, role;
+	local float i, role, best;
 	local string who, r;
-	local entity saved;
-	role = 0;
+	role = best = 0;
 	if (!strlen(tq_json)) return;
 	who = e.acct_who;
 	if (e.acct_state != ACCT_LINKED || !strlen(e.social_token)) who = "";
@@ -283,6 +309,7 @@ void(entity e) Tour_RefreshRole =
 		{
 			r = json_get_string(json_find_object_child(row, "role"));
 			role = (r == "player") ? 1 : ((r == "eliminated") ? 3 : 2);
+			best = json_get_float(json_find_object_child(row, "best_ticks"));
 			break;
 		}
 	}
@@ -293,7 +320,8 @@ void(entity e) Tour_RefreshRole =
 	// as its completion. Cancel only on identity changes, not score revisions.
 	if (strcmp(e.tq_boundwho, who))
 	{
-		e.tq_runround = e.tq_skipvote = 0;
+		e.tq_runround = e.tq_skipvote = e.tq_best = e.tq_warmready = 0;
+		forceinfokey(e, "*tqready", "");
 		if (e.tq_streambuf) buf_del(e.tq_streambuf);
 		e.tq_streambuf = e.tq_stream = e.tq_streamcount = e.tq_streamrev = 0;
 		e.tq_streamat = 0;
@@ -302,11 +330,51 @@ void(entity e) Tour_RefreshRole =
 	e.tq_boundwho = strlen(who) ? strzone(who) : "";
 	e.tq_bound = TRUE;
 	e.tq_seenrev = 0;
-	if (role == 1 && stof(infokey(e, "*spectator")))
+	if (best > 0 && (!e.tq_best || best < e.tq_best)) e.tq_best = best;
+};
+
+void(entity e) Tour_BuzzerWatch =
+{
+	local float i;
+	local entity target;
+	if (!e.tq_watchbuzzer) return;
+	if (!tq_overtime || !tq_live || tq_phase != "live" || e.tq_role != 1)
 	{
-		forceinfokey(e, "*spectator", "0"); forceinfokey(e, "*tqspec", "");
-		saved = self; self = e; SV_PlayerRespawn(); self = saved;
-		Tour_Avatar(e);
+		if (e.tq_watchbuzzer == 2) SV_SpecRelease(e, "overtime ended");
+		e.tq_watchbuzzer = 0;
+		return;
+	}
+	if (e.tq_watchbuzzer == 2 && !e.run_sp_phase) { e.tq_watchbuzzer = 0; return; }
+	if (e.run_sp_phase == 1 && SV_SpecTarget(e, e.pb_watch) && Tour_OvertimeRunner(e.pb_watch)) return;
+	if (time < e.tq_watchretry) return;
+	e.tq_watchretry = time + 1;
+	for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
+	{
+		target = edict_num(i);
+		if (clienttype(target) == CLIENTTYPE_NOTACLIENT) break;
+		if (!SV_SpecTarget(e, target) || !Tour_OvertimeRunner(target)) continue;
+		SV_SpecStart(e, i);
+		if (e.run_sp_phase == 1 && e.pb_watch == target) e.tq_watchbuzzer = 2;
+		return;
+	}
+	if (e.tq_watchbuzzer == 2) SV_SpecRelease(e, "no racers remaining");
+	e.tq_watchbuzzer = 0;
+};
+
+void(entity e) Tour_PlayWindow =
+{
+	if (e.tq_role == 1 && !tq_releasing && (tq_phase == "countdown" || (tq_phase == "live" && tq_broken)))
+	{
+		Tour_Hold(e);
+		return;
+	}
+	Tour_Unhold(e);
+	// Close only the timed attempt, not the player's movement. A qualified buzzer run keeps going.
+	if (e.tq_runround && (e.tq_role != 1 || tq_phase != "live" || !tq_live ||
+	    (time > tq_goat + tq_seconds && !(tq_overtime && Tour_OvertimeRunner(e)))))
+	{
+		e.tq_runround = 0;
+		SV_TimerVoid(e, "tournament round ended");
 	}
 };
 
@@ -322,29 +390,13 @@ void() Tour_Roles =
 		if (kind == CLIENTTYPE_NOTACLIENT) break;
 		if (kind != CLIENTTYPE_REAL) continue;
 		Tour_RefreshRole(e);
-		if (e.tq_role != 1)
+		if (Tour_CanSurf(e))
 		{
-			Tour_Unhold(e);
-			if (!stof(infokey(e, "*spectator"))) { forceinfokey(e, "*tqspec", "1"); }
-			forceinfokey(e, "*spectator", "1");
-			e.solid = SOLID_NOT;
-			Lobby_AvatarFree(e);
+			Tour_Play(e, FALSE);
+			Tour_PlayWindow(e);
 		}
-		else
-		{
-			if (stof(infokey(e, "*spectator")))
-			{
-				forceinfokey(e, "*spectator", "0"); forceinfokey(e, "*tqspec", "");
-				local entity saved;
-				saved = self; self = e; SV_PlayerRespawn(); self = saved;
-			}
-			Tour_Avatar(e);
-			if (!tq_releasing && (tq_broken || tq_phase == "countdown" || tq_phase == "results" ||
-			    tq_phase == "finished" || tq_phase == "aborted" || tq_phase == "cancelled" ||
-			    (tq_phase == "live" && (!tq_live || (time > tq_goat + tq_seconds && !(tq_overtime && Tour_OvertimeRunner(e)))))))
-				Tour_Hold(e);
-			else Tour_Unhold(e);
-		}
+		else Tour_Spectate(e);
+		Tour_BuzzerWatch(e);
 		if (e.tq_seenrev != tq_revision) Tour_Stream(e);
 	}
 };
@@ -382,6 +434,7 @@ void() Tour_Clear =
 		if (kind == CLIENTTYPE_NOTACLIENT) break;
 		if (kind != CLIENTTYPE_REAL) continue;
 		Tour_Unhold(e);
+		Lobby_AvatarGhost(e, FALSE);
 		// The tournament's forced spectators (only they carry *tqspec) rejoin play through the engine's `join`
 		// (Cmd_Join_f: slot check, SetNewParms, ClientConnect, PutClientInServer). Tour_Clear also runs on
 		// every idle poll, so a refused join (a full server, still connecting) is retried every 10 s.
@@ -424,6 +477,9 @@ void() Tour_Clear =
 	cvar_set("tournament_revision", "0");
 	forceinfokey(world, "tournament", "");
 	forceinfokey(world, "tournament_auto", ""); forceinfokey(world, "tournament_starts", "");
+	tq_warmbegan = tq_warmend = tq_warmfirst = tq_warmstartat = 0;
+	forceinfokey(world, "tournament_warmup", "");
+	forceinfokey(world, "tournament_mapcrc", "");
 	tq_autorefused = tq_allreadyat = tq_startsent = tq_arrivedat = tq_absentwarned = tq_absentsince = tq_canstart = tq_startnow = 0;
 	tq_waitprev = tq_autofails = tq_startskind = tq_drainat = 0;
 	if (strlen(tq_absentset)) strunzone(tq_absentset);
@@ -610,7 +666,8 @@ void(string prev, string oldphase) Tour_Announce =
 	// Globals reset with each map, so the round's map announces itself once loaded (not again on the old one).
 	if (tq_phase == "loading" && tq_roundtotal > 0 && mapname == tq_map)
 		bprint(PRINT_CHAT, sprintf("%s^5Round %g of %g:^7 %s. %s\n", TQ_SAY, tq_round, tq_roundtotal, tq_map,
-			(cvar("tournament_autostart") > 0) ? "The round starts by itself once everyone is here." : "The host starts the round once everyone is ready."));
+			(cvar("tournament_autostart") <= 0) ? "The host starts the round once everyone is ready." :
+			(cvar("tournament_warmup") > 0 ? "Practice before the scored round." : "The round starts by itself once everyone is here.")));
 	else if (tq_phase == "countdown")
 		bprint(PRINT_CHAT, sprintf("%s^5Round %g starts in 5 seconds.^7 Set your best time on %s before the clock runs out.\n", TQ_SAY, tq_round, tq_map));
 	else if (tq_phase == "live")
@@ -636,7 +693,7 @@ void(int match, string envelope) Tour_Adopt =
 	local string id, phase, current, line, ruleset, kind, profile, prev, oldphase, mname;
 	local float revision, roundnum, i, j, order, changed, phasechanged, tick, unfrozenend;
 	local int players, maps, row, settings, schedule;
-	local entity e, saved;
+	local entity e;
 	id = json_get_string(json_find_object_child(match, "id"));
 	phase = json_get_string(json_find_object_child(match, "phase"));
 	revision = json_get_float(json_find_object_child(match, "revision"));
@@ -691,7 +748,8 @@ void(int match, string envelope) Tour_Adopt =
 		for (i = 1; i <= TQ_CLIENT_MAX; i = i + 1)
 		{
 			e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
-			e.tq_best = e.tq_runround = e.tq_skipvote = 0;
+			e.tq_best = e.tq_runround = e.tq_skipvote = e.tq_warmready = 0;
+			forceinfokey(e, "*tqready", "");
 		}
 	}
 	prev = strlen(tq_json) ? strzone(tq_json) : "";   // Tour_Announce diffs against it
@@ -771,6 +829,9 @@ void(int match, string envelope) Tour_Adopt =
 	if (phasechanged)
 	{
 		Tour_SetOvertime(FALSE);
+		tq_warmbegan = tq_warmend = tq_warmfirst = tq_warmstartat = 0;
+		forceinfokey(world, "tournament_warmup", "");
+		forceinfokey(world, "tournament_mapcrc", "");
 		tq_phaseat = time;
 		tq_allreadyat = tq_startsent = tq_absentwarned = tq_absentsince = tq_canstart = tq_startnow = 0;
 		tq_waitprev = tq_autofails = tq_startskind = tq_drainat = 0;
@@ -788,11 +849,7 @@ void(int match, string envelope) Tour_Adopt =
 				if (clienttype(e) != CLIENTTYPE_REAL) continue;
 				Tour_RefreshRole(e);
 				if (e.tq_role != 1) continue;
-				saved = self; self = e;
-				SV_PlayerRespawn();
-				SV_ZoneChatCommand("!m", 0);
-				self = saved;
-				Tour_Avatar(e);
+				Tour_Play(e, TRUE);
 				Tour_Hold(e);
 			}
 		}
@@ -998,7 +1055,16 @@ void(entity e) Tour_Finished =
 {
 	local string data;
 	local float rate, buzzer;
-	if (!Tour_Owns() || tq_phase != "live" || !tq_live || tq_broken || e.tq_role != 1) return;
+	if (!Tour_Owns() || tq_broken || e.tq_role != 1) return;
+	if (tq_phase == "loading" && tq_warmbegan && !tq_warmfirst && e.run_t_finleg == 1 &&
+	    FS_RunClass(e.run_t_finflags) == RC_CLEAN)
+	{
+		tq_warmfirst = TRUE;
+		tq_warmend = time + bound(5, cvar("tournament_warmup_finish"), 120);
+		tq_clockat = 0;
+		bprint(PRINT_CHAT, strcat(TQ_SAY, "First warmup finish! One more chance to finish before the scored round.\n"));
+	}
+	if (tq_phase != "live" || !tq_live) return;
 	if (e.tq_runround != tq_round || e.tq_runstart >= tq_seconds || time < tq_goat) return;
 	buzzer = (time > tq_goat + tq_seconds);
 	if (buzzer && (!tq_buzzer || e.tq_runwall != e.run_t_startwall || time > tq_goat + tq_seconds + TQ_BUZZER_SECONDS)) return;
@@ -1019,9 +1085,10 @@ void(entity e) Tour_Finished =
 		return;
 	}
 	if (!(e.run_t_finticks > 0 && e.run_t_finticks < 16000000) || e.run_movetickrate <= 0) return;
-	if (e.tq_best > 0 && e.run_t_finticks >= e.tq_best) return;
 	rate = 1 / e.run_movetickrate;
 	if (fabs(e.run_movetickrate - run_t_tick) > 0.0000001) return;
+	if (buzzer) { e.tq_watchbuzzer = 1; e.tq_watchretry = 0; }
+	if (e.tq_best > 0 && e.run_t_finticks >= e.tq_best) return;
 	e.tq_best = e.run_t_finticks;
 	e.tq_nojournal = (e.run_t_finflags & TF_NOJOURNAL) ? TRUE : FALSE;
 	if (e.tq_nojournal)
@@ -1080,12 +1147,9 @@ void() Tour_CloseWindow =
 float(entity e) Tour_PreThink =
 {
 	if (!tq_owned || tq_creating || tq_race) return FALSE;
-	if (e.tq_role != 1)
+	if (!Tour_CanSurf(e))
 	{
-		if (!stof(infokey(e, "*spectator"))) { forceinfokey(e, "*tqspec", "1"); }
-		forceinfokey(e, "*spectator", "1");
-		e.solid = SOLID_NOT;
-		Lobby_AvatarFree(e);
+		Tour_Spectate(e);
 		return TRUE;
 	}
 	if (e.tq_hold)
@@ -1097,6 +1161,21 @@ float(entity e) Tour_PreThink =
 		return TRUE;
 	}
 	return FALSE;
+};
+
+float(entity e, float ready) Tour_WarmReady =
+{
+	if (!Tour_Owns() || tq_phase != "loading" || !tq_arrived || !tq_warmbegan || tq_autorefused) return FALSE;
+	Tour_RefreshRole(e);
+	if (e.tq_role != 1) { Tour_Tell(e, "Only competitors can ready up for the round."); return TRUE; }
+	if ((tq_qread != tq_qwrite || tq_pendingop == "autostart") && tq_startsent > time)
+	{
+		Tour_Tell(e, "The scored round is already starting."); return TRUE;
+	}
+	e.tq_warmready = ready;
+	forceinfokey(e, "*tqready", ready ? "1" : "");
+	Tour_Tell(e, ready ? "Ready for the scored round. You can keep practicing or type /unready." : "Not ready. Warmup continues.");
+	return TRUE;
 };
 
 float(entity e, float argc) Tour_Command =
@@ -1169,8 +1248,10 @@ float(entity e, float argc) Tour_Command =
 			if (argc != 3 || !SV_RecIsHex(target, FS_WHO_IDLEN)) return TRUE;
 			data = strcat("&target=", target);
 		}
-		else if (op == "ready")
+		else if (op == "ready" || op == "unready")
 		{
+			if (Tour_WarmReady(e, op == "ready")) return TRUE;
+			if (op == "unready") { Tour_Tell(e, "There is no active warmup to unready for."); return TRUE; }
 			Tour_Observe();
 			if (tq_broken || !tq_observed_valid) { Tour_Tell(e, "Loaded tournament rules changed; match held"); return TRUE; }
 			if (tq_phase != "loading" || mapname != tq_map || !tq_arrived)
@@ -1185,6 +1266,7 @@ float(entity e, float argc) Tour_Command =
 		// Nobody is ready in surfd before autostart, so the host's Start means "start now" through it.
 		if (op == "start" && e.acct_who == tq_host && tq_phase == "loading" && !tq_autorefused && cvar("tournament_autostart") > 0)
 		{
+			if (tq_warmbegan) { Tour_Tell(e, "Use /ready. Warmup ends when everyone is ready or time runs out."); return TRUE; }
 			if (tq_canstart) { tq_startnow = TRUE; Tour_Tell(e, "Starting now."); }
 			else Tour_Tell(e, "Waiting for everyone to arrive; the round then starts by itself.");
 			return TRUE;
@@ -1238,16 +1320,78 @@ void() Tour_Recycle =
 	localcmd("quit\n");
 };
 
+// Warmup is local to the owner and uses the backend's arrived/loading state;
+// only the subsequent acknowledged GO can open tournament scoring.
+float() Tour_Warmup =
+{
+	local float i, n, here, ready;
+	local entity e;
+	local int root, players, row;
+	local string who, gone;
+	if (tq_autorefused || cvar("tournament_autostart") <= 0 || cvar("tournament_warmup") <= 0)
+	{
+		if (tq_warmbegan)
+		{
+			tq_warmbegan = tq_warmend = tq_warmfirst = tq_warmstartat = 0;
+			forceinfokey(world, "tournament_warmup", "");
+			forceinfokey(world, "tournament_mapcrc", "");
+		}
+		return FALSE;
+	}
+	if (time < tq_readyscanat) return TRUE;
+	tq_readyscanat = time + 0.25;
+	root = json_parse(tq_json);
+	players = json_find_object_child(json_find_object_child(root, "match"), "players");
+	n = here = ready = 0; gone = "";
+	for (i = 0; i < min(72, json_get_length(players)); i += 1)
+	{
+		row = json_get_child_at_index(players, i);
+		if (json_get_string(json_find_object_child(row, "role")) != "player") continue;
+		who = json_get_string(json_find_object_child(row, "who"));
+		if (!SV_RecIsHex(who, FS_WHO_IDLEN)) continue;
+		n += 1; e = Tour_Client(who);
+		if (e && e.acct_state == ACCT_LINKED && strlen(e.social_token))
+		{
+			here += 1;
+			if (e.tq_warmready) ready += 1;
+		}
+		else if (!json_get_float(json_find_object_child(row, "ready")))
+			gone = strlen(gone) ? strcat(gone, ",", who) : who;
+	}
+	if (root) json_free(root);
+	if (!here) { tq_warmstartat = 0; return TRUE; } // never autostart into an empty server
+	if (!tq_warmbegan)
+	{
+		tq_warmbegan = time;
+		tq_warmend = time + bound(10, cvar("tournament_warmup"), 300);
+		forceinfokey(world, "tournament_mapcrc", infokey(world, "*mapcrc"));
+		forceinfokey(world, "tournament_warmup", "1");
+		tq_clockat = 0;
+		bprint(PRINT_CHAT, strcat(TQ_SAY, "Warmup is open. Type /ready or /unready; the scored round starts with a reset.\n"));
+	}
+	if (ready == n || time >= tq_warmend)
+	{
+		if (!tq_warmstartat) tq_warmstartat = time + 3;
+	}
+	else tq_warmstartat = 0;
+	if (!tq_warmstartat || time < tq_warmstartat || time < tq_startsent || tq_request || tq_qread != tq_qwrite) return TRUE;
+	tq_startsent = time + 15;
+	Tour_Queue("autostart", strcat("&absent=", gone), world);
+	tq_pollat = min(tq_pollat, time);
+	return TRUE;
+};
+
 // P1648: players had no way to reach the in-game Ready/Start buttons (F6 was bound only in the playtest).
 // The server starts the round itself, tournament_autostart seconds after every competitor is on the arrived
 // map (P1650 surfd's server-only autostart readies those present). A competitor missing for 60 s on end, at
-// least 120 s after arrival, is named in `absent` and forfeited -- but not while anyone on the server is still
+// least 120 s after arrival, is named in `absent`. Missing players can still rejoin once the clock starts.
+// Don't start without them while anyone on the server is still
 // connecting or being verified (a map download, an account check), unless that drags past 300 s. Players' and
 // the host's own Ready/Start still work (the host's Start in auto mode means start now).
 void() Tour_AutoReady =
 {
 	local int root, players, row;
-	local float i, n, here, absent, delay, waiting, forfeit;
+	local float i, n, here, absent, delay, waiting, grace_over;
 	local entity e;
 	local string who, gone, names, nm;
 	if (time < tq_readyscanat && !tq_startnow) return;
@@ -1287,14 +1431,14 @@ void() Tour_AutoReady =
 	}
 	if (waiting < tq_waitprev) tq_absentsince = min(time, tq_arrivedat + 240); // a downloader dropped
 	tq_waitprev = waiting;
-	forfeit = (absent && time >= tq_arrivedat + 120 && time >= tq_absentsince + 60 && (!waiting || time >= tq_arrivedat + 300));
+	grace_over = (absent && time >= tq_arrivedat + 120 && time >= tq_absentsince + 60 && (!waiting || time >= tq_arrivedat + 300));
 	delay = cvar("tournament_autostart");
 	if (absent && !tq_absentwarned && time > tq_arrivedat + 30 && delay > 0 && !tq_autorefused)
 	{
 		tq_absentwarned = TRUE;
-		bprint(PRINT_CHAT, sprintf("%sWaiting for ^3%s^7 to arrive. If they don't make it, the round starts without them.\n", TQ_SAY, names));
+		bprint(PRINT_CHAT, sprintf("%sWaiting for ^3%s^7 to arrive. They can rejoin from Lobbies even after the clock starts.\n", TQ_SAY, names));
 	}
-	tq_canstart = (n && here + absent == n && (!absent || forfeit));
+	tq_canstart = (n && here + absent == n && (!absent || grace_over));
 	if (!tq_canstart || delay <= 0 || tq_autorefused)
 	{
 		if (serverkey("tournament_starts") != "") forceinfokey(world, "tournament_starts", "");
@@ -1310,7 +1454,7 @@ void() Tour_AutoReady =
 	{
 		tq_allreadyat = time; tq_startskind = absent ? 2 : 1;
 		forceinfokey(world, "tournament_starts", ftos(tq_startskind)); // 2 = starting without someone
-		if (absent) bprint(PRINT_CHAT, sprintf("%s^5Starting without ^3%s^5 in %g seconds.^7\n", TQ_SAY, names, delay));
+		if (absent) bprint(PRINT_CHAT, sprintf("%s^5Round %g starts in %g seconds. ^3%s^7 can still rejoin.\n", TQ_SAY, tq_round, delay, names));
 		else bprint(PRINT_CHAT, sprintf("%s^5Everyone is here.^7 Round %g starts in %g seconds.\n", TQ_SAY, tq_round, delay));
 	}
 	if (time < tq_startsent) { tq_startnow = FALSE; return; }
@@ -1348,32 +1492,32 @@ void() Tour_Frame =
 	}
 	if (strlen(tq_id) && !tq_creating)
 	{
-		if (!tq_broken && (tq_phase == "lobby" || tq_phase == "draft" || tq_phase == "loading"))
+		if (!tq_broken && (tq_phase == "lobby" || tq_phase == "draft"))
 		{
-			e = find(world, acct_who, tq_host);
-			if (!e || clienttype(e) != CLIENTTYPE_REAL || e.acct_state != ACCT_LINKED)
+			e = Tour_Client(tq_host);
+			if (!e || e.acct_state != ACCT_LINKED)
 			{
 				if (!tq_hostgone) tq_hostgone = time;
 			}
 			else tq_hostgone = 0;
-			// P1648: rounds no longer need the host once loading (auto-ready/start below), so a host
-			// gone only stops the server-side create flow's lobby and draft.
 			if ((tq_phase == "lobby" && time - tq_phaseat > 900) ||
 			    (tq_phase == "draft" && time - tq_turnat > 60))
 			{
 				tq_broken = TRUE;
 				Tour_Queue("abort", "&reason=alpha_lobby_timeout", world);
 			}
-			else if (tq_phase == "loading" && time - tq_phaseat > TQ_LOAD_LIMIT)
-			{
-				tq_broken = TRUE;
-				Tour_Queue("abort", "&reason=loading_timeout", world);
-			}
-			else if (tq_hostgone && time - tq_hostgone > ((tq_phase == "loading") ? ((tq_autorefused || cvar("tournament_autostart") <= 0) ? 120 : TQ_LOAD_LIMIT) : TQ_HOST_LIMIT))
+			else if (tq_hostgone && time - tq_hostgone > TQ_HOST_LIMIT)
 			{
 				tq_broken = TRUE;
 				Tour_Queue("abort", "&reason=host_gone", world);
 			}
+		}
+		// After launch the host is just another competitor. Keep the common loading deadline.
+		if (!tq_broken && tq_phase == "loading" && ((!tq_warmbegan && time - tq_phaseat > TQ_LOAD_LIMIT) ||
+		    (tq_warmbegan && time > tq_warmend + TQ_LOAD_LIMIT)))
+		{
+			tq_broken = TRUE;
+			Tour_Queue("abort", "&reason=loading_timeout", world);
 		}
 		if (tq_phase == "loading")
 		{
@@ -1404,7 +1548,8 @@ void() Tour_Frame =
 				}
 			}
 		}
-		if (tq_phase == "loading" && tq_arrived && !tq_broken) Tour_AutoReady();
+		if (tq_phase == "loading" && tq_arrived && !tq_broken)
+			if (!Tour_Warmup()) Tour_AutoReady();
 		// P1648: a competitor who drops during the countdown no longer aborts everyone's match;
 		// they simply cannot finish the round (a non-finisher under surfd's settle).
 		if (tq_phase == "countdown" && !tq_broken)

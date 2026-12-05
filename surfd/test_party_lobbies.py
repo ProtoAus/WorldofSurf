@@ -89,6 +89,66 @@ class PartyAPI(unittest.TestCase):
             m = out['party']
         return m
 
+    def blind_room(self):
+        m = self.act('create', game_version='0.1.72')['party']
+        self.assertEqual(m['buzzer_beaters'], 1)
+        m = self.act('join', 1, m, game_version='0.1.71')['party']
+        m = self.act('seat', 0, m, target=self.whos[1], value=1)['party']
+        m = self.act('accept', 0, m)['party']
+        m = self.act('configure', 0, m, draft_mode='blind')['party']
+        self.assertFalse(any(p['accepted'] for p in m['players']))
+        for i in (0, 1):
+            m = self.act('accept', i, m)['party']
+        m = self.act('lock', 0, m)['party']
+        self.assertEqual(m['draft_mode'], 'blind')
+        self.assertEqual([p['game_version'] for p in m['players']], ['0.1.72', '0.1.71'])
+        self.assertEqual((m['turn_kind'], m['turn_left']), ('ban', 30))
+        return m
+
+    def blind_expire(self, m):
+        row = self.db.execute('SELECT state FROM tournament_parties WHERE id=?', (m['id'],)).fetchone()
+        stored = json.loads(row['state'])
+        stored['_blind']['until'] = self.now - 1
+        self.db.execute('UPDATE tournament_parties SET state=? WHERE id=?', (json.dumps(stored), m['id']))
+        self.db.commit()
+        return self.act('state', 0, m)['party']
+
+    def test_blind_choices_are_private_until_timed_reveal_and_deduplicated(self):
+        m = self.blind_room()
+        card = m['maps'][0]['name']
+        first = self.form('ban', 0, m, map=card)
+        choice = self.send(first)['party']
+        self.assertEqual(choice['my_choice'], card)
+        self.assertEqual(self.send(first)['party']['my_choice'], card)
+        self.assertEqual(choice['revision'], m['revision'])
+        other = self.act('state', 1, m)['party']
+        self.assertEqual(other['my_choice'], '')
+        self.assertNotIn('_blind', other)
+        self.assertTrue(all(c['status'] == 'pool' and not c['by'] for c in other['maps']))
+        self.assertEqual(self.send(self.form('ban', 0, m, map=m['maps'][1]['name']))['ok'], 0)
+        m2 = self.act('ban', 1, m, map=card)['party']
+        self.assertEqual(m2['turn_kind'], 'ban')  # no early public turnout signal
+        m2 = self.blind_expire(m2)
+        self.assertEqual((m2['turn_kind'], m2['turn_left'], m2['my_choice']), ('pick', 30, ''))
+        self.assertEqual([c['name'] for c in m2['maps'] if c['status'] == 'banned'], [card])
+        pick = next(c['name'] for c in m2['maps'] if c['status'] == 'pool')
+        self.assertEqual(self.send(self.form('pick', 1, m, map=pick))['ok'], 0)
+        for i in (0, 1):
+            self.act('pick', i, m2, map=pick)
+        m3 = self.blind_expire(m2)
+        selected = set(m3['schedule'] + [m3['reserve']])
+        self.assertEqual((m3['phase'], m3['menu_phase'], len(selected)), ('loading', 'ready', 2))
+        self.assertIn(pick, selected)
+        self.assertNotIn(card, selected)
+
+    def test_blind_no_votes_means_no_bans_and_distinct_random_picks(self):
+        m = self.blind_room()
+        m = self.blind_expire(m)
+        self.assertTrue(all(c['status'] == 'pool' for c in m['maps']))
+        m = self.blind_expire(m)
+        self.assertEqual(len(set(m['schedule'] + [m['reserve']])), 2)
+        self.assertTrue(all(not c['by'] for c in m['maps']))
+
     def test_mainmenu_draft_nodezero_same_launch_and_allocator_exclusion(self):
         m = self.ready()
         out = self.act('start', 0, m)
@@ -506,6 +566,36 @@ class PartyAPI(unittest.TestCase):
         self.db.execute('UPDATE tournament_matches SET state=?', (json.dumps(live),))
         self.db.commit()
         self.assertEqual(self.act('state', 1)['launch']['ready'], 1)
+
+    def test_signed_lobbies_click_can_rejoin_without_changing_the_live_roster(self):
+        party = self.act('start', 0, self.ready())['party']
+        live = json.loads(self.db.execute('SELECT state FROM tournament_matches').fetchone()[0])
+        # Return to Lobbies after the menu presence expired, during the next map load.
+        live['schedule'].append(live['reserve'])
+        live['round_index'] = live['round_total'] = 2
+        fixture.R.loading(live)
+        live['players'][1].update(role='eliminated', place=2)
+        before = json.dumps(live)
+        self.db.execute('UPDATE tournament_matches SET state=?', (before,))
+        self.db.commit()
+        self.now += P.ONLINE_TTL + 1
+        row, = self.client.get('/api/tournament-lobbies?brief=1').get_json()['rows']
+        self.assertEqual(row['id'], party['id'])
+        for member in (0, 1):
+            out = self.act('join', member, row)
+            self.assertEqual(out['party']['revision'], party['revision'])
+            self.assertEqual((out['launch']['ready'], out['launch']['map']), (0, live['current_map']))
+            self.assertEqual(self.db.execute('SELECT state FROM tournament_matches').fetchone()[0], before)
+        # A signed state poll while the node loads must only allow connect after arrival.
+        live['_arrived'] = 1
+        self.db.execute('UPDATE tournament_matches SET state=?', (json.dumps(live),))
+        self.db.commit()
+        self.assertEqual(self.act('state', 0)['launch']['ready'], 1)
+        self.assertEqual(self.act('join', 1, row)['launch']['ready'], 1)
+        # A former room cannot hand out another match's reserved node.
+        self.db.execute('DELETE FROM tournament_reservations')
+        self.db.commit()
+        self.assertIsNone(self.act('join', 0, row)['launch'])
 
     def test_concurrent_start_and_retry(self):
         m = self.ready()

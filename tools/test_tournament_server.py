@@ -26,7 +26,7 @@ void(float condition, string label) TQ_Test =
 };
 void() TQ_TestFrame =
 {
-    local entity e;
+    local entity e, av, returned;
     local int root;
     local string envelope, text;
     local float queued;
@@ -57,8 +57,18 @@ void() TQ_TestFrame =
     TQ_Test(!e.tq_stream && !e.tq_streambuf && !e.tq_seenrev, "revoked identity restarts partial snapshot");
     e.acct_state = ACCT_LINKED; Tour_RefreshRole(e);
     tq_owned = TRUE; tq_live = TRUE; tq_goat = time - 1;
+    tq_warmbegan = time; tq_warmend = time + 120; tq_arrived = TRUE;
+    TQ_Test(Tour_WarmReady(e, TRUE) && e.tq_warmready, "ready sets warmup flag");
+    TQ_Test(Tour_WarmReady(e, FALSE) && !e.tq_warmready, "unready clears warmup flag");
     Tour_RunStart(e);
     TQ_Test(e.tq_runround == 0, "warmup attempt cannot score");
+    e.run_t_finleg = 2; e.run_t_finflags = 0; Tour_Finished(e);
+    TQ_Test(!tq_warmfirst, "bonus is not a full warmup finish");
+    e.run_t_finleg = 1; Tour_Finished(e);
+    TQ_Test(tq_warmfirst && tq_warmend == time + 30 && !tq_qwrite, "first full warmup finish starts 30s grace without scoring");
+    tq_warmend -= 1; Tour_Finished(e);
+    TQ_Test(tq_warmend == time + 29, "later warmup finishes do not extend grace");
+    tq_warmbegan = tq_warmfirst = tq_warmend = tq_arrived = 0;
     strunzone(tq_phase); tq_phase = strzone("live");
     Tour_RunStart(e);
     TQ_Test(e.tq_runround == 1 && e.tq_runstart > 0, "actual live start captured");
@@ -110,6 +120,7 @@ void() TQ_TestFrame =
     Tour_Finished(e);
     TQ_Test(tq_qwrite == queued + 1 && strstrofs(bufstr_get(tq_queue, queued * 4 + 1), "&buzzer=1", 0) >= 0,
             "pre-cutoff run can score once the clock expires");
+    TQ_Test(e.tq_watchbuzzer == 1, "buzzer finisher can follow surviving racers");
     queued = tq_qwrite; e.run_t_finticks = 30;
     Tour_RunStart(e); Tour_Finished(e);
     TQ_Test(!e.tq_runround && tq_qwrite == queued, "overtime restart never scores");
@@ -120,15 +131,51 @@ void() TQ_TestFrame =
     Tour_SetOvertime(TRUE); Tour_CloseWindow(); Tour_CloseWindow();
     TQ_Test(!tq_live && !tq_overtime && tq_qwrite == queued + 1 && bufstr_get(tq_queue, queued * 4) == "settle",
             "overtime cap settles once, behind queued scores");
+    e.movetype = MOVETYPE_WALK; e.velocity = '80 20 0';
+    e.tq_runround = tq_round; e.run_t_state = TS_RUNNING; e.run_t_ticks = 321;
+    Tour_PlayWindow(e);
+    TQ_Test(!e.run_pmhold && !e.tq_hold && e.movetype == MOVETYPE_WALK && e.velocity == '80 20 0',
+            "round cut-off leaves native player movement untouched");
+    TQ_Test(!e.tq_runround && e.run_t_state == TS_IDLE && e.run_t_stopat == 321, "round cutoff ends only the timed attempt");
+    strunzone(tq_phase); tq_phase = strzone("results");
+    e.run_t_state = TS_RUNNING; Tour_PlayWindow(e);
+    TQ_Test(e.run_t_state == TS_RUNNING && !e.run_pmhold, "ordinary run can start and continue during results");
     tq_test_stub_observe = FALSE; tq_arrived = FALSE;
+    strunzone(tq_phase); tq_phase = strzone("countdown");
     e.run_t_state = TS_RUNNING; e.run_t_ticks = 321;
-    Tour_Hold(e); TQ_Test(e.run_pmhold && e.tq_hold, "countdown owns native movement hold");
+    Tour_PlayWindow(e); TQ_Test(e.run_pmhold && e.tq_hold, "countdown owns native movement hold");
     TQ_Test(e.run_t_state == TS_IDLE && e.run_t_stopat == 321, "hold ends a running ordinary run");
     e.run_t_state = TS_RUNNING; Tour_Hold(e);
     TQ_Test(e.run_t_state == TS_RUNNING, "only the hold edge voids, not each held frame");
     e.run_t_state = TS_IDLE;
-    Tour_Unhold(e); TQ_Test(!e.run_pmhold && !e.tq_hold, "GO releases owned movement hold");
-    Tour_Disconnected(e); remove(e);
+    strunzone(tq_phase); tq_phase = strzone("live");
+    Tour_PlayWindow(e); TQ_Test(!e.run_pmhold && !e.tq_hold, "GO releases owned movement hold");
+    text = strreplace("\"best_ticks\":0", "\"best_ticks\":35", envelope);
+    root = json_parse(text); Tour_Adopt(json_find_object_child(root, "match"), text); json_free(root);
+    returned = spawn(); returned.acct_who = e.acct_who; returned.acct_state = ACCT_LINKED;
+    returned.social_token = e.social_token;
+    Tour_RefreshRole(returned);
+    TQ_Test(returned.tq_role == 1 && returned.tq_best == 35 && !returned.tq_runround,
+            "returning linked account recovers seat and recorded best but not old attempt");
+    Tour_Disconnected(returned); remove(returned);
+    text = strreplace("\"role\":\"player\"", "\"role\":\"eliminated\"", text);
+    text = strreplace("\"revision\":1", "\"revision\":2", text);
+    root = json_parse(text); Tour_Adopt(json_find_object_child(root, "match"), text); json_free(root);
+    Tour_RefreshRole(e);
+    lobby_alpha = 0.8;
+    av = spawn(); e.lobby_av = av; av.SendEntity = Pose_Send; av.alpha = lobby_alpha;
+    Tour_Play(e, FALSE);
+    strunzone(tq_phase); tq_phase = strzone("countdown");
+    Tour_PlayWindow(e);
+    TQ_Test(e.tq_role == 3 && Tour_CanSurf(e) && !Tour_PreThink(e) && !e.run_pmhold,
+            "eliminated seat remains a moving player even during countdown");
+    TQ_Test(av.alpha == 0.25 && av.pb_lk2_y == 64, "eliminated body publishes quarter alpha to both avatar paths");
+    strunzone(tq_phase); tq_phase = strzone("live"); tq_goat = time - 2; tq_live = TRUE;
+    queued = tq_qwrite; Tour_RunStart(e); Tour_Finished(e);
+    TQ_Test(!e.tq_runround && tq_qwrite == queued, "ghost cannot score a tournament run");
+    Tour_Disconnected(e);
+    TQ_Test(av.alpha == 0.8 && av.pb_lk2_y == 204, "ghost alpha cannot leak into a reused player slot");
+    remove(av); remove(e);
     Tour_Clear();
     TQ_Test(!Tour_Owns() && !strlen(cvar_string("tournament_reserved")), "explicit restore clears reservation");
     TQ_Test(!tq_revision && !tq_round && !tq_arrived && !tq_goat, "release clears match CAS and clock state");

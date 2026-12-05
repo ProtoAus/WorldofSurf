@@ -918,11 +918,13 @@ void(vector scr, float tick) Timer_DrawSplits =
 
   Leaves the UI face selected; the caller calls Font_Reset.
 */
+vector(vector at) Tour_TimerDraw;
 float(vector scr, float state, float ticks, float flags, float pb,
       float tick, vector segv, vector stv) Timer_DrawPanel =
 {
 	local float big, small, y, disp, seg, segs, track;
 	local float bw, tw, bt;
+	local vector tourbox;
 	local vector p, col, bp;
 	local string s;
 
@@ -961,6 +963,12 @@ float(vector scr, float state, float ticks, float flags, float pb,
 	bp = p;                     // the anchor, AFTER the chrome push -- what the
 	bt = p_y;                   // editor drags is where the panel really is
 	bw = 0;
+	if (!rec_wt_on)
+	{
+		tourbox = Tour_TimerDraw(p);
+		y += tourbox_y;
+		bw = tourbox_x;
+	}
 
 	disp = Timer_Display(state, ticks, tick, flags);
 	/*
@@ -1011,7 +1019,7 @@ float(vector scr, float state, float ticks, float flags, float pb,
 	Font_Set(ui_font_display);
 	big = Font_Px(HUD_Size("hud_timer_size", 32 * ui_cv_scale));
 	s   = Time_TickString(disp, tick);
-	bw  = stringwidth(s, TRUE, [big, big]);
+	bw  = max(bw, stringwidth(s, TRUE, [big, big]));
 	HUD_TextC([p_x, y], s, big, col, 1);
 	y = y + big * 1.1;
 

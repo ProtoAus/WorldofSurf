@@ -375,7 +375,7 @@ float(float slot, string mapname, float row, vector pos, vector size) MH_Shot =
 float() MH_TourCount =
 {
 	if (ms_consent < FS_TERMS_ONLINE) return 0;
-	if (mt_id == "" && time >= mh_tour_next)
+	if (time >= mh_tour_next)
 	{
 		mh_tour_next = time + 30;
 		MT_Directory();
@@ -397,7 +397,7 @@ void(float i, vector lp, vector cell) MH_TourTile =
 	if (phase == "loading") label = "Ready check";
 	sui_action_element(lp, cell, id, sui_noop);
 	sui_roundbox(lp, cell, 7, sui_is_hovered(id) ? COL_ROW_HOVER : COL_ROW, 0.95);
-	sui_tooltip_for(id, (phase == "lobby") ? "Join this tournament room." : "This tournament has started: open the Tournament tab.", 2);
+	sui_tooltip_for(id, (phase == "lobby") ? "Join this tournament room." : "Rejoin or watch this tournament.", 2);
 	s = sprintf("%s/%s players", MT_Dir(i, 3), MT_Dir(i, 2));
 	tx = 10;
 	// Where a lobby has its map picture (MH_Lobbies' size rule): the tournament plate.
@@ -427,11 +427,11 @@ void(float i, vector lp, vector cell) MH_TourTile =
 		if (cell_y >= 34)
 			sui_text(lp + [tx, texty + 20], '12 12 0', ui_fit_text(strcat(label, "  ", s), cell_x - tx - 8, '12 12 0'), (phase == "lobby") ? SUI_THEME_GOOD : COL_DIM, 1, 0);
 	}
-	// A started room only opens the tab: surfd refuses a join once it has started (MT_Connect's Watch).
 	if (sui_is_released(id))
 	{
 		menu_screen = SCREEN_TOURNAMENT;
-		if (phase == "lobby") MT_Connect(i);
+		if (mt_id != MT_Dir(i, 0) || mt_started) MT_Connect(i);
+		else mt_next = 0;
 	}
 };
 

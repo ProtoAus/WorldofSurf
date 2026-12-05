@@ -1008,6 +1008,19 @@ void(entity p) Lobby_AvatarFree =
 	}
 };
 
+.float lobby_av_ghost;
+
+float(entity p) Lobby_AvatarAlpha = { return p.lobby_av_ghost ? 0.25 : lobby_alpha; };
+
+void(entity p, float ghost) Lobby_AvatarGhost =
+{
+	if (p.lobby_av_ghost == ghost) return;
+	p.lobby_av_ghost = ghost;
+	if (!p.lobby_av) return;
+	p.lobby_av.alpha = Lobby_AvatarAlpha(p);
+	Pose_Look(p.lobby_av, p);
+};
+
 void(entity p) Lobby_AvatarSpawn =
 {
 	local entity av;
@@ -1068,7 +1081,7 @@ void(entity p) Lobby_AvatarSpawn =
 
 	Lobby_AvatarSelf(av, p);
 
-	av.alpha = lobby_alpha;
+	av.alpha = Lobby_AvatarAlpha(p);
 
 	// Colour before the first snapshot, so the avatar is never briefly green.
 	// Costs nothing extra: this is the frame the entity is created on, so
@@ -1112,6 +1125,7 @@ void(entity av) Lobby_AvatarPose =
 {
 	local entity p;
 	local string want;
+	local float opacity;
 
 	p = av.lobby_owner;
 
@@ -1143,9 +1157,10 @@ void(entity av) Lobby_AvatarPose =
 	av.angles_y = p.angles_y;
 	av.angles_z = 0;
 
-	if (av.alpha != lobby_alpha)
+	opacity = Lobby_AvatarAlpha(p);
+	if (av.alpha != opacity)
 	{
-		av.alpha = lobby_alpha;
+		av.alpha = opacity;
 		Pose_Look(av, p);
 	}
 
