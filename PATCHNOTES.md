@@ -95,6 +95,12 @@
 ### P2127 See which games a map needs
 - Hover over a game icon on a Maps card to see the full name of the required game.
 
+### P2097 Counter-Strike: Source times on And Subscribe and Vertigo
+- The leaderboard now shows Counter-Strike: Source times for surf_and_subscribe and surf_vertigo, including Vertigo's bonuses. They stay separate from World of Surf times and rankings.
+
+### P2095 More Counter-Strike: Source times on the leaderboard
+- Counter-Strike: Source times for more maps, starting with Hallow, Insomnia and Nightingale, now appear on the leaderboard and keep updating. They stay separate from World of Surf times and rankings.
+
 ## 0.1.83 2026-12-04
 
 ### P2126 Load big Source maps faster

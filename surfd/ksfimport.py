@@ -90,24 +90,29 @@ its own tier and is never merged into ranked, and why rows for maps this install
 cannot even load are dropped rather than stored against a name nobody can open.
 """
 import argparse
+import contextlib
 import hashlib
 import struct
 import heapq
 import http.client
 import io
+import itertools
 import json
 import logging
 import math
 import os
 import re
+import secrets
 import socket
 import sqlite3
+import stat
 import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -119,7 +124,19 @@ if not logging.getLogger("surfd").handlers:
     _quiet.setLevel(logging.WARNING)
     logging.getLogger("surfd").addHandler(_quiet)
 
-import surfd as S       # noqa: E402  -- import-safe: app.run is __main__-guarded
+def load_surfd(*, inbox=False):
+    global S, KSF_MODES
+    if inbox:
+        os.environ['_SURFD_KSF_INBOX_WORKER'] = '1'
+    try:
+        import surfd as S  # inbox startup checks schema without running migrate
+    finally:
+        if inbox:
+            os.environ.pop('_SURFD_KSF_INBOX_WORKER', None)
+    KSF_MODES = dict(enumerate((S.STYLE_CLEAN, S.STYLE_SW, S.STYLE_HSW, S.STYLE_BW)))
+
+
+import mapmanifest
 import ksftopup as KT
 import ksfprofile as KP
 
@@ -159,8 +176,6 @@ KSF_BONUSES = 69           # ...to zone 99
 KSF_DEPTH_DEFAULT = 100    # rows per board for --from-maps; -1 is the whole board
 KSF_REQ_DEFAULT = 300      # requests per --from-maps invocation
 
-# KSF's `mode` -> the board style its rows are filed under.
-KSF_MODES = {0: S.STYLE_CLEAN, 1: S.STYLE_SW, 2: S.STYLE_HSW, 3: S.STYLE_BW}
 KSF_LIST_PAGE = 10         # maps per /api/maps/new page (measured 5 Oct)
 
 # --watch, the unattended crawl.  40 requests every 5 minutes, 3 s apart, is ~11,500 a day.
@@ -1458,6 +1473,345 @@ def maps_mode(args, have, cache):
     return rows, boards
 
 
+# The browser companion is an operator-owned file handoff, not a public submit
+# route. Nothing in the inbox is a native receipt or proof of the BSP hash.
+INBOX_KEY = re.compile(r'ksf-[1-9][0-9]{0,15}-[1-9][0-9]{0,9}-[0-9a-f]{16}-[0-9a-f]{16}')
+INBOX_FIELDS = {'v', 'source', 'game', 'map', 'mode', 'stageCount', 'record', 'recordKey'}
+INBOX_ROW = {'zone', 'rank', 'playerID', 'steamID', 'name', 'time', 'date', 'record_id', 'file'}
+INBOX_DEMOS = 8
+
+
+@contextlib.contextmanager
+def inbox_dir(name, parent=None, *, mode_mask=0o077):
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & mode_mask:
+            raise ValueError('unsafe inbox directory')
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def inbox_entry(rootfd, parts):
+    with contextlib.ExitStack() as stack:
+        fd = rootfd
+        for name in parts:
+            fd = stack.enter_context(inbox_dir(name, fd))
+        yield fd
+
+
+def inbox_read(parent, name, cap):
+    # Open the file relative to the actual checked directory, not its pathname.
+    with os.fdopen(os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent), 'rb') as fh:
+        st = os.fstat(fh.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid()
+                or st.st_mode & 0o077 or not 0 < st.st_size <= cap):
+            raise ValueError('unsafe inbox file')
+        data = fh.read(cap + 1)
+        if len(data) != st.st_size:
+            raise ValueError('inbox file changed or exceeds cap')
+        return data
+
+
+def inbox_document(parent, mapname, mode, zone, key, *, replay=False):
+    doc = json.loads(inbox_read(parent, 'manifest.json' if replay else 'time.json', 16384))
+    more = {'sha256', 'upstream', 'conversionError'} if replay else set()
+    if not isinstance(doc, dict) or set(doc) != INBOX_FIELDS | more:
+        raise ValueError('unexpected inbox document')
+    stages, raw = doc['stageCount'], doc['record']
+    if (type(doc['v']) is not int or doc['v'] != 1 or doc['source'] != KSF_BASE
+            or doc['game'] != 'css66' or doc['map'] != mapname or type(doc['mode']) is not int
+            or doc['mode'] != mode or doc['recordKey'] != key or type(stages) is not int
+            or not 0 <= stages <= KSF_STAGES or not (zone <= stages or 31 <= zone <= 99)
+            or not isinstance(raw, dict) or set(raw) != INBOX_ROW):
+        raise ValueError('inbox scope mismatch')
+    if (type(raw['zone']) is not int or raw['zone'] != zone
+            or any(type(raw[k]) is not int or not 0 < raw[k] < 1 << 53
+                   for k in ('rank', 'playerID', 'record_id'))
+            or type(raw['date']) is not int or not 0 < raw['date'] <= 0xffffffff
+            or not isinstance(raw['steamID'], str) or len(raw['steamID']) > 32
+            or not isinstance(raw['name'], str) or len(raw['name']) > 256
+            or not isinstance(raw['file'], str) or not re.fullmatch(r'[a-zA-Z0-9_.-]{0,255}', raw['file'])):
+        raise ValueError('invalid inbox record')
+    raw['name'].encode('utf-8', errors='strict')  # refuse lone surrogates before any DB batch
+    row = rec_row(mapname, zone, mode, raw)
+    if not row or row['millis'] <= 0 or row['runid'] != key or int(row['player']) not in range(
+            76561197960265728, 76561197960265728 + (1 << 32)):
+        raise ValueError('inbox record identity differs')
+    # A saved page can be old. It can add an identified row / improve a bound
+    # PB, but is not fresh authority to rebind an equal or unbound result.
+    row['binding'] = 'cache'
+    return doc, row
+
+
+def inbox_maps(catalogue, bsp, zone_files):
+    rows = mapmanifest.read_list(catalogue)
+    inherited = {r['of'] for r in rows if 'k' in r['src'] and 1 <= r['kt'] <= 10 and r['of']}
+    # Legacy catalogue rows can have an exact KSF tier with no source flag
+    # (surf_hallow on the Pi). Do not infer eligibility from a related port.
+    return {r['map'] for r in rows if r['mode'] == 'surf' and 1 <= r['kt'] <= 10
+            and r['map'] in bsp and r['map'] in zone_files
+            and ('k' in r['src'] or (r['src'] == '-' and not r['mt'] and not r['of']
+                                    and r['map'] not in inherited))}
+
+
+def inbox_reference(raw):
+    """An operator's exact KSF archive BSP and courses, never from staged JSON."""
+    fields = raw.split(':')
+    if len(fields) != 3:
+        raise argparse.ArgumentTypeError('expected MAP:SHA256:ZONE[,ZONE...]')
+    name, digest, zone_csv = fields
+    if (not re.fullmatch(r'surf_[a-z0-9_]{1,58}', name) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+            or not re.fullmatch(r'(?:0|[1-9][0-9]?)(?:,(?:0|[1-9][0-9]?)){0,99}', zone_csv)):
+        raise argparse.ArgumentTypeError('invalid KSF reference map, archive digest, or zone list')
+    zones = zone_csv.split(',')
+    if len(set(zones)) != len(zones):
+        raise argparse.ArgumentTypeError('duplicate KSF reference zone')
+    return name, (digest, frozenset('zone' + z for z in zones))
+
+
+def inbox_archive_matches(path, digest):
+    """Hash a stable installed BSP; a filename match or symlink is not proof."""
+    def identity(s):
+        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as bsp:
+            start = os.fstat(bsp.fileno())
+            if not stat.S_ISREG(start.st_mode) or not 4 <= start.st_size <= (1 << 30):
+                return False
+            header = bsp.read(4)
+            if header != b'VBSP':
+                return False
+            actual = hashlib.sha256(header)
+            left = start.st_size - 4
+            while left:
+                part = bsp.read(min(left, 1 << 20))
+                if not part:
+                    return False
+                left -= len(part)
+                actual.update(part)
+            return (not bsp.read(1) and identity(start) == identity(os.fstat(bsp.fileno())) == identity(path.lstat())
+                    and actual.hexdigest() == digest)
+    except OSError:
+        return False
+
+
+def inbox_paths(rootfd, maps, cursor, references=None):
+    references = references or {}
+    # Traverse in cursor order, pruning earlier subtrees. Only one directory's
+    # names per level are sorted; neither the full tree nor a global scan cap
+    # stands between the cursor and the next batch.
+    filters = (maps.__contains__, re.compile(r'mode[0-3]').fullmatch,
+               re.compile(r'zone(?:0|[1-9][0-9]?)').fullmatch, INBOX_KEY.fullmatch)
+
+    def descend(fd, parts):
+        depth = len(parts)
+        for name in sorted(n for n in os.listdir(fd) if filters[depth](n)):
+            child = (*parts, name)
+            if child < cursor[:len(child)]:
+                continue
+            if depth == 2 and parts[0] in references and name not in references[parts[0]]:
+                continue
+            try:
+                with inbox_dir(name, fd) as opened:
+                    if len(child) == len(filters):
+                        if child > cursor:
+                            yield child
+                    else:
+                        yield from descend(opened, child)
+            except (FileNotFoundError, NotADirectoryError, PermissionError, ValueError):
+                continue  # missing, not a private real directory, or interim rename
+    return descend(rootfd, ())
+
+
+@contextlib.contextmanager
+def inbox_cache(cache, root, go):
+    cache = Path(cache)
+    if (not cache.is_absolute() or cache.resolve() != cache or cache.is_relative_to(root)
+            or root.is_relative_to(cache)):
+        raise ValueError('inbox needs a separate canonical absolute cache directory')
+    if not go:
+        yield None
+        return
+    import fcntl
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The legacy live cache is searchable by others, but only proto can write.
+    with inbox_dir(cache, mode_mask=0o022) as cachefd:
+        # Same lock as the normal importer, but never follow a link, open a
+        # device, or truncate an existing inode. Hold it across cursor fsync.
+        lockfd = os.open('.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=cachefd)
+        try:
+            lock = os.fstat(lockfd)
+            if (not stat.S_ISREG(lock.st_mode) or lock.st_nlink != 1 or lock.st_uid != os.getuid()
+                    or lock.st_mode & 0o022):
+                raise ValueError('unsafe KSF cache lock')
+            fcntl.flock(lockfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield cachefd
+        finally:
+            os.close(lockfd)
+
+
+def inbox_cursor(cachefd, name):
+    if cachefd is None:
+        return ()
+    try:
+        data = json.loads(inbox_read(cachefd, name, 1024))
+    except FileNotFoundError:
+        return ()
+    cursor = data.get('cursor') if isinstance(data, dict) else None
+    parts = tuple(cursor.split('/')) if isinstance(cursor, str) and len(cursor) <= 200 else ()
+    if len(parts) != 4:
+        raise ValueError('invalid inbox cursor')
+    return parts
+
+
+def save_inbox_cursor(cachefd, name, parts):
+    scratch = '.browser-inbox-' + secrets.token_hex(16)
+    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=cachefd)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(json.dumps(dict(cursor='/'.join(parts))) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(scratch, name, src_dir_fd=cachefd, dst_dir_fd=cachefd)
+        os.fsync(cachefd)
+    finally:
+        try:
+            os.unlink(scratch, dir_fd=cachefd)
+        except FileNotFoundError:
+            pass
+
+
+def inbox_tick(root, catalogue, cache, maximum, *, go=False, only=None, references=None):
+    """Consume one bounded, resumable pass, with no network or native submissions."""
+    import ksfgrab as G
+    root = Path(root)
+    if not root.is_absolute() or root.resolve(strict=True) != root:
+        raise ValueError('inbox needs a canonical absolute local path')
+    expected = root.stat()
+    for protected in (S.DATA_DIR, S.MAPS_DIR, S.KSF_DIR):
+        base = Path(protected).resolve()
+        if root.is_relative_to(base) or base.is_relative_to(root):
+            raise ValueError('inbox overlaps backend data or the game')
+    if type(maximum) is not int or not 1 <= maximum <= 250:
+        raise ValueError('inbox batch size must be 1..250')
+    bsp = {mp: Path(S.MAPS_DIR) / leaf for mp, (_, leaf) in S._join_names(S.MAPS_DIR, '.bsp').items()
+           if os.path.isfile(os.path.join(S.MAPS_DIR, leaf))}
+    maps = inbox_maps(catalogue, bsp, S.zone_file_index())
+    scoped = {}
+    for name, (digest, zones) in (references or {}).items():
+        if only is not None and only != name:
+            continue
+        # Explicit references always use the pinned build and times-only mode,
+        # even if an unrelated catalogue lookup would have made one eligible.
+        maps.discard(name)
+        if name in bsp and inbox_archive_matches(bsp[name], digest):
+            scoped[name] = zones
+        else:
+            print(f'Holding KSF reference {name}: installed BSP does not match the approved archive', file=sys.stderr)
+    maps.update(scoped)
+    if only is not None:
+        if only not in maps:
+            raise ValueError('requested map lacks an exact KSF catalogue entry with zones or an approved matching reference BSP')
+        maps = {only}
+    cursor_name = 'browser-inbox' + ('-' + only if only else '') + '.json'
+    with inbox_dir(root) as rootfd, inbox_cache(cache, root, go) as cachefd:
+        opened = os.fstat(rootfd)
+        if (opened.st_dev, opened.st_ino) != (expected.st_dev, expected.st_ino):
+            raise ValueError('inbox root identity changed')
+        parts = inbox_cursor(cachefd, cursor_name)
+        with contextlib.closing(inbox_paths(rootfd, maps, parts, scoped)) as choices:
+            paths = list(itertools.islice(choices, maximum))
+        if not paths and parts:
+            with contextlib.closing(inbox_paths(rootfd, maps, (), scoped)) as choices:
+                paths = list(itertools.islice(choices, maximum))
+        return inbox_publish(rootfd, paths, cachefd, cursor_name, G, scoped)
+
+
+def inbox_publish(rootfd, paths, cachefd, cursor_name, G, times_only):
+    stats = dict(checked=0, times=0, written=0, linked=0, invalid=0, raw_only=0)
+    candidates = []
+    for i, rel in enumerate(paths):
+        mp, md, z, key = rel
+        mode, zone = int(md[4:]), int(z[4:])
+        stats['checked'] += 1
+        try:
+            with inbox_entry(rootfd, rel) as entry:
+                try:
+                    doc, row = inbox_document(entry, mp, mode, zone, key)
+                    stats['times'] += 1
+                except FileNotFoundError:
+                    if mp in times_only:
+                        continue
+                    # Replay-only inputs can nominate an already-live exact
+                    # PB; their manifests never authorize a new time.
+                    with inbox_dir('replay', entry) as rdir:
+                        doc, _ = inbox_document(rdir, mp, mode, zone, key, replay=True)
+                    row = None
+            candidates.append((i, row, doc))
+        except FileNotFoundError:
+            continue  # incomplete upload
+        except (OSError, ValueError, RecursionError):
+            stats['invalid'] += 1
+    if cachefd is None or not paths:
+        return stats
+    last = paths[-1]
+    times = [row for _, row, _ in candidates if row is not None]
+    if times:
+        stats['written'] = write_rows(times, existing_only=True)
+    replay_candidates = [item for item in candidates if item[2]['map'] not in times_only]
+    if replay_candidates:
+        with contextlib.closing(S.connect(existing_only=True)) as conn:
+            last = inbox_link(rootfd, paths, replay_candidates, stats, conn, G)
+    save_inbox_cursor(cachefd, cursor_name, last)
+    return stats
+
+
+def inbox_link(rootfd, paths, candidates, stats, conn, G):
+    demos = 0
+    for i, _row, doc in candidates:
+        raw = doc['record']
+        job = G.candidate(doc['map'], raw['zone'], doc['mode'], raw, doc['stageCount'])
+        if not job or not G.current(conn, job) or G.ready(conn, job):
+            continue
+        try:
+            with inbox_entry(rootfd, (*paths[i], 'replay')) as rdir:
+                manifest, rr = inbox_document(rdir, doc['map'], doc['mode'], raw['zone'], doc['recordKey'], replay=True)
+                if (any(doc[k] != manifest[k] for k in INBOX_FIELDS - {'record'})
+                        or job['player'] != rr['player'] or raw['playerID'] != manifest['record']['playerID']
+                        or manifest['upstream'] != KSF_BASE + '/api/replays/' + job['file'] + '?game=66t'
+                        or not isinstance(manifest['sha256'], str)
+                        or not re.fullmatch(r'[0-9a-f]{64}', manifest['sha256'])):
+                    raise ValueError('replay manifest differs from time')
+                if demos == INBOX_DEMOS:
+                    return paths[i - 1]
+                body = inbox_read(rdir, 'source.rec', G.MAX_BYTES)
+                demos += 1
+                if hashlib.sha256(body).hexdigest() != manifest['sha256']:
+                    raise ValueError('replay digest differs')
+        except FileNotFoundError:
+            continue  # expected for times arriving ahead of replays
+        except (OSError, ValueError, RecursionError):
+            stats['invalid'] += 1
+            continue
+        # Archive/DB failures are outside the untrusted-input handler. Never
+        # publish staged watch.rec. Reconvert and recheck the exact live PB.
+        try:
+            if G.install(conn, job, body):
+                stats['linked'] += 1
+        except G.Unconvertible:
+            stats['raw_only'] += 1
+        except ValueError as exc:
+            if str(exc) not in G.NOT_A_REPLAY:
+                raise
+            stats['invalid'] += 1
+    return paths[-1]
+
+
 def take_lock(cache):
     """One ksfimport at a time per cache: a --watch tick and a by-hand run
     would otherwise ask KSF twice at once and race each other's board files."""
@@ -1477,8 +1831,8 @@ def take_lock(cache):
     return fh
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__,
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seed", help="file of steamid64s, one per line")
     ap.add_argument("--from-boards",
@@ -1487,7 +1841,7 @@ def main():
                     help="page every board of these maps: a file of names, or\nnothing for the maps already holding a ksf row")
     ap.add_argument("--depth", type=int, default=KSF_DEPTH_DEFAULT,
                     help="--from-maps: rows per board, -1 for all")
-    ap.add_argument("--modes", default=",".join(str(m) for m in sorted(KSF_MODES)),
+    ap.add_argument("--modes", default="0,1,2,3",
                     help="--from-maps: KSF styles, 0 Forward 1 Sideways\n2 Half-Sideways 3 Backwards")
     ap.add_argument("--watch", action="store_true",
                     help="one unattended crawl tick, for cron (see the docstring)")
@@ -1502,10 +1856,42 @@ def main():
                     % (KSF_MAX_DEFAULT, KSF_REQ_DEFAULT))
     ap.add_argument("--maps", default=None,
                     help="a directory of .bsp to filter against; repeatable via os.pathsep")
+    ap.add_argument("--browser-inbox", help="private Firefox inbox on this host (no upstream requests)")
+    ap.add_argument("--inbox-map", help="consume only one exact eligible map from the inbox")
+    ap.add_argument("--inbox-catalogue", help="trusted local mapdl.txt override (operators/tests)")
+    ap.add_argument('--inbox-reference', type=inbox_reference, action='append', default=[], metavar='MAP:SHA256:ZONES',
+                    help='approved KSF archive BSP and comma-separated course IDs; times only (operator route)')
     ap.add_argument("--go", action="store_true", help="write rows; otherwise a dry run")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    if args.browser_inbox is not None:
+        if not args.browser_inbox or args.inbox_map == '' or args.inbox_catalogue == '':
+            ap.error('inbox options require nonempty values')
+        if args.watch or args.demos or args.seed or args.from_boards or args.from_maps is not None or args.maps:
+            ap.error('--browser-inbox is a separate, network-free mode')
+    elif args.inbox_map is not None or args.inbox_catalogue is not None or args.inbox_reference:
+        ap.error('inbox options require --browser-inbox')
+    if len(args.inbox_reference) > 8 or len(dict(args.inbox_reference)) != len(args.inbox_reference):
+        ap.error('at most eight distinct KSF reference maps')
+    return args
 
+
+def main(args=None):
+    if args is None:
+        args = parse_args()
     cache = args.cache or os.path.join(S.DATA_DIR, "ksf")
+    if args.browser_inbox is not None:
+        catalogue = args.inbox_catalogue or os.path.join(S.DATA_DIR, 'mapwatch', 'mapdl.txt')
+        try:
+            result = inbox_tick(args.browser_inbox, catalogue, cache, 100 if args.max is None else args.max,
+                                go=args.go, only=args.inbox_map, references=dict(args.inbox_reference))
+            print(json.dumps(result, sort_keys=True))
+            return 0
+        except BlockingIOError:
+            print('another ksfimport holds the cache lock; no changes')
+            return 0
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            print('browser inbox not completed: %s' % exc, file=sys.stderr)
+            return 1
     try:
         args.modes = sorted({int(m) for m in str(args.modes).split(",") if m.strip()})
     except ValueError:
@@ -1592,11 +1978,11 @@ def main():
         lock.close()
 
 
-def write_rows(rows):
+def write_rows(rows, *, existing_only=False):
     """Upsert run rows; a slower time never replaces a faster.  WRITE_CHUNK rows
     a transaction, so the lock is let go between them -- momwatch's "database is
     locked" heartbeats were one long transaction (BACKLOG)."""
-    conn = S.connect()
+    conn = S.connect(existing_only=True) if existing_only else S.connect()
     # FULL, not surfd's NORMAL: an owed marker is removed once this returns, and
     # under NORMAL a power cut can roll back a WAL commit that reported success.
     conn.execute("PRAGMA synchronous=FULL")
@@ -1714,4 +2100,14 @@ def write_rows(rows):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    _args = parse_args()  # reject unknown/incompatible CLI before any service import
+    try:
+        load_surfd(inbox=_args.browser_inbox is not None)
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        if _args.browser_inbox is None:
+            raise
+        print('browser inbox startup refused: %s' % exc, file=sys.stderr)
+        raise SystemExit(1)
+    raise SystemExit(main(_args))
+else:
+    load_surfd()

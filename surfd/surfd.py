@@ -1563,6 +1563,17 @@ def migrate():
         if sys.argv[1:] != ["--similarity-worker"] or not simcheck.process_limits_present():
             raise RuntimeError("invalid contained similarity worker import")
         return
+    if os.environ.get('_SURFD_KSF_INBOX_WORKER') == '1':
+        inbox_options = {'--browser-inbox', '--inbox-map', '--inbox-catalogue'}
+        if (__name__ == '__main__' or Path(sys.argv[0]).name != 'ksfimport.py'
+                or not any(a.split('=', 1)[0] in inbox_options for a in sys.argv[1:])):
+            raise RuntimeError('invalid KSF inbox worker import')
+        # A browser-inbox worker may not initialize or mutate native account
+        # and ranking policy. Qualify the current on-disk schema read-only.
+        with contextlib.closing(sqlite3.connect(Path(DB_PATH).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            db.execute('BEGIN')
+            _refuse_newer_schema(db, current_only=True)
+        return
     conn = connect()
     try:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
