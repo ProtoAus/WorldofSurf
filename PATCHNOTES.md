@@ -28,8 +28,14 @@
 ### P2174 Vulkan preview: tinted glass on brush objects
 - On Vulkan, tinted glass on brush objects (surf_thesteve's red start floor, for one) now covers what it should, as on OpenGL, instead of missing some panes and darkening others.
 
+### P2173 Source maps: fog thickens with distance as in Source
+- Fog on Source maps now builds up with distance the way Source draws it, so scenery at middle distance stays clear instead of washing into the fog colour (NaissanceE's red murk is gone).
+
 ### P2172 Maps without visibility data draw only what is in front of you
 - A few older maps (bhop_anomalous among them) were drawn whole every frame, including everything behind you. They now skip what is off screen, which helps frame rates on slower PCs; nothing looks different.
+
+### P2171 NaissanceE lit as Momentum lights it
+- bhop_naissancee_act1ab is lit as in Momentum again: its big lights give floors and walls their direction and highlights instead of a flat pink-grey wash. Its deepest views cost a little more frame time.
 
 ### P2169 Vulkan preview: HDR maps and water look like OpenGL
 - On Vulkan, maps with HDR lighting are no longer darker than on OpenGL: the camera adjusts its exposure to the scene the same way.
