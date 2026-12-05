@@ -1,5 +1,18 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 6 Dec 2026: P2175 + P2176 + P2177 waiting for the generation after gen2170 (worldofsurf-20, root FTESurf-worktrees/runmarks-20261206-20)
+Lex, 6 Dec: record why `changed` fired; "remove the community board" (holes the player cannot open rank, marked; banned
+input stays off); rank Markbeaton54's seven `changed` runs. ORDER (ef): (1) after gen2170 has been sat: the P2176 lobby
+native (FTESurf-private/worktrees/lobbyeng-main-20261205-47/rebuild-pair.sh <public engine commit with P2176>, smoke-pair.sh,
+deploy-lobbies.sh; never an older engine); the sweep verifies with it at once, so queue the 155 P1827 HOLDs for re-check
+then (admin Re-check, or checked=0, recheck_at=now; ~40 min at 20 a pass) and confirm each new verdict's engine md5 is the
+new native's; (2) a schema-step generation pinning that native, with surfd P2177: hand ALTER under the sweep lock,
+`ALTER TABLE %s ADD COLUMN marks TEXT NOT NULL DEFAULT ''` on runs and replays (runs_marks' exact DDL, as gen1710's
+oldgame_columns), schema_rehearsal and postflight grading it; (3) Lex clicks Rank on replays 89294 89295 89296 89298 89300
+89310 89783 (each has a PASS); (4) lobby qwprogs+csprogs with P2175 built from main at or after the P2177 records commit
+(the `inlapse` grammar changed during review), csprogs line in codes.txt on Lex's yes. Lobby QC before (2) would lose the
+lapse detail (the old surfd ignores the fields and the .rec does not carry them).
+
 ## 30 Nov 2026 03:12Z: lobby csprogs = 0.1.77 + P1943 (hud_edit scrolls, strafe bar size) LIVE (worldofsurf-83)
 All 12 lobbies: csprogs 0ba7b73f over 5851689c; qwprogs 1d4c4934 and the arm64 pair 7c9d3818/c94db873 unchanged. Built from
 main 64a2dbe2 (v0.1.77's src + P1943 only, NOT the P1902/P1944 src that landed after it) with release 0.1.77's fteqcc, which

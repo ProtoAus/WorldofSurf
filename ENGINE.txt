@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   7f524b595c3cfe855161cf8e710b4874c3c6a10d
+commit   23d9cb6adfe1ee65eada75c5d75c503aa0bba528
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,11 @@ commit   7f524b595c3cfe855161cf8e710b4874c3c6a10d
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2181
+tag      patch-2177
 patch    2181
+# P2177: surfd ranks TF_NOMAP/TF_NORULESET runs marked (runs/replays.marks); TF_NOJOURNAL, TF_NOCLOCK and every TF_NOPROFILE reason stay community with their reasons; admin Rank (rank_run) moves one by hand (surfd + admin + site/game board words; no engine, protocol or qcbuild change; needs the next backend generation with a hand ALTER)
+# P2176: the replay verifier's save/load snapshot check compares jump_held for AG snapshots only (the Source mover never reads it): 155 false HOLDs pass (engine sv_ccmds.c recsim; verifier only, no gameplay or protocol change; reaches the sweep with the next lobby native)
+# P2175: CSQC reports input lapses by kind (`inlapse`); the lobby posts TF_NOPROFILE's reasons (`inwhy`) and lapse kinds with each run (client + server QC; .rec unchanged; cmd timer inlapse/inpost lines)
 # P2181: Vulkan blends Source linear fog by the factor squared in linear light, as GL since P2173 (r_fog_source now shared; client engine only; no protocol or qcbuild change).
 # P2173: on a Source map with linear fog, GLSL fog blends by the fog factor squared in linear light as Source does (r_fog_source; client engine, OpenGL; no movement, protocol or qcbuild change).
 # P2171: Strata specular-only light_rt are summed per pixel in vmt/vertexlit and vmt/lightmapped with Strata's rough dielectric term (NaissanceE lit as Momentum); the hl2 plugin bakes them only where the renderer cannot (r_strata_inpass; client engine + plugin; no movement, protocol or qcbuild change).

@@ -21,6 +21,13 @@
 
 ## next
 
+### P2177 Leaderboard: unchecked runs stay up, and admins can rank a held-back run
+- A run that one of the checks could not fully confirm for a reason outside your control now stays on the ranked board with an "unchecked" tag instead of dropping off every board.
+- Admins can now review a run that was kept off the ranked board and move it onto it, marked.
+
+### P2176 Fewer segmented runs held for review
+- Segmented runs are no longer held for a manual review by mistake because you had jumped earlier in your session.
+
 ### P2181 Vulkan preview: fog like OpenGL
 - On Vulkan, distant fog on Source maps now fades in as it does on OpenGL, lighter at mid range, instead of the older, heavier blend.
 

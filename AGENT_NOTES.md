@@ -1,5 +1,20 @@
 # AGENT_NOTES.md
 
+## P2175/P2177 input reasons and run marks: what they do to arms (6 Dec 2026)
+
+- `cmd timer` prints `inlapse: ev <0|1> "<setting> <guard> <script> <bits>"  latched "..." run bits N  inwhy "<words>"`
+  and `inpost: "<fields>"` (what a finish now would post) -- off a lobby, or on one with `developer` set (not
+  SV_DevOn, which lobby_enable makes true). A console-typed `+command` is a script lapse (P1646); the latch is the
+  run's start; CSQC reports the bits of every test failing while bad, cleared once sent.
+- The headless Linux rig reports `rawmice` 0, so its runs read `inwhy rawmice` and never `changed`. Test the `changed`
+  path with VMs built with the grant tests removed from FS_ProfileWhy and FS_ProfileBits (runmarks-20261206-20/p2175/var,
+  rig.py there: stop walking and the player slides back into the start; keep the mid-run steps under ~2 s).
+- surfd ranks TF_NOMAP and TF_NORULESET only (marked); a test that needs a demoted run uses TF_NOCOUNTS, TF_SLOWCLOCK,
+  TF_NOCLOCK or TF_NOJOURNAL. runs/replays.marks is written by `_set_marks` after every `_UPSERT_RUN`; a new runs
+  writer must call it (tasindex pins _UPSERT_RUN's columns). Admin Rank = surfd.rank_run (review action `rank`).
+- No `.rec` record was added on purpose: reccheck's clock rebuild returns "unknown body clock context" on an unknown
+  body record, and its verdict check faults a non-ok `prof` word without TF_NOPROFILE.
+
 ## P2152 the journal check keeps a fault found before a later error (5 Dec 2026)
 
 - `hidcheck.check_hid` runs the read in `_check_hid`. If it raises after a fault was found, it returns a report with

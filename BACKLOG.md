@@ -1,5 +1,17 @@
 # BACKLOG.md
 
+## P2175/P2177 follow-ups (6 Dec 2026, worldofsurf-20; review rounds 1-4 in FTESurf-worktrees/runmarks-20261206-20)
+- Engine: split in_guard_lapses by kind (guard bit leaving, held release, UIAccess/injected key, external command) and
+  have CSQC report them; only then could some `changed` runs rank without a person. Needs a client release.
+- A `.rec` record of the run's full reason set (profmask) and lapse kinds, with reccheck/hidcheck learning it first.
+- Saves and parks keep TF_NOPROFILE but not its reasons (`prefix`): a `pwmask` line in the save file (player-save format).
+- Client: cl_lobbytime/cl_banner/cl_scores still treat every TF_UNCERT bit as unranked locally (TF_NOMAP and
+  TF_NORULESET runs now rank).
+- SV_TimerStart keeps a previous attempt's run_t_pbad when CSQC has not reported (fails toward demotion).
+- The held fence (sv_held_initial.c:144, sv_held_replay.c:727) refuses any state with jump_held set: the same latch
+  P2176 removed from recsim.
+- No Unrank in admin (Reject hides a run, and reads as an accusation).
+
 ## P1953 replay view -- what it leaves (30 Nov, worldofsurf-0b; root FTESurf-worktrees/viewfix-20261130-0b)
 - A very long replay still cannot open, before P1953 and after it: a 78-minute run (859,276 lines) passes QC's 100 M
   step limit in Watch_BuildSeq, inside Watch_Open, and CSQC stops. The same run cut to 64 minutes (700,000 lines, with
