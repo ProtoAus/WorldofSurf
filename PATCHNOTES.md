@@ -165,6 +165,11 @@
 ### P2095 More Counter-Strike: Source times on the leaderboard
 - Counter-Strike: Source times for more maps, starting with Hallow, Insomnia and Nightingale, now appear on the leaderboard and keep updating. They stay separate from World of Surf times and rankings.
 
+### P1903 Developers can try another movement mode on a lobby for one map
+- Players with the Developer tag can switch a lobby to an experimental movement mode (Half-Life 2, AG or CS 1.6) from the game mode menu. Everyone gets a 10 second warning first.
+- The mode lasts until the map changes, and each map can have one. Runs in these modes are unranked and are not recorded on lobbies.
+- Clean full runs in progress are paused and can be resumed in the mode they began in.
+
 ## 0.1.83 2026-12-04
 
 ### P2126 Load big Source maps faster

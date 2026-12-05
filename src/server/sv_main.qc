@@ -359,6 +359,7 @@ void() StartFrame =
 	*/
 	Lobby_Cycle();
 	Vote_Frame();                   // Patch 372: reads the deadline just set; publishes last
+	LobbyMode_Tick();               // P1903: a warned switch; after Vote_Frame, so a vote this frame opened cancels it
 	sv_plok = sv_acok = FALSE;
 };
 
@@ -677,9 +678,13 @@ void() worldspawn =
 	SV_TimeScaleMapReset();
 	// P924: this progs declares input_cmd_later; clients may mirror sv_tickparts.
 	Lobby_SaveCurrentMap();             // P2164: restart on this map after a takedown
+	LobbyMode_MapStart();               // P1903: per-map switch record, interrupted switches
 	forceinfokey(world, "fs_tickparts", "1");
 	forceinfokey(world, "fs_sourcephase", "1");
 	forceinfokey(world, "fs_runhistory", "1");
+	forceinfokey(world, "fs_lobbymode", LobbyMode_Supported() ? "1" : "");
+	// P1903: the Developer override itself (the picker's current row on lobbies), "" for Default
+	forceinfokey(world, "fs_lobbyover", strcmp(cvar_string("sv_movementprofile"), "default") ? cvar_string("sv_movementprofile") : "");
 	forceinfokey(world, "fs_archive2", FS_StreamFiles() ? "1" : "0");
 	forceinfokey(world, "fs_historyepoch", SV_RandHex(16)); // 32 hex chars, fresh OS entropy
 	forceinfokey(world, "fs_savelead", "3"); // P1437: coherent E8 saved / L14 loaded capsules; 2 added STAT_FS_SLCURID
@@ -1086,6 +1091,11 @@ void() worldspawn =
 	*/
 	registercvar("rec_retry_armed", "0");
 	registercvar("rec_retry_at", "0");      // P1692: gettime(1) at the retry's state write; latched with the arm
+	registercvar("lobby_gm_after", "0");    // P1903: gettime(1) before which no lobby mode switch starts
+	registercvar("lobby_gm_cycleleft", "0"); // P1903: rotation seconds a mode switch's reload carries over
+	registercvar("lobby_gm_cyclemap", "");    // ...and the map they belong to
+	registercvar("lobby_gm_awaymap", "");     // P1903: the map that has had its one switch away from Default
+	registercvar("lobby_gm_pending", "");     // P1903: a warned switch is queued (worldspawn: a reload beat it)
 	registercvar("rec_serial", "0");        // Patch 364: SV_RecNextSerial; not archived
 
 	// Multi-Session (sv_resume.qc).  Registered before the sweep reads them.

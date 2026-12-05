@@ -2447,6 +2447,7 @@ float   run_t_evul;
 .string rec_end_rid;
 .string rec_end_nonce;
 .float  rec_end_ticks;              // svticks: the RUNTICKS the client saw at the end
+.float  rec_end_at;                 // P1903: when the hold began (a lobby mode switch waits briefly for its receipt)
 
 /*
   The reserved `flags` line, in one place and at a FIXED WIDTH.
@@ -5583,6 +5584,7 @@ void(entity e, string rid, string nonce, float ticks) SV_RecEndHold =
 		e.rec_end_rid = strzone(rid);
 		e.rec_end_nonce = strzone(nonce);
 		e.rec_end_ticks = ticks;
+		e.rec_end_at = time;
 	}
 };
 
@@ -15469,7 +15471,10 @@ void(entity e, float ticks) SV_TimerFinish =
 	*/
 	else if (strlen(e.run_agprofile))
 	{
-		sprint(e, PRINT_HIGH, "^3experimental movement -- unranked, recorded without PB promotion^7\n");
+		if (Lobby_NoRec())	// P1903: lobbies record no experimental movement
+			sprint(e, PRINT_HIGH, "^3experimental movement -- unranked, not recorded on lobbies^7\n");
+		else
+			sprint(e, PRINT_HIGH, "^3experimental movement -- unranked, recorded without PB promotion^7\n");
 	}
 	else if (Lobby_NoPB() || strlen(serverkey("*movementprofile")))
 	{
@@ -18813,6 +18818,7 @@ void(entity e) SV_TimerReport =
 	       (e.run_t_pb > 0) ? SV_TimerString(e.run_t_pb) : "--",
 	       (e.run_t_flags & TF_PRACTICE) ? 1 : 0,
 	       (e.run_t_flags & TF_RECORDING) ? 1 : 0));
+	sprint(e, PRINT_HIGH, sprintf("        replay recording allowed %g\n", SV_RecEnabled() ? 1 : 0));
 	/*
 	  BUILD 44: the class, the bits it came from, and the latch that survives the
 	  arm -- because `practice 1` above no longer says WHICH of three things

@@ -1235,6 +1235,11 @@ float(entity e, float argc) Tour_Command =
 	}
 	if (op == "create")
 	{
+		if (strlen(serverkey("*movementprofile")))
+		{
+			Tour_Tell(e, "Switch to Default movement before creating a tournament");
+			return TRUE;
+		}
 		if (!cvar("tournament_enable") || Tour_Owns() || Tour_Occupants() != 1)
 		{
 			Tour_Tell(e, "Creation requires an opted-in empty server with only you connected");

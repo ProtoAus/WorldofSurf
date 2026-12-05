@@ -2840,6 +2840,39 @@ string(float ticks) FS_RunStamp =
 // FS_CreatePath, so nothing has to create these.  BUILD 57: `leg` is a LEG (0
 // the full run, k stage k) and never a segment -- see FS_LegOf.
 // Optional diagnostics never share normal archive/save/part namespaces.
+#define GM_N 7
+#define FS_ROLE_DEVELOPER 4      // surfd inventory.ROLES["developer"]
+
+string(float i) GameMode_Sel =
+{
+	switch (i)
+	{
+		case 1: return "default";
+		case 2: return "hl2-pre";
+		case 3: return "hl2-post";
+		case 4: return "ag-100";
+		case 5: return "ag-250";
+		case 6: return "ag-1000";
+		case 7: return "cs16";
+	}
+	return "";
+};
+
+string(float i) GameMode_Name =
+{
+	switch (i)
+	{
+		case 1: return "Default";
+		case 2: return "Half-Life 2 (pre)";
+		case 3: return "Half-Life 2 (post)";
+		case 4: return "AG 100";
+		case 5: return "AG 250";
+		case 6: return "AG 1000";
+		case 7: return "Counter-Strike 1.6";
+	}
+	return "";
+};
+
 // Only server-published, closed versioned identities may form a path component.
 float(string profile) FS_MovementProfileKnown =
 {

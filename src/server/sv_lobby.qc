@@ -316,7 +316,10 @@ float lobby_colfast;            // P1225: until then the pass runs at 4 Hz (some
 */
 float() Lobby_Active     = { return cvar("lobby_enable") != 0; };
 float() Lobby_NoPB       = { return Lobby_Active() && cvar("lobby_nopb"); };
-float() Lobby_NoRec      = { return Lobby_Active() && cvar("lobby_norec"); };
+// Experimental lobby runs never open a replay recorder, even if enabled for Default.
+// P1903 (Lex, 5 Dec 2026): any non-default movement on a lobby, including a GoldSrc map's automatic
+// profile, records nothing until those modes have leaderboards.
+float() Lobby_NoRec      = { return Lobby_Active() && (cvar("lobby_norec") || strlen(serverkey("*movementprofile"))); };
 // P2164: run.sh restarts a stopped lobby on the map it was on, because resume slots are per map
 // (sv_resume.qc SV_MsRoot); without this every restart began on the rotation's first map.
 void() Lobby_SaveCurrentMap =
@@ -1995,6 +1998,7 @@ float(string g) Lobby_GuidOk;               // below, beside Lobby_RunKey
 
 float(float reqid, float code, string body) VM_SVReply;
 float(float reqid, float code, string body) Inv_SVReply;
+float(float reqid, float code, string body) LobbyMode_Reply;
 float(float reqid, float code, string body) SV_TASShareReply;
 float(float reqid, float code, string body) PublicTime_Reply;
 float(float reqid, float code, string body) PlayStats_Reply;
@@ -2015,6 +2019,7 @@ void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
 		if (PlayStats_Reply(reqid, responsecode, resourcebody)) return;
 		if (SV_TASShareReply(reqid, responsecode, resourcebody)) return;
 		if (Inv_SVReply(reqid, responsecode, resourcebody)) return;
+		if (LobbyMode_Reply(reqid, responsecode, resourcebody)) return;
 		if (VM_SVReply(reqid, responsecode, resourcebody)) return;
 		if (Social_Reply(reqid, responsecode, resourcebody)) return;
 		if (Tour_Reply(reqid, responsecode, resourcebody)) return;
@@ -3465,6 +3470,7 @@ string lobby_vt_next;           // the voted next map (zoned), "" = the rotation
 float  lobby_vt_force;          // when a vote-forced change goes (no hold), 0 none
 float  lobby_vt_ext;            // seconds extensions added: widens the pull-in cap
 float  lobby_vt_emap;           // the end-of-map vote has run this period
+float  lobby_gm_carried;        // P1903: this map's clock was carried across a lobby mode reload
 float  lobby_cyc_per;           // the last lobby_cycle: a lowered one forfeits extensions
 
 // The warning a deadline this far off has earned: 1 five minutes, 2 one, 3 ten seconds.
@@ -3599,7 +3605,15 @@ void() Lobby_Cycle =
 	if (!lobby_cyc_next)
 	{
 		lobby_cyc_next = time + per;
-		lobby_cyc_warn = Lobby_WarnLvl(per);    // a short period gets no "N minutes left"
+		// P1903: a lobby mode switch reloads this same map; keep the rotation time it had left
+		if (cvar("lobby_gm_cycleleft") > 0 && !strcasecmp(cvar_string("lobby_gm_cyclemap"), mapname))
+		{
+			lobby_cyc_next = time + min(per, cvar("lobby_gm_cycleleft"));
+			lobby_gm_carried = TRUE;    // Vote_FreshClock must not hand the first re-joiner a whole period
+			print(sprintf("lobby mode: %s keeps %d s of its rotation across the reload\n", mapname, lobby_cyc_next - time));
+		}
+		cvar_set("lobby_gm_cycleleft", "0");
+		lobby_cyc_warn = Lobby_WarnLvl(lobby_cyc_next - time);    // a short period gets no "N minutes left"
 		return;
 	}
 

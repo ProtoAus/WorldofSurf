@@ -2,14 +2,11 @@
 ===========================================================================
   cl_gamemode.qc -- `hud_gamemode`, the movement mode picker.  P1598.
 
-  Lists P1589's movement profiles 1-7; a click or its digit switches.  The
-  engine's movementprofile_switch builtin sets sv_movementprofile (NOTFROMSERVER,
-  so no QC text can) and reloads the map, only while this game hosts it: on a
-  lobby the rows are inert and say so.  None of these modes is ranked yet.
+  Lists P1589's movement profiles 1-7. Local games switch directly; lobbies
+  recheck the linked Developer tag in SVQC and reload for all players.
 ===========================================================================
 */
 #define UIC_GAMEMODE 32768      // cl_hud.qc's cursor register: the next free bit
-#define GM_N 7
 
 float(string mode) movementprofile_switch = #0:movementprofile_switch;   // P1598 engine
 float() cmdlevel_local = #0:cmdlevel_local;     // P1598 engine: inside the player's own console line or bind
@@ -22,36 +19,6 @@ float  gm_rowx, gm_roww, gm_rowy, gm_rowh, gm_rowbh;   // the rows: left, width,
 string gm_note;                 // the last refusal, shown in the footer
 float  gm_kmine;                // digits whose press we took: their release is ours too (as Vote_Key)
 float  gm_note_t;
-
-string(float i) GameMode_Sel =
-{
-	switch (i)
-	{
-		case 1: return "default";
-		case 2: return "hl2-pre";
-		case 3: return "hl2-post";
-		case 4: return "ag-100";
-		case 5: return "ag-250";
-		case 6: return "ag-1000";
-		case 7: return "cs16";
-	}
-	return "";
-};
-
-string(float i) GameMode_Name =
-{
-	switch (i)
-	{
-		case 1: return "Default";
-		case 2: return "Half-Life 2 (pre)";
-		case 3: return "Half-Life 2 (post)";
-		case 4: return "AG 100";
-		case 5: return "AG 250";
-		case 6: return "AG 1000";
-		case 7: return "Counter-Strike 1.6";
-	}
-	return "";
-};
 
 string(float i) GameMode_Blurb =
 {
@@ -74,6 +41,16 @@ float() GameMode_Current =
 	local string id;
 	local float i;
 
+	if (serverkey("fs_lobbymode") == "1")
+	{	// P1903: on a lobby the picker shows the Developer override, not a GoldSrc map's automatic profile
+		id = serverkey("fs_lobbyover");
+		if (id == "")
+			return 1;
+		for (i = 2; i <= GM_N; i = i + 1)
+			if (id == GameMode_Sel(i))
+				return i;
+		return 0;
+	}
 	id = serverkey("*movementprofile");
 	if (id == "")
 		return 1;
@@ -86,8 +63,19 @@ float() GameMode_Current =
 // "" when a pick can act, else why not.
 string() GameMode_Why =
 {
+	local float roles;
+
+	if (serverkey("fs_lobbymode") == "1")
+	{
+		if (serverkey("tournament") != "")
+			return "Movement mode is locked during a tournament.";
+		roles = stof(Gfx_Field(getplayerkeyvalue(player_localnum, "*kit"), 0, " "));
+		if (!(roles & FS_ROLE_DEVELOPER))
+			return "Lobby-wide changes require a linked account with the Developer tag.";
+		return "";
+	}
 	if (!isserver())
-		return "Only in a game you host (Local game). A lobby keeps its own mode.";
+		return "This lobby doesn't support switching modes.";
 	if (!checkbuiltin(movementprofile_switch))
 		return "This game version cannot switch modes yet (needs P1598's engine).";
 	return "";
@@ -143,6 +131,12 @@ void(float i, string via) GameMode_Pick =
 		gm_note = why;
 		gm_note_t = cltime;
 		print(sprintf("hud_gamemode: %s\n", why));
+		return;
+	}
+	if (serverkey("fs_lobbymode") == "1")
+	{
+		localcmd(strcat("cmd lobby_gamemode ", GameMode_Sel(i), "\n"));
+		GameMode_Close();
 		return;
 	}
 	if (i == GameMode_Current())
@@ -387,8 +381,10 @@ void(vector scr) GameMode_Draw =
 		foot = gm_note;
 	else if (!live)
 		foot = why;
+	else if (serverkey("fs_lobbymode") == "1")
+		foot = "Reloads the map for everyone. Experimental times are not saved.";
 	else
-		foot = "Reloads the map.  Unranked: times in these modes are not recorded yet.";
+		foot = "Reloads the map. Experimental modes are unranked.";
 	sui_text(pos + [pad, size_y - pad - hint * 1.6, 0], [hint, hint], foot,
 	         (!live || gm_note != "") ? SUI_THEME_WARN : SUI_THEME_MUTED, 1, 0);
 

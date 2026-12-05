@@ -997,6 +997,13 @@ void() Vote_FreshClock =
 	per = cvar("lobby_cycle");
 	if (per <= 0 || !lobby_cyc_next)
 		return;
+	if (lobby_gm_carried)
+	{	// P1903: a mode switch's reload, not an empty lobby: its first re-joiner keeps the carried clock (round 3);
+		// nobody back within 2 minutes means the lobby really emptied (round 4)
+		lobby_gm_carried = FALSE;
+		if (time < 120)
+			return;
+	}
 	if (lobby_cyc_moving || lobby_vt_force || lobby_cyc_holdend)
 		return;
 	per = max(per, 60);                         // Lobby_Cycle's floor

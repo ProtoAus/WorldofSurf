@@ -2412,6 +2412,11 @@ void(string cmd) SV_ParseClientCommand =
 		return;
 	}
 
+	if (!strcmp(c, "lobby_gamemode"))
+	{
+		LobbyMode_Command(self, cmdargc);
+		return;
+	}
 	if (!strcmp(c, "inventory_equip"))
 	{
 		Inv_SVCommand(self, cmdargc);
