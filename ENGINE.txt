@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   30c59f43a82e290661a7de758b27e68b62dc1a79
+commit   b2f8cc0232e164fc001a3592aa056f088fc5cb86
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   30c59f43a82e290661a7de758b27e68b62dc1a79
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2167
-patch    2167
+tag      patch-2168
+patch    2168
+# P2168: the HL2 plugin reads a Strata version-2 worldlights lump (111 library maps): its static lights light props and give the sun, as version 1 does; realtime and specular-only lights stay out (client plugin; hl2_lt_wlv2; no movement, protocol or qcbuild change).
 # P2167: the grouped Source light pass skips receivers whose own pass summed every lamp reaching them (P2166), before its per-light hit test (client engine; output unchanged; no movement, protocol or qcbuild change).
 # P1903: Developers switch a lobby's movement mode for one map (lobbymode_switch SVQC builtin; server engine + server/client QC + surfd badge text; no protocol, mover or qcbuild change; live lobbies need the private engine pair).
 # P2161: Vulkan Source props take GL's lighting inputs (their .vhv bake, ambient cubes, P1919 model lighting, exposure) (client engine only; no protocol or qcbuild change).

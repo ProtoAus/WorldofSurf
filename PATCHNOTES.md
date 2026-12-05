@@ -19,6 +19,11 @@
   changed for the player; no file names, hashes or anti-cheat details.
 -->
 
+## next
+
+### P2168 Newer Strata maps: props lit by the map's lights and sun
+- On about 110 newer Strata maps, props are now lit by the map's own lights and sun instead of bounced light alone, as on older Strata maps.
+
 ## 0.1.84 2026-12-05
 
 ### P2167 NaissanceE: faster still
