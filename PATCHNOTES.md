@@ -21,6 +21,9 @@
 
 ## next
 
+### P2184 Vulkan preview: NaissanceE lit like OpenGL
+- On Vulkan, bhop_naissancee_act1ab now takes its lights the way OpenGL does (floors brighten toward the lights, walls shaded by direction) instead of a flat pink-grey fill, and other maps' realtime lights use OpenGL's lighting basis.
+
 ### P2187 Movement sounds are on by default
 - Footsteps, landings and water sounds are now enabled when Counter-Strike: Source audio is mounted. This update changes the old saved Off default once; turn Movement sounds off again under Settings > Audio if you prefer silence.
 

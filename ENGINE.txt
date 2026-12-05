@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   c985f387a0f1b5e6137cf3527d8e72eb5abce044
+commit   9a6f53ec5741f15d7ac233e1ca72bfefd9bc6805
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   c985f387a0f1b5e6137cf3527d8e72eb5abce044
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2185
+tag      patch-2184
 patch    2187
+# P2184: Vulkan lights Strata specular-only light_rt per pixel with P2171's term and OpenGL's Source light basis (vk_source_rt_basis 1); r_strata_inpass/r_source_specularonly shared, so the plugin no longer bakes them on Vulkan (client engine only; no protocol or qcbuild change).
 # P2187: movement sounds default on and migrate old zeros once (menu + client QC only; no engine pin, protocol or qcbuild change).
 # P2186: adjust movement sounds in Audio settings (menu QC only; no engine pin, protocol or qcbuild change).
 # P2185: NaissanceE shaft CPU/GPU after P2171: per-prop lamp/fill lists hashed once a view, fill lights past the world's skipped per pixel outside their reach box, whole fill lights skipped before per-light work, draw batches sorted on precomputed keys (client engine; pictures unchanged; no movement, protocol or qcbuild change).
