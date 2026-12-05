@@ -224,6 +224,14 @@ void(float t) MSet_VolSlide =
 	dprint(sprintf("settings: volume -> %s\n", ftos(t)));
 };
 
+void(float t) MSet_MoveSfxSlide =
+{
+	t = bound(0, t, 1);
+	if (t == cvar("cl_game_sfx")) return;
+	cvar_set("cl_game_sfx", ftos(t));
+	dprint(sprintf("settings: movement sounds -> %s\n", ftos(t)));
+};
+
 // ---------------------------------------------------------------- sections --
 
 void() MSet_Controls =
@@ -251,12 +259,18 @@ void() MSet_Audio =
 	// MH_Settings' steps and bounds.
 	if (r < 0) { cvar_set("volume", ftos(max(0, v - 0.05))); dprint("settings: volume down\n"); }
 	if (r > 0) { cvar_set("volume", ftos(min(1, v + 0.05))); dprint("settings: volume up\n"); }
+	cy = MSet_Row("Movement sounds", "Footsteps, landings and water");
+	v = bound(0, cvar("cl_game_sfx"), 1);
+	r = MSet_Slider("set_movesfx", "set_movesfx_down", "set_movesfx_up", cy, v, 20,
+	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_MoveSfxSlide);
+	if (r) MSet_MoveSfxSlide(v + r * 0.05);
 	cy = MSet_Row("Menu sounds", "Hover ticks, clicks and flights");
 	hit = MSet_Seg("mv_x", cy, "off|on", cvar("milk_sfx") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_sfx", ftos(hit));
 	cy = MSet_Row("Muffle game in menu", "Low-pass a game behind the menu");
 	hit = MSet_Seg("mu_l", cy, "off|on", cvar("milk_lowpass") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_lowpass", ftos(hit));
+	MSet_Note("Movement sounds use mounted Counter-Strike: Source audio and are also scaled by Effects volume.", COL_DIM);
 };
 
 void() MSet_Scene =

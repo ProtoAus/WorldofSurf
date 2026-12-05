@@ -21,6 +21,9 @@
 
 ## next
 
+### P2186 Movement sounds in Audio settings
+- Turn footsteps, landings and water sounds on or adjust their level under Settings > Audio > Movement sounds. These sounds use your installed Counter-Strike: Source audio and also follow Effects volume.
+
 ### P2185 NaissanceE: the new lighting without the frame drop
 - The bhop_naissancee_act1ab lighting from P2171 no longer costs frame rate in its deepest shaft, which now runs slightly faster than in 0.1.84. Maps with many props also sort their draws faster.
 

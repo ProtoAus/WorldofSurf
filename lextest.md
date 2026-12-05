@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2186 Movement sounds
+
+- In **Settings > Audio**, turn up **Movement sounds** and make sure **Effects volume** isn't muted. With Counter-Strike: Source mounted, run on the wooden floor at the start of `surf_beginner` without crouching or holding walk. Listen for wood steps, then turn Movement sounds off and repeat. The Linux smoke test verified the menu writes and sample selection, not speaker output.
+
 ## P2158/P2159 tournaments: warmup, blind draft, rejoin, room prediction, server clock
 
 - Play a real tournament with two players at different pings, at least one through Lobbies. Check: room clicks show at once and refusals roll back with a reason; blind bans/picks stay private until the reveal; the practice round, guide line (on a map with a matching replay), /ready and /unready, and the 30 s last chance after the first finish; the countdown and GO arrive together for both players.

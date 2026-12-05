@@ -998,7 +998,8 @@ commit   c985f387a0f1b5e6137cf3527d8e72eb5abce044
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2185
-patch    2185
+patch    2186
+# P2186: adjust movement sounds in Audio settings (menu QC only; no engine pin, protocol or qcbuild change).
 # P2185: NaissanceE shaft CPU/GPU after P2171: per-prop lamp/fill lists hashed once a view, fill lights past the world's skipped per pixel outside their reach box, whole fill lights skipped before per-light work, draw batches sorted on precomputed keys (client engine; pictures unchanged; no movement, protocol or qcbuild change).
 # P2177: surfd ranks TF_NOMAP/TF_NORULESET runs marked (runs/replays.marks); TF_NOJOURNAL, TF_NOCLOCK and every TF_NOPROFILE reason stay community with their reasons; admin Rank (rank_run) moves one by hand (surfd + admin + site/game board words; no engine, protocol or qcbuild change; needs the next backend generation with a hand ALTER)
 # P2176: the replay verifier's save/load snapshot check compares jump_held for AG snapshots only (the Source mover never reads it): 155 false HOLDs pass (engine sv_ccmds.c recsim; verifier only, no gameplay or protocol change; reaches the sweep with the next lobby native)
