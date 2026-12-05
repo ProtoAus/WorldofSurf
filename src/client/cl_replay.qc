@@ -365,6 +365,9 @@ void() Rec_GuardMapScan =
 // the inprof grammar (sh_defs.qc).
 float rec_rp_prof_bad;
 float rec_rp_prof_wasbad;
+// P2175: `bad`'s steps by kind (a setting/guard edge, an in_guard_lapses rise, an in_script_lapses rise), never
+// reset either, and the PW_* of every edge as FS_PWBit bits. Sent as `inlapse`; the server differences them per run.
+float rec_rp_lap_set, rec_rp_lap_guard, rec_rp_lap_script, rec_rp_lap_mask;
 
 // Patch 486: the last `injrn` sent, as its parts, and the flag that seeds the
 // first send.  Cached for rec_rp_profseen's exact reason -- every field here has
@@ -639,7 +642,7 @@ float(string name, float bit, __inout float have) Rec_InputCvarWin =
 void() Rec_ProfileReport =
 {
 	local float have, raw, filt, acc, bad, grant;
-	local float ghave, noleg, touch, gbad, keys, live, lapses, slapses;
+	local float ghave, noleg, touch, gbad, keys, live, lapses, slapses, w;
 
 	have = 0;
 	raw  = Rec_InputCvarWin("in_rawinput", IPH_RAW, have);
@@ -719,7 +722,14 @@ void() Rec_ProfileReport =
 	if (FS_ProfileBroken(have, raw, filt, acc, grant) || gbad)
 	{
 		if (!rec_rp_prof_wasbad)
+		{
 			rec_rp_prof_bad = rec_rp_prof_bad + 1;
+			rec_rp_lap_set = rec_rp_lap_set + 1;            // P2175: which setting, as a bit
+			w = FS_ProfileWhy(have, raw, filt, acc, grant);
+			if (w == PW_OK)
+				w = FS_GuardWhy(ghave, noleg, touch, keys);
+			rec_rp_lap_mask = rec_rp_lap_mask | FS_PWBit(w);
+		}
 		rec_rp_prof_wasbad = TRUE;
 	}
 	else
@@ -737,7 +747,10 @@ void() Rec_ProfileReport =
 			lapses = rec_rp_prof_lapses + 1;
 		if (rec_rp_prof_lapsesseen)
 		if (lapses != rec_rp_prof_lapses)
+		{
 			rec_rp_prof_bad = rec_rp_prof_bad + 1;
+			rec_rp_lap_guard = rec_rp_lap_guard + 1;        // P2175
+		}
 		rec_rp_prof_lapses = lapses;
 		rec_rp_prof_lapsesseen = TRUE;
 	}
@@ -752,7 +765,10 @@ void() Rec_ProfileReport =
 			slapses = rec_rp_prof_slapses + 1;
 		if (rec_rp_prof_slapsesseen)
 		if (slapses != rec_rp_prof_slapses)
+		{
 			rec_rp_prof_bad = rec_rp_prof_bad + 1;
+			rec_rp_lap_script = rec_rp_lap_script + 1;      // P2175
+		}
 		rec_rp_prof_slapses = slapses;
 		rec_rp_prof_slapsesseen = TRUE;
 	}
@@ -799,6 +815,9 @@ void() Rec_ProfileReport =
 
 	// P1573: before inprof, so the guard values are on the server before the `bad` that counted them.
 	sendevent("inguard", "ffff", ghave, noleg, touch, keys);
+	// P2175: before inprof, so the kinds are on the server before the `bad` they add up to. An older server has
+	// no CSEv_inlapse_ffff and reads silence.
+	sendevent("inlapse", "ffff", rec_rp_lap_set, rec_rp_lap_guard, rec_rp_lap_script, rec_rp_lap_mask);
 
 	/*
 	  BUILD 78: THE SAME NUMBERS DOWN A CHANNEL THE CONSOLE CANNOT WRITE, AND

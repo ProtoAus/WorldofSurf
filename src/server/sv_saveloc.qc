@@ -2040,7 +2040,10 @@ void(entity e) SV_SaveLoadLatch =
 		SV_TimerProfile(e, TRUE);
 	}
 	else
+	{
 		e.run_t_pbad = 0;
+		SV_LapseLatch(e, 0);    // P2175: CSQC's counters restarted with `bad`
+	}
 	if (SV_DevOn())
 		dprint(sprintf("timer: a load's latches: profile %g ruleset %g%s\n", e.run_t_pbad, e.run_t_rbreach,
 		               e.run_t_pev ? "" : " (no report since serverdata)"));
@@ -2745,6 +2748,8 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	wasrec = e.run_t_flags & TF_RECORDING;
 	e.run_t_flags = (flg - (flg & (TF_RECORDING | TF_FROZEN | TF_STOPPED | TF_NONCE)))
 	                | (e.run_t_flags & TF_NONCE);
+	// P2175: the file carries the prefix's TF_NOPROFILE but not its reasons, so surfd reads them as unknown.
+	e.run_t_pwmask = (flg & TF_NOPROFILE) ? PWM_PREFIX : 0;
 	// P1603: the prefix's mark replaces this edict's, as the flags do; the next latch (the load's,
 	// a resume's, the finish's) raises it to the client playing on.
 	e.run_t_plat = plt;

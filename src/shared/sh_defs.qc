@@ -2395,6 +2395,39 @@ string(float why) FS_ProfileWord =
 	return "unknown";
 };
 
+// P2175: a set of PW_* as one float, bit 2^why (PW_PADCOUNT 14 is exact). PWM_PREFIX: a load or resume
+// brought TF_NOPROFILE from a file that does not carry its reasons (surfd treats that as unknown).
+#define PWM_PREFIX 1048576
+float(float why) FS_PWBit =
+{
+	local float b;
+
+	if (why < 1 || why > 20)
+		return 0;
+	b = 1;
+	while (why > 0)
+	{
+		b = b * 2;
+		why = why - 1;
+	}
+	return b;
+};
+
+// ...as the comma list surfd reads (`inwhy`): FS_ProfileWord's words, then "prefix". "" for none.
+string(float mask) FS_PWMaskWords =
+{
+	local string s;
+	local float w;
+
+	s = "";
+	for (w = 1; w <= PW_PADCOUNT; w++)
+		if (mask & FS_PWBit(w))
+			s = strcat(s, strcmp(s, "") ? "," : "", FS_ProfileWord(w));
+	if (mask & PWM_PREFIX)
+		s = strcat(s, strcmp(s, "") ? "," : "", "prefix");
+	return s;
+};
+
 // ...and the sentence the finisher reads.
 string(float why) FS_ProfileText =
 {

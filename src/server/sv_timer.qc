@@ -1963,6 +1963,10 @@ float() SV_RecEnabled =
 */
 .float  run_t_pbad;
 .float  run_t_pwhy;              // Patch 840: the PW_* that first set TF_NOPROFILE
+// P2175: every PW_* this attempt's latches saw (FS_PWBit bits; PWM_PREFIX from a load or resume), posted as `inwhy`,
+// and its start latch of CSQC's `inlapse` counters (-1 never sampled, as run_t_pbad). Reset where run_t_pwhy is.
+.float  run_t_pwmask;
+.float  run_t_lset0, run_t_lguard0, run_t_lscript0, run_t_lmask0;
 // P1603: PLAT_* (sh_defs.qc), raised by SV_TimerProfile and never lowered inside the run; reset
 // where run_t_pwhy is. Saves carry it as `plat` (raise-only on load), so a resume or a load
 // cannot shed a mark the prefix earned. The header states the start's, the finish's record the run's.
@@ -2028,6 +2032,8 @@ float() SV_RecEnabled =
 .float  run_t_gnoleg;     // in_rawinput_nolegacy
 .float  run_t_gtouch;     // in_rawinput_touchpad
 .float  run_t_gkeys;      // P1576: 1 = the engine drops injected keys (meaningful with IPG_LIVE)
+.float  run_t_lev;        // P2175: 0 = no `inlapse` yet; else CSQC's counts of `bad`'s steps by kind
+.float  run_t_levset, run_t_levguard, run_t_levscript, run_t_levmask;
 
 /*
   ...AND WHETHER ITS JOURNAL IS RUNNING, OVER THAT SAME CHANNEL.  Build 79.
@@ -12798,6 +12804,16 @@ void(float have, float noleg, float touch, float keys) CSEv_inguard_ffff =
 	self.run_t_gkeys  = keys;
 };
 
+// P2175: partner of sendevent("inlapse", ...) in Rec_ProfileReport. Detail only: SV_ProfileWhy never reads it.
+void(float st, float guard, float script, float mask) CSEv_inlapse_ffff =
+{
+	self.run_t_lev       = TRUE;
+	self.run_t_levset    = st;
+	self.run_t_levguard  = guard;
+	self.run_t_levscript = script;
+	self.run_t_levmask   = mask;
+};
+
 /*
   THE CLIENT'S CSQC REPORTING WHETHER ITS JOURNAL IS RUNNING.  Build 79.
 
@@ -12921,6 +12937,11 @@ void(entity e) SV_CSQCForget =
 	e.run_t_gnoleg   = 0;
 	e.run_t_gtouch   = 0;
 	e.run_t_gkeys    = 0;              // P1576
+	e.run_t_lev      = 0;              // P2175
+	e.run_t_levset   = 0;
+	e.run_t_levguard = 0;
+	e.run_t_levscript = 0;
+	e.run_t_levmask  = 0;
 	e.run_t_jev      = 0;
 	e.run_t_jevhid   = 0;
 	e.run_t_terms    = 0;
@@ -13153,6 +13174,69 @@ float(entity e) SV_OldGameInput =
 	return !(e.run_t_ghave & IPG_SCRIPT) || !e.rec_padok;
 };
 
+// P2175: the start latch of CSQC's `inlapse` counters. base -1: the live report (-1 again without one); base 0:
+// CSQC restarted with this connection's serverdata and its counters with it (SV_SaveLoadLatch's no-report case).
+void(entity e, float base) SV_LapseLatch =
+{
+	if (base < 0 && !e.run_t_lev)
+	{
+		e.run_t_lset0    = -1;
+		e.run_t_lguard0  = -1;
+		e.run_t_lscript0 = -1;
+		e.run_t_lmask0   = -1;
+		return;
+	}
+	e.run_t_lset0    = (base < 0) ? e.run_t_levset    : 0;
+	e.run_t_lguard0  = (base < 0) ? e.run_t_levguard  : 0;
+	e.run_t_lscript0 = (base < 0) ? e.run_t_levscript : 0;
+	e.run_t_lmask0   = (base < 0) ? e.run_t_levmask   : 0;
+};
+
+/*
+  P2175: what surfd needs to rank a TF_NOPROFILE run marked (Lex, 6 Dec: a checking gap such as `changed` ranks
+  with its reason shown; a banned setting does not). `inwhy` = FS_PWMaskWords(run_t_pwmask), "" when no latch named
+  one; `inlapse` = this attempt's setting edges, guard lapses, script lapses and the new edge-reason bits, only when
+  both ends were sampled. "" without TF_NOPROFILE. Read at the post, after the finish's latch.
+*/
+// P2175: SV_ProfileWhy names only the first failing test, so a gap word before PW_MOVE or PW_CHANGED could hide
+// them from surfd: both are added here whenever any test fails. 0 when the profile passes.
+float(entity e) SV_ProfileMaskNow =
+{
+	local float w, m;
+
+	w = SV_ProfileWhy(e);
+	if (w == PW_OK)
+		return 0;
+	m = FS_PWBit(w);
+	if (e.run_t_movebig > RUN_MOVE_STD)
+		m = m | FS_PWBit(PW_MOVE);
+	if (e.run_t_pbad >= 0 && e.run_t_pevbad != e.run_t_pbad)
+		m = m | FS_PWBit(PW_CHANGED);
+	return m;
+};
+
+string(entity e, float mask) SV_ProfilePostMask =
+{
+	local string s;
+	local float m;
+
+	s = strcat("&inwhy=", FS_PWMaskWords(mask));
+	if (e.run_t_lev && e.run_t_lset0 >= 0)
+	{
+		m = e.run_t_levmask - (e.run_t_levmask & e.run_t_lmask0);
+		s = strcat(s, sprintf("&inlapse=%d,%d,%d,%d", e.run_t_levset - e.run_t_lset0,
+		                      e.run_t_levguard - e.run_t_lguard0, e.run_t_levscript - e.run_t_lscript0, m));
+	}
+	return s;
+};
+
+string(entity e, float flags) SV_ProfilePost =
+{
+	if (!(flags & TF_NOPROFILE))
+		return "";
+	return SV_ProfilePostMask(e, e.run_t_pwmask);
+};
+
 /*
   ...and the latch.
 
@@ -13198,6 +13282,7 @@ void(entity e, float atstart) SV_TimerProfile =
 		*/
 		if (e.run_t_pev != 0)
 			e.run_t_pbad = e.run_t_pevbad;
+		SV_LapseLatch(e, -1);           // P2175: beside `bad`
 	}
 
 	e.run_t_plat = SV_RunPlat(e);       // P1603: every latch caller, so they all agree
@@ -13206,6 +13291,7 @@ void(entity e, float atstart) SV_TimerProfile =
 		return;
 	if (e.run_t_pwhy == PW_OK)
 		e.run_t_pwhy = w;               // Patch 840: the first reason seen, for the finish line
+	e.run_t_pwmask = e.run_t_pwmask | SV_ProfileMaskNow(e);   // P2175: and every one, for surfd
 	e.run_t_flags = e.run_t_flags | TF_NOPROFILE;
 };
 
@@ -14921,6 +15007,8 @@ void(entity e, float z) SV_TimerArm =
 	// default.  See run_t_pbad and SV_ProfileBroken.
 	e.run_t_pbad        = -1;
 	e.run_t_pwhy        = PW_OK;
+	e.run_t_pwmask      = 0;               // P2175
+	SV_LapseLatch(e, -1);
 	e.run_t_plat        = PLAT_VERIFIED;   // P1603
 	e.run_t_pad         = 0;               // P1694
 	e.run_t_oldgame     = 0;               // P1710
@@ -16247,6 +16335,7 @@ void(entity e) SV_TimerStart =
 	e.run_t_startwall = time;       // report only -- see the field
 	SV_ClockReset(e);
 	e.run_t_pwhy = PW_OK;           // Patch 840: a loaded ARMED save is not armed again
+	e.run_t_pwmask = 0;             // P2175: likewise; the start's latch below re-latches the lapse counts
 	e.run_t_plat = PLAT_VERIFIED;   // P1603: likewise; the start's latch below sets it
 	e.run_t_pad = 0;                // P1694
 	e.run_t_oldgame = 0;            // P1710
@@ -19030,6 +19119,14 @@ void(entity e) SV_TimerReport =
 	       sprintf("        inprof:  ev \"%g %g %g %g %g %g\"\n",
 	               e.run_t_pevhave, e.run_t_pevraw, e.run_t_pevfilt,
 	               e.run_t_pevacc, e.run_t_pevbad, e.run_t_pevgrant));
+	// P2175: `bad`'s steps by kind (set guard script setmask), the attempt's latch of them, and inwhy's reasons.
+	sprint(e, PRINT_HIGH, sprintf("        inlapse: ev %g \"%g %g %g %g\"", e.run_t_lev,
+	       e.run_t_levset, e.run_t_levguard, e.run_t_levscript, e.run_t_levmask));
+	sprint(e, PRINT_HIGH, sprintf("  latched \"%g %g %g %g\"  inwhy \"%s\"\n", e.run_t_lset0, e.run_t_lguard0,
+	       e.run_t_lscript0, e.run_t_lmask0, FS_PWMaskWords(e.run_t_pwmask)));
+	// ...and what a finish now would post (its latch adds the live reason).
+	sprint(e, PRINT_HIGH, sprintf("        inpost:  \"%s\"\n",
+	       SV_ProfilePostMask(e, e.run_t_pwmask | SV_ProfileMaskNow(e))));
 	/*
 	  Build 73, engine Patch 321.  BOTH HASHES, not the verdict, because the whole
 	  failure this replaces was a comparison that agreed for the wrong reason.
