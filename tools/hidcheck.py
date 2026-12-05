@@ -533,8 +533,39 @@ class Report:
         return not self.faults
 
 
+def _digits(s):
+    """P2152: ASCII decimal of at most 20 digits (a 64-bit count). str.isdigit() also admits '²' (int() raises) and
+    other scripts' digits (int() reads them as the ASCII number), and int() raises past 4300 digits."""
+    return len(s) <= 20 and s.isascii() and s.isdigit()
+
+
+def _devid(s):
+    """P2152: a device id as IN_Journal_DeviceLine writes it: '-', 'unset' or %u (no sign, no leading zero)."""
+    return s in ("-", "unset") or (_digits(s) and len(s) <= 10 and (s == "0" or s[0] != "0") and int(s) <= 0xFFFFFFFF)
+
+
 def check_hid(path, verbose=False, *, data=None, angle_authority=None):
     r = Report(path)
+    try:
+        return _check_hid(r, path, verbose, data=data, angle_authority=angle_authority)
+    except OSError:
+        raise
+    except Exception as exc:
+        # P2152: no rule withdraws a fault, so one found before a later error stands (callers read a raise as
+        # BLIND, which lost it). The measurements stop with the error and are dropped. With no fault the raise
+        # is kept: nothing was judged.
+        if not r.faults:
+            raise
+        out = Report(path)
+        out.faults = list(r.faults)
+        out.notes = list(r.notes) + ["the journal check stopped early (%s); the faults found before it stand"
+                                     % type(exc).__name__]
+        out.info = {"stopped_early": type(exc).__name__,
+                    "identity": "not judged: the journal check stopped early (%s)" % type(exc).__name__}
+        return out
+
+
+def _check_hid(r, path, verbose, *, data, angle_authority):
     # A receipt caller has already hashed these bytes. Never reopen its path.
     stream = (open(path, "r", encoding="utf-8", errors="replace") if data is None
               else io.StringIO(data.decode("utf-8", errors="replace"), newline=None))
@@ -918,6 +949,9 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
             d = parse_dev_line(lines[lineno])
             if d is None:
                 r.fault("line %d: malformed 'devmap' line" % (lineno + 1))
+            elif not _devid(d[1]):
+                r.fault("line %d: 'devmap' id %r is not one the engine writes ('-', 'unset' or %%u)"
+                        % (lineno + 1, d[1][:24]))
             else:
                 devmaps.append(d)
             continue
@@ -942,8 +976,8 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
                 r.note("line %d: 'keytimes' after the journal was truncated -- the engine never writes that"
                        % (lineno + 1))
             try:
-                vals = [int(x) for x in tok[1:18]]
-                extra = [int(x) for x in tok[18:21]]
+                vals = [_native_unsigned_count(x) for x in tok[1:18]]     # P2152: written %i; this bound is looser
+                extra = [_native_unsigned_count(x) for x in tok[18:21]]
             except ValueError:
                 vals, extra = [], []
             if len(vals) != 17 or min(vals + extra + [0]) < 0 or keytimes is not None:
@@ -958,7 +992,7 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
                 r.fault("line %d: %r after 'end'" % (lineno + 1, kind))
                 continue
             if kind == "hook":
-                if len(tok) < 6 or tok[1] not in HOOK_KINDS or tok[3] not in HOOK_CLASSES or not tok[5].isdigit():
+                if len(tok) < 6 or tok[1] not in HOOK_KINDS or tok[3] not in HOOK_CLASSES or not _digits(tok[5]):
                     bad_hooks = True
                 else:
                     hooks.append((tok[1], tok[2], tok[3], tok[4], int(tok[5])))
@@ -1240,13 +1274,10 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
                 r.fault("line %d: 'kd' carries dt %s; the engine writes it with dt 0"
                         % (lineno + 1, tok[1]))
             try:
-                n = int(tok[2])
-                if n < 0:
-                    raise ValueError
-                keydropped += n
+                keydropped += _native_unsigned_count(tok[2])
             except ValueError:
                 bad_key_observer = True
-                r.fault("line %d: 'kd' count is not a non-negative number" % (lineno + 1))
+                r.fault("line %d: 'kd' count is not a non-negative 32-bit number" % (lineno + 1))
         elif kind in ("y", "o"):
             # Patch 1424. NOT events, like 'b'. The engine writes both with dt 0
             # (an older hidcheck faults any other dt), so a nonzero one is not
@@ -1257,20 +1288,15 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
                         % (lineno + 1, kind, tok[1]))
             try:
                 if kind == "o":
-                    st = int(tok[2])
-                    if st < 0:
-                        raise ValueError
-                    obs_changes.append(st)
+                    obs_changes.append(_native_unsigned_count(tok[2]))
                 else:
-                    dk, dn = int(tok[2]), int(tok[3])
-                    if dk < 0 or dn < 0:
-                        raise ValueError
+                    dk, dn = _native_unsigned_count(tok[2]), _native_unsigned_count(tok[3])
                     legacykeys += dk
                     kbdnohandle += dn
                     saw_y = True
             except ValueError:
                 bad_key_observer = True
-                r.fault("line %d: %r counts are not non-negative numbers"
+                r.fault("line %d: %r counts are not non-negative 32-bit numbers"
                         % (lineno + 1, kind))
         elif kind == "p":
             # Patch 468. NOT an event, for the reason on the 'i' branch: what
@@ -1280,13 +1306,11 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
             values = []
             for name, token in zip(BACKEND_COUNT_FIELDS[kind], tok[2:]):
                 try:
-                    value = int(token)
-                    if value < 0:
-                        raise ValueError
+                    value = _native_report_delta(token)      # P2152: written %i
                 except ValueError:
                     value = None
                     bad_backend_counts.add(name)
-                    r.fault("line %d: 'p' %s has a negative delta or non-numeric count"
+                    r.fault("line %d: 'p' %s has a negative delta, a non-numeric count or one past 2147483647"
                             % (lineno + 1, name))
                 values.append(value)
             dacc, ddig, drel = values
@@ -1794,7 +1818,7 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
         # one made unfocused or before the journal began is nothing), so it is
         # compared with the journalled presses and SAID, never faulted.
         pad_ids = [d[1] for d in devmaps
-                   if d[0] == "touchpad" and d[1].isdigit()]
+                   if d[0] == "touchpad" and _digits(d[1])]
         pad_events = sum(devids_used.get(int(i), 0) for i in pad_ids)
         pad_presses = sum(devids_btnplus.get(int(i), 0) for i in pad_ids)
         if t_touchpad is None:
@@ -2309,9 +2333,9 @@ def check_hid(path, verbose=False, *, data=None, angle_authority=None):
                 # K_MOUSE1 + j for j >= 6, which keys.h names K_MWHEELUP and
                 # K_JOY1..3, so a 7-button mouse writes exactly that shape.
                 pointer_ids = set(int(did) for dtype, did, name in devmaps
-                                  if dtype in POINTER_TYPES and did.isdigit())
+                                  if dtype in POINTER_TYPES and _digits(did))
                 joy_ids = set(int(did) for dtype, did, name in devmaps
-                              if dtype == "joy" and did.isdigit())
+                              if dtype == "joy" and _digits(did))
                 if set(devids_key) - {0} - pointer_ids - joy_ids:
                     r.note("key events carry devid(s) other than 0 with no "
                            "closing-table identity. Legacy keyboard input uses "

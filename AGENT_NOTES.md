@@ -1,5 +1,24 @@
 # AGENT_NOTES.md
 
+## P2152 the journal check keeps a fault found before a later error (5 Dec 2026)
+
+- `hidcheck.check_hid` runs the read in `_check_hid`. If it raises after a fault was found, it returns a report with
+  those faults (journal FAULT), the notes, and an `info` holding only `stopped_early` (the error type) and
+  `identity` (below): the measurements stop with the error and are dropped. No rule withdraws a fault, so each one would have stood had the read finished. With no
+  fault found the error still propagates (rcptcheck stores BLIND, "nothing judged"); OSError always propagates.
+- Device ids and hook counts go through `_digits`: ASCII decimal of at most 20 digits. `str.isdigit()` admits '²'
+  (int() raises), other scripts' digits (int() reads them as ASCII) and runs past int()'s 4300-digit limit (raises).
+- 'y', 'o', 'kd', 'keytimes' and 'p' counts (the engine writes all as %i) are bounded: 'p' to 0..INT_MAX
+  (`_native_report_delta`), the rest to 0..UINT_MAX (`_native_unsigned_count`, looser). Past that is a fault
+  ('keytimes': the malformed-line note). Unbounded, two of them summed
+  past 4300 digits and the %d in a later note raised before the identity check had run.
+- A 'devmap' id other than '-', 'unset' or a %u spelling (`_devid`: ASCII, no leading zero, <= 0xFFFFFFFF) is a
+  fault. '１' or '١' matched no device, so the touchpad fault was never asked; '01' or '+1' dodged the
+  duplicate-claim fault (two devices on one id).
+- An early stop's `info['identity']` reads "not judged: the journal check stopped early (<type>)", which rcptcheck
+  stores in the journal reason.
+- tools/test_hidcheck_stops.py; each fix case fails on the parent.
+
 ## P1954 the angle check gives no clean result (30 Nov 2026)
 
 - `rcptcheck` answers FAULT or BLIND for angles. A pair that would have been clean is BLIND, its reason starting
