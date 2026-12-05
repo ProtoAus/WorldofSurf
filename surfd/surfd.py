@@ -4394,7 +4394,7 @@ def rank_run(db, rid, note=""):
         return run_marks(row["flags"])
 
     marks = (holes(rep) + " admin:ranked").strip()
-    words = set(t for t in marks.split() if t.startswith("in:"))
+    words = set(t for t in marks.split() if t.startswith("in:")) - {"in:?"}   # unknown matches nothing
     key = (rep["map"], rep["track"], rep["leg"], TIER_COMMUNITY, rep["style"], rep["player"])
     where = " WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player=?"
     db.execute("UPDATE replays SET tier = ?, marks = ? WHERE id = ? AND tier = ?",

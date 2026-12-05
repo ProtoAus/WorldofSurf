@@ -174,6 +174,14 @@ db.execute("INSERT INTO reviews (replay_id, decision, note, at) VALUES (?, 'appr
 db.commit()
 db.close()
 check("...and ranks once approved", rank(m, rid_of(m, "hld", 32600)), "ranked, board row moved, 0 stage rows moved")
+post(m, "old", 3280, P, rec(m, "old", 3280, "rold", P, prof="changed"))
+verdict(m, rid_of(m, "old", 32800), "PASS", at=1000)      # a verdict and an approve on an earlier submission
+db = sqlite3.connect(m.DB_PATH)
+db.execute("INSERT INTO reviews (replay_id, decision, note, at) VALUES (?, 'approve', '', 1000)", (rid_of(m, "old", 32800),))
+db.commit()
+db.close()
+check("a stale PASS or Approve does not count for new evidence", rank(m, rid_of(m, "old", 32800)),
+      "refused: not checked yet: wait for the replay check, or watch it and Approve first")
 post(m, "new", 3270, P, rec(m, "new", 3270, "rnew", P, prof="changed"))
 check("a run the replay check has not seen is refused", rank(m, rid_of(m, "new", 32700)),
       "refused: not checked yet: wait for the replay check, or watch it and Approve first")
