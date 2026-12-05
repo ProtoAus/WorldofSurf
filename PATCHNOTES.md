@@ -21,6 +21,9 @@
 
 ## next
 
+### P2185 NaissanceE: the new lighting without the frame drop
+- The bhop_naissancee_act1ab lighting from P2171 no longer costs frame rate in its deepest shaft, which now runs slightly faster than in 0.1.84. Maps with many props also sort their draws faster.
+
 ### P2177 Leaderboard: unchecked runs stay up, and admins can rank a held-back run
 - A run that one of the checks could not fully confirm for a reason outside your control now stays on the ranked board with an "unchecked" tag instead of dropping off every board.
 - Admins can now review a run that was kept off the ranked board and move it onto it, marked.
