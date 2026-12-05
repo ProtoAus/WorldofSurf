@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   2bf779ad9e5d9b9a1a30b899be5447b57fe70653
+commit   e10db641682d807550f619ac5c7513eb1974c375
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -999,6 +999,7 @@ commit   2bf779ad9e5d9b9a1a30b899be5447b57fe70653
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2149
 patch    2149
+# release/0.1.83 merged back into main (no new patch): P1954 prediction cache, P2096 LateWarp 2 handoffs and overscan, P2094 OpenGL portal apertures, the coast train heightmap fix (client engine; shipped in 0.1.79-0.1.83, missing from main until now).
 # P2149: Vulkan CSQC 2D render targets, w_user and the milk programs; FTESURF_RENDERTARGETS_2D lets QC turn on the menu visualizer, HUD cache and line graph there (client engine + client/menu QC; no protocol or qcbuild change).
 # P2148: Vulkan versions of the remaining GL Source material programs, built-ins and game programs; r_programlist (client engine only; OpenGL unchanged; no protocol or qcbuild change).
 # P2147: glFlush inside the main view on NVIDIA/Wayland, whose swap finishes each frame on the CPU (client engine; r_gl_midframeflush; no protocol or qcbuild change).
@@ -2587,7 +2588,7 @@ patch    2149
 # Existing P577-named atlas harness keeps its original pre-registered probes.
 # Patch 570: modern text uses separate pixels=1 physical font ladders;
 # legacy virtual bakes remain intact. See tools/font_quality.md for controls.
-qcbuild  89
+qcbuild  105
 #   ^ Build 89 = Patches 434-438 (2026-09-23).  It moves on the user's own
 #     "Build NN" commit, or on release.ps1's -BuildNumber when there is no such
 #     commit in range -- the number is the operator's to state, the log is only

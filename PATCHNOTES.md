@@ -95,6 +95,8 @@
 ### P2127 See which games a map needs
 - Hover over a game icon on a Maps card to see the full name of the required game.
 
+## 0.1.83 2026-12-04
+
 ### P2126 Load big Source maps faster
 - Maps such as Canals and Fairy load several seconds faster without lowering lighting quality or reducing shader preparation.
 
@@ -104,6 +106,8 @@
 
 ### P2124 Compare runs from the leaderboard
 - Click Compare beside Line to turn on the Comparison HUD against that recording. Pick another row to switch targets, or click the active button again to turn it off. Your Line checkboxes stay as they were.
+
+## 0.1.82 2026-12-04
 
 ### P2123 Keep speed through ramp seams
 - Fixed a collision bug that could treat the seam between ramps as flat ground or clip your speed against the wrong face. This fixes the three snags on surf_skatelife Bonus 1 without removing real landings or bevels.
@@ -116,7 +120,7 @@
 - The portals between stages 2 and 3 and between stages 3 and 4 now show the destination and work in both directions. The client predicts the crossing without waiting for the lobby server.
 
 ### P2120 Predict the rings and key on Chaos and Deadline
-- Clearing the rings in surf_chaos and collecting the final-stage key in surf_deadline are now predicted on your client. A valid route no longer briefly looks like a failure teleport while the lobby catches up. Missing a ring or key still sends you back.
+- Your client now predicts the rings in surf_chaos and the last key in surf_deadline. A valid route no longer briefly looks like a failure teleport while the lobby catches up. Missing a ring or the key still sends you back.
 
 ### P2119 Restore the moving obstacles in surf_funhouse_v1
 - Funhouse's pendulums, sliding platforms and other moving obstacles move again. The client smooths their movement, and the moving teleports travel with their brushes.
@@ -145,6 +149,8 @@
 ### P2112 Live speed cap and lobby readback
 - On GoldSrc and stock HL2 movement, the host can change `sv_maxvelocity` live with `sv_cheats 1`, even on maps without zones. Turning cheats off restores the normal cap.
 - The console shows the server's `sv_maxvelocity` when you join. Type `sv_maxvelocity` to check it again at any time.
+
+## 0.1.81 2026-12-03
 
 ### P2111 Import local GoldSrc maps on Linux
 - Open Maps > Library > GoldSrc and choose Import local maps to scan extracted map folders and ZIP or RAR archives. Imports appear in the finder and work offline.
@@ -183,15 +189,32 @@
 ### P2100 Global chat drops the misleading [menu] label
 - Cross-lobby messages no longer show [menu] before the sender's name. The sender's map or course still appears when provided.
 
-### P2093 Upload and download speeds in net_graph
-- `net_graph 1`, `2`, and `3` show measured bandwidth alongside the existing packet counts. Server rate limits are unchanged.
+## 0.1.80 2026-12-02
 
-### P2092 The bridge train is visible on ahop_coast
-- The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
+### P2096 Smoother fast turns with LateWarp 2
+- Wayland OpenGL LateWarp 2 smooths the jump when a fast turn reaches the angle limit. Optional `r_latewarp_overscan` (0-25 percent per edge, off by default) adds scene coverage without changing displayed FOV.
+
+### P2094 Portal Practice and clearer portal apertures
+- Fixed distant portal apertures flickering against walls in OpenGL.
+- On servers that enable portal Practice, use `portalgun` to equip it. Place both portals, look at a player, and choose Share portals from the Share menu (F by default). Only players who equip a portal gun or accept a share enter Practice.
+- The bundled lobby profile now enables portal Practice. Existing hosted lobbies need a separate server update.
 
 ### P2091 Replay video hides net_graph and lets you tune motion blur
 - HUD Hidden now keeps the network graph out of the video and restores it when recording stops.
 - Film blur uses more subframes. Choose Custom to adjust how many subframes are rendered and how long the shutter stays open, without changing the video's frame rate. Motion blur needs FFmpeg.
+
+## 0.1.79 2026-12-02
+
+### P2093 Upload and download speeds in net_graph
+- `net_graph 1`, `2`, and `3` now show measured outgoing and incoming traffic in bytes/s and bits/s, alongside the existing packet counts. Server rate limits are unchanged.
+
+### P2092 The bridge train is visible on ahop_coast
+- The tanker and freight cars now render on the bridge. Other maps with props that fade by size on screen use the same fix.
+
+### P1954 Less frame time spent on movement prediction at high ping
+- The client reuses more prediction work when collision geometry has not changed. This can improve FPS in high-ping lobbies without changing movement rules or reducing network latency.
+
+## 0.1.78 2026-12-01
 
 ### P1953 Replays no longer fishtail
 - Replays of short runs, such as bonuses and stages, now line the runner's view up with their movement. Before, a runner with a high ping looked like they were fishtailing.
@@ -223,6 +246,10 @@
 
 ### P1930 Clearer view out of Source water
 - Looking up out of a pool no longer covers the dry scenery above it in underwater fog (OpenGL).
+
+### P1929 Portal gun for Practice
+- In Practice, place two portals and carry your momentum through them. On servers that enable portal guns, other players can see the held gun, shots and portals.
+- You can invite another player to use your portals in Practice. Portal-assisted attempts do not count toward the ranked board. Lobby hosts must opt in.
 
 ### P1902 Jargon's third-person rider and TAS ghosts
 - Overview shows the rider facing their aim at the start of the search, not the next waypoint. Chase follows the rider's current aim, even when they surf sideways.
