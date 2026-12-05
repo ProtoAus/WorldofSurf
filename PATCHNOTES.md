@@ -21,6 +21,10 @@
 
 ## next
 
+### P2166 NaissanceE: lamps drawn with the props, much faster
+- bhop_naissancee_act1ab's 722 small lamps now light each prop in the same draw instead of one extra draw per lamp, with the same look.
+- The slowest view (the long shaft) goes from about 30 to 17 ms a frame, and the start area is about a quarter faster.
+
 ### P2164 Lobby restarts keep your run
 - When the lobbies restart for an update, runs in progress are now paused instead of lost. Rejoin and type !resume (or take the offer) to continue.
 - A lobby comes back on the map it was on, so your paused run is there when you return.

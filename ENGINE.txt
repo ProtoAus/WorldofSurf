@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   3d38f1c0ad5edcc11e86a5518ab285f6fc6bcf17
+commit   4ed78c4b9baa46aa2fafb72c9fed76e7ffc53329
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   3d38f1c0ad5edcc11e86a5518ab285f6fc6bcf17
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2162
-patch    2164
+tag      patch-2166
+patch    2166
+# P2166: unshadowed Strata point lights (NaissanceE's 722 lamps) summed in vmt/vertexlit's base pass, up to 16 a prop; light passes skip exactly those pairs; such props instance again (client engine + HL2 plugin shader; r_gl_rt_lamps; no movement, protocol or qcbuild change).
 # P2163: env_fog_controller fogblend/fogcolor2/use_angles: fog colour follows view direction as Source does (client QC only; no engine pin, protocol or qcbuild change).
 # P2162: Strata worldlights v2 parsed; specular-only light_rt (NaissanceE's fill) baked into model cubes and lightmaps at load, left out of the realtime import (HL2 plugin + client engine; no movement, protocol or qcbuild change).
 # P2164: the dedicated server quits cleanly on SIGTERM/SIGINT/SIGHUP, so lobby takedowns park runs; lobbies restart on the map they were on (server engine + server QC + surfd/server/run.sh; no protocol or qcbuild change; live lobbies need the private engine port).
