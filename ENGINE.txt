@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   41c384b58ad5af5eebd0f6d91de9adb91ff257f2
+commit   7f524b595c3cfe855161cf8e710b4874c3c6a10d
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   41c384b58ad5af5eebd0f6d91de9adb91ff257f2
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2173
-patch    2179
+tag      patch-2181
+patch    2181
+# P2181: Vulkan blends Source linear fog by the factor squared in linear light, as GL since P2173 (r_fog_source now shared; client engine only; no protocol or qcbuild change).
 # P2173: on a Source map with linear fog, GLSL fog blends by the fog factor squared in linear light as Source does (r_fog_source; client engine, OpenGL; no movement, protocol or qcbuild change).
 # P2171: Strata specular-only light_rt are summed per pixel in vmt/vertexlit and vmt/lightmapped with Strata's rough dielectric term (NaissanceE lit as Momentum); the hl2 plugin bakes them only where the renderer cannot (r_strata_inpass; client engine + plugin; no movement, protocol or qcbuild change).
 # P2179: a map whose every leaf is in area 0 skips the entity area test (HL2 plugin), so bhop_anomalous's brush entities reach clients -- its ladders are func_brush entities that client prediction never had; QC sends that map's brush entities now (server QC; extends P2118) (engine + server QC; no movement or protocol change)

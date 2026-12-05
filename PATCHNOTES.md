@@ -21,6 +21,9 @@
 
 ## next
 
+### P2181 Vulkan preview: fog like OpenGL
+- On Vulkan, distant fog on Source maps now fades in as it does on OpenGL, lighter at mid range, instead of the older, heavier blend.
+
 ### P2179 bhop_anomalous: ladders without lag, and its missing pieces back
 - On bhop_anomalous the ladders are now known to your game as well as the server, so climbing no longer stutters and snaps back, and at high ping your frame rate no longer drops while you climb.
 - The map's decorations and spinning parts that never showed now appear.
