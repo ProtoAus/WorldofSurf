@@ -31,6 +31,7 @@
 #define GS_K_ENVGLOBAL      18
 #define GS_K_COUNTER        19
 #define GS_K_COUNTERSET     20
+#define GS_K_STUDIOSPRITE   21
 
 // USE_TYPE, cbase.h
 #define GS_OFF      0
@@ -56,6 +57,7 @@
 #define GS_SF_CORNER_TELEPORT   2
 #define GS_SF_CORNER_FIREONCE   4
 #define GS_SF_TRAIN_PASSABLE    8
+#define GS_SF_SPRITE_STARTON    1
 #define GS_SF_BREAK_TRIGGERONLY 1
 #define GS_SF_BREAK_TOUCH       2
 #define GS_SF_BREAK_PRESSURE    4
@@ -76,8 +78,10 @@
 .int    gs_bits;            // multisource: which inputs are on
 .float  gs_next;            // trigger_multiple: touches before this time are ignored
 .float  gs_init;            // game_counter: the count it resets to
+.float  gs_studio;          // func_train with a Studio point-model, not an inline brush
 
 float gs_n_ladder, gs_n_liquid, gs_n_door, gs_n_button, gs_n_train, gs_n_trig, gs_n_logic;
+float gs_n_studiosprite, gs_n_studiohidden, gs_n_studiotrain;
 // P1690 (GS_DamageKnock): a rotating door's queued knock on a player; a door's (and that copy's) activator bank context
 .vector gs_knock;
 .float gs_knockon;
@@ -358,7 +362,7 @@ void(entity e, vector dest, float spd, void() done) GS_Move =
 	}
 	t = vlen(d) / spd;
 	e.think = GS_MoveDone;
-	e.nextthink = e.ltime + t;
+	e.nextthink = (e.gs_studio ? time : e.ltime) + t;
 	if (e.gs_rot)
 		e.avelocity = d * (1 / t);
 	else
@@ -377,7 +381,7 @@ void() GS_MoveDone =
 	}
 	else
 	{
-		if (vlen(self.gs_dest - self.origin) > 0.03125)
+		if (!self.gs_studio && vlen(self.gs_dest - self.origin) > 0.03125)
 		{
 			GS_Move(self, self.gs_dest, 100, self.gs_done);    // LinearMoveDone's retry
 			return;
@@ -808,12 +812,62 @@ void(entity t, entity act, float ut) GS_ButtonTargetUse =
   plats.cpp: func_train and its path_corners.
   ---------------------------------------------------------------------------
 */
+float(string mdl) GS_StudioModel =
+{
+	return (strlen(mdl) > 4 && strtolower(substring(mdl, -4, 4)) == ".mdl");
+};
+
+void(entity e) GS_StudioVisibility =
+{
+	if ((e.gs_kind == GS_K_STUDIOSPRITE && !e.gs_state) || (e.rendermode && e.renderamt <= 0))
+		e.effects = e.effects | EF_NODRAW;
+	else
+		e.effects = e.effects - (e.effects & EF_NODRAW);
+};
+
+void(entity e) GS_SetStudioModel =
+{
+	precache_model(e.model);
+	setmodel(e, e.model);
+	if (e.rendermode)
+	{
+		e.alpha = bound(0, e.renderamt, 255) / 255;
+		if (e.rendermode == 5)
+			e.effects = e.effects | EF_ADDITIVE;
+		if (e.rendercolor != "")
+			SV_BrushColour(e, e.rendercolor);
+	}
+	GS_StudioVisibility(e);
+};
+
+void() GS_SpawnStudioSprite =
+{
+	// A Studio model on an env_sprite is a point prop, not a billboard.
+	// Leave the invisible BSP collision, if present, entirely to the map.
+	self.movetype = MOVETYPE_NONE;
+	self.solid = SOLID_NOT;
+	self.gs_kind = GS_K_STUDIOSPRITE;
+	self.gs_state = (self.targetname == "" || (self.spawnflags & GS_SF_SPRITE_STARTON));
+	GS_SetStudioModel(self);
+	gs_n_studiosprite = gs_n_studiosprite + 1;
+	if (self.effects & EF_NODRAW)
+		gs_n_studiohidden = gs_n_studiohidden + 1;
+};
+
 void() GS_TrainNext;
 
-// The train's box centre rides the corners.
 vector(entity tr, entity corner) GS_TrainSpot =
 {
+	// Point models ride their authored pivot (also used by zhlt_usemodel
+	// placeholders); brush trains ride their bounding-box centre.
+	if (tr.gs_studio)
+		return corner.origin;
 	return corner.origin - (tr.mins + tr.maxs) * 0.5;
+};
+
+float(entity t) GS_TrainClock =
+{
+	return t.gs_studio ? time : t.ltime;
 };
 
 void() GS_TrainWait =
@@ -836,7 +890,7 @@ void() GS_TrainWait =
 	if (self.gs_wait != 0)
 	{
 		self.think = GS_TrainNext;
-		self.nextthink = (self.gs_wait < 0) ? -1 : self.ltime + self.gs_wait;
+		self.nextthink = (self.gs_wait < 0) ? -1 : GS_TrainClock(self) + self.gs_wait;
 	}
 	else
 		GS_TrainNext();
@@ -864,7 +918,17 @@ void() GS_TrainNext =
 		self.gs_corner = c;
 		if (!(c.spawnflags & GS_SF_CORNER_TELEPORT))
 		{
-			GS_Move(self, GS_TrainSpot(self, c), self.speed, GS_TrainWait);
+			// Near-coincident corners (rotating scenery) must not spin in
+			// same-frame think callbacks or overshoot a sub-tick segment.
+			if (self.gs_studio && (self.speed <= 0 || vlen(c.origin - self.origin) < self.speed * 0.01))
+			{
+				self.velocity = '0 0 0';
+				setorigin(self, c.origin);
+				self.think = GS_TrainWait;
+				self.nextthink = time + 0.01;
+			}
+			else
+				GS_Move(self, GS_TrainSpot(self, c), self.speed, GS_TrainWait);
 			return;
 		}
 		setorigin(self, GS_TrainSpot(self, c));
@@ -884,7 +948,7 @@ void() GS_TrainNext =
 		if (self.gs_wait != 0)
 		{
 			self.think = GS_TrainNext;
-			self.nextthink = (self.gs_wait < 0) ? -1 : self.ltime + self.gs_wait;
+			self.nextthink = (self.gs_wait < 0) ? -1 : GS_TrainClock(self) + self.gs_wait;
 			return;
 		}
 	}
@@ -925,7 +989,7 @@ void(entity t) GS_TrainActivate =
 	if (t.targetname == "")
 	{
 		t.think = GS_TrainNext;
-		t.nextthink = t.ltime + 0.1;
+		t.nextthink = GS_TrainClock(t) + 0.1;
 	}
 	else
 		t.spawnflags = t.spawnflags | GS_SF_TRAIN_WAIT;
@@ -933,10 +997,22 @@ void(entity t) GS_TrainActivate =
 
 void() GS_SpawnTrain =
 {
-	setmodel(self, self.model);
-	self.skin = 0;
-	self.movetype = MOVETYPE_PUSH;
-	self.solid = (self.spawnflags & GS_SF_TRAIN_PASSABLE) ? SOLID_NOT : SOLID_BSP;
+	if (self.gs_studio)
+	{
+		// Passable point trains need no pusher sweep. Noclip integrates
+		// authored avelocity even when the train isn't following a route.
+		self.solid = SOLID_NOT;
+		self.movetype = MOVETYPE_NOCLIP;
+		GS_SetStudioModel(self);
+		gs_n_studiotrain = gs_n_studiotrain + 1;
+	}
+	else
+	{
+		setmodel(self, self.model);
+		self.skin = 0;
+		self.solid = (self.spawnflags & GS_SF_TRAIN_PASSABLE) ? SOLID_NOT : SOLID_BSP;
+		self.movetype = MOVETYPE_PUSH;
+	}
 	if (!self.speed)
 		self.speed = 100;
 	self.gs_kind = GS_K_TRAIN;
@@ -1356,6 +1432,14 @@ void(entity t, entity act, entity caller, float ut, float val) GS_Use =
 		GS_ButtonTargetUse(t, act, ut);
 	else if (k == GS_K_TRAIN)
 		GS_TrainUse(t);
+	else if (k == GS_K_STUDIOSPRITE)
+	{
+		if (GS_ShouldToggle(ut, t.gs_state))
+		{
+			t.gs_state = !t.gs_state;
+			GS_StudioVisibility(t);
+		}
+	}
 	else if (k == GS_K_BREAKABLE)
 		GS_Break(t, act);
 	else if (k == GS_K_PUSH)
@@ -1499,6 +1583,7 @@ float() GS_Spawn =
 	if (cn == "worldspawn")
 	{
 		gs_n_ladder = gs_n_liquid = gs_n_door = gs_n_button = gs_n_train = gs_n_trig = gs_n_logic = 0;
+		gs_n_studiosprite = gs_n_studiohidden = gs_n_studiotrain = 0;
 		gs_depth = 0;
 		self.gs_raw = "";
 		return FALSE;
@@ -1512,6 +1597,19 @@ float() GS_Spawn =
 
 	if (!brush)
 	{
+		if (cn == "env_sprite" || (cn == "func_train" && (self.spawnflags & GS_SF_TRAIN_PASSABLE)))
+		if (GS_StudioModel(self.model))
+		{
+			self.gs_raw = "";
+			if (cn == "env_sprite")
+				GS_SpawnStudioSprite();
+			else
+			{
+				self.gs_studio = TRUE;
+				GS_SpawnTrain();
+			}
+			return TRUE;
+		}
 		if (cn == "multi_manager")              GS_SpawnManager();
 		else if (cn == "trigger_relay")         self.gs_kind = GS_K_RELAY;
 		else if (cn == "trigger_auto")          self.gs_kind = GS_K_AUTO;
@@ -2092,6 +2190,9 @@ void() GS_MapStart =
 	}
 	print(sprintf("goldsrc: %g ladders, %g liquid volumes, %g doors, %g buttons, %g trains, %g triggers, %g logic entities\n",
 	              gs_n_ladder, gs_n_liquid, gs_n_door, gs_n_button, gs_n_train, gs_n_trig, gs_n_logic));
+	if (gs_n_studiosprite || gs_n_studiotrain)
+		dprint(sprintf("goldsrc: Studio models: %g sprites (%g initially hidden), %g trains\n",
+		               gs_n_studiosprite, gs_n_studiohidden, gs_n_studiotrain));
 #ifdef GS_TEST
 	GS_TestStart();
 #endif

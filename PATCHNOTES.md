@@ -21,6 +21,10 @@
 
 ## next
 
+### P2153 GoldSrc maps show their 3D models and ramps
+- Imported GoldSrc maps such as Demise and Cyberwave now draw their 3D models, including ramps that were missing. Cyberwave's moving trains run along their paths again.
+- Maps with many of these models, such as Cyberwave, render much faster. Source maps are unchanged.
+
 ### P2150 No more falling through scaled floors
 - Props that a map stretches or shrinks now block you at the size you see. Before, they collided at their original size, so on bhop_naissancee_act1ab you could fall straight through floors and walls, and bhop_factory, surf_moonkingdom, bhop_pandora and about 45 other maps had props that were bigger or smaller than they looked.
 - Old runs replay exactly as they were recorded. Maps without scaled props are unchanged.

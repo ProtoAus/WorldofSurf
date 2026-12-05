@@ -1718,6 +1718,7 @@ void(entity e, float id) Sprite_TplNet =
 
 float spr_skypre;               // P1886: 0 not yet asked this map, 1 the engine answers, 2 it does not (traced)
 float spr_skypreon;             // P1886: vbsp_sprite_skypre, read once a frame by Sprite_SkyTick
+float spr_goldsrc;
 void() Sprite_LoadForMap =
 {
 	local string tok, key, cn, map, model, srendercolor;
@@ -1734,6 +1735,7 @@ void() Sprite_LoadForMap =
 	if (map == "")
 		return;
 
+	spr_goldsrc = (serverkey("*bspversion") == "30");
 	wantspr  = cvar("vbsp_sprites");
 	wantbeam = cvar("vbsp_spotlights");
 	wantglow = cvar("vbsp_lightglow");
@@ -1917,6 +1919,9 @@ void() Sprite_LoadForMap =
 
 		if (cn == "env_sprite" || cn == "env_sprite_oriented" || cn == "env_glow")
 		{
+			// GoldSrc's server handles the Studio model; never look for a Source VMT.
+			if (spr_goldsrc && cn == "env_sprite" && strlen(model) > 4 && strtolower(substring(model, -4, 4)) == ".mdl")
+				continue;
 			vbsp_spr_seen = vbsp_spr_seen + 1;
 			if (!wantspr)
 				continue;
@@ -3459,7 +3464,9 @@ void() Sprite_Draw =
 		if (CL_MapKeyCurrent())	// P1489: a stale or empty key is not a new map
 			Sprite_LoadForMap();
 	}
-	else if (cvar("vbsp_sprites") != spr_want_spr || cvar("vbsp_spotlights") != spr_want_beam ||
+	// *bspversion can arrive after the world-load callback, like the trigger lump's version gate.
+	else if ((serverkey("*bspversion") == "30") != spr_goldsrc ||
+	         cvar("vbsp_sprites") != spr_want_spr || cvar("vbsp_spotlights") != spr_want_beam ||
 	         cvar("vbsp_lightglow") != spr_want_glow || cvar("vbsp_lasers") != spr_want_las ||
 	         cvar("vbsp_fish") != spr_want_fish)
 		Sprite_LoadForMap();    // Patch 894: live, without a map reload
