@@ -21,6 +21,9 @@
 
 ## next
 
+### P2167 NaissanceE: faster still
+- On bhop_naissancee_act1ab the remaining lamp light passes now skip props that already lit themselves, so the slowest views run about another 15% faster, with the same look.
+
 ### P2161 Vulkan preview: props lit like OpenGL
 - On Vulkan, props with baked lighting no longer draw flat and bright; they take the map's light, ambient colour and exposure as on OpenGL.
 
