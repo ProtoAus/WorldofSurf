@@ -1963,10 +1963,11 @@ float() SV_RecEnabled =
 */
 .float  run_t_pbad;
 .float  run_t_pwhy;              // Patch 840: the PW_* that first set TF_NOPROFILE
-// P2175: every PW_* this attempt's latches saw (FS_PWBit bits; PWM_PREFIX from a load or resume), posted as `inwhy`,
-// and its start latch of CSQC's `inlapse` counters (-1 never sampled, as run_t_pbad). Reset where run_t_pwhy is.
+// P2175: every PW_* this attempt's latches saw (FS_PWBit bits; PWM_PREFIX from a load or resume), posted as `inwhy`;
+// the start latch of CSQC's `inlapse` counters (-1 never sampled, as run_t_pbad), and the edge bits reported since
+// that latch (run_t_lmaskrun, ORed by CSEv_inlapse_ffff). Reset where run_t_pwhy is.
 .float  run_t_pwmask;
-.float  run_t_lset0, run_t_lguard0, run_t_lscript0, run_t_lmask0;
+.float  run_t_lset0, run_t_lguard0, run_t_lscript0, run_t_lmaskrun;
 // P1603: PLAT_* (sh_defs.qc), raised by SV_TimerProfile and never lowered inside the run; reset
 // where run_t_pwhy is. Saves carry it as `plat` (raise-only on load), so a resume or a load
 // cannot shed a mark the prefix earned. The header states the start's, the finish's record the run's.
@@ -2033,7 +2034,7 @@ float() SV_RecEnabled =
 .float  run_t_gtouch;     // in_rawinput_touchpad
 .float  run_t_gkeys;      // P1576: 1 = the engine drops injected keys (meaningful with IPG_LIVE)
 .float  run_t_lev;        // P2175: 0 = no `inlapse` yet; else CSQC's counts of `bad`'s steps by kind
-.float  run_t_levset, run_t_levguard, run_t_levscript, run_t_levmask;
+.float  run_t_levset, run_t_levguard, run_t_levscript, run_t_levmask;   // levmask: the last report's new bits
 
 /*
   ...AND WHETHER ITS JOURNAL IS RUNNING, OVER THAT SAME CHANNEL.  Build 79.
@@ -12812,6 +12813,7 @@ void(float st, float guard, float script, float mask) CSEv_inlapse_ffff =
 	self.run_t_levguard  = guard;
 	self.run_t_levscript = script;
 	self.run_t_levmask   = mask;
+	self.run_t_lmaskrun  = self.run_t_lmaskrun | mask;
 };
 
 /*
@@ -13178,18 +13180,26 @@ float(entity e) SV_OldGameInput =
 // CSQC restarted with this connection's serverdata and its counters with it (SV_SaveLoadLatch's no-report case).
 void(entity e, float base) SV_LapseLatch =
 {
+	e.run_t_lmaskrun = 0;
 	if (base < 0 && !e.run_t_lev)
 	{
 		e.run_t_lset0    = -1;
 		e.run_t_lguard0  = -1;
 		e.run_t_lscript0 = -1;
-		e.run_t_lmask0   = -1;
 		return;
 	}
 	e.run_t_lset0    = (base < 0) ? e.run_t_levset    : 0;
 	e.run_t_lguard0  = (base < 0) ? e.run_t_levguard  : 0;
 	e.run_t_lscript0 = (base < 0) ? e.run_t_levscript : 0;
-	e.run_t_lmask0   = (base < 0) ? e.run_t_levmask   : 0;
+};
+
+// ...and none: an arm samples nothing (the start latches).
+void(entity e) SV_LapseForget =
+{
+	e.run_t_lmaskrun = 0;
+	e.run_t_lset0    = -1;
+	e.run_t_lguard0  = -1;
+	e.run_t_lscript0 = -1;
 };
 
 /*
@@ -13198,8 +13208,8 @@ void(entity e, float base) SV_LapseLatch =
   one; `inlapse` = this attempt's setting edges, guard lapses, script lapses and the new edge-reason bits, only when
   both ends were sampled. "" without TF_NOPROFILE. Read at the post, after the finish's latch.
 */
-// P2175: SV_ProfileWhy names only the first failing test, so a gap word before PW_MOVE or PW_CHANGED could hide
-// them from surfd: both are added here whenever any test fails. 0 when the profile passes.
+// P2175: SV_ProfileWhy names only the first failing test, so a gap word could hide a banned one from surfd: the
+// reported settings, the guard, the move size and the counter are each tested here whenever any test fails.
 float(entity e) SV_ProfileMaskNow =
 {
 	local float w, m;
@@ -13208,6 +13218,12 @@ float(entity e) SV_ProfileMaskNow =
 	if (w == PW_OK)
 		return 0;
 	m = FS_PWBit(w);
+	if (e.run_t_pev != 0)
+		m = m | FS_PWBit(FS_ProfileWhy(e.run_t_pevhave, e.run_t_pevraw, e.run_t_pevfilt, e.run_t_pevacc,
+		                               e.run_t_pevgrant));
+	if (e.run_t_gev)
+	if (SV_ProfilePlat(e) != PLAT_LINUX)
+		m = m | FS_PWBit(FS_GuardWhy(e.run_t_ghave, e.run_t_gnoleg, e.run_t_gtouch, e.run_t_gkeys));
 	if (e.run_t_movebig > RUN_MOVE_STD)
 		m = m | FS_PWBit(PW_MOVE);
 	if (e.run_t_pbad >= 0 && e.run_t_pevbad != e.run_t_pbad)
@@ -13218,23 +13234,21 @@ float(entity e) SV_ProfileMaskNow =
 string(entity e, float mask) SV_ProfilePostMask =
 {
 	local string s;
-	local float m;
 
 	s = strcat("&inwhy=", FS_PWMaskWords(mask));
 	if (e.run_t_lev && e.run_t_lset0 >= 0)
-	{
-		m = e.run_t_levmask - (e.run_t_levmask & e.run_t_lmask0);
 		s = strcat(s, sprintf("&inlapse=%d,%d,%d,%d", e.run_t_levset - e.run_t_lset0,
-		                      e.run_t_levguard - e.run_t_lguard0, e.run_t_levscript - e.run_t_lscript0, m));
-	}
+		                      e.run_t_levguard - e.run_t_lguard0, e.run_t_levscript - e.run_t_lscript0,
+		                      e.run_t_lmaskrun));
 	return s;
 };
 
+// A stage posts between latches, so the live reasons join the latched ones (the finish's latch has just run).
 string(entity e, float flags) SV_ProfilePost =
 {
 	if (!(flags & TF_NOPROFILE))
 		return "";
-	return SV_ProfilePostMask(e, e.run_t_pwmask);
+	return SV_ProfilePostMask(e, e.run_t_pwmask | SV_ProfileMaskNow(e));
 };
 
 /*
@@ -15008,7 +15022,7 @@ void(entity e, float z) SV_TimerArm =
 	e.run_t_pbad        = -1;
 	e.run_t_pwhy        = PW_OK;
 	e.run_t_pwmask      = 0;               // P2175
-	SV_LapseLatch(e, -1);
+	SV_LapseForget(e);
 	e.run_t_plat        = PLAT_VERIFIED;   // P1603
 	e.run_t_pad         = 0;               // P1694
 	e.run_t_oldgame     = 0;               // P1710
@@ -19122,8 +19136,8 @@ void(entity e) SV_TimerReport =
 	// P2175: `bad`'s steps by kind (set guard script setmask), the attempt's latch of them, and inwhy's reasons.
 	sprint(e, PRINT_HIGH, sprintf("        inlapse: ev %g \"%g %g %g %g\"", e.run_t_lev,
 	       e.run_t_levset, e.run_t_levguard, e.run_t_levscript, e.run_t_levmask));
-	sprint(e, PRINT_HIGH, sprintf("  latched \"%g %g %g %g\"  inwhy \"%s\"\n", e.run_t_lset0, e.run_t_lguard0,
-	       e.run_t_lscript0, e.run_t_lmask0, FS_PWMaskWords(e.run_t_pwmask)));
+	sprint(e, PRINT_HIGH, sprintf("  latched \"%g %g %g\" run bits %g  inwhy \"%s\"\n", e.run_t_lset0,
+	       e.run_t_lguard0, e.run_t_lscript0, e.run_t_lmaskrun, FS_PWMaskWords(e.run_t_pwmask)));
 	// ...and what a finish now would post (its latch adds the live reason).
 	sprint(e, PRINT_HIGH, sprintf("        inpost:  \"%s\"\n",
 	       SV_ProfilePostMask(e, e.run_t_pwmask | SV_ProfileMaskNow(e))));

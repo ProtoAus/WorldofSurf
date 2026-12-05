@@ -2402,8 +2402,8 @@ float(float why) FS_PWBit =
 {
 	local float b;
 
-	if (why < 1 || why > 20)
-		return 0;
+	if (why < 1 || why > 19)
+		return 0;           // 20 is PWM_PREFIX
 	b = 1;
 	while (why > 0)
 	{

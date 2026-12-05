@@ -251,8 +251,8 @@ r = submit(m, GUID1, 900, PUB1, leg=2, runid="r5000")
 check("a stage row is the account's too",
       (answer(r)[:3], rows(m, "SELECT player, leg FROM runs WHERE leg > 0")),
       ((200, True, "ranked"), [(SID, 2)]))
-TF_NOJOURNAL = 65536   # P2177: TF_NOCOUNTS, a bit that still demotes (no journal ranks, marked)
-r = submit(m, GUID1, 4000, PUB1, flags=TF_NOJOURNAL)
+TF_NOCOUNTS = 65536    # P2177: a bit that still demotes (TF_NOJOURNAL ranks now, marked)
+r = submit(m, GUID1, 4000, PUB1, flags=TF_NOCOUNTS)
 check("an uncertifiable run of a linked install is the ACCOUNT's on the community board, and "
       "the reason is the run's, not the account's",
       (answer(r), board(m, "community")),

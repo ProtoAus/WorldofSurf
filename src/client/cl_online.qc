@@ -2444,7 +2444,8 @@ string(float i) Online_AgeString =
   did.  So this is a separate column from `run`, which keeps saying clean or
   segmented, and the two never contradict each other.
 
-  On the ranked board this is "" by construction (Patch 355 draws no other).
+  On the ranked board this was "" by construction (Patch 355); since P2177 a ranked row
+  whose check had a gap (no journal, other map...) shows that hole here too.
 */
 string(float i) Online_WhyString =
 {

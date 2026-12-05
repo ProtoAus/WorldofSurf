@@ -487,30 +487,49 @@ check("...|TF_CHEAT is still refused",
       submit(m, player="speccheat", flags=m.TF_SPEC | m.TF_CHEAT), "HTTP 204")
 
 # P2177 (Lex, 6 Dec): checking gaps rank with their reason in `marks`; banned input and unknown reasons do not.
+# `changed` ranks only with lapse kinds showing no script press and no edge into a chosen setting (review round 1).
 m = fresh()
 P = m.TF_NOPROFILE
+KEYS, ACCEL = 1 << 11, 1 << 3          # sh_defs.qc FS_PWBit(PW_KEYS), FS_PWBit(PW_ACCEL)
 cases = [("jrn", m.TF_NOJOURNAL, {}, "ranked", "nojournal"),
          ("rule", m.TF_NORULESET, {}, "ranked", "noruleset"),
-         ("chg", P, {"inwhy": "changed", "inlapse": "0,0,2,0"}, "ranked", "in:changed lapse:0,0,2,0"),
-         ("sil", P | m.TF_NOJOURNAL, {"inwhy": "silent"}, "ranked", "nojournal in:silent"),
+         ("grd", P, {"inwhy": "changed", "inlapse": "0,1,0,0"}, "ranked", "in:changed lapse:0,1,0,0"),
+         ("key", P, {"inwhy": "changed", "inlapse": "1,1,0,%d" % KEYS}, "ranked", "in:changed lapse:1,1,0,%d" % KEYS),
+         ("scr", P, {"inwhy": "changed", "inlapse": "0,0,2,0"}, "community", "in:changed lapse:0,0,2,0"),
+         ("acx", P, {"inwhy": "changed", "inlapse": "1,0,0,%d" % ACCEL}, "community",
+          "in:changed lapse:1,0,0,%d" % ACCEL),
+         ("nol", P, {"inwhy": "changed"}, "community", "in:changed"),
+         ("sil", P | m.TF_NOJOURNAL, {"inwhy": "silent"}, "community", "nojournal in:silent"),
+         ("kg", P, {"inwhy": "keyguard"}, "community", "in:keyguard"),
          ("acc", P, {"inwhy": "m_accel"}, "community", "in:m_accel"),
-         ("mix", P, {"inwhy": "changed,move"}, "community", "in:changed in:move"),
-         ("pre", P, {"inwhy": "changed,prefix"}, "community", "in:changed in:prefix"),
+         ("mix", P, {"inwhy": "changed,move", "inlapse": "0,0,0,0"}, "community", "in:changed in:move lapse:0,0,0,0"),
+         ("pre", P, {"inwhy": "changed,prefix", "inlapse": "0,0,0,0"}, "community",
+          "in:changed in:prefix lapse:0,0,0,0"),
          ("odd", P, {"inwhy": "bogus"}, "community", "in:unknown"),
          ("none", P, {"inwhy": ""}, "community", "in:?"),
          ("slow", m.TF_SLOWCLOCK | m.TF_NOJOURNAL, {}, "community", "nojournal slowclock")]
 for i, (who, flags, extra, want, marks) in enumerate(cases):
     r = submit(m, player=who, flags=flags, ticks=1000 + i, **extra)
     check("P2177 %s lands on %s" % (who, want), r["tier"] if isinstance(r, dict) else r, want)
+_c = sqlite3.connect(m._test_db)
+stored = dict(_c.execute("SELECT player, marks FROM runs").fetchall())
+_c.close()
+check("P2177 every row stores its marks", stored, {who: marks for who, _f, _e, _w, marks in cases})
 got = {r["player"]: r.get("marks") for t in ("ranked", "community") for r in board(m, tier=t)["rows"]}
-check("P2177 every row carries its marks", got, {who: marks for who, _f, _e, _w, marks in cases})
+check("P2177 the board shows them without the lapse counts",
+      got, {who: m.public_marks(marks) or None for who, _f, _e, _w, marks in cases})
+check("P2177 a TAS run carries no marks", m.run_marks(m.TF_TAS | m.TF_NOJOURNAL, ("silent",)), "")
 check("P2177 inlapse_of refuses a malformed value", (m.inlapse_of("1,2,3"), m.inlapse_of("1,2,3,x"),
       m.inlapse_of("0,1,2,16")), (None, None, (0, 1, 2, 16)))
 check("P2177 inwhy_of maps unknown words", m.inwhy_of("changed, ZZ,changed"), ("changed", "unknown"))
 check("P2177 certifiable: gaps rank, banned and unknown do not",
-      [m.certifiable(f, w) for f, w in ((m.TF_NOJOURNAL | m.TF_NOMAP | m.TF_NOCLOCK, ()), (P, ("changed",)),
-       (P, ()), (P, ("changed", "touchpad")), (m.TF_TAS, ()), (P | m.TF_NOCOUNTS, ("changed",)))],
-      [True, True, False, False, False, False])
+      [m.certifiable(f, w, l) for f, w, l in (
+          (m.TF_NOJOURNAL | m.TF_NOMAP | m.TF_NOCLOCK, (), None), (P, ("changed",), (0, 3, 0, KEYS)),
+          (P, ("changed",), None), (P, ("changed",), (0, 0, 1, 0)), (P, ("changed",), (1, 0, 0, ACCEL)),
+          (P, ("platform",), None), (P, ("silent",), None), (P, ("keyguard",), None), (P, (), None),
+          (P, ("changed", "touchpad"), (0, 0, 0, 0)), (m.TF_TAS, (), None),
+          (P | m.TF_NOCOUNTS, ("changed",), (0, 0, 0, 0)))],
+      [True, True, False, False, False, True, False, False, False, False, False, False])
 
 # --------------------------------------------------------------------------
 print("\n--- 6. ranking and personal bests ----------------------------------")

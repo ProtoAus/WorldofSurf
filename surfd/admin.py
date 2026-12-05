@@ -140,7 +140,7 @@ SAY_TEXT = re.compile(r"^[A-Za-z0-9 _.,:!?'/+()\[\]@-]{1,120}$")
 # Run review (Patch 359): /admin/runs over surfd's replays ledger
 # --------------------------------------------------------------------------
 
-REVIEW_ACTIONS = ("approve", "reject", "clear", "recheck")
+REVIEW_ACTIONS = ("approve", "reject", "clear", "recheck", "rank")   # P2177: rank = surfd.rank_run
 RUNS_PAGE = 100
 TOP10_DAYS = 14             # P1697: the review list's default window (?days=, 1-3650)
 STARTLAG_READ = 256 << 10   # bytes of a .rec searched for its `startlag` (it follows the start's seed and padding)
@@ -2015,6 +2015,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         replay_file = runs["replay_file"]
         restand = runs["restand"]
         restage = runs["restage"]
+        rank_run = runs.get("rank_run")     # P2177: absent in older test harnesses
         stage_counts = runs["stage_counts"]
         public_state = runs["public_state"]
         rank_of = runs["rank_of"]
@@ -2302,6 +2303,13 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                         conn.execute("UPDATE replays SET checked = 0,"
                                      " recheck_at = ? WHERE id = ?", (now, rid))
                         result = "the next sweep verifies it again"
+                    elif action == "rank":
+                        if rank_run is None:
+                            raise AdminError("this surfd cannot rank runs")
+                        try:
+                            result = rank_run(conn, rid)
+                        except ValueError as exc:
+                            raise AdminError(str(exc))
                     else:
                         if action == "clear":
                             conn.execute("DELETE FROM reviews WHERE replay_id = ?",
@@ -2330,7 +2338,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                      client_ip())
             return "replay %d %s: %s" % (rid, {
                 "approve": "approved", "reject": "rejected",
-                "clear": "review cleared", "recheck": "re-check queued",
+                "clear": "review cleared", "recheck": "re-check queued", "rank": "moved to ranked",
             }[action], result)
 
         @bp.post("/api/keydecision")

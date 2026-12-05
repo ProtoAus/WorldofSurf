@@ -366,7 +366,8 @@ void() Rec_GuardMapScan =
 float rec_rp_prof_bad;
 float rec_rp_prof_wasbad;
 // P2175: `bad`'s steps by kind (a setting/guard edge, an in_guard_lapses rise, an in_script_lapses rise), never
-// reset either, and the PW_* of every edge as FS_PWBit bits. Sent as `inlapse`; the server differences them per run.
+// reset either; the server differences them per run. rec_rp_lap_mask: the FS_PWBit bits of the edges since the
+// last `inlapse` (cleared once sent), which the server ORs per run, so a reason repeated mid-run is not lost.
 float rec_rp_lap_set, rec_rp_lap_guard, rec_rp_lap_script, rec_rp_lap_mask;
 
 // Patch 486: the last `injrn` sent, as its parts, and the flag that seeds the
@@ -815,9 +816,10 @@ void() Rec_ProfileReport =
 
 	// P1573: before inprof, so the guard values are on the server before the `bad` that counted them.
 	sendevent("inguard", "ffff", ghave, noleg, touch, keys);
-	// P2175: before inprof, so the kinds are on the server before the `bad` they add up to. An older server has
-	// no CSEv_inlapse_ffff and reads silence.
+	// P2175: before inprof, so the kinds are on the server before the `bad` they add up to. The lobby serves this
+	// csprogs with its own qwprogs; an older server would answer "not supported" and nothing else.
 	sendevent("inlapse", "ffff", rec_rp_lap_set, rec_rp_lap_guard, rec_rp_lap_script, rec_rp_lap_mask);
+	rec_rp_lap_mask = 0;
 
 	/*
 	  BUILD 78: THE SAME NUMBERS DOWN A CHANNEL THE CONSOLE CANNOT WRITE, AND
