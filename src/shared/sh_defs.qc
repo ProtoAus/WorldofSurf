@@ -2307,6 +2307,7 @@ float(float ver) FS_ProfileFields =
 #define PW_KEYGUARD  12  // P1576: the key guard cannot run (engine too old, no API, remote play)
 #define PW_SCRIPTGUARD 13  // P1646: the engine cannot count script lapses (older than 1646)
 #define PW_PADCOUNT  14  // P1694: the engine sends no controller count (older than 1694)
+#define PW_KEYTAINT  15  // P2175: inlapse bits only: the key guard paused itself after a held key's release (in_keyguard still 1)
 // P1603 (Lex, 17 Nov): a run's platform mark, its own field beside the flags (TF_ bit 21 is
 // reserved for movement styles). A client without in_rawinput ranks and is marked; the .rec's
 // `plat`, surfd's `plat` and the boards' sky blue carry it. 0 when absent; later values extend it.
@@ -2392,6 +2393,7 @@ string(float why) FS_ProfileWord =
 	if (why == PW_KEYGUARD) return "keyguard";
 	if (why == PW_SCRIPTGUARD) return "scriptguard";
 	if (why == PW_PADCOUNT) return "padcount";
+	if (why == PW_KEYTAINT) return "keytaint";
 	return "unknown";
 };
 
@@ -2420,12 +2422,52 @@ string(float mask) FS_PWMaskWords =
 	local float w;
 
 	s = "";
-	for (w = 1; w <= PW_PADCOUNT; w++)
+	for (w = 1; w <= PW_KEYTAINT; w++)
 		if (mask & FS_PWBit(w))
 			s = strcat(s, strcmp(s, "") ? "," : "", FS_ProfileWord(w));
 	if (mask & PWM_PREFIX)
 		s = strcat(s, strcmp(s, "") ? "," : "", "prefix");
 	return s;
+};
+
+// P2175: every failing test of FS_ProfileWhy and FS_GuardWhy as FS_PWBit bits (they return the first), for the
+// inlapse report. `taint`: keys off while in_keyguard reads 1, which is the engine's pause after a held release.
+float(float have, float raw, float filt, float acc, float grant) FS_ProfileBits =
+{
+	local float b;
+
+	b = 0;
+	if (have & IPH_RAW)
+	if (raw <= 0)
+		b = b | FS_PWBit(PW_RAWOFF);
+	if (have & IPH_FILTER)
+	if (filt != 0)
+		b = b | FS_PWBit(PW_FILTER);
+	if (have & IPH_ACCEL)
+	if (acc != 0)
+		b = b | FS_PWBit(PW_ACCEL);
+	if (have & IPH_GRANT)
+	if (grant == 0)
+		b = b | FS_PWBit(PW_NOGRANT);
+	return b;
+};
+
+float(float have, float noleg, float touch, float keys, float taint) FS_GuardBits =
+{
+	local float b;
+
+	b = 0;
+	if (have & IPG_LIVE)
+	if (keys == 2)
+		b = b | FS_PWBit(PW_KEYGUARD);
+	if (!(have & IPG_NOLEGACY) || noleg != 1)
+		b = b | FS_PWBit(PW_CLICKS);
+	if (!(have & IPG_TOUCHPAD) || touch != 0)
+		b = b | FS_PWBit(PW_TOUCHPAD);
+	if (have & IPG_LIVE)
+	if (keys == 0)
+		b = b | FS_PWBit(taint ? PW_KEYTAINT : PW_KEYS);
+	return b;
 };
 
 // ...and the sentence the finisher reads.

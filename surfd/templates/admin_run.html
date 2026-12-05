@@ -1117,7 +1117,10 @@ document.addEventListener("click", async ev => {
   const action = b.dataset.act;
   if (action === "reject" && !confirm("Reject replay #" + RID + "? It leaves the public board until cleared."))
     return;
-  if (action === "rank" && !confirm("Move replay #" + RID + " to the ranked board? It stays marked with its reasons."))
+  if (action === "rank" && !confirm("Move replay #" + RID + " to the ranked board?\n\nReasons: "
+      + (marksText(RUN.run.marks) || "none recorded (its file is read)") + "\nReplay check: "
+      + (RUN.verdict_explanation ? RUN.verdict_explanation.verdict + " " + RUN.verdict_explanation.why.short : "none yet")
+      + "\n\nIt stays marked with these and \"admin:ranked\"."))
     return;
   const note = document.getElementById("note");
   // The submission shown; surfd answers 409 if the run was resubmitted since.

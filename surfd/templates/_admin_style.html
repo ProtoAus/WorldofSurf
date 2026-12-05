@@ -177,7 +177,8 @@ const MARK_WORDS = {nojournal: "no input journal", noruleset: "no ruleset", noma
   "in:prefix": "an earlier session's input (reason not kept)", "in:unknown": "unknown input reason",
   "in:?": "input reason not reported", "admin:ranked": "ranked by an admin"};
 // sh_defs.qc PW_*: the bits of lapse's last field (which settings flipped mid-run).
-const PW_BIT_WORDS = {1: "raw input", 2: "m_filter", 3: "accel", 4: "raw mouse", 9: "clicks", 10: "touchpad", 11: "keys", 12: "key guard"};
+const PW_BIT_WORDS = {1: "raw input", 2: "m_filter", 3: "accel", 4: "raw mouse", 9: "clicks", 10: "touchpad",
+  11: "key guard off (in_keyguard)", 12: "key guard could not run", 15: "key guard paused by a held key"};
 function marksText(marks) {
   return String(marks || "").split(/\s+/).filter(Boolean).map(t => {
     const m = /^lapse:(\d+),(\d+),(\d+),(\d+)$/.exec(t);

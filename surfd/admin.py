@@ -2307,7 +2307,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                         if rank_run is None:
                             raise AdminError("this surfd cannot rank runs")
                         try:
-                            result = rank_run(conn, rid)
+                            result = rank_run(conn, rid, note)
                         except ValueError as exc:
                             raise AdminError(str(exc))
                     else:

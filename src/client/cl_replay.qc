@@ -643,7 +643,7 @@ float(string name, float bit, __inout float have) Rec_InputCvarWin =
 void() Rec_ProfileReport =
 {
 	local float have, raw, filt, acc, bad, grant;
-	local float ghave, noleg, touch, gbad, keys, live, lapses, slapses, w;
+	local float ghave, noleg, touch, gbad, keys, live, lapses, slapses, taint;
 
 	have = 0;
 	raw  = Rec_InputCvarWin("in_rawinput", IPH_RAW, have);
@@ -725,13 +725,19 @@ void() Rec_ProfileReport =
 		if (!rec_rp_prof_wasbad)
 		{
 			rec_rp_prof_bad = rec_rp_prof_bad + 1;
-			rec_rp_lap_set = rec_rp_lap_set + 1;            // P2175: which setting, as a bit
-			w = FS_ProfileWhy(have, raw, filt, acc, grant);
-			if (w == PW_OK)
-				w = FS_GuardWhy(ghave, noleg, touch, keys);
-			rec_rp_lap_mask = rec_rp_lap_mask | FS_PWBit(w);
+			rec_rp_lap_set = rec_rp_lap_set + 1;            // P2175
 		}
 		rec_rp_prof_wasbad = TRUE;
+		// P2175: every failing test, every frame while bad, so a setting that joins an open stretch is reported
+		// too (a state change misses the cache below and sends it). The guard part only where gbad is judged.
+		taint = FALSE;
+		if (keys == 0)
+		if (ghave & IPG_LIVE)               // a Windows engine: cvar_string would create a missing cvar
+		if (!strcmp(cvar_string("in_keyguard"), "1"))
+			taint = TRUE;
+		rec_rp_lap_mask = rec_rp_lap_mask | FS_ProfileBits(have, raw, filt, acc, grant);
+		if ((ghave & (IPG_NOLEGACY | IPG_TOUCHPAD)) == (IPG_NOLEGACY | IPG_TOUCHPAD))
+			rec_rp_lap_mask = rec_rp_lap_mask | FS_GuardBits(ghave, noleg, touch, keys, taint);
 	}
 	else
 		rec_rp_prof_wasbad = FALSE;

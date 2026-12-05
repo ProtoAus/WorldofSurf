@@ -93,7 +93,8 @@
                    'in:platform': 'its platform cannot report every input check',
                    'in:keyguard': 'input from other programs could not be blocked on that machine',
                    'in:scriptguard': 'its game was too old to count scripts',
-                   'in:padcount': 'its game was too old to report controllers' };
+                   'in:padcount': 'its game was too old to report controllers',
+                   'admin:ranked': 'an admin reviewed it and ranked it' };
   function marksTip(marks) {
     var why = String(marks).split(/\s+/).map(function (t) { return MARK_TIP[t]; }).filter(Boolean);
     return 'Unchecked: ' + (why.length ? why.join('; ') : 'part of this run could not be verified')

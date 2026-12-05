@@ -93,23 +93,40 @@ def rank(m, rid):
 m = fresh()
 P = m.TF_NOPROFILE
 post(m, "chg", 3354, P, rec(m, "chg", 3354, "rchg", P, prof="changed"))            # no inwhy: an older lobby
-post(m, "chg", 900, P, leg=2, runid="rchg")                                          # its stage row
+post(m, "chg", 900, P, leg=2, runid="rchg", inwhy="changed")                         # its stage, same reason
+post(m, "chg", 800, P | m.TF_NOCOUNTS, leg=3, runid="rchg", inwhy="changed")         # a hole of its own: stays
+post(m, "chg", 700, P, leg=4, runid="rchg", inwhy="m_accel")                         # its own banned reason: stays
+post(m, "chg", 4000, P, rec(m, "chg", 4000, "rchg2", P, prof="changed"), runid="rchg2")   # a slower community run
 post(m, "fast", 2000, 0, rec(m, "fast", 2000, "rfast", 0))
 post(m, "fast", 2500, P, rec(m, "fast", 2500, "rfast2", P, prof="changed"), runid="rfast2")
 post(m, "acc", 3000, P, rec(m, "acc", 3000, "racc", P, prof="m_accel"))
 post(m, "rej", 3100, P, rec(m, "rej", 3100, "rrej", P, prof="changed"))
 post(m, "tas", 3200, m.TF_TAS, rec(m, "tas", 3200, "rtas", m.TF_TAS))
+post(m, "slo", 3250, m.TF_SLOWCLOCK, rec(m, "slo", 3250, "rslo", m.TF_SLOWCLOCK))
+post(m, "hld", 3260, P, rec(m, "hld", 3260, "rhld", P, prof="changed"))
+# a stage row parked behind a reject on another recording of the run (surfd's `community@<runid>`)
+db = sqlite3.connect(m.DB_PATH)
+db.execute("UPDATE runs SET tier = 'community@rchg' WHERE player='chg' AND leg=2")
+db.execute("INSERT INTO verdicts (replay_id, verdict, reason, ticks, engine, progs, at) VALUES (?, 'HOLD', 'r', -1,"
+           " 'e', 'p', ?)", (rid_of(m, "hld", 32600), 2000000000))
+db.commit()
+db.close()
 check("fixture: the TF_NOPROFILE runs with no posted reason are on community",
-      q(m, "SELECT player, leg, marks FROM runs WHERE tier='community' AND style='clean' ORDER BY player, leg"),
-      [("acc", 0, "in:m_accel"), ("chg", 0, "in:changed"), ("chg", 2, "in:?"), ("fast", 0, "in:changed"),
-       ("rej", 0, "in:changed")])
+      q(m, "SELECT player, tier, leg, marks FROM runs WHERE tier LIKE 'community%' AND style='clean' AND player='chg'"
+           " ORDER BY leg"),
+      [("chg", "community", 0, "in:changed"), ("chg", "community@rchg", 2, "in:changed"),
+       ("chg", "community", 3, "nocounts in:changed"), ("chg", "community", 4, "in:m_accel")])
 
-check("rank moves chg and its stage row", rank(m, rid_of(m, "chg", 33540)), "ranked, board row moved, 1 stage row moved")
-rows = {(p, t, leg): mk for p, t, leg, mk in q(m, "SELECT player, tier, leg, marks FROM runs")}
-check("...ranked, marked with its reason and the admin's", rows.get(("chg", "ranked", 0)), "in:changed admin:ranked")
-check("...its stage row too", rows.get(("chg", "ranked", 2)), "in:changed admin:ranked")
-check("...and neither stays on community", (("chg", "community", 0) in rows, ("chg", "community", 2) in rows),
-      (False, False))
+check("rank moves chg and its parked stage row, keeps the two with reasons of their own",
+      rank(m, rid_of(m, "chg", 33540)), "ranked, board row moved, 1 stage row moved, 2 kept for their own reasons")
+rows = {(t, leg): (ms, mk) for t, leg, ms, mk in q(m, "SELECT tier, leg, millis, marks FROM runs WHERE player='chg'")}
+check("...ranked, marked with its reason and the admin's", rows.get(("ranked", 0)), (33540, "in:changed admin:ranked"))
+check("...the parked stage row is parked on ranked, with its own marks", rows.get(("ranked@rchg", 2)),
+      (9000, "in:changed admin:ranked"))
+check("...the stage rows with their own reasons stay, unchanged",
+      (rows.get(("community", 3)), rows.get(("community", 4))),
+      ((8000, "nocounts in:changed"), (7000, "in:m_accel")))
+check("...and its slower community run now stands there", rows.get(("community", 0)), (40000, "in:changed"))
 check("a slower run: the faster ranked time stands", rank(m, rid_of(m, "fast", 25000)),
       "ranked, board row kept, 0 stage rows moved")
 check("...and its community row is gone", q(m, "SELECT tier, millis FROM runs WHERE player='fast' ORDER BY tier"),
@@ -126,10 +143,20 @@ db.commit()
 db.close()
 check("a rejected run is refused", rank(m, rid_of(m, "rej", 31000)), "refused: rejected: clear the reject first")
 check("a TAS run is refused", rank(m, rid_of(m, "tas", 32000)), "refused: only a community run moves (this one is community tas)")
+check("slow motion is refused", rank(m, rid_of(m, "slo", 32500)),
+      "refused: slow motion, cursor input, TAS or an inherited effect never ranks")
+check("a held replay is refused until approved", rank(m, rid_of(m, "hld", 32600)),
+      "refused: the replay check holds it: watch it and Approve first")
+db = sqlite3.connect(m.DB_PATH)
+db.execute("INSERT INTO reviews (replay_id, decision, note, at) VALUES (?, 'approve', '', ?)",
+           (rid_of(m, "hld", 32600), 2000000000))
+db.commit()
+db.close()
+check("...and ranks once approved", rank(m, rid_of(m, "hld", 32600)), "ranked, board row moved, 0 stage rows moved")
 post(m, "guid", 3300, P, rec(m, "guid", 3300, "rguid", P, prof="changed"))
 m.RANKED_LINKED = True
-check("ranked means linked: an install's run is refused", rank(m, rid_of(m, "guid", 33000)),
-      "refused: ranked rows are accounts': this run is an unlinked install's")
+check("ranked means linked: a run that is no account's is refused", rank(m, rid_of(m, "guid", 33000)),
+      "refused: ranked rows are accounts': this run is not an account's")
 m.RANKED_LINKED = False
 
 # The admin route: login, csrf, the action, its reply.

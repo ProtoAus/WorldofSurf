@@ -2739,20 +2739,20 @@ def style_of(flags):
     return STYLE_CLEAN
 
 
-def certifiable(flags, inwhy=(), inlapse=None):
+def certifiable(flags):
     """May this run stand on the RANKED board?
 
     P2177 (Lex, 6 Dec 2026: "remove the community board"; checking gaps rank, marked): the essay below is
-    the pre-P2177 rule, kept for its reasons.  Now a hole in the CERTIFICATION ranks with its reason in
-    runs.marks (run_marks): no journal, no ruleset, other map, old clock, and TF_NOPROFILE when every input
-    reason the lobby posted (`inwhy`, P2175) is in IN_GAP_WORDS.  `changed` ranks only with P2175's lapse
-    kinds (`inlapse`) showing no script press (P1646: one button per key, no waits) and no mid-run edge into
-    a setting the player chooses (CHANGED_BANNED_BITS); guard lapses and raw-mouse/key-guard taint edges,
-    which an honest alt-tab or a mouse reconnect makes, rank marked.  Still off it: TAS and inherited cheats
-    (their own boards), cursor-mode counts, slow motion, and TF_NOPROFILE with a banned setting, `silent`
-    (cl_nocsqc 1: no report at all, build 78), `keyguard` (it can be forced, and it hides the click,
-    touchpad and setting tests), `prefix`, an unknown word or none.  The community tier stays as their store;
-    no board lists it, and admin's Rank (rank_run) moves one by hand.
+    the pre-P2177 rule, kept for its reasons.  Now a hole the PLAYER cannot open ranks with its reason in
+    runs.marks (run_marks): other map copy (an out-of-date file; the lobby owns collision), no ruleset and old
+    clock (both the server's).  TF_NOJOURNAL does not: `rec_hid 0` is one console line that drops the aim
+    evidence (Lex's 20 Nov tournament note: "not on the board"), and TF_NOPROFILE does not either: review
+    rounds 1-2 showed every input reason that could rank (`changed`'s guard lapses, its raw-mouse and key-guard
+    edges, `silent`, `keyguard`) is also a way to inject input, which the engine's counters cannot tell from an
+    honest alt-tab, and `platform`/`scriptguard`/`padcount` fire only where the lobby's own sv_rank_* says not
+    to rank.  Its reasons and lapse kinds (P2175's `inwhy`/`inlapse`) are in its marks, and admin's Rank
+    (rank_run) moves one by hand.  Also off: TAS and inherited cheats (their own boards), cursor-mode counts,
+    slow motion.  The community tier stays as their store; no board lists it.
 
     THIS IS THE FIRST CONSUMER OF TF_NOJOURNAL AND TF_NORULESET, which have
     been recorded, archived and reported since QC builds 58 and 62 with
@@ -2818,26 +2818,15 @@ def certifiable(flags, inwhy=(), inlapse=None):
     than the lobby's clock saw pass, i.e. the run was played in slow motion.
     The time itself is honest game time, which is why nothing else caught it.
     """
-    if flags & (TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS | TF_BANKTAINT):
-        return False
-    if flags & TF_NOPROFILE:
-        if not inwhy or any(w not in IN_GAP_WORDS for w in inwhy):
-            return False
-        if "changed" in inwhy:
-            return inlapse is not None and inlapse[2] == 0 and not (inlapse[3] & CHANGED_BANNED_BITS)
-    return True
+    return not (flags & (TF_NOJOURNAL | TF_NOPROFILE | TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS | TF_BANKTAINT))
 
 
 # P2177: the certification holes certifiable() ranks (a mark) or keeps off (still marked, for the admin).
 CERT_FLAG_WORDS = ((TF_NOJOURNAL, "nojournal"), (TF_NORULESET, "noruleset"), (TF_NOMAP, "nomap"),
                    (TF_NOCLOCK, "noclock"), (TF_NOCOUNTS, "nocounts"), (TF_SLOWCLOCK, "slowclock"))
 # P2175's `inwhy` words (sh_defs.qc FS_ProfileWord, plus FS_PWMaskWords' "prefix"); anything else is "unknown".
-IN_GAP_WORDS = frozenset(("changed", "platform", "scriptguard", "padcount"))
-# sh_defs.qc FS_PWBit of the PW_* whose mid-run edge keeps `changed` off: in_rawinput, m_filter, m_accel,
-# in_rawinput_nolegacy, in_rawinput_touchpad, and the key guard stopping (8 injected keys suspend it).
-CHANGED_BANNED_BITS = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 9) | (1 << 10) | (1 << 12)
-IN_WORDS = IN_GAP_WORDS | frozenset(("rawinput", "m_filter", "m_accel", "rawmice", "move", "clicks",
-                                     "touchpad", "keys", "silent", "keyguard", "prefix"))
+IN_WORDS = frozenset(("changed", "platform", "scriptguard", "padcount", "rawinput", "m_filter", "m_accel",
+                      "rawmice", "move", "clicks", "touchpad", "keys", "silent", "keyguard", "prefix"))
 INLAPSE_MAX = 1 << 24       # QC floats stay exact below this
 
 
@@ -4354,25 +4343,40 @@ def restage(db, rid, park_only=False):
     return parked, restored
 
 
-def rank_run(db, rid):
-    """P2177: admin's Rank -- move community replay `rid` (an account's, not rejected, not TAS) and its run's
-    plain community stage rows to the ranked board, marked `admin:ranked` beside its holes (from its file when
-    it was filed before marks).  Inside the caller's transaction, through restand/_stage_move, which keep the
-    faster time on each board.  -> a summary for the admin's reply; raises ValueError when it may not move."""
+def rank_run(db, rid, note=""):
+    """P2177: admin's Rank -- move community replay `rid` (an account's, not rejected, not TAS, not slow motion or
+    cursor input, not held by the sweep) and its run's community stage rows whose own reasons are the run's to the
+    ranked board, each keeping its marks plus `admin:ranked` (from its file when it was filed before marks).
+    Inside the caller's transaction, through restand/_stage_move, which keep the faster time on each board.
+    -> a summary for the admin's reply; raises ValueError when it may not move."""
     rep = db.execute("SELECT * FROM replays WHERE id = ?", (rid,)).fetchone()
     if rep is None or rep["kind"] != "run":
         raise ValueError("not a run's replay")
     if rep["tier"] != TIER_COMMUNITY or rep["style"] == STYLE_TAS:
         raise ValueError("only a community run moves (this one is %s %s)" % (rep["tier"], rep["style"]))
-    if RANKED_LINKED and not accounts.steam.is_steamid64(rep["player"]):
-        raise ValueError("ranked rows are accounts': this run is an unlinked install's")
+    if rep["flags"] & (TF_SLOWCLOCK | TF_NOCOUNTS | TF_TAS | TF_BANKTAINT):
+        raise ValueError("slow motion, cursor input, TAS or an inherited effect never ranks")
+    if RANKED_LINKED and db.execute("SELECT 1 FROM replays WHERE id = ? AND " + accounts.SQL_NOT_ACCOUNT,
+                                    (rid,)).fetchone():
+        raise ValueError("ranked rows are accounts': this run is not an account's")
     if db.execute("SELECT 1 FROM replays p WHERE p.id = ? AND " + _REJECTED_SQL, (rid,)).fetchone():
         raise ValueError("rejected: clear the reject first")
-    marks = rep["marks"]
-    if not marks:
-        path, _why = replay_file(rep)
-        marks = run_marks(rep["flags"], _rec_prof_words(path) if path is not None else ())
-    marks = (marks + " admin:ranked").strip()
+    v = db.execute("SELECT verdict FROM verdicts WHERE replay_id = ? AND at >= ? AND verdict <> 'ERROR'"
+                   " ORDER BY id DESC LIMIT 1", (rid, rep["submitted"])).fetchone()
+    ok = db.execute("SELECT 1 FROM reviews WHERE replay_id = ? AND decision = 'approve' AND at >= ?",
+                    (rid, rep["submitted"])).fetchone()
+    if v is not None and v[0] == "HOLD" and ok is None:
+        raise ValueError("the replay check holds it: watch it and Approve first")
+
+    def marked(row):
+        m = row["marks"]
+        if not m and "leaf" in row.keys():
+            path, _why = replay_file(row)
+            m = run_marks(row["flags"], _rec_prof_words(path) if path is not None else ())
+        return (m + " admin:ranked").strip()
+
+    marks = marked(rep)
+    words = set(t for t in marks.split() if t.startswith("in:"))
     key = (rep["map"], rep["track"], rep["leg"], TIER_COMMUNITY, rep["style"], rep["player"])
     where = " WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player=?"
     db.execute("UPDATE replays SET tier = ?, marks = ? WHERE id = ? AND tier = ?",
@@ -4386,21 +4390,28 @@ def rank_run(db, rid):
         if nxt is not None:
             restand(db, nxt["id"])          # the player's next best stays on the community board
     board = restand(db, rid)
-    moved = 0
-    hole = rep["flags"] & (TF_NOJOURNAL | TF_NORULESET | TF_NOPROFILE | TF_NOMAP | TF_NOCLOCK)
+    moved, kept, log_rows = 0, 0, []
+    hole = rep["flags"] & TF_UNCERT_ALL
     if rep["runid"] not in ("", "-"):
+        # its stage rows: on the board, or parked behind a reject on another recording of the run (@runid)
         for st in db.execute("SELECT * FROM runs WHERE map=? AND track=? AND player=? AND runid=? AND leg > 0"
-                             " AND tier = ?", (rep["map"], rep["track"], rep["player"], rep["runid"],
-                                               TIER_COMMUNITY)).fetchall():
-            # a stage row whose own holes are the run's (nothing banned of its own) moves with it
-            if (st["flags"] & ~hole) & (TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS | TF_BANKTAINT | TF_UNCERT_ALL):
+                             " AND tier IN (?, ?)", (rep["map"], rep["track"], rep["player"], rep["runid"],
+                                                     TIER_COMMUNITY, TIER_COMMUNITY + "@" + rep["runid"])).fetchall():
+            own = set(t for t in (st["marks"] or "").split() if t.startswith("in:"))
+            if (st["flags"] & (TF_UNCERT_ALL | TF_TAS | TF_BANKTAINT)) & ~hole or not own <= words:
+                kept += 1                   # a hole or an input reason of its own: the admin ranks it apart
                 continue
-            if _stage_move(db, st, TIER_RANKED):
+            dest = TIER_RANKED + st["tier"][len(TIER_COMMUNITY):]
+            if _stage_move(db, st, dest):
                 db.execute("UPDATE runs SET marks = ? WHERE map=? AND track=? AND leg=? AND tier=? AND style=?"
-                           " AND player=? AND runid=?", (marks, st["map"], st["track"], st["leg"], TIER_RANKED,
-                                                         st["style"], st["player"], st["runid"]))
+                           " AND player=? AND runid=?", (marked(st), st["map"], st["track"], st["leg"],
+                                                         dest, st["style"], st["player"], st["runid"]))
                 moved += 1
-    return "ranked, board row %s, %d stage row%s moved" % (board, moved, "" if moved == 1 else "s")
+                log_rows.append("leg %d %s %d ms" % (st["leg"], dest, st["millis"]))
+    log.info("admin rank: replay %d %s leg %d %d ms (%s) board row %s; stage rows: %s; note %r", rid, rep["map"],
+             rep["leg"], rep["millis"], marks, board, ", ".join(log_rows) or "none", (note or "")[:200])
+    return "ranked, board row %s, %d stage row%s moved%s" % (
+        board, moved, "" if moved == 1 else "s", ", %d kept for their own reasons" % kept if kept else "")
 
 
 TF_UNCERT_ALL = TF_NOJOURNAL | TF_NORULESET | TF_NOPROFILE | TF_NOMAP | TF_NOCLOCK | TF_NOCOUNTS | TF_SLOWCLOCK
@@ -4580,7 +4591,7 @@ def submit_run():
     # server running a casual session), and may never ask for a higher one:
     # holding the key is the entitlement, and an uncertifiable run is demoted
     # whatever it asked for.  See certifiable().
-    if tier == TIER_RANKED and not certifiable(flags, inwhy, inlapse):
+    if tier == TIER_RANKED and not certifiable(flags):
         tier = TIER_COMMUNITY
     marks = run_marks(flags, inwhy, inlapse)
 

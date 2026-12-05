@@ -2688,6 +2688,7 @@ string(string marks) Scores_MarksWhy =
 	s = Scores_MarkWord(s, marks, "in:keyguard", "input from other programs could not be blocked on that machine");
 	s = Scores_MarkWord(s, marks, "in:scriptguard", "its game was too old to count scripts");
 	s = Scores_MarkWord(s, marks, "in:padcount", "its game was too old to report controllers");
+	s = Scores_MarkWord(s, marks, "admin:ranked", "an admin reviewed it and ranked it");
 	return strcmp(s, "") ? s : "part of this run could not be verified";
 };
 
