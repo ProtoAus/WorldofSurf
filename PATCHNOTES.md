@@ -37,6 +37,10 @@
 ### P2185 NaissanceE: the new lighting without the frame drop
 - The bhop_naissancee_act1ab lighting from P2171 no longer costs frame rate in its deepest shaft, which now runs slightly faster than in 0.1.84. Maps with many props also sort their draws faster.
 
+### P2183 Try temporal anti-aliasing: r_taa
+- New optional smoothing for OpenGL: type r_taa 1 in the console. Edges, thin lines and shimmering textures smooth out over a few frames, on top of your multisampling (like NVIDIA's TXAA). It costs a few percent of frame rate.
+- It steps back while the view moves fast, so surfing stays sharp. Tuning: r_taa_blend, r_taa_sharpen, r_taa_motion. r_taa 0 turns it off.
+
 ### P2177 Leaderboard: unchecked runs stay up, and admins can rank a held-back run
 - A run that one of the checks could not fully confirm for a reason outside your control now stays on the ranked board with an "unchecked" tag instead of dropping off every board.
 - Admins can now review a run that was kept off the ranked board and move it onto it, marked.
