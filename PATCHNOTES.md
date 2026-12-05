@@ -21,6 +21,10 @@
 
 ## next
 
+### P2169 Vulkan preview: HDR maps and water look like OpenGL
+- On Vulkan, maps with HDR lighting are no longer darker than on OpenGL: the camera adjusts its exposure to the scene the same way.
+- Under water on Source maps, Vulkan now shows the water's fog and its underwater warp, as OpenGL does, instead of clear water.
+
 ### P2168 Newer Strata maps: props lit by the map's lights and sun
 - On about 110 newer Strata maps, props are now lit by the map's own lights and sun instead of bounced light alone, as on older Strata maps.
 
