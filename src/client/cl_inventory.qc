@@ -273,7 +273,17 @@ void(string k) Inv_GlowMats =
 	bit = (k == "g") ? 1 : 2;
 	if (inv_glowmat & bit) return;
 	inv_glowmat = inv_glowmat | bit;
-	if (bit == 1)
+	// Off OpenGL (Vulkan, FTESURF_RENDERTARGETS_3D) inline glslprogram blocks are refused: the engine embeds
+	// ftesurf_aura_mask / ftesurf_aura_comp, the same code as the GL text below.
+	if (!Milk_Supported())
+	{
+		if (bit == 1)
+			inv_maskd = shaderforname(Inv_N("ftesurf/aura_maskd"),
+				"{\n program ftesurf_aura_mask#DEPTH\n {\n map $rt:rt/$lastgameviewdepth\n }\n}\n");
+		else
+			inv_mask = shaderforname(Inv_N("ftesurf/aura_mask"), "{\n program ftesurf_aura_mask\n {\n map $whiteimage\n }\n}\n");
+	}
+	else if (bit == 1)
 		inv_maskd = shaderforname(Inv_N("ftesurf/aura_maskd"), strcat("{\n glslprogram\n{\n",
 			Inv_MaskCode("!!samps depth=0\n#define DEPTH\n"),
 			"}\n {\n map $rt:rt/$lastgameviewdepth\n }\n}\n"));
@@ -285,6 +295,11 @@ void(string k) Inv_GlowMats =
 	shaderforname(Inv_N(strcat("ftesurf/aura_blurh_", k)), sprintf("{\n{\nprogram milk_blur#H\nmap $rt:%s\n}\n}\n", Inv_RT(k, "mask")));
 	shaderforname(Inv_N(strcat("ftesurf/aura_blurv_", k)), sprintf("{\n{\nprogram milk_blur#V\nmap $rt:%s\n}\n}\n", Inv_RT(k, "b1")));
 	// A target drawn by a 3D view reads the same way up as one drawn in 2D (GL_Set2D flips 2D into targets).
+	if (!Milk_Supported())
+		shaderforname(Inv_N(strcat("ftesurf/aura_comp_", k)), strcat("{\n program ftesurf_aura_comp\n",
+			sprintf(" {\n map $rt:%s\n blendfunc gl_one gl_one\n rgbgen vertex\n alphagen vertex\n }\n {\n map $rt:%s\n }\n}\n",
+			        Inv_RT(k, "b2"), Inv_RT(k, "mask"))));
+	else
 	shaderforname(Inv_N(strcat("ftesurf/aura_comp_", k)), strcat("{\n glslprogram\n{\n"
 		"!!ver 110\n!!samps glow=0 mask=1\n#include \"sys/defs.h\"\nvarying vec2 tc;\nvarying vec4 vc;\n"
 		"#ifdef VERTEX_SHADER\nvoid main() { tc = v_texcoord; vc = v_colour; gl_Position = ftetransform(); }\n#endif\n"
@@ -307,7 +322,7 @@ float() Inv_GlowCan =
 		return FALSE;
 	if (!(cvar_type("r_scenedepth_drawn") & 8))     // an engine with the first but not the second (review 2)
 		return FALSE;
-	return Milk_Supported();
+	return (Milk_Supported() || checkextension("FTESURF_RENDERTARGETS_3D"));	// 3D views into targets; Vulkan without MSAA
 };
 
 // Just before the main renderscene: this frame's pass needs the scene's depth kept as a texture.

@@ -21,6 +21,21 @@
 
 ## next
 
+### P2161 Vulkan preview: props lit like OpenGL
+- On Vulkan, props with baked lighting no longer draw flat and bright; they take the map's light, ambient colour and exposure as on OpenGL.
+
+### P2160 Vulkan preview: realtime lights match OpenGL
+- With realtime lighting on, Vulkan now lights and shadows surfaces as OpenGL does, including with anti-aliasing on.
+
+### P2156 Vulkan preview: knife finishes and sun rays
+- On Vulkan, knife and weapon finishes now draw and follow their sliders live, and sun rays draw when a map or setting turns them on.
+
+### P2155 Vulkan preview: inventory glow and portal doors
+- On Vulkan without anti-aliasing, the inventory and player-editor glow now draws. Linked portal doors render their view the way OpenGL does.
+
+### P2154 Vulkan preview: GoldSrc and Quake maps, skies and wireframe
+- On Vulkan, GoldSrc and Quake maps' masked textures, flowing water, sprites, skies and water styles now look as they do on OpenGL, and surf_666's wireframe grid no longer covers the sky in grey.
+
 ### P2166 NaissanceE: lamps drawn with the props, much faster
 - bhop_naissancee_act1ab's 722 small lamps now light each prop in the same draw instead of one extra draw per lamp, with the same look.
 - The slowest view (the long shaft) goes from about 30 to 17 ms a frame, and the start area is about a quarter faster.
