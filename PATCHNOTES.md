@@ -21,6 +21,10 @@
 
 ## next
 
+### P2150 No more falling through scaled floors
+- Props that a map stretches or shrinks now block you at the size you see. Before, they collided at their original size, so on bhop_naissancee_act1ab you could fall straight through floors and walls, and bhop_factory, surf_moonkingdom, bhop_pandora and about 45 other maps had props that were bigger or smaller than they looked.
+- Old runs replay exactly as they were recorded. Maps without scaled props are unchanged.
+
 ### P2149 Vulkan preview: title-menu visualizer and HUD cache
 - On Vulkan, the animated title-menu background, the cached HUD and the line graph's cache now work as they do on OpenGL.
 
