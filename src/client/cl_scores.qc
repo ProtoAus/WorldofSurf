@@ -3593,7 +3593,7 @@ void(vector p, vector sz, float pad, vector scr, float pick) Scores_Finish =
 	cmppick = rec_sb_cmppick;
 	rec_sb_cmppick = 0;
 
-	// Players is a full-width tab now; no sidebar can steal table hit targets.
+	// The search drop-down has priority over the board's other hit targets.
 	Scores_SearchDrop();
 
 	sui_end();
@@ -3941,10 +3941,10 @@ float(float tsz) Scores_RoomW =
 
 void(float x, float y, float w, float maxh, float tsz) Scores_RoomFloat =
 {
-	local float i, k, n, t, rowh, tw, sw;
+	local float i, k, n, t, rowh, tw, sw, me, hot, e, canspec;
 	local float slot[PL_MAXSLOT], best[PL_MAXSLOT];
-	local vector c;
-	local string s;
+	local vector c, p, size;
+	local string s, id;
 
 	Players_Need();
 	n = 0;
@@ -3972,9 +3972,18 @@ void(float x, float y, float w, float maxh, float tsz) Scores_RoomFloat =
 		slot[k + 1] = tw;
 	}
 	Font_Set(ui_font_ui);
-	rowh = ceil(tsz * 1.75);
+	rowh = Players_PlateStep(tsz);
+	size = [w, rowh - 3];
 	Scores_Text([x + tsz * 0.6, y + 2], rec_sb_szhead, sprintf("IN THIS SERVER  %g", n), SUI_THEME_MUTED, 1);
 	y = y + ceil(rec_sb_szhead * 1.8);
+	canspec = serverkeyfloat("fs_spec") == 1;
+	if (canspec && n > 1)
+	{
+		s = rec_sb_open ? "Click to spectate" : "Right-click to pin";
+		Scores_Text([x + tsz * 0.6, y], tsz, Chat_Fit(s, w - tsz, Font_Px(tsz)), SUI_THEME_DIM, 1);
+		y += rowh;
+		maxh -= rowh;
+	}
 	tw = stringwidth("88:88.888", TRUE, [Font_Px(tsz), Font_Px(tsz)]);
 	sw = Scores_RoomStageW(tsz);
 	if (w + 1 < Scores_RoomW(tsz))              // squeezed beside the board: names first
@@ -3984,11 +3993,24 @@ void(float x, float y, float w, float maxh, float tsz) Scores_RoomFloat =
 	{
 		if ((i + 2) * rowh > maxh)
 			break;
-		c = Players_RGB(slot[i]);
-		sui_roundbox([x, y], [w, rowh - 3], (rowh - 3) * 0.5, '0 0 0', 0.6);
+		e = slot[i];
+		p = [x, y];
+		me = e == player_localnum;
+		hot = FALSE;
+		if (rec_sb_open && !me && canspec && getplayerkeyvalue(e, "*spectator") != "1")
+		{
+			// A reused slot must not inherit the departing player's mouse press.
+			id = sprintf("sb_room%g_%s", e, getplayerkeyvalue(e, "userid"));
+			sui_action_element(p, size, id, sui_noop);
+			hot = sui_is_hovered(id);
+			sui_tooltip_for(id, "Click to spectate", ui_cv_scale);
+			if (sui_is_clicked(id)) pl_specpick = e + 1;
+		}
+		Players_Plate(p, size, me, hot);
+		c = Players_RGB(e);
 		Scores_Text([x + tsz * 0.6, y + (rowh - 3 - Font_Px(tsz)) * 0.5], tsz,
-		            Chat_Fit(strdecolorize(getplayerkeyvalue(slot[i], "name")), w - tw - sw - tsz * 2, Font_Px(tsz)), c, 1);
-		Players_Run(slot[i]);
+		            Chat_Fit(strdecolorize(getplayerkeyvalue(e, "name")), w - tw - sw - tsz * 2, Font_Px(tsz)), c, 1);
+		Players_Run(e);
 		s = Players_StageText();
 		if (s != "" && sw > 0)
 			Scores_Text([x + w - tsz * 0.1 - tw - sw, y + (rowh - 3 - Font_Px(tsz)) * 0.5], tsz,
@@ -4451,9 +4473,10 @@ void(vector scr) Scores_Draw =
 	sui_fill([x0 + pad, ylist + listh + floor(pad * 0.3)], [w - pad * 2, 1], SUI_THEME_EDGE, 1, 0);
 	Font_Set(ui_font_ui);
 	x = Scores_Hint(x0 + w - pad, yfoot, "esc", "close");
+	if (!rec_sb_open)
+		x = Scores_Hint(x, yfoot, "rmb", "cursor");
 	if (online)
 	{
-		x = Scores_Hint(x, yfoot, "rmb", "cursor");
 		x = Scores_Hint(x, yfoot, "up down", "leg");
 		x = Scores_Hint(x, yfoot, "left right", "source");
 	}
@@ -4508,6 +4531,7 @@ void() Scores_Close =
 	rec_sb_momwant = FALSE;
 	rec_sb_wantleg = 0;
 	rec_sb_olpick  = 0;
+	pl_specpick = 0;
 	sc_held = FALSE;          // PATCH 341: esc closes even mid-hold
 	Profile_Reset();          // Patch 663: the search field goes with the board
 	Profile_OnClear();        // ...and Patch 666's view of who it found

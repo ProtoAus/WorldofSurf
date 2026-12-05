@@ -998,7 +998,8 @@ commit   9a6f53ec5741f15d7ac233e1ca72bfefd9bc6805
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2184
-patch    2187
+patch    2188
+# P2188: scoreboard player clicks and shared tournament/lobby HUD nameplates (CSQC); lobby HUD waits for per-map signon (client and server QC; no engine or qcbuild change).
 # P2184: Vulkan lights Strata specular-only light_rt per pixel with P2171's term and OpenGL's Source light basis (vk_source_rt_basis 1); r_strata_inpass/r_source_specularonly shared, so the plugin no longer bakes them on Vulkan (client engine only; no protocol or qcbuild change).
 # P2187: movement sounds default on and migrate old zeros once (menu + client QC only; no engine pin, protocol or qcbuild change).
 # P2186: adjust movement sounds in Audio settings (menu QC only; no engine pin, protocol or qcbuild change).

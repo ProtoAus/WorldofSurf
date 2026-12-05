@@ -21,6 +21,10 @@
 
 ## next
 
+### P2188 Player nameplates and click-to-spectate
+- Hold Tab and right-click to pin the scoreboard, then click a player on the right to spectate them.
+- The lobby HUD and tournament standings use the scoreboard's nameplates, with your own row highlighted. The lobby HUD waits until each player has loaded in.
+
 ### P2184 Vulkan preview: NaissanceE lit like OpenGL
 - On Vulkan, bhop_naissancee_act1ab now takes its lights the way OpenGL does (floors brighten toward the lights, walls shaded by direction) instead of a flat pink-grey fill, and other maps' realtime lights use OpenGL's lighting basis.
 

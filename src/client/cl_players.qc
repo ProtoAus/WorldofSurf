@@ -358,26 +358,52 @@ void(vector p, vector sz, float tsz) Players_Draw =
 };
 
 /*
-  P1821 (Lex, 25 Nov): the server's players on the HUD -- plain name, stage, live run time --
+  P1821: the server's players on the HUD -- nameplate, stage, live run time --
   hud_edit's "Players". Right-anchored (HEA_RT) under the map info; you first, then slot order,
   so rows do not jump. Only with someone else here, unless hud_players_solo or the editor is up.
 */
+float(float px) Players_PlateStep = { return ceil(px * 1.75); };
+
+// Screen-space paint only: the HUD must not register hits or open a SUI bracket.
+void(vector p, vector size, float mine, float hot = FALSE) Players_Plate =
+{
+	local float r;
+	r = size_y * 0.5;
+	if (mine || hot)
+	{
+		_sui_round_draw(p, size, r, SUI_THEME_ACCENT, hot ? 1 : 0.8);
+		_sui_round_draw(p + '1 1 0', size - '2 2 0', r - 1, mine ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
+	}
+	else
+		_sui_round_draw(p, size, r, SUI_THEME_WELL, 0.85);
+};
+
+float(float slot, string epoch) Players_Ready =
+{
+	local string ready;
+	if (epoch == "") return FALSE;
+	ready = getplayerkeyvalue(slot, "*fsready");
+	if (ready == "") return FALSE;
+	return !strcmp(ready, strcat(epoch, "-", getplayerkeyvalue(slot, "userid")));
+};
+
 void(vector scr) Players_DrawHud =
 {
-	local float i, k, n, cap, sz, lh, pad, nw, sw, tw, bw, x, y, showst, showt;
+	local float i, k, n, cap, sz, lh, pad, nw, sw, tw, bw, x, y, ty, showst, showt;
 	local float slots[PL_MAXSLOT];
-	local string nm, s;
+	local string nm, s, epoch;
 	local vector p, c;
 
 	if (!cvar("hud_players") || rec_wt_on)
 		return;
-	n = 1;
-	slots[0] = player_localnum;
+	epoch = serverkey("fs_historyepoch");
+	n = 0;
+	if (Players_Ready(player_localnum, epoch))
+		{ slots[n] = player_localnum; n = n + 1; }
 	for (i = 0; i < PL_MAXSLOT; i = i + 1)
-		if (i != player_localnum)
-		if (getplayerkeyvalue(i, "name") != "")
+		if (i != player_localnum && Players_Ready(i, epoch))
 			{ slots[n] = i; n = n + 1; }
-	if (n < 2 && !ui_he_open && !cvar("hud_players_solo"))
+	if (!ui_he_open && (!n || (n < 2 && !cvar("hud_players_solo"))))
 		return;
 	cap = bound(2, cvar("hud_players_rows"), 32);
 	showst = cvar("hud_players_stage");
@@ -385,10 +411,10 @@ void(vector scr) Players_DrawHud =
 
 	Font_Set(ui_font_ui);
 	sz = Font_Px(HUD_Size("hud_players_size", 8 * ui_cv_scale));
-	lh = ceil(sz * 1.35);
-	pad = ceil(sz * 0.5);
-	// Measure, then draw: the box goes under the text. Time and stage keep a fixed lane.
-	nw = stringwidth("Players", TRUE, [sz, sz]);
+	lh = Players_PlateStep(sz);
+	pad = ceil(sz * 0.6);
+	// Measure first: time and stage keep a fixed lane.
+	nw = stringwidth(sprintf("Players %g", n), TRUE, [sz, sz]);
 	sw = showst ? stringwidth("stage 88/88", TRUE, [sz, sz]) : 0;
 	tw = showt ? stringwidth("88:88.888", TRUE, [sz, sz]) : 0;
 	for (k = 0; k < min(n, cap); k = k + 1)
@@ -402,27 +428,28 @@ void(vector scr) Players_DrawHud =
 	bw = pad * 2 + nw + (showst ? sz + sw : 0) + (showt ? sz + tw : 0);
 	k = min(n, cap);
 	p = [scr_x * cvar("hud_players_x"), scr_y * cvar("hud_players_y"), 0];
-	drawfill([p_x - bw, p_y, 0], [bw, lh * (k + 1) + pad, 0], '0 0 0', 0.45, 0);
 	x = p_x - bw + pad;
-	y = p_y + pad * 0.5;
-	HUD_Text([x, y, 0], sprintf("Players %g", n), sz, '0.55 0.60 0.68', 0.95);
+	y = p_y;
+	ty = floor((lh - 3 - sz) * 0.5);
+	HUD_Text([x, y + ty, 0], sprintf("Players %g", n), sz, SUI_THEME_DIM, 1);
 	for (i = 0; i < k; i = i + 1)
 	{
 		y = y + lh;
 		if ((i == cap - 1) && (n > cap))
 		{
-			HUD_Text([x, y, 0], sprintf("+%g more", n - cap + 1), sz, '0.55 0.60 0.68', 0.95);
+			HUD_Text([x, y + ty, 0], sprintf("+%g more", n - cap + 1), sz, SUI_THEME_DIM, 1);
 			break;
 		}
 		nm = Chat_Fit(strdecolorize(getplayerkeyvalue(slots[i], "name")), nw, sz);
 		c = Players_RGB(slots[i]);
-		HUD_Text([x, y, 0], nm, sz, c, 0.95);
+		Players_Plate([p_x - bw, y], [bw, lh - 3], slots[i] == player_localnum);
+		HUD_Text([x, y + ty, 0], nm, sz, c, 1);
 		Players_Run(slots[i]);
 		if (showst)
 		{
 			s = Players_StageText();
 			if (s != "")
-				HUD_Text([x + nw + sz, y, 0], s, sz, '0.70 0.75 0.84', 0.95);
+				HUD_Text([x + nw + sz, y + ty, 0], s, sz, SUI_THEME_DIM, 1);
 		}
 		if (showt)
 		{
@@ -431,25 +458,28 @@ void(vector scr) Players_DrawHud =
 			if (pl_rstate == TS_FINISHED) c = '0.45 1.00 0.45';
 			else if (pl_rflags & PLR_STOP) c = '0.55 0.58 0.62';
 			if (s != "")
-				HUD_TextR([p_x - pad, y, 0], s, sz, c, 0.95);
+				HUD_TextR([p_x - pad, y + ty, 0], s, sz, c, 1);
 		}
 	}
 	Font_Reset();
-	HUD_Rect("players", [p_x - bw, p_y, 0], [bw, lh * (k + 1) + pad, 0], p);
+	HUD_Rect("players", [p_x - bw, p_y, 0], [bw, lh * (k + 1), 0], p);
 };
 
 // `players_status`: each slot's *run key and what the lists draw from it (P1821).
 void() Players_Status =
 {
 	local float i;
+	local string epoch;
 
+	epoch = serverkey("fs_historyepoch");
 	for (i = 0; i < PL_MAXSLOT; i = i + 1)
 	if (getplayerkeyvalue(i, "name") != "")
 	{
 		Players_Run(i);
-		print(sprintf("players: %g%s \"%s\" run \"%s\" ok %g stage \"%s\" time \"%s\"\n", i,
+		print(sprintf("players: %g%s \"%s\" run \"%s\" ok %g stage \"%s\" time \"%s\"", i,
 		              (i == player_localnum) ? " (you)" : "", strdecolorize(getplayerkeyvalue(i, "name")),
-		              getplayerkeyvalue(i, "*run"), pl_rok, Players_StageText(), Players_TimeText()));
+		              getplayerkeyvalue(i, "*run"), pl_rok, Players_StageText(), Players_TimeText()),
+		      sprintf(" ready %g\n", Players_Ready(i, epoch)));
 	}
 };
 

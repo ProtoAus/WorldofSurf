@@ -989,8 +989,8 @@ void(vector scr) Tour_Hud =
 {
 	local vector p, at, colour, namecolour;
 	local float w, h, x, remaining, i, rows, rh, risk, big, n, dnf, lh1, lh2, pad, bigpx, scale, subpx;
-	local float j, hintn, titlen, slot, mine, face;
-	local string line, title, name, tm, hint, who, phase;
+	local float j, hintn, titlen, slot, mine, face, rowh, inset;
+	local string line, title, name, tm, hint, who, phase, selflabel;
 	// Plain draws only: sui_begin empties sui's single hit-test list and sui_end clears the click and typing
 	// buffers, so an always-on bracket here broke every menu drawn after it (P1649 review). Hidden while
 	// any panel holds the cursor.
@@ -1022,7 +1022,9 @@ void(vector scr) Tour_Hud =
 	Font_Set(ui_font_display);
 	lh1 = Font_Px(9 * scale);
 	rows = min(tour_hn, 8); face = lh2 + 1;
-	h = lh1 + 2 + pad + (titlen + hintn + rows + (tour_hn > rows)) * rh;
+	rowh = Players_PlateStep(lh2);
+	inset = floor((rowh - 3 - face) * 0.5);
+	h = lh1 + 2 + pad + (titlen + hintn + (tour_hn > rows)) * rh + rows * rowh;
 	// A wider run clock (or one moved left) takes priority if the bounds meet.
 	if (ui_tm_hudsize_x > 0 && p_x + w + pad > ui_tm_hudpos_x && p_x < ui_tm_hudpos_x + ui_tm_hudsize_x + pad)
 	if (p_y + h + pad > ui_tm_hudpos_y)
@@ -1062,15 +1064,17 @@ void(vector scr) Tour_Hud =
 		if (argv(3) == "eliminated") { colour = '0.72 0.74 0.78'; tm = "out"; }
 		else if (phase == "live" && risk >= 0 && (dnf ? !(stof(argv(6)) > 0) : i == risk)) colour = '1 0.45 0.4';
 		if (argv(3) == "player" && stof(argv(8)) == 1) { colour = '0.45 1 0.55'; tm = "WINNER"; }
-		who = argv(1); mine = (who == tour_me); slot = Tour_PlayerSlot(who);
+		who = argv(1); mine = (who != "" && !strcmp(who, tour_me)); slot = Tour_PlayerSlot(who);
 		namecolour = (slot >= 0) ? Players_RGB(slot) : SUI_THEME_DIM;
-		sui_roundbox([at_x - 3, at_y - 1], [w + 6, rh - 1], 3, mine ? SUI_THEME_SELECTED : SUI_THEME_CHIP, 0.9);
-		Profile_Face(at, face, who, who != "", name);
+		Players_Plate(at - [4, 0], [w + 8, rowh - 3], mine);
+		Profile_Face(at + [0, inset], face, who, who != "", name);
 		Font_Set(ui_font_ui);
-		name = strcat(ftos(i + 1), "  ", name, mine ? " (you)" : "");
-		x = Tour_HudInk([p_x + w, at_y], tm, lh2, colour, TRUE);
-		Tour_HudInk(at + [face + 4, 0], Tour_HudFit(name, x - p_x - pad - face - 4, lh2), lh2, namecolour);
-		at_y += rh;
+		selflabel = mine ? " (you)" : "";
+		name = strcat(ftos(i + 1), "  ", name);
+		x = Tour_HudInk([p_x + w, at_y + inset], tm, lh2, colour, TRUE);
+		name = Tour_HudFit(name, x - p_x - pad - face - 4 - stringwidth(selflabel, TRUE, [lh2, lh2]), lh2);
+		Tour_HudInk(at + [face + 4, inset], strcat(name, selflabel), lh2, namecolour);
+		at_y += rowh;
 	}
 	if (tour_hn > rows)
 		Tour_HudInk(at, sprintf("+%g more (F6)", tour_hn - rows), lh2, '0.86 0.88 0.92');

@@ -1173,6 +1173,15 @@ void(float reqid, float code, string body) Account_Reply =
 	Account_Refused(who, why);
 };
 
+// Called after signon. The map epoch and userid make old userinfo ineligible on map changes and reconnects.
+void(entity e) SV_RosterReady =
+{
+	local string key;
+	key = strcat(serverkey("fs_historyepoch"), "-", infokey(e, "*userid"));
+	if (strcmp(infokey(e, "*fsready"), key))
+		forceinfokey(e, "*fsready", key);
+};
+
 /*
   A QW SPECTATOR IS NOT A PLAYER TO ClientConnect, and the engine copies a
   connect packet's userinfo in whole, star keys with it: a spectator slot
@@ -1186,4 +1195,5 @@ void() SpectatorConnect =
 	Tour_Connected(self);
 	forceinfokey(self, "*phash", "");
 	forceinfokey(self, "*pself", "");
+	SV_RosterReady(self);
 };

@@ -340,6 +340,7 @@ void() PutClientInServer =
 	// rides with a save's own command can land after the client has filed it.
 	SV_SaveRootFor(self);
 	self.run_inserver = TRUE;
+	SV_RosterReady(self);
 };
 
 /*
