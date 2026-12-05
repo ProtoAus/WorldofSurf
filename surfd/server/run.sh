@@ -97,6 +97,20 @@ fi
 DEF=$(sed -n 's|^[[:space:]]*set[[:space:]][[:space:]]*lobby_maps[[:space:]][[:space:]]*"\([^" ]*\).*|\1|p' \
       "ftesurf/cfg/lobby/lobby$N.cfg" | head -n 1)
 
+# P2164: A STOPPED LOBBY COMES BACK ON THE MAP IT WAS ON. Resume slots are per map, so restarting on the
+# rotation's first map hid every parked run. QC writes data/lobby/lastmap.p<port>.txt at each map load; use it
+# only if fresh (6 h), a plain map name, and installed as a loose BSP. Anything else: the rotation's first map.
+PORT=$(sed -n 's|^[[:space:]]*set[[:space:]][[:space:]]*sv_port[[:space:]][[:space:]]*"\{0,1\}\([0-9][0-9]*\).*|\1|p' \
+       "ftesurf/cfg/lobby/lobby$N.cfg" | head -n 1)
+LASTF="ftesurf/data/lobby/lastmap.p$PORT.txt"
+if [ -n "$PORT" ] && [ -f "$LASTF" ] && [ -n "$(find "$LASTF" -mmin -360 2>/dev/null)" ]; then
+	LAST=$(head -n 1 "$LASTF" | tr -d '\r')
+	case "$LAST" in
+		*[!A-Za-z0-9_.-]*|"") ;;
+		*) [ -f "ftesurf/maps/$LAST.bsp" ] && DEF="$LAST" ;;
+	esac
+fi
+
 MAP="${2:-$DEF}"
 
 # AN EMPTY MAP IS THE SAME CLASS OF QUIET FAILURE AS A MISSING CFG, so it gets

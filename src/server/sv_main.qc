@@ -676,6 +676,7 @@ void() worldspawn =
 {
 	SV_TimeScaleMapReset();
 	// P924: this progs declares input_cmd_later; clients may mirror sv_tickparts.
+	Lobby_SaveCurrentMap();             // P2164: restart on this map after a takedown
 	forceinfokey(world, "fs_tickparts", "1");
 	forceinfokey(world, "fs_sourcephase", "1");
 	forceinfokey(world, "fs_runhistory", "1");

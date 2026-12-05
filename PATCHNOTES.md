@@ -21,6 +21,10 @@
 
 ## next
 
+### P2164 Lobby restarts keep your run
+- When the lobbies restart for an update, runs in progress are now paused instead of lost. Rejoin and type !resume (or take the offer) to continue.
+- A lobby comes back on the map it was on, so your paused run is there when you return.
+
 ### P2159 Faster tournament rooms and an on-time round clock
 - Room chat, seat accepts, ready, bans and picks show as soon as you click, then settle when the tournament service confirms them. A choice the room refused rolls back and says why.
 - Other players' changes reach your room about once a second instead of every few seconds.

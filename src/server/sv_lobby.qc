@@ -317,6 +317,17 @@ float lobby_colfast;            // P1225: until then the pass runs at 4 Hz (some
 float() Lobby_Active     = { return cvar("lobby_enable") != 0; };
 float() Lobby_NoPB       = { return Lobby_Active() && cvar("lobby_nopb"); };
 float() Lobby_NoRec      = { return Lobby_Active() && cvar("lobby_norec"); };
+// P2164: run.sh restarts a stopped lobby on the map it was on, because resume slots are per map
+// (sv_resume.qc SV_MsRoot); without this every restart began on the rotation's first map.
+void() Lobby_SaveCurrentMap =
+{
+	local float f;
+	if (!Lobby_Active()) return;
+	f = fopen(sprintf("data/lobby/lastmap.p%s.txt", cvar_string("sv_port")), FILE_WRITE);
+	if (f < 0) return;
+	fputs(f, strcat(mapname, "\n"));
+	fclose(f);
+};
 float() Lobby_NoSaveLoc  = { return Lobby_Active() && cvar("lobby_nosaveloc"); };
 float() Lobby_Retrigger  = { return Lobby_Active() && cvar("lobby_retrigger"); };
 

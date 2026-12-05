@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   1b1e39cc402b2e5ace9a85b1d629ecd560e49c2d
+commit   42c323b7ebd53039100580a85548373cb0e9f6ed
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   1b1e39cc402b2e5ace9a85b1d629ecd560e49c2d
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2151
-patch    2159
+tag      patch-2164
+patch    2164
+# P2164: the dedicated server quits cleanly on SIGTERM/SIGINT/SIGHUP, so lobby takedowns park runs; lobbies restart on the map they were on (server engine + server QC + surfd/server/run.sh; no protocol or qcbuild change; live lobbies need the private engine port).
 # P2159: tournament room prediction with rollback, read-only 1 s member view (HMAC view ticket), GO lead and a server-timed tourney_clock line (client/menu/server QC + surfd; needs a surfd generation; no engine pin, protocol or qcbuild change).
 # P2158: tournament warmup and /ready, blind ban/pick, rejoin keeps seat and bests, buzzer beaters default on, guide line, clock in the run timer (client/menu/server QC + surfd; needs a surfd generation; no engine pin, protocol or qcbuild change).
 # P2157: website replays: watch-page CSP allows the map CDN, playback before the BSP arrives, local WOS/Steam folders for textures (website only; no engine pin, protocol or qcbuild change; needs a backend generation and the nginx snippet to go live).
