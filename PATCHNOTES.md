@@ -21,6 +21,17 @@
 
 ## next
 
+### P2147 Higher FPS on Linux with NVIDIA
+- On Linux with an NVIDIA card, the GPU now starts on each frame while the game is still preparing it, instead of waiting until the end. Canals runs about 15% faster and surf_fairy about 6%, with better 1% lows. Nothing looks different.
+- Set r_gl_midframeflush 0 to turn it off. Windows and other drivers are unchanged.
+
+### P2146 Higher FPS on every map
+- A rendering shortcut that was turned off in 0.1.76 for drawing walls through walls is fixed and back on. Canals runs about 7% faster with better 1% lows; other maps gain a little.
+- Set r_chainlist 0 to turn it off.
+
+### P2145 Correct shadows next to portal doors
+- Looking at a portal door, like the ones on Canals, no longer removes the sun's shadows in front of it.
+
 ### P2144 Vulkan preview: closer lighting, skies and effects
 - On Vulkan, Source maps now look much closer to OpenGL: prop colours, sunlit terrain, sky smoke, fading layers, underwater views, bloom and colour grading.
 - OpenGL remains the default and is unchanged. Vulkan is still a preview and runs slower than OpenGL on most maps.

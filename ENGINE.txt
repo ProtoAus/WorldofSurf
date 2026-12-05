@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   49afc80fc6b9f939bdd55287557ed5f0706488c7
+commit   ba706e5d29440aa8dbdeef1e834589fa6d12ce6c
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,11 @@ commit   49afc80fc6b9f939bdd55287557ed5f0706488c7
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2144
-patch    2144
+tag      patch-2147
+patch    2147
+# P2147: glFlush inside the main view on NVIDIA/Wayland, whose swap finishes each frame on the CPU (client engine; r_gl_midframeflush; no protocol or qcbuild change).
+# P2146: r_chainlist keyed by ebobatch (a lightmap split shared its parent's sortsequence) and on by default (client engine and HL2 plugin inline; no protocol or qcbuild change).
+# P2145: portal views draw their sun cascades into atlases of their own and the main view's are restored after a portal (client engine; r_shadows_portalatlas; no protocol or qcbuild change).
 # P2144: Vulkan preview Source lighting, skies, water and effects closer to OpenGL; MSAA $currentrender from FP16 targets (client engine and HL2 plugin; OpenGL unchanged; no protocol or qcbuild change).
 # P2143: ship OpenGL shader route lists for surf_tensor2 and surf_demise (data only; no engine pin, protocol or qcbuild change).
 # P2142: ship OpenGL shader route lists for surf_pantheon (census) and surf_boreas (data only; no engine pin, protocol or qcbuild change).
