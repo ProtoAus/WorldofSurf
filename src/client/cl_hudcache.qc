@@ -89,7 +89,7 @@ void() HC_Frame =
 	if (r > 0 && r < 1)
 		r = 1;
 	if (!hc_have)
-		hc_have = (checkextension("FTESURF_2D_COVERAGE") && Milk_Supported()) ? 1 : -1;
+		hc_have = (checkextension("FTESURF_2D_COVERAGE") && RT2D_Supported()) ? 1 : -1;
 	vs = getproperty(VF_SCREENVSIZE);
 	ps = getproperty(VF_SCREENPSIZE);
 	if (hc_have < 0)

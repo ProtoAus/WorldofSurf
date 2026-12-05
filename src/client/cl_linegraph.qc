@@ -1176,7 +1176,7 @@ float() LineGraph_CacheDraw =
 
 	vs = getproperty(VF_SCREENVSIZE);
 	ps = getproperty(VF_SCREENPSIZE);
-	off = (!cvar("hud_linegraph_cache") || !Milk_Supported() || vs_x != ps_x || vs_y != ps_y);
+	off = (!cvar("hud_linegraph_cache") || !RT2D_Supported() || vs_x != ps_x || vs_y != ps_y);
 	if (ceil(lgh_p_x + lgh_w) < 1 || ceil(lgh_p_y + lgh_h) < 1)
 		off = TRUE;
 	if (isdemo())

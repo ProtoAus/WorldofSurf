@@ -21,6 +21,13 @@
 
 ## next
 
+### P2149 Vulkan preview: title-menu visualizer and HUD cache
+- On Vulkan, the animated title-menu background, the cached HUD and the line graph's cache now work as they do on OpenGL.
+
+### P2148 Vulkan preview: reflections, normal maps and missing effects
+- On Vulkan, map surfaces and props now show their reflections and bumpy lighting, and mirror water, reflective signs, window imposters, the portal gun, weather and winter effects now draw.
+- OpenGL remains the default and is unchanged. Vulkan is still a preview and runs slower than OpenGL on most maps.
+
 ### P2147 Higher FPS on Linux with NVIDIA
 - On Linux with an NVIDIA card, the GPU now starts on each frame while the game is still preparing it, instead of waiting until the end. Canals runs about 15% faster and surf_fairy about 6%, with better 1% lows. Nothing looks different.
 - Set r_gl_midframeflush 0 to turn it off. Windows and other drivers are unchanged.

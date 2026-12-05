@@ -327,7 +327,7 @@ float() MM_StationFor =
 
 float() MM_Active =
 {
-	return cvar("milk_menu") > 0 && clientstate() != 2 && Milk_Supported();
+	return cvar("milk_menu") > 0 && clientstate() != 2 && RT2D_Supported();
 };
 
 // ------------------------------------------------------------------ panels --

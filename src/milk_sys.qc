@@ -107,8 +107,8 @@ void() milk_nosprites = {};
 var void() milk_sprites = milk_nosprites;
 var void() milk_packextra = milk_nosprites;     // fills w_user[12..15] before the upload
 
-// GL only, by construction: on Vulkan the 2D render-target switch is an empty
-// function (vk_init.c:4095), so every pass would draw onto the screen instead.
+// OpenGL: the callers that build inline GLSL programs or render 3D views into targets. 2D render targets alone
+// (the menu visualizer, HUD cache, line graph) use RT2D_Supported below.
 // "" is the default and resolves to GL (renderer.c's priority order).
 // Re-read at most once a second (Patch 1608): it ran several times a frame at three temp strings a call, ~8% of
 // csprogs' temps; vid_renderer changes only at a vid_restart.
@@ -125,6 +125,21 @@ float() Milk_Supported =
 	r = strtolower(cvar_string("vid_renderer"));
 	milk_supported = (r == "" || substring(r, 0, 2) == "gl" || substring(r, 0, 6) == "opengl");
 	return milk_supported;
+};
+
+// 2D render targets: OpenGL, or an engine whose renderer reports FTESURF_RENDERTARGETS_2D (Vulkan). Older engines
+// leave Vulkan out, where the target switch did nothing and every pass drew onto the screen.
+float rt2d_supported;
+var float rt2d_supported_at = -10;
+float() RT2D_Supported =
+{
+	local float now;
+	now = gettime(0);
+	if (now >= rt2d_supported_at && now < rt2d_supported_at + 1)
+		return rt2d_supported;
+	rt2d_supported_at = now;
+	rt2d_supported = (Milk_Supported() || checkextension("FTESURF_RENDERTARGETS_2D"));	// parenthesised: fteqcc binds = tighter than ||
+	return rt2d_supported;
 };
 
 // One material.  `maps` is a run of "map ..." lines.
