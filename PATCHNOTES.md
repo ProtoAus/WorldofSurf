@@ -42,6 +42,10 @@
 - Imported GoldSrc maps such as Demise and Cyberwave now draw their 3D models, including ramps that were missing. Cyberwave's moving trains run along their paths again.
 - Maps with many of these models, such as Cyberwave, render much faster. Source maps are unchanged.
 
+### P2151 Smoother frames next to portal doors
+- A portal door now draws only the part of the far side you can see through it. On Canals the frames that show a door take about 15% less time, and those are its slowest frames. Nothing looks different.
+- Set r_portal_aperturecull 0 to turn it off.
+
 ### P2150 No more falling through scaled floors
 - Props that a map stretches or shrinks now block you at the size you see. Before, they collided at their original size.
 - On bhop_naissancee_act1ab you could fall straight through floors and walls. bhop_factory, surf_moonkingdom, bhop_pandora and about 45 other maps also had props that were bigger or smaller than they looked.
