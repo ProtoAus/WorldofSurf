@@ -25,6 +25,12 @@
 - When the lobbies restart for an update, runs in progress are now paused instead of lost. Rejoin and type !resume (or take the offer) to continue.
 - A lobby comes back on the map it was on, so your paused run is there when you return.
 
+### P2163 Fog that changes colour with where you look
+- Maps whose fog blends between two colours by view direction now do it, as in Source. On bhop_naissancee_act1ab the dark fog turns deep red as you look up.
+
+### P2162 NaissanceE: brighter and about twice as fast
+- bhop_naissancee_act1ab's huge fill lights are now baked into the lighting when the map loads instead of drawn every frame. Walls that were black are lit as in Momentum, and the slowest views run about twice as fast.
+
 ### P2159 Faster tournament rooms and an on-time round clock
 - Room chat, seat accepts, ready, bans and picks show as soon as you click, then settle when the tournament service confirms them. A choice the room refused rolls back and says why.
 - Other players' changes reach your room about once a second instead of every few seconds.
@@ -54,6 +60,7 @@
 - Props that a map stretches or shrinks now block you at the size you see. Before, they collided at their original size.
 - On bhop_naissancee_act1ab you could fall straight through floors and walls. bhop_factory, surf_moonkingdom, bhop_pandora and about 45 other maps also had props that were bigger or smaller than they looked.
 - Old runs replay exactly as they were recorded. Maps without scaled props are unchanged.
+- Saves made before this update on those maps will not load afterwards.
 
 ### P2149 Vulkan preview: title-menu visualizer and HUD cache
 - On Vulkan, the animated title-menu background, the cached HUD and the line graph's cache now work as they do on OpenGL.

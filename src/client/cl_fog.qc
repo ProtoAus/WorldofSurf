@@ -71,8 +71,8 @@
     * Source measures RADIAL distance.  Since engine Patch 1213 GLSL fog does
       too on Source maps (r_fog_radial 1); a pass with no program keeps planar
       eye depth (GL_NV_fog_distance is per vertex on NVIDIA).
-    * fogblend/fogcolor2/fogdir (40 controllers) blend two colours by view angle.
-      fogstate_t holds one colour.  We use fogcolor.
+    * fogblend/fogcolor2/fogdir (40 controllers): P2163 blends the two colours by
+      view direction as Source's GetFogColor does, re-emitted when the colour moves.
     * farz is ignored; there is no FTE equivalent on this path.
 */
 
@@ -87,6 +87,10 @@
 .float  fog_maxdens;
 .float  fog_on;			// fogenable
 .float  fog_master;		// spawnflags & 1  (Source's SF_FOG_MASTER)
+.float  fog_blend;		// P2163: fogblend
+.vector fog_colour2;	// P2163: fogcolor2, already 0..1
+.vector fog_dir;		// P2163: fogdir, or forward of the entity's angles when use_angles
+vector vbsp_fog_emitted;	// P2163: the world fog colour last emitted
 
 float  vbsp_fog_count;		// controllers found in this map's lump
 entity vbsp_fog_default;	// the one Source would start the map on
@@ -122,6 +126,21 @@ vector(string s) Fog_ParseColour =
   renderer treats density 0 as "no fog" (it is what gates PERMUTATION_FOG), so
   the shader is not merely transparent, it is not compiled in.
 */
+/*
+  P2163: Source's view-dependent fog colour (view.cpp GetFogColor):
+  f = 0.5 * dot(forward, fogdir) + 0.5, colour = f*fogcolor + (1-f)*fogcolor2.
+  NaissanceE: black level, dark red looking up (fogdir from angles "90 0 0" points down).
+*/
+vector(entity c) Fog_Colour =
+{
+	local float f;
+	if (!c.fog_blend)
+		return c.fog_colour;
+	makevectors(getproperty(VF_ANGLES));
+	f = bound(0, 0.5 * (v_forward * c.fog_dir) + 0.5, 1);
+	return c.fog_colour * f + c.fog_colour2 * (1 - f);
+};
+
 void(string cmd, entity c, float scale) Fog_EmitOne =
 {
 	local float m, r, e2, distance_mul, density_mul;
@@ -166,9 +185,12 @@ void(string cmd, entity c, float scale) Fog_EmitOne =
 
 	e2 = (c.fog_start + m * r) * distance_mul / scale;		// the reparametrised end -- see header
 
+	local vector col = (cmd == "fog") ? Fog_Colour(c) : c.fog_colour;
+	if (cmd == "fog")
+		vbsp_fog_emitted = col;
 	localcmd(sprintf("%s %g %g %g %g %g %g\n", cmd,
 	                 e2,
-	                 c.fog_colour_x, c.fog_colour_y, c.fog_colour_z,
+	                 col_x, col_y, col_z,
 	                 m,
 	                 c.fog_start * distance_mul / scale));
 };
@@ -371,6 +393,7 @@ void() Fog_LoadFromWorld =
 {
 	local string tok, key, cn, nm;
 	local string scol, sstart, send, sdens, senable, sflags, sscale;
+	local string sblend, scol2, sdir, suseang, sang;	// P2163
 	local entity e, best;
 
 	vbsp_fog_count    = 0;
@@ -390,6 +413,7 @@ void() Fog_LoadFromWorld =
 			continue;
 
 		cn = nm = scol = sstart = send = sdens = senable = sflags = sscale = "";
+		sblend = scol2 = sdir = suseang = sang = "";
 		while ((key = getentitytoken()) != "" && key != "}")
 		{
 			tok = getentitytoken();
@@ -402,6 +426,11 @@ void() Fog_LoadFromWorld =
 			else if (key == "fogenable")     senable = tok;
 			else if (key == "spawnflags")    sflags  = tok;
 			else if (key == "scale")         sscale  = tok;
+			else if (key == "fogblend")      sblend  = tok;	// P2163
+			else if (key == "fogcolor2")     scol2   = tok;
+			else if (key == "fogdir")        sdir    = tok;
+			else if (key == "use_angles")    suseang = tok;
+			else if (key == "angles")        sang    = tok;
 		}
 
 		if (cn == "sky_camera")
@@ -434,6 +463,17 @@ void() Fog_LoadFromWorld =
 		e.fog_maxdens = (sdens == "") ? 1 : stof(sdens);	// Source's default
 		e.fog_on      = (senable != "" && senable != "0");
 		e.fog_master  = stof(sflags) & 1;			// SF_FOG_MASTER
+		e.fog_blend   = (sblend != "" && sblend != "0" && scol2 != "");	// P2163
+		e.fog_colour2 = Fog_ParseColour(scol2);
+		if (suseang != "" && suseang != "0")
+		{
+			makevectors(stov(sang));	// Source: AngleVectors(GetAbsAngles()); pitch 90 is straight down
+			e.fog_dir = v_forward;
+		}
+		else
+			e.fog_dir = normalize(stov(sdir));
+		if (e.fog_dir == '0 0 0')
+			e.fog_blend = FALSE;
 		vbsp_fog_count = vbsp_fog_count + 1;
 
 		/*
@@ -512,7 +552,15 @@ void() Fog_Frame =
 
 	settings = strcat(cvar_string("vbsp_fog_distance"), ":", cvar_string("vbsp_fog_density"));
 	if (!strcmp(want, vbsp_fog_lastname) && onoff == vbsp_fog_lastonoff && !strcmp(settings, vbsp_fog_lastsettings))
+	{	// P2163: a blended colour follows the view; re-emit once it moves by about a step
+		if (onoff && vbsp_fog_active && vbsp_fog_active.fog_blend && vbsp_fog_active.fog_on)
+		{
+			local vector d = Fog_Colour(vbsp_fog_active) - vbsp_fog_emitted;
+			if (fabs(d_x) > 0.002 || fabs(d_y) > 0.002 || fabs(d_z) > 0.002)
+				Fog_Apply(vbsp_fog_active);
+		}
 		return;
+	}
 
 	if (want != vbsp_fog_lastname)
 	{

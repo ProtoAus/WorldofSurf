@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   42c323b7ebd53039100580a85548373cb0e9f6ed
+commit   3d38f1c0ad5edcc11e86a5518ab285f6fc6bcf17
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,10 @@ commit   42c323b7ebd53039100580a85548373cb0e9f6ed
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2164
+tag      patch-2162
 patch    2164
+# P2163: env_fog_controller fogblend/fogcolor2/use_angles: fog colour follows view direction as Source does (client QC only; no engine pin, protocol or qcbuild change).
+# P2162: Strata worldlights v2 parsed; specular-only light_rt (NaissanceE's fill) baked into model cubes and lightmaps at load, left out of the realtime import (HL2 plugin + client engine; no movement, protocol or qcbuild change).
 # P2164: the dedicated server quits cleanly on SIGTERM/SIGINT/SIGHUP, so lobby takedowns park runs; lobbies restart on the map they were on (server engine + server QC + surfd/server/run.sh; no protocol or qcbuild change; live lobbies need the private engine port).
 # P2159: tournament room prediction with rollback, read-only 1 s member view (HMAC view ticket), GO lead and a server-timed tourney_clock line (client/menu/server QC + surfd; needs a surfd generation; no engine pin, protocol or qcbuild change).
 # P2158: tournament warmup and /ready, blind ban/pick, rejoin keeps seat and bests, buzzer beaters default on, guide line, clock in the run timer (client/menu/server QC + surfd; needs a surfd generation; no engine pin, protocol or qcbuild change).
