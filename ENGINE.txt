@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   64556df2ae3d42b240fee9c337a7c7b088f43e22
+commit   915d39fa8f232a454d506b6fcd5fe28556ad3f56
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,10 @@ commit   64556df2ae3d42b240fee9c337a7c7b088f43e22
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2174
-patch    2174
+tag      patch-2179
+patch    2179
+# P2179: a map whose every leaf is in area 0 skips the entity area test (HL2 plugin), so bhop_anomalous's brush entities reach clients -- its ladders are func_brush entities that client prediction never had; QC sends that map's brush entities now (server QC; extends P2118) (engine + server QC; no movement or protocol change)
+# P2172: a map with no vis lump frustum-culls its world faces and displacements in Patch 1271's unvised walk, hl2_unvisedcull (HL2 plugin, client; output unchanged)
 # P2174: Vulkan keeps a brush entity's face meshes when its shader is drawn from mesh arrays (the span's indices are per face), and gates refractflat's env pass on REFLECTCUBEMASK as GL (client engine only; no protocol or qcbuild change).
 # P2169: Vulkan draws Source HDR auto-exposure, water-volume fog and $underwateroverlay by default, as GL (vk_source_autoexposure, vk_sourcewaterfog, vk_sourceoverlay default 1) (client engine only; no protocol or qcbuild change).
 # P2168: the HL2 plugin reads a Strata version-2 worldlights lump (111 library maps): its static lights light props and give the sun, as version 1 does; realtime and specular-only lights stay out (client plugin; hl2_lt_wlv2; no movement, protocol or qcbuild change).

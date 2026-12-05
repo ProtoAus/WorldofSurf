@@ -2381,6 +2381,34 @@ void() SV_LateSpawnAll =
 	}
 };
 
+/*
+  P2179: EVERY BRUSH ENTITY ON bhop_anomalous, NOT ONLY ITS func_walls.
+
+  The map (an HL1 conversion compiled with no vis) has all 7559 leaves in area 0, and the engine's snapshot filter
+  reads an entity in area 0, seen from area 0, as outside the world: no area-tested entity is ever sent. P2118 forced
+  the func_walls (their collision was on the server but not in prediction). The ladders are the same bug: the only
+  brushes with the ladder contents are three func_brush entities (*179, *180, *239), so client prediction never had
+  a ladder -- every climb mispredicted every tick, and at 300 ms the corrections forced a full prediction replay each
+  frame (4-5 ms of it: about 150 fps against 440 standing beside the ladder). Its func_illusionary and func_rotating
+  models were never drawn either. The engine half (a map with no area but 0 skips the area test, plugin mod_vbsp.c) needs a lobby
+  engine; this sends the map's brush models now. The PVS mode bits only; PVSF_NOREMOVE kept.
+*/
+void() SV_AreaZeroSendAll =
+{
+	local entity e;
+	local float n;
+	if (mapname != "bhop_anomalous")
+		return;
+	n = 0;
+	for (e = nextent(world); e; e = nextent(e))
+		if (substring(e.model, 0, 1) == "*" && (e.pvsflags & 3) != PVSF_IGNOREPVS)
+		{
+			e.pvsflags = (e.pvsflags & 252) | PVSF_IGNOREPVS;
+			n = n + 1;
+		}
+	dprint(sprintf("area 0: %g brush entities sent to every client (P2179)\n", n));
+};
+
 void() filter_activator_team  = { SV_LateStash("targetname filterteam Negated negated"); };
 void() filter_activator_class = { SV_LateStash("targetname filterclass Negated negated"); };
 void() filter_velocity        = { SV_LateStash("targetname Negated negated SpeedThreshold Dimension MatchMode YawAngle mode above enablehorizontal horizontalvelocity enablevertical verticalvelocity ignoresign velocityvector velocityaxes"); };

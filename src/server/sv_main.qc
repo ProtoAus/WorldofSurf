@@ -252,6 +252,7 @@ void() StartFrame =
 		// records -- and it is early enough, because nothing resolves a target
 		// until a player touches something, which is strictly after this frame.
 		SV_LateSpawnAll();          // Patch 865: before the case repair, which reads them
+		SV_AreaZeroSendAll();       // P2179: bhop_anomalous's brush entities (its ladders) reach the clients
 		SV_TplBuild();              // P1425: after the late spawns (their numbering), before any target resolve
 		SV_RepairTargetCase();
 

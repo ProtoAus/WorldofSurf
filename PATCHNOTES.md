@@ -21,8 +21,15 @@
 
 ## next
 
+### P2179 bhop_anomalous: ladders without lag, and its missing pieces back
+- On bhop_anomalous the ladders are now known to your game as well as the server, so climbing no longer stutters and snaps back, and at high ping your frame rate no longer drops while you climb.
+- The map's decorations and spinning parts that never showed now appear.
+
 ### P2174 Vulkan preview: tinted glass on brush objects
 - On Vulkan, tinted glass on brush objects (surf_thesteve's red start floor, for one) now covers what it should, as on OpenGL, instead of missing some panes and darkening others.
+
+### P2172 Maps without visibility data draw only what is in front of you
+- A few older maps (bhop_anomalous among them) were drawn whole every frame, including everything behind you. They now skip what is off screen, which helps frame rates on slower PCs; nothing looks different.
 
 ### P2169 Vulkan preview: HDR maps and water look like OpenGL
 - On Vulkan, maps with HDR lighting are no longer darker than on OpenGL: the camera adjusts its exposure to the scene the same way.
