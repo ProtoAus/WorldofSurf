@@ -426,9 +426,9 @@ check("...marked nomap, and TF_NOPROFILE with no reason stays off",
 # reached by an operator rather than a player -- it fires when the engine and the
 # QC are deployed out of order -- so the row it produces is the diagnostic.
 submit(m, player="noclock", flags=m.TF_NOCLOCK, ticks=1005)
-check("TF_NOCLOCK ranks, marked (P2177)",
+check("TF_NOCLOCK is still demoted (P2177: sampled wall clock)",
       ([(r["player"], r.get("marks")) for r in board(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
-      ([("ranked1", None), ("nomap", "nomap"), ("noclock", "noclock")], ["noprof"]))
+      ([("ranked1", None), ("nomap", "nomap")], ["noprof", "noclock"]))
 
 # Patch 406's TF_NOCOUNTS, for the same reason: the client sent cursor data
 # instead of Patch 376 mouse counts (cl_prydoncursor).  The sixth bit, and the
@@ -437,18 +437,18 @@ check("TF_NOCLOCK ranks, marked (P2177)",
 # does not.
 submit(m, player="nocount", flags=m.TF_NOCOUNTS, ticks=1007)
 check("TF_NOCOUNTS is demoted off the ranked board",
-      names(board(m, tier="community")), ["noprof", "nocount"])
+      names(board(m, tier="community")), ["noprof", "noclock", "nocount"])
 check("...and certifiable() refuses it on its own",
       (m.certifiable(m.TF_NOCOUNTS), m.certifiable(0)), (False, True))
 check("...and the ranked board did not gain it",
-      names(board(m, tier="ranked")), ["ranked1", "nomap", "noclock"])
+      names(board(m, tier="ranked")), ["ranked1", "nomap"])
 
 # THE CONTROL.  The demotion has to be caused by the BIT and not by anything the
 # two demoted rows happen to share -- a slower time, a later arrival, the same
 # key.  Identical shape, flags 0, and it ranks.
 submit(m, player="clean2", flags=0, ticks=1004)
 check("a clean run arriving last, and slowest, still ranks",
-      names(board(m, tier="ranked")), ["ranked1", "nomap", "clean2", "noclock"])
+      names(board(m, tier="ranked")), ["ranked1", "nomap", "clean2"])
 
 # Multi-Session (sv_resume.qc): the bit is display only.  It must neither demote
 # a clean run nor mask a demotion or a refusal -- a controls on all three.
@@ -493,7 +493,7 @@ P = m.TF_NOPROFILE
 KEYS, ACCEL = 1 << 11, 1 << 3          # sh_defs.qc FS_PWBit(PW_KEYS), FS_PWBit(PW_ACCEL)
 cases = [("map", m.TF_NOMAP, {}, "ranked", "nomap"),
          ("rule", m.TF_NORULESET, {}, "ranked", "noruleset"),
-         ("clk", m.TF_NOCLOCK, {}, "ranked", "noclock"),
+         ("clk", m.TF_NOCLOCK, {}, "community", "noclock"),
          ("jrn", m.TF_NOJOURNAL, {}, "community", "nojournal"),
          ("grd", P, {"inwhy": "changed", "inlapse": "0,1,0,0"}, "community", "in:changed lapse:0,1,0,0"),
          ("key", P, {"inwhy": "changed", "inlapse": "1,1,0,%d" % KEYS}, "community", "in:changed lapse:1,1,0,%d" % KEYS),
@@ -518,16 +518,17 @@ stored = dict(_c.execute("SELECT player, marks FROM runs").fetchall())
 _c.close()
 check("P2177 every row stores its marks", stored, {who: marks for who, _f, _e, _w, marks in cases})
 got = {r["player"]: r.get("marks") for t in ("ranked", "community") for r in board(m, tier=t)["rows"]}
-check("P2177 the board shows them without the lapse counts",
-      got, {who: m.public_marks(marks) or None for who, _f, _e, _w, marks in cases})
+check("P2177 the board shows them without the lapse counts, and community rows without input reasons",
+      got, {who: m.public_marks(marks, want == "ranked") or None for who, _f, want, _w2, marks in
+            [(c[0], c[1], c[3], c[2], c[4]) for c in cases]})
 check("P2177 a TAS run carries no marks", m.run_marks(m.TF_TAS | m.TF_NOJOURNAL, ("silent",)), "")
 check("P2177 inlapse_of refuses a malformed value", (m.inlapse_of("1,2,3"), m.inlapse_of("1,2,3,x"),
       m.inlapse_of("0,1,2,16")), (None, None, (0, 1, 2, 16)))
 check("P2177 inwhy_of maps unknown words", m.inwhy_of("changed, ZZ,changed"), ("changed", "unknown"))
 check("P2177 certifiable: holes the player cannot open rank, the rest do not",
-      [m.certifiable(f) for f in (m.TF_NOMAP | m.TF_NORULESET | m.TF_NOCLOCK, m.TF_NOJOURNAL, P, m.TF_TAS,
+      [m.certifiable(f) for f in (m.TF_NOMAP | m.TF_NORULESET, m.TF_NOCLOCK, m.TF_NOJOURNAL, P, m.TF_TAS,
                                   m.TF_NOMAP | m.TF_NOCOUNTS, m.TF_MULTISESSION | m.TF_SPEC, 0)],
-      [True, False, False, False, False, True, True])
+      [True, False, False, False, False, False, True, True])
 
 # --------------------------------------------------------------------------
 print("\n--- 6. ranking and personal bests ----------------------------------")

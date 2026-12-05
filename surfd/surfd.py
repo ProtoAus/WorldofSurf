@@ -2743,9 +2743,11 @@ def certifiable(flags):
     """May this run stand on the RANKED board?
 
     P2177 (Lex, 6 Dec 2026: "remove the community board"; checking gaps rank, marked): the essay below is
-    the pre-P2177 rule, kept for its reasons.  Now a hole the PLAYER cannot open ranks with its reason in
-    runs.marks (run_marks): other map copy (an out-of-date file; the lobby owns collision), no ruleset and old
-    clock (both the server's).  TF_NOJOURNAL does not: `rec_hid 0` is one console line that drops the aim
+    the pre-P2177 rule, kept for its reasons.  Now two holes rank with their reason in runs.marks (run_marks):
+    no ruleset (the server's; no player path on a lobby, review round 3) and other map copy (the client's own
+    *mapcrc, so an out-of-date or a modified file -- the lobby owns collision and the zones, so it buys a
+    desynchronised prediction, not faster physics).  Old clock does not: its time is sampled wall clock (a lag
+    switch at the start shortens it), the replay check refuses it, and a lobby should never make one.  TF_NOJOURNAL does not: `rec_hid 0` is one console line that drops the aim
     evidence (Lex's 20 Nov tournament note: "not on the board"), and TF_NOPROFILE does not either: review
     rounds 1-2 showed every input reason that could rank (`changed`'s guard lapses, its raw-mouse and key-guard
     edges, `silent`, `keyguard`) is also a way to inject input, which the engine's counters cannot tell from an
@@ -2818,7 +2820,8 @@ def certifiable(flags):
     than the lobby's clock saw pass, i.e. the run was played in slow motion.
     The time itself is honest game time, which is why nothing else caught it.
     """
-    return not (flags & (TF_NOJOURNAL | TF_NOPROFILE | TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS | TF_BANKTAINT))
+    return not (flags & (TF_NOJOURNAL | TF_NOPROFILE | TF_NOCLOCK | TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS
+                         | TF_BANKTAINT))
 
 
 # P2177: the certification holes certifiable() ranks (a mark) or keeps off (still marked, for the admin).
@@ -2864,10 +2867,21 @@ def run_marks(flags, inwhy=(), inlapse=None):
     return " ".join(out)
 
 
-def public_marks(marks):
+def public_marks(marks, ranked=True):
     """marks for /api/board and the maps list: the reasons without the lapse counts (detector detail stays
-    with the admin, as sweep.py keeps reasons out of public replies)."""
-    return " ".join(t for t in (marks or "").split() if not t.startswith("lapse:"))
+    with the admin, as sweep.py keeps reasons out of public replies); a community row's input reasons stay
+    with the admin too (they read as accusations, and the person who decides is the admin)."""
+    return " ".join(t for t in (marks or "").split()
+                    if not t.startswith("lapse:") and (ranked or not t.startswith("in:")))
+
+
+def marks_preview(row):
+    """P2177: what Rank would mark a replay filed before marks with, from its file's verdicts (first failure only;
+    no lapse kinds before P2175), so the admin sees it before the click.  '' when the row has marks."""
+    if row["marks"]:
+        return ""
+    path, _why = replay_file(row)
+    return run_marks(row["flags"], _rec_prof_words(path) if path is not None else ())
 
 
 # --------------------------------------------------------------------------
@@ -3832,8 +3846,9 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
             rows[-1]["pad"] = 1                 # P1694: likewise
         if row["oldgame"]:
             rows[-1]["oldgame"] = 1             # P1710: likewise
-        if public_marks(row["marks"]):
-            rows[-1]["marks"] = public_marks(row["marks"])     # P2177: the row's certification holes
+        pm = public_marks(row["marks"], ranked=row["rtier"] == TIER_RANKED)
+        if pm:
+            rows[-1]["marks"] = pm              # P2177: the row's certification holes
         # P1569: only on a helped row, so every other board's bytes stay as they were.
         if (row["flags"] & TF_HELPED) and row["replay_id"]:
             names = row_helpers(db, row["replay_id"])
@@ -4365,17 +4380,20 @@ def rank_run(db, rid, note=""):
                    " ORDER BY id DESC LIMIT 1", (rid, rep["submitted"])).fetchone()
     ok = db.execute("SELECT 1 FROM reviews WHERE replay_id = ? AND decision = 'approve' AND at >= ?",
                     (rid, rep["submitted"])).fetchone()
-    if v is not None and v[0] == "HOLD" and ok is None:
-        raise ValueError("the replay check holds it: watch it and Approve first")
+    if ok is None and (v is None or v[0] != "PASS"):
+        raise ValueError("not checked yet: wait for the replay check, or watch it and Approve first" if v is None
+                         else "the replay check says %s: watch it and Approve first" % v[0])
 
-    def marked(row):
-        m = row["marks"]
-        if not m and "leaf" in row.keys():
+    def holes(row):
+        """The row's own marks; a row filed before marks: its file's verdicts (a replay) or its flags (`in:?`)."""
+        if row["marks"]:
+            return row["marks"]
+        if "leaf" in row.keys():
             path, _why = replay_file(row)
-            m = run_marks(row["flags"], _rec_prof_words(path) if path is not None else ())
-        return (m + " admin:ranked").strip()
+            return run_marks(row["flags"], _rec_prof_words(path) if path is not None else ())
+        return run_marks(row["flags"])
 
-    marks = marked(rep)
+    marks = (holes(rep) + " admin:ranked").strip()
     words = set(t for t in marks.split() if t.startswith("in:"))
     key = (rep["map"], rep["track"], rep["leg"], TIER_COMMUNITY, rep["style"], rep["player"])
     where = " WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player=?"
@@ -4393,25 +4411,34 @@ def rank_run(db, rid, note=""):
     moved, kept, log_rows = 0, 0, []
     hole = rep["flags"] & TF_UNCERT_ALL
     if rep["runid"] not in ("", "-"):
-        # its stage rows: on the board, or parked behind a reject on another recording of the run (@runid)
+        # its stage rows: on the board, parked behind a reject on another recording (@runid), or set aside (^runid)
+        tiers = (TIER_COMMUNITY, TIER_COMMUNITY + "@" + rep["runid"], TIER_COMMUNITY + "^" + rep["runid"])
         for st in db.execute("SELECT * FROM runs WHERE map=? AND track=? AND player=? AND runid=? AND leg > 0"
-                             " AND tier IN (?, ?)", (rep["map"], rep["track"], rep["player"], rep["runid"],
-                                                     TIER_COMMUNITY, TIER_COMMUNITY + "@" + rep["runid"])).fetchall():
-            own = set(t for t in (st["marks"] or "").split() if t.startswith("in:"))
+                             " AND tier IN (?, ?, ?)", (rep["map"], rep["track"], rep["player"], rep["runid"])
+                             + tiers).fetchall():
+            st_marks = holes(st)
+            # its input reasons beside the run's; `in:?` (none recorded: an older lobby's stage post) could be a banned
+            # setting live at the stage's end, so it stays (review round 3)
+            own = set(t for t in st_marks.split() if t.startswith("in:"))
             if (st["flags"] & (TF_UNCERT_ALL | TF_TAS | TF_BANKTAINT)) & ~hole or not own <= words:
-                kept += 1                   # a hole or an input reason of its own: the admin ranks it apart
+                kept += 1                   # a hole or an input reason of its own (or none recorded): it stays
+                log_rows.append("leg %d kept (%s)" % (st["leg"], st_marks))
                 continue
             dest = TIER_RANKED + st["tier"][len(TIER_COMMUNITY):]
             if _stage_move(db, st, dest):
                 db.execute("UPDATE runs SET marks = ? WHERE map=? AND track=? AND leg=? AND tier=? AND style=?"
-                           " AND player=? AND runid=?", (marked(st), st["map"], st["track"], st["leg"],
-                                                         dest, st["style"], st["player"], st["runid"]))
+                           " AND player=? AND runid=?", ((st_marks + " admin:ranked").strip(), st["map"], st["track"],
+                                                         st["leg"], dest, st["style"], st["player"], st["runid"]))
                 moved += 1
                 log_rows.append("leg %d %s %d ms" % (st["leg"], dest, st["millis"]))
+            else:
+                log_rows.append("leg %d %d ms dropped: the %s slot is faster" % (st["leg"], st["millis"], dest))
     log.info("admin rank: replay %d %s leg %d %d ms (%s) board row %s; stage rows: %s; note %r", rid, rep["map"],
              rep["leg"], rep["millis"], marks, board, ", ".join(log_rows) or "none", (note or "")[:200])
-    return "ranked, board row %s, %d stage row%s moved%s" % (
-        board, moved, "" if moved == 1 else "s", ", %d kept for their own reasons" % kept if kept else "")
+    dropped = sum(1 for r in log_rows if " dropped:" in r)
+    return "ranked, board row %s, %d stage row%s moved%s%s" % (
+        board, moved, "" if moved == 1 else "s", ", %d kept for their own reasons" % kept if kept else "",
+        ", %d dropped behind a faster ranked time" % dropped if dropped else "")
 
 
 TF_UNCERT_ALL = TF_NOJOURNAL | TF_NORULESET | TF_NOPROFILE | TF_NOMAP | TF_NOCLOCK | TF_NOCOUNTS | TF_SLOWCLOCK
@@ -4572,7 +4599,7 @@ def submit_run():
     pad = 1 if (request.form.get("pad") or "").strip() == "1" else 0
     # P1710: the game could not count scripts or controller use, `oldgame=1`; anything else is 0 (display only).
     oldgame = 1 if (request.form.get("oldgame") or "").strip() == "1" else 0
-    # P2175/P2177: TF_NOPROFILE's reasons and lapse kinds; they decide its board (certifiable) and fill `marks`.
+    # P2175/P2177: TF_NOPROFILE's reasons and lapse kinds, for `marks` (the admin's Rank reads them; the board does not).
     inwhy = inwhy_of(request.form.get("inwhy"))
     inlapse = inlapse_of(request.form.get("inlapse"))
 
@@ -9665,6 +9692,7 @@ def _register_admin():
                              maps=dict(index=map_index, files=zone_file_index,
                                        data=DATA_DIR, clean=clean_map),
                              runs=dict(replay_file=replay_file, restand=restand, rank_run=rank_run,
+                                       marks_preview=marks_preview,
                                        restage=restage, stage_counts=stage_counts,
                                        public_state=public_state,
                                        rank_of=rank_of, leg_dir=leg_dir,

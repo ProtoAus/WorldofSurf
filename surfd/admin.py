@@ -2016,6 +2016,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         restand = runs["restand"]
         restage = runs["restage"]
         rank_run = runs.get("rank_run")     # P2177: absent in older test harnesses
+        marks_preview = runs.get("marks_preview")
         stage_counts = runs["stage_counts"]
         public_state = runs["public_state"]
         rank_of = runs["rank_of"]
@@ -2193,6 +2194,8 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             run["file"] = replay_file(row)[0] is not None
             run["legdir"] = leg_dir(row["track"], row["leg"])
             run["pending"] = not row["checked"] and errs < max_errors
+            if marks_preview is not None and "marks" in row.keys():
+                run["marks_file"] = marks_preview(row)     # P2177: a run filed before marks, from its file
             return jsonify({
                 "ok": True, "run": run,
                 "public": public_state(latest["verdict"] if latest else None,

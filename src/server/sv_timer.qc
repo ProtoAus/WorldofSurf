@@ -13219,11 +13219,10 @@ float(entity e) SV_ProfileMaskNow =
 		return 0;
 	m = FS_PWBit(w);
 	if (e.run_t_pev != 0)
-		m = m | FS_PWBit(FS_ProfileWhy(e.run_t_pevhave, e.run_t_pevraw, e.run_t_pevfilt, e.run_t_pevacc,
-		                               e.run_t_pevgrant));
+		m = m | FS_ProfileBits(e.run_t_pevhave, e.run_t_pevraw, e.run_t_pevfilt, e.run_t_pevacc, e.run_t_pevgrant);
 	if (e.run_t_gev)
 	if (SV_ProfilePlat(e) != PLAT_LINUX)
-		m = m | FS_PWBit(FS_GuardWhy(e.run_t_ghave, e.run_t_gnoleg, e.run_t_gtouch, e.run_t_gkeys));
+		m = m | FS_GuardBits(e.run_t_ghave, e.run_t_gnoleg, e.run_t_gtouch, e.run_t_gkeys, FALSE);
 	if (e.run_t_movebig > RUN_MOVE_STD)
 		m = m | FS_PWBit(PW_MOVE);
 	if (e.run_t_pbad >= 0 && e.run_t_pevbad != e.run_t_pbad)
@@ -19134,6 +19133,10 @@ void(entity e) SV_TimerReport =
 	               e.run_t_pevhave, e.run_t_pevraw, e.run_t_pevfilt,
 	               e.run_t_pevacc, e.run_t_pevbad, e.run_t_pevgrant));
 	// P2175: `bad`'s steps by kind (set guard script setmask), the attempt's latch of them, and inwhy's reasons.
+	// Developer only on a lobby: a per-detector readout is a tuning oracle (review round 3). Not SV_DevOn: that is
+	// true on every lobby (lobby_enable).
+	if (!Lobby_Active() || cvar("developer"))
+	{
 	sprint(e, PRINT_HIGH, sprintf("        inlapse: ev %g \"%g %g %g %g\"", e.run_t_lev,
 	       e.run_t_levset, e.run_t_levguard, e.run_t_levscript, e.run_t_levmask));
 	sprint(e, PRINT_HIGH, sprintf("  latched \"%g %g %g\" run bits %g  inwhy \"%s\"\n", e.run_t_lset0,
@@ -19141,6 +19144,7 @@ void(entity e) SV_TimerReport =
 	// ...and what a finish now would post (its latch adds the live reason).
 	sprint(e, PRINT_HIGH, sprintf("        inpost:  \"%s\"\n",
 	       SV_ProfilePostMask(e, e.run_t_pwmask | SV_ProfileMaskNow(e))));
+	}
 	/*
 	  Build 73, engine Patch 321.  BOTH HASHES, not the verdict, because the whole
 	  failure this replaces was a comparison that agreed for the wrong reason.

@@ -346,6 +346,8 @@ function renderRun(j) {
   if (r.pad) dlRow(dl, "controller", "used (display tag only)");   // P1694
   if (r.oldgame) dlRow(dl, "game", "too old to count scripts or controller use: unchecked (display tag only)");   // P1710
   if (r.marks) dlRow(dl, "marks", frag(span("mono", r.marks), " \u2014 ", marksText(r.marks)));   // P2177
+  else if (r.marks_file) dlRow(dl, "marks", frag(span("mono", r.marks_file), " \u2014 ", marksText(r.marks_file),
+    " (from its file: first failure only, no mid-run detail before P2175)"));
   document.getElementById("rankbtn").hidden = !(r.kind === "run" && r.tier === "community" && r.style !== "tas");
   dlRow(dl, "node", r.node);
   dlRow(dl, "submitted", fmtDate(r.submitted));
@@ -1118,7 +1120,8 @@ document.addEventListener("click", async ev => {
   if (action === "reject" && !confirm("Reject replay #" + RID + "? It leaves the public board until cleared."))
     return;
   if (action === "rank" && !confirm("Move replay #" + RID + " to the ranked board?\n\nReasons: "
-      + (marksText(RUN.run.marks) || "none recorded (its file is read)") + "\nReplay check: "
+      + (marksText(RUN.run.marks) || (RUN.run.marks_file ? marksText(RUN.run.marks_file)
+         + " (from its file: first failure only, no mid-run detail)" : "none recorded")) + "\nReplay check: "
       + (RUN.verdict_explanation ? RUN.verdict_explanation.verdict + " " + RUN.verdict_explanation.why.short : "none yet")
       + "\n\nIt stays marked with these and \"admin:ranked\"."))
     return;
