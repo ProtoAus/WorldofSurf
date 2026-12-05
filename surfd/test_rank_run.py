@@ -84,12 +84,12 @@ def verdict(m, rid, word, at=None):
     db.close()
 
 
-def rank(m, rid):
+def rank(m, rid, **kw):
     db = m.connect()
     try:
         db.execute("BEGIN IMMEDIATE")
         try:
-            out = m.rank_run(db, rid)
+            out = m.rank_run(db, rid, **kw)
         except ValueError as exc:
             db.execute("ROLLBACK")
             return "refused: %s" % exc
@@ -135,8 +135,8 @@ check("fixture: the TF_NOPROFILE runs with no posted reason are on community",
        ("chg", "community", 5, ""), ("chg", "community^rchg", 6, "in:changed"), ("chg", "community", 7, "in:changed")])
 
 check("rank moves chg, its parked and set-aside stage rows; keeps three; drops one behind a faster time",
-      rank(m, rid_of(m, "chg", 33540)), "ranked, board row moved, 2 stage rows moved, 3 kept for their own reasons, "
-      "1 dropped behind a faster ranked time")
+      rank(m, rid_of(m, "chg", 33540)), "ranked, board row moved, 2 stage rows moved, 2 kept for their own reasons, "
+      "1 kept: no reason recorded, 1 dropped behind a faster ranked time")
 rows = {(t, leg): (ms, mk) for t, leg, ms, mk in q(m, "SELECT tier, leg, millis, marks FROM runs WHERE player='chg'")}
 check("...ranked, marked with its reason and the admin's", rows.get(("ranked", 0)), (33540, "in:changed admin:ranked"))
 check("...the parked stage row is parked on ranked, with its own marks", rows.get(("ranked@rchg", 2)),
@@ -182,6 +182,17 @@ db.commit()
 db.close()
 check("a stale PASS or Approve does not count for new evidence", rank(m, rid_of(m, "old", 32800)),
       "refused: not checked yet: wait for the replay check, or watch it and Approve first")
+post(m, "unk", 3290, P, rec(m, "unk", 3290, "runk", P, prof="changed"))
+post(m, "unk", 400, P, leg=2, runid="runk")                                          # an older lobby's stage post
+db = sqlite3.connect(m.DB_PATH)
+db.execute("UPDATE runs SET marks = '' WHERE player='unk' AND leg=2")
+db.commit()
+db.close()
+verdict(m, rid_of(m, "unk", 32900), "PASS")
+check("the admin's second confirm moves a stage row with no recorded reason", rank(m, rid_of(m, "unk", 32900),
+      unknown_stages=True), "ranked, board row moved, 1 stage row moved")
+check("...marked as unknown", q(m, "SELECT tier, marks FROM runs WHERE player='unk' AND leg=2"),
+      [("ranked", "in:? admin:ranked")])
 post(m, "new", 3270, P, rec(m, "new", 3270, "rnew", P, prof="changed"))
 check("a run the replay check has not seen is refused", rank(m, rid_of(m, "new", 32700)),
       "refused: not checked yet: wait for the replay check, or watch it and Approve first")

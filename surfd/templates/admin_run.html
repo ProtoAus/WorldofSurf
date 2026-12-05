@@ -1125,10 +1125,15 @@ document.addEventListener("click", async ev => {
       + (RUN.verdict_explanation ? RUN.verdict_explanation.verdict + " " + RUN.verdict_explanation.why.short : "none yet")
       + "\n\nIt stays marked with these and \"admin:ranked\"."))
     return;
+  // A second question: an older lobby's stage rows carry no reason, and nothing else can ever move them.
+  const extra = action === "rank" && confirm("Also move this run's stage times that have no recorded reason "
+      + "(posted by an older lobby)? They are marked \"in:? admin:ranked\". Cancel keeps them where they are.")
+    ? {stages: "unknown"} : {};
   const note = document.getElementById("note");
   // The submission shown; surfd answers 409 if the run was resubmitted since.
   const submitted = String(RUN.run.submitted);
-  if (await post("/admin/api/review", {rid: String(RID), action, note: note.value, submitted})) {
+  if (await post("/admin/api/review", Object.assign({rid: String(RID), action, note: note.value, submitted},
+                                                    action === "rank" ? extra : {}))) {
     note.value = "";
     loadRun();
   }

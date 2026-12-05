@@ -4358,10 +4358,12 @@ def restage(db, rid, park_only=False):
     return parked, restored
 
 
-def rank_run(db, rid, note=""):
+def rank_run(db, rid, note="", unknown_stages=False):
     """P2177: admin's Rank -- move community replay `rid` (an account's, not rejected, not TAS, not slow motion or
     cursor input, not held by the sweep) and its run's community stage rows whose own reasons are the run's to the
     ranked board, each keeping its marks plus `admin:ranked` (from its file when it was filed before marks).
+    `unknown_stages`: the admin's second confirm, so stage rows with no recorded reason (an older lobby's posts,
+    `in:?`) move too, marked so; nothing else can ever rank a stage row, which has no recording of its own.
     Inside the caller's transaction, through restand/_stage_move, which keep the faster time on each board.
     -> a summary for the admin's reply; raises ValueError when it may not move."""
     rep = db.execute("SELECT * FROM replays WHERE id = ?", (rid,)).fetchone()
@@ -4408,7 +4410,7 @@ def rank_run(db, rid, note=""):
         if nxt is not None:
             restand(db, nxt["id"])          # the player's next best stays on the community board
     board = restand(db, rid)
-    moved, kept, log_rows = 0, 0, []
+    moved, kept, unknown, log_rows = 0, 0, 0, []
     hole = rep["flags"] & TF_UNCERT_ALL
     if rep["runid"] not in ("", "-"):
         # its stage rows: on the board, parked behind a reject on another recording (@runid), or set aside (^runid)
@@ -4420,12 +4422,19 @@ def rank_run(db, rid, note=""):
             # its input reasons beside the run's; `in:?` (none recorded: an older lobby's stage post) could be a banned
             # setting live at the stage's end, so it stays (review round 3)
             own = set(t for t in st_marks.split() if t.startswith("in:"))
-            if (st["flags"] & (TF_UNCERT_ALL | TF_TAS | TF_BANKTAINT)) & ~hole or not own <= words:
-                kept += 1                   # a hole or an input reason of its own (or none recorded): it stays
+            if (st["flags"] & (TF_UNCERT_ALL | TF_TAS | TF_BANKTAINT)) & ~hole or not (own - {"in:?"}) <= words:
+                kept += 1                   # a hole or an input reason of its own: it stays
                 log_rows.append("leg %d kept (%s)" % (st["leg"], st_marks))
                 continue
+            if "in:?" in own and not unknown_stages:
+                unknown += 1                # no reason recorded: only the admin's second confirm moves it
+                log_rows.append("leg %d kept, no reason recorded" % st["leg"])
+                continue
             dest = TIER_RANKED + st["tier"][len(TIER_COMMUNITY):]
+            was = _stage_slot(db, st, dest)
             if _stage_move(db, st, dest):
+                if was is not None:
+                    log_rows.append("leg %d replaced a slower %s %d ms" % (st["leg"], dest, was["millis"]))
                 db.execute("UPDATE runs SET marks = ? WHERE map=? AND track=? AND leg=? AND tier=? AND style=?"
                            " AND player=? AND runid=?", ((st_marks + " admin:ranked").strip(), st["map"], st["track"],
                                                          st["leg"], dest, st["style"], st["player"], st["runid"]))
@@ -4436,8 +4445,9 @@ def rank_run(db, rid, note=""):
     log.info("admin rank: replay %d %s leg %d %d ms (%s) board row %s; stage rows: %s; note %r", rid, rep["map"],
              rep["leg"], rep["millis"], marks, board, ", ".join(log_rows) or "none", (note or "")[:200])
     dropped = sum(1 for r in log_rows if " dropped:" in r)
-    return "ranked, board row %s, %d stage row%s moved%s%s" % (
+    return "ranked, board row %s, %d stage row%s moved%s%s%s" % (
         board, moved, "" if moved == 1 else "s", ", %d kept for their own reasons" % kept if kept else "",
+        ", %d kept: no reason recorded" % unknown if unknown else "",
         ", %d dropped behind a faster ranked time" % dropped if dropped else "")
 
 
