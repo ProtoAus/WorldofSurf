@@ -46,6 +46,13 @@
   padding: 14px 18px; border-radius: 10px; background: rgba(17,17,22,.92); border: 1px solid var(--border);
   font-size: 14px; text-align: center;
 }
+.wgl.route-only { visibility: hidden; }
+.wroute { position: absolute; top: 12px; left: 12px; font-size: 12px; color: var(--dim); pointer-events: none; }
+.wstatus.preview { top: 72px; transform: translateX(-50%); padding: 6px 10px; pointer-events: none; }
+@media (max-width: 550px) {
+  .wroute { top: 7px; left: 8px; font-size: 11px; }
+  .wstatus.preview { top: 64px; font-size: 12px; }
+}
 .wstatus.busy::before {
   content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 10px; vertical-align: -1px;
   border: 2px solid var(--dim); border-top-color: var(--accent); border-radius: 50%; animation: wspin 0.8s linear infinite;

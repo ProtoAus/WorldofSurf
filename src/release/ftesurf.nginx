@@ -210,7 +210,7 @@ location = /ftesurf/board/watch.html {
     alias /srv/nvme/ftesurf-site/board/current/watch.html;
     charset utf-8; charset_types text/css application/javascript text/javascript;
     limit_except GET { deny all; }
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://play.proto.bar https://2a2e9751dc963919eb0896275279ba13.r2.cloudflarestorage.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://play.proto.bar https://maps.proto.bar https://2a2e9751dc963919eb0896275279ba13.r2.cloudflarestorage.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header Cache-Control no-cache always;
@@ -389,7 +389,7 @@ location = /worldofsurf/board/watch.html {
     alias /srv/nvme/ftesurf-site/board/current/watch.html;
     charset utf-8; charset_types text/css application/javascript text/javascript;
     limit_except GET { deny all; }
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://play.proto.bar https://2a2e9751dc963919eb0896275279ba13.r2.cloudflarestorage.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://play.proto.bar https://maps.proto.bar https://2a2e9751dc963919eb0896275279ba13.r2.cloudflarestorage.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header Cache-Control no-cache always;

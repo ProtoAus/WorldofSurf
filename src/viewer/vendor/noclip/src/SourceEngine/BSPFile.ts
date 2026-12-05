@@ -1059,6 +1059,7 @@ export class BSPFile {
     public overlays: BSPOverlay[] = [];
     public models: Model[] = [];
     public pakfile: ZipFile | null = null;
+    public materialReflectivity = new Map<string, [number, number, number]>(); // FTESurf
     public nodelist: BSPNode[] = [];
     public leaflist: BSPLeaf[] = [];
     public cubemaps: Cubemap[] = [];
@@ -1364,6 +1365,7 @@ export class BSPFile {
             const view_width = texdata.getUint32(texdataOffs + 0x18, true);
             const view_height = texdata.getUint32(texdataOffs + 0x1C, true);
             const texName = readString(texstrData, texstrTable[nameTableStringID]).toLowerCase();
+            this.materialReflectivity.set(texName.toLowerCase(), [reflectivityR, reflectivityG, reflectivityB]);
             texinfos.push({ textureMapping, lightmapMapping, flags, texName });
         }
         //#endregion

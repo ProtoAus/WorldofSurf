@@ -21,6 +21,10 @@
 
 ## next
 
+### P2157 Watch website replays sooner
+- The website's 3D replay page loads maps from the map server again, so runs such as those on surf_centipedes play without asking for a folder.
+- The route, speed and timeline play while the map downloads. You can pick your World of Surf or Steam folders so missing textures show; nothing is uploaded.
+
 ### P2153 GoldSrc maps show their 3D models and ramps
 - Imported GoldSrc maps such as Demise and Cyberwave now draw their 3D models, including ramps that were missing. Cyberwave's moving trains run along their paths again.
 - Maps with many of these models, such as Cyberwave, render much faster. Source maps are unchanged.

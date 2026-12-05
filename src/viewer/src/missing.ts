@@ -1,7 +1,5 @@
-// Stand-ins for the Valve content a map names but nobody provided: a material
-// that is not there becomes a flat, muted colour picked from its name, lit by
-// the map's own lightmaps -- so walls, ramps and floors stay apart without one
-// pixel of the texture. Tool materials become hidden, normal maps flat.
+// Missing base textures use a generated tile, tinted by the BSP or WOS colour
+// index and lit by the map. No source image pixels are needed or reconstructed.
 import ArrayBufferSlice from '../vendor/noclip/src/ArrayBufferSlice.js';
 
 export const MISSING_DIR = 'materials/__missing/';
@@ -13,25 +11,64 @@ function hash(s: string): number {
     return h >>> 0;
 }
 
-// A 4x4 RGBA8888 VTF 7.2, the layout VTF.ts reads: image data at 0x50, no low-res image.
-function vtf(r: number, g: number, b: number): ArrayBufferSlice {
-    const buf = new ArrayBuffer(0x50 + 64);
+export type Colour = readonly [number, number, number];
+
+export function parsePalette(text: string): Map<string, Colour> {
+    const colours = new Map<string, Colour>();
+    for (const line of text.split('\n')) {
+        const m = /^([\w./+-]+) ([0-9a-f]{6}) /i.exec(line);
+        if (!m) continue;
+        const rgb = parseInt(m[2], 16);
+        colours.set(m[1].toLowerCase(), [rgb >> 16, (rgb >> 8) & 255, rgb & 255]);
+    }
+    return colours;
+}
+
+function vtf(colour: Colour, tile?: number): ArrayBufferSlice {
+    const side = tile === undefined ? 4 : 32;
+    let pixels = new Uint8Array(side * side * 4);
+    for (let y = 0; y < side; y++) {
+        for (let x = 0; x < side; x++) {
+            const i = 4 * (y * side + x);
+            const factor = tile === undefined ? 1 : tile === 0 ? ((x + y) % 16 < 3 ? 0.81 : 1.045)
+                : tile === 1 ? (((x >> 4) ^ (y >> 4)) ? 0.93 : 1.07)
+                : (y % 16 < 2 || (x + (y < 16 ? 8 : 0)) % 16 < 2 ? 0.85 : 1.04);
+            for (let c = 0; c < 3; c++) pixels[i + c] = Math.min(255, Math.round(colour[c] * factor));
+            pixels[i + 3] = 255;
+        }
+    }
+    const levels = [pixels];
+    for (let size = side; tile !== undefined && size > 1; size >>= 1) {
+        const half = size >> 1;
+        const smaller = new Uint8Array(half * half * 4);
+        for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+            const i = 4 * (2 * y * size + 2 * x);
+            for (let c = 0; c < 4; c++) smaller[(y * half + x) * 4 + c] =
+                Math.round((pixels[i + c] + pixels[i + c + 4] + pixels[i + c + 4 * size] + pixels[i + c + 4 * size + 4]) / 4);
+        }
+        levels.push(pixels = smaller);
+    }
+    // RGBA8888 VTF 7.2 stores image mips smallest first, without a thumbnail.
+    const buf = new ArrayBuffer(0x50 + levels.reduce((n, level) => n + level.length, 0));
     const v = new DataView(buf);
     [0x56, 0x54, 0x46, 0].forEach((c, i) => v.setUint8(i, c));
     v.setUint32(0x04, 7, true);
     v.setUint32(0x08, 2, true);
     v.setUint32(0x0C, 0x50, true);
-    v.setUint16(0x10, 4, true);
-    v.setUint16(0x12, 4, true);
+    v.setUint16(0x10, side, true);
+    v.setUint16(0x12, side, true);
     v.setUint16(0x18, 1, true);             // frames
     v.setFloat32(0x20, 0.5, true); v.setFloat32(0x24, 0.5, true); v.setFloat32(0x28, 0.5, true);
     v.setFloat32(0x30, 1, true);
     v.setUint32(0x34, 0, true);             // RGBA8888
-    v.setUint8(0x38, 1);                    // one mip level
+    v.setUint8(0x38, levels.length);
     v.setUint32(0x39, 0xFFFFFFFF, true);    // no low-res image
     v.setUint16(0x41, 1, true);             // depth
-    for (let i = 0; i < 16; i++) {
-        v.setUint8(0x50 + i * 4, r); v.setUint8(0x51 + i * 4, g); v.setUint8(0x52 + i * 4, b); v.setUint8(0x53 + i * 4, 255);
+    const bytes = new Uint8Array(buf);
+    let offset = 0x50;
+    for (const level of levels.reverse()) {
+        bytes.set(level, offset);
+        offset += level.length;
     }
     return new ArrayBufferSlice(buf);
 }
@@ -44,22 +81,14 @@ function hsl(h: number, s: number, l: number): [number, number, number] {
     return [f(0), f(8), f(4)];
 }
 
-const textures = new Map<string, ArrayBufferSlice>();
-
-export function missingTexture(path: string): ArrayBufferSlice {
-    let t = textures.get(path);
-    if (t !== undefined) return t;
+export function missingTexture(path: string, indexed?: Colour): ArrayBufferSlice {
     const name = path.slice(path.lastIndexOf('/') + 1);
-    if (/(_normal|_nrm|_bump|_n|_ssbump|normal)\.vtf$/.test(name))
-        t = vtf(128, 128, 255);
-    else if (path.startsWith('materials/detail/') || /_detail\.vtf$/.test(name))
-        t = vtf(128, 128, 128);
-    else {
-        const h = hash(path);
-        t = vtf(...hsl(200 + (h % 60) - 30, 0.10 + ((h >>> 8) % 10) / 100, 0.44 + ((h >>> 16) % 22) / 100));
-    }
-    textures.set(path, t);
-    return t;
+    if (/(_normal|_nrm|_bump|_n|_ssbump|normal)$/.test(name)) return vtf([128, 128, 255]);
+    if (path.startsWith('detail/') || name.endsWith('_detail')) return vtf([128, 128, 128]);
+    if (path.startsWith('skybox/')) return vtf([112, 134, 158]);
+    const h = hash(path);
+    const colour = indexed ?? hsl(h % 360, 0.14 + ((h >>> 8) % 12) / 100, 0.44 + ((h >>> 16) % 22) / 100);
+    return vtf(colour, (h >>> 16) % 3);
 }
 
 export function missingMaterial(path: string): ArrayBufferSlice {

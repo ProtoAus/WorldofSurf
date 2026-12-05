@@ -7364,16 +7364,11 @@ WEB_PAGE = 50            # rows per /board/api/map call
 WEB_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
            "font-src 'self'; connect-src 'self'; img-src 'self'; "
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-# The 3D viewer's page (Patch 825) also fetches the map's BSP the way the game
-# does: play.proto.bar/maps/<map>.bsp, which answers with a presigned redirect
-# into R2 (tools/r2gateway.md). CSP checks every hop, so both hosts are named --
-# the bucket's own endpoint, not *.r2.cloudflarestorage.com, which is any
-# account's. Every map download's 302 names it already. Each hop also needs
-# CORS from its own server; until it has it, the page reads the BSP from the
-# viewer's own game folder instead.
+# Map/zone downloads redirect from play.proto.bar to maps.proto.bar, or to
+# the bucket's exact R2 endpoint in signed-URL mode. CSP and CORS check every hop.
 WEB_R2_ORIGIN = "https://2a2e9751dc963919eb0896275279ba13.r2.cloudflarestorage.com"
 WEB_CSP_WATCH = WEB_CSP.replace(
-    "connect-src 'self'", "connect-src 'self' https://play.proto.bar " + WEB_R2_ORIGIN)
+    "connect-src 'self'", "connect-src 'self' https://play.proto.bar https://maps.proto.bar " + WEB_R2_ORIGIN)
 # Ordinary community (demoted) runs stay private (Patch 355); only isolated
 # TAS times are public. A map opens on the first of these with rows, else
 # the first board it has.

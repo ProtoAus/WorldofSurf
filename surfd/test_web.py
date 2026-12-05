@@ -1596,10 +1596,10 @@ def main():
                        ("watch.css", "text/css")):
         r = get(m, "/board/" + name)
         check("/board/%s is 200 %s" % (name, mime), (r.status_code, r.mimetype), (200, mime))
-    check("the viewer page may fetch the map host and R2, and nothing else new",
+    check("the viewer may fetch the map route, CDN and exact R2 origin only",
           get(m, "/board/watch.html").headers.get("Content-Security-Policy"),
           m.WEB_CSP.replace("connect-src 'self'", "connect-src 'self' https://play.proto.bar "
-                            + m.WEB_R2_ORIGIN))
+                            "https://maps.proto.bar " + m.WEB_R2_ORIGIN))
     check("...naming the bucket's own endpoint, not every account's",
           bool(re.fullmatch(r"https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com", m.WEB_R2_ORIGIN)), True)
     check("...and every other board path keeps the board's",

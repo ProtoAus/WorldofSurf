@@ -7,7 +7,10 @@ import { BSPRenderer, SkyboxRenderer, SourceLoadContext, SourceRenderContext, So
 import { vec3 } from 'gl-matrix';
 import ArrayBufferSlice from '../vendor/noclip/src/ArrayBufferSlice.js';
 import { BSPFile } from '../vendor/noclip/src/SourceEngine/BSPFile.js';
-import { Fetcher, GameFiles, HttpSource, MapFileSystem, Mount } from './files.js';
+import { Fetcher, GameFiles, HttpSource, MapFileSystem, Mount, validMapName } from './files.js';
+import { RoutePreview } from './preview.js';
+import { bspPalette } from './bsp-palette.js';
+import { parsePalette } from './missing.js';
 import { newPose, poseAt, Pose, sampleAt, wrap } from './playback.js';
 import { FL_DUCKED, FL_ONGROUND, KEY_BACK, KEY_DUCK, KEY_FORWARD, KEY_JUMP, KEY_LEFT, KEY_RIGHT, parseRec, Rec } from './rec.js';
 import { DebugDraw } from '../vendor/noclip/src/gfx/helpers/DebugDraw.js';
@@ -54,6 +57,7 @@ function status(msg: string, busy = false): void {
     s.textContent = msg;
     s.hidden = msg === '';
     s.classList.toggle('busy', busy);
+    s.classList.toggle('preview', rec !== null);
 }
 
 // ---- state -----------------------------------------------------------------
@@ -62,6 +66,9 @@ const files = new GameFiles();
 const fetcher = new Fetcher(files);
 let view: View | null = null;
 let rec: Rec | null = null;
+let preview: RoutePreview | null = null;
+let runLoad = 0;
+let storeReady: Promise<unknown>;
 let runInfo: any = null;
 let mapName = '';
 let T = 0, t0 = 0, t1 = 0;
@@ -107,19 +114,42 @@ async function fetchJSON(url: string): Promise<any> {
 
 async function loadRunFromBoard(rid: number): Promise<void> {
     status('Loading the run…', true);
-    runInfo = await fetchJSON(`api/run/${rid}`);
-    showInfo(runInfo);
-    const track = await fetchJSON(`api/run/${rid}/track`);
+    const mine = ++runLoad;
+    const [firstMap, track] = await Promise.all([
+        fetchJSON(`api/run/${rid}`).then((info) => {
+            if (mine !== runLoad) return {};
+            runInfo = info;
+            showInfo(info);
+            mapName = String(info.map).toLowerCase();
+            mapButtons();
+            return { loading: loadMap() };
+        }),
+        fetchJSON(`api/run/${rid}/track`),
+    ]);
+    if (mine !== runLoad) return;
+    const earlyMap = mapName;
     setRec(parseRec(track.rec));
+    computeStats(rec!);
+    if (worldUnavailable) status(worldUnavailable);
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const at = Number(hash.get('t'));
+    if (Number.isFinite(at) && hash.has('t')) T = Math.max(t0, Math.min(t1, at));
+    poseAt(rec!, T, pose);
+    void loadZones();
+    if (earlyMap !== mapName) await loadMap();
+    else await firstMap.loading;
 }
 
 function setRec(r: Rec): void {
     if (r.n === 0) throw new Error('this recording has no samples');
     rec = r;
+    preview = new RoutePreview(r);
+    $('wstatus').classList.add('preview');
     t0 = r.n > 0 ? Math.max(r.t[0], -1) : 0;
     t1 = r.end ?? (r.n > 0 ? r.t[r.n - 1] : 0);
     T = Math.max(t0, 0);
-    mapName = r.head.get('map') ?? '';
+    mapName = (r.head.get('map') ?? '').toLowerCase();
+    mapButtons();
     maxSpeed = 1;
     for (let i = 0; i < r.n; i++)
         maxSpeed = Math.max(maxSpeed, Math.hypot(r.v[i * 3], r.v[i * 3 + 1]));
@@ -136,7 +166,7 @@ function setRec(r: Rec): void {
 async function loadZones(): Promise<void> {
     zones = [];
     const map = mapName, of = rec;
-    if (map === '') return;
+    if (!validMapName(map)) return;
     let got: Zone[] = [];
     try {
         const r = await fetch(ZONE_URL(map), { credentials: 'omit' });
@@ -175,95 +205,141 @@ function computeSplits(): void {
     showSplits();
 }
 
-async function bspBytes(name: string): Promise<ArrayBufferSlice> {
-    const local = await files.findMap(name);
-    const fromFolder = async () => {
-        status(`Reading ${name}.bsp from your game files…`, true);
-        mapSource = 'folder';
-        return new ArrayBufferSlice(await local!.arrayBuffer());
+type MapData = { bytes: ArrayBufferSlice; source: string };
+
+async function bspBytes(name: string, signal: AbortSignal, report: (msg: string) => void): Promise<MapData> {
+    const fromFolder = async (file: { arrayBuffer(): Promise<ArrayBuffer> }): Promise<MapData> => {
+        report(`Reading ${name}.bsp from your disk…`);
+        return { bytes: new ArrayBufferSlice(await file.arrayBuffer()), source: 'folder' };
     };
-    status(`Downloading ${name}.bsp…`, true);
-    // A kept copy is used when the download's length and date say it is the
-    // same build (the route redirects to a new signed URL each time, so the
-    // browser's own cache never matches); the download is then dropped.
-    const ac = new AbortController();
-    let r: Response;
+    const explicit = await files.findMap(name, true);
+    signal.throwIfAborted();
+    if (explicit) return fromFolder(explicit);
+    report(`Downloading ${name}.bsp…`);
+    // Start the network request without waiting for IndexedDB or Steam scans.
     try {
-        r = await fetch(MAP_URL(name), { credentials: 'omit', signal: ac.signal });
+        const r = await fetch(MAP_URL(name), { credentials: 'omit', signal });
         if (!r.ok) throw new Error(`map download: ${r.status}`);
+        const total = Number(r.headers.get('content-length') ?? 0);
+        const local = files.mounts.length ? await files.findMap(name, false) : null;
+        signal.throwIfAborted();
+        if (total > 0 && local?.size === total) {
+            void r.body?.cancel().catch(() => undefined);
+            return fromFolder(local);
+        }
+        const ver = `${total}|${r.headers.get('last-modified') ?? ''}`;
+        await storeReady;
+        const kept = total > 0 && settings.keepMaps ? await maps.get(name, ver) : null;
+        signal.throwIfAborted();
+        if (kept !== null && kept.byteLength === total) {
+            void r.body?.cancel().catch(() => undefined);
+            return { bytes: new ArrayBufferSlice(kept), source: 'kept' };
+        }
+        let got = 0, last = -Infinity;
+        const meter = new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) {
+            const now = performance.now();
+            got += chunk.byteLength;
+            if (now - last >= 250) {
+                last = now;
+                const size = total > 0 ? `${mb(got)} / ${mb(total)}` : mb(got);
+                report(`Downloading ${name}.bsp (${size})…`);
+            }
+            controller.enqueue(chunk);
+        }});
+        const data = await (r.body ? new Response(r.body.pipeThrough(meter)).arrayBuffer() : r.arrayBuffer());
+        if (data.byteLength < 8 || new DataView(data).getUint32(0, true) !== 0x50534256)
+            throw new Error('download was not a Source BSP');
+        if (settings.keepMaps && total > 0 && data.byteLength === total)
+            void maps.put(name, data, ver).then(showStore);
+        return { bytes: new ArrayBufferSlice(data), source: 'download' };
     } catch (e) {
-        if (local !== null) return fromFolder();
-        const any = await maps.get(name);
+        signal.throwIfAborted();
+        const local = await files.findMap(name, false);
+        if (local) return fromFolder(local);
+        await storeReady;
+        const any = settings.keepMaps ? await maps.get(name) : null;
         if (any === null) throw e;
-        status(`Offline: using the copy of ${name}.bsp kept on this PC…`, true);
-        mapSource = 'kept offline';
-        return new ArrayBufferSlice(any);
+        return { bytes: new ArrayBufferSlice(any), source: 'kept offline' };
     }
-    const total = Number(r.headers.get('content-length') ?? 0);
-    // A game folder's copy, when it is the size of the server's build: another
-    // build of the same name (a Momentum or CS:S install's) is not the run's map.
-    if (local !== null && (local as File).size === total) {
-        ac.abort();
-        return fromFolder();
-    }
-    const ver = `${total}|${r.headers.get('last-modified') ?? ''}`;
-    const kept = total > 0 ? await maps.get(name, ver) : null;
-    if (kept !== null && kept.byteLength === total) {
-        ac.abort();
-        status(`Using the copy of ${name}.bsp kept on this PC…`, true);
-        mapSource = 'kept';
-        return new ArrayBufferSlice(kept);
-    }
-    mapSource = 'download';
-    const reader = r.body!.getReader();
-    const parts: Uint8Array[] = [];
-    let got = 0;
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        got += value.byteLength;
-        if (total > 0) status(`Downloading ${name}.bsp… ${Math.round(got / total * 100)}% of ${(total / 1048576).toFixed(1)} MB`, true);
-    }
-    const buf = new Uint8Array(got);
-    let off = 0;
-    for (const p of parts) { buf.set(p, off); off += p.byteLength; }
-    if (settings.keepMaps && total > 0 && got === total)
-        void maps.put(name, buf, ver).then(showStore);
-    return new ArrayBufferSlice(buf.buffer);
 }
 
-let mapLoads = 0;   // a newer load wins; an older one finishing late is dropped
+let mapLoads = 0;
+let transfer: { name: string; ac: AbortController; promise: Promise<MapData> } | null = null;
+let sceneMap = '';
+let worldUnavailable = '';
 
-async function loadMap(): Promise<void> {
-    if (view === null || mapName === '') return;
+async function loadMap(reloadBytes = false): Promise<void> {
     const mine = ++mapLoads;
-    let bytes: ArrayBufferSlice;
+    const name = mapName;
+    if (view?.scene && sceneMap !== name) {
+        view.scene.destroy(view.device);
+        view.scene = null;
+    }
+    if (!validMapName(name)) {
+        transfer?.ac.abort();
+        transfer = null;
+        status('This recording does not name a valid map.');
+        return;
+    }
+    if (worldUnavailable) { status(worldUnavailable); return; }
+    if (reloadBytes || transfer?.name !== name) {
+        transfer?.ac.abort();
+        const ac = new AbortController();
+        const promise = bspBytes(name, ac.signal, (msg) => {
+            if (transfer?.ac === ac && name === mapName) status(msg, true);
+        });
+        transfer = { name, ac, promise };
+    }
+    const pending = transfer;
+    let result: MapData;
     try {
-        bytes = await bspBytes(mapName);
-    } catch (e) {
-        status(`${mapName}.bsp could not be downloaded here. Pick your game folder below and it is read from your disk instead.`);
+        result = await pending.promise;
+    } catch {
+        if (transfer === pending) transfer = null;
+        if (mine !== mapLoads) return;
+        status(`Couldn’t download ${name}.bsp. Retry or choose your World of Surf maps folder or BSP file below.`);
         $('wfiles').classList.add('ask');
         return;
     }
-    status(`Building ${mapName}…`, true);
-    await new Promise((r) => setTimeout(r, 0));
+    if (mine !== mapLoads) return;
+    status(`Building ${name}…`, true);
+    // Let the route and controls paint before the synchronous BSP parse.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    if (mine !== mapLoads || view === null) return;
     try {
-        await buildScene(view, bytes, mine);
+        await buildScene(view, result, name, mine);
     } catch (e) {
-        status(`${mapName} could not be drawn (${(e as Error).message}).`);
+        if (mine !== mapLoads) return;
+        status(`${name} could not be drawn (${(e as Error).message}). You can still play the route preview.`);
+        $('wfiles').classList.add('ask');
     }
 }
 
-async function buildScene(view: View, bytes: ArrayBufferSlice, mine: number): Promise<void> {
-    const fs = new MapFileSystem(fetcher, gameFiles, settings.keepGame);
+async function buildScene(view: View, data: MapData, name: string, mine: number): Promise<void> {
+    const bsp = new BSPFile(data.bytes, name);
+    const colours = bspPalette(bsp.materialReflectivity);
     for (const m of files.mounts) {
-        for (const stem of m.vpks)
-            await fs.createVPKMount(stem);
+        if (!m.palette) continue;
+        const local = await files.file(m.palette);
+        if (!local || local.size === undefined || local.size > 4 * 1024 * 1024) continue;
+        try {
+            const text = new TextDecoder().decode(await local.arrayBuffer());
+            for (const [path, rgb] of parsePalette(text)) colours.set(path, rgb);
+        } catch { /* The BSP palette works without a local colour index. */ }
+        break;
+    }
+    const fs = new MapFileSystem(fetcher, gameFiles, settings.keepGame, colours);
+    for (const m of files.mounts) {
+        for (const stem of m.vpks) {
+            try { await fs.createVPKMount(stem); }
+            catch (e) {
+                fs.vpk.pop(); // createVPKMount reserves a slot before reading the index
+                console.warn('Could not mount a selected content pack', e);
+            }
+        }
         if (m.loose !== null) fs.addLoose(m.loose.base, m.loose.files);
     }
-    lastFs = fs;
-    const bsp = new BSPFile(bytes, mapName);
+    if (mine !== mapLoads) return;
     if (bsp.pakfile !== null) fs.addPakFile(bsp.pakfile);
 
     const loadContext = new SourceLoadContext(fs);
@@ -296,10 +372,17 @@ async function buildScene(view: View, bytes: ArrayBufferSlice, mine: number): Pr
         dd.pushPasses(builder, colour, depth);
     };
 
-    if (mine !== mapLoads) { renderer.destroy(view.device); return; }
-    if (view.scene !== null) view.scene.destroy(view.device);
+    if (mine !== mapLoads || worldUnavailable) { renderer.destroy(view.device); return; }
+    const firstScene = view.scene === null;
+    view.scene?.destroy(view.device);
     view.scene = renderer;
+    if (firstScene && mode === 'free') view.placeEye(pose.x, pose.y, pose.eyeZ, pose.pitch, pose.yaw);
+    lastFs = fs;
+    sceneMap = name;
+    mapSource = data.source;
     builds++;
+    renderError = '';
+    $('wfiles').classList.remove('ask');
     status('');
     setTimeout(showStore, 3000);   // the textures it kept land as they load
 }
@@ -328,46 +411,69 @@ function showMounts(): void {
     }
 }
 
-async function addedFiles(found: Mount[]): Promise<void> {
-    showMounts();
-    if (found.length === 0) return;
-    if (found.every((m) => m.vpks.length === 0) && !(await files.findMap(mapName))) {
-        status(`No game content in that folder. Choose Counter-Strike Source (or Half-Life 2, or Momentum Mod Playtest) inside steamapps\\common.`);
-        return;
-    }
-    $('wfiles').classList.remove('ask');
-    await loadMap();
+function mapButtons(): void {
+    const enabled = validMapName(mapName);
+    for (const id of ['wpickmaps', 'wpickbsp', 'wretry']) $<HTMLButtonElement>(id).disabled = !enabled;
 }
 
-// The folder input first: Chrome's and Edge's folder picker refuses anything
-// under Program Files ("contains system files"), which is where Steam keeps its
-// default library. The picker stays for a library on another drive.
-async function pickNative(): Promise<void> {
+function filesNote(text: string): void { $('wfilenote').textContent = text; }
+
+async function addedFiles(found: Mount[]): Promise<void> {
+    showMounts();
+    if (found.length === 0) {
+        filesNote('No supported Steam game in that folder. Choose the game or its steamapps/common folder. For World of Surf, use Choose WOS maps folder.');
+        return;
+    }
+    filesNote('Steam game content connected. Files stay on this device.');
+    if (validMapName(mapName)) await loadMap();
+}
+
+async function addedMaps(found: boolean, name: string): Promise<void> {
+    if (name !== mapName) return;
+    if (!found) {
+        filesNote(`That selection doesn’t contain ${name}.bsp. Choose its maps folder or select the BSP directly.`);
+        return;
+    }
+    filesNote(`Using ${name}.bsp from this device.`);
+    showMounts();
+    await loadMap(true);
+}
+
+// A stable picker ID lets Chromium reopen the visitor's last location. It
+// cannot start at an arbitrary absolute path or read any folder without consent.
+async function pickNative(kind: 'steam' | 'maps'): Promise<void> {
     const w = window as any;
+    const name = mapName;
     if (typeof w.showDirectoryPicker !== 'function') {
-        $('wdir').click();
+        $(kind === 'maps' ? 'wmapdir' : 'wdir').click();
         return;
     }
     try {
-        const h = await w.showDirectoryPicker({ id: 'steamgame', mode: 'read' });
-        const found = await files.addHandle(h);
-        if (found.some((m) => m.game !== 'maps folder')) void rememberFolder(h);
-        await addedFiles(found);
+        const h = await w.showDirectoryPicker({ id: kind === 'maps' ? 'wos-maps' : 'steamgame', mode: 'read' });
+        if (kind === 'maps') {
+            await addedMaps(await files.addMapHandle(h, name), name);
+        } else {
+            const found = await files.addHandle(h);
+            if (found.length) void rememberFolder(h);
+            await addedFiles(found);
+        }
     } catch (e) {
-        if ((e as Error).name !== 'AbortError') status(String(e));
+        if ((e as Error).name !== 'AbortError')
+            filesNote('The browser couldn’t open that folder. Try the folder input link or choose the BSP file directly.');
     }
 }
 
 // Folders remembered from the picker: mounted at once if the browser kept the
 // permission, else a button, since asking needs a click.
 async function reconnectFolders(): Promise<void> {
+    let connected = false;
     const box = $('wreconnect');
     const saved = await savedFolders();
     $('wforget').hidden = saved.length === 0;
     for (const h of saved) {
         if (await folderPermission(h, false) === 'granted') {
             try {
-                await files.addHandle(h);
+                if ((await files.addHandle(h)).length) connected = true;
             } catch {
                 // A folder that cannot be read now: the page goes on without it.
             }
@@ -383,6 +489,7 @@ async function reconnectFolders(): Promise<void> {
         box.append(b);
     }
     showMounts();
+    if (connected && validMapName(mapName)) await loadMap();
 }
 
 function mb(bytes: number): string {
@@ -429,7 +536,7 @@ function placeCamera(v: View): void {
 const scratch = vec3.create(), scratch2 = vec3.create();
 
 // Labels in 2D over the 3D: the record's name above its body, zone names.
-function drawOverlay(v: View): void {
+function drawOverlay(v: View | null): void {
     const c = $<HTMLCanvasElement>('woverlay');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = c.clientWidth, h = c.clientHeight;
@@ -441,6 +548,10 @@ function drawOverlay(v: View): void {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     if (rec === null) return;
+    if (!v?.scene || contextLost || renderError !== '') {
+        preview?.draw(g, w, h, pose);
+        return;
+    }
     g.font = '600 12px system-ui, sans-serif';
     g.textAlign = 'center';
     g.lineWidth = 3;
@@ -535,7 +646,7 @@ function buildTimeline(): void {
 let last = 0, frames = 0;
 // What the page says it did, for tools/shot.mjs (and anyone's console).
 (window as any).watchState = () => ({
-    frames, T, mode, playing, map: mapName, samples: rec?.n ?? 0, scene: view?.scene !== null,
+    frames, T, mode, playing, map: mapName, samples: rec?.n ?? 0, scene: !!view?.scene && !contextLost && renderError === '',
     ghost: ghost ? { name: ghost.info.name, samples: ghost.rec.n, at: [gpose.x, gpose.y, gpose.z], gap: ghostGap() } : null,
     mounts: files.mounts.map((m) => m.game), status: $('wstatus').hidden ? '' : $('wstatus').textContent,
     eye: [pose.x, pose.y, pose.eyeZ, pose.pitch, pose.yaw],
@@ -559,7 +670,7 @@ function loop(now: number): void {
         if (renderError === '') {
             renderError = String((e as Error)?.message ?? e);
             console.error(e);
-            status(`The 3D view failed on this map (${renderError}). The run's numbers below still work.`);
+            status(`The 3D view failed on this map (${renderError}). Route playback is still available.`);
         }
     }
     requestAnimationFrame(loop);
@@ -568,19 +679,24 @@ function loop(now: number): void {
 function step(now: number): void {
     const dt = last === 0 ? 0 : Math.min(now - last, 100);
     last = now;
-    if (view !== null && rec !== null) {
+    if (rec !== null) {
         if (playing) {
             T += dt / 1000 * speed;
             if (T >= t1) { T = t1; setPlaying(false); }
         }
         poseAt(rec, T, pose);
         if (ghost !== null) poseAt(ghost.rec, T, gpose);
-        if (mode === 'chase' && view.input.buttons & 1) {
-            orbitYaw = wrap(orbitYaw - view.input.getMouseDeltaX() * 0.25);
-            orbitPitch = Math.max(-80, Math.min(85, orbitPitch + view.input.getMouseDeltaY() * 0.25));
+        const hasWorld = !!view?.scene && !contextLost && renderError === '';
+        $('wroute').hidden = hasWorld;
+        $('wgl').classList.toggle('route-only', !hasWorld);
+        if (hasWorld && view !== null) {
+            if (mode === 'chase' && view.input.buttons & 1) {
+                orbitYaw = wrap(orbitYaw - view.input.getMouseDeltaX() * 0.25);
+                orbitPitch = Math.max(-80, Math.min(85, orbitPitch + view.input.getMouseDeltaY() * 0.25));
+            }
+            placeCamera(view);
+            view.frame(dt, Number($<HTMLSelectElement>('wfov').value));
         }
-        placeCamera(view);
-        view.frame(dt, Number($<HTMLSelectElement>('wfov').value));
         drawOverlay(view);
         updateHud();
         drawGraph();
@@ -871,8 +987,21 @@ function wire(): void {
     $<HTMLSelectElement>('wspeed').addEventListener('change', (e) => { speed = Number((e.target as HTMLSelectElement).value); });
     for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-cam]')))
         b.addEventListener('click', () => setMode(b.dataset.cam as CamMode));
-    $('wpick').addEventListener('click', () => $('wdir').click());
-    $('wnative').addEventListener('click', (e) => { e.preventDefault(); void pickNative(); });
+    const windows = /Windows/i.test(navigator.userAgent);
+    const steamPath = $<HTMLSelectElement>('wsteamchoices');
+    steamPath.value = windows ? 'windows' : 'linux';
+    const showSteamPath = () => {
+        $('wsteampath').textContent = steamPath.selectedOptions[0].dataset.path ?? '';
+        $('wcopy').textContent = 'Copy';
+    };
+    steamPath.addEventListener('change', showSteamPath);
+    showSteamPath();
+    $('wpick').addEventListener('click', () => { void pickNative('steam'); });
+    $('wfilefolder').addEventListener('click', (e) => { e.preventDefault(); $('wdir').click(); });
+    $('wpickmaps').addEventListener('click', () => { void pickNative('maps'); });
+    $('wmapfolderinput').addEventListener('click', (e) => { e.preventDefault(); $('wmapdir').click(); });
+    $('wpickbsp').addEventListener('click', () => $('wbsp').click());
+    $('wretry').addEventListener('click', () => { void loadMap(true); });
     $('wcopy').addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText($('wsteampath').textContent ?? '');
@@ -890,18 +1019,36 @@ function wire(): void {
     gc.addEventListener('pointerdown', (e) => { gc.setPointerCapture(e.pointerId); seekGraph(e); });
     gc.addEventListener('pointermove', (e) => { if (gc.hasPointerCapture(e.pointerId)) seekGraph(e); });
     $<HTMLInputElement>('wdir').addEventListener('change', async (e) => {
-        const list = (e.target as HTMLInputElement).files;
+        const input = e.target as HTMLInputElement;
         try {
-            if (list && list.length) await addedFiles(await files.addList(list));
+            if (input.files?.length) await addedFiles(await files.addList(input.files));
         } catch (err) {
-            status(`That folder could not be read (${(err as Error).message}).`);
-        }
+            filesNote(`That folder could not be read (${(err as Error).message}).`);
+        } finally { input.value = ''; }
+    });
+    $<HTMLInputElement>('wmapdir').addEventListener('change', async (e) => {
+        const input = e.target as HTMLInputElement;
+        const name = mapName;
+        try {
+            if (input.files?.length) await addedMaps(await files.addMapList(input.files, name), name);
+        } catch (err) {
+            filesNote(`That folder could not be read (${(err as Error).message}).`);
+        } finally { input.value = ''; }
+    });
+    $<HTMLInputElement>('wbsp').addEventListener('change', async (e) => {
+        const input = e.target as HTMLInputElement;
+        const f = input.files?.[0];
+        input.value = '';
+        if (f) await addedMaps(files.useMapFile(f, mapName), mapName);
     });
     $<HTMLInputElement>('wrecfile').addEventListener('change', async (e) => {
         const f = (e.target as HTMLInputElement).files?.[0];
         if (!f) return;
         try {
             const r = parseRec(await f.text());
+            if (r.n === 0) throw new Error('this recording has no samples');
+            ++runLoad;
+            setPlaying(false);
             runInfo = null;
             ghost = null;
             graph = null;
@@ -947,23 +1094,24 @@ function wire(): void {
 
 async function main(): Promise<void> {
     wire();
-    await Promise.all([maps.open(), gameFiles.open()]);
-    applySettings('storeGB');
-    showStore();
-    await reconnectFolders().catch(() => undefined);
+    storeReady = Promise.all([maps.open(), gameFiles.open()]).then(() => {
+        applySettings('storeGB');
+        showStore();
+    });
     try {
         view = new View($<HTMLCanvasElement>('wgl'), fetcher);
+        view.canvas.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            contextLost = true;
+            worldUnavailable = 'The 3D view lost its graphics context. Reload for 3D; route playback still works.';
+            ++mapLoads;
+            transfer?.ac.abort();
+            transfer = null;
+            status(worldUnavailable);
+        });
     } catch (e) {
-        status(String((e as Error).message));
-        return;
+        worldUnavailable = `${(e as Error).message} You can still play the route preview.`;
     }
-    // A lost WebGL context (the browser freeing GPU memory, a driver reset) leaves a
-    // black view that still "renders" thousands of empty frames a second. Say so.
-    view.canvas.addEventListener('webglcontextlost', (e) => {
-        e.preventDefault();
-        contextLost = true;
-        status('The 3D view lost the graphics card (the browser can take it back when memory runs short). Reload the page to bring it back.');
-    });
     requestAnimationFrame(loop);
 
     const hash = new URLSearchParams(location.hash.slice(1));
@@ -974,18 +1122,22 @@ async function main(): Promise<void> {
     const rid = Number(hash.get('r'));
     if (!(rid > 0)) {
         status('Open a run from the board, or a .rec file from your disk below.');
-        return;
+    } else {
+        try {
+            await loadRunFromBoard(rid);
+        } catch (e) {
+            if (runLoad === 1) {
+                ++runLoad;
+                ++mapLoads;
+                transfer?.ac.abort();
+                transfer = null;
+                status(`This run could not be loaded (${(e as Error).message}).`);
+            }
+        }
     }
-    try {
-        await loadRunFromBoard(rid);
-        computeStats(rec!);
-        const at = Number(hash.get('t'));
-        if (Number.isFinite(at) && hash.has('t')) T = Math.max(t0, Math.min(t1, at));
-        poseAt(rec!, T, pose);
-        await Promise.all([loadZones(), loadMap()]);
-    } catch (e) {
-        status(`This run could not be loaded (${(e as Error).message}).`);
-    }
+    // Previously granted Steam folders are an optional second pass, never on
+    // the critical path. Keep playing the existing scene while they mount.
+    void reconnectFolders().catch(() => undefined);
 }
 
 void main();

@@ -76,7 +76,8 @@
       </fieldset>
       <p class="small dim">Energy is height plus speed²/2g, as in the game's HUD. H toggles the clean view.</p>
     </div>
-    <div id="wstatus" class="wstatus busy">Loading…</div>
+    <span id="wroute" class="wroute" hidden>Route preview</span>
+    <div id="wstatus" class="wstatus busy" role="status">Loading…</div>
   </div>
 
   <div class="wbar">
@@ -119,13 +120,28 @@
       </div>
     </section>
     <section id="wfiles" class="wcard wfiles">
-      <h2>Textures from your games</h2>
-      <p>Maps download by themselves and bring most of their own textures. The rest come from your own Counter-Strike: Source, Half-Life 2 or Momentum Mod. Choose a game's folder once: what each map uses from it is kept in this browser, so later visits need no folder.</p>
-      <p class="wpathrow"><code id="wsteampath">C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Source</code> <button id="wcopy" class="wbtn" type="button">Copy</button></p>
-      <p><button id="wpick" class="wbtn" type="button">Choose a game folder…</button></p>
-      <p class="dim small">Paste the path into the window's address bar. Your browser will ask to "upload" it: this page only reads, on your computer, the files the map needs, and sends nothing. Add <code>Half-Life 2</code> or <code>Momentum Mod Playtest</code> the same way. All of <code>common</code> also works, but the browser lists every file in it first (about 1½ minutes for 300,000 files).</p>
-      <p class="dim small">Steam library on another drive? <a href="#" id="wnative">Use Chrome's or Edge's folder picker</a>: it remembers the folder for next time (it cannot open folders under Program Files).</p>
+      <h2>Map files</h2>
+      <p>The 3D map downloads in the background. Play or scrub the overhead route while it loads.</p>
+      <p class="wpathrow"><button id="wretry" class="wbtn" type="button" disabled>Retry 3D map</button>
+        <button id="wpickmaps" class="wbtn" type="button" disabled>Choose WOS maps folder…</button>
+        <button id="wpickbsp" class="wbtn" type="button" disabled>Choose BSP file…</button></p>
+      <p class="dim small">Use your World of Surf folder, <code>ftesurf/maps</code>, or the folder containing the matching BSP. Picking a local BSP overrides the download. If your browser blocks the folder picker, <a href="#" id="wmapfolderinput">use the folder input</a>.</p>
+      <input id="wmapdir" type="file" webkitdirectory hidden>
+      <input id="wbsp" type="file" accept=".bsp" hidden>
+      <h3>Optional: textures from Steam games</h3>
+      <p>The map uses its own textures first. Missing textures get patterned colours by default. Connect Counter-Strike: Source, Half-Life 2, or Momentum Mod Playtest to use your original textures where available.</p>
+      <label class="small">Common Steam locations
+        <select id="wsteamchoices">
+          <option value="linux" data-path="~/.local/share/Steam/steamapps/common">Linux (including CachyOS)</option>
+          <option value="flatpak" data-path="~/.var/app/com.valvesoftware.Steam/data/Steam/steamapps/common">Linux (Flatpak Steam)</option>
+          <option value="windows" data-path="C:\Program Files (x86)\Steam\steamapps\common">Windows</option>
+        </select>
+      </label>
+      <p class="wpathrow"><code id="wsteampath"></code> <button id="wcopy" class="wbtn" type="button">Copy</button></p>
+      <p><button id="wpick" class="wbtn" type="button">Choose Steam game folder…</button></p>
+      <p class="dim small">The browser can’t open Steam’s location automatically. Copy the path or browse to your Steam library. Choose the game folder to avoid listing all of <code>common</code>. Chrome can reopen its last picker location; if it blocks <code>Program Files</code>, <a href="#" id="wfilefolder">use the folder input</a>. The browser may say “upload”, but files are only read on this device.</p>
       <input id="wdir" type="file" webkitdirectory hidden>
+      <p id="wfilenote" class="small" role="status"></p>
       <div id="wreconnect" class="wreconnect"></div>
       <p class="small"><button id="wforget" class="wbtn" type="button" hidden>Forget remembered folders</button></p>
       <ul id="wmounts" class="wmounts"></ul>

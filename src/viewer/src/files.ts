@@ -5,7 +5,7 @@ import ArrayBufferSlice from '../vendor/noclip/src/ArrayBufferSlice.js';
 import { DataFetcher, NamedArrayBufferSlice } from '../vendor/noclip/src/DataFetcher.js';
 import { LooseMount, SourceFileSystem } from '../vendor/noclip/src/SourceEngine/Main.js';
 import { decompressZipFileEntry } from '../vendor/noclip/src/ZipFile.js';
-import { MISSING_DIR, missingMaterial, missingTexture } from './missing.js';
+import { Colour, MISSING_DIR, missingMaterial, missingTexture } from './missing.js';
 import { Store } from './store.js';
 
 export const LOCAL = 'local:';
@@ -13,6 +13,7 @@ export const LOCAL = 'local:';
 // A file: a File from the folder the viewer picked, or (on this machine only)
 // a range-fetched one from tools/serve.py --steam.
 export interface Readable {
+    readonly size?: number;
     slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
     arrayBuffer(): Promise<ArrayBuffer>;
 }
@@ -92,7 +93,7 @@ class HandleSource implements Source {
 // What a picked folder is kept for: VPKs, the BSPs in a maps folder, the games'
 // signature files, and Momentum's loose content. A whole Steam `common` is 300k
 // files (96 s for Chrome to list on the PC, 19 Oct) of which ~8,700 are these.
-const KEEP = /\.vpk$|(^|\/)maps\/[^/]+\.bsp$|^[^/]+\.bsp$|momentum\.fgd$|(^|momentum\/)(materials|models)\//i;
+const KEEP = /\.vpk$|(^|\/)maps\/[^/]+\.bsp$|^[^/]+\.bsp$|momentum\.fgd$|(^|momentum\/)(materials|models)\/|(^|\/)scripts\/matcolours\.txt$/i;
 
 class ListSource implements Source {
     private byPath = new Map<string, File>();
@@ -134,11 +135,20 @@ export interface Mount {
     rank: number;
     vpks: string[];         // LOCAL path stems of VPK sets
     loose: { base: string; files: string[] } | null;   // LOCAL base and paths under it
-    maps: string | null;    // LOCAL directory of BSPs
+    maps: string[];         // LOCAL directories of BSPs
+    palette?: string;       // LOCAL WOS index, if present in the chosen folder
+}
+
+const MAPS_DIRS = ['ftesurf/maps', 'maps', 'ftesurf/downloads/maps', 'downloads/maps', 'qw/maps', 'qw/downloads/maps', ''];
+const PALETTE_FILES = ['ftesurf/scripts/matcolours.txt', 'scripts/matcolours.txt'];
+
+export function validMapName(name: string): boolean {
+    return /^[a-z0-9][a-z0-9_.+-]{0,63}$/.test(name) && !name.includes('..');
 }
 
 export class GameFiles {
-    private sources: Source[] = [];
+    private sources: (Source | null)[] = [];
+    private bsp: File | null = null;
     public mounts: Mount[] = [];
 
     public addHandle(root: FileSystemDirectoryHandle): Promise<Mount[]> {
@@ -149,11 +159,45 @@ export class GameFiles {
         return this.add(new ListSource(files));
     }
 
+    public addMapHandle(root: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+        return this.addMapFolder(new HandleSource(root), name);
+    }
+
+    public addMapList(files: FileList, name: string): Promise<boolean> {
+        return this.addMapFolder(new ListSource(files), name);
+    }
+
+    public useMapFile(file: File, name: string): boolean {
+        if (!validMapName(name) || file.name.toLowerCase() !== `${name}.bsp`) return false;
+        this.bsp = file;
+        return true;
+    }
+
+    private async addMapFolder(src: Source, name: string): Promise<boolean> {
+        if (!validMapName(name)) return false;
+        const dirs = (await Promise.all(MAPS_DIRS.map(async (dir) =>
+            await src.file(dir ? `${dir}/${name}.bsp` : `${name}.bsp`) !== null ? dir : null)))
+            .filter((dir) => dir !== null);
+        if (dirs.length === 0) return false;
+        this.bsp = null;
+        const prefix = `${LOCAL}${this.sources.push(src) - 1}`;
+        this.mounts.unshift({ game: 'World of Surf maps', rank: -1, vpks: [], loose: null,
+            maps: dirs.map((dir) => dir ? `${prefix}/${dir}` : prefix) });
+        const mount = this.mounts[0];
+        for (const path of PALETTE_FILES) {
+            if (await src.file(path) === null) continue;
+            mount.palette = `${prefix}/${path}`;
+            break;
+        }
+        return true;
+    }
+
     public async add(src: Source): Promise<Mount[]> {
-        const si = this.sources.push(src) - 1;
+        const si = this.sources.push(null) - 1;
         const found: Mount[] = [];
         for (const g of GAMES) {
-            for (const d of g.dirs) {
+            const steam = g.dirs[0];
+            for (const d of [...g.dirs, `steamapps/common/${steam}`, `common/${steam}`]) {
                 const base = d ? d + '/' : '';
                 if (await src.file(base + g.sig) === null)
                     continue;
@@ -165,14 +209,13 @@ export class GameFiles {
                 for (const l of g.loose)
                     for (const f of await src.list(base + l))
                         loose.push(`${l}/${f}`);
-                found.push({ game: g.name, rank: g.rank, vpks, maps: g.maps ? `${LOCAL}${si}/${base}maps` : null,
+                found.push({ game: g.name, rank: g.rank, vpks, maps: g.maps ? [`${LOCAL}${si}/${base}maps`] : [],
                     loose: loose.length ? { base: `${LOCAL}${si}${d ? '/' + d : ''}`, files: loose } : null });
                 break;
             }
         }
-        // No game in it: a folder of BSPs, picked directly.
-        if (found.length === 0)
-            found.push({ game: 'maps folder', rank: 9, vpks: [], loose: null, maps: `${LOCAL}${si}` });
+        if (found.length === 0) return found;
+        this.sources[si] = src;
         this.mounts.push(...found);
         this.mounts.sort((a, b) => a.rank - b.rank);
         return found;
@@ -182,14 +225,18 @@ export class GameFiles {
         const m = /^local:(\d+)(?:\/(.*))?$/.exec(localPath);
         if (m === null) return null;
         const src = this.sources[Number(m[1])];
-        return src === undefined || m[2] === undefined ? null : src.file(m[2]);
+        return src == null || m[2] === undefined ? null : src.file(m[2]);
     }
 
-    public async findMap(name: string): Promise<Readable | null> {
+    public async findMap(name: string, explicitOnly: boolean): Promise<Readable | null> {
+        if (!validMapName(name)) return null;
+        if (this.bsp?.name.toLowerCase() === `${name}.bsp`) return this.bsp;
         for (const m of this.mounts) {
-            if (m.maps === null) continue;
-            const f = await this.file(`${m.maps}/${name}.bsp`);
-            if (f !== null) return f;
+            if (explicitOnly && m.rank >= 0) continue;
+            for (const dir of m.maps) {
+                const f = await this.file(`${dir}/${name}.bsp`);
+                if (f !== null) return f;
+            }
         }
         return null;
     }
@@ -237,7 +284,8 @@ export class MapFileSystem extends SourceFileSystem {
     public missing = new Set<string>();
     public fromKept = 0;
 
-    constructor(fetcher: DataFetcher, private kept: Store, private keepNew: boolean) {
+    constructor(fetcher: DataFetcher, private kept: Store, private keepNew: boolean,
+            private colours: ReadonlyMap<string, Colour> = new Map()) {
         super(fetcher);
     }
 
@@ -261,7 +309,7 @@ export class MapFileSystem extends SourceFileSystem {
                 return decompressZipFileEntry(entry);
         }
         if (resolvedPath.startsWith(MISSING_DIR))
-            return missingTexture(resolvedPath);
+            return this.standIn(resolvedPath);
         // Past the pakfile, anything super finds is the visitor's own game files.
         const found = await super.fetchFileData(resolvedPath);
         if (found !== null) {
@@ -280,10 +328,15 @@ export class MapFileSystem extends SourceFileSystem {
         }
         if (resolvedPath.endsWith('.vtf')) {
             this.missing.add(resolvedPath);
-            return missingTexture(resolvedPath);
+            return this.standIn(resolvedPath);
         }
         if (resolvedPath.endsWith('.mdl'))
             this.missing.add(resolvedPath);
         return null;
+    }
+
+    private standIn(path: string): ArrayBufferSlice {
+        const name = path.slice(path.startsWith(MISSING_DIR) ? MISSING_DIR.length : 'materials/'.length, -4);
+        return missingTexture(name, this.colours.get(name));
     }
 }

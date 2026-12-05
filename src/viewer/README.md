@@ -43,10 +43,30 @@ and a whole .rec from disk alike.
 
 ## Maps and textures
 
-The BSP comes from the viewer's game folder when one was picked, else from
-`https://play.proto.bar/maps/<map>.bsp` (needs CORS there and on R2; see BACKLOG).
-Valve content (CS:S, HL2) only ever comes from the viewer's own disk, read by VPK
-slices. What is still missing is drawn as a flat colour from its name.
+The run header and track start together. As soon as the header names the map,
+its BSP begins downloading; the track alone drives a playable overhead route
+with the same time and controls until the 3D scene is ready. The Source renderer
+still needs the complete BSP before it can load the world; materials and models
+continue resolving in the background. The route also works if the BSP cannot
+be read or WebGL is unavailable.
+
+The download URL is `https://play.proto.bar/maps/<map>.bsp` and may redirect to
+`maps.proto.bar` or the exact configured R2 endpoint. CORS is required at every
+hop; both watch HTML paths carry the viewer-only `connect-src` allowance. Keep
+it in sync with `WEB_CSP_WATCH` in surfd.
+
+Visitors can explicitly use a matching local BSP or choose a WOS install, gamedir
+or maps folder. This overrides the download for that map. Optional Steam content
+is separate: choose the game or its Steam library (Chrome's directory picker
+remembers its last location; Firefox and blocked Chromium pickers use a folder
+input). The page cannot automatically resolve local paths or ask the browser to
+open a particular Steam directory. The Windows, Linux and Flatpak paths are hints.
+
+The BSP's packed materials win, followed by selected or previously kept game
+content. Otherwise the viewer generates patterned tiles from the BSP's compiled
+material colours, or from the material name when it has no usable colour. If a
+selected WOS install includes `scripts/matcolours.txt`, its colours override the
+BSP index. The tile generator doesn't contain or fetch Valve texture pixels.
 
 ## Zones and stage times (Patch 829)
 
@@ -76,8 +96,7 @@ local .rec's `pmpin` says otherwise. A recording with no ground flags (some impo
 only use the start.
 
 `store.ts` keeps, in Cache Storage: downloaded maps (one version per map, matched to the
-download's Content-Length and Last-Modified; both are readable after the redirect to R2, and
-the signed URL changes per request, so the browser's own cache never matches) and every
+download's Content-Length and Last-Modified; both are readable after the redirect) and every
 file a map read from the visitor's games (`MapFileSystem`: pakfile, then the games, then
 what was kept). Each store is trimmed least-recently-used to its budget. `handles.ts`
 remembers folders picked with showDirectoryPicker (never under Program Files, which Chrome
@@ -101,6 +120,8 @@ pinned (`watchHold`).
 
 ## Checks
 
+    npx esbuild tools/watch_content_check.ts --bundle --platform=node --format=esm --outfile=<tmp>/watch_content_check.mjs
+    node <tmp>/watch_content_check.mjs    # Node 20+, no Steam files required
     python tools/lzma_ref.py MAP.bsp > ref.txt
     npx esbuild tools/lzma_check.ts --bundle --platform=node --outfile=<tmp>/c.cjs
     node <tmp>/c.cjs MAP.bsp ref.txt            # TS LZMA against Python's

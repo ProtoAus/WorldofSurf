@@ -762,6 +762,18 @@ PATCHES += [
      '                indexCount = numedges >= 3 ? getTriangleIndexCountForTopologyIndexCount(GfxTopology.TriFans, numedges) : 0; // FTESurf P1447\n'),
 ]
 
+PATCHES += [
+    # Preserve the BSP's compiled material reflectivities for missing-texture previews.
+    ('SourceEngine/BSPFile.ts',
+     '    public pakfile: ZipFile | null = null;\n',
+     '    public pakfile: ZipFile | null = null;\n'
+     '    public materialReflectivity = new Map<string, [number, number, number]>(); // FTESurf\n'),
+    ('SourceEngine/BSPFile.ts',
+     '            texinfos.push({ textureMapping, lightmapMapping, flags, texName });\n',
+     '            this.materialReflectivity.set(texName.toLowerCase(), [reflectivityR, reflectivityG, reflectivityB]);\n'
+     '            texinfos.push({ textureMapping, lightmapMapping, flags, texName });\n'),
+]
+
 ROOTS = [
     'SourceEngine/Main.ts',
     'SourceEngine/BSPFile.ts',
