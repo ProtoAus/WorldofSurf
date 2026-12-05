@@ -297,6 +297,7 @@ float  ob_bname;           // strbuf: display name per row
 float  ob_bplayer;         // strbuf: stable player id per row
 float  ob_bwho;            // strbuf: the player's 8-hex mark where the row says `av`, else ""
 float  ob_bhelp;           // strbuf: P1569 a helped row's other runners, "<n>|a, b" ("" none)
+float  ob_bmarks;          // strbuf: P2177 surfd's `marks` (the run's certification holes; "" none)
 float  ob_anyav;           // a held row has one: the owner column makes room (cl_scores.qc)
 
 /*
@@ -637,6 +638,7 @@ void(float i, int row) Online_RowSet =
 	bufstr_set(ob_bmap, i, json_get_string(json_find_object_child(row, "map")));
 	bufstr_set(ob_bget, i, json_get_string(json_find_object_child(row, "get")));
 	bufstr_set(ob_bname,   i, json_get_string(json_find_object_child(row, "name")));
+	bufstr_set(ob_bmarks,  i, json_get_string(json_find_object_child(row, "marks")));   // P2177
 	Online_RowHelpers(i, json_find_object_child(row, "helpers"));
 	s = json_get_string(json_find_object_child(row, "player"));
 	bufstr_set(ob_bplayer, i, s);
@@ -666,6 +668,7 @@ void(float to, float from) Online_RowCopy =
 	bufstr_set(ob_bplayer, to, bufstr_get(ob_bplayer, from));
 	bufstr_set(ob_bwho, to, bufstr_get(ob_bwho, from));
 	bufstr_set(ob_bhelp, to, bufstr_get(ob_bhelp, from));
+	bufstr_set(ob_bmarks, to, bufstr_get(ob_bmarks, from));     // P2177
 };
 
 // Row i's source: its own on a merged board (`tr`), else the board's tier.
@@ -782,6 +785,8 @@ void(string body) Online_Parse =
 		ob_bwho = buf_create();
 	if (!ob_bhelp)
 		ob_bhelp = buf_create();
+	if (!ob_bmarks)
+		ob_bmarks = buf_create();
 
 	Online_Clear();
 
@@ -2613,6 +2618,8 @@ void() Online_Status =
 			word = strcat(word, (ob_noev[i] > 0) ? " noev " : " noevbug ", FS_NoevWord(ob_noev[i]));	// P1699, P1879
 		if (ob_oldgame[i] > 0)
 			word = strcat(word, " oldgame");	// P1710: the name's "unchecked"
+		if (strcmp(bufstr_get(ob_bmarks, i), ""))
+			word = strcat(word, " marks \"", bufstr_get(ob_bmarks, i), "\"");	// P2177: likewise
 		if (ob_segs[i] > 0)
 			word = strcat(word, sprintf(" segs %g", ob_segs[i]));	// P1615: the name's tooltip
 

@@ -165,4 +165,26 @@
   document.addEventListener("focusout", hide);
   document.addEventListener("scroll", hide, true);
 })();
+// P2177: surfd's runs/replays.marks (run_marks) in words. A ranked row carries only checking gaps; a community
+// row also names what kept it off (banned input, slow motion, a reason nobody knows).
+const MARK_WORDS = {nojournal: "no input journal", noruleset: "no ruleset", nomap: "other copy of the map",
+  noclock: "old server clock", nocounts: "cursor-mode input", slowclock: "slow motion",
+  "in:changed": "input changed mid-run", "in:silent": "game sent no input report", "in:platform": "platform",
+  "in:keyguard": "key guard could not run", "in:scriptguard": "game too old to count scripts",
+  "in:padcount": "game too old to report controllers", "in:rawinput": "raw input off", "in:m_filter": "m_filter on",
+  "in:m_accel": "mouse acceleration on", "in:rawmice": "raw input found no mouse", "in:move": "move input above 450",
+  "in:clicks": "injected clicks allowed", "in:touchpad": "touchpad allowed", "in:keys": "injected keys allowed",
+  "in:prefix": "an earlier session's input (reason not kept)", "in:unknown": "unknown input reason",
+  "in:?": "input reason not reported"};
+// sh_defs.qc PW_*: the bits of lapse's last field (which settings flipped mid-run).
+const PW_BIT_WORDS = {1: "raw input", 2: "m_filter", 3: "accel", 4: "raw mouse", 9: "clicks", 10: "touchpad", 11: "keys", 12: "key guard"};
+function marksText(marks) {
+  return String(marks || "").split(/\s+/).filter(Boolean).map(t => {
+    const m = /^lapse:(\d+),(\d+),(\d+),(\d+)$/.exec(t);
+    if (!m) return MARK_WORDS[t] || t;
+    const bits = Object.keys(PW_BIT_WORDS).filter(b => Number(m[4]) & (1 << Number(b))).map(b => PW_BIT_WORDS[b]);
+    return "mid-run: " + m[1] + " setting change" + (m[1] === "1" ? "" : "s") + (bits.length ? " (" + bits.join(", ") + ")" : "")
+      + ", " + m[2] + " guard lapse" + (m[2] === "1" ? "" : "s") + ", " + m[3] + " script press" + (m[3] === "1" ? "" : "es");
+  }).join("; ");
+}
 </script>

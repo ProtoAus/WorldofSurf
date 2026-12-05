@@ -343,6 +343,7 @@ function renderRun(j) {
   if (r.plat !== undefined) dlRow(dl, "platform", platWord(r.plat));
   if (r.pad) dlRow(dl, "controller", "used (display tag only)");   // P1694
   if (r.oldgame) dlRow(dl, "game", "too old to count scripts or controller use: unchecked (display tag only)");   // P1710
+  if (r.marks) dlRow(dl, "marks", frag(span("mono", r.marks), " \u2014 ", marksText(r.marks)));   // P2177
   dlRow(dl, "node", r.node);
   dlRow(dl, "submitted", fmtDate(r.submitted));
   dlRow(dl, "file", frag(span("mono", r.leaf), r.file ? "" : " \u2014 not on this node"));

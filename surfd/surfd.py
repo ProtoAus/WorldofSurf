@@ -1276,6 +1276,20 @@ def runs_oldgame(conn):
     conn.commit()
 
 
+def runs_marks(conn):
+    """P2177, IDEMPOTENT: runs.marks and replays.marks (run_marks), '' for every row before it.  Additive, as
+    runs_oldgame; tools/p2177backfill.py fills older rows from their files."""
+    for table in ("runs", "replays"):
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}
+        if "marks" not in cols:
+            try:
+                conn.execute("ALTER TABLE %s ADD COLUMN marks TEXT NOT NULL DEFAULT ''" % table)
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc):
+                    raise
+    conn.commit()
+
+
 # (path, inode, size, mtime_ns) -> sha256.  Every trusted post names a file, and
 # a streamed run's can be hundreds of MB: a re-post of an unchanged file costs a
 # stat, not a read (review round 9).  A lobby rewrite moves mtime or the inode.
@@ -1890,6 +1904,7 @@ def migrate():
         runs_plat(conn)
         runs_pad(conn)
         runs_oldgame(conn)
+        runs_marks(conn)
         if version < 8:
             conn.execute("PRAGMA user_version=8")
             conn.commit()
@@ -2724,8 +2739,17 @@ def style_of(flags):
     return STYLE_CLEAN
 
 
-def certifiable(flags):
+def certifiable(flags, inwhy=()):
     """May this run stand on the RANKED board?
+
+    P2177 (Lex, 6 Dec 2026: "remove the community board"; checking gaps rank, marked): the essay below is
+    the pre-P2177 rule, kept for its reasons.  Now a hole in the CERTIFICATION ranks with its reason in
+    runs.marks (run_marks): no journal, no ruleset, other map, old clock, and TF_NOPROFILE when every input
+    reason the lobby posted (`inwhy`, P2175) is a gap (IN_GAP_WORDS: `changed` mid-run, a silent client,
+    platform, a guard that could not run).  Still off it: TAS and inherited cheats (their own boards),
+    cursor-mode counts, slow motion, and TF_NOPROFILE with a banned setting (accel, filter, raw input off,
+    no raw mouse, oversized move, injected clicks/keys, touchpad), an unknown reason (`prefix`, an older
+    lobby that posts no `inwhy`) or none.  The community tier stays as their store; no board lists it.
 
     THIS IS THE FIRST CONSUMER OF TF_NOJOURNAL AND TF_NORULESET, which have
     been recorded, archived and reported since QC builds 58 and 62 with
@@ -2791,9 +2815,58 @@ def certifiable(flags):
     than the lobby's clock saw pass, i.e. the run was played in slow motion.
     The time itself is honest game time, which is why nothing else caught it.
     """
-    return not (flags & (TF_NOJOURNAL | TF_NORULESET | TF_NOPROFILE | TF_NOMAP
-                         | TF_NOCLOCK | TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS
-                         | TF_BANKTAINT))
+    if flags & (TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS | TF_BANKTAINT):
+        return False
+    if flags & TF_NOPROFILE:
+        return bool(inwhy) and all(w in IN_GAP_WORDS for w in inwhy)
+    return True
+
+
+# P2177: the certification holes certifiable() ranks (a mark) or keeps off (still marked, for the admin).
+CERT_FLAG_WORDS = ((TF_NOJOURNAL, "nojournal"), (TF_NORULESET, "noruleset"), (TF_NOMAP, "nomap"),
+                   (TF_NOCLOCK, "noclock"), (TF_NOCOUNTS, "nocounts"), (TF_SLOWCLOCK, "slowclock"))
+# P2175's `inwhy` words (sh_defs.qc FS_ProfileWord, plus FS_PWMaskWords' "prefix"); anything else is "unknown".
+IN_GAP_WORDS = frozenset(("changed", "silent", "platform", "keyguard", "scriptguard", "padcount"))
+IN_WORDS = IN_GAP_WORDS | frozenset(("rawinput", "m_filter", "m_accel", "rawmice", "move", "clicks",
+                                     "touchpad", "keys", "prefix"))
+INLAPSE_MAX = 1 << 24       # QC floats stay exact below this
+
+
+def inwhy_of(raw):
+    """P2175's `inwhy=w1,w2`: a sorted tuple of words, unknown ones as "unknown" (which never ranks)."""
+    words = set()
+    for w in (raw or "").strip()[:256].split(","):
+        w = w.strip()
+        if w:
+            words.add(w if w in IN_WORDS else "unknown")
+    return tuple(sorted(words))
+
+
+def inlapse_of(raw):
+    """P2175's `inlapse=set,guard,script,mask` (the run's setting edges, guard lapses, script lapses and the
+    edges' new PW_* bits), or None when absent or malformed."""
+    parts = (raw or "").strip()[:64].split(",")
+    if len(parts) != 4:
+        return None
+    vals = [strict_int(v, 0, INLAPSE_MAX) for v in parts]
+    return None if any(v is None for v in vals) else tuple(vals)
+
+
+def run_marks(flags, inwhy=(), inlapse=None):
+    """P2177: runs/replays.marks, every reason this run's certification has a hole, space-separated:
+    CERT_FLAG_WORDS' words, `in:<word>` per input reason (`in:?` for TF_NOPROFILE with none named) and
+    `lapse:s,g,c,m`.  '' for a fully checked run.  Display and audit only: certifiable() decides the board."""
+    out = [w for bit, w in CERT_FLAG_WORDS if flags & bit]
+    if flags & TF_NOPROFILE:
+        out += ["in:" + w for w in inwhy] or ["in:?"]
+        if inlapse is not None:
+            out.append("lapse:%d,%d,%d,%d" % inlapse)
+    return " ".join(out)
+
+
+def marks_inwhy(marks):
+    """The `inwhy` tuple a marks string carries (for re-deriving a board from a stored replay)."""
+    return tuple(sorted(t[3:] for t in (marks or "").split() if t.startswith("in:") and t != "in:?"))
 
 
 # --------------------------------------------------------------------------
@@ -3715,7 +3788,7 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
         where, args = ("r.tier=?", (tier,))
     rank = "ROW_NUMBER() OVER (ORDER BY " + BOARD_ORDER + ") AS board_rank, " if name else ""
     query = ("SELECT " + rank + "r.rowid, r.momdemo, r.player, r.name, r.ticks, r.tickrate, r.millis, r.flags,"
-            "       r.submitted, r.replay_id, r.tier AS rtier, r.map AS rmap, r.plat, r.pad, r.oldgame, r.runid, r.style AS rstyle, "
+            "       r.submitted, r.replay_id, r.tier AS rtier, r.map AS rmap, r.plat, r.pad, r.oldgame, r.marks, r.runid, r.style AS rstyle, "
             + _PARENT_SQL + " AS prun, "
             + VER_SQL + " AS ver"
             "  FROM runs r"
@@ -3758,6 +3831,8 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
             rows[-1]["pad"] = 1                 # P1694: likewise
         if row["oldgame"]:
             rows[-1]["oldgame"] = 1             # P1710: likewise
+        if row["marks"]:
+            rows[-1]["marks"] = row["marks"]    # P2177: a ranked row's certification holes (run_marks)
         # P1569: only on a helped row, so every other board's bytes stay as they were.
         if (row["flags"] & TF_HELPED) and row["replay_id"]:
             names = row_helpers(db, row["replay_id"])
@@ -4044,6 +4119,13 @@ _UPSERT_RUN = """
 """
 
 
+def _set_marks(db, key, marks):
+    """P2177: runs.marks of the row `key` (map, track, leg, tier, style, player) just written by _UPSERT_RUN,
+    whose column list tasindex.py shares and pins."""
+    db.execute("UPDATE runs SET marks = ? WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player=?",
+               (marks or "",) + tuple(key))
+
+
 def restand(db, rid):
     """Re-derive the board row of replay `rid`'s player after a review change.
 
@@ -4088,6 +4170,7 @@ def restand(db, rid):
             best["player"], best["name"], best["ticks"], best["tickrate"],
             best["millis"], best["flags"], best["node"], "", best["submitted"],
             best["id"], best["plat"], best["pad"], best["oldgame"]))
+        _set_marks(db, key, best["marks"] if "marks" in best.keys() else "")
         return "moved"
     if cur is not None:
         db.execute("DELETE FROM runs WHERE map=? AND track=? AND leg=?"
@@ -4414,6 +4497,9 @@ def submit_run():
     pad = 1 if (request.form.get("pad") or "").strip() == "1" else 0
     # P1710: the game could not count scripts or controller use, `oldgame=1`; anything else is 0 (display only).
     oldgame = 1 if (request.form.get("oldgame") or "").strip() == "1" else 0
+    # P2175/P2177: TF_NOPROFILE's reasons and lapse kinds; they decide its board (certifiable) and fill `marks`.
+    inwhy = inwhy_of(request.form.get("inwhy"))
+    inlapse = inlapse_of(request.form.get("inlapse"))
 
     style = style_of(flags)
     if style is None:
@@ -4430,8 +4516,9 @@ def submit_run():
     # server running a casual session), and may never ask for a higher one:
     # holding the key is the entitlement, and an uncertifiable run is demoted
     # whatever it asked for.  See certifiable().
-    if tier == TIER_RANKED and not certifiable(flags):
+    if tier == TIER_RANKED and not certifiable(flags, inwhy):
         tier = TIER_COMMUNITY
+    marks = run_marks(flags, inwhy, inlapse)
 
     # AN INSTALL IS NEVER NAMED LIKE AN ACCOUNT, in either mode (Patch 629):
     # `player` arrives as the install's guid, which is whatever its client
@@ -4690,6 +4777,10 @@ def submit_run():
                 if not oldgame and _rec_finish_oldgame(path):
                     log.warning("rec leaf %r says oldgame 1 and the post 0, from %s; filing 1", leaf, src)
                     oldgame = 1
+                # P2177: a TF_NOPROFILE post that named no reason (an older lobby) is marked from the file's
+                # verdicts; the board was already decided without them.
+                if (flags & TF_NOPROFILE) and not inwhy:
+                    marks = run_marks(flags, _rec_prof_words(path), inlapse)
 
     # A REFUSED recbytes IS LOGGED, because the silent fallback hid a real bug
     # for a whole deploy.  The sender spelled 1128886 as `1.12889e+06` (QC's %g
@@ -4802,8 +4893,8 @@ def submit_run():
                                              tier, style, player, name, ticks,
                                              tickrate, millis, flags, node,
                                              submitted, bytes, truncated, runid,
-                                             bound, sha, sha_at, plat, pad, oldgame)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                             bound, sha, sha_at, plat, pad, oldgame, marks)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         ON CONFLICT(map, track, leg, leaf) DO UPDATE SET
                             map_dir   = excluded.map_dir,
                             tier      = excluded.tier,
@@ -4824,6 +4915,7 @@ def submit_run():
                             plat      = excluded.plat,
                             pad       = excluded.pad,
                             oldgame   = excluded.oldgame,
+                            marks     = excluded.marks,
                             submitted = excluded.submitted,
                             seen      = -1,
                             checked   = 0
@@ -4865,7 +4957,7 @@ def submit_run():
                         (mapname, map_dir, track, leg, leaf, tier, style,
                          player, name, ticks, tickrate, millis, flags, node,
                          now, recbytes, rectrunc, runid or "-", 0 if fileless else 1,
-                         fsha, now, plat, pad, oldgame, hdr_runid, hdr_runid),
+                         fsha, now, plat, pad, oldgame, marks, hdr_runid, hdr_runid),
                     )
                 else:
                     # LOG AND CARRY ON -- never a 429.  See MAX_REPLAYS: an
@@ -4875,7 +4967,7 @@ def submit_run():
                                 MAX_REPLAYS, leaf)
                 rep = db.execute(
                     "SELECT id, name, tier, style, flags, tickrate, millis,"
-                    " runid, submitted, player, kind, plat, pad, oldgame FROM replays"
+                    " runid, submitted, player, kind, plat, pad, oldgame, marks FROM replays"
                     " WHERE map=? AND track=? AND leg=? AND leaf=?",
                     (mapname, track, leg, leaf),
                 ).fetchone()
@@ -4910,6 +5002,7 @@ def submit_run():
                     if not fileless and oldgame > rep["oldgame"]:
                         db.execute("UPDATE replays SET oldgame = 1 WHERE id = ?", (rid,))
                     oldgame = rep["oldgame"] if fileless else max(oldgame, rep["oldgame"])
+                    marks = rep["marks"]        # P2177: as filed with the evidence, like `flags`
                     tickrate, millis = rep["tickrate"], rep["millis"]
                     runid = "" if rep["runid"] == "-" else rep["runid"]
                     new = have is not None and rep["submitted"] != have["submitted"]
@@ -4988,6 +5081,7 @@ def submit_run():
                         db.execute(_UPSERT_RUN, (mapname, track, leg, ptier, style, player,
                                                  name, ticks, tickrate, millis, flags,
                                                  node, runid, now, 0, plat, pad, oldgame))
+                        _set_marks(db, (mapname, track, leg, ptier, style, player), marks)
                 log.info("run from %s is a stage of rejected run %s; hidden",
                          src, runid)
                 best = prev["millis"] if prev is not None else 0
@@ -5042,6 +5136,7 @@ def submit_run():
                 (mapname, track, leg, tier, style, player, name, ticks,
                  tickrate, millis, flags, node, runid, now, rid, plat, pad, oldgame),
             )
+            _set_marks(db, (mapname, track, leg, tier, style, player), marks)
     except sqlite3.Error as exc:
         log.exception("run db error from %s: %s", src, exc)
         return busy("database busy; retry") if db_locked(exc) else fail(500, "storage error")
@@ -5505,6 +5600,33 @@ def _rec_finish_oldgame(path):
     if "begin" in tail:
         tail = tail[len(tail) - tail[::-1].index("begin"):]
     return any(line.strip() == "oldgame 1" for line in tail)
+
+
+def _rec_prof_words(path):
+    """P2177: the input verdicts a file states (Patch 840): the header's `inprof <word>` and the last finish's
+    `prof <word>`s, as inwhy_of words without `ok`.  () when none is a fault or the file cannot be read; a loaded
+    save's TF_NOPROFILE states none, which run_marks files as `in:?` and certifiable() keeps off the board."""
+    words = set()
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(_REC_TAIL).decode("utf-8", "replace").split("\n")
+    except (OSError, TypeError, ValueError):
+        return ()
+    for line in head:
+        if line.strip() == "begin":
+            break
+        part = line.split()
+        if len(part) >= 2 and part[0] == "inprof":
+            words.add(part[1])
+    tail = _rec_tail_lines(path)
+    if "begin" in tail:
+        tail = tail[len(tail) - tail[::-1].index("begin"):]
+    for line in tail:
+        part = line.split()
+        if len(part) == 2 and part[0] == "prof":
+            words.add(part[1])
+    words.discard("ok")
+    return inwhy_of(",".join(sorted(words)))
 
 
 def _rec_finish_plat(path):
@@ -7487,8 +7609,8 @@ def _web_maps_body(now, db=None):
         (TIER_COMMUNITY, STYLE_TAS))}
     tiers = map_tiers()
     wrs = {r["map"]: r for r in db.execute(
-        "SELECT r.map, r.name, r.millis, r.plat, r.pad, r.oldgame, " + VER_SQL + " AS ver FROM ("
-        "  SELECT map, name, millis, replay_id, plat, pad, oldgame, ROW_NUMBER() OVER"
+        "SELECT r.map, r.name, r.millis, r.plat, r.pad, r.oldgame, r.marks, " + VER_SQL + " AS ver FROM ("
+        "  SELECT map, name, millis, replay_id, plat, pad, oldgame, marks, ROW_NUMBER() OVER"
         "         (PARTITION BY map ORDER BY " + BOARD_ORDER + ") AS k"
         "    FROM runs WHERE track=0 AND leg=0 AND tier=? AND style=?) r"
         " WHERE r.k = 1", (TIER_RANKED, STYLE_CLEAN)).fetchall()}
@@ -7507,7 +7629,8 @@ def _web_maps_body(now, db=None):
             "wr": ({"name": wr["name"], "ms": wr["millis"], "ver": wr["ver"],
                     **({"plat": wr["plat"]} if wr["plat"] > PLAT_VERIFIED else {}),
                     **({"pad": 1} if wr["pad"] else {}),
-                    **({"oldgame": 1} if wr["oldgame"] else {})}
+                    **({"oldgame": 1} if wr["oldgame"] else {}),
+                    **({"marks": wr["marks"]} if wr["marks"] else {})}   # P2177
                    if wr else None),
         }
         if tiers is not None and key in tiers:
@@ -7546,9 +7669,10 @@ def _web_maps_payload(doc):
         wr = row["wr"]
         if wr is not None:
             if (not isinstance(wr, dict) or not {"name", "ms", "ver"} <= set(wr)
-                    or set(wr) - {"name", "ms", "ver", "plat", "pad", "oldgame"}
+                    or set(wr) - {"name", "ms", "ver", "plat", "pad", "oldgame", "marks"}
                     or not isinstance(wr["name"], str)
-                    or any(not uint(wr[k]) for k in set(wr) - {"name"})
+                    or not isinstance(wr.get("marks", ""), str)
+                    or any(not uint(wr[k]) for k in set(wr) - {"name", "marks"})
                     or wr["ver"] not in (0, 1)
                     or any(wr[k] != 1 for k in ("pad", "oldgame") if k in wr)):
                 return False

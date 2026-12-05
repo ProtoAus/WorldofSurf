@@ -83,6 +83,22 @@
   });
   // P1710: surfd's `oldgame` (the run's game could not count scripts or controller use): it ranks, marked.
   var OLDGAME_TIP = 'Unchecked: this run\'s game was too old to report its script and controller checks. It stays up, valid as of its date.';
+  // P2177: surfd's `marks` on a ranked row (Lex, 6 Dec: a run whose check had a gap stays up, marked).
+  var MARK_TIP = { nojournal: 'the keyboard and mouse timing record was missing',
+                   noruleset: 'the server could not prove its physics settings',
+                   nomap: 'the player\'s copy of the map differed from the server\'s',
+                   noclock: 'the server timed it without its tick counter',
+                   'in:changed': 'an input setting or guard changed during the run',
+                   'in:silent': 'the game never reported its input settings',
+                   'in:platform': 'its platform cannot report every input check',
+                   'in:keyguard': 'input from other programs could not be blocked on that machine',
+                   'in:scriptguard': 'its game was too old to count scripts',
+                   'in:padcount': 'its game was too old to report controllers' };
+  function marksTip(marks) {
+    var why = String(marks).split(/\s+/).map(function (t) { return MARK_TIP[t]; }).filter(Boolean);
+    return 'Unchecked: ' + (why.length ? why.join('; ') : 'part of this run could not be verified')
+      + '. It stays up, valid as of its date.';
+  }
   // The evidence and Linux tags after a name, each with its tooltip (P1699, P1710, P1879).
   function addTags(into, o) {
     function tag(cls, text, tip) { var t = el('span', cls, text); t.title = tip; into.appendChild(t); }
@@ -90,6 +106,7 @@
     if (o.noev) { tag('noev', 'no evidence', NOEV_TIP[o.noev] || NOEV_TIP.receipt); }
     else if (o.noevbug) { tag('noev lost', NOEVBUG_TAG, NOEVBUG_TIP[o.noevbug] || NOEVBUG_TIP.receipt); }
     if (o.oldgame) { tag('noev', 'unchecked', OLDGAME_TIP); }
+    else if (o.marks) { tag('noev', 'unchecked', marksTip(o.marks)); }   // P2177
   }
   function markOf(o) { return o.pad ? ' pad' : (o.plat > 0 ? ' linux' : ''); }
   function markTip(o) {

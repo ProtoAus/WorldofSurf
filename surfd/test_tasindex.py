@@ -124,7 +124,8 @@ class TasIndex(unittest.TestCase):
         self.assertEqual(T.REJECTED_SQL, S._REJECTED_SQL)
         self.assertEqual(round(1 / U.TICK, 4), T.RATE)
         with sqlite3.connect(self.db) as c:
-            self.assertEqual(set(T.COLS) | {'momdemo'}, {r[1] for r in c.execute('PRAGMA table_info(runs)')})
+            # P2177: `marks` is surfd._set_marks' (after _UPSERT_RUN); a TAS row carries none.
+            self.assertEqual(set(T.COLS) | {'momdemo', 'marks'}, {r[1] for r in c.execute('PRAGMA table_info(runs)')})
         self.assertEqual(list(T.COLS), [w.strip() for w in S._UPSERT_RUN.split('(')[1].split(')')[0].split(',')])
         with sqlite3.connect(self.db) as c:
             self.assertLessEqual(set(T.RCOLS), {r[1] for r in c.execute('PRAGMA table_info(replays)')})

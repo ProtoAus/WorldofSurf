@@ -2665,6 +2665,32 @@ string(float idx) Scores_EvWhy =
 };
 
 // P1569: a helped run's runner count ("" none) and the hover line naming every runner.
+// P2177: surfd's `marks` tokens a ranked row can carry, as board.js MARK_TIP says them; "; " between. Searched,
+// not tokenized: tooltips draw inside callers that may hold argv.
+string(string s, string marks, string tok, string words) Scores_MarkWord =
+{
+	if (strstrofs(strcat(" ", marks, " "), strcat(" ", tok, " "), 0) < 0)
+		return s;
+	return strcat(s, strcmp(s, "") ? "; " : "", words);
+};
+
+string(string marks) Scores_MarksWhy =
+{
+	local string s;
+
+	s = Scores_MarkWord("", marks, "nojournal", "the keyboard and mouse timing record was missing");
+	s = Scores_MarkWord(s, marks, "noruleset", "the server could not prove its physics settings");
+	s = Scores_MarkWord(s, marks, "nomap", "the player's copy of the map differed from the server's");
+	s = Scores_MarkWord(s, marks, "noclock", "the server timed it without its tick counter");
+	s = Scores_MarkWord(s, marks, "in:changed", "an input setting or guard changed during the run");
+	s = Scores_MarkWord(s, marks, "in:silent", "the game never reported its input settings");
+	s = Scores_MarkWord(s, marks, "in:platform", "its platform cannot report every input check");
+	s = Scores_MarkWord(s, marks, "in:keyguard", "input from other programs could not be blocked on that machine");
+	s = Scores_MarkWord(s, marks, "in:scriptguard", "its game was too old to count scripts");
+	s = Scores_MarkWord(s, marks, "in:padcount", "its game was too old to report controllers");
+	return strcmp(s, "") ? s : "part of this run could not be verified";
+};
+
 string(float idx) Scores_HelpTag =
 {
 	local string h, ev;
@@ -2674,6 +2700,8 @@ string(float idx) Scores_HelpTag =
 	if (ob_noev[idx])
 		ev = strcat(ev, (ob_noev[idx] > 0) ? " ^x888" : " ^x666", FS_NoevTag(ob_noev[idx]), "^7");
 	if (ob_oldgame[idx] > 0)                                    // P1710
+		ev = strcat(ev, " ^x888unchecked^7");
+	else if (strcmp(bufstr_get(ob_bmarks, idx), ""))           // P2177: the same word for a check with a gap
 		ev = strcat(ev, " ^x888unchecked^7");
 	h = bufstr_get(ob_bhelp, idx);
 	if (h == "")
@@ -2709,6 +2737,9 @@ string(float idx) Scores_OnlineTip =
 		t = strcat(t, strcmp(t, "") ? "\n" : "", FS_NoevTip(ob_noev[idx]));
 	if (ob_oldgame[idx] > 0)        // P1710
 		t = strcat(t, strcmp(t, "") ? "\n" : "", "Unchecked: this run's game was too old to report its script and controller checks; it stays up, valid as of its date");
+	else if (strcmp(bufstr_get(ob_bmarks, idx), ""))           // P2177: board.js marksTip's words
+		t = strcat(t, strcmp(t, "") ? "\n" : "", "Unchecked: ", Scores_MarksWhy(bufstr_get(ob_bmarks, idx)),
+		           ". It stays up, valid as of its date");
 	return t;
 };
 

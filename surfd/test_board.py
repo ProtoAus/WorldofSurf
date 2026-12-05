@@ -343,14 +343,15 @@ check("a keyed submission is ranked by default",
 check("...and is not on the community board",
       names(board(m, tier="community")), [])
 
-submit(m, player="nojrn", flags=TF_NOJOURNAL, ticks=1000)
-check("TF_NOJOURNAL is demoted off the ranked board",
+# P2177: TF_NOJOURNAL/TF_NORULESET rank now (marked, below); these two bits still demote.
+submit(m, player="nojrn", flags=m.TF_NOCOUNTS, ticks=1000)
+check("TF_NOCOUNTS is demoted off the ranked board",
       names(board(m, tier="ranked")), ["ranked1"])
 check("...and lands on the community board instead",
       names(board(m, tier="community")), ["nojrn"])
 
-submit(m, player="norule", flags=TF_NORULESET, ticks=1001)
-check("TF_NORULESET is demoted too",
+submit(m, player="norule", flags=m.TF_SLOWCLOCK, ticks=1001)
+check("TF_SLOWCLOCK is demoted too",
       names(board(m, tier="community")), ["nojrn", "norule"])
 
 submit(m, player="casual", flags=0, tier="community", ticks=999)
@@ -411,11 +412,13 @@ submit(m, player="noprof", flags=m.TF_NOPROFILE, ticks=1002)
 check("TF_NOPROFILE is demoted off the ranked board",
       names(board(m, tier="community")), ["noprof"])
 
+# P2177: TF_NOMAP is a checking gap now: it ranks, marked.
 submit(m, player="nomap", flags=m.TF_NOMAP, ticks=1003)
-check("TF_NOMAP is demoted too",
-      names(board(m, tier="community")), ["noprof", "nomap"])
-check("...and neither reached the ranked board",
-      names(board(m, tier="ranked")), ["ranked1"])
+check("TF_NOMAP ranks (P2177)",
+      names(board(m, tier="ranked")), ["ranked1", "nomap"])
+check("...marked nomap, and TF_NOPROFILE with no reason stays off",
+      ([r.get("marks") for r in board(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
+      ([None, "nomap"], ["noprof"]))
 
 # Build 76's TF_NOCLOCK, tested here for the reason the two above were: a
 # demotion with no falsifier looks identical to a demotion that works, from
@@ -423,10 +426,9 @@ check("...and neither reached the ranked board",
 # reached by an operator rather than a player -- it fires when the engine and the
 # QC are deployed out of order -- so the row it produces is the diagnostic.
 submit(m, player="noclock", flags=m.TF_NOCLOCK, ticks=1005)
-check("TF_NOCLOCK is demoted off the ranked board",
-      names(board(m, tier="community")), ["noprof", "nomap", "noclock"])
-check("...and the ranked board is still only the clean row",
-      names(board(m, tier="ranked")), ["ranked1"])
+check("TF_NOCLOCK ranks, marked (P2177)",
+      ([(r["player"], r.get("marks")) for r in board(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
+      ([("ranked1", None), ("nomap", "nomap"), ("noclock", "noclock")], ["noprof"]))
 
 # Patch 406's TF_NOCOUNTS, for the same reason: the client sent cursor data
 # instead of Patch 376 mouse counts (cl_prydoncursor).  The sixth bit, and the
@@ -435,18 +437,18 @@ check("...and the ranked board is still only the clean row",
 # does not.
 submit(m, player="nocount", flags=m.TF_NOCOUNTS, ticks=1007)
 check("TF_NOCOUNTS is demoted off the ranked board",
-      names(board(m, tier="community")), ["noprof", "nomap", "noclock", "nocount"])
+      names(board(m, tier="community")), ["noprof", "nocount"])
 check("...and certifiable() refuses it on its own",
       (m.certifiable(m.TF_NOCOUNTS), m.certifiable(0)), (False, True))
-check("...and the ranked board is STILL only the clean row",
-      names(board(m, tier="ranked")), ["ranked1"])
+check("...and the ranked board did not gain it",
+      names(board(m, tier="ranked")), ["ranked1", "nomap", "noclock"])
 
 # THE CONTROL.  The demotion has to be caused by the BIT and not by anything the
 # two demoted rows happen to share -- a slower time, a later arrival, the same
 # key.  Identical shape, flags 0, and it ranks.
 submit(m, player="clean2", flags=0, ticks=1004)
 check("a clean run arriving last, and slowest, still ranks",
-      names(board(m, tier="ranked")), ["ranked1", "clean2"])
+      names(board(m, tier="ranked")), ["ranked1", "nomap", "clean2", "noclock"])
 
 # Multi-Session (sv_resume.qc): the bit is display only.  It must neither demote
 # a clean run nor mask a demotion or a refusal -- a controls on all three.
@@ -460,8 +462,8 @@ b = board(m, tier="ranked")
 check("a Multi-Session run ranks", names(b), ["multi"])
 check("...and its row keeps the bit",
       b["rows"][0]["flags"] if isinstance(b, dict) else b, m.TF_MULTISESSION)
-submit(m, player="msjrn", flags=m.TF_MULTISESSION | m.TF_NOJOURNAL, ticks=1001)
-check("...|TF_NOJOURNAL is still demoted",
+submit(m, player="msjrn", flags=m.TF_MULTISESSION | m.TF_NOCOUNTS, ticks=1001)
+check("...|TF_NOCOUNTS is still demoted",
       names(board(m, tier="community")), ["msjrn"])
 check("...|TF_CHEAT is still refused",
       submit(m, player="mscheat", flags=m.TF_MULTISESSION | m.TF_CHEAT), "HTTP 204")
@@ -478,11 +480,37 @@ b = board(m, tier="ranked")
 check("a spectated run ranks", names(b), ["spec"])
 check("...and its row keeps the bit",
       b["rows"][0]["flags"] if isinstance(b, dict) else b, m.TF_SPEC)
-submit(m, player="specjrn", flags=m.TF_SPEC | m.TF_NOJOURNAL, ticks=1001)
-check("...|TF_NOJOURNAL is still demoted",
+submit(m, player="specjrn", flags=m.TF_SPEC | m.TF_NOCOUNTS, ticks=1001)
+check("...|TF_NOCOUNTS is still demoted",
       names(board(m, tier="community")), ["specjrn"])
 check("...|TF_CHEAT is still refused",
       submit(m, player="speccheat", flags=m.TF_SPEC | m.TF_CHEAT), "HTTP 204")
+
+# P2177 (Lex, 6 Dec): checking gaps rank with their reason in `marks`; banned input and unknown reasons do not.
+m = fresh()
+P = m.TF_NOPROFILE
+cases = [("jrn", m.TF_NOJOURNAL, {}, "ranked", "nojournal"),
+         ("rule", m.TF_NORULESET, {}, "ranked", "noruleset"),
+         ("chg", P, {"inwhy": "changed", "inlapse": "0,0,2,0"}, "ranked", "in:changed lapse:0,0,2,0"),
+         ("sil", P | m.TF_NOJOURNAL, {"inwhy": "silent"}, "ranked", "nojournal in:silent"),
+         ("acc", P, {"inwhy": "m_accel"}, "community", "in:m_accel"),
+         ("mix", P, {"inwhy": "changed,move"}, "community", "in:changed in:move"),
+         ("pre", P, {"inwhy": "changed,prefix"}, "community", "in:changed in:prefix"),
+         ("odd", P, {"inwhy": "bogus"}, "community", "in:unknown"),
+         ("none", P, {"inwhy": ""}, "community", "in:?"),
+         ("slow", m.TF_SLOWCLOCK | m.TF_NOJOURNAL, {}, "community", "nojournal slowclock")]
+for i, (who, flags, extra, want, marks) in enumerate(cases):
+    r = submit(m, player=who, flags=flags, ticks=1000 + i, **extra)
+    check("P2177 %s lands on %s" % (who, want), r["tier"] if isinstance(r, dict) else r, want)
+got = {r["player"]: r.get("marks") for t in ("ranked", "community") for r in board(m, tier=t)["rows"]}
+check("P2177 every row carries its marks", got, {who: marks for who, _f, _e, _w, marks in cases})
+check("P2177 inlapse_of refuses a malformed value", (m.inlapse_of("1,2,3"), m.inlapse_of("1,2,3,x"),
+      m.inlapse_of("0,1,2,16")), (None, None, (0, 1, 2, 16)))
+check("P2177 inwhy_of maps unknown words", m.inwhy_of("changed, ZZ,changed"), ("changed", "unknown"))
+check("P2177 certifiable: gaps rank, banned and unknown do not",
+      [m.certifiable(f, w) for f, w in ((m.TF_NOJOURNAL | m.TF_NOMAP | m.TF_NOCLOCK, ()), (P, ("changed",)),
+       (P, ()), (P, ("changed", "touchpad")), (m.TF_TAS, ()), (P | m.TF_NOCOUNTS, ("changed",)))],
+      [True, True, False, False, False, False])
 
 # --------------------------------------------------------------------------
 print("\n--- 6. ranking and personal bests ----------------------------------")
@@ -952,10 +980,10 @@ m.time = FakeClock()
 r = submit(m, player="c", flags=0, ticks=2000)
 check("control: a clean first run lands on ranked, no standing row",
       (r["tier"], r["prevms"], r["stored"]), ("ranked", 0, True))
-r = submit(m, player="d", flags=m.TF_NOJOURNAL, ticks=2000)
-check("a TF_NOJOURNAL run says it landed on community",
+r = submit(m, player="d", flags=m.TF_NOCOUNTS, ticks=2000)
+check("a TF_NOCOUNTS run says it landed on community",
       (r["tier"], r["stored"]), ("community", True))
-r = submit(m, player="d", flags=m.TF_NOJOURNAL, ticks=2100)
+r = submit(m, player="d", flags=m.TF_NOCOUNTS, ticks=2100)
 check("...a slower resubmit: not stored, prevms is the standing 30000 ms",
       (r["tier"], r["stored"], r["prevms"]), ("community", False, 30000))
 r = submit(m, player="c", flags=0, ticks=1800)
@@ -2076,9 +2104,9 @@ wrec(m, "surf_test", 0, 0, tleaf, "Tie", "rt1")
 t1 = submit(m, player="tie", name="Tie", ticks=710, tickrate=100, rec=tleaf,
             runid="rt1")["rep"]
 clock.now += 10
-wrec(m, "surf_test", 0, 0, tleaf, "Tie", "rt2", flags=512)
+wrec(m, "surf_test", 0, 0, tleaf, "Tie", "rt2", flags=65536)   # TF_NOCOUNTS: still demotes after P2177
 t2 = submit(m, player="tie", name="Tie", ticks=710, tickrate=100, rec=tleaf,
-            runid="rt2", flags=512)
+            runid="rt2", flags=65536)
 check("(d) control: the tie re-files the same replay row, on community",
       (t2.get("rep"), q(m, "SELECT tier FROM replays WHERE id=?", (t1,))),
       (t1, [("community",)]))

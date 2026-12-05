@@ -317,7 +317,7 @@ def unsigned_why(k):
 def _runs_base(keys):
     return """
 SELECT p.id, p.kind, p.map, p.map_dir, p.track, p.leg, p.tier, p.style, p.name,
-       p.millis AS ms, p.flags, p.submitted, p.checked, p.recheck_at, v.verdict,
+       p.millis AS ms, p.flags, p.marks, p.submitted, p.checked, p.recheck_at, v.verdict,
        v.reason,
        COALESCE(e.verdict = 'ERROR', 0) AS error,
        COALESCE(v.reason LIKE '%stage rows not posted in this recording%', 0)
@@ -413,7 +413,7 @@ def list_top10(conn, since, offset):
     return conn.execute("""
 WITH ranked AS (
   SELECT r.map, r.track, r.leg, r.style, r.player, r.name, r.millis, r.ticks, r.flags, r.submitted, r.replay_id, r.runid,
-         r.plat, r.pad, r.oldgame,
+         r.plat, r.pad, r.oldgame, r.marks,
          ROW_NUMBER() OVER (PARTITION BY r.map, r.track, r.leg, r.style
                             ORDER BY r.millis, r.submitted, r.player) AS rk
     FROM runs r WHERE r.tier = 'ranked' AND r.style <> 'tas'),
