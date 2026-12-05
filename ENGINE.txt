@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   b035e78fb9e3ba79082d7337a300932b30a03a02
+commit   41e14987f087a96213ab42031c2f1857bc9cab94
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,7 +997,7 @@ commit   b035e78fb9e3ba79082d7337a300932b30a03a02
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2161
+tag      patch-2165
 patch    2166
 # P2161: Vulkan Source props take GL's lighting inputs (their .vhv bake, ambient cubes, P1919 model lighting, exposure) (client engine only; no protocol or qcbuild change).
 # P2160: Vulkan realtime lights pick each surface's light shader and filter shadows as GL does; shadow maps with MSAA (client engine only; no protocol or qcbuild change).
@@ -1005,6 +1005,7 @@ patch    2166
 # P2155: Vulkan portal views through the linked portal and 3D views into render targets; FTESURF_RENDERTARGETS_3D lets QC draw the inventory aura there (client engine + client QC; no protocol or qcbuild change).
 # P2154: Vulkan stock FTE programs take GL's arguments; fte_wireframe materials as lines (client engine only; no protocol or qcbuild change).
 # P2166: unshadowed Strata point lights (NaissanceE's 722 lamps) summed in vmt/vertexlit's base pass, up to 16 a prop; light passes skip exactly those pairs; such props instance again (client engine + HL2 plugin shader; r_gl_rt_lamps; no movement, protocol or qcbuild change).
+# P2165: more glFlush points on NVIDIA/Wayland (after nested views, every 48 batches) while the swap waits over 0.5 ms (client engine; r_gl_midframeflush, r_gl_midframeflush_stats; no protocol or qcbuild change).
 # P2163: env_fog_controller fogblend/fogcolor2/use_angles: fog colour follows view direction as Source does (client QC only; no engine pin, protocol or qcbuild change).
 # P2162: Strata worldlights v2 parsed; specular-only light_rt (NaissanceE's fill) baked into model cubes and lightmaps at load, left out of the realtime import (HL2 plugin + client engine; no movement, protocol or qcbuild change).
 # P2164: the dedicated server quits cleanly on SIGTERM/SIGINT/SIGHUP, so lobby takedowns park runs; lobbies restart on the map they were on (server engine + server QC + surfd/server/run.sh; no protocol or qcbuild change; live lobbies need the private engine port).
