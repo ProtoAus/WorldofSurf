@@ -21,6 +21,9 @@
 
 ## next
 
+### P2174 Vulkan preview: tinted glass on brush objects
+- On Vulkan, tinted glass on brush objects (surf_thesteve's red start floor, for one) now covers what it should, as on OpenGL, instead of missing some panes and darkening others.
+
 ### P2169 Vulkan preview: HDR maps and water look like OpenGL
 - On Vulkan, maps with HDR lighting are no longer darker than on OpenGL: the camera adjusts its exposure to the scene the same way.
 - Under water on Source maps, Vulkan now shows the water's fog and its underwater warp, as OpenGL does, instead of clear water.
