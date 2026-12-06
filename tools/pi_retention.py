@@ -73,18 +73,21 @@ PASSED = []     # P2202: the installer scratch folders config_refs passed over, 
 # mkdtemp(prefix='.p2192-nginx-', dir=snippets); proto-home-backup-* on 25 Nov); each new one stopped every run from
 # 25 Nov. Only those names are passed over, and only while no readable configuration mentions the folder and no
 # readable nginx include could reach into one without naming it (a wildcard before its last part, or a hidden part).
-INSTALLER_SCRATCH = re.compile(r'/nginx/(?:snippets/\.p[0-9]+-nginx-[a-z0-9_]{8}|proto-home-backup-[A-Za-z0-9]{8})$')
+INSTALLER_SCRATCH = re.compile(r'(?:snippets/\.p[0-9]+-nginx-[a-z0-9_]{8}|proto-home-backup-[A-Za-z0-9]{8})\Z')
 INCLUDE = re.compile(r'(?<![\w.$-])include\s+([^;]+);')     # anywhere, commented out too
 
 
 def _installer_scratch():
     """The installer scratch folders in CONFIG_TREES we cannot list."""
     out = []
-    def note(e):
-        p = (e.filename or '').rstrip('/')
-        if isinstance(e, PermissionError) and INSTALLER_SCRATCH.search(p): out.append(p)
     for top in CONFIG_TREES:
-        if not os.path.exists(top): continue
+        if not os.path.exists(top) or os.path.basename(top.rstrip('/')) != 'nginx': continue
+        def note(e, top=top):
+            p = (e.filename or '').rstrip('/')
+            if not (isinstance(e, PermissionError) and INSTALLER_SCRATCH.fullmatch(os.path.relpath(p, top))): return
+            try: st = os.lstat(p)
+            except OSError: return
+            if stat.S_ISDIR(st.st_mode): out.append(p)        # a link with such a name is not the installer's folder
         seen = set()
         for dp, dn, fn in os.walk(top, onerror=note, followlinks=True):
             real = os.path.realpath(dp)
@@ -97,7 +100,8 @@ def _include_could_reach(pattern):
     """Normal includes (conf.d/*.conf, sites-enabled/*, snippets/x.conf) have no wildcard before their last part
     and no hidden or `..` part."""
     parts = [c for c in pattern.strip().strip('"\'').split('/') if c not in ('', '.')]
-    return any(c.startswith(('.', '\\.')) for c in parts) or any(re.search(r'[*?\[]', c) for c in parts[:-1])
+    return (any(c.startswith(('.', '\\.')) or '\\' in c for c in parts)    # glob(3) reads `\j` as `j`
+            or any(re.search(r'[*?\[]', c) for c in parts[:-1]))
 
 
 def config_refs():
@@ -110,8 +114,8 @@ def config_refs():
         if not hidden: return
         mentioned.extend((h, '%s names it' % (origin or 'configuration')) for h in hidden if os.path.basename(h) in text)
         if 'nginx' in (origin or '').split('/')[:-1]:
-            mentioned.extend((hidden[0], '%s: include %s could reach it' % (origin, m.strip())) for m in INCLUDE.findall(text)
-                             if _include_could_reach(m))
+            mentioned.extend((', '.join(hidden), '%s: include %s could reach it' % (origin, m.strip()))
+                             for m in INCLUDE.findall(text) if _include_could_reach(m))
     def read(p, code=False):
         try:
             if os.path.islink(p):

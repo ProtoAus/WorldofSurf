@@ -354,19 +354,27 @@ class Refs(Base):
     def test_a_rollback_folder_configuration_names_or_could_reach_stops_the_run(self):
         if os.geteuid() == 0: self.skipTest('root reads everything')
         self._rollback_folders()
-        for text in ('# rollback copy in snippets/.p2110-nginx-anig3br8',          # named
-                     'include snippets/.p2110-*/surfd.conf;',                      # review 1 and 2: hidden part
-                     'include %s/nginx/apps/*/site.conf;' % self.etc,              # a wildcard before the last part
-                     'include sites-enabled/../snippets/x.conf;',
-                     'include snippets/\\.p2110-*/x.conf;',
-                     'server { include "%s/nginx/[^x]roto-home-backup-*/a.conf"; }' % self.etc):
+        for text, why in (('# rollback copy in snippets/.p2110-nginx-anig3br8', 'names it'),
+                          ('include snippets/.p2110-*/surfd.conf;', 'could reach it'),             # reviews 1-3
+                          ('include %s/nginx/apps/*/site.conf;' % self.etc, 'could reach it'),
+                          ('include sites-enabled/../snippets/x.conf;', 'could reach it'),
+                          ('include snippets/.hidden/x.conf;', 'could reach it'),
+                          ('include snippets/\\.p2110-*/x.conf;', 'could reach it'),
+                          ('include %s/nginx/proto-home-backup-1J0E\\jziz/*.conf;' % self.etc, 'could reach it'),
+                          ('server { include "%s/nginx/[^x]roto-home-backup-*/a.conf"; }' % self.etc, 'could reach it')):
             c = self.file(self.etc / 'nginx' / 'sites-enabled' / 'extra', 1, text.encode())
             rc, out = self.run_main('--apply'); os.unlink(c)
-            self.assertEqual(rc, 2, (text, out)); self.assertIn('STOPPED, nothing removed', out)
+            self.assertEqual(rc, 2, (text, out)); self.assertIn('STOPPED, nothing removed', out); self.assertIn(why, out)
 
     def test_any_other_unreadable_folder_still_stops_the_run(self):
         if os.geteuid() == 0: self.skipTest('root reads everything')
-        for rel in ('nginx/private', 'nginx/snippets/.stash', 'nginx/old-backup-Y', 'nginx/conf.d/.p2110-nginx-abcd1234',
+        r.CONFIG_TREES = tuple(str(self.etc / t) for t in ('systemd', 'nginx', 'cron.d'))     # the Pi's tops
+        elsewhere = self.d / 'elsewhere'; elsewhere.mkdir(); os.chmod(elsewhere, 0)
+        link = self.etc / 'nginx' / 'snippets' / '.p2110-nginx-linkabcd'; link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(elsewhere, link)                                   # a link with an installer's name is no rollback folder
+        rc, out = self.run_main('--apply'); os.unlink(link); os.chmod(elsewhere, 0o700)
+        self.assertEqual(rc, 2, out); self.assertIn('STOPPED, nothing removed: %s' % link, out)
+        for rel in ('systemd/system/nginx/proto-home-backup-ABCDEFGH', 'nginx/private', 'nginx/snippets/.stash', 'nginx/old-backup-Y', 'nginx/conf.d/.p2110-nginx-abcd1234',
                     'nginx/snippets/.p2110-nginx-toolong123', 'nginx/proto-home-backup-x', 'systemd/system/backup-surfd',
                     'systemd/system/.p2110-nginx-abcd1234'):
             locked = self.etc / rel; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
