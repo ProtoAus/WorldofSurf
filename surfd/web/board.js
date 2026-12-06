@@ -193,6 +193,7 @@
   // Unqualified links open WOS. A KSF-only style or TAS still implies its board.
   function mapTier(style, tier) {
     if (style === 'tas') { return 'community'; }
+    if (tier === 'community') { return 'ranked'; }    // P2199: held runs are on no board (an old link)
     return tier || (KSF_STYLES.indexOf(style) >= 0 ? 'ksf' : 'ranked');
   }
 
@@ -419,7 +420,7 @@
   var TIER_TABS = [['ranked', 'WOS'], ['ksf', 'CS:S (KSF)'], ['momentum', 'Momentum Mod']];
   var TIER_NAMES = { ranked: 'WOS', ksf: 'CS:S (KSF)', momentum: 'Momentum Mod',
                      momentum_hl1: 'Momentum BHOP-HL1',
-                     combined: 'All games', imported: 'Imported records', community: 'Community' };
+                     combined: 'All games', imported: 'Imported records', community: 'TAS' };
 
   function renderTabs(v, counts) {
     var legs = $('legs'), styles = $('styles'), srcs = $('srcs');
@@ -463,7 +464,7 @@
     var cnt = { ranked: n0(counts.ranked), momentum: n0(counts.momentum),
                 momentum_hl1: n0(counts.momentum_hl1), ksf: n0(counts.ksf) };
     if (v.style === 'tas') {
-      srcs.appendChild(el('span', 'of', 'Community · assisted, not verified physics'));
+      srcs.appendChild(el('span', 'of', 'TAS · assisted, not verified physics'));
       return;
     }
     // Old shared links still work, without offering a mixed board to new visitors.

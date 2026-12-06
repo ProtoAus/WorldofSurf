@@ -5505,7 +5505,12 @@ def board():
         # Both tiers' counts, so the client can say "no ranked times yet, 37
         # community" without mixing trust levels in one list.
         counts = board_counts(db, mapname, track, leg, style, base, name)
-        if near is not None:
+        # P2199: held runs (community, any style but TAS) are on no public board since P2177;
+        # an old link reads an empty board, and no count says how many are held.
+        held = tier == TIER_COMMUNITY and style != STYLE_TAS
+        if style != STYLE_TAS:
+            counts[TIER_COMMUNITY] = 0
+        if near is not None and not held:
             _people_current(db, now)
             handle = near
             if len(near) == 8:
@@ -5515,7 +5520,7 @@ def board():
             position = board_near(db, player, mapname, track, leg, tier, style, base, name) if player else None
             if position is not None:
                 offset, found = position["offset"], True
-        rows = board_rows(db, mapname, track, leg, tier, style, limit, offset, base, name)
+        rows = [] if held else board_rows(db, mapname, track, leg, tier, style, limit, offset, base, name)
         # A short page of an imported board is a player at the end of what we
         # hold: queue the map for the KSF and Momentum top-ups (ksfimport.py
         # --watch, momwatch --want).  Only a board we already hold rows for,

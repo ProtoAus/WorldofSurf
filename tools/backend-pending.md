@@ -4,8 +4,11 @@
 Lex, 6 Dec: a run link opened while logged out lands on the panel after the login, not the run; and "I thought I
 removed community board? I don't even know what that means anymore". surfd members only: admin.py (safe_next/to_login:
 the login returns to the page a GET asked for, a local /admin path only) and templates admin_login.html, _admin_style.html
-(tierText), admin_run.html, admin_runs.html (the stored tier `community` reads "held"). No schema, surfd.py, engine or
-QC change; test_admin.py covers it. Rides whichever generation comes next.
+(tierText), admin_run.html, admin_runs.html (the stored tier `community` reads "held"). Follow-up (Lex: "do the left
+over"): surfd.py /api/board served held runs to anyone asking tier=community with a non-TAS style (43 board rows on
+6 Dec), and every board's counts said how many; now an empty board and a 0 count (TAS unchanged), and web/board.js names
+the TAS section "TAS" (was "Community") and opens an old held link on the ranked board. No schema, engine or QC change;
+test_admin/test_board/test_ranked cover it. Rides the generation after gen2192 (ef), REF main at or after this commit.
 
 ## 6 Dec 2026: P2175 + P2176 + P2177 (worldofsurf-20, root FTESurf-worktrees/runmarks-20261206-20) -- (1)-(3) DONE
 (1) lobby native d7222b2b on all 12 by 23:01Z 5 Dec UTC, 155 HOLDs PASS; (2) gen2177 live 03:27:50Z 6 Dec UTC (ef);

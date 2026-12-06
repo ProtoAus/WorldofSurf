@@ -1365,9 +1365,9 @@ else:
     site = {r["who"]: r.get("av") for r in (anon.get("/board/api/map?map=surf_test").get_json()
                                             or {}).get("rows", [])}
     check("a board row says its player has a picture, in the game's answer and the site's; a "
-          "row whose player has none carries no such key",
+          "row whose player has none carries no such key (P2199: no held row is public)",
           (game, ["av" in r for r in comm.get("rows", [])], site),
-          ({SID: 1, SID3: None}, [False], {h1: 1, h3: None}))
+          ({SID: 1, SID3: None}, [], {h1: 1, h3: None}))
     prof = anon.get("/board/api/player/" + h1).get_json() or {}
     listed = {p["who"]: p.get("av") for p in (anon.get("/board/api/players").get_json()
                                               or {}).get("players", [])}

@@ -174,6 +174,18 @@ def submit(mod, key="testkey", src="127.0.0.1", **kw):
 
 
 def board(mod, src="127.0.0.1", **kw):
+    """One board page: the parsed body, or 'HTTP nnn'. A held board (community, any style but TAS) is
+    on no public board since P2199, so these tests, which check where intake files a run, read it
+    through board_rows; public_board is what a visitor gets."""
+    if kw.get("tier") == "community" and kw.get("style", "clean") != "tas":
+        with mod.app.app_context():
+            return {"rows": mod.board_rows(mod.get_db(), kw.get("map", "surf_test"), int(kw.get("track", 0)),
+                                           int(kw.get("leg", 0)), "community", kw.get("style", "clean"),
+                                           int(kw.get("limit", mod.BOARD_LIMIT_DEF)), int(kw.get("offset", 0)))}
+    return public_board(mod, src, **kw)
+
+
+def public_board(mod, src="127.0.0.1", **kw):
     """GET one board page. Returns the parsed body, or 'HTTP nnn'."""
     args = {"map": "surf_test"}
     args.update({k: str(v) for k, v in kw.items()})
@@ -281,6 +293,8 @@ for flags in (TF_TAS, TF_TAS | TF_PRACTICE | TF_CHEAT,
     check("TAS flags %d cannot certify" % flags, m.certifiable(flags), False)
     check("TAS flags %d land only in community" % flags,
           submit(m, flags=flags)["tier"], "community")
+_tas = public_board(m, tier="community", style="tas")
+check("P2199 the TAS board stays public", (len(_tas["rows"]) > 0, _tas["counts"]["community"] > 0), (True, True))
 TF_BANKTAINT = 8388608
 for flags in (TF_BANKTAINT, TF_BANKTAINT | TF_PRACTICE,
               TF_BANKTAINT | TF_PRACTICE | TF_SEGMENT,
@@ -361,9 +375,12 @@ check("...and asking does not put it on the ranked board",
       names(board(m, tier="ranked")), ["ranked1"])
 
 b = board(m, tier="ranked")
-check("the response carries every tier's counts",
-      b["counts"], {"ranked": 1, "community": 3,
+check("the response carries every tier's counts (P2199: held runs are not counted)",
+      b["counts"], {"ranked": 1, "community": 0,
                     "imported": 0, "momentum": 0, "ksf": 0})
+_pub = public_board(m, tier="community")
+check("P2199 the public API shows no held run, while three are filed held",
+      (_pub["rows"], _pub["counts"]["community"], len(board(m, tier="community")["rows"])), ([], 0, 3))
 # `imported` is the SUM of the foreign tiers, so a client draws one tab without
 # doing the addition itself -- and without needing a change when a third source
 # lands.  Pinned separately because a sum that is silently wrong reads as an
