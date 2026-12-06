@@ -1,5 +1,16 @@
 # BACKLOG.md
 
+## Review-queue leftovers: three checker gaps (6 Dec 2026, worldofsurf-20; replays re-run on live dd5ccddf in a sandbox)
+- physents (Patch 347) digests the solid entities near the player, pushable props included: on 5 Dec all five of
+  Neputeyunu22's ahop_coast runs on lobby 12 (p27620, 20:40-21:00Z) HOLD "physents: 134 row(s) differ, first at row 0"
+  on old and new engines alike, while his runs on lobby 7 and Akatosh's on lobby 4 PASS. A prop moved in a long-lived
+  lobby makes every run there hold until the map reloads. Needs the props' recorded state, or a third verdict.
+- surf_vegetables stage 8: P2117 (e3fdbe58) made the gate a moving func_movelinear; the verifier does not move it, so both
+  stage-8 runs ever filed (89543, 89573) HOLD "state: 6 packet(s) differ" in their last 7 rows, at the gate.
+- agtricks: zones that let the finish be reached from the start (2-5 Dec) left a 1-tick ranked row (Akatosh, replay_id 0,
+  no recording) as #1 and a 7-tick PASS (89055); 89797 HOLD "finish at row 46"; every old file now REFUSEs on "a different
+  zone table". Admin has no way to remove a board row without a replay; a zone change does not revisit old rows.
+
 ## P2175/P2177 follow-ups (6 Dec 2026, worldofsurf-20; review rounds 1-4 in FTESurf-worktrees/runmarks-20261206-20)
 - Engine: split in_guard_lapses by kind (guard bit leaving, held release, UIAccess/injected key, external command) and
   have CSQC report them; only then could some `changed` runs rank without a person. Needs a client release.
