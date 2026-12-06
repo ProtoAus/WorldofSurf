@@ -21,6 +21,12 @@
 
 ## next
 
+### P2191 Vulkan preview: see-through glass walls as on OpenGL
+- On Vulkan, faded glass walls (bhop_eazy's coloured glass) now show the room behind them tinted as on OpenGL, instead of a milky cyan sheet.
+
+### P2180 Vulkan preview: the sun glow on bhop_eazy
+- On Vulkan, bhop_eazy's sun glow now shows in the sky as it does on OpenGL.
+
 ### P2190 Vulkan preview: exposure on walls near water
 - On Vulkan, walls and floors on HDR maps with live water, refracting glass or portals now brighten and darken with auto-exposure as on OpenGL, instead of staying dim (bhop_ancientcanals, surf_tensor2).
 
