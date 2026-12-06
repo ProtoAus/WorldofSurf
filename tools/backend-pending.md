@@ -5,8 +5,8 @@ Lex, 6 Dec: a run link opened while logged out lands on the panel after the logi
 removed community board? I don't even know what that means anymore". surfd members only: admin.py (safe_next/to_login:
 the login returns to the page a GET asked for, a local /admin path only) and templates admin_login.html, _admin_style.html
 (tierText), admin_run.html, admin_runs.html (the stored tier `community` reads "held"). Follow-up (Lex: "do the left
-over"): surfd.py /api/board served held runs to anyone asking tier=community with a non-TAS style (43 board rows on
-6 Dec), and every board's counts said how many; now an empty board and a 0 count (TAS unchanged), and web/board.js names
+over"): surfd.py /api/board served held runs for tier=community with a non-TAS style (43 board rows on 6 Dec; on
+loopback only: nginx's P2088 rule 404s that tier publicly), and every public board's counts said how many; now an empty board and a 0 count (TAS unchanged), and web/board.js names
 the TAS section "TAS" (was "Community") and opens an old held link on the ranked board. No schema, engine or QC change;
 test_admin/test_board/test_ranked cover it. Rides the generation after gen2192 (ef), REF main at or after this commit.
 
