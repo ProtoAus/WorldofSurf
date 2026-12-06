@@ -11,8 +11,6 @@
 - tournament_requests is never pruned; tournaments.py refuses everything but abort/release at 50,000 rows across all
   nodes, after which every arrive (and live score/settle/advance) is refused and matches abort. Prune rows of
   terminal matches (or per node) in a generation; check the live count first.
-- The countdown still holds competitors at the start (Tour_Hold, MOVETYPE_NONE) until GO: P2217 removed only the
-  broken-round hold. Lex to say whether the start gate should go too (a run started before GO already never scores).
 
 ## Review-queue leftovers: three checker gaps (6 Dec 2026, worldofsurf-20; replays re-run on live dd5ccddf in a sandbox)
 - physents (Patch 347) digests the solid entities near the player, pushable props included: on 5 Dec all five of

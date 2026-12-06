@@ -18,6 +18,7 @@
 - **Round clock** above the run timer: bigger; red under 30 s with a bright flash each second (twice a second under 10). When the time left reaches your best (or the map's best replay) a LAST RUN line and card appear once.
 - **Cards**: countdown digits pop and change colour 3-2-1, GO bursts, TIME slams with a shake, the results board slides in (places, pictures, times counting up, gaps, OUT stamps), the final shows CHAMPION with rays and confetti and 2nd/3rd under it. Is it flashy enough, too much, anything unreadable at your resolution?
 - **Overtime**: with three players, let the leader start a run just before 0:00. The round should end at once (no wait). Let the slowest start one instead: overtime runs, the others are put in spectate on that run, and they get their movement back when it ends.
+- **Countdown**: you can move during the 5 s countdown. Leave the start before GO: at GO you are sent back with "False start" and your next run counts. Stay in the start: your run counts from GO as before.
 - **F6 standings** and the **main-menu room roster** now use the Tab menu's plates (picture, name in the player's / seat's colour, time right in F6).
 - Automated: native server fixture 78/78 (14 new overtime cases; both negative controls still fail), menu fixture 59/62 (the 3 stale checks that fail on main), surfd 57/9/51, qualifier reuse cases; headless two-client round-end playtest 14/14 with screenshots checked.
 

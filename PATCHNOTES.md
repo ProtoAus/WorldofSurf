@@ -25,7 +25,7 @@
 - Tournament rounds no longer end as "no contest" right after the map loads. A game update had changed how maps are checked; tournament maps are re-checked against it.
 - A short hiccup on our side or one finish the server could not count no longer ends the whole tournament. The finish is skipped, you are told, and the round carries on.
 - Overtime only waits for runs that can still change who goes out. Everyone else watches those runs, and when none can, the round ends at once.
-- No more freezing when something goes wrong mid-round: you keep moving while the result is sorted out.
+- No more freezing: not in the countdown (move around the start; leave before GO and you are sent back for a false start) and not when something goes wrong mid-round.
 - New race line at the top of the screen: every player's picture moves along the map with their time under it, placed by how far through the map they are.
 - The round clock above your timer is bigger and flashes red in the last 30 seconds. When the time left drops to how long a full run takes, a LAST RUN notice tells you to start your last attempt.
 - Animated countdown, GO, TIME, round results with places and gaps, OUT stamps, and a champion screen with confetti. The standings and the tournament room use the same name plates as the Tab menu.
