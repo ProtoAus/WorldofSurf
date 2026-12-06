@@ -18,7 +18,8 @@ unreadable copy no loader picks up (root's 0600 `/etc/nginx/*.conf.pre-*`) and T
 (P2202) an nginx Root installer's unreadable rollback folder: a real folder (not a link) with its exact name, in the
 nginx tree (`snippets/.p<N>-nginx-<8>` from mkdtemp, `proto-home-backup-<8>`), unless readable configuration names it
 or any readable nginx `include` has a wildcard before its last part, a hidden/`..` part or a backslash (a quoted
-`"include"` or a `;` inside a comment before its argument is not parsed); the log lists each one. From 25 Nov to 6 Dec
+`"include"`, a `;` inside a quoted argument or inside a comment before it is not parsed; the word include in a
+comment is read up to the next `;`, which can only stop a run); the log lists each one. From 25 Nov to 6 Dec
 these stopped every run. A new installer naming its folder differently stops the run again until its name is added.
 
 Nothing the live configuration names is removed: every systemd unit and drop-in (the surfd drop-in names ~1,170 paths:

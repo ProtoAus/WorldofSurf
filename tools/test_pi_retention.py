@@ -374,7 +374,9 @@ class Refs(Base):
         os.symlink(elsewhere, link)                                   # a link with an installer's name is no rollback folder
         rc, out = self.run_main('--apply'); os.unlink(link); os.chmod(elsewhere, 0o700)
         self.assertEqual(rc, 2, out); self.assertIn('STOPPED, nothing removed: %s' % link, out)
-        for rel in ('systemd/system/nginx/proto-home-backup-ABCDEFGH', 'nginx/private', 'nginx/snippets/.stash', 'nginx/old-backup-Y', 'nginx/conf.d/.p2110-nginx-abcd1234',
+        for rel in ('systemd/system/nginx/proto-home-backup-ABCDEFGH', 'nginx/conf.d/proto-home-backup-ABCDEFGH',   # anchoring
+                    'cron.d/proto-home-backup-ABCDEFGH', 'systemd/proto-home-backup-ABCDEFGH',          # the nginx tree only
+                    'nginx/private', 'nginx/snippets/.stash', 'nginx/old-backup-Y', 'nginx/conf.d/.p2110-nginx-abcd1234',
                     'nginx/snippets/.p2110-nginx-toolong123', 'nginx/proto-home-backup-x', 'systemd/system/backup-surfd',
                     'systemd/system/.p2110-nginx-abcd1234'):
             locked = self.etc / rel; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
