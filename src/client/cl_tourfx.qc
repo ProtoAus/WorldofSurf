@@ -84,6 +84,7 @@ void(vector c, string s, float px, vector rgb, float a) TFx_Text =
 	local float d;
 	if (s == "" || a <= 0 || px < 1) return;
 	g = [px, px];
+	drawfill('0 0 0', '1 1 0', '0 0 0', 0.01, 0); // flush any pending polygon batch under the text
 	c_x -= stringwidth(s, TRUE, g) * 0.5;
 	c_y -= px * 0.5;
 	d = max(2, px * 0.06);
@@ -91,13 +92,43 @@ void(vector c, string s, float px, vector rgb, float a) TFx_Text =
 	drawstring(c, s, g, rgb, a, 0);
 };
 
-// A competitor's picture in a coloured frame; `ring` widens it for the viewer.
+// A competitor's picture in a coloured frame; `ring` widens it for the viewer. Fades with `a`
+// (Profile_Face draws at full alpha): the picture, else the name's first letter on a disc.
 void(vector c, float px, string who, string name, vector col, float ring, float a) TFx_Face =
 {
 	local vector p;
+	local string l;
 	p = c - [px, px] * 0.5;
 	_sui_round_draw(p - [ring, ring], [px, px] + [ring, ring] * 2, px * 0.22 + ring, col, a);
-	Profile_Face(p, px, who, who != "", name);
+	if (who != "" && SteamPic_Draw(p, px, who, a)) return;
+	_sui_round_draw(p, [px, px], px * 0.5, SUI_THEME_CHIP, a);
+	l = strtoupper(substring(strdecolorize(name), 0, 1));
+	if (l == "") l = "?";
+	drawstring(p + [(px - stringwidth(l, TRUE, [px * 0.5, px * 0.5])) * 0.5, px * 0.25], l, [px * 0.5, px * 0.5], SUI_THEME_DIM, a, 0);
+};
+
+// Players_Plate's pill (cl_players.qc), fading with `a`.
+void(vector p, vector size, float mine, float a) TFx_Plate =
+{
+	local float r;
+	r = size_y * 0.5;
+	if (mine)
+	{
+		_sui_round_draw(p, size, r, SUI_THEME_ACCENT, 0.8 * a);
+		_sui_round_draw(p + '1 1 0', size - '2 2 0', r - 1, SUI_THEME_SELECTED, a);
+	}
+	else _sui_round_draw(p, size, r, SUI_THEME_WELL, 0.85 * a);
+};
+
+// The cards' centre line: a third of the way down, or below the run timer when it sits in the middle
+// (the race strip pushes the timer down; ui_tm_hudpos/size are its box this frame).
+float(vector scr, float clear) TFx_CardY =
+{
+	local float y;
+	y = scr_y * 0.34;
+	if (ui_tm_hudsize_x > 0 && ui_tm_hudpos_x < scr_x * 0.5 + 60 && ui_tm_hudpos_x + ui_tm_hudsize_x > scr_x * 0.5 - 60)
+		y = max(y, ui_tm_hudpos_y + ui_tm_hudsize_y + clear);
+	return min(y, scr_y * 0.6);
 };
 
 // ---- the roster, as the cards read it -------------------------------------------------
@@ -174,7 +205,8 @@ void(vector scr, float t, float a) TFx_Results =
 	rh = Players_PlateStep(lh) + 6 * sc;
 	face = rh - 8 * sc;
 	x = (scr_x - w) * 0.5;
-	top = scr_y * 0.2;
+	top = TFx_CardY(scr, 8 * sc) - scr_y * 0.34 + scr_y * 0.2;
+	top = max(scr_y * 0.2, top);
 	// Header: drops in, then a sheen keeps passing over it.
 	slide = TFx_OutCubic(t / 0.3);
 	TFx_Band(scr_x * 0.5, top - 8 * sc, w + 160 * sc, rh * (n + 1.6) + 16 * sc, '0.03 0.04 0.07', 0.62 * a);
@@ -205,7 +237,7 @@ void(vector scr, float t, float a) TFx_Results =
 		p = [x + (1 - slide) * (w * 0.6), y];
 		s = [w, rh - 4 * sc];
 		col = TFx_Colour(who, row);
-		Players_Plate(p, s, !strcmp(who, tour_me), FALSE);
+		TFx_Plate(p, s, !strcmp(who, tour_me), a);
 		if (!out && row == 0 && ticks > 0)
 		{
 			_sui_round_draw(p, s, s_y * 0.5, '1 0.8 0.22', 0.14 * a);
@@ -306,8 +338,8 @@ void(vector scr, float t, float a) TFx_Champion =
 				tfx_ccol[i] = TFx_Colour(argv(1), i % n);
 			}
 	}
-	cx = scr_x * 0.5; cy = scr_y * 0.32;
 	px = 92 * sc;
+	cx = scr_x * 0.5; cy = max(scr_y * 0.32, TFx_CardY(scr, px * 1.3) - scr_y * 0.02);
 	k = TFx_OutBack(t / 0.5);
 	TFx_Band(cx, cy - px * 1.25, min(scr_x, 900 * sc), px * 2.9, '0.03 0.03 0.06', 0.55 * a);
 	TFx_Rays([cx, cy], px * 2.4 * k, t * 0.35, '1 0.82 0.25', 0.32 * a);
@@ -350,7 +382,8 @@ float(vector scr, string phase, float remaining) TFx_Centre =
 	local vector c, col;
 	local string sub, line;
 	sc = bound(1, ui_cv_scale, 2);
-	c = [scr_x * 0.5, scr_y * 0.34];
+	Font_Set(ui_font_display);
+	c = [scr_x * 0.5, TFx_CardY(scr, Font_Px(56 * sc) * 0.9)];
 	if (phase == "countdown" && remaining > 0)
 	{
 		s = ceil(remaining); u = s - remaining; // seconds into this digit
@@ -366,7 +399,7 @@ float(vector scr, string phase, float remaining) TFx_Centre =
 	t = cltime - tour_evtat;
 	a = bound(0, (tour_evtfor - t) / 0.35, 1) * min(1, t * 8);
 	if (tour_evtkind == TEV_RESULTS) { TFx_Results(scr, t, a); return TRUE; }
-	if (tour_evtkind == TEV_CHAMP) { TFx_Champion(scr, t, a); TFx_Results([scr_x, scr_y * 1.75], t, 0); return TRUE; }
+	if (tour_evtkind == TEV_CHAMP) { TFx_Champion(scr, t, a); return TRUE; }
 	if (tour_evtkind != TEV_GO && tour_evtkind != TEV_TIME && tour_evtkind != TEV_ABORT && tour_evtkind != TEV_ROUND &&
 	    tour_evtkind != TEV_OVERTIME && tour_evtkind != TEV_LASTRUN) return FALSE;
 	Font_Set(ui_font_display);
@@ -410,13 +443,13 @@ float(vector scr, string phase, float remaining) TFx_Centre =
 // ---- the race strip -------------------------------------------------------------------
 
 #define TR_MAX 384
-vector *tr_p;
-float *tr_c;            // arc length at each node; a node after a teleport repeats its predecessor's
-float *tr_b;            // 1: no segment from the previous node (a teleport in the replay)
-float tr_n, tr_len, tr_srcn, tr_built, tr_dur;
-string tr_map;
-float tr_prog[PL_MAXSLOT], tr_show[PL_MAXSLOT], tr_seen[PL_MAXSLOT];
-float tr_frame;
+vector *trc_p;
+float *trc_c;            // arc length at each node; a node after a teleport repeats its predecessor's
+float *trc_b;            // 1: no segment from the previous node (a teleport in the replay)
+float trc_n, trc_len, trc_srcn, trc_built, trc_dur;
+string trc_map;
+float trc_prog[PL_MAXSLOT], trc_show[PL_MAXSLOT], trc_seen[PL_MAXSLOT], trc_uid[PL_MAXSLOT];
+float trc_frame, trc_gen, trc_runsec, trc_runsecat; // trc_: cl_trail.qc owns tr_frame (QC has no file scope)
 
 // The guide line, decimated to at most TR_MAX nodes with its teleports kept.
 float() TRace_Path =
@@ -427,46 +460,51 @@ float() TRace_Path =
 	if (!ln_n || !ln_pos || guide_st != SBL_ON) return FALSE;
 	n = ln_n[s];
 	if (n < 2) return FALSE;
-	if (tr_built && tr_srcn == n && !strcmp(tr_map, mapname)) return tr_n >= 2;
-	if (!tr_p)
+	if (trc_built && trc_srcn == n && trc_gen == ln_graphgen[s] && !strcmp(trc_map, mapname)) return trc_n >= 2 && trc_len > 64;
+	if (!trc_p)
 	{
-		tr_p = (vector*)memalloc(sizeof(vector) * TR_MAX);
-		tr_c = (float*)memalloc(sizeof(float) * TR_MAX);
-		tr_b = (float*)memalloc(sizeof(float) * TR_MAX);
+		trc_p = (vector*)memalloc(sizeof(vector) * TR_MAX);
+		trc_c = (float*)memalloc(sizeof(float) * TR_MAX);
+		trc_b = (float*)memalloc(sizeof(float) * TR_MAX);
 	}
 	step = max(1, ceil(n / (TR_MAX - 1)));
-	tr_n = 0; tr_len = 0; brk = 0;
-	for (i = 0; i < n && tr_n < TR_MAX; i += 1)
+	trc_n = 0; trc_len = 0; brk = 0;
+	for (i = 0; i < n && trc_n < TR_MAX; i += 1)
 	{
 		if (ln_brk[ln_base[s] + i]) brk = 1;
 		if (i % step && i != n - 1) continue;
 		q = ln_pos[ln_base[s] + i];
-		j = tr_n;
-		tr_p[j] = q; tr_b[j] = (j == 0) ? 1 : brk;
-		tr_c[j] = (j == 0) ? 0 : tr_c[j - 1] + (brk ? 0 : vlen(q - tr_p[j - 1]));
-		tr_n += 1; brk = 0;
+		j = trc_n;
+		trc_p[j] = q; trc_b[j] = (j == 0) ? 1 : brk;
+		trc_c[j] = (j == 0) ? 0 : trc_c[j - 1] + (brk ? 0 : vlen(q - trc_p[j - 1]));
+		trc_n += 1; brk = 0;
 	}
-	tr_len = (tr_n > 0) ? tr_c[tr_n - 1] : 0;
-	tr_dur = (ln_t) ? ln_t[ln_base[s] + n - 1] - ln_t[ln_base[s]] : 0;
-	tr_built = TRUE; tr_srcn = n;
-	if (tr_map != "") strunzone(tr_map);
-	tr_map = strzone(mapname);
-	for (k = 0; k < PL_MAXSLOT; k += 1) tr_prog[k] = tr_show[k] = tr_seen[k] = 0;
-	return tr_n >= 2 && tr_len > 64;
+	trc_len = (trc_n > 0) ? trc_c[trc_n - 1] : 0;
+	trc_dur = (ln_t) ? ln_t[ln_base[s] + n - 1] - ln_t[ln_base[s]] : 0;
+	trc_built = TRUE; trc_srcn = n; trc_gen = ln_graphgen[s];
+	if (trc_map != "") strunzone(trc_map);
+	trc_map = strzone(mapname);
+	for (k = 0; k < PL_MAXSLOT; k += 1) trc_prog[k] = trc_show[k] = trc_seen[k] = 0;
+	return trc_n >= 2 && trc_len > 64;
 };
 
 // Seconds a full run takes: your best this round, else the map's best replay; 0 unknown.
 float() TRace_RunSeconds =
 {
 	local float i;
+	if (trc_runsecat == cltime) return trc_runsec;
+	trc_runsecat = cltime; trc_runsec = 0;
 	for (i = 0; i < tour_np; i += 1)
 	{
 		tokenize(bufstr_get(tour_players, i));
 		if (argv(3) == "player" && !strcmp(argv(1), tour_me) && stof(argv(6)) > 0 && stof(argv(7)) > 0)
-			return stof(argv(6)) / stof(argv(7));
+		{
+			trc_runsec = stof(argv(6)) / stof(argv(7));
+			return trc_runsec;
+		}
 	}
-	if (TRace_Path() && tr_dur > 5 && tr_dur < 3600) return tr_dur;
-	return 0;
+	if (TRace_Path() && trc_dur > 5 && trc_dur < 3600) trc_runsec = trc_dur;
+	return trc_runsec;
 };
 
 // Fraction of the path at the point nearest `o`, preferring not to run backwards from `last`.
@@ -475,16 +513,16 @@ float(vector o, float last) TRace_Project =
 	local float j, bestd, bestf, d, t, len, f;
 	local vector a, b, q;
 	bestd = 999999999; bestf = last;
-	for (j = 1; j < tr_n; j += 1)
+	for (j = 1; j < trc_n; j += 1)
 	{
-		if (tr_b[j]) continue;
-		a = tr_p[j - 1]; b = tr_p[j];
+		if (trc_b[j]) continue;
+		a = trc_p[j - 1]; b = trc_p[j];
 		len = vlen(b - a);
 		t = (len > 0.01) ? bound(0, (o - a) * (b - a) / (len * len), 1) : 0;
 		q = a + (b - a) * t;
 		d = vlen(o - q);
-		f = (tr_c[j - 1] + t * len) / tr_len;
-		if (f < last - 0.02) d += (last - f) * tr_len * 0.35; // a wrong branch behind costs distance
+		f = (trc_c[j - 1] + t * len) / trc_len;
+		if (f < last - 0.02) d += (last - f) * trc_len * 0.35; // a wrong branch behind costs distance
 		if (d < bestd) { bestd = d; bestf = f; }
 	}
 	return bound(0, bestf, 1);
@@ -501,8 +539,8 @@ float() TRace_Wanted =
 
 void(vector scr) TRace_Draw =
 {
-	local float i, j, k, n, sc, w, x0, y0, bh, face, slot, f, have, lane, lanes, ly, th, px, place, mine, dt, nl, old;
-	local float slots[8], xs[8], laneof[8], lastx[3];
+	local float i, j, k, n, sc, w, x0, y0, bh, face, slot, f, have, lane, lanes, ly, th, px, place, mine, dt, nl, old, u;
+	local float slots[8], slotof[8], xs[8], laneof[8], lastx[3];
 	local string who, name, tm, phase;
 	local entity b;
 	local vector col, o;
@@ -516,7 +554,7 @@ void(vector scr) TRace_Draw =
 	bh = 6 * sc;
 	face = 18 * sc;
 	Font_Set(ui_font_ui); px = Font_Px(6.5 * sc); th = px + 2;
-	dt = bound(0, cltime - tr_frame, 0.1); tr_frame = cltime;
+	dt = bound(0, cltime - trc_frame, 0.1); trc_frame = cltime;
 	// Who: competitors still in, by their connected slot.
 	n = 0;
 	for (i = 0; i < tour_np && n < 8; i += 1)
@@ -525,11 +563,14 @@ void(vector scr) TRace_Draw =
 		if (argv(3) != "player") continue;
 		slot = Tour_PlayerSlot(argv(1));
 		if (slot < 0) continue;
-		slots[n] = i; n += 1;
+		slots[n] = i; slotof[n] = slot; n += 1;
+		u = stof(getplayerkeyvalue(slot, "userid"));
+		if (trc_uid[slot] != u) { trc_uid[slot] = u; trc_prog[slot] = trc_show[slot] = trc_seen[slot] = 0; } // a reused slot
 		Players_Run(slot);
-		f = tr_prog[slot];
+		f = trc_prog[slot];
 		if (pl_rok && pl_rstate == TS_FINISHED && phase != "loading") f = 1;
 		else if (pl_rok && (pl_rstate == TS_ARMED || pl_rstate == TS_IDLE) && phase != "loading") f = 0;
+		else if (pl_rok && (pl_rflags & PLR_HELD)) {} // spectating (overtime): pmove_org is the camera, keep the last place
 		else if (have)
 		{
 			if (slot == player_localnum) o = pmove_org;
@@ -538,12 +579,12 @@ void(vector scr) TRace_Draw =
 				b = Body_Find(slot);
 				o = (b && cltime - b.pb_rxt < 2) ? b.pb_rorg : '0 0 0';
 			}
-			if (o != '0 0 0' && cltime >= tr_seen[slot]) { f = TRace_Project(o, tr_prog[slot]); tr_seen[slot] = cltime + 0.05; }
+			if (o != '0 0 0' && cltime >= trc_seen[slot]) { f = TRace_Project(o, trc_prog[slot]); trc_seen[slot] = cltime + 0.05; }
 		}
 		else if (pl_rok && pl_rsegs > 1) f = bound(0, (pl_rseg + 0.5) / pl_rsegs, 1);
-		tr_prog[slot] = f;
-		tr_show[slot] += (f - tr_show[slot]) * min(1, dt * 10);
-		xs[n - 1] = x0 + tr_show[slot] * w;
+		trc_prog[slot] = f;
+		trc_show[slot] += (f - trc_show[slot]) * min(1, dt * 10);
+		xs[n - 1] = x0 + trc_show[slot] * w;
 	}
 	if (!n) return;
 	// Lanes first: the backdrop and the timer's push-down follow the rows actually used.
@@ -567,13 +608,15 @@ void(vector scr) TRace_Draw =
 		laneof[i] = lane + 1;
 		nl = max(nl, lane + 1);
 	}
-	tour_racebot = y0 + bh + 5 * sc + nl * (face + th + 3 * sc); tour_raceat = cltime;
+	// The timer column moves by a height fixed per field size, not by how the riders bunch (a third row overlaps).
+	tour_racebot = y0 + bh + 5 * sc + min(2, n) * (face + th + 3 * sc); tour_raceat = cltime;
+	tour_racetop = y0 - 6 * sc; tour_racex0 = x0 - 60 * sc; tour_racex1 = x0 + w + 60 * sc;
 	// The track: start post, teleport ticks, the chequered finish.
-	TFx_Band(scr_x * 0.5, y0 - 6 * sc, w + 120 * sc, tour_racebot - y0 + 8 * sc, '0.03 0.04 0.07', 0.42);
+	TFx_Band(scr_x * 0.5, y0 - 6 * sc, w + 120 * sc, bh + 5 * sc + nl * (face + th + 3 * sc) + 8 * sc, '0.03 0.04 0.07', 0.36);
 	_sui_round_draw([x0, y0], [w, bh], bh * 0.5, SUI_THEME_WELL, 0.9);
 	if (have)
-		for (j = 1; j < tr_n; j += 1)
-			if (tr_b[j] && tr_len > 0) drawfill([x0 + tr_c[j] / tr_len * w - 1, y0 - 2 * sc], [2, bh + 4 * sc], '0.6 0.65 0.75', 0.6, 0);
+		for (j = 1; j < trc_n; j += 1)
+			if (trc_b[j] && trc_len > 0) drawfill([x0 + trc_c[j] / trc_len * w - 1, y0 - 2 * sc], [2, bh + 4 * sc], '0.6 0.65 0.75', 0.6, 0);
 	drawfill([x0 - 2 * sc, y0 - 4 * sc], [3 * sc, bh + 8 * sc], '0.45 1 0.55', 0.9, 0);
 	for (j = 0; j < 4; j += 1)
 		for (k = 0; k < 2; k += 1)
@@ -599,8 +642,7 @@ void(vector scr) TRace_Draw =
 		if (i < 0) continue;
 		tokenize(bufstr_get(tour_players, slots[i]));
 		who = argv(1); name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
-		slot = Tour_PlayerSlot(who); mine = (slot == player_localnum);
-		if (slot < 0) continue;
+		slot = slotof[i]; mine = (slot == player_localnum);
 		col = Players_RGB(slot);
 		ly = y0 + bh + 5 * sc + (laneof[i] - 1) * (face + th + 3 * sc);
 		drawfill([xs[i] - 1, y0 + bh], [2, ly - y0 - bh + 1], col, 0.8, 0);

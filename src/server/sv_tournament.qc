@@ -20,7 +20,7 @@ float tq_buzzer, tq_overtime;
 #define TQ_OUTAGE_LIMIT 45
 float tq_outage, tq_otcheckat, tq_otpending;
 string tq_abortwhy; // the abort reason a refusal earned; "" = service_interrupted
-.float tq_buzzon, tq_buzzround;
+.float tq_buzzon, tq_buzzround, tq_buzznext;
 float tq_warmbegan, tq_warmend, tq_warmfirst, tq_warmstartat;
 .float tq_skipvote, tq_warmready, tq_watchbuzzer, tq_watchretry;
 float tq_live, tq_resultsat, tq_moving, tq_moveat, tq_arrived, tq_arrive_sent, tq_broken;
@@ -162,19 +162,27 @@ void(entity e, float restart) Tour_Play =
 	if (!e.lobby_av && cvar("lobby_enable") && cvar("lobby_avatars")) Lobby_AvatarSpawn(e);
 };
 
+// The countdown's reset: no spectating, save-lock or replay pin carried into the round, and no running attempt.
+void(entity e) Tour_StartReset =
+{
+	SV_SpecRelease(e, "tournament");
+	SV_SaveLocCancel(e);
+	SV_WatchLetGo(e, "tournament hold");
+	e.tq_runround = 0;
+	SV_TimerVoid(e, "tournament hold");
+};
+
+// Lex 7 Dec: competitors are no longer frozen in the countdown (Tour_StartReset + a false start at GO instead).
+// Kept for an operator or test that wants the old lock.
 void(entity e) Tour_Hold =
 {
 	if (!e.tq_hold)
 	{
 		// The tournament hold is the only owner of the movetype while it lasts (P1672 review): a save-lock or replay
 		// pin taken over here would otherwise be released into WALK at GO while its own flag is still set.
-		SV_SpecRelease(e, "tournament");
-		SV_SaveLocCancel(e);
-		SV_WatchLetGo(e, "tournament hold");
 		// The hold freezes the body mid-run and Tour_Unhold has no rollback, so a held run
 		// must end here or it could continue after the hold and post to the ordinary board.
-		e.tq_runround = 0;
-		SV_TimerVoid(e, "tournament hold");
+		Tour_StartReset(e);
 		e.tq_holdmove = e.movetype; // MOVETYPE_NONE is 0: Tour_Unhold gives back WALK
 		e.tq_hold = TRUE;
 	}
@@ -183,6 +191,15 @@ void(entity e) Tour_Hold =
 	// held player could hold jump and bounce locally, snapped back each snapshot (Lex 21 Nov). The save hold's pin.
 	e.movetype = MOVETYPE_NONE;
 	e.velocity = '0 0 0';
+};
+
+void(entity e) Tour_FalseStart =
+{
+	local entity saved;
+	saved = self; self = e;
+	SV_ZoneChatCommand("!m", 0);
+	self = saved;
+	Tour_Tell(e, "False start: you left before GO. Back to the start; your next run counts.");
 };
 
 void(entity e) Tour_Connected =
@@ -378,6 +395,7 @@ void(entity e) Tour_BuzzerWatch =
 		if (target == e || !SV_SpecTarget(e, target) || !Tour_OvertimeRunner(target) || !target.tq_buzzon) continue;
 		SV_SpecStart(e, i);
 		if (e.run_sp_phase == 1 && e.pb_watch == target) e.tq_watchbuzzer = 2;
+		else if (e.tq_watchbuzzer == 1) e.tq_watchbuzzer = 0; // refused (noclip, a ghost, a save-lock): one try, not a line a second
 		return;
 	}
 	if (e.tq_watchbuzzer == 2) SV_SpecRelease(e, "no racers remaining");
@@ -386,11 +404,6 @@ void(entity e) Tour_BuzzerWatch =
 
 void(entity e) Tour_PlayWindow =
 {
-	if (e.tq_role == 1 && !tq_releasing && tq_phase == "countdown" && !tq_broken)
-	{
-		Tour_Hold(e);
-		return;
-	}
 	Tour_Unhold(e);
 	// Close only the timed attempt, not the player's movement. A qualified buzzer run keeps going.
 	if (e.tq_runround && (e.tq_role != 1 || tq_phase != "live" || !tq_live || tq_broken ||
@@ -457,6 +470,7 @@ void() Tour_Clear =
 		if (kind == CLIENTTYPE_NOTACLIENT) break;
 		if (kind != CLIENTTYPE_REAL) continue;
 		Tour_Unhold(e);
+		e.tq_buzzround = 0;
 		Lobby_AvatarGhost(e, FALSE);
 		// The tournament's forced spectators (only they carry *tqspec) rejoin play through the engine's `join`
 		// (Cmd_Join_f: slot check, SetNewParms, ClientConnect, PutClientInServer). Tour_Clear also runs on
@@ -568,8 +582,9 @@ string() Tour_Movement =
 // recorder/timer helpers and normal movement defaults are left untouched.
 void() Tour_Observe =
 {
-	local float ready, dirty, z, mainend, active, rulesok;
+	local float ready, dirty, z, mainend, active, rulesok, was;
 	local string pin, crc, breach;
+	was = tq_broken; // another cause (an outage, a refusal) queues its own reason
 	ready = (zone_entsready && zone_loaded && zone_generation > 0i && zone_mapname == mapname);
 	active = (Tour_Owns() && (tq_arrived || tq_arrive_sent) &&
 		(tq_phase == "loading" || tq_phase == "countdown" || tq_phase == "live"));
@@ -615,7 +630,7 @@ void() Tour_Observe =
 			Tour_TickUS(cvar("pm_ticrate")) != tq_expected_tick ||
 			Tour_TickUS(run_t_tick) != tq_expected_tick)
 			tq_broken = TRUE;
-		if (tq_broken && !tq_abortqueued) Tour_Queue("abort", "&reason=loaded_ruleset_changed", world);
+		if (tq_broken && !was && !tq_abortqueued) Tour_Queue("abort", "&reason=loaded_ruleset_changed", world);
 	}
 };
 
@@ -878,8 +893,8 @@ void(int match, string envelope) Tour_Adopt =
 				if (clienttype(e) != CLIENTTYPE_REAL) continue;
 				Tour_RefreshRole(e);
 				if (e.tq_role != 1) continue;
+				Tour_StartReset(e);
 				Tour_Play(e, TRUE);
-				Tour_Hold(e);
 			}
 		}
 		if (phase == "live")
@@ -888,6 +903,12 @@ void(int match, string envelope) Tour_Adopt =
 			{
 				tq_goat = time;
 				tq_live = TRUE;
+				// Free to move in the countdown, but a run started before GO never scores: back to the start.
+				for (i = 1; i <= TQ_CLIENT_MAX; i = i + 1)
+				{
+					e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
+					if (clienttype(e) == CLIENTTYPE_REAL && e.tq_role == 1 && e.run_t_state == TS_RUNNING) Tour_FalseStart(e);
+				}
 			}
 			else
 			{
@@ -906,12 +927,46 @@ void(int match, string envelope) Tour_Adopt =
 	if (strlen(oldphase)) strunzone(oldphase);
 };
 
+// An account's best for this round as far as surfd knows it: the adopted roster's, and with `queued`
+// also the lowest score still in the queue or in flight (FIFO: an earlier one is always acknowledged first).
+float(string who, float queued) Tour_KnownBest =
+{
+	local int root, players, row;
+	local float i, best, t, k;
+	local string data;
+	best = 0;
+	root = json_parse(tq_json);
+	players = json_find_object_child(json_find_object_child(root, "match"), "players");
+	for (i = 0; i < min(72, json_get_length(players)); i += 1)
+	{
+		row = json_get_child_at_index(players, i);
+		if (json_get_string(json_find_object_child(row, "who")) == who)
+		{
+			best = max(0, json_get_float(json_find_object_child(row, "best_ticks")));
+			break;
+		}
+	}
+	if (root) json_free(root);
+	if (!queued) return best;
+	for (i = tq_qread; i < tq_qwrite; i += 1)
+	{
+		if (bufstr_get(tq_queue, i * 4) != "score") continue;
+		data = bufstr_get(tq_queue, i * 4 + 1);
+		if (strstrofs(data, strcat("&who=", who, "&"), 0) < 0) continue;
+		k = strstrofs(data, "&ticks=", 0);
+		t = (k >= 0) ? stof(substring(data, k + 7, 12)) : 0;
+		if (t > 0 && (best <= 0 || t < best)) best = t;
+	}
+	return best;
+};
+
 // A failed or timed-out request: the same request retries. GO is timing-critical and gives up at once;
 // anything else only once the service has been unreachable for TQ_OUTAGE_LIMIT seconds.
 void() Tour_Outage =
 {
+	if (!Tour_Owns()) return;
 	if (!tq_outage) tq_outage = time;
-	if (Tour_Owns() && (tq_pendingop == "go" || time - tq_outage > TQ_OUTAGE_LIMIT)) tq_broken = TRUE;
+	if (tq_pendingop == "go" || time - tq_outage > TQ_OUTAGE_LIMIT) tq_broken = TRUE;
 };
 
 float(float reqid, float code, string body) Tour_Reply =
@@ -920,7 +975,7 @@ float(float reqid, float code, string body) Tour_Reply =
 	local float ok;
 	local entity actor;
 	local string message, status, who;
-	local float k;
+	local float k, ticks;
 	if (!tq_request || reqid != tq_request) return FALSE;
 	Tour_Observe(); // a late GO/arrival must not outrun a local table/rule change
 	root = json_parse(body);
@@ -940,6 +995,7 @@ float(float reqid, float code, string body) Tour_Reply =
 	}
 	tq_request = 0;
 	status = json_get_string(json_find_object_child(root, "status"));
+	if (!code && root && status != "storage") tq_outage = 0; // the service answered, even with a refusal
 	actor = world; // state polls carry no token; find() on "" warns on every reply
 	if (strlen(tq_pendingtoken)) actor = find(world, social_token, tq_pendingtoken);
 	if (!ok)
@@ -965,8 +1021,8 @@ float(float reqid, float code, string body) Tour_Reply =
 		}
 		// The frozen qualification no longer matches this map as loaded (a zone or QC change since the
 		// registry was built): say so, not "lost contact" (6 Dec: P2194 moved every pin).
-		if (tq_pendingop == "arrive" && (substring(message, 0, 6) == "wrong " ||
-		    message == "missing frozen qualification" || message == "zone generation changed"))
+		if (tq_pendingop == "arrive" && (message == "wrong mapcrc" || message == "wrong zonepin" ||
+		    message == "wrong gamemode" || message == "missing frozen qualification"))
 		{
 			if (strlen(tq_abortwhy)) strunzone(tq_abortwhy);
 			tq_abortwhy = strzone("unqualified_loaded_table");
@@ -977,11 +1033,16 @@ float(float reqid, float code, string body) Tour_Reply =
 		{
 			k = strstrofs(tq_pending, "&who=", 0);
 			who = (k >= 0) ? substring(tq_pending, k + 5, FS_WHO_IDLEN) : "";
-			Tour_Tell(Tour_Client(who), strcat("That finish could not be scored (", message, "). Your next clean run still counts."));
+			k = strstrofs(tq_pending, "&ticks=", 0);
+			ticks = (k >= 0) ? stof(substring(tq_pending, k + 7, 12)) : 0;
+			actor = Tour_Client(who);
+			// Tour_Finished raised tq_best before queueing; only a faster queued finish may keep it.
+			if (actor && ticks > 0 && actor.tq_best == ticks) actor.tq_best = Tour_KnownBest(who, FALSE);
+			Tour_Tell(actor, strcat("That finish could not be scored (", message, "). Your next clean run still counts."));
+			actor = world;
 			print(strcat("tournament: score refused for ", who, ": ", message, "\n"));
 		}
 	}
-	else if (root) tq_outage = 0;
 	if (strlen(tq_id) && (status == "disabled" || (!ok &&
 	    (tq_pendingop == "go" || tq_pendingop == "settle" ||
 	     tq_pendingop == "arrive" || tq_pendingop == "advance"))))
@@ -1107,6 +1168,7 @@ void() Tour_Send =
 	{
 		tq_request = 0;
 		tq_pollat = time + 2;
+		Tour_Outage();
 	}
 	else tq_pollat = time + (tq_qread < tq_qwrite ? 0.05 : 2);
 };
@@ -1189,6 +1251,7 @@ void() Tour_OvertimeScan =
 	local int root, players, row;
 	local float i, best, el;
 	local entity e;
+	local string who;
 	tq_otn = 0;
 	root = json_parse(tq_json);
 	players = json_find_object_child(json_find_object_child(root, "match"), "players");
@@ -1196,8 +1259,9 @@ void() Tour_OvertimeScan =
 	{
 		row = json_get_child_at_index(players, i);
 		if (json_get_string(json_find_object_child(row, "role")) != "player") continue;
-		best = json_get_float(json_find_object_child(row, "best_ticks"));
-		e = Tour_Client(json_get_string(json_find_object_child(row, "who")));
+		who = json_get_string(json_find_object_child(row, "who"));
+		best = Tour_KnownBest(who, TRUE);
+		e = Tour_Client(who);
 		if (e && e.tq_role == 1 && e.tq_best > 0 && (best <= 0 || e.tq_best < best)) best = e.tq_best;
 		tq_otent[tq_otn] = (e && e.tq_role == 1) ? e : world;
 		tq_otbest[tq_otn] = max(0, best);
@@ -1258,12 +1322,17 @@ void() Tour_CloseWindow =
 			tq_otcheckat = time + 0.25;
 			Tour_OvertimeScan();
 			tq_otpending = 0;
-			for (r = 0; r < tq_otn; r += 1)
+			for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
 			{
-				if (!tq_otent[r]) continue;
-				i = Tour_OvertimeMatters(r);
-				Tour_SetBuzz(tq_otent[r], i);
-				if (i) tq_otpending += 1;
+				e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
+				e.tq_buzznext = 0;
+			}
+			for (r = 0; r < tq_otn; r += 1)
+				if (tq_otent[r] && Tour_OvertimeMatters(r)) { tq_otent[r].tq_buzznext = 1; tq_otpending += 1; }
+			for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
+			{
+				e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
+				Tour_SetBuzz(e, e.tq_buzznext); // a forfeited runner loses the mark too
 			}
 		}
 		seen = voted = " "; pending = tq_otpending; votes = total = 0;
@@ -1278,7 +1347,7 @@ void() Tour_CloseWindow =
 			if (pending && (e.tq_role == 1 || e.tq_role == 3) && !e.tq_buzzon && !Tour_OvertimeRunner(e) && e.tq_buzzround != tq_round)
 			{
 				e.tq_buzzround = tq_round;
-				e.tq_watchbuzzer = 1; e.tq_watchretry = 0;
+				if (!e.tq_watchbuzzer) { e.tq_watchbuzzer = 1; e.tq_watchretry = 0; }
 			}
 			if (e.tq_role != 1) continue;
 			who = strcat(" ", e.acct_who, " ");

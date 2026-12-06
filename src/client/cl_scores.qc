@@ -1957,8 +1957,9 @@ float() Scores_GuideActive =
 	local float warm, round;
 	if (rec_wt_on) return FALSE;
 	warm = (serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0");
-	// The scored round keeps the line loaded, undrawn, for the race strip (cl_tourfx.qc).
-	round = (serverkey("tournament_mapcrc") != "" && (serverkey("tournament") == "countdown" || serverkey("tournament") == "live"));
+	// The scored round keeps what warmup loaded, undrawn, for the race strip (cl_tourfx.qc); it never starts a
+	// download or a line build mid-round (review: frame hitches in a timed run).
+	round = (guide_active && guide_st == SBL_ON && serverkey("tournament_mapcrc") != "" && (serverkey("tournament") == "countdown" || serverkey("tournament") == "live"));
 	return (warm || round);
 };
 

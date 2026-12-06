@@ -195,7 +195,8 @@ void() TQ_TestFrame =
     tq_test_stub_observe = FALSE; tq_arrived = FALSE;
     strunzone(tq_phase); tq_phase = strzone("countdown");
     e.run_t_state = TS_RUNNING; e.run_t_ticks = 321;
-    Tour_PlayWindow(e); TQ_Test(e.run_pmhold && e.tq_hold, "countdown owns native movement hold");
+    Tour_PlayWindow(e); TQ_Test(!e.run_pmhold && !e.tq_hold, "countdown leaves native movement free (Lex 7 Dec)");
+    Tour_Hold(e); TQ_Test(e.run_pmhold && e.tq_hold, "the kept hold still owns native movement");
     TQ_Test(e.run_t_state == TS_IDLE && e.run_t_stopat == 321, "hold ends a running ordinary run");
     e.run_t_state = TS_RUNNING; Tour_Hold(e);
     TQ_Test(e.run_t_state == TS_RUNNING, "only the hold edge voids, not each held frame");
@@ -335,7 +336,7 @@ def run_fixture(args, helper=HELPER, extra_maps=(), extra_args=(),
             if args.mutant_no_score:
                 edits.append(('void(entity e) Tour_Finished =\n{', 'void(entity e) Tour_Finished =\n{\n\treturn;'))
             elif getattr(args, 'mutant_no_hold_void', False):
-                edits.append(('\t\tSV_TimerVoid(e, "tournament hold");\n', ''))
+                edits.append(('\tSV_TimerVoid(e, "tournament hold");\n', ''))  # Tour_StartReset (P2217)
             for hook, cut in edits:
                 if text.count(hook) != 1:
                     raise RuntimeError('fixture source marker must be unique: ' + hook.strip())

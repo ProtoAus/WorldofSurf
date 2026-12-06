@@ -933,7 +933,7 @@ string(float remaining) Tour_NextStep =
 	if (Tour_PlayPhase() == "countdown")
 	{
 		if (remaining <= 0) return "Confirming the round start";
-		return mine ? "Get ready: you're held at the start until GO" : "The round is about to start";
+		return mine ? "Get ready: leave the start after GO (earlier is a false start)" : "The round is about to start";
 	}
 	if (Tour_PlayPhase() == "finalizing") return "Round over. Confirming results";
 	if (Tour_PlayPhase() == "live")
