@@ -99,6 +99,7 @@
 */
 strbuf lb_map;                  // map name, e.g. surf_borderlands
 strbuf lb_addr;                 // "ip:port", ready for connect
+strbuf lb_race;                 // empty for the default ruleset
 strbuf lb_playv;               // players, as text
 strbuf lb_maxv;                 // slots, as text
 strbuf lb_name;                 // the server's hostname
@@ -192,6 +193,7 @@ void() Lob_Init =
 	lb_age   = buf_create();
 	lb_map   = buf_create();
 	lb_addr  = buf_create();
+	lb_race  = buf_create();
 	lb_playv = buf_create();
 	lb_maxv  = buf_create();
 	lb_name  = buf_create();
@@ -261,6 +263,22 @@ float()          Lob_Count   = { return lb_count; };
 float()          Lob_Ready   = { return lb_ready; };
 string(float i)  Lob_Map     = { return bufstr_get(lb_map,   i); };
 string(float i)  Lob_Addr    = { return bufstr_get(lb_addr,  i); };
+string(float i)  Lob_Race    = { return bufstr_get(lb_race,  i); };
+
+string(string race) Lob_RaceLabel =
+{
+	if (race == "goldsrc250") return "GoldSrc 250fps";
+	if (race == "ahop") return "Ahop";
+	if (race == "cs16") return "Counter-Strike 1.6";
+	return "Surf/Bhop";
+};
+
+string(float i) Lob_MapLabel =
+{
+	local string race;
+	race = Lob_Race(i);
+	return race == "" ? Lob_Map(i) : strcat(Lob_Map(i), " | ", Lob_RaceLabel(race));
+};
 string(float i)  Lob_Name    = { return bufstr_get(lb_name,  i); };
 float(float i)   Lob_Players = { return stof(bufstr_get(lb_playv, i)); };
 float(float i)   Lob_Max     = { return stof(bufstr_get(lb_maxv,  i)); };
@@ -394,6 +412,7 @@ void() Lob_Clear =
 		bufstr_free(lb_age,   i);
 		bufstr_free(lb_map,   i);
 		bufstr_free(lb_addr,  i);
+		bufstr_free(lb_race,  i);
 		bufstr_free(lb_playv, i);
 		bufstr_free(lb_maxv,  i);
 		bufstr_free(lb_name,  i);
@@ -465,6 +484,7 @@ void(float from, float to) Lob_CopyRow =
 	bufstr_set(lb_age,   to, bufstr_get(lb_age, from));
 	bufstr_set(lb_map,   to, bufstr_get(lb_map,   from));
 	bufstr_set(lb_addr,  to, bufstr_get(lb_addr,  from));
+	bufstr_set(lb_race,  to, bufstr_get(lb_race,  from));
 	bufstr_set(lb_name,  to, bufstr_get(lb_name,  from));
 	bufstr_set(lb_playv, to, bufstr_get(lb_playv, from));
 	bufstr_set(lb_maxv,  to, bufstr_get(lb_maxv,  from));
@@ -553,6 +573,7 @@ void(string body) Lob_Parse =
 		bufstr_set(lb_age,   at, ftos(max(0, json_get_float(json_find_object_child(o, "age")))));
 		bufstr_set(lb_map,   at, m);
 		bufstr_set(lb_addr,  at, ad);
+		bufstr_set(lb_race,  at, json_get_string(json_find_object_child(o, "race")));
 		bufstr_set(lb_name,  at, json_get_string(json_find_object_child(o, "name")));
 		bufstr_set(lb_playv, at, ftos(json_get_float(json_find_object_child(o, "players"))));
 		bufstr_set(lb_maxv,  at, ftos(json_get_float(json_find_object_child(o, "max"))));
@@ -651,6 +672,9 @@ float() Lob_NextReq =
 	return lb_nextid;
 };
 
+string lj_race; // constant wire ID selected by the Maps screen
+string() Lob_JoinRace = { return lj_race; };
+
 void() Lob_JoinFree =
 {
 	if (lj_addr) { strunzone(lj_addr); lj_addr = ""; }
@@ -668,6 +692,7 @@ void() Lob_JoinClear =
 	lj_wat   = 0;
 	lj_code  = 0;
 	lj_timed = 0;
+	lj_race  = "";
 };
 
 /*
@@ -723,6 +748,13 @@ void(float code, string body) Lob_JoinReply =
 	ad      = json_get_string(json_find_object_child(root, "addr"));
 	why     = json_get_string(json_find_object_child(root, "why"));
 	stt     = json_get_string(json_find_object_child(root, "state"));
+	if (strcmp(json_get_string(json_find_object_child(root, "race")), lj_race))
+	{
+		json_free(root);
+		lj_why = strzone("the directory did not confirm the requested gamemode");
+		lj_state = LJ_FAIL;
+		return;
+	}
 	w       = json_get_float(json_find_object_child(root, "wait"));
 	lj_timed = json_get_float(json_find_object_child(root, "timed"));
 	json_free(root);
@@ -767,7 +799,7 @@ void(float code, string body) Lob_JoinReply =
   Start one ask.  Returns FALSE if there is no directory to ask, which is the
   offline case and is not an error -- the caller plays locally and says so.
 */
-float(string mapname) Lob_JoinAsk =
+float(string mapname, string race) Lob_JoinAskMode =
 {
 	local string dir;
 
@@ -786,6 +818,7 @@ float(string mapname) Lob_JoinAsk =
 
 	Lob_JoinClear();
 	lj_map   = strzone(mapname);
+	lj_race  = race;
 	lj_at    = time;
 	lj_state = LJ_ASK;
 	lj_req   = Lob_NextReq();
@@ -793,9 +826,12 @@ float(string mapname) Lob_JoinAsk =
 	// uri_escape on the name even though it came from our own directory scan:
 	// it is going into a query string, and a name with a & or a = in it would
 	// otherwise add fields to the request.  It costs nothing.
-	uri_get(sprintf("%s/api/join?map=%s", dir, uri_escape(mapname)), lj_req);
+	uri_get(sprintf("%s/api/%s?map=%s%s", dir, race == "" ? "join" : "race-join", uri_escape(mapname),
+	                race == "" ? "" : strcat("&race=", uri_escape(race))), lj_req);
 	return TRUE;
 };
+
+float(string mapname) Lob_JoinAsk = { return Lob_JoinAskMode(mapname, ""); };
 
 /*
   Give up if nothing came back.  A uri_get that never calls back leaves the
@@ -836,7 +872,7 @@ float() Lob_WaitScan =
 		if (strcmp(Lob_Addr(i), lj_addr) != 0)
 			continue;
 		have = TRUE;
-		if (strcmp(Lob_Map(i), lj_map) != 0)
+		if (strcasecmp(Lob_Map(i), lj_map) || strcmp(Lob_Race(i), lj_race))
 			continue;
 		lj_state = LJ_READY;
 		print(sprintf("^5online:^7 %s has %s live now\n", lj_addr, lj_map));
@@ -972,7 +1008,7 @@ string(string ln) Mdl_Row =
 {
 	local float n;
 
-	// Ten columns, or eleven; more are a later grammar's, and are not kept.
+	// Ten base columns, then optional variant, zone and pool state columns.
 	n = tokenize(ln);
 	if (n < 10)
 		return "";
@@ -1014,6 +1050,11 @@ string(string ln) Mdl_Row =
 		if (argv(11) != "0" && argv(11) != "1") return "";
 		if (argv(12) != "0" && argv(12) != "1") return "";
 		ln = strcat(ln, " ", argv(11), " ", argv(12));
+	}
+	if (n >= 14)
+	{
+		if (argv(13) != "0" && argv(13) != "1") return "";
+		ln = strcat(ln, " ", argv(13));
 	}
 	return strcat(ln, "\n");
 };

@@ -119,14 +119,15 @@ def manifest(path, db, bsp, zoned, zone_files):
 
 
 def game_list(path, db, bsp, zoned, zone_files):
-    """Append optional of / zones / enabled columns, keeping old clients valid.
+    """Append optional of / zones / enabled / mode_enabled columns; old clients ignore the suffix.
 
     Disabled rows MUST stay in this list: omission cannot disable a mounted BSP.
     Older clients ignore the extension but /api/join still enforces the pool.
     """
     rows = read_list(path)
-    off = disabled(db, (r["map"] for r in rows), zone_files)
-    return ("FTESURF-MAPDL 1\n# of zoned enabled: pool state is per build\n" +
-            "".join("%s %s %d %d\n" % (r["line"], r["of"] or "-",
-                                       r["map"] in zoned, r["map"] not in off)
+    admin_off = disabled(db)
+    return ("FTESURF-MAPDL 1\n# of zoned enabled mode_enabled: pool state is per build\n" +
+            "".join("%s %s %d %d %d\n" % (r["line"], r["of"] or "-", r["map"] in zoned,
+                                          r["map"] not in admin_off and not pool_policy(r["map"], zone_files),
+                                          r["map"] not in admin_off)
                     for r in rows))

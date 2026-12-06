@@ -13538,7 +13538,8 @@ void(entity e, float atstart) SV_TimerRuleset =
 			e.run_t_rbreach = stof(argv(3));
 	}
 
-	if (SV_RulesetBroken(e) || strlen(e.run_agprofile) || strlen(serverkey("*movementprofile")))
+	if (SV_RulesetBroken(e) || (Lobby_Race() == "" &&
+	    (strlen(e.run_agprofile) || strlen(serverkey("*movementprofile")))))
 		e.run_t_flags = e.run_t_flags | TF_NORULESET;
 };
 
@@ -15843,7 +15844,9 @@ void(entity e, float ticks) SV_TimerFinish =
 		                Lobby_ChatName(e), Lobby_Where(e.run_t_track), SV_TimerString(ticks),
 		                (pb > 0) ? strcat(", ", SV_TimerString(pb - ticks), " faster") : ""));
 
-	if (!strlen(e.run_agprofile) && !strlen(serverkey("*movementprofile")))
+	if (Lobby_Race() != "")
+		Lobby_RaceFinish(e, e.run_t_track, leg, ticks, e.run_t_flags);
+	else if (!strlen(e.run_agprofile) && !strlen(serverkey("*movementprofile")))
 	{
 		Lobby_StoryLocal(e, e.run_t_track, leg, ticks, e.run_t_flags);
 		Lobby_RqDetail(e);

@@ -104,6 +104,37 @@ back (`state: "ready"`, no claim or map load); one is already on its way there
 (`state: "loading"`); or an idle one is claimed and told to move on its next
 heartbeat (`state: "loading"`, `why: "starting"`).
 
+### Maps → lobby gamemodes
+
+The Maps screen has four picks: **Surf/Bhop** (the existing browser),
+**GoldSrc 250fps** (Bhop plus installable GoldSrc courses), **Ahop** (Momentum mode
+9 or `ahop_`), and **Counter-Strike 1.6** (GoldSrc courses, air accelerate 100).
+`bhop_anomalous`, `bhop_agtricks` and the zone-timed spelling `agtricks` are eligible
+for 250fps. `agtricks_gs` is the separate raw GoldSrc package. Nonstandard picks
+require online consent and a compatible lobby; they never fall back to a local
+or default-physics launch.
+
+Mode joins are scoped to `(map, race)`. A matching heartbeat confirms both.
+The special ruleset is one-shot; the next vote or cycle starts a normal Surf/Bhop
+map, falling back to `surf_kitsune bhop_eazy` on a lobby without a normal pool.
+The mode also expires on restart. Tournament lobbies are not eligible. The
+normal pool's automatic zoning rule does not constrain explicit mode picks;
+operator-disabled maps remain disabled.
+
+The special leaderboards currently show the top 20 Main Track personal bests for
+clean, single-session zone runs. These are server-reported, separate from the
+standard ranked leaderboard and its replay verifier. Raw `_gs` maps can be
+played in both GoldSrc modes but show an untimed board: their buttons are not
+wired to the timer. Stages, bonuses, replays and button timing are not included.
+
+For rollout, update the service and public nginx read/join routes, then pair the
+updated dedicated engine with the updated lobby QC before publishing the menu.
+Keep `/api/race-finish` private like `/api/heartbeat`. The database additions are
+additive. For non-`ahop_` Momentum Ahop maps, point `SURFD_MAPMETA` at the same
+`FTESURF-MAPMETA 1` catalogue used by the menu (default
+`$SURFD_GAME/ftesurf/data/mapmeta.txt`). The GoldSrc package/node requirements
+below still apply.
+
 ### Enable GoldSrc on public lobbies
 
 GoldSrc `_gs` maps use the same join and heartbeat flow but return `timed: 0`.

@@ -13,7 +13,7 @@
 #   GET  /health         public, read-only, not rate limited
 #   GET  /api/board      public, read-only, RATE LIMITED -- see the block below
 #   GET  /api/replay/N   public, read-only, RATE LIMITED HARDER -- ~1 MB a call
-#   GET  /api/join       public, and the ONE route here that is not read-only:
+#   GET  /api/join and /api/race-join: public but not read-only:
 #                        it can claim an IDLE lobby and move it.  RATE LIMITED.
 #                        See the essay over its block for why it is proxied at
 #                        all and what makes that safe.
@@ -362,6 +362,36 @@ location = /api/join {
 # challenge, action, map pool. Exact locations only: the lobbies' keyed POST /api/tournaments/game stays OFF the
 # internet (they post to 127.0.0.1:8084, as with /api/heartbeat). surfd caps each route at 240/min per client,
 # keyed on X-Real-IP as /api/board explains; the menu polls every 3-10 s, so the board zone is the outer bound.
+# Separate entry point so an older directory cannot book an ordinary lobby
+# for a new menu that asks for a special ruleset.
+location = /api/race-join {
+    limit_req             zone=surfdjoin burst=10 nodelay;
+    limit_req_status      429;
+    proxy_pass         http://127.0.0.1:8084/api/race-join$is_args$args;
+    proxy_http_version 1.1;
+    proxy_set_header   Host              $host;
+    proxy_set_header   X-Real-IP         $remote_addr;
+    proxy_set_header   X-Forwarded-For   $remote_addr;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout    5s;
+    add_header X-Surfd-Proxied "1" always;
+}
+
+# Special-mode boards are public reads; race-finish stays on the private listener.
+location = /api/race-board {
+    limit_req             zone=surfdboard burst=30 nodelay;
+    limit_req_status      429;
+    proxy_pass         http://127.0.0.1:8084/api/race-board;
+    proxy_http_version 1.1;
+    proxy_set_header   Host              $host;
+    proxy_set_header   X-Real-IP         $remote_addr;
+    proxy_set_header   X-Forwarded-For   $remote_addr;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout    5s;
+}
+
 location = /api/tournament-lobbies {
     limit_req zone=surfdboard burst=30 nodelay;
     limit_req_status 429;

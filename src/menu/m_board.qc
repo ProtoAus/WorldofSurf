@@ -767,12 +767,25 @@ string(float root, string src) Mlb_FetchWord =
 	return "not listed";
 };
 
+string mlb_race;
+float mlb_race_req, mlb_race_deadline, mlb_race_n;
+strbuf mlb_race_rows;
+vector mlb_race_scroll;
+
 float() Mlb_IsOpen = { return mlb_open; };
 
 void(string why) Mlb_Close =
 {
 	if (!mlb_open)
 		return;
+	if (mlb_race != "")
+	{
+		buf_del(mlb_race_rows);
+		strunzone(mlb_map);
+		mlb_map = mlb_race = "";
+		mlb_race_req = mlb_open = 0;
+		return;
+	}
 	Mlb_ClearRows();
 	mlb_course_req = mlb_time_req = 0;
 	strunzone(mlb_stats_who); mlb_stats_who = "";
@@ -804,7 +817,7 @@ void(string mapname, float t) Mlb_Open =
 		t = mlb_browsing ? mlb_lasttab : MLB_T_OURS;
 	if (mlb_open)
 	{
-		if (!strcmp(mapname, mlb_map) && mlb_track == 0 && mlb_leg == 0 && mlb_style == "clean")
+		if (mlb_race == "" && !strcmp(mapname, mlb_map) && mlb_track == 0 && mlb_leg == 0 && mlb_style == "clean")
 		{
 			Mlb_SetTab(t);
 			return;
@@ -842,6 +855,71 @@ void(string mapname, float t) Mlb_Open =
 	              mlb_map, Mlb_Tier(t), mlb_tzoff / 60));
 	Mlb_Fetch(FALSE);
 	Mlb_AuxAsk();
+};
+
+void(string mapname, string race) Mlb_OpenRace =
+{
+	local string dir;
+	Mlb_Close("gamemode board");
+	mlb_map = strzone(mapname);
+	mlb_race = race;
+	mlb_open = TRUE;
+	mlb_race_rows = buf_create();
+	mlb_race_n = 0;
+	mlb_race_scroll = '0 0 0';
+	mlb_race_req = 0;
+	sui_reset_actions();
+	if (race == "cs16" || substring(mapname, strlen(mapname) - 3, 3) == "_gs")
+	{
+		mlb_state = MLBS_IDLE;
+		return;
+	}
+	if (cvar("rec_terms") < FS_TERMS_ONLINE)
+	{
+		mlb_state = MLBS_OFF;
+		return;
+	}
+	dir = cvar_string("lobby_dir");
+	if (dir == "")
+	{
+		mlb_state = MLBS_NODIR;
+		return;
+	}
+	mlb_state = MLBS_FETCH;
+	mlb_race_req = Lob_NextReq();
+	mlb_race_deadline = time + 12;
+	if (!uri_get(sprintf("%s/api/race-board?map=%s&race=%s", dir, uri_escape(mapname), race), mlb_race_req))
+	{
+		mlb_race_req = 0;
+		mlb_state = MLBS_FAIL;
+	}
+};
+
+void(string body) Mlb_RaceReply =
+{
+	local int root, rows, row;
+	local float i, count, ms;
+	local string nm;
+	root = json_parse(body);
+	if (!root) return;
+	if (!strcasecmp(json_get_string(json_find_object_child(root, "map")), mlb_map) &&
+	    !strcmp(json_get_string(json_find_object_child(root, "race")), mlb_race))
+	{
+		rows = json_find_object_child(root, "rows");
+		count = min(20, json_get_length(rows));
+		for (i = 0; i < count; ++i)
+		{
+			row = json_get_child_at_index(rows, i);
+			ms = json_get_float(json_find_object_child(row, "millis"));
+			if (ms < 1 || ms > 150000000) continue;
+			nm = json_get_string(json_find_object_child(row, "name"));
+			bufstr_set(mlb_race_rows, mlb_race_n, sprintf("%2d   %d:%02d.%03d   %s", mlb_race_n + 1,
+			            floor(ms / 60000), floor(ms / 1000) % 60, ms % 1000, nm));
+			mlb_race_n += 1;
+		}
+		mlb_state = json_get_float(json_find_object_child(root, "timed")) ? MLBS_OK : MLBS_IDLE;
+	}
+	json_free(root);
 };
 
 void(float i, int row) Mlb_Row =
@@ -1299,6 +1377,13 @@ float(float reqid, float code, string body) Mlb_Reply =
 
 	if (!reqid)
 		return FALSE;
+	if (reqid == mlb_race_req)
+	{
+		mlb_race_req = 0;
+		mlb_state = MLBS_FAIL;
+		if (!code) Mlb_RaceReply(body);
+		return TRUE;
+	}
 	if (Mlb_AuxReply(reqid, code, body)) return TRUE;
 	if (Mlb_GroupsReply(reqid, code, body)) return TRUE;
 	if (mlb_kreq)
@@ -1436,6 +1521,7 @@ void() Mlb_Poll =
 	local float id;
 
 	Mlb_PollRequest();
+	if (mlb_race != "") return;
 	if (mlb_open)
 		Mlb_Ahead();
 
@@ -1747,6 +1833,54 @@ void(vector p, vector ls) Mlb_DrawLegs =
   title and player search; the game tabs; the mode row; legs beside # / player / time / delta / age;
   a footer of counts and keys. Scrolling is the paging (Mlb_More, Mlb_Earlier).
 */
+void(vector screensize) Mlb_DrawRace =
+{
+	local vector p, sz, lp;
+	local float w, h, idx, closeit;
+	local string msg, sub;
+	UK_Scale(16);
+	w = min(720, screensize_x - 48);
+	h = min(570, screensize_y - 48);
+	sz = [w, h];
+	p = (screensize - sz) * 0.5;
+	UK_WindowBegin(screensize, p, sz, "", SUI_THEME_TEXT);
+	UK_Text([16, 15], uk_tt, Lob_RaceLabel(mlb_race), SUI_THEME_TEXT, 1);
+	closeit = UK_Chip("mlb_raceclose", [w - 90, 16], [74, 27], "close", uk_ts, FALSE);
+	UK_Text([16, 50], uk_t, UK_Fit(mlb_map, w - 32, uk_t), SUI_THEME_TEXT, 1);
+	if (mlb_race_req && time >= mlb_race_deadline)
+	{
+		mlb_race_req = 0;
+		mlb_state = MLBS_FAIL;
+	}
+	if (mlb_state == MLBS_OK && mlb_race_n)
+	{
+		UK_Text([16, 78], uk_ts, "Main track | Top 20 personal bests", SUI_THEME_DIM, 1);
+		sui_list_view_begin("mlb_racelist", [16, 105], [w - 32, h - 120], [w - 32, 26],
+		                    mlb_race_n, mlb_race_scroll, [0, 8]);
+		lp = '0 0 0';
+		for (idx = sui_list_item(lp); idx >= 0; idx = sui_list_item(lp))
+			UK_Text(lp, uk_t, UK_Fit(bufstr_get(mlb_race_rows, idx), w - 50, uk_t), SUI_THEME_TEXT, 1);
+		sui_list_view_end();
+	}
+	else
+	{
+		sub = "";
+		if (mlb_state == MLBS_IDLE)
+		{
+			msg = "This map is untimed in this gamemode";
+			sub = "GoldSrc buttons aren't connected to the lobby timer.";
+		}
+		else if (mlb_state == MLBS_OK) msg = "No main-track times yet";
+		else if (mlb_state == MLBS_FETCH) msg = "Loading leaderboard...";
+		else if (mlb_state == MLBS_OFF) msg = "Online consent is needed to read lobby times";
+		else if (mlb_state == MLBS_NODIR) msg = "No lobby directory is configured";
+		else msg = "Couldn't load leaderboard";
+		UK_Empty([16, 93], w - 32, uk_t, msg, sub, SUI_THEME_DIM);
+	}
+	UK_WindowEnd();
+	if (closeit) Mlb_Close("close button");
+};
+
 void(vector screensize) Mlb_Draw =
 {
 	local vector p, sz, rp, rs, lp;
@@ -1756,6 +1890,11 @@ void(vector screensize) Mlb_Draw =
 
 	if (!mlb_open)
 		return;
+	if (mlb_race != "")
+	{
+		Mlb_DrawRace(screensize);
+		return;
+	}
 	who = "";
 	Mlb_Poll();
 	Mlb_GroupsNeed();

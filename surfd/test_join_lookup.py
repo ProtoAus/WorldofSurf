@@ -69,10 +69,10 @@ class JoinLookup(unittest.TestCase):
             handler.close()
             logger.removeHandler(handler)
 
-    def beat(self, players=0, node='p27510', mapname='surf_idle'):
+    def beat(self, players=0, node='p27510', mapname='surf_idle', race=None):
         reply = self.S.app.test_client().post('/api/heartbeat', data=dict(
             key='fixturekey', node=node, map=mapname, players=str(players),
-            max='16', port=node[1:], name='Fixture'))
+            max='16', port=node[1:], name='Fixture', **({'race': race} if race else {})))
         self.assertEqual(reply.status_code, 200)
         return reply.get_data(as_text=True)
 
@@ -81,10 +81,11 @@ class JoinLookup(unittest.TestCase):
         if zone is not None:
             (self.zones[zone] / (name + '.json')).write_text('{}')
 
-    def join(self, name='surf_test', src=None):
+    def join(self, name='surf_test', src=None, race=None):
         self.serial += 1
         src = src or '203.0.%d.%d' % (self.serial // 250, self.serial % 250 + 1)
-        reply = self.S.app.test_client().get('/api/join', query_string={'map': name},
+        query = {'map': name, **({'race': race} if race else {})}
+        reply = self.S.app.test_client().get('/api/race-join' if race else '/api/join', query_string=query,
                                             environ_overrides={'REMOTE_ADDR': src})
         return reply.status_code, reply.get_json()
 
@@ -126,6 +127,23 @@ class JoinLookup(unittest.TestCase):
             self.assertEqual((status, body['state'], body['timed']), (200, 'ready', 0))
             self.db('INSERT INTO map_pool VALUES (?,0,0)', (name,))
             self.assertEqual(self.join(name)[0], 403)
+
+    def test_goldsrc_modes_are_distinct_untimed_assignments(self):
+        name = 'bhop_gold_gs'
+        self.gs_fixture(name)
+        self.beat(node='p27510', race='default')
+        self.beat(node='p27511', race='default')
+        with patch.dict(os.environ, SURFD_GOLDSRC_NODES='p27510 p27511', SURFD_GOLDSRC_STOCK='0'):
+            for race, node in [('cs16', 'p27510'), ('goldsrc250', 'p27511')]:
+                status, body = self.join(name, race=race)
+                self.assertEqual((status, body['race'], body['state'], body['timed']),
+                                 (200, race, 'loading', 0))
+                self.assertEqual(self.beat(node=node, race='default'), f'race {race} {name}')
+                self.assertEqual(self.beat(node=node, race=race, mapname=name, players=1), 'ok')
+                status, reused = self.join(name, race=race)
+                self.assertEqual((status, reused['state'], reused['addr']), (200, 'ready', body['addr']))
+            self.assertEqual(self.join(name, race='ahop')[0], 404)
+            self.assertEqual(self.join(name)[0], 503)
 
     def test_goldsrc_refuses_missing_stale_and_incomplete_packages(self):
         name = 'kz_gold_gs'

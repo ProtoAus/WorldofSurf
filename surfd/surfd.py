@@ -59,6 +59,7 @@ import fetchq           # P1448: Fetch-button demand (Momentum boards, full KSF 
 import recplot          # .rec -> plot data; stdlib only, never raises
 import steam            # the only module that asks Steam anything
 import mapmanifest      # map list grammar and pool policy
+import lobbyrace        # map-scoped race modes, separate from the legacy board
 
 # --------------------------------------------------------------------------
 # Configuration
@@ -2131,6 +2132,7 @@ def migrate():
         conn.execute(mapmanifest.DDL)
         tournaments.schema(conn)
         party_lobbies.schema(conn)
+        lobbyrace.schema(conn)
         # Ordinary address handoffs outlive an empty/map-arrival heartbeat.
         conn.execute("CREATE TABLE IF NOT EXISTS lobby_handoffs"
                      " (node TEXT PRIMARY KEY, until INTEGER NOT NULL)")
@@ -2998,6 +3000,9 @@ def heartbeat():
     players = clamp_int(request.form.get("players"), 0, 64, 0)
     maxplayers = clamp_int(request.form.get("max"), 1, 64, 1)
     name = clean_text(request.form.get("name")) or node
+    race = request.form.get("race", "")
+    capable = race in lobbyrace.MODES
+    race = race if capable else "default"
 
     # The address the picker will hand to `connect`.  See the PUBLIC_HOST essay:
     # the operator's config supplies the host, the socket only decides whether
@@ -3027,17 +3032,19 @@ def heartbeat():
                     return fail(429, "node limit reached")
             db.execute(
                 """
-                INSERT INTO lobbies (node, map, players, maxplayers, addr, name, last_seen)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO lobbies (node, map, players, maxplayers, addr, name, last_seen, race, race_capable)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(node) DO UPDATE SET
                     map        = excluded.map,
                     players    = excluded.players,
                     maxplayers = excluded.maxplayers,
                     addr       = excluded.addr,
                     name       = excluded.name,
-                    last_seen  = excluded.last_seen
+                    last_seen  = excluded.last_seen,
+                    race       = excluded.race,
+                    race_capable = excluded.race_capable
                 """,
-                (node, mapname, players, maxplayers, addr, name, now),
+                (node, mapname, players, maxplayers, addr, name, now, race, int(capable)),
             )
             if players > 0:
                 _lobby_touch(db, node)
@@ -3065,16 +3072,17 @@ def heartbeat():
     # code the old code already branches on.
     # ----------------------------------------------------------------------
     want = None
+    want_race = "default"
     try:
         with db:
             db.execute("DELETE FROM assignments WHERE asked_at < ?",
                        (now - ASSIGN_TTL,))
             row = db.execute(
-                "SELECT map, map_dir FROM assignments WHERE node = ? AND NOT EXISTS"
+                "SELECT map, map_dir, race FROM assignments WHERE node = ? AND NOT EXISTS"
                 " (SELECT 1 FROM tournament_reservations r WHERE r.node=assignments.node)", (node,)
             ).fetchone()
             if row is not None:
-                if mapname.lower() == row["map"]:
+                if mapname.lower() == row["map"] and race == row["race"]:
                     # ARRIVED.  The claim is spent the moment the lobby reports
                     # the map it was sent to, not when the asker connects --
                     # surfd cannot see connections, and holding it until the TTL
@@ -3093,7 +3101,9 @@ def heartbeat():
                     log.info("join: dropping claim on %s for %r -- %d player(s) "
                              "arrived", node, row["map"], players)
                 else:
-                    want = row["map_dir"]
+                    want_race = row["race"]
+                    if capable or want_race == "default":
+                        want = row["map_dir"]
     except sqlite3.Error as exc:
         # NOT fatal to the heartbeat.  A lobby that cannot be told to move must
         # still stay in the directory; failing here would take it off the map
@@ -3102,7 +3112,8 @@ def heartbeat():
 
     if want:
         log.info("heartbeat reply: %s -> changelevel %r", node, want)
-        return Response("map %s" % want, status=200, mimetype="text/plain")
+        command = "map %s" % want if want_race == "default" else "race %s %s" % (want_race, want)
+        return Response(command, status=200, mimetype="text/plain")
     return Response("ok", status=200, mimetype="text/plain")
 
 
@@ -3116,7 +3127,7 @@ def live_rows(now):
     db = get_db()
     return db.execute(
         """
-        SELECT node, map, players, maxplayers, addr, name, last_seen, last_used
+        SELECT node, map, players, maxplayers, addr, name, last_seen, last_used, race, race_capable
           FROM lobbies
          WHERE last_seen > ?
            AND NOT EXISTS (SELECT 1 FROM tournament_reservations r WHERE r.node=lobbies.node)
@@ -3144,6 +3155,7 @@ def lobbies_json():
             lobbies.append(
                 {
                     "map": row["map"],
+                    **({"race": row["race"]} if row["race"] != "default" else {}),
                     "players": row["players"],
                     "max": row["maxplayers"],
                     "addr": row["addr"],
@@ -3278,8 +3290,69 @@ def _join_goldsrc_installed(mapname):
         return False
 
 
+def _race_mapmeta():
+    game = setting("SURFD_GAME", "/srv/nvme/ftesurf-server/game")
+    return setting("SURFD_MAPMETA", os.path.join(game, "ftesurf", "data", "mapmeta.txt"))
+
+
+@app.get("/api/race-board")
+def race_board():
+    if not rate_ok(rate_key(), time.time(), RUN_RATE_MAX, "board"):
+        return _join_reply(429, {"error": "rate limited"})
+    race = request.args.get("race", "")
+    mapname = clean_map(request.args.get("map"))
+    if race == "default" or not mapname or not lobbyrace.allows(race, mapname, _race_mapmeta()):
+        return _join_reply(404, {"error": "that map is not in this gamemode"})
+    timed = race in lobbyrace.RATES and not mapname.endswith("_gs")
+    rows = lobbyrace.board(get_db(), race, mapname, 0, 0) if timed else []
+    return _join_reply(200, {"race": race, "map": mapname, "timed": int(timed), "rows": rows})
+
+
+@app.post("/api/race-finish")
+def race_finish():
+    key = request.form.get("key", "")
+    if not SECRET or not hmac.compare_digest(key, SECRET):
+        return fail(403, "bad key")
+    race = request.form.get("race", "")
+    mapname = clean_map(request.form.get("map"))
+    node = clean_text(request.form.get("node"))
+    player = request.form.get("player", "").lower()
+    ticks = strict_int(request.form.get("ticks"), 1, 10_000_000)
+    hz = lobbyrace.RATES.get(race)
+    if (not hz or not ticks or not node or not mapname or mapname.endswith("_gs")
+            or not re.fullmatch(r"[0-9a-f]{32}", player)
+            or not lobbyrace.allows(race, mapname, _race_mapmeta())):
+        return fail(400, "bad mode finish")
+    now = int(time.time())
+    db = get_db()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        active = db.execute("""SELECT 1 FROM lobbies
+            WHERE node=? AND lower(map)=? AND race=? AND last_seen>?
+              AND NOT EXISTS (SELECT 1 FROM tournament_reservations WHERE node=lobbies.node)""",
+            (node, mapname, race, now - LOBBY_TTL)).fetchone()
+        if not active:
+            return fail(409, "mode is not active on this lobby")
+        lobbyrace.store(db, race, mapname, 0, 0, player,
+                        clean_text(request.form.get("name")) or "player",
+                        round(ticks * 1000 / hz), now)
+    return Response(status=204)
+
+
+@app.get("/api/race-join")
+def race_join():
+    race = request.args.get("race", "")
+    if race == "default" or race not in lobbyrace.MODES:
+        return _join_reply(400, {"error": "unknown gamemode"})
+    return _join_for_race(race)
+
+
 @app.get("/api/join")
 def join_map():
+    return _join_for_race("default")
+
+
+def _join_for_race(race):
     now = int(time.time())
     src = rate_key()
 
@@ -3290,6 +3363,9 @@ def join_map():
     mapname = clean_map(request.args.get("map"))
     if not mapname:
         return _join_reply(400, {"error": "bad map"})
+
+    if not lobbyrace.allows(race, mapname, _race_mapmeta()):
+        return _join_reply(404, {"error": "that map is not in this gamemode"})
 
     goldsrc_nodes = None
     if mapname.endswith("_gs"):
@@ -3309,21 +3385,22 @@ def join_map():
                                  "map": mapname})
 
     try:
-        # Packaged GoldSrc joins are untimed; only the explicit pool veto applies.
-        policy_names = (mapname,) if goldsrc_nodes is None else ()
+        # Mode membership is not the default Surf/Bhop zoning policy. Still
+        # honour an explicit pool veto for every build in every mode.
+        policy_names = (mapname,) if race == "default" and goldsrc_nodes is None else ()
         if mapname in mapmanifest.disabled(get_db(), policy_names, zone_files):
             return _join_reply(403, {"error": "that map is disabled in the map pool",
                                      "map": mapname})
     except sqlite3.Error:
         return _join_reply(503, {"error": "map pool unavailable"})
-    timed = int(bool(zone_files or (map_path and zonefit.timer_read(map_path))))
+    timed = int(race != "cs16" and bool(zone_files or (map_path and zonefit.timer_read(map_path))))
 
     db = get_db()
     try:
         with db:
             # Only directory/claim decisions hold the lock, not library scans.
             db.execute("BEGIN IMMEDIATE")
-            return _join_lobby(db, int(time.time()), src, mapname, map_dir, timed, goldsrc_nodes)
+            return _join_lobby(db, int(time.time()), src, mapname, map_dir, timed, goldsrc_nodes, race)
     except sqlite3.Error as exc:
         log.exception("join db error from %s: %s", src, exc)
         return _join_reply(500, {"error": "storage error"})
@@ -3362,31 +3439,34 @@ def _tournament_held(db, now):
         (now - TOURNAMENT_HOLD_TTL, now, now)))
 
 
-def _join_lobby(db, now, src, mapname, map_dir, timed, goldsrc_nodes=None):
+def _join_lobby(db, now, src, mapname, map_dir, timed, goldsrc_nodes=None, race="default"):
     """Read/select/claim under join_map's single write transaction."""
     db.execute("DELETE FROM assignments WHERE asked_at < ?", (now - ASSIGN_TTL,))
     rows = live_rows(now)
+    if race != "default":
+        reserved = {r[0] for r in db.execute("SELECT node FROM tournament_nodes")}
+        rows = [r for r in rows if r["race_capable"] and r["node"] not in reserved]
     if goldsrc_nodes is not None:
         # Tournament-enabled servers don't switch their movement with BSP format.
         eligible = goldsrc_nodes.difference(r[0] for r in db.execute("SELECT node FROM tournament_nodes"))
         rows = [r for r in rows if r["node"] in eligible]
         if not rows:
             return _join_reply(503, {"error": "no GoldSrc lobby is online right now"})
-        return _join_pick(db, now, src, mapname, map_dir, timed, rows)
+        return _join_pick(db, now, src, mapname, map_dir, timed, rows, race=race)
     held = _tournament_held(db, now)
     if held:
         # Held servers take a request only when nothing else can (second pass).
         reply = _join_pick(db, now, src, mapname, map_dir, timed,
-                           [r for r in rows if r["node"] not in held], last=False)
+                           [r for r in rows if r["node"] not in held], last=False, race=race)
         if reply is not None:
             return reply
-    return _join_pick(db, now, src, mapname, map_dir, timed, rows)
+    return _join_pick(db, now, src, mapname, map_dir, timed, rows, race=race)
 
 
-def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
+def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True, race="default"):
     """Steps 1-3 over `rows`; None instead of the busy reply unless `last`."""
     claims = {r["node"]: r for r in db.execute(
-        "SELECT node, map, map_dir, asked_at FROM assignments").fetchall()}
+        "SELECT node, map, map_dir, asked_at, race FROM assignments").fetchall()}
 
     # ---- 1. somebody is already there -------------------------------------
     #
@@ -3397,7 +3477,7 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
     # PLAYERS rather than least: people gather.
     best = None
     for row in rows:
-        if row["map"].lower() != mapname:
+        if row["map"].lower() != mapname or row["race"] != race:
             continue
         if row["players"] >= row["maxplayers"]:
             continue
@@ -3419,6 +3499,7 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
         _ordinary_handoff(db, best["node"], now)
         return _join_reply(200, {
             "map": mapname, "timed": timed, "state": "ready", "wait": 0,
+            **({"race": race} if race != "default" else {}),
             "addr": best["addr"], "name": best["name"],
             "players": best["players"], "max": best["maxplayers"],
             "why": "already running",
@@ -3427,7 +3508,7 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
     # ---- 2. one is already on its way there -------------------------------
     live = {r["node"]: r for r in rows}
     for node, claim in claims.items():
-        if claim["map"] != mapname:
+        if claim["map"] != mapname or claim["race"] != race:
             continue
         row = live.get(node)
         if row is None:
@@ -3436,6 +3517,7 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
         _ordinary_handoff(db, node, now)
         return _join_reply(200, {
             "map": mapname, "timed": timed, "state": "loading",
+            **({"race": race} if race != "default" else {}),
             "wait": max(0, ASSIGN_TTL - (now - claim["asked_at"])),
             "addr": row["addr"], "name": row["name"],
             "players": 0, "max": row["maxplayers"],
@@ -3469,8 +3551,8 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
 
     row = free[0]
     node = row["node"]
-    db.execute("INSERT INTO assignments (node, map, map_dir, asked_at, src)"
-               " VALUES (?, ?, ?, ?, ?)", (node, mapname, map_dir, now, src))
+    db.execute("INSERT INTO assignments (node, map, map_dir, asked_at, src, race)"
+               " VALUES (?, ?, ?, ?, ?, ?)", (node, mapname, map_dir, now, src, race))
     _lobby_touch(db, node)
     _ordinary_handoff(db, node, now)
 
@@ -3478,6 +3560,7 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True):
              src, map_dir, node, row["map"])
     return _join_reply(200, {
         "map": mapname, "timed": timed, "state": "loading", "wait": ASSIGN_TTL,
+        **({"race": race} if race != "default" else {}),
         "addr": row["addr"], "name": row["name"],
         "players": 0, "max": row["maxplayers"],
         "why": "starting",

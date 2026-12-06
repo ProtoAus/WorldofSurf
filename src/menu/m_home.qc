@@ -507,7 +507,7 @@ void(vector p, vector size) MH_Lobbies =
 				texty = max(6, floor((mh_lheight - 56) * 0.5));
 				titlefont = '16 16 0'; mapfont = '16 16 0';
 				sui_text(lp + [tx, texty], titlefont, ui_fit_text(Lob_Title(li), cw - tx - 8, titlefont), COL_ACCENT, 1, 0);
-				sui_text(lp + [tx, texty + 20], mapfont, ui_fit_text(Lob_Map(li), cw - tx - 8, mapfont), COL_TEXT, 1, 0);
+				sui_text(lp + [tx, texty + 20], mapfont, ui_fit_text(Lob_MapLabel(li), cw - tx - 8, mapfont), COL_TEXT, 1, 0);
 				sui_text(lp + [tx, texty + 40], '16 16 0', ui_fit_text(strcat(s, " players"), cw - tx - 8, '16 16 0'), Lob_Players(li) ? SUI_THEME_GOOD : COL_DIM, 1, 0);
 			}
 			else if (thumb)
@@ -515,7 +515,7 @@ void(vector p, vector size) MH_Lobbies =
 				texty = max(4, floor((mh_lheight - 32) * 0.5));
 				sui_text(lp + [tx, texty], '16 16 0', ui_fit_text(Lob_Title(li), cw - tx - countw - 14, '16 16 0'), COL_TEXT, 1, 0);
 				sui_text(lp + [cw - countw - 7, texty + 2], '12 12 0', s, Lob_Players(li) ? SUI_THEME_GOOD : COL_DIM, 1, 0);
-				sui_text(lp + [tx, texty + 20], '12 12 0', ui_fit_text(Lob_Map(li), cw - tx - 8, '12 12 0'), COL_DIM, 1, 0);
+				sui_text(lp + [tx, texty + 20], '12 12 0', ui_fit_text(Lob_MapLabel(li), cw - tx - 8, '12 12 0'), COL_DIM, 1, 0);
 			}
 			else
 			{
@@ -524,7 +524,7 @@ void(vector p, vector size) MH_Lobbies =
 				sui_text(lp + [tx, mh_lheight < 34 ? 2 : 5], '12 12 0', ui_fit_text(s, cw - tx - countw - 6, '12 12 0'), COL_TEXT, 1, 0);
 			}
 			if (!thumb && mh_lheight >= 28 && cw >= 90)
-				sui_text(lp + [tx, mh_lheight - 14], '12 12 0', ui_fit_text(Lob_Map(li), cw - tx - 8, '12 12 0'), COL_DIM, 1, 0);
+				sui_text(lp + [tx, mh_lheight - 14], '12 12 0', ui_fit_text(Lob_MapLabel(li), cw - tx - 8, '12 12 0'), COL_DIM, 1, 0);
 			mh_lshown = mh_lshown + 1;
 			mh_lbottom = max(mh_lbottom, lp_y + cell_y);
 			if (sui_is_released(id)) ui_connect(li);

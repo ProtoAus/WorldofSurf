@@ -214,6 +214,16 @@ vector(vector m) MM_MouseToUI;
 // m_board.qc (compiled after this file, like m_milk.qc).
 float() Mlb_IsOpen;
 void(string mapname, float t) Mlb_Open;
+void(string mapname, string race) Mlb_OpenRace;
+float ms_race; // 0 Surf/Bhop, 1 GoldSrc 250fps, 2 Ahop, 3 CS 1.6
+
+string() ui_race_id =
+{
+	if (ms_race == 1) return "goldsrc250";
+	if (ms_race == 2) return "ahop";
+	if (ms_race == 3) return "cs16";
+	return "";
+};
 void(string why) Mlb_Close;
 void(vector screensize) Mlb_Draw;
 void() Mlb_TestCommand;
@@ -550,6 +560,7 @@ strbuf ms_dltier;
 */
 strbuf ms_var, ms_varof, ms_pick;
 strbuf ms_enabled, ms_zoned;     // per BUILD; network state overrides local file probes
+strbuf ms_race_enabled;         // explicit pool veto only, independent of default zoning
 float ms_zonednew;               // P1583: rows zoned only by curated/ or dl/ (the bootcheck prints it)
 #define MAP_NOZONE_ESC "^xf66"
 float  ms_nvar;                 // rows that carry a second build
@@ -2670,6 +2681,8 @@ void() ui_pool_load =
 
 	if (ms_enabled >= 0) buf_del(ms_enabled);
 	if (ms_zoned >= 0) buf_del(ms_zoned);
+	if (ms_race_enabled >= 0) buf_del(ms_race_enabled);
+	ms_race_enabled = buf_create();
 	ms_enabled = buf_create();
 	ms_zoned = buf_create();
 	zones = hash_createtab(4096, EV_FLOAT);
@@ -2772,6 +2785,7 @@ void() ui_dl_load =
 		row = hash_get(byname, key, -1, EV_FLOAT);
 		if (row < 0) row = ms_count;
 		bufstr_set(ms_enabled, row, (n >= 13) ? argv(12) : "1");
+		bufstr_set(ms_race_enabled, row, (n >= 14) ? argv(13) : "1");
 		if (n >= 13) bufstr_set(ms_zoned, row, argv(11));
 
 		if (row < ms_count)
@@ -3476,6 +3490,16 @@ float(float row) ui_sort_rank =
 	return d * VIEW_BUCKETS + ui_view_rank(row);
 };
 
+float(float row) ui_race_keep =
+{
+	local string n;
+	if (Mgs_Row(row)) return (ms_race == 1 || ms_race == 3) && !Mgs_Local(row) && !Mgs_Gx(row);
+	n = strtolower(bufstr_get(ms_name, row));
+	if (ms_race == 1) return substring(n, 0, 5) == "bhop_" || n == "agtricks";
+	if (ms_race == 3) return FALSE;
+	return substring(n, 0, 5) == "ahop_" || stof(bufstr_get(ms_modev, row)) == 9;
+};
+
 void() ui_refilter =
 {
 	if (ms_view >= 0) buf_del(ms_view);
@@ -3488,10 +3512,19 @@ void() ui_refilter =
 	// P1658: the GoldSrc rows are the list's last, and are walked only under their own
 	// library -- so "both", momentum and cs:s list what they did before those rows existed.
 	float gsl = (ms_srcf == SRC_BIT_GS);
-	float i1 = gsl ? ms_count : Mgs_First();
+	float i1 = (gsl || ms_race) ? ms_count : Mgs_First();
 
-	for (float i = gsl ? Mgs_First() : 0; i < i1; i++)
+	for (float i = (gsl && !ms_race) ? Mgs_First() : 0; i < i1; i++)
 	{
+		if (ms_race)
+		{
+			if (!ui_race_keep(i) || bufstr_get(ms_race_enabled, i) == "0") continue;
+			if (q != "" && strstrofs(strtolower(bufstr_get(ms_name, i)), q) < 0 &&
+			    (!Mgs_Row(i) || strstrofs(Mgs_Show(i), q) < 0)) continue;
+			bufstr_add(ms_view, ftos(i), TRUE);
+			ms_viewcount++;
+			continue;
+		}
 		/*
 		  The gametype set first, in the place the source filter had: with surf
 		  and bhop lit it is the test that turns most maps away, and it costs one
@@ -3818,7 +3851,7 @@ void(string arg) ui_browse_print =
 */
 float(float row) ui_eff =
 {
-	if (row < 0 || row >= ms_count)
+	if (row < 0 || row >= ms_count || ms_race)
 		return row;
 	if (bufstr_get(ms_var, row) != "")
 	if (bufstr_get(ms_pick, row) == "1" || bufstr_get(ms_enabled, row) == "0")
@@ -3838,7 +3871,7 @@ string() ui_selected_name =
 	if (ms_selected < 0 || ms_selected >= ms_count)
 		return "";
 	row = ui_plain_only ? ms_selected : ui_eff(ms_selected);
-	if (bufstr_get(ms_enabled, row) == "0") return "";
+	if (bufstr_get((ms_race && !ui_plain_only) ? ms_race_enabled : ms_enabled, row) == "0") return "";
 	return bufstr_get(ms_name, row);
 };
 
@@ -4490,6 +4523,7 @@ void(string target) ui_eventfog_target =
 
 void(float eventmax) ui_launch_mode =
 {
+	string race = (menu_screen == SCREEN_CREATE && !ui_plain_only) ? ui_race_id() : "";
 	string mapname = ui_selected_name();
 	if (mapname == "")
 		return;
@@ -4550,8 +4584,8 @@ void(float eventmax) ui_launch_mode =
 	// Only a data-marked Story Play passes eventmax. Ordinary launches clear
 	// earlier requests, including another attempt on the exact same map.
 	ui_eventfog_target(eventmax ? mapname : "");
-	if (!Mgs_Gx(ms_selected) && !Mgs_Local(ms_selected) && ui_online_opt())
-	if (Lob_JoinAsk(mapname))
+	if (!Mgs_Gx(ms_selected) && !Mgs_Local(ms_selected) && (race != "" || ui_online_opt()))
+	if (Lob_JoinAskMode(mapname, race))
 	{
 		/*
 		  The answer is several frames away, so the menu STAYS OPEN and
@@ -4565,6 +4599,12 @@ void(float eventmax) ui_launch_mode =
 		return;
 	}
 
+	if (race != "")
+	{
+		if (ms_consent < FS_TERMS_ONLINE) menu_screen = SCREEN_TERMS;
+		ui_st_result("This gamemode needs an online lobby and online consent", -1);
+		return;
+	}
 	ui_launch_local(mapname);
 };
 
@@ -5326,6 +5366,13 @@ void() ui_join_tick =
 	  (and its own sentence is the useful part), the directory said yes but to
 	  somewhere this build will not connect, or nothing answered at all.
 	*/
+	if (Lob_JoinRace() != "")
+	{
+		ui_st_result(st == LJ_READY ? "The directory offered a server this build will not join" :
+		             sprintf("No lobby: %s", Lob_JoinWhy()), -1);
+		Lob_JoinClear();
+		return;
+	}
 	if (st == LJ_READY)
 	{
 		print(sprintf("^1online:^7 the directory offered %S, which this build "
@@ -7917,10 +7964,12 @@ void(vector pos, vector sz, string sel) ui_board_button =
 	if (!UK_ButtonEx("cs_board", pos, sz, "leaderboard", SZ_LABEL_H, UK_PLAIN, sel != "", FALSE, TRUE))
 	{
 		if (sel != "")
-			sui_tooltip_for("cs_board", "The picked map's main-track times: CS:S, Momentum Mod and World of Surf's own lobbies.", 2);
+			sui_tooltip_for("cs_board", ms_race ? "Main-track times for the picked gamemode." :
+	                "The picked map's main-track times: CS:S, Momentum Mod and World of Surf's own lobbies.", 2);
 		return;
 	}
-	Mlb_Open(sel, -1);
+	if (ms_race) Mlb_OpenRace(sel, ui_race_id());
+	else Mlb_Open(sel, -1);
 };
 
 #define UI_MAP_FILTER_FONT 16
@@ -8176,10 +8225,28 @@ void(vector screensize) screen_create =
 	sui_style_panel(pos, size, 12, 1);
 	sui_text('16 12 0', SZ_HEAD, "Maps", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
-	// Always visible: only the old collapse button is retired.
-	y = ui_map_filters(inner, 48);
-	if (ms_srcf == SRC_BIT_GS)
-		y = Mgs_ImportStrip(inner, y);
+	string race_labels = "Surf/Bhop|GoldSrc 250fps|Ahop|Counter-Strike 1.6";
+	float pickmode = UK_Segs("cs_race", [16, 48], 30, race_labels, 4, ms_race, 14, 10);
+	if (pickmode >= 0 && pickmode != ms_race && !ui_join_busy())
+	{
+		ms_race = pickmode;
+		ms_selected = -1;
+		ui_refilter();
+	}
+	y = 87;
+	if (!ms_race)
+	{
+		y = ui_map_filters(inner, y);
+		if (ms_srcf == SRC_BIT_GS) y = Mgs_ImportStrip(inner, y);
+	}
+	else
+	{
+		string detail = ms_race == 1 ? "Bhop and GoldSrc maps | GoldSrc button courses are untimed" :
+			ms_race == 2 ? "Momentum Ahop maps | separate main-track leaderboard" :
+			"GoldSrc maps | air accelerate 100 | button courses are untimed";
+		sui_text([16, y], SZ_LABEL, ui_fit_text(detail, inner, SZ_LABEL), COL_DIM, 1, 0);
+		y += 23;
+	}
 
 	/*
 	  ---- map picker: ONE box, and the list is always open ----------------
@@ -8200,7 +8267,9 @@ void(vector screensize) screen_create =
 	string mhd;
 	// P1658: of the library being listed -- the GoldSrc rows, or the Source ones as before.
 	float mtot = (ms_srcf == SRC_BIT_GS) ? Mgs_Count() : Mgs_First() - ms_nvar;
-	if (ms_nhidden > 0)
+	if (ms_race)
+		mhd = sprintf("maps  %s(%g)", SUI_ESC_MUTED, ms_viewcount);
+	else if (ms_nhidden > 0)
 		mhd = sprintf("map  %s(%g of %g -- %g more searchable)", SUI_ESC_MUTED,
 		              ms_viewcount, mtot, ms_nhidden);
 	else
@@ -8220,7 +8289,7 @@ void(vector screensize) screen_create =
 			sui_text_select_all("cs_search", ms_query, ms_query_cursor);
 			ms_query_stale = FALSE;
 		}
-	ui_board_button([16 + inner - lbw, y + 20], [lbw, 28], Mgs_Row(ms_selected) ? "" : sel);   // P1658: no board has a GoldSrc map
+	ui_board_button([16 + inner - lbw, y + 20], [lbw, 28], (!ms_race && Mgs_Row(ms_selected)) ? "" : sel);
 	y += 56;
 
 	/*
@@ -8404,7 +8473,7 @@ void(vector screensize) screen_create =
 
 			sui_text([lp_x + 90 + ltw - lcw, lp_y + 26], SZ_ROW, lcnt, COL_DIM, 1, 0);
 			sui_text([lp_x + 90, lp_y + 26], SZ_ROW,
-			         ui_fit_text(Lob_Map(li), ltw - lcw - 8, SZ_ROW), COL_DIM, 1, 0);
+			         ui_fit_text(Lob_MapLabel(li), ltw - lcw - 8, SZ_ROW), COL_DIM, 1, 0);
 
 			if (lrow >= 0)
 				if (sui_is_released(lid))
@@ -8499,7 +8568,8 @@ void(vector screensize) screen_create =
 					Fav_Button(tp + [(compact ? 128 : 160) - 26, 4], 22, strcat("cs_fav", ftos(idx)), bufstr_get(ms_name, real));
 					float ty = compact ? 8 : 5;                 // P1741: the wide row's lines, 90 px high
 					cw = rs_x - nx - (compact ? 8 : 164);
-					MCard_Draw([rp_x + nx, rp_y + (compact ? 32 : 28)], cw, compact, bufstr_get(ms_name, er), rid);
+					if (!ms_race)
+						MCard_Draw([rp_x + nx, rp_y + (compact ? 32 : 28)], cw, compact, bufstr_get(ms_name, er), rid);
 					// Offer the icon tip after the card-wide records tip so the icon wins on hover.
 					float iw = ui_dep_icons(rp + [0, ty], rs_x - (compact ? 8 : 164), real);
 					float cwn = cw - iw;                       // the name line leaves the icons their room
@@ -8523,7 +8593,7 @@ void(vector screensize) screen_create =
 					sub = sprintf("MOM %s | CS:S %s", stof(mtier) > 0 ? strcat("T", mtier) : "-", stof(mktier) > 0 ? strcat("T", mktier) : "-");
 					if (!strcmp(bufstr_get(ms_var, real), ""))
 						sub = strcat(ui_srcname(stof(bufstr_get(ms_src, real))), " | ", sub);
-					mode = ui_mode_name(stof(bufstr_get(ms_modev, real)));
+					mode = ms_race ? Lob_RaceLabel(ui_race_id()) : ui_mode_name(stof(bufstr_get(ms_modev, real)));
 					if (strcmp(mode, "")) sub = strcat(sub, " | ", mode);
 					if (mstages > 0) sub = sprintf("%s | %g stages", sub, mstages);
 					else if (mlinear == 1) sub = strcat(sub, " | linear");
@@ -8794,7 +8864,7 @@ void() m_init =
 	ms_have = ms_new = ms_dlkb = -1;
 	ms_wr = ms_dltier = ms_dataq = ms_deps = -1;
 	ms_var = ms_varof = ms_pick = -1;
-	ms_enabled = ms_zoned = -1;
+	ms_enabled = ms_zoned = ms_race_enabled = -1;
 	ms_bswrow = -1;
 	// The saved value is read in ui_create_open, beside its registercvar.
 	ms_showall = ms_applied_showall = 0;

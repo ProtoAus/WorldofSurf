@@ -324,7 +324,7 @@ class PartyAPI(unittest.TestCase):
 
     def test_occupied_disabled_stale_no_node_pending_refuse(self):
         m = self.ready()
-        for sql in ('UPDATE lobbies SET players=1', 'UPDATE tournament_nodes SET native_occupants=1', 'UPDATE tournament_nodes SET seen=0', 'DELETE FROM tournament_nodes', "INSERT INTO assignments VALUES('n1','surf_b','surf_b',2000000000,'fixture')"):
+        for sql in ('UPDATE lobbies SET players=1', 'UPDATE tournament_nodes SET native_occupants=1', 'UPDATE tournament_nodes SET seen=0', 'DELETE FROM tournament_nodes', "INSERT INTO assignments(node,map,map_dir,asked_at,src) VALUES('n1','surf_b','surf_b',2000000000,'fixture')"):
             self.db.execute(sql)
             self.db.commit()
             self.assertEqual(self.send(self.form('start', 0, m))['ok'], 0, sql)

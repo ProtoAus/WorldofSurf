@@ -21,6 +21,10 @@
 
 ## next
 
+### P2192 Pick a lobby gamemode from Maps
+- Play GoldSrc 250fps on Bhop and GoldSrc maps, Ahop on Momentum Ahop maps, or Counter-Strike 1.6 on GoldSrc maps with air accelerate 100.
+- Zone-timed GoldSrc 250fps and Ahop runs have separate main-track leaderboards. GoldSrc button courses are playable but untimed for now. The next normal rotation returns to Surf/Bhop.
+
 ### P2191 Vulkan preview: see-through glass walls as on OpenGL
 - On Vulkan, faded glass walls (bhop_eazy's coloured glass) now show the room behind them tinted as on OpenGL, instead of a milky cyan sheet.
 

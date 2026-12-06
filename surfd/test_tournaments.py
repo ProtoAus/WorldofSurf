@@ -698,7 +698,7 @@ class API(unittest.TestCase):
         self.assertEqual(self.post('create', self.tokens[1], revision=0, occupants=1)['ok'], 0)
         # Same-map reuse, pending-claim reuse, idle allocation and busy fallback all exclude n1.
         for name in ('surf_alpha', 'surf_b'):
-            self.db.execute('INSERT OR REPLACE INTO assignments VALUES(?,?,?,?,?)', ('n1',name,name,self.now,'fixture'))
+            self.db.execute('INSERT OR REPLACE INTO assignments(node,map,map_dir,asked_at,src) VALUES(?,?,?,?,?)', ('n1',name,name,self.now,'fixture'))
             self.db.commit()
             res = self.client.get('/api/join?map='+name)
             self.assertEqual(res.status_code, 503, res.get_data(as_text=True))
@@ -789,7 +789,7 @@ class API(unittest.TestCase):
         self.heartbeat(players=2)
         self.assertEqual(self.post('create', self.tokens[0], revision=0, occupants=1)['ok'], 0)
         self.heartbeat(players=0)
-        self.db.execute('INSERT INTO assignments VALUES(?,?,?,?,?)', ('n1','surf_b','surf_b',self.now,'fixture'))
+        self.db.execute('INSERT INTO assignments(node,map,map_dir,asked_at,src) VALUES(?,?,?,?,?)', ('n1','surf_b','surf_b',self.now,'fixture'))
         self.db.commit()
         self.assertEqual(self.post('create', self.tokens[0], revision=0, occupants=1)['ok'], 0)
         self.db.execute('DELETE FROM assignments')

@@ -108,9 +108,9 @@ def main():
     check('policy survives migration/restart', c.get('/api/join?map='+names[0]).status_code, 403)
     body = c.get('/api/board?maps=1').get_data(as_text=True)
     check('disabled row retained to override mounted maps',
-          next(x for x in body.splitlines() if x.startswith('dl '+names[0]+' ')).endswith(' - 1 0'), True)
+          next(x for x in body.splitlines() if x.startswith('dl '+names[0]+' ')).endswith(' - 1 0 0'), True)
     check('missing zone flag is per build',
-          next(x for x in body.splitlines() if x.startswith('dl '+names[1]+' ')).endswith(' '+names[0]+' 0 1'), True)
+          next(x for x in body.splitlines() if x.startswith('dl '+names[1]+' ')).endswith(' '+names[0]+' 0 1 1'), True)
     # P1189: the menu's feed shows a zone at its next poll, well inside MAPS_TTL. Each change
     # starts from an old, settled folder mtime, so two changes in one timestamp tick (15.6 ms
     # on Windows) cannot look like none; test_web covers that case.
@@ -121,13 +121,13 @@ def main():
         os.utime(S.ZONES_DIR, (t, t))
         return row()
     published = os.path.join(S.ZONES_DIR, names[1]+'.json')
-    check('control: the settled list has no zone for it', settle().endswith(' '+names[0]+' 0 1'), True)
+    check('control: the settled list has no zone for it', settle().endswith(' '+names[0]+' 0 1 1'), True)
     with open(published, 'w') as f:
         f.write('{}')
-    check('a zone published is in the next map list', row().endswith(' '+names[0]+' 1 1'), True)
+    check('a zone published is in the next map list', row().endswith(' '+names[0]+' 1 1 1'), True)
     settle()
     os.remove(published)
-    check('...and a zone removed', row().endswith(' '+names[0]+' 0 1'), True)
+    check('...and a zone removed', row().endswith(' '+names[0]+' 0 1 1'), True)
     check('enable reverses policy', setmap(names[0],'1').get_json()['ok'], True)
     check('enabled join reaches allocator (no lobbies)', c.get('/api/join?map='+names[0]).status_code, 503)
     check('files untouched', os.path.isfile(os.path.join(S.MAPS_DIR,names[0]+'.bsp')), True)
@@ -168,10 +168,10 @@ def main():
     settle()
     check('P1595 list path is surfd\'s', S.mapmanifest.LIST_PATH, os.path.join(watch, 'mapdl.txt'))
     feed = c.get('/api/board?maps=1').get_data(as_text=True).splitlines()
-    state = lambda n: next(x for x in feed if x.startswith('dl '+n+' ')).split()[-2:]
-    check('P1595 zoned native bhop map enabled', state('ahop_coast'), ['1', '1'])
-    check('P1595 unzoned native bhop map stays off', state('kz_unzoned'), ['0', '0'])
-    check('P1595 native surf map enabled', state('ph_plain'), ['0', '1'])
+    state = lambda n: next(x for x in feed if x.startswith('dl '+n+' ')).split()[-3:]
+    check('P1595 zoned native bhop map enabled', state('ahop_coast'), ['1', '1', '1'])
+    check('P1595 unzoned native bhop map stays off in default mode only', state('kz_unzoned'), ['0', '0', '1'])
+    check('P1595 native surf map enabled', state('ph_plain'), ['0', '1', '1'])
     check('P1595 modes by list', [S.mapmanifest.map_mode(n) for n in ('ahop_coast', 'ph_plain', 'odd_unlisted')],
           ['bhop', 'surf', ''])
     check('P1595 join reaches allocator', c.get('/api/join?map=ahop_coast').status_code, 503)
@@ -181,7 +181,11 @@ def main():
     check('P1595 admin enable of a listed native map', setmap('ahop_coast', '1').get_json()['ok'], True)
     saved, S.mapmanifest.LIST_PATH = S.mapmanifest.LIST_PATH, None
     check('P1595 control: without the list the old rule denies it', c.get('/api/join?map=ahop_coast').status_code, 403)
+    check('Ahop membership is independent of the default pool policy',
+          c.get('/api/race-join?map=ahop_coast&race=ahop').status_code, 503)
     S.mapmanifest.LIST_PATH = saved
+    check('explicit disable applies to all modes', setmap('ahop_coast', '0').get_json()['ok'], True)
+    check('special joins honour the explicit disable', c.get('/api/race-join?map=ahop_coast&race=ahop').status_code, 403)
     # Review: a failed read is not cached; a rewritten list is read again.
     M = S.mapmanifest
     M._listed = (None, {})

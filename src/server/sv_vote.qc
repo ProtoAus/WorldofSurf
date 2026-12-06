@@ -133,7 +133,7 @@ string(string want) Vote_MapFind =
 	local string lw, hit, names;
 
 	lw = strtolower(want);
-	n = tokenize(cvar_string("lobby_maps"));
+	n = tokenize(Lobby_RotationNames());
 	for (i = 0; i < n; i = i + 1)
 		if (strcasecmp(argv(i), lw) == 0)
 			return argv(i);
@@ -216,7 +216,7 @@ float(float lim) Vote_BuildMaps =
 		}
 	}
 
-	cnt = tokenize(cvar_string("lobby_maps"));
+	cnt = tokenize(Lobby_RotationNames());
 	cur = -1;                                   // off the list: from the top, as Lobby_RotNext
 	for (i = 0; i < cnt; i = i + 1)
 		if (strcmp(argv(i), mapname) == 0)
@@ -732,7 +732,7 @@ void(entity p) Vote_MapList =
 	local float n, i;
 	local string s;
 
-	n = tokenize(cvar_string("lobby_maps"));
+	n = tokenize(Lobby_RotationNames());
 	s = "";
 	for (i = 0; i < n; i = i + 1)
 		if (strcasecmp(argv(i), mapname) != 0)

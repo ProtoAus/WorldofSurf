@@ -315,11 +315,22 @@ float lobby_colfast;            // P1225: until then the pass runs at 4 Hz (some
 ===========================================================================
 */
 float() Lobby_Active     = { return cvar("lobby_enable") != 0; };
-float() Lobby_NoPB       = { return Lobby_Active() && cvar("lobby_nopb"); };
+float(string race, string level) lobbyrace_change = #0:lobbyrace_change;
+
+string() Lobby_Race =
+{
+	local string race;
+	race = serverkey("*lobbyrace");
+	if (race == "goldsrc250" || race == "ahop" || race == "cs16")
+		return race;
+	return "";
+};
+
+float() Lobby_NoPB       = { return Lobby_Active() && (cvar("lobby_nopb") || Lobby_Race() != ""); };
 // Experimental lobby runs never open a replay recorder, even if enabled for Default.
 // P1903 (Lex, 5 Dec 2026): any non-default movement on a lobby, including a GoldSrc map's automatic
 // profile, records nothing until those modes have leaderboards.
-float() Lobby_NoRec      = { return Lobby_Active() && (cvar("lobby_norec") || strlen(serverkey("*movementprofile"))); };
+float() Lobby_NoRec      = { return Lobby_Active() && (cvar("lobby_norec") || strlen(serverkey("*movementprofile")) || Lobby_Race() != ""); };
 // P2164: run.sh restarts a stopped lobby on the map it was on, because resume slots are per map
 // (sv_resume.qc SV_MsRoot); without this every restart began on the rotation's first map.
 void() Lobby_SaveCurrentMap =
@@ -328,7 +339,8 @@ void() Lobby_SaveCurrentMap =
 	if (!Lobby_Active()) return;
 	f = fopen(sprintf("data/lobby/lastmap.p%s.txt", cvar_string("sv_port")), FILE_WRITE);
 	if (f < 0) return;
-	fputs(f, strcat(mapname, "\n"));
+	// Special assignments expire on restart too. Never resume their map in default physics.
+	if (Lobby_Race() == "") fputs(f, strcat(mapname, "\n"));
 	fclose(f);
 };
 float() Lobby_NoSaveLoc  = { return Lobby_Active() && cvar("lobby_nosaveloc"); };
@@ -1931,10 +1943,21 @@ float(string s) Lobby_MapNameOK =
 */
 float(string body) Lobby_Directed =
 {
-	local string want;
-	local float  n;
+	local string want, race;
+	local float  n, start;
 
-	if (substring(body, 0, 4) != "map ")
+	race = "";
+	start = 4;
+	if (substring(body, 0, 5) == "race ")
+	{
+		start = strstrofs(body, " ", 5);
+		if (start < 0) return TRUE;
+		race = substring(body, 5, start - 5);
+		if (race != "goldsrc250" && race != "ahop" && race != "cs16") return TRUE;
+		if (serverkey("*lobbyrace") == "" || cvar("tournament_enable")) return TRUE;
+		start += 1;
+	}
+	else if (substring(body, 0, 4) != "map ")
 		return FALSE;
 	if (Tour_Owns())
 	{
@@ -1942,7 +1965,7 @@ float(string body) Lobby_Directed =
 		return TRUE;
 	}
 
-	want = substring(body, 4, strlen(body) - 4);
+	want = substring(body, start, strlen(body) - start);
 
 	/*
 	  TRIM TRAILING WHITESPACE, and nothing else.  A proxy or a future writer
@@ -1965,8 +1988,8 @@ float(string body) Lobby_Directed =
 		return TRUE;
 	}
 
-	if (strtolower(want) == strtolower(mapname))
-		return TRUE;            // already there; a reload is not a move
+	if (strtolower(want) == strtolower(mapname) && race == Lobby_Race())
+		return TRUE;            // only the same map AND ruleset is already there
 
 	if (Tour_Occupants() > 0)
 	{
@@ -1977,7 +2000,12 @@ float(string body) Lobby_Directed =
 
 	lobby_map_pending = time + 1;
 	print(sprintf("^5lobby:^7 directory sends this server to %s\n", want));
-	localcmd(sprintf("changelevel %s\n", want));
+	if (race != "")
+	{
+		if (checkbuiltin(lobbyrace_change)) lobbyrace_change(race, want);
+	}
+	else
+		localcmd(sprintf("changelevel %s\n", want));
 	return TRUE;
 };
 
@@ -2419,6 +2447,8 @@ void() Lobby_Heartbeat =
 	               cvar("sv_playerslots"),
 	               cvar("sv_port"),
 	               uri_escape(cvar_string("hostname")));
+	if (checkbuiltin(lobbyrace_change) && serverkey("*lobbyrace") != "" && !cvar("tournament_enable"))
+		body = strcat(body, "&race=", uri_escape(serverkey("*lobbyrace")));
 
 	// uri_escape on every field, and it is not decoration: hostname is
 	// free-form operator text and an unescaped & or = in it would silently
@@ -3053,6 +3083,9 @@ string(entity e, float track, float leg, float ticks, float flags,
 	local string url, key, body, guid, nm;
 	local float rate, mine;
 
+	// Special-mode finishes have their own store. Never send one to a legacy board.
+	if (Lobby_Race() != "") return "";
+
 	// Portal-gun practice is local only, for both stage and finish posts.
 	if (e.run_t_pgused || cvar("sv_portalgun_stage") == 1)
 		return "";
@@ -3368,6 +3401,34 @@ void(entity e, float track, float leg, float ticks, float flags,
 		print(strcat("^5board:^7   recording ", recording, "\n"));
 };
 
+void(entity e, float track, float leg, float ticks, float flags) Lobby_RaceFinish =
+{
+	local string race, guid, key, url, body;
+	local float step;
+
+	if (!Lobby_Active()) return;
+	race = Lobby_Race();
+	if ((race != "goldsrc250" && race != "ahop") || track != 0 || leg != 0 || ticks < 1)
+		return;
+	if (substring(mapname, strlen(mapname) - 3, 3) == "_gs" || e.run_t_pgused)
+		return;
+	if (FS_RunClass(flags) != RC_CLEAN || (flags & (TF_NORULESET | TF_NOCLOCK | TF_NOMAP |
+	    TF_HELPED | TF_SLOWCLOCK | TF_MOVEOOR | TF_SPEC | TF_MULTISESSION | TF_STOPPED | TF_NOCOUNTS)))
+		return;
+	step = (race == "goldsrc250") ? 0.004 : 0.015;
+	if (fabs(e.run_movetickrate - step) > 0.000001) return;
+	guid = infokey(e, "guid");
+	if (!Lobby_GuidOk(guid)) return;
+	key = cvar_string("lobby_master_key");
+	url = cvar_string("lobby_master");
+	if (key == "" || url == "") return;
+	body = sprintf("key=%s&node=p%g&map=%s&race=%s&player=%s&name=%s&ticks=%d",
+	               uri_escape(key), cvar("sv_port"), uri_escape(mapname), race,
+	               uri_escape(guid), uri_escape(e.netname), ticks);
+	uri_post(strcat(url, "/api/race-finish"), Lobby_NextRunId(),
+	         "application/x-www-form-urlencoded", body);
+};
+
 void(entity e, float track, float leg, float ticks, float flags,
      string rec, float recbytes, float rectrunc) Lobby_SubmitRun =
 {
@@ -3502,11 +3563,30 @@ float(float left) Lobby_WarnLvl =
   the rotation, and the rotation should resume at the top rather than give up
   silently and leave the lobby parked there forever.
 */
+string() Lobby_RotationNames =
+{
+	local string names, normal, m;
+	local float i, n;
+	names = cvar_string("lobby_maps");
+	if (Lobby_Race() == "") return names;
+	normal = "";
+	n = tokenize(names);
+	for (i = 0; i < n; ++i)
+	{
+		m = argv(i);
+		if (!Lobby_MapNameOK(m) || substring(m, strlen(m) - 3, 3) == "_gs") continue;
+		if (substring(m, 0, 5) != "surf_" && substring(m, 0, 5) != "bhop_") continue;
+		normal = strcat(normal, m, " ");
+	}
+	return normal != "" ? normal : "surf_kitsune bhop_eazy";
+};
+
 string() Lobby_RotNext =
 {
 	local float n, i, j;
 
-	n = tokenize(cvar_string("lobby_maps"));
+	n = tokenize(Lobby_RotationNames());
+	if (n == 1 && Lobby_Race() != "") return argv(0);
 	if (n < 2)
 		return "";
 
@@ -3739,8 +3819,11 @@ void() Lobby_Cycle =
 				if (time - lobby_cyc_hold0 >= hold - 60)
 				{
 					lobby_cyc_holdwarn = TRUE;
-					bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in one minute -- runs still "
-					       "going are paused; !resume on %s continues them\n", nxt, mapname));
+					if (Lobby_Race() != "")
+						bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in one minute -- this mode's unfinished runs end at rotation\n", nxt));
+					else
+						bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in one minute -- runs still "
+						       "going are paused; !resume on %s continues them\n", nxt, mapname));
 				}
 				return;
 			}

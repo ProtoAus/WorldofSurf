@@ -1,0 +1,71 @@
+"""Public lobby mode catalogue and standalone personal bests."""
+
+import functools
+import os
+
+MODES = {"default", "goldsrc250", "ahop", "cs16"}
+# Mover ticks per second. Do not accept a duration supplied by a client.
+RATES = {"goldsrc250": 250.0, "ahop": 1 / 0.015}
+
+
+def schema(db):
+    # Older service generations ignore these additive columns and the mode boards.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for table, col, definition in (
+            ("lobbies", "race", "TEXT NOT NULL DEFAULT 'default'"),
+            ("lobbies", "race_capable", "INTEGER NOT NULL DEFAULT 0"),
+            ("assignments", "race", "TEXT NOT NULL DEFAULT 'default'"),
+        ):
+            if col not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {definition}")
+        db.execute("""CREATE TABLE IF NOT EXISTS lobby_race_bests (
+            race TEXT NOT NULL, map TEXT NOT NULL, track INTEGER NOT NULL,
+            leg INTEGER NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL,
+            millis INTEGER NOT NULL, achieved INTEGER NOT NULL,
+            PRIMARY KEY (race, map, track, leg, player)
+        )""")
+        db.execute("""CREATE INDEX IF NOT EXISTS lobby_race_order
+            ON lobby_race_bests (race, map, track, leg, millis, achieved, player)""")
+
+
+@functools.lru_cache(maxsize=4)
+def _ahop_maps(path, stamp):
+    with open(path, encoding="utf-8") as source:
+        return frozenset(fields[1].lower() for line in source
+                         if len(fields := line.split()) >= 10 and fields[0] == "meta"
+                         and fields[9] == "9")
+
+
+def allows(race, mapname, mapmeta):
+    if race == "default":
+        return True
+    if mapname.endswith("_gs"):
+        return race in ("goldsrc250", "cs16")
+    if race == "goldsrc250":
+        return mapname.startswith("bhop_") or mapname == "agtricks"
+    if race != "ahop":
+        return False
+    if mapname.startswith("ahop_"):
+        return True  # Includes Ahop maps filed under another mode in older metadata.
+    try:
+        st = os.stat(mapmeta)
+        if st.st_size > 8 * 1024 * 1024:
+            return False
+        return mapname in _ahop_maps(mapmeta, (st.st_mtime_ns, st.st_size, st.st_ino))
+    except (OSError, UnicodeError):
+        return False
+
+
+def store(db, race, mapname, track, leg, player, name, millis, now):
+    db.execute("""INSERT INTO lobby_race_bests VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(race, map, track, leg, player) DO UPDATE SET
+        name=excluded.name, millis=excluded.millis, achieved=excluded.achieved
+        WHERE excluded.millis < lobby_race_bests.millis""",
+        (race, mapname, track, leg, player, name, millis, now))
+
+
+def board(db, race, mapname, track, leg):
+    return [dict(row) for row in db.execute("""SELECT name, millis FROM lobby_race_bests
+        WHERE race=? AND map=? AND track=? AND leg=?
+        ORDER BY millis, achieved, player LIMIT 20""", (race, mapname, track, leg))]

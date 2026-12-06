@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   d15bb07b1629972d05bd5bff89866a7607e44af6
+commit   12abd92bd3f4015d78cc43f7c3d1a42ca295d600
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   d15bb07b1629972d05bd5bff89866a7607e44af6
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2191
-patch    2191
+tag      patch-2192
+patch    2192
+# P2192: Maps can request one dedicated-lobby map in GoldSrc 250fps, Ahop or CS 1.6. Requires the paired dedicated engine, lobby/menu QC and surfd routes; no wire protocol or qcbuild change.
 # P2191: Vulkan picks Patch 1814's linear-light blend from the material pass's own blend bits, as OpenGL does, so brushes faded by renderamt (bhop_eazy's glass walls) blend in display values (client engine only; no protocol or qcbuild change).
 # P2180: Vulkan's skybox face shader is nodepth like OpenGL's (tested, not written), so far depth-tested draws such as bhop_eazy's sun glow sprite are no longer hidden (client engine only; no protocol or qcbuild change).
 # P2190: Vulkan world surfaces keep auto-exposure after a water/refract/portal capture view (the nested view left the world lighting block at identity lighting 1); OpenGL unchanged (client engine only; no protocol or qcbuild change).

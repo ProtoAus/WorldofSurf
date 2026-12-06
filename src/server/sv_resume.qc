@@ -464,6 +464,8 @@ void(entity e) SV_MsRefuseClass =
 
 float(entity e) SV_MsEligible =
 {
+	// The public mode boards accept single-session runs only.
+	if (Lobby_Race() != "") return FALSE;
 	if (!SV_MsCleanMain(e.run_t_flags, e.run_t_track, e.run_t_startseg, e.run_t_stagerun))
 		return FALSE;
 	if (!cvar("run_resume"))
@@ -1449,7 +1451,7 @@ void(entity e) SV_MsFrame =
 
 void(entity e) SV_MsConnect =
 {
-	e.run_ms_want = TRUE;
+	e.run_ms_want = (Lobby_Race() == "");
 	e.run_ms_offer = FALSE;
 	e.run_ms_pendat = e.run_ms_pendsince = 0;
 	e.run_ms_warned = FALSE;

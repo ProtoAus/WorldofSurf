@@ -173,23 +173,26 @@ def fresh(key="testkey", seed_v3=False, library=None, zoned=None):
     return mod
 
 
-def beat(mod, node, mapname, players=0, maxplayers=16, port=None, key="testkey"):
+def beat(mod, node, mapname, players=0, maxplayers=16, port=None, key="testkey", race=None):
     """One heartbeat. Returns the reply BODY as text, which is the new channel."""
     if port is None:
         port = int(node[1:]) if node[1:].isdigit() else 27510
     resp = mod.app.test_client().post("/api/heartbeat", data={
         "key": key, "node": node, "map": mapname, "players": str(players),
         "max": str(maxplayers), "port": str(port), "name": "Lobby " + node,
+        **({"race": race} if race is not None else {}),
     })
     if resp.status_code != 200:
         return "HTTP %d" % resp.status_code
     return resp.get_data(as_text=True)
 
 
-def join(mod, mapname, src="203.0.113.7"):
+def join(mod, mapname, src="203.0.113.7", race=None):
     """GET /api/join. Returns (status, parsed-json-or-raw-text)."""
     resp = mod.app.test_client().get(
-        "/api/join?map=%s" % mapname, environ_overrides={"REMOTE_ADDR": src})
+        "/api/race-join" if race else "/api/join",
+        query_string={"map": mapname, **({"race": race} if race else {})},
+        environ_overrides={"REMOTE_ADDR": src})
     try:
         return resp.status_code, json.loads(resp.get_data(as_text=True))
     except ValueError:
@@ -517,7 +520,7 @@ cols = [r[1] for r in conn.execute("PRAGMA table_info(assignments)")]
 conn.close()
 check("...keeping the lobby rows it already held", kept, ["surf_legacy"])
 check("...and gaining the assignments table",
-      cols, ["node", "map", "map_dir", "asked_at", "src"])
+      cols, ["node", "map", "map_dir", "asked_at", "src", "race"])
 check("...which starts empty", assignments(m), [])
 
 
@@ -703,7 +706,8 @@ with sqlite3.connect(m._test_db) as conn:
     conn.execute("PRAGMA user_version=23")
     conn.execute("CREATE TABLE preserve_lru(marker BLOB)")
     conn.execute("INSERT INTO preserve_lru VALUES (?)", (b"unchanged marker",))
-    before = conn.execute("SELECT * FROM lobbies ORDER BY node").fetchall()
+    before = conn.execute("SELECT node,map,players,maxplayers,addr,name,last_seen"
+                          " FROM lobbies ORDER BY node").fetchall()
 m.migrate()
 with sqlite3.connect(m._test_db) as conn:
     after = conn.execute("SELECT node,map,players,maxplayers,addr,name,last_seen"
@@ -769,6 +773,61 @@ m.migrate()
 check("same database upgrades after rollback", (user_version(m), usage(m)),
       (m.SCHEMA_VERSION, {"p27510": 0}))
 
+
+print("\n--- 13. map-scoped movement and boards ----------------------------")
+m = fresh(library=["surf_ace", "bhop_anomalous", "agtricks", "ahop_coast", "momentum_example"],
+          zoned=["bhop_anomalous", "agtricks", "ahop_coast", "momentum_example"])
+meta = os.path.join(m._test_home, "mapmeta.txt")
+with open(meta, "w", encoding="utf-8") as out:
+    out.write("FTESURF-MAPMETA 1\nmeta momentum_example 1 1 0 0 - - - 9\n")
+m._race_mapmeta = lambda: meta
+check("a legacy server does not qualify for the new modes",
+      (beat(m, "p27510", "surf_ace"), join(m, "bhop_anomalous", race="goldsrc250")[0]), ("ok", 503))
+beat(m, "p27511", "surf_ace", race="default")
+beat(m, "p27512", "surf_ace", race="default")
+check("a CS 1.6 request rejects a Source bhop course", join(m, "bhop_anomalous", race="cs16")[0], 404)
+check("unknown rule IDs are rejected", join(m, "bhop_anomalous", race="other")[0], 400)
+status, answer = join(m, "bhop_anomalous", race="goldsrc250")
+check("250fps request claims a capable node", (status, answer.get("race"), answer.get("state")),
+      (200, "goldsrc250", "loading"))
+check("special reply carries the requested rules and map", beat(m, "p27511", "surf_ace", race="default"),
+      "race goldsrc250 bhop_anomalous")
+check("a heartbeat on the right map in the wrong mode does not confirm the claim",
+      beat(m, "p27511", "bhop_anomalous", race="default"), "race goldsrc250 bhop_anomalous")
+check("the requested mode confirms the claim", beat(m, "p27511", "bhop_anomalous", race="goldsrc250"), "ok")
+check("ordinary and 250fps joins on the same course don't coalesce",
+      join(m, "bhop_anomalous")[1]["addr"] == answer["addr"], False)
+check("same course and same mode reuse the active lobby", join(m, "bhop_anomalous", race="goldsrc250")[1]["state"], "ready")
+check("zone-timed AG Tricks is eligible and raw GoldSrc is mode-selectable",
+      [m.lobbyrace.allows(race, mp, meta) for race, mp in [("goldsrc250", "agtricks"),
+       ("goldsrc250", "agtricks_gs"), ("cs16", "agtricks_gs"), ("cs16", "agtricks")]], [True, True, True, False])
+check("Ahop by prefix and catalogue mode are both eligible",
+      [m.lobbyrace.allows("ahop", mp, meta) for mp in ("ahop_coast", "momentum_example", "surf_ace")],
+      [True, True, False])
+client = m.app.test_client()
+form = dict(key="testkey", node="p27511", map="bhop_anomalous", race="goldsrc250", player="a" * 32,
+            name="Runner", ticks="2500")
+post = lambda **changes: client.post("/api/race-finish", data={**form, **changes}).status_code
+board = lambda race, mp: client.get("/api/race-board", query_string={"race": race, "map": mp}).get_json()
+check("mode finishes require service authentication", post(key="bad"), 403)
+check("mode finishes require matching map and mode in heartbeat", post(node="p27512"), 409)
+check("the GoldSrc 250fps endpoint stores new and improved personal bests",
+      (post(), post(ticks="2000"), post(ticks="3000")), (204, 204, 204))
+check("250fps board uses its own clock and keeps one best", board("goldsrc250", "bhop_anomalous")["rows"],
+      [{"name": "Runner", "millis": 8000}])
+beat(m, "p27513", "momentum_example", race="ahop")
+check("Ahop has its own timer and board", post(node="p27513", race="ahop", map="momentum_example", ticks="1000"), 204)
+check("Ahop uses 15ms per tick", board("ahop", "momentum_example")["rows"], [{"name": "Runner", "millis": 15000}])
+with sqlite3.connect(m._test_db) as conn:
+    check("mode finishes do not enter legacy rankings", conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
+check("button maps expose an untimed board in both modes",
+      [(data["timed"], data["rows"]) for data in (board("cs16", "agtricks_gs"), board("goldsrc250", "agtricks_gs"))],
+      [(0, []), (0, [])])
+check("button maps cannot submit zone times", post(map="agtricks_gs"), 400)
+beat(m, "p27511", "surf_ace", race="default")
+check("mode finish is refused after rotating back", post(), 409)
+check("mode best is still visible after rotating back", board("goldsrc250", "bhop_anomalous")["rows"],
+      [{"name": "Runner", "millis": 8000}])
 
 # --------------------------------------------------------------------------
 if FAILED:
