@@ -21,6 +21,9 @@
 
 ## next
 
+### P2190 Vulkan preview: exposure on walls near water
+- On Vulkan, walls and floors on HDR maps with live water, refracting glass or portals now brighten and darken with auto-exposure as on OpenGL, instead of staying dim (bhop_ancientcanals, surf_tensor2).
+
 ### P2188 Player nameplates and click-to-spectate
 - Hold Tab and right-click to pin the scoreboard, then click a player on the right to spectate them.
 - The lobby HUD and tournament standings use the scoreboard's nameplates, with your own row highlighted. The lobby HUD waits until each player has loaded in.
