@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   68b0d2003beeb8cd99dd19dabe3726a6d5de97cc
+commit   c29e08e34185133b0b862e8d55402bc1fe790370
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   68b0d2003beeb8cd99dd19dabe3726a6d5de97cc
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2201
-patch    2201
+tag      patch-2203
+patch    2203
+# P2203: Vulkan runs r_taa (Patch 2183's temporal anti-aliasing, off by default) as OpenGL does, with and without vid_multisample (ftesurf_taa / ftesurf_taa_ms, entity-block uniforms) (client engine only; no protocol or qcbuild change).
 # P2201: Vulkan rtlight applies Patch 2189's Source falloff to imported Strata lights (l_sourceattn, r_source_falloff now shared in client/renderer.c), so NaissanceE's lamps match OpenGL (client engine only; no protocol or qcbuild change).
 # P2198: a refractive model pane (the HL2 plugin's vmt/refract) resolves and copies only its projected bounds grown by $refractamount, not the whole screen (r_refract_copyrect 1); surf_pantheon +9.9% (client engine only; no protocol or qcbuild change).
 # P2197: r_pipelinehud / r_pipelinehud_dump: renderer, window system, frame pacing, Wayland explicit sync / tearing / presentation feedback, CPU/GPU/swap times, frames the GPU is behind, and measured input-to-shown latency on Wayland GL (client engine only, off by default; no protocol or qcbuild change).

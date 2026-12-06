@@ -21,6 +21,9 @@
 
 ## next
 
+### P2203 Vulkan preview: r_taa works on Vulkan
+- r_taa 1 (the optional temporal anti-aliasing) now works on Vulkan too, with or without multisampling, and looks the same as on OpenGL.
+
 ### P2201 Vulkan preview: NaissanceE lamps as on OpenGL
 - On Vulkan, bhop_naissancee_act1ab's lamps now fall off the way they do on OpenGL: bright close to the lamp and fading with distance, instead of a flatter glow.
 
