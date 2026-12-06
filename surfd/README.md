@@ -1676,7 +1676,8 @@ not just HTTP status. Successful mutations return `status=ok` (release returns
 - `score`: `who,ticks,tickrate,current_map,generation,elapsed_ms,start_elapsed_ms,runid`.
   Ticks are positive, at most round_seconds*tickrate; rate must match GO's rate.
   Start is nonnegative and strictly before finish; finish must be <= round_seconds
-  *1000 (a finish exactly at cutoff is accepted). `runid` is a dedicated stable
+  *1000 (a finish exactly at cutoff is accepted). The run's ticks may exceed finish - start by one
+  tick plus 250 ms (`JITTER_MS`): both are server times at packet arrival (P2217). `runid` is a dedicated stable
   **16..64 lowercase hex event ID**, not a legacy short recorder run number.
   Event IDs cannot be reused anywhere within the match, even on a later map.
   Best ticks are round-owned, never personal/world PBs. The trusted QC producer

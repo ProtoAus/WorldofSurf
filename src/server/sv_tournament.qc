@@ -199,7 +199,9 @@ void(entity e) Tour_FalseStart =
 	saved = self; self = e;
 	SV_ZoneChatCommand("!m", 0);
 	self = saved;
-	Tour_Tell(e, "False start: you left before GO. Back to the start; your next run counts.");
+	// !m can refuse (a park resume in progress, no start zone): the run then goes on but never scores.
+	if (e.run_t_state == TS_RUNNING) Tour_Tell(e, "False start: your run began before GO and will not count. Restart to set a time.");
+	else Tour_Tell(e, "False start: you left before GO. Back to the start; your next run counts.");
 };
 
 void(entity e) Tour_Connected =
@@ -395,7 +397,7 @@ void(entity e) Tour_BuzzerWatch =
 		if (target == e || !SV_SpecTarget(e, target) || !Tour_OvertimeRunner(target) || !target.tq_buzzon) continue;
 		SV_SpecStart(e, i);
 		if (e.run_sp_phase == 1 && e.pb_watch == target) e.tq_watchbuzzer = 2;
-		else if (e.tq_watchbuzzer == 1) e.tq_watchbuzzer = 0; // refused (noclip, a ghost, a save-lock): one try, not a line a second
+		else if (e.tq_watchbuzzer == 3) e.tq_watchbuzzer = 0; // an auto-spectate refused (noclip, a ghost, a save-lock): one try
 		return;
 	}
 	if (e.tq_watchbuzzer == 2) SV_SpecRelease(e, "no racers remaining");
@@ -1347,7 +1349,7 @@ void() Tour_CloseWindow =
 			if (pending && (e.tq_role == 1 || e.tq_role == 3) && !e.tq_buzzon && !Tour_OvertimeRunner(e) && e.tq_buzzround != tq_round)
 			{
 				e.tq_buzzround = tq_round;
-				if (!e.tq_watchbuzzer) { e.tq_watchbuzzer = 1; e.tq_watchretry = 0; }
+				if (!e.tq_watchbuzzer) { e.tq_watchbuzzer = 3; e.tq_watchretry = 0; } // 3: one try (a finisher's 1 retries)
 			}
 			if (e.tq_role != 1) continue;
 			who = strcat(" ", e.acct_who, " ");
