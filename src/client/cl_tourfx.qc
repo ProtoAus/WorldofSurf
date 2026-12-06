@@ -122,10 +122,10 @@ void(vector p, vector size, float mine, float a) TFx_Plate =
 
 // The cards' centre line: a third of the way down, or below the run timer when it sits in the middle
 // (the race strip pushes the timer down; ui_tm_hudpos/size are its box this frame).
-float(vector scr, float clear) TFx_CardY =
+float(vector scr, float clear, float base = 0.34) TFx_CardY =
 {
 	local float y;
-	y = scr_y * 0.34;
+	y = scr_y * base;
 	if (ui_tm_hudsize_x > 0 && ui_tm_hudpos_x < scr_x * 0.5 + 60 && ui_tm_hudpos_x + ui_tm_hudsize_x > scr_x * 0.5 - 60)
 		y = max(y, ui_tm_hudpos_y + ui_tm_hudsize_y + clear);
 	return min(y, scr_y * 0.6);
@@ -205,8 +205,7 @@ void(vector scr, float t, float a) TFx_Results =
 	rh = Players_PlateStep(lh) + 6 * sc;
 	face = rh - 8 * sc;
 	x = (scr_x - w) * 0.5;
-	top = TFx_CardY(scr, 8 * sc) - scr_y * 0.34 + scr_y * 0.2;
-	top = max(scr_y * 0.2, top);
+	top = TFx_CardY(scr, 8 * sc, 0.2);
 	// Header: drops in, then a sheen keeps passing over it.
 	slide = TFx_OutCubic(t / 0.3);
 	TFx_Band(scr_x * 0.5, top - 8 * sc, w + 160 * sc, rh * (n + 1.6) + 16 * sc, '0.03 0.04 0.07', 0.62 * a);
@@ -568,9 +567,9 @@ void(vector scr) TRace_Draw =
 		if (trc_uid[slot] != u) { trc_uid[slot] = u; trc_prog[slot] = trc_show[slot] = trc_seen[slot] = 0; } // a reused slot
 		Players_Run(slot);
 		f = trc_prog[slot];
-		if (pl_rok && pl_rstate == TS_FINISHED && phase != "loading") f = 1;
+		if (pl_rok && (pl_rflags & PLR_HELD)) {} // spectating (overtime): pmove_org is the camera, keep the last place
+		else if (pl_rok && pl_rstate == TS_FINISHED && phase != "loading") f = 1;
 		else if (pl_rok && (pl_rstate == TS_ARMED || pl_rstate == TS_IDLE) && phase != "loading") f = 0;
-		else if (pl_rok && (pl_rflags & PLR_HELD)) {} // spectating (overtime): pmove_org is the camera, keep the last place
 		else if (have)
 		{
 			if (slot == player_localnum) o = pmove_org;
