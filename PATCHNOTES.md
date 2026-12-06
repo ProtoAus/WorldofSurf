@@ -21,6 +21,9 @@
 
 ## next
 
+### P2196 Steadier auto-exposure with bloom on (OpenGL)
+- With bloom on, OpenGL's auto-exposure sometimes measured the bloomed picture and briefly dimmed the whole scene, so brightness could flicker between two levels (bhop_eazy's spawn). It now always measures the scene before bloom.
+
 ### P2195 Automatically use HL2 textures from installed Steam games
 - If stock Half-Life 2 or Momentum does not supply the HL2 base pack, the client can use HL2 textures from Portal, CS:S, TF2, or Garry's Mod. To turn it off, enter fs_hl2_fallback 0 and then fs_restart. Models and weapons are unchanged.
 
