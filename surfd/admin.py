@@ -1643,11 +1643,20 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             return None
         if target.startswith(("/admin/login", "/admin/logout")):
             return None
+        if "%" in target.split("?", 1)[0]:  # an encoded dot segment (%2e%2e) is a `..` to the browser
+            return None
         return target
 
     def to_login():
         """The login page, remembering the page this GET asked for (P2199)."""
-        nxt = safe_next(request.full_path) if request.method == "GET" else None
+        nxt = None
+        if request.method == "GET":
+            try:    # not request.full_path: Werkzeug 2.2 (the Pi's) decodes it strictly, a 500 on a bad byte
+                q = request.query_string.decode("utf-8")
+            except UnicodeDecodeError:
+                q = None
+            if q is not None:
+                nxt = safe_next(request.path + ("?" + q if q else ""))
         return redirect(url_for("admin.login_form", next=nxt) if nxt else url_for("admin.login_form"))
 
     # ---- routes ---------------------------------------------------------

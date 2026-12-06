@@ -32,6 +32,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import urllib.parse
 
 # The board's own mechanics, with a run under its submitter's id: Patch 629's
 # ranked-means-linked is off here, and test_ranked.py has it on.
@@ -1125,8 +1126,15 @@ def main():
     check("missing CSRF -> 400",
           c.post("/admin/login", data={"password": PW}).status_code, 400)
     # P2199: the login lands on the page asked for, and only on one of ours.
+    def next_of(loc):
+        u = urllib.parse.urlsplit(loc)
+        return u.path, urllib.parse.parse_qs(u.query).get("next")
+    # Werkzeug 2.2 (the Pi's) writes next=%2Fadmin%2Fmaps, 3.x next=/admin/maps: compare decoded.
     check("logged out -> the login remembers the page",
-          c.get("/admin/maps").headers.get("Location", "").endswith("/admin/login?next=/admin/maps"), True)
+          next_of(c.get("/admin/maps").headers.get("Location", "")), ("/admin/login", ["/admin/maps"]))
+    bad_byte = c.get("/admin/maps", environ_overrides={"QUERY_STRING": "x=\xff"})
+    check("...a query that is not UTF-8 is no 500, just no next (review 2 L1)",
+          (bad_byte.status_code, next_of(bad_byte.headers.get("Location", ""))), (302, ("/admin/login", None)))
     check("the login page carries it",
           'name="next" value="/admin/run/7"' in c.get("/admin/login?next=/admin/run/7").get_data(as_text=True), True)
     check("...but never a foreign one",
@@ -1144,7 +1152,7 @@ def main():
           got[2].get("/admin/login?next=/admin/runs").headers.get("Location", "").endswith("/admin/runs"), True)
     bad = [n for n in ("https://evil.example/", "//evil.example/", "/admin//evil.example", "/admin/../x",
                        "/admin\\evil", "/administrator", "/admin/login?next=/admin/runs", "/admin/run/7\r\nX: y",
-                       "/admin/" + "a" * 600, "")
+                       "/admin/" + "a" * 600, "", "/admin/%2e%2e/board/", "/admin/%252e%252e/x")
            if login_next(n)[1].rstrip("/").rsplit("/", 1)[-1] != "admin"]
     check("login -> the panel for anything not ours", bad, [])
     check("right password -> 302", login(c, PW).status_code, 302)
