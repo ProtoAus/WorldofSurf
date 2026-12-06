@@ -25,7 +25,7 @@
 - After several map changes in one session, some maps showed a red checkered sky (OpenGL) or a black sky (Vulkan) instead of their real one. Their skies now load every time.
 
 ### P2206 Vulkan with vsync: much less input lag
-- With vsync on, Vulkan on Linux (Wayland) used to show your input 3 to 4 refreshes late (about 50-60 ms at 60 Hz). It now waits for the display like OpenGL does, so input reaches the screen in about one refresh (around 15 ms at 60 Hz). Vsync off is unchanged.
+- With vsync on, Vulkan on Linux (Wayland) showed your input 3 to 4 refreshes late (50-60 ms at 60 Hz). It now waits for the display like OpenGL, so input reaches the screen in about one refresh (15 ms at 60 Hz). Vsync off is unchanged.
 
 ### P2204 The frame panel works on Vulkan
 - r_pipelinehud 1 now shows the full picture on Vulkan too: your GPU, CPU and GPU time per frame, how long it waits for the display, and the delay from your input to the frame appearing on screen (on Wayland).
