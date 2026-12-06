@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.86 2026-12-06
+
 ### P2207 Skies no longer disappear after a few map changes
 - After several map changes in one session, some maps showed a red checkered sky (OpenGL) or a black sky (Vulkan) instead of their real one. Their skies now load every time.
 
