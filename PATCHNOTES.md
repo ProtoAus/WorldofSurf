@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.85 2026-12-06
+
 ### P2195 Automatically use HL2 textures from installed Steam games
 - If stock Half-Life 2 or Momentum does not supply the HL2 base pack, the client can use HL2 textures from Portal, CS:S, TF2, or Garry's Mod. To turn it off, enter fs_hl2_fallback 0 and then fs_restart. Models and weapons are unchanged.
 
