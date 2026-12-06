@@ -10,6 +10,8 @@
 - agtricks: zones that let the finish be reached from the start (2-5 Dec) left a 1-tick ranked row (Akatosh, replay_id 0,
   no recording) as #1 and a 7-tick PASS (89055); 89797 HOLD "finish at row 46"; every old file now REFUSEs on "a different
   zone table". Admin has no way to remove a board row without a replay; a zone change does not revisit old rows.
+  FIXED 6 Dec on Lex's yes: 89055 rejected (broken-zone note), the 1-tick row deleted (copy + surfd.db backup in
+  the Pi root native2176-20261206-20), 89813 restood; no WOS full-run row under 3 s remains on any map.
 
 ## P2175/P2177 follow-ups (6 Dec 2026, worldofsurf-20; review rounds 1-4 in FTESurf-worktrees/runmarks-20261206-20)
 - Engine: split in_guard_lapses by kind (guard bit leaving, held release, UIAccess/injected key, external command) and
