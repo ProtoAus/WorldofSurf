@@ -36,7 +36,7 @@ class Base(unittest.TestCase):
         self.now = REAL + 30 * DAY; r.NOW = lambda: self.now
         self.refs, self.used = set(), set()
         r.config_refs = lambda: self.refs; r.in_use = lambda: self.used
-        r.PASSED[:] = []     # P2202: a stubbed config_refs never resets it
+        if hasattr(r, 'PASSED'): r.PASSED[:] = []     # P2202: a stubbed config_refs never resets it
 
     def tearDown(self):
         for k, v in self.saved.items(): setattr(r, k, v)
@@ -328,62 +328,51 @@ class Refs(Base):
         k = self.file(self.etc / 'nginx' / 'ssl' / 'site.key', 1); os.chmod(k, 0)
         self.assertEqual(self.run_main()[0], 0)
 
-    def test_a_hidden_unreadable_folder_is_passed_over_unless_mentioned(self):
-        """P2202: an nginx Root step's leftover scratch folder (root 0700) stopped every run from 25 Nov."""
-        if os.geteuid() == 0: self.skipTest('root reads everything')
-        scratch = self.etc / 'nginx' / 'snippets' / '.p2110-nginx-anig3br8'
-        self.file(scratch / 'surfd.conf', 1, ('alias %s/kept-by-scratch/x;' % self.aw).encode()); os.chmod(scratch, 0)
-        self.file(self.etc / 'nginx' / 'snippets' / 'surfd.conf', 1, ('alias %s/live/x;' % self.aw).encode())
-        self.assertIn('%s/live/x' % self.aw, r.config_refs())
-        rc, out = self.run_main('--apply')
-        self.assertEqual(rc, 0, out); self.assertIn('passed over (unreadable scratch folder, mentioned by nothing): %s' % scratch, out)
-        self.file(self.etc / 'nginx' / 'sites-enabled' / 'site', 1, b'include snippets/.p2110-nginx-anig3br8/surfd.conf;')
-        rc, out = self.run_main('--apply')
-        self.assertEqual(rc, 2, out); self.assertIn('configuration mentions it', out)
-
-    def test_a_backup_named_unreadable_folder_is_passed_over_too(self):
-        if os.geteuid() == 0: self.skipTest('root reads everything')
-        locked = self.etc / 'nginx' / 'proto-home-backup-V9dIB9Kx'; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
-        rc, out = self.run_main('--apply')
-        self.assertEqual(rc, 0, out); self.assertIn(str(locked), out)
-
-    def test_a_scratch_folder_configuration_could_reach_stops_the_run(self):
-        """A wildcard path (or a unit specifier) can load files inside a folder without naming it (review round 1)."""
-        if os.geteuid() == 0: self.skipTest('root reads everything')
-        cases = (('nginx/apps/surfd-backup-X', 'nginx/sites-enabled/a', 'include %s/nginx/apps/*/site.conf;' % self.etc),
-                 ('nginx/snippets/.p2192-nginx-abcd', 'nginx/sites-enabled/b', 'include snippets/.p2192-*/surfd.conf;'),
-                 ('systemd/backup-3', 'systemd/system/t@.service', 'EnvironmentFile=%s/systemd/backup-%%i/env' % self.etc),
-                 ('nginx/old-backup-Y', 'nginx/sites-enabled/c', '# kept in old-backup-Y for rollback'))
-        for folder, conf, text in cases:
-            locked = self.etc / folder; self.file(locked / 'site.conf', 1); os.chmod(locked, 0)
-            c = self.file(self.etc / conf, 1, text.encode())
-            rc, out = self.run_main('--apply'); os.chmod(locked, 0o700); os.unlink(c)
-            self.assertEqual(rc, 2, (folder, out)); self.assertIn('configuration mentions it', out)
-            for x in locked.iterdir(): x.unlink()
-            locked.rmdir()
-
-    def test_wildcards_that_cannot_reach_a_scratch_folder_do_not_stop_the_run(self):
-        if os.geteuid() == 0: self.skipTest('root reads everything')
+    def _rollback_folders(self):
+        """The Pi's nginx Root installers' rollback folders (root 0700), and its ordinary configuration."""
         r.CONFIG_TREES = tuple(str(self.etc / t) for t in ('systemd', 'nginx', 'cron.d'))     # the Pi's tops
-        locked = self.etc / 'nginx' / 'snippets' / '.p2110-nginx-anig3br8'; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
-        backup = self.etc / 'nginx' / 'proto-home-backup-1J0Ejziz'; self.file(backup / 'a.conf', 1); os.chmod(backup, 0)
-        self.file(self.etc / 'nginx' / 'nginx.conf', 1, ('include %s/nginx/conf.d/*.conf;\ninclude %s/nginx/sites-enabled/*;\n'
-                                                        'include snippets/*.conf;\n' % (self.etc, self.etc)).encode())
-        self.file(self.etc / 'systemd' / 'user' / 'x.service', 1, b'ExecStart=%h/bin/x --log %t/x.log\n')
+        out = []
+        for rel in ('nginx/snippets/.p2110-nginx-anig3br8', 'nginx/proto-home-backup-1J0Ejziz'):
+            f = self.etc / rel; self.file(f / 'surfd.conf.before', 1, ('alias %s/old-root/x;' % self.aw).encode())
+            os.chmod(f, 0); out.append(f)
+        self.file(self.etc / 'nginx' / 'nginx.conf', 1, ('include %s/nginx/modules-enabled/*.conf;\ninclude %s/nginx/conf.d/*.conf;\n'
+                  'include %s/nginx/sites-enabled/*;\n' % (self.etc, self.etc, self.etc)).encode())
+        self.file(self.etc / 'nginx' / 'sites-enabled' / 'site', 1, b'server { include snippets/surfd.conf; }\n')
+        self.file(self.etc / 'nginx' / 'snippets' / 'surfd.conf', 1, b'location ~ ^/api/(.*)/board { }\n')
         self.file(self.etc / 'systemd' / 'user' / 'g.socket', 1, b'ListenStream=%t/gnupg/S.gpg-agent\n')   # seen on the Pi
         self.file(self.etc / 'cron.d' / 'certbot', 1, b'0 */12 * * * root certbot -q renew\n')            # seen on the Pi
-        self.file(self.etc / 'nginx' / 'snippets' / 'surfd.conf', 1, b'location ~ ^/api/(.*)/board { }\nrewrite ^/(.*)/$ /$1;\n')
+        return out
+
+    def test_an_installers_rollback_folder_is_passed_over(self):
+        """P2202: these stopped every run from 25 Nov; the run lists each one it passes over."""
+        if os.geteuid() == 0: self.skipTest('root reads everything')
+        folders = self._rollback_folders()
         rc, out = self.run_main('--apply')
-        self.assertEqual(rc, 0, out); self.assertIn(str(locked), out); self.assertIn(str(backup), out)
+        self.assertEqual(rc, 0, out)
+        for f in folders: self.assertIn('passed over (unreadable installer rollback folder, named by nothing): %s' % f, out)
+
+    def test_a_rollback_folder_configuration_names_or_could_reach_stops_the_run(self):
+        if os.geteuid() == 0: self.skipTest('root reads everything')
+        self._rollback_folders()
+        for text in ('# rollback copy in snippets/.p2110-nginx-anig3br8',          # named
+                     'include snippets/.p2110-*/surfd.conf;',                      # review 1 and 2: hidden part
+                     'include %s/nginx/apps/*/site.conf;' % self.etc,              # a wildcard before the last part
+                     'include sites-enabled/../snippets/x.conf;',
+                     'include snippets/\\.p2110-*/x.conf;',
+                     'server { include "%s/nginx/[^x]roto-home-backup-*/a.conf"; }' % self.etc):
+            c = self.file(self.etc / 'nginx' / 'sites-enabled' / 'extra', 1, text.encode())
+            rc, out = self.run_main('--apply'); os.unlink(c)
+            self.assertEqual(rc, 2, (text, out)); self.assertIn('STOPPED, nothing removed', out)
 
     def test_any_other_unreadable_folder_still_stops_the_run(self):
         if os.geteuid() == 0: self.skipTest('root reads everything')
-        for rel in ('nginx/private', 'systemd/system/surfd.service.d', 'systemd/system/.backup.d', 'systemd/user/x-backup.wants',
-                    'systemd/user/.x.requires', 'systemd/user/backup.upholds'):
+        for rel in ('nginx/private', 'nginx/snippets/.stash', 'nginx/old-backup-Y', 'nginx/conf.d/.p2110-nginx-abcd1234',
+                    'nginx/snippets/.p2110-nginx-toolong123', 'nginx/proto-home-backup-x', 'systemd/system/backup-surfd',
+                    'systemd/system/.p2110-nginx-abcd1234'):
             locked = self.etc / rel; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
             rc, out = self.run_main('--apply'); os.chmod(locked, 0o700)
             self.assertEqual(rc, 2, rel); self.assertIn('STOPPED, nothing removed: %s' % locked, out)
-            for p in locked.iterdir(): p.unlink()
+            for x in locked.iterdir(): x.unlink()
             locked.rmdir()
 
     def test_an_unreadable_copy_is_skipped_unless_nginx_loads_its_folder(self):

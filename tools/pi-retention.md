@@ -15,10 +15,10 @@ the last 2 at most" and "ensure proper rotation". The rule everywhere: **keep th
 It **fails closed**: if any configuration file it should read cannot be read (a root installer leaving a drop-in
 0600, an unreadable folder, a failing `crontab -l`), it removes nothing and logs `STOPPED` with the path. Only an
 unreadable copy no loader picks up (root's 0600 `/etc/nginx/*.conf.pre-*`) and TLS keys are passed over. So is
-(P2202) an unreadable scratch folder an nginx Root step leaves, hidden or named a backup (`/etc/nginx/snippets/.p2192-nginx-*`,
-`/etc/nginx/proto-home-backup-*`), unless readable configuration mentions its name, has a wildcard path that could
-reach inside it (absolute; relative in nginx's own files; a unit's leading `%h`/`%E`), or it is named like a systemd
-folder (`.d`, `.wants`, `.requires`); the log lists each one. From 25 Nov to 6 Dec such folders stopped every run.
+(P2202) an nginx Root installer's unreadable rollback folder, by its exact name only (`/etc/nginx/snippets/.p<N>-nginx-<8>`
+from mkdtemp, `/etc/nginx/proto-home-backup-<8>`), unless readable configuration names it or any readable nginx
+`include` has a wildcard before its last part or a hidden/`..` part; the log lists each one. From 25 Nov to 6 Dec
+these stopped every run. A new installer naming its folder differently stops the run again until its name is added.
 
 Nothing the live configuration names is removed: every systemd unit and drop-in (the surfd drop-in names ~1,170 paths:
 deleting one stops surfd starting), nginx, cron, the surfd home's own files, the live generation's manifest and

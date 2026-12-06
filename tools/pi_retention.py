@@ -21,7 +21,6 @@ run before anything is removed (the surfd drop-in alone keeps ~230 copies); only
 permissions changed; a root we could not wholly remove (unreadable parts, another user's files, a mount) is kept."""
 import argparse
 import calendar
-import fnmatch
 import glob
 import os
 import re
@@ -69,51 +68,21 @@ class Unreadable(Exception):
     """Configuration that could name a live path could not be read: remove nothing."""
 
 
-PASSED = []     # P2202: the unreadable scratch folders config_refs passed over, for the run's log
-SCRATCH_DIR = re.compile(r'^\.(?!\.?$)|backup', re.I)     # hidden, or named a backup
-LOADER_DIR = ('.d', '.wants', '.requires', '.upholds')     # folders systemd reads by name
-WILD_TOKEN = re.compile(r'[^\s;\'"(){}<>,=|]*(?:[*?\[]|%[A-Za-z])[^\s;\'"(){}<>,=|]*')   # a glob or a unit specifier
+PASSED = []     # P2202: the installer scratch folders config_refs passed over, for the run's log
+# P2202: nginx Root installers keep their rollback copy in a root 0700 folder in the nginx tree (install_p2192_nginx.py:
+# mkdtemp(prefix='.p2192-nginx-', dir=snippets); proto-home-backup-* on 25 Nov); each new one stopped every run from
+# 25 Nov. Only those names are passed over, and only while no readable configuration mentions the folder and no
+# readable nginx include could reach into one without naming it (a wildcard before its last part, or a hidden part).
+INSTALLER_SCRATCH = re.compile(r'/nginx/(?:snippets/\.p[0-9]+-nginx-[a-z0-9_]{8}|proto-home-backup-[A-Za-z0-9]{8})$')
+INCLUDE = re.compile(r'(?<![\w.$-])include\s+([^;]+);')     # anywhere, commented out too
 
 
-def _bases(pattern, origin):
-    """Where a wildcard path from file `origin` starts: absolute as written; a leading %h or %E as systemd expands
-    it (other leading specifiers expand outside CONFIG_TREES: %t is /run/...); relative only in nginx's own files,
-    against its folder, as nginx resolves includes. Anything else (a cron step `*/5`) names no file."""
-    if pattern.startswith('/'): return ['']
-    if pattern.startswith('%h/'): return [os.path.expanduser('~')]
-    if pattern.startswith('%E/'): return ['/etc', os.path.expanduser('~/.config')]
-    parts = (origin or '').split('/')
-    return ['/'.join(parts[:parts.index('nginx') + 1])] if 'nginx' in parts[:-1] and pattern[0] not in '%' else []
-
-
-def _reaches(pattern, folder, origin=None):
-    """Whether a wildcard path in configuration could name something inside `folder`: compared part by part, a
-    unit specifier (%i) as `*`, a glob as glob(3) does (its `*` never matches a leading dot)."""
-    want = [c for c in folder.split('/') if c]
-    for base in _bases(pattern, origin):
-        rest = pattern[3:] if pattern.startswith(('%h/', '%E/')) else pattern
-        full = [c for c in (base + '/' + rest).split('/') if c not in ('', '.')]
-        if len(full) <= len(want): continue
-        for pc, name in zip(full, want):
-            spec = '%' in pc
-            if name.startswith('.') and not pc.startswith('.') and not spec: break
-            if not fnmatch.fnmatchcase(name, re.sub(r'%[A-Za-z]', '*', pc)): break
-        else:
-            return True
-    return False
-
-
-def _scratch_unreadable():
-    """P2202: the scratch folders in CONFIG_TREES we cannot list. nginx Root steps leave theirs behind, root 0700
-    (/etc/nginx/snippets/.p2192-nginx-*, /etc/nginx/proto-home-backup-*), and one stopped every run from 25 Nov.
-    nginx reads a folder's files only through an include that names it or a wildcard path that reaches it, and
-    systemd only its fixed unit folders and <unit>.d/.wants/.requires; so config_refs passes a hidden or backup-named
-    folder over unless readable configuration mentions its name or has a wildcard path that could reach inside it."""
+def _installer_scratch():
+    """The installer scratch folders in CONFIG_TREES we cannot list."""
     out = []
     def note(e):
-        name = os.path.basename((e.filename or '').rstrip('/'))
-        if isinstance(e, PermissionError) and SCRATCH_DIR.search(name) and not name.endswith(LOADER_DIR):
-            out.append(e.filename.rstrip('/'))
+        p = (e.filename or '').rstrip('/')
+        if isinstance(e, PermissionError) and INSTALLER_SCRATCH.search(p): out.append(p)
     for top in CONFIG_TREES:
         if not os.path.exists(top): continue
         seen = set()
@@ -124,17 +93,25 @@ def _scratch_unreadable():
     return out
 
 
+def _include_could_reach(pattern):
+    """Normal includes (conf.d/*.conf, sites-enabled/*, snippets/x.conf) have no wildcard before their last part
+    and no hidden or `..` part."""
+    parts = [c for c in pattern.strip().strip('"\'').split('/') if c not in ('', '.')]
+    return any(c.startswith(('.', '\\.')) for c in parts) or any(re.search(r'[*?\[]', c) for c in parts[:-1])
+
+
 def config_refs():
     """Every /srv/nvme path the live configuration names. Raises Unreadable rather than miss one."""
     refs = set()
     PASSED[:] = []
-    hidden, mentioned = _scratch_unreadable(), set()
+    hidden, mentioned = _installer_scratch(), []
     def scan(text, origin=None):
         refs.update(m.rstrip('/.') for m in PATH.findall(text))
         if not hidden: return
-        mentioned.update(h for h in hidden if os.path.basename(h) in text)
-        for tok in WILD_TOKEN.findall(text):
-            if '/' in tok: mentioned.update(h for h in hidden if _reaches(tok, h, origin))
+        mentioned.extend((h, '%s names it' % (origin or 'configuration')) for h in hidden if os.path.basename(h) in text)
+        if 'nginx' in (origin or '').split('/')[:-1]:
+            mentioned.extend((hidden[0], '%s: include %s could reach it' % (origin, m.strip())) for m in INCLUDE.findall(text)
+                             if _include_could_reach(m))
     def read(p, code=False):
         try:
             if os.path.islink(p):
@@ -194,7 +171,7 @@ def config_refs():
             for dp, dn, fn in os.walk(top, onerror=fail):
                 for f in fn: read(os.path.join(dp, f), code=True)
     if mentioned:
-        raise Unreadable('%s: unreadable, and configuration mentions it' % sorted(mentioned)[0])
+        raise Unreadable('%s: unreadable, and %s' % mentioned[0])
     PASSED[:] = hidden
     return refs
 
@@ -420,7 +397,7 @@ def main(argv=None):
     lines = ['%s %s: %d backup copies (%.1f MB), %d task roots, %d checkouts' % (
         stamp(), 'removing' if a.apply else 'would remove', len(files), size / 1e6, len(roots), len(checkouts))]
     lines += ['  ' + p for p in files + roots + checkouts]
-    lines += ['  passed over (unreadable scratch folder, mentioned by nothing): ' + p for p in PASSED]   # P2202
+    lines += ['  passed over (unreadable installer rollback folder, named by nothing): ' + p for p in PASSED]   # P2202
     print('\n'.join(lines)); log_lines(a.log, lines)          # the plan is on record before anything goes
     if not a.apply: return 0
     failed, done = [], 0
