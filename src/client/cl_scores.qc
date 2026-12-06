@@ -1954,7 +1954,12 @@ float guide_rep[GUIDE_MAX];
 
 float() Scores_GuideActive =
 {
-	return serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0" && !rec_wt_on;
+	local float warm, round;
+	if (rec_wt_on) return FALSE;
+	warm = (serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0");
+	// The scored round keeps the line loaded, undrawn, for the race strip (cl_tourfx.qc).
+	round = (serverkey("tournament_mapcrc") != "" && (serverkey("tournament") == "countdown" || serverkey("tournament") == "live"));
+	return (warm || round);
 };
 
 float(float reqid, float code, string body) Scores_GuideReply =
@@ -2238,7 +2243,7 @@ void() Scores_LinesDraw =
 {
 	local float i, ahead, n;
 
-	if (guide_st == SBL_ON && Scores_GuideActive())
+	if (guide_st == SBL_ON && Scores_GuideActive() && serverkey("tournament_warmup") == "1")
 	{
 		Line_ViewFrame();
 		Line_StatsReset();

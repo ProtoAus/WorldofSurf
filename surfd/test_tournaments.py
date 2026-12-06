@@ -358,6 +358,14 @@ class Rules(unittest.TestCase):
         with self.assertRaisesRegex(R.Refusal, 'already scored'):
             self.score(next_round, 'host', 100, runid='0000000000000001')
 
+    def test_score_tolerates_packet_arrival_jitter(self):
+        # 100 ticks at 66.67/s = 1500 ms of run; start/finish are packet-arrival server times.
+        m = self.live()
+        m = self.score(m, 'host', 100, elapsed_ms=11300, start_elapsed_ms=10000)   # 200 ms late start packet
+        self.assertEqual(m['players'][0]['best_ticks'], 100)
+        with self.assertRaisesRegex(R.Refusal, 'exceeds live elapsed'):
+            self.score(m, 'p1', 100, elapsed_ms=11200, start_elapsed_ms=10000)     # 300 ms short: not jitter
+
     def test_buzzer_score_requires_explicit_enabled_window_and_pre_cutoff_start(self):
         m = self.live()
         self.assertEqual(m['buzzer_beaters'], 1)
@@ -457,7 +465,7 @@ class Rules(unittest.TestCase):
                 ('loading_timeout', 'players did not get ready in time'),
                 ('host_gone', 'the host left the server'),
                 ('map_change_failed', 'the server could not load the map'),
-                ('unqualified_loaded_table', "the map's zones or rules changed"),
+                ('unqualified_loaded_table', "the map's zones or rules changed since it was qualified"),
                 ('loaded_ruleset_changed', "the map's zones or rules changed"),
                 ('interrupted_live_round', 'the server lost contact with the tournament service'),
                 ('service_interrupted', 'the server lost contact with the tournament service'),

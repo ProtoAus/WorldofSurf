@@ -16,6 +16,11 @@ string tq_absentset;
 float tq_cvreg, tq_booted, tq_pollat, tq_request, tq_sentat, tq_retry;
 float tq_revision, tq_round, tq_roundtotal, tq_seconds, tq_countat, tq_goat;
 float tq_buzzer, tq_overtime;
+// A failed request retries; only an outage this long (or a failed GO) gives up the match.
+#define TQ_OUTAGE_LIMIT 45
+float tq_outage, tq_otcheckat, tq_otpending;
+string tq_abortwhy; // the abort reason a refusal earned; "" = service_interrupted
+.float tq_buzzon, tq_buzzround;
 float tq_warmbegan, tq_warmend, tq_warmfirst, tq_warmstartat;
 .float tq_skipvote, tq_warmready, tq_watchbuzzer, tq_watchretry;
 float tq_live, tq_resultsat, tq_moving, tq_moveat, tq_arrived, tq_arrive_sent, tq_broken;
@@ -39,6 +44,7 @@ string tq_json;
 void() SV_PlayerRespawn;
 void(entity e) Tour_Stream;
 void(string op, string data, entity actor) Tour_Queue;
+void(entity e, float on) Tour_SetBuzz;
 
 void() Tour_Cvars =
 {
@@ -185,8 +191,9 @@ void(entity e) Tour_Connected =
 	e.tq_streambuf = e.tq_streamcount = e.tq_streamrev = 0;
 	e.tq_role = e.tq_seenrev = e.tq_stream = e.tq_hold = 0;
 	e.tq_runround = e.tq_runstart = e.tq_best = e.tq_bound = e.tq_nojournal = e.tq_speccmd = e.tq_skipvote = 0;
-	e.tq_warmready = e.tq_watchbuzzer = e.tq_watchretry = 0;
+	e.tq_warmready = e.tq_watchbuzzer = e.tq_watchretry = e.tq_buzzround = 0;
 	forceinfokey(e, "*tqready", "");
+	e.tq_buzzon = TRUE; Tour_SetBuzz(e, FALSE);
 	e.tq_streamat = e.tq_lastcmd = e.tq_boundrev = 0;
 	if (strlen(e.tq_boundwho)) strunzone(e.tq_boundwho);
 	e.tq_boundwho = "";
@@ -211,15 +218,30 @@ void(entity e) Tour_Disconnected =
 	Lobby_AvatarGhost(e, FALSE);
 	if (strlen(e.tq_boundwho)) strunzone(e.tq_boundwho);
 	e.tq_boundwho = "";
-	e.tq_bound = e.tq_role = e.tq_stream = 0;
+	e.tq_bound = e.tq_role = e.tq_stream = e.tq_buzzon = 0;
+};
+
+void(entity e, float on) Tour_SetBuzz =
+{
+	if (e.tq_buzzon == on) return;
+	e.tq_buzzon = on;
+	forceinfokey(e, "*tqbuzz", on ? "1" : ""); // the race strip rings the runs overtime waits for
 };
 
 void(float active) Tour_SetOvertime =
 {
+	local float i;
+	local entity e;
 	if (tq_overtime == active) return;
 	tq_overtime = active;
 	forceinfokey(world, "tournament_overtime", active ? "1" : "");
 	tq_clockat = 0;
+	if (!active)
+		for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
+		{
+			e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
+			Tour_SetBuzz(e, FALSE);
+		}
 };
 
 float(entity e) Tour_OvertimeRunner =
@@ -339,21 +361,21 @@ void(entity e) Tour_BuzzerWatch =
 	local float i;
 	local entity target;
 	if (!e.tq_watchbuzzer) return;
-	if (!tq_overtime || !tq_live || tq_phase != "live" || e.tq_role != 1)
+	if (!tq_overtime || !tq_live || tq_phase != "live" || (e.tq_role != 1 && e.tq_role != 3))
 	{
 		if (e.tq_watchbuzzer == 2) SV_SpecRelease(e, "overtime ended");
 		e.tq_watchbuzzer = 0;
 		return;
 	}
 	if (e.tq_watchbuzzer == 2 && !e.run_sp_phase) { e.tq_watchbuzzer = 0; return; }
-	if (e.run_sp_phase == 1 && SV_SpecTarget(e, e.pb_watch) && Tour_OvertimeRunner(e.pb_watch)) return;
+	if (e.run_sp_phase == 1 && SV_SpecTarget(e, e.pb_watch) && Tour_OvertimeRunner(e.pb_watch) && e.pb_watch.tq_buzzon) return;
 	if (time < e.tq_watchretry) return;
 	e.tq_watchretry = time + 1;
 	for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
 	{
 		target = edict_num(i);
 		if (clienttype(target) == CLIENTTYPE_NOTACLIENT) break;
-		if (!SV_SpecTarget(e, target) || !Tour_OvertimeRunner(target)) continue;
+		if (target == e || !SV_SpecTarget(e, target) || !Tour_OvertimeRunner(target) || !target.tq_buzzon) continue;
 		SV_SpecStart(e, i);
 		if (e.run_sp_phase == 1 && e.pb_watch == target) e.tq_watchbuzzer = 2;
 		return;
@@ -364,14 +386,14 @@ void(entity e) Tour_BuzzerWatch =
 
 void(entity e) Tour_PlayWindow =
 {
-	if (e.tq_role == 1 && !tq_releasing && (tq_phase == "countdown" || (tq_phase == "live" && tq_broken)))
+	if (e.tq_role == 1 && !tq_releasing && tq_phase == "countdown" && !tq_broken)
 	{
 		Tour_Hold(e);
 		return;
 	}
 	Tour_Unhold(e);
 	// Close only the timed attempt, not the player's movement. A qualified buzzer run keeps going.
-	if (e.tq_runround && (e.tq_role != 1 || tq_phase != "live" || !tq_live ||
+	if (e.tq_runround && (e.tq_role != 1 || tq_phase != "live" || !tq_live || tq_broken ||
 	    (time > tq_goat + tq_seconds && !(tq_overtime && Tour_OvertimeRunner(e)))))
 	{
 		e.tq_runround = 0;
@@ -470,6 +492,9 @@ void() Tour_Clear =
 	tq_buzzer = tq_live = tq_broken = tq_creating = tq_releasing = tq_moving = tq_race = tq_owned = 0;
 	tq_revision = tq_round = tq_roundtotal = tq_seconds = tq_arrived = tq_arrive_sent = tq_abortqueued = 0;
 	tq_goat = tq_countat = tq_resultsat = tq_phaseat = tq_turnat = tq_hostgone = tq_clockat = 0;
+	tq_outage = tq_otcheckat = tq_otpending = 0;
+	if (strlen(tq_abortwhy)) strunzone(tq_abortwhy);
+	tq_abortwhy = "";
 	if (strlen(tq_goack)) strunzone(tq_goack);
 	if (strlen(tq_clockkey)) strunzone(tq_clockkey);
 	tq_goack = tq_clockkey = "";
@@ -835,7 +860,7 @@ void(int match, string envelope) Tour_Adopt =
 		Tour_SetOvertime(FALSE);
 		tq_warmbegan = tq_warmend = tq_warmfirst = tq_warmstartat = 0;
 		forceinfokey(world, "tournament_warmup", "");
-		forceinfokey(world, "tournament_mapcrc", "");
+		forceinfokey(world, "tournament_mapcrc", ((phase == "countdown" || phase == "live") && mapname == tq_map) ? infokey(world, "*mapcrc") : "");
 		tq_phaseat = time;
 		tq_allreadyat = tq_startsent = tq_absentwarned = tq_absentsince = tq_canstart = tq_startnow = 0;
 		tq_waitprev = tq_autofails = tq_startskind = tq_drainat = 0;
@@ -881,12 +906,21 @@ void(int match, string envelope) Tour_Adopt =
 	if (strlen(oldphase)) strunzone(oldphase);
 };
 
+// A failed or timed-out request: the same request retries. GO is timing-critical and gives up at once;
+// anything else only once the service has been unreachable for TQ_OUTAGE_LIMIT seconds.
+void() Tour_Outage =
+{
+	if (!tq_outage) tq_outage = time;
+	if (Tour_Owns() && (tq_pendingop == "go" || time - tq_outage > TQ_OUTAGE_LIMIT)) tq_broken = TRUE;
+};
+
 float(float reqid, float code, string body) Tour_Reply =
 {
 	local int root, match;
 	local float ok;
 	local entity actor;
-	local string message, status;
+	local string message, status, who;
+	local float k;
 	if (!tq_request || reqid != tq_request) return FALSE;
 	Tour_Observe(); // a late GO/arrival must not outrun a local table/rule change
 	root = json_parse(body);
@@ -919,18 +953,37 @@ float(float reqid, float code, string body) Tour_Reply =
 			print(strcat("tournament: ", message, "\n"));
 		}
 		// Transport errors retry the EXACT same idempotent mutation. No later
-		// score or settle may pass an unacknowledged earlier event.
+		// score or settle may pass an unacknowledged earlier event. A short outage
+		// (a sweep holding surfd's lock, a restart) only delays; see Tour_Outage.
 		if (code || !root || status == "storage")
 		{
 			tq_sentat = time;
 			tq_pollat = time + 2;
-			if (Tour_Owns()) tq_broken = TRUE;
+			Tour_Outage();
 			if (root) json_free(root);
 			return TRUE;
 		}
+		// The frozen qualification no longer matches this map as loaded (a zone or QC change since the
+		// registry was built): say so, not "lost contact" (6 Dec: P2194 moved every pin).
+		if (tq_pendingop == "arrive" && (substring(message, 0, 6) == "wrong " ||
+		    message == "missing frozen qualification" || message == "zone generation changed"))
+		{
+			if (strlen(tq_abortwhy)) strunzone(tq_abortwhy);
+			tq_abortwhy = strzone("unqualified_loaded_table");
+			print(strcat("tournament: arrive refused (", message, "): re-qualify ", mapname, " (tools/tournament_qualify_live.py)\n"));
+		}
+		// A refused finish costs that run, not the match: the competitor is told and keeps playing.
+		if (tq_pendingop == "score")
+		{
+			k = strstrofs(tq_pending, "&who=", 0);
+			who = (k >= 0) ? substring(tq_pending, k + 5, FS_WHO_IDLEN) : "";
+			Tour_Tell(Tour_Client(who), strcat("That finish could not be scored (", message, "). Your next clean run still counts."));
+			print(strcat("tournament: score refused for ", who, ": ", message, "\n"));
+		}
 	}
+	else if (root) tq_outage = 0;
 	if (strlen(tq_id) && (status == "disabled" || (!ok &&
-	    (tq_pendingop == "go" || tq_pendingop == "score" || tq_pendingop == "settle" ||
+	    (tq_pendingop == "go" || tq_pendingop == "settle" ||
 	     tq_pendingop == "arrive" || tq_pendingop == "advance"))))
 		tq_broken = TRUE; // trusted control refused: use durable abort, never strand LIVE
 	if (ok && tq_pendingop == "release") Tour_Clear();
@@ -949,7 +1002,7 @@ float(float reqid, float code, string body) Tour_Reply =
 		{
 			Tour_Adopt(match, body);
 			if (tq_broken && tq_phase != "aborted" && tq_phase != "cancelled" && tq_phase != "finished" && tq_pendingop != "abort")
-				Tour_Queue("abort", "&reason=service_interrupted", world);
+				Tour_Queue("abort", strcat("&reason=", strlen(tq_abortwhy) ? tq_abortwhy : "service_interrupted"), world);
 		}
 	}
 	else if (ok && tq_pendingop == "state" && !Tour_Owns()) Tour_Clear();
@@ -1124,25 +1177,110 @@ void(entity e) Tour_Finished =
 	Tour_Queue("score", data, world);
 };
 
+// Settle's rule (tournament_rules.py): DNFs go out if anyone finished, else the slowest (ties all go).
+// An overtime run is worth waiting for only if its finish could change who goes out (Tour_OvertimeMatters).
+// tq_ot*: the competitors, filled by Tour_OvertimeScan.
+float tq_otn;
+float tq_otbest[8], tq_otfmin[8], tq_otrun[8], tq_otel[8]; // best, fastest possible end, on a run, its ticks
+entity tq_otent[8];
+
+void() Tour_OvertimeScan =
+{
+	local int root, players, row;
+	local float i, best, el;
+	local entity e;
+	tq_otn = 0;
+	root = json_parse(tq_json);
+	players = json_find_object_child(json_find_object_child(root, "match"), "players");
+	for (i = 0; i < min(72, json_get_length(players)) && tq_otn < 8; i += 1)
+	{
+		row = json_get_child_at_index(players, i);
+		if (json_get_string(json_find_object_child(row, "role")) != "player") continue;
+		best = json_get_float(json_find_object_child(row, "best_ticks"));
+		e = Tour_Client(json_get_string(json_find_object_child(row, "who")));
+		if (e && e.tq_role == 1 && e.tq_best > 0 && (best <= 0 || e.tq_best < best)) best = e.tq_best;
+		tq_otent[tq_otn] = (e && e.tq_role == 1) ? e : world;
+		tq_otbest[tq_otn] = max(0, best);
+		tq_otrun[tq_otn] = (tq_otent[tq_otn] && Tour_OvertimeRunner(e));
+		tq_otel[tq_otn] = tq_otrun[tq_otn] ? SV_TimerTicks(e) : 0;
+		// The fastest this competitor can still end on; 999999999 = no time and none coming.
+		tq_otfmin[tq_otn] = (best > 0) ? best : 999999999;
+		el = tq_otel[tq_otn];
+		if (tq_otrun[tq_otn] && (best <= 0 || el < best)) tq_otfmin[tq_otn] = (best > 0) ? min(best, el) : el;
+		tq_otn += 1;
+	}
+	if (root) json_free(root);
+};
+
+float(float r) Tour_OvertimeMatters =
+{
+	local float x, el, b, lo, hi;
+	if (!tq_otrun[r] || tq_otn < 2) return FALSE;
+	el = tq_otel[r]; b = tq_otbest[r];
+	if (b > 0)
+	{
+		// The slowest other time M can end anywhere in [max fastest-possible, max current best]. A new time
+		// in [el, b) changes who is out only if some M has el <= M <= b (r slowest or tied now, and able to
+		// tie or pass M). A DNF that cannot finish keeps every finisher safe.
+		if (el >= b) return FALSE;
+		lo = hi = 0;
+		for (x = 0; x < tq_otn; x += 1)
+		{
+			if (x == r) continue;
+			if (tq_otbest[x] <= 0 && !tq_otrun[x]) return FALSE;
+			lo = max(lo, tq_otfmin[x]);
+			hi = max(hi, (tq_otbest[x] > 0) ? tq_otbest[x] : 999999999);
+		}
+		return lo <= b && hi >= el;
+	}
+	for (x = 0; x < tq_otn; x += 1)
+	{
+		if (x == r) continue;
+		if (tq_otbest[x] <= 0) return TRUE;                     // another DNF: finishing escapes past them
+		if (el <= tq_otbest[x]) return TRUE;                    // can still tie or beat a finished time
+	}
+	return FALSE;
+};
+
 float(float total, float votes) Tour_SkipWins = { return total >= 2 && votes * 2 > total; };
 
 void() Tour_CloseWindow =
 {
-	local float i, pending, votes, total;
+	local float i, pending, votes, total, r;
 	local entity e;
 	local string seen, voted, who;
 	if (tq_phase != "live" || !tq_live || tq_broken || time <= tq_goat + tq_seconds) return;
 	if (tq_buzzer && time <= tq_goat + tq_seconds + TQ_BUZZER_SECONDS)
 	{
-		seen = voted = " "; pending = votes = total = 0;
+		// Re-decided four times a second: whether any run still in the air can change the result.
+		if (time >= tq_otcheckat)
+		{
+			tq_otcheckat = time + 0.25;
+			Tour_OvertimeScan();
+			tq_otpending = 0;
+			for (r = 0; r < tq_otn; r += 1)
+			{
+				if (!tq_otent[r]) continue;
+				i = Tour_OvertimeMatters(r);
+				Tour_SetBuzz(tq_otent[r], i);
+				if (i) tq_otpending += 1;
+			}
+		}
+		seen = voted = " "; pending = tq_otpending; votes = total = 0;
 		for (i = 1; i <= TQ_CLIENT_MAX; i += 1)
 		{
 			e = edict_num(i);
 			if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
 			if (clienttype(e) != CLIENTTYPE_REAL) continue;
 			Tour_RefreshRole(e);
+			// Lex 7 Dec: no freeze at the cutoff. Anyone not on a run that matters watches one, once a round;
+			// with none to watch, overtime ends and everyone just moves on.
+			if (pending && (e.tq_role == 1 || e.tq_role == 3) && !e.tq_buzzon && !Tour_OvertimeRunner(e) && e.tq_buzzround != tq_round)
+			{
+				e.tq_buzzround = tq_round;
+				e.tq_watchbuzzer = 1; e.tq_watchretry = 0;
+			}
 			if (e.tq_role != 1) continue;
-			if (Tour_OvertimeRunner(e)) pending += 1;
 			who = strcat(" ", e.acct_who, " ");
 			if (strstrofs(seen, who, 0) < 0)
 			{
@@ -1564,10 +1702,10 @@ void() Tour_Frame =
 	{
 		tq_request = 0;
 		tq_retry = tq_retry + 1;
-		if (Tour_Owns()) tq_broken = TRUE;
+		Tour_Outage();
 		print("tournament: timed out; retaining reservation, retrying identical request\n");
 	}
-	if (tq_retry > 2 && Tour_Owns())
+	if (tq_outage && !tq_broken && Tour_Owns() && time - tq_outage > TQ_OUTAGE_LIMIT)
 	{
 		tq_broken = TRUE;
 		Tour_Roles();

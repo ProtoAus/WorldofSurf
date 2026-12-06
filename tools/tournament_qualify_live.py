@@ -132,11 +132,13 @@ def resolve_bsp(maps_dir, listing, name):
     return os.path.join(maps_dir, hits[0] + '.bsp'), hits[0]
 
 
-def reusable(prev_state, prev_registry, name, profile, map_stamp, zones):
+def reusable(prev_state, prev_registry, name, profile, map_stamp, zones, code):
+    """`code`: the observer VM and native hashes. The pin is computed by QC (Zone_FullHash), so a lobby
+    QC or engine change moves every pin with no map or zone file touched (P2194 did, 6 Dec)."""
     s = prev_state.get(name)
     r = prev_registry.get(name, {}).get(profile)
     return bool(s and r and s.get('map_stamp') == list(map_stamp) and s.get('zones') == zones
-                and r.get('map_stamp') == list(map_stamp))
+                and s.get('code') == code and r.get('map_stamp') == list(map_stamp))
 
 
 # ---------------------------------------------------------------- owned base
@@ -281,6 +283,7 @@ def run(args):
                    native_sha256=sha256_file(args.binary), live=live, maps_dir=maps_dir, zone_dirs=zone_dirs,
                    profile=args.profile, linked=linked, started=time.time(), maps=[],
                    scope='Observed on the live content with the lobby QC + observer; approval = valid observation')
+    code = [receipt['observer_vm_sha256'], receipt['native_sha256']]
     registry = {k: dict(v) for k, v in prev_registry.items()} if args.keep_previous else {}
     state = dict(prev_state) if args.keep_previous else {}
     server, loads = None, 0
@@ -341,9 +344,9 @@ def run(args):
                     if f.read(4) != b'VBSP':
                         raise ValueError('not a Source BSP')
                 zones = zone_stats(zone_dirs, held)
-                if reusable(prev_state, prev_registry, held, args.profile, before, zones):
+                if reusable(prev_state, prev_registry, held, args.profile, before, zones, code):
                     registry.setdefault(held, {})[args.profile] = prev_registry[held][args.profile]
-                    state[held] = dict(map_stamp=before, zones=zones)
+                    state[held] = dict(map_stamp=before, zones=zones, code=code)
                     row.update(result='reused')
                     continue
                 sha = sha256_file(path)
@@ -362,7 +365,7 @@ def run(args):
                 if stamp(path) != before or zone_stats(zone_dirs, held) != zones:
                     raise ValueError('BSP or zone file changed during the load')
                 registry.setdefault(held, {})[args.profile] = record(o, sha, before)
-                state[held] = dict(map_stamp=before, zones=zones)
+                state[held] = dict(map_stamp=before, zones=zones, code=code)
                 row.update(result='valid', observation=o, sha256=sha, map_stamp=before)
             except ValueError as exc:
                 row.update(result='invalid', reason=str(exc))

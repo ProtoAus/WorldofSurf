@@ -275,7 +275,7 @@ def register(app, d):
                     if op == 'configure':
                         map_pool(db, d, rules.settings(data))
                     if op in ('start', 'autostart'):
-                        tournament_pool.revalidate(db, d, m)
+                        tournament_pool.revalidate(db, d, m, (m['current_map'],))
                     m = rules.transition(m, op, actor, display, data,
                                          map_pool(db, d, m['settings']) if op == 'lock' else ())
                     if actor:

@@ -2,6 +2,20 @@
 #define UIC_TOURNAMENT 65536
 #define TOUR_PLAYERS 72
 #define TOUR_MAPS 24
+// tour_evtkind: which centre card cl_tourfx.qc draws.
+#define TEV_ROUND    1
+#define TEV_GO       2
+#define TEV_TIME     3
+#define TEV_RESULTS  4
+#define TEV_CHAMP    5
+#define TEV_ABORT    6
+#define TEV_OVERTIME 7
+#define TEV_LASTRUN  8
+float(vector scr, string phase, float remaining) TFx_Centre; // cl_tourfx.qc (compiled later)
+void(vector scr) TRace_Draw;
+float() TRace_RunSeconds;
+string(float seconds) Tour_Clock;
+float(string who) Tour_PlayerSlot;
 float tour_open, tour_stage, tour_revision, tour_stage_revision;
 float tour_np, tour_nm, tour_sp, tour_sm, tour_competitors, tour_spectators;
 float tour_round, tour_rounds, tour_seconds, tour_remaining, tour_clock_at;
@@ -16,8 +30,9 @@ float tour_meta_rows;
 float tour_create_seats, tour_create_seconds, tour_openat;
 // P1649: map play order (0 = unscheduled), the leave confirmation, and the centre announcement.
 float tour_mapord[TOUR_MAPS];
-float tour_leaveat, tour_evtat, tour_evtfor;
+float tour_leaveat, tour_evtat, tour_evtfor, tour_evtkind;
 string tour_evt, tour_evtsub;
+float tour_lastrunfor, tour_otfor; // the clock round the last-run and buzzer cards were shown for
 vector tour_evtcolour;
 // Keys pressed while the panel is open; only their releases are the panel's, so a key
 // held when it opened (+forward, +duck) still gets its release (as cl_report.qc's Rp_Took).
@@ -93,6 +108,7 @@ void() Tour_Clear =
 	tour_id = tour_phase = tour_me = tour_note = "";
 	tour_timeid = tour_timephase = tour_evt = "";
 	tour_timeround = tour_sample = tour_countseen = tour_goshown = tour_overshown = tour_timehold = 0;
+	tour_lastrunfor = tour_otfor = -1;
 	tour_next_action = tour_request_at = tour_spec_page = tour_cards_page = 0;
 	if (tour_meta >= 0) fclose(tour_meta);
 	tour_meta = -1;
@@ -124,6 +140,8 @@ void() Tour_Init =
 	tour_players = buf_create(); tour_maps = buf_create();
 	tour_stage_players = buf_create(); tour_stage_maps = buf_create();
 	registercvar("cl_tourney_create", "0", 0); // transient menu -> connected CSQC handoff
+	registercvar("hud_tourrace", "1", 0);      // the race strip (cl_tourfx.qc)
+	registercvar("hud_tourrace_y", "0", 0);    // its drop from the top, a fraction of the screen
 	cvar_set("cl_tourney_create", create ? "1" : "0");
 	registercommand("tournament");
 	registercommand("tourney_begin"); registercommand("tourney_player");
@@ -209,21 +227,23 @@ void(strbuf staged) Tour_Event =
 		}
 		if (argv(3) == "player" && place == 1) wins = strlen(wins) ? strcat(wins, ", ", name) : name;
 	}
-	tour_evtat = cltime; tour_evtcolour = '0.45 0.85 1'; tour_evtfor = 3;
-	if (nphase == "loading") { tour_evtsub = (mname != "-") ? mname : ""; }
-	else if (nphase == "live") { tour_evt = "GO!"; tour_evtsub = ""; tour_evtfor = 1.5; tour_evtcolour = '0.45 1 0.55'; }
+	tour_evtat = cltime; tour_evtcolour = '0.45 0.85 1'; tour_evtfor = 3; tour_evtkind = TEV_ROUND;
+	if (nphase == "loading") { tour_evtsub = (mname != "-") ? mname : ""; tour_evtfor = 3.5; }
+	else if (nphase == "live") { tour_evt = "GO!"; tour_evtsub = ""; tour_evtfor = 1.5; tour_evtcolour = '0.45 1 0.55'; tour_evtkind = TEV_GO; }
 	else if (nphase == "results")
 	{
+		// The board (cl_tourfx.qc) reads the snapshot this event comes from once it is swapped in.
 		tour_evt = strlen(wins) ? ((strstrofs(wins, ", ", 0) >= 0) ? "SHARED FIRST PLACE" : strcat(wins, " WINS!")) : "ROUND OVER";
-		tour_evtsub = strlen(outs) ? strcat("Out: ", outs) : tour_evtsub; tour_evtfor = 5;
+		tour_evtsub = strlen(outs) ? strcat("Out: ", outs) : tour_evtsub; tour_evtfor = 8; tour_evtkind = TEV_RESULTS;
 		if (strlen(wins)) tour_evtcolour = '1 0.82 0.2';
 	}
 	else if (nphase == "finished")
 	{
 		tour_evt = strlen(wins) ? ((strstrofs(wins, ", ", 0) >= 0) ? "SHARED FIRST PLACE" : strcat(wins, " WINS THE TOURNAMENT")) : "TOURNAMENT OVER";
-		tour_evtsub = (strstrofs(wins, ", ", 0) >= 0) ? wins : ""; tour_evtfor = 8; tour_evtcolour = '1 0.82 0.2';
+		tour_evtsub = (strstrofs(wins, ", ", 0) >= 0) ? wins : ""; tour_evtfor = 10; tour_evtcolour = '1 0.82 0.2';
+		tour_evtkind = strlen(wins) ? TEV_CHAMP : TEV_RESULTS;
 	}
-	else if (nphase == "aborted" || nphase == "cancelled") { tour_evt = "NO CONTEST"; tour_evtfor = 6; tour_evtcolour = '1 0.4 0.35'; }
+	else if (nphase == "aborted" || nphase == "cancelled") { tour_evt = "NO CONTEST"; tour_evtfor = 6; tour_evtcolour = '1 0.4 0.35'; tour_evtkind = TEV_ABORT; }
 	else tour_evt = "";
 };
 
@@ -266,6 +286,7 @@ float(float argc, string line) Tour_Command =
 		if (tour_timeid != argv(1) || tmp != tour_timeround)
 		{
 			tour_countseen = tour_goshown = tour_overshown = 0; tour_evt = "";
+			tour_lastrunfor = tour_otfor = -1;
 		}
 		if (!tour_countseen && (phase == "countdown" || phase == "armed"))
 		{
@@ -355,7 +376,7 @@ void() Tour_Frame =
 		if (tour_open) Tour_Close(); // also free input if F6 was reopened during the countdown
 		if (Tour_ServerClock() < tour_start + 1.5)
 		{
-			tour_evt = "GO!"; tour_evtsub = ""; tour_evtat = cltime;
+			tour_evt = "GO!"; tour_evtsub = ""; tour_evtat = cltime; tour_evtkind = TEV_GO;
 			tour_evtfor = bound(0, tour_start + 1.5 - Tour_ServerClock(), 1.5);
 			tour_evtcolour = '0.45 1 0.55';
 		}
@@ -363,8 +384,28 @@ void() Tour_Frame =
 	if (!tour_overshown && Tour_PlayPhase() == "finalizing")
 	{
 		tour_overshown = TRUE;
-		tour_evt = "ROUND OVER"; tour_evtsub = "Confirming results";
-		tour_evtat = cltime; tour_evtfor = 2; tour_evtcolour = '0.45 0.85 1';
+		tour_evt = "TIME!"; tour_evtsub = "Confirming results";
+		tour_evtat = cltime; tour_evtfor = 2.2; tour_evtcolour = '1 0.45 0.3'; tour_evtkind = TEV_TIME;
+	}
+	if (Tour_PlayPhase() == "live" && tour_timeid != "")
+	{
+		if (serverkey("tournament_overtime") == "1" && tour_otfor != tour_timeround)
+		{
+			tour_otfor = tour_timeround;
+			tour_evt = "BUZZER BEATER"; tour_evtsub = "Runs that can still change the result get to finish";
+			tour_evtat = cltime; tour_evtfor = 3; tour_evtcolour = '1 0.78 0.25'; tour_evtkind = TEV_OVERTIME;
+		}
+		n = TRace_RunSeconds(); i = Tour_Left();
+		// Once a round, when the clock reaches the time a full run takes (your best, else the map's best replay).
+		if (n > 0 && i > 0 && i <= n && tour_lastrunfor != tour_timeround && serverkey("tournament_overtime") != "1"
+		    && Tour_ServerClock() - tour_start > 5)
+		{
+			tour_lastrunfor = tour_timeround;
+			tour_evt = "LAST RUN";
+			tour_evtsub = tour_timehold ? sprintf("A full run takes about %s. Start before the clock hits 0:00 and it still counts.", Tour_Clock(n))
+				: sprintf("A full run takes about %s. Start now to finish in time.", Tour_Clock(n));
+			tour_evtat = cltime; tour_evtfor = 3.5; tour_evtcolour = '1 0.78 0.25'; tour_evtkind = TEV_LASTRUN;
+		}
 	}
 	if (tour_request_at && cltime > tour_request_at)
 	{ tour_request_at = 0; tour_note = "The server did not answer. Click Refresh."; }
@@ -690,12 +731,16 @@ void(vector scr) Tour_Draw =
 		tokenize(bufstr_get(tour_players, i));
 		who = argv(1); name = Tour_Text(argv(2), 48); role = argv(3); mine = !strcmp(who, tour_me);
 		place = stof(argv(8));
-		colour = Tour_SeatColour(tour_seat[i]);
-		sui_style_box(at + [10, y], [lw - 20, rh], 8, mine ? SUI_THEME_SELECTED : SUI_THEME_CHIP, mine ? SUI_THEME_ACCENT : SUI_THEME_EDGE, (role == "eliminated") ? 0.55 : 1);
-		sui_fill(at + [10, y + 8], [4, rh - 16], colour, 1, 0);
-		Tour_Place(at + [22, y], [26, rh], (role == "eliminated" && place > 0) ? sprintf("#%g", place) : ftos(j + 1), 16, (role == "eliminated") ? SUI_THEME_MUTED : colour);
-		Tour_Place(at + [52, y + 3], [lw - 220, 22], strcat(name, mine ? " (you)" : ""), 16, (role == "eliminated") ? SUI_THEME_MUTED : SUI_THEME_TEXT);
-		x = 52;
+		// The tab menu's plate (cl_players.qc Players_Plate): the player's own colour on a pill, picture, time right.
+		seat = Tour_PlayerSlot(who);
+		colour = (seat >= 0) ? Players_RGB(seat) : Tour_SeatColour(tour_seat[i]);
+		Players_Plate(at + [10, y], [lw - 20, rh], mine, FALSE);
+		Tour_Place(at + [18, y], [28, rh], (role == "eliminated" && place > 0) ? sprintf("#%g", place) : ftos(j + 1), 16, (role == "eliminated") ? SUI_THEME_MUTED : SUI_THEME_DIM, 1);
+		_sui_round_draw(at + [48, y + 4], [rh - 8, rh - 8], (rh - 8) * 0.22, colour, (role == "eliminated") ? 0.4 : 1);
+		Profile_Face(at + [50, y + 6], rh - 12, who, who != "", name);
+		tokenize(bufstr_get(tour_players, i)); // the pills below read this row's fields again
+		x = 50 + rh - 4;
+		Tour_Place(at + [x, y + 3], [lw - x - 190, 22], strcat(name, mine ? " (you)" : ""), 16, (role == "eliminated") ? SUI_THEME_MUTED : colour);
 		if (!strcmp(who, tour_host)) x += Tour_Pill(at + [x, y + rh - 23], "HOST", SUI_THEME_ACCENT2) + 6;
 		if (role == "player" && place == 1) Tour_Pill(at + [x, y + rh - 23], "WINNER", SUI_THEME_GOOD);
 		else if (role == "eliminated") Tour_Pill(at + [x, y + rh - 23], "ELIMINATED", SUI_THEME_MUTED);
@@ -948,8 +993,8 @@ float(vector pos, string text, float px, vector colour, float right = FALSE) Tou
 // Called by Timer_DrawPanel so the HUD editor and collision bounds measure both clocks.
 vector(vector p) Tour_TimerDraw =
 {
-	local float remaining, px, alpha;
-	local string label, phase;
+	local float remaining, px, spx, alpha, k, beat, need, w, h;
+	local string label, phase, note;
 	local vector colour;
 	// The server-timed line (tour_deadline) or the relative fallback clock, as Tour_Left reads them.
 	if ((tour_id == "" && tour_timeid == "") || (tour_clock_at <= 0 && !(tour_timeid != "" && tour_deadline > 0))) return '0 0 0';
@@ -964,16 +1009,35 @@ vector(vector p) Tour_TimerDraw =
 	else return '0 0 0';
 	remaining = Tour_Left();
 	if (phase != "finalizing") label = strcat(label, "  ", Tour_Clock(remaining));
-	alpha = 1; colour = '0.75 0.89 1';
-	if (remaining < 30 && (phase == "live" || (phase == "loading" && serverkey("tournament_warmup") == "1")))
+	alpha = 1; colour = '0.75 0.89 1'; k = 0;
+	if (remaining < 30 && remaining > 0 && (phase == "live" || (phase == "loading" && serverkey("tournament_warmup") == "1")))
 	{
-		colour = '1 0.27 0.25';
-		alpha = 0.82 + 0.18 * cos(cltime * 2);
+		// Red, flashing bright once a second, twice a second under 10.
+		beat = remaining * ((remaining < 10) ? 2 : 1);
+		k = max(0, (beat - floor(beat)) - 0.5) * 2;
+		colour = '1 0.22 0.2' + '0 0.62 0.58' * k;
+		alpha = 0.82 + 0.18 * k;
 	}
 	Font_Set(ui_font_display);
-	px = Font_Px(HUD_Size("hud_timer_size", 32 * ui_cv_scale) * 0.42);
+	px = Font_Px(HUD_Size("hud_timer_size", 32 * ui_cv_scale) * 0.55);
+	w = stringwidth(label, TRUE, [px, px]); h = ceil(px * 1.24);
+	if (k > 0) _sui_round_draw(p - [w * 0.5 + px * 0.35, px * 0.08], [w + px * 0.7, px * 1.16], px * 0.3, '1 0.15 0.1', 0.32 * k);
 	HUD_TextC(p, label, px, colour, alpha);
-	return [stringwidth(label, TRUE, [px, px]), ceil(px * 1.24), 0];
+	// The time a full run takes (your best this round, else the map's best replay): from then on, one run is left.
+	need = (phase == "live" && serverkey("tournament_overtime") != "1") ? TRace_RunSeconds() : 0;
+	note = "";
+	if (need > 0 && remaining > 0 && remaining <= need)
+		note = tour_timehold ? sprintf("LAST RUN  -  a run takes ~%s, start before 0:00", Tour_Clock(need)) : sprintf("LAST RUN  -  a run takes ~%s", Tour_Clock(need));
+	if (note != "")
+	{
+		Font_Set(ui_font_ui);
+		spx = Font_Px(HUD_Size("hud_timer_size", 32 * ui_cv_scale) * 0.24);
+		HUD_TextC(p + [0, h], note, spx, '1 0.78 0.25', 0.75 + 0.25 * sin(cltime * 6));
+		w = max(w, stringwidth(note, TRUE, [spx, spx]));
+		h += ceil(spx * 1.4);
+		Font_Set(ui_font_display);
+	}
+	return [w, h, 0];
 };
 
 float(string who) Tour_PlayerSlot =
@@ -1081,9 +1145,11 @@ void(vector scr) Tour_Hud =
 
 	// Centre: the countdown digits, then the phase's announcement, on a plate (map warnings draw here too).
 	// Sizes are display-font rungs taken before any switch: the UI font's put "Out: ..." inside the winner line.
+	TRace_Draw(scr);
 	big = 44 * ui_cv_scale; pad = 10 * ui_cv_scale;
 	Font_Set(ui_font_display);
-	if (phase == "countdown")
+	if (TFx_Centre(scr, phase, remaining)) {}
+	else if (phase == "countdown")
 	{
 		line = (remaining > 0) ? ftos(ceil(remaining)) : "Waiting for start";
 		if (remaining <= 0) big *= 0.45;

@@ -106,15 +106,21 @@ class Base(unittest.TestCase):
 
 
 class Incremental(unittest.TestCase):
-    def test_reuse_only_when_stamp_and_zones_unchanged(self):
-        stamp, zones = [10, 1, 2], [['/z/online/surf_A.json', 5, 7]]
-        state = {'surf_A': dict(map_stamp=stamp, zones=zones)}
+    def test_reuse_only_when_stamp_zones_and_code_unchanged(self):
+        stamp, zones, code = [10, 1, 2], [['/z/online/surf_A.json', 5, 7]], ['vm1', 'native1']
+        state = {'surf_A': dict(map_stamp=stamp, zones=zones, code=code)}
         reg = {'surf_A': {'default': dict(map_stamp=stamp)}}
-        self.assertTrue(Q.reusable(state, reg, 'surf_A', 'default', stamp, zones))
-        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'default', [10, 1, 3], zones))          # file touched
-        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'default', stamp, [['/z/online/surf_A.json', 5, 8]]))
-        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'hl2-post', stamp, zones))              # other profile
-        self.assertFalse(Q.reusable({}, reg, 'surf_A', 'default', stamp, zones))
+        self.assertTrue(Q.reusable(state, reg, 'surf_A', 'default', stamp, zones, code))
+        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'default', [10, 1, 3], zones, code))          # file touched
+        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'default', stamp, [['/z/online/surf_A.json', 5, 8]], code))
+        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'hl2-post', stamp, zones, code))              # other profile
+        self.assertFalse(Q.reusable({}, reg, 'surf_A', 'default', stamp, zones, code))
+        # The pin is QC's (Zone_FullHash): a new lobby VM or native re-observes every map.
+        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'default', stamp, zones, ['vm2', 'native1']))
+        self.assertFalse(Q.reusable(state, reg, 'surf_A', 'default', stamp, zones, ['vm1', 'native2']))
+        # A state from before the code key never reuses.
+        old = {'surf_A': dict(map_stamp=stamp, zones=zones)}
+        self.assertFalse(Q.reusable(old, reg, 'surf_A', 'default', stamp, zones, code))
 
     def test_zone_stats_sees_every_precedence_directory(self):
         with tempfile.TemporaryDirectory() as t:

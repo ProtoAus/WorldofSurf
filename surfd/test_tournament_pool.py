@@ -152,6 +152,10 @@ class Pool(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(R.Refusal, 'qualification changed'):
             P.revalidate(self.db, self.d, m)
+        # A round start checks only its own map: the changed reserve blocks the reserve's round, not this one.
+        P.revalidate(self.db, self.d, m, ('surf_Exact',))
+        with self.assertRaisesRegex(R.Refusal, 'qualification changed'):
+            P.revalidate(self.db, self.d, m, ('surf_Exact_css',))
 
     def test_momentum_presence_precedes_tiers_and_qualification(self):
         self.write_list(linked=True)

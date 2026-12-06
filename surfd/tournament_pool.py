@@ -131,11 +131,12 @@ def selected(db, d, settings):
     return qualified
 
 
-def revalidate(db, d, match):
-    # Catalogue tier and family changes cannot replace an already drafted build.
+def revalidate(db, d, match, names=None):
+    """Catalogue tier and family changes cannot replace an already drafted build. `names`: only these
+    (a round start checks its own map; a later map that changed blocks its own round, not this one)."""
     rules.require(isinstance(match.get('settings'), dict) and isinstance(match.get('_pins'), dict),
                   'missing frozen qualification')
     qualified, _ = catalogue(db, d, match['settings'], frozen=True)
-    for name in match['schedule'] + [match['reserve']]:
+    for name in (match['schedule'] + [match['reserve']]) if names is None else names:
         rules.require(name in qualified and qualified[name]['pin'] == match['_pins'].get(name),
                       'drafted qualification changed or unavailable')

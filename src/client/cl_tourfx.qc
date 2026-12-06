@@ -1,0 +1,614 @@
+// Tournament presentation: animated centre cards, the round results board, the champion
+// screen, and the race strip (every competitor on one line, placed by progress along the
+// map's best replay, the warmup guide's LN_S_TOUR line). Paint only: no sui_begin here,
+// so menus drawn after it keep their hit lists (cl_tournament.qc's Tour_Hud note).
+
+#define TFX_CONF 56
+float tfx_cx[TFX_CONF], tfx_cy[TFX_CONF], tfx_cvx[TFX_CONF], tfx_cvy[TFX_CONF], tfx_crot[TFX_CONF];
+vector tfx_ccol[TFX_CONF];
+float tfx_confat, tfx_confstep;
+
+// ---- primitives ----------------------------------------------------------------------
+
+float(float t) TFx_OutCubic = { t = 1 - bound(0, t, 1); return 1 - t * t * t; };
+float(float t) TFx_OutBack =
+{
+	t = bound(0, t, 1) - 1;
+	return 1 + 2.70158 * t * t * t + 1.70158 * t * t;
+};
+
+void(vector tl, vector tr, vector br, vector bl, vector col, float atl, float atr, float abr, float abl) TFx_Quad =
+{
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
+	R_PolygonVertex(tl, '0 0 0', col, atl);
+	R_PolygonVertex(tr, '0 0 0', col, atr);
+	R_PolygonVertex(br, '0 0 0', col, abr);
+	R_PolygonVertex(bl, '0 0 0', col, abl);
+	R_EndPolygon();
+};
+
+// A dark band across the screen that fades out at both ends: the cards' backdrop.
+void(float cx, float y, float w, float h, vector col, float a) TFx_Band =
+{
+	local float e;
+	e = min(w * 0.25, h * 3);
+	TFx_Quad([cx - w * 0.5, y], [cx - w * 0.5 + e, y], [cx - w * 0.5 + e, y + h], [cx - w * 0.5, y + h], col, 0, a, a, 0);
+	TFx_Quad([cx - w * 0.5 + e, y], [cx + w * 0.5 - e, y], [cx + w * 0.5 - e, y + h], [cx - w * 0.5 + e, y + h], col, a, a, a, a);
+	TFx_Quad([cx + w * 0.5 - e, y], [cx + w * 0.5, y], [cx + w * 0.5, y + h], [cx + w * 0.5 - e, y + h], col, a, 0, 0, a);
+};
+
+// A light streak sliding across a box once every `period` seconds.
+void(vector p, vector s, float period, float t, vector col, float a) TFx_Sheen =
+{
+	local float u, x, k;
+	u = t / period; u = u - floor(u);
+	k = s_y * 0.8;
+	x = p_x - k * 2 + u * (s_x + k * 4);
+	if (x + k < p_x || x - k > p_x + s_x) return;
+	TFx_Quad([max(p_x, x - k), p_y], [min(p_x + s_x, x + k), p_y], [min(p_x + s_x, x), p_y + s_y], [max(p_x, x - k * 2), p_y + s_y], col, 0, a, 0, a);
+};
+
+// A ring of `r` radius and `th` thickness: the countdown ticks and GO's burst.
+void(vector c, float r, float th, vector col, float a) TFx_Ring =
+{
+	local float i, a0, a1;
+	if (a <= 0 || r <= 0) return;
+	for (i = 0; i < 32; i += 1)
+	{
+		a0 = i * (M_PI * 2 / 32); a1 = (i + 1) * (M_PI * 2 / 32);
+		TFx_Quad(c + [cos(a0), sin(a0)] * r, c + [cos(a1), sin(a1)] * r,
+			c + [cos(a1), sin(a1)] * (r + th), c + [cos(a0), sin(a0)] * (r + th), col, a, a, 0, 0);
+	}
+};
+
+// Rays turning behind the champion.
+void(vector c, float r, float spin, vector col, float a) TFx_Rays =
+{
+	local float i, ang, hw;
+	hw = M_PI / 22;
+	for (i = 0; i < 14; i += 1)
+	{
+		ang = spin + i * (M_PI * 2 / 14);
+		R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
+		R_PolygonVertex(c, '0 0 0', col, a);
+		R_PolygonVertex(c + [cos(ang - hw), sin(ang - hw)] * r, '0 0 0', col, 0);
+		R_PolygonVertex(c + [cos(ang + hw), sin(ang + hw)] * r, '0 0 0', col, 0);
+		R_EndPolygon();
+	}
+};
+
+// Text centred on `c` at any size, not snapped to a font rung (a pop must scale smoothly).
+void(vector c, string s, float px, vector rgb, float a) TFx_Text =
+{
+	local vector g;
+	local float d;
+	if (s == "" || a <= 0 || px < 1) return;
+	g = [px, px];
+	c_x -= stringwidth(s, TRUE, g) * 0.5;
+	c_y -= px * 0.5;
+	d = max(2, px * 0.06);
+	drawstring(c + [d, d], strdecolorize(s), g, '0 0 0', a * 0.65, 0);
+	drawstring(c, s, g, rgb, a, 0);
+};
+
+// A competitor's picture in a coloured frame; `ring` widens it for the viewer.
+void(vector c, float px, string who, string name, vector col, float ring, float a) TFx_Face =
+{
+	local vector p;
+	p = c - [px, px] * 0.5;
+	_sui_round_draw(p - [ring, ring], [px, px] + [ring, ring] * 2, px * 0.22 + ring, col, a);
+	Profile_Face(p, px, who, who != "", name);
+};
+
+// ---- the roster, as the cards read it -------------------------------------------------
+
+float tfx_n;
+float tfx_row[8];
+float tfx_rate;
+
+// This round's competitors (players, and the eliminated with the lowest place = out this round),
+// fastest first, DNF after: tfx_row[0..tfx_n). Returns the out-this-round place (0 = nobody).
+float() TFx_Roster =
+{
+	local float i, j, k, outplace, a, b;
+	outplace = 0;
+	for (i = 0; i < tour_np; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "eliminated" && stof(argv(8)) > 0 && (!outplace || stof(argv(8)) < outplace)) outplace = stof(argv(8));
+	}
+	tfx_n = 0; tfx_rate = 0;
+	for (i = 0; i < tour_np && tfx_n < 8; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "player" || (argv(3) == "eliminated" && stof(argv(8)) == outplace && outplace > 0))
+		{
+			tfx_row[tfx_n] = i; tfx_n += 1;
+			if (stof(argv(7)) > 0) tfx_rate = stof(argv(7));
+		}
+	}
+	for (j = 1; j < tfx_n; j += 1)
+		for (k = j; k > 0; k -= 1)
+		{
+			tokenize(bufstr_get(tour_players, tfx_row[k]));
+			a = (stof(argv(6)) > 0 && stof(argv(7)) > 0) ? stof(argv(6)) / stof(argv(7)) : 9999999;
+			if (argv(3) == "player" && stof(argv(8)) == 1) a = -1;
+			tokenize(bufstr_get(tour_players, tfx_row[k - 1]));
+			b = (stof(argv(6)) > 0 && stof(argv(7)) > 0) ? stof(argv(6)) / stof(argv(7)) : 9999999;
+			if (argv(3) == "player" && stof(argv(8)) == 1) b = -1;
+			if (a >= b) break;
+			i = tfx_row[k]; tfx_row[k] = tfx_row[k - 1]; tfx_row[k - 1] = i;
+		}
+	return outplace;
+};
+
+vector(string who, float fallback) TFx_Colour =
+{
+	local float slot;
+	slot = Tour_PlayerSlot(who);
+	if (slot >= 0) return Players_RGB(slot);
+	return Tour_SeatColour(fallback);
+};
+
+vector(float place) TFx_Medal =
+{
+	if (place == 1) return '1 0.8 0.22';
+	if (place == 2) return '0.82 0.86 0.92';
+	if (place == 3) return '0.86 0.55 0.3';
+	return '0.4 0.43 0.5';
+};
+
+// ---- the results board ----------------------------------------------------------------
+
+void(vector scr, float t, float a) TFx_Results =
+{
+	local float i, n, outplace, sc, w, rh, x, y, top, face, lh, slide, row, rt, best, ticks, rate, out, k, stamp, px;
+	local string who, name, tm, gap;
+	local vector col, p, s, c;
+	outplace = TFx_Roster();
+	n = tfx_n;
+	if (!n) return;
+	sc = bound(1, ui_cv_scale, 2);
+	w = min(scr_x - 40, 520 * sc);
+	Font_Set(ui_font_ui); lh = Font_Px(9 * sc);
+	rh = Players_PlateStep(lh) + 6 * sc;
+	face = rh - 8 * sc;
+	x = (scr_x - w) * 0.5;
+	top = scr_y * 0.2;
+	// Header: drops in, then a sheen keeps passing over it.
+	slide = TFx_OutCubic(t / 0.3);
+	TFx_Band(scr_x * 0.5, top - 8 * sc, w + 160 * sc, rh * (n + 1.6) + 16 * sc, '0.03 0.04 0.07', 0.62 * a);
+	Font_Set(ui_font_display);
+	TFx_Text([scr_x * 0.5, top + rh * 0.5 - (1 - slide) * 30 * sc], (tour_phase == "finished") ? "FINAL STANDINGS" : sprintf("ROUND %g RESULTS", max(1, tour_round)),
+		Font_Px(18 * sc), '1 1 1', a * slide);
+	TFx_Sheen([x, top], [w, rh], 2.2, t, '1 1 1', 0.18 * a);
+	Font_Set(ui_font_ui);
+	TFx_Text([scr_x * 0.5, top + rh * 1.15], (tour_map != "" && tour_map != "-") ? tour_map : "", lh, '0.75 0.8 0.88', a * slide);
+	y = top + rh * 1.6;
+	best = 0;
+	for (row = 0; row < n; row += 1)
+	{
+		tokenize(bufstr_get(tour_players, tfx_row[row]));
+		if (!best && stof(argv(6)) > 0 && stof(argv(7)) > 0) best = stof(argv(6)) / stof(argv(7));
+	}
+	stamp = 0;
+	for (row = 0; row < n; row += 1)
+	{
+		i = tfx_row[row];
+		tokenize(bufstr_get(tour_players, i));
+		who = argv(1); name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
+		ticks = stof(argv(6)); rate = stof(argv(7));
+		out = (argv(3) == "eliminated");
+		rt = t - 0.25 - row * 0.09;
+		slide = TFx_OutBack(rt / 0.38);
+		if (rt <= 0) { y += rh; continue; }
+		p = [x + (1 - slide) * (w * 0.6), y];
+		s = [w, rh - 4 * sc];
+		col = TFx_Colour(who, row);
+		Players_Plate(p, s, !strcmp(who, tour_me), FALSE);
+		if (!out && row == 0 && ticks > 0)
+		{
+			_sui_round_draw(p, s, s_y * 0.5, '1 0.8 0.22', 0.14 * a);
+			TFx_Sheen(p, s, 1.8, t + 0.4, '1 0.9 0.5', 0.22 * a);
+		}
+		// Place badge, picture, name, time, gap.
+		c = p + [s_y * 0.5 + 4 * sc, s_y * 0.5];
+		_sui_round_draw(c - [s_y, s_y] * 0.36, [s_y, s_y] * 0.72, s_y * 0.36, out ? '0.5 0.18 0.16' : TFx_Medal(row + 1), a);
+		Font_Set(ui_font_display);
+		TFx_Text(c + [0, 1], ftos(row + 1), Font_Px(s_y * 0.42), out ? '1 0.85 0.85' : '0.08 0.08 0.1', a);
+		Font_Set(ui_font_ui);
+		TFx_Face(p + [s_y * 1.3 + face * 0.5, s_y * 0.5], face - 4, who, name, col, 1, a);
+		px = lh;
+		tm = "DNF"; gap = ""; k = 1;
+		if (ticks > 0 && rate > 0)
+		{
+			k = TFx_OutCubic((rt - 0.15) / 0.55);
+			tm = Time_TickString(floor(ticks * k), 1 / rate);
+			if (best > 0 && row > 0 && ticks / rate > best) gap = sprintf("+%.3f", ticks / rate - best);
+		}
+		HUD_TextDraw(p + [s_y * 1.3 + face + 8 * sc, (s_y - px) * 0.5], Chat_Fit(name, w * 0.42, px), px, out ? '0.7 0.72 0.76' : col, a);
+		if (gap != "") HUD_TextDraw(p + [w - stringwidth(gap, TRUE, [px, px]) - 14 * sc, (s_y - px) * 0.5], gap, px, '0.68 0.7 0.76', a * k);
+		HUD_TextDraw(p + [w * 0.62, (s_y - px) * 0.5], tm, px, (ticks > 0) ? '1 1 1' : '0.62 0.64 0.7', a);
+		// The OUT stamp slams on after every row is in.
+		if (out)
+		{
+			rt = t - 0.25 - n * 0.09 - 0.45 - stamp * 0.18; stamp += 1;
+			if (rt > 0)
+			{
+				k = TFx_OutCubic(rt / 0.16);
+				if (rt < 0.25) _sui_round_draw(p, s, s_y * 0.5, '1 0.25 0.2', (0.45 - rt * 1.8) * a);
+				Font_Set(ui_font_display);
+				TFx_Text(p + [w * 0.86, s_y * 0.5], "OUT", Font_Px(s_y * 0.62) * (2.2 - 1.2 * k), '1 0.32 0.28', a * k);
+				Font_Set(ui_font_ui);
+			}
+		}
+		y += rh;
+	}
+};
+
+// ---- the champion ---------------------------------------------------------------------
+
+void(vector scr) TFx_ConfettiStart =
+{
+	local float i;
+	tfx_confat = cltime; tfx_confstep = cltime;
+	for (i = 0; i < TFX_CONF; i += 1)
+	{
+		tfx_cx[i] = random() * scr_x; tfx_cy[i] = -random() * scr_y * 0.5;
+		tfx_cvx[i] = (random() - 0.5) * 60; tfx_cvy[i] = 60 + random() * 120;
+		tfx_crot[i] = random() * M_PI * 2;
+		tfx_ccol[i] = '1 0.82 0.22';
+	}
+};
+
+void(vector scr, float a) TFx_Confetti =
+{
+	local float i, dt, r, sc;
+	local vector c, u, v;
+	dt = bound(0, cltime - tfx_confstep, 0.1); tfx_confstep = cltime;
+	sc = bound(1, ui_cv_scale, 2);
+	for (i = 0; i < TFX_CONF; i += 1)
+	{
+		tfx_cvy[i] = min(tfx_cvy[i] + 40 * dt, 260);
+		tfx_cx[i] += (tfx_cvx[i] + sin(cltime * 2 + i) * 30) * dt * sc;
+		tfx_cy[i] += tfx_cvy[i] * dt * sc;
+		tfx_crot[i] += dt * (2 + (i & 3));
+		if (tfx_cy[i] > scr_y + 10) continue;
+		c = [tfx_cx[i], tfx_cy[i]];
+		r = 4 * sc;
+		u = [cos(tfx_crot[i]), sin(tfx_crot[i])] * r;
+		v = [-sin(tfx_crot[i]), cos(tfx_crot[i])] * r * 0.45 * fabs(cos(cltime * 3 + i));
+		TFx_Quad(c - u - v, c + u - v, c + u + v, c - u + v, tfx_ccol[i], a, a, a, a);
+	}
+};
+
+void(vector scr, float t, float a) TFx_Champion =
+{
+	local float i, n, sc, px, cx, cy, k, w, row, place;
+	local string who, name;
+	local vector col, c;
+	local float wins[8];
+	sc = bound(1, ui_cv_scale, 2);
+	n = 0;
+	for (i = 0; i < tour_np && n < 8; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "player" && stof(argv(8)) == 1) { wins[n] = i; n += 1; }
+	}
+	if (tfx_confat < tour_evtat)
+	{
+		TFx_ConfettiStart(scr);
+		// Each winner's colour, and gold.
+		for (i = 0; i < TFX_CONF; i += 1)
+			if (n && (i % 3))
+			{
+				tokenize(bufstr_get(tour_players, wins[i % n]));
+				tfx_ccol[i] = TFx_Colour(argv(1), i % n);
+			}
+	}
+	cx = scr_x * 0.5; cy = scr_y * 0.32;
+	px = 92 * sc;
+	k = TFx_OutBack(t / 0.5);
+	TFx_Band(cx, cy - px * 1.25, min(scr_x, 900 * sc), px * 2.9, '0.03 0.03 0.06', 0.55 * a);
+	TFx_Rays([cx, cy], px * 2.4 * k, t * 0.35, '1 0.82 0.25', 0.32 * a);
+	TFx_Ring([cx, cy], px * (0.6 + t * 0.9), 6 * sc, '1 0.85 0.35', a * max(0, 0.6 - t * 0.4));
+	Font_Set(ui_font_display);
+	TFx_Text([cx, cy - px * 0.95], (n > 1) ? "CHAMPIONS" : "CHAMPION", Font_Px(30 * sc) * (0.6 + 0.4 * k), '1 0.84 0.3', a * min(1, t * 3));
+	w = (n > 1) ? px * 1.25 : 0;
+	for (row = 0; row < max(1, n); row += 1)
+	{
+		if (!n) break;
+		tokenize(bufstr_get(tour_players, wins[row]));
+		who = argv(1); name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
+		col = TFx_Colour(who, row);
+		c = [cx + (row - (n - 1) * 0.5) * w, cy];
+		TFx_Face(c, px * (n > 1 ? 0.8 : 1) * k, who, name, col, 3 * sc, a);
+		Font_Set(ui_font_display);
+		TFx_Text(c + [0, px * 0.72], name, Font_Px(18 * sc), col, a * min(1, max(0, t - 0.3) * 3));
+	}
+	// The podium's other two steps, small, under the winner.
+	Font_Set(ui_font_ui);
+	for (place = 2; place <= 3; place += 1)
+		for (i = 0; i < tour_np; i += 1)
+		{
+			tokenize(bufstr_get(tour_players, i));
+			if (argv(3) != "eliminated" || stof(argv(8)) != place) continue;
+			name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
+			TFx_Text([cx, cy + px * 1.12 + (place - 2) * Font_Px(9 * sc) * 1.5],
+				strcat((place == 2) ? "2nd" : "3rd", "  ", name), Font_Px(9 * sc), TFx_Medal(place), a * min(1, max(0, t - 0.8 - place * 0.2) * 3));
+			break;
+		}
+	TFx_Confetti(scr, a);
+};
+
+// ---- the centre: countdown, then the phase's card -------------------------------------
+
+// Returns TRUE when it drew (the old plate draw is skipped).
+float(vector scr, string phase, float remaining) TFx_Centre =
+{
+	local float t, a, sc, s, u, k, big, shake, n, i, r;
+	local vector c, col;
+	local string sub, line;
+	sc = bound(1, ui_cv_scale, 2);
+	c = [scr_x * 0.5, scr_y * 0.34];
+	if (phase == "countdown" && remaining > 0)
+	{
+		s = ceil(remaining); u = s - remaining; // seconds into this digit
+		col = (s >= 3) ? '1 0.45 0.3' : ((s == 2) ? '1 0.72 0.2' : '1 0.95 0.35');
+		k = TFx_OutCubic(u / 0.28);
+		Font_Set(ui_font_display);
+		big = Font_Px(56 * sc);
+		TFx_Ring(c, big * (0.55 + u * 0.9), 5 * sc, col, 0.55 * (1 - u));
+		TFx_Text(c, ftos(s), big * (1.7 - 0.7 * k), col, 1 - max(0, u - 0.75) * 2);
+		return TRUE;
+	}
+	if (tour_evt == "" || cltime - tour_evtat >= tour_evtfor) return FALSE;
+	t = cltime - tour_evtat;
+	a = bound(0, (tour_evtfor - t) / 0.35, 1) * min(1, t * 8);
+	if (tour_evtkind == TEV_RESULTS) { TFx_Results(scr, t, a); return TRUE; }
+	if (tour_evtkind == TEV_CHAMP) { TFx_Champion(scr, t, a); TFx_Results([scr_x, scr_y * 1.75], t, 0); return TRUE; }
+	if (tour_evtkind != TEV_GO && tour_evtkind != TEV_TIME && tour_evtkind != TEV_ABORT && tour_evtkind != TEV_ROUND &&
+	    tour_evtkind != TEV_OVERTIME && tour_evtkind != TEV_LASTRUN) return FALSE;
+	Font_Set(ui_font_display);
+	big = Font_Px(44 * sc);
+	shake = 0;
+	if (tour_evtkind == TEV_TIME || tour_evtkind == TEV_ABORT) shake = max(0, 0.45 - t) * 14 * sc;
+	c += [sin(t * 61) * shake, cos(t * 47) * shake];
+	sub = tour_evtsub; line = tour_evt; col = tour_evtcolour;
+	if (tour_evtkind == TEV_GO)
+	{
+		k = TFx_OutBack(t / 0.25);
+		TFx_Ring(c, big * (0.4 + t * 2.4), 8 * sc, '0.45 1 0.55', a * max(0, 0.8 - t * 0.6));
+		TFx_Ring(c, big * (0.2 + t * 1.6), 4 * sc, '1 1 1', a * max(0, 0.5 - t * 0.5));
+		TFx_Text(c, line, big * (0.5 + 0.7 * k + t * 0.15), col, a);
+		return TRUE;
+	}
+	k = (tour_evtkind == TEV_ROUND || tour_evtkind == TEV_OVERTIME || tour_evtkind == TEV_LASTRUN) ? TFx_OutCubic(t / 0.35) : TFx_OutCubic(t / 0.18);
+	n = (sub != "") ? 1 : 0;
+	TFx_Band(c_x, c_y - big * 0.85, min(scr_x, (tour_evtkind == TEV_ROUND ? 760 : 640) * sc), big * (1.7 + n * 0.75), '0.03 0.04 0.07', 0.6 * a);
+	if (tour_evtkind == TEV_ROUND)
+	{
+		// Slides in from the left with the map's name under it.
+		TFx_Text(c - [(1 - k) * scr_x * 0.3, 0], line, big, col, a * k);
+		TFx_Sheen([c_x - 300 * sc, c_y - big * 0.6], [600 * sc, big * 1.2], 1.6, t, '1 1 1', 0.12 * a);
+	}
+	else if (tour_evtkind == TEV_OVERTIME || tour_evtkind == TEV_LASTRUN)
+	{
+		r = 0.5 + 0.5 * sin(t * 9);
+		TFx_Text(c, line, big * (0.8 + 0.2 * k), col * (0.8 + 0.2 * r) + '0.2 0.2 0.2' * (1 - r), a);
+	}
+	else TFx_Text(c, line, big * (2.1 - 1.1 * k), col, a * min(1, t * 6 + 0.2));
+	if (sub != "")
+	{
+		Font_Set(ui_font_ui);
+		i = Font_Px(12 * sc);
+		TFx_Text(c + [0, big * 0.85], sub, i, '1 1 1', a * min(1, max(0, t - 0.15) * 4));
+	}
+	return TRUE;
+};
+
+// ---- the race strip -------------------------------------------------------------------
+
+#define TR_MAX 384
+vector *tr_p;
+float *tr_c;            // arc length at each node; a node after a teleport repeats its predecessor's
+float *tr_b;            // 1: no segment from the previous node (a teleport in the replay)
+float tr_n, tr_len, tr_srcn, tr_built, tr_dur;
+string tr_map;
+float tr_prog[PL_MAXSLOT], tr_show[PL_MAXSLOT], tr_seen[PL_MAXSLOT];
+float tr_frame;
+
+// The guide line, decimated to at most TR_MAX nodes with its teleports kept.
+float() TRace_Path =
+{
+	local float s, n, step, i, j, k, brk;
+	local vector q;
+	s = LN_S_TOUR;
+	if (!ln_n || !ln_pos || guide_st != SBL_ON) return FALSE;
+	n = ln_n[s];
+	if (n < 2) return FALSE;
+	if (tr_built && tr_srcn == n && !strcmp(tr_map, mapname)) return tr_n >= 2;
+	if (!tr_p)
+	{
+		tr_p = (vector*)memalloc(sizeof(vector) * TR_MAX);
+		tr_c = (float*)memalloc(sizeof(float) * TR_MAX);
+		tr_b = (float*)memalloc(sizeof(float) * TR_MAX);
+	}
+	step = max(1, ceil(n / (TR_MAX - 1)));
+	tr_n = 0; tr_len = 0; brk = 0;
+	for (i = 0; i < n && tr_n < TR_MAX; i += 1)
+	{
+		if (ln_brk[ln_base[s] + i]) brk = 1;
+		if (i % step && i != n - 1) continue;
+		q = ln_pos[ln_base[s] + i];
+		j = tr_n;
+		tr_p[j] = q; tr_b[j] = (j == 0) ? 1 : brk;
+		tr_c[j] = (j == 0) ? 0 : tr_c[j - 1] + (brk ? 0 : vlen(q - tr_p[j - 1]));
+		tr_n += 1; brk = 0;
+	}
+	tr_len = (tr_n > 0) ? tr_c[tr_n - 1] : 0;
+	tr_dur = (ln_t) ? ln_t[ln_base[s] + n - 1] - ln_t[ln_base[s]] : 0;
+	tr_built = TRUE; tr_srcn = n;
+	if (tr_map != "") strunzone(tr_map);
+	tr_map = strzone(mapname);
+	for (k = 0; k < PL_MAXSLOT; k += 1) tr_prog[k] = tr_show[k] = tr_seen[k] = 0;
+	return tr_n >= 2 && tr_len > 64;
+};
+
+// Seconds a full run takes: your best this round, else the map's best replay; 0 unknown.
+float() TRace_RunSeconds =
+{
+	local float i;
+	for (i = 0; i < tour_np; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "player" && !strcmp(argv(1), tour_me) && stof(argv(6)) > 0 && stof(argv(7)) > 0)
+			return stof(argv(6)) / stof(argv(7));
+	}
+	if (TRace_Path() && tr_dur > 5 && tr_dur < 3600) return tr_dur;
+	return 0;
+};
+
+// Fraction of the path at the point nearest `o`, preferring not to run backwards from `last`.
+float(vector o, float last) TRace_Project =
+{
+	local float j, bestd, bestf, d, t, len, f;
+	local vector a, b, q;
+	bestd = 999999999; bestf = last;
+	for (j = 1; j < tr_n; j += 1)
+	{
+		if (tr_b[j]) continue;
+		a = tr_p[j - 1]; b = tr_p[j];
+		len = vlen(b - a);
+		t = (len > 0.01) ? bound(0, (o - a) * (b - a) / (len * len), 1) : 0;
+		q = a + (b - a) * t;
+		d = vlen(o - q);
+		f = (tr_c[j - 1] + t * len) / tr_len;
+		if (f < last - 0.02) d += (last - f) * tr_len * 0.35; // a wrong branch behind costs distance
+		if (d < bestd) { bestd = d; bestf = f; }
+	}
+	return bound(0, bestf, 1);
+};
+
+float() TRace_Wanted =
+{
+	local string phase;
+	if ((tour_id == "" && tour_timeid == "") || tour_open || rec_sb_open || UI_CursorHeld() || !cvar("hud_tourrace")) return FALSE;
+	phase = Tour_PlayPhase();
+	return phase == "live" || phase == "countdown" || phase == "finalizing" ||
+		(phase == "loading" && serverkey("tournament_warmup") == "1");
+};
+
+void(vector scr) TRace_Draw =
+{
+	local float i, j, k, n, sc, w, x0, y0, bh, face, slot, f, have, lane, lanes, ly, th, px, place, mine, dt, nl, old;
+	local float slots[8], xs[8], laneof[8], lastx[3];
+	local string who, name, tm, phase;
+	local entity b;
+	local vector col, o;
+	if (!TRace_Wanted() || scr_x < 640) return;
+	have = TRace_Path();
+	phase = Tour_PlayPhase();
+	sc = bound(1, ui_cv_scale, 2);
+	w = min(scr_x * 0.46, 640 * sc);
+	x0 = floor((scr_x - w) * 0.5);
+	y0 = floor(10 * sc + cvar("hud_tourrace_y") * scr_y);
+	bh = 6 * sc;
+	face = 22 * sc;
+	Font_Set(ui_font_ui); px = Font_Px(6.5 * sc); th = px + 2;
+	dt = bound(0, cltime - tr_frame, 0.1); tr_frame = cltime;
+	// Who: competitors still in, by their connected slot.
+	n = 0;
+	for (i = 0; i < tour_np && n < 8; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) != "player") continue;
+		slot = Tour_PlayerSlot(argv(1));
+		if (slot < 0) continue;
+		slots[n] = i; n += 1;
+		Players_Run(slot);
+		f = tr_prog[slot];
+		if (pl_rok && pl_rstate == TS_FINISHED && phase != "loading") f = 1;
+		else if (pl_rok && (pl_rstate == TS_ARMED || pl_rstate == TS_IDLE) && phase != "loading") f = 0;
+		else if (have)
+		{
+			if (slot == player_localnum) o = pmove_org;
+			else
+			{
+				b = Body_Find(slot);
+				o = (b && cltime - b.pb_rxt < 2) ? b.pb_rorg : '0 0 0';
+			}
+			if (o != '0 0 0' && cltime >= tr_seen[slot]) { f = TRace_Project(o, tr_prog[slot]); tr_seen[slot] = cltime + 0.05; }
+		}
+		else if (pl_rok && pl_rsegs > 1) f = bound(0, (pl_rseg + 0.5) / pl_rsegs, 1);
+		tr_prog[slot] = f;
+		tr_show[slot] += (f - tr_show[slot]) * min(1, dt * 10);
+		xs[n - 1] = x0 + tr_show[slot] * w;
+	}
+	if (!n) return;
+	// The track: start post, teleport ticks, the chequered finish.
+	TFx_Band(scr_x * 0.5, y0 - 6 * sc, w + 120 * sc, bh + 12 * sc + face + th + 8 * sc, '0.03 0.04 0.07', 0.42);
+	_sui_round_draw([x0, y0], [w, bh], bh * 0.5, SUI_THEME_WELL, 0.9);
+	if (have)
+		for (j = 1; j < tr_n; j += 1)
+			if (tr_b[j] && tr_len > 0) drawfill([x0 + tr_c[j] / tr_len * w - 1, y0 - 2 * sc], [2, bh + 4 * sc], '0.6 0.65 0.75', 0.6, 0);
+	drawfill([x0 - 2 * sc, y0 - 4 * sc], [3 * sc, bh + 8 * sc], '0.45 1 0.55', 0.9, 0);
+	for (j = 0; j < 4; j += 1)
+		for (k = 0; k < 2; k += 1)
+			drawfill([x0 + w + j * 3 * sc, y0 - 3 * sc + k * (bh + 6 * sc) * 0.5], [3 * sc, (bh + 6 * sc) * 0.5], ((j + k) & 1) ? '1 1 1' : '0.1 0.1 0.12', 0.95, 0);
+	if (!have)
+	{
+		Font_Set(ui_font_ui);
+		HUD_TextDraw([x0, y0 + bh + 2 * sc], (phase == "loading") ? "Loading the map's best replay..." : "No replay for this map: positions by stage", px, '0.7 0.72 0.78', 0.8);
+	}
+	// Lanes: a marker that would cover another drops a row, like horses on a track.
+	lanes = 3;
+	for (j = 0; j < lanes; j += 1) lastx[j] = -999999;
+	for (j = 0; j < n; j += 1) laneof[j] = 0;
+	for (k = 0; k < n; k += 1)
+	{
+		// Leftmost unplaced first.
+		i = -1;
+		for (j = 0; j < n; j += 1)
+			if (laneof[j] == 0)
+			{
+				if (i < 0) i = j; // QC's || does not short-circuit: xs[i] must not be read at -1
+				else if (xs[j] < xs[i]) i = j;
+			}
+		if (i < 0) break;
+		lane = 0;
+		while (lane < lanes - 1 && xs[i] - lastx[lane] < face + 4 * sc) lane += 1;
+		lastx[lane] = xs[i];
+		laneof[i] = lane + 1;
+	}
+	// Place by progress (finished first), then draw the leader last so it sits on top.
+	for (k = n - 1; k >= 0; k -= 1)
+	{
+		i = -1; nl = 0;
+		for (j = 0; j < n; j += 1)
+		{
+			place = 1;
+			for (old = 0; old < n; old += 1) if (xs[old] > xs[j]) place += 1;
+			if (place - 1 == k) i = j;
+		}
+		if (i < 0) continue;
+		tokenize(bufstr_get(tour_players, slots[i]));
+		who = argv(1); name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
+		slot = Tour_PlayerSlot(who); mine = (slot == player_localnum);
+		if (slot < 0) continue;
+		col = Players_RGB(slot);
+		ly = y0 + bh + 5 * sc + (laneof[i] - 1) * (face + th + 3 * sc);
+		drawfill([xs[i] - 1, y0 + bh], [2, ly - y0 - bh + 1], col, 0.8, 0);
+		TFx_Face([xs[i], ly + face * 0.5], face, who, name, col, mine ? 2.5 * sc : 1.5 * sc, mine ? 1 : 0.92);
+		if (getplayerkeyvalue(slot, "*tqbuzz") == "1") TFx_Ring([xs[i], ly + face * 0.5], face * 0.62, 2 * sc, '1 0.82 0.2', 0.5 + 0.4 * sin(cltime * 8));
+		Font_Set(ui_font_ui);
+		_sui_round_draw([xs[i] - face * 0.5 - 3 * sc, ly - 3 * sc], [px * 1.2, px * 1.2], px * 0.6, TFx_Medal(k + 1), 0.95);
+		HUD_TextDraw([xs[i] - face * 0.5 - 3 * sc + px * 0.6 - stringwidth(ftos(k + 1), TRUE, [px, px]) * 0.5, ly - 3 * sc + px * 0.1], ftos(k + 1), px, '0.08 0.08 0.1', 1);
+		Players_Run(slot);
+		tm = Players_TimeText();
+		if (tm == "") tm = "--";
+		HUD_TextDraw([xs[i] - stringwidth(tm, TRUE, [px, px]) * 0.5, ly + face + 1], tm, px,
+			(pl_rok && pl_rstate == TS_FINISHED) ? '0.45 1 0.55' : (mine ? '1 1 1' : col), 1);
+	}
+	Font_Reset();
+};

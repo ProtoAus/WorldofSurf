@@ -24,6 +24,51 @@ void(float condition, string label) TQ_Test =
     if (condition) print(strcat("TQ_TEST_PASS ", label, "\n"));
     else { print(strcat("TQ_TEST_FAIL ", label, "\n")); tq_test_fail = tq_test_fail + 1; }
 };
+// Buzzer overtime waits only for a run whose finish can change who goes out (Lex 7 Dec).
+void(float n, float b0, float b1, float b2, float r0, float e0, float r1, float e1) TQ_OtSet =
+{
+    local float i;
+    tq_otn = n; tq_otbest[0] = b0; tq_otbest[1] = b1; tq_otbest[2] = b2;
+    tq_otrun[0] = r0; tq_otel[0] = e0; tq_otrun[1] = r1; tq_otel[1] = e1; tq_otrun[2] = 0; tq_otel[2] = 0;
+    for (i = 0; i < n; i += 1)
+    {
+        tq_otfmin[i] = (tq_otbest[i] > 0) ? tq_otbest[i] : 999999999;
+        if (tq_otrun[i] && (tq_otbest[i] <= 0 || tq_otel[i] < tq_otbest[i]))
+            tq_otfmin[i] = (tq_otbest[i] > 0) ? min(tq_otbest[i], tq_otel[i]) : tq_otel[i];
+    }
+};
+void() TQ_OvertimeCases =
+{
+    TQ_OtSet(3, 1000, 1200, 1500, 1, 400, 0, 0);
+    TQ_Test(!Tour_OvertimeMatters(0), "overtime: the leader's run does not hold the round");
+    TQ_OtSet(3, 1000, 1200, 1500, 0, 0, 0, 0); tq_otrun[2] = 1; tq_otel[2] = 900; tq_otfmin[2] = 900;
+    TQ_Test(Tour_OvertimeMatters(2), "overtime: the slowest can still escape");
+    tq_otel[2] = 1300; tq_otfmin[2] = 1300;
+    TQ_Test(!Tour_OvertimeMatters(2), "overtime: the slowest past the cut line cannot change it");
+    tq_otel[2] = 1200; tq_otfmin[2] = 1200;
+    TQ_Test(Tour_OvertimeMatters(2), "overtime: a tie with the cut line still changes who is out");
+    TQ_OtSet(3, 1000, 0, 1500, 0, 0, 1, 1400);
+    TQ_Test(Tour_OvertimeMatters(1), "overtime: a DNF who can still tie or beat a time is waited for");
+    TQ_OtSet(3, 1000, 0, 1500, 0, 0, 1, 1600);
+    TQ_Test(!Tour_OvertimeMatters(1), "overtime: a DNF slower than every time is out either way");
+    TQ_OtSet(3, 1000, 0, 0, 0, 0, 1, 5000);
+    TQ_Test(Tour_OvertimeMatters(1), "overtime: another DNF means finishing escapes");
+    TQ_OtSet(3, 1000, 1200, 0, 1, 900, 0, 0);
+    TQ_Test(!Tour_OvertimeMatters(0), "overtime: with a DNF out, a finisher's run changes nothing");
+    TQ_OtSet(2, 1000, 1200, 0, 0, 0, 1, 900);
+    TQ_Test(Tour_OvertimeMatters(1), "overtime: final two, the trailer can still win");
+    TQ_OtSet(2, 1000, 1200, 0, 0, 0, 1, 1100);
+    TQ_Test(!Tour_OvertimeMatters(1), "overtime: final two, the trailer already past the winning time");
+    TQ_OtSet(2, 1000, 0, 0, 1, 900, 1, 700);
+    TQ_Test(Tour_OvertimeMatters(0), "overtime: a running DNF could pass the leader, so the leader's run counts");
+    TQ_OtSet(3, 1000, 1200, 0, 1, 900, 0, 0); tq_otrun[2] = 1; tq_otel[2] = 700; tq_otfmin[2] = 700;
+    TQ_Test(!Tour_OvertimeMatters(0), "overtime: a third competitor stays slower whatever happens");
+    TQ_OtSet(2, 1000, 1200, 0, 1, 1100, 0, 0);
+    TQ_Test(!Tour_OvertimeMatters(0), "overtime: a run that cannot beat its own best is ignored");
+    TQ_OtSet(1, 1000, 0, 0, 1, 100, 0, 0);
+    TQ_Test(!Tour_OvertimeMatters(0), "overtime: a lone competitor waits for nobody");
+    tq_otn = 0;
+};
 void() TQ_TestFrame =
 {
     local entity e, av, returned;
@@ -32,6 +77,7 @@ void() TQ_TestFrame =
     local float queued;
     if (tq_test_done || !zone_entsready || time < 0.2) return;
     tq_test_done = TRUE;
+    TQ_OvertimeCases();
     TQ_Test(!Tour_Owns(), "mode off owns no reservation");
     TQ_Test(Tour_Occupants() == 0, "native empty slot occupancy");
     TQ_Test(Tour_Slots() >= 2, "native slot scan");

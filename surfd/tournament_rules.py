@@ -15,7 +15,7 @@ ABORT_REASONS = {
     'loading_timeout': 'players did not get ready in time',
     'host_gone': 'the host left the server',
     'map_change_failed': 'the server could not load the map',
-    'unqualified_loaded_table': "the map's zones or rules changed",
+    'unqualified_loaded_table': "the map's zones or rules changed since it was qualified",
     'loaded_ruleset_changed': "the map's zones or rules changed",
     'interrupted_live_round': 'the server lost contact with the tournament service',
     'service_interrupted': 'the server lost contact with the tournament service',
@@ -27,6 +27,7 @@ NOTE_BYTES = 160
 NAME_BYTES = 20  # per name inside a note, so two names, a count and the winner fit NOTE_BYTES
 
 BUZZER_SECONDS = 120  # must match TQ_BUZZER_SECONDS in sv_tournament.qc
+JITTER_MS = 250
 TIER_MASK = 1023 | 1 << 20
 MAP_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z')
 HEX8 = re.compile(r'[0-9a-f]{8}\Z')
@@ -409,7 +410,9 @@ def transition(original, op, actor, display, data, pool=()):
         finish = integer(data, 'elapsed_ms', seconds*1000 if buzzer else 1, limit*1000)
         start = integer(data, 'start_elapsed_ms', 0, seconds*1000 - 1)
         require(start < finish, 'run must start before the round clock expires and before the finish')
-        require(ticks * 1000 / tickrate <= finish - start + 1000 / tickrate + 1,
+        # start/finish are server times at packet arrival; ticks follow the client's commands. Allow the
+        # 250 ms of arrival jitter the slow-clock rule already tolerates (sv_timer.qc RUN_CK_HYST 0.2).
+        require(ticks * 1000 / tickrate <= finish - start + 1000 / tickrate + JITTER_MS,
                 'run duration exceeds live elapsed time')
         runid = data.get('runid', '')
         require(bool(RUNID.fullmatch(runid)), 'runid must be 16..64 lowercase hex')
