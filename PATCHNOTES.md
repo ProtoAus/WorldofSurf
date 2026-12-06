@@ -21,6 +21,9 @@
 
 ## next
 
+### P2200 Vulkan preview: sunlit props on bhop_canals
+- On Vulkan, bhop_canals' rocks and other baked props now catch the sun as they do on OpenGL instead of looking shaded. With the earlier Vulkan fixes in this update, canals now matches OpenGL across the map.
+
 ### P2196 Steadier auto-exposure with bloom on (OpenGL)
 - With bloom on, OpenGL's auto-exposure sometimes measured the bloomed picture and briefly dimmed the whole scene, so brightness could flicker between two levels (bhop_eazy's spawn). It now always measures the scene before bloom.
 
