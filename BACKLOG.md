@@ -11,6 +11,10 @@
 - tournament_requests is never pruned; tournaments.py refuses everything but abort/release at 50,000 rows across all
   nodes, after which every arrive (and live score/settle/advance) is refused and matches abort. Prune rows of
   terminal matches (or per node) in a generation; check the live count first.
+- tools/tournament_playtest.py --smoke waits for "Warmup is open." in the HOST's console; warmup opens as soon as any
+  competitor is present, so when the partner links first the host never sees the line and the smoke times out at
+  in-game (P2217, 1 of 4 runs: native_bound_identities_two False, partner connected before the host). Grade the
+  server log or the host's tournament_warmup serverinfo instead.
 
 ## Review-queue leftovers: three checker gaps (6 Dec 2026, worldofsurf-20; replays re-run on live dd5ccddf in a sandbox)
 - physents (Patch 347) digests the solid entities near the player, pushable props included: on 5 Dec all five of
