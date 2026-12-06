@@ -6422,6 +6422,7 @@ void(vector scr) HUD_Draw =
 		// Patch 616: a teleport, told to the live column as a replay's is.
 		Board_LiveMoved(org, vel, tg_teleseq, tg_lastseq, clientcommandframe);
 		Board_Frame(org, vel, onground);
+		Joke_Frame(org, vel, onground);    // P2216: a wall crash
 
 		// Feed the energy history even when the readout is hidden, so turning it
 		// on does not then need two seconds before it says anything.

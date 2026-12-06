@@ -1,0 +1,455 @@
+// P2216: Lex's joke ramp feedback, live play only (not replays or spectating).
+//  GHEY: a board on the less ridden face of a two-sided ramp. "Ridden" is the ramp-wear
+//   atlas (R ride + G scratch, every 2nd texel) summed over each chart's block, per texel;
+//   the far face is any steep chart facing away whose sphere touches this one, each lying
+//   behind the other's plane (that excludes ramps facing each other across a gap).
+//   Wrong side = own density < hud_ghey_ratio of the far side's, and the far side at least
+//   JK_MINDENS. Each one in a row is 2 semitones higher (12 at most); any other board on
+//   a known face resets the run. Maps without a ramp-wear bake never say it.
+//  Crash screen: a graded board that cost hud_crash_loss of its speed, or a frame that lost
+//   that much horizontal speed into a solid face ahead (no step, load or teleport).
+#define JK_GHEY_SND   "ftesurf/joke_ghey.wav"
+#define JK_WASTED_SND "ftesurf/joke_wasted.wav"
+#define JK_DIED_SND   "ftesurf/joke_died.wav"
+#define JK_MINDENS    0.02
+#define JK_GHEY_T     1.4
+#define JK_WASTED_T   3.4
+#define JK_DIED_T     4.2
+
+float jk_font, jk_fontgen;
+// side scores, one per ramp-wear chart, for the load named by jk_key
+string jk_key;
+float jk_alloc, jk_reading, jk_done, jk_failed;
+float *jk_sum;          // (R + G) / 255 over the chart's sampled texels
+float *jk_px;           // sampled texels; 0 = a plain chart (no wear of its own)
+int *jk_img;
+float jk_w, jk_h, jk_s, jk_y, jk_x0, jk_x1, jk_y1;
+// effects
+float jk_streak, jk_g_t0, jk_g_n;
+float jk_c_t0, jk_c_kind;   // 1 WASTED, 2 YOU DIED
+// wall test: the fastest live frame of the last 80 ms
+float jk_have, jk_pk, jk_pkt;
+vector jk_pko, jk_pkv;
+
+void() Joke_Init =
+{
+	registercvar("hud_ghey", "1", CVAR_ARCHIVE);
+	registercvar("hud_ghey_ratio", "0.35", CVAR_ARCHIVE);
+	registercvar("hud_crash", "3", CVAR_ARCHIVE);           // 0 off, 1 WASTED, 2 YOU DIED, 3 either
+	registercvar("hud_crash_loss", "0.35", CVAR_ARCHIVE);   // share of the speed lost in one hit
+	registercvar("hud_crash_speed", "500", CVAR_ARCHIVE);   // u/s going in, at least
+	registercvar("hud_joke_volume", "0.8", CVAR_ARCHIVE);
+	registercvar("hud_joke_debug", "0", 0);
+	registercommand("joke_test");
+	precache_sound(JK_GHEY_SND);
+	precache_sound(JK_WASTED_SND);
+	precache_sound(JK_DIED_SND);
+};
+
+void() Joke_ScoreFree =
+{
+	if (jk_reading) memfree(jk_img);
+	if (jk_alloc) { memfree(jk_sum); memfree(jk_px); }
+	jk_reading = jk_alloc = jk_done = jk_failed = FALSE;
+};
+
+// Reads the atlas once per ramp-wear load, then scores a 16k-texel budget a frame.
+void() Joke_ScoreFrame =
+{
+	local float t, e, budget, x, smin, smax, tmin, tmax, sampled;
+	local float t0;
+	local int iw, ih, idx, v, row;
+	local string key;
+	local vector st;
+
+	key = "";
+	if (rw_n > 0 && rw_texture != "" && cvar("hud_ghey")) key = sprintf("%s %s %g", rw_map, rw_texture, rw_n);
+	if (strcmp(key, jk_key))
+	{
+		Joke_ScoreFree();
+		if (jk_key != "") strunzone(jk_key);
+		jk_key = (key == "") ? "" : strzone(key);
+		jk_streak = 0;
+		if (key == "") return;
+		jk_failed = TRUE;
+		if (!checkbuiltin(r_readimage)) return;
+		t0 = gettime(1);
+		jk_img = r_readimage(rw_texture, iw, ih);
+		if (cvar("hud_joke_debug")) print(sprintf("ghey: atlas read in %.0f ms\n", (gettime(1) - t0) * 1000));
+		if (iw <= 0i || ih <= 0i) { print("ghey: the ramp-wear atlas could not be read\n"); return; }
+		jk_reading = TRUE;
+		jk_w = (float)iw; jk_h = (float)ih;
+		if (rw_imgw > 0)
+		if (jk_w != rw_imgw || jk_h != rw_imgh) { Joke_ScoreFree(); jk_failed = TRUE; return; }
+		jk_failed = FALSE;
+		jk_sum = memalloc(sizeof(float) * rw_n);
+		jk_px = memalloc(sizeof(float) * rw_n);
+		jk_alloc = TRUE;
+		jk_s = 0; jk_y = -1;
+	}
+	if (!jk_reading) return;
+	budget = 16384;
+	while (budget > 0 && jk_s < rw_n)
+	{
+		if (jk_y < 0)
+		{
+			smin = tmin = 2; smax = tmax = -1;
+			e = (rw_first[jk_s] + rw_cnt[jk_s]) * 3;
+			for (t = rw_first[jk_s] * 3; t < e; t = t + 1)
+			{
+				st = rw_st[t];
+				smin = min(smin, st_x); smax = max(smax, st_x);
+				tmin = min(tmin, st_y); tmax = max(tmax, st_y);
+			}
+			jk_x0 = max(0, floor(smin * jk_w)); jk_x1 = min(jk_w, ceil(smax * jk_w));
+			jk_y = max(0, floor(tmin * jk_h)); jk_y1 = min(jk_h, ceil(tmax * jk_h));
+			jk_sum[jk_s] = jk_px[jk_s] = 0;
+			if (jk_x1 - jk_x0 < 2 || jk_y1 - jk_y < 2)
+			{
+				jk_y = -1; jk_s = jk_s + 1; budget = budget - 8;
+				continue;
+			}
+		}
+		row = 0i; sampled = 0;
+		for (x = jk_x0; x < jk_x1; x = x + 2)
+		{
+			idx = (int)(jk_y * jk_w + x);
+			v = jk_img[idx];
+			row = row + (v & 255i) + ((v >> 8i) & 255i);
+			sampled = sampled + 1;
+		}
+		jk_sum[jk_s] = jk_sum[jk_s] + (float)row / 255;
+		jk_px[jk_s] = jk_px[jk_s] + sampled;
+		budget = budget - sampled - 4;
+		jk_y = jk_y + 2;
+		if (jk_y >= jk_y1) { jk_y = -1; jk_s = jk_s + 1; }
+	}
+	if (jk_s < rw_n) return;
+	memfree(jk_img);
+	jk_reading = FALSE;
+	jk_done = TRUE;
+	if (cvar("hud_joke_debug")) print(sprintf("ghey: %s scored, %g ramp faces\n", rw_map, rw_n));
+};
+
+vector(vector n) Joke_Up = { return (n_z < 0) ? -n : n; };
+
+vector(vector a, vector b) Joke_Cross =
+{
+	return [a_y * b_z - a_z * b_y, a_z * b_x - a_x * b_z, a_x * b_y - a_y * b_x];
+};
+
+// How far p sits outside edge a->b of a triangle with winding normal tn (<= 0 inside).
+float(vector a, vector b, vector p, vector tn) Joke_EdgeOut =
+{
+	local vector inward;
+	inward = Joke_Cross(tn, b - a);
+	if (vlen(inward) < 0.001) return 0;
+	return 0 - (p - a) * normalize(inward);
+};
+
+// The chart whose triangle the hull's support corner p rests on (board plane n), or -1.
+float(vector p, vector n) Joke_FindChart =
+{
+	local float s, t, e, best, bestd, d;
+	local vector v0, v1, v2, tn;
+
+	best = -1; bestd = 8;
+	for (s = 0; s < rw_n; s = s + 1)
+	{
+		if (vlen(p - rw_cen[s]) > rw_rad[s] + 48) continue;
+		e = rw_first[s] + rw_cnt[s];
+		for (t = rw_first[s]; t < e; t = t + 1)
+		{
+			v0 = rw_pos[t * 3]; v1 = rw_pos[t * 3 + 1]; v2 = rw_pos[t * 3 + 2];
+			tn = Joke_Cross(v1 - v0, v2 - v0);
+			if (vlen(tn) < 0.001) continue;
+			tn = normalize(tn);
+			if (fabs(tn * n) < 0.98) continue;
+			d = fabs((p - v0) * tn);
+			if (d >= bestd) continue;
+			// the hull's corner may hang 16 u over an edge (rampwear.py's touched())
+			if (Joke_EdgeOut(v0, v1, p, tn) > 16) continue;
+			if (Joke_EdgeOut(v1, v2, p, tn) > 16) continue;
+			if (Joke_EdgeOut(v2, v0, p, tn) > 16) continue;
+			best = s; bestd = d;
+		}
+	}
+	return best;
+};
+
+// 1 wrong side, 0 right side or a one-sided ramp, -1 unknown.
+float(float a) Joke_Verdict =
+{
+	local float j, asum, apx, osum, opx, no, da, db;
+	local vector na, nb, ha, hb, ca;
+
+	na = Joke_Up(rw_nrm[rw_first[a]]);
+	if (na_z <= 0.05 || na_z >= 0.75) return -1;
+	ha = normalize([na_x, na_y, 0]);
+	ca = rw_cen[a];
+	asum = jk_sum[a]; apx = jk_px[a];
+	osum = opx = no = 0;
+	for (j = 0; j < rw_n; j = j + 1)
+	{
+		if (j == a) continue;
+		if (vlen(rw_cen[j] - ca) > rw_rad[a] + rw_rad[j] + 16) continue;
+		nb = Joke_Up(rw_nrm[rw_first[j]]);
+		if (fabs(nb * na) > 0.98)
+		if (fabs(na * (rw_cen[j] - ca)) < 4)
+		{
+			asum = asum + jk_sum[j]; apx = apx + jk_px[j];     // the same face, split
+			continue;
+		}
+		if (nb_z <= 0.05 || nb_z >= 0.75) continue;
+		hb = normalize([nb_x, nb_y, 0]);
+		if (ha * hb > -0.3) continue;
+		if (na * (rw_cen[j] - ca) > -4) continue;
+		if (nb * (ca - rw_cen[j]) > -4) continue;
+		osum = osum + jk_sum[j]; opx = opx + jk_px[j]; no = no + 1;
+	}
+	da = (apx > 0) ? asum / apx : 0;
+	db = (opx > 0) ? osum / opx : 0;
+	if (cvar("hud_joke_debug"))
+		print(sprintf("ghey: face %g own %.3f far %.3f (%g faces)\n", a, da, db, no));
+	if (!no) return 0;
+	if (da >= db) return 0;
+	if (db >= JK_MINDENS && da < bound(0.05, cvar("hud_ghey_ratio"), 1) * db) return 1;
+	return -1;
+};
+
+void(string sample, float pitch) Joke_Sound =
+{
+	local float volume;
+	volume = bound(0, cvar("hud_joke_volume"), 1);
+	if (volume <= 0) return;
+	sound(world, CHAN_AUTO, sample, volume, ATTN_NONE, pitch, SOUNDFLAG_NOSPACIALISE | SOUNDFLAG_NOREVERB);
+};
+
+void() Joke_Ghey =
+{
+	jk_streak = min(jk_streak + 1, 12);
+	jk_g_t0 = cltime; jk_g_n = jk_streak;
+	Joke_Sound(JK_GHEY_SND, 100 * pow(2, (jk_streak - 1) * 2 / 12));
+};
+
+void(float kind) Joke_Crash =
+{
+	if (jk_c_kind)
+	if (cltime < jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T)) return;
+	if (kind == 3) kind = (random() < 0.5) ? 1 : 2;
+	jk_c_kind = kind; jk_c_t0 = cltime;
+	Joke_Sound(kind == 2 ? JK_DIED_SND : JK_WASTED_SND, 100);
+};
+
+// Board_Frame, after Board_Compute for a live graded board.
+void(vector org, vector n) Joke_Board =
+{
+	local float a, verdict, zoff, crash;
+	local vector p;
+
+	if (rec_wt_on || board_ov_spec || spc_hud || spc_stat > 0) return;     // your own board only
+	crash = floor(cvar("hud_crash"));
+	if (crash >= 1 && crash <= 3)
+	if (board_speedin >= cvar("hud_crash_speed"))
+	if (board_losspct >= bound(0.05, cvar("hud_crash_loss"), 1))
+	{
+		if (cvar("hud_joke_debug")) print(sprintf("crash: board lost %.0f%% of %.0f u/s\n", board_losspct * 100, board_speedin));
+		Joke_Crash(crash);
+	}
+	if (!cvar("hud_ghey") || !jk_done || !rw_alloc) return;
+	if (strcmp(sprintf("%s %s %g", rw_map, rw_texture, rw_n), jk_key)) return;   // reloaded since scoring
+	n = Joke_Up(normalize(n));
+	zoff = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? -36 : 0;
+	p = org + [fabs(n_x) > 0.001 ? (n_x > 0 ? -16 : 16) : 0, fabs(n_y) > 0.001 ? (n_y > 0 ? -16 : 16) : 0, zoff];
+	a = Joke_FindChart(p, n);
+	if (a < 0)
+	{
+		if (cvar("hud_joke_debug")) print("ghey: board on no ramp-wear face\n");
+		return;
+	}
+	verdict = Joke_Verdict(a);
+	if (verdict == 1) Joke_Ghey();
+	else if (verdict == 0) jk_streak = 0;
+};
+
+// HUD_Draw's live block, every frame: a wall that took the speed. Measured against the
+// fastest frame of the last 80 ms, because the drawn velocity can spread one hit over
+// frames (260, 130, 0 u/s at 100 fps on surf_classics' start wall).
+void(vector org, vector vel, float onground) Joke_Frame =
+{
+	local float dt, h1, crash, zoff;
+	local vector dir, mins, maxs;
+
+	h1 = vlen([vel_x, vel_y, 0]);
+	dt = cltime - jk_pkt;
+	crash = floor(cvar("hud_crash"));
+	if (jk_have && dt > 0 && dt < 0.1 && crash >= 1 && crash <= 3)
+	if (jk_pk >= cvar("hud_crash_speed") && h1 <= jk_pk * (1 - bound(0.05, cvar("hud_crash_loss"), 1)))
+	if (vlen(org - jk_pko) <= jk_pk * dt + 32)
+	if (!getstatf(STAT_FS_HOLD) && !(getstatf(STAT_FS_PIN) > 0) && !SaveEvent_Pending())
+	{
+		// Lifted 18 u so a step or the floor is not the wall.
+		zoff = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? -36 : 0;
+		mins = [-16, -16, zoff + 18]; maxs = [16, 16, zoff + 72];
+		dir = normalize([jk_pkv_x, jk_pkv_y, 0]);
+		tracebox(jk_pko, mins, maxs, jk_pko + dir * (jk_pk * dt + 24), MOVE_NOMONSTERS, world);
+		if (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * dir < -0.5)
+		{
+			if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s\n", jk_pk - h1, jk_pk));
+			Joke_Crash(crash);
+			jk_have = FALSE;
+		}
+	}
+	if (!jk_have || h1 >= jk_pk || dt > 0.08 || vlen(org - jk_pko) > jk_pk * dt + 32)
+	{
+		jk_have = TRUE; jk_pk = h1; jk_pko = org; jk_pkv = vel; jk_pkt = cltime;
+	}
+};
+
+void() Joke_FontCheck =
+{
+	if (jk_fontgen == ui_font_gen) return;
+	jk_fontgen = ui_font_gen;
+	// The display ladder stops at 80 px; these are drawn up to ~200.
+	jk_font = loadfont("fsjoke", Font_Faces(FONT_FACE_DISP), "128", -1, 0, 0);
+	if (!jk_font) jk_font = ui_font_display;
+};
+
+// Text centred on c, with a dark outline when ring > 0. Letters spaced by track * size.
+void(vector c, string s, float sz, vector rgb, float a, float ring, float track, float flag) Joke_Text =
+{
+	local float w, i, n, x;
+	local vector p, d;
+	local string ch;
+
+	n = strlen(s);
+	w = stringwidth(s, FALSE, [sz, sz]) + track * sz * (n - 1);
+	p = c - [w * 0.5, sz * 0.5, 0];
+	for (i = 0; i < 8; i = i + 1)
+	{
+		if (ring <= 0) break;
+		d = [cos(i * 0.785398) * ring, sin(i * 0.785398) * ring, 0];
+		if (track == 0) drawstring(p + d, s, [sz, sz], '0 0 0', a * 0.85, 0);
+		else
+		{
+			x = p_x;
+			for (n = 0; n < strlen(s); n = n + 1)
+			{
+				ch = substring(s, n, 1);
+				drawstring([x, p_y] + d, ch, [sz, sz], '0 0 0', a * 0.85, 0);
+				x = x + stringwidth(ch, FALSE, [sz, sz]) + track * sz;
+			}
+		}
+	}
+	if (track == 0) { drawstring(p, s, [sz, sz], rgb, a, flag); return; }
+	x = p_x;
+	for (n = 0; n < strlen(s); n = n + 1)
+	{
+		ch = substring(s, n, 1);
+		drawstring([x, p_y], ch, [sz, sz], rgb, a, flag);
+		x = x + stringwidth(ch, FALSE, [sz, sz]) + track * sz;
+	}
+};
+
+void(vector scr) Joke_DrawGhey =
+{
+	local float t, k, u, sz, a, base, pop, shake;
+	local vector c;
+
+	t = cltime - jk_g_t0;
+	if (!jk_g_n || t < 0 || t > JK_GHEY_T) return;
+	base = scr_y * 0.13 * (1 + 0.05 * (jk_g_n - 1));
+	a = bound(0, (JK_GHEY_T - t) / 0.35, 1);
+	shake = 10 * pow(2.718282, -t / 0.12) * scr_y / 1080;
+	c = [scr_x * 0.5 + (random() * 2 - 1) * shake, scr_y * 0.42 + (random() * 2 - 1) * shake, 0];
+	if (t < 0.08) drawfill('0 0 0', scr, '1 0.6 0.85', 0.18 * (1 - t / 0.08), 0);
+	// the impact rings: copies over it, growing and fading, one every 70 ms
+	for (k = 0; k < 3; k = k + 1)
+	{
+		u = (t - k * 0.07) / 0.55;
+		if (u < 0 || u > 1) continue;
+		sz = base * (1 + 1.6 * (1 - (1 - u) * (1 - u)));
+		Joke_Text(c, "GHEY", sz, '1 0.45 0.8', 0.65 * (1 - u) * a, 0, 0, DRAWFLAG_ADD);
+	}
+	pop = 1 + 0.55 * pow(2.718282, -t / 0.07);
+	Joke_Text(c, "GHEY", base * pop, '1 0.28 0.72', a, max(2, base * 0.035), 0, 0);
+	if (jk_g_n >= 2)
+		Joke_Text(c + [0, base * 0.72, 0], sprintf("x%g", jk_g_n), base * 0.38, '1 1 1', a, 2, 0, 0);
+};
+
+void(vector scr) Joke_DrawCrash =
+{
+	local float t, a, sz, i, band, y, f, u;
+	local vector c;
+
+	t = cltime - jk_c_t0;
+	if (!jk_c_kind) return;
+	c = scr * 0.5;
+	if (jk_c_kind == 1)
+	{
+		if (t < 0 || t > JK_WASTED_T) return;
+		a = bound(0, t / 0.45, 1) * bound(0, (JK_WASTED_T - t) / 0.6, 1);
+		drawfill('0 0 0', scr, '0.32 0.32 0.32', 0.5 * a, 0);
+		drawfill('0 0 0', scr, '0 0 0', 0.18 * a, 0);
+		if (t < 0.45) return;
+		sz = scr_y * 0.15 * (1 + 0.18 * pow(2.718282, -(t - 0.45) / 0.09));
+		Joke_Text(c, "WASTED", sz, '0.86 0.12 0.10', a, max(3, sz * 0.03), 0.04, 0);
+		return;
+	}
+	if (t < 0 || t > JK_DIED_T) return;
+	a = bound(0, t / 0.8, 1) * bound(0, (JK_DIED_T - t) / 0.8, 1);
+	band = scr_y * 0.16;
+	drawfill([0, c_y - band * 0.5, 0], [scr_x, band, 0], '0 0 0', 0.8 * a, 0);
+	f = band * 0.6 / 32;                  // feathered edges, 32 smoothstep strips a side
+	for (i = 0; i < 32; i = i + 1)
+	{
+		u = 1 - (i + 0.5) / 32;
+		y = band * 0.5 + f * i;
+		drawfill([0, c_y - y - f, 0], [scr_x, f, 0], '0 0 0', 0.8 * a * u * u * (3 - 2 * u), 0);
+		drawfill([0, c_y + y, 0], [scr_x, f, 0], '0 0 0', 0.8 * a * u * u * (3 - 2 * u), 0);
+	}
+	sz = scr_y * 0.11 * (1 + 0.06 * t / JK_DIED_T);
+	Joke_Text(c, "YOU DIED", sz, '0.66 0.08 0.07', bound(0, (t - 0.25) / 1.4, 1) * a, 0, 0.12, 0);
+};
+
+// cl_main's HUD pass, under the replay chrome.
+void(vector scr) Joke_Draw =
+{
+	if ((!jk_g_n || cltime - jk_g_t0 > JK_GHEY_T) && (!jk_c_kind || cltime - jk_c_t0 > JK_DIED_T)) return;
+	Joke_FontCheck();
+	drawfont = jk_font;
+	Joke_DrawCrash(scr);
+	Joke_DrawGhey(scr);
+	Font_Reset();
+};
+
+float(float cmdargc) Joke_Command =
+{
+	local string what;
+	local float k;
+	local vector n, c;
+	if (strcmp(argv(0), "joke_test")) return FALSE;
+	what = argv(1);
+	k = stof(argv(2));
+	if (!strcmp(what, "face") || !strcmp(what, "goto"))
+	{
+		if (!jk_done || k < 0 || k >= rw_n || k != floor(k)) { print("ghey: no scored face by that number\n"); return TRUE; }
+		n = Joke_Up(rw_nrm[rw_first[k]]);
+		c = rw_cen[k];
+		if (!strcmp(what, "goto"))      // fall onto it from 120 u up (setpos: practice, keeps nothing)
+			localcmd(sprintf("setpos %g %g %g\n", c_x + (n_x > 0 ? 16 : -16), c_y + (n_y > 0 ? 16 : -16), c_z + 120));
+		print(sprintf("ghey: face %g sum %.3f px %g centre %v normal %v\n", k, jk_sum[k], jk_px[k], c, n));
+		return TRUE;
+	}
+	if (!strcmp(what, "ghey")) Joke_Ghey();
+	else if (!strcmp(what, "wasted")) { jk_c_t0 = -100; Joke_Crash(1); }
+	else if (!strcmp(what, "died")) { jk_c_t0 = -100; Joke_Crash(2); }
+	else if (!strcmp(what, "reset")) jk_streak = 0;
+	else if (!strcmp(what, "status"))
+	{
+		print(sprintf("ghey: %s faces %g scored %g done %g failed %g streak %g\n", rw_map, rw_n, jk_s, jk_done, jk_failed, jk_streak));
+		print(sprintf("ghey: atlas %s %gx%g\n", rw_texture, jk_w, jk_h));
+	}
+	else print("joke_test ghey | wasted | died | reset | status | face <n> | goto <n>\n");
+	return TRUE;
+};

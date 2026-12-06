@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2216 GHEY and the crash screen
+
+- `joke_test ghey` (three times: the voice climbs), `joke_test wasted`, `joke_test died` preview them anywhere. Is the look right on your screen, and is the voice good enough? It is a synthesised placeholder (tools/joke_sounds.py); a recording dropped at ftesurf/sound/ftesurf/joke_ghey.wav replaces it.
+- On a map with ramp wear (surf_classics, any Story map), board the side of a two-sided ramp nobody rides: GHEY, then higher each time in a row; the usual side resets it. One-sided ramps never say it.
+- Hit a ramp head-on or a wall above 500 u/s: WASTED or YOU DIED (random; hud_crash 1 or 2 picks one). hud_crash_loss 0.35 and hud_crash_speed 500 set how hard.
+- Rig-checked 6 Dec (worldofsurf-jk): in-game face scores equal an offline read of the same atlas; wrong- and right-side boards on surf_classics; a 260 u/s wall with hud_crash_speed 200. Not checked: the sound by ear, a real screen, a lobby.
+
 ## P2186/P2187 Movement sounds
 
 - With an updated client, check that **Settings > Audio > Movement sounds** starts on after upgrading from the old default, and make sure **Effects volume** isn't muted. With Counter-Strike: Source mounted, run on the wooden floor at the start of `surf_beginner` without crouching or holding walk. Listen for wood steps, then turn Movement sounds off and repeat. The Linux smoke test verified the menu writes and sample selection, not speaker output.

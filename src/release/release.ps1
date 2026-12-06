@@ -301,6 +301,9 @@ $ShipGameFiles = @(
     'ftesurf/sound/ftesurf/board_dong.wav'
     'ftesurf/sound/ftesurf/board_bong.wav'
     'ftesurf/sound/ftesurf/board_bell.wav'
+    'ftesurf/sound/ftesurf/joke_ghey.wav'
+    'ftesurf/sound/ftesurf/joke_wasted.wav'
+    'ftesurf/sound/ftesurf/joke_died.wav'
     # Shared SUI chrome: generated in-tree, not third-party artwork.
     'ftesurf/gfx/ui/roundmask.png'
     # Reproducible original quad; texture comes only from the mounted CSS install.

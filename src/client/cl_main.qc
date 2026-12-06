@@ -447,6 +447,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	*/
 	Emit_RegisterCvars();
 	RampWear_Init();                // P1278
+	Joke_Init();                    // P2216
 	Snow_Init();                    // P1286
 	Winter_Init();                  // P1302
 	Weather_Init();                 // P1309
@@ -2207,6 +2208,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Snow_Frame();              // P1319: replacement must act before map precipitation
 		Emit_Frame();
 		RampWear_Frame();
+		Joke_ScoreFrame();         // P2216: needs RampWear_Frame's load
 		Winter_Frame();
 		Weather_Frame();
 		Paint_Frame();
@@ -2442,6 +2444,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 
 		// The replay's own chrome, LAST, so the scrub bar and the close button
 		// sit over the panels rather than under them.
+		Joke_Draw(scr);                 // P2216: GHEY / WASTED / YOU DIED
 		Watch_Draw(scr);
 		// Patch 788: the friend toast over the replay's panels (the run graph sits
 		// where it does); under the profile card and the board, which cover it.
@@ -2561,6 +2564,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (VRec_ConsoleCommand()) return TRUE;     // P1747
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (RampWear_Command(cmdargc)) return TRUE;
+	if (Joke_Command(cmdargc)) return TRUE;
 	if (GA_Command()) return TRUE;
 	if (MA_Command()) return TRUE;
 	if (VM_ConsoleCommand()) return TRUE;

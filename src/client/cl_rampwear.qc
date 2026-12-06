@@ -366,12 +366,12 @@ void() RampWear_Frame =
 	if (rw_req)
 	if (gettime(0) - rw_at > 30) { rw_req = 0; print("rampwear: request timed out; use rampwear_download to retry\n"); }
 	RampWear_DecodeFrame();
-	if (!cvar("r_rampwear")) return;
+	if (!cvar("r_rampwear") && !cvar("hud_ghey")) return;   // P2216: GHEY reads the same load
 	if (strcmp(serverkey("map"), rw_map) || (rw_alloc && bound(0, cvar("r_rampwear_lift"), 0.125) != rw_lift)) RampWear_Load();
 	if (strcmp(rw_tried, rw_map))
 	if (!rw_req)
 	if (RampWear_Allowed()) RampWear_Request(rw_map);
-	if (!rw_n) return;
+	if (!rw_n || !cvar("r_rampwear")) return;
 	// RESTYPE_TEXTURE queries flags=0 and cannot find this no-sRGB/clamped
 	// texture. Query the actual custom material instead; do not deadlock its
 	// first draw on an unrelated unflagged texture-cache entry.

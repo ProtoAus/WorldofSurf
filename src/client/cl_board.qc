@@ -988,6 +988,9 @@ void(vector vin, vector n) Board_Compute =
 	board_time      = board_now;
 };
 
+void(vector org, vector n) Joke_Board;                  // P2216, cl_joke.qc
+void(vector org, vector vel, float onground) Joke_Frame;
+
 // Called only at a new live, graded ramp arrival -- not by Board_Compute,
 // which also builds replay tables. Ground/hops and run resets leave it alone.
 void() Board_PerfectFeedback =
@@ -3156,6 +3159,7 @@ void(vector org, vector vel, float onground) Board_Frame =
 		{
 			Board_Compute(vin, n);
 			if (!rec_wt_build) Board_PerfectFeedback();
+			if (!rec_wt_build) Joke_Board(org, n);
 			// Patch 631: what you arrived with is this frame's energy plus the part
 			// of the clip it already shows -- the value the air segment closes at
 			// below.

@@ -257,6 +257,9 @@ __pycache__/
 !/ftesurf/sound/ftesurf/board_dong.wav
 !/ftesurf/sound/ftesurf/board_bong.wav
 !/ftesurf/sound/ftesurf/board_bell.wav
+!/ftesurf/sound/ftesurf/joke_ghey.wav
+!/ftesurf/sound/ftesurf/joke_wasted.wav
+!/ftesurf/sound/ftesurf/joke_died.wav
 !/ftesurf/models/
 # Generated authored snow mesh is seeded by the release asset procedure.
 /ftesurf/models/snow/*.iqm

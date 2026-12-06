@@ -998,7 +998,8 @@ commit   446af0b756eb1e3bc4c9c998afd70bae5b5b65de
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2089
-patch    2207
+patch    2216
+# P2216 (game QC only, cl_joke.qc + hooks in cl_board/cl_hud/cl_main/cl_rampwear/cl_hudedit): GHEY on a board onto the less ridden face of a two-sided ramp (ramp-wear atlas read with r_readimage), WASTED / YOU DIED when a board or a wall costs hud_crash_loss of the speed; three generated cues. No engine pin, protocol or qcbuild change.
 # P2089: q2e and KEX connections only when the player turns them on (cl_q2e_enable, local-only; off by default) (client engine; no protocol or qcbuild change).
 # P2207: a sky shader reused from an earlier map reloads the faces Image_Purge unloaded (skies went missing a few maps into a session: GL checker, Vulkan black) (client engine only; no protocol or qcbuild change).
 # P2206: Vulkan with vsync on Wayland paces on the compositor's frame callback as OpenGL does (WL_MayRefresh in the Vulkan renderer table, callback asked in VK_DoPresent): input to shown 47-63 -> 14-16 ms (client engine only; no protocol or qcbuild change).

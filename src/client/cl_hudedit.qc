@@ -539,6 +539,10 @@ string(string id, float row) HE_OptDef =
 		                     "|Cycle a different rainbow colour on each letter of Perfect. Other grades and the percentage keep their normal colours.";
 		if (row == 11) return "hud_board_bounce|Perfect bounce|t||"
 		                     "|Bounce the letters of Perfect individually. Other grades and the percentage stay still.";
+		if (row == 12) return "hud_ghey|Wrong side GHEY|t||"
+		                     "|Boarding the side of a ramp most players skip says GHEY, higher each time in a row. Needs the map's ramp wear.";
+		if (row == 13) return "hud_crash|Crash screen|c|0 1 2 3|Off;Wasted;You died;Either"
+		                     "|Hitting a ramp or wall hard enough to lose a third of your speed shows WASTED or YOU DIED.";
 		return "";
 	}
 

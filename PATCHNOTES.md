@@ -21,6 +21,10 @@
 
 ## next
 
+### P2216 Joke screens: GHEY, WASTED and YOU DIED
+- Board the side of a ramp most players skip and the screen says GHEY, a little higher each time you do it in a row. It works on maps with ramp wear, which includes the Story and Event maps.
+- Hit a ramp or a wall hard enough to lose a third of your speed and you get a WASTED or YOU DIED screen. Turn either off in the HUD editor's Boarding panel (Wrong side GHEY, Crash screen).
+
 ## 0.1.86 2026-12-06
 
 ### P2207 Skies no longer disappear after a few map changes

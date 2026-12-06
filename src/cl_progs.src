@@ -138,6 +138,9 @@ client/cl_netmon.qc
 // Boarding_Draw from the HUD stack.  Beside cl_netmon.qc satisfies all four and
 // is the same slot that file documents for the same reason.
 client/cl_boarding.qc
+// P2216: GHEY and the crash screen. After cl_rampwear.qc (rw_*) and cl_keys.qc (rec_wt_on, spc_*);
+// cl_board.qc and cl_hud.qc call it through prototypes, cl_main.qc drives it.
+client/cl_joke.qc
 client/cl_timer.qc
 client/cl_saveloc.qc
 // P920: Timer/Font/Spec helpers first; resume input hooks are in cl_main below.
