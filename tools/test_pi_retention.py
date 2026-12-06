@@ -327,6 +327,34 @@ class Refs(Base):
         k = self.file(self.etc / 'nginx' / 'ssl' / 'site.key', 1); os.chmod(k, 0)
         self.assertEqual(self.run_main()[0], 0)
 
+    def test_a_hidden_unreadable_folder_is_passed_over_unless_mentioned(self):
+        """P2202: an nginx Root step's leftover scratch folder (root 0700) stopped every run from 25 Nov."""
+        if os.geteuid() == 0: self.skipTest('root reads everything')
+        scratch = self.etc / 'nginx' / 'snippets' / '.p2110-nginx-anig3br8'
+        self.file(scratch / 'surfd.conf', 1, ('alias %s/kept-by-scratch/x;' % self.aw).encode()); os.chmod(scratch, 0)
+        self.file(self.etc / 'nginx' / 'snippets' / 'surfd.conf', 1, ('alias %s/live/x;' % self.aw).encode())
+        self.assertIn('%s/live/x' % self.aw, r.config_refs())
+        rc, out = self.run_main('--apply')
+        self.assertEqual(rc, 0, out); self.assertIn('passed over (unreadable scratch folder, mentioned by nothing): %s' % scratch, out)
+        self.file(self.etc / 'nginx' / 'sites-enabled' / 'site', 1, b'include snippets/.p2110-nginx-anig3br8/surfd.conf;')
+        rc, out = self.run_main('--apply')
+        self.assertEqual(rc, 2, out); self.assertIn('configuration mentions it', out)
+
+    def test_a_backup_named_unreadable_folder_is_passed_over_too(self):
+        if os.geteuid() == 0: self.skipTest('root reads everything')
+        locked = self.etc / 'nginx' / 'proto-home-backup-V9dIB9Kx'; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
+        rc, out = self.run_main('--apply')
+        self.assertEqual(rc, 0, out); self.assertIn(str(locked), out)
+
+    def test_any_other_unreadable_folder_still_stops_the_run(self):
+        if os.geteuid() == 0: self.skipTest('root reads everything')
+        for rel in ('nginx/private', 'systemd/system/surfd.service.d', 'systemd/system/.backup.d', 'systemd/user/x-backup.wants'):
+            locked = self.etc / rel; self.file(locked / 'a.conf', 1); os.chmod(locked, 0)
+            rc, out = self.run_main('--apply'); os.chmod(locked, 0o700)
+            self.assertEqual(rc, 2, rel); self.assertIn('STOPPED, nothing removed: %s' % locked, out)
+            for p in locked.iterdir(): p.unlink()
+            locked.rmdir()
+
     def test_an_unreadable_copy_is_skipped_unless_nginx_loads_its_folder(self):
         if os.geteuid() == 0: self.skipTest('root reads everything')
         c = self.file(self.etc / 'nginx' / 'play.proto.bar.conf.pre-zonepub-887ffa7b8eb5', 1); os.chmod(c, 0)

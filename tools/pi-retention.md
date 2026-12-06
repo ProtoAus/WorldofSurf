@@ -14,7 +14,10 @@ the last 2 at most" and "ensure proper rotation". The rule everywhere: **keep th
 
 It **fails closed**: if any configuration file it should read cannot be read (a root installer leaving a drop-in
 0600, an unreadable folder, a failing `crontab -l`), it removes nothing and logs `STOPPED` with the path. Only an
-unreadable copy no loader picks up (root's 0600 `/etc/nginx/*.conf.pre-*`) and TLS keys are passed over.
+unreadable copy no loader picks up (root's 0600 `/etc/nginx/*.conf.pre-*`) and TLS keys are passed over. So is
+(P2202) an unreadable scratch folder an nginx Root step leaves, hidden or named a backup (`/etc/nginx/snippets/.p2192-nginx-*`,
+`/etc/nginx/proto-home-backup-*`), unless readable configuration mentions its name or it is named like a systemd
+folder (`.d`, `.wants`, `.requires`); the log lists each one. From 25 Nov to 6 Dec such folders stopped every run.
 
 Nothing the live configuration names is removed: every systemd unit and drop-in (the surfd drop-in names ~1,170 paths:
 deleting one stops surfd starting), nginx, cron, the surfd home's own files, the live generation's manifest and

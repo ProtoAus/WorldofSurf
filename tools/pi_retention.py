@@ -68,10 +68,39 @@ class Unreadable(Exception):
     """Configuration that could name a live path could not be read: remove nothing."""
 
 
+PASSED = []     # P2202: the unreadable scratch folders config_refs passed over, for the run's log
+SCRATCH_DIR = re.compile(r'^\.(?!\.?$)|backup', re.I)     # hidden, or named a backup
+LOADER_DIR = ('.d', '.wants', '.requires', '.upholds')     # folders systemd reads by name
+
+
+def _scratch_unreadable():
+    """P2202: the scratch folders in CONFIG_TREES we cannot list. nginx Root steps leave theirs behind, root 0700
+    (/etc/nginx/snippets/.p2192-nginx-*, /etc/nginx/proto-home-backup-*), and one stopped every run from 25 Nov.
+    nginx reads a folder's files only through an include that names it (a glob that matched the folder itself would
+    fail the config test), and systemd only its fixed unit folders and <unit>.d/.wants/.requires; so config_refs passes
+    a hidden or backup-named folder over unless readable configuration mentions its name."""
+    out = []
+    def note(e):
+        name = os.path.basename((e.filename or '').rstrip('/'))
+        if isinstance(e, PermissionError) and SCRATCH_DIR.search(name) and not name.endswith(LOADER_DIR):
+            out.append(e.filename.rstrip('/'))
+    for top in CONFIG_TREES:
+        if not os.path.exists(top): continue
+        seen = set()
+        for dp, dn, fn in os.walk(top, onerror=note, followlinks=True):
+            real = os.path.realpath(dp)
+            if real in seen: dn[:] = []; continue
+            seen.add(real)
+    return out
+
+
 def config_refs():
     """Every /srv/nvme path the live configuration names. Raises Unreadable rather than miss one."""
     refs = set()
-    def scan(text): refs.update(m.rstrip('/.') for m in PATH.findall(text))
+    hidden, mentioned = _scratch_unreadable(), set()
+    def scan(text):
+        refs.update(m.rstrip('/.') for m in PATH.findall(text))
+        mentioned.update(h for h in hidden if os.path.basename(h) in text)
     def read(p, code=False):
         try:
             if os.path.islink(p):
@@ -88,10 +117,12 @@ def config_refs():
             if UNREADABLE_OK.search(p) or (BACKUP.match(os.path.basename(p)) and not loaded(p)): return
             raise Unreadable('%s: %s' % (p, e)) from e
     def fail(e): raise Unreadable('%s: %s' % (e.filename, e))
+    def tree_fail(e):
+        if (e.filename or '').rstrip('/') not in hidden: fail(e)
     for top in CONFIG_TREES:
         if not os.path.exists(top): continue
         seen = set()
-        for dp, dn, fn in os.walk(top, onerror=fail, followlinks=True):
+        for dp, dn, fn in os.walk(top, onerror=tree_fail, followlinks=True):
             real = os.path.realpath(dp)
             if real in seen: dn[:] = []; continue       # a link loop
             seen.add(real)
@@ -128,6 +159,9 @@ def config_refs():
             if not stat.S_ISDIR(st.st_mode): continue    # a link or a file is not generation code
             for dp, dn, fn in os.walk(top, onerror=fail):
                 for f in fn: read(os.path.join(dp, f), code=True)
+    if mentioned:
+        raise Unreadable('%s: unreadable, and configuration mentions it' % sorted(mentioned)[0])
+    PASSED[:] = hidden
     return refs
 
 
@@ -352,6 +386,7 @@ def main(argv=None):
     lines = ['%s %s: %d backup copies (%.1f MB), %d task roots, %d checkouts' % (
         stamp(), 'removing' if a.apply else 'would remove', len(files), size / 1e6, len(roots), len(checkouts))]
     lines += ['  ' + p for p in files + roots + checkouts]
+    lines += ['  passed over (unreadable scratch folder, mentioned by nothing): ' + p for p in PASSED]   # P2202
     print('\n'.join(lines)); log_lines(a.log, lines)          # the plan is on record before anything goes
     if not a.apply: return 0
     failed, done = [], 0
