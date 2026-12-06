@@ -11,7 +11,9 @@
 - Look at the compact standings: they now have a dark backdrop (this replaces P1846's "no black rectangle" goal; say if you prefer it without). The tournament clock sits above the run timer and pulses red under 30 s. "Make default" for buzzer beaters is gone; new rooms always start with them on.
 - Automated: native server fixture 64/64, menu fixture 59/62 (the 3 stale button checks fail on main too), three two-client playtests 14/14 each. Not exercised: a buzzer round's cutoff on the synchronized clock, mixed client versions, the old-service fallback.
 
-## Checkpoint routes: `bhop_cooksassistant` and `agtricks`
+## Checkpoint routes: `bhop_anomalous`, `agtricks`, and `bhop_cooksassistant`
+
+- **bhop_anomalous:** Skip a checkpoint and hit END: the timer should stay running and report the missing checkpoints. Then do the three post-start checkpoints in order and hit END for a finish. The loopback timer probe passed; a full ranked run and native replay verification were not part of that probe.
 
 - **Cook's Assistant:** Approach both castle entrances without the ingredients: each soft barrier should slow motion toward the castle (not retreating), and its teleporter should send you back. Try visiting Flour before Wheat and visiting the same pickup twice; neither should count as a missing ingredient. Collect Eggs, Milk, Wheat and Flour (Wheat unlocks Flour), then return through either entrance to finish. On two clients, one player's pickups and restarts should not open or close the other's gate. After `!r`, the gate should be closed again for the restarting runner.
 - **agtricks:** Jump straight from START into END: no finish. Visit the last checkpoint before the others: it shouldn't give credit yet. Start again, follow the four post-start checks in order, and take the last teleporter into the start room: the run should finish without re-arming. Try the return after only three post-start checks: no finish.

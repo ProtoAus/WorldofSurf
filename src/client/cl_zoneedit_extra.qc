@@ -779,6 +779,7 @@ float() ZoneEdit_AddPolygon =
 	z = zone_count; first = zone_ptcount;
 	zone_type[z] = ze_ntype; zone_track[z] = ze_track;
 	zone_seg[z] = ze_nseg; zone_cp[z] = ze_ncp;
+	zone_cp_rule[z] = ZoneEdit_CheckpointRule(ze_track, ze_nseg);
 	zone_first[z] = first; zone_npts[z] = ze_np;
 	zone_bottom[z] = ze_a_z; zone_top[z] = ze_a_z + ze_h;
 	zone_td_kind[z] = ZTD_NONE; zone_td_pos[z] = '0 0 0';

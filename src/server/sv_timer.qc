@@ -1071,6 +1071,14 @@ float run_run_split[FS_MAXPLAYERS * FS_MAXSPLITS];
 float run_pb_cp [FS_MAXTRACKS  * FS_MAXCPS];
 float run_run_cp[FS_MAXPLAYERS * FS_MAXCPS];
 
+// One bit per logical checkpoint's first region, independent of the split/HUD cap.
+// 24 bits fit exactly in a QC float, including the existing float rewind rows.
+#define REQ_CP_BITS 24i
+#define REQ_CP_WORDS ((float)(((int)ZONE_MAX + REQ_CP_BITS - 1i) / REQ_CP_BITS))
+float run_req_cp[FS_MAXPLAYERS * REQ_CP_WORDS];
+float *(entity e) SV_RequiredRow;
+void(float *row, float track, float seg) SV_RequiredRestart;
+
 // The pre-start ring.  Eight parallel arrays rather than one of structures
 // because QC has neither, and because the recorder writes them in a block.
 // rec_pad_mv and rec_pad_key joined them in v3: the padding is real recording --
@@ -1606,10 +1614,8 @@ float() SV_RecEnabled =
     * it makes the ordinal monotone, which is what lets STAT_FS_TIMERCP double as
       its own edge and what makes run_run_cp[] addressable.
 
-  This is Momentum's `checkpointsOrdered`, which is true in every shipped zone
-  file I have looked at and which the parser does not read yet -- so it is being
-  implemented by convention rather than from the key.  The key is right there in
-  the file for the day a map disagrees; see the ignored-keys note in sh_zones.qc.
+  This is split presentation, not route eligibility. Required checkpoints have
+  their own per-attempt state, so a high ordinal cannot stand in for skipped ones.
 */
 .float  run_t_cpmax;             // highest checkpoint ordinal recorded this run
 .float  run_t_cpn;               // that ordinal, networked; 0 = none yet
@@ -11063,6 +11069,7 @@ void(entity e, float ticks) SV_StageFail =
 {
 	e.run_st_fails = e.run_st_fails + 1;
 	e.lobby_sty_fails = e.lobby_sty_fails + 1;      // Patch 856: "first try every stage"
+	SV_RequiredRestart(SV_RequiredRow(e), e.run_t_track, e.run_t_seg);
 
 	e.run_t_split = ticks;
 	e.run_t_delta = 0;
@@ -11560,6 +11567,135 @@ void(entity e) SV_TimerClearSplits =
 	base = e.run_t_slot * FS_MAXCPS;
 	for (i = 0; i < FS_MAXCPS; i = i + 1)
 		run_run_cp[base + i] = 0;
+
+	base = e.run_t_slot * REQ_CP_WORDS;
+	for (i = 0; i < REQ_CP_WORDS; i++)
+		run_req_cp[base + i] = 0;
+};
+
+float *(entity e) SV_RequiredRow =
+{
+	if (e.run_t_slot < 0)
+		return __NULL__;
+	return &run_req_cp[e.run_t_slot * REQ_CP_WORDS];
+};
+
+float(float track) SV_RequiredTrack =
+{
+	if (track < 0 || track >= ZONE_MAXTRACKS)
+		return FALSE;
+	return zone_req_past[track] > 0i;
+};
+
+int(int i) SV_RequiredBit = { return 1i << (i % REQ_CP_BITS); };
+
+float(float *row, int i) SV_RequiredSeen =
+{
+	if (!row)
+		return FALSE;
+	return (float)((int)row[i / REQ_CP_BITS] & SV_RequiredBit(i)) != 0;
+};
+
+void(float *row, int i, float seen) SV_RequiredMark =
+{
+	local int word, bit;
+	word = i / REQ_CP_BITS;
+	bit = SV_RequiredBit(i);
+	if (seen)
+		row[word] = (float)((int)row[word] | bit);
+	else
+		row[word] = (float)((int)row[word] & ~bit);
+};
+
+void(float *row, float track, float seg) SV_RequiredRestart =
+{
+	local int z;
+	if (!row || !SV_RequiredTrack(track))
+		return;
+	for (z = zone_req_first[track]; z < zone_req_past[track]; z++)
+		if (zone_req[z] == z + 1i && zone_track[z] == track && zone_seg[z] == seg)
+			SV_RequiredMark(row, z, FALSE);
+};
+
+float(float *row, float track, float first, float past) SV_RequiredMissing =
+{
+	local int z;
+	local float missing;
+	if (!SV_RequiredTrack(track))
+		return 0;
+	missing = 0;
+	for (z = zone_req_first[track]; z < zone_req_past[track]; z++)
+		if (zone_req[z] == z + 1i && zone_track[z] == track)
+		if (zone_seg[z] >= first && zone_seg[z] < past)
+		if (!SV_RequiredSeen(row, z))
+			missing++;
+	return missing;
+};
+
+// Earliest contact on the sweep, using the same geometry and hull as the timer.
+// Only needed for new hits on ordered routes; coincident contacts may count together.
+float(float z, vector from, vector to, vector mn, vector mx) SV_RequiredContact =
+{
+	local float lo, hi, mid, i;
+	if (!run_t_swept)
+		return 1;
+	if (SV_ZoneHit(z, from, from, mn, mx))
+		return 0;
+	lo = 0;
+	hi = 1;
+	for (i = 0; i < 12; i++)
+	{
+		mid = (lo + hi) * 0.5;
+		if (SV_ZoneHit(z, from, from + (to - from) * mid, mn, mx))
+			hi = mid;
+		else
+			lo = mid;
+	}
+	return hi;
+};
+
+float req_contact[ZONE_MAX];
+float(float *row, float track, float seg, vector from, vector to, vector mn, vector mx) SV_RequiredCollect =
+{
+	local int z, id, prev;
+	local float hit, highest;
+
+	if (!row || !SV_RequiredTrack(track))
+		return 0;
+	for (z = zone_req_first[track]; z < zone_req_past[track]; z++)
+	{
+		id = zone_req[z] - 1i;
+		if (id < 0i || zone_track[z] != track || zone_seg[z] != seg)
+			continue;
+		if (id == z)
+			req_contact[id] = -1;
+		if (!SV_RequiredSeen(row, id))
+		if (SV_ZoneHit(z, from, to, mn, mx))
+		{
+			hit = 0;
+			if (zone_cp_rule[z] == ZCP_ORDERED)
+				hit = SV_RequiredContact(z, from, to, mn, mx);
+			if (req_contact[id] < 0 || hit < req_contact[id])
+				req_contact[id] = hit;
+		}
+	}
+	// Apply in checkpoint order, but don't accept a later gate that the sweep
+	// touched before its predecessor. One gate may have several hit regions.
+	highest = 0;
+	for (z = zone_req_first[track]; z < zone_req_past[track]; z++)
+	{
+		if (zone_req[z] != z + 1i || zone_track[z] != track || zone_seg[z] != seg)
+			continue;
+		if (req_contact[z] < 0)
+			continue;
+		prev = zone_req_prev[z] - 1i;
+		if (prev >= 0i)
+			if (!SV_RequiredSeen(row, prev) || req_contact[prev] > req_contact[z])
+				continue;
+		SV_RequiredMark(row, z, TRUE);
+		highest = zone_cp[z];
+	}
+	return highest;
 };
 
 /*
@@ -14665,6 +14801,7 @@ void(entity e) SV_TimerRestartSeg =
 	// it, or the scan sees no change and the next stage boundary is missed.
 	// run_t_armzone is deliberately NOT cleared: nothing is being re-armed.
 	e.run_t_azone = e.run_t_evzone = e.run_t_cpzone = -1;
+	SV_RequiredRestart(SV_RequiredRow(e), e.run_t_track, e.run_t_seg);
 
 	sprint(e, PRINT_HIGH, sprintf("^3stage %g restarted^7 -- the run clock keeps going\n",
 	                              e.run_t_seg + 1));
@@ -15990,21 +16127,48 @@ void(entity e, float cpn, float ticks) SV_TimerCheckpoint =
   A stage or end zone crossed WHILE RUNNING.  Nothing here arms anything --
   arming is a separate question about a possibly different zone, asked below.
 */
-// agtricks lists five required, ordered checkpoints in its zone file. The
-// first region is loaded as START; the four remaining regions are splits.
-// Scope this rule to its main track: the flags on other maps have historically
-// been advisory in WoS and aren't being audited here.
-float(entity e) SV_AgRoute = { return e.run_t_track == 0 && mapname == "agtricks"; };
-
-float(entity e) SV_TimerEndAllowed =
+float(entity e, float z, float notify) SV_TimerBoundaryAllowed =
 {
-	if (e.run_t_track != 0)
-		return TRUE;
-	if (mapname == "agtricks")
-		return e.run_t_cpmax >= 4;
-	if (vbsp_io_on && mapname == "bhop_cooksassistant")
+	local float first, missing;
+	first = zone_type[z] == ZONE_END ? e.run_t_startseg : e.run_t_seg;
+	missing = SV_RequiredMissing(SV_RequiredRow(e), e.run_t_track, first, zone_seg[z]);
+	if (missing)
+	{
+		if (notify)
+			sprint(e, PRINT_HIGH, sprintf("^3timer:^7 %d required checkpoint(s) still missing\n", missing));
+		return FALSE;
+	}
+	// Cook's route gates its teleport on BSP pickups, not timer checkpoints.
+	if (zone_type[z] == ZONE_END && e.run_t_track == 0 && vbsp_io_on && mapname == "bhop_cooksassistant")
 		return SV_CookReady(e);
 	return TRUE;
+};
+
+float(entity e, float start) SV_TimerReturnFinish =
+{
+	local float z;
+	local vector a, b, c, d;
+	if (!SV_RequiredTrack(e.run_t_track) || zone_track[start] != e.run_t_track)
+		return FALSE;
+	if (e.run_t_tpfin)
+		return TRUE;
+	if (e.run_t_tpnow)
+		return FALSE;
+	// A loop can return through START and only then walk into its nested END.
+	// Keep a completed route alive on that approach, not at unrelated starts.
+	a = zone_zmins[start];
+	b = zone_zmaxs[start];
+	for (z = 0; z < zone_count; z++)
+	{
+		if (zone_type[z] != ZONE_END || zone_track[z] != e.run_t_track)
+			continue;
+		c = zone_zmins[z];
+		d = zone_zmaxs[z];
+		if (a_x <= d_x && b_x >= c_x && a_y <= d_y && b_y >= c_y && a_z <= d_z && b_z >= c_z)
+		if (SV_TimerBoundaryAllowed(e, z, FALSE))
+			return TRUE;
+	}
+	return FALSE;
 };
 
 void(entity e, float z) SV_TimerEvent =
@@ -16022,7 +16186,7 @@ void(entity e, float z) SV_TimerEvent =
 
 	if (ty == ZONE_END)
 	{
-		if (!SV_TimerEndAllowed(e))
+		if (!SV_TimerBoundaryAllowed(e, z, TRUE))
 			return;
 		SV_TimerFinish(e, ticks);
 
@@ -16086,6 +16250,8 @@ void(entity e, float z) SV_TimerEvent =
 		// 2 through run_t_pendarm exactly as every other stage run does.
 		if (sg == e.run_t_startseg + 1)
 		{
+			if (!SV_TimerBoundaryAllowed(e, z, TRUE))
+				return;
 			SV_TimerFinish(e, ticks);
 
 			// ...and this zone is also where the next stage run begins.  Held
@@ -16100,6 +16266,7 @@ void(entity e, float z) SV_TimerEvent =
 	// Out of order (skipped one, or came back up one) is left alone rather
 	// than guessed at.
 	if (sg == e.run_t_seg + 1)
+	if (SV_TimerBoundaryAllowed(e, z, TRUE))
 		SV_TimerSplit(e, sg, ticks);
 };
 
@@ -16668,11 +16835,8 @@ void(entity e, float z) SV_TimerTryArm =
 	if (zone_type[z] == ZONE_START || zone_type[z] == ZONE_STAGE)
 		SV_MomProgressAt(e, z);
 
-	// agtricks finishes inside START. Don't re-arm a completed route before
-	// its END event, or on the final walk from START to END.
 	if (zone_type[z] == ZONE_START && e.run_t_state == TS_RUNNING)
-	if (SV_AgRoute(e) && SV_TimerEndAllowed(e))
-	if (e.run_t_tpfin || !e.run_t_tpnow)
+	if (SV_TimerReturnFinish(e, z))
 		return;
 
 	/*
@@ -17481,7 +17645,8 @@ void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
   verifier's latch set, seeded from the file's `zseed`; nothing here touches an
   entity or a live player's timer.
 */
-float vf_evzone, vf_azone, vf_track, vf_stagerun, vf_startseg;
+float vf_evzone, vf_azone, vf_track, vf_stagerun, vf_startseg, vf_seg;
+float vf_req_cp[REQ_CP_WORDS];
 
 // The zone pin as the header states it ("<src> <crc> <swept> <hull> <live>"),
 // for the engine to compare as a string; "" when this map has no table.
@@ -17510,24 +17675,26 @@ string() SV_VerifyZoneFullPin =
 
 void(float evzone, float azone, float track, float stagerun, float startseg) SV_VerifyBegin =
 {
+	local float i;
 	vf_evzone = evzone;
 	vf_azone = azone;
 	vf_track = track;
 	vf_stagerun = stagerun;
-	vf_startseg = startseg;
+	vf_startseg = vf_seg = startseg;
+	for (i = 0; i < REQ_CP_WORDS; i++)
+		vf_req_cp[i] = 0;
 };
 
 /*
   One packet: 0 nothing, 1 the run finishes here, 2 a cancel zone was crossed,
   3 the START of this track was re-entered (a note: bhop starts differ).
-  SV_TimerEvent's rule: an END of the run's track finishes any run; a stage run
-  also finishes on the STAGE after its own.  Nested ifs, this file's rule --
-  zone_track[-1] kills the VM.
+  A stage run can also finish at the next STAGE. Both boundaries use the same
+  required-checkpoint test as SV_TimerEvent.
 */
 float(vector lastp, vector p, vector pmaxs) SV_VerifyStep =
 {
 	local vector mx;
-	local float ez, az, r;
+	local float ez, az, r, reqcp;
 
 	mx = PM_HULL_MAXS;
 	if (run_t_hulllive)
@@ -17536,6 +17703,7 @@ float(vector lastp, vector p, vector pmaxs) SV_VerifyStep =
 	if (zs_cancel)
 		return 2;
 
+	reqcp = SV_RequiredCollect(&vf_req_cp[0], vf_track, vf_seg, lastp, p, PM_HULL_MINS, mx);
 	r = 0;
 	az = zs_az;
 	if (az != vf_azone)
@@ -17548,16 +17716,26 @@ float(vector lastp, vector p, vector pmaxs) SV_VerifyStep =
 	}
 
 	ez = zs_ez;
-	if (ez != vf_evzone)
+	if (ez != vf_evzone || reqcp)
 	{
 		if (ez >= 0)
 		if (zone_track[ez] == vf_track)
 		{
 			if (zone_type[ez] == ZONE_END)
-				r = 1;
-			else if (vf_stagerun)
-			if (zone_seg[ez] == vf_startseg + 1)
-				r = 1;
+			{
+				if (!SV_RequiredMissing(&vf_req_cp[0], vf_track, vf_startseg, zone_seg[ez]))
+					r = 1;
+			}
+			else if (zone_seg[ez] == vf_seg + 1)
+			{
+				if (!SV_RequiredMissing(&vf_req_cp[0], vf_track, vf_seg, zone_seg[ez]))
+				{
+					if (vf_stagerun)
+						r = 1;
+					else
+						vf_seg = zone_seg[ez];
+				}
+			}
 		}
 		vf_evzone = ez;
 	}
@@ -17570,6 +17748,7 @@ void() SV_VerifyRestart =
 {
 	vf_azone = -1;
 	vf_evzone = -1;
+	SV_RequiredRestart(&vf_req_cp[0], vf_track, vf_seg);
 };
 
 // Patch 478: a ghost carried an armed body out of its box (SV_TimerFrame).  An
@@ -17654,7 +17833,7 @@ void(entity e) SV_TimerGhostEnd =
 
 void(entity e) SV_TimerFrame =
 {
-	local float az, ez, cp, cancel;
+	local float az, ez, cp, cancel, reqcp;
 	local float bhopz, bhopstate, bhopdirty, bhopcheat, bhoptrack;
 	local vector bhophv;
 	local float sz, sin, shit;      // build 43: OUR stage's own boundary box
@@ -18007,20 +18186,28 @@ void(entity e) SV_TimerFrame =
 	  stage 1.  Arming first would re-arm you as a STAGE run and throw away
 	  the track run you had just begun.
 	*/
+	// Credit a required checkpoint on the boundary packet before testing that
+	// boundary. Teleport/warp paths have already rebased lastp to the landing.
+	reqcp = 0;
+	if (e.run_t_state == TS_RUNNING)
+	{
+		reqcp = SV_RequiredCollect(SV_RequiredRow(e), e.run_t_track, e.run_t_seg, lastp, p, mn, mx);
+		if (reqcp > e.run_t_cpmax)
+			SV_TimerCheckpoint(e, reqcp, SV_TimerTicks(e));
+	}
 	e.run_t_tpnow = (tp && run_t_tpreset);
-	// Patch 775: step 3 below finishes the run on this packet's event: the re-arm must
-	// not cancel it first (agtricks' finish teleport lands inside its START and END).
+	// Patch 775: step 3 can finish on this packet; don't re-arm the run first.
 	e.run_t_tpfin = FALSE;
 	if (ez >= 0)
-	if (ez != e.run_t_evzone)
+	if (ez != e.run_t_evzone || reqcp)
 	if (zone_track[ez] == e.run_t_track)
 	{
 		if (zone_type[ez] == ZONE_END)
-			e.run_t_tpfin = SV_TimerEndAllowed(e);
+			e.run_t_tpfin = SV_TimerBoundaryAllowed(e, ez, FALSE);
 		else if (e.run_t_stagerun)
 		if (zone_type[ez] == ZONE_STAGE)
 		if (zone_seg[ez] == e.run_t_startseg + 1)
-			e.run_t_tpfin = TRUE;
+			e.run_t_tpfin = SV_TimerBoundaryAllowed(e, ez, FALSE);
 	}
 	if (az != e.run_t_azone)
 	{
@@ -18049,8 +18236,8 @@ void(entity e) SV_TimerFrame =
 	}
 	e.run_t_tpnow = e.run_t_tpfin = FALSE;
 
-	// 3. Crossing a stage or end zone while the clock is running.
-	if (ez != e.run_t_evzone)
+	// 3. Crossing a boundary, or collecting a gate while still inside one.
+	if (ez != e.run_t_evzone || reqcp)
 	{
 		if (ez >= 0)
 			SV_TimerEvent(e, ez);
@@ -18241,8 +18428,7 @@ void(entity e) SV_TimerFrame =
 				{
 					if (zone_cp[cp] > 0)
 					{
-						if (zone_cp[cp] > e.run_t_cpmax)
-						if (!SV_AgRoute(e) || zone_cp[cp] == e.run_t_cpmax + 1)
+						if (!zone_req[cp] && zone_cp[cp] > e.run_t_cpmax)
 							SV_TimerCheckpoint(e, zone_cp[cp], SV_TimerTicks(e));
 					}
 				}

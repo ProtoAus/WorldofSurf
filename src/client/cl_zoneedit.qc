@@ -386,6 +386,7 @@ void(float i, float j) ZoneEdit_Swap =
 	f = zone_track[i];   zone_track[i]   = zone_track[j];   zone_track[j]   = f;
 	f = zone_seg[i];     zone_seg[i]     = zone_seg[j];     zone_seg[j]     = f;
 	f = zone_cp[i];      zone_cp[i]      = zone_cp[j];      zone_cp[j]      = f;
+	f = zone_cp_rule[i]; zone_cp_rule[i] = zone_cp_rule[j]; zone_cp_rule[j] = f;
 	f = zone_first[i];   zone_first[i]   = zone_first[j];   zone_first[j]   = f;
 	f = zone_npts[i];    zone_npts[i]    = zone_npts[j];    zone_npts[j]    = f;
 	f = zone_bottom[i];  zone_bottom[i]  = zone_bottom[j];  zone_bottom[j]  = f;
@@ -394,6 +395,17 @@ void(float i, float j) ZoneEdit_Swap =
 	f = zone_td_yaw[i];  zone_td_yaw[i]  = zone_td_yaw[j];  zone_td_yaw[j]  = f;
 	v = zone_td_pos[i];  zone_td_pos[i]  = zone_td_pos[j];  zone_td_pos[j]  = v;
 	s = zone_td_name[i]; zone_td_name[i] = zone_td_name[j]; zone_td_name[j] = s;
+};
+
+float(float track, float seg) ZoneEdit_CheckpointRule =
+{
+	local float z, rule;
+	rule = ZCP_OPTIONAL;
+	for (z = 0; z < zone_count; z++)
+		if (zone_track[z] == track && zone_seg[z] == seg)
+		if (zone_type[z] == ZONE_START || zone_type[z] == ZONE_STAGE)
+			rule = max(rule, zone_cp_rule[z]);
+	return rule;
 };
 
 /*
@@ -425,7 +437,11 @@ void() ZoneEdit_Touch =
 				ze_sel = j;
 		}
 	for (z = 0; z < zone_count; z = z + 1)
+	{
+		if (zone_type[z] == ZONE_CHECKPOINT)
+			zone_cp_rule[z] = ZoneEdit_CheckpointRule(zone_track[z], zone_seg[z]);
 		Zone_Finish(z);
+	}
 	Zone_Hash();
 	ze_dirty = TRUE;
 };
@@ -449,6 +465,7 @@ void(float z) ZoneEdit_Remove =
 		zone_track[i]   = zone_track[i + 1];
 		zone_seg[i]     = zone_seg[i + 1];
 		zone_cp[i]      = zone_cp[i + 1];
+		zone_cp_rule[i] = zone_cp_rule[i + 1];
 		zone_first[i]   = zone_first[i + 1];
 		zone_npts[i]    = zone_npts[i + 1];
 		zone_bottom[i]  = zone_bottom[i + 1];
@@ -481,6 +498,7 @@ float(float type, float track, float seg, float cpn, vector a, vector b, float b
 	zone_track[z]   = track;
 	zone_seg[z]     = seg;
 	zone_cp[z]      = cpn;
+	zone_cp_rule[z] = ZoneEdit_CheckpointRule(track, seg);
 	zone_first[z]   = zone_ptcount;
 	zone_npts[z]    = 4;
 	zone_bottom[z]  = bottom;
@@ -598,7 +616,7 @@ float(filestream f, float type, float track, float seg, float cpn) ZoneEdit_Writ
 
 void(filestream f, float track) ZoneEdit_WriteTrack =
 {
-	local float z, nseg, si, c, last;
+	local float z, nseg, si, c, last, rule;
 
 	nseg = 1;       // segments[0] is always there: it holds the start
 	for (z = 0; z < zone_count; z = z + 1)
@@ -610,7 +628,12 @@ void(filestream f, float track) ZoneEdit_WriteTrack =
 	for (si = 0; si < nseg; si = si + 1)
 	{
 		// checkpoints[0] is the segment's own start: the start zone, or a stage.
-		fputs(f, si ? ",{\"checkpoints\":[{\"regions\":[" : "{\"checkpoints\":[{\"regions\":[");
+		fputs(f, si ? ",{" : "{");
+		rule = ZoneEdit_CheckpointRule(track, si);
+		if (rule)
+			fputs(f, rule == ZCP_ORDERED ? "\"checkpointsRequired\":true,\"checkpointsOrdered\":true,"
+			                            : "\"checkpointsRequired\":true,\"checkpointsOrdered\":false,");
+		fputs(f, "\"checkpoints\":[{\"regions\":[");
 		ZoneEdit_WriteRegions(f, si ? ZONE_STAGE : ZONE_START, track, si, -1);
 		fputs(f, "]}");
 		last = 0;

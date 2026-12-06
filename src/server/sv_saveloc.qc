@@ -1337,6 +1337,19 @@ void(string dir, string old) SL_StateRecover =
 
 // TRUE only for matching immediate state readback and no known buffered-prefix
 // failure. Other save callers retain their warm/legacy behavior; retry needs it.
+// The bits identify built regions, not just checkpoint ordinals. Only restore
+// them against the same zone table; old saves have no required-gate progress.
+void(float f, float *row, float track) SV_SaveRequiredCP =
+{
+	local float i;
+	if (!row || !SV_RequiredTrack(track) || zone_crc == "")
+		return;
+	fputs(f, sprintf("reqcpcrc %s\n", zone_crc));
+	for (i = 0; i < REQ_CP_WORDS; i++)
+		if (row[i] > 0)
+			fputs(f, sprintf("reqcp %d %d\n", i, row[i]));
+};
+
 float(entity e, float id, float seq) SV_SaveWriteState =
 {
 	local filestream f;
@@ -1694,6 +1707,8 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	for (i = 1; i < FS_MAXCPS; i = i + 1)
 		if (SV_TimerGetRunCP(e, i) > 0)
 			fputs(f, sprintf("runcp %d %d\n", i, SV_TimerGetRunCP(e, i)));
+
+	SV_SaveRequiredCP(f, SV_RequiredRow(e), e.run_t_track);
 
 	// The recorder.
 	fputs(f, sprintf("reclines %d\n", mark));
@@ -2212,7 +2227,8 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	local float rwd;                // Patch 477, a rewind save (see REWIND)
 	local string fcrc;              // Patch 450, the file's *mapcrc ("" = absent)
 	local float srun;               // build 57, a stage-only run; -1 = the key was absent
-	local float az, ez, am, cz, cmx;
+	local float az, ez, am, cz, cmx, reqmatch, reqword, reqval;
+	local float *reqrow;
 	local float rpit, ryaw, rduck;
 	local float wasrec;             // Patch 426: recording when the rewind began
 	local float hadrec;             // Patch 441 r3: ...and when the LOAD began
@@ -2303,6 +2319,8 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	// fewer splits than the run currently in progress must not inherit the
 	// leftovers of the one it is replacing.
 	SV_TimerClearSplits(e);
+	reqrow = SV_RequiredRow(e);
+	reqmatch = FALSE;
 
 	row = 0;
 	while (row < buf_getsize(rows))
@@ -2432,6 +2450,24 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		{
 			if (n >= 3)
 				SV_TimerSetRunSplit(e, stof(argv(1)), stof(argv(2)));
+			continue;
+		}
+
+		if (k == "reqcpcrc")
+		{
+			reqmatch = (n == 2 && zone_crc != "" && !strcmp(argv(1), zone_crc));
+			continue;
+		}
+		if (k == "reqcp")
+		{
+			if (reqmatch && reqrow && n == 3)
+			{
+				reqword = stof(argv(1));
+				reqval = stof(argv(2));
+				if (reqword >= 0 && reqword < REQ_CP_WORDS && reqword == floor(reqword))
+				if (reqval >= 0 && reqval < 16777216 && reqval == floor(reqval))
+					reqrow[reqword] = reqval;
+			}
 			continue;
 		}
 
@@ -4274,7 +4310,8 @@ void(entity e) SV_SaveLocCreate =
 #define RW_NATIVEBASE (RW_STATEBASE + RW_STATECOLS) // P1061: token, native dense slot
 #define RW_SPLITBASE (RW_NATIVEBASE + 2)
 #define RW_CPBASE    (RW_SPLITBASE + FS_MAXSPLITS)
-#define RW_STRIDE    (RW_CPBASE + FS_MAXCPS)
+#define RW_REQBASE   (RW_CPBASE + FS_MAXCPS)
+#define RW_STRIDE    (RW_REQBASE + REQ_CP_WORDS)
 void(entity e, float b) SV_RewindStateSample;
 
 // 32 slots of RW_CAP with state columns is ~53 MiB, allocated lazily per

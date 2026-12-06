@@ -54,14 +54,10 @@
   Region totals across the library: start 1770, end 1901, stage 1452,
   checkpoint 1455, cancel 138, allowBhop 3217, overbounce 5.
 
-  KEYS THIS PARSER STILL IGNORES, and what depends on that.  A segment carries
-  `checkpointsRequired`, `checkpointsOrdered` and `limitStartGroundSpeed`; a
-  track carries `stagesEndAtStageStarts` and `bhopEnabled`.  None is read.  The
-  build 19 checkpoint timing implements `checkpointsOrdered: true` by convention
-  -- it only ever counts a gate whose ordinal is higher than the highest reached
-  so far -- which is correct for every shipped file I have looked at and is what
-  makes a multi-region gate count once.  A map that genuinely wanted unordered
-  checkpoints would need the key read here; nothing else has to change.
+  `checkpointsRequired` gates the segment boundary on every logical checkpoint
+  after index 0. `checkpointsOrdered` additionally requires those hits in order.
+  Missing or false `checkpointsRequired` leaves the checkpoints as timed splits.
+  Still ignored here: `limitStartGroundSpeed`, `stagesEndAtStageStarts`, `bhopEnabled`.
 
   WHERE A TELEPORT ACTUALLY GOES
   ------------------------------
@@ -148,6 +144,15 @@ float  zone_seg[ZONE_MAX];          // segment index within the track
   run_pb_cp, which is keyed on the track for the same reason run_pb_split is.
 */
 float  zone_cp[ZONE_MAX];
+#define ZCP_OPTIONAL  0
+#define ZCP_REQUIRED  1
+#define ZCP_ORDERED   2             // required, in the order authored
+#define ZONE_MAXTRACKS 12           // P1461: = FS_MAXTRACKS, main + 11 bonuses
+float zone_cp_rule[ZONE_MAX];        // segment policy, on START/STAGE and CHECKPOINT
+int zone_req[ZONE_MAX];             // first region of the logical checkpoint + 1, or 0
+int zone_req_prev[ZONE_MAX];        // preceding required checkpoint in an ordered segment
+int zone_req_first[ZONE_MAXTRACKS];
+int zone_req_past[ZONE_MAXTRACKS];
 float  zone_first[ZONE_MAX];        // index into zone_pt
 float  zone_npts[ZONE_MAX];
 float  zone_bottom[ZONE_MAX];
@@ -285,12 +290,52 @@ string(float s) Zone_SourceTag =
   was set against", not "did someone forge one".
 */
 void() Zone_EndCover;
+void() Zone_BuildRequired =
+{
+	local float z, track, seg, ordinal;
+	local int id, prev;
+
+	for (track = 0; track < ZONE_MAXTRACKS; track++)
+		zone_req_first[track] = zone_req_past[track] = 0i;
+	track = seg = ordinal = -1;
+	id = prev = 0i;
+	for (z = 0; z < zone_count; z++)
+	{
+		zone_req[z] = zone_req_prev[z] = 0i;
+		if (zone_type[z] != ZONE_CHECKPOINT || !zone_cp_rule[z] || zone_cp[z] <= 0)
+			continue;
+		if (zone_track[z] < 0 || zone_track[z] >= ZONE_MAXTRACKS)
+			continue;
+		if (track != zone_track[z] || seg != zone_seg[z])
+		{
+			track = zone_track[z];
+			seg = zone_seg[z];
+			ordinal = -1;
+			id = 0i;
+		}
+		// Regions of one logical checkpoint are consecutive in the built table.
+		if (ordinal != zone_cp[z])
+		{
+			prev = id;
+			ordinal = zone_cp[z];
+			id = (int)z + 1i;
+		}
+		if (!zone_req_past[track])
+			zone_req_first[track] = (int)z;
+		zone_req_past[track] = (int)z + 1i;
+		zone_req[z] = id;
+		if (zone_cp_rule[z] == ZCP_ORDERED)
+			zone_req_prev[z] = prev;
+	}
+};
+
 void() Zone_Hash =
 {
 	local float z, p, e, b;
 	local vector v;
 
 	Zone_EndCover();
+	Zone_BuildRequired();
 	zone_generation = zone_generation + 1i;
 	if (zone_crc != "")
 	{
@@ -309,6 +354,8 @@ void() Zone_Hash =
 		bufstr_add(b, sprintf("z %d %d %d %d %.3f %.3f",
 		                      zone_type[z], zone_track[z], zone_seg[z],
 		                      zone_cp[z], zone_bottom[z], zone_top[z]), TRUE);
+		if (zone_req[z])
+			bufstr_add(b, sprintf("required %d", zone_cp_rule[z]), TRUE);
 
 		e = zone_first[z] + zone_npts[z];
 		for (p = zone_first[z]; p < e; p = p + 1)
@@ -337,7 +384,7 @@ float(vector v) Zone_HashVectorFinite =
 
 string() Zone_FullHash =
 {
-	local float z, p, b, valid;
+	local float z, p, b, valid, required_rows;
 	local vector v;
 	local string result;
 
@@ -352,6 +399,7 @@ string() Zone_FullHash =
 	if (b < 0)
 		return "";
 	bufstr_add(b, sprintf("zones1 %d %d %.9g", zone_count, zone_ptcount, zone_maxvel), TRUE);
+	required_rows = 0;
 	for (z = 0; z < zone_count; z = z + 1)
 	{
 		valid = (Zone_HashFinite(zone_type[z]) && Zone_HashFinite(zone_track[z])
@@ -373,6 +421,11 @@ string() Zone_FullHash =
 		}
 		bufstr_add(b, sprintf("z %.9g %.9g %.9g %.9g",
 		                      zone_type[z], zone_track[z], zone_seg[z], zone_cp[z]), TRUE);
+		if (zone_req[z])
+		{
+			bufstr_add(b, sprintf("required %d", zone_cp_rule[z]), TRUE);
+			required_rows++;
+		}
 		bufstr_add(b, sprintf("b %.9g %.9g %.9g %.9g",
 		                      zone_first[z], zone_npts[z], zone_bottom[z], zone_top[z]), TRUE);
 		v = zone_centre[z];
@@ -392,7 +445,7 @@ string() Zone_FullHash =
 		}
 		bufstr_add(b, sprintf("p %.9g %.9g %.9g", v_x, v_y, v_z), TRUE);
 	}
-	if (buf_getsize(b) != 1 + 5 * zone_count + zone_ptcount)
+	if (buf_getsize(b) != 1 + 5 * zone_count + required_rows + zone_ptcount)
 	{
 		buf_del(b);
 		return "";
@@ -468,6 +521,7 @@ void() Zone_Clear =
 	}
 
 	zone_count = 0;
+	Zone_BuildRequired();
 	zone_ptcount = 0;
 	zone_source = ZSRC_NONE;
 	zone_overflow = FALSE;
@@ -1408,6 +1462,7 @@ float(int rgn, float type, float track, float seg, float cpn) Zone_AddRegion =
 	zone_track[z]  = track;
 	zone_seg[z]    = seg;
 	zone_cp[z]     = cpn;
+	zone_cp_rule[z] = ZCP_OPTIONAL;
 	zone_first[z]  = zone_ptcount;
 	zone_npts[z]   = n;
 	zone_bottom[z] = json_get_float(json_find_object_child(rgn, "bottom"));
@@ -1487,7 +1542,7 @@ float(int arr, float type, float track, float seg, float cpn) Zone_AddRegionArra
 float(int track, float tracknum) Zone_AddTrack =
 {
 	local int zones, segs, seg, cps, cp, endz;
-	local float si, ci, nseg, ncp, type, cpn;
+	local float si, ci, nseg, ncp, type, cpn, rule, first, z;
 
 	zones = json_find_object_child(track, "zones");
 
@@ -1500,6 +1555,13 @@ float(int track, float tracknum) Zone_AddTrack =
 		seg = json_get_child_at_index(segs, si);
 		cps = json_find_object_child(seg, "checkpoints");
 		ncp = json_get_length(cps);
+		rule = ZCP_OPTIONAL;
+		if (json_get_float(json_find_object_child(seg, "checkpointsRequired")))
+		{
+			rule = ZCP_REQUIRED;
+			if (json_get_float(json_find_object_child(seg, "checkpointsOrdered")))
+				rule = ZCP_ORDERED;
+		}
 
 		for (ci = 0; ci < ncp; ci = ci + 1)
 		{
@@ -1515,10 +1577,13 @@ float(int track, float tracknum) Zone_AddTrack =
 			if (type == ZONE_CHECKPOINT)
 				cpn = cpn + 1;
 
+			first = zone_count;
 			if (!Zone_AddRegionArray(json_find_object_child(cp, "regions"),
 			                         type, tracknum, si,
 			                         (type == ZONE_CHECKPOINT) ? cpn : 0))
 				return FALSE;
+			for (z = first; z < zone_count; z++)
+				zone_cp_rule[z] = rule;
 		}
 	}
 
@@ -1678,7 +1743,6 @@ float(string cn) Zone_LegacyType =
 	return -1;
 };
 
-#define ZONE_MAXTRACKS 12      // P1461: = FS_MAXTRACKS (sv_timer.qc), main + 11 bonuses
 
 /*
   P1461: a legacy trigger's track. Momentum's track_number names it (absent or -1 = every track,
@@ -1725,6 +1789,7 @@ void(vector mn, vector mx, float type, float seg, float cpn, float track) Zone_A
 	zone_track[z]  = track;
 	zone_seg[z]    = seg;
 	zone_cp[z]     = cpn;      // 0: not timed at this gate
+	zone_cp_rule[z] = ZCP_OPTIONAL;
 	zone_first[z]  = zone_ptcount;
 	zone_npts[z]   = 4;
 	zone_bottom[z] = mn_z;

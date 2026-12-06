@@ -5,6 +5,7 @@
 void(entity e, float b) SV_RewindStateSample =
 {
 	local float *m;
+	local float *reqrow;
 	local float i;
 	local int bytes;
 	m = rw_slot[num_for_edict(e)];
@@ -109,6 +110,13 @@ void(entity e, float b) SV_RewindStateSample =
 		m[b+RW_SPLITBASE+i] = SV_TimerGetRunSplit(e, i);
 	for (i = 1; i < FS_MAXCPS; i = i + 1)
 		m[b+RW_CPBASE+i] = SV_TimerGetRunCP(e, i);
+	reqrow = SV_RequiredRow(e);
+	for (i = 0; i < REQ_CP_WORDS; i++)
+	{
+		m[b+RW_REQBASE+i] = 0;
+		if (reqrow)
+			m[b+RW_REQBASE+i] = reqrow[i];
+	}
 };
 
 // A prefix distinguishes a captured empty name from a missing buffer entry.
@@ -325,6 +333,7 @@ float(entity e, float id, float seq, float go) SV_RewindWriteState =
 	for (i = 1; i < FS_MAXCPS; i = i + 1)
 		if (m[b+RW_CPBASE+i] > 0)
 			fputs(f, sprintf("runcp %d %d\n", i, m[b+RW_CPBASE+i]));
+	SV_SaveRequiredCP(f, &m[b+RW_REQBASE], m[b+10]);
 	fputs(f, sprintf("reclines %d\nrecsamples %d\nrecpad %d\nreccp %d\nrecserial %d\nrecgen %d\n",
 	                 mark, m[b+30], m[b+31], m[b+32], m[b+33], m[b+34]));
 	// The snapshot's serial/cut gate above proves this is still its attachment.

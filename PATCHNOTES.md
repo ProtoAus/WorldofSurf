@@ -21,6 +21,10 @@
 
 ## next
 
+### P2194 Honor map-authored checkpoint requirements
+- Complete all required checkpoints before advancing or finishing. bhop_anomalous no longer accepts shortcuts, and agtricks uses the same rule for its return to the start. Optional splits stay optional.
+- Verified bhop_cooksassistant separately: Wheat unlocks Flour, all four ingredients open the castle route, and its soft barrier slows you down on the way in until the ingredients are ready.
+
 ### P2189 NaissanceE: lamps light like Momentum, and a faster shaft
 - On OpenGL, bhop_naissancee_act1ab's lamps now fade the way Momentum lights them: bright hot spots right at each lamp that fall off quickly, instead of broad flat patches.
 - The deepest shaft runs about 5% faster, and maps with many props spend less time sorting their draws.
