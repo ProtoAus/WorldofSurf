@@ -919,6 +919,7 @@ void(vector scr, float tick) Timer_DrawSplits =
   Leaves the UI face selected; the caller calls Font_Reset.
 */
 vector(vector at) Tour_TimerDraw;
+float tour_racebot, tour_raceat; // cl_tourfx.qc: the race strip's bottom edge and when it was drawn
 float(vector scr, float state, float ticks, float flags, float pb,
       float tick, vector segv, vector stv) Timer_DrawPanel =
 {
@@ -958,6 +959,9 @@ float(vector scr, float state, float ticks, float flags, float pb,
 	*/
 	if (rec_wt_chromebot > p_y)
 		p_y = rec_wt_chromebot + 8;
+	// P2217: the tournament race strip sits at the top centre; the clock column moves down under it.
+	if (!rec_wt_on && cltime - tour_raceat < 0.25 && tour_racebot > p_y)
+		p_y = tour_racebot + 4;
 
 	y  = p_y;
 	bp = p;                     // the anchor, AFTER the chrome push -- what the

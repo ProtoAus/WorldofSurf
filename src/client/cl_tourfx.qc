@@ -169,7 +169,7 @@ void(vector scr, float t, float a) TFx_Results =
 	n = tfx_n;
 	if (!n) return;
 	sc = bound(1, ui_cv_scale, 2);
-	w = min(scr_x - 40, 520 * sc);
+	w = min(scr_x - 40, 420 * sc);
 	Font_Set(ui_font_ui); lh = Font_Px(9 * sc);
 	rh = Players_PlateStep(lh) + 6 * sc;
 	face = rh - 8 * sc;
@@ -510,11 +510,11 @@ void(vector scr) TRace_Draw =
 	have = TRace_Path();
 	phase = Tour_PlayPhase();
 	sc = bound(1, ui_cv_scale, 2);
-	w = min(scr_x * 0.46, 640 * sc);
+	w = min(scr_x * 0.4, 560 * sc);
 	x0 = floor((scr_x - w) * 0.5);
 	y0 = floor(10 * sc + cvar("hud_tourrace_y") * scr_y);
 	bh = 6 * sc;
-	face = 22 * sc;
+	face = 18 * sc;
 	Font_Set(ui_font_ui); px = Font_Px(6.5 * sc); th = px + 2;
 	dt = bound(0, cltime - tr_frame, 0.1); tr_frame = cltime;
 	// Who: competitors still in, by their connected slot.
@@ -546,28 +546,13 @@ void(vector scr) TRace_Draw =
 		xs[n - 1] = x0 + tr_show[slot] * w;
 	}
 	if (!n) return;
-	// The track: start post, teleport ticks, the chequered finish.
-	TFx_Band(scr_x * 0.5, y0 - 6 * sc, w + 120 * sc, bh + 12 * sc + face + th + 8 * sc, '0.03 0.04 0.07', 0.42);
-	_sui_round_draw([x0, y0], [w, bh], bh * 0.5, SUI_THEME_WELL, 0.9);
-	if (have)
-		for (j = 1; j < tr_n; j += 1)
-			if (tr_b[j] && tr_len > 0) drawfill([x0 + tr_c[j] / tr_len * w - 1, y0 - 2 * sc], [2, bh + 4 * sc], '0.6 0.65 0.75', 0.6, 0);
-	drawfill([x0 - 2 * sc, y0 - 4 * sc], [3 * sc, bh + 8 * sc], '0.45 1 0.55', 0.9, 0);
-	for (j = 0; j < 4; j += 1)
-		for (k = 0; k < 2; k += 1)
-			drawfill([x0 + w + j * 3 * sc, y0 - 3 * sc + k * (bh + 6 * sc) * 0.5], [3 * sc, (bh + 6 * sc) * 0.5], ((j + k) & 1) ? '1 1 1' : '0.1 0.1 0.12', 0.95, 0);
-	if (!have)
-	{
-		Font_Set(ui_font_ui);
-		HUD_TextDraw([x0, y0 + bh + 2 * sc], (phase == "loading") ? "Loading the map's best replay..." : "No replay for this map: positions by stage", px, '0.7 0.72 0.78', 0.8);
-	}
-	// Lanes: a marker that would cover another drops a row, like horses on a track.
+	// Lanes first: the backdrop and the timer's push-down follow the rows actually used.
 	lanes = 3;
 	for (j = 0; j < lanes; j += 1) lastx[j] = -999999;
 	for (j = 0; j < n; j += 1) laneof[j] = 0;
+	nl = 1;
 	for (k = 0; k < n; k += 1)
 	{
-		// Leftmost unplaced first.
 		i = -1;
 		for (j = 0; j < n; j += 1)
 			if (laneof[j] == 0)
@@ -580,16 +565,36 @@ void(vector scr) TRace_Draw =
 		while (lane < lanes - 1 && xs[i] - lastx[lane] < face + 4 * sc) lane += 1;
 		lastx[lane] = xs[i];
 		laneof[i] = lane + 1;
+		nl = max(nl, lane + 1);
 	}
-	// Place by progress (finished first), then draw the leader last so it sits on top.
+	tour_racebot = y0 + bh + 5 * sc + nl * (face + th + 3 * sc); tour_raceat = cltime;
+	// The track: start post, teleport ticks, the chequered finish.
+	TFx_Band(scr_x * 0.5, y0 - 6 * sc, w + 120 * sc, tour_racebot - y0 + 8 * sc, '0.03 0.04 0.07', 0.42);
+	_sui_round_draw([x0, y0], [w, bh], bh * 0.5, SUI_THEME_WELL, 0.9);
+	if (have)
+		for (j = 1; j < tr_n; j += 1)
+			if (tr_b[j] && tr_len > 0) drawfill([x0 + tr_c[j] / tr_len * w - 1, y0 - 2 * sc], [2, bh + 4 * sc], '0.6 0.65 0.75', 0.6, 0);
+	drawfill([x0 - 2 * sc, y0 - 4 * sc], [3 * sc, bh + 8 * sc], '0.45 1 0.55', 0.9, 0);
+	for (j = 0; j < 4; j += 1)
+		for (k = 0; k < 2; k += 1)
+			drawfill([x0 + w + j * 3 * sc, y0 - 3 * sc + k * (bh + 6 * sc) * 0.5], [3 * sc, (bh + 6 * sc) * 0.5], ((j + k) & 1) ? '1 1 1' : '0.1 0.1 0.12', 0.95, 0);
+	if (!have)
+	{
+		Font_Set(ui_font_ui);
+		tm = (phase == "loading") ? "loading replay" : "by stage";
+		HUD_TextDraw([x0 - stringwidth(tm, TRUE, [px, px]) - 10 * sc, y0 - px * 0.3], tm, px, '0.7 0.72 0.78', 0.8);
+	}
+	// Place by progress, ties by roster order (each marker gets its own place), leader drawn last.
+	nl = 0;
 	for (k = n - 1; k >= 0; k -= 1)
 	{
-		i = -1; nl = 0;
+		i = -1;
 		for (j = 0; j < n; j += 1)
 		{
-			place = 1;
-			for (old = 0; old < n; old += 1) if (xs[old] > xs[j]) place += 1;
-			if (place - 1 == k) i = j;
+			place = 0;
+			for (old = 0; old < n; old += 1)
+				if (xs[old] > xs[j] || (xs[old] == xs[j] && old < j)) place += 1;
+			if (place == k) i = j;
 		}
 		if (i < 0) continue;
 		tokenize(bufstr_get(tour_players, slots[i]));
