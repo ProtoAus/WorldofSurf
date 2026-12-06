@@ -21,6 +21,9 @@
 
 ## next
 
+### P2204 The frame panel works on Vulkan
+- r_pipelinehud 1 now shows the full picture on Vulkan too: your GPU, CPU and GPU time per frame, how long it waits for the display, and the delay from your input to the frame appearing on screen (on Wayland).
+
 ### P2203 Vulkan preview: r_taa works on Vulkan
 - r_taa 1 (the optional temporal anti-aliasing) now works on Vulkan too, with or without multisampling, and looks the same as on OpenGL.
 
