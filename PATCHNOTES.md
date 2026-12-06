@@ -49,6 +49,9 @@
 ### P2196 Steadier auto-exposure with bloom on (OpenGL)
 - With bloom on, OpenGL's auto-exposure sometimes measured the bloomed picture and briefly dimmed the whole scene, so brightness could flicker between two levels (bhop_eazy's spawn). It now always measures the scene before bloom.
 
+### P2089 q2e/KEX LAN connections are now opt-in
+- q2e and KEX LAN connections are off unless you turn on cl_q2e_enable.
+
 ## 0.1.85 2026-12-06
 
 ### P2195 Automatically use HL2 textures from installed Steam games

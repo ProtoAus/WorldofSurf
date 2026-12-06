@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   84db58b11f9b5cb7775cfbe15ca8c4746f6862de
+commit   446af0b756eb1e3bc4c9c998afd70bae5b5b65de
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   84db58b11f9b5cb7775cfbe15ca8c4746f6862de
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2207
+tag      patch-2089
 patch    2207
+# P2089: q2e and KEX connections only when the player turns them on (cl_q2e_enable, local-only; off by default) (client engine; no protocol or qcbuild change).
 # P2207: a sky shader reused from an earlier map reloads the faces Image_Purge unloaded (skies went missing a few maps into a session: GL checker, Vulkan black) (client engine only; no protocol or qcbuild change).
 # P2206: Vulkan with vsync on Wayland paces on the compositor's frame callback as OpenGL does (WL_MayRefresh in the Vulkan renderer table, callback asked in VK_DoPresent): input to shown 47-63 -> 14-16 ms (client engine only; no protocol or qcbuild change).
 # P2204-1: the HUD's in-flight frame list is cleared when a swapchain rebuild frees the frames (crash with the panel on and a vsync change).
