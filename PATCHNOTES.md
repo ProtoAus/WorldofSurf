@@ -21,6 +21,9 @@
 
 ## next
 
+### P2193 Optional HL2 textures from installed Steam games
+- To try it, enter fs_hl2_fallback 1 and then fs_restart in the console. If the HL2 base pack is missing, the client can use HL2 textures from Portal, CS:S, TF2, or Garry's Mod. Off by default; does not replace models or weapons.
+
 ### P2192 Pick a lobby gamemode from Maps
 - Play GoldSrc 250fps on Bhop and GoldSrc maps, Ahop on Momentum Ahop maps, or Counter-Strike 1.6 on GoldSrc maps with air accelerate 100.
 - Zone-timed GoldSrc 250fps and Ahop runs have separate main-track leaderboards. GoldSrc button courses are playable but untimed for now. The next normal rotation returns to Surf/Bhop.
