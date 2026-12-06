@@ -21,6 +21,9 @@
 
 ## next
 
+### P2195 Automatically use HL2 textures from installed Steam games
+- If stock Half-Life 2 or Momentum does not supply the HL2 base pack, the client can use HL2 textures from Portal, CS:S, TF2, or Garry's Mod. To turn it off, enter fs_hl2_fallback 0 and then fs_restart. Models and weapons are unchanged.
+
 ### P2194 Honor map-authored checkpoint requirements
 - Complete all required checkpoints before advancing or finishing. bhop_anomalous no longer accepts shortcuts, and agtricks uses the same rule for its return to the start. Optional splits stay optional.
 - Verified bhop_cooksassistant separately: Wheat unlocks Flour, all four ingredients open the castle route, and its soft barrier slows you down on the way in until the ingredients are ready.
@@ -28,9 +31,6 @@
 ### P2189 NaissanceE: lamps light like Momentum, and a faster shaft
 - On OpenGL, bhop_naissancee_act1ab's lamps now fade the way Momentum lights them: bright hot spots right at each lamp that fall off quickly, instead of broad flat patches.
 - The deepest shaft runs about 5% faster, and maps with many props spend less time sorting their draws.
-
-### P2193 Optional HL2 textures from installed Steam games
-- To try it, enter fs_hl2_fallback 1 and then fs_restart in the console. If the HL2 base pack is missing, the client can use HL2 textures from Portal, CS:S, TF2, or Garry's Mod. Off by default; does not replace models or weapons.
 
 ### P2192 Pick a lobby gamemode from Maps
 - Play GoldSrc 250fps on Bhop and GoldSrc maps, Ahop on Momentum Ahop maps, or Counter-Strike 1.6 on GoldSrc maps with air accelerate 100.

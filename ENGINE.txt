@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   28a60974f83291e59fa4f1a26dfad4a19e0f6a24
+commit   fd1ddbbdfb1b12e71528470bfae1669b8bdd98c1
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,9 @@ commit   28a60974f83291e59fa4f1a26dfad4a19e0f6a24
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2189
-patch    2194
+tag      patch-2195
+patch    2195
+# P2195: enable the P2193 HL2 visual fallback by default (client engine; no protocol or qcbuild change).
 # P2189: imported Strata lamps (light_rt with a 50% distance) fall off as Source/Strata compute it, 1/(c+l*d+q*d^2) faded over the last quarter of the radius, on OpenGL (r_source_falloff 1; 2 adds specular-only lights); shaft CPU: exposure pow cached, prop lamp lists kept across frames, radix batch sort with the same order (client engine + HL2 plugin shaders; no movement, protocol or qcbuild change).
 # P2193: opt-in HL2 visual fallback from known sibling Steam packs (client engine + HL2 plugin; default off; no protocol or qcbuild change).
 # P2192: Maps can request one dedicated-lobby map in GoldSrc 250fps, Ahop or CS 1.6. Requires the paired dedicated engine, lobby/menu QC and surfd routes; no wire protocol or qcbuild change.
