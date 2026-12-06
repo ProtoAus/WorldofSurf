@@ -24,6 +24,13 @@
 ### P2200 Vulkan preview: sunlit props on bhop_canals
 - On Vulkan, bhop_canals' rocks and other baked props now catch the sun as they do on OpenGL instead of looking shaded. With the earlier Vulkan fixes in this update, canals now matches OpenGL across the map.
 
+### P2198 Faster refractive glass on props
+- Glass and other props that bend what is behind them now copy only the part of the screen they cover before drawing, instead of the whole screen each time. surf_pantheon runs about 10% faster with the same picture.
+
+### P2197 A panel that shows how frames reach your screen
+- r_pipelinehud 1 shows the renderer and GPU, frame pacing, fps with the 1% and 0.1% lows, and how a frame's time splits between CPU, GPU and waiting for the display.
+- On Linux Wayland it also says whether your desktop offers explicit sync (without it NVIDIA waits for the GPU every frame) and measures the delay from input to the frame appearing. r_pipelinehud_dump prints it for bug reports.
+
 ### P2196 Steadier auto-exposure with bloom on (OpenGL)
 - With bloom on, OpenGL's auto-exposure sometimes measured the bloomed picture and briefly dimmed the whole scene, so brightness could flicker between two levels (bhop_eazy's spawn). It now always measures the scene before bloom.
 

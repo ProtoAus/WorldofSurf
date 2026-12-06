@@ -985,7 +985,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   f243d987d297caf125edb4c99aae4b1a929d9bac
+commit   6b605088bc14d133ea54a89427fcf1f294d897fb
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +997,10 @@ commit   f243d987d297caf125edb4c99aae4b1a929d9bac
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2200
+tag      patch-2198
 patch    2200
+# P2198: a refractive model pane (the HL2 plugin's vmt/refract) resolves and copies only its projected bounds grown by $refractamount, not the whole screen (r_refract_copyrect 1); surf_pantheon +9.9% (client engine only; no protocol or qcbuild change).
+# P2197: r_pipelinehud / r_pipelinehud_dump: renderer, window system, frame pacing, Wayland explicit sync / tearing / presentation feedback, CPU/GPU/swap times, frames the GPU is behind, and measured input-to-shown latency on Wayland GL (client engine only, off by default; no protocol or qcbuild change).
 # P2200: Vulkan vertexlit adds Strata's baked direct sun (r_shadows_vhvsun x the .vhv alpha, OpenGL's P1780) through a new entity-block vec4 w_vhvsun, so Strata maps' baked props (bhop_canals' rocks) are sunlit as on OpenGL (client engine only; no protocol or qcbuild change).
 # P2196: OpenGL auto-exposure: after a bloom Patch 1915 could meter before, the end-of-view call only collects and eases, so no read lands on the bloomed view (bhop_eazy r_bloom 1 target bounced 1.00/0.75; found by worldofsurf-97) (client engine only; no protocol or qcbuild change).
 # P2195: enable the P2193 HL2 visual fallback by default (client engine; no protocol or qcbuild change).
