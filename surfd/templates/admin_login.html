@@ -31,6 +31,7 @@
   <h1>Sign in</h1>
   <p class="sub">Servers, runs, reports and maps for World of Surf.</p>
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
   <label for="pw">Password</label>
   <input id="pw" type="password" name="password" autocomplete="current-password"
          autofocus required>

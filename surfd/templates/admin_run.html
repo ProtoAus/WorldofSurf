@@ -47,7 +47,7 @@
       </div>
       <p class="note">Approve shows VERIFIED. Reject hides the run and the player's
         next best stands; Clear removes the review. Re-check queues the replay for
-        the next sweep. Rank (a community run) moves it to the ranked board, marked
+        the next sweep. Rank (a held run: kept off the ranked board) moves it to the ranked board, marked
         "admin:ranked" beside its reasons.</p>
 
       <h3>Watch</h3>
@@ -335,7 +335,7 @@ function renderRun(j) {
   dlRow(dl, "map", r.map_dir === r.map ? r.map : r.map_dir + " (key " + r.map + ")");
   dlRow(dl, "leg", legLabel(r) + " (" + r.legdir + ")");
   dlRow(dl, "board", r.kind === "evidence" ? "none: the recording behind stage times"
-                                             : r.tier + " / " + r.style);
+                                             : tierText(r.tier) + " / " + r.style);
   dlRow(dl, "name", r.name);
   dlRow(dl, "player", span("mono", r.player));
   dlRow(dl, "time", fmtMs(r.millis) + " \u2014 " + r.ticks + " ticks at " + r.tickrate + " Hz");

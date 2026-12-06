@@ -184,6 +184,10 @@ const PW_BIT_WORDS = {1: "raw input off", 2: "m_filter", 3: "accel",
   9: "injected clicks allowed", 10: "touchpad", 11: "key guard off (in_keyguard 0)",
   12: "key guard could not run (remote play, or injected keys suspended it)",
   15: "key guard paused (a held key's release: alt-tab, or an injected release)"};
+// P2199: the stored tier "community" is where a run is held off the ranked board (no board shows it
+// since P2177); the admin pages call it "held". The stored value keeps its name.
+function tierText(tier) { return tier === "community" ? "held" : tier; }
+
 function marksText(marks) {
   return String(marks || "").split(/\s+/).filter(Boolean).map(t => {
     const m = /^lapse:(\d+),(\d+),(\d+),(\d+)$/.exec(t);

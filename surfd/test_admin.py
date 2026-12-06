@@ -265,7 +265,8 @@ def review_section(pw_hash, pw):
     for rule, meth in rules:
         resp = c.open(rule.replace("<int:rid>", "1"), method=meth)
         got = resp.status_code
-        if got == 302 and resp.headers.get("Location", "").endswith("/admin/login"):
+        loc = resp.headers.get("Location", "")
+        if got == 302 and (loc.endswith("/admin/login") or "/admin/login?next=" in loc):
             got = "login"
         if got != (401 if "/api/" in rule else "login"):
             wrong.append((meth, rule, resp.status_code))
@@ -1123,6 +1124,29 @@ def main():
     check("wrong password -> 401", login(c, "wrong").status_code, 401)
     check("missing CSRF -> 400",
           c.post("/admin/login", data={"password": PW}).status_code, 400)
+    # P2199: the login lands on the page asked for, and only on one of ours.
+    check("logged out -> the login remembers the page",
+          c.get("/admin/maps").headers.get("Location", "").endswith("/admin/login?next=/admin/maps"), True)
+    check("the login page carries it",
+          'name="next" value="/admin/run/7"' in c.get("/admin/login?next=/admin/run/7").get_data(as_text=True), True)
+    check("...but never a foreign one",
+          'name="next"' in c.get("/admin/login?next=https://evil.example/").get_data(as_text=True), False)
+
+    def login_next(nxt):
+        cc = m.app.test_client()
+        page = cc.get("/admin/login").get_data(as_text=True)
+        csrf = page.split('name="csrf" value="')[1].split('"')[0]
+        r = cc.post("/admin/login", data={"csrf": csrf, "password": PW, "next": nxt})
+        return r.status_code, r.headers.get("Location", ""), cc
+    got = login_next("/admin/run/7?x=1")
+    check("login -> the page asked for", (got[0], got[1].endswith("/admin/run/7?x=1")), (302, True))
+    check("logged in, the login page forwards too",
+          got[2].get("/admin/login?next=/admin/runs").headers.get("Location", "").endswith("/admin/runs"), True)
+    bad = [n for n in ("https://evil.example/", "//evil.example/", "/admin//evil.example", "/admin/../x",
+                       "/admin\\evil", "/administrator", "/admin/login?next=/admin/runs", "/admin/run/7\r\nX: y",
+                       "/admin/" + "a" * 600, "")
+           if login_next(n)[1].rstrip("/").rsplit("/", 1)[-1] != "admin"]
+    check("login -> the panel for anything not ours", bad, [])
     check("right password -> 302", login(c, PW).status_code, 302)
     check("session reaches the panel", c.get("/admin/").status_code, 200)
     check("session reaches the api", c.get("/admin/api/state").status_code, 200)

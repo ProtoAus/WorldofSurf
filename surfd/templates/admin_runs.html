@@ -155,7 +155,7 @@ function runRow(r) {
   tr.dataset.rid = r.id;
   const cells = [
     el("td", "num mono", r.id), el("td", "", r.map_dir), el("td", "", legLabel(r)),
-    el("td", "", r.kind === "evidence" ? "stage evidence" : r.tier + " " + r.style +
+    el("td", "", r.kind === "evidence" ? "stage evidence" : tierText(r.tier) + " " + r.style +
        (r.marks ? " (" + marksText(r.marks) + ")"     // P2177: every hole, ranked or not
         : r.tier === "community" && certWhy(r.flags) ? " (" + certWhy(r.flags) + ")" : "")),
     el("td", "", r.name),

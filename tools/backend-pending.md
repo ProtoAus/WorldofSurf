@@ -1,6 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 6 Dec 2026: P2175 + P2176 + P2177 waiting for the generation after gen2170 (worldofsurf-20, root FTESurf-worktrees/runmarks-20261206-20)
+## 6 Dec 2026: P2199 waiting for the next generation (worldofsurf-20, root FTESurf-worktrees/adminlogin-20261206-20)
+Lex, 6 Dec: a run link opened while logged out lands on the panel after the login, not the run; and "I thought I
+removed community board? I don't even know what that means anymore". surfd members only: admin.py (safe_next/to_login:
+the login returns to the page a GET asked for, a local /admin path only) and templates admin_login.html, _admin_style.html
+(tierText), admin_run.html, admin_runs.html (the stored tier `community` reads "held"). No schema, surfd.py, engine or
+QC change; test_admin.py covers it. Rides whichever generation comes next.
+
+## 6 Dec 2026: P2175 + P2176 + P2177 (worldofsurf-20, root FTESurf-worktrees/runmarks-20261206-20) -- (1)-(3) DONE
+(1) lobby native d7222b2b on all 12 by 23:01Z 5 Dec UTC, 155 HOLDs PASS; (2) gen2177 live 03:27:50Z 6 Dec UTC (ef);
+(3) Lex ranked the seven ~04:00Z. (4) rides P2192's lobby QC (WOS d9475af6 descends from 778882a1). Original plan:
 Lex, 6 Dec: record why `changed` fired; "remove the community board" (holes the player cannot open rank, marked; banned
 input stays off); rank Markbeaton54's seven `changed` runs. ORDER (ef): (1) after gen2170 has been sat: the P2176 lobby
 native (FTESurf-private/worktrees/lobbyeng-main-20261205-47/rebuild-pair.sh <public engine commit with P2176>, smoke-pair.sh,

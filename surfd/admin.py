@@ -1630,22 +1630,44 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         if not held or not sent or not hmac.compare_digest(sent, held):
             raise AdminError("stale form -- reload the page and try again")
 
+    # P2199: a page asked for while logged out is where the login lands. Only one of ours: a
+    # local path under /admin (never a scheme, a host, `//`, `..`, a backslash or a control
+    # character), so the login can never send anyone to another site.
+    def safe_next(target):
+        if not isinstance(target, str) or len(target) > 512:
+            return None
+        target = target.rstrip("?")         # request.full_path ends in "?" with no query
+        if not (target == "/admin" or target.startswith("/admin/")):
+            return None
+        if "//" in target or ".." in target or "\\" in target or any(ord(ch) < 0x21 or ord(ch) == 0x7f for ch in target):
+            return None
+        if target.startswith(("/admin/login", "/admin/logout")):
+            return None
+        return target
+
+    def to_login():
+        """The login page, remembering the page this GET asked for (P2199)."""
+        nxt = safe_next(request.full_path) if request.method == "GET" else None
+        return redirect(url_for("admin.login_form", next=nxt) if nxt else url_for("admin.login_form"))
+
     # ---- routes ---------------------------------------------------------
 
     @bp.get("/login")
     def login_form():
+        nxt = safe_next(request.args.get("next"))
         if logged_in():
-            return redirect(url_for("admin.index"))
+            return redirect(nxt or url_for("admin.index"))
         # identity() rather than lockout_key(): this is a page render, and a
         # misconfiguration warning per page load would bury the one that
         # matters. An unattributed caller holds no lockout, hence wait 0.
         ip, attributed = identity()
         wait = lockout_remaining(ip) if attributed else 0
         return render_template("admin_login.html", csrf=csrf_token(),
-                               error="", lockout=wait)
+                               error="", lockout=wait, next=nxt or "")
 
     @bp.post("/login")
     def login():
+        nxt = safe_next(request.form.get("next"))
         ip = client_ip()
         key = lockout_key()                 # None == do not punish this address
         wait = lockout_remaining(key) if key else 0
@@ -1653,12 +1675,12 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             log.warning("admin login refused, %s is locked out for %ds", ip, wait)
             return render_template("admin_login.html", csrf=csrf_token(),
                                    error="Too many failed attempts.",
-                                   lockout=wait), 429
+                                   lockout=wait, next=nxt or ""), 429
         try:
             check_csrf()
         except AdminError as exc:
             return render_template("admin_login.html", csrf=csrf_token(),
-                                   error=str(exc), lockout=0), 400
+                                   error=str(exc), lockout=0, next=nxt or ""), 400
 
         password = request.form.get("password", "")
         if not password or not verify_password(password, admin_hash):
@@ -1668,7 +1690,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             return render_template(
                 "admin_login.html", csrf=csrf_token(),
                 error="Wrong password.",
-                lockout=lockout_remaining(key) if key else 0), 401
+                lockout=lockout_remaining(key) if key else 0, next=nxt or ""), 401
 
         if key:
             note_success(key)
@@ -1679,7 +1701,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         session["seen"] = time.time()
         csrf_token()
         log.info("admin login OK from %s", ip)
-        return redirect(url_for("admin.index"))
+        return redirect(nxt or url_for("admin.index"))
 
     @bp.post("/logout")
     def logout():
@@ -1689,7 +1711,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
     @bp.get("/")
     def index():
         if not logged_in():
-            return redirect(url_for("admin.login_form"))
+            return to_login()
         return render_template("admin.html", csrf=csrf_token(),
                                tiers=fleet.tiers(),
                                have_rcon=bool(rcon_password),
@@ -1699,7 +1721,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
     @bp.get("/maps")
     def maps_page():
         if not logged_in():
-            return redirect(url_for("admin.login_form"))
+            return to_login()
         return render_template("admin_maps.html", csrf=csrf_token(),
                                board_url=setting("SURFD_BOARD_URL", "/board/"))
 
@@ -2035,7 +2057,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         @bp.get("/runs")
         def runs_page():
             if not logged_in():
-                return redirect(url_for("admin.login_form"))
+                return to_login()
             return render_template("admin_runs.html", csrf=csrf_token(),
                                    states=list(RUN_STATES),
                                    have_bans=bans is not None)
@@ -2043,7 +2065,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         @bp.get("/top10")
         def top10_page():
             if not logged_in():
-                return redirect(url_for("admin.login_form"))
+                return to_login()
             return render_template("admin_top10.html", csrf=csrf_token(), days=TOP10_DAYS,
                                    flag=STARTLAG_FLAG)
 
@@ -2096,7 +2118,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         @bp.get("/run/<int:rid>")
         def run_page(rid):
             if not logged_in():
-                return redirect(url_for("admin.login_form"))
+                return to_login()
             return render_template("admin_run.html", csrf=csrf_token(), rid=rid,
                                    tiers=fleet.tiers(),
                                    have_rcon=bool(rcon_password),
@@ -2409,7 +2431,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         @bp.get("/accounts")
         def accounts_page():
             if not logged_in():
-                return redirect(url_for("admin.login_form"))
+                return to_login()
             badges = [dict(id=key, name=name, hint=hint, bit=(inventory.ROLES | inventory.EXTRA_BADGES)[key])
                       for key, (name, hint) in inventory.BADGE_CATALOG.items()]
             items = [dict(id=id_, name=name, hint=f"Inventory item · {slot} slot.")
