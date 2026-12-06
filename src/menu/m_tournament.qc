@@ -1525,6 +1525,19 @@ void(vector pos, vector size, float i) MT_Version =
 		12, mismatch ? SUI_THEME_BAD : SUI_THEME_MUTED);
 };
 
+// The Tab menu's name plate (cl_players.qc Players_Plate), in frame coordinates: a pill, the viewer's outlined.
+void(vector pos, vector size, float mine, float alpha) MT_Plate =
+{
+	local float r;
+	r = size_y * 0.5;
+	if (mine)
+	{
+		sui_roundbox(pos, size, r, SUI_THEME_ACCENT, 0.8 * alpha);
+		sui_roundbox(pos + '1 1 0', size - '2 2 0', r - 1, SUI_THEME_SELECTED, alpha);
+	}
+	else sui_roundbox(pos, size, r, SUI_THEME_WELL, 0.85 * alpha);
+};
+
 void(vector pos, vector size, float seat, float i) MT_SeatRow =
 {
 	local float host, lobby, right, mine, online, accepted, ready, want, x, px;
@@ -1534,8 +1547,7 @@ void(vector pos, vector size, float seat, float i) MT_SeatRow =
 	host = (mt_me == mt_host); lobby = (mt_phase == "lobby");
 	if (i < 0)
 	{
-		sui_style_box(pos, size, 8, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-		sui_fill(pos + '0 10 0', [3, size_y - 20], colour, 0.4, 0);
+		MT_Plate(pos, size, FALSE, 0.5);
 		MT_Place(pos + '14 0 0', [24, size_y], ftos(seat + 1), 16, SUI_THEME_MUTED);
 		MT_Place(pos + '52 0 0', [size_x - 64, size_y], lobby ? "Open seat" : "Empty seat", 16, SUI_THEME_MUTED);
 		return;
@@ -1543,9 +1555,8 @@ void(vector pos, vector size, float seat, float i) MT_SeatRow =
 	who = MT_Player(i, 0); name = MT_Player(i, 1); mine = (who == mt_me);
 	online = stof(MT_Player(i, 8)); accepted = stof(MT_Player(i, 3)); ready = stof(MT_Player(i, 7));
 	if (mine) { accepted = MT_LocalFlag("accept", accepted); ready = MT_LocalFlag("ready", ready); }
-	sui_style_box(pos, size, 8, mine ? SUI_THEME_SELECTED : SUI_THEME_CHIP, mine ? SUI_THEME_ACCENT : SUI_THEME_EDGE, 1);
-	sui_fill(pos + '0 8 0', [4, size_y - 16], colour, 1, 0);
-	MT_Place(pos + '14 0 0', [24, size_y], ftos(seat + 1), 16, colour);
+	MT_Plate(pos, size, mine, 1);
+	MT_Place(pos + '14 0 0', [24, size_y], ftos(seat + 1), 16, SUI_THEME_DIM);
 	right = size_x - 10;
 	if (host && lobby)
 	{
@@ -1572,13 +1583,14 @@ void(vector pos, vector size, float seat, float i) MT_SeatRow =
 	px = (right - 44 - (size_y - 16) >= 110) ? size_y - 16 : 0;
 	if (px)
 	{
+		sui_roundbox(pos + [34, 6], [px + 4, px + 4], 7, colour, 1); // the seat's colour frames the picture
 		if (!MP_Draw(pos + [36, 8], px, who, 1)) sui_roundbox(pos + [36, 8], [px, px], 6, SUI_THEME_WELL, 1);
 		sui_roundbox(pos + [30 + px, px], '10 10 0', 5, online ? SUI_THEME_GOOD : SUI_THEME_MUTED, 1);
 	}
 	else sui_roundbox(pos + [36, 13], '8 8 0', 4, online ? SUI_THEME_GOOD : SUI_THEME_MUTED, 1);
 	want = (size_y >= 56) ? 20 : 16;
 	x = px ? 44 + px : 52;
-	MT_Place(pos + [x, 0], [right - x - 6, 20], strcat(name, mine ? " (you)" : ""), want, SUI_THEME_TEXT);
+	MT_Place(pos + [x, 0], [right - x - 6, 20], strcat(name, mine ? " (you)" : ""), want, colour);
 	MT_Version(pos + [x, 17], [right - x - 6, 14], i);
 	if (who == mt_host) x += MT_Pill(pos + [x, size_y - 19], "HOST", SUI_THEME_ACCENT2) + 6;
 	if (text != "" && right - x >= MT_Width(text, 12, 0) + 12) MT_Pill(pos + [x, size_y - 19], text, pillc);
@@ -1589,7 +1601,7 @@ void(vector pos, vector size, float i) MT_SpecRow =
 	local float right, mine, px;
 	local string who;
 	who = MT_Player(i, 0); mine = (who == mt_me);
-	sui_style_box(pos, size, 8, mine ? SUI_THEME_SELECTED : SUI_THEME_WELL, mine ? SUI_THEME_ACCENT : SUI_THEME_EDGE, 1);
+	MT_Plate(pos, size, mine, 0.8);
 	sui_roundbox(pos + [16, floor(size_y / 2) - 4], '8 8 0', 4, stof(MT_Player(i, 8)) ? SUI_THEME_GOOD : SUI_THEME_MUTED, 1);
 	px = size_y - 20;
 	if (!MP_Draw(pos + [30, 10], px, who, 1)) sui_roundbox(pos + [30, 10], [px, px], 5, SUI_THEME_PANEL, 1);
