@@ -11,6 +11,16 @@
 
 - With an updated client, check that **Settings > Audio > Movement sounds** starts on after upgrading from the old default, and make sure **Effects volume** isn't muted. With Counter-Strike: Source mounted, run on the wooden floor at the start of `surf_beginner` without crouching or holding walk. Listen for wood steps, then turn Movement sounds off and repeat. The Linux smoke test verified the menu writes and sample selection, not speaker output.
 
+## P2217 tournaments: rounds load again, buzzer beaters that matter, race line, new cards
+
+- After the re-qualification and lobby update: draft a 2-3 player tournament and confirm round 1 reaches warmup instead of "No contest" a second after the map loads.
+- **Race line** (top centre during warmup and the round): every competitor's picture moves along the bar with their live time under it; close players stack into rows; rank badges 1, 2, 3; a gold ring pulses on runs overtime is waiting for. Say if it covers anything you use (`hud_tourrace 0` hides it, `hud_tourrace_y 0.05` moves it down). Maps with no board replay show "positions by stage".
+- **Round clock** above the run timer: bigger; red under 30 s with a bright flash each second (twice a second under 10). When the time left reaches your best (or the map's best replay) a LAST RUN line and card appear once.
+- **Cards**: countdown digits pop and change colour 3-2-1, GO bursts, TIME slams with a shake, the results board slides in (places, pictures, times counting up, gaps, OUT stamps), the final shows CHAMPION with rays and confetti and 2nd/3rd under it. Is it flashy enough, too much, anything unreadable at your resolution?
+- **Overtime**: with three players, let the leader start a run just before 0:00. The round should end at once (no wait). Let the slowest start one instead: overtime runs, the others are put in spectate on that run, and they get their movement back when it ends.
+- **F6 standings** and the **main-menu room roster** now use the Tab menu's plates (picture, name in the player's / seat's colour, time right in F6).
+- Automated: native server fixture 78/78 (14 new overtime cases; both negative controls still fail), menu fixture 59/62 (the 3 stale checks that fail on main), surfd 57/9/51, qualifier reuse cases; headless two-client round-end playtest 14/14 with screenshots checked.
+
 ## P2158/P2159 tournaments: warmup, blind draft, rejoin, room prediction, server clock
 
 - Play a real tournament with two players at different pings, at least one through Lobbies. Check: room clicks show at once and refusals roll back with a reason; blind bans/picks stay private until the reveal; the practice round, guide line (on a map with a matching replay), /ready and /unready, and the 30 s last chance after the first finish; the countdown and GO arrive together for both players.

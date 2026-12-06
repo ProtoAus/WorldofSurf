@@ -1,5 +1,19 @@
 # BACKLOG.md
 
+## Tournament audit leftovers (P2217 review, 7 Dec 2026, worldofsurf-a1)
+- A later round with no competitor on the server never autostarts: Tour_Warmup returns before Tour_AutoReady when
+  `here` is 0 (sv_tournament.qc, "never autostart into an empty server"), so surfd's shared-first branch is unreachable
+  and the 600 s loading timeout aborts as "players did not get ready in time", discarding earned places. Falsifier:
+  two-player match, both disconnect during results; expect a shared win, get a no-contest.
+- A menu launch can land on a server a public player joined in the last ~20 s: party_lobbies.py `start` picks by the
+  directory's occupancy, and unlike the legacy create path (reservation_race) nothing aborts, so that player is forced
+  to spectate the whole match. Falsifier: join the slot node between its last heartbeat and the host's Start.
+- tournament_requests is never pruned; tournaments.py refuses everything but abort/release at 50,000 rows across all
+  nodes, after which every arrive (and live score/settle/advance) is refused and matches abort. Prune rows of
+  terminal matches (or per node) in a generation; check the live count first.
+- The countdown still holds competitors at the start (Tour_Hold, MOVETYPE_NONE) until GO: P2217 removed only the
+  broken-round hold. Lex to say whether the start gate should go too (a run started before GO already never scores).
+
 ## Review-queue leftovers: three checker gaps (6 Dec 2026, worldofsurf-20; replays re-run on live dd5ccddf in a sandbox)
 - physents (Patch 347) digests the solid entities near the player, pushable props included: on 5 Dec all five of
   Neputeyunu22's ahop_coast runs on lobby 12 (p27620, 20:40-21:00Z) HOLD "physents: 134 row(s) differ, first at row 0"

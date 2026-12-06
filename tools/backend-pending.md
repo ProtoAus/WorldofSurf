@@ -1,5 +1,14 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 7 Dec 2026: P2217 surfd members waiting for the next generation (worldofsurf-a1, root FTESurf-worktrees/tourney-audit-20261206-a1)
+Lex, 7 Dec: tournament rounds died right after the draft. Live cause (no backend change needed): P2194 (0.1.86 lobbies)
+moved every zone pin, so `arrive` is refused "wrong zonepin"; the fix is re-qualifying the registry (see the P2217 record).
+surfd members for a generation, no schema: tournament_rules.py (score accepts 250 ms of packet-arrival jitter,
+JITTER_MS; the unqualified_loaded_table abort note says "since it was qualified"), tournaments.py + tournament_pool.py
+(a round's start/autostart revalidates only its own map, so a later map's changed stamp no longer blocks the current
+round). test_tournaments 57, test_tournament_pool 9, test_party_lobbies 51. Lobby QC P2217 works with the live surfd
+(it uses the existing reason key). REF main at or after the P2217 commit.
+
 ## 6 Dec 2026: P2199 waiting for the next generation (worldofsurf-20, root FTESurf-worktrees/adminlogin-20261206-20)
 Lex, 6 Dec: a run link opened while logged out lands on the panel after the login, not the run; and "I thought I
 removed community board? I don't even know what that means anymore". surfd members only: admin.py (safe_next/to_login:
