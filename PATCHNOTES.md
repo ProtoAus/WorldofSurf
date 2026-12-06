@@ -21,6 +21,9 @@
 
 ## next
 
+### P2201 Vulkan preview: NaissanceE lamps as on OpenGL
+- On Vulkan, bhop_naissancee_act1ab's lamps now fall off the way they do on OpenGL: bright close to the lamp and fading with distance, instead of a flatter glow.
+
 ### P2200 Vulkan preview: sunlit props on bhop_canals
 - On Vulkan, bhop_canals' rocks and other baked props now catch the sun as they do on OpenGL instead of looking shaded. With the earlier Vulkan fixes in this update, canals now matches OpenGL across the map.
 
