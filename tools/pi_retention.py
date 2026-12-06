@@ -21,6 +21,7 @@ run before anything is removed (the surfd drop-in alone keeps ~230 copies); only
 permissions changed; a root we could not wholly remove (unreadable parts, another user's files, a mount) is kept."""
 import argparse
 import calendar
+import fnmatch
 import glob
 import os
 import re
@@ -71,14 +72,43 @@ class Unreadable(Exception):
 PASSED = []     # P2202: the unreadable scratch folders config_refs passed over, for the run's log
 SCRATCH_DIR = re.compile(r'^\.(?!\.?$)|backup', re.I)     # hidden, or named a backup
 LOADER_DIR = ('.d', '.wants', '.requires', '.upholds')     # folders systemd reads by name
+WILD_TOKEN = re.compile(r'[^\s;\'"(){}<>,=|]*(?:[*?\[]|%[A-Za-z])[^\s;\'"(){}<>,=|]*')   # a glob or a unit specifier
+
+
+def _bases(pattern, origin):
+    """Where a wildcard path from file `origin` starts: absolute as written; a leading %h or %E as systemd expands
+    it (other leading specifiers expand outside CONFIG_TREES: %t is /run/...); relative only in nginx's own files,
+    against its folder, as nginx resolves includes. Anything else (a cron step `*/5`) names no file."""
+    if pattern.startswith('/'): return ['']
+    if pattern.startswith('%h/'): return [os.path.expanduser('~')]
+    if pattern.startswith('%E/'): return ['/etc', os.path.expanduser('~/.config')]
+    parts = (origin or '').split('/')
+    return ['/'.join(parts[:parts.index('nginx') + 1])] if 'nginx' in parts[:-1] and pattern[0] not in '%' else []
+
+
+def _reaches(pattern, folder, origin=None):
+    """Whether a wildcard path in configuration could name something inside `folder`: compared part by part, a
+    unit specifier (%i) as `*`, a glob as glob(3) does (its `*` never matches a leading dot)."""
+    want = [c for c in folder.split('/') if c]
+    for base in _bases(pattern, origin):
+        rest = pattern[3:] if pattern.startswith(('%h/', '%E/')) else pattern
+        full = [c for c in (base + '/' + rest).split('/') if c not in ('', '.')]
+        if len(full) <= len(want): continue
+        for pc, name in zip(full, want):
+            spec = '%' in pc
+            if name.startswith('.') and not pc.startswith('.') and not spec: break
+            if not fnmatch.fnmatchcase(name, re.sub(r'%[A-Za-z]', '*', pc)): break
+        else:
+            return True
+    return False
 
 
 def _scratch_unreadable():
     """P2202: the scratch folders in CONFIG_TREES we cannot list. nginx Root steps leave theirs behind, root 0700
     (/etc/nginx/snippets/.p2192-nginx-*, /etc/nginx/proto-home-backup-*), and one stopped every run from 25 Nov.
-    nginx reads a folder's files only through an include that names it (a glob that matched the folder itself would
-    fail the config test), and systemd only its fixed unit folders and <unit>.d/.wants/.requires; so config_refs passes
-    a hidden or backup-named folder over unless readable configuration mentions its name."""
+    nginx reads a folder's files only through an include that names it or a wildcard path that reaches it, and
+    systemd only its fixed unit folders and <unit>.d/.wants/.requires; so config_refs passes a hidden or backup-named
+    folder over unless readable configuration mentions its name or has a wildcard path that could reach inside it."""
     out = []
     def note(e):
         name = os.path.basename((e.filename or '').rstrip('/'))
@@ -97,10 +127,14 @@ def _scratch_unreadable():
 def config_refs():
     """Every /srv/nvme path the live configuration names. Raises Unreadable rather than miss one."""
     refs = set()
+    PASSED[:] = []
     hidden, mentioned = _scratch_unreadable(), set()
-    def scan(text):
+    def scan(text, origin=None):
         refs.update(m.rstrip('/.') for m in PATH.findall(text))
+        if not hidden: return
         mentioned.update(h for h in hidden if os.path.basename(h) in text)
+        for tok in WILD_TOKEN.findall(text):
+            if '/' in tok: mentioned.update(h for h in hidden if _reaches(tok, h, origin))
     def read(p, code=False):
         try:
             if os.path.islink(p):
@@ -112,13 +146,13 @@ def config_refs():
             if st.st_size > MAX_CONFIG:
                 if code: return                           # a log beside generation code is not code
                 raise Unreadable('%s is %d bytes' % (p, st.st_size))
-            with open(p, errors='replace') as f: scan(f.read())
+            with open(p, errors='replace') as f: scan(f.read(), p)
         except OSError as e:
             if UNREADABLE_OK.search(p) or (BACKUP.match(os.path.basename(p)) and not loaded(p)): return
             raise Unreadable('%s: %s' % (p, e)) from e
     def fail(e): raise Unreadable('%s: %s' % (e.filename, e))
     def tree_fail(e):
-        if (e.filename or '').rstrip('/') not in hidden: fail(e)
+        if not isinstance(e, PermissionError) or (e.filename or '').rstrip('/') not in hidden: fail(e)
     for top in CONFIG_TREES:
         if not os.path.exists(top): continue
         seen = set()

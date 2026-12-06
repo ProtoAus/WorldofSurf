@@ -16,7 +16,8 @@ It **fails closed**: if any configuration file it should read cannot be read (a 
 0600, an unreadable folder, a failing `crontab -l`), it removes nothing and logs `STOPPED` with the path. Only an
 unreadable copy no loader picks up (root's 0600 `/etc/nginx/*.conf.pre-*`) and TLS keys are passed over. So is
 (P2202) an unreadable scratch folder an nginx Root step leaves, hidden or named a backup (`/etc/nginx/snippets/.p2192-nginx-*`,
-`/etc/nginx/proto-home-backup-*`), unless readable configuration mentions its name or it is named like a systemd
+`/etc/nginx/proto-home-backup-*`), unless readable configuration mentions its name, has a wildcard path that could
+reach inside it (absolute; relative in nginx's own files; a unit's leading `%h`/`%E`), or it is named like a systemd
 folder (`.d`, `.wants`, `.requires`); the log lists each one. From 25 Nov to 6 Dec such folders stopped every run.
 
 Nothing the live configuration names is removed: every systemd unit and drop-in (the surfd drop-in names ~1,170 paths:
