@@ -21,6 +21,10 @@
 
 ## next
 
+### P2189 NaissanceE: lamps light like Momentum, and a faster shaft
+- On OpenGL, bhop_naissancee_act1ab's lamps now fade the way Momentum lights them: bright hot spots right at each lamp that fall off quickly, instead of broad flat patches.
+- The deepest shaft runs about 5% faster, and maps with many props spend less time sorting their draws.
+
 ### P2193 Optional HL2 textures from installed Steam games
 - To try it, enter fs_hl2_fallback 1 and then fs_restart in the console. If the HL2 base pack is missing, the client can use HL2 textures from Portal, CS:S, TF2, or Garry's Mod. Off by default; does not replace models or weapons.
 
