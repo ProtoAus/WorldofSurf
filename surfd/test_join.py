@@ -775,7 +775,7 @@ check("same database upgrades after rollback", (user_version(m), usage(m)),
 
 
 print("\n--- 13. map-scoped movement and boards ----------------------------")
-m = fresh(library=["surf_ace", "bhop_anomalous", "agtricks", "ahop_coast", "momentum_example"],
+m = fresh(library=["surf_ace", "bhop_anomalous", "agtricks", "ahop_coast", "momentum_example", "ahop_untimed"],
           zoned=["bhop_anomalous", "agtricks", "ahop_coast", "momentum_example"])
 meta = os.path.join(m._test_home, "mapmeta.txt")
 with open(meta, "w", encoding="utf-8") as out:
@@ -828,6 +828,22 @@ beat(m, "p27511", "surf_ace", race="default")
 check("mode finish is refused after rotating back", post(), 409)
 check("mode best is still visible after rotating back", board("goldsrc250", "bhop_anomalous")["rows"],
       [{"name": "Runner", "millis": 8000}])
+check("a second local seat can record a separate best", post(node="p27513", race="ahop",
+      map="momentum_example", player="a" * 32 + ":2", name="Seat 2", ticks="1050"), 204)
+check("alternate seat appears independently on the board", board("ahop", "momentum_example")["rows"],
+      [{"name": "Runner", "millis": 15000}, {"name": "Seat 2", "millis": 15750}])
+check("race board does not treat an uninstalled Source map as timed",
+      client.get("/api/race-board?map=ahop_uninstalled&race=ahop").status_code, 404)
+check("board exposes the actual timer verdict", board("ahop", "ahop_untimed")["timed"], 0)
+
+m = fresh(library=["bhop_anomalous"], zoned=["bhop_anomalous"])
+beat(m, "p27510", "bhop_anomalous", race="goldsrc250")
+check("legacy menu cannot be offered the same map in the wrong mode even if it is idle and the only lobby",
+      join(m, "bhop_anomalous")[0], 503)
+check("the refused legacy join did not queue a reset", assignments(m), [])
+check("the matching mode still joins immediately", join(m, "bhop_anomalous", race="goldsrc250")[1]["state"], "ready")
+beat(m, "p27510", "bhop_anomalous", race="default")
+check("legacy join becomes ready when normal movement returns", join(m, "bhop_anomalous")[1]["state"], "ready")
 
 # --------------------------------------------------------------------------
 if FAILED:

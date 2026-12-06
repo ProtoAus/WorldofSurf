@@ -1868,7 +1868,8 @@ void(vector screensize) Mlb_DrawRace =
 		if (mlb_state == MLBS_IDLE)
 		{
 			msg = "This map is untimed in this gamemode";
-			sub = "GoldSrc buttons aren't connected to the lobby timer.";
+			sub = substring(mlb_map, strlen(mlb_map) - 3, 3) == "_gs" ?
+				"GoldSrc buttons aren't connected to the lobby timer." : "No lobby timing zones are available.";
 		}
 		else if (mlb_state == MLBS_OK) msg = "No main-track times yet";
 		else if (mlb_state == MLBS_FETCH) msg = "Loading leaderboard...";

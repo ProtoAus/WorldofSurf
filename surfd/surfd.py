@@ -3295,6 +3295,10 @@ def _race_mapmeta():
     return setting("SURFD_MAPMETA", os.path.join(game, "ftesurf", "data", "mapmeta.txt"))
 
 
+def _join_timed(race, map_path, zone_files):
+    return int(race != "cs16" and bool(zone_files or (map_path and zonefit.timer_read(map_path))))
+
+
 @app.get("/api/race-board")
 def race_board():
     if not rate_ok(rate_key(), time.time(), RUN_RATE_MAX, "board"):
@@ -3303,9 +3307,14 @@ def race_board():
     mapname = clean_map(request.args.get("map"))
     if race == "default" or not mapname or not lobbyrace.allows(race, mapname, _race_mapmeta()):
         return _join_reply(404, {"error": "that map is not in this gamemode"})
-    timed = race in lobbyrace.RATES and not mapname.endswith("_gs")
+    if mapname.endswith("_gs"):
+        return _join_reply(200, {"race": race, "map": mapname, "timed": 0, "rows": []})
+    map_dir, map_path, zone_files = _join_map_files(mapname)
+    if map_dir is None:
+        return _join_reply(404, {"error": "that map is not installed on this server"})
+    timed = _join_timed(race, map_path, zone_files)
     rows = lobbyrace.board(get_db(), race, mapname, 0, 0) if timed else []
-    return _join_reply(200, {"race": race, "map": mapname, "timed": int(timed), "rows": rows})
+    return _join_reply(200, {"race": race, "map": mapname, "timed": timed, "rows": rows})
 
 
 @app.post("/api/race-finish")
@@ -3320,7 +3329,7 @@ def race_finish():
     ticks = strict_int(request.form.get("ticks"), 1, 10_000_000)
     hz = lobbyrace.RATES.get(race)
     if (not hz or not ticks or not node or not mapname or mapname.endswith("_gs")
-            or not re.fullmatch(r"[0-9a-f]{32}", player)
+            or not accounts.install_ok(player, strict=True)
             or not lobbyrace.allows(race, mapname, _race_mapmeta())):
         return fail(400, "bad mode finish")
     now = int(time.time())
@@ -3393,7 +3402,7 @@ def _join_for_race(race):
                                      "map": mapname})
     except sqlite3.Error:
         return _join_reply(503, {"error": "map pool unavailable"})
-    timed = int(race != "cs16" and bool(zone_files or (map_path and zonefit.timer_read(map_path))))
+    timed = _join_timed(race, map_path, zone_files)
 
     db = get_db()
     try:
@@ -3532,7 +3541,11 @@ def _join_pick(db, now, src, mapname, map_dir, timed, rows, last=True, race="def
     #
     # Least recently used first; node breaks unknown/equal history stably.
     # Idle heartbeats do not refresh this order. A live claim is never stolen.
-    free = sorted((r for r in rows if r["players"] == 0 and r["node"] not in claims),
+    # An older Maps client confirms loading by address and map alone. If an
+    # idle lobby is already on this map in another mode, it would connect
+    # before the reset and its occupancy would cancel the pending change.
+    free = sorted((r for r in rows if r["players"] == 0 and r["node"] not in claims
+                   and not (race == "default" and r["map"].lower() == mapname and r["race"] != race)),
                   key=lambda r: (r["last_used"], r["node"]))
     if not free and not last:
         return None

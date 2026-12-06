@@ -56,8 +56,12 @@ class Tests(unittest.TestCase):
             cls.ksf_set.add('surfd/ksfprofile.py')
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/social.py'], check=False).returncode == 0:
             cls.ksf_set.update({'surfd/accounts.py', 'surfd/social.py'})
+        if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/story_editor.py'], check=False).returncode == 0:
+            cls.ksf_set.update({'surfd/story_editor.py', 'surfd/inventory.py'})
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/mapmanifest.py'], check=False).returncode == 0:
             cls.ksf_set.update({'surfd/admin.py', 'surfd/mapmanifest.py', 'surfd/templates/admin_maps.html'})
+        if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/lobbyrace.py'], check=False).returncode == 0:
+            cls.ksf_set.add('surfd/lobbyrace.py')
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/hidupload.py'], check=False).returncode == 0:
             cls.ksf_set.add('surfd/hidupload.py')
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/momprofile.py'], check=False).returncode == 0:
@@ -354,6 +358,19 @@ function scp { Set-Content $env:DEPLOY_TEST_MARKER scp; throw 'network forbidden
             p = self.plan(repo, 'HEAD', [entry])
             self.assertEqual(set(p['Files']), entries)
             self.assertEqual(set(p['AddedDependencies']), entries-{entry})
+        # The same planner can stage an older exact ref without race support.
+        before_races = git(repo, 'rev-parse', 'HEAD')
+        name = 'surfd/lobbyrace.py'
+        (repo/name).write_text('synthetic mode board dependency\n')
+        git(repo, 'add', '--', name)
+        git(repo, '-c', 'user.name=Offline fixture', '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false', 'commit', '-qm', 'mode board generation')
+        for entry in ('surfd/surfd.py', name):
+            p = self.plan(repo, 'HEAD', [entry])
+            self.assertEqual(set(p['Files']), entries | {name})
+            self.assertEqual(dict(zip(p['Files'], p['Destinations']))[name], 'lobbyrace.py')
+        self.assertEqual(set(self.plan(repo, before_races, ['surfd/surfd.py'])['Files']), entries)
+        self.plan(repo, before_races, [name], succeeds=False)
         git(repo, 'rm', '--cached', '--', 'surfd/templates/admin_maps.html')
         git(repo, '-c', 'user.name=Offline fixture', '-c', 'user.email=fixture@example.invalid',
             '-c', 'commit.gpgsign=false', 'commit', '-qm', 'missing committed map dependency')

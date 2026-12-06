@@ -59,6 +59,7 @@ function Get-SurfdDeployPlan {
     # are one generation; an app-only swap must not leave an older signature.
     $mapEntries = @('surfd/surfd.py', 'surfd/admin.py', 'surfd/mapmanifest.py',
                     'surfd/templates/admin_maps.html')
+    if ($all -contains 'surfd/lobbyrace.py') { $mapEntries += 'surfd/lobbyrace.py' }
     $hidEntries = @('surfd/surfd.py', 'surfd/hidupload.py')
     # P1117: momprofile's importers ship with it; surfd's migrate makes its table.
     $momEntries = @('surfd/surfd.py', 'surfd/accounts.py', 'surfd/steamsync.py',
