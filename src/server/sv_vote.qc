@@ -33,6 +33,7 @@
 .float  vote_nomseq;            // order of nomination: oldest go on the ballot first
 .float  vote_cmdat;             // next chat command taken (the engine's flood control never sees them)
 .float  vote_echoat;            // next cast echoed to the log
+.float  vote_nackat;            // Patch 2221: next refusal told; one a second, so a packet of commands can't flood the sender
 
 float  vote_init, vote_t0, vote_on;
 float  vote_id, vote_end, vote_n, vote_optx, vote_cool, vote_extn, vote_rtvgo;
@@ -946,9 +947,9 @@ float(entity p, string w, string tail, float from, float argc) Vote_Say =
 		}
 		if (n > 512)
 		{
-			if (time >= p.vote_cmdat)
+			if (time >= p.vote_nackat)
 			{
-				p.vote_cmdat = time + 1;
+				p.vote_nackat = time + 1;
 				Vote_Tell(p, "that's too long");
 			}
 			return TRUE;
@@ -959,13 +960,21 @@ float(entity p, string w, string tail, float from, float argc) Vote_Say =
 	}
 	if (Tour_Owns())
 	{
-		Vote_Tell(p, "map votes are unavailable during a tournament");
+		if (time >= p.vote_nackat)
+		{
+			p.vote_nackat = time + 1;
+			Vote_Tell(p, "map votes are unavailable during a tournament");
+		}
 		return TRUE;
 	}
 	Vote_Cvars();
 	if (time < p.vote_cmdat)
 	{
-		Vote_Tell(p, "one command a second");  // the engine's flood control never sees these
+		if (time >= p.vote_nackat)
+		{
+			p.vote_nackat = time + 1;
+			Vote_Tell(p, "one command a second");  // the engine's flood control never sees these
+		}
 		return TRUE;
 	}
 	p.vote_cmdat = time + 1;
@@ -1065,7 +1074,7 @@ void(entity p) Vote_ClientConnect =
 	p.vote_rtv = FALSE;
 	p.vote_nom = "";
 	p.vote_nomseq = 0;
-	p.vote_cmdat = p.vote_echoat = 0;
+	p.vote_cmdat = p.vote_echoat = p.vote_nackat = 0;
 	p.vote_pkpub = 0;
 	forceinfokey(p, "*vpick", "");
 	if (clienttype(p) == CLIENTTYPE_REAL)
