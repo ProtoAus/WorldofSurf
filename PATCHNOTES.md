@@ -21,6 +21,9 @@
 
 ## next
 
+### P2233 Safer connections and servers
+- Security fixes for how the game reads network messages and keeps connections, the same ones the lobby servers already run. Your own games and local servers get them too.
+
 ### P2232 Fewer stutters near props on a map's first visit
 - On maps with many props (surf_olivia, surf_affliction) the shaders props need are now prepared as the map appears, not the first time you see each prop, so a first run no longer hitches near them. On a first visit the map can take a moment longer to settle after the loading screen.
 
