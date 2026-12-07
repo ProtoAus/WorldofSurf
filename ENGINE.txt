@@ -998,7 +998,8 @@ commit   446af0b756eb1e3bc4c9c998afd70bae5b5b65de
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2089
-patch    2219
+patch    2221
+# P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).
 # P2219: lobby game code limits: `cmd timefmt` needs sv_cheats and a bounded sweep; chat and vote commands over 64 words or 1 KB go to plain chat (a too-long !nominate gets one reply a second); the save list and the save write error name the map, not the save folder (server QC only; no engine pin, protocol or qcbuild change).
 # P2217: tournaments: a stale-qualification arrive refusal aborts as "zones changed" (not "lost contact"); a 45 s outage tolerance replaces abort-on-first-failure (GO still strict); a refused score costs that run, not the match; no hold in a broken round; buzzer overtime waits only for runs that can change who is out and spectates them; client cards, results board, champion screen, race strip, round clock (client/server QC + qualifier tool + surfd; surfd half needs a generation; no engine pin, protocol or qcbuild change).
 # P2216 (game QC only, cl_joke.qc + hooks in cl_board/cl_hud/cl_main/cl_rampwear/cl_hudedit): GHEY on a board onto the less ridden face of a two-sided ramp (ramp-wear atlas read with r_readimage), WASTED / YOU DIED when a board or a wall costs hud_crash_loss of the speed; three generated cues. No engine pin, protocol or qcbuild change.
