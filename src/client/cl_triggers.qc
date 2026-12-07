@@ -2245,15 +2245,21 @@ string(float i, float seq) TG_NameFor =
 
 void(float seq) GA_PredMove;           // cl_gameaudio.qc, P2223
 void(float seq) Noclip_PredMove;       // cl_main.qc, P2227
+void(float seat, float seq, float msec) TG_PredictMove;
 
 void(float seat, float seq, float msec) CSQC_PredictPlayerMove =
+{
+	WarpOp_PostMove(seat, seq);
+	Noclip_PredMove(seq);               // before the triggers: their sweep is this command's path
+	TG_PredictMove(seat, seq, msec);
+	GA_PredMove(seq);                   // after them: a pad that cancels a jump cancels its cue
+};
+
+void(float seat, float seq, float msec) TG_PredictMove =
 {
 	local float i, hit, k, hadroute;
 	local vector smin, smax, org1, b0, b1;
 
-	WarpOp_PostMove(seat, seq);
-	Noclip_PredMove(seq);
-	GA_PredMove(seq);
 	if (!cvar("cl_triggers")) return;
 	if (!tg_n) return;
 	tg_cv_debug = cvar("cl_trigdebug");
