@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2238 LateWarp 2 presenter cap
+
+- On the 360 Hz FreeSync display, use Wayland OpenGL fullscreen; set `r_latewarp 0`, `r_latewarp_vsync 0`, `r_latewarp_cap 340`, `cl_maxfps 20` and then `r_latewarp 2`. Use a local map so a server tick-rate floor does not raise the game cap. `r_latewarp_stats` should show the 340 Hz presenter cap and compositor pacing off; check the monitor's refresh readout for actual VRR below 360 Hz. The engine measures submissions, not scanout.
+
 ## P2237 TAA with Wayland VSync and LateWarp 2
 
 - On Wayland, set `vid_vsync 1`, `r_taa 1`, and `r_renderscale 1`. On OpenGL, compare `r_latewarp 0` and `r_latewarp 2` (`r_latewarp_stats` should report ENGAGED). Look at thin edges while standing still, then surf or pan fast with the viewmodel visible. Report any extra shimmer, trails, or stutter. Compare frame times with the same overscan and MSAA.

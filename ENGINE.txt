@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2238: live LateWarp 2 presenter cap on Wayland OpenGL, independent of cl_maxfps (client renderer only, no mover, protocol or qcbuild change).
 # P2237: TAA keeps history under Wayland VSync in OpenGL and Vulkan, and resolves before OpenGL LateWarp 2 (client renderer only, no mover, protocol or qcbuild change).
 # P2236: Adaptive Sync in r_pipelinehud and the dump (Wayland feedback or Linux DRM query; renderer only, no mover, protocol or qcbuild change).
 # P2234: with no frame cap the GPU queue is bounded like a paced frame's (sys_framepacing_uncapped; engine only, no mover, protocol or qcbuild change).
@@ -995,7 +996,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   5f6b79c61485c97bc36387772934ec83ee7ad39b
+commit   a970e6fd30fbc98ae00d6fb5abbe53032b74b0f2
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1007,8 +1008,8 @@ commit   5f6b79c61485c97bc36387772934ec83ee7ad39b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2237
-patch    2237
+tag      patch-2238
+patch    2238
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
 # P2223-P2228 (Akatosh's 300 ms list): footsteps from the predicted moves; Momentum's absent SnapVelocityToDestAngles = 1 and legacy teleport `mode` 1-3; another track's START inert during a run; shipped-dialect trigger_setspeed held every command while touching; noclip speed notches as warp ops WOP_NCUP/NCDOWN 193/192 (fs_wopnc), predicted from their command; joke screens behind hud_jokes (default 0, surf only). Game QC only (no engine pin, protocol or qcbuild change).
 # P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).

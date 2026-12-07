@@ -21,6 +21,9 @@
 
 ## next
 
+### P2238 FPS cap for LateWarp 2
+- On Wayland OpenGL, r_latewarp_cap 340 caps LateWarp 2 at 340 FPS without changing your game FPS cap. Set r_latewarp_vsync 0 before enabling LateWarp 2 to use the cap alone. r_latewarp_cap 0 keeps the old behavior.
+
 ### P2237 TAA works with Wayland VSync and LateWarp 2
 - Temporal anti-aliasing keeps smoothing edges with VSync on under Wayland in both OpenGL and Vulkan. It also works with r_latewarp 2 in OpenGL.
 
