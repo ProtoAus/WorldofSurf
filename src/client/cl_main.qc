@@ -1482,13 +1482,14 @@ float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and w
   gesture sends one ncspeed after 0.15 s without a notch, predicted from a guessed command: a setinfo's
   arrival is the reliable stream's, measured from one command early to seven late.
 */
-#define NC_OPS 16
+#define NC_OPS 32
 // Each op this client queued: its warp-op ring slot and queue number (the slot is reused, the number is not),
 // the command it rode once sent (0 before), and the speed it sets.  nc_kv 0 = an empty entry.
 float nc_kslot[NC_OPS], nc_kq[NC_OPS], nc_kseq[NC_OPS], nc_kv[NC_OPS];
 float nc_kn;                       // the next entry written
 float nc_kacked;                   // when the newest op's command was first seen acked (the drop test)
 float nc_sync_v, nc_block_t;       // the speed to write back into our own userinfo; ops wait until nc_block_t
+float nc_tok, nc_tokt;             // the server's bucket (sv_warpop.qc), a little stricter: notches past it go by setinfo
 float nc_pend_v, nc_pend_t;        // a gesture's speed, not sent yet
 float nc_req_seq, nc_req_v;        // the command the last sent speed applies from, and that speed
 float nc_req_base;                 // the speed before it, for commands earlier than nc_req_seq
@@ -1653,7 +1654,9 @@ float(float scanx) Noclip_Wheel =
 // P2227: the op path is WarpOp_Noclip's (cl_warpop.qc) under fs_wopnc; an impulse would stop a TAS tape.
 float() Noclip_OpOK =
 {
-	if (serverkey("fs_wopnc") != "1" || !WarpOp_Able())
+	if (serverkey("fs_wopnc") != "1")
+		return FALSE;
+	if (!WarpOp_Able())
 		return FALSE;
 	if ((getstatf(STAT_FS_TIMERFLAGS) & TF_TAS) || getstatf(STAT_FS_TASPAUSE) || getstatf(STAT_FS_TASPENDING) ||
 	    getstatf(STAT_FS_TASPLANMODE) || getstatf(STAT_FS_TASREPLAY) == TAS_TAPE_ACTIVE ||
@@ -1665,7 +1668,7 @@ float() Noclip_OpOK =
 // One notch; also `noclip_step up|down` (P2227), for a bind or a rig.
 void(float up) Noclip_Step =
 {
-	local float ns, ms;
+	local float ns, ms, queued;
 
 	// P1383: the speed the server is flying this player at (P1383 servers tell each client its own);
 	// notches inside a round trip step from this client's own last value (review 2).
@@ -1675,9 +1678,19 @@ void(float up) Noclip_Step =
 	if (ns <= 0)
 		ns = cvar("pm_noclipspeed");
 	ns = FS_NoclipNotch(ns, up);                // P2227: the server's arithmetic for the op
-	if (cltime >= nc_block_t && !nc_req_v && nc_pend_v <= 0 && Noclip_OpOK()
-	    && WarpOp_Queue(up ? WOP_NCUP : WOP_NCDOWN, '0 0 0', '0 0 0', '0 0 0', 0))
+	// Nested, not &&: QuakeC evaluates every operand, and WarpOp_Queue reads a ring that exists only once
+	// WarpOp_Able has succeeded (a null pointer before), besides queueing an op the guards refused.
+	queued = FALSE;
+	nc_tok = min(28, nc_tok + (cltime - nc_tokt) * 14);
+	nc_tokt = cltime;
+	if (cltime >= nc_block_t)
+	if (!nc_req_v)
+	if (nc_pend_v <= 0)
+	if (nc_tok >= 1)
+	if (Noclip_OpOK())
+	if (WarpOp_Queue(up ? WOP_NCUP : WOP_NCDOWN, '0 0 0', '0 0 0', '0 0 0', 0))
 	{
+		nc_tok = nc_tok - 1;
 		nc_kslot[nc_kn] = wop_slot;
 		nc_kq[nc_kn] = wop_q[wop_slot];
 		nc_kseq[nc_kn] = 0;
@@ -1685,8 +1698,9 @@ void(float up) Noclip_Step =
 		nc_kn = (nc_kn + 1) % NC_OPS;
 		nc_kacked = 0;
 		nc_sync_v = ns;
+		queued = TRUE;
 	}
-	else
+	if (!queued)
 	{
 		nc_pend_v = ns;                         // Noclip_Frame sends it once the wheel rests
 		nc_pend_t = cltime;
