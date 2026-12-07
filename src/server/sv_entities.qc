@@ -9308,8 +9308,9 @@ void() trigger_teleport_touch =
 		}
 	}
 
-	// Landmark mode is a seam in the level, not a reset: velocity is carried
-	// through untouched and VelocityMode does not apply.
+	// Landmark mode is a seam in the level, not a reset: VelocityMode does not
+	// apply, and velocity is carried through unless UseLandmarkAngles turned you
+	// (then the snap above pointed it the new way, P2224).
 	if (mark)
 	{
 		/*
@@ -10728,9 +10729,9 @@ void() trigger_setspeed_touch =
 	  call SV_TimerWarped, because they do not move you), so a record hung off
 	  that funnel would have missed every one of these.
 
-	  THE COST IS BOUNDED BY THE EDGE GATE ABOVE AND NOT BY THIS LINE.  On a
-	  default pad this fires once per entry; on an EveryTick pad it fires once per
-	  usercmd for as long as you overlap, and that is the same rate the `in` rows
+	  THE COST IS BOUNDED BY THE EDGE GATE ABOVE AND NOT BY THIS LINE.  On an
+	  old-dialect default pad this fires once per entry; on an EveryTick or (P2226)
+	  shipped-dialect pad it fires once per usercmd for as long as you overlap, and that is the same rate the `in` rows
 	  already run at, on a trigger 372 instances deep across 94 maps.  Recording
 	  it is what the format is for; not recording it would be a silent hole with
 	  exactly the shape of the one E3 found.
