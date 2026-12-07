@@ -25,7 +25,7 @@
 - Security fixes for how the game reads network messages and keeps connections, the same ones the lobby servers already run. Your own games and local servers get them too.
 
 ### P2232 Fewer stutters near props on a map's first visit
-- On maps with many props (surf_olivia, surf_affliction) the shaders props need are now prepared as the map appears, not the first time you see each prop, so a first run no longer hitches near them. On a first visit the map can take a moment longer to settle after the loading screen.
+- On maps with many props (surf_olivia, surf_affliction) their shaders are now prepared as the map appears, so a first run no longer hitches near them. A first visit can take a moment longer to settle after loading.
 
 ### P2231 GoldSrc maps: detail textures
 - GoldSrc maps you import yourself now bring their detail textures, the fine surface detail Counter-Strike 1.6 draws over walls and floors (surf_demise_b1). Import the map again (Maps > Library > GoldSrc > Import local maps) to pick them up; r_hldetail 0 turns them off.
