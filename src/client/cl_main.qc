@@ -1482,8 +1482,13 @@ float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and w
   gesture sends one ncspeed after 0.15 s without a notch, predicted from a guessed command: a setinfo's
   arrival is the reliable stream's, measured from one command early to seven late.
 */
-float nc_opv[WOP_RING];            // the speed a WOP_NCUP/NCDOWN in that ring slot sets
-float nc_op_t;                     // the last one queued
+#define NC_OPS 16
+// Each op this client queued: its warp-op ring slot and queue number (the slot is reused, the number is not),
+// the command it rode once sent (0 before), and the speed it sets.  nc_kv 0 = an empty entry.
+float nc_kslot[NC_OPS], nc_kq[NC_OPS], nc_kseq[NC_OPS], nc_kv[NC_OPS];
+float nc_kn;                       // the next entry written
+float nc_kacked;                   // when the newest op's command was first seen acked (the drop test)
+float nc_sync_v, nc_block_t;       // the speed to write back into our own userinfo; ops wait until nc_block_t
 float nc_pend_v, nc_pend_t;        // a gesture's speed, not sent yet
 float nc_req_seq, nc_req_v;        // the command the last sent speed applies from, and that speed
 float nc_req_base;                 // the speed before it, for commands earlier than nc_req_seq
@@ -1508,9 +1513,26 @@ void() Noclip_ReqCheck =
 		nc_req_v = 0;
 };
 
+float() Noclip_OpsCheck;
 void() Noclip_Frame =
 {
+	local float k, live;
+
 	Noclip_ReqCheck();
+	Noclip_OpsCheck();
+	// The ops set ncspeed on the server only; out of noclip, with them done, our own userinfo takes the same
+	// value (a no-op there), so a reconnect keeps it.  Out of noclip because a notch sent while that setinfo is
+	// in flight could be overtaken by it; for that window (a re-entry) new notches go by setinfo, behind it.
+	live = FALSE;
+	for (k = 0; k < NC_OPS; k = k + 1)
+		if (nc_kv[k] > 0)
+			live = TRUE;
+	if (nc_sync_v && !live && cltime - nc_wheel_t > 1 && getstatf(STAT_FS_MOVETYPE) != MOVETYPE_NOCLIP)
+	{
+		localcmd(sprintf("setinfo ncspeed %s\n", ftos(nc_sync_v)));
+		nc_block_t = cltime + 1 + (clientcommandframe - servercommandframe) / max(cvar("cl_netfps"), 10);
+		nc_sync_v = 0;
+	}
 	if (nc_pend_v <= 0 || cltime - nc_pend_t < 0.15)
 		return;
 	// One request in flight: a second setinfo would queue behind the first on the reliable stream and
@@ -1531,22 +1553,77 @@ void() Noclip_Frame =
 		print(sprintf("noclip speed %gx sent from command %g\n", nc_req_v, nc_req_seq));
 };
 
+// Resolve each queued op's command; clear the list once the newest op's command is acked and the echo
+// agrees, or after a second of acks without it (the op was dropped or refused: fly the told speed again).
+// Returns the newest entry, -1 when there is none.
+float() Noclip_OpsCheck =
+{
+	local float k, s, newest, any;
+
+	newest = -1;
+	any = FALSE;
+	for (k = 0; k < NC_OPS; k = k + 1)
+	{
+		if (nc_kv[k] <= 0)
+			continue;
+		any = TRUE;
+		// Nested throughout: QuakeC's || evaluates both sides, and nc_kseq[-1] aborts the VM.
+		if (nc_kseq[k] == 0)
+		{
+			s = nc_kslot[k];
+			if (!wop_seq)
+				nc_kv[k] = 0;
+			else if (wop_q[s] != nc_kq[k])
+				nc_kv[k] = 0;                   // the slot went to another op: lost track
+			else if (wop_seq[s] > 0)
+				nc_kseq[k] = wop_seq[s];
+		}
+		if (nc_kv[k] > 0 && nc_kseq[k] > 0)
+		{
+			if (newest < 0)
+				newest = k;
+			else if (nc_kseq[k] > nc_kseq[newest])
+				newest = k;
+		}
+	}
+	if (!any || newest < 0)
+		return newest;
+	if (servercommandframe < nc_kseq[newest])
+		return newest;
+	if (Noclip_EngineSpeed() != nc_kv[newest])
+	{
+		if (!nc_kacked)
+			nc_kacked = cltime;
+		if (cltime - nc_kacked < 1)
+			return newest;
+		nc_wheel_t = -100;                      // the next notch steps from the told speed
+		nc_sync_v = 0;
+	}
+	for (k = 0; k < NC_OPS; k = k + 1)
+		nc_kv[k] = 0;
+	nc_kacked = 0;
+	return -1;
+};
+
 void(float seq) Noclip_PredMove =
 {
-	local float eng, want, i, best;
+	local float eng, want, k, best;
 
 	if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
 		return;
 	eng = Noclip_EngineSpeed();
 	best = -1;
-	if (wop_seq && cltime - nc_op_t < 10)       // later the echo has long made the engine's speed the op's
-		for (i = 0; i < WOP_RING; i = i + 1)
-			if (wop_op[i] == WOP_NCUP || wop_op[i] == WOP_NCDOWN)
-			if (wop_seq[i] > 0 && wop_seq[i] <= seq)
-			if (best < 0 || wop_seq[i] > wop_seq[best])
-				best = i;
+	if (Noclip_OpsCheck() >= 0)
+		for (k = 0; k < NC_OPS; k = k + 1)
+			if (nc_kv[k] > 0 && nc_kseq[k] > 0 && nc_kseq[k] <= seq)
+			{
+				if (best < 0)
+					best = k;
+				else if (nc_kseq[k] > nc_kseq[best])
+					best = k;
+			}
 	if (best >= 0)
-		want = nc_opv[best];
+		want = nc_kv[best];
 	else
 	{
 		Noclip_ReqCheck();
@@ -1598,11 +1675,16 @@ void(float up) Noclip_Step =
 	if (ns <= 0)
 		ns = cvar("pm_noclipspeed");
 	ns = FS_NoclipNotch(ns, up);                // P2227: the server's arithmetic for the op
-	if (Noclip_OpOK() && WarpOp_Queue(up ? WOP_NCUP : WOP_NCDOWN, '0 0 0', '0 0 0', '0 0 0', 0))
+	if (cltime >= nc_block_t && !nc_req_v && nc_pend_v <= 0 && Noclip_OpOK()
+	    && WarpOp_Queue(up ? WOP_NCUP : WOP_NCDOWN, '0 0 0', '0 0 0', '0 0 0', 0))
 	{
-		nc_opv[wop_slot] = ns;
-		nc_op_t = cltime;
-		nc_pend_v = 0;
+		nc_kslot[nc_kn] = wop_slot;
+		nc_kq[nc_kn] = wop_q[wop_slot];
+		nc_kseq[nc_kn] = 0;
+		nc_kv[nc_kn] = ns;
+		nc_kn = (nc_kn + 1) % NC_OPS;
+		nc_kacked = 0;
+		nc_sync_v = ns;
 	}
 	else
 	{

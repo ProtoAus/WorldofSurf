@@ -192,6 +192,8 @@ void(entity e) SV_RewindOpGo =
 	e.rec_sl_requesttag = 0;
 };
 
+.float wop_nctok, wop_nctokt;       // P2227: the noclip-notch token bucket
+
 void() SV_WarpOpCommand =
 {
 	local float op;
@@ -266,6 +268,13 @@ void() SV_WarpOpCommand =
 	if (op == WOP_NCUP || op == WOP_NCDOWN)
 	{
 		local float ncv;
+		// Each notch is a userinfo broadcast: 16 a second, bursts of 32 (a spun wheel); past that the
+		// client's prediction drops the correction once the command is acked without the echo.
+		self.wop_nctok = min(32, self.wop_nctok + (time - self.wop_nctokt) * 16);
+		self.wop_nctokt = time;
+		if (self.wop_nctok < 1)
+			return;
+		self.wop_nctok = self.wop_nctok - 1;
 		ncv = stof(infokey(self, "ncspeed"));
 		if (!(ncv >= 0.25 && ncv <= 16))
 			ncv = cvar("pm_noclipspeed");
