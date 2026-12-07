@@ -55,6 +55,7 @@ float ms_utcday, ms_utcsec, ms_utcbad, ms_gap;
 float  ms_pm, ms_pe, ms_portal, ms_pauses, ms_rsess, ms_posts, ms_pinned, ms_full;
 float  ms_stseg, ms_sttick, ms_starmed, ms_legzone, ms_legtrack, ms_legseg;
 string ms_why, ms_mapcrc, ms_zonecrc, ms_zonerule, ms_rec, ms_rid;
+float  ms_ridbad;               // P1967: `runid` is not a run id (SV_RecIdBad); ms_rid is then ""
 string ms_key;                  // Patch 629: the key the parked run was begun under, or ""
 string ms_digest;               // P1875: `recdigest`, the parked prefix's chain; ms_digestn counts the keys
 float  ms_digestn;
@@ -214,6 +215,7 @@ float(string path) SV_MsReadMeta =
 	ms_sttick = ms_starmed = ms_legtrack = ms_legseg = 0;
 	ms_why = ms_mapcrc = ms_zonecrc = ms_zonerule = ms_rid = ms_key = ms_digest = "";
 	ms_digestn = 0;
+	ms_ridbad = FALSE;
 	ms_rec = "none";
 	ms_org = ms_ang = '0 0 0';
 
@@ -248,7 +250,11 @@ float(string path) SV_MsReadMeta =
 		else if (k == "bvcss")     ms_bvcss = stof(argv(1));
 		else if (k == "rec")       ms_rec = argv(1);
 		else if (k == "recbytes")  ms_bytes = stof(argv(1));
-		else if (k == "runid")     ms_rid = argv(1);
+		else if (k == "runid")
+		{
+			ms_ridbad = SV_RecIdBad(argv(1), n);     // P1967
+			ms_rid = ms_ridbad ? "" : argv(1);
+		}
 		else if (k == "key")
 		{
 			if (SV_RecIsHex(argv(1), 64))
@@ -368,15 +374,35 @@ string() SV_MsStale =
 void(string dir, string leaf, string profile) SV_MsWipeDirProfile =
 {
 	local string dst;
+	local float keep, f;
 
+	keep = FALSE;
 	if (ms_posts > 0)
-	if (ms_rid != "")
 	{
-		dst = FS_MovementProfilePath(profile, sprintf("data/evidence/%s/%s.rec", mapname, ms_rid));
-		fremove(dst);
-		frename(strcat(dir, "run.rec"), dst);
+		if (ms_rid != "")
+		{
+			dst = FS_MovementProfilePath(profile, sprintf("data/evidence/%s/%s.rec", mapname, ms_rid));
+			fremove(dst);
+			keep = (frename(strcat(dir, "run.rec"), dst) != 0);     // P1967: a failed move leaves it
+		}
+		else if (ms_ridbad)
+		{
+			// P1967: no run id to name it by. A name no run id has (surfd indexes run ids only), dated
+			// for SV_EvidenceSweep; it never replaces a file. Where that fails the recording stays.
+			dst = FS_MovementProfilePath(profile, sprintf("data/evidence/%s/%s-x%s.rec", mapname,
+			                                              strftime(TRUE, "%Y%m%d-%H%M%S"), SV_RandHex(8)));
+			f = fopen(dst, FILE_READ);
+			if (f >= 0)
+			{
+				fclose(f);
+				keep = TRUE;
+			}
+			else
+				keep = (frename(strcat(dir, "run.rec"), dst) != 0);
+		}
 	}
-	fremove(strcat(dir, "run.rec"));
+	if (!keep)
+		fremove(strcat(dir, "run.rec"));
 	fremove(strcat(dir, "state.txt"));
 	fremove(strcat(dir, leaf));
 };
@@ -904,6 +930,8 @@ void(entity e) SV_MsAccept =
 		e.run_ms_norec = TRUE;
 	if (ms_bytes > cvar("run_resume_recmb") * 1048576)
 		e.run_ms_norec = TRUE;
+	if (ms_ridbad)                      // P1967: no run id to record it under
+		e.run_ms_norec = TRUE;
 
 	// The recording continues in the mode it was parked in.
 	if (!e.run_ms_norec)
@@ -1285,8 +1313,10 @@ void(entity e) SV_MsApply =
 	SV_MsKeySet(e, SV_MsSplitKey(e));
 	e.run_ms_keyat = time + 3;
 
-	// The recording continues in this run, stage posts and all: nothing to keep.
-	ms_posts = 0;
+	// The recording continues in this run, stage posts and all: nothing to keep. P1967: not under a
+	// `runid` that is not one (it continues unrecorded), so its posted stages' recording is kept.
+	if (!ms_ridbad)
+		ms_posts = 0;
 	SV_MsWipeDir(sprintf("%s/save000/", SV_MsRoot(e)), SV_MsClaimLeaf());
 	e.run_ms_phase = MS_NONE;
 	e.run_ms_offer = FALSE;

@@ -3115,6 +3115,9 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		return TRUE;
 	}
 	rewindok = SV_RecRewind(e, SL_RecPath(id), mark, serial, samples, padn, cps);
+	// P1967: a gift whose recrid is not a run id has no run to take over: the failed-rewind path.
+	if (!retry && hlp >= 0 && rs_ridbad)
+		rewindok = FALSE;
 	if (rewindok && strlen(snapshot))
 	{
 		// Recount selected the retained ordinal. A nested pause, frozen tail or
@@ -3167,12 +3170,9 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		if (!retry && hlp >= 0 && e.run_t_state == TS_RUNNING)
 		{
 			SV_RecPut(e, sprintf("takeover %d %s", ticks, SV_RecCleanLine(e.netname)));
-			if (rs_rid != "")
-			{
-				if (e.rec_rec_rid != "")
-					strunzone(e.rec_rec_rid);
-				e.rec_rec_rid = strzone(rs_rid);
-			}
+			if (e.rec_rec_rid != "")
+				strunzone(e.rec_rec_rid);
+			e.rec_rec_rid = (rs_rid != "") ? strzone(rs_rid) : "";     // P1967: never the receiver's earlier id
 			if (e.rec_rec_nonce != "")
 				strunzone(e.rec_rec_nonce);
 			e.rec_rec_nonce = "";
@@ -5075,7 +5075,8 @@ string(string rid, float slot) SV_GiftRunId =
 	local float at;
 	local string c;
 
-	if (strlen(rid) < 17 || substring(rid, 8, 1) != "-" || substring(rid, 15, 1) != "-")
+	if (strlen(rid) < 17 || substring(rid, 8, 1) != "-" || substring(rid, 15, 1) != "-"
+	    || !SV_RecIdOk(rid))
 		return "";                      // not SV_RecNewId's shape: the gift sends the position
 	rid = strcat(strftime(TRUE, "%Y%m%d-%H%M%S"), substring(rid, 15, -1));     // 15 for 15
 	c = substring("abcdefghijklmnoqrstuvwxyzABCDEFG", bound(0, slot, 31), 1);

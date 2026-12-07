@@ -2873,6 +2873,7 @@ float rs_mc_n, rs_mc_bad, rs_mc_badrow, rs_mc_sup, rs_mc_cap;
 float rs_in, rs_pk, rs_warp, rs_ride, rs_pm, rs_pe, rs_portal, rs_pinned;
 float rs_pauses, rs_sess, rs_inmt, rs_incy, rs_infz;
 string rs_rid, rs_branch;
+float rs_ridbad;                        // P1967: the save's recrid is not a run id (SV_RecIdBad)
 
 float(entity e, float gen, float mark) SV_RecCutOK =
 {
@@ -2890,6 +2891,8 @@ float(entity e, float gen, float mark) SV_RecCutOK =
 
 float(entity e, float mark) SV_RecGenOK =
 {
+	if (rs_ridbad)
+		return FALSE;
 	// A cold stream has no live evidence run ID. Its local attachment still
 	// has to match: saved metadata is compared, never adopted as identity.
 	if (rs_branch != "")
@@ -3599,15 +3602,20 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             without P1604, a non-Source world, hl2_propcollision 0, or
                             the engine's read-only `hl2_sprpmiss` naming another map),
                             so n covers entity props only.  Absent: an older build.
-    owner <name>            may contain spaces; read to end of line
-    runid <str>             unique-ish: local wall clock to the second + slot
+    owner <name>            may contain spaces; read to end of line.  P1967: no
+                            row holds a CR or LF (SV_RecPut writes each as `?`)
+    runid <str>             unique-ish: local wall clock to the second + slot (a
+                            lobby's + `-p<port>`, the first of an sv_port list).
+                            P1967: 1-64 of A-Z a-z 0-9 - _ (SV_RecIdOk)
     nonce <hex32>           Patch 416.  The 128 bits the server picked when this
                             session opened and told the running client.  Additive
                             by the rule above; absent on every file written before
                             416 and on one whose engine has no SHA256.  The
                             matching answer is not a record: it is TF_NONCE in
                             `flags`.  A LATER SESSION HAS ITS OWN, written into
-                            the body as `nonce <mt> <hex32>` -- see SV_RecNonce
+                            the body as `nonce <mt> <hex32>` -- see SV_RecNonce.
+                            P1967: a cold load adopts the header's only if it is
+                            the one `nonce` row, 32 lowercase hex, before `begin`
     mapcrc <hex>            v4 key, build 73: the BSP THIS SERVER loaded
     zonesrc local|online|bsp  build 81.  WHICH OF THE THREE zone sources built
                             the table this run was timed against (P815: curated
@@ -4820,12 +4828,73 @@ string(entity e, float ticks, float tag) SV_RecHistoryWho =
   cannot be mistaken for a buffer -- so 0 means "never had one" just as surely as
   the -1 we write ourselves, and testing for both costs nothing.
 */
+// P1967: one format each for a nonce, a run id, a map word and a row.
+float(string s, float n) SV_RecIsHex;       // below
+
+// A nonce is 32 lowercase hex digits.
+float(string s) SV_RecNonceOk =
+{
+	return SV_RecIsHex(s, 32);
+};
+
+// A run id is 1 to 64 letters, digits, '-' and '_'.
+float(string s) SV_RecIdOk =
+{
+	local float i, n, c;
+
+	n = strlen(s);
+	if (n < 1 || n > 64)
+		return FALSE;
+	for (i = 0; i < n; i = i + 1)
+	{
+		c = str2chr(s, i);
+		if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_'))
+			return FALSE;
+	}
+	return TRUE;
+};
+
+// A saved `<key> <id>` row of `words` words names an id that is not one. Such a row names no
+// run: its readers keep no id (and never make one) and refuse what needs one.
+float(string s, float words) SV_RecIdBad =
+{
+	if (words < 2 || s == "")
+		return FALSE;
+	return !(words == 2 && SV_RecIdOk(s));
+};
+
+// A map name that is one plain word.
+float(string s) SV_RecCmdWord =
+{
+	local float i, n, c;
+
+	n = strlen(s);
+	if (n < 1 || n > 200 || strstrofs(s, "//", 0) >= 0)
+		return FALSE;
+	for (i = 0; i < n; i = i + 1)
+	{
+		c = str2chr(s, i);
+		if (c <= 32 || c == 127 || c == 34 || c == 36 || c == 59 || c == 92 || c == 123 || c == 125)
+			return FALSE;
+	}
+	return TRUE;
+};
+
+// A row is one line.  Colour codes and UTF-8 are kept.
+string(string s) SV_RecOneLine =
+{
+	if (strstrofs(s, "\n", 0) < 0 && strstrofs(s, "\r", 0) < 0)
+		return s;
+	return strreplace("\n", "?", strreplace("\r", "?", s));
+};
+
 void(entity e, string s) SV_RecPut =
 {
 	local float cap;
 
 	if (!SV_RecLive(e))
 		return;
+	s = SV_RecOneLine(s);            // P1967
 
 	/*
 	  THE CAP IS A PROPERTY OF THE PATH, not of the recorder -- see the two
@@ -5500,8 +5569,8 @@ void(entity e, string got) SV_RecNack =
 */
 void(entity e, float cold) SV_RecNoncePublish =
 {
-	local float i;
-	local string l;
+	local float i, count;
+	local string l, got;
 
 	// Every warm/cold attachment is outside v1's fresh-recording capability.
 	// A map restart may reset native operation IDs while retaining this nonce.
@@ -5526,20 +5595,26 @@ void(entity e, float cold) SV_RecNoncePublish =
 		*/
 		if (e.rec_rec_buf < 1)
 			return;
-		for (i = 0; i < e.rec_rec_lines && i < 64; i = i + 1)
+		// P1967: the header's one `nonce` line.
+		count = 0;
+		got = "";
+		l = "";
+		for (i = 0; i < e.rec_rec_lines && i < 256; i = i + 1)
 		{
 			l = bufstr_get(e.rec_rec_buf, i);
 			if (l == "begin")
 				break;
 			if (substring(l, 0, 6) == "nonce ")
 			{
-				e.rec_rec_nonce = strzone(substring(l, 6, 32));
-				break;
+				count = count + 1;
+				got = substring(l, 6, -1);
 			}
 		}
+		if (l == "begin" && count == 1 && SV_RecNonceOk(got))
+			e.rec_rec_nonce = strzone(got);
 	}
 
-	if (e.rec_rec_nonce == "")
+	if (!SV_RecNonceOk(e.rec_rec_nonce))     // P1967
 		return;
 	stuffcmd(e, sprintf("rec_nonce %s\n", e.rec_rec_nonce));
 };
@@ -5664,11 +5739,28 @@ void(entity e, string rid, string nonce, float ticks) SV_RecEndHold =
 	}
 };
 
+// Patch 418's upload request, or "" when there is nothing to ask for (P1967: built in one place).
+string(entity e, string nonce, string rid, string hid, string kept, string view) SV_RecUploadAsk =
+{
+	if (!SV_RecNonceOk(nonce) || !SV_RecIdOk(rid) || !SV_RecCmdWord(mapname))
+		return "";
+	if (view != "-" && hid != "-" && kept == "1" && run_t_evul >= 2)
+		return sprintf("sv_recupload %g %s data/evidence/%s/%s.view data/evidence/%s/%s.hid\n",
+		               num_for_edict(e), nonce, mapname, rid, mapname, rid);
+	if (view != "-")
+		return sprintf("sv_recupload %g %s data/evidence/%s/%s.view\n",
+		               num_for_edict(e), nonce, mapname, rid);
+	if (hid != "-" && kept == "1" && run_t_evul >= 2)
+		return sprintf("sv_recupload %g %s data/evidence/%s/%s.hid\n",
+		               num_for_edict(e), nonce, mapname, rid);
+	return "";
+};
+
 void(entity e, string pub, string ticks, string hid, string hidlen, string kept,
      string view, string sig, string svname) SV_RecRcpt =
 {
 	local float fh, svt, noup;
-	local string path, who, rid, nonce;
+	local string path, who, rid, nonce, ask;
 
 	if (strlen(e.rec_agprofile)) return; // no normal upload receipt for optional diagnostics
 	/*
@@ -5732,6 +5824,14 @@ void(entity e, string pub, string ticks, string hid, string hidlen, string kept,
 	rid = e.rec_rec_rid;
 	nonce = e.rec_rec_nonce;
 	svt = e.rec_rec_ticks;
+	}
+	if (!SV_RecNonceOk(nonce) || !SV_RecIdOk(rid))      // P1967
+	{
+		if (SV_DevOn())
+			dprint("timer: receipt refused -- run id or nonce\n");
+		if (e.rec_end_rid != "")
+			SV_RecEndHold(e, "", "", 0);
+		return;
 	}
 	// Named one by one rather than as one test: "malformed field" cost a harness
 	// run on the question of WHICH, and a refusal a reader cannot act on is a
@@ -5931,15 +6031,9 @@ void(entity e, string pub, string ticks, string hid, string hidlen, string kept,
 		  last.  A run with no nonce cannot be asked: there would be nothing to
 		  name it by, and nothing staged under it either.
 		*/
-		if (view != "-" && hid != "-" && kept == "1" && run_t_evul >= 2)
-			localcmd(sprintf("sv_recupload %g %s data/evidence/%s/%s.view data/evidence/%s/%s.hid\n",
-			                 num_for_edict(e), nonce, mapname, rid, mapname, rid));
-		else if (view != "-")
-			localcmd(sprintf("sv_recupload %g %s data/evidence/%s/%s.view\n",
-			                 num_for_edict(e), nonce, mapname, rid));
-		else if (hid != "-" && kept == "1" && run_t_evul >= 2)
-			localcmd(sprintf("sv_recupload %g %s data/evidence/%s/%s.hid\n",
-			                 num_for_edict(e), nonce, mapname, rid));
+		ask = SV_RecUploadAsk(e, nonce, rid, hid, kept, view);
+		if (ask != "")
+			localcmd(ask);
 	}
 };
 
@@ -5960,7 +6054,7 @@ void(entity e) SV_RecNonceAsk =
 {
 	if (!SV_RecLive(e))
 		return;
-	if (e.rec_rec_nonce == "")
+	if (!SV_RecNonceOk(e.rec_rec_nonce))     // P1967
 		return;
 	stuffcmd(e, sprintf("rec_nonce %s\n", e.rec_rec_nonce));
 };
@@ -6274,13 +6368,24 @@ void(entity e) SV_HeldOpen =
 #endif
 };
 
+// P1967: the port in a run id.  sv_port may be a list: the first one then.
+string() SV_RecIdPort =
+{
+	local string s;
+
+	s = cvar_string("sv_port");
+	if (s == "" || SV_RecIdOk(s))
+		return s;
+	return sprintf("%d", stof(s));
+};
+
 void(entity e) SV_RecNewId =
 {
 	if (e.rec_rec_rid != "")
 		strunzone(e.rec_rec_rid);
 	if (Lobby_Active())
 		e.rec_rec_rid = strzone(sprintf("%s-%g-p%s", strftime(TRUE, "%Y%m%d-%H%M%S"),
-		                                e.run_t_slot, cvar_string("sv_port")));
+		                                e.run_t_slot, SV_RecIdPort()));
 	else
 		e.rec_rec_rid = strzone(sprintf("%s-%g", strftime(TRUE, "%Y%m%d-%H%M%S"),
 		                                e.run_t_slot));
@@ -8547,6 +8652,7 @@ void() SV_RecKeysReset =
 	if (rs_rid != "")
 		strunzone(rs_rid);
 	rs_rid = "";
+	rs_ridbad = FALSE;
 	if (rs_branch != "")
 		strunzone(rs_branch);
 	rs_branch = "";
@@ -8593,7 +8699,15 @@ float(string k, float n) SV_RecKeyRead =
 		rs_mc_cap = rs_mc_cap | 2; return TRUE;
 	}
 	if (k == "recgen")    { rs_gen = stof(argv(1)); return TRUE; }
-	if (k == "recrid")    { if (rs_rid != "") strunzone(rs_rid); rs_rid = strzone(argv(1)); return TRUE; }
+	if (k == "recrid")
+	{
+		if (rs_rid != "") strunzone(rs_rid);
+		rs_rid = "";
+		rs_ridbad = SV_RecIdBad(argv(1), n);     // P1967
+		if (!rs_ridbad)
+			rs_rid = strzone(argv(1));
+		return TRUE;
+	}
 	if (k == "recbranch") { if (rs_branch != "") strunzone(rs_branch); rs_branch = strzone(argv(1)); return TRUE; }
 	if (k == "recbytes")  { rs_bytes = stoi(argv(1)); return TRUE; }
 	if (k == "recseg" && n >= 4)   // P1752
@@ -10396,7 +10510,7 @@ void(entity e, float seg, float dur, float tbase, float tickbase,
 	bufstr_set(buf, buf_getsize(buf), sprintf("movetickrate %g", e.run_movetickrate));
 	bufstr_set(buf, buf_getsize(buf),
 	           sprintf("clock %s", e.run_t_viewsec > 0 ? "sampled" : (e.run_t_clock ? "counted" : "sampled")));
-	bufstr_set(buf, buf_getsize(buf), sprintf("owner %s", e.netname));
+	bufstr_set(buf, buf_getsize(buf), sprintf("owner %s", SV_RecOneLine(e.netname)));   // P1967
 	bufstr_set(buf, buf_getsize(buf),
 	           sprintf("runid %s-s%g", strftime(TRUE, "%Y%m%d-%H%M%S"), seg));
 	bufstr_set(buf, buf_getsize(buf), sprintf("flags %d", i));
