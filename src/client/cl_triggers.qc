@@ -40,7 +40,8 @@
       tg_onceseq).  A bossfight-style IO self-Disable IS mirrored now, as a
       !self output through the same ring as every other state event.
     * trigger_setspeed's OnThink/Interval re-application is treated as
-      enter-edge; Only EveryTick re-applies per command, as on the server.
+      enter-edge; EveryTick and the shipped-FGD dialect (P2226) re-apply per
+      command, as on the server.
 
   Continuous pushes with shared Enable/Disable writers use server gate
   snapshots (Patch 670), including delayed cooldowns and other players' IO.
@@ -1867,7 +1868,7 @@ float(float i, float seq) TG_FireTeleport =
 		if (checkcommand("predangle_dump") == 1)
 			predmove_fixangle = 1;
 
-		if (tg_snapv[i] > 0)
+		if (tg_snapv[i] != 0)           // P2224: absent (-1) is Momentum's default, on
 		{
 			hs = vlen([predmove_vel_x, predmove_vel_y, 0]);
 			makevectors(predmove_anglesnap);
@@ -2242,12 +2243,17 @@ string(float i, float seq) TG_NameFor =
 	return io_tnv[r];
 };
 
+void(float seq) GA_PredMove;           // cl_gameaudio.qc, P2223
+void(float seq) Noclip_PredMove;       // cl_main.qc, P2227
+
 void(float seat, float seq, float msec) CSQC_PredictPlayerMove =
 {
 	local float i, hit, k, hadroute;
 	local vector smin, smax, org1, b0, b1;
 
 	WarpOp_PostMove(seat, seq);
+	Noclip_PredMove(seq);
+	GA_PredMove(seq);
 	if (!cvar("cl_triggers")) return;
 	if (!tg_n) return;
 	tg_cv_debug = cvar("cl_trigdebug");
@@ -2446,7 +2452,7 @@ void() Trig_LoadForMap =
 	local string tok, key, cn, mdl;
 	local string target, landmark, filt, tname, uselm_s, snapv_s, farg, tparent, master;
 	local vector org, ang, pushdir, ssang, ssdir, cvdir, reloff, gsdir;
-	local float  spawnflags, disabled, vmode, tspeed, speed;
+	local float  spawnflags, disabled, vmode, lmode, tspeed, speed;
 	local float  hmode, hs, hsmode, vsmode, hsp, vsp, ssstrict;
 	local float  negu, negl, ftype, fi, r;
 	local float  keeph, keepv, hsamount, vsamount, onthink, interval, everytick;
@@ -2518,7 +2524,7 @@ void() Trig_LoadForMap =
 		cn = mdl = "";
 		target = landmark = filt = tname = uselm_s = snapv_s = farg = tparent = master = "";
 		org = ang = pushdir = ssang = ssdir = cvdir = reloff = '0 0 0';
-		spawnflags = disabled = vmode = tspeed = speed = 0;
+		spawnflags = disabled = vmode = lmode = tspeed = speed = 0;
 		hmode = hs = hsmode = vsmode = hsp = vsp = ssstrict = 0;
 		keeph = keepv = hsamount = vsamount = 0;
 		onthink = interval = everytick = 0;
@@ -2586,6 +2592,7 @@ void() Trig_LoadForMap =
 			else if (key == "uselandmarkangles")      uselm_s  = tok;
 			else if (key == "snapvelocitytodestangles") snapv_s = tok;
 			else if (key == "velocitymode")           vmode    = stof(tok);
+			else if (key == "mode")                   lmode    = stof(tok);   // P2224: Momentum 0.8's
 			else if (key == "setspeed")               tspeed   = stof(tok);
 			else if (key == "pushdir")                pushdir  = stov(tok);
 			else if (!strcmp(key, "movedir"))          cvdir    = stov(tok);
@@ -2770,6 +2777,8 @@ void() Trig_LoadForMap =
 			tg_uselm[i]    = (uselm_s != "") ? (stof(uselm_s) != 0) : -1;
 			tg_snapv[i]    = (snapv_s != "") ? (stof(snapv_s) != 0) : -1;
 			tg_vmode[i]    = vmode;
+			if (!vmode && lmode >= 1 && lmode <= 3)
+				tg_vmode[i] = lmode;        // P2224: as trigger_teleport_touch
 			tg_tspeed[i]   = tspeed;
 			tg_c_tele = tg_c_tele + 1;
 		}
@@ -2807,7 +2816,7 @@ void() Trig_LoadForMap =
 				// 0 is not a vertical mode; an absent key is the FGD
 				// default, Ignore.
 				tg_ssvmode[i]  = vsmode ? vsmode : TG_SS_IGNORE;
-				tg_ssevery[i]  = 0;
+				tg_ssevery[i]  = 1;     // P2226: held while touching, as trigger_setspeed_touch
 			}
 			if (ssstrict)
 				print(sprintf("^3trig: setspeed #%g has StrictMode -- the "

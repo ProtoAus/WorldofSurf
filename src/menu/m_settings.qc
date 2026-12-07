@@ -236,7 +236,7 @@ void(float t) MSet_MoveSfxSlide =
 
 void() MSet_Controls =
 {
-	local float cy, v, r;
+	local float cy, v, r, hit;
 	local string k;
 	cy = MSet_Row("Mouse sensitivity", "Drag, or step by 0.05");
 	v = cvar("sensitivity");
@@ -248,6 +248,10 @@ void() MSet_Controls =
 	cy = MSet_Row("HUD layout", "Move, resize and switch HUD parts");
 	k = MSet_Key("hud_edit");
 	MSet_Info(cy, k, (k != "") ? "in a game" : "hud_edit in a game (no key bound)", COL_DIM);
+	// P2228: the joke screens (cl_joke.qc), off by default.
+	cy = MSet_Row("Joke screens", "GHEY / WASTED / YOU DIED on surf maps (hud_jokes)");
+	hit = MSet_Seg("set_jokes", cy, "off|on", cvar("hud_jokes") ? 1 : 0);
+	if (hit >= 0) MM_Seta("hud_jokes", ftos(hit));
 };
 
 void() MSet_Audio =

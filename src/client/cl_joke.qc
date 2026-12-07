@@ -31,8 +31,19 @@ float jk_c_t0, jk_c_kind;   // 1 WASTED, 2 YOU DIED
 float jk_have, jk_pk, jk_pkt;
 vector jk_pko, jk_pkv;
 
+// P2228: off unless asked for (players could not find the switch), and only in surf mode (bhop's walls
+// and landings are not crashes).  A new name, because hud_crash 3 / hud_ghey 1 are already saved in configs.
+float() Joke_On =
+{
+	local string mode;
+	if (!cvar("hud_jokes")) return FALSE;
+	mode = serverkey("gamemode");
+	return (mode == "" || mode == "surf");
+};
+
 void() Joke_Init =
 {
+	registercvar("hud_jokes", "0", CVAR_ARCHIVE);           // P2228: the master switch
 	registercvar("hud_ghey", "1", CVAR_ARCHIVE);
 	registercvar("hud_ghey_ratio", "0.35", CVAR_ARCHIVE);
 	registercvar("hud_crash", "3", CVAR_ARCHIVE);           // 0 off, 1 WASTED, 2 YOU DIED, 3 either
@@ -63,7 +74,7 @@ void() Joke_ScoreFrame =
 	local vector st;
 
 	key = "";
-	if (rw_n > 0 && rw_texture != "" && cvar("hud_ghey")) key = sprintf("%s %s %g", rw_map, rw_texture, rw_n);
+	if (rw_n > 0 && rw_texture != "" && cvar("hud_ghey") && Joke_On()) key = sprintf("%s %s %g", rw_map, rw_texture, rw_n);
 	if (strcmp(key, jk_key))
 	{
 		Joke_ScoreFree();
@@ -248,6 +259,7 @@ void(vector org, vector n) Joke_Board =
 	local vector p;
 
 	if (rec_wt_on || board_ov_spec || spc_hud || spc_stat > 0) return;     // your own board only
+	if (!Joke_On()) return;
 	crash = floor(cvar("hud_crash"));
 	if (crash >= 1 && crash <= 3)
 	if (board_speedin >= cvar("hud_crash_speed"))
@@ -282,7 +294,7 @@ void(vector org, vector vel, float onground) Joke_Frame =
 
 	h1 = vlen([vel_x, vel_y, 0]);
 	dt = cltime - jk_pkt;
-	crash = floor(cvar("hud_crash"));
+	crash = Joke_On() ? floor(cvar("hud_crash")) : 0;
 	if (jk_have && dt > 0 && dt < 0.1 && crash >= 1 && crash <= 3)
 	if (jk_pk >= cvar("hud_crash_speed") && h1 <= jk_pk * (1 - bound(0.05, cvar("hud_crash_loss"), 1)))
 	if (vlen(org - jk_pko) <= jk_pk * dt + 32)

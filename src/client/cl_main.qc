@@ -1472,6 +1472,64 @@ float(float scanx) CL_ButtonBit =
   0.25x (crawl for placement) to 16x.
 */
 float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and when
+/*
+  P2227: at 300 ms each notch was a round trip of prediction at the old speed (the engine predicts from the
+  echoed pm_noclipspeed, and a reliable stream holds one setinfo in flight), so scrolling read as rubber-band.
+  A gesture now sends one ncspeed after 0.15 s without a notch, and the prediction hook flies every command from
+  that one on at the new speed until the echo makes the engine's own value agree.  The noclip mover is exact
+  (velocity = direction * maxspeed * factor, pm_source.c PMSrc_NoClipMove), so the correction is a rescale.
+*/
+float nc_pend_v, nc_pend_t;        // a gesture's speed, not sent yet
+float nc_req_seq, nc_req_v;        // the command the last sent speed applies from, and that speed
+float nc_req_base;                 // the speed before it, for commands earlier than nc_req_seq
+
+float() Noclip_EngineSpeed =
+{
+	local float ns;
+	ns = serverkeyfloat("pm_noclipspeed");
+	return (ns > 0) ? ns : 4;
+};
+
+void() Noclip_Frame =
+{
+	if (nc_pend_v <= 0 || cltime - nc_pend_t < 0.15)
+		return;
+	nc_req_base = nc_req_v ? nc_req_v : Noclip_EngineSpeed();
+	if (nc_req_v && servercommandframe >= nc_req_seq)
+		nc_req_base = Noclip_EngineSpeed();
+	nc_req_v = nc_pend_v;
+	nc_req_seq = clientcommandframe + 1;    // the setinfo leaves with the next packet
+	nc_pend_v = 0;
+	// P1383: userinfo `ncspeed` is this player's speed on a P1383 server, a lobby included; a game
+	// this process hosts also gets the cvar, which is all an older engine reads.
+	localcmd(sprintf("setinfo ncspeed %s\n", ftos(nc_req_v)));
+	if (!strncmp(serverkey("ip"), "QLoopBack", 9))
+		cvar_set("pm_noclipspeed", ftos(nc_req_v));
+	if (cvar("developer"))
+		print(sprintf("noclip speed %gx sent from command %g\n", nc_req_v, nc_req_seq));
+};
+
+void(float seq) Noclip_PredMove =
+{
+	local float eng, want;
+
+	if (!nc_req_v)
+		return;
+	if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
+		return;
+	eng = Noclip_EngineSpeed();
+	if (eng == nc_req_v && servercommandframe >= nc_req_seq)
+	{
+		nc_req_v = 0;                       // the echo is in and every command after the change is acked
+		return;
+	}
+	want = (seq >= nc_req_seq) ? nc_req_v : nc_req_base;
+	if (want == eng || eng <= 0)
+		return;
+	predmove_vel = predmove_vel * (want / eng);
+	predmove_org = predmove_org0 + (predmove_org - predmove_org0) * (want / eng);
+};
+
 float(float scanx) Noclip_Wheel =
 {
 	local float ns, ms;
@@ -1496,13 +1554,10 @@ float(float scanx) Noclip_Wheel =
 	else                     ns = ns / 1.1;
 	ns = bound(0.25, ns, 16);
 	ns = floor(ns * 100 + 0.5) / 100;           // keep the stored value tidy
-	// P1383: userinfo `ncspeed` is this player's speed on a P1383 server, a lobby included; a game
-	// this process hosts also gets the cvar, which is all an older engine reads.
-	localcmd(sprintf("setinfo ncspeed %s\n", ftos(ns)));
+	nc_pend_v = ns;                             // P2227: Noclip_Frame sends it once the wheel rests
+	nc_pend_t = cltime;
 	nc_wheel_v = ns;
 	nc_wheel_t = cltime;
-	if (!strncmp(serverkey("ip"), "QLoopBack", 9))
-		cvar_set("pm_noclipspeed", ftos(ns));
 
 	ms = cvar("sv_maxspeed");
 	if (ms > 0)
@@ -2228,6 +2283,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// the trace pass is on a 4 Hz timer and only the volume ramp runs per frame.
 	Snds_Frame();
 	GA_Frame();                    // actual local body, after camera/body capture
+	Noclip_Frame();                // P2227: a resting wheel's noclip speed
 	MA_Frame(notmenu);              // same body, bounded local audio only
 
 	// Patch 335.  Normally empty; it is the retry for a map whose entity lump

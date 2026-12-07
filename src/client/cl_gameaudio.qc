@@ -6,6 +6,10 @@ vector ga_pos, ga_vel;
 string ga_last;
 float ga_footvariant, ga_footat, ga_merged;
 int ga_pickhistory;
+// P2223: jump and landing edges from the predicted moves (GA_PredMove), so a lobby at 300 ms steps when
+// you do.  Each edge counts once per command number: the chain replays every unacked command each frame.
+float ga_phook, ga_pjump, ga_pjseq, ga_pland, ga_plseq, ga_plandvz, ga_plastvz, ga_plastseq;
+float ga_landcnt, ga_predmode;
 void() GM_Clear;
 void() GM_Info;
 void(string texture) GM_Inspect;
@@ -122,6 +126,32 @@ float(vector feet, float water, float volume, float onlysnow) GA_Foot =
 	return emitted;
 };
 
+// CSQC_PredictPlayerMove, after the mover (cl_triggers.qc).  A hosted game never calls it
+// (pr_csqc.c), so GA_Frame keeps the server's stats there.
+void(float seq) GA_PredMove =
+{
+	ga_phook = time;
+	if (predmove_pmtype == TG_PM_OLD_SPECTATOR || predmove_pmtype == TG_PM_SPECTATOR)
+	{
+		ga_plastseq = -1;
+		return;
+	}
+	if (seq > ga_pjseq && predmove_wasground && !predmove_onground && predmove_vel_z > 100
+	    && (predmove_buttons & TG_BUTTON_JUMP))
+	{
+		ga_pjump = ga_pjump + 1;
+		ga_pjseq = seq;
+	}
+	if (seq > ga_plseq && !predmove_wasground && predmove_onground && ga_plastseq == seq - 1)
+	{
+		ga_pland = ga_pland + 1;
+		ga_plandvz = ga_plastvz;        // the fall going in; the landing command's own is clipped to 0
+		ga_plseq = seq;
+	}
+	ga_plastvz = predmove_vel_z;
+	ga_plastseq = seq;
+};
+
 void() GA_InputFrame =
 {
 	// Read only: walk intent also stays quiet during steering velocity overshoot.
@@ -130,7 +160,7 @@ void() GA_InputFrame =
 
 void() GA_Frame =
 {
-	local vector feet, vel, delta;
+	local vector feet, vel, vel0, delta;
 	local float grounded, water, speed, swimspeed, jumpseq, jumped, volume, ducked, landvol;
 
 	if ((cvar("cl_game_sfx") <= 0 && !Winter_ThemeActive()) || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
@@ -144,10 +174,27 @@ void() GA_Frame =
 	if (time < ga_next) return;
 	ga_next = time + 0.03;
 	feet = pmove_org;
-	vel = [getstatf(STAT_FS_VELOCITY), getstatf(STAT_FS_VELOCITY + 1), getstatf(STAT_FS_VELOCITY + 2)];
-	grounded = ((getstatf(STAT_FS_FLAGS) & FL_ONGROUND) != 0);
 	ducked = ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0);
-	jumpseq = getstatf(STAT_FS_FOLEYJUMP);
+	// P2223: the predicted body when the prediction hook runs (a lobby); the stats one round trip late
+	// otherwise (a hosted game, where they are not late).
+	if (time - ga_phook < 0.25)
+	{
+		vel = pmove_vel;
+		grounded = pmove_onground;
+		jumpseq = ga_pjump;
+	}
+	else
+	{
+		vel = [getstatf(STAT_FS_VELOCITY), getstatf(STAT_FS_VELOCITY + 1), getstatf(STAT_FS_VELOCITY + 2)];
+		grounded = ((getstatf(STAT_FS_FLAGS) & FL_ONGROUND) != 0);
+		jumpseq = getstatf(STAT_FS_FOLEYJUMP);
+	}
+	if ((time - ga_phook < 0.25) != ga_predmode)
+	{
+		ga_predmode = (time - ga_phook < 0.25);
+		ga_valid = FALSE;           // the two counters are different series: re-seed
+	}
+	vel0 = vel;
 	water = GA_Water(feet);
 	delta = feet - ga_pos;
 	if (!ga_valid || vlen(delta) > 256)
@@ -161,6 +208,7 @@ void() GA_Frame =
 		ga_pos = feet;
 		ga_vel = vel;
 		ga_jumpseq = jumpseq;
+		ga_landcnt = ga_pland;
 		return;
 	}
 	ga_variant = (ga_variant % 4) + 1;
@@ -183,8 +231,10 @@ void() GA_Frame =
 		ga_stride = 0;
 		ga_stepat = time + 0.18;
 	}
-	else if (grounded && !ga_ground && ga_vel_z < -160 && !water)
+	else if ((ga_predmode ? (ga_pland != ga_landcnt && ga_plandvz < -160) : (grounded && !ga_ground && ga_vel_z < -160))
+	         && !water)
 	{
+		if (ga_predmode) ga_vel_z = ga_plandvz;     // P2223: the predicted fall, read by the volume below
 		// P1290: CS:S lands with the surface's step at 1.0 past PLAYER_MAX_SAFE_FALL_SPEED (580) and 0.85 past
 		// PLAYER_FALL_PUNCH_THRESHOLD (350) (gamemovement.cpp CheckFalling/PlayerRoughLandingEffects).
 		// Player.FallDamage sounds only with damage dealt (movehelper_server.cpp), which surf never deals.
@@ -215,8 +265,9 @@ void() GA_Frame =
 	ga_ground = grounded;
 	ga_water = water;
 	ga_pos = feet;
-	ga_vel = [getstatf(STAT_FS_VELOCITY), getstatf(STAT_FS_VELOCITY + 1), getstatf(STAT_FS_VELOCITY + 2)];
+	ga_vel = vel0;
 	ga_jumpseq = jumpseq;
+	ga_landcnt = ga_pland;
 };
 
 float() GA_Command =

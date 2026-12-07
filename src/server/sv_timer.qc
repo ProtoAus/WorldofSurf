@@ -16816,6 +16816,11 @@ void(entity e, float z) SV_TimerTryArm =
 {
 	local float stop, stops, was, back, wasstage, fast;
 
+	// P2225: another track's zones are not there while a run is live (surf_forgotten's bonus STARTs lie on
+	// the main route and cancelled it).  SV_VerifyStep already reads only the run's own track's START.
+	if (e.run_t_state == TS_RUNNING && zone_track[z] != e.run_t_track)
+		return;
+
 	// Patch 865 review: entering a START resets gravity, as Momentum's zone entry does
 	// (mom_player.cpp:1015 ResetMovementProperties); a trigger_gravity or AddOutput
 	// gravity would otherwise carry into the run.  On entry, not at the arm: a bhop
@@ -17819,7 +17824,7 @@ void(entity e) SV_TimerGhostEnd =
 				if (e.run_t_state == TS_RUNNING || e.run_t_state == TS_FINISHED)
 					SV_TimerTryArm(e, zs_az);
 			}
-			else if (e.run_t_state == TS_RUNNING)
+			else if (e.run_t_state == TS_RUNNING && zone_track[zs_az] == e.run_t_track)     // P2225
 				SV_TimerVoid(e, "back in the start as a ghost");
 		}
 	}

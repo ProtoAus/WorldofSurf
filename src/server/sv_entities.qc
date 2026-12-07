@@ -9207,6 +9207,11 @@ void() trigger_teleport_touch =
 	*/
 	uselm  = SV_KeyTri(self.UseLandmarkAngles, self.uselandmarkangles);
 	snapv  = SV_KeyTri(self.snapvelocitytodestangles, "");
+	// P2224: absent is Momentum's default, 1 -- the playtest's CTriggerTeleport constructor sets
+	// m_bSnapVelocityToDestinationAngles = 1 (UseLandmarkAngles -1).  211,849 of 212,693 teleports
+	// write no key; ahop_coast's water returns keep the speed pointing the way you face.
+	if (snapv < 0)
+		snapv = 1;
 
 	if (mark)
 	{
@@ -9291,9 +9296,8 @@ void() trigger_teleport_touch =
 		/*
 		  "Snap Velocity To Destination Angles" -- keep the speed, point it the
 		  way the destination faces.  Gated on the angle snap, as the FGD gates
-		  it, and on the key being present: 98 teleports write it and 81 want it.
-		  Vertical velocity is deliberately untouched, which is what makes this
-		  survive being used mid-fall.
+		  it; absent means on (P2224, above).  Vertical velocity is deliberately
+		  untouched, which is what makes this survive being used mid-fall.
 		*/
 		if (snapv > 0)
 		{
@@ -9477,6 +9481,11 @@ void() trigger_teleport =
 		SV_BindInvisibleBrush();
 	self.movetype = MOVETYPE_NONE;
 	self.touch = trigger_teleport_touch;
+	// P2224: Momentum 0.8's velocity key (m_iMode "mode"; 4 = landmark, which the landmark key does here),
+	// dropped by the playtest.  3,746 teleports write 1-3, mode 1 on 89 maps; surf_beyond's stage teleports
+	// say 1, and KSF's runs of it reach each stage at rest.  cl_triggers.qc folds it the same way.
+	if (!SV_Key2(self.VelocityMode, self.velocitymode) && self.mode >= 1 && self.mode <= 3)
+		self.VelocityMode = self.mode;
 
 	// Build 37: remembered so Enable restores a TRIGGER rather than a wall,
 	// and counted so a map full of disabled teleports says so at load.
@@ -10482,9 +10491,18 @@ void(entity e) SV_TASPushPrep =
 // P732's scoped compatibility profile is defined just after this module.
 float(entity pad, entity e, entity bp, int ba, float bb) SV_MonolithB4Touch;
 
+float(entity t) SV_SetSpeedOldDialect =
+{
+	return (SV_Key2(t.Interval, t.interval)      != 0 ||
+	        SV_Key2(t.HorizontalSpeedAmount, t.horizontalspeedamount) != 0 ||
+	        SV_Key2(t.VerticalSpeedAmount, t.verticalspeedamount)     != 0 ||
+	        SV_Key2(t.KeepHorizontalSpeed, t.keephorizontalspeed)     != 0 ||
+	        SV_Key2(t.KeepVerticalSpeed, t.keepverticalspeed)         != 0);
+};
+
 void() trigger_setspeed_touch =
 {
-	local float  hmode, vmode, hspeed, vspeed, cur, iv, old, bb, app, ss;
+	local float  hmode, vmode, hspeed, vspeed, cur, iv, old, bb, app, ss, newd;
 	local vector ang, dir, vel;
 	local entity bp;
 	local int ba;
@@ -10543,9 +10561,13 @@ void() trigger_setspeed_touch =
 	if (iv <= 0)
 		iv = 1;
 
+	// P2226: the shipped-FGD dialect holds the speed while you touch ("sets the exact speed of entities that
+	// are touching it"): Momentum's replay of surf_forgotten bonus 1 rides its pad at 2160 u/s and vz -6 on
+	// every tick, so a jump there does nothing.  Only the old dialect is enter-edge unless EveryTick/OnThink.
+	newd = !SV_SetSpeedOldDialect(self);
 	if (time - old <= 0.05)						// not the enter edge
 	{
-		if (!SV_Key2(self.EveryTick, self.everytick))
+		if (!SV_Key2(self.EveryTick, self.everytick) && !newd)
 		{
 			if (!SV_Key2(self.OnThink, self.onthink))
 				return;							// enter-only: nothing more to do
@@ -10568,11 +10590,7 @@ void() trigger_setspeed_touch =
 	  them, so Interval is a reliable discriminator; the amount and keep keys
 	  back it up for anything that somehow omitted it.
 	*/
-	if (SV_Key2(self.Interval, self.interval)      != 0 ||
-	    SV_Key2(self.HorizontalSpeedAmount, self.horizontalspeedamount) != 0 ||
-	    SV_Key2(self.VerticalSpeedAmount, self.verticalspeedamount)     != 0 ||
-	    SV_Key2(self.KeepHorizontalSpeed, self.keephorizontalspeed)     != 0 ||
-	    SV_Key2(self.KeepVerticalSpeed, self.keepverticalspeed)         != 0)
+	if (!newd)
 	{
 		hspeed = SV_Key2(self.HorizontalSpeedAmount, self.horizontalspeedamount);
 		vspeed = SV_Key2(self.VerticalSpeedAmount, self.verticalspeedamount);
