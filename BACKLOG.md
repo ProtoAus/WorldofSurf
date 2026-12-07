@@ -1,20 +1,24 @@
 # BACKLOG.md
 
-## Load/stutter scan and GoldSrc audit leftovers (P2218-P2229, 7 Dec 2026, worldofsurf-91)
-- P2220 predicts only a material's own texture/fog bits. Model batches add skeletal, frame blend, per-vertex light and
-  the skin's overlays / cubemap sentinel, so prop-heavy maps still compile those mid-run on a first visit (surf_olivia
-  vmt/vertexlit 0x79, 0x141, 0xdc; surf_affliction a 329 ms frame of 4). Predict from the loaded models' meshes and
-  static props instead. Falsifier: FTESurf-worktrees/engine-o2-20261207-cc scan3.py first visit of surf_olivia (20 s
-  roam): late compiles with mesh bits in the trace.
-- GoldSrc studio-model props (env_sprite with a .mdl) cast realtime shadows under r_shadows 2 (default 0): on
-  surf_cyberwave 100-150 ms shadow entity draws and 0.6-1 s present stalls, surf_demise_b1 33-49 ms. GoldSrc never
-  shadowed them and most are fullbright. Falsifier: gs-cyber arm (max-effects rig) in the same root.
-- The GoldSrc import drops detail textures: surf_demise_b1's gfx/detail/* and maps/surf_demise_b1_detail.txt are not in
-  its pk3, so CS 1.6's detail texturing cannot show. Check whether the engine reads HL detail lists at all.
-- Alt-tab while a map loads (a Windows player): loading waits until the window is back. On Linux an emulated minimised
-  window (no SCR_UpdateScreen, 10 fps; scratch cvar) still activated in 11 s, so the stall is probably the Windows
-  swap/driver path while the (default borderless) window is hidden. Need the reporter's vid_vsync and fullscreen mode;
-  candidate: skip SCR_UpdateScreen while !vid.activeapp before ca_active.
+## Load/stutter scan, GoldSrc audit and r_shadows 2 leftovers (P2218-P2232, 7 Dec 2026, worldofsurf-91)
+- P2232 warms static props' per-vertex-light and instanced variants in the first frame; on a cold driver cache that frame
+  takes ~2-3 s on surf_affliction (34 compiles). Skeletal and frame-blend bits never showed in the scan and are not
+  predicted. Falsifier: FTESurf-worktrees/engine-o2-20261207-cc scan3.py first visit (pp-* arms in sh2.sh).
+- P2230 on a sun-page map without env_cascade_light keeps the baked sun under the cascades: the analytic live sun
+  (Patch 1781) was 1.35x surf_colin_blaster_69000's bake on lit floors. Find why (HDR sun intensity?) before using it there.
+- P2230/P2231 are OpenGL only: the Vulkan vmt shaders still gate the live sun on r_shadows_worldcast and Vulkan's
+  defaultwall has no DETAIL path (Vulkan parity lane).
+- P2231 covers local imports only: the official GoldSrc packages (tools/gsrcpack.py) still drop detail lists and would
+  need a repack. Stock gfx/detail images (in the player's cstrike) are not referenced: a row whose image the source
+  lacks is dropped.
+- P2230-P2232 review leftovers: a detail wall ignores r_drawflat, r_lightmap and EIGHTBIT banding and is registered without
+  its model (gl_model.c, Mod_FinishTexture); the detail table is keyed by map name and not reset when the same map id is
+  re-imported in one session; the detail x2 is done in linear light (vid_srgb 1 darkens it); the low-sun throw-fade fix
+  covers the cascades only (r_shadows_cascades 1 and non-Source maps still measure along the sun); the prop warm-up
+  opens its own r_mapready_predict window at the first frame instead of sharing activation's.
+- Alt-tab while a map loads (a Windows player): not reproduced on Linux (an emulated minimised window activates in
+  11 s; load work drains every frame, worker_flush 1). Need the reporter's qconsole.log of such a load, vid_vsync and
+  fullscreen mode.
 
 ## Akatosh's 300 ms list (P2223-P2228) -- what it leaves (7 Dec 2026, worldofsurf-d4)
 - trigger_setspeed StrictMode (155 pads) is still not implemented: Momentum snaps you to the pad's edge on entry, needs a

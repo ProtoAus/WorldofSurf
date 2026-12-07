@@ -1,4 +1,7 @@
 # The engine build this QuakeC requires.
+# P2232: static props' per-vertex-light and instanced shader variants warm in the first frame, named by the hl2 plugin through the optional interface FTESurfMapReady/1 (engine + plugin pair; no mover, protocol or qcbuild change).
+# P2231: GoldSrc detail textures: the local import helper packs maps/<id>_detail.txt and gfx/detail images; the engine reads the list (defaultwall#DETAIL) and its package check admits them; GSIMPORT_MAIN pins this repo's helper 4c3feb05 (engine and helper ship together; no mover, protocol or qcbuild change).
+# P2230: r_shadows 2: the world casts on sun-page maps too and the vmt shaders keep their baked sun there (no bright disc); the throw fade measures height; players-only casters on GoldSrc maps (r_shadows_casters) (engine + plugin; no mover, protocol or qcbuild change).
 # P2229: GoldSrc studio-model textures flagged additive draw additively (engine; no mover, protocol or qcbuild change).
 # P2222: LZMA pakfile entries decode lazily, so header reads stop decoding whole textures (engine; no mover, protocol or qcbuild change).
 # P2220: map activation warms each material's own shader permutation, r_mapready_predict s beyond the budget (engine; no mover, protocol or qcbuild change).
@@ -989,7 +992,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   0f4eae3ffa4da9aeab86fedba01c065a3a6f6a22
+commit   613635d06a84cedbb76aecba838c76bbb8735ce5
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1001,8 +1004,8 @@ commit   0f4eae3ffa4da9aeab86fedba01c065a3a6f6a22
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2229
-patch    2229
+tag      patch-2232
+patch    2232
 # P2223-P2228 (Akatosh's 300 ms list): footsteps from the predicted moves; Momentum's absent SnapVelocityToDestAngles = 1 and legacy teleport `mode` 1-3; another track's START inert during a run; shipped-dialect trigger_setspeed held every command while touching; noclip speed notches as warp ops WOP_NCUP/NCDOWN 193/192 (fs_wopnc), predicted from their command; joke screens behind hud_jokes (default 0, surf only). Game QC only (no engine pin, protocol or qcbuild change).
 # P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).
 # P2219: lobby game code limits: `cmd timefmt` needs sv_cheats and a bounded sweep; chat and vote commands over 64 words or 1 KB go to plain chat (a too-long !nominate gets one reply a second); the save list and the save write error name the map, not the save folder (server QC only; no engine pin, protocol or qcbuild change).

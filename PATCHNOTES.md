@@ -21,6 +21,18 @@
 
 ## next
 
+### P2232 Fewer stutters near props on a map's first visit
+- On maps with many props (surf_olivia, surf_affliction) the shaders props need are now prepared as the map appears, not the first time you see each prop, so a first run no longer hitches near them. On a first visit the map can take a moment longer to settle after the loading screen.
+
+### P2231 GoldSrc maps: detail textures
+- GoldSrc maps you import yourself now bring their detail textures, the fine surface detail Counter-Strike 1.6 draws over walls and floors (surf_demise_b1). Import the map again (Maps > Library > GoldSrc > Import local maps) to pick them up; r_hldetail 0 turns them off.
+
+### P2230 Better sun shadows with shadow mapping on
+- On maps whose lighting supports it (newer Source maps such as surf_colin_blaster_69000) the world now casts sharp sun shadows, and the brighter circle around you is gone.
+- A low sun no longer cuts shadows off partway: crates, barrels and players cast their whole shadow (ahop_coast).
+- On GoldSrc maps only players cast shadows, as in Counter-Strike 1.6, which removes the heavy stutters there (surf_cyberwave: from around 50 to over 900 fps on our test PC).
+- New setting r_shadows_casters: 2 automatic (default), 1 players only, 0 every model.
+
 ### P2229 GoldSrc maps: glowing parts of models show properly
 - Glowing and see-through parts of GoldSrc models (light strips, beams, glass) now blend in as they do in Counter-Strike 1.6 instead of drawing as solid black or flat shapes. Most visible on surf_demise_b1, surf_cyberwave and the GoldSrc surf_boreas.
 

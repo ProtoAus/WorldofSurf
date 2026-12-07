@@ -1,5 +1,14 @@
 # lextest.md — things waiting on a human
 
+## P2230-P2232 shadows, GoldSrc detail textures, prop shaders (worldofsurf-91, 7 Dec)
+
+- surf_colin_blaster_69000 with r_shadows 2: no brighter circle around you any more, and the walls and ramps cast sharp sun shadows. bhop_canals should look exactly as before.
+- ahop_coast start (crates and barrels by the start zone): whole shadows, no parts missing or flickering as you move. Watch another player's shadow too (the rig cannot see your own body in first person).
+- GoldSrc maps (surf_cyberwave, surf_demise_b1) with r_shadows 2: smooth now; props cast no shadow, other players still do (needs a second player).
+- surf_demise_b1 detail textures: run Import local maps again, then compare its brick, stone and tile walls with CS 1.6.
+- First visit of a prop-heavy map (surf_olivia, surf_affliction): no hitches near props in the first run; a short pause right after the loading screen is expected on a first visit.
+- Alt-tab while loading (the Windows player): ask them for logs/qconsole.log from a load where they alt-tabbed (it times each load phase), and their vid_vsync and fullscreen settings.
+
 ## P2229 GoldSrc additive model textures (and the rest of the GoldSrc audit)
 
 - Load surf_demise_b1 and surf_cyberwave (and the GoldSrc surf_boreas) in World of Surf and in CS 1.6 and compare the glowing / see-through parts of the models: light strips, beams, glass, mist cards. They should now blend (add light) instead of drawing as black or flat shapes. Rig-checked 7 Dec (worldofsurf-91): demise's large black shapes over the terrain gone, cyberwave's black bar is its yellow circuit strip. Not checked against CS 1.6.
