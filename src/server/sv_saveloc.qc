@@ -1378,7 +1378,9 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	f = fopen(tmp, FILE_WRITE);
 	if (f < 0)
 	{
-		sprint(e, PRINT_HIGH, sprintf("^1save: cannot write %s\n", p));
+		// the full path stays in the developer log; the player only needs the map
+		sprint(e, PRINT_HIGH, sprintf("^1save: cannot write a save on %s\n", mapname));
+		dprint(sprintf("save: cannot write %s\n", p));
 		if (snapshot) strunzone(snapshot);
 		return FALSE;
 	}
@@ -7519,8 +7521,10 @@ void(entity e, float from) SV_SaveLocList =
 	from = floor(bound(1, from, max(1, cnt - SL_LISTROWS + 1)));
 	last = min(cnt, from + SL_LISTROWS - 1);
 
+	// the map, not sl_root: the save folder stays in the developer log
 	sprint(e, PRINT_HIGH, sprintf("saveloc: %g saved on %s, current %g\n",
-	                              cnt, sl_root, e.rec_sl_index));
+	                              cnt, mapname, e.rec_sl_index));
+	dprint(sprintf("saveloc: list from %s\n", sl_root));
 	for (i = from - 1; i < last; i = i + 1)
 	{
 		// An array element is not an lvalue fteqcc will swizzle, so both of
