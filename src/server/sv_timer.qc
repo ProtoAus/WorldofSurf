@@ -16812,12 +16812,50 @@ float(entity e, float z) SV_TimerBackInBox =
 };
 
 
+/*
+  P2225: while a run is live, the arm zone is its own track's: another track's START or STAGE is not
+  there (surf_forgotten's bonus STARTs lie on the main route and cancelled it).  Applied to the live
+  scan's result, not inside SV_ZoneScan, which SV_VerifyStep shares and which already ignores another
+  track's START there.  Everything az feeds follows: TryArm, the `!r` leg (run_leg_zone) and
+  run_t_azone, which SV_TimerJumpWatch launches a bhop start from.  The table order still ranks within
+  the track (START over STAGE, first wins), so a bonus whose START is the main START's box (surf_aircontrol)
+  arms its own when its runner walks back.
+*/
+float(entity e, float az, vector p, vector mn, vector mx) SV_ZoneOwnArm =
+{
+	local float z, best, pri, bpri;
+
+	if (e.run_t_state != TS_RUNNING || az < 0)
+		return az;
+	if (zone_track[az] == e.run_t_track)
+		return az;
+	best = -1;
+	bpri = 0;
+	for (z = 0; z < zone_count; z = z + 1)
+	{
+		if (zone_track[z] != e.run_t_track)
+			continue;
+		pri = 0;
+		if (zone_type[z] == ZONE_START)
+			pri = 2;
+		else if (zone_type[z] == ZONE_STAGE)
+			pri = 1;
+		if (pri <= bpri)
+			continue;
+		if (SV_ZoneOcc(z, p, mn, mx))
+		{
+			best = z;
+			bpri = pri;
+		}
+	}
+	return best;
+};
+
 void(entity e, float z) SV_TimerTryArm =
 {
 	local float stop, stops, was, back, wasstage, fast;
 
-	// P2225: another track's zones are not there while a run is live (surf_forgotten's bonus STARTs lie on
-	// the main route and cancelled it).  SV_VerifyStep already reads only the run's own track's START.
+	// P2225: SV_ZoneOwnArm already keeps another track's zones out of a live run; this is its backstop.
 	if (e.run_t_state == TS_RUNNING && zone_track[z] != e.run_t_track)
 		return;
 
@@ -17793,6 +17831,7 @@ void(entity e) SV_TimerGhostEnd =
 	if (!SV_ZoneInBox(e.run_t_pendarm, e.origin, mn, mx))
 		SV_TimerGhostLeft(e);
 	SV_ZoneScan(e.origin, e.origin, mn, mx, e.run_t_track);
+	zs_az = SV_ZoneOwnArm(e, zs_az, e.origin, mn, mx);     // P2225
 	if (zs_az >= 0)
 	if (zs_az != e.run_t_azone)         // an entry: a latch the body already had moves nothing
 	{
@@ -18057,7 +18096,7 @@ void(entity e) SV_TimerFrame =
 
 	bhoptrack = e.run_t_track;      // P1561: the track this scan ranked ENDs for
 	SV_ZoneScan(lastp, p, mn, mx, e.run_t_track);	// build 88: the scan, shared with the verifier
-	az = zs_az;
+	az = SV_ZoneOwnArm(e, zs_az, p, mn, mx);         // P2225
 	ez = zs_ez;
 	cp = zs_cp;
 	cancel = zs_cancel;

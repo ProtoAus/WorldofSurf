@@ -8,7 +8,7 @@ float ga_footvariant, ga_footat, ga_merged;
 int ga_pickhistory;
 // P2223: jump and landing edges from the predicted moves (GA_PredMove), so a lobby at 300 ms steps when
 // you do.  Each edge counts once per command number: the chain replays every unacked command each frame.
-float ga_phook, ga_pjump, ga_pjseq, ga_pland, ga_plseq, ga_plandvz, ga_plastvz, ga_plastseq;
+float ga_phook, ga_pjump, ga_pjseq, ga_pland, ga_plseq, ga_plandvz, ga_plastvz, ga_plastseq, ga_plastoff;
 float ga_landcnt, ga_predmode;
 void() GM_Clear;
 void() GM_Info;
@@ -142,7 +142,10 @@ void(float seq) GA_PredMove =
 		ga_pjump = ga_pjump + 1;
 		ga_pjseq = seq;
 	}
-	if (seq > ga_plseq && !predmove_wasground && predmove_onground && ga_plastseq == seq - 1)
+	// The fall going in is the previous call's: the command before, or this command's earlier part when the
+	// engine splits it (same seq, a later offset).
+	if (seq > ga_plseq && !predmove_wasground && predmove_onground
+	    && (ga_plastseq == seq - 1 || (ga_plastseq == seq && predmove_offset > ga_plastoff)))
 	{
 		ga_pland = ga_pland + 1;
 		ga_plandvz = ga_plastvz;        // the fall going in; the landing command's own is clipped to 0
@@ -150,6 +153,7 @@ void(float seq) GA_PredMove =
 	}
 	ga_plastvz = predmove_vel_z;
 	ga_plastseq = seq;
+	ga_plastoff = predmove_offset;
 };
 
 void() GA_InputFrame =

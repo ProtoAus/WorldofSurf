@@ -1482,6 +1482,7 @@ float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and w
 float nc_pend_v, nc_pend_t;        // a gesture's speed, not sent yet
 float nc_req_seq, nc_req_v;        // the command the last sent speed applies from, and that speed
 float nc_req_base;                 // the speed before it, for commands earlier than nc_req_seq
+float nc_req_t;                    // when it was sent
 
 float() Noclip_EngineSpeed =
 {
@@ -1490,13 +1491,29 @@ float() Noclip_EngineSpeed =
 	return (ns > 0) ? ns : 4;
 };
 
+// The last request is done once the echo agrees and its command is acked.  3 s without that (a server
+// without P1383 never echoes a player's own speed) drops the correction rather than keep it forever.
+void() Noclip_ReqCheck =
+{
+	if (!nc_req_v)
+		return;
+	if (Noclip_EngineSpeed() == nc_req_v && servercommandframe >= nc_req_seq)
+		nc_req_v = 0;
+	else if (cltime - nc_req_t > 3)
+		nc_req_v = 0;
+};
+
 void() Noclip_Frame =
 {
+	Noclip_ReqCheck();
 	if (nc_pend_v <= 0 || cltime - nc_pend_t < 0.15)
 		return;
-	nc_req_base = nc_req_v ? nc_req_v : Noclip_EngineSpeed();
-	if (nc_req_v && servercommandframe >= nc_req_seq)
-		nc_req_base = Noclip_EngineSpeed();
+	// One request in flight: a second setinfo would queue behind the first on the reliable stream and
+	// reach the server a round trip after the command this client would predict it from.
+	if (nc_req_v)
+		return;
+	nc_req_base = Noclip_EngineSpeed();
+	nc_req_t = cltime;
 	nc_req_v = nc_pend_v;
 	nc_req_seq = clientcommandframe;        // measured: the server flies this command at the new speed
 	nc_pend_v = 0;
@@ -1517,12 +1534,10 @@ void(float seq) Noclip_PredMove =
 		return;
 	if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
 		return;
-	eng = Noclip_EngineSpeed();
-	if (eng == nc_req_v && servercommandframe >= nc_req_seq)
-	{
-		nc_req_v = 0;                       // the echo is in and every command after the change is acked
+	Noclip_ReqCheck();
+	if (!nc_req_v)
 		return;
-	}
+	eng = Noclip_EngineSpeed();
 	want = (seq >= nc_req_seq) ? nc_req_v : nc_req_base;
 	if (want == eng || eng <= 0)
 		return;
