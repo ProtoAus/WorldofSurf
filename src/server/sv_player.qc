@@ -2194,7 +2194,7 @@ void(string cmd) SV_ParseClientCommand =
 	*/
 	if (c == "timefmt")
 	{
-		// a test command that prints as many lines as it's asked to: not for anyone (as ent_named), and never without a limit
+		// Patch 2219: prints as many lines as asked, so sv_cheats only (as ent_named) and a bounded sweep
 		if (cvar("sv_cheats") && (argv(1) != "sweep" || (stof(argv(3)) >= 0 && stof(argv(3)) <= 10000)))
 			Time_ConsoleCommand("sv");
 		return;

@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## P2219 lobby command limits -- what it leaves (7 Dec 2026, worldofsurf-ef)
+- Vote_Say's "map votes are unavailable during a tournament" and "one command a second" replies (sv_vote.qc) answer
+  every command, unlike P2219's "that's too long" (once a second). Sender-only, so the worst case is the sender's own
+  reliable overflow. Falsifier: one packet of 200 `cmd rtv`; expect at most one reply, get 200.
+- A refused long !nominate sets vote_cmdat, so a real vote command in the next second gets "one command a second".
+- Chatbox nominations count their words twice (the P408 say loop has joined argv(2..) into tail, and Vote_Say counts
+  argv(2..) again), so the 512 limit trips near 255 characters. Map names are at most 64, so nothing real is refused.
+
 ## Tournament audit leftovers (P2217 review, 7 Dec 2026, worldofsurf-a1)
 - A later round with no competitor on the server never autostarts: Tour_Warmup returns before Tour_AutoReady when
   `here` is 0 (sv_tournament.qc, "never autostart into an empty server"), so surfd's shared-first branch is unreachable

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2219 Lobby chat and save list tidy-ups
+- The save list and the "cannot write" save message name the map instead of your save folder.
+- A very long chat line that starts with a command such as !nominate is sent as ordinary chat.
+
 ### P2217 Tournaments: rounds start again, buzzer beaters that matter, a race line
 - Tournament rounds no longer end as "no contest" right after the map loads. A game update had changed how maps are checked; tournament maps are re-checked against it.
 - A short hiccup on our side or one finish the server could not count no longer ends the whole tournament. The finish is skipped, you are told, and the round carries on.
