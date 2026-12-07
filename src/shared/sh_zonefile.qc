@@ -195,3 +195,16 @@ float(string path, string body) ZoneFile_Store =
 	fremove(part);
 	return FALSE;
 };
+
+// The zone server has no file for this map (404): a cached copy is not one it serves, so it
+// moves to .prev, which nothing reads. TRUE when a copy was set aside.
+float(string path) ZoneFile_Drop =
+{
+	local float f;
+	if (!checkbuiltin(frename)) return FALSE;
+	f = fopen(path, FILE_READ);
+	if (f < 0) return FALSE;
+	fclose(f);
+	fremove(strcat(path, ".prev"));
+	return (frename(path, strcat(path, ".prev")) == 0);
+};

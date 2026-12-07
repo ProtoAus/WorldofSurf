@@ -90,11 +90,8 @@ void() Zone_RegisterOutline =
 void() Zone_RegisterCvars =
 {
 	Zone_RegisterOutline();
-	// Where cl_zonedl.qc fetches a missing zone file from.  OURS, never the
-	// server's sv_dlURL: see that file's header.  Empty turns it off.
-	// The trailing slash is part of the value -- the url is base + map +
-	// ".json" with nothing inserted, so a base without one silently asks for
-	// ".../localsurf_666.json".
+	// Empty turns cl_zonedl.qc's refresh off; any other value means on. The
+	// address is its ZDL_SOURCE, never this value (a server can set it).
 	registercvar("cl_download_zonesrc",
 	             "https://play.proto.bar/ftesurf/maps/zones/local/");
 	registercvar("zone_draw",      "1");

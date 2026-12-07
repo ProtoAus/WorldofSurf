@@ -3,7 +3,8 @@
  * the server never reads dl/. Picker Play uses the fixed-origin curated cache
  * BEFORE loading its local server instead (menu/m_zonedl.qc).
  * P815: a fetch is per map AND server zonecrc, so a publish made while you play
- * is fetched at your next visit, and Zone_SyncServer shows it when it matches. */
+ * is fetched at your next visit, and Zone_SyncServer shows it when it matches.
+ * Only ZDL_SOURCE is asked, and a 404 from it sets the cached copy aside. */
 #define ZDL_SOURCE "https://play.proto.bar/ftesurf/maps/zones/local/"
 float zdl_req, zdl_at, zdl_synct;
 string zdl_for, zdl_tried, zdl_crcseen;
@@ -38,6 +39,9 @@ float(float reqid, float code, string body) ZoneDL_Reply =
 	if (code != 0 && code != 200)
 	{
 		zdl_at = cltime - 50;       // a failure spends 10 s, not the minute: the next crc may ask
+		if (code == 404)         // nested: QC's && evaluates both sides
+		if (ZoneFile_Drop(strcat("maps/zones/dl/", zdl_for, ".json")))
+			print(sprintf("^5zones:^7 %s has no published zones; its cached copy is set aside\n", zdl_for));
 		return TRUE;
 	}
 	if (ZoneFile_Store(strcat("maps/zones/dl/", zdl_for, ".json"), body))

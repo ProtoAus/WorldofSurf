@@ -1,7 +1,7 @@
 /* Refresh the trusted public zone cache BEFORE a picker Play command starts
  * its local server, and (P1707) whenever this client sees a new map. Client-only
  * maps/zones/dl remains non-authoritative. Local editor overrides still win;
- * failed/404/timed-out refreshes keep prior files. */
+ * failed/timed-out refreshes keep prior files; a 404 sets the cached copy aside. */
 #define MZD_SOURCE "https://play.proto.bar/ftesurf/maps/zones/local/"
 float mzd_req, mzd_until, mzd_at, mzd_ok;
 string mzd_map, mzd_play;
@@ -96,13 +96,18 @@ void(string mapname, string zonecrc, float hosting) Mzd_Watch =
 
 float(float id, float code, string body) Mzd_Reply =
 {
+	local float dropped;
 	if (!mzd_req || id != mzd_req) return FALSE;
 	mzd_req = 0; mzd_at = gettime(0);
-	mzd_ok = FALSE;
+	mzd_ok = dropped = FALSE;
 	if (code == 0 || code == 200)
 		mzd_ok = ZoneFile_Store(strcat("maps/zones/curated/", mzd_map, ".json"), body);
+	else if (code == 404)
+		dropped = ZoneFile_Drop(strcat("maps/zones/curated/", mzd_map, ".json"));
 	if (mzd_ok)
 		print(sprintf("^5zones:^7 refreshed %s (saved local overrides retained)\n", mzd_map));
+	else if (dropped)
+		print(sprintf("^5zones:^7 %s has no published zones; its cached copy is set aside\n", mzd_map));
 	else
 		print(sprintf("^3zones:^7 no valid refresh for %s; existing zones kept\n", mzd_map));
 	// P1707: Mzd_Watch restarts from m_draw, where it sees the map now loaded (a reply can land mid-load).
