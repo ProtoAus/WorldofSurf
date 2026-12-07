@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2234 uncapped frame rate (worldofsurf-91, 8 Dec)
+
+- cl_maxfps 0: the desktop should no longer lag while you play; r_pipelinehud 1 should read "gpu queue <= 1" and gpu behind about 0.
+- More fps with the console open: check whether it still happens. If it does, run r_gl_midframeflush_stats with the console closed and again after opening and closing it, and send both lines.
+
 ## P2230-P2232 shadows, GoldSrc detail textures, prop shaders (worldofsurf-91, 7 Dec)
 
 - surf_colin_blaster_69000 with r_shadows 2: no brighter circle around you any more, and the walls and ramps cast sharp sun shadows. bhop_canals should look exactly as before.

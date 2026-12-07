@@ -16,6 +16,9 @@
   re-imported in one session; the detail x2 is done in linear light (vid_srgb 1 darkens it); the low-sun throw-fade fix
   covers the cascades only (r_shadows_cascades 1 and non-Source maps still measure along the sun); the prop warm-up
   opens its own r_mapready_predict window at the first frame instead of sharing activation's.
+- P2234: Lex saw more fps with the console open, sometimes lasting after it closed; not reproduced headless (the swap
+  never blocks there). Suspect Patch 2165's extra flush points, switched by a blocking swap with hysteresis
+  (r_gl_midframeflush_stats); with the queue now bounded the swap should not block. Check on a real display.
 - Alt-tab while a map loads (a Windows player): not reproduced on Linux (an emulated minimised window activates in
   11 s; load work drains every frame, worker_flush 1). Need the reporter's qconsole.log of such a load, vid_vsync and
   fullscreen mode.

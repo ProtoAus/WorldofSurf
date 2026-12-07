@@ -21,6 +21,9 @@
 
 ## next
 
+### P2234 Smoother desktop with an uncapped frame rate
+- With cl_maxfps 0 the game no longer runs many frames ahead of your graphics card: input feels more direct and the rest of your desktop stops lagging, at the same or higher fps. sys_framepacing_uncapped 0 brings the old behaviour back.
+
 ## 0.1.87 2026-12-07
 
 ### P2233 Safer connections and servers
