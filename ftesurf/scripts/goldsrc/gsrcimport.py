@@ -48,7 +48,11 @@ ASSETS = {
     'models/': ('.mdl',), 'sprites/': ('.spr',),
     'sound/': pack.SND_EXT, 'media/': pack.SND_EXT,
     'gfx/env/': ('.tga', '.bmp'),
+    'gfx/detail/': ('.tga',),
 }
+MAX_DETAIL = 256       # P2231: rows kept from a map's detail list
+MAX_DETAIL_LIST = 1 << 16
+DETAIL_IMAGE = re.compile(r'[a-z0-9_./-]{1,100}')  # the engine's (gl_model.c) charset; it drops rows outside it
 STOCK_BITS = dict(pack.GAMES)
 STOCK_WADS = {
     'halflife.wad': 1, 'liquids.wad': 1, 'xeno.wad': 1, 'decals.wad': 1,
@@ -153,6 +157,11 @@ def asset_path(name):
         return False
     return (('/' not in name and name.endswith('.wad')) or
             any(name.startswith(prefix) and name.endswith(exts) for prefix, exts in ASSETS.items()))
+
+
+def detail_list(name):
+    # P2231: maps/<stem>_detail.txt, a map's detail texture list (CS 1.6 / Xash3D).
+    return qpath(name) and name.startswith('maps/') and name.count('/') == 1 and name.endswith('_detail.txt')
 
 
 def map_path(name):
@@ -318,7 +327,8 @@ def stage_source(members, scratch, label, archive):
         if name is None or opener is None:
             skipped += 1
             continue
-        if not (map_path(name) or any(asset_path(name[pos:]) for pos in suffix_positions(name))):
+        if not (map_path(name) or any(asset_path(name[pos:]) or detail_list(name[pos:])
+                                      for pos in suffix_positions(name))):
             continue
         if not archive:
             total += size
@@ -417,7 +427,7 @@ def assets_by_root(files):
             continue
         for pos in suffix_positions(name):
             relative = name[pos:]
-            if asset_path(relative):
+            if asset_path(relative) or detail_list(relative):
                 roots.setdefault(name[:pos], {})[relative] = value
             elif relative.startswith('sprites/sound/') and asset_path(relative[8:]):
                 roots.setdefault(name[:pos], {}).setdefault(relative[8:], value)
@@ -434,6 +444,34 @@ def map_assets(bsp_name, roots):
         for name, value in roots.get(prefix[:pos], {}).items():
             arch.setdefault(name, value)
     return arch
+
+
+def plan_detail(row, stem, arch):
+    """P2231: the map's own detail list, cleaned to "<texture> <detail/image> <xscale> <yscale>" rows whose image the
+    source supplies (packed as gfx/<image>.tga). Written beside the BSP as maps/<id>_detail.txt."""
+    src = arch.get(f'maps/{stem}_detail.txt')
+    if not src or src[1] > MAX_DETAIL_LIST:
+        return
+    rows = []
+    for raw in Path(src[0]).read_bytes().decode('latin-1').splitlines():
+        parts = raw.split('//', 1)[0].split()
+        if len(parts) < 4 or len(rows) >= MAX_DETAIL:
+            continue
+        tex, image = parts[0], parts[1].replace('\\', '/').lower()
+        image = image[:-4] if image.endswith('.tga') else image
+        member = f'gfx/{image}.tga'
+        try:
+            scale = [float(v) for v in parts[2:4]]
+        except ValueError:
+            continue
+        if (not image.startswith('detail/') or not DETAIL_IMAGE.fullmatch(image) or not asset_path(member)
+                or member not in arch or len(tex) > 31
+                or not (tex.isascii() and tex.isprintable()) or not all(0 < v <= 1000 for v in scale)):
+            continue
+        row['files'][member] = arch[member][0]
+        rows.append(f'{tex} {image} {scale[0]:g} {scale[1]:g}')
+    if rows:
+        row['detail'] = ('\n'.join(rows) + '\n').encode('ascii')
 
 
 def plan(name, bsp, arch, stock, stock_wads):
@@ -480,14 +518,17 @@ def map_id(name, bsp_sha):
 def write_package(dest, mid, name, row, arch):
     members = {f'maps/{mid}.bsp': row['bsp'], **row['files']}
     cuts = row['cut']
+    generated = {f'maps/{mid}_detail.txt': row['detail']} if row.get('detail') else {}
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_STORED, allowZip64=False) as archive:
-        for member in sorted(members.keys() | cuts.keys()):
-            if not qpath(member) or (member != f'maps/{mid}.bsp' and not asset_path(member)):
+        for member in sorted(members.keys() | cuts.keys() | generated.keys()):
+            if not qpath(member) or (member not in (f'maps/{mid}.bsp', f'maps/{mid}_detail.txt') and not asset_path(member)):
                 raise SourceError(f'package refused unsafe member {member!r}')
             zi = zipfile.ZipInfo(member, pack.ZIP_TIME)
             zi.create_system = 3
             zi.external_attr = 0o644 << 16
-            if member in cuts:
+            if member in generated:
+                archive.writestr(zi, generated[member])
+            elif member in cuts:
                 archive.writestr(zi, pack.cut_wad(arch[member][0], cuts[member]))
             else:
                 with open(members[member], 'rb') as src, archive.open(zi, 'w') as out:
@@ -495,12 +536,13 @@ def write_package(dest, mid, name, row, arch):
                         out.write(data)
     with dest.open('rb') as file:
         result = Row(mid, name, row['kind'], dest.stat().st_size, digest(file), row['needs'], row['flags'])
-    return Package(result, dest, len(row['files']) + sum(map(len, cuts.values())))
+    return Package(result, dest, len(row['files']) + sum(map(len, cuts.values())) + len(generated))
 
 
 def prior_package(out, row):
     path = out / (row.id + '.pk3')
     bsp = f'maps/{row.id}.bsp'
+    detail = f'maps/{row.id}_detail.txt'
     with open_regular(path) as file:
         if os.fstat(file.fileno()).st_size != row.size or digest(file) != row.sha:
             raise SourceError('previous package size or hash differs')
@@ -511,7 +553,7 @@ def prior_package(out, row):
             for member in archive.infolist():
                 name = member.orig_filename
                 total += member.file_size
-                if (name in seen or not qpath(name) or (name != bsp and not asset_path(name))
+                if (name in seen or not qpath(name) or (name not in (bsp, detail) and not asset_path(name))
                         or member.flag_bits & 1 or member.compress_type != zipfile.ZIP_STORED
                         or member.file_size > MAX_FILE
                         or total > MAX_SOURCE or stat.S_IFMT(member.external_attr >> 16) not in (0, stat.S_IFREG)):
@@ -648,7 +690,8 @@ class Scan:
                 mid = map_id(name, bsp_sha)
             arch = map_assets(rel, roots)
             row = plan(name, bsp, arch, self.stock, self.stock_wads)
-            assets = len(row['files']) + sum(map(len, row['cut'].values()))
+            plan_detail(row, stem, arch)
+            assets = len(row['files']) + sum(map(len, row['cut'].values())) + bool(row.get('detail'))
             rank = (assets, extracted)
             best = self.best.get(bsp_sha)
             if ((former and assets < former.assets) or (best and rank <= best[0])):

@@ -303,6 +303,26 @@ class GoldSrcImportTests(unittest.TestCase):
         self.assertEqual(self.rows()[mid], ('kz_rar', 'kz', 0, 0))
         self.assertEqual(self.package(mid), {f'maps/{mid}.bsp': data, 'models/rar.mdl': b'rar model'})
 
+    def test_detail_list_and_images(self):
+        # P2231: the map's own detail list, cleaned and renamed beside the BSP, with the images it names that the
+        # source supplies; unsafe, malformed and unsupplied rows are dropped.
+        data = bsp(texture='crete')
+        self.write('det/maps/surf_det.bsp', data)
+        self.write('det/maps/surf_det_detail.txt',
+                   b'// detail list\r\nCRETE detail/det/crete 4 6.5\r\nwall detail/det/missing 2 2\r\n'
+                   b'evil detail/../../cfg/autoexec 1 1\r\nbad detail/det/crete x 1\r\nother gfx/env/sky 1 1\r\n'
+                   b'brace detail/det/{crete} 1 1\r\n')
+        self.write('det/gfx/detail/det/{crete}.tga', b'tga')
+        self.write('det/gfx/detail/det/crete.tga', b'tga')
+        self.write('det/maps/other_detail.txt', b'CRETE detail/det/crete 1 1\n')
+        self.run_import()
+        mid, = self.rows()
+        self.assertEqual(self.package(mid), {f'maps/{mid}.bsp': data, 'gfx/detail/det/crete.tga': b'tga',
+                                             f'maps/{mid}_detail.txt': b'CRETE detail/det/crete 4 6.5\n'})
+        before = (self.output / (mid + '.pk3')).read_bytes()
+        self.run_import()
+        self.assertEqual((self.output / (mid + '.pk3')).read_bytes(), before)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
