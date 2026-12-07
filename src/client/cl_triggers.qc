@@ -3004,6 +3004,7 @@ void() Trig_RegisterCvars =
 	registercvar("cl_triggers", "1");
 	registercvar("cl_trigdebug", "0");
 	registercommand("trig_dump");
+	registercommand("noclip_step");     // cl_main.qc, P2227
 	registercommand("trig_here");
 	registercommand("trig_tp");
 	registercommand("trig_probe");

@@ -1498,7 +1498,7 @@ void() Noclip_Frame =
 	if (nc_req_v && servercommandframe >= nc_req_seq)
 		nc_req_base = Noclip_EngineSpeed();
 	nc_req_v = nc_pend_v;
-	nc_req_seq = clientcommandframe + 1;    // the setinfo leaves with the next packet
+	nc_req_seq = clientcommandframe;        // measured: the server flies this command at the new speed
 	nc_pend_v = 0;
 	// P1383: userinfo `ncspeed` is this player's speed on a P1383 server, a lobby included; a game
 	// this process hosts also gets the cvar, which is all an older engine reads.
@@ -1530,16 +1530,23 @@ void(float seq) Noclip_PredMove =
 	predmove_org = predmove_org0 + (predmove_org - predmove_org0) * (want / eng);
 };
 
+void(float up) Noclip_Step;
 float(float scanx) Noclip_Wheel =
 {
-	local float ns, ms;
-
 	if (scanx != K_MWHEELUP && scanx != K_MWHEELDOWN)
 		return FALSE;
 	if (!(ui_kmods & 3))                        // either Shift
 		return FALSE;
 	if (getstatf(STAT_FS_MOVETYPE) != MOVETYPE_NOCLIP)
 		return FALSE;
+	Noclip_Step(scanx == K_MWHEELUP);
+	return TRUE;
+};
+
+// One notch; also `noclip_step up|down` (P2227), for a bind or a rig.
+void(float up) Noclip_Step =
+{
+	local float ns, ms;
 
 	// P1383: the speed the server is flying this player at (P1383 servers tell each client its own);
 	// notches inside a round trip step from this client's own last value (review 2).
@@ -1550,8 +1557,8 @@ float(float scanx) Noclip_Wheel =
 		ns = cvar("pm_noclipspeed");
 	if (ns <= 0)                                // the engine's own fallback
 		ns = 4;
-	if (scanx == K_MWHEELUP) ns = ns * 1.1;
-	else                     ns = ns / 1.1;
+	if (up) ns = ns * 1.1;
+	else    ns = ns / 1.1;
 	ns = bound(0.25, ns, 16);
 	ns = floor(ns * 100 + 0.5) / 100;           // keep the stored value tidy
 	nc_pend_v = ns;                             // P2227: Noclip_Frame sends it once the wheel rests
@@ -1564,7 +1571,6 @@ float(float scanx) Noclip_Wheel =
 		print(sprintf("noclip speed %gx  (%g u/s)\n", ns, ns * ms));
 	else
 		print(sprintf("noclip speed %gx\n", ns));
-	return TRUE;
 };
 
 float(float evtype, float scanx, float chary, float devid) CL_InputChain =
@@ -2622,6 +2628,12 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
 	if (GA_Command()) return TRUE;
+	if (!strcmp(argv(0), "noclip_step"))
+	{
+		if (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP)
+			Noclip_Step(argv(1) != "down");
+		return TRUE;
+	}
 	if (MA_Command()) return TRUE;
 	if (VM_ConsoleCommand()) return TRUE;
 	if (WP_Command()) return TRUE;
