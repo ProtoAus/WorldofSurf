@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2237 TAA with Wayland VSync and LateWarp 2
+
+- On Wayland, set `vid_vsync 1`, `r_taa 1`, and `r_renderscale 1`. On OpenGL, compare `r_latewarp 0` and `r_latewarp 2` (`r_latewarp_stats` should report ENGAGED). Look at thin edges while standing still, then surf or pan fast with the viewmodel visible. Report any extra shimmer, trails, or stutter. Compare frame times with the same overscan and MSAA.
+- Try Vulkan with normal VSync and no LateWarp. Nested Wayland verified consecutive history and map/camera resets in GL/Vulkan and that TAA reaches the LateWarp 2 display; physical-display motion is still worth checking.
+
 ## P2236 Adaptive Sync in the pipeline HUD
 
 - On the 300 Hz screen (DP-1), go fullscreen on Wayland, set `r_pipelinehud 1`, then run `r_pipelinehud_dump`. On labwc the line should say `Adaptive Sync: enabled (DP-1, driver)` when KMS reports VRR enabled. If it differs, send the dump and which display was fullscreen.

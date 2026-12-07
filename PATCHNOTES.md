@@ -21,6 +21,9 @@
 
 ## next
 
+### P2237 TAA works with Wayland VSync and LateWarp 2
+- Temporal anti-aliasing keeps smoothing edges with VSync on under Wayland in both OpenGL and Vulkan. It also works with r_latewarp 2 in OpenGL.
+
 ### P2236 Adaptive Sync in the pipeline HUD
 - On Linux Wayland, r_pipelinehud now shows whether FreeSync or Adaptive Sync is active, enabled or disabled when the desktop or driver can confirm it. r_pipelinehud_dump prints the same status. Explicit sync is separate.
 
