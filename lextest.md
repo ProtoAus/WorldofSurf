@@ -1,5 +1,15 @@
 # lextest.md — things waiting on a human
 
+## P2223-P2228 Akatosh's 300 ms list
+
+- Footsteps (P2223): in a lobby, walk, jump and land; the sounds should come with your feet, not a ping late, and never twice.
+- ahop_coast (P2224): fall into the water while flying east; you come back facing north with your speed pointing north (Momentum's behaviour).
+- surf_beyond (P2224): finish a stage; you should arrive at the next stage with no speed. The last stage's second finish needs the zone file in FTESurf-worktrees/akatosh-ping-20261207-d4/zones/surf_beyond.json published (one more END region, the mirror of the existing one).
+- surf_forgotten (P2225/P2226): on a main run, touch a bonus start: the run keeps going. Bonus 1's pad: you leave at 2160 u/s and pressing jump on it does nothing.
+- Noclip (P2227): in a lobby, Shift+scroll a few notches while flying; no rubber-band. Each notch is now a warp op at one command.
+- Joke screens (P2228): off by default; Settings > Controls > Joke screens (next release) or hud_jokes 1; never in bhop mode.
+- Rig-checked 7 Dec (worldofsurf-d4, sv_minping 300, 0.1.86 client and server): bonus 1's pad predicted at 2160/-6 on all 6 commands (old build: once, then friction); ten noclip notches applied at the commands they rode, 0 prederr, the speed kept over a reconnect; a hosted game's notches without a VM error; surf_beyond, ahop_coast, surf_beyond2 load on both VMs. Two independent reviewers, five rounds on the noclip half. Not rig-checked: teleports, zones, footsteps by ear.
+
 ## P2216 GHEY and the crash screen
 
 - `joke_test ghey` (three times: the voice climbs), `joke_test wasted`, `joke_test died` preview them anywhere. Is the look right on your screen, and is the voice good enough? It is a synthesised placeholder (tools/joke_sounds.py); a recording dropped at ftesurf/sound/ftesurf/joke_ghey.wav replaces it.

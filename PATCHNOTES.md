@@ -21,6 +21,25 @@
 
 ## next
 
+### P2228 Joke screens start switched off
+- GHEY, WASTED and YOU DIED now stay off unless you turn them on (Settings > Controls > Joke screens, or hud_jokes 1), and never show in bhop mode.
+
+### P2227 Smooth noclip speed changes online
+- Changing noclip speed with Shift+mouse wheel in a lobby no longer rubber-bands: each notch takes effect at once, the same moment on your screen and on the server.
+
+### P2226 Speed pads hold you at their speed
+- Momentum speed pads now hold their speed for as long as you touch them, as in Momentum: you leave at full speed and cannot jump off early (surf_forgotten bonus 1).
+
+### P2225 Other tracks' start zones leave your run alone
+- A bonus start zone on your route no longer cancels your main run (surf_forgotten): while a run is going, other tracks' start zones do nothing.
+
+### P2224 Teleports turn your speed the way Momentum does
+- A map teleport that turns you to face a new way now turns your speed with you, as in Momentum (ahop_coast's water resets, surf_beyond2).
+- Older Momentum maps whose teleports ask to stop you now stop you (surf_beyond's stages).
+
+### P2223 Footsteps follow your movement online
+- In lobbies, footstep, landing and jump sounds now play when you step, land or jump instead of a ping later.
+
 ### P2219 Lobby chat and save list tidy-ups
 - The save list and the "cannot write" save message name the map instead of your save folder.
 - A very long chat line that starts with a command such as !nominate is sent as ordinary chat.

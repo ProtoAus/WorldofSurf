@@ -1,5 +1,40 @@
 # BACKLOG.md
 
+## Akatosh's 300 ms list (P2223-P2228) -- what it leaves (7 Dec 2026, worldofsurf-d4)
+- trigger_setspeed StrictMode (155 pads) is still not implemented: Momentum snaps you to the pad's edge on entry, needs a
+  grounded entry through the face opposing the push, and blocks ducking inside. Momentum's surf_forgotten bonus 1 replay
+  (data/momentum/surf_forgotten/bonus_1) shows the edge snap at x 4976.0.
+- surf_forgotten bonus 1: after the pad Momentum's replay steps up ~8 u at x ~4781 (Akatosh: "clips the lip of the
+  ramp"); our rig stays at floor height there. Not traced.
+- `!b N` mispredicts at 300 ms: Akatosh's report surf_forgotten_20261206_170352 has a 14,753 u error at the impulse-242
+  teleport to bonus 4 (the warp ops of P1706 cover !r/!m and loads, not the bonus jump).
+- trigger_softbarrier is inert except on bhop_cooksassistant (P2138's scoped braking, a guessed 0.8 decay, no client
+  mirror). 21 on 4 maps (surf_beyond2, bhop_challenjour, kz_slidebober). KSF's surf_beyond2 run bhops the floors inside
+  them at ~4000 u/s and shows no braking; Momentum's CTriggerSoftBarrier (m_vecPushDir at 0x70c) not decoded.
+- surf_beyond2: "tunnel transitions that don't preserve speed" are not teleports (KSF's clean run teleports nowhere);
+  need Akatosh's exact spot. Its sky (whitedwarf, six 1024 BGR888 faces packed in the map) was not looked at in game;
+  the map switches between four env_fog_controllers per player.
+- point_teleport differs from Momentum's playtest: its constructor sets UseDestinationAngles 0 (we snap when absent)
+  and SnapVelocityToDestAngles 1 (we need the key). 197 on 32 maps.
+- Legacy teleport keys `stop` (135) and `resetang` (2 say 0) stay unread, as in the playtest (ahop_coast's water keeps
+  your speed there; Akatosh confirms).
+- HUD_InStartZone / HUD_UpdateAnchor (cl_hud.qc) still take any track's START for the energy reference.
+- The engine's prederr meter mutes noclip for 0.3 s after each movevars change (P1040), so noclip arms undercount; a
+  per-frame predicted-origin probe would grade P2227 better than the meter.
+- P2227: the userinfo write-back (so a reconnect keeps the speed) happens on leaving noclip; a disconnect while
+  noclipping loses the gesture's speed. An echo held more than 1 s after its op's command is acked (a backed-up
+  reliable stream) drops the correction until it lands, and that gesture's write-back.
+- No .rec header marker says a run was timed under P2224/P2226 (the filtermatch/bhopdoors precedent): add
+  `teleturn 1` / `padhold 1` with the next surfd generation, together with reccheck.py's HEAD_V9 (an unknown header
+  key is a note there). Until then the progs hash tells them apart. Old TAS projects on maps with on-route
+  teleports that write no snap key, or with shipped-dialect setspeed pads, will desync on re-simulation.
+- P2226 review: a START floor wholly covered by a held horizontal pad (bhop/ahop maps check rest on the start exit) can
+  no longer be stood on; census shipped-dialect pads inside START zones on bhop/ahop maps.
+- P2224 review: legacy `mode 3` (9 teleports, bhop_tripportals) now reaches VelocityMode 3, whose speed is the 3D
+  length (a fall becomes forward speed); Momentum 0.8 rotated the vector instead.
+- P2225 review: bonus geometry that rejoins the main route is now a legal route (a main END is gated only by required
+  checkpoints, live and verifier alike); and a run that finishes inside another track's START arms it only on re-entry.
+
 ## P2219 lobby command limits -- what it leaves (7 Dec 2026, worldofsurf-ef)
 - Chatbox nominations count their words twice (the P408 say loop has joined argv(2..) into tail, and Vote_Say counts
   argv(2..) again), so the 512 limit trips near 255 characters. Map names are at most 64, so nothing real is refused.
