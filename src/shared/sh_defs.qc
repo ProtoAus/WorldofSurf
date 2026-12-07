@@ -688,6 +688,18 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 // command, as the server's zone gate does. Sent under serverinfo fs_wopghost.
 #define WOP_GHOSTON   195
 #define WOP_GHOSTOFF  194
+// P2227: one noclip speed notch (x1.1 or /1.1 of the player's ncspeed) at one command, so the client predicts the
+// new speed from that command. Sent under serverinfo fs_wopnc.
+#define WOP_NCUP      193
+#define WOP_NCDOWN    192
+// The notch, on both sides: the server from the player's ncspeed, the client from the speed it was told.
+float(float v, float up) FS_NoclipNotch =
+{
+	if (!(v >= 0.25 && v <= 16)) v = 4;
+	v = up ? v * 1.1 : v / 1.1;
+	v = bound(0.25, v, 16);
+	return floor(v * 100 + 0.5) / 100;
+};
 float(float seq) FS_SaveOpTag = { return seq - 16000000 * floor(seq / 16000000) + 1; };
 
 

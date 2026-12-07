@@ -1474,11 +1474,16 @@ float(float scanx) CL_ButtonBit =
 float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and when
 /*
   P2227: at 300 ms each notch was a round trip of prediction at the old speed (the engine predicts from the
-  echoed pm_noclipspeed, and a reliable stream holds one setinfo in flight), so scrolling read as rubber-band.
-  A gesture now sends one ncspeed after 0.15 s without a notch, and the prediction hook flies every command from
-  that one on at the new speed until the echo makes the engine's own value agree.  The noclip mover is exact
-  (velocity = direction * maxspeed * factor, pm_source.c PMSrc_NoClipMove), so the correction is a rescale.
+  echoed pm_noclipspeed), so scrolling read as rubber-band.  Each notch now rides one usercmd as a warp op
+  (WOP_NCUP/NCDOWN, fs_wopnc): the server sets ncspeed in that command's PlayerPreThink, before the move reads
+  it, and the prediction hook flies every command from that one at the new speed until the echo makes the
+  engine's own value agree.  The noclip mover is exact (velocity = direction * maxspeed * factor, pm_source.c
+  PMSrc_NoClipMove), so the correction is a rescale.  Without the op (an older server, a hosted game, TAS) a
+  gesture sends one ncspeed after 0.15 s without a notch, predicted from a guessed command: a setinfo's
+  arrival is the reliable stream's, measured from one command early to seven late.
 */
+float nc_opv[WOP_RING];            // the speed a WOP_NCUP/NCDOWN in that ring slot sets
+float nc_op_t;                     // the last one queued
 float nc_pend_v, nc_pend_t;        // a gesture's speed, not sent yet
 float nc_req_seq, nc_req_v;        // the command the last sent speed applies from, and that speed
 float nc_req_base;                 // the speed before it, for commands earlier than nc_req_seq
@@ -1528,17 +1533,27 @@ void() Noclip_Frame =
 
 void(float seq) Noclip_PredMove =
 {
-	local float eng, want;
+	local float eng, want, i, best;
 
-	if (!nc_req_v)
-		return;
 	if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
 		return;
-	Noclip_ReqCheck();
-	if (!nc_req_v)
-		return;
 	eng = Noclip_EngineSpeed();
-	want = (seq >= nc_req_seq) ? nc_req_v : nc_req_base;
+	best = -1;
+	if (wop_seq && cltime - nc_op_t < 10)       // later the echo has long made the engine's speed the op's
+		for (i = 0; i < WOP_RING; i = i + 1)
+			if (wop_op[i] == WOP_NCUP || wop_op[i] == WOP_NCDOWN)
+			if (wop_seq[i] > 0 && wop_seq[i] <= seq)
+			if (best < 0 || wop_seq[i] > wop_seq[best])
+				best = i;
+	if (best >= 0)
+		want = nc_opv[best];
+	else
+	{
+		Noclip_ReqCheck();
+		if (!nc_req_v)
+			return;
+		want = (seq >= nc_req_seq) ? nc_req_v : nc_req_base;
+	}
 	if (want == eng || eng <= 0)
 		return;
 	predmove_vel = predmove_vel * (want / eng);
@@ -1558,6 +1573,18 @@ float(float scanx) Noclip_Wheel =
 	return TRUE;
 };
 
+// P2227: the op path is WarpOp_Noclip's (cl_warpop.qc) under fs_wopnc; an impulse would stop a TAS tape.
+float() Noclip_OpOK =
+{
+	if (serverkey("fs_wopnc") != "1" || !WarpOp_Able())
+		return FALSE;
+	if ((getstatf(STAT_FS_TIMERFLAGS) & TF_TAS) || getstatf(STAT_FS_TASPAUSE) || getstatf(STAT_FS_TASPENDING) ||
+	    getstatf(STAT_FS_TASPLANMODE) || getstatf(STAT_FS_TASREPLAY) == TAS_TAPE_ACTIVE ||
+	    getstatf(STAT_FS_TASREPLAY) == TAS_TAPE_STAGING)
+		return FALSE;
+	return TRUE;
+};
+
 // One notch; also `noclip_step up|down` (P2227), for a bind or a rig.
 void(float up) Noclip_Step =
 {
@@ -1570,14 +1597,18 @@ void(float up) Noclip_Step =
 		ns = nc_wheel_v;
 	if (ns <= 0)
 		ns = cvar("pm_noclipspeed");
-	if (ns <= 0)                                // the engine's own fallback
-		ns = 4;
-	if (up) ns = ns * 1.1;
-	else    ns = ns / 1.1;
-	ns = bound(0.25, ns, 16);
-	ns = floor(ns * 100 + 0.5) / 100;           // keep the stored value tidy
-	nc_pend_v = ns;                             // P2227: Noclip_Frame sends it once the wheel rests
-	nc_pend_t = cltime;
+	ns = FS_NoclipNotch(ns, up);                // P2227: the server's arithmetic for the op
+	if (Noclip_OpOK() && WarpOp_Queue(up ? WOP_NCUP : WOP_NCDOWN, '0 0 0', '0 0 0', '0 0 0', 0))
+	{
+		nc_opv[wop_slot] = ns;
+		nc_op_t = cltime;
+		nc_pend_v = 0;
+	}
+	else
+	{
+		nc_pend_v = ns;                         // Noclip_Frame sends it once the wheel rests
+		nc_pend_t = cltime;
+	}
 	nc_wheel_v = ns;
 	nc_wheel_t = cltime;
 

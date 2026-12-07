@@ -364,7 +364,7 @@ float(float what) WarpOp_Pending =
 			continue;
 		op = wop_op[i];
 		// P1547: a save too -- `!r` goes to the newest idle save in the leg's start zone (P415).
-		if (what == WOPP_MOVE && op != WOP_RELEASE)
+		if (what == WOPP_MOVE && op != WOP_RELEASE && op != WOP_NCUP && op != WOP_NCDOWN)
 			return TRUE;
 		if (what == WOPP_ANY)
 			return TRUE;
@@ -1642,6 +1642,8 @@ void(float op, float i) WarpOp_Apply =
 	}
 	if (wop_blind[i])
 		return;
+	if (op == WOP_NCUP || op == WOP_NCDOWN)
+		return;                     // P2227: no body change; Noclip_PredMove rescales the moves after it
 	if (op == WOP_NOCLIPON || op == WOP_NOCLIPOFF)
 	{
 		// P1706: SV_NoclipSet -- the movetype alone; origin, speed, ground and hull carry on. Under a

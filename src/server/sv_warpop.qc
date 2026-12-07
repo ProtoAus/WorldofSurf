@@ -203,7 +203,8 @@ void() SV_WarpOpCommand =
 	if (input_cmd_kind != 1 && input_cmd_kind != 2)
 	{
 		if ((op >= WOP_RESET && op <= WOP_TOP) || op == WOP_SAVE || op == WOP_NOCLIPON || op == WOP_NOCLIPOFF
-		    || op == WOP_RWGO || op == WOP_LOADNOW || op == WOP_GHOSTON || op == WOP_GHOSTOFF)
+		    || op == WOP_RWGO || op == WOP_LOADNOW || op == WOP_GHOSTON || op == WOP_GHOSTOFF
+		    || op == WOP_NCUP || op == WOP_NCDOWN)
 			if (SV_DevOn())
 				dprint(sprintf("warpop: %g dropped, not a decoded command\n", op));
 		return;
@@ -217,8 +218,9 @@ void() SV_WarpOpCommand =
 		forceinfokey(world, "fs_woprwgo", "1");     // P1706
 		forceinfokey(world, "fs_woploadnow", "1");  // P1706
 		forceinfokey(world, "fs_wopghost", "1");    // P1706
+		forceinfokey(world, "fs_wopnc", "1");       // P2227
 	}
-	if (op != WOP_SAVE && (op < WOP_GHOSTOFF || op > WOP_NOCLIPON))   // P1706: 194..199
+	if (op != WOP_SAVE && (op < WOP_NCDOWN || op > WOP_NOCLIPON))     // P1706/P2227: 192..199
 	if (op < WOP_RESET || op > WOP_TOP)
 		return;
 	if (input_cmd_sequence_hi < self.wop_hi)
@@ -257,6 +259,17 @@ void() SV_WarpOpCommand =
 	if (op == WOP_RWGO)
 	{
 		SV_RewindOpGo(self);
+		return;
+	}
+	// P2227: the speed this player noclips at from this command: PlayerPreThink runs before the move's
+	// SV_SetQWClientMoveVars, which reads ncspeed (sv_user.c SV_ClientNoclipSpeed, P1383).
+	if (op == WOP_NCUP || op == WOP_NCDOWN)
+	{
+		local float ncv;
+		ncv = stof(infokey(self, "ncspeed"));
+		if (!(ncv >= 0.25 && ncv <= 16))
+			ncv = cvar("pm_noclipspeed");
+		forceinfokey(self, "ncspeed", ftos(FS_NoclipNotch(ncv, op == WOP_NCUP)));
 		return;
 	}
 	if (op == WOP_GHOSTON || op == WOP_GHOSTOFF)

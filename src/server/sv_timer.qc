@@ -18114,12 +18114,7 @@ void(entity e) SV_TimerFrame =
 	  it.  Every array read in this file is guarded by a nested if for that
 	  reason.
 	*/
-	if (az >= 0)
-	{
-		e.run_leg_zone  = az;
-		e.run_leg_track = zone_track[az];
-		e.run_leg_seg   = zone_seg[az];
-	}
+	// (P2225: the leg latch is below step 1, so a run that starts on this packet is judged RUNNING.)
 
 	if (cancel)
 	{
@@ -18219,6 +18214,15 @@ void(entity e) SV_TimerFrame =
 			// called per command from PlayerPreThink (sv_player.qc), ahead of the
 			// cash-out and the `ride arm` record.
 		}
+	}
+
+	// P2225: step 1 can have started a run on this packet; filter as RUNNING before the leg and step 2.
+	az = SV_ZoneOwnArm(e, az, p, mn, mx);
+	if (az >= 0)
+	{
+		e.run_leg_zone  = az;
+		e.run_leg_track = zone_track[az];
+		e.run_leg_seg   = zone_seg[az];
 	}
 
 	/*
