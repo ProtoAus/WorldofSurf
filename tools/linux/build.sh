@@ -60,6 +60,10 @@ if [ -n "$SOURCE_REF" ]; then
     [ "$(git -C "$MIRROR" rev-parse "$BUILD_REF")" = "$COMMIT" ] || die 'source ref changed'
 fi
 COMMIT=$(git -C "$MIRROR" rev-parse --verify "$COMMIT^{commit}") || die "unknown commit"
+# Do not silently ship without the Wayland DRM query on an old rootfs.
+if git -C "$MIRROR" cat-file -e "$COMMIT:engine/gl/gl_waylandvrr.h" 2>/dev/null && [ ! -f "$CH/usr/include/libdrm/drm.h" ]; then
+	die 'libdrm-dev headers missing from rootfs; rerun chroot-setup.sh'
+fi
 
 # 2. A fresh full clone at the commit: a clean tree is what makes the embedded revision honest.
 W=$CH/build/fteqw

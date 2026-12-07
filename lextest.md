@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2236 Adaptive Sync in the pipeline HUD
+
+- On the 300 Hz screen (DP-1), go fullscreen on Wayland, set `r_pipelinehud 1`, then run `r_pipelinehud_dump`. On labwc the line should say `Adaptive Sync: enabled (DP-1, driver)` when KMS reports VRR enabled. If it differs, send the dump and which display was fullscreen.
+- On a Wayland compositor that supplies presentation v3 rate flags, verify `active (Wayland presentation)` for variable-rate frames or `fixed refresh (Wayland presentation)` for fixed-rate frames; `enabled (…, driver)` alone does not say the game controls refresh timing.
+
 ## P2234 uncapped frame rate (worldofsurf-91, 8 Dec)
 
 - cl_maxfps 0: the desktop should no longer lag while you play; r_pipelinehud 1 should read "gpu queue <= 1" and gpu behind about 0.

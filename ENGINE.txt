@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2236: Adaptive Sync in r_pipelinehud and the dump (Wayland feedback or Linux DRM query; renderer only, no mover, protocol or qcbuild change).
 # P2234: with no frame cap the GPU queue is bounded like a paced frame's (sys_framepacing_uncapped; engine only, no mover, protocol or qcbuild change).
 # P2232: static props' per-vertex-light and instanced shader variants warm in the first frame, named by the hl2 plugin through the optional interface FTESurfMapReady/1 (engine + plugin pair; no mover, protocol or qcbuild change).
 # P2231: GoldSrc detail textures: the local import helper packs maps/<id>_detail.txt and gfx/detail images; the engine reads the list (defaultwall#DETAIL) and its package check admits them; GSIMPORT_MAIN pins this repo's helper 4c3feb05 (engine and helper ship together; no mover, protocol or qcbuild change).
@@ -993,7 +994,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   b01a63181accbe116edee3a7ebd92bc9f72d9cd4
+commit   5655f0b1d22469c493658d15c581db187c11a3d2
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1005,8 +1006,8 @@ commit   b01a63181accbe116edee3a7ebd92bc9f72d9cd4
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2234
-patch    2234
+tag      patch-2236
+patch    2236
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
 # P2223-P2228 (Akatosh's 300 ms list): footsteps from the predicted moves; Momentum's absent SnapVelocityToDestAngles = 1 and legacy teleport `mode` 1-3; another track's START inert during a run; shipped-dialect trigger_setspeed held every command while touching; noclip speed notches as warp ops WOP_NCUP/NCDOWN 193/192 (fs_wopnc), predicted from their command; joke screens behind hud_jokes (default 0, surf only). Game QC only (no engine pin, protocol or qcbuild change).
 # P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).
