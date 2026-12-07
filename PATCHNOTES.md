@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.87 2026-12-07
+
 ### P2233 Safer connections and servers
 - Security fixes for how the game reads network messages and keeps connections, the same ones the lobby servers already run. Your own games and local servers get them too.
 
