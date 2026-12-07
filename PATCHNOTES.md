@@ -28,7 +28,7 @@
 - On maps with many props (surf_olivia, surf_affliction) their shaders are now prepared as the map appears, so a first run no longer hitches near them. A first visit can take a moment longer to settle after loading.
 
 ### P2231 GoldSrc maps: detail textures
-- GoldSrc maps you import yourself now bring their detail textures, the fine surface detail Counter-Strike 1.6 draws over walls and floors (surf_demise_b1). Import the map again (Maps > Library > GoldSrc > Import local maps) to pick them up; r_hldetail 0 turns them off.
+- GoldSrc maps you import yourself now bring their detail textures, the fine surface detail Counter-Strike 1.6 draws (surf_demise_b1). Import the map again (Maps > Library > GoldSrc > Import local maps); r_hldetail 0 turns them off.
 
 ### P2230 Better sun shadows with shadow mapping on
 - On maps whose lighting supports it (newer Source maps such as surf_colin_blaster_69000) the world now casts sharp sun shadows, and the brighter circle around you is gone.
