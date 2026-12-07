@@ -21,6 +21,9 @@
 
 ## next
 
+### P2229 GoldSrc maps: glowing parts of models show properly
+- Glowing and see-through parts of GoldSrc models (light strips, beams, glass) now blend in as they do in Counter-Strike 1.6 instead of drawing as solid black or flat shapes. Most visible on surf_demise_b1, surf_cyberwave and the GoldSrc surf_boreas.
+
 ### P2228 Joke screens start switched off
 - GHEY, WASTED and YOU DIED now stay off unless you turn them on (Settings > Controls > Joke screens, or hud_jokes 1), and never show in bhop mode.
 
@@ -40,9 +43,19 @@
 ### P2223 Footsteps follow your movement online
 - In lobbies, footstep, landing and jump sounds now play when you step, land or jump instead of a ping later.
 
+### P2222 Newer Source maps load faster
+- Maps that pack their textures with newer compression load a few seconds faster: on our test PC surf_olivia went from 16 to 13.5 seconds, surf_nightingale 2 seconds faster.
+
+### P2220 Fewer stutters the first time you play a map
+- The first time you load a map, the game now prepares each surface's shader while loading instead of the moment you first see it, so your first run has far fewer short freezes. Over 20 test maps the freezes in a first run dropped by about two thirds.
+- The first load of a new map can take up to 4 seconds longer. Later loads of the same map are as fast as before.
+
 ### P2219 Lobby chat and save list tidy-ups
 - The save list and the "cannot write" save message name the map instead of your save folder.
 - A very long chat line that starts with a command such as !nominate is sent as ordinary chat.
+
+### P2218 No more short freezes with an uncapped frame rate on Linux
+- On Linux with no frame cap, maps with HDR lighting no longer freeze for a moment every so often while the screen brightness adjusts.
 
 ### P2217 Tournaments: rounds start again, buzzer beaters that matter, a race line
 - Tournament rounds no longer end as "no contest" right after the map loads. A game update had changed how maps are checked; tournament maps are re-checked against it.

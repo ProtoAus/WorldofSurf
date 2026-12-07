@@ -1,5 +1,21 @@
 # BACKLOG.md
 
+## Load/stutter scan and GoldSrc audit leftovers (P2218-P2229, 7 Dec 2026, worldofsurf-91)
+- P2220 predicts only a material's own texture/fog bits. Model batches add skeletal, frame blend, per-vertex light and
+  the skin's overlays / cubemap sentinel, so prop-heavy maps still compile those mid-run on a first visit (surf_olivia
+  vmt/vertexlit 0x79, 0x141, 0xdc; surf_affliction a 329 ms frame of 4). Predict from the loaded models' meshes and
+  static props instead. Falsifier: FTESurf-worktrees/engine-o2-20261207-cc scan3.py first visit of surf_olivia (20 s
+  roam): late compiles with mesh bits in the trace.
+- GoldSrc studio-model props (env_sprite with a .mdl) cast realtime shadows under r_shadows 2 (default 0): on
+  surf_cyberwave 100-150 ms shadow entity draws and 0.6-1 s present stalls, surf_demise_b1 33-49 ms. GoldSrc never
+  shadowed them and most are fullbright. Falsifier: gs-cyber arm (max-effects rig) in the same root.
+- The GoldSrc import drops detail textures: surf_demise_b1's gfx/detail/* and maps/surf_demise_b1_detail.txt are not in
+  its pk3, so CS 1.6's detail texturing cannot show. Check whether the engine reads HL detail lists at all.
+- Alt-tab while a map loads (a Windows player): loading waits until the window is back. On Linux an emulated minimised
+  window (no SCR_UpdateScreen, 10 fps; scratch cvar) still activated in 11 s, so the stall is probably the Windows
+  swap/driver path while the (default borderless) window is hidden. Need the reporter's vid_vsync and fullscreen mode;
+  candidate: skip SCR_UpdateScreen while !vid.activeapp before ca_active.
+
 ## Akatosh's 300 ms list (P2223-P2228) -- what it leaves (7 Dec 2026, worldofsurf-d4)
 - trigger_setspeed StrictMode (155 pads) is still not implemented: Momentum snaps you to the pad's edge on entry, needs a
   grounded entry through the face opposing the push, and blocks ducking inside. Momentum's surf_forgotten bonus 1 replay

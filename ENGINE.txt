@@ -1,4 +1,8 @@
 # The engine build this QuakeC requires.
+# P2229: GoldSrc studio-model textures flagged additive draw additively (engine; no mover, protocol or qcbuild change).
+# P2222: LZMA pakfile entries decode lazily, so header reads stop decoding whole textures (engine; no mover, protocol or qcbuild change).
+# P2220: map activation warms each material's own shader permutation, r_mapready_predict s beyond the budget (engine; no mover, protocol or qcbuild change).
+# P2218: the HDR auto-exposure readback waits for its fence, not 8 frames (engine; no mover, protocol or qcbuild change).
 # P2132: send the F3 draft with optional network timing and keep its receipt in F3 (client QC only; no engine pin, protocol or qcbuild change).
 # P2131: find the Steam-registered Source asset packs across libraries; skip stale or truncated copies (engine; no mover, protocol or qcbuild change).
 # P2129: stop F3 report fields doubling pasted characters (client QC only; no engine pin, protocol or qcbuild change).
@@ -985,7 +989,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   446af0b756eb1e3bc4c9c998afd70bae5b5b65de
+commit   0f4eae3ffa4da9aeab86fedba01c065a3a6f6a22
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -997,8 +1001,8 @@ commit   446af0b756eb1e3bc4c9c998afd70bae5b5b65de
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2089
-patch    2228
+tag      patch-2229
+patch    2229
 # P2223-P2228 (Akatosh's 300 ms list): footsteps from the predicted moves; Momentum's absent SnapVelocityToDestAngles = 1 and legacy teleport `mode` 1-3; another track's START inert during a run; shipped-dialect trigger_setspeed held every command while touching; noclip speed notches as warp ops WOP_NCUP/NCDOWN 193/192 (fs_wopnc), predicted from their command; joke screens behind hud_jokes (default 0, surf only). Game QC only (no engine pin, protocol or qcbuild change).
 # P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).
 # P2219: lobby game code limits: `cmd timefmt` needs sv_cheats and a bounded sweep; chat and vote commands over 64 words or 1 KB go to plain chat (a too-long !nominate gets one reply a second); the save list and the save write error name the map, not the save folder (server QC only; no engine pin, protocol or qcbuild change).

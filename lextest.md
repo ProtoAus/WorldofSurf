@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2229 GoldSrc additive model textures (and the rest of the GoldSrc audit)
+
+- Load surf_demise_b1 and surf_cyberwave (and the GoldSrc surf_boreas) in World of Surf and in CS 1.6 and compare the glowing / see-through parts of the models: light strips, beams, glass, mist cards. They should now blend (add light) instead of drawing as black or flat shapes. Rig-checked 7 Dec (worldofsurf-91): demise's large black shapes over the terrain gone, cyberwave's black bar is its yellow circuit strip. Not checked against CS 1.6.
+- surf_demise_b1 will still lack its detail textures: the import dropped them (BACKLOG). Anything else that looks different from CS 1.6 on these maps, tell us where (a screenshot pair is enough).
+- Where does surf_cyberwave run at ~30 fps for you (which part, which install)? The rig with your own ftesurf.cfg ran 400-940 fps at the stage 1 views.
+
 ## P2223-P2228 Akatosh's 300 ms list
 
 - Footsteps (P2223): in a lobby, walk, jump and land; the sounds should come with your feet, not a ping late, and never twice.
