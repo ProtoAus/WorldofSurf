@@ -7167,27 +7167,58 @@ string dl_cur;          // the engine's current file (dlstate argv 3), zoned
 */
 #define FS_MAPDL_URL      "https://play.proto.bar"
 #define FS_MAPDL_URL_GEN  1
+#define DL_URL_WAIT       60    // frames for the queued set to run before it counts as refused
+float  dl_url_wait;     // > 0: frames left to read the repair back; -1: settled for this launch
+
+// sv_dlURL only takes a local-level set on an engine that protects it (localcmd is a
+// server's level there). localcmd_local is queued, so the value is read back on later
+// frames (m_draw) and the generation is stamped only once it took.
+void(string s) ui_dl_localcmd =
+{
+	if (checkbuiltin(localcmd_local))
+		localcmd_local(s);
+	else
+		localcmd(s);            // an engine before P1101: a plain cvar
+};
 
 void() ui_dl_migrate_url =
 {
 	local string cur;
 
-	if (cvar("ui_mapdl_gen") >= FS_MAPDL_URL_GEN)
+	if (dl_url_wait < 0 || cvar("ui_mapdl_gen") >= FS_MAPDL_URL_GEN)
 		return;
 
 	cur = cvar_string("sv_dlURL");
-	if (cur == "")
+	if (dl_url_wait > 0)
 	{
-		localcmd(strcat("seta sv_dlURL \"", FS_MAPDL_URL, "\"\n"));
-		print(strcat("^3WOS: sv_dlURL was empty -- map downloads could "
-		             "not have worked.  Set to ", FS_MAPDL_URL, "^7\n"));
+		if (cur == FS_MAPDL_URL)
+			print(strcat("^3WOS: sv_dlURL was empty -- map downloads could "
+			             "not have worked.  Set to ", FS_MAPDL_URL, "^7\n"));
+		else
+		{
+			dl_url_wait = dl_url_wait - 1;
+			if (dl_url_wait > 0)
+				return;
+			// Not stamped: the next launch tries again.
+			print(strcat("^3WOS: sv_dlURL is empty and could not be set -- map downloads "
+			             "may fail.  Set it with: sv_dlURL \"", FS_MAPDL_URL, "\"^7\n"));
+			dl_url_wait = -1;
+			return;
+		}
+	}
+	else if (cur == "")
+	{
+		ui_dl_localcmd(strcat("seta sv_dlURL \"", FS_MAPDL_URL, "\"\n"));
+		dl_url_wait = DL_URL_WAIT;
+		return;
 	}
 	else if (cur != FS_MAPDL_URL)
 		print(strcat("^3WOS: sv_dlURL is ", cur, "^3 -- leaving it alone. "
 		             "Reset it with: sv_dlURL \"", FS_MAPDL_URL, "\"^7\n"));
 
-	// Stamped whichever branch ran, so this is a one-shot either way.
-	localcmd(strcat("seta ui_mapdl_gen \"", ftos(FS_MAPDL_URL_GEN), "\"\n"));
+	// A one-shot once settled: repaired, or somebody's own value left alone.
+	ui_dl_localcmd(strcat("seta ui_mapdl_gen \"", ftos(FS_MAPDL_URL_GEN), "\"\n"));
+	dl_url_wait = -1;
 };
 
 float() ui_dl_ready =
@@ -9197,6 +9228,8 @@ void(vector screensize) m_draw =
 	// menu on a half-drawn bar, come back to a completed download still reading
 	// as in-flight, and the row would never turn back into a playable map.
 	Dl_Tick();
+	if (dl_url_wait > 0)
+		ui_dl_migrate_url();        // reads the queued sv_dlURL repair back
 	ui_prejoin_tick();
 	if (LS_Active())                // P1244: a load before the plaque (the connection stage)
 		LS_Draw(fullsize);
