@@ -92,12 +92,13 @@ void(vector screensize) MGal_Draw =
 	MSet_Seg("mg_s1", p_y + 4, "Low|Medium|High", 1);
 	MSet_Keycap(MGal_At(40, "keycap"), "F2");
 
-	MGal_Row("Maps-screen controls", "ui_board_button, Mrow_Switch, ui_mode_switch");
+	MGal_Row("Maps-screen controls", "ui_board_button, Mrow_Switch, UK_Stops");
 	ui_board_button(MGal_At(120, "leaderboard"), [120, 30], "surf_mesa");
 	ui_board_button(MGal_At(120, "no map"), [120, 30], "");
 	p = MGal_At(110, "cards/list");
 	Mrow_Switch(p + '110 0 0', 90);
-	ui_mode_switch(MGal_At(ui_mode_switch_w(), "surf/bhop"));
+	w = ui_mode_group_w();
+	UK_Stops("mg_mode", MGal_At(w, "mode"), [w, UI_MAP_FILTER_H], ui_filter_labels(1, FS_NMODES), FS_NMODES, 0, UI_MAP_STOP_FONT);
 
 	MGal_Row("ui_option", "m_main.qc  main menu entries");
 	ui_option("mg_o1", MGal_At(160, "entry"), 160, 34, "Play", COL_TEXT);

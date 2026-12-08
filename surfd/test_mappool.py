@@ -155,7 +155,8 @@ def main():
     check('disable preserves board history', c.get('/board/api/map?map='+names[1]).status_code, 200)
     # P1595: a native map named outside surf_/bhop_ takes its mode from mapwatch's list (the catalogue's).
     native = (('ahop_coast', 'bhop', True), ('kz_unzoned', 'bhop', False), ('ph_plain', 'surf', False))
-    for n, _mode, zoned in native + (('odd_unlisted', None, False),):
+    ahop_only = ('ahop_held', 'kz_mode9')
+    for n, _mode, zoned in native + (('odd_unlisted', None, False),) + tuple((n, 'bhop', True) for n in ahop_only):
         with open(os.path.join(S.MAPS_DIR, n+'.bsp'), 'wb') as f:
             f.write(b'held build')
         if zoned:
@@ -164,11 +165,18 @@ def main():
     with open(os.path.join(watch, 'mapdl.txt'), 'a') as f:
         for n, mode, _zoned in native:
             f.write('dl %s %s m 1 1 2026-11-17 0 1 0\n' % (n, mode))
+        for n in ahop_only:
+            f.write('dl %s bhop - 0 1 2026-11-17 0 0 0 - ahop-only\n' % n)
+    old_meta = os.environ.get('SURFD_MAPMETA')
+    meta = os.environ['SURFD_MAPMETA'] = os.path.join(watch, 'mapmeta.txt')
+    with open(meta, 'w', encoding='utf-8') as f:
+        f.write('FTESURF-MAPMETA 1\nmeta kz_mode9 1 1 1 0 - - - 9 rank - - - -\n# end 1\n')
     S.maps_reset()
     settle()
     check('P1595 list path is surfd\'s', S.mapmanifest.LIST_PATH, os.path.join(watch, 'mapdl.txt'))
     feed = c.get('/api/board?maps=1').get_data(as_text=True).splitlines()
-    state = lambda n: next(x for x in feed if x.startswith('dl '+n+' ')).split()[-3:]
+    row = lambda n: next(x for x in feed if x.startswith('dl '+n+' ')).split()
+    state = lambda n: row(n)[11:14]
     check('P1595 zoned native bhop map enabled', state('ahop_coast'), ['1', '1', '1'])
     check('P1595 unzoned native bhop map stays off in default mode only', state('kz_unzoned'), ['0', '0', '1'])
     check('P1595 native surf map enabled', state('ph_plain'), ['0', '1', '1'])
@@ -186,6 +194,19 @@ def main():
     S.mapmanifest.LIST_PATH = saved
     check('explicit disable applies to all modes', setmap('ahop_coast', '0').get_json()['ok'], True)
     check('special joins honour the explicit disable', c.get('/api/race-join?map=ahop_coast&race=ahop').status_code, 403)
+    for n in ahop_only:
+        check(n+' is zoned but default-off, special-on and classified', row(n)[10:], ['-', '1', '0', '1', '1'])
+        check(n+' default join denied', c.get('/api/join?map='+n).status_code, 403)
+        check(n+' Ahop join reaches allocator', c.get('/api/race-join?race=ahop&map='+n).status_code, 503)
+        check(n+' operator veto acts', setmap(n, '0').get_json()['ok'], True)
+        check(n+' veto blocks special join', c.get('/api/race-join?race=ahop&map='+n).status_code, 403)
+    feed = c.get('/api/board?maps=1').get_data(as_text=True).splitlines()
+    check('operator veto leaves classification and row in feed', row('kz_mode9')[11:], ['1', '0', '0', '1'])
+    check('ordinary row retains the legacy public token count', len(row('kz_unzoned')), 14)
+    if old_meta is None:
+        os.environ.pop('SURFD_MAPMETA')
+    else:
+        os.environ['SURFD_MAPMETA'] = old_meta
     # Review: a failed read is not cached; a rewritten list is read again.
     M = S.mapmanifest
     M._listed = (None, {})

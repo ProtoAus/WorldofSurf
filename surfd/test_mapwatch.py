@@ -27,6 +27,7 @@ import tempfile
 import time
 import urllib.error
 import zipfile
+from unittest.mock import patch
 
 FAILED = []
 SKIPPED = []
@@ -2479,6 +2480,40 @@ def case_recheck_gap():
         check("...asked in the future (the clock went back), it is", run(now + 3600), "clean")
 
 
+@contextlib.contextmanager
+def local_mapmeta(path, mode_by_name):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("FTESURF-MAPMETA 1\n")
+        for name, mode in sorted(mode_by_name.items()):
+            f.write("meta %s 1 1 1 0 - - - %d rank - - - -\n" % (name, mode))
+        f.write("# end %d\n" % len(mode_by_name))
+    with patch.dict(os.environ, SURFD_MAPMETA=path):
+        yield
+
+
+def case_held_ahop():
+    w, maps, state = setup({}, {}, held=[(name, bsp(name)) for name in (
+        "Ahop_Prefix", "kz_mode9", "kz_mode2", "ahop_exclude_gs", "ahop_two words", "bhop_ordinary")])
+    os.mkdir(os.path.join(maps, "ahop_directory.bsp"))
+    w.down.update(("mom", "ksf"))
+    path = os.path.join(state, "mapdl.txt")
+    # Catalogue not readable remotely and metadata absent: the prefix is sufficient.
+    with patch.dict(os.environ, SURFD_MAPMETA=os.path.join(maps, "missing-meta.txt")):
+        check("mapwatch runs without either catalogue", tick(maps, state, "--go"), 0)
+    before = W.mapmanifest.read_list(path)
+    check("safe prefix alone lists a held BSP with its case-sensitive name",
+          [(r["disp"], r["mode"], r["ahop_only"]) for r in before],
+          [("Ahop_Prefix", "bhop", True), ("bhop_ordinary", "bhop", False)])
+    with local_mapmeta(os.path.join(maps, "fixture-meta.txt"), {
+            "ahop_prefix": 2, "kz_mode9": 9, "kz_missing": 9, "kz_mode2": 2}):
+        check("mapwatch publishes with only trusted local mode metadata", tick(maps, state, "--go"), 0)
+    after = W.mapmanifest.read_list(path)
+    check("only the held nonprefix mode-9 name is added; non-Ahop and metadata-only names do not list",
+          [(r["map"], r["mode"], r["ahop_only"]) for r in after if r not in before],
+          [("kz_mode9", "bhop", True)])
+    check("held publication does not attempt to acquire a BSP", w.files(), [])
+
+
 def case_native_modes():
     native = {"ahop_fixture": dict(M("native2"), gamemode=2),
               "kz_hl1_fixture": dict(M("native3"), gamemode=3)}
@@ -4597,7 +4632,7 @@ def case_mapscan():
 def main():
     for case in (case_plan_and_install, case_scoped_admission, case_scoped_input_guards,
                  case_bad_files, case_strike_gap, case_list_cadence, case_host_hold, case_recheck_gap,
-                 case_native_modes,
+                 case_native_modes, case_held_ahop,
                  case_native_beta_sidecars,
                  case_page_scan, case_limits_on_a_reply,
                  case_turns_with_the_crawl, case_given_zones, case_map_list, case_kept_build,

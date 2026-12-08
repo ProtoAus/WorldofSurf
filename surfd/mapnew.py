@@ -25,10 +25,11 @@ It installs with mapwatch's own functions, as mapwatch installs a new name:
 Momentum's file at its published SHA1, KSF's archive as one VBSP named for the
 map, a .part made world-readable and linked in only while the name is free;
 Momentum zones only when they hash to zoneHash, under mapwatch's looks (no
-lobby on the map, no run of it).  The map's mapdl.txt row comes from
-list_rows over mapwatch's catalogue plus this read, every other line left as
-mapwatch wrote it.  The same entry goes into catalogue.json when the catalogue
-has none and the entry is whole (a Momentum map whose tier its reply gave), so
+lobby on the map, no run of it). The map's mapdl.txt row comes from
+list_rows over mapwatch's catalogue plus this read. Held Ahop maps missing
+from the list are also added; every other line is left as mapwatch wrote it.
+An acquisition entry goes into catalogue.json when the catalogue has none and
+the entry is whole (a Momentum map whose tier its reply gave), so
 a mapwatch run that cannot read a list still lists it; mapwatch keeps such
 entries until its next whole reading replaces them.  A row not yet written (a
 run cut short, an unreadable list) is owed in mapnew.json and written by a
@@ -197,9 +198,9 @@ def dl_key(ln):
     return f[1].lower() if len(f) > 1 else ""
 
 
-def add_rows(path, maps, inv, cat, keys, seen, now, skip=()):
-    """mapdl.txt with the rows of `keys` written from `cat` (but not those of `skip` that
-    already have one); every other line as it was.  -> the keys written, or None."""
+def add_rows(path, maps, inv, cat, keys, seen, now, skip=(), held_ahop=(), ahop_maps=frozenset()):
+    """Update owed rows except newer `skip` rows already present; append unlisted held Ahop.
+    Return (written, kept) names, or None if the list could not be updated."""
     try:
         with open(path, "rb") as fh:
             raw = fh.read(8 * 1024 * 1024 + 1)
@@ -211,12 +212,17 @@ def add_rows(path, maps, inv, cat, keys, seen, now, skip=()):
         print("  mapdl.txt is not mapwatch's list: its rows are owed")
         return None
     have = {dl_key(ln) for ln in lines if ln.startswith("dl ")}
-    keys = {k for k in keys if k not in skip or k not in have}
+    kept = keys.intersection(skip, have)
+    keys = (keys - kept) | (set(held_ahop) - have)
+    if not keys:
+        return set(), kept
     # The whole library, so a port's `of` finds its base; only `keys`' rows are taken.
     rows = [r for r in W.list_rows(maps, inv, cat, dict(seen), time.strftime("%Y-%m-%d", time.gmtime(now)),
-                                   time.strftime("%Y-%m-%d", time.gmtime(now - W.NEW_DAYS * 86400)))
+                                   time.strftime("%Y-%m-%d", time.gmtime(now - W.NEW_DAYS * 86400)), ahop_maps)
             if dl_key(r) in keys]
     done = {dl_key(r) for r in rows}
+    if not done:
+        return done, kept
     head = [ln for ln in lines if not ln.startswith("dl ")]
     body = [ln for ln in lines if ln.startswith("dl ") and dl_key(ln) not in done]
     body = sorted(body + rows, key=dl_key)          # list_rows' order
@@ -224,7 +230,7 @@ def add_rows(path, maps, inv, cat, keys, seen, now, skip=()):
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("".join(ln + "\n" for ln in head + body))
     os.replace(tmp, path)
-    return keys
+    return done, kept
 
 
 def note_catalogue(path, cat, keys, names):
@@ -518,19 +524,26 @@ def tick(a, me, mp):
     listed = 0
     for k in [k for k in owed if k not in inv]:
         del owed[k]                 # gone from the library since
-    if owed and seen is None:
-        print("  mapwatch has not listed the library yet: its next run lists %d map(s)" % len(owed))
-    elif owed:
+    ahop_maps = S.lobbyrace.ahop_maps(S._race_mapmeta())
+    held_ahop = {k for k in inv if W.okname(inv[k], native=True) and W.mapmanifest.is_ahop(k, ahop_maps)}
+    if (owed or held_ahop) and seen is None:
+        print("  mapwatch has not listed the library yet: its next run lists %d map(s)" % len(owed.keys() | held_ahop))
+    elif owed or held_ahop:
         # mapwatch's whole reading since the install is newer than what was owed: its entry
         # (and a row it wrote) stands.
         since = {k for k, o in owed.items() if cat_at > o["at"]}
         cat = dict(catmaps, **{k: dict(o["c"]) for k, o in owed.items() if k not in since or k not in catmaps})
         W.link_ports(cat, inv, (momnames or set()) | set(extra))
-        keys = add_rows(os.path.join(a.state, "mapdl.txt"), a.maps, inv, cat, set(owed), seen, now, skip=since)
-        if keys is not None:
-            note_catalogue(cp, cat, keys - since, names)
-            listed = len(keys)
-            owed.clear()
+        result = add_rows(os.path.join(a.state, "mapdl.txt"), a.maps, inv, cat, set(owed), seen, now,
+                          skip=since, held_ahop=held_ahop, ahop_maps=ahop_maps)
+        if result is not None:
+            done, kept = result
+            written = done & owed.keys()
+            if written or kept:
+                note_catalogue(cp, cat, written - since, names)
+            listed = len(done)
+            for k in written | kept:
+                del owed[k]
     me["last"] = {"at": now, "read": sorted(read), "new": len(new), "took": [r["name"] for r in took]}
     print("mapnew: %d request(s), %d download(s); installed %d, zones %d, listed %d%s"
           % (pacer.made, gets["n"], len(took), len(zones), listed,

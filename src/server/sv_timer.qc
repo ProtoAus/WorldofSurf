@@ -1249,7 +1249,6 @@ void(entity e) SV_SourcePhaseClear =
   The essay above covers all three; only the declaration moved.
 */
 
-.string run_agprofile; //server-owned identity latched at start; optional runs never promote PBs
 .string rec_agprofile; //recorder namespace latched before open, never re-derived at close
 .float  run_t_state;             // TS_*
 .float  run_t_track;
@@ -1344,7 +1343,6 @@ void(entity e) SV_SourcePhaseClear =
   carries two clocks, which is the one hazard that made this migration have to
   land whole rather than in pieces.  See TF_NOCLOCK.
 */
-.float  run_t_starttick;         // run_movetick at the start; -1 = never latched
 .float run_t_retryat;           // P1692: gettime(1) at the retry's state write while its time away is owed; 0 = none
 .float run_t_viewsec;           // authoritative closed viewing seconds, separate from mover
 .float run_t_viewwall;          // opening sv_ck_frame
@@ -13668,6 +13666,8 @@ void(entity e, float atstart) SV_TimerRuleset =
 	{
 		if (strlen(e.run_agprofile)) strunzone(e.run_agprofile);
 		e.run_agprofile = strzone(serverkey("*movementprofile"));
+		e.run_cs16_zonegen = zone_generation;
+		e.run_cs16_startstep = e.run_cs16_nativepost;
 		s = serverkey("*ruleset");
 		if (s != "")
 		if (tokenize(s) >= 4)
@@ -17714,6 +17714,15 @@ string() SV_VerifyZoneFullPin =
 		return "";
 	return strtolower(digest_hex("SHA256", strcat("aircell1-zones1 ", geometry,
 	                  sprintf(" %d %d %d", run_t_swept, run_t_hull, run_t_hulllive))));
+};
+
+string() SV_CS16RulesPin =
+{
+	local string pin;
+	pin = SV_VerifyZoneFullPin();
+	if (pin == "") return "";
+	return strtolower(digest_hex("SHA256", strcat(pin, sprintf(" %.9g %.9g %.9g %.9g %.9g %.9g",
+	                 run_t_startcap, run_t_stagecap, run_t_movebnd, run_t_bhoprestspeed, run_t_startjit, run_t_startrest))));
 };
 
 void(float evzone, float azone, float track, float stagerun, float startseg) SV_VerifyBegin =

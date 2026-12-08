@@ -191,7 +191,7 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 		if (strcmp(bufstr_get(ms_zoned, er), "1"))
 			det = strcat(MAP_NOZONE_ESC, "no zones^7", (det == "") ? "" : " | ", det);
 		// The list asked once at the screen's start (MCard_DoneWant), not a request a row.
-		if (MCard_Done(bufstr_get(ms_name, er)) == 1)
+		if (!ms_race && MCard_Done(bufstr_get(ms_name, er)) == 1)
 			det = strcat(SUI_ESC_GOOD, "complete^7", (det == "") ? "" : " | ", det);
 		size = (have == "1") ? "installed" : ((have == "2") ? strcat(SUI_ESC_WARN, "wrong build")
 		                                                    : ui_dl_size(stof(bufstr_get(ms_dlkb, er))));
@@ -209,11 +209,8 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 
 	// Left to right: the name takes a third, the detail what is left.
 	x = rp_x + 8;
-	if (!gs)                        // P1740: the star before the name
-	{
-		Fav_Button([x - 2, rp_y + (MROW_H - 18) * 0.5], 18, strcat("cs_fav", ftos(idx)), bufstr_get(ms_name, real));
-		x = x + 20;
-	}
+	Fav_Button([x - 2, rp_y + (MROW_H - 18) * 0.5], 18, strcat("cs_fav", ftos(idx)), bufstr_get(ms_name, real));
+	x += 20;
 	w = right - x;
 	namew = (rs_x >= 560) ? bound(150, floor(w * 0.34), 380) : w;
 	neww = (!gs && !strcmp(bufstr_get(ms_new, real), "1")) ? stringwidth("NEW", TRUE, MROW_SM) + 6 : 0;
@@ -227,7 +224,7 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 	if (rs_x < 560)
 		return;
 	x = x + namew;
-	if (!gs && strcmp(bufstr_get(ms_var, real), ""))
+	if (!gs && !ms_race && strcmp(bufstr_get(ms_var, real), ""))
 		ui_build_switch([x, rp_y + (MROW_H - 18) * 0.5], real, idx);
 	else
 		sui_text([x, ts], MROW_SM, tag, COL_DIM, a, 0);

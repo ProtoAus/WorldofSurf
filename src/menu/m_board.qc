@@ -869,7 +869,7 @@ void(string mapname, string race) Mlb_OpenRace =
 	mlb_race_scroll = '0 0 0';
 	mlb_race_req = 0;
 	sui_reset_actions();
-	if (race == "cs16" || substring(mapname, strlen(mapname) - 3, 3) == "_gs")
+	if (substring(mapname, strlen(mapname) - 3, 3) == "_gs")
 	{
 		mlb_state = MLBS_IDLE;
 		return;
@@ -1854,7 +1854,7 @@ void(vector screensize) Mlb_DrawRace =
 	}
 	if (mlb_state == MLBS_OK && mlb_race_n)
 	{
-		UK_Text([16, 78], uk_ts, "Main track | Top 20 personal bests", SUI_THEME_DIM, 1);
+		UK_Text([16, 78], uk_ts, "Main track | Server-timed personal bests (not replay-verified)", SUI_THEME_DIM, 1);
 		sui_list_view_begin("mlb_racelist", [16, 105], [w - 32, h - 120], [w - 32, 26],
 		                    mlb_race_n, mlb_race_scroll, [0, 8]);
 		lp = '0 0 0';

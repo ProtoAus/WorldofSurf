@@ -123,17 +123,31 @@ operator-disabled maps remain disabled.
 
 The special leaderboards currently show the top 20 Main Track personal bests for
 clean, single-session zone runs. These are server-reported, separate from the
-standard ranked leaderboard and its replay verifier. Raw `_gs` maps can be
-played in both GoldSrc modes but show an untimed board: their buttons are not
-wired to the timer. Stages, bonuses, replays and button timing are not included.
+standard ranked leaderboard and its replay verifier. The CS 1.6 ruleset also
+accepts existing Source surf maps without repacking or duplicating their BSPs.
+Its times require a clean main route and the server's 100 Hz `cs16-v1` profile.
+The CS 1.6 board keeps different BSP checksums and exact zone pins separate.
+Unzoned Source maps can still be played; raw `_gs` maps remain playable but
+untimed because their buttons are not wired to the timer. Stages, bonuses,
+replays and button timing are not included.
 
 For rollout, update the service and public nginx read/join routes, then pair the
 updated dedicated engine with the updated lobby QC before publishing the menu.
-Keep `/api/race-finish` private like `/api/heartbeat`. The database additions are
+Source CS 1.6 joins select only lobbies advertising the new native capability.
+The lobby reports its active course in the authenticated heartbeat, and its
+finish must match that course. Keep `/api/race-finish` private like `/api/heartbeat`. The database additions are
 additive. For non-`ahop_` Momentum Ahop maps, point `SURFD_MAPMETA` at the same
 `FTESURF-MAPMETA 1` catalogue used by the menu (default
-`$SURFD_GAME/ftesurf/data/mapmeta.txt`). The GoldSrc package/node requirements
-below still apply.
+`$SURFD_GAME/ftesurf/data/mapmeta.txt`). Point `mapwatch` and `mapnew` at this
+same trusted local file and replace it atomically. They list held `ahop_` BSPs
+without a catalogue entry, and other held mode-9 BSPs using this metadata;
+this does not fetch mode-9 maps. Publish the updated service before the roster
+writers: an internal `ahop-only` marker keeps newly listed rows out of the
+default pool. Existing Surf/Bhop eligibility and explicit operator disables
+are unchanged. The public `dl` row still uses `surf` or `bhop` as its download
+category, with optional `1` at token index 14 for Ahop membership (after
+`mode_enabled`). Older clients ignore the extra token. The GoldSrc package/node
+requirements below still apply.
 
 ### Enable GoldSrc on public lobbies
 

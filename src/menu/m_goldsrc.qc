@@ -63,7 +63,7 @@ hashtable mgs_byid;             // id -> index + 1
 float  mgs_row0, mgs_rows, mgs_ninst;   // ms_name[mgs_row0 .. ms_count) are the catalogue's rows
 float  mgs_need[3];             // fs_addonstate of valve, cstrike, czero, asked once a load
 float  mgs_needforce;           // `ui_goldsrc need`: 1 + a mask of games to draw as missing
-float  mgs_kind;                // the Mode chips under the GoldSrc library: 0 all, 1 bhop, 2 kz, 3 installed
+float mgs_installed_only;
 float  mgs_loadms, mgs_parsems; // the last Mgs_Append, and its Mgs_Load share
 
 float() Mgs_Count = { return mgs_rows; };
@@ -81,13 +81,11 @@ float(float row) Mgs_Cat =
 	return stof(bufstr_get(mgs_tcat, row - mgs_row0));
 };
 
-// ui_refilter, with the GoldSrc library picked: the Mode chips' test.
-float(float row) Mgs_Keep =
+float() Mgs_InstalledOnly = { return mgs_installed_only; };
+void(float on) Mgs_InstalledSet =
 {
-	if (mgs_kind == 1) return bufstr_get(mgs_tcat, row - mgs_row0) == "2";      // GC_BHOP
-	if (mgs_kind == 2) return bufstr_get(mgs_tcat, row - mgs_row0) == "3";      // GC_CLIMB
-	if (mgs_kind == 3) return bufstr_get(ms_have, row) == "1";
-	return TRUE;
+	mgs_installed_only = on;
+	ui_refilter();
 };
 
 // A catalogue id's index, or -1.
@@ -813,6 +811,7 @@ void(vector rp, vector rs, float nx, float compact, float real, float lit, strin
 	ts = compact ? '128 72 0' : '160 90 0';
 	tp = compact ? rp + '4 8 0' : rp;   // P1741: flush, as the Source card's picture
 	ui_thumb(tp, ts, -1, -1);
+	Fav_Button(tp + [ts_x - 26, 4], 22, strcat(rid, "_fav"), bufstr_get(ms_name, real));
 	sui_text([tp_x + (ts_x - stringwidth("GoldSrc", TRUE, '16 16 0')) * 0.5, tp_y + (ts_y - 16) * 0.5],
 	         '16 16 0', "GoldSrc", COL_DIM, 0.45 * a, 0);
 	cw = rs_x - nx - (compact ? 8 : 164);
@@ -823,43 +822,6 @@ void(vector rp, vector rs, float nx, float compact, float real, float lit, strin
 		sui_tooltip_for(rid, MGS_GXTIP, 2);
 	else if (Mgs_Warn(real) != "" && sui_is_hovered(rid))     // the text only for the hovered row
 		sui_tooltip_for(rid, Mgs_WarnTip(real), 2);
-};
-
-// The Mode group while the GoldSrc library is picked: its own kinds, not Surf | Bhop.
-string(float k) Mgs_KindLabel =
-{
-	return (k == 0) ? "all" : ((k == 1) ? "bhop" : ((k == 2) ? "kz" : "installed"));
-};
-
-// P1908: one of four, so the kit's segmented control (ids cs_gsk<N>).
-string() Mgs_KindLabels =
-{
-	return strcat(Mgs_KindLabel(0), "|", Mgs_KindLabel(1), "|", strcat(Mgs_KindLabel(2), "|", Mgs_KindLabel(3)));
-};
-
-float() Mgs_KindW =
-{
-	return UK_SegsW(Mgs_KindLabels(), 4, UI_MAP_FILTER_FONT, 16) + 4;
-};
-
-float(vector pos) Mgs_KindChips =
-{
-	local float k, got;
-	local string id;
-	got = UK_Segs("cs_gsk", pos, UI_MAP_FILTER_H, Mgs_KindLabels(), 4, mgs_kind, UI_MAP_FILTER_FONT, 16);
-	for (k = 0; k < 4; k = k + 1)
-	{
-		id = strcat("cs_gsk", ftos(k));
-		sui_tooltip_for(id, (k == 0) ? "Every GoldSrc map. The ones that cannot be offered are last, with the reason."
-		                    : ((k == 1) ? "Bhop maps." : ((k == 2) ? "KZ (climb) maps." : "The GoldSrc maps on this PC.")), 2);
-	}
-	if (got >= 0)
-	if (mgs_kind != got)
-	{
-		mgs_kind = got;
-		ui_refilter();              // before the list draws, further down this frame
-	}
-	return Mgs_KindW();
 };
 
 // Offline play or a failed lobby ask. No Source zone refresh for a GoldSrc map.
@@ -928,7 +890,9 @@ void() Mgs_Command =
 		{
 			ms_srcf = SRC_BIT_GS;
 			ms_tier = 0;
-			mgs_kind = bound(0, floor(stof(argv(2))), 3);
+			float kind = bound(0, floor(stof(argv(2))), 3);
+			ms_mode_goldsrc = (kind == 1 || kind == 2) ? ui_cat_bit(kind == 2 ? GC_CLIMB : GC_BHOP) : 0;
+			mgs_installed_only = kind == 3;
 			ui_refilter();
 		}
 	}
@@ -952,7 +916,7 @@ void() Mgs_Command =
 	print(sprintf("ui_goldsrc: local %g import state %g\n", mgs_tlocal, mgs_importstate));
 	print(sprintf("ui_goldsrc: fetch req %g job %g done %g fresh %g consent %g\n",
 	              mgs_req, mgs_job, mgs_done, mgs_fresh, ms_consent));
-	print(sprintf("ui_goldsrc: lib %g kind %g view %g srcf %g\n", ms_srcf == SRC_BIT_GS, mgs_kind, ms_viewcount, ms_srcf));	// P1924: srcf for the Library arm
+	print(sprintf("ui_goldsrc: lib %g mode %g installed %g view %g srcf %g\n", ms_srcf == SRC_BIT_GS, ms_mode_goldsrc, mgs_installed_only, ms_viewcount, ms_srcf));
 	if (mgs_rows)       // asked only when there are rows to say it on
 		print(sprintf("ui_goldsrc: steam valve %g cstrike %g czero %g (0 missing, 1 installed, 2 mounted, -1 unknown)\n",
 		              mgs_need[0], mgs_need[1], mgs_need[2]));

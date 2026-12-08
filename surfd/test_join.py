@@ -173,14 +173,14 @@ def fresh(key="testkey", seed_v3=False, library=None, zoned=None):
     return mod
 
 
-def beat(mod, node, mapname, players=0, maxplayers=16, port=None, key="testkey", race=None):
+def beat(mod, node, mapname, players=0, maxplayers=16, port=None, key="testkey", race=None, **fields):
     """One heartbeat. Returns the reply BODY as text, which is the new channel."""
     if port is None:
         port = int(node[1:]) if node[1:].isdigit() else 27510
     resp = mod.app.test_client().post("/api/heartbeat", data={
         "key": key, "node": node, "map": mapname, "players": str(players),
         "max": str(maxplayers), "port": str(port), "name": "Lobby " + node,
-        **({"race": race} if race is not None else {}),
+        **({"race": race} if race is not None else {}), **fields,
     })
     if resp.status_code != 200:
         return "HTTP %d" % resp.status_code
@@ -844,6 +844,63 @@ check("the refused legacy join did not queue a reset", assignments(m), [])
 check("the matching mode still joins immediately", join(m, "bhop_anomalous", race="goldsrc250")[1]["state"], "ready")
 beat(m, "p27510", "bhop_anomalous", race="default")
 check("legacy join becomes ready when normal movement returns", join(m, "bhop_anomalous")[1]["state"], "ready")
+
+# Source CS 1.6 rollout: independently identified Source BSP, native capability and timer course.
+m = fresh(library=["surf_source", "surf_quake", "surf_nozones", "ph_slope"], zoned=["surf_source"])
+client = m.app.test_client()
+for name, magic in [("surf_source", b"VBSP"), ("surf_quake", b"\x1d\0\0\0"), ("surf_nozones", b"VBSP"),
+                    ("ph_slope", b"VBSP")]:
+    with open(os.path.join(m._test_maps, name + ".bsp"), "wb") as out:
+        out.write(magic)
+check("CS16 accepts Source surf only", join(m, "surf_quake", race="cs16")[0], 404)
+check("nonprefix Source map needs a surf roster classification", board("cs16", "ph_slope")["error"],
+      "that map is not in this gamemode")
+os.makedirs(os.path.dirname(m.mapmanifest.LIST_PATH), exist_ok=True)
+with open(m.mapmanifest.LIST_PATH, "w") as out:
+    out.write("FTESURF-MAPDL 1\ndl ph_slope surf m 1 0 2026-01-01 1 0 0\n")
+check("nonprefix Source surf map is included via its roster classification", board("cs16", "ph_slope")["timed"], 0)
+beat(m, "p27510", "surf_source", race="default")
+check("previous version's capable heartbeat cannot receive a Source CS16 assignment",
+      join(m, "surf_source", race="cs16")[0], 503)
+profile = m.lobbyrace.CS16_PROFILE
+beat(m, "p27511", "surf_source", race="default", source_cs16=profile)
+code, info = join(m, "surf_source", race="cs16")
+check("updated lobby gets the CS16 assignment", (code, info.get("race"), info.get("state")),
+      (200, "cs16", "loading"))
+check("legacy node did not get the new assignment", beat(m, "p27510", "surf_source", race="default"), "ok")
+check("same port downgraded after assignment will not be told to switch",
+      beat(m, "p27511", "surf_source", race="default"), "ok")
+beat(m, "p27511", "surf_source", race="default", source_cs16=profile)
+check("dropped assignment can be reselected after native upgrade", join(m, "surf_source", race="cs16")[0], 200)
+check("updated node gets the native switch", beat(m, "p27511", "surf_source", race="default", source_cs16=profile),
+      "race cs16 surf_source")
+course = "1234abcd:" + "ab" * 32
+other = "1234abcd:" + "dc" * 32
+beat(m, "p27511", "surf_source", race="cs16", source_cs16=profile, course=course)
+form = dict(key="testkey", node="p27511", map="surf_source", race="cs16", player="a" * 32,
+            name="Runner", ticks="1000", course=course)
+check("CS16 rejects a malformed or different course identity", (post(course="bogus"), post(course=other)), (400, 409))
+check("separate CS16 best improves at 100 ticks per second", (post(), post(ticks="750"), post(ticks="1500")), (204, 204, 204))
+check("CS16 board shows the server-timed best", (board("cs16", "surf_source")["timed"], board("cs16", "surf_source")["rows"]),
+      (1, [{"name": "Runner", "millis": 7500}]))
+check("unzoned Source surf remains playable but has no times", board("cs16", "surf_nozones")["timed"], 0)
+beat(m, "p27511", "surf_source", race="cs16", source_cs16=profile, course=other)
+check("a zone revision doesn't mix with previous bests", board("cs16", "surf_source")["rows"], [])
+check("a delayed finish from an old course is rejected", post(), 409)
+check("a changed course can record its own best", post(course=other, ticks="950"), 204)
+for map_course, node in [(course, "p27512"), (other, "p27513"), (course, "p27512")]:
+    beat(m, node, "surf_source", race="cs16", source_cs16=profile, course=map_course)
+check("the majority course wins even when the last heartbeat names a different course",
+      board("cs16", "surf_source")["rows"], [{"name": "Runner", "millis": 9500}])
+for node in ("p27511", "p27512", "p27513"):
+    beat(m, node, "surf_source", race="default", source_cs16=profile)
+check("best persists after the lobby returns to Default", board("cs16", "surf_source")["rows"],
+      [{"name": "Runner", "millis": 9500}])
+check("Default can still join without a mode", join(m, "surf_source")[0], 200)
+with sqlite3.connect(m._test_db) as conn:
+    check("neither CS16 course enters Default rankings", conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
+    check("both distinct course histories remain", conn.execute("SELECT millis FROM lobby_race_bests ORDER BY millis").fetchall(),
+          [(7500,), (9500,)])
 
 # --------------------------------------------------------------------------
 if FAILED:

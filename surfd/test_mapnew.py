@@ -373,6 +373,31 @@ def case_owed_rows():
           (len(row_of(state, "surf_new")), "dl " in dl_rows(state), mine(state)["owed"]), (1, True, {}))
 
 
+def case_held_ahop():
+    w, maps, state = setup({"ahop_legacy": dict(T.M("legacy"), gamemode=2)}, {})
+    watch(maps, state)
+    legacy = row_of(state, "ahop_legacy")
+    w.down.update(("mom", "ksf"))
+    w.asked.clear()
+    for name in ("ahop_manual", "kz_mode9", "kz_unrelated"):
+        with open(os.path.join(maps, name + ".bsp"), "wb") as f:
+            f.write(T.bsp(name))
+    with T.local_mapmeta(os.path.join(state, "fixture-meta.txt"), {"kz_mode9": 9, "kz_absent": 9}):
+        check("fast path runs when remote catalogues are unavailable", new(maps, state), 0)
+        path = os.path.join(state, "mapdl.txt")
+        check("fast path admits manually held Ahop, not metadata-only or unrelated names",
+              [(r["map"], r["mode"], r["ahop_only"]) for r in W.mapmanifest.read_list(path)],
+              [("ahop_legacy", "bhop", False), ("ahop_manual", "bhop", True), ("kz_mode9", "bhop", True)])
+        check("existing native row is unchanged and no BSP was fetched", (row_of(state, "ahop_legacy"), w.files()),
+              (legacy, []))
+        stamp = os.stat(path).st_mtime_ns
+        new(maps, state)
+        check("second fast tick does not rewrite the same rows", os.stat(path).st_mtime_ns, stamp)
+    check("a BSP gone since inventory is not reported as a written or preserved row",
+          N.add_rows(path, maps, {"surf_gone": "surf_gone"}, {}, {"surf_gone"}, {}, int(W.time.time())),
+          (set(), set()))
+
+
 def case_round2():
     """Review round 2: KSF's names need a fresh whole reading; tier-less entries stay out of
     the catalogue; an owed row yields to mapwatch's newer whole reading."""
@@ -669,7 +694,7 @@ def case_lock_and_budget():
 
 def main():
     for case in (case_installs_as_mapwatch, case_left_alone, case_files_wait, case_hosts_held, case_ksf,
-                 case_zones_looks, case_mapwatch_cannot_read, case_port_row, case_owed_rows, case_round2,
+                 case_zones_looks, case_mapwatch_cannot_read, case_port_row, case_owed_rows, case_held_ahop, case_round2,
                  case_round2_hosts, case_round3,
                  case_tier_refusals, case_ksf_rules, case_ksf_archive_refused, case_cdn_refusal_others_go,
                  case_ksf_bytes, case_publish_raises, case_mapwatch_hosts, case_lock_and_budget):

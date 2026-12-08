@@ -3001,8 +3001,13 @@ def heartbeat():
     maxplayers = clamp_int(request.form.get("max"), 1, 64, 1)
     name = clean_text(request.form.get("name")) or node
     race = request.form.get("race", "")
-    capable = race in lobbyrace.MODES
+    capable = int(race in lobbyrace.MODES)
     race = race if capable else "default"
+    if capable and request.form.get("source_cs16") == lobbyrace.CS16_PROFILE:
+        capable = lobbyrace.CS16_CAPABLE
+    course = (lobbyrace.cs16_board_key(request.form.get("course", ""))
+              if capable == lobbyrace.CS16_CAPABLE and race == "cs16"
+              and lobbyrace.source_surf(mapname.lower()) else "")
 
     # The address the picker will hand to `connect`.  See the PUBLIC_HOST essay:
     # the operator's config supplies the host, the socket only decides whether
@@ -3032,8 +3037,8 @@ def heartbeat():
                     return fail(429, "node limit reached")
             db.execute(
                 """
-                INSERT INTO lobbies (node, map, players, maxplayers, addr, name, last_seen, race, race_capable)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO lobbies (node, map, players, maxplayers, addr, name, last_seen, race, race_capable, race_course)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(node) DO UPDATE SET
                     map        = excluded.map,
                     players    = excluded.players,
@@ -3042,10 +3047,15 @@ def heartbeat():
                     name       = excluded.name,
                     last_seen  = excluded.last_seen,
                     race       = excluded.race,
-                    race_capable = excluded.race_capable
+                    race_capable = excluded.race_capable,
+                    race_course = excluded.race_course
                 """,
-                (node, mapname, players, maxplayers, addr, name, now, race, int(capable)),
+                (node, mapname, players, maxplayers, addr, name, now, race, capable, course),
             )
+            if course:
+                db.execute("""INSERT OR IGNORE INTO lobby_cs16_courses (map, board, first_seen)
+                    SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM tournament_reservations WHERE node=?)""",
+                    (mapname.lower(), course, now, node))
             if players > 0:
                 _lobby_touch(db, node)
     except sqlite3.Error as exc:
@@ -3082,7 +3092,11 @@ def heartbeat():
                 " (SELECT 1 FROM tournament_reservations r WHERE r.node=assignments.node)", (node,)
             ).fetchone()
             if row is not None:
-                if mapname.lower() == row["map"] and race == row["race"]:
+                needs_source_cs16 = row["race"] == "cs16" and not row["map"].endswith("_gs")
+                if needs_source_cs16 and capable != lobbyrace.CS16_CAPABLE:
+                    # A node can restart on an older native build after it was picked.
+                    db.execute("DELETE FROM assignments WHERE node = ?", (node,))
+                elif mapname.lower() == row["map"] and race == row["race"]:
                     # ARRIVED.  The claim is spent the moment the lobby reports
                     # the map it was sent to, not when the asker connects --
                     # surfd cannot see connections, and holding it until the TTL
@@ -3295,8 +3309,8 @@ def _race_mapmeta():
     return setting("SURFD_MAPMETA", os.path.join(game, "ftesurf", "data", "mapmeta.txt"))
 
 
-def _join_timed(race, map_path, zone_files):
-    return int(race != "cs16" and bool(zone_files or (map_path and zonefit.timer_read(map_path))))
+def _join_timed(map_path, zone_files):
+    return int(bool(zone_files or (map_path and zonefit.timer_read(map_path))))
 
 
 @app.get("/api/race-board")
@@ -3310,10 +3324,14 @@ def race_board():
     if mapname.endswith("_gs"):
         return _join_reply(200, {"race": race, "map": mapname, "timed": 0, "rows": []})
     map_dir, map_path, zone_files = _join_map_files(mapname)
-    if map_dir is None:
+    if map_dir is None or (race == "cs16" and not lobbyrace.source_bsp(map_path)):
         return _join_reply(404, {"error": "that map is not installed on this server"})
-    timed = _join_timed(race, map_path, zone_files)
-    rows = lobbyrace.board(get_db(), race, mapname, 0, 0) if timed else []
+    db = get_db()
+    timed = _join_timed(map_path, zone_files)
+    key = race
+    if race == "cs16":
+        key = lobbyrace.cs16_current(db, mapname, int(time.time()) - LOBBY_TTL)
+    rows = lobbyrace.board(db, key, mapname, 0, 0) if timed and key else []
     return _join_reply(200, {"race": race, "map": mapname, "timed": timed, "rows": rows})
 
 
@@ -3332,17 +3350,25 @@ def race_finish():
             or not accounts.install_ok(player, strict=True)
             or not lobbyrace.allows(race, mapname, _race_mapmeta())):
         return fail(400, "bad mode finish")
+    key = race
+    if race == "cs16":
+        key = lobbyrace.cs16_board_key(request.form.get("course", ""))
+        _, bsp, _ = _join_map_files(mapname)
+        if not key or not bsp or not lobbyrace.source_bsp(bsp):
+            return fail(400, "bad CS16 course")
     now = int(time.time())
     db = get_db()
     with db:
         db.execute("BEGIN IMMEDIATE")
-        active = db.execute("""SELECT 1 FROM lobbies
+        active = db.execute("""SELECT race_capable, race_course FROM lobbies
             WHERE node=? AND lower(map)=? AND race=? AND last_seen>?
               AND NOT EXISTS (SELECT 1 FROM tournament_reservations WHERE node=lobbies.node)""",
             (node, mapname, race, now - LOBBY_TTL)).fetchone()
-        if not active:
-            return fail(409, "mode is not active on this lobby")
-        lobbyrace.store(db, race, mapname, 0, 0, player,
+        if not active or (race == "cs16" and (active[0] != lobbyrace.CS16_CAPABLE or active[1] != key)):
+            return fail(409, "mode or course is not active on this lobby")
+        if race == "cs16" and mapname in mapmanifest.disabled(db):
+            return fail(403, "that map is disabled in the map pool")
+        lobbyrace.store(db, key, mapname, 0, 0, player,
                         clean_text(request.form.get("name")) or "player",
                         round(ticks * 1000 / hz), now)
     return Response(status=204)
@@ -3386,7 +3412,7 @@ def _join_for_race(race):
         map_path, zone_files = None, frozenset()
     else:
         map_dir, map_path, zone_files = _join_map_files(mapname)
-    if not map_dir:
+    if not map_dir or (race == "cs16" and goldsrc_nodes is None and not lobbyrace.source_bsp(map_path)):
         # A SENTENCE, NOT A 404 WITH NO BODY.  This is the single most likely
         # refusal -- 781 of the library's names are only a typo away from each
         # other -- and the menu shows whatever is in `error`.
@@ -3402,7 +3428,7 @@ def _join_for_race(race):
                                      "map": mapname})
     except sqlite3.Error:
         return _join_reply(503, {"error": "map pool unavailable"})
-    timed = _join_timed(race, map_path, zone_files)
+    timed = _join_timed(map_path, zone_files)
 
     db = get_db()
     try:
@@ -3455,6 +3481,10 @@ def _join_lobby(db, now, src, mapname, map_dir, timed, goldsrc_nodes=None, race=
     if race != "default":
         reserved = {r[0] for r in db.execute("SELECT node FROM tournament_nodes")}
         rows = [r for r in rows if r["race_capable"] and r["node"] not in reserved]
+        if race == "cs16" and goldsrc_nodes is None:
+            rows = [r for r in rows if r["race_capable"] == lobbyrace.CS16_CAPABLE]
+            if not rows:
+                return _join_reply(503, {"error": "no updated CS 1.6 surf lobby is online right now"})
     if goldsrc_nodes is not None:
         # Tournament-enabled servers don't switch their movement with BSP format.
         eligible = goldsrc_nodes.difference(r[0] for r in db.execute("SELECT node FROM tournament_nodes"))
@@ -6428,7 +6458,8 @@ def game_maplist():
         if os.stat(path).st_size > MAPLIST_MAX:
             return fail(404, "no map list")
         bsp, zoned = map_index()
-        body = mapmanifest.game_list(path, get_db(), bsp, zoned, zone_file_index())
+        body = mapmanifest.game_list(path, get_db(), bsp, zoned, zone_file_index(),
+                                     lobbyrace.ahop_maps(_race_mapmeta()))
     except FileNotFoundError:
         return fail(404, "no map list")
     except (OSError, ValueError, sqlite3.Error):

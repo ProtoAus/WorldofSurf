@@ -1008,7 +1008,7 @@ string(string ln) Mdl_Row =
 {
 	local float n;
 
-	// Ten base columns, then optional variant, zone and pool state columns.
+	// Ten base columns, then optional variant, zone, pool state and Ahop columns.
 	n = tokenize(ln);
 	if (n < 10)
 		return "";
@@ -1055,6 +1055,11 @@ string(string ln) Mdl_Row =
 	{
 		if (argv(13) != "0" && argv(13) != "1") return "";
 		ln = strcat(ln, " ", argv(13));
+	}
+	if (n >= 15)
+	{
+		if (argv(14) != "1" && argv(14) != "0") return "";
+		ln = strcat(ln, " ", argv(14));
 	}
 	return strcat(ln, "\n");
 };

@@ -326,6 +326,31 @@ string() Lobby_Race =
 	return "";
 };
 
+#define LOBBY_CS16_PROFILE "cs16-v1"
+.int run_cs16_zonegen;
+.float run_cs16_lastbatch, run_cs16_nativepost, run_cs16_startstep, run_t_starttick;
+.string run_agprofile; // Server-owned profile identity latched at run start.
+string() SV_CS16RulesPin;
+float(string s, float n) SV_RecIsHex;
+
+string() Lobby_CS16Course =
+{
+	local string crc, pin;
+	if (serverkey("*lobby_cs16_source") != "1" || Lobby_Race() != "cs16" ||
+	    serverkey("*movementprofile") != LOBBY_CS16_PROFILE ||
+	    fabs(cvar("pm_ticrate") - 0.01) > 0.000001 || cvar("sv_airaccelerate") != 100 || cvar("sv_gamespeed") != 1 ||
+	    zone_crc == "" || SV_ZoneFindLeg(0, 0) < 0)
+		return "";
+	local float z;
+	for (z = 0; z < zone_count; z += 1)
+		if (zone_track[z] == 0 && zone_type[z] == ZONE_END) break;
+	if (z == zone_count) return "";
+	crc = strtolower(infokey(world, "*mapcrc"));
+	pin = SV_CS16RulesPin();
+	if (!SV_RecIsHex(crc, 8) || crc == "00000000" || !SV_RecIsHex(pin, 64)) return "";
+	return strcat(crc, ":", pin);
+};
+
 float() Lobby_NoPB       = { return Lobby_Active() && (cvar("lobby_nopb") || Lobby_Race() != ""); };
 // Experimental lobby runs never open a replay recorder, even if enabled for Default.
 // P1903 (Lex, 5 Dec 2026): any non-default movement on a lobby, including a GoldSrc map's automatic
@@ -2021,7 +2046,6 @@ string(entity e) Account_UnprovenWhy;
 float(entity e) Account_UnprovenSettled;
 float() Account_On;
 void(entity e, string who) Account_Mark;
-float(string s, float n) SV_RecIsHex;       // sv_timer.qc
 float(string g) Lobby_GuidOk;               // below, beside Lobby_RunKey
 
 float(float reqid, float code, string body) VM_SVReply;
@@ -2448,7 +2472,16 @@ void() Lobby_Heartbeat =
 	               cvar("sv_port"),
 	               uri_escape(cvar_string("hostname")));
 	if (checkbuiltin(lobbyrace_change) && serverkey("*lobbyrace") != "" && !cvar("tournament_enable"))
+	{
 		body = strcat(body, "&race=", uri_escape(serverkey("*lobbyrace")));
+		if (serverkey("*lobby_source_cs16") == "1")
+		{
+			body = strcat(body, "&source_cs16=", LOBBY_CS16_PROFILE);
+			local string course;
+			course = Lobby_CS16Course();
+			if (course != "") body = strcat(body, "&course=", uri_escape(course));
+		}
+	}
 
 	// uri_escape on every field, and it is not decoration: hostname is
 	// free-form operator text and an unescaped & or = in it would silently
@@ -3403,20 +3436,29 @@ void(entity e, float track, float leg, float ticks, float flags,
 
 void(entity e, float track, float leg, float ticks, float flags) Lobby_RaceFinish =
 {
-	local string race, guid, key, url, body;
+	local string race, guid, key, url, body, course;
 	local float step;
 
 	if (!Lobby_Active()) return;
 	race = Lobby_Race();
-	if ((race != "goldsrc250" && race != "ahop") || track != 0 || leg != 0 || ticks < 1)
+	if (race == "" || track != 0 || leg != 0 || ticks < 1)
 		return;
 	if (substring(mapname, strlen(mapname) - 3, 3) == "_gs" || e.run_t_pgused)
 		return;
 	if (FS_RunClass(flags) != RC_CLEAN || (flags & (TF_NORULESET | TF_NOCLOCK | TF_NOMAP |
 	    TF_HELPED | TF_SLOWCLOCK | TF_MOVEOOR | TF_SPEC | TF_MULTISESSION | TF_STOPPED | TF_NOCOUNTS)))
 		return;
-	step = (race == "goldsrc250") ? 0.004 : 0.015;
+	step = (race == "goldsrc250") ? 0.004 : ((race == "ahop") ? 0.015 : 0.01);
 	if (fabs(e.run_movetickrate - step) > 0.000001) return;
+	course = "";
+	if (race == "cs16")
+	{
+		if (!e.run_cs16_startstep || !e.run_cs16_nativepost || e.run_agprofile != LOBBY_CS16_PROFILE ||
+		    e.run_cs16_zonegen != zone_generation ||
+		    (e.run_cs16_lastbatch > 0 && e.run_cs16_lastbatch >= e.run_t_starttick)) return;
+		course = Lobby_CS16Course();
+		if (course == "") return;
+	}
 	guid = infokey(e, "guid");
 	if (!Lobby_GuidOk(guid)) return;
 	key = cvar_string("lobby_master_key");
@@ -3425,6 +3467,7 @@ void(entity e, float track, float leg, float ticks, float flags) Lobby_RaceFinis
 	body = sprintf("key=%s&node=p%g&map=%s&race=%s&player=%s&name=%s&ticks=%d",
 	               uri_escape(key), cvar("sv_port"), uri_escape(mapname), race,
 	               uri_escape(guid), uri_escape(e.netname), ticks);
+	if (race == "cs16") body = strcat(body, "&course=", uri_escape(course));
 	uri_post(strcat(url, "/api/race-finish"), Lobby_NextRunId(),
 	         "application/x-www-form-urlencoded", body);
 };

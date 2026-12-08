@@ -94,9 +94,9 @@ file somebody edited since is theirs, and one whose build has changed is
 measured again and, if it no longer fits, moved aside (--updates) or reported.
 
 THE MAP LIST (<state>/mapdl.txt, data/mapdl.txt's grammar): a row for every
-surf/bhop map held, with a tenth column naming the map a second build is a
-build OF.  surfd serves it to the game (/api/board?maps=1), so a new map is
-offered without a release.
+held surf/bhop map and for held Ahop maps (prefix or trusted local mapmeta).
+A second build can name the map it is a build OF. surfd serves it to the game
+(/api/board?maps=1), so a new map is offered without a release.
 
 A BUILD OR A ZONE FILE THAT DIFFERS from the published one is REPORTED and left
 alone without --updates: the runs on that map's board were set on what it
@@ -2548,12 +2548,10 @@ def link_ports(cat, inv, momentum_names):
             cat[base]["ktier"] = ratings.pop()
 
 
-def list_rows(maps_dir, inv, cat, seen, today, cutoff):
-    """The map list's lines: data/mapdl.txt's grammar, which the menu reads
-    (ui_dl_load) and tools/mapscan.py also writes --
-      dl <name> <mode> <src> <tier> <kb> <first-iso> <new> <mtier> <ktier> [<of>]
-    One row per surf/bhop map HELD, named as the file is (the name is the
-    download path).  `of` is the map a second build is a build of."""
+def list_rows(maps_dir, inv, cat, seen, today, cutoff, ahop_maps=frozenset()):
+    """data/mapdl.txt's grammar plus an internal marker for newly eligible rows.
+    Keep `bhop` as the transport category without granting default pool admission
+    to a map listed solely by its Ahop prefix or mode-9 metadata."""
     def tier(v):
         return v if type(v) is int and 1 <= v <= 10 else 0
 
@@ -2561,15 +2559,21 @@ def list_rows(maps_dir, inv, cat, seen, today, cutoff):
     for k in sorted(inv):
         stem = inv[k]
         c = cat.get(k)
-        native = isinstance(c, dict) and c.get("mode") in ("surf", "bhop")
-        if not okname(stem, native=native):
+        c = c if isinstance(c, dict) else {}
+        mode = c.get("mode")
+        legacy = mode in mapmanifest.MODES or k.startswith(PREFIX)
+        ahop_only = not legacy and mapmanifest.is_ahop(k, ahop_maps)
+        if not (legacy or ahop_only) or not okname(stem, native=True):
             continue
         try:
-            kb = (os.path.getsize(os.path.join(maps_dir, stem + ".bsp")) + 1023) // 1024
+            st = os.stat(os.path.join(maps_dir, stem + ".bsp"))
         except OSError:
             continue
-        c = cat.get(k)
-        c = c if isinstance(c, dict) else {}
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        kb = (st.st_size + 1023) // 1024
+        if mode not in mapmanifest.MODES:
+            mode = "bhop" if ahop_only else k[:4]
         src = c.get("src") if isinstance(c.get("src"), str) else ""
         letters = ("k" if "k" in src else "") + ("m" if "m" in src or "b" in src else "")
         mt, kt = tier(c.get("mtier")), tier(c.get("ktier"))
@@ -2578,12 +2582,15 @@ def list_rows(maps_dir, inv, cat, seen, today, cutoff):
                 and isinstance(first[0], str) and DAY.fullmatch(first[0])):
             first = seen[k] = [today, "scan"]       # new, or a record of another shape
         row = "dl %s %s %s %d %d %s %d %d %d" % (
-            stem, c.get("mode") if c.get("mode") in ("surf", "bhop") else k[:4],
-            letters or "-", mt or kt, kb, first[0],
+            stem, mode, letters or "-", mt or kt, kb, first[0],
             1 if first[1] == "scan" and first[0] >= cutoff else 0, mt, kt)
         of = c.get("of")
         if isinstance(of, str) and of.lower() in inv and okname(inv[of.lower()], native=True):
             row += " " + inv[of.lower()]
+        elif ahop_only:
+            row += " -"
+        if ahop_only:
+            row += " " + mapmanifest.AHOP_ONLY
         out.append(row)
     return out
 
@@ -3698,8 +3705,9 @@ def run(a):
     today = time.strftime("%Y-%m-%d", time.gmtime(now))
     if boot:
         seen.update({k: [today, "bootstrap"] for k in inv})
+    ahop_maps = S.lobbyrace.ahop_maps(S._race_mapmeta())
     rows = list_rows(a.maps, {k: v for k, v in inv.items() if selected(k)}, cat, seen, today,
-                     time.strftime("%Y-%m-%d", time.gmtime(now - NEW_DAYS * 86400)))
+                     time.strftime("%Y-%m-%d", time.gmtime(now - NEW_DAYS * 86400)), ahop_maps)
     for k in [k for k in seen if selected(k) and k not in inv]:
         del seen[k]
     if scope is not None:
@@ -3712,7 +3720,7 @@ def run(a):
     tmp = os.path.join(a.state, "mapdl.txt.tmp")
     with io.open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("FTESURF-MAPDL 1\n# written by surfd/mapwatch.py at %d -- do not edit\n"
-                 "# dl <name> <mode> <src> <tier> <kb> <first-iso> <new> <mtier> <ktier> [<of>]\n"
+                 "# dl <name> <mode> <src> <tier> <kb> <first-iso> <new> <mtier> <ktier> [<of> [ahop-only]]\n"
                  % now)
         fh.write("".join(r + "\n" for r in rows))
     os.replace(tmp, os.path.join(a.state, "mapdl.txt"))

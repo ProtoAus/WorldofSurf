@@ -12,6 +12,11 @@ DDL = ("CREATE TABLE IF NOT EXISTS map_pool ("
        "updated INTEGER NOT NULL)")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 MAX_LIST = 1000000
+AHOP_ONLY = "ahop-only"   # raw mapwatch row: bhop is a download category, not a default-pool mode
+
+
+def is_ahop(name, ahop_maps):
+    return not name.endswith("_gs") and (name.startswith("ahop_") or name in ahop_maps)
 
 
 def read_list(path):
@@ -38,7 +43,8 @@ def read_list(path):
             raise ValueError("invalid map link")
         rows.append(dict(map=name, disp=a[1], mode=a[2], src=a[3], tier=int(a[4]),
                          kb=int(a[5]), first=a[6], new=int(a[7]), mt=int(a[8]),
-                         kt=int(a[9]), of=base, line=" ".join(a[:10])))
+                         kt=int(a[9]), of=base, line=" ".join(a[:10]),
+                         ahop_only=len(a) > 11 and a[11] == AHOP_ONLY))
     if not rows:
         raise ValueError("empty map list")
     return rows
@@ -74,7 +80,7 @@ def listed_mode(name):
     sig = (LIST_PATH, st.st_ino, st.st_mtime_ns, st.st_size)
     if _listed[0] != sig:
         try:
-            modes = {r["map"]: r["mode"] for r in read_list(LIST_PATH)}
+            modes = {r["map"]: r["mode"] for r in read_list(LIST_PATH) if not r["ahop_only"]}
         except OSError:
             return ""                   # transient: not cached, the next call reads again (review)
         except ValueError:
@@ -115,19 +121,23 @@ def manifest(path, db, bsp, zoned, zone_files):
         out.append(dict(row, enabled=name not in off, zoned=name in zoned,
                         policy=pool_policy(name, zone_files)))
         out[-1].pop("line", None)
+        out[-1].pop("ahop_only", None)
     return out
 
 
-def game_list(path, db, bsp, zoned, zone_files):
-    """Append optional of / zones / enabled / mode_enabled columns; old clients ignore the suffix.
+def game_list(path, db, bsp, zoned, zone_files, ahop_maps=frozenset()):
+    """Append of / zoned / enabled / mode_enabled / optional Ahop membership.
 
     Disabled rows MUST stay in this list: omission cannot disable a mounted BSP.
-    Older clients ignore the extension but /api/join still enforces the pool.
+    Older clients ignore the Ahop column but /api/join still enforces the pool.
     """
     rows = read_list(path)
     admin_off = disabled(db)
-    return ("FTESURF-MAPDL 1\n# of zoned enabled mode_enabled: pool state is per build\n" +
-            "".join("%s %s %d %d %d\n" % (r["line"], r["of"] or "-", r["map"] in zoned,
-                                          r["map"] not in admin_off and not pool_policy(r["map"], zone_files),
-                                          r["map"] not in admin_off)
-                    for r in rows))
+    out = ["FTESURF-MAPDL 1\n# of zoned enabled mode_enabled [ahop]: pool state is per build\n"]
+    for r in rows:
+        name = r["map"]
+        mode_enabled = name not in admin_off
+        enabled = mode_enabled and not r["ahop_only"] and not pool_policy(name, zone_files)
+        ahop = " 1" if name in bsp and is_ahop(name, ahop_maps) else ""
+        out.append("%s %s %d %d %d%s\n" % (r["line"], r["of"] or "-", name in zoned, enabled, mode_enabled, ahop))
+    return "".join(out)
