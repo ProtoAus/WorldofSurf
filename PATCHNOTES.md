@@ -21,6 +21,11 @@
 
 ## next
 
+### P2263 Classic Quake player colours
+
+- The Quake avatar swaps the uniform and belt colour ramps in its original skin using your Body and Belt choices. Each part keeps its light and dark shades; weapons and the rest of the skin are unchanged.
+- Nearby Quake avatars and crash ragdolls use their own player's colours.
+
 ### P2262 Map names first in public chat
 
 - Public chat in-game and on the title menu now puts the sender's map and course before their name, so you can see where they're playing at a glance.

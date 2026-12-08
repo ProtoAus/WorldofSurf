@@ -4,6 +4,10 @@
 #define QP_CRASHMODEL "models/wos_quake/crash.md5"
 #define QP_GUNMODEL "models/wos_quake/gun.md5"
 #define QP_AXEMODEL "models/wos_quake/axe.md5"
+// CSQCRF_SWAPCOLORS: the lobby publishes belt/body as top/bottom, but the
+// remaster's indexed MD5 skin uses its top ramp for the body and the lower
+// ramp around the waist. Leave unindexed gear and other avatar types alone.
+#define QP_SWAPCOLORS 32768
 #define QP_RUN 7       // remaster frame 6; the EXTERNALANIM bind pose is frame 0
 #define QP_IDLE 13
 #define QP_AXE 120
@@ -582,6 +586,8 @@ void() QP_StartDoll =
 	if (qp_hitscale < 0.99 || !QP_CanStartDoll()) return;
 	QP_FreeDoll("replaced");
 	qp_doll = spawn();
+	qp_doll.colormap = player_localnum + 1;
+	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
 	// Clear the wall before the first solve, including limbs ahead of the chest.
 	setorigin(qp_doll, qp_wallorg + '0 0 24' + qp_wallnormal * 16);
@@ -782,7 +788,8 @@ void(float liveview) QP_SelfFrame =
 	feet = pmove_org;
 	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
-	qp_self.renderflags = RF_EXTERNALMODEL;
+	qp_self.colormap = player_localnum + 1;
+	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
 	QP_Pose(qp_self, feet, ang_y, pmove_onground, duck, FALSE, FALSE);
 	if (qp_wallat)
 	{
@@ -839,7 +846,6 @@ void(float liveview) QP_SelfFrame =
 				// clearance and the solver keep their original transform.
 				dollorg = qp_doll.origin;
 				qp_doll.origin = dollorg + qp_dollblend * (blend * blend);
-				qp_doll.renderflags = 0;
 				addentity(qp_doll);
 				qp_doll.origin = dollorg;
 				return;

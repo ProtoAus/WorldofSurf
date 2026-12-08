@@ -246,6 +246,7 @@ float() Body_Predraw =
 	// Keep alpha/depth opaque; the fragment shader discards by proximity.
 	self.forceshader = pb_cv_fade ? pb_fadeshader : 0;
 	self.colormap = self.pb_slot;
+	self.renderflags = (self.renderflags & ~QP_SWAPCOLORS) | (quake ? QP_SWAPCOLORS : 0);
 	if (self.pb_lf & PBL_GLOW)
 		self.glowmod = Body_Q32(Av_GlowModRGB(rgb));
 	else
@@ -270,7 +271,7 @@ float() Body_Predraw =
 		self.pb_trailok = FALSE;
 	if (quake)
 	{
-		self.forceshader = self.colormap = 0; // use the MD5 material, not the stock IQM overlay
+		self.forceshader = 0; // use the MD5 material and the owner's existing colormap
 		self.glowmod = '0 0 0';
 		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) org_z -= 36;
 		QP_Pose(self, org, self.pb_rang_y, self.pb_rfl & PBF_GROUND, duck == 1,

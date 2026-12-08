@@ -2366,6 +2366,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		}
 	}
 	QP_Refresh();
+	// The Quake avatar can render without the stock stand-in's Av_Dress.
+	if (qp_mi) Av_PushHalves();
 	// The live eye may jump outside the map on a fail. Once cut, use the
 	// crash eye for scene visibility, not the respawning player's eye.
 	QP_SelfFrame((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on);
