@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2239 Mirror World with nonlinear projections
+
+- Pick an asymmetric view. Cycle `r_projection 1` through `6`, toggling `r_mirrorworld 0/1` (`leftisright` is the same setting). The scene should flip as a whole, especially where side faces meet; HUD text should stay readable. `r_projection 0` should behave as before.
+- Try OpenGL and Vulkan on your physical display, especially Windows. Vulkan must show the scene, not a black image, when you change mode, resize or change render scale. Linux nested Wayland screenshot and Vulkan validation checks passed.
+
 ## P2238 LateWarp 2 presenter cap
 
 - On the 360 Hz FreeSync display, use Wayland OpenGL fullscreen; set `r_latewarp 0`, `r_latewarp_vsync 0`, `r_latewarp_cap 340`, `cl_maxfps 20` and then `r_latewarp 2`. Use a local map so a server tick-rate floor does not raise the game cap. `r_latewarp_stats` should show the 340 Hz presenter cap and compositor pacing off; check the monitor's refresh readout for actual VRR below 360 Hz. The engine measures submissions, not scanout.

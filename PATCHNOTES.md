@@ -21,6 +21,9 @@
 
 ## next
 
+### P2239 Mirror World works with nonlinear projections
+- Mirror World now flips the entire scene in projection modes 1-6 without mismatched edges. These modes also render correctly on Vulkan instead of showing a black scene.
+
 ### P2238 FPS cap for LateWarp 2
 - On Wayland OpenGL, r_latewarp_cap 340 caps LateWarp 2 at 340 FPS without changing your game FPS cap. Set r_latewarp_vsync 0 before enabling LateWarp 2 to use the cap alone. r_latewarp_cap 0 keeps the old behavior.
 
