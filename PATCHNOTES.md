@@ -21,6 +21,9 @@
 
 ## next
 
+### P2252 Quake avatars use your player colours
+- Your Quake avatar now uses your own Body and Belt colours. Other Quake avatars show their owners’ colours, including on crash ragdolls. Set both in the same player customizer as before.
+
 ### P2251 Optional Quake avatar and wall crashes
 - If you own Quake on Steam, type quake in the console to use its remastered avatar. Type quake off to switch back.
 - With joke screens enabled, a hard wall stop cuts to an orbiting ragdoll camera. Glancing ramp hits do not. In updated lobbies, nearby Quake-enabled viewers see the crash without a camera cut.

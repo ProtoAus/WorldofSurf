@@ -10,6 +10,10 @@ This saves the selection, mounts the Quake player mesh, skin, animation and fall
 
 The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. On an updated server with the lobby pose stream enabled, other opted-in clients see your body moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Clients without the option or mount keep the stock avatar. Ghosts and replay bodies are unchanged.
 
+## Player colours
+
+Your Quake avatar uses the **Body** and **Belt** colours you choose in the player customizer. The renderer applies them to Quake's original indexed skin, keeping its shading. On a compatible lobby, each visible Quake avatar and its crash ragdoll use that player's colours, not the viewer's. Changing colours needs no reconnect and leaves stock avatars and separate weapon models unchanged.
+
 ## Third-person wall crashes
 
 Before loading a local surf map, type `quake`. In the map, enable the crash joke:

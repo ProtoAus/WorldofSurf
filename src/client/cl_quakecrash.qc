@@ -103,6 +103,8 @@ float(entity e) QP_RemoteStart =
 	if (checkbuiltin(quake_player_physics))
 	if (!quake_player_physics()) return FALSE;
 	if (!cvar_type("physics_box3d_unitscale")) return FALSE;
+	e.colormap = e.qr_slot;
+	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
 	setorigin(e, e.qr_org + '0 0 24' + e.qr_normal * 16);
 	e.frame = e.frame2 = QP_RUN;
