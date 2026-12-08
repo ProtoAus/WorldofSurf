@@ -106,22 +106,25 @@ float(entity e) QP_RemoteStart =
 	e.colormap = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
-	setorigin(e, e.qr_org + '0 0 24' + e.qr_normal * 16);
+	e.scale = QP_StandingScale();
 	e.frame = e.frame2 = QP_RUN;
 	e.basebone = qp_spine;
 	e.baseframe = e.baseframe2 = QP_RUN;
-	e.qr_blend = -e.qr_normal * 16;
 	live = Body_Find(e.qr_slot - 1);
-	if (live && live.modelindex == qp_mi && live.scale >= 0.99 && vlen(live.origin - e.origin) < 36)
+	if (live && live.modelindex == qp_mi && !live.qp_ducked && live.scale > 0)
+	if (vlen(live.origin - (e.qr_org + ('0 0 24' + e.qr_normal * 16) * live.scale)) < 36 * live.scale)
 	{
+		e.scale = live.scale;
 		e.frame = live.frame; e.frame2 = live.frame2; e.lerpfrac = live.lerpfrac;
 		e.baseframe = live.baseframe; e.baseframe2 = live.baseframe2; e.baselerpfrac = live.baselerpfrac;
-		e.qr_blend = live.origin - e.origin;
+		e.qr_blend = live.origin - e.qr_org - '0 0 24' * e.scale;
 	}
+	setorigin(e, e.qr_org + ('0 0 24' + e.qr_normal * 16) * e.scale);
+	e.qr_blend -= e.qr_normal * (16 * e.scale);
 	e.qr_pose = skel_create(e.modelindex);
 	e.skeletonindex = skel_create(e.modelindex, 1);
 	if (!e.qr_pose || !e.skeletonindex || !skel_build(e.qr_pose, e, e.modelindex, 0, 0, 0)) return FALSE;
-	if (!skel_ragupdate(e, strcat("doll ", QP_DOLL, " interp"), e.qr_pose)) return FALSE;
+	if (!QP_RagStart(e, QP_DOLL, e.qr_pose)) return FALSE;
 	QP_SeedDoll(e, e.qr_normal, e.qr_vel, force, point, hit_ok);
 	if (qp_bodymi)
 	{

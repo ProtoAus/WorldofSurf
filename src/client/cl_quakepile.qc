@@ -96,7 +96,7 @@ float(entity e, float pose, string tag, float extent) QP_RagPlace =
 	if (!skel_ragupdate(e, "", pose)) return FALSE;
 	if (e.qpa_tag)
 	{
-		center = gettaginfo(e, e.qpa_tag);
+		center = QP_Tag(e, e.qpa_tag);
 		offset = center - e.origin;
 		if (offset * offset < 6 * 6) return TRUE;
 		if (!(offset * offset < 4096 * 4096)) return FALSE;
@@ -105,11 +105,11 @@ float(entity e, float pose, string tag, float extent) QP_RagPlace =
 	{
 		e.qpa_tag = gettagindex(e, tag);
 		if (!e.qpa_tag) return FALSE;
-		center = gettaginfo(e, e.qpa_tag);
+		center = QP_Tag(e, e.qpa_tag);
 	}
 	setorigin(e, center);
 	if (!skel_ragupdate(e, "", pose)) return FALSE;
-	halfsize = [extent, extent, extent];
+	halfsize = [extent, extent, extent] * e.scale;
 	setsize(e, -halfsize, halfsize);
 	return TRUE;
 };

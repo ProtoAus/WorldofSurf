@@ -21,6 +21,10 @@
 
 ## next
 
+### P2268 Quake avatar height
+
+- The optional Quake avatar now stands closer to Source eye height. Use cl_quake_player_scale to adjust it, or set it to 1 for the original size. Crash ragdolls and dropped weapons match the avatar's size.
+
 ### P2267 Tournament lobbies, draft turns, and spectating
 
 - Accepted players stay accepted when the host edits the room. The screen dims around your map choices when it is your turn to ban or pick.

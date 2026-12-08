@@ -10,6 +10,12 @@ This saves the selection, mounts the Quake player mesh, skin, animation and fall
 
 The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. On an updated server with the lobby pose stream enabled, other opted-in clients see your body moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Clients without the option or mount keep the stock avatar. Ghosts and replay bodies are unchanged.
 
+## Player height
+
+`cl_quake_player_scale` defaults to `1.33` on updated clients, putting the standing avatar's visor nearer the Source standing eye height. Use `cl_quake_player_scale 1` for the original size, or tune it from `0.75` to `1.5`. The setting is saved locally and applies to all Quake avatars you see; it is not sent to other players. It does not change the player hull, first-person eye position, or stock avatars.
+
+A crash uses the avatar's scale at impact for the body, the dropped gun and axe, their collision shapes, and the ragdoll's joints. Changing the cvar updates live avatars, not bodies or weapons already in a crash or pile. `quake_player_status` reports the effective standing scale and current local ragdoll scale. With an older engine, the live model and ragdolls both stay at the original size.
+
 ## Player colours
 
 Choose **Body** and **Belt** in the player customizer. Like Quake's multiplayer shirt and pants colours, these replace only the two colour ramps in the original indexed skin: Body changes the uniform, Belt changes the waist, and both retain their light and dark shades. The rest of the skin, separate weapon models, and stock Surf avatars are unchanged. Each visible Quake avatar and its crash ragdoll use that player's own choices. You can change them without reconnecting. Online, this requires both an updated client and an updated lobby client-VM.

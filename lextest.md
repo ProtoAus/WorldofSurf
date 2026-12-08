@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2268 Quake avatar height
+
+- On a Windows client with matching gamecode, face a standing Quake avatar on level Source ground. Compare `cl_quake_player_scale 1.33` and `1`; check that the visor is closer to your eye line at the default. Check headroom and foot placement in third person and while crouching.
+- Try a hard wall hit at the default and at both limits (`0.75`, `1.5`). Look for stretched joints, clipped limbs or gear that jumps away from the starting pose. With `cl_quake_pileup 1`, change scale and crash into an existing pile; the new body should use the new scale and the old pile should retain its original size.
+
 ## P2267 Tournament playtest follow-up
 
 - On updated client, game server, and tournament backend, have someone accept, then change seat assignments and map tiers. Confirm acceptance stays and only the active ban/pick view dims. In Public Lobbies, check the gold tile shows the scheduled map and updates to the next round map; the no-map room should still have a gold placeholder.

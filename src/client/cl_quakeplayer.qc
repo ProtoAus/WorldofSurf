@@ -14,11 +14,14 @@
 #define QP_ROCKET 108
 #define QP_SHOT 114
 #define QP_FIRETIME 0.25
+#define QP_SCALE_CVAR "cl_quake_player_scale"
+#define QP_SCALE_DEFAULT "1.33"
 
 float clframetime; // actual presentation delta; not the stepping network time
 float() quake_player_chase = #0:quake_player_chase;
 float(optional vector pivot) surf_camera_view = #0:surf_camera_view;
 float() quake_player_physics = #0:quake_player_physics;
+float(entity e, string cmd, float pose) skel_ragupdate_scaled = #0:skel_ragupdate_scaled;
 void(float mute) quake_camera_audio = #0:quake_camera_audio;
 float(string name) precache_decal = #0:precache_decal;
 void(float seat, string key, string value) setlocaluserinfo = #0:setlocaluserinfo;
@@ -40,7 +43,7 @@ float qp_bodymi, qp_gunmi, qp_axemi;
 entity qp_gun, qp_axe;
 vector qp_camaim, qp_cameye, qp_camangles, qp_caminput, qp_groundprev;
 float qp_camreport, qp_camyaw, qp_campitch;
-float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbasefrac, qp_hitscale;
+float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbasefrac, qp_hitscale, qp_hitducked;
 vector qp_hitangles, qp_hitorigin, qp_dollblend;
 float() QP_Chase;
 float qp_livecamera_dist;
@@ -49,7 +52,7 @@ float qp_wallpoint_ok, qp_blood_warmed;
 #define QP_BLOOD_CLIP 13 // PDC_SOURCE | PDC_TEXTURE_READY | PDC_NO_LIGHTMAP
 float qp_blood_ready[9], qp_blood_count;
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
-.float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step;
+.float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg;
 
 float(string path) QP_Exists =
@@ -65,6 +68,7 @@ void() QP_Register =
 {
 	qp_advertised = qp_remote_advertised = -1;
 	registercvar("cl_quake_player", "0", CVAR_ARCHIVE);
+	registercvar(QP_SCALE_CVAR, QP_SCALE_DEFAULT, CVAR_ARCHIVE);
 	registercvar("cl_quake_pileup", "0", CVAR_ARCHIVE);
 	registercvar("cl_quake_clear", "0", 0); // set to 1 for a one-shot local cleanup
 	registercvar("cl_quake_remote_crashes", "1", CVAR_ARCHIVE);
@@ -231,6 +235,32 @@ void() QP_Refresh =
 	}
 };
 
+float() QP_StandingScale =
+{
+	local float s;
+	// Older engines cannot match a scaled skin to the physics rig.
+	if (!checkbuiltin(skel_ragupdate_scaled)) return 1;
+	s = cvar(QP_SCALE_CVAR);
+	if (!(s > 0)) s = stof(QP_SCALE_DEFAULT);
+	return bound(0.75, s, 1.5);
+};
+
+float(entity e, string rig, float pose) QP_RagStart =
+{
+	local string cmd;
+	cmd = strcat("doll ", rig, " interp");
+	if (checkbuiltin(skel_ragupdate_scaled)) return skel_ragupdate_scaled(e, cmd, pose);
+	return skel_ragupdate(e, cmd, pose);
+};
+
+// gettaginfo applies the entity origin and rotation, but not render scale.
+vector(entity e, float tag) QP_Tag =
+{
+	local vector org;
+	org = gettaginfo(e, tag);
+	return e.origin + (org - e.origin) * e.scale;
+};
+
 void() QP_Status =
 {
 	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
@@ -243,6 +273,8 @@ void() QP_Status =
 	print(sprintf("surf camera: mode %g, external %g, chase offset %.1f\n",
 	              cvar("cl_surf_camera"), hud_external_view, qp_livecamera_dist));
 	QP_PileStatus();
+	print(sprintf("quake player: standing scale %g, active doll scale %g (scaled physics %g)\n",
+	              QP_StandingScale(), qp_doll ? qp_doll.scale : 0, checkbuiltin(skel_ragupdate_scaled)));
 	print(sprintf("quake player: remote crashes %g (advertised %g)\n", cvar("cl_quake_remote_crashes"), qp_remote_advertised));
 	print(sprintf("quake player: jokes %g, crash mode %g, ragdoll enabled %g, ducked %g\n",
 	              cvar("hud_jokes") != 0, cvar("hud_crash"), cvar("cl_quake_ragdoll") != 0,
@@ -286,7 +318,8 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 	local vector delta;
 	local string step;
 	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
-	e.scale = ducked ? 0.85 : 1;
+	e.qp_ducked = ducked != 0;
+	e.scale = QP_StandingScale() * (ducked ? 0.85 : 1);
 	setorigin(e, feet + [0, 0, 24 * e.scale]);
 	e.angles = [0, yaw, 0];
 	dt = cltime - e.qp_dtbase;
@@ -414,6 +447,7 @@ void(vector org, vector normal, vector vel, float lost, float endtime) QP_WallCr
 	qp_hitbase2 = qp_self.baseframe2;
 	qp_hitbasefrac = qp_self.baselerpfrac;
 	qp_hitscale = qp_self.scale;
+	qp_hitducked = qp_self.qp_ducked;
 	qp_wallat = cltime + 0.0001;
 };
 
@@ -530,7 +564,7 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	carry = slide * 0.72 + [0, 0, bound(-245, carry_z * 0.7, 165)];
 	recoil = normal * (30 + 75 * force);
 	chest = carry + recoil;
-	center = gettaginfo(doll, qp_chest);
+	center = QP_Tag(doll, qp_chest);
 	if (!hit_ok) hit = center;
 	lever = hit - center;
 	lever -= normal * (lever * normal);
@@ -555,12 +589,13 @@ entity(entity doll, float pose, float mi, float axe, vector normal, vector veloc
 	if (!mi || !QP_Exists(rig)) return world;
 	e = spawn();
 	setmodelindex(e, mi);
+	e.scale = doll.scale;
 	setorigin(e, doll.origin);
 	e.qp_dropseed = doll.origin;
 	e.angles = doll.angles;
 	e.skeletonindex = skel_create(mi, 1);
 	if (e.skeletonindex)
-	if (skel_ragupdate(e, strcat("doll ", rig, " interp"), pose))
+	if (QP_RagStart(e, rig, pose))
 	{
 		carry = velocity - normal * min(0, velocity * normal);
 		if (vlen(carry) > 225) carry = normalize(carry) * 225;
@@ -588,10 +623,10 @@ float(entity gear, string bone) QP_DropTravel =
 	if (!gear) return 0;
 	tag = gettagindex(gear, bone);
 	if (!tag) return 0;
-	initial = skel_get_boneabs(qp_pose, tag);
+	initial = skel_get_boneabs(qp_pose, tag) * gear.scale;
 	makevectors(gear.angles);
 	initial = gear.qp_dropseed + v_forward * initial_x - v_right * initial_y + v_up * initial_z;
-	current = gettaginfo(gear, tag);
+	current = QP_Tag(gear, tag);
 	return vlen(current - initial);
 };
 
@@ -608,16 +643,17 @@ float() QP_CanStartDoll =
 
 void() QP_StartDoll =
 {
-	if (qp_hitscale < 0.99 || !QP_CanStartDoll()) return;
+	if (qp_hitducked || !QP_CanStartDoll()) return;
 	QP_FreeDoll("replaced");
 	qp_doll = spawn();
 	qp_doll.colormap = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
+	qp_doll.scale = qp_hitscale;
 	// Clear the wall before the first solve, including limbs ahead of the chest.
-	setorigin(qp_doll, qp_wallorg + '0 0 24' + qp_wallnormal * 16);
+	setorigin(qp_doll, qp_wallorg + ('0 0 24' + qp_wallnormal * 16) * qp_doll.scale);
 	qp_dollblend = qp_hitorigin - qp_doll.origin;
-	if (vlen(qp_dollblend) > 24) qp_dollblend = normalize(qp_dollblend) * 24;
+	if (vlen(qp_dollblend) > 24 * qp_doll.scale) qp_dollblend = normalize(qp_dollblend) * (24 * qp_doll.scale);
 	qp_doll.angles = qp_hitangles;
 	qp_doll.frame = qp_hitframe;
 	qp_doll.frame2 = qp_hitframe2;
@@ -630,7 +666,7 @@ void() QP_StartDoll =
 	qp_doll.skeletonindex = skel_create(qp_doll.modelindex, 1);
 	if (qp_pose && qp_doll.skeletonindex)
 	if (skel_build(qp_pose, qp_doll, qp_doll.modelindex, 0, 0, 0))
-	if (skel_ragupdate(qp_doll, strcat("doll ", QP_DOLL, " interp"), qp_pose))
+	if (QP_RagStart(qp_doll, QP_DOLL, qp_pose))
 	{
 		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok);
 		qp_dollborn = cltime;
@@ -684,7 +720,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 {
 	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
 	local float dt, cutting, clipped;
-	torso = gettaginfo(qp_doll, qp_chest);
+	torso = QP_Tag(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
 	cutting = !qp_camready;
 	if (cutting)
@@ -791,7 +827,7 @@ void(vector hip) QP_DollLanding =
 	// A nearby upward-facing plane AND recent downward travel are required.
 	// This is a local cue, not another hit against the wall or the live hull.
 	if (cltime - qp_dollborn < 0.075 || qp_fallspeed < 35) return;
-	traceline(hip, hip - '0 0 22', MOVE_NOMONSTERS, world);
+	traceline(hip, hip - '0 0 22' * qp_doll.scale, MOVE_NOMONSTERS, world);
 	if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal_z < 0.52) return;
 	qp_grounded = TRUE;
 	QP_BodySound(trace_endpos, bound(0.20, qp_fallspeed / 440, 0.65), FALSE);
@@ -857,7 +893,7 @@ void(float liveview) QP_SelfFrame =
 		if (!skel_ragupdate(qp_doll, "", qp_pose)) QP_FreeDoll("physics update failed");
 		else
 		{
-			hip = skel_get_boneabs(qp_doll.skeletonindex, qp_hip);
+			hip = skel_get_boneabs(qp_doll.skeletonindex, qp_hip) * qp_doll.scale;
 			// Test a finite pose before using it to position the render entity.
 			if (!(hip * hip < 512 * 512)) QP_FreeDoll("invalid pose");
 			else
