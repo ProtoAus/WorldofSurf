@@ -567,6 +567,8 @@ void() Sun_MapLight =
 	if (havecsm && havele)
 		v = [Sun_SRGB(skyamb_x), Sun_SRGB(skyamb_y), Sun_SRGB(skyamb_z)];
 	cvar_set("r_shadows_sunfloor", sprintf("%g %g %g", v_x, v_y, v_z));
+	if (cvar_type("r_shadows_cascade_authored"))
+		cvar_set("r_shadows_cascade_authored", (havecsm && havele) ? "1" : "0");
 	// P1780: Strata bakes a static prop's direct sun into its .vhv alpha (the plugin keeps it only on a v25 BSP); the
 	// shader adds this x alpha where the cascades leave the prop lit.  vbsp_vhvsun calibrated on bhop_canals' street
 	// lamp against Momentum's sunlit/shaded sides.

@@ -33,7 +33,7 @@ float ui_gfx_waterbudget;       // LOCAL native renderer + loaded plugin capabil
 float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on this native renderer + plugin
 float gfx_movers_off;           // P1423: vbsp_movers 0, read once a frame (CSQC_UpdateView) by the mover predraws
 
-#define GFX_ROWS     37         // highest row index (P1458 Light glows, P1459 Post-process)
+#define GFX_ROWS     40         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -581,6 +581,14 @@ string(float row) Gfx_Def =
 	// P1459: engine master switch; Off drops bloom, the map's colour grade, FXAA, r_postprocshader and
 	// the underwater warp. Gamma is not a post effect here and stays. Live, the next frame.
 	if (row == 37) return "r_postprocess|Post-process|0 1|Off;On||Bloom, the map's colour grade, FXAA and the underwater warp. Gamma stays.";
+	if (row == 38)
+	{
+		if (!strcmp(cvar_defstring("r_shadows"), "-1"))
+			return "r_shadows|Shadows|-1 0 1 2|Renderer default;Off;Blobs;Shadow maps||Real-time shadows, not the map's baked lighting. Renderer default: off on OpenGL, supported Source sun and prop shadows on Vulkan beta. Blobs are OpenGL only.";
+		return "r_shadows|Shadows|0 1 2|Off;Blobs;Shadow maps||Real-time shadows, not the map's baked lighting. Blobs are OpenGL only. Older Vulkan beta clients may still draw their default Source shadows at Off.";
+	}
+	if (row == 39) return "r_shadows_worldcast|World shadows|0 1|Off;On||Let eligible Source map geometry (the BSP) cast into the sun shadow maps. Off keeps baked shadows and does not turn off supported player or prop casters.";
+	if (row == 40) return "r_shadows_casters|Model casters|1 2 0|Players only;Automatic;All models||OpenGL shadow maps: Automatic is players only on GoldSrc and all eligible models elsewhere. World geometry and moving brush entities have separate rules.";
 
 	return "";
 };
@@ -657,6 +665,17 @@ string(float row) Gfx_Inert =
 	local string cv;
 
 	cv = Gfx_Cvar(row);
+
+	// set/seta can clear the engine type bit on a real cvar. Its description survives.
+	if (row >= 38 && cvar_description(cv) == "")
+		return "needs update";
+	if (row == 40 && !Milk_Supported())
+		return "OpenGL only";
+	if (row == 39 || row == 40)
+	{
+		if (cvar("r_shadows") != 2 && !(cvar("r_shadows") == -1 && cvar("vk_source_effects_active")))
+			return "needs shadow maps";
+	}
 
 	/*
 	  The dither pair only reaches a material that is BEING dithered, and that
@@ -837,6 +856,8 @@ void(float row, float i) Gfx_SetIndex =
 	v = Gfx_Field(Gfx_Field(Gfx_Def(row), 2, "|"), i, " ");
 	if (Gfx_Cvar(row) == "" || v == "")
 		return;
+	if (row >= 38 && cvar_description(Gfx_Cvar(row)) == "")
+		return;
 	localcmd(sprintf("seta %s %s\n", Gfx_Cvar(row), v));
 };
 
@@ -893,7 +914,7 @@ string(float tab) Gfx_TabRows =
 			return "14 12 13 30 4 17 18 19 20";
 		return "14 12 13 30 4 17 18";
 	}
-	return "21 22 23 24 25 26";
+	return "38 39 40 21 22 23 24 25 26";
 };
 
 float(float tab) Gfx_TabCount =
@@ -1131,7 +1152,7 @@ void(vector scr) Gfx_Draw =
 		at_x = dv_x + vw + gap + bw + tsz;
 		if (why != "")
 			sui_text([at_x, at_y + (bh - hint) * 0.5], [hint, hint], why, SUI_THEME_MUTED, 1, 0);
-		else if (idx >= 0)
+		else if (idx >= 0 && row != 38 && row != 40)
 		{
 			pw = ceil(tsz * 0.6);
 			for (i = 0; i < cnt; i = i + 1)

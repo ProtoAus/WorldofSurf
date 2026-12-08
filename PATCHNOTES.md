@@ -21,6 +21,11 @@
 
 ## next
 
+### P2254 Shadow controls in Graphics
+- Open Graphics (X by default) > Lighting to choose Shadows. Renderer default keeps Vulkan beta shadows on eligible maps; Off disables live shadows without changing baked lighting. Blob shadows are OpenGL only.
+- Turn off World shadows to stop map geometry casting without turning off supported player and prop shadows. OpenGL also has a Model casters setting, including Players only.
+- Switching shadow maps no longer reloads all shaders. Maps with a baked sun page can get sharper shadows without lighting up in a circle around you.
+
 ### P2251 Optional Quake avatar and wall crashes
 - If you own Quake on Steam, type quake in the console to use its remastered avatar. Type quake off to switch back.
 - With joke screens enabled, a hard wall stop cuts to an orbiting ragdoll camera. Glancing ramp hits do not. In updated lobbies, nearby Quake-enabled viewers see the crash without a camera cut.
