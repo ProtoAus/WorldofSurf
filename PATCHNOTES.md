@@ -21,6 +21,10 @@
 
 ## next
 
+### P2244 Vulkan foliage and glass
+- With MSAA and alpha-to-coverage on, masked Source grass and other detail props have smoother edges in Vulkan.
+- Refractive Source glass now bends the right part of the scene when Vulkan draws a view that covers only part of the screen.
+
 ### P2243 Smooth ghost flight
 - Ghost flight now eases into starts, stops, turns and speed changes, just like smooth noclip. Your body still moves as before and your mouse look stays immediate. Set ghost_smooth 0 for classic ghost flight.
 
