@@ -98,10 +98,14 @@ $f = Fixture 'archive-state'; Reseal $f { param($d) $d.state.ArchiveSha = ('0' *
 Reject 'state cannot relabel archive bytes' { Load $f } 'receipt/provenance'
 $f = Fixture 'link-ancestor'
 $alias = Join-Path $WorkRoot 'owned-link'
-New-Item -ItemType Junction -Path $alias -Target $f.Root | Out-Null
+$linkType = if (Test-WindowsHost) { 'Junction' } else { 'SymbolicLink' }
+New-Item -ItemType $linkType -Path $alias -Target $f.Root | Out-Null
 try {
     Reject 'linked candidate ancestor' { Read-ReleaseCandidate -Path (Join-Path $alias 'candidate.json') -ExpectedSha256 $f.Candidate.Sha256 -ReaderDirectory $PSScriptRoot } 'linked release'
-} finally { [IO.Directory]::Delete($alias); if (-not (Test-Path $f.Archive)) { throw 'junction target was damaged' } }
+} finally {
+    if (Test-WindowsHost) { [IO.Directory]::Delete($alias) } else { [IO.File]::Delete($alias) }
+    if (-not (Test-Path $f.Archive)) { throw 'link target was damaged' }
+}
 $f = Fixture 'courier-source'
 $courier = Join-Path $WorkRoot 'courier-no-sources'; Copy-Item -LiteralPath $f.Root -Destination $courier -Recurse
 $handoff = Read-ReleaseCandidate -Path (Join-Path $courier 'candidate.json') -ExpectedSha256 $f.Candidate.Sha256 -ReaderDirectory $PSScriptRoot

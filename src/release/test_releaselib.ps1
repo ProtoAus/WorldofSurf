@@ -60,10 +60,12 @@ $tplPath = Join-Path $PSScriptRoot 'page.template.html'
 $winKeys = @('VERSION', 'FILENAME', 'URL', 'LAUNCHER_URL', 'LAUNCHER_SHA256', 'SIZE_HUMAN', 'SIZE_BYTES', 'SHA256', 'DATE', 'QCBUILD', 'ENGINEPATCH')
 $lxKeys  = @('LINUX_URL', 'LINUX_LAUNCHER_URL', 'LINUX_LAUNCHER_SHA256', 'LINUX_FILENAME', 'LINUX_SIZE_HUMAN', 'LINUX_SIZE_BYTES', 'LINUX_SHA256', 'LINUX_GLIBC', 'LINUX_ENGINE')
 $tpl = Split-PageBlocks ([System.IO.File]::ReadAllText($tplPath))
-Check 'template: three blocks' { $tpl.Pairs -eq 3 }
-Check 'template: own-folder note, chmod only with Linux (P857)' {
-    $tpl.Kept.Contains('Put it in its own folder, then run it') -and $tpl.Kept.Contains('(Linux: <code>chmod +x</code>)') -and
-    -not $tpl.Outside.Contains('chmod')
+Check 'template: Linux launcher and archive blocks only' {
+    $tpl.Pairs -eq 2 -and -not $tpl.Outside.Contains('@@LINUX_LAUNCHER_URL@@') -and
+    -not $tpl.Outside.Contains('@@LINUX_URL@@')
+}
+Check 'template: launcher installs into its own folder; Windows-only page has no Linux shell instructions' {
+    $tpl.Outside.Contains('The launcher installs the game into its own folder') -and -not $tpl.Outside.Contains('chmod')
 }
 Check 'template: the launchers are the buttons, the archives the full package (P852)' {
     $tpl.Kept.Contains('class="btn" href="@@LAUNCHER_URL@@"') -and $tpl.Kept.Contains('class="btn alt" href="@@LINUX_LAUNCHER_URL@@"') -and
