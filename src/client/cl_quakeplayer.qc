@@ -18,6 +18,7 @@ void(float mute) quake_camera_audio = #0:quake_camera_audio;
 float(string name) precache_decal = #0:precache_decal;
 void(float seat, string key, string value) setlocaluserinfo = #0:setlocaluserinfo;
 float qp_mi, qp_spine, qp_hip, qp_chest, qp_checked, qp_advertised, qp_remote_advertised;
+float qp_mount_retry, qp_physics_retry;
 void() QP_RemoteReset;
 void() QP_PileReset;
 void() QP_PileStatus;
@@ -117,6 +118,7 @@ void() QP_Reset =
 	qp_self = world;
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = 0;
+	qp_mount_retry = qp_physics_retry = 0;
 	qp_bodymi = qp_gunmi = qp_axemi = 0;
 };
 
@@ -158,11 +160,11 @@ void() QP_Refresh =
 	{
 		if (qp_checked) QP_Reset();
 	}
-	else if (!qp_checked)
+	else if (!qp_checked || (qp_mount_retry > 0 && cltime >= qp_mount_retry))
 	{
-		qp_checked = TRUE;
 		if (QP_Exists("progs/wos_quake/player.md5mesh") && QP_Exists(QP_ANIM) && QP_Exists("progs/wos_quake/player_00_00.lmp"))
 		{
+			qp_mount_retry = 0;
 			qp_self = spawn();
 			precache_model(QP_MODEL);
 			setmodel(qp_self, QP_MODEL);
@@ -179,15 +181,26 @@ void() QP_Refresh =
 				setmodel(qp_self, QP_GUNMODEL); qp_gunmi = qp_self.modelindex;
 				setmodel(qp_self, QP_AXEMODEL); qp_axemi = qp_self.modelindex;
 				setmodelindex(qp_self, qp_mi);
-				if (QP_Chase() && cvar("cl_quake_ragdoll"))
-				if (checkbuiltin(quake_player_physics)) quake_player_physics();
 			}
 			else
 				print(sprintf("Quake player rig did not load (model %g, spine %g, last frame '%s')\n",
 				              qp_self.modelindex, qp_spine, frametoname(qp_self.modelindex, 143)));
 		}
-		if (!qp_mi)
-			print("Quake player unavailable; using the stock body. Mount Quake remaster: fs_load quake-player, then toggle cl_quake_player off/on.\n");
+		else
+		{
+			// Recheck quietly after a late filesystem mount, even if the
+			// preference was already set when the map started.
+			if (!qp_checked)
+				print("Quake player unavailable; using the stock body. Mount Quake remaster: fs_load quake-player.\n");
+			qp_mount_retry = cltime + 1;
+		}
+		qp_checked = TRUE;
+	}
+	if (qp_mi && cltime >= qp_physics_retry && QP_Chase() && cvar("cl_quake_ragdoll") && !cvar_type("physics_box3d_unitscale"))
+	if (checkbuiltin(quake_player_physics))
+	{
+		qp_physics_retry = cltime + 1;
+		quake_player_physics();
 	}
 	want = (qp_mi != 0);
 	if (want != qp_advertised)
