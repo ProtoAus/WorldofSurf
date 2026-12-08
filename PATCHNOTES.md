@@ -21,6 +21,10 @@
 
 ## next
 
+### P2242 Vulkan fixes for Source maps
+- Tensor2's animated energy shield is visible again. Flat water on Canals matches OpenGL more closely, and materials that opt out of fog stay clear.
+- Vulkan reuses screen copies across eligible glass panes. In the optional Source prop-shadow mode, low-angle shadows on Coast no longer cut off too soon.
+
 ### P2241 Smooth noclip flight
 - Noclip now eases into starts, stops and turns by default without making flight sluggish. Set cl_noclipsmooth 0 for classic noclip.
 - Sprint and Shift+mouse wheel speed changes ease into their new speed and respond immediately in multiplayer on updated servers.
