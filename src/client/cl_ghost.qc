@@ -64,6 +64,7 @@ vector rec_gh_bodyorg;           // the body's EYE this frame, before the overri
 vector rec_gh_bodyfeet;          // and its feet, which is what the model sits on
 vector rec_gh_bodyang;           // the aim the body is pinned at
 vector rec_gh_camorg;            // where the camera has flown to
+vector rec_gh_camvel;            // camera-only flight velocity, never sent to the body
 vector rec_gh_move;              // input_movevalues, captured before it is zeroed
 float  rec_gh_buttons;           // input_buttons, same
 float  rec_gh_lastt;             // cltime of the previous ghost frame
@@ -124,6 +125,7 @@ void() Ghost_RegisterCvars =
 	  engine doubles its FACTOR rather than its base and an override is a base.
 	*/
 	registercvar("ghost_speed", "0");
+	registercvar("ghost_smooth", "1", CVAR_ARCHIVE);
 
 	// The stand-in's translucency.  It is YOUR body and you are looking at it
 	// from outside, so it wants to read as present rather than solid.
@@ -324,17 +326,15 @@ float() Ghost_SpeedBase =
 };
 
 /*
-  One step of camera flight from `org`: direction from `ang`, magnitude from a
-  captured usercmd's movevalues and buttons.  Patch 384 took it out of
-  Ghost_Frame for spectate's freecam; move_z (+moveup/+movedown) is new, and
-  zero for every default bind.
+  The camera's target velocity from its view angles and captured move/buttons.
+  Shared by ghost and the other freecams; only ghost eases toward the target.
 
   Normalised as a whole rather than per axis, so diagonal flight is not 1.41x
   faster and the speed does not depend on cl_forwardspeed -- but EACH AXIS BY ITS
   OWN CVAR, so a config whose cl_sidespeed or cl_backspeed differs does not fly
   its diagonals off-axis.
 */
-vector(vector org, vector ang, vector move, float btn, float dt) Ghost_Fly =
+vector(vector ang, vector move, float btn) Ghost_FlyTarget =
 {
 	local float sp, fwd, side, back, up, f, s, u;
 	local vector wish;
@@ -363,7 +363,37 @@ vector(vector org, vector ang, vector move, float btn, float dt) Ghost_Fly =
 	if (btn & GH_BTN_SPEED)
 		sp = sp * 2;
 
-	return org + wish * sp * dt;
+	return wish * sp;
+};
+
+vector(vector org, vector ang, vector move, float btn, float dt) Ghost_Fly =
+{
+	return org + Ghost_FlyTarget(ang, move, btn) * dt;
+};
+
+void(float dt) Ghost_FlyCamera =
+{
+	local vector target, delta;
+	local float decay;
+
+	if (dt <= 0)
+		return;
+	target = Ghost_FlyTarget(getproperty(VF_CL_VIEWANGLES), rec_gh_move, rec_gh_buttons);
+	if (!cvar("ghost_smooth"))
+	{
+		rec_gh_camvel = target;
+		rec_gh_camorg += target * dt;
+		return;
+	}
+
+	// Match PM_NoclipStep: 55 ms time constant. Integrate the curve over
+	// the frame so a held input travels the same distance at different FPS.
+	decay = pow(2.7182818, -dt / 0.055);
+	delta = rec_gh_camvel - target;
+	rec_gh_camorg += target * dt + delta * (0.055 * (1 - decay));
+	rec_gh_camvel = target + delta * decay;
+	if (target == '0 0 0' && vlen(rec_gh_camvel) < 0.125)
+		rec_gh_camvel = '0 0 0';
 };
 
 /*
@@ -413,7 +443,10 @@ void() Ghost_Frame =
 	now = cltime;
 	dt  = now - rec_gh_lastt;
 	if (dt < 0 || dt > 0.5)         // first frame, or a hitch
+	{
 		dt = 0;
+		rec_gh_camvel = '0 0 0';
+	}
 	rec_gh_lastt = now;
 
 	/*
@@ -427,6 +460,7 @@ void() Ghost_Frame =
 		{
 			rec_gh_on     = TRUE;
 			rec_gh_camorg = getproperty(VF_ORIGIN);
+			rec_gh_camvel = '0 0 0';
 			rec_gh_bodyang = getproperty(VF_CL_VIEWANGLES);
 			rec_gh_move    = '0 0 0';
 			rec_gh_buttons = 0;
@@ -435,6 +469,7 @@ void() Ghost_Frame =
 	else if (rec_gh_on)
 	{
 		rec_gh_on = FALSE;
+		rec_gh_camvel = '0 0 0';
 
 		/*
 		  Coming back, the view goes to the body's aim rather than to wherever
@@ -454,9 +489,7 @@ void() Ghost_Frame =
 	if (!rec_gh_on)
 		return;
 
-	// Direction from the CAMERA's angles, magnitude from the captured usercmd.
-	rec_gh_camorg = Ghost_Fly(rec_gh_camorg, getproperty(VF_CL_VIEWANGLES),
-	                          rec_gh_move, rec_gh_buttons, dt);
+	Ghost_FlyCamera(dt);
 
 	// The detach itself.  VF_ANGLES is deliberately NOT set: the engine already
 	// filled it from viewangles, which the mouse is still driving.
@@ -622,6 +655,9 @@ void() Ghost_Status =
 	                  : sprintf("noclip: %g x %g",
 	                            serverkeyfloat("pm_noclipspeed"),
 	                            serverkeyfloat("sv_maxspeed"))));
+	print(sprintf("  camera velocity %.1f %.1f %.1f (%s)\n",
+	              rec_gh_camvel_x, rec_gh_camvel_y, rec_gh_camvel_z,
+	              cvar("ghost_smooth") ? "smooth" : "classic"));
 	print(sprintf("  +speed %s   angles absorbed %g\n",
 	              (rec_gh_buttons & GH_BTN_SPEED) ? "^5held^7"
 	                                             : (cvar("in_speedbutton") ? "up" : "^1UNREADABLE^7 (in_speedbutton 0)"),

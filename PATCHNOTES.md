@@ -21,6 +21,9 @@
 
 ## next
 
+### P2243 Smooth ghost flight
+- Ghost flight now eases into starts, stops, turns and speed changes, just like smooth noclip. Your body still moves as before and your mouse look stays immediate. Set ghost_smooth 0 for classic ghost flight.
+
 ### P2242 Vulkan fixes for Source maps
 - Tensor2's animated energy shield is visible again. Flat water on Canals matches OpenGL more closely, and materials that opt out of fog stay clear.
 - Vulkan reuses screen copies across eligible glass panes. In the optional Source prop-shadow mode, low-angle shadows on Coast no longer cut off too soon.
