@@ -259,7 +259,7 @@ def transition(original, op, actor, display, data, pool=()):
         if (capacity, seconds, configured, buzzer) != (m['capacity'], m['round_seconds'], m['settings'], m.get('buzzer_beaters', 0)):
             m.update(capacity=capacity, round_seconds=seconds, settings=configured, buzzer_beaters=buzzer)
             for p in m['players']:
-                p.update(accepted=0, ready=0, menu_ready=0)
+                p.update(ready=0, menu_ready=0)
     elif op == 'enter':
         require(phase not in TERMINAL, 'match is closed')
         if me is None:
@@ -280,8 +280,8 @@ def transition(original, op, actor, display, data, pool=()):
             require(sum(p['role'] == 'spectator' for p in m['players']) < 64,
                     'spectator roster full')
             target['role'] = 'spectator'
-        # Only the moved player's consent is cleared; the others accepted their own seats.
-        target['accepted'] = 0
+        # Acceptance belongs to this room membership, not to the current seat or settings.
+        target.update(ready=0, menu_ready=0)
         if phase != 'lobby':
             to_lobby(m, '%s was moved to spectators: back to the lobby. The host can start the draft again.'
                      % nick(target))

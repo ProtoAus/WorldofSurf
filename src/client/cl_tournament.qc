@@ -753,8 +753,16 @@ void(vector scr) Tour_Draw =
 	}
 
 	at = p + [32 + lw, top]; cw = size_x - 52 - lw;
+	can = (phase == "draft" && !strcmp(tour_me, tour_turn) && tour_me != "-" && !tour_request_at &&
+	       cltime - tour_received <= 20 && (tour_kind == "ban" || tour_kind == "pick"));
+	if (can)
+	{
+		_action_elements_index = 0;
+		sui_fill('0 0 0', scr, '0 0 0', 0.82, 0);
+		cw = min(680, size_x - 40);
+		at = [floor((scr_x - cw) * 0.5), p_y + 20]; bh = size_y - 40;
+	}
 	sui_style_box(at, [cw, bh], 10, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-	can = (phase == "draft" && !strcmp(tour_me, tour_turn) && tour_me != "-" && (tour_kind == "ban" || tour_kind == "pick"));
 	if (phase == "draft") line = can ? sprintf("your turn: %s a map", tour_kind) : "map draft";
 	else line = "maps";
 	Tour_Place(at + '14 8 0', [cw - 28, 26], line, 20, can ? SUI_THEME_FOCUS : SUI_THEME_ACCENT);
@@ -798,13 +806,19 @@ void(vector scr) Tour_Draw =
 			if (Tour_Btn(strcat("tour_map", ftos(i)), at + [cw - 108, y + 7], [88, chh - 14], tour_kind, (tour_kind == "ban") ? 2 : 1, TRUE))
 				Tour_Ask(strcat(tour_kind, " ", tour_mapname[i]));
 		}
-		else Tour_Pill(at + [cw - 20, y + floor((chh - 20) / 2)], line, colour, TRUE);
+		else
+		{
+			Tour_Pill(at + [cw - 20, y + floor((chh - 20) / 2)], line, colour, TRUE);
+			if (can) sui_fill(at + [10, y], [cw - 20, chh], '0 0 0', 0.42, 0);
+		}
 	}
 	if (tour_nm > cards)
 	{
 		if (Tour_Btn("tour_maps_prev", at + [10, bh - 36], '96 28 0', "Previous", 0, tour_cards_page > 0)) tour_cards_page -= 1;
 		if (Tour_Btn("tour_maps_next", at + [114, bh - 36], '80 28 0', "Next", 0, (tour_cards_page + 1) * cards < tour_nm)) tour_cards_page += 1;
 	}
+
+	if (can) { sui_end(); Font_Reset(); return; }
 
 	// --- actions: leave/cancel left, the phase's own button(s) right
 	y = p_y + size_y - 60; bw = 170;

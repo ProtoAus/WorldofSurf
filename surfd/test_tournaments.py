@@ -176,7 +176,7 @@ class Rules(unittest.TestCase):
         self.assertNotIn(loaded['reserve'], loaded['schedule'])
         self.assertEqual(len(set(loaded['schedule'] + [loaded['reserve']])), 3)
 
-    def test_seat_p1650_clears_only_the_moved_players_consent_and_pool_is_exactly_3n(self):
+    def test_seat_keeps_acceptance_and_pool_is_exactly_3n(self):
         m = self.lobby(2)
         self.assertTrue(all(p['accepted'] for p in R.competitors(m)))
         m = R.transition(m, 'enter', 'new', 'New', {})
@@ -184,8 +184,10 @@ class Rules(unittest.TestCase):
         self.assertEqual({p['who']: p['accepted'] for p in m['players']}, dict(host=1, p1=1, new=0))
         m = R.transition(m, 'seat', 'host', '', dict(target='p1'))
         self.assertEqual({p['who']: (p['role'], p['accepted']) for p in m['players']},
-                         dict(host=('player', 1), p1=('spectator', 0), new=('player', 0)))
-        drafted = R.transition(self.lobby(2), 'lock', 'host', '', {}, POOL)
+                         dict(host=('player', 1), p1=('spectator', 1), new=('player', 0)))
+        m = R.transition(m, 'seat', 'host', '', dict(target='new'))
+        m = R.transition(m, 'seat', 'host', '', dict(target='p1'))
+        drafted = R.transition(m, 'lock', 'host', '', {}, POOL)
         self.assertEqual(len(drafted['maps']), 6)
 
     def test_leave_p1650_before_launch_returns_to_lobby(self):
@@ -290,7 +292,7 @@ class Rules(unittest.TestCase):
         m = R.transition(R.transition(self.lobby(3), 'enter', 'x', 'X', {}), 'lock', 'host', '', {}, POOL)
         out = R.transition(m, 'seat', 'host', '', dict(target='p2'))
         self.assertEqual((out['phase'], out['maps'], self.roles(out)['p2'][0]), ('lobby', [], 'spectator'))
-        self.assertEqual({p['who']: p['accepted'] for p in out['players']}, dict(host=1, p1=1, p2=0, x=0))
+        self.assertEqual({p['who']: p['accepted'] for p in out['players']}, dict(host=1, p1=1, p2=1, x=0))
         self.assertEqual(out['note'], 'p2 was moved to spectators: back to the lobby. The host can start the draft again.')
         for actor, target in (('host', 'x'), ('p1', 'p2')):
             with self.assertRaisesRegex(R.Refusal, 'roster frozen|host only'):
@@ -539,7 +541,7 @@ class Rules(unittest.TestCase):
         self.assertFalse(R.launched(dict(self.drafted(3))))
         self.assertEqual(R.transition(self.drafted(3), 'arrive', '', '', observation(self.drafted(3)))['_launched'], 1)
 
-    def test_configure_host_freeze_capacity_and_consent_invalidation(self):
+    def test_configure_host_freeze_capacity_and_preserve_acceptance(self):
         m = self.lobby(3)
         data = dict(kind='surf', tiers='7', profile='default', pool='-', capacity=8, round_seconds=60)
         unchanged = R.transition(m, 'configure', 'host', '', data)
@@ -549,7 +551,7 @@ class Rules(unittest.TestCase):
                 R.transition(m, 'configure', actor, '', dict(data, **change))
         changed = R.transition(m, 'configure', 'host', '', dict(data, profile='ag-250'))
         self.assertEqual(changed['settings']['tick_us'], 4000)
-        self.assertTrue(all(p['accepted'] == p['ready'] == p['menu_ready'] == 0 for p in changed['players']))
+        self.assertTrue(all(p['accepted'] and not p['ready'] and not p['menu_ready'] for p in changed['players']))
         drafted = self.drafted()
         with self.assertRaisesRegex(R.Refusal, 'frozen'):
             R.transition(drafted, 'configure', 'host', '', data)

@@ -129,15 +129,30 @@ void(entity e) Tour_Unhold =
 	e.tq_holdmove = 0;
 };
 
-float(entity e) Tour_CanSurf = { return e.tq_role == 1 || e.tq_role == 3; };
+float() Tour_ScoredPhase = { return tq_phase == "countdown" || tq_phase == "live"; };
+
+float(entity e) Tour_CanSurf =
+{
+	return e.tq_role == 1 || (e.tq_role == 3 && tq_phase == "loading" && tq_arrived);
+};
 
 void(entity e) Tour_Spectate =
 {
 	Tour_Unhold(e);
 	Lobby_AvatarGhost(e, FALSE);
-	if (!stof(infokey(e, "*spectator"))) forceinfokey(e, "*tqspec", "1");
-	forceinfokey(e, "*spectator", "1");
-	e.solid = SOLID_NOT;
+	if (!stof(infokey(e, "*spectator")))
+	{
+		SV_SpecRelease(e, "tournament");
+		if (e.run_t_state == TS_RUNNING) SV_TimerVoid(e, "tournament spectator");
+		forceinfokey(e, "*tqspec", "1");
+		forceinfokey(e, "*spectator", "1");
+	}
+	if (e.solid != SOLID_NOT)
+	{
+		e.solid = SOLID_NOT;
+		setorigin(e, e.origin);
+	}
+	e.movetype = MOVETYPE_NOCLIP;
 	Lobby_AvatarFree(e);
 };
 
@@ -212,6 +227,8 @@ void(entity e) Tour_Connected =
 	e.tq_runround = e.tq_runstart = e.tq_best = e.tq_bound = e.tq_nojournal = e.tq_speccmd = e.tq_skipvote = 0;
 	e.tq_warmready = e.tq_watchbuzzer = e.tq_watchretry = e.tq_buzzround = 0;
 	forceinfokey(e, "*tqready", "");
+	forceinfokey(e, "*tqwatch", "");
+	forceinfokey(e, "*tqplayer", "");
 	e.tq_buzzon = TRUE; Tour_SetBuzz(e, FALSE);
 	e.tq_streamat = e.tq_lastcmd = e.tq_boundrev = 0;
 	if (strlen(e.tq_boundwho)) strunzone(e.tq_boundwho);
@@ -238,6 +255,8 @@ void(entity e) Tour_Disconnected =
 	if (strlen(e.tq_boundwho)) strunzone(e.tq_boundwho);
 	e.tq_boundwho = "";
 	e.tq_bound = e.tq_role = e.tq_stream = e.tq_buzzon = 0;
+	forceinfokey(e, "*tqwatch", "");
+	forceinfokey(e, "*tqplayer", "");
 };
 
 void(entity e, float on) Tour_SetBuzz =
@@ -380,7 +399,7 @@ void(entity e) Tour_BuzzerWatch =
 	local float i;
 	local entity target;
 	if (!e.tq_watchbuzzer) return;
-	if (!tq_overtime || !tq_live || tq_phase != "live" || (e.tq_role != 1 && e.tq_role != 3))
+	if (!tq_overtime || !tq_live || tq_phase != "live" || e.tq_role != 1)
 	{
 		if (e.tq_watchbuzzer == 2) SV_SpecRelease(e, "overtime ended");
 		e.tq_watchbuzzer = 0;
@@ -434,6 +453,9 @@ void() Tour_Roles =
 			Tour_PlayWindow(e);
 		}
 		else Tour_Spectate(e);
+		// Native tracking uses verified roles, not who happened to connect as a player.
+		forceinfokey(e, "*tqplayer", (Tour_ScoredPhase() && e.tq_role == 1 && !stof(infokey(e, "*spectator"))) ? "1" : "");
+		forceinfokey(e, "*tqwatch", (Tour_ScoredPhase() && stof(infokey(e, "*spectator"))) ? "1" : "");
 		Tour_BuzzerWatch(e);
 		if (e.tq_seenrev != tq_revision) Tour_Stream(e);
 	}
@@ -473,6 +495,8 @@ void() Tour_Clear =
 		if (kind != CLIENTTYPE_REAL) continue;
 		Tour_Unhold(e);
 		e.tq_buzzround = 0;
+		forceinfokey(e, "*tqwatch", "");
+		forceinfokey(e, "*tqplayer", "");
 		Lobby_AvatarGhost(e, FALSE);
 		// The tournament's forced spectators (only they carry *tqspec) rejoin play through the engine's `join`
 		// (Cmd_Join_f: slot check, SetNewParms, ClientConnect, PutClientInServer). Tour_Clear also runs on

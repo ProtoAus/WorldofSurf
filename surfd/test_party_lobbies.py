@@ -96,9 +96,8 @@ class PartyAPI(unittest.TestCase):
         m = self.act('seat', 0, m, target=self.whos[1], value=1)['party']
         m = self.act('accept', 0, m)['party']
         m = self.act('configure', 0, m, draft_mode='blind')['party']
-        self.assertFalse(any(p['accepted'] for p in m['players']))
-        for i in (0, 1):
-            m = self.act('accept', i, m)['party']
+        self.assertEqual([p['accepted'] for p in m['players']], [1, 0])
+        m = self.act('accept', 1, m)['party']
         m = self.act('lock', 0, m)['party']
         self.assertEqual(m['draft_mode'], 'blind')
         self.assertEqual([p['game_version'] for p in m['players']], ['0.1.72', '0.1.71'])
@@ -367,7 +366,7 @@ class PartyAPI(unittest.TestCase):
         self.assertEqual(self.send(self.form('seat', 0, m, target=self.whos[2], value=1))['ok'], 0)
         out = self.act('seat', 0, m, target=self.whos[1], value=0)['party']
         self.assertEqual((out['phase'], out['menu_phase'], out['maps']), ('lobby', 'waiting', []))
-        self.assertEqual([(p['role'], p['accepted']) for p in out['players']], [('player', 1), ('spectator', 0), ('spectator', 0)])
+        self.assertEqual([(p['role'], p['accepted']) for p in out['players']], [('player', 1), ('spectator', 1), ('spectator', 0)])
         self.assertEqual(self.act('state', 1)['party']['id'], m['id'])
         self.act('cancel', 0, out)
         m = self.ready()
@@ -618,6 +617,8 @@ class PartyAPI(unittest.TestCase):
 
     def test_launch_waits_for_round_map_arrival(self):
         m = self.ready()
+        scheduled, = self.client.get('/api/tournament-lobbies?brief=1').get_json()['rows']
+        self.assertEqual(scheduled['map'], m['current_map'])
         launch = self.act('start', 0, m)['launch']
         self.assertEqual(launch['ready'], 0)
         live = json.loads(self.db.execute('SELECT state FROM tournament_matches').fetchone()[0])
@@ -640,6 +641,8 @@ class PartyAPI(unittest.TestCase):
         self.now += P.ONLINE_TTL + 1
         row, = self.client.get('/api/tournament-lobbies?brief=1').get_json()['rows']
         self.assertEqual(row['id'], party['id'])
+        self.assertNotEqual(live['current_map'], party['current_map'])
+        self.assertEqual(row['map'], live['current_map'])
         for member in (0, 1):
             out = self.act('join', member, row)
             self.assertEqual(out['party']['revision'], party['revision'])
@@ -843,7 +846,8 @@ class PartyAPI(unittest.TestCase):
         self.assertEqual(len(rows), 200)
         self.assertLess(len(response.data), 131072)
         for row in rows:
-            self.assertEqual(set(row), {'id','host','name','capacity','phase','revision','members'})
+            self.assertEqual(set(row), {'id','host','name','capacity','phase','revision','members','map'})
+            self.assertEqual(row['map'], '')
             self.assertEqual((row['revision'], row['members'], row['capacity']), (first['revision'], 72, 8))
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM tournament_matches').fetchone()[0], 0)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM tournament_reservations').fetchone()[0], 0)
@@ -860,7 +864,7 @@ class PartyAPI(unittest.TestCase):
         self.assertEqual(self.send(self.form('start', 0, m))['ok'], 0)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM tournament_reservations').fetchone()[0], 0)
 
-    def test_configure_host_only_invalidates_and_nonconfig_fields_never_overwrite(self):
+    def test_configure_host_only_keeps_acceptance_and_nonconfig_fields_never_overwrite(self):
         m = self.act('create')['party']
         self.assertEqual(m['settings'], dict(kind='surf',tiers=7,profile='default',tick_us=15000,pool=None))
         m = self.act('join', 1, m)['party']
@@ -870,16 +874,12 @@ class PartyAPI(unittest.TestCase):
         self.assertEqual(self.send(self.form('configure', 1, m, capacity=3))['ok'], 0)
         changed = self.act('configure', 0, m, capacity=3, round_seconds=90, tiers=15, pool='_')['party']
         self.assertEqual((changed['capacity'], changed['round_seconds'], changed['settings']['tiers'], changed['settings']['pool']), (3,90,15,[]))
-        self.assertTrue(all(p['accepted'] == p['ready'] == p['menu_ready'] == 0 for p in changed['players']))
+        self.assertTrue(all(p['accepted'] and not p['ready'] and not p['menu_ready'] for p in changed['players']))
         read = self.act('state', 0, changed, kind='bhop', profile='ag-100')['party']
         self.assertEqual(read['settings'], changed['settings'])
         self.assertEqual((read['capacity'],read['round_seconds']), (3,90))
-        for i in (0,1):
-            changed = self.act('accept', i, changed)['party']
         self.assertEqual(self.send(self.form('lock', 0, changed))['ok'], 0)
         changed = self.act('configure', 0, changed)['party']
-        for i in (0,1):
-            changed = self.act('accept', i, changed)['party']
         changed = self.act('lock', 0, changed)['party']
         self.assertEqual(self.send(self.form('configure', 0, changed))['ok'], 0)
 
@@ -893,7 +893,7 @@ class PartyAPI(unittest.TestCase):
             self.assertEqual(self.send(self.form('configure', who, m, buzzer_beaters=value))['ok'], 0)
         m = self.act('configure', 0, m, buzzer_beaters=0)['party']
         self.assertEqual(m['buzzer_beaters'], 0)
-        self.assertFalse(m['players'][0]['accepted'])
+        self.assertTrue(m['players'][0]['accepted'])
         m = self.act('configure', 0, m, round_seconds=120)['party']
         self.assertEqual(m['buzzer_beaters'], 0)  # old client edits don't overwrite it
         for i in (0, 1):

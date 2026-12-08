@@ -976,9 +976,10 @@ void() Lobby_Precache =
   (sv_user.c:7226-7238 lists BSP/BBOX/SLIDEBOX/LADDER/PORTAL/TRIGGER and the
   two Source prop solidities -- SOLID_NOT is not among them).
 */
+float() Tour_Owns;
 void(entity p) Lobby_ApplyDimensions =
 {
-	if (lobby_on && lobby_nocollide)
+	if ((lobby_on && lobby_nocollide) || Tour_Owns())
 	{
 		p.dimension_solid = 2;
 		p.dimension_hit   = 1;
@@ -1820,7 +1821,6 @@ void() Lobby_Frame =
   every single-player session, which runs this same progs -- silent.
 ===========================================================================
 */
-float() Tour_Owns;
 float(float reqid, float code, string body) Tour_Reply;
 float  lobby_run_waiting;       // build 64: the probe has said "waiting" once
 string lobby_board_said;        // what serverinfo "board" currently says

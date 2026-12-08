@@ -5,7 +5,8 @@
 #define MT_SITE "https://play.proto.bar"
 #define MT_JSON_ARRAY 3 // engine/common/common.h json_type_array
 #define MT_JSON_NUMBER 1 // required numeric metadata must not default missing fields to zero
-#define MT_DIR_FIELDS 7
+#define MT_DIR_FIELDS 8
+#define MT_DIR_MAP 7
 #define MT_ST_FIELDS 6 // who, name, rating, played, wins, shared
 #define MT_PLAYER_FIELDS 11 // who name role accepted ready best eliminated menu_ready online seat version
 #define MT_MAP_FIELDS 9 // name status by page cell tier by-seat by-name style
@@ -1007,7 +1008,7 @@ float(float req, float code, string body) MT_Reply =
 {
 	local int root, rows, item;
 	local float n, i, db, me;
-	local string id, nonce, expires, ticket, proof, pub, sig, form, note;
+	local string id, nonce, expires, ticket, proof, pub, sig, form, note, map;
 	if (req == mt_dirwire && mt_dirwire)
 	{
 		mt_dirwire = 0;
@@ -1030,6 +1031,8 @@ float(float req, float code, string body) MT_Reply =
 			bufstr_set(db, mt_nd * MT_DIR_FIELDS + 4, MT_Text(json_get_string(json_find_object_child(item, "phase")), 20));
 			bufstr_set(db, mt_nd * MT_DIR_FIELDS + 5, ftos(json_get_float(json_find_object_child(item, "revision"))));
 			bufstr_set(db, mt_nd * MT_DIR_FIELDS + 6, MT_Text(json_get_string(json_find_object_child(item, "name")), 64));
+			map = json_get_string(json_find_object_child(item, "map"));
+			bufstr_set(db, mt_nd * MT_DIR_FIELDS + MT_DIR_MAP, MT_MapNameOK(map) ? map : "");
 			mt_nd += 1;
 		}
 		if (mt_directory) buf_del(mt_directory);
@@ -1881,10 +1884,21 @@ float(vector p, vector size, float i, float clickable) MT_MapCard =
 	return (clickable && sui_is_released(id));
 };
 
+float() MT_DraftMyTurn =
+{
+	local float me;
+	if (mt_phase != "draft" || !mt_ok || (mt_turnkind != "ban" && mt_turnkind != "pick")) return FALSE;
+	if (!mt_actualblind)
+		return mt_turnwho != "" && mt_turnwho == mt_me && MT_Pending(mt_turnkind, "", -2) == -2;
+	me = MT_MeIndex();
+	if (me < 0) return FALSE;
+	return MT_Player(me, 2) == "player" && MT_MyChoice() == "";
+};
+
 void(vector size) MT_DrawDraft =
 {
 	local float i, c, bans, picks, myturn, gap, cols, cardw, cardh, thumbh, rows, top, avail, first, last, row, pagerh, need;
-	local float left, urgent, hint, want, tw, cw, me, compact, banner, foot, pending;
+	local float left, urgent, hint, want, tw, cw, compact, banner, foot, pending;
 	local vector p, colour;
 	local string text, clock, status;
 	compact = size_y < 284;
@@ -1898,12 +1912,7 @@ void(vector size) MT_DrawDraft =
 	}
 	MT_Place([size_x - 246, 12], '230 30 0', sprintf("bans %g of %g  |  picks %g of %g", bans, mt_seated, picks, mt_seated), 12, SUI_THEME_DIM, 2);
 	pending = (MT_Pending(mt_turnkind, "", -2) != -2);
-	myturn = (mt_turnwho != "" && mt_turnwho == mt_me && !pending);
-	if (mt_actualblind)
-	{
-		me = MT_MeIndex(); myturn = FALSE;
-		if (me >= 0 && MT_MyChoice() == "") myturn = (MT_Player(me, 2) == "player");
-	}
+	myturn = MT_DraftMyTurn();
 	colour = myturn ? SUI_THEME_FOCUS : MT_SeatColour(mt_turnseat);
 	p = [12, compact ? 42 : 52]; banner = compact ? 34 : 52;
 	sui_style_box(p, [size_x - 24, banner], 10, myturn ? (SUI_THEME_PANEL * 0.62 + SUI_THEME_FOCUS * 0.26) : SUI_THEME_CHIP, myturn ? SUI_THEME_FOCUS : SUI_THEME_EDGE, 1);
@@ -1911,7 +1920,7 @@ void(vector size) MT_DrawDraft =
 	if (myturn) text = (mt_turnkind == "ban") ? "Your turn: ban a map" : "Your turn: pick a map";
 	else if (pending) text = (mt_turnkind == "ban") ? "Map banned" : "Map picked";
 	else text = sprintf("%s is %s", mt_turnname, (mt_turnkind == "ban") ? "banning a map" : "picking a map");
-	if (mt_actualblind)
+	if (mt_actualblind && !myturn)
 		text = (MT_MyChoice() != "") ? "Choice locked. Waiting for reveal..." : ((mt_turnkind == "ban") ? "Blind bans" : "Blind picks");
 	// P1650's turn clock beside it; at 0 the server bans/picks for whoever is up.
 	left = -1;
@@ -1974,8 +1983,10 @@ void(vector size) MT_DrawDraft =
 	{
 		row = i - first;
 		p = [12 + (row - floor(row / cols) * cols) * (cardw + gap), top + floor(row / cols) * (cardh + gap)];
-		if (MT_MapCard(p, [cardw, cardh], i, (mt_ok && myturn && MT_Map(i, 1) == "pool")))
+		if (MT_MapCard(p, [cardw, cardh], i, (myturn && MT_Map(i, 1) == "pool")))
 			MT_Action(mt_turnkind, mt_id, "-", MT_Map(i, 0), 0);
+		if (myturn && MT_Map(i, 1) != "pool")
+			sui_fill(p, [cardw, cardh], '0 0 0', 0.42, 0);
 	}
 	if (mt_nm > mt_maprows)
 	{
@@ -2690,6 +2701,16 @@ void(vector scr) MT_Draw =
 		return;
 	}
 	acts = _action_elements_index;
+	if (!mt_modal && MT_DraftMyTurn())
+	{
+		// The rest of the menu stays behind the shade, not in the draft's hit list.
+		_action_elements_index = 0;
+		drawfill('0 0 0', sui_style_screen, '0 0 0', 0.82, 0);
+		sui_style_panel('0 0 0', scr, 12, 1);
+		MT_DrawDraft(scr);
+		MT_DrawToast(scr, scr_y - 72);
+		return;
+	}
 	MT_DrawRoom(scr);
 	MT_DrawToast(scr, scr_y - 72);
 	if (mt_modal)

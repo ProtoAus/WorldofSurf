@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2267: tournament room acceptance, draft focus, map previews and race HUD; paired native spectator tracking, collision snapshots and loading card; ship with surfd. No packet layout, mover algorithm or qcbuild change.
 # P2265: trigger crash jokes and local Quake ragdolls on hard wall hits, not ramp redirects (client QC only; engine pin, mover, protocol and qcbuild unchanged).
 # P2264: firstperson/thirdperson and cheats-off Quake crash views (client engine and CSQC; no protocol, mover or qcbuild change).
 # P2263: Quake avatar and ragdoll skin ramps use the owner's Body and Belt colours (client engine and CSQC; no protocol or qcbuild change).
@@ -1011,7 +1012,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   d03976e6c97468ca49a3639f131c1341e780b00a
+commit   147f05e57ac1e5e6c8e7ef73feaa025fb8bc3d2a
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1023,8 +1024,8 @@ commit   d03976e6c97468ca49a3639f131c1341e780b00a
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2264
-patch    2265
+tag      patch-2267
+patch    2267
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

@@ -371,6 +371,20 @@ float(float slot, string mapname, float row, vector pos, vector size) MH_Shot =
 	return TRUE;
 };
 
+void(float slot, string map, float row, vector pos, vector size) MH_LobbyThumb =
+{
+	local float page, tile;
+	if (MH_Shot(slot, map, row, pos, size)) return;
+	page = tile = -1;
+	if (row >= 0)
+	if (tokenize(bufstr_get(ms_meta, row)) > MT_UUID)
+	{
+		if (argv(MT_PAGE) != "-") page = stof(argv(MT_PAGE));
+		if (argv(MT_CELL) != "-") tile = stof(argv(MT_CELL));
+	}
+	ui_thumb(pos, size, page, tile);
+};
+
 // The tournament directory is m_tournament.qc's (MT_Directory, 10 s floor); from Home it is asked every 30 s.
 float() MH_TourCount =
 {
@@ -386,9 +400,9 @@ float() MH_TourCount =
 
 void(float i, vector lp, vector cell) MH_TourTile =
 {
-	local string id, phase, label, s;
+	local string id, phase, label, s, map, badge;
 	local float tx, texty;
-	local vector pic, f;
+	local vector pic, picpos, f;
 	id = strcat("home_tour", substring(MT_Dir(i, 0), 0, 12));     // the room, not the row: a refresh may reorder
 	phase = MT_Dir(i, 4);
 	label = "In game";
@@ -400,16 +414,29 @@ void(float i, vector lp, vector cell) MH_TourTile =
 	sui_tooltip_for(id, (phase == "lobby") ? "Join this tournament room." : "Rejoin or watch this tournament.", 2);
 	s = sprintf("%s/%s players", MT_Dir(i, 3), MT_Dir(i, 2));
 	tx = 10;
-	// Where a lobby has its map picture (MH_Lobbies' size rule): the tournament plate.
+	map = MT_Dir(i, MT_DIR_MAP);
+	if (map != "") label = strcat(label, "  |  ", map);
 	if (mh_lheight >= 42 && cell_x >= 140)
 	{
 		pic = '0 0 0';
 		pic_y = min(cell_y - 12, floor(min(192, cell_x * 0.46) * 9 / 16));
 		pic_x = floor(pic_y * 16 / 9);
-		sui_style_box(lp + [6, floor((cell_y - pic_y) * 0.5)], pic, 6, MH_TOUR_COL * 0.22, MH_TOUR_COL, 1);
+		picpos = lp + [6, floor((cell_y - pic_y) * 0.5)];
+		if (map != "")
+		{
+			MH_LobbyThumb(i, map, ui_map_index(map), picpos, pic);
+			sui_fill(picpos, pic, '0.27 0.17 0.04', 0.36, 0);
+			sui_border_box(picpos, pic, 1, MH_TOUR_COL, 0.9, 0);
+		}
+		else sui_style_box(picpos, pic, 6, MH_TOUR_COL * 0.22, MH_TOUR_COL, 1);
 		Font_Set(ui_font_display);
 		f = (pic_x >= 150) ? '24 24 0' : '16 16 0';
-		sui_text(lp + [6 + floor((pic_x - stringwidth("TOURNAMENT", TRUE, f)) * 0.5), floor((cell_y - f_y) * 0.5)], f, "TOURNAMENT", MH_TOUR_COL, 1, 0);
+		badge = "TOURNAMENT";
+		if (stringwidth(badge, TRUE, f) > pic_x - 8) f = '12 12 0';
+		if (stringwidth(badge, TRUE, f) > pic_x - 8) badge = "TOURNEY";
+		picpos = lp + [6 + floor((pic_x - stringwidth(badge, TRUE, f)) * 0.5), floor((cell_y - f_y) * 0.5)];
+		sui_text(picpos + '1 1 0', f, badge, '0 0 0', 0.9, 0);
+		sui_text(picpos, f, badge, MH_TOUR_COL, 1, 0);
 		Font_Set(ui_font_ui);
 		tx = pic_x + 16;
 	}
@@ -438,7 +465,7 @@ void(float i, vector lp, vector cell) MH_TourTile =
 void(vector p, vector size) MH_Lobbies =
 {
 	local vector lp, cell, picture, titlefont, mapfont;
-	local float li, cw, row, page, tile, gr, gc, tx, thumb, countw, texty, grouped, tn, k;
+	local float li, cw, row, gr, gc, tx, thumb, countw, texty, grouped, tn, k;
 	local string id, s;
 	mh_lsize = size; mh_lshown = mh_lbottom = 0;
 	tn = MH_TourCount();
@@ -482,18 +509,10 @@ void(vector p, vector size) MH_Lobbies =
 			{
 				row = Lob_Row(li);
 				if (row == -2) { row = ui_map_index(Lob_Map(li)); Lob_SetRow(li, row); }
-				page = tile = -1;
-				if (row >= 0)
-				if (tokenize(bufstr_get(ms_meta, row)) > MT_UUID)
-				{
-					if (argv(MT_PAGE) != "-") page = stof(argv(MT_PAGE));
-					if (argv(MT_CELL) != "-") tile = stof(argv(MT_CELL));
-				}
 				picture = '0 0 0';
 				picture_y = min(mh_lheight - 12, floor(min(192, cw * 0.46) * 9 / 16));
 				picture_x = floor(picture_y * 16 / 9);
-				if (!MH_Shot(li, Lob_Map(li), row, lp + [6, floor((mh_lheight - picture_y) * 0.5)], picture))
-					ui_thumb(lp + [6, floor((mh_lheight - picture_y) * 0.5)], picture, page, tile);
+				MH_LobbyThumb(k, Lob_Map(li), row, lp + [6, floor((mh_lheight - picture_y) * 0.5)], picture);
 				tx = picture_x + 16;
 				mh_thumb_width = picture_x; mh_thumb_height = picture_y;
 			}

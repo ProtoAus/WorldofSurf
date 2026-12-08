@@ -82,8 +82,13 @@ def fixture():
     check('MT_LocalFlag("ready",0)==0', 'refused ready rolls back')
     draft = dict(party, phase='draft', turn_who=host, turn_kind='ban', ruleset_id='a'*64)
     check(snapshot(draft), 'valid draft snapshot')
-    statements += ['mt_catwire=811; tq_calls=0;']
+    statements += ['mt_catwire=811; tq_calls=0; mt_ok=TRUE;']
+    check('MT_DraftMyTurn()', 'show draft focus only to the active picker')
+    statements += ['MT_Set("'+peer+'",mt_me);']
+    check('!MT_DraftMyTurn()', 'other players retain the normal room view')
+    statements += ['MT_Set("'+host+'",mt_me);']
     check('MT_Request("ban",mt_id,"-","surf_fixture_0",0,-1,FALSE)', 'ban can send during catalogue request')
+    check('!MT_DraftMyTurn()', 'submission releases draft focus while waiting for the server')
     check('tq_calls==1 && MT_DraftStatus("pool","surf_fixture_0")=="banned" && MT_Map(0,1)=="pool"', 'pending ban paints without mutating snapshot')
     check('!MT_Request("ban",mt_id,"-","surf_fixture_1",0,-1,FALSE)', 'cannot double-ban the turn')
     statements += ['mt_phase_wire=2; MT_Reply(mt_req,0,"{\\"ok\\":0,\\"error\\":\\"stale revision; resync\\"}"); mt_catwire=0;']
@@ -111,6 +116,8 @@ def fixture():
                  players=[dict(p, game_version='0.1.71') for p in players])
     check(snapshot(blind) + ' && mt_actualblind && mt_choice==MT_Map(0,0) && MT_Player(0,10)=="0.1.71"',
           'blind caller choice and reported versions adopted')
+    check('!MT_DraftMyTurn()', 'blind choice already made: no modal focus')
+    check(snapshot(dict(blind, my_choice='')) + ' && MT_DraftMyTurn()', 'blind choice still due: show modal focus')
     check(snapshot(party), 'ordinary room remains compatible')
     statements += ['mt_req=mt_wire=0;']
     for key, value in (('id', 'b'*32), ('epoch', 'g'*32), ('addr', 'evil.invalid:27510'),
@@ -134,9 +141,16 @@ def fixture():
     pending = dict(ok=1, me=host, party=running, launch=dict(launch, ready=0))
     ready = dict(pending, launch=launch)
     check(snapshot(running) + ' && mt_started', 'valid launched party snapshot')
+    directory = dict(enabled=1, rows=[dict(id=ident, phase='live', revision=7, map='surf_fixture_0'),
+                                      dict(id='b'*32, phase='lobby', map='../wrong'),
+                                      dict(id='c'*32, phase='lobby')])
+    statements += ['MT_Set("",mt_rejoin); mt_dirwire=mt_dirreq=94;', 'MT_Reply(94,0,'+literal(directory)+');']
+    check('mt_nd==3 && MT_Dir(0,MT_DIR_MAP)=="surf_fixture_0"', 'Lobbies reads the current map from the public directory')
+    check('MT_Dir(1,MT_DIR_MAP)=="" && MT_Dir(2,MT_DIR_MAP)==""', 'bad or missing map keeps the gold fallback')
     statements += ['MT_Set("'+ident+'@'+launch['addr']+'",mt_launched);',
-                   'bufstr_set(mt_directory,4,"live"); tq_connects=0; tq_calls=0; mt_req=mt_wire=0;',
+                   'tq_connects=0; tq_calls=0; mt_req=mt_wire=0; mh_lheight=60; sui_begin(800,600);',
                    'MH_TourTile(0,\'0 0 0\',\'200 60 0\');']
+    check('tq_layer==2 && tq_preview=="surf_fixture_0"', 'tournament tile draws its map before a translucent overlay')
     check('menu_screen==SCREEN_TOURNAMENT && tq_calls==1 && mt_op=="join" && tq_connects==0',
           'live Lobbies tile requests a signed reconnect, not a cached connect')
     statements += ['mt_phase_wire=2; MT_Reply(mt_req,0,'+literal(pending)+');']
@@ -165,8 +179,10 @@ def fixture():
                        'MT_MapCard(\'16 220 0\',[ceil(MT_Width("Tier 5  |  10 stages",12,0)*1.6)+20,142],0,FALSE);']
         check('tq_metadata', status+' card preserves complete metadata even with long picker')
     return r'''
-float tq_checks,tq_failed,tq_calls,tq_connects,tq_metadata,tq_picker;
-string tq_connect;
+float tq_checks,tq_failed,tq_calls,tq_connects,tq_metadata,tq_picker,tq_layer;
+string tq_connect,tq_preview;
+void(string map) TQ_HomeThumb = { tq_preview=map; tq_layer=1; };
+void(float alpha) TQ_HomeShade = { tq_layer=(tq_layer==1 && alpha>0 && alpha<0.5) ? 2 : -1; };
 vector tq_fill,tq_ink;
 float(string url,float req,string mime="",string form="") TQ_URI = { tq_calls+=1; return TRUE; };
 void(string cmd) TQ_Connect = { tq_connect=cmd; tq_connects+=1; };
@@ -240,7 +256,13 @@ def main():
     marker = 'if (sui_is_released(id))\n\t{\n\t\tmenu_screen = SCREEN_TOURNAMENT;'
     if text.count(marker) != 1:
         raise RuntimeError('Lobbies tile release fixture hook must be unique')
-    home.write_text(text.replace(marker, marker.replace('sui_is_released(id)', 'TRUE')))
+    text = text.replace(marker, marker.replace('sui_is_released(id)', 'TRUE'))
+    for original, sink in (('MH_LobbyThumb(i, map, ui_map_index(map), picpos, pic);', 'TQ_HomeThumb(map);'),
+                           ("sui_fill(picpos, pic, '0.27 0.17 0.04', 0.36, 0);", 'TQ_HomeShade(0.36);')):
+        if text.count(original) != 1:
+            raise RuntimeError('Lobbies thumbnail fixture hook must be unique')
+        text = text.replace(original, sink)
+    home.write_text('void(string map) TQ_HomeThumb;\nvoid(float alpha) TQ_HomeShade;\n'+text)
     mainfile = src/'menu/m_main.qc'; text = mainfile.read_text()
     if text.count('Lob_Init();') != 1:
         raise RuntimeError('menu init fixture hook must be unique')

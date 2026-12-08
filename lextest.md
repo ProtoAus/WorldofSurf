@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2267 Tournament playtest follow-up
+
+- On updated client, game server, and tournament backend, have someone accept, then change seat assignments and map tiers. Confirm acceptance stays and only the active ban/pick view dims. In Public Lobbies, check the gold tile shows the scheduled map and updates to the next round map; the no-map room should still have a gold placeholder.
+- In a two-map tournament with an eliminated seat and an explicit watch-only join, warm up as the eliminated ghost, then confirm the countdown follows an eligible player. Use Mouse 1 and Mouse 2 in both directions and confirm the highlighted target follows the camera. Repeat when a target disconnects and when warmup resumes on the next map.
+- Overlap active players through countdown and GO and check for view bumps or glitches. Check that passing portraits overlap slightly without growing the dark race strip. Watch the remote map change from the old map through the first rendered frame; the card should remain visible, with no black gap. No reduction in actual map load time is assumed.
+
 ## P2260 Local ramp and air-strafe audio
 
 - With the updated client, compare low ping and `cl_delay_packets 240` on a private Source surf server. Scrape should start as you land and fade as you leave, without waiting for the server. An overstrafe in free air should still bring in the wind; the existing short ramp-exit grace and fades should sound natural.

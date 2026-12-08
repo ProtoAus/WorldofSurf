@@ -83,6 +83,10 @@ string(string s) LS_Friendly =
 		return "Connecting to the server";
 	if (s == "starting server...")
 		return "Starting the server";
+	if (s == "waiting for server map")
+		return "Waiting for the server to open the next map";
+	if (s == "preparing the first frame")
+		return "Preparing the first frame";
 	if (s == "receiving map info")
 		return "Receiving map info";
 	if (s == "receiving game state")

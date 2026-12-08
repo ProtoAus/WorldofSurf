@@ -389,13 +389,17 @@ float(float slot, string epoch) Players_Ready =
 
 void(vector scr) Players_DrawHud =
 {
-	local float i, k, n, cap, sz, lh, pad, nw, sw, tw, bw, x, y, ty, showst, showt;
+	local float i, k, n, cap, sz, lh, pad, nw, sw, tw, bw, x, y, ty, showst, showt, watch, watchw, spec, showlist;
 	local float slots[PL_MAXSLOT];
 	local string nm, s, epoch;
 	local vector p, c;
 
-	if (!cvar("hud_players") || rec_wt_on)
-		return;
+	if (rec_wt_on) return;
+	showlist = cvar("hud_players");
+	spec = (serverkey("tournament") != "" && getplayerkeyvalue(player_localnum, "*spectator") == "1");
+	watch = spec ? stof(getplayerkeyvalue(player_localnum, "spectator_target")) - 1 : -1;
+	if (watch == player_localnum || watch < 0 || watch >= PL_MAXSLOT) watch = -1;
+	if (!showlist && !spec) return;
 	epoch = serverkey("fs_historyepoch");
 	n = 0;
 	if (Players_Ready(player_localnum, epoch))
@@ -403,8 +407,8 @@ void(vector scr) Players_DrawHud =
 	for (i = 0; i < PL_MAXSLOT; i = i + 1)
 		if (i != player_localnum && Players_Ready(i, epoch))
 			{ slots[n] = i; n = n + 1; }
-	if (!ui_he_open && (!n || (n < 2 && !cvar("hud_players_solo"))))
-		return;
+	if (!ui_he_open && (!n || (n < 2 && !cvar("hud_players_solo")))) showlist = FALSE;
+	if (!showlist && !spec) return;
 	cap = bound(2, cvar("hud_players_rows"), 32);
 	showst = cvar("hud_players_stage");
 	showt = cvar("hud_players_time");
@@ -431,6 +435,17 @@ void(vector scr) Players_DrawHud =
 	x = p_x - bw + pad;
 	y = p_y;
 	ty = floor((lh - 3 - sz) * 0.5);
+	if (spec)
+	{
+		nm = (watch >= 0) ? strdecolorize(getplayerkeyvalue(watch, "name")) : "";
+		s = (nm != "") ? strcat("Watching: ", nm) : "Waiting for a player";
+		watchw = min(scr_x * 0.4, max(bw, sz * 15));
+		s = Chat_Fit(s, watchw - pad * 2, sz);
+		Players_Plate([p_x - watchw, y], [watchw, lh - 3], TRUE);
+		HUD_Text([p_x - watchw + pad, y + ty], s, sz, SUI_THEME_FOCUS, 1);
+		y += lh;
+	}
+	if (!showlist) { Font_Reset(); return; }
 	HUD_Text([x, y + ty, 0], sprintf("Players %g", n), sz, SUI_THEME_DIM, 1);
 	for (i = 0; i < k; i = i + 1)
 	{
@@ -442,8 +457,8 @@ void(vector scr) Players_DrawHud =
 		}
 		nm = Chat_Fit(strdecolorize(getplayerkeyvalue(slots[i], "name")), nw, sz);
 		c = Players_RGB(slots[i]);
-		Players_Plate([p_x - bw, y], [bw, lh - 3], slots[i] == player_localnum);
-		HUD_Text([x, y + ty, 0], nm, sz, c, 1);
+		Players_Plate([p_x - bw, y], [bw, lh - 3], slots[i] == player_localnum, slots[i] == watch);
+		HUD_Text([x, y + ty, 0], nm, sz, slots[i] == watch ? SUI_THEME_FOCUS : c, 1);
 		Players_Run(slots[i]);
 		if (showst)
 		{
@@ -462,7 +477,8 @@ void(vector scr) Players_DrawHud =
 		}
 	}
 	Font_Reset();
-	HUD_Rect("players", [p_x - bw, p_y, 0], [bw, lh * (k + 1), 0], p);
+	bw = max(bw, watchw);
+	HUD_Rect("players", [p_x - bw, p_y, 0], [bw, lh * (k + 1 + spec), 0], p);
 };
 
 // `players_status`: each slot's *run key and what the lists draw from it (P1821).

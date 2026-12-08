@@ -296,10 +296,16 @@ def register(app, d):
         if m['phase'] in rules.TERMINAL or not (m.get('menu_started') or row['touched'] >= now-IDLE_TTL):
             return None
         if brief:
-            # The menu browser needs no rosters/map pools. Bound its
-            # wire size even with 200 rooms of 72 long-named members.
+            # The menu browser needs just the scheduled/current map, not the pool or roster.
+            mapname = m.get('current_map', '')
+            if m.get('menu_started'):
+                match = tournaments.current(db, m['node'])
+                # Use the map for this match, not the party's frozen first-round map.
+                mapname = match.get('current_map', '') if match and match['id'] == m['id'] else ''
+            if not isinstance(mapname, str) or not rules.MAP_NAME.fullmatch(mapname):
+                mapname = ''
             return dict(id=m['id'], host=m['host'], name=m['name'], capacity=m['capacity'],
-                        phase=m['phase'], revision=m['revision'], members=len(m['players']))
+                        phase=m['phase'], revision=m['revision'], members=len(m['players']), map=mapname)
         # Room chat and who is at the menu right now are for members only.
         out = snapshot(db, m, now)
         out.pop('chat', None)
@@ -572,7 +578,7 @@ def register(app, d):
                             if op == 'configure' and data.get('draft_mode', m.get('draft_mode', 'sequential')) != m.get('draft_mode', 'sequential'):
                                 m['draft_mode'] = data['draft_mode']
                                 for p in m['players']:
-                                    p.update(accepted=0, ready=0, menu_ready=0)
+                                    p.update(ready=0, menu_ready=0)
                             if op == 'leave':
                                 db.execute('DELETE FROM tournament_party_members WHERE account=?', (sid,))
                     if m['phase'] in rules.TERMINAL:

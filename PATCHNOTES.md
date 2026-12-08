@@ -21,6 +21,13 @@
 
 ## next
 
+### P2267 Tournament lobbies, draft turns, and spectating
+
+- Accepted players stay accepted when the host edits the room. The screen dims around your map choices when it is your turn to ban or pick.
+- The gold tournament lobby tile shows the scheduled or current map. The race strip fades downward and leading avatars move slightly lower and in front without growing the strip.
+- Tournament players pass through each other without a conflicting collision prediction. The loading screen stays visible while the next map is prepared.
+- Eliminated players can practice as ghosts in warmup and watch active competitors in the match. Mouse 1 and Mouse 2 cycle targets, and the current target is highlighted in the top right.
+
 ### P2265 Crash jokes react to hard wall hits
 
 - Hard wall hits can trigger WASTED, YOU DIED, and the optional Quake ragdoll even if you keep sliding fast along the wall. Ramp boards, fast ramp redirects, and light wall scrapes stay quiet.

@@ -538,8 +538,8 @@ float() TRace_Wanted =
 
 void(vector scr) TRace_Draw =
 {
-	local float i, j, k, n, sc, w, x0, y0, bh, face, slot, f, have, lane, lanes, ly, th, px, place, mine, dt, nl, old, u;
-	local float slots[8], slotof[8], xs[8], laneof[8], lastx[3];
+	local float i, j, k, n, sc, w, x0, y0, bh, face, slot, f, have, ly, px, place, mine, dt, old, u, h, e, overlap;
+	local float slots[8], slotof[8], xs[8];
 	local string who, name, tm, phase;
 	local entity b;
 	local vector col, o;
@@ -552,7 +552,7 @@ void(vector scr) TRace_Draw =
 	y0 = floor(10 * sc + cvar("hud_tourrace_y") * scr_y);
 	bh = 6 * sc;
 	face = 18 * sc;
-	Font_Set(ui_font_ui); px = Font_Px(6.5 * sc); th = px + 2;
+	Font_Set(ui_font_ui); px = Font_Px(6.5 * sc);
 	dt = bound(0, cltime - trc_frame, 0.1); trc_frame = cltime;
 	// Who: competitors still in, by their connected slot.
 	n = 0;
@@ -586,32 +586,15 @@ void(vector scr) TRace_Draw =
 		xs[n - 1] = x0 + trc_show[slot] * w;
 	}
 	if (!n) return;
-	// Lanes first: the backdrop and the timer's push-down follow the rows actually used.
-	lanes = 3;
-	for (j = 0; j < lanes; j += 1) lastx[j] = -999999;
-	for (j = 0; j < n; j += 1) laneof[j] = 0;
-	nl = 1;
-	for (k = 0; k < n; k += 1)
-	{
-		i = -1;
-		for (j = 0; j < n; j += 1)
-			if (laneof[j] == 0)
-			{
-				if (i < 0) i = j; // QC's || does not short-circuit: xs[i] must not be read at -1
-				else if (xs[j] < xs[i]) i = j;
-			}
-		if (i < 0) break;
-		lane = 0;
-		while (lane < lanes - 1 && xs[i] - lastx[lane] < face + 4 * sc) lane += 1;
-		lastx[lane] = xs[i];
-		laneof[i] = lane + 1;
-		nl = max(nl, lane + 1);
-	}
-	// The timer column moves by a height fixed per field size, not by how the riders bunch (a third row overlaps).
-	tour_racebot = y0 + bh + 5 * sc + min(2, n) * (face + th + 3 * sc); tour_raceat = cltime;
+	// The strip and its timer clearance stay the same height as avatars pass.
+	tour_racebot = y0 + bh + face + px + 12 * sc; tour_raceat = cltime;
 	tour_racetop = y0 - 6 * sc; tour_racex0 = x0 - 60 * sc; tour_racex1 = x0 + w + 60 * sc;
+	h = tour_racebot; e = 54 * sc;
+	col = '0.03 0.04 0.07';
+	TFx_Quad([tour_racex0, tour_racetop], [tour_racex0 + e, tour_racetop], [tour_racex0 + e, h], [tour_racex0, h], col, 0, 0.48, 0, 0);
+	TFx_Quad([tour_racex0 + e, tour_racetop], [tour_racex1 - e, tour_racetop], [tour_racex1 - e, h], [tour_racex0 + e, h], col, 0.48, 0.48, 0, 0);
+	TFx_Quad([tour_racex1 - e, tour_racetop], [tour_racex1, tour_racetop], [tour_racex1, h], [tour_racex1 - e, h], col, 0.48, 0, 0, 0);
 	// The track: start post, teleport ticks, the chequered finish.
-	TFx_Band(scr_x * 0.5, y0 - 6 * sc, w + 120 * sc, bh + 5 * sc + nl * (face + th + 3 * sc) + 8 * sc, '0.03 0.04 0.07', 0.36);
 	_sui_round_draw([x0, y0], [w, bh], bh * 0.5, SUI_THEME_WELL, 0.9);
 	if (have)
 		for (j = 1; j < trc_n; j += 1)
@@ -627,7 +610,6 @@ void(vector scr) TRace_Draw =
 		HUD_TextDraw([x0 - stringwidth(tm, TRUE, [px, px]) - 10 * sc, y0 - px * 0.3], tm, px, '0.7 0.72 0.78', 0.8);
 	}
 	// Place by progress, ties by roster order (each marker gets its own place), leader drawn last.
-	nl = 0;
 	for (k = n - 1; k >= 0; k -= 1)
 	{
 		i = -1;
@@ -643,7 +625,11 @@ void(vector scr) TRace_Draw =
 		who = argv(1); name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
 		slot = slotof[i]; mine = (slot == player_localnum);
 		col = Players_RGB(slot);
-		ly = y0 + bh + 5 * sc + (laneof[i] - 1) * (face + th + 3 * sc);
+		overlap = 0;
+		for (j = 0; j < n; j += 1)
+			if (xs[j] < xs[i] || (xs[j] == xs[i] && j > i))
+				overlap = max(overlap, 1 - (xs[i] - xs[j]) / face);
+		ly = y0 + bh + 5 * sc + overlap * 5 * sc;
 		drawfill([xs[i] - 1, y0 + bh], [2, ly - y0 - bh + 1], col, 0.8, 0);
 		TFx_Face([xs[i], ly + face * 0.5], face, who, name, col, mine ? 2.5 * sc : 1.5 * sc, mine ? 1 : 0.92);
 		if (getplayerkeyvalue(slot, "*tqbuzz") == "1") TFx_Ring([xs[i], ly + face * 0.5], face * 0.62, 2 * sc, '1 0.82 0.2', 0.5 + 0.4 * sin(cltime * 8));

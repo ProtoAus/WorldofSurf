@@ -131,6 +131,7 @@ entity() SV_SelectSpawnPoint =
 // client can tell whose stats it is being sent (a spectator gets the target's).
 .float run_statowner;
 
+void(entity p) Lobby_ApplyDimensions;
 void() PutClientInServer =
 {
 	local entity spot;
@@ -297,6 +298,7 @@ void() PutClientInServer =
 	if (self.maxspeed <= 0)
 		self.maxspeed = PM_RUN_SPEED;
 
+	Lobby_ApplyDimensions(self);
 	spot = SV_SelectSpawnPoint();
 	if (spot)
 	{

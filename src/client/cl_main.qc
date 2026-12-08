@@ -2106,6 +2106,13 @@ float(float evtype, float scanx, float chary, float devid) CL_InputEvent =
 	}
 
 	took = CL_InputChain(evtype, scanx, chary, devid);
+	// Use the native camera, not the surfing binds (M1 is normally duck, M2 jump).
+	if (!took && cl_input_real && evtype == IE_KEYDOWN && (bit == CLB_M1 || bit == CLB_M2) &&
+	    !UI_CursorHeld() && !chat_typing && getplayerkeyvalue(player_localnum, "*spectator") == "1" && serverkey("tournament") != "")
+	{
+		if (!(cl_btn_taken & bit)) localcmd(bit == CLB_M1 ? "trackcycle\n" : "trackcycle prev\n");
+		took = TRUE;
+	}
 	if (evtype == IE_KEYUP)
 		Spec_KeyUp(scanx);
 	// After the chain: the engine reads the modifiers before it marks this key

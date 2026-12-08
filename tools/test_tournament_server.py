@@ -218,12 +218,14 @@ void() TQ_TestFrame =
     lobby_alpha = 0.8;
     av = spawn(); e.lobby_av = av; av.SendEntity = Pose_Send; av.alpha = lobby_alpha;
     Tour_Play(e, FALSE);
-    strunzone(tq_phase); tq_phase = strzone("countdown");
-    Tour_PlayWindow(e);
-    TQ_Test(e.tq_role == 3 && Tour_CanSurf(e) && !Tour_PreThink(e) && !e.run_pmhold,
-            "eliminated seat remains a moving player even during countdown");
+    strunzone(tq_phase); tq_phase = strzone("loading"); tq_arrived = TRUE;
+    TQ_Test(e.tq_role == 3 && Tour_CanSurf(e) && !e.run_pmhold,
+            "eliminated seat can practice during warmup");
     TQ_Test(av.alpha == 0.25 && av.pb_lk2_y == 64, "eliminated body publishes quarter alpha to both avatar paths");
+    strunzone(tq_phase); tq_phase = strzone("countdown");
+    TQ_Test(!Tour_CanSurf(e), "eliminated seat cannot surf the scored countdown");
     strunzone(tq_phase); tq_phase = strzone("live"); tq_goat = time - 2; tq_live = TRUE;
+    TQ_Test(!Tour_CanSurf(e), "eliminated seat cannot surf the scored round");
     queued = tq_qwrite; Tour_RunStart(e); Tour_Finished(e);
     TQ_Test(!e.tq_runround && tq_qwrite == queued, "ghost cannot score a tournament run");
     Tour_Disconnected(e);
