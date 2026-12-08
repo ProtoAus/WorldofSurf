@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2248: pre-loss air-strafe warning and smooth ramp sound by default (QC only; no engine pin, physics or qcbuild change).
 # P2247: adjustable strafe wind onset and selectable mounted wind/slide sounds (QC only; no engine pin, physics or qcbuild change).
 # P2246: one decimal on net_graph In/Out packet rates (client display only; no protocol or qcbuild change).
 # P2245: mounted strafe wind and ramp slide, with opt-in spatial lobby ramp audio (QC only; no engine pin, physics or qcbuild change).
@@ -1016,7 +1017,7 @@ commit   3901b2ce3733686117ec3da34e88880a22722518
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2246
-patch    2247
+patch    2248
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
 # P2223-P2228 (Akatosh's 300 ms list): footsteps from the predicted moves; Momentum's absent SnapVelocityToDestAngles = 1 and legacy teleport `mode` 1-3; another track's START inert during a run; shipped-dialect trigger_setspeed held every command while touching; noclip speed notches as warp ops WOP_NCUP/NCDOWN 193/192 (fs_wopnc), predicted from their command; joke screens behind hud_jokes (default 0, surf only). Game QC only (no engine pin, protocol or qcbuild change).
 # P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).

@@ -1,3 +1,5 @@
+#define GA_RAMP_DEFAULT 1
+
 float(string name) GA_SurfVariant =
 {
 	return bound(0, floor(cvar(name) + 0.5), 2);
@@ -7,10 +9,10 @@ float(string name) GA_SurfVariant =
 void() GA_RegisterLevel =
 {
 	registercvar("sfx_strafe", "1", 32);
-	registercvar("sfx_strafe_threshold", "0.015", 32);
+	registercvar("sfx_strafe_threshold", "0.35", 32);
 	registercvar("sfx_strafe_variant", "0", 32);
 	registercvar("sfx_ramp", "1", 32);
-	registercvar("sfx_ramp_variant", "0", 32);
+	registercvar("sfx_ramp_variant", ftos(GA_RAMP_DEFAULT), 32);
 	registercvar("sfx_lobby", "0", 32);
 	registercvar("cl_game_sfx", "1", 32); // archive
 	registercvar("cl_game_sfx_rev", "0", 32);

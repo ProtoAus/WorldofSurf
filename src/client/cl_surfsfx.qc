@@ -10,30 +10,30 @@ entity sfa_near[SFA_VOICES];
 float sfa_dist[SFA_VOICES];
 string sfa_wind_path[SFA_VARIANTS], sfa_slide_path[SFA_VARIANTS];
 float sfa_wind_trim[SFA_VARIANTS], sfa_slide_trim[SFA_VARIANTS];
-float sfa_wind_pick, sfa_slide_pick, sfa_wind_skin, sfa_wind, sfa_rampat, sfa_count;
+float sfa_wind_pick, sfa_slide_pick, sfa_wind_skin, sfa_wind, sfa_rampat, sfa_count, sfa_stress;
 .float sfa_skin, sfa_level, sfa_pitch, sfa_speed, sfa_rank;
 .entity sfa_owner, sfa_source;
 
-// Isolate AirAccelerate's horizontal speed change from gravity, clips and boosters.
-float(float speed, float c, float accel, float cap) SurfSfx_Loss =
+float(float c, float push, float cap) SurfSfx_Grade =
 {
-	local float push, loss2;
-	push = min(accel, cap - c);
-	if (speed <= 0 || push <= 0) return 0;
-	loss2 = -push * (2 * c + push);
-	if (loss2 <= 0) return 0;
-	return loss2 / (speed + sqrt(max(0, speed * speed - loss2)));
+	if (push <= 0 || cap <= 0) return 0;
+	// AirAccelerate changes squared speed by push * (2*c + push).
+	// 0.5 is speed-neutral, above is loss. Track the fast side, not bar pixels.
+	return bound(0, 0.5 - (c + 0.5 * push) / (2 * cap), 1);
 };
 
-float(float loss, float threshold) SurfSfx_WindLevel =
+float(float grade, float threshold) SurfSfx_WindLevel =
 {
-	return 0.30 * sqrt(bound(0, (loss - max(0, threshold)) / 7, 1));
+	threshold = bound(0, threshold, 1);
+	if (grade <= threshold) return 0;
+	// Give the start of the fade enough level to hear over the map ambience.
+	return 0.05 + 0.30 * sqrt((grade - threshold) / (1 - threshold));
 };
 
-float(vector vel) SurfSfx_Stress =
+float(vector vel) SurfSfx_StrafeLevel =
 {
 	local vector wish;
-	local float speed, wishspeed, maxspeed, aircap, aa, dt, fric, loss;
+	local float speed, wishspeed, maxspeed, aircap, aa, dt, fric, c, cap, push;
 
 	if (!getinputstate(clientcommandframe)) return 0;
 	makevectors([0, input_angles_y, 0]);
@@ -53,9 +53,14 @@ float(vector vel) SurfSfx_Stress =
 	wishspeed = min(wishspeed, maxspeed);
 	vel_z = 0;
 	speed = vlen(vel);
-	loss = SurfSfx_Loss(speed, vel * wish, aa * wishspeed * dt * fric, min(aircap, wishspeed));
-	// The bar's pixel travel/sensitivity must not change when the feedback sounds.
-	return SurfSfx_WindLevel(loss, cvar("sfx_strafe_threshold"));
+	if (speed <= 100) return 0;
+	c = vel * wish;
+	cap = min(aircap, wishspeed);
+	push = min(aa * wishspeed * dt * fric, cap - c);
+	sfa_stress = SurfSfx_Grade(c, push, cap);
+	// Taper the early cue on slow hops and very small movement input.
+	return SurfSfx_WindLevel(sfa_stress, cvar("sfx_strafe_threshold"))
+	       * bound(0, (speed - 100) / 300, 1) * bound(0, push / aircap, 1);
 };
 
 float(float speed) SurfSfx_RampLevel =
@@ -138,7 +143,7 @@ void() SurfSfx_StopLocal =
 {
 	if (sfa_wind) stopsound(sfa_local, CHAN_VOICE);
 	if (sfa_local && sfa_local.sfa_level) stopsound(sfa_local, CHAN_BODY);
-	sfa_wind = 0;
+	sfa_wind = sfa_stress = 0;
 	if (sfa_local) sfa_local.sfa_level = 0;
 	sfa_rampat = -1;
 };
@@ -162,6 +167,7 @@ void() SurfSfx_Pick =
 	wind = GA_SurfVariant("sfx_strafe_variant");
 	slide = GA_SurfVariant("sfx_ramp_variant");
 	if (!sfa_wind_path[wind]) wind = 0;
+	if (!sfa_slide_path[slide]) slide = GA_RAMP_DEFAULT;
 	if (!sfa_slide_path[slide]) slide = 0;
 	sfa_wind_pick = sfa_wind_path[wind] ? wind : -1;
 	sfa_slide_pick = sfa_slide_path[slide] ? slide : -1;
@@ -307,7 +313,7 @@ void(float active) SurfSfx_Frame =
 		ground = pmove_onground;
 		vel = pmove_vel;
 	}
-	wantwind = wantslide = 0;
+	wantwind = wantslide = sfa_stress = 0;
 	contact = (!ground && getstatf(STAT_FS_RAMPCONTACT));
 	speed = vlen(vel);
 	if (contact)
@@ -319,7 +325,7 @@ void(float active) SurfSfx_Frame =
 	// through short contact gaps rather than sounding a false warning while riding.
 	if (sfa_wind_pick >= 0 && !ground && !contact && cltime - sfa_rampat > 0.08 && cvar("sfx_strafe") > 0
 	    && serverkeyfloat("pm_physicsmode") == 1)
-		wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_Stress(vel);
+		wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_StrafeLevel(vel);
 
 	if (!sfa_local && (wantwind >= SFA_FLOOR || wantslide >= SFA_FLOOR)) sfa_local = spawn();
 	if (!sfa_local) return;
@@ -340,6 +346,6 @@ void() SurfSfx_Info =
 	else slide = 0;
 	print(sprintf("surfsfx: mounted wind/ramp %g/%g; local gain %.3f/%.3f; ramp pitch %.1f%%; lobby voices %g\n",
 	              sfa_wind_pick >= 0, sfa_slide_pick >= 0, sfa_wind, slide, pitch, sfa_count));
-	print(sprintf("surfsfx: threshold %g units/s per tick; wind/ramp variants %g/%g (-1 unmounted)\n",
-	              max(0, cvar("sfx_strafe_threshold")), sfa_wind_pick, sfa_slide_pick));
+	print(sprintf("surfsfx: strafe grade %.3f, threshold %g (loss above 0.5); wind/ramp variants %g/%g (-1 unmounted)\n",
+	              sfa_stress, bound(0, cvar("sfx_strafe_threshold"), 1), sfa_wind_pick, sfa_slide_pick));
 };

@@ -21,9 +21,12 @@
 
 ## next
 
+### P2248 Hear the strafe warning before losing speed
+- Strafe wind is easier to hear and can warn before a turn costs speed. Wind onset in Settings > Audio defaults to 35%. Set it to 50% to hear it only once you start losing speed, or lower it for an earlier warning.
+- Smooth Concrete is now the default ramp sound. Rough Concrete and Metal are still available.
+
 ### P2247 Tune your surf sounds
-- Strafe wind starts a little sooner. Lower sfx_strafe_threshold to hear smaller losses or set it to 0.04 for the previous timing.
-- Pick from three wind sounds and three ramp sounds in Settings > Audio. The original sounds are still the defaults.
+- Pick from three wind sounds and three ramp sounds in Settings > Audio. The originals are still available as variant 0.
 
 ### P2246 More precise netgraph packet rates
 - The In and Out packet rates in net_graph now show one decimal place instead of rounding to whole packets per second.

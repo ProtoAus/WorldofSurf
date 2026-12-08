@@ -232,6 +232,12 @@ void(float t) MSet_MoveSfxSlide =
 	dprint(sprintf("settings: movement sounds -> %s\n", ftos(t)));
 };
 
+void(float t) MSet_WindOnset =
+{
+	t = bound(0, t, 1);
+	if (t != cvar("sfx_strafe_threshold")) cvar_set("sfx_strafe_threshold", ftos(t));
+};
+
 // ---------------------------------------------------------------- sections --
 
 void() MSet_Controls =
@@ -268,10 +274,15 @@ void() MSet_Audio =
 	r = MSet_Slider("set_movesfx", "set_movesfx_down", "set_movesfx_up", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_MoveSfxSlide);
 	if (r) MSet_MoveSfxSlide(v + r * 0.05);
-	cy = MSet_Row("Strafe wind", "Gets louder as air strafing costs speed");
+	cy = MSet_Row("Strafe wind", "Warns when your air strafe is too sharp");
 	hit = MSet_Seg("set_strafesfx", cy, "off|on", cvar("sfx_strafe") > 0);
 	if (hit >= 0) MM_Seta("sfx_strafe", ftos(hit));
-	cy = MSet_Row("Wind sound", "Tune the onset with sfx_strafe_threshold");
+	cy = MSet_Row("Wind onset", "Lower warns earlier; 50% starts at speed loss");
+	v = bound(0, cvar("sfx_strafe_threshold"), 1);
+	r = MSet_Slider("set_wind_onset", "set_wind_earlier", "set_wind_later", cy, v, 20,
+	                sprintf("%g%%", floor(v * 100 + 0.5)), MSet_WindOnset);
+	if (r) MSet_WindOnset(v + r * 0.05);
+	cy = MSet_Row("Wind sound", "Choose the wind loop");
 	hit = MSet_Seg("set_wind_variant", cy, "Tunnel|Deep|Open", GA_SurfVariant("sfx_strafe_variant"));
 	if (hit >= 0) MM_Seta("sfx_strafe_variant", ftos(hit));
 	cy = MSet_Row("Ramp slide", "Slide sound while riding a ramp");

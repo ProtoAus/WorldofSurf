@@ -1,8 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2248 Earlier strafe warning
+
+- Compare `sfx_strafe_threshold 0.2`, `0.35` (new default), and `0.5`. Hold a near-limit air strafe. At 0.5 the warning should only come in as speed starts dropping; below 0.5 it should start earlier and be audible without getting in the way of a normal jump. Ground, no-input flight and ramp contact should not trigger it. `surfsfx_info` shows the normalized grade, where 0.5 is neutral.
+- With fresh settings, confirm the default slide is Smooth Concrete (`sfx_ramp_variant 1`), and compare its volume on a slow ramp and a fast one.
+
 ## P2247 Surf audio tuning
 
-- Compare `sfx_strafe_threshold 0`, `0.015` (new default), and `0.04` (old default) on light overstrafes. Lower should sound sooner but still stay quiet on speed-gaining turns. Try Wind sound and Slide sound in Settings > Audio. Change `sfx_strafe_variant` or `sfx_ramp_variant` between 0, 1 and 2 during a sustained cue and listen for a short fade rather than a click. On a lobby, a listener's slide choice should also apply to nearby riders.
+- Try Wind sound and Slide sound in Settings > Audio. Change `sfx_strafe_variant` or `sfx_ramp_variant` between 0, 1 and 2 during a sustained cue and listen for a short fade rather than a click. On a lobby, a listener's slide choice should also apply to nearby riders. See P2248 for current onset settings.
 
 ## P2246 Netgraph packet-rate precision
 
