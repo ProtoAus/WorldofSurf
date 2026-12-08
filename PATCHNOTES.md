@@ -25,7 +25,7 @@
 
 - Tier, Library, favourites and sorting stay available in every Maps ruleset. Drag **Mode** between Surf, Bhop, Ahop and Climb/KZ.
 - Newly published Ahop courses appear under Ahop, even when they do not start with `ahop_`.
-- Pick **Counter-Strike 1.6 → Surf** to play Source surf maps with CS 1.6 movement. Zoned main courses keep a separate online leaderboard; GoldSrc button courses remain untimed.
+- Pick **Surf** under **Counter-Strike 1.6** to play Source surf maps with CS 1.6 movement. Zoned main courses keep a separate online leaderboard; GoldSrc button courses remain untimed.
 
 ### P2256 Vulkan shadows for cutout materials
 - On supported Source maps, visible cutout surfaces now cast sun shadows in Vulkan. The holes in the material stay open in the shadow, and turning off World shadows still disables these casts.
