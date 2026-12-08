@@ -1477,7 +1477,7 @@ float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and w
   echoed pm_noclipspeed), so scrolling read as rubber-band.  Each notch now rides one usercmd as a warp op
   (WOP_NCUP/NCDOWN, fs_wopnc): the server sets ncspeed in that command's PlayerPreThink, before the move reads
   it, and the prediction hook flies every command from that one at the new speed until the echo makes the
-  engine's own value agree.  The noclip mover is exact (velocity = direction * maxspeed * factor, pm_source.c
+  engine's own value agree.  The classic noclip mover is exact (velocity = direction * maxspeed * factor, pm_source.c
   PMSrc_NoClipMove), so the correction is a rescale.  Without the op (an older server, a hosted game, TAS) a
   gesture sends one ncspeed after 0.15 s without a notch, predicted from a guessed command: a setinfo's
   arrival is the reliable stream's, measured from one command early to seven late.
@@ -1485,7 +1485,7 @@ float nc_wheel_v, nc_wheel_t;      // P1383: the last speed the wheel set, and w
 #define NC_OPS 32
 // Each op this client queued: its warp-op ring slot and queue number (the slot is reused, the number is not),
 // the command it rode once sent (0 before), and the speed it sets.  nc_kv 0 = an empty entry.
-float nc_kslot[NC_OPS], nc_kq[NC_OPS], nc_kseq[NC_OPS], nc_kv[NC_OPS];
+float nc_kslot[NC_OPS], nc_kq[NC_OPS], nc_kseq[NC_OPS], nc_kv[NC_OPS], nc_kbase[NC_OPS];
 float nc_kn;                       // the next entry written
 float nc_kacked;                   // when the newest op's command was first seen acked (the drop test)
 float nc_sync_v, nc_block_t;       // the speed to write back into our own userinfo; ops wait until nc_block_t
@@ -1606,33 +1606,53 @@ float() Noclip_OpsCheck =
 	return -1;
 };
 
-void(float seq) Noclip_PredMove =
+float(float seq) Noclip_PredTarget =
 {
-	local float eng, want, k, best;
+	local float k, best, nextop;
 
-	if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
-		return;
-	eng = Noclip_EngineSpeed();
-	best = -1;
+	best = nextop = -1;
 	if (Noclip_OpsCheck() >= 0)
 		for (k = 0; k < NC_OPS; k = k + 1)
-			if (nc_kv[k] > 0 && nc_kseq[k] > 0 && nc_kseq[k] <= seq)
+		{
+			if (nc_kv[k] <= 0 || nc_kseq[k] <= 0)
+				continue;
+			if (nc_kseq[k] <= seq)
 			{
 				if (best < 0)
 					best = k;
 				else if (nc_kseq[k] > nc_kseq[best])
 					best = k;
 			}
+			else if (nextop < 0)
+				nextop = k;
+			else if (nc_kseq[k] < nc_kseq[nextop])
+				nextop = k;
+		}
 	if (best >= 0)
-		want = nc_kv[best];
-	else
-	{
-		Noclip_ReqCheck();
-		if (!nc_req_v)
-			return;
-		want = (seq >= nc_req_seq) ? nc_req_v : nc_req_base;
-	}
-	if (want == eng || eng <= 0)
+		return nc_kv[best];
+	// A reliable serverinfo update may arrive before the movement ack. Don't
+	// replay commands before the notch at the new speed in that window.
+	if (nextop >= 0)
+		return nc_kbase[nextop];
+	Noclip_ReqCheck();
+	if (!nc_req_v)
+		return 0;
+	return (seq >= nc_req_seq) ? nc_req_v : nc_req_base;
+};
+
+void(float seq) Noclip_PredMove =
+{
+	local float eng, want;
+
+	if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
+		return;
+	// Smooth flight's velocity contains momentum from past commands. Give
+	// the native mover the notch's target in PreMove; never scale that momentum.
+	if (predinput_version >= 2241 && (predmove_buttons & WOP_BUTTON_NCSMOOTH) && serverkeyfloat("pm_noclipsmooth"))
+		return;
+	eng = Noclip_EngineSpeed();
+	want = Noclip_PredTarget(seq);
+	if (!want || want == eng || eng <= 0)
 		return;
 	predmove_vel = predmove_vel * (want / eng);
 	predmove_org = predmove_org0 + (predmove_org - predmove_org0) * (want / eng);
@@ -1668,7 +1688,7 @@ float() Noclip_OpOK =
 // One notch; also `noclip_step up|down` (P2227), for a bind or a rig.
 void(float up) Noclip_Step =
 {
-	local float ns, ms, queued;
+	local float ns, ms, queued, before;
 
 	// P1383: the speed the server is flying this player at (P1383 servers tell each client its own);
 	// notches inside a round trip step from this client's own last value (review 2).
@@ -1677,6 +1697,7 @@ void(float up) Noclip_Step =
 		ns = nc_wheel_v;
 	if (ns <= 0)
 		ns = cvar("pm_noclipspeed");
+	before = (ns > 0) ? ns : 4;
 	ns = FS_NoclipNotch(ns, up);                // P2227: the server's arithmetic for the op
 	// Nested, not &&: QuakeC evaluates every operand, and WarpOp_Queue reads a ring that exists only once
 	// WarpOp_Able has succeeded (a null pointer before), besides queueing an op the guards refused.
@@ -1695,6 +1716,7 @@ void(float up) Noclip_Step =
 		nc_kq[nc_kn] = wop_q[wop_slot];
 		nc_kseq[nc_kn] = 0;
 		nc_kv[nc_kn] = ns;
+		nc_kbase[nc_kn] = before;
 		nc_kn = (nc_kn + 1) % NC_OPS;
 		nc_kacked = 0;
 		nc_sync_v = ns;

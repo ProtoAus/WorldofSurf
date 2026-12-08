@@ -21,6 +21,10 @@
 
 ## next
 
+### P2241 Smooth noclip flight
+- Noclip now eases into starts, stops and turns by default without making flight sluggish. Set cl_noclipsmooth 0 for classic noclip.
+- Sprint and Shift+mouse wheel speed changes ease into their new speed and respond immediately in multiplayer on updated servers.
+
 ### P2240 Replay video: 64 subframes and speedometer-only HUD
 - Select Custom motion blur to use up to 64 subframes at 30, 60 or 120 FPS with FFmpeg. More subframes take longer to render.
 - Select Speedometer only to record just the replay's speed, even if your normal speedometer is disabled. Hidden and Shown are still available.

@@ -26,6 +26,9 @@ float predinput_held;           // Patch 754: the engine predicts through PM_NON
 vector wop_ackorg;              // P1555: predinput_origin on a chain's first command, the acknowledged origin
 float predinput_entgravity;     // P1211: preloaded with the server's gravity; WOP_GRAVITY sets this piece's
 float predinput_version;        // P1211: 1211+ on an engine that takes WOP_GRAVITY (older ones reject the mask)
+float predinput_noclipspeed;     // P2241: target speed of this smooth noclip command, 0 leaves it alone
+#define WOP_BUTTON_NCSMOOTH 32  // native BUTTON_NOCLIP_SMOOTH (pmove.h)
+float(float seq) Noclip_PredTarget;
 
 #define WOP_PM_NORMAL 0
 #define WOP_PM_OLDSPEC 1                // P1706: engine PM_OLD_SPECTATOR (a server's noclip for old clients)
@@ -92,6 +95,7 @@ float  wop_tok, wop_tokt;       // SV_SaveLocRate's bucket, mirrored
 string wop_why;                 // Patch 1207: why the last WarpOp_Able/Reset said no (a constant)
 float  wop_pmt, wop_pmt_seq, wop_pmt_t; // P1706: the newest replayed command's movetype after its ops
 float  wop_ncat;                // P1706: cltime a noclip op was last carried (PE_ServerPrint)
+float  wop_ncon_seq;             // P2241: bridge input sampling until the server acks noclip-on
 float  wop_holdnc;              // P1706: the mode a noclip op under a hold asked its release for; -1 none
 vector wop_predload_org;        // P1706: where that predicted load lands (WarpOp_PredLoad matches its event)
 float  wop_predload;            // P1706: the command of the last load-type op carried predicted; -1 blind
@@ -1542,8 +1546,14 @@ float() WarpOp_LoadAnswered =
 // CSQC_Input_Frame: the oldest queued op rides this command.
 void() WarpOp_InputFrame =
 {
-	local float i, best, bq;
+	local float i, best, bq, smooth;
 	local vector a;
+
+	smooth = FALSE;
+	if (predinput_version >= 2241 && cvar("cl_noclipsmooth") != 0 && serverkeyfloat("pm_noclipsmooth") != 0)
+		smooth = TRUE;
+	if (smooth && wop_ncon_seq > servercommandframe && wop_ncon_seq <= clientcommandframe)
+		input_buttons = input_buttons | WOP_BUTTON_NCSMOOTH;
 
 	// Only where PM_NONE is a hold this module can release (sv_nqplayerphysics is not).
 	predinput_held = (cvar("cl_warpop") && serverkey("fs_wop") == "1");
@@ -1570,6 +1580,15 @@ void() WarpOp_InputFrame =
 	if (wop_resetq && wop_q[best] == wop_resetq)
 		wop_resetseq = clientcommandframe;
 	input_impulse = wop_op[best];
+	// Several commands can be sampled before the native mover sees the new mode.
+	if (input_impulse == WOP_NOCLIPON)
+	{
+		wop_ncon_seq = clientcommandframe;
+		if (smooth)
+			input_buttons = input_buttons | WOP_BUTTON_NCSMOOTH;
+	}
+	else if (input_impulse == WOP_NOCLIPOFF)
+		wop_ncon_seq = 0;
 	a = wop_ang[best];
 	if (a_z)
 	{
@@ -1827,6 +1846,9 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 	// P1211: the trigger mirror's gravity and delayed velocity rows (cl_triggers.qc TG_PreMove).
 	if (seat)
 		return;
+	if (predinput_version >= 2241 && serverkeyfloat("pm_noclipsmooth") &&
+	    (predinput_pmtype == WOP_PM_SPECTATOR || predinput_pmtype == WOP_PM_OLDSPEC))
+		predinput_noclipspeed = Noclip_PredTarget(seq);
 	TG_PreMove(seq, seconds, offset, predinput_apply & WOP_HOLD, predinput_velocity, predinput_entgravity);
 	if (tg_pm_velon)
 	{
