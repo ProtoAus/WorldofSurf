@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -39,6 +40,11 @@ class ShipGuardTests(unittest.TestCase):
     def setUpClass(cls):
         cls.files, cls.dirs, cls.globs = shipguard.resolve_shipset()
         cls.rows = scan(cls.files, cls.dirs)
+
+    def setUp(self):
+        fixture = TemporaryDirectory(prefix='wos-shipguard-')
+        self.addCleanup(fixture.cleanup)
+        self.root = Path(fixture.name)
 
     def test_release_disk_policy_accepts_current_declared_paths(self):
         output = io.StringIO()
