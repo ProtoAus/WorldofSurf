@@ -21,6 +21,9 @@
 
 ## next
 
+### P2256 Vulkan shadows for cutout materials
+- On supported Source maps, visible cutout surfaces now cast sun shadows in Vulkan. The holes in the material stay open in the shadow, and turning off World shadows still disables these casts.
+
 ### P2254 Shadow controls in Graphics
 - Open Graphics (X by default) > Lighting to choose Shadows. Renderer default keeps Vulkan beta shadows on eligible maps; Off disables live shadows without changing baked lighting. Blob shadows are OpenGL only.
 - Turn off World shadows to stop map geometry casting without turning off supported player and prop shadows. OpenGL also has a Model casters setting, including Players only.
