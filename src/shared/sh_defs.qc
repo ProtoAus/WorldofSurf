@@ -33,6 +33,8 @@
 
 // Typed extension of the CSQC entity stream (body flag byte bit 128).
 #define ENTWIRE_TYPED 128
+// Untyped avatar header: contact on this POSE, no additional payload (old clients ignore it).
+#define PB_RAMP     32
 #define ENTWIRE_TRIGSTATE 1
 #define ENTWIRE_PORTALSTATE 2
 #define ENTWIRE_PSYSSTATE 3     // Patch 1028: an info_particle_system's Start/Stop

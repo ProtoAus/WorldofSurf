@@ -430,7 +430,7 @@ float(entity to, float sf) Pose_Send =
 	if (to.pb_watch == p || to.pb_dwatch == p)
 		f = f | PB_POSE | PB_SPEC | PB_RUN | (sf & PB_STATE);
 
-	WriteByte(MSG_ENTITY, f);
+	WriteByte(MSG_ENTITY, f | (((f & PB_POSE) && (self.pb_qf_x & PBR_RAMP)) ? PB_RAMP : 0));
 	n = 1;
 	if (f & PB_LOOK)
 	{

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2245: mounted strafe wind and ramp slide, with opt-in spatial lobby ramp audio (QC only; no engine pin, physics or qcbuild change).
 # P2242: Vulkan glass copies, Source material and flat-water fog, Tensor2 animated shields and ordinary Source prop-shadow reach (client renderer only; no mover, protocol or qcbuild change).
 # P2241: smooth noclip by default (Source/AG client + server engine and CSQC; falls back to classic on older engines; no packet format or normal mover change).
 # P2240: up to 64 motion-blur subframes and a speedometer-only HUD in replay video (client engine and QC; no mover, protocol or qcbuild change).
@@ -1013,7 +1014,7 @@ commit   93ab31ec1664cab3823278324a7e8a648b25bad0
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2244
-patch    2244
+patch    2245
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
 # P2223-P2228 (Akatosh's 300 ms list): footsteps from the predicted moves; Momentum's absent SnapVelocityToDestAngles = 1 and legacy teleport `mode` 1-3; another track's START inert during a run; shipped-dialect trigger_setspeed held every command while touching; noclip speed notches as warp ops WOP_NCUP/NCDOWN 193/192 (fs_wopnc), predicted from their command; joke screens behind hud_jokes (default 0, surf only). Game QC only (no engine pin, protocol or qcbuild change).
 # P2221: vote refusal replies (too long, tournament, one command a second) at most once a second per player; a refusal no longer uses up the next vote command (server QC only; no engine pin, protocol or qcbuild change).

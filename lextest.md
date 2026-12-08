@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2245 Surf audio
+
+- In Settings > Audio, leave Strafe wind and Ramp slide on. Air-strafe on either side of the bar's speed-loss threshold; the wind should stay quiet when adding speed and build as you overstrafe. Ride a ramp below 600, then at roughly 1000, 2000 and 4000 units/s. Listen for a smooth transition, no click at the loop seam, and a slide that is audible but doesn't drown out the wind or other effects.
+- On an updated lobby, enable Lobby ramp sounds. Have another surfer pass to either side while riding a ramp and then jump off. The slide should be positioned with the rider and fade away off the ramp; no other player's wind should play. Disable the setting mid-ride, then test with Movement sounds off. For mounts and gain diagnostics, use `surfsfx_info`.
+
 ## P2240 Replay video: 64 subframes and speedometer only
 
 - On Windows, play a local replay and open **Record replay as video** from its bar. Try **Custom** at 64 subframes and **Speedometer only** with your normal speedometer off. Compare the moving view to blur off; the movie should play at the same speed, and just the speed number should appear in the HUD. Try a short take first: high subframe counts, large sizes and supersampling multiply the render work.

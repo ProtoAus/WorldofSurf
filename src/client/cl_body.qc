@@ -37,6 +37,7 @@
 #define PBF_HELD    64
 #define PBF_RESUME  128
 #define PC_SPEC     256     // cell flag: this sample carried a SPEC block
+#define PC_RAMP     512     // cell flag: movement clipped a ramp on this sample
 
 #define PBL_COLOUR  1
 #define PBL_TRAIL   2
@@ -73,7 +74,7 @@
 // A cell (never drawn).  .origin/.angles/.velocity hold the sample.
 .float  pc_t;               // unwrapped tick
 .float  pc_eye;
-.float  pc_fl;              // PBF_* less RESUME, plus PC_SPEC
+.float  pc_fl;              // PBF_* less RESUME, plus PC_SPEC/PC_RAMP
 .float  pc_keys;            // FSI_* mask
 .float  pc_kraw;            // the wire keys byte, for body_trace
 .float  pc_state, pc_track, pc_flags, pc_ticks;
@@ -291,6 +292,8 @@ void(entity b) Body_New =
 	b.pb_ivl = pb_tick;
 };
 
+void(entity b) SurfSfx_BodyGone;
+
 void(entity b) Body_Free =
 {
 	local entity c, nx, o;
@@ -356,7 +359,10 @@ void() CSQC_Ent_Remove =
 	if (self.trkc_nm)
 		strunzone(self.trkc_nm);            // P1390
 	if (self.pb_head)
+	{
+		SurfSfx_BodyGone(self);
 		Body_Free(self);
+	}
 	remove(self);
 };
 
@@ -496,7 +502,7 @@ void(entity b, float t) Body_Clock =
 };
 
 // One read per statement: argument evaluation order is not guaranteed.
-void(entity b, float spec, float run) Body_ReadPose =
+void(entity b, float spec, float run, float ramp) Body_ReadPose =
 {
 	local float lo, ox, oy, oz, pi, ya, ey, pf;
 	local float vx, vy, vz, ky, st, tr, fl, tk;
@@ -587,6 +593,8 @@ void(entity b, float spec, float run) Body_ReadPose =
 	c.angles = na;
 	c.pc_eye = ey * 0.5;
 	c.pc_fl  = pf - (pf & PBF_RESUME);
+	if (ramp || (run && (rf & PBR_RAMP)))
+		c.pc_fl = c.pc_fl | PC_RAMP;
 	if (spec)
 	{
 		c.pc_fl    = c.pc_fl | PC_SPEC;
@@ -911,7 +919,7 @@ void(float isnew) CSQC_Ent_Update =
 	if (f & PB_LOOK)
 		Body_ReadLook(self);
 	if (f & PB_POSE)
-		Body_ReadPose(self, f & PB_SPEC, f & PB_RUN);
+		Body_ReadPose(self, f & PB_SPEC, f & PB_RUN, f & PB_RAMP);
 	if (f & PB_STATE)
 		Body_ReadState(self);
 };

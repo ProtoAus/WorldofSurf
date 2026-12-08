@@ -231,6 +231,7 @@ void() CSQC_WorldLoaded =
 	// soundscapes can play, and this hook is the documented place for that.
 	// cl_soundscape.qc.
 	Snds_LoadFromWorld();
+	SurfSfx_Assets();
 	GM_Clear();                   // map-pak VMTs can shadow the same texture name
 
 	// Patch 335.  The client-side trigger mirror, out of the same lump and here
@@ -453,6 +454,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	Weather_Init();                 // P1309
 	Snds_RegisterCvars();           // build 66, env_soundscape
 	GA_Register();                 // local movement Foley from mounted CSS
+	registercommand("surfsfx_info");
 	MA_Register();                 // opt-in local altitude tone and A/D drums
 	WP_Register();                 // mounted viewmodels, no bind overrides
 	WPU_Register();
@@ -967,7 +969,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	print("FTESurf CSQC loaded\n");
 };
 
-void() CSQC_Shutdown = { LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
+void() CSQC_Shutdown = { SurfSfx_Reset(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
 
 /*
   Forced view angles from the server -- svc_setangle, its relative form, and
@@ -2454,6 +2456,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// the trace pass is on a 4 Hz timer and only the volume ramp runs per frame.
 	Snds_Frame();
 	GA_Frame();                    // actual local body, after camera/body capture
+	SurfSfx_Frame(notmenu && !worldonly && !jargonview && !cleanview && !speedview);
 	Noclip_Frame();                // P2227: a resting wheel's noclip speed
 	MA_Frame(notmenu);              // same body, bounded local audio only
 
@@ -2797,6 +2800,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
 	if (GA_Command()) return TRUE;
+	if (argv(0) == "surfsfx_info") { SurfSfx_Info(); return TRUE; }
 	if (!strcmp(argv(0), "noclip_step"))
 	{
 		if (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP)

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2245 Hear your strafes and ramp rides
+- The strafe wind gets louder when your air-strafe input is costing you speed. A separate slide loop plays on ramps, softer below 600 units/s and pitched up slightly as you go faster.
+- Settings > Audio has toggles for both sounds and an opt-in for hearing nearby surfers on ramps. The sounds come from your mounted Source games.
+
 ### P2244 Vulkan foliage and glass
 - With MSAA and alpha-to-coverage on, masked Source grass and other detail props have smoother edges in Vulkan.
 - Refractive Source glass now bends the right part of the scene when Vulkan draws a view that covers only part of the screen.
