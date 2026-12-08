@@ -2133,6 +2133,7 @@ def migrate():
         tournaments.schema(conn)
         party_lobbies.schema(conn)
         lobbyrace.schema(conn)
+        social.online_schema(conn)
         # Ordinary address handoffs outlive an empty/map-arrival heartbeat.
         conn.execute("CREATE TABLE IF NOT EXISTS lobby_handoffs"
                      " (node TEXT PRIMARY KEY, until INTEGER NOT NULL)")

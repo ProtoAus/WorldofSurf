@@ -10,6 +10,12 @@ float mf_req, mf_wire, mf_phase, mf_at, mf_next, mf_siglen, mf_sigcrc;
 float mf_presence_req, mf_presence_wire, mf_presence_phase, mf_presence_at, mf_presence_next;
 string mf_op, mf_target, mf_note, mf_pick;
 vector mf_scroll;
+float mf_online_tab, mf_online_rows, mf_online_count, mf_online_total;
+float mf_online_page, mf_online_want, mf_online_pages, mf_online_sharing;
+float mf_online_next, mf_online_seen;
+string mf_scope, mf_online_note, mf_online_link;
+vector mf_online_scroll;
+#define MF_ONLINE_PAGE 48
 
 // Patch 781: the last list, names and relations only (no `who`, no presence),
 // shown as "Saved list" until a fresh one replaces it.
@@ -68,12 +74,26 @@ void() MF_Cancel =
 	mf_req = mf_phase = 0;
 	if (strcmp(mf_op, "")) strunzone(mf_op);
 	if (strcmp(mf_target, "")) strunzone(mf_target);
-	mf_op = mf_target = "";
+	mf_op = mf_target = mf_scope = "";
+};
+
+void(string why) MF_OnlineNote =
+{
+	if (strcmp(mf_online_note, "")) strunzone(mf_online_note);
+	mf_online_note = strzone(why);
 };
 
 // Held rows stay up; the header says why they are not fresh.
 void(string why) MF_Fail =
 {
+	if (strcmp(mf_scope, ""))
+	{
+		MF_Cancel();
+		mf_online_next = time + 10;
+		mf_online_seen = 0;
+		MF_OnlineNote(why);
+		return;
+	}
 	MF_Cancel();
 	MF_PressClear();
 	mf_next = time + 10;
@@ -119,27 +139,31 @@ string() MF_ProbeNote = { return sprintf("req=%g wire=%g note=%S", mf_req, mf_wi
 float() MF_Active =
 {
 	if (!menu_active) return FALSE;
-	if (!ui_browser_screen()) return FALSE;
+	if (!ui_sidebar_visible() || mf_online_tab) return FALSE;
 	if (!MF_Online()) return FALSE;
 	return MF_Direct();
 };
 
-void(string op, string who) MF_Ask =
+void(string op, string who, string scope = "") MF_Ask =
 {
+	local string link;
 	// App timeout/cancel does not cancel the engine's HTTP worker. Wait for
 	// its callback before replacing it, even across hide/reopen/clicks.
 	if (mf_wire) return;
 	MF_Cancel();
 	mf_op = strzone(op);
 	mf_target = strzone(who);
+	mf_scope = scope;
 	mf_req = Lob_NextReq();
 	mf_phase = 1;
 	mf_at = time;
 	mf_wire = mf_req;
-	if (!uri_get(sprintf("%s/api/social/menu/challenge?op=%s&who=%s", MF_SITE, op, who), mf_req))
+	link = "";
+	if (!strcmp(scope, "online-show") || !strcmp(scope, "online-hide")) link = mf_online_link;
+	if (!uri_get(sprintf("%s/api/social/menu/challenge?op=%s&who=%s&scope=%s&link=%s", MF_SITE, op, who, scope, link), mf_req))
 	{
 		mf_wire = 0;
-		MF_Fail("Friends service unavailable. Your friends are not necessarily offline.");
+		MF_Fail(!strcmp(scope, "") ? "Friends service unavailable. Your friends are not necessarily offline." : "Online Players is unavailable. Retrying shortly.");
 	}
 };
 
@@ -203,6 +227,8 @@ void() MF_Init =
 	registercvar("ui_friends_epoch", "0", 0);
 	mf_count = mf_epoch = mf_mode = -1;
 	mf_rows = buf_create();
+	mf_online_rows = buf_create();
+	mf_online_sharing = -1;
 	MF_LoadSaved();
 };
 
@@ -370,7 +396,7 @@ void(float visible) MF_Poll =
 		MF_Cancel();
 		MF_PressClear();
 		mf_epoch = -1;
-		mf_next = 0;
+		mf_next = mf_online_next = mf_online_seen = 0;
 		mf_mode = mode;
 		MF_Note("");
 	}
@@ -382,8 +408,28 @@ void(float visible) MF_Poll =
 			mf_epoch = epoch;
 			MF_TakeCvars();
 		}
+	}
+	if (!MF_Online() || isdemo())
+	{
+		mf_online_seen = mf_online_next = 0;
+		mf_online_sharing = -1;
+		if (strcmp(mf_online_link, "")) strunzone(mf_online_link);
+		mf_online_link = "";
+	}
+	if (mf_online_tab && visible && MF_Online() && !isdemo())
+	{
+		if (mf_req && !strcmp(mf_scope, "")) MF_Cancel();
+		if (mf_req)
+		{
+			if (time < mf_at || time - mf_at > 8) MF_Fail("Online Players timed out. Retrying shortly.");
+			return;
+		}
+		if (!mf_wire && checkbuiltin(friends_sign) && !ui_join_busy()
+		 && time >= mf_online_next && clientstate() >= 1)
+			MF_Ask("list", "-", "online");
 		return;
 	}
+	if (strcmp(mf_scope, "")) MF_Cancel();
 	if (!MF_Direct() || !MF_Online())
 	{
 		MF_Cancel();
@@ -451,6 +497,55 @@ void(string who) MF_Join =
 	MF_ResumeJoin();
 };
 
+float(int root) MF_OnlineTake =
+{
+	local int arr, row;
+	local float i, n, stage, page, pages, total, sharing;
+	local string name, status, map, activity, link;
+	arr = json_find_object_child(root, "players");
+	link = json_get_string(json_find_object_child(root, "sharing_link"));
+	if (!arr || !MF_Hex(link, 64)) return FALSE;
+	n = json_get_length(arr);
+	page = json_get_float(json_find_object_child(root, "page"));
+	pages = json_get_float(json_find_object_child(root, "pages"));
+	total = json_get_float(json_find_object_child(root, "total"));
+	sharing = json_get_float(json_find_object_child(root, "visible"));
+	if (n < 0 || n > MF_ONLINE_PAGE || page < 0 || page >= pages || page != floor(page)
+	 || total < 0 || pages != max(1, ceil(total / MF_ONLINE_PAGE))
+	 || n != min(MF_ONLINE_PAGE, total - page * MF_ONLINE_PAGE)
+	 || (sharing != 0 && sharing != 1)) return FALSE;
+	stage = buf_create();
+	for (i = 0; i < n; i = i + 1)
+	{
+		row = json_get_child_at_index(arr, i);
+		name = json_get_string(json_find_object_child(row, "name"));
+		status = json_get_string(json_find_object_child(row, "status"));
+		map = json_get_string(json_find_object_child(row, "map"));
+		activity = json_get_string(json_find_object_child(row, "activity"));
+		if (!strcmp(name, "") || (strcmp(status, "Main menu") && strcmp(status, "Playing") && strcmp(status, "Spectating"))) break;
+		bufstr_set(stage, i, sprintf("\"%s\" \"%s\" \"%s\" \"%s\"", uri_escape(substring(name, 0, 64)),
+			uri_escape(status), uri_escape(substring(map, 0, 64)), uri_escape(substring(activity, 0, 24))));
+	}
+	if (i != n) { buf_del(stage); return FALSE; }
+	buf_del(mf_online_rows);
+	mf_online_rows = stage;
+	mf_online_count = n;
+	mf_online_total = total;
+	if (page != mf_online_page) mf_online_scroll = '0 0 0';
+	mf_online_want = mf_online_page = page;
+	mf_online_pages = pages;
+	mf_online_sharing = sharing;
+	if (strcmp(mf_online_link, "")) strunzone(mf_online_link);
+	mf_online_link = strzone(json_get_string(json_find_object_child(root, "sharing_link")));
+	mf_online_seen = time;
+	mf_online_next = time + 10;
+	if ((!strcmp(mf_scope, "online-show") && !sharing) || (!strcmp(mf_scope, "online-hide") && sharing))
+		MF_OnlineNote("Sharing changed on another request. Try again.");
+	else MF_OnlineNote("");
+	MF_Cancel();
+	return TRUE;
+};
+
 float(float reqid, float code, string body) MF_Reply =
 {
 	local int root, arr, o;
@@ -461,8 +556,16 @@ float(float reqid, float code, string body) MF_Reply =
 	mf_wire = 0;
 	if (!mf_req || reqid != mf_req) return TRUE;
 	mf_req = 0;
-	// A join needs the open panel; a list may land hidden (the launch fetch).
-	if (!strcmp(mf_op, "join"))
+	// A join needs the open panel; a Friends list may land hidden at boot.
+	if (strcmp(mf_scope, ""))
+	{
+		if (!menu_active || !ui_sidebar_visible() || !mf_online_tab || !MF_Online() || isdemo())
+		{
+			MF_Cancel();
+			return TRUE;
+		}
+	}
+	else if (!strcmp(mf_op, "join"))
 	{
 		if (!MF_Active()) { MF_Cancel(); return TRUE; }
 	}
@@ -479,7 +582,7 @@ float(float reqid, float code, string body) MF_Reply =
 	}
 	if (code || strlen(body) > 131072)
 	{
-		MF_Fail("Friends service unavailable. Your friends are not necessarily offline.");
+		MF_Fail(!strcmp(mf_scope, "") ? "Friends service unavailable. Your friends are not necessarily offline." : "Online Players is unavailable. Retrying shortly.");
 		return TRUE;
 	}
 	root = json_parse(body);
@@ -494,6 +597,12 @@ float(float reqid, float code, string body) MF_Reply =
 	}
 	if (mf_phase == 1)
 	{
+		if (strcmp(mf_scope, "") && strcmp(json_get_string(json_find_object_child(root, "scope")), mf_scope))
+		{
+			MF_Fail("Online Players is not available on this service yet.");
+			json_free(root);
+			return TRUE;
+		}
 		nonce = json_get_string(json_find_object_child(root, "nonce"));
 		expires = json_get_string(json_find_object_child(root, "expires"));
 		ticket = json_get_string(json_find_object_child(root, "ticket"));
@@ -526,6 +635,9 @@ float(float reqid, float code, string body) MF_Reply =
 			MF_Fail("Friends identity unavailable."); json_free(root); return TRUE;
 		}
 		form = sprintf("op=%s&who=%s&nonce=%s&expires=%s&ticket=%s&pub=%s&sig=%s", mf_op, mf_target, nonce, expires, ticket, pub, sig);
+		if (strcmp(mf_scope, "")) form = strcat(form, sprintf("&scope=%s&page=%g", mf_scope, mf_online_want));
+		if (!strcmp(mf_scope, "online-show") || !strcmp(mf_scope, "online-hide"))
+			form = strcat(form, "&link=", mf_online_link);
 		mf_req = Lob_NextReq();
 		mf_phase = 2;
 		mf_at = time;
@@ -535,6 +647,12 @@ float(float reqid, float code, string body) MF_Reply =
 			mf_wire = 0;
 			MF_Fail("Friends service unavailable.");
 		}
+		json_free(root);
+		return TRUE;
+	}
+	if (strcmp(mf_scope, ""))
+	{
+		if (!MF_OnlineTake(root)) MF_Fail("Online Players sent an invalid list.");
 		json_free(root);
 		return TRUE;
 	}
@@ -623,7 +741,6 @@ void(vector pos, vector size) MF_Draw =
 	local string who, nm, server, map, status, id, ago, activity, label;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
-	sui_text('16 12 0', SZ_HEAD, "friends", COL_ACCENT, 1, 0);
 	fresh = MF_Fresh();
 	ago = (mf_seen > 0) ? MF_Ago(time - mf_seen) : "";
 	if (!MF_Online())
@@ -727,6 +844,87 @@ void(vector pos, vector size) MF_Draw =
 				MC_Message(who, nm);
 		}
 		sui_list_view_end();
+	}
+	sui_pop_frame();
+};
+
+void(float y, float w, float hide) MF_OnlineShareButton =
+{
+	if (mf_wire)
+	{
+		sui_style_box([16, y], [w, 26], 6, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
+		sui_text([26, y + 7], '12 12 0', "Checking sharing...", COL_DIM, 1, 0);
+	}
+	else if (ui_button("mf_online_share", [16, y], [w, 26], hide ? "Hide my activity" : "Share my activity"))
+	if (!ui_synth() && !ui_join_busy())
+		MF_Ask("list", "-", hide ? "online-hide" : "online-show");
+};
+
+void(vector pos, vector size) MF_OnlineDraw =
+{
+	local float cy, i, fresh, bw;
+	local vector rp;
+	local string headline, name, status, map, activity;
+	sui_style_panel(pos, size, 12, 1);
+	sui_push_frame(pos, size);
+	cy = 52;
+	fresh = mf_online_seen > 0 && time >= mf_online_seen && time - mf_online_seen <= 16;
+	headline = "";
+	if (!MF_Online()) headline = "Enable online features in Settings / Privacy to see Online Players.";
+	else if (isdemo()) headline = "Online Players is not available during a demo.";
+	else if (!checkbuiltin(friends_sign)) headline = "Update World of Surf to use Online Players.";
+	else if (!fresh) headline = strcmp(mf_online_note, "") ? mf_online_note : "Checking who's online...";
+	if (strcmp(headline, ""))
+	{
+		cy += ui_para([16, cy], size_x - 32, '12 12 0', 16, headline, COL_DIM, TRUE) + 5;
+		// A failed refresh must not remove the option to turn off sharing.
+		if (MF_Online() && !isdemo() && MF_Hex(mf_online_link, 64))
+			MF_OnlineShareButton(cy, size_x - 32, TRUE);
+	}
+	else
+	{
+		cy += ui_para([16, cy], size_x - 32, '12 12 0', 15,
+			"Share your name, online status, map and course with linked players. Friends are unaffected.", COL_DIM, TRUE) + 5;
+		MF_OnlineShareButton(cy, size_x - 32, mf_online_sharing);
+		cy += 32;
+		headline = mf_online_note;
+		if (!strcmp(headline, ""))
+			headline = mf_online_count ? sprintf("%g online", mf_online_total) : "No players sharing activity right now.";
+		bw = mf_online_pages > 1 ? 95 : 16;
+		sui_text([16, cy + 6], '12 12 0', ui_fit_text(headline, size_x - 16 - bw, '12 12 0'), COL_DIM, 1, 0);
+		if (mf_online_pages > 1)
+		{
+			if (ui_button("mf_online_prev", [size_x - 88, cy], '32 24 0', "<") && !mf_wire && mf_online_page > 0)
+			{
+				mf_online_want = mf_online_page - 1;
+				mf_online_next = 0;
+			}
+			if (ui_button("mf_online_next", [size_x - 48, cy], '32 24 0', ">") && !mf_wire && mf_online_page + 1 < mf_online_pages)
+			{
+				mf_online_want = mf_online_page + 1;
+				mf_online_next = 0;
+			}
+		}
+		cy += 28;
+		if (mf_online_count && size_y > cy + 12)
+		{
+			sui_list_view_begin("mf_online_list", [12, cy], [size_x - 24, size_y - cy - 12],
+			                    [size_x - 38, 43], mf_online_count, mf_online_scroll, [0, 5]);
+			rp = '0 0 0';
+			for (i = sui_list_item(rp); i > -1; i = sui_list_item(rp))
+			{
+				if (tokenize(bufstr_get(mf_online_rows, i)) != 4) continue;
+				name = uri_unescape(argv(0)); status = uri_unescape(argv(1));
+				map = uri_unescape(argv(2)); activity = uri_unescape(argv(3));
+				if (strcmp(map, "")) status = strcat(status, " -- ", map);
+				activity = MF_Activity(map, activity);
+				if (strcmp(activity, "")) status = strcat(status, " / ", activity);
+				sui_style_box(rp, [size_x - 38, 43], 8, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
+				sui_text(rp + '10 5 0', SZ_ROW, ui_fit_text(name, size_x - 58, SZ_ROW), COL_TEXT, 1, 0);
+				sui_text(rp + '10 24 0', '12 12 0', ui_fit_text(status, size_x - 58, '12 12 0'), SUI_THEME_GOOD, 1, 0);
+			}
+			sui_list_view_end();
+		}
 	}
 	sui_pop_frame();
 };

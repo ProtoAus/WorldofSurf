@@ -64,6 +64,17 @@ CREATE INDEX IF NOT EXISTS social_menu_presence_seen ON social_menu_presence(see
 CREATE INDEX IF NOT EXISTS social_menu_presence_account ON social_menu_presence(steamid);
 """
 MENU_STATEMENT = "FTESURF-FRIENDS 1\nserver play.proto.bar:443\nnonce %s\nop %s\nwho %s\n"
+ONLINE_WRITES = ("online-show", "online-hide")
+ONLINE_SCOPES = ("online", *ONLINE_WRITES)
+ONLINE_PAGE = 48
+ONLINE_SQL = """
+CREATE TABLE IF NOT EXISTS social_online_sharing (
+ steamid TEXT PRIMARY KEY, visible INTEGER NOT NULL, changed_until INTEGER NOT NULL);
+"""
+
+
+def online_schema(db):
+    db.execute(ONLINE_SQL)
 
 
 def menu_target(op, who):
@@ -206,6 +217,70 @@ def presence(db, sid, now, lobby_ttl):
     activity = sample[2] if sample and sample[0] == row["seen"] and sample[1] == row["map"] else ""
     return {"online": 1, "menu_online": 0, "addr": row["addr"], "server": row["name"], "map": row["map"],
             "activity": activity}
+
+
+def online_players(db, sid, now, lobby_ttl, page):
+    """Latest verified lobby or menu presence per opted-in account; no join targets."""
+    visible = db.execute("SELECT visible FROM social_online_sharing WHERE steamid=?", (sid,)).fetchone()
+    # Start at fresh presence, not all accounts/install history. A live lobby
+    # wins over a menu heartbeat still expiring from this or another install.
+    rows = db.execute("""
+        WITH live AS (
+            SELECT s.steamid,s.token,s.seen,l.map,1 AS in_game,
+                   EXISTS (SELECT 1 FROM tournament_reservations t WHERE t.node=l.node) AS private_game
+            FROM social_sessions s JOIN lobbies l ON l.node=s.node
+            JOIN keylinks k ON k.pub=s.pub AND k.steamid=s.steamid
+            WHERE s.seen>? AND s.seen<=? AND s.issued>? AND l.last_seen>?
+            UNION ALL
+            SELECT m.steamid,m.pub,m.seen,'',0,0 FROM social_menu_presence m
+            JOIN keylinks k ON k.pub=m.pub AND k.steamid=m.steamid
+            WHERE m.seen>? AND m.seen<=?
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY steamid ORDER BY in_game DESC,seen DESC,token) AS picked
+            FROM live
+        )
+        SELECT r.token,r.seen,r.map,r.in_game,r.private_game,a.name,
+               COUNT(*) OVER () AS total
+        FROM ranked r JOIN accounts a ON a.steamid=r.steamid
+        JOIN social_online_sharing p ON p.steamid=r.steamid AND p.visible=1
+        WHERE r.picked=1 AND a.banned_at=0
+          AND NOT EXISTS (SELECT 1 FROM social_friends f
+              WHERE f.lo=min(?,r.steamid) AND f.hi=max(?,r.steamid) AND f.accepted<0)
+        ORDER BY a.name COLLATE NOCASE,a.steamid LIMIT ? OFFSET ?
+    """, (now - PRESENCE_TTL, now, now - SESSION_TTL, now - lobby_ttl,
+          now - MENU_PRESENCE_TTL, now, sid, sid, ONLINE_PAGE, page * ONLINE_PAGE)).fetchall()
+    if not rows and page:
+        # Someone left and this page no longer exists. Return the first page.
+        return online_players(db, sid, now, lobby_ttl, 0)
+    players = []
+    for row in rows:
+        status, mapname, activity = "Main menu", "", ""
+        if row["in_game"]:
+            status = "Playing"
+            if not row["private_game"]:
+                mapname = row["map"][:64]
+                sample = _activities.get(row["token"])
+                if sample and sample[:2] == (row["seen"], row["map"]):
+                    if sample[2] == "Spectating":
+                        status = "Spectating"
+                    else:
+                        activity = sample[2]
+        players.append(dict(name=accounts.game_name(row["name"]), status=status,
+                            map=mapname, activity=activity))
+    total = rows[0]["total"] if rows else 0
+    return dict(ok=1, visible=int(bool(visible and visible[0])), players=players, page=page,
+                pages=max(1, (total + ONLINE_PAGE - 1) // ONLINE_PAGE), total=total)
+
+
+def set_online_sharing(db, sid, scope, until):
+    # Challenges expire in seconds. An old/same proof may not undo a newer
+    # choice: if both were issued the same second, hiding wins.
+    db.execute("INSERT INTO social_online_sharing(steamid,visible,changed_until) VALUES(?,?,?)"
+               " ON CONFLICT(steamid) DO UPDATE SET visible=excluded.visible,changed_until=excluded.changed_until"
+               " WHERE excluded.changed_until>social_online_sharing.changed_until"
+               " OR (excluded.changed_until=social_online_sharing.changed_until AND excluded.visible=0)",
+               (sid, int(scope == "online-show"), until))
 
 
 def friend_rows(db, sid, now, lobby_ttl):
@@ -580,11 +655,21 @@ def register(app, d):
             return now, node, reply({"ok": 0, "error": "rate limited"}, 429)
         return now, node, None
 
-    def menu_ticket(nonce, op, who, expires, peer):
+    def sharing_link(pub, sid, linked_at):
+        fields = ["online-sharing-link-v1", pub, sid, linked_at]
+        msg = json.dumps(fields, separators=(",", ":"))
+        return hmac.new(d.secret().encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def menu_ticket(nonce, op, who, expires, peer, scope, link):
         secret = d.secret()
         if not secret:
             return ""
-        msg = json.dumps(["friends-menu-v1", nonce, op, who, expires, peer], separators=(",", ":"))
+        fields = ["friends-menu-v1", nonce, op, who, expires, peer]
+        # The signed nonce comes from this challenge. Its ticket binds the
+        # scope to that nonce: an old list proof cannot be used to opt in.
+        if scope:
+            fields.extend((scope, link))
+        msg = json.dumps(fields, separators=(",", ":"))
         return hmac.new(secret.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
     @app.get("/api/social/menu/challenge")
@@ -592,18 +677,26 @@ def register(app, d):
         now = int(d.clock())
         peer = d.rate_key()
         op, who = request.args.get("op", ""), request.args.get("who", "")
-        budget = "social-menu-presence-challenge" if op == "presence" else "social-menu-challenge"
+        scope = request.args.get("scope", "")
+        link = request.args.get("link", "")
+        budget = "social-menu-online-challenge" if scope else (
+            "social-menu-presence-challenge" if op == "presence" else "social-menu-challenge")
         if not d.rate_ok(peer, now, 30, budget):
             return reply({"ok": 0, "error": "Friends: try again shortly"}, 429)
-        if not menu_target(op, who):
+        if not menu_target(op, who) or (scope and (op != "list" or scope not in ONLINE_SCOPES)):
             return reply({"ok": 0, "error": "Bad Friends action"}, 400)
+        if (scope in ONLINE_WRITES and not TOKEN.fullmatch(link)) or (link and scope not in ONLINE_WRITES):
+            return reply({"ok": 0, "error": "Refresh Online Players before changing sharing"}, 400)
         if op == "storyedit" and not (getattr(d, "story_editor_on", None) and d.story_editor_on()):
             return reply({"ok": 0, "error": "Story editing is not enabled"}, 403)
         nonce, expires = secrets.token_hex(16), str(now + MENU_TTL)
-        ticket = menu_ticket(nonce, op, who, expires, peer)
+        ticket = menu_ticket(nonce, op, who, expires, peer, scope, link)
         if not ed or not ticket:
             return reply({"ok": 0, "error": "Friends unavailable"}, 503)
-        return reply(dict(ok=1, nonce=nonce, expires=expires, ticket=ticket))
+        result = dict(ok=1, nonce=nonce, expires=expires, ticket=ticket)
+        if scope:
+            result["scope"] = scope
+        return reply(result)
 
     @app.post("/api/social/menu")
     def menu_read():
@@ -611,16 +704,24 @@ def register(app, d):
         peer = d.rate_key()
         f = request.form
         op, who = f.get("op", ""), f.get("who", "")
-        budget = "social-menu-presence-read" if op == "presence" else "social-menu-read"
+        scope = f.get("scope", "")
+        link = f.get("link", "")
+        budget = "social-menu-online-read" if scope else (
+            "social-menu-presence-read" if op == "presence" else "social-menu-read")
         if not d.rate_ok(peer, now, 30, budget):
             return reply({"ok": 0, "error": "Friends: try again shortly"}, 429)
         nonce, expires, ticket = f.get("nonce", ""), f.get("expires", ""), f.get("ticket", "")
         pub, sig = f.get("pub", ""), f.get("sig", "")
+        sharing = scope in ONLINE_WRITES
+        if scope and (op != "list" or scope not in ONLINE_SCOPES):
+            return reply({"ok": 0, "error": "Bad Online Players request"}, 400)
+        if (sharing and not TOKEN.fullmatch(link)) or (link and not sharing):
+            return reply({"ok": 0, "error": "Refresh Online Players before changing sharing"}, 400)
         if not (menu_target(op, who) and MENU_NONCE.fullmatch(nonce) and
                 MENU_EXP.fullmatch(expires) and TOKEN.fullmatch(ticket) and
                 TOKEN.fullmatch(pub) and MENU_SIG.fullmatch(sig)):
             return reply({"ok": 0, "error": "Bad Friends proof"}, 400)
-        expected = menu_ticket(nonce, op, who, expires, peer)
+        expected = menu_ticket(nonce, op, who, expires, peer, scope, link)
         if not expected or not now <= int(expires) <= now + MENU_TTL or not hmac.compare_digest(ticket, expected):
             return reply({"ok": 0, "error": "Friends request expired; try again"}, 403)
         if not ed:
@@ -662,7 +763,7 @@ def register(app, d):
                 return reply({"ok": 0, "error": str(exc)}, exc.status)
             except (sqlite3.Error, OSError):
                 return reply({"ok": 0, "error": "Story catalogue unavailable; reload before retrying"}, 503)
-        if op == "list" and f.get("story") == "1" and getattr(d, "story_who", None):
+        if not scope and op == "list" and f.get("story") == "1" and getattr(d, "story_who", None):
             # P854: the Story screen asks who this key plays as, on the same
             # read-only proof; an unlinked install answers too.
             try:
@@ -682,15 +783,31 @@ def register(app, d):
                 mark = f.get("read", "") if op == "chat" else ""
                 if not READ_FORM.fullmatch(mark):
                     mark = ""               # malformed: read only, no write lock (review 1)
-                db.execute("BEGIN IMMEDIATE" if op in ("presence", "message") or mark else "BEGIN")
-                account = db.execute("SELECT k.steamid FROM keylinks k JOIN accounts a USING(steamid)"
+                db.execute("BEGIN IMMEDIATE" if sharing or op in ("presence", "message") or mark else "BEGIN")
+                account = db.execute("SELECT k.steamid,k.linked_at FROM keylinks k JOIN accounts a USING(steamid)"
                                      " WHERE k.pub=? AND a.banned_at=0", (pub,)).fetchone()
                 if not account:
-                    return reply({"ok": 0, "error": "Link Steam on a lobby once to use Friends here"}, 403)
+                    error = "Link Steam to see Online Players. Start in the Friends tab." if scope else "Link Steam on a lobby once to use Friends here"
+                    return reply({"ok": 0, "error": error}, 403)
                 sid = account["steamid"]
-                budget = "social-menu-presence-account" if op == "presence" else "social-menu-account"
+                budget = "social-menu-online-account" if scope else (
+                    "social-menu-presence-account" if op == "presence" else "social-menu-account")
                 if not d.rate_ok(sid, now, 20, budget):
                     return reply({"ok": 0, "error": "Friends: try again shortly"}, 429)
+                if scope:
+                    current_link = sharing_link(pub, sid, account["linked_at"])
+                    if sharing:
+                        # The button applied to the account linked when the menu
+                        # learned its preference, not a subsequent relink.
+                        if not hmac.compare_digest(current_link, link):
+                            return reply({"ok": 0, "error": "Linked account changed. Check sharing again."}, 409)
+                        set_online_sharing(db, sid, scope, int(expires))
+                    page = f.get("page", "0")
+                    if not re.fullmatch(r"[0-9]{1,6}", page):
+                        page = "0"
+                    result = online_players(db, sid, now, d.lobby_ttl, int(page))
+                    result["sharing_link"] = current_link
+                    return reply(result)
                 if op == "presence":
                     # SQL-backed across workers; an old/same challenge cannot renew.
                     db.execute("DELETE FROM social_menu_presence WHERE seen<=?", (now - MENU_PRESENCE_TTL,))

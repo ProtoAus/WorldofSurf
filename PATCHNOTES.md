@@ -28,6 +28,11 @@
 - Tournament players pass through each other without a conflicting collision prediction. The loading screen stays visible while the next map is prepared.
 - Eliminated players can practice as ghosts in warmup and watch active competitors in the match. Mouse 1 and Mouse 2 cycle targets, and the current target is highlighted in the top right.
 
+### P2266 Online Players in the main menu
+
+- Open Online Players beside Friends to see linked players who are sharing their activity: in the main menu, playing, or spectating. Public lobby rows show the map and course when available.
+- Use Share my activity or Hide my activity to control whether you appear to other linked players. This does not change your Friends list.
+
 ### P2265 Crash jokes react to hard wall hits
 
 - Hard wall hits can trigger WASTED, YOU DIED, and the optional Quake ragdoll even if you keep sliding fast along the wall. Ramp boards, fast ramp redirects, and light wall scrapes stay quiet.

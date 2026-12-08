@@ -270,7 +270,7 @@ class Friends(unittest.TestCase):
         self.client = S.app.test_client()
         self.db = S.connect()
         self.addCleanup(self.db.close)
-        for table in ("account_viewmodels", "social_menu_messages", "social_menu_presence", "social_messages", "social_friends", "social_sessions", "keylinks", "accounts", "lobbies"):
+        for table in ("account_viewmodels", "social_online_sharing", "tournament_nodes", "tournament_reservations", "social_menu_messages", "social_menu_presence", "social_messages", "social_friends", "social_sessions", "keylinks", "accounts", "lobbies"):
             self.db.execute("DELETE FROM " + table)
         for sid, name in zip(IDS, ("Alice", "Bob", "Third")):
             self.db.execute("INSERT INTO accounts(steamid,name,created_at) VALUES(?,?,?)", (sid, name, self.now))
@@ -1065,14 +1065,19 @@ class Friends(unittest.TestCase):
         S.migrate()
         self.assertEqual([tuple(r) for r in self.db.execute("SELECT * FROM social_menu_messages")], used)
 
-    def menu_form(self, i=0, op="list", who="-", ip=None):
+    def menu_form(self, i=0, op="list", who="-", ip=None, scope="", link=""):
         args = {} if ip is None else {"environ_overrides": {"REMOTE_ADDR": ip}}
-        challenge = self.client.get("/api/social/menu/challenge", query_string=dict(op=op, who=who), **args)
+        challenge = self.client.get("/api/social/menu/challenge", query_string=dict(op=op, who=who, scope=scope, link=link), **args)
         data = challenge.get_json()
         self.assertEqual(data["ok"], 1, data)
         self.assertEqual(challenge.headers["Cache-Control"], "no-store")
         form = {k: data[k] for k in ("nonce", "expires", "ticket")}
         form.update(op=op, who=who, pub=PUBS[i])
+        if scope:
+            self.assertEqual(data["scope"], scope)
+            form["scope"] = scope
+        if link:
+            form["link"] = link
         msg = (F.MENU_STATEMENT % (form["nonce"], op, who)).encode("ascii")
         form["sig"] = ed25519.sign(bytes([i + 1]) * 32, msg).hex()
         return form
@@ -1082,6 +1087,106 @@ class Friends(unittest.TestCase):
         r = self.client.post("/api/social/menu", data=form, **args)
         self.assertEqual(r.headers["Cache-Control"], "no-store")
         return r.get_json()
+
+    def online(self, i=0, scope="online", page="0"):
+        link = self.online(i)["sharing_link"] if scope in F.ONLINE_WRITES else ""
+        result = self.menu_read(dict(self.menu_form(i=i, scope=scope, link=link), page=page))
+        self.assertEqual(result["ok"], 1, result)
+        return result
+
+    def test_online_requires_opt_in_and_menu_falls_back_after_game(self):
+        self.assertEqual(self.online(1, "online-show")["players"], [])  # offline despite opt-in
+        for i in (1, 2):
+            self.assertEqual(self.menu_read(self.menu_form(i=i, op="presence"))["ok"], 1)
+        menu = dict(name="Bob", status="Main menu", map="", activity="")
+        self.assertEqual(self.online()["players"], [menu])  # Third never opted in
+        self.assertEqual(self.menu_read(self.menu_form())["friends"], [])
+        self.assertEqual(self.menu_read(self.menu_form(i=1))['friends'], [])
+        r = self.post("/api/social/poll", roster=json.dumps([
+            {"token": self.tokens[1], "activity": "Bonus 2"}]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.online()["players"], [dict(menu, status="Playing", map="surf_test", activity="Bonus 2")])
+        self.now += 1
+        r = self.post("/api/social/poll", roster=json.dumps([
+            {"token": self.tokens[1], "activity": "Spectating"}]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.online()["players"], [dict(menu, status="Spectating", map="surf_test")])
+        self.db.execute("INSERT INTO tournament_nodes(node,seen) VALUES(?,?)", ("p27510", self.now))
+        self.db.commit()
+        self.assertEqual(self.online()["players"], [dict(menu, status="Spectating", map="surf_test")])
+        self.db.execute("INSERT INTO tournament_reservations(node,match_id) VALUES(?,?)", ("p27510", "private"))
+        self.db.execute("DELETE FROM tournament_nodes")
+        self.db.commit()
+        self.assertEqual(self.online()["players"], [dict(menu, status="Playing")])
+        self.now += F.PRESENCE_TTL
+        self.assertEqual(self.online()["players"], [menu])
+        self.now += F.MENU_PRESENCE_TTL
+        self.assertEqual(self.online()["players"], [])
+
+    def test_online_blocks_bans_and_old_keys_never_leak(self):
+        self.poll()
+        self.online(1, "online-show")
+        self.assertEqual([x["name"] for x in self.online()["players"]], ["Bob"])
+        for lo, hi in ((0, 1), (1, 0)):
+            self.assertEqual(self.action(lo, "block", hi).get_json()["ok"], 1)
+            self.assertEqual(self.online()["players"], [])
+            self.assertEqual(self.action(lo, "unblock", hi).get_json()["ok"], 1)
+        self.db.execute("UPDATE accounts SET banned_at=? WHERE steamid=?", (self.now, IDS[1]))
+        self.db.commit()
+        self.assertEqual(self.online()["players"], [])
+        self.assertEqual(self.menu_read(self.menu_form(i=1, scope="online"))["status"], 403)
+        self.db.execute("UPDATE accounts SET banned_at=0 WHERE steamid=?", (IDS[1],))
+        self.db.execute("UPDATE keylinks SET steamid=? WHERE pub=?", (IDS[2], PUBS[1]))
+        self.db.commit()
+        self.assertEqual(self.online()["players"], [])
+
+    def test_online_scope_proof_and_newer_hide_preserve_friends(self):
+        self.befriend()
+        self.poll()
+        link = self.online(1)["sharing_link"]
+        self.assertEqual(self.menu_read(dict(self.menu_form(i=1), scope="online"))["status"], 403)
+        for scope in F.ONLINE_WRITES:
+            self.assertEqual(self.menu_read(dict(self.menu_form(i=1), scope=scope, link=link))["status"], 403)
+        show = self.menu_form(i=1, scope="online-show", link=link)
+        self.assertEqual(self.menu_read(dict(show, scope="online-hide"))["status"], 403)
+        self.assertEqual(self.menu_read(dict(show, scope="", link=""))["status"], 403)
+        self.assertEqual(self.menu_read(dict(show, link="0" * 64))["status"], 403)
+        self.assertEqual(self.menu_read(dict(show, sig="0" * 128))["status"], 403)
+        self.assertEqual(self.menu_read(show)["visible"], 1)
+        # Even challenges issued in the same clock second cannot undo a hide.
+        self.assertEqual(self.online(1, "online-hide")["visible"], 0)
+        self.assertEqual(self.menu_read(show)["visible"], 0)
+        self.assertEqual(self.online()["players"], [])
+        self.assertEqual(self.menu_read(self.menu_form())["friends"][0]["online"], 1)
+        self.assertEqual(self.menu_read({"scope": "online"})["status"], 400)
+        self.now += 1
+        self.assertEqual(self.online(1, "online-show")["visible"], 1)
+
+    def test_online_consent_bound_to_link_used_to_open_tab(self):
+        link = self.online(1)["sharing_link"]
+        before_relink = self.menu_form(i=1, scope="online-show", link=link)
+        self.db.execute("UPDATE keylinks SET steamid=?,linked_at=? WHERE pub=?", (IDS[2], self.now + 1, PUBS[1]))
+        self.db.commit()
+        after_relink = self.menu_form(i=1, scope="online-show", link=link)
+        for proof in (before_relink, after_relink):
+            self.assertEqual(self.menu_read(proof)["status"], 409)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM social_online_sharing").fetchone()[0], 0)
+        self.assertNotEqual(self.online(1)["sharing_link"], link)
+        self.assertEqual(self.online(1, "online-show")["visible"], 1)
+
+    def test_online_distinct_pages_and_schema_startup(self):
+        self.poll()
+        self.online(1, "online-show")
+        self.online(0, "online-show")  # Alice has two sessions, but one row
+        S.migrate()
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], S.SCHEMA_VERSION)
+        with patch.object(F, "ONLINE_PAGE", 1):
+            first, second = self.online(), self.online(page="1")
+            self.assertEqual((first["total"], first["pages"], first["page"]), (2, 2, 0))
+            self.assertEqual([r["name"] for r in first["players"] + second["players"]], ["Alice", "Bob"])
+            self.assertEqual(self.online(page="100"), first)
+            self.assertEqual(self.online(page="nan"), first)
+        self.assertEqual(first["visible"], 1)
 
     def test_menu_list_and_join_use_private_proof_not_lobby_token(self):
         self.befriend(); self.poll()

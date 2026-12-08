@@ -6244,7 +6244,7 @@ float(float c, vector p, float w, float draw) ui_terms_col =
 		ui_tm_par(p, w, draw, "A ranked time needs a Steam account linked to this game. You sign in on Steam's own page in your browser; the game never sees your password. play.proto.bar keeps your Steam ID, name and profile picture and, for this install, the key and id that name it, where and when it was linked, and when and how often it sends ranked runs.", COL_TEXT);
 		ui_tm_par(p, w, draw, "Once linked, your Steam name is your name on lobbies, and it and your picture are shown with your times, in the game and on proto.bar, where they link to your Steam profile and sit beside your Momentum Mod and CS:S records.", COL_TEXT);
 		ui_tm_par(p, w, draw, "Without a link your lobby times are still kept and shown, unranked, under this install's own id and the name you are playing as.", COL_TEXT);
-		ui_tm_par(p, w, draw, "Opening Friends in the map picker asks play.proto.bar for your linked account's private friends list. This install's public signing key proves the account, without loading a map. Only lobby connections publish where you are playing; sitting in the menu does not make you joinable.", COL_TEXT);
+		ui_tm_par(p, w, draw, "Friends uses this install's public signing key to load your linked account's private list. Online Players only shares your name, status, map and course with other linked players if you choose Share my activity. Hide my activity turns that off for your account without changing Friends.", COL_TEXT);
 	}
 	return tm_y - TM_GAP;
 };
@@ -6886,6 +6886,15 @@ vector(vector screensize) MH_ShellSize;
 vector(vector screensize) MH_ShellOrigin;
 vector(vector screensize) MH_ContentSize;
 void(vector size) MH_Sidebar;
+vector ui_sidebar_canvas;
+float() ui_sidebar_visible =
+{
+	local vector size;
+	if (!ui_browser_screen()) return FALSE;
+	if (menu_screen != SCREEN_CREATE) return TRUE;
+	size = MH_ShellSize(ui_sidebar_canvas);
+	return size_x >= 720 && size_y - (size_x < 900 ? 32 : 40) - 12 >= 440;
+};
 void(vector size) MSet_Draw;            // P1638: m_settings.qc
 void(string arg) MSet_Command;
 void() MH_Poll;
@@ -8975,7 +8984,8 @@ void(vector screensize) m_draw =
 		ms_cstate = clientstate();
 		Profile_Stale(0);
 	}
-	MF_Poll(menu_active && ui_browser_screen());
+	ui_sidebar_canvas = fullsize;
+	MF_Poll(menu_active && ui_sidebar_visible());
 	MC_Poll(menu_active && (menu_screen == SCREEN_CHAT || ui_browser_screen()));
 	MH_Poll();
 	MP_Frame();                     // Patch 789: the menu's pictures
@@ -9152,7 +9162,7 @@ void(vector screensize) m_draw =
 		ui_status_toast(screensize);
 	}
 
-	if (ui_browser_screen() && !(menu_screen == SCREEN_CREATE && (screensize_x < 720 || screensize_y < 440)))
+	if (ui_sidebar_visible())
 		MH_Sidebar(screensize);
 	if (shell)
 	{

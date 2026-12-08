@@ -1,5 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 8 Dec 2026: P2266 Online Players (pending next surfd generation)
+
+Deploy `social.py` and `surfd.py` together before or with the P2266 menu. Startup's idempotent `social.online_schema()` creates `social_online_sharing`; no `user_version` bump, backfill, proxy route, or lobby protocol change. Use the paired generation's SQLite migration/startup on a same-schema shadow DB before promotion. Keep the empty-by-default table on rollback; old clients do not ask for a scope, and a new client will not submit an Online Players action if the service does not echo the requested scope.
+
+In generation acceptance, run `surfd/test_social.py` with isolated synthetic accounts. Verify menu and lobby presence (including spectating), account-wide hide, that an ordinary Friends read still works, that a reserved node yields no location, and that a changed link invalidates an in-flight sharing toggle. No production changes performed for this feature.
+
 ## 7 Dec 2026: P2217 surfd members waiting for the next generation (worldofsurf-a1, root FTESurf-worktrees/tourney-audit-20261206-a1)
 Lex, 7 Dec: tournament rounds died right after the draft. Live cause (no backend change needed): P2194 (0.1.86 lobbies)
 moved every zone pin, so `arrive` is refused "wrong zonepin"; the fix is re-qualifying the registry (see the P2217 record).

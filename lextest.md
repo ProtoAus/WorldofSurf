@@ -6,6 +6,10 @@
 - In a two-map tournament with an eliminated seat and an explicit watch-only join, warm up as the eliminated ghost, then confirm the countdown follows an eligible player. Use Mouse 1 and Mouse 2 in both directions and confirm the highlighted target follows the camera. Repeat when a target disconnects and when warmup resumes on the next map.
 - Overlap active players through countdown and GO and check for view bumps or glitches. Check that passing portraits overlap slightly without growing the dark race strip. Watch the remote map change from the old map through the first rendered frame; the card should remain visible, with no black gap. No reduction in actual map load time is assumed.
 
+## P2266 Online Players
+
+- With two linked, non-friend clients and the updated backend, open Online Players beside Friends. On one client enable Share my activity. On the other, watch it go from Main menu to Playing on a public map, to Spectating, then back to Main menu. Course detail should not appear on reserved tournament nodes. Hide my activity and confirm disappearance on refresh without affecting Friends. Check tab switching, scrolling and the privacy control at a compact window size.
+
 ## P2260 Local ramp and air-strafe audio
 
 - With the updated client, compare low ping and `cl_delay_packets 240` on a private Source surf server. Scrape should start as you land and fade as you leave, without waiting for the server. An overstrafe in free air should still bring in the wind; the existing short ramp-exit grace and fades should sound natural.

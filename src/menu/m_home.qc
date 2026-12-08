@@ -747,10 +747,10 @@ void(vector size) MH_Sidebar =
 	mh_canvas = size; mh_content_size = content;
 	mh_sidebar_pos = [left + 12, 0]; mh_sidebar_size = [right, size_y];
 	mh_friends_height = fh; mh_chat_height = size_y - fh - 12;
-	if (mf_linkstate < 0)
+	if (mf_online_tab) MF_OnlineDraw(p + [left + 12, 0], [right, fh]);
+	else if (mf_linkstate < 0)
 	{
 		sui_style_panel(p + [left + 12, 0], [right, fh], 12, 1);
-		sui_text(p + [left + 28, 18], SZ_HEAD, "Friends", COL_ACCENT, 1, 0);
 		if (ui_button("home_linksteam", p + [left + 28, 58], [right - 32, 38], "Click here to link your Steam"))
 		{
 			ui_steam_t0 = time; menu_screen = SCREEN_STEAM;
@@ -758,6 +758,18 @@ void(vector size) MH_Sidebar =
 		ui_para(p + [left + 28, 112], right - 32, '12 12 0', 18, "Link once on an account-enabled lobby. You can keep playing without linking.", COL_DIM, TRUE);
 	}
 	else MF_Draw(p + [left + 12, 0], [right, fh]);
+	if (ui_button("mf_tab_friends", p + [left + 28, 12], '86 28 0', "Friends", !mf_online_tab) && mf_online_tab)
+	{
+		MF_Cancel();
+		mf_online_tab = FALSE;
+		MF_Open();
+	}
+	if (ui_button("mf_tab_online", p + [left + 122, 12], [right - 126, 28], "Online Players", mf_online_tab) && !mf_online_tab)
+	{
+		MF_Cancel();
+		mf_online_seen = mf_online_next = 0;
+		mf_online_tab = TRUE;
+	}
 	MC_Panel(p + [left + 12, fh + 12], [right, size_y - fh - 12], TRUE);
 };
 
