@@ -179,7 +179,7 @@ void() QP_Refresh =
 				setmodel(qp_self, QP_GUNMODEL); qp_gunmi = qp_self.modelindex;
 				setmodel(qp_self, QP_AXEMODEL); qp_axemi = qp_self.modelindex;
 				setmodelindex(qp_self, qp_mi);
-				if (QP_Chase() && cvar("cl_quake_ragdoll") && cvar_type("physics_box3d_unitscale"))
+				if (QP_Chase() && cvar("cl_quake_ragdoll"))
 				if (checkbuiltin(quake_player_physics)) quake_player_physics();
 			}
 			else
@@ -550,11 +550,12 @@ float(entity gear, string bone) QP_DropTravel =
 float() QP_CanStartDoll =
 {
 	if (!qp_mi || !QP_Chase() || !cvar("cl_quake_ragdoll")) return FALSE;
-	if (!cvar_type("physics_box3d_unitscale") || !checkbuiltin(skel_ragupdate)) return FALSE;
+	if (!checkbuiltin(skel_ragupdate)) return FALSE;
 	// The authored collision shapes are standing size.
 	if ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) || !QP_Exists(QP_DOLL)) return FALSE;
-	if (checkbuiltin(quake_player_physics)) return quake_player_physics();
-	return TRUE;
+	if (checkbuiltin(quake_player_physics))
+	if (!quake_player_physics()) return FALSE;
+	return cvar_type("physics_box3d_unitscale") != 0;
 };
 
 void() QP_StartDoll =

@@ -99,9 +99,10 @@ float(entity e) QP_RemoteStart =
 	if (cvar("hud_joke_debug"))
 		print(sprintf("quake crash peer: slot %g, blood %g, sound %g, camera %g\n",
 		              e.qr_slot, qp_splats - splats, qp_impacts - impacts, qp_camready));
-	if (!cvar("cl_quake_ragdoll") || !cvar_type("physics_box3d_unitscale") || !checkbuiltin(skel_ragupdate) || !QP_Exists(QP_DOLL)) return FALSE;
+	if (!cvar("cl_quake_ragdoll") || !checkbuiltin(skel_ragupdate) || !QP_Exists(QP_DOLL)) return FALSE;
 	if (checkbuiltin(quake_player_physics))
 	if (!quake_player_physics()) return FALSE;
+	if (!cvar_type("physics_box3d_unitscale")) return FALSE;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
 	setorigin(e, e.qr_org + '0 0 24' + e.qr_normal * 16);
 	e.frame = e.frame2 = QP_RUN;
