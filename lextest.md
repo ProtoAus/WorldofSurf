@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2246 Netgraph packet-rate precision
+
+- On a surf server with the updated client, use `net_graph 1`. Both In and Out should show one decimal in `pps`, even at whole rates, and stay aligned with the bandwidth row. The rates are measured, so they may vary around the nominal 66.7 Hz tick rate. The native formatter is tested; this is the in-game visual check.
+
 ## P2245 Surf audio
 
 - In Settings > Audio, leave Strafe wind and Ramp slide on. Air-strafe on either side of the bar's speed-loss threshold; the wind should stay quiet when adding speed and build as you overstrafe. Ride a ramp below 600, then at roughly 1000, 2000 and 4000 units/s. Listen for a smooth transition, no click at the loop seam, and a slide that is audible but doesn't drown out the wind or other effects.
