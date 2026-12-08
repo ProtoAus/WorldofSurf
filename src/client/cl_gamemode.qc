@@ -25,8 +25,8 @@ string(float i) GameMode_Blurb =
 	switch (i)
 	{
 		case 1: return "Momentum Mod / CS:S surf and bhop";
-		case 2: return "HL2 before the jump limiter: the boost stacks";
-		case 3: return "HL2 after the limiter: the boost is capped";
+		case 2: return "Forward bunnyhops build speed without the cap.";
+		case 3: return "Reverse push caps forward hops, enabling Accelerated Back Hopping.";
 		case 4: return "Adrenaline Gamer / Half-Life, 100 tick";
 		case 5: return "Adrenaline Gamer / Half-Life, 250 tick";
 		case 6: return "Adrenaline Gamer / Half-Life, 1000 tick";

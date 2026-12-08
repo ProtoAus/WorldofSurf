@@ -2956,8 +2956,8 @@ string(float i) GameMode_Name =
 	switch (i)
 	{
 		case 1: return "Default";
-		case 2: return "Half-Life 2 (pre)";
-		case 3: return "Half-Life 2 (post)";
+		case 2: return "Half-Life 2 (Pre-Cap)";
+		case 3: return "Half-Life 2 (Post-Cap)";
 		case 4: return "AG 100";
 		case 5: return "AG 250";
 		case 6: return "AG 1000";
