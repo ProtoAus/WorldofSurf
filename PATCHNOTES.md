@@ -21,6 +21,10 @@
 
 ## next
 
+### P2247 Tune your surf sounds
+- Strafe wind starts a little sooner. Lower sfx_strafe_threshold to hear smaller losses or set it to 0.04 for the previous timing.
+- Pick from three wind sounds and three ramp sounds in Settings > Audio. The original sounds are still the defaults.
+
 ### P2246 More precise netgraph packet rates
 - The In and Out packet rates in net_graph now show one decimal place instead of rounding to whole packets per second.
 

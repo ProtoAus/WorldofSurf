@@ -271,9 +271,15 @@ void() MSet_Audio =
 	cy = MSet_Row("Strafe wind", "Gets louder as air strafing costs speed");
 	hit = MSet_Seg("set_strafesfx", cy, "off|on", cvar("sfx_strafe") > 0);
 	if (hit >= 0) MM_Seta("sfx_strafe", ftos(hit));
+	cy = MSet_Row("Wind sound", "Tune the onset with sfx_strafe_threshold");
+	hit = MSet_Seg("set_wind_variant", cy, "Tunnel|Deep|Open", GA_SurfVariant("sfx_strafe_variant"));
+	if (hit >= 0) MM_Seta("sfx_strafe_variant", ftos(hit));
 	cy = MSet_Row("Ramp slide", "Slide sound while riding a ramp");
 	hit = MSet_Seg("set_rampsfx", cy, "off|on", cvar("sfx_ramp") > 0);
 	if (hit >= 0) MM_Seta("sfx_ramp", ftos(hit));
+	cy = MSet_Row("Slide sound", "Also used for nearby surfers if enabled");
+	hit = MSet_Seg("set_slide_variant", cy, "Rough|Smooth|Metal", GA_SurfVariant("sfx_ramp_variant"));
+	if (hit >= 0) MM_Seta("sfx_ramp_variant", ftos(hit));
 	cy = MSet_Row("Lobby ramp sounds", "Hear nearby surfers when Ramp slide is on");
 	hit = MSet_Seg("set_lobbysfx", cy, "off|on", cvar("sfx_lobby") != 0);
 	if (hit >= 0) MM_Seta("sfx_lobby", ftos(hit));

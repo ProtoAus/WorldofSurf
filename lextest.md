@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2247 Surf audio tuning
+
+- Compare `sfx_strafe_threshold 0`, `0.015` (new default), and `0.04` (old default) on light overstrafes. Lower should sound sooner but still stay quiet on speed-gaining turns. Try Wind sound and Slide sound in Settings > Audio. Change `sfx_strafe_variant` or `sfx_ramp_variant` between 0, 1 and 2 during a sustained cue and listen for a short fade rather than a click. On a lobby, a listener's slide choice should also apply to nearby riders.
+
 ## P2246 Netgraph packet-rate precision
 
 - On a surf server with the updated client, use `net_graph 1`. Both In and Out should show one decimal in `pps`, even at whole rates, and stay aligned with the bandwidth row. The rates are measured, so they may vary around the nominal 66.7 Hz tick rate. The native formatter is tested; this is the in-game visual check.
