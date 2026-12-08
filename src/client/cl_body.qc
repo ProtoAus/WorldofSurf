@@ -26,7 +26,6 @@
 #define PB_SPEC     4
 #define PB_RUN      8       // Patch 744: with SPEC, PBR_* and the velocity's fine part
 #define PB_STATE    16      // Patch 744: the stage and board state, on change
-#define PB_SHOT     32      // weaponframe and weapon, only sent to _qmd5 viewers
 #define PB_TYPE     128     // reserved: a type byte follows
 
 #define PBR_RAMP    1

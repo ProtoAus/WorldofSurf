@@ -51,7 +51,12 @@
 
 #define PBR_RAMP    1       // run_rampcontact
 
-#define PB_SHOT     32
+// Legacy clients still get Quake body appearance, but not the ambiguous shot suffix.
+float(entity p) Pose_QuakeReady =
+{
+	return infokey(p, "_qmd5v2") == "1" || infokey(p, "_qmd5") == "1";
+};
+
 #define PBL_QUAKE   128     // old pose readers ignore this appearance bit
 #define PBF_DUCKED  1
 #define PBF_GROUND  2
@@ -291,7 +296,7 @@ void(entity p) Pose_QuakeCrash =
 	local float loss, slot, i, sent;
 	loss = p.qp_crash_loss;
 	p.qp_crash_loss = 0;
-	if (!loss || time < p.qp_crash_cool || infokey(p, "_qmd5") != "1" || !p.lobby_av) return;
+	if (!loss || time < p.qp_crash_cool || !Pose_QuakeReady(p) || !p.lobby_av) return;
 	p.qp_crash_cool = time + 1.65;
 	o = p.qp_crash_org;
 	n = p.qp_crash_normal;
@@ -449,7 +454,7 @@ void(entity av, entity p) Pose_Look =
 	if (p.lobby_trailn & 1)             lf = lf | PBL_LEN0;
 	if (p.lobby_trailn & 2)             lf = lf | PBL_LEN1;
 	if (p.lobby_custom)                 lf = lf | PBL_CUSTOM;
-	if (infokey(p, "_qmd5") == "1")     lf = lf | PBL_QUAKE;
+	if (Pose_QuakeReady(p))               lf = lf | PBL_QUAKE;
 
 	tc = p.lobby_trailc;
 	if (tc < 1 || tc > FS_AVCOLOURS)
@@ -475,7 +480,7 @@ void(entity av, entity p) Pose_Look =
 void(entity p) Pose_WeaponEvent =
 {
 	local entity av;
-	if (infokey(p, "_qmd5") != "1") return;
+	if (!Pose_QuakeReady(p)) return;
 	p.qp_stat = ((floor(p.qp_stat / 1024) % 4095) + 1) * 1024 + p.weapon * 8 + (p.weaponframe & 7);
 	av = p.lobby_av;
 	if (!av || !av.SendEntity) return;
@@ -490,17 +495,23 @@ float(entity to, float sf) Pose_Send =
 {
 	local entity p;
 	local float f, n;
+	local string reader;
 
 	p = self.lobby_owner;
 	f = sf & (PB_POSE | PB_LOOK);
 	if (to && p && (sf & (PB_POSE | PB_SPEC | PB_STATE)))
 	if (to.pb_watch == p || to.pb_dwatch == p)
 		f = f | PB_POSE | PB_SPEC | PB_RUN | (sf & PB_STATE);
+	reader = to ? infokey(to, "_qmd5v2") : "";
 	if ((sf & PB_SHOT) && to && p && to != p && self.pb_wep && time - self.pb_weptime < 0.18)
-	if ((self.pb_lk1_y & PBL_QUAKE) && infokey(to, "_qmd5") == "1")
+	if ((self.pb_lk1_y & PBL_QUAKE) && reader == "1")
 		f = f | PB_SHOT;
 
-	WriteByte(MSG_ENTITY, f | (((f & PB_POSE) && (self.pb_qf_x & PBR_RAMP)) ? PB_RAMP : 0));
+	// A 0.1.89 reader interpreted PB_RAMP as an additional two-byte shot.
+	// Send neither optional header bit until the new reader identifies itself.
+	if ((reader == "0" || reader == "1") && (f & PB_POSE) && (self.pb_qf_x & PBR_RAMP))
+		f = f | PB_RAMP;
+	WriteByte(MSG_ENTITY, f);
 	n = 1;
 	if (f & PB_LOOK)
 	{
@@ -580,7 +591,7 @@ float(entity to, float sf) Pose_Send =
 	}
 	pb_nsend  = pb_nsend + 1;
 	pb_nbytes = pb_nbytes + n;
-	f = f - (f & (PB_RUN | PB_STATE | PB_SHOT));
+	f = f - (f & (PB_RUN | PB_STATE | PB_RAMP | PB_SHOT));
 	if (f == PB_POSE)
 	{
 		pb_npose = pb_npose + 1;

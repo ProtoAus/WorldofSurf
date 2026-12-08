@@ -21,6 +21,10 @@
 
 ## next
 
+### P2259 Fix Bad server message disconnects
+
+- Fixed a network message that could disconnect players during ordinary play, including while flying in the zone editor.
+
 ### P2258 Publish Ahop maps directly from the game
 
 - Choose Ahop in the map publisher and upload the BSP, optional zones and picture together. The Maps catalog updates automatically; no separate R2 upload is needed.

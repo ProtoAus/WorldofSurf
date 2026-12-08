@@ -206,8 +206,14 @@ void() QP_Refresh =
 	if (want != qp_advertised)
 	{
 		qp_advertised = want;
-		if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_qmd5", want ? "1" : "0");
-		else localcmd(want ? "setinfo _qmd5 1\n" : "setinfo _qmd5 0\n");
+		// Clear the legacy shot opt-in so older servers cannot send the
+		// ambiguous bit-32 suffix to a reader that treats it as ramp only.
+		if (checkbuiltin(setlocaluserinfo))
+		{
+			setlocaluserinfo(0, "_qmd5", "0");
+			setlocaluserinfo(0, "_qmd5v2", want ? "1" : "0");
+		}
+		else localcmd(want ? "setinfo _qmd5 0\nsetinfo _qmd5v2 1\n" : "setinfo _qmd5 0\nsetinfo _qmd5v2 0\n");
 	}
 	if (qp_mi) QP_WarmBlood();
 	want = (want && cvar("cl_quake_remote_crashes")) ? 1 : 0;
