@@ -322,6 +322,7 @@ void() CSQC_Parse_Event =
 	local float size, alpha;
 
 	t = readbyte();
+	if (t == QP_EV_CRASH) { QP_RemoteEvent(); return; }
 	if (t == TAS_EV_PAGE) { TASTimeline_Event(); return; }
 	if (t == TAS_EV_PAGE2) { TASTimeline_Event2(); return; }
 	if (t == TAS_EV_SECTIONS) { TASSections_Event(); return; }

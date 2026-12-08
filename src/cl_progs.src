@@ -140,6 +140,7 @@ client/cl_netmon.qc
 client/cl_boarding.qc
 // P2216: GHEY and the crash screen. After cl_rampwear.qc (rw_*) and cl_keys.qc (rec_wt_on, spc_*);
 // cl_board.qc and cl_hud.qc call it through prototypes, cl_main.qc drives it.
+client/cl_quakeplayer.qc
 client/cl_joke.qc
 client/cl_timer.qc
 client/cl_saveloc.qc
@@ -246,6 +247,8 @@ client/cl_playerfade.qc
 client/cl_trk.qc              // P1378: before cl_body.qc, whose CSQC_Ent_Update reads its wire
 client/cl_spin.qc             // P1387: after cl_trk.qc (Trk_Ride, Trk_Relink), before cl_body.qc
 client/cl_body.qc
+client/cl_quakecrash.qc     // remote crash event, uses the visible body pose when available
+client/cl_quakepile.qc      // owns persisted crash poses and blood handles
 client/cl_playerlabels.qc
 client/cl_players.qc
 // Patch 385: spectate.  After cl_players.qc (PL_MAXSLOT), cl_body.qc, cl_ghost.qc

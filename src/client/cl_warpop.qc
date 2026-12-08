@@ -341,6 +341,9 @@ float(float op, vector org, vector vel, vector ang, float duck) WarpOp_Queue =
 	wop_blind[i] = FALSE;
 	wop_clk[i]  = -1;
 	wop_slot = i;
+	if (op == WOP_RESET || op == WOP_SPAWN || op == WOP_LOAD || op == WOP_LOADNOW ||
+	    (op >= WOP_NEXT && op <= WOP_TOP))
+		QP_CutCrash();
 	return TRUE;
 };
 

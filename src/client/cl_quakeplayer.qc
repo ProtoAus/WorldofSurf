@@ -1,0 +1,830 @@
+#define QP_MODEL "models/wos_quake/avatar.md5"
+#define QP_ANIM "progs/wos_quake/player.md5anim"
+#define QP_DOLL "scripts/wos_quake/player.doll"
+#define QP_CRASHMODEL "models/wos_quake/crash.md5"
+#define QP_GUNMODEL "models/wos_quake/gun.md5"
+#define QP_AXEMODEL "models/wos_quake/axe.md5"
+#define QP_RUN 7       // remaster frame 6; the EXTERNALANIM bind pose is frame 0
+#define QP_IDLE 13
+#define QP_AXE 120
+#define QP_ROCKET 108
+#define QP_SHOT 114
+#define QP_FIRETIME 0.25
+
+float clframetime; // actual presentation delta; not the stepping network time
+float() quake_player_chase = #0:quake_player_chase;
+float() quake_player_physics = #0:quake_player_physics;
+void(float mute) quake_camera_audio = #0:quake_camera_audio;
+float(string name) precache_decal = #0:precache_decal;
+void(float seat, string key, string value) setlocaluserinfo = #0:setlocaluserinfo;
+float qp_mi, qp_spine, qp_hip, qp_chest, qp_checked, qp_advertised, qp_remote_advertised;
+void() QP_RemoteReset;
+void() QP_PileReset;
+void() QP_PileStatus;
+void(float handle) QP_TrackBlood;
+float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath;
+float(entity e, float pose, string tag, float extent) QP_RagPlace;
+entity qp_self, qp_doll;
+float qp_selfstat, qp_dolluntil, qp_wallat, qp_local_shots, qp_remote_shots, qp_splats, qp_dolls;
+float qp_lastfire, qp_shotsounds, qp_impacts, qp_wallforce;
+float qp_pose, qp_walluntil, qp_dollborn, qp_dollmid, qp_saveseq;
+float qp_camready, qp_grounded, qp_groundfalls, qp_cracks, qp_drops;
+float qp_groundtime, qp_fallspeed;
+float qp_bodymi, qp_gunmi, qp_axemi;
+entity qp_gun, qp_axe;
+vector qp_camaim, qp_cameye, qp_camangles, qp_caminput, qp_groundprev;
+float qp_camreport, qp_camyaw, qp_campitch;
+float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbasefrac, qp_hitscale;
+vector qp_hitangles, qp_hitorigin, qp_dollblend;
+float() QP_Chase;
+vector qp_wallorg, qp_wallnormal, qp_wallvel, qp_wallpoint;
+float qp_wallpoint_ok, qp_blood_warmed;
+#define QP_BLOOD_CLIP 13 // PDC_SOURCE | PDC_TEXTURE_READY | PDC_NO_LIGHTMAP
+float qp_blood_ready[9], qp_blood_count;
+.float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
+.float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step;
+.vector qp_prevorg;
+
+float(string path) QP_Exists =
+{
+	local filestream f;
+	f = fopen(path, FILE_READ);
+	if (f < 0) return FALSE;
+	fclose(f);
+	return TRUE;
+};
+
+void() QP_Register =
+{
+	qp_advertised = qp_remote_advertised = -1;
+	registercvar("cl_quake_player", "0", CVAR_ARCHIVE);
+	registercvar("cl_quake_pileup", "0", CVAR_ARCHIVE);
+	registercvar("cl_quake_clear", "0", 0); // set to 1 for a one-shot local cleanup
+	registercvar("cl_quake_remote_crashes", "1", CVAR_ARCHIVE);
+	registercvar("cl_quake_ragdoll", "1", CVAR_ARCHIVE);
+	registercvar("cl_quake_blood", "1", CVAR_ARCHIVE);
+	registercvar("cl_quake_sfx", "1", CVAR_ARCHIVE);
+	registercvar("cl_quake_impact_volume", "0.8", CVAR_ARCHIVE);
+	registercommand("quake_player_status");
+	registercommand("quake_clear");
+};
+
+void(string reason) QP_FreeDoll =
+{
+	if (qp_camready && checkbuiltin(quake_camera_audio)) quake_camera_audio(FALSE);
+	qp_camready = FALSE;
+	if (!qp_doll) return;
+	if (qp_dolluntil && cvar("hud_joke_debug"))
+		print(sprintf("quake doll: retired (%s) after %.3fs\n", reason, cltime - qp_dollborn));
+	if (reason == "joke complete" && QP_KeepAftermath(qp_doll, qp_gun, qp_axe, qp_pose, FALSE))
+	{
+		qp_doll = qp_gun = qp_axe = world;
+		qp_pose = qp_dolluntil = 0;
+		return;
+	}
+	if (qp_doll.skeletonindex)
+	{
+		if (qp_dolluntil) skel_ragupdate(qp_doll, "cleardoll", 0);
+		skel_delete(qp_doll.skeletonindex);
+	}
+	if (qp_gun)
+	{
+		skel_ragupdate(qp_gun, "cleardoll", 0);
+		skel_delete(qp_gun.skeletonindex);
+		remove(qp_gun);
+		qp_gun = world;
+	}
+	if (qp_axe)
+	{
+		skel_ragupdate(qp_axe, "cleardoll", 0);
+		skel_delete(qp_axe.skeletonindex);
+		remove(qp_axe);
+		qp_axe = world;
+	}
+	if (qp_pose) skel_delete(qp_pose);
+	qp_pose = 0;
+	remove(qp_doll);
+	qp_doll = world;
+	qp_dolluntil = 0;
+};
+
+void() QP_Reset =
+{
+	QP_FreeDoll("reset");
+	QP_RemoteReset();
+	QP_PileReset();
+	if (qp_self) remove(qp_self);
+	qp_self = world;
+	qp_selfstat = -1;
+	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = 0;
+	qp_bodymi = qp_gunmi = qp_axemi = 0;
+};
+
+string(float index) QP_BloodMaterial =
+{
+	return index == 0 ? "ftesurf/quake_blood_splatter" : sprintf("ftesurf/quake_blood%g", index);
+};
+
+void() QP_WarmBlood =
+{
+	local float i;
+	local string name, image;
+	if (qp_blood_warmed || !cvar("cl_quake_blood") || !checkbuiltin(precache_decal)) return;
+	qp_blood_warmed = TRUE;
+	qp_blood_count = 0;
+	for (i = 0; i <= 8; i += 1)
+	{
+		image = i == 0 ? "materials/decals/blood_splatter.vtf" : sprintf("materials/decals/blood%g.vtf", i);
+		if (!QP_Exists(image)) continue;
+		name = QP_BloodMaterial(i);
+		// Modulate the wall's already-lit colour (Source blood is a modulate
+		// texture). One clamped pass; no lightmap sample or VMT/world override.
+		shaderforname(name, sprintf("{\nsort decal\npolygonoffset 1\n{\nclampmap %s\nblendfunc gl_dst_color gl_src_color\nrgbgen const ( 1 1 1 )\n}\n}\n", image));
+		if (precache_decal(name))
+		{
+			qp_blood_ready[qp_blood_count] = i;
+			qp_blood_count += 1;
+		}
+	}
+	if (cvar("hud_joke_debug") || cvar("developer") >= 2)
+		print(sprintf("quake player: preloaded %g blood materials\n", qp_blood_count));
+};
+
+void() QP_Refresh =
+{
+	local float want;
+	want = (cvar("cl_quake_player") != 0);
+	if (!want)
+	{
+		if (qp_checked) QP_Reset();
+	}
+	else if (!qp_checked)
+	{
+		qp_checked = TRUE;
+		if (QP_Exists("progs/wos_quake/player.md5mesh") && QP_Exists(QP_ANIM) && QP_Exists("progs/wos_quake/player_00_00.lmp"))
+		{
+			qp_self = spawn();
+			precache_model(QP_MODEL);
+			setmodel(qp_self, QP_MODEL);
+			qp_spine = gettagindex(qp_self, "Spine1");
+			qp_hip = gettagindex(qp_self, "Hip");
+			qp_chest = gettagindex(qp_self, "Spine2");
+			if (qp_hip > 0 && qp_chest > 0 && qp_spine > 1 && frametoname(qp_self.modelindex, 143) != "")
+			{
+				qp_mi = qp_self.modelindex;
+				precache_model(QP_CRASHMODEL);
+				precache_model(QP_GUNMODEL);
+				precache_model(QP_AXEMODEL);
+				setmodel(qp_self, QP_CRASHMODEL); qp_bodymi = qp_self.modelindex;
+				setmodel(qp_self, QP_GUNMODEL); qp_gunmi = qp_self.modelindex;
+				setmodel(qp_self, QP_AXEMODEL); qp_axemi = qp_self.modelindex;
+				setmodelindex(qp_self, qp_mi);
+				if (QP_Chase() && cvar("cl_quake_ragdoll") && cvar_type("physics_box3d_unitscale"))
+				if (checkbuiltin(quake_player_physics)) quake_player_physics();
+			}
+			else
+				print(sprintf("Quake player rig did not load (model %g, spine %g, last frame '%s')\n",
+				              qp_self.modelindex, qp_spine, frametoname(qp_self.modelindex, 143)));
+		}
+		if (!qp_mi)
+			print("Quake player unavailable; using the stock body. Mount Quake remaster: fs_load quake-player, then toggle cl_quake_player off/on.\n");
+	}
+	want = (qp_mi != 0);
+	if (want != qp_advertised)
+	{
+		qp_advertised = want;
+		if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_qmd5", want ? "1" : "0");
+		else localcmd(want ? "setinfo _qmd5 1\n" : "setinfo _qmd5 0\n");
+	}
+	if (qp_mi) QP_WarmBlood();
+	want = (want && cvar("cl_quake_remote_crashes")) ? 1 : 0;
+	if (want != qp_remote_advertised)
+	{
+		qp_remote_advertised = want;
+		if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_qcrash", want ? "1" : "0");
+		else localcmd(want ? "setinfo _qcrash 1\n" : "setinfo _qcrash 0\n");
+	}
+};
+
+void() QP_Status =
+{
+	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
+	              qp_mi != 0, qp_self ? qp_self.baseframe : 0, qp_self ? qp_self.frame : 0, QP_Chase(),
+	              cvar_type("physics_box3d_unitscale") != 0, qp_doll != world, qp_dolls));
+	print(sprintf("quake player: shots local/remote %g/%g, last fire frame %g, spatial shots %g, blood %g, impact sounds %g\n",
+	              qp_local_shots, qp_remote_shots, qp_lastfire, qp_shotsounds, qp_splats, qp_impacts));
+	print(sprintf("quake player: crash camera %g, weapon drops %g, bone cracks %g, ground thuds %g\n",
+	              qp_camready, qp_drops, qp_cracks, qp_groundfalls));
+	QP_PileStatus();
+	print(sprintf("quake player: remote crashes %g (advertised %g)\n", cvar("cl_quake_remote_crashes"), qp_remote_advertised));
+	print(sprintf("quake player: jokes %g, crash mode %g, ragdoll enabled %g, ducked %g\n",
+	              cvar("hud_jokes") != 0, cvar("hud_crash"), cvar("cl_quake_ragdoll") != 0,
+	              (getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0));
+};
+
+void(entity e, float wire, float weapon) QP_ReadShot =
+{
+	local float serial, kind;
+	serial = floor(wire / 8);
+	serial += 1; // 0 means this entity has not seen a shot yet.
+	if (e.qp_serial == serial) return;
+	e.qp_serial = serial;
+	kind = (wire & 3);
+	if (kind == FS_WEV_MODE) return;
+	if (e == qp_self) qp_local_shots += 1;
+	else qp_remote_shots += 1;
+	e.qp_weapon = weapon;
+	e.qp_mode = ((wire & 4) != 0);
+	e.qp_shotat = cltime + 0.0001;
+	e.qp_shotcount = e.qp_burst = (kind == FS_WEV_BURST ? 3 : 1);
+};
+
+string(entity e) QP_ShotSound =
+{
+	local string sample;
+	if (e.qp_weapon == FS_WEAPON_KNIFE) sample = "weapons/knife/knife_slash1.wav";
+	else if (e.qp_weapon == FS_WEAPON_USP) sample = e.qp_mode ? "weapons/usp/usp1.wav" : "weapons/usp/usp_unsil-1.wav";
+	else if (e.qp_weapon == FS_WEAPON_SCOUT) sample = "weapons/scout/scout_fire-1.wav";
+	else sample = "weapons/glock/glock18-1.wav";
+	if (QP_Exists(strcat("sound/", sample))) return sample;
+	sample = e.qp_weapon == FS_WEAPON_KNIFE ? "wos_quake/axe.wav" : "wos_quake/shot.wav";
+	return QP_Exists(strcat("sound/", sample)) ? sample : "";
+};
+
+// Both arms use the same animation. Locomotion follows rendered distance, so it
+// also works for unwatched pose streams (which don't send the velocity block).
+void(entity e, vector feet, float yaw, float grounded, float ducked, float reset, float audible) QP_Pose =
+{
+	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume;
+	local vector delta;
+	local string step;
+	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
+	e.scale = ducked ? 0.85 : 1;
+	setorigin(e, feet + [0, 0, 24 * e.scale]);
+	e.angles = [0, yaw, 0];
+	dt = cltime - e.qp_dtbase;
+	delta = feet - e.qp_prevorg;
+	dist = vlen([delta_x, delta_y, 0]);
+	if (reset || dt > 0.12 || vlen(delta) > 128)
+	{
+		e.qp_motion = e.qp_stride = 0;
+		dist = 0;
+	}
+	if (dt > 0)
+	{
+		e.qp_dtbase = cltime;
+		e.qp_prevorg = feet;
+		speed = min(420, dist / dt);
+		e.qp_motion += (speed - e.qp_motion) * min(1, dt * 16);
+		if (grounded && e.qp_motion > 15)
+			e.qp_phase = e.qp_phase + min(dist, 420 * dt) / 25;
+		else if (!grounded)
+			e.qp_stride = 0;
+	}
+	e.qp_phase -= 6 * floor(e.qp_phase / 6);
+	a = QP_IDLE; b = a; frac = 0;
+	if (!grounded) { a = QP_RUN + 2; b = a; }
+	else if (e.qp_motion > 15)
+	{
+		f = floor(e.qp_phase);
+		a = QP_RUN + f;
+		b = QP_RUN + ((f + 1) % 6);
+		frac = e.qp_phase - f;
+	}
+	e.basebone = qp_spine;
+	e.baseframe = a; e.baseframe2 = b; e.baselerpfrac = frac;
+	e.frame = a; e.frame2 = b; e.lerpfrac = frac;
+
+	volume = bound(0, cvar("cl_quake_sfx"), 1);
+	if (audible && volume && grounded && !ducked && e.qp_motion > 70 && dist > 0)
+	{
+		e.qp_stride += dist;
+		if (e.qp_stride >= 75)
+		{
+			e.qp_stride = 0;
+			step = sprintf("player/footsteps/concrete%g.wav", e.qp_step + 1);
+			e.qp_step = (e.qp_step + 1) % 4;
+			if (QP_Exists(strcat("sound/", step)))
+				pointsound(feet, step, volume * 0.28, ATTN_NORM);
+			else if (QP_Exists("sound/wos_quake/step.wav"))
+				pointsound(feet, "wos_quake/step.wav", volume * 0.16, ATTN_NORM);
+		}
+	}
+
+	if (!e.qp_shotat) return;
+	shotage = max(0, cltime - e.qp_shotat);
+	if (shotage < QP_FIRETIME)
+	{
+		fire = QP_SHOT;
+		if (e.qp_weapon == FS_WEAPON_KNIFE) fire = QP_AXE;
+		if (e.qp_weapon == FS_WEAPON_SCOUT || PG_IsWeapon(e.qp_weapon)) fire = QP_ROCKET;
+		f = min(5, shotage * 24);
+		e.frame = fire + floor(f);
+		e.frame2 = fire + min(5, floor(f) + 1);
+		e.lerpfrac = f - floor(f);
+		qp_lastfire = e.frame;
+	}
+	if (e.qp_burst <= 0) return;
+	n = e.qp_shotcount - e.qp_burst;
+	if (shotage < n * 0.06) return;
+	e.qp_burst -= 1;
+	if (audible && volume && shotage < 0.2 && !PG_IsWeapon(e.qp_weapon))
+	{
+		step = QP_ShotSound(e);
+		if (step != "")
+		{
+			pointsound(e.origin + '0 0 16', step, volume * 0.8, ATTN_NORM);
+			qp_shotsounds += 1;
+		}
+	}
+};
+
+float() QP_Chase =
+{
+	if (!qp_mi) return FALSE;
+	if (!checkbuiltin(quake_player_chase)) return FALSE;
+	return quake_player_chase();
+};
+
+// Only the live wall leg of Joke_Frame calls this, after starting the overlay.
+void(vector org, vector normal, vector vel, float lost, float endtime) QP_WallCrash =
+{
+	if (!qp_self || !QP_Chase()) return;
+	qp_wallorg = org;
+	qp_wallnormal = normal;
+	qp_wallvel = vel;
+	qp_wallforce = bound(0, (lost - 85) / 625, 1);
+	qp_walluntil = endtime;
+	qp_saveseq = SaveEvent_Seq();
+	// HUD runs after scene submission. Save the pose we actually drew as the hit arrived.
+	qp_hitangles = qp_self.angles;
+	qp_hitorigin = qp_self.origin;
+	qp_hitframe = qp_self.frame;
+	qp_hitframe2 = qp_self.frame2;
+	qp_hitfrac = qp_self.lerpfrac;
+	qp_hitbase = qp_self.baseframe;
+	qp_hitbase2 = qp_self.baseframe2;
+	qp_hitbasefrac = qp_self.baselerpfrac;
+	qp_hitscale = qp_self.scale;
+	qp_wallat = cltime + 0.0001;
+};
+
+vector(vector org, vector normal) QP_TraceWallPoint =
+{
+	local vector ray;
+	local float i, z;
+	for (i = 0; i < 3; i += 1)
+	{
+		z = (i == 0 ? 40 : (i == 1 ? 28 : 54));
+		ray = org + [0, 0, z] + normal * 2;
+		traceline(ray, ray - normal * 44, MOVE_NOMONSTERS, world);
+		if (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * normal > 0.8)
+			return trace_endpos;
+	}
+	return org + '0 0 40';
+};
+
+void() QP_FindWallPoint =
+{
+	qp_wallpoint = QP_TraceWallPoint(qp_wallorg, qp_wallnormal);
+	qp_wallpoint_ok = trace_fraction < 1 && !trace_startsolid && trace_plane_normal * qp_wallnormal > 0.8;
+	if (qp_wallpoint_ok) qp_wallnormal = trace_plane_normal;
+};
+
+void(vector point, vector plane, vector velocity, float force) QP_Blood =
+{
+	local vector side, tangent, along, pos, normal, decalaxis;
+	local float radius, smear, speed, i, count, first, size, roll, handle, lifetime;
+	local string tex;
+	if (!cvar("cl_quake_blood") || !cvar("vbsp_decals") || !qp_blood_count) return;
+	tangent = velocity - plane * (velocity * plane);
+	speed = vlen(tangent);
+	side = normalize(crossproduct(plane, '0 0 1'));
+	if (speed > 80) side = normalize(crossproduct(plane, tangent));
+	along = crossproduct(side, plane);
+	radius = 16 + force * 31;
+	smear = 1 + bound(0, speed / 470, 0.8);
+	count = 2 + floor(force * 3.99);
+	first = floor(random() * qp_blood_count);
+	lifetime = cvar("cl_quake_pileup") ? 0 : 12;
+	for (i = 0; i < count; i += 1)
+	{
+		tex = QP_BloodMaterial(qp_blood_ready[(first + i) % qp_blood_count]);
+		pos = point;
+		normal = plane;
+		decalaxis = side;
+		size = radius;
+		if (i > 0)
+		{
+			pos += along * (0.25 + random() * 0.85) * radius + side * (random() - 0.5) * radius * 1.65;
+			traceline(pos + normal * 12, pos - normal * 10, MOVE_NOMONSTERS, world);
+			if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal * normal < 0.85) continue;
+			pos = trace_endpos;
+			roll = (random() - 0.5) * 1.6;
+			decalaxis = normalize(side * cos(roll) + along * sin(roll));
+			size *= 0.36 + random() * 0.32;
+		}
+		handle = adddecal_static(tex, pos + normal * 0.5, normal / 6, decalaxis / size,
+		                         '1 1 1', [1, smear, lifetime], [0, 1, QP_BLOOD_CLIP], '0 1 0');
+		if (handle > 0) { QP_TrackBlood(handle); qp_splats += 1; }
+	}
+};
+
+void(vector at, float loudness, float crack) QP_BodySound =
+{
+	local float take, volume;
+	local string sample;
+	volume = bound(0, cvar("cl_quake_impact_volume"), 1) * loudness;
+	if (volume <= 0) return;
+	if (crack)
+	{
+		sample = "physics/flesh/flesh_bloody_break.wav";
+	}
+	else
+	{
+		take = 1 + floor(random() * 6);
+		sample = sprintf("physics/body/body_medium_impact_hard%g.wav", take);
+	}
+	if (!QP_Exists(strcat("sound/", sample))) return;
+	pointsound(at, sample, volume, ATTN_NORM);
+	if (crack) qp_cracks += 1;
+	else qp_groundfalls += 1;
+	if (cvar("hud_joke_debug")) print(sprintf("quake impact: %s\n", sample));
+};
+
+void(vector point, float force) QP_ImpactSound =
+{
+	local string sample;
+	local float volume, take;
+	volume = bound(0, cvar("cl_quake_impact_volume"), 1);
+	if (!volume) return;
+	take = 1 + floor(random() * 3);
+	if (force >= 0.34)
+		sample = sprintf("physics/flesh/flesh_impact_hard%g.wav", take);
+	else
+		sample = sprintf("physics/body/body_medium_impact_soft%g.wav", take);
+	if (!QP_Exists(strcat("sound/", sample)))
+		sample = sprintf("physics/concrete/concrete_impact_hard%g.wav", take);
+	if (!QP_Exists(strcat("sound/", sample))) return;
+	pointsound(point, sample, volume * (0.44 + force * 0.52), ATTN_NORM);
+	qp_impacts += 1;
+	if (cvar("hud_joke_debug")) print(sprintf("quake impact: %s, strength %.2f\n", sample, force));
+	if (force >= 0.34) QP_BodySound(point, 0.34 + 0.38 * force, TRUE);
+};
+
+void(entity doll, vector normal, vector velocity, float force, vector hit, float hit_ok) QP_SeedDoll =
+{
+	local vector carry, recoil, chest, center, lever, swing, slide;
+	// Wall reaction removes inward velocity, not motion along or down the wall.
+	carry = velocity - normal * min(0, velocity * normal);
+	slide = [carry_x, carry_y, 0];
+	if (vlen(slide) > 260) slide = normalize(slide) * 260;
+	carry = slide * 0.72 + [0, 0, bound(-245, carry_z * 0.7, 165)];
+	recoil = normal * (30 + 75 * force);
+	chest = carry + recoil;
+	center = gettaginfo(doll, qp_chest);
+	if (!hit_ok) hit = center;
+	lever = hit - center;
+	lever -= normal * (lever * normal);
+	if (vlen(lever) > 15) lever = normalize(lever) * 15;
+	swing = crossproduct(lever, recoil) / 210 + crossproduct(carry, normal) / 105;
+	if (vlen(swing) > 6) swing = normalize(swing) * 6;
+	skel_ragupdate(doll, sprintf("impulse %g %g %g", carry_x, carry_y, carry_z), 0);
+	skel_ragupdate(doll, sprintf("impulsebody chest %g %g %g %g %g %g",
+	                              chest_x, chest_y, chest_z, swing_x, swing_y, swing_z), 0);
+	if (cvar("hud_joke_debug") >= 2)
+		print(sprintf("quake doll: carry %v, chest spin %v\n", carry, swing));
+};
+
+.vector qp_dropseed;
+entity(entity doll, float pose, float mi, float axe, vector normal, vector velocity, float force) QP_Drop =
+{
+	local entity e;
+	local vector carry, spin;
+	local string rig, bone;
+	rig = axe ? "scripts/wos_quake/axe.doll" : "scripts/wos_quake/gun.doll";
+	bone = axe ? "Axe" : "Gun";
+	if (!mi || !QP_Exists(rig)) return world;
+	e = spawn();
+	setmodelindex(e, mi);
+	setorigin(e, doll.origin);
+	e.qp_dropseed = doll.origin;
+	e.angles = doll.angles;
+	e.skeletonindex = skel_create(mi, 1);
+	if (e.skeletonindex)
+	if (skel_ragupdate(e, strcat("doll ", rig, " interp"), pose))
+	{
+		carry = velocity - normal * min(0, velocity * normal);
+		if (vlen(carry) > 225) carry = normalize(carry) * 225;
+		carry = carry * 0.68 + normal * (65 + 70 * force);
+		carry_z += axe ? 18 : 50;
+		gettaginfo(e, gettagindex(e, bone));
+		// End-over-end about the prop's short axis, with a little roll.
+		spin = v_forward * (axe ? -4.6 : 4.6) + v_up * 2 + v_right * 1.2;
+		// The weapon entity shares the complete pose as an input, but owns a
+		// different physics body and output skeleton from the player.
+		skel_ragupdate(e, sprintf("impulsebody weapon %g %g %g %g %g %g",
+		                          carry_x, carry_y, carry_z, spin_x, spin_y, spin_z), 0);
+		qp_drops += 1;
+		return e;
+	}
+	if (e.skeletonindex) skel_delete(e.skeletonindex);
+	remove(e);
+	return world;
+};
+
+float(entity gear, string bone) QP_DropTravel =
+{
+	local float tag;
+	local vector initial, current;
+	if (!gear) return 0;
+	tag = gettagindex(gear, bone);
+	if (!tag) return 0;
+	initial = skel_get_boneabs(qp_pose, tag);
+	makevectors(gear.angles);
+	initial = gear.qp_dropseed + v_forward * initial_x - v_right * initial_y + v_up * initial_z;
+	current = gettaginfo(gear, tag);
+	return vlen(current - initial);
+};
+
+float() QP_CanStartDoll =
+{
+	if (!qp_mi || !QP_Chase() || !cvar("cl_quake_ragdoll")) return FALSE;
+	if (!cvar_type("physics_box3d_unitscale") || !checkbuiltin(skel_ragupdate)) return FALSE;
+	// The authored collision shapes are standing size.
+	if ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) || !QP_Exists(QP_DOLL)) return FALSE;
+	if (checkbuiltin(quake_player_physics)) return quake_player_physics();
+	return TRUE;
+};
+
+void() QP_StartDoll =
+{
+	if (qp_hitscale < 0.99 || !QP_CanStartDoll()) return;
+	QP_FreeDoll("replaced");
+	qp_doll = spawn();
+	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
+	// Clear the wall before the first solve, including limbs ahead of the chest.
+	setorigin(qp_doll, qp_wallorg + '0 0 24' + qp_wallnormal * 16);
+	qp_dollblend = qp_hitorigin - qp_doll.origin;
+	if (vlen(qp_dollblend) > 24) qp_dollblend = normalize(qp_dollblend) * 24;
+	qp_doll.angles = qp_hitangles;
+	qp_doll.frame = qp_hitframe;
+	qp_doll.frame2 = qp_hitframe2;
+	qp_doll.lerpfrac = qp_hitfrac;
+	qp_doll.basebone = qp_spine;
+	qp_doll.baseframe = qp_hitbase;
+	qp_doll.baseframe2 = qp_hitbase2;
+	qp_doll.baselerpfrac = qp_hitbasefrac;
+	qp_pose = skel_create(qp_doll.modelindex);
+	qp_doll.skeletonindex = skel_create(qp_doll.modelindex, 1);
+	if (qp_pose && qp_doll.skeletonindex)
+	if (skel_build(qp_pose, qp_doll, qp_doll.modelindex, 0, 0, 0))
+	if (skel_ragupdate(qp_doll, strcat("doll ", QP_DOLL, " interp"), qp_pose))
+	{
+		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok);
+		qp_dollborn = cltime;
+		qp_dolluntil = qp_walluntil;
+		qp_dollmid = FALSE;
+		qp_camready = FALSE;
+		qp_camreport = 0;
+		qp_grounded = 0;
+		qp_groundprev = '0 0 0';
+		qp_groundtime = qp_fallspeed = 0;
+		if (qp_bodymi)
+		{
+			qp_gun = QP_Drop(qp_doll, qp_pose, qp_gunmi, FALSE, qp_wallnormal, qp_wallvel, qp_wallforce);
+			qp_axe = QP_Drop(qp_doll, qp_pose, qp_axemi, TRUE, qp_wallnormal, qp_wallvel, qp_wallforce);
+		}
+		qp_dolls += 1;
+		if (cvar("hud_joke_debug")) print("quake doll: spawned\n");
+	}
+	if (!qp_dolluntil) QP_FreeDoll("initialization failed");
+};
+
+void() Joke_CutCrash;
+void() QP_CutCrash =
+{
+	if (!qp_wallat && !qp_doll) return;
+	qp_wallat = 0;
+	QP_FreeDoll("reset or save load");
+	Joke_CutCrash();
+};
+
+float(float a) QP_SignedAngle = { return a - 360 * floor((a + 180) / 360); };
+
+void(float yaw, float pitch) QP_Orbit =
+{
+	qp_camyaw = QP_SignedAngle(qp_camyaw + yaw);
+	qp_campitch = bound(-22, qp_campitch + pitch, 68);
+};
+
+float(float dx, float dy) QP_OrbitMouse =
+{
+	local float sens;
+	if (!qp_camready || !qp_doll || cltime >= qp_dolluntil) return FALSE;
+	sens = cvar("sensitivity");
+	QP_Orbit(-dx * cvar("m_yaw") * sens, dy * cvar("m_pitch") * sens);
+	return TRUE; // orbit only; don't turn the live player with this mouse motion
+};
+
+void(vector hip, vector renderoffset) QP_DollCamera =
+{
+	local vector torso, aim, axis, cam, desired, edge, delta;
+	local float dt, cutting;
+	torso = gettaginfo(qp_doll, qp_chest);
+	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
+	cutting = !qp_camready;
+	if (cutting)
+	{
+		qp_camready = TRUE;
+		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
+		qp_camaim = aim;
+		axis = qp_wallnormal;
+		axis_z = 0;
+		axis = normalize(axis);
+		edge = crossproduct('0 0 1', axis);
+		if (qp_wallvel * edge < 0) edge = -edge;
+		delta = vectoangles(axis * 0.85 + edge * 0.52);
+		qp_camyaw = delta_y;
+		qp_campitch = 13.17;
+		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
+	}
+	else
+	{
+		// Also supports keyboard/controller look and engine modes that bypass
+		// CSQC mouse events. The normal consumed mouse path leaves this at zero.
+		delta = view_angles - qp_caminput;
+		delta_y = QP_SignedAngle(delta_y);
+		delta_x = QP_SignedAngle(delta_x);
+		if (fabs(delta_y) < 90 && fabs(delta_x) < 90) QP_Orbit(delta_y, delta_x);
+	}
+	qp_caminput = view_angles;
+	dt = bound(0, clframetime, 0.1);
+	qp_camaim += (aim - qp_camaim) * (1 - pow(0.0000008, dt));
+	// Cut immediately, then ease both target and eye (including recovery
+	// after an obstruction). Clip every proposed eye before using it.
+	makevectors([-qp_campitch, qp_camyaw, 0]);
+	desired = qp_camaim + v_forward * 145; // 1.5x the original 94-back, 22-up radius
+	if (!cutting) desired = qp_cameye + (desired - qp_cameye) * (1 - pow(0.000000015, dt));
+	tracebox(aim, '-5 -5 -5', '5 5 5', desired, MOVE_NOMONSTERS, world);
+	cam = trace_endpos;
+	if (trace_startsolid || vlen(cam - aim) < 10)
+	{
+		// Keep the hull for the fallback; don't cross a thin wall just to
+		// maintain the nominal camera distance.
+		tracebox(aim + qp_wallnormal * 8 + '0 0 8', '-4 -4 -4', '4 4 4',
+		         aim + qp_wallnormal * 126 + '0 0 37.5', MOVE_NOMONSTERS, world);
+		if (!trace_startsolid && !trace_allsolid) cam = trace_endpos;
+	}
+	qp_cameye = cam;
+	qp_camangles = vectoangles(qp_camaim - cam);
+	qp_camangles_x = -qp_camangles_x;
+	if (qp_camangles_x < -180) qp_camangles_x += 360;
+};
+
+void() QP_ApplyCrashView =
+{
+	if (!qp_camready) return;
+	setproperty(VF_ORIGIN, qp_cameye);
+	setproperty(VF_ANGLES, qp_camangles);
+	setproperty(VF_DRAWCROSSHAIR, FALSE);
+};
+
+void() QP_ReportCrashView =
+{
+	local vector eye;
+	if (!qp_camready || cvar("hud_joke_debug") < 3 || cltime < qp_camreport) return;
+	qp_camreport = cltime + 0.25;
+	eye = getproperty(VF_ORIGIN);
+	print(sprintf("quake doll: render eye %v, target %v, body gap %.1f, live gap %.1f\n",
+	              eye, qp_camaim, vlen(eye - qp_camaim), vlen(eye - pmove_org)));
+};
+
+void(vector hip) QP_DollLanding =
+{
+	local float dt, speed;
+	if (qp_grounded || cltime <= qp_groundtime) return;
+	if (qp_groundtime > 0)
+	{
+		dt = cltime - qp_groundtime;
+		speed = (qp_groundprev_z - hip_z) / dt;
+		qp_fallspeed = max(speed, qp_fallspeed * pow(0.015, dt));
+	}
+	qp_groundprev = hip;
+	qp_groundtime = cltime;
+	// A nearby upward-facing plane AND recent downward travel are required.
+	// This is a local cue, not another hit against the wall or the live hull.
+	if (cltime - qp_dollborn < 0.075 || qp_fallspeed < 35) return;
+	traceline(hip, hip - '0 0 22', MOVE_NOMONSTERS, world);
+	if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal_z < 0.52) return;
+	qp_grounded = TRUE;
+	QP_BodySound(trace_endpos, bound(0.20, qp_fallspeed / 440, 0.65), FALSE);
+};
+
+// World physics and rendering only: fail/teleport can move the live player
+// away without moving the local crash scene or changing any server state.
+void(float liveview) QP_SelfFrame =
+{
+	local float wev, seq, weapon, chase, duck, blend;
+	local vector feet, ang, hip, worldhip, dollorg;
+	if (!qp_mi) return;
+	chase = QP_Chase();
+	if (qp_doll)
+	{
+		if (!liveview || !chase || !cvar("cl_quake_ragdoll") || !cvar("hud_jokes") || !cvar("hud_crash") || intermission)
+			QP_FreeDoll("view exit");
+		else if (cltime >= qp_dolluntil) QP_FreeDoll("joke complete");
+	}
+	if ((qp_doll || qp_wallat) && qp_saveseq != SaveEvent_Seq())
+	{
+		qp_saveseq = SaveEvent_Seq();
+		if (FS_SlopOp(SaveEvent_Slop()) == SLOP_LOADED) QP_CutCrash();
+	}
+	wev = getstatf(STAT_QP_SHOT);
+	if (!liveview || !qp_self || intermission)
+	{
+		qp_wallat = 0;
+		qp_selfstat = -1;
+		if (qp_self) { qp_self.qp_shotat = qp_self.qp_burst = 0; qp_self.qp_dtbase = 0; }
+		QP_FreeDoll("view exit");
+		return;
+	}
+	if (qp_selfstat >= 0)
+	if (wev != 0)
+	if (wev != qp_selfstat)
+	{
+		seq = floor(wev / 1024);
+		weapon = floor((wev - seq * 1024) / 8);
+		QP_ReadShot(qp_self, seq * 8 + (wev & 7), weapon);
+	}
+	qp_selfstat = wev;
+	ang = getproperty(VF_CL_VIEWANGLES);
+	feet = pmove_org;
+	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
+	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
+	qp_self.renderflags = RF_EXTERNALMODEL;
+	QP_Pose(qp_self, feet, ang_y, pmove_onground, duck, FALSE, FALSE);
+	if (qp_wallat)
+	{
+		if (chase && cltime < qp_walluntil)
+		{
+			QP_FindWallPoint();
+			QP_ImpactSound(qp_wallpoint, qp_wallforce);
+			if (qp_wallpoint_ok) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
+			QP_StartDoll();
+		}
+		qp_wallat = 0;
+	}
+	if (qp_doll)
+	{
+		if (!skel_ragupdate(qp_doll, "", qp_pose)) QP_FreeDoll("physics update failed");
+		else
+		{
+			hip = skel_get_boneabs(qp_doll.skeletonindex, qp_hip);
+			// Test a finite pose before using it to position the render entity.
+			if (!(hip * hip < 512 * 512)) QP_FreeDoll("invalid pose");
+			else
+			{
+				makevectors(qp_doll.angles);
+				worldhip = qp_doll.origin + hip_x * v_forward - hip_y * v_right + hip_z * v_up;
+				// Bind the render bounds to the moving pelvis, not the impact site.
+				// Re-derive the passive pose relative to this origin; Box3D bodies
+				// stay in world space and receive no new position or velocity.
+				if (hip * hip > 32 * 32)
+				{
+					setorigin(qp_doll, worldhip);
+					if (!skel_ragupdate(qp_doll, "", qp_pose))
+					{
+						QP_FreeDoll("physics rebase failed");
+						addentity(qp_self);
+						return;
+					}
+				}
+				blend = bound(0, 1 - (cltime - qp_dollborn) / 0.10, 1);
+				QP_DollCamera(worldhip, qp_dollblend * (blend * blend));
+				QP_ApplyCrashView();
+				QP_DollLanding(worldhip);
+				if (qp_gun)
+				if (QP_RagPlace(qp_gun, qp_pose, "Gun", 36)) addentity(qp_gun);
+				if (qp_axe)
+				if (QP_RagPlace(qp_axe, qp_pose, "Axe", 28)) addentity(qp_axe);
+				if (!qp_dollmid && cltime - qp_dollborn >= 0.5)
+				{
+					qp_dollmid = TRUE;
+					if (cvar("hud_joke_debug")) print(sprintf("quake doll: active at %.3fs\n", cltime - qp_dollborn));
+					if (cvar("hud_joke_debug") >= 2)
+						print(sprintf("quake doll: drop travel gun %.1f, axe %.1f\n", QP_DropTravel(qp_gun, "Gun"), QP_DropTravel(qp_axe, "Axe")));
+				}
+				// Ease only the submitted mesh from the last live pose. Collision
+				// clearance and the solver keep their original transform.
+				dollorg = qp_doll.origin;
+				qp_doll.origin = dollorg + qp_dollblend * (blend * blend);
+				qp_doll.renderflags = 0;
+				addentity(qp_doll);
+				qp_doll.origin = dollorg;
+				return;
+			}
+		}
+	}
+	addentity(qp_self);
+};

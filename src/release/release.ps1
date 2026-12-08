@@ -249,7 +249,26 @@ $ShipRootFiles = @(
     # starts the game with the install as its CWD, and fs_addons.txt ships generated.
     'LICENSE'                # GPLv2. Required alongside a redistributed binary.
 )
+$QuakePayload = @(
+    'ftesurf/cfg/quake_player.cfg'
+    'ftesurf/models/wos_quake/avatar.md5'
+    'ftesurf/models/wos_quake/crash.md5'
+    'ftesurf/models/wos_quake/gun.md5'
+    'ftesurf/models/wos_quake/axe.md5'
+    'ftesurf/scripts/wos_quake/player.doll'
+    'ftesurf/scripts/wos_quake/gun.doll'
+    'ftesurf/scripts/wos_quake/axe.doll'
+    'notices/box3d.txt'
+)
 $ShipGameFiles = @(
+    # P2251: authored descriptors and rigs only; cfg/quake_player.cfg is covered by $ShipGlobs.
+    'ftesurf/models/wos_quake/avatar.md5'
+    'ftesurf/models/wos_quake/crash.md5'
+    'ftesurf/models/wos_quake/gun.md5'
+    'ftesurf/models/wos_quake/axe.md5'
+    'ftesurf/scripts/wos_quake/player.doll'
+    'ftesurf/scripts/wos_quake/gun.doll'
+    'ftesurf/scripts/wos_quake/axe.doll'
     # P2125/P2142: OpenGL route warm-up lists, separate from the normal map lists (on by default since engine P2141).
     'ftesurf/glsl/maproute/bhop_canals.txt'
     'ftesurf/glsl/maproute/surf_pantheon.txt'
@@ -1187,6 +1206,8 @@ $noticeArgs = @((Join-Path $SurfDir 'tools/bootstrap_notices.py'), '--launcher-r
 if ($Linux) { $noticeArgs += @('--target', $linuxBootstrap.provenance.target) }
 Native $PythonExe $noticeArgs 'bootstrap notices' | Out-Null
 $bootstrap.provenance['notices_sha256'] = (Get-FileHash -LiteralPath (Join-Path $StageDir 'notices/bootstrap.txt') -Algorithm SHA256).Hash
+# Box3D is statically linked into both release clients. The Linux stage copies notices/ below.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'notices/box3d.txt') -Destination (Join-Path $StageDir 'notices/box3d.txt')
 
 # Gate 3 hashed the three binaries before they were copied.  A deploy in between (another
 # session's, on a shared machine) would ship a file nothing compared, under the old hash.
@@ -1548,7 +1569,7 @@ if ($onlyArchive.Count -or $onlyStage.Count) {
 foreach ($must in @('ftesurf64.exe', 'WOS-Launcher.exe', 'fteplug_hl2_x64.dll', 'fteplug_ui_imgui_x64.dll', 'THIRD-PARTY.txt',
         'default.fmf', 'LICENSE', 'notices/bootstrap.txt',
         'ftesurf/csprogs.dat', 'ftesurf/qwprogs.dat', 'ftesurf/menu.dat',
-        'ftesurf/fs_addons.default.txt', 'ftesurf/cfg/default.cfg')) {
+        'ftesurf/fs_addons.default.txt', 'ftesurf/cfg/default.cfg') + $QuakePayload) {
     if (-not $setA.Contains($must)) { Fail "archive is missing a required file: $must" }
 }
 Assert-BootstrapEntries $inArchive 'win64'
@@ -1747,7 +1768,7 @@ its full license and dependency notices are in notices/bootstrap.txt.${lxImgInst
     $arcRel = @($lxEntries | Where-Object { $_.Type -eq '-' -and $_.Path.StartsWith("$LinuxTop/") } | ForEach-Object { $_.Path.Substring($LinuxTop.Length + 1) })
     Test-Deny $arcRel 'the packed Linux archive' $LinuxDeny
     Assert-BootstrapEntries $arcRel 'linux64'
-    foreach ($must in @($LinuxRequired) + $LinuxImguiRequired) { if ($arcRel -cnotcontains $must) { $prob += "missing required file $LinuxTop/$must" } }
+    foreach ($must in @($LinuxRequired) + $LinuxImguiRequired + $QuakePayload) { if ($arcRel -cnotcontains $must) { $prob += "missing required file $LinuxTop/$must" } }
     foreach ($l in @($vr | Where-Object { $_.StartsWith('L ') })) { $prob += "ldd: $($l.Substring(2))" }
     if ($prob.Count) { Fail ("the Linux archive does not match its stage:`n" + (($prob | ForEach-Object { "      $_" }) -join "`n")) }
     Good "$($arcRel.Count) files: owner 0/0, 0755 only $($LinuxExec -join ' and '), sha256 = stage, ldd resolves both binaries"

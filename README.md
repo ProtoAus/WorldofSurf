@@ -268,6 +268,12 @@ repair this generated asset catalogue.
 
 ---
 
+## Optional Quake remaster player
+
+Use `exec quake_player.cfg` to mount and select the Steam Quake remaster avatar.
+See [Quake player setup](tools/quake-player.md) for networked animations and sounds,
+third-person Box3D wall crashes, and mounted Counter-Strike decals.
+
 ## Source prop lighting references
 
 Static safe prop references use a separate world-light query rather than moving the model.

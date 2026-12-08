@@ -26,6 +26,7 @@
 #define PB_SPEC     4
 #define PB_RUN      8       // Patch 744: with SPEC, PBR_* and the velocity's fine part
 #define PB_STATE    16      // Patch 744: the stage and board state, on change
+#define PB_SHOT     32      // weaponframe and weapon, only sent to _qmd5 viewers
 #define PB_TYPE     128     // reserved: a type byte follows
 
 #define PBR_RAMP    1
@@ -48,6 +49,7 @@
 #define PBL_LEN0    16
 #define PBL_LEN1    64
 #define PBL_CUSTOM  32
+#define PBL_QUAKE   128
 
 // Body_Pose's answer.
 #define BP_LIVE     1       // a sample <= 1.0 s old, or held
@@ -187,22 +189,38 @@ vector(vector v) Body_Q32 =
 	        bound(0, floor(v_z * 32), 255)] * (1 / 32);
 };
 
+float(float slot, vector org, vector velocity) QP_RemoteHidesBody;
 float() Body_Predraw =
 {
-	local float duck;
+	local float duck, quake;
 	local vector rgb, org, kit;
 
-	if (!self.pb_n || (spc_hideslot && self.pb_slot == spc_hideslot) || pb_hideothers)
+	quake = qp_mi && (self.pb_lf & PBL_QUAKE);
+	if (!self.pb_n || (spc_hideslot && self.pb_slot == spc_hideslot) || pb_hideothers ||
+	    (qp_mi && self.pb_slot == (player_localnum + 1)))
 	{
 		self.pb_trailok = FALSE;
 		return PREDRAW_NEXT;
 	}
 
 	org  = self.pb_rorg;
+	if (quake && QP_RemoteHidesBody(self.pb_slot, org, self.pb_rvel))
+	{
+		self.pb_trailok = FALSE;
+		return PREDRAW_NEXT;
+	}
 	duck = (self.pb_rfl & PBF_DUCKED) ? 1 : 2;
-	if (duck != self.pb_duck)
+	if (quake)
+	{
+		self.pb_duck = 0;
+		if (self.modelindex != qp_mi) setmodelindex(self, qp_mi);
+	}
+	else if (duck != self.pb_duck)
 	{
 		self.pb_duck = duck;
+		self.scale = 0;
+		self.basebone = self.frame = self.frame2 = self.lerpfrac = 0;
+		self.qp_dtbase = self.qp_shotat = self.qp_burst = 0;
 		setmodel(self, duck == 1 ? "models/player_duck.iqm" : "models/player.iqm");
 	}
 	setorigin(self, org);
@@ -251,9 +269,19 @@ float() Body_Predraw =
 	}
 	else
 		self.pb_trailok = FALSE;
-	kit = Inv_Public(self.pb_slot - 1);
-	if (cltime == self.pb_pvst)         // P1698: no hat, crown or glow for a body the engine culls
+	if (quake)
+	{
+		self.forceshader = self.colormap = 0; // use the MD5 material, not the stock IQM overlay
+		self.glowmod = '0 0 0';
+		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) org_z -= 36;
+		QP_Pose(self, org, self.pb_rang_y, self.pb_rfl & PBF_GROUND, duck == 1,
+		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
+	}
+	else if (cltime == self.pb_pvst)    // P1698: no hat, crown or glow for a body the engine culls
+	{
+		kit = Inv_Public(self.pb_slot - 1);
 		Inv_Draw(self, kit_y, kit_z, duck == 1, Inv_SantaFlag(self.pb_slot - 1));
+	}
 	return PREDRAW_AUTOADD;
 };
 
@@ -922,6 +950,13 @@ void(float isnew) CSQC_Ent_Update =
 		Body_ReadPose(self, f & PB_SPEC, f & PB_RUN, f & PB_RAMP);
 	if (f & PB_STATE)
 		Body_ReadState(self);
+	if (f & PB_SHOT)
+	{
+		local float wire, weapon;
+		wire = readbyte();
+		weapon = readbyte();
+		if (qp_mi) QP_ReadShot(self, wire, weapon);
+	}
 };
 
 // Past the newest sample by dt: its velocity, else the step from the cell

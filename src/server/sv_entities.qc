@@ -14500,9 +14500,11 @@ void(entity t, entity att, float dmg) SV_EntityDamageInner =
 .float vbsp_lastalt, vbsp_weaponmode, vbsp_burstleft, vbsp_burstat, vbsp_shots;
 float  vbsp_shoot_ok;           // latched in StartFrame: run_shoot, and lobby_shoot on a lobby
 
+void(entity pl) Pose_WeaponEvent;
 void(entity pl, float kind) SV_WeaponEvent =
 {
 	pl.weaponframe = ((floor(pl.weaponframe / 8) + 1) % 32) * 8 + pl.vbsp_weaponmode * 4 + kind;
+	if (kind != FS_WEV_MODE) Pose_WeaponEvent(pl);
 };
 
 float(entity pl, float reach, float damage) SV_WeaponRay =

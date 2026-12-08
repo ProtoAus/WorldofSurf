@@ -167,7 +167,9 @@ void() GA_Frame =
 	local vector feet, vel, vel0, delta;
 	local float grounded, water, speed, swimspeed, jumpseq, jumped, volume, ducked, landvol;
 
-	if ((cvar("cl_game_sfx") <= 0 && !Winter_ThemeActive()) || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
+	// Keep the live body's footsteps, jump, splash and landing off-camera.
+	// Invalidate the sample so we don't replay a pending edge after the cut.
+	if (qp_camready || (cvar("cl_game_sfx") <= 0 && !Winter_ThemeActive()) || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
 	    getstatf(STAT_FS_SPEC) || rw_on || getstatf(STAT_FS_MOVETYPE) != MOVETYPE_WALK)
 	{
 		ga_valid = FALSE;

@@ -656,6 +656,7 @@ void() SV_RegisterStats =
 	  The other four sit still between finishes and FINREC moves once per run, so
 	  the delta compressor sends nothing at all for any of them while one is going.
 	*/
+	clientstat(STAT_QP_SHOT,          EV_FLOAT, qp_stat);
 	clientstat(STAT_FS_LOBBY,         EV_FLOAT, lobby_stat);
 	clientstat(STAT_FS_FINREC,        EV_FLOAT, run_t_finrec);
 	clientstat(STAT_FS_FINTICKS,      EV_FLOAT, run_t_finticks);

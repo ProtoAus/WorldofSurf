@@ -21,6 +21,11 @@
 
 ## next
 
+### P2251 Optional Quake avatar and wall crashes
+- If you own Quake on Steam, type quake in the console to use its remastered avatar. Type quake off to switch back.
+- With joke screens enabled, a hard wall stop cuts to an orbiting ragdoll camera. Glancing ramp hits do not. In updated lobbies, nearby Quake-enabled viewers see the crash without a camera cut.
+- Set cl_quake_pileup 1 to keep bodies and blood. Resting bodies can be knocked awake by the next crash. Type quake_clear to clear the pile.
+
 ### P2250 High-speed wind
 - Open Wind is now a separate cue above 1,500 units/s. It gets a little louder and higher-pitched as you go faster. Use High-speed wind in Settings > Audio to adjust it or turn it off.
 - Tunnel and Deep remain as strafe warnings. Ramp slide now defaults to 70% volume and has its own slider.

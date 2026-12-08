@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""The optional Quake payload must ship under the existing signed update policy."""
+
+import hashlib
+from pathlib import Path
+import unittest
+
+import shipguard
+import updatefeed
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME = {
+    "ftesurf/cfg/quake_player.cfg",
+    *(f"ftesurf/models/wos_quake/{name}.md5" for name in ("avatar", "crash", "gun", "axe")),
+    *(f"ftesurf/scripts/wos_quake/{name}.doll" for name in ("player", "gun", "axe")),
+}
+NOTICE = "notices/box3d.txt"
+RELEASE = (ROOT / "src/release/release.ps1").read_text(encoding="utf-8-sig")
+
+
+class QuakePayloadTest(unittest.TestCase):
+    def test_existing_paths_only(self):
+        required = set(shipguard.ps_strings(shipguard.ps_array(RELEASE, "QuakePayload")))
+        self.assertEqual(required, GAME | {NOTICE})
+        for path in required:
+            self.assertTrue(updatefeed.managed(path), path)
+        for path in ("fteplug_box3d_amd64.so", "fteplug_box3d_x64.dll", "ftesurf/progs/wos_quake/player.md5mesh"):
+            self.assertFalse(updatefeed.managed(path), path)
+
+    def test_authored_files_are_staged(self):
+        explicit = set(shipguard.ps_strings(shipguard.ps_array(RELEASE, "ShipGameFiles")))
+        cfg = "ftesurf/cfg/quake_player.cfg"
+        self.assertEqual({p for p in explicit if "/wos_quake/" in p}, GAME - {cfg})
+        self.assertTrue(any(
+            g["path"] == "ftesurf/cfg" and shipguard.win_filter("quake_player.cfg", g.get("filter"))
+            and not any(shipguard.win_filter("quake_player.cfg", deny) for deny in g["deny"])
+            for g in shipguard.ps_globs(shipguard.ps_array(RELEASE, "ShipGlobs"))
+        ))
+        for path in GAME:
+            self.assertTrue((ROOT / path).is_file(), path)
+        self.assertEqual(
+            hashlib.sha256((ROOT / "src/release" / NOTICE).read_bytes()).hexdigest(),
+            "da5e31a26bf3cfd5ba5c96d6823e480128c81e76c107ef9d3ee5d94789184b90",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -27,8 +27,9 @@ float jk_w, jk_h, jk_s, jk_y, jk_x0, jk_x1, jk_y1;
 // effects
 float jk_streak, jk_g_t0, jk_g_n;
 float jk_c_t0, jk_c_kind;   // 1 WASTED, 2 YOU DIED
-// wall test: the fastest live frame of the last 80 ms
-float jk_have, jk_pk, jk_pkt;
+// Keep a short time window, not a fixed number of rendered frames.
+#define JK_WALL_WINDOW 0.18
+float jk_have, jk_pk, jk_pkt, jk_teleseq, jk_saveseq;
 vector jk_pko, jk_pkv;
 
 // P2228: off unless asked for (players could not find the switch), and only in surf mode (bhop's walls
@@ -236,6 +237,12 @@ void(string sample, float pitch) Joke_Sound =
 	sound(world, CHAN_AUTO, sample, volume, ATTN_NONE, pitch, SOUNDFLAG_NOSPACIALISE | SOUNDFLAG_NOREVERB);
 };
 
+void() Joke_CutCrash =
+{
+	jk_c_kind = 0;
+	jk_have = FALSE;
+};
+
 void() Joke_Ghey =
 {
 	jk_streak = min(jk_streak + 1, 12);
@@ -243,13 +250,14 @@ void() Joke_Ghey =
 	Joke_Sound(JK_GHEY_SND, 100 * pow(2, (jk_streak - 1) * 2 / 12));
 };
 
-void(float kind) Joke_Crash =
+float(float kind, float replace) Joke_Crash =
 {
-	if (jk_c_kind)
-	if (cltime < jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T)) return;
+	if (!replace && jk_c_kind)
+	if (cltime < jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T)) return FALSE;
 	if (kind == 3) kind = (random() < 0.5) ? 1 : 2;
 	jk_c_kind = kind; jk_c_t0 = cltime;
 	Joke_Sound(kind == 2 ? JK_DIED_SND : JK_WASTED_SND, 100);
+	return TRUE;
 };
 
 // Board_Frame, after Board_Compute for a live graded board.
@@ -266,7 +274,7 @@ void(vector org, vector n) Joke_Board =
 	if (board_losspct >= bound(0.05, cvar("hud_crash_loss"), 1))
 	{
 		if (cvar("hud_joke_debug")) print(sprintf("crash: board lost %.0f%% of %.0f u/s\n", board_losspct * 100, board_speedin));
-		Joke_Crash(crash);
+		Joke_Crash(crash, FALSE);
 	}
 	if (!cvar("hud_ghey") || !jk_done || !rw_alloc) return;
 	if (strcmp(sprintf("%s %s %g", rw_map, rw_texture, rw_n), jk_key)) return;   // reloaded since scoring
@@ -284,35 +292,79 @@ void(vector org, vector n) Joke_Board =
 	else if (verdict == 0) jk_streak = 0;
 };
 
-// HUD_Draw's live block, every frame: a wall that took the speed. Measured against the
-// fastest frame of the last 80 ms, because the drawn velocity can spread one hit over
-// frames (260, 130, 0 u/s at 100 fps on surf_classics' start wall).
+// A steep wall hit must also remove real 3D speed. A ramp can exchange
+// horizontal for vertical velocity while leaving the player moving fast.
+float(vector entry, vector exit) Joke_CrashStopped =
+{
+	local float speed, remaining;
+	speed = vlen(entry);
+	remaining = vlen(exit);
+	return remaining <= 480 && speed - remaining >= max(70, speed * 0.32);
+};
+
+// Compare to the fastest recent frame; interpolation can spread one actual
+// wall stop over several render frames.
 void(vector org, vector vel, float onground) Joke_Frame =
 {
-	local float dt, h1, crash, zoff;
-	local vector dir, mins, maxs;
+	local float dt, h1, crash, zoff, need, into, lost, seq;
+	local vector dir, mins, maxs, dv, normal, center, delta;
 
+	crash = Joke_On() ? floor(cvar("hud_crash")) : 0;
+	if (crash < 1 || crash > 3 || getstatf(STAT_FS_HOLD) || getstatf(STAT_FS_PIN) > 0 || SaveEvent_Pending())
+	{
+		jk_have = FALSE;
+		return;
+	}
+	seq = SaveEvent_Seq();
+	if (seq != jk_saveseq && FS_SlopOp(SaveEvent_Slop()) == SLOP_LOADED) jk_have = FALSE;
+	jk_saveseq = seq;
 	h1 = vlen([vel_x, vel_y, 0]);
 	dt = cltime - jk_pkt;
-	crash = Joke_On() ? floor(cvar("hud_crash")) : 0;
-	if (jk_have && dt > 0 && dt < 0.1 && crash >= 1 && crash <= 3)
-	if (jk_pk >= cvar("hud_crash_speed") && h1 <= jk_pk * (1 - bound(0.05, cvar("hud_crash_loss"), 1)))
-	if (vlen(org - jk_pko) <= jk_pk * dt + 32)
-	if (!getstatf(STAT_FS_HOLD) && !(getstatf(STAT_FS_PIN) > 0) && !SaveEvent_Pending())
+	delta = org - jk_pko;
+	if (jk_teleseq != tg_teleseq || dt < 0 || dt > JK_WALL_WINDOW ||
+	    vlen(delta) > max(jk_pk, vlen(jk_pkv)) * max(0, dt) + 32)
+		jk_have = FALSE;
+	jk_teleseq = tg_teleseq;
+	need = jk_pk * bound(0.05, cvar("hud_crash_loss"), 1);
+	dv = jk_pkv - vel;
+	if (jk_have && dt > 0 && jk_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need))
 	{
-		// Lifted 18 u so a step or the floor is not the wall.
+		// Verify the wall near the actual path. Compare the speed INTO its face;
+		// a glancing hit can lose that component without losing much total speed.
 		zoff = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? -36 : 0;
-		mins = [-16, -16, zoff + 18]; maxs = [16, 16, zoff + 72];
+		mins = [-16, -16, zoff + 18]; maxs = [16, 16, zoff + 68];
 		dir = normalize([jk_pkv_x, jk_pkv_y, 0]);
-		tracebox(jk_pko, mins, maxs, jk_pko + dir * (jk_pk * dt + 24), MOVE_NOMONSTERS, world);
-		if (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * dir < -0.5)
+		tracebox(jk_pko, mins, maxs, org + dir * 24, MOVE_NOMONSTERS, world);
+		normal = trace_plane_normal;
+		center = trace_endpos + [0, 0, zoff];
+		if (cvar("hud_joke_debug") >= 2)
+			print(sprintf("crash: candidate %.0f u/s, dt %.3f, sweep %v to %v, hit %.2f solid %g normal %v\n",
+			              jk_pk, dt, jk_pko, org, trace_fraction, trace_startsolid, normal));
+		if (trace_fraction < 1 && !trace_startsolid && fabs(normal_z) <= 0.22)
 		{
-			if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s\n", jk_pk - h1, jk_pk));
-			Joke_Crash(crash);
-			jk_have = FALSE;
+			into = -([jk_pkv_x, jk_pkv_y, 0] * normal);
+			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
+			if (into >= max(85, need) && lost >= need && !Joke_CrashStopped(jk_pkv, vel))
+			{
+				if (cvar("hud_joke_debug") >= 2)
+					print(sprintf("crash: stayed in motion (%.0f to %.0f u/s)\n", vlen(jk_pkv), vlen(vel)));
+				// An old peak from before a high-speed launch is not evidence of
+				// a crash if gravity slows that launch a few frames later.
+				if (vlen(vel) > 480) jk_have = FALSE;
+			}
+			else if (into >= max(85, need) && lost >= need)
+			{
+				if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.3fs)\n", lost, into, dt));
+				// A board-loss overlay can precede the actual wall hit by several frames.
+				// It must not block a Quake crash cut; an existing ragdoll keeps its shot.
+				if (!qp_doll && !qp_wallat)
+				if (Joke_Crash(crash, QP_CanStartDoll()))
+					QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+				jk_have = FALSE;
+			}
 		}
 	}
-	if (!jk_have || h1 >= jk_pk || dt > 0.08 || vlen(org - jk_pko) > jk_pk * dt + 32)
+	if (!jk_have || h1 >= jk_pk)
 	{
 		jk_have = TRUE; jk_pk = h1; jk_pko = org; jk_pkv = vel; jk_pkt = cltime;
 	}
@@ -323,7 +375,9 @@ void() Joke_FontCheck =
 	if (jk_fontgen == ui_font_gen) return;
 	jk_fontgen = ui_font_gen;
 	// The display ladder stops at 80 px; these are drawn up to ~200.
-	jk_font = loadfont("fsjoke", Font_Faces(FONT_FACE_DISP), "128", -1, 0, 0);
+	// Local linear sampler for the giant animated letters, even if the
+	// rest of the HUD is intentionally using nearest-neighbour filtering.
+	jk_font = loadfont("fsjoke_smooth", Font_Faces(FONT_FACE_DISP), "pixels=1 linear=1 96 160 224", -1, 0, 0);
 	if (!jk_font) jk_font = ui_font_display;
 };
 
@@ -397,20 +451,21 @@ void(vector scr) Joke_DrawCrash =
 	t = cltime - jk_c_t0;
 	if (!jk_c_kind) return;
 	c = scr * 0.5;
+	if (qp_camready) c_y = scr_y * 0.23; // keep the body and the floor in view
 	if (jk_c_kind == 1)
 	{
 		if (t < 0 || t > JK_WASTED_T) return;
 		a = bound(0, t / 0.45, 1) * bound(0, (JK_WASTED_T - t) / 0.6, 1);
-		drawfill('0 0 0', scr, '0.32 0.32 0.32', 0.5 * a, 0);
-		drawfill('0 0 0', scr, '0 0 0', 0.18 * a, 0);
+		drawfill('0 0 0', scr, '0.32 0.32 0.32', (qp_camready ? 0.30 : 0.50) * a, 0);
+		drawfill('0 0 0', scr, '0 0 0', (qp_camready ? 0.10 : 0.18) * a, 0);
 		if (t < 0.45) return;
-		sz = scr_y * 0.15 * (1 + 0.18 * pow(2.718282, -(t - 0.45) / 0.09));
+		sz = scr_y * (qp_camready ? 0.11 : 0.15) * (1 + 0.18 * pow(2.718282, -(t - 0.45) / 0.09));
 		Joke_Text(c, "WASTED", sz, '0.86 0.12 0.10', a, max(3, sz * 0.03), 0.04, 0);
 		return;
 	}
 	if (t < 0 || t > JK_DIED_T) return;
 	a = bound(0, t / 0.8, 1) * bound(0, (JK_DIED_T - t) / 0.8, 1);
-	band = scr_y * 0.16;
+	band = scr_y * (qp_camready ? 0.12 : 0.16);
 	drawfill([0, c_y - band * 0.5, 0], [scr_x, band, 0], '0 0 0', 0.8 * a, 0);
 	f = band * 0.6 / 32;                  // feathered edges, 32 smoothstep strips a side
 	for (i = 0; i < 32; i = i + 1)
@@ -420,7 +475,7 @@ void(vector scr) Joke_DrawCrash =
 		drawfill([0, c_y - y - f, 0], [scr_x, f, 0], '0 0 0', 0.8 * a * u * u * (3 - 2 * u), 0);
 		drawfill([0, c_y + y, 0], [scr_x, f, 0], '0 0 0', 0.8 * a * u * u * (3 - 2 * u), 0);
 	}
-	sz = scr_y * 0.11 * (1 + 0.06 * t / JK_DIED_T);
+	sz = scr_y * (qp_camready ? 0.09 : 0.11) * (1 + 0.06 * t / JK_DIED_T);
 	Joke_Text(c, "YOU DIED", sz, '0.66 0.08 0.07', bound(0, (t - 0.25) / 1.4, 1) * a, 0, 0.12, 0);
 };
 
@@ -454,8 +509,8 @@ float(float cmdargc) Joke_Command =
 		return TRUE;
 	}
 	if (!strcmp(what, "ghey")) Joke_Ghey();
-	else if (!strcmp(what, "wasted")) { jk_c_t0 = -100; Joke_Crash(1); }
-	else if (!strcmp(what, "died")) { jk_c_t0 = -100; Joke_Crash(2); }
+	else if (!strcmp(what, "wasted")) Joke_Crash(1, !qp_doll && !qp_wallat);
+	else if (!strcmp(what, "died")) Joke_Crash(2, !qp_doll && !qp_wallat);
 	else if (!strcmp(what, "reset")) jk_streak = 0;
 	else if (!strcmp(what, "status"))
 	{

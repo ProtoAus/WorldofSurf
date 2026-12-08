@@ -127,6 +127,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define FS_WEV_ALT 1
 #define FS_WEV_MODE 2
 #define FS_WEV_BURST 3
+#define STAT_QP_SHOT 224 // shot sequence * 1024 + weapon * 8 + mode * 4 + kind
 
 // pmove_flags, set by the engine when pm_physicsmode is 1 (pmove.h).
 #define PMF_JUMP_HELD 1
@@ -231,6 +232,9 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define TAS_EV_JPLAN 59      // P1449: Jargon's route from a guide run (tas autosurf <demo> plan), drawn and edited (cl_jargon.qc)
 #define TAS_EV_UPLIST 61     // P1696: a TAS run this game finished, for the Upload tab (SV_TASUpList, cl_tasupload.qc)
 #define TAS_EV_UPNEW 62      // P1712: the run SV_TASUpNote just noted, for the upload offer (cl_tasupload.qc TASUp_NewEvent)
+#define QP_EV_CRASH 63       // _qcrash=1: slot, origin, normal, entry velocity, yaw, loss
+#define QP_NET_LIFE 3.4
+#define QP_NET_SLOTS 32
 #define TAS_CONTACT_ROWS 4
 #define TAS_CONTACT_MAX 4096
 #define TAS_PAGE_ROWS 8

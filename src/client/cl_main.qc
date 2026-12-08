@@ -271,6 +271,8 @@ void() CSQC_WorldLoaded =
 	// executed"), and it is the one place a stray load cannot cost a frame
 	// mid-run.
 	Ghost_Precache();
+	QP_Reset();
+	QP_Refresh();
 
 	// Patch 270.  Resolves the lobby avatar model indices for THIS map -- a
 	// modelindex means nothing on the next one, which is also why the engine
@@ -467,6 +469,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	HUD_EditRegisterCvars();
 	NM_RegisterCvars();             // Patch 270, the lobby network monitor
 	Body_RegisterCvars();           // Patch 383, the pose stream's bodies
+	QP_Register();
 	Spec_RegisterCvars();           // Patch 385, spectate
 	MPad_RegisterCvars();           // Patch 390, the mouse pad
 	KC_Register();                  // Patch 762, config_menu and the key hints
@@ -2031,7 +2034,10 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	  configuration would be worse than a redundant write in all of them.
 	*/
 	if (evtype == IE_MOUSEDELTA || evtype == IE_MOUSEABS)
-		return (rec_sl_holding && rec_sl_holdang_ok) || Timer_ResumeHolding();   // P1004: the resume's too
+	{
+		if ((rec_sl_holding && rec_sl_holdang_ok) || Timer_ResumeHolding()) return TRUE;
+		if (evtype == IE_MOUSEDELTA && cl_input_real) return QP_OrbitMouse(scanx, chary);
+	}
 
 	return FALSE;
 };
@@ -2359,7 +2365,19 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 			worldonly = CL_SceneWorldOnly(); // post-transform eye agrees with native gates
 		}
 	}
+	QP_Refresh();
+	// The live eye may jump outside the map on a fail. Once cut, use the
+	// crash eye for scene visibility, not the respawning player's eye.
+	QP_SelfFrame((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on);
+	if (qp_camready) worldonly = CL_SceneWorldOnly();
 	cl_scene_worldonly = worldonly;
+	if (cvar("cl_quake_clear"))
+	{
+		cvar_set("cl_quake_clear", "0");
+		QP_ClearAftermath();
+	}
+	QP_RemoteFrame(!worldonly);
+	QP_PileFrame(!worldonly);
 
 	/*
 	  The map's 3D skybox, if it has one.  See cl_decals.qc for where the
@@ -2398,15 +2416,15 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		RG_DrawBodies();            // P746: capture/state still advances above.
 	LOD_OverviewFrame(worldonly);   // P1345: retain authored LOD visibility without effects predraws.
 	Prox_Frame();                   // P810: before addentities/Prox_Delta, even in the overview.
-	addentities(jargonview ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
+	addentities((jargonview || qp_camready) ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
 	VM_Frame();                    // P1348: nonvisual preference/profile sync stays active.
-	if (worldonly || jargonview)
+	if (worldonly || jargonview || qp_camready)
 		WP_OverviewFrame();         // discard hidden bursts, recoil and inspect events.
 	else
 	{
 		WP_Frame();                // after the final camera, view-relative model
 		PG_FXFrame();              // world-space cosmetic shot and impact
-		PG_SelfFrame();            // P1929: you, through the portals
+		if (!qp_mi) PG_SelfFrame(); // P1929: you, through the portals
 		WP_ScopeView();            // camera-only zoom, never input/shot direction
 	}
 
@@ -2479,14 +2497,16 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (!worldonly) MilkSky_Frame();
 
 	// Cosmetic shot punch lives ONLY in the main scene, never input/aim/sidecars.
+	QP_ApplyCrashView(); // Final main-scene view after other camera/viewmodel passes.
 	wp_baseview = getproperty(VF_ANGLES);
 	if (!worldonly)
 	{
-		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
+		if (!qp_camready && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
 	local float pg_keepnear;
-	pg_keepnear = (!worldonly && notmenu && !cleanview) ? PG_BeginNearView() : 0;
+	pg_keepnear = (!worldonly && !qp_camready && notmenu && !cleanview) ? PG_BeginNearView() : 0;
+	QP_ReportCrashView();
 	renderscene();
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
 	TASOptViz_AfterScene();         // P1449: tas_viz_cam's near plane back
@@ -2799,8 +2819,12 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
+	if (!strcmp(argv(0), "quake_player_status")) { QP_Status(); return TRUE; }
+	if (!strcmp(argv(0), "quake_clear")) { QP_ClearAftermath(); return TRUE; }
 	if (GA_Command()) return TRUE;
 	if (argv(0) == "surfsfx_info") { SurfSfx_Info(); return TRUE; }
+	if (!strcmp(argv(0), "reset") || !strcmp(argv(0), "restart") || !strcmp(argv(0), "sl_load"))
+		QP_CutCrash();
 	if (!strcmp(argv(0), "noclip_step"))
 	{
 		if (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP)

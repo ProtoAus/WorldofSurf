@@ -51,6 +51,8 @@
 
 #define PBR_RAMP    1       // run_rampcontact
 
+#define PB_SHOT     32
+#define PBL_QUAKE   128     // old pose readers ignore this appearance bit
 #define PBF_DUCKED  1
 #define PBF_GROUND  2
 #define PBF_NOCLIP  4
@@ -276,6 +278,52 @@ void(entity av, entity p, float resume, float watch) Pose_Publish =
 	pb_npub = pb_npub + 1;
 };
 
+// Cosmetic crash seed captured by the authoritative Source mover. No client
+// command can report a crash or choose its position. The anchor survives a
+// fail teleport in the same packet, and is used instead of the owner's edict.
+.float qp_crash_loss, qp_crash_cool;
+.vector qp_crash_org, qp_crash_normal, qp_crash_vel;
+
+void(entity p) Pose_QuakeCrash =
+{
+	local entity anchor, to, oldmsg;
+	local vector o, n, v;
+	local float loss, slot, i, sent;
+	loss = p.qp_crash_loss;
+	p.qp_crash_loss = 0;
+	if (!loss || time < p.qp_crash_cool || infokey(p, "_qmd5") != "1" || !p.lobby_av) return;
+	p.qp_crash_cool = time + 1.65;
+	o = p.qp_crash_org;
+	n = p.qp_crash_normal;
+	v = p.qp_crash_vel;
+	slot = num_for_edict(p);
+	anchor = spawn();
+	setsize(anchor, '0 0 0', '0 0 0');
+	setorigin(anchor, o + n * 4 + '0 0 35');
+	oldmsg = msg_entity;
+	sent = 0;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		to = edict_num(i);
+		if (to == p || clienttype(to) != CLIENTTYPE_REAL || infokey(to, "_qcrash") != "1") continue;
+		if (!checkpvs(to.origin + to.view_ofs, anchor)) continue;
+		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+		WriteByte(MSG_MULTICAST, QP_EV_CRASH);
+		WriteByte(MSG_MULTICAST, slot);
+		WriteFloat(MSG_MULTICAST, o_x); WriteFloat(MSG_MULTICAST, o_y); WriteFloat(MSG_MULTICAST, o_z);
+		WriteFloat(MSG_MULTICAST, n_x); WriteFloat(MSG_MULTICAST, n_y); WriteFloat(MSG_MULTICAST, n_z);
+		WriteFloat(MSG_MULTICAST, v_x); WriteFloat(MSG_MULTICAST, v_y); WriteFloat(MSG_MULTICAST, v_z);
+		WriteFloat(MSG_MULTICAST, p.v_angle_y); WriteFloat(MSG_MULTICAST, loss);
+		msg_entity = to;
+		multicast(o, 9); // MULTICAST_ONE_NOSPECS: don't forward outside this PVS.
+		sent += 1;
+	}
+	msg_entity = oldmsg;
+	remove(anchor);
+	if (cvar("developer") >= 2)
+		print(sprintf("quake crash server: slot %g, loss %.1f, viewers %g at %v\n", slot, loss, sent, o));
+};
+
 // Once per owner packet, after the timer (PlayerPostThink).  Patch 382 also
 // calls it from the held branch, where no tick moves.
 void(entity p) Pose_Capture =
@@ -284,6 +332,7 @@ void(entity p) Pose_Capture =
 	local float d, tick, tp, held, heldchg, ka, changed, force, due, alone, f, ph;
 	local vector pred;
 
+	Pose_QuakeCrash(p);
 	av = p.lobby_av;
 	if (!av || !av.SendEntity)
 		return;
@@ -400,6 +449,7 @@ void(entity av, entity p) Pose_Look =
 	if (p.lobby_trailn & 1)             lf = lf | PBL_LEN0;
 	if (p.lobby_trailn & 2)             lf = lf | PBL_LEN1;
 	if (p.lobby_custom)                 lf = lf | PBL_CUSTOM;
+	if (infokey(p, "_qmd5") == "1")     lf = lf | PBL_QUAKE;
 
 	tc = p.lobby_trailc;
 	if (tc < 1 || tc > FS_AVCOLOURS)
@@ -418,6 +468,23 @@ void(entity av, entity p) Pose_Look =
 	av.SendFlags = av.SendFlags | PB_LOOK;
 };
 
+// The transient shot block is private to viewers advertising the new reader.
+// Keep the base pose protocol and first-person weaponframe stat unchanged.
+.float pb_wev, pb_wep, pb_weptime;
+.float qp_stat;
+void(entity p) Pose_WeaponEvent =
+{
+	local entity av;
+	if (infokey(p, "_qmd5") != "1") return;
+	p.qp_stat = ((floor(p.qp_stat / 1024) % 4095) + 1) * 1024 + p.weapon * 8 + (p.weaponframe & 7);
+	av = p.lobby_av;
+	if (!av || !av.SendEntity) return;
+	av.pb_wev = p.weaponframe;
+	av.pb_wep = p.weapon;
+	av.pb_weptime = time;
+	av.SendFlags = av.SendFlags | PB_SHOT;
+};
+
 // The avatar's SendEntity.  Always TRUE: FALSE sends a REMOVE.
 float(entity to, float sf) Pose_Send =
 {
@@ -429,6 +496,9 @@ float(entity to, float sf) Pose_Send =
 	if (to && p && (sf & (PB_POSE | PB_SPEC | PB_STATE)))
 	if (to.pb_watch == p || to.pb_dwatch == p)
 		f = f | PB_POSE | PB_SPEC | PB_RUN | (sf & PB_STATE);
+	if ((sf & PB_SHOT) && to && p && to != p && self.pb_wep && time - self.pb_weptime < 0.18)
+	if ((self.pb_lk1_y & PBL_QUAKE) && infokey(to, "_qmd5") == "1")
+		f = f | PB_SHOT;
 
 	WriteByte(MSG_ENTITY, f | (((f & PB_POSE) && (self.pb_qf_x & PBR_RAMP)) ? PB_RAMP : 0));
 	n = 1;
@@ -502,9 +572,15 @@ float(entity to, float sf) Pose_Send =
 		pb_nstate = pb_nstate + 1;
 	}
 
+	if (f & PB_SHOT)
+	{
+		WriteByte(MSG_ENTITY, self.pb_wev);
+		WriteByte(MSG_ENTITY, self.pb_wep);
+		n = n + 2;
+	}
 	pb_nsend  = pb_nsend + 1;
 	pb_nbytes = pb_nbytes + n;
-	f = f - (f & (PB_RUN | PB_STATE));
+	f = f - (f & (PB_RUN | PB_STATE | PB_SHOT));
 	if (f == PB_POSE)
 	{
 		pb_npose = pb_npose + 1;

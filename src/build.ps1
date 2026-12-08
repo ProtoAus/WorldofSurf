@@ -360,8 +360,8 @@ if ($Engine) {
 
     # Bare `plugins-rel` dies on an unrelated ffmpeg target (plugins/Makefile:241),
     # so NATIVE_PLUGINS is always explicit.
-    Step "make plugins-rel (hl2 cod box3d ode ui_imgui)"
-    & $Make '-j1' -C $EngineDir plugins-rel FTE_TARGET=win64 NATIVE_PLUGINS="hl2 cod box3d ode ui_imgui" @nativeRevision
+    Step "make plugins-rel (hl2 cod ode ui_imgui)"
+    & $Make '-j1' -C $EngineDir plugins-rel FTE_TARGET=win64 NATIVE_PLUGINS="hl2 cod ode ui_imgui" @nativeRevision
     if ($LASTEXITCODE -ne 0) { throw "plugins-rel failed" }
 
     # ------------------------------------------------------- deploy ---------
@@ -379,7 +379,7 @@ if ($Engine) {
             Step "Deploy -> $QuakeDir  (shared engine tree -- see header)"
             Deploy "$ReleaseDir\fteqw64.exe"             "$QuakeDir\fteqw64.exe"
             Deploy "$ReleaseDir\fteqwsv64.exe"           "$QuakeDir\fteqwsv64.exe"
-            foreach ($p in @('hl2', 'cod', 'box3d', 'ode', 'ui_imgui')) {
+            foreach ($p in @('hl2', 'cod', 'ode', 'ui_imgui')) {
                 Deploy "$ReleaseDir\fteplug_${p}_x64.dll" "$QuakeDir\fteplug_${p}_x64.dll"
             }
         } else {

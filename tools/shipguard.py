@@ -215,6 +215,10 @@ DENY_EXACT = {
                         "never ship, because shipping it pre-accepts the terms.",
     "data/b316_buffered.txt": "Build-316 test scaffolding in m_main.qc.",
     "data/b316_stream.txt": "Build-316 test scaffolding in m_main.qc.",
+    # P2251: these optional assets resolve only from the player's installed games.
+    "sound/wos_quake/step.wav": "Runtime alias for the mounted Quake rerelease footstep.",
+    "materials/decals/blood_splatter.vtf": "Mounted CS:S blood decal, never redistributed.",
+    "materials/decals/blood%g.vtf": "Mounted CS:S blood decal variants, never redistributed.",
     # P931/P940/P941 read licensed Source content from the player's Steam mounts.
     # Exact names only: our own scripts/models still have to be in the ship set.
     "scripts/game_sounds_manifest.txt": "Mounted Steam Source sound manifest; "
@@ -574,7 +578,7 @@ def main():
     print("ship set: %d files over %d globbed directories" % (len(files), len(globs)))
     if a.release_policy:
         import updatefeed
-        generated = {"INSTALL.txt", "VERSION.txt", "SOURCE.txt", "THIRD-PARTY.txt", "notices/bootstrap.txt"}
+        generated = {"INSTALL.txt", "VERSION.txt", "SOURCE.txt", "THIRD-PARTY.txt", "notices/bootstrap.txt", "notices/box3d.txt"}
         # The resolver lowercases engine asset names. Policy is intentionally
         # case-sensitive, so use the authored explicit root/game spellings.
         declared = set()

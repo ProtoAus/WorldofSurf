@@ -1,0 +1,217 @@
+// Map-local crash aftermath; never spawned or stored by the server.
+#define QP_PILE_MAX 16
+#define QP_PILE_MOVING_MAX 4
+#define QP_DECAL_MAX 192
+entity qp_pile[QP_PILE_MAX];
+float qp_decals[QP_DECAL_MAX];
+float qp_decalnext, qp_pile_mode;
+float(float handle) decal_alive = #0:decal_alive;
+void(float handle) keepdecal = #0:keepdecal;
+.float qpa_pose, qpa_born, qpa_quiet, qpa_sleeping, qpa_peer, qpa_tag;
+.entity qpa_gun, qpa_axe;
+
+void(float handle) QP_TrackBlood =
+{
+	if (handle <= 0 || !checkbuiltin(removedecal)) return;
+	if (qp_decals[qp_decalnext]) removedecal(qp_decals[qp_decalnext]);
+	qp_decals[qp_decalnext] = handle;
+	qp_decalnext = (qp_decalnext + 1) % QP_DECAL_MAX;
+};
+
+void(entity e) QP_RemoveAftermath =
+{
+	if (!e) return;
+	if (e.skeletonindex)
+	{
+		skel_ragupdate(e, "cleardoll", 0);
+		skel_delete(e.skeletonindex);
+	}
+	remove(e);
+};
+
+void(float i) QP_PileFree =
+{
+	local entity e;
+	e = qp_pile[i];
+	if (!e) return;
+	QP_RemoveAftermath(e.qpa_gun);
+	QP_RemoveAftermath(e.qpa_axe);
+	if (e.qpa_pose) skel_delete(e.qpa_pose);
+	QP_RemoveAftermath(e);
+	qp_pile[i] = world;
+};
+
+void() QP_PileReset =
+{
+	local float i;
+	for (i = 0; i < QP_PILE_MAX; i += 1) QP_PileFree(i);
+	if (checkbuiltin(removedecal))
+	for (i = 0; i < QP_DECAL_MAX; i += 1)
+	{
+		if (qp_decals[i]) removedecal(qp_decals[i]);
+		qp_decals[i] = 0;
+	}
+	qp_decalnext = 0;
+	qp_pile_mode = FALSE;
+};
+
+float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath =
+{
+	local float i, slot, moving, oldest, oldest_moving, born, moving_born;
+	local entity old;
+	if (!e || !pose || !cvar("cl_quake_pileup") || !checkbuiltin(quake_camera_audio)) return FALSE;
+	slot = -1;
+	oldest = oldest_moving = -1;
+	born = moving_born = cltime + 1;
+	moving = 0;
+	for (i = 0; i < QP_PILE_MAX; i += 1)
+	{
+		old = qp_pile[i];
+		if (!old) { if (slot < 0) slot = i; continue; }
+		if (old.qpa_born < born) { oldest = i; born = old.qpa_born; }
+		if (old.qpa_sleeping) continue;
+		moving += 1;
+		if (old.qpa_born < moving_born) { oldest_moving = i; moving_born = old.qpa_born; }
+	}
+	if (moving >= QP_PILE_MOVING_MAX) slot = oldest_moving;
+	else if (slot < 0) slot = oldest;
+	QP_PileFree(slot);
+	qp_pile[slot] = e;
+	e.qpa_gun = gun;
+	e.qpa_axe = axe;
+	e.qpa_pose = pose;
+	e.qpa_peer = peer;
+	e.qpa_born = cltime;
+	e.qpa_quiet = 0;
+	e.qpa_sleeping = FALSE;
+	return TRUE;
+};
+
+// Move the link bounds with each mesh, including guns that have slid away
+// from the corpse. Derive the local bones again without moving world physics.
+float(entity e, float pose, string tag, float extent) QP_RagPlace =
+{
+	local vector center, halfsize, offset;
+	if (!e) return TRUE;
+	if (!skel_ragupdate(e, "", pose)) return FALSE;
+	if (e.qpa_tag)
+	{
+		center = gettaginfo(e, e.qpa_tag);
+		offset = center - e.origin;
+		if (offset * offset < 6 * 6) return TRUE;
+		if (!(offset * offset < 4096 * 4096)) return FALSE;
+	}
+	else
+	{
+		e.qpa_tag = gettagindex(e, tag);
+		if (!e.qpa_tag) return FALSE;
+		center = gettaginfo(e, e.qpa_tag);
+	}
+	setorigin(e, center);
+	if (!skel_ragupdate(e, "", pose)) return FALSE;
+	halfsize = [extent, extent, extent];
+	setsize(e, -halfsize, halfsize);
+	return TRUE;
+};
+
+float(entity e) QP_PileStill =
+{
+	if (!e) return TRUE;
+	return skel_ragupdate(e, "still", 0);
+};
+
+void(entity e, float sleeping) QP_DrawAftermath =
+{
+	if (!e) return;
+	e.alpha = 1;
+	if (Scene_InPVS(e, sleeping)) addentity(e);
+};
+
+void(float visible) QP_PileFrame =
+{
+	local float i, still;
+	local entity e, gun, axe;
+	if (!cvar("cl_quake_pileup"))
+	{
+		if (qp_pile_mode) QP_PileReset();
+		return;
+	}
+	// Turning pileup on also keeps any timed splats that haven't expired.
+	if (!qp_pile_mode && checkbuiltin(keepdecal))
+	for (i = 0; i < QP_DECAL_MAX; i += 1)
+	if (qp_decals[i]) keepdecal(qp_decals[i]);
+	qp_pile_mode = TRUE;
+	for (i = 0; i < QP_PILE_MAX; i += 1)
+	{
+		e = qp_pile[i];
+		if (!e) continue;
+		if (!qp_mi || !cvar("cl_quake_ragdoll") || (e.qpa_peer && !cvar("cl_quake_remote_crashes")))
+		{ QP_PileFree(i); continue; }
+		gun = e.qpa_gun;
+		axe = e.qpa_axe;
+		// Keep the real bodies and joints. Box3D sleeps quiet islands and wakes
+		// them on contact. QC skips pose derivation and caches PVS while quiet.
+		still = QP_PileStill(e) && QP_PileStill(gun) && QP_PileStill(axe);
+		if (!still)
+		{
+			e.qpa_quiet = 0;
+			if (e.qpa_sleeping)
+			{
+				e.qpa_sleeping = FALSE;
+				e.qpa_born = cltime;
+				if (cvar("hud_joke_debug")) print("quake pile: woke on contact\n");
+			}
+		}
+		if (!e.qpa_sleeping)
+		{
+			if (!QP_RagPlace(e, e.qpa_pose, "Hip", 52) || !QP_RagPlace(gun, e.qpa_pose, "Gun", 36) ||
+			    !QP_RagPlace(axe, e.qpa_pose, "Axe", 28)) { QP_PileFree(i); continue; }
+			if (still)
+			{
+				if (!e.qpa_quiet) e.qpa_quiet = cltime;
+				else if (cltime - e.qpa_quiet >= 0.45)
+				{
+					e.qpa_sleeping = TRUE;
+					if (cvar("hud_joke_debug")) print("quake pile: settled; colliders retained\n");
+				}
+			}
+			// Retire bodies falling into the void or that never settle.
+			if (!e.qpa_sleeping && cltime - e.qpa_born >= 5) { QP_PileFree(i); continue; }
+		}
+		if (visible)
+		{
+			QP_DrawAftermath(e, e.qpa_sleeping);
+			QP_DrawAftermath(gun, e.qpa_sleeping);
+			QP_DrawAftermath(axe, e.qpa_sleeping);
+		}
+	}
+};
+
+void() QP_ClearAftermath =
+{
+	QP_CutCrash();
+	QP_RemoteReset();
+	QP_PileReset();
+};
+
+void() QP_PileStatus =
+{
+	local float i, frozen, moving, blood, cancheck;
+	frozen = moving = blood = 0;
+	cancheck = checkbuiltin(decal_alive);
+	for (i = 0; i < QP_PILE_MAX; i += 1)
+	if (qp_pile[i])
+	{
+		if (qp_pile[i].qpa_sleeping) frozen += 1;
+		else moving += 1;
+	}
+	for (i = 0; i < QP_DECAL_MAX; i += 1)
+	if (qp_decals[i])
+	{
+		if (!cancheck) blood += 1;
+		else if (decal_alive(qp_decals[i])) blood += 1;
+		else qp_decals[i] = 0;
+	}
+	print(sprintf("quake pile: %g frozen, %g settling, %g live splats (mode %g)\n",
+	              frozen, moving, blood, cvar("cl_quake_pileup")));
+};

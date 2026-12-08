@@ -24,6 +24,7 @@ void(entity wire) PG_ReadCrossSound =
 		(alt ? "player/portal_exit2.wav" : "player/portal_exit1.wav");
 	if (actor == player_localnum + 1)
 	{
+		if (qp_camready) return;
 		play = GA_Emit(sample, vol * 0.76);
 		// Older Portal 2 addons did not include traversal assets.
 		if (!play && wire.pg_kind == FS_WEAPON_PORTALGUN2)

@@ -318,6 +318,8 @@ __pycache__/
 !/ftesurf/gfx/misspattern/
 /ftesurf/gfx/misspattern/*
 !/ftesurf/gfx/misspattern/*.png
+# Mounted Quake media under progs/ is local-only. The four authored MD5
+# descriptors live under models/wos_quake; their explicit release set is in release.ps1.
 # Authored shared SUI chrome; no other UI files are implicitly publishable.
 !/ftesurf/gfx/ui/
 /ftesurf/gfx/ui/*

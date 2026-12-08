@@ -1,0 +1,36 @@
+# Optional Quake remaster player
+
+This requires the updated World of Surf engine and gamecode, and the Steam copy of Quake with `rerelease/id1/pak0.pak` installed. At the World of Surf console:
+
+```text
+quake
+```
+
+This saves the selection, mounts the Quake player mesh, skin, animation and fallback weapon sounds, and activates the Box3D backend built into the released Windows and Linux x64 clients. No standalone physics plugin is required. It does not mount the entire remaster `id1` directory or load Quake's gamecode. Use `quake off` to return to the stock player, or `fs_unload quake-player` to stop remounting the add-on as well. You can run `quake` after joining a map: the client attaches Box3D to the running map when the backend is available. `quake_player_status` reports the model, animation, shots and crash effects while in a map.
+
+The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. On an updated server with the lobby pose stream enabled, other opted-in clients see your body moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Clients without the option or mount keep the stock avatar. Ghosts and replay bodies are unchanged.
+
+## Third-person wall crashes
+
+Before loading a local surf map, type `quake`. In the map, enable the crash joke:
+
+```text
+hud_jokes 1
+hud_crash 3
+```
+
+Modes `1` (WASTED) and `2` (YOU DIED) also work. You do not have to enable `chase_active` or unmute the joke audio. A qualifying wall hit cuts from first person to a lower camera that follows the local Box3D ragdoll, even if a board-loss overlay was already playing. Fail teleports can move the real player without pulling an active camera off the body. The camera returns when the joke finishes, or early on reset or save load. Remote servers still need to permit third-person cameras.
+
+If it stays in first person, use `quake_player_status` in the map. Check `ready 1`, `chase 1` (permission, not `chase_active`), `Box3D plugin 1`, and `ragdoll enabled 1`. `hud_joke_debug 2` logs whether a wall hit was detected and whether the camera entered or retired. `joke_test wasted` previews the overlay only; it does not simulate a collision.
+
+The ragdoll takes over from the last rendered pose. Its chest rebounds while the limbs keep some slide along the wall. The gun and axe separate and tumble as independent physics bodies with collision boxes fitted in the mesh's bone space. Like the ragdoll, they pass through map trigger volumes but still collide with solid geometry. The body and both props interpolate between Box3D ticks. The camera cuts immediately to about 145 units back in open space; move the mouse to orbit the ragdoll. Position and aim are smoothed, and the camera can pull closer to stay out of walls. The joke text uses linear filtering independently of the rest of the HUD. Ducked impacts still get the sound and decals but skip the standing-size doll.
+
+No CS:GO mount is needed. If Steam CS:S is installed, the add-on mounts the shared `hl2` media packs that ship **with CS:S**. Blood textures preload when the Quake avatar activates. Wall hits can place several varied, speed-scaled splats (`vbsp_decals 1`). They use the same cached, surface-clipped decal path as paint, with a single clamped texture pass that modulates the already-lit wall. The CS:S body and flesh impacts play at the hit, with a crack on harder hits and a separate thud when the ragdoll falls onto the floor. Set `cl_quake_impact_volume` from `0` (off) to `1` (default `0.8`). Missing media simply skips the corresponding effect.
+
+On an updated Source-movement lobby, Quake-enabled viewers in the server's potentially visible set (PVS) receive a one-shot event when another Quake avatar hits a wall hard enough. Each viewer creates the ragdoll, weapon drops, blood and positional impact sound locally using their own mounted assets and effect settings. The viewer's camera and HUD do not cut away. Only the impact seed is networked, so poses can differ slightly between clients. Use `cl_quake_remote_crashes 0` to opt out of receiving peer crashes without changing your avatar or own crash camera. Older clients and servers keep their previous behavior.
+
+While your crash camera is active, local live-player footsteps, jumps, landings and water sounds are muted, along with the usual local teleport cues. The ragdoll impact and other players' sounds still play.
+
+Set `cl_quake_pileup 1` to keep settled local and remote ragdolls, dropped weapons and blood until the map changes, you clear them, or the oldest effects are replaced. The client caps the pile at 16 crash scenes and 192 blood decals. Quiet piles sleep with their collision shapes intact, and a new ragdoll or dropped weapon can wake them on contact. At most four already-moving scenes are kept when a new scene joins the pile; debris that never settles is discarded. The meshes are linked at their actual locations for PVS culling; the blood uses the world's clipped decal PVS. With pileup off (default), corpses expire with the crash and blood lasts 12 seconds. Switching it on keeps any splats that are still present, as well as new ones. Use `quake_clear` or set `cl_quake_clear 1` for a one-shot cleanup. Turning pileup off also clears accumulated effects.
+
+Ordinary landings, ramp/board-loss cues and console previews do not spawn a doll. For a wall crash the face must be nearly vertical and the player's actual 3D speed must drop substantially and end at 480 u/s or less; a glancing hit that launches you along a ramp is not a stop. This is local presentation: the player hull, damage, movement and run timer still behave normally. Without Box3D, the usual joke still plays without the doll or camera cut. Use `cl_quake_ragdoll 0`, `cl_quake_blood 0`, or `cl_quake_sfx 0` to disable the doll/camera, blood, or avatar footstep and weapon sounds respectively.
