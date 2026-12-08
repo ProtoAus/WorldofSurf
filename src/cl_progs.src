@@ -8,6 +8,7 @@ shared/sh_spin.qc           // P1387: Patch 860 motion, shared with sv_entities.
 shared/sh_vsvel.qc          // P1205: VScript velocity grammar, shared with sv_entities.qc
 shared/sh_time.qc
 shared/sh_chatcmd.qc        // P1295: chat warp commands as typed
+shared/sh_chatroom.qc       // public room location prefix for cl_friends.qc
 shared/sh_mapauthor.qc
 shared/sh_viewmodel.qc
 shared/sh_boardstyle.qc

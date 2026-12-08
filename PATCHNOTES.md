@@ -21,6 +21,10 @@
 
 ## next
 
+### P2262 Map names first in public chat
+
+- Public chat in-game and on the title menu now puts the sender's map and course before their name, so you can see where they're playing at a glance.
+
 ### P2260 Responsive ramp and air-strafe audio
 
 - Ramp scrape and air-strafe wind now follow your client's predicted movement, so high ping no longer delays the transition between them. Nearby players' ramp sounds are unchanged.

@@ -395,7 +395,7 @@ float(string hash) Friends_SnapshotFresh =
 float(string cmd) Friends_ConsoleCommand =
 {
 	local string c, nm, s;
-	local float n, tmp, slot, muted, k;
+	local float n, tmp, slot, muted, taglen;
 
 	n = tokenize(cmd);
 	c = argv(0);
@@ -486,17 +486,12 @@ float(string cmd) Friends_ConsoleCommand =
 		s = uri_unescape(argv(3));
 		if (!Chat_Silenced(nm))
 		{
-			// Preserve legacy lobby tags. Other bodies may start with a map/course, not a menu label.
-			k = strstrofs(s, "] ", 0);
-			if (substring(s, 0, 8) == "[lobby] ")
-				k = 6;
-			else if (!(substring(s, 0, 2) == "[#" && k >= 3 && k <= 5 && stof(substring(s, 2, 3)) >= 1))
-				k = -1;
+			taglen = ChatRoom_TagLen(s);
 			// P1291: a board line is the green line itself, no "board" title (Lex)
 			if (substring(s, 0, 2) == "* ")
 				s = strcat("^5[everyone]^2 ", nm, "^2 ", substring(s, 2, -1));
-			else if (k > 0)
-				s = strcat("^5", substring(s, 0, k + 1), "^7 ", nm, "^7: ", substring(s, k + 2, -1));
+			else if (taglen)
+				s = strcat("^5", substring(s, 0, taglen - 1), "^7 ", nm, "^7: ", substring(s, taglen, -1));
 			else
 				s = strcat(nm, "^7: ", s);
 			if (Friends_MarkSafe(argv(1))) chat_push_mark = argv(1);
