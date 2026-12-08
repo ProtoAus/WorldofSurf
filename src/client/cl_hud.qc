@@ -6433,7 +6433,7 @@ void(vector scr) HUD_Draw =
 	{
 		// Patch 616: a teleport, told to the live column as a replay's is.
 		Board_LiveMoved(org, vel, tg_teleseq, tg_lastseq, clientcommandframe);
-		Joke_Frame(org, vel, onground);    // Give a verified wall hit priority over an overlapping board cue.
+		Joke_Frame(org, vel, mtype);
 		Board_Frame(org, vel, onground);
 
 		// Feed the energy history even when the readout is hidden, so turning it

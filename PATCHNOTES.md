@@ -21,6 +21,10 @@
 
 ## next
 
+### P2265 Crash jokes react to hard wall hits
+
+- Hard wall hits can trigger WASTED, YOU DIED, and the optional Quake ragdoll even if you keep sliding fast along the wall. Ramp boards, fast ramp redirects, and light wall scrapes stay quiet.
+
 ### P2264 First- and third-person cameras
 
 - Type `thirdperson` in the console to follow your avatar and `firstperson` to switch back. The chase camera pulls in near walls.

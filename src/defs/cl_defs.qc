@@ -356,6 +356,7 @@ void end_sys_fields;
 vector pmove_org;
 vector pmove_vel;
 float  pmove_onground;
+float  pmove_rampcontact; // optional: 1 ramp, -1 off ramp, 0 unavailable
 
 vector input_cursor_screen;
 vector input_cursor_trace_start;

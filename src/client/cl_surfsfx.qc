@@ -7,8 +7,6 @@
 #define SFA_RANGE 900
 #define SFA_FLOOR (1 / 255)
 
-// Optional engine export: 1 ramp, -1 off ramp, 0 unavailable (including older clients).
-float pmove_rampcontact;
 entity sfa_local;
 entity sfa_voice[SFA_VOICES];
 entity sfa_near[SFA_VOICES];

@@ -6,8 +6,7 @@
 //   Wrong side = own density < hud_ghey_ratio of the far side's, and the far side at least
 //   JK_MINDENS. Each one in a row is 2 semitones higher (12 at most); any other board on
 //   a known face resets the run. Maps without a ramp-wear bake never say it.
-//  Crash screen: a graded board that cost hud_crash_loss of its speed, or a frame that lost
-//   that much horizontal speed into a solid face ahead (no step, load or teleport).
+//  Crash screen: a hard impact against a wall. A ramp board is not a crash.
 #define JK_GHEY_SND   "ftesurf/joke_ghey.wav"
 #define JK_WASTED_SND "ftesurf/joke_wasted.wav"
 #define JK_DIED_SND   "ftesurf/joke_died.wav"
@@ -29,7 +28,8 @@ float jk_streak, jk_g_t0, jk_g_n;
 float jk_c_t0, jk_c_kind;   // 1 WASTED, 2 YOU DIED
 // Keep a short time window, not a fixed number of rendered frames.
 #define JK_WALL_WINDOW 0.18
-float jk_have, jk_pk, jk_pkt, jk_teleseq, jk_saveseq;
+#define JK_RAMP_MIN_NZ 0.10  // Source mover's steepest surfable face
+float jk_have, jk_pk, jk_pkt, jk_teleseq, jk_saveseq, jk_rampuntil;
 vector jk_pko, jk_pkv;
 
 // P2228: off unless asked for (players could not find the switch), and only in surf mode (bhop's walls
@@ -48,7 +48,7 @@ void() Joke_Init =
 	registercvar("hud_ghey", "1", CVAR_ARCHIVE);
 	registercvar("hud_ghey_ratio", "0.35", CVAR_ARCHIVE);
 	registercvar("hud_crash", "3", CVAR_ARCHIVE);           // 0 off, 1 WASTED, 2 YOU DIED, 3 either
-	registercvar("hud_crash_loss", "0.35", CVAR_ARCHIVE);   // share of the speed lost in one hit
+	registercvar("hud_crash_loss", "0.35", CVAR_ARCHIVE);   // share of entry horizontal speed lost into a wall
 	registercvar("hud_crash_speed", "500", CVAR_ARCHIVE);   // u/s going in, at least
 	registercvar("hud_joke_volume", "0.8", CVAR_ARCHIVE);
 	registercvar("hud_joke_debug", "0", 0);
@@ -241,6 +241,7 @@ void() Joke_CutCrash =
 {
 	jk_c_kind = 0;
 	jk_have = FALSE;
+	jk_rampuntil = 0;
 };
 
 void() Joke_Ghey =
@@ -263,20 +264,11 @@ float(float kind, float replace) Joke_Crash =
 // Board_Frame, after Board_Compute for a live graded board.
 void(vector org, vector n) Joke_Board =
 {
-	local float a, verdict, zoff, crash;
+	local float a, verdict, zoff;
 	local vector p;
 
 	if (rec_wt_on || board_ov_spec || spc_hud || spc_stat > 0) return;     // your own board only
-	if (!Joke_On()) return;
-	crash = floor(cvar("hud_crash"));
-	if (crash >= 1 && crash <= 3)
-	if (board_speedin >= cvar("hud_crash_speed"))
-	if (board_losspct >= bound(0.05, cvar("hud_crash_loss"), 1))
-	{
-		if (cvar("hud_joke_debug")) print(sprintf("crash: board lost %.0f%% of %.0f u/s\n", board_losspct * 100, board_speedin));
-		Joke_Crash(crash, FALSE);
-	}
-	if (!cvar("hud_ghey") || !jk_done || !rw_alloc) return;
+	if (!Joke_On() || !cvar("hud_ghey") || !jk_done || !rw_alloc) return;
 	if (strcmp(sprintf("%s %s %g", rw_map, rw_texture, rw_n), jk_key)) return;   // reloaded since scoring
 	n = Joke_Up(normalize(n));
 	zoff = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? -36 : 0;
@@ -292,75 +284,108 @@ void(vector org, vector n) Joke_Board =
 	else if (verdict == 0) jk_streak = 0;
 };
 
-// A steep wall hit must also remove real 3D speed. A ramp can exchange
-// horizontal for vertical velocity while leaving the player moving fast.
-float(vector entry, vector exit) Joke_CrashStopped =
+// A player hull can hit a vertical bevel on a ramp seam. Check the actual
+// surface with point traces at the leading support corner, above the feet.
+float(vector org, vector normal, float lo, float hi) Joke_WallFace =
 {
-	local float speed, remaining;
-	speed = vlen(entry);
-	remaining = vlen(exit);
-	return remaining <= 480 && speed - remaining >= max(70, speed * 0.32);
+	local vector dir, p;
+	local float i;
+
+	dir = normalize([normal_x, normal_y, 0]);
+	p = org - [16 * (dir_x > 0.001 ? 1 : (dir_x < -0.001 ? -1 : 0)),
+	           16 * (dir_y > 0.001 ? 1 : (dir_y < -0.001 ? -1 : 0)), 0];
+	for (i = 0; i < 3; i += 1)
+	{
+		p_z = org_z + lo + (hi - lo) * (i + 1) / 4;
+		traceline(p + dir * 4, p - dir * 4, MOVE_NOMONSTERS, world);
+		if (trace_fraction < 1 && !trace_startsolid && fabs(trace_plane_normal_z) < JK_RAMP_MIN_NZ && trace_plane_normal * normal >= 0.98)
+			return TRUE;
+	}
+	return FALSE;
 };
 
 // Compare to the fastest recent frame; interpolation can spread one actual
 // wall stop over several render frames.
-void(vector org, vector vel, float onground) Joke_Frame =
+void(vector org, vector vel, float mtype) Joke_Frame =
 {
-	local float dt, h1, crash, zoff, need, into, lost, seq;
-	local vector dir, mins, maxs, dv, normal, center, delta;
+	local float dt, h1, crash, zoff, height, lo, hi, need, into, lost, seq, entryspeed, exitspeed, ducked;
+	local vector dir, dv, normal, center, delta;
 
 	crash = Joke_On() ? floor(cvar("hud_crash")) : 0;
-	if (crash < 1 || crash > 3 || getstatf(STAT_FS_HOLD) || getstatf(STAT_FS_PIN) > 0 || SaveEvent_Pending())
+	if (crash < 1 || crash > 3 || mtype != MOVETYPE_WALK || getstatf(STAT_FS_HOLD) || getstatf(STAT_FS_PIN) > 0 || SaveEvent_Pending())
 	{
 		jk_have = FALSE;
+		jk_rampuntil = 0;
 		return;
 	}
 	seq = SaveEvent_Seq();
-	if (seq != jk_saveseq && FS_SlopOp(SaveEvent_Slop()) == SLOP_LOADED) jk_have = FALSE;
-	jk_saveseq = seq;
 	h1 = vlen([vel_x, vel_y, 0]);
 	dt = cltime - jk_pkt;
 	delta = org - jk_pko;
-	if (jk_teleseq != tg_teleseq || dt < 0 || dt > JK_WALL_WINDOW ||
-	    vlen(delta) > max(jk_pk, vlen(jk_pkv)) * max(0, dt) + 32)
+	if (jk_teleseq != tg_teleseq || dt < 0 || (seq != jk_saveseq && FS_SlopOp(SaveEvent_Slop()) == SLOP_LOADED))
+	{
 		jk_have = FALSE;
+		jk_rampuntil = 0;
+	}
+	if (dt > JK_WALL_WINDOW || vlen(delta) > max(jk_pk, vlen(jk_pkv)) * max(0, dt) + 32)
+		jk_have = FALSE;
+	jk_saveseq = seq;
 	jk_teleseq = tg_teleseq;
+	if (pmove_rampcontact ? pmove_rampcontact > 0 : getstatf(STAT_FS_RAMPCONTACT))
+		jk_rampuntil = cltime + JK_WALL_WINDOW;
 	need = jk_pk * bound(0.05, cvar("hud_crash_loss"), 1);
 	dv = jk_pkv - vel;
 	if (jk_have && dt > 0 && jk_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need))
 	{
-		// Verify the wall near the actual path. Compare the speed INTO its face;
-		// a glancing hit can lose that component without losing much total speed.
-		zoff = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? -36 : 0;
-		mins = [-16, -16, zoff + 18]; maxs = [16, 16, zoff + 68];
+		// Probe at the player, not along a chord from the old peak. That chord
+		// can cross a ramp or hit a wall the player redirected away from.
+		ducked = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
+		zoff = 0;
+		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile")))
+		{
+			zoff = ducked ? -18 : -36;
+			height = -2 * zoff;
+		}
+		else
+		{
+			height = serverkeyfloat(ducked ? "pm_duckheight" : "pm_standheight");
+			if (height <= 0) height = ducked ? 45 : 62;
+		}
+		lo = zoff + min(18, height * 0.5);
+		hi = zoff + height * 0.95;
 		dir = normalize([jk_pkv_x, jk_pkv_y, 0]);
-		tracebox(jk_pko, mins, maxs, org + dir * 24, MOVE_NOMONSTERS, world);
+		tracebox(org - dir * 4, [-16, -16, lo], [16, 16, hi], org + dir * 8, MOVE_NOMONSTERS, world);
 		normal = trace_plane_normal;
 		center = trace_endpos + [0, 0, zoff];
+		entryspeed = vlen(jk_pkv);
+		exitspeed = vlen(vel);
 		if (cvar("hud_joke_debug") >= 2)
-			print(sprintf("crash: candidate %.0f u/s, dt %.3f, sweep %v to %v, hit %.2f solid %g normal %v\n",
-			              jk_pk, dt, jk_pko, org, trace_fraction, trace_startsolid, normal));
-		if (trace_fraction < 1 && !trace_startsolid && fabs(normal_z) <= 0.22)
+			print(sprintf("crash: candidate %.0f -> %.0f u/s, body %v, hit %.2f solid %g normal %v\n",
+			              entryspeed, exitspeed, org, trace_fraction, trace_startsolid, normal));
+		if (trace_fraction < 1 && !trace_startsolid && fabs(normal_z) < JK_RAMP_MIN_NZ)
 		{
 			into = -([jk_pkv_x, jk_pkv_y, 0] * normal);
 			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
-			if (into >= max(85, need) && lost >= need && !Joke_CrashStopped(jk_pkv, vel))
+			// Require real 3D speed loss, not horizontal speed redirected upwards.
+			// Do not cap the remaining speed: a hard hit can leave a fast wall slide.
+			if (lost >= max(85, need) && entryspeed - exitspeed >= max(70, entryspeed * 0.25))
 			{
-				if (cvar("hud_joke_debug") >= 2)
-					print(sprintf("crash: stayed in motion (%.0f to %.0f u/s)\n", vlen(jk_pkv), vlen(vel)));
-				// An old peak from before a high-speed launch is not evidence of
-				// a crash if gravity slows that launch a few frames later.
-				if (vlen(vel) > 480) jk_have = FALSE;
-			}
-			else if (into >= max(85, need) && lost >= need)
-			{
-				if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.3fs)\n", lost, into, dt));
-				// A board-loss overlay can precede the actual wall hit by several frames.
-				// It must not block a Quake crash cut; an existing ragdoll keeps its shot.
-				if (!qp_doll && !qp_wallat)
-				if (Joke_Crash(crash, QP_CanStartDoll()))
-					QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
-				jk_have = FALSE;
+				// A nearby wall is ambiguous during a ramp redirect. A fast, steep
+				// climb can also outlast the contact bit (e.g. after a ramp launch).
+				// Still count a verified wall that kills most of the speed.
+				if (exitspeed > entryspeed * 0.5 && (cltime < jk_rampuntil || vel_z > max(400, exitspeed * 0.7)))
+				{
+					if (cvar("hud_joke_debug") >= 2) print(sprintf("crash: ramp redirect (%.0f -> %.0f u/s, vertical %.0f)\n", entryspeed, exitspeed, vel_z));
+					jk_have = FALSE;
+				}
+				else if (Joke_WallFace(trace_endpos, normal, lo, hi))
+				{
+					if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.0f -> %.0f u/s)\n", lost, into, entryspeed, exitspeed));
+					if (!qp_doll && !qp_wallat)
+					if (Joke_Crash(crash, QP_CanStartDoll()))
+						QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+					jk_have = FALSE;
+				}
 			}
 		}
 	}

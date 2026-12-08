@@ -989,7 +989,7 @@ void(vector vin, vector n) Board_Compute =
 };
 
 void(vector org, vector n) Joke_Board;                  // P2216, cl_joke.qc
-void(vector org, vector vel, float onground) Joke_Frame;
+void(vector org, vector vel, float mtype) Joke_Frame;
 
 // Called only at a new live, graded ramp arrival -- not by Board_Compute,
 // which also builds replay tables. Ground/hops and run resets leave it alone.
