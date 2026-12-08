@@ -2186,7 +2186,7 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 {
 	local vector scr, wp_baseview;
-	local float navfocus, worldonly, jargonview, cleanview, speedview, paintdt;
+	local float navfocus, worldonly, jargonview, cleanview, speedview, paintdt, liveview;
 
 	SaveEvent_Frame();          // input can run later; render events need it too
 	TimeScale_ViewSeats();
@@ -2370,8 +2370,13 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (qp_mi) Av_PushHalves();
 	// The live eye may jump outside the map on a fail. Once cut, use the
 	// crash eye for scene visibility, not the respawning player's eye.
-	QP_SelfFrame((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on);
-	if (qp_camready) worldonly = CL_SceneWorldOnly();
+	liveview = ((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on);
+	QP_SelfFrame(liveview);
+	hud_external_view = qp_camready;
+	qp_livecamera_dist = 0;
+	if (liveview && !worldonly && !hud_external_view)
+		hud_external_view = QP_ApplyLiveView();
+	if (hud_external_view) worldonly = CL_SceneWorldOnly();
 	cl_scene_worldonly = worldonly;
 	if (cvar("cl_quake_clear"))
 	{
@@ -2418,15 +2423,18 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		RG_DrawBodies();            // P746: capture/state still advances above.
 	LOD_OverviewFrame(worldonly);   // P1345: retain authored LOD visibility without effects predraws.
 	Prox_Frame();                   // P810: before addentities/Prox_Delta, even in the overview.
-	addentities((jargonview || qp_camready) ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
+	addentities((jargonview || hud_external_view) ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
 	VM_Frame();                    // P1348: nonvisual preference/profile sync stays active.
-	if (worldonly || jargonview || qp_camready)
+	if (!worldonly && !jargonview && !qp_mi) PG_SelfFrame(hud_external_view);
+	if (worldonly || jargonview || hud_external_view)
+	{
 		WP_OverviewFrame();         // discard hidden bursts, recoil and inspect events.
+		if (qp_livecamera_dist) PG_FXFrame(); // still submit world-space weapon effects
+	}
 	else
 	{
 		WP_Frame();                // after the final camera, view-relative model
 		PG_FXFrame();              // world-space cosmetic shot and impact
-		if (!qp_mi) PG_SelfFrame(); // P1929: you, through the portals
 		WP_ScopeView();            // camera-only zoom, never input/shot direction
 	}
 
@@ -2503,11 +2511,11 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	wp_baseview = getproperty(VF_ANGLES);
 	if (!worldonly)
 	{
-		if (!qp_camready && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
+		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
 	local float pg_keepnear;
-	pg_keepnear = (!worldonly && !qp_camready && notmenu && !cleanview) ? PG_BeginNearView() : 0;
+	pg_keepnear = (!worldonly && !hud_external_view && notmenu && !cleanview) ? PG_BeginNearView() : 0;
 	QP_ReportCrashView();
 	renderscene();
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
@@ -2515,9 +2523,9 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (!worldonly)
 	{
 		Inv_GlowPass(TRUE);
-		if (notmenu && !cleanview) PG_DrawBackOutlines();
+		if (notmenu && !cleanview && !hud_external_view) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);
-		if (notmenu && !runpaint_on && !speedview) WP_ScopeDraw(scr);
+		if (notmenu && !runpaint_on && !speedview && !hud_external_view) WP_ScopeDraw(scr);
 	} // CSS mask under HUD/windows, no weapon crosshair
 
 	// Headless self-check (see menu/m_main.qc's ui_bootcheck).  Reports the

@@ -21,6 +21,11 @@
 
 ## next
 
+### P2264 First- and third-person cameras
+
+- Type `thirdperson` in the console to follow your avatar and `firstperson` to switch back. The chase camera pulls in near walls.
+- The optional Quake ragdoll crash camera now works in lobbies with cheats off. `firstperson` turns off the automatic cut; use `cl_surf_camera 0` to restore it.
+
 ### P2263 Classic Quake player colours
 
 - The Quake avatar swaps the uniform and belt colour ramps in its original skin using your Body and Belt choices. Each part keeps its light and dark shades; weapons and the rest of the skin are unchanged.

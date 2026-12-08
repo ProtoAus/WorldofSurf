@@ -232,15 +232,18 @@ void() PG_FXFrame =
 	}
 };
 
-// P1929: your own body, seen only through portals: the engine draws RF_EXTERNALMODEL in portal and mirror views, never
-// in yours.  Display only.  Colours but no worn items: those are models of their own, and would hang in front of you.
+// Your own body in portals, mirrors and the Surf chase camera. Display only.
 entity pg_self;
-void() PG_SelfFrame =
+void(float chase) PG_SelfFrame =
 {
 	local string mdl;
-	if (!pg_accesswire) return;
-	if (!pg_accesswire.pg_blue) return;
-	if (!pg_accesswire.pg_blue.lpd_ok) return;
+	local vector feet;
+	if (!chase)
+	{
+		if (!pg_accesswire) return;
+		if (!pg_accesswire.pg_blue) return;
+		if (!pg_accesswire.pg_blue.lpd_ok) return;
+	}
 	if (pmove_org == '0 0 0' || rec_gh_on || rec_wt_on || rw_on) return;
 	if (Spec_Active() || !LT_StatsAreMine()) return;
 	if (!pg_self)
@@ -250,7 +253,9 @@ void() PG_SelfFrame =
 	}
 	mdl = Ghost_Model();
 	if (strcmp(pg_self.model, mdl)) setmodel(pg_self, mdl);
-	setorigin(pg_self, pmove_org);
+	feet = pmove_org;
+	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
+	setorigin(pg_self, feet);
 	pg_self.angles = getproperty(VF_CL_VIEWANGLES);
 	pg_self.angles_x = pg_self.angles_z = 0;
 	pg_self.alpha = 1;

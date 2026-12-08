@@ -14,16 +14,20 @@ The live body has blended idle/walk and upper-body weapon actions. First-person 
 
 Choose **Body** and **Belt** in the player customizer. Like Quake's multiplayer shirt and pants colours, these replace only the two colour ramps in the original indexed skin: Body changes the uniform, Belt changes the waist, and both retain their light and dark shades. The rest of the skin, separate weapon models, and stock Surf avatars are unchanged. Each visible Quake avatar and its crash ragdoll use that player's own choices. You can change them without reconnecting. Online, this requires both an updated client and an updated lobby client-VM.
 
+## Camera modes
+
+On an updated client and lobby, type `thirdperson` for a chase camera and `firstperson` to switch back. These commands do not require `sv_cheats`. The chase camera pulls in near walls and falls back to first person when there's no space. The choice is saved locally; `cl_surf_camera 0` restores the default of first person with the optional automatic crash view.
+
 ## Third-person wall crashes
 
-Before loading a local surf map, type `quake`. In the map, enable the crash joke:
+Type `quake` to enable the avatar. In the map or lobby, enable the crash joke:
 
 ```text
 hud_jokes 1
 hud_crash 3
 ```
 
-Modes `1` (WASTED) and `2` (YOU DIED) also work. You do not have to enable `chase_active` or unmute the joke audio. A qualifying wall hit cuts from first person to a lower camera that follows the local Box3D ragdoll, even if a board-loss overlay was already playing. Fail teleports can move the real player without pulling an active camera off the body. The camera returns when the joke finishes, or early on reset or save load. Remote servers still need to permit third-person cameras.
+Modes `1` (WASTED) and `2` (YOU DIED) also work. You do not have to enable `chase_active` or unmute the joke audio. A qualifying wall hit cuts from first person to a lower camera that follows the local Box3D ragdoll, even if a board-loss overlay was already playing. Fail teleports can move the real player without pulling an active camera off the body. The camera returns when the joke finishes, or early on reset or save load. `firstperson` also cancels it and keeps future crashes in first person; use `cl_surf_camera 0` or `thirdperson` to re-enable the optional cut. With matching client and lobby gamecode, `sv_cheats` can stay off.
 
 If it stays in first person, use `quake_player_status` in the map. Check `ready 1`, `chase 1` (permission, not `chase_active`), `Box3D plugin 1`, and `ragdoll enabled 1`. `hud_joke_debug 2` logs whether a wall hit was detected and whether the camera entered or retired. `joke_test wasted` previews the overlay only; it does not simulate a collision.
 

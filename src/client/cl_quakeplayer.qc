@@ -17,6 +17,7 @@
 
 float clframetime; // actual presentation delta; not the stepping network time
 float() quake_player_chase = #0:quake_player_chase;
+float(optional vector pivot) surf_camera_view = #0:surf_camera_view;
 float() quake_player_physics = #0:quake_player_physics;
 void(float mute) quake_camera_audio = #0:quake_camera_audio;
 float(string name) precache_decal = #0:precache_decal;
@@ -42,6 +43,7 @@ float qp_camreport, qp_camyaw, qp_campitch;
 float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbasefrac, qp_hitscale;
 vector qp_hitangles, qp_hitorigin, qp_dollblend;
 float() QP_Chase;
+float qp_livecamera_dist;
 vector qp_wallorg, qp_wallnormal, qp_wallvel, qp_wallpoint;
 float qp_wallpoint_ok, qp_blood_warmed;
 #define QP_BLOOD_CLIP 13 // PDC_SOURCE | PDC_TEXTURE_READY | PDC_NO_LIGHTMAP
@@ -238,6 +240,8 @@ void() QP_Status =
 	              qp_local_shots, qp_remote_shots, qp_lastfire, qp_shotsounds, qp_splats, qp_impacts));
 	print(sprintf("quake player: crash camera %g, weapon drops %g, bone cracks %g, ground thuds %g\n",
 	              qp_camready, qp_drops, qp_cracks, qp_groundfalls));
+	print(sprintf("surf camera: mode %g, external %g, chase offset %.1f\n",
+	              cvar("cl_surf_camera"), hud_external_view, qp_livecamera_dist));
 	QP_PileStatus();
 	print(sprintf("quake player: remote crashes %g (advertised %g)\n", cvar("cl_quake_remote_crashes"), qp_remote_advertised));
 	print(sprintf("quake player: jokes %g, crash mode %g, ragdoll enabled %g, ducked %g\n",
@@ -365,8 +369,29 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 float() QP_Chase =
 {
 	if (!qp_mi) return FALSE;
+	if (checkbuiltin(surf_camera_view)) return surf_camera_view();
 	if (!checkbuiltin(quake_player_chase)) return FALSE;
 	return quake_player_chase();
+};
+
+float() QP_ApplyLiveView =
+{
+	local vector eye, dest;
+	local float dist;
+	if (cvar("cl_surf_camera") != 1 || !checkbuiltin(surf_camera_view)) return FALSE;
+	if (!surf_camera_view()) return FALSE;
+	eye = getproperty(VF_ORIGIN);
+	makevectors(getproperty(VF_ANGLES));
+	dest = eye - 96 * v_forward + '0 0 12';
+	tracebox(eye, '-8 -8 -8', '8 8 8', dest, MOVE_NOMONSTERS, world);
+	dest = trace_endpos;
+	dist = vlen(dest - eye);
+	// Don't put the camera inside the avatar if there's no room behind it.
+	if (trace_startsolid || trace_allsolid || !(dist >= 26)) return FALSE;
+	if (!surf_camera_view(eye)) return FALSE;
+	qp_livecamera_dist = dist;
+	setproperty(VF_ORIGIN, dest);
+	return TRUE;
 };
 
 // Only the live wall leg of Joke_Frame calls this, after starting the overlay.
@@ -647,23 +672,23 @@ void(float yaw, float pitch) QP_Orbit =
 float(float dx, float dy) QP_OrbitMouse =
 {
 	local float sens;
-	if (!qp_camready || !qp_doll || cltime >= qp_dolluntil) return FALSE;
+	if (!qp_camready || !qp_doll || cltime >= qp_dolluntil || cvar("cl_surf_camera") == 2) return FALSE;
 	sens = cvar("sensitivity");
 	QP_Orbit(-dx * cvar("m_yaw") * sens, dy * cvar("m_pitch") * sens);
 	return TRUE; // orbit only; don't turn the live player with this mouse motion
 };
 
+vector qp_campvs;
+
 void(vector hip, vector renderoffset) QP_DollCamera =
 {
-	local vector torso, aim, axis, cam, desired, edge, delta;
-	local float dt, cutting;
+	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
+	local float dt, cutting, clipped;
 	torso = gettaginfo(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
 	cutting = !qp_camready;
 	if (cutting)
 	{
-		qp_camready = TRUE;
-		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
 		qp_camaim = aim;
 		axis = qp_wallnormal;
 		axis_z = 0;
@@ -673,7 +698,6 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 		delta = vectoangles(axis * 0.85 + edge * 0.52);
 		qp_camyaw = delta_y;
 		qp_campitch = 13.17;
-		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
 	}
 	else
 	{
@@ -692,16 +716,40 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	makevectors([-qp_campitch, qp_camyaw, 0]);
 	desired = qp_camaim + v_forward * 145; // 1.5x the original 94-back, 22-up radius
 	if (!cutting) desired = qp_cameye + (desired - qp_cameye) * (1 - pow(0.000000015, dt));
-	tracebox(aim, '-5 -5 -5', '5 5 5', desired, MOVE_NOMONSTERS, world);
+	pivot = aim;
+	tracebox(pivot, '-8 -8 -8', '8 8 8', desired, MOVE_NOMONSTERS, world);
 	cam = trace_endpos;
-	if (trace_startsolid || vlen(cam - aim) < 10)
+	clipped = (!trace_startsolid && !trace_allsolid);
+	if (!clipped || vlen(cam - aim) < 10)
 	{
-		// Keep the hull for the fallback; don't cross a thin wall just to
-		// maintain the nominal camera distance.
-		tracebox(aim + qp_wallnormal * 8 + '0 0 8', '-4 -4 -4', '4 4 4',
-		         aim + qp_wallnormal * 126 + '0 0 37.5', MOVE_NOMONSTERS, world);
-		if (!trace_startsolid && !trace_allsolid) cam = trace_endpos;
+		// Try the existing wall-normal fallback, still with a camera hull.
+		fallback = aim + qp_wallnormal * 8 + '0 0 8';
+		traceline(hip, fallback, MOVE_NOMONSTERS, world);
+		if (!trace_startsolid && trace_fraction == 1)
+		{
+			tracebox(fallback, '-8 -8 -8', '8 8 8',
+			         aim + qp_wallnormal * 126 + '0 0 37.5', MOVE_NOMONSTERS, world);
+			if (!trace_startsolid && !trace_allsolid)
+			{
+				pivot = fallback;
+				cam = trace_endpos;
+				clipped = TRUE;
+			}
+		}
 	}
+	if (!clipped || !(vlen(cam - qp_camaim) > 10))
+	{
+		if (qp_camready && checkbuiltin(quake_camera_audio)) quake_camera_audio(FALSE);
+		qp_camready = FALSE;
+		return;
+	}
+	if (cutting)
+	{
+		qp_camready = TRUE;
+		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
+		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
+	}
+	qp_campvs = pivot;
 	qp_cameye = cam;
 	qp_camangles = vectoangles(qp_camaim - cam);
 	qp_camangles_x = -qp_camangles_x;
@@ -711,6 +759,8 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 void() QP_ApplyCrashView =
 {
 	if (!qp_camready) return;
+	if (checkbuiltin(surf_camera_view))
+		if (!surf_camera_view(qp_campvs)) return;
 	setproperty(VF_ORIGIN, qp_cameye);
 	setproperty(VF_ANGLES, qp_camangles);
 	setproperty(VF_DRAWCROSSHAIR, FALSE);

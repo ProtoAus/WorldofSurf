@@ -3716,12 +3716,14 @@ string(float n) HUD_CrosshairPic =
 
 float() WP_IsScoped; // cl_weapon.qc, after HUD in declaration order
 float(vector scr) PG_Reticle;
+float hud_external_view;
+
 void(vector scr) HUD_DrawCrosshair =
 {
 	local float n, size, a;
 	local string pic;
 
-	if (WP_IsScoped() || rec_gh_on) return;
+	if (WP_IsScoped() || rec_gh_on || hud_external_view) return;
 	if (PG_Reticle(scr)) return;
 	n = cvar("hud_crosshair");
 	if (n < 1)
