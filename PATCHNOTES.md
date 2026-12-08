@@ -21,6 +21,10 @@
 
 ## next
 
+### P2250 High-speed wind
+- Open Wind is now a separate cue above 1,500 units/s. It gets a little louder and higher-pitched as you go faster. Use High-speed wind in Settings > Audio to adjust it or turn it off.
+- Tunnel and Deep remain as strafe warnings. Ramp slide now defaults to 70% volume and has its own slider.
+
 ### P2249 Vulkan beta effects on by default
 - Choose Vulkan to see live Source water and refracting glass, including water seen through supported portals, plus bloom and sun shadows on maps that support them.
 - Water and Glass have a **Renderer default** option in Graphics. OpenGL defaults and explicitly chosen Water and Glass modes are unchanged.
@@ -30,7 +34,7 @@
 - Smooth Concrete is now the default ramp sound. Rough Concrete and Metal are still available.
 
 ### P2247 Tune your surf sounds
-- Pick from three wind sounds and three ramp sounds in Settings > Audio. The originals are still available as variant 0.
+- Pick different strafe wind and ramp sounds in Settings > Audio. The originals are still available as variant 0.
 
 ### P2246 More precise netgraph packet rates
 - The In and Out packet rates in net_graph now show one decimal place instead of rounding to whole packets per second.

@@ -1,8 +1,14 @@
 #define GA_RAMP_DEFAULT 1
 
-float(string name) GA_SurfVariant =
+float() GA_WindVariant =
 {
-	return bound(0, floor(cvar(name) + 0.5), 2);
+	// The old Open wind (2) is now the speed cue. Fall back to Tunnel.
+	return floor(cvar("sfx_strafe_variant") + 0.5) == 1;
+};
+
+float() GA_SlideVariant =
+{
+	return bound(0, floor(cvar("sfx_ramp_variant") + 0.5), 2);
 };
 
 // The menu may start before gameplay, or not at all. Both VMs share the level.
@@ -11,7 +17,8 @@ void() GA_RegisterLevel =
 	registercvar("sfx_strafe", "1", 32);
 	registercvar("sfx_strafe_threshold", "0.35", 32);
 	registercvar("sfx_strafe_variant", "0", 32);
-	registercvar("sfx_ramp", "1", 32);
+	registercvar("sfx_air", "1", 32);
+	registercvar("sfx_ramp", "0.7", 32);
 	registercvar("sfx_ramp_variant", ftos(GA_RAMP_DEFAULT), 32);
 	registercvar("sfx_lobby", "0", 32);
 	registercvar("cl_game_sfx", "1", 32); // archive

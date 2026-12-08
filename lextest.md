@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2250 High-speed wind
+
+- On a long run, coast past 1,500, 2,500 and 4,000 units/s without overstrafing. Listen for Open Wind to fade in and gently rise in pitch and level. Drop below 1,500 or set `sfx_air 0` and it should fade out. Check it can play on a fast ramp without drowning out the slide or the separate strafe warning.
+- With fresh settings, Ramp slide should read 70%. Check that the strafe Wind sound choices are only Tunnel and Deep. An old `sfx_strafe_variant 2` should play Tunnel for the warning, never Open Wind.
+
 ## P2248 Earlier strafe warning
 
 - Compare `sfx_strafe_threshold 0.2`, `0.35` (new default), and `0.5`. Hold a near-limit air strafe. At 0.5 the warning should only come in as speed starts dropping; below 0.5 it should start earlier and be audible without getting in the way of a normal jump. Ground, no-input flight and ramp contact should not trigger it. `surfsfx_info` shows the normalized grade, where 0.5 is neutral.
@@ -7,7 +12,7 @@
 
 ## P2247 Surf audio tuning
 
-- Try Wind sound and Slide sound in Settings > Audio. Change `sfx_strafe_variant` or `sfx_ramp_variant` between 0, 1 and 2 during a sustained cue and listen for a short fade rather than a click. On a lobby, a listener's slide choice should also apply to nearby riders. See P2248 for current onset settings.
+- Try Wind sound and Slide sound in Settings > Audio. Change `sfx_strafe_variant` between 0 and 1 or `sfx_ramp_variant` between 0, 1 and 2 during a sustained cue and listen for a short fade rather than a click. On a lobby, a listener's slide choice should also apply to nearby riders. See P2248 for current onset settings.
 
 ## P2246 Netgraph packet-rate precision
 

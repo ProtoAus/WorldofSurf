@@ -238,6 +238,18 @@ void(float t) MSet_WindOnset =
 	if (t != cvar("sfx_strafe_threshold")) cvar_set("sfx_strafe_threshold", ftos(t));
 };
 
+void(float t) MSet_RampVolume =
+{
+	t = bound(0, t, 1);
+	if (t != cvar("sfx_ramp")) cvar_set("sfx_ramp", ftos(t));
+};
+
+void(float t) MSet_AirVolume =
+{
+	t = bound(0, t, 1);
+	if (t != cvar("sfx_air")) cvar_set("sfx_air", ftos(t));
+};
+
 // ---------------------------------------------------------------- sections --
 
 void() MSet_Controls =
@@ -283,13 +295,20 @@ void() MSet_Audio =
 	                sprintf("%g%%", floor(v * 100 + 0.5)), MSet_WindOnset);
 	if (r) MSet_WindOnset(v + r * 0.05);
 	cy = MSet_Row("Wind sound", "Choose the wind loop");
-	hit = MSet_Seg("set_wind_variant", cy, "Tunnel|Deep|Open", GA_SurfVariant("sfx_strafe_variant"));
+	hit = MSet_Seg("set_wind_variant", cy, "Tunnel|Deep", GA_WindVariant());
 	if (hit >= 0) MM_Seta("sfx_strafe_variant", ftos(hit));
-	cy = MSet_Row("Ramp slide", "Slide sound while riding a ramp");
-	hit = MSet_Seg("set_rampsfx", cy, "off|on", cvar("sfx_ramp") > 0);
-	if (hit >= 0) MM_Seta("sfx_ramp", ftos(hit));
+	cy = MSet_Row("High-speed wind", "Open wind above 1,500 units/s");
+	v = bound(0, cvar("sfx_air"), 1);
+	r = MSet_Slider("set_airsfx", "set_air_quieter", "set_air_louder", cy, v, 20,
+	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_AirVolume);
+	if (r) MSet_AirVolume(v + r * 0.05);
+	cy = MSet_Row("Ramp slide", "Slide volume while riding a ramp");
+	v = bound(0, cvar("sfx_ramp"), 1);
+	r = MSet_Slider("set_rampsfx", "set_ramp_quieter", "set_ramp_louder", cy, v, 20,
+	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_RampVolume);
+	if (r) MSet_RampVolume(v + r * 0.05);
 	cy = MSet_Row("Slide sound", "Also used for nearby surfers if enabled");
-	hit = MSet_Seg("set_slide_variant", cy, "Rough|Smooth|Metal", GA_SurfVariant("sfx_ramp_variant"));
+	hit = MSet_Seg("set_slide_variant", cy, "Rough|Smooth|Metal", GA_SlideVariant());
 	if (hit >= 0) MM_Seta("sfx_ramp_variant", ftos(hit));
 	cy = MSet_Row("Lobby ramp sounds", "Hear nearby surfers when Ramp slide is on");
 	hit = MSet_Seg("set_lobbysfx", cy, "off|on", cvar("sfx_lobby") != 0);
