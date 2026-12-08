@@ -11,10 +11,31 @@ Do not ship another session's dirty source or overwrite an active player's insta
 
 ## 1. Cheap preflight before any compiler
 
-From the selected QC checkout:
+A clean Git worktree is source-only. Before preflight on a fresh release worktree,
+seed its ignored release inputs (including `ftesurf/particles` and
+`data/mapparticles.txt`) from the previous **published** release's exact local Linux
+archive. Pass the SHA-256 recorded independently when that release was sealed,
+not a hash recomputed from an untrusted receipt supplied alongside the archive:
+
+```sh
+python3 -B tools/seed_release_assets.py --receipt /path/to/predecessor.prepared.json \
+  --receipt-sha256 <trusted-receipt-sha256> \
+  --archive /path/to/ftesurf-X.Y.Z-linux-x86_64.tar.xz
+```
+
+This helper uses the normal ship set and updater policy, copies only ignored
+inputs missing in the selected checkout, and refuses differing existing assets.
+It never copies the previous executables, QC VMs or checked-in configs/shaders.
+It reads no live install, downloads nothing, and prints a SHA-256 list of newly
+staged assets. It is safe to rerun on unchanged inputs. Starting with these
+bytes does **not** certify that old map media or generated tables are current;
+run their normal refreshers when catalog or content changes require them.
+
+From that QC checkout (on Linux pass the actual engine checkout rather than
+relying on the historical `C:` path):
 
 ```powershell
-pwsh -NoProfile -File src/release/release.ps1 -PreflightOnly -Bump patch
+pwsh -NoProfile -File src/release/release.ps1 -PreflightOnly -Bump patch -FteRoot /path/to/engine
 ```
 
 This checks declared release paths against the signed-update disk policy and

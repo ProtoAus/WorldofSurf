@@ -419,7 +419,11 @@ def resolve_shipset(hidden=None):
         # literals are gamedir-relative, so judge both spellings.
         d = os.path.join(ROOT, *rel.split("/"))
         if not os.path.isdir(d):
-            raise SystemExit("ship set names a directory that does not exist: %s" % rel)
+            raise SystemExit(
+                "ship set names a directory that does not exist: %s\n"
+                "For an owned clean release worktree, stage the ignored inputs with "
+                "tools/seed_release_assets.py; see src/release/README.md. "
+                "Do not create empty placeholders." % rel)
         short = rel.split("/", 1)[1] if rel.startswith("ftesurf/") else rel
         dirs.add(short.lower())
         for entry in sorted(os.listdir(d)):
