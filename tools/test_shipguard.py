@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Release-path classification and acted mutation controls in an owned fixture root."""
 import argparse
+from collections import Counter
 import contextlib
 import glob
 import io
@@ -56,7 +57,15 @@ class ShipGuardTests(unittest.TestCase):
 
     def test_runtime_paths_are_narrowly_explained(self):
         hits = [row for row in self.rows if row[0] in RUNTIME_LITERALS and row[1] != 'RUNTIME']
-        self.assertEqual(len(hits), 8, hits)  # includes the two installed-map port readers
+        # Include the map upload menu's header probe as well as both emitter
+        # probes. Assert per literal so an unrelated new reader cannot mask a loss.
+        self.assertEqual(Counter(row[0] for row in hits), {
+            'maps/%s.bsp': 3,
+            'data/mapdl.net.txt': 3,
+            'data/mapdl.net.tmp': 1,
+            'data/mapbuild.txt': 1,
+            'maps/settings/local/': 1,
+        }, hits)
         for literal, verdict, reason, path, line in hits:
             with self.subTest(literal=literal, path=path, line=line):
                 self.assertEqual(verdict, 'DENIED', reason)
