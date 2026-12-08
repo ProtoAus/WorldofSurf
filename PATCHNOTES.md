@@ -21,6 +21,10 @@
 
 ## next
 
+### P2240 Replay video: 64 subframes and speedometer-only HUD
+- Select Custom motion blur to use up to 64 subframes at 30, 60 or 120 FPS with FFmpeg. More subframes take longer to render.
+- Select Speedometer only to record just the replay's speed, even if your normal speedometer is disabled. Hidden and Shown are still available.
+
 ### P2239 Mirror World works with nonlinear projections
 - Mirror World now flips the entire scene in projection modes 1-6 without mismatched edges. These modes also render correctly on Vulkan instead of showing a black scene.
 

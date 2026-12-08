@@ -2339,7 +2339,7 @@ vector() HUD_SplitSample =
   Panels
 ===========================================================================
 */
-void(vector scr, vector vel, vector org) HUD_DrawSpeed =
+void(vector scr, vector vel, vector org, float speedonly) HUD_DrawSpeed =
 {
 	local float sp, sz, e, erel, veq, gravity, gain, ref, nozone;
 	local float bw, bh, tw, esz;
@@ -2358,7 +2358,7 @@ void(vector scr, vector vel, vector org) HUD_DrawSpeed =
 	  three colours instead of sliding between them.
 	*/
 	gain = 0;
-	if (!ui_rw_on)
+	if (!ui_rw_on || speedonly)
 	{
 		gain = sp - ui_prev_speed;
 		ui_prev_speed = sp;
@@ -2380,7 +2380,7 @@ void(vector scr, vector vel, vector org) HUD_DrawSpeed =
 	// energy is your own anchor's (Patch 385), so a watched player shows a speed
 	// whatever is picked; hud_energy 0 still means no energy line under the speed.
 	wante = FALSE;
-	if (!spc_hud || spc_hfed)       // Patch 744: then it is measured from the watched body's
+	if (!speedonly && (!spc_hud || spc_hfed))   // P744: measured from the watched body's anchor
 	if (ui_cv_speedshow >= 2 || (ui_cv_speedshow >= 1 && ui_cv_energy))
 		wante = TRUE;
 	wants = (ui_cv_speedshow < 2 || !wante);
@@ -2394,7 +2394,7 @@ void(vector scr, vector vel, vector org) HUD_DrawSpeed =
 	bh = 0;
 	if (wants)
 	{
-		s  = (ui_rw_on && !ui_rw_velok) ? "--" : sprintf("%d", rint(HUD_Round(ui_hl_speed)));
+		s  = (!speedonly && ui_rw_on && !ui_rw_velok) ? "--" : sprintf("%d", rint(HUD_Round(ui_hl_speed)));
 		bw = stringwidth(s, TRUE, [Font_Px(sz), Font_Px(sz)]);
 		bh = sz;
 		HUD_TextC(p, s, sz, HUD_GainColor(gain), 1);
@@ -2561,6 +2561,16 @@ void(vector scr, vector vel, vector org) HUD_DrawSpeed =
 	// Build 31: what this just covered, for the layout editor.  Centre-anchored
 	// in x, top-anchored in y -- so the box hangs from bp and is centred on it.
 	HUD_Rect("speed", [bp_x - bw * 0.5, bp_y, 0], [bw, bh, 0], bp);
+};
+
+// Capture uses the replay's speed and the normal layout, even when the live Speed widget is disabled.
+void(vector scr) HUD_DrawReplaySpeed =
+{
+	if (!rec_wt_on) return;
+	HUD_ReadCvars();
+	Font_Check();
+	HUD_UpdateLatch();
+	HUD_DrawSpeed(scr, rec_wt_vel, rec_wt_org, TRUE);
 };
 
 /*
@@ -6222,7 +6232,7 @@ void(vector scr) HUD_Draw =
 		// Patch 808: but read the save events, so each S save gets its column now.
 		if (!board_ov_spec)
 			Seq_SaveEvents();
-		if (ui_cv_speed) HUD_DrawSpeed(scr, ui_rw_vel, ui_rw_org);
+		if (ui_cv_speed) HUD_DrawSpeed(scr, ui_rw_vel, ui_rw_org, FALSE);
 		if (ui_cv_mapinfo) HUD_DrawMapInfo(scr);
 		HUD_DrawSubmitWarn(scr);
 		HUD_DrawCrosshair(scr);
@@ -6463,7 +6473,7 @@ void(vector scr) HUD_Draw =
 
 	wishdir = HUD_WishDir();
 
-	if (ui_cv_speed)  HUD_DrawSpeed(scr, vel, org);
+	if (ui_cv_speed)  HUD_DrawSpeed(scr, vel, org, FALSE);
 
 	/*
 	  STRAFE BEFORE BOARD, and it is not a preference.  The board panel stacks

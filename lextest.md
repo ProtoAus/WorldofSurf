@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2240 Replay video: 64 subframes and speedometer only
+
+- On Windows, play a local replay and open **Record replay as video** from its bar. Try **Custom** at 64 subframes and **Speedometer only** with your normal speedometer off. Compare the moving view to blur off; the movie should play at the same speed, and just the speed number should appear in the HUD. Try a short take first: high subframe counts, large sizes and supersampling multiply the render work.
+
 ## P2239 Mirror World with nonlinear projections
 
 - Pick an asymmetric view. Cycle `r_projection 1` through `6`, toggling `r_mirrorworld 0/1` (`leftisright` is the same setting). The scene should flip as a whole, especially where side faces meet; HUD text should stay readable. `r_projection 0` should behave as before.

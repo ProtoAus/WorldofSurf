@@ -6,12 +6,14 @@
     vidrec_cs go           play it; at its end (and a second held on the last frame) set vidrec_end
     vidrec_cs done         back to normal
 
-  While recording the replay's bar is never drawn, and with <hud> 0 nothing 2D is (cl_main.qc tests VRec_Clean).
+  While recording the replay's bar is never drawn. HUD modes: 0 hidden, 1 shown, 2 speedometer only.
   The engine steps each frame by the video's frame time (capturefixed), so playback, which advances by clframetime,
   is frame-exact; a menu opened mid-video pauses the replay so the video has no gap.
 */
 // vrec_state (cl_keys.qc): 0 idle, 1 rewound and waiting for go, 2 recording, 3 ended
-float vrec_endat, vrec_menupaused, vrec_rate;
+#define VREC_HUD_SHOWN 1
+#define VREC_HUD_SPEED 2
+float vrec_endat, vrec_menupaused, vrec_rate, vrec_hud;
 
 void() VRec_Init =
 {
@@ -30,7 +32,8 @@ void() VRec_Shutdown =
 	cvar_set("vidrec_ready", "0");
 };
 
-float() VRec_Clean = { return (vrec_state >= 1 && vrec_clean); };
+float() VRec_Clean = { return (vrec_state >= 1 && vrec_hud != VREC_HUD_SHOWN); };
+float() VRec_SpeedOnly = { return (vrec_state >= 1 && vrec_hud == VREC_HUD_SPEED); };
 
 // what the Record window shows about the replay: "<map> <seconds>", "" when none is open
 string vrec_said;
@@ -83,7 +86,7 @@ float() VRec_ConsoleCommand =
 			print("vidrec: no replay is open\n");
 			return TRUE;
 		}
-		vrec_clean = !stof(argv(2));
+		vrec_hud = stof(argv(2));
 		Watch_Seek(rec_wt_vt0);
 		rec_wt_paused = TRUE;
 		vrec_rate = rec_wt_rate;
@@ -104,7 +107,7 @@ float() VRec_ConsoleCommand =
 		if (vrec_menupaused) rec_wt_paused = FALSE;     // Stop from the menu: the replay plays on as before
 		vrec_menupaused = FALSE;
 		vrec_state = 0;
-		vrec_clean = FALSE;
+		vrec_hud = 0;
 		cvar_set("vidrec_ready", "0");
 		cvar_set("vidrec_end", "0");
 	}

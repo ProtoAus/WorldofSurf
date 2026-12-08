@@ -2156,7 +2156,7 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 {
 	local vector scr, wp_baseview;
-	local float navfocus, worldonly, jargonview, cleanview, paintdt;
+	local float navfocus, worldonly, jargonview, cleanview, speedview, paintdt;
 
 	SaveEvent_Frame();          // input can run later; render events need it too
 	TimeScale_ViewSeats();
@@ -2241,6 +2241,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	RunPaint_Frame(paintdt);
 	VRec_Frame(notmenu);            // P1747: after the replay's clock
 	cleanview = (VRec_Clean() || runpaint_on);
+	speedview = (VRec_SpeedOnly() && !runpaint_on);
 	// Patch 475: the live line's sampler.  Before clearscene with the other
 	// readers, and it takes at most one sample per command frame.
 	Trail_SaveAnswerFrame();
@@ -2469,7 +2470,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Inv_GlowPass(TRUE);
 		if (notmenu && !cleanview) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);
-		if (notmenu && !runpaint_on) WP_ScopeDraw(scr);
+		if (notmenu && !runpaint_on && !speedview) WP_ScopeDraw(scr);
 	} // CSS mask under HUD/windows, no weapon crosshair
 
 	// Headless self-check (see menu/m_main.qc's ui_bootcheck).  Reports the
@@ -2490,7 +2491,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Ov_Think();                         // P1439: env_screenoverlay's run does not pause for a menu
 
 	Rp_NetFrame(scr, notmenu && !cleanview);  // finish even while the menu is up
-	if (notmenu && !cleanview)         // a clean capture or paint cinematic has no 2D
+	if (notmenu && !cleanview)         // normal HUD, not a clean capture or paint cinematic
 	{
 		// Patch 606: the UI style for every 2D panel this frame, including the
 		// HUD-stack menus that draw outside a sui bracket.
@@ -2746,9 +2747,13 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		// release went missing would leave the player pinned.
 		SaveLoc_Idle();
 
-		// Patch 617: `link` is typed in the console window, which like a menu
-		// makes notmenu false; the box it opens is drawn under it anyway.
-		Account_Draw(scr);
+		if (speedview)
+		{
+			if (notmenu && !worldonly) HUD_DrawReplaySpeed(scr);
+		}
+		else
+			// Patch 617: `link` is typed in the console window; draw its box even under it.
+			Account_Draw(scr);
 	}
 };
 

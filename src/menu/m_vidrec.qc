@@ -6,14 +6,17 @@
   to ffmpeg (capturedriver ffmpeg), which scales a supersampled render down and, for motion blur, averages subframes:
   a real shutter over the frame's own time, not the old frame blended into the new one.
 */
-#define MVR_NSAVE 29
+#define MVR_NSAVE 30
 #define MVR_CUSTOM 3
-#define MVR_MAXRATE 1000           // Media_RecordFilm never steps below 1 ms
+#define MVR_MAXSUB 64
+#define MVR_HUD_SHOWN 1
+#define MVR_HUD_SPEED 2
 string mvr_names[MVR_NSAVE] = {"capturedriver", "capturecodec", "capturerate", "capturefixed", "capturedemowidth",
 	"capturedemoheight", "capture_outwidth", "capture_outheight", "capture_outrate", "capture_blurframes", "capture_codec",
 	"capture_crf", "capturesound", "hl2_water", "hl2_refract", "r_capturerate", "r_capturehalfrate", "r_capturestagger",
 	"r_watertargetsize", "r_refractreflect_scale", "r_waterforcereflectentities", "hl2_water_lod", "show_fps",
-	"hud_watch_skipidle", "hud_watch_skipfail", "cl_idlefps", "vid_conautoscale", "con_notifylines", "net_graph"};
+	"hud_watch_skipidle", "hud_watch_skipfail", "cl_idlefps", "vid_conautoscale", "con_notifylines", "net_graph",
+	"capture_hidehud"};
 string mvr_saved[MVR_NSAVE];
 float mvr_inited, mvr_back, mvr_wasopen;
 float mvr_res, mvr_fps, mvr_ss, mvr_blur, mvr_hud, mvr_maxq, mvr_codec;
@@ -61,7 +64,12 @@ vector() MVR_Out =
 };
 float() MVR_SS = { return (mvr_ss == 0) ? 1 : (mvr_ss == 1) ? 2 : 4; };
 float(float v) MVR_Whole = { return floor(v + 0.5); };
-float() MVR_MaxSub = { return floor(MVR_MAXRATE / MVR_Fps()); };
+float() MVR_MaxSub =
+{
+	local float rate;
+	rate = cvar_type("capture_maxrate") ? cvar("capture_maxrate") : 1000;
+	return min(MVR_MAXSUB, floor(rate / MVR_Fps()));
+};
 float(float ff) MVR_Sub =
 {
 	// PNG fallback has no temporal filter or output-rate conversion.
@@ -200,7 +208,9 @@ void() MVR_Start =
 	// the HUD laid out as it is on this screen: a supersampled (or bigger than the window) render scales 2D up to match
 	if (mvr_takehud && mvr_screen_x >= 320)
 		cvar_set("vid_conautoscale", ftos(max(1, rint(rnd_x / mvr_screen_x * 4) / 4)));
-	if (!mvr_takehud)
+	if (cvar_type("capture_hidehud"))
+		cvar_set("capture_hidehud", mvr_takehud == MVR_HUD_SHOWN ? "0" : "1");
+	if (mvr_takehud != MVR_HUD_SHOWN)
 	{
 		cvar_set("con_notifylines", "0");
 		// The engine draws its graph even when CSQC skips the HUD.
@@ -404,7 +414,7 @@ void(vector screensize) MVR_Draw =
 		if (chosen != sub) mvr_samples = chosen;
 		mvr_shutter = MVR_Slider([p_x + 18, y], ss, "Shutter (%)", "mvr_shutter", '1 100 99', mvr_shutter); y = y + 28;
 	}
-	mvr_hud = MVR_Row([p_x + 18, y], "HUD", "mvr_hud", "Hidden;Shown", mvr_hud); y = y + step;
+	mvr_hud = MVR_Row([p_x + 18, y], "HUD", "mvr_hud", "Hidden;Shown;Speedometer only", mvr_hud); y = y + step;
 	mvr_maxq = MVR_Row([p_x + 18, y], "Water & glass", "mvr_q", "As set;Maximum", mvr_maxq); y = y + step;
 	mvr_codec = MVR_Row([p_x + 18, y], "Encoder", "mvr_codec", "H.264;NVENC (fast);HEVC;AV1", mvr_codec); y = y + step + 4;
 	out = MVR_Out();
@@ -454,19 +464,19 @@ float(float evtype, float scanx) MVR_Input =
 	return FALSE;
 };
 
-// Chip indices for `set`; subframes and shutter percent for `blur`.
+// Chip indices for `set` (HUD 0 hidden, 1 shown, 2 speedometer only); subframes and shutter percent for `blur`.
 float() MVR_Command =
 {
 	MVR_Init();
 	if (argv(1) == "set")
 	{
 		mvr_res = bound(0, stof(argv(2)), 3); mvr_fps = bound(0, stof(argv(3)), 2); mvr_ss = bound(0, stof(argv(4)), 2);
-		mvr_blur = bound(0, MVR_Whole(stof(argv(5))), MVR_CUSTOM); mvr_hud = bound(0, stof(argv(6)), 1); mvr_maxq = bound(0, stof(argv(7)), 1);
+		mvr_blur = bound(0, MVR_Whole(stof(argv(5))), MVR_CUSTOM); mvr_hud = bound(0, MVR_Whole(stof(argv(6))), MVR_HUD_SPEED); mvr_maxq = bound(0, stof(argv(7)), 1);
 		mvr_codec = bound(0, stof(argv(8)), 3);
 	}
 	else if (argv(1) == "blur" && argv(2) != "" && argv(3) != "")
 	{
-		mvr_samples = bound(2, MVR_Whole(stof(argv(2))), floor(MVR_MAXRATE / 30));
+		mvr_samples = bound(2, MVR_Whole(stof(argv(2))), MVR_MAXSUB);
 		mvr_shutter = bound(1, MVR_Whole(stof(argv(3))), 100);
 		mvr_blur = MVR_CUSTOM;
 	}
