@@ -551,6 +551,7 @@ float(entity e, float r) SL_RowGrounded =
 */
 // .rec_sl_hold is declared in sv_timer.qc, whose SV_TimerFrame reads it.
 .float rec_wt_hold;              // the replay pin (see WATCHING below); here for SV_SaveLocHold
+float(entity e) SV_WatchViewing = { return (e.rec_wt_hold && !e.rw_pin); };
 
 // Patch 865 (prototype in sv_entities.qc): a body the map must not move -- a spectate
 // hold, the replay pin, the save-lock park, a resume countdown.  The warp would land in
@@ -5941,29 +5942,7 @@ void(entity e, float down) SV_SaveLocHold =
 	// is the whole complaint this build is answering.
 	SV_SaveLocHoldVel(e);
 
-	/*
-	  BUILD 44 -- THE HOLD IS A STITCH, AND IT IS A RENAMING RATHER THAN A NEW
-	  TAINT.
-
-	  A hold has marked the run practice since build 18 and does it inside
-	  SV_TimerFreeze below, whose own comment is the argument: "a stopped clock is
-	  not something a kept run may have".  Which is right, and it is also exactly
-	  what `segmented` means -- park at every hard section, study the line, let go,
-	  and the number at the end was never run in one take.  So the word changes and
-	  nothing about what is kept does.
-
-	  BEFORE SV_TimerFreeze, DELIBERATELY, and this is the whole reason the call is
-	  here rather than left to that function.  SV_TimerFreeze's own
-	  SV_TimerPractice would fire first and spend the class message on the word
-	  `practice`; the print reports an UPGRADE and there is only one.  Marking here
-	  first makes the freeze's call the silent one.
-
-	  AND NOT IN SV_TimerFreeze ITSELF, which has a second caller: opening a REPLAY
-	  mid-attempt freezes the clock the same way and is not a save-lock.  Pausing
-	  to watch somebody's demo is plain practice, and moving the stitch one level
-	  down would have relabelled it on the strength of a shared implementation
-	  detail.
-	*/
+	// Save-lock is a stitch. Unlike a demo pin, its freeze excludes time.
 	SV_TimerStitched(e);
 
 	// Build 18: and the clock stops with you.  Studying an approach from a
@@ -6258,7 +6237,7 @@ void(entity e, vector was) SV_RewindWarped =
 	SV_WatchVoid(e, "moved while the rewind held it");
 };
 
-void(entity e, float on) SV_WatchHold =
+void(entity e, float on, float rewind) SV_WatchHold =
 {
 	local float moving;
 
@@ -6272,7 +6251,12 @@ void(entity e, float on) SV_WatchHold =
 
 	if (!SV_ViewAllowed(e)) return;
 	if (e.rec_wt_hold)
+	{
+		// A rewind taking over a plain viewer still makes the run practice.
+		if (rewind && !e.rw_pin && e.run_t_state == TS_RUNNING)
+			SV_TimerPractice(e);
 		return;                 // already watching; must not stack a movetype
+	}
 
 	/*
 	  Refuse under a save-lock hold rather than fight it.  Both want the
@@ -6327,30 +6311,20 @@ void(entity e, float on) SV_WatchHold =
 	*/
 	SV_ViewEyeAt(e, e.origin + e.view_ofs);
 
-	// And the clock stops, so opening a replay mid-attempt costs nothing.  Only
-	// asks: SV_TimerFreezeFrame does the arithmetic, at a `time` this hook does
-	// not have -- a client command runs at physicstime and a usercmd at sv.time,
-	// which is the build 18 finding.
-	// Patch 477: the TAINT only on a running clock -- it lives to the next arm,
-	// so pinning an ARMED timer in its own box made the next honest run
-	// practice.  The freeze in every state: a run that starts under the pin is
-	// frozen at its first tick, and practice (SV_TimerStart; review round 2).
-	// Patch 477 review rounds 14-16: the zeroing is a state imposed from outside
-	// the mover -- recorded, a replay flies the packet the pin lands in from rest,
-	// as the server ran it, not at the speed before it (a finish or a physents box
-	// the body never reached).  Written when it zeroes something: a body at rest,
-	// as at a refused go's re-pin, writes none.  Not capped by frame or freeze --
-	// a pin, release, moves and re-pin can share a server frame, and a save-lock
-	// release hands its speed back before run_t_frzon catches up -- so not bound
-	// by moves either (BACKLOG, the rec_watch entry).
 	if (e.run_t_state == TS_RUNNING)
 	{
+		// Zeroing an in-flight body's speed is a recorded external change.
 		if (moving)
 			SV_RecWarp(e, "pin");
-		SV_TimerFreeze(e);
+		if (rewind)
+			SV_TimerPractice(e);
+		else
+			// Like spectate, a stage slice cannot include a viewing window.
+			e.run_st_sp = TRUE;
 	}
-	else
-		e.run_t_freeze = TRUE;
+	// Request a mover-clock freeze. TimerFrame owns the actual clock edge;
+	// the viewing clock keeps running while the body is pinned.
+	SV_TimerFreeze(e);
 };
 
 /*

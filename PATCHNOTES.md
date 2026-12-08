@@ -25,6 +25,10 @@
 
 - Public chat in-game and on the title menu now puts the sender's map and course before their name, so you can see where they're playing at a glance.
 
+### P2261 Watch demos without switching to practice
+
+- Watching a demo no longer marks your current run as practice. Your timer still counts the time you spend watching.
+
 ### P2260 Responsive ramp and air-strafe audio
 
 - Ramp scrape and air-strafe wind now follow your client's predicted movement, so high ping no longer delays the transition between them. Nearby players' ramp sounds are unchanged.

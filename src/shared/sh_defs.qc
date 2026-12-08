@@ -1445,14 +1445,8 @@ float(float v)            FS_SlopId   = { return v - floor(v / FS_SLOP_RADIX) * 
 /*
   A SAVE STATE WAS USED: legal settings, stitched together.
 
-  The gestures are a save-lock LOAD and a save-lock HOLD, and BOTH ALREADY
-  TAINTED -- the load through SV_SaveApplyState and the hold through
-  SV_TimerFreeze, which build 18 added with the sentence "a stopped clock is not
-  something a kept run may have".  So this bit renames an existing taint rather
-  than inventing one, and nothing about which runs are kept changes with it.
-  Worth saying plainly because the first cut of this build assumed the hold was
-  clean and wrote a paragraph here celebrating a hole it had closed; the hole had
-  been closed for twenty-six builds.
+  Save-lock loads and holds both mark practice. This bit refines their class
+  to segmented; a replay viewing window is not a save-lock action.
 
   TF_SHADOW implies this.  Not the other way round: a shadow run took its CLOCK
   out of the save as well, which is the narrower claim, and a load taken while

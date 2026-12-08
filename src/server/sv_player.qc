@@ -1184,7 +1184,7 @@ void(entity e) SV_SaveLocGo =
 	}
 	else if (pinned)
 	{
-		SV_WatchHold(e, TRUE);
+		SV_WatchHold(e, TRUE, wrw);
 		e.rw_pin = wrw;
 		e.rec_wt_pin = wser;
 	}
@@ -1588,7 +1588,7 @@ void(entity e, float count, float ticket) SV_TASBack =
 	if (!tas_rewind(e, headslot, headtoken, 1)) return;
 	if (!SV_SaveLocRate(e)) return;  // create charges the other half of a go
 	e.run_tas_rwpin = TRUE;
-	SV_WatchHold(e, TRUE);
+	SV_WatchHold(e, TRUE, TRUE);
 	if (!e.rec_wt_hold)
 	{
 		e.run_tas_rwpin = FALSE;
@@ -2352,7 +2352,7 @@ void(string cmd) SV_ParseClientCommand =
 			self.run_tas_rwpin = (self.run_tas_paused && self.run_tas_rwcap);
 			if (self.run_tas_rwpin) SV_RewindTASHead(self);
 		}
-		SV_WatchHold(self, won);
+		SV_WatchHold(self, won, wrw);
 		if (wrw)
 		if (won)
 		{

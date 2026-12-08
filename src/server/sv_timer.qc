@@ -1119,7 +1119,7 @@ float(entity e) SV_TimerTicks;      // defined below SV_TimerArm; SV_TimerRestar
 float(entity e) SV_TickCounted;
 float(entity e) SV_ViewTicks;
 float(entity e) SV_TimerElapsed;
-void(entity e) SV_TimerPractice;    // defined below SV_TimerWarped; SV_TimerFreeze is above it
+void(entity e) SV_TimerPractice;    // defined below SV_TimerWarped
 // Build 44.  Beside their funnel, for the same reason: SV_StageOpen and
 // SV_TimerStart both sit above the definitions and both consume a taint.
 void(entity e) SV_TimerStitched;
@@ -3259,7 +3259,7 @@ float   rec_rewind_cold;         // SV_RecRewind's last success read its prefix 
 // Multi-Session (sv_resume.qc).
 .float  run_ms_sessions;         // `session`s this run has had (stat 101); 0 = one session
 .float  run_st_ms;               // the open stage spans a pause: it never qualifies
-.float  run_st_sp;               // Patch 382: ...or a spectate window
+.float  run_st_sp;               // stage spans a spectate or replay viewing window
 .float  run_ms_phase;            // a resume is restoring/counting down: no zone acts
 
 /*
@@ -10097,7 +10097,7 @@ string(string l, float tbase, float tickbase) SV_StageLine =
 
 	// BUILD 87: `seed`, `pm`, `pe` and `portal` fall through too -- row-bound and
 	// per-map like `in`, and a v5 slice has no rows for them to bind to.
-	// Patch 382: `spec` too; a stage spanning a window never qualifies (run_st_sp).
+	// Viewing windows are not serialised in a stage slice (run_st_sp).
 
 	return "";
 };
@@ -11258,7 +11258,7 @@ float(entity e, float seg) SV_StageQualifies =
 		return FALSE;
 	if (e.run_st_ms)                     // it began before a Multi-Session pause
 		return FALSE;
-	if (e.run_st_sp)                     // Patch 382: it spans a spectate window
+	if (e.run_st_sp)                     // spans a viewing window
 		return FALSE;
 	if (e.run_t_segs <= 1)
 		return FALSE;
@@ -11911,16 +11911,6 @@ void(entity e) SV_TimerFreeze =
 {
 	e.run_t_freeze = TRUE;
 	e.rec_mc_origin_valid = FALSE;   // exclude private/ambiguous boundary deltas
-
-	/*
-	  A stopped clock is not something a kept run may have.
-
-	  On the normal path this is already true and this call does nothing: key 2
-	  sends sl_load first, and applying a save state marks the run practice.  It
-	  is here for the path that does not -- a bare `cmd sl_hold` from the console
-	  would otherwise pause a clean run for free, which is a leaderboard hole.
-	*/
-	SV_TimerPractice(e);
 };
 
 void(entity e) SV_TimerThaw =
@@ -12736,14 +12726,8 @@ void(entity e) SV_TimerPractice =
   A SAVE STATE WAS USED.  Build 44, and it is the gesture the category is named
   after: "stitched runs are legit settings but save locked".
 
-  BOTH ITS CALLERS ALREADY TAINTED, which is worth stating because the first cut
-  of this build assumed otherwise about one of them.  A save-lock LOAD marks
-  practice through SV_SaveApplyState and always has; a save-lock HOLD marks it
-  through SV_TimerFreeze, which build 18 added for exactly this reason -- "a
-  stopped clock is not something a kept run may have".  So this function is a
-  pure REFINEMENT of an existing taint, not a new one, and `run_class 0`
-  degrades it to the SV_TimerPractice call that was there before with no guard
-  needed at either site.
+  Both a save-lock load and hold mark practice. With `run_class 1` the
+  same actions get the more specific segmented class.
 
   THE BIT GOES ON BEFORE THE FUNNEL, so the word the player is shown is
   `segmented` and not `practice`.  That ordering is the whole of what makes
@@ -16563,8 +16547,8 @@ void(entity e) SV_TimerStart =
 	// velocity is what `seed` states and a replay reproduces it.
 	SV_StartCapClamp(e);
 
-	// Patch 477: a run that starts under a pending freeze -- the replay or
-	// rewind pin taken while not running -- begins with its clock stopped.
+	// Patch 477: a run that starts under a rewind pin begins frozen.
+	// A plain replay does not scan timer zones until release.
 	if (e.run_t_freeze)
 		e.run_t_dirty = TRUE;
 
@@ -17884,6 +17868,7 @@ void(entity e) SV_TimerGhostEnd =
 	}
 };
 
+float(entity e) SV_WatchViewing;
 void(entity e) SV_TimerFrame =
 {
 	local float az, ez, cp, cancel, reqcp;
@@ -18006,7 +17991,9 @@ void(entity e) SV_TimerFrame =
 	  far end run as they do below; the re-place resets the far end to the save.
 	  An edge the hold hid is seen on the first packet after the release.
 	*/
-	if (e.rec_sl_hold)
+	// Same for a plain replay: keep charging viewing time, but do not
+	// start, finish or advance a stage while its owner is in the viewer.
+	if (e.rec_sl_hold || SV_WatchViewing(e))
 	{
 		SV_TimerRecFrame(e);
 		e.run_t_lastorg = e.origin;

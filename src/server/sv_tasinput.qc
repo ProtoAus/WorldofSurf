@@ -184,7 +184,7 @@ void(entity e, float first, float last, float field, float value, float ticket, 
 	if (!SV_SaveLocRate(e)) { memfree(data); return; }
 	e.run_tas_req = ticket;
 	e.run_tas_rwpin = TRUE;
-	SV_WatchHold(e, TRUE);
+	SV_WatchHold(e, TRUE, TRUE);
 	if (!e.rec_wt_hold) { e.run_tas_rwpin = FALSE; memfree(data); return; }
 	e.rw_pin = TRUE;
 	if (!SV_SaveLocCreateAtMode(e, prefix, '0 0 0', FALSE, TRUE, FALSE, 2))
