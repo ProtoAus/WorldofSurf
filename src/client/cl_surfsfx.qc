@@ -7,6 +7,8 @@
 #define SFA_RANGE 900
 #define SFA_FLOOR (1 / 255)
 
+// Optional engine export: 1 ramp, -1 off ramp, 0 unavailable (including older clients).
+float pmove_rampcontact;
 entity sfa_local;
 entity sfa_voice[SFA_VOICES];
 entity sfa_near[SFA_VOICES];
@@ -341,15 +343,25 @@ void(float active) SurfSfx_Frame =
 		SurfSfx_StopLocal();
 		return;
 	}
-	ground = !!(getstatf(STAT_FS_FLAGS) & FL_ONGROUND);
-	vel = [getstatf(STAT_FS_VELOCITY), getstatf(STAT_FS_VELOCITY + 1), getstatf(STAT_FS_VELOCITY + 2)];
-	if (time - ga_phook < 0.25 && pmove_org != '0 0 0')
+	if (pmove_rampcontact)
 	{
+		contact = (pmove_rampcontact > 0);
 		ground = pmove_onground;
 		vel = pmove_vel;
 	}
+	else
+	{
+		contact = getstatf(STAT_FS_RAMPCONTACT);
+		ground = !!(getstatf(STAT_FS_FLAGS) & FL_ONGROUND);
+		vel = [getstatf(STAT_FS_VELOCITY), getstatf(STAT_FS_VELOCITY + 1), getstatf(STAT_FS_VELOCITY + 2)];
+		if (time - ga_phook < 0.25 && pmove_org != '0 0 0')
+		{
+			ground = pmove_onground;
+			vel = pmove_vel;
+		}
+	}
 	wantwind = wantslide = wantair = sfa_stress = 0;
-	contact = (!ground && getstatf(STAT_FS_RAMPCONTACT));
+	contact = (!ground && contact);
 	speed = vlen(vel);
 	if (sfa_air_path) wantair = mix * bound(0, cvar("sfx_air"), 1) * SurfSfx_AirLevel(speed);
 	if (contact)
@@ -385,6 +397,9 @@ void() SurfSfx_Info =
 	              sfa_wind_pick >= 0, sfa_slide_pick >= 0, sfa_wind, slide, pitch, sfa_count));
 	print(sprintf("surfsfx: strafe grade %.3f, threshold %g (loss above 0.5); wind/ramp variants %g/%g (-1 unmounted)\n",
 	              sfa_stress, bound(0, cvar("sfx_strafe_threshold"), 1), sfa_wind_pick, sfa_slide_pick));
+	print(sprintf("surfsfx: ramp contact predicted %s, server %.0f\n",
+	              pmove_rampcontact ? (pmove_rampcontact > 0 ? "ramp" : "off") : "unavailable",
+	              getstatf(STAT_FS_RAMPCONTACT)));
 	airpitch = 100;
 	if (sfa_air_gain) airpitch = sfa_air_pitch;
 	print(sprintf("surfsfx: mounted air %g; air gain %.3f; air pitch %.1f%%\n", !!sfa_air_path, sfa_air_gain, airpitch));

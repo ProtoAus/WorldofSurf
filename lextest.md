@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2260 Local ramp and air-strafe audio
+
+- With the updated client, compare low ping and `cl_delay_packets 240` on a private Source surf server. Scrape should start as you land and fade as you leave, without waiting for the server. An overstrafe in free air should still bring in the wind; the existing short ramp-exit grace and fades should sound natural.
+- `surfsfx_info` reports predicted and server ramp contact separately. Confirm `cl_nopred 1` reports prediction unavailable, then restore `cl_nopred 0` and `cl_delay_packets 0`.
+
 ## P2250 High-speed wind
 
 - On a long run, coast past 1,500, 2,500 and 4,000 units/s without overstrafing. Listen for Open Wind to fade in and gently rise in pitch and level. Drop below 1,500 or set `sfx_air 0` and it should fade out. Check it can play on a fast ramp without drowning out the slide or the separate strafe warning.

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2260 Responsive ramp and air-strafe audio
+
+- Ramp scrape and air-strafe wind now follow your client's predicted movement, so high ping no longer delays the transition between them. Nearby players' ramp sounds are unchanged.
+
 ### P2259 Fix Bad server message disconnects
 
 - Fixed a network message that could disconnect players during ordinary play, including while flying in the zone editor.
