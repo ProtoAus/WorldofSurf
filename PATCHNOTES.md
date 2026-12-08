@@ -21,6 +21,10 @@
 
 ## next
 
+### P2249 Vulkan beta effects on by default
+- Choose Vulkan to see live Source water and refracting glass, including water seen through supported portals, plus bloom and sun shadows on maps that support them.
+- Water and Glass have a **Renderer default** option in Graphics. OpenGL defaults and explicitly chosen Water and Glass modes are unchanged.
+
 ### P2248 Hear the strafe warning before losing speed
 - Strafe wind is easier to hear and can warn before a turn costs speed. Wind onset in Settings > Audio defaults to 35%. Set it to 50% to hear it only once you start losing speed, or lower it for an earlier warning.
 - Smooth Concrete is now the default ramp sound. Rough Concrete and Metal are still available.

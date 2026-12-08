@@ -368,6 +368,14 @@ string(float row) Gfx_Def =
 	// with it (Water, dither; Patch 894 the rest). `e` marks a row live only on such an engine.
 	if (row == 1)
 	{
+		if (cvar_type("vk_source_effects_active"))
+		{
+			if (ui_gfx_waterscreen && ui_gfx_waterbudget)
+				return "hl2_water|Water|-1 3 0 4 5 1 2|Renderer default;Dithered;Flat sheet;Budget (no captures);Screen-space;Cheap reflect;Full reflect||Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
+			if (ui_gfx_waterbudget)
+				return "hl2_water|Water|-1 3 0 4 1 2|Renderer default;Dithered;Flat sheet;Budget (no captures);Cheap reflect;Full reflect||Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
+			return "hl2_water|Water|-1 3 0 1 2|Renderer default;Dithered;Flat sheet;Cheap reflect;Full reflect|*|Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
+		}
 		if (ui_gfx_waterscreen && ui_gfx_waterbudget)
 			return "hl2_water|Water|3 0 4 5 1 2|Dithered;Flat sheet;Budget (no captures);Screen-space;Cheap reflect;Full reflect||How water surfaces draw, cheapest first. The reflection modes cost the most.";
 		if (ui_gfx_waterbudget)
@@ -376,7 +384,12 @@ string(float row) Gfx_Def =
 	}
 	// Patch 900: 2 dithers only a pane with its own texture (P859); 879 of the 1,047 pak Refract
 	// VMTs in the 1,926-map library have none -- surf_boreas's ice among them -- and draw as 0.
-	if (row == 2)  return "hl2_refract|Glass|2 0 1|Dithered if textured;Translucent;Refracting|*|How refracting glass and ice draw. Dithered applies to panes with their own texture; the rest draw translucent.";
+	if (row == 2)
+	{
+		if (cvar_type("vk_source_effects_active"))
+			return "hl2_refract|Glass|-1 2 0 1|Renderer default;Dithered if textured;Translucent;Refracting|*|Renderer default uses live refraction on Vulkan beta, or translucent glass elsewhere.";
+		return "hl2_refract|Glass|2 0 1|Dithered if textured;Translucent;Refracting|*|How refracting glass and ice draw. Dithered applies to panes with their own texture; the rest draw translucent.";
+	}
 	if (row == 3)  return "hl2_translucent|Translucent|0 1|Opaque;As authored|e|See-through world materials: windows, grates, railings. Opaque stops sorting them, which is what they cost on maps with a lot of glass.";
 	/*
 	  BUILD 33, and it belongs on this page because it is the same kind of thing
