@@ -76,13 +76,22 @@ string(string old, string v) MUp_Keep =
 	return c;
 };
 
+string(float mode) MUp_ModeID = { return mode == 2 ? "ahop" : (mode == 1 ? "bhop" : "surf"); };
+
+float(string n) MUp_NameMode =
+{
+	local string p;
+	p = substring(n, 0, 5);
+	return p == "ahop_" ? 2 : (p == "bhop_" ? 1 : (p == "surf_" ? 0 : -1));
+};
+
 // what the service accepts as a name (mapupd.NAME)
 float(string n) MUp_NameOK =
 {
 	local float i, c, l;
 	l = strlen(n);
 	if (l < 6 || l > 64) return FALSE;
-	if (substring(n, 0, 5) != "surf_" && substring(n, 0, 5) != "bhop_") return FALSE;
+	if (MUp_NameMode(n) < 0 || (MUp_NameMode(n) == 2 && substring(n, l - 3, 3) == "_gs")) return FALSE;
 	for (i = 0; i < l; i = i + 1)
 	{
 		c = str2chr(n, i);
@@ -269,7 +278,7 @@ void(string path) MUp_PickMap =
 	mup_name = MUp_Keep(mup_name, n);
 	mup_namecur = strlen(mup_name);
 	mup_zearm = 0;
-	mup_mode = (substring(n, 0, 5) == "bhop_");
+	mup_mode = max(0, MUp_NameMode(n));
 	MUp_ZoneFind();
 	MUp_ListShots();
 	// no picture is chosen for the admin: a server can send `screenshot <name>`, so one in the grid may not be theirs
@@ -632,7 +641,7 @@ string() MUp_Missing =
 	else
 	{
 		if (mup_bsp == "") return "Choose a map: pick one from the list, Browse, or drop a .bsp on the window.";
-		if (!MUp_NameOK(mup_name)) return "The name must be surf_ or bhop_ then lowercase letters, digits, _ or -.";
+		if (!MUp_NameOK(mup_name)) return "Use surf_, bhop_ or ahop_ followed by lowercase letters, digits, _ or -.";
 		if (!MUp_AuthorOK(strtrim(mup_author))) return "The author name may use letters, digits, spaces and _ . ' - only.";
 	}
 	for (k = 1; k <= 3; k = k + 1)
@@ -658,7 +667,7 @@ string() MUp_Manifest =
 	au = strtrim(mup_author);
 	if (au == "") au = "-";
 	return strcat(sprintf("FTESURF-MAPUP 1\nmap %s\nbsp %s %s\nshot %s\nzone %s\n", mup_name, mup_sha1, itos(mup_size1), shot, zone),
-		sprintf("mode %s\ntier %g\nstages %g\nbonuses %g\nlinear %g\nauthor %s\n", mup_mode ? "bhop" : "surf", mup_tier,
+		sprintf("mode %s\ntier %g\nstages %g\nbonuses %g\nlinear %g\nauthor %s\n", MUp_ModeID(mup_mode), mup_tier,
 			mup_staged ? mup_stages : 0, mup_bonuses, mup_staged ? 0 : 1, au));
 };
 
@@ -832,11 +841,9 @@ float(float reqid, float code, string body) MUp_Reply =
 		mup_note = MUp_Keep(mup_note, json_get_string(json_find_object_child(root, "note")));
 		print(sprintf("map upload: %s\n", mup_note));
 		mup_listed_at = 0;
-		if (mue_mode)
-		{
-			mue_ready = FALSE;
-			Mmm_RefreshMeta();
-		}
+		if (mue_mode) mue_ready = FALSE;
+		Mmm_RefreshMeta();
+		Mdl_Refresh();
 	}
 	if (root) json_free(root);
 	return TRUE;
@@ -891,7 +898,7 @@ void(vector p, float w) MUp_DrawMaps =
 
 void(vector p, float w) MUp_DrawDetails =
 {
-	local float x, r, cw;	// name, mode, tier, type, stages and bonuses
+	local float x, r, cw, pick, oldmode;	// name, mode, tier, type, stages and bonuses
 	local string t;
 	cw = floor((w - 12) / 2);
 	sui_text(p, SZ_LABEL, "Name", COL_DIM, 1, 0);
@@ -899,15 +906,16 @@ void(vector p, float w) MUp_DrawDetails =
 	if (strcmp(mup_name, mup_shotfor) && !sui_text_has_focus("mup_name") && !MUp_Busy()) { MUp_Rehash(); MUp_ZoneFind(); MUp_ListShots(); }
 	p_y = p_y + 64;
 	sui_text(p, SZ_LABEL, "Mode", COL_DIM, 1, 0);
-	x = p_x + 70;
-	x = x + ui_chip([x, p_y - 5], "mup_surf", "Surf", !mup_mode) + 6;
-	ui_chip([x, p_y - 5], "mup_bhop", "Bhop", mup_mode);
-	// the name says the mode (the list and the pool read the prefix): a chip renames it
-	if (sui_is_released("mup_surf") && substring(mup_name, 0, 5) == "bhop_") mup_name = MUp_Keep(mup_name, strcat("surf_", substring(mup_name, 5, -1)));
-	if (sui_is_released("mup_bhop") && substring(mup_name, 0, 5) == "surf_") mup_name = MUp_Keep(mup_name, strcat("bhop_", substring(mup_name, 5, -1)));
-	if (sui_is_released("mup_surf")) mup_mode = 0;
-	if (sui_is_released("mup_bhop")) mup_mode = 1;
-	if (MUp_NameOK(mup_name)) mup_mode = (substring(mup_name, 0, 5) == "bhop_");   // the name decides (the pool reads it)
+	oldmode = MUp_NameMode(mup_name);
+	if (oldmode >= 0) mup_mode = oldmode;
+	pick = UK_Segs("mup_mode", [p_x + 70, p_y - 5], 28, "Surf|Bhop|Ahop", 3, mup_mode, 14, 8);
+	if (pick >= 0 && !MUp_Busy())
+	{
+		t = oldmode >= 0 ? substring(mup_name, 5, -1) : mup_name;
+		mup_name = MUp_Keep(mup_name, strcat(MUp_ModeID(pick), "_", t));
+		mup_namecur = strlen(mup_name);
+		mup_mode = pick;
+	}
 	p_y = p_y + 34;
 	sui_text(p, SZ_LABEL, "Tier", COL_DIM, 1, 0);
 	t = mup_tier ? sprintf("Tier %g", mup_tier) : "Unrated";

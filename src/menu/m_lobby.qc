@@ -1126,6 +1126,10 @@ void() Mdl_Ask =
 	}
 };
 
+// Publish just changed the directory. If a pre-publish poll is in flight,
+// its reply still lands, then the next menu frame asks for the latest list.
+void() Mdl_Refresh = { mdl_next = 0; };
+
 // From URI_Get_Callback.  TRUE when the id was this request's.
 float(float reqid, float code, string body) Mdl_Reply =
 {

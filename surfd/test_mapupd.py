@@ -188,6 +188,47 @@ class Flow(unittest.TestCase):
         self.assertEqual(b2['ok'], 0)
         self.assertIn('already in the library', b2['error'])
 
+    def test_ahop_upload_is_listed_on_finish_and_healed_without_a_mirror(self):
+        bsp, z = vbsp(), zone()
+        b, _ = self.begin(manifest('ahop_new', bsp, zonebody=z, mode='ahop', stages=3))
+        self.assertEqual(b['ok'], 1, b)
+        tok = b['session']
+        self.assertEqual(self.part(tok, 'bsp', bsp)['ok'], 1)
+        self.assertEqual(self.part(tok, 'zone', z)['ok'], 1)
+        self.assertEqual(self.finish(tok)['ok'], 1)
+        self.assertEqual((self.maps / 'ahop_new.bsp').read_bytes(), bsp)
+        row = next(r for r in mapmanifest.read_list(self.list) if r['map'] == 'ahop_new')
+        self.assertEqual((row['mode'], row['ahop_only']), ('bhop', True))
+        with sqlite3.connect(':memory:') as pool:
+            pool.execute('CREATE TABLE map_pool (map TEXT, enabled INTEGER)')
+            feed = mapmanifest.game_list(self.list, pool, {'ahop_new'}, {'ahop_new'}, {'ahop_new'})
+            published = next(ln.split() for ln in feed.splitlines() if ln.startswith('dl ahop_new '))
+            self.assertEqual(published[11:], ['1', '0', '1', '1'])  # zoned, Default off, alternate on, Ahop
+        meta = self.media / 'mapmeta.txt'
+        self.assertIn('meta ahop_new 3 0 3 1 - - - 9 upload', meta.read_text())
+        M.drop_rows(self.list, 'dl ahop_new ')
+        M.drop_rows(meta, 'meta ahop_new ', meta=True)
+        self.assertEqual(self.app.config['MAPUPD_HEAL'](), (1, 1))
+        self.assertTrue(next(r for r in mapmanifest.read_list(self.list) if r['map'] == 'ahop_new')['ahop_only'])
+        self.assertIn('meta ahop_new 3 0 3 1 - - - 9 upload', meta.read_text())
+        # Roll back the publisher around a list rewrite. Its old reader/writer sees only
+        # the transport enum; current surfd still keeps the map out of Default.
+        with sqlite3.connect(self.store / 'mapupd.db') as db:
+            transport, kb = db.execute('SELECT mode, kb FROM uploads WHERE map=?', ('ahop_new',)).fetchone()
+        self.assertEqual(transport, 'bhop')
+        M.drop_rows(self.list, 'dl ahop_new ')
+        with self.list.open('a') as out:
+            out.write(f'dl ahop_new {transport} - 3 {kb} 2026-01-01 1 3 0\n')
+        self.assertTrue(next(r for r in mapmanifest.read_list(self.list) if r['map'] == 'ahop_new')['ahop_only'])
+        meta.write_text(meta.read_text().replace(' - - - 9 upload', ' - - - 2 upload'))
+        self.assertEqual(self.app.config['MAPUPD_HEAL'](), (0, 1))
+        self.assertIn('meta ahop_new 3 0 3 1 - - - 9 upload', meta.read_text())
+
+    def test_ahop_upload_rejects_mismatched_mode_or_goldsrc_name(self):
+        for name, mode in [('ahop_mismatch', 'bhop'), ('bhop_mismatch', 'ahop'), ('ahop_reserved_gs', 'ahop')]:
+            with self.assertRaisesRegex(M.Refused, 'mode must match'):
+                M.parse_manifest(manifest(name, vbsp(), mode=mode))
+
     def edit(self, name='surf_old', rev='-', ratings='', shot=None):
         pic = '%s %d png' % (sha(shot), len(shot)) if shot else '-'
         return self.begin(f'FTESURF-MAPEDIT 1\nmap {name}\nrev {rev}\nshot {pic}\n' + ratings)[0]
@@ -420,8 +461,8 @@ class Flow(unittest.TestCase):
         self.assertIn('not one the game loads', self.finish(tok)['error'])
 
     def test_manifest_rules(self):
-        for text, why in ((manifest('kz_map', vbsp()), 'surf_ or bhop_'),
-                          (manifest('surf_mode', vbsp(), mode='bhop', zonebody=zone()), "name's own"),
+        for text, why in ((manifest('kz_map', vbsp()), 'surf_, bhop_ or ahop_'),
+                          (manifest('surf_mode', vbsp(), mode='bhop', zonebody=zone()), 'mode must match'),
                           (manifest('surf_tier', vbsp(), tier=11), 'out of range')):
             b, _ = self.begin(text)
             self.assertEqual(b['ok'], 0, text)

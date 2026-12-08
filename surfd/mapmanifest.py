@@ -41,10 +41,15 @@ def read_list(path):
         base = a[10].lower() if len(a) > 10 and a[10] != "-" else ""
         if base and not NAME.fullmatch(base):
             raise ValueError("invalid map link")
+        # A rollback to the pre-Ahop upload service heals from the transport-only store.
+        # Its ten-column upload row has no source/link or KSF tier. Existing catalogued
+        # nonprefix courses (including Momentum's ahop_coast) keep their own policy.
+        legacy_upload = (len(a) == 10 and name.startswith("ahop_") and not name.endswith("_gs")
+                         and a[2:4] == ["bhop", "-"] and a[7:10] == ["1", a[4], "0"])
         rows.append(dict(map=name, disp=a[1], mode=a[2], src=a[3], tier=int(a[4]),
                          kb=int(a[5]), first=a[6], new=int(a[7]), mt=int(a[8]),
                          kt=int(a[9]), of=base, line=" ".join(a[:10]),
-                         ahop_only=len(a) > 11 and a[11] == AHOP_ONLY))
+                         ahop_only=legacy_upload or (len(a) > 11 and a[11] == AHOP_ONLY)))
     if not rows:
         raise ValueError("empty map list")
     return rows

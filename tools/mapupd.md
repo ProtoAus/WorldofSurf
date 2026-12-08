@@ -40,7 +40,7 @@ For legacy grants from the host, the zone admins (Proto, Markbeaton54 on 23 Nov)
 2. `begin` = the manifest + `nonce/pub/sig`: the signature is the menu's `friends_sign(nonce, "mapupload",
    sha256(manifest))` (the FTESURF-FRIENDS statement, op mapupload; the engine signs it off a lobby, or on one only
    under a device's press, and the menu offers it only in the main menu, a game it hosts, or a lobby the directory
-   lists). The key must be linked to an unbanned account with Mapper Admin or a legacy grant; the name must be new (`surf_`/`bhop_`):
+   lists). The key must be linked to an unbanned account with Mapper Admin or a legacy grant; the name must be new (`surf_`/`bhop_`/`ahop_`):
    no BSP in the library, no row in the list or table; 20 GB must stay free; 10 maps / 8 GB an account a day. A retry
    replaces the account's earlier attempt at that name. P1799: zones are optional for every mode, and zone files
    already on the server do not hold a name -- zone files are all zone_edit's Publish (zonepub) writes, so a name
@@ -65,8 +65,14 @@ For legacy grants from the host, the zone admins (Proto, Markbeaton54 on 23 Nov)
    files are put back byte for byte, the copies and the record dropped (no old file: the new one goes). No zones
    attached: the zone dirs are not touched. Zones in the other lobby dirs are never written.
 
-The map list (`surfd/data/mapwatch/mapdl.txt`, mapwatch's) and the site's map table (`media/mapmeta.txt`) get a row;
-a rewrite by their own writers drops it, and the minute tick (`heal`) puts it back for maps still in the library.
+For a new Source map, choose **Surf**, **Bhop** or **Ahop** in the in-game publisher and publish once. The map list
+(`surfd/data/mapwatch/mapdl.txt`) and site table (`media/mapmeta.txt`) are updated on finish. Ahop is listed in
+its own mode, not automatically in the Default lobby map pool. A rewrite by another table writer can drop a row;
+the minute tick (`heal`) restores it for maps still in the library. Upgrade `surfd` to P2258 before the upload
+service and menu. If only the upload service is rolled back, the shared store still contains its old `bhop`
+transport value; P2258 `surfd` reads that writer's healed upload row as Ahop-only. Keep `surfd` on P2258 during
+such a rollback. The next upload-service upgrade restores mode 9 in any affected site metadata rows. No separate
+R2 upload or manual catalog refresh is needed.
 Every write is checked with the reader's rules first (`mapmanifest.read_list`; one `# end N` matching the meta rows)
 and refused if the file changed while it was read. R2 mirrors the BSP at its next :05/:35 run; until then players
 download it from the Pi. Uploaded zones are not in zonepub's history (the zoning page does not list them).

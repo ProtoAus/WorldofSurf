@@ -47,7 +47,8 @@ except ImportError:             # Windows test runs: one process
 
 SITE = 'play.proto.bar:443'
 STATEMENT = 'FTESURF-FRIENDS 1\nserver %s\nnonce %s\nop mapupload\nwho %s\n'     # cl_receipt.c CL_FriendsSign
-NAME = re.compile(r'(surf|bhop)_[a-z0-9_-]{1,59}')     # the list and the pool key a map's mode on its prefix
+NAME = re.compile(r'(?:surf|bhop|ahop)_[a-z0-9_-]{1,59}')
+UPLOAD_MODES = {'surf': 1, 'bhop': 2, 'ahop': 9}
 HEX64 = re.compile(r'[0-9a-f]{64}')
 AUTHOR = re.compile(r'[A-Za-z0-9 _.\'-]{1,40}')
 MAX_BSP = 1 << 30                   # the engine's uri_postfile cap
@@ -208,7 +209,7 @@ def parse_manifest(text):
         got[key] = v
     m = {}
     if not NAME.fullmatch(got['map']):
-        raise Refused('Map names here are surf_ or bhop_ then lowercase letters, digits, _ or -.')
+        raise Refused('Map names here start with surf_, bhop_ or ahop_, then lowercase letters, digits, _ or -.')
     m['map'] = got['map']
 
     def file_field(key, cap, ext=False):
@@ -229,8 +230,9 @@ def parse_manifest(text):
         raise Refused('Choose a map.')
     m['shot'] = file_field('shot', MAX_SHOT, ext=True)
     m['zone'] = file_field('zone', MAX_ZONE)
-    if got['mode'] not in ('surf', 'bhop') or not m['map'].startswith(got['mode'] + '_'):
-        raise Refused('The mode must be the name\'s own (surf_ or bhop_).')
+    if (got['mode'] not in UPLOAD_MODES or not m['map'].startswith(got['mode'] + '_')
+            or (got['mode'] == 'ahop' and m['map'].endswith('_gs'))):
+        raise Refused('The mode must match the name prefix (surf_, bhop_ or ahop_); Ahop is a Source course.')
     m['mode'] = got['mode']
     for key, top in (('tier', 10), ('stages', 64), ('bonuses', 16), ('linear', 1)):
         if not re.fullmatch('[0-9]{1,2}', got[key]) or int(got[key]) > top:
@@ -302,14 +304,16 @@ def atomic_write(path, body, mode=0o644):
 
 
 def list_row(u, today):
-    return 'dl %s %s - %d %d %s 1 %d 0' % (u['map'], u['mode'], u['tier'], u['kb'], today, u['tier'])
+    ahop = u['map'].startswith('ahop_')
+    row = 'dl %s %s - %d %d %s 1 %d 0' % (u['map'], u['mode'], u['tier'], u['kb'], today, u['tier'])
+    return row + ' - ' + mapmanifest.AHOP_ONLY if ahop else row
 
 
 def meta_row(u):
     author = re.sub(r'[^A-Za-z0-9_.-]', lambda c: '_' if c.group() == ' ' else '.%02x' % ord(c.group()), u['author']) or '-'
     return 'meta %s %s %d %d %d - - - %d upload - %s - -' % (
         u['map'], u['tier'] or '-', 1 if u['stages'] == 0 else 0, u['stages'], u['bonuses'],
-        1 if u['mode'] == 'surf' else 2, author[:64])
+        9 if u['map'].startswith('ahop_') else UPLOAD_MODES[u['mode']], author[:64])
 
 
 def edit_path(maps, name):
@@ -422,10 +426,11 @@ def heal_meta(path, uploads, log=print, edits=None, catalogue=()):
     have = {ln.split()[1].lower() for ln in lines if ln.startswith('meta ') and len(ln.split()) > 1}
     add = [meta_row(u) for u in uploads if u['map'] not in have]
     names = have | {u['map'] for u in uploads}
+    ahop = {u['map'] for u in uploads if u['map'].startswith('ahop_')}
     for row in catalogue:
         if row['map'] in edits and row['map'] not in names:
             add.append('meta %s %s - - - - - - %d %s %s - - -' % (
-                row['map'], row['mt'] or '-', 1 if row['mode'] == 'surf' else 2,
+                row['map'], row['mt'] or '-', 9 if row['ahop_only'] else UPLOAD_MODES[row['mode']],
                 'rank' if row['mt'] else '-', row['kt'] or '-'))
     ends = [i for i, ln in enumerate(lines) if re.fullmatch(r'# end [0-9]{1,6}', ln)]
     rows = sum(1 for ln in lines if ln.startswith('meta '))
@@ -436,8 +441,14 @@ def heal_meta(path, uploads, log=print, edits=None, catalogue=()):
     changed = len(add)
     for i, ln in enumerate(lines):
         a = ln.split()
-        if len(a) >= 10 and a[0] == 'meta' and (e := edits.get(a[1].lower())):
-            lines[i] = meta_edit(ln, e)
+        if len(a) >= 10 and a[0] == 'meta':
+            name = a[1].lower()
+            # The old publisher can recreate a missing row as mode 2 after a rollback.
+            if name in ahop and a[9] != '9':
+                a[9] = '9'
+                lines[i] = ' '.join(a)
+            if e := edits.get(name):
+                lines[i] = meta_edit(lines[i], e)
             changed += int(lines[i] != ln)
     if not changed:
         return 0
@@ -1212,7 +1223,9 @@ def create_app(store, account_db, maps_dir, zone_dirs=(), media_dir=None, list_p
                         undo(name, aside)
                     raise
                 u = dict(map=name, steamid=row['steamid'], at=now, bsp_sha=m['bsp'][0], kb=(m['bsp'][1] + 1023) // 1024,
-                         mode=m['mode'], tier=m['tier'], stages=m['stages'], bonuses=m['bonuses'], author=m['author'],
+                         # Keep the persisted transport in the older publisher's vocabulary. The prefix carries Ahop.
+                         mode='bhop' if m['mode'] == 'ahop' else m['mode'], tier=m['tier'],
+                         stages=m['stages'], bonuses=m['bonuses'], author=m['author'],
                          shot=1 if shot else 0, zone=1 if zone_body else 0)
                 try:
                     with connect(db_path) as db, writing(db):

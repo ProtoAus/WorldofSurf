@@ -21,6 +21,10 @@
 
 ## next
 
+### P2258 Publish Ahop maps directly from the game
+
+- Choose Ahop in the map publisher and upload the BSP, optional zones and picture together. The Maps catalog updates automatically; no separate R2 upload is needed.
+
 ### P2257 More ways to browse and surf
 
 - Tier, Library, favourites and sorting stay available in every Maps ruleset. Drag **Mode** between Surf, Bhop, Ahop and Climb/KZ.
