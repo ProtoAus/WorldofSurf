@@ -1005,7 +1005,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   a5809c8e72f58e937d5f7c17d90ca52200a330cd
+commit   eebae08ce39973713f9427eefc069cbd0d3405ca
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
