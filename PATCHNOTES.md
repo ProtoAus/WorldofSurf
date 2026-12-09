@@ -21,6 +21,11 @@
 
 ## next
 
+### P2269 Vulkan fog, animated materials, and HUD fixes
+
+- Flat Refract materials now follow radial fog where the map uses it. Animated Source model materials wait for their textures and respond to model lighting.
+- Vulkan handles changes in multisample anti-aliasing more reliably and keeps HUD clipping when drawing to the same target. Vulkan remains opt-in.
+
 ### P2268 Quake avatar height
 
 - The optional Quake avatar now stands closer to Source eye height. Use cl_quake_player_scale to adjust it, or set it to 1 for the original size. Crash ragdolls and dropped weapons match the avatar's size.
