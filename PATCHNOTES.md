@@ -67,6 +67,8 @@
 
 - Fixed a network message that could disconnect players during ordinary play, including while flying in the zone editor.
 
+## 0.1.89 2026-12-08
+
 ### P2258 Publish Ahop maps directly from the game
 
 - Choose Ahop in the map publisher and upload the BSP, optional zones and picture together. The Maps catalog updates automatically; no separate R2 upload is needed.
