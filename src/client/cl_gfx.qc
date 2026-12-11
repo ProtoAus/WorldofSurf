@@ -33,7 +33,7 @@ float ui_gfx_waterbudget;       // LOCAL native renderer + loaded plugin capabil
 float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on this native renderer + plugin
 float gfx_movers_off;           // P1423: vbsp_movers 0, read once a frame (CSQC_UpdateView) by the mover predraws
 
-#define GFX_ROWS     40         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_ROWS     41         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -589,6 +589,8 @@ string(float row) Gfx_Def =
 	}
 	if (row == 39) return "r_shadows_worldcast|World shadows|0 1|Off;On||Let eligible Source map geometry (the BSP) cast into the sun shadow maps. Off keeps baked shadows and does not turn off supported player or prop casters.";
 	if (row == 40) return "r_shadows_casters|Model casters|1 2 0|Players only;Automatic;All models||OpenGL shadow maps: Automatic is players only on GoldSrc and all eligible models elsewhere. World geometry and moving brush entities have separate rules.";
+	// P2276: engine speed blur (OpenGL). Live, the next frame; no pass below r_speedblur_minspeed.
+	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 
 	return "";
 };
@@ -670,6 +672,8 @@ string(float row) Gfx_Inert =
 	if (row >= 38 && cvar_description(cv) == "")
 		return "needs update";
 	if (row == 40 && !Milk_Supported())
+		return "OpenGL only";
+	if (row == 41 && !Milk_Supported())
 		return "OpenGL only";
 	if (row == 39 || row == 40)
 	{
@@ -904,7 +908,7 @@ float() Gfx_Cheats =
 
 string(float tab) Gfx_TabRows =
 {
-	if (tab == 0) return "31 32 33 16 37 34 35";
+	if (tab == 0) return "31 32 33 16 37 41 34 35";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";
 	if (tab == 3) return "11 27 29 28 36 15";

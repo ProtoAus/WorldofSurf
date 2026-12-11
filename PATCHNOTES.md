@@ -26,6 +26,12 @@
 - Where surf_tensor2's waterfalls hit the water, the foam now lies flat on the water along the whole width of each fall, as on the original map, instead of standing up as one bright ball.
 - The spray along the bottom of each fall is thrown up along its whole width instead of from one point.
 
+### P2276 Speed blur
+
+- New optional motion blur for the sense of speed: Graphics > Performance > Speed blur (or `r_speedblur 1`). Only your own movement blurs, never your turns: nearby ramps and walls streak past while the spot you are heading for, and the distance, stay sharp.
+- It starts at 900 u/s and is at full strength from 1600. Turned on, it costs about 0.05 ms a frame at 1080p on an RTX 2080 SUPER (about 1% of the frame rate there), looks the same at any frame rate and adds no delay. Off, it costs nothing.
+- Replays, spectating and replay videos blur with the watched player's speed. OpenGL only. Tune it with `r_speedblur_shutter` (strength, default 0.012), `r_speedblur_max` (longest streak) and `r_speedblur_minspeed` / `r_speedblur_fullspeed`.
+
 ### P2275 Even input below the tick rate (practice)
 
 - With sv_cheats on, a frame rate under the tick rate (66.67 on surf, 100 on bhop) now gives every physics tick its own input, so turning and strafing at 30-60 fps stay as even as at full frame rate.

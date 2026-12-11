@@ -2190,6 +2190,45 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 	return took;
 };
 
+#ifndef VF_MOTIONVEL
+#define VF_MOTIONVEL 229        // engine P2276; not in the release fteqcc's table
+#endif
+float cl_sb_have;              // P2276: 1 the engine takes VF_MOTIONVEL, -1 it does not, 0 not asked yet
+
+// P2276: r_speedblur's velocity, just before the main renderscene, where the camera rides a player: your own (live),
+// a replay's recorded eye (Watch_Camera) or the spectated player. Any other camera (plain 0, spectate's free camera, a
+// spectate pose without velocity) is left to the engine's estimate from the camera's movement, which a teleport resets.
+#pragma warning disable F333
+void(float live, float plain) CL_SpeedBlurFrame =
+{
+	local vector v;
+
+	if (!cl_sb_have)
+		cl_sb_have = checkextension("FTESURF_MOTIONVEL") ? 1 : -1;
+	if (cl_sb_have < 0 || !plain || !cvar("r_speedblur"))
+		return;
+	if (rec_wt_on)
+	{
+		v = rec_wt_vel * rec_wt_rate;     // on screen, per real second
+		if (rec_wt_paused && cvar("r_speedblur_debug") != 3)
+			v = '0 0 0';                // 3: a paused replay keeps its speed, to compare a still frame
+	}
+	else if (spc_cam)
+	{
+		if (spc_mode == SPM_FREE || !spc_hud || !(spc_tbp & BP_VEL))
+			return;                     // a free camera, or no pose/velocity yet
+		v = spc_hvel;
+	}
+	else if (!live)
+		return;
+	else if (getstatf(STAT_FS_HOLD))
+		v = '0 0 0';                // held still; the speedometer shows the held speed
+	else
+		v = HUD_LiveVel();
+	setproperty(VF_MOTIONVEL, v);
+};
+#pragma warning enable F333
+
 void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 {
 	local vector scr, wp_baseview;
@@ -2524,6 +2563,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	local float pg_keepnear;
 	pg_keepnear = (!worldonly && !hud_external_view && notmenu && !cleanview) ? PG_BeginNearView() : 0;
 	QP_ReportCrashView();
+	CL_SpeedBlurFrame(liveview, !worldonly && !hud_external_view && !jargonview);    // P2276
 	renderscene();
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
 	TASOptViz_AfterScene();         // P1449: tas_viz_cam's near plane back

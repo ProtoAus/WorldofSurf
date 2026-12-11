@@ -5,6 +5,15 @@
 - Needs the P2277 csprogs and the rebaked `particles/surf_tensor2.cfg` + `data/mapparticles.txt` (a local game after the dev install, or the next release). At the stage 3 fall (and the four falls in the low room): no bright ball at the bottom; a faint flat foam along the whole base and spray along its width. Say if the foam is too faint to read (the map's own alpha is 10-20 of 255; the rig shot it at 0.9 to prove its place).
 - The same rebake brings tensor2's rain and portal glows onto the current bake (held since 8 Nov): the rain's index lines are unchanged (its drop blocks only gain a start angle) and the portal clouds keep their 64-unit ball but now spin slowly. Say if either looks different from before.
 
+## P2276 Speed blur
+
+- Run `WOS-Client/p2276-try.sh`, host a fast surf map and type `r_speedblur 1`. The try build runs the 0.1.90 game code, so the speed comes from the camera's own movement (about 50 ms smoothed); the menu row and the exact speed hand-off come with the next client.
+- Surf at 1500+: does it give the sense of speed? Turn hard mid-ramp: turning alone must never blur. The crosshair area, the distance and the HUD stay sharp.
+- Strength: `r_speedblur_shutter` 0.008 (lighter) to 0.02 (heavier); longest streak `r_speedblur_max` (0.05 of the screen); `r_speedblur_minspeed 900` / `r_speedblur_fullspeed 1600`. Say which values feel right and they become the defaults.
+- Frames: `r_budget 1` at speed with it on and off; the GPU Post-processing line should rise by under 0.1 ms. `r_speedblur_debug 2` prints the speed it uses once a second.
+- If part of the view turns black behind a soft blocky halo after it (or `r_taa`) was on, that is the pre-existing bug in BACKLOG.md; say where.
+- Not rig-tested: a weapon on screen (it should stay sharp), Windows, a mouse at real speed.
+
 ## P2275 Per-tick input under the tick rate
 
 - Run `WOS-Client/p2275-try.sh` and host a surf map (then a bhop map). Set `cl_maxfps 40`, then `25`: the frame rate should really drop (it used to stay at 66/100). Surf and strafe: turning and air strafes should feel as even as at full frame rate, not steppy.

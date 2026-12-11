@@ -16,6 +16,26 @@
 - tools/census/test_particlecoverage.py test_no_embedded_library_is_not_claimed_translatable errors on main before P2277
   (particlecoverage.py audit_map closes a None pak).
 
+## P2276 speed blur -- what it leaves, and a pre-existing depth-pass bug (12 Dec 2026)
+- PRE-EXISTING, r_taa (P2183) does it identically: on surf_tensor2 at replay 6.15 s, after the first frame drawn with a post
+  pass that samples `$sourcedepth` (r_taa or r_speedblur, gl_rmain.c R_TAA_Pass / R_SpeedBlur_Pass), the left of the view
+  renders differently from then on with the pass off again (a lit room goes black behind a blocky soft halo: left-region
+  mean 147.5 -> 28.4 on a frozen frame). r_fxaa and r_scenedepth alone do not; r_bloom, vbsp_lightglow, vbsp_skyroom,
+  r_portalmaxviews and r_shadows are not the carrier (a shader-affecting toggle gives a third state, ~77). Falsifier:
+  FTESurf-worktrees/speedblur-20261212-sb `STILL_WAIT=20 SB_START=0 PASS_ORDER="off taa taa0 off" STILL_T=6.15
+  ./gated.sh python3 -Bu rig.py still <tag>` (artifacts/still-* hold the runs). Not yet seen in real play.
+- r_taa (P2183) takes the viewmodel as window depth under 1/3 (gl_rmain.c R_TAA_Pass, e_taaparams.y), but R_SetupGL's
+  constant clip-space shift leaves it up to ~0.667 (0.5 + 0.5 p[10]/p[11] of m_projection_view; P2276 uses that), so most
+  of a weapon reprojects with the camera's motion under r_taa. Not changed or tested there.
+- Other surfers alongside you blur like the scenery (camera motion only, no per-object velocity); a near edge blurs inward
+  but does not spread over the sky behind it (a gather without a tile-max pass). Add either only if players notice.
+- The sky blurs by its sky surfaces' distance (a few pixels for a far skybox, more under a low sky ceiling).
+- Vulkan has no pass (the cvar is inert there; the Graphics row says OpenGL only).
+- Lobby csprogs before P2276 do not give VF_MOTIONVEL: a P2276 client there uses the engine's estimate (camera movement,
+  ~50 ms smoothed, teleports reset it) until the lobbies run P2276's client QC.
+- The rig ran on the replay's first 10 s only: from its warp at ~11.5 s `replay play` ran to the end after a seek
+  (seen with the blur off too; not investigated).
+
 ## Load/stutter scan, GoldSrc audit and r_shadows 2 leftovers (P2218-P2232, 7 Dec 2026, worldofsurf-91)
 - P2232 warms static props' per-vertex-light and instanced variants in the first frame; on a cold driver cache that frame
   takes ~2-3 s on surf_affliction (34 compiles). Skeletal and frame-blend bits never showed in the scan and are not
