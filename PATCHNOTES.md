@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.90 2026-12-09
+
 ### P2269 Vulkan fog, animated materials, and HUD fixes
 
 - Flat Refract materials now follow radial fog where the map uses it. Animated Source model materials wait for their textures and respond to model lighting.
