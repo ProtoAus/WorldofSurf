@@ -21,6 +21,8 @@ string mvr_saved[MVR_NSAVE];
 float mvr_inited, mvr_back, mvr_wasopen;
 float mvr_res, mvr_fps, mvr_ss, mvr_blur, mvr_hud, mvr_maxq, mvr_codec;
 float mvr_samples, mvr_shutter;
+float mvr_fails;                    // P2272: 0 keep failed attempts, 1 skip them, -1 as the replay bar's "successful only"
+float mvr_rowx;                     // MVR_Row: x past its last chip
 float mvr_state, mvr_t0;            // 0 idle, 1 settings applied, 2 rewinding, 3 recording, 4 finishing, 5 done
 float mvr_ff;                       // this recording went to ffmpeg (not PNG frames)
 float mvr_seenenc;                  // capture_ffmpeg_last has said "encoding <this recording>"
@@ -43,6 +45,7 @@ void() MVR_Init =
 	mvr_inited = TRUE;
 	mvr_res = 1; mvr_fps = 1; mvr_ss = 1; mvr_hud = 0; mvr_maxq = TRUE;    // 1080p60, 2x supersampled, clean, max water
 	mvr_samples = 16; mvr_shutter = 50;
+	mvr_fails = -1;
 	mvr_out = ""; mvr_note = "";
 	registercvar("ui_vidrec_open", "0", 0);
 };
@@ -83,6 +86,13 @@ float(float sub) MVR_Blend =
 	shutter = (mvr_blur == MVR_CUSTOM) ? mvr_shutter : (mvr_blur == 1) ? 25 : 50;
 	return bound(1, MVR_Whole(sub * shutter / 100), sub);
 };
+// the replay bar's switch is two cvars (cl_watch.qc's chip); only hud_watch_skipfail skips
+float() MVR_SkipFails =
+{
+	if (mvr_fails >= 0) return mvr_fails;
+	return (cvar("hud_watch_skipfail") || !cvar("hud_watch_path_fails"));
+};
+string(float secs) MVR_Clock = { return sprintf("%g:%s", floor(secs / 60), substring(ftos(100 + floor(secs - floor(secs / 60) * 60)), 1, 2)); };
 string() MVR_Codec = { return (mvr_codec == 1) ? "h264_nvenc" : (mvr_codec == 2) ? "hevc" : (mvr_codec == 3) ? "av1" : "h264"; };
 float() MVR_Busy = { return mvr_state >= 1 && mvr_state <= 4; };
 
@@ -203,7 +213,7 @@ void() MVR_Start =
 	cvar_set("capturesound", "1");
 	cvar_set("show_fps", "0");
 	cvar_set("hud_watch_skipidle", "0");
-	cvar_set("hud_watch_skipfail", "0");
+	cvar_set("hud_watch_skipfail", MVR_SkipFails() ? "1" : "0");
 	cvar_set("cl_idlefps", "0");
 	// the HUD laid out as it is on this screen: a supersampled (or bigger than the window) render scales 2D up to match
 	if (mvr_takehud && mvr_screen_x >= 320)
@@ -232,8 +242,9 @@ void() MVR_Start =
 	mvr_t0 = gettime(0);
 	mvr_note = MVR_Keep(mvr_note, sprintf("Recording %s ...", mvr_out));
 	menu_screen = (mvr_back == SCREEN_VIDREC) ? SCREEN_MAIN : mvr_back;   // ESC later opens the menu, not this
-	print(sprintf("vidrec: %s, rendered %gx%g, %g fps%s, %s\n", mvr_out, rnd_x, rnd_y, MVR_Fps(),
-		(sub > 1) ? sprintf(" (%g subframes, %g blended)", sub, blend) : "", ff ? MVR_Codec() : "PNG frames"));
+	print(sprintf("vidrec: %s, rendered %gx%g, %g fps%s, %s%s\n", mvr_out, rnd_x, rnd_y, MVR_Fps(),
+		(sub > 1) ? sprintf(" (%g subframes, %g blended)", sub, blend) : "", ff ? MVR_Codec() : "PNG frames",
+		MVR_SkipFails() ? ", failed attempts skipped" : ""));
 	m_close();                      // a menu over the game pauses the capture
 };
 
@@ -358,6 +369,7 @@ float(vector p, string label, string id, string opts, float cur) MVR_Row =
 		if (sui_is_released(rid)) cur = i;
 		n = tokenizebyseparator(opts, ";");     // ui_chip's measuring may tokenize: read the list again
 	}
+	mvr_rowx = x;
 	return cur;
 };
 
@@ -378,11 +390,11 @@ float(vector p, float w, string label, string id, vector range, float value) MVR
 void(vector screensize) MVR_Draw =
 {
 	local vector p, out, rnd;
-	local float w, h, y, ss, ff, secs, frames, sub, step, cap, chosen;
+	local float w, h, y, ss, ff, secs, frames, sub, step, cap, chosen, fsecs, fspans, skip;
 	local string rep, line;
 	mvr_screen = screensize;
 	w = min(760, screensize_x - 24);
-	h = min(560, screensize_y - 24);
+	h = min(596, screensize_y - 24);
 	p = [floor((screensize_x - w) * 0.5), floor((screensize_y - h) * 0.5)];
 	sui_style_panel(p, [w, h], 12, 1);
 	Font_Set(ui_font_ui);
@@ -390,9 +402,14 @@ void(vector screensize) MVR_Draw =
 	rep = cvar_string("vidrec_replay");
 	tokenize(rep);
 	secs = stof(argv(1));
-	sui_text(p + '18 46 0', SZ_LABEL, (rep != "") ? sprintf("%s, %g:%s long", argv(0), floor(secs / 60),
-		substring(ftos(100 + floor(secs - floor(secs / 60) * 60)), 1, 2)) : "Open a replay (TAB, then a run), then press record video on its bar.",
-		(rep != "") ? COL_ACCENT : COL_DIM, 1, 0);
+	fspans = (argv(3) != "") ? stof(argv(3)) : -1;     // -1: a csprogs before P2272 does not say
+	fsecs = (fspans > 0) ? min(stof(argv(2)), secs) : 0;
+	skip = MVR_SkipFails();
+	line = "Open a replay (TAB, then a run), then press record video on its bar.";
+	if (rep != "")
+		line = (skip && fsecs > 0) ? sprintf("%s, %s long, %s with the failed attempts skipped", argv(0), MVR_Clock(secs),
+			MVR_Clock(secs - fsecs)) : sprintf("%s, %s long", argv(0), MVR_Clock(secs));
+	sui_text(p + '18 46 0', SZ_LABEL, line, (rep != "") ? COL_ACCENT : COL_DIM, 1, 0);
 	if (ui_button("mvr_close", [p_x + w - 16 - 90, p_y + 14], [90, 30], MVR_Busy() ? "Back" : "Close"))
 	{
 		MVR_Close();
@@ -415,13 +432,19 @@ void(vector screensize) MVR_Draw =
 		mvr_shutter = MVR_Slider([p_x + 18, y], ss, "Shutter (%)", "mvr_shutter", '1 100 99', mvr_shutter); y = y + 28;
 	}
 	mvr_hud = MVR_Row([p_x + 18, y], "HUD", "mvr_hud", "Hidden;Shown;Speedometer only", mvr_hud); y = y + step;
+	chosen = MVR_Row([p_x + 18, y], "Failed attempts", "mvr_fail", "Keep;Skip", skip);
+	if (chosen != skip) { mvr_fails = chosen; skip = chosen; }
+	if (rep != "" && fspans >= 0)
+		sui_text([mvr_rowx + 8, y], SZ_LABEL, (fspans > 0) ? sprintf("in %g stage%s, %s of the replay", fspans,
+			(fspans == 1) ? "" : "s", MVR_Clock(fsecs)) : "none in this replay", COL_DIM, 1, 0);
+	y = y + step;
 	mvr_maxq = MVR_Row([p_x + 18, y], "Water & glass", "mvr_q", "As set;Maximum", mvr_maxq); y = y + step;
 	mvr_codec = MVR_Row([p_x + 18, y], "Encoder", "mvr_codec", "H.264;NVENC (fast);HEVC;AV1", mvr_codec); y = y + step + 4;
 	out = MVR_Out();
 	ss = MVR_SS();
 	rnd = out * ss;
 	if (rnd_x > 8192 || rnd_y > 8192) rnd = out * 2;
-	frames = ceil((secs + 1) * MVR_Fps());
+	frames = ceil((secs - (skip ? fsecs : 0) + 1) * MVR_Fps());     // and the 1 s held on the last frame
 	sub = MVR_Sub(ff);
 	line = sprintf("Renders %gx%g, saves %gx%g at %g fps: ~%g frames", rnd_x, rnd_y, out_x, out_y, MVR_Fps(), frames);
 	if (sub > 1) line = strcat(line, sprintf(" (uses %g of %g subframes)", MVR_Blend(sub), sub));
@@ -480,12 +503,14 @@ float() MVR_Command =
 		mvr_shutter = bound(1, MVR_Whole(stof(argv(3))), 100);
 		mvr_blur = MVR_CUSTOM;
 	}
+	else if (argv(1) == "fails" && argv(2) != "")
+		mvr_fails = bound(-1, MVR_Whole(stof(argv(2))), 1);
 	else if (argv(1) == "start" && !MVR_Busy())
 		MVR_Start();
 	else if (argv(1) == "status")
-		print(sprintf("vidrec: state %g replay \"%s\" out %s note \"%s\" last \"%s\"\n", mvr_state, cvar_string("vidrec_replay"), mvr_out,
-			mvr_note, cvar_string("capture_ffmpeg_last")));
+		print(sprintf("vidrec: state %g replay \"%s\" out %s note \"%s\" last \"%s\" skipfails %g (%g)\n", mvr_state,
+			cvar_string("vidrec_replay"), mvr_out, mvr_note, cvar_string("capture_ffmpeg_last"), MVR_SkipFails(), mvr_fails));
 	else
-		print("ui_vidrec [set <size> <fps> <ss> <blur> <hud> <water> <encoder>|blur <subframes> <shutter-percent>|start|status]\n");
+		print("ui_vidrec [set <size> <fps> <ss> <blur> <hud> <water> <encoder>|blur <subframes> <shutter-percent>|fails <0 keep|1 skip|-1 as the replay>|start|status]\n");
 	return TRUE;
 };

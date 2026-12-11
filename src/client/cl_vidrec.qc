@@ -7,6 +7,7 @@
     vidrec_cs done         back to normal
 
   While recording the replay's bar is never drawn. HUD modes: 0 hidden, 1 shown, 2 speedometer only.
+  P2272: the menu sets hud_watch_skipfail for the take, so the replay's own fail skip (Watch_Frame) cuts the video.
   The engine steps each frame by the video's frame time (capturefixed), so playback, which advances by clframetime,
   is frame-exact; a menu opened mid-video pauses the replay so the video has no gap.
 */
@@ -35,12 +36,42 @@ void() VRec_Shutdown =
 float() VRec_Clean = { return (vrec_state >= 1 && vrec_hud != VREC_HUD_SHOWN); };
 float() VRec_SpeedOnly = { return (vrec_state >= 1 && vrec_hud == VREC_HUD_SPEED); };
 
-// what the Record window shows about the replay: "<map> <seconds>", "" when none is open
+// P2272: what Watch_Frame's fail skip (Patch 778) leaves out of a playback from rec_wt_vt0 -- seconds, and in
+// vrec_fspans the spans it jumps. Its rule: entered at its start (or at vt0), a span lands WT_FAILLEAD before its last
+// attempt if that saves more than WT_FAILLEAD; never the stage a window is cut to.
+float vrec_fspans;
+float() VRec_FailSkip =
+{
+	local float i, a, s;
+	s = vrec_fspans = 0;
+	for (i = 0; i < rec_wt_ftn; i = i + 1)
+	{
+		if (rec_wt_wincut)
+		if (rec_wt_ftseg[i] == rec_wt_winseg)
+			continue;
+		a = max(rec_wt_ft0[i], rec_wt_vt0);
+		if (a >= rec_wt_vt1 || a >= rec_wt_ft1[i] - 2 * WT_FAILLEAD)
+			continue;
+		s = s + min(rec_wt_ft1[i] - WT_FAILLEAD, rec_wt_vt1) - a;
+		vrec_fspans = vrec_fspans + 1;
+	}
+	return s;
+};
+
+// what the Record window shows about the replay: "<map> <seconds> <seconds a fail skip leaves out> <spans skipped>",
+// "" when none is open (the last two since P2272; a menu before it reads the first two)
 string vrec_said;
 void() VRec_Publish =
 {
 	local string s;
-	s = rec_wt_open ? sprintf("%s %g", rec_wt_map, max(0, rint((rec_wt_vt1 - rec_wt_vt0) * 10) / 10)) : "";
+	local float fs;
+	s = "";
+	if (rec_wt_open)
+	{
+		fs = VRec_FailSkip();
+		s = sprintf("%s %g %g %g", rec_wt_map, max(0, rint((rec_wt_vt1 - rec_wt_vt0) * 10) / 10), rint(fs * 10) / 10,
+		            vrec_fspans);
+	}
 	if (s == vrec_said) return;
 	if (vrec_said != "") strunzone(vrec_said);
 	vrec_said = (s != "") ? strzone(s) : "";

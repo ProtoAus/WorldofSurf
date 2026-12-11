@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2272 Replay video skips failed attempts
+
+- In a game you host, open a replay of a staged run where you failed a stage at least once, press record video and check the Failed attempts row reads Skip with "in N stages, m:ss of the replay". Record it: each failed stage should jump from its entry to half a second before the attempt that cleared it, with no stuck frame or sound burst at the cut. With HUD Shown the timer jumps forward at each cut and no "replay: skipped" line shows in the corner. Record again on Keep: the whole run. The rig (12 Dec) used a synthetic three-stage fixture only.
+
 ## P2271 Quake avatar skin
 
 - On a Windows client with the P2271 engine and `quake` on, look at your own avatar in third person and at another Quake player. Both should wear the original Quake skin; Body should recolour only the armour vest and Belt only the waist. Then trigger a wall crash with `hud_jokes 1` / `hud_crash 3`: the ragdoll and the dropped gun and axe should keep the skin, not turn white or one colour.

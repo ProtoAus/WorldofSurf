@@ -7022,6 +7022,7 @@ void(float navfocus) Watch_Frame =
 {
 	local float dt, i, dtcl, was;
 	local vector e;
+	local string s;
 
 	rec_wt_on = FALSE;
 	if (!rec_wt_open)
@@ -7173,8 +7174,13 @@ void(float navfocus) Watch_Frame =
 				continue;
 			if (rec_wt_time < rec_wt_ft1[i] - 2 * WT_FAILLEAD)
 			{
-				print(sprintf("replay: skipped failed stage %g attempts %.3f..%.3f\n",
-				              rec_wt_ftseg[i] + 1, rec_wt_time, rec_wt_ft1[i] - WT_FAILLEAD));
+				// P2272: a video's skips (cl_vidrec.qc VRec_FailSkip counts them) stay out of its corner
+				s = sprintf("replay: skipped failed stage %g attempts %.3f..%.3f\n",
+				            rec_wt_ftseg[i] + 1, rec_wt_time, rec_wt_ft1[i] - WT_FAILLEAD);
+				if (vrec_state)
+					dprint(s);
+				else
+					print(s);
 				Watch_Seek(rec_wt_ft1[i] - WT_FAILLEAD);
 				break;
 			}

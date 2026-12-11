@@ -21,6 +21,11 @@
 
 ## next
 
+### P2272 Replay videos can skip failed attempts
+
+- The Record window has a Failed attempts row. Choose Skip and the video leaves out the stage attempts you failed, jumping to just before the attempt that cleared each stage. Keep records the whole run, as before.
+- It starts the same as the replay bar's "successful only" switch, and shows how many stages had failed attempts and how long the video will be.
+
 ### P2271 Quake avatar skin
 
 - The optional Quake avatar now wears the original Quake skin instead of turning one solid colour. Body recolours only the armour vest and Belt only the waist, keeping their light and dark shades.

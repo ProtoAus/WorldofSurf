@@ -240,6 +240,10 @@
   test must wait for `capture_ffmpeg_last` "saved <file>" (written by the finishing thread) before reading the video.
 - ffprobe counts frames: `ffprobe -v error -count_frames -show_entries stream=nb_read_frames`. A 3.69 s replay at
   60 fps is 282 frames (with the 1 s hold); fewer means time was skipped.
+- P2272: `ui_vidrec fails 0|1|-1` (keep, skip, follow the replay bar's switch: the default, and the bar is on by
+  default), so a take of a run with failed stage attempts is shorter on purpose: (length - vidrec_replay's third field
+  + 1) * fps frames. A 20 s fixture with one 5.00..10.00 span gave 495 frames at 30 fps, 630 kept. Linux rig (headless
+  sway, the 0.1.90 engine, a synthetic three-stage .rec): FTESurf-worktrees/vidrec-skipfail-20261212-4a/rig.sh, fixture/.
 - A cleanup `pkill -f <path>` whose pattern is in the command itself kills that shell (exit 144, nothing after it ran).
 
 ## P1706 high-ping ops: what they do to test arms (21 Nov 2026, worldofsurf-88)

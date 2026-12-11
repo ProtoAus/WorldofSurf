@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2272: replay video's Record window can skip failed stage attempts (menu and client QC only; engine pin, mover, protocol and qcbuild unchanged).
 # P2271: the Quake avatar loads its remaster skin beside the MD5 mesh, so Body and Belt recolour only its two palette ramps (client engine only; no QC, protocol, mover or qcbuild change).
 # P2269: Vulkan fixes for Source fog, animated materials, HUD clipping, MSAA and clears (client renderer only; no protocol, mover or qcbuild change).
 # P2268: optional Quake avatar height cvar and matching body, joint and weapon ragdoll scale (client engine and CSQC; no mover, protocol or qcbuild change).
@@ -1028,7 +1029,7 @@ commit   e12be6b33f20571760e74f10708195eccdef39b5
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2271
-patch    2271
+patch    2272
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
