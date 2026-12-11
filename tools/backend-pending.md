@@ -1,6 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 11 Dec 2026: P2270 Online Players lists everyone (pending next surfd generation, worldofsurf-63)
+## 11 Dec 2026: LIVE 20:40:52Z UTC — P2270 Online Players lists everyone (worldofsurf-63)
+
+surfd runs generation 35937d65 (/srv/nvme/agent-work/gen2270-20261211-63/primary = d195b68e's runtime + bfeaed50 social.py),
+drop-in block installed by Lex 20:37:36Z; d195b68e stays OPEN as the rollback target (swap2270.sh rollback). The next
+generation starts from 35937d65. Postflight: no 5xx after reopen, an online-hide challenge answers the P2270 text.
+
 
 Lex: everyone in the main menu or a lobby shows, no opt-in. Only `surfd/social.py` changes (live d195b68e runtime + this file);
 no schema step: `social_online_sharing` is still created and no longer read. Its rows are left as they are. 0.1.90 menus keep
