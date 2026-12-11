@@ -1,5 +1,12 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 11 Dec 2026: P2270 Online Players lists everyone (pending next surfd generation, worldofsurf-63)
+
+Lex: everyone in the main menu or a lobby shows, no opt-in. Only `surfd/social.py` changes (live d195b68e runtime + this file);
+no schema step: `social_online_sharing` is still created and no longer read. Its rows are left as they are. 0.1.90 menus keep
+working: lists still carry `visible` (now always 1) and `sharing_link`; their Share/Hide button gets a 200 reply with ok=0 and
+the text "Online Players lists everyone who is playing ...". Acceptance: `surfd/test_social.py` (92) with the live runtime.
+
 ## 11 Dec 2026: LIVE 19:52:53Z UTC — P2266 Online Players, P2267 and P2217 surfd members
 
 surfd runs generation d195b68e (keencastle staged pair: the live P2258 runtime + be315345 social.py, party_lobbies.py,

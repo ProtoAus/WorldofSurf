@@ -11,9 +11,9 @@ float mf_presence_req, mf_presence_wire, mf_presence_phase, mf_presence_at, mf_p
 string mf_op, mf_target, mf_note, mf_pick;
 vector mf_scroll;
 float mf_online_tab, mf_online_rows, mf_online_count, mf_online_total;
-float mf_online_page, mf_online_want, mf_online_pages, mf_online_sharing;
+float mf_online_page, mf_online_want, mf_online_pages;
 float mf_online_next, mf_online_seen;
-string mf_scope, mf_online_note, mf_online_link;
+string mf_scope, mf_online_note;
 vector mf_online_scroll;
 #define MF_ONLINE_PAGE 48
 
@@ -146,7 +146,6 @@ float() MF_Active =
 
 void(string op, string who, string scope = "") MF_Ask =
 {
-	local string link;
 	// App timeout/cancel does not cancel the engine's HTTP worker. Wait for
 	// its callback before replacing it, even across hide/reopen/clicks.
 	if (mf_wire) return;
@@ -158,9 +157,7 @@ void(string op, string who, string scope = "") MF_Ask =
 	mf_phase = 1;
 	mf_at = time;
 	mf_wire = mf_req;
-	link = "";
-	if (!strcmp(scope, "online-show") || !strcmp(scope, "online-hide")) link = mf_online_link;
-	if (!uri_get(sprintf("%s/api/social/menu/challenge?op=%s&who=%s&scope=%s&link=%s", MF_SITE, op, who, scope, link), mf_req))
+	if (!uri_get(sprintf("%s/api/social/menu/challenge?op=%s&who=%s&scope=%s", MF_SITE, op, who, scope), mf_req))
 	{
 		mf_wire = 0;
 		MF_Fail(!strcmp(scope, "") ? "Friends service unavailable. Your friends are not necessarily offline." : "Online Players is unavailable. Retrying shortly.");
@@ -228,7 +225,6 @@ void() MF_Init =
 	mf_count = mf_epoch = mf_mode = -1;
 	mf_rows = buf_create();
 	mf_online_rows = buf_create();
-	mf_online_sharing = -1;
 	MF_LoadSaved();
 };
 
@@ -410,12 +406,7 @@ void(float visible) MF_Poll =
 		}
 	}
 	if (!MF_Online() || isdemo())
-	{
 		mf_online_seen = mf_online_next = 0;
-		mf_online_sharing = -1;
-		if (strcmp(mf_online_link, "")) strunzone(mf_online_link);
-		mf_online_link = "";
-	}
 	if (mf_online_tab && visible && MF_Online() && !isdemo())
 	{
 		if (mf_req && !strcmp(mf_scope, "")) MF_Cancel();
@@ -500,20 +491,18 @@ void(string who) MF_Join =
 float(int root) MF_OnlineTake =
 {
 	local int arr, row;
-	local float i, n, stage, page, pages, total, sharing;
-	local string name, status, map, activity, link;
+	local float i, n, stage, page, pages, total;
+	local string name, status, map, activity;
+	// P2270: no sharing switch; `visible` and `sharing_link` (P2266) are not read.
 	arr = json_find_object_child(root, "players");
-	link = json_get_string(json_find_object_child(root, "sharing_link"));
-	if (!arr || !MF_Hex(link, 64)) return FALSE;
+	if (!arr) return FALSE;
 	n = json_get_length(arr);
 	page = json_get_float(json_find_object_child(root, "page"));
 	pages = json_get_float(json_find_object_child(root, "pages"));
 	total = json_get_float(json_find_object_child(root, "total"));
-	sharing = json_get_float(json_find_object_child(root, "visible"));
 	if (n < 0 || n > MF_ONLINE_PAGE || page < 0 || page >= pages || page != floor(page)
 	 || total < 0 || pages != max(1, ceil(total / MF_ONLINE_PAGE))
-	 || n != min(MF_ONLINE_PAGE, total - page * MF_ONLINE_PAGE)
-	 || (sharing != 0 && sharing != 1)) return FALSE;
+	 || n != min(MF_ONLINE_PAGE, total - page * MF_ONLINE_PAGE)) return FALSE;
 	stage = buf_create();
 	for (i = 0; i < n; i = i + 1)
 	{
@@ -534,14 +523,9 @@ float(int root) MF_OnlineTake =
 	if (page != mf_online_page) mf_online_scroll = '0 0 0';
 	mf_online_want = mf_online_page = page;
 	mf_online_pages = pages;
-	mf_online_sharing = sharing;
-	if (strcmp(mf_online_link, "")) strunzone(mf_online_link);
-	mf_online_link = strzone(json_get_string(json_find_object_child(root, "sharing_link")));
 	mf_online_seen = time;
 	mf_online_next = time + 10;
-	if ((!strcmp(mf_scope, "online-show") && !sharing) || (!strcmp(mf_scope, "online-hide") && sharing))
-		MF_OnlineNote("Sharing changed on another request. Try again.");
-	else MF_OnlineNote("");
+	MF_OnlineNote("");
 	MF_Cancel();
 	return TRUE;
 };
@@ -636,8 +620,6 @@ float(float reqid, float code, string body) MF_Reply =
 		}
 		form = sprintf("op=%s&who=%s&nonce=%s&expires=%s&ticket=%s&pub=%s&sig=%s", mf_op, mf_target, nonce, expires, ticket, pub, sig);
 		if (strcmp(mf_scope, "")) form = strcat(form, sprintf("&scope=%s&page=%g", mf_scope, mf_online_want));
-		if (!strcmp(mf_scope, "online-show") || !strcmp(mf_scope, "online-hide"))
-			form = strcat(form, "&link=", mf_online_link);
 		mf_req = Lob_NextReq();
 		mf_phase = 2;
 		mf_at = time;
@@ -848,18 +830,6 @@ void(vector pos, vector size) MF_Draw =
 	sui_pop_frame();
 };
 
-void(float y, float w, float hide) MF_OnlineShareButton =
-{
-	if (mf_wire)
-	{
-		sui_style_box([16, y], [w, 26], 6, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-		sui_text([26, y + 7], '12 12 0', "Checking sharing...", COL_DIM, 1, 0);
-	}
-	else if (ui_button("mf_online_share", [16, y], [w, 26], hide ? "Hide my activity" : "Share my activity"))
-	if (!ui_synth() && !ui_join_busy())
-		MF_Ask("list", "-", hide ? "online-hide" : "online-show");
-};
-
 void(vector pos, vector size) MF_OnlineDraw =
 {
 	local float cy, i, fresh, bw;
@@ -875,21 +845,12 @@ void(vector pos, vector size) MF_OnlineDraw =
 	else if (!checkbuiltin(friends_sign)) headline = "Update World of Surf to use Online Players.";
 	else if (!fresh) headline = strcmp(mf_online_note, "") ? mf_online_note : "Checking who's online...";
 	if (strcmp(headline, ""))
-	{
-		cy += ui_para([16, cy], size_x - 32, '12 12 0', 16, headline, COL_DIM, TRUE) + 5;
-		// A failed refresh must not remove the option to turn off sharing.
-		if (MF_Online() && !isdemo() && MF_Hex(mf_online_link, 64))
-			MF_OnlineShareButton(cy, size_x - 32, TRUE);
-	}
+		ui_para([16, cy], size_x - 32, '12 12 0', 16, headline, COL_DIM, TRUE);
 	else
 	{
-		cy += ui_para([16, cy], size_x - 32, '12 12 0', 15,
-			"Share your name, online status, map and course with linked players. Friends are unaffected.", COL_DIM, TRUE) + 5;
-		MF_OnlineShareButton(cy, size_x - 32, mf_online_sharing);
-		cy += 32;
 		headline = mf_online_note;
 		if (!strcmp(headline, ""))
-			headline = mf_online_count ? sprintf("%g online", mf_online_total) : "No players sharing activity right now.";
+			headline = mf_online_count ? sprintf("%g online", mf_online_total) : "Nobody is online right now.";
 		bw = mf_online_pages > 1 ? 95 : 16;
 		sui_text([16, cy + 6], '12 12 0', ui_fit_text(headline, size_x - 16 - bw, '12 12 0'), COL_DIM, 1, 0);
 		if (mf_online_pages > 1)

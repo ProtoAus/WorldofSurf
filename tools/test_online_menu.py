@@ -43,13 +43,16 @@ def raw(d):
     return json.dumps(json.dumps(d, separators=(',', ':')))
 
 checks = ['OT_Check(OT_Take('+raw(result)+'),"accept live fixture");',
-          'OT_Check(mf_online_count==3 && mf_online_sharing==1,"adopt list and share flag");',
+          'OT_Check(mf_online_count==3,"adopt list");',
           'tokenize(bufstr_get(mf_online_rows,0)); OT_Check(uri_unescape(argv(1))=="Main menu","decode menu");',
           'tokenize(bufstr_get(mf_online_rows,1)); OT_Check(uri_unescape(argv(2))=="surf_test" && uri_unescape(argv(3))=="Bonus 2","decode map and course");',
           'tokenize(bufstr_get(mf_online_rows,2)); OT_Check(uri_unescape(argv(1))=="Spectating","decode spectator");']
-for invalid in (dict(result, players=None), dict(result, page=1), dict(result, visible=5), dict(result, players=result['players']+[result['players'][0]]), dict(result, players=[dict(result['players'][0], status='Fake')]+result['players'][1:])):
+for invalid in (dict(result, players=None), dict(result, page=1), dict(result, total=4), dict(result, players=result['players']+[result['players'][0]]), dict(result, players=[dict(result['players'][0], status='Fake')]+result['players'][1:])):
     checks.append('OT_Check(!OT_Take('+raw(invalid)+'),"reject invalid reply without replacing snapshot");')
+lean = {k: v for k, v in result.items() if k not in ('visible', 'sharing_link')}
+lean['players'] = result['players'][:2]; lean['total'] = 2
 checks.extend(['OT_Check(mf_online_count==3,"valid snapshot retained");',
+               'OT_Check(OT_Take('+raw(lean)+') && mf_online_count==2,"P2270: no sharing fields needed");',
                'OT_Check(MF_Online(),"fixture consent active");',
                'menu_active=TRUE; menu_screen=SCREEN_MAIN; mf_online_tab=TRUE;',
                'MF_Cancel(); mf_wire=mf_presence_wire=mf_presence_req=ot_calls=0;',
@@ -60,14 +63,14 @@ checks.extend(['OT_Check(mf_online_count==3,"valid snapshot retained");',
                'MF_Ask("list","-","online"); r=mf_req; mf_online_tab=FALSE;',
                'MF_Reply(r,0,"{\\"ok\\":1,\\"scope\\":\\"online\\"}");',
                'OT_Check(ot_calls==2 && mf_req==0,"hidden tab discards response");',
-               'mf_online_tab=TRUE; MF_Ask("list","-","online-hide"); r=mf_req;',
-               'OT_Check(strstrofs(ot_url,"scope=online-hide&link=1111",0)>=0,"challenge is bound to displayed account");',
+               'mf_online_tab=TRUE; MF_Ask("list","-","online"); r=mf_req;',
+               'OT_Check(strstrofs(ot_url,"link=",0)<0,"P2270: no sharing link in the challenge");',
                'menu_screen=SCREEN_CREATE; ui_sidebar_canvas=\'640 400 0\';',
-               'MF_Reply(r,0,"{\\"ok\\":1,\\"scope\\":\\"online-hide\\"}");',
+               'MF_Reply(r,0,"{\\"ok\\":1,\\"scope\\":\\"online\\"}");',
                'OT_Check(ot_calls==3 && mf_req==0,"compact Maps hides sidebar and cancels action");',
                'menu_screen=SCREEN_MAIN; MF_Ask("list","-","online"); r=mf_req; mf_phase=2; mf_online_count=0;',
                'MF_Reply(r,0,'+raw(result)+');',
-               'OT_Check(mf_online_count==3 && mf_online_sharing==1 && mf_req==0,"reply route updates online snapshot");'])
+               'OT_Check(mf_online_count==3 && mf_req==0,"reply route updates online snapshot");'])
 (src/'fixture.qc').write_text(r'''
 float ot_checks,ot_fail,ot_calls;
 string ot_url;

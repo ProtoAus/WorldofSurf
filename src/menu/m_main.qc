@@ -6244,7 +6244,7 @@ float(float c, vector p, float w, float draw) ui_terms_col =
 		ui_tm_par(p, w, draw, "A ranked time needs a Steam account linked to this game. You sign in on Steam's own page in your browser; the game never sees your password. play.proto.bar keeps your Steam ID, name and profile picture and, for this install, the key and id that name it, where and when it was linked, and when and how often it sends ranked runs.", COL_TEXT);
 		ui_tm_par(p, w, draw, "Once linked, your Steam name is your name on lobbies, and it and your picture are shown with your times, in the game and on proto.bar, where they link to your Steam profile and sit beside your Momentum Mod and CS:S records.", COL_TEXT);
 		ui_tm_par(p, w, draw, "Without a link your lobby times are still kept and shown, unranked, under this install's own id and the name you are playing as.", COL_TEXT);
-		ui_tm_par(p, w, draw, "Friends uses this install's public signing key to load your linked account's private list. Online Players only shares your name, status, map and course with other linked players if you choose Share my activity. Hide my activity turns that off for your account without changing Friends.", COL_TEXT);
+		ui_tm_par(p, w, draw, "Friends uses this install's public signing key to load your linked account's private list. While you play online, Online Players shows other linked players your name and whether you are in the main menu, playing or spectating, with the map and course. Play offline to stay off it.", COL_TEXT);
 	}
 	return tm_y - TM_GAP;
 };

@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2270 Online Players without opt-in
+
+- With the P2270 backend, open Online Players on two linked clients that have never pressed Share. Each should see the other: Main menu, then Playing on a lobby map with its course, then Spectating, then Main menu again. On a 0.1.90 client, Hide my activity should only show "Online Players lists everyone who is playing" and the list should come back. On a P2270 client, check there is no Share/Hide button and the list starts right under the tabs.
+
 ## P2268 Quake avatar height
 
 - On a Windows client with matching gamecode, face a standing Quake avatar on level Source ground. Compare `cl_quake_player_scale 1.33` and `1`; check that the visor is closer to your eye line at the default. Check headroom and foot placement in third person and while crouching.

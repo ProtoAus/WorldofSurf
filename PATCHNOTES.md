@@ -21,6 +21,10 @@
 
 ## next
 
+### P2270 Online Players shows everyone who is playing
+
+- Online Players now lists every linked player in the main menu, playing or spectating. There is no Share my activity button any more; playing online is enough. Play offline to stay off the list.
+
 ## 0.1.90 2026-12-09
 
 ### P2269 Vulkan fog, animated materials, and HUD fixes
