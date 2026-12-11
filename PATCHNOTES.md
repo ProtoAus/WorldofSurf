@@ -26,6 +26,11 @@
 - Where surf_tensor2's waterfalls hit the water, the foam now lies flat on the water along the whole width of each fall, as on the original map, instead of standing up as one bright ball.
 - The spray along the bottom of each fall is thrown up along its whole width instead of from one point.
 
+### P2275 Even input below the tick rate (practice)
+
+- With sv_cheats on, a frame rate under the tick rate (66.67 on surf, 100 on bhop) now gives every physics tick its own input, so turning and strafing at 30-60 fps stay as even as at full frame rate.
+- cl_maxfps can then go down to 10. Lobbies keep the frame-rate floor for now.
+
 ### P2274 Stereo ramp slide and other surfers' sounds
 
 - The ramp slide now leans toward the side you are touching the ramp on, so a ramp on your left sounds from the left. Settings > Audio > Slide stereo sets how far (35% by default; 0 keeps it centred).

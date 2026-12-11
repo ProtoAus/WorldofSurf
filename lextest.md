@@ -5,6 +5,12 @@
 - Needs the P2277 csprogs and the rebaked `particles/surf_tensor2.cfg` + `data/mapparticles.txt` (a local game after the dev install, or the next release). At the stage 3 fall (and the four falls in the low room): no bright ball at the bottom; a faint flat foam along the whole base and spray along its width. Say if the foam is too faint to read (the map's own alpha is 10-20 of 255; the rig shot it at 0.9 to prove its place).
 - The same rebake brings tensor2's rain and portal glows onto the current bake (held since 8 Nov): the rain's index lines are unchanged (its drop blocks only gain a start angle) and the portal clouds keep their 64-unit ball but now spin slowly. Say if either looks different from before.
 
+## P2275 Per-tick input under the tick rate
+
+- Run `WOS-Client/p2275-try.sh` and host a surf map (then a bhop map). Set `cl_maxfps 40`, then `25`: the frame rate should really drop (it used to stay at 66/100). Surf and strafe: turning and air strafes should feel as even as at full frame rate, not steppy.
+- For an A/B, type `sv_cheats 1` (the old floor lifts with it too), stay at `cl_maxfps 40`, and flip `cl_tickinput 0` / `1` while strafing. A real mouse has not been tested (the rig has none); say if fast flicks feel late or smeared at low fps.
+- Joining a lobby with this build should change nothing: the floor stays and input is sent as before.
+
 ## P2274 Stereo ramp slide, other surfers, any-game sounds
 
 - Headphones on. Ride a ramp with the ramp on your left, then one on your right: the slide should lean to that side without leaving the other ear empty. Turn to look back along the ramp mid-slide; it should sweep across, not click. Try Settings > Audio > Slide stereo at 0% (centred, as before), 35% (default) and 100%. `surfsfx_info` prints the ramp plane, `stereo side` (negative = left) and where the emitter sits.

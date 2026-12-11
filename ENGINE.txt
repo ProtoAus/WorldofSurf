@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2275: on a server with serverinfo fs_tickinput 1 (or sv_cheats), a frame longer than a movement tick sends one command per tick, each aimed along the frame's turn, and the frame floor is 10 instead of the tick rate (client engine only; inert on servers without the key; no QC, mover, protocol or qcbuild change).
 # P2277: Source map particles: world-Z-aligned sprites draw flat (`type udecal`), Position Modify Offset Random and the sphere initializer's local speed are translated (tools/pcf.py; client QC places a turned box, shape 4). Needs the rebaked surf_tensor2 particle files in the release (client QC and tool only; engine pin, mover, protocol and qcbuild unchanged).
 # P2274: surf sounds from any installed Source game (HL2 sound pack fallback, client fs only); stereo ramp slide, other surfers by default, spectated riders' cues (client/menu QC; no mover, protocol or qcbuild change).
 # P2273: Quake crash bodies draw skinned from their first frame and settled piles sleep (skel_ragupdate "sleep"); pile-up keeps bodies through reset, load and view changes; the ghost body is the Quake avatar (client engine and CSQC; no mover, protocol or qcbuild change).
@@ -1019,7 +1020,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   643b362db90788399203880820f7b93964c431e0
+commit   e4211c3b58b452d8a56a0c16b76d49b943db43fc
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1031,7 +1032,7 @@ commit   643b362db90788399203880820f7b93964c431e0
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2274
+tag      patch-2275
 patch    2277
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
