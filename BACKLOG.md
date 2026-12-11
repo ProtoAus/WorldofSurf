@@ -1,6 +1,9 @@
 # BACKLOG.md
 
 ## P2277 Source particle orientation and offsets -- what it leaves (12 Dec 2026)
+- RELEASE INPUT: the bake is not in git. After seed_release_assets.py, overlay the dev install's
+  `ftesurf/particles/surf_tensor2.cfg` (sha256 a9d89942...) and `ftesurf/data/mapparticles.txt` (701443b7...); the
+  seeded 0.1.90 copies (1b8d2e83... / b587cb81...) still draw the ball.
 - Only surf_tensor2 was rebaked. On the 216 maps on the Linux PC (tensor2 included), 94 systems on 11 maps use
   orientation_type 2 and 380 on 12 maps use Position Modify Offset Random. The other maps (kz_persia, surf_666, surf_ace,
   surf_board_this_fix, surf_despair, surf_fantasy_css, surf_ferros, surf_hallow, surf_medley, surf_r-ne, surf_sofia)
