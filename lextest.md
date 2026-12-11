@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2271 Quake avatar skin
+
+- On a Windows client with the P2271 engine and `quake` on, look at your own avatar in third person and at another Quake player. Both should wear the original Quake skin; Body should recolour only the armour vest and Belt only the waist. Then trigger a wall crash with `hud_jokes 1` / `hud_crash 3`: the ragdoll and the dropped gun and axe should keep the skin, not turn white or one colour.
+
 ## P2270 Online Players without opt-in
 
 - With the P2270 backend, open Online Players on two linked clients that have never pressed Share. Each should see the other: Main menu, then Playing on a lobby map with its course, then Spectating, then Main menu again. On a 0.1.90 client, Hide my activity should only show "Online Players lists everyone who is playing" and the list should come back. On a P2270 client, check there is no Share/Hide button and the list starts right under the tabs.

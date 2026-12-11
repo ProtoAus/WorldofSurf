@@ -18,7 +18,7 @@ A crash uses the avatar's scale at impact for the body, the dropped gun and axe,
 
 ## Player colours
 
-Choose **Body** and **Belt** in the player customizer. Like Quake's multiplayer shirt and pants colours, these replace only the two colour ramps in the original indexed skin: Body changes the uniform, Belt changes the waist, and both retain their light and dark shades. The rest of the skin, separate weapon models, and stock Surf avatars are unchanged. Each visible Quake avatar and its crash ragdoll use that player's own choices. You can change them without reconnecting. Online, this requires both an updated client and an updated lobby client-VM.
+Choose **Body** and **Belt** in the player customizer. Like Quake's multiplayer shirt and pants colours, these replace only the two colour ramps in the original indexed skin: Body changes the uniform, Belt changes the waist, and both retain their light and dark shades. The rest of the skin, separate weapon models, and stock Surf avatars are unchanged. Each visible Quake avatar and its crash ragdoll use that player's own choices. You can change them without reconnecting. Online, this requires both an updated client and an updated lobby client-VM. Clients up to 0.1.90 do not load the original skin and paint the whole avatar in those two colours; the next client release fixes this.
 
 ## Camera modes
 

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2271 Quake avatar skin
+
+- The optional Quake avatar now wears the original Quake skin instead of turning one solid colour. Body recolours only the armour vest and Belt only the waist, keeping their light and dark shades.
+
 ### P2270 Online Players shows everyone who is playing
 
 - Online Players now lists every linked player in the main menu, playing or spectating. There is no Share my activity button any more; playing online is enough. Play offline to stay off the list.
