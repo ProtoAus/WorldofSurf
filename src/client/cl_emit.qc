@@ -185,10 +185,11 @@ float  *em_lit;                 // fire only: may carry a dlight
 float  *em_ltacc;
 float  *em_drop;                // fire only: 1 = Source lights it on what is under it
 float  *em_trail;               // EK_PSYS only: 1 = a sprite trail, on the trails' own budget
-float  *em_shape;               // EK_PSYS only, Patch 1012: 1 box (em_mins/em_size), 2 shell (below)
-vector *em_sa;                  //   shell: distance min/max in _x/_y
-vector *em_sb;                  //   shell: the .pcf's distance_bias
-float  *em_srad;                //   shell: outward speed
+float  *em_shape;               // EK_PSYS only, Patch 1012: 1 box (em_mins/em_size), 2 shell (below), 4 turned box
+vector *em_sa;                  //   shell: distance min/max in _x/_y; turned box: its local X half axis in the world
+vector *em_sb;                  //   shell: the .pcf's distance_bias; turned box: local Y
+vector *em_sc;                  //   turned box: local Z (P2277)
+float  *em_srad;                //   shell: outward speed; turned box: the ball's radius round each point
 float  *em_stop;                // EK_PSYS only, Patch 1028: stopped (start_active 0, or the server's Stop)
 float  *em_tnc;                 // P1433: steam, spark and fire: the name's crc (-1 unnamed), for ENTWIRE_FXSTATE2
 #define EM_TNC_TPL -2           //   P1432: a template copy's emitter, switched by its own wire (Emit_TplNet)
@@ -252,6 +253,7 @@ void() Emit_Alloc =
 	em_shape = memalloc(sizeof(float) * EM_MAX);
 	em_sa    = memalloc(sizeof(vector) * EM_MAX);
 	em_sb    = memalloc(sizeof(vector) * EM_MAX);
+	em_sc    = memalloc(sizeof(vector) * EM_MAX);
 	em_srad  = memalloc(sizeof(float) * EM_MAX);
 	em_stop  = memalloc(sizeof(float) * EM_MAX);
 	em_tnc   = memalloc(sizeof(float) * EM_MAX);
@@ -2690,9 +2692,10 @@ float(vector bmin, vector bmax, vector vel, float jit, float rate, float burst,
 
 // Patch 1012: a .pcf system's spawn volume, placed per particle in Emit_Frame. A box is world-aligned
 // (Source's default frame for Position Within Box Random) around the centre Emit_Add was given.
-void(float i, float ps) Emit_PsysShape =
+// P2277: shape 4 (a local Position Modify Offset Random) is turned by the entity's angles, as Emit_PsysVel.
+void(float i, float ps, vector ang) Emit_PsysShape =
 {
-	local vector a;
+	local vector a, b;
 	em_shape[i] = ps_shape[ps];
 	a = ps_sa[ps];
 	if (em_shape[i] == 1)
@@ -2710,6 +2713,19 @@ void(float i, float ps) Emit_PsysShape =
 	}
 	else if (em_shape[i] == 3)
 		em_rad[i] = a_y;	// Patch 1017: the engine places an orbiting volume; only its cull radius comes here
+	else if (em_shape[i] == 4)
+	{
+		makevectors(ang);
+		b = ps_sb[ps];
+		em_mid[i]  = em_mid[i] + v_forward * b_x - v_right * b_y + v_up * b_z;
+		em_sa[i]   = v_forward * a_x;
+		em_sb[i]   = v_right * -a_y;
+		em_sc[i]   = v_up * a_z;
+		em_srad[i] = ps_srad[ps];
+		em_rad[i]  = vlen(a) + em_srad[i];
+		dprint(sprintf("emit: turned box %s mid %v x %v y %v z %v ball %g\n",
+		               ps_name[ps], em_mid[i], em_sa[i], em_sb[i], em_sc[i], em_srad[i]));
+	}
 };
 
 void(float i, float rate, float ps) Emit_TrailMark =
@@ -3520,7 +3536,7 @@ float(string mname, string effname, vector org, vector ang, float disabled, floa
 		         (ps_bcnt[j] > 0) ? 1 : (ps_trail[j] ? ps_trate[j] : ps_rate[j]), 1, ps_dist[j],
 		         particleeffectnum(strcat(mname, "_", ps_name[j])), EK_PSYS);
 		if (tj >= 0)
-			Emit_PsysShape(tj, j);
+			Emit_PsysShape(tj, j, ang);
 		if (tj >= 0)
 		if (ps_bcnt[j] > 0)
 			Emit_BurstMark(tj, j);
@@ -3551,7 +3567,7 @@ float(string mname, string effname, vector org, vector ang, float disabled, floa
 	}
 	if (j >= 0)
 	{
-		Emit_PsysShape(j, ps);
+		Emit_PsysShape(j, ps, ang);
 		if (ps_trail[ps])
 			Emit_TrailMark(j, rate, ps);
 	}
@@ -4796,6 +4812,13 @@ void(float i, vector v) Emit_PsysSpawn =
 	}
 	else if (em_shape[i] == 1)
 		pointparticles(em_eff[i], Emit_PointIn(i), v, 1);
+	else if (em_shape[i] == 4)
+	{	// P2277: a point in the turned box, then in the ball round it (the sphere the offset was added to)
+		o = em_mid[i] + em_sa[i] * (random() * 2 - 1) + em_sb[i] * (random() * 2 - 1) + em_sc[i] * (random() * 2 - 1);
+		if (em_srad[i] > 0)
+			o = o + Emit_ShellDir('1 1 1') * (em_srad[i] * pow(random(), 1 / 3));
+		pointparticles(em_eff[i], o, v, 1);
+	}
 	else
 		pointparticles(em_eff[i], em_mid[i], v, 1);
 };

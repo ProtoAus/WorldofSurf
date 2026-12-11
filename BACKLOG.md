@@ -1,5 +1,18 @@
 # BACKLOG.md
 
+## P2277 Source particle orientation and offsets -- what it leaves (12 Dec 2026)
+- Only surf_tensor2 was rebaked. On the 216 maps on the Linux PC (tensor2 included), 94 systems on 11 maps use
+  orientation_type 2 and 380 on 12 maps use Position Modify Offset Random. The other maps (kz_persia, surf_666, surf_ace,
+  surf_board_this_fix, surf_despair, surf_fantasy_css, surf_ferros, surf_hallow, surf_medley, surf_r-ne, surf_sofia)
+  change on their next `tools/pcf.py --map` run (show before/after). The full library was not surveyed.
+- orientation_type 1 (vertical billboards, 21 systems on 4 maps) and 3+ are still drawn camera-facing; type 2 on a control
+  point's axes is drawn flat in the world. A world-frame offset's extent on a sphere > 0.5 is dropped; a local offset on a
+  Position Within Box Random volume, an orbit or a rain trail is dropped (all counted in the bake report).
+- FTE fades alpha linearly from birth; tensor2's foam fades in over 25-100% of its life in Source (Alpha Fade In Random), so
+  ours is brightest when it is born.
+- tools/census/test_particlecoverage.py test_no_embedded_library_is_not_claimed_translatable errors on main before P2277
+  (particlecoverage.py audit_map closes a None pak).
+
 ## Load/stutter scan, GoldSrc audit and r_shadows 2 leftovers (P2218-P2232, 7 Dec 2026, worldofsurf-91)
 - P2232 warms static props' per-vertex-light and instanced variants in the first frame; on a cold driver cache that frame
   takes ~2-3 s on surf_affliction (34 compiles). Skeletal and frame-blend bits never showed in the scan and are not

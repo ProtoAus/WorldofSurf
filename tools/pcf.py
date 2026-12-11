@@ -216,7 +216,8 @@ TRAIL_QUAD = 4.0
 TRAIL_N, TRAIL_T0, TRAIL_RATIO = 20, 0.04, 1.25
 # UnlitGeneric, $translucent, not $additive: read a material's .vmt before adding it.
 TRAIL_BLENDED = ("particle/rain",)
-# render_animated_sprites is an ordinary camera-facing billboard.
+# render_animated_sprites is an ordinary camera-facing billboard, or with orientation_type 2 a flat
+# `udecal` (P2277, see translate).
 RENDERER_TYPE = {
     "render_sprite_trail": "texturedspark",
     "render_animated_sprites": None,          # PT_NORMAL, the default
@@ -608,6 +609,20 @@ def translate(d, e, unknown, mapname, content=None):
     # texture contains -- a soft radial blob and a hard-edged square are scaled
     # by the same factor.
     QUAD = 4.0 * math.sqrt(2.0)
+    # P2277: orientation_type 2 is Source's world-Z-aligned sprite, flat in world X/Y (tensor2's splashbottom
+    # foam). FTE's `type udecal` is that quad: R_AddUnclippedDecal builds the billboard's corners with world X/Y
+    # for right/up and no *0.25, so the same texture-to-texture match is sqrt(2)*r. Drawn camera-facing, the
+    # 230-unit foam stood up off the water as a disc. Types 1, 3+ (and 2 on a control point's axes) are counted.
+    rfn = rend[0].get("functionName") if rend else None
+    orient = int(rend[0].get("orientation_type", 0) or 0) if rfn == "render_animated_sprites" else 0
+    flat = orient == 2
+    if flat:
+        ocp = rend[0].get("orientation control point")
+        if ocp is not None and int(ocp) >= 0:
+            unknown["(orientation_type 2 on control point %d's axes: drawn flat in the world)" % int(ocp)] += 1
+        QUAD = math.sqrt(2.0)
+    elif orient:
+        unknown["(orientation_type %d: drawn camera-facing)" % orient] += 1
     scale_lo = r_lo * s_birth * QUAD
     scale_hi = r_hi * s_birth * QUAD
     r_mid_birth = (r_lo + r_hi) * 0.5 * s_birth
@@ -770,6 +785,15 @@ def translate(d, e, unknown, mapname, content=None):
     vmax_ = vr.get("speed_in_local_coordinate_system_max", [0, 0, 0]) if vr else [0, 0, 0]
     basevel = [(float(a) + float(b)) * 0.5 for a, b in zip(vmin, vmax_)]
     spread = [abs(float(b) - float(a)) * 0.5 for a, b in zip(vmin, vmax_)]
+    # P2277: Position Within Sphere Random carries the same local-frame pair and it was never read: tensor2's
+    # water_splash02 spray is thrown up 100..140 against gravity 200 and fell from rest. Added to Velocity
+    # Random's (the half-ranges summed: a wider spread than the sum of two uniforms, same reach).
+    sv = find(d, e, "initializers", "Position Within Sphere Random")
+    if sv:
+        smin = [float(x) for x in (sv.get("speed_in_local_coordinate_system_min") or [0, 0, 0])]
+        smax = [float(x) for x in (sv.get("speed_in_local_coordinate_system_max") or [0, 0, 0])]
+        basevel = [v + (a + b) * 0.5 for v, a, b in zip(basevel, smin, smax)]
+        spread = [s + abs(b - a) * 0.5 for s, a, b in zip(spread, smin, smax)]
     worldvel = [0.0, 0.0, 0.0]
 
     # random_speed_min/max is a SECOND, ISOTROPIC term: a random speed in a
@@ -876,7 +900,8 @@ def translate(d, e, unknown, mapname, content=None):
     # radial` in the index. spawnorg is square in X and Y (a 256 x 5056 boost strip baked as a 1138
     # square, bhop_ceaseless purpleboost5) and `spawnmode ball` cannot flatten distance_bias into a
     # ring (its spiral). 1: a world-aligned box (Source's default frame), half extents. 2: a shell
-    # distance_min..distance_max with the bias scaling the direction, plus the outward speed.
+    # distance_min..distance_max with the bias scaling the direction, plus the outward speed. (3: an orbit's
+    # cull radius; 4: P2277's local box, below.)
     shape = [0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     if pb and any(b > 0.5 for b in box):
         shape = [1, box[0], box[1], box[2], 0.0, 0.0, 0.0, 0.0]
@@ -890,6 +915,49 @@ def translate(d, e, unknown, mapname, content=None):
         if ps.get("bias in local system"):
             unknown["(sphere bias in the local frame: drawn in the world frame)"] += 1
         shape = [2, float(ps.get("distance_min", 0.0) or 0.0), box[0], 0.0, bias[0], bias[1], bias[2], radial]
+
+    # P2277: Position Modify Offset Random adds a uniform point of min..max (either way round) to the position
+    # above, turned by the control point when "offset in local space" is set. It sat in KNOWN unread: tensor2's
+    # water_splash01 is a 2000-unit line across its falls (local Y) and drew at one point. World frame: the
+    # centre joins ofs and the extent the box. Local: shape 4, a box in the entity's frame (cl_emit.qc turns it)
+    # with a sphere's radius as a ball round each point; the sphere's outward speed rides jit.
+    po = find(d, e, "initializers", "Position Modify Offset Random")
+    if po:
+        omn = [float(x) for x in (po.get("offset min") or [0, 0, 0])]
+        omx = [float(x) for x in (po.get("offset max") or [0, 0, 0])]
+        oc = [(a + b) * 0.5 for a, b in zip(omn, omx)]
+        oh = [abs(b - a) * 0.5 for a, b in zip(omn, omx)]
+        moved = any(abs(v) > 0.01 for v in oc + oh)
+        if moved and po.get("offset proportional to radius 0/1"):
+            unknown["(offset proportional to radius: read as units)"] += 1
+        if moved and int(po.get("control_point_number", 0) or 0):
+            unknown["(offset on control point %s: taken on the emitter's)" % po.get("control_point_number")] += 1
+        if not moved:
+            pass
+        elif po.get("offset in local space 0/1"):
+            if pb:
+                unknown["(local offset on a box volume: dropped)"] += 1
+            else:
+                r = box[0] if ball else 0.0
+                if r > 0.5 and (shape[1] > 0.5 or any(abs(b - 1.0) > 0.01 for b in shape[4:7])):
+                    unknown["(local offset on a shell or biased sphere: a ball round each point)"] += 1
+                if radial > 0.01:
+                    jit += radial
+                    unknown["(local offset: the sphere's outward speed %.3g as jitter)" % radial] += 1
+                shape = [4, oh[0], oh[1], oh[2], oc[0], oc[1], oc[2], r]
+                box, ball, radial = [0.0, 0.0, 0.0], False, 0.0
+        else:
+            ofs = [a + b for a, b in zip(ofs, oc)]
+            if any(v > 0.5 for v in oh):
+                if ball and box[0] > 0.5:
+                    unknown["(world offset's extent on a sphere: dropped)"] += 1
+                else:
+                    if radial > 0.01:
+                        jit += radial
+                        unknown["(world offset: the sphere's outward speed %.3g as jitter)" % radial] += 1
+                    box = [a + b for a, b in zip(box, oh)]
+                    ball, radial = False, 0.0
+                    shape = [1, box[0], box[1], box[2], 0.0, 0.0, 0.0, 0.0]
 
     # Patch 1017: Movement Rotate Particle Around Axis turns every particle about the control point
     # (Source defaults: axis 0 0 1, 180 degrees a second). FTE's `orbit` turns about the effect's
@@ -1027,6 +1095,8 @@ def translate(d, e, unknown, mapname, content=None):
         raise Untranslated("no material")
 
     rtype = RENDERER_TYPE.get(rend[0].get("functionName")) if rend else None
+    if flat:
+        rtype = "udecal"
 
     coll = find(d, e, "constraints", "Collision via traces")
     kill = bool(coll and coll.get("kill particle on collision", False))
@@ -1150,6 +1220,9 @@ def translate(d, e, unknown, mapname, content=None):
     elif orbit and shape[0] == 1:
         unknown["(orbiting box: drawn as spawnorg's square)"] += 1
         cullr = (box[0] ** 2 + box[1] ** 2 + box[2] ** 2) ** 0.5
+        qcshape = False
+    if shape[0] == 4 and (orbit or not qcshape):    # P2277: the engine orbits/places these, unturned
+        unknown["(local offset on an orbiting or trail system: dropped)"] += 1
         qcshape = False
     if orbit and not qcshape and any(abs(v) > 0.01 for v in ofs):
         # The box's centre is an offset from the control point the orbit turns about: orgbias moves the
@@ -1404,7 +1477,9 @@ def main():
     # psys <map> <name> <rate> <lx> <ly> <lz> <maxp> <die> <maxdist>
     #      <ox> <oy> <oz> <wx> <wy> <wz> <jit> <parent|->
     #      <shape> <a0> <a1> <a2> <b0> <b1> <b2> <radial>
-    # Twenty-six columns (Patch 1012's shape: see translate).  The first ten are what build 52 read; the local
+    # Twenty-six columns (Patch 1012's shape: see translate; shape 4 = P2277's local box, a = half extents and
+    # b = centre in the entity's frame, radial = a ball's radius; a csprogs before P2277 draws it at the
+    # point).  The first ten are what build 52 read; the local
     # velocity is rotated by the entity's angles in QC, the centre offset is
     # added to the origin, the world velocity is added unrotated, jit is the
     # isotropic random_speed plus the random-force walk handed to em_jit, and a
