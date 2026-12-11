@@ -33,7 +33,7 @@ void() QP_PileStatus;
 void(float handle) QP_TrackBlood;
 float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath;
 float(entity e, float pose, string tag, float extent) QP_RagPlace;
-entity qp_self, qp_doll;
+entity qp_self, qp_doll, qp_ghost;
 float qp_selfstat, qp_dolluntil, qp_wallat, qp_local_shots, qp_remote_shots, qp_splats, qp_dolls;
 float qp_lastfire, qp_shotsounds, qp_impacts, qp_wallforce;
 float qp_pose, qp_walluntil, qp_dollborn, qp_dollmid, qp_saveseq;
@@ -80,15 +80,20 @@ void() QP_Register =
 	registercommand("quake_clear");
 };
 
-void(string reason) QP_FreeDoll =
+// keep: an ordinary ending (joke over, reset, load, view change) hands a working doll to
+// pile-up; failures pass FALSE. Nested ifs: QC's && would still call QP_KeepAftermath.
+void(string reason, float keep) QP_FreeDoll =
 {
 	if (qp_camready && checkbuiltin(quake_camera_audio)) quake_camera_audio(FALSE);
 	qp_camready = FALSE;
 	if (!qp_doll) return;
 	if (qp_dolluntil && cvar("hud_joke_debug"))
 		print(sprintf("quake doll: retired (%s) after %.3fs\n", reason, cltime - qp_dollborn));
-	if (reason == "joke complete" && QP_KeepAftermath(qp_doll, qp_gun, qp_axe, qp_pose, FALSE))
+	if (keep)
+	if (qp_dolluntil)
+	if (QP_KeepAftermath(qp_doll, qp_gun, qp_axe, qp_pose, FALSE))
 	{
+		if (cvar("hud_joke_debug")) print(sprintf("quake pile: kept local body (%s)\n", reason));
 		qp_doll = qp_gun = qp_axe = world;
 		qp_pose = qp_dolluntil = 0;
 		return;
@@ -121,11 +126,13 @@ void(string reason) QP_FreeDoll =
 
 void() QP_Reset =
 {
-	QP_FreeDoll("reset");
+	QP_FreeDoll("reset", FALSE);
 	QP_RemoteReset();
 	QP_PileReset();
 	if (qp_self) remove(qp_self);
 	qp_self = world;
+	if (qp_ghost) remove(qp_ghost);
+	qp_ghost = world;
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = 0;
 	qp_mount_retry = qp_physics_retry = 0;
@@ -644,7 +651,7 @@ float() QP_CanStartDoll =
 void() QP_StartDoll =
 {
 	if (qp_hitducked || !QP_CanStartDoll()) return;
-	QP_FreeDoll("replaced");
+	QP_FreeDoll("replaced", TRUE);
 	qp_doll = spawn();
 	qp_doll.colormap = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
@@ -685,7 +692,7 @@ void() QP_StartDoll =
 		qp_dolls += 1;
 		if (cvar("hud_joke_debug")) print("quake doll: spawned\n");
 	}
-	if (!qp_dolluntil) QP_FreeDoll("initialization failed");
+	if (!qp_dolluntil) QP_FreeDoll("initialization failed", FALSE);
 };
 
 void() Joke_CutCrash;
@@ -693,7 +700,7 @@ void() QP_CutCrash =
 {
 	if (!qp_wallat && !qp_doll) return;
 	qp_wallat = 0;
-	QP_FreeDoll("reset or save load");
+	QP_FreeDoll("reset or save load", TRUE);
 	Joke_CutCrash();
 };
 
@@ -833,6 +840,21 @@ void(vector hip) QP_DollLanding =
 	QP_BodySound(trace_endpos, bound(0.20, qp_fallspeed / 440, 0.65), FALSE);
 };
 
+// Ghost_DrawBodyAt: the body you left behind (ghost, spectate, Jargon) as the Quake avatar.
+// feet are the stand-in's feet, so GoldSrc needs the same hull-centre fix as QP_SelfFrame.
+float(vector feet, float yaw) QP_DrawGhost =
+{
+	if (!qp_mi) return FALSE;
+	if (!qp_ghost) qp_ghost = spawn();
+	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
+	qp_ghost.colormap = player_localnum + 1;
+	qp_ghost.renderflags = QP_SWAPCOLORS;
+	QP_Pose(qp_ghost, feet, yaw, pmove_onground, getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED, FALSE, FALSE);
+	qp_ghost.alpha = cvar("ghost_alpha");
+	addentity(qp_ghost);
+	return TRUE;
+};
+
 // World physics and rendering only: fail/teleport can move the live player
 // away without moving the local crash scene or changing any server state.
 void(float liveview) QP_SelfFrame =
@@ -844,8 +866,8 @@ void(float liveview) QP_SelfFrame =
 	if (qp_doll)
 	{
 		if (!liveview || !chase || !cvar("cl_quake_ragdoll") || !cvar("hud_jokes") || !cvar("hud_crash") || intermission)
-			QP_FreeDoll("view exit");
-		else if (cltime >= qp_dolluntil) QP_FreeDoll("joke complete");
+			QP_FreeDoll("view exit", TRUE);
+		else if (cltime >= qp_dolluntil) QP_FreeDoll("joke complete", TRUE);
 	}
 	if ((qp_doll || qp_wallat) && qp_saveseq != SaveEvent_Seq())
 	{
@@ -858,7 +880,7 @@ void(float liveview) QP_SelfFrame =
 		qp_wallat = 0;
 		qp_selfstat = -1;
 		if (qp_self) { qp_self.qp_shotat = qp_self.qp_burst = 0; qp_self.qp_dtbase = 0; }
-		QP_FreeDoll("view exit");
+		QP_FreeDoll("view exit", TRUE);
 		return;
 	}
 	if (qp_selfstat >= 0)
@@ -890,12 +912,12 @@ void(float liveview) QP_SelfFrame =
 	}
 	if (qp_doll)
 	{
-		if (!skel_ragupdate(qp_doll, "", qp_pose)) QP_FreeDoll("physics update failed");
+		if (!skel_ragupdate(qp_doll, "", qp_pose)) QP_FreeDoll("physics update failed", FALSE);
 		else
 		{
 			hip = skel_get_boneabs(qp_doll.skeletonindex, qp_hip) * qp_doll.scale;
 			// Test a finite pose before using it to position the render entity.
-			if (!(hip * hip < 512 * 512)) QP_FreeDoll("invalid pose");
+			if (!(hip * hip < 512 * 512)) QP_FreeDoll("invalid pose", FALSE);
 			else
 			{
 				makevectors(qp_doll.angles);
@@ -908,7 +930,7 @@ void(float liveview) QP_SelfFrame =
 					setorigin(qp_doll, worldhip);
 					if (!skel_ragupdate(qp_doll, "", qp_pose))
 					{
-						QP_FreeDoll("physics rebase failed");
+						QP_FreeDoll("physics rebase failed", FALSE);
 						addentity(qp_self);
 						return;
 					}

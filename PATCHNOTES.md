@@ -21,6 +21,12 @@
 
 ## next
 
+### P2273 Quake crash bodies stay in the pile
+
+- With cl_quake_pileup 1, a crash body now stays in the pile when you reset, load a save, go into ghost or change views during the crash, and when another player crashes again. Bodies stacked on each other no longer disappear after a few seconds.
+- The crash body shows its skin from the first frame instead of flashing a solid colour, and a settled pile no longer costs physics time.
+- Ghost mode shows the body you left behind as the Quake avatar when it is on.
+
 ### P2272 Replay videos can skip failed attempts
 
 - The Record window has a Failed attempts row. Choose Skip and the video leaves out the stage attempts you failed, jumping to just before the attempt that cleared each stage. Keep records the whole run, as before.

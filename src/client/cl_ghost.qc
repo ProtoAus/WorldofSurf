@@ -216,10 +216,15 @@ void() Ghost_Precache =
   Pitch is deliberately dropped: FTE pitch-scales alias models on the player
   path, and a body that leans back as you look up is not what a stand-in is for.
 */
+float(vector feet, float yaw) QP_DrawGhost;   // cl_quakeplayer.qc: the Quake avatar, when it is on
+float rec_gh_quake;                          // the last body drawn was the Quake avatar (ghost status)
 // Patch 384: at any feet and yaw, so spectate can draw the body it left frozen.
 void(vector feet, float yaw) Ghost_DrawBodyAt =
 {
 	if (!cvar("ghost_body"))
+		return;
+	rec_gh_quake = QP_DrawGhost(feet, yaw);
+	if (rec_gh_quake)
 		return;
 
 	if (!rec_gh_body)
@@ -663,7 +668,7 @@ void() Ghost_Status =
 	                                             : (cvar("in_speedbutton") ? "up" : "^1UNREADABLE^7 (in_speedbutton 0)"),
 	              rec_gh_angsnaps));
 	print(sprintf("  model %s   body %s alpha %g\n",
-	              Ghost_Model(),
+	              rec_gh_quake ? "Quake avatar" : Ghost_Model(),
 	              cvar("ghost_body") ? "on" : "off", cvar("ghost_alpha")));
 	print(sprintf("  timer %s, flags %d\n",
 	              (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) ? "running" : "not running",

@@ -29,6 +29,30 @@ void(float i) QP_RemoteFree =
 	qp_remote[i] = world;
 };
 
+// A started scene (qr_pose) goes to pile-up when it is on; otherwise it is freed.
+void(float i) QP_RemoteRetire =
+{
+	local entity e;
+	e = qp_remote[i];
+	if (e)
+	if (e.qr_pose)
+	if (QP_KeepAftermath(e, e.qr_gun, e.qr_axe, e.qr_pose, TRUE))
+	{
+		if (cvar("hud_joke_debug")) print(sprintf("quake pile: kept body for slot %g\n", e.qr_slot));
+		qp_remote[i] = world;
+		return;
+	}
+	QP_RemoteFree(i);
+};
+
+float() QP_RemoteActive =
+{
+	local float i;
+	for (i = 0; i < QP_REMOTE_MAX; i += 1)
+		if (qp_remote[i]) return TRUE;
+	return FALSE;
+};
+
 void() QP_RemoteReset =
 {
 	local float i;
@@ -57,7 +81,7 @@ void() QP_RemoteEvent =
 		if (!e && idx < 0) idx = i;
 	}
 	if (idx < 0) { idx = qp_remote_next; qp_remote_next = (qp_remote_next + 1) % QP_REMOTE_MAX; }
-	QP_RemoteFree(idx);
+	QP_RemoteRetire(idx);
 	e = spawn();
 	e.qr_slot = slot;
 	e.qr_org = org;
@@ -146,12 +170,7 @@ void(float visible) QP_RemoteFrame =
 		e = qp_remote[i];
 		if (!e) continue;
 		age = cltime - e.qr_born;
-		if (age >= QP_NET_LIFE)
-		{
-			if (QP_KeepAftermath(e, e.qr_gun, e.qr_axe, e.qr_pose, TRUE)) qp_remote[i] = world;
-			else QP_RemoteFree(i);
-			continue;
-		}
+		if (age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (age < 0) { QP_RemoteFree(i); continue; }
 		if (!e.qr_pose)
 		if (!QP_RemoteStart(e)) { QP_RemoteFree(i); continue; }

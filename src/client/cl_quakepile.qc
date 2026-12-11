@@ -7,7 +7,9 @@ float qp_decals[QP_DECAL_MAX];
 float qp_decalnext, qp_pile_mode;
 float(float handle) decal_alive = #0:decal_alive;
 void(float handle) keepdecal = #0:keepdecal;
-.float qpa_pose, qpa_born, qpa_quiet, qpa_sleeping, qpa_peer, qpa_tag;
+.float qpa_pose, qpa_born, qpa_quiet, qpa_sleeping, qpa_peer, qpa_tag, qpa_keepz, qpa_napped, qpa_calm;
+.vector qpa_calmorg;
+float qp_pile_cansleep; // 1: the engine has skel_ragupdate "sleep"; -1: it does not (asked once)
 .entity qpa_gun, qpa_axe;
 
 void(float handle) QP_TrackBlood =
@@ -82,8 +84,10 @@ float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath
 	e.qpa_pose = pose;
 	e.qpa_peer = peer;
 	e.qpa_born = cltime;
-	e.qpa_quiet = 0;
-	e.qpa_sleeping = FALSE;
+	e.qpa_keepz = e.origin_z;
+	e.qpa_quiet = e.qpa_calm = 0;
+	e.qpa_calmorg = '0 0 0';
+	e.qpa_sleeping = e.qpa_napped = FALSE;
 	return TRUE;
 };
 
@@ -120,6 +124,38 @@ float(entity e) QP_PileStill =
 	return skel_ragupdate(e, "still", 0);
 };
 
+// Box3D sleeps the whole contact island, so wait while a live crash body could be in it.
+void(entity e) QP_PileSleep =
+{
+	local float i;
+	local entity part;
+	if (e.qpa_napped || qp_pile_cansleep < 0 || qp_doll) return;
+	if (QP_RemoteActive()) return; // separate: QC's || would call it for every napped scene
+	e.qpa_napped = TRUE;
+	for (i = 0; i < 3; i += 1)
+	{
+		part = (i == 0) ? e : ((i == 1) ? e.qpa_gun : e.qpa_axe);
+		if (!part) continue;
+		if (skel_ragupdate(part, "sleep", 0)) qp_pile_cansleep = 1;
+		else if (qp_pile_cansleep <= 0)
+		{
+			qp_pile_cansleep = -1; // an older engine: "Unsupported command" once, then never asked
+			e.qpa_napped = FALSE;
+			return;
+		}
+	}
+};
+
+// The engine's per-step test misses touching ragdolls whose springs keep nudging each
+// other; a scene whose hip, gun and axe stay within QP_RagPlace's 6 units for 1.5 s is still.
+float(entity e, entity gun, entity axe) QP_PileCalm =
+{
+	local vector key;
+	key = e.origin + (gun ? gun.origin : '0 0 0') * 0.5 + (axe ? axe.origin : '0 0 0') * 0.25;
+	if (key != e.qpa_calmorg) { e.qpa_calmorg = key; e.qpa_calm = cltime; return FALSE; }
+	return cltime - e.qpa_calm >= 1.5;
+};
+
 void(entity e, float sleeping) QP_DrawAftermath =
 {
 	if (!e) return;
@@ -129,7 +165,7 @@ void(entity e, float sleeping) QP_DrawAftermath =
 
 void(float visible) QP_PileFrame =
 {
-	local float i, still;
+	local float i, still, calm;
 	local entity e, gun, axe;
 	if (!cvar("cl_quake_pileup"))
 	{
@@ -157,8 +193,9 @@ void(float visible) QP_PileFrame =
 			e.qpa_quiet = 0;
 			if (e.qpa_sleeping)
 			{
-				e.qpa_sleeping = FALSE;
+				e.qpa_sleeping = e.qpa_napped = FALSE;
 				e.qpa_born = cltime;
+				e.qpa_keepz = e.origin_z;
 				if (cvar("hud_joke_debug")) print("quake pile: woke on contact\n");
 			}
 		}
@@ -166,6 +203,7 @@ void(float visible) QP_PileFrame =
 		{
 			if (!QP_RagPlace(e, e.qpa_pose, "Hip", 52) || !QP_RagPlace(gun, e.qpa_pose, "Gun", 36) ||
 			    !QP_RagPlace(axe, e.qpa_pose, "Axe", 28)) { QP_PileFree(i); continue; }
+			calm = QP_PileCalm(e, gun, axe);
 			if (still)
 			{
 				if (!e.qpa_quiet) e.qpa_quiet = cltime;
@@ -175,9 +213,27 @@ void(float visible) QP_PileFrame =
 					if (cvar("hud_joke_debug")) print("quake pile: settled; colliders retained\n");
 				}
 			}
-			// Retire bodies falling into the void or that never settle.
-			if (!e.qpa_sleeping && cltime - e.qpa_born >= 5) { QP_PileFree(i); continue; }
+			else if (calm)
+			{
+				// Jitter counts as settled only once Box3D sleeps it; else "still" fails next frame.
+				QP_PileSleep(e);
+				if (e.qpa_napped)
+				{
+					e.qpa_sleeping = TRUE;
+					if (cvar("hud_joke_debug")) print("quake pile: settled in place; physics asleep\n");
+				}
+			}
+			// Retire bodies that never settle, and sooner (about 2 s) one falling into the void.
+			if (!e.qpa_sleeping && !calm)
+			if (cltime - e.qpa_born >= 5 || e.qpa_keepz - e.origin_z > 1536)
+			{
+				if (cvar("hud_joke_debug")) print(sprintf("quake pile: retired unsettled body (%.1fs, fell %.0f)\n",
+				                                          cltime - e.qpa_born, e.qpa_keepz - e.origin_z));
+				QP_PileFree(i);
+				continue;
+			}
 		}
+		if (e.qpa_sleeping) QP_PileSleep(e);
 		if (visible)
 		{
 			QP_DrawAftermath(e, e.qpa_sleeping);

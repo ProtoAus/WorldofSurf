@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2273 Quake crash bodies
+
+- With `quake`, `hud_jokes 1`, `hud_crash 3` and `cl_quake_pileup 1`, crash into a wall and press reset (then again with a save load, and with `ghost`) while WASTED is up: the body should stay where it fell. Crash 6-8 times into the same wall: every body should remain in the pile.
+- Watch the cut to the crash camera, including the first crash after starting the game: the body should never flash a solid colour. Type `ghost` and look back: your body should be the see-through Quake avatar.
+- With another updated player on a lobby, let them crash twice in a row: their first body should stay (not rig-tested). With `physics_box3d_debug 1`, a settled pile should report `awake=0`.
+
 ## P2272 Replay video skips failed attempts
 
 - In a game you host, open a replay of a staged run where you failed a stage at least once, press record video and check the Failed attempts row reads Skip with "in N stages, m:ss of the replay". Record it: each failed stage should jump from its entry to half a second before the attempt that cleared it, with no stuck frame or sound burst at the cut. With HUD Shown the timer jumps forward at each cut and no "replay: skipped" line shows in the corner. Record again on Keep: the whole run. The rig (12 Dec) used a synthetic three-stage fixture only.

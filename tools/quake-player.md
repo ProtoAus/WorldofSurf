@@ -8,7 +8,7 @@ quake
 
 This saves the selection, mounts the Quake player mesh, skin, animation and fallback weapon sounds, and activates the Box3D backend built into the released Windows and Linux x64 clients. No standalone physics plugin is required. It does not mount the entire remaster `id1` directory or load Quake's gamecode. Use `quake off` to return to the stock player, or `fs_unload quake-player` to stop remounting the add-on as well. You can run `quake` after joining a map: the client attaches Box3D to the running map when the backend is available. `quake_player_status` reports the model, animation, shots and crash effects while in a map.
 
-The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. On an updated server with the lobby pose stream enabled, other opted-in clients see your body moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Clients without the option or mount keep the stock avatar. Ghosts and replay bodies are unchanged.
+The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. On an updated server with the lobby pose stream enabled, other opted-in clients see your body moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Clients without the option or mount keep the stock avatar. In `ghost` mode, when spectating, and in Jargon's preview, the body you left behind is drawn as the Quake avatar at `ghost_alpha`. Replay bodies and race ghosts are unchanged.
 
 ## Player height
 
@@ -23,6 +23,16 @@ Choose **Body** and **Belt** in the player customizer. Like Quake's multiplayer 
 ## Camera modes
 
 On an updated client and lobby, type `thirdperson` for a chase camera and `firstperson` to switch back. These commands do not require `sv_cheats`. The chase camera pulls in near walls and falls back to first person when there's no space. The choice is saved locally; `cl_surf_camera 0` restores the default of first person with the optional automatic crash view.
+
+## Ragdoll physics settings
+
+These are client-only and cosmetic; they don't change movement or runs.
+
+- `r_ragdoll_timescale` (default `1`) is the ragdoll clock: `0.5` plays crashes at half speed, `0` freezes them (you can still orbit the camera).
+- Physics runs at a fixed 100 steps per second with gravity 800, and `physics_box3d_substeps` (default `4`) solver substeps per step.
+- `physics_box3d_ragdoll_angulardamp` (default `4`) and `physics_box3d_ragdoll_lineardamp` (default `0.4`) set how quickly limbs and the whole body lose speed. `physics_box3d_ragdoll_stiffness` (default `2`, in Hz) and `physics_box3d_ragdoll_springdamp` (default `1`) pull limbs back toward the rest pose. These four apply to ragdolls spawned after the change.
+- `physics_box3d_maxlinearspeed` (default `0`, Box3D's own limit of about 16,000 units/s) caps body speed. Set it before loading a map.
+- How fast the body leaves the wall comes from your impact, not a setting: up to 72% of 260 units/s along the wall, vertical speed held between -245 and 165, plus 30 to 105 units/s away from the wall for harder hits.
 
 ## Third-person wall crashes
 
@@ -45,6 +55,6 @@ On an updated Source-movement lobby, Quake-enabled viewers in the server's poten
 
 While your crash camera is active, local live-player footsteps, jumps, landings and water sounds are muted, along with the usual local teleport cues. The ragdoll impact and other players' sounds still play.
 
-Set `cl_quake_pileup 1` to keep settled local and remote ragdolls, dropped weapons and blood until the map changes, you clear them, or the oldest effects are replaced. The client caps the pile at 16 crash scenes and 192 blood decals. Quiet piles sleep with their collision shapes intact, and a new ragdoll or dropped weapon can wake them on contact. At most four already-moving scenes are kept when a new scene joins the pile; debris that never settles is discarded. The meshes are linked at their actual locations for PVS culling; the blood uses the world's clipped decal PVS. With pileup off (default), corpses expire with the crash and blood lasts 12 seconds. Switching it on keeps any splats that are still present, as well as new ones. Use `quake_clear` or set `cl_quake_clear 1` for a one-shot cleanup. Turning pileup off also clears accumulated effects.
+Set `cl_quake_pileup 1` to keep settled local and remote ragdolls, dropped weapons and blood until the map changes, you clear them, or the oldest effects are replaced. The client caps the pile at 16 crash scenes and 192 blood decals. A crash body joins the pile however its crash view ends: the joke finishing, a reset or save load, `ghost`, or another camera. A player's earlier body also joins when they crash again. Quiet piles sleep with their collision shapes intact, including bodies that keep nudging each other in a stack, and a new ragdoll or dropped weapon can wake them on contact. A sleeping pile costs no physics time. At most four already-moving scenes are kept when a new scene joins the pile. Debris still moving after 5 seconds, or falling more than 1536 units below where it was kept, is discarded. The meshes are linked at their actual locations for PVS culling; the blood uses the world's clipped decal PVS. With pileup off (default), corpses expire with the crash and blood lasts 12 seconds. Switching it on keeps any splats that are still present, as well as new ones. Use `quake_clear` or set `cl_quake_clear 1` for a one-shot cleanup. Turning pileup off also clears accumulated effects.
 
 Ordinary landings, ramp boards, and console previews do not spawn a doll. A local wall crash needs a nearly vertical face at body height and substantial speed loss into that face. The player can still have speed left along the wall. A fast redirect along or up a ramp is not a crash. This is local presentation: the player hull, damage, movement and run timer still behave normally. Without Box3D, the usual joke still plays without the doll or camera cut. Use `cl_quake_ragdoll 0`, `cl_quake_blood 0`, or `cl_quake_sfx 0` to disable the doll/camera, blood, or avatar footstep and weapon sounds respectively.
