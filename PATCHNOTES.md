@@ -21,6 +21,13 @@
 
 ## next
 
+### P2274 Stereo ramp slide and other surfers' sounds
+
+- The ramp slide now leans toward the side you are touching the ramp on, so a ramp on your left sounds from the left. Settings > Audio > Slide stereo sets how far (35% by default; 0 keeps it centred).
+- Other surfers' ramp slides are now on by default (Settings > Audio > Other surfers), a little louder than before and audible from further away.
+- Spectating someone in first or third person plays their ramp slide and high-speed wind as if you were riding, and third person makes your own a little louder.
+- The surf sounds now load from whichever Source game you have installed: Half-Life 2, Counter-Strike: Source, Garry's Mod, Team Fortress 2, Portal or the Source SDK 2013 bases.
+
 ### P2273 Quake crash bodies stay in the pile
 
 - With cl_quake_pileup 1, a crash body now stays in the pile when you reset, load a save, go into ghost or change views during the crash, and when another player crashes again. Bodies stacked on each other no longer disappear after a few seconds.

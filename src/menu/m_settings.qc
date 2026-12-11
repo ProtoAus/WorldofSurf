@@ -250,6 +250,12 @@ void(float t) MSet_AirVolume =
 	if (t != cvar("sfx_air")) cvar_set("sfx_air", ftos(t));
 };
 
+void(float t) MSet_RampStereo =
+{
+	t = bound(0, t, 1);
+	if (t != cvar("sfx_ramp_stereo")) cvar_set("sfx_ramp_stereo", ftos(t));
+};
+
 // ---------------------------------------------------------------- sections --
 
 void() MSet_Controls =
@@ -307,10 +313,15 @@ void() MSet_Audio =
 	r = MSet_Slider("set_rampsfx", "set_ramp_quieter", "set_ramp_louder", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_RampVolume);
 	if (r) MSet_RampVolume(v + r * 0.05);
-	cy = MSet_Row("Slide sound", "Also used for nearby surfers if enabled");
+	cy = MSet_Row("Slide sound", "Also used for other surfers");
 	hit = MSet_Seg("set_slide_variant", cy, "Rough|Smooth|Metal", GA_SlideVariant());
 	if (hit >= 0) MM_Seta("sfx_ramp_variant", ftos(hit));
-	cy = MSet_Row("Lobby ramp sounds", "Hear nearby surfers when Ramp slide is on");
+	cy = MSet_Row("Slide stereo", "Leans the slide toward the ramp's side");
+	v = bound(0, cvar("sfx_ramp_stereo"), 1);
+	r = MSet_Slider("set_rampstereo", "set_stereo_less", "set_stereo_more", cy, v, 20,
+	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Centred", MSet_RampStereo);
+	if (r) MSet_RampStereo(v + r * 0.05);
+	cy = MSet_Row("Other surfers", "Hear nearby surfers' slides, and who you spectate");
 	hit = MSet_Seg("set_lobbysfx", cy, "off|on", cvar("sfx_lobby") != 0);
 	if (hit >= 0) MM_Seta("sfx_lobby", ftos(hit));
 	cy = MSet_Row("Menu sounds", "Hover ticks, clicks and flights");
@@ -319,7 +330,7 @@ void() MSet_Audio =
 	cy = MSet_Row("Muffle game in menu", "Low-pass a game behind the menu");
 	hit = MSet_Seg("mu_l", cy, "off|on", cvar("milk_lowpass") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_lowpass", ftos(hit));
-	MSet_Note("Movement sounds use mounted Counter-Strike: Source and Half-Life 2 audio, scaled by Effects volume.", COL_DIM);
+	MSet_Note("Movement sounds use Half-Life 2 and Counter-Strike: Source audio from any installed Source game (HL2, CS:S, Garry's Mod, TF2, Portal), scaled by Effects volume.", COL_DIM);
 };
 
 void() MSet_Scene =

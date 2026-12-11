@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2274 Stereo ramp slide, other surfers, any-game sounds
+
+- Headphones on. Ride a ramp with the ramp on your left, then one on your right: the slide should lean to that side without leaving the other ear empty. Turn to look back along the ramp mid-slide; it should sweep across, not click. Try Settings > Audio > Slide stereo at 0% (centred, as before), 35% (default) and 100%. `surfsfx_info` prints the ramp plane, `stereo side` (negative = left) and where the emitter sits.
+- With `s_doppler 1` (your setting) and `0`, the slide's pitch should rise the same small amount with speed and never wobble when you turn.
+- On a lobby with another surfer, their slide should be on without touching settings and noticeably present a few hundred units away; Other surfers off should silence it. Spectate them in first person and third person: you should hear their slide panned to their ramp side and their high-speed wind, a little louder than your own first-person slide; free camera hears them as a nearby surfer. `thirdperson` should make your own slide and high-speed wind a little louder; `firstperson` puts it back.
+- Sounds from any game: with only CS:S (or only Garry's Mod) installed and no Momentum, the console prints `HL2 sound fallback: ...` and `surfsfx_info` reports wind/ramp and air mounted.
+
 ## P2273 Quake crash bodies
 
 - With `quake`, `hud_jokes 1`, `hud_crash 3` and `cl_quake_pileup 1`, crash into a wall and press reset (then again with a save load, and with `ghost`) while WASTED is up: the body should stay where it fell. Crash 6-8 times into the same wall: every body should remain in the pile.
