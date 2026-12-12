@@ -410,6 +410,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	AN_Register();                  // P2282: hud_assets and `assets`
 	Gal_Register();                 // P1900: hud_gallery
 	GameMode_RegisterCvars();     // P1598: hud_gamemode
+	Unl_Init();                     // P2287: ui_inv_seen, hud_unlock_test
 	Vote_RegisterCvars();           // Patch 372: the vote box
 	Watch_RegisterCvars();
 	VRec_Init();                    // P1747
@@ -1777,6 +1778,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		return TRUE;
 	if (Report_InputEvent(evtype, scanx, chary, devid))  // P1391: while open every press is the panel's
 		return TRUE;
+	if (Unl_Input(evtype, scanx, chary, devid))     // P2287: the unlock card, modal while up (ahead of chat's Enter)
+		return TRUE;
 	// A release of the editor's press is still its own after closing/changing modes.
 	if (evtype == IE_KEYUP)
 		if (ZoneEdit_InputEvent(evtype, scanx, chary, devid)) return TRUE;
@@ -2837,6 +2840,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		// Patch 617: the Steam link box, LAST: it is offered every key first, so
 		// it must not sit under a panel that looks like the one being typed at.
 		Account_Draw(scr);
+		Unl_Draw(scr);                  // P2287: the unlock card; yields to the link box, the frame's last sui bracket
 	}
 	else
 	{
@@ -3303,6 +3307,8 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Gal_Console())              // P1900: `hud_gallery`
 		return TRUE;
 	if (GameMode_Console())         // P1598: `hud_gamemode`
+		return TRUE;
+	if (Unl_Console())              // P2287: `hud_unlock_test`
 		return TRUE;
 	if (argv(0) == "config_menu")      // Patch 762
 		return KC_Console(cmd);

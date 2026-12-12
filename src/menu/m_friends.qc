@@ -351,6 +351,7 @@ float(float reqid, float code, string body) MF_PresenceReply =
 	if (phase == 2)
 	{
 		mf_presence_next = time + 10;
+		Unl_PresenceReply(root);        // P2287: {"granted":[3]} when the backend just gave items
 		json_free(root);
 		return TRUE;
 	}

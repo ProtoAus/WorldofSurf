@@ -8727,6 +8727,7 @@ void() m_init =
 	MU_Init();
 	MF_Init();
 	MC_Init();
+	Unl_MenuInit();                     // P2287: ui_inv_seen, ui_unlock_test
 	// Patch 1000: this install's account mark, as a proving lobby or the menu's signed
 	// chat last said it; sent as userinfo `smark` so a private game can show profiles.
 	registercvar("cl_self_mark", "", 32);
@@ -9173,6 +9174,7 @@ void(vector screensize) m_draw =
 	MU_Hint(screensize);
 	MM_DrawFps(screensize);
 	if (mgal_on) MGal_Draw(screensize);
+	Unl_MenuDraw(screensize);           // P2287: the unlock card, over every screen
 	sui_menu_nav();
 	Font_Reset();
 	sui_end();
@@ -9256,6 +9258,8 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 		if (!ui_synth_aim)
 			ui_synth_pending = TRUE;
 	}
+	if (Unl_MenuInput(evtype, scanx))   // P2287: the unlock card's keys while it is up
+		return TRUE;
 	if (evtype == IE_KEYDOWN && scanx == K_F2)
 	if (ms_consent >= FS_TERMS_VERSION)
 	{
@@ -9497,6 +9501,8 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 float(string cmd) m_consolecommand =
 {
 	tokenize(cmd);
+	if (Unl_MenuConsole(cmd))           // P2287: ui_unlock_test
+		return TRUE;
 	if (!strcmp(argv(0), "ui_chat"))
 	{
 		MC_Open();

@@ -20,6 +20,7 @@ shared/sh_zonefile.qc
 sui_sys.qc
 shared/sh_ui.qc
 shared/sh_uikit.qc          // P1896: the UI kit (shared controls; tools/uikit.md)
+shared/sh_unlock.qc         // P2287: the item-unlocked card; prototypes m_unlock.qc's hooks for m_main/m_friends
 // Patch 467: the feedback renderer, shared with csprogs like sui_sys.qc.
 // Needs only engine builtins; m_milk.qc below is its menu owner.
 milk_sys.qc
@@ -68,3 +69,4 @@ menu/m_stats.qc
 menu/m_mapupload.qc         // P1746: F8 map upload (after m_main, m_tournament, m_friends, m_mapmedia helpers)
 menu/m_vidrec.qc            // P1747: the Record window
 menu/m_gallery.qc           // P1900: ui_gallery, every menu button/chip/tab drawn by its own code
+menu/m_unlock.qc            // P2287: after cl_profile.qc and m_home.qc (pf_*, MH_Me)

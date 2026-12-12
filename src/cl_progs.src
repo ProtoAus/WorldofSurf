@@ -34,6 +34,7 @@ client/cl_scene.qc            // P1345: visual-only native overview predicate, b
 sui_sys.qc
 shared/sh_ui.qc
 shared/sh_uikit.qc          // P1896: the UI kit (shared controls; tools/uikit.md)
+shared/sh_unlock.qc         // P2287: the item-unlocked card (cl_unlock.qc, m_unlock.qc)
 // Patch 467: the feedback renderer, the same file menu.dat compiles.  Engine
 // builtins only; client/cl_milk.qc (the sky) is its owner here.
 milk_sys.qc
@@ -385,4 +386,5 @@ client/cl_tournament.qc
 client/cl_tourfx.qc         // the tournament's cards, results board and race strip; Tour_Hud prototypes it
 client/cl_gallery.qc        // P1900: hud_gallery, every button/chip/tab drawn by its own code
 client/cl_assetnote.qc      // P2282: after cl_scores/cl_weapon/cl_body/cl_gfx (what it reads), before cl_main (draw)
+client/cl_unlock.qc         // P2287: after everything it reads (Inv_*, UI_Cursor*, Spec_Active), before cl_main (hooks)
 client/cl_main.qc
