@@ -11,6 +11,8 @@ import time
 CAPACITY = 16
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
+# One Santa-hat claim per account for every season, not a yearly key: a key per
+# December would reopen eligibility and refill operator-revoked hats.
 CHRISTMAS_EVENT = "christmas-2026"
 ZONER = "zoner"
 ROLES = {ZONER: 2, "developer": 4}
@@ -111,9 +113,16 @@ def item_table(item):
     return "account_event_items" if item == 3 else "account_items"
 
 
-def christmas_active():
-    # Operator activation, never a client cvar/profile query. OFF unless explicit.
-    return os.environ.get("SURFD_CHRISTMAS_EVENT", "0") == "1"
+def christmas_active(now=None, setting=os.environ.get):
+    # P2287: SURFD_CHRISTMAS_EVENT 1/0 forces on/off; otherwise UTC Dec 1 .. Jan 8
+    # every year. Never a client cvar/profile query. surfd passes its setting():
+    # the guarded launcher execs gunicorn with only PATH/HOME, so surfd.env is the
+    # operator's switch.
+    flag = (setting("SURFD_CHRISTMAS_EVENT") or "").strip()
+    if flag in ("0", "1"):
+        return flag == "1"
+    day = time.gmtime(time.time() if now is None else now)
+    return day.tm_mon == 12 or (day.tm_mon == 1 and day.tm_mday <= 8)
 
 
 def linked(db, sid):
@@ -219,13 +228,14 @@ def for_wire(value, modern):
     return value
 
 
-def grant_christmas_presence(db, sid, now):
-    """Caller validated a trusted game roster/session and owns its transaction.
+def grant_christmas_presence(db, sid, now, setting=os.environ.get):
+    """Caller validated a trusted game roster/session or signed menu heartbeat
+    and owns its transaction.
 
     A web/profile/inventory request never calls this. The marker survives revoke
     so later polls cannot refill an operator-removed event gift.
     """
-    if not christmas_active() or not linked(db, sid):
+    if not christmas_active(now, setting) or not linked(db, sid):
         return False
     ensure(db, sid)
     if db.execute("SELECT 1 FROM account_event_grants WHERE steamid=? AND event=?",

@@ -806,7 +806,16 @@ def register(app, d):
                         " challenge_until=excluded.challenge_until"
                         " WHERE excluded.challenge_until>social_menu_presence.challenge_until",
                         (pub, sid, now, int(expires)))
-                    return reply({"ok": 1})
+                    # P2287: signing in at the main menu earns the season's Santa hat.
+                    # A failed grant rolls back alone; presence still answers.
+                    db.execute("SAVEPOINT menu_christmas")
+                    try:
+                        granted = inventory.grant_christmas_presence(db, sid, now, d.setting)
+                    except (ValueError, sqlite3.Error):
+                        db.execute("ROLLBACK TO menu_christmas")
+                        granted = False
+                    db.execute("RELEASE menu_christmas")
+                    return reply({"ok": 1, "granted": [3]} if granted else {"ok": 1})
                 if op == "list":
                     # Menus before P770 refuse a list holding relation 4.
                     rows = [r for r in friend_rows(db, sid, now, d.lobby_ttl) if r["relation"] <= 3]
@@ -907,9 +916,9 @@ def register(app, d):
                         out.append({"token": r["token"], "invalid": 1})
                         continue
                     sid = s["steamid"]
-                    # P1304: only this authenticated in-game roster path earns the
-                    # permanent event gift. Web/profile/inventory reads cannot.
-                    inventory.grant_christmas_presence(db, sid, now)
+                    # P1304: this authenticated roster and (P2287) the signed menu
+                    # heartbeat earn the event gift. Web/profile/inventory reads cannot.
+                    inventory.grant_christmas_presence(db, sid, now, d.setting)
                     friends = friend_rows(db, sid, now, d.lobby_ttl)
                     body = json.dumps(friends, ensure_ascii=False, separators=(",", ":"))
                     revision = hashlib.sha256(body.encode("utf-8")).hexdigest()

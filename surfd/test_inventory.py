@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real signed account/lobby routes plus persistent inventory controls."""
+import calendar
 import json
 import hashlib
 from pathlib import Path
@@ -17,10 +18,16 @@ import inventory as I
 S, IDS = fixture.S, fixture.IDS
 
 
+def utc(*fields):
+    return calendar.timegm(fields + (0,) * (6 - len(fields)))
+
+
 class InventoryTests(unittest.TestCase):
     hello = fixture.Friends.hello
     heartbeat = fixture.Friends.heartbeat
     post = fixture.Friends.post
+    menu_form = fixture.Friends.menu_form
+    menu_read = fixture.Friends.menu_read
 
     def setUp(self):
         event_env = patch.dict(os.environ, {"SURFD_CHRISTMAS_EVENT": "0"})
@@ -447,6 +454,154 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'newer than'):
             S._refuse_newer_schema(self.db)  # no weakening of ahead-core refusal
         self.db.execute('PRAGMA user_version=26')  # isolated fixture only; no live DB change
+
+    # P2287: date window, operator switch through surfd.env, signed main-menu earn.
+    def season(self, when=utc(2027, 12, 12, 12)):
+        # No env override; the fixture clock moves and lobby sessions are re-minted at it.
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("SURFD_CHRISTMAS_EVENT", None)
+        self.now = when
+        S._rate.clear()
+        self.tokens = [self.hello(i + 1)["social"] for i in range(4)]
+        self.heartbeat("p27510", 27510, "surf_test")
+
+    def signin(self, i=0):
+        return self.menu_read(self.menu_form(i, "presence"))
+
+    def count(self, table):
+        return self.db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
+
+    def test_christmas_season_window_edges_and_operator_overrides(self):
+        unset = {}.get
+        for when, on in ((utc(2026, 11, 30, 23, 59, 59), False), (utc(2026, 12, 1), True),
+                         (utc(2026, 12, 31, 23, 59, 59), True), (utc(2027, 1, 1), True),
+                         (utc(2027, 1, 8, 23, 59, 59), True), (utc(2027, 1, 9), False),
+                         (utc(2027, 7, 1), False), (utc(2031, 12, 1), True)):
+            self.assertEqual(I.christmas_active(when, unset), on, time_label(when))
+        for flag in ("", " ", "yes", "2", "true"):
+            self.assertTrue(I.christmas_active(utc(2026, 12, 25), {"SURFD_CHRISTMAS_EVENT": flag}.get), flag)
+            self.assertFalse(I.christmas_active(utc(2026, 11, 30), {"SURFD_CHRISTMAS_EVENT": flag}.get), flag)
+        self.assertTrue(I.christmas_active(utc(2027, 7, 1), {"SURFD_CHRISTMAS_EVENT": "1"}.get))
+        self.assertTrue(I.christmas_active(utc(2027, 7, 1), {"SURFD_CHRISTMAS_EVENT": " 1 "}.get))
+        self.assertFalse(I.christmas_active(utc(2026, 12, 25), {"SURFD_CHRISTMAS_EVENT": "0"}.get))
+        self.assertFalse(I.christmas_active(utc(2026, 12, 25)), 'default reader is os.environ (setUp forces 0)')
+        with patch.dict(os.environ):
+            os.environ.pop("SURFD_CHRISTMAS_EVENT")
+            self.assertFalse(I.christmas_active(), 'fixture clock 1800000000 is 15 Jan 2027')
+            self.now = utc(2026, 12, 12)
+            self.assertTrue(I.christmas_active(), 'no now: reads the clock')
+
+    def test_christmas_menu_signin_grants_once_and_reports_it_once(self):
+        self.season()
+        self.assertEqual(self.count("account_cosmetics"), 0)
+        first = self.signin()
+        self.assertEqual((first["ok"], first["status"], first.get("granted")), (1, 200, [3]))
+        self.assertEqual(self.count("social_menu_presence"), 1, 'presence row still written')
+        for i in (0, 0, 3):  # fresh proofs, then the same account's second install
+            self.now += 11
+            again = self.signin(i)
+            self.assertEqual(again["ok"], 1)
+            self.assertNotIn("granted", again)
+        self.assertEqual((self.count("account_event_items"), self.count("account_event_grants")), (1, 1))
+        kit = self.kit().get_json()
+        self.assertEqual([r["id"] for r in kit["items"]], [1, 2, 3])
+        self.assertEqual((kit["items"][2], kit["santa"]), ({"id": 3, "colour": 0, "equipped": 0}, 0),
+                         'earning must not auto-equip')
+        modern = self.event_poll().get_json()["players"][0]["inventory"]
+        self.assertEqual(modern["items"], kit["items"])
+        legacy = self.event_poll(modern=False).get_json()["players"][0]["inventory"]
+        self.assertEqual([r["id"] for r in legacy["items"]], [1, 2], 'older SSQC wire unchanged')
+        self.assertNotIn("santa", legacy)
+        self.assertEqual([r["id"] for r in I.public(self.db, IDS[0])["items"]], [1, 2, 3])
+        self.assertEqual(self.count("account_event_grants"), 1, 'lobby presence after menu earn: no second claim')
+        other = self.signin(1)
+        self.assertEqual(other.get("granted"), [3], 'each account earns its own')
+
+    def test_christmas_menu_signin_off_season_or_switched_off_grants_nothing(self):
+        with patch.dict(os.environ):
+            os.environ.pop("SURFD_CHRISTMAS_EVENT")
+            reply = self.signin()  # fixture clock: 15 Jan 2027
+        self.assertEqual((reply["ok"], "granted" in reply), (1, False))
+        self.assertEqual(self.count("account_cosmetics"), 0, 'off season: no starter writes either')
+        self.season()
+        env_file = fixture.HOME / "xmas-p2287.env"
+        self.addCleanup(lambda: env_file.unlink(missing_ok=True))
+        env_file.write_text("SURFD_KEY=testkey\nSURFD_CHRISTMAS_EVENT=0\n")
+        with patch.object(S, "ENV_PATH", str(env_file)):
+            self.assertNotIn("granted", self.signin())
+            self.event_poll()
+            self.assertEqual(self.count("account_event_grants"), 0, 'surfd.env 0 stops menu and lobby earning')
+            with patch.dict(os.environ, {"SURFD_CHRISTMAS_EVENT": "1"}):
+                self.now += 11
+                self.assertEqual(self.signin().get("granted"), [3], 'process env wins over surfd.env')
+        self.season(utc(2027, 6, 1))
+        env_file.write_text("SURFD_KEY=testkey\nSURFD_CHRISTMAS_EVENT=1\n")
+        with patch.object(S, "ENV_PATH", str(env_file)):
+            self.assertEqual(self.signin(1).get("granted"), [3], 'surfd.env 1 forces it on off season')
+
+    def test_christmas_menu_signin_unlinked_or_banned_gets_nothing(self):
+        self.season()
+        with self.db:
+            self.db.execute("UPDATE accounts SET banned_at=1 WHERE steamid=?", (IDS[1],))
+            self.db.execute("DELETE FROM keylinks WHERE steamid=?", (IDS[2],))
+        for i in (1, 2):
+            reply = self.signin(i)
+            self.assertEqual((reply["ok"], reply["status"]), (0, 403))
+            self.assertNotIn("granted", reply)
+        self.assertEqual((self.count("account_event_items"), self.count("account_event_grants"),
+                          self.count("social_menu_presence")), (0, 0, 0))
+        self.assertFalse(I.grant_christmas_presence(self.db, IDS[1], self.now, {}.get), 'banned')
+        self.assertEqual(self.signin().get("granted"), [3], 'control: a linked account in the same run earns')
+
+    def test_christmas_menu_signin_full_or_failing_grant_keeps_presence(self):
+        self.season()
+        self.kit()
+        with patch.object(I, "CAPACITY", 2):
+            full = self.signin()
+        self.assertEqual((full["ok"], "granted" in full), (1, False))
+        self.assertEqual((self.count("account_event_items"), self.count("account_event_grants")), (0, 0),
+                         'a full inventory does not consume eligibility')
+        revision = self.kit().get_json()["revision"]
+        for error in (ValueError("Inventory is full"), sqlite3.IntegrityError("fixture grant failure")):
+            def failing(db, sid, now, setting, error=error):
+                db.execute("UPDATE account_cosmetics SET revision=revision+1 WHERE steamid=?", (sid,))
+                raise error
+            self.now += 11
+            with patch.object(I, "grant_christmas_presence", failing):
+                reply = self.signin()
+            self.assertEqual((reply["ok"], reply["status"], "granted" in reply), (1, 200, False), repr(error))
+            self.assertEqual(self.db.execute("SELECT seen FROM social_menu_presence").fetchone()[0], self.now)
+            self.assertEqual(self.kit().get_json()["revision"], revision, 'partial grant rolled back')
+        self.now += 11
+        self.assertEqual(self.signin().get("granted"), [3], 'room again: earned on the next sign-in')
+
+    def test_christmas_menu_signin_never_refills_a_revoked_hat_across_seasons(self):
+        self.season(utc(2026, 12, 20))
+        self.assertEqual(self.signin().get("granted"), [3])
+        stamp = self.db.execute("SELECT event,recorded FROM account_event_grants").fetchone()
+        self.assertEqual(tuple(stamp), (I.CHRISTMAS_EVENT, utc(2026, 12, 20)))
+        with self.db:
+            I.administer(self.db, IDS[0], "revoke", 3)
+            I.administer(self.db, IDS[1], "revoke", 3)  # revoked before ever earning
+        for when in (utc(2027, 1, 8, 12), utc(2027, 12, 2), utc(2028, 12, 24)):
+            self.season(when)
+            for i in (0, 1):
+                reply = self.signin(i)
+                self.assertEqual(reply["ok"], 1)
+                self.assertNotIn("granted", reply, time_label(when))
+            self.event_poll((0, 1))
+        self.assertEqual(self.count("account_event_items"), 0)
+        rows = {r["steamid"]: (r["event"], r["recorded"], r["revoked"])
+                for r in self.db.execute("SELECT * FROM account_event_grants")}
+        self.assertEqual(rows, {IDS[0]: (I.CHRISTMAS_EVENT, utc(2026, 12, 20), 1),
+                                IDS[1]: (I.CHRISTMAS_EVENT, utc(2026, 12, 20), 1)})
+        self.assertEqual(self.signin(2).get("granted"), [3], 'control: a new account still earns in 2028')
+
+
+def time_label(when):
+    return "%04d-%02d-%02d %02d:%02d:%02d" % tuple(I.time.gmtime(when))[:6]
 
 
 if __name__ == "__main__":

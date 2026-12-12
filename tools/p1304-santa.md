@@ -1,5 +1,18 @@
 # P1304 — permanent Christmas Santa gift
 
+> **P2287 (12 Dec 2026, backend):** earning now has a season. `SURFD_CHRISTMAS_EVENT`
+> unset = on for the UTC dates Dec 1 .. Jan 8 every year; `1`/`0` force on/off. It is
+> read through surfd's `setting()` (process env, then surfd.env): the live guarded
+> launcher (gen2270 `fixed_exec`) execs gunicorn with only PATH/HOME/PYTHONNOUSERSITE,
+> so a systemd `Environment=` does not reach surfd and the old env-only switch could
+> not be turned on there. The
+> signed main-menu heartbeat (`POST /api/social/menu`, op=presence, linked unbanned
+> key) also earns it and replies `{"ok":1,"granted":[3]}` the one time it is new; a
+> failed grant rolls back alone and presence still answers. The claim marker stays
+> `christmas-2026` for every season (one hat per account; a yearly key would refill
+> revoked hats). Tests: `surfd/test_inventory.py` (26). Older paragraphs below say
+> "default OFF": superseded.
+
 ## Implemented
 
 Item3 is a real account-owned Santa hat, separate from the existing random-colour
