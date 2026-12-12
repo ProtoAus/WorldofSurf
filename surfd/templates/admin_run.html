@@ -6,12 +6,13 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Replay {{ rid }} · World of Surf admin</title>
 {% include "_admin_style.html" %}
+{% include "_admin_marks.html" %}
 </head>
 <body>
 <header>
   <!-- sitenav:admin page=runs -->
   <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
-  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs" aria-current="page">Runs</a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs" aria-current="page">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
   <!-- /sitenav -->
   <span class="spacer"></span>
   <form method="post" action="/admin/logout" style="margin:0">
@@ -45,7 +46,8 @@
         <button data-act="recheck">Re-check</button>
         <button data-act="rank" id="rankbtn" hidden>Rank</button>
       </div>
-      <p class="note">Approve shows VERIFIED. Reject hides the run and the player's
+      <p class="note">Approve shows VERIFIED; on a run in the Review queue whose replay check is not a PASS it is the
+        queue's Approve (looked at, it stays ranked). Reject hides the run and the player's
         next best stands; Clear removes the review. Re-check queues the replay for
         the next sweep. Rank (a held run: kept off the ranked board) moves it to the ranked board, marked
         "admin:ranked" beside its reasons.</p>
@@ -147,7 +149,7 @@ const HEAD_KEYS = ["map", "track", "leg", "startseg", "tickrate", "movetickrate"
 const TRACE_KEYS = ["trisoup", "rotboxes", "portalcsg"];   // the pin's trace cvars
 const VERDICT_CLS = {PASS: "up", HOLD: "warn", ERROR: "down"};
 const DECISION_CLS = {approve: "up", reject: "down"};
-const PUBLIC_CLS = {verified: "up", hidden: "down"};
+const PUBLIC_CLS = {verified: "up", hidden: "down", held: "grey", marked: "warn"};
 // P1820: what each badge means, for the shared tooltip (_admin_style.html).
 const VERDICT_TIP = {
   PASS: "The replay checker re-ran every input and got the same run and time. Shows as VERIFIED on the site.",
@@ -157,7 +159,9 @@ const VERDICT_TIP = {
 const PUBLIC_TIP = {
   verified: "Shown with the VERIFIED badge on the site (a replay pass or your approval).",
   plain: "Shown on the site without a badge: not verified yet, or the checker could not replay it.",
-  hidden: "Hidden from the site by your Reject; the player's next best time stands."};
+  hidden: "Hidden from the site by your Reject; the player's next best time stands.",
+  held: "Not on the site: held off the ranked board (no journal, an unlinked account, or posted before P2292). Rank moves it.",
+  marked: "On the board; its marks put it in the Review queue (admin only). Approve here or there keeps it ranked, Reject here or there takes it off."};
 const MARK_COLOUR = {cp: "#7fe0a0", stage: "#ffd79a", stagestart: "#ffd79a",
   split: "#9dc0ff", resume: "#ff9d9d", retry: "#ff9d9d", restart: "#ff9d9d",
   ghost: "#c59dff", warp: "#ffae57", portal: "#d38cff", spec: "#5fd3e0"};
@@ -327,8 +331,12 @@ function renderRun(j) {
   if (!st.stages_linked) stages.push("no runid, so its stage times cannot be linked or hidden");
   document.getElementById("standing").textContent =
     (st.on_board ? "#" + st.rank + " of " + st.of
+                 : st.held ? "held: on no public board" + (st.rank ? ", would be #" + st.rank + " of " + st.of
+                                                                   + " on the ranked board" : "")
                  : r.kind === "evidence" ? "stage evidence" : "not on the board") +
-    (stages.length ? " \u2014 " + stages.join(", ") : "");
+    (stages.length ? " \u2014 " + stages.join(", ") : "") +
+    (j.review_seen ? " \u2014 looked at in the Review queue " + fmtDate(j.review_seen.at)
+                     + (j.review_seen.note ? " (" + j.review_seen.note + ")" : "") : "");
 
   const dl = document.getElementById("details");
   dl.replaceChildren();
@@ -348,7 +356,10 @@ function renderRun(j) {
   if (r.marks) dlRow(dl, "marks", frag(span("mono", r.marks), " \u2014 ", marksText(r.marks)));   // P2177
   else if (r.marks_file) dlRow(dl, "marks", frag(span("mono", r.marks_file), " \u2014 ", marksText(r.marks_file),
     " (from its file: first failure only, no mid-run detail before P2175)"));
+  if (r.inev) dlRow(dl, "input facts", span("mono", r.inev));   // P2292: the lobby's `inev`, admin-only
   document.getElementById("rankbtn").hidden = !(r.kind === "run" && r.tier === "community" && r.style !== "tas");
+  document.querySelector('button[data-act="approve"]').dataset.tip = j.approve_seen   // P2292
+    ? "The Review queue's Approve: looked at, it stays ranked." : "Shows VERIFIED on the site.";
   dlRow(dl, "node", r.node);
   dlRow(dl, "submitted", fmtDate(r.submitted));
   dlRow(dl, "file", frag(span("mono", r.leaf), r.file ? "" : " \u2014 not on this node"));
@@ -1132,6 +1143,15 @@ document.addEventListener("click", async ev => {
   const note = document.getElementById("note");
   // The submission shown; surfd answers 409 if the run was resubmitted since.
   const submitted = String(RUN.run.submitted);
+  // P2292: a run the Review queue lists whose replay check is not a PASS: Approve is the queue's (review_seen).
+  if (action === "approve" && RUN.approve_seen) {
+    if (await post("/admin/api/review/seen", {rid: String(RID), note: note.value, submitted})) {
+      note.value = "";
+      loadRun();
+      navReview();
+    }
+    return;
+  }
   if (await post("/admin/api/review", Object.assign({rid: String(RID), action, note: note.value, submitted},
                                                     action === "rank" ? extra : {}))) {
     note.value = "";

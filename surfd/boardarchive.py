@@ -208,6 +208,8 @@ def stage_mismatch(conn, mapname):
         base, sep, run = t.partition("@")
         if base not in WOS or t.startswith(MODE):
             continue
+        if sep and run.startswith("!"):
+            continue        # P2292: surfd.reject_row's "@!rej:" tier, an admin's reject of a time with no recording
         if sep:
             key = (track, player, run)
             if conn.execute(_RUN_REJECTED, (mapname,) + key).fetchone() is None:

@@ -50,6 +50,7 @@ import social           # Steam friends; authenticated lobby-only capabilities
 import story_editor
 import party_lobbies
 import tournaments      # Free alpha; durable reservations even while feature is off
+import tournament_rules  # its Refusal, for the admin's Void (P2292)
 import viewmodel        # bounded account setup; additive schema 23
 import inventory        # account-owned cosmetics; additive schema 25
 import playstats        # consented lobby time/attempt watermarks; additive schema 26
@@ -1297,6 +1298,46 @@ def runs_marks(conn):
     conn.commit()
 
 
+def replays_inev(conn):
+    """P2292, IDEMPOTENT: replays.inev, the lobby's input facts for the admin (`inev=` on /api/run, INEV_OK),
+    '' for every row before it and for a post that sent none.  Additive, as runs_marks; no public reply reads it."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(replays)")}
+    if "inev" not in cols:
+        try:
+            conn.execute("ALTER TABLE replays ADD COLUMN inev TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc):
+                raise
+    conn.commit()
+
+
+# P2292: the admin review queue's decisions on ranked board rows, one row per runs row (its board, player and
+# `submitted`: a later, better time is a new row to look at).  `seen`: the queue's Approve, the row stays ranked.
+# `reject`: reject_row took a time with no recording off the board.  Not `reviews`, which VER_SQL reads per recording.
+REVIEW_SEEN_SQL = ("CREATE TABLE IF NOT EXISTS review_seen ("
+                   "map TEXT NOT NULL, track INTEGER NOT NULL, leg INTEGER NOT NULL, style TEXT NOT NULL,"
+                   " player TEXT NOT NULL, submitted INTEGER NOT NULL,"
+                   " decision TEXT NOT NULL DEFAULT 'seen' CHECK (decision IN ('seen', 'reject')),"
+                   " note TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,"
+                   " PRIMARY KEY (map, track, leg, style, player, submitted))")
+# The queue's candidates: ranked rows with marks, newest first (admin.py _REVIEW_ROWS_SQL spells this WHERE literally,
+# which a partial index needs).  Without it the queue would scan every runs row (4.1M on the Pi).
+RUNS_REVIEW_SQL = "CREATE INDEX IF NOT EXISTS runs_review ON runs (submitted) WHERE tier = 'ranked' AND marks <> ''"
+
+
+def review_seen_schema(conn):
+    """P2292, IDEMPOTENT: review_seen and runs_review.  ON THE LIVE DATABASE BOTH ARE A HAND STEP BEFORE STAGING (with
+    the replays.inev ALTER and lobbyrace.MARKS_SQL), so this finds them and writes nothing: a guarded generation holds
+    its swap on a schema change at startup, and runs_review is built from the whole runs table.  A fresh or test
+    database gets them here."""
+    have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE name IN ('review_seen', 'runs_review')")}
+    if "review_seen" not in have:
+        conn.execute(REVIEW_SEEN_SQL)
+    if "runs_review" not in have:
+        conn.execute(RUNS_REVIEW_SQL)
+    conn.commit()
+
+
 # (path, inode, size, mtime_ns) -> sha256.  Every trusted post names a file, and
 # a streamed run's can be hundreds of MB: a re-post of an unchanged file costs a
 # stat, not a read (review round 9).  A lobby rewrite moves mtime or the inode.
@@ -1912,6 +1953,8 @@ def migrate():
         runs_pad(conn)
         runs_oldgame(conn)
         runs_marks(conn)
+        replays_inev(conn)
+        review_seen_schema(conn)
         if version < 8:
             conn.execute("PRAGMA user_version=8")
             conn.commit()
@@ -2751,6 +2794,11 @@ def style_of(flags):
 def certifiable(flags):
     """May this run stand on the RANKED board?
 
+    P2292 (Lex, 12 Dec 2026): only TF_NOJOURNAL keeps a run off; TAS and inherited effects keep their own
+    boards.  Check reasons go to runs/replays.marks (run_marks); marked runs are listed in the admin review queue
+    (/admin/review), where an admin can reject one.  The P2177 note and the essay below are the earlier rules,
+    kept for their reasons.
+
     P2177 (Lex, 6 Dec 2026: "remove the community board"; checking gaps rank, marked): the essay below is
     the pre-P2177 rule, kept for its reasons.  Now two holes rank with their reason in runs.marks (run_marks):
     no ruleset (the server's; no player path on a lobby, review round 3) and other map copy (the client's own
@@ -2829,17 +2877,22 @@ def certifiable(flags):
     than the lobby's clock saw pass, i.e. the run was played in slow motion.
     The time itself is honest game time, which is why nothing else caught it.
     """
-    return not (flags & (TF_NOJOURNAL | TF_NOPROFILE | TF_NOCLOCK | TF_NOCOUNTS | TF_SLOWCLOCK | TF_TAS
-                         | TF_BANKTAINT))
+    return not (flags & (TF_NOJOURNAL | TF_TAS | TF_BANKTAINT))
 
 
-# P2177: the certification holes certifiable() ranks (a mark) or keeps off (still marked, for the admin).
+# P2177: the certification holes, as marks; certifiable() keeps only nojournal off the ranked board (P2292).
 CERT_FLAG_WORDS = ((TF_NOJOURNAL, "nojournal"), (TF_NORULESET, "noruleset"), (TF_NOMAP, "nomap"),
                    (TF_NOCLOCK, "noclock"), (TF_NOCOUNTS, "nocounts"), (TF_SLOWCLOCK, "slowclock"))
 # P2175's `inwhy` words (sh_defs.qc FS_ProfileWord, plus FS_PWMaskWords' "prefix"); anything else is "unknown".
 IN_WORDS = frozenset(("changed", "platform", "scriptguard", "padcount", "rawinput", "m_filter", "m_accel",
                       "rawmice", "move", "clicks", "touchpad", "keys", "silent", "keyguard", "prefix"))
 INLAPSE_MAX = 1 << 24       # QC floats stay exact below this
+# P2292: `inev=` on /api/run, the lobby's input facts for the admin, kept verbatim when it is this shape, else dropped.
+INEV_OK = re.compile(r"[A-Za-z0-9:._,-]{1,200}")
+# P2292: the lobby's own reasons (`why=w1,w2` on /api/run): a map effect an earlier attempt left (bank), a retry
+# whose time away was estimated (retry), a stretch the recording missed (unrec), the start packet's lag (startlag).
+# Kept in marks, like `inwhy`; any other word is "other".
+LOBBY_WHY_WORDS = frozenset(("bank", "retry", "unrec", "startlag"))
 
 
 def inwhy_of(raw):
@@ -2862,10 +2915,21 @@ def inlapse_of(raw):
     return None if any(v is None for v in vals) else tuple(vals)
 
 
-def run_marks(flags, inwhy=(), inlapse=None):
+def lobby_why_of(raw):
+    """P2292's `why=w1,w2`: a sorted tuple of LOBBY_WHY_WORDS, unknown words as "other"."""
+    words = set()
+    for w in (raw or "").strip()[:128].split(",")[:8]:
+        w = w.strip()
+        if w:
+            words.add(w if w in LOBBY_WHY_WORDS else "other")
+    return tuple(sorted(words))
+
+
+def run_marks(flags, inwhy=(), inlapse=None, why=()):
     """P2177: runs/replays.marks, every reason this run's certification has a hole, space-separated:
-    CERT_FLAG_WORDS' words, `in:<word>` per input reason (`in:?` for TF_NOPROFILE with none named) and
-    `lapse:s,g,c,m`.  '' for a fully checked run.  Display and audit only: certifiable() decides the board."""
+    CERT_FLAG_WORDS' words, `in:<word>` per input reason (`in:?` for TF_NOPROFILE with none named),
+    `lapse:s,g,c,m` and (P2292) `why:<word>` per lobby reason.  '' for a fully checked run.  certifiable()
+    decides the board; the admin review queue lists ranked runs that carry any."""
     if flags & TF_TAS:
         return ""                   # its own board; TAS is not a hole in a normal run's check
     out = [w for bit, w in CERT_FLAG_WORDS if flags & bit]
@@ -2873,6 +2937,7 @@ def run_marks(flags, inwhy=(), inlapse=None):
         out += ["in:" + w for w in inwhy] or ["in:?"]
         if inlapse is not None:
             out.append("lapse:%d,%d,%d,%d" % inlapse)
+    out += ["why:" + w for w in why]
     return " ".join(out)
 
 
@@ -3371,9 +3436,10 @@ def race_finish():
             return fail(409, "mode or course is not active on this lobby")
         if race == "cs16" and mapname in mapmanifest.disabled(db):
             return fail(403, "that map is disabled in the map pool")
+        # P2292: the lobby's `why=` goes with the best into lobby_race_marks (lobbyrace.marked: the admin review page).
         lobbyrace.store(db, key, mapname, 0, 0, player,
                         clean_text(request.form.get("name")) or "player",
-                        round(ticks * 1000 / hz), now)
+                        round(ticks * 1000 / hz), now, lobbyrace.why_of(request.form.get("why")))
     return Response(status=204)
 
 
@@ -3734,17 +3800,49 @@ _PARENT_SQL = ("(SELECT p.id FROM replays p WHERE r.leg > 0 AND r.replay_id = 0"
                " ORDER BY p.bound DESC, p.kind <> 'run', p.id DESC LIMIT 1)")
 
 
-def public_state(verdict, decision):
+def review_marks(marks):
+    """P2292: True when a ranked run's marks put it in the admin's review queue: any checking gap or lobby reason,
+    and no admin Rank (`admin:ranked` is already an admin's decision)."""
+    words = (marks or "").split()
+    return bool(words) and "admin:ranked" not in words
+
+
+def public_state(verdict, decision, tier=None, style=None, marks="", seen=False):
     """VER_SQL's rule in Python, for the admin display.
 
     `verdict` is the latest CURRENT non-ERROR verdict word and `decision` the
     CURRENT review decision, each None when there is none.  Returns "hidden",
-    "verified" or "plain"."""
+    "verified" or "plain"; P2292 (D2), when the replay's `tier` is given: "held"
+    for a community run that is not TAS (on no public board: the admin's Rank
+    moves it), and "marked" for a ranked run review_marks() puts in the review
+    queue with no review yet and no `seen` (the queue's Approve, review_seen,
+    which VER_SQL does not read)."""
     if decision == "reject":
         return "hidden"
+    if tier == TIER_COMMUNITY and style != STYLE_TAS:
+        return "held"
+    if tier == TIER_RANKED and decision is None and not seen and review_marks(marks):
+        return "marked"
     if decision == "approve" or verdict == "PASS":
         return "verified"
     return "plain"
+
+
+def would_be(db, mapname, track, leg, style, millis, submitted, player):
+    """P2292 (D2): the place a held run would take on the ranked board of its map, track, leg and style, and that
+    board's size with it -- the player's own ranked row left out, which it would replace.  (0, 0) on a fault."""
+    try:
+        ahead = db.execute(
+            "SELECT COUNT(*) FROM runs WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player <> ?"
+            " AND " + BOARD_AHEAD,
+            (mapname, track, leg, TIER_RANKED, style, player, millis, millis, submitted, millis, submitted,
+             player)).fetchone()[0]
+        total = db.execute("SELECT COUNT(*) FROM runs WHERE map=? AND track=? AND leg=? AND tier=? AND style=?"
+                           " AND player <> ?", (mapname, track, leg, TIER_RANKED, style, player)).fetchone()[0]
+    except sqlite3.Error:
+        log.exception("would-be rank failed for map=%r leg=%d", mapname, leg)
+        return 0, 0
+    return ahead + 1, total + 1
 
 
 # --------------------------------------------------------------------------
@@ -4505,9 +4603,9 @@ def restage(db, rid, park_only=False):
 
 
 def rank_run(db, rid, note="", unknown_stages=False):
-    """P2177: admin's Rank -- move community replay `rid` (an account's, not rejected, not TAS, not slow motion or
-    cursor input, not held by the sweep) and its run's community stage rows whose own reasons are the run's to the
-    ranked board, each keeping its marks plus `admin:ranked` (from its file when it was filed before marks).
+    """P2177: admin's Rank -- move community replay `rid` (an account's, not rejected, not TAS or an inherited effect,
+    not held by the sweep; P2292: slow motion and cursor input too, the admin decides) and its run's community stage
+    rows whose own reasons are the run's to the ranked board, each keeping its marks plus `admin:ranked` (from its file when it was filed before marks).
     `unknown_stages`: the admin's second confirm, so stage rows with no recorded reason (an older lobby's posts,
     `in:?`) move too, marked so; nothing else can ever rank a stage row, which has no recording of its own.
     Inside the caller's transaction, through restand/_stage_move, which keep the faster time on each board.
@@ -4517,8 +4615,8 @@ def rank_run(db, rid, note="", unknown_stages=False):
         raise ValueError("not a run's replay")
     if rep["tier"] != TIER_COMMUNITY or rep["style"] == STYLE_TAS:
         raise ValueError("only a community run moves (this one is %s %s)" % (rep["tier"], rep["style"]))
-    if rep["flags"] & (TF_SLOWCLOCK | TF_NOCOUNTS | TF_TAS | TF_BANKTAINT):
-        raise ValueError("slow motion, cursor input, TAS or an inherited effect never ranks")
+    if rep["flags"] & (TF_TAS | TF_BANKTAINT):
+        raise ValueError("TAS or an inherited effect never ranks")
     if RANKED_LINKED and db.execute("SELECT 1 FROM replays WHERE id = ? AND " + accounts.SQL_NOT_ACCOUNT,
                                     (rid,)).fetchone():
         raise ValueError("ranked rows are accounts': this run is not an account's")
@@ -4631,6 +4729,73 @@ def stage_counts(db, rid):
             db.execute("SELECT COUNT(*) FROM runs WHERE map = ? AND track = ?"
                        " AND leg > 0 AND replay_id = 0 AND player = ? AND runid = ?"
                        " AND tier LIKE '%^%'", run).fetchone()[0])
+
+
+# P2292: an admin's Reject of a ranked board time with no recording (the review queue's: a recorded run is rejected on
+# its run page, `reviews`).  The row moves to its own tier "ranked@!rej:<submitted>", marked `admin:rejected`.  Every
+# path that could put a row back names its tiers exactly or by `^` (restage's restore and restage_rejected: "@<runid>",
+# and submit_run refuses a runid starting with "!"; _stage_refill and stage_counts: "^"; rank_run, restand, the
+# hidden slot), so none reads it; accounts.ranked_now and ban_rows only rename its family, and boardarchive archives
+# and restores it with its map.  unreject_row puts it back by restage's restore rule.
+REJECT_TAG = "@!rej:"
+
+
+def _reject_tier(submitted):
+    return TIER_RANKED + REJECT_TAG + str(int(submitted))
+
+
+def reject_row(db, key, note, now):
+    """P2292: take the ranked board row `key` (map, track, leg, style, player, submitted), a time with no recording,
+    off the board: its own tier, `admin:rejected`, the player's next best stands (_stage_refill) and review_seen
+    records `reject`.  Inside the caller's write transaction.  -> a summary; LookupError when that row is not on
+    the ranked board now, ValueError when it has a recording of its own."""
+    mapname, track, leg, style, player, submitted = key
+    row = _stage_slot(db, dict(map=mapname, track=track, leg=leg, style=style, player=player), TIER_RANKED)
+    if row is None or row["submitted"] != submitted:
+        raise LookupError("that time is not on the ranked board now")
+    if row["replay_id"] > 0:
+        raise ValueError("it has a recording: reject that on its run page")
+    dest = _reject_tier(submitted)
+    moved = _stage_move(db, row, dest)
+    if moved:
+        db.execute("UPDATE runs SET marks = TRIM(marks || ' admin:rejected') WHERE map=? AND track=? AND leg=?"
+                   " AND tier=? AND style=? AND player=?", (mapname, track, leg, dest, style, player))
+    _stage_refill(db, row, TIER_RANKED)
+    db.execute("INSERT INTO review_seen (map, track, leg, style, player, submitted, decision, note, at)"
+               " VALUES (?, ?, ?, ?, ?, ?, 'reject', ?, ?) ON CONFLICT (map, track, leg, style, player, submitted)"
+               " DO UPDATE SET decision = excluded.decision, note = excluded.note, at = excluded.at",
+               tuple(key) + (note, now))
+    nxt = _stage_slot(db, row, TIER_RANKED)
+    return "off the board" + (", next best %d ms stands" % nxt["millis"] if nxt is not None else "")
+
+
+def unreject_row(db, key):
+    """P2292: undo reject_row on `key`: restage's restore rule (a faster live time keeps the slot and this one
+    waits aside for it; else the live one goes aside), `admin:rejected` dropped, the review_seen `reject` deleted,
+    so the time is back in the review queue.  The caller's transaction.  -> a summary; LookupError when no such
+    rejected time is kept."""
+    mapname, track, leg, style, player, submitted = key
+    tier = _reject_tier(submitted)
+    who = dict(map=mapname, track=track, leg=leg, style=style, player=player)
+    row = _stage_slot(db, who, tier)
+    if row is None:
+        raise LookupError("no rejected time of that row is kept")
+    marks = " ".join(w for w in (row["marks"] or "").split() if w != "admin:rejected")
+    db.execute("UPDATE runs SET marks = ? WHERE map=? AND track=? AND leg=? AND tier=? AND style=? AND player=?",
+               (marks, mapname, track, leg, tier, style, player))
+    row = _stage_slot(db, who, tier)
+    live = _stage_slot(db, row, TIER_RANKED)
+    if live is not None and (live["millis"], live["submitted"]) <= (row["millis"], row["submitted"]):
+        _stage_move(db, row, TIER_RANKED + _aside(row))
+        result = "set aside behind a faster time"
+    else:
+        if live is not None:
+            _stage_move(db, live, TIER_RANKED + _aside(live))
+        _stage_move(db, row, TIER_RANKED)
+        result = "back on the board"
+    db.execute("DELETE FROM review_seen WHERE map=? AND track=? AND leg=? AND style=? AND player=? AND submitted=?"
+               " AND decision = 'reject'", tuple(key))
+    return result
 
 
 def _stageposts(path):
@@ -4758,6 +4923,13 @@ def submit_run():
     # P2175/P2177: TF_NOPROFILE's reasons and lapse kinds, for `marks` (the admin's Rank reads them; the board does not).
     inwhy = inwhy_of(request.form.get("inwhy"))
     inlapse = inlapse_of(request.form.get("inlapse"))
+    # P2292: the lobby's own reasons, kept in marks.
+    lwhy = lobby_why_of(request.form.get("why"))
+    # P2292: the lobby's input facts (for the admin, on the recording's row); a trusted lobby's word, like `runid`.
+    inev = request.form.get("inev") or ""
+    if inev and not (INEV_OK.fullmatch(inev) and is_trusted(src, TRUSTED_SOURCES)):
+        log.info("dropping inev (%d chars) from %s", len(inev), src)
+        inev = ""
 
     style = style_of(flags)
     if style is None:
@@ -4773,10 +4945,11 @@ def submit_run():
     # A submitter may ask for a LOWER tier than it is entitled to (a keyed
     # server running a casual session), and may never ask for a higher one:
     # holding the key is the entitlement, and an uncertifiable run is demoted
-    # whatever it asked for.  See certifiable().
+    # whatever it asked for.  See certifiable() (P2292: a run without its
+    # journal); check reasons go to `marks`.
     if tier == TIER_RANKED and not certifiable(flags):
         tier = TIER_COMMUNITY
-    marks = run_marks(flags, inwhy, inlapse)
+    marks = run_marks(flags, inwhy, inlapse, lwhy)
 
     # AN INSTALL IS NEVER NAMED LIKE AN ACCOUNT, in either mode (Patch 629):
     # `player` arrives as the install's guid, which is whatever its client
@@ -4788,6 +4961,10 @@ def submit_run():
 
     node = clean_text(request.form.get("node")) or "?"
     runid = clean_text(request.form.get("runid"))
+    if runid.startswith("!"):
+        # P2292: "<tier>@!..." is reject_row's tier, so no run's own "@<runid>" may spell one.
+        log.warning("run from %s names runid %r; refused", src, runid[:40])
+        return fail(400, "bad runid")
     if runid and not is_trusted(src, TRUSTED_SOURCES):
         # The rec leaf's rule (below): a runid decides whose stage rows a
         # lobby's evidence file backs (index_evidence).
@@ -5038,7 +5215,7 @@ def submit_run():
                 # P2177: a TF_NOPROFILE post that named no reason (an older lobby) is marked from the file's
                 # verdicts; the board was already decided without them.
                 if (flags & TF_NOPROFILE) and not inwhy:
-                    marks = run_marks(flags, _rec_prof_words(path), inlapse)
+                    marks = run_marks(flags, _rec_prof_words(path), inlapse, lwhy)
 
     # A REFUSED recbytes IS LOGGED, because the silent fallback hid a real bug
     # for a whole deploy.  The sender spelled 1128886 as `1.12889e+06` (QC's %g
@@ -5151,8 +5328,8 @@ def submit_run():
                                              tier, style, player, name, ticks,
                                              tickrate, millis, flags, node,
                                              submitted, bytes, truncated, runid,
-                                             bound, sha, sha_at, plat, pad, oldgame, marks)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                             bound, sha, sha_at, plat, pad, oldgame, marks, inev)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         ON CONFLICT(map, track, leg, leaf) DO UPDATE SET
                             map_dir   = excluded.map_dir,
                             tier      = excluded.tier,
@@ -5174,6 +5351,7 @@ def submit_run():
                             pad       = excluded.pad,
                             oldgame   = excluded.oldgame,
                             marks     = excluded.marks,
+                            inev      = COALESCE(NULLIF(excluded.inev, ''), replays.inev),
                             submitted = excluded.submitted,
                             seen      = -1,
                             checked   = 0
@@ -5215,7 +5393,7 @@ def submit_run():
                         (mapname, map_dir, track, leg, leaf, tier, style,
                          player, name, ticks, tickrate, millis, flags, node,
                          now, recbytes, rectrunc, runid or "-", 0 if fileless else 1,
-                         fsha, now, plat, pad, oldgame, marks, hdr_runid, hdr_runid),
+                         fsha, now, plat, pad, oldgame, marks, inev, hdr_runid, hdr_runid),
                     )
                 else:
                     # LOG AND CARRY ON -- never a 429.  See MAX_REPLAYS: an
@@ -5868,7 +6046,7 @@ def _rec_finish_oldgame(path):
 def _rec_prof_words(path):
     """P2177: the input verdicts a file states (Patch 840): the header's `inprof <word>` and the last finish's
     `prof <word>`s, as inwhy_of words without `ok`.  () when none is a fault or the file cannot be read; a loaded
-    save's TF_NOPROFILE states none, which run_marks files as `in:?` and certifiable() keeps off the board."""
+    save's TF_NOPROFILE states none, which run_marks files as `in:?`."""
     words = set()
     try:
         with open(path, "rb") as fh:
@@ -6039,7 +6217,9 @@ def _lobbies_file(path):
 def gc_evidence(conn):
     """Drop each evidence row no leafless stage row references any more, then
     (after the commit) its kept file; then kept files with no row that are
-    older than KEEP_ORPHAN_AGE.  -> rows dropped."""
+    older than KEEP_ORPHAN_AGE.  -> rows dropped.  An admin's review of a dropped
+    row stays in `reviews` (P2292, D8): ids are AUTOINCREMENT, so it can never
+    attach to another recording, and nothing reads a review without its row."""
     n = 0
     for row in conn.execute(
             "SELECT id, map_dir, track, leg, leaf, kind FROM replays"
@@ -6055,7 +6235,9 @@ def gc_evidence(conn):
                 "   AND r.player = replays.player)", (row["id"],)).rowcount
             if gone:
                 conn.execute("DELETE FROM verdicts WHERE replay_id = ?", (row["id"],))
-                conn.execute("DELETE FROM reviews WHERE replay_id = ?", (row["id"],))
+                rv = conn.execute("SELECT decision FROM reviews WHERE replay_id = ?", (row["id"],)).fetchone()
+                if rv is not None:
+                    log.info("evidence %d dropped; its admin review (%s) is kept", row["id"], rv[0])
         if gone:
             n += 1
             path = replay_file(row)[0]
@@ -9951,7 +10133,13 @@ def _register_admin():
                              runs=dict(replay_file=replay_file, restand=restand, rank_run=rank_run,
                                        marks_preview=marks_preview,
                                        restage=restage, stage_counts=stage_counts,
-                                       public_state=public_state,
+                                       public_state=public_state, would_be=would_be,
+                                       reject_row=reject_row, unreject_row=unreject_row,
+                                       reject_tier=_reject_tier, race_marked=lobbyrace.marked,
+                                       tournament=dict(flagged=tournaments.flagged_scores,
+                                                       void=lambda db, mid, runid, note, at: tournaments.void_score(
+                                                           db, mid, runid, game_json, note, at),
+                                                       refusal=tournament_rules.Refusal),
                                        rank_of=rank_of, leg_dir=leg_dir,
                                        max_errors=VERIFY_MAX_ERRORS,
                                        board=dict(rows=admin_board_rows, tier=admin_board_tier, clean=clean_map,

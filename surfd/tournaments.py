@@ -70,6 +70,32 @@ def backfill_beta_badges(db):
                 awarded.add(sid)
 
 
+FLAGGED_MATCHES = 200
+
+
+def flagged_scores(db):
+    """P2292: the admin's list of flagged tournament scores, newest match first."""
+    out = []
+    for row in db.execute("SELECT id, state FROM tournament_matches WHERE json_valid(state)"
+                          " AND json_array_length(state, '$._flagged') > 0 ORDER BY rowid DESC LIMIT ?",
+                          (FLAGGED_MATCHES,)):
+        m = json.loads(row['state'])
+        for f in m.get('_flagged', []):
+            if isinstance(f, dict):
+                out.append(dict(f, match=m['id'], match_name=m.get('name', ''), phase=m.get('phase', ''),
+                                live=int(m.get('phase') == 'live' and f.get('generation') == m.get('generation'))))
+    return out
+
+
+def void_score(db, match_id, runid, dumps, note='', at=0):
+    """P2292: an admin's Void (rules.void_score: record-only), inside the caller's write transaction -> its reply."""
+    row = db.execute('SELECT state FROM tournament_matches WHERE id=?', (match_id,)).fetchone()
+    rules.require(row is not None, 'no such match')
+    m, reply = rules.void_score(json.loads(row['state']), runid, note, at)
+    db.execute('UPDATE tournament_matches SET state=? WHERE id=?', (dumps(m), match_id))
+    return reply
+
+
 def reserved(db, node):
     return db.execute('SELECT 1 FROM tournament_reservations WHERE node=?', (node,)).fetchone() is not None
 

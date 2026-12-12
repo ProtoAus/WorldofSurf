@@ -6,12 +6,13 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Board · World of Surf admin</title>
 {% include "_admin_style.html" %}
+{% include "_admin_marks.html" %}
 </head>
 <body>
 <header>
   <!-- sitenav:admin page=board -->
   <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
-  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/top10">Top 10</a><a href="/admin/board" aria-current="page">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board" aria-current="page">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
   <!-- /sitenav -->
   <span class="spacer"></span>
   <form method="post" action="/admin/logout" style="margin:0">
@@ -57,7 +58,7 @@
 
 <script>
 "use strict";
-// The run tags (Lex, 7 Dec: admin-only). Marks use _admin_style.html's MARK_WORDS and marksText.
+// The run tags (Lex, 7 Dec: admin-only). Marks use _admin_marks.html's MARK_WORDS and marksText.
 const TAGS = {
   plat: {word: "Linux", cls: "info", help: "Played on the Linux game. Linux has no Windows raw-input check, and its " +
     "input journal cannot see injected input (keys or clicks sent by another program), so presses can't be proven " +

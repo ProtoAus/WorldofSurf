@@ -41,6 +41,7 @@ ADMIN = (
     ('fleet', 'Fleet', '/admin/'),
     ('maps', 'Maps', '/admin/maps'),
     ('runs', 'Runs', '/admin/runs'),
+    ('review', 'Review', '/admin/review'),
     ('top10', 'Top 10', '/admin/top10'),
     ('board', 'Board', '/admin/board'),
     ('accounts', 'Accounts', '/admin/accounts'),
@@ -48,6 +49,8 @@ ADMIN = (
 )
 # Markup a page's own script fills in (reportd_reports.html counts unseen reports into #navunseen).
 ADMIN_EXTRA = {'reports': ' <span class="pill info" id="navunseen" hidden></span>'}
+# Markup on every page's tab: the review queue's open count, filled by _admin_style.html's script (P2292).
+ADMIN_EVERY = {'review': ' <span class="pill warn" id="navreview" hidden></span>'}
 # The board switches views by hash: board.js navTab() lights these data-tab hooks, so the markup marks none.
 BOARD_HOOKS = {'home': ('dl', '../'), 'board': ('board', '#'), 'people': ('people', '#who=')}
 
@@ -124,8 +127,9 @@ def footer(a, indent):
 def admin(a, indent):
     # nav=0 / brand=0: one half alone (the fleet page shows its menu only when surfd has runs or bans).
     page = a.get('page', '')
-    links = ''.join('<a href="%s"%s>%s%s</a>' % (url, ' aria-current="page"' if key == page else '', esc(label),
-                                                 ADMIN_EXTRA.get(key, '') if key == page else '')
+    links = ''.join('<a href="%s"%s>%s%s%s</a>' % (url, ' aria-current="page"' if key == page else '', esc(label),
+                                                   ADMIN_EVERY.get(key, ''),
+                                                   ADMIN_EXTRA.get(key, '') if key == page else '')
                     for key, label, url in ADMIN)
     brand = (indent + '<a class="brand" href="/admin/" aria-label="World of Surf admin">'
              '{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>\n')

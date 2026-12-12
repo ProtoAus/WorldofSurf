@@ -270,6 +270,7 @@ def case_gc():
     with conn:
         conn.execute("INSERT INTO verdicts (replay_id, verdict, reason, ticks, engine,"
                      " progs, at) VALUES (?, 'HOLD', 'x', -1, 'e', 'p', 1)", (e1,))
+        conn.execute("INSERT INTO reviews (replay_id, decision, note, at) VALUES (?, 'approve', 'seen', 1)", (e1,))
     submit(m, leg=2, ticks=400, runid=R3)             # kap's next run: faster stage 2
     main = submit(m, leg=0, ticks=4000, runid=R3, rec=leaf(4000, "kap"))["rep"]
     check("E4 the stage row now names the kept run",
@@ -278,6 +279,10 @@ def case_gc():
     check("E4 ...its row and verdicts are gone",
           (q(m, "SELECT 1 FROM replays WHERE id = ?", (e1,)),
            q(m, "SELECT 1 FROM verdicts WHERE replay_id = ?", (e1,))), ([], []))
+    check("E4 P2292 (D8): ...but the admin's review of it is kept",
+          q(m, "SELECT decision, note FROM reviews WHERE replay_id = ?", (e1,)), [("approve", "seen")])
+    check("E4 ...and no later recording can take its id (AUTOINCREMENT)",
+          q(m, "SELECT seq >= ? FROM sqlite_sequence WHERE name = 'replays'", (e1,)), [(1,)])
     check("E4 ...its kept link is gone",
           os.path.exists(os.path.join(m.KEEP_DIR, "surf_Aser", R + ".rec")), False)
     check("E4 ...and /api/replay/<id> is 404", fetch(m, e1)[0], 404)
@@ -1309,8 +1314,8 @@ def case_round13():
     sl = leaf(600, "kap")
     with open(os.path.join(m.RUNS_DIR, "surf_Aser", m.leg_dir(0, 2), sl), "w",
               newline="\n") as fh:
-        fh.write(evbody("Ru", leg=2).replace("flags 0 ", "flags 2048") + "\n")
-    submit(m, leg=2, ticks=600, rec=sl, runid="Ru", flags=2048)    # re-filed community
+        fh.write(evbody("Ru", leg=2).replace("flags 0 ", "flags 512 ") + "\n")
+    submit(m, leg=2, ticks=600, rec=sl, runid="Ru", flags=512)     # re-filed community (TF_NOJOURNAL: P2292)
     review(m, c, csrf, eid, "reject")
     row = by_player(m, 2).get("kap")
     check("E24 a set-aside copy whose replay moved board comes back as a plain time",

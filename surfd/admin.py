@@ -343,9 +343,19 @@ SELECT p.id, p.kind, p.map, p.map_dir, p.track, p.leg, p.tier, p.style, p.name,
   LEFT JOIN reviews w ON w.replay_id = p.id""" + (_KEY_JOIN if keys else "") + """
  WHERE p.kind IN ('run', 'evidence')"""
 
+# P2292: a ranked board row of recording x that the review queue's Approve covered (review_seen `seen`; the rows
+# review_seen_rows finds: its own, or for a leg-0 recording its run's stage rows with none).
+_SEEN_JOIN = (" JOIN review_seen s ON s.map = r.map AND s.track = r.track AND s.leg = r.leg AND s.style = r.style"
+              " AND s.player = r.player AND s.submitted = r.submitted AND s.decision = 'seen'")
+_QUEUE_UNSEEN = (
+    "NOT EXISTS (SELECT 1 FROM runs r" + _SEEN_JOIN + " WHERE r.replay_id = x.id AND r.tier = 'ranked')"
+    " AND NOT EXISTS (SELECT 1 FROM replays q JOIN runs r ON r.map = q.map AND r.track = q.track"
+    " AND r.player = q.player AND r.runid = q.runid AND +r.leg > 0 AND +r.replay_id = 0 AND r.tier = 'ranked'"
+    + _SEEN_JOIN + " WHERE q.id = x.id AND q.leg = 0 AND q.runid NOT IN ('', '-'))")
+
 # pending = what the next sweep would pick: checked 0 and under the ERROR cap.
 RUN_STATES = {
-    "queue": "x.verdict = 'HOLD' AND x.decision IS NULL",
+    "queue": "x.verdict = 'HOLD' AND x.decision IS NULL AND " + _QUEUE_UNSEEN,
     "hold": "x.verdict = 'HOLD'",
     "pass": "x.verdict = 'PASS'",
     "refuse": "x.verdict = 'REFUSE'",
@@ -355,6 +365,8 @@ RUN_STATES = {
     "rejected": "x.decision = 'reject'",
     "keys": "x.key_flag <> ''",
     "stages": "x.stage_note",
+    # P2292: held off the ranked board (community, not TAS): no journal, or held before P2292; Rank moves one
+    "held": "x.kind = 'run' AND x.tier = 'community' AND x.style <> 'tas'",
     "all": "1",
 }
 
@@ -432,6 +444,157 @@ SELECT k.*, p.map_dir, p.track AS ptrack, p.leg AS pleg, p.leaf, p.kind,
   LEFT JOIN reviews w ON w.replay_id = p.id""" + join + """
  ORDER BY k.submitted DESC, k.map, k.track, k.leg, k.style, k.rk, k.player LIMIT ? OFFSET ?""",
                         (since, RUNS_PAGE, offset)).fetchall()
+
+
+# P2292 (Lex, 12 Dec 2026): the admin review queue, built from `runs`: every ranked board row (not TAS) whose marks
+# carry a check reason (not `admin:ranked`, which is an admin's decision), with no decision in review_seen and no
+# current review on its recording, all filtered in SQL before the LIMIT. Each row joins its recording (_REVIEW_RID):
+# its own (replay_id), else its run's leg-0 one -- the kept run or its stage evidence, as list_top10 finds it, but not
+# one rejected with no file (bound 0), whose reject leaves the run's stage times standing (surfd._run_rejected) --
+# else none ("no recording"). One item per recording, or per board row without one. The queue's Approve writes
+# review_seen `seen`; its Reject is the run page's (/admin/api/review), or for a time with no recording
+# surfd.reject_row. By default rows whose only marks are P2177's other map copy / no ruleset are left out
+# (`unchecked=1` lists them too). Reads are bounded: newest first through surfd's partial index runs_review, in
+# chunks of REVIEW_CHUNK index entries, at most REVIEW_SCAN rows and REVIEW_SQL_STEPS VM steps a page; a page that
+# stops early says where the next one starts (`before`, a (submitted, rowid) cursor). One sorted page per filter and
+# cursor is kept REVIEW_CACHE_SECONDS for paging and the menu's count, a failed read REVIEW_FAIL_SECONDS.
+REVIEW_SCAN = 2000          # board rows read per page (runs_review order); the page says when there are more
+REVIEW_CHUNK = 500          # index entries per read; one chunk of open rows (~300 steps each) always fits the budget
+REVIEW_SQL_STEPS = 4000000  # one page's SQLite VM steps (simcheck.ReadBudget, as SIM/ASSOCIATION_SQL_STEPS); a
+                            # skipped row costs ~35-70, an open one ~300 (the parent lookup on replays_runid: `+`
+                            # keeps it off the leaf index; `b.millis <= r.millis` bounds the place count)
+REVIEW_CACHE_SECONDS = 60   # a sorted page and the menu's count; any review or Approve clears it
+REVIEW_FAIL_SECONDS = 15    # a failed read is answered from memory this long, so every admin page does not retry it
+REVIEW_TOP = 10             # board places counted exactly; past it a row reads "outside the top 10"
+REVIEW_REJECTED_SHOWN = 100  # the review page's newest rejects of times with no recording (each one undoable)
+REVIEW_RACE_SHOWN = 200     # the review page's newest marked mode-board bests
+UNCHECKED_ONLY = ("noruleset", "nomap", "noruleset nomap", "nomap noruleset")   # run_marks spells P2177's two so
+REVIEW_CURSOR = re.compile(r"^([0-9]{1,12})-([0-9]{1,19})$")
+_REVIEW_RID = """CASE WHEN r.replay_id > 0 THEN r.replay_id ELSE
+           (SELECT q.id FROM replays q WHERE r.leg > 0 AND r.runid NOT IN ('', '-') AND q.runid = r.runid
+               AND q.map = r.map AND +q.track = r.track AND +q.leg = 0 AND q.player = r.player
+               AND (q.bound = 1 OR NOT EXISTS (SELECT 1 FROM reviews x WHERE x.replay_id = q.id
+                                                 AND x.decision = 'reject' AND x.at >= q.submitted))
+             ORDER BY q.bound DESC, q.kind <> 'run', q.id DESC LIMIT 1) END"""
+# Below the cursor (exclusive) and down to a chunk's floor (inclusive): the (submitted, rowid) order of runs_review.
+_REVIEW_BELOW = " AND r.submitted <= ? AND (r.submitted < ? OR r.rowid < ?)"
+_REVIEW_FROM = " AND r.submitted >= ? AND (r.submitted > ? OR r.rowid >= ?)"
+_REVIEW_FLOOR_SQL = """SELECT r.submitted, r.rowid FROM runs r WHERE r.tier = 'ranked' AND r.marks <> ''{bounds}
+ ORDER BY r.submitted DESC, r.rowid DESC LIMIT 1 OFFSET ?"""
+_REVIEW_ROWS_SQL = """
+WITH c AS (
+  SELECT r.rowid AS k, r.map, r.track, r.leg, r.style, r.player, r.name, r.millis, r.submitted, r.marks, r.replay_id,
+         """ + _REVIEW_RID + """ AS rid,
+         (SELECT COUNT(*) FROM (SELECT 1 FROM runs b WHERE b.map = r.map AND b.track = r.track AND b.leg = r.leg
+             AND b.tier = 'ranked' AND b.style = r.style AND b.millis <= r.millis
+             AND (b.millis < r.millis OR (b.millis = r.millis
+                  AND (b.submitted < r.submitted OR (b.submitted = r.submitted AND b.player < r.player))))
+           LIMIT """ + str(REVIEW_TOP) + """)) AS ahead
+    FROM runs r
+   WHERE r.tier = 'ranked' AND r.marks <> '' AND r.style <> 'tas'
+     AND (' ' || r.marks || ' ') NOT LIKE '% admin:ranked %'{unchecked}
+     AND NOT EXISTS (SELECT 1 FROM review_seen s WHERE s.map = r.map AND s.track = r.track AND s.leg = r.leg
+                       AND s.style = r.style AND s.player = r.player AND s.submitted = r.submitted)
+     AND NOT EXISTS (SELECT 1 FROM reviews w JOIN replays p ON p.id = w.replay_id
+                      WHERE w.replay_id = (""" + _REVIEW_RID + """) AND w.at >= p.submitted){bounds}
+   ORDER BY r.submitted DESC, r.rowid DESC LIMIT ?)
+SELECT c.*, p.kind, p.track AS ptrack, p.leg AS pleg, p.name AS pname, p.millis AS pmillis,
+       p.submitted AS psubmitted, p.inev,
+       (SELECT v.verdict FROM verdicts v WHERE v.replay_id = p.id AND v.at >= p.submitted AND v.verdict <> 'ERROR'
+         ORDER BY v.id DESC LIMIT 1) AS verdict
+  FROM c LEFT JOIN replays p ON p.id = c.rid"""
+
+
+def _review_rows(conn, unchecked, before):
+    """-> (rows, next, partial): up to REVIEW_SCAN queue rows below cursor `before` ((submitted, rowid), None for
+    the newest), newest first; `next` is the cursor of the next page or None; `partial` when the read budget ran out
+    first. Raises simcheck.ReadLimit when not one chunk could be read (no progress to report)."""
+    from simcheck import ReadBudget, ReadLimit, _read
+    budget = ReadBudget(conn, REVIEW_SQL_STEPS)
+    where = "" if unchecked else " AND r.marks NOT IN (%s)" % ", ".join("'%s'" % w for w in UNCHECKED_ONLY)
+    rows, cur = [], before
+    while True:
+        below, bargs = ("", ()) if cur is None else (_REVIEW_BELOW, (cur[0], cur[0], cur[1]))
+        try:
+            f = _read(conn, _REVIEW_FLOOR_SQL.format(bounds=below), bargs + (REVIEW_CHUNK - 1,), budget)
+            floor = (f[0][0], f[0][1]) if f else None
+            low, largs = ("", ()) if floor is None else (_REVIEW_FROM, (floor[0], floor[0], floor[1]))
+            got = _read(conn, _REVIEW_ROWS_SQL.format(unchecked=where, bounds=below + low),
+                        bargs + largs + (REVIEW_SCAN - len(rows),), budget)
+        except ReadLimit:
+            if cur == before:
+                raise
+            return rows, cur, True      # this chunk is read again from its top next page
+        rows += got
+        if len(rows) >= REVIEW_SCAN:
+            return rows, (rows[-1]["submitted"], rows[-1]["k"]), False
+        if floor is None:
+            return rows, None, False
+        cur = floor
+
+
+def review_items(conn, unchecked=False, before=None):
+    """-> (items, next, partial): one page of the queue's items, best board place first (a world record, the rest of
+    each top 10, then the others, newest first); `next` is the next page's cursor, or None for the last page;
+    `partial` when the read budget ended the page early. Raises simcheck.ReadLimit when no progress was possible."""
+    rows, nxt, partial = _review_rows(conn, unchecked, before)
+    items = {}
+    for r in rows:
+        rid = r["rid"] if r["rid"] and r["kind"] is not None else None
+        key = ("r", rid) if rid else ("row", r["map"], r["track"], r["leg"], r["style"], r["player"], r["submitted"])
+        it = items.get(key)
+        if it is None:
+            it = items[key] = dict(
+                rid=rid, kind=r["kind"] if rid else "", norec=rid is None, map=r["map"], style=r["style"],
+                track=r["ptrack"] if rid else r["track"], leg=r["pleg"] if rid else r["leg"],
+                name=r["pname"] if rid else r["name"], millis=r["pmillis"] if rid else r["millis"],
+                submitted=r["psubmitted"] if rid else r["submitted"], inev=(r["inev"] or "") if rid else "",
+                verdict=r["verdict"] if rid else None, marks=[], boards=0, via_stages=True,
+                pos=None, bleg=None, bms=None)
+            if not rid:             # the board row itself: the queue's Approve and Reject name it
+                it["player"] = r["player"]
+        it["boards"] += 1
+        if rid and r["replay_id"] == rid:
+            it["via_stages"] = False
+        for w in r["marks"].split():
+            if w not in it["marks"]:
+                it["marks"].append(w)
+        pos = r["ahead"] + 1 if r["ahead"] < REVIEW_TOP else None
+        if pos is not None and (it["pos"] is None or (pos, r["leg"]) < (it["pos"], it["bleg"])):
+            it.update(pos=pos, bleg=r["leg"], bms=r["millis"])
+    out = list(items.values())
+    for it in out:
+        it["marks"] = " ".join(it["marks"])
+        if it["norec"]:
+            it["via_stages"] = False
+    out.sort(key=lambda i: (i["pos"] is None, i["pos"] or 0, i["bleg"] or 0, -i["submitted"], -(i["rid"] or 0)))
+    return out, nxt, partial
+
+
+def review_norec(conn, row):
+    """True when ranked board row `row` (map, track, leg, style, player, submitted) is a time with no recording as
+    the queue joins it (_REVIEW_RID is NULL): what surfd.reject_row may take off the board."""
+    got = conn.execute("SELECT (" + _REVIEW_RID + ") FROM runs r WHERE r.map = ? AND r.track = ? AND r.leg = ?"
+                       " AND r.tier = 'ranked' AND r.style = ? AND r.player = ? AND r.submitted = ?", row).fetchone()
+    return got is not None and got[0] is None
+
+
+def review_seen_rows(conn, rid=None, row=None):
+    """The ranked board rows (map, track, leg, style, player, submitted) the queue can list (marked, not TAS, not
+    admin-ranked) that the queue's Approve of recording `rid` (its own row and its run's stage rows) or of board row
+    `row` (no recording) covers."""
+    cols = "SELECT map, track, leg, style, player, submitted FROM runs"
+    listed = " AND marks <> '' AND style <> 'tas' AND (' ' || marks || ' ') NOT LIKE '% admin:ranked %'"
+    if row is not None:
+        return conn.execute(cols + " WHERE map = ? AND track = ? AND leg = ? AND tier = 'ranked' AND style = ?"
+                            " AND player = ? AND submitted = ?" + listed, row).fetchall()
+    rep = conn.execute("SELECT map, track, leg, player, runid FROM replays WHERE id = ?", (rid,)).fetchone()
+    out = conn.execute(cols + " WHERE replay_id = ? AND tier = 'ranked'" + listed, (rid,)).fetchall()
+    if rep is not None and rep["leg"] == 0 and rep["runid"] not in ("", "-"):
+        out += conn.execute(cols + " WHERE map = ? AND track = ? AND player = ? AND runid = ? AND +leg > 0"
+                            " AND +replay_id = 0 AND tier = 'ranked'" + listed,
+                            (rep["map"], rep["track"], rep["player"], rep["runid"])).fetchall()
+    return out
 
 
 # The admin board (Lex, 7 Dec: run tags are admin-only): the boards the public site ranks -- ranked rows, and the
@@ -2060,18 +2223,25 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         rank_run = runs.get("rank_run")     # P2177: absent in older test harnesses
         marks_preview = runs.get("marks_preview")
         board = runs.get("board")           # the admin board's surfd half; absent in older test harnesses
+        would_be = runs.get("would_be")     # P2292: a held run's place on the ranked board
+        tournament = runs.get("tournament")  # P2292: flagged tournament scores and their Void
+        reject_row = runs.get("reject_row")      # P2292: the queue's Reject of a time with no recording
+        unreject_row = runs.get("unreject_row")
+        reject_tier = runs.get("reject_tier")
+        race_marked = runs.get("race_marked")    # P2292: mode-board bests with check reasons
         stage_counts = runs["stage_counts"]
         public_state = runs["public_state"]
         rank_of = runs["rank_of"]
         leg_dir = runs["leg_dir"]
         max_errors = runs["max_errors"]
 
-        def run_row(row):
+        def run_row(row, seen=frozenset()):
             out = dict(row)
             for k in ("standing", "error", "pending", "stage_note"):
                 out[k] = bool(out[k])
             out["legdir"] = leg_dir(row["track"], row["leg"])
-            out["public"] = public_state(row["verdict"], row["decision"])
+            out["public"] = public_state(row["verdict"], row["decision"], row["tier"], row["style"], row["marks"],
+                                         row["id"] in seen)
             out["why"] = explain_verdict(row["verdict"], row["reason"])
             return out
 
@@ -2082,6 +2252,298 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             return render_template("admin_runs.html", csrf=csrf_token(),
                                    states=list(RUN_STATES),
                                    have_bans=bans is not None)
+
+        # P2292: the queue's sorted page per filter and cursor, and so the menu's count, for REVIEW_CACHE_SECONDS
+        # (one worker: every admin page's count must not re-read the queue), a failed read for
+        # REVIEW_FAIL_SECONDS. Any review or Approve clears both, and a read that began before the clear is not kept.
+        review_cache = {}
+        review_lock = threading.Lock()
+        review_gen = [0]
+
+        def review_forget():
+            with review_lock:
+                review_cache.clear()
+                review_gen[0] += 1
+
+        def review_list_cached(unchecked, before=None):
+            """-> (items, next, partial); raises ReadLimit or sqlite3.Error, from memory while a failure is fresh."""
+            from simcheck import ReadLimit
+            key = (unchecked, before)
+            with review_lock:
+                hit = review_cache.get(key)
+                if hit is not None:
+                    fresh = time.monotonic() - hit[0] < (REVIEW_CACHE_SECONDS if hit[1] else REVIEW_FAIL_SECONDS)
+                    if fresh and hit[1]:
+                        return hit[2]
+                    if fresh:
+                        raise ReadLimit() if hit[2] == "read_limit" else sqlite3.OperationalError(hit[2])
+                gen = review_gen[0]
+            conn = db_connect()
+            try:
+                got, ok = review_items(conn, unchecked, before), True
+            except ReadLimit:
+                got, ok = "read_limit", False
+            except sqlite3.Error as exc:
+                got, ok = "queue read failed earlier: %s" % str(exc)[:200], False
+                log.exception("admin review read failed: %s", exc)
+            finally:
+                conn.close()
+            ttl = REVIEW_CACHE_SECONDS if ok else REVIEW_FAIL_SECONDS
+            with review_lock:
+                if ttl > 0 and review_gen[0] == gen:
+                    if len(review_cache) >= 64:
+                        review_cache.clear()
+                    review_cache[key] = (time.monotonic(), ok, got)
+            if not ok:
+                raise ReadLimit() if got == "read_limit" else sqlite3.OperationalError(got)
+            return got
+
+        def review_cursor(raw):
+            """`before` as (submitted, rowid); None for the first page; False when malformed."""
+            if not raw:
+                return None
+            m = REVIEW_CURSOR.match(raw)
+            return (int(m.group(1)), int(m.group(2))) if m else False
+
+        @bp.get("/review")
+        def review_page():
+            if not logged_in():
+                return to_login()
+            return render_template("admin_review.html", csrf=csrf_token(), scan=REVIEW_SCAN)
+
+        @bp.get("/api/review")
+        def review_list():
+            # The whole sorted page in one reply: the browser shows it `limit` rows at a time and drops a row it acts
+            # on. A re-read after an action re-sorts the page, so offsets into it would skip or repeat rows.
+            if not logged_in():
+                return jsonify({"ok": False, "error": "not logged in"}), 401
+            before = review_cursor(request.args.get("before", ""))
+            if before is False:
+                return jsonify({"ok": False, "error": "bad cursor"}), 400
+            unchecked = request.args.get("unchecked") == "1"
+            from simcheck import ReadLimit
+            try:
+                items, nxt, partial = review_list_cached(unchecked, before)
+            except ReadLimit:
+                return jsonify({"ok": False, "state": "read_limit",
+                                "error": "the queue is too large to read in one request"}), 503
+            except sqlite3.Error:
+                return jsonify({"ok": False, "error": "storage error"}), 500
+            rows = [dict(i) for i in items]
+            for r in rows:
+                r["legdir"] = leg_dir(r["track"], r["leg"])
+            return jsonify({"ok": True, "open": len(items), "more": nxt is not None,
+                            "next": "%d-%d" % nxt if nxt else None, "partial": partial,
+                            "before": "%d-%d" % before if before else "", "scan": REVIEW_SCAN,
+                            "unchecked": unchecked, "limit": RUNS_PAGE, "rows": rows})
+
+        @bp.get("/api/review/count")
+        def review_open():
+            if not logged_in():
+                return jsonify({"ok": False, "error": "not logged in"}), 401
+            from simcheck import ReadLimit
+            try:
+                items, nxt, _partial = review_list_cached(False)
+            except ReadLimit:
+                return jsonify({"ok": False, "state": "read_limit", "error": "read limit"}), 503
+            except sqlite3.Error:
+                return jsonify({"ok": False, "error": "storage error"}), 500
+            return jsonify({"ok": True, "open": len(items), "more": nxt is not None})
+
+        def review_row_form(f, shown):
+            """A board row named by the form: (map, track, leg, style, player, submitted)."""
+            if not (re.fullmatch(r"[A-Za-z0-9_.+-]{1,64}", f.get("map", ""))
+                    and RID_TEXT.match(f.get("track", "")) and RID_TEXT.match(f.get("leg", ""))
+                    and re.fullmatch(r"[a-z]{1,16}", f.get("style", ""))
+                    and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", f.get("player", ""))):
+                raise AdminError("a board row needs map, track, leg, style and player")
+            return (f["map"], int(f["track"]), int(f["leg"]), f["style"], f["player"], int(shown))
+
+        @bp.post("/api/review/seen")
+        @control
+        def review_seen():
+            """The queue's Approve: board rows looked at and kept (review_seen `seen`; the board is unchanged)."""
+            note = clean_note(request.form.get("note", ""))
+            raw = request.form.get("rid", "").strip()
+            shown = request.form.get("submitted", "").strip()
+            if not RID_TEXT.match(shown):
+                raise AdminError("submitted must be the run's submitted time")
+            if raw:
+                if not RID_TEXT.match(raw):
+                    raise AdminError("rid must be a replay id")
+                rid, row = int(raw), None
+            else:
+                rid, row = None, review_row_form(request.form, shown)
+            now = int(time.time())
+            conn = db_connect()
+            try:
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    if rid is not None:
+                        rep = conn.execute("SELECT submitted FROM replays WHERE id = ?", (rid,)).fetchone()
+                        if rep is None:
+                            raise AdminError("no such replay: %d" % rid)
+                        if rep[0] != int(shown):
+                            raise RunChanged("the run changed -- reload")
+                    rows = review_seen_rows(conn, rid, row)
+                    if not rows:
+                        raise RunChanged("nothing of that run stands marked on a board now -- reload")
+                    for r in rows:
+                        conn.execute("INSERT INTO review_seen (map, track, leg, style, player, submitted, decision,"
+                                     " note, at) VALUES (?, ?, ?, ?, ?, ?, 'seen', ?, ?) ON CONFLICT (map, track, leg,"
+                                     " style, player, submitted) DO UPDATE SET decision = excluded.decision,"
+                                     " note = excluded.note, at = excluded.at", tuple(r) + (note, now))
+            except sqlite3.Error as exc:
+                log.exception("admin review seen failed: %s", exc)
+                raise AdminError("storage error")
+            finally:
+                conn.close()
+            review_forget()
+            what = "replay %d" % rid if rid is not None else "board row %s/%d/%d" % (row[0], row[1], row[2])
+            log.info("admin: %s looked at, %d board row(s) kept (from %s)", what, len(rows), client_ip())
+            return "%s looked at: %d board row%s kept" % (what, len(rows), "" if len(rows) == 1 else "s")
+
+        if reject_row is not None:
+            @bp.post("/api/review/reject")
+            @control
+            def review_reject():
+                """The queue's Reject of a time with no recording (surfd.reject_row); /api/review/unreject undoes it."""
+                shown = request.form.get("submitted", "").strip()
+                if not RID_TEXT.match(shown):
+                    raise AdminError("submitted must be the time's submitted time")
+                row = review_row_form(request.form, shown)
+                note = clean_note(request.form.get("note", ""))
+                conn = db_connect()
+                try:
+                    with conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        if not review_norec(conn, row):
+                            if conn.execute("SELECT 1 FROM runs WHERE map = ? AND track = ? AND leg = ?"
+                                            " AND tier = 'ranked' AND style = ? AND player = ? AND submitted = ?",
+                                            row).fetchone() is None:
+                                raise RunChanged("that time is not on the ranked board now -- reload")
+                            raise AdminError("that time has a recording: reject it on its run page")
+                        try:
+                            result = reject_row(conn, row, note, int(time.time()))
+                        except LookupError as exc:
+                            raise RunChanged(str(exc) + " -- reload")
+                        except ValueError as exc:
+                            raise AdminError(str(exc))
+                except sqlite3.Error as exc:
+                    log.exception("admin reject of a board row failed: %s", exc)
+                    raise AdminError("storage error")
+                finally:
+                    conn.close()
+                review_forget()
+                log.info("admin: board row %s/%d/%d/%s %s rejected (no recording): %s; note %r (from %s)",
+                         row[0], row[1], row[2], row[3], row[4], result, note, client_ip())
+                return "board row %s/%d/%d rejected: %s" % (row[0], row[1], row[2], result)
+
+            @bp.post("/api/review/unreject")
+            @control
+            def review_unreject():
+                shown = request.form.get("submitted", "").strip()
+                if not RID_TEXT.match(shown):
+                    raise AdminError("submitted must be the time's submitted time")
+                row = review_row_form(request.form, shown)
+                conn = db_connect()
+                try:
+                    with conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            result = unreject_row(conn, row)
+                        except LookupError as exc:
+                            raise RunChanged(str(exc) + " -- reload")
+                except sqlite3.Error as exc:
+                    log.exception("admin unreject of a board row failed: %s", exc)
+                    raise AdminError("storage error")
+                finally:
+                    conn.close()
+                review_forget()
+                log.info("admin: board row %s/%d/%d/%s %s reject undone: %s (from %s)",
+                         row[0], row[1], row[2], row[3], row[4], result, client_ip())
+                return "board row %s/%d/%d: reject undone, %s" % (row[0], row[1], row[2], result)
+
+            @bp.get("/api/review/rejected")
+            def review_rejected():
+                """The newest REVIEW_REJECTED_SHOWN rejects of times with no recording, with the time each keeps."""
+                if not logged_in():
+                    return jsonify({"ok": False, "error": "not logged in"}), 401
+                conn = db_connect()
+                try:
+                    rows = []
+                    for s_ in conn.execute("SELECT map, track, leg, style, player, submitted, note, at"
+                                           " FROM review_seen WHERE decision = 'reject' ORDER BY at DESC LIMIT ?",
+                                           (REVIEW_REJECTED_SHOWN,)).fetchall():
+                        r = conn.execute("SELECT name, millis, marks FROM runs WHERE map = ? AND track = ?"
+                                         " AND leg = ? AND tier = ? AND style = ? AND player = ?",
+                                         (s_["map"], s_["track"], s_["leg"], reject_tier(s_["submitted"]),
+                                          s_["style"], s_["player"])).fetchone()
+                        rows.append(dict(s_, name=r["name"] if r else None, millis=r["millis"] if r else None,
+                                         marks=r["marks"] if r else "", kept=r is not None,
+                                         legdir=leg_dir(s_["track"], s_["leg"])))
+                except sqlite3.Error as exc:
+                    log.exception("admin rejected list db error: %s", exc)
+                    return jsonify({"ok": False, "error": "storage error"}), 500
+                finally:
+                    conn.close()
+                return jsonify({"ok": True, "rows": rows, "limit": REVIEW_REJECTED_SHOWN})
+
+        if race_marked is not None:
+            @bp.get("/api/review/race")
+            def review_race():
+                """P2292: standing mode-board bests (lobbyrace) whose finish carried check reasons; a list only."""
+                if not logged_in():
+                    return jsonify({"ok": False, "error": "not logged in"}), 401
+                conn = db_connect()
+                try:
+                    rows = race_marked(conn, REVIEW_RACE_SHOWN)
+                except sqlite3.Error as exc:
+                    log.exception("admin race marks db error: %s", exc)
+                    return jsonify({"ok": False, "error": "storage error"}), 500
+                finally:
+                    conn.close()
+                return jsonify({"ok": True, "rows": rows, "limit": REVIEW_RACE_SHOWN})
+
+        if tournament is not None:
+            @bp.get("/api/review/tournament")
+            def review_tournament():
+                if not logged_in():
+                    return jsonify({"ok": False, "error": "not logged in"}), 401
+                conn = db_connect()
+                try:
+                    rows = tournament["flagged"](conn)
+                except sqlite3.Error as exc:
+                    log.exception("admin tournament review db error: %s", exc)
+                    return jsonify({"ok": False, "error": "storage error"}), 500
+                finally:
+                    conn.close()
+                return jsonify({"ok": True, "rows": rows})
+
+            @bp.post("/api/tournament/void")
+            @control
+            def tournament_void():
+                """Record-only: a note on the score; standings, settle and the lobby are untouched."""
+                mid, runid = request.form.get("match", ""), request.form.get("runid", "")
+                if not re.fullmatch(r"[0-9a-f]{1,64}", mid) or not re.fullmatch(r"[0-9a-f]{16,64}", runid):
+                    raise AdminError("match and runid must be the score's ids")
+                note = clean_note(request.form.get("note", ""))
+                conn = db_connect()
+                try:
+                    with conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            reply = tournament["void"](conn, mid, runid, note, int(time.time()))
+                        except tournament["refusal"] as exc:
+                            raise AdminError(str(exc))
+                except sqlite3.Error as exc:
+                    log.exception("admin tournament void failed: %s", exc)
+                    raise AdminError("storage error")
+                finally:
+                    conn.close()
+                log.info("admin: tournament %s score %s void (record only): %r (from %s)", mid, runid, note,
+                         client_ip())
+                return reply
 
         @bp.get("/top10")
         def top10_page():
@@ -2216,6 +2678,14 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             try:
                 counts, rows = list_runs(conn, state, q, offset, max_errors)
                 through = receipts_through(conn) if key_tables(conn) else 0
+                # P2292: the page's ranked marked rows the review queue's Approve covered (review_seen)
+                ids = [r["id"] for r in rows if r["tier"] == "ranked" and r["marks"]]
+                seen = {x[0] for x in conn.execute(
+                    "SELECT r.replay_id FROM runs r JOIN review_seen s ON s.map = r.map AND s.track = r.track"
+                    " AND s.leg = r.leg AND s.style = r.style AND s.player = r.player AND s.submitted = r.submitted"
+                    " AND s.decision = 'seen' WHERE r.tier = 'ranked' AND r.replay_id IN (%s)"
+                    % ",".join("?" * len(ids)), ids)
+                        } if ids else set()
             except sqlite3.Error as exc:
                 log.exception("admin runs db error: %s", exc)
                 return jsonify({"ok": False, "error": "storage error"}), 500
@@ -2224,7 +2694,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             return jsonify({"ok": True, "state": state, "q": q, "offset": offset,
                             "limit": RUNS_PAGE, "counts": counts,
                             "receipts_through": through, "now": int(time.time()),
-                            "rows": [run_row(r) for r in rows]})
+                            "rows": [run_row(r, seen) for r in rows]})
 
         @bp.get("/api/run/<int:rid>")
         def run_detail(rid):
@@ -2274,6 +2744,21 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                     " AND tier IN ('ranked', 'community')"
                     " ORDER BY tier LIMIT 1", (rid,)).fetchone()
                 rank, of = rank_of(conn, *stand) if stand else (0, 0)
+                # P2292 (D2): a held run is on no public board; where it would stand on the ranked one
+                held = (stand is not None and stand["tier"] == "community" and row["style"] != "tas"
+                        and row["kind"] == "run")
+                if held and would_be is not None:
+                    rank, of = would_be(conn, stand["map"], stand["track"], stand["leg"], stand["style"],
+                                        stand["millis"], stand["submitted"], stand["player"])
+                # P2292: the board rows the review queue's Approve of this recording covers, and its latest Approve
+                cover = review_seen_rows(conn, rid)
+                seen = None
+                for c in cover:
+                    got = conn.execute(
+                        "SELECT at, note FROM review_seen WHERE map = ? AND track = ? AND leg = ? AND style = ?"
+                        " AND player = ? AND submitted = ? AND decision = 'seen'", tuple(c)).fetchone()
+                    if got is not None and (seen is None or got["at"] > seen["at"]):
+                        seen = got
                 stages = stage_counts(conn, rid)
                 rcpt = receipt_for(conn, rid, row["runid"] if "runid" in row.keys()
                                    else "", own_association_budget=True)
@@ -2293,11 +2778,17 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
             run["pending"] = not row["checked"] and errs < max_errors
             if marks_preview is not None and "marks" in row.keys():
                 run["marks_file"] = marks_preview(row)     # P2177: a run filed before marks, from its file
+            marks = row["marks"] if "marks" in row.keys() else ""
+            verdict = latest["verdict"] if latest else None
             return jsonify({
                 "ok": True, "run": run,
-                "public": public_state(latest["verdict"] if latest else None,
-                                       decision),
-                "standing": {"on_board": stand is not None, "rank": rank, "of": of,
+                "public": public_state(verdict, decision, row["tier"], row["style"], marks, seen is not None),
+                # P2292: on a recording the review queue lists (a board row it covers, looked at or not; not held)
+                # whose replay check is not a PASS, Approve is the queue's (review_seen); else the review below.
+                "approve_seen": verdict != "PASS" and decision is None and not held and bool(cover),
+                "review_seen": dict(seen) if seen is not None else None,
+                "standing": {"on_board": stand is not None and not held, "held": held,
+                             "rank": rank, "of": of,
                              "stages": stages[0] if stages else 0,
                              "stages_hidden": stages[1] if stages else 0,
                              "stages_aside": stages[2] if stages else 0,
@@ -2435,6 +2926,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                 raise AdminError("storage error")
             finally:
                 conn.close()
+            review_forget()
             log.info("admin: replay %d %s, %s (from %s)", rid, action, result,
                      client_ip())
             return "replay %d %s: %s" % (rid, {

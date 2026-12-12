@@ -16,7 +16,7 @@
 <header>
   <!-- sitenav:admin page=maps -->
   <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
-  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps" aria-current="page">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps" aria-current="page">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
   <!-- /sitenav -->
 <span class="spacer"></span><form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Sign out</button></form></header>
 <main>

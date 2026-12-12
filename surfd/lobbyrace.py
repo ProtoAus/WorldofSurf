@@ -13,6 +13,16 @@ CS16_CAPABLE = 2  # 1 is the older lobby race protocol, without Source CS16 timi
 RATES = {"goldsrc250": 250.0, "ahop": 1 / 0.015, "cs16": 100.0}
 NAME = re.compile(r"[a-z0-9_][a-z0-9_.-]{0,62}")
 COURSE = re.compile(r"([a-f0-9]{8}):([a-f0-9]{64})")
+# P2292: the lobby's `why=w1,w2` on a mode finish (sv_timer.qc SV_GapWords, tournament_rules.SCORE_WHY's words);
+# any other word is "other".  Kept in lobby_race_marks for the admin review page only.
+WHY_WORDS = frozenset(("input", "slowclock", "nocounts", "noclock", "nomap", "noruleset", "nojournal", "bank",
+                       "retry", "unrec", "startlag"))
+# P2292: the marks of a standing personal best, keyed as lobby_race_bests and stamped with its `achieved`, so a best
+# a later write replaced (an older generation's store, which knows no marks) matches none.  Its own table: the
+# older generations' store inserts lobby_race_bests positionally.  ON THE LIVE DATABASE A HAND STEP BEFORE STAGING.
+MARKS_SQL = ("CREATE TABLE IF NOT EXISTS lobby_race_marks (race TEXT NOT NULL, map TEXT NOT NULL,"
+             " track INTEGER NOT NULL, leg INTEGER NOT NULL, player TEXT NOT NULL, marks TEXT NOT NULL,"
+             " achieved INTEGER NOT NULL, PRIMARY KEY (race, map, track, leg, player))")
 
 
 def schema(db):
@@ -39,6 +49,9 @@ def schema(db):
             map TEXT NOT NULL, board TEXT NOT NULL, first_seen INTEGER NOT NULL,
             PRIMARY KEY (map, board)
         )""")
+        # P2292: a hand step on the live database (MARKS_SQL), so a start that finds it writes nothing.
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lobby_race_marks'").fetchone():
+            db.execute(MARKS_SQL)
 
 
 def source_surf(mapname):
@@ -104,12 +117,41 @@ def allows(race, mapname, mapmeta):
     return race == "ahop" and (mapname.startswith("ahop_") or mapname in ahop_maps(mapmeta))
 
 
-def store(db, race, mapname, track, leg, player, name, millis, now):
-    db.execute("""INSERT INTO lobby_race_bests VALUES (?,?,?,?,?,?,?,?)
+def why_of(raw):
+    """P2292: a mode finish's `why=w1,w2` as space-separated sorted WHY_WORDS ('other' for the rest), '' for none."""
+    words = {w if w in WHY_WORDS else "other" for w in str(raw or "")[:256].replace(" ", "").split(",")[:16] if w}
+    return " ".join(sorted(words))
+
+
+def store(db, race, mapname, track, leg, player, name, millis, now, marks=""):
+    """Keep the player's best; -> True when this finish is it now.  P2292: its `marks` (why_of) go with it into
+    lobby_race_marks, and a new best without marks clears the old one's."""
+    stored = db.execute("""INSERT INTO lobby_race_bests (race, map, track, leg, player, name, millis, achieved)
+        VALUES (?,?,?,?,?,?,?,?)
         ON CONFLICT(race, map, track, leg, player) DO UPDATE SET
         name=excluded.name, millis=excluded.millis, achieved=excluded.achieved
         WHERE excluded.millis < lobby_race_bests.millis""",
-        (race, mapname, track, leg, player, name, millis, now))
+        (race, mapname, track, leg, player, name, millis, now)).rowcount > 0
+    if stored and marks:
+        db.execute("""INSERT INTO lobby_race_marks (race, map, track, leg, player, marks, achieved)
+            VALUES (?,?,?,?,?,?,?) ON CONFLICT(race, map, track, leg, player) DO UPDATE SET
+            marks=excluded.marks, achieved=excluded.achieved""", (race, mapname, track, leg, player, marks, now))
+    elif stored:
+        db.execute("DELETE FROM lobby_race_marks WHERE race=? AND map=? AND track=? AND leg=? AND player=?",
+                   (race, mapname, track, leg, player))
+    return stored
+
+
+def marked(db, limit):
+    """P2292, admin only: standing mode bests that carry marks, newest first, each with its board place."""
+    return [dict(row) for row in db.execute("""SELECT k.race, k.map, k.track, k.leg, k.player, k.marks,
+            b.name, b.millis, b.achieved,
+            (SELECT COUNT(*) FROM lobby_race_bests o WHERE o.race = b.race AND o.map = b.map AND o.track = b.track
+               AND o.leg = b.leg AND (o.millis < b.millis OR (o.millis = b.millis AND (o.achieved < b.achieved
+               OR (o.achieved = b.achieved AND o.player < b.player))))) + 1 AS pos
+          FROM lobby_race_marks k JOIN lobby_race_bests b ON b.race = k.race AND b.map = k.map AND b.track = k.track
+           AND b.leg = k.leg AND b.player = k.player AND b.achieved = k.achieved
+         WHERE k.marks <> '' ORDER BY k.achieved DESC, k.race, k.map, k.player LIMIT ?""", (limit,))]
 
 
 def board(db, race, mapname, track, leg):

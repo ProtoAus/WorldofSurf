@@ -312,7 +312,7 @@ def review_section(pw_hash, pw):
     check("counts per state",
           j["counts"], {"queue": 1, "hold": 1, "pass": 1, "refuse": 0, "error": 1,
                         "pending": 2, "approved": 0, "rejected": 0, "keys": 0,
-                        "stages": 0, "all": 5})
+                        "stages": 0, "held": 0, "all": 5})
     check("row keys", set(j["rows"][0]), ROW_KEYS)
     check("the HOLD row", {k: j["rows"][0][k] for k in
                            ("verdict", "decision", "public", "standing", "legdir")},
@@ -447,7 +447,7 @@ def review_section(pw_hash, pw):
            "replay online %d" % hal])
     check("...the file, standing and review",
           (d["run"]["file"], d["standing"], d["review"]["note"], d["public"]),
-          (True, {"on_board": True, "rank": 2, "of": 4, "stages": 0, "stages_hidden": 0,
+          (True, {"on_board": True, "held": False, "rank": 2, "of": 4, "stages": 0, "stages_hidden": 0,
                   "stages_aside": 0, "stages_linked": True},
            "looked fine", "verified"))
     check("control: the public board never carries the reason",

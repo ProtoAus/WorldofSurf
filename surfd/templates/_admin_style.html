@@ -165,38 +165,23 @@
   document.addEventListener("focusout", hide);
   document.addEventListener("scroll", hide, true);
 })();
-// P2177: surfd's runs/replays.marks (run_marks) in words. A ranked row carries only checking gaps; a community
-// row also names what kept it off (banned input, slow motion, a reason nobody knows).
-const MARK_WORDS = {nojournal: "no input journal", noruleset: "no ruleset", nomap: "other copy of the map",
-  noclock: "old server clock", nocounts: "cursor-mode input", slowclock: "slow motion",
-  "in:changed": "input changed mid-run", "in:silent": "game sent no input report", "in:platform": "platform",
-  "in:keyguard": "key guard could not run", "in:scriptguard": "game too old to count scripts",
-  "in:padcount": "game too old to report controllers", "in:rawinput": "raw input off", "in:m_filter": "m_filter on",
-  "in:m_accel": "mouse acceleration on", "in:rawmice": "raw input found no mouse", "in:move": "move input above 450",
-  "in:clicks": "injected clicks allowed", "in:touchpad": "touchpad allowed",
-  "in:keys": "key guard not dropping keys (in_keyguard off, or its pause after a held key)",
-  "in:prefix": "an earlier session's input (reason not kept)", "in:unknown": "unknown input reason",
-  "in:?": "input reason not reported", "admin:ranked": "ranked by an admin"};
-// sh_defs.qc PW_*: the bits of lapse's last field (which settings flipped mid-run).
-// Each with both readings: the admin decides (review round 3).
-const PW_BIT_WORDS = {1: "raw input off", 2: "m_filter", 3: "accel",
-  4: "raw input bound no mouse (in_restart, or the raw-input bypass that lets injected motion in)",
-  9: "injected clicks allowed", 10: "touchpad", 11: "key guard off (in_keyguard 0)",
-  12: "key guard could not run (remote play, or injected keys suspended it)",
-  15: "key guard paused (a held key's release: alt-tab, or an injected release)"};
+// P2292: the admin review queue's open count on the menu's Review tab (#navreview, tools/sitenav.py ADMIN_EVERY);
+// a page without the tab (the sign-in page) asks for nothing.
+// `more`: the count is of the newest marked board times only (older ones not read yet).
+function navReview(n, more) {
+  const b = document.getElementById("navreview");
+  if (!b) return;
+  if (n == null) {
+    fetch("/admin/api/review/count", {credentials: "same-origin"}).then(r => r.ok ? r.json() : null)
+      .then(j => { if (j && j.ok) navReview(j.open, j.more); }).catch(() => {});
+    return;
+  }
+  b.textContent = String(n) + (more ? "+" : "");
+  b.hidden = !(n > 0 || more);
+}
+document.addEventListener("DOMContentLoaded", () => navReview());
 // P2199: the stored tier "community" is where a run is held off the ranked board (no board shows it
 // since P2177); the admin pages call it "held". The stored value keeps its name.
 function tierText(tier) { return tier === "community" ? "held" : tier; }
 
-function marksText(marks) {
-  return String(marks || "").split(/\s+/).filter(Boolean).map(t => {
-    const m = /^lapse:(\d+),(\d+),(\d+),(\d+)$/.exec(t);
-    if (!m) return MARK_WORDS[t] || t;
-    const bits = Object.keys(PW_BIT_WORDS).filter(b => Number(m[4]) & (1 << Number(b))).map(b => PW_BIT_WORDS[b]);
-    return "during the run: " + m[1] + " setting change" + (m[1] === "1" ? "" : "s") + ", " + m[2] + " guard lapse"
-      + (m[2] === "1" ? "" : "s") + " (alt-tab, or injected input, UIAccess keys, piped commands), " + m[3]
-      + " script press" + (m[3] === "1" ? "" : "es") + " (alias, multi-command bind, wait, console)"
-      + (bits.length ? "; failing at some point: " + bits.join(", ") : "");
-  }).join("; ");
-}
 </script>

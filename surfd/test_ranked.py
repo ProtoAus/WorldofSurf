@@ -251,17 +251,17 @@ r = submit(m, GUID1, 900, PUB1, leg=2, runid="r5000")
 check("a stage row is the account's too",
       (answer(r)[:3], rows(m, "SELECT player, leg FROM runs WHERE leg > 0")),
       ((200, True, "ranked"), [(SID, 2)]))
-TF_NOCOUNTS = 65536    # P2177: a bit that still demotes (TF_NOJOURNAL ranks now, marked)
-r = submit(m, GUID1, 4000, PUB1, flags=TF_NOCOUNTS)
+TF_NOJOURNAL = 512     # P2292: the one checking gap that still holds a run
+r = submit(m, GUID1, 4000, PUB1, flags=TF_NOJOURNAL)
 check("an uncertifiable run of a linked install is the ACCOUNT's on the community board, and "
       "the reason is the run's, not the account's",
       (answer(r), board(m, "community")),
       ((200, True, "community", "", 1), [("community", SID, 40000)]))
 TF_SLOWCLOCK = 524288       # Patch 840: the first flags word past six digits
 r = submit(m, GUID1, 3900, PUB1, flags=TF_SLOWCLOCK)
-check("Patch 840: a slow-clock run is demoted to the community board like the others",
-      (answer(r), board(m, "community")),
-      ((200, True, "community", "", 1), [("community", SID, 39000)]))
+check("P2292: a slow-clock run ranks, with the slowclock mark",
+      (answer(r), board(m, "community"), rows(m, "SELECT marks FROM runs WHERE millis = 39000")),
+      ((200, True, "ranked", "", 1), [("community", SID, 40000)], [("slowclock",)]))
 
 print("\n--- 6. the switch")
 m = fresh(linked=None)
@@ -485,7 +485,7 @@ run_sql(m, "UPDATE accounts SET banned_at = 0")
 run_sql(m, "DELETE FROM keylinks WHERE pub = ?", (PUB1,))
 check("an unlinked install's run that is unranked for the RUN's own reason says nothing of "
       "the account: the lobby has that reason's words already",
-      answer(submit(m, GUID1, 2700, PUB1, flags=65536, runid="rJ"))[2:4], ("community", ""))
+      answer(submit(m, GUID1, 2700, PUB1, flags=512, runid="rJ"))[2:4], ("community", ""))
 linked(m, PUB1, SID)
 check("a post with no run id is read as it arrives",
       (answer(submit(m, GUID1, 2900, None, runid=""))[2:4],
@@ -631,7 +631,7 @@ linked(m, PUB1, SID)
 linked(m, PUB2, SID2, "g2")
 submit(m, GUID1, 5000, PUB1, rec=leaf(5000, GUID1))
 submit(m, GUID1, 900, PUB1, leg=2, runid="r5000")
-submit(m, GUID1, 4000, PUB1, flags=65536)               # uncertifiable: community, the account's
+submit(m, GUID1, 4000, PUB1, flags=512)                 # uncertifiable (no journal): community, the account's
 submit(m, GUID2, 6000, PUB2, rec=leaf(6000, GUID2))
 run_sql(m, "INSERT INTO runs (map, track, leg, tier, style, player, name, ticks, tickrate, millis,"
            " flags, node, runid, submitted, replay_id) VALUES ('surf_test', 0, 0, 'momentum',"

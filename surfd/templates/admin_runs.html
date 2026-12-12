@@ -6,12 +6,13 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Runs · World of Surf admin</title>
 {% include "_admin_style.html" %}
+{% include "_admin_marks.html" %}
 </head>
 <body>
 <header>
   <!-- sitenav:admin page=runs -->
   <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
-  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs" aria-current="page">Runs</a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs" aria-current="page">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
   <!-- /sitenav -->
   <span class="spacer"></span>
   <form method="post" action="/admin/logout" style="margin:0">
@@ -52,12 +53,12 @@
 const STATES = {{ states | tojson }};
 const LABEL = {queue: "Needs review", hold: "Held", pass: "Verified", refuse: "Couldn't check",
   error: "Checker error", pending: "Waiting", approved: "Approved", rejected: "Rejected",
-  keys: "Key flags", stages: "Stage rows", all: "All"};
+  keys: "Key flags", stages: "Stage rows", held: "Off the board", all: "All"};
 // P1820: every tab and badge explains itself on hover (_admin_style.html's tooltip).
 const TITLE = {
   queue: "HOLD runs nobody has reviewed yet. This is your to-do list.",
   hold: "Every HOLD: the replay ran but did not match the recording, reviewed or not.",
-  pass: "PASS: the checker re-ran the inputs and got the same run and time. Shown as VERIFIED.",
+  pass: "PASS: the checker re-ran the inputs and got the same run and time. Shown as VERIFIED wherever the run is on a board (a held run is on none).",
   refuse: "REFUSE: the checker cannot replay this kind of run yet (retry, a save, a park, spectating, an older build). Not a cheat flag; these stay on the board without the badge.",
   error: "The checker's latest attempt crashed or timed out and printed no verdict.",
   pending: "Not checked yet: the next sweep (every few minutes) will replay these.",
@@ -65,6 +66,7 @@ const TITLE = {
   rejected: "Runs you rejected: hidden from the boards.",
   keys: "Signing-key oddities (first key wins, Patch 422): a new key for a player, a key shared between players, or unsigned after signing before. A reinstall looks the same as an impostor.",
   stages: "A stage time on the boards that this run's recording did not post (Patch 425).",
+  held: "Held off the ranked board: no input journal, or held before P2292. Open one and Rank it to move it.",
   all: "Every recorded run."};
 const VERDICT_CLS = {PASS: "up", HOLD: "warn", ERROR: "down"};
 const VERDICT_TIP = {
@@ -74,11 +76,13 @@ const VERDICT_TIP = {
   ERROR: "The checker failed on this file; the sweep tries again."};
 const DECISION_CLS = {approve: "up", reject: "down"};
 const DECISION_TIP = {approve: "You approved it: shown as VERIFIED.", reject: "You rejected it: hidden, and the player's next best stands."};
-const PUBLIC_CLS = {verified: "up", hidden: "down"};
+const PUBLIC_CLS = {verified: "up", hidden: "down", held: "grey", marked: "warn"};
 const PUBLIC_TIP = {
   verified: "On the site with the VERIFIED badge.",
   plain: "On the site without a badge (not verified).",
-  hidden: "Not on the site: rejected."};
+  hidden: "Not on the site: rejected.",
+  held: "Not on the site: held off the ranked board (Rank on its page moves it).",
+  marked: "On the board; its marks put it in the Review queue (admin only)."};
 const KEY_TIP = {
   new: "This player signed with a key they have not used before. A reinstall or second PC does this too.",
   shared: "This key first signed for a different player. A shared PC does this too.",

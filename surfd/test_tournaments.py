@@ -360,6 +360,40 @@ class Rules(unittest.TestCase):
         with self.assertRaisesRegex(R.Refusal, 'already scored'):
             self.score(next_round, 'host', 100, runid='0000000000000001')
 
+    def test_flagged_score_counts_admin_only_and_void_p2292(self):
+        m = self.live()
+        m = self.score(m, 'host', 120)
+        m = self.score(m, 'host', 100, clean='0', why='input,zzz')
+        m = self.score(m, 'p1', 110, clean='0', why='startlag')
+        self.assertEqual([p['best_ticks'] for p in R.competitors(m)], [100, 110, 0])   # scored as any score is
+        self.assertEqual([(f['who'], f['why'], f['ticks'], f['void']) for f in m['_flagged']],
+                         [('host', 'input other', 100, 0), ('p1', 'startlag', 110, 0)])
+        self.assertFalse({'_flagged', '_scores'} & set(R.public(m)))
+        self.assertNotIn('_flagged', self.score(self.live(), 'host', 100, clean='1'))
+        self.assertEqual(R.score_flag({'clean': '0', 'why': 'bank,startlag'}), 'bank startlag')
+        # Void is record-only: the note goes on the score; players, revision and phase are untouched
+        rev, first = m['revision'], m['_flagged'][0]['runid']
+        v, note = R.void_score(m, first, 'looked at the demo', 1234)
+        self.assertEqual(v['players'], m['players'])
+        self.assertEqual((v['revision'], v['phase'], R.public(v)), (rev, m['phase'], R.public(m)))
+        self.assertEqual({k: v['_flagged'][0][k] for k in ('void', 'void_note', 'void_at')},
+                         {'void': 1, 'void_note': 'looked at the demo', 'void_at': 1234})
+        self.assertIn('unchanged', note)
+        self.assertEqual(m['_flagged'][0]['void'], 0)       # pure: the input match is unchanged
+        with self.assertRaisesRegex(R.Refusal, 'already void'):
+            R.void_score(v, first)
+        with self.assertRaisesRegex(R.Refusal, 'no flagged score'):
+            R.void_score(v, 'f' * 16)
+        self.assertEqual(len(R.void_score(v, v['_flagged'][1]['runid'], 'x' * 500)[0]['_flagged'][1]['void_note']),
+                         R.VOID_NOTE_MAX)
+        result = R.transition(v, 'settle', '', '', dict(observation(v), elapsed_ms=60000))
+        control = R.transition(m, 'settle', '', '', dict(observation(m), elapsed_ms=60000))
+        self.assertEqual(self.roles(result), self.roles(control))   # the settle is the one it would have been
+        late = self.score(self.live(), 'host', 100, clean='0', why='slowclock')
+        late = self.settle(late, [('p1', 110), ('p2', 120)])
+        after, note = R.void_score(late, late['_flagged'][0]['runid'])
+        self.assertEqual((self.roles(after), after['revision']), (self.roles(late), late['revision']))
+
     def test_score_tolerates_packet_arrival_jitter(self):
         # 100 ticks at 66.67/s = 1500 ms of run; start/finish are packet-arrival server times.
         m = self.live()

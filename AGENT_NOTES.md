@@ -18491,11 +18491,22 @@ clock-boundary falsifier is recorded in BACKLOG.md.
 
 ### The public web surface (`/board/`) -- what may leave the process
 
+- **ADMIN REVIEW QUEUE (P2292, Lex 12 Dec 2026).** certifiable() holds only TF_NOJOURNAL (TAS and inherited
+  effects keep their own boards); marked runs are listed in the admin review queue. /admin/review lists ranked
+  board rows with marks (built from `runs`, each joined to its recording, its run's or none), filtered in SQL and
+  paged by a (submitted, rowid) cursor under a read budget. Each page is one whole reply the browser shows in
+  slices: a re-read after an Approve re-sorts it by board place, so an offset into it skips or repeats rows.
+  Approve writes `review_seen` `seen` (it also takes a HOLD run out of Runs > Needs review); Reject is the run
+  page's, or for a time with no recording surfd.reject_row (tier `ranked@!rej:<submitted>`, which every restore
+  path misses because each names its tiers exactly or by `^`; a runid may not start with `!`; unreject_row undoes
+  it). Mode-board finishes keep the lobby's `why=` in `lobby_race_marks`, listed on the same page. `review_seen`,
+  `runs_review`, `lobby_race_marks` and `replays.inev` are a hand step on the live DB before a generation
+  (surfd.review_seen_schema, lobbyrace.schema find them and write nothing).
 - **RUN TAGS ARE ADMIN-ONLY (Lex, 7 Dec 2026).** `plat`, `pad`, `oldgame`, `marks`, `noev`/`noevbug` and every
   flag bit outside `recpublic.PUBLIC_FLAGS` (an allow-list: FS_RunClass's bits + helped/multi-session/spectate)
   leave the process only through `board_rows(tags=True)`, for /admin/board. /api/board, /board/api/map,
-  /board/api/maps and the run pages carry none: released games colour and word board rows from exactly these keys
-  (cl_online.qc Online_RowSet, m_board.qc), so leaving them out is what keeps their rows plain.
+  /board/api/maps and the run pages carry none (released games read these keys when present: cl_online.qc
+  Online_RowSet, m_board.qc).
   `_web_maps_payload` refuses a saved snapshot whose WR has them. **Recordings:** /api/replay and tasupd's
   /run/<id>.rec serve `recpublic`'s copy (no plat/pad/oldgame/inprof/inguard/prof/clockend/clk/mc/startlag, flags masked; on
   our own files `movetickrate 0` reads as the tickrate, which every reader falls back to for 0, and a lobby run's

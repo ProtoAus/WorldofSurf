@@ -28,6 +28,10 @@ NAME_BYTES = 20  # per name inside a note, so two names, a count and the winner 
 
 BUZZER_SECONDS = 120  # must match TQ_BUZZER_SECONDS in sv_tournament.qc
 JITTER_MS = 250
+# P2292: the lobby's check reasons on a score (`clean=0&why=w[,w]`, admin-only); any other word is "other".
+SCORE_WHY = frozenset(('input', 'slowclock', 'nocounts', 'noclock', 'nomap', 'noruleset', 'nojournal', 'bank',
+                       'retry', 'unrec', 'startlag'))
+VOID_NOTE_MAX = 200
 TIER_MASK = 1023 | 1 << 20
 MAP_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z')
 HEX8 = re.compile(r'[0-9a-f]{8}\Z')
@@ -419,6 +423,12 @@ def transition(original, op, actor, display, data, pool=()):
         require(runid not in m['_runs'], 'run already scored')
         require(len(m['_runs']) < 8192, 'score event limit reached; abort or settle')
         m['_runs'].append(runid)
+        # P2292: a score with check reasons is kept for the admin too (every `_` key is admin-only).
+        why = score_flag(data)
+        if why:
+            m.setdefault('_flagged', []).append(dict(runid=runid, who=target['who'], name=target['name'], ticks=ticks,
+                                                     tickrate=tickrate, generation=m['generation'],
+                                                     map=m['current_map'], why=why, void=0))
         if not target['best_ticks'] or ticks < target['best_ticks']:
             target.update(best_ticks=ticks, tickrate=tickrate)
     elif op == 'settle':
@@ -501,6 +511,28 @@ def transition(original, op, actor, display, data, pool=()):
         m['note'] = short(m['note'])
     m['revision'] += 1
     return m
+
+
+def score_flag(data):
+    """P2292: a score's `clean=0&why=...` as space-separated SCORE_WHY words ('other' for the rest), '' when clean."""
+    if str(data.get('clean', '1')) != '0':
+        return ''
+    words = {w if w in SCORE_WHY else 'other' for w in str(data.get('why', ''))[:64].split(',')[:4] if w}
+    return ' '.join(sorted(words)) or 'other'
+
+
+def void_score(match, runid, note='', at=0):
+    """P2292: an admin's Void of a flagged score -> (match, reply).  RECORD-ONLY: the score keeps `void`, the admin's
+    note and when; standings, settle and the lobby are untouched (no player field or revision moves: the lobby
+    rebuilds only on a new revision and posts only finishes faster than its own best, so a changed best here would
+    disagree with it for the rest of the round)."""
+    m = copy.deepcopy(match)
+    entry = next((f for f in m.get('_flagged', []) if isinstance(f, dict) and f.get('runid') == runid), None)
+    require(entry is not None, 'no flagged score with that run id')
+    require(not entry.get('void'), 'that score is already void')
+    entry.update(void=1, void_note=str(note or '')[:VOID_NOTE_MAX], void_at=int(at or 0))
+    return m, 'void recorded on the score; standings, settle and the lobby are unchanged'
+
 
 
 RATING_START, RATING_K = 1000.0, 32.0

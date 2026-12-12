@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P2177: admin's Rank (surfd.rank_run) moves a community run to the ranked board, marked, through restand and
-_stage_move; it refuses rejected, TAS, already-ranked and (ranked means linked) unlinked runs. python3 test_rank_run.py"""
+_stage_move; it refuses rejected, TAS, already-ranked and (ranked means linked) unlinked runs; since P2292 slow motion
+and cursor input are the admin's call too. python3 test_rank_run.py"""
 import hashlib
 import importlib
 import os
@@ -58,6 +59,9 @@ def post(m, player, ticks, flags, leaf=None, runid=None, **kw):
                 tickrate="100", flags=str(flags), node="p27510", runid=runid or "r" + player)
     if leaf:
         form["rec"] = leaf
+    # P2292: these rank now; the fixture files them held, as a pre-P2292 surfd did (a lobby may ask for a lower tier)
+    if flags & (m.TF_NOPROFILE | m.TF_NOCOUNTS | m.TF_SLOWCLOCK):
+        form["tier"] = "community"
     form.update({k: str(v) for k, v in kw.items()})
     r = m.app.test_client().post("/api/run", data=form, environ_base={"REMOTE_ADDR": "127.0.0.1"})
     return r.get_json() if r.status_code == 200 else r.status_code
@@ -164,8 +168,15 @@ db.commit()
 db.close()
 check("a rejected run is refused", rank(m, rid_of(m, "rej", 31000)), "refused: rejected: clear the reject first")
 check("a TAS run is refused", rank(m, rid_of(m, "tas", 32000)), "refused: only a community run moves (this one is community tas)")
-check("slow motion is refused", rank(m, rid_of(m, "slo", 32500)),
-      "refused: slow motion, cursor input, TAS or an inherited effect never ranks")
+check("P2292: an admin may rank slow motion by hand", rank(m, rid_of(m, "slo", 32500)),
+      "ranked, board row moved, 0 stage rows moved")
+check("...marked so", q(m, "SELECT tier, marks FROM runs WHERE player='slo'"), [("ranked", "slowclock admin:ranked")])
+post(m, "cur", 3255, m.TF_NOCOUNTS, rec(m, "cur", 3255, "rcur", m.TF_NOCOUNTS))
+verdict(m, rid_of(m, "cur", 32550), "PASS")
+check("P2292: ...and cursor-mode input", rank(m, rid_of(m, "cur", 32550)), "ranked, board row moved, 0 stage rows moved")
+post(m, "bnk", 3256, m.TF_BANKTAINT | m.TF_SEGMENT, rec(m, "bnk", 3256, "rbnk", m.TF_BANKTAINT | m.TF_SEGMENT))
+check("control: an inherited effect is never filed at all", q(m, "SELECT COUNT(*) FROM replays WHERE player='bnk'"),
+      [(0,)])
 check("a held replay is refused until approved", rank(m, rid_of(m, "hld", 32600)),
       "refused: the replay check says HOLD: watch it and Approve first")
 db = sqlite3.connect(m.DB_PATH)

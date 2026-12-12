@@ -411,7 +411,12 @@ key, gets a 403, and keeps its times locally, which is the Local tab and is
 already built (`cl_scores.qc`).
 
 A submitter may ask for a *lower* tier than it is entitled to, and never a
-higher one. A run carrying `TF_NOJOURNAL` or `TF_NORULESET` is demoted to
+higher one. P2292 (Lex, 12 Dec 2026): only a run carrying `TF_NOJOURNAL` is
+held on community; marked runs are listed in the admin review queue
+(`/admin/review`, `/admin/api/review`, the open count at
+`/admin/api/review/count`; Approve there writes `review_seen`, and Reject of
+a time with no recording is `/admin/api/review/reject`).
+Originally a run carrying `TF_NOJOURNAL` or `TF_NORULESET` was demoted to
 community whatever it asked for: both describe a hole in the *certification*
 rather than something the player did, so neither may call anyone a cheat, and
 a demotion is the quiet gate this tree prefers to an accusation. **This is the
