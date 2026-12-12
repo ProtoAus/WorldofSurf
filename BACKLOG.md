@@ -7,8 +7,6 @@
   profile preview only); the Quake body does (cl_quakeplayer.qc QP_SelfFrame -> Xmas_HatQuake).
 - Other players' stock bodies lose the hat by a speed-drop heuristic (cl_xmas.qc Xmas_BodyCrash), untested online.
 - winter_info / weather_info compared the whole command line and never answered; fixed to argv(0) in P2287.
-- surf_utopia's start is under glass with more roof above it, so no snow falls there (correct, by the rule "only
-  where the sky is open"); say if such maps should snow anyway.
 
 ## P2285/P2286 QuakeC precedence trap -- fixed on main by P2286 (12 Dec 2026)
 - fteqcc binds `=` before `&&`/`||` (`x = a && b` stores a), parses `a && b ? x : y` as `a && (b ? x : y)` and
