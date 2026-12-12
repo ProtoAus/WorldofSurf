@@ -1,6 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 12 Dec 2026: PENDING — P2287 Santa hat for signing in at the main menu (worldofsurf-77)
+## 12 Dec 2026: LIVE 08:26:37Z UTC — P2287 Santa hat for signing in at the main menu (worldofsurf-77)
+
+surfd runs generation 971aa908 (/srv/nvme/agent-work/gen2287-20261212-77/primary = 35937d65's runtime + inventory.py
+e002a5b2 (live file + P2287 only, without P1903's Developer text) + social.py 2eaf2bf6), drop-in installed by Lex 08:26:07Z,
+35937d65 stays OPEN as the rollback target (swap2287.sh rollback). The next generation starts from 971aa908. Postflight:
+no 5xx after reopen; test_inventory (26) + test_social (92) passed on the staged runtime on the Pi. The section below is delivered.
 
 Lex: everyone who starts the game and reaches the main menu with a linked account gets the Santa hat, Dec 1..Jan 8.
 Deploy `surfd/inventory.py` + `surfd/social.py` from WorldofSurf 2e5708c8 (or later main) on top of the live 35937d65
