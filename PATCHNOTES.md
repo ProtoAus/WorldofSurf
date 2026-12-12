@@ -21,6 +21,11 @@
 
 ## next
 
+### P2290 Frame cap outside runs, and "+jump;" binds
+
+- Your own frame caps work again when the game is in the background or minimized and you are not on a run. While you play, and during your own run, the frame rate still never drops under the tick rate (66.67 surf, 100 bhop).
+- A bind like bind space "+jump;" now works exactly like bind space +jump.
+
 ### P2288 Save states in the start zone stay clean
 
 - Loading a save you left in a start zone no longer makes the attempt segmented just because it was moving a little. It loads clean unless it carries 290 u/s or more, or was in the air.

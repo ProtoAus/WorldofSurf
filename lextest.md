@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2290 Frame cap outside runs, "+jump;" binds
+
+- Needs the next client. Set cl_maxfps 30 and cl_idlefps 20 on a lobby: standing outside the start zone with the window focused the game still runs at the tick rate; alt-tab away (not on a run) and it drops to 20; minimize and it drops to 10. Start a run, alt-tab: it stays at the tick rate.
+- bind space "+jump;" then jump: no "Unknown command" line in the console, and holding space holds the jump.
+- Not tested in game (code read and harness only), not on Windows.
+
 ## P2288 Start-zone saves, and coming back clean from TAS
 
 - Needs the next release (server code: client and lobbies). In the start zone, walk a few steps and save while moving, then load it: the timer should stay clean, not say segmented.

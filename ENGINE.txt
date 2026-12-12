@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2290: a "+cmd;" bind acts as "+cmd"; a +command typed at the console is the key's own press; press notes 1024 a frame; the tick-rate frame floor applies only during your own run (armed, running, recording) or while the focused window plays the game; evidence over the collector size is refused up front with its length (client engine only; no QC, mover, protocol or qcbuild change).
 # P2288: a start-box save load arms clean under the rest cap (290, a bhop map's run-up); a segmented attempt armed in its box comes clean at rest there; TAS ancestry ends through the slow-practice clean return (server QC only; engine pin, mover, protocol and qcbuild unchanged).
 # P2287: Christmas mode. r_snowcover / r_snowcover_slope put snow on the world's walkable floors and upward displacement faces (defaultwall + the HL2 plugin's vmt/lightmapped and vmt/transition, OpenGL only; ship that plugin); CSQC sets it only when the engine registered it (cvar_type flag 8), so an older engine just has no floor snow (client engine, plugin and CSQC; no mover, protocol or qcbuild change).
 # P2284: full Source water and glass (hl2_water / hl2_refract -1) by default on OpenGL too, through the engine's read-only r_source_fullfx_active and the HL2 plugin (ship that plugin); the Graphics menu notes say so when the engine has it (client engine, plugin and CSQC text; no mover, protocol or qcbuild change).
@@ -1029,7 +1030,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   6537936ab8ca148d33c1ef8f8d78ac8c7e3cee85
+commit   4b0c55969d137d4254c4d774d8a353e269d1fdd6
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1041,8 +1042,8 @@ commit   6537936ab8ca148d33c1ef8f8d78ac8c7e3cee85
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2287
-patch    2287
+tag      patch-2290
+patch    2290
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
