@@ -7,9 +7,9 @@
 
 ## P2282 TAB note: Steam content that did not load
 
-- Needs the next client release or lobby client VM; until then a local game in WOS-Client (its csprogs is the P2282 build, backup `csprogs.dat.pre2282-*`). Host a map and hold TAB. With everything installed nothing new shows at the default `hud_assets 1`.
+- Needs the next client release or lobby client VM. Until then run `WOS-Client/p2282-try.sh` (your settings, maps and mounts with this game code on the 0.1.90 engine; local games only; it writes nothing into WOS-Client and starts with no saves or runs). Host a map and hold TAB. With everything installed nothing new shows at the default `hud_assets 1`.
 - `hud_assets 2`: green lines for your knife, guns, arms, player body and the map's packs, amber for a gun not taken out yet. `hud_assets 3`: the pack each file came from. `assets` in the console prints the same list. Is the wording clear, and is the place right (left of the board; on a window narrower than about 1700 px it covers the board's left edge)?
-- To see the red list without uninstalling anything: start once with an empty home, e.g. `HOME=$(mktemp -d) ./ftesurf.sh`, so no Steam game is found; set `cl_viewweapon 1` and pick a CS:GO knife, take it out, then hold TAB on surf_affliction. The rig's shots of that case: `FTESurf-worktrees/assetnote-20261212-an/out/shots-nosteam1080/`.
+- To see the red list without uninstalling anything: start the try once with an empty home, `HOME=$(mktemp -d) WOS-Client/p2282-try.sh`, so no Steam game is found; set `cl_viewweapon 1` and pick a CS:GO knife, take it out, then hold TAB on surf_affliction. The rig's shots of that case: `FTESurf-worktrees/assetnote-20261212-an/out/shots-nosteam1080/`.
 - Not tested: the watched player's knife line while spectating, the portal gun line, other players' Quake bodies, a real lobby (map packs there need `cl_automount 1`, the default), Windows.
 
 ## P2281 Ragdoll physics on a worker thread
