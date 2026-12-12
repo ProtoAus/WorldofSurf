@@ -156,7 +156,7 @@ float(vector p) Snow_Roof =
 	if (up) return -32768;
 	hit = trace_endpos;
 	// A see-through roof (Lex: "maybe half snow" under surf_utopia's glass): half the flakes, to the floor. The
-	// collision name is 16 bytes ("maps/surf_utopi"); the render face's name is whole.
+	// collision name is cut to 16 bytes (maps/surf_utopi...); the render face's name is whole.
 	near = getsurfacenearpoint(world, hit);
 	snow_mtr = snow_mtr + 2;
 	if (near >= 0)

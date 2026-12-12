@@ -219,6 +219,8 @@ DENY_EXACT = {
     "sound/wos_quake/step.wav": "Runtime alias for the mounted Quake rerelease footstep.",
     "materials/decals/blood_splatter.vtf": "Mounted CS:S blood decal, never redistributed.",
     "materials/decals/blood%g.vtf": "Mounted CS:S blood decal variants, never redistributed.",
+    # P2287: Christmas snow steps prefer the player's own CS:S snow1..6; ours (sound/christmas) ship.
+    "sound/player/footsteps/snow%g.wav": "Mounted CS:S snow footsteps, never redistributed.",
     # P931/P940/P941 read licensed Source content from the player's Steam mounts.
     # Exact names only: our own scripts/models still have to be in the ship set.
     "scripts/game_sounds_manifest.txt": "Mounted Steam Source sound manifest; "
