@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## P2289 input follow-ups (12 Dec 2026)
+- X11: the "a pointer has moved" latch (gl_vidlinuxglx.c x11_realmoved) is never cleared when that device leaves, unlike
+  Windows (in_win.c recomputes it on removal). Falsifier: unplug the only moved mouse, then an XTEST pointer's motion.
+- in_win.c keysrc_held (keys other programs sent through the window procedures) is not cleared on focus loss, so a key
+  held across alt-tab reads its next press as a repeat in the journal's source counts (lapses unaffected).
+- A precision touchpad plugged in when none was present at launch is still not bound (in_win.c INS_RawInput_AddPad
+  runs only for digitizers registered at init).
+
 ## P2287 Christmas mode follow-ups (12 Dec 2026)
 - Vulkan: the floor snow (engine world GLSL) and the game's snow programs (glsl/ftesurf_snow, _snowpatch, _xmasgrade)
   were only checked on OpenGL; Vulkan needs their SPIR-V/builtin twins (see P2283 below for the pattern).

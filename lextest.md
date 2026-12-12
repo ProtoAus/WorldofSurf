@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2289 Re-plugged mice and keyboards
+
+- Needs the next client. On Windows: in a lobby, unplug the mouse (or its dongle) and plug it back in, or switch a USB KVM away and back: the view should turn again at once, no in_restart. Hold mouse1 or your jump key while unplugging: nothing should stay held.
+- Akatosh's case (KVM, 2.4 GHz dongle): ask him to try the next client.
+- Laptop: the touchpad turns the view in game without any setting; with a USB mouse plugged in and moved, the touchpad still taps and clicks.
+- Remote play / Steam Input keyboard mapping: keys reach the game; no "dropped a key" lines in the console.
+- Not tested on hardware at all (no Windows rig; code review and builds only). Linux: a KVM switch mid-run should no longer change anything.
+
 ## P2290 Frame cap outside runs, "+jump;" binds
 
 - Needs the next client. Set cl_maxfps 30 and cl_idlefps 20 on a lobby: standing outside the start zone with the window focused the game still runs at the tick rate; alt-tab away (not on a run) and it drops to 20; minimize and it drops to 10. Start a run, alt-tab: it stays at the tick rate.

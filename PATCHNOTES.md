@@ -21,6 +21,13 @@
 
 ## next
 
+### P2289 Re-plugged mice and keyboards keep working
+
+- Unplugging and re-plugging your mouse or its wireless dongle, flipping a USB KVM switch or a Bluetooth reconnect no longer leaves the mouse dead until you restart the game. It works again straight away.
+- A button you were holding when the mouse was unplugged no longer stays stuck down.
+- Touchpads work in game by default again.
+- Keys and clicks sent by remote play, Steam Input, key remappers and software KVM switches reach the game instead of being dropped.
+
 ## 0.1.91 2026-12-12
 
 ### P2290 Frame cap outside runs, and "+jump;" binds
