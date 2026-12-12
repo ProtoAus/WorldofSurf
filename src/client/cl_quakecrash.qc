@@ -114,7 +114,7 @@ float(entity e) QP_RemoteStart =
 	local vector point;
 	force = bound(0, (e.qr_loss - 85) / 625, 1);
 	point = QP_TraceWallPoint(e.qr_org, e.qr_normal);
-	hit_ok = trace_fraction < 1 && !trace_startsolid && trace_plane_normal * e.qr_normal > 0.8;
+	hit_ok = (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * e.qr_normal > 0.8);
 	if (hit_ok) e.qr_normal = trace_plane_normal;
 	splats = qp_splats;
 	impacts = qp_impacts;

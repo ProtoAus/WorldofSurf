@@ -17716,9 +17716,16 @@ measured evidence, not implied by preparing a feed.
   an `if`, and never trust a frame rate you have not looked at a frame of.
   MEASURED 2026-10-03 (`fteqcc64 -Fwasm` on a probe): it is the ASSIGNMENT --
   `r = a || b;` compiles to `STORE_F a, r; OR_F a, b` (`(r = a) || b`), and
-  `r = (a || b);` is one `OR_F`. Conditions parse as in C: `a == b || c != d`,
-  `a && b - c < d`. And neither operator short-circuits (both sides evaluated).
-  Patch 477's `busy = !rw_on || rw_ack || rw_cd;` was this; a reviewer found it.
+  `r = (a || b);` is one `OR_F`. Comparisons and arithmetic bind as in C (`a == b || c != d`,
+  `a && b - c < d`), but NOT these (P2286, -Fwasm 2026-12-12): `a && b ? x : y` is `a && (b ? x : y)`
+  (?: binds tighter than && and ||); `a || b && c` is `(a || b) && c` (&& and || are one level, left to
+  right); `& | ^` bind like `* /`, tighter than `+ -`. Local declarations (`local float q = a && b;`) are
+  fine. And neither operator short-circuits (both sides evaluated).
+  Patch 477's `busy = !rw_on || rw_ack || rw_cd;` was this; a reviewer found it. P2285/P2286 found 14
+  more on main (Quake avatars for every player, portal-gun shot start sent as 1 1 1, save delete-all
+  ignoring a stale block, ...). `python3 tools/qcprec.py src` flags the shapes in a second;
+  `tools/qcprec_compare.py --fteqcc <fteqcc64>` is exact (compiles with and without -Fcpriority and names
+  every function whose code differs; clean is 0). Bracket what you mean.
 - **ON THE N100, SHADER SIZE COSTS AS MUCH AS SHADER WORK.** The monolith with
   its object groups skipped by a runtime switch ran 40 fps; a build with those
   groups (and its material code) compiled out ran 72 -- most likely register

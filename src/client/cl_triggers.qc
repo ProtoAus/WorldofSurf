@@ -2270,7 +2270,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	}
 
 	hadroute = tg_route_live;
-	tg_route_live = tg_route_map && !io_over && serverkey("fs_routename") == "1";
+	tg_route_live = (tg_route_map && !io_over && serverkey("fs_routename") == "1");
 	if (hadroute != tg_route_live || seq < tg_lastseq || (seq == tg_lastseq && predmove_offset <= tg_lastoffset))
 		TG_ChainStart(seq);
 	if (seq - tg_chain0 > tg_chainspan)
@@ -2349,7 +2349,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			continue;                   // Patch 1037: the server judges its filter on contexts
 		if (tg_ent[i].tg_fname)
 		{
-			k = tg_route_live && TG_RouteNameFilter(i);
+			k = (tg_route_live && TG_RouteNameFilter(i));
 			if (!k && !tg_tnlive)
 				continue;
 			tf_rtmode = 1;

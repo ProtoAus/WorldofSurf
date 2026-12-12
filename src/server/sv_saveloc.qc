@@ -7198,7 +7198,7 @@ void(entity e) SV_SaveLocDeleteAllStep =
 	  guards that, and a gate that closes mid-sweep (lobby_nosaveloc) or a block
 	  that went stale (a lobby flip) stops it where it is.
 	*/
-	stopped = !SV_SaveLocAllowed(e, TRUE) || !SL_Fresh(e, blk);
+	stopped = (!SV_SaveLocAllowed(e, TRUE) || !SL_Fresh(e, blk));
 	if (!stopped && rec_sl_nb[blk] > 0)
 	{
 		started = gettime(1);

@@ -232,8 +232,8 @@ float(entity to, float flags) PG_Send =
 	else WriteByte(MSG_ENTITY, 0);
 	PG_Write(blue);
 	PG_Write(orange);
-	WriteByte(MSG_ENTITY, cancross || pose ? self.pg_crossserial : 0);
-	WriteShort(MSG_ENTITY, cancross || pose ? self.pg_crossslot : 0);
+	WriteByte(MSG_ENTITY, (cancross || pose) ? self.pg_crossserial : 0);
+	WriteShort(MSG_ENTITY, (cancross || pose) ? self.pg_crossslot : 0);
 	// PlayerPostThink can run at a command-local time slightly ahead of SendEntity.
 	WriteFloat(MSG_ENTITY, max(0, time - self.pg_crosstime));
 	WriteByte(MSG_ENTITY, self.pg_serial);
@@ -242,9 +242,9 @@ float(entity to, float flags) PG_Send =
 	WriteByte(MSG_ENTITY, self.pg_placed);
 	WriteFloat(MSG_ENTITY, self.pg_flight);
 	WriteFloat(MSG_ENTITY, time - self.pg_firetime);
-	WriteFloat(MSG_ENTITY, !fx ? 0 : (pose || cancross ? self.pg_start_x : self.pg_endpoint_x));
-	WriteFloat(MSG_ENTITY, !fx ? 0 : (pose || cancross ? self.pg_start_y : self.pg_endpoint_y));
-	WriteFloat(MSG_ENTITY, !fx ? 0 : (pose || cancross ? self.pg_start_z : self.pg_endpoint_z));
+	WriteFloat(MSG_ENTITY, !fx ? 0 : ((pose || cancross) ? self.pg_start_x : self.pg_endpoint_x));
+	WriteFloat(MSG_ENTITY, !fx ? 0 : ((pose || cancross) ? self.pg_start_y : self.pg_endpoint_y));
+	WriteFloat(MSG_ENTITY, !fx ? 0 : ((pose || cancross) ? self.pg_start_z : self.pg_endpoint_z));
 	WriteFloat(MSG_ENTITY, fx ? self.pg_endpoint_x : 0);
 	WriteFloat(MSG_ENTITY, fx ? self.pg_endpoint_y : 0);
 	WriteFloat(MSG_ENTITY, fx ? self.pg_endpoint_z : 0);

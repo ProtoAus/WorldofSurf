@@ -838,7 +838,7 @@ void(vector pos, vector size) MF_OnlineDraw =
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	cy = 52;
-	fresh = mf_online_seen > 0 && time >= mf_online_seen && time - mf_online_seen <= 16;
+	fresh = (mf_online_seen > 0 && time >= mf_online_seen && time - mf_online_seen <= 16);
 	headline = "";
 	if (!MF_Online()) headline = "Enable online features in Settings / Privacy to see Online Players.";
 	else if (isdemo()) headline = "Online Players is not available during a demo.";

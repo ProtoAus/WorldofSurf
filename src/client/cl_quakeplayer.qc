@@ -481,7 +481,7 @@ vector(vector org, vector normal) QP_TraceWallPoint =
 void() QP_FindWallPoint =
 {
 	qp_wallpoint = QP_TraceWallPoint(qp_wallorg, qp_wallnormal);
-	qp_wallpoint_ok = trace_fraction < 1 && !trace_startsolid && trace_plane_normal * qp_wallnormal > 0.8;
+	qp_wallpoint_ok = (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * qp_wallnormal > 0.8);
 	if (qp_wallpoint_ok) qp_wallnormal = trace_plane_normal;
 };
 

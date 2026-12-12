@@ -21,6 +21,17 @@
 
 ## next
 
+### P2286 Fixes from a whole-code check for one QuakeC trap
+
+- Portal gun: your shots' tracer now starts at the gun. It started from the middle of the map.
+- Portal gun: the portal exit sound plays every time you go through a portal. Before, it played once at most, and only for the first player slot.
+- Quake crash bodies: blood only lands on the wall you hit, and a body in the pile counts as settled once its gun and axe have stopped too, not just the body.
+- Menus: toggles light up only while the pointer is over them. Every enabled toggle looked hovered before.
+- Online Players shows "Checking who's online..." again when the list stops updating, instead of keeping an old list.
+- surf_chaos and surf_deadline: trigger prediction uses the route name only for the ring and key filters, and only on a server that sends it.
+- Deleting all your save states stops if your save block changes partway through (a lobby switch), as it was meant to.
+- All of these were one QuakeC trap: `x = a && b` stores only `a`. The whole game code was checked; nothing else depends on it.
+
 ### P2285 Quake player models are your choice
 
 - New Settings > Controls row: Quake player models, off or on. It does the same as `quake` / `quake off` and needs the Steam copy of Quake.

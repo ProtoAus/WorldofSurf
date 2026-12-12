@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2286 QuakeC trap fixes
+
+- Needs the next client and the lobby code (qw + cs; the portal-gun and save fixes are server code). Portal gun (`!portalgun` in Practice or a lobby): the shot's tracer should start at your gun, not the middle of the map. Walk through a portal pair several times: the exit sound should play every time, for any player slot.
+- Menus: a toggle that is off (Maps > "show all") should look dim until you point at it.
+- surf_chaos / surf_deadline (P2120's ring and key replay): a run through the rings and the key should predict as before. Only the other name filters on those two maps changed back to the normal prediction. The rig loaded surf_chaos but did not fly the route.
+- Not rig-tested: Online Players going stale (needs the backend to stop answering), a save delete-all interrupted by a lobby switch (the normal delete-all was tested), the blood-wall edge case (normal crashes tested).
+
 ## P2285 Quake player models, the viewer's choice
 
 - Needs the next client and lobby (qw + cs together). Settings > Controls > Quake player models: switch on, join a lobby with a friend who does NOT have Quake on. They should look like a Quake soldier in their own Body/Belt colours, and when they crash into a wall you should see their Quake ragdoll fall. Switch off: everyone stock again, no restart. Their screen is unaffected either way.

@@ -231,7 +231,7 @@ void(float visible) QP_PileFrame =
 		}
 		// Keep the real bodies and joints. Box3D sleeps quiet islands and wakes
 		// them on contact. QC skips pose derivation and caches PVS while quiet.
-		still = QP_PileStill(e) && QP_PileStill(gun) && QP_PileStill(axe);
+		still = (QP_PileStill(e) && QP_PileStill(gun) && QP_PileStill(axe));
 		if (!still)
 		{
 			e.qpa_quiet = 0;

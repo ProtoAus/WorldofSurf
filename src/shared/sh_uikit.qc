@@ -406,7 +406,7 @@ float(string id, vector pos, float h, string label, float tsz, float on, float l
 	w = UK_ToggleW(label, tsz, h);
 	lw = w - UK_ToggleTrackW(h);
 	if (live) sui_action_element(pos, [w, h], id, sui_noop);
-	hot = live && sui_is_hovered(id);
+	hot = (live && sui_is_hovered(id));
 	a = live ? 1 : 0.45;
 	UK_Label(pos, [lw - 8, h], label, tsz, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), a);
 	UK_ToggleTrack(pos + [lw, 0], h, on ? 1 : 0, hot, on, a);
