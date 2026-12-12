@@ -5,6 +5,10 @@
 // other map gets a rolling mask round the eye from upward traces (Snow_MaskFrame), so flakes fall only
 // where the sky is open. r_snow_indoor 1 ignores both masks (snow everywhere, e.g. a map with no sky).
 // r_snow_debug 1 colours each flake by the mask value it read and hides none.
+// P2293: on OpenGL with glsl/ftesurf_snow2.glsl the rolling mask is used on every map (a baked mask is 2D: on
+// surf_colin_blaster_69000 it let every stage's snow show through the sky), each cell also holds the sky's height over
+// it (no flakes above it) and is closed while the eye's PVS cannot see its column (r_snow_pvs). Glass comes from the
+// roof's own surface flags (Source SURF_TRANS), not getsurfacenearpoint, which scans every face in the map.
 
 float() Winter_ThemeActive; // later winter module: cached, map-specific opt-out
 float() Xmas_On;
@@ -20,48 +24,72 @@ string snow_maskxyb;        // and its "x0 y0 cell"
 float  snow_maskon;         // the mask mode last bound: -1 unknown, 0 none, 1 baked, 2 rolling
 float  snow_have;           // 0 unknown, 1 the flake model is installed, -1 not (an older install on a lobby)
 float  snow_rolls;          // this install's ftesurf_snow.glsl reads the rolling mask (an older one misreads it)
+float  snow_v2;             // and has ftesurf_snow2.glsl (P2293 mask: two texels a cell)
 
 // Rolling mask: SNOW_MN x SNOW_MN cells round the eye, addressed by world cell mod SNOW_MN (the shader
-// does the same), so a move re-traces only the cells that came into the window. Each texel holds the
-// height snow stops at, as 16 bits (r high, g low) = z + 32768: 0 open to the floor, 65535 never (a
-// roof with no sky above it, or solid), else the top of a roof the sky is open over (utopia's glass).
+// does the same), so a move re-traces only the cells that came into the window. Heights are 16 bits
+// (r high, g low) = z + 32768. P2293 (ftesurf_snow2): two texels a cell, [2i] the height snow stops at
+// (0 open to the floor, 65535 never: solid, a roof with no sky over it, or out of the PVS) and b = the
+// share of flakes, [2i+1] the height it starts at (the sky; 65535 none). The older program reads one
+// texel a cell, the stop height only (SNOW_MW = SNOW_MN then).
 #define SNOW_MN 64
 #define SNOW_MNI 64i
 #define SNOW_RTIMAGE "ftesurf_snowmask_rt"
-int   *snow_mtex;           // RGBA texels
-float *snow_mcx;            // the world cell and eye height each texel was traced for
+#define SNOW_RTIMAGE2 "ftesurf_snowmask2_rt"
+#define SNOW_CLOSED (255i | (255i << 8i) | (255i << 24i))
+int   *snow_mtex;           // RGBA texels, SNOW_MW a row
+float *snow_mcx;            // the world cell and eye height each cell was traced for
 float *snow_mcy;            // (one pointer a line: fteqcc reads "float *a, *b" as b float**)
 float *snow_mz;
+float *snow_mbot;           // per cell: the stop and start heights and flake share it was traced to
+float *snow_mtop;
+float *snow_mden;
+float *snow_mvis;           // 1 in the PVS, 0 not, as of epoch snow_mvep
+float *snow_mvep;
 int   *snow_ring;           // window offsets nearest first: (dx + 32) * 256 + (dy + 32)
+float snow_mw;              // texels a mask row: SNOW_MN, or 2 * SNOW_MN for ftesurf_snow2
 float snow_mcell, snow_mpx, snow_mpy, snow_mcursor, snow_mdirty, snow_mtraces, snow_mtr;
-vector snow_lasteye, snow_motion;
+float snow_pvsep, snow_pvscl, snow_pvscur, snow_pvstests, snow_pvson;
+vector snow_pvseye;
+entity snow_probe;          // linked over a cell's column for checkpvs
+vector snow_lasteye, snow_motion, snow_spin, snow_lf, snow_lr, snow_lu;
 float snow_vh;
 
+float(string path) Snow_Exists;
 void() Snow_Init =
 {
 	registercvar("r_snow", "1", CVAR_ARCHIVE);
 	registercvar("r_snow_maps", "surf_christmas surf_christmas2 surf_christmas3 surf_frost surf_bluewinter surf_iceworld"); // P1286, unused since P2287
 	registercvar("r_snow_indoor", "0");
 	registercvar("r_snow_range", "1024");           // half the box's width; the box is half as tall
-	registercvar("r_snow_speed", "70");
+	registercvar("r_snow_speed", "70", CVAR_ARCHIVE);
 	registercvar("r_snow_size", "3");
-	registercvar("r_snow_density", "1");            // the share of the 64000 flakes drawn
-	registercvar("r_snow_alpha", "1");
-	registercvar("r_snow_sway", "18");
-	registercvar("r_snow_wind", "6 4 0");
-	registercvar("r_snow_colour", "0.95 0.97 1");
+	registercvar("r_snow_density", "0.7", CVAR_ARCHIVE);    // the share of the 64000 flakes a layer drawn (P2293: was 1)
+	registercvar("r_snow_alpha", "0.6", CVAR_ARCHIVE);      // P2293: was 1
+	registercvar("r_snow_sway", "18", CVAR_ARCHIVE);
+	registercvar("r_snow_wind", "6 4 0", CVAR_ARCHIVE);
+	registercvar("r_snow_colour", "0.95 0.97 1", CVAR_ARCHIVE);
 	registercvar("r_snow_maskxy", "0 0 0");         // x0 y0 cell, set here per map, read by the shader
 	registercvar("r_snow_maskz", "0 0 0");
 	registercvar("r_snow_debug", "0");
-	registercvar("r_snow_sparkle", "1", CVAR_ARCHIVE); // P2287: twinkle and glints, 0..1
-	registercvar("r_snow_streak", "0.035");         // P2287: seconds of motion a flake smears over
+	registercvar("r_snow_sparkle", "0.7", CVAR_ARCHIVE); // P2287: twinkle, 0..1 (P2293: was 1)
+	registercvar("r_snow_glint", "0.5", CVAR_ARCHIVE);   // P2293: glints, 0..1 (1 = P2287's)
+	registercvar("r_snow_streak", "0.03", CVAR_ARCHIVE);  // P2287: seconds of motion a flake smears over
+	registercvar("r_snow_streakmax", "48", CVAR_ARCHIVE); // P2293: the longest streak in pixels, 0 no limit
+	registercvar("r_snow_spinblur", "0.5", CVAR_ARCHIVE); // P2293: streaks from turning the view, 0..1 (1 = a 1/60 s shutter)
 	registercvar("r_snow_motion", "0 0 0");         // P2287: the eye's velocity, set here each frame
+	registercvar("r_snow_spin", "0 0 0");           // P2293: the view's turn rate, world rad/s, set here
 	registercvar("r_snow_masktraces", "64");        // P2287: rolling-mask traces a frame at most
 	registercvar("r_snow_maskfill", "0");
-	registercvar("r_snow_px", "1.7", CVAR_ARCHIVE);   // P2287: flake size in screen pixels; 0 = r_snow_size world units
+	registercvar("r_snow_pvs", "1", CVAR_ARCHIVE);  // P2293: no snow in columns the eye's PVS cannot see
+	registercvar("r_snow_pvstests", "192");         // P2293: PVS tests a frame at most
+	registercvar("r_snow_px", "1.25", CVAR_ARCHIVE);   // P2287: flake size in screen pixels; 0 = r_snow_size world units (P2293: was 1.7)
 	registercvar("r_snow_vh", "0");                   // the view's height in pixels, set here for the shader
-	registercvar("r_snow_layers", "2", CVAR_ARCHIVE); // 1 or 2 copies of the 64000-flake field
+	registercvar("r_snow_layers", "1", CVAR_ARCHIVE); // 1 or 2 copies of the 64000-flake field (P2293: was 2)
 	snow_maskon = -1;
+	snow_pvscl = -3;
+	// The mask layout follows the installed program: a lobby's csprogs can be newer than the install's glsl.
+	snow_v2 = Snow_Exists("glsl/ftesurf_snow2.glsl");
 };
 
 // list holds word as a whole word
@@ -89,19 +117,31 @@ void() Snow_MakeShader =
 void() Snow_MakeRollingShader =
 {
 	// Plain clampmap: any other image flag finds another texture than r_uploadimage's (cl_steampic.qc).
-	shaderforname("ftesurf_snow/rolling", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap ", SNOW_RTIMAGE, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
+	if (snow_v2)
+		shaderforname("ftesurf_snow/rolling2", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow2\nclampmap ", SNOW_RTIMAGE2, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
+	else
+		shaderforname("ftesurf_snow/rolling", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap ", SNOW_RTIMAGE, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
+};
+
+void() Snow_MaskUpload =
+{
+	if (snow_v2) r_uploadimage(SNOW_RTIMAGE2, (int)snow_mw, SNOW_MNI, snow_mtex);
+	else r_uploadimage(SNOW_RTIMAGE, SNOW_MNI, SNOW_MNI, snow_mtex);
+	snow_mdirty = FALSE;
 };
 
 void() Snow_MaskReset =
 {
 	local float i;
 	if (!snow_mtex) return;
+	for (i = 0; i < SNOW_MN * snow_mw; i = i + 1)
+		snow_mtex[i] = SNOW_CLOSED;     // closed until traced
 	for (i = 0; i < SNOW_MN * SNOW_MN; i = i + 1)
 	{
-		snow_mtex[i] = 255i | (255i << 8i) | (255i << 24i);    // closed until traced
 		snow_mcx[i] = snow_mcy[i] = 1000000000;
+		snow_mvep[i] = -1;
 	}
-	snow_mcursor = 0;
+	snow_mcursor = snow_pvscur = 0;
 	snow_mdirty = TRUE;
 };
 
@@ -109,11 +149,17 @@ void() Snow_MaskAlloc =
 {
 	local float r, dx, dy, n;
 	if (snow_mtex) return;
-	snow_mtex = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mtex = memalloc(SNOW_MN * SNOW_MN * 2 * 4);    // room for either layout
 	snow_mcx = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mcy = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mz = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mbot = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mtop = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mden = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mvis = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mvep = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_ring = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_mw = snow_v2 ? 2 * SNOW_MN : SNOW_MN;
 	// Square rings by Chebyshev distance, clipped to the window's -32..31.
 	n = 0;
 	for (r = 0; r <= SNOW_MN / 2; r = r + 1)
@@ -144,23 +190,26 @@ float(vector p) Snow_UpSky =
 };
 
 // The height snow stops at over p: -32768 open from the eye up, 32767 closed, else a roof's top with sky
-// above it (stepped through up to 64 units of roof).
+// above it (stepped through up to 64 units of roof). snow_rtop: the sky's height over it (32767 none).
 float snow_rdens;           // Snow_Roof's share of flakes for that cell: 1, or 0.5 under glass
+float snow_rtop;
 float(vector p) Snow_Roof =
 {
-	local float k, up, near;
+	local float k, up;
 	local vector hit, q;
 	snow_rdens = 1;
+	snow_rtop = 32767;
 	up = Snow_UpSky(p);
 	if (up < 0) return 32767;
-	if (up) return -32768;
+	if (up)
+	{
+		if (trace_fraction < 1) snow_rtop = trace_endpos_z;
+		return -32768;
+	}
 	hit = trace_endpos;
-	// A see-through roof (Lex: "maybe half snow" under surf_utopia's glass): half the flakes, to the floor. The
-	// collision name is cut to 16 bytes (maps/surf_utopi...); the render face's name is whole.
-	near = getsurfacenearpoint(world, hit);
-	snow_mtr = snow_mtr + 2;
-	if (near >= 0)
-	if (strstrofs(strtolower(getsurfacetexture(world, near)), "glass", 0) >= 0)
+	// A see-through roof (Lex: "maybe half snow" under surf_utopia's glass): half the flakes, to the floor.
+	// Source SURF_TRANS (0x10) is the material's own translucent flag, carried by the trace.
+	if (trace_surfaceflags & 16i)
 	{
 		snow_rdens = 0.5;
 		return -32768;
@@ -171,6 +220,7 @@ float(vector p) Snow_Roof =
 		up = Snow_UpSky(q);
 		if (up < 0) continue;
 		if (!up) return 32767;                      // another roof above that one
+		if (trace_fraction < 1) snow_rtop = trace_endpos_z;
 		traceline(q, hit, MOVE_NOMONSTERS, world);  // down onto the roof's top face
 		snow_mtr = snow_mtr + 1;
 		return trace_endpos_z;
@@ -178,23 +228,64 @@ float(vector p) Snow_Roof =
 	return 32767;
 };
 
+// Cell i's texels from what it was traced to and whether the PVS sees it.
+void(float i) Snow_MaskTexel =
+{
+	local float ti, tj, bot;
+	local int code, topc;
+	bot = snow_mbot[i];
+	if (!snow_mvis[i] && cvar("r_snow_pvs")) bot = 32767;
+	code = (int)bound(0, rint(bot + 32768), 65535);
+	code = (code >> 8i) | ((code & 255i) << 8i) | ((int)rint(snow_mden[i] * 255) << 16i) | (255i << 24i);
+	tj = floor(i / SNOW_MN); ti = i - tj * SNOW_MN;
+	if (!snow_v2)
+	{
+		if (snow_mtex[i] != code) snow_mdirty = TRUE;
+		snow_mtex[i] = code;
+		return;
+	}
+	topc = (int)bound(0, rint(snow_mtop[i] + 32768), 65535);
+	topc = (topc >> 8i) | ((topc & 255i) << 8i) | (255i << 24i);
+	i = tj * snow_mw + ti * 2;
+	if (snow_mtex[i] != code || snow_mtex[i + 1] != topc) snow_mdirty = TRUE;
+	snow_mtex[i] = code;
+	snow_mtex[i + 1] = topc;
+};
+
+// Whether the eye's PVS holds cell i's column between its stop and start heights, near the eye's height.
+float(float i, vector eye) Snow_CellVisible =
+{
+	local float lo, hi, cx, cy;
+	if (snow_mbot[i] >= 32767) return TRUE;         // closed anyway
+	lo = max(snow_mbot[i], eye_z - SNOW_MN * snow_mcell * 0.27);
+	hi = min(snow_mtop[i], eye_z + SNOW_MN * snow_mcell * 0.27);
+	if (hi <= lo) return TRUE;                       // no snow of its box in it: nothing to hide
+	cx = snow_mcx[i]; cy = snow_mcy[i];
+	if (!snow_probe) { snow_probe = spawn(); snow_probe.classname = "snow_probe"; }
+	setorigin(snow_probe, [(cx + 0.5) * snow_mcell, (cy + 0.5) * snow_mcell, lo]);
+	setsize(snow_probe, [-0.5, -0.5, 0] * snow_mcell, [0.5 * snow_mcell, 0.5 * snow_mcell, hi - lo]);
+	snow_pvstests = snow_pvstests + 1;
+	return checkpvs(eye, snow_probe);
+};
+
 // Close the world column (x) or row (y) c of the window.
 void(float c, float isx) Snow_MaskCloseLine =
 {
-	local float t, j;
+	local float t, j, i;
 	t = c - SNOW_MN * floor(c / SNOW_MN);
 	for (j = 0; j < SNOW_MN; j = j + 1)
 	{
-		if (isx) { snow_mtex[j * SNOW_MN + t] = 255i | (255i << 8i) | (255i << 24i); snow_mcx[j * SNOW_MN + t] = 1000000000; }
-		else { snow_mtex[t * SNOW_MN + j] = 255i | (255i << 8i) | (255i << 24i); snow_mcx[t * SNOW_MN + j] = 1000000000; }
+		i = isx ? (j * SNOW_MN + t) : (t * SNOW_MN + j);
+		snow_mcx[i] = 1000000000;
+		snow_mbot[i] = 32767; snow_mtop[i] = 32767; snow_mden[i] = 1; snow_mvis[i] = 1;
+		Snow_MaskTexel(i);
 	}
 	snow_mdirty = TRUE;
 };
 
 void(vector eye) Snow_MaskFrame =
 {
-	local float cell, pcx, pcy, budget, checks, k, dx, dy, cx, cy, ti, tj, i, h;
-	local int code;
+	local float cell, pcx, pcy, budget, checks, k, dx, dy, cx, cy, ti, tj, i, h, cl, tests, vis;
 	cell = max(32, floor(cvar("r_snow_range") * 2 / SNOW_MN));
 	if (cell != snow_mcell) { snow_mcell = cell; Snow_MaskReset(); }
 	pcx = floor(eye_x / cell);
@@ -213,8 +304,18 @@ void(vector eye) Snow_MaskFrame =
 				Snow_MaskCloseLine(k + ((pcy > snow_mpy) ? SNOW_MN / 2 : -SNOW_MN / 2 - 1), FALSE);
 		}
 		snow_mpx = pcx; snow_mpy = pcy;
-		snow_mcursor = 0;
+		snow_mcursor = snow_pvscur = 0;
 		cvar_set("r_snow_maskxy", sprintf("%g %g %g", pcx - SNOW_MN / 2, pcy - SNOW_MN / 2, cell));
+	}
+	// A new PVS epoch when the eye changes cluster (Source maps), or moves 96 units (others).
+	if (cvar("r_snow_pvs") != snow_pvson) { snow_pvson = cvar("r_snow_pvs"); Snow_MaskReset(); }
+	cl = checkbuiltin(pvscluster) ? pvscluster(eye) : -2;
+	if (cl != snow_pvscl || (cl == -2 && vlen(eye - snow_pvseye) > 96))
+	{
+		snow_pvscl = cl;
+		snow_pvseye = eye;
+		snow_pvsep = snow_pvsep + 1;
+		snow_pvscur = 0;
 	}
 	budget = bound(0, cvar("r_snow_masktraces"), 1024);
 	snow_mtr = 0;
@@ -231,23 +332,41 @@ void(vector eye) Snow_MaskFrame =
 		checks = checks + 1;
 		if (snow_mcx[i] != cx || snow_mcy[i] != cy || fabs(snow_mz[i] - eye_z) > 256)
 		{
-			snow_rdens = 1;
+			snow_rdens = 1; snow_rtop = 32767;
 			if (cvar("r_snow_maskfill") == 2) h = ((cx + cy) & 1) ? -32768 : 32767;    // tests: a checkerboard
 			else h = Snow_Roof([(cx + 0.5) * cell, (cy + 0.5) * cell, eye_z]);
-			code = (int)bound(0, rint(h + 32768), 65535);
-			code = (code >> 8i) | ((code & 255i) << 8i) | ((int)rint(snow_rdens * 255) << 16i) | (255i << 24i);
-			if (snow_mtex[i] != code) snow_mdirty = TRUE;
-			snow_mtex[i] = code;
 			snow_mcx[i] = cx; snow_mcy[i] = cy; snow_mz[i] = eye_z;
+			snow_mbot[i] = h; snow_mtop[i] = snow_rtop; snow_mden[i] = snow_rdens;
+			snow_mvis[i] = Snow_CellVisible(i, eye);
+			snow_mvep[i] = snow_pvsep;
+			Snow_MaskTexel(i);
 			snow_mtraces = snow_mtraces + 1;
 		}
 		snow_mcursor = snow_mcursor + 1;
 	}
-	if (snow_mdirty)
+	// PVS: cells traced in an older epoch are asked again, nearest first.
+	tests = bound(0, cvar("r_snow_pvstests"), 4096);
+	snow_pvstests = 0;
+	checks = 0;
+	while (snow_pvscur < SNOW_MN * SNOW_MN && snow_pvstests < tests && checks < 1024)
 	{
-		r_uploadimage(SNOW_RTIMAGE, SNOW_MNI, SNOW_MNI, snow_mtex);
-		snow_mdirty = FALSE;
+		k = (float)snow_ring[snow_pvscur];
+		cx = pcx + floor(k / 256) - SNOW_MN / 2;
+		cy = pcy + (k - 256 * floor(k / 256)) - SNOW_MN / 2;
+		ti = cx - SNOW_MN * floor(cx / SNOW_MN);
+		tj = cy - SNOW_MN * floor(cy / SNOW_MN);
+		i = tj * SNOW_MN + ti;
+		checks = checks + 1;
+		if (snow_mcx[i] == cx && snow_mcy[i] == cy && snow_mvep[i] != snow_pvsep)
+		{
+			vis = Snow_CellVisible(i, eye);
+			snow_mvep[i] = snow_pvsep;
+			if (vis != snow_mvis[i]) { snow_mvis[i] = vis; Snow_MaskTexel(i); }
+		}
+		snow_pvscur = snow_pvscur + 1;
 	}
+	if (snow_mdirty)
+		Snow_MaskUpload();
 };
 
 void() Snow_Load =
@@ -262,9 +381,9 @@ void() Snow_Load =
 		strunzone(snow_shader);
 	snow_shader = "";
 	snow_maskon = -1;
-	Snow_MaskReset();
-	snow_lasteye = '0 0 0'; snow_motion = '0 0 0';
+	snow_lasteye = '0 0 0'; snow_motion = snow_spin = '0 0 0';
 	snow_rolls = Snow_Exists("glsl/ftesurf_xmasgrade.glsl");   // shipped with the rolling mask (P2287)
+	Snow_MaskReset();
 	// "snowmask 1 <map> x0 y0 cell width height z0 zrange"; no PNG, no mask (a missing image reads as roofs)
 	fh = fopen(sprintf("gfx/snowmask/%s.txt", snow_map), FILE_READ);
 	if (fh >= 0)
@@ -296,18 +415,20 @@ void() Snow_Lost =
 	// shaderforname returns that cached shader from then on. The startup restart comes before both.
 	if (snow_mtex)
 	{
-		r_uploadimage(SNOW_RTIMAGE, SNOW_MNI, SNOW_MNI, snow_mtex);
+		Snow_MaskUpload();
 		Snow_MakeRollingShader();
 	}
 	snow_maskon = -1;
 	Xmas_Lost();
 };
 
-// The eye's velocity for the shader's streaks, smoothed against frame-time jitter; a jump of more than
-// 256 units in a frame is a teleport, not motion.
+vector(vector a, vector b) Snow_Cross = { return [a_y * b_z - a_z * b_y, a_z * b_x - a_x * b_z, a_x * b_y - a_y * b_x]; };
+
+// The eye's velocity and turn rate for the shader's streaks, smoothed against frame-time jitter; a jump of more
+// than 256 units (or 1 radian) in a frame is a teleport (or a view snap), not motion.
 void(vector eye) Snow_Motion =
 {
-	local vector v;
+	local vector v, w, f, r, u, ang;
 	local float dt;
 	dt = frametime;
 	if (dt <= 0) return;
@@ -317,6 +438,16 @@ void(vector eye) Snow_Motion =
 	if (vlen(v) > 6000) v = normalize(v) * 6000;
 	snow_motion = snow_motion + (v - snow_motion) * min(1, dt * 20);
 	cvar_set("r_snow_motion", vtos(snow_motion));
+	// For a small turn every axis moves by theta x axis, and the three axes' (old x new) sum to 2 theta.
+	ang = getproperty(VF_ANGLES);
+	makevectors(ang);
+	f = v_forward; r = v_right; u = v_up;
+	w = (Snow_Cross(snow_lf, f) + Snow_Cross(snow_lr, r) + Snow_Cross(snow_lu, u)) * 0.5;
+	if (snow_lf == '0 0 0' || vlen(w) > 1) w = '0 0 0';
+	snow_lf = f; snow_lr = r; snow_lu = u;
+	w = w * (bound(0, cvar("r_snow_spinblur"), 1) / dt);
+	snow_spin = snow_spin + (w - snow_spin) * min(1, dt * 30);
+	cvar_set("r_snow_spin", sprintf("%.4f %.4f %.4f", snow_spin_x, snow_spin_y, snow_spin_z));
 };
 
 // Before renderscene, beside RampWear_Frame. Added here, after the move: addentities has already run
@@ -349,14 +480,18 @@ void() Snow_Frame =
 		setmodel(snow_ent, snow_model);
 		snow_ent.effects = EF_NOSHADOW;
 		Snow_MaskAlloc();
-		r_uploadimage(SNOW_RTIMAGE, SNOW_MNI, SNOW_MNI, snow_mtex);
+		Snow_MaskUpload();
 		Snow_MakeRollingShader();
 	}
 	eye = getproperty(VF_ORIGIN);
 	// Vulkan's built-in ftesurf_snow predates the rolling mask (it reads r_snow_maskxy as world units).
+	// P2293: with ftesurf_snow2 the rolling mask wins over a baked one (PVS, sky height).
 	mode = 0;
 	if (!cvar("r_snow_indoor"))
-		mode = (snow_shader != "") ? 1 : ((Milk_Supported() && snow_rolls) ? 2 : 0);
+	{
+		if (Milk_Supported() && snow_v2) mode = 2;
+		else mode = (snow_shader != "") ? 1 : ((Milk_Supported() && snow_rolls) ? 2 : 0);
+	}
 	if (mode == 2)
 		Snow_MaskFrame(eye);
 	if (mode != snow_maskon)
@@ -372,7 +507,7 @@ void() Snow_Frame =
 		{
 			cvar_set("r_snow_maskz", "-32768 65535 2");
 			cvar_set("r_snow_maskxy", sprintf("%g %g %g", snow_mpx - SNOW_MN / 2, snow_mpy - SNOW_MN / 2, snow_mcell));
-			snow_ent.forceshader = shaderforname("ftesurf_snow/rolling");
+			snow_ent.forceshader = shaderforname(snow_v2 ? "ftesurf_snow/rolling2" : "ftesurf_snow/rolling");
 		}
 		else
 		{
@@ -408,14 +543,24 @@ void() Snow_Info =
 {
 	local float i, open;
 	open = 0;
+	local float hidden, glass;
+	hidden = glass = 0;
 	if (snow_mtex)
 		for (i = 0; i < SNOW_MN * SNOW_MN; i = i + 1)
-			if (!(snow_mtex[i] & 65535i)) open = open + 1;
-	print(sprintf("snow: %s on %g, mask mode %g (0 none, 1 baked, 2 rolling), cell %g, traces %g, open cells %g/%g\n",
-	              snow_map, snow_active, snow_maskon, snow_mcell, snow_mtraces, open, SNOW_MN * SNOW_MN));
-	print(sprintf("snow: motion %v\n", snow_motion));
+		{
+			if (snow_mbot[i] < 32767 && snow_mcx[i] < 1000000000)
+			{
+				if (!snow_mvis[i]) hidden = hidden + 1;
+				else if (snow_mbot[i] <= -32768) open = open + 1;
+				if (snow_mden[i] < 1) glass = glass + 1;
+			}
+		}
+	print(sprintf("snow: %s on %g, mask mode %g (0 none, 1 baked, 2 rolling) v%g, cell %g, traces %g\n",
+	              snow_map, snow_active, snow_maskon, snow_v2 ? 2 : 1, snow_mcell, snow_mtraces));
+	print(sprintf("snow: open cells %g/%g, PVS-hidden %g, glass %g\n", open, SNOW_MN * SNOW_MN, hidden, glass));
+	print(sprintf("snow: motion %v spin %v, PVS epoch %g cluster %g\n", snow_motion, snow_spin, snow_pvsep, snow_pvscl));
 	print(sprintf("snow: maskxy %s maskz %s\n", cvar_string("r_snow_maskxy"), cvar_string("r_snow_maskz")));
 	local vector e;
 	e = getproperty(VF_ORIGIN);
-	print(sprintf("snow: over the eye snow stops at %g\n", Snow_Roof(e)));
+	print(sprintf("snow: over the eye snow stops at %g, starts at %g, share %g, roof flags %g\n", Snow_Roof(e), snow_rtop, snow_rdens, (float)trace_surfaceflags));
 };

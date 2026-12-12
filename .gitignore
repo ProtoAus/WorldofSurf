@@ -304,6 +304,7 @@ __pycache__/
 !/ftesurf/gfx/winter/surf_christmas.txt
 !/ftesurf/gfx/winter/surf_frost.txt
 !/ftesurf/gfx/winter/surf_bluewinter.txt
+!/ftesurf/gfx/winter/surf_colin_blaster_69000-chunks.txt
 # P1453: the loading screen's map models, made by tools/loadwire.py from tools/loadwire_picks.txt.
 !/ftesurf/gfx/loadwire/
 /ftesurf/gfx/loadwire/*

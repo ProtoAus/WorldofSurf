@@ -1028,7 +1028,7 @@ void(vector start, vector mins, vector maxs, vector end, float nomonsters, entit
 vector() randomvec = #91; /* Part of DP_QC_RANDOMVEC
 		Returns a vector with random values. Each axis is independantly a value between -1 and 1 inclusive. */
 
-vector(vector org) getlight = #92;
+vector(vector org, optional float lpflags) getlight = #92; // FTESurf P2293: lpflags 1 = FTESURF_GETLIGHT_LIGHTMAP
 // registercvar's dpflags, DP's own set rather than the engine's -- PF_registercvar
 // translates them (pr_bgcmd.c:2017-2028).  Only the one this mod has a use for is
 // named; the others are 1<<4 CHEAT, 1<<8 SERVERINFO, 1<<9 USERINFO.

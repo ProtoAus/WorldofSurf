@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """P2287: write ftesurf/models/gibs/winterweather/snowpatch.iqm, the deformable snow's grid.
+P2293: snowpatch2.iqm = --grid 128 --out ftesurf/models/gibs/winterweather/snowpatch2.iqm (XMAS_PN in cl_xmas.qc);
+snowpatch.iqm (64) stays for older csprogs.
 
 Under models/gibs/: the engine default sv_prop_hull_exclude skips convex hulls there (P1309).
 
@@ -19,7 +21,7 @@ IQM_POSITION, IQM_TEXCOORD, IQM_FLOAT = 0, 1, 7
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--grid", type=int, default=64)   # = SNOWP_N in cl_xmas.qc (one vertex a texel)
+    ap.add_argument("--grid", type=int, default=64)   # = XMAS_PN in cl_xmas.qc (one vertex a texel)
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "ftesurf/models/gibs/winterweather/snowpatch.iqm"))
     a = ap.parse_args()
     g = a.grid

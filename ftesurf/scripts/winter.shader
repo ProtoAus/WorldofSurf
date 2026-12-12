@@ -1,9 +1,10 @@
-// P1302: namespaced CC0 holiday palette, ordinary lit static models.
+// P1302: namespaced CC0 holiday palette, ordinary lit static models. P2293: entitylighting, so the entity's colormod
+// (cl_xmas.qc: as bright as the floor under it) scales the light; lightingdiffuse ignores it.
 models/christmas/holiday
 {
 	{
 		map models/christmas/palette.png
-		rgbgen lightingdiffuse
+		rgbgen entitylighting
 	}
 }
 

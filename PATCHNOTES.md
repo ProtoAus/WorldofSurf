@@ -21,6 +21,17 @@
 
 ## next
 
+### P2293 Christmas mode tuning
+
+- Falling snow is lighter: fewer, smaller and fainter flakes, with softer glints.
+- On surf_colin_blaster_69000 the snow on other stages no longer shows through the sky, and neither does falling snow from places you cannot see.
+- At speed the snow streaks the way it actually moves past you, turning included, and streaks are shorter.
+- The deep snow at starts now shows up properly: lit like the floor around it, it meets the snow on the floor, reaches the walls and has a soft ragged edge instead of looking like a sheet of ice.
+- Your feet drag trenches through the deep snow, with snow banked up beside them.
+- Trees, snowmen and gifts stand a little away from the walls and are only as bright as the snow they stand on.
+- Smoother on big maps like surf_tensor2 and surf_utopia: the snow no longer causes hitches as you move.
+- Every Christmas setting can be changed and is saved. Type xmas_cvars in the console to list them with what they do.
+
 ### P2291 Fewer runs lost to hitches and leftovers
 
 - Fewer runs are lost to things outside your control: a connection hitch as the run starts, or something another player left changed on the map, no longer turns the run into practice.
