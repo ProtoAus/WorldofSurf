@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2279 Cheaper Quake crash piles
+
+- Needs the next client and lobby client VM (or a local game after the dev install). With `cl_quake_pileup 1`, crash into the same wall six or more times. The newest four bodies should still get knocked around by a new crash. Older ones should hold their pose like scenery while the new body lands on them, with no jump or vanish when they turn solid (`hud_joke_debug 1` prints `quake pile: older body set solid`). Say if the frozen heap looks wrong. `cl_quake_pileup_live 16` brings back the old fully pushable pile to compare.
+- Try `r_ragdoll_rate 50` and then `30` on a few crashes. Is the motion still smooth, and do limbs clip through walls or each other? If 50 looks the same, it could become the default.
+- If you want to try the existing thread setting: `physics_box3d_threads 4` (it applies at once). Crashes should look the same. Not tested on Windows.
+
 ## P2277 surf_tensor2 waterfall splash
 
 - Needs the P2277 csprogs and the rebaked `particles/surf_tensor2.cfg` + `data/mapparticles.txt` (a local game after the dev install, or the next release). At the stage 3 fall (and the four falls in the low room): no bright ball at the bottom; a faint flat foam along the whole base and spray along its width. Say if the foam is too faint to read (the map's own alpha is 10-20 of 255; the rig shot it at 0.9 to prove its place).

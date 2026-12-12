@@ -29,10 +29,26 @@ On an updated client and lobby, type `thirdperson` for a chase camera and `first
 These are client-only and cosmetic; they don't change movement or runs.
 
 - `r_ragdoll_timescale` (default `1`) is the ragdoll clock: `0.5` plays crashes at half speed, `0` freezes them (you can still orbit the camera).
-- Physics runs at a fixed 100 steps per second with gravity 800, and `physics_box3d_substeps` (default `4`) solver substeps per step.
+- Physics runs at `r_ragdoll_rate` steps per second (default `100`, from `20` to `200`; saved) with gravity 800, and `physics_box3d_substeps` (default `4`) solver substeps per step. Bodies are drawn between their last two steps, so a lower rate still moves smoothly at any frame rate.
 - `physics_box3d_ragdoll_angulardamp` (default `4`) and `physics_box3d_ragdoll_lineardamp` (default `0.4`) set how quickly limbs and the whole body lose speed. `physics_box3d_ragdoll_stiffness` (default `2`, in Hz) and `physics_box3d_ragdoll_springdamp` (default `1`) pull limbs back toward the rest pose. These four apply to ragdolls spawned after the change.
 - `physics_box3d_maxlinearspeed` (default `0`, Box3D's own limit of about 16,000 units/s) caps body speed. Set it before loading a map.
 - How fast the body leaves the wall comes from your impact, not a setting: up to 72% of 260 units/s along the wall, vertical speed held between -245 and 165, plus 30 to 105 units/s away from the wall for harder hits.
+
+### CPU cost
+
+A body costs physics time only while it moves: one falling crash body takes about 0.15 ms per step (about 1.5% of one core at 100 steps per second), and a settled pile costs nothing. The expensive moment is a new crash landing on a pile, because it wakes every body it touches. In the P2279 rig (one wall, 13 crash scenes, 202 bodies), a crash woke up to 169 bodies for 2-3 seconds at about 2 ms per step, a fifth of one core. Measured on Linux beside another session's rig, so treat these as ratios:
+
+| Setting | Main-thread time per step, 120-179 bodies awake | Per second |
+|---|---|---|
+| defaults (100, 4 substeps, 1 thread) | 2.0 ms | 200 ms |
+| `r_ragdoll_rate 50` | 1.9 ms | 94 ms |
+| `physics_box3d_substeps 2` | 1.3 ms | 130 ms |
+| `physics_box3d_threads 4` | 0.94 ms | 94 ms |
+
+- `cl_quake_pileup_live` (default `4`, saved) is the main saving: only the newest four pile scenes stay pushable. Once an older scene has settled, its body, gun and axe turn static, so a new crash still lands on them but cannot move or wake them. A crash then wakes at most about 65 bodies. `0` sets every scene solid as soon as it settles; `16` keeps the whole pile pushable, as before P2279.
+- `r_ragdoll_rate 50` halves the time per second. Fast bodies can pass through each other a little more at lower rates.
+- `physics_box3d_substeps 2` saves about a third. The joints stretch slightly more.
+- `physics_box3d_threads 2` to `8` spreads each step over more cores and changes nothing in how bodies move. At 4 threads the main thread's share dropped by about half with a large pile awake, and by about a fifth for one body. The setting also applies to Box3D props in local games, and idle worker threads sleep.
 
 ## Third-person wall crashes
 
@@ -55,6 +71,6 @@ On an updated Source-movement lobby, Quake-enabled viewers in the server's poten
 
 While your crash camera is active, local live-player footsteps, jumps, landings and water sounds are muted, along with the usual local teleport cues. The ragdoll impact and other players' sounds still play.
 
-Set `cl_quake_pileup 1` to keep settled local and remote ragdolls, dropped weapons and blood until the map changes, you clear them, or the oldest effects are replaced. The client caps the pile at 16 crash scenes and 192 blood decals. A crash body joins the pile however its crash view ends: the joke finishing, a reset or save load, `ghost`, or another camera. A player's earlier body also joins when they crash again. Quiet piles sleep with their collision shapes intact, including bodies that keep nudging each other in a stack, and a new ragdoll or dropped weapon can wake them on contact. A sleeping pile costs no physics time. At most four already-moving scenes are kept when a new scene joins the pile. Debris still moving after 5 seconds, or falling more than 1536 units below where it was kept, is discarded. The meshes are linked at their actual locations for PVS culling; the blood uses the world's clipped decal PVS. With pileup off (default), corpses expire with the crash and blood lasts 12 seconds. Switching it on keeps any splats that are still present, as well as new ones. Use `quake_clear` or set `cl_quake_clear 1` for a one-shot cleanup. Turning pileup off also clears accumulated effects.
+Set `cl_quake_pileup 1` to keep settled local and remote ragdolls, dropped weapons and blood until the map changes, you clear them, or the oldest effects are replaced. The client caps the pile at 16 crash scenes and 192 blood decals. A crash body joins the pile however its crash view ends: the joke finishing, a reset or save load, `ghost`, or another camera. A player's earlier body also joins when they crash again. Quiet piles sleep with their collision shapes intact, including bodies that keep nudging each other in a stack, and a new ragdoll or dropped weapon can wake them on contact. A sleeping pile costs no physics time. Older scenes beyond the newest `cl_quake_pileup_live` (default 4) turn solid once settled (see CPU cost above). At most four already-moving scenes are kept when a new scene joins the pile. Debris still moving after 5 seconds, or falling more than 1536 units below where it was kept, is discarded. The meshes are linked at their actual locations for PVS culling; the blood uses the world's clipped decal PVS. With pileup off (default), corpses expire with the crash and blood lasts 12 seconds. Switching it on keeps any splats that are still present, as well as new ones. Use `quake_clear` or set `cl_quake_clear 1` for a one-shot cleanup. Turning pileup off also clears accumulated effects.
 
 Ordinary landings, ramp boards, and console previews do not spawn a doll. A local wall crash needs a nearly vertical face at body height and substantial speed loss into that face. The player can still have speed left along the wall. A fast redirect along or up a ramp is not a crash. This is local presentation: the player hull, damage, movement and run timer still behave normally. Without Box3D, the usual joke still plays without the doll or camera cut. Use `cl_quake_ragdoll 0`, `cl_quake_blood 0`, or `cl_quake_sfx 0` to disable the doll/camera, blood, or avatar footstep and weapon sounds respectively.

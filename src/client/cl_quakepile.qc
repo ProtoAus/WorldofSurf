@@ -8,8 +8,10 @@ float qp_decalnext, qp_pile_mode;
 float(float handle) decal_alive = #0:decal_alive;
 void(float handle) keepdecal = #0:keepdecal;
 .float qpa_pose, qpa_born, qpa_quiet, qpa_sleeping, qpa_peer, qpa_tag, qpa_keepz, qpa_napped, qpa_calm;
+.float qpa_kept, qpa_solid;
 .vector qpa_calmorg;
 float qp_pile_cansleep; // 1: the engine has skel_ragupdate "sleep"; -1: it does not (asked once)
+float qp_pile_cansolid; // -1: the engine has no skel_ragupdate "freeze" (P2279)
 .entity qpa_gun, qpa_axe;
 
 void(float handle) QP_TrackBlood =
@@ -83,9 +85,10 @@ float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath
 	e.qpa_axe = axe;
 	e.qpa_pose = pose;
 	e.qpa_peer = peer;
-	e.qpa_born = cltime;
+	e.qpa_born = e.qpa_kept = cltime;
 	e.qpa_keepz = e.origin_z;
 	e.qpa_quiet = e.qpa_calm = 0;
+	e.qpa_solid = FALSE;
 	e.qpa_calmorg = '0 0 0';
 	e.qpa_sleeping = e.qpa_napped = FALSE;
 	return TRUE;
@@ -163,6 +166,41 @@ void(entity e, float sleeping) QP_DrawAftermath =
 	if (Scene_InPVS(e, sleeping)) addentity(e);
 };
 
+// P2279: a new crash wakes every body it touches, and a pile is one touching heap (16 scenes cost
+// ~3 ms per 100 Hz step). Settled scenes older than the newest cl_quake_pileup_live turn static.
+void() QP_PileSolidify =
+{
+	local float i, live, oldest, part;
+	local entity e, p;
+	if (qp_pile_cansolid < 0) return;
+	if (!cvar_type("r_ragdoll_rate")) { qp_pile_cansolid = -1; return; }
+	while (TRUE)
+	{
+		live = 0;
+		oldest = -1;
+		for (i = 0; i < QP_PILE_MAX; i += 1)
+		{
+			e = qp_pile[i];
+			if (!e || e.qpa_solid) continue;
+			live += 1;
+			if (!e.qpa_sleeping) continue;
+			if (oldest < 0) oldest = i; // separate: QC's || would still read qp_pile[-1]
+			else if (e.qpa_kept < qp_pile[oldest].qpa_kept) oldest = i;
+		}
+		if (oldest < 0 || live <= max(0, cvar("cl_quake_pileup_live"))) return;
+		e = qp_pile[oldest];
+		e.qpa_solid = TRUE;
+		for (part = 0; part < 3; part += 1)
+		{
+			p = (part == 0) ? e : ((part == 1) ? e.qpa_gun : e.qpa_axe);
+			if (p)
+			if (!skel_ragupdate(p, "freeze", 0))
+			if (part == 0) { e.qpa_solid = FALSE; qp_pile_cansolid = -1; return; } // asked once
+		}
+		if (cvar("hud_joke_debug")) print("quake pile: older body set solid\n");
+	}
+};
+
 void(float visible) QP_PileFrame =
 {
 	local float i, still, calm;
@@ -177,6 +215,7 @@ void(float visible) QP_PileFrame =
 	for (i = 0; i < QP_DECAL_MAX; i += 1)
 	if (qp_decals[i]) keepdecal(qp_decals[i]);
 	qp_pile_mode = TRUE;
+	QP_PileSolidify();
 	for (i = 0; i < QP_PILE_MAX; i += 1)
 	{
 		e = qp_pile[i];
@@ -185,6 +224,11 @@ void(float visible) QP_PileFrame =
 		{ QP_PileFree(i); continue; }
 		gun = e.qpa_gun;
 		axe = e.qpa_axe;
+		if (e.qpa_solid)
+		{
+			if (visible) { QP_DrawAftermath(e, TRUE); QP_DrawAftermath(gun, TRUE); QP_DrawAftermath(axe, TRUE); }
+			continue;
+		}
 		// Keep the real bodies and joints. Box3D sleeps quiet islands and wakes
 		// them on contact. QC skips pose derivation and caches PVS while quiet.
 		still = QP_PileStill(e) && QP_PileStill(gun) && QP_PileStill(axe);
@@ -252,14 +296,15 @@ void() QP_ClearAftermath =
 
 void() QP_PileStatus =
 {
-	local float i, frozen, moving, blood, cancheck;
-	frozen = moving = blood = 0;
+	local float i, frozen, moving, blood, cancheck, solid;
+	frozen = moving = blood = solid = 0;
 	cancheck = checkbuiltin(decal_alive);
 	for (i = 0; i < QP_PILE_MAX; i += 1)
 	if (qp_pile[i])
 	{
 		if (qp_pile[i].qpa_sleeping) frozen += 1;
 		else moving += 1;
+		if (qp_pile[i].qpa_solid) solid += 1;
 	}
 	for (i = 0; i < QP_DECAL_MAX; i += 1)
 	if (qp_decals[i])
@@ -268,6 +313,6 @@ void() QP_PileStatus =
 		else if (decal_alive(qp_decals[i])) blood += 1;
 		else qp_decals[i] = 0;
 	}
-	print(sprintf("quake pile: %g frozen, %g settling, %g live splats (mode %g)\n",
-	              frozen, moving, blood, cvar("cl_quake_pileup")));
+	print(sprintf("quake pile: %g frozen, %g settling, %g live splats (mode %g), %g solid (live %g)\n",
+	              frozen, moving, blood, cvar("cl_quake_pileup"), solid, cvar("cl_quake_pileup_live")));
 };

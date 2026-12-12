@@ -21,6 +21,12 @@
 
 ## next
 
+### P2279 Cheaper Quake crash piles
+
+- With pile-up on, a new crash no longer wakes the whole pile. Only the newest four crash bodies can still be knocked around; older ones turn solid once they settle, so new bodies still land on them. A crash into a pile of 13 bodies used to cost a fifth of a CPU core for 2-3 seconds; it now costs about what the fifth crash did. `cl_quake_pileup_live` sets how many stay pushable (`16` keeps them all, as before).
+- New `r_ragdoll_rate` (default 100): physics steps per second for crash bodies. `50` halves their CPU time and still looks smooth.
+- The CPU settings and their measured costs are listed under "CPU cost" in `tools/quake-player.md`. They include `physics_box3d_substeps` and `physics_box3d_threads`, which already existed: 4 threads halved the main thread's physics time for a big pile.
+
 ### P2277 surf_tensor2 waterfall splashes lie on the water
 
 - Where surf_tensor2's waterfalls hit the water, the foam now lies flat on the water along the whole width of each fall, as on the original map, instead of standing up as one bright ball.

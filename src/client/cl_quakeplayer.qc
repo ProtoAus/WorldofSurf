@@ -70,6 +70,7 @@ void() QP_Register =
 	registercvar("cl_quake_player", "0", CVAR_ARCHIVE);
 	registercvar(QP_SCALE_CVAR, QP_SCALE_DEFAULT, CVAR_ARCHIVE);
 	registercvar("cl_quake_pileup", "0", CVAR_ARCHIVE);
+	registercvar("cl_quake_pileup_live", "4", CVAR_ARCHIVE); // P2279: newest pile scenes a crash can still move
 	registercvar("cl_quake_clear", "0", 0); // set to 1 for a one-shot local cleanup
 	registercvar("cl_quake_remote_crashes", "1", CVAR_ARCHIVE);
 	registercvar("cl_quake_ragdoll", "1", CVAR_ARCHIVE);

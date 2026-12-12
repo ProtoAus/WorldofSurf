@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2279: r_ragdoll_rate sets the Quake crash ragdoll step rate (was a fixed 100 Hz), and skel_ragupdate "freeze" makes a settled doll static; pile-up turns scenes older than the newest cl_quake_pileup_live solid, after checking r_ragdoll_rate exists (client engine and CSQC; no mover, protocol or qcbuild change).
 # P2276: optional speed blur (r_speedblur, OpenGL) and CSQC's VF_MOTIONVEL camera velocity, checked through FTESURF_MOTIONVEL so older engines skip it (client engine and CSQC; no protocol, mover or qcbuild change).
 # P2275: on a server with serverinfo fs_tickinput 1 (or sv_cheats), a frame longer than a movement tick sends one command per tick, each aimed along the frame's turn, and the frame floor is 10 instead of the tick rate (client engine only; inert on servers without the key; no QC, mover, protocol or qcbuild change).
 # P2277: Source map particles: world-Z-aligned sprites draw flat (`type udecal`), Position Modify Offset Random and the sphere initializer's local speed are translated (tools/pcf.py; client QC places a turned box, shape 4). Needs the rebaked surf_tensor2 particle files in the release (client QC and tool only; engine pin, mover, protocol and qcbuild unchanged).
@@ -1021,7 +1022,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   7f6f36f4851b69a17585ab6349ddb728f8970684
+commit   06a9b105661d1fa7203e85853d42307f18964700
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1033,8 +1034,8 @@ commit   7f6f36f4851b69a17585ab6349ddb728f8970684
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2276
-patch    2277
+tag      patch-2279
+patch    2279
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
