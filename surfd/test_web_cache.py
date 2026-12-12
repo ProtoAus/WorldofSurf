@@ -44,6 +44,13 @@ class WebCacheTests(unittest.TestCase):
                      lambda d: d["payload"]["maps"][0].update(have=True),
                      lambda d: d["payload"]["maps"][0].update(wr={"name": "test", "ms": 1,
                                                                           "ver": 0, "nonce": 1}),
+                     # 7 Dec: a snapshot from before run tags went admin-only is never served
+                     lambda d: d["payload"]["maps"][0].update(wr={"name": "test", "ms": 1, "ver": 0, "plat": 1}),
+                     lambda d: d["payload"]["maps"][0].update(wr={"name": "test", "ms": 1, "ver": 0, "pad": 1}),
+                     lambda d: d["payload"]["maps"][0].update(wr={"name": "test", "ms": 1, "ver": 0,
+                                                                          "oldgame": 1}),
+                     lambda d: d["payload"]["maps"][0].update(wr={"name": "test", "ms": 1, "ver": 0,
+                                                                          "marks": "nomap"}),
                      lambda d: d["payload"]["maps"][0].update(map="../bad"),
                      lambda d: d["payload"].update(t=float("nan"))]
         for mutate in mutations:
@@ -52,6 +59,11 @@ class WebCacheTests(unittest.TestCase):
             with open(m.WEB_MAPS_SNAPSHOT, "w") as fh:
                 json.dump(doc, fh)
             self.assertIsNone(m._web_maps_load())
+        doc = json.loads(json.dumps(good))          # control: a bare WR loads
+        doc["payload"]["maps"][0].update(wr={"name": "test", "ms": 1, "ver": 0})
+        with open(m.WEB_MAPS_SNAPSHOT, "w") as fh:
+            json.dump(doc, fh)
+        self.assertIsNotNone(m._web_maps_load())
         with open(m.WEB_MAPS_SNAPSHOT, "w") as fh:
             fh.write("{")
         self.assertIsNone(m._web_maps_load())

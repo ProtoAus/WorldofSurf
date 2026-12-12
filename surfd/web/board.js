@@ -58,62 +58,6 @@
 
   function n0(x) { return x || 0; }
 
-  // P1603: surfd's `plat` above 0 (the Linux game: no Windows raw-input check, and its journal cannot see injected
-  // input). P1879: a visible tag on every Linux row as well as the colour; the game's words.
-  var PLAT_TAG = 'Linux';
-  var PLAT_TIP = 'Linux can\'t prove key presses and mouse clicks came from a real keyboard and mouse. '
-    + 'Mouse aim is still checked. A limit of Linux, not a fault in this run.';
-  // P1694: surfd's `pad` (the run used a controller): light fire red, over Linux's sky blue.
-  var PAD_TIP = 'Controller';
-  // P1699: what surfd's `noev` word means on a WOS top-10 run (P1879: plain words, the game's too).
-  var NOEV_TIP = { receipt: 'No evidence: the game\'s signed record of this run never arrived. The run stays on the board.',
-                   finish: 'No evidence: the signed record we got is for a different attempt, so it can\'t confirm '
-                     + 'this time. The run stays on the board.',
-                   view: 'No evidence: the recording of where the player looked never arrived. The run stays on the board.',
-                   journal: 'No evidence: the recording of keyboard and mouse timing never arrived. The run stays '
-                     + 'on the board.' };
-  // P1879: surfd's `noevbug`, a 21-28 Nov run whose files a game bug lost (P1854); "finish" is never one.
-  var NOEVBUG_TAG = 'upload lost';
-  var NOEVBUG_WHAT = { receipt: 'the game\'s signed record of this run', view: 'the recording of where the player looked',
-                       journal: 'the recording of keyboard and mouse timing' };
-  var NOEVBUG_TIP = {};
-  Object.keys(NOEVBUG_WHAT).forEach(function (k) {
-    NOEVBUG_TIP[k] = 'Some of this run\'s files were lost by a game bug from 21 to 28 Nov (now fixed). Not the '
-      + 'player\'s fault. The run stays on the board. Missing: ' + NOEVBUG_WHAT[k] + '.';
-  });
-  // P1710: surfd's `oldgame` (the run's game could not count scripts or controller use): it ranks, marked.
-  var OLDGAME_TIP = 'Unchecked: this run\'s game was too old to report its script and controller checks. It stays up, valid as of its date.';
-  // P2177: surfd's `marks` on a ranked row (Lex, 6 Dec: a run whose check had a gap stays up, marked).
-  var MARK_TIP = { nojournal: 'the keyboard and mouse timing record was missing',
-                   noruleset: 'the server could not prove its physics settings',
-                   nomap: 'the player\'s copy of the map differed from the server\'s',
-                   noclock: 'the server timed it without its tick counter',
-                   'in:changed': 'an input setting or guard changed during the run',
-                   'in:silent': 'the game never reported its input settings',
-                   'in:platform': 'its platform cannot report every input check',
-                   'in:keyguard': 'input from other programs could not be blocked on that machine',
-                   'in:scriptguard': 'its game was too old to count scripts',
-                   'in:padcount': 'its game was too old to report controllers',
-                   'admin:ranked': 'an admin reviewed it and ranked it' };
-  function marksTip(marks) {
-    var why = String(marks).split(/\s+/).map(function (t) { return MARK_TIP[t]; }).filter(Boolean);
-    return 'Unchecked: ' + (why.length ? why.join('; ') : 'part of this run could not be verified')
-      + '. It stays up, valid as of its date.';
-  }
-  // The evidence and Linux tags after a name, each with its tooltip (P1699, P1710, P1879).
-  function addTags(into, o) {
-    function tag(cls, text, tip) { var t = el('span', cls, text); t.title = tip; into.appendChild(t); }
-    if (o.plat > 0) { tag('ostag', PLAT_TAG, PLAT_TIP); }
-    if (o.noev) { tag('noev', 'no evidence', NOEV_TIP[o.noev] || NOEV_TIP.receipt); }
-    else if (o.noevbug) { tag('noev lost', NOEVBUG_TAG, NOEVBUG_TIP[o.noevbug] || NOEVBUG_TIP.receipt); }
-    if (o.oldgame) { tag('noev', 'unchecked', OLDGAME_TIP); }
-    else if (o.marks) { tag('noev', 'unchecked', marksTip(o.marks)); }   // P2177
-  }
-  function markOf(o) { return o.pad ? ' pad' : (o.plat > 0 ? ' linux' : ''); }
-  function markTip(o) {
-    return [o.pad ? PAD_TIP : '', o.plat > 0 ? PLAT_TIP : ''].filter(Boolean).join('\n');
-  }
-
   function vchip() {
     var c = el('span', 'vchip', 'VERIFIED');
     c.title = 'Re-simulated exactly by the server, or reviewed';
@@ -350,14 +294,9 @@
       var badge = mtBadge(m.mt);
       if (badge) { a.appendChild(badge); }
       if (m.wr) {
-        var mk = markOf(m.wr);    // P1603, P1694: the WR holder, as the board's row
-        var wt = el('span', 'wr' + mk, fmt(m.wr.ms));
-        var wn = el('span', 'why' + mk, plain(m.wr.name));
-        if (mk) { wt.title = wn.title = markTip(m.wr); }
-        a.appendChild(wt);
-        a.appendChild(wn);
+        a.appendChild(el('span', 'wr', fmt(m.wr.ms)));
+        a.appendChild(el('span', 'why', plain(m.wr.name)));
         if (m.wr.ver) { a.appendChild(vchip()); }
-        addTags(a, m.wr);         // P1710 unchecked, P1879 Linux
       }
       var bits = [];
       if (m.runs > 0) {
@@ -486,20 +425,17 @@
     rows.forEach(function (r) {
       var tier = r.tr || v.tier;
       if (tier === 'combined' || tier === 'imported') { tier = 'momentum'; }
-      var tr = el('tr', (tier !== 'ranked' ? 'foreign' : '') + markOf(r));
-      // P1603: a run from a client without Windows raw-input verification ranks, marked. P1694: a controller run.
-      if (markOf(r)) { tr.title = markTip(r); }
+      var tr = el('tr', tier !== 'ranked' ? 'foreign' : '');
       tr.appendChild(el('td', 'num', r.r));
       var who = el('td', 'name');
       if (r.av) { who.appendChild(avatar(r.who)); }
       who.appendChild(link('plink', '#p=' + r.who, plain(r.name)));
-      addTags(who, r);
       // P1569: a run continued from other players' shared saves: "+N", every runner on hover.
       if (r.helpers && r.helpers.length) {
         var plus = el('span', 'helped', ' +' + r.helpers.length);
         plus.title = 'With help: ' + r.helpers.map(plain).concat([plain(r.name)]).join(', ');
         who.appendChild(plus);
-        who.title = markOf(r) ? markTip(r) + '\n' + plus.title : plus.title;
+        who.title = plus.title;
       }
       // Which game, where the board holds more than one.
       if (v.tier === 'combined' || v.tier === 'imported') {

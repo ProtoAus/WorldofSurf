@@ -42,6 +42,7 @@ ADMIN = (
     ('maps', 'Maps', '/admin/maps'),
     ('runs', 'Runs', '/admin/runs'),
     ('top10', 'Top 10', '/admin/top10'),
+    ('board', 'Board', '/admin/board'),
     ('accounts', 'Accounts', '/admin/accounts'),
     ('reports', 'Reports', '/admin/reports'),
 )

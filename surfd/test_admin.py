@@ -162,6 +162,7 @@ REC = ("FTESURF-REC 9\nmap surf_kitsune\ntickrate 0.01\nmovetickrate 0.01\n"
        "cp 1 1\nend 2 3 1 1\n")
 
 REVIEW_RULES = {"/admin/runs", "/admin/run/<int:rid>", "/admin/api/runs", "/admin/top10", "/admin/api/top10",
+                "/admin/board", "/admin/api/board",
                 "/admin/api/run/<int:rid>", "/admin/api/run/<int:rid>/path",
                 "/admin/api/review", "/admin/api/keydecision"}
 ROW_KEYS = {"id", "kind", "stage_note", "map", "map_dir", "track", "leg", "legdir",
@@ -1057,6 +1058,235 @@ def top10_section(pw_hash, pw):
         check("the admin_top10.html script parses", ok, True)
 
 
+TAG_KEYS = ("plat", "pad", "oldgame", "marks", "noev", "noevbug")
+
+
+def board_section(pw_hash, pw):
+    """Lex, 7 Dec: run tags (Linux, controller, unchecked, certification marks, missing evidence) are admin-only.
+    The public boards and the game's board carry none; /admin/board shows them; login required."""
+    print("\n--- 9b. admin board (run tags) --")
+    clock = FakeClock()
+    m = fresh(SURFD_ADMIN_HASH=pw_hash, SURFD_ADMIN_SECRET="s" * 48, SURFD_ADMIN_INSECURE_COOKIE="1")
+    adm = sys.modules["admin"]
+    m.time = clock
+    adm.time = clock
+    c = m.app.test_client()
+    check("board: not logged in -> 401", c.get("/admin/api/board").status_code, 401)
+    check("board: not logged in, with a map -> 401",
+          c.get("/admin/api/board", query_string={"map": "surf_kitsune"}).status_code, 401)
+    page = c.get("/admin/board")
+    check("board page: not logged in -> the login", (page.status_code, "/admin/login" in page.headers.get("Location", "")),
+          (302, True))
+
+    files = {}
+
+    def submit(player, ticks, leg=0, head=(), tail=(), mtr="0.01", **extra):
+        leaf = rec_leaf(ticks, player)
+        runid = "r-%s" % player                 # a stage post shares its run's runid
+        if leg == 0:
+            path = os.path.join(m.RUNS_DIR, "surf_kitsune", "main", leaf)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            body = REC.replace("begin\n", "".join(ln + "\n" for ln in ("runid %s" % runid, "flags %d       "
+                                                                      % extra.get("flags", 0)) + tuple(head))
+                               + "begin\n")
+            body = body.replace("end 2 3 1 1\n", "".join(ln + "\n" for ln in tail) + "end 2 3 1 1\n")
+            body = body.replace("movetickrate 0.01\n", "movetickrate %s\n" % mtr)
+            with open(path, "w", newline="\n") as fh:
+                fh.write(body)
+            files[player] = path
+        form = {"key": "testkey", "map": "surf_kitsune", "track": "0", "leg": str(leg), "player": player,
+                "name": player.capitalize(), "ticks": str(ticks), "tickrate": "100", "flags": "0",
+                "node": "p27510", "runid": runid}
+        if leg == 0:
+            form["rec"] = leaf
+        form.update({k: str(v) for k, v in extra.items()})
+        j = m.app.test_client().post("/api/run", data=form, environ_base={"REMOTE_ADDR": "127.0.0.1"}).get_json()
+        clock.now += 60
+        return j
+
+    # one run per tag, fastest first, and an untagged control; their files carry the records the recorder writes
+    # for each tag (sv_timer.qc: the header's inprof/inguard/plat and clock, the finish's prof/plat/pad/oldgame and
+    # clockend), and `map` a flag outside the public bits (TF_NONCE)
+    seeds = (("lin", 4000, {"plat": 1, "mtr": "0", "head": ("clock sampled", "inprof platform 14 0 0 0 -1",
+                                                          "inguard 1 8 1 1 2", "plat 1"),
+                            "tail": ("prof platform", "plat 1", "clockend sampled")}),
+             ("pad", 4100, {"pad": 1, "tail": ("prof ok", "pad 1")}),
+             ("old", 4200, {"oldgame": 1, "tail": ("prof ok", "oldgame 1")}),
+             ("map", 4300, {"flags": m.TF_NOMAP | 131072}), ("plain", 4400, {}))
+    stored = [submit(p, t, **x) for p, t, x in seeds]
+    check("board: every seeded run ranks", [(j or {}).get("tier") for j in stored], ["ranked"] * 5)
+    held = submit("held", 4600, flags=m.TF_NOJOURNAL, tail=("prof ok",))
+    check("control: a no-journal run is held (community)", (held or {}).get("tier"), "community")
+    submit("lin", 900, leg=1, plat=1)           # a stage row: no recording of its own, opens its run's
+    conn = m.connect()
+    try:
+        with conn:
+            conn.executescript(m.RECEIPTS_SQL)
+            m.receipts_v8(conn)
+            conn.execute("CREATE TABLE IF NOT EXISTS sweepmeta (k TEXT PRIMARY KEY, v)")
+            for p in ("lin", "pad", "old", "map"):    # plain's receipt never arrived
+                conn.execute("INSERT INTO receipts (runid, map, pub, verdict, angles, reason, at, sig, signed_at,"
+                             " journal, ticks) VALUES (?, 'surf_kitsune', ?, 'VALID', 'OK', '', 1, 1, 1, 'OK', -2)",
+                             ("r-%s" % p, "a" * 64))
+            conn.execute("INSERT OR REPLACE INTO sweepmeta (k, v) VALUES ('receipts_through', ?)",
+                         (int(clock.now) + 3600,))
+        rids = dict(conn.execute("SELECT player, id FROM replays").fetchall())
+    finally:
+        conn.close()
+    m.NOEV_ON = True
+
+    def tagged(rows, by="player"):
+        return {r[by]: {k: r[k] for k in TAG_KEYS if k in r} for r in rows}
+
+    want = {"lin": {"plat": 1}, "pad": {"pad": 1}, "old": {"oldgame": 1}, "map": {"marks": "nomap"},
+            "plain": {"noev": "receipt"}}
+    # the public outputs: every run, and no tag key on any of them
+    g = m.app.test_client().get("/api/board", query_string={"map": "surf_kitsune", "limit": "50"}).get_json()
+    check("public /api/board (the game's): every run, no tag key, no TF_NOMAP bit",
+          ([r["player"] for r in g["rows"]], tagged(g["rows"]), [r["flags"] for r in g["rows"]]),
+          (["lin", "pad", "old", "map", "plain"], {p: {} for p in want}, [0] * 5))
+    g = m.app.test_client().get("/api/board", query_string={"map": "surf_kitsune", "leg": "1"}).get_json()
+    check("public /api/board: a Linux stage row carries no plat",
+          [(r["player"], "plat" in r) for r in g["rows"]], [("lin", False)])
+    w = m.app.test_client().get("/board/api/map", query_string={"map": "surf_kitsune"}).get_json()
+    check("public /board/api/map: every run, no tag key, no TF_NOMAP bit",
+          ([r["name"] for r in w["rows"]], tagged(w["rows"], "name"), [r["flags"] for r in w["rows"]]),
+          (["Lin", "Pad", "Old", "Map", "Plain"], {p.capitalize(): {} for p in want}, [0] * 5))
+    ms = m.app.test_client().get("/board/api/maps").get_json()
+    wr = [x["wr"] for x in ms["maps"] if x["map"] == "surf_kitsune"]
+    check("public /board/api/maps: the Linux WR is the bare name, time and verified", wr,
+          [{"name": "Lin", "ms": 40000, "ver": 0}])
+    run = m.app.test_client().get("/board/api/run/%d" % rids["map"])
+    check("public /board/api/run: a marked run's header flags have no TF_NOMAP bit",
+          (run.status_code, (run.get_json() or {}).get("head", {}).get("flags")), (200, "0"))
+    trk = m.app.test_client().get("/board/api/run/%d/track" % rids["map"])
+    head = ((trk.get_json() or {}).get("rec") or "").split("\nbegin\n")[0].split("\n")
+    check("public /board/api/run/track: likewise", (trk.status_code, [ln for ln in head if ln.startswith("flags")]),
+          (200, ["flags 0"]))
+    run = (m.app.test_client().get("/board/api/run/%d" % rids["lin"]).get_json() or {}).get("head", {})
+    trk = (m.app.test_client().get("/board/api/run/%d/track" % rids["lin"]).get_json() or {}).get("rec") or ""
+    check("public /board/api/run (+ /track): a sampled-clock run's clock and movetickrate read as an untagged run's",
+          ((run.get("clock"), run.get("movetickrate")),
+           [ln for ln in trk.split("\nbegin\n")[0].split("\n") if ln.split(" ")[0] in ("clock", "movetickrate")]),
+          (("counted", "0.01"), ["movetickrate 0.01", "clock counted"]))
+
+    # /api/replay: the stored file is evidence and stays; the public gets recpublic's copy, the admin the file
+    raw = {p: open(files[p], "rb").read() for p in files}
+    tagwords = {"plat", "pad", "oldgame", "inprof", "inguard", "prof", "clockend"}
+
+    def served(p, **hdr):
+        return m.app.test_client().get("/api/replay/%d" % rids[p], headers=hdr)
+
+    got = {p: served(p) for p in ("lin", "pad", "old", "map", "plain")}
+    sizes = {p: (m.app.test_client().get("/board/api/run/%d" % rids[p]).get_json() or {}).get("bytes") for p in got}
+    check("public /board/api/run: `bytes` is the public copy's size (/api/replay's Content-Length), not the file's",
+          {p: sizes[p] == int(r.headers.get("Content-Length", -1)) == len(r.get_data()) for p, r in got.items()},
+          {p: True for p in got})
+    check("control: the tagged files are larger than their copies", all(len(raw[p]) > sizes[p]
+          for p in ("lin", "pad", "old")), True)
+    hr = m.app.test_client().get("/api/replay/%d" % rids["held"])
+    check("public /api/replay: a held (community) run's recording is not served, as on the run page",
+          (hr.status_code, m.app.test_client().get("/board/api/run/%d" % rids["held"]).status_code), (404, 404))
+    st = submit("held", 900, leg=1)             # a ranked stage row of the held run: it plays the held recording
+    sr = m.app.test_client().get("/api/board", query_string={"map": "surf_kitsune", "leg": "1"}).get_json()
+    check("public /api/replay: ...but is, as the `run` a public stage row plays (_PARENT_SQL)",
+          ((st or {}).get("tier"), [r["run"] for r in sr["rows"] if r["player"] == "held"],
+           m.app.test_client().get("/api/replay/%d" % rids["held"]).status_code), ("ranked", [rids["held"]], 200))
+    words = {p: sorted({ln.split()[0] for ln in r.get_data(as_text=True).splitlines() if ln.split()} & tagwords)
+             for p, r in got.items()}
+    check("control: the stored files hold the tag records", sorted({ln.split()[0] for p in raw
+          for ln in raw[p].decode().splitlines() if ln.split()} & tagwords), sorted(tagwords))
+    check("public /api/replay: no tag record in any served copy", words, {p: [] for p in got})
+    check("public /api/replay: header flags and clock as an untagged run's",
+          {p: [ln.rstrip() for ln in got[p].get_data(as_text=True).splitlines() if ln.split()[:1] in (["flags"], ["clock"])]
+           for p in ("lin", "map")}, {"lin": ["flags 0", "clock counted"], "map": ["flags 0"]})
+    check("public /api/replay: an untagged run's copy is its file, byte for byte",
+          (got["plain"].status_code, got["plain"].get_data() == raw["plain"]), (200, True))
+    check("public /api/replay: Content-Length is the copy's", all(
+        int(r.headers.get("Content-Length", -1)) == len(r.get_data()) for r in got.values()), True)
+    check("public /api/replay: an attachment named by its leaf",
+          got["lin"].headers.get("Content-Disposition"), "attachment; filename=%s" % os.path.basename(files["lin"]))
+    tag = got["lin"].headers.get("ETag")
+    again = served("lin", **{"If-None-Match": tag})
+    check("public /api/replay: the copy's ETag answers 304", (bool(tag), again.status_code, again.get_data()),
+          (True, 304, b""))
+    check("public /api/replay: no-cache, and no Last-Modified (nothing from the stored file's times)",
+          (got["lin"].headers.get("Cache-Control"), got["lin"].headers.get("Last-Modified")), ("no-cache", None))
+    # a tasupd upload's copy (tasindex: kind tasup, the TAS board's tier): served, named without the stored sha
+    tleaf = "tasup-7-%s.rec" % ("ab" * 8)
+    tdir = os.path.join(m.TASUP_DIR, "surf_kitsune", "main")
+    os.makedirs(tdir, exist_ok=True)
+    with open(os.path.join(tdir, tleaf), "w", newline="\n") as fh:
+        fh.write(REC.replace("begin\n", "flags %-10d\nplat 1\nbegin\n" % (m.TF_TAS | m.TF_CHEAT)))
+    conn = m.connect()
+    try:
+        with conn:
+            trid = conn.execute("INSERT INTO replays (map, map_dir, track, leg, leaf, tier, style, player, name, ticks,"
+                                " tickrate, millis, flags, node, submitted, bytes, runid, bound, kind) VALUES"
+                                " ('surf_kitsune', 'surf_kitsune', 0, 0, ?, 'community', 'tas', 'tasser', 'Tasser', 2,"
+                                " 100, 20, ?, 'tasup', 1, 0, 'tasup-7', 1, 'tasup')",
+                                (tleaf, m.TF_TAS | m.TF_CHEAT)).lastrowid
+    finally:
+        conn.close()
+    tr = m.app.test_client().get("/api/replay/%d" % trid)
+    check("public /api/replay: a TAS upload is served, named tasup-<id>.rec, without its tag lines",
+          (tr.status_code, tr.headers.get("Content-Disposition"), b"\nplat " in tr.get_data()),
+          (200, "attachment; filename=tasup-7.rec", False))
+    check("the stored files are unchanged", {p: open(files[p], "rb").read() == raw[p] for p in files},
+          {p: True for p in files})
+
+    # the admin board
+    check("board: login", login(c, pw).status_code, 302)
+    j = c.get("/admin/api/board").get_json() or {}
+    check("board: no map -> the maps with their run counts", (j.get("ok"), j.get("maps")),
+          (True, [{"map": "surf_kitsune", "n": 6}]))
+    j = c.get("/admin/api/board", query_string={"map": "surf_kitsune"}).get_json() or {}
+    check("board: a map opens its main clean board, its boards listed",
+          (j.get("ok"), j.get("track"), j.get("leg"), j.get("style"), j.get("tier"), j.get("n"),
+           [(b["track"], b["leg"], b["style"], b["n"]) for b in j.get("boards", [])]),
+          (True, 0, 0, "clean", "ranked", 5, [(0, 0, "clean", 5), (0, 1, "clean", 2)]))
+    rows = j.get("rows", [])
+    check("board: every run in rank order", [(r["r"], r["player"]) for r in rows],
+          [(1, "lin"), (2, "pad"), (3, "old"), (4, "map"), (5, "plain")])
+    check("board: each run's tags", tagged(rows), want)
+    check("board: the marked run keeps its TF_NOMAP and TF_NONCE bits here",
+          [r["flags"] for r in rows if r["player"] == "map"], [m.TF_NOMAP | 131072])
+    check("board: each row links its admin run page", [r["rid"] for r in rows], [rids[p] for p, _t, _x in seeds])
+    check("board: the missing-evidence check is reported on", j.get("noev_on"), True)
+    fl = c.get("/admin/api/run/%d/file" % rids["lin"])
+    check("admin /admin/api/run/<rid>/file: the stored file, tag records and all",
+          (fl.status_code, fl.get_data() == raw["lin"]), (200, True))
+    j = c.get("/admin/api/board", query_string={"map": "surf_kitsune", "track": "0", "leg": "1",
+                                                 "style": "clean"}).get_json() or {}
+    check("board: a stage board, its row opening its run's replay, tagged",
+          [(r["player"], r.get("plat"), r["rid"]) for r in j.get("rows", [])],
+          [("lin", 1, rids["lin"]), ("held", None, rids["held"])])
+    m.NOEV_ON = False
+    j = c.get("/admin/api/board", query_string={"map": "surf_kitsune"}).get_json() or {}
+    check("board: SURFD_NOEV off -> no missing-evidence tag, and the page is told",
+          (j.get("noev_on"), [r["player"] for r in j.get("rows", []) if "noev" in r]), (False, []))
+    for label, q in (("a bad map", {"map": "../x"}), ("a bad track", {"map": "surf_kitsune", "track": "x"}),
+                     ("a track out of range", {"map": "surf_kitsune", "track": "64"}),
+                     ("a bad style", {"map": "surf_kitsune", "style": "bogus"}),
+                     ("a bad offset", {"map": "surf_kitsune", "offset": "-1"})):
+        check("board: %s is 400" % label, c.get("/admin/api/board", query_string=q).status_code, 400)
+    j = c.get("/admin/api/board", query_string={"map": "surf_nothing"}).get_json() or {}
+    check("board: a map with no runs is empty, not an error", (j.get("ok"), j.get("boards"), j.get("rows")),
+          (True, [], []))
+    page = c.get("/admin/board")
+    text = page.get_data(as_text=True)
+    check("board page: 200 with the table and the legend",
+          (page.status_code, 'id="board"' in text, 'id="legend"' in text), (200, True, True))
+    check("board page: the admin nav names it, beside Top 10",
+          '<a href="/admin/top10">Top 10</a><a href="/admin/board" aria-current="page">Board</a>' in text, True)
+    check("runs page links the board", 'href="/admin/board"' in c.get("/admin/runs").get_data(as_text=True), True)
+    ok = js_parses("admin_board.html")
+    if ok is None:
+        print("skip %-62s %s" % ("the admin_board.html script parses", "no node on PATH"))
+    else:
+        check("the admin_board.html script parses", ok, True)
+
+
 def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import admin
@@ -1510,6 +1740,7 @@ def main():
 
     review_section(HASH, PW)
     top10_section(HASH, PW)
+    board_section(HASH, PW)
 
     for h in HOMES:
         shutil.rmtree(h, ignore_errors=True)

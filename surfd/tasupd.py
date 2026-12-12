@@ -47,6 +47,7 @@ import zlib
 from array import array
 from contextlib import contextmanager
 from flask import Flask, Response, g, jsonify, redirect, request
+import recpublic         # the public copy of a .rec: run tags left out (surfd's /api/replay serves the same)
 import steam
 
 MAX_REC = 8 * 1024 ** 2             # ~10 minutes of a native .rec (~200 B a sample); a KSF/sparse export runs longer
@@ -1063,7 +1064,8 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         # 8 MiB a file on the lobbies' uplink: budgeted in bytes, not requests.
         if limited('recbytes', REC_PEER_BYTES, n=r['size']) or limited('recbytes', REC_ALL_BYTES, who='everyone', n=r['size']):
             return refuse('Too many downloads; try again in a minute.', 429)
-        try: body = rec_path(store, r['sha']).read_bytes()
+        # recpublic's copy: the stored file (content-addressed by its sha) stays as uploaded; `tasupd.py file` names it
+        try: body = recpublic.public_bytes(rec_path(store, r['sha']).read_bytes(), True)
         except OSError: return refuse('That file is missing.', 404)
         resp = Response(body, mimetype='text/plain')
         resp.headers['Content-Disposition'] = 'attachment; filename="tas-%d-%s.rec"' % (r['id'], r['map'])

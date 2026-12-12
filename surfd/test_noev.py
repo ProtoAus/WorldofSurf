@@ -3,6 +3,7 @@
 (the reason: receipt, view or journal), once the receipt reader's watermark has passed it.
 P1879: the journal is required on every platform; runs from 21 Nov to the 0.1.72 upload fix carry `noevbug`
 (a notice) instead; the Linux `plat` mark is independent of both; no row is ever dropped.
+Since 7 Dec these are admin-only: board_rows(tags=True) (/admin/board) carries them, no public board does.
 
     python surfd/test_noev.py
 """
@@ -61,6 +62,16 @@ def submit(mod, key="testkey", **kw):
 
 
 def board(mod, **kw):
+    """One board page with each run's tags: board_rows(tags=True), what /admin/board reads."""
+    with mod.app.app_context():
+        return {"rows": mod.board_rows(mod.get_db(), kw.get("map", "surf_test"), int(kw.get("track", 0)),
+                                       int(kw.get("leg", 0)), kw.get("tier", "ranked"), kw.get("style", "clean"),
+                                       int(kw.get("limit", mod.BOARD_LIMIT_DEF)), int(kw.get("offset", 0)),
+                                       tags=True)}
+
+
+def public(mod, **kw):
+    """/api/board, what the game reads."""
     args = {"map": "surf_test"}
     args.update({k: str(v) for k, v in kw.items()})
     resp = mod.app.test_client().get("/api/board", query_string=args, environ_base={"REMOTE_ADDR": "127.0.0.1"})
@@ -175,15 +186,20 @@ def p1879_bands():
             eq("P1879 %s, %s board: %s" % (label, tier, key or "nothing judged"), tags(rows), want)
             eq("P1879 %s, %s board: every run still listed, in order, nothing else changed" % (label, tier),
                (len(rows), bare(rows)), (len(players), control))
-    # the website's route (rows without `player`; names are the players upper-cased)
+    # the public routes, with the same marked rows (the website's has no `player`; names are the players upper-cased)
     sql(mod, "UPDATE runs SET submitted = ?", (T072 - 1,))
+    eq("control: the admin board has the notice, the reasons and the Linux tags here",
+       sum(1 for t in tags(page()).values() if t != (None, None, None)), 10)
     resp = mod.app.test_client().get("/board/api/map", query_string={"map": "surf_test", "track": "0", "leg": "0",
                                                                      "style": "clean"})
     web = resp.get_json().get("rows", []) if resp.status_code == 200 else []
-    eq("P1879 site board: the notice, the reason and the Linux tag reach /board/api/map",
-       tags(web, "name"), {p.upper(): ((want_reason[p] if want_reason[p] == "finish" else None),
-                                       (want_reason[p] if want_reason[p] != "finish" else None), linux[p])
-                           for p in players})
+    eq("7 Dec: /board/api/map lists every run with no notice, reason or Linux tag",
+       (len(web), set(tags(web, "name").values())), (len(players), {(None, None, None)}))
+    for tier in ("ranked", "combined"):
+        rows = public(mod, limit="50", tier=tier)["rows"]
+        eq("7 Dec: /api/board (%s) lists every run with no notice, reason or Linux tag" % tier,
+           ([r["player"] for r in rows if r.get("tr", "ranked") == "ranked"], set(tags(rows).values())),
+           (players, {(None, None, None)}))
     return mod
 
 
@@ -223,11 +239,14 @@ def p1879_boards_read_every_word():
     def keys(var):
         m = re.search(r"var %s = \{(.*?)\};" % var, js, re.S)
         return set(re.findall(r"(\w+):", m.group(1))) if m else set()
-    eq("P1879 site: a 'No evidence' tooltip for every reason", set(WHYS) <= keys("NOEV_TIP"), True)
-    eq("P1879 site: an upload-lost notice for every reason but finish",
-       {"receipt", "view", "journal"} <= keys("NOEVBUG_WHAT"), True)
-    eq("P1879 site: rows read `noevbug`", "o.noevbug" in js, True)
-    eq("P1879 site: the Linux tag is a visible tag, not only a colour", "tag('ostag', PLAT_TAG, PLAT_TIP)" in js, True)
+    eq("7 Dec: the site reads no run tag", [k for k in ("noev", "plat", "oldgame", "marks", "o.pad", "r.pad")
+                                            if k in js], [])
+    with open(os.path.join(HERE, "templates", "admin_board.html"), encoding="utf-8") as fh:
+        adm = fh.read()
+    m = re.search(r"const NOEV_HELP = \{(.*?)\};", adm, re.S)
+    eq("admin board: words for every reason, and it reads `noev` and `noevbug`",
+       (set(WHYS) <= set(re.findall(r"(\w+):", m.group(1))) if m else False, "r.noev" in adm, "r.noevbug" in adm),
+       (True, True, True))
     qc = {}
     for f in ("client/cl_online.qc", "menu/m_board.qc", "shared/sh_boardstyle.qc"):
         with open(os.path.join(HERE, "..", "src", f), encoding="utf-8") as fh:

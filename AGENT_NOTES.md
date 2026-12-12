@@ -18491,6 +18491,22 @@ clock-boundary falsifier is recorded in BACKLOG.md.
 
 ### The public web surface (`/board/`) -- what may leave the process
 
+- **RUN TAGS ARE ADMIN-ONLY (Lex, 7 Dec 2026).** `plat`, `pad`, `oldgame`, `marks`, `noev`/`noevbug` and every
+  flag bit outside `recpublic.PUBLIC_FLAGS` (an allow-list: FS_RunClass's bits + helped/multi-session/spectate)
+  leave the process only through `board_rows(tags=True)`, for /admin/board. /api/board, /board/api/map,
+  /board/api/maps and the run pages carry none: released games colour and word board rows from exactly these keys
+  (cl_online.qc Online_RowSet, m_board.qc), so leaving them out is what keeps their rows plain.
+  `_web_maps_payload` refuses a saved snapshot whose WR has them. **Recordings:** /api/replay and tasupd's
+  /run/<id>.rec serve `recpublic`'s copy (no plat/pad/oldgame/inprof/inguard/prof/clockend/clk/mc/startlag, flags masked; on
+  our own files `movetickrate 0` reads as the tickrate, which every reader falls back to for 0, and a lobby run's
+  `clock sampled` as counted); the stored file is evidence and never changes, and /admin/api/run/<id>/file serves
+  it. /api/replay serves only what a public board can play (the run pages' tiers, the TAS board, a public row's
+  `rep` or stage parent): a held run's file is 404. Nothing public may come from the stored file's size, times or
+  hash: the run page's `bytes` is the copy's size, the ETag is keyed, a TAS upload downloads as tasup-<id>.rec.
+  The copy is a display copy (it normalises move values to the client range): the game's readers take
+  none of the dropped keys or move values, but its `end` still counts one clockend, so verify the stored file, not
+  a download. A new reader of a downloaded .rec must not need a dropped key or a move value; a new tag record must
+  join `recpublic.DROP`.
 - **A PUBLISHED `runs.player` WOULD BE A PUBLISHED IDENTITY.** That column is
   the client's guid, 32 hex derived from its qkey, and a client writes its own
   qkey -- so anyone holding a guid could file times as that player from a keyed

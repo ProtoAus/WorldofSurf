@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P1710: a run's unchecked mark (`oldgame`, 1 = its game could not count scripts or controller use) ranks,
-is stored, rises from its recording like `pad`, and reaches the boards only on the rows that carry it.
+is stored, rises from its recording like `pad`, and reaches the admin board only on the rows that carry it
+(no public board carries it since 7 Dec).
 
     python surfd/test_oldgame.py
 """
@@ -62,32 +63,36 @@ def case_post_and_board():
     for raw in ("0", "2", "x", "", "1.0"):
         test_board.submit(mod, player="g" + str(abs(hash(raw)) % 10 ** 6), name="G", ticks="4200",
                           runid="r-g" + raw, oldgame=raw)
-        who = [r for r in test_board.board(mod)["rows"] if r["ticks"] == 4200]
+        who = [r for r in test_board.tagged(mod)["rows"] if r["ticks"] == 4200]
         check("oldgame %r: accepted, filed 0" % raw, who and "oldgame" not in who[-1], who)
         conn = sqlite3.connect(mod._test_db)
         conn.execute("DELETE FROM runs WHERE ticks=4200")
         conn.commit()
         conn.close()
     test_board.submit(mod, player="both", name="Both", ticks="4300", runid="r-both", oldgame="1", plat="1")
-    b = test_board.board(mod)
-    check("/api/board: the marked row says oldgame 1", (board_row(b, "pad") or {}).get("oldgame") == 1, board_row(b, "pad"))
-    check("/api/board: an unmarked row has no oldgame key", board_row(b, "kbm") is not None
+    b = test_board.tagged(mod)
+    check("admin board: the marked row says oldgame 1", (board_row(b, "pad") or {}).get("oldgame") == 1, board_row(b, "pad"))
+    check("admin board: an unmarked row has no oldgame key", board_row(b, "kbm") is not None
           and "oldgame" not in board_row(b, "kbm"), board_row(b, "kbm"))
-    check("/api/board: a Linux unchecked run carries both marks",
+    check("admin board: a Linux unchecked run carries both marks",
           (board_row(b, "both") or {}).get("oldgame") == 1 and (board_row(b, "both") or {}).get("plat") == 1,
           board_row(b, "both"))
+    pb = test_board.board(mod)
+    tagged = [r for r in pb["rows"] if "oldgame" in r or "plat" in r]
+    check("/api/board: no row carries oldgame or plat", len(pb["rows"]) >= 3 and not tagged, (pb["rows"], tagged))
     resp = mod.app.test_client().get("/board/api/map", query_string={"map": "surf_test"},
                                       environ_base={"REMOTE_ADDR": "127.0.0.1"})
     rows = json.loads(resp.get_data(as_text=True)).get("rows", []) if resp.status_code == 200 else []
     pad = [r for r in rows if r.get("name") == "Pad"]
     kbm = [r for r in rows if r.get("name") == "Kbm"]
-    check("/board/api/map: the marked row says oldgame 1", pad and pad[0].get("oldgame") == 1, (resp.status_code, rows))
+    check("/board/api/map: the marked row carries no oldgame key", pad and "oldgame" not in pad[0], (resp.status_code, rows))
     check("/board/api/map: an unmarked row has no oldgame key", kbm and "oldgame" not in kbm[0], kbm)
     resp = mod.app.test_client().get("/board/api/maps", environ_base={"REMOTE_ADDR": "127.0.0.1"})
     st = [m for m in json.loads(resp.get_data(as_text=True)).get("maps", []) if m.get("map") == "surf_test"]
-    check("/board/api/maps: an unchecked WR says oldgame 1", st and (st[0].get("wr") or {}).get("oldgame") == 1, st)
+    check("/board/api/maps: an unchecked WR carries no oldgame key", st and st[0].get("wr") and "oldgame" not in st[0]["wr"], st)
     test_board.submit(mod, player="pad", name="Pad", ticks="900", leg="2", runid="r-pad", oldgame="1")
-    check("a stage row keeps the mark", (board_row(test_board.board(mod, leg=2), "pad") or {}).get("oldgame") == 1)
+    check("a stage row keeps the mark (admin board)",
+          (board_row(test_board.tagged(mod, leg=2), "pad") or {}).get("oldgame") == 1)
 
 
 def case_recording():

@@ -185,6 +185,16 @@ def board(mod, src="127.0.0.1", **kw):
     return public_board(mod, src, **kw)
 
 
+def tagged(mod, **kw):
+    """One board page with each run's tags: board_rows(tags=True), what /admin/board reads (run tags are
+    admin-only since 7 Dec; public_board's rows carry none)."""
+    with mod.app.app_context():
+        return {"rows": mod.board_rows(mod.get_db(), kw.get("map", "surf_test"), int(kw.get("track", 0)),
+                                       int(kw.get("leg", 0)), kw.get("tier", "ranked"), kw.get("style", "clean"),
+                                       int(kw.get("limit", mod.BOARD_LIMIT_DEF)), int(kw.get("offset", 0)),
+                                       tags=True)}
+
+
 def public_board(mod, src="127.0.0.1", **kw):
     """GET one board page. Returns the parsed body, or 'HTTP nnn'."""
     args = {"map": "surf_test"}
@@ -433,9 +443,11 @@ check("TF_NOPROFILE is demoted off the ranked board",
 submit(m, player="nomap", flags=m.TF_NOMAP, ticks=1003)
 check("TF_NOMAP ranks (P2177)",
       names(board(m, tier="ranked")), ["ranked1", "nomap"])
-check("...marked nomap, and TF_NOPROFILE with no reason stays off",
-      ([r.get("marks") for r in board(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
+check("...marked nomap (on the admin board), and TF_NOPROFILE with no reason stays off",
+      ([r.get("marks") for r in tagged(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
       ([None, "nomap"], ["noprof"]))
+check("...the public board carries no marks, and no TF_NOMAP bit in its flags",
+      [(r.get("marks"), r["flags"]) for r in board(m, tier="ranked")["rows"]], [(None, 0), (None, 0)])
 
 # Build 76's TF_NOCLOCK, tested here for the reason the two above were: a
 # demotion with no falsifier looks identical to a demotion that works, from
@@ -444,7 +456,7 @@ check("...marked nomap, and TF_NOPROFILE with no reason stays off",
 # QC are deployed out of order -- so the row it produces is the diagnostic.
 submit(m, player="noclock", flags=m.TF_NOCLOCK, ticks=1005)
 check("TF_NOCLOCK is still demoted (P2177: sampled wall clock)",
-      ([(r["player"], r.get("marks")) for r in board(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
+      ([(r["player"], r.get("marks")) for r in tagged(m, tier="ranked")["rows"]], names(board(m, tier="community"))),
       ([("ranked1", None), ("nomap", "nomap")], ["noprof", "noclock"]))
 
 # Patch 406's TF_NOCOUNTS, for the same reason: the client sent cursor data
@@ -534,10 +546,11 @@ _c = sqlite3.connect(m._test_db)
 stored = dict(_c.execute("SELECT player, marks FROM runs").fetchall())
 _c.close()
 check("P2177 every row stores its marks", stored, {who: marks for who, _f, _e, _w, marks in cases})
-got = {r["player"]: r.get("marks") for t in ("ranked", "community") for r in board(m, tier=t)["rows"]}
-check("P2177 the board shows them without the lapse counts, and community rows without input reasons",
-      got, {who: m.public_marks(marks, want == "ranked") or None for who, _f, want, _w2, marks in
-            [(c[0], c[1], c[3], c[2], c[4]) for c in cases]})
+got = {r["player"]: r.get("marks") for t in ("ranked", "community") for r in tagged(m, tier=t)["rows"]}
+check("P2177 the admin board shows every mark as stored", got, {who: marks for who, _f, _e, _w, marks in cases})
+check("P2177 the public board shows none of them, nor their flag bits",
+      [(r["player"], r.get("marks"), r["flags"]) for r in board(m, tier="ranked")["rows"]],
+      [("map", None, 0), ("rule", None, 0)])
 check("P2177 a TAS run carries no marks", m.run_marks(m.TF_TAS | m.TF_NOJOURNAL, ("silent",)), "")
 check("P2177 inlapse_of refuses a malformed value", (m.inlapse_of("1,2,3"), m.inlapse_of("1,2,3,x"),
       m.inlapse_of("0,1,2,16")), (None, None, (0, 1, 2, 16)))

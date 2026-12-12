@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P1603: a run's platform mark (`plat`, 1 = the Linux game, not mouse verified) ranks, is stored,
-bound to its recording like `flags`, and reaches the boards only on the rows that carry it.
+bound to its recording like `flags`, and reaches the admin board only on the rows that carry it.
+Since 7 Dec no public board (/api/board, /board/api/map, /board/api/maps) carries it.
 
     python surfd/test_plat.py
 """
@@ -110,17 +111,20 @@ def case_post_and_board():
     check("runs.plat is 1", (row(mod, "lin") or {}).get("plat") == 1, row(mod, "lin"))
     test_board.submit(mod, player="win", name="Win", ticks="4100", runid="r-win")
     check("a run without plat stores 0", (row(mod, "win") or {}).get("plat") == 0, row(mod, "win"))
-    b = test_board.board(mod)
-    check("/api/board: the marked row says plat 1", (board_row(b, "lin") or {}).get("plat") == 1,
+    b = test_board.tagged(mod)
+    check("admin board: the marked row says plat 1", (board_row(b, "lin") or {}).get("plat") == 1,
           board_row(b, "lin"))
-    check("/api/board: an unmarked row has no plat key (its bytes unchanged)",
+    check("admin board: an unmarked row has no plat key",
           board_row(b, "win") is not None and "plat" not in board_row(b, "win"), board_row(b, "win"))
+    b = test_board.board(mod)
+    check("/api/board: the marked row carries no plat key", board_row(b, "lin") is not None
+          and "plat" not in board_row(b, "lin"), board_row(b, "lin"))
     # An unknown positive mark is filed as the highest known (unverified is the safe side); garbage 0.
     for raw, want in (("2", 1), ("7", 1), ("99999999999999999999", 1), ("x", 0), ("-1", 0),
                       ("1.5", 0), ("1e3", 0), ("", 0)):
         body = test_board.submit(mod, player="p" + hashlib.md5(raw.encode()).hexdigest()[:6],
                                  name="P", ticks="4200", runid="r-" + raw, plat=raw)
-        who = [r for r in test_board.board(mod)["rows"] if r["ticks"] == 4200]
+        who = [r for r in test_board.tagged(mod)["rows"] if r["ticks"] == 4200]
         check("plat %r: the run is accepted and filed plat %d" % (raw, want),
               isinstance(body, dict) and body.get("stored") and who and who[-1].get("plat", 0) == want,
               (body, who))
@@ -134,18 +138,18 @@ def case_post_and_board():
     rows = web.get("rows", [])
     lin = [r for r in rows if r.get("name") == "Lin"]
     win = [r for r in rows if r.get("name") == "Win"]
-    check("/board/api/map: the marked row says plat 1", lin and lin[0].get("plat") == 1, (resp.status_code, rows))
+    check("/board/api/map: the marked row carries no plat key", lin and "plat" not in lin[0], (resp.status_code, rows))
     check("/board/api/map: an unmarked row has no plat key", win and "plat" not in win[0], win)
     # The site's map list marks the WR holder (the main ranked clean row 1: Lin's 4000).
     resp = mod.app.test_client().get("/board/api/maps", environ_base={"REMOTE_ADDR": "127.0.0.1"})
     maps = json.loads(resp.get_data(as_text=True)).get("maps", []) if resp.status_code == 200 else []
     st = [m for m in maps if m.get("map") == "surf_test"]
-    check("/board/api/maps: a marked WR says plat 1", st and (st[0].get("wr") or {}).get("plat") == 1,
+    check("/board/api/maps: a marked WR carries no plat key", st and st[0].get("wr") and "plat" not in st[0]["wr"],
           (resp.status_code, st))
     # A stage post carries it the same way (Lobby_RunBody is shared).
     test_board.submit(mod, player="lin", name="Lin", ticks="900", leg="2", runid="r-lin", plat="1")
-    b = test_board.board(mod, leg=2)
-    check("a stage row keeps the mark", (board_row(b, "lin") or {}).get("plat") == 1, b)
+    b = test_board.tagged(mod, leg=2)
+    check("a stage row keeps the mark (admin board)", (board_row(b, "lin") or {}).get("plat") == 1, b)
 
 
 def case_recording():

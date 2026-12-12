@@ -371,6 +371,21 @@ class Service(unittest.TestCase):
 
     # uploads
 
+    def test_download_leaves_run_tags_out(self):
+        """Lex, 7 Dec: run tags are admin-only. The download is recpublic's copy; the stored file stays as uploaded."""
+        c, _ = self.sign_in(ALICE)
+        tags = ('clock sampled\nflags 4195072\ninprof platform 14 0 0 0 -1\ninguard 1 8 1 1 2\nplat 1')
+        body = rec(extra=tags).replace(b'\nend ', b'\nprof platform\nplat 1\npad 1\noldgame 1\nclockend sampled\nend ')
+        j = self.upload(c, body).get_json()
+        self.assertEqual((j['ok'], j['state']), (1, 'shown'), j)
+        got = self.app.test_client().get('/tasup/run/%d.rec' % j['id']).get_data()
+        words = {ln.split()[0] for ln in got.decode().splitlines() if ln.split()}
+        self.assertEqual(words & {'plat', 'pad', 'oldgame', 'inprof', 'inguard', 'prof', 'clockend'}, set())
+        self.assertIn(b'\nclock counted\nflags 4194560\n', got)        # TAS|CHEAT kept, NOJOURNAL left out
+        self.assertEqual(got, svc.recpublic.public_bytes(body, True))
+        stored = list((self.store.parent / 'recs').rglob('*.rec'))
+        self.assertEqual([p.read_bytes() for p in stored], [body])
+
     def test_clean_run_is_shown(self):
         c, _ = self.sign_in(ALICE)
         body = rec()

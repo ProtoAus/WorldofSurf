@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Board · World of Surf admin</title>
+{% include "_admin_style.html" %}
+</head>
+<body>
+<header>
+  <!-- sitenav:admin page=board -->
+  <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/top10">Top 10</a><a href="/admin/board" aria-current="page">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <!-- /sitenav -->
+  <span class="spacer"></span>
+  <form method="post" action="/admin/logout" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign out</button>
+  </form>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Board <span class="muted" style="font-weight:400" id="summary"></span></h2>
+    <p class="lead">The public leaderboard, with each run's tags. Players no longer see these tags on the website
+      or in the game; they are kept for review here. Open a row to see its evidence. Nothing on this page changes
+      the board.</p>
+    <div class="row" style="margin-bottom:.6rem">
+      <input type="search" id="map" list="maplist" placeholder="map (the list has maps with ranked runs; type a TAS-only map)"
+             maxlength="64" spellcheck="false" autocomplete="off" aria-label="Map">
+      <datalist id="maplist"></datalist>
+      <select id="course" aria-label="Course" disabled></select>
+      <select id="style" aria-label="Style" disabled></select>
+    </div>
+    <p class="note" id="noevnote" hidden>The missing-evidence check is off on this server (SURFD_NOEV is not 1),
+      so no run shows a No evidence or Upload lost tag.</p>
+    <div class="scroll">
+      <table id="board"><thead><tr>
+        <th class="num">rank</th><th>player</th><th class="num">time</th><th>date</th><th>tags</th>
+        <th>recording</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <p class="empty" id="empty">Pick a map.</p>
+    <div class="row"><button id="more" hidden>Show more</button></div>
+  </div>
+  <div class="card" style="margin-top:1rem">
+    <h2>What the tags mean</h2>
+    <dl id="legend"></dl>
+    <h3>Certification marks</h3>
+    <p class="note">A part of the run's check had a gap. A ranked run keeps its place with its marks; held runs
+      carry them too (Runs page).</p>
+    <dl id="legend-marks"></dl>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// The run tags (Lex, 7 Dec: admin-only). Marks use _admin_style.html's MARK_WORDS and marksText.
+const TAGS = {
+  plat: {word: "Linux", cls: "info", help: "Played on the Linux game. Linux has no Windows raw-input check, and its " +
+    "input journal cannot see injected input (keys or clicks sent by another program), so presses can't be proven " +
+    "to come from a real keyboard and mouse. Mouse aim is still checked. A limit of Linux, not a fault in the run."},
+  pad: {word: "Controller", cls: "warn", help: "A controller was used for this run. Allowed."},
+  oldgame: {word: "Unchecked", cls: "warn", help: "The run's game was too old to report its script and controller " +
+    "checks, so neither could be counted. It ranks, valid as of its date."},
+};
+const NOEV_HELP = {
+  receipt: "the game's signed record of this run never arrived",
+  finish: "the signed record that arrived is for a different attempt (a save-load after a finish), so it can't " +
+    "confirm this time",
+  view: "the recording of where the player looked never arrived",
+  journal: "the recording of keyboard and mouse timing (the input journal) never arrived"};
+const NOEV_ABOUT = "A WOS top-10 main-course or bonus run whose evidence never arrived, judged once the receipt " +
+  "reader has passed it. The run stays on the board.";
+const NOEVBUG_ABOUT = "The same, for a run from 21 to 28 Nov whose files a game bug lost (fixed in 0.1.72). Not " +
+  "the player's fault. The run stays on the board.";
+const MARK_HELP = {
+  nojournal: "The keyboard and mouse timing record (the input journal) was missing.",
+  noruleset: "The server could not prove its physics settings.",
+  nomap: "The player's copy of the map differed from the server's (an out-of-date or modified file). The server " +
+    "still ran the physics and the zones.",
+  noclock: "The server timed the run without its tick counter (an engine and game code deployed out of order).",
+  nocounts: "The game sent cursor data instead of mouse counts (cl_prydoncursor).",
+  slowclock: "The game clock fell behind real time: the run was played in slow motion.",
+  "in:changed": "An input setting or guard changed during the run.",
+  "in:silent": "The game never reported its input settings.",
+  "in:platform": "Its platform cannot report every input check.",
+  "in:keyguard": "Input from other programs could not be blocked on that machine.",
+  "in:scriptguard": "Its game was too old to count scripts.",
+  "in:padcount": "Its game was too old to report controllers.",
+  "in:rawinput": "Raw mouse input was off.",
+  "in:m_filter": "Mouse filtering (m_filter) was on.",
+  "in:m_accel": "Mouse acceleration was on.",
+  "in:rawmice": "Raw input found no mouse.",
+  "in:move": "Movement input above 450.",
+  "in:clicks": "Injected mouse clicks were allowed.",
+  "in:touchpad": "Touchpad input was allowed.",
+  "in:keys": "The key guard was not dropping keys (in_keyguard off, or its pause after a held key).",
+  "in:prefix": "An earlier session's input check failed; its reason was not kept.",
+  "in:unknown": "An input reason this server does not know.",
+  "in:?": "The input check failed and named no reason.",
+  "admin:ranked": "An admin reviewed the run and ranked it."};
+const LAPSE_HELP = "Counts during the run: setting changes, guard lapses (alt-tab, or injected input), script " +
+  "presses, and which settings failed. Hover a row's pill for its numbers.";
+const PAGE = new URLSearchParams(location.search);
+let cur = null, offset = 0, seq = 0;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+}
+function pill(word, cls, tip) {
+  const e = el("span", "pill " + (cls || ""), word);
+  if (tip) e.dataset.tip = tip;
+  return e;
+}
+function toast(msg, ok) {
+  const d = el("div", ok ? "ok" : "bad", msg);
+  document.getElementById("toast").appendChild(d);
+  setTimeout(() => d.remove(), ok ? 4000 : 9000);
+}
+function fmtMs(ms) {
+  if (!(ms >= 0)) return "-";
+  const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60;
+  return m + ":" + String(s).padStart(2, "0") + "." + String(ms % 1000).padStart(3, "0");
+}
+function fmtDate(t) {
+  return t > 0 ? new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "-";
+}
+function legLabel(track, leg) {
+  if (track <= 0) return leg <= 0 ? "Main" : "Stage " + leg;
+  return "Bonus " + track + (leg > 0 ? " / Stage " + leg : "");
+}
+// Quake colour codes out of a name (board.js plain()).
+function plain(s) {
+  return String(s || "").replace(/\^(\^|x[0-9A-Fa-f]{3}|&[0-9A-Fa-f-]{2}|[0-9abhmrsu])/g,
+    (m, c) => c === "^" ? "^" : "");
+}
+function markPill(t) {
+  if (/^lapse:/.test(t)) return pill("lapses", "warn", marksText(t));
+  return pill(MARK_WORDS[t] || t, "warn", MARK_HELP[t] || "");
+}
+function noevPill(r) {
+  if (r.noev) return pill("No evidence: " + r.noev, "down", NOEV_ABOUT + " Missing: " + (NOEV_HELP[r.noev] || r.noev) + ".");
+  if (r.noevbug) return pill("Upload lost: " + r.noevbug, "grey",
+                             NOEVBUG_ABOUT + " Missing: " + (NOEV_HELP[r.noevbug] || r.noevbug) + ".");
+  return null;
+}
+function tagPills(r) {
+  const out = [];
+  if (Number(r.plat) > 0) out.push(pill(TAGS.plat.word, TAGS.plat.cls, TAGS.plat.help));
+  if (r.pad) out.push(pill(TAGS.pad.word, TAGS.pad.cls, TAGS.pad.help));
+  if (r.oldgame) out.push(pill(TAGS.oldgame.word, TAGS.oldgame.cls, TAGS.oldgame.help));
+  for (const t of String(r.marks || "").split(/\s+/).filter(Boolean)) out.push(markPill(t));
+  const ev = noevPill(r);
+  if (ev) out.push(ev);
+  return out;
+}
+
+function row(r) {
+  const tr = el("tr", r.rid ? "link" : "");
+  if (r.rid) tr.dataset.rid = r.rid;
+  const tags = el("td");
+  const pills = tagPills(r);
+  pills.forEach((p, i) => { if (i) tags.append(" "); tags.appendChild(p); });
+  if (!pills.length) tags.appendChild(el("span", "muted", "-"));
+  const rec = el("td");
+  if (r.rid) {
+    const a = el("a", "", r.rep ? "open" : "open (its run)");
+    a.href = "/admin/run/" + r.rid;
+    a.target = "_blank";
+    a.rel = "noopener";
+    rec.appendChild(a);
+  } else rec.appendChild(el("span", "muted", "none"));
+  tr.append(el("td", "num mono", "#" + r.r), el("td", "", plain(r.name)), el("td", "num mono", fmtMs(r.ms)),
+            el("td", "", fmtDate(r.when)), tags, rec);
+  return tr;
+}
+
+function fillSelects(j) {
+  const course = document.getElementById("course"), style = document.getElementById("style");
+  const legs = new Map();
+  for (const b of j.boards) {
+    const k = b.track + ":" + b.leg;
+    if (!legs.has(k)) legs.set(k, {track: b.track, leg: b.leg, n: 0, styles: []});
+    legs.get(k).n += b.n;
+    legs.get(k).styles.push(b);
+  }
+  course.replaceChildren();
+  for (const [k, v] of legs) {
+    const o = el("option", "", legLabel(v.track, v.leg) + " (" + v.n + ")");
+    o.value = k;
+    course.appendChild(o);
+  }
+  course.value = j.track + ":" + j.leg;
+  style.replaceChildren();
+  for (const b of (legs.get(course.value) || {styles: []}).styles) {
+    const o = el("option", "", b.style + " (" + b.n + ")");
+    o.value = b.style;
+    style.appendChild(o);
+  }
+  style.value = j.style;
+  course.disabled = style.disabled = !legs.size;
+}
+
+async function api(qs) {
+  const r = await fetch("/admin/api/board?" + qs, {credentials: "same-origin"});
+  if (r.status === 401) { location.href = "/admin/login?next=" + encodeURIComponent(location.pathname + location.search); return null; }
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || "failed");
+  return j;
+}
+
+// `want` {map, track?, leg?, style?}; without track/leg/style surfd picks the map's main board.
+async function load(want, append) {
+  const my = ++seq;
+  const qs = new URLSearchParams({map: want.map, offset: String(append ? offset : 0)});
+  for (const k of ["track", "leg", "style"]) if (want[k] != null) qs.set(k, String(want[k]));
+  let j;
+  try { j = await api(qs); } catch (e) { toast("could not load the board: " + e.message, false); return; }
+  if (!j || my !== seq) return;
+  const tb = document.querySelector("#board tbody");
+  if (!append) {
+    tb.replaceChildren();
+    offset = 0;
+    cur = {map: j.map, track: j.track, leg: j.leg, style: j.style, boards: j.boards};
+    fillSelects(j);
+    history.replaceState(null, "", "?" + new URLSearchParams({map: j.map, track: j.track, leg: j.leg, style: j.style}));
+  }
+  for (const x of j.rows) tb.appendChild(row(x));
+  offset += j.rows.length;
+  document.getElementById("more").hidden = j.rows.length < j.limit;
+  document.getElementById("noevnote").hidden = j.noev_on;
+  const empty = document.getElementById("empty");
+  empty.hidden = offset > 0;
+  empty.textContent = j.boards.length ? "No runs on this board." : "No runs on " + j.map + ".";
+  document.getElementById("summary").textContent = j.boards.length
+    ? j.map + " · " + legLabel(j.track, j.leg) + " · " + j.style + " · " + j.n + " run" + (j.n === 1 ? "" : "s")
+      + (j.tier === "community" ? " (TAS board)" : "") : j.map;
+}
+
+function legend() {
+  function item(pills, text, id) {
+    const dt = el("dt");
+    pills.forEach((p, i) => { if (i) dt.append(" "); dt.appendChild(p); });
+    document.getElementById(id || "legend").append(dt, el("dd", "", text));
+  }
+  for (const k of ["plat", "pad", "oldgame"]) item([pill(TAGS[k].word, TAGS[k].cls)], TAGS[k].help);
+  item([pill("No evidence: receipt", "down"), pill("finish", "down"), pill("view", "down"), pill("journal", "down")],
+       NOEV_ABOUT + " Receipt: " + NOEV_HELP.receipt + ". Finish: " + NOEV_HELP.finish + ". View: " + NOEV_HELP.view +
+       ". Journal: " + NOEV_HELP.journal + ".");
+  item([pill("Upload lost: receipt", "grey"), pill("view", "grey"), pill("journal", "grey")], NOEVBUG_ABOUT);
+  for (const k of Object.keys(MARK_WORDS)) item([markPill(k)], MARK_HELP[k] || MARK_WORDS[k], "legend-marks");
+  item([pill("lapses", "warn")], LAPSE_HELP, "legend-marks");
+}
+
+document.querySelector("#board tbody").addEventListener("click", ev => {
+  if (ev.target.closest("a")) return;
+  const tr = ev.target.closest("tr[data-rid]");
+  if (tr) window.open("/admin/run/" + tr.dataset.rid, "_blank", "noopener");
+});
+document.getElementById("map").addEventListener("change", ev => {
+  const v = ev.target.value.trim();
+  if (v) load({map: v}, false);
+});
+document.getElementById("course").addEventListener("change", ev => {
+  const [track, leg] = ev.target.value.split(":").map(Number);
+  const styles = cur.boards.filter(b => b.track === track && b.leg === leg).map(b => b.style);
+  load({map: cur.map, track: track, leg: leg, style: styles.includes("clean") ? "clean" : styles[0]}, false);
+});
+document.getElementById("style").addEventListener("change", ev => {
+  load({map: cur.map, track: cur.track, leg: cur.leg, style: ev.target.value}, false);
+});
+document.getElementById("more").addEventListener("click", () => {
+  if (cur) load({map: cur.map, track: cur.track, leg: cur.leg, style: cur.style}, true);
+});
+
+legend();
+(async () => {
+  try {
+    const j = await api(new URLSearchParams());
+    if (!j) return;
+    const dl = document.getElementById("maplist");
+    for (const m of j.maps) { const o = el("option"); o.value = m.map; o.label = m.n + " ranked runs"; dl.appendChild(o); }
+  } catch (e) { toast("could not load the maps: " + e.message, false); }
+})();
+if (PAGE.get("map")) {
+  document.getElementById("map").value = PAGE.get("map");
+  const want = {map: PAGE.get("map")};
+  if (PAGE.get("style") != null) for (const k of ["track", "leg", "style"]) want[k] = PAGE.get(k) || (k === "style" ? "clean" : "0");
+  load(want, false);
+}
+</script>
+</body>
+</html>

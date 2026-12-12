@@ -166,13 +166,6 @@ table.runs { width: 100%; border-collapse: collapse; margin-top: 6px; font-size:
 .runs .helped { color: var(--foreign); font-size: 12.5px; cursor: help; }
 /* P1615: a segmented run's time (its segment count on hover). */
 .runs td.segs { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
-/* P1603: a run from a client without Windows raw-input verification (title says so); the
-   game's SBC_LINUX.  Rank, name and time, so it reads beside the accent-blue name links. */
-.runs tbody tr.linux td.num:not(.gap), .runs tbody tr.linux td.name,
-.runs tbody tr.linux .plink, .req .wr.linux, .req .why.linux { color: #3FC1FF; }
-/* P1694: a controller run (Lex: light fire red); the game's SBC_PAD.  Over .linux. */
-.runs tbody tr.pad td.num:not(.gap), .runs tbody tr.pad td.name,
-.runs tbody tr.pad .plink, .req .wr.pad, .req .why.pad { color: #FF6A4D; }
 .runs td.gap, .runs td.date, .runs td.leg { color: var(--dim); }
 .runs td.date { white-space: nowrap; font-size: 13px; }
 .runs td.leg { font-size: 13px; white-space: nowrap; }
@@ -209,13 +202,6 @@ table.runs { width: 100%; border-collapse: collapse; margin-top: 6px; font-size:
   vertical-align: 1px;
 }
 .vchip { color: #041018; background: var(--accent); }
-/* P1699: a WOS top-10 run whose evidence never arrived. P1879: the Linux tag, sky blue like its row (not a fault). */
-.noev, .ostag { display: inline-block; margin-left: 6px; font-family: var(--sans); font-size: 10.5px; font-weight: 700;
-        letter-spacing: 0.06em; border-radius: 2px; padding: 0 4px; line-height: 1.5; vertical-align: 1px;
-        color: var(--dim); border: 1px solid var(--border); cursor: help; }
-.ostag { color: #3FC1FF; }
-/* P1879: the upload-lost notice, softer than "no evidence": nobody's fault. */
-.noev.lost { opacity: .6; border-style: dashed; }
 .src { cursor: help; margin-left: 6px; }
 .src-momentum { color: #E8EFFF; background: var(--foreign); }
 .src-ksf { color: #0A0F06; background: #9BC94E; }

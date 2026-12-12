@@ -434,6 +434,17 @@ SELECT k.*, p.map_dir, p.track AS ptrack, p.leg AS pleg, p.leaf, p.kind,
                         (since, RUNS_PAGE, offset)).fetchall()
 
 
+# The admin board (Lex, 7 Dec: run tags are admin-only): the boards the public site ranks -- ranked rows, and the
+# TAS board's community rows -- with each run's tags from surfd.board_rows(tags=True).
+_BOARD_TIERS = "((tier = 'ranked' AND style <> 'tas') OR (tier = 'community' AND style = 'tas'))"
+
+
+def board_list(conn, mapname):
+    """One map's boards: (track, leg, style, n), main track first."""
+    return conn.execute("SELECT track, leg, style, COUNT(*) AS n FROM runs WHERE map = ? AND " + _BOARD_TIERS
+                        + " GROUP BY 1, 2, 3 ORDER BY 1, 2, 3", (mapname,)).fetchall()
+
+
 def rec_startlag(path):
     """P1675's `startlag <ticks> <s> <max>` from the head of a .rec, as (ticks, s, max); None when absent (not
     measured: a stage handover, held metadata, an older build) or unreadable."""
@@ -2048,6 +2059,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         restage = runs["restage"]
         rank_run = runs.get("rank_run")     # P2177: absent in older test harnesses
         marks_preview = runs.get("marks_preview")
+        board = runs.get("board")           # the admin board's surfd half; absent in older test harnesses
         stage_counts = runs["stage_counts"]
         public_state = runs["public_state"]
         rank_of = runs["rank_of"]
@@ -2123,6 +2135,60 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
                 out.append(r)
             return jsonify({"ok": True, "days": days, "offset": offset, "limit": RUNS_PAGE, "now": now,
                             "flag": STARTLAG_FLAG, "rows": out})
+
+        if board is not None:
+            @bp.get("/board")
+            def board_page():
+                if not logged_in():
+                    return to_login()
+                return render_template("admin_board.html", csrf=csrf_token())
+
+            @bp.get("/api/board")
+            def board_api():
+                """No `map`: the maps. With one: its boards and a page of one board, every run with its tags."""
+                if not logged_in():
+                    return jsonify({"ok": False, "error": "not logged in"}), 401
+                args = request.args
+                raw_map = args.get("map")
+                mapname = None
+                if raw_map is not None:
+                    mapname = board["clean"](raw_map)
+                    if not mapname:
+                        return jsonify({"ok": False, "error": "bad map"}), 400
+                given = any(args.get(k) is not None for k in ("track", "leg", "style"))
+                raw = {k: args.get(k, "0") for k in ("track", "leg", "offset")}
+                if not all(RID_TEXT.match(v) for v in raw.values()):
+                    return jsonify({"ok": False, "error": "bad board"}), 400
+                track, leg, offset = int(raw["track"]), int(raw["leg"]), int(raw["offset"])
+                style = args.get("style", "clean")
+                if track > board["max_track"] or leg > board["max_leg"] or offset > 10 ** 7:
+                    return jsonify({"ok": False, "error": "bad board"}), 400
+                if style not in board["styles"]:
+                    return jsonify({"ok": False, "error": "bad style"}), 400
+                if mapname is None:
+                    try:
+                        return jsonify({"ok": True, "maps": board["maps"](int(time.time()))})
+                    except Exception as exc:        # the public list's build: web_maps answers 500 too
+                        log.exception("admin board maps failed: %s", exc)
+                        return jsonify({"ok": False, "error": "storage error"}), 500
+                conn = db_connect()
+                try:
+                    boards = [dict(r) for r in board_list(conn, mapname)]
+                    have = [(b["track"], b["leg"], b["style"]) for b in boards]
+                    if not given and have:
+                        track, leg, style = (0, 0, "clean") if (0, 0, "clean") in have else have[0]
+                    rows = board["rows"](conn, mapname, track, leg, style, RUNS_PAGE, offset)
+                except sqlite3.Error as exc:
+                    log.exception("admin board db error: %s", exc)
+                    return jsonify({"ok": False, "error": "storage error"}), 500
+                finally:
+                    conn.close()
+                for r in rows:
+                    r["rid"] = r.get("rep") or r.get("run") or None     # the admin run page: its own, else its run's
+                n = next((b["n"] for b in boards if (b["track"], b["leg"], b["style"]) == (track, leg, style)), 0)
+                return jsonify({"ok": True, "map": mapname, "boards": boards, "track": track, "leg": leg,
+                                "style": style, "tier": board["tier"](style), "n": n, "offset": offset,
+                                "limit": RUNS_PAGE, "noev_on": bool(board["noev_on"]()), "rows": rows})
 
         @bp.get("/run/<int:rid>")
         def run_page(rid):

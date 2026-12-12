@@ -278,10 +278,13 @@ records after `begin` in that recording (a kept load each), read when the
 board is shown and cached by file identity, after `ver`. The game and the site
 show it on hover. Every other row keeps its bytes.
 
-`plat` (P1603) is on a row only when it is non-zero: 1 is a run from a client
-without Windows raw-input verification, which the game and the site show in sky
-blue with "Linux: Not mouse verified".  Every other row keeps its bytes.
-/board/api/maps carries it on a map's `wr` the same way.
+Run tags are admin-only (Lex, 7 Dec 2026): `plat` (P1603, 1 = a client without
+Windows raw-input verification), `pad`, `oldgame`, `marks`, `noev`/`noevbug` and
+every bit of `flags` outside recpublic.PUBLIC_FLAGS are on no /api/board,
+/board/api/map or /board/api/maps reply. /admin/board (`/admin/api/board`) lists
+each board with them, from `board_rows(tags=True)`. /api/replay/<id> serves
+recpublic.py's copy of the recording (tag records left out); the stored file is
+unchanged and /admin/api/run/<id>/file serves it.
 
 P1603 DEPLOY ORDER (tools/backend-pending.md has the steps and the repair):
 the surfd generation with `runs_plat` first (an additive ALTER; older progs
@@ -316,8 +319,9 @@ row's `submitted`. Rows carry no verdict word, reason or review.
 
 ```
 GET /api/replay/<id>            <id> being a row's `rep`
-  -> 200 the recording itself, text/plain, Content-Disposition: attachment
-  -> 404 {"ok":false,"error":"no such replay"}        no row with that id
+  -> 200 the recording's public copy (recpublic.py), text/plain, attachment
+  -> 404 {"ok":false,"error":"no such replay"}        no row with that id, or
+                                                      one no public board plays (a held run)
   -> 404 {"ok":false,"error":"replay not on this node"}   row exists, file does not
   -> 429 rate limited (REPLAY_RATE_MAX per RATE_WINDOW per source)
 ```

@@ -35,12 +35,14 @@ import contextlib
 import sqlite3
 import stat
 import sys
+import tempfile
 import threading
 import time
 import types
 from pathlib import Path
 
-from flask import Flask, Response, g, jsonify, request, send_file
+from flask import Flask, Response, g, jsonify, request
+from werkzeug.http import is_resource_modified
 
 import hidupload        # signed, bounded raw journals; never a run verdict
 import accounts         # Steam accounts: schema 12 and its routes
@@ -57,6 +59,7 @@ import ksfprofile       # resolved profile demand, paced by the same importer
 import momprofile       # P1117: a signed-in player's Momentum PBs, paced by momwatch
 import fetchq           # P1448: Fetch-button demand (Momentum boards, full KSF walks)
 import recplot          # .rec -> plot data; stdlib only, never raises
+import recpublic        # the public copy of a .rec: run tags left out (admin-only)
 import steam            # the only module that asks Steam anything
 import mapmanifest      # map list grammar and pool policy
 import lobbyrace        # map-scoped race modes, separate from the legacy board
@@ -626,6 +629,9 @@ PLAT_MAX = PLAT_LINUX
 # P1710 (Lex, 22 Nov: "don't remove any records, just report that they couldn't be verified"): `oldgame` (0/1),
 # its own field like `pad` (TF_ bit 21 stays the styles reservation): the run's game could not count script
 # presses or controller use, so it ranks, marked "unchecked".  Display only: style_of and certifiable never read it.
+# Lex, 7 Dec: plat, pad, oldgame, marks, noev and every flag bit outside recpublic.PUBLIC_FLAGS are admin-only.
+# They stay stored; only board_rows(tags=True) (/admin/board) returns them, and no public route or game reply
+# carries them (/api/replay serves recpublic's copy of a recording; the admin route serves the file).
 
 SCHEMA_VERSION = 26
 KSF_UNBOUND_SQL = """
@@ -2870,12 +2876,8 @@ def run_marks(flags, inwhy=(), inlapse=None):
     return " ".join(out)
 
 
-def public_marks(marks, ranked=True):
-    """marks for /api/board and the maps list: the reasons without the lapse counts (detector detail stays
-    with the admin, as sweep.py keeps reasons out of public replies); a community row's input reasons stay
-    with the admin too (they read as accusations, and the person who decides is the admin)."""
-    return " ".join(t for t in (marks or "").split()
-                    if not t.startswith("lapse:") and (ranked or not t.startswith("in:")))
+# A run's TF_* bits as public replies carry them (board rows, run pages, /api/replay): recpublic.PUBLIC_FLAGS only.
+public_flags = recpublic.public_flags
 
 
 def marks_preview(row):
@@ -3898,8 +3900,9 @@ def noev_reasons(db, cands):
     return out
 
 
-def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, name=""):
-    """One board page in BOARD_ORDER, as /api/board's row dicts (`ver` last)."""
+def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, name="", tags=False):
+    """One board page in BOARD_ORDER, as /api/board's row dicts (`ver` last).  `tags` (the admin board only)
+    adds each run's plat/pad/oldgame/marks/noev and keeps all its flag bits; public rows have none."""
     rows = []
     scope, sargs = _board_scope(mapname, base, "r.")
     # The combined board is the same query with the tier test widened and the
@@ -3956,7 +3959,7 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
             "ticks": row["ticks"],
             "rate": row["tickrate"],
             "ms": row["millis"],
-            "flags": row["flags"],
+            "flags": row["flags"] if tags else public_flags(row["flags"]),
             "when": row["submitted"],
             # `replays` id, 0 when no recording is indexed (a legitimate
             # time).  An integer: the client keeps rows in fixed float arrays,
@@ -3966,16 +3969,16 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
             "run": row["prun"] or 0,
             "ver": 0 if style == STYLE_TAS else row["ver"],
         })
-        # P1603: likewise only on a marked row (the game and the site colour its name).
-        if row["plat"] > PLAT_VERIFIED:
-            rows[-1]["plat"] = row["plat"]
-        if row["pad"]:
-            rows[-1]["pad"] = 1                 # P1694: likewise
-        if row["oldgame"]:
-            rows[-1]["oldgame"] = 1             # P1710: likewise
-        pm = public_marks(row["marks"], ranked=row["rtier"] == TIER_RANKED)
-        if pm:
-            rows[-1]["marks"] = pm              # P2177: the row's certification holes
+        # P1603 Linux, P1694 controller, P1710 unchecked, P2177 certification holes: each only on a marked row.
+        if tags:
+            if row["plat"] > PLAT_VERIFIED:
+                rows[-1]["plat"] = row["plat"]
+            if row["pad"]:
+                rows[-1]["pad"] = 1
+            if row["oldgame"]:
+                rows[-1]["oldgame"] = 1
+            if row["marks"]:
+                rows[-1]["marks"] = row["marks"]
         # P1569: only on a helped row, so every other board's bytes stay as they were.
         if (row["flags"] & TF_HELPED) and row["replay_id"]:
             names = row_helpers(db, row["replay_id"])
@@ -4004,8 +4007,8 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
     # WOS row's place there bounds its WOS rank from above; past 10 the rank is counted on the board's index.
     # P1879: `noevbug` (lost to the upload bug) before NOEV_BUGFIX_UNTIL, `noev` after; a game whose board knows
     # only `noev` (P1699) shows nothing for the notice. "finish" is no upload loss: `noev` in either band. Rows are
-    # only annotated, never dropped or reordered.
-    if style != STYLE_TAS and leg == 0 and (tier == TIER_RANKED or combined) and rows:
+    # only annotated, never dropped or reordered.  Admin board only (`tags`).
+    if tags and style != STYLE_TAS and leg == 0 and (tier == TIER_RANKED or combined) and rows:
         cands = []
         for out, row in zip(rows, fetched):
             if row["rtier"] != TIER_RANKED or row["submitted"] < NOEV_SINCE:
@@ -4025,6 +4028,22 @@ def board_rows(db, mapname, track, leg, tier, style, limit, offset, base=None, n
                 w = why[(runid, ticks)]
                 out["noevbug" if sub < NOEV_BUGFIX_UNTIL and w != "finish" else "noev"] = w
     return rows
+
+
+def admin_board_tier(style):
+    """The tier the public site ranks `style` on (web_map): TAS is the community board, the rest ranked."""
+    return TIER_COMMUNITY if style == STYLE_TAS else TIER_RANKED
+
+
+def admin_board_maps(now):
+    """The admin board's map picker: /board/api/maps' cached list (no scan of runs per page), so maps with ranked
+    runs and their count; a TAS-only map is not listed (the page says so) and opens when typed."""
+    return [{"map": m["map"], "n": m["runs"]} for m in json.loads(_web_maps_current(now))["maps"] if m["runs"] > 0]
+
+
+def admin_board_rows(db, mapname, track, leg, style, limit, offset):
+    """/admin/board's page: the public board's rows for `style`, with every run's tags."""
+    return board_rows(db, mapname, track, leg, admin_board_tier(style), style, limit, offset, tags=True)
 
 
 def board_near(db, player, mapname, track, leg, tier, style, base=None, name=""):
@@ -6080,6 +6099,34 @@ def gc_evidence(conn):
     return n
 
 
+REPLAY_SPOOL = 4 << 20      # bytes of one /api/replay copy held in memory; a larger one spools to a temp file
+# Its own key, derived from the lobby key (never the lobby key itself in a public hash); one per process without it.
+_REPLAY_ETAG_KEY = (hmac.new(SECRET.encode(), b"surfd /api/replay etag", hashlib.sha256).digest() if SECRET
+                    else os.urandom(32))
+# P2199/7 Dec: a recording is public only where its run is: the run pages' tiers (ranked, the imports), the TAS
+# board (community + tas, tasupd uploads included), or the replay a public board row plays -- its own `rep`, or
+# the `run` of a stage row (_PARENT_SQL, which takes a leg-0 replay of any tier or kind, evidence included).  A held
+# (community) run is on no board, and its file would show what kept it off.
+_REPLAY_TIERS = (TIER_RANKED, TIER_MOMENTUM_HL1) + TIERS_IMPORTED       # WEB_RUN_TIERS
+_REPLAY_PUBLIC_SQL = (
+    "(p.tier IN ({t}) OR (p.tier = ? AND p.style = ?)"
+    " OR EXISTS (SELECT 1 FROM runs r WHERE r.replay_id = p.id AND (r.tier IN ({t}) OR (r.tier = ? AND r.style = ?)))"
+    " OR (p.leg = 0 AND p.runid NOT IN ('', '-') AND EXISTS (SELECT 1 FROM runs r WHERE r.map = p.map"
+    " AND r.track = p.track AND r.player = p.player AND r.runid = p.runid AND r.leg > 0 AND r.replay_id = 0"
+    " AND (r.tier IN ({t}) OR (r.tier = ? AND r.style = ?)))))").format(t=",".join("?" * len(_REPLAY_TIERS)))
+
+
+def _replay_public_args():
+    one = _REPLAY_TIERS + (TIER_COMMUNITY, STYLE_TAS)
+    return one * 3
+
+
+def _replay_name(kind, leaf):
+    """The download's file name: the leaf, but a TAS upload's without its sha256[:16] of the stored file."""
+    m = re.fullmatch(r"(tasup-[0-9]+)-[0-9a-f]{16}\.rec", leaf) if kind == "tasup" else None
+    return m.group(1) + ".rec" if m else leaf
+
+
 @app.get("/api/replay/<int:rid>")
 def replay(rid):
     """Serve the recording named by one `replays` row.
@@ -6117,9 +6164,9 @@ def replay(rid):
             " p.player, p.runid,"
             " COALESCE((SELECT a.banned_at FROM accounts a"
             "            WHERE a.steamid = p.player), 0) AS owner_banned, "
-            + _REJECTED_SQL + " AS rejected"
+            + _REJECTED_SQL + " AS rejected, " + _REPLAY_PUBLIC_SQL + " AS public"
             " FROM replays p WHERE p.id = ?",
-            (rid,),
+            _replay_public_args() + (rid,),
         ).fetchone()
         # Patch 830: a review-rejected recording is off its board, so its id
         # names nothing here either, as on the run page.  Evidence also goes
@@ -6144,7 +6191,7 @@ def replay(rid):
     if row is None or (
             row["owner_banned"] and row["kind"] in ("run", "evidence", "tasup")):
         return fail(404, "no such replay")
-    if hidden:
+    if hidden or not row["public"]:
         return fail(404, "no such replay")
 
     leaf = row["leaf"]
@@ -6162,22 +6209,44 @@ def replay(rid):
                     rid, row["map_dir"], leaf)
         return fail(404, "replay not on this node")
 
-    # send_file AND NOT read-then-Response: the body is ~1 MB of a 7.9 GB box
-    # with no swap, and this is a single-worker gunicorn.  Reading it into a
-    # Python string first would hold the whole file per concurrent request for
-    # no gain; send_file hands nginx a file it can stream.
+    # recpublic's copy, not the file (run tags are admin-only; /admin/api/run/<id>/file serves the file).
+    # ONE PASS INTO A SPOOL, then sent from it: Content-Length is the bytes sent even if a writer rewrites the
+    # file in place meanwhile (tools/fixstagepad.py), and memory stays REPLAY_SPOOL a request (a body is ~1 MB,
+    # 24 MB the largest; past the cap the spool is a temp file).  Nothing public is derived from the stored
+    # file's size or times: the ETag is keyed, and there is no Last-Modified.
     #
     # text/plain BECAUSE A .rec IS TEXT, and being honest about that is what
     # lets nginx gzip it -- ~5x on this content, on a home upstream link.  It
     # is NOT gzipped at rest here; that is owed by the retention decision and
     # is a separate piece of work.
+    own = row["kind"] in WEB_OWN_KINDS
+    spool = None
     try:
-        resp = send_file(path, mimetype="text/plain",
-                         as_attachment=True, download_name=leaf,
-                         conditional=True)
-    except OSError as exc:
+        with open(path, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            etag = hmac.new(_REPLAY_ETAG_KEY, ("%s %d %d %d %d" % (recpublic.VERSION, own, st.st_ino, st.st_size,
+                                                                   st.st_mtime_ns)).encode(),
+                            hashlib.sha256).hexdigest()[:32]
+            if is_resource_modified(request.environ, etag=etag):
+                spool = tempfile.SpooledTemporaryFile(max_size=REPLAY_SPOOL)
+                for chunk in recpublic.chunks(fh, own):
+                    spool.write(chunk)
+    except Exception as exc:
+        if spool is not None:
+            spool.close()
         log.exception("replay %d unreadable: %s", rid, exc)
         return fail(500, "storage error")
+    if spool is None:
+        resp = Response(status=304)
+    else:
+        length = spool.tell()
+        spool.seek(0)
+        resp = Response(iter(functools.partial(spool.read, recpublic.CHUNK), b""), mimetype="text/plain")
+        resp.call_on_close(spool.close)
+        resp.headers["Content-Length"] = str(length)
+        resp.headers.set("Content-Disposition", "attachment", filename=_replay_name(row["kind"], leaf))
+    resp.set_etag(etag)
+    resp.headers["Cache-Control"] = "no-cache"
     resp.headers["X-Surfd-Replay"] = str(rid)
     resp.headers["X-Content-Type-Options"] = "nosniff"     # P1870: uploaded TAS files are served here too
     return resp
@@ -7854,8 +7923,8 @@ def _web_maps_body(now, db=None):
         (TIER_COMMUNITY, STYLE_TAS))}
     tiers = map_tiers()
     wrs = {r["map"]: r for r in db.execute(
-        "SELECT r.map, r.name, r.millis, r.plat, r.pad, r.oldgame, r.marks, " + VER_SQL + " AS ver FROM ("
-        "  SELECT map, name, millis, replay_id, plat, pad, oldgame, marks, ROW_NUMBER() OVER"
+        "SELECT r.map, r.name, r.millis, " + VER_SQL + " AS ver FROM ("
+        "  SELECT map, name, millis, replay_id, ROW_NUMBER() OVER"
         "         (PARTITION BY map ORDER BY " + BOARD_ORDER + ") AS k"
         "    FROM runs WHERE track=0 AND leg=0 AND tier=? AND style=?) r"
         " WHERE r.k = 1", (TIER_RANKED, STYLE_CLEAN)).fetchall()}
@@ -7870,13 +7939,8 @@ def _web_maps_body(now, db=None):
             "imp": im["n"] if im else 0,
             "reps": im["reps"] if im else 0,
             "have": 1 if key in playable else 0,
-            # P1603: the WR's platform mark, only when it has one (board.js marks the holder).
-            "wr": ({"name": wr["name"], "ms": wr["millis"], "ver": wr["ver"],
-                    **({"plat": wr["plat"]} if wr["plat"] > PLAT_VERIFIED else {}),
-                    **({"pad": 1} if wr["pad"] else {}),
-                    **({"oldgame": 1} if wr["oldgame"] else {}),
-                    **({"marks": public_marks(wr["marks"])} if public_marks(wr["marks"]) else {})}   # P2177
-                   if wr else None),
+            # No run tags (admin-only since 7 Dec; _web_maps_payload refuses a snapshot that has them).
+            "wr": {"name": wr["name"], "ms": wr["millis"], "ver": wr["ver"]} if wr else None,
         }
         if tiers is not None and key in tiers:
             row["mt"] = tiers[key]
@@ -7913,13 +7977,12 @@ def _web_maps_payload(doc):
             return False
         wr = row["wr"]
         if wr is not None:
-            if (not isinstance(wr, dict) or not {"name", "ms", "ver"} <= set(wr)
-                    or set(wr) - {"name", "ms", "ver", "plat", "pad", "oldgame", "marks"}
+            # Exactly these keys: a snapshot saved before tags went admin-only (plat, pad, oldgame, marks) is
+            # refused and rebuilt, never served.
+            if (not isinstance(wr, dict) or set(wr) != {"name", "ms", "ver"}
                     or not isinstance(wr["name"], str)
-                    or not isinstance(wr.get("marks", ""), str)
-                    or any(not uint(wr[k]) for k in set(wr) - {"name", "marks"})
-                    or wr["ver"] not in (0, 1)
-                    or any(wr[k] != 1 for k in ("pad", "oldgame") if k in wr)):
+                    or not uint(wr["ms"])
+                    or type(wr["ver"]) is not int or wr["ver"] not in (0, 1)):
                 return False
     return True
 
@@ -8418,11 +8481,14 @@ WEB_TRACK_CACHE = 6
 # derived from positions (BACKLOG, "The web run page still calls an imported path
 # 'derived'"); 5260 of the 5281 imported runs carry it and the other 21 do not,
 # so a missing key is a real state and not an absent column.  Nothing else in a
-# header may reach the browser: see the security arm in test_web.py 6b.
+# header may reach the browser: see the security arm in test_web.py 6b.  Every value goes through
+# recpublic.head_value (run tags are admin-only: `flags` keeps PUBLIC_FLAGS, our own `clock sampled` reads counted).
 WEB_HEAD_KEYS = ("map", "track", "leg", "startseg", "tickrate", "movetickrate",
                  "clock", "flags", "momdemo")
 # Kinds whose file a public caller may plot.  `evidence` is deliberately absent.
 WEB_RUN_KINDS = ("run", "momentum", "ksf")
+# Our own recordings (recpublic.head_value's `own`): an import's `clock sampled` is its demo's, not a tag.
+WEB_OWN_KINDS = ("run", "evidence", "tasup")
 # Tiers whose recordings are public.  Community runs are demoted and the web
 # board has never listed them (Patch 355), so their paths stay private too.
 WEB_RUN_TIERS = (TIER_RANKED, TIER_MOMENTUM_HL1) + TIERS_IMPORTED
@@ -9682,6 +9748,45 @@ def _web_run_file(rid, now, bucket, cap):
     return row, path, None
 
 
+_public_sizes = collections.OrderedDict()     # (path, ino, size, mtime_ns, own, VERSION) -> the copy's bytes
+_public_sizes_lock = threading.Lock()
+PUBLIC_SIZES_KEPT = 256
+
+
+def _public_size(path, own):
+    """recpublic.size of the file at `path`, kept by file identity (a rewrite moves its size, mtime or inode), so a
+    run page shown again does not read the whole recording a second time.  0 when it cannot be read."""
+    try:
+        with open(path, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            key = (path, st.st_ino, st.st_size, st.st_mtime_ns, bool(own), recpublic.VERSION)
+            with _public_sizes_lock:
+                if key in _public_sizes:
+                    _public_sizes.move_to_end(key)
+                    return _public_sizes[key]
+            size = recpublic.size(fh, own)
+    except OSError:
+        return 0                        # board.js says "size unknown"
+    with _public_sizes_lock:
+        _public_sizes[key] = size
+        while len(_public_sizes) > PUBLIC_SIZES_KEPT:
+            _public_sizes.popitem(last=False)
+    return size
+
+
+def _web_track_head(rec, own):
+    """recplot.track's text with its header values through recpublic.head_value."""
+    head, sep, body = rec.partition("\nbegin\n")
+    pairs = [ln.partition(" ")[::2] for ln in head.split("\n")[1:]]
+    ctx = dict(pairs)
+    lines = head.split("\n")[:1]
+    for key, val in pairs:
+        val = recpublic.head_value(key, val, own, ctx)
+        if val is not None:
+            lines.append(key + " " + val)
+    return "\n".join(lines) + sep + body
+
+
 @app.get("/board/api/run/<int:rid>")
 def web_run(rid):
     """One recording as plot data: the moving dot, the speed trace and the
@@ -9697,7 +9802,16 @@ def web_run(rid):
         return fail(422, "the recording could not be read")
 
     bsp, _zoned = map_index_cached()
-    head = {k: plot["head"][k] for k in WEB_HEAD_KEYS if k in plot["head"]}
+    own = row["kind"] in WEB_OWN_KINDS
+    head = {}
+    for k in WEB_HEAD_KEYS:
+        v = plot["head"].get(k)
+        if v is not None:
+            v = recpublic.head_value(k, v, own, plot["head"])
+        if v is not None:
+            head[k] = v
+    # The public copy's size, as /api/replay's Content-Length.
+    size = _public_size(path, own)
     return _json({
         "v": 1, "t": now, "rid": rid,
         "map": row["map"], "disp": bsp.get(row["map"], row["map"]),
@@ -9705,7 +9819,7 @@ def web_run(rid):
         "style": row["style"], "name": row["name"], "who": web_handle(row["player"]),
         "ext": web_ext(row["tier"], row["player"]),
         "ms": row["millis"], "ticks": row["ticks"], "when": row["submitted"],
-        "bytes": row["bytes"],
+        "bytes": size,
         "head": head, "rate": plot["rate"], "n": plot["n"],
         "stride": plot["stride"], "t_": plot["t"], "x": plot["x"],
         "y": plot["y"], "z": plot["z"], "spd": plot["spd"],
@@ -9728,7 +9842,7 @@ def web_run_track(rid):
     (another caller gets 503 and retries) and the last few answers are kept,
     keyed on the file's size and mtime so a replaced file is read again."""
     now = int(time.time())
-    _row, path, refused = _web_run_file(rid, now, "webtrack", WEB_TRACK_MAX)
+    row, path, refused = _web_run_file(rid, now, "webtrack", WEB_TRACK_MAX)
     if refused is not None:
         return refused
     try:
@@ -9752,8 +9866,8 @@ def web_run_track(rid):
         if not out.get("ok"):
             log.warning("web run %d untrackable: %s", rid, out.get("error"))
             return fail(422, "the recording could not be read")
-        body = json.dumps({"v": 1, "rid": rid, "rec": out["rec"], "samples": out["samples"],
-                           "thin": out["thin"], "truncated": out["truncated"],
+        body = json.dumps({"v": 1, "rid": rid, "rec": _web_track_head(out["rec"], row["kind"] in WEB_OWN_KINDS),
+                           "samples": out["samples"], "thin": out["thin"], "truncated": out["truncated"],
                            "capped": out["capped"]}, separators=(",", ":"))
         with _track_cache_lock:
             _track_cache[key] = body
@@ -9839,7 +9953,11 @@ def _register_admin():
                                        restage=restage, stage_counts=stage_counts,
                                        public_state=public_state,
                                        rank_of=rank_of, leg_dir=leg_dir,
-                                       max_errors=VERIFY_MAX_ERRORS),
+                                       max_errors=VERIFY_MAX_ERRORS,
+                                       board=dict(rows=admin_board_rows, tier=admin_board_tier, clean=clean_map,
+                                                  maps=admin_board_maps,
+                                                  styles=STYLES_READ, max_track=MAX_TRACK, max_leg=MAX_LEG,
+                                                  noev_on=lambda: NOEV_ON)),
                              bans=dict(set_ban=accounts.set_ban,
                                        ban_list=lambda conn, tiers: accounts.ban_list(
                                            conn, tiers, index_imported=TIERS_IMPORTED),
