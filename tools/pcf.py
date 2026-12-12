@@ -789,9 +789,11 @@ def translate(d, e, unknown, mapname, content=None):
     # water_splash02 spray is thrown up 100..140 against gravity 200 and fell from rest. Added to Velocity
     # Random's (the half-ranges summed: a wider spread than the sum of two uniforms, same reach).
     sv = find(d, e, "initializers", "Position Within Sphere Random")
+    sph_vz = 0.0    # not a fall through the box: t_eff leaves it out
     if sv:
         smin = [float(x) for x in (sv.get("speed_in_local_coordinate_system_min") or [0, 0, 0])]
         smax = [float(x) for x in (sv.get("speed_in_local_coordinate_system_max") or [0, 0, 0])]
+        sph_vz = (smin[2] + smax[2]) * 0.5
         basevel = [v + (a + b) * 0.5 for v, a, b in zip(basevel, smin, smax)]
         spread = [s + abs(b - a) * 0.5 for s, a, b in zip(spread, smin, smax)]
     worldvel = [0.0, 0.0, 0.0]
@@ -920,8 +922,10 @@ def translate(d, e, unknown, mapname, content=None):
     # above, turned by the control point when "offset in local space" is set. It sat in KNOWN unread: tensor2's
     # water_splash01 is a 2000-unit line across its falls (local Y) and drew at one point. World frame: the
     # centre joins ofs and the extent the box. Local: shape 4, a box in the entity's frame (cl_emit.qc turns it)
-    # with a sphere's radius as a ball round each point; the sphere's outward speed rides jit.
+    # with a sphere's radius as a ball round each point; the sphere's outward speed rides jit. box/ball/radial
+    # stay the base volume's: t_eff reads them, and an orbit or a rain trail drops shape 4 back to them below.
     po = find(d, e, "initializers", "Position Modify Offset Random")
+    unturned = None
     if po:
         omn = [float(x) for x in (po.get("offset min") or [0, 0, 0])]
         omx = [float(x) for x in (po.get("offset max") or [0, 0, 0])]
@@ -941,17 +945,21 @@ def translate(d, e, unknown, mapname, content=None):
                 r = box[0] if ball else 0.0
                 if r > 0.5 and (shape[1] > 0.5 or any(abs(b - 1.0) > 0.01 for b in shape[4:7])):
                     unknown["(local offset on a shell or biased sphere: a ball round each point)"] += 1
+                unturned = (list(shape), jit)
                 if radial > 0.01:
                     jit += radial
                     unknown["(local offset: the sphere's outward speed %.3g as jitter)" % radial] += 1
                 shape = [4, oh[0], oh[1], oh[2], oc[0], oc[1], oc[2], r]
-                box, ball, radial = [0.0, 0.0, 0.0], False, 0.0
         else:
             ofs = [a + b for a, b in zip(ofs, oc)]
             if any(v > 0.5 for v in oh):
-                if ball and box[0] > 0.5:
-                    unknown["(world offset's extent on a sphere: dropped)"] += 1
+                # On a sphere wider than the extent the extent is dropped; past it, the box of extent + radius
+                # (kz_bhop_yonkoma shootingstar: 1500 units of sky round an 8-unit ball, drawn at one point).
+                if ball and box[0] > 0.5 and max(oh) <= box[0]:
+                    unknown["(world offset's extent on a wider sphere: dropped)"] += 1
                 else:
+                    if ball and box[0] > 0.5:
+                        unknown["(world offset on a sphere: a box of the extent plus the radius)"] += 1
                     if radial > 0.01:
                         jit += radial
                         unknown["(world offset: the sphere's outward speed %.3g as jitter)" % radial] += 1
@@ -989,8 +997,9 @@ def translate(d, e, unknown, mapname, content=None):
     # quantity available here.  This is the one place the translation is an
     # approximation rather than a transcription.
     t_eff = die_hi
-    if abs(basevel[2]) > 1.0 and box[2] > 1.0:
-        t_eff = min(t_eff, (box[2] * 2.0) / abs(basevel[2]))
+    fall = basevel[2] - sph_vz
+    if abs(fall) > 1.0 and box[2] > 1.0:
+        t_eff = min(t_eff, (box[2] * 2.0) / abs(fall))
     t_eff = min(t_eff, 2.0)
 
     # random force is a per-frame random ACCELERATION: every simulation frame
@@ -1200,8 +1209,11 @@ def translate(d, e, unknown, mapname, content=None):
     else:
         L.append("\tdie %.3g" % die_hi)
     L.append("\tcount 1\t\t\t// QC passes a whole number; pcount = count*this")
-    qcshape = shape[0] and not (rend and rend[0].get("functionName") == "render_sprite_trail"
-                                and mat.lower() in TRAIL_BLENDED)
+    raintrail = bool(rend and rend[0].get("functionName") == "render_sprite_trail" and mat.lower() in TRAIL_BLENDED)
+    if shape[0] == 4 and (orbit or raintrail):    # P2277: the engine orbits/places these, unturned
+        unknown["(local offset on an orbiting or trail system: dropped)"] += 1
+        shape, jit = unturned
+    qcshape = shape[0] and not raintrail
     eshell = None
     orgbias = None
     cullr = 0.0
@@ -1220,9 +1232,6 @@ def translate(d, e, unknown, mapname, content=None):
     elif orbit and shape[0] == 1:
         unknown["(orbiting box: drawn as spawnorg's square)"] += 1
         cullr = (box[0] ** 2 + box[1] ** 2 + box[2] ** 2) ** 0.5
-        qcshape = False
-    if shape[0] == 4 and (orbit or not qcshape):    # P2277: the engine orbits/places these, unturned
-        unknown["(local offset on an orbiting or trail system: dropped)"] += 1
         qcshape = False
     if orbit and not qcshape and any(abs(v) > 0.01 for v in ofs):
         # The box's centre is an offset from the control point the orbit turns about: orgbias moves the

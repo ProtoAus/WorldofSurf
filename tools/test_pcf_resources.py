@@ -622,6 +622,93 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(rows[0][18:22], ['1', '10', '20', '0'])
 
 
+class OrientOffsetTests(unittest.TestCase):
+    # P2277: flat sprites, Position Modify Offset Random, the sphere's local speed.
+    def system(self, inits, render=None, ops=None):
+        els = [('DmeParticleOperator', 'r', dict(render or {}, functionName=(5, 'render_animated_sprites'))),
+               ('DmeParticleOperator', 'e', {'functionName': (5, 'emit_continuously'), 'emission_rate': (3, 10.0)}),
+               ('DmeParticleOperator', 'l', {'functionName': (5, 'Lifetime Random'),
+                                             'lifetime_min': (3, 4.0), 'lifetime_max': (3, 4.0)}),
+               ('DmeParticleOperator', 'rr', {'functionName': (5, 'Radius Random'),
+                                              'radius_min': (3, 100.0), 'radius_max': (3, 100.0)})]
+        for fn, a in inits:
+            els.append(('DmeParticleOperator', fn, dict(a, functionName=(5, fn))))
+        opids = []
+        for fn, a in ops or []:
+            els.append(('DmeParticleOperator', fn, dict(a, functionName=(5, fn))))
+            opids.append(len(els) + 1)
+        attrs = {'max_particles': (2, 100), 'material': (5, 'particle\\p.vmt'), 'renderers': (15, [2]),
+                 'emitters': (15, [3]), 'initializers': (15, [4, 5] + list(range(6, 6 + len(inits)))),
+                 'operators': (15, opids)}
+        return pcf_bytes([('DmElement', 'root', {'particleSystemDefinitions': (15, [1])}),
+                          ('DmeParticleSystemDefinition', 's', attrs)] + els)
+
+    def bake(self, data):
+        import collections, pcf
+        unknown = collections.Counter()
+        blocks, runtime, skipped = pcf.bake(data, 'm', unknown)
+        self.assertEqual(skipped, [])
+        return runtime[0], [l.strip() for l in blocks[0].splitlines()], unknown
+
+    SPHERE = ('Position Within Sphere Random', {'distance_max': (3, 30.0), 'speed_min': (3, 2.0), 'speed_max': (3, 4.0)})
+    LOCAL = ('Position Modify Offset Random', {'offset min': (10, [10.0, -1000.0, 0.0]),
+                                               'offset max': (10, [50.0, 1000.0, 0.0]),
+                                               'offset in local space 0/1': (4, 1)})
+
+    def test_orientation_2_is_a_flat_udecal_at_sqrt2_r(self):
+        _, lines, _ = self.bake(self.system([], {'orientation_type': (2, 2)}))
+        self.assertIn('type udecal', lines)
+        self.assertIn('scale 141', lines)     # sqrt(2) * 100; a camera-facing sprite is 4 sqrt(2) * 100
+        _, lines, _ = self.bake(self.system([]))
+        self.assertIn('scale 566', lines)
+        self.assertFalse([l for l in lines if l.startswith('type')], lines)
+
+    def test_a_local_offset_is_a_turned_box_with_the_ball_round_it(self):
+        # tensor2 water_splash01: a 2000-unit line along local Y, 30 forward
+        rt, lines, _ = self.bake(self.system([self.SPHERE, self.LOCAL]))
+        self.assertEqual(rt['shape'], [4, 20.0, 1000.0, 0.0, 30.0, 0.0, 0.0, 30.0])
+        self.assertEqual(rt['jit'], 3.0)      # the sphere's outward speed
+        self.assertIn("spawnorg 0\t\t\t// cl_emit.qc places it: the index's shape columns", lines)
+
+    def test_a_world_offset_moves_the_centre_and_grows_the_box(self):
+        world = ('Position Modify Offset Random', {'offset min': (10, [0.0, 0.0, 10.0]),
+                                                   'offset max': (10, [0.0, 0.0, 50.0])})
+        rt, _, _ = self.bake(self.system([world]))
+        self.assertEqual(rt['ofs'], [0.0, 0.0, 30.0])
+        self.assertEqual(rt['shape'][:4], [1, 0.0, 0.0, 20.0])
+
+    def test_a_world_extent_past_the_sphere_is_a_box_and_inside_it_is_dropped(self):
+        line = ('Position Modify Offset Random', {'offset min': (10, [-1500.0, 0.0, 0.0]),
+                                                  'offset max': (10, [1500.0, 0.0, 0.0])})
+        rt, _, unknown = self.bake(self.system([self.SPHERE, line]))
+        self.assertEqual(rt['shape'][:4], [1, 1530.0, 30.0, 30.0])
+        self.assertEqual(rt['jit'], 3.0)
+        short = ('Position Modify Offset Random', {'offset min': (10, [-20.0, 0.0, 0.0]),
+                                                   'offset max': (10, [20.0, 0.0, 0.0])})
+        rt, _, unknown = self.bake(self.system([self.SPHERE, short]))
+        self.assertEqual(rt['shape'][0], 2)
+        self.assertTrue([k for k in unknown if 'wider sphere: dropped' in k], unknown)
+
+    def test_an_orbit_keeps_its_shell_when_a_local_offset_is_dropped(self):
+        # surf_sky_city beam_test: review 1, the offset had taken the shell with it
+        orbit = ('Movement Rotate Particle Around Axis', {'Rotation Rate': (3, 50.0)})
+        base, lines0, _ = self.bake(self.system([self.SPHERE], ops=[orbit]))
+        rt, lines, unknown = self.bake(self.system([self.SPHERE, self.LOCAL], ops=[orbit]))
+        self.assertEqual(rt['shape'], base['shape'])
+        self.assertEqual(rt['shape'][0], 3)
+        self.assertEqual((rt['jit'], lines), (base['jit'], lines0))
+        self.assertTrue([k for k in unknown if 'orbiting or trail system: dropped' in k], unknown)
+
+    def test_the_spheres_local_speed_is_a_velocity_but_not_a_fall_through_the_box(self):
+        speed = dict(self.SPHERE[1], speed_in_local_coordinate_system_min=(10, [0.0, 0.0, 100.0]),
+                     speed_in_local_coordinate_system_max=(10, [0.0, 0.0, 300.0]))
+        wind = ('Movement Basic', {'gravity': (10, [40.0, 0.0, 0.0])})
+        still, _, _ = self.bake(self.system([self.SPHERE], ops=[wind]))
+        rt, _, _ = self.bake(self.system([('Position Within Sphere Random', speed)], ops=[wind]))
+        self.assertEqual(rt['vel'], [0.0, 0.0, 200.0])
+        self.assertEqual(rt['wvel'], still['wvel'])    # t_eff: the box-transit bound is for Velocity Random's fall
+
+
 class SheetTests(unittest.TestCase):
     def test_versions_channels_flags_and_every_truncated_prefix(self):
         for version in (0, 1):
