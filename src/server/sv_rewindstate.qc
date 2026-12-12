@@ -325,6 +325,13 @@ float(entity e, float id, float seq, float go) SV_RewindWriteState =
 	// Patch 840: as SV_SaveWriteState spells it.
 	fputs(f, sprintf("slowclk %.4f %d %d %.4f %.4f ", m[b+55], m[b+56], m[b+57], m[b+58], m[b+59]));
 	fputs(f, sprintf("%.4f %.4f %d %.4f %.4f\n", m[b+60], m[b+61], m[b+62], m[b+63], m[b+64]));
+	// P2291: the attempt's markers so far (the ring keeps none; an earlier point carries the later ones too).
+	if (fa)
+		fputs(f, SV_InevRow(e.rec_fa_inev_x, e.rec_fa_bank_x, e.rec_fa_bank_y, e.rec_fa_bank_z,
+		                    e.rec_fa_inev_y, e.rec_fa_inev_z, e.rec_fa_ur));
+	else
+		fputs(f, SV_InevRow(e.run_t_slticks, e.bank_markn, e.bank_markwho, e.bank_markt, e.run_t_ren,
+		                    e.run_t_resec, SV_InevUnrec(e, e.run_t_flags)));
 	fputs(f, sprintf("azone %d\nevzone %d\narmzone %d\ncpzone %d\ncpmax %d\npendarm %d\n",
 	                 m[b+24], m[b+25], m[b+26], m[b+27], m[b+28], m[b+54]));
 	for (i = 1; i < FS_MAXSPLITS; i = i + 1)

@@ -287,7 +287,7 @@ float(entity e) Tour_OvertimeRunner =
 	return (e.tq_role == 1 && e.tq_runround == tq_round && e.tq_runwall == e.run_t_startwall &&
 		e.run_t_state == TS_RUNNING && !e.run_pmhold &&
 		e.run_t_track == 0 && FS_LegOf(e.run_t_startseg, e.run_t_stagerun) == 0 &&
-		FS_RunClass(e.run_t_flags) == RC_CLEAN && !(e.run_t_flags & (TF_MULTISESSION | TF_SPEC | (TF_UNCERT - TF_NOJOURNAL))));
+		FS_RunClass(e.run_t_flags) == RC_CLEAN && !(e.run_t_flags & (TF_MULTISESSION | TF_SPEC)));     // P2291: as Tour_Finished
 };
 
 float() Tour_Remaining =
@@ -1212,9 +1212,10 @@ void(entity e) Tour_RunStart =
 	e.tq_runwall = time; // SV_TimerStart latches the same native start; a restored clock can't inherit it
 };
 
+string(entity e, float flags, float all) SV_GapWords;    // P2291, sv_timer.qc
 void(entity e) Tour_Finished =
 {
-	local string data;
+	local string data, why;
 	local float rate, buzzer;
 	if (!Tour_Owns() || tq_broken || e.tq_role != 1) return;
 	if (tq_phase == "loading" && tq_warmbegan && !tq_warmfirst && e.run_t_finleg == 1 &&
@@ -1238,11 +1239,12 @@ void(entity e) Tour_Finished =
 			FS_RunClassName(FS_RunClass(e.run_t_finflags))));
 		return;
 	}
-	// Clean is not enough: resumed from a park, paused to spectate, or uncertified (slow clock, no ruleset...) runs
-	// do not score. A journal opt-out (TF_NOJOURNAL) scores but is noted (Lex 20 Nov: allow, note, not on the board).
-	if (e.run_t_finflags & (TF_MULTISESSION | TF_SPEC | (TF_UNCERT - TF_NOJOURNAL)))
+	// Clean is not enough: a run resumed from a park or paused to spectate does not score. A journal opt-out
+	// (TF_NOJOURNAL) scores but is noted (Lex 20 Nov: allow, note, not on the board). P2291: a run with check
+	// flags or markers (SV_GapWords) is sent as clean=0 with their words.
+	if (e.run_t_finflags & (TF_MULTISESSION | TF_SPEC))
 	{
-		Tour_Tell(e, "That run can't count: it was resumed, paused to spectate, or not certified. Restart and run it in one go.");
+		Tour_Tell(e, "That run can't count: it was resumed or paused to spectate. Restart and run it in one go.");
 		return;
 	}
 	if (!(e.run_t_finticks > 0 && e.run_t_finticks < 16000000) || e.run_movetickrate <= 0) return;
@@ -1261,7 +1263,8 @@ void(entity e) Tour_Finished =
 	data = sprintf("&who=%s&ticks=%d&tickrate=%.9g&elapsed_ms=%d&start_elapsed_ms=%d",
 		e.acct_who, e.run_t_finticks, rate, floor((time - tq_goat) * 1000), floor(e.tq_runstart * 1000));
 	if (buzzer) data = strcat(data, "&buzzer=1");
-	data = strcat(data, "&clean=1&runid=", SV_RandHex(16));
+	why = SV_GapWords(e, e.run_t_finflags, TRUE);
+	data = strcat(data, (why != "") ? strcat("&clean=0&why=", why) : "&clean=1", "&runid=", SV_RandHex(16));
 	Tour_Queue("score", data, world);
 };
 

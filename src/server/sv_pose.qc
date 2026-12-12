@@ -235,7 +235,7 @@ float(entity av, entity p, float held) Pose_Quant =
 	// P1052: the watched body's ancestry survives an armed/idle flag reset too.
 	// P1079: Pose_W24 is signed; bit23 would clamp to 0x7FFFFF (TAS/CHEAT set).
 	// Without it a bank-tainted body must still read as practice, not a style.
-	fl = p.run_t_flags | SV_TASFlags(p);
+	fl = Lobby_FlagsShown(p.run_t_flags) | SV_TASFlags(p);    // P2291: a lobby's without TF_LOBBYMASK
 	if (fl & TF_BANKTAINT)
 		fl = fl - (fl & (TF_BANKTAINT | TF_SEGMENT | TF_SHADOW));
 	pose_nr = [bound(0, p.run_t_state, 255), bound(0, p.run_t_track, 255), fl];

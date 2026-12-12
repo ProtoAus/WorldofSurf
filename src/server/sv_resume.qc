@@ -917,7 +917,6 @@ void(entity e) SV_MsCopyFail =
 	fremove(SV_RecPartPath(e));
 	rec_ms_owner = world;
 	e.run_ms_norec = TRUE;
-	sprint(e, PRINT_CHAT, "^3resume:^7 the recording could not be restored -- the run continues unrecorded\n");
 	SV_MsCountdown(e);
 };
 

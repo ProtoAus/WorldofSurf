@@ -131,6 +131,7 @@ void() TQ_TestFrame =
         "score carries account and owned window");
     TQ_Test(strstrofs(text, "runid=", 0) >= 0 && strstrofs(text, "request=", 0) >= 0,
         "score and request idempotency identifiers");
+    TQ_Test(strstrofs(text, "&clean=1", 0) >= 0 && strstrofs(text, "&why=", 0) < 0, "a clean score says clean=1");
     queued = tq_qwrite;
     e.run_t_finticks = 60; Tour_Finished(e);
     TQ_Test(tq_qwrite == queued, "non-improving completion ignored");
@@ -143,13 +144,16 @@ void() TQ_TestFrame =
     e.run_t_finflags = TF_SPEC; Tour_Finished(e);
     TQ_Test(tq_qwrite == queued, "run with a spectate pause ignored");
     e.run_t_finflags = TF_SLOWCLOCK; Tour_Finished(e);
-    TQ_Test(tq_qwrite == queued, "uncertified (slow clock) run ignored");
+    TQ_Test(tq_qwrite == queued + 1 && strstrofs(bufstr_get(tq_queue, queued * 4 + 1), "&clean=0&why=slowclock", 0) >= 0,
+        "a check gap (slow clock) scores, marked clean=0 (P2291)");
+    queued = tq_qwrite;
     e.run_t_finflags = 0; tq_goat = time - 61; Tour_Finished(e);
     TQ_Test(tq_qwrite == queued, "late finish ignored");
     tq_goat = time - 2; e.tq_runround = 0; Tour_Finished(e);
     TQ_Test(tq_qwrite == queued, "stale or warmup start ignored");
-    e.tq_runround = 1; e.run_t_finflags = TF_NOJOURNAL; Tour_Finished(e);
-    TQ_Test(tq_qwrite == queued + 1, "an improving finish with only a journal opt-out still scores");
+    e.tq_runround = 1; e.run_t_finflags = TF_NOJOURNAL; e.run_t_finticks = 38; Tour_Finished(e);
+    TQ_Test(tq_qwrite == queued + 1 && strstrofs(bufstr_get(tq_queue, queued * 4 + 1), "&clean=0&why=nojournal", 0) >= 0,
+        "an improving finish with only a journal opt-out still scores, marked");
     queued = tq_qwrite;
     tq_buzzer = TRUE; tq_goat = time - 61;
     e.tq_runstart = 50; e.tq_runwall = e.run_t_startwall = time - 11;

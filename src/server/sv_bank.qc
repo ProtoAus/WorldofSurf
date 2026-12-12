@@ -4,7 +4,15 @@
 #define BANK_PRACTICE 1
 #define BANK_UNRANKED 2
 .int bank_attempt;
+.int bank_first;        // P2291: this connection's first attempt (ClientConnect); older ones were another player's
 .float bank_practice;
+// P2291: this attempt's posted `inev` markers (SV_InputEvidence), reset with bank_practice and carried by the
+// `inevmark` save row (SV_InevRow). bank_markn counts inherited effects that touched the body (who: 1 own earlier
+// attempt, 2 another player, 4 gone/unknown; t: run ticks at the first); run_t_slticks is the start lag + 1
+// (0 = not measured); run_t_ren/_resec count retries charged RETRY_EST_SEC; run_t_urmark: a resumed stretch of
+// this run went unrecorded (raised by a restore; sv_resume.qc's run_ms_norec says it for the live session).
+.float bank_markn, bank_markwho, bank_markt;
+.float run_t_slticks, run_t_ren, run_t_resec, run_t_urmark;
 .entity bank_src_player;
 .int bank_src_attempt;
 .float bank_src_bad;
@@ -28,6 +36,7 @@ float bank_ctx_bad, bank_ctx_depth;
 
 void(entity e) SV_TimerPractice;
 float(entity e) SV_BankSourceTaint;
+void(entity body, entity cause, int attempt) SV_BankMark;
 
 // P1129: native RAM only; never add this provenance to saved entity fields.
 void(entity body, entity source, int attempt, float bad) bank_gravity_source = #0;
@@ -71,6 +80,18 @@ void(entity e) SV_BankNewAttempt =
 {
 	SV_BankAdvance(e);
 	e.bank_practice = FALSE;
+	e.bank_markn = e.bank_markwho = e.bank_markt = 0;
+	e.run_t_slticks = e.run_t_ren = e.run_t_resec = e.run_t_urmark = 0;
+};
+
+// P2291: an attempt of this body's own connection (a reused edict's older attempts were another player's).
+float(entity body, entity cause, int attempt) SV_BankOwnCause =
+{
+	if (cause != body)
+		return FALSE;
+	if (attempt <= 0i)
+		return FALSE;
+	return attempt >= body.bank_first;
 };
 
 void(entity e) SV_BankWatch;
@@ -148,6 +169,14 @@ void(entity body, entity cause_player, int cause_attempt, float cause_bad) SV_Ba
 	if (!cause_bad && current)
 		return;
 
+	// P2291 (Lex, 12 Dec 2026): the body's own attempt, live or earlier, whose cause was practice (noclip, a cheat,
+	// TAS, placement...) makes it practice as before. A clean earlier attempt, another player's attempt and one
+	// whose player left leave the run as it is and mark it for the post's `inev` (SV_BankMark).
+	if (!cause_bad || !SV_BankOwnCause(body, cause_player, cause_attempt))
+	{
+		SV_BankMark(body, cause_player, cause_attempt);
+		return;
+	}
 	if (!body.bank_practice)
 		sprint(body, PRINT_HIGH, "^3practice^7 -- inherited player-origin map effect\n");
 	body.bank_practice = body.bank_practice | BANK_PRACTICE;

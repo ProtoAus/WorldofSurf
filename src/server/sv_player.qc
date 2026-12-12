@@ -353,6 +353,7 @@ void() PutClientInServer =
 void() ClientConnect =
 {
 	SV_BankNewAttempt(self);
+	self.bank_first = self.bank_attempt;    // P2291: SV_BankOwnCause
 	self.run_timescale = 1;
 	self.run_ts_next = 0;
 	self.run_ts_used = SV_TimeScaleConnectTaint(self);
@@ -981,7 +982,7 @@ string(float f, float p) SV_PhaseNum =
 	return sprintf("%.9g", f);
 };
 
-void() PlayerPostThink =
+void() SV_PlayerPostThinkBody =
 {
 	local vector dest;
 
@@ -1153,6 +1154,16 @@ void() PlayerPostThink =
 		self.run_groundnorm = trace_plane_normal;
 	else
 		self.run_groundnorm = '0 0 0';
+};
+
+// P2291: STAT_FS_TIMERFLAGS's copy follows every exit of the packet's work (EndFrame covers thinks).
+void() PlayerPostThink =
+{
+	local entity p;
+
+	p = self;
+	SV_PlayerPostThinkBody();
+	SV_FlagsPublish(p);
 };
 
 /*

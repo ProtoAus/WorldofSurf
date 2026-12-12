@@ -2625,23 +2625,22 @@ float(string why, float badaddr) Lobby_AccountRankNote =
 	return WRWHY_NONE;
 };
 
-// A demoted run is TOLD, in the chatbox (PRINT_CHAT; PRINT_HIGH only reaches
-// the console): with the Community chip gone it is on no board the player sees.
+// P2291: the run flags a lobby's client-facing copies carry (STAT_FS_TIMERFLAGS, STAT_FS_FINFLAGS, the body
+// stream, the owner archive copy); the post and the .rec carry run_t_flags. Off a lobby, every flag.
+#define TF_LOBBYMASK (TF_NOPROFILE | TF_NOMAP | TF_NORULESET | TF_NOCLOCK | TF_NOCOUNTS | TF_SLOWCLOCK)
+float(float f) Lobby_FlagsShown =
+{
+	if (Lobby_Active())
+		return f - (f & TF_LOBBYMASK);
+	return f;
+};
+
+// The chatbox line (PRINT_CHAT; PRINT_HIGH only reaches the console) for a run finished with input recording
+// off, the player's own setting (P2291).
 void(entity e, float flags) Lobby_SayUnranked =
 {
-	local string why;
-
-	why = FS_CertWhy(flags);
-	if (why == "")
-		why = "not certified";      // surfd and TF_UNCERT disagree: worth seeing
-	// Patch 840: the setting behind the word, for the one player who can change it.
-	else if (why == "slow clock")
-		why = sprintf("slow clock: the game clock lost %.1f s to real time", e.lobby_rq_ckshort);
-	else if (why == "input check")
-	if (e.lobby_rq_pwhy != PW_OK)
-		why = strcat(why, ": ", FS_ProfileText(e.lobby_rq_pwhy));
-	sprint(e, PRINT_CHAT, sprintf("^5board:^7 ^3unranked (%s)^7 -- not on the "
-	       "online board\n", why));
+	if (flags & TF_NOJOURNAL)
+		sprint(e, PRINT_CHAT, "^5board:^7 ^3unranked (no journal)^7 -- not on the online board\n");
 };
 
 // Patch 371: the others hear a new online best (the finisher has their own line,
@@ -3106,6 +3105,8 @@ float(entity e) SV_RunPlat;         // P1603, sv_timer.qc
 .float run_t_pgused;                // P1929, sv_timer.qc
 float(entity e) SV_OldGameInput;    // P1710, sv_timer.qc
 string(entity e, float flags) SV_ProfilePost;   // P2175, sv_timer.qc
+string(entity e, float pad) SV_InputEvidence;   // P2291, sv_timer.qc
+string(entity e, float flags, float all) SV_GapWords;    // P2291, sv_timer.qc
 float(entity e) SV_ProfileBroken;
 
 // The gates and the form, shared by a finish and a stage post (Patch 360):
@@ -3333,7 +3334,7 @@ string(entity e, float track, float leg, float ticks, float flags,
 string(entity e, float track, float leg, float ticks, float flags,
        string rec, float recbytes, float rectrunc) Lobby_FinishedBody =
 {
-	local string body;
+	local string body, why;
 
 	body = Lobby_RunBody(e, track, leg, ticks, flags, rec, recbytes, rectrunc);
 	if (body == "")
@@ -3343,6 +3344,10 @@ string(entity e, float track, float leg, float ticks, float flags,
 	if (e.run_t_oldgame)
 		body = strcat(body, "&oldgame=1");  // P1710: its game could not count scripts or controller use
 	body = strcat(body, SV_ProfilePost(e, flags));   // P2175: TF_NOPROFILE's reasons and lapse kinds
+	body = strcat(body, SV_InputEvidence(e, e.run_t_pad));   // P2291: every finish
+	why = SV_GapWords(e, flags, FALSE);
+	if (strlen(why))
+		body = strcat(body, "&why=", why);    // P2291: bank, retry, unrec, startlag
 	if (leg == 0)
 	if (!(flags & TF_MULTISESSION))
 	if (e.lobby_sty_ok)
@@ -3445,8 +3450,8 @@ void(entity e, float track, float leg, float ticks, float flags) Lobby_RaceFinis
 		return;
 	if (substring(mapname, strlen(mapname) - 3, 3) == "_gs" || e.run_t_pgused)
 		return;
-	if (FS_RunClass(flags) != RC_CLEAN || (flags & (TF_NORULESET | TF_NOCLOCK | TF_NOMAP |
-	    TF_HELPED | TF_SLOWCLOCK | TF_MOVEOOR | TF_SPEC | TF_MULTISESSION | TF_STOPPED | TF_NOCOUNTS)))
+	// P2291: these check flags go with the finish as `why` (SV_GapWords).
+	if (FS_RunClass(flags) != RC_CLEAN || (flags & (TF_HELPED | TF_MOVEOOR | TF_SPEC | TF_MULTISESSION | TF_STOPPED)))
 		return;
 	step = (race == "goldsrc250") ? 0.004 : ((race == "ahop") ? 0.015 : 0.01);
 	if (fabs(e.run_movetickrate - step) > 0.000001) return;
@@ -3468,6 +3473,8 @@ void(entity e, float track, float leg, float ticks, float flags) Lobby_RaceFinis
 	               uri_escape(key), cvar("sv_port"), uri_escape(mapname), race,
 	               uri_escape(guid), uri_escape(e.netname), ticks);
 	if (race == "cs16") body = strcat(body, "&course=", uri_escape(course));
+	if (strlen(SV_GapWords(e, flags, TRUE)))
+		body = strcat(body, "&why=", SV_GapWords(e, flags, TRUE));
 	uri_post(strcat(url, "/api/race-finish"), Lobby_NextRunId(),
 	         "application/x-www-form-urlencoded", body);
 };
@@ -3506,7 +3513,10 @@ float(entity e, float track, float leg, float ticks, float flags) Lobby_SubmitSt
 	if (body != "" && !SV_ProfileBroken(e) && SV_OldGameInput(e))
 		body = strcat(body, "&oldgame=1");  // P1710: as the finish latches it, read at the stage's post
 	if (body != "")
-		body = strcat(body, SV_ProfilePost(e, flags));   // P2175
+		body = strcat(body, SV_ProfilePost(e, flags), SV_InputEvidence(e, e.run_st_pad));   // P2175, P2291
+	if (body != "")
+	if (strlen(SV_GapWords(e, flags, FALSE)))
+		body = strcat(body, "&why=", SV_GapWords(e, flags, FALSE));
 	if (body == "")
 		return FALSE;
 	url = cvar_string("lobby_master");

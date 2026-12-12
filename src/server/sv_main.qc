@@ -168,11 +168,20 @@ void() SV_UpdateMovementServerInfo =
 // after this callback wait for the next one; no past frame stamp grants a clear.
 void() EndFrame =
 {
+	local entity p;
+
 	if (vbsp_coast_blocked)
 		SV_CoastDoorResolveBlock();
 	if (vbsp_fun_child_count)
 		SV_FunhouseFollowers();
 	SV_TimerFinishFrame();
+	// P2291: flag writes from thinks reach STAT_FS_TIMERFLAGS too (client edicts come first, PF_clienttype).
+	for (p = nextent(world); p; p = nextent(p))
+	{
+		if (clienttype(p) == CLIENTTYPE_NOTACLIENT)
+			break;
+		SV_FlagsPublish(p);
+	}
 };
 
 // P1939: an engine without P1935 still requests the old default rate 30000, which a lobby's body stream
@@ -446,7 +455,7 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_TIMERSEGS,   EV_FLOAT,  run_t_segs);
 	clientstat(STAT_FS_TIMERTRACK,  EV_FLOAT,  run_t_track);
 	clientstat(STAT_FS_TIMERSTARTSEG, EV_FLOAT, run_t_startseg);   // Patch 848
-	clientstat(STAT_FS_TIMERFLAGS,  EV_FLOAT,  run_t_flags);
+	clientstat(STAT_FS_TIMERFLAGS,  EV_FLOAT,  run_t_flagspub);   // P2291: Lobby_FlagsShown
 	clientstat(STAT_FS_TIMERSPLIT,  EV_FLOAT,  run_t_split);
 	clientstat(STAT_FS_TIMERDELTA,  EV_FLOAT,  run_t_delta);
 	clientstat(STAT_FS_TIMERPB,     EV_FLOAT,  run_t_pb);
@@ -661,7 +670,7 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_FINREC,        EV_FLOAT, run_t_finrec);
 	clientstat(STAT_FS_FINTICKS,      EV_FLOAT, run_t_finticks);
 	clientstat(STAT_FS_FINLEG,        EV_FLOAT, run_t_finleg);
-	clientstat(STAT_FS_FINFLAGS,      EV_FLOAT, run_t_finflags);
+	clientstat(STAT_FS_FINFLAGS,      EV_FLOAT, run_t_finpub);      // P2291: Lobby_FlagsShown
 
 	/*
 	  The player's fog controller, by targetname.  The only EV_STRING stat in the

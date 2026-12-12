@@ -1,9 +1,31 @@
 # AGENT_NOTES.md
 
+## P2291 lobby finishes: what they do to arms (12 Dec 2026)
+
+- On a lobby the client-facing run flags (STAT_FS_TIMERFLAGS, STAT_FS_FINFLAGS, the body stream, the owner archive
+  rows) are Lobby_FlagsShown's (sv_lobby.qc): every flag but NOPROFILE, NOMAP, NORULESET, NOCLOCK, NOCOUNTS and
+  SLOWCLOCK; off a lobby, all of them. Arms that grade those bits on a lobby read the post, the server's .rec or
+  `cmd timer` with developer. run_t_flagspub is refreshed after PlayerPostThink and at EndFrame, run_t_finpub beside
+  run_t_finflags.
+- `board: unranked (...)` is said only for TF_NOJOURNAL. Start lag past run_startlag, and a map effect left by
+  another player, a player who left or the body's own clean earlier attempt, are posted (`inev` sl:/bk:,
+  `why=startlag`/`bank`); arms that graded "start packet too long" read the post. The body's own practice attempt's
+  effects still say "inherited player-origin map effect" and make practice.
+- Every finish and stage post carries `&inev=` (grammar over SV_InputEvidence) and, for the lobby's markers, a
+  comma list `&why=` (bank, retry, unrec, startlag). Saves, parks and retries carry the markers in an `inevmark` row
+  (SV_InevRow). `cmd timer`'s check lines (journal, jrnident, ruleset, inprof, inguard, inlapse, mapcrc, movebnd,
+  clock wall/debt, mouse counts, and the `tick:` rate/clock/gap columns) print on a lobby only with sv_cheats or
+  developer.
+- A lobby's owner archive (P1559 history, the Local tab) lists and sends `<rec>.own`, made a few frames after the
+  finish by Ar3_* (sv_archive_stream.qc): `flags` through Lobby_FlagsShown, the DROP records of surfd/recpublic.py
+  (P2292) left out, `movetickrate 0` / `clock sampled` rewritten as recpublic does. The .rec is unchanged and gets
+  no seal; `<rec>.own.todo` holds an unfinished copy across a map change. A downloaded history file is that copy:
+  compare the server's .rec, not it. Files sealed before P2291 are still sent as they are.
+
 ## P2175/P2177 input reasons and run marks: what they do to arms (6 Dec 2026)
 
 - `cmd timer` prints `inlapse: ev <0|1> "<setting> <guard> <script> <bits>"  latched "..." run bits N  inwhy "<words>"`
-  and `inpost: "<fields>"` (what a finish now would post) -- off a lobby, or on one with `developer` set (not
+  and `inpost: "<fields>"` (what a finish now would post) -- off a lobby, or on one with `developer` (P2291: or sv_cheats) set (not
   SV_DevOn, which lobby_enable makes true). A console-typed `+command` is a script lapse (P1646); the latch is the
   run's start; CSQC reports the bits of every test failing while bad, cleared once sent.
 - The headless Linux rig reports `rawmice` 0, so its runs read `inwhy rawmice` and never `changed`. Test the `changed`
@@ -345,8 +367,9 @@ prune their own root-owned copies: install_tasupd.py keeps two releases. A new b
 ## P1675 start lag: what it does to test arms (21 Nov 2026)
 
 - A start whose packet ran more than run_startlag SECONDS (0.06) after the part that left the box (or, for a launch,
-  the first jump-like rise) is practice ("start packet too long"); the developer line is `timer: <name> startlag
-  <ticks> (<s> s, max <limit>)` on the server's stdout. `set run_startlag 0` turns it off.
+  the first jump-like rise) posts `why=startlag` (P2291); the
+  developer line is `timer: <name> startlag <ticks> (<s> s, max <limit>)` on the server's stdout. `set run_startlag
+  0` turns the word off.
 - A stock client cannot make big packets: the ruleset locks cl_netfps, and cl_maxfps does not change the input rate
   (input runs at cl_netfps). `cl_c2spps 1` (drops up to a third of packets) gives start lags of 1-2 ticks; with
   sv_cheats 1, `net_fakeloss 0.5` does too. Lower run_startlag (0.01, 0.005) to see the consequence.

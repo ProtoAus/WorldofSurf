@@ -165,6 +165,12 @@ void(entity e, string path, float buf) Archive_Seal =
 	actual = fsize(fh); fclose(fh);
 	if (actual != size) { strunzone(hash); strunzone(id); return; }
 	Archive_PruneSeals(path);
+	if (Lobby_Active())     // P2291: the owner copy is sealed, not the recording
+	{
+		strunzone(hash); strunzone(id);
+		Ar3_Begin(e, path);
+		return;
+	}
 	partial = strzone(sprintf("%s.owner-p%d-%d.part", path, cvar("sv_port"), num_for_edict(e)));
 	fh = fopen(partial, FILE_WRITE);
 	if (fh >= 0)
@@ -180,23 +186,21 @@ void(entity e, string path, float buf) Archive_Seal =
 };
 
 // One captured seal supplies identity/path AND the copied-content expectation.
-// P1559: called only by a successful writer-owned completion, never a request.
+// P2291: id's seal of path, written by the owner copy (Ar3_End) once it is whole.
 // A unique final name cannot displace another recording while this is sealed.
-void(entity e, string path) Archive_SealFile =
+void(string id, string path) Archive_SealAs =
 {
-	local string id, hash, partial;
+	local string hash, partial;
 	local float fh, size;
-	if (!Lobby_Active()) return;
-	if (Archive_StreamSealLarge(e, path)) return;
-	id = Archive_Identity(e);
-	if (!strcmp(id, "")) return;
+	if (Archive_StreamSealLarge(id, path)) return;
+	if (!SV_RecIsHex(id, 64)) return;
 	id = strzone(id);
 	hash = strzone(Archive_Digest(path));
 	if (!strcmp(hash, "")) { strunzone(id); strunzone(hash); return; }
 	fh = fopen(path, FILE_READ);
 	if (fh < 0) { strunzone(id); strunzone(hash); return; }
 	size = fsize(fh); fclose(fh);
-	partial = strzone(sprintf("%s.owner-p%d-%d.part", path, cvar("sv_port"), num_for_edict(e)));
+	partial = strzone(sprintf("%s.owner-p%d.part", path, cvar("sv_port")));
 	fh = fopen(partial, FILE_WRITE);
 	if (fh >= 0)
 	{
@@ -208,6 +212,37 @@ void(entity e, string path) Archive_SealFile =
 		if (frename(partial, strcat(path, ".owner")) != 0) fremove(partial);
 	}
 	strunzone(partial); strunzone(hash); strunzone(id);
+};
+
+// P1559: called only by a successful writer-owned completion, never a request.
+// P2291: queues the owner copy (Ar3_Begin); the recording itself gets no seal.
+void(entity e, string path) Archive_SealFile =
+{
+	if (Lobby_Active())
+		Ar3_Begin(e, path);
+};
+
+// P2291: a listed file's leaf, an owner copy's as its recording's.
+string(string path) Archive_Leaf =
+{
+	local string leaf;
+	leaf = substring(path, FS_LastOf(path, 47) + 1, strlen(path));
+	if (strlen(leaf) > strlen(AR3_EXT))
+	if (!strcmp(substring(leaf, strlen(leaf) - strlen(AR3_EXT), strlen(AR3_EXT)), AR3_EXT))
+		leaf = substring(leaf, 0, strlen(leaf) - strlen(AR3_EXT));
+	return leaf;
+};
+
+// P2291: what a lobby lists and sends for the recording fn: its owner copy once sealed or awaiting its hash,
+// else fn (sealed by an older build, or not at all).
+string(string fn) Archive_Source =
+{
+	local string copy;
+	if (!Lobby_Active() || !FS_StreamFiles()) return fn;
+	copy = strcat(fn, AR3_EXT);
+	if (FS_WritePathStatus(strcat(copy, ".owner")) == 1) return copy;
+	if (FS_WritePathStatus(strcat(copy, ".owner.pending")) == 1) return copy;
+	return fn;
 };
 
 string(entity e, string path) Archive_CheckedSeal =
@@ -312,6 +347,7 @@ float(entity e, string fn) Archive_Row =
 {
 	local float fh, j, flags, version, row;
 	local string leaf, line, owner, date;
+	fn = Archive_Source(fn);        // P2291
 	if (Archive_StreamRow(e, fn) >= 0) return FALSE;
 	fn = strzone(fn);
 	fh = Archive_VerifiedOpen(e, fn);
@@ -328,7 +364,7 @@ float(entity e, string fn) Archive_Row =
 		if (!strcmp(argv(0), "runid")) date = substring(argv(1), 0, 15);
 	}
 	fclose(fh);
-	leaf = substring(fn, FS_LastOf(fn, 47) + 1, strlen(fn));
+	leaf = Archive_Leaf(fn);
 	// Known schemas v4..15 include ordinary, native and restored streams.
 	// Do not silently admit a future writer schema this reader has not inspected.
 	if (flags < 0 || !FS_HistoryLeaf(leaf) || !(version >= 4 && version <= 15 && version == floor(version)))
@@ -339,13 +375,13 @@ float(entity e, string fn) Archive_Row =
 	if (e.ar_seen <= e.ar_offset) { strunzone(fn); return FALSE; }
 	row = buf_getsize(e.ar_rows) + 1;
 	bufstr_set(e.ar_rows, row - 1, fn);
-	leaf = substring(fn, FS_LastOf(fn, 47) + 1, strlen(fn));
+	leaf = Archive_Leaf(fn);
 	Archive_Event(e, AR_EV_ROW);
 	WriteShort(MSG_MULTICAST, row);
 	WriteString(MSG_MULTICAST, leaf);
 	WriteString(MSG_MULTICAST, owner);
 	WriteString(MSG_MULTICAST, date);
-	WriteLong(MSG_MULTICAST, flags);
+	WriteLong(MSG_MULTICAST, Lobby_FlagsShown(flags));     // P2291
 	Archive_Send(e);
 	strunzone(fn);
 	return TRUE;
@@ -472,6 +508,7 @@ void() Archive_Frame =
 					Archive_End(e, 0); break;
 				}
 				path = search_getfilename(h, e.ar_scan);
+				if (Ar3_Wait(e, path)) break;   // P2291: its owner copy is still being made
 				e.ar_scan = e.ar_scan + 1;
 				if (!Archive_Row(e, path))
 				{

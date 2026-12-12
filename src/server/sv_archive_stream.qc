@@ -205,19 +205,18 @@ void() Ar2_SealFrame =
 	Ar2_EndJob(job);
 };
 
-float(entity e, string path) Archive_StreamSealLarge =
+float(string id, string path) Archive_StreamSealLarge =
 {
 	local float fh;
 	local __int64 disk;
 	local entity job, scan;
-	local string id;
 	if (!FS_StreamFiles()) return FALSE;
 	fh = fopen(path, FS_FILE_READSTREAM);
 	if (fh < 0) return TRUE;
 	disk = FS_StreamSize(fh); fclose(fh);
 	if (disk >= (__int64)1i && disk <= (__int64)8388608i) return FALSE;
 	if (disk < (__int64)1i || disk > (__int64)FS_ARCHIVE_BYTES) return TRUE;
-	id = strzone(Archive_Identity(e));
+	id = strzone(id);
 	if (!SV_RecIsHex(id, 64) || !Ar2_WritePending(path, (int)disk, id)) { strunzone(id); return TRUE; }
 	for (scan = ar2_jobs_first; scan != world; scan = scan.ar2_jobnext)
 		if (!strcmp(scan.ar2_jobpath, path)) { strunzone(id); return TRUE; }
@@ -294,7 +293,7 @@ void(entity e) Ar2_RowReady =
 		if (!strcmp(argv(0), "runid"))
 		{ if (strcmp(date, "")) strunzone(date); date = strzone(substring(argv(1), 0, 15)); }
 	}
-	leaf = substring(e.ar2_source, FS_LastOf(e.ar2_source, 47) + 1, strlen(e.ar2_source));
+	leaf = Archive_Leaf(e.ar2_source);     // P2291: an owner copy's as its recording's
 	if (flags >= 0 && FS_HistoryLeaf(leaf) && version >= 4 && version <= 15 && version == floor(version))
 	{
 		e.ar_seen = e.ar_seen + 1;
@@ -303,7 +302,7 @@ void(entity e) Ar2_RowReady =
 			row = buf_getsize(e.ar_rows) + 1; bufstr_set(e.ar_rows, row - 1, e.ar2_source);
 			Archive_Event(e, AR_EV_ROW); WriteShort(MSG_MULTICAST, row);
 			WriteString(MSG_MULTICAST, leaf); WriteString(MSG_MULTICAST, owner);
-			WriteString(MSG_MULTICAST, date); WriteLong(MSG_MULTICAST, flags); Archive_Send(e);
+			WriteString(MSG_MULTICAST, date); WriteLong(MSG_MULTICAST, Lobby_FlagsShown(flags)); Archive_Send(e);
 		}
 	}
 	if (strcmp(owner, "")) strunzone(owner);
@@ -416,6 +415,300 @@ float(entity e, float argc) Archive_StreamCommand =
 	return TRUE;
 };
 
+/*
+  P2291: on a lobby the owner archive lists and sends <rec>.o, made from a history recording after it is written:
+  the header's `flags` through TF_LOBBYMASK (Lobby_FlagsShown), the records surfd/recpublic.py's DROP (P2292) leaves out
+  of public copies removed, and its `movetickrate 0` / `clock sampled` rewrites. The recording is never changed or
+  sealed. <rec>.o.todo (owner, size) outlives a map change: the owner's next listing queues the copy again and
+  waits. The client uses the copy for its own history, replays and Local tab only.
+*/
+#define AR3_TODO "owner-copy-todo-v1"
+#define AR3_CHUNK 2048i         // bytes read at a line's start; a longer line is copied in pieces
+#define AR3_STEPS 128           // lines (or pieces) a frame, one job at a time
+#define AR3_JOBS 64
+.float ar3_rfh, ar3_wfh, ar3_head, ar3_start, ar3_keep;
+.int ar3_size, ar3_at;
+.string ar3_path, ar3_id, ar3_tick, ar3_leg;
+.entity ar3_next;
+entity ar3_first, ar3_last;
+float ar3_count;
+string ar3_todo_id;
+int ar3_todo_size;
+
+string(string path, int size, string id) Ar3_TodoKey =
+{
+	return digest_hex("SHA256", AR3_TODO, "|", id, "|", path, "|", itos(size));
+};
+
+string(string path) Ar3_Part = { return sprintf("%s%s.p%d.part", path, AR3_EXT, cvar("sv_port")); };
+
+// TRUE, with ar3_todo_id/_size, when path's todo is whole and names path.
+float(string path) Ar3_Todo =
+{
+	local float fh, ok;
+	local int size;
+	local string version, owner, count, bind;
+	if (strcmp(ar3_todo_id, "")) strunzone(ar3_todo_id);
+	ar3_todo_id = ""; ar3_todo_size = 0i;
+	fh = fopen(strcat(path, AR3_EXT, ".todo"), FS_FILE_READSTREAM);
+	if (fh < 0) return FALSE;
+	version = strzone(fgets(fh)); owner = strzone(fgets(fh));
+	count = strzone(fgets(fh)); bind = strzone(fgets(fh)); fclose(fh);
+	size = FS_ArchiveSize(count);
+	ok = (!strcmp(version, AR3_TODO) && SV_RecIsHex(owner, 64) && size > 0i
+		&& !strcmp(bind, Ar3_TodoKey(path, size, owner)));
+	if (ok) { ar3_todo_id = strzone(owner); ar3_todo_size = size; }
+	strunzone(version); strunzone(owner); strunzone(count); strunzone(bind);
+	return ok;
+};
+
+float(string path, int size, string id) Ar3_WriteTodo =
+{
+	local float fh;
+	local string copy, tmp;
+	copy = strzone(strcat(path, AR3_EXT));
+	// A recording written again under its name (the same time) must not keep the last copy.
+	fremove(strcat(copy, ".owner")); fremove(strcat(copy, ".owner.pending")); fremove(copy);
+	tmp = strzone(sprintf("%s.todo.p%d.part", copy, cvar("sv_port")));
+	fh = fopen(tmp, FILE_WRITE);
+	if (fh < 0) { strunzone(tmp); strunzone(copy); return FALSE; }
+	fputs(fh, strcat(AR3_TODO, "\n", id, "\n", itos(size), "\n"));
+	fputs(fh, strcat(Ar3_TodoKey(path, size, id), "\n")); fclose(fh);
+	if (frename(tmp, strcat(copy, ".todo")) != 0) { fremove(tmp); strunzone(tmp); strunzone(copy); return FALSE; }
+	strunzone(tmp); strunzone(copy);
+	return Ar3_Todo(path);
+};
+
+// One job per recording; it reads the owner and size from the todo when it starts.
+void(string path) Ar3_Queue =
+{
+	local entity j;
+	for (j = ar3_first; j != world; j = j.ar3_next)
+		if (!strcmp(j.ar3_path, path)) return;
+	if (ar3_count >= AR3_JOBS) return;     // the todo stays for a later listing
+	j = spawn(); j.classname = "archive-copy-job";
+	j.ar3_path = strzone(path);
+	if (ar3_last != world) ar3_last.ar3_next = j;
+	else ar3_first = j;
+	ar3_last = j; ar3_count = ar3_count + 1;
+};
+
+void(entity e, string path) Ar3_Begin =
+{
+	local float fh;
+	local __int64 disk;
+	local string id;
+	if (!FS_StreamFiles()) return;
+	id = Archive_Identity(e);
+	if (!SV_RecIsHex(id, 64)) return;
+	path = strzone(path); id = strzone(id);
+	fh = fopen(path, FS_FILE_READSTREAM);
+	if (fh >= 0)
+	{
+		disk = FS_StreamSize(fh); fclose(fh);
+		if (disk >= (__int64)1i && disk <= (__int64)FS_ARCHIVE_BYTES)
+		if (Ar3_WriteTodo(path, (int)disk, id))
+			Ar3_Queue(path);
+	}
+	strunzone(path); strunzone(id);
+};
+
+// surfd/recpublic.py DROP
+float(string k) Ar3_Drop =
+{
+	local float c;
+	c = str2chr(k, 0);
+	if (c == 112) return (!strcmp(k, "plat") || !strcmp(k, "pad") || !strcmp(k, "prof"));     // p
+	if (c == 111) return !strcmp(k, "oldgame");
+	if (c == 105) return (!strcmp(k, "inprof") || !strcmp(k, "inguard"));
+	if (c == 99) return (!strcmp(k, "clockend") || !strcmp(k, "clk"));
+	if (c == 109) return !strcmp(k, "mc");
+	if (c == 115) return !strcmp(k, "startlag");
+	return FALSE;
+};
+
+// A whole header line of a rewritten key (flags, movetickrate, clock) as the copy states it; "" leaves it out.
+string(entity j, string text) Ar3_HeadLine =
+{
+	local float n, f;
+	n = tokenize(text);
+	if (!strcmp(argv(0), "flags"))
+	{
+		f = stof(argv(1));
+		if (n != 2 || !(f >= 0 && f < 16777216 && f == floor(f)) || strcmp(ftos(f), argv(1)))
+			return "";
+		return sprintf("flags %d\n", f - (f & TF_LOBBYMASK));
+	}
+	if (!strcmp(argv(0), "movetickrate") && n == 2 && !strcmp(argv(1), "0") && stof(j.ar3_tick) > 0)
+		return strcat("movetickrate ", j.ar3_tick, "\n");
+	if (!strcmp(argv(0), "clock") && n == 2 && !strcmp(argv(1), "sampled") && stof(j.ar3_leg) == 0)
+		return "clock counted\n";
+	return strcat(text, "\n");
+};
+
+// One line, or a piece of a longer one: -1 failed, 0 more, 1 the copy is whole.
+float(entity j) Ar3_Step =
+{
+	local void *buf;
+	local int n, len, want;
+	local float nl, sp, whole;
+	local string s, key, text, line;
+	if (j.ar3_at >= j.ar3_size) return 1;
+	want = j.ar3_size - j.ar3_at;
+	if (want > AR3_CHUNK) want = AR3_CHUNK;
+	buf = memalloc(AR3_CHUNK + 4i);     // zero tail ends the string
+	if (!buf) return -1;
+	fseek(j.ar3_rfh - 1, j.ar3_at);
+	n = fread(j.ar3_rfh - 1, buf, want);
+	s = (string)buf;
+	if (n != want || memstrsize(s) != (float)n) { memfree(buf); return -1; }     // short, or a NUL byte
+	nl = strstrofs(s, "\n", 0);
+	whole = (nl >= 0);
+	len = whole ? (int)nl + 1i : n;
+	line = "";
+	if (j.ar3_start)
+	{
+		sp = strstrofs(s, " ", 0);
+		if (sp < 0 || (whole && (sp > nl)))
+			sp = whole ? nl : (float)n;
+		key = substring(s, 0, sp);
+		j.ar3_keep = !Ar3_Drop(key);
+		if (j.ar3_keep)
+		if (j.ar3_head)
+		{
+			text = substring(s, 0, whole ? nl : (float)n);
+			if (whole && !strcmp(text, "begin"))
+				j.ar3_head = FALSE;
+			else if (!strcmp(key, "flags") || !strcmp(key, "movetickrate") || !strcmp(key, "clock"))
+			{
+				if (whole)
+					line = Ar3_HeadLine(j, text);
+				j.ar3_keep = (strlen(line) > 0);
+			}
+			else if (whole && (!strcmp(key, "tickrate") || !strcmp(key, "leg")))
+			{
+				tokenize(text);
+				if (!strcmp(key, "tickrate")) { if (strcmp(j.ar3_tick, "")) strunzone(j.ar3_tick); j.ar3_tick = strzone(argv(1)); }
+				else { if (strcmp(j.ar3_leg, "")) strunzone(j.ar3_leg); j.ar3_leg = strzone(argv(1)); }
+			}
+		}
+	}
+	if (j.ar3_keep)
+	{
+		if (strlen(line))
+			fputs(j.ar3_wfh - 1, line);
+		else if (fwrite(j.ar3_wfh - 1, buf, len) != len)
+		{
+			memfree(buf); return -1;
+		}
+	}
+	memfree(buf);
+	j.ar3_at = j.ar3_at + len;
+	j.ar3_start = whole;
+	return (j.ar3_at >= j.ar3_size) ? 1 : 0;
+};
+
+float(entity j) Ar3_Open =
+{
+	local float fh;
+	local string part;
+	if (!Ar3_Todo(j.ar3_path)) return FALSE;
+	if (strcmp(j.ar3_id, "")) strunzone(j.ar3_id);
+	if (strcmp(j.ar3_tick, "")) strunzone(j.ar3_tick);
+	if (strcmp(j.ar3_leg, "")) strunzone(j.ar3_leg);
+	j.ar3_id = strzone(ar3_todo_id); j.ar3_size = ar3_todo_size;
+	j.ar3_tick = j.ar3_leg = "";
+	fh = fopen(j.ar3_path, FS_FILE_READSTREAM);
+	if (fh < 0) return FALSE;
+	j.ar3_rfh = fh + 1;
+	if (FS_StreamSize(fh) != (__int64)j.ar3_size) return FALSE;
+	part = strzone(Ar3_Part(j.ar3_path));
+	fremove(part);
+	fh = fopen(part, FS_FILE_WRITESTREAM);
+	strunzone(part);
+	if (fh < 0) return FALSE;
+	j.ar3_wfh = fh + 1;
+	j.ar3_at = 0i; j.ar3_head = j.ar3_start = TRUE; j.ar3_keep = FALSE;
+	return TRUE;
+};
+
+// Publish (ok) or drop the head job's copy. A failed copy ends its todo: that recording is not listed.
+void(entity j, float ok) Ar3_End =
+{
+	local string copy, part;
+	if (j.ar3_rfh > 0) fclose(j.ar3_rfh - 1);
+	if (j.ar3_wfh > 0) fclose(j.ar3_wfh - 1);
+	j.ar3_rfh = j.ar3_wfh = 0;
+	copy = strzone(strcat(j.ar3_path, AR3_EXT));
+	part = strzone(Ar3_Part(j.ar3_path));
+	if (ok)
+	{
+		if (!Ar3_Todo(j.ar3_path))
+			ok = FALSE;
+		else if (ar3_todo_size != j.ar3_size || strcmp(ar3_todo_id, j.ar3_id))
+		{
+			fremove(part); strunzone(part); strunzone(copy);
+			return;         // written again meanwhile: the next frame copies the new one
+		}
+	}
+	if (ok)
+	if (frename(part, copy) != 0)
+		ok = FALSE;
+	if (ok)
+		Archive_SealAs(j.ar3_id, copy);
+	else
+		fremove(part);
+	fremove(strcat(copy, ".todo"));
+	strunzone(part); strunzone(copy);
+	ar3_first = j.ar3_next;
+	if (ar3_last == j) ar3_last = world;
+	strunzone(j.ar3_path);
+	if (strcmp(j.ar3_id, "")) strunzone(j.ar3_id);
+	if (strcmp(j.ar3_tick, "")) strunzone(j.ar3_tick);
+	if (strcmp(j.ar3_leg, "")) strunzone(j.ar3_leg);
+	ar3_count = ar3_count - 1; remove(j);
+};
+
+void() Ar3_Frame =
+{
+	local entity j;
+	local float i, r;
+	j = ar3_first;
+	if (j == world) return;
+	if (!j.ar3_rfh)
+	if (!Ar3_Open(j))
+	{
+		Ar3_End(j, FALSE);
+		return;
+	}
+	r = 0;
+	for (i = 0; i < AR3_STEPS; i = i + 1)
+	{
+		r = Ar3_Step(j);
+		if (r) break;
+	}
+	if (r) Ar3_End(j, r > 0);
+};
+
+// TRUE while this owner's copy of path is still to be made: queues it (again, after a map change) and keeps
+// the client's listing alive.
+float(entity e, string path) Ar3_Wait =
+{
+	if (!Lobby_Active() || !FS_StreamFiles()) return FALSE;
+	if (FS_WritePathStatus(strcat(path, AR3_EXT, ".todo")) != 1) return FALSE;
+	if (!Ar3_Todo(path) || strcmp(ar3_todo_id, e.ar_identity)) return FALSE;
+	Ar3_Queue(path);
+	e.ar_until = time + 60;
+	if (e.ar2_mode && time >= e.ar2_progress)
+	{
+		e.ar2_progress = time + 1;
+		Archive_Event(e, AR_EV_PROGRESS);
+		WriteLong(MSG_MULTICAST, 0); WriteByte(MSG_MULTICAST, 1);
+		Archive_Send(e);
+	}
+	return TRUE;
+};
+
 void() Archive_StreamFrame =
 {
 	local entity e;
@@ -424,7 +717,7 @@ void() Archive_StreamFrame =
 	local void *chunk;
 	local string data;
 	if (!FS_StreamFiles()) return;
-	Ar2_SealFrame(); ar2_work = AR2_QUERY_WORK;
+	Ar2_SealFrame(); Ar3_Frame(); ar2_work = AR2_QUERY_WORK;
 	e = world;
 	while ((e = SV_AcNext(e)))
 	{

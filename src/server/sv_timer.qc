@@ -576,7 +576,7 @@ float  run_t_startrest;
 float  run_t_bhoprest;
 float  run_t_bhoprestspeed;     // P1657: run_bhoprestspeed, an override of the run-up bound (0 = computed)
 // P1675: the start is latched once a packet, so a packet that ran on after the leave starts the clock late.
-float  run_t_startlagmax;       // run_startlag, cached per map: the most such SECONDS a clean start may carry; 0 = off
+float  run_t_startlagmax;       // run_startlag, cached per map: SECONDS above which a post adds why=startlag (P2291)
 .float run_t_lagout, run_t_lagoutok;    // this packet: first tick PlayerPreThink saw the body outside its start box
 .float run_t_lagrise, run_t_lagriseok;  // this packet: first tick it saw a jump-like rise (a launch, a lift)
 .float run_t_lagvz;             // velocity_z at the last PlayerPreThink
@@ -2393,6 +2393,8 @@ void(entity e) SV_TimerMapTeleport =
 .float  rec_fa_plat;             // P1603: its run_t_plat (SV_TimerArm resets that too)
 .float  rec_fa_pgused;           // P1929: its run_t_pgused, likewise
 .float  rec_fa_pad;              // P1694: its run_t_pad, likewise
+.vector rec_fa_bank, rec_fa_inev;    // P2291: its bank_markn/who/t and run_t_slticks/ren/resec (SV_TimerArm takes
+.float  rec_fa_ur;               // them before SV_BankNewAttempt resets them), and SV_InevUnrec
 .string rec_fa_path, rec_fa_branch, rec_fa_rid;    // zoned
 // Patch 376: the client's mouse counts, in-band (engine cl_input.c CL_SendCounts),
 // read for the command being run.  See the `mc` record.
@@ -3285,6 +3287,10 @@ float   rec_rewind_cold;         // SV_RecRewind's last success read its prefix 
 .float  run_t_finticks;          // the time the finish was measured at
 .float  run_t_finleg;            // RUNLEG's encoding: track * 100 + leg + 1
 .float  run_t_finflags;          // TF_*, as the finish left them
+// P2291: what STAT_FS_FINFLAGS / STAT_FS_TIMERFLAGS carry: run_t_finflags / run_t_flags through Lobby_FlagsShown.
+// finpub is set beside finflags; flagspub by SV_FlagsPublish after each packet's timer and at EndFrame.
+.float  run_t_finpub, run_t_flagspub;
+void(entity e) SV_FlagsPublish = { e.run_t_flagspub = Lobby_FlagsShown(e.run_t_flags); };
 .float  rec_pad_head;            // next ring slot to write
 .float  rec_pad_len;
 
@@ -3945,7 +3951,8 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             launch after the rise if that came first -- the clock
                             starts at the packet's end, so they are untimed and not
                             in the input trace. <max>: run_startlag in force (s);
-                            above it the run is practice. Written at every measured
+                            above it the post carries why=startlag (P2291).
+                            Written at every measured
                             start, 0 included. Absent: not measured (a stage
                             handover), held metadata on, or older than P1675.
                             Evidence for review; no reader's equation uses it.
@@ -5131,12 +5138,15 @@ void(entity e) SV_RecSeed =
   SV_TimerTicks and SV_TimerElapsed already carry, stated by `parkclock <gap> <total>` after the session line.  A
   player can only lengthen it (a slow load is theirs to pay); moves after the state write are thrown away by the
   restore, so nothing is gained inside it.  Not a fixed charge: the arm has no timeout, so a reconnect minutes
-  later must cost minutes.  A gap that cannot be measured or stated makes the run practice instead.
+  later must cost minutes.  A measured gap outside 0..86400 s, or one that cannot be stated (the clock or the
+  recording cannot carry it), makes the run practice instead.  P2291: with no stamp to measure from (run_t_retryat
+  -1, SV_RetryApply) the charge is RETRY_EST_SEC, counted in `inev`'s re.
   session: TRUE from SV_RecSession, which has just written the session line `parkclock` must follow.
 */
+#define RETRY_EST_SEC 60    // P2291: a measured restart charges 1-3 s (tools/p1692-arms.md)
 void(entity e, float session) SV_RetryCharge =
 {
-	local float gap, old, total, counted, was, ok, live;
+	local float gap, old, total, counted, was, ok, live, est;
 
 	if (!e.run_t_retryat)
 		return;
@@ -5145,7 +5155,10 @@ void(entity e, float session) SV_RetryCharge =
 	if (!session)
 	if (e.rec_rec_sesspend)
 		return;                         // the session line first: SV_RecSession calls back
-	gap = ceil(gettime(1) - e.run_t_retryat);
+	est = (e.run_t_retryat < 0);
+	gap = RETRY_EST_SEC;
+	if (!est)
+		gap = ceil(gettime(1) - e.run_t_retryat);
 	if (gap >= 0)
 	if (gap < 1)
 		gap = 1;                        // review 2: an honest restart always takes some time; never a 0 s charge
@@ -5194,7 +5207,14 @@ void(entity e, float session) SV_RetryCharge =
 			e.run_t_viewsec = old;
 	}
 	if (ok)
+	{
+		if (est)
+		{
+			e.run_t_ren = e.run_t_ren + 1;
+			e.run_t_resec = e.run_t_resec + gap;
+		}
 		sprint(e, PRINT_HIGH, sprintf("^5retry^7 -- %g s away added to the clock\n", gap));
+	}
 	else
 	{
 		sprint(e, PRINT_HIGH, "^3retry^7 -- the time away could not be counted: practice\n");
@@ -6025,12 +6045,14 @@ void(entity e) SV_RecFailDrop =
 	e.rec_fa_plat = PLAT_VERIFIED;
 	e.rec_fa_pad = 0;
 	e.rec_fa_pgused = 0;
+	e.rec_fa_bank = e.rec_fa_inev = '0 0 0';
+	e.rec_fa_ur = 0;
 };
 
 // Patch 817: before SV_TimerArm's discard of a run that was on the clock.  What
 // SV_RewindWriteState reads of the live recorder, and SV_RecDiscard's file or
 // buffer (rec_fa_take) instead of its delete.
-void(entity e) SV_RecFailKeep =
+void(entity e, vector bank, vector inev, float ur) SV_RecFailKeep =
 {
 	local string p;
 
@@ -6051,6 +6073,9 @@ void(entity e) SV_RecFailKeep =
 	e.rec_fa_plat = e.run_t_plat;       // P1603: a mark a file gave it is in no live client
 	e.rec_fa_pad = e.run_t_pad;         // P1694
 	e.rec_fa_pgused = e.run_t_pgused;   // P1929: `!r` ends the live mark, not the kept attempt's
+	e.rec_fa_bank = bank;               // P2291
+	e.rec_fa_inev = inev;
+	e.rec_fa_ur = ur;
 	e.rec_fa_genbuf = e.rec_rec_genbuf;
 	e.rec_rec_genbuf = 0;               // SV_RecGenReset would delete it
 	if (e.rec_rec_branch != "")
@@ -12652,6 +12677,9 @@ void(entity e) SV_TimerClassSay =
 	e.run_t_said = now;
 	if (e.run_t_flags & TF_TAS)
 		sprint(e, PRINT_HIGH, strcat(FS_TAS_COLOUR, FS_TAS_LABEL, "^7 -- separate TAS history, not an ordinary PB\n"));
+	else if (FS_RunClass(e.run_t_flags) == RC_SEGMENT)     // P2291: a lobby may file it as a segmented time
+		sprint(e, PRINT_HIGH,
+		       sprintf("^3%s run^7 -- not a full-run time\n", FS_RunKindName(e.run_t_flags)));
 	else
 		sprint(e, PRINT_HIGH,
 		       sprintf("^3%s run^7 -- this run will not be saved\n",
@@ -12672,6 +12700,24 @@ float(entity e) SV_BankSourceTaint =
 	if (FS_RunClass(e.run_t_flags) == RC_SEGMENT)
 		return BANK_PRACTICE;
 	return BANK_PRACTICE | BANK_UNRANKED;
+};
+
+// P2291: an inherited effect touched this attempt (SV_BankCauseAffect): counted for `inev`.
+void(entity body, entity cause, int attempt) SV_BankMark =
+{
+	local float who, ct;
+
+	ct = clienttype(cause);
+	who = 4;                            // a player who left (or whose edict is someone else's now), or none
+	if (cause.classname == "player")
+	if (ct == CLIENTTYPE_REAL || ct == CLIENTTYPE_BOT)
+	if (attempt > 0i)
+	if (attempt >= cause.bank_first)
+		who = (cause == body) ? 1 : 2;
+	if (!body.bank_markn)
+		body.bank_markt = (body.run_t_state == TS_RUNNING) ? body.run_t_ticks : 0;
+	body.bank_markn = min(999, body.bank_markn + 1);
+	body.bank_markwho = body.bank_markwho | who;
 };
 
 void(entity e) SV_BankWatch =
@@ -13367,6 +13413,116 @@ string(entity e, float flags) SV_ProfilePost =
 	if (!(flags & TF_NOPROFILE))
 		return "";
 	return SV_ProfilePostMask(e, e.run_t_pwmask | SV_ProfileMaskNow(e));
+};
+
+/*
+  P2291: `inev`, posted with every finish and stage.
+  Comma-separated items, [A-Za-z0-9:._,-] only, at most ~120 characters; readers match items by key:
+    v1                  this format
+    w:<word>            the attempt's first input reason (FS_ProfileWord; ok = none), else the live verdict
+    m:<n>               every input reason seen: FS_PWBit bits | PWM_PREFIX (as `inwhy`), 0 = none
+    l:<s>.<g>.<c>.<b>   this attempt's input-report steps: setting edges, guard lapses, script lapses, reason
+                        bits since the start (as `inlapse`); l:- when either end was not sampled
+    pad:<0|1>           a controller was used (the post's `pad`)
+    pl:<n>              platform mark, PLAT_* (the post's `plat`)
+    sl:<k>              ticks the start packet ran after the leave or launch (the `startlag` record); sl:- not
+                        measured (a stage handover, or a save older than the `inevmark` row)
+    bk:<n>.<who>.<t>    map effects of an earlier attempt or another player that touched this attempt: count
+                        (to 999), who = 1 own earlier attempt | 2 another player | 4 a player who left or unknown,
+                        t = run ticks at the first (0 before the clock started)
+    re:<n>.<s>          retries whose time away was estimated (RETRY_EST_SEC each), and the seconds charged
+    ur:<0|1>            a resumed stretch of the run went unrecorded
+    ck:<s>              seconds the game clock fell behind real time (one decimal; the `clk` record)
+  sl, bk, re and ur belong to the attempt: a save, park or retry carries them (`inevmark`, SV_InevRow).
+*/
+.float run_ms_norec;     // sv_resume.qc's: a resumed run continues unrecorded
+float(entity e, float flags) SV_InevUnrec =
+{
+	if (e.run_t_urmark)
+		return TRUE;
+	if (flags & TF_MULTISESSION)
+	if (e.run_ms_norec)
+		return TRUE;
+	return FALSE;
+};
+
+string(entity e, float pad) SV_InputEvidence =
+{
+	local float w;
+	local string s;
+
+	w = e.run_t_pwhy;
+	if (w == PW_OK)
+		w = SV_ProfileWhy(e);
+	s = sprintf("v1,w:%s,m:%d,", FS_ProfileWord(w), e.run_t_pwmask | SV_ProfileMaskNow(e));
+	if (e.run_t_lev && e.run_t_lset0 >= 0)
+		s = strcat(s, sprintf("l:%d.%d.%d.%d,", bound(0, e.run_t_levset - e.run_t_lset0, 999999),
+		                      bound(0, e.run_t_levguard - e.run_t_lguard0, 999999),
+		                      bound(0, e.run_t_levscript - e.run_t_lscript0, 999999), e.run_t_lmaskrun));
+	else
+		s = strcat(s, "l:-,");
+	s = strcat(s, sprintf("pad:%d,pl:%d,", pad ? 1 : 0, SV_RunPlat(e)));
+	s = strcat(s, (e.run_t_slticks > 0) ? sprintf("sl:%d,", min(99999, e.run_t_slticks - 1)) : "sl:-,");
+	s = strcat(s, sprintf("bk:%d.%d.%d,re:%d.%d,", e.bank_markn, e.bank_markwho, bound(0, e.bank_markt, 99999999),
+	                      min(999, e.run_t_ren), min(999999, e.run_t_resec)));
+	s = strcat(s, sprintf("ur:%d,ck:%.1f", SV_InevUnrec(e, e.run_t_flags), bound(0, SV_ClockShort(e), 99999)));
+	return strcat("&inev=", uri_escape(s));
+};
+
+/*
+  P2291: the `inevmark` save row, the attempt's markers (sl bk re ur above) as numbers:
+    inevmark <slticks> <bk n> <bk who> <bk t> <re n> <re s> <ur>
+  slticks is the start lag + 1 (0 = not measured). Written by SV_SaveWriteState (saves, retry, park) and
+  SV_RewindWriteState only when one is set; read back after SV_BankNewAttempt in SV_SaveApplyStateRows, so a
+  resume, a retry and a load keep what the saved attempt had. An older file has none: the markers stay 0.
+*/
+string(float sl, float bkn, float who, float bkt, float ren, float res, float ur) SV_InevRow =
+{
+	if (!(sl || bkn || ren || ur))
+		return "";
+	return sprintf("inevmark %d %d %d %d %d %d %d\n", sl, bkn, who, bkt, ren, res, ur ? 1 : 0);
+};
+
+// P2291: the post's `why`: comma-separated words, "" for none. all FALSE (a run or stage post): the lobby's own
+// markers (bank, retry, unrec, startlag); surfd reads the flags itself. all TRUE (a tournament score, a mode-race
+// finish, which send no flags): the check-gap flags first, then the markers, at most four words.
+string(string s, float n, string w) SV_GapJoin =
+{
+	if (n >= 4)
+		return s;
+	if (n < 1)
+		return w;
+	return strcat(s, ",", w);
+};
+
+string(entity e, float flags, float all) SV_GapWords =
+{
+	local float rate, n;
+	local string s;
+
+	s = "";
+	n = 0;
+	if (all)
+	{
+		if (flags & TF_NOPROFILE) { s = SV_GapJoin(s, n, "input");     n = n + 1; }
+		if (flags & TF_SLOWCLOCK) { s = SV_GapJoin(s, n, "slowclock"); n = n + 1; }
+		if (flags & TF_NOCOUNTS)  { s = SV_GapJoin(s, n, "nocounts");  n = n + 1; }
+		if (flags & TF_NOCLOCK)   { s = SV_GapJoin(s, n, "noclock");   n = n + 1; }
+		if (flags & TF_NOMAP)     { s = SV_GapJoin(s, n, "nomap");     n = n + 1; }
+		if (flags & TF_NORULESET) { s = SV_GapJoin(s, n, "noruleset"); n = n + 1; }
+		if (flags & TF_NOJOURNAL) { s = SV_GapJoin(s, n, "nojournal"); n = n + 1; }
+	}
+	if (e.bank_markn)                 { s = SV_GapJoin(s, n, "bank");  n = n + 1; }
+	if (e.run_t_ren)                  { s = SV_GapJoin(s, n, "retry"); n = n + 1; }
+	if (SV_InevUnrec(e, flags))       { s = SV_GapJoin(s, n, "unrec"); n = n + 1; }
+	rate = e.run_movetickrate;
+	if (rate <= 0)
+		rate = run_t_tick;
+	if (run_t_startlagmax > 0)
+	if (e.run_t_slticks > 1)
+	if ((e.run_t_slticks - 1) * rate > run_t_startlagmax + 0.0001)
+		s = SV_GapJoin(s, n, "startlag");
+	return s;
 };
 
 /*
@@ -14496,9 +14652,10 @@ float(entity e) SV_TimerJumpWatch =
 						if (run_t_rearmhop)
 							sprint(e, PRINT_HIGH,
 							       "              ^7stop and stand still, or ^2!r^7, to re-arm the start\n");
-						else
-							sprint(e, PRINT_HIGH,
-							       "              ^7press ^2!r^7 to re-arm the start\n");
+						else    // P2291: coming to rest re-arms it too (SV_TimerRearmRest)
+							sprint(e, PRINT_HIGH, (run_t_rearmspeed > 0)
+							       ? "              ^7stop on the ground in the start, or press ^2!r^7, to re-arm it\n"
+							       : "              ^7press ^2!r^7 to re-arm the start\n");
 					}
 				}
 				/*
@@ -14529,8 +14686,9 @@ float(entity e) SV_TimerJumpWatch =
 				*/
 				else if (e.run_t_hopped && e.run_t_state == TS_ARMED && !e.run_t_hopsaid)
 				{
-					sprint(e, PRINT_HIGH,
-					       "^3still a hopped start^7 -- press ^2!r^7 to re-arm the start\n");
+					sprint(e, PRINT_HIGH, (run_t_rearmspeed > 0)     // P2291: or come to rest
+					       ? "^3still a hopped start^7 -- stop on the ground in the start, or press ^2!r^7, to re-arm it\n"
+					       : "^3still a hopped start^7 -- press ^2!r^7 to re-arm the start\n");
 					e.run_t_hopsaid = TRUE;
 				}
 				/*
@@ -15086,13 +15244,17 @@ float(entity e, string word, float n) SV_TimerChatLeg =
 // until you leave THAT zone -- see the start check in SV_TimerFrame.
 void(entity e, float z) SV_TimerArm =
 {
-	local float attempts, rested, samearm, handover;
+	local float attempts, rested, samearm, handover, keepur;
+	local vector keepbank, keepinev;
 	// P1643: the scan re-arms the box SV_ZoneMoveAt just armed (and a step back in from the
 	// hull band); the same armed attempt keeps what it has already shown.
 	samearm = ((e.run_t_state == TS_ARMED) && (e.run_t_armzone == z));
 	rested = (samearm && e.run_t_rested);
 	if (!samearm)
 		e.run_t_armpushed = FALSE;      // P1657 review 5
+	keepbank = [e.bank_markn, e.bank_markwho, e.bank_markt];      // P2291: SV_RecFailKeep's, before the reset below
+	keepinev = [e.run_t_slticks, e.run_t_ren, e.run_t_resec];
+	keepur = SV_InevUnrec(e, e.run_t_flags);
 	// Same-box occupancy reconciliation is not a new admission.
 	if (e.bank_attempt == 0i || e.run_t_state != TS_ARMED || e.run_t_armzone != z)
 	{
@@ -15119,7 +15281,7 @@ void(entity e, float z) SV_TimerArm =
 	// keeps its recording for the rewind until the next one opens -- through a `!r`
 	// in the box, as "until you leave the start" (Lex, 19 Oct).
 	if (e.run_t_state == TS_RUNNING)
-		SV_RecFailKeep(e);
+		SV_RecFailKeep(e, keepbank, keepinev, keepur);
 	SV_RecDiscard(e);
 	e.run_t_armsec = SV_ClockSec(e);    // Patch 360: see SV_TimerStart
 	SV_TimerClearSplits(e);
@@ -15529,7 +15691,7 @@ float(entity e) SV_TickCounted =
   0.01 were read against a 0.015 constant.  So it is compared on every report
   rather than assumed, and a mismatch says so in words.
 */
-string(entity e) SV_TickReport =
+string(entity e, float diag) SV_TickReport =
 {
 	local float ct, st, mr;
 	local string rate, which;
@@ -15543,6 +15705,8 @@ string(entity e) SV_TickReport =
 	  a perfectly healthy server, which is the sv_mapcheck failure shape: a check
 	  whose two sides are not comparable, reporting confidently anyway.
 	*/
+	if (!diag)      // P2291: the rate, clock and gap columns are check readouts (SV_TimerReport's diag)
+		return sprintf("tick: frz %g/%.4f", e.run_t_frzticks, e.run_t_frzsec);
 	mr = e.run_movetickrate;
 	if (mr <= 0)
 		rate = sprintf("rate --/%g (no engine value)", run_t_tick);
@@ -15690,10 +15854,13 @@ void(entity e, float ticks) SV_TimerFinish =
 		// were practising, and still worth printing -- it is the whole point of
 		// the shadow run -- but it is not comparable with a run from the start
 		// and is never written as a best.
+		// P2291: a lobby may file a segmented-class one as a segmented time.
 		sprint(e, PRINT_HIGH,
 		       strcat(what,
-		              sprintf("^5%s^7 (segmented run from save %g -- not saved as a time)\n",
-		                      SV_TimerString(ticks), e.run_t_fromsave)));
+		              sprintf("^5%s^7 (segmented run from save %g -- %s)\n",
+		                      SV_TimerString(ticks), e.run_t_fromsave,
+		                      (FS_RunClass(e.run_t_flags) == RC_SEGMENT) ? "not a full-run time"
+		                                                                 : "not saved as a time")));
 	}
 	else if (e.run_t_flags & TF_PRACTICE)
 	{
@@ -15960,6 +16127,8 @@ void(entity e, float ticks) SV_TimerFinish =
 	e.run_t_finticks = ticks;
 	e.run_t_finleg   = e.run_t_track * 100 + leg + 1;
 	e.run_t_finflags = e.run_t_flags;
+	e.run_t_finpub   = Lobby_FlagsShown(e.run_t_flags);     // P2291
+	SV_FlagsPublish(e);
 	e.run_t_finrec   = e.run_t_finrec + 1;
 	Tour_Finished(e);             // independent round-owned scoring consumer
 
@@ -16604,24 +16773,16 @@ void(entity e) SV_TimerStart =
 		}
 	}
 
-	// P1675: the ticks this start packet ran after the leave (or the launch) were never timed; past run_startlag
-	// SECONDS (0.06: honest packets carry one tick, two with a dropped packet) the run is practice.  -1: not measured.
+	// P1675: the ticks this start packet ran after the leave (or the launch) were never timed.  -1: not measured.
+	// P2291: reported by the `startlag` record, `inev`'s sl and, above run_startlag, why=startlag (SV_GapWords).
 	lag = e.run_t_startlag;
 	e.run_t_startlag = -1;
+	e.run_t_slticks = (lag >= 0) ? lag + 1 : 0;
+	e.run_t_ren = e.run_t_resec = 0;    // P2291: this run's retries only
 	rate = e.run_movetickrate;
 	if (rate <= 0)
 		rate = run_t_tick;
 	lagsec = (lag > 0) ? lag * rate : 0;
-	if (run_t_startlagmax > 0)
-	if (lagsec > run_t_startlagmax + 0.0001)
-	if (!e.run_t_cheat)
-	{
-		if (!e.run_t_dirty && !e.run_t_hopped && !SV_StartUnrested(e))
-			sprint(e, PRINT_HIGH, sprintf("^3start packet too long^7 -- %.3f s ran after you left the start or jumped "
-			       "before the clock started (a frame hitch or a held-back connection): practice; walk back in or ^2!r^7\n",
-			       lagsec));
-		e.run_t_dirty = TRUE;
-	}
 	if (SV_DevOn())
 		dprint(sprintf("timer: %s startlag %g (%.3f s, max %g)\n", e.netname, lag, lagsec, run_t_startlagmax));
 	if (SV_DevOn())     // P1643: the start's own verdict, for arms and the lobby log
@@ -18994,7 +19155,7 @@ void() SV_TimerMapInit =
 	registercvar("run_rearmspeed", "290");       // P1008: re-arm at rest in the box below this
 	registercvar("run_startrest", "1");          // P1643: rest before a clean start; 0 = before 1643
 	registercvar("run_bhoprest", "1");           // P1657: and on bhop-mode maps; 0 = before 1657
-	registercvar("run_startlag", "0.06");        // P1675: most untimed SECONDS a clean start packet may carry; 0 = off
+	registercvar("run_startlag", "0.06");        // P1675: untimed SECONDS above which a post adds why=startlag
 	registercvar("run_bhoprestspeed", "0");      // P1657: override of the run-up bound; 0 = the mode's ceiling + 10
 	registercvar("rec_runs_keep", "25");         // build 23, and see the trap above
 	registercvar("rec_watch_pvs", "1");          // build 43, and see the trap above
@@ -19191,6 +19352,11 @@ void(entity e) SV_TimerReport =
 	local float z;
 	local vector pl;                // build 24: the plane the .rec would store
 	local float  pdeg;              // build 25: the ramp report's worst angle
+	local float  diag;              // P2291: the input/clock/map check readouts (below)
+
+	// P2291: on a lobby the check readouts (journal, input, ruleset, map, move size, clock, counts) print only
+	// with sv_cheats or developer; the timing, class and start-rule lines are for everyone.
+	diag = (!Lobby_Active() || cvar("sv_cheats") || cvar("developer"));
 
 	sprint(e, PRINT_HIGH, sprintf("^5timer^7: %s on %s, tick %g, start on %s\n",
 	       (e.run_t_state == TS_IDLE)    ? "idle" :
@@ -19276,6 +19442,7 @@ void(entity e) SV_TimerReport =
 	  SV_JournalBroken, the same pure predicate the latch calls, so the two can
 	  never drift, and it is pure, so asking does not mark the run.
 	*/
+	if (diag)
 	sprint(e, PRINT_HIGH,
 	       sprintf("        journal: key \"%s\"  said %g  hid %g  nojournal %g  would %g\n",
 	               infokey(e, "rechid"),
@@ -19316,6 +19483,8 @@ void(entity e) SV_TimerReport =
 	  one.  Until then this print is the calibration instrument and its only job
 	  is to be honest about what it has not measured.
 	*/
+	if (diag)
+	{
 	sprint(e, PRINT_HIGH,
 	       sprintf("        jrnident: said %g  have %g  frames %g  ghosts %g  viol %g  bad %g  skip %g\n",
 	               e.run_t_ijev,
@@ -19423,10 +19592,7 @@ void(entity e) SV_TimerReport =
 	               e.run_t_pevhave, e.run_t_pevraw, e.run_t_pevfilt,
 	               e.run_t_pevacc, e.run_t_pevbad, e.run_t_pevgrant));
 	// P2175: `bad`'s steps by kind (set guard script setmask), the attempt's latch of them, and inwhy's reasons.
-	// Developer only on a lobby: a per-detector readout is a tuning oracle (review round 3). Not SV_DevOn: that is
-	// true on every lobby (lobby_enable).
-	if (!Lobby_Active() || cvar("developer"))
-	{
+	// P2291's `diag` gates the block (review round 3: not SV_DevOn, which is true on every lobby).
 	sprint(e, PRINT_HIGH, sprintf("        inlapse: ev %g \"%g %g %g %g\"", e.run_t_lev,
 	       e.run_t_levset, e.run_t_levguard, e.run_t_levscript, e.run_t_levmask));
 	sprint(e, PRINT_HIGH, sprintf("  latched \"%g %g %g\" run bits %g  inwhy \"%s\"\n", e.run_t_lset0,
@@ -19434,7 +19600,6 @@ void(entity e) SV_TimerReport =
 	// ...and what a finish now would post (its latch adds the live reason).
 	sprint(e, PRINT_HIGH, sprintf("        inpost:  \"%s\"\n",
 	       SV_ProfilePostMask(e, e.run_t_pwmask | SV_ProfileMaskNow(e))));
-	}
 	/*
 	  Build 73, engine Patch 321.  BOTH HASHES, not the verdict, because the whole
 	  failure this replaces was a comparison that agreed for the wrong reason.
@@ -19454,6 +19619,7 @@ void(entity e) SV_TimerReport =
 	               infokey(e, "*mapcrc"),
 	               (e.run_t_flags & TF_NOMAP) ? 1 : 0,
 	               SV_MapForeign(e)));
+	}
 	/*
 	  Build 30.  Two different questions, so two columns rather than one:
 	  `ghost` is whether the camera is detached RIGHT NOW (and therefore whether
@@ -19497,6 +19663,7 @@ void(entity e) SV_TimerReport =
 	  SHIPPED CONFIG and not a dead counter: 450 is default.cfg's own move cvars,
 	  measured as the maximum over the fleet's recordings.
 	*/
+	if (diag)
 	sprint(e, PRINT_HIGH, sprintf("        movebnd: bound %g  over %g  worst %g  moveoor %g\n",
 	       run_t_movebnd, e.run_t_moveoor, e.run_t_movebig,
 	       (e.run_t_flags & TF_MOVEOOR) ? 1 : 0));
@@ -19613,8 +19780,9 @@ void(entity e) SV_TimerReport =
 	  zone is a noclip flight, and that is always a cheated run).  So it goes
 	  where a human running `cmd timer` mid-run will find it.
 	*/
-	sprint(e, PRINT_HIGH, strcat("        ", SV_TickReport(e), "\n"));
+	sprint(e, PRINT_HIGH, strcat("        ", SV_TickReport(e, diag), "\n"));
 	// Patch 840: the run's clock comparison, saves included (run_t_ckwall).
+	if (diag)
 	sprint(e, PRINT_HIGH,
 	       sprintf("        clock: wall %.3f debt %.3f behind %.3f  stalls %g credited %g (%.3f s)  slowclock %g\n",
 	               e.run_t_ckwt, e.run_t_ckd, SV_ClockShort(e), e.run_t_ckgaps,
@@ -19730,11 +19898,13 @@ void(entity e) SV_TimerReport =
 	       sprintf("        stage fill: prime %g launch %g tk %g tkspd %g cap %g posts %g\n",
 	               e.run_st_prime, e.run_st_launch, e.run_st_tkok, e.run_st_tkspd,
 	               run_t_stagecap, e.rec_rec_posts));
+	if (diag)
 	sprint(e, PRINT_HIGH,
 	       sprintf("        mouse counts: %g record(s), %g ring/read disagreement(s), first row %g\n",
 	               e.rec_mc_n, e.rec_mc_bad, e.rec_mc_badrow));
 	// Patch 405: 0 is every honest client, legacy ones included.  Non-zero is
 	// the prydon-cursor branch running on a server that asked for counts.
+	if (diag)
 	if (e.rec_mc_sup)
 		sprint(e, PRINT_HIGH,
 		       sprintf("        ^1counts suppressed^7: %g command(s) sent cursor data"

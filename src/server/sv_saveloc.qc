@@ -1670,6 +1670,8 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	                 e.run_t_ckncr, e.run_t_ckcr, e.run_t_ckd));
 	fputs(f, sprintf("%.4f %.4f %d %.4f %.4f\n", e.run_t_cktr, e.run_t_ckpk, e.run_t_ckup,
 	                 e.run_t_cku, e.run_t_ckcb));
+	fputs(f, SV_InevRow(e.run_t_slticks, e.bank_markn, e.bank_markwho, e.bank_markt, e.run_t_ren, e.run_t_resec,
+	                    SV_InevUnrec(e, e.run_t_flags)));     // P2291: the attempt's markers ("" for none)
 	// Which save this attempt was already resumed from, if any.  Only `retry`
 	// reads it back -- a load overwrites it with its own slot -- but without it
 	// a retry of a shadow run restores TF_SHADOW from `flags` and then reports
@@ -2227,6 +2229,15 @@ float(entity e) SL_RewindInSavejoin =
 	return FALSE;
 };
 
+// P2291: one number of an `inevmark` row (SV_InevRow): a whole number in 0..hi.
+float(string a, float hi) SL_InevNum =
+{
+	local float v;
+
+	v = stof(a);
+	return (v >= 0 && v <= hi && v == floor(v));
+};
+
 void(entity pl) PG_Drop;
 float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 {
@@ -2259,6 +2270,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	local float hlp;                // P1567: `helped` -- the save another player sent; -1 absent
 	local float plt;                // P1603: `plat`, the run's platform mark; absent = PLAT_VERIFIED
 	local float pdk;                // P1694: `pad`, the run used a controller; absent = 0
+	local float imk, imksl, imkn, imkwho, imkt, imkren, imkres, imkur;     // P2291: `inevmark`; absent = none
 
 	// Validate before splits, holds, body, recorder or timer mutation. Multi-Session
 	// has its own native epoch policy and deliberately retains its old path.
@@ -2300,6 +2312,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	tasnative = -1; tasnseen = 0;
 	plt = PLAT_VERIFIED;
 	pdk = 0;
+	imk = imksl = imkn = imkwho = imkt = imkren = imkres = imkur = 0;
 	cht = 0;                        // a pre-44 save file knows nothing about it
 	sl_aprwd = FALSE;
 	hcy = 0;
@@ -2416,6 +2429,19 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		                         cktr = stof(argv(6)); ckpk = stof(argv(7)); ckup = stof(argv(8));
 		                         cku = stof(argv(9)); ckcb = stof(argv(10)); } continue; }
 		if (k == "rewound")    { rwd = stof(argv(1)); sl_aprwd = (rwd != 0); continue; }
+		if (!strcmp(k, "inevmark"))     // P2291: applied after SV_BankNewAttempt below; a malformed row is skipped
+		{
+			if (n == 8)
+			if (SL_InevNum(argv(1), 16777215) && SL_InevNum(argv(2), 999) && SL_InevNum(argv(3), 7)
+			    && SL_InevNum(argv(4), 16777215) && SL_InevNum(argv(5), 16777215)
+			    && SL_InevNum(argv(6), 16777215) && SL_InevNum(argv(7), 1))
+			{
+				imk = TRUE;
+				imksl = stof(argv(1)); imkn = stof(argv(2)); imkwho = stof(argv(3)); imkt = stof(argv(4));
+				imkren = stof(argv(5)); imkres = stof(argv(6)); imkur = stof(argv(7));
+			}
+			continue;
+		}
 		// Patch 450, and ROUND 8 corrected what this said.  It claimed argv(1) is ""
 		// when the writer emitted an empty crc.  THIS LINE IS NEVER REACHED IN THAT
 		// CASE: the loop's own `if (n < 2) continue` above bails first, because
@@ -2535,6 +2561,17 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	}
 	// Validation succeeded; old exit cleanup above still belongs to the old admission.
 	SV_BankNewAttempt(e);
+	// P2291: the saved attempt's markers, for a resume, a retry and a load alike (an older file has none).
+	if (imk)
+	{
+		e.run_t_slticks = imksl;
+		e.bank_markn = imkn;
+		e.bank_markwho = imkwho;
+		e.bank_markt = imkt;
+		e.run_t_ren = imkren;
+		e.run_t_resec = imkres;
+		e.run_t_urmark = imkur;
+	}
 
 	/*
 	  PATCH 450: THE MAP COMPARISON, made here because the whole file has been read and
@@ -6746,7 +6783,7 @@ void(entity e, float n) SV_SpecStart =
 		}
 		if (e.run_movetickrate <= 0 || !e.run_t_clock || (e.run_t_flags & TF_NOCLOCK))
 		{
-			SV_SpecRefuse(e, "this run's clock is not counted");
+			SV_SpecRefuse(e, Lobby_Active() ? "not during this run -- finish or !r first" : "this run's clock is not counted");
 			return;
 		}
 		// The edge binds to the last `in` row (grammar block).
@@ -7785,7 +7822,8 @@ void(entity e) SV_RetryApply =
 		SV_TimerPractice(e);
 
 	// P1692: a running run owes the time away, charged at its first live packet (SV_RetryCharge).  A stamp that
-	// is missing or in the future (review 1: a local cvar edit) cannot be measured: practice, never a free pause.
+	// is missing or in the future (review 1: a local cvar edit) cannot be measured: P2291, -1 = SV_RetryCharge's
+	// fixed estimate, never a free pause.
 	e.run_t_retryat = 0;
 	if (e.run_t_state == TS_RUNNING)
 	{
@@ -7797,10 +7835,7 @@ void(entity e) SV_RetryApply =
 			dprint(sprintf("retry: seal check %.3f s, not charged\n", rs_dgsecs));
 		}
 		else
-		{
-			sprint(e, PRINT_HIGH, "^3retry^7 -- the time away could not be counted: practice\n");
-			SV_TimerPractice(e);
-		}
+			e.run_t_retryat = -1;
 	}
 	rec_retry_at = 0;
 

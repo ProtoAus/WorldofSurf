@@ -5751,6 +5751,9 @@ def case_input_cadence_startlag():
     for k in (0, 4):
         metadata = "startlag %d %.4f -1" % (k, rc.qc_float(rc.qc_float(k) * rc.qc_float(TICK)))
         ok_clean(b[:at] + [metadata] + b[at:], "untimed startlag %d never changes consumed origin (not native proof)" % k)
+    # P2291: a lobby reports a lag above <max> and leaves the run clean (flags 0 here); <max> is no reader policy.
+    metadata = "startlag 9 %.4f 0.06" % rc.qc_float(rc.qc_float(9) * rc.qc_float(TICK))
+    ok_clean(b[:at] + [metadata] + b[at:], "a clean run may carry a startlag above its stated maximum")
     metadata = "startlag 0 0.0000 0.06"
     good = b[:at] + [metadata] + b[at:]
     for tok in ("startlag 0 0.0000", "startlag -1 0.0000 0.06",
