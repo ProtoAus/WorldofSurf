@@ -37,15 +37,19 @@
 
 ### P2281 Ragdoll physics on its own core
 
-- The Quake crash bodies' physics now runs on a separate worker thread while the main thread draws the frame. In a test with 16 crashes into one pile, the main thread's physics time fell from 7.9 seconds to 0.13 seconds. Its worst second went from 294 ms to 42 ms (a one-time setup when the first body appears), and a busy second from about 220 ms to under 1 ms.
+- The Quake crash bodies' physics now runs on a separate worker thread while the main thread draws the frame.
+- In a test with 16 crashes into one pile, the main thread's physics time fell from 7.9 seconds to 0.13 seconds.
+- Its worst second went from 294 ms to 42 ms (a one-time setup when the first body appears), and a busy second from about 220 ms to under 1 ms.
 - Bodies are drawn one frame later, and settle and pile up exactly as before. `r_ragdoll_async 0` brings back the old behaviour, and `r_ragdoll_async 2` prints the physics time on each thread once a second.
 - Solid pile bodies are never updated again until they are cleared. Drawing a 13-body pile costs about 0.3 ms per frame.
 
 ### P2279 Cheaper Quake crash piles
 
-- With pile-up on, a new crash no longer wakes the whole pile. Only the newest four crash bodies can still be knocked around; older ones turn solid once they settle, so new bodies still land on them. A crash into a pile of 13 bodies used to cost a fifth of a CPU core for 2-3 seconds; it now costs about what the fifth crash did. `cl_quake_pileup_live` sets how many stay pushable (`16` keeps them all, as before).
+- With pile-up on, a new crash no longer wakes the whole pile. Only the newest four crash bodies can still be knocked around; older ones turn solid once they settle, so new bodies still land on them.
+- A crash into a pile of 13 bodies used to cost a fifth of a CPU core for 2-3 seconds; it now costs about what the fifth crash did. `cl_quake_pileup_live` sets how many stay pushable (`16` keeps them all, as before).
 - New `r_ragdoll_rate` (default 100): physics steps per second for crash bodies. `50` halves their CPU time and still looks smooth.
-- The CPU settings and their measured costs are listed under "CPU cost" in `tools/quake-player.md`. They include `physics_box3d_substeps` and `physics_box3d_threads`, which already existed: 4 threads halved the main thread's physics time for a big pile.
+- The CPU settings and their measured costs are listed under "CPU cost" in `tools/quake-player.md`.
+- They include `physics_box3d_substeps` and `physics_box3d_threads`, which already existed: 4 threads halved the main thread's physics time for a big pile.
 
 ### P2278 Late warp keeps your weapon steady; TAA works with late warp
 
@@ -55,16 +59,19 @@
 - r_taa also keeps your weapon steadier while moving (it used to treat the weapon as nearby scenery).
 - New console command r_taa_stats says whether TAA is running and keeping its history, and why not.
 
-### P2277 Map particle effects as their mappers made them: surf_tensor2's waterfall splashes and about 80 other maps
+### P2277 Map particle effects as their mappers made them
 
 - Where surf_tensor2's waterfalls hit the water, the foam now lies flat on the water along the whole width of each fall, as on the original map, instead of standing up as one bright ball.
 - The spray along the bottom of each fall is thrown up along its whole width instead of from one point.
-- The same fixes reach the particle effects of about 80 other maps, among them surf_sofia, surf_despair, surf_ruse, surf_embrace, surf_exonic, surf_lament, surf_christmas2, kz_bhop_benchmark and kz_bhop_yonkoma: splashes and glows meant to lie flat lie flat, effects meant to run along a line or fill a strip (waterfall bases, rapids, shooting stars) no longer bunch up at one point, and sprays, sparks and embers move the way the map sets them instead of hanging still.
+- The same fixes reach the particle effects of about 80 other maps, among them surf_sofia, surf_despair, surf_ruse, surf_embrace, surf_exonic, surf_lament, surf_christmas2, kz_bhop_benchmark and kz_bhop_yonkoma.
+- On those maps, splashes and glows meant to lie flat lie flat, and effects meant to run along a line or fill a strip (waterfall bases, rapids, shooting stars) no longer bunch up at one point.
+- Sprays, sparks and embers there move the way the map sets them instead of hanging still.
 - kz_persia and surf_fantasy_css show their particle effects (waterfalls, torches, magic) for the first time.
 
 ### P2276 Speed blur
 
-- New optional motion blur for the sense of speed: Graphics > Performance > Speed blur (or `r_speedblur 1`). Only your own movement blurs, never your turns: nearby ramps and walls streak past while the spot you are heading for, and the distance, stay sharp.
+- New optional motion blur for the sense of speed: Graphics > Performance > Speed blur (or `r_speedblur 1`).
+- Only your own movement blurs, never your turns: nearby ramps and walls streak past while the spot you are heading for, and the distance, stay sharp.
 - It starts at 900 u/s and is at full strength from 1600. Turned on, it costs about 0.05 ms a frame at 1080p on an RTX 2080 SUPER (about 1% of the frame rate there), looks the same at any frame rate and adds no delay. Off, it costs nothing.
 - Replays, spectating and replay videos blur with the watched player's speed. OpenGL only. Tune it with `r_speedblur_shutter` (strength, default 0.012), `r_speedblur_max` (longest streak) and `r_speedblur_minspeed` / `r_speedblur_fullspeed`.
 
