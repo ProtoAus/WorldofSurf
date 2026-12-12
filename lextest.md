@@ -17,6 +17,7 @@
 
 - Needs the P2277 csprogs and the rebaked `particles/surf_tensor2.cfg` + `data/mapparticles.txt` (a local game after the dev install, or the next release). At the stage 3 fall (and the four falls in the low room): no bright ball at the bottom; a faint flat foam along the whole base and spray along its width. Say if the foam is too faint to read (the map's own alpha is 10-20 of 255; the rig shot it at 0.9 to prove its place).
 - The same rebake brings tensor2's rain and portal glows onto the current bake (held since 8 Nov): the rain's index lines are unchanged (its drop blocks only gain a start angle) and the portal clouds keep their 64-unit ball but now spin slowly. Say if either looks different from before.
+- The library rebake (same install, local games): surf_sofia's pool splash is a faint wake lying on the water, not a tall smoke cloud; surf_ruse and surf_christmas2's waterfall bases foam across their whole width; surf_exonic's corridor lights travel down the corridor; kz_persia and surf_fantasy_css have particle effects at all. On surf_christmas2's sleigh booster the pushers are now a big red/green streak curtain (the map's own sizes, invisible before because they did not move): say if it is too much. surf_hallow still has no particles (its fire texture does not load yet).
 
 ## P2276 Speed blur
 

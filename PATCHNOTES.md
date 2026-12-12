@@ -35,10 +35,12 @@
 - r_taa also keeps your weapon steadier while moving (it used to treat the weapon as nearby scenery).
 - New console command r_taa_stats says whether TAA is running and keeping its history, and why not.
 
-### P2277 surf_tensor2 waterfall splashes lie on the water
+### P2277 Map particle effects as their mappers made them: surf_tensor2's waterfall splashes and about 80 other maps
 
 - Where surf_tensor2's waterfalls hit the water, the foam now lies flat on the water along the whole width of each fall, as on the original map, instead of standing up as one bright ball.
 - The spray along the bottom of each fall is thrown up along its whole width instead of from one point.
+- The same fixes reach the particle effects of about 80 other maps, among them surf_sofia, surf_despair, surf_ruse, surf_embrace, surf_exonic, surf_lament, surf_christmas2, kz_bhop_benchmark and kz_bhop_yonkoma: splashes and glows meant to lie flat lie flat, effects meant to run along a line or fill a strip (waterfall bases, rapids, shooting stars) no longer bunch up at one point, and sprays, sparks and embers move the way the map sets them instead of hanging still.
+- kz_persia and surf_fantasy_css show their particle effects (waterfalls, torches, magic) for the first time.
 
 ### P2276 Speed blur
 

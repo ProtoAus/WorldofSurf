@@ -25,16 +25,33 @@
   TAA motion). The default 2 is clear.
 
 ## P2277 Source particle orientation and offsets -- what it leaves (12 Dec 2026)
-- RELEASE INPUT: the bake is not in git. After seed_release_assets.py, overlay the dev install's
-  `ftesurf/particles/surf_tensor2.cfg` (sha256 a9d89942...) and `ftesurf/data/mapparticles.txt` (701443b7...); the
-  seeded 0.1.90 copies (1b8d2e83... / b587cb81...) still draw the ball.
-- Only surf_tensor2 was rebaked. On the 216 maps on the Linux PC (tensor2 included), 94 systems on 11 maps use
-  orientation_type 2 and 380 on 12 maps use Position Modify Offset Random. The other maps (kz_persia, surf_666, surf_ace,
-  surf_board_this_fix, surf_despair, surf_fantasy_css, surf_ferros, surf_hallow, surf_medley, surf_r-ne, surf_sofia)
-  change on their next `tools/pcf.py --map` run (show before/after). The full library was not surveyed.
-- orientation_type 1 (vertical billboards, 21 systems on 4 maps) and 3+ are still drawn camera-facing; type 2 on a control
-  point's axes is drawn flat in the world. A world-frame offset's extent on a sphere > 0.5 is dropped; a local offset on a
-  Position Within Box Random volume, an orbit or a rain trail is dropped (all counted in the bake report).
+- RELEASE INPUT: the bake is not in git. After seed_release_assets.py, overlay the dev install's (WOS/ftesurf)
+  `data/mapparticles.txt` and the 89 `particles/<map>.cfg` that `tools/p2277-bake.sha256` lists, then run
+  `sha256sum -c tools/p2277-bake.sha256` in the release worktree's `ftesurf/` (90 OK). The seeded 0.1.90 copies (index
+  b587cb81...) still draw tensor2's ball and the library's old look. The other particle cfgs are unchanged.
+- The library rebake: 124 maps (the 121 with a bake, minus surf_boreas, plus kz_persia, surf_fantasy_css and surf_r-ne,
+  which had none), tools/pcf.py at 2f00c734, CS:S cstrike_pak + hl2_misc as content. 109 maps are not on the Linux PC:
+  their .pcf files, manifest and every .vmt the particles name came by HTTP range out of each map's R2 pak lump (scripts
+  in FTESurf-worktrees/splash-20261212-51/survey while it exists). Control: c602de40^'s pcf.py over the same inputs
+  reproduced 120 of the 122 shipped cfgs and their index rows byte for byte (tensor2 and surf_boreas were older bakes);
+  three maps baked from the full download equal the range bake.
+- 93 maps change. On 78 an effect an info_particle_system names (or its child) changes, start-active or not; on 15 only
+  systems nothing names (surf_medley's splashes are children of containers the map never places).
+- surf_boreas keeps its installed bake (it predates P1012's shapes and P1416's bursts, uses none of P2277's operators, and
+  P1416 left its rebake to an owner's look).
+- surf_hallow is NOT baked: its fires use materials/particle/proxychains/prxfire.vtf (VTF 7.4, 2048x1024 DXT5, 12 mips,
+  low-res at 112, a sheet resource 0x10 at 176, high-res at 4556; 2,800,796 bytes, zip-LZMA in the pak), which
+  plugins/hl2/img_vtf.c:637 refuses as "truncated VTF mip level 0" though the data is all there, so 42 fires drew as solid
+  orange quads (rig: rig2-new surf_hallow_0a). Other maps' prxfire copies load. Bake it once that VTF loads.
+- surf_christmas2's sleigh_pushers now move (local 200..500 forward) and their 2500..50000-unit-wide trails (radius 5 x
+  Radius Scale 500..10000, as authored) show as a big red/green streak curtain; before they were still and degenerate.
+- Still drawn differently from Source (all counted in each bake report): orientation_type 1 (70 systems, 15 maps) and 3 (2)
+  camera-facing; type 2 on a control point's axes (14, 8 maps) flat in the world; a world offset inside a wider sphere (181,
+  32 maps) keeps its centre only, and past it is a box of extent + radius (200, 30 maps); a local offset on a box volume (11,
+  2 maps) or an orbit (1) is dropped; offset proportional to radius (55, 5 maps) read as units; a local offset on a shell or
+  biased sphere (24, 7 maps) is a ball round each point.
+- 822 systems on 32 maps name materials no mounted content resolves (e.g. proxychains/shaders/particle on bhop_angst): drawn
+  by the material's name, as before P2277.
 - FTE fades alpha linearly from birth; tensor2's foam fades in over 25-100% of its life in Source (Alpha Fade In Random), so
   ours is brightest when it is born.
 - tools/census/test_particlecoverage.py test_no_embedded_library_is_not_claimed_translatable errors on main before P2277
