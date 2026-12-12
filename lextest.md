@@ -6,6 +6,13 @@
 - Try `r_ragdoll_rate 50` and then `30` on a few crashes. Is the motion still smooth, and do limbs clip through walls or each other? If 50 looks the same, it could become the default.
 - If you want to try the existing thread setting: `physics_box3d_threads 4` (it applies at once). Crashes should look the same. Not tested on Windows.
 
+## P2278 Late warp weapon + TAA with late warp
+
+- Run `WOS-Client/p2278-try.sh` (try build: engine main at P2278, which includes P2276 speed blur and P2279; it runs the 0.1.90 game code). Host a surf map with a weapon out.
+- `r_latewarp 1`, then `r_latewarp 2` with `r_latewarp_pos 1` (your saved settings): flick and surf fast. The weapon should stay steady and whole while the world warps; a thin soft strip of scenery may show along its edge on hard flicks or at very high speed.
+- `r_taa 1` with `r_latewarp 1` and with `2` (VSync on and off): edges should smooth out in every combination. `r_taa_stats` after a few seconds: nearly all passes should say "kept history"; it names the reason when they do not.
+- Not tested: a real monitor's VSync/FreeSync timing, a real mouse, Windows.
+
 ## P2277 surf_tensor2 waterfall splash
 
 - Needs the P2277 csprogs and the rebaked `particles/surf_tensor2.cfg` + `data/mapparticles.txt` (a local game after the dev install, or the next release). At the stage 3 fall (and the four falls in the low room): no bright ball at the bottom; a faint flat foam along the whole base and spray along its width. Say if the foam is too faint to read (the map's own alpha is 10-20 of 255; the rig shot it at 0.9 to prove its place).

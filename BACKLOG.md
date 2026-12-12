@@ -1,5 +1,29 @@
 # BACKLOG.md
 
+## P2278 r_latewarp weapon hold and r_taa with r_latewarp 1 -- what it leaves (12 Dec 2026)
+- R_SetupGL's viewmodel depth bias (gl_rmain.c "bias the viewmodel depth range") is a constant CLIP-space shift, so the
+  viewmodel sits in window depth [0, ~0.667), not the [0, 1/3] its comment says, and world nearer than ~3 x gl_mindist
+  shares that band (closer than the player's hull lets the eye come to a wall). P2278 fixed the consumers (r_latewarp, r_taa,
+  r_speedblur use R_ViewmodelDepthLimit), not the bias: subtracting 0.666 x the w row instead would put the viewmodel in
+  [0, 1/3] exactly (as upstream meant) but changes how weapons meet walls; only with a look at weapons against walls.
+- Where a warp uncovers scenery the weapon hid, nothing behind it was ever drawn: r_latewarp shows the scenery one step
+  further along, or the scenery as drawn at that pixel. At a 34-unit r_latewarp_pos test offset a soft wedge shows along
+  the weapon's leading edge. A clean fill needs the scene drawn without the viewmodel and the viewmodel in its own layer
+  (its own post-process: bloom, exposure, TAA), which costs a second target and composite.
+- r_latewarp mode 1 has no overscan (mode 2's r_latewarp_overscan): the edge a turn uncovers is stretched. Small at high
+  frame rates (the warp is only the turn made while the frame rendered).
+- NVIDIA Reflex 2 Frame Warp (shipped in THE FINALS, Dec 2026) is r_latewarp mode 1's idea; it also in-paints uncovered
+  areas from earlier frames' colour, depth and camera. r_latewarp has mode 2 (display rate), r_latewarp_pos (movement) and
+  overscan, which Frame Warp does not document; it has no history-based in-paint (the weapon edge above cannot use one:
+  no frame ever sees behind a held weapon).
+- VULKAN (for the Vulkan lane): vk_init.c VK_TAA_Pass sets e_taaparams.y = 0.3333, but Vulkan's viewmodel sits in window
+  depth [0.33, 0.667) (VK_SetupViewPortProjection scales the depth row by 0.333 with no shift; ftetransform maps z as
+  (z+w)/2), so Vulkan r_taa reprojects the whole weapon as near world, as GL did before P2278. One line: take
+  R_ViewmodelDepthLimit(r_refdef.m_projection_view) in VK_TAA_SetupView (after the 0.333 scale; render.h) and use it.
+  shaders/vulkan/latewarp.glsl's VIEWMODEL_DEPTH 1/3 is wrong for the same reason (Vulkan has no r_latewarp yet).
+- gl_mindist can be set up to 4: from ~2.7 a ceiling 8 units above the eye reads as viewmodel (held by r_latewarp, no
+  TAA motion). The default 2 is clear.
+
 ## P2277 Source particle orientation and offsets -- what it leaves (12 Dec 2026)
 - RELEASE INPUT: the bake is not in git. After seed_release_assets.py, overlay the dev install's
   `ftesurf/particles/surf_tensor2.cfg` (sha256 a9d89942...) and `ftesurf/data/mapparticles.txt` (701443b7...); the
@@ -24,9 +48,8 @@
   r_portalmaxviews and r_shadows are not the carrier (a shader-affecting toggle gives a third state, ~77). Falsifier:
   FTESurf-worktrees/speedblur-20261212-sb `STILL_WAIT=20 SB_START=0 PASS_ORDER="off taa taa0 off" STILL_T=6.15
   ./gated.sh python3 -Bu rig.py still <tag>` (artifacts/still-* hold the runs). Not yet seen in real play.
-- r_taa (P2183) takes the viewmodel as window depth under 1/3 (gl_rmain.c R_TAA_Pass, e_taaparams.y), but R_SetupGL's
-  constant clip-space shift leaves it up to ~0.667 (0.5 + 0.5 p[10]/p[11] of m_projection_view; P2276 uses that), so most
-  of a weapon reprojects with the camera's motion under r_taa. Not changed or tested there.
+- FIXED by P2278: r_taa (and r_latewarp's hold) took the viewmodel as window depth under 1/3; both now use
+  R_ViewmodelDepthLimit (render.h).
 - Other surfers alongside you blur like the scenery (camera motion only, no per-object velocity); a near edge blurs inward
   but does not spread over the sky behind it (a gather without a tile-max pass). Add either only if players notice.
 - The sky blurs by its sky surfaces' distance (a few pixels for a far skybox, more under a low sky ceiling).

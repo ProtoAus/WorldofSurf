@@ -27,6 +27,14 @@
 - New `r_ragdoll_rate` (default 100): physics steps per second for crash bodies. `50` halves their CPU time and still looks smooth.
 - The CPU settings and their measured costs are listed under "CPU cost" in `tools/quake-player.md`. They include `physics_box3d_substeps` and `physics_box3d_threads`, which already existed: 4 threads halved the main thread's physics time for a big pile.
 
+### P2278 Late warp keeps your weapon steady; TAA works with late warp
+
+- With r_latewarp on, your weapon no longer jitters or gets thrown around: only the scene is warped to your newest mouse movement, and the weapon and HUD stay where they were drawn.
+- With r_latewarp_pos on at surf speed, the weapon used to be torn apart or vanish into a smear; it now stays whole.
+- r_taa (temporal anti-aliasing) and speed blur now also work with r_latewarp 1, and when r_latewarp 2 falls back to it (spectating). Before, they silently turned off.
+- r_taa also keeps your weapon steadier while moving (it used to treat the weapon as nearby scenery).
+- New console command r_taa_stats says whether TAA is running and keeping its history, and why not.
+
 ### P2277 surf_tensor2 waterfall splashes lie on the water
 
 - Where surf_tensor2's waterfalls hit the water, the foam now lies flat on the water along the whole width of each fall, as on the original map, instead of standing up as one bright ball.
