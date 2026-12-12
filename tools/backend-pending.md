@@ -1,5 +1,18 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 12 Dec 2026: PENDING — P2287 Santa hat for signing in at the main menu (worldofsurf-77)
+
+Lex: everyone who starts the game and reaches the main menu with a linked account gets the Santa hat, Dec 1..Jan 8.
+Deploy `surfd/inventory.py` + `surfd/social.py` from WorldofSurf 2e5708c8 (or later main) on top of the live 35937d65
+runtime; no schema step. The signed menu presence heartbeat now calls `inventory.grant_christmas_presence` (in a
+savepoint, presence still answers ok if it fails) and replies `{"ok":1,"granted":[3]}` once; older menus read only `ok`.
+`christmas_active()` reads SURFD_CHRISTMAS_EVENT through surfd's `setting()` (process env, then /srv/nvme/surfd/surfd.env;
+the live guarded launcher passes no env, so a systemd Environment= line never reached it): "1" on, "0" off, unset = on
+1 Dec..8 Jan UTC every year. Live check 12 Dec: the variable is set nowhere, so the window applies by itself after the swap.
+inventory.py: main's file also carries P1903's Developer badge text; the live copy lacks it (either is fine).
+Acceptance: `surfd/test_inventory.py` (26), `surfd/test_social.py` (92) with the live runtime. The client half (the
+unlock card that shows the grant) rides the next client release; the grant itself works without it.
+
 ## 11 Dec 2026: LIVE 20:40:52Z UTC — P2270 Online Players lists everyone (worldofsurf-63)
 
 surfd runs generation 35937d65 (/srv/nvme/agent-work/gen2270-20261211-63/primary = d195b68e's runtime + bfeaed50 social.py),
