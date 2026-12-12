@@ -5,7 +5,7 @@
 - Needs the next release (server code: client and lobbies). In the start zone, walk a few steps and save while moving, then load it: the timer should stay clean, not say segmented.
 - Save while moving fast or mid-jump in the start zone and load it: segmented at first with "not armed - stand below 290", then "start re-armed -- this attempt is clean again" once you have landed and slowed down. Leaving at once with that speed stays segmented.
 - `tas on`, then `tas off`, then !r (or stand still in the start zone): "tas: off and back in the start -- clean new attempt armed here", and the run after it is clean.
-- Not rig-tested: walking out of the start box after these (the test map's start room was walled in), a bhop map, a stage start, a map with trigger_gravity in the start, Windows.
+- Rig-tested on bhop_eazy: a 250 u/s load then a jump, and a 400 u/s load rested then a jump, both start clean runs; a 400 u/s load with an instant jump starts a segmented run. Not rig-tested: a surf map's walk-out start, a stage start, a map with trigger_gravity in the start, Windows.
 
 ## P2287 Christmas mode
 
