@@ -2609,10 +2609,10 @@ void() HE_MigrateDefaults =
 		HE_MoveOne("r_mapready_budget", 2, "6");
 		localcmd("seta r_mapready_rev 1442\n");
 	}
-	// Patch 1573 (Lex, 16 Nov): no injected clicks, no touchpads on the ranked board. Once per config, whatever
-	// the old value; changing either back is allowed and the ranked profile names it (FS_GuardWhy). Only
-	// where both exist, so an engine without P468's touchpad setting is moved after its update (P1296's trap).
-	// Not on engine 1576+ (in_guard_live): it refuses gamecode sets of these and moves them itself (INS_GuardMigrate).
+	// Patch 1573 (Lex, 16 Nov): the P1573 input settings, once per config, whatever the old value; changing either
+	// back is allowed and the profile names it (FS_GuardWhy). Only where both exist, so an engine without P468's
+	// touchpad setting is moved after its update (P1296's trap). Not on engine 1576+ (in_guard_live): it refuses
+	// gamecode sets of these and moves them itself (INS_GuardMigrate). P2289: developer-only lines.
 	registercvar("in_guard_rev", "0", CVAR_ARCHIVE);
 	if (!cvar_type("in_guard_live"))
 	if (cvar_type("in_rawinput_nolegacy"))
@@ -2622,12 +2622,12 @@ void() HE_MigrateDefaults =
 		if (strcmp(cvar_string("in_rawinput_nolegacy"), "1"))
 		{
 			localcmd("seta in_rawinput_nolegacy 1\n");
-			print("input: clicks no mouse sent are blocked in game now (in_rawinput_nolegacy 1)\n");
+			dprint("input: in_rawinput_nolegacy 1 (P1573 settings move)\n");
 		}
 		if (cvar("in_rawinput_touchpad") != 0)
 		{
 			localcmd("seta in_rawinput_touchpad 0\n");
-			print("input: touchpads no longer move the view or click in game, and runs on one do not rank (in_rawinput_touchpad 1 brings it back, unranked)\n");
+			dprint("input: in_rawinput_touchpad 0 (P1573 settings move)\n");
 		}
 		localcmd("seta in_guard_rev 1573\n");
 	}

@@ -692,7 +692,7 @@ void() Rec_ProfileReport =
 			live = 0;            // only the engine's own digits count
 		ghave = ghave | IPG_LIVE;
 		noleg = (live & 1) ? 1 : 0;
-		touch = (live & 2) ? 0 : 1;
+		touch = (live & 2) ? 0 : 1;          // engine 2289+ keeps bit 2: touchpad use is an in_guard_lapses rise
 		keys  = (live & 8) ? 2 : (live & 4) ? 1 : 0;   // 8 first: cannot-run wins over a stale 4
 	}
 	// Steps `bad` only where both exist: on Linux/SDL (no guard cvars) it would be bad from the first

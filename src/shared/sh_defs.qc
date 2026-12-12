@@ -2288,15 +2288,16 @@ float(float ver) FS_ProfileFields =
   is the same sentence the engine writes at the declaration: zero is a
   measurement, -1 is the absence of one.
 
-  A ZERO GRANT IS A REAL DEMOTION FOR SOME INNOCENT PLAYERS, AND THAT IS THE
-  CORRECT ANSWER RATHER THAN AN OVERSIGHT.  A player on RDP, or one who plugged
-  their mouse in after the engine enumerated, can feed the game OS-summed and
-  OS-accelerated deltas through INS_Accumulate.  The yaw identity cannot be
-  checked against that, which is precisely what this bit means and precisely why
-  it is a quiet demotion and not an accusation: nothing is printed at the player,
-  nothing calls them a cheat, and the remedy -- in_rawinput_rdp, or replugging
-  and typing in_restart -- is theirs and costs them one run.  Demoting a run we
-  cannot check is the safe direction; ranking it is not. Touchpad use alone does
+  A ZERO GRANT FLAGS SOME INNOCENT PLAYERS' RUNS, AND THAT IS THE CORRECT ANSWER
+  RATHER THAN AN OVERSIGHT.  On Windows, mouse motion takes INS_Accumulate's
+  cursor path (OS-summed, OS-accelerated deltas) only while raw input has bound
+  no mouse.  Since engine Patch 2289 a mouse plugged in later is added to raw
+  input when it arrives and raises in_rawmice.  On Linux (X11 XInput2, Wayland)
+  the grant says, since 2289, whether the raw path is available once a relative
+  pointer has been seen, not how many mice are plugged in.  The yaw
+  identity cannot be checked against cursor deltas, which is precisely what this
+  bit means and why it is a quiet flag and not an accusation: nothing is printed
+  at the player and nothing calls them a cheat. Touchpad use alone does
   not imply grant0: P468's pad exposes a virtual RIM_TYPEMOUSE collection and its
   qualified reports use the ordinary raw path. Use the measured grant, not the
   physical pointer's label.
@@ -2316,7 +2317,7 @@ float(float ver) FS_ProfileFields =
 #define PW_CHANGED   7
 #define PW_MOVE      8   // P1083: a move axis above the standard size, server-measured
 #define PW_CLICKS    9   // P1573: in_rawinput_nolegacy is not 1, so injected clicks reach the game
-#define PW_TOUCHPAD  10  // P1573: in_rawinput_touchpad is not 0, so a touchpad can turn the view
+#define PW_TOUCHPAD  10  // P1573: in_rawinput_touchpad is not 0, so a touchpad can turn the view (engines 1573-2288; IPG_LIVE)
 #define PW_KEYS      11  // P1576: the engine is not dropping injected keys (in_keyguard)
 #define PW_KEYGUARD  12  // P1576: the key guard cannot run (engine too old, no API, remote play)
 #define PW_SCRIPTGUARD 13  // P1646: the engine cannot count script lapses (older than 1646)
@@ -2368,6 +2369,10 @@ float(float have, float raw, float filt, float acc, float grant) FS_ProfileBroke
 // P1576: the engine's read-only in_guard_live exists, so all three values are what it applies and
 // `keys` was measured: 1 dropped, 0 switched off, 2 cannot run here. Without it (engines before
 // 1576) the key block is unknown: the server ranks that unless sv_rank_keyguard is 1 (SV_ProfileWhy).
+// Engine 2289+ drops nothing: bits 1 and 4 say the source checks run (input another program sent is
+// taken and raises in_guard_lapses), and bit 2 is always set (touchpad and touch input are taken unless
+// in_rawinput_touchpad is 0, and taken input raises in_guard_lapses), so `touch` reads 0 there and
+// touchpad use shows as a lapse. Its keys never pause, so it leaves no PW_KEYTAINT.
 #define IPG_LIVE     8
 // P1646: the engine has the read-only in_script_lapses (every platform): a button press its own key's single
 // bind did not make, a wait/waitms/in, plugin input. CSQC steps `bad` on a change, as for a guard lapse.

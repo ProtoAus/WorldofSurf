@@ -4418,7 +4418,8 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             counts, in-band.  <rx> <ry> is what the input ring
                             delivered, <ax> <ay> what IN_MoveMouse read, both
                             summed since the client started and wrapped at 2^20;
-                            <rej> the reports raw input rejected (Patch 306).
+                            <rej> the reports raw input rejected (Patch 306):
+                            from engine Patch 2289 handle-less ones only.
                             After the `in` row <row> of the packet that carried
                             it, when the payload changed, and first at a run's
                             first row.  A client before 376 writes none.  An
