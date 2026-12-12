@@ -629,6 +629,18 @@ float  em_trsolid, em_trshort, em_trfar;    // born in something; too near what 
 */
 void(string nm, string mat, float apow) Emit_StreakShader =
 {
+	// P2283: Vulkan refuses an inline glslprogram block, and the pass alone drew each streak's whole quad, not
+	// premultiplied: wide, bright bars (surf_tensor2's rain). Off OpenGL the engine's builtin ftesurf_streak is the
+	// same code (keep it in step with the text below); an engine before P2283 has none and draws as before.
+	if (!Milk_Supported())
+	{
+		shaderforname(nm, strcat(
+			sprintf("{\nprogram ftesurf_streak#APOW=%g#CORE=%s\n", apow, TRAIL_CORE),
+			"sort additive\ncull disable\n"
+			"{\nmap materials/", mat, ".vtf\nblendfunc gl_one gl_one_minus_src_alpha\nrgbgen vertex\nalphagen vertex\nnodepth\n}\n"
+			"surfaceparm noshadows\nsurfaceparm nodlight\n}\n"));
+		return;
+	}
 	shaderforname(nm, strcat(
 		"{\nglslprogram\n{\n"
 		"!!ver 110\n!!samps img=0\n",

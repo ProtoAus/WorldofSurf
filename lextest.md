@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2283 Vulkan rain
+
+- Needs the P2283 engine and csprogs (the next release, or a local game after a dev install). On surf_tensor2's start zone, switch between OpenGL and Vulkan: the rain streaks should look the same (thin and soft, not thick bars on Vulkan).
+- The frame rate gap there is the Vulkan beta's full water (see BACKLOG.md P2283): `vk_source_effects 0` gives Vulkan OpenGL's defaults; say which you want as the default.
+
 ## P2281 Ragdoll physics on a worker thread
 
 - Run `WOS-Client/p2271-try.sh` (now the P2281 engine). Host a map, enable the Quake avatar and `cl_quake_pileup 1`, then crash a few times. Bodies should fly, collide and settle as before, about one frame later. Type `r_ragdoll_async 2` to see `ragdoll physics: ... main thread X ms ... worker Y ms` once a second: X should stay near 1 ms or less while Y grows with a big pile. `r_ragdoll_async 0` is the old main-thread path to compare.

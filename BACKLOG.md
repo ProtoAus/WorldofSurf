@@ -1,5 +1,27 @@
 # BACKLOG.md
 
+## P2283 Vulkan rain streaks, and why Vulkan runs slower on surf_tensor2's start zone (12 Dec 2026)
+- FRAME RATE (no change made; Lex's call): at surf_tensor2's start zone OpenGL runs ~590 fps and Vulkan ~420 (RTX 2080 SUPER,
+  1280x720, 4x MSAA, Lex's mounts, CPU-bound). Patch 2249's Vulkan beta profile (vk_source_effects 1, hl2_water -1 = 2 on
+  Vulkan, 0 on OpenGL) draws Source water with a reflection and a refraction every frame: 0.36 + 0.32 ms of CPU recording,
+  for the ocean (ocean/dark#warp) under the start area that is on screen geometrically but hidden behind the walls. Vulkan
+  with hl2_water 0: 585-606 fps; with vk_source_effects 0: 626-694 fps. OpenGL with hl2_water 2 would capture the same
+  water (GLBE_WaterViewsBegin picks the heaviest plane even when GLBE_WaterPlaneSeen says hidden).
+  Options: keep (full water costs where water is in view or merely in the PVS and frustum); make Vulkan's default flat
+  water; or skip captures for water nothing can see -- the plane's probe traces (GLBE_WaterSeen) can miss water seen
+  through a gap (stale reflection there), a GPU occlusion query of last frame's water draw would be exact but lags a few
+  frames when water comes into view.
+- Vulkan also blooms by default (P2249), OpenGL does not; GPU time only (this frame is CPU-bound).
+- Remaining csprogs inline glslprogram blocks Vulkan refuses (each draws without its program there): cl_emit.qc smoke
+  (Emit_SmokeShader) and its other blocks (lines ~1586, 1643, 2136, 2924 before P2283), cl_paint.qc, cl_playerfade.qc,
+  cl_ptrail.qc, cl_raceghost.qc. The pattern: a builtin with the same code (shaders/glsl + shaders/vulkan, Vulkan blob
+  spliced by vk-integrate-20261205-cc/tools/add-bishader-vk.py) and `program <name>` when !Milk_Supported().
+- A map's rain tracers (Emit_StreakShader APOW 0.8, PR_SHADER_RAIN) go through the same builtin; not rig-tested on a map
+  with tracer rain.
+- Rig notes: Vulkan never redraws under the P2276 headless-sway rig (no swapchain image; frames stall after the first);
+  use the Vulkan lane's wsi-smoke.py (nested labwc). Vulkan's `screenshot` there returns the same frame each time: use
+  the compositor captures (--capture-marker, grim).
+
 ## P2278 r_latewarp weapon hold and r_taa with r_latewarp 1 -- what it leaves (12 Dec 2026)
 - R_SetupGL's viewmodel depth bias (gl_rmain.c "bias the viewmodel depth range") is a constant CLIP-space shift, so the
   viewmodel sits in window depth [0, ~0.667), not the [0, 1/3] its comment says, and world nearer than ~3 x gl_mindist
