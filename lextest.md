@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2281 Ragdoll physics on a worker thread
+
+- Run `WOS-Client/p2271-try.sh` (now the P2281 engine). Host a map, enable the Quake avatar and `cl_quake_pileup 1`, then crash a few times. Bodies should fly, collide and settle as before, about one frame later. Type `r_ragdoll_async 2` to see `ragdoll physics: ... main thread X ms ... worker Y ms` once a second: X should stay near 1 ms or less while Y grows with a big pile. `r_ragdoll_async 0` is the old main-thread path to compare.
+- Try `quake_clear`, `reset` and `ghost` during a crash, and a map change, and toggle `r_ragdoll_async` while a body is flying. None of these should crash or freeze the game; the rig did all of them on Linux.
+- Not tested: Windows. Its thread code is reviewed but has not run.
+
 ## P2279 Cheaper Quake crash piles
 
 - Needs the next client and lobby client VM (or a local game after the dev install). With `cl_quake_pileup 1`, crash into the same wall six or more times. The newest four bodies should still get knocked around by a new crash. Older ones should hold their pose like scenery while the new body lands on them, with no jump or vanish when they turn solid (`hud_joke_debug 1` prints `quake pile: older body set solid`). Say if the frozen heap looks wrong. `cl_quake_pileup_live 16` brings back the old fully pushable pile to compare.

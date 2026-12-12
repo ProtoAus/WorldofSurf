@@ -21,6 +21,12 @@
 
 ## next
 
+### P2281 Ragdoll physics on its own core
+
+- The Quake crash bodies' physics now runs on a separate worker thread while the main thread draws the frame. In a test with 16 crashes into one pile, the main thread's physics time fell from 7.9 seconds to 0.13 seconds. Its worst second went from 294 ms to 42 ms (a one-time setup when the first body appears), and a busy second from about 220 ms to under 1 ms.
+- Bodies are drawn one frame later, and settle and pile up exactly as before. `r_ragdoll_async 0` brings back the old behaviour, and `r_ragdoll_async 2` prints the physics time on each thread once a second.
+- Solid pile bodies are never updated again until they are cleared. Drawing a 13-body pile costs about 0.3 ms per frame.
+
 ### P2279 Cheaper Quake crash piles
 
 - With pile-up on, a new crash no longer wakes the whole pile. Only the newest four crash bodies can still be knocked around; older ones turn solid once they settle, so new bodies still land on them. A crash into a pile of 13 bodies used to cost a fifth of a CPU core for 2-3 seconds; it now costs about what the fifth crash did. `cl_quake_pileup_live` sets how many stay pushable (`16` keeps them all, as before).

@@ -38,17 +38,19 @@ These are client-only and cosmetic; they don't change movement or runs.
 
 A body costs physics time only while it moves: one falling crash body takes about 0.15 ms per step (about 1.5% of one core at 100 steps per second), and a settled pile costs nothing. The expensive moment is a new crash landing on a pile, because it wakes every body it touches. In the P2279 rig (one wall, 13 crash scenes, 202 bodies), a crash woke up to 169 bodies for 2-3 seconds at about 2 ms per step, a fifth of one core. Measured on Linux beside another session's rig, so treat these as ratios:
 
-| Setting | Main-thread time per step, 120-179 bodies awake | Per second |
+| Setting | Physics time per step, 120-179 bodies awake | Per second |
 |---|---|---|
 | defaults (100, 4 substeps, 1 thread) | 2.0 ms | 200 ms |
 | `r_ragdoll_rate 50` | 1.9 ms | 94 ms |
 | `physics_box3d_substeps 2` | 1.3 ms | 130 ms |
 | `physics_box3d_threads 4` | 0.94 ms | 94 ms |
 
+- `r_ragdoll_async` (default `1`, saved) runs that physics time on its own worker thread while the main thread draws the frame, so almost none of it lands on the main thread. Bodies are drawn one frame later; nothing else about them changes. In the P2281 rig (72 fps, 16 crashes into one fully pushable pile), the main thread's physics time over the run fell from 7.9 s to 0.13 s. The worst second fell from 294 ms to 42 ms, the one-time build of the map's collision when the first body appears; otherwise it stayed at or below 1.1 ms. `0` steps them on the main thread as before. `2` (worker) and `3` (main thread) print both threads' physics time once a second.
 - `cl_quake_pileup_live` (default `4`, saved) is the main saving: only the newest four pile scenes stay pushable. Once an older scene has settled, its body, gun and axe turn static, so a new crash still lands on them but cannot move or wake them. A crash then wakes at most about 65 bodies. `0` sets every scene solid as soon as it settles; `16` keeps the whole pile pushable, as before P2279.
 - `r_ragdoll_rate 50` halves the time per second. Fast bodies can pass through each other a little more at lower rates.
 - `physics_box3d_substeps 2` saves about a third. The joints stretch slightly more.
-- `physics_box3d_threads 2` to `8` spreads each step over more cores and changes nothing in how bodies move. At 4 threads the main thread's share dropped by about half with a large pile awake, and by about a fifth for one body. The setting also applies to Box3D props in local games, and idle worker threads sleep.
+- `physics_box3d_threads 2` to `8` spreads each step over more cores and changes nothing in how bodies move. At 4 threads the main thread's share dropped by about half with a large pile awake, and by about a fifth for one body. The setting also applies to Box3D props in local games, and idle worker threads sleep. With `r_ragdoll_async 1` this time is already off the main thread.
+- Drawing a pile is cheap: 13 bodies in view (9 solid) cost about 0.3 ms of main-thread time per frame (0.2 ms of draw calls, 0.1 ms of game code) and 0.1 ms of GPU time on an RTX 2080 SUPER. Solid bodies are never stepped, captured or updated again until they are cleared.
 
 ## Third-person wall crashes
 
