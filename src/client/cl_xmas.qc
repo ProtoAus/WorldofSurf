@@ -478,9 +478,10 @@ void(entity e) Xmas_HatQuake =
 	h = QP_Tag(e, xh_head);
 	n = QP_Tag(e, xh_neck);
 	up = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
+	// The bent tip (the model's +x) hangs toward the back of the head, pompom showing behind.
 	makevectors([0, e.angles_y, 0]);
-	fwd = normalize(v_forward - up * (v_forward * up));
-	xh_wear.origin = h + up * (5 * e.scale) - fwd * (0.5 * e.scale);
+	fwd = -normalize(v_forward - up * (v_forward * up));
+	xh_wear.origin = h + up * (5 * e.scale) + fwd * (1 * e.scale);
 	a = vectoangles(fwd, up);
 	xh_wear.angles = [-a_x, a_y, a_z];        // models take pitch negated (r_meshpitch -1)
 	xh_wear.scale = 0.62 * e.scale;

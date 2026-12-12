@@ -23,7 +23,7 @@
 // Masks (r_snow_maskz.z): 1 = baked (tools/snowmask.py): per cell the top of the highest solid under the
 // sky, 16 bits in r (high) and g (low); a flake below it is under a roof. 2 = P2287's rolling mask:
 // r_snow_maskxy = the window's first cell x y and the cell size, texel = world cell mod the texture size,
-// the same 16 bits = the height snow stops at + 32768 (r_snow_maskz.x = -32768). P2287 also twinkles each flake and stretches it along its motion relative to the eye
+// the same 16 bits = the height snow stops at + 32768 (r_snow_maskz.x = -32768); b = the share of flakes kept. P2287 also twinkles each flake and stretches it along its motion relative to the eye
 // (r_snow_motion), so at surf speed the flakes streak past.
 
 #include "sys/defs.h"
@@ -89,6 +89,7 @@ void main()
 		{
 			vec4 m = texelFetch(s_mask, ivec2(mod(cf, vec2(ms))), 0);
 			maskv = 1.0 - step(cvar_r_snow_maskz.x + m.r * 65280.0 + m.g * 255.0, world.z);	// 1 below the stop height
+			maskv = max(maskv, step(m.b + 0.002, rnd4));	// b = the share of flakes kept (half under glass)
 		}
 		if (cvar_r_snow_debug == 0.0)
 			a *= 1.0 - step(0.5, maskv);

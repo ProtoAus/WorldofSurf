@@ -564,7 +564,7 @@ void(entity body, float duck) Inv_SantaHat =
 	if (inv_santa_ok != 1 || !inv_santa_ent) return;
 	if (strcmp(inv_santa_ent.classname, "inventory_santa")) return;
 	inv_santa_ent.origin = body.origin + [0, 0, duck ? 45 : 62];
-	inv_santa_ent.angles = [0, body.angles_y, 0];
+	inv_santa_ent.angles = [0, body.angles_y + 180, 0];   // P2287: the tip hangs toward the back
 	inv_santa_ent.alpha = body.alpha > 0 ? body.alpha : 1;
 	inv_santa_ent.renderflags = body.renderflags;
 	addentity(inv_santa_ent);

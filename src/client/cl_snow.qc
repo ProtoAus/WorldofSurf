@@ -141,14 +141,26 @@ float(vector p) Snow_UpSky =
 
 // The height snow stops at over p: -32768 open from the eye up, 32767 closed, else a roof's top with sky
 // above it (stepped through up to 64 units of roof).
+float snow_rdens;           // Snow_Roof's share of flakes for that cell: 1, or 0.5 under glass
 float(vector p) Snow_Roof =
 {
-	local float k, up;
+	local float k, up, near;
 	local vector hit, q;
+	snow_rdens = 1;
 	up = Snow_UpSky(p);
 	if (up < 0) return 32767;
 	if (up) return -32768;
 	hit = trace_endpos;
+	// A see-through roof (Lex: "maybe half snow" under surf_utopia's glass): half the flakes, to the floor. The
+	// collision name is 16 bytes ("maps/surf_utopi"); the render face's name is whole.
+	near = getsurfacenearpoint(world, hit);
+	snow_mtr = snow_mtr + 2;
+	if (near >= 0)
+	if (strstrofs(strtolower(getsurfacetexture(world, near)), "glass", 0) >= 0)
+	{
+		snow_rdens = 0.5;
+		return -32768;
+	}
 	for (k = 8; k <= 64; k = k * 2)
 	{
 		q = hit + [0, 0, k];
@@ -215,10 +227,11 @@ void(vector eye) Snow_MaskFrame =
 		checks = checks + 1;
 		if (snow_mcx[i] != cx || snow_mcy[i] != cy || fabs(snow_mz[i] - eye_z) > 256)
 		{
+			snow_rdens = 1;
 			if (cvar("r_snow_maskfill") == 2) h = ((cx + cy) & 1) ? -32768 : 32767;    // tests: a checkerboard
 			else h = Snow_Roof([(cx + 0.5) * cell, (cy + 0.5) * cell, eye_z]);
 			code = (int)bound(0, rint(h + 32768), 65535);
-			code = (code >> 8i) | ((code & 255i) << 8i) | (255i << 24i);
+			code = (code >> 8i) | ((code & 255i) << 8i) | ((int)rint(snow_rdens * 255) << 16i) | (255i << 24i);
 			if (snow_mtex[i] != code) snow_mdirty = TRUE;
 			snow_mtex[i] = code;
 			snow_mcx[i] = cx; snow_mcy[i] = cy; snow_mz[i] = eye_z;

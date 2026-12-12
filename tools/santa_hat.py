@@ -19,7 +19,9 @@ def mesh():
         n = tuple(x / length for x in n)
         start = len(vertices)
         vertices.extend((tuple(p), (0.75 if white else 0.25, 0.5), n) for p in (a, b, c))
-        triangles.append((start, start + 1, start + 2))
+        # P2287: outward normal from a,b,c, but the engine's front face is clockwise (P1319 reversed the
+        # imported props the same way); a,b,c order drew the hat inside out.
+        triangles.append((start, start + 2, start + 1))
 
     def tube(rings, sides, white=False):
         points = [[(x + r*math.cos(i*math.tau/sides), r*math.sin(i*math.tau/sides), z)
