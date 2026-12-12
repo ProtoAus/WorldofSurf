@@ -1,5 +1,22 @@
 # BACKLOG.md
 
+## P2285 QuakeC trap: `x = a && b` stores `a` (12 Dec 2026)
+- fteqcc binds `=` tighter than `&&` and `||` (comparisons and `?:` still bind tighter than `=`). Compiled with the
+  build's own fteqcc and `#pragma target FTE`: `x = a && b;` is `STORE_F a, x; AND_F a, b, temp` (the AND is thrown
+  away), `y = a < b && c;` stores `a < b`, `w = !a || b;` stores `!a`. No warning. Bracketing fixes it: `x = (a && b);`.
+- P2285 found it in cl_body.qc (`quake = qp_mi && (pb_lf & PBL_QUAKE)` was `quake = qp_mi`: every player already looked
+  Quake to a viewer with it on) and fixed that line. Unbracketed assignments of the same shape still on main (12 Dec):
+  - client/cl_quakecrash.qc:117 `hit_ok = trace_fraction < 1 && ...` -> only the fraction test (remote crash blood)
+  - client/cl_quakeplayer.qc:480 `qp_wallpoint_ok = trace_fraction < 1 && ...` -> only the fraction test (local crash)
+  - client/cl_quakepile.qc:234 `still = QP_PileStill(e) && QP_PileStill(gun) && ...` -> the body alone (all three still run)
+  - client/cl_triggers.qc:2273 `tg_route_live = tg_route_map && ...` and :2352 `k = tg_route_live && ...`
+  - shared/sh_uikit.qc:409 `hot = live && sui_is_hovered(id);` -> `hot = live`
+  - menu/m_friends.qc:841 `fresh = mf_online_seen > 0 && ...` -> the first comparison only
+  - server/sv_saveloc.qc:7201 `stopped = !SV_SaveLocAllowed(e, TRUE) || !SL_Fresh(e, blk);` -> the first test only
+  Found with a one-line-statement scan; multi-line statements and `if (c) x = a && b;` forms were not scanned. Each fix
+  changes behaviour that has shipped, so each wants its own check. A compiler warning for an unbracketed `&&`/`||` on
+  the right of `=` (qclib) would catch new ones.
+
 ## P2283 Vulkan rain streaks, and why Vulkan runs slower on surf_tensor2's start zone (12 Dec 2026)
 - FRAME RATE (no change made; Lex's call): at surf_tensor2's start zone OpenGL runs ~590 fps and Vulkan ~420 (RTX 2080 SUPER,
   1280x720, 4x MSAA, Lex's mounts, CPU-bound). Patch 2249's Vulkan beta profile (vk_source_effects 1, hl2_water -1 = 2 on

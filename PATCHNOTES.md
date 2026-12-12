@@ -21,6 +21,12 @@
 
 ## next
 
+### P2285 Quake player models are your choice
+
+- New Settings > Controls row: Quake player models, off or on. It does the same as `quake` / `quake off` and needs the Steam copy of Quake.
+- On, every player you see is a Quake soldier in their own colours, whether or not they own Quake. Off, everyone is stock. Only your own screen changes.
+- Other players' wall crashes now leave Quake ragdolls on your screen even when they don't use Quake themselves, and their shots play on their Quake body. Needs the updated lobby.
+
 ### P2284 Full water and glass reflections on by default
 
 - Source water now reflects and refracts by default on OpenGL as well as Vulkan, and glass refracts, as in Half-Life 2. Graphics > Water and Glass still offer the cheaper modes, and a mode you chose yourself stays.

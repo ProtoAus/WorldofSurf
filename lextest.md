@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2285 Quake player models, the viewer's choice
+
+- Needs the next client and lobby (qw + cs together). Settings > Controls > Quake player models: switch on, join a lobby with a friend who does NOT have Quake on. They should look like a Quake soldier in their own Body/Belt colours, and when they crash into a wall you should see their Quake ragdoll fall. Switch off: everyone stock again, no restart. Their screen is unaffected either way.
+- Not rig-tested: other players' shots on their Quake body (the rig fired no weapon), Windows, the Settings row's click (the rig set the cvar; the row showed on/off from it).
+
 ## P2283 Vulkan rain
 
 - Needs the P2283 engine and csprogs (the next release, or a local game after a dev install). On surf_tensor2's start zone, switch between OpenGL and Vulkan: the rain streaks should look the same (thin and soft, not thick bars on Vulkan).

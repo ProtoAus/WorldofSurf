@@ -194,7 +194,9 @@ float() Body_Predraw =
 	local float duck, quake;
 	local vector rgb, org, kit;
 
-	quake = qp_mi && (self.pb_lf & PBL_QUAKE);
+	// P2285: every player. The old `quake = qp_mi && (self.pb_lf & PBL_QUAKE)` compiled as
+	// `(quake = qp_mi) && ...` (fteqcc binds = tighter than && and ||), so it already ignored PBL_QUAKE.
+	quake = (qp_mi != 0);
 	if (!self.pb_n || (spc_hideslot && self.pb_slot == spc_hideslot) || pb_hideothers ||
 	    (qp_mi && self.pb_slot == (player_localnum + 1)))
 	{

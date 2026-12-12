@@ -293,10 +293,11 @@ void(entity p) Pose_QuakeCrash =
 {
 	local entity anchor, to, oldmsg;
 	local vector o, n, v;
-	local float loss, slot, i, sent;
+	local float loss, slot, i, sent, quake;
 	loss = p.qp_crash_loss;
 	p.qp_crash_loss = 0;
-	if (!loss || time < p.qp_crash_cool || !Pose_QuakeReady(p) || !p.lobby_av) return;
+	if (!loss || time < p.qp_crash_cool || !p.lobby_av) return;
+	quake = Pose_QuakeReady(p);
 	p.qp_crash_cool = time + 1.65;
 	o = p.qp_crash_org;
 	n = p.qp_crash_normal;
@@ -311,6 +312,7 @@ void(entity p) Pose_QuakeCrash =
 	{
 		to = edict_num(i);
 		if (to == p || clienttype(to) != CLIENTTYPE_REAL || infokey(to, "_qcrash") != "1") continue;
+		if (!quake) if (infokey(to, "_qall") != "1") continue; // P2285: see QP_Refresh's _qall
 		if (!checkpvs(to.origin + to.view_ofs, anchor)) continue;
 		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
 		WriteByte(MSG_MULTICAST, QP_EV_CRASH);
@@ -480,8 +482,8 @@ void(entity av, entity p) Pose_Look =
 void(entity p) Pose_WeaponEvent =
 {
 	local entity av;
-	if (!Pose_QuakeReady(p)) return;
-	p.qp_stat = ((floor(p.qp_stat / 1024) % 4095) + 1) * 1024 + p.weapon * 8 + (p.weaponframe & 7);
+	if (Pose_QuakeReady(p)) // the owner's own Quake avatar (STAT_QP_SHOT)
+		p.qp_stat = ((floor(p.qp_stat / 1024) % 4095) + 1) * 1024 + p.weapon * 8 + (p.weaponframe & 7);
 	av = p.lobby_av;
 	if (!av || !av.SendEntity) return;
 	av.pb_wev = p.weaponframe;
@@ -504,7 +506,8 @@ float(entity to, float sf) Pose_Send =
 		f = f | PB_POSE | PB_SPEC | PB_RUN | (sf & PB_STATE);
 	reader = to ? infokey(to, "_qmd5v2") : "";
 	if ((sf & PB_SHOT) && to && p && to != p && self.pb_wep && time - self.pb_weptime < 0.18)
-	if ((self.pb_lk1_y & PBL_QUAKE) && reader == "1")
+	if (reader == "1")
+	if ((self.pb_lk1_y & PBL_QUAKE) || infokey(to, "_qall") == "1") // P2285
 		f = f | PB_SHOT;
 
 	// A 0.1.89 reader interpreted PB_RAMP as an additional two-byte shot.

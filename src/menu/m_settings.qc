@@ -276,6 +276,12 @@ void() MSet_Controls =
 	cy = MSet_Row("Joke screens", "GHEY / WASTED / YOU DIED on surf maps (hud_jokes)");
 	hit = MSet_Seg("set_jokes", cy, "off|on", cvar("hud_jokes") ? 1 : 0);
 	if (hit >= 0) MM_Seta("hud_jokes", ftos(hit));
+	// P2285: the engine's `quake` command mounts Steam files, so only local-level text may run it.
+	cy = MSet_Row("Quake player models", "Every player as a Quake soldier");
+	hit = MSet_Seg("set_quakemodels", cy, "off|on", cvar("cl_quake_player") ? 1 : 0);
+	if (hit >= 0)
+	if (checkbuiltin(localcmd_local))
+		localcmd_local(hit ? "quake on\n" : "quake off\n");
 };
 
 void() MSet_Audio =
