@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## P2293 Christmas follow-ups (13 Dec 2026)
+- Deep snow vs floor snow brightness spreads -13..+10% across maps (XMAS_PATCHK 2.4, one constant): the floor shader's
+  snow_light/overbright path and the patch's differ near saturation (sunny colinblaster) and in dim maps (utopia).
+- getlight(org, 1) reads style 0 only (no lightstyles) and a displacement floor's base-face lightmap rectangle.
+- The colinblaster chunk list is per map (tools/winter_chunks.py --cell 4096); a regenerated winter_theme.py mesh needs
+  winter_chunks.py run again or the chunk boxes no longer match.
+- Vulkan: none of the deep snow, the chunked caps or the snow PVS mask (GLSL only, as P2287).
+
 ## P2291 owner-copy follow-ups (12 Dec 2026)
 - Owner copies (sv_archive_stream.qc Ar3_*) move ~9 KB a frame (AR3_STEPS counts lines): a 300 MB run takes minutes
   and other finishers' copies on that lobby wait behind it. Budget by bytes or let small jobs go first.

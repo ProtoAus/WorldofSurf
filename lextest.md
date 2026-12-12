@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2293 Christmas mode tuning
+
+- Needs the next client (engine + hl2 plugin + scripts/glsl/models) and its csprogs; OpenGL. Type xmas_cvars for every setting.
+- surf_tensor2 / surf_utopia stage starts: the deep snow should look like the floor snow around it (same brightness, a soft ragged edge, up to the walls); walk through it for the two-trench drag. The snowmen and trees should be no brighter than the snow they stand on (r_xmas_proplight, r_xmas_patchlight tune them).
+- surf_colin_blaster_69000: from the start, look up toward the later stages: no white snow pieces in the sky. Snow caps on your own stage's ledges still there.
+- Falling snow: lighter; dots when still, streaks along the motion at speed and when turning (r_snow_spinblur 0.5, r_snow_streakmax 48).
+- Rig-tested only (headless RTX screenshots and frame-time A/Bs, xmastune-20261212-77); not on Windows, not on Vulkan.
+
 ## P2291 Lobby finishes
 
 - Needs the next lobby update (server code), after the backend update with P2292. Finish a few runs on a lobby: the finish line, banner and results card look as before for a clean run, and no "unranked (input check ...)" lines appear.
