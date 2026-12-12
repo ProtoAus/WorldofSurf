@@ -3973,6 +3973,192 @@ def case_keytimes():
           "keytimes: a pre-1594 journal says nothing about key timing")
 
 
+WIN_HOTPLUG = [("keyboard", "-", "system"), ("mouse", "-", "system"),
+               ("mouse", "0", "\\\\?\\HID#VID_DEAD&PID_BEEF&Col01")]
+
+
+def _hotplug_run(rawmice=1, devices=None):
+    """A Windows journal whose mouse leaves and comes back (a USB KVM switch)."""
+    j = Journal(rawmice=rawmice, rawkbds=0, devices=WIN_HOTPLUG if devices is None else devices)
+    yaw = 0.0
+    for i in range(4):
+        j.frame(100 + i)
+        j.mouse(2, 0)
+        yaw += j.k * 2
+        j.view(2, 0, 10.0, yaw)
+    return j, yaw
+
+
+def case_device_hotplug():
+    """Patch 2289: 'dev-'/'dev+' are facts about the run, dt 0, never events or a verdict."""
+    path = "\\\\?\\HID#VID_DEAD&PID_BEEF&Col01"
+    j, yaw = _hotplug_run()
+    j.lines.append('dev- 0 %.6f mouse 0 0 "%s"' % (j.clock, path))
+    j.frame(110)
+    j.lines.append('dev+ 0 %.6f mouse 0 1 "%s"' % (j.clock + 0.0001, path))	# ahead of the dt sum, inside the journal
+    j.mouse(1, 0)
+    yaw += j.k
+    j.view(1, 0, 10.0, yaw)
+    r = run(j.end())
+    check(r.ok, "hot-plug: a mouse leaving and returning is not a fault (%s)" % (r.faults[:1] or "none"))
+    check(r.info.get("device_changes") == "1 arrived, 1 left",
+          "hot-plug: counted (%r)" % r.info.get("device_changes"))
+    check(has_note(r, "(devid 0) left at t=") and has_note(r, "(devid 0) arrived at t="),
+          "hot-plug: each change is said, with its devid")
+    check(not has_note(r, "unknown record kind"), "hot-plug: the records are known")
+    check(not has_fault(r, "claimed by two devices"), "hot-plug: the returning mouse keeps its devid")
+    check(r.info.get("identity", "").startswith("exact"), "hot-plug: the identity still holds across it")
+
+    # A name with spaces is the rest of the line, as in `dev`.
+    j, yaw = _hotplug_run()
+    j.lines.append('dev+ 0 %.6f mouse unset 2 "USB Receiver Mouse"' % j.clock)
+    r = run(j.end())
+    check(r.ok and has_note(r, "'USB Receiver Mouse' (devid unset) arrived"),
+          "hot-plug: a quoted name with spaces survives (%s)" % (r.faults[:1] or r.notes[-1:]))
+
+    # Launched with no mouse: the header fault stands, and the arrival is said beside it.
+    j, yaw = _hotplug_run(rawmice=0, devices=[("keyboard", "-", "system"), ("mouse", "-", "system")])
+    j.lines.append('dev+ 0 %.6f mouse unset 1 "%s"' % (j.clock, path))
+    r = run(j.end())
+    check(has_fault(r, "rawinput 1 but rawmice 0"), "late mouse: the header contradiction is still a fault")
+    check(has_note(r, "a mouse arrived at t="), "late mouse: and the arrival is named beside it")
+
+    for bad, why in (('dev+ 7 0.1 mouse 0 1 "a"', "carries dt"),
+                     ('dev- 0 -0.5 mouse 0 0 "a"', "unusable time or count"),
+                     ('dev+ 0 0.1 mouse 0 -1 "a"', "unusable time or count"),
+                     ('dev+ 0 0.1 mouse 01 1 "a"', "is not one the engine writes"),
+                     ('dev+ 0 0.1 mouse', "expected 7"),
+                     ('dev- 0 0.1 mouse 0 1', "expected 7"),     # no name: the engine always writes one
+                     ('dev+ 0 999.0 mouse 0 1 "a"', "but the journal closes at")):
+        j, yaw = _hotplug_run()
+        j.lines.append(bad)
+        r = run(j.end())
+        check(has_fault(r, why), "malformed %r: faulted (%s)" % (bad, r.faults[:1] or "none"))
+
+
+def case_device_changes_dropped():
+    """Patch 2289: 'dev!' says the engine dropped device changes (its ring was full); a fact, never a fault."""
+    path = "\\\\?\\HID#VID_DEAD&PID_BEEF&Col01"
+    j, yaw = _hotplug_run()
+    j.lines.append('dev- 0 %.6f mouse 0 0 "%s"' % (j.clock, path))
+    j.lines.append("dev! 0 3")
+    j.frame(120)
+    j.lines.append("dev! 0 2")
+    r = run(j.end())
+    check(r.ok, "dropped changes: not a fault (%s)" % (r.faults[:1] or "none"))
+    check(not has_note(r, "unknown record kind"), "dropped changes: 'dev!' is a known record")
+    check(r.info.get("device_changes_dropped") == 5, "dropped changes: 5 summed (%r)" % r.info.get("device_changes_dropped"))
+    check(has_note(r, "records are incomplete"), "dropped changes: said, with what it means")
+    check(r.info.get("device_changes") == "0 arrived, 1 left", "dropped changes: the written change still listed")
+
+    j, yaw = _hotplug_run()
+    r = run(j.end())
+    check("device_changes_dropped" not in r.info and not has_note(r, "records are incomplete"),
+          "no dropped changes: nothing said")
+
+    for bad, why in (("dev! 4 1", "carries dt"),
+                     ("dev! 0 0", "not a usable positive count"),
+                     ("dev! 0 -1", "not a usable positive count"),
+                     ("dev! 0", "has 2 fields, expected 3")):
+        j, yaw = _hotplug_run()
+        j.lines.append(bad)
+        j.lines.append("dev! 0 1")
+        r = run(j.end())
+        check(has_fault(r, why), "malformed %r: faulted (%s)" % (bad, r.faults[:1] or "none"))
+        check("device_changes_dropped" not in r.info, "malformed %r: no total from a bad file" % bad)
+
+
+def case_touchpad_refused():
+    """Patch 2289: 'po' counts touchpad reports refused (the pad off, or its motion while a mouse that has
+    moved is present), apart from 'i'."""
+    j, yaw = _hotplug_run()
+    j.lines.append("po 0 5")
+    j.frame(120)
+    j.lines.append("po 0 2")
+    r = run(j.end())
+    check(r.ok, "touchpad refused: not a fault (%s)" % (r.faults[:1] or "none"))
+    check(r.info.get("touchpad_refused") == 7, "touchpad refused: 7 summed (%r)" % r.info.get("touchpad_refused"))
+    check(has_note(r, "while the touchpad is off"), "touchpad refused: said as the touchpad off")
+    check(has_note(r, "only its motion while a mouse that had moved was present"),
+          "touchpad refused: the moved-mouse case is named as the touchpad's, an innocent cause")
+    check(not has_note(r, "synthesized input reports"), "touchpad refused: never counted as injected")
+    for bad, why in (("po 3 1", "carries dt"), ("po 0 -1", "not a usable native non-negative")):
+        j, yaw = _hotplug_run()
+        j.lines.append(bad)
+        r = run(j.end())
+        check(has_fault(r, why), "malformed %r: faulted" % bad)
+
+
+def case_other_sources():
+    """Patch 2289: 'src' counts input taken that no enumerated device reported, dt 0; never a fault."""
+    devices = WIN_HOTPLUG + [("synthetic", "1", "nohandle")]
+    j = Journal(rawmice=1, rawkbds=0, devices=devices)
+    yaw = 0.0
+    for i in range(4):
+        j.frame(100 + i)
+        j.mouse(3, 0, dev=1)            # remote play's handle-less motion, on its own device
+        yaw += j.k * 3
+        j.view(3, 0, 10.0, yaw)
+        j.lines.append("src 0 0 0 0 1 0 32")
+    j.frame(110)
+    j.key(True, 57, us=40)              # a key another program sent, taken as an ordinary '+'
+    j.lines.append("src 0 3 2 1 0 0 3")
+    j.view(0, 0, 10.0, yaw)
+    r = run(j.end())
+    check(r.ok, "other sources: not a fault (%s)" % (r.faults[:1] or "none"))
+    check(not has_note(r, "unknown record kind"), "other sources: 'src' is a known record")
+    check(r.info.get("other_sources") ==
+          "keys 3, clicks/wheel 2, handle-less buttons/wheel 1, handle-less motion 4",
+          "other sources: summed by kind (%r)" % r.info.get("other_sources"))
+    check(r.info.get("other_sources_from") == "posted, another program, no device handle",
+          "other sources: the source bits named (%r)" % r.info.get("other_sources_from"))
+    check(has_note(r, "no enumerated device reported reached the game"), "other sources: said, as a fact")
+    check(not has_note(r, "devid 1 produced"), "other sources: the synthetic device claims its devid")
+    check(not has_note(r, "header says rawmice"), "other sources: the synthetic device is not counted as a mouse")
+    check(r.info.get("identity", "").startswith("exact"), "other sources: the identity holds on its motion")
+
+    # A journal with no 'src' says nothing about it.
+    j, yaw = _hotplug_run()
+    r = run(j.end())
+    check(r.ok and "other_sources" not in r.info and not has_note(r, "no enumerated device"),
+          "no other sources: nothing said")
+
+    for bad, why in (("src 5 1 0 0 0 0 2", "carries dt"),
+                     ("src 0 1 0 0 0 0 128", "unusable count or source mask"),
+                     ("src 0 -1 0 0 0 0 0", "unusable count or source mask"),
+                     ("src 0 1 0 0 0 x 2", "unusable count or source mask"),
+                     ("src 0 1 0 0 0 0", "has 7 fields, expected 8")):
+        j, yaw = _hotplug_run()
+        j.lines.append(bad)
+        r = run(j.end())
+        check(has_fault(r, why), "malformed %r: faulted (%s)" % (bad, r.faults[:1] or "none"))
+        check("other_sources" not in r.info, "malformed %r: no total from a bad file" % bad)
+
+
+def case_synthetic_keyboard():
+    """Patch 2289: with in_rawinput_keyboard 1, handle-less keyboard reports land on `keyboard N "nohandle"`."""
+    devices = [("keyboard", "0", "\\\\?\\HID#VID_FEED&PID_0001"), ("keyboard", "1", "nohandle"),
+               ("keyboard", "-", "system"), ("mouse", "-", "system"),
+               ("mouse", "0", "\\\\?\\HID#VID_DEAD&PID_BEEF&Col01")]
+    j = Journal(rawmice=1, rawkbds=1, devices=devices)
+    yaw = 0.0
+    for i in range(3):
+        j.frame(100 + i)
+        j.mouse(2, 0)
+        yaw += j.k * 2
+        j.view(2, 0, 10.0, yaw)
+    j.key(True, 57, us=40, dev=1)
+    j.key(False, 57, us=40, dev=1)
+    j.lines.append("src 0 1 0 0 0 0 32")
+    r = run(j.end())
+    check(r.ok, "synthetic keyboard: not a fault (%s)" % (r.faults[:1] or "none"))
+    check(not has_note(r, "no device in the table claims it (keyboard namespace)"),
+          "synthetic keyboard: it claims its devid")
+    check(r.info.get("devices", "").startswith("5 enumerated: 1 keyboard, 1 mouse"),
+          "synthetic keyboard: not counted as hardware (%r)" % r.info.get("devices"))
+    check(r.info.get("other_sources") == "keys 1", "synthetic keyboard: its key counted (%r)" % r.info.get("other_sources"))
+
+
 def main():
     print("test_hidcheck.py -- the Patch 293 yaw identity\n")
     for fn in (case_clean, case_latewarp_record_is_a_note, case_mutated_delta, case_subtle_mutation,
@@ -4037,7 +4223,9 @@ def main():
                case_postcap_records, case_backend_count_availability,
                case_backend_trailer_isolation, case_review_rejected_observations,
                case_review_malformed_boundaries, case_review_boundary_prefix_timing,
-               case_keys_dropped_by_guard, case_modules_tripwire, case_hooks_tripwire, case_keytimes):
+               case_keys_dropped_by_guard, case_modules_tripwire, case_hooks_tripwire, case_keytimes,
+               case_device_hotplug, case_device_changes_dropped, case_touchpad_refused, case_other_sources,
+               case_synthetic_keyboard):
         print("%s:" % fn.__name__)
         fn()
         print("")

@@ -36,7 +36,16 @@ WHAT IT CHECKS
   * Patch 468's 'p' records and the two trailer fields they sum to:
     handle-less reports ACCEPTED as precision-touchpad input and the digitizer
     reports that armed the window; the accepted total must cover every pointer
-    event on the touchpad's devid, and a `touchpad` device must be in the table.
+    event on the touchpad's devid, and a `touchpad` device must be in the table;
+  * Patch 2289's 'dev+'/'dev-' (a device arriving or leaving mid-journal: a
+    re-plug, a USB KVM switch), 'dev!' (such changes the engine dropped) and
+    'po' (touchpad reports refused: while the touchpad is off, or their motion
+    while a mouse that has moved is present), all dt 0 and all
+    reported, never judged -- except a device time past the closing trailer,
+    which the writer cannot produce;
+  * Patch 2289's 'src' (input taken that no enumerated device reported: keys,
+    clicks and wheel another program sent, raw reports with no device handle,
+    touch screen messages, with the sources seen), dt 0, reported, never judged.
 
 And, when the .view sidecar is beside it, that the two describe the same run:
 that the .view's `hid` key agrees that a journal was taken, that the movesequence
@@ -196,13 +205,16 @@ HEAD_P312 = {"input"}
 # Names that are not physical devices: FTE's own fallback paths, enumerated
 # alongside the real hardware.  Excluded when counting mice against `rawmice`.
 # Patch 387 adds the Linux backends' own (X11 core, DGA, one Wayland seat).
-WINDOWS_PSEUDO = {"system", "di", "di7"}
+WINDOWS_PSEUDO = {"system", "di", "di7",
+                  "nohandle"}   # Patch 2289: `keyboard N "nohandle"`, raw keyboard reports with no device handle
 PSEUDO_DEVICES = WINDOWS_PSEUDO | {"x11", "dga", "wayland"}
 # Patch 387: an X11 XTEST slave, listed but never counted as hardware.
-PSEUDO_TYPES = {"xtest"}
+# Patch 2289: `synthetic "nohandle"`, Windows raw reports with no device handle
+# that were taken, likewise (listed once it has a devid).
+PSEUDO_TYPES = {"xtest", "synthetic"}
 # These classes route m/a records into the pointer array. Keyboard and joy IDs
 # are allocated independently, even when the numbers happen to be equal.
-POINTER_TYPES = {"mouse", "touchpad", "tablet", "xtest"}
+POINTER_TYPES = {"mouse", "touchpad", "tablet", "xtest", "synthetic"}
 # Patch 387: only a Linux backend enumerates `keyboard - "x11"|"wayland"`.
 NONWIN_KEYBOARDS = {"x11", "wayland"}
 # K_MOUSE1-5, K_MWHEELDOWN/UP, K_MOUSE6-10 (engine client/keys.h).
@@ -370,7 +382,8 @@ KINDS = {
     "o": 1,     # kbdobserve
     # Patch 1576: key presses in_keyguard DROPPED since the last such record (dt 0),
     # a held key's repeats once. The guard takes them out of the observer's pending
-    # set, so they are not among the 'y' presses; they have no '+' record.
+    # set, so they are not among the 'y' presses; they have no '+' record. Engines
+    # since Patch 2289 drop nothing and never write it ('src' counts such keys).
     "kd": 1,    # dropped
     # Patch 468: handle-less reports ACCEPTED as precision-touchpad input since
     # the last such record, the digitizer reports that armed the window, and
@@ -393,7 +406,30 @@ KINDS = {
     # through. Its ABSENCE is therefore the positive claim "nothing touched them",
     # which is the case on 100.000000% of measured honest frames.
     "d": 2,     # rawdx rawdy
+    # Patch 2289, all dt 0: handle-less reports refused because a precision
+    # touchpad had just reported contact, while in_rawinput_touchpad is 0 or
+    # for their motion while a mouse that has moved is present (counted apart
+    # from injected; never in 'i'), raw input devices that
+    # arrived or left mid-journal (a re-plug, a USB KVM switch, a Bluetooth
+    # reconnect), and such changes the engine's hand-off ring dropped (more than
+    # it holds inside one frame).  The device name is quoted and may hold
+    # spaces, so 'dev+'/'dev-' are variable and parsed in their branch.
+    "po": 1,    # refused
+    "dev+": None,   # abs type devid count "name"
+    "dev-": None,
+    "dev!": 1,  # dropped
+    # Patch 2289, dt 0: input TAKEN since the last such record that no enumerated
+    # device reported -- key messages and app commands, click and wheel messages
+    # (both only those Windows did not report as hardware), raw reports with no
+    # device handle taken for their buttons/wheel and for their motion (events on
+    # the `synthetic` device), touch screen messages -- and SRC_FROM bits for
+    # the sources seen. An annotation; the input itself is its own events.
+    "src": 6,   # keys pointer rawbtn rawmove touch from
 }
+
+SRC_KINDS = ("keys", "clicks/wheel", "handle-less buttons/wheel", "handle-less motion", "touch screen")
+SRC_FROM = ((1, "posted"), (2, "another program"), (4, "the system"), (8, "another thread"),
+            (16, "keyboard hook"), (32, "no device handle"), (64, "another value"))
 
 BACKEND_COUNT_FIELDS = {"i": ("injected", "unenum"), "b": ("legacy_presses",),
                         "p": ("touchpad", "touchpad_digitizer_reports", "touchpad_releases")}
@@ -754,11 +790,14 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
             if nonwin:
                 if mice == 0:
                     r.note("rawmice 0 on a non-Windows backend: no XInput2 relative "
-                           "pointer was bound (x11_allow_xi2 0, -noxi2, no XInput2, "
-                           "or a Wayland compositor without relative-pointer/"
-                           "pointer-constraints); pointer motion is OS-accelerated "
-                           "core/compositor motion and the server demotes the run "
-                           "(TF_NOPROFILE).")
+                           "pointer was bound when the journal began (x11_allow_xi2 0, "
+                           "-noxi2, no XInput2, a Wayland compositor without "
+                           "relative-pointer/pointer-constraints, or no mouse plugged "
+                           "in at that moment). Until one is bound, pointer motion is "
+                           "OS-accelerated core/compositor motion. Before Patch 2289 the "
+                           "client published this count as its grant and the server "
+                           "demoted such a run (TF_NOPROFILE); since then the grant is "
+                           "whether the raw path is available.")
             elif raw == "1" and mice == 0:
                 r.fault("rawinput 1 but rawmice 0 -- raw input was REQUESTED and "
                         "never granted, so every delta here is an OS-summed, "
@@ -815,6 +854,15 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     padrep = 0
     padrel = 0
     saw_p = False
+    padoff = 0          # Patch 2289: summed from the 'po' records
+    bad_padoff = False
+    srctot = [0] * len(SRC_KINDS)   # Patch 2289: summed from the 'src' records
+    srcfrom = 0
+    saw_src = False
+    bad_src = False
+    devchanges = []     # Patch 2289: (lineno, '+'/'-', abs, type, devid, count, name) from 'dev+'/'dev-'
+    devlost = 0         # Patch 2289: summed from the 'dev!' records
+    bad_devlost = False
     presses = 0         # Patch 309: '+' with prev 0 -- a key actually pressed
     repeats = 0         # Patch 309: '+' with prev 1 -- OS auto-repeat
     orphan_rel = 0      # Patch 309: '-' with prev 0 -- a release with no press
@@ -1120,6 +1168,10 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 bad_pointer = True
             if kind == "d":
                 bad_observers.add(kind)
+            if kind == "src":
+                bad_src = True
+            if kind == "dev!":
+                bad_devlost = True
             continue
 
         # Parse BOTH coordinates before changing the window. The catch-all only
@@ -1337,6 +1389,80 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
             if drel is not None:
                 padrel += drel
             saw_p = True
+        elif kind == "po":
+            # Patch 2289. Not an event, written with dt 0 like 'kd'.
+            if tok[1] != "0":
+                bad_padoff = True
+                r.fault("line %d: 'po' carries dt %s; the engine writes it with dt 0"
+                        % (lineno + 1, tok[1]))
+            try:
+                padoff += _native_report_delta(tok[2])
+            except ValueError:
+                bad_padoff = True
+                r.fault("line %d: 'po' count is not a usable native non-negative count" % (lineno + 1))
+        elif kind == "src":
+            # Patch 2289. Not an event, written with dt 0 like 'kd'.
+            if tok[1] != "0":
+                bad_src = True
+                r.fault("line %d: 'src' carries dt %s; the engine writes it with dt 0"
+                        % (lineno + 1, tok[1]))
+            try:
+                vals = [_native_report_delta(t) for t in tok[2:2 + len(SRC_KINDS)]]
+                frm = _native_report_delta(tok[2 + len(SRC_KINDS)])
+                if frm >= 128:
+                    raise ValueError("unknown source bits")
+            except ValueError:
+                bad_src = True
+                r.fault("line %d: 'src' has an unusable count or source mask" % (lineno + 1))
+            else:
+                for k, v in enumerate(vals):
+                    srctot[k] += v
+                srcfrom |= frm
+                saw_src = True
+        elif kind in ("dev+", "dev-"):
+            # Patch 2289. Not an event, written with dt 0. abs is when the backend
+            # saw the change; the line sits where the main thread wrote it, so abs
+            # may run ahead of the dt sum by up to a frame, never past 'end'.
+            dp = lines[lineno].strip().split(None, 6)
+            if tok[1] != "0":
+                r.fault("line %d: %r carries dt %s; the engine writes it with dt 0"
+                        % (lineno + 1, kind, tok[1]))
+                continue
+            if len(dp) < 7:
+                r.fault("line %d: %r has %d fields, expected 7 (dt abs type devid count \"name\")"
+                        % (lineno + 1, kind, len(dp)))
+                continue
+            name = dp[6]
+            if len(name) >= 2 and name[0] == '"' and name[-1] == '"':
+                name = name[1:-1]
+            try:
+                when = _finite_clock(dp[2])
+                if when < 0:
+                    raise ValueError("negative")
+                count = _native_unsigned_count(dp[5])
+            except ValueError:
+                r.fault("line %d: %r has an unusable time or count" % (lineno + 1, kind))
+                continue
+            if not _devid(dp[4]):
+                r.fault("line %d: %r devid %r is not one the engine writes ('unset' or %%u)"
+                        % (lineno + 1, kind, dp[4][:24]))
+                continue
+            devchanges.append((lineno + 1, kind[3], when, dp[3], dp[4], count, name))
+        elif kind == "dev!":
+            # Patch 2289. Not an event, written with dt 0: device changes the
+            # engine dropped since the last one, so the 'dev+'/'dev-' list is short.
+            if tok[1] != "0":
+                bad_devlost = True
+                r.fault("line %d: 'dev!' carries dt %s; the engine writes it with dt 0"
+                        % (lineno + 1, tok[1]))
+            try:
+                n = _native_unsigned_count(tok[2])     # %u
+                if n == 0:
+                    raise ValueError("the engine writes it only for a drop")
+                devlost += n
+            except ValueError:
+                bad_devlost = True
+                r.fault("line %d: 'dev!' count is not a usable positive count" % (lineno + 1))
         elif kind == "c":
             # Patch 310: a render-integrity cvar changed mid-journal.
             nm = tok[2]
@@ -1595,12 +1721,11 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                         "already hold %d" % (t_injected, injected))
             if t_injected and "injected" not in bad_backend_counts:
                 r.note("%d core XTEST reports (synthesized input: xdotool, "
-                       "x11vnc, Barrier/Synergy/Input Leap, XKB MouseKeys) were "
-                       "REJECTED while the pointer was grabbed. They did NOT "
-                       "reach the game. Evidence of an attempt -- review, never "
-                       "auto-reject. Only core XTEST requests are caught; an "
-                       "empty count does not mean nothing was injected."
-                       % t_injected)
+                       "x11vnc, Barrier/Synergy/Input Leap, XKB MouseKeys) "
+                       "arrived while the pointer was grabbed. A client before "
+                       "Patch 2289 rejected them; since then they reach the game "
+                       "as the engine's pointer rule allows. Review, never "
+                       "auto-reject." % t_injected)
         elif t_injected < 0 or t_unenum < 0:
             r.note("the input backend does not count rejected reports "
                    "(injected=%d unenum=%d); this is not Windows raw input, "
@@ -1641,18 +1766,19 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
             # accuse a named person over their screen reader.
             if t_injected and "injected" not in bad_backend_counts:
                 r.note("%d synthesized input reports (no device handle) were "
-                       "REJECTED by raw input during this journal. They did "
-                       "NOT reach the view. This is evidence of an attempt, "
-                       "not of a successful cheat, and it has innocent causes "
-                       "(remote desktop, accessibility and screen-sharing "
-                       "tools all synthesize input) -- review, never auto-"
-                       "reject." % t_injected)
+                       "REJECTED by raw input during this journal (since Patch "
+                       "2289 their motion only: buttons and wheel are taken and "
+                       "counted in 'src'). The refused part did NOT reach the "
+                       "view. This has innocent causes (remote desktop, "
+                       "accessibility and screen-sharing tools all synthesize "
+                       "input) -- review, never auto-reject." % t_injected)
             if t_unenum and "unenum" not in bad_backend_counts:
-                r.note("%d reports came from a real device that was never "
-                       "enumerated -- a mouse plugged in after startup, or an "
-                       "RDP device excluded by in_rawinput_rdp. That device's "
-                       "motion is going nowhere, which is a usability bug and "
-                       "not a cheating signal." % t_unenum)
+                r.note("%d reports came from a real device that raw input "
+                       "refused -- an RDP device excluded by in_rawinput_rdp, or "
+                       "(on a client before Patch 2289, which adds a device that "
+                       "arrives later) a mouse plugged in after startup. That "
+                       "device's motion went nowhere, which is a usability bug "
+                       "and not a cheating signal." % t_unenum)
 
         # ---- the legacy click path (engine Patch 307) ----------------------
         #
@@ -2392,6 +2518,55 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                                           "nothing about whether the file has "
                                           "events: injected ones carry a devid "
                                           "no device owns.")
+
+    # Patch 2289: devices that arrived or left mid-journal.  Facts about the
+    # run, never a verdict: a re-plugged dongle, a USB KVM switch and a
+    # Bluetooth reconnect all do this.  A returning device carries its old
+    # devid; 'unset' is one that had not reported yet.  The only fault is a
+    # time the writer cannot produce: one past the closing trailer.
+    if devchanges:
+        arrived = sum(1 for d in devchanges if d[1] == "+")
+        r.info["device_changes"] = "%d arrived, %d left" % (arrived, len(devchanges) - arrived)
+        for ln, sign, when, dtype, did, count, name in devchanges:
+            if end_seen and not bad_clock and not bad_boundary_clock and when > clock + TIME_EPS:
+                r.fault("line %d: 'dev%s' says t=%.6f but the journal closes at %.6f"
+                        % (ln, sign, when, clock))
+        for ln, sign, when, dtype, did, count, name in devchanges[:12]:
+            r.note("line %d: %s %r (devid %s) %s at t=%.3f s; %d present after it"
+                   % (ln, dtype, name, did, "arrived" if sign == "+" else "left",
+                      when, count))
+        if len(devchanges) > 12:
+            r.note("%d more device arrivals/removals are not listed" % (len(devchanges) - 12))
+        if (head.get("rawmice") == "0" and not nonwin
+                and any(d[1] == "+" and d[3] == "mouse" for d in devchanges)):
+            first = next(d for d in devchanges if d[1] == "+" and d[3] == "mouse")
+            r.note("a mouse arrived at t=%.3f s (line %d): from then on its motion is raw "
+                   "input, not the cursor path the header's rawmice 0 describes" % (first[2], first[0]))
+    if devlost and not bad_devlost:
+        r.info["device_changes_dropped"] = devlost
+        r.note("%d device arrival(s)/removal(s) were dropped by the engine before they could be "
+               "written (more than its hand-off ring holds inside one frame), so the 'dev+'/'dev-' "
+               "records are incomplete; the 'dev'/'devmap' tables still give the device set at each end "
+               "(Patch 2289)." % devlost)
+    if padoff and not bad_padoff:
+        r.info["touchpad_refused"] = padoff
+        r.note("%d handle-less mouse report(s) were refused because a precision touchpad had "
+               "reported contact within the last half second: the whole report while the "
+               "touchpad is off (in_rawinput_touchpad 0), or only its motion while a mouse "
+               "that had moved was present (the pad's taps and clicks still count). A laptop "
+               "with a mouse plugged in does this; counted apart from injected input, and the "
+               "refused part did not reach the game (Patch 2289)." % padoff)
+    # Patch 2289: input the game took that no enumerated device reported. Facts
+    # for review, never a verdict: remote play, Steam Input, remappers, software
+    # KVMs and on-screen keyboards all send input this way.
+    if saw_src and not bad_src and any(srctot):
+        r.info["other_sources"] = ", ".join("%s %d" % (n, v) for n, v in zip(SRC_KINDS, srctot) if v)
+        froms = [n for b, n in SRC_FROM if srcfrom & b]
+        r.info["other_sources_from"] = ", ".join(froms) if froms else "not given"
+        r.note("input that no enumerated device reported reached the game: %s (from: %s). "
+               "Remote play, Steam Input, remappers, software KVMs, touch screens and "
+               "on-screen keyboards send input this way (Patch 2289) -- review, never "
+               "auto-reject." % (r.info["other_sources"], r.info["other_sources_from"]))
 
     # THE IDENTITY IS CHECKED BEFORE THE FRAME-MARKER BAIL-OUT, deliberately.
     # It reads 'v' records, which are written per accumulate-frame by the client;

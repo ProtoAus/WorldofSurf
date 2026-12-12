@@ -2879,7 +2879,8 @@ def _check_rec(r, path, verbose=False, *, data=None):
                 r.fault("line %d: 'portal' has a non-numeric origin or velocity"
                         % ln)
         # Patch 376: additive.  Format is a fault; ring != read is evidence, so
-        # a note (pm_verify HOLDs on it).
+        # a note (pm_verify HOLDs on it).  rej is read for shape only (its meaning
+        # narrowed to handle-less reports at engine Patch 2289).
         for mc_index, (ln, a, seen) in enumerate(mcs):
             if (len(a) != 7 or not is_int(a[0]) or not is_int(a[6])
                     or not all(is_float(x) for x in a[2:6])):
