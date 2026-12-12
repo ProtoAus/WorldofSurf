@@ -157,6 +157,13 @@ float() CSQC_WeaponMouse =
 	       (w == FS_WEAPON_KNIFE || w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT || w == FS_WEAPON_GLOCK);
 };
 
+// The CS:GO USP-S, SSG 08 or Glock-18 (P2282's TAB note checks it too).
+string(float w) WP_LegacyModel =
+{
+	return w == FS_WEAPON_USP ? "models/ftesurf/legacy/v_pist_223.mdl" :
+		w == FS_WEAPON_SCOUT ? "models/ftesurf/legacy/v_snip_ssg08.mdl" : "models/ftesurf/legacy/v_pist_glock18.mdl";
+};
+
 string(float w) WP_Model =
 {
 	local string root;
@@ -170,8 +177,7 @@ string(float w) WP_Model =
 		return KCAT_Get(KCAT_Knife(), KCAT_MODEL);
 	}
 	if (WP_LegacyGun(w))
-		return w == FS_WEAPON_USP ? "models/ftesurf/legacy/v_pist_223.mdl" :
-			w == FS_WEAPON_SCOUT ? "models/ftesurf/legacy/v_snip_ssg08.mdl" : "models/ftesurf/legacy/v_pist_glock18.mdl";
+		return WP_LegacyModel(w);
 	if (w == FS_WEAPON_USP) return "models/weapons/v_pist_usp.mdl";
 	if (w == FS_WEAPON_SCOUT) return "models/weapons/v_snip_scout.mdl";
 	if (w == FS_WEAPON_GLOCK)

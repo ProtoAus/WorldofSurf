@@ -384,4 +384,5 @@ client/cl_report.qc
 client/cl_tournament.qc
 client/cl_tourfx.qc         // the tournament's cards, results board and race strip; Tour_Hud prototypes it
 client/cl_gallery.qc        // P1900: hud_gallery, every button/chip/tab drawn by its own code
+client/cl_assetnote.qc      // P2282: after cl_scores/cl_weapon/cl_body/cl_gfx (what it reads), before cl_main (draw)
 client/cl_main.qc

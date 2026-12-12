@@ -407,6 +407,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	registercommand("lightingorigin_info");
 	registercommand("sp_dump");     // P1387: the server's `cmd spdump` asks for it
 	Gfx_RegisterCvars();
+	AN_Register();                  // P2282: hud_assets and `assets`
 	Gal_Register();                 // P1900: hud_gallery
 	GameMode_RegisterCvars();     // P1598: hud_gamemode
 	Vote_RegisterCvars();           // Patch 372: the vote box
@@ -2783,6 +2784,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		// pick the next one, so it has to be the front-most thing on screen and
 		// the first thing offered a click.  See CSQC_InputEvent.
 		Scores_Draw(scr);
+		AN_Draw(scr);                   // P2282: what did not load, top left over the board
 
 		/*
 		  BUILD 48: the results card, over the leaderboard and under the editor.
@@ -3459,6 +3461,8 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Trn_Command(cmd))
 		return TRUE;
 	if (Scores_ConsoleCommand(cmd))
+		return TRUE;
+	if (AN_Command(cmd))              // P2282: `assets`
 		return TRUE;
 
 	// Patch 340: `chat_say`, the console door to the chatbox draft line.

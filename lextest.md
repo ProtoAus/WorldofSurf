@@ -5,6 +5,13 @@
 - Needs the P2283 engine and csprogs (the next release, or a local game after a dev install). On surf_tensor2's start zone, switch between OpenGL and Vulkan: the rain streaks should look the same (thin and soft, not thick bars on Vulkan).
 - The frame rate gap there is the Vulkan beta's full water (see BACKLOG.md P2283): `vk_source_effects 0` gives Vulkan OpenGL's defaults; say which you want as the default.
 
+## P2282 TAB note: Steam content that did not load
+
+- Needs the next client release or lobby client VM; until then a local game in WOS-Client (its csprogs is the P2282 build, backup `csprogs.dat.pre2282-*`). Host a map and hold TAB. With everything installed nothing new shows at the default `hud_assets 1`.
+- `hud_assets 2`: green lines for your knife, guns, arms, player body and the map's packs, amber for a gun not taken out yet. `hud_assets 3`: the pack each file came from. `assets` in the console prints the same list. Is the wording clear, and is the place right (left of the board; on a window narrower than about 1700 px it covers the board's left edge)?
+- To see the red list without uninstalling anything: start once with an empty home, e.g. `HOME=$(mktemp -d) ./ftesurf.sh`, so no Steam game is found; set `cl_viewweapon 1` and pick a CS:GO knife, take it out, then hold TAB on surf_affliction. The rig's shots of that case: `FTESurf-worktrees/assetnote-20261212-an/out/shots-nosteam1080/`.
+- Not tested: the watched player's knife line while spectating, the portal gun line, other players' Quake bodies, a real lobby (map packs there need `cl_automount 1`, the default), Windows.
+
 ## P2281 Ragdoll physics on a worker thread
 
 - Run `WOS-Client/p2271-try.sh` (now the P2281 engine). Host a map, enable the Quake avatar and `cl_quake_pileup 1`, then crash a few times. Bodies should fly, collide and settle as before, about one frame later. Type `r_ragdoll_async 2` to see `ragdoll physics: ... main thread X ms ... worker Y ms` once a second: X should stay near 1 ms or less while Y grows with a big pile. `r_ragdoll_async 0` is the old main-thread path to compare.

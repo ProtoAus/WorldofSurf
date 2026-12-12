@@ -29,6 +29,12 @@
 
 - On Vulkan, rain streaks (surf_tensor2's rain and other maps' particle trails and rain) drew as thick, bright bars. They are now as thin and soft as on OpenGL.
 
+### P2282 TAB screen says which Steam content did not load
+
+- Hold TAB: the top left lists in red any Steam game your knife, guns, gloves, Quake body or the map needs that is missing or did not load, and what it was for, e.g. "CS:GO Legacy not found on this PC: knife Karambit (not drawn)".
+- Nothing extra shows when everything loaded. `hud_assets 2` also lists what did load (green) and what loads when you first use it (amber); `hud_assets 3` adds the game pack each file came from; `hud_assets 0` turns the note off.
+- New console command `assets` prints the whole list with each file and where it loaded from.
+
 ### P2281 Ragdoll physics on its own core
 
 - The Quake crash bodies' physics now runs on a separate worker thread while the main thread draws the frame. In a test with 16 crashes into one pile, the main thread's physics time fell from 7.9 seconds to 0.13 seconds. Its worst second went from 294 ms to 42 ms (a one-time setup when the first body appears), and a busy second from about 220 ms to under 1 ms.

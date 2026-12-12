@@ -1454,6 +1454,7 @@ float rec_sb_cw;                 // one mono character, in pixels
 float rec_sb_rowh;
 float rec_sb_cols;               // table columns in the last drawn frame (`scores status`)
 float sb_szui;                   // the UI face's row size this frame
+float sb_edgex;                  // P2282: the panel's left edge this frame (cl_assetnote.qc)
 
 /*
   Text, at a size the font was actually baked at.
@@ -4180,6 +4181,7 @@ void(vector scr) Scores_Draw =
 	if (flw < min(flfull, flmin))
 		flw = 0;
 	y0 = floor((scr_y - h - vh) * 0.5) + vh;
+	sb_edgex = x0;
 	p  = [x0, y0];
 	sz = [w, h];
 	sui_style_panel(p, sz, ceil(pad * 0.75), 0.98);
