@@ -21,6 +21,13 @@
 
 ## next
 
+### P2291 Fewer runs lost to hitches and leftovers
+
+- Fewer runs are lost to things outside your control: a connection hitch as the run starts, or something another player left changed on the map, no longer turns the run into practice.
+- If a retry's time away cannot be measured, 60 seconds are added to your time instead of the run becoming practice.
+- Players with a different copy of a map can join lobbies again.
+- The segmented-run and hopped-start messages now say exactly what happens.
+
 ### P2292 Cleaner leaderboards
 
 - Leaderboard rows on the website and in game show just the name and the time, without the tags that used to sit beside some names.

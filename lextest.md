@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2291 Lobby finishes
+
+- Needs the next lobby update (server code), after the backend update with P2292. Finish a few runs on a lobby: the finish line, banner and results card look as before for a clean run, and no "unranked (input check ...)" lines appear.
+- Owner history (Local tab, Watch): runs finished on a lobby after the update still show and replay. Older runs too.
+- A map whose copy differs from the lobby's (if you have one): you can join, and the run finishes normally.
+- Not tested in game (static checks, reader tests and a Python model of the owner copy only).
+
 ## P2289 Re-plugged mice and keyboards
 
 - Needs the next client. On Windows: in a lobby, unplug the mouse (or its dongle) and plug it back in, or switch a USB KVM away and back: the view should turn again at once, no in_restart. Hold mouse1 or your jump key while unplugging: nothing should stay held.

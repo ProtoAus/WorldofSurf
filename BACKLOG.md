@@ -1,5 +1,16 @@
 # BACKLOG.md
 
+## P2291 owner-copy follow-ups (12 Dec 2026)
+- Owner copies (sv_archive_stream.qc Ar3_*) move ~9 KB a frame (AR3_STEPS counts lines): a 300 MB run takes minutes
+  and other finishers' copies on that lobby wait behind it. Budget by bytes or let small jobs go first.
+- A full disk can seal a truncated copy: the write loop does not compare bytes written with the part's size before the
+  rename in Ar3_End.
+- data/runs history is never pruned and the copies double its growth; nothing removes orphaned `<rec>.o`,
+  `<rec>.o.p<port>.part` or stale `.todo` files. Needs a cleanup sweep.
+- Temporary names still sit beside the recording; paths near 107 characters cannot get a seal (P1705 follow-up: make
+  temporary files in data/parts under short names, then rename).
+- No test checks that Ar3_Drop matches surfd/recpublic.py's DROP list.
+
 ## P2289 input follow-ups (12 Dec 2026)
 - X11: the "a pointer has moved" latch (gl_vidlinuxglx.c x11_realmoved) is never cleared when that device leaves, unlike
   Windows (in_win.c recomputes it on removal). Falsifier: unplug the only moved mouse, then an XTEST pointer's motion.
