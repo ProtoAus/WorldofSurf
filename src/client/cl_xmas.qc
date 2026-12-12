@@ -63,7 +63,8 @@ void() Xmas_Init =
 	xmas_coverok = ((cvar_type("r_snowcover") & 8) != 0);      // CVAR_TYPEFLAG_ENGINE
 };
 
-float() Xmas_SnowCover = { return (xmas_on && xmas_coverok && cvar("r_xmas_floor") > 0); };
+// OpenGL only: the engine's Vulkan world programs have no snow (ENGINE_PATCHES P2287), so no snow steps there either.
+float() Xmas_SnowCover = { return (xmas_on && xmas_coverok && Milk_Supported() && cvar("r_xmas_floor") > 0); };
 float(float slot) Xmas_HatOn =
 {
 	if (slot < 0 || slot >= 64) return FALSE;
