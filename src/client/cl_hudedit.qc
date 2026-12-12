@@ -677,14 +677,17 @@ string(string id, float row) HE_OptDef =
 		if (row == 10) return "hud_mapfx|Map screen effects|t||"
 		                     "|The map's screen fades and camera shakes.";
 		if (row == 11) return "r_winter_props|Holiday decorations|t||"
-		                     "|Snowmen, trees and gifts on selected event maps when Christmas effects is on. No collision or gameplay changes.";
+		                     "|Snowmen, trees and gifts beside the start and stage zones while Christmas is on. No collision or gameplay changes.";
 		if (row == 12) return "r_mist|Light mist|t||"
 		                     "|Small shader wisps near selected lights. The authored Colin Christmas theme can also enable its bounded mist.";
 		if (row == 13) return "r_colin_winter|Colin Christmas theme|t||"
-		                     "|With Christmas effects on, automatically add Colin's snowy grass/caps, snow, storm sky, audio and mist. Off leaves the separate effect switches in control. Cosmetic only.";
-		if (row == 14) return "r_christmas|Christmas effects|t|||Master for seasonal snow, storm sky, lightning, ambience and decorations. Off by default; existing effect preferences are kept.";
+		                     "|With Christmas on, Colin's map also gets its snowy grass, caps and mist. Cosmetic only.";
+		if (row == 14) return "r_christmas|Christmas|c|2 1 0|auto;on;off|Snow on the floors and in the air, decorations and deep snow at the starts, a slight fog, a snowy colour grade and festive sounds. Auto is on from 1 Dec to 8 Jan.";
 		if (row == 15) return "r_rampwear|Ramp marks|t|||Cosmetic scratches on baked ramps. On by default; dirt has its own strength below.";
 		if (row == 16) return "r_rampwear_dirt|Ramp dirt|c|0 0.5 1|off;half;full|Dirt strength when Ramp marks is on. Off by default; surfaces stay close using raster depth bias.";
+		// P2287.
+		if (row == 17) return "r_xmas_floor|Snowy floors|t|||Snow on every walkable floor while Christmas is on, with snow footsteps. Ramps and walls stay clear.";
+		if (row == 18) return "r_xmas_sounds|Christmas sounds|c|0 0.3 0.6 1|off;quiet;normal;loud|Sleigh bells now and then and a distant ho ho ho, never during a timed run.";
 		return "";
 	}
 

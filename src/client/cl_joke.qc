@@ -382,8 +382,11 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 				{
 					if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.0f -> %.0f u/s)\n", lost, into, entryspeed, exitspeed));
 					if (!qp_doll && !qp_wallat)
-					if (Joke_Crash(crash, QP_CanStartDoll()))
-						QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+					{
+						Xmas_HatCrash(player_localnum, center, jk_pkv, normal);   // P2287
+						if (Joke_Crash(crash, QP_CanStartDoll()))
+							QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+					}
 					jk_have = FALSE;
 				}
 			}

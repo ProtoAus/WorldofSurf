@@ -91,6 +91,7 @@ void() QP_RemoteEvent =
 	e.qr_born = cltime;
 	e.angles = [0, yaw, 0];
 	qp_remote[idx] = e;
+	Xmas_HatCrash(slot - 1, org, vel, normal);   // P2287
 };
 
 float(float slot, vector org, vector velocity) QP_RemoteHidesBody =

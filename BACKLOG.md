@@ -1,5 +1,15 @@
 # BACKLOG.md
 
+## P2287 Christmas mode follow-ups (12 Dec 2026)
+- Vulkan: the floor snow (engine world GLSL) and the game's snow programs (glsl/ftesurf_snow, _snowpatch, _xmasgrade)
+  were only checked on OpenGL; Vulkan needs their SPIR-V/builtin twins (see P2283 below for the pattern).
+- Your own stock body in third person draws no Santa hat (Inv_Draw runs for other players' bodies, ghosts and the
+  profile preview only); the Quake body does (cl_quakeplayer.qc QP_SelfFrame -> Xmas_HatQuake).
+- Other players' stock bodies lose the hat by a speed-drop heuristic (cl_xmas.qc Xmas_BodyCrash), untested online.
+- winter_info / weather_info compared the whole command line and never answered; fixed to argv(0) in P2287.
+- surf_utopia's start is under glass with more roof above it, so no snow falls there (correct, by the rule "only
+  where the sky is open"); say if such maps should snow anyway.
+
 ## P2285/P2286 QuakeC precedence trap -- fixed on main by P2286 (12 Dec 2026)
 - fteqcc binds `=` before `&&`/`||` (`x = a && b` stores a), parses `a && b ? x : y` as `a && (b ? x : y)` and
   `a || b && c` as `(a || b) && c` (AGENT_NOTES "FTEQCC'S PRECEDENCE"). P2286 bracketed all 13 sites on main;

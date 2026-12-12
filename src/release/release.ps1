@@ -424,6 +424,9 @@ $ShipGlobs = @(
     @{ Path = 'ftesurf/gfx/winter';     Filter = '*.txt' }
     @{ Path = 'ftesurf/sound/winter';   Filter = '*.wav' }
     @{ Path = 'ftesurf/sound/winter';   Filter = '*.ogg' }
+    # P2287: Christmas bells, ho ho ho, snow steps and the unlock chime (tools/xmas_sounds.py, original).
+    @{ Path = 'ftesurf/sound/christmas'; Filter = '*.wav' }
+    @{ Path = 'ftesurf/sound/christmas'; Filter = '*.ogg' }
     # P1453: loading-screen map models (tools/loadwire.py); last, so the quoted --mutate indices hold.
     @{ Path = 'ftesurf/gfx/loadwire';   Filter = '*.txt' }
     # P1695: R_SetSky's last stand-in sky (tools/wosdaysky.py, CC0); after loadwire for the same reason.

@@ -423,19 +423,20 @@ int(string texture) GM_Material =
 	return at;
 };
 
-string(string texture, float step) Winter_Footstep;
+string(string texture, float step, float floornz, vector feet) Winter_Footstep;
 float gm_snowstep;
 float() GM_IsSnowFootstep = { return gm_snowstep; };
 
 string(vector org, float step) GM_Sound =
 {
 	local int at, side, choice;
-	local float near;
+	local float near, floornz;
 	local vector p, clipped, ofwd, oright, oup;
 	local string texture, winterwave;
 	gm_snowstep = FALSE;
 	texture = "";
 	traceline(org + '0 0 4', org - '0 0 72', MOVE_NOMONSTERS, world);
+	floornz = (trace_fraction < 1) ? trace_plane_normal_z : 0;
 	// Collision names are16bytes; render names retain the full cubemap VMT path.
 	// FTE's trace id is 1-based; DP_QC_GETSURFACE takes a 0-based index.
 	if (trace_fraction < 1)
@@ -483,11 +484,11 @@ string(vector org, float step) GM_Sound =
 	gm_lasttex = gm_mats[at * GM_FIELDS];
 	gm_lastprop = gm_mats[at * GM_FIELDS + 1i];
 	gm_lastsource = gm_mats[at * GM_FIELDS + 2i];
-	winterwave = Winter_Footstep(texture, step);
+	winterwave = Winter_Footstep(texture, step, floornz, org);
 	if (strlen(winterwave))
 	{
 		gm_snowstep = TRUE;
-		gm_lastprop = "snow"; gm_lastsource = "authored Colin winter";
+		gm_lastprop = "snow"; gm_lastsource = "Christmas snow";
 		return winterwave;
 	}
 	side = (int)step % 2i; choice = ((int)step / 2i) % 2i;

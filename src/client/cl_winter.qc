@@ -12,22 +12,58 @@ float wi_colin, wi_snowsteps;
 entity wi_grass, wi_caps;
 .float wi_radius;
 
-float() Winter_ThemeActive =
+// P2287: r_christmas 0 off, 1 on, 2 auto (the default): on from 1 Dec to 8 Jan by the local date.
+float xmas_season;
+void() Xmas_Date =
 {
-	return (cvar("r_christmas") != 0 && wi_colin && cvar("r_colin_winter") != 0);
+	local string d;
+	local float m, day;
+	d = cvar_string("r_christmas_date");    // "MMDD" pretends that date (tests)
+	if (strlen(d) != 4) d = strftime(TRUE, "%m%d");
+	m = stof(substring(d, 0, 2));
+	day = stof(substring(d, 2, 2));
+	xmas_season = ((m == 12) || (m == 1 && day <= 8));
 };
 
-string(string texture, float step) Winter_Footstep =
+float() Xmas_On =
+{
+	local float v;
+	v = cvar("r_christmas");
+	if (v == 2) return xmas_season;
+	return (v != 0);
+};
+
+// Later in cl_xmas.qc; called from files compiled before it.
+string(vector feet, float step) Xmas_SnowStep;
+string(vector feet, float step) Xmas_QuakeStep;
+float() Xmas_SnowCover;
+float(float slot) Xmas_HatOn;
+void(entity e) Xmas_HatQuake;
+void(float slot, vector org, vector vel, vector normal) Xmas_HatCrash;
+void(entity b) Xmas_BodyCrash;
+
+float() Winter_ThemeActive =
+{
+	return (Xmas_On() && wi_colin && cvar("r_colin_winter") != 0);
+};
+
+// floornz: the ground normal's z under the step. Colin's authored grass keeps its P1317 rule;
+// with Christmas on, every walkable floor the snow cover reaches crunches (cl_xmas.qc).
+string(string texture, float step, float floornz, vector feet) Winter_Footstep =
 {
 	local float pick;
-	if (!Winter_ThemeActive() || wi_snowsteps <= 0) return "";
-	if (strstrofs(strtolower(texture), "grass", 0) < 0) return "";
-	if (wi_snowsteps == 6)
+	if (!Xmas_On()) return "";
+	if (Winter_ThemeActive() && wi_snowsteps > 0 && strstrofs(strtolower(texture), "grass", 0) >= 0)
 	{
-		pick = 1 + 2 * floor(random() * 3) + (step & 1);
-		return sprintf("player/footsteps/snow%g.wav", pick); // mounted CS:S
+		if (wi_snowsteps == 6)
+		{
+			pick = 1 + 2 * floor(random() * 3) + (step & 1);
+			return sprintf("player/footsteps/snow%g.wav", pick); // mounted CS:S
+		}
+		return sprintf("player/footsteps/snow/snow_%02.0f.wav", 1 + floor(random() * 12)); // Momentum fallback
 	}
-	return sprintf("player/footsteps/snow/snow_%02.0f.wav", 1 + floor(random() * 12)); // Momentum fallback
+	if (floornz < 0.7 || !Xmas_SnowCover()) return "";
+	return Xmas_SnowStep(feet, step);
 };
 
 vector() Weather_SnowTint;
@@ -46,7 +82,17 @@ string(float kind) Winter_Model =
 
 void() Winter_Init =
 {
-	registercvar("r_christmas", "0", CVAR_ARCHIVE); // master gate; per-effect settings remain intact
+	registercvar("r_christmas", "2", CVAR_ARCHIVE); // master gate; per-effect settings remain intact
+	registercvar("r_christmas_rev", "0", CVAR_ARCHIVE);
+	registercvar("r_christmas_date", "");
+	// Every archived cvar is saved, default or not (Cvar_WriteVariables), so nearly every config holds the
+	// old default "0": move that to auto once. A later explicit 0 sticks.
+	if (cvar("r_christmas_rev") < 2287)
+	{
+		if (!strcmp(cvar_string("r_christmas"), "0")) cvar_set("r_christmas", "2");
+		cvar_set("r_christmas_rev", "2287");
+	}
+	Xmas_Date();
 	registercvar("r_winter_props", "1", CVAR_ARCHIVE);
 	registercvar("r_colin_winter", "1", CVAR_ARCHIVE); // authored single-map theme; no global cvar writes
 	registercvar("r_mist", "0", CVAR_ARCHIVE); // opt-in until the moving-view budget is qualified
@@ -113,6 +159,7 @@ void() Winter_Load =
 	local entity e;
 
 	Winter_Clear();
+	Xmas_Date();
 	mname = serverkey("map");
 	if (strcmp(wi_map, "")) strunzone(wi_map);
 	wi_map = strzone(mname);
@@ -247,7 +294,7 @@ void() Winter_Frame =
 	local entity e;
 	if (strcmp(wi_map, serverkey("map"))) Winter_Load();
 	wi_drawprop = wi_drawmist = wi_area = 0;
-	if (!cvar("r_christmas")) return;
+	if (!Xmas_On()) return;
 	if (Winter_ThemeActive())
 	{
 		if (wi_grass) { wi_grass.colormod = Weather_SnowTint(); addentity(wi_grass); }
@@ -290,7 +337,7 @@ void() Winter_Frame =
 
 float(string command) Winter_ConsoleCommand =
 {
-	if (strcmp(command, "winter_info")) return FALSE;
+	if (strcmp(argv(0), "winter_info")) return FALSE;   // P2287: the whole line never matched
 	print(sprintf("winter: %s loaded props %g mist %g; submitted props %g mist %g area %.4f\n", wi_map, wi_nprop, wi_nmist, wi_drawprop, wi_drawmist, wi_area));
 	print(sprintf("winter: Colin theme %g grass %g caps %g mounted snow footsteps %g (6 CSS / 12 Momentum); r_colin_winter 0 disables automatic extras\n", Winter_ThemeActive(), wi_grass != world, wi_caps != world, wi_snowsteps));
 	return TRUE;

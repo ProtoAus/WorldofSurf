@@ -328,7 +328,7 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 {
 	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume;
 	local vector delta;
-	local string step;
+	local string step, snow;
 	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
 	e.qp_ducked = ducked != 0;
 	e.scale = QP_StandingScale() * (ducked ? 0.85 : 1);
@@ -375,8 +375,11 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 		{
 			e.qp_stride = 0;
 			step = sprintf("player/footsteps/concrete%g.wav", e.qp_step + 1);
+			snow = Xmas_QuakeStep(feet, e.qp_step);     // P2287: "" off the snow
 			e.qp_step = (e.qp_step + 1) % 4;
-			if (QP_Exists(strcat("sound/", step)))
+			if (strcmp(snow, ""))
+				pointsound(feet, snow, volume * 0.3, ATTN_NORM);
+			else if (QP_Exists(strcat("sound/", step)))
 				pointsound(feet, step, volume * 0.28, ATTN_NORM);
 			else if (QP_Exists("sound/wos_quake/step.wav"))
 				pointsound(feet, "wos_quake/step.wav", volume * 0.16, ATTN_NORM);
@@ -965,5 +968,6 @@ void(float liveview) QP_SelfFrame =
 			}
 		}
 	}
+	if (Xmas_HatOn(player_localnum)) Xmas_HatQuake(qp_self);   // P2287
 	addentity(qp_self);
 };

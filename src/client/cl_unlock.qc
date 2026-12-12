@@ -120,6 +120,17 @@ float(float evtype, float scanx, float chary, float devid) Unl_Input =
 	return (scanx == K_MWHEELUP || scanx == K_MWHEELDOWN);
 };
 
+// Step aside, still queued: the HUD is not drawn this frame (menu, console, clean capture, paint cinematic).
+void() Unl_Hide =
+{
+	local float id;
+	if (!unl_open) return;
+	id = Unl_Yield();
+	if (id) unl_pv = id;
+	Unl_Close();
+	unl_ready = cltime + 1;
+};
+
 // Last in the HUD's draw list: sui gives the frame's last bracket the clicks.
 void(vector scr) Unl_Draw =
 {

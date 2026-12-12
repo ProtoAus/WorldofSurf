@@ -1,5 +1,14 @@
 # lextest.md — things waiting on a human
 
+## P2287 Christmas mode
+
+- Needs the next client (engine + game code) and the lobby game code (cs) for lobbies; the Santa hat sign-in grant needs the backend generation with P2287. Until then `WOS-Client/p2287-try.sh` runs it in local games.
+- Look and feel, on a bright outdoor map and a dark one: falling snow (soft, twinkling, streaking at speed, none indoors), snowy floors (ramps and walls clear), the slight fog and the snowy grade (only on maps without their own). Too much or too little of any? Each has its own setting (r_snow_*, r_xmas_floor, r_xmas_fog, r_xmas_grade).
+- Start zones: trees, snowmen and presents at the corners (not in your way?), deep snow you sink into with footprints; crash a Quake body into it.
+- Santa hat: on the Quake head in third person (size, position), knocked off by a wall crash and back after a few seconds. Sounds (rigs ran without audio): the snow steps, sleigh bells passing overhead (now and then, about once a minute or two), the distant ho ho ho (synthesized; does it read as Santa?), the unlock chime.
+- Sign in during the season with a linked account (after the backend generation): the "New item unlocked" card for the Santa hat in the main menu; in a lobby, Wear it puts it on.
+- Not rig-tested: lobby play (other players' hats and footprints, the stock-body hat falling for other players), Vulkan (see BACKLOG), sound levels, frame rate on a busy map.
+
 ## P2286 QuakeC trap fixes
 
 - Needs the next client and the lobby code (qw + cs; the portal-gun and save fixes are server code). Portal gun (`!portalgun` in Practice or a lobby): the shot's tracer should start at your gun, not the middle of the map. Walk through a portal pair several times: the exit sound should play every time, for any player slot.

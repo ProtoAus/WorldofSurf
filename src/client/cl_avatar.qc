@@ -690,7 +690,7 @@ void(entity g) Av_GhostDress =
 	local vector kit;
 	Av_Dress(g);
 	kit = Inv_Public(player_localnum);
-	Inv_Draw(g, kit_y, kit_z, !strcmp(g.model, "models/player_duck.iqm"), Inv_SantaFlag(player_localnum));
+	Inv_Draw(g, kit_y, kit_z, !strcmp(g.model, "models/player_duck.iqm"), Xmas_HatOn(player_localnum));
 };
 
 /*

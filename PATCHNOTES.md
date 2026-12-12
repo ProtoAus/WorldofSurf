@@ -21,6 +21,19 @@
 
 ## next
 
+### P2287 Christmas mode
+
+- Christmas mode is on for everyone until 8 January. HUD > Display > Christmas: auto (1 Dec to 8 Jan), on or off. An off saved before this update was the old default and moves to auto once; switch it off again and it stays off.
+- Snow falls on every map, only where the sky is open: soft flakes that twinkle, glint now and then, and streak past the screen when you go fast. Under a roof it stops at the roof.
+- Every walkable floor is snowy and crunches under your feet, and snow settles on the upward faces of displacements. Surf ramps and walls stay clear. HUD > Display > Snowy floors.
+- Christmas trees, snowmen and presents stand at the corners of start and stage zones. Decorations only: no collision and nothing that changes a run.
+- Deep snow on start floors: you sink into it and leave footprints, and Quake crash bodies press into it too. It settles back over about half a minute.
+- The Santa hat: open the game with a linked account between 1 December and 8 January and it is yours to keep. It now sits on the Quake player's head too, and a wall crash knocks it off for a few seconds.
+- New "New item unlocked" screen, in game and in the main menu: Accept it, or Wear it straight away when you are in a lobby. In game it waits until you are not on a timed run.
+- Sleigh bells pass overhead now and then, and a distant "ho ho ho" (never during a timed run). HUD > Display > Christmas sounds.
+- A slight cold fog on maps without fog of their own, and a snowy colour grade on maps without their own grade.
+- Christmas mode no longer brings the storm, lightning or thunder.
+
 ### P2286 Fixes from a whole-code check for one QuakeC trap
 
 - Portal gun: your shots' tracer now starts at the gun. It started from the middle of the map.

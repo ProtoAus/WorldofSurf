@@ -217,6 +217,7 @@ void() CSQC_WorldLoaded =
 	cl_worldloading = FALSE;	// P1489
 	cl_worldmapname = "";
 	Winter_Load();                 // P1302: bounded map setup only
+	Xmas_Load();                   // P2287
 	Weather_Load();                // P1309: opt-in, cached geometry/roof/audio only
 	Inv_SantaLoad();               // P1304: warm model/entity, never equip-time disk I/O
 	Sun_LoadForMap();               // Patch 874
@@ -455,6 +456,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	Joke_Init();                    // P2216
 	Snow_Init();                    // P1286
 	Winter_Init();                  // P1302
+	Xmas_Init();                    // P2287
 	Weather_Init();                 // P1309
 	Snds_RegisterCvars();           // build 66, env_soundscape
 	GA_Register();                 // local movement Foley from mounted CSS
@@ -974,7 +976,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	print("FTESurf CSQC loaded\n");
 };
 
-void() CSQC_Shutdown = { SurfSfx_Reset(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
+void() CSQC_Shutdown = { Xmas_Shutdown(); SurfSfx_Reset(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
 
 /*
   Forced view angles from the server -- svc_setangle, its relative form, and
@@ -2516,6 +2518,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		RampWear_Frame();
 		Joke_ScoreFrame();         // P2216: needs RampWear_Frame's load
 		Winter_Frame();
+		Xmas_Frame();              // P2287: after the winter props, the same final camera
 		Weather_Frame();
 		Paint_Frame();
 	}
@@ -2844,6 +2847,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	}
 	else
 	{
+		Unl_Hide();                     // P2287: not drawn, so not holding the mouse or keys either
 		// The menu and the console eat key events, so a key held while one of
 		// them is up never sends us its release.  Nothing is being drawn from
 		// this state right now anyway, so drop it and let the next real press
@@ -2878,6 +2882,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	cl_input_real = FALSE;
 	cmdargc = tokenize(cmd);
 	if (!strcmp(argv(0), "lightingorigin_info")) { LO_Info(); return TRUE; }
+	if (Xmas_ConsoleCommand(cmd)) return TRUE;  // P2287
 	if (VRec_ConsoleCommand()) return TRUE;     // P1747
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (RampWear_Command(cmdargc)) return TRUE;

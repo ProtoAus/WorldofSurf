@@ -77,7 +77,7 @@ void() Weather_Load =
 	local int bytes;
 	local string line, path, native;
 	Weather_Free();
-	wx_enabled = (cvar("r_christmas") != 0 && (cvar("r_weather") != 0 || Winter_ThemeActive()));
+	wx_enabled = (Xmas_On() && cvar("r_weather") != 0);   // P2287: Christmas alone brings no storm
 	wx_map = strzone(serverkey("map"));
 	if (!wx_enabled) return;
 	// Like CL_RenderMapFrame: WorldLoaded can precede THIS world's live key.
@@ -250,7 +250,7 @@ void() Weather_Frame =
 	local float enabled, dt, outside, vol, outvol, invol, step, pulse, targetout, targetin, preview, duration, mode;
 	local string wave;
 	local vector eye;
-	enabled = (cvar("r_christmas") != 0 && (cvar("r_weather") != 0 || Winter_ThemeActive()));
+	enabled = (Xmas_On() && cvar("r_weather") != 0);
 	if (!enabled)
 	{
 		if (wx_enabled) Weather_Free();
@@ -355,7 +355,7 @@ void() Weather_Frame =
 
 float(string command) Weather_ConsoleCommand =
 {
-	if (strcmp(command, "weather_info")) return FALSE;
+	if (strcmp(argv(0), "weather_info")) return FALSE;   // P2287: the whole line never matched
 	print(sprintf("weather: %s ready %g pending %g sky %g ice %g\n", wx_map, wx_ready, wx_pending, wx_sky != world, wx_ice != world));
 	print(sprintf("weather: audio %g tint %g outside %.2f\n", wx_audio, wx_tinted, wx_outside));
 	print(sprintf("weather: burst %g flashes %g thunder %g remaining %g interval %gs loop %s\n", wx_burstid, wx_flashcount, wx_thundercount, wx_flashesleft, bound(5, cvar("r_weather_interval"), 900), wx_loopmode == 2 ? "rain" : "snow"));

@@ -141,6 +141,15 @@ vector(entity c) Fog_Colour =
 	return c.fog_colour * f + c.fog_colour2 * (1 - f);
 };
 
+float() Xmas_FogEmit;   // P2287, cl_xmas.qc: a slight fog in place of none
+// Early returns, not ||: QC does not short-circuit and Xmas_FogEmit emits a command.
+float(string cmd) Fog_XmasNone =
+{
+	if (cmd != "fog") return FALSE;
+	if (!cvar("vbsp_fog") || cvar("vbsp_fog_density") == 0) return FALSE;   // map fog off, or no density: none
+	return Xmas_FogEmit();
+};
+
 void(string cmd, entity c, float scale) Fog_EmitOne =
 {
 	local float m, r, e2, distance_mul, density_mul;
@@ -159,7 +168,8 @@ void(string cmd, entity c, float scale) Fog_EmitOne =
 
 	if (!c || !c.fog_on || !cvar("vbsp_fog"))
 	{
-		localcmd(strcat(cmd, " 0\n"));
+		if (!Fog_XmasNone(cmd))
+			localcmd(strcat(cmd, " 0\n"));
 		return;
 	}
 
@@ -176,7 +186,8 @@ void(string cmd, entity c, float scale) Fog_EmitOne =
 	*/
 	if (r <= 0 || m <= 0)
 	{
-		localcmd(strcat(cmd, " 0\n"));
+		if (!Fog_XmasNone(cmd))
+			localcmd(strcat(cmd, " 0\n"));
 		return;
 	}
 

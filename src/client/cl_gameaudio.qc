@@ -85,6 +85,8 @@ float(vector feet) GA_Water =
 
 float() Winter_ThemeActive;
 float() GM_IsSnowFootstep;
+// Snow steps may play without mounted CS:S: Colin's theme always, Christmas snow when footsteps are on.
+float() GA_SnowOK = { return (Winter_ThemeActive() || (Xmas_On() && Xmas_SnowCover() && cvar("cl_game_sfx") > 0)); };
 
 float(vector feet, float water, float volume, float onlysnow) GA_Foot =
 {
@@ -92,7 +94,7 @@ float(vector feet, float water, float volume, float onlysnow) GA_Foot =
 	local int pick;
 	local string wave;
 	if (volume <= 0) return FALSE;
-	if (!Winter_ThemeActive())
+	if (!GA_SnowOK())
 		if (!ga_css || cvar("cl_game_sfx") <= 0) return FALSE;
 	// Coalesce a step/landing followed immediately by the jump-contact edge.
 	if (time - ga_footat < 0.12) { ga_merged = ga_merged + 1; return FALSE; }
@@ -169,7 +171,7 @@ void() GA_Frame =
 
 	// Keep the live body's footsteps, jump, splash and landing off-camera.
 	// Invalidate the sample so we don't replay a pending edge after the cut.
-	if (qp_camready || (cvar("cl_game_sfx") <= 0 && !Winter_ThemeActive()) || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
+	if (qp_camready || (cvar("cl_game_sfx") <= 0 && !GA_SnowOK()) || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
 	    getstatf(STAT_FS_SPEC) || rw_on || getstatf(STAT_FS_MOVETYPE) != MOVETYPE_WALK)
 	{
 		ga_valid = FALSE;
@@ -257,7 +259,7 @@ void() GA_Frame =
 			ga_swims = ga_swims + 1;
 		ga_stepat = time + 0.65;
 	}
-	else if (grounded && (volume > 0 || Winter_ThemeActive()))
+	else if (grounded && (volume > 0 || GA_SnowOK()))
 	{
 		ga_stride = ga_stride + vlen(delta);
 		if (ga_stride >= 86 && time >= ga_stepat)

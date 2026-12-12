@@ -19,3 +19,13 @@ ftesurf_mist
 		alphagen entity
 	}
 }
+
+// P2287: the Christmas colour grade, named in r_colourcorrection by cl_xmas.qc on maps without a grade.
+ftesurf/xmasgrade
+{
+	program ftesurf_xmasgrade
+	{
+		map $sourcecolour
+		nodepthtest
+	}
+}

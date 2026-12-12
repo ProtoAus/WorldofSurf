@@ -278,11 +278,14 @@ float() Body_Predraw =
 		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) org_z -= 36;
 		QP_Pose(self, org, self.pb_rang_y, self.pb_rfl & PBF_GROUND, duck == 1,
 		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
+		if (cltime == self.pb_pvst)
+		if (Xmas_HatOn(self.pb_slot - 1)) Xmas_HatQuake(self);    // P2287
 	}
 	else if (cltime == self.pb_pvst)    // P1698: no hat, crown or glow for a body the engine culls
 	{
 		kit = Inv_Public(self.pb_slot - 1);
-		Inv_Draw(self, kit_y, kit_z, duck == 1, Inv_SantaFlag(self.pb_slot - 1));
+		Xmas_BodyCrash(self);
+		Inv_Draw(self, kit_y, kit_z, duck == 1, Xmas_HatOn(self.pb_slot - 1));   // P2287: off for a while after a crash
 	}
 	return PREDRAW_AUTOADD;
 };
