@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2284: full Source water and glass (hl2_water / hl2_refract -1) by default on OpenGL too, through the engine's read-only r_source_fullfx_active and the HL2 plugin (ship that plugin); the Graphics menu notes say so when the engine has it (client engine, plugin and CSQC text; no mover, protocol or qcbuild change).
 # P2283: the builtin ftesurf_streak program draws the csprogs' rain trails and tracers off OpenGL (Vulkan cannot compile their inline glslprogram); cl_emit.qc asks for it when Milk_Supported() is false (client engine and CSQC; an older engine draws as before; no mover, protocol or qcbuild change).
 # P2281: Quake crash ragdoll physics steps on a worker thread (r_ragdoll_async 1), joined before anything touches the bodies; drawn one frame later with the same blend (client engine only; no QC, mover, protocol or qcbuild change).
 # P2278: r_latewarp holds the weapon (the viewmodel's real depth band, ~0.667, not 1/3) and r_taa uses the same limit; r_taa and r_speedblur run under r_latewarp 1; r_taa_stats (client engine only; no QC, mover, protocol or qcbuild change).
@@ -1025,7 +1026,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   5a40bab7267519516a050d88bd87da8c97b0fb79
+commit   a5c9230b00fbf29ce071ab51ec9a8ca33fa57cf4
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1037,8 +1038,8 @@ commit   5a40bab7267519516a050d88bd87da8c97b0fb79
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2283
-patch    2283
+tag      patch-2284
+patch    2284
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

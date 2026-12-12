@@ -359,6 +359,20 @@ void(vector scr) Gfx_DrawMissing =
   the plugin's `hl2_novis` C variable registers the console name `r_novis`, so
   there is no hl2_ cvar there to expose).
 */
+// P2284: since that engine OpenGL defaults to full water and glass too (r_source_fullfx_active); before it, Vulkan beta only.
+string() Gfx_WaterNote =
+{
+	if (cvar_type("r_source_fullfx_active"))
+		return "Renderer default uses full reflection and refraction (flat water on Vulkan with its beta effects off).";
+	return "Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
+};
+string() Gfx_GlassNote =
+{
+	if (cvar_type("r_source_fullfx_active"))
+		return "Renderer default uses live refraction (translucent glass on Vulkan with its beta effects off).";
+	return "Renderer default uses live refraction on Vulkan beta, or translucent glass elsewhere.";
+};
+
 string(float row) Gfx_Def =
 {
 	// -- page 1: surface policy ---------------------------------------------
@@ -371,10 +385,10 @@ string(float row) Gfx_Def =
 		if (cvar_type("vk_source_effects_active"))
 		{
 			if (ui_gfx_waterscreen && ui_gfx_waterbudget)
-				return "hl2_water|Water|-1 3 0 4 5 1 2|Renderer default;Dithered;Flat sheet;Budget (no captures);Screen-space;Cheap reflect;Full reflect||Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
+				return strcat("hl2_water|Water|-1 3 0 4 5 1 2|Renderer default;Dithered;Flat sheet;Budget (no captures);Screen-space;Cheap reflect;Full reflect||", Gfx_WaterNote());
 			if (ui_gfx_waterbudget)
-				return "hl2_water|Water|-1 3 0 4 1 2|Renderer default;Dithered;Flat sheet;Budget (no captures);Cheap reflect;Full reflect||Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
-			return "hl2_water|Water|-1 3 0 1 2|Renderer default;Dithered;Flat sheet;Cheap reflect;Full reflect|*|Renderer default uses full reflection and refraction on Vulkan beta, or flat water elsewhere.";
+				return strcat("hl2_water|Water|-1 3 0 4 1 2|Renderer default;Dithered;Flat sheet;Budget (no captures);Cheap reflect;Full reflect||", Gfx_WaterNote());
+			return strcat("hl2_water|Water|-1 3 0 1 2|Renderer default;Dithered;Flat sheet;Cheap reflect;Full reflect|*|", Gfx_WaterNote());
 		}
 		if (ui_gfx_waterscreen && ui_gfx_waterbudget)
 			return "hl2_water|Water|3 0 4 5 1 2|Dithered;Flat sheet;Budget (no captures);Screen-space;Cheap reflect;Full reflect||How water surfaces draw, cheapest first. The reflection modes cost the most.";
@@ -387,7 +401,7 @@ string(float row) Gfx_Def =
 	if (row == 2)
 	{
 		if (cvar_type("vk_source_effects_active"))
-			return "hl2_refract|Glass|-1 2 0 1|Renderer default;Dithered if textured;Translucent;Refracting|*|Renderer default uses live refraction on Vulkan beta, or translucent glass elsewhere.";
+			return strcat("hl2_refract|Glass|-1 2 0 1|Renderer default;Dithered if textured;Translucent;Refracting|*|", Gfx_GlassNote());
 		return "hl2_refract|Glass|2 0 1|Dithered if textured;Translucent;Refracting|*|How refracting glass and ice draw. Dithered applies to panes with their own texture; the rest draw translucent.";
 	}
 	if (row == 3)  return "hl2_translucent|Translucent|0 1|Opaque;As authored|e|See-through world materials: windows, grates, railings. Opaque stops sorting them, which is what they cost on maps with a lot of glass.";

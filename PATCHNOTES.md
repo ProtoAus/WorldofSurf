@@ -21,6 +21,10 @@
 
 ## next
 
+### P2284 Full water and glass reflections on by default
+
+- Source water now reflects and refracts by default on OpenGL as well as Vulkan, and glass refracts, as in Half-Life 2. Graphics > Water and Glass still offer the cheaper modes, and a mode you chose yourself stays.
+
 ### P2283 Vulkan rain matches OpenGL
 
 - On Vulkan, rain streaks (surf_tensor2's rain and other maps' particle trails and rain) drew as thick, bright bars. They are now as thin and soft as on OpenGL.
