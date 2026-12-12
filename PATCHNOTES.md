@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.91 2026-12-12
+
 ### P2290 Frame cap outside runs, and "+jump;" binds
 
 - Your own frame caps work again when the game is in the background or minimized and you are not on a run. While you play, and during your own run, the frame rate still never drops under the tick rate (66.67 surf, 100 bhop).
