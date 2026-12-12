@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2288 Start-zone saves, and coming back clean from TAS
+
+- Needs the next release (server code: client and lobbies). In the start zone, walk a few steps and save while moving, then load it: the timer should stay clean, not say segmented.
+- Save while moving fast or mid-jump in the start zone and load it: segmented at first with "not armed - stand below 290", then "start re-armed -- this attempt is clean again" once you have landed and slowed down. Leaving at once with that speed stays segmented.
+- `tas on`, then `tas off`, then !r (or stand still in the start zone): "tas: off and back in the start -- clean new attempt armed here", and the run after it is clean.
+- Not rig-tested: walking out of the start box after these (the test map's start room was walled in), a bhop map, a stage start, a map with trigger_gravity in the start, Windows.
+
 ## P2287 Christmas mode
 
 - Needs the next client (engine + game code) and the lobby game code (cs) for lobbies; the Santa hat sign-in grant needs the backend generation with P2287. Until then `WOS-Client/p2287-try.sh` runs it in local games.

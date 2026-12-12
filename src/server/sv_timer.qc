@@ -14193,6 +14193,8 @@ float(entity e) SV_TimerArriveSlow =
 	return (vlen(hv) < cap) && (e.velocity_z > -cap);
 };
 
+float(entity e) SV_TimerScanArm;     // P2288: after SV_ZoneScan
+.float run_t_loadunsure;            // P2288: a start-box load sl_mapsame could not prove, or embedded; an arm clears it
 float(entity e) SV_TimerJumpWatch =
 {
 	local float ong, vz, jumped, dwell, want, settleok, launchz, bhopz;
@@ -14675,6 +14677,37 @@ float(entity e) SV_TimerJumpWatch =
 		}
 	}
 
+	// P2288 (Lex): a load's segmented mark on an attempt still armed in its box ends at rest there -- the
+	// save's speed is spent.  Through SV_SaveLocLoad's own arm (azone -1: this frame's scan edge runs
+	// SV_TimerTryArm's gravity/progress resets, then SV_TimerArm).  Outside !startok, which every load
+	// latches; no dwell, as P1643's rest; run_rearmspeed even where a bhop map's grant cap is higher.
+	// azone already -1: that edge is still to come (a held load's waits for the release).  The scan must
+	// name this box (review 2: a seam region, or another track's identical START, would arm elsewhere).
+	if (run_t_rearmspeed > 0 && e.run_t_state == TS_ARMED && !e.run_ms_phase)
+	if (e.run_t_flags & TF_SEGMENT)
+	if (!e.run_t_loadunsure)
+	if (e.run_t_azone >= 0)
+	if (e.run_t_armzone >= 0 && e.run_t_armzone < zone_count)
+	if (zone_type[e.run_t_armzone] == ZONE_START || zone_type[e.run_t_armzone] == ZONE_STAGE)
+	if (Zone_PointInside(e.run_t_armzone, e.origin))
+	if (SV_ZoneIn(e.run_t_armzone, e.origin, SV_RunHullMins(e), SV_RunHullMaxs(e)))
+	if (SV_TimerRearmRest(e))
+	{
+		if (SV_TimerScanArm(e) == e.run_t_armzone)
+		{
+			e.run_t_azone = -1;
+			// P1874's reset as a walk-in's arm: the body has stood here, and the gate's warp would end its
+			// touches (OnEndTouch inside the box) and the contexts a start trigger gave on touch.
+			SV_MapStateReset(e, FALSE, "a rest after a load");
+			if (SV_DevOn())
+				dprint(sprintf("arm: %s re-arms at rest after a load (placed %g hopped %g bank %g)\n",
+				               e.netname, e.run_t_placed, e.run_t_hopped, e.bank_practice));
+			// What that arm keeps: a placed spot or a hop (P1008's rest then ends them), banked map I/O.
+			if (!e.run_t_placed && !e.run_t_hopped && !e.bank_practice)
+				sprint(e, PRINT_HIGH, "^2start re-armed^7 -- this attempt is clean again\n");
+		}
+	}
+
 	// A finish/load's pending forgiveness is independent of start settlement.
 	// Run after fresh-hop tagging above, which cancels any older pending grant.
 	SV_TimerFinishForgive(e);
@@ -15079,6 +15112,7 @@ void(entity e, float z) SV_TimerArm =
 		attempts = e.run_st_fails;
 	e.run_t_handcarry = 0;          // Patch 478 r11: SV_TimerHandArm reads it first
 	e.run_t_carried = 0;            // P1008: ...and sets this after the arm
+	e.run_t_loadunsure = FALSE;     // P2288
 	e.run_t_restzfor = 0;
 	// Patch 817: a run on the clock that re-arms (a fail into its box, a walk back)
 	// keeps its recording for the rewind until the next one opens -- through a `!r`
@@ -17665,6 +17699,13 @@ void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
 	zs_cancel = cancel;
 };
 
+// P2288: the arm zone this frame's scan names for e where it stands (SV_TimerJumpWatch's rest re-arm).
+float(entity e) SV_TimerScanArm =
+{
+	SV_ZoneScan(e.origin, e.origin, SV_RunHullMins(e), SV_RunHullMaxs(e), e.run_t_track);
+	return zs_az;
+};
+
 /*
   BUILD 88: THE VERIFIER'S HALF.  Engine `pm_verify` replays a v9 file exactly and
   calls these by name; the zone question is the live timer's own (SV_ZoneScan),
@@ -18596,6 +18637,19 @@ void(entity e) SV_TimerFrame =
 // Armed / not armed.  Display only: SV_TimerStart still decides.
 void(entity e) SV_ArmStateStat =
 {
+	local float segrest;
+
+	// P2288: a load's mark that a rest in the box ends (SV_TimerJumpWatch); nested: the ledge read and the scan cost.
+	segrest = FALSE;
+	if (e.run_t_state == TS_ARMED && !e.run_pmhold && !e.rec_sl_hold)
+	if (e.run_t_flags & TF_SEGMENT)
+	if (!e.run_t_freeze && !e.run_t_carried && !e.run_t_loadunsure && run_t_rearmspeed > 0)
+	if (e.movetype == MOVETYPE_WALK)
+	if (!SV_CheatLevel(e))
+	if (e.run_t_armzone >= 0 && e.run_t_armzone < zone_count)
+	if (!SV_TimerAboveRestart(e, e.run_t_armzone, e.origin_z - SV_FeetToOrigin(e) * '0 0 1'))
+	if (SV_TimerScanArm(e) == e.run_t_armzone)      // after SV_TimerFrame: its zs_* are spent
+		segrest = TRUE;
 	if (e.run_t_state != TS_ARMED || e.run_pmhold)
 		e.run_armstate = AS_NONE;
 	else if (SV_CheatsOn() || SV_TimeScaleTainted(e))
@@ -18603,6 +18657,8 @@ void(entity e) SV_ArmStateStat =
 	else if (!(e.run_t_dirty || e.run_t_cheat || e.run_t_hopped || e.run_t_freeze
 	           || e.movetype == MOVETYPE_NOCLIP))
 		e.run_armstate = SV_StartUnrested(e) ? AS_HOPPED : AS_ARMED;    // P1643: "stand below"
+	else if (segrest)
+		e.run_armstate = AS_HOPPED;     // a placed spot or a hop then goes at P1008's rest
 	else if (e.run_t_startok || e.run_t_freeze || e.run_t_carried || run_t_rearmspeed <= 0
 	         || (e.run_t_cheat && !e.run_t_dirty))
 		e.run_armstate = AS_STUCK;  // standing will not clear it (SV_TimerJumpWatch)

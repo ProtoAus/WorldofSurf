@@ -51,14 +51,22 @@ float(entity e) SV_TimeScaleReturnZone =
 {
 	local float z;
 	if (e.bank_attempt <= 0i) return -1; // exhausted/unknown admissions cannot alias
-	if (!e.run_ts_used || e.run_timescale != 1 || !e.run_inserver || !(e.health > 0))
+	// P2288 (Lex): TAS ancestry returns here too, once `tas off` has stopped every TAS control.
+	if (!e.run_ts_used && !e.run_tas_used) return -1;
+	if (e.run_timescale != 1 || !e.run_inserver || !(e.health > 0))
 		return -1;
-	if (e.run_tas_used || e.run_tas_mode || e.run_tas_paused || e.run_tas_pending ||
+	if (e.run_tas_mode || e.run_tas_paused || e.run_tas_pending || e.taslg_on || e.topt_on ||
+		e.tsol_on || e.as_on || e.tasp_load || e.run_tas_replaystate == TAS_TAPE_ACTIVE ||
+		e.run_tas_replaystate == TAS_TAPE_STAGING ||
 		e.rec_wt_hold || e.rec_sl_hold || e.run_pmhold || e.run_t_viewowner ||
 		e.run_ms_phase || SV_MsBusy(e) || SV_CheatsOn())
 		return -1;
 	z = SV_TimerMarkZone(e);
 	if (z < 0) return -1;
+	// P2288 review: a perch TAS reached is no walk-in's start -- SV_TimerRearmRest's ledge test.
+	if (e.run_tas_used)
+	if (SV_TimerAboveRestart(e, z, e.origin_z - SV_FeetToOrigin(e) * '0 0 1'))
+		return -1;
 	if (!(e.flags & FL_ONGROUND) || (e.pmove_flags & PMF_DUCKED)) return -1;
 	if (!SV_TimeScaleReturnSupport(e)) return -1;
 	return z;
@@ -94,8 +102,10 @@ void(float request, float seed, float frame) CSEv_tsreturnready_fff =
 // Preparation does NOT clear the latch; only a later client-ready boundary can.
 float(float z, vector at, vector aim, float wantstage1, float clean) SV_TimeScaleReturnPlace =
 {
-	local float slot, placed;
+	local float slot, placed, tsused, tasused;
 	placed = self.run_t_placed;     // P1643: read before the respawn below ends it
+	tsused = self.run_ts_used;      // P2288: a failure gives back only the ancestry it had
+	tasused = self.run_tas_used;
 	SV_TimerVoid(self, "normal-speed clean restart");
 	if (!sourcepractice_reset(self))
 	{
@@ -113,6 +123,8 @@ float(float z, vector at, vector aim, float wantstage1, float clean) SV_TimeScal
 	{
 		self.run_ts_used = FALSE;
 		sv_ts_taint_uid[slot] = 0;
+		self.run_tas_used = FALSE;      // P2288
+		sv_tas_taint_uid[slot] = 0;
 	}
 	self.run_t_wantstage1 = wantstage1;
 	SV_ZoneMoveAt(z, at, aim_y, aim_x, TRUE, TRUE);   // P1643: where it stands, so the latch does not end here
@@ -120,8 +132,13 @@ float(float z, vector at, vector aim, float wantstage1, float clean) SV_TimeScal
 		SV_TimerPlaceTaint(self, "");
 	if (self.bank_attempt <= 0i || self.origin != at || SV_TimerMarkZone(self) != z || !SV_TimeScaleReturnSupport(self))
 	{
-		self.run_ts_used = TRUE;
-		SV_TimeScaleRemember(self);
+		if (tsused)
+		{
+			self.run_ts_used = TRUE;
+			SV_TimeScaleRemember(self);
+		}
+		if (tasused)
+			SV_TASMark(self);
 		SV_TimerCheat(self);
 		SV_TimeScaleReturnCancel(self, TRUE);
 		return FALSE;
@@ -130,13 +147,19 @@ float(float z, vector at, vector aim, float wantstage1, float clean) SV_TimeScal
 	// CategorizePosition; restore ONLY the freshly proved exact support instead.
 	self.flags = self.flags | FL_ONGROUND;
 	self.groundentity = trace_ent;
+	// P2288 review: a rewind into the old attempt overlays SV_TASFlags, now 0 -- it would lose its label.
+	if (clean)
+	{
+		SV_RecFailDrop(self);
+		SV_RewindReset(self);
+	}
 	return TRUE;
 };
 
 // PlayerPreThink, after command-aligned reset ops and before any moved input.
 void() SV_TimeScaleReturnCommand =
 {
-	local float z, frame, uid, request, wantstage1, clean;
+	local float z, frame, uid, request, wantstage1, clean, wastas;
 	local vector at, aim;
 	z = SV_TimeScaleReturnZone(self);
 	if (z < 0)
@@ -196,6 +219,7 @@ void() SV_TimeScaleReturnCommand =
 	aim = self.v_angle;
 	wantstage1 = self.run_t_wantstage1;
 	request = self.run_ts_return;
+	wastas = self.run_tas_used;
 	if (!SV_TimeScaleReturnPlace(z, at, aim, wantstage1, clean)) return;
 	if (!clean)
 	{
@@ -213,6 +237,8 @@ void() SV_TimeScaleReturnCommand =
 	if (run_t_startrest && self.run_t_placed)       // P1643: SV_TimeScaleReturnPlace kept the latch
 		sprint(self, PRINT_HIGH, "host_timescale: normal speed -- not a clean start (a noclip, a teleport or a loaded "
 		       "spot since the last restart): ^2!r^7\n");
+	else if (wastas)
+		sprint(self, PRINT_HIGH, "tas: off and back in the start -- ^2clean new attempt armed here^7\n");
 	else
 		sprint(self, PRINT_HIGH, "host_timescale: normal speed, clean new attempt armed here\n");
 };

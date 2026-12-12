@@ -228,6 +228,22 @@ float(float r) SL_RowSpeed =
 	return vlen(v);
 };
 
+// P2288 (Lex): a start-box load arms clean below the horizontal speed a rest in the box allows
+// (SV_TimerRestCap: run_rearmspeed 290, a bhop map's run-up), not only under SL_ARM_SPEED -- a save
+// taken drifting a few u/s loaded segmented.  Vertical stays Patch 442's: a row a tick from landing
+// (vz -550) could turn that speed along a slope.  A refused row arms at rest instead (SV_TimerJumpWatch).
+float(float r) SL_RowSlow =
+{
+	local vector v;
+	v = rec_sl_vel[r];
+	if (fabs(v_z) >= SL_ARM_SPEED)
+		return FALSE;
+	v_z = 0;
+	if (run_t_rearmspeed <= 0)              // review 3: rests re-arm nothing there, so the old gate
+		return (SL_RowSpeed(r) < SL_ARM_SPEED) ? TRUE : FALSE;
+	return (vlen(v) < SV_TimerRestCap()) ? TRUE : FALSE;
+};
+
 /*
   PATCH 443: ...AND IT HAS TO BE STANDING ON SOMETHING.
 
@@ -2274,6 +2290,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	// Patch 450: cleared on EVERY call and above the fopen, for the same reason
 	// sl_voided is -- a failed read must not leave a stale TRUE that grants an arm.
 	sl_mapsame = FALSE;
+	e.run_t_loadunsure = TRUE;      // P2288 r3: a retry's fresh edict too; SV_SaveLocLoad's start box decides
 
 	// Defaults are "what an idle timer looks like", so a save file missing a key
 	// restores a sane state rather than an undefined one.
@@ -5405,7 +5422,7 @@ void(entity e, float r) SV_SaveLocPlace =
 
 void(entity e, float n) SV_SaveLocLoad =
 {
-	local float r, id, blk, base, cnt, dem, oldserial, rows, native;
+	local float r, id, blk, base, cnt, dem, oldserial, rows, native, grant;
 	local string snapshot;
 	snapshot = "";
 
@@ -5729,12 +5746,29 @@ void(entity e, float n) SV_SaveLocLoad =
 	if (!sl_voided)
 	if (e.run_t_state != TS_RUNNING)
 	if (SL_ArmBoxAt(e) >= 0)
-	if (SL_RowSpeed(r) < SL_ARM_SPEED)
-	if (sl_mapsame)
-	if (SL_RowGrounded(e, r))
 	{
-		e.run_t_azone = -1;
-		SV_MapStateReset(e, TRUE, "a load into a start");     // P1874: that arm admits a clean attempt
+		grant = FALSE;
+		if (SL_RowSlow(r))
+		if (sl_mapsame)
+		if (SL_RowGrounded(e, r))
+			grant = TRUE;
+		if (grant)
+		{
+			e.run_t_azone = -1;
+			SV_MapStateReset(e, TRUE, "a load into a start");     // P1874: that arm admits a clean attempt
+		}
+		// P2288: an ARMED refused row may arm at its rest (SV_TimerJumpWatch) -- with Patch 450's proof as
+		// the grant has, no row inside a brush, and none of a hand-over's carry or ledge cache from before.
+		tracebox(e.origin, SV_RunHullMins(e), SV_RunHullMaxs(e), e.origin, MOVE_NOMONSTERS, e);
+		e.run_t_loadunsure = (!sl_mapsame || trace_startsolid) ? TRUE : FALSE;
+		if (e.run_t_loadunsure && SV_DevOn())
+			dprint(sprintf("save: start-box load not proven (mapsame %g embedded %g): no rest re-arm\n",
+			               sl_mapsame, trace_startsolid));
+		if (e.run_t_state == TS_ARMED)
+		{
+			e.run_t_carried = 0;
+			e.run_t_restzfor = 0;
+		}
 	}
 
 	/*
@@ -7515,9 +7549,9 @@ void(entity e, float from) SV_SaveLocList =
 		       // jump's +302 printed "0 u/s  standing", which is how the vertical
 		       // half of SL_RowSpeed stayed hidden from anyone reading their list.
 		       // Patch 471: one decimal and the gate's answer -- `%4.0f` printed 0.6
-		       // and 1.4 u/s both as `1`, either side of SL_ARM_SPEED.
+		       // and 1.4 u/s both as `1`, either side of SL_ARM_SPEED.  P2288: `slow`, SL_RowSlow's.
 		       sprintf("%6.1f u/s%s  yaw %4.0f  %s  ",
-		               vlen(v), (SL_RowSpeed(base + i) < SL_ARM_SPEED) ? " at rest" : "",
+		               vlen(v), (SL_RowSpeed(base + i) < SL_ARM_SPEED) ? " at rest" : (SL_RowSlow(base + i) ? " slow" : ""),
 		               rec_sl_yaw[base + i],
 		               rec_sl_duck[base + i] ? "ducked" : "standing"),
 		       sprintf("%s  stage %g  %g cp\n",

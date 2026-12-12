@@ -21,6 +21,13 @@
 
 ## next
 
+### P2288 Save states in the start zone stay clean
+
+- Loading a save you left in a start zone no longer makes the attempt segmented just because it was moving a little. It loads clean unless it carries 290 u/s or more, or was in the air.
+- If a load in the start zone does come in segmented, it turns clean by itself once you are on the ground in the zone under 290 u/s. No !r needed. The timer's hint says "stand below 290" when that will work.
+- TAS no longer sticks to you until the map changes: type tas off, then press !r or stand on the ground in the start zone, and the next attempt is clean.
+- Slow motion, noclip and save loads clear the same way as before: back to normal, then !r or stand in the start zone.
+
 ### P2287 Christmas mode
 
 - Christmas mode is on for everyone until 8 January. HUD > Display > Christmas: auto (1 Dec to 8 Jan), on or off. An off saved before this update was the old default and moves to auto once; switch it off again and it stays off.
