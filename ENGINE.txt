@@ -12,7 +12,7 @@
 # P2278: r_latewarp holds the weapon (the viewmodel's real depth band, ~0.667, not 1/3) and r_taa uses the same limit; r_taa and r_speedblur run under r_latewarp 1; r_taa_stats (client engine only; no QC, mover, protocol or qcbuild change).
 # P2279: r_ragdoll_rate sets the Quake crash ragdoll step rate (was a fixed 100 Hz), and skel_ragupdate "freeze" makes a settled doll static; pile-up turns scenes older than the newest cl_quake_pileup_live solid, after checking r_ragdoll_rate exists (client engine and CSQC; no mover, protocol or qcbuild change).
 # P2276: optional speed blur (r_speedblur, OpenGL) and CSQC's VF_MOTIONVEL camera velocity, checked through FTESURF_MOTIONVEL so older engines skip it (client engine and CSQC; no protocol, mover or qcbuild change).
-# P2275: on a server with serverinfo fs_tickinput 1 (or sv_cheats), a frame longer than a movement tick sends one command per tick, each aimed along the frame's turn, and the frame floor is 10 instead of the tick rate (client engine only; inert on servers without the key; no QC, mover, protocol or qcbuild change).
+# P2275/P2280: on a server with serverinfo fs_tickinput2 1 (or sv_cheats), a frame longer than a movement tick sends one command per tick, each aimed along the frame's turn, journalled as `tk` lines, and the frame floor is 10 instead of the tick rate; reccheck, hidcheck, rcptcheck and sweep.py read them (client engine, server QC's STAT_FS_TICKINPUT and `tickinput 1` header, readers; set fs_tickinput2 only after the readers are live, never fs_tickinput: 0.1.91 clients batch on it with no journal).
 # P2277: Source map particles: world-Z-aligned sprites draw flat (`type udecal`), Position Modify Offset Random and the sphere initializer's local speed are translated (tools/pcf.py; client QC places a turned box, shape 4). Needs the rebaked surf_tensor2 particle files in the release (client QC and tool only; engine pin, mover, protocol and qcbuild unchanged).
 # P2274: surf sounds from any installed Source game (HL2 sound pack fallback, client fs only); stereo ramp slide, other surfers by default, spectated riders' cues (client/menu QC; no mover, protocol or qcbuild change).
 # P2273: Quake crash bodies draw skinned from their first frame and settled piles sleep (skel_ragupdate "sleep"); pile-up keeps bodies through reset, load and view changes; the ghost body is the Quake avatar (client engine and CSQC; no mover, protocol or qcbuild change).
@@ -1033,7 +1033,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   921f3e071db852da99414d0974c0da59815936f7
+commit   1dd1735711c76ff27daef0fd8b8be4661df685d8
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1045,8 +1045,8 @@ commit   921f3e071db852da99414d0974c0da59815936f7
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2289
-patch    2289
+tag      patch-2280
+patch    2292
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

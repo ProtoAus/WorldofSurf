@@ -1000,6 +1000,7 @@ void(entity e) SV_MsRecAttach =
 	local string oldroot;
 
 	e.rec_rec_anglecause = FALSE;       // an attached prefix may predate the schema
+	e.rec_rec_tickinput = FALSE;        // P2280: and its declaration is not this client's to batch under
 
 	// Patch 629, BEFORE ANY OF THE RETURNS BELOW: a picked-up run keeps the key
 	// it was parked under, id or no id (an unrecorded one has none), and is

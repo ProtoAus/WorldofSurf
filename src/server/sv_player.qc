@@ -832,6 +832,7 @@ void() SV_PreThinkCommand =
 // before the engine moves the body.  Its early returns come back here too.
 void() PlayerPreThink =
 {
+	SV_TickInputStat(self);     // P2280
 	SV_PreThinkCommand();
 	PG_Crossed(self);
 };

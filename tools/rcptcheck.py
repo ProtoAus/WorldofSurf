@@ -140,6 +140,7 @@ class Receipt(object):
         self.angles_detail = ""
         self.angle_anchor = None        # P1872: the journal anchor's own word ("held", "fault", ...), when judged
         self.angle_anchor_fault = None  # ...and, when it faulted, its fault line whatever came first
+        self.angle_tick_fault = None    # P2280: the tick rule's fault line (it reads the journal too), whatever came first
         # The journal's CONTENT verdict, and the same rule about wording: a
         # caller must not have to match on prose.  "" = not checked, ABSENT =
         # no journal beside this receipt, OK, FAULT, or BLIND = no fault, but
@@ -773,6 +774,7 @@ def join_angles(r, want):
             return
     solo = v.info.get("angle_solo", "")
     cmdl = v.info.get("angle_cmd", "")     # P1613
+    tickl = v.info.get("angle_tick", "")   # P2280
     # P1872: angles clear only on a journal anchor that held, over a journal whose own check reads OK.
     blind = v.info.get("angle_rule", "sweep-only") != "tight" or v.info.get("angle_anchor") != "held"
     jrnl = v.info.get("angle_journal") or "not anchored to the input journal: " + (
@@ -790,8 +792,8 @@ def join_angles(r, want):
         blind, off_note = True, [ANGLES_OFF]
     # Reserve sweep's bounded detail field for measurements before validation prose.
     fin = v.info.get("angle_final")    # P1927: the figures describe the attempt after the last restore
-    detail = off_note + ([fin] if fin else []) + [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + [jrnl] + \
-        independent[:1]
+    detail = off_note + ([fin] if fin else []) + [off] + ([solo] if solo else []) + ([cmdl] if cmdl else []) + \
+        ([tickl] if tickl else []) + [jrnl] + independent[:1]
     detail.extend(n for n in v.notes if n.startswith("the tight angle rule did not judge this pair:"))
     r.angles_detail = "; ".join(detail)
     # BLIND IS ABOUT THE SWEEP RULE ONLY.  Nearly every run the fleet records
@@ -809,6 +811,10 @@ def join_angles(r, want):
     # OK.  reccheck now says which rule decided, in one word.
     r.angles = "FAULT" if bad else ("BLIND" if blind else "OK")
     r.angle_anchor = v.info.get("angle_anchor")
+    tickf = [m for m in bad if m.endswith("(P2280)")]
+    if tickf:
+        r.angle_tick_fault = ("the signature is over this .view, AND the recording does not match the per-tick input "
+                              "its evidence describes: %s" % tickf[0].split(": ", 1)[-1])
     own = [m for m in bad if "its input journal never recorded" in m]
     if own:
         r.angle_anchor_fault = ("the signature is over this .view, the .view hashes to the digest that was signed, "
@@ -821,7 +827,9 @@ def join_angles(r, want):
         r.fault("the signature is over this .view, the .view hashes to the "
                 "digest that was signed, AND the .view %s: %s"
                 % ("shows angles its signed input journal never recorded"
-                   if "its input journal never recorded" in bad[0] else "does not describe this recording",
+                   if "its input journal never recorded" in bad[0] else
+                   "does not describe this recording's per-tick input" if bad[0].endswith("(P2280)") else
+                   "does not describe this recording",
                    bad[0].split(": ", 1)[-1]))
         if validation:
             r.fault(validation)

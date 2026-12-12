@@ -2443,6 +2443,8 @@ void(entity e, string line) SV_RecMCRecountLine =
 // worth.  Zoned, freed and rebuilt at every open.
 .string rec_rec_nonce;              // the 32 hex chars in force for this run
 .float  rec_rec_anglecause;         // this source declared native wire-operation rows
+.float  rec_rec_tickinput;          // P2280: this recording declared `tickinput 1` (an attachment says no)
+.float  run_tickstat;               // P2280: STAT_FS_TICKINPUT (SV_TickInputStat)
 string  run_nonce_seed;             // per-boot, zoned; the seed under all of them
 // Patch 418: what `fs_ul` was PUBLISHED as at map init.  Read instead of the
 // cvar so the server cannot ask for evidence under a policy its clients were
@@ -2556,6 +2558,18 @@ float(entity e) SV_RecLive =
 	if (e.rec_rec_stream)
 		return e.rec_rec_fh >= 0;
 	return e.rec_rec_buf >= 1;
+};
+
+// P2280: what the client may batch (engine CL_TickInputActive): while its recording is live, exactly what that
+// recording declared at open (a mid-run change of fs_tickinput2 would restart its journal's window); otherwise what
+// the server allows now.  fs_tickinput2, not fs_tickinput: 0.1.91's client (P2275 alone) reads that key itself and
+// would batch with no journal lines
+void(entity e) SV_TickInputStat =
+{
+	if (SV_RecLive(e))
+		e.run_tickstat = e.rec_rec_tickinput;
+	else
+		e.run_tickstat = (floor(stof(serverkey("fs_tickinput2"))) == 1 || cvar("sv_cheats"));
 };
 
 // P842: movement can resume before the clock's PostThink thaw. Keep pinned
@@ -3452,6 +3466,14 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             every `in`/`fzin` row after the first `cseq` has a
                             usercmd number. A key, not a bump: an older reader
                             skips the key and the records.
+    tickinput 1            P2280: the server allowed one usercmd per tick below
+                            the tick rate (serverinfo fs_tickinput2 1, or sv_cheats),
+                            so a frame longer than a command slot may send several,
+                            aimed between two drawn frames; the client's .hid `tk`
+                            and `tkon` lines say how and when. Absent: reccheck reads
+                            none of them. Sealed at open; STAT_FS_TICKINPUT tells the
+                            client (SV_TickInputStat), and an attachment clears it.
+                            A key, not a bump.
     map <name>              header, one key per line, ANY ORDER, and an
     track <n>               unknown key MUST be skipped rather than rejected --
     startseg <n>            that rule is what let v3 add three keys to v2's
@@ -5343,6 +5365,7 @@ void(entity e, float body) SV_RecNonce =
 
 	// v1 only licenses a fresh declared recording, never an attached old prefix.
 	if (body) e.rec_rec_anglecause = FALSE;
+	if (body) e.rec_rec_tickinput = FALSE;
 
 	/*
 	  THE BIT GOES DOWN BEFORE ANYTHING ELSE HAPPENS, and it is the first thing
@@ -5463,6 +5486,7 @@ void(entity e, float cold) SV_RecNoncePublish =
 	// Every warm/cold attachment is outside v1's fresh-recording capability.
 	// A map restart may reset native operation IDs while retaining this nonce.
 	e.rec_rec_anglecause = FALSE;
+	e.rec_rec_tickinput = FALSE;
 	e.run_t_flags = e.run_t_flags - (e.run_t_flags & TF_NONCE);
 
 	if (cold)
@@ -6351,6 +6375,7 @@ void(entity e) SV_RecOpen =
 	SV_RecGenBegin(e);
 	e.rec_rec_ver = FS_REC_VERSION;
 	e.rec_rec_anglecause = FALSE;
+	e.rec_rec_tickinput = FALSE;
 	e.rec_rec_views = 0;
 	e.rec_rec_parks = 0;
 	e.rec_rec_inmt = -1;
@@ -6577,6 +6602,10 @@ void(entity e) SV_RecOpen =
 	SV_RecPut(e, "viewclock 1");
 	if (!e.rec_rec_nocs)
 		SV_RecPut(e, "cmdseq 1");   // P1613: `cseq` records number the `in` rows (grammar block)
+	// P2280: clients here may send one command per tick under the tick rate (SV_TickInputStat tells them)
+	e.rec_rec_tickinput = (floor(stof(serverkey("fs_tickinput2"))) == 1 || cvar("sv_cheats"));
+	if (e.rec_rec_tickinput)
+		SV_RecPut(e, "tickinput 1");
 	if (checkextension("FTE_ANGLECAUSE_V1"))
 	{
 		e.rec_rec_anglecause = TRUE;

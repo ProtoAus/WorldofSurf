@@ -319,7 +319,8 @@ HEAD_V9 = HEAD_V8 | {"pmpin", "nonce", "proprule", "movebnd", "holdclock", "view
                      "bhopdoors",   # P1596, additive
                      "startrule",   # Patch 1371, additive
                      "gamemode",   # Patch 1371, additive
-                     "movementprofile"} # Optional unranked engine model identity
+                     "movementprofile", # Optional unranked engine model identity
+                     "tickinput"}   # P2280, additive: tick_rule reads the journal's `tk` lines
 # v10 (Patch 364): no new header key.  A file is v10 exactly when it carries a
 # `pause`: the buffered writer rewrites line 0 when the first one lands.
 HEAD_V10 = HEAD_V9
@@ -528,6 +529,7 @@ class Report:
         self.angles = None
         self.angle_ghosts = []
         self.angle_cmds = None     # P1613: each joined move's usercmd number (0: none), parallel to angles
+        self.angle_idle = None     # P2280: 1 where the joined move carried no move and no buttons, parallel to angles
         self.angle_epoch = []
         self.view_reset_budget = 0  # server restore/session history, never sidecar claims
         self.view_restores = []     # P1922: valid resume/retry run ticks, body order (same guard as the budget)
@@ -535,6 +537,7 @@ class Report:
         self.angle_final = None       # P1927: the attempt after the last restore, joinable on its own (check_rec)
         self.angle_final_why = None
         self.angle_pieces = []        # P1927b: the run's earlier pieces, each joinable on its own or saying why not
+        self.tickinput = False        # P2280: the header declares `tickinput 1` (tick_rule reads the journal's tk lines)
 
     def fault(self, msg):
         self.faults.append(msg)
@@ -1592,6 +1595,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
     # there.
     ang_mt = array.array("i")
     ang_cs = array.array("i")   # P1613: each joined row's usercmd number from `cseq` (0: none)
+    ang_idle = array.array("b")  # P2280: no move, no buttons
     cs_next = cs_last = 0       # the next row's number and the last row's (0: unknown)
     cs_seen = cs_fresh = False  # cs_fresh: a `cseq` names the very next row, whatever it is
     ang_frozen = 0           # Patch 785: cumulative exclusion for later angles
@@ -1858,6 +1862,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
                     ang_pit.append(ang[0])
                     ang_yaw.append(ang[1])
                     ang_cs.append(cs_row)
+                    ang_idle.append(1 if mvx == 0 and bt == 0 else 0)
             if in_pk is None or pk != in_pk:
                 in_packets += 1
             pose_key = (len(sessions), pk)
@@ -4017,6 +4022,8 @@ def _check_rec(r, path, verbose=False, *, data=None):
         # no record means every row is unnumbered, not that the command rule has nothing to say.
         if (cs_seen or head.get("cmdseq") == "1") and len(ang_cs) == len(ang_mt):
             r.angle_cmds = ang_cs
+        if len(ang_idle) == len(ang_mt):
+            r.angle_idle = ang_idle
         # P1927: SV_RecRewind truncates the body to the loaded save's mark, so what precedes the last restore is
         # this run's own prefix, and only its abandoned attempt's frames are dropped (view_run_clock).  The moves
         # after it (`retry` too) join on their own: the first is at the restore's tick (SV_TimerResume rebases the
@@ -4105,6 +4112,9 @@ def _check_rec(r, path, verbose=False, *, data=None):
             yaw.append(sv[8])
         if len(mts):
             r.angles = (mts, yaw, pit, 0, "samples (.v_angle)", ver)
+    r.tickinput = head.get("tickinput") == "1"     # P2280
+    if "tickinput" in head and head["tickinput"] != "1":
+        r.note("the header's `tickinput` is %r; only 1 is written (P2280)" % head["tickinput"])
     if cs_seen and head.get("cmdseq") != "1":
         r.note("the body carries `cseq` records but the header does not declare `cmdseq 1`")
     elif head.get("cmdseq") == "1" and not cs_seen and len(ang_mt):
@@ -4391,18 +4401,18 @@ def _owngroup(g, pos):
     return pos[id(g[-1])] - pos[id(g[0])] == len(g) - 1
 
 
-def command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames):
+def command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames, skip=frozenset(), nostep=frozenset(), fills=None):
     """P1613 -> dict: comparable, joined, exact, between, bad, unstep, worst; P1856: onpath (the joined move indices
     on their OWN command's drawn path -- its frames, or on to the next command's first frame -- held views excluded)
     and delay (the run's median move-to-frame delay in ticks, which says whether the client was remote); P1860:
     unnumbered, frameless; P1872: run (each numbered in-run move's command) and unframed ((command, pitch, yaw) of
-    each with no frame of its own)."""
+    each with no frame of its own).  P2280: moves in `skip` (tick_rule's) are not looked at."""
     bycmd = {}
     pos = {}
     for k, f in enumerate(frames):
         bycmd.setdefault(int(f[1]), []).append(f)
         pos[id(f)] = k
-    out = {"comparable": 0, "joined": 0, "exact": 0, "between": 0, "bad": 0, "unstep": 0, "worst": 0.0,
+    out = {"comparable": 0, "joined": 0, "exact": 0, "between": 0, "bad": 0, "badheads": 0, "unstep": 0, "worst": 0.0,
            "unnumbered": 0, "frameless": 0, "run": [], "unframed": []}
     picked = []
     onpath = set()
@@ -4410,7 +4420,7 @@ def command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames):
         raw = mts[i] - instart
         c = cmds[i]
         if raw < 0 or (endtick is not None and raw > endtick) or \
-                (gw and any(a <= raw and (b is None or raw <= b) for a, b in gw)):
+                (gw and any(a <= raw and (b is None or raw <= b) for a, b in gw)) or i in skip:
             continue
         if c < 1:
             out["unnumbered"] += 1      # P1860: in the run, so it counts against ANG_CMD_FRAMELESS
@@ -4452,20 +4462,925 @@ def command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames):
     labs = [int(f[2]) for f in frames]
     lo, hi = (min(labs), max(labs)) if labs else (0, -1)
     for i, c, x, ow in picked:
-        if abs(step[i] - mid) > ANG_CMD_STEP or not lo <= (mts[i] - instart) - mid <= hi or \
-                not ANG_CMD_DELAY[0] <= step[i] <= ANG_CMD_DELAY[1]:
+        # P2280: a move the tick journal says was built as before in its own frames (`nostep`) is joined to them
+        # whatever the .view's tick labels say (they are the client's, and a held view cannot excuse it)
+        if i not in nostep and (abs(step[i] - mid) > ANG_CMD_STEP or not lo <= (mts[i] - instart) - mid <= hi or
+                                not ANG_CMD_DELAY[0] <= step[i] <= ANG_CMD_DELAY[1]):
             out["unstep"] += 1
             continue
         out["joined"] += 1
         out[("exact", "between", "bad")[x]] += 1
+        k = len(fills.get(i, ())) if fills and x == 2 else 0  # P2280: a failed head's fills repeat its lie
+        out["comparable"] += k
+        out["joined"] += k
+        out["bad"] += k
+        if fills and x != 2:    # a passing head's: in-run moves toward ANG_CMD_MIN, never the bad share's denominator
+            out["fillfloor"] = out.get("fillfloor", 0) + len(fills.get(i, ()))
         if x != 2 and ow:
             onpath.add(i)
         if x == 2:
+            out["badheads"] += 1 + max(0, k - TICK_FILL_BURST)    # a loss burst's repeats count once; a longer chain holds the lie
             out["worst"] = max(out["worst"], min(max(angdelta(yaws[i], f[4]), angdelta(pits[i], f[3]))
                                                  for f in bycmd[c]))
     out["onpath"] = onpath
     out["delay"] = mid
     return out
+
+
+# P2280: THE TICK RULE.  While tick input is active (the journal's `tkon`) the engine writes one `tk` line for every
+# frame that sends (cl_input.c CL_TickJournal; hidcheck.tick_slot_fields): a frame longer than a command slot sends
+# one usercmd per slot, each aimed between the frame drawn before it and this one (aimed 1); a forced rotation leaves
+# them all at its own angle (aimed 0); any other frame's command is built as before (aimed 2).  A line counts only when
+# it agrees with what nobody can choose freely, and each line chains onto the last, so a made-up, missing or re-timed
+# line breaks the chain around it:
+#   - CL_SendCmd's arithmetic: its lag chains (the last lag - its n*slot + the msecs time since it, less only by whole
+#     slots at the slot cap), n fits that time, the leftover is under a slot (1.5 for one), a lone aimed command had
+#     a sending frame just before it, and an unaimed-by-design (2) one could not have been aimed;
+#   - the .view: its commands are the drawn batch, its frame length within TICK_PACE of the drawn one, and the summed
+#     time since the chain began within TICK_PACE of the drawn time (the pacing carry does not accumulate) -- frames
+#     the engine sent but never drew (minimised) are carried by the chain and the journal's own view instead;
+#   - its angles: `to` is the journal's `v` for that frame, `from` the last line's `to` or the frame drawn before, and
+#     both the drawn frames either side unless a server angle operation (`.rec` angleop) explains the difference (a set
+#     or a predicted teleport snap drawn after the send); an unaimed (0) line after the first needs one too.
+# Then each aimed move is recomputed: one point, not a path, and those moves leave the one-frame, sweep and command
+# rules (0.1.90's FAULTed honest 10-80 fps runs).  Built-as-before moves stay with the old rules.  Inside the active
+# window every command needs a line.  A line that fails, and an uncovered command, count against the run; their moves,
+# and those outside the journal's window on a tick-input run (no journal, before it opens, past a cut-short end), get
+# the frame checks: a frame that sent several holds them on its drawn segment in order; one longer than a tick holds
+# its command on the path through its own frames to the next; a shorter one goes to the old rules.  None of those
+# clear a run.  A recording that neither declares `tickinput 1` nor carries a `tkon 1` reads exactly as before.
+ANG_TICK = 0.02          # deg: one wire short (0.0055) plus float32 on an angle recomputed from the journal's %.6f
+ANG_TICK_MIN = 3         # moves, lines or paths past it needed for a fault, and
+ANG_TICK_HOLD = 0.1      # per cent of the moves recomputed (ANCHOR_HOLD's: as exact; rigs 10-144 fps, 0 past)
+TICK_FRAME_HOLD = 1.0    # ...or of the lines judged
+TICK_PATH_HOLD = 1.0     # ...or of the run's in-run moves off their drawn path or order
+TICK_CHAIN_EPS = 0.01    # ms: a lag against the one its predecessor gives (both %.6f)
+TICK_FROM_EPS = 1e-3     # deg: one float printed %.6f twice (a line's `from` against the last `to`, `to` against `v`)
+TICK_PACE = 0.15         # ms a frame's msecs length and its drawn (realtime) length may differ: no pacing carry while
+                         # tick input is active (cl_main.c), so the .view's %.4f at both ends; pace() adds cltime's
+                         # float32 resolution (0.24 ms past 2048 s on one map)
+TICK_SNAP = 4            # ticks after a line's moves a server angle operation explains its endpoints (one line each)
+TICK_UNAIMED = 64        # ticks before them a server set may lie and still explain them (its round trip)
+TICK_LEAD_ROWS = 4       # .view rows a journal may open after (Rec_ViewBegin and Rec_HidBegin share a frame, and the
+                         # journal opens two frames later: so latency, a lost packet, a minimised start move both)
+TICK_DISPLAY = 42.0      # ms: a frame goes undrawn while the view turns only when shorter than a display's period
+                         # (Wayland's frame callback was not yet due; 24 Hz and up); minimised and hidden views hold still
+TICK_STILL_MIN = 400.0   # ms: a gap may be a minimised view with long edge frames only this long or longer (an alt-tab)
+TICK_EDGE_MAX = 150.0    # ms: an edge frame at most 1.5x the minimised pace (CL_MaxFPSFloor's 10 fps)
+TICK_GAP_RATE = 0.5      # gap lines a second of the .view the run may carry (compositor stalls) before they fault
+TICK_QUICK_MAX = 2       # quick alt-tabs (under TICK_STILL_MIN) a run may have priced as a stall; past them, three lines
+TICK_QUICK_MORE = 3
+TICK_STILL_FREE = 2      # still gaps with input at their edges a run may have free; past them, three lines (TICK_QUICK_MORE)
+TICK_FILL_EPS = 0.0002   # deg: a fill repeats the move before it (the .rec's %.4f)
+TICK_FILL_BURST = 4      # fills one failing move may carry and count once: 284 of 288 chains in 13,882 real .recs (5, 6, 307, 307)
+TICK_ASBEFORE_TOL = 1.5  # deg: a command built as before from its line's `to` (v144: 141 of 318 off it, up to 0.97)
+TICK_PLACE_MAX = 8       # numbers an unnumbered run may be placed among past its own count, between numbered moves (commands
+                         # the server ignored: 6 the most in 1,005 real pairs); a placed lie may lead its count by that
+TICK_STILL_EDGE = 150.0  # ms of a still gap's moves each end that may carry input (focus lost or regained late), and
+                         # its first undrawn line, the restoring line and the one before (a restoring frame's batch)
+TICK_STALL = 100.0       # ms: the client draws anyway this long after asking for a frame (WL_MayRefresh), so a gap
+                         # the view turned across is a compositor stall up to this plus a frame, and deleted rows past it
+TICK_JRN_FULL = 262144 * 1024 - 65536   # bytes: a journal truncated shorter was cut below the default cap, which the
+                                        # engine holds on a per-tick server (in_generic.c IN_JRN_TICKMAX)
+
+
+def _f32ulp(x):
+    """the spacing of float32 values at x, in seconds (CSQC's cltime is a QC float)"""
+    x = abs(x)
+    return 2.0 ** (math.floor(math.log2(x)) - 23) if x >= 2.0 ** -126 else 2.0 ** -149
+
+
+def _lerp360(a, b, f):
+    """cl_pred.c LerpAngles360(a, b, f): b - a wrapped once into [-180, 180]."""
+    d = b - a
+    if d > 180:
+        d -= 360
+    if d < -180:
+        d += 360
+    return a + f * d
+
+
+def tick_rule(rec, frames, journal):
+    """P2280 -> None when the run neither declares tick input nor shows it active (nothing changes), else a dict:
+    judged (move indices recomputed), bad, worst, skip (every move the other rules leave alone), unseen (those not
+    recomputed), frames and framebad (lines and uncovered commands judged, contradicted), path and pathbad (moves held
+    to their drawn path or order, off it), records, why, declared."""
+    declared = getattr(rec, "tickinput", False)
+    usable = journal is not None and not getattr(journal, "tickwhy", None) and hasattr(journal, "tkons")
+    tickbad = journal is not None and getattr(journal, "tickbad", False)
+    jticks = journal.ticks if usable else []
+    tkons = journal.tkons if usable else []
+    # only a recording that declares it (the server gates the client on that declaration, STAT_FS_TICKINPUT); a
+    # journal with neither record is a client from before P2280, which never sends per-tick commands
+    if not getattr(rec, "angles", None) or not declared or (usable and not tkons and not jticks):
+        return None
+    mts, yaws, pits, instart, _source, _ver = rec.angles
+    cmds = rec.angle_cmds
+    endtick = rec.info.get("ticks")
+    gw = list(rec.angle_ghosts)
+    vcapped = getattr(rec, "view_capped", False)    # the .view stopped at the client's line cap
+    out = {"judged": set(), "bad": 0, "worst": 0.0, "skip": set(), "unseen": 0, "frames": 0, "framebad": 0,
+           "path": 0, "pathbad": 0, "pathworst": 0.0, "records": 0, "why": None, "inrun": 0, "declared": declared,
+           "early": 0, "cut": 0, "unread": 0, "short": 0, "capped": 0, "gapbad": 0, "seconds": 0.0, "asbuilt": set()}
+    inrun = [i for i in range(len(mts))
+             if 0 <= mts[i] - instart and (endtick is None or mts[i] - instart <= endtick)
+             and not (gw and any(a <= mts[i] - instart and (b is None or mts[i] - instart <= b) for a, b in gw))]
+    out["inrun"] = len(inrun)
+    skip, judged = out["skip"], out["judged"]
+    if cmds is None or len(cmds) != len(mts):
+        out["why"] = "the recording does not number its commands"
+        skip.update(inrun)
+        out["unseen"] = len(inrun)
+        return out
+    try:
+        tickms = 1000.0 * float(rec.info.get("movetickrate") or rec.info.get("tickrate"))
+    except (TypeError, ValueError):
+        tickms = 0.0
+    # Unnumbered rows (`cseq -1`, then `cseq N` for the next numbered).  sv_user.c runs a command its msec budget
+    # shortened as kind 0 with its own angle (a client can ask for that), and may ignore its neighbours (no row, their
+    # numbers gone).  A fill (a lost packet's lastcmd from the net_drop loop, or the anti-hover command) repeats the
+    # last command the server received -- numbered, shortened or ignored -- exactly: a chain of them is judged by its
+    # first move (a repeated lie counts each repeat).  The rest take, in order, the missing numbers their angles match
+    # best by the journal
+    # -- between numbered p and n with up to TICK_PLACE_MAX to spare, or the count's own at a recording's ends (past
+    # its last move the client's journal runs on unchecked), and only numbers inside the .view's rows -- and are judged
+    # as those numbers (an honest one matches its own; a lie matches none).  Fills stay out of the old rules'
+    # clock join (a burst's fills sit at the lost commands' ticks: three of them faulted the sweep rule), counted
+    # unseen; a move none of the journal's numbers can take, beside numbers a window covers, is a contradicted line.
+    orig = cmds
+    isfill = [False] * len(cmds)
+    head = list(range(len(cmds)))   # each fill's chain's first move
+    for j in range(1, len(cmds)):
+        isfill[j] = orig[j] < 1 and angdelta(yaws[j], yaws[j - 1]) <= TICK_FILL_EPS and \
+            angdelta(pits[j], pits[j - 1]) <= TICK_FILL_EPS
+        if isfill[j]:
+            head[j] = head[j - 1] if isfill[j - 1] else j - 1
+    unplaced = []
+    expect = {}
+    if any(c < 1 for c in cmds):
+        rowlo, rowhi = (int(frames[0][1]), int(frames[-1][1])) if frames else (1, 0)
+        for tk in jticks:
+            _fr, sq, nn, sl, fm, _fs, lg, am, fp_, fy_, tp_, ty_ = tk[:12]
+            ez = min(1.0, max(0.0, (fm - sl) / (0.5 * sl))) if nn == 1 and sl > 0 else 1.0
+            for c in range(sq, sq + min(nn, 64)):
+                if not rowlo <= c < rowhi:
+                    continue        # drawn before the .view's first row or after its last: nothing holds that line
+                if am == 1 and fm > 0:
+                    f_ = 1.0 - ez * (1.0 - min(1.0, max(0.0, (fm - (lg - (c - sq) * sl)) / fm)))
+                    expect[c] = (_lerp360(fp_, tp_, f_), _lerp360(fy_, ty_, f_), ANG_TICK)
+                else:   # built as before: on the turn to `to` (honest within a degree), unaimed: `to`
+                    expect[c] = (tp_, ty_, TICK_ASBEFORE_TOL if am == 2 else ANG_TICK)
+
+        def dev(j, c):
+            e = expect.get(c)
+            return max(angdelta(pits[j], e[0]), angdelta(yaws[j], e[1])) if e is not None else 1e9
+        cmds = list(cmds)
+        last, run = None, []
+        for i in range(len(cmds) + 1):
+            if i < len(cmds) and cmds[i] < 1:
+                run.append(i)
+                continue
+            real = [j for j in run if not isfill[j]]
+            nxt = i if i < len(cmds) else None
+            lo_ = hi_ = None
+            if real and last is not None and nxt is not None:
+                if len(real) <= cmds[nxt] - cmds[last] - 1 <= len(real) + TICK_PLACE_MAX:
+                    lo_, hi_ = cmds[last] + 1, cmds[nxt] - 1
+            elif real and nxt is not None:
+                lo_, hi_ = max(1, cmds[nxt] - len(real)), cmds[nxt] - 1
+            elif real and last is not None:
+                lo_, hi_ = cmds[last] + 1, cmds[last] + len(real)
+            at = lo_
+            for r_, j in enumerate(real):
+                best = None
+                if lo_ is not None and at <= hi_ - (len(real) - 1 - r_):
+                    # by deviation over each number's own tolerance: a command built as before sits up to a degree
+                    # off its `to`, nearer an aimed neighbour's angle than that one's 0.02 allows
+                    best = min(range(at, hi_ - (len(real) - 1 - r_) + 1),
+                               key=lambda c: (dev(j, c) / expect[c][2] if c in expect else 1e9, c))
+                    if dev(j, best) >= 1e9:
+                        best = None
+                if best is None:
+                    unplaced.append((j, last, nxt))
+                    continue
+                cmds[j] = best
+                at = best + 1
+            run = []
+            last = i
+    out["cmds"] = cmds
+    fillsof = {}                    # in-run fills by head: counted with it only when it fails (a held lie)
+    inrunset = set(inrun)
+    for j in range(len(cmds)):
+        if isfill[j] and j in inrunset:
+            fillsof.setdefault(head[j], []).append(j)
+    out["fills"] = fillsof
+    unplacedat = {j: (a_, b_) for j, a_, b_ in unplaced}
+    for j in range(len(cmds)):     # a fill behind an unnumbered first move that is no command of the journal's
+        h = head[j]
+        if isfill[j] and orig[h] < 1 and not (cmds[h] >= 1 and expect.get(cmds[h]) is not None and
+                                              dev(h, cmds[h]) <= expect[cmds[h]][2]):
+            unplaced.append((j,) + unplacedat.get(h, (None, None)) if cmds[h] < 1 else (j, h, None))
+    bymove = {}
+    for i in inrun:
+        if cmds[i] >= 1:
+            bymove.setdefault(cmds[i], []).append(i)
+        else:
+            skip.add(i)
+    allmoves = {}
+    for i in range(len(mts)):
+        allmoves.setdefault(cmds[i], []).append(i)
+    allkeys = sorted(allmoves)
+    # Each command placed among the frames: the frames stamped with the largest command number <= it (one run of
+    # the file, or the placement is broken), then the next frame in the file, which drew after its send.
+    bycmd = {}
+    for k, f in enumerate(frames):
+        bycmd.setdefault(int(f[1]), []).append(k)
+    keys = sorted(bycmd)
+
+    def place(c):
+        j = bisect.bisect_right(keys, c) - 1
+        if j < 0:
+            return "before", None, None, None
+        g = bycmd[keys[j]]
+        if g[-1] - g[0] != len(g) - 1:
+            return "broken", None, None, None
+        b = g[-1] + 1
+        if b >= len(frames):
+            return "after", g, g[-1], None
+        if int(frames[b][1]) <= c:
+            return "broken", None, None, None
+        return "ok", g, g[-1], b
+
+    # the server records its angle operations -- on a fresh recording only (P1927's restored attempts carry none)
+    anglecause = getattr(rec, "angle_ops", None) is not None and not getattr(rec, "angle_restored", False)
+    ops = sorted(int(op["context"][1]) for op in (getattr(rec, "angle_ops", None) or {}).values())
+
+    optarget = []               # (tick, pitch, yaw) each server set left the view at, where its row says
+    for op in (getattr(rec, "angle_ops", None) or {}).values():
+        try:
+            if op.get("wirefmt") == "qwdel2n":
+                pose = op.get("target")
+            else:
+                import hidcheck
+                pose = hidcheck.angle_wire(op["wirefmt"], op["wirehex"])
+            if pose and len(pose) >= 2 and all(math.isfinite(x) for x in pose[:2]):
+                optarget.append((int(op["context"][1]), float(pose[0]), float(pose[1])))
+        except (ValueError, TypeError, KeyError, ImportError, struct.error):
+            pass
+    optarget.sort()
+
+    def op_near(lo, hi):
+        k = bisect.bisect_left(ops, lo)
+        return k < len(ops) and ops[k] <= hi
+
+    opused = set()
+
+    def op_take(lo, hi):
+        """a server angle operation in [lo, hi] that has explained no line's endpoints yet (one snap, one line)"""
+        k = bisect.bisect_left(ops, lo)
+        while k < len(ops) and ops[k] <= hi:
+            if k not in opused:
+                opused.add(k)
+                return True
+            k += 1
+        return False
+
+    def hold(i, pts, prev_f):
+        """the move on the path through `pts`; with prev_f (not None) also at or past it along one segment (its fills
+        share the verdict)"""
+        nf = len(fillsof.get(i, ()))
+        out["path"] += 1
+        y, pt = yaws[i], pits[i]
+        ok = any(_onseg(y, f[4], g[4]) and _onseg(pt, f[3], g[3]) for f, g in zip(pts, pts[1:]))
+        pos = None
+        if ok and len(pts) == 2:
+            dy = ((pts[1][4] - pts[0][4] + 180.0) % 360.0) - 180.0
+            dp = pts[1][3] - pts[0][3]
+            d, e = (dy, ((y - pts[0][4] + 180.0) % 360.0) - 180.0) if abs(dy) >= abs(dp) else (dp, pt - pts[0][3])
+            if abs(d) > ANG_SOLO:
+                pos = e / d
+                if prev_f is not None and pos < prev_f - ANG_TICK / abs(d):
+                    ok = False
+        if not ok:
+            out["path"] += nf
+            out["pathbad"] += 1 + nf
+            out["pathworst"] = max(out["pathworst"], min(max(angdelta(y, f[4]), angdelta(pt, f[3])) for f in pts))
+        return pos
+
+    def frame_checks(movelist):
+        """moves no valid line recomputes: by the frames around them, in command order (a frame off that path with a
+        server angle operation among its commands' round trip is excused once per operation: a snap drawn after the
+        send)"""
+        last = {}
+        placed = [(i, place(cmds[i])) for i in sorted(set(movelist), key=lambda i: (cmds[i], i))]
+        span = {}               # each frame's commands' ticks, in the run or not (a set can land past its end)
+        for i, (st, g, a, b) in placed:
+            if st == "ok" and b not in span:
+                ks = allkeys[bisect.bisect_left(allkeys, int(frames[a][1])):bisect.bisect_left(allkeys, int(frames[b][1]))]
+                ts = [mts[m] for c in ks for m in allmoves[c]]
+                span[b] = (min(ts), max(ts)) if ts else (mts[i], mts[i])
+        groups = []             # consecutive moves by placement
+        for i, (st, g, a, b) in placed:
+            if groups and groups[-1][0] == (st, a, b):
+                groups[-1][1].append(i)
+            else:
+                groups.append(((st, a, b), [i]))
+        fcused = set()          # server sets that excused a frame here: one each
+        for (st, a, b), ms in groups:
+            for i in ms:
+                skip.add(i)
+            out["unseen"] += len(ms)
+            if st in ("before", "after"):
+                continue
+            if st == "broken":
+                out["path"] += len(ms)
+                out["pathbad"] += len(ms)
+                continue
+            g = bycmd[int(frames[a][1])]
+            s0 = int(frames[a][1])
+            many = int(frames[b][1]) - s0 >= 2
+            if not many and not (tickms and 1000.0 * (frames[b][0] - frames[a][0]) > tickms - TICK_PACE):
+                for i in ms:            # too short to have been aimed: the old rules judge it
+                    skip.discard(i)
+                out["unseen"] -= len(ms)
+                continue
+            snap = dict(out)
+            prev_f = None
+            # a gap the .view does not cover, or a restored attempt (its server sets unrecorded): the drawn turn's band
+            # and a frameless command built as before (a reversal inside its undrawn frames leaves the segment)
+            longfc = 1000.0 * (frames[b][0] - frames[a][0]) > 2.0 * TICK_DISPLAY or not anglecause or \
+                any(i in asbefore for i in ms)
+            for i in ms:
+                if longfc:              # a gap the .view does not cover: the drawn turn across it (a reversal in it)
+                    nf = len(fillsof.get(i, ()))
+                    out["path"] += 1
+                    if not onturn(yaws[i], pits[i], a, b):
+                        out["path"] += nf
+                        out["pathbad"] += 1 + nf
+                        out["pathworst"] = max(out["pathworst"], min(max(angdelta(yaws[i], f[4]),
+                                                                         angdelta(pits[i], f[3])) for f in (frames[a], frames[b])))
+                elif many:              # a frame that sent several: the segment, in order
+                    prev_f = hold(i, [frames[a], frames[b]], prev_f)
+                else:
+                    hold(i, [frames[k] for k in g] + [frames[b]] if cmds[i] == s0 else [frames[a], frames[b]], None)
+            if out["pathbad"] > snap["pathbad"] and 1000.0 * (frames[b][0] - frames[a][0]) <= 2.0 * TICK_DISPLAY and \
+                    b not in gapseen:
+                # a frame drawn after a server set's snap: one per set (its round trip before), never a gap
+                k = bisect.bisect_left(ops, span[b][0] - TICK_UNAIMED)
+                while k < len(ops) and ops[k] <= span[b][1] + TICK_SNAP and k in fcused:
+                    k += 1
+                if k < len(ops) and ops[k] <= span[b][1] + TICK_SNAP:
+                    fcused.add(k)
+                    for key in ("path", "pathbad", "pathworst"):
+                        out[key] = snap[key]
+                    nfx = sum(len(fillsof.get(i, ())) for i in ms)   # the excuse is the frame's own, not its fills'
+                    out["path"] += nfx
+                    out["pathbad"] += nfx
+
+    # the journal's window over commands (from the first it names to the end it was closed by) and, inside it, the
+    # stretches tick input was active
+    first = last = None
+    ranges = []
+    if journal is None:
+        out["why"] = "no input journal beside it"
+    elif not usable:
+        out["why"] = getattr(journal, "tickwhy", None) or "the journal reader predates tk lines"
+    else:
+        seqs = list(getattr(journal, "fseqs", ())) + [t[1] for t in jticks] + [t[1] + t[2] - 1 for t in jticks] + \
+            [t[1] for t in tkons]
+        if seqs:
+            first, last = min(seqs), (float("inf") if journal.ended else max(seqs))
+        on, starts_seen, f0 = None, 0, None
+        for st, q, fr in tkons:
+            if st and on is None:
+                # the server latches a declared recording's stat, so tick input turns on once; a later start is
+                # the client's own choice, and each would restart the chain: it counts against the run
+                if starts_seen:
+                    out["frames"] += 1
+                    out["framebad"] += 1
+                starts_seen += 1
+                on, f0 = q, fr
+            elif not st and on is not None:
+                ranges.append((on, q, f0))
+                on = None
+        if on is not None:
+            ranges.append((on, float("inf") if journal.ended else last + 1, f0))
+    starts = [w[0] for w in ranges]
+
+    def pace(ta, tb):
+        """ms two drawn frames' msecs and realtime lengths may differ: the carry, the print, and cltime's float32"""
+        return TICK_PACE + 1000.0 * (_f32ulp(ta) + _f32ulp(tb))
+
+    def window(c):
+        k = bisect.bisect_right(starts, c) - 1
+        return k if k >= 0 and c < ranges[k][1] else None
+
+    def ref_frame(ia, ib):
+        """the frame length a gap's price is measured against: the run's frame (runmed), at most a display period --
+        not the rows near the gap, whose frames a client can claim long by grouping them into drawn lines"""
+        return runref
+
+    def edge_turn(f, g, ax, fms, gap, edges=False):
+        """an edge frame's turn at the rate beside (rows f, g): for a gap of TICK_STILL_MIN or more, `fms` long at most
+        TICK_EDGE_MAX (the minimised pace: the frame restoring sleeps through it); shorter, none -- a short gap is
+        still only when its view held still (an undrawn line's framems is the client's to claim, by grouping frames,
+        and an edge that turned makes it a stall)"""
+        dt = 1000.0 * (g[0] - f[0])
+        if dt <= 0:
+            return 0.0
+        turn = angdelta(f[ax], g[ax])
+        return min(180.0, turn * min(fms, TICK_EDGE_MAX) / dt) if gap >= TICK_STILL_MIN or edges else 0.0
+
+    def quick_alt(ia, ib, fms, ref):
+        """a short gap whose rows differ by no more than the frame minimising (an ordinary frame, `ref`, at the rate
+        before) and the frame restoring (`fms`, at most TICK_EDGE_MAX, at the rate after) turned"""
+        A, B = frames[ia], frames[ib]
+        Ap = frames[ia - 1] if ia > 0 else A
+        Bn = frames[ib + 1] if ib + 1 < len(frames) else B
+        gap = 1000.0 * (B[0] - A[0])
+        return all(angdelta(A[ax], B[ax]) <= ANG_SOLO + edge_turn(Ap, A, ax, 1.25 * ref, gap, True) +
+                   edge_turn(B, Bn, ax, fms, gap, True) for ax in (3, 4))
+
+    def held_still(ia, ib, fms, edges=False):
+        """the view across rows ia..ib moved no more than an edge frame either side (edge_turn): a minimised or hidden
+        view (input stops with focus; the frame minimising and the one restoring turn), however long -- not a turn the
+        rows were deleted from (a rate test aliases past 180 deg; with rows deleted the rate beside is an average)"""
+        A, B = frames[ia], frames[ib]
+        Ap = frames[ia - 1] if ia > 0 else A
+        Bn = frames[ib + 1] if ib + 1 < len(frames) else B
+        gap = 1000.0 * (B[0] - A[0])
+        return all(angdelta(A[ax], B[ax]) <= ANG_SOLO + edge_turn(Ap, A, ax, fms, gap, edges) +
+                   edge_turn(B, Bn, ax, fms, gap, edges) for ax in (3, 4))
+
+    def rate(f, g, ax):
+        dt = 1000.0 * (g[0] - f[0])
+        return (((g[ax] - f[ax] + 180.0) % 360.0) - 180.0) / dt if dt > 0 else 0.0
+
+    def onturn(y, p, ia, ib, still=False):
+        """an undrawn frame's angle on the drawn turn from row ia to row ib: between the rows, give or take an eighth
+        of the turn-rate change beside them over the gap, and past one further only where the turn beside it shows the
+        view reversing there, by up to that rate over half the gap (with no turn between them, on both sides).  Not by time: a turn wholly inside the gap is honest.  With `still`
+        (a minimised or hidden view), between the rows."""
+        A, B = frames[ia], frames[ib]
+        gap = 1000.0 * (B[0] - A[0])
+        for ax, x in ((4, y), (3, p)):
+            d = ((B[ax] - A[ax] + 180.0) % 360.0) - 180.0
+            e = ((x - A[ax] + 180.0) % 360.0) - 180.0
+            lo, hi = min(0.0, d) - ANG_SOLO, max(0.0, d) + ANG_SOLO
+            if not still and gap > 0:
+                ra = rate(frames[ia - 1], A, ax) if ia > 0 else 0.0
+                rb = rate(B, frames[ib + 1], ax) if ib + 1 < len(frames) else 0.0
+                curve = abs(rb - ra) * gap / 8.0    # a small extremum at either row (a tremor), whichever way
+                lo, hi = lo - curve, hi + curve
+                if abs(d) <= ANG_SOLO:
+                    hi += min(ra, -rb) * gap / 2.0 if ra > 0 and rb < 0 else 0.0
+                    lo -= min(-ra, rb) * gap / 2.0 if ra < 0 and rb > 0 else 0.0
+                elif d > 0:     # below A needs the view heading down at A; above B, arriving from above
+                    lo -= -ra * gap / 2.0 if ra < 0 else 0.0
+                    hi += -rb * gap / 2.0 if rb < 0 else 0.0
+                else:
+                    hi += ra * gap / 2.0 if ra > 0 else 0.0
+                    lo -= rb * gap / 2.0 if rb > 0 else 0.0
+            if not lo <= e <= hi:
+                return False
+        return True
+
+    def near_end(y, p, ia, ib, fms, sets=()):
+        """a still gap's angle at either row's, give or take an edge frame's turn (edge_turn), or where a server set
+        in it left the view: the view held where it was minimised, where a set put it, or where it was restored"""
+        A, B = frames[ia], frames[ib]
+        gap = 1000.0 * (B[0] - A[0])
+        Ap = frames[ia - 1] if ia > 0 else A
+        Bn = frames[ib + 1] if ib + 1 < len(frames) else B
+        return all(angdelta(x, A[ax]) <= ANG_SOLO + edge_turn(Ap, A, ax, fms, gap) for ax, x in ((4, y), (3, p))) or \
+            all(angdelta(x, B[ax]) <= ANG_SOLO + edge_turn(B, Bn, ax, fms, gap) for ax, x in ((4, y), (3, p))) or \
+            any(angdelta(y, yo) <= ANG_SOLO and angdelta(p, po) <= ANG_SOLO for _t, po, yo in sets)
+
+    # the run's frame: between consecutive lines with rows, the drawn time over the frame counter's step (the first row
+    # stamped with a line's end is its frame's, or an idle frame's after it).  A deleted row drops no pair's frames,
+    # and a frame claimed long by grouping is one pair among the run's
+    fpf, anc = [], None
+    for tk in jticks:
+        g = bycmd.get(tk[1] + tk[2])
+        if not g:
+            continue
+        if anc is not None:
+            steps = (tk[0] - anc[0]) & 0xffffffff
+            dt = 1000.0 * (frames[g[0]][0] - anc[1])
+            if 0 < steps < 2 ** 31 and dt > 0:
+                fpf.append(dt / steps)
+        anc = (tk[0], frames[g[0]][0])
+    fpf.sort()
+    runmed = min(fpf[len(fpf) // 2], 100.0) if fpf else TICK_DISPLAY   # at most the 10 fps floor
+    out["runframe"] = runmed
+    runref = min(runmed, TICK_DISPLAY)
+    gapfms = {}                 # each undrawn gap (row b): its undrawn lines' longest frame, and with the one after
+    idle = rec.angle_idle
+    linek = {c: k for k, tk in enumerate(jticks) for c in range(tk[1], tk[1] + tk[2])}
+
+    def gap_cmds(ia, ib):
+        """the commands sent after row ia drew and before row ib did: the gap's undrawn lines' and the restoring frame's"""
+        return allkeys[bisect.bisect_left(allkeys, int(frames[ia][1])):bisect.bisect_left(allkeys, int(frames[ib][1]))]
+
+    def gap_input(ia, ib):
+        """a gap's in-run moves' input: "none", "edge" (only at its ends: a key held until focus went, or down as it came
+        back -- the first undrawn line, the restoring frame's batch, which may itself go undrawn, or TICK_STILL_EDGE of
+        either end) or "live".  A minimised client sends no move and no button (every backend releases its keys as
+        focus goes), so its angles move nothing"""
+        cs = gap_cmds(ia, ib)
+        ms = [(c, m) for c in cs for m in bymove.get(c, ())]
+        if not ms or idle is None:
+            return "edge" if ms else "none"
+        live = [(c, mts[m]) for c, m in ms if not idle[m]]
+        if not live:
+            return "none"
+        lo, hi = min(mts[m] for _c, m in ms), max(mts[m] for _c, m in ms)
+        e = TICK_STILL_EDGE / tickms if tickms > 0 else 0.0
+        lk = sorted({linek[c] for c in cs if c in linek})
+        ends = set(lk[:1] + lk[-2:])
+        return "edge" if all(t <= lo + e or t >= hi - e or linek.get(c) in ends for c, t in live) else "live"
+    for k, tk in enumerate(jticks):
+        sq, nn = tk[1], tk[2]
+        stq, gq, aq, bq = place(sq)
+        if stq == "ok" and int(frames[bq][1]) != sq + nn:
+            f2 = jticks[k + 1][4] if k + 1 < len(jticks) else tk[4]
+            u, w = gapfms.get(bq, (0.0, 0.0))
+            gapfms[bq] = (max(u, tk[4]), max(w, tk[4], f2))
+    covered, loose = set(), []
+    inset = set(inrun)
+    asbefore = set()            # frameless moves of lines built as before: the drawn turn's band
+    gapseen = set()
+    stillx = {}                 # a still gap's (row b's) last angle and how often it changed
+    stilledge = set()           # still gaps whose angle went past their rows or changed more than twice (counted once)
+    stillgap = {}               # each long gap's (row b's) verdict, decided once
+    gapinrun = {}               # ...whether its commands carry any move in the run
+    gapspan = {}                # ...and their run-clock time
+    stillops = {}               # ...and the server sets that leave its second row explained
+    quickn = [0]                # quick alt-tabs priced as a stall so far
+    stilln = [0]                # still (minimise-shaped) gaps free so far
+    stillover = set()           # ...and those past the free ones (a fixed price)
+    excused = False             # the last line's endpoints were a server set's
+    prev = prevb = prevmoves = prevwin = None
+    t0 = acc = None             # the chain's anchor (an exactly placed frame after) and the msecs time since
+    for k, tk in enumerate(jticks):
+        frame, seq, n, slot, fms, fsum, lag, aimed, fp, fy, tp, ty, vpose = tk
+        out["records"] += 1
+        moves = [i for c in range(seq, seq + n) for i in bymove.get(c, ())]
+        win = window(seq)
+        fresh = win is not None and win != prevwin  # CL_SendCmd dropped its carry as the window opened
+        if win is None or win != prevwin:
+            prev = prevb = prevmoves = None
+            t0 = acc = None
+            excused = False
+        prevwin = win
+        if t0 is not None:
+            acc += fsum         # every line's own count, whatever its checks say
+        st, g, a, b = place(seq)
+        if win is not None and st == "before":
+            # drawn before the sidecar's first frame: nothing to hold its angles to, but its timing still chains (a
+            # .view cut at its head must not free the next line's lag)
+            chain = lag
+            if fresh and abs(lag - (fsum - slot)) > TICK_CHAIN_EPS:
+                chain = fsum - slot
+            elif prev is not None and abs(lag - (prev[6] - prev[2] * prev[3] + fsum)) > TICK_CHAIN_EPS:
+                chain = prev[6] - prev[2] * prev[3] + fsum
+            if chain != lag and moves:
+                out["frames"] += 1
+                out["framebad"] += 1
+            covered.update(range(seq, seq + n))
+            loose += moves
+            prev, prevb, prevmoves = tk[:6] + (chain,) + tk[7:], None, moves
+            continue
+        if st == "after" and vcapped:
+            # past a .view the client's line cap stopped: no row holds it, so it is unmeasured, not judged
+            covered.update(range(seq, seq + n))
+            skip.update(moves)
+            out["unseen"] += len(moves)
+            continue
+        nxt = jticks[k + 1] if k + 1 < len(jticks) and window(jticks[k + 1][1]) == win else None
+        drawn_a = st in ("ok", "after") and int(frames[a][1]) == seq
+        drawn_b = st == "ok" and int(frames[b][1]) == seq + n
+        ok = win is not None and st in ("ok", "after") and (st == "after" or int(frames[b][1]) >= seq + n) and \
+            tickms - 1 - TICK_CHAIN_EPS < slot and fms > 0 and fsum >= fms - TICK_CHAIN_EPS
+        most = max(2, min(32, int(200 / slot))) if ok else 2
+        left = lag - (n - 1) * slot     # what CL_SendCmd kept: under a slot (no 1.5-slot clamp inside a window)
+        ok = ok and -TICK_CHAIN_EPS <= left < slot + TICK_CHAIN_EPS and \
+            (aimed != 2 or n == 1) and \
+            ((n - 1.5) * slot - 1 < fsum and (n == most or fsum < (n + 1) * slot) if n > 1 else
+             aimed == 2 or (fms > slot - TICK_CHAIN_EPS and (aimed == 0 or fms < 2 * slot + 1)))
+        chain = lag            # the lag the next line chains from: a lie in it is not carried on
+        exact_b = drawn_b and nxt is not None and len(bycmd.get(seq + n, ())) == ((nxt[0] - frame) & 0xffffffff)
+        d0 = None
+        if fresh:
+            # the window opened (and CL_SendCmd dropped its carry) in frame f0, after a frame that sent: the rows
+            # stamped seq are that frame's and each since, so the time since the open is drawn
+            d0 = (frame - ranges[win][2]) & 0xffffffff
+            fok = d0 < 2 ** 31 and (abs(fsum - fms) <= TICK_CHAIN_EPS if d0 == 0 else
+                                    fsum - fms <= slot + TICK_CHAIN_EPS)
+            if fok and st == "ok":
+                tb = frames[b][0]
+                if drawn_a and len(g) == d0 + 1 and exact_b:
+                    fok = abs(fsum - 1000.0 * (tb - frames[g[0]][0])) <= pace(frames[g[0]][0], tb)
+                else:           # a frame undrawn: no later than the row before them
+                    ia = (g[0] - 1) if drawn_a else a
+                    if ia is not None and ia >= 0:
+                        fok = fsum <= 1000.0 * (tb - frames[ia][0]) + pace(frames[ia][0], tb)
+            if not (abs(lag - (fsum - slot)) <= TICK_CHAIN_EPS or (n == most and lag < fsum - slot)):
+                fok, chain = False, fsum - slot
+            ok = ok and fok
+        diff = (frame - prev[0]) & 0xffffffff if prev is not None else None
+        if ok and prev is not None:
+            want = prev[6] - prev[2] * prev[3] + fsum
+            drop = (want - lag) / slot
+            chained = abs(lag - want) <= TICK_CHAIN_EPS or \
+                (n == most and drop > 0.5 and abs(drop - round(drop)) * slot <= TICK_CHAIN_EPS)
+            if not chained:
+                chain = want
+            ok = 1 <= diff < 2 ** 31 and (prevb is None or not drawn_a or diff >= a - prevb + 1) and \
+                (diff != 1 or abs(fsum - fms) <= TICK_CHAIN_EPS) and \
+                (n == most or lag >= fms - slot - TICK_CHAIN_EPS) and chained and \
+                (n > 1 or aimed == 2 or diff == 1) and \
+                (aimed != 2 or diff != 1 or fms <= slot + TICK_CHAIN_EPS) and \
+                (aimed != 1 or diff != 1 or (angdelta(fp, prev[10]) <= TICK_FROM_EPS and
+                                             angdelta(fy, prev[11]) <= TICK_FROM_EPS)) and \
+                (diff == 1 or fsum - fms < slot * prev[2] - prev[6] + TICK_CHAIN_EPS)
+            # (frames that sent nothing: the leftover plus their time stayed under a slot, so their time is under
+            # one slot less the leftover, lag - (n - 1) * slot)
+        # the drawn frames are exactly this frame's and the one before only when every frame between drew a row
+        exact_a = drawn_a and len(g) == (diff if prev is not None else (d0 + 1 if d0 is not None else -1))
+        still = longgap = False
+        # a gap whose commands carry no move in the run (before it, after it, or a hold's `fzin`) prices nothing
+        if st == "ok" and not drawn_b and b not in gapinrun:
+            gapinrun[b] = any(c in bymove for c in gap_cmds(a, b))
+        if st == "ok" and not drawn_b and gapinrun[b]:
+            gap = wall = 1000.0 * (frames[b][0] - frames[a][0])
+            gu, gf = gapfms.get(b, (fms, fms))  # decided once for the gap: its longest undrawn frame, and with the next
+            if tickms > 0:
+                # at most the time of its in-run moves (the run clock: a server hold inside it is off it, and its rows
+                # stop until the client sees the thaw), and a frame either side
+                if b not in gapspan:
+                    ts = [mts[m] for c in gap_cmds(a, b) for m in bymove.get(c, ())]
+                    gapspan[b] = (max(ts) - min(ts) + 1) * tickms
+                gap = min(gap, gapspan[b] + gf + pace(frames[a][0], frames[b][0]))
+            allow = TICK_DISPLAY + gf + pace(frames[a][0], frames[b][0])
+            if gu > TICK_DISPLAY + pace(frames[a][0], frames[b][0]) or gap > allow:
+                # this frame drew nothing, and took longer than a display's period, or the rows around it are further
+                # apart than a period and the frame after (a display slower than the game draws the first frame after
+                # each vblank): only a minimised or hidden view (its input stopped) -- any other such gap counts a line
+                # (a compositor stall, up to TICK_STALL), or one for each display period it spans less one past
+                # that, and nothing in it is recomputed (as P1860 leaves frameless moves).  A restored attempt's
+                # server sets are unrecorded, so a teleport while minimised there is charged too.
+                # framems and fmsum cannot be claimed far from their drawn time (the chain), so rows deleted below
+                # about 24 fps count, and so do runs of them
+                edgems = 1.5 * gf       # the frame restoring may be the next line's
+                newgap = b not in stillgap
+                if newgap:
+                    stillgap[b] = held_still(a, b, edgems)
+                    ts = [mts[m] for c in gap_cmds(a, b) for m in allmoves[c]]
+                    if ts:
+                        # a server set while minimised: the view held, then held where the set left it -- the second
+                        # row within an edge frame of the set's own target (the .rec says where)
+                        k0 = bisect.bisect_left(optarget, (min(ts) - TICK_UNAIMED,))
+                        sets = [o for o in optarget[k0:] if o[0] <= max(ts) + TICK_SNAP]
+                        Bf = frames[b]
+                        Bn = frames[b + 1] if b + 1 < len(frames) else Bf
+                        if not stillgap[b] and any(
+                                angdelta(Bf[4], yo) <= ANG_SOLO + edge_turn(Bf, Bn, 4, edgems, gap) and
+                                angdelta(Bf[3], po) <= ANG_SOLO + edge_turn(Bf, Bn, 3, edgems, gap)
+                                for _t, po, yo in sets):
+                            stillgap[b] = True
+                        stillops[b] = sets
+                    if stillgap[b] and wall >= TICK_STILL_MIN:     # its edge bands are the drawn gap's
+                        # a minimised view's rows match, and so do a strafe cycle's, deleted whole: the long edges are
+                        # free when the moves carried no input, and twice a run with input at the ends, three lines
+                        # past that (a shorter still gap's view held still: no edge band)
+                        inp = gap_input(a, b)
+                        if inp == "live":
+                            stillgap[b] = False
+                        elif inp == "edge":
+                            stilln[0] += 1
+                            if stilln[0] > TICK_STILL_FREE:
+                                stillgap[b] = False
+                                stillover.add(b)
+                still = stillgap[b]
+                if not still:
+                    longgap = True
+                    if b not in gapseen:
+                        gapseen.add(b)
+                        out["gapbad"] += 1
+                        # a stall: one line; past the client's own redraw (WL_MayRefresh) only deleted rows, so a
+                        # line for each display period it spans, less one
+                        # (a stall's frames are ordinary ones: a claimed long undrawn frame, frames grouped into one
+                        # line, gets no stall price; WL_MayRefresh's timer starts at the swap, after a frame rendered,
+                        # and one more frame draws: two frames past it)
+                        tol = pace(frames[a][0], frames[b][0])
+                        ref = ref_frame(a, b)       # the drawn frames near it, not the gap's own claimed lengths
+                        # the load behind a stall slows the game too, and frame times jitter: its frames may run to
+                        # 1.5x a display period; its length allows frames up to four of the frames near it
+                        floor = 1.5 * max(runmed, TICK_DISPLAY)     # the run's own frames, to the 10 fps floor
+                        ordinary = gu <= floor + tol
+                        fstall = min(gu, 4.0 * ref, floor)
+                        stall = ordinary and gap <= TICK_STALL + 2.5 * max(ref, fstall) + tol
+                        # an alt-tab under TICK_STALL_MIN whose edge frames turned -- the frame minimising one ordinary
+                        # frame, the one restoring up to the minimised pace: priced as a stall, never free
+                        quick = gap < TICK_STILL_MIN and quick_alt(a, b, edgems, ref)
+                        if quick and not stall:
+                            quickn[0] += 1      # its restoring frame's length is claimed: a run gets two at one line
+                        extra = 0 if stall or (quick and quickn[0] <= TICK_QUICK_MAX) else \
+                            TICK_QUICK_MORE - 1 if quick or b in stillover else \
+                            max(0, int(math.ceil(gap / TICK_DISPLAY)) - 2)
+                        out["gapbad"] += extra
+        if st == "ok" and not drawn_a and b in gapseen:
+            longgap = True      # the first frame after a gap that counted: measured by nothing, not contradicted
+        if ok and not longgap and aimed == 1 and prev is not None and drawn_a and len(g) < diff:
+            # an aimed frame after one that sent nothing and drew nothing: frames go undrawn at frame rates over the
+            # display's (Wayland's frame callback) and send nothing over the tick's, so that frame is one like those
+            # before it (a stutter follows, not a frame claimed short among long ones), and its angle (`from`) lies
+            # on the drawn turn
+            ok = fsum - fms >= prev[4] * 2.0 / 3.0 - TICK_CHAIN_EPS and fsum - fms <= TICK_DISPLAY and \
+                (st != "ok" or onturn(fy, fp, a, b))
+        if ok and st == "ok" and not exact_b and not longgap and \
+                (aimed != 2 or (nxt is not None and nxt[7] == 1 and ((nxt[0] - frame) & 0xffffffff) == 1)):
+            if not still:
+                ok = onturn(ty, tp, a, b)   # row b may be a later frame's: `to` on the drawn turn when used
+            else:
+                # a minimised view holds one angle: it may change on an edge frame or two (input live as it was
+                # minimised or restored) and lie past its rows by an edge frame's turn, which costs the gap one line
+                prior = stillx.get(b)
+                changes = prior[2] if prior else 0
+                if prior is not None and (angdelta(ty, prior[0]) > ANG_SOLO or angdelta(tp, prior[1]) > ANG_SOLO):
+                    changes += 1
+                if not near_end(ty, tp, a, b, edgems, stillops.get(b, ())):
+                    ok = False      # not where the view was minimised, nor where a set or the restore left it
+                elif changes > 2 + len(stillops.get(b, ())) and b not in stilledge:
+                    stilledge.add(b)    # input live through it (a stall a turn starts or stops in)
+                    out["gapbad"] += 1
+                stillx[b] = (ty, tp, changes)
+        if ok and fresh and aimed == 1 and drawn_a and not exact_a and st == "ok" and not longgap:
+            ok = onturn(fy, fp, a, b)   # frames undrawn since the one before the open
+        if ok and excused and aimed == 1 and diff == 1:
+            ok = False          # after a forced rotation the engine aims nothing from the frame before it
+        if ok and drawn_a and drawn_b:  # the row before drew at this frame's start or earlier, the one after at its end
+            ok = fms <= 1000.0 * (frames[b][0] - frames[a][0]) + pace(frames[a][0], frames[b][0])
+        if ok and exact_a and exact_b:
+            gap = 1000.0 * (frames[b][0] - frames[a][0])
+            tol = pace(frames[a][0], frames[b][0])
+            ok = abs(fms - gap) <= tol and (aimed == 2 or gap > tickms - tol)
+        if drawn_b:             # the summed time since the anchor, against the drawn time
+            if t0 is None:
+                if ok and exact_b:
+                    t0, acc = frames[b][0], 0.0
+            elif ok:
+                span, tol = 1000.0 * (frames[b][0] - t0), pace(t0, frames[b][0])
+                late = (nxt[5] - nxt[4]) if nxt is not None else float("inf")   # frames after it that sent nothing
+                ok = abs(acc - span) <= tol if exact_b else acc - tol <= span <= acc + late + tol
+                if not ok:
+                    t0 = acc = None     # counted once; the next exactly placed frame anchors again
+        if ok and vpose is not None:
+            ok = angdelta(tp, vpose[0]) <= TICK_FROM_EPS and angdelta(ty, vpose[1]) <= TICK_FROM_EPS
+        if ok and aimed == 1 and (prev is None or diff != 1) and not drawn_a and not longgap:
+            ok = False          # nothing to hold its start to
+        unexplained = lineexcused = False
+        if moves and ok and aimed != 2:
+            lo, hi = min(mts[i] for i in moves), max(mts[i] for i in moves)
+            if aimed == 0 and k:    # unaimed: the journal's first line, or a forced rotation (a server set)
+                unexplained = not op_near((min(mts[i] for i in prevmoves) if prevmoves else lo) - TICK_UNAIMED, hi)
+            # the rows exactly this frame's and the one before (others hold them to the drawn turn, above)
+            ends = ([(frames[b], tp, ty)] if exact_b else []) + \
+                ([(frames[a], fp, fy)] if aimed == 1 and exact_a and (prev is None or diff != 1) else [])
+            if any(angdelta(f[3], p) > ANG_SOLO or angdelta(f[4], y) > ANG_SOLO for f, p, y in ends) and \
+                    not unexplained:
+                unexplained = not op_take(lo - TICK_UNAIMED, hi + TICK_SNAP)
+                lineexcused = not unexplained
+        # a failed line too: its successor chains to its angles and to the lag the chain predicted for it
+        prev, prevb, prevmoves = tk[:6] + (chain,) + tk[7:], (b if drawn_b else None), moves
+        excused = lineexcused
+        covered.update(range(seq, seq + n))
+        if not moves:
+            continue
+        if unexplained and not anglecause:  # no server record could explain it: not judged either way
+            skip.update(moves)
+            out["unseen"] += len(moves)
+            continue
+        if ok and not unexplained and longgap:
+            loose += moves      # in a gap the .view does not cover: the frame checks, never cleared
+            continue
+        out["frames"] += 1
+        if lineexcused:         # a server set's own line is not held: its moves vouch for no fills behind them
+            nfx = sum(len(fillsof.get(i, ())) for i in moves)
+            out["frames"] += nfx
+            out["framebad"] += nfx
+        if not ok or unexplained:
+            out["framebad"] += 1
+            loose += moves
+            if aimed == 2:
+                out["asbuilt"].update(moves)    # back to the old rules if its frame is short: joined by its frames
+            continue
+        if aimed == 2:
+            # built as before: the old rules judge it by its frames.  With none (its rows deleted, or every frame
+            # folded into it undrawn) they cannot, and leave it frameless: the journal places it between the rows
+            # around, so it is held to the drawn turn's band there
+            if not bycmd.get(seq):
+                loose += moves
+                asbefore.update(moves)
+            else:
+                out["asbuilt"].update(moves)    # the old rules' command join, by its own frames
+            continue
+        ease = min(1.0, max(0.0, (fms - slot) / (0.5 * slot))) if n == 1 else 1.0  # CL_TickSlotCmd's lone command
+        for i in moves:
+            fr = 1.0 - ease * (1.0 - min(1.0, max(0.0, (fms - (lag - (cmds[i] - seq) * slot)) / fms)))
+            ep, ey = (_lerp360(fp, tp, fr), _lerp360(fy, ty, fr)) if aimed else (tp, ty)
+            d = max(angdelta(pits[i], ep), angdelta(yaws[i], ey))
+            judged.add(i)
+            if d > ANG_TICK:
+                judged.update(fillsof.get(i, ()))  # a failed head's fills repeat its lie
+                out["bad"] += 1 + len(fillsof.get(i, ()))
+            skip.add(i)
+            out["worst"] = max(out["worst"], d)
+    # the journal opens two frames after the .view's first row (TICK_LEAD_ROWS)
+    late = first is not None and bool(frames) and first > int(frames[min(TICK_LEAD_ROWS, len(frames) - 1)][1])
+    capped = getattr(journal, "truncated", False) and getattr(journal, "nbytes", 0) >= TICK_JRN_FULL
+    for c, ii in bymove.items():
+        if c in covered:
+            continue
+        # with no line: sent while tick input was active inside the journal (a line missing), before a journal that
+        # opened late, after one that stops with neither its `end` nor the engine's `truncated` at the default cap
+        # (the engine holds that cap on a per-tick server), or beside one whose tick records the engine cannot have
+        # written -- each counts against the run.  Before a journal opened in time, after the cap, or with no
+        # usable journal, the frame checks judge it and nothing clears it.
+        cut = first is not None and c > last and not journal.ended and not capped
+        if window(c) is not None:
+            out["frames"] += 1
+            out["framebad"] += 1
+            loose += ii
+        elif tickbad:
+            out["unread"] += len(ii)
+            loose += ii
+        elif late and c < first:
+            out["early"] += len(ii)
+            loose += ii
+        elif cut:
+            out["cut"] += len(ii)
+            loose += ii
+        elif first is None or c < first or c > last:
+            loose += ii
+        covered.add(c)
+    for j, last, nxt in unplaced:
+        if j in inset and any(x is not None and cmds[x] >= 1 and window(cmds[x]) is not None for x in (last, nxt)):
+            out["frames"] += 1
+            out["framebad"] += 1
+    # a .view that stops short of the recording (honestly 1-6 ticks, VIEW_END_SHORT) leaves the moves past its last
+    # row held by nothing but the journal's own chain; at the client's line cap they are unmeasured, and never cleared
+    if frames and endtick is not None:
+        for i in inrun:
+            if cmds[i] >= 1 and place(cmds[i])[0] == "after" and mts[i] - instart < endtick - VIEW_END_SHORT:
+                out["capped" if vcapped else "short"] += 1
+    frame_checks(loose)
+    out["unseen"] += sum(1 for i in inrun if i in skip and cmds[i] < 1 and i not in judged)
+    # the run's length from the recording (the server's ticks), not the .view's client clock
+    span = endtick if endtick else ((max(mts[i] for i in inrun) - min(mts[i] for i in inrun)) if inrun else 0)
+    out["seconds"] = span * tickms / 1000.0 if tickms and span else \
+        (frames[-1][0] - frames[0][0] if len(frames) > 1 else 0.0)   # no tick rate: the recording is faulted already
+    return out
+
+
+def _tick_report(r, tick):
+    """P2280: the tick rule's line and verdict -> True when it may not clear the run."""
+    if tick is None:
+        return False
+    tj = len(tick["judged"])
+    r.info["angle_tick"] = "; ".join(x for x in (
+        "%d recomputed from tk lines, %d past %g deg (worst %.4f)" % (tj, tick["bad"], ANG_TICK, tick["worst"])
+        if tj else "none recomputed",
+        "%d lines, %d contradicted" % (tick["frames"], tick["framebad"]) if tick["frames"] else "",
+        "%d not recomputed: %d on a drawn path, %d off (worst %.2f)" % (tick["unseen"], tick["path"], tick["pathbad"],
+                                                                         tick["pathworst"]) if tick["unseen"] else "",
+        "%d gap lines in %.0f s" % (tick["gapbad"], tick["seconds"]) if tick["gapbad"] else "",
+        tick["why"] or "") if x)
+    bar = lambda n, of, pc: n >= ANG_TICK_MIN and 100.0 * n / max(1, of) > pc
+    parts = [x for x in (
+        "%d of %d per-tick moves off their tk angle (worst %.2f)" % (tick["bad"], tj, tick["worst"])
+        if tick["bad"] else "",
+        "%d of %d tk lines contradicted" % (tick["framebad"], tick["frames"]) if tick["framebad"] else "",
+        "%d moves off their drawn path" % tick["pathbad"] if tick["pathbad"] else "",
+        "%d moves before a journal that opened late" % tick["early"] if tick["early"] else "",
+        "%d moves after the journal stopped short" % tick["cut"] if tick["cut"] else "",
+        "%d moves after the sidecar stopped short" % tick["short"] if tick.get("short") else "",
+        "%d moves past the sidecar's line cap, not measured" % tick["capped"] if tick.get("capped") else "",
+        "%d moves beside a journal whose tick records cannot be read" % tick["unread"] if tick["unread"] else "",
+        "%d lines' worth of undrawn gaps while the view turned in %.0f s" % (tick["gapbad"], tick["seconds"])
+        if tick["gapbad"] else "") if x]
+    outside = tick["early"] + tick["cut"] + tick["unread"] + tick.get("short", 0)
+    if bar(tick["bad"], tj, ANG_TICK_HOLD) or bar(tick["framebad"], tick["frames"], TICK_FRAME_HOLD) or \
+            bar(tick["pathbad"], tick["inrun"], TICK_PATH_HOLD) or bar(outside, tick["inrun"], TICK_PATH_HOLD) or \
+            (tick["gapbad"] >= ANG_TICK_MIN and tick["gapbad"] > TICK_GAP_RATE * tick["seconds"]):
+        # "does not show what this recording sent" is the phrase rcptcheck files as an angle disagreement
+        r.fault("the sidecar does not show what this recording sent: %s (P2280)" % ", ".join(parts))
+    elif parts:
+        r.note("under the tick rule's fault bar (%d, and %g%% of moves, %g%% of lines, %g%% of the run, %g gap lines "
+               "a second): %s -- the angles are not cleared (P2280)" % (ANG_TICK_MIN, ANG_TICK_HOLD, TICK_FRAME_HOLD,
+                                                                        TICK_PATH_HOLD, TICK_GAP_RATE, ", ".join(parts)))
+    return bool(parts)
 
 
 def sweep_offset(lag, bestsc, moveoffs, joinable):
@@ -4495,10 +5410,11 @@ def sweep_offset(lag, bestsc, moveoffs, joinable):
     return vlag, exact, near, matched
 
 
-def angle_join(r, rec, frames, prior=0, floor=0):
+def angle_join(r, rec, frames, prior=0, floor=0, journal=None):
     """Hold the .view's frames against the .rec's angle stream.  Fills r.info.  P1927: `prior` counts the run's
     in-run moves outside this join (any keeps the angles from clearing; no threshold that convicts counts them), and
-    the sweep rule convicts only on `floor` joined moves or more."""
+    the sweep rule convicts only on `floor` joined moves or more.  P2280: `journal` (a hidcheck.ViewAnchor) carries the
+    per-tick lines tick_rule reads."""
     series = getattr(rec, "angles", None)
     if not series:
         return
@@ -4521,6 +5437,8 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     # 11 honest pre-v9 pairs fault, worst 176.19 deg.
     tight = source == "in rows" and not rec.angle_epoch
     gw = list(rec.angle_ghosts)
+    tick = tick_rule(rec, frames, journal) if tight else None
+    tskip = tick["skip"] if tick else frozenset()
 
     # BY TICK AND NOT BY ORDER.  An index join drifts permanently at the first
     # split move -- surf_trance has three of them, and pairing the k-th row with
@@ -4539,6 +5457,8 @@ def angle_join(r, rec, frames, prior=0, floor=0):
         """Moves past the tight cut at this offset -> (per cent, joined)."""
         j = bad = 0
         for i in idx:
+            if i in tskip:
+                continue
             tk = mts[i] - instart - off
             if tk < 0 or (endtick is not None and tk > endtick):
                 continue
@@ -4581,6 +5501,8 @@ def angle_join(r, rec, frames, prior=0, floor=0):
                 and not (gw and any(a <= raw and (b is None or raw <= b) for a, b in gw)))
 
     for i in idx:
+        if i in tskip:
+            continue
         kp, ky = int(round(pits[i] * 100.0)), int(round(yaws[i] * 100.0))
         hits = []
         for dp in (0, -1, 1):
@@ -4641,7 +5563,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
         r.note("an offset of %+d ticks lines these two files up but joins %d moves against offset 0's %d; past %d "
                "ticks an offset must join %.0f%% of that (ANG_LAG_COVER), so the join stays at 0"
                % (thin[0], thin[1], thin[2], ANG_LAG_FREE, 100 * ANG_LAG_COVER))
-    elif not lag and bestsc > ANG_LAG_FLOOR:
+    elif not lag and bestsc > ANG_LAG_FLOOR and any(i not in tskip for i in idx):  # P2280: a vote with moves
         # THE DIAGNOSTIC THAT USED TO BE MISSING.  When nothing lines the two
         # files up, "judged at offset zero" and "no offset exists" printed
         # identically, and the second is the one a reader needs: it is either a
@@ -4657,7 +5579,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     slag, sexact, snear, smatched = lag, 0, 0, 0
     scorenamed = False      # P1877: the sweep's offset came from score(), not from the vote
     def joinable(off):
-        return sum(1 for t in mts if coverable(t - instart) and (t - instart - off) in byt)
+        return sum(1 for i, t in enumerate(mts) if i not in tskip and coverable(t - instart) and (t - instart - off) in byt)
     if tight:   # calibrated on v9 lobby pairs; a .v_angle source has no one-frame rule to stay behind
         slag, sexact, snear, smatched = sweep_offset(lag, bestsc, moveoffs, joinable)
         # P1877: a refused winner that lines the files up clearly better than the fallback names the delay even when
@@ -4703,7 +5625,9 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     # angle-matched offset gate (round 3) refused honest high-fps runs whose sweep vote fails; with the cap it only
     # decided FAULT against BLIND. 28 Nov fleet: honest remote runs faulted on the clock join alone.
     cmds = getattr(rec, "angle_cmds", None)
-    cmd = (command_rule(mts, yaws, pits, cmds, instart, endtick, gw, frames)
+    cmd = (command_rule(mts, yaws, pits, tick.get("cmds", cmds) if tick else cmds, instart, endtick, gw, frames,
+                        tskip, tick.get("asbuilt", frozenset()) if tick else frozenset(),
+                        tick.get("fills") if tick else None)
            if tight and cmds is not None and len(cmds) == len(mts) else None)
     r.cmdrule = None    # P1872: set once the pair is joined (below), for journal_anchor
     own = (cmd["onpath"] if cmd is not None and cmd["joined"] >= ANG_CMD_MIN and cmd["delay"] >= ANG_CMD_REMOTE
@@ -4753,6 +5677,8 @@ def angle_join(r, rec, frames, prior=0, floor=0):
         if gw and any(a <= raw and (b is None or raw <= b) for a, b in gw):
             ghosted += 1
             continue
+        if i in tskip:
+            continue            # P2280: tick_rule's
         g1 = byt.get(raw - sj)
         if g1 and len(g1) == 1:
             # P1856's excusal answers a late clock join; joined within a tick the lateness is absorbed, and what is
@@ -4858,19 +5784,24 @@ def angle_join(r, rec, frames, prior=0, floor=0):
                     sweep_raw[k] = (max(dy / max(sy, 1.0), dp / max(sp, 1.0)), sweep_raw[k][1])
                     devs[k] = max(dy, dp)
         past, longest, worst, _none = sweep_tally(False)
+    tick_held = _tick_report(r, tick)    # P2280: before P1856's excusals, which apply only where nothing else faults
+    tj = len(tick["judged"]) if tick else 0
     held = len(solo_raw)
     raw_bad = sum(1 for d, _e in solo_raw if d > ANG_SOLO)
     excused_solo = excused_sweep = 0
     # P1877: UNDER ANG_SOLO_COVER THE ONE-FRAME RULE DOES NOT CONVICT (see the ANG_SOLO_COVER block).  Excusing only
     # disagreements on the drawn path through the hitch's neighbours was measured: 66 honest fleet pairs at 1-53%
     # cover still faulted (1-57% of one-frame ticks), remote label jitter reaching well past a tick.
-    solo_pc = 100.0 * held / max(1, len(mts) - ghosted - prestart - postend)   # the cover below, before excusals
+    solo_pc = 100.0 * (held + tj) / max(1, len(mts) - ghosted - prestart - postend)
+    # (the cover below, before excusals; P2280: moves tick_rule recomputed are judged as tightly)
     solo_would = tight and held >= ANG_SOLO_MIN and 100.0 * raw_bad / held > ANG_SOLO_HOLD
     partial = solo_would and solo_pc < ANG_SOLO_COVER
     solo_would = solo_would and not partial
     sweep_would = bool(joined) and not rec.angle_epoch and sweep_faults(past, longest) and joined >= floor
-    cmd_faults = cmd is not None and cmd["joined"] >= ANG_CMD_MIN and \
-        100.0 * cmd["bad"] / cmd["joined"] > ANG_CMD_HOLD
+    # (reached only through a passing head's fills, the sample is small: a single miss is no lie, nor are its fills)
+    cmd_faults = cmd is not None and cmd["joined"] + cmd.get("fillfloor", 0) >= ANG_CMD_MIN and \
+        100.0 * cmd["bad"] / max(1, cmd["joined"]) > ANG_CMD_HOLD and \
+        (cmd["joined"] >= ANG_CMD_MIN or cmd["badheads"] >= ANG_TICK_MIN)
     if own and (solo_would or sweep_would) and not cmd_faults and not r.faults:     # r.faults: round 7
         tallied = sweep_tally(True) if sweep_would else None
         cand = sum(1 for d, e in solo_raw if e and d > ANG_SOLO) if solo_would else 0
@@ -4880,13 +5811,13 @@ def angle_join(r, rec, frames, prior=0, floor=0):
                 past, longest, worst, excused_sweep = tallied
             excused_solo = cand
     solo = [d for d, e in solo_raw if not (excused_solo and e and d > ANG_SOLO)]
-    if not joined:
+    if not joined and not (tick and (tj or tick["unseen"])):  # P2280: tick_rule's moves are a judgement
         r.note("no frame shares a tick with any move in the recording -- "
                "nothing to compare")
         return
 
     devs.sort()
-    frac = 100.0 * past / joined
+    frac = 100.0 * past / joined if joined else 0.0
     r.info["angle_source"] = "%s, %d moves" % (source, len(mts))
     r.info["angle_joined"] = ("%d of %d moves had a frame at their tick (%d did "
                               "not%s)"
@@ -4901,7 +5832,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     r.info["angle_dev"] = ("p50 %.3f p99 %.3f max %.3f deg"
                            % (devs[len(devs) // 2],
                               devs[min(len(devs) - 1, int(0.99 * len(devs)))],
-                              devs[-1]))
+                              devs[-1]) if devs else "none outside the tick rule (P2280)")
     if slag != lag:     # P1599: these two describe the sweep's join, angle_lag and angle_solo the one-frame rule's
         r.info["angle_joined"] += (" -- the sweep's join, at %+d ticks, so the run's first %d moves have no "
                                    "frame under it" % (slag, slag))
@@ -4911,7 +5842,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     if cmd is not None:
         cj = cmd["joined"]
         cbad = 100.0 * cmd["bad"] / cj if cj else 0.0
-        cjudged = cj >= ANG_CMD_MIN
+        cjudged = cj + cmd.get("fillfloor", 0) >= ANG_CMD_MIN
         r.info["angle_cmd"] = ("%d of %d numbered moves joined to their own command's frames, %.2f%% on no drawn path "
                                "(worst %.2f deg; %.0f%% a frame, %.0f%% between frames; %d out of step with the "
                                "frames' clock; %d unnumbered, %d with no frame)%s"
@@ -4927,7 +5858,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
         if not cjudged:
             r.note("the command rule did not judge this pair: %d moves joined to a frame of their own command, "
                    "under the %d it needs" % (cj, ANG_CMD_MIN))
-        elif cbad > ANG_CMD_HOLD:
+        elif cbad > ANG_CMD_HOLD and (cj >= ANG_CMD_MIN or cmd["badheads"] >= ANG_TICK_MIN):   # see cmd_faults
             r.fault("the sidecar does not show what this recording sent: %.1f%% of %d moves joined to their own "
                     "command's frames are on no drawn path, worst %.2f deg" % (cbad, cj, cmd["worst"]))
 
@@ -4946,17 +5877,21 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     # Any excusal caps the verdict below tight: it rests on columns the client writes, so it may turn a FAULT into
     # BLIND (which a high frame rate already reaches) but never into OK (review rounds 2-3).
     excused = excused_solo + excused_sweep
-    cover = 100.0 * len(solo) / comparable
+    cover = 100.0 * (len(solo) + tj) / comparable     # P2280: tick_rule's recomputed moves are tight cover too
     # TWO QUESTIONS, NOT ONE.  `judged` is whether there are enough one-frame
     # ticks to make a finding on; `covered` is whether they are enough of the
     # run to CLEAR it.  Folding them together is what let a sidecar that padded
     # 55% of its ticks print the cleanest line the rule can produce.
     judged = tight and held >= ANG_SOLO_MIN
+    tjudged = tight and held + tj >= ANG_SOLO_MIN      # P2280: recomputed moves are judged as tightly
     # P1860 (see ANG_CMD_FRAMELESS): same denominator as the cover, the run's own in-run moves.
     unseen = cmd["unnumbered"] + cmd["comparable"] - cmd["joined"] if cmd is not None else 0
+    if tick:
+        unseen += tick["unseen"]        # P2280: tick_rule's moves it did not recompute
     unseen_pc = 100.0 * unseen / comparable
     blinded = unseen_pc > ANG_CMD_FRAMELESS
-    covered = judged and cover >= ANG_SOLO_COVER and not excused and not blinded and len(soffs) == 1 and not step
+    covered = tjudged and cover >= ANG_SOLO_COVER and not excused and not blinded and len(soffs) == 1 and not step \
+        and not tick_held
     unjoined = covered and prior     # P1927: everything else would have cleared it
     covered = covered and not prior
     joinat = "/".join("%+d" % x for x in soffs) + ("" if not step else ", %+d over run ticks %s" % (step[0], ", ".join(
@@ -5005,7 +5940,7 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     # pair the tight rule never touched reported a confident OK.  Measured in
     # review: 0 of 336 corpus pairs could still reach it.  A key, not a prefix.
     r.info["angle_rule"] = ("tight" if covered else
-                            "partial" if judged else "sweep-only")
+                            "partial" if tjudged else "sweep-only")
 
     if not covered:
         # NO LONGER GATED ON THE RUN HAVING SWEPT, and it NAMES WHICH GATE BIT.
@@ -5018,12 +5953,14 @@ def angle_join(r, rec, frames, prior=0, floor=0):
         elif unjoined:
             why = ("it judged the attempt after the recording's last restore, and %d in-run moves before it are not "
                    "cleared (P1927b)" % prior)
-        elif held < ANG_SOLO_MIN:
-            why = ("only %d moves held one rendered frame, under the %d it needs"
-                   % (held, ANG_SOLO_MIN))
+        elif held + tj < ANG_SOLO_MIN:
+            why = ("only %d moves held one rendered frame%s, under the %d it needs"
+                   % (held + tj, " or were recomputed from tk lines" if tj else "", ANG_SOLO_MIN))
         elif excused:
             why = ("%d one-frame and %d sweep disagreement(s) were excused by the command rule (P1856), which "
                    "cannot clear a run" % (excused_solo, excused_sweep))
+        elif tick_held:
+            why = None          # P2280: _tick_report said why
         elif blinded and cover >= ANG_SOLO_COVER:
             why = ("%d of %d moves have no command number, no frame of their own command or frames out of step "
                    "(%.1f%%), over the %g%% it allows (P1860)" % (unseen, comparable, unseen_pc, ANG_CMD_FRAMELESS))
@@ -5087,6 +6024,13 @@ def angle_join(r, rec, frames, prior=0, floor=0):
     if step:
         r.info["angle_off"] += " -- and at %+d over run ticks %s, a delay step (P1877)" % (step[0], joinat.split(
             "over run ticks ", 1)[1])
+    if tick and tj and not joined:  # P2280: every move with a frame at its tick is tick_rule's: short stored detail
+        r.info["angle_off"] = "none outside the tick rule shares a tick with a frame (P2280)"
+        if cmd is not None and not cmd["comparable"]:
+            r.info["angle_cmd"] = "NOT JUDGED -- every numbered move is the tick rule's (P2280)"
+        if not held:
+            r.info["angle_solo"] = "none outside the tick rule: %d recomputed, cover %.0f%%%s" % (
+                tj, cover, "" if covered else " -- not cleared")
     # BOTH RULES MAY FIRE ON ONE PAIR AND THAT IS KEPT DELIBERATELY.  A
     # reviewer read the two faults as one finding said twice; suppressing the
     # sweep one lost the thing it alone says -- that the disagreement is a
@@ -5258,6 +6202,10 @@ def journal_anchor(r, frames, anchor, cmd):
 
 
 VIEW_OPEN_TICK = 7      # fleet 29 Nov: 765 receipt views open at run tick 0-7 (547 at 0, 180 at 1)
+VIEW_LINE_CAP = 400000  # cl_replay.qc FS_VIEWMAX: Rec_ViewPut writes no line past it, and no marker
+VIEW_HEAD_LINES = 4     # cl_replay.qc FS_VIEWHEAD: magic, map, hid, begin share the cap; declared lines are outside it
+VIEW_ROW_BYTES = 23     # Rec_ViewSample's shortest row: "%.4f %d %d %.2f %.2f %d" is 22 characters, then its newline
+VIEW_CAP_BYTES = VIEW_ROW_BYTES * (VIEW_LINE_CAP - VIEW_HEAD_LINES) - 65536  # 9.13 MB: a ghost line is 6 short of a row
 VIEW_END_SHORT = 16     # ...and 764 end 1-6 ticks short of the recording's end (the other: a resumed run's, 364)
 VIEW_RESTORE_LAND = 7   # a restore's first frame: rig1872 +2; round8 and 42 local TAS steps +0
 
@@ -5472,6 +6420,14 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
         return r
 
     r.info["frames"] = len(frames)
+    if rec_report is not None:
+        # P2280: the client's line cap (unmarked): its buffer's rows and ghost lines (a header key or a blank line is
+        # neither), in the bytes the client writes them in.  Such a file (VIEW_CAP_BYTES) passes neither the client's
+        # RCPT_ULMAX, MAX_VIEW nor the lobby's sv_uploadmax (8 MB, the default): an honest one is read only from the
+        # player's disk, and what lies past it is never cleared.  Tests on the rows' clock, the journal's frame count
+        # and the recording's ghost edges failed honest files (float32 ties, restarts, no journal, refused ghosts).
+        rec_report.view_capped = len(frames) + len(view_ghosts) >= VIEW_LINE_CAP - VIEW_HEAD_LINES and \
+            sum(len(l) + 1 for l in lines) >= VIEW_CAP_BYTES
 
     # Client-local clocks may restart across restored prefixes or mover sessions;
     # the invariant run clock may not. Only server history authorizes more than
@@ -5526,11 +6482,11 @@ def _check_view(r, path, rec_report=None, *, data=None, journal=None):
         attempt = final_attempt(r, rec_report, judged) if len(r.faults) == clockfaults else None
         anchors = []
         if attempt is None:
-            angle_join(r, rec_report, judged)
+            angle_join(r, rec_report, judged, journal=journal)
         else:
             prior, anchors = earlier_attempts(r, rec_report, judged, journal)
             rec_report, judged = attempt
-            angle_join(r, rec_report, judged, prior=prior, floor=ANG_ATTEMPT_MIN)
+            angle_join(r, rec_report, judged, prior=prior, floor=ANG_ATTEMPT_MIN, journal=journal)
         if journal is not None and getattr(r, "cmdrule", None) is not None:
             journal_anchor(r, judged, journal, r.cmdrule)   # P1872: only where the command rule ran
         # P1927b: the anchor word is the worst of the last attempt's and every judged piece's (the sweep's late-journal
@@ -5574,10 +6530,18 @@ def earlier_attempts(r, rec, frames, journal):
         a = copy.copy(rec)
         a.angles = (mts[p["start"]:p["end"]], yaws[p["start"]:p["end"]], pits[p["start"]:p["end"]], p["instart"],
                     source, ver)
+        if p["end"] > p["start"]:   # P2280: the piece's own end, not the recording's (its seconds, its last batch)
+            a.info = dict(rec.info, ticks=max(mts[p["start"]:p["end"]]) - p["instart"])
         a.angle_cmds = rec.angle_cmds[p["start"]:p["end"]]
+        a.angle_idle = rec.angle_idle[p["start"]:p["end"]] if rec.angle_idle is not None else None
         a.angle_epoch = []
+        a.angle_restored = p["restore"] >= 0     # P2280: SV_RecNoncePublish stops angleop rows at an attachment
+        a.view_capped = getattr(rec, "view_capped", False) and sel[-1] == frames[-1]   # the cap fell in this piece
         piece = Report(r.path)
-        angle_join(piece, a, sel, floor=ANG_ATTEMPT_MIN)
+        # P2280: the journal's tk lines only where the anchor below may read this piece's numbers in it
+        own = journal is not None and not (p["paused_after"] or any(0 < c <= p["last_cmd"]
+                                                                    for c in rec.angle_cmds[p["end"]:]))
+        angle_join(piece, a, sel, floor=ANG_ATTEMPT_MIN, journal=journal if own else None)
         # A piece is shorter than a run, so its own delay vote can fail where the whole run's would not (live,
         # 1 Dec: a 416-move piece of a player turning hard voted its +31 too weakly and the sweep judged it at +0).
         # Where nothing establishes the piece's delay, only the command rule (each move against its own command's
@@ -5645,7 +6609,9 @@ def final_attempt(r, rec, frames):
     k = fa["start"]
     a.angles = (mts[k:], yaws[k:], pits[k:], fa["instart"], source, ver)
     a.angle_cmds = rec.angle_cmds[k:]
+    a.angle_idle = rec.angle_idle[k:] if rec.angle_idle is not None else None
     a.angle_epoch = []
+    a.angle_restored = True     # P2280: SV_RecNoncePublish stops angleop rows at an attachment
     r.info["angle_final"] = ("judged alone: the attempt after the restore at tick %d (line %d), %d moves from command "
                              "%d, %d frames%s; %d in-run moves before it, each earlier piece joined on its own (P1927b)"
                              % (t, fa["line"], len(mts) - k, c0, len(tail),
@@ -6054,6 +7020,7 @@ def emit(r, verbose):
                   "angle_source", "angle_joined", "angle_lag", "angle_dev",
                   # P1613: the command rule's figure was computed and never printed (21 Nov fleet check).
                   "angle_cmd",
+                  "angle_tick",         # P2280
                   "angle_solo", "angle_rule", "angle_off",
                   "angle_journal", "angle_anchor"):     # P1872
             if k in r.info:

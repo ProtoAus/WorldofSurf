@@ -989,7 +989,8 @@ def late_journal_angles(r, rcptcheck):
     """P1872: a journal that arrives after the full read re-runs the angle join, which holds the view to it.  On a
     clone, as join_journal_authority does, and only against the recording of the finish the receipt signs (the
     P1867 join): what comes back is the anchor's word -- its own fault, OK, or BLIND -- never another rule's fault
-    (those stay the full read's).  receipt_step stores it unless the angles are FAULT (the late-view rule)."""
+    (those stay the full read's), except P2280's tick rule, which reads the journal's tk lines and so could not judge
+    before it arrived.  receipt_step stores it unless the angles are FAULT (the late-view rule)."""
     value = rcptcheck.signed_get(r, "ticks") or ""
     ticks = int(value) if value.isascii() and value.isdigit() and len(value) <= 11 else 0
     if r.ok is not True or "hid" in r.digest_bad or r.journal in ("", "ABSENT", "PENDING") or ticks <= 0:
@@ -1007,6 +1008,7 @@ def late_journal_angles(r, rcptcheck):
     # The anchor's word as a key, not the combined fault line (which names it only when its fault comes first).
     own = getattr(auxiliary, "angle_anchor_fault", None) \
         if getattr(auxiliary, "angle_anchor", None) == "fault" else None
+    own = own or getattr(auxiliary, "angle_tick_fault", None)     # P2280
     r.angles = "FAULT" if own else "OK" if auxiliary.angles == "OK" else "BLIND"
     r.angles_detail = auxiliary.angles_detail
     if own:

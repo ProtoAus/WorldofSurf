@@ -871,6 +871,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     trailer = None
     # Recognized boundaries survive unusable clocks/fields.
     end_seen = False
+    tick_next = 0           # P2280: the command after the last 'tk' record's
     truncated = None
     cap_seen = False
     first_f = None
@@ -1084,6 +1085,35 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                    "(r_latewarp 2; display only)"
                    % (lineno + 1, tok[2] if len(tok) > 2 else "?", tok[3] if len(tok) > 3 else "?",
                       tok[4] if len(tok) > 4 else "?"))
+            continue
+
+        if kind == "tkon":
+            # P2280: 'tkon <dt> <0|1> <seq> <frame>', dt 0: tick input active or not from command seq, CL_SendCmd
+            # frame <frame>, and at the open.
+            if end_seen or cap_seen:
+                r.fault("line %d: 'tkon' record after %r" % (lineno + 1, "end" if end_seen else "truncated"))
+            elif tick_state_fields(tok) is None:
+                r.fault("line %d: unusable 'tkon' record (the engine writes dt 0, a state 0 or 1, a command and a frame)"
+                        % (lineno + 1))
+            continue
+
+        if kind == "tk":
+            # P2280: 'tk <dt> <frame> <seq> <n> <slot> <framems> <fmsum> <lag> <aimed> <fp> <fy> <tp> <ty>', dt 0: one
+            # frame's commands while tick input is active (engine IN_Journal_TickSlots). reccheck judges them against
+            # the recording; here only the shape, as for any record. Not an event, no trailer total; an older hidcheck
+            # notes an unknown kind.
+            tk = tick_slot_fields(tok)
+            if end_seen or cap_seen:
+                r.fault("line %d: 'tk' record after %r" % (lineno + 1, "end" if end_seen else "truncated"))
+            elif tk is None:
+                r.fault("line %d: unusable 'tk' record (the engine writes dt 0 and eleven fields in range)"
+                        % (lineno + 1))
+            elif tk[1] < tick_next:
+                r.fault("line %d: 'tk' commands %d.. overlap the previous record's (next was %d); the engine numbers "
+                        "them in order" % (lineno + 1, tk[1], tick_next))
+            else:
+                tick_next = tk[1] + tk[2]
+                r.info["tickinput"] = r.info.get("tickinput", 0) + 1
             continue
 
         if kind not in KINDS:
@@ -3996,10 +4026,50 @@ ANCHOR_MAX = 4000000        # angle or `f` records held; past it the anchor is u
 _ANCHOR_LABEL = 2 ** 31     # `f` prints cl.movesequence with %i
 
 
+TICK_SLOT_MAX = 32          # engine CL_SendCmd: slots a frame may send (`most`)
+
+
+def tick_slot_fields(tok):
+    """P2280: a 'tk' line's words -> (frame, seq, n, slot, framems, fmsum, lag, aimed, fp, fy, tp, ty), or None if the
+    engine cannot have written it (dt 0, %u/%i integers, finite numbers, angles in the views' range)."""
+    if len(tok) != 14 or tok[0] != "tk" or tok[1] != "0":
+        return None
+    try:
+        ints = [_angle_uint(tok[2], 32)] + [int(x) for x in tok[3:5]] + [int(tok[9])]
+        if not all(x.lstrip("-").isdigit() and x.isascii() for x in tok[3:5] + [tok[9]]):
+            return None
+        nums = [float(x) for x in tok[5:9] + tok[10:14]]
+    except (ValueError, TypeError):
+        return None
+    frame, seq, n, aimed = ints
+    slot, framems, fmsum, lag, fp, fy, tp, ty = nums
+    if not all(math.isfinite(x) for x in nums) or not 1 <= n <= TICK_SLOT_MAX or aimed not in (0, 1, 2) or \
+            not 0 < seq < _ANCHOR_LABEL or not 1 <= slot <= 1000 or framems < 0 or fmsum < 0 or abs(lag) > 1e9 or \
+            not all(abs(x) <= V_YAW_MAX for x in (fp, fy, tp, ty)):
+        return None
+    return frame, seq, n, slot, framems, fmsum, lag, aimed, fp, fy, tp, ty
+
+
+def tick_state_fields(tok):
+    """P2280: a 'tkon' line's words -> (state, seq, frame), or None."""
+    if len(tok) != 5 or tok[0] != "tkon" or tok[1] != "0" or tok[2] not in ("0", "1") or \
+            not (tok[3].isascii() and tok[3].isdigit() and len(tok[3]) <= 10) or int(tok[3]) >= _ANCHOR_LABEL:
+        return None
+    try:
+        frame = _angle_uint(tok[4], 32)
+    except (ValueError, TypeError):
+        return None
+    return int(tok[2]), int(tok[3]), frame
+
+
 class ViewAnchor:
     """Angle records in the order the client's view held them, each with `lo`/`hi`: the command numbers of the last
     `f` before it and of the first `f` after it (cl.movesequence never decreases, so the frame that wrote it was
-    building a command in [lo, hi]).  `why` is None when usable, else why nothing may be judged from it."""
+    building a command in [lo, hi]).  `why` is None when usable, else why nothing may be judged from it.
+    P2280: `ticks` holds the 'tk' records (tick_slot_fields, then the pose of the last `v` before it, or None) whatever
+    `why` says, `tkons` the 'tkon' records ((state, seq, frame) in order), `fseqs` every `f` command number; `tickwhy`
+    is None when they are usable, and `tickbad` says a record the engine cannot have written stopped them (not a size
+    cap); `nbytes` the file's size."""
 
     def __init__(self):
         self.pitch, self.yaw = array.array("d"), array.array("d")
@@ -4008,15 +4078,24 @@ class ViewAnchor:
         self.anglecause = False
         self.ended = False          # closed by its `end` (after the sidecar), not cut short or truncated
         self.why = None
+        self.ticks = []
+        self.tkons = []
+        self.tickwhy = None
+        self.fseqs = []
+        self.truncated = False      # P2280: the engine's size cap ended it (`truncated`), not tampering
+        self.nbytes = 0
+        self.tickbad = False
 
 
 def view_anchor(data):
     """Bytes of a .hid -> ViewAnchor.  Never raises on content: a record this needs that does not parse makes the
     whole anchor unusable (the journal's own check faults the record), never a partial one."""
     a = ViewAnchor()
+    a.nbytes = len(data)
     text = io.StringIO(data.decode("utf-8", errors="replace"), newline=None)
     if text.readline().split() != ["FTESURF-HID", "1"]:
-        a.why = "not a version 1 journal"
+        a.why = a.tickwhy = "not a version 1 journal"
+        a.tickbad = True
         return a
     for line in text:
         t = line.split()
@@ -4025,10 +4104,12 @@ def view_anchor(data):
         if t and t[0] == "anglecause":
             a.anglecause = t[1:] == ["1"]
     else:
-        a.why = "the journal has no 'begin'"
+        a.why = a.tickwhy = "the journal has no 'begin'"
+        a.tickbad = True
         return a
     lpos, lval = array.array("q"), array.array("q")     # per `f`: the records held before it, its command number
     nv = 0
+    lastv = None        # P2280: the last `v` pose, attached to each `tk`
     base = None         # an anglebaseline waiting for its angleend
     vlast = False       # the last record held is a `v`
     for n, line in enumerate(text):
@@ -4038,7 +4119,31 @@ def view_anchor(data):
         k = t[0]
         if k in ("end", "truncated"):
             a.ended = k == "end"
+            a.truncated = k == "truncated"
             break
+        if k == "tk":
+            tk = tick_slot_fields(t)
+            if tk is None:
+                a.tickwhy = a.tickwhy or "body line %d: an unusable 'tk' record" % (n + 1)
+                a.tickbad = True
+            elif a.ticks and tk[1] < a.ticks[-1][1] + a.ticks[-1][2]:
+                a.tickwhy = a.tickwhy or "body line %d: a 'tk' record's commands overlap the previous one's" % (n + 1)
+                a.tickbad = True
+            elif len(a.ticks) < ANCHOR_MAX:
+                a.ticks.append(tk + (lastv,))
+            else:
+                a.tickwhy = a.tickwhy or "more than %d 'tk' records" % ANCHOR_MAX
+            continue
+        if k == "tkon":
+            st = tick_state_fields(t)
+            if st is None:
+                a.tickwhy = a.tickwhy or "body line %d: an unusable 'tkon' record" % (n + 1)
+                a.tickbad = True
+            elif len(a.tkons) < ANCHOR_MAX:
+                a.tkons.append(st)
+            else:
+                a.tickwhy = a.tickwhy or "more than %d 'tkon' records" % ANCHOR_MAX
+            continue
         try:
             if k == "f":
                 if len(t) != 4 or not t[3].lstrip("-").isdigit() or not t[3].isascii():
@@ -4048,14 +4153,17 @@ def view_anchor(data):
                     raise ValueError
                 if a.last is not None and q < a.last:
                     a.why = "the journal's command numbers go backwards"
+                    a.tickwhy = a.tickwhy or a.why
+                    a.tickbad = True
                     return a
+                a.fseqs.append(q)
                 lpos.append(len(a.pitch))
                 lval.append(q)
                 a.last = q
                 if a.first is None:
                     a.first = q
                 if len(lpos) > ANCHOR_MAX:
-                    a.why = "more than %d records" % ANCHOR_MAX
+                    a.why = a.tickwhy = "more than %d records" % ANCHOR_MAX
                     return a
                 continue
             if k == "v":
@@ -4065,6 +4173,7 @@ def view_anchor(data):
                 if not all(math.isfinite(x) and abs(x) <= V_YAW_MAX for x in pose):
                     raise ValueError
                 nv += 1
+                lastv = pose
             elif k == "anglebaseline":
                 if len(t) != 6:
                     raise ValueError
@@ -4092,14 +4201,16 @@ def view_anchor(data):
             else:
                 continue
         except ValueError:
-            a.why = "body line %d: an unusable %r record" % (n + 1, k)
+            # P2280: a reader that stops here has not seen the rest: the tick rule must not read it as cut short
+            a.why = a.tickwhy = "body line %d: an unusable %r record" % (n + 1, k)
+            a.tickbad = True
             return a
         a.pitch.append(pose[0])
         a.yaw.append(pose[1])
         a.lo.append(a.last if a.last is not None else -1)
         vlast = k == "v"
         if len(a.pitch) > ANCHOR_MAX:
-            a.why = "more than %d records" % ANCHOR_MAX
+            a.why = a.tickwhy = "more than %d records" % ANCHOR_MAX
             return a
     if base is not None:
         a.why = "an anglebaseline without its angleend"

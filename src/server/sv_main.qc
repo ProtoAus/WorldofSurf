@@ -615,6 +615,7 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_WOPCLK,         EV_STRING, wop_clk);           // P1754: those rows' run clocks
 	clientstat(STAT_FS_SAVEROOT,       EV_STRING, sl_rootstat);
 	clientstat(STAT_FS_SOURCEPHASE,    EV_STRING, svpm_phase_stat);
+	clientstat(STAT_FS_TICKINPUT,      EV_FLOAT, run_tickstat);       // P2280
 	clientstat(STAT_FS_SLACK,          EV_FLOAT, rec_sl_ack);
 	clientstat(STAT_FS_SLTRAILTAG,     EV_FLOAT, rec_sl_eventtag);
 	clientstat(STAT_FS_CTX,            EV_STRING, vbsp_ctx);          // Patch 1036: the mirror's seed

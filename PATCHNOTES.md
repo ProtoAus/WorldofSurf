@@ -39,6 +39,12 @@
 - Touchpads work in game by default again.
 - Keys and clicks sent by remote play, Steam Input, key remappers and software KVM switches reach the game instead of being dropped.
 
+### P2280 Low frame rates the run checks can read
+
+- The run checks can now read the per-tick input that sends one movement command per tick when your frame rate is under the tick rate.
+- Once a lobby turns it on, recorded runs there can be played at frame rates down to 10 fps without being flagged.
+- Until then nothing changes: lobbies keep your frame rate at or above the tick rate (66.67 surf, 100 bhop).
+
 ## 0.1.91 2026-12-12
 
 ### P2290 Frame cap outside runs, and "+jump;" binds
