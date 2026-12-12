@@ -21,6 +21,10 @@
 
 ## next
 
+### P2292 Cleaner leaderboards
+
+- Leaderboard rows on the website and in game show just the name and the time, without the tags that used to sit beside some names.
+
 ### P2289 Re-plugged mice and keyboards keep working
 
 - Unplugging and re-plugging your mouse or its wireless dongle, flipping a USB KVM switch or a Bluetooth reconnect no longer leaves the mouse dead until you restart the game. It works again straight away.

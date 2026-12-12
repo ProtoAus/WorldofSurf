@@ -1,5 +1,23 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 12 Dec 2026: PENDING — P2292 admin review queue; run tags admin-only (worldofsurf-20; staged by worldofsurf-77 with the next update)
+
+Not live. One generation from live 971aa908 (with P2289's and P2280's readers copied to the game tools folder in the same step).
+- Runtime members from WorldofSurf main (this commit or later): surfd.py, admin.py, recpublic.py (NEW), lobbyrace.py,
+  boardarchive.py, tournament_rules.py, tournaments.py, templates/_admin_style.html, templates/_admin_marks.html (NEW),
+  templates/admin_review.html (NEW), templates/admin_board.html (NEW), templates/admin.html, admin_accounts.html,
+  admin_maps.html, admin_run.html, admin_runs.html, admin_top10.html; web/board.js, web/board.css. surfd imports
+  recpublic at startup, so the four NEW members must be added to the manifest.
+- Hand schema step BEFORE staging, after the DB backup, under the sweep lock, with nobody on a lobby and no tournament live
+  (the partial index reads the whole runs table, ~7-10 s holding the write lock): ALTER TABLE replays ADD COLUMN inev;
+  CREATE TABLE review_seen; CREATE TABLE lobby_race_marks; CREATE INDEX runs_review (the exact DDL is surfd.py's
+  replays_inev / REVIEW_SEEN_SQL / RUNS_REVIEW_SQL and lobbyrace.py's marks table; one transaction, refuses if any part
+  exists). Afterwards the primary's startup writes nothing (test_review's query_only check).
+- Reinstalls (Root): tasupd from this commit (its /run copy uses recpublic), reportd only for the Reports page nav tab.
+- Acceptance on the staged runtime: surfd/test_review, test_recpublic, test_admin, test_board, test_boardarchive,
+  test_rank_run, test_tournaments, test_tasupd, test_schema_compat, test_sweep, test_surfd; tools/test_sitenav.
+- Order for the update: this generation first, then the lobby game code (P2291), then the client (P2289).
+
 ## 12 Dec 2026: LIVE 08:26:37Z UTC — P2287 Santa hat for signing in at the main menu (worldofsurf-77)
 
 surfd runs generation 971aa908 (/srv/nvme/agent-work/gen2287-20261212-77/primary = 35937d65's runtime + inventory.py
