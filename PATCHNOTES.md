@@ -24,7 +24,7 @@
 ### P2287 Christmas mode
 
 - Christmas mode is on for everyone until 8 January. HUD > Display > Christmas: auto (1 Dec to 8 Jan), on or off. An off saved before this update was the old default and moves to auto once; switch it off again and it stays off.
-- Snow falls on every map, only where the sky is open: soft flakes that twinkle, glint now and then, and streak past the screen when you go fast. Under a roof it stops at the roof; under glass half of it gets through.
+- Snow falls on every map, only where the sky is open: fine glitter a pixel or two across that twinkles, glints now and then, and streaks past the screen when you go fast. Under a roof it stops at the roof; under glass half of it gets through.
 - Every walkable floor is snowy and crunches under your feet, and snow settles on the upward faces of displacements. Surf ramps and walls stay clear. HUD > Display > Snowy floors.
 - Christmas trees, snowmen and presents stand at the corners of start and stage zones. Decorations only: no collision and nothing that changes a run.
 - Deep snow on start floors: you sink into it and leave footprints, and Quake crash bodies press into it too. It settles back over about half a minute.

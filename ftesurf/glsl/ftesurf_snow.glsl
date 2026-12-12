@@ -15,6 +15,8 @@
 !!cvarf r_snow_sparkle
 !!cvarf r_snow_streak
 !!cvar3f r_snow_motion
+!!cvarf r_snow_px
+!!cvarf r_snow_vh
 
 // FTESurf P1286: the snow event's flakes. models/christmas/flakes.iqm is seeds only (tools/snowflakes.py):
 // each flake is one position and three corners. Here it falls, sways and drifts by e_time, wraps into a
@@ -48,6 +50,8 @@ uniform float cvar_r_snow_debug;		// 1: a flake shows the mask value it read (wh
 uniform float cvar_r_snow_sparkle;
 uniform float cvar_r_snow_streak;
 uniform vec3 cvar_r_snow_motion;
+uniform float cvar_r_snow_px;		// P2287: flake size in screen pixels (0: r_snow_size world units, the old look)
+uniform float cvar_r_snow_vh;		// the view's height in pixels (cl_snow.qc)
 
 #ifdef VERTEX_SHADER
 float hash(vec3 p)
@@ -57,7 +61,8 @@ float hash(vec3 p)
 
 void main()
 {
-	vec3 seed = v_position.xyz * (1.0 / 2048.0) + 0.5;
+	// A second layer (cl_snow.qc) draws the same seeds shifted by e_glowmod, so twice the flakes.
+	vec3 seed = fract(v_position.xyz * (1.0 / 2048.0) + 0.5 + e_glowmod);
 	vec3 rnd = vec3(hash(seed), hash(seed.yzx + 3.1), hash(seed.zxy + 7.7));
 	float rnd4 = hash(seed.zyx + 11.3);
 	vec3 box = vec3(2.0, 2.0, 1.0) * max(cvar_r_snow_range, 64.0);
@@ -109,7 +114,7 @@ void main()
 	}
 	vec4 vp = m_modelview * vec4(local, 1.0);
 	float depth = max(-vp.z, 1.0);
-	a *= smoothstep(12.0, 48.0, length(vp.xyz));	// a flake at the lens would fill the screen
+	a *= smoothstep(4.0, 16.0, length(vp.xyz));	// nothing right at the lens
 
 	// Twinkle: a slow shimmer on every flake and, now and then, a short bright glint.
 	float sp = clamp(cvar_r_snow_sparkle, 0.0, 1.0);
@@ -121,7 +126,10 @@ void main()
 	vec3 vrel = mat3(m_modelview) * (vel - cvar_r_snow_motion);
 	vec2 m = (vrel.xy + vp.xy * (vrel.z / depth)) * cvar_r_snow_streak;
 	float len = min(length(m), depth * 0.35);
+	// Glitter: a fixed 1-3 pixels at any distance (view units per pixel = 2 depth / (proj11 * height)).
 	float size = cvar_r_snow_size * (0.6 + 0.8 * rnd.y) * (1.0 + 0.7 * glint);
+	if (cvar_r_snow_px > 0.0 && cvar_r_snow_vh > 0.0)
+		size = cvar_r_snow_px * (0.6 + 0.9 * rnd.y) * (1.0 + 1.6 * glint) * 2.0 * depth / (m_projection[1][1] * cvar_r_snow_vh);
 	vec2 along = len > 0.01 ? normalize(m) : vec2(0.0, 1.0);
 	vec2 across = vec2(-along.y, along.x);
 	vec2 o = v_texcoord - 0.5;

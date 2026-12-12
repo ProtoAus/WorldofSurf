@@ -9,7 +9,7 @@
 float() Winter_ThemeActive; // later winter module: cached, map-specific opt-out
 float() Xmas_On;
 void() Xmas_Lost;
-entity snow_ent;
+entity snow_ent, snow_ent2;
 string snow_model;
 float snow_active;
 float() Snow_ReplacementActive = { return snow_active; };
@@ -35,6 +35,7 @@ float *snow_mz;
 int   *snow_ring;           // window offsets nearest first: (dx + 32) * 256 + (dy + 32)
 float snow_mcell, snow_mpx, snow_mpy, snow_mcursor, snow_mdirty, snow_mtraces, snow_mtr;
 vector snow_lasteye, snow_motion;
+float snow_vh;
 
 void() Snow_Init =
 {
@@ -45,7 +46,7 @@ void() Snow_Init =
 	registercvar("r_snow_speed", "70");
 	registercvar("r_snow_size", "3");
 	registercvar("r_snow_density", "1");            // the share of the 64000 flakes drawn
-	registercvar("r_snow_alpha", "0.85");
+	registercvar("r_snow_alpha", "1");
 	registercvar("r_snow_sway", "18");
 	registercvar("r_snow_wind", "6 4 0");
 	registercvar("r_snow_colour", "0.95 0.97 1");
@@ -57,6 +58,9 @@ void() Snow_Init =
 	registercvar("r_snow_motion", "0 0 0");         // P2287: the eye's velocity, set here each frame
 	registercvar("r_snow_masktraces", "64");        // P2287: rolling-mask traces a frame at most
 	registercvar("r_snow_maskfill", "0");
+	registercvar("r_snow_px", "1.7", CVAR_ARCHIVE);   // P2287: flake size in screen pixels; 0 = r_snow_size world units
+	registercvar("r_snow_vh", "0");                   // the view's height in pixels, set here for the shader
+	registercvar("r_snow_layers", "2", CVAR_ARCHIVE); // 1 or 2 copies of the 64000-flake field
 	snow_maskon = -1;
 };
 
@@ -319,8 +323,8 @@ void(vector eye) Snow_Motion =
 // (cl_main.qc), and an entity it drew would carry last frame's eye.
 void() Snow_Frame =
 {
-	local float mode;
-	local vector eye;
+	local float mode, h;
+	local vector eye, psz, vsz, sz;
 	snow_active = FALSE;
 	if (!Xmas_On() || cvar("r_snow") <= 0) return;
 
@@ -377,8 +381,26 @@ void() Snow_Frame =
 		}
 	}
 	Snow_Motion(eye);
+	// Pixels, not the 2D screen's virtual units (VF_SCREENPSIZE scaled by the 3D view's share of the screen).
+	psz = getproperty(VF_SCREENPSIZE); vsz = getproperty(VF_SCREENVSIZE); sz = getproperty(VF_SIZE);
+	h = psz_y * sz_y / max(1, vsz_y);
+	if (h != snow_vh) { snow_vh = h; cvar_set("r_snow_vh", ftos(rint(h))); }
 	setorigin(snow_ent, eye);
 	addentity(snow_ent);
+	if (cvar("r_snow_layers") >= 2)
+	{
+		if (!snow_ent2)
+		{
+			snow_ent2 = spawn();
+			snow_ent2.classname = "snow";
+			setmodel(snow_ent2, snow_model);
+			snow_ent2.effects = EF_NOSHADOW;
+			snow_ent2.glowmod = '0.37 0.61 0.13';
+		}
+		snow_ent2.forceshader = snow_ent.forceshader;
+		setorigin(snow_ent2, eye);
+		addentity(snow_ent2);
+	}
 	snow_active = TRUE; // only a submitted, installed replacement suppresses map snowfall
 };
 
