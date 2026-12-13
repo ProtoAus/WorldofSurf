@@ -2129,7 +2129,7 @@ float(float i, float seq) TG_FireSpeed =
 	return 1;
 };
 
-// P2305: trigger_softbarrier_touch, every command it overlaps (SB_Vel in sh_softbarrier.qc).
+// P2305: trigger_softbarrier_touch on each predicted piece that ran a mover tick (SB_Vel in sh_softbarrier.qc).
 float(float i, float seq) TG_FireBarrier =
 {
 	local vector vel;
@@ -2143,7 +2143,7 @@ float(float i, float seq) TG_FireBarrier =
 		return 0;                       // the server's touch skips the dead
 	TG_IOEdge(i, seq);
 	if (predmove_ticks == 0)
-		return 0;                       // once per mover tick, as SV_SbTickDue (-1: an older engine, per command)
+		return 0;                       // a 0-tick piece, as the server's sb_premt test (-1: an older engine, per command)
 	vel = SB_Vel(tg_ent[i], predmove_vel, predmove_org);
 	if (vel == predmove_vel)
 		return 0;
