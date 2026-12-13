@@ -1905,9 +1905,6 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		if (Tour_Key(scanx))            // P1649: F6 is the tournament's while this server has a match
 			return TRUE;
 		if (evtype == IE_KEYDOWN)
-		if (PE_Key(scanx))              // Patch 1195: F6 sends a prederror report
-			return TRUE;
-		if (evtype == IE_KEYDOWN)
 		if (CR_Key(scanx))              // P1418: F6 sends a crash report, while its box is up
 			return TRUE;
 		if (evtype == IE_KEYDOWN)
@@ -1966,8 +1963,6 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		if (Friends_ToastKey(scanx))    // P788: F2 adds back, only while the toast is up
 			return TRUE;
 		if (Tour_Key(scanx))            // P1649: F6 is the tournament's while this server has a match
-			return TRUE;
-		if (PE_Key(scanx))              // P1195: F6 sends a prederror report, only while its box is up
 			return TRUE;
 		if (CR_Key(scanx))              // P1418
 			return TRUE;

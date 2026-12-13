@@ -874,11 +874,11 @@ void(vector scr) Tour_Draw =
 // ---------------------------------------------------------------------------
 
 // F6 belongs to the tournament while this server has a match: no bind needed (nothing shipped one).
-// With no match, F6 keeps its bind; a report box on screen (it reads "F6 Send report") keeps its F6.
+// With no match, F6 keeps its bind; a crash report box on screen (it reads "F6 Send report") keeps its F6.
 float(float scanx) Tour_Key =
 {
 	if (scanx != K_F6 || (tour_id == "" && serverkey("tournament") == "")) return FALSE;
-	if (PE_BoxUp() || CR_BoxUp()) return FALSE;
+	if (CR_BoxUp()) return FALSE;       // P2295: prederror reports send by themselves
 	if (tour_open) Tour_Close();
 	else { Tour_Open(); Tour_Ask("open"); }
 	return TRUE;

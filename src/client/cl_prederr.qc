@@ -2,8 +2,9 @@
   Patch 1195: prederror reports.  The engine's snap-back meter (cl_prederror, Patch 335) bumps
   cl_prederror_count; a line of cl_prederr_report units or more starts a report.  1.5 s later the
   engine dumps its comparison ring (prederr_dump) and this file writes the context beside it, both
-  in data/prederr/.  Then a side box offers to send them to the lobby, which stores them with its
-  own header (sv_prederr.qc).  The upload rides sendevent, one chunk per server ack.
+  in data/prederr/.  P2295: then they go to the lobby by themselves (was: a box asking for F6), which
+  stores them with its own header (sv_prederr.qc); a small notice says so.  The upload rides
+  sendevent, one chunk per server ack.
   Timers are cltime: `time` stops with the server.
 */
 #define PE_RING      96
@@ -68,7 +69,7 @@ vector pe_rp_ang[PE_RPMAX], pe_rp_mv[PE_RPMAX];
 void() PE_RegisterCvars =
 {
 	registercvar("cl_prederr_report", "32", CVAR_ARCHIVE);   // units; 0 = no reports
-	registercvar("cl_prederr_ask", "1", CVAR_ARCHIVE);       // 0 = keep them locally, never ask
+	registercvar("cl_prederr_ask", "1", CVAR_ARCHIVE);       // 0 = keep them locally, never send
 	registercvar("cl_prederr_http", "1", 0);                 // P1554: 0 = the client half in chunks only
 	registercommand("prederr_ack");
 	registercommand("prederr_points");  // P1737: "<total> [1]" from the lobby; 1 = this report's point
@@ -287,12 +288,15 @@ void(string stem) PE_WriteContext =
 	fclose(f);
 };
 
+void() PE_Send;
+// P2295: the notice opens with the upload (PE_Send keeps it up while it sends, then 4 s).
 void() PE_BoxOpen =
 {
 	pe_box_pending = FALSE;
-	pe_box_end = cltime + 20;
+	pe_box_end = cltime + 6;
 	pe_box_err = pe_name_err;
 	pe_sent_ok = 0;
+	PE_Send();
 };
 
 void() PE_Write =
@@ -307,7 +311,8 @@ void() PE_Write =
 	print(sprintf("prederr: report kept in data/prederr/%s.txt (worst %.0f units)\n", stem, pe_err));
 	pe_name_err = pe_err;
 	pe_name_seq = pe_errseq;
-	if (cvar("cl_prederr_ask") && !PE_Local())
+	// P2295: sent only with the online-features consent the HTTP half needs too (cl_online.qc)
+	if (cvar("cl_prederr_ask") && !PE_Local() && RampWear_Allowed())
 	{
 		if (pe_send >= 0)
 			pe_box_pending = TRUE;
@@ -321,6 +326,8 @@ void() PE_SendStop =
 	if (pe_send >= 0)
 		buf_del(pe_send);
 	pe_send = -1;
+	if (pe_sent_ok)
+		pe_box_end = min(pe_box_end, cltime + 4);
 	if (pe_box_pending)
 		PE_BoxOpen();
 };
@@ -619,7 +626,7 @@ float(float reqid, float code, string body) PE_HttpReply =
 	return TRUE;
 };
 
-// Only while the box is asking: a server can stuffcmd prederr_send.
+// Only while the notice is up (a server can stuffcmd prederr_send).
 void() PE_Send =
 {
 	if (pe_box_end <= cltime || pe_name == "" || pe_send >= 0 || pe_sent_ok == 1 || PE_Local())
@@ -628,6 +635,7 @@ void() PE_Send =
 	{
 		print("prederr: nothing to send\n");
 		pe_sent_ok = -1;
+		pe_box_end = min(pe_box_end, cltime + 4);
 		return;
 	}
 	pe_send_i = 0;
@@ -802,14 +810,7 @@ float() PE_BoxUp =
 	return pe_box_end > cltime && !rec_sb_open;
 };
 
-float(float scanx) PE_Key =
-{
-	if (scanx != K_F6 || !PE_BoxUp() || pe_send >= 0 || pe_sent_ok == 1)
-		return FALSE;
-	PE_Send();
-	return TRUE;
-};
-
+// P2295: one line under a header -- sending, sent (+1 point), or not sent. No key: it sends by itself.
 void(vector scr) PE_Draw =
 {
 	local vector p;
@@ -824,36 +825,25 @@ void(vector scr) PE_Draw =
 	hh = 15 * sc;                       // P1221: the digit menus' header band and rule (SaveLoc_Draw)
 	w = 160 * sc;
 	p = [scr_x - w - 8 * sc, scr_y * 0.42, 0];
-	_sui_round_draw(p, [w, 3 * sc + hh + 3 * h + 3 * sc, 0], 5 * sc, SUI_THEME_PANEL, 0.90);
+	_sui_round_draw(p, [w, 3 * sc + hh + h + 3 * sc, 0], 5 * sc, SUI_THEME_PANEL, 0.90);
 	y = p_y + 3 * sc;
-	HUD_Text([p_x + 6 * sc, y + (hh - 2 * sc - lsz) * 0.5], "Prediction error", lsz, SUI_THEME_TEXT, 1);
-	HUD_TextR([p_x + w - 6 * sc, y + (hh - 2 * sc - lsz) * 0.5], sprintf("%gs", ceil(max(0, pe_box_end - cltime))),
-	          lsz, SUI_THEME_WARN, 1);
+	HUD_Text([p_x + 6 * sc, y + (hh - 2 * sc - lsz) * 0.5], "Prediction error report", lsz, SUI_THEME_TEXT, 1);
+	HUD_TextR([p_x + w - 6 * sc, y + (hh - 2 * sc - lsz) * 0.5], sprintf("%.0fu", pe_box_err), lsz, SUI_THEME_DIM, 1);
 	drawfill([p_x + 4 * sc, y + hh - 2 * sc, 0], [w - 8 * sc, 1, 0], SUI_THEME_EDGE_HI, 0.7, 0);
 	y = y + hh;
-	HUD_Text([p_x + 6 * sc, y + (h - lsz) * 0.5], sprintf("%.0f units off", pe_box_err), lsz, SUI_THEME_DIM, 1);
 	if (!pe_points_asked)               // P1737: the total, asked once a map
 	{
 		pe_points_asked = TRUE;
 		sendevent("pe_pts", "");
 	}
-	if (pe_points >= 0)
-		HUD_TextR([p_x + w - 6 * sc, y + (h - lsz) * 0.5], sprintf("%g report point%s", pe_points, (pe_points == 1) ? "" : "s"),
-		          lsz, SUI_THEME_DIM, 1);
-	y = y + h;
 	if (pe_sent_ok == 1 && pe_points_plus)
-		st = "sent -- ^2+1 report point^7";
+		st = sprintf("Sent, thanks -- ^2+1 point^7 (%g)", pe_points);
 	else if (pe_sent_ok == 1)
-		st = "sent -- thank you";
+		st = "Sent, thanks";
 	else if (pe_sent_ok == -1)
-		st = "not sent (see console)";
-	else if (pe_send >= 0)
-		st = sprintf("sending %g of %g...", pe_send_i, pe_send_n);
+		st = "Not sent (see console)";
 	else
-		st = "kept the last few seconds";
-	HUD_Text([p_x + 6 * sc, y + (h - lsz) * 0.5], st, lsz, SUI_THEME_DIM, 1);
-	y = y + h;
-	KeyMenu_Row([p_x, y], w, h, "F6", (pe_points >= 0) ? "Send report: +1 point" : "Send report to the lobby",
-	            (pe_send >= 0 || pe_sent_ok == 1) ? KM_INERT : KM_HOT, lsz, sc);
+		st = "Sending...";
+	HUD_Text([p_x + 6 * sc, y + (h - lsz) * 0.5], st, lsz, (pe_sent_ok == -1) ? SUI_THEME_WARN : SUI_THEME_DIM, 1);
 	Font_Reset();
 };
