@@ -493,6 +493,8 @@ void() Describe_Client =
 	cvar_setdescription("cl_quake_clear", "Set to 1 to clear crashed Quake players now; resets itself.");
 	cvar_setdescription("cl_quake_remote_crashes", "Show crashes of other players. 0 off, 1 on.");
 	cvar_setdescription("cl_quake_ragdoll", "Quake players fall as ragdolls when they crash. 0 off, 1 on.");
+	cvar_setdescription("cl_src_ragdoll", "Ragdolls placed in Source maps flop to the ground as they do in Source. 0 keeps them posed.");
+	cvar_setdescription("cl_src_ragdoll_status", "Debug: set to 1 to list the map's ragdolls and their state; resets itself.");
 	cvar_setdescription("cl_quake_blood", "Show blood when Quake players crash. 0 off, 1 on.");
 	cvar_setdescription("cl_quake_sfx", "Volume of Quake player sounds such as footsteps. 0 off, 1 full.");
 	cvar_setdescription("cl_quake_impact_volume", "Volume of crash impact sounds. 0 silent, 1 full.");

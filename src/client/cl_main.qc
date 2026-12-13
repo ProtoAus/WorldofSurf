@@ -225,6 +225,7 @@ void() CSQC_WorldLoaded =
 	Sun_MapLight();                 // P1723/P1724/P1725
 	Tint_Load();                    // P1769: tinted props drawn with their exact rendercolor
 	LO_Load();                      // P1832: static authored lighting references, composed with tint
+	SrcDoll_Load();                 // P2309: after LO_Load, its deltalisten composes with LO_Delta
 	Ropes_LoadForMap();
 
 	// Build 66.  env_soundscape, out of the same lump and here for the same
@@ -955,6 +956,8 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	//Patch 538: -1 selects map defaults without mutating the user's settings.
 	registercvar("vbsp_fog_distance", "-1", CVAR_ARCHIVE);
 	registercvar("vbsp_fog_density", "-1", CVAR_ARCHIVE);
+	registercvar("cl_src_ragdoll", "1", CVAR_ARCHIVE);	// P2309
+	registercvar("cl_src_ragdoll_status", "0");
 
 	// Pre-strafe jump releases +forward for you.  See PreStrafe_InputFrame.
 	registercvar("run_prestrafe", "1");
@@ -2438,6 +2441,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	}
 	QP_RemoteFrame(!worldonly);
 	QP_PileFrame(!worldonly);
+	SrcDoll_Frame(!worldonly);      // P2309
 
 	/*
 	  The map's 3D skybox, if it has one.  See cl_decals.qc for where the
