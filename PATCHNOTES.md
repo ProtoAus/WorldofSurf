@@ -21,6 +21,18 @@
 
 ## next
 
+### P2312 Server hitches no longer swallow your inputs
+
+- When a lobby server hitched for a moment, a few of your moves could be thrown away, so you were pulled back along your line a little. Those moves are kept now. Needs the updated lobby server.
+
+### P2311 Fewer pointless prediction error reports
+
+- Prediction error reports are no longer sent for moves your game never predicts: right after leaving spectate, ghost, a replay, rewind or TAS, after your own game froze for a moment, and at a tournament round's start.
+
+### P2310 Spectating no longer costs your placement
+
+- You can spectate mid-run and your run still counts for races and tournaments. The time you spend spectating stays on the clock, as before.
+
 ### P2308 Softer grass and true-to-Source reflections
 
 - Reflections on many Half-Life 2 materials now use the strength Source gives them: walls and floors that showed the sky almost like a mirror (surf_fruits) are back to a faint sheen, with their bump maps.

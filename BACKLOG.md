@@ -3,22 +3,28 @@
 ## Prederror reports 6-12 Dec: what P2299/P2300 leave (13 Dec 2026, worldofsurf-db)
 Read from 51 lobby reports (artifacts in FTESurf-worktrees/pingfix-20261213-db/artifacts/prederr, findings.md there);
 causes below are the reports' evidence, not yet reproduced unless said.
-- Gate state one command early (9 reports, surf_industries x8, surf_water_run_ksf; confirmed from the rows):
-  TG_IOEff (cl_triggers.qc) applies a snapshot's Enable/Disable state (Trig_NetState) to every replayed command,
-  including the acked one it came after (SV_TrigStateSend sends it as of after command N). Fix: stamp each gate update
-  with servercommandframe and use the old value at or before it. Falsifier: industries' #51 *77 then gate #5 *20.
+- Gate state one command early or late (9 reports, surf_industries x8, surf_water_run_ksf): a server-gated trigger's
+  snapshot state (Trig_NetState, TG_IOEff) lands a command before or after the lobby's touch honours it. Tried in rig
+  (13 Dec): applying enables from the second command after the ack turned industries' "early" into "late" and made
+  water_run's momentary gate miss the lobby's real teleport in 2/2 runs (control 0/2) -- rejected. sv_gameplayfix_
+  nolinknonsolid is 1 (an Enable needs no relink), so why the lobby honours it a command later is not found. Exact fix:
+  the server stamps each recipient's last-run command at the flip into the gate entity (SV_TrigStateSend) and the
+  client applies per command, keeping two transitions. Mostly a one-command nudge; momentary gates flash either way.
 - surf_anubis thin teleport slabs missed (13 reports, one player, ~15 ms): a re-prediction seeded 2-3 commands back
-  after a bunched ack is 8.5 u above free fall in 6/13 (PMSrc_AirDuckShift); suspect cl_pred.c's older-frame reseed
-  pairing the latest view-height stat with the older hull (PMSrc_ReconcileHull). Not confirmed; engine.
-- Commands the lobby never ran (7 reports, 4 at ~390 ms, 5 beside a 100-306 ms lobby frame stall): positions show the
-  client 1-9 ticks ahead with no loss fill; suspect the engine's anti-speed-cheat msec bank (sv_user.c "ignoring %g
-  msecs") after a stall. Not confirmed; test sv_showpredloss 1 with an injected stall.
-- Hull ending within 0.01 u of a trigger face (5 reports, the surf_fiellu one-command class): TG_Overlaps could hold
-  back within ~0.05 u so the worst case is one command late, never a wrong teleport.
-- A predicted save load the lobby refused ("native snapshot unavailable or invalid", surf_spectra save 12): publish
-  per-row loadability or send such loads blind.
-- Reporter noise: tournament countdown resets (!m reset_map), a respawn after 46 s of spectate, a client's own 0.5-2.2 s
-  stall; and noclip speed 7 notches apart on tensor2 (Noclip_PredTarget, not confirmed).
+  after a bunched ack is 8.5 u above free fall in 6/13 (PMSrc_AirDuckShift); engine (cl_pred.c reseed hull) -- under
+  investigation 13 Dec (worldofsurf-db).
+- Commands the lobby never ran: P2312 credits the msec bank before reading packets (5 of 7 were stalls). Left: an
+  arrival gap H shrinks the bank's reserve to 500 - H for good (the 500 cap at each arrival; the client claims real
+  time, so it never refills), then jitter drops a command (ace_121138, colin; the rig's 14 ms). Fix needs a decision
+  (Lex): keep the clipped time in a spare pool of up to 500 ms (a lag switch could run ~1 s ahead instead of 0.5 s).
+- Hull ending within 0.01 u of a trigger face (5 reports, the surf_fiellu class): a hold-back margin trades a client-only
+  fire for a lobby-only one (resting on a face is a float coin flip); not changed.
+- A predicted save load the lobby refused (surf_spectra, "native snapshot unavailable or invalid": a save made between
+  lobby engine swaps): the refusal is a print only, so each press predicts the load (24905 u). Expect more right after a
+  lobby engine update. Fix: the server answers the refusal (a stat or SLOP code) and the client sends that row blind.
+- Reporter noise fixed by P2311 (mode exits, client stalls, tournament round starts). Left: noclip speed 7 notches apart
+  on tensor2 (Noclip_PredTarget; P2301 changed noclip since), ahop_coast AHOP collision/duck one tick apart (2, not
+  confirmed), bhop_monster_jam's func_bhop dwell and bkz_goldbhop's wall bounce (known entries below).
 - P2299 limits (five review rounds): renames from OnTrigger, delayed or finite-times rows, entities the mirror does not
   predict, a respawn, an arm's clear (SV_MapStateReset arm) or a reset sent as a stringcmd reach the client by the seed
   (a round trip). After any warp op the name is unknown until a replayed rename or the seed, also where the lobby kept

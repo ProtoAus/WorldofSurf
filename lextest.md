@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2310-P2312 (worldofsurf-db, 13 Dec)
+
+- P2310: in a lobby race or a tournament round, spectate someone mid-run, come back and finish: the time counts (the clock includes the time spent watching). Not rig-tested in a real race/tournament.
+- P2311: report-only; nothing to feel. Prediction error notices should no longer pop up right after leaving spectate or at a tournament countdown.
+- P2312: lobby server engine only (rides the next lobby engine update). At high ping, during a lobby hitch, you should no longer be tugged back a few units. Rig-checked with a frozen server process (154 ms of dropped moves before, 14 after, in 4 runs each).
+
 ## P2304/P2306/P2308 Lex's map-fix list (worldofsurf-29, 13 Dec)
 
 - Ride the next update (client engine + HL2 plugin + csprogs, plus the P2304 particle rebake, tools/p2304-bake.sha256). Try build: see the root's OWNER.md.

@@ -1,4 +1,7 @@
 # The engine build this QuakeC requires.
+# P2312: the lobby server credits each client's movement-time bank where commands are charged (SV_ReadPacket + SV_Frame), so a stall no longer drops queued commands (server engine; pin moves; lobby engine build needed).
+# P2311: prederror reports skip moves the client never predicted: mode exits, its own stalls, tournament round starts (client QC only).
+# P2310: a spectate window no longer keeps a run out of races or tournaments (server QC only).
 # P2308: Source material fallback blocks (VMT_FallbackRank: CS:S materialsystem's dx9 / hdr_dx9 / hdr cascade merged when no DX-level block applies; hdr?/ldr? follow the map's HDR lighting) -- surf_fruits' walls lose the 0.6 sky reflection; vmt/detail alpha-to-coverage under MSAA; hl2_detail_dist (0.25-8, default 1) scales detail prop draw/fade distance, hud_gfx row 42 "Grass distance" (HL2 plugin + client QC; Vulkan's detail shader unchanged; no mover, protocol or qcbuild change).
 # P2306: R_SkyroomBoxBackstop draws the whole 2D sky after a Source sky-room view that drew no sky face (surf_olivia's start looking up); mirror/refraction PVS points of a brush entity's mesh moved through its origin/axis/scale (R_PortalMeshPointToWorld; Vulkan BE_WaterMeshCentre) so surf_beyond's reflective floor stops showing other stages (client engine GL + Vulkan; no QC, mover, protocol or qcbuild change).
 # P2304: r_part `orientdir 1`: a udecal's spawn dir is its plane normal (no velocity), drawn front to the eye; pcf.py writes it plus a trailing 1 on the index row for orientation_type 2 on control point 0, cl_emit.qc passes the entity's v_up (surf_beyond's portals stand up; rebake tools/p2304-bake.sha256 = release input after P2277's); surf_legends fog density as authored with the x2 distance; hud_gfx long chip values drop their bracket (client engine + CSQC + tool; an older engine warns and draws flat; no mover, protocol or qcbuild change).
@@ -1047,7 +1050,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   1b06618996fb825548fab41dd05c8f3cac35bd2b
+commit   b5c2a78ad9a144d2891446706d16f5a80679a188
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1059,8 +1062,8 @@ commit   1b06618996fb825548fab41dd05c8f3cac35bd2b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2308
-patch    2308
+tag      patch-2312
+patch    2312
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
