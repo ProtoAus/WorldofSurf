@@ -1,13 +1,30 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 13 Dec 2026: PENDING — P2305 reccheck knows the `softbarrier` header key (worldofsurf-29)
+## 13 Dec 2026: LIVE 11:03:19Z UTC — 0.1.92 backend: P2292, P2296, P2298, P2280/P2289/P2305 readers (worldofsurf-db)
+
+surfd runs generation 10b3f56e414cb45de27d4d3490b71e3ea6cdd19e = /srv/nvme/agent-work/gen0192-20261213-db/primary: live 971aa908's
+runtime plus 21 members from WorldofSurf b1181fb0 (17 replaced, 4 added: recpublic.py, templates/_admin_marks.html,
+admin_review.html, admin_board.html); surfd.py, admin.py and templates/admin_maps.html were merged with the live runtime's
+own copies (see the Pi root's OWNER.md; the next generation must start from the live files, not main's). P2292 hand SQL
+done 10:39Z with nobody on a lobby (DB backup surfd.db.bak-pre0192-20261213T103850Z). Readers reccheck/hidcheck/rcptcheck
+from b1181fb0 in game/tools and reportd's two templates installed by the swap (backups in the root's swap/). Lex's Root
+step 10:58:35Z (drop-in 76b6e1da). Postflight: no 5xx after reopen. 971aa908 (gen2287) stays OPEN as the rollback target:
+`flock /tmp/surfd-sweep.lock sh /srv/nvme/agent-work/gen0192-20261213-db/swap0192.sh rollback`. Acceptance on the staged
+runtime: test_admin, test_board, test_rank_run, test_tournaments, test_sweep, test_surfd, test_social, test_fullpics,
+test_accounts, test_ksfimport, test_party_lobbies, test_tournament_pool, test_hidcheck, test_rcptcheck on the Pi; test_review,
+test_recpublic, test_boardarchive, test_tasupd, test_web, test_sitenav, test_reccheck in a repo copy (the rest fail on the
+live runtime too). Lobby game code (P2291) followed at 11:08Z. tasupd from b1181fb0 is still Lex's Root step
+(`install_tasupd.py --upgrade-from 50366cf3...`, run from a copy in /root). The three sections below are delivered.
+`serverinfo fs_tickinput2 1` is now possible (readers live) and stays Lex's call. Next generation starts from 10b3f56e.
+
+## 13 Dec 2026: LIVE 11:03Z (gen0192) — P2305 reccheck knows the `softbarrier` header key (worldofsurf-29)
 
 Not live. The game tools copy of tools/reccheck.py (and the sweep's) must come from WorldofSurf main at or after the P2305
 records commit in the same generation as the lobby progs that write `softbarrier 1` (P2305's run latch). Until then
 the live reccheck logs "header key 'softbarrier' is not part of v9" per run (reccheck.py ~1110; logged, nothing
 escalates it). No schema change. Acceptance: tools/test_reccheck.py (1505/0).
 
-## 13 Dec 2026: PENDING — P2296 Online Players marks/links, P2298 champion full picture (worldofsurf-29)
+## 13 Dec 2026: LIVE 11:03Z (gen0192) — P2296 Online Players marks/links, P2298 champion full picture (worldofsurf-29)
 
 Not live. Rides the next generation (from live 971aa908, with P2292's members); runtime members from WorldofSurf main at or
 after this commit: surfd/social.py (online_players adds `who` and a public lobby's `addr`), surfd/steamsync.py
@@ -16,7 +33,7 @@ run, budget = --pictures), surfd/surfd.py (game_avatar `size=full` serves it as 
 route (it rides /api/board), no new member file. Acceptance: surfd/test_social, test_fullpics, test_accounts,
 test_inventory; test_ranked (its blueprint ban-route check fails on the base too). Older menus ignore the new fields.
 
-## 12 Dec 2026: PENDING — P2292 admin review queue; run tags admin-only (worldofsurf-20; staged by worldofsurf-77 with the next update)
+## 12 Dec 2026: LIVE 11:03Z 13 Dec (gen0192) — P2292 admin review queue; run tags admin-only (worldofsurf-20; staged by worldofsurf-77 with the next update)
 
 Not live. One generation from live 971aa908 (with P2289's and P2280's readers copied to the game tools folder in the same step).
 - Runtime members from WorldofSurf main (this commit or later): surfd.py, admin.py, recpublic.py (NEW), lobbyrace.py,
