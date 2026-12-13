@@ -1662,6 +1662,9 @@ void(float op, float i) WarpOp_Apply =
 		wop_cap[i] = (wop_duck[i] >= 0);
 		return;
 	}
+	// P2299: every op that moves the body, blind ones too: the lobby's name after it is not known here.
+	if ((op >= WOP_RESET && op <= WOP_TOP && op != WOP_RELEASE) || op == WOP_RWGO || op == WOP_LOADNOW)
+		tg_route_wseq = wop_seq[i];
 	if (wop_blind[i])
 		return;
 	if (op == WOP_NCUP || op == WOP_NCDOWN)

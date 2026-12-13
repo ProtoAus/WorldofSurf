@@ -273,12 +273,11 @@ float   tg_chainid;             // counts chains: a latch no replay of this chai
 float   tg_chainspan, tg_rttcmds;   // commands the last chain replayed: the round trip, in commands
 string(float i, float seq) TG_NameFor;
 float  tg_tnlive;               // P1405: serverinfo fs_tn is "1", read with it
-#define TG_ROUTE_CHAOS    1
-#define TG_ROUTE_DEADLINE 2
-float  tg_route_map;
-float  tg_route_live;
+float  tg_route_live;          // P2299: serverinfo fs_routename "1" (every map; P2120 had two)
 string tg_route_seed;          // P2120: zoned seat stat, freed on seed change or map load
 string tg_route_name;          // seed or the latest immediate route rename in this replay
+float  tg_route_unk;           // P2299: a warp op since the seed; the lobby's name is not known here
+var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (cl_warpop.qc WarpOp_Apply)
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
 float  tg_grav_srv;             // P1211: serverinfo fs_grav is "1" (the server's engine applies gravity per command)
@@ -784,52 +783,31 @@ float(float s) TG_IOSource =
 	return FALSE;
 };
 
-// P2120: only the audited route transitions, not arbitrary map name writes.
-// The BSP rows remain the source of the event and the new name.
+// P2120 (two audited maps), P2299 (every map): a player rename this mirror replays at the command it
+// fires -- a predicted slot's touch edge, delay 0, unlimited (a finite count is shared with every other
+// player), a real name ("" is also AddOutput classname's row). Others reach the client through the seed.
 float(float o) TG_RouteNameRow =
 {
 	local float s;
-	local string mdl, name;
 	s = io_src[o];
 	if (s < 0)
+		return FALSE;               // nested: [-1] aborts the VM
+	if (!tg_kind[s])
 		return FALSE;
-	if (tg_kind[s] != TG_EVENT || io_ev[o] != EV_START || io_inp[o] != IN_ADDOUT ||
-	    io_parm[o] != IOP_TNAME || io_delay[o] != 0 || io_times[o] >= 0 || !FS_IsActivator(io_tgt[o]))
+	if ((io_ev[o] != EV_START && io_ev[o] != EV_END) || io_inp[o] != IN_ADDOUT || io_parm[o] != IOP_TNAME ||
+	    io_delay[o] != 0 || io_times[o] >= 0 || !FS_IsActivator(io_tgt[o]) || io_tnv[o] == "")
 		return FALSE;
-	mdl = tg_ent[s].model;
-	name = io_tnv[o];
-	if (tg_route_map == TG_ROUTE_DEADLINE)
-		return (mdl == "*22" && name == "playings4") || (mdl == "*175" && name == "s4_correctroute");
-	if (tg_route_map == TG_ROUTE_CHAOS)
-		return (mdl == "*135" && name == "default") || (mdl == "*144" && name == "ring1") ||
-		       (mdl == "*145" && name == "ring2") || (mdl == "*146" && name == "ring3") ||
-		       (mdl == "*147" && name == "ring4") || (mdl == "*148" && name == "ring5");
-	return FALSE;
+	return TRUE;
 };
 
 float(float s) TG_RouteNameSource =
 {
 	local float o;
-	if (!tg_route_map || io_over)
+	if (io_over)
 		return FALSE;
 	for (o = 0; o < io_n; o = o + 1)
 		if (io_src[o] == s && TG_RouteNameRow(o))
 			return TRUE;
-	return FALSE;
-};
-
-float(float s) TG_RouteNameFilter =
-{
-	local string f;
-	f = tg_filt[s];
-	if (tg_route_map == TG_ROUTE_DEADLINE)
-		return !strcasecmp(f, "s4_filter");
-	if (tg_route_map == TG_ROUTE_CHAOS)
-		return f == "filter_ring1" || f == "filter_ring1_disallow" ||
-		       f == "filter_ring2" || f == "filter_ring2_disallow" ||
-		       f == "filter_ring3" || f == "filter_ring3_disallow" ||
-		       f == "filter_ring4" || f == "filter_ring4_disallow" ||
-		       f == "filter_ring5" || f == "filter_ring5_disallow";
 	return FALSE;
 };
 
@@ -1285,6 +1263,7 @@ void(float i, float ev, float seq) TG_IOFireEv =
 			if (tg_route_live && TG_RouteNameRow(o))
 			{
 				tg_route_name = io_tnv[o];
+				tg_route_unk = FALSE;
 				if (tg_cv_debug)
 					print(sprintf("^5trig^7: seq %g IO #%g sets route name '%s'\n", seq, i, tg_route_name));
 				continue;
@@ -2101,6 +2080,7 @@ void(float seq) TG_ChainStart =
 			tg_route_seed = (name == "") ? "" : strzone(name);
 		}
 		tg_route_name = tg_route_seed;
+		tg_route_unk = FALSE;
 	}
 
 	// P1563: a rename the server has run (before seq) stands until *tn changes; later ones re-fire.
@@ -2270,9 +2250,17 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	}
 
 	hadroute = tg_route_live;
-	tg_route_live = (tg_route_map && !io_over && serverkey("fs_routename") == "1");
+	tg_route_live = (!io_over && serverkey("fs_routename") == "1");
 	if (hadroute != tg_route_live || seq < tg_lastseq || (seq == tg_lastseq && predmove_offset <= tg_lastoffset))
 		TG_ChainStart(seq);
+	if (tg_route_wseq == seq)
+	{
+		// P2299: SV_MapStateReset clears the name on a warp, a stage restart keeps it and a load restores
+		// the save's: unknown until a replayed rename at the destination or a seed past the op.
+		tg_route_wseq = -1;
+		tg_route_name = "";
+		tg_route_unk = TRUE;
+	}
 	if (seq - tg_chain0 > tg_chainspan)
 		tg_chainspan = seq - tg_chain0;     // P1563: the round trip, for TG_NameFor's hold
 	tg_lastseq = seq;
@@ -2349,13 +2337,28 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			continue;                   // Patch 1037: the server judges its filter on contexts
 		if (tg_ent[i].tg_fname)
 		{
-			k = (tg_route_live && TG_RouteNameFilter(i));
-			if (!k && !tg_tnlive)
+			// P2299: the seat's stat seeds it at the ack, as the rows ran (*tn rides the reliable channel:
+			// surf_sofia's `other_name` reached a 330 ms client 2 s late and fired a teleport the lobby refused).
+			if (tg_route_live)
+			{
+				if (tg_route_unk)
+				if (!(tg_kind[i] == TG_EVENT && tg_io_in[i]))
+				{
+					if (tg_cv_debug >= 2)
+						print(sprintf("trig: seq %g #%g name unknown after a warp\n", seq, i));
+					continue;
+				}
+				tf_rtname = tg_route_name;
+			}
+			else if (!tg_tnlive)
 				continue;
+			else
+				tf_rtname = TG_NameFor(i, seq);
 			tf_rtmode = 1;
 			tf_ctxmode = 1;
-			tf_rtname = k ? tg_route_name : TG_NameFor(i, seq);
 			hit = TF_EvalD(TF_Find(tg_filt[i]), 0);
+			if (tg_route_live && tg_route_unk)
+				hit = TFR_PASS;         // the event toucher kept above: its END is the server's to judge too
 			tf_rtmode = 0;
 			tf_ctxmode = 0;
 			// P1563: SV_TouchFilter keeps an event's toucher that is already inside (its OnEndTouch)
@@ -2472,17 +2475,14 @@ void() Trig_LoadForMap =
 	Conveyor_Clear();
 	tt_n = 0;
 	tg_lastseq = tg_lastoffset = -1;
-	// Entity loading can precede serverinfo. Own the audited rows now; enable
+	// Entity loading can precede serverinfo. Own the rename rows now; enable
 	// the replay only once the server advertises the matching snapshot stat.
-	tg_route_map = 0;
-	if (!strcasecmp(CL_WorldShortName(), "surf_chaos"))
-		tg_route_map = TG_ROUTE_CHAOS;
-	else if (!strcasecmp(CL_WorldShortName(), "surf_deadline"))
-		tg_route_map = TG_ROUTE_DEADLINE;
 	tg_route_live = FALSE;
 	if (tg_route_seed != "")
 		strunzone(tg_route_seed);
 	tg_route_seed = tg_route_name = "";
+	tg_route_unk = FALSE;
+	tg_route_wseq = -1;
 	tg_teleseq = 0;
 	tg_pusharmed = 0;
 	tg_hookseen = 0;

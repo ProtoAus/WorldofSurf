@@ -50,7 +50,7 @@ float  pe_ak_rt[PE_AKS], pe_ak_t[PE_AKS], pe_ak_ack[PE_AKS], pe_ak_sent[PE_AKS],
 vector pe_ak_org[PE_AKS], pe_ak_vel[PE_AKS];
 float  pe_ak_n;
 var float pe_ak_last = -1;
-// P1405: the published name (*tn) per ack row, as a generation into the last 8 names (0 = never renamed),
+// P1405: the published name (*tn; P2299: STAT_FS_ROUTENAME where fs_routename is "1") per ack row, as a generation into the last 8 names (0 = never renamed),
 // so a replay restores the name in effect where it starts (review 2: the header's is 1.5 s after the error).
 float  pe_ak_gen[PE_AKS];
 float  pe_nm_gen;
@@ -109,7 +109,10 @@ void(float ack) PE_AckSnap =
 	pe_ak_org[k]  = predinput_origin;
 	pe_ak_vel[k]  = predinput_velocity;
 	pe_ak_gp[k]   = predinput_onground + 2 * predinput_pmtype;
-	nm = getplayerkeyvalue(player_localnum, "*tn");
+	if (serverkey("fs_routename") == "1")
+		nm = getstats(STAT_FS_ROUTENAME);  // P2299: the name the mirror judges on, as of this ack
+	else
+		nm = getplayerkeyvalue(player_localnum, "*tn");
 	if (nm != pe_nm_cur)
 	{
 		pe_nm_gen = pe_nm_gen + 1;
@@ -262,6 +265,8 @@ void(string stem) PE_WriteContext =
 	                 getplayerkeyvalue(player_localnum, "pl")));   // P1238: packet loss %
 	fputs(f, sprintf("activator name \"%s\" fs_tn \"%s\"\n", getplayerkeyvalue(player_localnum, "*tn"),
 	                 serverkey("fs_tn")));   // P1405; fs_tn "" = a lobby that does not publish names
+	fputs(f, sprintf("route name \"%s\" fs_routename \"%s\"\n", getstats(STAT_FS_ROUTENAME),
+	                 serverkey("fs_routename")));   // P2299: the names column reads this when it is "1"
 	fputs(f, "names 0 \"\"");                // the ack rows' last column: generation -> name
 	for (i = 0; i < 8; i = i + 1)
 		if (pe_nm_g[i] > 0)
