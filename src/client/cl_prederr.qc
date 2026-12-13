@@ -19,6 +19,12 @@ float  pe_count;                // last cl_prederror_count seen
 float  pe_due;                  // when the pending report is written; 0 = none pending
 float  pe_err, pe_errseq;       // worst line of the pending report
 float  pe_cool;                 // no new report before this
+// P2311: moves this client never predicted, by when they stop counting: its own frame stall (the lobby's forced moves
+// and lost commands follow), the last frame in a mode that predicts nothing (its exit restores the body), and the last
+// change of the tournament play phase (Tour_StartReset / a false start's !m move every competitor).
+float  pe_lastrt, pe_stall_t, pe_mode_t, pe_tour_t;
+string pe_tphase;
+string() Tour_PlayPhase;            // cl_tournament.qc
 string pe_name;                 // the last report written (file stem), zoned
 float  pe_box_end;              // the side box is up until this
 float  pe_box_err;
@@ -437,6 +443,21 @@ float(float seq) PE_Expected =
 
 void(string fn) PE_ReplayStart;
 
+// P2311: why the latest line is a move this client never predicted, "" if it is a misprediction. A round trip (plus
+// 0.5 s, 1 s for a tournament's phase line, which rides the reliable channel) bounds each.
+string() PE_Unpredicted =
+{
+	local float rtt;
+	rtt = min(stof(getplayerkeyvalue(player_localnum, "ping")) / 1000, 1);
+	if (pe_stall_t && cltime - pe_stall_t < rtt + 0.5)
+		return "this client stalled (no frames for a while)";
+	if (pe_mode_t && cltime - pe_mode_t < rtt + 0.5)
+		return "just left ghost, spectating, watching, rewinding or TAS (the lobby restores the body)";
+	if (pe_tphase == "countdown" || (pe_tour_t && cltime - pe_tour_t < rtt + 1))
+		return "a tournament round's start (the lobby resets competitors)";
+	return "";
+};
+
 void() PE_Frame =
 {
 	local float c, n, e, s;
@@ -455,6 +476,20 @@ void() PE_Frame =
 	if (!pe_ok)
 		return;
 	PE_ResumeFrame();                   // P1920: before this frame's lines are judged
+	// P2311: citypop's 46 s in spectate then the lobby's respawn (19652 u), its tournament reset (24150 u), mesa's and
+	// tensor2's 0.9-2.2 s without frames (48-535 u) were reported as mispredictions.
+	if (pe_lastrt > 0 && gettime(0) - pe_lastrt > 0.25)
+		pe_stall_t = cltime;
+	pe_lastrt = gettime(0);
+	if (rec_gh_on || Spec_Active() || rec_wt_on || rw_on || taso_state == 1 || getstatf(STAT_FS_TASPAUSE) == 1)
+		pe_mode_t = cltime;
+	if (Tour_PlayPhase() != pe_tphase)
+	{
+		if (pe_tphase != "")
+			strunzone(pe_tphase);
+		pe_tphase = (Tour_PlayPhase() == "") ? "" : strzone(Tour_PlayPhase());
+		pe_tour_t = cltime;
+	}
 	c = cvar("cl_prederror_count");
 	if (c != pe_count)
 	{
@@ -480,6 +515,8 @@ void() PE_Frame =
 		else if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report") && cvar("cl_predict_qchook")
 		         && !PE_Predicting())
 			PE_Note(sprintf("not reported: no prediction hook for %.1f s", cltime - wop_premove_t));
+		else if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report") && PE_Unpredicted() != "")
+			PE_Note(strcat("not reported: ", PE_Unpredicted()));     // P2311
 		else if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report"))
 		{
 			if (!pe_due && cltime >= pe_cool)
