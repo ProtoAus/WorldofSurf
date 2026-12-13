@@ -215,6 +215,14 @@ void(float v) MSet_SensSet =
 
 void(float t) MSet_SensSlide = { MSet_SensSet(MSET_SENS_LO * pow(MSET_SENS_HI / MSET_SENS_LO, t)); };
 
+// P2301: smooth noclip's weight, cl_noclipsmooth_time in milliseconds (50..1500), in 50 ms steps.
+void(float t) MSet_NoclipWeight =
+{
+	local float v;
+	v = 50 + 50 * rint(bound(0, t, 1) * 29);
+	if (v != cvar("cl_noclipsmooth_time")) cvar_set("cl_noclipsmooth_time", ftos(v));
+};
+
 void(float t) MSet_VolSlide =
 {
 	t = bound(0, t, 1);
@@ -289,6 +297,15 @@ void() MSet_Controls =
 	cy = MSet_Row("Fail ragdoll", "Quake models: leave a body where a fail teleport took you");
 	hit = MSet_Seg("set_quakefail", cy, "off|on", cvar("cl_quake_failragdoll") ? 1 : 0);
 	if (hit >= 0) MM_Seta("cl_quake_failragdoll", ftos(hit));
+	// P2301: only an engine that has the setting (its type flags include 8, an engine cvar)
+	if (cvar_type("cl_noclipsmooth_time") & 8)
+	{
+		cy = MSet_Row("Noclip weight", "How long noclip takes to speed up and stop; higher feels heavier");
+		v = bound(50, cvar("cl_noclipsmooth_time"), 1500);
+		r = MSet_Slider("set_ncweight", "set_ncweight_down", "set_ncweight_up", cy, (v - 50) / 1450, 29,
+		                sprintf("%g ms", v), MSet_NoclipWeight);
+		if (r) MSet_NoclipWeight((v - 50) / 1450 + r / 29);
+	}
 };
 
 void() MSet_Audio =

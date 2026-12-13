@@ -164,6 +164,7 @@ void() CL_RenderMapFrame =
 
 void() CSQC_WorldLoaded =
 {
+	Describe_Client();              // P2302: anything registered since CSQC_Init
 	Tour_Clear();
 	cl_scene_worldonly = FALSE;
 	TASJargon_FlyCancel(FALSE);     // P1449: Jargon's editor camera does not outlive the map (review)
@@ -973,6 +974,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	cvar_set("cl_sbar", "0");
 	cvar_set("scr_sbaralpha", "0");
 
+	Describe_Client();              // P2302: after every registration above
 	print("FTESurf CSQC loaded\n");
 };
 

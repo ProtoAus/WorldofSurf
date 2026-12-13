@@ -27,6 +27,19 @@
 - Each part has its own colour (white brushes, orange displacements, green models, light blue view model), and r_wireframe draws every part in its colour. Change them with r_wireframe_colour_brushes and the like.
 - r_wireframe_width sets the line width, and r_wireframe_smooth 1 draws smooth, anti-aliased lines at any width. r_wireframe 2 now really hides lines behind walls.
 
+### P2302 Every setting and command says what it does
+
+- Type a setting or command in the console and a short line underneath now says what it does and what its values mean.
+- Hundreds of World of Surf settings and commands that showed nothing, or QC created vars, now have a plain description.
+- The engine's own descriptions are rewritten in plain words, without the developer notes and patch numbers.
+- Your saved config shows the same line beside each setting.
+
+### P2301 Noclip with weight
+
+- Noclip now has momentum: it takes a moment to get up to speed and glides to a stop.
+- New setting cl_noclipsmooth_time (Settings > Controls > Noclip weight): how long noclip takes to speed up and stop, from 50 ms (snappy) to 1500 ms (very floaty).
+- Works in local games now and on lobbies once they update. cl_noclipsmooth 0 still gives classic snappy noclip.
+
 ### P2298 Tournament fixes: spectating, ready-ups, cards and pictures
 
 - Knocked out of a tournament, spectating now looks like normal first-person spectating: you no longer see the watched player's Quake model around your camera.

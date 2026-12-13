@@ -35,6 +35,7 @@ menu/m_zonedl.qc
 menu/m_mapmedia.qc          // P1099: tiers, mounts and thumbnails from the Pi
 menu/m_loading.qc          // P1244: the loading screen (m_drawloading; m_draw draws it before the plaque)
 menu/m_crash.qc             // P1418: m_init calls Crash_Init
+menu/m_describe.qc         // P2302: console descriptions of the menu cvars and commands (m_init calls it)
 menu/m_main.qc
 // Browser draws with main helpers; callback and main use forward declarations.
 menu/m_tournament.qc

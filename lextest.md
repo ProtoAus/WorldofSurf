@@ -6,6 +6,13 @@
 - r_wireframe_width 3, then r_wireframe_smooth 1: wide, soft-edged lines. Colours: r_wireframe_colour_models "1 0 1" etc.
 - Rig-tested (GL, surf_chateau, headless, beside your game with your OK). Not tested: Vulkan (only the on/off works there), Windows.
 
+## P2301 Noclip weight / P2302 descriptions
+
+- Try now: WOS-Client/p2301-try.sh (overlay; local games). Lobbies get the noclip weight with the next lobby engine update; until then your client keeps the old feel there (no stutter).
+- Noclip in a local game: it eases up to speed and glides to a stop. Settings > Controls > Noclip weight (or cl_noclipsmooth_time 50-1500) changes how heavy it feels. Check that it never jitters or snaps back while flying, including after changing the weight mid-flight.
+- Console: type a few settings and commands (hud_crash, cl_quake_crash, goto, r_taa, cl_noclipsmooth_time): the line under the name says what it does and its values. Open your ftesurf.cfg: the same text sits beside each saved setting.
+- Rig-tested only (headless, OpenGL); the descriptions were written from the code and checked against it, but read a few you know well and tell me any that are wrong.
+
 ## P2295-P2298 Lex's 13 Dec list (worldofsurf-29)
 
 - All ride the next update: client (engine for P2297, csprogs/menu), lobby qwprogs+csprogs (P2295/P2298), and a surfd generation (P2296 rows, P2298 champion picture).

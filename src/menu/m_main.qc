@@ -8900,6 +8900,7 @@ void() m_init =
 		else
 			m_open();
 	}
+	Describe_Menu();                // P2302: after every registration above
 	ui_boot_init_ms = rint((gettime(1) - ui_boot_begin) * 1000);
 };
 
