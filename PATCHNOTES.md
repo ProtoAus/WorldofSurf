@@ -21,6 +21,29 @@
 
 ## next
 
+### P2298 Tournament fixes: spectating, ready-ups, cards and pictures
+
+- Knocked out of a tournament, spectating now looks like normal first-person spectating: you no longer see the watched player's Quake model around your camera.
+- The dark fade behind the race strip at the top of the screen now reaches the top edge.
+- When a player readies up, chat says "<name> has readied" and their row in the top-left standings lights up with READY.
+- The countdown, GO! and other big tournament text stays smooth as it grows and shrinks instead of turning blocky.
+- Picking a map on your turn shows bigger, sharper map pictures, in game and in the menu's draft.
+- The champion's Steam picture is shown at full size instead of a stretched small copy.
+
+### P2297 Debug views without cheats
+
+- r_wireframe, r_fullbright, r_showbboxes, r_showhull, r_showbrushes, r_showfields, r_torch and r_ambient work without sv_cheats, so you can use them without your run being voided. Collision, network and input settings stay locked.
+
+### P2296 Online Players and Friends rows
+
+- Online Players shows each player's Steam picture next to their name. Click the name to open their account page, or the map to join their lobby; both underline when you point at them.
+- The Friends list uses the same compact rows, with the picture, name and map links.
+
+### P2295 Prediction error reports send themselves
+
+- Prediction error reports now go to the lobby by themselves; there is no F6 to press. A small notice says when one was sent and shows your report points.
+- cl_prederr_ask 0 still keeps reports on your PC only.
+
 ### P2294 Quake models: items, crashes and ragdolls
 
 - With Quake models on, Quake players wear their ice aura, paper crown or Santa hat, and the Player card shows your Quake soldier in your colours.

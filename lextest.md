@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2295-P2298 Lex's 13 Dec list (worldofsurf-29)
+
+- All ride the next update: client (engine for P2297, csprogs/menu), lobby qwprogs+csprogs (P2295/P2298), and a surfd generation (P2296 rows, P2298 champion picture).
+- P2295: on a lobby, a big snap (a prediction error) shows a small "Prediction error report" notice that says Sending..., then Sent, thanks (+1 point); no F6. Rig-tested only (setpos snap on a rig lobby).
+- P2296: Online Players / Friends rows show Steam pictures (a letter until loaded), the name underlines under the cursor and opens their stats page, the map underlines and joins their lobby. Pictures and links need the surfd generation. Rig-tested offline (no pictures, no hover, no join).
+- P2297: in a lobby with sv_cheats 0, r_wireframe 1 / r_fullbright 1 / r_showbboxes 1 work. Rig-tested (GL).
+- P2298: knocked out of a tournament: first-person spectating shows no Quake model in your face and looks like normal spectate (NOT rig-tested: needs a real match). The race strip's fade reaches the top edge (not rig-tested). "<name> has readied" in chat and a lit READY row top-left (rigged with fake match lines). Countdown/GO! text smooth (rigged). Your turn's map pictures bigger (rigged in game; the menu draft's big pictures not rigged). Champion picture sharp (rigged against a local test server; needs the generation).
+
 ## P2294 Quake models: items, crashes and ragdolls
 
 - Try now: WOS-Client/p2294-try.sh (an overlay; local games). For other players' crashes on a lobby: p2294-try.sh +set cl_download_csprogs 0 (runs finished that way may not count). Players get it with the next update (client engine + lobby csprogs).

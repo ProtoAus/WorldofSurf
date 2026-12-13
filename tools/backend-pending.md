@@ -1,5 +1,14 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 13 Dec 2026: PENDING — P2296 Online Players marks/links, P2298 champion full picture (worldofsurf-29)
+
+Not live. Rides the next generation (from live 971aa908, with P2292's members); runtime members from WorldofSurf main at or
+after this commit: surfd/social.py (online_players adds `who` and a public lobby's `addr`), surfd/steamsync.py
+(full_pictures: the linked accounts' Steam `_full.jpg` as avatars/<hash>.full.jpg, its own pass inside the existing cron
+run, budget = --pictures), surfd/surfd.py (game_avatar `size=full` serves it as image/jpeg). No schema change, no new
+route (it rides /api/board), no new member file. Acceptance: surfd/test_social, test_fullpics, test_accounts,
+test_inventory; test_ranked (its blueprint ban-route check fails on the base too). Older menus ignore the new fields.
+
 ## 12 Dec 2026: PENDING — P2292 admin review queue; run tags admin-only (worldofsurf-20; staged by worldofsurf-77 with the next update)
 
 Not live. One generation from live 971aa908 (with P2289's and P2280's readers copied to the game tools folder in the same step).
