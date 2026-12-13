@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.93 2026-12-14
+
 ### P2329 See only the lighting
 
 - r_lightmap 1 now works on Source maps: every wall and floor is drawn white under its lightmap. r_lightmap 2 shows the same with each lightmap pixel as a sharp block. It works on the lobbies too.
