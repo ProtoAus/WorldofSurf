@@ -1,5 +1,13 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 13 Dec 2026: NOTE — lobby native is now 5b418b57 (worldofsurf-db)
+
+Since 12:18:43Z UTC all 12 lobbies (and so the surfd sweep's verifier) run fteqw-svarm64 5b418b57 + fteplug_hl2_arm64.so
+8427ac60, built from public ftequakers d768458c0 (patch-2315). Live vs candidate verdicts were identical on the known-good
+set (13 maps) and the 39 newest recordings before the swap. The next generation records this native as its pin. Lobby
+serverinfo fs_tickinput2 1 is on (lobby_local.cfg): main-course recordings now declare `tickinput 1` (P2280 readers,
+live since gen0192, read them).
+
 ## 13 Dec 2026: LIVE 11:03:19Z UTC — 0.1.92 backend: P2292, P2296, P2298, P2280/P2289/P2305 readers (worldofsurf-db)
 
 surfd runs generation 10b3f56e414cb45de27d4d3490b71e3ea6cdd19e = /srv/nvme/agent-work/gen0192-20261213-db/primary: live 971aa908's
