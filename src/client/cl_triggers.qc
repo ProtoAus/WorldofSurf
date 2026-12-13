@@ -142,6 +142,7 @@ float  predmove_onground;       // (rw)
 float  predmove_pmtype;         // (ro)
 float  predmove_buttons;        // (ro)
 float  predmove_fixangle;       // set 1 to apply predmove_anglesnap (w)
+float  predmove_ticks;          // P2305: mover ticks this piece ran (ro); an engine before it leaves our -1
 
 float  tg_cv_debug;
 
@@ -2141,11 +2142,14 @@ float(float i, float seq) TG_FireBarrier =
 	if (getstatf(STAT_HEALTH) <= 0)
 		return 0;                       // the server's touch skips the dead
 	TG_IOEdge(i, seq);
+	if (predmove_ticks == 0)
+		return 0;                       // once per mover tick, as SV_SbTickDue (-1: an older engine, per command)
 	vel = SB_Vel(tg_ent[i], predmove_vel, predmove_org);
 	if (vel == predmove_vel)
 		return 0;
 	if (tg_cv_debug >= 2)
-		print(sprintf("trig: seq %g barrier #%g t %.4f f %.4f vz %.2f -> %.2f\n", seq, i, sb_t, sb_f, predmove_vel_z, vel_z));
+		print(sprintf("trig: seq %g barrier #%g ticks %g t %.4f f %.4f vz %.2f -> %.2f\n", seq, i, predmove_ticks, sb_t, sb_f,
+		              predmove_vel_z, vel_z));
 	predmove_vel = vel;
 	return 1;
 };
@@ -2548,6 +2552,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			print(sprintf("^5trig^7: seq %g trig #%g kind %g fired (org %v vel %v)\n",
 			              seq, i, tg_kind[i], predmove_org, predmove_vel));
 	}
+	predmove_ticks = -1;            // P2305: unwritten by an engine before it
 
 	// Patch 1025: OnJump, as SV_TriggerJumpEdge in the next PreThink: grounded before this move,
 	// not after it, rising; before the end sweep, so a trigger the jump just left still counts.
@@ -2636,6 +2641,7 @@ void() Trig_LoadForMap =
 	tg_pusharmed = 0;
 	tg_hookseen = 0;
 	tg_c_tele = tg_c_push = tg_c_speed = tg_c_barrier = 0;
+	predmove_ticks = -1;
 	tg_c_filt = tg_c_dis = tg_c_over = tg_c_nodest = 0;
 	tg_c_fname = 0;                 // P1405
 	tg_c_filtok = 0;

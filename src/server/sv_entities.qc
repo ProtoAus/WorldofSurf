@@ -1253,8 +1253,6 @@ float vbsp_conveyor_any, vbsp_conv_dist, vbsp_conv_stand, vbsp_conv_quads;
     trigger_push SF_ONCE trigger_push_touch
     trigger_setspeed     trigger_setspeed_touch, only when the pad's own write
                          puts velocity_z over PM_NONJUMP_VEL
-    trigger_softbarrier  trigger_softbarrier_touch, the same rule (P2305; only a
-                         tilted pushdir can raise velocity_z)
 
   The first three re-arm every command a carrier is live, which is what makes them
   cover a clip that lands a packet after the touch.  The fourth cannot: it writes
@@ -3135,13 +3133,19 @@ void(entity t, string param) SV_IOAddOutput =
 // join gets a full state; SendFlags changes use the engine's loss/retry path.
 // P1196: named teleports too. One StartDisabled at spawn stays SOLID_BSPTRIGGER (its
 // touch returns at StartDisabled); a Disable makes it SOLID_NOT. Both read off.
+float(entity b, entity p) SV_SbOn;      // P2305, below trigger_softbarrier_touch
 float(entity to, float changed) SV_TrigStateSend =
 {
+	local float on;
+
 	WriteByte(MSG_ENTITY, ENTWIRE_TYPED);
 	WriteByte(MSG_ENTITY, ENTWIRE_TRIGSTATE);
 	WriteShort(MSG_ENTITY, stof(substring(self.model, 1, -1)));
 	// P1744: each client gets its own world's view (SV_PpOff).
-	WriteByte(MSG_ENTITY, self.solid != SOLID_NOT && !SV_PpOff(self, to));
+	on = (self.solid != SOLID_NOT && !SV_PpOff(self, to));
+	if (!strcmp(self.classname, "trigger_softbarrier"))
+		on = (on && SV_SbOn(self, to));     // P2305: SV_SbGateFrame re-sends when it changes
+	WriteByte(MSG_ENTITY, on);
 	return TRUE;
 };
 
@@ -10785,81 +10789,6 @@ void() trigger_setspeed =
 // Same entity under Momentum's own prefix.
 void() trigger_momentum_setspeed = { trigger_setspeed(); };
 
-float vbsp_sb_debug;     // run_softbarrier 2: a line per touch (StartFrame)
-// P2305: CS:GO's soft barrier (sh_softbarrier.qc). Source skips movetypes NONE, PUSH and NOCLIP. It writes
-// .velocity, so it records a `speed` warp as an EveryTick setspeed does: pm_verify re-seeds from it each tick.
-void() trigger_softbarrier_touch =
-{
-	local vector vel;
-	local entity bp;
-	local int ba;
-	local float bb;
-
-	if (other.classname != "player" || other.health <= 0)
-		return;
-	if (other.movetype == MOVETYPE_NOCLIP || other.movetype == MOVETYPE_NONE)
-		return;
-	// P2138: a named barrier is switched by I/O (bhop_cooksassistant's "stopper" opens once the
-	// ingredients are in); with I/O off nothing would open it, so it stays inert.
-	if (!vbsp_io_on && self.targetname != "")
-		return;
-	if (!SV_TriggerTakesPlayers(self))
-		return;
-	if (!SV_TouchFilter(self, other))
-		return;
-	SV_BwSrc(self, other);
-	bp = bw_bp;
-	ba = bw_ba;
-	bb = bw_bb;
-	SV_TrigStamp(other);
-	SV_TriggerIOTouch(self, other);
-
-	vel = SB_Vel(self, other.velocity, other.origin);
-	if (vbsp_sb_debug)
-		dprint(sprintf("softbarrier %s: t %.4f f %.4f vel %v -> %v\n", self.model, sb_t, sb_f, other.velocity, vel));
-	if (vel == other.velocity)
-		return;
-	// Removing velocity against a tilted push direction can raise vel_z: mark it as setspeed does (Patch 412).
-	if (vel_z > PM_NONJUMP_VEL)
-	if (vel_z > other.velocity_z)
-		other.run_pushed = TRUE;
-	SV_BankCauseAffect(other, bp, ba, bb);
-	other.velocity = vel;
-	SV_RecWarp(other, "speed");
-};
-
-// run_softbarrier 0 is the catch-all's inert trigger exactly (model dropped, edict kept), read at spawn.
-void() trigger_softbarrier =
-{
-	if (!self.model || !cvar("run_softbarrier"))
-	{
-		self.model = "";
-		self.modelindex = 0;
-		self.solid = SOLID_NOT;
-		self.movetype = MOVETYPE_NONE;
-		return;
-	}
-	SV_BindInvisibleBrush();
-	if (!SB_Planes(self, self.pushdir))
-	{
-		dprint(sprintf("^3trigger_softbarrier %s: no front or back face for pushdir %v; removed\n",
-		               self.model, self.pushdir));
-		remove(self);
-		return;
-	}
-	self.movetype = MOVETYPE_NONE;
-	self.solid = SOLID_BSPTRIGGER;
-	self.touch = trigger_softbarrier_touch;
-	self.vbsp_io_solid = SOLID_BSPTRIGGER;
-	if (SV_Key2(self.StartDisabled, self.startdisabled))
-		self.solid = SOLID_NOT;
-	// The client predicts it only from this gate (cl_triggers.qc TG_BARRIER): an older server sends none.
-	self.SendEntity = SV_TrigStateSend;
-	self.SendFlags = 1;
-	self.pvsflags = PVSF_IGNOREPVS;
-	setorigin(self, self.origin);   // relink as a trigger: setmodel linked it SOLID_NOT
-};
-
 /*
 ===========================================================================
   Patch 869: Momentum's movement triggers (mom_triggers.cpp in game-develop;
@@ -10967,6 +10896,151 @@ void(entity p, vector vel, string kind, entity bp, int ba, float bb) SV_MomSetVe
 	if (p.velocity != oldv || (p.flags & FL_ONGROUND) != oldg || p.run_basevel != oldbc)
 		SV_BankCauseAffect(p, bp, ba, bb);
 	SV_RecWarp(p, kind);
+};
+
+float vbsp_sb_debug;     // run_softbarrier 2: a line per touch (StartFrame); no physics effect
+.entity sb_e1, sb_e2, sb_e3, sb_e4;     // P2305: the barriers that last braked this player...
+.float  sb_m1, sb_m2, sb_m3, sb_m4;     // ...and the run_movetick they did it at
+.float  sb_gate;                       // SV_SbGateFrame: SV_MomOn as last sent, +1
+float   vbsp_sb_any;                   // this map spawned a barrier
+
+// P2305: once per mover tick per (barrier, player), as CS:GO's per-tick Touch. A command shorter than the
+// tick left runs no mover tick but still touches triggers, so braking per command let a client raise its
+// command rate (cl_netfps, zero-msec commands) to brake harder. Four slots: overlapping barriers each brake.
+float(entity b, entity p) SV_SbTickDue =
+{
+	local float mt, old;
+
+	mt = p.run_movetick;
+	if (p.sb_e1 == b) { old = p.sb_m1; p.sb_m1 = mt; return (old != mt); }
+	if (p.sb_e2 == b) { old = p.sb_m2; p.sb_m2 = mt; return (old != mt); }
+	if (p.sb_e3 == b) { old = p.sb_m3; p.sb_m3 = mt; return (old != mt); }
+	if (p.sb_e4 == b) { old = p.sb_m4; p.sb_m4 = mt; return (old != mt); }
+	// Not held: the empty slot, else the one that braked longest ago.
+	if (!p.sb_e1 || (p.sb_m1 <= p.sb_m2 && p.sb_m1 <= p.sb_m3 && p.sb_m1 <= p.sb_m4)) { p.sb_e1 = b; p.sb_m1 = mt; }
+	else if (!p.sb_e2 || (p.sb_m2 <= p.sb_m3 && p.sb_m2 <= p.sb_m4))                     { p.sb_e2 = b; p.sb_m2 = mt; }
+	else if (!p.sb_e3 || p.sb_m3 <= p.sb_m4)                                               { p.sb_e3 = b; p.sb_m3 = mt; }
+	else                                                                                     { p.sb_e4 = b; p.sb_m4 = mt; }
+	return TRUE;
+};
+
+// P2305: whether a barrier acts on p at all. The run's Momentum-trigger latch (`momtrig`, P2138's rule: 0 = its
+// barriers off), and a named barrier is switched by I/O (bhop_cooksassistant's "stopper" opens once the
+// ingredients are in), so with I/O off nothing would open it: inert. SV_TrigStateSend reports the same.
+float(entity b, entity p) SV_SbOn =
+{
+	if (!SV_MomOn(p))
+		return FALSE;
+	if (!vbsp_io_on && b.targetname != "")
+		return FALSE;
+	return TRUE;
+};
+
+// P2305: CS:GO's soft barrier (sh_softbarrier.qc). Source skips movetypes NONE, PUSH and NOCLIP. It writes
+// .velocity, so it records a `speed` warp as an EveryTick setspeed does: pm_verify re-seeds from it each tick.
+// SB_Vel only shrinks the velocity's component along an axis n, so velocity_z never rises (no run_pushed).
+void() trigger_softbarrier_touch =
+{
+	local vector vel;
+	local entity bp;
+	local int ba;
+	local float bb;
+
+	if (other.classname != "player" || other.health <= 0)
+		return;
+	if (other.movetype == MOVETYPE_NOCLIP || other.movetype == MOVETYPE_NONE)
+		return;
+	if (!SV_SbOn(self, other))
+		return;
+	if (!SV_TriggerTakesPlayers(self))
+		return;
+	if (!SV_TouchFilter(self, other))
+		return;
+	SV_BwSrc(self, other);
+	bp = bw_bp;
+	ba = bw_ba;
+	bb = bw_bb;
+	SV_TrigStamp(other);
+	SV_TriggerIOTouch(self, other);
+	if (!SV_SbTickDue(self, other))
+		return;
+
+	vel = SB_Vel(self, other.velocity, other.origin);
+	if (vbsp_sb_debug)
+		dprint(sprintf("softbarrier %s: mt %g t %.4f f %.4f vel %v -> %v\n", self.model, other.run_movetick, sb_t, sb_f,
+		               other.velocity, vel));
+	if (vel == other.velocity)
+		return;
+	SV_BankCauseAffect(other, bp, ba, bb);
+	other.velocity = vel;
+	SV_RecWarp(other, "speed");
+};
+
+// P2305: the run latch decides (SV_SbOn); run_softbarrier is the debug line only.
+void() trigger_softbarrier =
+{
+	if (!self.model)
+	{
+		self.model = "";
+		self.modelindex = 0;
+		self.solid = SOLID_NOT;
+		self.movetype = MOVETYPE_NONE;
+		return;
+	}
+	SV_BindInvisibleBrush();
+	if (!SB_Planes(self, self.pushdir))
+	{
+		dprint(sprintf("^3trigger_softbarrier %s: no front or back face for pushdir %v; removed\n",
+		               self.model, self.pushdir));
+		remove(self);
+		return;
+	}
+	if (sb_skew)
+		dprint(sprintf("^3trigger_softbarrier %s: angles %v pushdir %v are not axial; its box faces stand in for the "
+		               "brush's (inexact)\n", self.model, self.angles, self.pushdir));
+	self.movetype = MOVETYPE_NONE;
+	self.solid = SOLID_BSPTRIGGER;
+	self.touch = trigger_softbarrier_touch;
+	self.vbsp_io_solid = SOLID_BSPTRIGGER;
+	if (SV_Key2(self.StartDisabled, self.startdisabled))
+		self.solid = SOLID_NOT;
+	// The client predicts it only from this gate (cl_triggers.qc TG_BARRIER): an older server sends none.
+	self.SendEntity = SV_TrigStateSend;
+	self.SendFlags = 1;
+	self.pvsflags = PVSF_IGNOREPVS;
+	setorigin(self, self.origin);   // relink as a trigger: setmodel linked it SOLID_NOT
+	vbsp_sb_any = TRUE;
+};
+
+// P2305: a barrier's gate turns on SV_MomOn, which a run's start or end or the cvar can flip: re-send then.
+void() SV_SbGateFrame =
+{
+	local float i, on, changed;
+	local entity p, b;
+
+	if (!vbsp_sb_any)
+		return;
+	changed = FALSE;
+	for (i = 1; i <= 32; i = i + 1)
+	{
+		p = edict_num(i);
+		if (p.classname != "player")
+			continue;
+		on = SV_MomOn(p) ? 2 : 1;
+		if (p.sb_gate != on)
+		{
+			p.sb_gate = on;
+			changed = TRUE;
+		}
+	}
+	if (!changed)
+		return;
+	b = find(world, classname, "trigger_softbarrier");
+	if (!b)
+		vbsp_sb_any = FALSE;
+	for (; b; b = find(b, classname, "trigger_softbarrier"))
+		if (b.SendEntity)
+			b.SendFlags = 1;
 };
 
 /*

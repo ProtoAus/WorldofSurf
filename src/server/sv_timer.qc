@@ -4046,7 +4046,8 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                               bhop     func_bhop's teleport; since P1596 also a
                                        CS:S bhop door's reset (both from
                                        PlayerPostThink, once per packet)
-                              speed    trigger_setspeed
+                              speed    trigger_setspeed; since P2305 also
+                                       trigger_softbarrier, each tick it brakes
                               push     trigger_push, the SF_PUSH_ONCE arm
                               pin      the replay/rewind pin taken on a running
                                        run whose body had speed or a carrier
