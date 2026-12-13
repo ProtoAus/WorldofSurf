@@ -283,7 +283,7 @@ float  tg_route_live;          // P2299: serverinfo fs_routename "1" (every map;
 string tg_route_seed;          // P2120: zoned seat stat, freed on seed change or map load
 string tg_route_name;          // seed or the latest immediate route rename in this replay
 float  tg_route_unk;           // P2299: a warp op since the seed; the lobby's name is not known here
-.float tg_rnwarp;              // P2299: this stay began before a warp op: its END rename is the warp's (wiped)
+.float tg_rnwarp;              // P2299: the warp op this stay began before (0 none): its END rename is the warp's (wiped)
 var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (cl_warpop.qc WarpOp_Apply)
 // P2299: the newest replayed rename, the name before it (zoned) and its command (0 none): held over a seed that
 // still shows the old name, as P1563's latch held *tn -- a changed stat is resent only once its loss is noticed.
@@ -2201,6 +2201,15 @@ void(float seq) TG_ChainStart =
 		if (!tg_kind[i])
 			continue;
 		if (tg_io_own[i])
+		if (tg_ent[i].tg_rnwarp && tg_ent[i].tg_rnwarp < seq)
+		{
+			// P2299: the op is acked with the body in it: the lobby's stay there began after the op, its END stands.
+			other = tg_ent[i];
+			tracebox(base, predmove_mins, predmove_maxs, base, MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
+			if (trace_startsolid || trace_allsolid || trace_fraction < 1)
+				tg_ent[i].tg_rnwarp = 0;
+		}
+		if (tg_io_own[i])
 		{
 			// CONTINUATION, PENDING END, OR FRESH ENTRY -- decided by
 			// persistent stamps, because the chain restarts from the ack
@@ -2363,7 +2372,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 					k = !(trace_startsolid || trace_allsolid || trace_fraction < 1);
 				}
 				if (k)
-					tg_ent[i].tg_rnwarp = TRUE;
+					tg_ent[i].tg_rnwarp = seq;
 			}
 	}
 	if (seq - tg_chain0 > tg_chainspan)

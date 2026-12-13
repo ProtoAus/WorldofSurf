@@ -1774,10 +1774,12 @@ void(float op, float i) WarpOp_Apply =
 		return;
 	}
 	// P2299: every op that moves the body, blind ones too: the lobby's name after it is not known here.
+	// A refused one (WOPB_REFUSED: SV_SaveLocRate's empty bucket) moves nothing on the lobby either.
 	if ((op >= WOP_RESET && op <= WOP_TOP && op != WOP_RELEASE) || op == WOP_RWGO || op == WOP_LOADNOW)
+	if (wop_blind[i] != WOPB_REFUSED)
 	{
 		tg_route_wseq = wop_seq[i];
-		tg_route_wblind = (wop_blind[i] != 0);
+		tg_route_wblind = (wop_blind[i] == WOPB_BLIND);
 	}
 	if (wop_blind[i])
 		return;
