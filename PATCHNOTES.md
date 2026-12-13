@@ -21,6 +21,73 @@
 
 ## next
 
+### P2329 See only the lighting
+
+- r_lightmap 1 now works on Source maps: every wall and floor is drawn white under its lightmap. r_lightmap 2 shows the same with each lightmap pixel as a sharp block. It works on the lobbies too.
+
+### P2328 Add friends from a profile
+
+- Viewing another player's profile in the main menu now has an Add friend button. On a lobby the request goes through the lobby; from the main menu it needs the next server update.
+- In a lobby the player card's Stats page is now taller, so your runs list is no longer cut off.
+
+### P2327 Tournament polish
+
+- The countdown, GO, round, LAST RUN, champion and other centre cards are drawn smooth, without the shimmer while they grow and shrink. Their smaller lines are smooth too.
+- When a tournament has its champion, your camera turns to face the winner and slowly circles them while the card plays. Move the mouse to look around them.
+- After the final round the champion is announced a few seconds later, instead of after a 15 second next round wait.
+- Knocked out? You still spectate when each round starts, but type !play to practise that round's map as a ghost (nothing counts) and !watch to go back.
+- The tournament's own list replaces the player list during a tournament. It is bigger, lists spectators, fades knocked out players and highlights the player you are watching.
+- Spectating no longer runs the watched player's clock on your own row.
+
+### P2326 Faster Online Players and Friends
+
+- Online Players is fetched in the background while the menu is open, so the tab opens on a list, and the last list stays up while it refreshes. Friends refresh more steadily.
+- Friends who are online, in a lobby or in the main menu, are now at the top of your Friends list.
+- Story and event trophies show ... while your progress loads instead of 0, and keep checking for a new medal for about two minutes after you finish.
+
+### P2325 Wireframe colours for sprites, particles, triggers and clips
+
+- r_wireframe now draws sprites, particles, trigger brushes and player clip brushes each in its own colour. r_wireframe_sprites, _particles, _triggers and _clips show one kind on its own, with r_wireframe_colour_* for each.
+
+### P2324 Main menu chat
+
+- The chat box in the main menu takes your typing on the first click.
+- In a lobby, the main menu chat now sends your line to everyone like the in-game chat, instead of asking you to use the game's chat.
+
+### P2323 No more doubled chat lines
+
+- A line from a player who then left the lobby no longer comes back a second time with its map tag.
+
+### P2322 Quake crash bodies
+
+- The crash camera now stays on your body until you press a key (hud_crash_hold 0 returns when the crash screen ends).
+- When the body limit is reached the oldest body goes, together with its gun, axe and hat. New setting cl_quake_blood_max limits how many blood splats stay.
+- Every crash body gets its Santa hat or paper crown, and it stays as long as that body does.
+- A body left hanging in the air after a crash and reset now falls, or is removed.
+- The axe no longer gets stuck under the arm of a crash body.
+- Santa hats and paper crowns sit firmly on Quake heads, and the crown sits on top of the head instead of over the face.
+
+### P2321 Christmas snow settings
+
+- Deep snow now covers the whole of a big start zone.
+- New Settings switches: Deep snow at starts, to turn it off, and Snow everywhere, for snowflakes under roofs and indoors too.
+
+### P2320 Calmer reflections on maps without cubemaps
+
+- On maps whose maker never built cubemaps, like surf_fruits, shiny surfaces no longer mirror a bright sky at full strength. hl2_envmap_unbuilt sets how strong they are (1 is as Source draws them).
+
+### P2319 r_latewarp tells you when it applies
+
+- Turning r_latewarp on or off during a timed run now says that it takes effect from your next run, and says so when the renderer is not OpenGL.
+
+### P2318 Steady brightness in recorded videos
+
+- Videos recorded from replays and demos no longer show the automatic brightness swinging much faster than it does in play.
+
+### P2317 Borderless fullscreen stays up when you alt-tab
+
+- Borderless fullscreen (vid_fullscreen 1) no longer minimizes when you alt-tab away on Windows. Only exclusive fullscreen still does.
+
 ### P2316 Smooth noclip on the lobbies
 
 - Noclip on the lobbies now eases in and out like in your own games, and the Noclip weight setting works there too. For classic noclip, type cl_noclipsmooth 0 in the console.

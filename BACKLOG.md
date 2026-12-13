@@ -1,5 +1,16 @@
 # BACKLOG.md
 
+## Lex's 14 Dec list: what P2317-P2329 leave (worldofsurf-db)
+- Stiff Quake crash body on bhop_canals (P2322 item): not reproduced; no map-specific physics setting exists
+  (physics_box3d_* are global). Lex's own crashes do not ragdoll with his settings (cl_quake_crash 0, joke screens off),
+  so it was most likely another player's crash (cl_quakecrash.qc QP_RemoteStart). Falsifier: a remote crash on canals
+  (two-client rig, quakeall-20261212-cc/probe2.sh) -- limbs bend vs one rigid lump.
+- The single-client crash rig (stock kitsune setpos + forward) raised no crash in a WOS-Client overlay, control too:
+  P2322's hold / hat / floating-body / axe changes are compile- and read-checked only.
+- Vulkan: P2320's unbuilt-cubemap scale and P2329's r_lightmap view are GL vmt shaders only (r_vmtvulkan.h unchanged).
+- P2319: the recorded-run notice not reached in a rig (setpos put the run in practice).
+- P2327: nothing rigged in a live tournament (needs surfd); P2326/P2328 menu paths not rigged (need a linked account).
+
 ## Prederror reports 6-12 Dec: what P2299/P2300 leave (13 Dec 2026, worldofsurf-db)
 Read from 51 lobby reports (artifacts in FTESurf-worktrees/pingfix-20261213-db/artifacts/prederr, findings.md there);
 causes below are the reports' evidence, not yet reproduced unless said.

@@ -1,4 +1,17 @@
 # The engine build this QuakeC requires.
+# P2329: r_lightmap 1/2 on Source world materials (2 point-sampled), no longer SEMICHEAT or archived, recorded in the journal's render table (client engine + hl2 plugin vmt shaders; no QC, mover, protocol or qcbuild change).
+# P2328: "Add friend" on the main-menu profile: CL_FriendsSign op add (disconnected only), surfd menu_read op add (befriend; needs a surfd generation), the menu chip (cmd friend add on a lobby); the in-server Stats card is taller (client engine + menu/client QC + surfd).
+# P2327: tournament: card text from one linear bake per line, champion orbit camera, champion 4 s after a crowned final, knocked-out ghosts (!play / !watch), a spectator's own row, the tournament list replaces the player list (lobby qw + cs + client; no zone-hash change).
+# P2326: Online Players fetched in the background and held while refreshing, Friends every 8 s, online friends first, trophies "..." until loaded (menu QC only).
+# P2325: r_wireframe_sprites/_particles/_clips/_triggers and their colours, r_wireframe_tools_dist (client engine; BEF_PARTICLE tag; no QC change).
+# P2324: main-menu chat: a click that wakes the mouse rebuilds hover (sui_sys.qc), and in a lobby it sends through the game's chat (menu QC).
+# P2323: a lobby drops relayed room lines from players who posted from it in the last 2 minutes and carry its map's tag (lobby qwprogs).
+# P2322: Quake crash bodies: cl_quake_blood_max, oldest-first pile, hud_crash_hold, a hat per body kept with it, floating bodies woken/removed, weapons spawned clear, head items on the skull's frame (client QC).
+# P2321: Christmas deep snow tiles big start zones (12 patches, shared edges full depth: ftesurf_snowpatch2.glsl), Settings rows for r_xmas_snowpatch and r_snow_indoor (client QC + glsl).
+# P2320: reflections of an unbuilt cubemap scaled by hl2_envmap_unbuilt (hl2 plugin + vmt shaders; Vulkan unchanged).
+# P2319: r_latewarp says when a change waits for the next recorded run, or the renderer is not OpenGL (client engine; evidence rule unchanged).
+# P2318: automatic exposure eases on realtime, so a forced-step video capture matches play (client engine, GL + Vulkan).
+# P2317: vid_minonfocusloss default 2 (borderless no longer minimizes on alt-tab), a saved 1 migrated once (Windows client engine).
 # P2315: the server's move-time bank keeps time clipped at an arrival gap in a spare pool (server engine only; pin moves).
 # P2305: trigger_softbarrier as CS:GO plays it (shared/sh_softbarrier.qc; server touch + client mirror TG_BARRIER): once per mover tick per barrier (PlayerPreThink latches run_movetick; the client reads the new predmove_ticks = pmove.ticksrun, -1 on an older engine = per command), physics under a per-run latch written as the additive .rec header key `softbarrier` and carried in saves (absent = inert), `speed` warp per brake; reccheck knows the key (server + client QC, client engine global, tools/reccheck.py; ship lobby qw+cs with the client engine; no mover, protocol or qcbuild change).
 # P2307: r_blendsort 1 sorts see-through Source faces across materials in walk order (model_t.blendmark/blendlog, APPEND-ONLY tail after 2309's, plugmodeltail2307_name; the hl2 plugin logs blended batches -- ship that plugin; GL + Vulkan) and runs mode 1's plane refinement in nested views (3D sky, portals; GL), r_blendsort_walk 0 = old order, r_blendsort_walk_stats (client engine + plugin; no QC, mover, protocol or qcbuild change).
@@ -1055,7 +1068,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   d768458c01f2a89b703dcdc7bb1bb9755ea8cf30
+commit   418db1128d459971db97347141219d6b3d9f92bf
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1067,8 +1080,8 @@ commit   d768458c01f2a89b703dcdc7bb1bb9755ea8cf30
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2315
-patch    2315
+tag      patch-2329
+patch    2329
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

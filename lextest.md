@@ -1,5 +1,24 @@
 # lextest.md — things waiting on a human
 
+## P2317-P2329 Lex's 14 Dec list (worldofsurf-db)
+
+- Try build: WOS-Client/p2329-try.sh (this list's engine, HL2 plugin and game code over your WOS-Client).
+- P2322 Quake crash (cl_quake_crash 1 or the joke screens on): the camera stays on the body until you press a key; the hat
+  falls off every body and stays with it; reset right after a crash -- no body left standing in the air; the axe flies
+  off instead of riding the arm. Santa hat / crown steady on other players' heads, crown on top of the head.
+- P2322 open: "stiff ragdoll on canals" not reproduced -- was it your crash or another player's, and which map spot?
+- P2320 surf_fruits stage 4 walls: a faint sheen now (hl2_envmap_unbuilt 0.25; 1 = as before, 0 = none).
+- P2321 a map with a big start zone at Christmas: deep snow covers it all; Settings > Display: "Deep snow at starts",
+  "Snow everywhere".
+- P2325 r_wireframe 1 (or r_wireframe_triggers 1 / r_wireframe_clips 1) on a map with teleports and clips.
+- P2329 r_lightmap 1 and 2 on a Source map, also on a lobby.
+- P2324 main-menu chat: first click types; on a lobby your line reaches everyone.
+- P2326 Online Players opens on a list; online friends at the top.
+- P2327 needs a real tournament: smooth cards, champion camera, champion ~4 s after the final, !play / !watch when
+  knocked out, the tournament list instead of the player list, your own row "spectating" when you watch.
+- P2328 Add friend on someone's profile: on a lobby now; from the main menu after the client release + surfd generation.
+- P2317 a Windows player: borderless (vid_fullscreen 1) stays up on alt-tab. P2318: a replay video's brightness steady.
+
 ## P2305 Soft barriers (worldofsurf-29, 13 Dec)
 
 - P2305: surf_beyond2, ride a tube section (stage with the curved tubes): you should glide through without

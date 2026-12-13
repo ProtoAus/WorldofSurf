@@ -1,5 +1,13 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 14 Dec 2026: PENDING — P2328 menu "Add friend" (worldofsurf-db)
+
+surfd/social.py (WorldofSurf main, P2328): menu_target accepts op `add` with an 8/12-hex mark and menu_read runs befriend()
+for it (refusals answer 200 with ok 0); surfd/test_social.py 93/93. Needs the next generation -- 3-way merge into the LIVE
+social.py (start from 10b3f56e's runtime file; diff it against the main commit it came from first). The client half
+(engine CL_FriendsSign op add, menu chip) rides the next client release; until both ship, the chip says so and works
+on a lobby (cmd friend add).
+
 ## 13 Dec 2026: NOTE — lobby native is now 5b418b57 (worldofsurf-db)
 
 Since 12:18:43Z UTC all 12 lobbies (and so the surfd sweep's verifier) run fteqw-svarm64 5b418b57 + fteplug_hl2_arm64.so
