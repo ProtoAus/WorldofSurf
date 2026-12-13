@@ -288,7 +288,7 @@ float(entity e) Tour_OvertimeRunner =
 	return (e.tq_role == 1 && e.tq_runround == tq_round && e.tq_runwall == e.run_t_startwall &&
 		e.run_t_state == TS_RUNNING && !e.run_pmhold &&
 		e.run_t_track == 0 && FS_LegOf(e.run_t_startseg, e.run_t_stagerun) == 0 &&
-		FS_RunClass(e.run_t_flags) == RC_CLEAN && !(e.run_t_flags & (TF_MULTISESSION | TF_SPEC)));     // P2291: as Tour_Finished
+		FS_RunClass(e.run_t_flags) == RC_CLEAN && !(e.run_t_flags & TF_MULTISESSION));     // P2291: as Tour_Finished (P2310: spectate counts)
 };
 
 float() Tour_Remaining =
@@ -1246,12 +1246,12 @@ void(entity e) Tour_Finished =
 			FS_RunClassName(FS_RunClass(e.run_t_finflags))));
 		return;
 	}
-	// Clean is not enough: a run resumed from a park or paused to spectate does not score. A journal opt-out
-	// (TF_NOJOURNAL) scores but is noted (Lex 20 Nov: allow, note, not on the board). P2291: a run with check
-	// flags or markers (SV_GapWords) is sent as clean=0 with their words.
-	if (e.run_t_finflags & (TF_MULTISESSION | TF_SPEC))
+	// Clean is not enough: a run resumed from a park does not score. A journal opt-out (TF_NOJOURNAL) scores but
+	// is noted (Lex 20 Nov: allow, note, not on the board). P2291: a run with check flags or markers (SV_GapWords)
+	// is sent as clean=0 with their words. P2310 (Lex): a spectate window scores -- its time is on the clock.
+	if (e.run_t_finflags & TF_MULTISESSION)
 	{
-		Tour_Tell(e, "That run can't count: it was resumed or paused to spectate. Restart and run it in one go.");
+		Tour_Tell(e, "That run can't count: it was resumed after leaving. Restart and run it in one go.");
 		return;
 	}
 	if (!(e.run_t_finticks > 0 && e.run_t_finticks < 16000000) || e.run_movetickrate <= 0) return;

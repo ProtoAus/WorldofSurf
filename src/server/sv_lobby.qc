@@ -3451,7 +3451,8 @@ void(entity e, float track, float leg, float ticks, float flags) Lobby_RaceFinis
 	if (substring(mapname, strlen(mapname) - 3, 3) == "_gs" || e.run_t_pgused)
 		return;
 	// P2291: these check flags go with the finish as `why` (SV_GapWords).
-	if (FS_RunClass(flags) != RC_CLEAN || (flags & (TF_HELPED | TF_MOVEOOR | TF_SPEC | TF_MULTISESSION | TF_STOPPED)))
+	// P2310 (Lex): a spectate window does not cost placement -- its viewing time is on the clock (SV_TimerTicks).
+	if (FS_RunClass(flags) != RC_CLEAN || (flags & (TF_HELPED | TF_MOVEOOR | TF_MULTISESSION | TF_STOPPED)))
 		return;
 	step = (race == "goldsrc250") ? 0.004 : ((race == "ahop") ? 0.015 : 0.01);
 	if (fabs(e.run_movetickrate - step) > 0.000001) return;
