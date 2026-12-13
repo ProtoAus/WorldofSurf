@@ -198,7 +198,7 @@ float() Body_Predraw =
 	// P2285: every player. The old `quake = qp_mi && (self.pb_lf & PBL_QUAKE)` compiled as
 	// `(quake = qp_mi) && ...` (fteqcc binds = tighter than && and ||), so it already ignored PBL_QUAKE.
 	quake = (qp_mi != 0);
-	if (!self.pb_n || (spc_hideslot && self.pb_slot == spc_hideslot) || pb_hideothers ||
+	if (!self.pb_n || (spc_hideslot && self.pb_slot == spc_hideslot) || pb_hideothers || Spec_NativeEye(self.pb_slot) ||
 	    (qp_mi && self.pb_slot == (player_localnum + 1)))
 	{
 		self.pb_trailok = FALSE;

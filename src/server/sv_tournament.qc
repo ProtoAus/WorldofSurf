@@ -23,6 +23,7 @@ string tq_abortwhy; // the abort reason a refusal earned; "" = service_interrupt
 .float tq_buzzon, tq_buzzround, tq_buzznext;
 float tq_warmbegan, tq_warmend, tq_warmfirst, tq_warmstartat;
 .float tq_skipvote, tq_warmready, tq_watchbuzzer, tq_watchretry;
+.float tq_readysaid;    // P2298: the warmup "has readied" line, at most once per 5 s a player
 float tq_live, tq_resultsat, tq_moving, tq_moveat, tq_arrived, tq_arrive_sent, tq_broken;
 string tq_ruleset, tq_kind, tq_profile;
 float tq_expected_tick;
@@ -684,7 +685,7 @@ string(float n) Tour_Ordinal =
 void(string prev, string oldphase) Tour_Announce =
 {
 	local int nroot, oroot, np, op, row, orow;
-	local float i, j, n, best, rate, rank, oldbest, place, other, otherrate;
+	local float i, j, n, best, rate, rank, oldbest, place, other, otherrate, oldready;
 	local string who, name, role, oldrole, outs, winners, line, crown;
 	nroot = json_parse(tq_json);
 	np = json_find_object_child(json_find_object_child(nroot, "match"), "players");
@@ -703,15 +704,21 @@ void(string prev, string oldphase) Tour_Announce =
 		best = json_get_float(json_find_object_child(row, "best_ticks"));
 		rate = json_get_float(json_find_object_child(row, "tickrate")); // ticks per second
 		place = json_get_float(json_find_object_child(row, "place"));
-		oldbest = 0; oldrole = "";
+		oldbest = oldready = 0; oldrole = "";
 		for (j = 0; op && j < min(72, json_get_length(op)); j = j + 1)
 		{
 			orow = json_get_child_at_index(op, j);
 			if (json_get_string(json_find_object_child(orow, "who")) != who) continue;
 			oldbest = json_get_float(json_find_object_child(orow, "best_ticks"));
 			oldrole = json_get_string(json_find_object_child(orow, "role"));
+			oldready = json_get_float(json_find_object_child(orow, "ready"));
 			break;
 		}
+		// P2298: the host-start ready check (warmup's is Tour_WarmReady's line). Autostart readies everyone and
+		// leaves loading in the same revision, so it says nothing here.
+		if (role == "player" && oldrole == "player" && tq_phase == "loading" && strlen(prev) && !oldready
+		 && json_get_float(json_find_object_child(row, "ready")))
+			bprint(PRINT_CHAT, sprintf("%s^3%s^7 has readied\n", TQ_SAY, name));
 		if (role == "player" && place == 1) winners = strlen(winners) ? strcat(winners, ", ", name) : name;
 		if (role == "eliminated" && oldrole == "player") outs = strlen(outs) ? strcat(outs, ", ", name) : name;
 		if (role != "player" || tq_phase != "live" || best <= 0 || rate <= 0 || best == oldbest) continue;
@@ -1428,6 +1435,11 @@ float(entity e, float ready) Tour_WarmReady =
 	if ((tq_qread != tq_qwrite || tq_pendingop == "autostart") && tq_startsent > time)
 	{
 		Tour_Tell(e, "The scored round is already starting."); return TRUE;
+	}
+	if (ready && !e.tq_warmready && time >= e.tq_readysaid)
+	{
+		e.tq_readysaid = time + 5;
+		bprint(PRINT_CHAT, sprintf("%s^3%s^7 has readied\n", TQ_SAY, strdecolorize(e.netname)));
 	}
 	e.tq_warmready = ready;
 	forceinfokey(e, "*tqready", ready ? "1" : "");

@@ -2419,7 +2419,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (qp_mi) Av_PushHalves();
 	// The live eye may jump outside the map on a fail. Once cut, use the
 	// crash eye for scene visibility, not the respawning player's eye.
-	liveview = ((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on);
+	// P2298: a spectator (a tournament's knocked-out players) has no body of its own to draw or follow.
+	liveview = ((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on && !Spec_NativeSpectator());
 	QP_SelfFrame(liveview);
 	hud_external_view = qp_camready;
 	qp_livecamera_dist = 0;

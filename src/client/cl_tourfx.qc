@@ -77,12 +77,27 @@ void(vector c, float r, float spin, vector col, float a) TFx_Rays =
 	}
 };
 
+// P2298: the cards' display text pops to ~2x the display ladder's 80 px top, which a point-sampled 80 px bake blew up
+// into stair-steps. Big bakes with a linear sampler, as cl_joke.qc's giant letters.
+float tfx_font;
+var float tfx_fontgen = -1;
+float() TFx_Font =
+{
+	if (tfx_fontgen == ui_font_gen) return tfx_font;
+	tfx_fontgen = ui_font_gen;
+	tfx_font = loadfont("fstour_smooth", Font_Faces(FONT_FACE_DISP), "pixels=1 linear=1 48 96 160 224", -1, 0, 0);
+	if (!tfx_font) tfx_font = ui_font_display;
+	return tfx_font;
+};
+
 // Text centred on `c` at any size, not snapped to a font rung (a pop must scale smoothly).
 void(vector c, string s, float px, vector rgb, float a) TFx_Text =
 {
 	local vector g;
-	local float d;
+	local float d, was;
 	if (s == "" || a <= 0 || px < 1) return;
+	was = drawfont;
+	if (was == ui_font_display) drawfont = TFx_Font();
 	g = [px, px];
 	drawfill('0 0 0', '1 1 0', '0 0 0', 0.01, 0); // flush any pending polygon batch under the text
 	c_x -= stringwidth(s, TRUE, g) * 0.5;
@@ -90,6 +105,41 @@ void(vector c, string s, float px, vector rgb, float a) TFx_Text =
 	d = max(2, px * 0.06);
 	drawstring(c + [d, d], strdecolorize(s), g, '0 0 0', a * 0.65, 0);
 	drawstring(c, s, g, rgb, a, 0);
+	drawfont = was;
+};
+
+// P2298: a face drawn well past the 64 px game copy (the champion's: 184 px at hud_scale 2) loads Steam's full-size
+// picture as an image from the board (surfd ?avatar=<mark>&size=full, linked accounts), the game copy until it has.
+#define TFX_FULL 4
+string tfx_fullwho[TFX_FULL], tfx_fullpic[TFX_FULL];
+float tfx_fulln;
+float(vector p, float px, string who, float a) TFx_FullPic =
+{
+	local float i, c;
+	local string base;
+	local vector sz;
+	if (strlen(who) != FS_WHO_IDLEN || cvar("rec_terms") < FS_TERMS_ONLINE) return FALSE;
+	base = cvar_string("lobby_dir");
+	if (base == "") return FALSE;
+	for (i = 0; i < FS_WHO_IDLEN; i += 1)
+	{
+		c = str2chr(who, i);
+		if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) return FALSE;
+	}
+	for (i = 0; i < TFX_FULL; i += 1)
+		if (tfx_fullwho[i] != "" && !strcmp(tfx_fullwho[i], who)) break;
+	if (i == TFX_FULL)
+	{
+		i = tfx_fulln; tfx_fulln = (tfx_fulln + 1) % TFX_FULL;
+		if (tfx_fullwho[i] != "") { strunzone(tfx_fullwho[i]); strunzone(tfx_fullpic[i]); }
+		tfx_fullwho[i] = strzone(who);
+		tfx_fullpic[i] = strzone(sprintf("%s/api/board?avatar=%s&size=full", base, who));
+		precache_pic(tfx_fullpic[i]);
+	}
+	sz = drawgetimagesize(tfx_fullpic[i]);
+	if (sz_x <= 0) return FALSE;
+	drawpic(p, tfx_fullpic[i], [px, px], '1 1 1', a, 0);
+	return TRUE;
 };
 
 // A competitor's picture in a coloured frame; `ring` widens it for the viewer. Fades with `a`
@@ -100,6 +150,7 @@ void(vector c, float px, string who, string name, vector col, float ring, float 
 	local string l;
 	p = c - [px, px] * 0.5;
 	_sui_round_draw(p - [ring, ring], [px, px] + [ring, ring] * 2, px * 0.22 + ring, col, a);
+	if (who != "" && px > 80 && TFx_FullPic(p, px, who, a)) return;
 	if (who != "" && SteamPic_Draw(p, px, who, a)) return;
 	_sui_round_draw(p, [px, px], px * 0.5, SUI_THEME_CHIP, a);
 	l = strtoupper(substring(strdecolorize(name), 0, 1));
@@ -591,9 +642,10 @@ void(vector scr) TRace_Draw =
 	tour_racetop = y0 - 6 * sc; tour_racex0 = x0 - 60 * sc; tour_racex1 = x0 + w + 60 * sc;
 	h = tour_racebot; e = 54 * sc;
 	col = '0.03 0.04 0.07';
-	TFx_Quad([tour_racex0, tour_racetop], [tour_racex0 + e, tour_racetop], [tour_racex0 + e, h], [tour_racex0, h], col, 0, 0.48, 0, 0);
-	TFx_Quad([tour_racex0 + e, tour_racetop], [tour_racex1 - e, tour_racetop], [tour_racex1 - e, h], [tour_racex0 + e, h], col, 0.48, 0.48, 0, 0);
-	TFx_Quad([tour_racex1 - e, tour_racetop], [tour_racex1, tour_racetop], [tour_racex1, h], [tour_racex1 - e, h], col, 0.48, 0, 0, 0);
+	// P2298: the backdrop fades down from the screen's top edge (it began at tour_racetop, 4*sc below it: a gap).
+	TFx_Quad([tour_racex0, 0], [tour_racex0 + e, 0], [tour_racex0 + e, h], [tour_racex0, h], col, 0, 0.48, 0, 0);
+	TFx_Quad([tour_racex0 + e, 0], [tour_racex1 - e, 0], [tour_racex1 - e, h], [tour_racex0 + e, h], col, 0.48, 0.48, 0, 0);
+	TFx_Quad([tour_racex1 - e, 0], [tour_racex1, 0], [tour_racex1, h], [tour_racex1 - e, h], col, 0.48, 0, 0, 0);
 	// The track: start post, teleport ticks, the chequered finish.
 	_sui_round_draw([x0, y0], [w, bh], bh * 0.5, SUI_THEME_WELL, 0.9);
 	if (have)

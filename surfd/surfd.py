@@ -6746,6 +6746,8 @@ def game_avatar(who, now):
         return fail(404, "not found")
     if size == "32":
         return _avatar_file(h, ".txt", "text/plain")
+    if size == "full":           # P2298: Steam's 184 x 184 JPEG, an account's only (steamsync.full_pictures)
+        return _avatar_file(h, ".full.jpg", "image/jpeg")
     if size != "64":
         return fail(400, "invalid picture size")
     path = os.path.join(AVATAR_DIR, h + ".jpg")

@@ -33,6 +33,7 @@ it would do and writes nothing.  Steam not answering is one line and exit 0:
 cron tries again in half an hour, and a stale name is not an emergency.
 """
 import argparse
+import io
 import os
 import re
 import sqlite3
@@ -263,6 +264,80 @@ def pictures(conn, http, go, out=print, directory=None, now=None, budget=None):
     return len(hashes), fetched, made, pruned
 
 
+# P2298: the linked accounts' full-size picture (Steam's 184 x 184), <hash>.full.jpg, which the tournament's champion
+# screen loads as an image (surfd ?avatar=<mark>&size=full). A pass of its own after pictures(), so that pass, its
+# files and its pruning are unchanged: only accounts, the few who can win one.
+FULL_URL = "https://avatars.steamstatic.com/%s_full.jpg"
+FULL_PX = 512            # a full picture wider than this is not kept
+_FULL = re.compile(r"[0-9a-f]{40}\.full\.(jpg|bad)")
+
+
+def full_pictures(conn, http, go, out=print, directory=None, now=None, budget=None):
+    """-> (accounts wanted, fetched, files pruned). A dry run counts the first two."""
+    directory = directory or S.AVATAR_DIR
+    now = time.time() if now is None else now
+    pillow = have_pillow()
+    hashes = sorted({r[0] for r in conn.execute(
+        "SELECT avatar FROM accounts WHERE avatar <> '' AND banned_at = 0")
+        if accounts.avatar_ok(r[0])})
+    try:
+        there = set(os.listdir(directory))
+    except OSError:
+        there = set()
+    fetched = asks = 0
+    for h in hashes:
+        full, bad = os.path.join(directory, h + ".full.jpg"), os.path.join(directory, h + ".full.bad")
+        try:
+            if h + ".full.jpg" in there:
+                continue
+            if os.path.isfile(bad) and 0 <= now - os.path.getmtime(bad) < BAD_RETRY:
+                continue
+            if budget is not None and asks >= budget:
+                break
+            asks += 1
+            if not go:
+                fetched += 1
+                continue
+            try:
+                data = http(FULL_URL % h)
+            except steam.Unavailable as exc:
+                if not _refused(exc):
+                    out("steam's picture host did not answer for a full picture (%s); %d fetched" % (exc, fetched))
+                    break
+                data = b""
+            ok = data[:3] == b"\xff\xd8\xff"
+            if ok and pillow:
+                try:
+                    from PIL import Image
+                    with Image.open(io.BytesIO(data)) as img:
+                        img.load()
+                        ok = max(img.size) <= FULL_PX
+                except Exception:   # Pillow's own exceptions and OSError
+                    ok = False
+            os.makedirs(directory, exist_ok=True)
+            if not ok:
+                _write(bad, b"")
+                os.utime(bad, (now, now))
+                continue
+            _write(full, data)
+            fetched += 1
+            if os.path.isfile(bad):
+                os.remove(bad)
+        except OSError as exc:
+            out("a full picture's files could not be read or written (%s)" % type(exc).__name__)
+    pruned = 0
+    if go:
+        keep = set(hashes)
+        for name in there:
+            if _FULL.fullmatch(name) and name[:40] not in keep:
+                try:
+                    os.remove(os.path.join(directory, name))
+                    pruned += 1
+                except OSError:
+                    pass
+    return len(hashes), fetched, pruned
+
+
 PEOPLE_AGAIN = 86400     # s before a board player is asked about again
 PEOPLE_SCAN = 86400      # s between reads of the boards for players not yet known
 _SCANNED = "people.at"   # in the pictures' directory: its mtime is the last read
@@ -490,6 +565,8 @@ def main():
             known, new, pasked, pchanged = people(conn, key, steam.http, a.go, max(0, a.people))
             want, fetched, made, pruned = pictures(conn, steam.http, a.go,
                                                    budget=max(0, a.pictures))
+            fwant, ffetched, fpruned = full_pictures(conn, steam.http, a.go, budget=max(0, a.pictures))
+            print("%d full-size account pictures, %d fetched, %d old removed" % (fwant, ffetched, fpruned))
         except sqlite3.Error as exc:
             # Nothing is pruned on a read that failed: see board_hashes.
             print("the pictures were not done this run: the database said %s" % exc)

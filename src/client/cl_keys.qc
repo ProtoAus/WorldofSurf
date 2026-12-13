@@ -159,6 +159,10 @@ float  pb_nbodies;               // stream bodies holding a sample, last frame
 float  spc_stat;                 // STAT_FS_SPEC as last latched: 0 off, n>0 entnum n, <0 countdown
 float  spc_cam;                  // the camera is spectate's this frame
 float  spc_hud;                  // the HUD draws the watched player from the spc_h* below
+// P2298: the engine's own tracking (a tournament's forced spectators, cl_cam.c Cam_TourneyTrackOnly) puts the eye in
+// the tracked player (player_localentnum); its wall camera keeps ours. Spectate's first person, by another route.
+float(float slot) Spec_NativeEye = { return !spc_cam && slot == player_localentnum && slot != player_localnum + 1; };
+float() Spec_NativeSpectator = { return !strcmp(getplayerkeyvalue(player_localnum, "*spectator"), "1"); };
 vector spc_hvel, spc_hfeet;
 float  spc_hongr, spc_hducked, spc_hkeys;
 float  spc_hrun;                 // Body_Run answered: a SPEC sample has arrived

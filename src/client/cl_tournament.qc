@@ -25,6 +25,8 @@ string tour_header;
 strbuf tour_players, tour_maps, tour_stage_players, tour_stage_maps;
 float tour_page[TOUR_MAPS], tour_cell[TOUR_MAPS];
 string tour_mapname[TOUR_MAPS], tour_pic[TOUR_MAPS];
+float tour_hdcell[TOUR_MAPS];   // P2298: the 160x90 cell of gfx/mapthumbs/hd<N> (mapmeta's 14th/15th fields)
+string tour_hdpic[TOUR_MAPS];
 var filestream tour_meta = -1;
 float tour_meta_rows;
 float tour_create_seats, tour_create_seconds, tour_openat;
@@ -355,7 +357,7 @@ float(float argc, string line) Tour_Command =
 		for (i = 0; i < tour_nm; i += 1)
 		{
 			tour_mapord[i] = (tokenize(bufstr_get(tour_maps, i)) == 5) ? bound(0, stof(argv(4)), TOUR_MAPS) : 0;
-			tour_mapname[i] = uri_unescape(argv(1)); tour_pic[i] = "";
+			tour_mapname[i] = uri_unescape(argv(1)); tour_pic[i] = tour_hdpic[i] = "";
 			tour_page[i] = tour_cell[i] = -1;
 		}
 		if (tour_meta >= 0) fclose(tour_meta);
@@ -368,7 +370,7 @@ float(float argc, string line) Tour_Command =
 // Called outside draw: bounded atlas lookup/precache, never an asset load in a button renderer.
 void() Tour_Frame =
 {
-	local float n, i, page, cell;
+	local float n, i, page, cell, nf, hdp, hdc;
 	local string ln, who;
 	if (tour_countseen && !tour_goshown && Tour_PlayPhase() == "live")
 	{
@@ -441,15 +443,23 @@ void() Tour_Frame =
 		ln = fgets(tour_meta); tour_meta_rows += 1;
 		if (ln == __NULL__) { fclose(tour_meta); tour_meta = -1; return; }
 		if (tour_meta_rows > 12000) { fclose(tour_meta); tour_meta = -1; return; }
-		if (tokenize(ln) < 8) continue;
+		nf = tokenize(ln);
+		if (nf < 8) continue;
 		if (argv(0) != "meta") continue;
 		page = MilkSky_Index(argv(6)); cell = MilkSky_Index(argv(7));
 		if (page < 0 || page > 128 || cell < 0 || cell >= 448) continue;
+		hdp = hdc = -1;
+		if (nf >= 15 && argv(13) != "-" && argv(14) != "-")
+		{
+			hdp = stof(argv(13)); hdc = stof(argv(14));
+			if (hdp < 0 || hdp > 64 || hdp != floor(hdp) || hdc < 0 || hdc >= 252 || hdc != floor(hdc)) hdp = hdc = -1;
+		}
 		for (i = 0; i < tour_nm; i += 1)
 		if (!strcmp(argv(1), tour_mapname[i]))
 		{
 			tour_page[i] = page; tour_cell[i] = cell;
 			tour_pic[i] = precache_pic(strcat("gfx/mapthumbs/atlas", ftos(page)));
+			if (hdp >= 0) { tour_hdcell[i] = hdc; tour_hdpic[i] = precache_pic(strcat("gfx/mapthumbs/hd", ftos(hdp))); }
 		}
 	}
 };
@@ -563,12 +573,18 @@ float(string id, vector pos, vector size, string label, float style, float enabl
 	return UK_ButtonEx(id, pos, size, label, 16, style, enabled, FALSE);    // P1900: the kit's action box
 };
 
-// The cached atlas cell, or the map's name as a title card.
+// The cached atlas cell, or the map's name as a title card. P2298: the 160x90 HD cell where the install has its page
+// (1920x2016, 12 cells of 160x96 a row), not the 128x72 one.
 void(vector pos, vector size, float i) Tour_Thumb =
 {
 	local float cell;
 	local vector uv;
-	if (i >= 0 && tour_pic[i] != "" && iscachedpic(tour_pic[i]))
+	if (i >= 0 && tour_hdpic[i] != "" && drawgetimagesize(tour_hdpic[i]) == '1920 2016 0')
+	{
+		cell = tour_hdcell[i]; uv = [(cell % 12) * 160 / 1920, floor(cell / 12) * 96 / 2016];
+		sui_subpic(pos, size, tour_hdpic[i], uv, [160 / 1920, 90 / 2016], '1 1 1', 1, 0);
+	}
+	else if (i >= 0 && tour_pic[i] != "" && iscachedpic(tour_pic[i]))
 	{
 		cell = tour_cell[i]; uv = [(cell % 16) * 128 / 2048, floor(cell / 16) * 72 / 2048];
 		sui_subpic(pos, size, tour_pic[i], uv, '0.0625 0.03515625 0', '1 1 1', 1, 0);
@@ -588,13 +604,23 @@ string(float seconds) Tour_Clock =
 	return strcat(ftos(m), (sec < 10) ? ":0" : ":", ftos(sec));
 };
 
+// P2298: a competitor's ready flag. Warmup readiness is the player's *tqready (sv Tour_WarmReady); the host-start ready
+// check is surfd's, the row's argv(4). Tokenizes nothing, so a caller's row stays read.
+float(string who, float surfdready) Tour_IsReady =
+{
+	local float slot;
+	if (serverkey("tournament_warmup") != "1") return surfdready;
+	slot = Tour_PlayerSlot(who);
+	return (slot >= 0 && !strcmp(getplayerkeyvalue(slot, "*tqready"), "1"));
+};
+
 float tour_order[TOUR_PLAYERS], tour_seat[TOUR_PLAYERS], tour_maporder[TOUR_MAPS];
 string tour_besttext[TOUR_PLAYERS];
 
 void(vector scr) Tour_Draw =
 {
 	local vector p, size, at, colour;
-	local float i, j, k, y, host, accepted, ready, remaining, risk, worst, dnfs, seconds, can, ties, myplayer;
+	local float i, j, k, y, host, accepted, ready, remaining, risk, worst, dnfs, seconds, can, ties, myplayer, rdy;
 	local float n, seat, rh, lw, bh, top, cards, first, cw, chh, x, bw, spec, rows, mine, place, best, bt;
 	local string who, name, role, status, line, phase;
 	if (!tour_open) return;
@@ -739,13 +765,14 @@ void(vector scr) Tour_Draw =
 		_sui_round_draw(at + [48, y + 4], [rh - 8, rh - 8], (rh - 8) * 0.22, colour, (role == "eliminated") ? 0.4 : 1);
 		Profile_Face(at + [50, y + 6], rh - 12, who, who != "", name);
 		tokenize(bufstr_get(tour_players, i)); // the pills below read this row's fields again
+		rdy = Tour_IsReady(who, stof(argv(4)));
 		x = 50 + rh - 4;
 		Tour_Place(at + [x, y + 3], [lw - x - 190, 22], strcat(name, mine ? " (you)" : ""), 16, (role == "eliminated") ? SUI_THEME_MUTED : colour);
 		if (!strcmp(who, tour_host)) x += Tour_Pill(at + [x, y + rh - 23], "HOST", SUI_THEME_ACCENT2) + 6;
 		if (role == "player" && place == 1) Tour_Pill(at + [x, y + rh - 23], "WINNER", SUI_THEME_GOOD);
 		else if (role == "eliminated") Tour_Pill(at + [x, y + rh - 23], "ELIMINATED", SUI_THEME_MUTED);
 		else if (i == risk && phase == "live") Tour_Pill(at + [x, y + rh - 23], "AT RISK", SUI_THEME_BAD);
-		else if (phase == "loading" || phase == "lobby") Tour_Pill(at + [x, y + rh - 23], stof(argv(4)) ? "READY" : (phase == "lobby" ? (stof(argv(5)) ? "ACCEPTED" : "SEAT OFFERED") : "NOT READY"), stof(argv(4)) ? SUI_THEME_GOOD : SUI_THEME_MUTED);
+		else if (phase == "loading" || phase == "lobby") Tour_Pill(at + [x, y + rh - 23], rdy ? "READY" : (phase == "lobby" ? (stof(argv(5)) ? "ACCEPTED" : "SEAT OFFERED") : "NOT READY"), rdy ? SUI_THEME_GOOD : SUI_THEME_MUTED);
 		Tour_Place(at + [lw - 170, y], [146, rh], tour_besttext[i], 20, (tour_besttext[i] == "DNF") ? SUI_THEME_MUTED : SUI_THEME_TEXT, 2);
 		if (host && phase == "lobby")
 		if (Tour_Btn(strcat("tour_seat", ftos(i)), at + [lw - 120, y + floor((rh - 30) / 2)], '96 30 0', "Unseat", 0, TRUE)) Tour_Ask(strcat("seat ", who));
@@ -779,7 +806,8 @@ void(vector scr) Tour_Draw =
 			if (best >= bt) break;
 			i = tour_maporder[k]; tour_maporder[k] = tour_maporder[k - 1]; tour_maporder[k - 1] = i;
 		}
-	chh = 44; rows = max(1, floor((bh - 46 - ((tour_nm * (chh + 6) > bh - 46) ? 36 : 0)) / (chh + 6)));
+	chh = can ? 84 : 44;                // P2298: your turn shows each map's picture at about its cell's size
+	rows = max(1, floor((bh - 46 - ((tour_nm * (chh + 6) > bh - 46) ? 36 : 0)) / (chh + 6)));
 	cards = rows;
 	if (tour_cards_page * cards >= tour_nm) tour_cards_page = 0;
 	first = tour_cards_page * cards;
@@ -803,7 +831,7 @@ void(vector scr) Tour_Draw =
 		Tour_Place(at + [x, y], [cw - x - 130, chh], tour_mapname[i], 16, (status == "banned") ? SUI_THEME_MUTED : SUI_THEME_TEXT);
 		if (can && status == "pool")
 		{
-			if (Tour_Btn(strcat("tour_map", ftos(i)), at + [cw - 108, y + 7], [88, chh - 14], tour_kind, (tour_kind == "ban") ? 2 : 1, TRUE))
+			if (Tour_Btn(strcat("tour_map", ftos(i)), at + [cw - 108, y + floor((chh - 30) / 2)], '88 30 0', tour_kind, (tour_kind == "ban") ? 2 : 1, TRUE))
 				Tour_Ask(strcat(tour_kind, " ", tour_mapname[i]));
 		}
 		else
@@ -919,10 +947,10 @@ string(float remaining) Tour_NextStep =
 		tokenize(bufstr_get(tour_players, tour_hrow[i]));
 		if (argv(3) != "player") continue;
 		n += 1;
-		if (stof(argv(4))) rd += 1;
+		if (Tour_IsReady(argv(1), stof(argv(4)))) rd += 1;
 		if (!strcmp(argv(1), tour_me))
 		{
-			mine = TRUE; myready = stof(argv(4)); myrank = n;
+			mine = TRUE; myready = Tour_IsReady(argv(1), stof(argv(4))); myrank = n;
 			if (stof(argv(6)) > 0 && stof(argv(7)) > 0) mytime = Time_TickString(stof(argv(6)), 1 / stof(argv(7)));
 		}
 	}
@@ -1067,7 +1095,7 @@ void(vector scr) Tour_Hud =
 {
 	local vector p, at, colour, namecolour;
 	local float w, h, x, remaining, i, rows, rh, risk, big, n, dnf, lh1, lh2, pad, bigpx, scale, subpx;
-	local float j, hintn, titlen, slot, mine, face, rowh, inset;
+	local float j, hintn, titlen, slot, mine, face, rowh, inset, rdy;
 	local string line, title, name, tm, hint, who, phase, selflabel;
 	// Plain draws only: sui_begin empties sui's single hit-test list and sui_end clears the click and typing
 	// buffers, so an always-on bracket here broke every menu drawn after it (P1649 review). Hidden while
@@ -1142,9 +1170,12 @@ void(vector scr) Tour_Hud =
 		if (argv(3) == "eliminated") { colour = '0.72 0.74 0.78'; tm = "out"; }
 		else if (phase == "live" && risk >= 0 && (dnf ? !(stof(argv(6)) > 0) : i == risk)) colour = '1 0.45 0.4';
 		if (argv(3) == "player" && stof(argv(8)) == 1) { colour = '0.45 1 0.55'; tm = "WINNER"; }
+		// P2298: a ready competitor's plate lights up before the round (the chat says "<name> has readied").
+		rdy = (phase == "loading" && argv(3) == "player" && Tour_IsReady(argv(1), stof(argv(4))));
+		if (rdy) { colour = '0.45 1 0.55'; tm = "READY"; }
 		who = argv(1); mine = (who != "" && !strcmp(who, tour_me)); slot = Tour_PlayerSlot(who);
 		namecolour = (slot >= 0) ? Players_RGB(slot) : SUI_THEME_DIM;
-		Players_Plate(at - [4, 0], [w + 8, rowh - 3], mine);
+		Players_Plate(at - [4, 0], [w + 8, rowh - 3], mine, rdy);
 		Profile_Face(at + [0, inset], face, who, who != "", name);
 		Font_Set(ui_font_ui);
 		selflabel = mine ? " (you)" : "";

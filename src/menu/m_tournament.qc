@@ -1435,6 +1435,57 @@ void(vector pos, vector size, float page, float cell, string name) MT_Thumb =
 	sui_border_box(pos, size, 1, SUI_THEME_EDGE, 1, 0);
 };
 
+// P2298: a draft card wider than the 160x90 cell (a small pool's big cards) draws the map's own picture: a local copy,
+// else the bounded 1920x1080 backdrop online, as the loading card; the atlas cell until it loads. One per map.
+#define MT_BIGPICS 16
+string mt_bigname[MT_BIGPICS], mt_bigpic[MT_BIGPICS];
+float mt_bign;
+string(string map, float w) MT_BigPic =
+{
+	local float i, row;
+	local string uuid, want;
+	for (i = 0; i < mt_bign; i += 1)
+		if (!strcmp(mt_bigname[i], map)) return mt_bigpic[i];
+	if (map == "" || mt_bign >= MT_BIGPICS || !checkbuiltin(drawgetimagesize_async)) return "";
+	want = "";
+	row = ui_map_index(map);
+	if (row >= 0)
+	{
+		uuid = LS_Tok(bufstr_get(ms_meta, row), MT_UUID);
+		if (ui_bguuid(uuid))
+		{
+			want = ui_bgpick(uuid, w * 4);
+			if (want == "" && ms_consent >= FS_TERMS_ONLINE)
+				want = strcat("https://dl.proto.bar/ftesurf/mapshots/", uuid, "-bg.jpg");
+		}
+	}
+	mt_bigname[mt_bign] = strzone(map);
+	mt_bigpic[mt_bign] = strzone(want);
+	mt_bign += 1;
+	if (want != "") precache_pic(want, 0);
+	return want;
+};
+
+// The loaded big picture over the card's thumbnail, cropped to its shape; FALSE until it has loaded.
+float(vector pos, vector size, string map) MT_BigThumb =
+{
+	local string pic;
+	local vector px, uv0, uv1;
+	local float aspect, want;
+	if (size_x < HD_W * 1.25) return FALSE;
+	pic = MT_BigPic(map, size_x);
+	if (pic == "") return FALSE;
+	px = drawgetimagesize_async(pic);
+	if (px_x <= 0 || px_y <= 0) return FALSE;
+	aspect = px_x / px_y; want = size_x / size_y;
+	uv0 = '0 0 0'; uv1 = '1 1 0';
+	if (aspect > want) { uv1_x = want / aspect; uv0_x = (1 - uv1_x) * 0.5; }
+	else { uv1_y = aspect / want; uv0_y = (1 - uv1_y) * 0.5; }
+	sui_subpic(pos, size, pic, uv0, uv1, '1 1 1', 1, 0);
+	sui_border_box(pos, size, 1, SUI_THEME_EDGE, 1, 0);
+	return TRUE;
+};
+
 // What a player sees where the host sees a control.
 void(vector pos, vector size, string text, vector colour) MT_Value =
 {
@@ -1848,6 +1899,7 @@ float(vector p, vector size, float i, float clickable) MT_MapCard =
 	sui_style_box(p, size, 10, base, edge, 1);
 	tp = p + '6 6 0'; ts = [size_x - 12, th];
 	MT_Thumb(tp, ts, stof(MT_Map(i, 3)), stof(MT_Map(i, 4)), (status == "banned" || hot) ? "" : MT_Map(i, 0));
+	MT_BigThumb(tp, ts, MT_Map(i, 0));
 	if (status == "banned")
 	{
 		sui_fill(tp, ts, '0.19 0.025 0.045', 0.76, 0);
