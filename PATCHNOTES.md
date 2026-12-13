@@ -21,6 +21,12 @@
 
 ## next
 
+### P2303 Wireframe by part, in colour
+
+- New r_wireframe_brushes, r_wireframe_displacements, r_wireframe_models and r_wireframe_vmodels show the wireframe of just that part: 1 through walls, 2 only where you can see it.
+- Each part has its own colour (white brushes, orange displacements, green models, light blue view model), and r_wireframe draws every part in its colour. Change them with r_wireframe_colour_brushes and the like.
+- r_wireframe_width sets the line width, and r_wireframe_smooth 1 draws smooth, anti-aliased lines at any width. r_wireframe 2 now really hides lines behind walls.
+
 ### P2298 Tournament fixes: spectating, ready-ups, cards and pictures
 
 - Knocked out of a tournament, spectating now looks like normal first-person spectating: you no longer see the watched player's Quake model around your camera.

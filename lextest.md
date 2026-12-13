@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2303 Wireframe by part (worldofsurf-29)
+
+- Try: WOS-Client/p2298-try.sh (now the P2303 engine + plugin). On a Source map with curved ramps: r_wireframe_displacements 1 (orange, only the curved parts), r_wireframe_brushes 1 (white), r_wireframe_models 1 with thirdperson (green avatar), r_wireframe_vmodels 1 with your knife out (light blue). r_wireframe 1 / 2: everything in those colours; 2 hides lines behind walls.
+- r_wireframe_width 3, then r_wireframe_smooth 1: wide, soft-edged lines. Colours: r_wireframe_colour_models "1 0 1" etc.
+- Rig-tested (GL, surf_chateau, headless, beside your game with your OK). Not tested: Vulkan (only the on/off works there), Windows.
+
 ## P2295-P2298 Lex's 13 Dec list (worldofsurf-29)
 
 - All ride the next update: client (engine for P2297, csprogs/menu), lobby qwprogs+csprogs (P2295/P2298), and a surfd generation (P2296 rows, P2298 champion picture).
