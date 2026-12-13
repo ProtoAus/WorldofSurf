@@ -169,6 +169,12 @@ vector tg_sodlm[TG_SOD_MAX];    // P1396: that teleport's landmark, when tg_sodl
 vector tg_sodmin[TG_SOD_MAX], tg_sodmax[TG_SOD_MAX];   // P1396: its trigger's box, when tg_sodl
 float  tg_sodl[TG_SOD_MAX];
 float  tg_sod_n;
+// P2300: triggers that move the player on the lobby's word alone (demoted teleports, events writing the
+// activator's origin): box and destination (svmvd 0: unknown), for WarpOp_LegMayFlip (cl_warpop.qc).
+#define TG_SVMV_MAX 128
+vector tg_svmvmin[TG_SVMV_MAX], tg_svmvmax[TG_SVMV_MAX], tg_svmvdst[TG_SVMV_MAX];
+float  tg_svmvd[TG_SVMV_MAX];
+float  tg_svmv_n;
 float  tg_speed[TG_MAX];
 float  tg_onceseq[TG_MAX];      // SF_PUSH_ONCE: -1 unarmed, else the sequence it fired on
 float  tg_onceoffset[TG_MAX];   // P924: first firing part within that sequence
@@ -1449,9 +1455,37 @@ void(float i) TG_NoteServerTele =
 	tg_sod_n = tg_sod_n + 1;
 };
 
+void(float i) TG_NoteServerMover =
+{
+	local float o, mv, d;
+	if (tg_svmv_n >= TG_SVMV_MAX)
+		return;
+	mv = (tg_kind[i] == TG_TELE || tg_kind[i] == TG_RELTELE);
+	if (!mv)
+		for (o = 0; o < io_n; o = o + 1)
+			if (io_src[o] == i && io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_PMOVE && FS_IsActivator(io_tgt[o]))
+				mv = TRUE;
+	if (!mv)
+		return;
+	tg_svmvmin[tg_svmv_n] = tg_bmin[i];         // before the demotion inverts it
+	tg_svmvmax[tg_svmv_n] = tg_bmax[i];
+	tg_svmvd[tg_svmv_n] = 0;
+	if (tg_kind[i] == TG_TELE)
+	{
+		d = TT_Find(tg_target[i]);
+		if (d >= 0)
+		{
+			tg_svmvdst[tg_svmv_n] = tt_org[d];
+			tg_svmvd[tg_svmv_n] = 1;
+		}
+	}
+	tg_svmv_n = tg_svmv_n + 1;
+};
+
 void(float i, float why) TG_DemoteIO =
 {
 	TG_NoteServerTele(i);           // P1238
+	TG_NoteServerMover(i);          // P2300
 	if (tg_kind[i] == TG_TELE || tg_kind[i] == TG_RELTELE) tg_c_tele = tg_c_tele - 1;
 	else if (tg_kind[i] == TG_PUSH)  tg_c_push  = tg_c_push - 1;
 	else if (tg_kind[i] == TG_SPEED) tg_c_speed = tg_c_speed - 1;
@@ -2517,6 +2551,7 @@ void() Trig_LoadForMap =
 	tg_io_esc = chr2str(27);
 	tg_c_event = tg_c_iodem = tg_c_sdok = tg_c_ioown = tg_c_iogated = 0;
 	tg_sod_n = 0;                   // P1238
+	tg_svmv_n = 0;                  // P2300
 
 	Tpl_ClLoad(TRUE);               // P1425: before this walk (it resets the lump tokens)
 	getentitytoken(0);
@@ -2921,6 +2956,7 @@ void() Trig_LoadForMap =
 			}
 		}
 		TG_NoteServerTele(i);           // P1238
+		TG_NoteServerMover(i);          // P2300
 		if (tg_kind[i] == TG_TELE || tg_kind[i] == TG_RELTELE)
 			tg_c_tele = tg_c_tele - 1;
 		else if (tg_kind[i] == TG_PUSH)

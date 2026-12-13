@@ -811,6 +811,68 @@ float() WarpOp_DestMayFlip =
 	return FALSE;
 };
 
+// P2300: is `p` inside a start or stage box of a leg other than the one STAT_FS_LEG* published (SV_ZoneChatCommand's
+// `!r` restarts the leg it latched: entering one moves it)? `ack` excludes a box the acknowledged origin is in.
+float(vector p, float ack) WarpOp_OtherLegAt =
+{
+	local float z, lt, ls, seg;
+	lt = getstatf(STAT_FS_LEGTRACK);
+	ls = getstatf(STAT_FS_LEGSEG);
+	for (z = 0; z < zone_count; z = z + 1)
+	{
+		if (zone_type[z] != ZONE_START && zone_type[z] != ZONE_STAGE)
+			continue;
+		seg = (zone_type[z] == ZONE_STAGE) ? zone_seg[z] : 0;
+		if (zone_track[z] == lt && seg == ls)
+			continue;
+		if (Zone_PointInside(z, p))
+		if (!ack || !Zone_PointInside(z, wop_ackorg))
+			return TRUE;
+	}
+	return FALSE;
+};
+
+/*
+  P2300: `!r` lands on the leg the lobby has at that command, and STAT_FS_WOPR trails it by a round trip. P1555 goes
+  blind only for WOPD_FLIP (startmark/start-zone save); the leg itself moves too: surf_ace at 399 ms entered stage 2
+  six commands before `!r`, predicted the map start and was put on s2 (3364 u, prederror 2026-12-10 14:14:44); a fall
+  into a teleport only the lobby runs (BoroBongo, 300 ms) moves it before this client sees the fall. Checks this
+  client's own bodies since the ack (P1899's ring): another leg's box entered, or a server-only mover touched whose
+  destination is another leg's box -- or any, with WOPD_FLIP (the arrival can put the run at its origin).
+*/
+float(float flip) WarpOp_LegMayFlip =
+{
+	local float k, h, i;
+	local vector p, b0, b1;
+	p = pmove_org;
+	for (k = servercommandframe + 1; k <= clientcommandframe; k = k + 1)
+	{
+		if (k == clientcommandframe)
+			p = pmove_org;
+		else
+		{
+			h = k & (WOP_PMR - 1);
+			if (wop_pmr_seq[h] != k)
+				continue;
+			p = wop_pmr_org[h];
+		}
+		if (WarpOp_OtherLegAt(p, TRUE))
+			return TRUE;
+		for (i = 0; i < tg_svmv_n; i = i + 1)
+		{
+			b0 = tg_svmvmin[i] - tg_pmaxs;
+			b1 = tg_svmvmax[i] - tg_pmins;
+			if (p_x < b0_x || p_y < b0_y || p_z < b0_z || p_x > b1_x || p_y > b1_y || p_z > b1_z)
+				continue;
+			if (flip || !tg_svmvd[i])
+				return TRUE;
+			if (WarpOp_OtherLegAt(tg_svmvdst[i], FALSE))
+				return TRUE;
+		}
+	}
+	return FALSE;
+};
+
 // `!r`, `!m`, `!s N`, `!b N` (WOP_RESET, WOP_SPAWN, WOP_STAGE1 + N - 1,
 // WOP_BONUS1 + N - 1).  FALSE: send the old command instead.
 float(float op) WarpOp_ResetTry =
@@ -870,6 +932,12 @@ float(float op) WarpOp_ResetTry =
 	{
 		blind = TRUE;
 		PE_Expect("a reset whose destination may flip (an unanswered teleport or start-box crossing)");
+	}
+	if (op == WOP_RESET && !blind)
+	if (WarpOp_LegMayFlip(flip))
+	{
+		blind = TRUE;
+		PE_Expect("a reset whose leg may have moved (another leg's box, or a teleport only the lobby runs)");
 	}
 	if (blind)
 		ang_z = 0;
