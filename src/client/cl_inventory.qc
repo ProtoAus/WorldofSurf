@@ -16,6 +16,7 @@ void() Inv_Init =
 	registercommand("inventory");
 	registercommand("inventory_clear");
 	registercommand("inventory_state");
+	registercvar("inv_kittest", "", 0);   // P2294 tests: every player's *kit (e.g. "1 1 5": aura + crown colour 5)
 	Inv_SantaLoad();                 // warm the tiny fixed asset, never first-equip disk I/O
 };
 
@@ -32,6 +33,7 @@ vector(float slot) Inv_Public =
 	local string packed;
 	local vector result;
 	packed = getplayerkeyvalue(slot, "*kit");
+	if (cvar_string("inv_kittest") != "") packed = cvar_string("inv_kittest");
 	result = [stof(Gfx_Field(packed, 0, " ")), stof(Gfx_Field(packed, 1, " ")), stof(Gfx_Field(packed, 2, " "))];
 	if (result_x < 0 || result_x > 7 || result_x != floor(result_x)) return '0 0 0';
 	if ((result_y != 0 && result_y != 1) || result_z < 0 || result_z > 12 || result_z != floor(result_z)) return '0 0 0';
@@ -44,7 +46,7 @@ float(float slot) Inv_SantaFlag =
 	local float santa;
 	kit = Inv_Public(slot);
 	if (!(kit_x & 1)) return 0;
-	santa = stof(Gfx_Field(getplayerkeyvalue(slot, "*kit"), 3, " "));
+	santa = stof(Gfx_Field((cvar_string("inv_kittest") != "") ? cvar_string("inv_kittest") : getplayerkeyvalue(slot, "*kit"), 3, " "));
 	return (santa == 1);
 };
 
@@ -181,6 +183,7 @@ float inv_glowmat;          // bit 1: the main view's materials exist, bit 2: th
 float inv_maskd, inv_mask;  // the mask: tested against the scene's depth, and not (the preview)
 float inv_hatok;            // 1 models/party_crown.png loads, -1 it does not, 0 not asked yet
 float inv_gen;              // renderer generation: a restart drops targets and materials (Inv_GlowLost)
+string inv_glowdest;        // P2294: "" the pass ends on the screen; else the target the view was drawn into (Av_Preview)
 const vector INV_ICE = '0.3 0.75 1.0';
 #ifndef VF_RT_COVERAGE
 #define VF_RT_COVERAGE  226     // engine Patch 871; not in fteqcc's table (cl_hudcache.qc)
@@ -270,7 +273,11 @@ string(string extra) Inv_MaskCode =
 void(string k) Inv_GlowMats =
 {
 	local float bit;
+	local string mask;
 	bit = (k == "g") ? 1 : 2;
+	// P2294: the card's glow adds light and leaves alpha alone, so in Av_Preview's target the alpha stays the body's
+	// coverage (the comp program writes 1, which made its whole box opaque there).
+	mask = (k == "p") ? " maskalpha\n" : "";
 	if (inv_glowmat & bit) return;
 	inv_glowmat = inv_glowmat | bit;
 	// Off OpenGL (Vulkan, FTESURF_RENDERTARGETS_3D) inline glslprogram blocks are refused: the engine embeds
@@ -297,8 +304,8 @@ void(string k) Inv_GlowMats =
 	// A target drawn by a 3D view reads the same way up as one drawn in 2D (GL_Set2D flips 2D into targets).
 	if (!Milk_Supported())
 		shaderforname(Inv_N(strcat("ftesurf/aura_comp_", k)), strcat("{\n program ftesurf_aura_comp\n",
-			sprintf(" {\n map $rt:%s\n blendfunc gl_one gl_one\n rgbgen vertex\n alphagen vertex\n }\n {\n map $rt:%s\n }\n}\n",
-			        Inv_RT(k, "b2"), Inv_RT(k, "mask"))));
+			sprintf(" {\n map $rt:%s\n blendfunc gl_one gl_one\n%s rgbgen vertex\n alphagen vertex\n }\n {\n map $rt:%s\n }\n}\n",
+			        Inv_RT(k, "b2"), mask, Inv_RT(k, "mask"))));
 	else
 	shaderforname(Inv_N(strcat("ftesurf/aura_comp_", k)), strcat("{\n glslprogram\n{\n"
 		"!!ver 110\n!!samps glow=0 mask=1\n#include \"sys/defs.h\"\nvarying vec2 tc;\nvarying vec4 vc;\n"
@@ -309,8 +316,8 @@ void(string k) Inv_GlowMats =
 		" float a = clamp(g * 2.5, 0.0, 1.0) * (1.0 - m) * vc.a;\n"
 		" gl_FragColor = vec4(vc.rgb * a, 1.0);\n}\n#endif\n}\n",
 		// A shader-level program takes one texture per pass (one pass with two maps bound only the last).
-		sprintf(" {\n map $rt:%s\n blendfunc gl_one gl_one\n rgbgen vertex\n alphagen vertex\n }\n {\n map $rt:%s\n }\n}\n",
-		        Inv_RT(k, "b2"), Inv_RT(k, "mask"))));
+		sprintf(" {\n map $rt:%s\n blendfunc gl_one gl_one\n%s rgbgen vertex\n alphagen vertex\n }\n {\n map $rt:%s\n }\n}\n",
+		        Inv_RT(k, "b2"), mask, Inv_RT(k, "mask"))));
 };
 
 // The engine's own r_scenedepth (CVAR_TYPEFLAG_ENGINE, 8), on GL. Only the type is asked: on an engine
@@ -362,7 +369,8 @@ void(float main) Inv_GlowPass =
 	if (main && cvar("r_scenedepth_drawn") != 1)
 		return;
 	// Not under an engine target (screenshot_mega) or a demo capture: the pass ends on the screen.
-	if (getproperty(VF_RT_COVERAGE) < 0 || (isdemo() && cvar("capturedemowidth") && cvar("capturedemoheight")))
+	// P2294: Av_Preview's own target is bound on purpose (it checked for an engine target before binding it).
+	if ((inv_glowdest == "" && getproperty(VF_RT_COVERAGE) < 0) || (isdemo() && cvar("capturedemowidth") && cvar("capturedemoheight")))
 		return;
 	vmin = getproperty(VF_MIN);
 	vsz = getproperty(VF_SIZE);
@@ -390,6 +398,7 @@ void(float main) Inv_GlowPass =
 		}
 	}
 	pad = [16 * vs_x / ps_x, 16 * vs_y / ps_y, 0];
+	if (inv_glowdest != "") pad = '32 32 0';   // P2294: the view's units are the target's (twice the screen's) pixels
 	lo = lo - pad;
 	hi = hi + pad;
 	if (behind)
@@ -406,6 +415,7 @@ void(float main) Inv_GlowPass =
 	k = main ? "g" : "p";
 	Inv_GlowMats(k);
 	ms = [max(2, floor(vsz_x * ps_x / vs_x * 0.5)), max(2, floor(vsz_y * ps_y / vs_y * 0.5)), 0];
+	if (inv_glowdest != "") ms = [max(2, floor(vsz_x * 0.5)), max(2, floor(vsz_y * 0.5)), 0];
 	// The box in the view's 0..1 (a) and its size (s); the mask/blur rows are a, s scaled by ms.
 	a = [(lo_x - vmin_x) / vsz_x, (lo_y - vmin_y) / vsz_y, 0];
 	s = [(hi_x - lo_x) / vsz_x, (hi_y - lo_y) / vsz_y, 0];
@@ -475,21 +485,19 @@ void(float main) Inv_GlowPass =
 	setproperty(VF_DRAWWORLD, dw);
 	setproperty(VF_DRAWCROSSHAIR, dc);
 	setproperty(VF_DRAWENGINESBAR, ds);
-	setproperty(VF_RT_DESTCOLOUR, "");
+	if (inv_glowdest != "") setproperty(VF_RT_DESTCOLOUR, inv_glowdest, 1, vsz);    // P2294
+	else setproperty(VF_RT_DESTCOLOUR, "");
 	drawsubpic(lo, hi - lo, Inv_N(strcat("ftesurf/aura_comp_", k)), a, s, INV_ICE, 1, 0);
 };
 #pragma warning enable F333
 
-/*
-  The paper crown: one cylinder, 32 sides, 11 around and 14 tall, wearing models/party_crown.png once
-  around (512x128, its top row at the top), alpha-tested so it writes depth and sorts against itself.
-  The texture is tinted by the chosen colour: paint it white/grey. Without the file, the old polygons.
-*/
-void(entity body, float hat, float duck) Inv_Hat =
+// P2294: the crown at any base, axis and size (a Quake head, or knocked off on a crash). up is the crown's
+// axis, fwd the body's facing across it; rad and tall are the stock 11 and 14 scaled. The shading stays
+// world-fixed as before (the side facing +x is lit), so a stock body draws exactly what it did.
+void(vector base, vector up, vector fwd, float rad, float tall, float hat, float alpha) Inv_CrownAt =
 {
-	local vector base, tip, a, b, colour, sz;
-	local float i, t, u;
-	base = body.origin + [0, 0, duck ? 45 : 62];
+	local vector a, b, tip, colour, sz, left, da, db;
+	local float i, t, u, band;
 	colour = Inv_Colour(hat - 1);
 	if (!inv_hatok)
 	{
@@ -499,46 +507,64 @@ void(entity body, float hat, float duck) Inv_Hat =
 			shaderforname(Inv_N("ftesurf/party_crown"),
 				"{\n cull disable\n {\n map models/party_crown.png\n alphafunc GE128\n rgbgen vertex\n }\n}\n");
 	}
+	left = crossproduct(up, fwd);
 	if (inv_hatok > 0)
 	{
 		for (i = 0; i < 32; i = i + 1)
 		{
-			t = (i / 32) * 6.2831853 + body.angles_y * (3.14159265 / 180);
-			u = ((i + 1) / 32) * 6.2831853 + body.angles_y * (3.14159265 / 180);
-			a = base + [cos(t) * 11, sin(t) * 11, 0];
-			b = base + [cos(u) * 11, sin(u) * 11, 0];
+			t = (i / 32) * 6.2831853;
+			u = ((i + 1) / 32) * 6.2831853;
+			da = fwd * cos(t) + left * sin(t);
+			db = fwd * cos(u) + left * sin(u);
+			a = base + da * rad;
+			b = base + db * rad;
 			R_BeginPolygon(Inv_N("ftesurf/party_crown"), DRAWFLAG_TWOSIDED);
-			R_PolygonVertex(a, [i / 32, 1, 0], colour * (0.8 + 0.2 * cos(t)), 1);
-			R_PolygonVertex(b, [(i + 1) / 32, 1, 0], colour * (0.8 + 0.2 * cos(u)), 1);
-			R_PolygonVertex(b + '0 0 14', [(i + 1) / 32, 0, 0], colour * (0.8 + 0.2 * cos(u)), 1);
-			R_PolygonVertex(a + '0 0 14', [i / 32, 0, 0], colour * (0.8 + 0.2 * cos(t)), 1);
+			R_PolygonVertex(a, [i / 32, 1, 0], colour * (0.8 + 0.2 * da_x), alpha);
+			R_PolygonVertex(b, [(i + 1) / 32, 1, 0], colour * (0.8 + 0.2 * db_x), alpha);
+			R_PolygonVertex(b + up * tall, [(i + 1) / 32, 0, 0], colour * (0.8 + 0.2 * db_x), alpha);
+			R_PolygonVertex(a + up * tall, [i / 32, 0, 0], colour * (0.8 + 0.2 * da_x), alpha);
 			R_EndPolygon();
 		}
 		return;
 	}
+	band = tall * (6 / 14);
 	for (i = 0; i < 16; i = i + 1)
 	{
-		t = (i / 16) * 6.2831853 + body.angles_y * (3.14159265 / 180);
-		u = ((i + 1) / 16) * 6.2831853 + body.angles_y * (3.14159265 / 180);
-		a = base + [cos(t) * 11, sin(t) * 11, 0];
-		b = base + [cos(u) * 11, sin(u) * 11, 0];
+		t = (i / 16) * 6.2831853;
+		u = ((i + 1) / 16) * 6.2831853;
+		da = fwd * cos(t) + left * sin(t);
+		db = fwd * cos(u) + left * sin(u);
+		a = base + da * rad;
+		b = base + db * rad;
 		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
-		R_PolygonVertex(a, '0 0 0', colour * (0.8 + 0.2 * cos(t)), 1);
-		R_PolygonVertex(b, '0 0 0', colour * (0.8 + 0.2 * cos(u)), 1);
-		R_PolygonVertex(b + '0 0 6', '0 0 0', colour * (0.8 + 0.2 * cos(u)), 1);
-		R_PolygonVertex(a + '0 0 6', '0 0 0', colour * (0.8 + 0.2 * cos(t)), 1);
+		R_PolygonVertex(a, '0 0 0', colour * (0.8 + 0.2 * da_x), alpha);
+		R_PolygonVertex(b, '0 0 0', colour * (0.8 + 0.2 * db_x), alpha);
+		R_PolygonVertex(b + up * band, '0 0 0', colour * (0.8 + 0.2 * db_x), alpha);
+		R_PolygonVertex(a + up * band, '0 0 0', colour * (0.8 + 0.2 * da_x), alpha);
 		R_EndPolygon();
 		if (i % 2) continue;
 		// Eight paper points around an open cylindrical band, not one cone tip.
-		a = a + '0 0 6';
-		b = base + [cos(t + 0.78539816) * 11, sin(t + 0.78539816) * 11, 6];
-		tip = base + [cos(u) * 11, sin(u) * 11, 14];
+		a = a + up * band;
+		db = fwd * cos(t + 0.78539816) + left * sin(t + 0.78539816);
+		b = base + db * rad + up * band;
+		tip = base + (fwd * cos(u) + left * sin(u)) * rad + up * tall;
 		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
-		R_PolygonVertex(a, '0 0 0', colour * (0.8 + 0.2 * cos(t)), 1);
-		R_PolygonVertex(b, '0 0 0', colour * (0.8 + 0.2 * cos(t + 0.78539816)), 1);
-		R_PolygonVertex(tip, '0 0 0', colour, 1);
+		R_PolygonVertex(a, '0 0 0', colour * (0.8 + 0.2 * da_x), alpha);
+		R_PolygonVertex(b, '0 0 0', colour * (0.8 + 0.2 * db_x), alpha);
+		R_PolygonVertex(tip, '0 0 0', colour, alpha);
 		R_EndPolygon();
 	}
+};
+
+/*
+  The paper crown: one cylinder, 32 sides, 11 around and 14 tall, wearing models/party_crown.png once
+  around (512x128, its top row at the top), alpha-tested so it writes depth and sorts against itself.
+  The texture is tinted by the chosen colour: paint it white/grey. Without the file, the old polygons.
+*/
+void(entity body, float hat, float duck) Inv_Hat =
+{
+	makevectors([0, body.angles_y, 0]);
+	Inv_CrownAt(body.origin + [0, 0, duck ? 45 : 62], '0 0 1', v_forward, 11, 14, hat, 1);
 };
 
 // P1304: original low-poly Santa, one native mesh pass. All asset I/O and entity

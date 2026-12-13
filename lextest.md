@@ -1,5 +1,18 @@
 # lextest.md — things waiting on a human
 
+## P2294 Quake models: items, crashes and ragdolls
+
+- Try now: WOS-Client/p2294-try.sh (an overlay; local games). For other players' crashes on a lobby: p2294-try.sh +set cl_download_csprogs 0 (runs finished that way may not count). Players get it with the next update (client engine + lobby csprogs).
+- Quake models on, a crash into a wall: the Santa hat or crown pops off and lands by the body where you can see it, and stays exactly as long as the body (with cl_quake_pileup 1, until the body goes).
+- Crash while crouched (in the air too): ragdoll and camera cut.
+- Joke screens off (default): crashes still ragdoll with no text (Settings > Controls > Crash ragdoll). Any key or click after the first 0.4 s puts you back on your player at once.
+- First crash on a fresh map: no hitch.
+- Player card (P) with Quake on: your Quake soldier in your colours with aura/crown/Santa hat; with MSAA on its edges are smooth like the world.
+- Third person (thirdperson): your crown and aura on your avatar. The Quake skin looks pixel-sharp; r_quake_nearest 0 + vid_reload smooths it.
+- On a lobby with the next update: another player (Quake or not) hitting a wall hard shows a ragdoll on your screen.
+- Fail ragdoll (Settings > Controls): fall into a fail trigger during a timed run, a body stays where you fell. cl_quake_ragdoll_max 5 keeps at most 5 bodies.
+- Rig-tested (headless RTX, OpenGL, quakefix-20261213-ba): crash, ducked crash, no-text, skip (by joke_test skip, not a real key), hats, preview with/without MSAA, point filter, limit, warm-up A/B, two-client remote crash. Not tested: a real keypress, fail mode 1 with a real stage fail (the rig map has no zones), Vulkan, Windows.
+
 ## P2293 Christmas mode tuning
 
 - Needs the next client (engine + hl2 plugin + scripts/glsl/models) and its csprogs; OpenGL. Type xmas_cvars for every setting.

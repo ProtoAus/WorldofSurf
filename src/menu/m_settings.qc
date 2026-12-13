@@ -282,6 +282,13 @@ void() MSet_Controls =
 	if (hit >= 0)
 	if (checkbuiltin(localcmd_local))
 		localcmd_local(hit ? "quake on\n" : "quake off\n");
+	// P2294: the game code registers these; before a map has run they read as their defaults.
+	cy = MSet_Row("Crash ragdoll", "Quake models: ragdoll into walls, no joke text needed");
+	hit = MSet_Seg("set_quakecrash", cy, "off|on", cvar_type("cl_quake_crash") ? (cvar("cl_quake_crash") ? 1 : 0) : 1);
+	if (hit >= 0) MM_Seta("cl_quake_crash", ftos(hit));
+	cy = MSet_Row("Fail ragdoll", "Quake models: leave a body where a fail teleport took you");
+	hit = MSet_Seg("set_quakefail", cy, "off|on", cvar("cl_quake_failragdoll") ? 1 : 0);
+	if (hit >= 0) MM_Seta("cl_quake_failragdoll", ftos(hit));
 };
 
 void() MSet_Audio =

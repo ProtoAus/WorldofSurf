@@ -2,9 +2,10 @@
 #define QP_REMOTE_MAX 5
 entity qp_remote[QP_REMOTE_MAX];
 float qp_remote_next;
-.float qr_slot, qr_born, qr_loss, qr_pose;
+.float qr_born, qr_loss, qr_pose;   // qr_slot: cl_quakeplayer.qc
 .vector qr_org, qr_vel, qr_normal, qr_blend;
 .entity qr_gun, qr_axe;
+.float qr_knocked;      // P2294: this scene knocked its player's hat off (Hats_Back when it retires)
 
 void(entity e) QP_RemoteRemoveProp =
 {
@@ -25,6 +26,8 @@ void(float i) QP_RemoteFree =
 	QP_RemoteRemoveProp(e.qr_gun);
 	QP_RemoteRemoveProp(e.qr_axe);
 	if (e.qr_pose) skel_delete(e.qr_pose);
+	if (e.qr_knocked) Hats_Back(e.qr_slot - 1);    // P2294: the live body shows again, hat on
+	Hats_SceneGone(e);
 	QP_RemoteRemoveProp(e);
 	qp_remote[i] = world;
 };
@@ -36,8 +39,9 @@ void(float i) QP_RemoteRetire =
 	e = qp_remote[i];
 	if (e)
 	if (e.qr_pose)
-	if (QP_KeepAftermath(e, e.qr_gun, e.qr_axe, e.qr_pose, TRUE))
+	if (QP_KeepAftermath(e, e.qr_gun, e.qr_axe, e.qr_pose, e.qr_slot != player_localnum + 1))
 	{
+		if (e.qr_knocked) Hats_Back(e.qr_slot - 1);   // P2294: its hats stay with the kept body
 		if (cvar("hud_joke_debug")) print(sprintf("quake pile: kept body for slot %g\n", e.qr_slot));
 		qp_remote[i] = world;
 		return;
@@ -60,24 +64,25 @@ void() QP_RemoteReset =
 	qp_remote_next = 0;
 };
 
-void() QP_RemoteEvent =
+// P2294: one crash scene for player `slot` (1-based): a lobby crash event, a crash this client saw in another
+// player's movement (QP_BodyWatch: the live lobbies send no events), or your own fail body (normal '0 0 0').
+// Returns the scene, or world when Quake/ragdolls are off or this player already has one younger than 1.5 s
+// (a lobby event and this client's own detection of the same crash).
+entity(float slot, vector org, vector normal, vector vel, float yaw, float loss) QP_SceneSpawn =
 {
-	local float slot, yaw, loss, i, idx;
-	local vector org, normal, vel;
+	local float i, idx;
 	local entity e;
-	// Consume the complete packet even while opting out or changing maps.
-	slot = readbyte();
-	org_x = readfloat(); org_y = readfloat(); org_z = readfloat();
-	normal_x = readfloat(); normal_y = readfloat(); normal_z = readfloat();
-	vel_x = readfloat(); vel_y = readfloat(); vel_z = readfloat();
-	yaw = readfloat(); loss = readfloat();
-	if (!cvar("cl_quake_player") || !cvar("cl_quake_remote_crashes") || !qp_mi ||
-	    slot < 1 || slot > QP_NET_SLOTS || slot == player_localnum + 1 || !(loss >= 85)) return;
+	if (!cvar("cl_quake_player") || !qp_mi || slot < 1 || slot > QP_NET_SLOTS) return world;
 	idx = -1;
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
 		e = qp_remote[i];
-		if (e && e.qr_slot == slot) { idx = i; break; }
+		if (e && e.qr_slot == slot)
+		{
+			if (cltime - e.qr_born < 1.5 && cltime >= e.qr_born) return world;
+			idx = i;
+			break;
+		}
 		if (!e && idx < 0) idx = i;
 	}
 	if (idx < 0) { idx = qp_remote_next; qp_remote_next = (qp_remote_next + 1) % QP_REMOTE_MAX; }
@@ -91,7 +96,21 @@ void() QP_RemoteEvent =
 	e.qr_born = cltime;
 	e.angles = [0, yaw, 0];
 	qp_remote[idx] = e;
-	Xmas_HatCrash(slot - 1, org, vel, normal);   // P2287
+	return e;
+};
+
+void() QP_RemoteEvent =
+{
+	local float slot, yaw, loss;
+	local vector org, normal, vel;
+	// Consume the complete packet even while opting out or changing maps.
+	slot = readbyte();
+	org_x = readfloat(); org_y = readfloat(); org_z = readfloat();
+	normal_x = readfloat(); normal_y = readfloat(); normal_z = readfloat();
+	vel_x = readfloat(); vel_y = readfloat(); vel_z = readfloat();
+	yaw = readfloat(); loss = readfloat();
+	if (!cvar("cl_quake_remote_crashes") || slot == player_localnum + 1 || !(loss >= 85)) return;
+	QP_SceneSpawn(slot, org, normal, vel, yaw, loss);
 };
 
 float(float slot, vector org, vector velocity) QP_RemoteHidesBody =
@@ -111,32 +130,49 @@ float(float slot, vector org, vector velocity) QP_RemoteHidesBody =
 float(entity e) QP_RemoteStart =
 {
 	local entity live;
-	local float force, hit_ok, splats, impacts;
+	local float force, hit_ok, splats, impacts, can;
 	local vector point;
 	force = bound(0, (e.qr_loss - 85) / 625, 1);
-	point = QP_TraceWallPoint(e.qr_org, e.qr_normal);
-	hit_ok = (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * e.qr_normal > 0.8);
-	if (hit_ok) e.qr_normal = trace_plane_normal;
-	splats = qp_splats;
-	impacts = qp_impacts;
-	if (hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
-	QP_ImpactSound(point, force);
-	if (cvar("hud_joke_debug"))
-		print(sprintf("quake crash peer: slot %g, blood %g, sound %g, camera %g\n",
-		              e.qr_slot, qp_splats - splats, qp_impacts - impacts, qp_camready));
-	if (!cvar("cl_quake_ragdoll") || !checkbuiltin(skel_ragupdate) || !QP_Exists(QP_DOLL)) return FALSE;
+	hit_ok = FALSE;
+	point = e.qr_org + '0 0 40';
+	if (e.qr_normal != '0 0 0')     // P2294: a fail body hit no wall: no blood, no impact
+	{
+		point = QP_TraceWallPoint(e.qr_org, e.qr_normal);
+		hit_ok = (trace_fraction < 1 && !trace_startsolid && trace_plane_normal * e.qr_normal > 0.8);
+		if (hit_ok) e.qr_normal = trace_plane_normal;
+		splats = qp_splats;
+		impacts = qp_impacts;
+		if (hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
+		QP_ImpactSound(point, force);
+		if (cvar("hud_joke_debug"))
+			print(sprintf("quake crash peer: slot %g, blood %g, sound %g, camera %g\n",
+			              e.qr_slot, qp_splats - splats, qp_impacts - impacts, qp_camready));
+	}
+	// Nested: QC's || would call quake_player_physics on an engine without it.
+	can = (cvar("cl_quake_ragdoll") && checkbuiltin(skel_ragupdate) && QP_Exists(QP_DOLL));
+	if (can)
 	if (checkbuiltin(quake_player_physics))
-	if (!quake_player_physics()) return FALSE;
-	if (!cvar_type("physics_box3d_unitscale")) return FALSE;
+	if (!quake_player_physics()) can = FALSE;
+	if (can)
+	if (!cvar_type("physics_box3d_unitscale")) can = FALSE;
+	if (!can)
+	{
+		if (e.qr_normal != '0 0 0') Hats_KnockOff(e.qr_slot - 1, world, '0 0 0', e.qr_vel, e.qr_normal);
+		return FALSE;
+	}
 	e.colormap = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
-	e.scale = QP_StandingScale();
-	e.frame = e.frame2 = QP_RUN;
 	e.basebone = qp_spine;
-	e.baseframe = e.baseframe2 = QP_RUN;
-	live = Body_Find(e.qr_slot - 1);
-	if (live && live.modelindex == qp_mi && !live.qp_ducked && live.scale > 0)
+	if (!e.qr_haspose)
+	{
+		e.scale = QP_StandingScale();
+		e.frame = e.frame2 = QP_RUN;
+		e.baseframe = e.baseframe2 = QP_RUN;
+	}
+	live = e.qr_haspose ? world : Body_Find(e.qr_slot - 1);
+	// P2294: a ducked body too (its 0.85 scale), as the local doll; an older engine's doll is standing size only.
+	if (live && live.modelindex == qp_mi && (!live.qp_ducked || checkbuiltin(skel_ragupdate_scaled)) && live.scale > 0)
 	if (vlen(live.origin - (e.qr_org + ('0 0 24' + e.qr_normal * 16) * live.scale)) < 36 * live.scale)
 	{
 		e.scale = live.scale;
@@ -157,6 +193,12 @@ float(entity e) QP_RemoteStart =
 		e.qr_axe = QP_Drop(e, e.qr_pose, qp_axemi, TRUE, e.qr_normal, e.qr_vel, force);
 	}
 	if (cvar("hud_joke_debug")) print(sprintf("quake crash peer: ragdoll spawned for slot %g\n", e.qr_slot));
+	if (e.qr_normal != '0 0 0')
+	{
+		e.qr_knocked = Hats_Worn(e.qr_slot - 1) != 0;
+		Hats_KnockOff(e.qr_slot - 1, e, '0 0 0', e.qr_vel, e.qr_normal);   // P2294: kept with this body
+	}
+	QP_EnforceLimit();
 	return TRUE;
 };
 
@@ -165,11 +207,13 @@ void(float visible) QP_RemoteFrame =
 	local float i, age, fade, blend;
 	local vector old;
 	local entity e;
-	if (!qp_mi || !cvar("cl_quake_remote_crashes")) { QP_RemoteReset(); return; }
+	if (!qp_mi) { QP_RemoteReset(); return; }
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
 		e = qp_remote[i];
 		if (!e) continue;
+		// P2294: cl_quake_remote_crashes 0 drops other players' scenes, not your own fail body
+		if (!cvar("cl_quake_remote_crashes") && e.qr_slot != player_localnum + 1) { QP_RemoteFree(i); continue; }
 		age = cltime - e.qr_born;
 		if (age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (age < 0) { QP_RemoteFree(i); continue; }
@@ -183,11 +227,94 @@ void(float visible) QP_RemoteFrame =
 		fade = cvar("cl_quake_pileup") ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
 		e.alpha = fade;
 		e.origin = old + e.qr_blend * (blend * blend);
-		if (Scene_InPVS(e, FALSE)) addentity(e);
+		if (Scene_InPVS(e, FALSE))
+		{
+			addentity(e);
+			QP_ItemsKit(e, Inv_Public(e.qr_slot - 1), 0, TRUE, FALSE);   // P2294: the ice aura on the body
+		}
 		e.origin = old;
 		if (e.qr_gun)
 		if (QP_RagPlace(e.qr_gun, e.qr_pose, "Gun", 36) && Scene_InPVS(e.qr_gun, FALSE)) { e.qr_gun.alpha = fade; addentity(e.qr_gun); }
 		if (e.qr_axe)
 		if (QP_RagPlace(e.qr_axe, e.qr_pose, "Axe", 28) && Scene_InPVS(e.qr_axe, FALSE)) { e.qr_axe.alpha = fade; addentity(e.qr_axe); }
+	}
+};
+
+// P2294: other players' wall crashes, seen from their movement. The live lobbies' engine reports no crashes
+// (the lobby's QP_EV_CRASH needs the mover's qp_crash_* seed, which their build lacks), so a viewer with Quake
+// models on finds them itself: the rendered body's speed (from its drawn path; the pose stream sends velocity
+// only to spectators) drops into a near-vertical face ahead of it -- Joke_Frame's test with your own
+// hud_crash_speed and hud_crash_loss. A lobby that does send the event and this find the same crash once
+// (QP_SceneSpawn's 1.5 s). Called from Body_Predraw for each Quake body in view.
+.float qw_pk, qw_pkt, qw_have, qw_prevt;
+.vector qw_pkv, qw_prev;
+void(entity b) QP_BodyWatch =
+{
+	local float dt, h1, need, lost, into, entry, exitspd, duck, height, lo, hi, zoff;
+	local vector org, vel, dv, dir, normal, feet;
+	local string mode;
+	org = b.pb_rorg;
+	dt = cltime - b.qw_prevt;
+	mode = serverkey("gamemode");
+	if (!cvar("cl_quake_remote_crashes") || !cvar("cl_quake_ragdoll") || !(mode == "" || mode == "surf") ||
+	    b.pb_snap || b.pb_starved || (b.pb_st & (BT_JUMP | BT_HOLD | BT_STARVED | BT_UNDER)) ||
+	    (b.pb_rfl & (PBF_HELD | PBF_NOCLIP)) || dt <= 0 || dt > 0.1 || vlen(org - b.qw_prev) > 256)
+	{
+		b.qw_have = FALSE;
+		b.qw_prev = org;
+		b.qw_prevt = cltime;
+		return;
+	}
+	vel = (org - b.qw_prev) / dt;
+	b.qw_prev = org;
+	b.qw_prevt = cltime;
+	h1 = vlen([vel_x, vel_y, 0]);
+	if (cltime - b.qw_pkt > JK_WALL_WINDOW) b.qw_have = FALSE;
+	need = b.qw_pk * bound(0.05, cvar("hud_crash_loss"), 1);
+	dv = b.qw_pkv - vel;
+	if (b.qw_have && b.qw_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need))
+	{
+		duck = (b.pb_rfl & PBF_DUCKED) != 0;
+		zoff = 0;
+		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile")))
+		{
+			zoff = duck ? -18 : -36;
+			height = -2 * zoff;
+		}
+		else
+		{
+			height = serverkeyfloat(duck ? "pm_duckheight" : "pm_standheight");
+			if (height <= 0) height = duck ? 45 : 62;
+		}
+		lo = zoff + min(18, height * 0.5);
+		hi = zoff + height * 0.95;
+		dir = normalize([b.qw_pkv_x, b.qw_pkv_y, 0]);
+		tracebox(org - dir * 4, [-16, -16, lo], [16, 16, hi], org + dir * 12, MOVE_NOMONSTERS, world);
+		normal = trace_plane_normal;
+		feet = trace_endpos + [0, 0, zoff];
+		if (trace_fraction < 1 && !trace_startsolid && fabs(normal_z) < JK_RAMP_MIN_NZ)
+		{
+			into = -([b.qw_pkv_x, b.qw_pkv_y, 0] * normal);
+			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
+			entry = vlen(b.qw_pkv);
+			exitspd = vlen(vel);
+			if (lost >= max(85, need) && entry - exitspd >= max(70, entry * 0.25))
+			if (!(exitspd > entry * 0.5 && vel_z > max(400, exitspd * 0.7)))   // a ramp redirect upwards
+			if (Joke_WallFace(trace_endpos, normal, lo, hi))
+			{
+				if (cvar("hud_joke_debug")) print(sprintf("quake crash seen: slot %g, %.0f into the wall, %.0f -> %.0f u/s\n",
+				                                          b.pb_slot, lost, entry, exitspd));
+				QP_SceneSpawn(b.pb_slot, feet, normal, b.qw_pkv, b.pb_rang_y, lost);
+				b.qw_have = FALSE;
+				return;
+			}
+		}
+	}
+	if (!b.qw_have || h1 >= b.qw_pk)
+	{
+		b.qw_have = TRUE;
+		b.qw_pk = h1;
+		b.qw_pkv = vel;
+		b.qw_pkt = cltime;
 	}
 };

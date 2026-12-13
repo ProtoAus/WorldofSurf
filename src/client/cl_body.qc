@@ -189,6 +189,7 @@ vector(vector v) Body_Q32 =
 };
 
 float(float slot, vector org, vector velocity) QP_RemoteHidesBody;
+void(entity b) QP_BodyWatch;    // cl_quakecrash.qc (P2294)
 float() Body_Predraw =
 {
 	local float duck, quake;
@@ -279,13 +280,16 @@ float() Body_Predraw =
 		QP_Pose(self, org, self.pb_rang_y, self.pb_rfl & PBF_GROUND, duck == 1,
 		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)
-		if (Xmas_HatOn(self.pb_slot - 1)) Xmas_HatQuake(self);    // P2287
+		{
+			QP_Items(self, self.pb_slot - 1, TRUE);     // P2294: aura, crown or Santa hat (P2287), as on a stock body
+			QP_BodyWatch(self);                         // P2294: their wall crashes, seen here
+		}
 	}
 	else if (cltime == self.pb_pvst)    // P1698: no hat, crown or glow for a body the engine culls
 	{
 		kit = Inv_Public(self.pb_slot - 1);
 		Xmas_BodyCrash(self);
-		Inv_Draw(self, kit_y, kit_z, duck == 1, Xmas_HatOn(self.pb_slot - 1));   // P2287: off for a while after a crash
+		Inv_Draw(self, kit_y, Hats_Off(self.pb_slot - 1) ? 0 : kit_z, duck == 1, Xmas_HatOn(self.pb_slot - 1));   // P2287/P2294: off for a while after a crash
 	}
 	return PREDRAW_AUTOADD;
 };

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2294: Quake-model follow-ups (Lex, 13 Dec). Engine: r_quake_nearest (default 1) point-filters the Quake remaster player's skin (MDLF_QUAKELMPSKIN from the MD5 .lmp skin path; legacy texnums and colour-mapped images load IF_NEAREST). CSQC: hud_player items (aura, crown, Santa hat) on every Quake body, the card's Quake preview supersampled under vid_multisample, ducked crash dolls (scaled), knocked-off hats kept with the crash body, other players' crashes found from their movement (the live lobby engine sends none), cl_quake_crash / cl_quake_failragdoll / cl_quake_ragdoll_max / hud_crash_skip, a once-a-map crash warm-up (menu: two Controls rows). Client engine and client/menu QC; no server QC, mover, protocol or qcbuild change; an older engine keeps smooth Quake textures.
 # P2293: Christmas mode tuning. CSQC getlight(org, 1) reads the floor's lightmap on Source maps (FTESURF_GETLIGHT_LIGHTMAP; model_t.LightPointLightmap from the HL2 plugin behind plugmodeltail2293_name -- ship that plugin); the csprogs lights the deep snow and the trees/snowmen from it and an older engine keeps getlight's usual answer. Also lighter falling snow with PVS cells, streaks, deep snow that now draws (snowpatch2), colinblaster snow caps in PVS chunks (-lit2 meshes + gfx/winter/surf_colin_blaster_69000-chunks.txt), scripts/winter.shader entitylighting (client engine, plugin, CSQC, glsl, scripts, models; no mover, protocol or qcbuild change).
 # P2291: lobby finishes: a start-packet hitch, an unmeasured retry gap (60 s charged) and another attempt's map effect no longer make a run practice; check-gap results are not shown to players (client-visible flags masked on lobbies, owner history gets a filtered copy <rec>.o); every run post carries `inev=` and `why=`; tournament scores send `clean=0&why=`; `cmd timer` check readouts need developer or sv_cheats; lobby.cfg sv_mapcheck 0 (server QC + lobby.cfg; engine pin, mover, protocol and qcbuild unchanged).
 # P2292: surfd: run tags admin-only (Admin > Board, public recording copies), the admin review queue for marked runs, `inev=`/`why=` stored, tournament score flags, gc keeps admin reviews (backend only; engine pin, mover, protocol and qcbuild unchanged).
@@ -1034,7 +1035,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   3a28f90dfb9cd47fb83231b9a5bc47c66f100f33
+commit   936b55cc8be8929ac921c42247998b1653629882
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1046,8 +1047,8 @@ commit   3a28f90dfb9cd47fb83231b9a5bc47c66f100f33
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2293
-patch    2293
+tag      patch-2294
+patch    2294
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

@@ -41,6 +41,7 @@ void(float i) QP_PileFree =
 	QP_RemoveAftermath(e.qpa_gun);
 	QP_RemoveAftermath(e.qpa_axe);
 	if (e.qpa_pose) skel_delete(e.qpa_pose);
+	Hats_SceneGone(e);              // P2294: its knocked-off hats go with it
 	QP_RemoveAftermath(e);
 	qp_pile[i] = world;
 };
@@ -201,10 +202,50 @@ void() QP_PileSolidify =
 	}
 };
 
+// P2294 (Lex: "a ragdoll limit, like 5 models"): cl_quake_ragdoll_max crash bodies at once, counting the pile,
+// your crash body and other players' moving ones; the oldest kept body goes first, then the oldest moving
+// scene (never your own crash body, whose camera is on it).
+void() QP_EnforceLimit =
+{
+	local float lim, i, total, oldest, guard;
+	lim = bound(1, floor(cvar("cl_quake_ragdoll_max")), QP_PILE_MAX);
+	for (guard = 0; guard < QP_PILE_MAX + QP_REMOTE_MAX; guard += 1)
+	{
+		total = qp_doll ? 1 : 0;
+		for (i = 0; i < QP_PILE_MAX; i += 1)
+			if (qp_pile[i]) total += 1;
+		for (i = 0; i < QP_REMOTE_MAX; i += 1)
+			if (qp_remote[i]) total += 1;
+		if (total <= lim) return;
+		oldest = -1;
+		for (i = 0; i < QP_PILE_MAX; i += 1)
+		{
+			if (!qp_pile[i]) continue;
+			if (oldest < 0) oldest = i; // separate: QC's || would still read qp_pile[-1]
+			else if (qp_pile[i].qpa_kept < qp_pile[oldest].qpa_kept) oldest = i;
+		}
+		if (oldest >= 0)
+		{
+			QP_PileFree(oldest);
+			continue;
+		}
+		for (i = 0; i < QP_REMOTE_MAX; i += 1)
+		{
+			if (!qp_remote[i]) continue;
+			if (oldest < 0) oldest = i;
+			else if (qp_remote[i].qr_born < qp_remote[oldest].qr_born) oldest = i;
+		}
+		if (oldest < 0) return;
+		if (cvar("hud_joke_debug")) print("quake pile: ragdoll limit retired a body\n");
+		QP_RemoteFree(oldest);
+	}
+};
+
 void(float visible) QP_PileFrame =
 {
 	local float i, still, calm;
 	local entity e, gun, axe;
+	QP_EnforceLimit();              // P2294: also when the limit is lowered
 	if (!cvar("cl_quake_pileup"))
 	{
 		if (qp_pile_mode) QP_PileReset();

@@ -721,9 +721,27 @@ float(vector pos, string s) Av_Head =
   there is none at the stage -- and fullbrights what is left, so the body
   reads as its colour rather than as whatever light a void has.
 */
+// P2294: the preview anti-aliased like the 3D view. vid_multisample only multisamples a view that draws the
+// world (gl_rmain.c), and the preview has none; with MSAA on, the body is drawn at twice the card's pixel size
+// into a target cleared to clear, then filtered down onto the card (premultiplied: its edges blend into what
+// is behind, as the direct draw does). Any renderer with 3D views into targets; else the direct draw.
+var float av_prevgen = -1;
+void() Av_PrevMats =
+{
+	if (av_prevgen == inv_gen) return;
+	av_prevgen = inv_gen;
+	shaderforname(Inv_N("ftesurf/avprev_clr"),
+		"{\nprogram default2d\n{\nmap $whiteimage\nblendfunc gl_zero gl_zero\nrgbgen vertex\nalphagen vertex\n}\n}\n");
+	shaderforname(Inv_N("ftesurf/avprev_comp"), sprintf(
+		"{\nprogram default2d\n{\nmap $rt:%s\nblendfunc gl_one gl_one_minus_src_alpha\nrgbgen vertex\nalphagen vertex\n}\n}\n",
+		Inv_RT("p", "prev")));
+};
+
+#pragma warning disable F333        // VF_RT_COVERAGE is not in fteqcc's table (cl_hudcache.qc)
 void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 {
-	local vector cam, look, org;
+	local vector cam, look, org, feet, vs, ps, rts;
+	local float quake, ss, mid;
 
 	if (!av_prev)
 	{
@@ -734,13 +752,36 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	}
 
 	// Oscillate: sway on x, bob on z, yaw back and forth, so the colour catches the eye.
-	org = AV_STAGE + [sin(time * 1.3) * 16, 0, sin(time * 2.2) * 2];
-	setorigin(av_prev, org);
+	feet = AV_STAGE + [sin(time * 1.3) * 16, 0, sin(time * 2.2) * 2];
 	av_prev.angles = [0, sin(time * 0.7) * 40, 0];
 
 	Av_Dress(av_prev);
+	// P2294: your Quake avatar while Quake models are on (your Body and Belt on its ramps), standing idle.
+	quake = (qp_mi != 0);
+	org = feet;
+	mid = 31;
+	if (quake)
+	{
+		if (av_prev.modelindex != qp_mi) setmodelindex(av_prev, qp_mi);
+		av_prev.scale = QP_StandingScale();
+		av_prev.renderflags = QP_SWAPCOLORS;
+		av_prev.glowmod = '0 0 0';
+		av_prev.basebone = qp_spine;
+		av_prev.frame = av_prev.frame2 = av_prev.baseframe = av_prev.baseframe2 = QP_IDLE;
+		av_prev.lerpfrac = av_prev.baselerpfrac = 0;
+		org = feet + [0, 0, 24 * av_prev.scale];
+		mid = 28 * av_prev.scale;
+	}
+	else if (av_prev.renderflags & QP_SWAPCOLORS)
+	{
+		setmodel(av_prev, "models/player.iqm");
+		av_prev.scale = 0;
+		av_prev.renderflags = 0;
+		av_prev.basebone = av_prev.frame = av_prev.frame2 = av_prev.baseframe = av_prev.baseframe2 = 0;
+	}
+	setorigin(av_prev, org);
 
-	cam  = org + [120, -120, 44];
+	cam  = feet + [120, -120, 44 + mid - 31];
 	/*
 	  THE PITCH IS NEGATED, AND THAT IS WHY THE BODY SAT LOW IN THE FRAME.
 
@@ -756,11 +797,40 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	  This is the only vectoangles in the client, so there was nothing to compare
 	  it against -- cl_watch builds its pitch and yaw directly.
 	*/
-	look = vectoangles(org + '0 0 31' - cam);
+	look = vectoangles(feet + [0, 0, mid] - cam);
 	look_x = -look_x;
 
-	clearscene();
-	setproperty(VF_VIEWPORT, rpos, rsz);
+	ss = 1;
+	rts = '0 0 0';
+	// Not under an engine target (screenshot_mega, a capture): leaving ours would return to the screen, not to it.
+	if (cvar("vid_multisample") > 1)
+	if (Milk_Supported() || checkextension("FTESURF_RENDERTARGETS_3D"))
+	if (getproperty(VF_RT_COVERAGE) >= 0)
+	{
+		vs = getproperty(VF_SCREENVSIZE);
+		ps = getproperty(VF_SCREENPSIZE);
+		if (vs_x >= 1 && vs_y >= 1)
+		{
+			rts = [ceil(rsz_x * ps_x / vs_x) * 2, ceil(rsz_y * ps_y / vs_y) * 2, 0];
+			if (rts_x >= 8 && rts_y >= 8 && rts_x <= 4096 && rts_y <= 4096) ss = 2;
+		}
+	}
+	if (ss > 1)
+	{
+		Av_PrevMats();
+		setproperty(VF_RT_COVERAGE, 0);     // the card's queued 2D first
+		setproperty(VF_RT_DESTCOLOUR, Inv_RT("p", "prev"), 1, rts);
+		drawsubpic('0 0 0', rts, Inv_N("ftesurf/avprev_clr"), '0 0 0', '1 1 0', '0 0 0', 0, 0);
+		setproperty(VF_RT_COVERAGE, 0);     // the clear before the 3D
+		clearscene();
+		setproperty(VF_MIN, '0 0 0');
+		setproperty(VF_SIZE, rts);
+	}
+	else
+	{
+		clearscene();
+		setproperty(VF_VIEWPORT, rpos, rsz);
+	}
 	setproperty(VF_DRAWWORLD, 0);
 	setproperty(VF_ORIGIN, cam);
 	setproperty(VF_ANGLES, look);
@@ -777,10 +847,21 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	setproperty(VF_AFOV, 36);       // Patch 663: the body fills the card's column
 	addentity(av_prev);
 	Inv_GlowReset();
-	Inv_Draw(av_prev, kit_y, kit_z, FALSE, santa);
+	if (quake) QP_ItemsKit(av_prev, kit, santa, TRUE, TRUE);   // P2294: the head's Santa hat or crown, the aura
+	else Inv_Draw(av_prev, kit_y, kit_z, FALSE, santa);
 	renderscene();
+	if (ss > 1)
+	{
+		inv_glowdest = Inv_RT("p", "prev");     // the aura into the same target, in its pixels
+		Inv_GlowPass(FALSE);
+		inv_glowdest = "";
+		setproperty(VF_RT_DESTCOLOUR, "");
+		drawsubpic(rpos, rsz, Inv_N("ftesurf/avprev_comp"), '0 0 0', '1 1 0', '1 1 1', 1, 0);
+		return;
+	}
 	Inv_GlowPass(FALSE);            // P1230: the aura in the card, no world to test against
 };
+#pragma warning enable F333
 
 // Patch 772: cl_paint.qc compiles after this file.
 void() Paint_Clear;

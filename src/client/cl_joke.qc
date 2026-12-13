@@ -42,6 +42,26 @@ float() Joke_On =
 	return (mode == "" || mode == "surf");
 };
 
+// P2294: cl_quake_crash 1 = with the Quake avatar, a wall crash ragdolls even with the joke screens off (and with
+// no WASTED / YOU DIED unless they are on). Surf maps only, as the jokes.
+float() QP_RagdollCrash =
+{
+	local string mode;
+	if (!cvar("cl_quake_crash") || !qp_mi || !cvar("cl_quake_ragdoll")) return FALSE;
+	mode = serverkey("gamemode");
+	return (mode == "" || mode == "surf");
+};
+
+// The crash overlay's mode (1 WASTED, 2 YOU DIED, 3 either), or 0 when the joke text is off.
+float() Joke_CrashText =
+{
+	local float crash;
+	crash = Joke_On() ? floor(cvar("hud_crash")) : 0;
+	return (crash >= 1 && crash <= 3) ? crash : 0;
+};
+
+float() QP_CrashWanted = { return (Joke_CrashText() || QP_RagdollCrash()); };
+
 void() Joke_Init =
 {
 	registercvar("hud_jokes", "0", CVAR_ARCHIVE);           // P2228: the master switch
@@ -308,11 +328,11 @@ float(vector org, vector normal, float lo, float hi) Joke_WallFace =
 // wall stop over several render frames.
 void(vector org, vector vel, float mtype) Joke_Frame =
 {
-	local float dt, h1, crash, zoff, height, lo, hi, need, into, lost, seq, entryspeed, exitspeed, ducked;
+	local float dt, h1, crash, zoff, height, lo, hi, need, into, lost, seq, entryspeed, exitspeed, ducked, candoll;
 	local vector dir, dv, normal, center, delta;
 
-	crash = Joke_On() ? floor(cvar("hud_crash")) : 0;
-	if (crash < 1 || crash > 3 || mtype != MOVETYPE_WALK || getstatf(STAT_FS_HOLD) || getstatf(STAT_FS_PIN) > 0 || SaveEvent_Pending())
+	crash = Joke_CrashText();
+	if ((!crash && !QP_RagdollCrash()) || mtype != MOVETYPE_WALK || getstatf(STAT_FS_HOLD) || getstatf(STAT_FS_PIN) > 0 || SaveEvent_Pending())
 	{
 		jk_have = FALSE;
 		jk_rampuntil = 0;
@@ -383,9 +403,20 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 					if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.0f -> %.0f u/s)\n", lost, into, entryspeed, exitspeed));
 					if (!qp_doll && !qp_wallat)
 					{
-						Xmas_HatCrash(player_localnum, center, jk_pkv, normal);   // P2287
-						if (Joke_Crash(crash, QP_CanStartDoll()))
-							QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+						// P2294: a doll knocks the hats off itself and keeps them with the body (QP_StartDoll)
+						candoll = QP_CanStartDoll();
+						if (!candoll) Hats_KnockOff(player_localnum, world, '0 0 0', jk_pkv, normal);
+						if (crash)
+						{
+							if (Joke_Crash(crash, candoll))    // impact sound and blood even without a doll
+								QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+						}
+						else if (candoll)
+						{   // P2294: the plain ragdoll, no text or sting
+							jk_c_kind = 0;
+							jk_c_t0 = cltime;
+							QP_WallCrash(center, normal, jk_pkv, lost, cltime + JK_WASTED_T);
+						}
 					}
 					jk_have = FALSE;
 				}
@@ -398,6 +429,22 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 	}
 };
 
+// P2294: any key or click (not a repeat, not mouse motion) leaves the crash screen and camera at once, back to
+// you; hud_crash_skip 0 keeps them. The first 0.4 s are kept, or a strafe key held into the wall would skip it.
+#define JK_SKIP_GRACE 0.4
+void(float scanx) Joke_SkipKey =
+{
+	local float since;
+	if (!cvar("hud_crash_skip")) return;
+	if (qp_doll && qp_camready) since = cltime - qp_dollborn;
+	else if (jk_c_kind && cltime - jk_c_t0 < (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T)) since = cltime - jk_c_t0;
+	else return;
+	if (since < JK_SKIP_GRACE) return;
+	if (cvar("hud_joke_debug")) print(sprintf("crash: skipped by key %g after %.2fs\n", scanx, since));
+	if (qp_doll || qp_wallat) QP_CutCrash();     // the body stays (to the pile when pile-up is on)
+	else Joke_CutCrash();
+};
+
 void() Joke_FontCheck =
 {
 	if (jk_fontgen == ui_font_gen) return;
@@ -407,6 +454,22 @@ void() Joke_FontCheck =
 	// rest of the HUD is intentionally using nearest-neighbour filtering.
 	jk_font = loadfont("fsjoke_smooth", Font_Faces(FONT_FACE_DISP), "pixels=1 linear=1 96 160 224", -1, 0, 0);
 	if (!jk_font) jk_font = ui_font_display;
+};
+
+// P2294: QP_WarmDraw, into its target: the crash words at the font's three sizes, so the first crash makes no glyphs.
+void() Joke_Warm =
+{
+	local float i, sz;
+	Joke_FontCheck();
+	drawfont = jk_font;
+	for (i = 0; i < 3; i += 1)
+	{
+		sz = (i == 0) ? 96 : ((i == 1) ? 160 : 224);
+		drawstring('0 0 0', "WASTED", [sz, sz], '0.86 0.12 0.10', 1, 0);
+		drawstring('0 0 0', "YOU DIED", [sz, sz], '0.66 0.08 0.07', 1, 0);
+		drawstring('0 0 0', "GHEY x0123456789", [sz, sz], '1 0.28 0.72', 1, 0);
+	}
+	Font_Reset();
 };
 
 // Text centred on c, with a dark outline when ring > 0. Letters spaced by track * size.
@@ -540,11 +603,12 @@ float(float cmdargc) Joke_Command =
 	else if (!strcmp(what, "wasted")) Joke_Crash(1, !qp_doll && !qp_wallat);
 	else if (!strcmp(what, "died")) Joke_Crash(2, !qp_doll && !qp_wallat);
 	else if (!strcmp(what, "reset")) jk_streak = 0;
+	else if (!strcmp(what, "skip")) Joke_SkipKey(32);    // P2294 tests: as a press of space
 	else if (!strcmp(what, "status"))
 	{
 		print(sprintf("ghey: %s faces %g scored %g done %g failed %g streak %g\n", rw_map, rw_n, jk_s, jk_done, jk_failed, jk_streak));
 		print(sprintf("ghey: atlas %s %gx%g\n", rw_texture, jk_w, jk_h));
 	}
-	else print("joke_test ghey | wasted | died | reset | status | face <n> | goto <n>\n");
+	else print("joke_test ghey | wasted | died | reset | skip | status | face <n> | goto <n>\n");
 	return TRUE;
 };

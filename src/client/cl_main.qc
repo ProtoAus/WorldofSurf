@@ -2062,6 +2062,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputEvent =
 	Rewind_Track(evtype, scanx, chary); // Patch 477: ahead of every handler that may take a press
 	TASTimeline_RecipeTrack(evtype, scanx); // lossless supported-domain key pairing, not provenance
 	Chat_Track(evtype, scanx);      // round 25: and which presses are repeats, for the draft
+	// P2294: any fresh key or click leaves the crash screen/camera (not taken: the press still plays)
+	if (cl_input_real && evtype == IE_KEYDOWN && !chat_rep) Joke_SkipKey(scanx);
 
 	// Patch 617: the Steam link box, ahead of everything, and ONLY for an event
 	// the engine sent (see CSQC_InputEvent below).  It keeps its own account
@@ -2430,6 +2432,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		hud_external_view = QP_ApplyLiveView();
 	if (hud_external_view) worldonly = CL_SceneWorldOnly();
 	cl_scene_worldonly = worldonly;
+	QP_SelfItems();                 // P2294: your crown and aura, in a third-person view
 	if (cvar("cl_quake_clear"))
 	{
 		cvar_set("cl_quake_clear", "0");
@@ -2577,6 +2580,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (!worldonly)
 	{
 		Inv_GlowPass(TRUE);
+		QP_WarmDraw();              // P2294: once a map, the crash's skins/programs/glyphs into a small target
 		if (notmenu && !cleanview && !hud_external_view) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);
 		if (notmenu && !runpaint_on && !speedview && !hud_external_view) WP_ScopeDraw(scr);

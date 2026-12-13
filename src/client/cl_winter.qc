@@ -50,7 +50,6 @@ string(vector feet, float step) Xmas_QuakeStep;
 float() Xmas_SnowCover;
 float(float slot) Xmas_HatOn;
 void(entity e) Xmas_HatQuake;
-void(float slot, vector org, vector vel, vector normal) Xmas_HatCrash;
 void(entity b) Xmas_BodyCrash;
 
 float() Winter_ThemeActive =

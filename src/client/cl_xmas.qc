@@ -16,7 +16,7 @@
 .float xp_shade;               // P2293: a zone prop's brightness for its floor (Xmas_PropAdd)
 #define XMAS_PROPK 1.3         // P2293: a white prop as bright as the floor snow under it, surf_tensor2 screenshots (r_xmas_proplight scales it)
 #define XMAS_PATCHK 2.4        // P2293: a lightmap read to the world shader's light (its overbright), surf_tensor2 screenshots
-#define XMAS_HATS 8           // loose hats
+#define XMAS_HATS 24          // loose hats (P2294: a hat per kept crash body, 16 + 5 + 1 + spare)
 #define XMAS_GRADE "ftesurf/xmasgrade"   // scripts/winter.shader
 
 float xmas_on, xmas_coverok, xmas_gradefree, xmas_fogstate;
@@ -48,7 +48,10 @@ entity xh_wear;            // the worn Quake-head hat, added once per wearer
 entity xh_loose[XMAS_HATS];
 .vector xh_avel;
 .float xh_born, xh_rest;
-float xh_back[64];         // per slot: the hat is back on after this cltime
+.float xh_kind;            // P2294: 0 the Santa hat (a model), 1 the paper crown (polygons, xh_crown its colour 1-12)
+.float xh_crown, xh_rad;
+.entity xh_scene;          // P2294: the crash body it came off; it stays as long as that body (Hats_SceneGone)
+float xh_back[64];         // per slot: the worn hat (Santa or crown) is back on after this cltime
 float xh_tagmi, xh_head, xh_neck, xh_falls;
 
 entity xa_sleigh;
@@ -107,6 +110,19 @@ void() Xmas_LightProbe =
 
 // OpenGL only: the engine's Vulkan world programs have no snow (ENGINE_PATCHES P2287), so no snow steps there either.
 float() Xmas_SnowCover = { return (xmas_on && xmas_coverok && Milk_Supported() && cvar("r_xmas_floor") > 0); };
+// P2294: a crash knocked this player's hat (Santa or crown) off and it is not back on yet.
+float(float slot) Hats_Off =
+{
+	if (slot < 0 || slot >= 64) return FALSE;
+	return (cltime < xh_back[slot]);
+};
+
+// The crash is over (the local camera returned, a remote body retired): the hat is worn again.
+void(float slot) Hats_Back =
+{
+	if (slot >= 0 && slot < 64) xh_back[slot] = 0;
+};
+
 float(float slot) Xmas_HatOn =
 {
 	if (slot < 0 || slot >= 64) return FALSE;
@@ -665,37 +681,104 @@ vector(float slot) Xmas_HeadPos =
 	return '0 0 0';
 };
 
-void(float slot, vector org, vector vel, vector normal) Xmas_HatCrash =
+// The worn hat this slot would lose: 1 the Santa hat, 2 the crown, 0 none (or already off).
+float(float slot) Hats_Worn =
 {
-	local float i, oldest;
+	local vector kit;
+	if (Hats_Off(slot)) return 0;
+	if (xmas_havehat && Xmas_HatOn(slot)) return 1;
+	kit = Inv_Public(slot);
+	return (kit_z >= 1 && kit_z <= 12) ? 2 : 0;
+};
+
+// The loose hats that came off `scene` go with it (QP_FreeDoll, QP_RemoteFree, QP_PileFree).
+void(entity scene) Hats_SceneGone =
+{
+	local float i;
+	if (!scene) return;
+	for (i = 0; i < XMAS_HATS; i = i + 1)
+		if (xh_loose[i])
+		if (xh_loose[i].xh_scene == scene)
+		{
+			remove(xh_loose[i]);
+			xh_loose[i] = world;
+		}
+};
+
+// P2294 (was Xmas_HatCrash): a crash knocks the worn hat off -- the Santa hat or the paper crown. With a crash
+// body (`scene`) it leaves from that body's head and lasts as long as the body; without one it leaves from the
+// live head (or `at`) and fades after 12 s as before. Started clear of the wall it hit: from the body's centre
+// out to the head, stopping short of solid (a head pressed into the wall started inside it and never showed).
+void(float slot, entity scene, vector at, vector vel, vector normal) Hats_KnockOff =
+{
+	local float i, oldest, kind, sc;
 	local entity h;
-	local vector at, v;
-	if (!xmas_havehat || cvar("r_xmas_hatfall") <= 0 || !Xmas_HatOn(slot)) return;
-	at = Xmas_HeadPos(slot);
-	if (at == '0 0 0') at = org + '0 0 58';
-	oldest = 0;
+	local vector v, from, kit, box;
+	if (cvar("r_xmas_hatfall") <= 0) return;
+	kind = Hats_Worn(slot);
+	if (!kind) return;
+	sc = qp_mi ? QP_StandingScale() : 1;
+	if (scene && QP_HeadFrame(scene))
+	{
+		sc = scene.scale;
+		at = qp_headpos + qp_headup * (4 * sc);
+		from = scene.origin;
+	}
+	else
+	{
+		if (at == '0 0 0') at = Xmas_HeadPos(slot);
+		if (at == '0 0 0') return;
+		from = at - '0 0 24';
+	}
+	from = from + normal * 10;
+	box = '4 4 4';
+	tracebox(from, -box, box, at + normal * 4, MOVE_NOMONSTERS, world);
+	if (!trace_startsolid) at = trace_endpos;
+	oldest = -1;
 	for (i = 0; i < XMAS_HATS; i = i + 1)
 	{
 		if (!xh_loose[i]) { oldest = i; break; }
+		// a hat with no body goes before one that belongs to a kept body
+		if (oldest < 0) oldest = i;
+		else if ((xh_loose[i].xh_scene != world) < (xh_loose[oldest].xh_scene != world)) oldest = i;
+		else if ((xh_loose[i].xh_scene != world) == (xh_loose[oldest].xh_scene != world))
 		if (xh_loose[i].xh_born < xh_loose[oldest].xh_born) oldest = i;
 	}
 	if (xh_loose[oldest]) remove(xh_loose[oldest]);
 	h = spawn();
 	h.classname = "xmas_hat";
-	setmodel(h, "models/christmas/santa.iqm");
+	h.xh_kind = (kind == 2) ? 1 : 0;
+	if (kind == 2)
+	{
+		kit = Inv_Public(slot);
+		h.xh_crown = kit_z;
+		h.xh_rad = qp_mi ? 4.4 * sc : 11;     // as worn (QP_CrownQuake)
+	}
+	else
+	{
+		setmodel(h, "models/christmas/santa.iqm");
+		h.scale = qp_mi ? 0.62 * sc : 1;      // as it was worn (Xmas_HatQuake)
+	}
 	h.origin = at;
-	// Off the wall and up: what is left of the speed bounced back, plus a pop.
-	v = vel - normal * (vel * normal) * 1.4;
-	h.velocity = v * 0.3 + normal * 140 + [Xmas_Rand2() * 60, Xmas_Rand2() * 60, 280];
+	// P2294: a pop up and a little off the wall, sliding along it as the body does (QP_SeedDoll: 72% of at most
+	// 260 u/s). P2287 bounced what was left of the speed back off the wall, which threw the hat about 150 units
+	// out, past the crash camera, so it often seemed not to fall at all.
+	v = vel - normal * (vel * normal);
+	v_z = 0;
+	if (vlen(v) > 260) v = normalize(v) * 260;
+	h.velocity = v * 0.72 + normal * (35 + random() * 30) + [Xmas_Rand2() * 25, Xmas_Rand2() * 25, 190 + random() * 50];
 	h.xh_avel = [Xmas_Rand2() * 540, Xmas_Rand2() * 360, Xmas_Rand2() * 720];
 	h.angles = [0, vectoyaw(vel), 0];
 	h.xh_born = cltime;
-	h.scale = qp_mi ? 0.62 * QP_StandingScale() : 1;      // as it was worn (Xmas_HatQuake)
+	h.xh_scene = scene;
 	h.effects = EF_NOSHADOW;
 	h.colormod = '1 1 1';
 	xh_loose[oldest] = h;
-	xh_back[slot] = cltime + 6;
+	// Off until the crash is over (Hats_Back), or 6 s for a crash with no body (a stock body's, or no ragdoll).
+	if (slot >= 0 && slot < 64) xh_back[slot] = cltime + (scene ? 30 : 6);
 	xh_falls = xh_falls + 1;
+	if (cvar("hud_joke_debug"))
+		print(sprintf("hat: %s off slot %g at %v (body %g)\n", (kind == 2) ? "crown" : "Santa hat", slot, at, scene != world));
 };
 
 // Stock bodies get no crash event (cl_quakecrash.qc is Quake only): a wearer whose speed falls by more
@@ -706,7 +789,7 @@ void(entity b) Xmas_BodyCrash =
 {
 	local float s;
 	local vector dir, mid;
-	if (!Xmas_HatOn(b.pb_slot - 1) || cvar("r_xmas_hatfall") <= 0) { b.xh_spd = 0; return; }
+	if (!Hats_Worn(b.pb_slot - 1) || cvar("r_xmas_hatfall") <= 0) { b.xh_spd = 0; return; }
 	s = vlen([b.pb_rvel_x, b.pb_rvel_y, 0]);
 	if (b.xh_spd > 700 && s < b.xh_spd * 0.4 && cltime - b.xh_spdt < 0.2)
 	{
@@ -714,7 +797,7 @@ void(entity b) Xmas_BodyCrash =
 		mid = b.origin + '0 0 18';
 		tracebox(mid, '-16 -16 0', '16 16 36', mid + dir * 24, MOVE_NOMONSTERS, world);
 		if (trace_fraction < 1 && fabs(trace_plane_normal_z) < 0.7)
-			Xmas_HatCrash(b.pb_slot - 1, b.origin, b.xh_vel, trace_plane_normal);
+			Hats_KnockOff(b.pb_slot - 1, world, '0 0 0', b.xh_vel, trace_plane_normal);
 	}
 	b.xh_spd = s;
 	b.xh_vel = b.pb_rvel;
@@ -723,21 +806,32 @@ void(entity b) Xmas_BodyCrash =
 
 void() Xmas_HatsFrame =
 {
-	local float i, dt, age, vn;
+	local float i, dt, age, vn, tall, hasfreed;
 	local entity h;
-	local vector p, v, n;
+	local vector p, v, n, box, lo;
 	dt = bound(0, frametime, 0.05);
+	hasfreed = checkbuiltin(wasfreed);
 	for (i = 0; i < XMAS_HATS; i = i + 1)
 	{
 		h = xh_loose[i];
 		if (!h) continue;
 		age = cltime - h.xh_born;
-		if (age > 12 || age < 0) { remove(h); xh_loose[i] = world; continue; }
+		// P2294: a hat that came off a crash body stays while the body does (its frees remove it too)
+		if (h.xh_scene)
+		{
+			if (hasfreed)
+			if (wasfreed(h.xh_scene)) { remove(h); xh_loose[i] = world; continue; }
+			if (age < 0) { remove(h); xh_loose[i] = world; continue; }
+		}
+		else if (age > 12 || age < 0) { remove(h); xh_loose[i] = world; continue; }
+		box = h.xh_kind ? [h.xh_rad, h.xh_rad, h.xh_rad] : '4 4 0';
+		lo = h.xh_kind ? -box : '-4 -4 0';
+		if (!h.xh_kind) box = '4 4 6';
 		if (!h.xh_rest)
 		{
 			h.velocity_z = h.velocity_z - 800 * dt;
 			p = h.origin + h.velocity * dt;
-			tracebox(h.origin, '-4 -4 0', '4 4 6', p, MOVE_NOMONSTERS, world);
+			tracebox(h.origin, lo, box, p, MOVE_NOMONSTERS, world);
 			if (trace_fraction < 1 && !trace_startsolid)
 			{
 				h.origin = trace_endpos;
@@ -749,7 +843,7 @@ void() Xmas_HatsFrame =
 				if (n_z > 0.7 && vlen(h.velocity) < 70)
 				{
 					h.xh_rest = TRUE;
-					h.angles = [0, h.angles_y, 78];     // on its side
+					h.angles = [0, h.angles_y, h.xh_kind ? 90 : 78];     // on its side
 				}
 			}
 			else if (!trace_startsolid)
@@ -758,8 +852,17 @@ void() Xmas_HatsFrame =
 				h.xh_rest = TRUE;
 			if (!h.xh_rest) h.angles = h.angles + h.xh_avel * dt;
 		}
-		h.alpha = bound(0.01, (12 - age) / 2, 1);
-		addentity(h);
+		if (h.xh_scene) h.alpha = (h.xh_scene.alpha > 0) ? h.xh_scene.alpha : 1;   // fades with its body
+		if (cvar("hud_joke_debug") >= 3) print(sprintf("hat %g: %v rest %g alpha %g\n", i, h.origin, h.xh_rest, h.alpha));
+		else h.alpha = bound(0.01, (12 - age) / 2, 1);
+		if (h.xh_kind)
+		{
+			tall = h.xh_rad * (14 / 11);
+			makevectors(h.angles);
+			Inv_CrownAt(h.origin - v_up * (tall * 0.5), v_up, v_forward, h.xh_rad, tall, h.xh_crown, h.alpha);
+		}
+		else
+			addentity(h);
 	}
 };
 
@@ -1042,7 +1145,7 @@ float(string cmd) Xmas_ConsoleCommand =
 	{	// tests: your own hat as if you had hit a wall in front of you at 900 u/s
 		makevectors([0, getproperty(VF_ANGLES_Y), 0]);
 		fwd = v_forward;
-		Xmas_HatCrash(player_localnum, pmove_org, fwd * 900, -fwd);
+		Hats_KnockOff(player_localnum, world, '0 0 0', fwd * 900, -fwd);
 		return TRUE;
 	}
 	if (strcmp(argv(0), "xmas_info")) return FALSE;   // tokenized by CSQC_ConsoleCommand

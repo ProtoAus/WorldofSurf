@@ -21,6 +21,20 @@
 
 ## next
 
+### P2294 Quake models: items, crashes and ragdolls
+
+- With Quake models on, Quake players wear their ice aura, paper crown or Santa hat, and the Player card shows your Quake soldier in your colours.
+- The Player card's body is now anti-aliased when you use MSAA.
+- The Quake skin is drawn pixel-sharp, as in Quake. r_quake_nearest 0 smooths it.
+- Crashing while crouched now ragdolls too, and the camera cuts to your body.
+- A crash knocks your Santa hat or crown off. It now always falls where you can see it, and it stays as long as your body does.
+- With Quake models on you now see other players crash into walls and ragdoll, whether or not they have Quake.
+- New setting Crash ragdoll (on by default): crashes ragdoll with Quake models on even with the joke screens off, so no WASTED or YOU DIED text.
+- Press any key or click to leave the crash camera and get straight back to playing.
+- New setting Fail ragdoll: leave your body where a fail teleport took you.
+- cl_quake_ragdoll_max sets how many ragdolls stay at once (1 to 16); the oldest go first.
+- The first crash on a map no longer stutters: the Quake crash models, sounds and physics load when the map starts.
+
 ### P2293 Christmas mode tuning
 
 - Falling snow is lighter: fewer, smaller and fainter flakes, with softer glints.

@@ -33,10 +33,30 @@ void() QP_PileStatus;
 void(float handle) QP_TrackBlood;
 float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath;
 float(entity e, float pose, string tag, float extent) QP_RagPlace;
+// P2294: later files
+vector(float slot) Inv_Public;
+void(entity body, float outline, float hat, float duck, float santa) Inv_Draw;
+void(vector base, vector up, vector fwd, float rad, float tall, float hat, float alpha) Inv_CrownAt;
+float(float slot) Hats_Off;
+float(float slot) Hats_Worn;
+void(float slot, entity scene, vector at, vector vel, vector normal) Hats_KnockOff;
+void(entity scene) Hats_SceneGone;
+void(float slot) Hats_Back;
+void() QP_EnforceLimit;
+float() Joke_On;
+void() Joke_Warm;
+float() QP_CrashWanted;             // cl_joke.qc: the joke text or the plain ragdoll wants wall crashes
+void() QP_WarmFree;
+float qp_warmstage, qp_warmdrawn;   // P2294 warm-up (QP_WarmFrame / QP_WarmDraw)
+float qf_ok, qf_snapt, qf_failat;   // P2294 fail body (QP_FailTrack)
+entity(float slot, vector org, vector normal, vector vel, float yaw, float loss) QP_SceneSpawn;
+#ifndef VF_RT_COVERAGE
+#define VF_RT_COVERAGE  226     // engine Patch 871; not in fteqcc's table (cl_hudcache.qc)
+#endif
 entity qp_self, qp_doll, qp_ghost;
 float qp_selfstat, qp_dolluntil, qp_wallat, qp_local_shots, qp_remote_shots, qp_splats, qp_dolls;
 float qp_lastfire, qp_shotsounds, qp_impacts, qp_wallforce;
-float qp_pose, qp_walluntil, qp_dollborn, qp_dollmid, qp_saveseq;
+float qp_pose, qp_walluntil, qp_dollborn, qp_dollmid, qp_saveseq, qp_dollworst;
 float qp_camready, qp_grounded, qp_groundfalls, qp_cracks, qp_drops;
 float qp_groundtime, qp_fallspeed;
 float qp_bodymi, qp_gunmi, qp_axemi;
@@ -54,6 +74,8 @@ float qp_blood_ready[9], qp_blood_count;
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg;
+.float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
+.float qr_haspose; // P2294: a scene that brought its own pose (the fail body), not the live body's
 
 float(string path) QP_Exists =
 {
@@ -77,6 +99,13 @@ void() QP_Register =
 	registercvar("cl_quake_blood", "1", CVAR_ARCHIVE);
 	registercvar("cl_quake_sfx", "1", CVAR_ARCHIVE);
 	registercvar("cl_quake_impact_volume", "0.8", CVAR_ARCHIVE);
+	// P2294 (Lex, 13 Dec): the ragdoll without the joke text, a body left at a fail teleport, a body limit,
+	// and any key out of the crash camera.
+	registercvar("cl_quake_crash", "1", CVAR_ARCHIVE);        // wall crashes ragdoll even with the joke screens off
+	registercvar("cl_quake_failragdoll", "0", CVAR_ARCHIVE);  // 1: a body where a fail teleport took you, 2: any teleport
+	registercvar("cl_quake_ragdoll_max", "16", CVAR_ARCHIVE); // crash bodies kept at once (1-16), oldest go first
+	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
+	registercvar("cl_quake_warm", "1", 0);                     // 0: skip the crash warm-up (A/B tests)
 	registercommand("quake_player_status");
 	registercommand("quake_clear");
 };
@@ -88,6 +117,7 @@ void(string reason, float keep) QP_FreeDoll =
 	if (qp_camready && checkbuiltin(quake_camera_audio)) quake_camera_audio(FALSE);
 	qp_camready = FALSE;
 	if (!qp_doll) return;
+	Hats_Back(player_localnum);   // P2294: worn again once the camera is back (the next crash knocks it off again)
 	if (qp_dolluntil && cvar("hud_joke_debug"))
 		print(sprintf("quake doll: retired (%s) after %.3fs\n", reason, cltime - qp_dollborn));
 	if (keep)
@@ -120,6 +150,7 @@ void(string reason, float keep) QP_FreeDoll =
 	}
 	if (qp_pose) skel_delete(qp_pose);
 	qp_pose = 0;
+	Hats_SceneGone(qp_doll);    // P2294: its knocked-off hats go with it
 	remove(qp_doll);
 	qp_doll = world;
 	qp_dolluntil = 0;
@@ -138,6 +169,10 @@ void() QP_Reset =
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = 0;
 	qp_mount_retry = qp_physics_retry = 0;
 	qp_bodymi = qp_gunmi = qp_axemi = 0;
+	QP_WarmFree();                              // P2294
+	qp_warmstage = qp_warmdrawn = 0;
+	qf_ok = FALSE;
+	qf_snapt = qf_failat = 0;
 };
 
 string(float index) QP_BloodMaterial =
@@ -649,8 +684,10 @@ float() QP_CanStartDoll =
 {
 	if (!qp_mi || !QP_Chase() || !cvar("cl_quake_ragdoll")) return FALSE;
 	if (!checkbuiltin(skel_ragupdate)) return FALSE;
-	// The authored collision shapes are standing size.
-	if ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) || !QP_Exists(QP_DOLL)) return FALSE;
+	// P2294: ducked too. The scaled doll (0.85 of standing) needs skel_ragupdate_scaled; an older engine's
+	// authored shapes are standing size only.
+	if ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) && !checkbuiltin(skel_ragupdate_scaled)) return FALSE;
+	if (!QP_Exists(QP_DOLL)) return FALSE;
 	if (checkbuiltin(quake_player_physics))
 	if (!quake_player_physics()) return FALSE;
 	return cvar_type("physics_box3d_unitscale") != 0;
@@ -658,9 +695,10 @@ float() QP_CanStartDoll =
 
 void() QP_StartDoll =
 {
-	if (qp_hitducked || !QP_CanStartDoll()) return;
+	if ((qp_hitducked && !checkbuiltin(skel_ragupdate_scaled)) || !QP_CanStartDoll()) return;   // Joke_Frame knocked the hats off
 	QP_FreeDoll("replaced", TRUE);
 	qp_doll = spawn();
+	qp_doll.qr_slot = player_localnum + 1;     // P2294: whose items (QP_ItemsKit)
 	qp_doll.colormap = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
@@ -685,6 +723,7 @@ void() QP_StartDoll =
 	{
 		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok);
 		qp_dollborn = cltime;
+		qp_dollworst = 0;
 		qp_dolluntil = qp_walluntil;
 		qp_dollmid = FALSE;
 		qp_camready = FALSE;
@@ -698,9 +737,15 @@ void() QP_StartDoll =
 			qp_axe = QP_Drop(qp_doll, qp_pose, qp_axemi, TRUE, qp_wallnormal, qp_wallvel, qp_wallforce);
 		}
 		qp_dolls += 1;
-		if (cvar("hud_joke_debug")) print("quake doll: spawned\n");
+		if (cvar("hud_joke_debug")) print(sprintf("quake doll: spawned (ducked %g, scale %g)\n", qp_hitducked, qp_doll.scale));
+		Hats_KnockOff(player_localnum, qp_doll, '0 0 0', qp_wallvel, qp_wallnormal);   // P2294: kept with the body
+		QP_EnforceLimit();
 	}
-	if (!qp_dolluntil) QP_FreeDoll("initialization failed", FALSE);
+	if (!qp_dolluntil)
+	{
+		QP_FreeDoll("initialization failed", FALSE);
+		Hats_KnockOff(player_localnum, world, '0 0 0', qp_wallvel, qp_wallnormal);
+	}
 };
 
 void() Joke_CutCrash;
@@ -848,6 +893,321 @@ void(vector hip) QP_DollLanding =
 	QP_BodySound(trace_endpos, bound(0.20, qp_fallspeed / 440, 0.65), FALSE);
 };
 
+// ---- P2294: the hud_player items on Quake bodies ----
+
+// The head's position, up (neck to head) and the body's facing across it, for whatever Quake model e wears
+// (the live avatar or the crash body: the same bones, two model indexes, so two cached lookups).
+float qp_hd_mi[2], qp_hd_head[2], qp_hd_neck[2], qp_hd_next;
+vector qp_headpos, qp_headup, qp_headfwd;
+float(entity e) QP_HeadFrame =
+{
+	local float i;
+	local vector h, n;
+	if (!e || !e.modelindex) return FALSE;
+	i = (qp_hd_mi[0] == e.modelindex) ? 0 : ((qp_hd_mi[1] == e.modelindex) ? 1 : -1);
+	if (i < 0)
+	{
+		i = qp_hd_next;
+		qp_hd_next = 1 - qp_hd_next;
+		qp_hd_mi[i] = e.modelindex;
+		qp_hd_head[i] = gettagindex(e, "Head");
+		qp_hd_neck[i] = gettagindex(e, "Neck");
+	}
+	if (qp_hd_head[i] <= 0 || qp_hd_neck[i] <= 0) return FALSE;
+	h = QP_Tag(e, qp_hd_head[i]);
+	n = QP_Tag(e, qp_hd_neck[i]);
+	qp_headup = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
+	makevectors([0, e.angles_y, 0]);
+	qp_headfwd = v_forward - qp_headup * (v_forward * qp_headup);
+	qp_headfwd = (vlen(qp_headfwd) > 0.01) ? normalize(qp_headfwd) : v_forward;
+	qp_headpos = h;
+	return TRUE;
+};
+
+// The paper crown seated round the Quake head (the stock crown is 11 round and 14 tall on a 62-unit body).
+void(entity e, float hat) QP_CrownQuake =
+{
+	if (!QP_HeadFrame(e)) return;
+	Inv_CrownAt(qp_headpos + qp_headup * (1.2 * e.scale), qp_headup, qp_headfwd, 4.4 * e.scale, 5.6 * e.scale,
+	            hat, (e.alpha > 0) ? e.alpha : 1);
+};
+
+// kit as Inv_Public gives it (y the ice aura, z the crown colour 1-12); santa 1 = the Santa hat is worn.
+void(entity e, vector kit, float santa, float aura, float hats) QP_ItemsKit =
+{
+	if (aura && kit_y) Inv_Draw(e, TRUE, 0, FALSE, 0);
+	if (!hats) return;
+	if (santa == 1) Xmas_HatQuake(e);
+	else if (kit_z >= 1 && kit_z <= 12) QP_CrownQuake(e, kit_z);
+};
+
+// A visible Quake body of player `slot` (0-based) wearing what they have on, minus a hat a crash knocked off.
+void(entity e, float slot, float aura) QP_Items =
+{
+	QP_ItemsKit(e, Inv_Public(slot), Xmas_HatOn(slot), aura, !Hats_Off(slot));
+};
+
+// The local avatar in a third-person view (cl_main, once hud_external_view is known). Its Santa hat is drawn
+// with the avatar in QP_SelfFrame (RF_EXTERNALMODEL hides both in first person); the crown is polygons,
+// which no render flag hides, so it waits for an external view.
+// The aura's mask pass draws a copy without RF_EXTERNALMODEL: its own view need not count as external.
+entity qp_selfaura;
+void() QP_SelfItems =
+{
+	local vector kit;
+	if (!qp_mi || !qp_self || qp_doll || !hud_external_view) return;
+	kit = Inv_Public(player_localnum);
+	QP_ItemsKit(qp_self, kit, 0, FALSE, !Hats_Off(player_localnum) && !Xmas_HatOn(player_localnum));
+	if (!kit_y) return;
+	if (!qp_selfaura) qp_selfaura = spawn();
+	if (qp_selfaura.modelindex != qp_self.modelindex) setmodelindex(qp_selfaura, qp_self.modelindex);
+	setorigin(qp_selfaura, qp_self.origin);
+	qp_selfaura.angles = qp_self.angles;
+	qp_selfaura.scale = qp_self.scale;
+	qp_selfaura.colormap = qp_self.colormap;
+	qp_selfaura.renderflags = qp_self.renderflags & ~RF_EXTERNALMODEL;
+	qp_selfaura.basebone = qp_self.basebone;
+	qp_selfaura.frame = qp_self.frame; qp_selfaura.frame2 = qp_self.frame2; qp_selfaura.lerpfrac = qp_self.lerpfrac;
+	qp_selfaura.baseframe = qp_self.baseframe; qp_selfaura.baseframe2 = qp_self.baseframe2;
+	qp_selfaura.baselerpfrac = qp_self.baselerpfrac;
+	Inv_Draw(qp_selfaura, TRUE, 0, FALSE, 0);
+};
+
+// ---- P2294: cl_quake_failragdoll, the body a fail teleport leaves behind ----
+// Each live frame keeps the drawn pose; a jump of more than 160 units in one frame (not a save load) keeps the
+// frame before it. Mode 1 spawns that body when the server counts a stage fail within 1.5 s of the jump
+// (STAT_FS_STAGEFAILS), mode 2 at every jump. No camera cut: you keep playing from where it put you.
+vector qf_feet, qf_vel, qf_snapfeet, qf_snapvel;
+float qf_yaw, qf_f[7], qf_snap[7], qf_snapyaw, qf_fails, qf_saveseq, qf_spawned;
+void(vector feet) QP_FailTrack =
+{
+	local float mode, fails, seq, i;
+	local entity e;
+	mode = floor(cvar("cl_quake_failragdoll"));
+	fails = getstatf(STAT_FS_STAGEFAILS);
+	if (fails > qf_fails && qf_ok) qf_failat = cltime;
+	qf_fails = fails;
+	seq = SaveEvent_Seq();
+	if (mode < 1 || !cvar("cl_quake_ragdoll"))
+	{
+		qf_snapt = 0;
+		qf_saveseq = seq;
+		return;
+	}
+	// More than this frame's travel could explain (fast and at a low frame rate is not a teleport).
+	if (qf_ok && seq == qf_saveseq && vlen(feet - qf_feet) > max(160, vlen(qf_vel) * clframetime * 2 + 64))
+	{
+		qf_snapfeet = qf_feet;
+		qf_snapvel = qf_vel;
+		qf_snapyaw = qf_yaw;
+		for (i = 0; i < 7; i += 1) qf_snap[i] = qf_f[i];
+		qf_snapt = cltime;
+	}
+	qf_saveseq = seq;
+	if (!qf_snapt) return;
+	if (mode >= 2 || (qf_failat && fabs(qf_failat - qf_snapt) < 1.5))
+	{
+		qf_snapt = qf_failat = 0;
+		e = QP_SceneSpawn(player_localnum + 1, qf_snapfeet, '0 0 0', qf_snapvel, qf_snapyaw, 0);
+		if (!e) return;
+		e.frame = qf_snap[0]; e.frame2 = qf_snap[1]; e.lerpfrac = qf_snap[2];
+		e.baseframe = qf_snap[3]; e.baseframe2 = qf_snap[4]; e.baselerpfrac = qf_snap[5];
+		e.scale = qf_snap[6];
+		e.qr_haspose = TRUE;
+		qf_spawned += 1;
+		if (cvar("hud_joke_debug")) print(sprintf("quake fail body: left at %v\n", qf_snapfeet));
+	}
+	else if (cltime - qf_snapt > 1.5)
+		qf_snapt = 0;   // no fail counted: a map teleport, not a fail
+};
+
+// After QP_Pose: the pose a later jump would leave behind.
+void(vector feet) QP_FailKeep =
+{
+	qf_ok = TRUE;
+	qf_feet = feet;
+	qf_vel = pmove_vel;
+	qf_yaw = qp_self.angles_y;
+	qf_f[0] = qp_self.frame; qf_f[1] = qp_self.frame2; qf_f[2] = qp_self.lerpfrac;
+	qf_f[3] = qp_self.baseframe; qf_f[4] = qp_self.baseframe2; qf_f[5] = qp_self.baselerpfrac;
+	qf_f[6] = qp_self.scale;
+};
+
+// ---- P2294: warm everything a first crash would load (Lex: the first crash stuttered) ----
+// Sounds are precached; a throwaway doll (body, gun and axe rigs) far below the map makes Box3D build the map's
+// collision (P2281 measured ~42 ms, once a map) and reads the .doll files; QP_WarmDraw draws the crash models,
+// crown, Santa hat, blood and the joke text once into a small render target, so their skins, programs and
+// glyphs are made now rather than at the crash cut.
+float qp_warmat, qp_warmpose;
+entity qp_warm[3];
+
+void() QP_WarmSounds =
+{
+	local float i;
+	local string snd;
+	for (i = 0; i < 25; i += 1)
+	{
+		if (i < 3) snd = sprintf("physics/flesh/flesh_impact_hard%g.wav", i + 1);
+		else if (i < 6) snd = sprintf("physics/body/body_medium_impact_soft%g.wav", i - 2);
+		else if (i < 9) snd = sprintf("physics/concrete/concrete_impact_hard%g.wav", i - 5);
+		else if (i < 15) snd = sprintf("physics/body/body_medium_impact_hard%g.wav", i - 8);
+		else if (i < 19) snd = sprintf("player/footsteps/concrete%g.wav", i - 14);
+		else if (i == 19) snd = "physics/flesh/flesh_bloody_break.wav";
+		else if (i == 20) snd = "wos_quake/step.wav";
+		else if (i == 21) snd = "wos_quake/shot.wav";
+		else if (i == 22) snd = "wos_quake/axe.wav";
+		else if (i == 23) snd = "weapons/knife/knife_slash1.wav";
+		else snd = "weapons/usp/usp1.wav";
+		if (QP_Exists(strcat("sound/", snd))) precache_sound(snd);
+	}
+};
+
+void() QP_WarmFree =
+{
+	local float i;
+	local entity e;
+	for (i = 0; i < 3; i += 1)
+	{
+		e = qp_warm[i];
+		if (!e) continue;
+		if (e.skeletonindex)
+		{
+			skel_ragupdate(e, "cleardoll", 0);
+			skel_delete(e.skeletonindex);
+		}
+		remove(e);
+		qp_warm[i] = world;
+	}
+	if (qp_warmpose) skel_delete(qp_warmpose);
+	qp_warmpose = 0;
+};
+
+// From QP_SelfFrame: once a map, as soon as the physics backend is attached.
+void() QP_WarmFrame =
+{
+	local entity e;
+	local float drops;
+	if (qp_warmstage >= 2 || !cvar("cl_quake_warm")) return;
+	if (qp_warmstage == 1)
+	{
+		if (cltime < qp_warmat) return;
+		QP_WarmFree();
+		qp_warmstage = 2;
+		if (cvar("hud_joke_debug")) print("quake player: crash assets warmed\n");
+		return;
+	}
+	if (!qp_mi || !cvar("cl_quake_ragdoll") || !checkbuiltin(skel_ragupdate)) return;
+	if (checkbuiltin(quake_player_physics))
+	if (!quake_player_physics()) return;
+	if (!cvar_type("physics_box3d_unitscale")) return;
+	QP_WarmSounds();
+	if (!QP_Exists(QP_DOLL)) { qp_warmstage = 2; return; }
+	e = spawn();
+	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
+	e.scale = QP_StandingScale();
+	setorigin(e, pmove_org - '0 0 8192');
+	e.basebone = qp_spine;
+	e.frame = e.frame2 = e.baseframe = e.baseframe2 = QP_RUN;
+	qp_warm[0] = e;
+	qp_warmpose = skel_create(e.modelindex);
+	e.skeletonindex = skel_create(e.modelindex, 1);
+	if (qp_warmpose && e.skeletonindex)
+	if (skel_build(qp_warmpose, e, e.modelindex, 0, 0, 0))
+	if (QP_RagStart(e, QP_DOLL, qp_warmpose))
+	if (qp_bodymi)
+	{
+		drops = qp_drops;
+		qp_warm[1] = QP_Drop(e, qp_warmpose, qp_gunmi, FALSE, '0 0 1', '0 0 0', 0);
+		qp_warm[2] = QP_Drop(e, qp_warmpose, qp_axemi, TRUE, '0 0 1', '0 0 0', 0);
+		qp_drops = drops;   // not a real drop (quake_player_status)
+	}
+	qp_warmstage = 1;
+	qp_warmat = cltime + 0.3;   // a few physics steps, also with r_ragdoll_async's one-frame lag
+};
+
+// cl_main, after the main view and the aura pass (Inv_GlowPass's save/restore pattern): once per map.
+#pragma warning disable F333        // VF_RT_COVERAGE is not in fteqcc's table (cl_hudcache.qc)
+void() QP_WarmDraw =
+{
+	local vector vmin, vsz, fov, org, ang, stage, fwd;
+	local float mind, maxd, persp, dw, dc, ds, i, mi;
+	local entity e[4];
+	if (qp_warmdrawn || !qp_mi || !qp_self || !cvar("cl_quake_warm")) return;
+	qp_warmdrawn = TRUE;
+	if (!Milk_Supported() && !checkextension("FTESURF_RENDERTARGETS_3D")) return;
+	vmin = getproperty(VF_MIN);
+	vsz = getproperty(VF_SIZE);
+	fov = getproperty(VF_FOV);
+	org = getproperty(VF_ORIGIN);
+	ang = getproperty(VF_ANGLES);
+	mind = getproperty(VF_MINDIST);
+	maxd = getproperty(VF_MAXDIST);
+	persp = getproperty(VF_PERSPECTIVE);
+	dw = getproperty(VF_DRAWWORLD);
+	dc = getproperty(VF_DRAWCROSSHAIR);
+	ds = getproperty(VF_DRAWENGINESBAR);
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_RT_DESTCOLOUR, "qp/warm", 1, '64 64 0');
+	clearscene();
+	stage = '0 0 65536';
+	setproperty(VF_MIN, '0 0 0');
+	setproperty(VF_SIZE, '64 64 0');
+	setproperty(VF_FOV, '90 90 0');
+	setproperty(VF_ORIGIN, stage);
+	setproperty(VF_ANGLES, '0 0 0');
+	setproperty(VF_DRAWWORLD, 0);
+	for (i = 0; i < 4; i += 1)
+	{
+		mi = (i == 0) ? qp_bodymi : ((i == 1) ? qp_gunmi : ((i == 2) ? qp_axemi : qp_mi));
+		e[i] = world;
+		if (!mi) continue;
+		e[i] = spawn();
+		setmodelindex(e[i], mi);
+		e[i].colormap = player_localnum + 1;
+		e[i].renderflags = QP_SWAPCOLORS;
+		e[i].basebone = qp_spine;
+		e[i].frame = e[i].frame2 = e[i].baseframe = e[i].baseframe2 = QP_IDLE;
+		setorigin(e[i], stage + [96, (i - 1.5) * 20, -10]);
+		e[i].angles = [0, 180, 0];
+		addentity(e[i]);
+	}
+	if (e[3])
+	{
+		Xmas_HatQuake(e[3]);
+		makevectors('0 0 0');
+		Inv_CrownAt(stage + '96 0 24', '0 0 1', v_forward, 7, 9, 1, 1);
+	}
+	if (qp_blood_count)
+	{
+		fwd = stage + '80 0 0';
+		R_BeginPolygon(QP_BloodMaterial(qp_blood_ready[0]), 0);
+		R_PolygonVertex(fwd + '0 -8 -8', '0 0 0', '1 1 1', 1);
+		R_PolygonVertex(fwd + '0 8 -8', '1 0 0', '1 1 1', 1);
+		R_PolygonVertex(fwd + '0 8 8', '1 1 0', '1 1 1', 1);
+		R_PolygonVertex(fwd + '0 -8 8', '0 1 0', '1 1 1', 1);
+		R_EndPolygon();
+	}
+	renderscene();
+	Joke_Warm();    // the WASTED / YOU DIED glyphs, into the same target
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_MIN, vmin);
+	setproperty(VF_SIZE, vsz);
+	setproperty(VF_FOV, fov);
+	setproperty(VF_ORIGIN, org);
+	setproperty(VF_ANGLES, ang);
+	setproperty(VF_MINDIST, mind);
+	setproperty(VF_MAXDIST, maxd);
+	setproperty(VF_PERSPECTIVE, persp);
+	setproperty(VF_DRAWWORLD, dw);
+	setproperty(VF_DRAWCROSSHAIR, dc);
+	setproperty(VF_DRAWENGINESBAR, ds);
+	setproperty(VF_RT_DESTCOLOUR, "");
+	for (i = 0; i < 4; i += 1)
+		if (e[i]) remove(e[i]);
+	if (cvar("hud_joke_debug")) print("quake player: crash models, hats, blood and joke text drawn once\n");
+};
+#pragma warning enable F333
+
 // Ghost_DrawBodyAt: the body you left behind (ghost, spectate, Jargon) as the Quake avatar.
 // feet are the stand-in's feet, so GoldSrc needs the same hull-centre fix as QP_SelfFrame.
 float(vector feet, float yaw) QP_DrawGhost =
@@ -860,6 +1220,7 @@ float(vector feet, float yaw) QP_DrawGhost =
 	QP_Pose(qp_ghost, feet, yaw, pmove_onground, getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED, FALSE, FALSE);
 	qp_ghost.alpha = cvar("ghost_alpha");
 	addentity(qp_ghost);
+	QP_Items(qp_ghost, player_localnum, TRUE);   // P2294: aura, crown or Santa hat, as the stock stand-in wears them
 	return TRUE;
 };
 
@@ -870,10 +1231,11 @@ void(float liveview) QP_SelfFrame =
 	local float wev, seq, weapon, chase, duck, blend;
 	local vector feet, ang, hip, worldhip, dollorg;
 	if (!qp_mi) return;
+	QP_WarmFrame();                 // P2294: once a map
 	chase = QP_Chase();
 	if (qp_doll)
 	{
-		if (!liveview || !chase || !cvar("cl_quake_ragdoll") || !cvar("hud_jokes") || !cvar("hud_crash") || intermission)
+		if (!liveview || !chase || !cvar("cl_quake_ragdoll") || !QP_CrashWanted() || intermission)
 			QP_FreeDoll("view exit", TRUE);
 		else if (cltime >= qp_dolluntil) QP_FreeDoll("joke complete", TRUE);
 	}
@@ -889,6 +1251,7 @@ void(float liveview) QP_SelfFrame =
 		qp_selfstat = -1;
 		if (qp_self) { qp_self.qp_shotat = qp_self.qp_burst = 0; qp_self.qp_dtbase = 0; }
 		QP_FreeDoll("view exit", TRUE);
+		qf_ok = FALSE;              // P2294: no fail body across a view change
 		return;
 	}
 	if (qp_selfstat >= 0)
@@ -906,7 +1269,9 @@ void(float liveview) QP_SelfFrame =
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	qp_self.colormap = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
+	QP_FailTrack(feet);             // P2294: before this frame's pose replaces the one a jump leaves behind
 	QP_Pose(qp_self, feet, ang_y, pmove_onground, duck, FALSE, FALSE);
+	QP_FailKeep(feet);
 	if (qp_wallat)
 	{
 		if (chase && cltime < qp_walluntil)
@@ -951,10 +1316,12 @@ void(float liveview) QP_SelfFrame =
 				if (QP_RagPlace(qp_gun, qp_pose, "Gun", 36)) addentity(qp_gun);
 				if (qp_axe)
 				if (QP_RagPlace(qp_axe, qp_pose, "Axe", 28)) addentity(qp_axe);
+				qp_dollworst = max(qp_dollworst, clframetime);
 				if (!qp_dollmid && cltime - qp_dollborn >= 0.5)
 				{
 					qp_dollmid = TRUE;
-					if (cvar("hud_joke_debug")) print(sprintf("quake doll: active at %.3fs\n", cltime - qp_dollborn));
+					if (cvar("hud_joke_debug")) print(sprintf("quake doll: active at %.3fs (worst frame since the cut %.1f ms, crash %g)\n",
+					                                          cltime - qp_dollborn, qp_dollworst * 1000, qp_dolls));
 					if (cvar("hud_joke_debug") >= 2)
 						print(sprintf("quake doll: drop travel gun %.1f, axe %.1f\n", QP_DropTravel(qp_gun, "Gun"), QP_DropTravel(qp_axe, "Axe")));
 				}
@@ -963,6 +1330,7 @@ void(float liveview) QP_SelfFrame =
 				dollorg = qp_doll.origin;
 				qp_doll.origin = dollorg + qp_dollblend * (blend * blend);
 				addentity(qp_doll);
+				QP_ItemsKit(qp_doll, Inv_Public(player_localnum), 0, TRUE, FALSE);   // P2294: the ice aura on the body
 				qp_doll.origin = dollorg;
 				return;
 			}
