@@ -493,8 +493,10 @@ float(int root) MF_OnlineTake =
 {
 	local int arr, row;
 	local float i, n, stage, page, pages, total;
-	local string name, status, map, activity;
+	local string name, status, map, activity, who, addr;
 	// P2270: no sharing switch; `visible` and `sharing_link` (P2266) are not read.
+	// P2296: `who` (picture, account page) and `addr` (a public lobby's join target) are optional: an older
+	// service sends neither, and one that fails its check is dropped, not the list.
 	arr = json_find_object_child(root, "players");
 	if (!arr) return FALSE;
 	n = json_get_length(arr);
@@ -513,8 +515,13 @@ float(int root) MF_OnlineTake =
 		map = json_get_string(json_find_object_child(row, "map"));
 		activity = json_get_string(json_find_object_child(row, "activity"));
 		if (!strcmp(name, "") || (strcmp(status, "Main menu") && strcmp(status, "Playing") && strcmp(status, "Spectating"))) break;
-		bufstr_set(stage, i, sprintf("\"%s\" \"%s\" \"%s\" \"%s\"", uri_escape(substring(name, 0, 64)),
-			uri_escape(status), uri_escape(substring(map, 0, 64)), uri_escape(substring(activity, 0, 24))));
+		who = json_get_string(json_find_object_child(row, "who"));
+		if (!MF_WhoSafe(who)) who = "";
+		addr = json_get_string(json_find_object_child(row, "addr"));
+		if (!strcmp(map, "") || strlen(addr) > 64 || !ui_addr_ok(addr) || !ui_host_allowed(addr)) addr = "";
+		bufstr_set(stage, i, sprintf("\"%s\" \"%s\" \"%s\" \"%s\" %s \"%s\"", uri_escape(substring(name, 0, 64)),
+			uri_escape(status), uri_escape(substring(map, 0, 64)), uri_escape(substring(activity, 0, 24)),
+			(who == "") ? "-" : who, uri_escape(addr)));
 	}
 	if (i != n) { buf_del(stage); return FALSE; }
 	buf_del(mf_online_rows);
@@ -717,11 +724,81 @@ string(string map, string activity) MF_Activity =
 	return activity;
 };
 
+// P2296: one player row at Online Players' height, for both lists: picture, name (released -> 1, the account
+// page) and a status line "pre" + map + "post" whose map is a link when `maplink` (released -> 2, their lobby).
+// Name and map underline under the cursor (Patch 991's map link).
+#define MF_ROW_H 43
+float(string id, vector rp, float w, float room, string who, string name, string pre, string map, string post,
+      vector col, float a, float maplink) MF_Row =
+{
+	local float hit, x, mw, safe;
+	local string s;
+	hit = 0;
+	safe = MF_WhoSafe(who);
+	sui_style_box(rp, [w, MF_ROW_H], 8, SUI_THEME_WELL, SUI_THEME_EDGE, a);
+	if (!safe || !MP_Draw(rp + '6 6 0', 31, who, a))
+	{	// no picture (yet): the name's first letter on a chip
+		sui_roundbox(rp + '6 6 0', '31 31 0', 7, SUI_THEME_CHIP, a);
+		s = strtoupper(substring(strdecolorize(name), 0, 1));
+		sui_text(rp + [6 + (31 - stringwidth(s, TRUE, '16 16 0')) * 0.5, 14], '16 16 0', s, COL_DIM, a, 0);
+	}
+	if (safe)
+	{
+		sui_action_element(rp + '6 6 0', '31 31 0', strcat(id, "a"), sui_noop);
+		if (sui_is_released(strcat(id, "a"))) hit = 1;
+	}
+	s = ui_fit_text(name, room, SZ_ROW);
+	if (safe)
+	{
+		sui_action_element(rp + '44 3 0', [min(room, stringwidth(s, TRUE, SZ_ROW)), 20], strcat(id, "n"), sui_noop);
+		if (sui_is_hovered(strcat(id, "n")))
+			sui_fill(rp + '44 22 0', [min(room, stringwidth(s, TRUE, SZ_ROW)), 1], COL_TEXT, a, 0);
+		if (sui_is_released(strcat(id, "n"))) hit = 1;
+	}
+	sui_text(rp + '44 5 0', SZ_ROW, s, COL_TEXT, a, 0);
+	s = ui_fit_text(pre, room, '12 12 0');
+	sui_text(rp + '44 25 0', '12 12 0', s, col, a, 0);
+	x = 44 + stringwidth(s, TRUE, '12 12 0');
+	if (strcmp(map, ""))
+	{
+		mw = room - (x - 44) - stringwidth(post, TRUE, '12 12 0');
+		s = ui_fit_text(map, max(16, mw), '12 12 0');
+		mw = stringwidth(s, TRUE, '12 12 0');
+		if (maplink)
+		{
+			sui_action_element(rp + [x, 22], [mw, 18], strcat(id, "m"), sui_noop);
+			if (sui_is_hovered(strcat(id, "m")))
+				sui_fill(rp + [x, 38], [mw, 1], col, a, 0);
+			if (sui_is_released(strcat(id, "m"))) hit = 2;
+		}
+		sui_text(rp + [x, 25], '12 12 0', s, col, a, 0);
+		x = x + mw;
+	}
+	if (strcmp(post, "") && room - (x - 44) > 16)
+		sui_text(rp + [x, 25], '12 12 0', ui_fit_text(post, room - (x - 44), '12 12 0'), col, a, 0);
+	return hit;
+};
+
+// P2296: an Online Players map click -- the lobby the service named (checked by MF_OnlineTake), as a friend's join.
+void(string addr, string map) MF_OnlineJoin =
+{
+	if (ui_join_busy()) { MF_OnlineNote("A map is already being joined."); return; }
+	if (clientstate() == 2 && !strcmp(serverkey("ip"), addr)) { m_close(); return; }   // already there
+	ui_eventfog_target("");
+	ui_join_cancel();
+	if (!ui_prejoin(addr, map))
+	{
+		localcmd(sprintf("connect %S\n", addr));
+		ms_query_stale = TRUE;
+		m_close();
+	}
+};
+
 void(vector pos, vector size) MF_Draw =
 {
-	local float i, rel, online, menuonline, at, fresh, alpha, flag, room, bw;
+	local float i, rel, online, menuonline, at, fresh, alpha, flag, room, bw, hit;
 	local vector rp;
-	local string who, nm, server, map, status, id, ago, activity, label;
+	local string who, nm, server, map, status, ago, activity, label;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	fresh = MF_Fresh();
@@ -751,7 +828,7 @@ void(vector pos, vector size) MF_Draw =
 				status = strcat(status, " -- ", mf_note);
 		}
 		sui_text('16 52 0', '12 12 0', ui_fit_text(status, size_x - 32, '12 12 0'), COL_DIM, 1, 0);
-		sui_list_view_begin("mf_list", '12 76 0', [size_x - 24, size_y - 88], [size_x - 38, 64], mf_count, mf_scroll, [0, 8]);
+		sui_list_view_begin("mf_list", '12 76 0', [size_x - 24, size_y - 88], [size_x - 38, MF_ROW_H], mf_count, mf_scroll, [0, 5]);
 		rp = '0 0 0';
 		for (i = sui_list_item(rp); i > -1; i = sui_list_item(rp))
 		{
@@ -768,8 +845,7 @@ void(vector pos, vector size) MF_Draw =
 			activity = at >= 7 ? uri_unescape(argv(6)) : "";
 			activity = MF_Activity(map, activity);     // tokenizes: every argv above is read
 			alpha = (online || menuonline) ? 1 : 0.45;
-			room = size_x - 114;
-			sui_style_box(rp, [size_x - 38, 64], 8, SUI_THEME_WELL, SUI_THEME_EDGE, alpha);
+			room = size_x - 92;
 			// P1198: a button at the right (Message, or Add back) takes its width from the row;
 			// a narrow sidebar gets the short label rather than a name squeezed to nothing.
 			bw = 0;
@@ -783,47 +859,33 @@ void(vector pos, vector size) MF_Draw =
 			}
 			else if (rel == 2 && !MF_Direct() && MF_WhoSafe(who)) bw = 82;
 			if (bw) room = room - bw - 10;
-			if (MF_WhoSafe(who))
-			{
-				if (!MP_Draw(rp + '10 10 0', 44, who, alpha))
-					sui_roundbox(rp + '10 10 0', '44 44 0', 8, SUI_THEME_CHIP, alpha);
-				sui_action_element(rp + '10 10 0', '44 44 0', strcat("mf_avatar", who), sui_noop);
-				if (sui_is_released(strcat("mf_avatar", who))) MStats_Player(who);
-			}
-			id = strcat("mf_profile", who);
-			sui_action_element(rp + '64 8 0', [room, 24], id, sui_noop);
-			sui_text(rp + '64 12 0', SZ_ROW, ui_fit_text(nm, room, SZ_ROW), COL_TEXT, alpha, 0);
-			if (sui_is_released(id) && MF_WhoSafe(who)) MStats_Player(who);
 			status = fresh ? "Offline" : "Checking...";
 			if (rel == 1) status = "Added -- waiting for them";
 			if (rel == 2) status = "Added you";
 			if (rel == 4) status = "Blocked";
 			if (menuonline) status = "Main menu";
 			if (online)
+				hit = MF_Row(strcat("mf_r", who), rp, size_x - 38, room, who, nm, "", map,
+				             strcmp(activity, "") ? strcat("  ", activity) : "", SUI_THEME_GOOD, alpha, TRUE);
+			else
 			{
-				status = strcat(ui_fit_text(map, max(16, room - stringwidth(activity, TRUE, '12 12 0') - 8), '12 12 0'), "  ", activity);
-				id = strcat("mf_join", who);
-				sui_action_element(rp + '64 32 0', [room, 24], id, sui_noop);
-				// Patch 991: underline the map under the cursor, so it reads as a link.
-				if (sui_is_hovered(id))
-					sui_fill(rp + '64 49 0', [min(room, stringwidth(ui_fit_text(map,
-					         max(16, room - stringwidth(activity, TRUE, '12 12 0') - 8), '12 12 0'),
-					         TRUE, '12 12 0')), 1], SUI_THEME_GOOD, alpha, 0);
-				// The location is the join target, never the profile/name row.
-				if (sui_is_released(id) && MF_WhoSafe(who))
-				if (!ui_join_busy())
-				{
-					if (!MF_Direct()) localcmd(sprintf("friends_menu_join %s\n", who));
-					else MF_Join(who);
-				}
+				if (rel == 3 && flag == 2) status = strcat("Last seen: ", map);
+				hit = MF_Row(strcat("mf_r", who), rp, size_x - 38, room, who, nm, status, "", "",
+				             menuonline ? SUI_THEME_GOOD : COL_DIM, alpha, FALSE);
 			}
-			else if (rel == 3 && flag == 2) status = strcat("Last seen: ", map);
-			sui_text(rp + '64 36 0', '12 12 0', ui_fit_text(status, room, '12 12 0'), (online || menuonline) ? SUI_THEME_GOOD : COL_DIM, alpha, 0);
+			if (hit == 1 && MF_WhoSafe(who)) MStats_Player(who);
+			// The location is the join target, never the profile/name row.
+			if (hit == 2 && MF_WhoSafe(who))
+			if (!ui_join_busy())
+			{
+				if (!MF_Direct()) localcmd(sprintf("friends_menu_join %s\n", who));
+				else MF_Join(who);
+			}
 			if (rel == 2 && !MF_Direct() && MF_WhoSafe(who))
-			if (ui_button(strcat("mf_add", who), rp + [size_x - 46 - bw, 20], [bw, 24], "Add back"))
+			if (ui_button(strcat("mf_add", who), rp + [size_x - 46 - bw, 10], [bw, 24], "Add back"))
 				localcmd(sprintf("friends_menu_add %s\n", who));
 			if (rel == 3 && MF_WhoSafe(who))
-			if (ui_button(strcat("mf_msg", who), rp + [size_x - 46 - bw, 20], [bw, 24], label, MC_Unread(who) > 0))
+			if (ui_button(strcat("mf_msg", who), rp + [size_x - 46 - bw, 10], [bw, 24], label, MC_Unread(who) > 0))
 				MC_Message(who, nm);
 		}
 		sui_list_view_end();
@@ -833,9 +895,9 @@ void(vector pos, vector size) MF_Draw =
 
 void(vector pos, vector size) MF_OnlineDraw =
 {
-	local float cy, i, fresh, bw;
+	local float cy, i, fresh, bw, hit;
 	local vector rp;
-	local string headline, name, status, map, activity;
+	local string headline, name, status, map, activity, who, addr;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	cy = 52;
@@ -871,19 +933,21 @@ void(vector pos, vector size) MF_OnlineDraw =
 		if (mf_online_count && size_y > cy + 12)
 		{
 			sui_list_view_begin("mf_online_list", [12, cy], [size_x - 24, size_y - cy - 12],
-			                    [size_x - 38, 43], mf_online_count, mf_online_scroll, [0, 5]);
+			                    [size_x - 38, MF_ROW_H], mf_online_count, mf_online_scroll, [0, 5]);
 			rp = '0 0 0';
 			for (i = sui_list_item(rp); i > -1; i = sui_list_item(rp))
 			{
-				if (tokenize(bufstr_get(mf_online_rows, i)) != 4) continue;
+				if (tokenize(bufstr_get(mf_online_rows, i)) != 6) continue;
 				name = uri_unescape(argv(0)); status = uri_unescape(argv(1));
 				map = uri_unescape(argv(2)); activity = uri_unescape(argv(3));
-				if (strcmp(map, "")) status = strcat(status, " -- ", map);
-				activity = MF_Activity(map, activity);
-				if (strcmp(activity, "")) status = strcat(status, " / ", activity);
-				sui_style_box(rp, [size_x - 38, 43], 8, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-				sui_text(rp + '10 5 0', SZ_ROW, ui_fit_text(name, size_x - 58, SZ_ROW), COL_TEXT, 1, 0);
-				sui_text(rp + '10 24 0', '12 12 0', ui_fit_text(status, size_x - 58, '12 12 0'), SUI_THEME_GOOD, 1, 0);
+				who = argv(4); addr = uri_unescape(argv(5));
+				activity = MF_Activity(map, activity);     // tokenizes: every argv above is read
+				if (strcmp(map, "")) status = strcat(status, " -- ");
+				if (strcmp(activity, "")) activity = strcat(" / ", activity);
+				hit = MF_Row(sprintf("mf_on%g_", i), rp, size_x - 38, size_x - 92, who, name, status, map, activity,
+				             SUI_THEME_GOOD, 1, strcmp(addr, "") != 0);
+				if (hit == 1 && MF_WhoSafe(who)) MStats_Player(who);
+				if (hit == 2 && strcmp(addr, "")) MF_OnlineJoin(addr, map);
 			}
 			sui_list_view_end();
 		}

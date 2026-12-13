@@ -1105,22 +1105,24 @@ class Friends(unittest.TestCase):
         # P2270: no opt-in, and a P2266 hide is no longer read.
         self.db.execute("INSERT INTO social_online_sharing VALUES(?,0,?)", (IDS[2], self.now + 60))
         self.db.commit()
-        menu = dict(name="Bob", status="Main menu", map="", activity="")
-        third = dict(menu, name="Third")
+        # P2296: each row's public mark; a join address only in a public lobby.
+        menu = dict(name="Bob", status="Main menu", map="", activity="", who=A.who_of(IDS[1]), addr="")
+        third = dict(menu, name="Third", who=A.who_of(IDS[2]))
+        lobby = "127.0.0.1:27510"
         self.assertEqual(self.online()["players"], [menu, third])
         self.assertEqual(self.menu_read(self.menu_form())["friends"], [])
         r = self.post("/api/social/poll", roster=json.dumps([
             {"token": self.tokens[1], "activity": "Bonus 2"}]))
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.online()["players"], [dict(menu, status="Playing", map="surf_test", activity="Bonus 2"), third])
+        self.assertEqual(self.online()["players"], [dict(menu, status="Playing", map="surf_test", activity="Bonus 2", addr=lobby), third])
         self.now += 1
         r = self.post("/api/social/poll", roster=json.dumps([
             {"token": self.tokens[1], "activity": "Spectating"}]))
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.online()["players"], [dict(menu, status="Spectating", map="surf_test"), third])
+        self.assertEqual(self.online()["players"], [dict(menu, status="Spectating", map="surf_test", addr=lobby), third])
         self.db.execute("INSERT INTO tournament_nodes(node,seen) VALUES(?,?)", ("p27510", self.now))
         self.db.commit()
-        self.assertEqual(self.online()["players"][0], dict(menu, status="Spectating", map="surf_test"))
+        self.assertEqual(self.online()["players"][0], dict(menu, status="Spectating", map="surf_test", addr=lobby))
         self.db.execute("INSERT INTO tournament_reservations(node,match_id) VALUES(?,?)", ("p27510", "private"))
         self.db.execute("DELETE FROM tournament_nodes")
         self.db.commit()

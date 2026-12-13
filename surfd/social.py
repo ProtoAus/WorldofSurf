@@ -223,18 +223,20 @@ def presence(db, sid, now, lobby_ttl):
 
 
 def online_players(db, sid, now, lobby_ttl, page):
-    """Latest verified lobby or menu presence per linked account; no join targets."""
+    """Latest verified lobby or menu presence per linked account. P2296: each row's
+    public mark (`who`, as Friends and the boards give it) and, in a public lobby, its
+    join address -- the lobby list already shows; never a tournament's private game."""
     # Start at fresh presence, not all accounts/install history. A live lobby
     # wins over a menu heartbeat still expiring from this or another install.
     rows = db.execute("""
         WITH live AS (
-            SELECT s.steamid,s.token,s.seen,l.map,1 AS in_game,
+            SELECT s.steamid,s.token,s.seen,l.map,l.addr,1 AS in_game,
                    EXISTS (SELECT 1 FROM tournament_reservations t WHERE t.node=l.node) AS private_game
             FROM social_sessions s JOIN lobbies l ON l.node=s.node
             JOIN keylinks k ON k.pub=s.pub AND k.steamid=s.steamid
             WHERE s.seen>? AND s.seen<=? AND s.issued>? AND l.last_seen>?
             UNION ALL
-            SELECT m.steamid,m.pub,m.seen,'',0,0 FROM social_menu_presence m
+            SELECT m.steamid,m.pub,m.seen,'','',0,0 FROM social_menu_presence m
             JOIN keylinks k ON k.pub=m.pub AND k.steamid=m.steamid
             WHERE m.seen>? AND m.seen<=?
         ), ranked AS (
@@ -242,7 +244,7 @@ def online_players(db, sid, now, lobby_ttl, page):
                 PARTITION BY steamid ORDER BY in_game DESC,seen DESC,token) AS picked
             FROM live
         )
-        SELECT r.token,r.seen,r.map,r.in_game,r.private_game,a.name,
+        SELECT r.steamid,r.token,r.seen,r.map,r.addr,r.in_game,r.private_game,a.name,
                COUNT(*) OVER () AS total
         FROM ranked r JOIN accounts a ON a.steamid=r.steamid
         WHERE r.picked=1 AND a.banned_at=0
@@ -256,11 +258,12 @@ def online_players(db, sid, now, lobby_ttl, page):
         return online_players(db, sid, now, lobby_ttl, 0)
     players = []
     for row in rows:
-        status, mapname, activity = "Main menu", "", ""
+        status, mapname, activity, addr = "Main menu", "", "", ""
         if row["in_game"]:
             status = "Playing"
             if not row["private_game"]:
                 mapname = row["map"][:64]
+                addr = (row["addr"] or "")[:64]
                 sample = _activities.get(row["token"])
                 if sample and sample[:2] == (row["seen"], row["map"]):
                     if sample[2] == "Spectating":
@@ -268,7 +271,8 @@ def online_players(db, sid, now, lobby_ttl, page):
                     else:
                         activity = sample[2]
         players.append(dict(name=accounts.game_name(row["name"]), status=status,
-                            map=mapname, activity=activity))
+                            map=mapname, activity=activity, who=accounts.who_of(row["steamid"]),
+                            addr=addr))
     total = rows[0]["total"] if rows else 0
     # visible=1: a 0.1.90 menu requires the field.
     return dict(ok=1, visible=1, players=players, page=page,
