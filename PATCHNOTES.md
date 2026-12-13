@@ -21,6 +21,10 @@
 
 ## next
 
+### P2309 Ragdolls in Source maps fall limp
+
+- Ragdolls placed in Source maps (bhop_canals, ahop_outlands...) now flop limp to the ground as they do in Source, then lie still. cl_src_ragdoll 0 keeps them posed.
+
 ### P2312 Server hitches no longer swallow your inputs
 
 - When a lobby server hitched for a moment, a few of your moves could be thrown away, so you were pulled back along your line a little. Those moves are kept now. Needs the updated lobby server.

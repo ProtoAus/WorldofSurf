@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2309 Source map ragdolls (worldofsurf-29, 13 Dec)
+
+- P2309: bhop_canals start: the woman by the red toolbox (and the other ragdolls on the map) falls limp onto the floor
+  a moment after the map loads and stays there; nothing stands stiff in the air. cl_src_ragdoll 0 + reconnect shows the
+  old posed model.
+- Rides the next update (client engine + HL2 plugin + csprogs). Limit: one frame of ~0.8 s at spawn on bhop_canals (Box3D builds the map collision; Quake-model players already had it).
+
 ## P2310-P2312 (worldofsurf-db, 13 Dec)
 
 - P2310: in a lobby race or a tournament round, spectate someone mid-run, come back and finish: the time counts (the clock includes the time spent watching). Not rig-tested in a real race/tournament.
