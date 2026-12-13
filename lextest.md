@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2305 Soft barriers (worldofsurf-29, 13 Dec)
+
+- P2305: surf_beyond2, ride a tube section (stage with the curved tubes): you should glide through without
+  falling out the bottom, keeping your speed; at 300 ms ping no snapping inside the tube, also with cl_netfps
+  raised (needs the next client release's engine for the high-cl_netfps case).
+- bhop_cooksassistant's castle gates now use the real CS:GO rule (light braking at the entrance, full stop at the far face): a quick playthrough.
+- Rides the next update: lobby qwprogs + csprogs together with the client engine (predmove_ticks).
+
 ## P2307 See-through sorting (worldofsurf-29, alpha)
 
 - surf_antagonist2, bonus 4 arch: the B4 / BY NIKKI sign sits in front of the chain-link fence behind it (r_blendsort_walk 0 shows the old order).

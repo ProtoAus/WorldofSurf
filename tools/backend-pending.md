@@ -1,5 +1,12 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 13 Dec 2026: PENDING — P2305 reccheck knows the `softbarrier` header key (worldofsurf-29)
+
+Not live. The game tools copy of tools/reccheck.py (and the sweep's) must come from WorldofSurf main at or after the P2305
+records commit in the same generation as the lobby progs that write `softbarrier 1` (P2305's run latch). Until then
+the live reccheck logs "header key 'softbarrier' is not part of v9" per run (reccheck.py ~1110; logged, nothing
+escalates it). No schema change. Acceptance: tools/test_reccheck.py (1505/0).
+
 ## 13 Dec 2026: PENDING — P2296 Online Players marks/links, P2298 champion full picture (worldofsurf-29)
 
 Not live. Rides the next generation (from live 971aa908, with P2292's members); runtime members from WorldofSurf main at or

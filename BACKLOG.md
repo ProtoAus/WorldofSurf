@@ -219,9 +219,27 @@ causes below are the reports' evidence, not yet reproduced unless said.
   ramp"); our rig stays at floor height there. Not traced.
 - `!b N` mispredicts at 300 ms: Akatosh's report surf_forgotten_20261206_170352 has a 14,753 u error at the impulse-242
   teleport to bonus 4 (the warp ops of P1706 cover !r/!m and loads, not the bonus jump).
-- trigger_softbarrier is inert except on bhop_cooksassistant (P2138's scoped braking, a guessed 0.8 decay, no client
-  mirror). 21 on 4 maps (surf_beyond2, bhop_challenjour, kz_slidebober). KSF's surf_beyond2 run bhops the floors inside
-  them at ~4000 u/s and shows no braking; Momentum's CTriggerSoftBarrier (m_vecPushDir at 0x70c) not decoded.
+- P2305 implements trigger_softbarrier from CS:GO's CTriggerSoftBarrier; not yet compared with a KSF surf_beyond2 replay
+  (the old note said KSF's run bhops the floors inside them at ~4000 u/s with no braking), and pm_verify has not been run
+  on a finished run through a barrier. bhop_cooksassistant's two barriers moved from P2138's guessed brake to the real
+  rule (playthrough pending); bhop_challenjour and kz_slidebober were not on this PC.
+- (P2305 review 1) pm_verify re-seeds origin AND velocity from every `speed` warp, so position is unchecked while a body
+  sits in a barrier (already true on every-tick setspeed pads; barriers widen it to whole tube sections). Possible fix: a
+  velocity-only warp kind, or a HOLD when the replayed origin differs from the warp's origin -- after a corpus sweep of
+  existing `speed` rows. Site: engine sv_ccmds.c recsim warp apply.
+- (P2305 review 1) surfd/recplot.py caps markers at 2000 and track records at 4000 (recplot.py:27, :492); every barrier
+  tick adds a `speed` warp, so long barrier time can push a run's later split/finish markers out of the plot.
+- (P2305 review 3, older than P2305) cl_scores.qc Scores_ReadHeader stops after 32 header lines; a 0.1.91 file already
+  has `flags` on line 34 (P2305's `softbarrier` moves it to 35), so those rows keep rec_sb_rowflags -1; the comments at
+  sv_timer.qc ~6812/~6843 claiming the read reaches `flags` are stale.
+- (P2305, no fix) a teleport and a barrier in the same command: the client mirror tests overlap once, at the pre-trigger
+  end position, while the server re-tests at the current origin after the teleport (as every predicted trigger kind).
+- surf_gigapede's glass boxes (Lex 13 Dec, "incorrect alpha sorting"): three see-through groups drawn in fixed order --
+  glass/prodwndwa windows (blend), gigapede/leviwarptransp lava ($additive), beautiful_glass/red Refract (capture, last,
+  map order) -- where Source sorts them together. Trial changes (refract panes back to front; additive faces into P2307's
+  walk order; branch p2314-refract-wip in FTESurf-worktrees/mapfix-20261213-29/refract/engine) moved <2.3% of pixels at
+  Lex's views, so the wrong look is not reproduced. Needs Lex's viewpos + screenshot or a Source reference; then fold
+  Refract into P2307's walk order.
 - surf_beyond2: "tunnel transitions that don't preserve speed" are not teleports (KSF's clean run teleports nowhere);
   need Akatosh's exact spot. Its sky (whitedwarf, six 1024 BGR888 faces packed in the map) was not looked at in game;
   the map switches between four env_fog_controllers per player.

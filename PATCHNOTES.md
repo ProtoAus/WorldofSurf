@@ -21,6 +21,10 @@
 
 ## next
 
+### P2305 Soft barriers hold you up
+
+- surf_beyond2's tubes now catch you like in CS:GO: falling slows the deeper you sink, you keep all your sideways speed, and you no longer drop through into a reset. Smooth on a high ping too.
+
 ### P2307 See-through surfaces in the right order
 
 - See-through surfaces of different materials now draw back to front, as in Source: surf_antagonist2's fence no longer draws over the sign in front of it.
