@@ -33,7 +33,7 @@ float ui_gfx_waterbudget;       // LOCAL native renderer + loaded plugin capabil
 float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on this native renderer + plugin
 float gfx_movers_off;           // P1423: vbsp_movers 0, read once a frame (CSQC_UpdateView) by the mover predraws
 
-#define GFX_ROWS     41         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_ROWS     42         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -605,6 +605,8 @@ string(float row) Gfx_Def =
 	if (row == 40) return "r_shadows_casters|Model casters|1 2 0|Players only;Automatic;All models||OpenGL shadow maps: Automatic is players only on GoldSrc and all eligible models elsewhere. World geometry and moving brush entities have separate rules.";
 	// P2276: engine speed blur (OpenGL). Live, the next frame; no pass below r_speedblur_minspeed.
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
+	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
+	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
 
 	return "";
 };
@@ -689,6 +691,8 @@ string(float row) Gfx_Inert =
 		return "OpenGL only";
 	if (row == 41 && !Milk_Supported())
 		return "OpenGL only";
+	if (row == 42 && !Milk_Supported())
+		return "OpenGL only";       // the Vulkan vmt/detail copy (r_vmtvulkan.h) keeps the map's distance
 	if (row == 39 || row == 40)
 	{
 		if (cvar("r_shadows") != 2 && !(cvar("r_shadows") == -1 && cvar("vk_source_effects_active")))
@@ -929,8 +933,8 @@ string(float tab) Gfx_TabRows =
 	if (tab == 4)
 	{
 		if (Gfx_Cheats())
-			return "14 12 13 30 4 17 18 19 20";
-		return "14 12 13 30 4 17 18";
+			return "14 12 13 30 42 4 17 18 19 20";
+		return "14 12 13 30 42 4 17 18";
 	}
 	return "38 39 40 21 22 23 24 25 26";
 };
