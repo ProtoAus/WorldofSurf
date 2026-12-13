@@ -40,6 +40,14 @@
 - New setting cl_noclipsmooth_time (Settings > Controls > Noclip weight): how long noclip takes to speed up and stop, from 50 ms (snappy) to 1500 ms (very floaty).
 - Works in local games now and on lobbies once they update. cl_noclipsmooth 0 still gives classic snappy noclip.
 
+### P2300 Restart waits for the lobby when your stage just changed
+
+- On a high ping, restarting right after entering a new stage, or while falling into a teleport only the lobby runs, no longer sends you to the wrong place and snaps you back. The restart waits for the lobby and moves you once.
+
+### P2299 Name-tag routes predicted on every map
+
+- Maps that tag your name as you pass a point (like surf_sofia's checkpoints) are now predicted on your client on every map, so a teleport you are allowed past no longer fires on a high ping and puts you back while the lobby catches up.
+
 ### P2298 Tournament fixes: spectating, ready-ups, cards and pictures
 
 - Knocked out of a tournament, spectating now looks like normal first-person spectating: you no longer see the watched player's Quake model around your camera.

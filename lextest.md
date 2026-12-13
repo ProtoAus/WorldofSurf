@@ -13,6 +13,12 @@
 - Console: type a few settings and commands (hud_crash, cl_quake_crash, goto, r_taa, cl_noclipsmooth_time): the line under the name says what it does and its values. Open your ftesurf.cfg: the same text sits beside each saved setting.
 - Rig-tested only (headless, OpenGL); the descriptions were written from the code and checked against it, but read a few you know well and tell me any that are wrong.
 
+## P2299/P2300 high-ping name tags and restart (worldofsurf-db, 13 Dec)
+
+- Both ride the next update (lobby qwprogs + csprogs together). Ideally checked at 250+ ms (a far lobby, or a test server with sv_minping 150).
+- P2299: surf_sofia: from the start, run the route past the point that retags you (*138, about y 12000) and fall into the big area below it (*29). You should keep falling to the next part, never flash back to the map start. Then fail from the start area without passing it: the teleport back to the start should still be instant. Rig-checked only (report replay, A/B against a delayed name).
+- P2300: surf_ace at high ping: enter stage 2 and press restart at once. You should land on stage 2's start (after a short wait), never at the map start first. Then leave the start box and press restart straight away: it should still be instant. Rig-checked only.
+
 ## P2295-P2298 Lex's 13 Dec list (worldofsurf-29)
 
 - All ride the next update: client (engine for P2297, csprogs/menu), lobby qwprogs+csprogs (P2295/P2298), and a surfd generation (P2296 rows, P2298 champion picture).

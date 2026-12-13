@@ -1,5 +1,42 @@
 # BACKLOG.md
 
+## Prederror reports 6-12 Dec: what P2299/P2300 leave (13 Dec 2026, worldofsurf-db)
+Read from 51 lobby reports (artifacts in FTESurf-worktrees/pingfix-20261213-db/artifacts/prederr, findings.md there);
+causes below are the reports' evidence, not yet reproduced unless said.
+- Gate state one command early (9 reports, surf_industries x8, surf_water_run_ksf; confirmed from the rows):
+  TG_IOEff (cl_triggers.qc) applies a snapshot's Enable/Disable state (Trig_NetState) to every replayed command,
+  including the acked one it came after (SV_TrigStateSend sends it as of after command N). Fix: stamp each gate update
+  with servercommandframe and use the old value at or before it. Falsifier: industries' #51 *77 then gate #5 *20.
+- surf_anubis thin teleport slabs missed (13 reports, one player, ~15 ms): a re-prediction seeded 2-3 commands back
+  after a bunched ack is 8.5 u above free fall in 6/13 (PMSrc_AirDuckShift); suspect cl_pred.c's older-frame reseed
+  pairing the latest view-height stat with the older hull (PMSrc_ReconcileHull). Not confirmed; engine.
+- Commands the lobby never ran (7 reports, 4 at ~390 ms, 5 beside a 100-306 ms lobby frame stall): positions show the
+  client 1-9 ticks ahead with no loss fill; suspect the engine's anti-speed-cheat msec bank (sv_user.c "ignoring %g
+  msecs") after a stall. Not confirmed; test sv_showpredloss 1 with an injected stall.
+- Hull ending within 0.01 u of a trigger face (5 reports, the surf_fiellu one-command class): TG_Overlaps could hold
+  back within ~0.05 u so the worst case is one command late, never a wrong teleport.
+- A predicted save load the lobby refused ("native snapshot unavailable or invalid", surf_spectra save 12): publish
+  per-row loadability or send such loads blind.
+- Reporter noise: tournament countdown resets (!m reset_map), a respawn after 46 s of spectate, a client's own 0.5-2.2 s
+  stall; and noclip speed 7 notches apart on tensor2 (Noclip_PredTarget, not confirmed).
+- P2299 limits (five review rounds): renames from OnTrigger, delayed or finite-times rows, entities the mirror does not
+  predict, a respawn, an arm's clear (SV_MapStateReset arm) or a reset sent as a stringcmd reach the client by the seed
+  (a round trip). After any warp op the name is unknown until a replayed rename or the seed, also where the lobby kept
+  it (a stage restart) or restored the same one (a load): name-filtered slots are the server's for that round trip. A
+  lost stat packet leaves the seed stale a round trip (the newest replayed rename is held over it; after a warp
+  nothing is). A warp landing inside an owned trigger the body was already in: no START replayed there (the lobby
+  begins a new stay), so its START rename waits for the seed. Two renaming pads entered in one command apply in slot
+  order, the lobby's in touch order (surf_carbon_css-style pads, not checked). Skipping a name-judged owned event
+  while the name is unknown records it out in the touch ring: a lobby START there can replay once more after the ack.
+- P2299: WOPB_REFUSED comes from the client's own copy of SV_SaveLocRate's bucket (cltime); jitter that lets the lobby
+  accept a load the client called refused leaves the old name known until the seed.
+- P2300 limits: a press in that window waits a round trip instead of moving at once (also crossing a seam between
+  two regions of one start/stage box, and for WOPD_FLIP players near any server-only mover into a box); server-only
+  movers are kept as bounding boxes, relative teleports and origin writers as unknown destinations; teleports the
+  mirror skips at runtime (context-filtered, gated before their state arrives) are not recorded; 128 movers and the
+  64-command body ring are silent caps; a leg moved by anything else only the lobby sees (pushes, lifts, teleport
+  chains past the first hop) still predicts the old destination.
+
 ## P2293 Christmas follow-ups (13 Dec 2026)
 - Deep snow vs floor snow brightness spreads -13..+10% across maps (XMAS_PATCHK 2.4, one constant): the floor shader's
   snow_light/overbright path and the patch's differ near saturation (sunny colinblaster) and in dim maps (utopia).
