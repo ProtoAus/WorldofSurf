@@ -21,6 +21,10 @@
 
 ## next
 
+### P2315 Lobbies no longer drop your moves after a lag spike
+
+- After a network hiccup the lobby kept less spare time for your moves, so small hitches later could drop a move and snap you back. It now keeps that time in reserve.
+
 ## 0.1.92 2026-12-13
 
 ### P2305 Soft barriers hold you up

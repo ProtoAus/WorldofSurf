@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2315: the server's move-time bank keeps time clipped at an arrival gap in a spare pool (server engine only; pin moves).
 # P2305: trigger_softbarrier as CS:GO plays it (shared/sh_softbarrier.qc; server touch + client mirror TG_BARRIER): once per mover tick per barrier (PlayerPreThink latches run_movetick; the client reads the new predmove_ticks = pmove.ticksrun, -1 on an older engine = per command), physics under a per-run latch written as the additive .rec header key `softbarrier` and carried in saves (absent = inert), `speed` warp per brake; reccheck knows the key (server + client QC, client engine global, tools/reccheck.py; ship lobby qw+cs with the client engine; no mover, protocol or qcbuild change).
 # P2307: r_blendsort 1 sorts see-through Source faces across materials in walk order (model_t.blendmark/blendlog, APPEND-ONLY tail after 2309's, plugmodeltail2307_name; the hl2 plugin logs blended batches -- ship that plugin; GL + Vulkan) and runs mode 1's plane refinement in nested views (3D sky, portals; GL), r_blendsort_walk 0 = old order, r_blendsort_walk_stats (client engine + plugin; no QC, mover, protocol or qcbuild change).
 # P2313: a prediction seed from an older ack keeps its propagated duck/jump state (cl_pred.c ring; client engine only; pin moves).
@@ -1054,7 +1055,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   bb968ed872cdf1de183d0ac1b2cfd2431fe527d2
+commit   d768458c01f2a89b703dcdc7bb1bb9755ea8cf30
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1066,8 +1067,8 @@ commit   bb968ed872cdf1de183d0ac1b2cfd2431fe527d2
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2305
-patch    2305
+tag      patch-2315
+patch    2315
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

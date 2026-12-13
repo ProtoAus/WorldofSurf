@@ -14,10 +14,9 @@ causes below are the reports' evidence, not yet reproduced unless said.
   reproduced on a rig (the ack race never occurred). Left: P2267's lobby no-collide sends the own player's size 0, which
   keeps PMSrc_ReconcileHull from correcting a duck the client did not predict (a blind load, a retry); fix = skip
   `ent == client->edict` in sv_ents.c's P2267 condition (lobby engine build).
-- Commands the lobby never ran: P2312 credits the msec bank before reading packets (5 of 7 were stalls). Left: an
-  arrival gap H shrinks the bank's reserve to 500 - H for good (the 500 cap at each arrival; the client claims real
-  time, so it never refills), then jitter drops a command (ace_121138, colin; the rig's 14 ms). Fix needs a decision
-  (Lex): keep the clipped time in a spare pool of up to 500 ms (a lag switch could run ~1 s ahead instead of 0.5 s).
+- Commands the lobby never ran: P2312 credits the msec bank before reading packets (5 of 7 were stalls); P2315 keeps
+  the time the 500 ms cap clips at an arrival gap in a spare pool (Lex 13 Dec: "do whatever is still open"; every client
+  now has up to ~1 s of reserve, so a lag switch can run ~1 s ahead instead of 0.5 s). Lobby engine since 13 Dec.
 - Hull ending within 0.01 u of a trigger face (5 reports, the surf_fiellu class): a hold-back margin trades a client-only
   fire for a lobby-only one (resting on a face is a float coin flip); not changed.
 - A predicted save load the lobby refused (surf_spectra, "native snapshot unavailable or invalid": a save made between
