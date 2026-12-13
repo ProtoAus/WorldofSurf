@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.92 2026-12-13
+
 ### P2305 Soft barriers hold you up
 
 - surf_beyond2's tubes now catch you like in CS:GO: falling slows the deeper you sink, you keep all your sideways speed, and you no longer drop through into a reset. Smooth on a high ping too.
