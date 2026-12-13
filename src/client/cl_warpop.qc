@@ -811,41 +811,76 @@ float() WarpOp_DestMayFlip =
 	return FALSE;
 };
 
-// P2300: is `p` inside a start or stage box of a leg other than the one STAT_FS_LEG* published (SV_ZoneChatCommand's
-// `!r` restarts the leg it latched: entering one moves it)? `ack` excludes a box the acknowledged origin is in.
-float(vector p, float ack) WarpOp_OtherLegAt =
+// P2300: the zone SV_TimerFrame latches as the `!r` leg with the body at `p` (sv_timer.qc: the first START over
+// the first STAGE, point test; a running run only its own track's, SV_ZoneOwnArm). -1: none, the latch stands.
+float(vector p) WarpOp_ArmZoneAt =
 {
-	local float z, lt, ls, seg;
+	local float z, best, pri, bpri, own, lt;
+	own = (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING);
 	lt = getstatf(STAT_FS_LEGTRACK);
-	ls = getstatf(STAT_FS_LEGSEG);
+	best = -1;
+	bpri = 0;
 	for (z = 0; z < zone_count; z = z + 1)
 	{
-		if (zone_type[z] != ZONE_START && zone_type[z] != ZONE_STAGE)
+		pri = 0;
+		if (zone_type[z] == ZONE_START)
+			pri = 2;
+		else if (zone_type[z] == ZONE_STAGE)
+			pri = 1;
+		if (pri <= bpri)
 			continue;
-		seg = (zone_type[z] == ZONE_STAGE) ? zone_seg[z] : 0;
-		if (zone_track[z] == lt && seg == ls)
+		if (own && zone_track[z] != lt)
 			continue;
 		if (Zone_PointInside(z, p))
-		if (!ack || !Zone_PointInside(z, wop_ackorg))
-			return TRUE;
+		{
+			best = z;
+			bpri = pri;
+		}
 	}
-	return FALSE;
+	return best;
+};
+
+// P2300: would the lobby latch another `!r` leg with the body at `p` than at the ack? zack: WarpOp_ArmZoneAt(ack).
+float(vector p, float zack) WarpOp_OtherLegAt =
+{
+	local float z, seg;
+	z = WarpOp_ArmZoneAt(p);
+	if (z < 0 || z == zack)
+		return FALSE;
+	if (zack >= 0)
+		return TRUE;                // another box than the acked one: the leg is a zone, not a (track, seg)
+	// Nothing latched at the ack: the latch is the published leg's (its zone index is not published).
+	seg = (zone_type[z] == ZONE_STAGE) ? zone_seg[z] : 0;
+	return (zone_track[z] != getstatf(STAT_FS_LEGTRACK) || seg != getstatf(STAT_FS_LEGSEG));
 };
 
 /*
   P2300: `!r` lands on the leg the lobby has at that command, and STAT_FS_WOPR trails it by a round trip. P1555 goes
   blind only for WOPD_FLIP (startmark/start-zone save); the leg itself moves too: surf_ace at 399 ms entered stage 2
-  six commands before `!r`, predicted the map start and was put on s2 (3364 u, prederror 2026-12-10 14:14:44); a fall
-  into a teleport only the lobby runs (BoroBongo, 300 ms) moves it before this client sees the fall. Checks this
-  client's own bodies since the ack (P1899's ring): another leg's box entered, or a server-only mover touched whose
-  destination is another leg's box -- or any, with WOPD_FLIP (the arrival can put the run at its origin).
+  ~23 commands before `!r`, predicted the map start and was put on s2 (3364 u, prederror 2026-12-10 14:14:44); a fall
+  into a teleport only the lobby runs moves it before this client sees the fall (BoroBongo, 300 ms). Checks this
+  client's own bodies since the ack (P1899's ring): a box the lobby would latch as another leg (start/stage overlaps
+  as surf_doodles' rank), the acked box against a published leg that has not caught up, or a server-only mover touched
+  whose destination is another leg's box -- or any, with WOPD_FLIP (the arrival can put the run at its origin).
 */
 float(float flip) WarpOp_LegMayFlip =
 {
-	local float k, h, i;
+	local float k, k0, h, i, zack, zb, seg;
 	local vector p, b0, b1;
 	p = pmove_org;
-	for (k = servercommandframe + 1; k <= clientcommandframe; k = k + 1)
+	zack = WarpOp_ArmZoneAt(wop_ackorg);
+	if (zack >= 0)
+	{
+		seg = (zone_type[zack] == ZONE_STAGE) ? zone_seg[zack] : 0;
+		if (zone_track[zack] != getstatf(STAT_FS_LEGTRACK) || seg != getstatf(STAT_FS_LEGSEG))
+			return TRUE;            // latched at the ack, not yet in the stats (a lost packet delays them)
+	}
+	// A changed stat is resent only once its loss is noticed: bodies a round trip (+8, as WarpOp_DestMayFlip)
+	// before the ack still count, against the published leg; after it against the acked box.
+	k0 = servercommandframe + 1 - (clientcommandframe - servercommandframe) - 8;
+	if (k0 < clientcommandframe - WOP_PMR + 1)
+		k0 = clientcommandframe - WOP_PMR + 1;
+	for (k = k0; k <= clientcommandframe; k = k + 1)
 	{
 		if (k == clientcommandframe)
 			p = pmove_org;
@@ -856,7 +891,8 @@ float(float flip) WarpOp_LegMayFlip =
 				continue;
 			p = wop_pmr_org[h];
 		}
-		if (WarpOp_OtherLegAt(p, TRUE))
+		zb = (k > servercommandframe) ? zack : -1;
+		if (WarpOp_OtherLegAt(p, zb))
 			return TRUE;
 		for (i = 0; i < tg_svmv_n; i = i + 1)
 		{
@@ -864,9 +900,14 @@ float(float flip) WarpOp_LegMayFlip =
 			b1 = tg_svmvmax[i] - tg_pmins;
 			if (p_x < b0_x || p_y < b0_y || p_z < b0_z || p_x > b1_x || p_y > b1_y || p_z > b1_z)
 				continue;
-			if (flip || !tg_svmvd[i])
-				return TRUE;
-			if (WarpOp_OtherLegAt(tg_svmvdst[i], FALSE))
+			if (!tg_svmvd[i])
+				return TRUE;            // a destination this client cannot know
+			if (flip)
+			{
+				if (WarpOp_ArmZoneAt(tg_svmvdst[i]) >= 0)
+					return TRUE;        // an arrival in a box can put the run at its origin (startmark/save)
+			}
+			else if (WarpOp_OtherLegAt(tg_svmvdst[i], zb))
 				return TRUE;
 		}
 	}

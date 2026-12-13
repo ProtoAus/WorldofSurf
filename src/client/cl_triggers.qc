@@ -283,7 +283,12 @@ float  tg_route_live;          // P2299: serverinfo fs_routename "1" (every map;
 string tg_route_seed;          // P2120: zoned seat stat, freed on seed change or map load
 string tg_route_name;          // seed or the latest immediate route rename in this replay
 float  tg_route_unk;           // P2299: a warp op since the seed; the lobby's name is not known here
+.float tg_rnwarp;              // P2299: this stay began before a warp op: its END rename is the warp's (wiped)
 var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (cl_warpop.qc WarpOp_Apply)
+// P2299: the newest replayed rename, the name before it (zoned) and its command (0 none): held over a seed that
+// still shows the old name, as P1563's latch held *tn -- a changed stat is resent only once its loss is noticed.
+string tg_rl_name, tg_rl_pre;
+float  tg_rl_seq, tg_rl_chain;
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
 float  tg_grav_srv;             // P1211: serverinfo fs_grav is "1" (the server's engine applies gravity per command)
@@ -812,7 +817,8 @@ float(float s) TG_RouteNameSource =
 	if (io_over)
 		return FALSE;
 	for (o = 0; o < io_n; o = o + 1)
-		if (io_src[o] == s && TG_RouteNameRow(o))
+		if (io_src[o] == s)
+		if (TG_RouteNameRow(o))         // nested: `&&` would call it for every row of every slot
 			return TRUE;
 	return FALSE;
 };
@@ -1268,6 +1274,21 @@ void(float i, float ev, float seq) TG_IOFireEv =
 		{
 			if (tg_route_live && TG_RouteNameRow(o))
 			{
+				// SV_MapStateReset ends the warp's left triggers inline (SV_TouchRelocate), then clears the
+				// name: their OnEndTouch rename never stands, whenever this mirror's grace fires it.
+				if (ev == EV_END && tg_ent[i].tg_rnwarp)
+					continue;
+				if (tg_rl_seq != seq || strcasecmp(tg_rl_name, io_tnv[o]))
+				{
+					if (tg_rl_pre != "")
+						strunzone(tg_rl_pre);
+					if (tg_rl_name != "")
+						strunzone(tg_rl_name);
+					tg_rl_pre = (tg_route_name == "") ? "" : strzone(tg_route_name);
+					tg_rl_name = strzone(io_tnv[o]);
+					tg_rl_seq = seq;
+				}
+				tg_rl_chain = tg_chainid;   // re-fired by this chain's replay
 				tg_route_name = io_tnv[o];
 				tg_route_unk = FALSE;
 				if (tg_cv_debug)
@@ -1319,6 +1340,7 @@ float(float i, float seq) TG_IOEdge =
 		return FALSE;
 	tg_io_in[i]   = 1;
 	tg_io_endf[i] = 0;
+	tg_ent[i].tg_rnwarp = FALSE;    // P2299: a stay of its own
 	TG_IOFireEv(i, EV_START, seq);
 	return TRUE;
 };
@@ -1478,6 +1500,10 @@ void(float i) TG_NoteServerMover =
 			tg_svmvdst[tg_svmv_n] = tt_org[d];
 			tg_svmvd[tg_svmv_n] = 1;
 		}
+		for (o = 0; o < io_n; o = o + 1)
+			if (io_inp[o] == IN_STATE)
+			if (TG_IOHits(o, i))
+				tg_svmvd[tg_svmv_n] = 0;    // AddOutput target / SetRemoteDestination: not this destination
 	}
 	tg_svmv_n = tg_svmv_n + 1;
 };
@@ -2115,6 +2141,21 @@ void(float seq) TG_ChainStart =
 		}
 		tg_route_name = tg_route_seed;
 		tg_route_unk = FALSE;
+		// The last chain's tg_chain0/tg_chainid/tg_chainspan, as the P1563 loop below.
+		if (tg_rl_seq)
+		{
+			if (tg_rl_seq >= tg_chain0 && tg_rl_seq <= tg_chain0 + tg_chainspan && tg_rl_chain != tg_chainid)
+				tg_rl_seq = 0;      // that chain replayed its command and did not fire it
+			else if (tg_rl_seq < seq)
+			{
+				if (!strcasecmp(tg_route_seed, tg_rl_name))
+					tg_rl_seq = 0;  // the stat has it
+				else if (!strcasecmp(tg_route_seed, tg_rl_pre) && seq - tg_rl_seq <= 3 * tg_chainspan + 20)
+					tg_route_name = tg_rl_name;
+				else
+					tg_rl_seq = 0;  // a third name, or three round trips
+			}
+		}
 	}
 
 	// P1563: a rename the server has run (before seq) stands until *tn changes; later ones re-fire.
@@ -2294,6 +2335,10 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		tg_route_wseq = -1;
 		tg_route_name = "";
 		tg_route_unk = TRUE;
+		tg_rl_seq = 0;              // a rename before the warp says nothing about the name after it
+		for (i = 0; i < tg_n; i = i + 1)
+			if (tg_kind[i] && tg_io_own[i] && tg_io_in[i])
+				tg_ent[i].tg_rnwarp = TRUE;
 	}
 	if (seq - tg_chain0 > tg_chainspan)
 		tg_chainspan = seq - tg_chain0;     // P1563: the round trip, for TG_NameFor's hold
@@ -2392,7 +2437,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			tf_ctxmode = 1;
 			hit = TF_EvalD(TF_Find(tg_filt[i]), 0);
 			if (tg_route_live && tg_route_unk)
-				hit = TFR_PASS;         // the event toucher kept above: its END is the server's to judge too
+				hit = TFR_PASS;         // only an event already inside gets here: kept, as the refusal below
 			tf_rtmode = 0;
 			tf_ctxmode = 0;
 			// P1563: SV_TouchFilter keeps an event's toucher that is already inside (its OnEndTouch)
@@ -2517,6 +2562,7 @@ void() Trig_LoadForMap =
 	tg_route_seed = tg_route_name = "";
 	tg_route_unk = FALSE;
 	tg_route_wseq = -1;
+	tg_rl_seq = 0;
 	tg_teleseq = 0;
 	tg_pusharmed = 0;
 	tg_hookseen = 0;
