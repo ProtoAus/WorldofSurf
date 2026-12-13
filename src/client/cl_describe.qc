@@ -477,7 +477,7 @@ void() Describe_Client =
 	cvar_setdescription("vbsp_portal_debug", "Debug: show portal drawing information.");
 	cvar_setdescription("cl_portalgun_outline", "Show an outline on portal gun portals. 0 off, 1 on.");
 	cvar_setdescription("cl_prederr_report", "Report movement mismatches this big or bigger, in units. 0 never report.");
-	cvar_setdescription("cl_prederr_ask", "Ask before sending a movement mismatch report. 0 never send, 1 ask first.");
+	cvar_setdescription("cl_prederr_ask", "Send movement mismatch reports to the lobby by themselves. 0 keep them on your PC only, 1 send.");
 	cvar_setdescription("cl_prederr_http", "Testing: send movement mismatch reports over the web. 0 off, 1 on.");
 	cvar_setdescription("prederr_ack", "Set by the lobby while a movement report uploads; not for typing.");
 	cvar_setdescription("prederr_points", "Set by the lobby to tell you your movement report points; not for typing.");
