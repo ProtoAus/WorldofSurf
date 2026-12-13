@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2307 See-through sorting (worldofsurf-29, alpha)
+
+- surf_antagonist2, bonus 4 arch: the B4 / BY NIKKI sign sits in front of the chain-link fence behind it (r_blendsort_walk 0 shows the old order).
+- surf_kitsune (noclip over the stages, look at the skybox grids in the background and through the doors): layers no longer flip as you turn. Tell me any spot that still looks backwards (save + screenshot).
+- surf_gigapede: NOT changed by P2307 (its lava boxes are refracting glass, a separate cause); being looked at separately.
+- Rig-tested only (OpenGL, headless). Vulkan gets the material order only.
+- Rides the next update (client engine + HL2 plugin).
+
 ## P2313 (worldofsurf-db, 13 Dec)
 
 - surf_anubis: your save 15/16 drill (fall holding duck into the thin stage-2 teleport). It should catch you cleanly every time with no snap; before, about 1 in 13 tries snapped. Not reproduced on a rig (the timing race never occurred there); traced from your 13 reports. On the old build, `cl_predict_extrapolate 1` should also hide it, which would confirm the cause.

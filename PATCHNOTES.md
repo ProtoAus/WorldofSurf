@@ -21,6 +21,11 @@
 
 ## next
 
+### P2307 See-through surfaces in the right order
+
+- See-through surfaces of different materials now draw back to front, as in Source: surf_antagonist2's fence no longer draws over the sign in front of it.
+- surf_kitsune's layered see-through grids no longer flip in the 3D sky or through its doors.
+
 ### P2313 Ducking in mid-air no longer skips past thin triggers
 
 - Holding duck while falling could make your game lift you a few units for a moment, so you passed over a thin teleport floor that the server caught, then got snapped there. Your game keeps your duck state right now.
