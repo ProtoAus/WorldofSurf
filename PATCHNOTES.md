@@ -21,6 +21,23 @@
 
 ## next
 
+### P2308 Softer grass and true-to-Source reflections
+
+- Reflections on many Half-Life 2 materials now use the strength Source gives them: walls and floors that showed the sky almost like a mirror (surf_fruits) are back to a faint sheen, with their bump maps.
+- Grass and small plants on Source maps have smooth edges with anti-aliasing on, instead of a speckled pattern.
+- New setting Grass distance (hud_gfx > Map detail, or hl2_detail_dist): draw grass and small plants up to 4x farther than the map's own distance. Costs frame rate on grassy maps.
+
+### P2306 Sky and reflections on Source maps
+
+- surf_olivia and maps like it: the sky no longer disappears (black or smeared) when you look up from high places, such as olivia's start.
+- Reflective floors such as surf_beyond's no longer show pieces of other stages that you cannot see from there.
+
+### P2304 Map fixes: surf_beyond portals, surf_legends fog, graphics menu text
+
+- surf_beyond's teleporter swirls now stand upright facing you, like in Source, instead of lying flat facing the sky. The same fix turns booster and portal effects on a few other maps the way their author set them.
+- surf_legends' fog is a solid wall again, as the map intends; it still starts twice as far away as before.
+- The graphics menu's Water setting now reads "Budget", sharp and the same size as the other values, instead of a squeezed, blurry "Budget (no captures)" (the drop-down list still gives the full name).
+
 ### P2303 Wireframe by part, in colour
 
 - New r_wireframe_brushes, r_wireframe_displacements, r_wireframe_models and r_wireframe_vmodels show the wireframe of just that part: 1 through walls, 2 only where you can see it.

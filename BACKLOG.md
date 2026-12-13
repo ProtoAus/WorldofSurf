@@ -129,7 +129,9 @@ causes below are the reports' evidence, not yet reproduced unless said.
 ## P2277 Source particle orientation and offsets -- what it leaves (12 Dec 2026)
 - RELEASE INPUT: the bake is not in git. After seed_release_assets.py, overlay the dev install's (WOS/ftesurf)
   `data/mapparticles.txt` and the 89 `particles/<map>.cfg` that `tools/p2277-bake.sha256` lists, then run
-  `sha256sum -c tools/p2277-bake.sha256` in the release worktree's `ftesurf/` (90 OK). The seeded 0.1.90 copies (index
+  `sha256sum -c tools/p2277-bake.sha256` in the release worktree's `ftesurf/` (90 OK). THEN P2304's: overlay the 6 cfgs and the
+  index `tools/p2304-bake.sha256` lists (from WOS/ftesurf) and run `sha256sum -c tools/p2304-bake.sha256` (7 OK); the
+  P2277 check then fails on those 7 files by design. The seeded 0.1.90 copies (index
   b587cb81...) still draw tensor2's ball and the library's old look. The other particle cfgs are unchanged.
 - The library rebake: 124 maps (the 121 with a bake, minus surf_boreas, plus kz_persia, surf_fantasy_css and surf_r-ne,
   which had none), tools/pcf.py at 2f00c734, CS:S cstrike_pak + hl2_misc as content. 109 maps are not on the Linux PC:
@@ -148,7 +150,8 @@ causes below are the reports' evidence, not yet reproduced unless said.
 - surf_christmas2's sleigh_pushers now move (local 200..500 forward) and their 2500..50000-unit-wide trails (radius 5 x
   Radius Scale 500..10000, as authored) show as a big red/green streak curtain; before they were still and degenerate.
 - Still drawn differently from Source (all counted in each bake report): orientation_type 1 (70 systems, 15 maps) and 3 (2)
-  camera-facing; type 2 on a control point's axes (14, 8 maps) flat in the world; a world offset inside a wider sphere (181,
+  camera-facing; type 2 on control point 1's axes (3, bhop_minecraft_spiral and bhop_supernova) flat in the world
+  (control point 0, 11 systems on 6 maps, follows the entity since P2304); a world offset inside a wider sphere (181,
   32 maps) keeps its centre only, and past it is a box of extent + radius (200, 30 maps); a local offset on a box volume (11,
   2 maps) or an orbit (1) is dropped; offset proportional to radius (55, 5 maps) read as units; a local offset on a shell or
   biased sphere (24, 7 maps) is a ball round each point.

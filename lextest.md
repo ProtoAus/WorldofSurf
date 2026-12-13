@@ -1,5 +1,14 @@
 # lextest.md — things waiting on a human
 
+## P2304/P2306/P2308 Lex's map-fix list (worldofsurf-29, 13 Dec)
+
+- Ride the next update (client engine + HL2 plugin + csprogs, plus the P2304 particle rebake, tools/p2304-bake.sha256). Try build: see the root's OWNER.md.
+- P2304: surf_beyond stage 3 teleporter (between the two horns): the swirl stands upright facing you, dark centre with orange rings, from the approach and the side. surf_legends: the fog is a solid wall (distance as before). hud_gfx > Water and glass > Water = Budget: reads "Budget", sharp.
+- P2304: surf_beyond's second end zone needs your zone publish: FTESurf-worktrees/mapfix-20261213-29/zones/surf_beyond.json (curated file + a mirrored END on the other half, y 6752-7744).
+- P2306: surf_olivia start zone: look straight up and around; the sky stays (was black / smeared). surf_beyond spawn hub: the orange floor reflects the arches and the sign, not floating track pieces.
+- P2308: surf_fruits stage 4 room and tiled corridors: dark tiles with a faint reflection, not a bright cloudy sky. surf_happyhands grass with vid_multisample 4: smooth edges, no speckle; hud_gfx > Map detail > Grass distance 2x/4x draws grass farther (live).
+- Rig-tested (GL, headless, copies of your settings). Vulkan: P2306 checked once; P2308's grass is GL only.
+
 ## P2303 Wireframe by part (worldofsurf-29)
 
 - Try: WOS-Client/p2298-try.sh (now the P2303 engine + plugin). On a Source map with curved ramps: r_wireframe_displacements 1 (orange, only the curved parts), r_wireframe_brushes 1 (white), r_wireframe_models 1 with thirdperson (green avatar), r_wireframe_vmodels 1 with your knife out (light blue). r_wireframe 1 / 2: everything in those colours; 2 hides lines behind walls.
