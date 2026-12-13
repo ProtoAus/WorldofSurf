@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2313 (worldofsurf-db, 13 Dec)
+
+- surf_anubis: your save 15/16 drill (fall holding duck into the thin stage-2 teleport). It should catch you cleanly every time with no snap; before, about 1 in 13 tries snapped. Not reproduced on a rig (the timing race never occurred there); traced from your 13 reports. On the old build, `cl_predict_extrapolate 1` should also hide it, which would confirm the cause.
+
 ## P2309 Source map ragdolls (worldofsurf-29, 13 Dec)
 
 - P2309: bhop_canals start: the woman by the red toolbox (and the other ragdolls on the map) falls limp onto the floor

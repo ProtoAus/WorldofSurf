@@ -10,9 +10,10 @@ causes below are the reports' evidence, not yet reproduced unless said.
   nolinknonsolid is 1 (an Enable needs no relink), so why the lobby honours it a command later is not found. Exact fix:
   the server stamps each recipient's last-run command at the flip into the gate entity (SV_TrigStateSend) and the
   client applies per command, keeping two transitions. Mostly a one-command nudge; momentary gates flash either way.
-- surf_anubis thin teleport slabs missed (13 reports, one player, ~15 ms): a re-prediction seeded 2-3 commands back
-  after a bunched ack is 8.5 u above free fall in 6/13 (PMSrc_AirDuckShift); engine (cl_pred.c reseed hull) -- under
-  investigation 13 Dec (worldofsurf-db).
+- surf_anubis thin teleport slabs (13 reports): P2313 (cl_pred.c ring) fixes the seed's propagated duck state; not
+  reproduced on a rig (the ack race never occurred). Left: P2267's lobby no-collide sends the own player's size 0, which
+  keeps PMSrc_ReconcileHull from correcting a duck the client did not predict (a blind load, a retry); fix = skip
+  `ent == client->edict` in sv_ents.c's P2267 condition (lobby engine build).
 - Commands the lobby never ran: P2312 credits the msec bank before reading packets (5 of 7 were stalls). Left: an
   arrival gap H shrinks the bank's reserve to 500 - H for good (the 500 cap at each arrival; the client claims real
   time, so it never refills), then jitter drops a command (ace_121138, colin; the rig's 14 ms). Fix needs a decision

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2313 Ducking in mid-air no longer skips past thin triggers
+
+- Holding duck while falling could make your game lift you a few units for a moment, so you passed over a thin teleport floor that the server caught, then got snapped there. Your game keeps your duck state right now.
+
 ### P2309 Ragdolls in Source maps fall limp
 
 - Ragdolls placed in Source maps (bhop_canals, ahop_outlands...) now flop limp to the ground as they do in Source, then lie still. cl_src_ragdoll 0 keeps them posed.
