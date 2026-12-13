@@ -3543,6 +3543,11 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             the exact-compare rule before (ahop_coast's teleports,
                             bhop_kirous's state gates and ~43 maps differ), so it
                             says which boards a run is comparable on.
+    softbarrier 0|1         P2305.  trigger_softbarrier brakes as CS:GO's
+                            CTriggerSoftBarrier, once per mover tick, each brake a
+                            `speed` warp: 1 when the run started with Momentum
+                            triggers on.  Absent or 0: barriers were inert, as before
+                            P2305, so it says which boards compare on surf_beyond2.
     bhopdoors 1             P1596.  On a bhop-mode map a CS:S bhop door (Touch Opens
                             func_door / Touch Activates func_button sinking onto a
                             teleport) resets as Momentum's block fix: 0.22 s after
@@ -6574,6 +6579,7 @@ void(entity e) SV_RecOpen =
 	SV_RecPut(e, strtrim(sprintf("propmiss %g %s", vbsp_prop_missing_n, vbsp_prop_missing)));   // P1581
 	SV_RecPut(e, vbsp_prop_static_n >= 0 ? sprintf("propstatic 1 %g", vbsp_prop_static_n) : "propstatic 0");   // P1604
 	SV_RecPut(e, sprintf("momtrig %g", e.run_momon));     // Patch 869, additive
+	SV_RecPut(e, sprintf("softbarrier %g", e.run_sbon));  // P2305, additive
 	SV_RecPut(e, strcat("entfile ", ftos(stof(serverkey("*entfile")))));     // Patch 890: "" = 0
 	SV_RecPut(e, strcat("tickparts ", ftos(cvar("sv_tickparts") >= 1)));     // Patch 893: as the engine's ival > 0
 	SV_RecPut(e, strcat("endedge ", (vbsp_mp && SV_TouchBit(e)) ? "1" : "0"));     // Patch 1025, additive
@@ -16676,6 +16682,15 @@ float(entity p) SV_MomOn =
 	return vbsp_momtrig;
 };
 
+// P2305: soft barriers act in a run that started under P2305 with Momentum triggers on (`softbarrier`; a save or
+// park from before restores 0, inert, as the barriers then were); outside a run, the cvar.
+float(entity p) SV_SbRun =
+{
+	if (p.run_t_state == TS_RUNNING)
+		return p.run_sbon;
+	return vbsp_momtrig;
+};
+
 // CBaseMomentumTrigger::PassesTriggerFilters: a track_number other than -1 takes only
 // that track's player.
 float(entity t, entity p) SV_MomTrackOK =
@@ -16694,6 +16709,7 @@ void(entity e) SV_TimerStart =
 	PlayStats_Attempt(e, e.run_t_track, FS_LegOf(e.run_t_startseg, e.run_t_stagerun));
 	e.run_t_state = TS_RUNNING;
 	e.run_momon = vbsp_momtrig;     // Patch 869: before SV_RecOpen writes `momtrig`
+	e.run_sbon = vbsp_momtrig;      // P2305: before SV_RecOpen writes `softbarrier`
 	e.run_t_ticks = 0;
 	e.lobby_sty_fails = e.lobby_sty_mask = e.lobby_sty_top = 0;     // Patch 856
 	e.run_sty_f0 = e.run_sty_f1 = e.run_sty_f2 = e.run_sty_f3 = 0;  // P1011

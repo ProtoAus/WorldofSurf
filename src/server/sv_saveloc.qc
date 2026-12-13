@@ -1467,6 +1467,7 @@ float(entity e, float id, float seq) SV_SaveWriteState =
 	                 e.run_prognum, e.run_progzone));
 	fputs(f, sprintf("onehops %S\n", SV_MomOnehopList(e)));
 	fputs(f, sprintf("momon %g\n", e.run_momon));
+	fputs(f, sprintf("softbarrier %g\n", e.run_sbon));     // P2305, additive
 
 	// The timer.
 	fputs(f, sprintf("state %d\n", e.run_t_state));
@@ -2265,7 +2266,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	local string drid;              // Patch 426: the run the Patch 360 discard kept
 	local vector rorg, rvel;
 	local string savedname, savedcls, mprog, mohs, savedctx, savednocol;
-	local float  mnum, mzone, mmon;
+	local float  mnum, mzone, mmon, msb;
 	local float hasname, hasctx;
 	local float hlp;                // P1567: `helped` -- the save another player sent; -1 absent
 	local float plt;                // P1603: `plat`, the run's platform mark; absent = PLAT_VERIFIED
@@ -2332,7 +2333,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	savedname = "";
 	savedcls = "";                  // Patch 865
 	mprog = mohs = "";              // Patch 869
-	mnum = mzone = mmon = -1;
+	mnum = mzone = mmon = msb = -1;
 	hasname = FALSE;
 	savedctx = "";                  // Patch 1036
 	savednocol = "";                // P1204
@@ -2458,6 +2459,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		if (k == "momprog")    { mprog = argv(1); mnum = stof(argv(2)); mzone = stof(argv(3)); continue; }
 		if (k == "onehops")    { mohs = argv(1); continue; }
 		if (k == "momon")      { mmon = stof(argv(1)); continue; }
+		if (k == "softbarrier") { msb = stof(argv(1)); continue; }   // P2305
 
 		if (k == "azone")      { az = stof(argv(1)); continue; }
 		if (k == "evzone")     { ez = stof(argv(1)); continue; }
@@ -2734,6 +2736,11 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		e.run_momon = mmon;
 	else
 		e.run_momon = (st == TS_RUNNING) ? 0 : vbsp_momtrig;
+	// P2305: a save without the key was made while barriers were inert, and the run keeps that rule.
+	if (msb >= 0)
+		e.run_sbon = msb;
+	else
+		e.run_sbon = (st == TS_RUNNING) ? 0 : vbsp_momtrig;
 	/*
 	  Patch 436: A PENDARM IS NOT A LATCH, IT IS AN ARM THAT HAS NOT HAPPENED.
 

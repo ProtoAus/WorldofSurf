@@ -10899,37 +10899,19 @@ void(entity p, vector vel, string kind, entity bp, int ba, float bb) SV_MomSetVe
 };
 
 float vbsp_sb_debug;     // run_softbarrier 2: a line per touch (StartFrame); no physics effect
-.entity sb_e1, sb_e2, sb_e3, sb_e4;     // P2305: the barriers that last braked this player...
-.float  sb_m1, sb_m2, sb_m3, sb_m4;     // ...and the run_movetick they did it at
-.float  sb_gate;                       // SV_SbGateFrame: SV_MomOn as last sent, +1
+.float  sb_premt;                      // P2305: run_movetick at this piece's PlayerPreThink
+.float  sb_gate;                       // SV_SbGateFrame: SV_SbRun as last sent, +1
 float   vbsp_sb_any;                   // this map spawned a barrier
+.float  run_sbon;                      // P2305: barriers live this run (SV_TimerStart; the header's `softbarrier`)
+float(entity p) SV_SbRun;              // sv_timer.qc: the run's latch, else run_momtriggers
 
-// P2305: once per mover tick per (barrier, player), as CS:GO's per-tick Touch. A command shorter than the
-// tick left runs no mover tick but still touches triggers, so braking per command let a client raise its
-// command rate (cl_netfps, zero-msec commands) to brake harder. Four slots: overlapping barriers each brake.
-float(entity b, entity p) SV_SbTickDue =
-{
-	local float mt, old;
-
-	mt = p.run_movetick;
-	if (p.sb_e1 == b) { old = p.sb_m1; p.sb_m1 = mt; return (old != mt); }
-	if (p.sb_e2 == b) { old = p.sb_m2; p.sb_m2 = mt; return (old != mt); }
-	if (p.sb_e3 == b) { old = p.sb_m3; p.sb_m3 = mt; return (old != mt); }
-	if (p.sb_e4 == b) { old = p.sb_m4; p.sb_m4 = mt; return (old != mt); }
-	// Not held: the empty slot, else the one that braked longest ago.
-	if (!p.sb_e1 || (p.sb_m1 <= p.sb_m2 && p.sb_m1 <= p.sb_m3 && p.sb_m1 <= p.sb_m4)) { p.sb_e1 = b; p.sb_m1 = mt; }
-	else if (!p.sb_e2 || (p.sb_m2 <= p.sb_m3 && p.sb_m2 <= p.sb_m4))                     { p.sb_e2 = b; p.sb_m2 = mt; }
-	else if (!p.sb_e3 || p.sb_m3 <= p.sb_m4)                                               { p.sb_e3 = b; p.sb_m3 = mt; }
-	else                                                                                     { p.sb_e4 = b; p.sb_m4 = mt; }
-	return TRUE;
-};
-
-// P2305: whether a barrier acts on p at all. The run's Momentum-trigger latch (`momtrig`, P2138's rule: 0 = its
-// barriers off), and a named barrier is switched by I/O (bhop_cooksassistant's "stopper" opens once the
-// ingredients are in), so with I/O off nothing would open it: inert. SV_TrigStateSend reports the same.
+// P2305: whether a barrier acts on p at all. The run's own latch (`softbarrier`: momtrig on when the run started
+// under this patch; a save without it restores barriers inert), and a named barrier is switched by I/O
+// (bhop_cooksassistant's "stopper" opens once the ingredients are in), so with I/O off nothing would open it:
+// inert. SV_TrigStateSend reports the same.
 float(entity b, entity p) SV_SbOn =
 {
-	if (!SV_MomOn(p))
+	if (!SV_SbRun(p))
 		return FALSE;
 	if (!vbsp_io_on && b.targetname != "")
 		return FALSE;
@@ -10962,7 +10944,9 @@ void() trigger_softbarrier_touch =
 	bb = bw_bb;
 	SV_TrigStamp(other);
 	SV_TriggerIOTouch(self, other);
-	if (!SV_SbTickDue(self, other))
+	// Once per mover tick, as CS:GO's per-tick Touch: a piece shorter than the tick left runs no mover tick but
+	// still touches (a high command rate would brake harder). PreThink runs once per piece; no overlap limit.
+	if (other.run_movetick == other.sb_premt)
 		return;
 
 	vel = SB_Vel(self, other.velocity, other.origin);
@@ -10996,8 +10980,8 @@ void() trigger_softbarrier =
 		return;
 	}
 	if (sb_skew)
-		dprint(sprintf("^3trigger_softbarrier %s: angles %v pushdir %v are not axial; its box faces stand in for the "
-		               "brush's (inexact)\n", self.model, self.angles, self.pushdir));
+		dprint(sprintf("^3trigger_softbarrier %s: angles %v rotate the brush; its box faces stand in for the "
+		               "brush's (inexact)\n", self.model, self.angles));
 	self.movetype = MOVETYPE_NONE;
 	self.solid = SOLID_BSPTRIGGER;
 	self.touch = trigger_softbarrier_touch;
@@ -11012,7 +10996,7 @@ void() trigger_softbarrier =
 	vbsp_sb_any = TRUE;
 };
 
-// P2305: a barrier's gate turns on SV_MomOn, which a run's start or end or the cvar can flip: re-send then.
+// P2305: a barrier's gate turns on SV_SbRun, which a run's start or end or the cvar can flip: re-send then.
 void() SV_SbGateFrame =
 {
 	local float i, on, changed;
@@ -11026,7 +11010,7 @@ void() SV_SbGateFrame =
 		p = edict_num(i);
 		if (p.classname != "player")
 			continue;
-		on = SV_MomOn(p) ? 2 : 1;
+		on = SV_SbRun(p) ? 2 : 1;
 		if (p.sb_gate != on)
 		{
 			p.sb_gate = on;

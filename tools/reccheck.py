@@ -311,6 +311,7 @@ HEAD_V9 = HEAD_V8 | {"pmpin", "nonce", "proprule", "movebnd", "holdclock", "view
                      "propstatic",  # P1604, additive
                      "cmdseq",      # P1613, additive: the body numbers its usercmds (`cseq`)
                      "momtrig",     # Patch 869, additive
+                     "softbarrier", # P2305, additive: barriers live this run
                      "entfile",     # Patch 890, additive
                      "tickparts",   # Patch 893, additive
                      "endedge",     # Patch 1025, additive

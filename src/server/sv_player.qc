@@ -832,6 +832,7 @@ void() SV_PreThinkCommand =
 // before the engine moves the body.  Its early returns come back here too.
 void() PlayerPreThink =
 {
+	self.sb_premt = self.run_movetick;  // P2305: before this piece's move, so a barrier knows if it ran a tick
 	SV_TickInputStat(self);     // P2280
 	SV_PreThinkCommand();
 	PG_Crossed(self);

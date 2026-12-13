@@ -281,6 +281,7 @@ float(entity e, float id, float seq, float go) SV_RewindWriteState =
 	fputs(f, sprintf("viewseconds %.9g\nrecviews %d\nrecparks %d\n", m[b+66], m[b+67], m[b+68]));
 	SV_RewindWriteName(e, f, b);
 	fputs(f, sprintf("momon %g\n", e.run_momon));     // Patch 869: the run's trigger switch
+	fputs(f, sprintf("softbarrier %g\n", e.run_sbon));  // P2305: the run's barrier switch
 	fputs(f, sprintf("track %d\nstartseg %d\nstagerun %d\nseg %d\nsegs %d\nsplit %d\ndelta %d\n",
 	                 m[b+10], m[b+11], m[b+12], m[b+13], m[b+14], m[b+16], m[b+17]));
 	// Patch 817: the start latches against now -- a profile step or a ruleset breach
