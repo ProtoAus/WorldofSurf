@@ -894,8 +894,8 @@ float(float flip) WarpOp_LegMayFlip =
 		zb = (k > servercommandframe) ? zack : -1;
 		if (WarpOp_OtherLegAt(p, zb))
 			return TRUE;
-		if (k <= servercommandframe)
-			continue;               // a mover before the ack has moved the acked body: its box is the zack test's
+		if (k <= servercommandframe && !flip)
+			continue;               // a leg it moved shows in the acked body (the zack test); WOPD_FLIP's same-leg box does not
 		for (i = 0; i < tg_svmv_n; i = i + 1)
 		{
 			b0 = tg_svmvmin[i] - tg_pmaxs;
@@ -1775,7 +1775,10 @@ void(float op, float i) WarpOp_Apply =
 	}
 	// P2299: every op that moves the body, blind ones too: the lobby's name after it is not known here.
 	if ((op >= WOP_RESET && op <= WOP_TOP && op != WOP_RELEASE) || op == WOP_RWGO || op == WOP_LOADNOW)
+	{
 		tg_route_wseq = wop_seq[i];
+		tg_route_wblind = (wop_blind[i] != 0);
+	}
 	if (wop_blind[i])
 		return;
 	if (op == WOP_NCUP || op == WOP_NCDOWN)

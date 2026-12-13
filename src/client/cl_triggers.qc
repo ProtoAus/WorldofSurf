@@ -289,8 +289,7 @@ var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (c
 // still shows the old name, as P1563's latch held *tn -- a changed stat is resent only once its loss is noticed.
 string tg_rl_name, tg_rl_pre;
 float  tg_rl_seq, tg_rl_chain;
-string tg_rw_pre;              // P2299: the name before the newest warp op (zoned) and its command (0 none): a
-float  tg_rw_seq;              // seed still showing it a round trip (+8) after the op may predate the op's answer
+float  tg_route_wblind;        // P2299: the warp op at tg_route_wseq went blind (the body did not move here)
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
 float  tg_grav_srv;             // P1211: serverinfo fs_grav is "1" (the server's engine applies gravity per command)
@@ -2133,7 +2132,7 @@ float(float i, float seq) TG_FireSpeed =
 */
 void(float seq) TG_ChainStart =
 {
-	local float i, probe, r, trust, stalew, held;
+	local float i, probe, r, trust, held;
 	local vector base;
 	local string name;
 
@@ -2150,15 +2149,6 @@ void(float seq) TG_ChainStart =
 		tg_route_unk = FALSE;
 		// The last chain's tg_chain0/tg_chainid/tg_chainspan, as the P1563 loop below. A changed stat is
 		// resent once its loss is noticed: a round trip (+8, as WarpOp_DestMayFlip) bounds every hold.
-		stalew = FALSE;
-		if (tg_rw_seq)
-		if (tg_rw_seq < seq)
-		{
-			if (!strcasecmp(tg_route_seed, tg_rw_pre) && seq - tg_rw_seq <= tg_chainspan + 8)
-				stalew = TRUE;      // the warp is acked, the stat may not show its answer yet
-			else
-				tg_rw_seq = 0;
-		}
 		held = FALSE;
 		if (tg_rl_seq)
 		{
@@ -2169,7 +2159,7 @@ void(float seq) TG_ChainStart =
 				if (!strcasecmp(tg_route_seed, tg_rl_name))
 					tg_rl_seq = 0;  // the stat has it
 				else if (seq - tg_rl_seq <= tg_chainspan + 8)
-				if (!strcasecmp(tg_route_seed, tg_rl_pre) || (stalew && tg_rl_seq >= tg_rw_seq))
+				if (!strcasecmp(tg_route_seed, tg_rl_pre))
 				{
 					tg_route_name = tg_rl_name;
 					held = TRUE;
@@ -2178,8 +2168,6 @@ void(float seq) TG_ChainStart =
 					tg_rl_seq = 0;  // a third name, or past the window
 			}
 		}
-		if (stalew && !held)
-			tg_route_unk = TRUE;
 	}
 
 	// P1563: a rename the server has run (before seq) stands until *tn changes; later ones re-fire.
@@ -2357,22 +2345,24 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		// P2299: SV_MapStateReset clears the name on a warp, a stage restart keeps it and a load restores
 		// the save's: unknown until a replayed rename at the destination or a seed past the op.
 		tg_route_wseq = -1;
-		if (tg_rw_pre != "")
-			strunzone(tg_rw_pre);
-		tg_rw_pre = (tg_route_name == "") ? "" : strzone(tg_route_name);
-		tg_rw_seq = seq;
 		tg_route_name = "";
 		tg_route_unk = TRUE;
 		tg_rl_seq = 0;              // a rename before the warp says nothing about the name after it
 		// A stay the warp takes the body out of ended at the op on the lobby (SV_TouchRelocate): its END rename
-		// is wiped. One the body is still in at the destination goes on here, and its later END stands.
+		// is wiped. One the body is in after this command's move (the lobby's first touch there) goes on here,
+		// and its later END stands. A blind op has not moved the body here: every stay is the warp's.
 		for (i = 0; i < tg_n; i = i + 1)
 			if (tg_kind[i] && tg_io_own[i] && tg_io_in[i])
 			{
-				other = tg_ent[i];
-				tracebox(predmove_org0, predmove_mins, predmove_maxs, predmove_org0,
-				         MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
-				if (!(trace_startsolid || trace_allsolid || trace_fraction < 1))
+				k = TRUE;
+				if (!tg_route_wblind)
+				{
+					other = tg_ent[i];
+					tracebox(predmove_org, predmove_mins, predmove_maxs, predmove_org,
+					         MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
+					k = !(trace_startsolid || trace_allsolid || trace_fraction < 1);
+				}
+				if (k)
 					tg_ent[i].tg_rnwarp = TRUE;
 			}
 	}
@@ -2604,10 +2594,7 @@ void() Trig_LoadForMap =
 	if (tg_rl_name != "")
 		strunzone(tg_rl_name);
 	tg_rl_pre = tg_rl_name = "";
-	tg_rw_seq = 0;
-	if (tg_rw_pre != "")
-		strunzone(tg_rw_pre);
-	tg_rw_pre = "";
+
 	tg_teleseq = 0;
 	tg_pusharmed = 0;
 	tg_hookseen = 0;
