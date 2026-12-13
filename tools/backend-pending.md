@@ -21,8 +21,8 @@ step 10:58:35Z (drop-in 76b6e1da). Postflight: no 5xx after reopen. 971aa908 (ge
 runtime: test_admin, test_board, test_rank_run, test_tournaments, test_sweep, test_surfd, test_social, test_fullpics,
 test_accounts, test_ksfimport, test_party_lobbies, test_tournament_pool, test_hidcheck, test_rcptcheck on the Pi; test_review,
 test_recpublic, test_boardarchive, test_tasupd, test_web, test_sitenav, test_reccheck in a repo copy (the rest fail on the
-live runtime too). Lobby game code (P2291) followed at 11:08Z. tasupd from b1181fb0 is still Lex's Root step
-(`install_tasupd.py --upgrade-from 50366cf3...`, run from a copy in /root). The three sections below are delivered.
+live runtime too). Lobby game code (P2291) followed at 11:08Z. tasupd upgraded to b1181fb0 by Lex 12:43:14Z (install_tasupd.py
+--upgrade-from 50366cf3..., run from a copy in /root; health ok). The three sections below are delivered.
 `serverinfo fs_tickinput2 1` is now possible (readers live) and stays Lex's call. Next generation starts from 10b3f56e.
 
 ## 13 Dec 2026: LIVE 11:03Z (gen0192) — P2305 reccheck knows the `softbarrier` header key (worldofsurf-29)
