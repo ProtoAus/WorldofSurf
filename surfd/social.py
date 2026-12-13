@@ -84,6 +84,7 @@ def menu_target(op, who):
     return ((op in ("list", "presence", "chat") and who == "-")
             or (op == "join" and len(who) == 8 and bool(MARK.fullmatch(who)))
             or (op == "message" and bool(CHAT_TARGET.fullmatch(who)))
+            or (op == "add" and bool(MARK.fullmatch(who)))      # P2328: the menu profile's "Add friend"
             or (op == "storyedit" and bool(TOKEN.fullmatch(who))))
 SQL = """
 CREATE TABLE IF NOT EXISTS social_friends (
@@ -783,7 +784,7 @@ def register(app, d):
                 mark = f.get("read", "") if op == "chat" else ""
                 if not READ_FORM.fullmatch(mark):
                     mark = ""               # malformed: read only, no write lock (review 1)
-                db.execute("BEGIN IMMEDIATE" if op in ("presence", "message") or mark else "BEGIN")
+                db.execute("BEGIN IMMEDIATE" if op in ("presence", "message", "add") or mark else "BEGIN")
                 account = db.execute("SELECT k.steamid,k.linked_at FROM keylinks k JOIN accounts a USING(steamid)"
                                      " WHERE k.pub=? AND a.banned_at=0", (pub,)).fetchone()
                 if not account:
@@ -838,6 +839,16 @@ def register(app, d):
                     body, status = menu_message(db, sid, nonce, expires, who,
                                                 f.get("text", ""), now, d.lobby_ttl)
                     return reply(body, status)
+                if op == "add":
+                    # P2328: the menu profile's "Add friend" -- the lobby action's add (befriend). Refusals answer 200
+                    # with ok 0 so the menu shows the reason ("You already added them") instead of "unavailable".
+                    if not d.rate_ok(sid, now, 20, "social-action"):
+                        return reply({"ok": 0, "error": "Slow down; try again shortly"})
+                    other = resolve(db, who)
+                    if not other or other == sid:
+                        return reply({"ok": 0, "error": "That Steam account is unavailable"})
+                    ok, note, _status = befriend(db, sid, other)
+                    return reply({"ok": 1, "note": note} if ok else {"ok": 0, "error": note})
                 other = resolve(db, who)
                 if not other or relation(db, sid, other) != 3:
                     return reply({"ok": 0, "error": "Add them as a friend first"}, 403)

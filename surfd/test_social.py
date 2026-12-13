@@ -391,12 +391,23 @@ class Friends(unittest.TestCase):
         rows = self.poll()[1]["friends"]
         self.assertEqual((len(rows), {r["relation"] for r in rows}), (F.MAX_FRIENDS, {3}))
 
-    def test_banned_adder_is_not_offered_and_menu_cannot_add(self):
+    def test_banned_adder_is_not_offered_and_menu_add_refuses_them(self):
         self.legacy_request()
         self.db.execute("UPDATE accounts SET banned_at=? WHERE steamid=?", (self.now, IDS[0])); self.db.commit()
         self.assertEqual(self.poll((1,))[0]["friends"], [])
-        r = self.client.get("/api/social/menu/challenge", query_string=dict(op="add", who=A.who_of(IDS[1])))
-        self.assertEqual((r.get_json()["ok"], r.get_json()["status"]), (0, 400))
+        # P2328: the menu may add a friend now (the engine signs `add` only while disconnected); a banned account may not.
+        r = self.menu_read(self.menu_form(i=0, op="add", who=A.who_of(IDS[1])))
+        self.assertEqual(r["ok"], 0, r)
+
+    def test_menu_add_sends_a_friend_request_once(self):
+        r = self.menu_read(self.menu_form(i=0, op="add", who=A.who_of(IDS[1])))
+        self.assertEqual((r["ok"], r.get("note")), (1, "Friend added"), r)
+        r = self.menu_read(self.menu_form(i=0, op="add", who=A.who_of(IDS[1])))
+        self.assertEqual((r["ok"], r.get("error")), (0, "You already added them"), r)
+        r = self.menu_read(self.menu_form(i=0, op="add", who=A.who_of(IDS[0])))
+        self.assertEqual(r["ok"], 0, r)     # not yourself
+        r = self.client.get("/api/social/menu/challenge", query_string=dict(op="add", who="xyz"))
+        self.assertEqual(r.get_json()["ok"], 0)
 
     def test_block_ends_friendship_refuses_add_and_messages_and_is_hidden(self):
         self.befriend(); self.poll()
