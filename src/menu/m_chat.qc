@@ -231,6 +231,7 @@ void(string op, string target) MC_Request =
 
 void() MC_Send =
 {
+	local string t;
 	if (!MC_Active() || mc_wire || !strlen(mc_draft)) return;
 	mc_draft = UI_Emojify(mc_draft);
 	if (strlen(mc_draft) > 320)
@@ -240,7 +241,24 @@ void() MC_Send =
 	}
 	if (MC_Relayed())
 	{
-		MC_Keep(mc_note, "In a lobby, talk to everyone from the game's chat: the team-chat key, or TAB in a chat line.");
+		/*P2324 (Lex, 14 Dec: the menu chat "doesn't work when in a lobby/server ... the whole game is global chat"):
+		  connected, the line goes the in-game chat's way (cl_chat.qc's Enter): said in this lobby, which echoes it, and
+		  posted to everyone through the lobby -- not a !command, which is the lobby's alone. A friend's line goes as
+		  the game's private line does. The menu's own signed send stays for the main menu (the engine signs only
+		  reads while a remote server is connected: it can drive the menu).*/
+		if (!strcmp(mc_peer, "-"))
+		{
+			localcmd(sprintf("set cl_safetmp %S\ncmd say $cl_safetmp\n", mc_draft));
+			t = strtrim(mc_draft);
+			if (substring(t, 0, 1) == "\"") t = strtrim(substring(t, 1, -1));
+			if (substring(t, 0, 1) != "!" && substring(t, 0, 1) != "/")
+				localcmd(sprintf("cmd friend message - %s\n", uri_escape(mc_draft)));
+		}
+		else
+			localcmd(sprintf("cmd friend message %s %s\n", mc_peer, uri_escape(mc_draft)));
+		MC_Keep(mc_draft, "");
+		mc_cursor = 0;
+		MC_Keep(mc_note, "Sent through this lobby.");
 		return;
 	}
 	MC_Keep(mc_sent, mc_draft);

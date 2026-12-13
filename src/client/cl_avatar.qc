@@ -1063,7 +1063,10 @@ void(vector scr) Av_Draw =
 	link = FALSE;
 
 	kitw = tsz * 18;
-	sz = [min(scr_x - kitw - pad - 8, tsz * 46), min(scr_y - 8, tsz * 38)];
+	// P2328 (Lex, 14 Dec: the profile in a server "can be too short and cuts off runs on the stats screen"): the Stats
+	// page (yours, or anyone else's) gets a taller card, 56 rows of text instead of 38, still inside the screen.
+	sz = [min(scr_x - kitw - pad - 8, tsz * 46),
+	      min(scr_y - 8, tsz * ((av_tab == AV_TAB_STATS || av_other != "") ? 56 : 38))];
 	p  = [cvar("hud_player_x") * scr_x - sz_x * 0.5, cvar("hud_player_y") * scr_y - sz_y * 0.5];
 	// Clamp the card and its attached floating inventory together.
 	if (p_x + sz_x + pad + kitw > scr_x - 4) p_x = scr_x - 4 - sz_x - pad - kitw;

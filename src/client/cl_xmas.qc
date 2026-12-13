@@ -5,7 +5,8 @@
 // Visual and audio only: no collision, nothing the server or a recording sees.
 
 #define XMAS_PROPS 24          // zone props
-#define XMAS_PATCHES 6           // snow patches
+#define XMAS_PATCHES 12          // snow patches (P2321: 6 -> 12, a big start zone takes several)
+#define XMAS_PTILES 3            // P2321: a zone is covered by at most this many patches a side
 #define XMAS_PN 128           // patch texels a side = tools/snowpatch.py --grid (snowpatch2.iqm)
 #define XMAS_PNI 128i
 #define XMAS_CELLS 16384
@@ -34,6 +35,7 @@ float xp_n;
 entity xs_ent[XMAS_PATCHES];
 vector xs_org[XMAS_PATCHES];     // corner x y and base z
 vector xs_size[XMAS_PATCHES];    // width, depth, snow thickness: the shader reads it as e_glowmod
+float xs_edges[XMAS_PATCHES];    // P2321: sides shared with the next patch of the same zone (1 -x, 2 +x, 4 -y, 8 +y): no thin edge there
 float xs_setup[XMAS_PATCHES];    // cells traced; XMAS_CELLS = ready, -1 = dropped
 float xs_dirty[XMAS_PATCHES], xs_upat[XMAS_PATCHES];
 float xs_n, xs_decaycur, xs_decayat, xs_decayf, xs_passat, xs_stamps;
@@ -52,7 +54,7 @@ entity xh_loose[XMAS_HATS];
 .float xh_crown, xh_rad;
 .entity xh_scene;          // P2294: the crash body it came off; it stays as long as that body (Hats_SceneGone)
 float xh_back[64];         // per slot: the worn hat (Santa or crown) is back on after this cltime
-float xh_tagmi, xh_head, xh_neck, xh_falls;
+float xh_tagmi, xh_head, xh_falls;
 
 entity xa_sleigh;
 vector xa_from, xa_to;
@@ -349,10 +351,10 @@ void(float i) Xmas_PatchUploadLight =
 	r_uploadimage(sprintf("ftesurf_snowlight_img%g", i), XMAS_PNI, XMAS_PNI, &xs_light[(int)(i * XMAS_CELLS)]);
 };
 
-void(vector mn, vector mx, float floorz) Xmas_PatchAdd =
+// One patch: corner x0 y0, w x d whole units, `edges` its sides shared with a neighbour (xs_edges).
+void(float x0, float y0, float w, float d, float floorz, float edges) Xmas_PatchTile =
 {
-	local float i, k, w, d;
-	local vector c;
+	local float i, k;
 	if (xs_n >= XMAS_PATCHES) return;
 	if (!xs_tex)
 	{
@@ -361,14 +363,11 @@ void(vector mn, vector mx, float floorz) Xmas_PatchAdd =
 		xs_press = memalloc(XMAS_PATCHES * XMAS_CELLS * 4);
 		xs_kind = memalloc(XMAS_PATCHES * XMAS_CELLS * 4);
 	}
-	c = (mn + mx) * 0.5;
-	w = min(mx_x - mn_x + 2 * XMAS_PMARGIN, XMAS_PSIZE);
-	d = min(mx_y - mn_y + 2 * XMAS_PMARGIN, XMAS_PSIZE);
-	if (w < 96 || d < 96) return;
 	i = xs_n;
 	xs_n = xs_n + 1;
-	xs_org[i] = [c_x - w * 0.5, c_y - d * 0.5, floorz];
+	xs_org[i] = [x0, y0, floorz];
 	xs_size[i] = [w, d, bound(1, cvar("r_xmas_patchdepth"), 16)];
+	xs_edges[i] = edges;
 	xs_setup[i] = 0;
 	for (k = 0; k < XMAS_CELLS; k = k + 1)
 	{
@@ -381,6 +380,37 @@ void(vector mn, vector mx, float floorz) Xmas_PatchAdd =
 	Xmas_PatchUpload(i);
 	Xmas_PatchUploadLight(i);
 	shaderforname(sprintf("ftesurf_snowpatch2/%g", i), Xmas_PatchShader(i));
+};
+
+/*P2321 (Lex, 14 Dec: "some start zones are so big it doesn't seem to cover it all"): one patch is a 128-cell grid at
+  most XMAS_PSIZE wide, so a zone wider than that (plus its margins) was covered only in the middle. A big zone now
+  gets a grid of patches, up to XMAS_PTILES a side, each at most XMAS_PSIZE so the cells stay as fine; neighbours meet
+  on a shared row of floor traces and keep their full depth there (xs_edges). Zones still get priority in
+  Xmas_PatchBuild's order; one that no longer fits whole takes the old single centred patch if a slot is left.*/
+void(vector mn, vector mx, float floorz) Xmas_PatchAdd =
+{
+	local float W, D, nx, ny, tw, td, ix, iy, x0, y0, e;
+	if (xs_n >= XMAS_PATCHES) return;
+	W = mx_x - mn_x + 2 * XMAS_PMARGIN;
+	D = mx_y - mn_y + 2 * XMAS_PMARGIN;
+	if (W < 96 || D < 96) return;
+	nx = min(ceil(W / XMAS_PSIZE), XMAS_PTILES);
+	ny = min(ceil(D / XMAS_PSIZE), XMAS_PTILES);
+	if (xs_n + nx * ny > XMAS_PATCHES) { nx = 1; ny = 1; }
+	tw = floor(min(W / nx, XMAS_PSIZE));
+	td = floor(min(D / ny, XMAS_PSIZE));
+	x0 = (mn_x + mx_x) * 0.5 - tw * nx * 0.5;
+	y0 = (mn_y + mx_y) * 0.5 - td * ny * 0.5;
+	for (iy = 0; iy < ny; iy = iy + 1)
+	for (ix = 0; ix < nx; ix = ix + 1)
+	{
+		e = 0;
+		if (ix > 0) e = e | 1;
+		if (ix < nx - 1) e = e | 2;
+		if (iy > 0) e = e | 4;
+		if (iy < ny - 1) e = e | 8;
+		Xmas_PatchTile(x0 + ix * tw, y0 + iy * td, tw, td, floorz, e);
+	}
 };
 
 void() Xmas_PatchBuild =
@@ -484,7 +514,9 @@ void() Xmas_PatchSetup =
 			precache_model(XMAS_PATCHMODEL);
 			setmodel(xs_ent[i], XMAS_PATCHMODEL);
 			setorigin(xs_ent[i], xs_org[i]);
-			xs_ent[i].glowmod = xs_size[i];
+			// P2321: shared sides ride in the fractions (.25 low side, .5 high side); the sizes are whole units.
+			xs_ent[i].glowmod = xs_size[i] + [((xs_edges[i] & 1) ? 0.25 : 0) + ((xs_edges[i] & 2) ? 0.5 : 0),
+			                                  ((xs_edges[i] & 4) ? 0.25 : 0) + ((xs_edges[i] & 8) ? 0.5 : 0), 0];
 			xs_ent[i].forceshader = shaderforname(sprintf("ftesurf_snowpatch2/%g", i));
 			xs_ent[i].effects = EF_NOSHADOW;
 		}
@@ -644,23 +676,19 @@ void() Xmas_PatchFrame =
 // Head and neck bones give the head's up; the hat's +x (its bent tip) follows the body's facing.
 void(entity e) Xmas_HatQuake =
 {
-	local vector h, n, up, fwd, a;
+	local vector fwd, a;
 	if (!xmas_havehat || !e || !e.modelindex) return;
 	if (e.modelindex != xh_tagmi)
 	{
 		xh_tagmi = e.modelindex;
-		xh_head = gettagindex(e, "Head");
-		xh_neck = gettagindex(e, "Neck");
+		xh_head = gettagindex(e, "Head");     // Xmas_HeadPos reads it
 	}
-	if (xh_head <= 0 || xh_neck <= 0) return;
-	h = QP_Tag(e, xh_head);
-	n = QP_Tag(e, xh_neck);
-	up = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
+	// P2322: the skull's own frame (QP_HeadFrame), so the brim no longer swings through the face as the neck bends.
+	if (!QP_HeadFrame(e)) return;
 	// The bent tip (the model's +x) hangs toward the back of the head, pompom showing behind.
-	makevectors([0, e.angles_y, 0]);
-	fwd = -normalize(v_forward - up * (v_forward * up));
-	xh_wear.origin = h + up * (5 * e.scale) + fwd * (1 * e.scale);
-	a = vectoangles(fwd, up);
+	fwd = -qp_headfwd;
+	xh_wear.origin = qp_headpos + (qp_headup * 5 + qp_headfwd * 1.2) * e.scale;
+	a = vectoangles(fwd, qp_headup);
 	xh_wear.angles = [-a_x, a_y, a_z];        // models take pitch negated (r_meshpitch -1)
 	xh_wear.scale = 0.62 * e.scale;
 	xh_wear.alpha = (e.alpha > 0) ? e.alpha : 1;
@@ -691,6 +719,16 @@ float(float slot) Hats_Worn =
 	return (kit_z >= 1 && kit_z <= 12) ? 2 : 0;
 };
 
+// P2322: the hat this slot owns, worn or not (Hats_Worn without the off-window after a crash).
+float(float slot) Hats_Kit =
+{
+	local vector kit;
+	if (slot < 0 || slot >= 64) return 0;
+	if (xmas_havehat && (cvar("r_xmas_hattest") || Inv_SantaFlag(slot) == 1)) return 1;
+	kit = Inv_Public(slot);
+	return (kit_z >= 1 && kit_z <= 12) ? 2 : 0;
+};
+
 // The loose hats that came off `scene` go with it (QP_FreeDoll, QP_RemoteFree, QP_PileFree).
 void(entity scene) Hats_SceneGone =
 {
@@ -716,6 +754,7 @@ void(float slot, entity scene, vector at, vector vel, vector normal) Hats_KnockO
 	local vector v, from, kit, box;
 	if (cvar("r_xmas_hatfall") <= 0) return;
 	kind = Hats_Worn(slot);
+	if (!kind && scene) kind = Hats_Kit(slot);   // P2322: every crash body gets its hat, even inside the last one's off-window
 	if (!kind) return;
 	sc = qp_mi ? QP_StandingScale() : 1;
 	if (scene && QP_HeadFrame(scene))
@@ -752,7 +791,7 @@ void(float slot, entity scene, vector at, vector vel, vector normal) Hats_KnockO
 	{
 		kit = Inv_Public(slot);
 		h.xh_crown = kit_z;
-		h.xh_rad = qp_mi ? 4.4 * sc : 11;     // as worn (QP_CrownQuake)
+		h.xh_rad = qp_mi ? 4.9 * sc : 11;     // as worn (QP_CrownQuake, P2322)
 	}
 	else
 	{
@@ -852,9 +891,10 @@ void() Xmas_HatsFrame =
 				h.xh_rest = TRUE;
 			if (!h.xh_rest) h.angles = h.angles + h.xh_avel * dt;
 		}
+		// P2322: the else belonged to the debug line, so a crash body's hat faded out at 12 s while its body stayed.
 		if (h.xh_scene) h.alpha = (h.xh_scene.alpha > 0) ? h.xh_scene.alpha : 1;   // fades with its body
-		if (cvar("hud_joke_debug") >= 3) print(sprintf("hat %g: %v rest %g alpha %g\n", i, h.origin, h.xh_rest, h.alpha));
 		else h.alpha = bound(0.01, (12 - age) / 2, 1);
+		if (cvar("hud_joke_debug") >= 3) print(sprintf("hat %g: %v rest %g alpha %g\n", i, h.origin, h.xh_rest, h.alpha));
 		if (h.xh_kind)
 		{
 			tall = h.xh_rad * (14 / 11);
@@ -1104,6 +1144,7 @@ void() Xmas_Cvars =
 	Xmas_CvarLine("r_snow_streakmax", "longest streak in pixels (0 no limit)");
 	Xmas_CvarLine("r_snow_spinblur", "streaks from turning the view, 0..1");
 	Xmas_CvarLine("r_snow_pvs", "1: no snow where you cannot see (other stages)");
+	Xmas_CvarLine("r_snow_indoor", "1: snow falls everywhere, under roofs too; 0 only under open sky");
 	Xmas_CvarLine("r_xmas_floor", "snow on floors, 0..1 (OpenGL)");
 	Xmas_CvarLine("r_xmas_snowpatch", "deep snow on start floors, 1 on, 0 off (OpenGL)");
 	Xmas_CvarLine("r_xmas_patchdepth", "deep snow depth in units (next map)");

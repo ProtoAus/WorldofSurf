@@ -105,6 +105,9 @@ void() QP_Register =
 	registercvar("cl_quake_failragdoll", "0", CVAR_ARCHIVE);  // 1: a body where a fail teleport took you, 2: any teleport
 	registercvar("cl_quake_ragdoll_max", "16", CVAR_ARCHIVE); // crash bodies kept at once (1-16), oldest go first
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
+	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
+	registercvar("hud_crash_hold", "1", CVAR_ARCHIVE);        // 1: the crash camera holds on the body until you press a key
+	registercvar("cl_quake_blood_max", "64", CVAR_ARCHIVE);   // blood splats kept at once (1-192), oldest go first
 	registercvar("cl_quake_warm", "1", 0);                     // 0: skip the crash warm-up (A/B tests)
 	registercommand("quake_player_status");
 	registercommand("quake_clear");
@@ -632,7 +635,7 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 entity(entity doll, float pose, float mi, float axe, vector normal, vector velocity, float force) QP_Drop =
 {
 	local entity e;
-	local vector carry, spin;
+	local vector carry, spin, out;
 	local string rig, bone;
 	rig = axe ? "scripts/wos_quake/axe.doll" : "scripts/wos_quake/gun.doll";
 	bone = axe ? "Axe" : "Gun";
@@ -640,8 +643,18 @@ entity(entity doll, float pose, float mi, float axe, vector normal, vector veloc
 	e = spawn();
 	setmodelindex(e, mi);
 	e.scale = doll.scale;
-	setorigin(e, doll.origin);
-	e.qp_dropseed = doll.origin;
+	// P2322 (Lex, 14 Dec: "the axe gets stuck under the arm and follows the ragdoll"): the weapon's box spawned in the
+	// hand, inside the doll's arm and chest, and the solver could wedge it there for good. Start it clear: out from the
+	// body through the hand, and up a little (the whole weapon pose moves; it is in the air a frame later anyway).
+	out = QP_Tag(doll, gettagindex(doll, bone)) - doll.origin;
+	out_z = 0;
+	out = (vlen(out) > 1) ? normalize(out) : normal;
+	out = (out * (axe ? 12 : 8) + '0 0 6') * doll.scale;
+	tracebox(doll.origin, '-4 -4 -4', '4 4 4', doll.origin + out, MOVE_NOMONSTERS, world);
+	if (trace_startsolid) out = '0 0 0';
+	else out = trace_endpos - doll.origin;
+	setorigin(e, doll.origin + out);
+	e.qp_dropseed = doll.origin + out;   // P2322: where it started (QP_DropTravel, debug)
 	e.angles = doll.angles;
 	e.skeletonindex = skel_create(mi, 1);
 	if (e.skeletonindex)
@@ -650,7 +663,7 @@ entity(entity doll, float pose, float mi, float axe, vector normal, vector veloc
 		carry = velocity - normal * min(0, velocity * normal);
 		if (vlen(carry) > 225) carry = normalize(carry) * 225;
 		carry = carry * 0.68 + normal * (65 + 70 * force);
-		carry_z += axe ? 18 : 50;
+		carry_z += 50;   // P2322: the axe too (it had 18 and stayed in the arm)
 		gettaginfo(e, gettagindex(e, bone));
 		// End-over-end about the prop's short axis, with a little roll.
 		spin = v_forward * (axe ? -4.6 : 4.6) + v_up * 2 + v_right * 1.2;
@@ -768,7 +781,8 @@ void(float yaw, float pitch) QP_Orbit =
 float(float dx, float dy) QP_OrbitMouse =
 {
 	local float sens;
-	if (!qp_camready || !qp_doll || cltime >= qp_dolluntil || cvar("cl_surf_camera") == 2) return FALSE;
+	if (!qp_camready || !qp_doll || cvar("cl_surf_camera") == 2) return FALSE;
+	if (cltime >= qp_dolluntil && !cvar("hud_crash_hold")) return FALSE;   // P2322: held, the mouse still orbits
 	sens = cvar("sensitivity");
 	QP_Orbit(-dx * cvar("m_yaw") * sens, dy * cvar("m_pitch") * sens);
 	return TRUE; // orbit only; don't turn the live player with this mouse motion
@@ -902,7 +916,7 @@ vector qp_headpos, qp_headup, qp_headfwd;
 float(entity e) QP_HeadFrame =
 {
 	local float i;
-	local vector h, n;
+	local vector h, n, up, fw, nu;
 	if (!e || !e.modelindex) return FALSE;
 	i = (qp_hd_mi[0] == e.modelindex) ? 0 : ((qp_hd_mi[1] == e.modelindex) ? 1 : -1);
 	if (i < 0)
@@ -914,12 +928,29 @@ float(entity e) QP_HeadFrame =
 		qp_hd_neck[i] = gettagindex(e, "Neck");
 	}
 	if (qp_hd_head[i] <= 0 || qp_hd_neck[i] <= 0) return FALSE;
+	/*P2322 (Lex, 14 Dec: hats and crowns "flicker up and down", the crown "much too low"): the head's own frame. The
+	  remaster's Head joint is a y/z swap of the model (its local +y is the skull's up, +z the face), so gettaginfo's
+	  -v_right is up and v_up is forward, rigid with the skull. Up was Neck->Head, 2.2 units of bone that the run and jump
+	  poses swing about (and 27 degrees off the skull's up at rest), and the crown ring sat 1.2 up at radius 4.4 inside a
+	  4.5-wide skull, so it z-fought the head. A rig whose frame disagrees with its neck keeps the old reading.*/
 	h = QP_Tag(e, qp_hd_head[i]);
+	up = -v_right;
+	fw = v_up;
 	n = QP_Tag(e, qp_hd_neck[i]);
-	qp_headup = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
-	makevectors([0, e.angles_y, 0]);
-	qp_headfwd = v_forward - qp_headup * (v_forward * qp_headup);
-	qp_headfwd = (vlen(qp_headfwd) > 0.01) ? normalize(qp_headfwd) : v_forward;
+	nu = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
+	if (vlen(up) > 0.01 && vlen(fw) > 0.01 && normalize(up) * nu > 0.3)
+	{
+		qp_headup = normalize(up);
+		qp_headfwd = fw - qp_headup * (fw * qp_headup);
+		qp_headfwd = (vlen(qp_headfwd) > 0.01) ? normalize(qp_headfwd) : normalize(fw);
+	}
+	else
+	{
+		qp_headup = nu;
+		makevectors([0, e.angles_y, 0]);
+		qp_headfwd = v_forward - qp_headup * (v_forward * qp_headup);
+		qp_headfwd = (vlen(qp_headfwd) > 0.01) ? normalize(qp_headfwd) : v_forward;
+	}
 	qp_headpos = h;
 	return TRUE;
 };
@@ -928,7 +959,8 @@ float(entity e) QP_HeadFrame =
 void(entity e, float hat) QP_CrownQuake =
 {
 	if (!QP_HeadFrame(e)) return;
-	Inv_CrownAt(qp_headpos + qp_headup * (1.2 * e.scale), qp_headup, qp_headfwd, 4.4 * e.scale, 5.6 * e.scale,
+	// P2322: seated round the top of the skull (its centre is 0.7 ahead of the joint; 4.5 wide there), not inside it.
+	Inv_CrownAt(qp_headpos + (qp_headup * 4.5 + qp_headfwd * 0.7) * e.scale, qp_headup, qp_headfwd, 4.9 * e.scale, 5.6 * e.scale,
 	            hat, (e.alpha > 0) ? e.alpha : 1);
 };
 
@@ -1237,7 +1269,7 @@ void(float liveview) QP_SelfFrame =
 	{
 		if (!liveview || !chase || !cvar("cl_quake_ragdoll") || !QP_CrashWanted() || intermission)
 			QP_FreeDoll("view exit", TRUE);
-		else if (cltime >= qp_dolluntil) QP_FreeDoll("joke complete", TRUE);
+		else if (cltime >= qp_dolluntil && !cvar("hud_crash_hold")) QP_FreeDoll("joke complete", TRUE);   // P2322: else until a key (Joke_SkipKey)
 	}
 	if ((qp_doll || qp_wallat) && qp_saveseq != SaveEvent_Seq())
 	{

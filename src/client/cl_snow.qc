@@ -60,7 +60,7 @@ void() Snow_Init =
 {
 	registercvar("r_snow", "1", CVAR_ARCHIVE);
 	registercvar("r_snow_maps", "surf_christmas surf_christmas2 surf_christmas3 surf_frost surf_bluewinter surf_iceworld"); // P1286, unused since P2287
-	registercvar("r_snow_indoor", "0");
+	registercvar("r_snow_indoor", "0", CVAR_ARCHIVE);   // P2321: saved, and a Settings row (Snow everywhere)
 	registercvar("r_snow_range", "1024");           // half the box's width; the box is half as tall
 	registercvar("r_snow_speed", "70", CVAR_ARCHIVE);
 	registercvar("r_snow_size", "3");

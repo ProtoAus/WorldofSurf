@@ -381,6 +381,7 @@ void() deactivate_mouse_cursor =
 
 // mouse move, mostly just update hovers
 
+void() _sui_rehover;
 void(vector pos, float is_mouse = TRUE) _sui_mouse_move =
 {
 	vector old_pos = _cursor_position;
@@ -405,7 +406,13 @@ void(vector pos, float is_mouse = TRUE) _sui_mouse_move =
 		}
 	}
 	
-	// Iterate front to back, so topmost element gets the click/hover
+	_sui_rehover();
+};
+
+// Iterate front to back, so topmost element gets the click/hover
+void() _sui_rehover =
+{
+	_hover_action_count = 0;
 	for (int i = min(MAX_ACTION_ELEMENTS, _action_elements_index) - 1; i >= 0; i--)
 	{
 		if (is_2dpoint_in_bbox(_cursor_position, _action_elements[i].pos, _action_elements[i].size))
@@ -425,7 +432,18 @@ float _sui_hold_mouse;           // Patch 655: the press now held, or last let g
 float(float is_mouse = TRUE) _sui_mouse1_down =
 {
 	if (is_mouse)
+	{
+		/*P2324 (Lex, 14 Dec: "gotta click twice on the chat"): hover is rebuilt only by mouse motion, and while the
+		  keyboard cursor is active (at start, and after any arrow/WASD key -- typing into a field not yet focused) the
+		  motion that woke the mouse was swallowed, so a click acted on the stale hover: nothing, or the keyboard
+		  cursor's element. Rebuild it at the pointer first.*/
+		if (!_cursor_is_mouse_active)
+		{
+			activate_mouse_cursor();
+			_sui_rehover();
+		}
 		activate_mouse_cursor();
+	}
 
 	_sui_hold_mouse = is_mouse;     // Patch 655: a confirm key's "press" is not a drag in a text field
 	// Cheap but it should work...

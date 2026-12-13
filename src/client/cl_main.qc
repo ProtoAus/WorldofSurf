@@ -2042,6 +2042,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	if (evtype == IE_MOUSEDELTA || evtype == IE_MOUSEABS)
 	{
 		if ((rec_sl_holding && rec_sl_holdang_ok) || Timer_ResumeHolding()) return TRUE;
+		if (evtype == IE_MOUSEDELTA && cl_input_real)
+		if (Tour_ChampMouse(scanx, chary)) return TRUE;   // P2327
 		if (evtype == IE_MOUSEDELTA && cl_input_real) return QP_OrbitMouse(scanx, chary);
 	}
 
@@ -2566,6 +2568,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 
 	// Cosmetic shot punch lives ONLY in the main scene, never input/aim/sidecars.
 	QP_ApplyCrashView(); // Final main-scene view after other camera/viewmodel passes.
+	if (!worldonly) Tour_ChampCam();   // P2327: the champion card's orbit about the winner
 	wp_baseview = getproperty(VF_ANGLES);
 	if (!worldonly)
 	{

@@ -2787,6 +2787,8 @@ void(string cmd) SV_ParseClientCommand =
 
 		if (tail == "" && (w == "!ready" || w == "!unready" || w == "/ready" || w == "/unready"))
 			if (Tour_WarmReady(self, w == "!ready" || w == "/ready")) return;
+		if (tail == "" && (w == "!play" || w == "/play" || w == "!watch" || w == "/watch"))     // P2327
+			if (Tour_GhostOpt(self, w == "!play" || w == "/play")) return;
 		if (!strcmp(w, "!time"))
 		{
 			PublicTime_Command(self, tail);

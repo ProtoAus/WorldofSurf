@@ -15,6 +15,12 @@ string tq_absentset;
 
 float tq_cvreg, tq_booted, tq_pollat, tq_request, tq_sentat, tq_retry;
 float tq_revision, tq_round, tq_roundtotal, tq_seconds, tq_countat, tq_goat;
+/*P2327 (Lex, 14 Dec: "when the tournament is over ... it waits for the 'next map' cue and it's a little slow"): a final
+  round's results already name the champion (surfd crowns the last survivor at settle), but the server still waited
+  the between-rounds 15 s -- "Next round in 0:15" -- before asking for the finish that plays the champion card.*/
+#define TQ_CROWN_WAIT 4
+float tq_crowned;   // the last snapshot names a champion (a player at place 1)
+float() Tour_ResultsWait = { return tq_crowned ? TQ_CROWN_WAIT : 15; };
 float tq_buzzer, tq_overtime;
 // A failed request retries; only an outage this long (or a failed GO) gives up the match.
 #define TQ_OUTAGE_LIMIT 45
@@ -24,6 +30,7 @@ string tq_abortwhy; // the abort reason a refusal earned; "" = service_interrupt
 float tq_warmbegan, tq_warmend, tq_warmfirst, tq_warmstartat;
 .float tq_skipvote, tq_warmready, tq_watchbuzzer, tq_watchretry;
 .float tq_readysaid;    // P2298: the warmup "has readied" line, at most once per 5 s a player
+.float tq_ghostround;   // P2327: the round a knocked-out player chose to surf as a ghost (!play); 0 none
 float tq_live, tq_resultsat, tq_moving, tq_moveat, tq_arrived, tq_arrive_sent, tq_broken;
 string tq_ruleset, tq_kind, tq_profile;
 float tq_expected_tick;
@@ -132,9 +139,24 @@ void(entity e) Tour_Unhold =
 
 float() Tour_ScoredPhase = { return tq_phase == "countdown" || tq_phase == "live"; };
 
+/*P2327 (Lex, 14 Dec: knocked-out players "wanna play too ... play as a ghost if they want to practice"): spectating
+  still starts with each round's countdown, but a knocked-out player may take the round's map as a ghost (!play; !watch
+  to spectate again), as in warmup: role 3, so nothing they run scores (Tour_Finished counts role 1) and native tracking
+  never lands on them (*tqplayer is role 1's). The choice lasts that round only.*/
 float(entity e) Tour_CanSurf =
 {
+	if (e.tq_role == 3 && Tour_ScoredPhase() && tq_round > 0 && e.tq_ghostround == tq_round) return TRUE;
 	return e.tq_role == 1 || (e.tq_role == 3 && tq_phase == "loading" && tq_arrived);
+};
+
+// !play / !watch from a knocked-out player during a round; FALSE leaves the words to their usual meaning.
+float(entity e, float play) Tour_GhostOpt =
+{
+	if (!tq_owned || !strlen(tq_id) || e.tq_role != 3 || !Tour_ScoredPhase() || tq_round <= 0) return FALSE;
+	e.tq_ghostround = play ? tq_round : 0;
+	Tour_Tell(e, play ? "You are a ghost on this round's map: practise all you like, nothing counts. !watch to spectate again."
+	                  : "Spectating. !play to practise this round's map as a ghost.");
+	return TRUE;
 };
 
 void(entity e) Tour_Spectate =
@@ -295,7 +317,7 @@ float() Tour_Remaining =
 {
 	if (tq_phase == "countdown") return max(0, tq_countat - time);
 	if (tq_phase == "live" && tq_live) return max(0, tq_goat + tq_seconds + (tq_overtime ? TQ_BUZZER_SECONDS : 0) - time);
-	if (tq_phase == "results") return max(0, tq_resultsat + 15 - time);
+	if (tq_phase == "results") return max(0, tq_resultsat + Tour_ResultsWait() - time);
 	// P1649: what the HUD counts down to: the loading abort, the release back to public play.
 	if (tq_phase == "loading" && tq_warmbegan) return max(0, (tq_warmstartat ? tq_warmstartat : tq_warmend) - time);
 	if (tq_phase == "loading" && tq_allreadyat && !tq_autorefused && cvar("tournament_autostart") > 0)
@@ -532,6 +554,7 @@ void() Tour_Clear =
 	Tour_SetOvertime(FALSE);
 	tq_buzzer = tq_live = tq_broken = tq_creating = tq_releasing = tq_moving = tq_race = tq_owned = 0;
 	tq_revision = tq_round = tq_roundtotal = tq_seconds = tq_arrived = tq_arrive_sent = tq_abortqueued = 0;
+	tq_crowned = 0;     // P2327
 	tq_goat = tq_countat = tq_resultsat = tq_phaseat = tq_turnat = tq_hostgone = tq_clockat = 0;
 	tq_outage = tq_otcheckat = tq_otpending = 0;
 	if (strlen(tq_abortwhy)) strunzone(tq_abortwhy);
@@ -736,6 +759,7 @@ void(string prev, string oldphase) Tour_Announce =
 	}
 	if (oroot) json_free(oroot);
 	if (nroot) json_free(nroot);
+	tq_crowned = (strlen(winners) > 0);     // P2327
 	if (strlen(outs) && tq_phase != "results") // a forfeit mid-round; results say it in their own line
 		bprint(PRINT_CHAT, sprintf("%s^1Out:^7 %s\n", TQ_SAY, outs));
 	if (tq_phase == oldphase) return;
@@ -1762,7 +1786,7 @@ void() Tour_Timing =
 		if (!tq_live || tq_broken) phase = "finalizing";
 		else if (tq_buzzer && !tq_overtime) hold = 1;
 	}
-	else if (phase == "results") deadline = tq_resultsat + 15;
+	else if (phase == "results") deadline = tq_resultsat + Tour_ResultsWait();
 	else if (phase == "finished" || phase == "aborted" || phase == "cancelled") deadline = tq_resultsat + 30;
 	// Loading's auto-ready deadline can move; keep the existing relative clock
 	// and serverinfo as its fallback until the race countdown takes over.
@@ -1895,7 +1919,7 @@ void() Tour_Frame =
 			}
 		}
 		Tour_CloseWindow();
-		if (tq_phase == "results" && time >= tq_resultsat + 15 && tq_qread == tq_qwrite && !tq_request)
+		if (tq_phase == "results" && time >= tq_resultsat + Tour_ResultsWait() && tq_qread == tq_qwrite && !tq_request)
 			Tour_Queue("advance", "", world);
 		if ((tq_phase == "finished" || tq_phase == "aborted" || tq_phase == "cancelled") &&
 		    time >= tq_resultsat + 30 && !tq_releasing && tq_qread == tq_qwrite && !tq_request)

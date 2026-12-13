@@ -80,6 +80,14 @@ void(float slot) Players_Run =
 	if (slot == player_localnum)
 	{
 		pl_rok = TRUE;
+		/*P2327 (Lex, 14 Dec: "the players list ... have the timer playing for both me and the person I'm watching"): an
+		  engine spectator (a knocked-out tournament player, *spectator 1) receives the TRACKED player's stats, so your row
+		  ran their clock and stage. Spectating, your row says so and runs nothing.*/
+		if (getplayerkeyvalue(slot, "*spectator") == "1")
+		{
+			pl_rflags = PLR_HELD;
+			return;
+		}
 		pl_rstate = getstatf(STAT_FS_TIMERSTATE);
 		pl_rtrack = getstatf(STAT_FS_TIMERTRACK);
 		pl_rseg = getstatf(STAT_FS_TIMERSEG);
@@ -387,6 +395,7 @@ float(float slot, string epoch) Players_Ready =
 	return !strcmp(ready, strcat(epoch, "-", getplayerkeyvalue(slot, "userid")));
 };
 
+float() Tour_HudActive;     // P2327: cl_tournament.qc
 void(vector scr) Players_DrawHud =
 {
 	local float i, k, n, cap, sz, lh, pad, nw, sw, tw, bw, x, y, ty, showst, showt, watch, watchw, spec, showlist;
@@ -395,6 +404,9 @@ void(vector scr) Players_DrawHud =
 	local vector p, c;
 
 	if (rec_wt_on) return;
+	// P2327 (Lex, 14 Dec): in a tournament its own list (top left: competitors, the knocked out, spectators, who you
+	// watch) replaces this one.
+	if (Tour_HudActive()) return;
 	showlist = cvar("hud_players");
 	spec = (serverkey("tournament") != "" && getplayerkeyvalue(player_localnum, "*spectator") == "1");
 	watch = spec ? stof(getplayerkeyvalue(player_localnum, "spectator_target")) - 1 : -1;

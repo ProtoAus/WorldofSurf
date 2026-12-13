@@ -502,6 +502,10 @@ void() Describe_Client =
 	cvar_setdescription("cl_quake_failragdoll", "Leave a body after a fail teleport. 0 off, 1 where a fail teleport took you, 2 any teleport.");
 	cvar_setdescription("cl_quake_ragdoll_max", "Most crash bodies kept at once, from 1 to 16. Older ones go first. Lower is faster.");
 	cvar_setdescription("hud_crash_skip", "Any key or click leaves the crash camera and crash screen at once. 0 off, 1 on.");
+	cvar_setdescription("hud_tour_champcam", "When a tournament has its champion, your camera faces the winner and circles them while the card plays. 0 off, 1 on.");
+	cvar_setdescription("hud_tour_champcam_spin", "How fast the champion camera circles the winner, in degrees a second. 0 holds still; the mouse turns it either way.");
+	cvar_setdescription("hud_crash_hold", "The crash camera stays on your body until you press a key. 0 returns when the crash screen ends, 1 on.");
+	cvar_setdescription("cl_quake_blood_max", "Most blood splats kept at once, from 1 to 192. Older ones go first. Lower is faster.");
 	cvar_setdescription("cl_quake_warm", "Testing: load the crash models, sounds and physics at map start so the first crash does not stutter. 0 off, 1 on.");
 	cvar_setdescription("quake_player_status", "Print the state of Quake player display.");
 	cvar_setdescription("quake_clear", "Remove all crash bodies, dropped weapons and blood.");
@@ -583,7 +587,7 @@ void() Describe_Client =
 	cvar_setdescription("share_offers", "Allow other players to offer you shares. 0 off, 1 on.");
 	cvar_setdescription("r_snow", "Falling snow while Christmas mode is on. 0 off, 1 on.");
 	cvar_setdescription("r_snow_maps", "Not used any more; leave it alone.");
-	cvar_setdescription("r_snow_indoor", "Show snow indoors too. 0 off, 1 on.");
+	cvar_setdescription("r_snow_indoor", "Snowflakes everywhere, under roofs and indoors too, not only under open sky. 0 off, 1 on.");
 	cvar_setdescription("r_snow_range", "How far around you, in units, snow falls.");
 	cvar_setdescription("r_snow_speed", "How fast snow falls, in units per second.");
 	cvar_setdescription("r_snow_size", "Size of snowflakes in units.");

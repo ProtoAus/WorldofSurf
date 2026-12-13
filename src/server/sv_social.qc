@@ -182,6 +182,42 @@ float(string who) Social_HereWho =
 	return FALSE;
 };
 
+/*P2323 (Lex, 14 Dec: "Erik: ok / server: Erik left / [surf_nuclear S1] Erik: ok"): the room line a player says here is
+  dropped from this lobby's relay only while Social_HereWho still finds them, and that is asked when the next poll
+  answers (every 5 s), not when they spoke -- leave in between and your own line comes back to the lobby with its tag.
+  So the lobby also remembers who posted from it in the last two minutes, and drops their lines that carry its map's tag.*/
+#define SOCIAL_SENT 16
+string social_sentwho[SOCIAL_SENT];
+float social_sentat[SOCIAL_SENT];
+float social_sentnext;
+void(string who) Social_SentNote =
+{
+	local float i;
+	if (strlen(who) != FS_WHO_IDLEN) return;
+	i = social_sentnext;
+	if (social_sentwho[i] != "") strunzone(social_sentwho[i]);
+	social_sentwho[i] = strzone(who);
+	social_sentat[i] = time;
+	social_sentnext = (i + 1) % SOCIAL_SENT;
+};
+
+float(string who, string text) Social_SentHere =
+{
+	local float i, n;
+	local string tag;
+	tag = strcat("[", mapname);
+	n = strlen(tag);
+	if (strncmp(text, tag, n)) return FALSE;
+	if (strcmp(substring(text, n, 1), "]"))
+	if (strcmp(substring(text, n, 1), " ")) return FALSE;   // another map's name that starts the same
+	for (i = 0; i < SOCIAL_SENT; i = i + 1)
+		if (social_sentwho[i] != "")
+		if (time - social_sentat[i] < 120)
+		if (!strcmp(social_sentwho[i], who))
+			return TRUE;
+	return FALSE;
+};
+
 void(entity e, string op, string who, string text) Social_Action =
 {
 	local string form;
@@ -200,6 +236,7 @@ void(entity e, string op, string who, string text) Social_Action =
 		              uri_escape(strcat(Social_RoomTag(e), uri_unescape(text))));
 		e.social_roomreq = Account_NextId();
 		e.social_roomreqtime = time;
+		Social_SentNote(infokey(e, "*ahash"));   // P2323
 		if (!uri_post(strcat(cvar_string("lobby_master"), "/api/social/action"), e.social_roomreq,
 		              "application/x-www-form-urlencoded", form))
 			e.social_roomreq = 0;
@@ -348,6 +385,8 @@ float(float reqid, float code, string body) Social_Reply =
 			m = json_get_child_at_index(messages, j);
 			if (Social_HereWho(json_get_string(json_find_object_child(m, "who"))))
 				continue;               // P1187: said here already
+			if (Social_SentHere(json_get_string(json_find_object_child(m, "who")), json_get_string(json_find_object_child(m, "text"))))
+				continue;               // P2323: said here, and gone before this poll answered
 			stuffcmd(e, sprintf("friend_room %s %s %s\n",
 			         json_get_string(json_find_object_child(m, "who")),
 			         uri_escape(json_get_string(json_find_object_child(m, "name"))),

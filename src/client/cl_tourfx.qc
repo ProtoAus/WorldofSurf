@@ -79,25 +79,60 @@ void(vector c, float r, float spin, vector col, float a) TFx_Rays =
 
 // P2298: the cards' display text pops to ~2x the display ladder's 80 px top, which a point-sampled 80 px bake blew up
 // into stair-steps. Big bakes with a linear sampler, as cl_joke.qc's giant letters.
-float tfx_font;
+/*P2327 (Lex, 14 Dec: the tournament's "round one of two", countdown, GO, LAST RUN, champion, names and BUZZER BEATER
+  are "point filtered" with "a flare where it grows and shrinks"): one font slot held all four bakes, so a line that pops
+  from 1.7x to 1x was drawn from a different bake every few frames -- each switch a jump in the glyphs' shape and
+  weight, the flare -- and every subtitle and results row stayed in the point-sampled UI font. Now each bake is a slot of
+  its own (linear), a line is drawn from ONE bake chosen by its settled size (`base`) and only scaled while it pops, and
+  UI-face text on the cards uses a linear UI font.*/
+#define TFX_BAKES 7
+float tfx_bake[TFX_BAKES];
+float tfx_uifont;
 var float tfx_fontgen = -1;
-float() TFx_Font =
+float(float i) TFx_BakePx =
 {
-	if (tfx_fontgen == ui_font_gen) return tfx_font;
+	if (i == 0) return 32;
+	if (i == 1) return 48;
+	if (i == 2) return 72;
+	if (i == 3) return 96;
+	if (i == 4) return 128;
+	if (i == 5) return 160;
+	return 224;
+};
+void() TFx_Fonts =
+{
+	local float i;
+	if (tfx_fontgen == ui_font_gen) return;
 	tfx_fontgen = ui_font_gen;
-	tfx_font = loadfont("fstour_smooth", Font_Faces(FONT_FACE_DISP), "pixels=1 linear=1 48 96 160 224", -1, 0, 0);
-	if (!tfx_font) tfx_font = ui_font_display;
-	return tfx_font;
+	for (i = 0; i < TFX_BAKES; i = i + 1)
+	{
+		tfx_bake[i] = loadfont(sprintf("fstour_smooth%g", TFx_BakePx(i)), Font_Faces(FONT_FACE_DISP),
+		                       sprintf("pixels=1 linear=1 %g", TFx_BakePx(i)), -1, 0, 0);
+		if (!tfx_bake[i]) tfx_bake[i] = ui_font_display;
+	}
+	tfx_uifont = loadfont("fstour_ui_smooth", Font_Faces(FONT_FACE_UI), "pixels=1 linear=1 12 16 20 24 32", -1, 0, 0);
+	if (!tfx_uifont) tfx_uifont = ui_font_ui;
+};
+// The display bake for a line whose settled size is base px: the smallest at least that big (a pop only magnifies it).
+float(float base) TFx_Font =
+{
+	local float i;
+	TFx_Fonts();
+	for (i = 0; i < TFX_BAKES - 1; i = i + 1)
+		if (TFx_BakePx(i) >= base) return tfx_bake[i];
+	return tfx_bake[TFX_BAKES - 1];
 };
 
-// Text centred on `c` at any size, not snapped to a font rung (a pop must scale smoothly).
-void(vector c, string s, float px, vector rgb, float a) TFx_Text =
+// Text centred on `c` at any size, not snapped to a font rung (a pop must scale smoothly). `base`: the size the line
+// settles at (0 = px), which picks its one bake.
+void(vector c, string s, float px, vector rgb, float a, float base = 0) TFx_Text =
 {
 	local vector g;
 	local float d, was;
 	if (s == "" || a <= 0 || px < 1) return;
 	was = drawfont;
-	if (was == ui_font_display) drawfont = TFx_Font();
+	if (was == ui_font_display) drawfont = TFx_Font((base > 0) ? base : px);
+	else if (was == ui_font_ui) { TFx_Fonts(); drawfont = tfx_uifont; }
 	g = [px, px];
 	drawfill('0 0 0', '1 1 0', '0 0 0', 0.01, 0); // flush any pending polygon batch under the text
 	c_x -= stringwidth(s, TRUE, g) * 0.5;
@@ -320,7 +355,7 @@ void(vector scr, float t, float a) TFx_Results =
 				k = TFx_OutCubic(rt / 0.16);
 				if (rt < 0.25) _sui_round_draw(p, s, s_y * 0.5, '1 0.25 0.2', (0.45 - rt * 1.8) * a);
 				Font_Set(ui_font_display);
-				TFx_Text(p + [w * 0.86, s_y * 0.5], "OUT", Font_Px(s_y * 0.62) * (2.2 - 1.2 * k), '1 0.32 0.28', a * k);
+				TFx_Text(p + [w * 0.86, s_y * 0.5], "OUT", Font_Px(s_y * 0.62) * (2.2 - 1.2 * k), '1 0.32 0.28', a * k, Font_Px(s_y * 0.62));
 				Font_Set(ui_font_ui);
 			}
 		}
@@ -395,7 +430,7 @@ void(vector scr, float t, float a) TFx_Champion =
 	TFx_Rays([cx, cy], px * 2.4 * k, t * 0.35, '1 0.82 0.25', 0.32 * a);
 	TFx_Ring([cx, cy], px * (0.6 + t * 0.9), 6 * sc, '1 0.85 0.35', a * max(0, 0.6 - t * 0.4));
 	Font_Set(ui_font_display);
-	TFx_Text([cx, cy - px * 0.95], (n > 1) ? "CHAMPIONS" : "CHAMPION", Font_Px(30 * sc) * (0.6 + 0.4 * k), '1 0.84 0.3', a * min(1, t * 3));
+	TFx_Text([cx, cy - px * 0.95], (n > 1) ? "CHAMPIONS" : "CHAMPION", Font_Px(30 * sc) * (0.6 + 0.4 * k), '1 0.84 0.3', a * min(1, t * 3), Font_Px(30 * sc));
 	w = (n > 1) ? px * 1.25 : 0;
 	for (row = 0; row < max(1, n); row += 1)
 	{
@@ -423,6 +458,74 @@ void(vector scr, float t, float a) TFx_Champion =
 	TFx_Confetti(scr, a);
 };
 
+// ---- P2327: the champion camera -------------------------------------------------------
+/*Lex, 14 Dec: "make you view the winner almost head on, when you have a winner, and rotate the camera slowly around
+  them, like you're watching them in thirdperson. Allow your mouse to adjust the view too." While the champion card
+  plays, a viewer's camera swings round to face the winner from the front, orbits them slowly (hud_tour_champcam_spin
+  degrees a second) and the mouse turns it about them. A winner watching themselves keeps their own view (their own body
+  is not drawn in first person); hud_tour_champcam 0 turns it off. Cosmetic: the view only, never input or movement.*/
+float tour_cam_on, tour_cam_yaw, tour_cam_pitch, tour_cam_slot, tour_cam_dist;
+vector tour_cam_eye, tour_cam_aim;
+float() Tour_ChampSlot =
+{
+	local float i;
+	for (i = 0; i < tour_np; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "player" && stof(argv(8)) == 1) return Tour_PlayerSlot(argv(1));
+	}
+	return -1;
+};
+float(float dx, float dy) Tour_ChampMouse =
+{
+	local float sens;
+	if (!tour_cam_on) return FALSE;
+	sens = cvar("sensitivity");
+	tour_cam_yaw -= dx * cvar("m_yaw") * sens;
+	tour_cam_pitch = bound(-30, tour_cam_pitch + dy * cvar("m_pitch") * sens, 60);
+	return TRUE;     // turns the camera, not you
+};
+void() Tour_ChampCam =
+{
+	local float slot, dt;
+	local entity b;
+	local vector aim, eye, ang;
+	if (tour_evtkind != TEV_CHAMP || cltime - tour_evtat >= tour_evtfor || cltime < tour_evtat || !cvar("hud_tour_champcam"))
+	{
+		tour_cam_on = FALSE;
+		return;
+	}
+	slot = Tour_ChampSlot();
+	if (slot < 0 || slot == player_localnum) { tour_cam_on = FALSE; return; }
+	b = Body_Find(slot);
+	if (!b) { tour_cam_on = FALSE; return; }
+	aim = b.pb_rorg + (FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? '0 0 10' : '0 0 46');
+	if (!tour_cam_on || tour_cam_slot != slot)
+	{
+		tour_cam_on = TRUE;
+		tour_cam_slot = slot;
+		tour_cam_yaw = b.pb_rang_y + 180 + 20;      // almost head on, a little to one side
+		tour_cam_pitch = 12;
+		tour_cam_aim = aim;
+		tour_cam_dist = 0;
+	}
+	dt = bound(0, clframetime, 0.1);
+	tour_cam_yaw += bound(-90, cvar("hud_tour_champcam_spin"), 90) * dt;
+	tour_cam_aim += (aim - tour_cam_aim) * (1 - pow(0.0005, dt));     // follows a winner still moving, smoothly
+	makevectors([-tour_cam_pitch, tour_cam_yaw, 0]);
+	tracebox(tour_cam_aim, '-6 -6 -6', '6 6 6', tour_cam_aim - v_forward * 130, MOVE_NOMONSTERS, world);
+	eye = trace_endpos;
+	tour_cam_dist = vlen(eye - tour_cam_aim);
+	ang = vectoangles(tour_cam_aim - eye);
+	ang_x = -ang_x;
+	tour_cam_eye = eye;
+	if (checkbuiltin(surf_camera_view))     // as the crash camera: the engine's external view (no viewmodel), PVS from here
+		if (!surf_camera_view(tour_cam_aim)) { tour_cam_on = FALSE; return; }
+	setproperty(VF_ORIGIN, eye);
+	setproperty(VF_ANGLES, ang);
+	setproperty(VF_DRAWCROSSHAIR, FALSE);
+};
+
 // ---- the centre: countdown, then the phase's card -------------------------------------
 
 // Returns TRUE when it drew (the old plate draw is skipped).
@@ -442,7 +545,7 @@ float(vector scr, string phase, float remaining) TFx_Centre =
 		Font_Set(ui_font_display);
 		big = Font_Px(56 * sc);
 		TFx_Ring(c, big * (0.55 + u * 0.9), 5 * sc, col, 0.55 * (1 - u));
-		TFx_Text(c, ftos(s), big * (1.7 - 0.7 * k), col, 1 - max(0, u - 0.75) * 2);
+		TFx_Text(c, ftos(s), big * (1.7 - 0.7 * k), col, 1 - max(0, u - 0.75) * 2, big);
 		return TRUE;
 	}
 	if (tour_evt == "" || cltime - tour_evtat >= tour_evtfor) return FALSE;
@@ -463,7 +566,7 @@ float(vector scr, string phase, float remaining) TFx_Centre =
 		k = TFx_OutBack(t / 0.25);
 		TFx_Ring(c, big * (0.4 + t * 2.4), 8 * sc, '0.45 1 0.55', a * max(0, 0.8 - t * 0.6));
 		TFx_Ring(c, big * (0.2 + t * 1.6), 4 * sc, '1 1 1', a * max(0, 0.5 - t * 0.5));
-		TFx_Text(c, line, big * (0.5 + 0.7 * k + t * 0.15), col, a);
+		TFx_Text(c, line, big * (0.5 + 0.7 * k + t * 0.15), col, a, big * 1.2);
 		return TRUE;
 	}
 	k = (tour_evtkind == TEV_ROUND || tour_evtkind == TEV_OVERTIME || tour_evtkind == TEV_LASTRUN) ? TFx_OutCubic(t / 0.35) : TFx_OutCubic(t / 0.18);
@@ -472,15 +575,15 @@ float(vector scr, string phase, float remaining) TFx_Centre =
 	if (tour_evtkind == TEV_ROUND)
 	{
 		// Slides in from the left with the map's name under it.
-		TFx_Text(c - [(1 - k) * scr_x * 0.3, 0], line, big, col, a * k);
+		TFx_Text(c - [(1 - k) * scr_x * 0.3, 0], line, big, col, a * k, big);
 		TFx_Sheen([c_x - 300 * sc, c_y - big * 0.6], [600 * sc, big * 1.2], 1.6, t, '1 1 1', 0.12 * a);
 	}
 	else if (tour_evtkind == TEV_OVERTIME || tour_evtkind == TEV_LASTRUN)
 	{
 		r = 0.5 + 0.5 * sin(t * 9);
-		TFx_Text(c, line, big * (0.8 + 0.2 * k), col * (0.8 + 0.2 * r) + '0.2 0.2 0.2' * (1 - r), a);
+		TFx_Text(c, line, big * (0.8 + 0.2 * k), col * (0.8 + 0.2 * r) + '0.2 0.2 0.2' * (1 - r), a, big);
 	}
-	else TFx_Text(c, line, big * (2.1 - 1.1 * k), col, a * min(1, t * 6 + 0.2));
+	else TFx_Text(c, line, big * (2.1 - 1.1 * k), col, a * min(1, t * 6 + 0.2), big);
 	if (sub != "")
 	{
 		Font_Set(ui_font_ui);

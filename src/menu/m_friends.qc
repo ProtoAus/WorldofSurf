@@ -13,6 +13,10 @@ vector mf_scroll;
 float mf_online_tab, mf_online_rows, mf_online_count, mf_online_total;
 float mf_online_page, mf_online_want, mf_online_pages;
 float mf_online_next, mf_online_seen;
+float mf_online_prefetch;
+string mf_addnote;         // P2328: the profile page's "Add friend" outcome
+float mf_addnoteat;
+string mf_addwho;          // ... and who it was for   // P2326: next background Online Players fetch while the menu is up and the tab is not
 string mf_scope, mf_online_note;
 vector mf_online_scroll;
 #define MF_ONLINE_PAGE 48
@@ -83,15 +87,24 @@ void(string why) MF_OnlineNote =
 	mf_online_note = strzone(why);
 };
 
+void(string who, string note) MF_AddNote =
+{
+	if (strcmp(mf_addnote, "")) strunzone(mf_addnote);
+	if (strcmp(mf_addwho, "")) strunzone(mf_addwho);
+	mf_addnote = strzone(note);
+	mf_addwho = strzone(who);
+	mf_addnoteat = time;
+};
+
 // Held rows stay up; the header says why they are not fresh.
 void(string why) MF_Fail =
 {
+	if (!strcmp(mf_op, "add")) MF_AddNote(mf_target, why);     // P2328: said on the profile page too
 	if (strcmp(mf_scope, ""))
 	{
 		MF_Cancel();
 		mf_online_next = time + 10;
-		mf_online_seen = 0;
-		MF_OnlineNote(why);
+		MF_OnlineNote(why);     // P2326: the held list stays up under this note (MF_OnlineDraw)
 		return;
 	}
 	MF_Cancel();
@@ -236,7 +249,7 @@ void() MF_Init =
 */
 void(float stage, float n) MF_Swap =
 {
-	local float i, j;
+	local float i, j, sorted, k, pass, on;
 	local hashtable was;
 	local string who, nm;
 	if (mf_seen > 0 && mf_count > 0)
@@ -260,6 +273,25 @@ void(float stage, float n) MF_Swap =
 			bufstr_set(stage, i, sprintf("%s 3 2 \"%s\" \"%s\" \"%s\" \"%s\"", who, nm, argv(4), argv(5), argv(6)));
 		}
 		hash_destroytab(was);
+	}
+	// P2326 (Lex, 14 Dec: "make everyone online at the top of the friends list"): friends who are on -- in a lobby
+	// (flag 1, or 2 carried) or in the main menu (field 8) -- first, each group in the order it came.
+	{
+		sorted = buf_create();
+		k = 0;
+		for (pass = 0; pass < 2; pass = pass + 1)
+		for (i = 0; i < n; i = i + 1)
+		{
+			j = tokenize(bufstr_get(stage, i));
+			on = (j >= 6 && stof(argv(1)) == 3 && (stof(argv(2)) >= 1 || (j >= 8 && stof(argv(7)) == 1)));
+			if (on == (pass == 0))
+			{
+				bufstr_set(sorted, k, bufstr_get(stage, i));
+				k = k + 1;
+			}
+		}
+		buf_del(stage);
+		stage = sorted;
 	}
 	MF_PressClear();
 	buf_del(mf_rows);
@@ -421,7 +453,24 @@ void(float visible) MF_Poll =
 			MF_Ask("list", "-", "online");
 		return;
 	}
-	if (strcmp(mf_scope, "")) MF_Cancel();
+	/*P2326 (Lex, 14 Dec: "online players takes forever to load same with friends list"): the tab asked only once it
+	  was open and showed nothing until that answer (two round trips, each one after a frame). While the menu is up the
+	  list is fetched in the background every 30 s (its own request budget), so the tab opens on a list; one in flight
+	  is waited for here rather than cancelled and asked again.*/
+	if (strcmp(mf_scope, ""))
+	{
+		if (mf_req && (time < mf_at || time - mf_at > 8)) MF_Fail("Online Players timed out. Retrying shortly.");
+		if (mf_req) return;
+		MF_Cancel();
+	}
+	if (menu_active && !mf_req && !mf_wire && MF_Online() && !isdemo() && checkbuiltin(friends_sign) && !ui_join_busy()
+	 && clientstate() >= 1 && time >= mf_online_prefetch)
+	if (!MF_Direct() || time + 1 < mf_next)    // never in the way of a Friends list that is due
+	{
+		mf_online_prefetch = time + 30;
+		MF_Ask("list", "-", "online");
+		return;
+	}
 	if (!MF_Direct() || !MF_Online())
 	{
 		MF_Cancel();
@@ -574,6 +623,9 @@ float(float reqid, float code, string body) MF_Reply =
 	}
 	if (code || strlen(body) > 131072)
 	{
+		if (!strcmp(mf_op, "add") && code == 400)     // P2328: a service from before the menu could add friends
+			MF_Fail("Adding friends here needs the next server update. Join a lobby and add them there for now.");
+		else
 		MF_Fail(!strcmp(mf_scope, "") ? "Friends service unavailable. Your friends are not necessarily offline." : "Online Players is unavailable. Retrying shortly.");
 		return TRUE;
 	}
@@ -646,6 +698,15 @@ float(float reqid, float code, string body) MF_Reply =
 		json_free(root);
 		return TRUE;
 	}
+	if (!strcmp(mf_op, "add"))
+	{	// P2328: the profile page's "Add friend" (surfd menu_read op add)
+		why = json_get_string(json_find_object_child(root, "note"));
+		MF_AddNote(mf_target, strcmp(why, "") ? substring(why, 0, 160) : "Friend request sent.");
+		MF_Cancel();
+		mf_next = 0;                // the list shows it at once
+		json_free(root);
+		return TRUE;
+	}
 	if (!strcmp(mf_op, "join"))
 	{
 		addr = json_get_string(json_find_object_child(root, "addr"));
@@ -701,8 +762,9 @@ float(float reqid, float code, string body) MF_Reply =
 	else
 	{
 		MF_Swap(stage, n);
-		// Home also polls chat; leave room in their shared account budget.
-		mf_next = time + (menu_screen == SCREEN_MAIN ? 10 : 5);
+		// Home also polls chat; leave room in their shared account budget (20 a minute: P2326 8 s + chat's 8 s
+		// is 15, where 5 s + 8 s was 19.5 and any read mark or message drew "try again shortly" and a 10 s wait).
+		mf_next = time + 8;
 		mf_boot = TRUE;
 		MF_Cancel();
 		MF_Note("");
@@ -902,6 +964,12 @@ void(vector pos, vector size) MF_OnlineDraw =
 	sui_push_frame(pos, size);
 	cy = 52;
 	fresh = (mf_online_seen > 0 && time >= mf_online_seen && time - mf_online_seen <= 16);
+	// P2326: a list under 2 minutes old stays up while it refreshes (it was hidden at 16 s until the next answer).
+	if (!fresh && mf_online_seen > 0 && time >= mf_online_seen && time - mf_online_seen <= 120 && mf_online_count)
+	{
+		fresh = TRUE;
+		if (!strcmp(mf_online_note, "")) MF_OnlineNote("Updating...");
+	}
 	headline = "";
 	if (!MF_Online()) headline = "Enable online features in Settings / Privacy to see Online Players.";
 	else if (isdemo()) headline = "Online Players is not available during a demo.";

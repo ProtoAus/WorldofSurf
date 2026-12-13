@@ -8,18 +8,26 @@ float qp_decalnext, qp_pile_mode;
 float(float handle) decal_alive = #0:decal_alive;
 void(float handle) keepdecal = #0:keepdecal;
 .float qpa_pose, qpa_born, qpa_quiet, qpa_sleeping, qpa_peer, qpa_tag, qpa_keepz, qpa_napped, qpa_calm;
-.float qpa_kept, qpa_solid;
+.float qpa_kept, qpa_solid, qpa_wakes, qpa_floatchk;
+.vector qpa_wakeorg;
 .vector qpa_calmorg;
 float qp_pile_cansleep; // 1: the engine has skel_ragupdate "sleep"; -1: it does not (asked once)
 float qp_pile_cansolid; // -1: the engine has no skel_ragupdate "freeze" (P2279)
 .entity qpa_gun, qpa_axe;
 
+// P2322 (Lex, 14 Dec: "an option to limit the amount of blood splats"): cl_quake_blood_max splats at once (the ring's
+// first that many slots); a lowered limit removes the splats past it at the next one.
 void(float handle) QP_TrackBlood =
 {
+	local float lim, i;
 	if (handle <= 0 || !checkbuiltin(removedecal)) return;
+	lim = bound(1, floor(cvar("cl_quake_blood_max")), QP_DECAL_MAX);
+	for (i = lim; i < QP_DECAL_MAX; i += 1)
+		if (qp_decals[i]) { removedecal(qp_decals[i]); qp_decals[i] = 0; }
+	if (qp_decalnext >= lim) qp_decalnext = 0;
 	if (qp_decals[qp_decalnext]) removedecal(qp_decals[qp_decalnext]);
 	qp_decals[qp_decalnext] = handle;
-	qp_decalnext = (qp_decalnext + 1) % QP_DECAL_MAX;
+	qp_decalnext = (qp_decalnext + 1) % lim;
 };
 
 void(entity e) QP_RemoveAftermath =
@@ -60,26 +68,25 @@ void() QP_PileReset =
 	qp_pile_mode = FALSE;
 };
 
+// P2322 (Lex, 14 Dec: "the last one in the queue gets removed with its gun/axe/hat"): a full pile gives up its OLDEST
+// body by when it was kept (qpa_kept, set once), with its gun, axe and hats (QP_PileFree). It used to go by qpa_born,
+// which a wake on contact resets, and with QP_PILE_MOVING_MAX bodies still moving it replaced the oldest MOVING one --
+// so a fresh body could go while older ones stayed. Moving bodies are bounded by QP_PileSolidify and r_ragdoll_async now.
 float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath =
 {
-	local float i, slot, moving, oldest, oldest_moving, born, moving_born;
+	local float i, slot, oldest, kept;
 	local entity old;
 	if (!e || !pose || !cvar("cl_quake_pileup") || !checkbuiltin(quake_camera_audio)) return FALSE;
 	slot = -1;
-	oldest = oldest_moving = -1;
-	born = moving_born = cltime + 1;
-	moving = 0;
+	oldest = -1;
+	kept = cltime + 1;
 	for (i = 0; i < QP_PILE_MAX; i += 1)
 	{
 		old = qp_pile[i];
 		if (!old) { if (slot < 0) slot = i; continue; }
-		if (old.qpa_born < born) { oldest = i; born = old.qpa_born; }
-		if (old.qpa_sleeping) continue;
-		moving += 1;
-		if (old.qpa_born < moving_born) { oldest_moving = i; moving_born = old.qpa_born; }
+		if (old.qpa_kept < kept) { oldest = i; kept = old.qpa_kept; }
 	}
-	if (moving >= QP_PILE_MOVING_MAX) slot = oldest_moving;
-	else if (slot < 0) slot = oldest;
+	if (slot < 0) slot = oldest;
 	QP_PileFree(slot);
 	qp_pile[slot] = e;
 	e.qpa_gun = gun;
@@ -92,6 +99,7 @@ float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath
 	e.qpa_solid = FALSE;
 	e.qpa_calmorg = '0 0 0';
 	e.qpa_sleeping = e.qpa_napped = FALSE;
+	e.qpa_wakes = 0;
 	return TRUE;
 };
 
@@ -158,6 +166,43 @@ float(entity e, entity gun, entity axe) QP_PileCalm =
 	key = e.origin + (gun ? gun.origin : '0 0 0') * 0.5 + (axe ? axe.origin : '0 0 0') * 0.25;
 	if (key != e.qpa_calmorg) { e.qpa_calmorg = key; e.qpa_calm = cltime; return FALSE; }
 	return cltime - e.qpa_calm >= 1.5;
+};
+
+/*P2322 (Lex, 14 Dec: "if you crash and reset, sometimes the ragdoll will just be frozen in space ... in a standing
+  crash pose"): a kept body that reads still, or was put to sleep, with nothing under its hip is not settled: its physics
+  stopped (a reset handed it over before its solve moved it), and sleep would keep the statue for good. Push it once
+  awake (an impulse wakes every body of the doll); one that still hangs there after a few pushes goes.*/
+float(entity e) QP_PileFloating =
+{
+	local vector hip, r;
+	local float s;
+	e.qpa_floatchk = cltime + 0.5;
+	hip = QP_Tag(e, e.qpa_tag ? e.qpa_tag : gettagindex(e, "Hip"));
+	if (e.qpa_wakes && vlen(hip - e.qpa_wakeorg) > 8) e.qpa_wakes = 0;   // the last push moved it: its physics run
+	s = max(e.scale, 0.5);
+	r = [24, 24, 0] * s;          // a body draped over a ledge has the ledge within reach of its hip
+	tracebox(hip, -r, r + '0 0 4', hip - [0, 0, 64 * s], MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_fraction < 1) return FALSE;
+	e.qpa_wakeorg = hip;
+	return TRUE;
+};
+
+void(entity e) QP_PileWake =
+{
+	local float part;
+	local entity p;
+	e.qpa_wakes += 1;
+	for (part = 0; part < 3; part += 1)
+	{
+		p = (part == 0) ? e : ((part == 1) ? e.qpa_gun : e.qpa_axe);
+		if (p) skel_ragupdate(p, "impulse 0 0 -60", 0);
+	}
+	e.qpa_sleeping = e.qpa_napped = FALSE;
+	e.qpa_quiet = 0;
+	e.qpa_calm = cltime;
+	e.qpa_born = cltime;
+	e.qpa_keepz = e.origin_z;
+	if (cvar("hud_joke_debug")) print(sprintf("quake pile: woke a body hanging in the air (%g)\n", e.qpa_wakes));
 };
 
 void(entity e, float sleeping) QP_DrawAftermath =
@@ -319,6 +364,17 @@ void(float visible) QP_PileFrame =
 			}
 		}
 		if (e.qpa_sleeping) QP_PileSleep(e);
+		if (cltime - e.qpa_kept >= 0.3 && cltime >= e.qpa_floatchk && (e.qpa_sleeping || still))
+		if (QP_PileFloating(e))
+		{
+			QP_PileWake(e);
+			if (e.qpa_wakes > 3)
+			{
+				if (cvar("hud_joke_debug")) print("quake pile: removed a body that would not fall\n");
+				QP_PileFree(i);
+				continue;
+			}
+		}
 		if (visible)
 		{
 			QP_DrawAftermath(e, e.qpa_sleeping);

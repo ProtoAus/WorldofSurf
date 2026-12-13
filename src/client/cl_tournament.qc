@@ -144,6 +144,8 @@ void() Tour_Init =
 	registercvar("cl_tourney_create", "0", 0); // transient menu -> connected CSQC handoff
 	registercvar("hud_tourrace", "1", 0);      // the race strip (cl_tourfx.qc)
 	registercvar("hud_tourrace_y", "0", 0);    // its drop from the top, a fraction of the screen
+	registercvar("hud_tour_champcam", "1", CVAR_ARCHIVE);      // P2327: the champion card's camera about the winner
+	registercvar("hud_tour_champcam_spin", "12", CVAR_ARCHIVE); // ... its orbit, degrees a second
 	cvar_set("cl_tourney_create", create ? "1" : "0");
 	registercommand("tournament");
 	registercommand("tourney_begin"); registercommand("tourney_player");
@@ -912,6 +914,18 @@ float(float scanx) Tour_Key =
 	return TRUE;
 };
 
+// P2327: the roster names a champion (a player at place 1): a final's results lead to the champion, not a next round.
+float() Tour_HasChampion =
+{
+	local float i;
+	for (i = 0; i < tour_np; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "player" && stof(argv(8)) == 1) return TRUE;
+	}
+	return FALSE;
+};
+
 float tour_hn, tour_hrow[TOUR_PLAYERS];
 // Competitors fastest first, then no time yet, then the eliminated by place: tour_hrow[0..tour_hn).
 void() Tour_Rank =
@@ -938,13 +952,14 @@ void() Tour_Rank =
 // What this viewer should do or expect next, in one line.
 string(float remaining) Tour_NextStep =
 {
-	local float i, n, rd, mine, myready, myrank, host;
+	local float i, n, rd, mine, myready, myrank, host, myout;
 	local string mytime;
 	host = (tour_me != "-" && tour_me != "" && !strcmp(tour_me, tour_host));
-	n = rd = mine = myready = myrank = 0; mytime = "";
+	n = rd = mine = myready = myrank = myout = 0; mytime = "";
 	for (i = 0; i < tour_hn; i += 1)
 	{
 		tokenize(bufstr_get(tour_players, tour_hrow[i]));
+		if (argv(3) == "eliminated" && !strcmp(argv(1), tour_me)) myout = TRUE;     // P2327
 		if (argv(3) != "player") continue;
 		n += 1;
 		if (Tour_IsReady(argv(1), stof(argv(4)))) rd += 1;
@@ -978,6 +993,12 @@ string(float remaining) Tour_NextStep =
 		return mine ? "Get ready: leave the start after GO (earlier is a false start)" : "The round is about to start";
 	}
 	if (Tour_PlayPhase() == "finalizing") return "Round over. Confirming results";
+	// P2327: knocked out, a round can still be practised as a ghost (sv_tournament.qc Tour_GhostOpt).
+	if (myout && (Tour_PlayPhase() == "live" || Tour_PlayPhase() == "countdown"))
+	{
+		if (getplayerkeyvalue(player_localnum, "*spectator") == "1") return "You're out: watch, or type !play to practise this map as a ghost";
+		return "Practising as a ghost: nothing counts. Type !watch to spectate";
+	}
 	if (Tour_PlayPhase() == "live")
 	{
 		if (serverkey("tournament_overtime") == "1") return mine ? "Finish your run or vote to skip (F6)" : "Waiting for runs in progress";
@@ -985,7 +1006,11 @@ string(float remaining) Tour_NextStep =
 		if (mytime != "") return sprintf("Your best: %s (%g of %g). Restart to improve.", mytime, myrank, n);
 		return "No time yet: finish a clean run before the clock runs out";
 	}
-	if (Tour_PlayPhase() == "results") return sprintf("Round over. Next round in %s", Tour_Clock(remaining));
+	if (Tour_PlayPhase() == "results")
+	{
+		if (Tour_HasChampion()) return "We have a champion!";     // P2327: tokenizes; nothing below reads argv
+		return sprintf("Round over. Next round in %s", Tour_Clock(remaining));
+	}
 	if (Tour_PlayPhase() == "finished" || Tour_PlayPhase() == "aborted" || Tour_PlayPhase() == "cancelled")
 		return sprintf("%sBack to normal play in %s", (tour_note != "") ? strcat(tour_note, "  ") : "", Tour_Clock(remaining));
 	return "Press F6 for the tournament panel";
@@ -1046,7 +1071,7 @@ vector(vector p) Tour_TimerDraw =
 		label = serverkey("tournament_warmup") == "1" ? "Warmup" : "Round starts";
 	else if (phase == "countdown") label = "Round starts";
 	else if (phase == "finalizing") label = "Round over";
-	else if (phase == "results") label = "Next round";
+	else if (phase == "results") label = Tour_HasChampion() ? "Champion in" : "Next round";   // P2327
 	else if (phase == "finished" || phase == "aborted" || phase == "cancelled") label = "Results";
 	else return '0 0 0';
 	remaining = Tour_Left();
@@ -1091,12 +1116,21 @@ float(string who) Tour_PlayerSlot =
 	return -1;
 };
 
+// P2327: the tournament's list is up (Tour_Hud's own test), so the regular player list stands aside (cl_players.qc).
+float() Tour_HudActive =
+{
+	if ((tour_id == "" && tour_timeid == "") || tour_open || rec_sb_open || UI_CursorHeld()) return FALSE;
+	return TRUE;
+};
+
+#define TOUR_HUD_ROWS 12
 void(vector scr) Tour_Hud =
 {
 	local vector p, at, colour, namecolour;
 	local float w, h, x, remaining, i, rows, rh, risk, big, n, dnf, lh1, lh2, pad, bigpx, scale, subpx;
 	local float j, hintn, titlen, slot, mine, face, rowh, inset, rdy;
-	local string line, title, name, tm, hint, who, phase, selflabel;
+	local float watch, nspec, specs[TOUR_PLAYERS], total, k, out, seen[64], watched;
+	local string line, title, name, tm, hint, who, phase, selflabel, role;
 	// Plain draws only: sui_begin empties sui's single hit-test list and sui_end clears the click and typing
 	// buffers, so an always-on bracket here broke every menu drawn after it (P1649 review). Hidden while
 	// any panel holds the cursor.
@@ -1117,20 +1151,39 @@ void(vector scr) Tour_Hud =
 	if (phase == "aborted" || phase == "cancelled") { colour = '1 0.4 0.35'; line = "NO CONTEST"; }
 	title = (tour_rounds > 0) ? sprintf("Round %g of %g", max(1, tour_round), tour_rounds) : "Tournament";
 	if (tour_map != "" && tour_map != "-") title = strcat(title, "  |  ", tour_map);
-	scale = bound(1, ui_cv_scale, 2); pad = 6;
+	/*P2327 (Lex, 14 Dec: "make it a bit bigger, it's small"; list all the spectators, the knocked out faded, the one you
+	  watch highlighted): text 8.5 (was 6.5) and 11 (was 9) at hud scale 1, up to 360 wide (was 288), 12 rows (was 8);
+	  spectators -- the roster's and anyone here it does not name -- follow the competitors.*/
+	scale = bound(1, ui_cv_scale, 2); pad = 7;
 	p = '16 8 0';
-	w = min(288, floor(scr_x / 3) - p_x - pad);
+	w = min(360, floor(scr_x / 3) - p_x - pad);
+	watch = (getplayerkeyvalue(player_localnum, "*spectator") == "1") ? stof(getplayerkeyvalue(player_localnum, "spectator_target")) - 1 : -1;
+	if (watch == player_localnum || watch < 0 || watch >= 64) watch = -1;
+	for (i = 0; i < 64; i += 1) seen[i] = FALSE;
+	nspec = 0;
+	for (i = 0; i < tour_np && nspec < TOUR_PLAYERS; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		slot = Tour_PlayerSlot(argv(1));
+		if (slot >= 0 && slot < 64) seen[slot] = TRUE;
+		if (argv(3) == "spectator") { specs[nspec] = i; nspec += 1; }
+	}
+	for (i = 0; i < 64 && nspec < TOUR_PLAYERS; i += 1)
+		if (!seen[i] && getplayerkeyvalue(i, "name") != "") { specs[nspec] = -1 - i; nspec += 1; }   // here, not on the roster
+	total = tour_hn + nspec;
 	Font_Set(ui_font_ui);
-	lh2 = Font_Px(6.5 * scale); rh = lh2 + 3;
+	lh2 = Font_Px(8.5 * scale); rh = lh2 + 3;
 	Font_Set(ui_font_ui);
 	title = Chat_Wrap(title, w, lh2); titlen = chat_wr_n;
-	hint = Chat_Wrap(Tour_NextStep(remaining), w, lh2); hintn = chat_wr_n;
+	hint = Tour_NextStep(remaining);
+	if (watch >= 0) hint = strcat("Watching: ", strdecolorize(getplayerkeyvalue(watch, "name")), ". ", hint);
+	hint = Chat_Wrap(hint, w, lh2); hintn = chat_wr_n;
 	Font_Set(ui_font_display);
-	lh1 = Font_Px(9 * scale);
-	rows = min(tour_hn, 8); face = lh2 + 1;
+	lh1 = Font_Px(11 * scale);
+	rows = min(total, TOUR_HUD_ROWS); face = lh2 + 1;
 	rowh = Players_PlateStep(lh2);
 	inset = floor((rowh - 3 - face) * 0.5);
-	h = lh1 + 2 + pad + (titlen + hintn + (tour_hn > rows)) * rh + rows * rowh;
+	h = lh1 + 2 + pad + (titlen + hintn + (total > rows)) * rh + rows * rowh;
 	// A wider run clock (or one moved left) takes priority if the bounds meet.
 	if (ui_tm_hudsize_x > 0 && p_x + w + pad > ui_tm_hudpos_x && p_x < ui_tm_hudpos_x + ui_tm_hudsize_x + pad)
 	if (p_y + h + pad > ui_tm_hudpos_y)
@@ -1161,32 +1214,58 @@ void(vector scr) Tour_Hud =
 	if (n < 2) risk = -1;
 
 	// Reserve each time's width before fitting the name; long names cannot move the time column.
-	for (i = 0; i < rows; i += 1)
+	for (k = 0; k < rows; k += 1)
 	{
-		tokenize(bufstr_get(tour_players, tour_hrow[i]));
-		name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
-		tm = (stof(argv(6)) > 0 && stof(argv(7)) > 0) ? Time_TickString(stof(argv(6)), 1 / stof(argv(7))) : "no time";
-		colour = '1 1 1';
-		if (argv(3) == "eliminated") { colour = '0.72 0.74 0.78'; tm = "out"; }
-		else if (phase == "live" && risk >= 0 && (dnf ? !(stof(argv(6)) > 0) : i == risk)) colour = '1 0.45 0.4';
-		if (argv(3) == "player" && stof(argv(8)) == 1) { colour = '0.45 1 0.55'; tm = "WINNER"; }
-		// P2298: a ready competitor's plate lights up before the round (the chat says "<name> has readied").
-		rdy = (phase == "loading" && argv(3) == "player" && Tour_IsReady(argv(1), stof(argv(4))));
-		if (rdy) { colour = '0.45 1 0.55'; tm = "READY"; }
-		who = argv(1); mine = (who != "" && !strcmp(who, tour_me)); slot = Tour_PlayerSlot(who);
+		out = FALSE; watched = FALSE;
+		if (k < tour_hn)
+		{
+			i = k;
+			tokenize(bufstr_get(tour_players, tour_hrow[k]));
+			role = argv(3);
+			name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
+			tm = (stof(argv(6)) > 0 && stof(argv(7)) > 0) ? Time_TickString(stof(argv(6)), 1 / stof(argv(7))) : "no time";
+			colour = '1 1 1';
+			if (role == "eliminated") { colour = '0.55 0.57 0.62'; tm = "out"; out = TRUE; }
+			else if (phase == "live" && risk >= 0 && (dnf ? !(stof(argv(6)) > 0) : i == risk)) colour = '1 0.45 0.4';
+			if (role == "player" && stof(argv(8)) == 1) { colour = '0.45 1 0.55'; tm = "WINNER"; }
+			// P2298: a ready competitor's plate lights up before the round (the chat says "<name> has readied").
+			rdy = (phase == "loading" && role == "player" && Tour_IsReady(argv(1), stof(argv(4))));
+			if (rdy) { colour = '0.45 1 0.55'; tm = "READY"; }
+			who = argv(1); slot = Tour_PlayerSlot(who);
+			name = strcat(ftos(i + 1), "  ", name);
+		}
+		else
+		{
+			j = specs[k - tour_hn];
+			rdy = FALSE; colour = '0.6 0.66 0.78'; tm = "spectating";
+			if (j >= 0)
+			{
+				tokenize(bufstr_get(tour_players, j));
+				name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
+				who = argv(1); slot = Tour_PlayerSlot(who);
+			}
+			else
+			{
+				slot = -1 - j; who = "";
+				name = UI_NameShow(strdecolorize(getplayerkeyvalue(slot, "name")), 0);
+			}
+		}
+		mine = ((who != "" && !strcmp(who, tour_me)) || (who == "" && slot == player_localnum));   // QC: = binds tighter than ||
+		watched = (watch >= 0 && slot == watch);
 		namecolour = (slot >= 0) ? Players_RGB(slot) : SUI_THEME_DIM;
-		Players_Plate(at - [4, 0], [w + 8, rowh - 3], mine, rdy);
+		if (out || k >= tour_hn) namecolour = namecolour * 0.45 + '0.3 0.3 0.32';   // faded: knocked out, or watching
+		if (watched) { namecolour = SUI_THEME_FOCUS; tm = strcat("> ", tm); }
+		Players_Plate(at - [4, 0], [w + 8, rowh - 3], mine, rdy || watched);
 		Profile_Face(at + [0, inset], face, who, who != "", name);
 		Font_Set(ui_font_ui);
 		selflabel = mine ? " (you)" : "";
-		name = strcat(ftos(i + 1), "  ", name);
 		x = Tour_HudInk([p_x + w, at_y + inset], tm, lh2, colour, TRUE);
 		name = Tour_HudFit(name, x - p_x - pad - face - 4 - stringwidth(selflabel, TRUE, [lh2, lh2]), lh2);
 		Tour_HudInk(at + [face + 4, inset], strcat(name, selflabel), lh2, namecolour);
 		at_y += rowh;
 	}
-	if (tour_hn > rows)
-		Tour_HudInk(at, sprintf("+%g more (F6)", tour_hn - rows), lh2, '0.86 0.88 0.92');
+	if (total > rows)
+		Tour_HudInk(at, sprintf("+%g more (F6)", total - rows), lh2, '0.86 0.88 0.92');
 
 	// Centre: the countdown digits, then the phase's announcement, on a plate (map warnings draw here too).
 	// Sizes are display-font rungs taken before any switch: the UI font's put "Out: ..." inside the winner line.

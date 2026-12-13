@@ -46,6 +46,32 @@ void() MStats_Open =
 	menu_screen = SCREEN_STATS;
 };
 
+// P2328: already a friend or asked (the held Friends rows; `who` an 8-hex mark, or a 12-hex handle's first 8).
+float(string who) MS_FriendOf =
+{
+	local float i;
+	local string m;
+	m = substring(who, 0, 8);
+	for (i = 0; i < mf_count; i = i + 1)
+		if (tokenize(bufstr_get(mf_rows, i)) >= 2)
+		if (!strcmp(argv(0), m))
+		if (stof(argv(1)) == 3 || stof(argv(1)) == 1) return TRUE;
+	return FALSE;
+};
+void(string who) MS_AddFriend =
+{
+	if (clientstate() == 2 && serverkey("board") != "local")
+	{
+		localcmd(sprintf("cmd friend add %s\n", who));
+		MF_AddNote(who, "Friend request sent through this lobby.");
+		return;
+	}
+	if (mf_wire || mf_req) { MF_AddNote(who, "Friends is busy; try again in a moment."); return; }
+	if (!checkbuiltin(friends_sign)) { MF_AddNote(who, "Update World of Surf to add friends here."); return; }
+	MF_AddNote(who, "Sending friend request...");
+	MF_Ask("add", who);
+};
+
 // P1198: a player's name or picture anywhere in the menu.  `who` is an 8-hex mark
 // or 12-hex handle (Profile_IsWho refuses anything else on the page).
 void(string who) MStats_Player =
@@ -208,7 +234,18 @@ void(vector size) MStats_Draw =
 		cx = cx - ceil(hint * 8) - 6;
 		if (Profile_Chip("ms_backme", [cx, y - 2], [ceil(hint * 8), ceil(hint * 1.9)], "Back to me", hint, FALSE))
 			MStats_SetOther("");
+		/*P2328 (Lex, 14 Dec: "add an add as friend button to the main menu player menu, when viewing a profile"): on a
+		  lobby the request goes as the game's own (cmd friend add); in the main menu by the menu's signed path
+		  (surfd menu_read op add, the engine signing it only while disconnected).*/
+		if (who != "" && !MS_FriendOf(who))
+		{
+			cx = cx - ceil(hint * 8) - 6;
+			if (Profile_Chip("ms_addfriend", [cx, y - 2], [ceil(hint * 8), ceil(hint * 1.9)], "Add friend", hint, FALSE))
+				MS_AddFriend(who);
+		}
 	}
+	if (!me && strcmp(mf_addnote, "") && !strcmp(mf_addwho, who) && time - mf_addnoteat < 8)
+		s = mf_addnote;
 	sui_text([x, y + 2], [hint, hint], ui_fit_text(s, cx - x - hint, [hint, hint]), COL_DIM, 1, 0);
 	Profile_Field("pf_qa", [size_x - pad - fw, pad], [fw, fh], tsz);
 	y0 = pad + pic + 12;

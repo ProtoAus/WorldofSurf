@@ -49,8 +49,14 @@ float heightAt(ivec2 c, ivec2 n)
 	c = clamp(c, ivec2(0), n - 1);
 	vec4 t = texelFetch(s_press, c, 0);
 	vec2 uv = vec2(c) / vec2(n - 1);
-	vec2 w = uv * e_glowmod.xy;
-	float d = min(min(w.x, e_glowmod.x - w.x), min(w.y, e_glowmod.y - w.y));	// units to the patch's edge
+	vec2 sz = floor(e_glowmod.xy);
+	vec2 w = uv * sz;
+	// P2321: a side shared with the next patch of the same zone (glowmod's fractions: .25 low side, .5 high side) keeps
+	// its full depth, so a big start zone's patches meet without a groove.
+	vec2 sh = floor(fract(e_glowmod.xy) * 4.0 + 0.5);
+	vec2 lo = mix(w, vec2(1e4), step(0.5, mod(sh, 2.0)));
+	vec2 hi = mix(sz - w, vec2(1e4), step(1.5, sh));
+	float d = min(min(lo.x, hi.x), min(lo.y, hi.y));	// units to the patch's (unshared) edge
 	vec2 wp = e_origin.xy + w;
 	float edge = smoothstep(6.0, 72.0, d - 44.0 * snow_noise(wp * (1.0 / 96.0)));
 	float lump = 0.8 + 0.2 * snow_noise(wp * (1.0 / 40.0));
@@ -67,11 +73,11 @@ void main()
 	ivec2 n = textureSize(s_press, 0);
 	ivec2 c = ivec2(floor(v_texcoord * vec2(n - 1) + 0.5));
 	vec4 t = texelFetch(s_press, c, 0);
-	vec2 cell = e_glowmod.xy / vec2(n - 1);
+	vec2 cell = floor(e_glowmod.xy) / vec2(n - 1);
 	float hx = heightAt(c + ivec2(1, 0), n) - heightAt(c - ivec2(1, 0), n);
 	float hy = heightAt(c + ivec2(0, 1), n) - heightAt(c - ivec2(0, 1), n);
 	nrm = normalize(vec3(-hx / (2.0 * cell.x), -hy / (2.0 * cell.y), 1.0));
-	lpos = vec3(v_texcoord * e_glowmod.xy, heightAt(c, n));
+	lpos = vec3(v_texcoord * floor(e_glowmod.xy), heightAt(c, n));
 	present = t.a;
 	pressed = t.r;
 	floorh = floorz(t) + e_origin.z;

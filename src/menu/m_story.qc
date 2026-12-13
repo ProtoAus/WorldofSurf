@@ -13,7 +13,7 @@
 #define STY_ROW_H       52
 #define STY_PROW_H      44
 #define STY_SIDE_W      300
-#define STY_PROGRESS_RETRIES 6     // pending-only waits: 1, 2, 4, 8, 8, 8 seconds
+#define STY_PROGRESS_RETRIES 18    // pending-only waits: 1, 2, 4, then 8 s (P2326: about two minutes; was six, ~31 s, then 60 s)
 #define STY_FRESH       60          // seconds a reply is reused
 #define STY_WAIT        15          // seconds before an unanswered ask has failed
 #define STY_RETRY       5           // P905: first wait before a failed ladder is asked again
@@ -1079,10 +1079,15 @@ string(float L, float i) Sty_When =
 void(vector pos, float w) Sty_Hero =
 {
 	local float L, t, nx, bar, frac, g, s, b, i, p, x, pt;
-	local string line, togo;
+	local string line, togo, num;
 
 	L = min(sty_tab, STY_LISTS - 1);
 	t = Sty_Total(L);
+	/*P2326 (Lex, 14 Dec: trophies "just says 0 on my end"): 0 was drawn while your progress had not arrived, and for
+	  good when the menu does not know who you are (it learns that on the main menu, then keeps it in story_me.txt).*/
+	num = ftos(t);
+	if (sty_who == "") num = "-";
+	else if (sty_pst != STY_OK && t <= 0) num = "...";
 	pt = g = s = b = 0;
 	for (i = 0; i < sty_nlv[L]; i = i + 1)
 	{
@@ -1093,15 +1098,19 @@ void(vector pos, float w) Sty_Hero =
 		else if (p == 1) b = b + 1;
 	}
 	Font_Set(ui_font_display);
-	sui_text(pos, STY_NUM_SZ, ftos(t), STY_GOLD, 1, 0);
-	x = stringwidth(ftos(t), TRUE, STY_NUM_SZ) + 14;
+	sui_text(pos, STY_NUM_SZ, num, STY_GOLD, 1, 0);
+	x = stringwidth(num, TRUE, STY_NUM_SZ) + 14;
 	sui_text([pos_x + x, pos_y + 8], SZ_HEAD, "TROPHIES", COL_DIM, 1, 0);
 	Font_Set(ui_font_ui);
 	sui_text([pos_x + x, pos_y + 38], SZ_LABEL, sty_ltitle[L], COL_DIM, 0.8, 0);
 	x = x + 150;
 
 	nx = Sty_OpenChapter(L);                  // 0-based index of the next chapter
-	if (sty_nch[L] == 0)
+	if (sty_who == "" && clientstate() == 2)
+		line = "Your trophies load from the main menu: open it once while disconnected.";
+	else if (sty_who != "" && sty_pst != STY_OK && t <= 0)
+		line = "Loading your trophies...";
+	else if (sty_nch[L] == 0)
 		line = sty_lst == STY_ASK ? "Loading the ladder..." : "";
 	else if (nx >= sty_nch[L])
 		line = "Every chapter is open";

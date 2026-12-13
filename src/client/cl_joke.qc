@@ -435,7 +435,7 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 void(float scanx) Joke_SkipKey =
 {
 	local float since;
-	if (!cvar("hud_crash_skip")) return;
+	if (!cvar("hud_crash_skip") && !cvar("hud_crash_hold")) return;   // P2322: a held camera always leaves on a key
 	if (qp_doll && qp_camready) since = cltime - qp_dollborn;
 	else if (jk_c_kind && cltime - jk_c_t0 < (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T)) since = cltime - jk_c_t0;
 	else return;
