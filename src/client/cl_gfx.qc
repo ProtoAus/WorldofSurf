@@ -1035,8 +1035,8 @@ float(string id, vector pos, vector sz, float rad, string label, float tsz, floa
 void(vector scr) Gfx_Draw =
 {
 	local float sc, tsz, ttl, hint, pad, rh, bh, bw, tw, lw, vw, n, i, k, row, idx, cnt, maxrows, th, fh, gap, pw;
-	local float dropseen, a, fs;
-	local vector pos, size, at, x0, vc, dv;
+	local float dropseen, a, fs, legacy, w;
+	local vector pos, size, at, x0, vc, dv, glyph;
 	local string rows, label, val, why, rid, pid, vid, nid;
 
 	if (!ui_gfx_open)
@@ -1154,10 +1154,30 @@ void(vector scr) Gfx_Draw =
 		if (val == "On")  vc = SUI_THEME_GOOD;
 		if (val == "Off") vc = SUI_THEME_DIM;
 		if (why != "")    vc = SUI_THEME_MUTED;
-		fs = tsz;                               // "Budget (no captures)" shrinks to clear the arrow
-		if (stringwidth(val, TRUE, [fs, fs]) > vw - hint * 3.2)
-			fs = fs * (vw - hint * 3.2) / stringwidth(val, TRUE, [fs, fs]);
-		sui_text(dv + [(vw - hint * 1.2 - stringwidth(val, TRUE, [fs, fs])) * 0.5, (bh - fs) * 0.5, 0], [fs, fs], val, vc, 1, 0);
+		// Too wide for the chip ("Budget (no captures)"): drop the bracket (the list and tip keep it), then step down
+		// the native pixel ladder; a free scale resamples the glyphs.
+		if (stringwidth(val, TRUE, [tsz, tsz]) > vw - hint * 3.2)
+		{
+			i = strstrofs(val, " (");
+			if (i > 0)
+				val = substring(val, 0, i);
+		}
+		if (stringwidth(val, TRUE, [tsz, tsz]) <= vw - hint * 3.2)
+			sui_text(dv + [(vw - hint * 1.2 - stringwidth(val, TRUE, [tsz, tsz])) * 0.5, (bh - tsz) * 0.5, 0], [tsz, tsz], val, vc, 1, 0);
+		else
+		{
+			fs = tsz;
+			legacy = drawfont; drawfont = Font_NativeSlot(legacy);
+			glyph = sui_native_text_size(fs);
+			while (fs > 4 && stringwidth(val, TRUE, glyph) > vw - hint * 3.2)
+			{
+				fs = fs - 1;
+				glyph = sui_native_text_size(fs);
+			}
+			w = stringwidth(val, TRUE, glyph);
+			drawfont = legacy;
+			sui_native_text(dv + [(vw - hint * 1.2 - w) * 0.5, (bh - glyph_y) * 0.5, 0], val, fs, vc, 1);
+		}
 		sui_text(dv + [vw - hint * 1.4, (bh - hint) * 0.5, 0], [hint, hint], "v", SUI_THEME_MUTED, 1, 0);
 		if (gfx_drop == row)
 		{

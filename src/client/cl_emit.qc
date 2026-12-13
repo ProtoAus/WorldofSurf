@@ -458,6 +458,7 @@ float *ps_bcnt;                 // P1416: a burst row's count (0 = a container),
 float *ps_bdur;                 //   its spurt length
 float *ps_bdel;                 //   and start delay
 float *ps_bpers;                //   and whether it never dies (pcf.py PERSIST_DIE)
+float *ps_orient;               // P2304: orientdir -- dir is the entity's up (the decal's plane), not a velocity
 float  ps_bursts;
 float *ps_tfx;                  //   and [PS_MAX * TRAIL_N] its blocks by life
 
@@ -488,6 +489,7 @@ void() Emit_PsAlloc =
 	ps_bdur = memalloc(sizeof(float) * PS_MAX);
 	ps_bdel = memalloc(sizeof(float) * PS_MAX);
 	ps_bpers = memalloc(sizeof(float) * PS_MAX);
+	ps_orient = memalloc(sizeof(float) * PS_MAX);
 };
 float  ps_n;
 float  ps_links;                // how many of ps_n are child links
@@ -1213,6 +1215,11 @@ void(string mname) Emit_PsysLoad =
 		ps_dist[ps_n] = stof(argv(9));
 		ps_trail[ps_n] = 0;
 		ps_bcnt[ps_n] = -1;
+		ps_orient[ps_n] = 0;            // P2304: a trailing 1, the 27th word of psys / 30th of burst
+		if (!isb && n >= 27)
+			ps_orient[ps_n] = stof(argv(26));
+		if (isb && n >= 30)
+			ps_orient[ps_n] = stof(argv(29));
 		if (isb)
 		{
 			ps_bcnt[ps_n] = stof(argv(26));
@@ -1322,6 +1329,8 @@ float(string nm) Emit_PsysFind =
 vector(float i) Emit_PsysVel =
 {
 	local vector l;
+	if (ps_orient[i])
+		return v_up;            // P2304: the engine's orientdir lays the decal across it (no velocity)
 	l = ps_vel[i];
 	return v_forward * l_x - v_right * l_y + v_up * l_z + ps_wvel[i];
 };

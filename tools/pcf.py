@@ -616,9 +616,12 @@ def translate(d, e, unknown, mapname, content=None):
     rfn = rend[0].get("functionName") if rend else None
     orient = int(rend[0].get("orientation_type", 0) or 0) if rfn == "render_animated_sprites" else 0
     flat = orient == 2
+    cpaxes = False          # P2304: on control point 0's axes (the entity's angles), if the velocity allows; see orientdir
     if flat:
         ocp = rend[0].get("orientation control point")
-        if ocp is not None and int(ocp) >= 0:
+        if ocp is not None and int(ocp) == 0:
+            cpaxes = True
+        elif ocp is not None and int(ocp) > 0:
             unknown["(orientation_type 2 on control point %d's axes: drawn flat in the world)" % int(ocp)] += 1
         QUAD = math.sqrt(2.0)
     elif orient:
@@ -1295,6 +1298,16 @@ def translate(d, e, unknown, mapname, content=None):
     # No randomvel line.  v2 wrote one for random force and Velocity Noise; both
     # now go out through the index (jit and the local velocity) -- see above.
     L.append("\tveladd 1\t\t\t// |dir| IS the speed -- see the header")
+    # P2304: Source lays an orientation_type 2 sprite across its control point's X/Y (normal = the CP's up), so
+    # surf_beyond's portal discs (entity pitch 90) stand upright. QC passes the entity's up as `dir`, which
+    # `orientdir` makes the decal's plane and not a speed -- so only for a system with no velocity of its own.
+    orient = 0
+    if cpaxes:
+        if any(abs(v) > 0.01 for v in basevel + worldvel) or jit > 0.01 or any(v > 0.5 for v in spawnvel):
+            unknown["(orientation_type 2 on control point 0's axes with a velocity: drawn flat in the world)"] += 1
+        else:
+            orient = 1
+            L.append("\torientdir 1\t\t// P2304: dir is the plane's normal (the entity's up), not a speed")
     if abs(grav) > 0.01:
         L.append("\tgravity %.6g" % grav)
     if drag > 0.001:
@@ -1360,7 +1373,7 @@ def translate(d, e, unknown, mapname, content=None):
 
     rt = dict(name=name, rate=rate, vel=basevel, wvel=worldvel, ofs=ofs,
               jit=jit, maxp=int(maxp), die=die_hi, maxdist=maxdist, shape=shape,
-              nominal=nominal, children=children, trail=trail, look=look, burst=burst)
+              nominal=nominal, children=children, trail=trail, look=look, burst=burst, orient=orient)
     return "\n".join(L), rt
 
 
@@ -1498,6 +1511,7 @@ def main():
     # one with no parent tag.
     # P1416: a one-shot is a `burst` row -- the same 26 words, then count, duration (0 = all at
     # once) and start delay.  Clients before P1416 read only `psys` and skip it.
+    # P2304: a trailing `1` (27th word of psys, 30th of burst) = orientdir: QC passes the entity's up as dir.
     def psline(rt, parent):
         sh = rt.get("shape") or [0] + [0.0] * 7
         line = ("%s %s %s %.4g %.6g %.6g %.6g %d %.4g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %s"
@@ -1510,6 +1524,8 @@ def main():
             sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], sh[7])
         if rt.get("burst"):
             line += " %.4g %.4g %.4g" % tuple(rt["burst"])
+        if rt.get("orient"):
+            line += " 1"            # P2304: orientdir; the 27th word of a psys row, the 30th of a burst row
         return line
 
     byname = dict((rt["name"], rt) for rt in runtime)
