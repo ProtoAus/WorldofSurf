@@ -82,6 +82,7 @@
 #define TG_SPEED    3
 #define TG_EVENT    4       // trigger_multiple kept as an IO event source only
 #define TG_RELTELE  5       // P1238: trigger_teleport_relative (WorldSpaceCenter + teleportoffset)
+#define TG_BARRIER  6       // P2305: trigger_softbarrier (sh_softbarrier.qc), predicted from the server's gate only
 
 #define TG_MAX      1024        // triggers kept per map
 #define TG_TT_MAX   2048        // targetname rows (destinations, landmarks)
@@ -206,6 +207,7 @@ vector tg_pmins, tg_pmaxs;      // last hook's hull, for trig_here
 
 // load census, for trig_dump
 float  tg_c_tele, tg_c_push, tg_c_speed, tg_c_filt, tg_c_dis, tg_c_over;
+float  tg_c_barrier;            // P2305
 float  tg_c_nodest;
 float  tg_c_casefix;                    // P1396: targets/landmarks repaired as SV_RepairTargetCase
 string tg_map;
@@ -1521,6 +1523,7 @@ void(float i, float why) TG_DemoteIO =
 	if (tg_kind[i] == TG_TELE || tg_kind[i] == TG_RELTELE) tg_c_tele = tg_c_tele - 1;
 	else if (tg_kind[i] == TG_PUSH)  tg_c_push  = tg_c_push - 1;
 	else if (tg_kind[i] == TG_SPEED) tg_c_speed = tg_c_speed - 1;
+	else if (tg_kind[i] == TG_BARRIER) tg_c_barrier = tg_c_barrier - 1;
 	else                             tg_c_event = tg_c_event - 1;
 	if (why == TG_SK_DIS)
 		tg_c_dis = tg_c_dis + 1;
@@ -1530,7 +1533,8 @@ void(float i, float why) TG_DemoteIO =
 	        (tg_kind[i] == TG_TELE) ? "trigger_teleport" :
 	        (tg_kind[i] == TG_RELTELE) ? "trigger_teleport_relative" :
 	        (tg_kind[i] == TG_PUSH) ? "trigger_push" :
-	        (tg_kind[i] == TG_SPEED) ? "trigger_setspeed" : "trigger_multiple",
+	        (tg_kind[i] == TG_SPEED) ? "trigger_setspeed" :
+	        (tg_kind[i] == TG_BARRIER) ? "trigger_softbarrier" : "trigger_multiple",
 	        tg_tname[i]);
 	remove(tg_ent[i]);
 	tg_ent[i]  = world;
@@ -1593,7 +1597,7 @@ void(float modelnum, float ready, float on) Trig_NetState =
 
 	modelname = sprintf("*%g", modelnum);
 	for (i = 0; i < tg_n; i = i + 1)
-		if (tg_kind[i] == TG_PUSH || tg_kind[i] == TG_TELE || tg_kind[i] == TG_SPEED)
+		if (tg_kind[i] == TG_PUSH || tg_kind[i] == TG_TELE || tg_kind[i] == TG_SPEED || tg_kind[i] == TG_BARRIER)
 			if (!strcmp(tg_ent[i].model, modelname))
 			{
 				if (tg_ent[i].tg_netready != ready || tg_ent[i].tg_neton != on)
@@ -2124,6 +2128,28 @@ float(float i, float seq) TG_FireSpeed =
 	return 1;
 };
 
+// P2305: trigger_softbarrier_touch, every command it overlaps (SB_Vel in sh_softbarrier.qc).
+float(float i, float seq) TG_FireBarrier =
+{
+	local vector vel;
+
+	if (predmove_pmtype == TG_PM_OLD_SPECTATOR ||
+	    predmove_pmtype == TG_PM_SPECTATOR)
+		return 0;
+	if (!(tg_flags[i] & (TG_SF_TRIGGER_CLIENTS | TG_SF_TRIGGER_ALL)))
+		return 0;
+	if (getstatf(STAT_HEALTH) <= 0)
+		return 0;                       // the server's touch skips the dead
+	TG_IOEdge(i, seq);
+	vel = SB_Vel(tg_ent[i], predmove_vel, predmove_org);
+	if (vel == predmove_vel)
+		return 0;
+	if (tg_cv_debug >= 2)
+		print(sprintf("trig: seq %g barrier #%g t %.4f f %.4f vz %.2f -> %.2f\n", seq, i, sb_t, sb_f, predmove_vel_z, vel_z));
+	predmove_vel = vel;
+	return 1;
+};
+
 /*
   Chain-start seeding: on the chain's first command predmove_org0 is the
   acked position (after a warp op predicted at that command, its destination:
@@ -2511,6 +2537,8 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			hit = TG_FireRelTele(i, seq);
 		else if (tg_kind[i] == TG_SPEED)
 			hit = TG_FireSpeed(i, seq);
+		else if (tg_kind[i] == TG_BARRIER)
+			hit = TG_FireBarrier(i, seq);
 		else
 			hit = TG_FirePush(i, seq);
 
@@ -2607,7 +2635,7 @@ void() Trig_LoadForMap =
 	tg_teleseq = 0;
 	tg_pusharmed = 0;
 	tg_hookseen = 0;
-	tg_c_tele = tg_c_push = tg_c_speed = 0;
+	tg_c_tele = tg_c_push = tg_c_speed = tg_c_barrier = 0;
 	tg_c_filt = tg_c_dis = tg_c_over = tg_c_nodest = 0;
 	tg_c_fname = 0;                 // P1405
 	tg_c_filtok = 0;
@@ -2822,6 +2850,8 @@ void() Trig_LoadForMap =
 			kind = TG_PUSH;
 		else if (cn == "trigger_setspeed" || cn == "trigger_momentum_setspeed")
 			kind = TG_SPEED;
+		else if (cn == "trigger_softbarrier")
+			kind = TG_BARRIER;
 		// A trigger_multiple is an event source and nothing else: it moves
 		// nobody, but its touch edges fire the outputs that gate the slots
 		// that do.  Slotted only when it owns rows -- there are maps with
@@ -2951,6 +2981,21 @@ void() Trig_LoadForMap =
 				              "server's conditions are not mirrored\n", i));
 			tg_c_speed = tg_c_speed + 1;
 		}
+		else if (kind == TG_BARRIER)
+		{
+			if (!SB_Planes(e, pushdir))
+			{
+				// The server removes it (trigger_softbarrier): nothing to predict.
+				remove(e);
+				tg_ent[i] = world;
+				tg_kind[i] = 0;
+				for (r = pend0; r < io_n; r = r + 1)
+					io_src[r] = -1;
+				continue;
+			}
+			e.tg_netgate = 1;		// an older server sends no gate: then the server's alone
+			tg_c_barrier = tg_c_barrier + 1;
+		}
 		else
 			tg_c_event = tg_c_event + 1;
 		for (r = pend0; r < io_n; r = r + 1)
@@ -3050,6 +3095,8 @@ void() Trig_LoadForMap =
 			tg_c_push = tg_c_push - 1;
 		else if (tg_kind[i] == TG_SPEED)
 			tg_c_speed = tg_c_speed - 1;
+		else if (tg_kind[i] == TG_BARRIER)
+			tg_c_barrier = tg_c_barrier - 1;
 		else
 			tg_c_event = tg_c_event - 1;
 		tg_c_filt = tg_c_filt + 1;
@@ -3058,6 +3105,7 @@ void() Trig_LoadForMap =
 		        (tg_kind[i] == TG_RELTELE) ? "trigger_teleport_relative" :
 		        (tg_kind[i] == TG_PUSH) ? "trigger_push" :
 		        (tg_kind[i] == TG_SPEED) ? "trigger_setspeed" :
+		        (tg_kind[i] == TG_BARRIER) ? "trigger_softbarrier" :
 		                                  "trigger_multiple",
 		        tg_filt[i]);
 		if (tg_ent[i].tg_isbox)
@@ -3089,8 +3137,9 @@ void() Trig_LoadForMap =
 
 	tg_map = serverkey("map");
 	if (cv_n) print(sprintf("conveyor: %g static ground carriers loaded\n", cv_n));
-	print(sprintf("trig: %s -- %g teleports, %g pushes, %g setspeeds predicted (%g zone-tool boxes, %g names case-repaired, %g name-filtered)\n",
-	              tg_map, tg_c_tele, tg_c_push, tg_c_speed, tg_c_box, tg_c_casefix, tg_c_fname));
+	print(sprintf("trig: %s -- %g teleports, %g pushes, %g setspeeds, %g soft barriers predicted ",
+	              tg_map, tg_c_tele, tg_c_push, tg_c_speed, tg_c_barrier));
+	print(sprintf("(%g zone-tool boxes, %g names case-repaired, %g name-filtered)\n", tg_c_box, tg_c_casefix, tg_c_fname));
 	print(sprintf("trig: skipped %g filtered, %g startdisabled, %g over cap; "
 	              "%g filtered resolved static (%g left to the server while it judges contexts); "
 	              "%g targetname rows, %g filters\n",
@@ -3145,11 +3194,10 @@ float(string cmd) Trig_ConsoleCommand =
 	{
 		print(sprintf("trig: map %s, cl_triggers %g, cl_trigdebug %g\n",
 		              tg_map, cvar("cl_triggers"), cvar("cl_trigdebug")));
-		print(sprintf("trig: %g teleports, %g pushes, %g setspeeds; "
-		              "%g skipped filtered, %g startdisabled, %g over cap; "
-		              "%g filtered resolved static\n",
-		              tg_c_tele, tg_c_push, tg_c_speed, tg_c_filt, tg_c_dis,
-		              tg_c_over, tg_c_filtok));
+		print(sprintf("trig: %g teleports, %g pushes, %g setspeeds, %g soft barriers; ",
+		              tg_c_tele, tg_c_push, tg_c_speed, tg_c_barrier));
+		print(sprintf("%g skipped filtered, %g startdisabled, %g over cap; %g filtered resolved static\n",
+		              tg_c_filt, tg_c_dis, tg_c_over, tg_c_filtok));
 		print(sprintf("trig: %g targetname rows, %g unresolved dests\n",
 		              tt_n, tg_c_nodest));
 		for (i = 0; i < tg_sk_n; i = i + 1)

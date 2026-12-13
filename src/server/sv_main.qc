@@ -323,6 +323,7 @@ void() StartFrame =
 		registercvar("lobby_shoot", "0");
 		registercvar("lobby_mapedits", "0");
 		registercvar("run_momtriggers", "1");
+		registercvar("run_softbarrier", "1");     // P2305: 0 inert as before, 2 a line per touch; read at spawn
 		registercvar("lobby_ratelift", "200000");   // P1939
 		sf_cvreg = TRUE;
 	}
@@ -331,6 +332,7 @@ void() StartFrame =
 	// Patch 869: Momentum's bhop-control triggers (multihop, onehop, progress,
 	// reversespeed, userinput); 0 makes them inert.
 	vbsp_momtrig = (cvar("run_momtriggers") != 0);   // 0 or 1: saves read -1 as "no key"
+	vbsp_sb_debug = (cvar("run_softbarrier") == 2);
 	SV_RateLift();                  // P1939: released clients' old default rate
 	Pose_Frame();                   // Patch 383: spectator counts and the publish gap
 	Pose_SpecBy();                  // Patch 429: who watches whom, after the counts

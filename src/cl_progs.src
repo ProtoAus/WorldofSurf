@@ -6,6 +6,7 @@ shared/sh_streamfile.qc
 shared/sh_trk.qc            // P1378: tracktrain paths, shared with sv_entities.qc
 shared/sh_spin.qc           // P1387: Patch 860 motion, shared with sv_entities.qc
 shared/sh_vsvel.qc          // P1205: VScript velocity grammar, shared with sv_entities.qc
+shared/sh_softbarrier.qc    // P2305: trigger_softbarrier, shared with sv_entities.qc
 shared/sh_time.qc
 shared/sh_chatcmd.qc        // P1295: chat warp commands as typed
 shared/sh_chatroom.qc       // public room location prefix for cl_friends.qc
