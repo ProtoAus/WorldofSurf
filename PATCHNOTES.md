@@ -21,6 +21,10 @@
 
 ## next
 
+### P2316 Smooth noclip on the lobbies
+
+- Noclip on the lobbies now eases in and out like in your own games, and the Noclip weight setting works there too. For classic noclip, type cl_noclipsmooth 0 in the console.
+
 ### P2315 Lobbies no longer drop your moves after a lag spike
 
 - After a network hiccup the lobby kept less spare time for your moves, so small hitches later could drop a move and snap you back. It now keeps that time in reserve.
