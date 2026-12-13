@@ -289,6 +289,8 @@ var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (c
 // still shows the old name, as P1563's latch held *tn -- a changed stat is resent only once its loss is noticed.
 string tg_rl_name, tg_rl_pre;
 float  tg_rl_seq, tg_rl_chain;
+string tg_rw_pre;              // P2299: the name before the newest warp op (zoned) and its command (0 none): a
+float  tg_rw_seq;              // seed still showing it a round trip (+8) after the op may predate the op's answer
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
 float  tg_grav_srv;             // P1211: serverinfo fs_grav is "1" (the server's engine applies gravity per command)
@@ -559,6 +561,7 @@ string(string want) TT_CaseFix =
 #define IOP_BVEL    3           // Patch 1025: basevelocity, mirrored when tg_bvel_ok
 #define IOP_TNAME   2           // targetname: routing state
 #define IOP_GRAV    4           // P1211: gravity at the activator, predicted through TG_PcAdd
+#define IOP_TARGET  5           // P2300: an IN_STATE row that rewrites a teleport's target
 
 float  io_n, io_over;
 float  io_src[TIO_MAX];         // owner slot; -1 other entity; -3 logic_auto
@@ -703,7 +706,7 @@ void(string key, string val) TG_IOParse =
 		io_vsa[io_n] = vsv_a;
 		io_vsb[io_n] = vsv_b;
 	}
-	else if (lk == "setremotedestination") inp = IN_STATE;	// Patch 1050: rewrites the target, per player
+	else if (lk == "setremotedestination") { inp = IN_STATE; parm = IOP_TARGET; }	// Patch 1050: rewrites the target, per player
 	else if (lk == "addspeed" || lk == "addhorizontalspeed" || lk == "addverticalspeed")
 		inp = IN_MODSPD;		// Patch 1002: moves the player, so its trigger stays server-only
 	else if (lk == "addoutput")
@@ -745,7 +748,10 @@ void(string key, string val) TG_IOParse =
 			tf_clsdyn = 1;
 		}
 		else if (w == "target")
+		{
 			inp = IN_STATE;
+			parm = IOP_TARGET;          // P2300
+		}
 		else if ((w == "mins" || w == "maxs") && kn == "onmapspawn")
 		{
 			// Patch 892: a zone-tool trigger's box, static from map spawn (TG_ShapeBoxes).
@@ -1224,7 +1230,7 @@ void(float seq, float seconds, float offset, float held, vector vel, float grav)
 void(float i, float ev, float seq) TG_IOFireEv =
 {
 	local float o;
-	local string pre;
+	local string pre, rlpre;
 	for (o = 0; o < io_n; o = o + 1)
 	{
 		if (io_src[o] != i || io_ev[o] != ev)
@@ -1280,11 +1286,12 @@ void(float i, float ev, float seq) TG_IOFireEv =
 					continue;
 				if (tg_rl_seq != seq || strcasecmp(tg_rl_name, io_tnv[o]))
 				{
+					rlpre = (tg_route_name == "") ? "" : strzone(tg_route_name);   // before: it can be tg_rl_name
 					if (tg_rl_pre != "")
 						strunzone(tg_rl_pre);
 					if (tg_rl_name != "")
 						strunzone(tg_rl_name);
-					tg_rl_pre = (tg_route_name == "") ? "" : strzone(tg_route_name);
+					tg_rl_pre = rlpre;
 					tg_rl_name = strzone(io_tnv[o]);
 					tg_rl_seq = seq;
 				}
@@ -1501,7 +1508,7 @@ void(float i) TG_NoteServerMover =
 			tg_svmvd[tg_svmv_n] = 1;
 		}
 		for (o = 0; o < io_n; o = o + 1)
-			if (io_inp[o] == IN_STATE)
+			if (io_inp[o] == IN_STATE && io_parm[o] == IOP_TARGET)
 			if (TG_IOHits(o, i))
 				tg_svmvd[tg_svmv_n] = 0;    // AddOutput target / SetRemoteDestination: not this destination
 	}
@@ -2126,7 +2133,7 @@ float(float i, float seq) TG_FireSpeed =
 */
 void(float seq) TG_ChainStart =
 {
-	local float i, probe, r, trust;
+	local float i, probe, r, trust, stalew, held;
 	local vector base;
 	local string name;
 
@@ -2141,7 +2148,18 @@ void(float seq) TG_ChainStart =
 		}
 		tg_route_name = tg_route_seed;
 		tg_route_unk = FALSE;
-		// The last chain's tg_chain0/tg_chainid/tg_chainspan, as the P1563 loop below.
+		// The last chain's tg_chain0/tg_chainid/tg_chainspan, as the P1563 loop below. A changed stat is
+		// resent once its loss is noticed: a round trip (+8, as WarpOp_DestMayFlip) bounds every hold.
+		stalew = FALSE;
+		if (tg_rw_seq)
+		if (tg_rw_seq < seq)
+		{
+			if (!strcasecmp(tg_route_seed, tg_rw_pre) && seq - tg_rw_seq <= tg_chainspan + 8)
+				stalew = TRUE;      // the warp is acked, the stat may not show its answer yet
+			else
+				tg_rw_seq = 0;
+		}
+		held = FALSE;
 		if (tg_rl_seq)
 		{
 			if (tg_rl_seq >= tg_chain0 && tg_rl_seq <= tg_chain0 + tg_chainspan && tg_rl_chain != tg_chainid)
@@ -2150,12 +2168,18 @@ void(float seq) TG_ChainStart =
 			{
 				if (!strcasecmp(tg_route_seed, tg_rl_name))
 					tg_rl_seq = 0;  // the stat has it
-				else if (!strcasecmp(tg_route_seed, tg_rl_pre) && seq - tg_rl_seq <= 3 * tg_chainspan + 20)
+				else if (seq - tg_rl_seq <= tg_chainspan + 8)
+				if (!strcasecmp(tg_route_seed, tg_rl_pre) || (stalew && tg_rl_seq >= tg_rw_seq))
+				{
 					tg_route_name = tg_rl_name;
-				else
-					tg_rl_seq = 0;  // a third name, or three round trips
+					held = TRUE;
+				}
+				if (!held)
+					tg_rl_seq = 0;  // a third name, or past the window
 			}
 		}
+		if (stalew && !held)
+			tg_route_unk = TRUE;
 	}
 
 	// P1563: a rename the server has run (before seq) stands until *tn changes; later ones re-fire.
@@ -2333,12 +2357,24 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		// P2299: SV_MapStateReset clears the name on a warp, a stage restart keeps it and a load restores
 		// the save's: unknown until a replayed rename at the destination or a seed past the op.
 		tg_route_wseq = -1;
+		if (tg_rw_pre != "")
+			strunzone(tg_rw_pre);
+		tg_rw_pre = (tg_route_name == "") ? "" : strzone(tg_route_name);
+		tg_rw_seq = seq;
 		tg_route_name = "";
 		tg_route_unk = TRUE;
 		tg_rl_seq = 0;              // a rename before the warp says nothing about the name after it
+		// A stay the warp takes the body out of ended at the op on the lobby (SV_TouchRelocate): its END rename
+		// is wiped. One the body is still in at the destination goes on here, and its later END stands.
 		for (i = 0; i < tg_n; i = i + 1)
 			if (tg_kind[i] && tg_io_own[i] && tg_io_in[i])
-				tg_ent[i].tg_rnwarp = TRUE;
+			{
+				other = tg_ent[i];
+				tracebox(predmove_org0, predmove_mins, predmove_maxs, predmove_org0,
+				         MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
+				if (!(trace_startsolid || trace_allsolid || trace_fraction < 1))
+					tg_ent[i].tg_rnwarp = TRUE;
+			}
 	}
 	if (seq - tg_chain0 > tg_chainspan)
 		tg_chainspan = seq - tg_chain0;     // P1563: the round trip, for TG_NameFor's hold
@@ -2563,6 +2599,15 @@ void() Trig_LoadForMap =
 	tg_route_unk = FALSE;
 	tg_route_wseq = -1;
 	tg_rl_seq = 0;
+	if (tg_rl_pre != "")
+		strunzone(tg_rl_pre);
+	if (tg_rl_name != "")
+		strunzone(tg_rl_name);
+	tg_rl_pre = tg_rl_name = "";
+	tg_rw_seq = 0;
+	if (tg_rw_pre != "")
+		strunzone(tg_rw_pre);
+	tg_rw_pre = "";
 	tg_teleseq = 0;
 	tg_pusharmed = 0;
 	tg_hookseen = 0;

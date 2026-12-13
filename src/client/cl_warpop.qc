@@ -817,7 +817,7 @@ float(vector p) WarpOp_ArmZoneAt =
 {
 	local float z, best, pri, bpri, own, lt;
 	own = (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING);
-	lt = getstatf(STAT_FS_LEGTRACK);
+	lt = getstatf(STAT_FS_TIMERTRACK);  // SV_ZoneOwnArm's run_t_track (a load from another track moves it, not run_leg_*)
 	best = -1;
 	bpri = 0;
 	for (z = 0; z < zone_count; z = z + 1)
@@ -894,6 +894,8 @@ float(float flip) WarpOp_LegMayFlip =
 		zb = (k > servercommandframe) ? zack : -1;
 		if (WarpOp_OtherLegAt(p, zb))
 			return TRUE;
+		if (k <= servercommandframe)
+			continue;               // a mover before the ack has moved the acked body: its box is the zack test's
 		for (i = 0; i < tg_svmv_n; i = i + 1)
 		{
 			b0 = tg_svmvmin[i] - tg_pmaxs;
