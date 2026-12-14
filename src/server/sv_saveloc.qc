@@ -508,6 +508,7 @@ float(entity e, float r) SL_RowGrounded =
 	return ok;
 };
 .vector rec_sl_curorg;           // Patch 430: STAT_FS_SLORG, the cursor row, SV_SaveLocSync
+.vector rec_sl_pvs_eye;          // P2331: server-only preview eye; zero when there is no destination
 .vector rec_sl_curang;           // Patch 430: STAT_FS_SLANG
 .vector rec_sl_curvel;           // Patch 753: STAT_FS_SLVEL, its velocity
 .float rec_sl_ack;               // Patch 430: STAT_FS_SLACK, SV_ParseClientCommand
@@ -3718,9 +3719,11 @@ void() SV_SaveLocReset =
 */
 void(entity e) SV_SaveLocSync =
 {
-	local float blk, base, cnt;
+	local float blk, base, cnt, vh;
+	local vector ofs;
 	local entity p;
 
+	e.rec_sl_pvs_eye = '0 0 0';
 	SV_SaveLocAlloc();
 
 	/*
@@ -3812,6 +3815,14 @@ void(entity e) SV_SaveLocSync =
 			e.rec_sl_curang = [rec_sl_pit[base + e.rec_sl_index - 1],
 			                   rec_sl_yaw[base + e.rec_sl_index - 1],
 			                   rec_sl_duck[base + e.rec_sl_index - 1] ? 1 : 0];
+			// Match SaveLoc_Camera's eye, not the current player's stance. The engine
+			// merges this with the normal views; .view2 remains free for portals and !r.
+			if (!e.rec_wt_hold && !e.rec_gh_on && !e.run_sp_phase && cvar("sv_save_pvs"))
+			{
+				vh = cvar(e.rec_sl_curang_z ? "pm_duckviewheight" : "pm_viewheight");
+				ofs = e.rec_sl_curang_z ? PM_DUCK_VIEW_OFS : PM_VIEW_OFS;
+				e.rec_sl_pvs_eye = e.rec_sl_curorg + [0, 0, (vh > 0) ? vh : ofs_z];
+			}
 		}
 };
 
