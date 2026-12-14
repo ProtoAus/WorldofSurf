@@ -21,6 +21,9 @@
 
 ## next
 
+### P2352 Smoother tournament text
+- Round announcements, countdowns and other centre-screen tournament text have smoother edges, without changing your HUD filtering preference.
+
 ### P2351 Steadier hats
 - Santa hats and paper crowns follow the animated head more closely when other players move or crouch.
 

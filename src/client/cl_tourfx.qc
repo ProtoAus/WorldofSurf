@@ -77,27 +77,16 @@ void(vector c, float r, float spin, vector col, float a) TFx_Rays =
 	}
 };
 
-// P2298: the cards' display text pops to ~2x the display ladder's 80 px top, which a point-sampled 80 px bake blew up
-// into stair-steps. Big bakes with a linear sampler, as cl_joke.qc's giant letters.
-/*P2327 (Lex, 14 Dec: the tournament's "round one of two", countdown, GO, LAST RUN, champion, names and BUZZER BEATER
-  are "point filtered" with "a flare where it grows and shrinks"): one font slot held all four bakes, so a line that pops
-  from 1.7x to 1x was drawn from a different bake every few frames -- each switch a jump in the glyphs' shape and
-  weight, the flare -- and every subtitle and results row stayed in the point-sampled UI font. Now each bake is a slot of
-  its own (linear), a line is drawn from ONE bake chosen by its settled size (`base`) and only scaled while it pops, and
-  UI-face text on the cards uses a linear UI font.*/
+// Match Font_Px's virtual display rungs (plus GO's 1.2 x 80). FTE converts them to
+// physical pixels, capped at 128. Keep each in its own slot so a pop never changes bake.
 #define TFX_BAKES 7
 float tfx_bake[TFX_BAKES];
 float tfx_uifont;
 var float tfx_fontgen = -1;
 float(float i) TFx_BakePx =
 {
-	if (i == 0) return 32;
-	if (i == 1) return 48;
-	if (i == 2) return 72;
-	if (i == 3) return 96;
-	if (i == 4) return 128;
-	if (i == 5) return 160;
-	return 224;
+	if (i < ui_lad_disp_n) return ui_lad[ui_lad_disp_first + i];
+	return 96;
 };
 void() TFx_Fonts =
 {
@@ -106,14 +95,13 @@ void() TFx_Fonts =
 	tfx_fontgen = ui_font_gen;
 	for (i = 0; i < TFX_BAKES; i = i + 1)
 	{
-		tfx_bake[i] = loadfont(sprintf("fstour_smooth%g", TFx_BakePx(i)), Font_Faces(FONT_FACE_DISP),
-		                       sprintf("pixels=1 linear=1 %g", TFx_BakePx(i)), -1, 0, 0);
+		tfx_bake[i] = loadfont(sprintf("fstour_d%g", TFx_BakePx(i)), Font_Faces(FONT_FACE_DISP),
+		                       sprintf("linear=1 %g", TFx_BakePx(i)), -1, 0, 0);
 		if (!tfx_bake[i]) tfx_bake[i] = ui_font_display;
 	}
-	tfx_uifont = loadfont("fstour_ui_smooth", Font_Faces(FONT_FACE_UI), "pixels=1 linear=1 12 16 20 24 32", -1, 0, 0);
+	tfx_uifont = loadfont("fstour_ui", Font_Faces(FONT_FACE_UI), strcat("linear=1 ", FONT_UI_SIZES), -1, 0, 0);
 	if (!tfx_uifont) tfx_uifont = ui_font_ui;
 };
-// The display bake for a line whose settled size is base px: the smallest at least that big (a pop only magnifies it).
 float(float base) TFx_Font =
 {
 	local float i;
@@ -287,6 +275,7 @@ void(vector scr, float t, float a) TFx_Results =
 	if (!n) return;
 	sc = bound(1, ui_cv_scale, 2);
 	w = min(scr_x - 40, 420 * sc);
+	TFx_Fonts();
 	Font_Set(ui_font_ui); lh = Font_Px(9 * sc);
 	rh = Players_PlateStep(lh) + 6 * sc;
 	face = rh - 8 * sc;
@@ -333,7 +322,7 @@ void(vector scr, float t, float a) TFx_Results =
 		_sui_round_draw(c - [s_y, s_y] * 0.36, [s_y, s_y] * 0.72, s_y * 0.36, out ? '0.5 0.18 0.16' : TFx_Medal(row + 1), a);
 		Font_Set(ui_font_display);
 		TFx_Text(c + [0, 1], ftos(row + 1), Font_Px(s_y * 0.42), out ? '1 0.85 0.85' : '0.08 0.08 0.1', a);
-		Font_Set(ui_font_ui);
+		Font_Set(tfx_uifont);
 		TFx_Face(p + [s_y * 1.3 + face * 0.5, s_y * 0.5], face - 4, who, name, col, 1, a);
 		px = lh;
 		tm = "DNF"; gap = ""; k = 1;
@@ -401,7 +390,7 @@ void(vector scr, float a) TFx_Confetti =
 
 void(vector scr, float t, float a) TFx_Champion =
 {
-	local float i, n, sc, px, cx, cy, k, w, row, place;
+	local float i, n, sc, px, cx, cy, k, w, row, place, face;
 	local string who, name;
 	local vector col, c;
 	local float wins[8];
@@ -432,6 +421,7 @@ void(vector scr, float t, float a) TFx_Champion =
 	Font_Set(ui_font_display);
 	TFx_Text([cx, cy - px * 0.95], (n > 1) ? "CHAMPIONS" : "CHAMPION", Font_Px(30 * sc) * (0.6 + 0.4 * k), '1 0.84 0.3', a * min(1, t * 3), Font_Px(30 * sc));
 	w = (n > 1) ? px * 1.25 : 0;
+	face = px * (n > 1 ? 0.8 : 1);
 	for (row = 0; row < max(1, n); row += 1)
 	{
 		if (!n) break;
@@ -439,7 +429,8 @@ void(vector scr, float t, float a) TFx_Champion =
 		who = argv(1); name = UI_NameShow(strdecolorize(Tour_Text(argv(2), 256)), 0);
 		col = TFx_Colour(who, row);
 		c = [cx + (row - (n - 1) * 0.5) * w, cy];
-		TFx_Face(c, px * (n > 1 ? 0.8 : 1) * k, who, name, col, 3 * sc, a);
+		Font_Set(TFx_Font(face * 0.5));
+		TFx_Face(c, face * k, who, name, col, 3 * sc, a);
 		Font_Set(ui_font_display);
 		TFx_Text(c + [0, px * 0.72], name, Font_Px(18 * sc), col, a * min(1, max(0, t - 0.3) * 3));
 	}
