@@ -479,9 +479,6 @@ void() Snow_Frame =
 		snow_ent.classname = "snow";
 		setmodel(snow_ent, snow_model);
 		snow_ent.effects = EF_NOSHADOW;
-		Snow_MaskAlloc();
-		Snow_MaskUpload();
-		Snow_MakeRollingShader();
 	}
 	eye = getproperty(VF_ORIGIN);
 	// Vulkan's built-in ftesurf_snow predates the rolling mask (it reads r_snow_maskxy as world units).
@@ -493,7 +490,16 @@ void() Snow_Frame =
 		else mode = (snow_shader != "") ? 1 : ((Milk_Supported() && snow_rolls) ? 2 : 0);
 	}
 	if (mode == 2)
+	{
+		// P2358: indoor and baked snow never need the rolling material or its grid.
+		if (!snow_mtex)
+		{
+			Snow_MaskAlloc();
+			Snow_MaskUpload();
+			Snow_MakeRollingShader();
+		}
 		Snow_MaskFrame(eye);
+	}
 	if (mode != snow_maskon)
 	{
 		snow_maskon = mode;

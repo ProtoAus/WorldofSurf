@@ -1,8 +1,5 @@
 # BACKLOG.md
 
-## OpenGL follow-up after P2354 (14 Dec 2026)
-- `cl_xmas.qc:Xmas_Frame` builds zone-dependent patch shaders after `gl_shader.c:GLSLWarm_MapActive` collected its programs. On a fresh Lovetunnel visit with seasonal effects, `ftesurf_snowpatch2` first loaded after activation, then its 0x20 fog variant compiled in play (47–48 ms). A map priority line alone cannot warm an absent program. Try making the program available at `Xmas_Load` without depending on zones or binding not-yet-uploaded images. Check `-mapreadytrace` for zero late snow patch compiles, unchanged floor lighting and footprints, no extra work on non-seasonal visits or Vulkan, and compare total load and first-run stalls. Also check `cl_snow.qc:Snow_MakeRollingShader` for the snow2 variant.
-
 ## Vulkan follow-up after P2347 (14 Dec 2026)
 - Water captures still redraw on Vulkan. Before sharing captures across frames, check all top-level views, including entity-only views that can overwrite a deferred backbuffer's targets. Check every sharing material supports the transform. Compare moving reflections against fresh captures at thin edges and grates, not just the final blended colour.
 - Recheck frame pacing on more drivers and on Windows. Check the upload barriers with Vulkan validation enabled. OpenGL and Vulkan still differ in weather and ground cover.

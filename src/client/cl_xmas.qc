@@ -376,10 +376,19 @@ void(float i) Xmas_PatchUploadLight =
 	r_uploadimage(sprintf("ftesurf_snowlight_img%g", i), XMAS_PNI, XMAS_PNI, &xs_light[(int)(i * XMAS_CELLS)]);
 };
 
+// P2358: only completed patches need a material. Bind after both images exist,
+// including when restoring the renderer (cl_snow.qc Snow_Lost).
+void(float i) Xmas_PatchBind =
+{
+	Xmas_PatchUpload(i);
+	Xmas_PatchUploadLight(i);
+	xs_ent[i].forceshader = shaderforname(sprintf("ftesurf_snowpatch2/%g", i), Xmas_PatchShader(i));
+};
+
 // One patch: corner x0 y0, w x d whole units, `edges` its sides shared with a neighbour (xs_edges).
 void(float x0, float y0, float w, float d, float floorz, float edges) Xmas_PatchTile =
 {
-	local float i, k;
+	local float i;
 	if (xs_n >= XMAS_PATCHES) return;
 	if (!xs_tex)
 	{
@@ -394,17 +403,9 @@ void(float x0, float y0, float w, float d, float floorz, float edges) Xmas_Patch
 	xs_size[i] = [w, d, bound(1, cvar("r_xmas_patchdepth"), 16)];
 	xs_edges[i] = edges;
 	xs_setup[i] = 0;
-	for (k = 0; k < XMAS_CELLS; k = k + 1)
-	{
-		xs_tex[(int)(i * XMAS_CELLS + k)] = 0i;
-		xs_light[(int)(i * XMAS_CELLS + k)] = 0i;
-		xs_press[(int)(i * XMAS_CELLS + k)] = 0;
-		xs_kind[(int)(i * XMAS_CELLS + k)] = 0;
-	}
-	// The images before the shader naming them (cl_snow.qc Snow_Lost).
-	Xmas_PatchUpload(i);
-	Xmas_PatchUploadLight(i);
-	shaderforname(sprintf("ftesurf_snowpatch2/%g", i), Xmas_PatchShader(i));
+	// Setup overwrites every height and kind. Light and pressure are sparse.
+	memfill8((__variant *)&xs_light[(int)(i * XMAS_CELLS)], 0i, (int)(XMAS_CELLS * 4));
+	memfill8((__variant *)&xs_press[(int)(i * XMAS_CELLS)], 0i, (int)(XMAS_CELLS * 4));
 };
 
 /*P2321 (Lex, 14 Dec: "some start zones are so big it doesn't seem to cover it all"): one patch is a 128-cell grid at
@@ -532,8 +533,6 @@ void() Xmas_PatchSetup =
 				if (xs_kind[(int)(i * XMAS_CELLS + k)] == 1) n = n + 1;
 			if (n < XMAS_CELLS * 0.2) { xs_setup[i] = -1; continue; }
 			Xmas_PatchWalls(i);
-			Xmas_PatchUpload(i);
-			Xmas_PatchUploadLight(i);
 			xs_ent[i] = spawn();
 			xs_ent[i].classname = "xmas_snow";
 			precache_model(XMAS_PATCHMODEL);
@@ -542,7 +541,7 @@ void() Xmas_PatchSetup =
 			// P2321: shared sides ride in the fractions (.25 low side, .5 high side); the sizes are whole units.
 			xs_ent[i].glowmod = xs_size[i] + [((xs_edges[i] & 1) ? 0.25 : 0) + ((xs_edges[i] & 2) ? 0.5 : 0),
 			                                  ((xs_edges[i] & 4) ? 0.25 : 0) + ((xs_edges[i] & 8) ? 0.5 : 0), 0];
-			xs_ent[i].forceshader = shaderforname(sprintf("ftesurf_snowpatch2/%g", i));
+			Xmas_PatchBind(i);
 			xs_ent[i].effects = EF_NOSHADOW;
 		}
 	}
@@ -1054,6 +1053,27 @@ void() Xmas_GradeFrame =
 
 // ---- lifecycle ----
 
+// P2358: make the GL programs visible to mapready's fog pass. The real materials
+// must wait for their mask and light images; never register those names early.
+void() Xmas_WarmSnow =
+{
+	if (!Xmas_On()) return;
+	if (!Milk_Supported()) return;
+	if (cvar("r_glsl_warm") <= 0 || cvar("r_mapready_budget") <= 0) return;
+
+	if (cvar("r_snow") > 0)
+	if (Snow_Exists("models/christmas/flakes.iqm") || Snow_Exists("models/snow/flakes.iqm"))
+	{
+		shaderforname("ftesurf_snow");      // the model's own material, even with a rolling mask
+		if (snow_v2 && !cvar("r_snow_indoor"))
+			shaderforname("ftesurf/warm_flakes", "{\n{\nprogram ftesurf_snow2\nmap $blackimage\n}\n}\n");
+	}
+	// Start zones can arrive after the world. Don't read the previous map's table here.
+	if (xmas_coverok && cvar("r_xmas_floor") > 0 && cvar("r_xmas_snowpatch") > 0)
+	if (Snow_Exists(XMAS_PATCHMODEL) && Snow_Exists("glsl/ftesurf_snowpatch2.glsl"))
+		shaderforname("ftesurf/warm_patch", "{\n{\nprogram ftesurf_snowpatch2\nmap $blackimage\nmap $whiteimage\n}\n}\n");
+};
+
 void() Xmas_Load =
 {
 	local string cur;
@@ -1092,11 +1112,7 @@ void() Xmas_Lost =
 	Winter_Lost();
 	for (i = 0; i < xs_n; i = i + 1)
 	{
-		if (xs_setup[i] < 0) continue;
-		Xmas_PatchUpload(i);
-		Xmas_PatchUploadLight(i);
-		shaderforname(sprintf("ftesurf_snowpatch2/%g", i), Xmas_PatchShader(i));
-		if (xs_ent[i]) xs_ent[i].forceshader = shaderforname(sprintf("ftesurf_snowpatch2/%g", i));
+		if (xs_ent[i]) Xmas_PatchBind(i);
 	}
 };
 

@@ -21,6 +21,9 @@
 
 ## next
 
+### P2358 Smoother starts in the snow
+- Reduced first-visit stutters as falling snow and snow-covered floors come into view in OpenGL.
+
 ### P2357 More detail in frame-time reports
 - r_frametime_dump now shows your longest frame and how many frames took more than 8, 16, 33, 50 or 100 milliseconds.
 

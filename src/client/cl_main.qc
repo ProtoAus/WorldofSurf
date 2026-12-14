@@ -220,6 +220,7 @@ void() CSQC_WorldLoaded =
 	cl_worldmapname = "";
 	Winter_Load();                 // P1302: bounded map setup only
 	Xmas_Load();                   // P2287
+	Xmas_WarmSnow();               // P2358: after Winter_Load refreshed the seasonal date, before activation
 	Weather_Load();                // P1309: opt-in, cached geometry/roof/audio only
 	Inv_SantaLoad();               // P1304: warm model/entity, never equip-time disk I/O
 	Sun_LoadForMap();               // Patch 874
