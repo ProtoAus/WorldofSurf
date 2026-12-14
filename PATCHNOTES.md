@@ -21,6 +21,9 @@
 
 ## next
 
+### P2355 Views through multiple portals
+- Fixed a problem that could leave the wrong map surfaces in a view after looking through several portals.
+
 ### P2354 Smoother first visits to Lovetunnel
 - Reduced first-visit stutters on surf_lovetunnel in OpenGL by preparing more shaders while the map loads.
 
