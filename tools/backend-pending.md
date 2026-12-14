@@ -1,6 +1,6 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 14 Dec 2026: PENDING — P2328 menu "Add friend" (worldofsurf-db)
+## 14 Dec 2026: LIVE 02:51:14Z UTC — P2328 menu "Add friend" (worldofsurf-db): surfd generation 84ea9069 (Pi agent-work/gen2328-20261214-db; rollback swap2328.sh rollback -> 10b3f56e). Was:
 
 surfd/social.py (WorldofSurf main, P2328): menu_target accepts op `add` with an 8/12-hex mark and menu_read runs befriend()
 for it (refusals answer 200 with ok 0); surfd/test_social.py 93/93. Needs the next generation -- 3-way merge into the LIVE
