@@ -191,6 +191,7 @@ vector *em_sb;                  //   shell: the .pcf's distance_bias; turned box
 vector *em_sc;                  //   turned box: local Z (P2277)
 float  *em_srad;                //   shell: outward speed; turned box: the ball's radius round each point
 float  *em_stop;                // EK_PSYS only, Patch 1028: stopped (start_active 0, or the server's Stop)
+float  *em_rain;                // P2337: weather, independent of the server's Start/Stop
 float  *em_tnc;                 // P1433: steam, spark and fire: the name's crc (-1 unnamed), for ENTWIRE_FXSTATE2
 #define EM_TNC_TPL -2           //   P1432: a template copy's emitter, switched by its own wire (Emit_TplNet)
 vector *em_korg;                //   and the lump origin (a fire's em_mid may have dropped to the floor)
@@ -260,6 +261,7 @@ void() Emit_Alloc =
 	em_korg  = memalloc(sizeof(vector) * EM_MAX);
 	em_psorg = memalloc(sizeof(vector) * EM_MAX);
 	em_psidx = memalloc(sizeof(float) * EM_MAX);
+	em_rain = memalloc(sizeof(float) * EM_MAX);
 	em_bcnt  = memalloc(sizeof(float) * EM_MAX);
 	em_bdur  = memalloc(sizeof(float) * EM_MAX);
 	em_bdel  = memalloc(sizeof(float) * EM_MAX);
@@ -2703,6 +2705,7 @@ float(vector bmin, vector bmax, vector vel, float jit, float rate, float burst,
 	em_bpers[i] = 0;
 	em_bplaced[i] = 0;
 	em_stop[i]  = 0;
+	em_rain[i]  = 0;
 	em_tnc[i]   = -1;
 	em_psidx[i] = -1;
 
@@ -2711,12 +2714,28 @@ float(vector bmin, vector bmax, vector vel, float jit, float rate, float burst,
 	return i;
 };
 
+// P2337: the particle/rain trails include *upward* WorldFX effects. The other bakes use
+// named sprite families (including mist and splashes); matching any "rain" also loses rainbows.
+float(float ps) Emit_RainSystem =
+{
+	local string name;
+	local vector vel;
+	vel = ps_vel[ps];
+	if (ps_trail[ps] && vel_z < 0) return TRUE;
+	name = strtolower(ps_name[ps]);
+	if (name == "rain" || strstrofs(name, "rain_") == 0) return TRUE;
+	if (strstrofs(name, "env_rain_") == 0 || strstrofs(name, "fl_rain_") == 0 || strstrofs(name, "com2_rain_") == 0) return TRUE;
+	// Older bakes without trail rows, e.g. spawn_rain01 and stage6_rain.
+	return (vel_z < 0 && strstrofs(name, "_rain") >= 0 && strstrofs(name, "rainbow") < 0);
+};
+
 // Patch 1012: a .pcf system's spawn volume, placed per particle in Emit_Frame. A box is world-aligned
 // (Source's default frame for Position Within Box Random) around the centre Emit_Add was given.
 // P2277: shape 4 (a local Position Modify Offset Random) is turned by the entity's angles, as Emit_PsysVel.
 void(float i, float ps, vector ang) Emit_PsysShape =
 {
 	local vector a, b;
+	em_rain[i] = Emit_RainSystem(ps);
 	em_shape[i] = ps_shape[ps];
 	a = ps_sa[ps];
 	if (em_shape[i] == 1)
@@ -3110,8 +3129,9 @@ float(vector p, float i) Emit_PrecipIn =
 };
 
 float() Snow_ReplacementActive;
+float() Xmas_On;
 
-void(vector eye, float ft) Emit_PrecipFrame =
+void(vector eye, float ft, float norain) Emit_PrecipFrame =
 {
 	local float i, j, n, top, centre, pass, spd, radius, rate, tried;
 	local vector feet, lo, hi, a, b, emit, p, fwd;
@@ -3124,7 +3144,7 @@ void(vector eye, float ft) Emit_PrecipFrame =
 
 	// ---- rain: first what every volume asks, for the budget, then each one's drops
 	pr_rthr = 1;
-	for (pass = 0; pass < 2 && pr_rain; pass = pass + 1)
+	for (pass = 0; pass < 2 && pr_rain && !norain; pass = pass + 1)
 	{
 		for (i = 0; i < pr_n; i = i + 1)
 		{
@@ -3158,8 +3178,7 @@ void(vector eye, float ft) Emit_PrecipFrame =
 			pr_rthr = PR_RAIN_BUDGET / pr_rdemand;
 	}
 
-	// Rain/other map effects stay native. Only stop new type3 snow while the
-	// installed replacement was submitted; existing short-lived flakes expire.
+	// Unlike rain, type 3 snow still needs a submitted replacement to switch off.
 	if (Snow_ReplacementActive()) { pr_nact = 0; pr_sacc = 0; return; }
 	// ---- snowfall: one manager for all of it
 	if (!pr_snow)
@@ -4873,7 +4892,7 @@ void() Emit_Frame =
 {
 	local float i, n, ft, thr, budget, dscale, d, lights, lit, k, mdem, under;
 	local float wdust, wember, wbubble, wfire, wspark, wsmoke, wstack, wpsys, wunder, bfirst;
-	local float orbfire, firesize;
+	local float orbfire, firesize, norain;
 	local vector eye, v;
 	local vector jn, jr, jf;
 	local float ja, jl;
@@ -5001,7 +5020,8 @@ void() Emit_Frame =
 
 	eye = getproperty(VF_ORIGIN);
 	em_eye = eye;                   // P1433: Emit_SparkOnce's cull
-	Emit_PrecipFrame(eye, ft);
+	norain = Xmas_On();            // forced or in season, even with falling flakes turned down
+	Emit_PrecipFrame(eye, ft, norain);
 	dscale = cvar("vbsp_emit_dist");
 	budget = cvar("vbsp_emit_budget");
 	lights = cvar("vbsp_emit_lights");
@@ -5029,7 +5049,7 @@ void() Emit_Frame =
 	while (i < em_n)
 	{
 		em_want[i] = 0;
-		if (em_stop[i])
+		if (em_stop[i] || (norain && em_rain[i]))
 		{
 			i = i + 1;
 			continue;
@@ -5288,7 +5308,7 @@ void() Emit_Frame =
 			if (em_bplaced[i] || em_stop[i])
 				continue;
 			em_bactive = TRUE;
-			if (!wpsys || lit < em_bcnt[i])
+			if (!wpsys || (norain && em_rain[i]) || lit < em_bcnt[i])
 				continue;
 			if (dscale > 0)
 			if (vlen(em_mid[i] - eye) - em_rad[i] > em_dist[i] * dscale)
@@ -5314,7 +5334,7 @@ void() Emit_Frame =
 		em_bactive = TRUE;
 		if (cltime < em_bnext[i])
 			continue;
-		if (!wpsys)
+		if (!wpsys || (norain && em_rain[i]))
 		{
 			em_bpend[i] = 0;
 			continue;

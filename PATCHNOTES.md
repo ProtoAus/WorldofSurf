@@ -21,6 +21,10 @@
 
 ## next
 
+### P2337 No rain during Christmas
+
+- Maps like surf_tensor2 stop raining while Christmas is active, whether you turn it on yourself or let it follow the calendar.
+
 ### P2336 Snow tracks in replay videos
 
 - The runner now leaves tracks in deep snow when you watch a replay or record it as a video. Each recording starts with fresh snow.

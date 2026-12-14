@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2336-P2337 Christmas visuals (14 Dec)
+- Record a replay that crosses deep start snow with r_xmas_drag 1. Look back in the video for two fresh tracks, not a trail already there on frame one. Check colour and contrast with the full map assets.
+- At surf_tensor2 spawn, toggle r_christmas 0, 1, 2. Rain should die out in a moment with Christmas on (including automatic in season) and return when off. Check another rainy map too.
+
 ## P2330-P2335 next client and lobby checks (14 Dec)
 - P2330: record a replay with and without failed attempts and pause it. Check progress and time left on screen only, not in the video. Check a native demo separately.
 - P2331: on surf_anubis, surf_tensor2 or surf_null, leave a distant save selected, then load it. Compare the very first viewed frame against sv_save_pvs 0 for missing brushes; try ducked too. Switching to a new save and loading in the same packet need not be warm.
