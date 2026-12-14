@@ -21,6 +21,9 @@
 
 ## next
 
+### P2350 Follow a player's time
+- Click a profile result to highlight that player's time on the leaderboard. Esc returns to the profile, then to the screen you came from.
+
 ### P2349 Two ways to play ahop_coast
 - Choose Ahop for accelerated back hopping or Bhop for the regular course. Each has its own times and leaderboard.
 

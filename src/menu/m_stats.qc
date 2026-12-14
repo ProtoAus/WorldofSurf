@@ -9,7 +9,7 @@ float  ms_pf_zoned;
 float  ms_back;                 // P1198: the screen a player click came from
 float  ms_inv;                  // the Inventory window is up
 string ms_bmap, ms_bstyle;     // P1198: the board a row click left, reopened on Back
-float  ms_btab, ms_btrack, ms_bleg;
+float  ms_btab, ms_btrack, ms_bleg, ms_btop;
 
 void(string who) MStats_SetOther =
 {
@@ -83,12 +83,14 @@ void(string who) MStats_Player =
 	if (!menu_active) m_open();
 	MStats_Open();
 	MStats_SetOther(who);
-	if (back == SCREEN_CHAT || back == SCREEN_STORY || back == SCREEN_CREATE) ms_back = back;
+	if (back == SCREEN_CHAT || back == SCREEN_STORY || back == SCREEN_CREATE
+	    || back == SCREEN_SETTINGS || back == SCREEN_VISUALS || back == SCREEN_TOURNAMENT) ms_back = back;
 	if (board)
 	{
 		ms_bmap = strzone(mlb_map);
 		if (ms_bstyle != "") strunzone(ms_bstyle);
 		ms_btab = mlb_tab;
+		ms_btop = mlb_offset + floor(mlb_scroll_y / MLB_ROW_H);
 		ms_bstyle = strzone(mlb_style);
 		ms_btrack = mlb_track; ms_bleg = mlb_leg;
 	}
@@ -102,23 +104,13 @@ void() MStats_Close =
 	menu_screen = ms_back;
 	ms_back = SCREEN_MAIN;
 	if (ms_bmap == "") return;
-	Mlb_Reopen(ms_bmap, ms_btab, ms_btrack, ms_bleg, ms_bstyle);
+	Mlb_Reopen(ms_bmap, ms_btab, ms_btrack, ms_bleg, ms_bstyle, ms_btop);
 	strunzone(ms_bmap); ms_bmap = "";
 };
 
 float() MStats_InvOpen = { return ms_inv && menu_screen == SCREEN_STATS; };
 void() MStats_InvClose = { ms_inv = FALSE; };
 void() MStats_InvToggle = { if (menu_screen == SCREEN_STATS) ms_inv = !ms_inv; };
-
-// A row's map, handed to the menu's own leaderboard (CSQC's goes to the scoreboard).
-void() MStats_Board =
-{
-	// Profile_BoardPick has already refused any map name outside [A-Za-z0-9_-].
-	if (tokenize(cvar_string("ui_board_request")) < 4) return;
-	menu_screen = SCREEN_CREATE;
-	ui_create_open();
-	Mlb_Open(argv(0), stof(argv(2)));
-};
 
 // P1198: the read-only grid of CSQC's Inv_Panel (cl_inventory.qc), from the profile
 // reply the page already holds: pf_inventory (owned aura, owned crown, crown colour)
@@ -267,7 +259,7 @@ void(vector size) MStats_Draw =
 	sui_pop_frame();
 
 	if (ms_inv) return;
-	if (Profile_BoardNavigate()) { MStats_Board(); return; }
+	if (Profile_BoardNavigate()) { Mlb_PollRequest(); return; }
 	pick = Profile_TakePick();
 	if (pick != "") MStats_SetOther(pick);
 };

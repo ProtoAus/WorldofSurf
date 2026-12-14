@@ -30,7 +30,7 @@
 #define PF_MOREWAIT 2       // s between asks for a next page
 #define PF_MORETRIES 3      // asks for a page that bring nothing, before it is left alone
 #define PF_TEXT     64      // characters kept of a name or a map from an answer
-#define PF_RF       8       // floats a row: track, leg, tier, ms, when, rank, of, segmented
+#define PF_RF       8       // floats a row: track, leg, tier, ms, when, rank, of, mode
 
 #define PFS_NONE    0
 #define PFS_ASK     1
@@ -119,7 +119,7 @@ float  pf_rf_cm;            // the kind the rows held were asked with
 // ---- one tier's maps, of whoever the breakdown is of
 #define PF_CTROWS   2500    // maps held of one list (the unrated are 1,600; P1106's not-yet 2,000)
 #define PF_CTPAGE   100     // ...and asked for at a time
-#define PF_CF       5       // floats a map: ms, game, have, segmented, tier (P1106; 0 unrated)
+#define PF_CF       5       // floats a map: ms, game, have, mode, tier (P1106; 0 unrated)
 string pf_ct;               // the list on show: "" none, "u" the unrated, a tier's number, or (P1106)
                             // "a1" every map finished, "a0" not yet, "p" the maps with a time
 float  pf_ctsw_slide;       // the finished / not yet switch's knob
@@ -127,6 +127,7 @@ float  pf_ct_state, pf_ct_req, pf_ct_sent, pf_ct_code, pf_ct_got, pf_ct_again;
 float  pf_ct_more_req, pf_ct_more_sent, pf_ct_more_at, pf_ct_more_n;
 float  pf_ct_n, pf_ct_total, pf_ct_done;
 float  pf_ct_bmap;          // strbuf: a row's map
+int   *pf_ct_ms;            // exact times for tier rows (no rank in the reply)
 float *pf_ct_f;             // PF_CTROWS * PF_CF
 vector pf_ct_scroll;
 
@@ -156,6 +157,7 @@ void() Profile_Alloc =
 	pf_rms = memalloc(sizeof(int) * PF_ROWS);
 	pf_bmap = buf_create();
 	pf_ct_f = memalloc(sizeof(float) * PF_CTROWS * PF_CF);
+	pf_ct_ms = memalloc(sizeof(int) * PF_CTROWS);
 	pf_ct_bmap = buf_create();
 	pf_on_f = memalloc(sizeof(float) * PF_ONROWS * PF_RF);
 	pf_on_ms = memalloc(sizeof(int) * PF_ONROWS);
@@ -365,7 +367,7 @@ void() Profile_Ask =
 // Copy browse data while rows live; publish only after the owner's SUI bracket.
 void() Profile_Unfocus;
 string pf_boardrequest;
-void(string map, float tier, float track, float leg, float segmented, float rank, string who, int time_ms) Profile_BoardPick =
+void(string map, float tier, float track, float leg, float mode, float rank, string who, int time_ms) Profile_BoardPick =
 {
 	local float i, c;
 	local string source, payload;
@@ -376,9 +378,12 @@ void(string map, float tier, float track, float leg, float segmented, float rank
 		if (!(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) && c != 95 && c != 45) return;
 	}
 	source = (tier == PFT_MOM) ? "momentum" : ((tier == PFT_KSF) ? "ksf" : "ranked");
-	payload = sprintf("%s %s %g %g %s", map, source, track, leg, segmented ? "segmented" : "clean");
-	if (rank > 0 && Profile_IsWho(who) && time_ms > 0i)
-		payload = strcat(payload, sprintf(" %.0f %s %s", rank, who, itos(time_ms)));
+	payload = sprintf("%s %s %g %g %s", map, source, track, leg, FS_ModeStyle(mode));
+	if (time_ms > 0i)
+	{
+		if (!Profile_IsWho(who)) return;
+		payload = strcat(payload, sprintf(" %s %s %s", rank > 0 ? sprintf("%.0f", rank) : "near", who, itos(time_ms)));
+	}
 	if (strlen(payload) > 128) return;
 	strunzone(pf_boardrequest);
 	pf_boardrequest = strzone(payload);
@@ -532,14 +537,14 @@ void(string who) Profile_Show =
 {
 	Profile_Alloc();
 	// Called every frame the breakdown is up: a failed ask is not asked again here.
-	if (who == pf_who)
+	if (!strcmp(who, pf_who))
 	if (pf_state != PFS_NONE)
 	{
 		if (pf_state == PFS_OK && pf_ct != "" && pf_ct_state == PFS_NONE)
 			Profile_TierAsk();          // a tier's list let go stale (Profile_Stale)
 		return;
 	}
-	pf_who = who;
+	pf_who = substring(who, 0, strlen(who));    // independent of the panel's zoned selection
 	pf_rn = 0;
 	pf_total = 0;
 	pf_name = "";
@@ -719,6 +724,11 @@ void(int src, float at) Profile_FigsRead =
 	}
 };
 
+float(string style) Profile_BoardMode =
+{
+	return FS_BoardSegmented(style) ? FS_MODE_SEG : FS_BoardDirection(style);
+};
+
 // One row's PF_RF floats.
 void(int row, float *f, float at) Profile_RowF =
 {
@@ -729,7 +739,7 @@ void(int row, float *f, float at) Profile_RowF =
 	f[at + 4] = json_get_float(json_find_object_child(row, "when"));
 	f[at + 5] = json_get_float(json_find_object_child(row, "r"));
 	f[at + 6] = json_get_float(json_find_object_child(row, "of"));
-	f[at + 7] = !strcmp(json_get_string(json_find_object_child(row, "style")), "segmented");
+	f[at + 7] = Profile_BoardMode(json_get_string(json_find_object_child(row, "style")));
 };
 
 // -> rows taken.
@@ -968,10 +978,11 @@ float(int root) Profile_TierRows =
 	{
 		row = json_get_child_at_index(rows, i);
 		at = pf_ct_n * PF_CF;
-		f[at]     = json_get_float(json_find_object_child(row, "ms"));    // absent: not finished
+		pf_ct_ms[pf_ct_n] = Profile_JsonInteger(json_find_object_child(row, "ms"));    // absent: not finished
+		f[at]     = pf_ct_ms[pf_ct_n];
 		f[at + 1] = Profile_Tier(json_get_string(json_find_object_child(row, "tr")));
 		f[at + 2] = json_get_float(json_find_object_child(row, "have"));
-		f[at + 3] = (f[at] > 0 && !strcmp(json_get_string(json_find_object_child(row, "s")), "segmented"));
+		f[at + 3] = (f[at] > 0) ? Profile_BoardMode(json_get_string(json_find_object_child(row, "s"))) : 0;
 		f[at + 4] = json_get_float(json_find_object_child(row, "t"));     // P1106 lists; absent 0
 		bufstr_set(pf_ct_bmap, pf_ct_n, strdecolorize(substring(
 			json_get_string(json_find_object_child(row, "map")), 0, PF_TEXT)));
@@ -1779,10 +1790,10 @@ void(vector p, vector sz, float tsz, float hint) Profile_DrawTier =
 		sui_roundbox([lp_x + tsz * 0.5, lp_y + (rowh - ceil(hint * 0.6)) * 0.5], [ceil(hint * 0.6), ceil(hint * 0.6)],
 		             hint * 0.3, (f[at] > 0) ? SUI_THEME_GOOD : SUI_THEME_CHIP, 1);
 		mapw = max(1, sz_x - tsz * 16);
-		sui_action_element([lp_x + tsz * 1.6, lp_y], [mapw, rowh], strcat("pf_ctmap", ftos(i)), sui_noop);
+		sui_action_element(lp, [sz_x - tsz, rowh], strcat("pf_ctmap", ftos(i)), sui_noop);
 		if (sui_is_hovered(strcat("pf_ctmap", ftos(i)))) sui_fill(lp, [sz_x - tsz, rowh], SUI_THEME_HOVER, 0.5, 0);
 		if (sui_is_released(strcat("pf_ctmap", ftos(i))))
-			Profile_BoardPick(bufstr_get(pf_ct_bmap, i), f[at + 1], 0, 0, f[at + 3], 0, "", 0i);
+			Profile_BoardPick(bufstr_get(pf_ct_bmap, i), f[at + 1], 0, 0, f[at + 3], 0, pf_handle, pf_ct_ms[i]);
 		s = Chat_Fit(bufstr_get(pf_ct_bmap, i), mapw, tsz);
 		sui_text([lp_x + tsz * 1.6, lp_y + (rowh - tsz) * 0.5], [tsz, tsz], s,
 		         (f[at] > 0) ? SUI_THEME_TEXT : SUI_THEME_DIM, 1, 0);
@@ -1799,7 +1810,7 @@ void(vector p, vector sz, float tsz, float hint) Profile_DrawTier =
 				sui_text([x, lp_y + (rowh - hint) * 0.5 + 1], [hint, hint], Profile_TierTag(f[at + 1]),
 				         (f[at + 1] == PFT_OURS) ? SUI_THEME_ACCENT : SUI_THEME_ACCENT2, 1, 0);
 			Font_Set(ui_font_mono);
-			s = Time_MsString((int)f[at]);
+			s = Time_MsString(pf_ct_ms[i]);
 			sui_text([lp_x + sz_x - tsz * 2 - stringwidth(s, TRUE, [tsz, tsz]), lp_y + (rowh - tsz) * 0.5],
 			         [tsz, tsz], s, SUI_THEME_TEXT, 1, 0);
 			Font_Set(ui_font_ui);
@@ -1929,7 +1940,7 @@ float(vector p, vector sz, float tsz, float hint) Profile_DrawOn =
 		sui_text([x, lp_y + (rowh - tsz) * 0.5], [tsz, tsz], s, col, 1, 0);
 		sui_text([x + stringwidth(s, TRUE, [tsz, tsz]) + tsz * 0.3, lp_y + (rowh - hint) * 0.5 + 1],
 		         [hint, hint], sprintf("/%g", f[at + 6]), SUI_THEME_MUTED, 1, 0);
-		s = Time_MsString((int)f[at + 3]);
+		s = Time_MsString(pf_on_ms[i]);
 		sui_text([x - tsz - stringwidth(s, TRUE, [tsz, tsz]), lp_y + (rowh - tsz) * 0.5], [tsz, tsz], s,
 		         SUI_THEME_TEXT, 1, 0);
 		Font_Set(ui_font_ui);
@@ -2243,7 +2254,7 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 		sui_text([lp_x + tsz * 0.3, lp_y + (rowh - tsz) * 0.5], [tsz, tsz], s, col, 1, 0);
 		sui_text([lp_x + tsz * 0.3 + stringwidth(s, TRUE, [tsz, tsz]) + tsz * 0.3, lp_y + (rowh - hint) * 0.5 + 1],
 		         [hint, hint], sprintf("/%g", f[at + 6]), SUI_THEME_MUTED, 1, 0);
-		s = Time_MsString((int)f[at + 3]);
+		s = Time_MsString(pf_rms[i]);
 		sui_text([lp_x + c0 + c1 + c2 - stringwidth(s, TRUE, [tsz, tsz]), lp_y + (rowh - tsz) * 0.5],
 		         [tsz, tsz], s, SUI_THEME_TEXT, 1, 0);
 		Font_Set(ui_font_ui);

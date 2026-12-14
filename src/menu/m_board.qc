@@ -71,10 +71,13 @@ float  mlb_tzoff;             // s east of UTC when the panel opened
 vector mlb_scroll;
 float  mlb_going, mlb_goto;   // ui_board_test's scroll, held until the rows exist
 string mlb_near, mlb_jumpnote;
+float mlb_backstats, mlb_backgame;  // profile owners covered by the board
+float mlb_restoring;                // Back to a board already scrolled, even at #1
 string() MH_Me;
 // P1896: the player search, from cl_profile.qc (compiled after this file in m_progs.src).
 void() Profile_Frame;
 void() Profile_Reset;
+float(string s) Profile_IsWho;
 void(string id, vector p, vector sz, float tsz) Profile_Field;
 void(vector p, float w, float tsz, float hint) Profile_Drop;
 string() Profile_TakePick;
@@ -443,9 +446,11 @@ float(float append) Mlb_Fetch =
 	}
 
 	// First opens/filter changes start near the player; profile seeks keep their target.
-	if (!append && mlb_n == 0 && mlb_offset == 0 && mlb_focuswho == "" && mlb_near == "")
-	if (MH_Me() != "")
-		mlb_near = strzone(MH_Me());
+	if (!append && !mlb_restoring && mlb_n == 0 && mlb_offset == 0 && mlb_near == "")
+	{
+		if (mlb_focusrank < 0) mlb_near = strzone(mlb_focuswho);   // tier lists have a time but no rank
+		else if (mlb_focuswho == "" && MH_Me() != "") mlb_near = strzone(MH_Me());
+	}
 
 	if (!append)
 	if (Mlb_CPlain())
@@ -776,6 +781,7 @@ float() Mlb_IsOpen = { return mlb_open; };
 
 void(string why) Mlb_Close =
 {
+	mlb_backstats = mlb_backgame = FALSE;
 	if (!mlb_open)
 		return;
 	if (mlb_race != "")
@@ -807,6 +813,16 @@ void(string why) Mlb_Close =
 	mlb_offset = mlb_focusrank = 0;
 	mlb_focusms = 0i;
 	mlb_open = FALSE;
+};
+
+void(string why) Mlb_Back =
+{
+	local float stats, game;
+	stats = mlb_backstats;
+	game = mlb_backgame;
+	Mlb_Close(why);
+	if (stats) menu_screen = SCREEN_STATS;
+	else if (game && clientstate() == 2) m_close();
 };
 
 // Open on `t`, or on the last tab used when t is -1.  Already open on this map:
@@ -929,10 +945,6 @@ void(float i, int row) Mlb_Row =
 	local float ev;
 
 	bufstr_set(mlb_brank, i, ftos(json_get_float(json_find_object_child(row, "r"))));
-	if (mlb_focuswho != "")
-	if (!strcmp(substring(digest_hex("SHA256", json_get_string(json_find_object_child(row, "player"))), 0, strlen(mlb_focuswho)), mlb_focuswho))
-	if (mlb_focusms == 0i || json_get_integer(json_find_object_child(row, "ms")) == mlb_focusms)
-		mlb_focus = i;
 	s = json_get_string(json_find_object_child(row, "name"));
 	bufstr_set(mlb_bname, i, (s != "") ? s : "unknown");
 	ms = json_get_integer(json_find_object_child(row, "ms"));
@@ -943,11 +955,13 @@ void(float i, int row) Mlb_Row =
 	if (mlb_refms == 0i || ms < mlb_refms) mlb_refms = ms;
 	bufstr_set(mlb_bdate, i, Mlb_Date(json_get_integer(json_find_object_child(row, "when"))));
 	// Patch 789: `av` is surfd saying the player has a picture (cl_online.qc's rule).
-	bufstr_set(mlb_bwho, i, json_get_float(json_find_object_child(row, "av"))
-	           ? FS_GuidId(json_get_string(json_find_object_child(row, "player"))) : "");
-	if (bufstr_get(mlb_bwho, i) != "") mlb_anyav = TRUE;
 	s = json_get_string(json_find_object_child(row, "player"));
-	bufstr_set(mlb_bhand, i, (s != "") ? substring(strtolower(digest_hex("SHA256", s)), 0, 12) : "");
+	if (s != "") s = substring(strtolower(digest_hex("SHA256", s)), 0, 12);
+	bufstr_set(mlb_bhand, i, s);
+	if (mlb_focuswho != "" && !strcmp(substring(s, 0, strlen(mlb_focuswho)), mlb_focuswho))
+	if (mlb_focusms == 0i || ms == mlb_focusms) mlb_focus = i;
+	bufstr_set(mlb_bwho, i, json_get_float(json_find_object_child(row, "av")) ? substring(s, 0, 8) : "");
+	if (bufstr_get(mlb_bwho, i) != "") mlb_anyav = TRUE;
 	ms = json_get_integer(json_find_object_child(row, "segs"));
 	bufstr_set(mlb_bsegs, i, (ms > 0i) ? Mlb_Itos(ms) : "");
 	ev = FS_NoevCode(json_get_string(json_find_object_child(row, "noev")));
@@ -1074,7 +1088,8 @@ void(float id, float code, string body, float append) Mlb_Page =
 		    || !json_get_float(json_find_object_child(rows, "found")))
 		{
 			strunzone(mlb_jumpnote);
-			mlb_jumpnote = strzone(rows ? "No record of yours matches these filters." : "Jump to me is not available on this leaderboard yet.");
+			if (mlb_focusrank < 0) mlb_jumpnote = strzone("Could not locate the selected time.");
+			else mlb_jumpnote = strzone(rows ? "No record of yours matches these filters." : "Jump to me is not available on this leaderboard yet.");
 			strunzone(mlb_near); mlb_near = "";
 			if (mlb_n > 0)
 			{
@@ -1086,11 +1101,15 @@ void(float id, float code, string body, float append) Mlb_Page =
 		}
 		else
 		{
-			strunzone(mlb_focuswho); mlb_focuswho = strzone(mlb_near);
+			// A tier click already names the exact time. A newer PB is not that time.
+			if (mlb_focusrank >= 0 || strcmp(mlb_focuswho, mlb_near))
+			{
+				strunzone(mlb_focuswho); mlb_focuswho = strzone(mlb_near);
+				mlb_focusrank = 0;
+				mlb_focusms = json_get_integer(json_find_object_child(rows, "ms"));
+			}
 			Mlb_ClearRows();
 			mlb_offset = json_get_float(json_find_object_child(root, "offset"));
-			mlb_focusms = json_get_integer(json_find_object_child(rows, "ms"));
-			strunzone(mlb_near); mlb_near = "";
 		}
 	}
 	tier = json_get_string(json_find_object_child(root, "tier"));
@@ -1672,7 +1691,7 @@ float(vector lp, float i, float rw) Mlb_DrawRow =
 
 	if (i == mlb_focus)
 		UK_RowBar(lp, rw, uk_rowh, ceil(mlb_cw * 0.6), SUI_THEME_SELECTED, 0.85);
-	else if (Mlb_IsMe(i))
+	else if (!mlb_focusrank && Mlb_IsMe(i))
 		UK_RowBar(lp, rw, uk_rowh, ceil(mlb_cw * 0.6), SUI_THEME_SELECTED, 0.45);
 	if (hot)
 		UK_RowBar(lp, rw, uk_rowh, ceil(mlb_cw * 0.6), SUI_THEME_HOVER, 1);
@@ -1704,7 +1723,7 @@ float(vector lp, float i, float rw) Mlb_DrawRow =
 	UK_Face([lp_x + mlb_c_owner, lp_y + 2], av, m, bufstr_get(mlb_bname, i));
 	m = stof(Mlb_X(i, 1));
 	nc = SUI_THEME_TEXT;
-	if (Mlb_IsMe(i)) nc = SUI_THEME_GOOD;
+	if (mlb_focusrank ? (i == mlb_focus) : Mlb_IsMe(i)) nc = SUI_THEME_GOOD;
 	if (m & MLB_M_LINUX) nc = MLB_LINUX;        // P1603: over "mine", whose row fill still says so
 	if (m & MLB_M_PAD) nc = MLB_PADCOL;         // P1694
 	if (hot) nc = SUI_THEME_ACCENT;
@@ -1879,7 +1898,7 @@ void(vector screensize) Mlb_DrawRace =
 		UK_Empty([16, 93], w - 32, uk_t, msg, sub, SUI_THEME_DIM);
 	}
 	UK_WindowEnd();
-	if (closeit) Mlb_Close("close button");
+	if (closeit) Mlb_Back("close button");
 };
 
 void(vector screensize) Mlb_Draw =
@@ -2104,7 +2123,7 @@ void(vector screensize) Mlb_Draw =
 	if (s != "") { MStats_Player(s); return; }
 	if (pick >= 0) { MStats_Player(bufstr_get(mlb_bhand, pick)); return; }
 	if (closeit)
-		Mlb_Close("close button");
+		Mlb_Back("close button");
 };
 
 void() Mlb_Status =
@@ -2299,7 +2318,7 @@ float(string value, int limit) Mlb_FocusNumber =
 };
 // P1198: the board the menu itself held, on exactly that tab, leg and style.  Mlb_Browse's
 // checks are for requests and refuse e.g. Sideways outside KSF (review 1).
-void(string map, float t, float tr, float lg, string style) Mlb_Reopen =
+void(string map, float t, float tr, float lg, string style, float top) Mlb_Reopen =
 {
 	local string savedmap, savedstyle;
 	savedmap = strzone(map); savedstyle = strzone(style);
@@ -2308,11 +2327,12 @@ void(string map, float t, float tr, float lg, string style) Mlb_Reopen =
 	menu_screen = SCREEN_CREATE;
 	ui_create_open();
 	mlb_track = tr; mlb_leg = lg; mlb_style = strzone(savedstyle);
-	mlb_offset = mlb_focusrank = 0;
+	mlb_offset = top;
+	mlb_focusrank = 0;
 	mlb_focusms = 0i;
-	mlb_browsing = TRUE;
+	mlb_restoring = mlb_browsing = TRUE;
 	Mlb_Open(savedmap, t);
-	mlb_browsing = FALSE;
+	mlb_restoring = mlb_browsing = FALSE;
 	strunzone(savedmap); strunzone(savedstyle);
 };
 
@@ -2339,13 +2359,10 @@ float(string map, string source, string track, string leg, string style, string 
 	pickedms = 0i;
 	if (who != "" || rank != "" || time_ms != "")
 	{
-		if ((strlen(who) != 8 && strlen(who) != 12) || !Mlb_FocusNumber(rank, 10000000i) || !Mlb_FocusNumber(time_ms, 2147483647i)) return FALSE;
-		for (i = 0; i < strlen(who); i = i + 1)
-		{
-			c = str2chr(who, i);
-			if (!(c >= 48 && c <= 57) && !(c >= 97 && c <= 102)) return FALSE;
-		}
-		pickedrank = stof(rank); pickedms = Mlb_Stoi(Mlb_Decimal(time_ms));
+		if (!Profile_IsWho(who) || !Mlb_FocusNumber(time_ms, 2147483647i)) return FALSE;
+		if (strcmp(rank, "near") && !Mlb_FocusNumber(rank, 10000000i)) return FALSE;
+		pickedrank = !strcmp(rank, "near") ? -1 : stof(rank);
+		pickedms = Mlb_Stoi(Mlb_Decimal(time_ms));
 		off = max(0, pickedrank - 6);
 	}
 	savedmap = strzone(map); savedstyle = strzone(style); savedwho = strzone(who);
@@ -2366,8 +2383,10 @@ float(string map, string source, string track, string leg, string style, string 
 void() Mlb_PollRequest =
 {
 	local string payload;
-	local float i, c, valid, n;
+	local float i, c, valid, n, stats, game;
 	if (cvar_string("ui_board_request") == "") return;
+	stats = (menu_active && menu_screen == SCREEN_STATS);
+	game = (!menu_active && clientstate() == 2);
 	payload = strzone(cvar_string("ui_board_request"));
 	cvar_set("ui_board_request", "");
 	if (strlen(payload) > 128)
@@ -2390,6 +2409,11 @@ void() Mlb_PollRequest =
 		else valid = FALSE;
 	}
 	if (!valid) print("board: rejected browse request\n");
+	else
+	{
+		mlb_backstats = stats;
+		mlb_backgame = game;
+	}
 	strunzone(payload);
 };
 

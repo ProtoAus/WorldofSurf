@@ -54,16 +54,16 @@ class BoardNavigation(unittest.TestCase):
         p = source("src/client/cl_profile.qc")
         self.assertIn('Profile_BoardPick(bufstr_get(pf_bmap, i), f[at + 2], f[at], f[at + 1], f[at + 7],', p)
         self.assertIn('r, pf_handle, pf_rms[i]);', p)
-        self.assertIn('Profile_BoardPick(bufstr_get(pf_ct_bmap, i), f[at + 1], 0, 0, f[at + 3], 0, "", 0i)', p)
+        self.assertIn('Profile_BoardPick(bufstr_get(pf_ct_bmap, i), f[at + 1], 0, 0, f[at + 3], 0, pf_handle, pf_ct_ms[i])', p)
         self.assertIn('#define PF_RF       8', p)
-        self.assertIn('#define PF_CF       4', p)
+        self.assertIn('#define PF_CF       5', p)
         self.assertIn('json_find_object_child(row, "style")', p)
         self.assertIn('json_find_object_child(row, "s")', p)
         # have means map availability, not completion. Finished unavailable
         # maps must still browse the style of the stored time.
-        self.assertIn('f[at + 3] = (f[at] > 0 &&', p)
+        self.assertIn('f[at + 3] = (f[at] > 0) ? Profile_BoardMode', p)
         self.assertNotIn('f[at + 3] = (f[at + 2] &&', p)
-        self.assertIn('[mapw, rowh]', p)
+        self.assertIn('sui_action_element(lp, [sz_x - tsz, rowh], strcat("pf_ctmap"', p)
         self.assertIn('Chat_Fit(bufstr_get(pf_ct_bmap, i), mapw, tsz)', p)
 
     def test_mailbox_deferred_publisher(self):
@@ -101,14 +101,16 @@ class BoardNavigation(unittest.TestCase):
         per_tab, active = counts.split('float() Mlb_BoardCount =', 1)
         self.assertIn('mlb_cksf + mlb_cmom + mlb_cours', per_tab)
         self.assertIn('Mlb_TabCount(mlb_tab)', active)
-        self.assertIn('All games: World of Surf, Momentum Mod, KSF', b)
+        self.assertIn('All games: World of Surf, Momentum Mod, CS:S', b)
 
     def test_profile_seek_offset_identity_and_paging(self):
         b = source('src/menu/m_board.qc')
         self.assertIn('off = max(0, pickedrank - 6);', b)
         self.assertIn('off = mlb_offset + mlb_n;', b)
         self.assertIn('off != mlb_offset + mlb_n', b)
-        self.assertIn('substring(digest_hex("SHA256", json_get_string(json_find_object_child(row, "player"))), 0, strlen(mlb_focuswho))', b)
+        self.assertIn('substring(strtolower(digest_hex("SHA256", s)), 0, 12)', b)
+        self.assertIn('!strcmp(substring(s, 0, strlen(mlb_focuswho)), mlb_focuswho)', b)
+        self.assertIn('!mlb_focusrank && Mlb_IsMe(i)', b)
         self.assertIn('== mlb_focusms', b)
         self.assertIn('i == mlb_focus', b)
         # P1199: scrolling pages both ways; the earlier/top buttons are gone.
@@ -146,8 +148,9 @@ class BoardNavigation(unittest.TestCase):
 
     def test_menu_default_near_preserves_profile_seek_and_missing_player_rows(self):
         board = source('src/menu/m_board.qc')
-        self.assertIn('mlb_n == 0 && mlb_offset == 0 && mlb_focuswho == "" && mlb_near == ""', board)
-        self.assertIn('mlb_near = strzone(MH_Me());', board)
+        self.assertIn('!mlb_restoring && mlb_n == 0 && mlb_offset == 0 && mlb_near == ""', board)
+        self.assertIn('if (mlb_focusrank < 0) mlb_near = strzone(mlb_focuswho);', board)
+        self.assertIn('else if (mlb_focuswho == "" && MH_Me() != "") mlb_near = strzone(MH_Me());', board)
         self.assertIn('t = mlb_browsing ? mlb_lasttab : MLB_T_OURS;', board)
         near = board[board.index('if (mlb_near != "")\n\t{', board.index('void(float id, float code, string body, float append) Mlb_Page =')):]
         miss = near[:near.index('tier = json_get_string')]
@@ -177,14 +180,16 @@ class BoardNavigation(unittest.TestCase):
         self.assertIn('pf_rms[pf_rn] = Profile_JsonInteger', p)
         self.assertIn('pf_on_ms[pf_on_n] = Profile_JsonInteger', p)
         self.assertIn('string who, int time_ms) Profile_BoardPick', p)
-        self.assertIn('sprintf(" %.0f %s %s", rank, who, itos(time_ms))', p)
+        self.assertIn('pf_ct_ms[pf_ct_n] = Profile_JsonInteger', p)
+        self.assertIn('rank > 0 ? sprintf("%.0f", rank) : "near", who, itos(time_ms)', p)
         b = source('src/menu/m_board.qc')
         self.assertIn('int    mlb_focusms;', b)
         self.assertIn('int(string value) Mlb_Stoi = #0:stoi;', b)
         self.assertIn('string(int value) Mlb_Itos = #0:itos;', b)
         self.assertNotIn('Mlb_Stoi = #259', b)
         self.assertNotIn('Mlb_Itos = #260', b)
-        self.assertIn('json_get_integer(json_find_object_child(row, "ms")) == mlb_focusms', b)
+        self.assertIn('ms = json_get_integer(json_find_object_child(row, "ms"))', b)
+        self.assertIn('ms == mlb_focusms) mlb_focus = i;', b)
         self.assertIn('pickedms = Mlb_Stoi(Mlb_Decimal(time_ms));', b)
         self.assertNotIn('pickedms = stof(time_ms)', b)
         validator = b[b.index('float(string value, int limit) Mlb_FocusNumber ='):b.index('float(string map, string source')]

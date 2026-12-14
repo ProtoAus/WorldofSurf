@@ -225,6 +225,7 @@ string() ui_race_id =
 	return "";
 };
 void(string why) Mlb_Close;
+void(string why) Mlb_Back;
 void(vector screensize) Mlb_Draw;
 void() Mlb_TestCommand;
 void() Mlb_Command;
@@ -7791,7 +7792,7 @@ float() ui_create_esc =
 {
 	if (Mlb_IsOpen())
 	{
-		Mlb_Close("esc");
+		Mlb_Back("esc");
 		return 1;
 	}
 	if (ui_strip_cancel_join(FALSE))

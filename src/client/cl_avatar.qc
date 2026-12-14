@@ -600,7 +600,7 @@ void(string who) Av_OpenAt =
 	Av_Open();
 	if (!av_open)
 		return;
-	av_other = who;
+	av_other = substring(who, 0, strlen(who));    // the picker releases its zoned handle after this call
 	av_tab = AV_TAB_STATS;
 	av_namefocus = FALSE;
 	av_saidtab = FALSE;
@@ -1417,7 +1417,8 @@ void(vector scr) Av_Draw =
 	Font_Reset();
 	sui_end();
 
-	if (Profile_BoardNavigate()) { Av_Close(); return; }
+	// MenuQC covers the HUD; keep the profile and its scroll for Escape.
+	if (Profile_BoardNavigate()) return;
 	s = Profile_TakePick();
 	if (s != "")
 	{

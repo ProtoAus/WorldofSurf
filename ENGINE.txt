@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2350: follow the selected profile result and return with Esc (menu and client QC).
 # P2349: separate Bhop and Ahop launches and times on Coast (menu and client QC).
 # P2348: replace a map vote until the timer expires (server and client QC).
 # P2347: Faster Vulkan geometry uploads and smoother frame pacing (client only).
@@ -1100,7 +1101,7 @@ commit   806b543340a4fc3aba97ec14f93519b76e527269
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2347
-patch    2349
+patch    2350
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
