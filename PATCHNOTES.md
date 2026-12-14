@@ -21,6 +21,9 @@
 
 ## next
 
+### P2356 Faster OpenGL rendering
+- Improved frame rates on maps such as bhop_canals by skipping empty groups of map surfaces, without reducing detail.
+
 ### P2355 Views through multiple portals
 - Fixed a problem that could leave the wrong map surfaces in a view after looking through several portals.
 
