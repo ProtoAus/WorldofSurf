@@ -21,6 +21,9 @@
 
 ## next
 
+### P2359 Faster falling snow in OpenGL
+- Reduced the time spent updating falling snow as you move through a map, without reducing the number of flakes.
+
 ### P2358 Smoother starts in the snow
 - Reduced first-visit stutters as falling snow and snow-covered floors come into view in OpenGL.
 

@@ -1,5 +1,8 @@
 # BACKLOG.md
 
+## OpenGL follow-up after P2359 (14 Dec 2026)
+- On Fairy at replay t≈18 s the remaining clustered spikes often show frame pacing (engine/gl/gl_screen.c, RSPEED_SCR_PACING) instead of the mask upload. Use cfg/test/p2359-maskupload.cfg, r_spikes 1 and uncapped GL. Time the fence wait separately and compare GPU pass timings through that view against adjacent views. Check for work shifting into swap or draw calls, not just a shorter wait. Do not trade away input latency by disabling the drain.
+
 ## Vulkan follow-up after P2347 (14 Dec 2026)
 - Water captures still redraw on Vulkan. Before sharing captures across frames, check all top-level views, including entity-only views that can overwrite a deferred backbuffer's targets. Check every sharing material supports the transform. Compare moving reflections against fresh captures at thin edges and grates, not just the final blended colour.
 - Recheck frame pacing on more drivers and on Windows. Check the upload barriers with Vulkan validation enabled. OpenGL and Vulkan still differ in weather and ground cover.

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2359: update the rolling snow mask in place (OpenGL client engine).
 # P2358: prepare seasonal snow programs before play (OpenGL client QC).
 # P2357: report exact hitch counts over the retained frame window (client engine).
 # P2356: skip empty opaque batches on large, sparse Source maps (OpenGL client).
@@ -1096,7 +1097,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   407c1bda2b4a89feb17353297484df897fae8e12
+commit   8a44c8926306bdea92a82345efe04103ae490446
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1108,8 +1109,8 @@ commit   407c1bda2b4a89feb17353297484df897fae8e12
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2357
-patch    2358
+tag      patch-2359
+patch    2359
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
