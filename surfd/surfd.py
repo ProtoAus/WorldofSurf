@@ -5036,10 +5036,16 @@ def submit_run():
     story_rec = story_was = None
 
     def story(prevms):
-        if story_was is None or style != STYLE_CLEAN \
-                or tier not in (TIER_RANKED, TIER_COMMUNITY):
+        if not trusted or style != STYLE_CLEAN or tier not in (TIER_RANKED, TIER_COMMUNITY):
             return {}
         try:
+            if story_was is None:
+                # Undated stage tasks read the committed board row, not story_runs.
+                if leg:
+                    with _story_lock:
+                        if _story_wanted(_story["conf"] or (), mapname, track, leg, now, board=True):
+                            _story["seq"] += 1
+                return {}
             ev = story_finish(db, story_was, mapname, track, leg, player, spub, name, millis,
                               prevms, now, runid, rid, sfacts, story_rec, smaxfog)
         except Exception:               # never the run's answer
@@ -7717,9 +7723,13 @@ def _story_spot_read(path, spots):
 def _story_spot_loop():
     while True:
         _story_spot_ev.wait()
-        _story_spot_ev.clear()
-        while _story_spotq:
-            rowid, path, spots = _story_spotq.popleft()
+        while True:
+            with _story_lock:
+                if not _story_spotq:
+                    # Keep progress pending through the last in-flight spot read.
+                    _story_spot_ev.clear()
+                    break
+                rowid, path, spots = _story_spotq.popleft()
             try:
                 hit = _story_spot_read(path, spots)
                 if hit:
@@ -7739,15 +7749,16 @@ def _story_spot_loop():
 
 
 def _story_spot_queue(rowid, path, spots):
-    if len(_story_spotq) == _story_spotq.maxlen:
-        log.warning("story: spot queue full; run %d's oldest neighbour is not read",
-                    _story_spotq[0][0])
-    _story_spotq.append((rowid, path, spots))
-    if not _story_spot_worker:
-        t = threading.Thread(target=_story_spot_loop, name="story-spots", daemon=True)
-        t.start()
-        _story_spot_worker.append(t)
-    _story_spot_ev.set()
+    with _story_lock:
+        if len(_story_spotq) == _story_spotq.maxlen:
+            log.warning("story: spot queue full; run %d's oldest neighbour is not read",
+                        _story_spotq[0][0])
+        _story_spotq.append((rowid, path, spots))
+        if not _story_spot_worker:
+            t = threading.Thread(target=_story_spot_loop, name="story-spots", daemon=True)
+            t.start()
+            _story_spot_worker.append(t)
+        _story_spot_ev.set()
 
 
 def story_before(db, mapname, track, leg, now, who="", pub="", name="", ms=0, runid=""):
@@ -7777,9 +7788,9 @@ def story_before(db, mapname, track, leg, now, who="", pub="", name="", ms=0, ru
     return got
 
 
-def _story_wanted(lists, mapname, track, leg, now):
+def _story_wanted(lists, mapname, track, leg, now, *, board=False):
     """A full finish on any level's track is logged; a stage time only for a
-    dated level, open now, that asks about stages."""
+    dated level, open now, that asks about stages. Board reads include undated levels too."""
     for L in lists:
         for c in L["chapters"]:
             for lv in c["levels"]:
@@ -7787,7 +7798,7 @@ def _story_wanted(lists, mapname, track, leg, now):
                     continue
                 if leg == 0:
                     return True
-                if lv["win"] and _story_open(lv["win"], now) and \
+                if (board or lv["win"]) and _story_open(lv["win"], now) and \
                         any(ch["k"] in ("stage", "reach") for ch in lv["ch"]):
                     return True
     return False
@@ -7832,9 +7843,12 @@ def story_finish(db, before, mapname, track, leg, who, pub, name, ms, prevms, no
                 (mapname, track, leg, who, pub, name, ms, prevms, now, runid or "", rid or 0,
                  fails, inmask, topspeed, maxfog))
             rowid = cur.lastrowid if cur.rowcount == 1 else None
-    if rowid is None or leg:
-        return []                       # a retried post of a run already logged, or a stage
+    if rowid is None:
+        return []                       # a retried post of a run already logged
     with _story_lock:
+        if leg:
+            _story["seq"] += 1          # dated stage: logged, untold, but visible on the next pass
+            return []
         lists = _story["conf"]
     spots = {}
     for L in lists or ():
@@ -7932,7 +7946,7 @@ def game_story(what, now):
     # Compare the served snapshot, not whichever calc a worker installed while
     # avatars/body preparation ran. A newly installed stale-seq pass is pending too.
     with _story_lock:
-        pending = (calc.get("seq") != _story["seq"] or rev != _story["rev"]
+        pending = (_story_spot_ev.is_set() or calc.get("seq") != _story["seq"] or rev != _story["rev"]
                    or not 0 <= now - calc["at"] < STORY_TTL)
     body = {"v": 1, "t": now, "rev": rev, "pending": int(pending)}
     if what == "list":

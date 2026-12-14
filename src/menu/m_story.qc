@@ -54,9 +54,9 @@ float sty_preq, sty_pst, sty_pat;
 float sty_kreq, sty_kst, sty_kat, sty_kfor;
 float sty_mreq, sty_mphase, sty_mat, sty_mnext, sty_notet;
 string sty_me, sty_who, sty_whoname, sty_note, sty_lnote;
-float sty_changed;
+float sty_changed, sty_haveprogress;
 float sty_pending, sty_pretries, sty_pnext, sty_pgeneration;
-float sty_preview[STY_LISTS], sty_previewtotal[STY_LISTS];
+float sty_preview[STY_LISTS], sty_previewextra[STY_LISTS];
 float sty_previewuntil, sty_previewgeneration, sty_previewscope, sty_previewserial, sty_pack;
 #define STY_AWAIT_MAX 32
 float sty_await[STY_AWAIT_MAX], sty_awaitcount, sty_awaitoverflow;
@@ -75,7 +75,7 @@ void() Sty_ClearPreview =
 	{
 		if (sty_preview[L]) buf_del(sty_preview[L]);
 		sty_preview[L] = buf_create();
-		sty_previewtotal[L] = 0;
+		sty_previewextra[L] = 0;
 	}
 	sty_previewuntil = 0;
 	if (sty_previewwho != "") strunzone(sty_previewwho);
@@ -241,16 +241,10 @@ void() Sty_AskMe =
 		sty_mphase = 0;
 };
 
-void(string who) Sty_View =
+void() Sty_ResetProgress =
 {
 	local float L;
-	if (who != "" && !MF_Hex(who, 12)) return;
-	if (strcmp(who, sty_who))
-	{
-		Sty_ClearPreview();
-		sty_previewgeneration = cvar("ui_story_changed");
-	}
-	Sty_Set(who, sty_who);
+	sty_haveprogress = FALSE;
 	Sty_Set("", sty_whoname);
 	for (L = 0; L < STY_LISTS; L = L + 1)
 	{
@@ -258,6 +252,18 @@ void(string who) Sty_View =
 		sty_open[L] = 1;
 		buf_del(sty_prog[L]);
 		sty_prog[L] = buf_create();
+	}
+};
+
+void(string who) Sty_View =
+{
+	if (who != "" && !MF_Hex(who, 12)) return;
+	if (strcmp(who, sty_who))
+	{
+		Sty_ClearPreview();
+		sty_previewgeneration = cvar("ui_story_changed");
+		Sty_Set(who, sty_who);
+		Sty_ResetProgress();
 	}
 	sty_pst = STY_IDLE;
 	sty_pending = sty_pretries = sty_pnext = 0;
@@ -284,7 +290,11 @@ void(string body) Sty_ParseList =
 	lists = json_find_object_child(root, "lists");
 	n = min(json_get_length(lists), STY_LISTS);
 	rev = json_get_string(json_find_object_child(root, "rev"));
-	if (strcmp(rev, sty_revision)) Sty_ClearPreview();
+	if (strcmp(rev, sty_revision))
+	{
+		Sty_ClearPreview();
+		Sty_ResetProgress();
+	}
 	Sty_Set(rev, sty_revision);
 	sty_filterlist = -1;
 	for (L = 0; L < n; L = L + 1)
@@ -397,6 +407,35 @@ void(string body) Sty_ParseList =
 	Sty_Log(sprintf("^5story:^7 list rev %s: %g list(s), %g/%g level(s)\n", rev, n, sty_nlv[0], sty_nlv[1]));
 };
 
+// Standings are server-only. Discard the older request as well as its age;
+// otherwise it can land after our update and start a fresh minute of reuse.
+void() Sty_InvalidatePlayers =
+{
+	sty_kreq = 0;
+	sty_kst = STY_IDLE;
+	sty_kat = -STY_FRESH;
+};
+
+// Rebase each provisional medal on its own official level. A new baseline
+// may already include some of these medals, and unrelated ones as well.
+void() Sty_RecountPreview =
+{
+	local float L, i, medal, held;
+	for (L = 0; L < sty_n; L = L + 1)
+	{
+		sty_previewextra[L] = 0;
+		if (!sty_preview[L]) continue;
+		for (i = 0; i < sty_nlv[L]; i = i + 1)
+		{
+			medal = stof(bufstr_get(sty_preview[L], i));
+			if (!medal) continue;
+			held = 0;
+			if (tokenize(bufstr_get(sty_prog[L], i)) >= 2) held = stof(argv(0));
+			sty_previewextra[L] = sty_previewextra[L] + max(0, medal - held);
+		}
+	}
+};
+
 void(string body) Sty_ParseProg =
 {
 	local int root, lists, o, lv, x;
@@ -409,6 +448,45 @@ void(string body) Sty_ParseProg =
 	{
 		json_free(root);
 		sty_pst = STY_FAIL;         // an answer about somebody not shown
+		return;
+	}
+	// Reject old snapshots before replacing any level, not just before clearing
+	// the overlay. A revision change can assign the same slot to another map.
+	if (sty_pgeneration != cvar("ui_story_changed") || strcmp(sty_prevision, sty_revision))
+	{
+		json_free(root);
+		sty_pst = STY_IDLE;
+		return;
+	}
+	if (strcmp(json_get_string(json_find_object_child(root, "rev")), sty_revision))
+	{
+		json_free(root);
+		sty_pst = STY_IDLE;
+		Sty_AskList();
+		return;
+	}
+	sty_pending = json_get_float(json_find_object_child(root, "pending"));
+	sty_pnext = 0;
+	if (sty_pending)
+	{
+		if (sty_pretries < STY_PROGRESS_RETRIES)
+		{
+			sty_pnext = time + min(8, pow(2, sty_pretries));
+			sty_pretries = sty_pretries + 1;
+		}
+	}
+	else
+	{
+		if (sty_pretries) Sty_InvalidatePlayers();
+		sty_pretries = 0;
+		if (sty_pack && sty_previewuntil > 0) Sty_ClearPreview();
+	}
+	// A first read can seed the baseline. Later pending snapshots must not
+	// roll it back while a recompute is still running.
+	if (sty_pending && sty_haveprogress)
+	{
+		json_free(root);
+		sty_pst = STY_OK;
 		return;
 	}
 	Sty_Set(substring(json_get_string(json_find_object_child(root, "name")), 0, 64), sty_whoname);
@@ -435,27 +513,8 @@ void(string body) Sty_ParseProg =
 			                   json_get_float(json_get_child_at_index(x, 2))));
 		}
 	}
-	sty_pending = json_get_float(json_find_object_child(root, "pending"));
-	sty_pnext = 0;
-	if (sty_pending)
-	{
-		if (sty_pretries < STY_PROGRESS_RETRIES)
-		{
-			sty_pnext = time + min(8, pow(2, sty_pretries));
-			sty_pretries = sty_pretries + 1;
-		}
-	}
-	else
-	{
-		sty_pretries = 0;
-		if (sty_pgeneration == cvar("ui_story_changed") && sty_pack
-		    && !strcmp(sty_prevision, sty_revision)
-		    && !strcmp(json_get_string(json_find_object_child(root, "rev")), sty_revision))
-		{
-			Sty_ClearPreview();
-			sty_previewgeneration = sty_pgeneration;
-		}
-	}
+	sty_haveprogress = TRUE;
+	Sty_RecountPreview();
 	json_free(root);
 	sty_pst = STY_OK;
 	Sty_Log(sprintf("^5story:^7 progress of %s: %g / %g trophies, chapter %g / %g\n",
@@ -630,9 +689,9 @@ void() Sty_RetryProgress =
 	}
 };
 
-// Only facts known at completion may assert local tasks. Global first/rank/via
+// Only facts known at completion may assert local tasks. Board-only first/rank/via/improve
 // stay unknown until authority; their decorative HTTP toast is not a task payload.
-float(string rule, float leg, float ms, float fails, float mask, float top, float prevms) Sty_LocalTask =
+float(string rule, float leg, float ms, float fails, float mask, float top, float maxfog) Sty_LocalTask =
 {
 	local string kind;
 	local float v, w;
@@ -645,7 +704,7 @@ float(string rule, float leg, float ms, float fails, float mask, float top, floa
 	if (!strcmp(kind, "time")) return (ms < v);
 	if (!strcmp(kind, "nofail")) return (fails == 0);
 	if (!strcmp(kind, "speed")) return (top >= v);
-	if (!strcmp(kind, "improve")) return (prevms > 0 && ms * 100 <= prevms * (100 - v));
+	if (!strcmp(kind, "maxfog")) return (maxfog == 1);
 	if (mask < 0) return FALSE;
 	if (!strcmp(kind, "wonly")) return !(mask & 14);
 	if (!strcmp(kind, "nojump")) return !(mask & 16);
@@ -654,60 +713,69 @@ float(string rule, float leg, float ms, float fails, float mask, float top, floa
 	return FALSE;
 };
 
+void(string facts) Sty_PreviewEvent;
 void() Sty_Preview =
 {
-	local string event, map;
-	local float generation, track, leg, ms, fails, mask, top, serial;
-	local float L, i, m, medal, prior, held, prevms, dated, opens, closes, changed, slot;
+	local string pair;
+	local float generation;
 	generation = cvar("ui_story_changed");
 	if (sty_previewuntil > 0)
 	if (!Sty_Online() || gettime(0) >= sty_previewuntil
 	    || sty_previewscope != cvar("ui_story_scope")
 	    || strcmp(sty_previewwho, sty_me) || strcmp(sty_who, sty_me)) Sty_ClearPreview();
-	if (generation == sty_previewgeneration || sty_lst != STY_OK) return;
+	if (generation == sty_previewgeneration || !sty_n) return;
 	if (!Sty_Online()) return;
 	sty_previewgeneration = generation;
 	// Empty/empty is the local connection's unresolved self, not another profile.
 	if (strcmp(sty_who, sty_me)) return;
 	if (strcmp(cvar_string("ui_story_preview_who"), sty_me)) return;
 	if (cvar("ui_story_preview_until") <= gettime(0)) return;
-	event = cvar_string("ui_story_preview");
-	if (tokenizebyseparator(event, "|") != 2) return;
+	pair = cvar_string("ui_story_pair");
+	if (pair != "") Sty_PreviewEvent(pair);
+	Sty_PreviewEvent(cvar_string("ui_story_preview"));
+};
+
+void(string facts) Sty_PreviewEvent =
+{
+	local string event, map;
+	local float track, leg, ms, fails, mask, top, serial, fields;
+	local float L, i, m, medal, prior, held, maxfog, dated, opens, closes, changed, slot;
+	if (tokenizebyseparator(facts, "|") != 2) return;
 	event = argv(0);
-	if (tokenize(event) != 8) return;
+	fields = tokenize(event);
+	if (fields != 8 && fields != 9) return;
+	maxfog = -1;
+	if (fields == 9) maxfog = stof(argv(8));
 	serial = stof(argv(0)); track = stof(argv(1)); leg = stof(argv(2)); ms = stof(argv(3));
 	fails = stof(argv(5)); mask = stof(argv(6)); top = stof(argv(7));
 	if (serial < 1 || ms < 1) return;
 	// Keep map stable while the rule evaluator tokenizes individual challenges.
-	tokenizebyseparator(cvar_string("ui_story_preview"), "|");
+	tokenizebyseparator(facts, "|");
 	map = strzone(argv(1));
 	changed = FALSE;
 	for (L = 0; L < sty_n; L = L + 1)
 	for (i = 0; i < sty_nlv[L]; i = i + 1)
 	{
-		if (strcmp(map, bufstr_get(sty_lvmap[L], i))) continue;
+		if (strcasecmp(map, bufstr_get(sty_lvmap[L], i))) continue;
 		tokenize(bufstr_get(sty_lvinfo[L], i));
 		if (track != stof(argv(0)) || !stof(argv(2))) continue;
 		dated = stof(argv(9)); opens = stof(argv(10)); closes = stof(argv(11));
 		if (dated)
 		if (time - sty_lrecv < opens || time - sty_lrecv >= closes) continue;
-		prevms = 0; held = 0;
-		if (tokenize(bufstr_get(sty_prog[L], i)) >= 2)
-		{
-			held = stof(argv(0)); prevms = stof(argv(1));
-		}
+		held = 0;
+		if (tokenize(bufstr_get(sty_prog[L], i)) >= 2) held = stof(argv(0));
 		medal = held;
 		if (sty_preview[L]) medal = max(medal, stof(bufstr_get(sty_preview[L], i)));
 		prior = medal;
 		for (m = 0; m < 4; m = m + 1)
-			if (Sty_LocalTask(bufstr_get(sty_rules[L], i * 4 + m), leg, ms, fails, mask, top, prevms)) medal = max(medal, m + 1);
+			if (Sty_LocalTask(bufstr_get(sty_rules[L], i * 4 + m), leg, ms, fails, mask, top, maxfog)) medal = max(medal, m + 1);
 		if (medal <= prior) continue;
 		changed = TRUE;
 		if (!sty_preview[L]) sty_preview[L] = buf_create();
 		bufstr_set(sty_preview[L], i, ftos(medal));
 		// Highest medal per level is its points; update every matching list/level.
-		sty_previewtotal[L] = max(sty_t[L], sty_previewtotal[L]) + medal - prior;
-		Sty_Log(sprintf("story: local provisional list %g level %g medal %g total %g at %g\n", L, i + 1, medal, sty_previewtotal[L], gettime(0)));
+		sty_previewextra[L] = sty_previewextra[L] + medal - prior;
+		Sty_Log(sprintf("story: local provisional list %g level %g medal %g total %g at %g\n", L, i + 1, medal, sty_t[L] + sty_previewextra[L], gettime(0)));
 	}
 	strunzone(map);
 	if (!changed) return; // unrelated stages neither confirm nor clear prior tasks
@@ -726,14 +794,17 @@ void() Sty_Preview =
 	sty_previewuntil = cvar("ui_story_preview_until");
 };
 
-float(float L) Sty_Total = { return max(sty_t[L], sty_previewtotal[L]); };
+float(float L) Sty_Total = { return sty_t[L] + sty_previewextra[L]; };
 float(float L) Sty_OpenChapter =
 {
 	local float j, opened;
 	opened = sty_open[L];
 	if (!sty_previewuntil) return opened;
 	for (j = 1; j < sty_nch[L]; j = j + 1)
-		if (Sty_Total(L) >= stof(bufstr_get(sty_chbar[L], j))) opened = max(opened, j + 1);
+	{
+		if (Sty_Total(L) < stof(bufstr_get(sty_chbar[L], j))) break;
+		opened = max(opened, j + 1);
+	}
 	return opened;
 };
 
@@ -741,7 +812,8 @@ void() Sty_Refresh;
 
 void() Sty_AckProgress =
 {
-	local float i, ack;
+	local float i, ack, previous;
+	if (!sty_n) return; // the first ladder must consume the event before its ack
 	if (sty_ackscope != cvar("ui_story_scope"))
 	{
 		sty_ackscope = cvar("ui_story_scope");
@@ -751,13 +823,19 @@ void() Sty_AckProgress =
 	if (ack == sty_ackseen) return;
 	sty_ackseen = ack;
 	if (ack <= 0) return;
+	previous = 0;
+	if (tokenize(cvar_string("ui_story_ack")) == 2) previous = stof(argv(1));
 	for (i = 0; i < STY_AWAIT_MAX; i = i + 1)
-	if (sty_await[i] == ack)
+	if (sty_await[i] == ack || (previous > 0 && sty_await[i] == previous))
 	{
 		sty_await[i] = 0;
 		sty_awaitcount = sty_awaitcount - 1;
 	}
-	if (sty_previewuntil > 0 && sty_awaitcount == 0 && !sty_awaitoverflow) Sty_Refresh();
+	// Board-only tasks can earn a medal without any local preview. Invalidate
+	// even then; the next visible poll issues one GET after this acknowledgement.
+	sty_changed = -1;
+	sty_preq = 0;
+	sty_pst = STY_IDLE;
 };
 
 // Answers that never came, and refreshes while the screen is up.
@@ -795,7 +873,7 @@ void() Sty_Refresh =
 	sty_pst = STY_IDLE;
 	sty_pending = sty_pretries = sty_pnext = 0;
 	sty_pat = -STY_FRESH;
-	sty_kat = -STY_FRESH;
+	Sty_InvalidatePlayers();
 	if (sty_me == "") sty_mnext = 0;
 	Sty_AskProg();
 };
@@ -1086,7 +1164,7 @@ void(vector pos, float w) Sty_Hero =
 	/*P2326 (Lex, 14 Dec: trophies "just says 0 on my end"): 0 was drawn while your progress had not arrived, and for
 	  good when the menu does not know who you are (it learns that on the main menu, then keeps it in story_me.txt).*/
 	num = ftos(t);
-	if (sty_who == "") num = "-";
+	if (sty_who == "" && t <= 0) num = "-";
 	else if (sty_pst != STY_OK && t <= 0) num = "...";
 	pt = g = s = b = 0;
 	for (i = 0; i < sty_nlv[L]; i = i + 1)

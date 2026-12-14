@@ -178,6 +178,13 @@ float(float reqid, float code, string body) MH_Reply =
 void() MH_Poll =
 {
 	local string who;
+	// m_draw ticks even during play. Consume successive completions before the
+	// next one replaces the mailbox; don't issue HTTP while the menu is closed.
+	if (sty_ready && sty_n)
+	{
+		Sty_Preview();
+		Sty_AckProgress();
+	}
 	if (mh_req)
 	if (time - mh_sent > 12) { mh_req = 0; MH_Failed(); mh_next = time + 30; }
 	if (!menu_active || menu_screen != SCREEN_MAIN || !MF_Online()) return;
@@ -570,12 +577,11 @@ void(vector p, vector size, float L) MH_Progress =
 	local float i, count, known, total;
 	local string s;
 	known = FALSE; count = total = 0;
-	if (sty_pst == STY_OK && !strcmp(sty_who, sty_me) && sty_me != "" && sty_n > L)
+	if ((sty_haveprogress || sty_previewextra[L] > 0) && !strcmp(sty_who, sty_me) && sty_n > L)
 	{
 		known = TRUE; total = sty_nlv[L];
 		for (i = 0; i < total; i = i + 1)
-		if (tokenize(bufstr_get(sty_prog[L], i)) >= 2)
-		if (stof(argv(0)) > 0) count = count + 1;
+			if (Sty_Medal(L, i) > 0) count = count + 1;
 	}
 	if (L == 0) { mh_spdone = count; mh_sptotal = total; mh_spknown = known; }
 	else { mh_epdone = count; mh_eptotal = total; mh_epknown = known; }

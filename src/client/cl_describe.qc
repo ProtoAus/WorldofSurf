@@ -628,6 +628,7 @@ void() Describe_Client =
 	cvar_setdescription("ui_story_scope", "Set by the game; leave it alone. Remembers which story session is current.");
 	cvar_setdescription("ui_story_changed", "Set by the game; leave it alone. Counts story updates.");
 	cvar_setdescription("ui_story_preview", "Set by the game; leave it alone. Remembers a story preview.");
+	cvar_setdescription("ui_story_pair", "Set by the game; leave it alone. Remembers a stage completed with the map.");
 	cvar_setdescription("ui_story_preview_who", "Set by the game; leave it alone. Remembers who the preview is for.");
 	cvar_setdescription("ui_story_preview_until", "Set by the game; leave it alone. Remembers when a preview ends.");
 	cvar_setdescription("ui_story_ack", "Set by the game; leave it alone. Remembers the last story completion handled.");

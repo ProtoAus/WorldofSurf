@@ -1024,6 +1024,31 @@ class Story2(Story):
             self.settle()
             self.assertEqual(self.mine(G2, "ev")[2][0][0], want)
 
+    def test_stage_progress_refreshes_without_waiting_for_ttl(self):
+        (HOME / "story.txt").write_text(
+            'list story "Story"\nchapter\nlevel surf_two\n bronze reach 3\n gold stage 2 0:10\n'
+            'list ev "Events"\ndates 2027-01-10 2027-01-20\nchapter\n'
+            'level surf_three bonus 1\n silver stage 2 0:10\n')
+        self.assertEqual(self.mine(G3)[0], 0)
+        for mapname, track, ms, lid, expected in (
+                ("surf_two", 0, 10000, "story", 1),  # reaches 3; ties don't beat the cut
+                ("surf_two", 0, 9000, "story", 3),   # upgrade, not 1 + 3
+                ("surf_three", 1, 8000, "ev", 2)):
+            self.assertEqual(self.post(mapname, G3, ms, track=track, leg=2), [])
+            _, stale = self.get(story="player", who=handle(G3))
+            self.assertEqual(stale["pending"], 1)
+            for _ in range(200):
+                if not S._story["busy"]:
+                    break
+                threading.Event().wait(0.01)
+            _, fresh = self.get(story="player", who=handle(G3))
+            self.assertEqual(fresh["pending"], 0)
+            self.assertEqual(self.mine(G3, lid)[0], expected)
+        self.assertEqual(self.mine(G3)[0], 3)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM story_runs").fetchone()[0], 1)
+        self.post("surf_three", G3, 7000, track=0, leg=2)  # wrong course
+        self.assertEqual(self.get(story="player", who=handle(G3))[1]["pending"], 0)
+
     def test_a_dated_stage_keeps_its_medal_when_bettered_later(self):
         (HOME / "story.txt").write_text('list ev "E"\ndates 2027-01-10 2027-01-20\nchapter\n'
                                         'level surf_two\n  bronze stage 2 0:10\n')
@@ -1079,13 +1104,34 @@ class Story2(Story):
         self.assertEqual(S._story_spot_read(str(rec), {"jump": (2500.0, 2500.0, 0.0, 64.0)}), set())
         self.srun("surf_one", A, 50000)
         rowid = self.db.execute("SELECT id FROM story_runs").fetchone()[0]
-        S._story_spot_queue(rowid, str(rec), {"ramp": (5050.0, 5000.0, 280.0, 64.0)})
+        self.assertEqual(self.mine(A)[0], 0)
+        started, release = threading.Event(), threading.Event()
+        read = S._story_spot_read
+
+        def held_read(path, spots):
+            started.set()
+            if not release.wait(5):
+                raise AssertionError("test did not release spot read")
+            return read(path, spots)
+
+        with patch.object(S, "_story_spot_read", held_read):
+            try:
+                S._story_spot_queue(rowid, str(rec), {"ramp": (5050.0, 5000.0, 280.0, 64.0)})
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.get(story="player", who=handle(A))[1]["pending"], 1)
+            finally:
+                release.set()
         for _ in range(100):
-            if self.db.execute("SELECT spots FROM story_runs").fetchone()[0]:
+            if not S._story_spot_ev.is_set():
                 break
             threading.Event().wait(0.05)
         self.assertEqual(self.db.execute("SELECT spots FROM story_runs").fetchone()[0], "ramp")
-        self.now += S.STORY_TTL + 1
+        self.assertEqual(self.get(story="player", who=handle(A))[1]["pending"], 1)
+        for _ in range(100):
+            if not S._story["busy"]:
+                break
+            threading.Event().wait(0.05)
+        self.assertEqual(self.get(story="player", who=handle(A))[1]["pending"], 0)
         self.assertEqual(self.mine(A)[2][1][0], 3)
 
 

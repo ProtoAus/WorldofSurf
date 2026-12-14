@@ -13,14 +13,16 @@ string sty_localkey;
 // Completion facts are distinct from the decorative best-medal HTTP toast.
 void() StoryLocal_Poll =
 {
-	local string v;
-	local float ack;
+	local string v, pair;
+	local float ack, previous;
 	if (!sty_localinit)
 	{
 		sty_localinit = TRUE;
 		registercvar("ui_story_scope", "0");
 		registercvar("ui_story_changed", "0");
 		registercvar("ui_story_preview", "");
+		registercvar("ui_story_pair", "");
+		cvar_set("ui_story_pair", "");
 		registercvar("ui_story_preview_who", "");
 		registercvar("ui_story_preview_until", "0");
 		registercvar("ui_story_ack", "0");
@@ -34,10 +36,15 @@ void() StoryLocal_Poll =
 	v = getplayerkeyvalue(player_localnum, "*story_local");
 	if (strcmp(v, sty_localkey))
 	{
+		previous = stof(sty_localkey);
 		if (sty_localkey != "") strunzone(sty_localkey);
 		sty_localkey = (v == "") ? "" : strzone(v);
 		if (v != "")
 		{
+			pair = getplayerkeyvalue(player_localnum, "*story_pair");
+			// Only the coalesced, not-yet-consumed predecessor in this session.
+			if (stof(pair) <= previous || stof(pair) + 1 != stof(v)) pair = "";
+			cvar_set("ui_story_pair", pair);
 			cvar_set("ui_story_preview", v);
 			cvar_set("ui_story_preview_who", cvar_string("ui_story_local"));
 			cvar_set("ui_story_preview_until", ftos(gettime(0) + 45));
@@ -46,11 +53,12 @@ void() StoryLocal_Poll =
 		}
 	}
 	// Facts are published first; an ack can only reconcile already-seen tasks.
-	ack = stof(getplayerkeyvalue(player_localnum, "*story_ack"));
+	v = getplayerkeyvalue(player_localnum, "*story_ack");
+	ack = stof(v);
 	if (ack != sty_localack)
 	{
 		sty_localack = ack;
-		cvar_set("ui_story_ack", ftos(ack));
+		cvar_set("ui_story_ack", v);
 		if (cvar("developer")) print(sprintf("story: completion ack %g at %g\n", ack, gettime(0)));
 	}
 };

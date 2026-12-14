@@ -172,8 +172,8 @@ float() Tour_Occupants;
   the answer to the run you just set is the one you want, and the stale one
   would draw a rank for a run that is no longer on screen.
 */
-.float lobby_sty_local_serial, lobby_sty_completion_serial;
-.float lobby_rq_local_serial, lobby_sq_local_serial;
+.float lobby_sty_local_serial, lobby_sty_completion_serial, lobby_sty_local_time, lobby_sty_last_ack;
+.float lobby_rq_local_serial, lobby_sq_local_serial, lobby_sq_old_local_serial;
 .float   lobby_rq_id;
 .float   lobby_rq_track;
 .float   lobby_rq_leg;
@@ -2745,7 +2745,7 @@ void(entity e, int root) Lobby_StoryTell =
 // No medals are asserted here; the menu evaluates its loaded ladder provisionally.
 void(entity e, float track, float leg, float ticks, float flags) Lobby_StoryLocal =
 {
-	local float ms, fails, mask, top;
+	local float ms, fails, mask, top, maxfog;
 	local string facts;
 	// A non-emitting completion must not reuse the last emitted event.
 	e.lobby_sty_completion_serial = 0;
@@ -2753,19 +2753,35 @@ void(entity e, float track, float leg, float ticks, float flags) Lobby_StoryLoca
 	if (FS_RunClass(flags) != RC_CLEAN) return;
 	// run_movetickrate is seconds per mover tick, as Lobby_RunBody converts to Hz.
 	ms = rint(ticks * 1000 * e.run_movetickrate);
-	fails = mask = top = -1;
+	fails = mask = top = maxfog = -1;
 	if (leg == 0 && !(flags & TF_MULTISESSION) && e.lobby_sty_ok)
 	{
 		fails = e.lobby_sty_fails;
 		mask = e.lobby_sty_mask;
 		top = e.lobby_sty_top;
+		maxfog = e.lobby_sty_maxfog;
 	}
 	e.lobby_sty_local_serial = e.lobby_sty_local_serial + 1;
 	e.lobby_sty_completion_serial = e.lobby_sty_local_serial;
 	facts = strcat(sprintf("%g %g %g %g %g ", e.lobby_sty_local_serial, track, leg, ms, flags),
 	               sprintf("%g %g %g", fails, mask, top));
+	// Keep the eight-field mailbox for older menus unless this task was met.
+	if (maxfog == 1) facts = strcat(facts, " 1");
+	// A last stage and its map can finish in one scan. Preserve the first
+	// mailbox while writing the second, even if no snapshot separated them.
+	if (e.lobby_sty_local_serial > 1 && e.lobby_sty_local_time == time)
+		forceinfokey(e, "*story_pair", infokey(e, "*story_local"));
+	e.lobby_sty_local_time = time;
 	forceinfokey(e, "*story_local", strcat(facts, "|", mapname));
 	if (cvar("developer")) print(sprintf("story: local completion serial %g leg %g before HTTP at %g\n", e.lobby_sty_local_serial, leg, time));
+};
+
+void(entity e, float serial) Lobby_StoryAck =
+{
+	if (serial <= 0) return;
+	// Include the other most recent reply. Either submission may answer first.
+	forceinfokey(e, "*story_ack", sprintf("%g %g", serial, e.lobby_sty_last_ack));
+	e.lobby_sty_last_ack = serial;
 };
 
 void(float reqid, float code, string body) Lobby_RunReply =
@@ -2792,8 +2808,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 	{
 		who.lobby_rq_id = 0;            // answered; do not match it twice
 		badaddr = who.lobby_rq_badaddr;
-		if (who.lobby_rq_local_serial > 0)
-			forceinfokey(who, "*story_ack", ftos(who.lobby_rq_local_serial));
+		Lobby_StoryAck(who, who.lobby_rq_local_serial);
 	}
 	else
 	{
@@ -2802,8 +2817,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 		if (who != world)
 		{
 			who.lobby_sq_id = 0;
-			if (who.lobby_sq_local_serial > 0)
-				forceinfokey(who, "*story_ack", ftos(who.lobby_sq_local_serial));
+			Lobby_StoryAck(who, who.lobby_sq_local_serial);
 			isstage = TRUE;
 			strk = who.lobby_sq_track;
 			sleg = who.lobby_sq_leg;
@@ -2816,6 +2830,7 @@ void(float reqid, float code, string body) Lobby_RunReply =
 			if (who != world)
 			{
 				who.lobby_sq_old = 0;
+				Lobby_StoryAck(who, who.lobby_sq_old_local_serial);
 				isstage = isold = TRUE;
 				strk = who.lobby_sq_oldtrack;
 				sleg = who.lobby_sq_oldleg;
@@ -3524,6 +3539,7 @@ float(entity e, float track, float leg, float ticks, float flags) Lobby_SubmitSt
 
 	if (e.lobby_sq_id)                  // the previous stage's reply is still out
 	{
+		e.lobby_sq_old_local_serial = e.lobby_sq_local_serial;
 		e.lobby_sq_old      = e.lobby_sq_id;
 		e.lobby_sq_oldtrack = e.lobby_sq_track;
 		e.lobby_sq_oldleg   = e.lobby_sq_leg;
@@ -3934,8 +3950,9 @@ void(entity e, string k) Lobby_RunKey =
 
 void(entity p) Lobby_ClientConnect =
 {
-	p.lobby_sty_local_serial = 0;
+	p.lobby_sty_local_serial = p.lobby_sty_last_ack = 0;
 	forceinfokey(p, "*story_local", "");
+	forceinfokey(p, "*story_pair", "");
 	forceinfokey(p, "*story_ack", "");
 
 	// Fresh connection on a possibly-recycled edict: whatever colour the
