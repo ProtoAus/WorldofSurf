@@ -2988,9 +2988,19 @@ string(string profile, string path) FS_MovementProfilePath =
 	return strcat("data/experimental/", profile, "/", substring(path, 5, -1));
 };
 
+// Ahop and the default board can have the same map, leg and raw tick count.
+// Keep existing Bhop paths intact and never compare or prune across the two.
+string() FS_RunRoot =
+{
+#ifdef CSQC
+	if (serverkey("*lobbyrace") == "ahop") return "data/races/ahop/runs/";
+#endif
+	return "data/runs/";
+};
+
 string(string map, float track, float leg) FS_RunDir =
 {
-	return sprintf("data/runs/%s/%s/", map, FS_LegDir(track, leg));
+	return sprintf("%s%s/%s/", FS_RunRoot(), map, FS_LegDir(track, leg));
 };
 
 /*

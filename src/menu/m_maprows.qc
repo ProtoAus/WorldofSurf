@@ -180,7 +180,7 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 			stages = strcmp(argv(MT_STAGES), "-") ? stof(argv(MT_STAGES)) : -1;
 			bonus = strcmp(argv(MT_BONUS), "-") ? stof(argv(MT_BONUS)) : -1;
 		}
-		det = ui_mode_name(stof(bufstr_get(ms_modev, real)));
+		det = ui_row_mode(real);
 		if (stages > 0) det = sprintf("%s%s%g stages", det, (det == "") ? "" : " | ", stages);
 		else if (linear == 1) det = strcat(det, (det == "") ? "" : " | ", "linear");
 		if (bonus > 0) det = sprintf("%s%s%g bonus", det, (det == "") ? "" : ", ", bonus);

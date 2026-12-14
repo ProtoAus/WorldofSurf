@@ -21,6 +21,9 @@
 
 ## next
 
+### P2349 Two ways to play ahop_coast
+- Choose Ahop for accelerated back hopping or Bhop for the regular course. Each has its own times and leaderboard.
+
 ### P2348 Change your map vote
 - Picked the wrong map? Press 0, then the new number. RTV and end-of-map ballots stay open until the countdown ends. Only your last pick counts.
 

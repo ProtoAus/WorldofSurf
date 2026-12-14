@@ -1507,12 +1507,21 @@ float(string nm) ui_isgamemode =
 */
 #define UI_TICK_BHOP 0.01       // cfg/mode_bhop.cfg's pm_ticrate
 
+// Coast's curated zones run Bhop even on installs whose old catalogue
+// still says mode 9. Ahop is a separate lobby ruleset and board.
+float(float row) ui_coast = { return strtolower(bufstr_get(ms_name, row)) == "ahop_coast"; };
+float(float row) ui_default_mode =
+{
+	if (ui_coast(row)) return 2;
+	return stof(bufstr_get(ms_modev, row));
+};
+
 float(float row) ui_map_tick =
 {
 	local float mode;
 
 	// "-" and a missing row both stof to 0, and there is no gamemode 0.
-	mode = stof(bufstr_get(ms_modev, row));
+	mode = ui_default_mode(row);
 	if (mode != 3)
 		if (substring(strtolower(bufstr_get(ms_name, row)), 0, 5) == "bhop_")
 			mode = 2;
@@ -3488,6 +3497,8 @@ void() ui_refilter =
 		if (ms_race && (!ui_race_keep(i) || bufstr_get(ms_race_enabled, i) == "0"))
 			continue;
 		float cat = stof(bufstr_get(ms_catv, i));
+		// Keep Ahop eligibility independent of the default ruleset.
+		if (!ms_race && cat == GC_AHOP && ui_coast(i)) cat = GC_BHOP;
 		if (!gs && ms_race == 1) cat = GC_BHOP;
 		if (!gs && ms_race == 3) cat = GC_SURF;
 		if (gs && cat == GC_OTHER) cat = GC_BHOP;
@@ -3540,7 +3551,9 @@ void() ui_refilter =
 		if (q == "")
 		if (!ui_showall_eff())
 		if (!gs)                    // GoldSrc packages have neither zones nor a picture
-		if (bufstr_get(ms_zoned, ui_eff(i)) != "1" || stof(bufstr_get(ms_dataq, i)) >= DQ_TIER)
+		// Coast should not disappear when switching from Ahop to Bhop
+		// on a fresh install whose thumbnail is still missing.
+		if (bufstr_get(ms_zoned, ui_eff(i)) != "1" || (stof(bufstr_get(ms_dataq, i)) >= DQ_TIER && !(cat == GC_BHOP && ui_coast(i))))
 		{
 			ms_nhidden++;
 			continue;
@@ -4010,17 +4023,24 @@ float(float m) ui_modes_sane =
 	return FS_MODES_DEFAULT;
 };
 
-/*
-  Apply and SAVE.  `seta`, for the reason at the top of client/cl_hudedit.qc and
-  in m_lobby.qc's lobby_dir migration: Cmd_set_f's not-from-gamecode branch
-  (cmd.c:4266) is the only path that puts CVAR_ARCHIVE on a cvar that already
-  exists, so a cvar_set here would hold for the session and be gone after a quit.
-  Queued by localcmd, which runs long before the one reader -- ui_create_open,
-  the next time the screen opens -- can look.
-*/
+// Both controls can select Ahop. Switch the join, board and pool together.
+void(float race) ui_race_set =
+{
+	if (race == ms_race) return;
+	ms_tier_for_race[ms_race] = ms_tier;
+	ms_library_for_race[ms_race] = ms_srcf;
+	ms_race = race;
+	ms_tier = ms_tier_for_race[race];
+	ms_srcf = ms_library_for_race[race];
+	ms_selected = -1;
+};
+
+// Use seta, not cvar_set: only the former archives the Source preference.
 void(float mask) ui_modes_set =
 {
 	mask = ui_modes_sane(mask);
+	if (mask == ui_cat_bit(GC_AHOP)) ui_race_set(2);
+	else if (ms_race == 2) ui_race_set(0);
 	if (ms_race) ms_mode_for_race[ms_race] = mask;
 	else if (ms_srcf == SRC_BIT_GS) ms_mode_goldsrc = mask;
 	else
@@ -4095,6 +4115,13 @@ void() ui_create_open =
 	MF_Open();
 	registercvar("ui_maps_modes", ftos(FS_MODES_DEFAULT), 32);
 	ms_modes = ui_modes_sane(cvar("ui_maps_modes"));
+	// Migrate a saved Ahop-only filter once; Default needs its own type.
+	if (ms_modes == ui_cat_bit(GC_AHOP))
+	{
+		ms_modes = ui_cat_bit(GC_BHOP);
+		localcmd(sprintf("seta ui_maps_modes %g\n", ms_modes));
+		if (!ms_race) ui_race_set(2);
+	}
 	// P1130: m_init resets Show all at launch, not on same-session navigation.
 	registercvar("ui_maps_compsort", "0", 32);      // P1080, same rules
 	ms_compsort = bound(0, rint(cvar("ui_maps_compsort")), 2);
@@ -7902,6 +7929,12 @@ void(string what, string arg) ui_strip_test =
 	              ui_st_frac, ui_st_cancel, ui_charge, ui_charge_on, ui_pulse));
 };
 
+string(float row) ui_row_mode =
+{
+	if (ms_race) return Lob_RaceLabel(ui_race_id());
+	return ui_mode_name(ui_default_mode(row));
+};
+
 // ROADMAP 9: the picked map's leaderboard, right of the field that names it --
 // not in the footer, where it cost the status strip its Cancel below ~650 px.
 // Dim and deaf with no map picked.  ui_button's look, but off the keyboard
@@ -8050,7 +8083,7 @@ float(float width, float y, float shortpanel) ui_map_filters =
 			for (f = 0; f < n; f += 1)
 				if (ui_modes_eff() == ui_cat_bit(ui_mode_id(f))) on = f;
 			got = UK_Stops("cs_mode", [x, y], [sw, fh], labels, n, on, UI_MAP_STOP_FONT);
-			if (got >= 0) ui_modes_set(ui_cat_bit(ui_mode_id(got)));
+			if (got >= 0 && !ui_join_busy()) ui_modes_set(ui_cat_bit(ui_mode_id(got)));
 			x += sw + 4;
 		}
 		if (group == 0)
@@ -8137,12 +8170,7 @@ void(vector screensize) screen_create =
 	sui_tooltip_for("cs_race3", "CS 1.6 movement: Source Surf with its own online board; GoldSrc button courses are untimed.", 2);
 	if (pickmode >= 0 && pickmode != ms_race && !ui_join_busy())
 	{
-		ms_tier_for_race[ms_race] = ms_tier;
-		ms_library_for_race[ms_race] = ms_srcf;
-		ms_race = pickmode;
-		ms_tier = ms_tier_for_race[ms_race];
-		ms_srcf = ms_library_for_race[ms_race];
-		ms_selected = -1;
+		ui_race_set(pickmode);
 		ui_refilter();
 	}
 	y = ui_map_filters(inner, shortpanel ? 65 : 87, shortpanel);
@@ -8493,7 +8521,7 @@ void(vector screensize) screen_create =
 					sub = sprintf("MOM %s | CS:S %s", stof(mtier) > 0 ? strcat("T", mtier) : "-", stof(mktier) > 0 ? strcat("T", mktier) : "-");
 					if (ms_race || !strcmp(bufstr_get(ms_var, real), ""))
 						sub = strcat(ui_srcname(stof(bufstr_get(ms_src, real))), " | ", sub);
-					mode = ms_race ? Lob_RaceLabel(ui_race_id()) : ui_mode_name(stof(bufstr_get(ms_modev, real)));
+					mode = ui_row_mode(real);
 					if (strcmp(mode, "")) sub = strcat(sub, " | ", mode);
 					if (mstages > 0) sub = sprintf("%s | %g stages", sub, mstages);
 					else if (mlinear == 1) sub = strcat(sub, " | linear");

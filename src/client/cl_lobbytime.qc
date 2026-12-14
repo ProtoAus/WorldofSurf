@@ -515,7 +515,7 @@ void(string map, float track, float leg, float ticks) LT_PBWrite =
 	local float fh, buf, i, n, seen;
 	local string path, ln, mine;
 
-	path = sprintf("%s%s%s", FS_RUNS_ROOT, map, FS_LOBBYPB_LEAF);
+	path = sprintf("%s%s%s", FS_RunRoot(), map, FS_LOBBYPB_LEAF);
 	// %d to match LT_PBWrite's own `best` line below -- these two spellings
 	// MUST agree, because this one is the prefix that finds and replaces it.
 	mine = sprintf("best %d %d ", track, leg);
