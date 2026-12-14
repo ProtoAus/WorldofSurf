@@ -21,6 +21,9 @@
 
 ## next
 
+### P2353 Reflections on rotated glass
+- Fixed a visibility error that could make rotated glass show the wrong part of a map in OpenGL.
+
 ### P2352 Smoother tournament text
 - Round announcements, countdowns and other centre-screen tournament text have smoother edges, without changing your HUD filtering preference.
 
