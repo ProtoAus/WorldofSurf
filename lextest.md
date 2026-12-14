@@ -127,6 +127,11 @@
 - A map whose copy differs from the lobby's (if you have one): you can join, and the run finishes normally.
 - Not tested in game (static checks, reader tests and a Python model of the owner copy only).
 
+## P2340 Input device changes (needs a client built with P2340)
+- Windows: launch with an ordinary mouse but no precision touchpad. Connect the pad without restarting, before moving the mouse. Try a swipe, a tap and a drag. Each should act once. Unplug and reconnect the pad and repeat. Also test a pad already present at launch, and a machine with no other mouse.
+- Windows: hold a movement key while switching applications, release it in the other application, switch back, then press and release it again. Check for stuck movement or repeats. Also try this with a software KVM: the fresh press should count once in the input log.
+- Linux X11: switch a USB KVM away after moving a physical mouse. Check that software pointer motion resumes when the last moved mouse leaves. Try with two moved mice too: removing one should not change the remaining one's behaviour. Switch back and check ordinary movement and scroll. This is not a Wayland change.
+
 ## P2289 Re-plugged mice and keyboards
 
 - Needs the next client. On Windows: in a lobby, unplug the mouse (or its dongle) and plug it back in, or switch a USB KVM away and back: the view should turn again at once, no in_restart. Hold mouse1 or your jump key while unplugging: nothing should stay held.

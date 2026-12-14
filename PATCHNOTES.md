@@ -21,6 +21,11 @@
 
 ## next
 
+### P2340 Switching input devices
+
+- Windows can pick up a precision touchpad you connect after starting the game. Switching away and back no longer causes the input log to miss a fresh key press.
+- On Linux X11, disconnecting a mouse no longer leaves software pointer movement blocked by that mouse.
+
 ### P2339 Watch a run while the map loads
 
 - The website can show the 3D level before its textures and props finish loading. Playback and seeking carry over from the route preview.

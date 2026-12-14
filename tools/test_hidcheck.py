@@ -4016,6 +4016,22 @@ def case_device_hotplug():
     check(r.ok and has_note(r, "'USB Receiver Mouse' (devid unset) arrived"),
           "hot-plug: a quoted name with spaces survives (%s)" % (r.faults[:1] or r.notes[-1:]))
 
+    # P2340: a precision pad first used mid-run is absent at open. Its one
+    # logical pointer arrives unset, then the final table resolves the id.
+    j = Journal(rawmice=1, rawkbds=0, devices=[MOUSE0])  # listed mouse has not moved
+    j.lines.insert(j.lines.index("begin"), "rawpads 0")
+    j.lines.append('dev+ 0 %.6f touchpad unset 1 "USB Precision Pad"' % j.clock)
+    j.devices = [MOUSE0, ("touchpad", "1", "USB Precision Pad")]
+    j.frame(110)
+    j.mouse(4, 0, dev=1)
+    j.view(4, 0, 10.0, j.k * 4)
+    j.pad(1, 2)
+    r = run(j.end(touchpad=1, padreports=2))
+    check(r.ok and r.info.get("device_changes") == "1 arrived, 0 left",
+          "late pad: one logical arrival (%s)" % r.faults[:1])
+    check(r.info.get("touchpad_events") == 1 and not has_note(r, "header says rawpads"),
+          "late pad: motion resolves to the closing device, not a phantom pad at launch")
+
     # Launched with no mouse: the header fault stands, and the arrival is said beside it.
     j, yaw = _hotplug_run(rawmice=0, devices=[("keyboard", "-", "system"), ("mouse", "-", "system")])
     j.lines.append('dev+ 0 %.6f mouse unset 1 "%s"' % (j.clock, path))
