@@ -453,6 +453,7 @@ void() ClientConnect =
 void(entity e) SV_TASToolsDisconnect;   // P1449: sv_tasautosurf.qc
 void() ClientDisconnect =
 {
+	ZoneWire_Disconnect(self);
 	PG_Drop(self);
 	SV_TASToolsDisconnect(self);        // P1449 review: a demo's file handle, a search, an autosurf
 	SV_TASContactSpansFree(self);
@@ -589,6 +590,7 @@ void() SetChangeParms = { };
 // entity stood orphaned until the map changed, one per cycle.
 void() SpectatorDisconnect =
 {
+	ZoneWire_Disconnect(self);
 	SV_TASShareCancel(self);
 	SV_SourcePhaseClear(self);
 	Look_SVFlush(self);                 // P1616: while *ahash still names the account

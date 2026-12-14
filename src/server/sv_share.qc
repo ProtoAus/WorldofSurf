@@ -684,3 +684,64 @@ void(float code, float count) CSEv_ple_ff =
 	msg_entity = t;
 	multicast('0 0 0', SH_MC_ONE);
 };
+
+// Lobby editor previews are independent snapshots, never zone commands or files.
+// Bound traffic per viewer to 4 KiB/s plus one packet of burst room. Unframed
+// CSQC events must never reach an older parser, even via spectator forwarding.
+.float zw_next, zw_until, zw_viewer;
+float zw_debt;
+void() CSEv_zw_watch_ =
+{
+	if (lobby_on && clienttype(self) == CLIENTTYPE_REAL) self.zw_viewer = TRUE;
+};
+
+void(float slot, float bottom, float top, string shape) ZoneWire_Broadcast =
+{
+	local float cost, i;
+	local entity to, oldmsg;
+
+	cost = (12 + strlen(shape)) / 4096;
+	if (max(time, zw_debt) + cost > time + 0.25) return;
+	zw_debt = max(time, zw_debt) + cost;
+	oldmsg = msg_entity;
+	for (i = 0; i < ZW_SLOTS; i += 1)
+	{
+		if (i == slot) continue;
+		to = edict_num(i + 1);
+		if (!to.zw_viewer || clienttype(to) != CLIENTTYPE_REAL) continue;
+		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+		WriteByte(MSG_MULTICAST, ZW_EV_PREVIEW);
+		WriteByte(MSG_MULTICAST, slot);
+		WriteFloat(MSG_MULTICAST, bottom);
+		WriteFloat(MSG_MULTICAST, top);
+		WriteString(MSG_MULTICAST, shape);
+		msg_entity = to;
+		multicast('0 0 0', 9); // MULTICAST_ONE_NOSPECS, unreliable including for a spectator's own slot
+	}
+	msg_entity = oldmsg;
+};
+
+void(entity e) ZoneWire_Disconnect =
+{
+	if (e.zw_until > time) ZoneWire_Broadcast(Share_Slot(e), 0, 0, "");
+	e.zw_next = e.zw_until = e.zw_viewer = 0;
+};
+
+void(float bottom, float top, string shape) CSEv_zw_ffs =
+{
+	local float slot;
+
+	slot = Share_Slot(self);
+	if (!lobby_on || slot < 0 || slot >= ZW_SLOTS || clienttype(self) != CLIENTTYPE_REAL) return;
+	if (!strlen(shape))
+	{
+		if (self.zw_until > time) ZoneWire_Broadcast(slot, 0, 0, "");
+		self.zw_until = 0;
+		return;
+	}
+	if (time < self.zw_next) return;
+	self.zw_next = time + 0.1;
+	if (!ZoneWire_Valid(bottom, top, shape)) return;
+	self.zw_until = time + ZW_TTL;
+	ZoneWire_Broadcast(slot, bottom, top, shape);
+};

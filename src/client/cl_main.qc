@@ -184,6 +184,7 @@ void() CSQC_WorldLoaded =
 	Rewind_Reset();                 // Patch 477: and the rewind on top of it
 	if (runpaint_on) Watch_Stop();
 	Paint_WorldLoaded();            // Patch 772: the engine dropped the decals with the map
+	ZoneWire_Reset();
 	Share_WorldLoaded();            // Patch 777: the server's links went with it
 	PTrail_Reset();                 // ...and no trail line spans the load
 
@@ -2509,6 +2510,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		PTrail_DrawAll();           // P772: after the predraws that feed it
 	}
 	ZoneEdit_Draw3D(!worldonly && !runpaint_on); // P1348: maintain input/drag without submitting overlays
+	ZoneWire_Frame(!worldonly && !runpaint_on);
 	if (!worldonly)
 	{
 		Sprite_Draw();

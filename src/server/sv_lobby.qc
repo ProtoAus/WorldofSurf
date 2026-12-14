@@ -1560,6 +1560,7 @@ void() Lobby_Frame =
 	if (lobby_on != lobby_was_on)
 	{
 		lobby_was_on = lobby_on;
+		forceinfokey(world, "fs_zw", lobby_on ? "1" : "");
 		Lobby_Resync();
 	}
 

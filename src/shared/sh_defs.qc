@@ -3685,3 +3685,30 @@ void() FS_CvarsMoved =
 	FS_CvarMoved("fs_bootangles",       "ui_bootangles");
 	FS_CvarMoved("fs_maps_assetmounts", "ui_maps_assetmounts");
 };
+
+// One complete, disposable editor preview. B = opposite box corners, P = open
+// path (up to 64 corners plus aim), R = extruded ring. Each XY is two six-digit
+// decimal eighths biased by 500000. Empty clears; no client-supplied slot.
+#define ZW_EV_PREVIEW 64
+#define ZW_SLOTS 32
+#define ZW_MAXPTS 64
+#define ZW_TTL 1.5
+float(float bottom, float top, string shape) ZoneWire_Valid =
+{
+	local float i, c, n;
+	local string kind;
+
+	n = strlen(shape) - 1;
+	if (!(bottom >= -62500 && top <= 62500 && top >= bottom && top - bottom <= 16384)) return FALSE;
+	if (n < 24 || n > (ZW_MAXPTS + 1) * 12 || n % 12) return FALSE;
+	kind = substring(shape, 0, 1);
+	if (!strcmp(kind, "B")) { if (n != 24) return FALSE; }
+	else if (!strcmp(kind, "P")) { if (top != bottom) return FALSE; }
+	else if (strcmp(kind, "R") || n < 36 || n > ZW_MAXPTS * 12 || top == bottom) return FALSE;
+	for (i = 1; i <= n; i = i + 1)
+	{
+		c = str2chr(shape, i);
+		if (c < 48 || c > 57) return FALSE;
+	}
+	return TRUE;
+};

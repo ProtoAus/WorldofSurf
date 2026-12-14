@@ -12,9 +12,9 @@
   upwards for height", and about 870 KSF-only maps have no zones at all.
 
   WHAT IT EDITS is this client's own zone table (sh_zones.qc), the one
-  cl_zones.qc draws.  Nothing is sent anywhere.  `Save` writes Momentum's zone
-  JSON as maps/zones/local/<map>.json, which QC's fopen puts under
-  ftesurf/data/ (cl_zonedl.qc's note) and which both VMs already read FIRST:
+  cl_zones.qc draws. Only the active wire preview is shared in lobbies.
+  `Save` writes Momentum's zone JSON as maps/zones/local/<map>.json, under
+  ftesurf/data/ (cl_zonedl.qc's note). Both VMs read that file FIRST:
   so on your own hosted game the next map load times with it, and on somebody
   else's server it only changes what YOU are shown.  A hosted game posts no
   times (sv_lobby.qc, "Ranked = official servers only"), and a lobby's zones
@@ -58,7 +58,7 @@
 #define ZEH_SIDE  3                 // the side face over that edge
 #define ZEH_TOP   4
 #define ZEH_BOT   5
-#define ZE_MAXPTS 64
+#define ZE_MAXPTS ZW_MAXPTS
 
 #define ZEB_M1    1
 #define ZEB_M2    2
@@ -2345,4 +2345,157 @@ void() ZoneEdit_Register =
 	ze_snap = TRUE;
 	ze_edges = TRUE;                // P1197: on by default now that it reads the map
 	ze_wsurf = -1;
+};
+
+// Remote previews never enter the editor's zone table, even for one frame.
+vector *zw_points;
+float zw_until[ZW_SLOTS];
+float zw_count[ZW_SLOTS];
+float zw_height[ZW_SLOTS];
+float zw_box[ZW_SLOTS];
+float zw_next, zw_refresh, zw_bottom, zw_top, zw_check;
+string zw_last;
+
+void() ZoneWire_Reset =
+{
+	local float slot;
+	for (slot = 0; slot < ZW_SLOTS; slot = slot + 1) zw_until[slot] = 0;
+	if (zw_last) strunzone(zw_last);
+	zw_last = "";
+	zw_next = zw_check = 0;
+};
+
+void() ZoneWire_Receive =
+{
+	local float slot, i, n, bottom, top, base, off;
+	local string shape;
+
+	slot = readbyte();
+	bottom = readfloat();
+	top = readfloat();
+	shape = readstring();
+	if (slot < 0 || slot >= ZW_SLOTS || slot == player_localnum) return;
+	if (!strlen(shape)) { zw_until[slot] = 0; return; }
+	if (!ZoneWire_Valid(bottom, top, shape)) return;
+	if (!zw_points) zw_points = memalloc(sizeof(vector) * ZW_SLOTS * (ZW_MAXPTS + 1));
+	base = slot * (ZW_MAXPTS + 1);
+	n = (strlen(shape) - 1) / 12;
+	for (i = 0; i < n; i = i + 1)
+	{
+		off = 1 + 12 * i;
+		zw_points[base + i] = [(stof(substring(shape, off, 6)) - 500000) / 8,
+		                       (stof(substring(shape, off + 6, 6)) - 500000) / 8, bottom];
+	}
+	zw_box[slot] = !strcmp(substring(shape, 0, 1), "B");
+	zw_count[slot] = n;
+	zw_height[slot] = top - bottom;
+	zw_until[slot] = cltime + ZW_TTL;
+};
+
+void(float slot) ZoneWire_Draw =
+{
+	local float base, i, n;
+	local vector a, b, up;
+
+	base = slot * (ZW_MAXPTS + 1);
+	n = zw_count[slot];
+	up = [0, 0, zw_height[slot]];
+	a = zw_points[base];
+	if (zw_box[slot])
+	{
+		ZoneEdit_DrawBox(a, zw_points[base + 1], a_z, a_z + up_z, ZEC_NEW, 1);
+		return;
+	}
+	for (i = 0; i < n; i = i + 1)
+	{
+		if (!up_z && i == n - 1) break;
+		a = zw_points[base + i];
+		b = zw_points[base + ((i + 1) % n)];
+		Zone_Line(a, b, ZEC_NEW, 1);
+		if (up_z)
+		{
+			Zone_Line(a + up, b + up, ZEC_NEW, 1);
+			Zone_Line(a, a + up, ZEC_NEW, 1);
+		}
+	}
+};
+
+string(vector p) ZoneWire_XY =
+{
+	return sprintf("%06d%06d", 500000 + rint(p_x * 8), 500000 + rint(p_y * 8));
+};
+
+void() ZoneWire_Send =
+{
+	local string shape;
+	local float i, z, bottom, top;
+
+	// Don't make a cancelled drag or placement wait behind a large ring.
+	if (cltime < zw_next)
+		if (!zw_last || (ui_ze_state >= ZE_B && (ui_ze_state != ZE_E || ze_dragging))) return;
+	zw_next = cltime + 0.125;
+	if (strcmp(serverkey("fs_zw"), "1"))
+	{
+		if (zw_last) ZoneWire_Reset();
+		return;
+	}
+	shape = "";
+	bottom = top = 0;
+	z = ze_sel;
+	if (ui_ze_state == ZE_E && ze_dragging && z >= 0 && z < zone_count)
+	{
+		bottom = zone_bottom[z]; top = zone_top[z];
+		shape = "R";
+		for (i = 0; i < zone_npts[z]; i = i + 1)
+			shape = strcat(shape, ZoneWire_XY(zone_pt[zone_first[z] + i]));
+	}
+	else if (ui_ze_state == ZE_H || (ui_ze_state == ZE_P && ze_np > 0))
+	{
+		bottom = top = ze_a_z;
+		if (ui_ze_state == ZE_H) top = bottom + ze_h;
+		if (ze_poly)
+		{
+			shape = (ui_ze_state == ZE_H) ? "R" : "P";
+			for (i = 0; i < ze_np; i = i + 1) shape = strcat(shape, ZoneWire_XY(ze_pts[i]));
+			if (ui_ze_state == ZE_P && ze_hitok) shape = strcat(shape, ZoneWire_XY(ze_hit));
+		}
+		else shape = strcat("B", ZoneWire_XY(ze_a), ZoneWire_XY(ze_b));
+	}
+	else if (ui_ze_state == ZE_B && ze_hitok)
+	{
+		bottom = top = ze_floor + 0.5;
+		shape = strcat("B", ZoneWire_XY(ze_a), ZoneWire_XY(ze_hit));
+	}
+	if (!ZoneWire_Valid(bottom, top, shape))
+	{
+		if (!zw_last) return;
+		shape = ""; bottom = top = 0;
+	}
+	else if (cltime < zw_refresh && bottom == zw_bottom && top == zw_top && !strcmp(shape, zw_last)) return;
+	if (zw_last) strunzone(zw_last);
+	zw_last = strlen(shape) ? strzone(shape) : "";
+	zw_bottom = bottom; zw_top = top;
+	// sendevent uses the reliable uplink. Pace large outlines by bytes too.
+	zw_next = cltime + max(0.125, (strlen(shape) + 18) / 1536);
+	zw_refresh = cltime + 0.5;
+	sendevent("zw", "ffs", bottom, top, shape);
+};
+
+void(float draw) ZoneWire_Frame =
+{
+	local float slot;
+	// Subscribe from this VM, not a persistent userinfo key. Renew after map or lobby changes.
+	if (cltime >= zw_check)
+	{
+		zw_check = cltime + 2;
+		if (!strcmp(serverkey("fs_zw"), "1"))
+		{
+			sendevent("zw_watch", "");
+			zw_check = cltime + 30;
+		}
+	}
+	if (ui_ze_state >= ZE_B || zw_last) ZoneWire_Send();
+	if (!draw || !zw_points) return;
+	for (slot = 0; slot < ZW_SLOTS; slot = slot + 1)
+		if (cltime < zw_until[slot]) ZoneWire_Draw(slot);
 };
