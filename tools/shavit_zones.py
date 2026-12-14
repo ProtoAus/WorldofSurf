@@ -273,12 +273,13 @@ def load_catalogue(raw):
         fields = line.split()
         if not fields or line.lstrip().startswith("#"):
             continue
-        if len(fields) != 13 or fields[0] != "dl":
-            raise ValueError(f"catalogue line {line_number}: expected dl and 13 columns")
+        # mapmanifest.game_list appends mode_enabled and optional Ahop membership.
+        if len(fields) not in (13, 14, 15) or fields[0] != "dl":
+            raise ValueError(f"catalogue line {line_number}: expected dl and 13..15 columns")
         stem, mode, base = fields[1], fields[2], fields[10]
         if not CATALOGUE_MAP.fullmatch(stem) or (base != "-" and not CATALOGUE_MAP.fullmatch(base)):
             raise ValueError(f"catalogue line {line_number}: unsafe map stem or of field")
-        if mode not in ("surf", "bhop") or any(fields[i] not in ("0", "1") for i in (11, 12)):
+        if mode not in ("surf", "bhop") or any(flag not in ("0", "1") for flag in fields[11:]):
             raise ValueError(f"catalogue line {line_number}: invalid mode or pool flags")
         name = stem.lower()
         if name in rows:

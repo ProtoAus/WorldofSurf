@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2343: Public zone library and Shavit review downloads (website only).
 # P2341: Installed materials for Source maps without indexed dependencies (client and HL2 plugin).
 # P2340: Windows and X11 client input device changes. No server, protocol or qcbuild change.
 # P2339: website record viewer only. No game or engine binary change.
@@ -1093,7 +1094,7 @@ commit   8efe169e35abe68242d4a6640ef19355e3e223f1
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2341
-patch    2341
+patch    2343
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

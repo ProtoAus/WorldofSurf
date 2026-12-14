@@ -36,6 +36,7 @@ and feed bytes. The only permitted changed/added paths are:
 index.html                 anticheat.html              site.css
 apple-touch-icon.png       favicon.svg                 og-worldofsurf.png
 worldofsurf-192.png         worldofsurf-512.png          worldofsurf-wordmark.svg
+zoning.html                 zones.html
 ```
 
 All other existing files remain byte-identical; no files may be removed.
@@ -60,14 +61,14 @@ predecessor gates, and writes no files or permissions. Actual publication:
 
 1. Locks the same `.publish.lock`; verifies exact pointer and whole manifest.
 2. Validates candidate types, mandatory index, token-free presentation text,
-   explicit nine-file allowlist, unchanged protected bytes and no removals.
+   explicit eleven-file allowlist, unchanged protected bytes and no removals.
 3. Sets directories 0755/files 0644, reads permissions back, and rechecks content
    and predecessor. DrvFS/no-op chmod fails closed; Linux `renameat2` is required.
 4. Exclusively creates a unique temporary symlink; renames the complete candidate
    with `RENAME_NOREPLACE` to `presentations/<generation>`; rechecks content,
    predecessor and temporary-link ownership; atomically replaces `static` last.
 
-The JSON result contains target, rollback pointer, file count and at most nine
+The JSON result contains target, rollback pointer, file count and at most eleven
 changed-file SHA256s, not file contents. Errors produce a clear refusal on stderr
 and nonzero exit. This preserves release history and prior presentation trees.
 An error after the generation rename can leave an **unadvertised** immutable
@@ -97,7 +98,7 @@ mode/FIFO controls are not supported by ordinary DrvFS. The suite creates OWNER
 before its fixtures, uses synthetic feed/receipt text only, and has no HTTP,
 SSH, signing or runtime product dependency. Retire only the exact owned fixture
 root after retaining results. Tests cover old/new pointer action, second
-presentation/history preservation, nine-path success, stale pointer/feed/whole
+presentation/history preservation, eleven-path success, stale pointer/feed/whole
 manifest, concurrent guard/lock serialization, unknown/removal/receipt changes,
 linked roots/ancestors/descendants/hardlinks/FIFO, tokens, existing and racing
 immutable destinations, permission/setup/swap failures, dry-run nonmutation and

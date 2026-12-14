@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- Generated with tools/zone_library.py. All downloads work as plain links. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Surf &amp; bhop map zones · Shavit-Surf-Timer and World of Surf downloads</title>
+<meta name="description" content="Download surf and bhop map zones by tier: World of Surf native JSON, Shavit-Surf-Timer conversions and bhoptimer-compatible formats. Individual files or one 7z pack.">
+<link rel="canonical" href="{{site}}">
+<meta property="og:url" content="{{site}}">
+<meta property="og:title" content="Surf &amp; bhop zone downloads · World of Surf">
+<meta property="og:description" content="{{count}} native zone files, with Shavit JSON review copies. Search by map, timer or tier.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://proto.bar/ftesurf/og-worldofsurf.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css?v=p1820">
+<style>
+.library .wrap { max-width: 980px; }
+.library .edition, .library small, .library li span, #status { color: var(--text-2); font-size: 14px; }
+.library .edition { text-transform: uppercase; letter-spacing: .1em; }
+.library .gacts { margin: 20px 0; }
+.library .notice { border-left: 3px solid #f0c550; background: var(--card); padding: 14px 18px; font-size: 15px; }
+.library .notice p + p { margin-top: 8px; }
+.library .ztools { position: sticky; top: 52px; z-index: 1; padding: 12px 0; background: var(--bg); }
+.library [hidden] { display: none; }
+.library .group { margin-top: 24px; }
+.library h2 { font-size: 22px; }
+.library h2 small { margin-left: 6px; font-weight: 400; }
+.library ul { list-style: none; padding: 0; margin: 10px 0; }
+.library li { display: grid; grid-template-columns: minmax(0, 1fr) 75px 165px 100px; gap: 8px; align-items: center; border-top: 1px solid var(--line); font-size: 15px; }
+.library li b { overflow-wrap: anywhere; font: 14px var(--mono); }
+.library li a { padding: 12px 0; }
+.library li a:hover { text-decoration: underline; }
+.library li small { color: #86dfac; }
+.library li a[aria-busy] { opacity: .6; }
+@media (max-width: 690px) {
+  .library .ztools { position: static; }
+  .library .ztools input[type=search] { flex-basis: 100%; }
+  .library li { grid-template-columns: auto 1fr auto; font-size: 14px; gap: 2px 12px; padding-top: 10px; }
+  .library li b { grid-column: 1 / -1; }
+  .library li small { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<!-- sitenav:header page=zoning base=./ -->
+<!-- /sitenav -->
+<main class="compact zoning library">
+<section><div class="wrap">
+  <p class="edition">World of Surf · {{tag}}</p>
+  <h1>Surf &amp; bhop zone downloads</h1>
+  <p class="lede"><b>{{count}}</b> native map files · <b>{{candidates}}</b> Shavit-Surf-Timer conversions · <b>{{stock}}</b> also fit the bhoptimer reader.</p>
+  <div class="gacts">
+    <a class="pill" href="{{archive}}">Download all zones (.7z)</a>
+    <a class="pill pill-quiet" href="{{repo}}">GitHub &amp; install guide</a>
+    <a class="pill pill-quiet" href="{{archive}}.sha256">SHA-256</a>
+  </div>
+  <div class="notice">
+    <p><b>Native</b> saves the original World of Surf JSON. <b>Shavit</b> saves a review copy for <a href="https://github.com/bhopppp/Shavit-Surf-Timer">Shavit-Surf-Timer</a>. Only files marked <b>+ bhoptimer</b> also fit <a href="https://github.com/shavitush/bhoptimer">bhoptimer</a>.</p>
+    <p><b>Check timing before ranked play.</b> Box keeps rectangular bounds. Reshaped expands a polygon or adjusts height. Both can change touches and restarts. Match the exact map version. <a href="{{repo}}#which-timer">Setup &amp; limitations</a></p>
+  </div>
+  <form hidden class="ztools" role="search">
+    <input type="search" aria-label="Search map names" placeholder="Find a map, e.g. surf_ace" autocomplete="off">
+    <select aria-label="Mode"><option value="">All modes</option><option value="surf">Surf</option><option value="bhop">Bhop</option><option value="other">Other</option></select>
+    <select aria-label="Tier"><option value="">All tiers</option></select>
+    <select aria-label="Timer"><option value="">All timers</option><option value="shavit">Shavit-Surf-Timer</option><option value="both">bhoptimer</option><option value="native">Native only</option></select>
+    <button class="pill pill-quiet" type="reset">Clear</button>
+  </form>
+  <p id="status" role="status">{{count}} maps · World of Surf catalogue tiers. Unrated means no published tier.</p>
+  <div id="maps">
+{{sections}}
+  </div>
+  <p><a href="zoning.html">Help zone more maps</a> · <a href="#top">Back to top</a></p>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <!-- sitenav:footer base=./ -->
+  <!-- /sitenav -->
+  <p>Independent collection · <a href="{{repo}}/blob/main/LICENSE-DATA.md">Zone credits and source terms</a></p>
+</div></footer>
+<script>
+'use strict';
+const form = document.querySelector('.ztools');
+const [query, mode, tier, timer] = form.elements;
+const groups = Array.from(document.querySelectorAll('.group'));
+const tiers = new Set(groups.map(group => group.dataset.tier));
+for (const n of [...tiers].sort((a,b) => (+a || 99) - (+b || 99))) {
+  tier.add(new Option(n === '0' ? 'Unrated' : 'Tier ' + n, n));
+}
+function filter() {
+  let total = 0;
+  const text = query.value.toLowerCase().trim();
+  for (const group of groups) {
+    let count = 0;
+    if ((!mode.value || mode.value === group.dataset.mode) && (!tier.value || tier.value === group.dataset.tier)) {
+      for (const row of group.querySelectorAll('li')) {
+        const match = !timer.value || row.className === timer.value || (timer.value === 'shavit' && row.className === 'both');
+        row.hidden = !match || !row.firstElementChild.textContent.includes(text);
+        if (!row.hidden) count++;
+      }
+    }
+    group.hidden = !count;
+    group.querySelector('small').textContent = count;
+    total += count;
+  }
+  document.getElementById('status').textContent = total ? total.toLocaleString() + (total === 1 ? ' map' : ' maps') + ' · World of Surf catalogue tiers. Unrated means no published tier.' : 'No matches. Try a shorter name or clear the filters.';
+}
+form.addEventListener('input', filter);
+form.addEventListener('reset', () => requestAnimationFrame(filter));
+form.addEventListener('submit', event => event.preventDefault());
+form.hidden = false;
+// Raw GitHub serves JSON as text. Save its bytes under the actual map filename.
+document.getElementById('maps').addEventListener('click', async event => {
+  const link = event.target.closest('a');
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+  event.preventDefault();
+  if (link.hasAttribute('aria-busy')) return;
+  link.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(link.href, {credentials: 'omit'});
+    if (!response.ok) throw new Error('Download failed');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await response.blob());
+    a.download = link.pathname.split('/').pop();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch {
+    location.href = link.href;
+  } finally {
+    link.removeAttribute('aria-busy');
+  }
+});
+</script>
+</body>
+</html>

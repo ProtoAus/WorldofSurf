@@ -21,6 +21,10 @@
 
 ## next
 
+### P2343 Zone downloads
+
+- Find surf and bhop zones on the website by map, tier or timer. Download a single map or the complete collection. Shavit conversions are marked separately for testing.
+
 ### P2341 Textures on new Source maps
 
 - New maps can use textures from installed copies of Team Fortress 2, CS:GO Legacy, Portal and Portal 2 without waiting for a map list update. Materials packed into the map still take priority over those games.

@@ -20,7 +20,7 @@ import uuid
 PUBLIC_PRESENTATION = frozenset({
     "index.html", "anticheat.html", "site.css", "apple-touch-icon.png",
     "favicon.svg", "og-worldofsurf.png", "worldofsurf-192.png",
-    "worldofsurf-512.png", "worldofsurf-wordmark.svg",
+    "worldofsurf-512.png", "worldofsurf-wordmark.svg", "zoning.html", "zones.html",
 })
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 POINTER = re.compile(r"(?:releases/[0-9]+\.[0-9]+\.[0-9]+|presentations/[A-Za-z0-9][A-Za-z0-9_-]{0,79})\Z")

@@ -54,8 +54,9 @@ never fetches a URL: the caller must retain the public response from
 `https://play.proto.bar/api/board?maps=1` and pass the local file explicitly.
 
 The bounded (1 MB) ASCII text must have header `FTESURF-MAPDL 1`, followed by
-13-column `dl` rows (blank/comment lines allowed): exact map stem at column index1,
-mode at index2, `of` at index10, zoned/enabled flags at indices11/12. Malformed
+13–15 column `dl` rows (blank/comment lines allowed): exact map stem at column index1,
+mode at index2, `of` at index10, zoned/enabled flags at indices11/12, optional
+mode-enabled and Ahop flags at indices13/14. Malformed
 rows, unsupported modes, invalid flags and duplicate/case-colliding names refuse
 before creating output. Map and `of` stems must use only ASCII letters/digits,
 underscore, plus or minus, with length1..100; no path separators/dots/traversal.
@@ -187,6 +188,10 @@ code license do not settle Momentum/community/map-author zone-data permissions.
 Keep source provenance and required credits; do not upload BSPs, Valve content,
 private maps, user editor drafts or account data. No bulk corpus is committed or
 published by the converter code itself; packaging/publication is a separate step.
+
+## Current public library (P2343)
+
+[Map downloads](https://proto.bar/worldofsurf/zones.html) · [Independent zone repository](https://github.com/ProtoAus/world-of-surf-zones) · [Refresh procedure](zone_library.md). The library selects native files by **public mirror digest**, not by the converter's catalogue filter. Only the surf/bhop conversions use that filter.
 
 ## Published review snapshot (P1831)
 

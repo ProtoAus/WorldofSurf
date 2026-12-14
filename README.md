@@ -16,6 +16,10 @@ things correctly; they are documentation, not the implementation.
 
 ---
 
+## Surf and bhop map zones
+
+[Download zone files by map, tier and timer](https://proto.bar/worldofsurf/zones.html) or [get the complete 7z](https://github.com/ProtoAus/world-of-surf-zones/releases/latest/download/world-of-surf-zones.7z). The [zone repository](https://github.com/ProtoAus/world-of-surf-zones) keeps the native JSON separate from review copies for Shavit-Surf-Timer and bhoptimer. Check the timing on your map build before using conversions for ranked runs.
+
 ## Player profiles and leaderboards
 
 Click a time's row in a player profile to open its map/track/leg, tier and style

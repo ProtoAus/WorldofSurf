@@ -328,6 +328,14 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(empty["ignored_inputs"], {"unlisted_stem": 2, "unsafe_stem": 1})
         self.assertEqual(list((self.root/"all-ignored/native").iterdir()), [])
 
+    def test_catalogue_mode_and_ahop_flags(self):
+        raw = self.catalogue([("ab_baume", "bhop", "-", 1)]).read_bytes()
+        for suffix in (b" 0", b" 1", b" 1 1"):
+            self.assertEqual(sz.load_catalogue(raw.rstrip()+suffix), sz.load_catalogue(raw))
+        for suffix in (b" 2", b" 1 extra", b" 0 1 1"):
+            with self.assertRaises(ValueError):
+                sz.load_catalogue(raw.rstrip()+suffix)
+
     def test_catalogue_malformed_and_colliding_rows_refused_before_output(self):
         catalogue = self.catalogue([("ab_baume", "bhop", "-", 1)])
         raw = catalogue.read_bytes()

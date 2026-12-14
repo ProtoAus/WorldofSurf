@@ -250,12 +250,13 @@ class PresentationTests(unittest.TestCase):
         with patch.object(present.os, "walk", side_effect=failed_walk):
             self.refused()
 
-    def test_all_nine_public_presentation_files(self):
+    def test_all_public_presentation_files(self):
         for name in present.PUBLIC_PRESENTATION:
             (self.source / name).write_bytes(b"public presentation")
         result = self.publish()
         self.assertEqual(set(result["changed"]), present.PUBLIC_PRESENTATION)
-        self.assertEqual(len(result["changed"]), 9)
+        self.assertEqual(len(result["changed"]), 11)
+        self.assertTrue({'zones.html', 'zoning.html'} <= set(result['changed']))
         self.assertEqual(present.manifest(self.old), self.expected)
 
     def test_stale_concurrent_guard_after_validation(self):
