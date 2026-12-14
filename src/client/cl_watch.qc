@@ -193,6 +193,7 @@ float  rec_wt_slider;            // the speed slider's own 0..1 position
 float  rec_wt_paused;
 float  rec_wt_lastreal;          // cltime at the previous frame
 float  rec_wt_clkerr;            // Patch 379: cltime advance not yet taken (Watch_Frame)
+float  rec_wt_subframe;          // P2330: rounding left after adding a video subframe to the replay timestamp
 
 /*
   The cursors.  Both are monotone in the common case -- playback only ever runs
@@ -4910,6 +4911,7 @@ void(float t) Watch_Seek =
 		HUD_AnchorBack(t);
 	ui_anch_stamp = t;
 	rec_wt_time = t;
+	rec_wt_subframe = 0;
 
 	// A seek can go either way, so every cursor is invalidated rather than
 	// nudged.  Watch_RecSeek notices it is ahead of the target and restarts from
@@ -7018,6 +7020,18 @@ void() Watch_Trainer =
 	trn_demo_ready = (i < WT_TRN_BUDGET);
 };
 
+// At 49 minutes the float clock advances in 1/4096 s increments. Adding
+// 1/3840 s afresh every frame loses 6.25% of the playback rate. Carry only
+// that rounding remainder, independently of the frame pacer's rec_wt_clkerr.
+void(float step) Watch_VideoStep =
+{
+	local float before, delta;
+	before = rec_wt_time;
+	delta = step + rec_wt_subframe;
+	rec_wt_time = before + delta;
+	rec_wt_subframe = delta - (rec_wt_time - before);
+};
+
 void(float navfocus) Watch_Frame =
 {
 	local float dt, i, dtcl, was;
@@ -7108,7 +7122,10 @@ void(float navfocus) Watch_Frame =
 	if (!rec_wt_paused)
 	{
 		was = rec_wt_time;
-		rec_wt_time = rec_wt_time + dt * rec_wt_rate;
+		if (vrec_state == 2)
+			Watch_VideoStep(dt * rec_wt_rate);
+		else
+			rec_wt_time = rec_wt_time + dt * rec_wt_rate;
 		if (rec_wt_time >= rec_wt_vt1)
 		{
 			rec_wt_time   = rec_wt_vt1;

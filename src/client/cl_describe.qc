@@ -683,6 +683,7 @@ void() Describe_Client =
 	cvar_setdescription("trig_io", "Debug: show what triggers fire and what they connect to.");
 	cvar_setdescription("hud_unlock_test", "Testing: preview an unlock pop-up. Optional <id>.");
 	cvar_setdescription("vidrec_ready", "Set by the game; leave it alone. Video recording: replay is ready.");
+	cvar_setdescription("vidrec_duration", "Set by the game; leave it alone. Video recording: expected seconds including the final hold.");
 	cvar_setdescription("vidrec_end", "Set by the game; leave it alone. Video recording: replay has ended.");
 	cvar_setdescription("vidrec_replay", "Set by the game; leave it alone. Video recording: which replay is loaded.");
 	cvar_setdescription("vidrec_cs", "Video recording helper: prep <hud>, go, or done. For capturing replay videos.");

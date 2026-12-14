@@ -18,6 +18,8 @@ float vrec_endat, vrec_menupaused, vrec_rate, vrec_hud;
 
 void() VRec_Init =
 {
+	registercvar("vidrec_duration", "0");
+	cvar_set("vidrec_duration", "0");
 	registercvar("vidrec_ready", "0");
 	registercvar("vidrec_end", "0");
 	registercvar("vidrec_replay", "");
@@ -29,6 +31,7 @@ void() VRec_Init =
 void() VRec_Shutdown =
 {
 	if (vrec_state >= 1) cvar_set("vidrec_end", "1");
+	cvar_set("vidrec_duration", "0");
 	cvar_set("vidrec_replay", "");
 	cvar_set("vidrec_ready", "0");
 };
@@ -107,6 +110,7 @@ void(float notmenu) VRec_Frame =
 
 float() VRec_ConsoleCommand =
 {
+	local float duration;
 	if (argv(0) != "vidrec_cs") return FALSE;
 	if (argv(1) == "prep")
 	{
@@ -125,6 +129,11 @@ float() VRec_ConsoleCommand =
 		vrec_state = 1;
 		vrec_endat = 0;
 		vrec_menupaused = FALSE;
+		// P2330: capture samples this once, after the menu applied this take's skip setting.
+		// Use the exact playback window, not the rounded times published for the menu.
+		duration = rec_wt_vt1 - rec_wt_vt0;
+		if (cvar("hud_watch_skipfail")) duration = duration - VRec_FailSkip();
+		cvar_set("vidrec_duration", ftos(max(0, duration) + 1)); // includes the final hold
 		cvar_set("vidrec_ready", "1");
 	}
 	else if (argv(1) == "go" && vrec_state == 1)
@@ -139,6 +148,7 @@ float() VRec_ConsoleCommand =
 		vrec_menupaused = FALSE;
 		vrec_state = 0;
 		vrec_hud = 0;
+		cvar_set("vidrec_duration", "0");
 		cvar_set("vidrec_ready", "0");
 		cvar_set("vidrec_end", "0");
 	}
