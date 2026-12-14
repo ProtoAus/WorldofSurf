@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2341 New Source map materials (14 Dec)
+
+- With TF2 and CS:GO Legacy installed, open the new local test map with automatic mounting on. Check the brickwork, beams and fence against the editor, then switch to another map and back. No need to enable those games permanently.
+
 ## P2336-P2337 Christmas visuals (14 Dec)
 - Record a replay that crosses deep start snow with r_xmas_drag 1. Look back in the video for two fresh tracks, not a trail already there on frame one. Check colour and contrast with the full map assets.
 - At surf_tensor2 spawn, toggle r_christmas 0, 1, 2. Rain should die out in a moment with Christmas on (including automatic in season) and return when off. Check another rainy map too.

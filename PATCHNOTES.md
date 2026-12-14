@@ -21,6 +21,10 @@
 
 ## next
 
+### P2341 Textures on new Source maps
+
+- New maps can use textures from installed copies of Team Fortress 2, CS:GO Legacy, Portal and Portal 2 without waiting for a map list update. Materials packed into the map still take priority over those games.
+
 ### P2340 Switching input devices
 
 - Windows can pick up a precision touchpad you connect after starting the game. Switching away and back no longer causes the input log to miss a fresh key press.
