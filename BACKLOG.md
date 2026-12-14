@@ -1,5 +1,9 @@
 # BACKLOG.md
 
+## Vulkan follow-up after P2347 (14 Dec 2026)
+- Water captures still redraw on Vulkan. Before sharing captures across frames, check all top-level views, including entity-only views that can overwrite a deferred backbuffer's targets. Check every sharing material supports the transform. Compare moving reflections against fresh captures at thin edges and grates, not just the final blended colour.
+- Recheck frame pacing on more drivers and on Windows. Check the upload barriers with Vulkan validation enabled. OpenGL and Vulkan still differ in weather and ground cover.
+
 ## Lex's 14 Dec list: what P2317-P2329 leave (worldofsurf-db)
 - The single-client crash rig (stock kitsune setpos + forward) raised no crash in a WOS-Client overlay, control too:
   P2322's hold / hat / floating-body / axe changes are compile- and read-checked only.

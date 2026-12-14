@@ -21,6 +21,10 @@
 
 ## next
 
+### P2347 Smoother Vulkan rendering
+
+- Vulkan can draw busy maps faster, especially on dedicated graphics cards. On Linux with NVIDIA and Wayland, the game also spends less time waiting between frames when tearing is enabled.
+
 ### P2346 No black screen at the end of a lobby load
 
 - When you join a lobby or it changes maps, the loading screen now stays up while the game prepares the first frame.
