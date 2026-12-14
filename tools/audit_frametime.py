@@ -27,6 +27,13 @@ typedef float vec3_t[3];
 #define VectorCopy(a,b) memcpy((b),(a),sizeof(vec3_t))
 typedef struct { float value; int ival; } cvar_t;
 static cvar_t r_frametime = {1,1}, r_frametime_seconds = {10,10}, r_frametime_window = {30,30}, idlefps = {0,0};
+/* The current sampler also feeds these consumers. Keep them off in the graph test. */
+#define CL_NetCapture_Active() false
+#define CL_NetCapture_Frame(now, throttled) ((void)0)
+#define net_graph ((cvar_t){0,0})
+#define r_pipelinehud ((cvar_t){0,0})
+#define ca_active 1
+#define cls ((struct {int state;}){ca_active})
 static struct {int activeapp;} vid = {true};
 static struct {vec3_t vieworg,viewangles;} r_refdef;
 static double clock_now;

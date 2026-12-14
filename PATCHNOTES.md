@@ -21,6 +21,9 @@
 
 ## next
 
+### P2357 More detail in frame-time reports
+- r_frametime_dump now shows your longest frame and how many frames took more than 8, 16, 33, 50 or 100 milliseconds.
+
 ### P2356 Faster OpenGL rendering
 - Improved frame rates on maps such as bhop_canals by skipping empty groups of map surfaces, without reducing detail.
 

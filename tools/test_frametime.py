@@ -15,7 +15,8 @@ DUMP_STUBS = r'''
 #include <stdarg.h>
 #define countof(x) ((int)(sizeof(x)/sizeof((x)[0])))
 #define CBT_CLIPBOARD 0
-static char clipboard[4096];
+#define R_Spikes_Append(out, size) ((void)0)
+static char clipboard[8192];
 static struct model_stub { const char *name; } model={"deterministic"};
 static struct { struct model_stub *worldmodel; } cl={&model};
 static const char *version_string(void) { return "source-bound test"; }
@@ -228,6 +229,23 @@ static void exact_dump_oracle(const char *name) {
     matched=row?sscanf(row,"  stutters (over %lfx the median, %lf ms): %d",&a,&b,&got_stutters):0;
     check(matched==3 && got_stutters==ns,"raw median-threshold stutters");
     check(matched==3 && fabs(b-threshold)<.0051,"nearest-rank median threshold");
+#ifdef FIXED
+    {
+        const int limits[]={8,16,33,50,100};
+        int got[5];
+        row=strstr(clipboard,"  frames over ");
+        matched=row?sscanf(row,"  frames over 8/16/33/50/100 ms: %d/%d/%d/%d/%d; max %lf ms",
+            &got[0],&got[1],&got[2],&got[3],&got[4],&a):0;
+        check(matched==6,"full-window hitch counts printed");
+        if(matched==6) {
+            for(j=0;j<5;j++) {
+                for(i=0;i<ft.count && sorted[i]>limits[j];i++) ;
+                check(got[j]==i,"strict cumulative hitch count");
+            }
+            check(fabs(a-sorted[0])<.0051,"exact window maximum");
+        }
+    }
+#endif
     check(strstr(clipboard,"exact raw samples")!=NULL,"exact raw label acted");
     check(strstr(clipboard,"nearest rank")!=NULL,"median rank convention disclosed");
     check(allocation_calls==alloc_before+1 && sort_calls==sort_before+1,"one explicit dump allocation/sort");
@@ -248,6 +266,18 @@ int main(void) {
     check(ft.count==FT_RING,"65536 half-ms samples acted");
     check(allocation_calls==alloc_before && sort_calls==sort_before,"no sampler/stats heap or sort");
     exact_dump_oracle("half ms at capacity");
+    t=clock_now; /* Dump work advanced the clock and rebased the sampler. */
+    for(i=0;i<15;i++){t+=.101;sample(t,FT_RING+i+1);}
+    check(ft.count==FT_RING && ft.head==15,"wrapped capacity stimulus acted");
+    exact_dump_oracle("more than eight hitches across ring wrap");
+    reset(120);sample(.008,1);sample(.024,2);sample(.057,3);sample(.107,4);sample(.207,5);
+    check(ft.count==5 && ft.ms[0]==8 && ft.ms[1]==16 && ft.ms[2]==33 && ft.ms[3]==50 && ft.ms[4]==100,
+          "exact threshold samples acted");
+    exact_dump_oracle("strict boundaries");
+    reset(1);sample(.15,1);vid.activeapp=false;idlefps.value=10;sample(1.2,2);
+    vid.activeapp=true;sample(1.21,3);
+    check(ft.count==1 && ft.ms[1]==10,"old hitch expired and idle gap excluded");
+    exact_dump_oracle("only retained active frames");
     reset(120);t=0;
     for(i=0;i<998;i++){t+=.0005;sample(t,i+1);}
     t+=.01;sample(t,999);t+=.1;sample(t,1000);
@@ -287,7 +317,7 @@ def main():
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--audit-tool',type=Path,default=Path(__file__).with_name('audit_frametime.py'))
     p.add_argument('--out',type=Path,required=True)
-    p.add_argument('--fixed',action='store_true',help='exercise slot identity, exclusion reporting and explicit tail labels')
+    p.add_argument('--fixed',action='store_true',help='exercise slot identity, exclusions, explicit tail labels and hitch counts')
     p.add_argument('--cc',help='GCC-compatible compiler; default uses the supported UCRT compiler on Windows, else gcc/cc')
     a=p.parse_args()
     a.out=a.out.resolve()
