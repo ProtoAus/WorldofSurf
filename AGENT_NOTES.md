@@ -16,11 +16,15 @@
   (SV_InevRow). `cmd timer`'s check lines (journal, jrnident, ruleset, inprof, inguard, inlapse, mapcrc, movebnd,
   clock wall/debt, mouse counts, and the `tick:` rate/clock/gap columns) print on a lobby only with sv_cheats or
   developer.
-- A lobby's owner archive (P1559 history, the Local tab) lists and sends `<rec>.own`, made a few frames after the
+- A lobby's owner archive (P1559 history, the Local tab) lists and sends `<rec>.o`, made a few frames after the
   finish by Ar3_* (sv_archive_stream.qc): `flags` through Lobby_FlagsShown, the DROP records of surfd/recpublic.py
   (P2292) left out, `movetickrate 0` / `clock sampled` rewritten as recpublic does. The .rec is unchanged and gets
-  no seal; `<rec>.own.todo` holds an unfinished copy across a map change. A downloaded history file is that copy:
+  no seal; `<rec>.o.todo` holds an unfinished copy across a map change. A downloaded history file is that copy:
   compare the server's .rec, not it. Files sealed before P2291 are still sent as they are.
+- P2338: the usual sidecars are `.owner`, `.owner.pending` and `.todo`. At MAX_QPATH (128 bytes including NUL)
+  only the suffix that would overflow becomes `.os`, `.op` or `.ot` respectively. Temporary writes use data/parts.
+  `python3 -B tools/test_archive_copy.py --work-root <owned-root> --compiler <fteqcc> --server <fteqw-sv>` runs a
+  synthetic server check. `tools/test_ar3_drop.py` compares the source key sets without a server or player files.
 
 ## P2175/P2177 input reasons and run marks: what they do to arms (6 Dec 2026)
 

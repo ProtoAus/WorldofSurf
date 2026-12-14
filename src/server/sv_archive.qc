@@ -137,6 +137,26 @@ void(string path) Archive_PruneSeals =
 	search_end(h);
 };
 
+// The final sidecar fits even when adding a port and .part to its name would not.
+// Shared data/: separate each lobby's writes, and keep a map restart's scratch name stable.
+string(string path, string kind) Archive_Part =
+{
+	return sprintf("data/parts/archive-p%d-%s-%s.part", cvar("sv_port"), kind, digest_hex("SHA256", path));
+};
+
+// Preserve existing file names. Only shorten a suffix where the old name
+// could never be renamed into place (MAX_QPATH includes the terminating NUL).
+#define ARCHIVE_QPATH 128
+string(string path, string suffix, string shortname) Archive_Sidecar =
+{
+	local string name;
+	name = strcat(path, suffix);
+	if (memstrsize(name) >= ARCHIVE_QPATH) return strcat(path, shortname);
+	return name;
+};
+string(string path) Archive_SealPath = { return Archive_Sidecar(path, ".owner", ".os"); };
+string(string path) Archive_PendingPath = { return Archive_Sidecar(path, ".owner.pending", ".op"); };
+
 // Server-private adjacent metadata, never included in a list or transfer.
 // A failed seal leaves the original stage intact but grants no retrieval.
 void(entity e, string path, float buf) Archive_Seal =
@@ -171,7 +191,7 @@ void(entity e, string path, float buf) Archive_Seal =
 		Ar3_Begin(e, path);
 		return;
 	}
-	partial = strzone(sprintf("%s.owner-p%d-%d.part", path, cvar("sv_port"), num_for_edict(e)));
+	partial = strzone(Archive_Part(path, "seal"));
 	fh = fopen(partial, FILE_WRITE);
 	if (fh >= 0)
 	{
@@ -179,8 +199,8 @@ void(entity e, string path, float buf) Archive_Seal =
 		fputs(fh, sprintf("%d\n", size));
 		fputs(fh, strcat(digest_hex("SHA256", "FTESurf owner-stage path v1|", path), "\n"));
 		fclose(fh);
-		fremove(strcat(path, ".owner"));
-		if (frename(partial, strcat(path, ".owner")) != 0) fremove(partial);
+		fremove(Archive_SealPath(path));
+		if (frename(partial, Archive_SealPath(path)) != 0) fremove(partial);
 	}
 	strunzone(partial); strunzone(hash); strunzone(id);
 };
@@ -200,7 +220,7 @@ void(string id, string path) Archive_SealAs =
 	fh = fopen(path, FILE_READ);
 	if (fh < 0) { strunzone(id); strunzone(hash); return; }
 	size = fsize(fh); fclose(fh);
-	partial = strzone(sprintf("%s.owner-p%d.part", path, cvar("sv_port")));
+	partial = strzone(Archive_Part(path, "seal"));
 	fh = fopen(partial, FILE_WRITE);
 	if (fh >= 0)
 	{
@@ -209,7 +229,7 @@ void(string id, string path) Archive_SealAs =
 		fputs(fh, strcat(digest_hex("SHA256", "FTESurf owner-stage path v1|", path), "\n"));
 		fclose(fh);
 		// No remove/replace: a completed history path is immutable.
-		if (frename(partial, strcat(path, ".owner")) != 0) fremove(partial);
+		if (frename(partial, Archive_SealPath(path)) != 0) fremove(partial);
 	}
 	strunzone(partial); strunzone(hash); strunzone(id);
 };
@@ -240,8 +260,8 @@ string(string fn) Archive_Source =
 	local string copy;
 	if (!Lobby_Active() || !FS_StreamFiles()) return fn;
 	copy = strcat(fn, AR3_EXT);
-	if (FS_WritePathStatus(strcat(copy, ".owner")) == 1) return copy;
-	if (FS_WritePathStatus(strcat(copy, ".owner.pending")) == 1) return copy;
+	if (FS_WritePathStatus(Archive_SealPath(copy)) == 1) return copy;
+	if (FS_WritePathStatus(Archive_PendingPath(copy)) == 1) return copy;
 	return fn;
 };
 
@@ -252,7 +272,7 @@ string(entity e, string path) Archive_CheckedSeal =
 	ar_checked_size = 0;
 	id = Archive_Identity(e);
 	if (!strcmp(id, "")) return "";
-	fh = fopen(strcat(path, ".owner"), FILE_READ);
+	fh = fopen(Archive_SealPath(path), FILE_READ);
 	if (fh < 0) return "";
 	version = fgets(fh); owner = fgets(fh); hash = fgets(fh);
 	size = stof(fgets(fh)); binding = fgets(fh); fclose(fh);

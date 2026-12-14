@@ -40,19 +40,19 @@ float(string path, int size, string id) Ar2_WritePending =
 	local float fh, status;
 	local string tmp;
 	if (!SV_RecIsHex(id, 64) || size < 1i || size > FS_ARCHIVE_BYTES) return FALSE;
-	if (FS_WritePathStatus(strcat(path, ".owner")) != 0) return FALSE;
-	status = FS_WritePathStatus(strcat(path, ".owner.pending"));
+	if (FS_WritePathStatus(Archive_SealPath(path)) != 0) return FALSE;
+	status = FS_WritePathStatus(Archive_PendingPath(path));
 	if (status == 1) return Ar2_Pending(path, size, id);
 	if (status != 0) return FALSE;
-	tmp = strzone(strcat(path, ".owner.pending.part"));
+	tmp = strzone(Archive_Part(path, "pending"));
 	if (FS_WritePathStatus(tmp) != 0) { strunzone(tmp); return FALSE; }
 	fh = fopen(tmp, FILE_WRITE);
 	if (fh < 0) { strunzone(tmp); return FALSE; }
 	fputs(fh, strcat(AR2_PENDING, "\n", id, "\n", itos(size), "\n"));
 	fputs(fh, strcat(Ar2_PendingKey(path, size, id), "\n")); fclose(fh);
-	if (FS_WritePathStatus(strcat(path, ".owner.pending")) != 0)
+	if (FS_WritePathStatus(Archive_PendingPath(path)) != 0)
 	{ fremove(tmp); strunzone(tmp); return FALSE; }
-	if (frename(tmp, strcat(path, ".owner.pending")) != 0)
+	if (frename(tmp, Archive_PendingPath(path)) != 0)
 	{ fremove(tmp); strunzone(tmp); return FALSE; }
 	strunzone(tmp);
 	return Ar2_Pending(path, size, id);
@@ -62,7 +62,7 @@ float(string path, int size, string id) Ar2_Pending =
 {
 	local float fh, ok;
 	local string version, owner, count, bind;
-	fh = fopen(strcat(path, ".owner.pending"), FS_FILE_READSTREAM);
+	fh = fopen(Archive_PendingPath(path), FS_FILE_READSTREAM);
 	if (fh < 0) return FALSE;
 	version = strzone(fgets(fh)); owner = strzone(fgets(fh));
 	count = strzone(fgets(fh)); bind = strzone(fgets(fh)); fclose(fh);
@@ -76,7 +76,7 @@ float(string path, int size, string id, string hash) Ar2_SealMatches =
 {
 	local float fh, ok;
 	local string version, owner, count, digest, bind;
-	fh = fopen(strcat(path, ".owner"), FS_FILE_READSTREAM);
+	fh = fopen(Archive_SealPath(path), FS_FILE_READSTREAM);
 	if (fh < 0) return FALSE;
 	version = strzone(fgets(fh)); owner = strzone(fgets(fh)); digest = strzone(fgets(fh));
 	count = strzone(fgets(fh)); bind = strzone(fgets(fh)); fclose(fh);
@@ -91,22 +91,22 @@ float(string path, int size, string id, string hash) Ar2_Publish =
 	local float fh;
 	local string tmp;
 	if (!SV_RecIsHex(id, 64) || !SV_RecIsHex(hash, 64) || size < 1i || size > FS_ARCHIVE_BYTES) return FALSE;
-	if (FS_WritePathStatus(strcat(path, ".owner")) != 0) return FALSE;
+	if (FS_WritePathStatus(Archive_SealPath(path)) != 0) return FALSE;
 	if (!Ar2_Pending(path, size, id)) return FALSE;
-	tmp = strzone(strcat(path, ".owner.part"));
+	tmp = strzone(Archive_Part(path, "seal"));
 	if (FS_WritePathStatus(tmp) != 0) { strunzone(tmp); return FALSE; }
 	fh = fopen(tmp, FILE_WRITE);
 	if (fh < 0) { strunzone(tmp); return FALSE; }
 	// Exactly the existing v2 seal: version, proven owner, full hash, size, path.
 	fputs(fh, strcat("owner-stage-v2\n", id, "\n", hash, "\n", itos(size), "\n"));
 	fputs(fh, strcat(Ar2_PathKey(path), "\n")); fclose(fh);
-	if (FS_WritePathStatus(strcat(path, ".owner")) != 0)
+	if (FS_WritePathStatus(Archive_SealPath(path)) != 0)
 	{ fremove(tmp); strunzone(tmp); return FALSE; }
-	if (frename(tmp, strcat(path, ".owner")) != 0)
+	if (frename(tmp, Archive_SealPath(path)) != 0)
 	{ fremove(tmp); strunzone(tmp); return FALSE; }
 	strunzone(tmp);
 	if (!Ar2_SealMatches(path, size, id, hash)) return FALSE;
-	fremove(strcat(path, ".owner.pending"));
+	fremove(Archive_PendingPath(path));
 	return TRUE;
 };
 
@@ -127,13 +127,13 @@ float(entity e, string path) Ar2_Authority =
 	disk = FS_StreamSize(fh); fclose(fh);
 	if (disk < (__int64)1i || disk > (__int64)FS_ARCHIVE_BYTES) return FALSE;
 	size = (int)disk;
-	if (FS_WritePathStatus(strcat(path, ".owner")) == 0)
+	if (FS_WritePathStatus(Archive_SealPath(path)) == 0)
 	{
 		if (!Ar2_Pending(path, size, id)) return FALSE;
 		ar2_checked_size = size; ar2_checked_pending = TRUE;
 		return TRUE;
 	}
-	fh = fopen(strcat(path, ".owner"), FS_FILE_READSTREAM);
+	fh = fopen(Archive_SealPath(path), FS_FILE_READSTREAM);
 	if (fh < 0) return FALSE;
 	version = strzone(fgets(fh)); owner = strzone(fgets(fh)); hash = strzone(fgets(fh));
 	count = strzone(fgets(fh)); bind = strzone(fgets(fh)); fclose(fh);
@@ -423,11 +423,12 @@ float(entity e, float argc) Archive_StreamCommand =
   waits. The client uses the copy for its own history, replays and Local tab only.
 */
 #define AR3_TODO "owner-copy-todo-v1"
-#define AR3_CHUNK 2048i         // bytes read at a line's start; a longer line is copied in pieces
-#define AR3_STEPS 128           // lines (or pieces) a frame, one job at a time
+#define AR3_CHUNK 2048i         // preserve the header rewrite limit and long-line pieces
+#define AR3_LINES 1024          // bound VM work even for a block of empty lines
 #define AR3_JOBS 64
 .float ar3_rfh, ar3_wfh, ar3_head, ar3_start, ar3_keep;
-.int ar3_size, ar3_at;
+.int ar3_size, ar3_at, ar3_written;
+float ar3_lines;
 .string ar3_path, ar3_id, ar3_tick, ar3_leg;
 .entity ar3_next;
 entity ar3_first, ar3_last;
@@ -440,7 +441,8 @@ string(string path, int size, string id) Ar3_TodoKey =
 	return digest_hex("SHA256", AR3_TODO, "|", id, "|", path, "|", itos(size));
 };
 
-string(string path) Ar3_Part = { return sprintf("%s%s.p%d.part", path, AR3_EXT, cvar("sv_port")); };
+string(string path) Ar3_Part = { return Archive_Part(path, "copy"); };
+string(string path) Ar3_TodoPath = { return Archive_Sidecar(strcat(path, AR3_EXT), ".todo", ".ot"); };
 
 // TRUE, with ar3_todo_id/_size, when path's todo is whole and names path.
 float(string path) Ar3_Todo =
@@ -450,7 +452,7 @@ float(string path) Ar3_Todo =
 	local string version, owner, count, bind;
 	if (strcmp(ar3_todo_id, "")) strunzone(ar3_todo_id);
 	ar3_todo_id = ""; ar3_todo_size = 0i;
-	fh = fopen(strcat(path, AR3_EXT, ".todo"), FS_FILE_READSTREAM);
+	fh = fopen(Ar3_TodoPath(path), FS_FILE_READSTREAM);
 	if (fh < 0) return FALSE;
 	version = strzone(fgets(fh)); owner = strzone(fgets(fh));
 	count = strzone(fgets(fh)); bind = strzone(fgets(fh)); fclose(fh);
@@ -466,15 +468,17 @@ float(string path, int size, string id) Ar3_WriteTodo =
 {
 	local float fh;
 	local string copy, tmp;
+	// Even the three short suffixes need room. Do not queue a copy we cannot seal.
+	if (memstrsize(strcat(path, AR3_EXT, ".os")) >= ARCHIVE_QPATH) return FALSE;
 	copy = strzone(strcat(path, AR3_EXT));
 	// A recording written again under its name (the same time) must not keep the last copy.
-	fremove(strcat(copy, ".owner")); fremove(strcat(copy, ".owner.pending")); fremove(copy);
-	tmp = strzone(sprintf("%s.todo.p%d.part", copy, cvar("sv_port")));
+	fremove(Archive_SealPath(copy)); fremove(Archive_PendingPath(copy)); fremove(copy);
+	tmp = strzone(Archive_Part(path, "todo"));
 	fh = fopen(tmp, FILE_WRITE);
 	if (fh < 0) { strunzone(tmp); strunzone(copy); return FALSE; }
 	fputs(fh, strcat(AR3_TODO, "\n", id, "\n", itos(size), "\n"));
 	fputs(fh, strcat(Ar3_TodoKey(path, size, id), "\n")); fclose(fh);
-	if (frename(tmp, strcat(copy, ".todo")) != 0) { fremove(tmp); strunzone(tmp); strunzone(copy); return FALSE; }
+	if (frename(tmp, Ar3_TodoPath(path)) != 0) { fremove(tmp); strunzone(tmp); strunzone(copy); return FALSE; }
 	strunzone(tmp); strunzone(copy);
 	return Ar3_Todo(path);
 };
@@ -546,43 +550,29 @@ string(entity j, string text) Ar3_HeadLine =
 	return strcat(text, "\n");
 };
 
-// One line, or a piece of a longer one: -1 failed, 0 more, 1 the copy is whole.
-float(entity j) Ar3_Step =
+// One line or continuation. Keep the decision for a long record until its newline.
+float(entity j, string s, float whole) Ar3_Line =
 {
-	local void *buf;
-	local int n, len, want;
-	local float nl, sp, whole;
-	local string s, key, text, line;
-	if (j.ar3_at >= j.ar3_size) return 1;
-	want = j.ar3_size - j.ar3_at;
-	if (want > AR3_CHUNK) want = AR3_CHUNK;
-	buf = memalloc(AR3_CHUNK + 4i);     // zero tail ends the string
-	if (!buf) return -1;
-	fseek(j.ar3_rfh - 1, j.ar3_at);
-	n = fread(j.ar3_rfh - 1, buf, want);
-	s = (string)buf;
-	if (n != want || memstrsize(s) != (float)n) { memfree(buf); return -1; }     // short, or a NUL byte
-	nl = strstrofs(s, "\n", 0);
-	whole = (nl >= 0);
-	len = whole ? (int)nl + 1i : n;
-	line = "";
+	local int len;
+	local float sp, end;
+	local string key, text, line;
+	line = s;
 	if (j.ar3_start)
 	{
+		end = strlen(s) - whole;
 		sp = strstrofs(s, " ", 0);
-		if (sp < 0 || (whole && (sp > nl)))
-			sp = whole ? nl : (float)n;
+		if (sp < 0) sp = end;
 		key = substring(s, 0, sp);
 		j.ar3_keep = !Ar3_Drop(key);
 		if (j.ar3_keep)
 		if (j.ar3_head)
 		{
-			text = substring(s, 0, whole ? nl : (float)n);
+			text = substring(s, 0, end);
 			if (whole && !strcmp(text, "begin"))
 				j.ar3_head = FALSE;
 			else if (!strcmp(key, "flags") || !strcmp(key, "movetickrate") || !strcmp(key, "clock"))
 			{
-				if (whole)
-					line = Ar3_HeadLine(j, text);
+				line = whole ? Ar3_HeadLine(j, text) : "";
 				j.ar3_keep = (strlen(line) > 0);
 			}
 			else if (whole && (!strcmp(key, "tickrate") || !strcmp(key, "leg")))
@@ -595,16 +585,43 @@ float(entity j) Ar3_Step =
 	}
 	if (j.ar3_keep)
 	{
-		if (strlen(line))
-			fputs(j.ar3_wfh - 1, line);
-		else if (fwrite(j.ar3_wfh - 1, buf, len) != len)
-		{
-			memfree(buf); return -1;
-		}
+		len = (int)memstrsize(line);
+		if (len > FS_ARCHIVE_BYTES - j.ar3_written) return FALSE;
+		if (fwrite(j.ar3_wfh - 1, (void *)line, len) != len) return FALSE;
+		j.ar3_written = j.ar3_written + len;
+	}
+	j.ar3_start = whole;
+	return TRUE;
+};
+
+// Consume complete lines from one read. Re-read a short tail from the start of
+// its line next time so a split key is never mistaken for a different record.
+float(entity j) Ar3_Step =
+{
+	local void *buf;
+	local int n, want;
+	local float at, nl, next, chars;
+	local string s, piece;
+	want = j.ar3_size - j.ar3_at;
+	if (want > AR3_CHUNK) want = AR3_CHUNK;
+	buf = memalloc(AR3_CHUNK + 4i);
+	if (!buf) return -1;
+	fseek(j.ar3_rfh - 1, j.ar3_at);
+	n = fread(j.ar3_rfh - 1, buf, want);
+	s = (string)buf;
+	if (n != want || memstrsize(s) != (float)n) { memfree(buf); return -1; }
+	at = 0; chars = strlen(s);
+	while (at < chars && ar3_lines < AR3_LINES)
+	{
+		nl = strstrofs(s, "\n", at);
+		if (nl < 0 && at > 0) break;
+		next = (nl < 0) ? chars : nl + 1;
+		piece = substring(s, at, next - at);
+		if (!Ar3_Line(j, piece, nl >= 0)) { memfree(buf); return -1; }
+		j.ar3_at = j.ar3_at + (int)memstrsize(piece);
+		at = next; ar3_lines = ar3_lines + 1;
 	}
 	memfree(buf);
-	j.ar3_at = j.ar3_at + len;
-	j.ar3_start = whole;
 	return (j.ar3_at >= j.ar3_size) ? 1 : 0;
 };
 
@@ -628,8 +645,21 @@ float(entity j) Ar3_Open =
 	strunzone(part);
 	if (fh < 0) return FALSE;
 	j.ar3_wfh = fh + 1;
-	j.ar3_at = 0i; j.ar3_head = j.ar3_start = TRUE; j.ar3_keep = FALSE;
+	j.ar3_at = j.ar3_written = 0i; j.ar3_head = j.ar3_start = TRUE; j.ar3_keep = FALSE;
 	return TRUE;
+};
+
+// A buffered write can succeed and still come up short on close. Reopen the
+// actual part, not the source (dropped and rewritten lines change the length).
+float(entity j, string part) Ar3_Complete =
+{
+	local float fh, ok;
+	if (j.ar3_at != j.ar3_size || j.ar3_written < 1i) return FALSE;
+	fh = fopen(part, FS_FILE_READSTREAM);
+	if (fh < 0) return FALSE;
+	ok = (FS_StreamSize(fh) == (__int64)j.ar3_written);
+	fclose(fh);
+	return ok;
 };
 
 // Publish (ok) or drop the head job's copy. A failed copy ends its todo: that recording is not listed.
@@ -651,6 +681,7 @@ void(entity j, float ok) Ar3_End =
 			return;         // written again meanwhile: the next frame copies the new one
 		}
 	}
+	if (ok) ok = Ar3_Complete(j, part);
 	if (ok)
 	if (frename(part, copy) != 0)
 		ok = FALSE;
@@ -658,7 +689,7 @@ void(entity j, float ok) Ar3_End =
 		Archive_SealAs(j.ar3_id, copy);
 	else
 		fremove(part);
-	fremove(strcat(copy, ".todo"));
+	fremove(Ar3_TodoPath(j.ar3_path));
 	strunzone(part); strunzone(copy);
 	ar3_first = j.ar3_next;
 	if (ar3_last == j) ar3_last = world;
@@ -672,7 +703,8 @@ void(entity j, float ok) Ar3_End =
 void() Ar3_Frame =
 {
 	local entity j;
-	local float i, r;
+	local float r;
+	local int budget;
 	j = ar3_first;
 	if (j == world) return;
 	if (!j.ar3_rfh)
@@ -681,8 +713,8 @@ void() Ar3_Frame =
 		Ar3_End(j, FALSE);
 		return;
 	}
-	r = 0;
-	for (i = 0; i < AR3_STEPS; i = i + 1)
+	r = 0; ar3_lines = 0;
+	for (budget = FS_ARCHIVE_WORK; budget > 0i && ar3_lines < AR3_LINES; budget = budget - AR3_CHUNK)
 	{
 		r = Ar3_Step(j);
 		if (r) break;
@@ -695,7 +727,7 @@ void() Ar3_Frame =
 float(entity e, string path) Ar3_Wait =
 {
 	if (!Lobby_Active() || !FS_StreamFiles()) return FALSE;
-	if (FS_WritePathStatus(strcat(path, AR3_EXT, ".todo")) != 1) return FALSE;
+	if (FS_WritePathStatus(Ar3_TodoPath(path)) != 1) return FALSE;
 	if (!Ar3_Todo(path) || strcmp(ar3_todo_id, e.ar_identity)) return FALSE;
 	Ar3_Queue(path);
 	e.ar_until = time + 60;

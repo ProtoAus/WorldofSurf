@@ -58,16 +58,11 @@ causes below are the reports' evidence, not yet reproduced unless said.
   winter_chunks.py run again or the chunk boxes no longer match.
 - Vulkan: none of the deep snow, the chunked caps or the snow PVS mask (GLSL only, as P2287).
 
-## P2291 owner-copy follow-ups (12 Dec 2026)
-- Owner copies (sv_archive_stream.qc Ar3_*) move ~9 KB a frame (AR3_STEPS counts lines): a 300 MB run takes minutes
-  and other finishers' copies on that lobby wait behind it. Budget by bytes or let small jobs go first.
-- A full disk can seal a truncated copy: the write loop does not compare bytes written with the part's size before the
-  rename in Ar3_End.
-- data/runs history is never pruned and the copies double its growth; nothing removes orphaned `<rec>.o`,
-  `<rec>.o.p<port>.part` or stale `.todo` files. Needs a cleanup sweep.
-- Temporary names still sit beside the recording; paths near 107 characters cannot get a seal (P1705 follow-up: make
-  temporary files in data/parts under short names, then rename).
-- No test checks that Ar3_Drop matches surfd/recpublic.py's DROP list.
+## P2291 owner-copy retention (14 Dec 2026)
+- Set a retention policy for abandoned copies, old parts and stale todos before enabling any cleanup. P2338's
+  `python3 tools/archive_usage.py /path/to/data/runs [--budget-bytes N]` reports aggregate logical bytes and
+  orphan candidates only. An in-flight copy or a map restart can look abandoned. Never prune original recordings.
+  New hashed parts in data/parts are outside the inventory. Owner copies require a source path of at most 122 bytes.
 
 ## P2289 input follow-ups (12 Dec 2026)
 - X11: the "a pointer has moved" latch (gl_vidlinuxglx.c x11_realmoved) is never cleared when that device leaves, unlike
@@ -711,9 +706,6 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
 
 
 ## P1705 follow-ups (21 Nov, worldofsurf-2c)
-- Game: Archive_Seal / Archive_SealFile (sv_archive.qc) still lose the owner seal when `<run>.rec.owner-p<port>-<n>.part`
-  exceeds MAX_QPATH (7 of 4632 recordings since 1 Nov; Archive_Seal removes the old `.owner` first). Write the part
-  under data/parts/ or check FS_WritePathStatus first, as sv_archive_stream.qc does. Then those runs can be fetched again.
 - Engine: P1853 made FS_EnumerateFilesEachSys skip a NULL/empty match. Left: a NULL guard at the top of FS_NativePath
   would cover future callers; common.h's "0 on success" comment on FS_Rename/FS_Remove is wrong (both return true).
 - P1704 first real try: Markbeaton54's 0.1.55 client POSTed a world-record view at 12:14:28Z and nginx answered 408

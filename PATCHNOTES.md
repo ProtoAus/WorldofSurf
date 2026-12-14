@@ -21,6 +21,10 @@
 
 ## next
 
+### P2338 More reliable lobby replays
+
+- Your replay is ready to download sooner after a long run. Fixed missing copies on long map names and stopped incomplete copies from appearing in your history.
+
 ### P2337 No rain during Christmas
 
 - Maps like surf_tensor2 stop raining while Christmas is active, whether you turn it on yourself or let it follow the calendar.
