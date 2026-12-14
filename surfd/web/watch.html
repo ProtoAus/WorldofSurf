@@ -35,6 +35,7 @@
   <div class="whead">
     <h1 id="wtitle">Watch a run</h1>
     <div id="wtime" class="wtime"></div>
+    <button id="wcontentlink" class="wcontentlink" type="button" aria-controls="wcontent">Map content</button>
   </div>
 
   <div id="wstage" class="wstage">
@@ -121,7 +122,11 @@
     </section>
     <section id="wfiles" class="wcard wfiles">
       <h2>Map files</h2>
-      <p>The 3D map downloads in the background. Play or scrub the overhead route while it loads.</p>
+      <div id="wcontent" class="wcontent" tabindex="-1">
+        <strong id="wsummary" role="status">No game installation needed for playback.</strong>
+        <p id="wadvice" class="small">Play or scrub the route while the 3D map loads.</p>
+        <details id="wdetails" hidden><summary id="wcounts"></summary><ul id="wmissing"></ul></details>
+      </div>
       <p class="wpathrow"><button id="wretry" class="wbtn" type="button" disabled>Retry 3D map</button>
         <button id="wpickmaps" class="wbtn" type="button" disabled>Choose WOS maps folder…</button>
         <button id="wpickbsp" class="wbtn" type="button" disabled>Choose BSP file…</button></p>
@@ -129,7 +134,11 @@
       <input id="wmapdir" type="file" webkitdirectory hidden>
       <input id="wbsp" type="file" accept=".bsp" hidden>
       <h3>Optional: textures from Steam games</h3>
-      <p>The map uses its own textures first. Missing textures get patterned colours by default. Connect Counter-Strike: Source, Half-Life 2, or Momentum Mod Playtest to use your original textures where available.</p>
+      <p>The map’s own files come first. Connect a game you own to fill gaps. Otherwise the viewer uses World of Surf colours and replacement patterns where available.</p>
+      <details class="small"><summary>Which folder should I choose?</summary>
+        <p>Inside <code>steamapps/common</code>, choose Counter-Strike Source, Half-Life 2 (including Episodes), Momentum Mod Playtest, Team Fortress 2, Portal or Portal 2.</p>
+        <p>For CS:GO Legacy, choose <code>csgo legacy/csgo</code> or the original <code>Counter-Strike Global Offensive/csgo</code> with <code>gameinfo.txt</code> and the VPK files. CS2’s <code>game/csgo</code> won’t work.</p>
+      </details>
       <label class="small">Common Steam locations
         <select id="wsteamchoices">
           <option value="linux" data-path="~/.local/share/Steam/steamapps/common">Linux (including CachyOS)</option>

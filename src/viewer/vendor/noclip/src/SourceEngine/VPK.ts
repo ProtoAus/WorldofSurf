@@ -34,7 +34,7 @@ export function parseVPKDirectory(buffer: ArrayBufferSlice): VPKDirectory {
         idx = 0x0C;
     } else if (version === 0x02) {
         const embeddedChunkSize = view.getUint32(0x0C, true);
-        assert(embeddedChunkSize === 0);
+        assert(0x1C + directorySize + embeddedChunkSize <= buffer.byteLength);
         const chunkHashesSize = view.getUint32(0x10, true);
         const selfHashesSize = view.getUint32(0x14, true);
         const signatureSize = view.getUint32(0x18, true);
@@ -43,6 +43,8 @@ export function parseVPKDirectory(buffer: ArrayBufferSlice): VPKDirectory {
         throw new Error("whoops");
     }
 
+    // WOS: VPK 0x7fff chunks live after the tree inside the directory file.
+    const dataStart = idx + directorySize;
     // Parse directory.
 
     let maxPackFile = 0;
@@ -82,7 +84,7 @@ export function parseVPKDirectory(buffer: ArrayBufferSlice): VPKDirectory {
                     if (packFileIdx === 0xFFFF)
                         break;
 
-                    if (packFileIdx !== 0x07FF)
+                    if (packFileIdx !== 0x7FFF)
                         maxPackFile = Math.max(maxPackFile, packFileIdx);
 
                     const chunkOffset = view.getUint32(idx + 0x00, true);
@@ -92,7 +94,7 @@ export function parseVPKDirectory(buffer: ArrayBufferSlice): VPKDirectory {
                     if (chunkSize === 0)
                         continue;
 
-                    chunks.push({ packFileIdx, chunkOffset, chunkSize });
+                    chunks.push({ packFileIdx, chunkOffset: packFileIdx === 0x7FFF ? dataStart + chunkOffset : chunkOffset, chunkSize });
                 }
 
                 // Read metadata.
@@ -115,7 +117,8 @@ export class VPKMount {
 
     private fetchChunk(dataFetcher: DataFetcher, chunk: VPKFileEntryChunk, abortedCallback: AbortedCallback, debugName: string): Promise<ArrayBufferSlice> {
         const packFileIdx = chunk.packFileIdx, rangeStart = chunk.chunkOffset, rangeSize = chunk.chunkSize;
-        return dataFetcher.fetchData(`${this.basePath}_${leftPad('' + packFileIdx, 3, '0')}.vpk`, { debugName, rangeStart, rangeSize, abortedCallback });
+        const part = packFileIdx === 0x7FFF ? 'dir' : leftPad('' + packFileIdx, 3, '0');
+        return dataFetcher.fetchData(`${this.basePath}_${part}.vpk`, { debugName, rangeStart, rangeSize, abortedCallback });
     }
 
     public findEntry(path: string): VPKFileEntry | null {
@@ -144,7 +147,7 @@ export class VPKMount {
         if (chunks.length === 1 && entry.metadataChunk === null)
             return chunks[0];
 
-        const buf = new Uint8Array(metadataSize + size);
+        const buf = new Uint8Array(size);
 
         let offs = 0;
 

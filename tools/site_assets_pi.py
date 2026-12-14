@@ -17,7 +17,7 @@ import sys
 import uuid
 
 SITE = Path('/srv/nvme/ftesurf-site')
-FILES = frozenset(('site.js', 'dl.js', 'zoning.js', 'site.css'))
+FILES = frozenset(('site.js', 'dl.js', 'zoning.js', 'site.css', 'viewer-index.json'))
 MAX_FILE = 128 * 1024 * 1024
 MAX_TOTAL = 512 * 1024 * 1024
 MAX_ENTRIES = 20000

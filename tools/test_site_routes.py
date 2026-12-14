@@ -92,6 +92,7 @@ class SiteRoutes(unittest.TestCase):
             'anticheat.html': (ROOT / 'src/release/site/anticheat.html').read_bytes(),
             'site.css': (ROOT / 'src/release/site/site.css').read_bytes(),
             'site.js': (ROOT / 'src/release/site/site.js').read_bytes(),
+            'viewer-index.json': (ROOT / 'src/release/site/viewer-index.json').read_bytes(),
             'favicon.svg': (ROOT / 'src/release/site/favicon.svg').read_bytes(),
             'BebasNeueRegular.ttf': (ROOT / 'ftesurf/gfx/fonts/BebasNeueRegular.ttf').read_bytes(),
             'update.json': b'{"fixture":"not a signed feed","game":"ftesurf"}\n',
@@ -236,7 +237,8 @@ http {
         types = {'index.html': 'text/html', 'anticheat.html': 'text/html',
                  'site.css': 'text/css', 'site.js': 'application/javascript',
                  'favicon.svg': 'image/svg+xml', 'BebasNeueRegular.ttf': 'font/ttf',
-                 'update.json': 'application/json', 'version.json': 'application/json'}
+                 'update.json': 'application/json', 'version.json': 'application/json',
+                 'viewer-index.json': 'application/json'}
         for base in ('ftesurf', 'worldofsurf'):
             for name, expected in self.files.items():
                 with self.subTest(base=base, file=name):

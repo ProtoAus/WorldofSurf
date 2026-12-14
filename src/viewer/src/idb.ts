@@ -33,14 +33,13 @@ export function idb<T>(os: string, mode: IDBTransactionMode, f: (s: IDBObjectSto
 // Every [key, value] whose key starts with `prefix`.
 export function idbEntries<T>(os: string, prefix: string): Promise<[string, T][]> {
     return open().then((d) => new Promise((res, rej) => {
-        const out: [string, T][] = [];
-        const r = d.transaction(os, 'readonly').objectStore(os).openCursor(IDBKeyRange.bound(prefix, prefix + '￿'));
-        r.onsuccess = () => {
-            const c = r.result;
-            if (c === null) { res(out); return; }
-            out.push([String(c.key), c.value as T]);
-            c.continue();
-        };
-        r.onerror = () => rej(r.error);
+        // Only small metadata rows, never texture bytes. One transaction gives
+        // both arrays the same ordered snapshot without a task per asset.
+        const tx = d.transaction(os, 'readonly');
+        const store = tx.objectStore(os);
+        const range = IDBKeyRange.bound(prefix, prefix + '￿');
+        const keys = store.getAllKeys(range), values = store.getAll(range);
+        tx.oncomplete = () => res(keys.result.map((key, i) => [String(key), values.result[i] as T]));
+        tx.onabort = () => rej(tx.error);
     }));
 }

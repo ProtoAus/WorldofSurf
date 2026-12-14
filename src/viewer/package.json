@@ -10,6 +10,7 @@
   "dependencies": {
     "crc-32": "1.2.2",
     "fflate": "0.8.2",
+    "fzstd": "0.1.1",
     "gl-matrix": "3.4.3"
   },
   "devDependencies": {

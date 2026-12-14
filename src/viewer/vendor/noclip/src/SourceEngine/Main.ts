@@ -439,6 +439,7 @@ export class BSPModelRenderer {
     public entity: BaseEntity | null = null;
     public surfaces: BSPSurfaceRenderer[] = [];
     public surfacesByIdx: BSPSurfaceRenderer[] = [];
+    public readonly materialsReady: Promise<void>; // WOS: retain the preview until the world binds.
 
     constructor(renderContext: SourceRenderContext, public model: Model, private bspRenderer: BSPRenderer, startLightmapPageIndex: number) {
         for (let i = 0; i < model.surfaces.length; i++) {
@@ -448,7 +449,7 @@ export class BSPModelRenderer {
             this.surfacesByIdx[surfaceIdx] = surface;
         }
 
-        this.bindMaterials(this.bspRenderer, renderContext, startLightmapPageIndex);
+        this.materialsReady = this.bindMaterials(this.bspRenderer, renderContext, startLightmapPageIndex);
     }
 
     public setEntity(entity: BaseEntity): void {
@@ -640,7 +641,7 @@ export class BSPRenderer {
     public lightmapUpdaters: (FaceLightmapUpdater | null)[] = [];
     private startLightmapPageIndex: number = 0;
 
-    constructor(renderContext: SourceRenderContext, public bsp: BSPFile) {
+    constructor(renderContext: SourceRenderContext, public bsp: BSPFile, preview = false) {
         this.entitySystem = new EntitySystem(renderContext, this);
 
         renderContext.materialCache.setRenderConfig(this.bsp.usingHDR, this.bsp.version);
@@ -682,6 +683,10 @@ export class BSPRenderer {
         }
 
         // Spawn entities.
+        if (preview) { // WOS: no prop, decal or model requests until the archive is available.
+            this.entitySystem.createAndSpawnEntities(this.bsp.entities.filter(e => e.classname === 'worldspawn'));
+            return;
+        }
         this.entitySystem.createAndSpawnEntities(this.bsp.entities);
 
         // Spawn static objects.

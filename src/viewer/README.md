@@ -43,12 +43,17 @@ and a whole .rec from disk alike.
 
 ## Maps and textures
 
-The run header and track start together. As soon as the header names the map,
-its BSP begins downloading; the track alone drives a playable overhead route
-with the same time and controls until the 3D scene is ready. The Source renderer
-still needs the complete BSP before it can load the world; materials and models
-continue resolving in the background. The route also works if the BSP cannot
-be read or WebGL is unavailable.
+The run header and filtered track start together before WebGL setup. Either can
+start the BSP; only the track is needed for playback. The overhead route works
+without the map, WebGL or header. A known-length BSP whose last lump is an
+uncompressed pak can show a lit, patterned world as soon as its other lumps
+arrive. No second transfer: `stream.ts` fills one buffer, then the viewer attaches
+the ZIP to the already parsed BSP. Non-tail layouts use a complete file. Large
+compressed archives can still use a preview during decompression, even locally.
+The detailed scene replaces the preview after world materials bind without
+resetting the playhead or camera. Missing or late props do not block playback.
+A known cached BSP gets a HEAD check (length and modification time) instead of
+opening another full GET. Retrying a changed or evicted map still downloads it.
 
 The download URL is `https://play.proto.bar/maps/<map>.bsp` and may redirect to
 `maps.proto.bar` or the exact configured R2 endpoint. CORS is required at every
@@ -63,10 +68,32 @@ input). The page cannot automatically resolve local paths or ask the browser to
 open a particular Steam directory. The Windows, Linux and Flatpak paths are hints.
 
 The BSP's packed materials win, followed by selected or previously kept game
-content. Otherwise the viewer generates patterned tiles from the BSP's compiled
-material colours, or from the material name when it has no usable colour. If a
-selected WOS install includes `scripts/matcolours.txt`, its colours override the
-BSP index. The tile generator doesn't contain or fetch Valve texture pixels.
+content. Otherwise the tile generator uses a selected WOS `scripts/matcolours.txt`,
+the same-origin WOS index, BSP reflectivity, then a deterministic colour. The
+seven WOS relief patterns supply the diffuse detail; normal and detail inputs
+fall back to neutral samples. Strata VTF 7.6 textures in Momentum's packs are
+decoded locally (including Zstd AXC mips, via fzstd); cached copies stay
+compressed. No Valve pixels are hosted or reconstructed.
+
+**Map content** reports missing or unreadable files, not failed requests for
+optional variants. Map dependencies are hints for additional packs, not a
+requirement for playback. The normal boot packs have separate compact filename
+fingerprints; loose directory matches are only suggestions. CS:GO means the
+Legacy Source 1 install, not CS2. Momentum's `mount` supplies HL2 and Episodes.
+No folder contents or asset names go back to the site.
+
+Refresh `../release/site/viewer-index.json` from a complete WOS install and the
+local Steam directories (Python with Pillow). It is a separate, optional site
+asset, not part of the JS bundle; a missing index does not block playback.
+From `src/viewer`:
+
+    python -B tools/viewer_index.py /path/to/ftesurf /path/to/steamapps/common
+
+To check a slow map in DevTools, disable Keep downloaded maps and throttle the
+BSP response. `watchState().mapSource` should progress from `geometry` to
+`download` on a large map such as surf_artois. Restore the setting, reload twice
+and check the final `kept` load has a HEAD but no map GET. Use the same replay
+time for both views. Test each browser with no folders and then with a game.
 
 ## Zones and stage times (Patch 829)
 

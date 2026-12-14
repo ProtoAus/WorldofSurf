@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish only site.js/dl.js/zoning.js/site.css without a client release.
+"""Publish site.js/dl.js/zoning.js/site.css or viewer-index.json without a client release.
 
 python3 -B tools/publish_site_assets.py --host nanopi --ref COMMIT --file zoning.js [--dry-run]
 
@@ -22,7 +22,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 PI_PROGRAM = Path(__file__).with_name('site_assets_pi.py')
-FILES = ('site.js', 'dl.js', 'zoning.js', 'site.css')
+FILES = ('site.js', 'dl.js', 'zoning.js', 'site.css', 'viewer-index.json')
 MAX_ASSET = 2 * 1024 * 1024
 
 

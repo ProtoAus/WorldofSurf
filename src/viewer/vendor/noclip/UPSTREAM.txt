@@ -29,12 +29,12 @@ a8ea2964158b3ea2 upstream Program.ts
 dd0968e2b8e1db8c upstream SaveManager.ts
 5448a220b6d9a319 upstream SaveState.ts
 5ee7bfa33d892668 upstream SceneBase.ts
-45b8da82d02580e3 patched  SourceEngine/BSPFile.ts
+84b6399c26e5ba5e patched  SourceEngine/BSPFile.ts
 247326764aaa4093 upstream SourceEngine/DMX.ts
 52dba90cf64a8001 patched  SourceEngine/EntitySystem.ts
 d8f9b475252c7efb upstream SourceEngine/GMA.ts
 ffa00f2f3fb6dbc4 upstream SourceEngine/LuminanceHistogram.ts
-d5b5898c9c1c7659 patched  SourceEngine/Main.ts
+2d02e02714d30589 patched  SourceEngine/Main.ts
 371097df0f632fd1 upstream SourceEngine/Materials/Lightmap.ts
 5ef6797eca7847f3 upstream SourceEngine/Materials/MaterialBase.ts
 d51304fcda798017 upstream SourceEngine/Materials/MaterialCache.ts
@@ -55,8 +55,8 @@ ab4beb450a5be7cc upstream SourceEngine/ParticleSystem.ts
 d6a0cf3df193a862 patched  SourceEngine/Studio.ts
 5f8c0ea72f52b3eb upstream SourceEngine/UberShader.ts
 c5fb8f5bcaf1a325 upstream SourceEngine/VMT.ts
-71d5b9cf092fa094 upstream SourceEngine/VPK.ts
-e3b63c87ea8875df upstream SourceEngine/VTF.ts
+d3466f6fb62d33c0 patched  SourceEngine/VPK.ts
+818eac2beaa99561 patched  SourceEngine/VTF.ts
 b0f3f750db6bbcf0 stub     Studio.ts
 835f366ca7fd091e upstream TextureHolder.ts
 050e91d9ae6f9571 upstream WebXR.ts

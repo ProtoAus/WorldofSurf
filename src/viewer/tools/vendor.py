@@ -20,6 +20,46 @@ OUT = os.path.join(HERE, 'vendor', 'noclip')
 # Small edits to upstream files, applied after the copy, each matching exactly
 # once (vendor.py stops otherwise). UPSTREAM.txt marks a patched file.
 PATCHES = [
+    # Share exact mip sizing with the Strata AXC decoder.
+    ('SourceEngine/VTF.ts', 'function imageFormatCalcLevelSize(', 'export function imageFormatCalcLevelSize('),
+    # P2339: support embedded VPK data (e.g. Portal 2) and count preload bytes once.
+    ('SourceEngine/VPK.ts', '        assert(embeddedChunkSize === 0);',
+     '        assert(0x1C + directorySize + embeddedChunkSize <= buffer.byteLength);'),
+    ('SourceEngine/VPK.ts', '    // Parse directory.',
+     '    // WOS: VPK 0x7fff chunks live after the tree inside the directory file.\n'
+     '    const dataStart = idx + directorySize;\n    // Parse directory.'),
+    ('SourceEngine/VPK.ts', 'packFileIdx !== 0x07FF', 'packFileIdx !== 0x7FFF'),
+    ('SourceEngine/VPK.ts', 'chunks.push({ packFileIdx, chunkOffset, chunkSize });',
+     'chunks.push({ packFileIdx, chunkOffset: packFileIdx === 0x7FFF ? dataStart + chunkOffset : chunkOffset, chunkSize });'),
+    ('SourceEngine/VPK.ts', "        return dataFetcher.fetchData(`${this.basePath}_${leftPad('' + packFileIdx, 3, '0')}.vpk`,",
+     "        const part = packFileIdx === 0x7FFF ? 'dir' : leftPad('' + packFileIdx, 3, '0');\n"
+     '        return dataFetcher.fetchData(`${this.basePath}_${part}.vpk`,'),
+    ('SourceEngine/VPK.ts', 'new Uint8Array(metadataSize + size)', 'new Uint8Array(size)'),
+    # P2339: parse once before a trailing pak, then reuse the world with its full assets.
+    ('SourceEngine/BSPFile.ts',
+     'private variant: BSPFileVariant = BSPFileVariant.Default) {',
+     'private variant: BSPFileVariant = BSPFileVariant.Default, deferPak = false) {'),
+    ('SourceEngine/BSPFile.ts',
+     '        const pakfileData = getLumpData(LumpType.PAKFILE);\n        this.pakfile = parseZipFile(pakfileData);',
+     '        if (!deferPak) // WOS: on a streaming map the trailing archive arrives later.\n'
+     '            this.pakfile = parseZipFile(getLumpData(LumpType.PAKFILE));'),
+    ('SourceEngine/Main.ts',
+     '    public surfacesByIdx: BSPSurfaceRenderer[] = [];',
+     '    public surfacesByIdx: BSPSurfaceRenderer[] = [];\n'
+     '    public readonly materialsReady: Promise<void>; // WOS: retain the preview until the world binds.'),
+    ('SourceEngine/Main.ts',
+     '        this.bindMaterials(this.bspRenderer, renderContext, startLightmapPageIndex);',
+     '        this.materialsReady = this.bindMaterials(this.bspRenderer, renderContext, startLightmapPageIndex);'),
+    ('SourceEngine/Main.ts',
+     '    constructor(renderContext: SourceRenderContext, public bsp: BSPFile) {',
+     '    constructor(renderContext: SourceRenderContext, public bsp: BSPFile, preview = false) {'),
+    ('SourceEngine/Main.ts',
+     '        this.entitySystem.createAndSpawnEntities(this.bsp.entities);',
+     """        if (preview) { // WOS: no prop, decal or model requests until the archive is available.
+            this.entitySystem.createAndSpawnEntities(this.bsp.entities.filter(e => e.classname === 'worldspawn'));
+            return;
+        }
+        this.entitySystem.createAndSpawnEntities(this.bsp.entities);"""),
     # The run viewer draws its line, zones and players into the main view's
     # colour and depth targets (src/viewer/src/world.ts): keep the depth target...
     ('SourceEngine/Main.ts',

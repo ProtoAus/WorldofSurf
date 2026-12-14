@@ -11,6 +11,9 @@ import { Fetcher, GameFiles, HttpSource, MapFileSystem, Mount, validMapName } fr
 import { RoutePreview } from './preview.js';
 import { bspPalette } from './bsp-palette.js';
 import { parsePalette } from './missing.js';
+import { parseZipFile } from '../vendor/noclip/src/ZipFile.js';
+import { readMap } from './stream.js';
+import { ContentIndex, contentReport, gameNames, loadIndex, mapPacks } from './content.js';
 import { newPose, poseAt, Pose, sampleAt, wrap } from './playback.js';
 import { FL_DUCKED, FL_ONGROUND, KEY_BACK, KEY_DUCK, KEY_FORWARD, KEY_JUMP, KEY_LEFT, KEY_RIGHT, parseRec, Rec } from './rec.js';
 import { DebugDraw } from '../vendor/noclip/src/gfx/helpers/DebugDraw.js';
@@ -68,7 +71,7 @@ let view: View | null = null;
 let rec: Rec | null = null;
 let preview: RoutePreview | null = null;
 let runLoad = 0;
-let storeReady: Promise<unknown>;
+let mapsReady: Promise<unknown>, storeReady: Promise<unknown>;
 let runInfo: any = null;
 let mapName = '';
 let T = 0, t0 = 0, t1 = 0;
@@ -115,17 +118,23 @@ async function fetchJSON(url: string): Promise<any> {
 async function loadRunFromBoard(rid: number): Promise<void> {
     status('Loading the run…', true);
     const mine = ++runLoad;
-    const [firstMap, track] = await Promise.all([
-        fetchJSON(`api/run/${rid}`).then((info) => {
-            if (mine !== runLoad) return {};
-            runInfo = info;
-            showInfo(info);
-            mapName = String(info.map).toLowerCase();
+    // Either response can name the map. The filtered recording alone is enough
+    // to start playback; the larger board summary can fill in afterwards.
+    let loading: Promise<void> | undefined;
+    void fetchJSON(`api/run/${rid}`).then((info) => {
+        if (mine !== runLoad) return;
+        const name = String(info.map).toLowerCase();
+        if (rec && name !== mapName) return;
+        runInfo = info;
+        showInfo(info);
+        if (rec) { computeStats(rec); computeSplits(); }
+        else {
+            mapName = name;
             mapButtons();
-            return { loading: loadMap() };
-        }),
-        fetchJSON(`api/run/${rid}/track`),
-    ]);
+            loading = loadMap();
+        }
+    }).catch(() => { /* Keep the recording's own title and stats. */ });
+    const track = await fetchJSON(`api/run/${rid}/track`);
     if (mine !== runLoad) return;
     const earlyMap = mapName;
     setRec(parseRec(track.rec));
@@ -136,8 +145,8 @@ async function loadRunFromBoard(rid: number): Promise<void> {
     if (Number.isFinite(at) && hash.has('t')) T = Math.max(t0, Math.min(t1, at));
     poseAt(rec!, T, pose);
     void loadZones();
-    if (earlyMap !== mapName) await loadMap();
-    else await firstMap.loading;
+    if (!loading || earlyMap !== mapName) await loadMap();
+    else await loading;
 }
 
 function setRec(r: Rec): void {
@@ -205,7 +214,9 @@ function computeSplits(): void {
     showSplits();
 }
 
-type MapData = { bytes: ArrayBufferSlice; source: string };
+type MapData = { bytes: ArrayBufferSlice; source: string; bsp?: BSPFile };
+let index: ContentIndex | null = null;
+let indexReady: Promise<void> | undefined;
 
 async function bspBytes(name: string, signal: AbortSignal, report: (msg: string) => void): Promise<MapData> {
     const fromFolder = async (file: { arrayBuffer(): Promise<ArrayBuffer> }): Promise<MapData> => {
@@ -215,48 +226,61 @@ async function bspBytes(name: string, signal: AbortSignal, report: (msg: string)
     const explicit = await files.findMap(name, true);
     signal.throwIfAborted();
     if (explicit) return fromFolder(explicit);
-    report(`Downloading ${name}.bsp…`);
-    // Start the network request without waiting for IndexedDB or Steam scans.
+    const version = (r: Response) => `${Number(r.headers.get('content-length'))}|${r.headers.get('last-modified') ?? ''}`;
+    const url = MAP_URL(name);
     try {
-        const r = await fetch(MAP_URL(name), { credentials: 'omit', signal });
-        if (!r.ok) throw new Error(`map download: ${r.status}`);
-        const total = Number(r.headers.get('content-length') ?? 0);
+        // HEAD follows the same redirect and validates the same size + time as
+        // GET. Only take that extra round trip if a local copy actually exists.
+        if (settings.keepMaps) await Promise.race([mapsReady, new Promise(resolve => setTimeout(resolve, 100))]);
         const local = files.mounts.length ? await files.findMap(name, false) : null;
-        signal.throwIfAborted();
-        if (total > 0 && local?.size === total) {
-            void r.body?.cancel().catch(() => undefined);
-            return fromFolder(local);
-        }
-        const ver = `${total}|${r.headers.get('last-modified') ?? ''}`;
-        await storeReady;
-        const kept = total > 0 && settings.keepMaps ? await maps.get(name, ver) : null;
-        signal.throwIfAborted();
-        if (kept !== null && kept.byteLength === total) {
-            void r.body?.cancel().catch(() => undefined);
-            return { bytes: new ArrayBufferSlice(kept), source: 'kept' };
-        }
-        let got = 0, last = -Infinity;
-        const meter = new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) {
-            const now = performance.now();
-            got += chunk.byteLength;
-            if (now - last >= 250) {
-                last = now;
-                const size = total > 0 ? `${mb(got)} / ${mb(total)}` : mb(got);
-                report(`Downloading ${name}.bsp (${size})…`);
+        if (local || (settings.keepMaps && maps.has(name))) {
+            report(`Checking ${name}.bsp…`);
+            const h = await fetch(url, { method: 'HEAD', credentials: 'omit', signal }).catch(() => null);
+            signal.throwIfAborted();
+            const size = h?.ok ? Number(h.headers.get('content-length')) : 0;
+            if (size > 0 && local?.size === size) return fromFolder(local);
+            if (h && size > 0 && settings.keepMaps) {
+                const kept = await maps.get(name, version(h));
+                signal.throwIfAborted();
+                if (kept?.byteLength === size) return { bytes: new ArrayBufferSlice(kept), source: 'kept' };
             }
-            controller.enqueue(chunk);
-        }});
-        const data = await (r.body ? new Response(r.body.pipeThrough(meter)).arrayBuffer() : r.arrayBuffer());
+        }
+        report(`Downloading ${name}.bsp…`);
+        const r = await fetch(url, { credentials: 'omit', signal });
+        if (!r.ok) throw new Error(`map download: ${r.status}`);
+        const total = Number(r.headers.get('content-length'));
+        let last = -Infinity, partial: MapData | undefined;
+        const data = await readMap(r, total, got => {
+            const now = performance.now();
+            if (now - last < 200) return;
+            last = now;
+            const size = total > 0 ? `${mb(got)} / ${mb(total)}` : mb(got);
+            report(`${partial ? 'Loading map details' : `Downloading ${name}.bsp`} (${size})…`);
+        }, (bytes, end) => {
+            if (signal.aborted || !view || view.scene || !rec) return;
+            try {
+                const prefix = new ArrayBufferSlice(bytes, 0, end);
+                partial = { bytes: prefix, bsp: new BSPFile(prefix, name, undefined, true), source: 'geometry' };
+                void buildScene(view, partial, name, mapLoads, true).catch(() => { /* Full map still follows. */ });
+            } catch { /* Unsupported prefix: retry with the complete file. */ }
+        });
+        signal.throwIfAborted();
         if (data.byteLength < 8 || new DataView(data).getUint32(0, true) !== 0x50534256)
             throw new Error('download was not a Source BSP');
+        const bytes = new ArrayBufferSlice(data);
+        const result: MapData = { bytes, source: 'download' };
+        if (partial?.bsp && partial.bytes.arrayBuffer === data) {
+            partial.bsp.pakfile = parseZipFile(bytes.slice(partial.bytes.byteLength));
+            result.bsp = partial.bsp;
+        }
         if (settings.keepMaps && total > 0 && data.byteLength === total)
-            void maps.put(name, data, ver).then(showStore);
-        return { bytes: new ArrayBufferSlice(data), source: 'download' };
+            void maps.put(name, data, version(r)).then(showStore);
+        return result;
     } catch (e) {
         signal.throwIfAborted();
         const local = await files.findMap(name, false);
         if (local) return fromFolder(local);
-        await storeReady;
+        await Promise.race([mapsReady, new Promise(resolve => setTimeout(resolve, 500))]);
         const any = settings.keepMaps ? await maps.get(name) : null;
         if (any === null) throw e;
         return { bytes: new ArrayBufferSlice(any), source: 'kept offline' };
@@ -271,6 +295,11 @@ let worldUnavailable = '';
 async function loadMap(reloadBytes = false): Promise<void> {
     const mine = ++mapLoads;
     const name = mapName;
+    if (sceneMap !== name) {
+        lastFs = null;
+        mapSource = '';
+        showContent();
+    }
     if (view?.scene && sceneMap !== name) {
         view.scene.destroy(view.device);
         view.scene = null;
@@ -281,7 +310,13 @@ async function loadMap(reloadBytes = false): Promise<void> {
         status('This recording does not name a valid map.');
         return;
     }
-    if (worldUnavailable) { status(worldUnavailable); return; }
+    if (worldUnavailable) {
+        status(worldUnavailable);
+        $('wsummary').textContent = '3D unavailable. You can still play the route.';
+        $('wadvice').textContent = 'Connecting game folders won’t fix a WebGL error.';
+        return;
+    }
+    indexReady ??= loadIndex().then(data => { index = data; if (transfer || lastFs) showContent(); });
     if (reloadBytes || transfer?.name !== name) {
         transfer?.ac.abort();
         const ac = new AbortController();
@@ -298,15 +333,26 @@ async function loadMap(reloadBytes = false): Promise<void> {
         if (transfer === pending) transfer = null;
         if (mine !== mapLoads) return;
         status(`Couldn’t download ${name}.bsp. Retry or choose your World of Surf maps folder or BSP file below.`);
+        $('wsummary').textContent = `For full 3D, choose ${name}.bsp or retry.`;
+        $('wcontentlink').textContent = 'Map download failed';
         $('wfiles').classList.add('ask');
         return;
     }
     if (mine !== mapLoads) return;
-    status(`Building ${name}…`, true);
+    status(`Loading ${name} textures and objects…`, true);
     // Let the route and controls paint before the synchronous BSP parse.
     await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
     if (mine !== mapLoads || view === null) return;
     try {
+        // A fast or cached transfer can still hide seconds of ZIP inflation.
+        // Reuse the parsed BSP and never replace a scene just for a remount.
+        if (!view.scene && rec && !result.bsp && result.bytes.byteLength >= 8 * 1024 * 1024) {
+            result.bsp = new BSPFile(result.bytes, name);
+            if (result.bsp.pakfile?.some(e => e.compressionMethod !== 0)) {
+                await buildScene(view, result, name, mine, true).catch(() => { /* The full scene can still work. */ });
+                if (mine !== mapLoads || worldUnavailable) return;
+            }
+        }
         await buildScene(view, result, name, mine);
     } catch (e) {
         if (mine !== mapLoads) return;
@@ -315,53 +361,61 @@ async function loadMap(reloadBytes = false): Promise<void> {
     }
 }
 
-async function buildScene(view: View, data: MapData, name: string, mine: number): Promise<void> {
-    const bsp = new BSPFile(data.bytes, name);
-    const colours = bspPalette(bsp.materialReflectivity);
-    for (const m of files.mounts) {
+async function buildScene(view: View, data: MapData, name: string, mine: number, geometry = false): Promise<void> {
+    // Reuse parsed geometry when the archive lands or a user adds a mount.
+    const bsp = data.bsp ??= new BSPFile(data.bytes, name);
+    const fs = new MapFileSystem(fetcher, gameFiles, settings.keepGame, bspPalette(bsp.materialReflectivity));
+    fs.preview = geometry;
+    const mounts = geometry ? [] : files.mounts.slice();
+    for (const m of mounts) {
         if (!m.palette) continue;
         const local = await files.file(m.palette);
         if (!local || local.size === undefined || local.size > 4 * 1024 * 1024) continue;
         try {
             const text = new TextDecoder().decode(await local.arrayBuffer());
-            for (const [path, rgb] of parsePalette(text)) colours.set(path, rgb);
+            fs.palette = parsePalette(text);
         } catch { /* The BSP palette works without a local colour index. */ }
         break;
     }
-    const fs = new MapFileSystem(fetcher, gameFiles, settings.keepGame, colours);
-    for (const m of files.mounts) {
+    for (const m of mounts) {
         for (const stem of m.vpks) {
-            try { await fs.createVPKMount(stem); }
+            try { fs.vpk.push(await fetcher.mountVPK(stem)); }
             catch (e) {
-                fs.vpk.pop(); // createVPKMount reserves a slot before reading the index
+                fs.failures.add(m.game);
                 console.warn('Could not mount a selected content pack', e);
             }
         }
         if (m.loose !== null) fs.addLoose(m.loose.base, m.loose.files);
     }
     if (mine !== mapLoads) return;
-    if (bsp.pakfile !== null) fs.addPakFile(bsp.pakfile);
+    if (!geometry && bsp.pakfile !== null) fs.addPakFile(bsp.pakfile);
+    if (!geometry) {
+        // The two optional caches started in parallel with the BSP. Do not
+        // strand the viewer behind a slow database or metadata download.
+        await Promise.race([Promise.all([storeReady, indexReady]), new Promise(resolve => setTimeout(resolve, 120))]);
+    }
+    if (mine !== mapLoads) return;
+    fs.index = index;
 
     const loadContext = new SourceLoadContext(fs);
     const renderContext = new SourceRenderContext(view.device, loadContext);
-    // noclip asserts on a VTF it cannot read (Strata's 7.6, an unknown format) and
-    // the material is lost; the flat stand-in is drawn instead.
+    // A damaged or unsupported VTF should not take down its entire material.
     const mc = renderContext.materialCache as any;
     const fetchVTF = mc.fetchVTFInternal.bind(mc);
     mc.fetchVTFInternal = async (name: string, srgb: boolean, key: string) => {
         try {
             return await fetchVTF(name, srgb, key);
         } catch {
-            fs.missing.add(`materials/${name}.vtf (unreadable)`);
+            fs.missing.add(fs.resolvePath(`materials/${name}`, '.vtf') + ' (unreadable)');
             return fetchVTF(`__missing/${name}`, srgb, key);
         }
     };
     const renderer = new SourceRenderer(view.context, renderContext);
-    if (bsp.cubemaps[0] !== undefined)
+    if (!geometry && bsp.cubemaps[0] !== undefined)
         await renderContext.materialCache.bindLocalCubemap(bsp.cubemaps[0]);
-    const bspRenderer = new BSPRenderer(renderContext, bsp);
+    const bspRenderer = new BSPRenderer(renderContext, bsp, geometry);
     const worldspawn = bspRenderer.getWorldSpawn();
-    if (worldspawn.skyname)
+    if (!geometry && worldspawn.skyname)
         renderer.skyboxRenderer = new SkyboxRenderer(renderContext, worldspawn.skyname);
     renderer.bspRenderers.push(bspRenderer);
     renderer.onWorldPasses = (builder, colour, depth) => {
@@ -372,17 +426,26 @@ async function buildScene(view: View, data: MapData, name: string, mine: number)
         dd.pushPasses(builder, colour, depth);
     };
 
-    if (mine !== mapLoads || worldUnavailable) { renderer.destroy(view.device); return; }
+    // Keep a playable scene on screen during the expensive decompression pass.
+    // A failed submodel shouldn't discard the rest of a usable world.
+    const results = await Promise.allSettled(bspRenderer.models.map(m => m.materialsReady));
+    for (const result of results) {
+        if (result.status === 'rejected') console.warn('Could not load all world materials', result.reason);
+    }
+    if (mine !== mapLoads || worldUnavailable || (geometry && view.scene)) { renderer.destroy(view.device); return; }
     const firstScene = view.scene === null;
     view.scene?.destroy(view.device);
     view.scene = renderer;
     if (firstScene && mode === 'free') view.placeEye(pose.x, pose.y, pose.eyeZ, pose.pitch, pose.yaw);
     lastFs = fs;
     sceneMap = name;
-    mapSource = data.source;
+    mapSource = geometry ? 'geometry' : data.source;
     builds++;
     renderError = '';
     $('wfiles').classList.remove('ask');
+    showMounts();
+    showContent();
+    if (geometry) return;
     status('');
     setTimeout(showStore, 3000);   // the textures it kept land as they load
 }
@@ -401,12 +464,60 @@ function drawWorld(dd: DebugDraw, cam: vec3): void {
 
 // ---- game files ------------------------------------------------------------
 
+function showContent(): void {
+    const fs = lastFs;
+    const summary = $('wsummary'), advice = $('wadvice'), link = $('wcontentlink');
+    const missing = fs && !fs.preview ? fs.missing : new Set<string>();
+    const connected = new Set<string>();
+    for (const m of files.mounts) {
+        if (fs?.failures.has(m.game)) continue;
+        for (const [id, label] of Object.entries(gameNames)) if (m.game === label) connected.add(id);
+        if (m.game === 'Momentum Mod (HL2 content)') {
+            connected.add('HL2');
+            for (const ep of ['ep1', 'ep2']) if (m.vpks.some(v => v.endsWith('/' + ep))) connected.add('HL2:' + ep.toUpperCase());
+        }
+    }
+    const { recommended, boot, optional, unshipped, unreadable, models } = contentReport(index, mapName, missing, connected);
+    const games = (ids: string[]) => ids.map(id => gameNames[id] ?? id).join(', ');
+    const loading = !fs || fs.preview;
+    const deps = loading ? mapPacks(index, mapName).filter(id => !connected.has(id)) : recommended;
+    link.textContent = loading ? 'Map content' : missing.size ? `Map content · ${missing.size} missing` : 'Map content · ready';
+    summary.textContent = loading ? 'No game installation needed for playback.'
+        : !missing.size ? 'All requested map files found.' : 'You can watch without extra games.';
+    const notes: string[] = [];
+    const packs = [...deps, ...boot.sort()];
+    if (packs.length) notes.push(`For original assets: ${games(packs)}.`);
+    if (boot.some(p => p.startsWith('HL2'))) notes.push('Momentum Mod Playtest also includes the Half-Life 2 packs.');
+    if (optional.length) notes.push(`Other possible sources: ${games(optional)}.`);
+    if (unshipped) notes.push(`${unshipped} not found in any indexed pack.`);
+    if (unreadable) notes.push(`${unreadable} unreadable. Check for incomplete packs or unsupported formats.`);
+    if (fs?.failures.size) notes.push(`Couldn’t open all packs for ${[...fs.failures].join(', ')}.`);
+    if (!loading && missing.size) {
+        if (!index) notes.push('Online colour and game index unavailable.');
+        else if (!fs.index) notes.push('Colour index arrived late. Retry 3D map to apply it.');
+        if (fs.indexed.size) notes.push(`WOS colours used for ${fs.indexed.size}.`);
+        if (models) notes.push(`Missing models skipped: ${models}.`);
+        if (!unshipped && !packs.length && !optional.length && !unreadable)
+            notes.push('No specific game identified. Missing textures use stand-ins.');
+    }
+    if (!notes.length) notes.push(loading ? 'Play or scrub while the map loads.' : 'No additional folders needed.');
+    advice.replaceChildren(...notes.map(text => el('span', null, text)));
+    $('wdetails').hidden = !missing.size;
+    $('wcounts').textContent = `Missing or unreadable files (${missing.size})`;
+    const list = $('wmissing');
+    list.replaceChildren();
+    for (const path of [...missing].sort().slice(0, 100)) list.append(el('li', null, path));
+    if (missing.size > 100) list.append(el('li', 'dim', `…and ${missing.size - 100} more`));
+}
+
 function showMounts(): void {
     const ul = $('wmounts');
     ul.textContent = '';
     for (const m of files.mounts) {
         const li = el('li', null, m.game);
-        li.append(el('span', 'dim', m.vpks.length ? ` — ${m.vpks.length} content pack${m.vpks.length > 1 ? 's' : ''}` : ' — maps'));
+        const detail = lastFs?.failures.has(m.game) ? 'pack error' : m.vpks.length
+            ? `${m.vpks.length} content pack${m.vpks.length > 1 ? 's' : ''}` : m.loose ? 'loose files' : 'maps';
+        li.append(el('span', 'dim', ` — ${detail}`));
         ul.append(li);
     }
 }
@@ -489,7 +600,7 @@ async function reconnectFolders(): Promise<void> {
         box.append(b);
     }
     showMounts();
-    if (connected && validMapName(mapName)) await loadMap();
+    if (connected && validMapName(mapName) && (!lastFs || lastFs.missing.size)) await loadMap();
 }
 
 function mb(bytes: number): string {
@@ -653,7 +764,8 @@ let last = 0, frames = 0;
     zones: zones.length, splits: [...runSplits.t].map(([s, t]) => [s, +t.toFixed(3)]), approx: runSplits.approx,
     ghostSplits: [...ghostSplits.t].map(([s, t]) => [s, +t.toFixed(3)]), error: renderError, missingObjects,
     settings: { ...settings }, energy: shown.get('henergy') ?? '', kept: { maps: maps.info(), game: gameFiles.info() },
-    fromKept: lastFs?.fromKept ?? 0, missing: lastFs?.missing.size ?? 0, mapSource, builds, contextLost,
+    fromKept: lastFs?.fromKept ?? 0, missing: lastFs?.preview ? 0 : lastFs?.missing.size ?? 0,
+    indexed: lastFs?.indexed.size ?? 0, mapSource, builds, contextLost,
 });
 (window as any).watchSet = (k: keyof Settings, v: any) => { (settings as any)[k] = v; showSettings(document, settings); applySettings(k); };
 (window as any).watchSeek = (t: number, m?: CamMode) => { T = t; if (m) setMode(m); };
@@ -676,7 +788,13 @@ function loop(now: number): void {
     requestAnimationFrame(loop);
 }
 
+let reported = 0, nextReport = 0;
 function step(now: number): void {
+    if (lastFs && !lastFs.preview && now >= nextReport && lastFs.missing.size !== reported) {
+        reported = lastFs.missing.size;
+        nextReport = now + 500;
+        showContent();
+    }
     const dt = last === 0 ? 0 : Math.min(now - last, 100);
     last = now;
     if (rec !== null) {
@@ -996,6 +1114,8 @@ function wire(): void {
     };
     steamPath.addEventListener('change', showSteamPath);
     showSteamPath();
+    // Do not replace the replay's #r=…&t=… when jumping to the mount panel.
+    $('wcontentlink').addEventListener('click', () => { $('wcontent').focus(); });
     $('wpick').addEventListener('click', () => { void pickNative('steam'); });
     $('wfilefolder').addEventListener('click', (e) => { e.preventDefault(); $('wdir').click(); });
     $('wpickmaps').addEventListener('click', () => { void pickNative('maps'); });
@@ -1094,10 +1214,16 @@ function wire(): void {
 
 async function main(): Promise<void> {
     wire();
-    storeReady = Promise.all([maps.open(), gameFiles.open()]).then(() => {
+    mapsReady = maps.open();
+    storeReady = Promise.all([mapsReady, gameFiles.open()]).then(() => {
         applySettings('storeGB');
         showStore();
     });
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const rid = Number(hash.get('r'));
+    const devMount = LOCAL_DEV && hash.has('steam');
+    // Start the API requests before synchronous WebGL setup.
+    const board = rid > 0 && !devMount ? loadRunFromBoard(rid) : null;
     try {
         view = new View($<HTMLCanvasElement>('wgl'), fetcher);
         view.canvas.addEventListener('webglcontextlost', (e) => {
@@ -1114,17 +1240,15 @@ async function main(): Promise<void> {
     }
     requestAnimationFrame(loop);
 
-    const hash = new URLSearchParams(location.hash.slice(1));
-    if (LOCAL_DEV && hash.has('steam')) {
+    if (devMount) {
         await files.add(new HttpSource('/steam/'));
         showMounts();
     }
-    const rid = Number(hash.get('r'));
     if (!(rid > 0)) {
         status('Open a run from the board, or a .rec file from your disk below.');
     } else {
         try {
-            await loadRunFromBoard(rid);
+            await (board ?? loadRunFromBoard(rid));
         } catch (e) {
             if (runLoad === 1) {
                 ++runLoad;

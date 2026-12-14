@@ -20,6 +20,7 @@ await build({
     minify: !dev,
     sourcemap: dev ? 'inline' : false,
     legalComments: 'eof',
+    footer: { js: `/*! fzstd\n${readFileSync(path.join(here, 'node_modules/fzstd/LICENSE'), 'utf8')}*/` },
     alias: { 'noclip-rust-support': path.join(here, 'vendor', 'noclip', 'src', 'rustlib.ts') },
     define: {
         'process.env.NODE_ENV': dev ? '"development"' : '"production"',

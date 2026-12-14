@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 14 Dec 2026: P2339 website viewer pending, NOT LIVE
+
+Carry only `surfd/web/watch.{html,css,js}` together in the next compatible generation. No API, CSP or service changes. The board publisher's UI-only preflight refused the running generation (no Git source_ref); do not override its byte rule. The optional `src/release/site/viewer-index.json` goes through the static site publisher or the next site release, not surfd. After the board follows, verify the three static hashes, the same-origin index and browser record 90897 with no folders. See `src/viewer/README.md` for cold/warm and mounted checks.
+
 ## 14 Dec 2026: P2332 pending, NOT LIVE
 
 surfd/surfd.py: schedule authoritative progress on accepted stage results and keep the pending bit through the final in-flight spot read. Merge with the then-current live file, not a wholesale replacement. No schema change. Pair with lobby game code for stage/map acknowledgements and the updated client menu. P2331 needs corresponding server-native changes plus SSQC for save prefetch; preserve existing lobby-specific changes when integrating. P2334 requires both lobby and client QC. No deployments made.

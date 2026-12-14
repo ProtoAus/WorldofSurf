@@ -61,7 +61,7 @@ function imageFormatGetBPP(fmt: ImageFormat): number {
     throw new Error("whoops");
 }
 
-function imageFormatCalcLevelSize(fmt: ImageFormat, width: number, height: number, depth: number): number {
+export function imageFormatCalcLevelSize(fmt: ImageFormat, width: number, height: number, depth: number): number {
     if (imageFormatIsBlockCompressed(fmt)) {
         width = Math.max(width, 4);
         height = Math.max(height, 4);

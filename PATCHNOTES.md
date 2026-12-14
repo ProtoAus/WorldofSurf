@@ -21,6 +21,11 @@
 
 ## next
 
+### P2339 Watch a run while the map loads
+
+- The website can show the 3D level before its textures and props finish loading. Playback and seeking carry over from the route preview.
+- Map content lists missing files, which games can help, and what is already connected. Missing textures use World of Surf colours and replacement patterns where available.
+
 ### P2338 More reliable lobby replays
 
 - Your replay is ready to download sooner after a long run. Fixed missing copies on long map names and stopped incomplete copies from appearing in your history.

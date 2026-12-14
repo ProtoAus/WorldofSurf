@@ -4,7 +4,7 @@ import ArrayBufferSlice from '../vendor/noclip/src/ArrayBufferSlice.js';
 
 export const MISSING_DIR = 'materials/__missing/';
 
-function hash(s: string): number {
+export function hash(s: string): number {
     let h = 2166136261;
     for (let i = 0; i < s.length; i++)
         h = Math.imul(h ^ s.charCodeAt(i), 16777619);
@@ -24,17 +24,18 @@ export function parsePalette(text: string): Map<string, Colour> {
     return colours;
 }
 
-function vtf(colour: Colour, tile?: number): ArrayBufferSlice {
+function vtf(colour: Colour, tile?: number, pattern?: string, translucent = false): ArrayBufferSlice {
     const side = tile === undefined ? 4 : 32;
     let pixels = new Uint8Array(side * side * 4);
     for (let y = 0; y < side; y++) {
         for (let x = 0; x < side; x++) {
             const i = 4 * (y * side + x);
-            const factor = tile === undefined ? 1 : tile === 0 ? ((x + y) % 16 < 3 ? 0.81 : 1.045)
+            const factor = pattern?.length === 1024 ? pattern.charCodeAt(i / 4) / 200
+                : tile === undefined ? 1 : tile === 0 ? ((x + y) % 16 < 3 ? 0.81 : 1.045)
                 : tile === 1 ? (((x >> 4) ^ (y >> 4)) ? 0.93 : 1.07)
                 : (y % 16 < 2 || (x + (y < 16 ? 8 : 0)) % 16 < 2 ? 0.85 : 1.04);
             for (let c = 0; c < 3; c++) pixels[i + c] = Math.min(255, Math.round(colour[c] * factor));
-            pixels[i + 3] = 255;
+            pixels[i + 3] = translucent ? 110 : 255;
         }
     }
     const levels = [pixels];
@@ -57,6 +58,7 @@ function vtf(colour: Colour, tile?: number): ArrayBufferSlice {
     v.setUint32(0x0C, 0x50, true);
     v.setUint16(0x10, side, true);
     v.setUint16(0x12, side, true);
+    if (translucent) v.setUint32(0x14, 0x2000, true); // EIGHTBITALPHA
     v.setUint16(0x18, 1, true);             // frames
     v.setFloat32(0x20, 0.5, true); v.setFloat32(0x24, 0.5, true); v.setFloat32(0x28, 0.5, true);
     v.setFloat32(0x30, 1, true);
@@ -81,17 +83,17 @@ function hsl(h: number, s: number, l: number): [number, number, number] {
     return [f(0), f(8), f(4)];
 }
 
-export function missingTexture(path: string, indexed?: Colour): ArrayBufferSlice {
+export function missingTexture(path: string, indexed?: Colour, pattern?: string, translucent = false): ArrayBufferSlice {
     const name = path.slice(path.lastIndexOf('/') + 1);
-    if (/(_normal|_nrm|_bump|_n|_ssbump|normal)$/.test(name)) return vtf([128, 128, 255]);
+    if (/(normals?|_nrm|_bump|_n|ssbump)$/.test(name) || path.includes('/bumps/')) return vtf([128, 128, 255]);
     if (path.startsWith('detail/') || name.endsWith('_detail')) return vtf([128, 128, 128]);
     if (path.startsWith('skybox/')) return vtf([112, 134, 158]);
     const h = hash(path);
     const colour = indexed ?? hsl(h % 360, 0.14 + ((h >>> 8) % 12) / 100, 0.44 + ((h >>> 16) % 22) / 100);
-    return vtf(colour, (h >>> 16) % 3);
+    return vtf(colour, (h >>> 16) % 3, pattern, translucent);
 }
 
-export function missingMaterial(path: string): ArrayBufferSlice {
+export function missingMaterial(path: string, translucent = false): ArrayBufferSlice {
     // VMT.ts asks for materials/materials/<path> after missing <path>.
     if (path.startsWith('materials/materials/'))
         path = path.slice('materials/'.length);
@@ -100,7 +102,8 @@ export function missingMaterial(path: string): ArrayBufferSlice {
         text = '"LightmappedGeneric" { "%compiletrigger" "1" }';
     else {
         const shader = path.startsWith('materials/models/') ? 'VertexLitGeneric' : 'LightmappedGeneric';
-        text = `"${shader}" { "$basetexture" "${MISSING_DIR.slice('materials/'.length)}${path.slice('materials/'.length, -4)}" }`;
+        const alpha = translucent ? ' "$translucent" "1"' : '';
+        text = `"${shader}" { "$basetexture" "${MISSING_DIR.slice('materials/'.length)}${path.slice('materials/'.length, -4)}"${alpha} }`;
     }
     return new ArrayBufferSlice(new TextEncoder().encode(text).buffer as ArrayBuffer);
 }

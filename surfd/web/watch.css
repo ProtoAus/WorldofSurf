@@ -87,6 +87,17 @@
 
 .wcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
 @media (max-width: 760px) { .wcols { grid-template-columns: 1fr; } .hud-keys { transform: translateX(-50%) scale(.8); } }
+@media (max-width: 550px), (max-height: 390px) {
+  .hud-top { top: 6px; }
+  .htime { font-size: 17px; }
+  .hstage, .hgap { font-size: 11px; }
+  .hud-speed { bottom: 47px; line-height: 1.05; }
+  .hud-speed b { font-size: 21px; }
+  .hud-speed span, .hud-speed .henergy { font-size: 11px; }
+  .hud-keys { bottom: 4px; transform: translateX(-50%) scale(.7); transform-origin: bottom; }
+  .wstatus.preview { top: 48px; width: max-content; font-size: 11px; padding: 4px 7px; }
+  .wstage:has(.wstatus.preview:not([hidden])) .hud-speed { visibility: hidden; }
+}
 .wcard { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
 .wcard h2 { font-family: var(--display); font-weight: 400; font-size: 22px; letter-spacing: .03em; margin: 0 0 10px; }
 .wcard h3 { font-size: 14px; margin: 14px 0 6px; color: var(--dim); }
@@ -100,6 +111,16 @@
 .num { font-family: var(--mono); text-align: right; }
 .dim { color: var(--dim); }
 .small { font-size: 12px; }
+.wcontentlink { margin-left: auto; font-size: 13px; color: var(--accent); text-decoration: underline;
+  text-underline-offset: 3px; background: none; border: none; padding: 6px 0; cursor: pointer; }
+.wcontent { padding: 12px 14px; background: var(--row); border-radius: 8px; margin: 10px 0; scroll-margin: 24px; }
+.wcontent strong { color: var(--text); font-size: 14px; }
+.wcontent p { margin: 6px 0; line-height: 1.5; }
+#wadvice span { display: block; }
+#wadvice span:first-child { margin-bottom: 4px; }
+.wfiles summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.wfiles details { overflow-wrap: anywhere; }
+#wmissing { font: 12px/1.6 var(--mono); color: var(--dim); max-height: 12em; overflow: auto; padding-left: 18px; }
 .wfiles.ask { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .wmounts { margin: 10px 0; padding-left: 18px; font-size: 14px; }
 .wpathrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

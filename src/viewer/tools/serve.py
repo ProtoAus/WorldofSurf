@@ -88,6 +88,9 @@ def main():
 
         def do_GET(self):
             p = self.path.split('#')[0].split('?')[0]
+            if p == '/viewer-index.json':
+                path = os.path.join(HERE, '..', '..', 'release', 'site', 'viewer-index.json')
+                return self.send(200, open(path, 'rb').read(), 'application/json')
             if a.steam and p.startswith('/steam/'):
                 from urllib.parse import unquote
                 return self.steam(unquote(p[len('/steam/'):]))

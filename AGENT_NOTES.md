@@ -1,5 +1,11 @@
 # AGENT_NOTES.md
 
+## P2339 website 3D replay loading (14 Dec 2026)
+
+- Test the map **and** its dependencies. On public 90897, surf_artois's trailing 24 MB ZIP follows all the world lumps. Its packed VMTs reference loose VTFs. The normal game starts with HL2/Episodes and CS:S, the website starts with nothing; `data/mapdeps.txt` alone is insufficient. A pack found is not a successful decode: Momentum's `mount/` repacks the game textures as Strata 7.6, including AXC Zstd mip frames. Before decoding those, connecting more files made the viewer report MORE failures. Do not merely lift the minor-version check.
+- `src/viewer/README.md` documents the optional same-origin viewer index, rebuild and browser checks. Treat the displayed packs as hints, never authorization to serve pixels. With CS:GO Legacy and Momentum's HL2 packs, both Chrome and Firefox show only two unresolved normal maps; the correct fallback there is a neutral normal. Test repeated loads without folders too: a real cache hit is HEAD without a second BSP GET, not a cancelled body.
+- The P1702 UI-only board publisher preflight refused gen2328's absent Git source_ref. Its source_pin is not a Git SHA. Do not substitute a guessed ref. See `tools/backend-pending.md` for the next compatible generation.
+
 ## P2291 lobby finishes: what they do to arms (12 Dec 2026)
 
 - On a lobby the client-facing run flags (STAT_FS_TIMERFLAGS, STAT_FS_FINFLAGS, the body stream, the owner archive

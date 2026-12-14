@@ -1074,7 +1074,7 @@ export class BSPFile {
     public indexData: ArrayBuffer;
     public vertexData: ArrayBuffer;
 
-    constructor(buffer: ArrayBufferSlice, public mapname: string, private variant: BSPFileVariant = BSPFileVariant.Default) {
+    constructor(buffer: ArrayBufferSlice, public mapname: string, private variant: BSPFileVariant = BSPFileVariant.Default, deferPak = false) {
         assert(readString(buffer, 0x00, 0x04) === 'VBSP');
         const view = buffer.createDataView();
         this.version = view.getUint32(0x04, true);
@@ -1159,8 +1159,8 @@ export class BSPFile {
         if (IS_DEVELOPMENT)
             this.entitiesStr = entitiesStr;
 
-        const pakfileData = getLumpData(LumpType.PAKFILE);
-        this.pakfile = parseZipFile(pakfileData);
+        if (!deferPak) // WOS: on a streaming map the trailing archive arrives later.
+            this.pakfile = parseZipFile(getLumpData(LumpType.PAKFILE));
         // FTESurf P1447: NODES v1, PRIMITIVES/PRIMINDICES v1, VERTNORMALINDICES v1 are 32-bit.
         const [nodesLump, nodesVersion] = getLumpDataV(LumpType.NODES, [0, 1]);
         const nodes = nodesLump.createDataView();

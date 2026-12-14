@@ -97,6 +97,16 @@ class PublishSiteAssets(unittest.TestCase):
             pi.publish(self.request, self.root)
         self.assertEqual(pi.info(self.root), self.baseline)
 
+    def test_viewer_only_adds_the_one_index(self):
+        self.assertEqual(set(client.FILES), pi.FILES)
+        def index(name):
+            return dict(self.request, files={name: base64.b64encode(b'{}').decode()}, hashes={name: pi.sha(b'{}')})
+        with self.assertRaisesRegex(ValueError, 'allowlisted'):
+            pi.publish(index('viewer-other.json'), self.root)
+        live = self.root / pi.publish(index('viewer-index.json'), self.root)['target']
+        self.assertEqual((live / 'viewer-index.json').read_bytes(), b'{}')
+        self.assertEqual({k: v for k, v in pi.inventory(live).items() if k != 'viewer-index.json'}, self.original)
+
     def test_dry_run_no_filesystem_changes(self):
         before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*'))
         result = pi.publish(dict(self.request, dry_run=True), self.root)
