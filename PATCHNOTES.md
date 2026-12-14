@@ -21,6 +21,10 @@
 
 ## next
 
+### P2344 More textures for Momentum maps
+
+- Maps can now find missing materials in Portal 2 updates and DLCs, Momentum custom content, Hammer, and TF2 and CS:S download folders. This also works when the map's list of required games is incomplete.
+
 ### P2343 Zone downloads
 
 - Find surf and bhop zones on the website by map, tier or timer. Download a single map or the complete collection. Shavit conversions are marked separately for testing.

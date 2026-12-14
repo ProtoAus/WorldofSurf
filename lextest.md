@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2344 Momentum material folders (14 Dec)
+
+- Compare a map with a Portal 2 DLC or Momentum custom material against the editor. Switch to a map with its own packed version and check that the packed copy still wins.
+
 ## P2341 New Source map materials (14 Dec)
 
 - With TF2 and CS:GO Legacy installed, open the new local test map with automatic mounting on. Check the brickwork, beams and fence against the editor, then switch to another map and back. No need to enable those games permanently.

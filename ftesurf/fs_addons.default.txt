@@ -12,8 +12,9 @@ steam:Half-Life 2/hl2
 // is not required when Momentum is installed. Its stand-in packs for TF2, CS:S, CS:GO and Portal 2 mount last, only for a game not installed (P889).
 // CS:GO's Source 1 content is found in the CS2 csgo_legacy beta or standalone
 // CS:GO Legacy install. Modern CS2 game/csgo assets are not interchangeable.
-// fs_automount loads the games listed for a map. For new maps it also checks
-// installed TF2, CS:GO, Portal 2 and Portal packs for missing world materials.
+// fs_automount loads the games listed for a map, then checks installed Source
+// games for missing world materials. This includes optional Portal 2 DLCs and
+// Momentum's custom, Hammer and download paths. No need to list those here.
 // Uncommenting the lines below mounts those games at every launch and slows startup.
 //steam:Counter-Strike Global Offensive/csgo
 //steam:Team Fortress 2/tf

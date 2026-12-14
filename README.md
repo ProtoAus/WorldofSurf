@@ -191,6 +191,19 @@ the priority ordering and why it is what it is.
 | Counter-Strike: Source | The materials and models most surf maps reference |
 | Half-Life 2 | Optional when Momentum is installed: its bundled HL2 pack already supplies shared Source content |
 | CS:GO *(CS2's `csgo_legacy` beta or standalone CS:GO Legacy)* and TF2 | Optional, mounted **per map** by `fs_automount`. Both CS:GO Source 1 install layouts are discovered automatically; modern CS2's Source 2 assets are not a replacement |
+| Portal and Portal 2 | Optional. Installed Portal 2 update and DLC material packs are detected alongside the base game. Missing packs are skipped. |
+
+If a Source map still has missing world materials after its listed games load,
+`fs_automount` also looks in installed games for those names. It reads Momentum's
+local `gameinfo.txt` for material archives, TF2 and CS:S download folders,
+Momentum custom content and Hammer materials. Existing game files and materials
+packed into the map keep priority. Extra mounts last for that map only. Joining a
+remote server also requires `cl_automount 1`.
+
+You don't need every game or DLC to play. If a map uses a texture available
+only in an absent pack and doesn't include a copy, it may look different.
+`hl2_missing` lists unresolved materials; `fs_steamlibs` shows the libraries
+searched. Automatic mounting doesn't download missing game content.
 
 ---
 
