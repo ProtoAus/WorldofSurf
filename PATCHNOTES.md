@@ -21,6 +21,31 @@
 
 ## next
 
+### P2335 Source ragdolls can bend
+
+- Map ragdolls such as Arlene on bhop_canals can bend at the elbows, knees and other joints instead of falling as one stiff body.
+
+### P2334 Watch someone zone a map
+
+- In a lobby you can see another player's draft box or polygon as they place it, adjust its height or drag it. This works while playing or spectating. The outline is a preview, not a new timer zone.
+
+### P2333 Change course at a start zone
+
+- Going through a map portal into another bonus or the main start now picks that course. You can also stop on the ground in its start. Flying through a bonus on the main route does not cancel your run.
+
+### P2332 Faster Story and Event trophies
+
+- The Home, Story and Event screens show progress as you finish, then confirm it with the board. Stage finishes and challenges that require visiting a spot also refresh the totals.
+
+### P2331 Less pop-in when loading saves
+
+- The server now prepares doors, moving brushes and other entities near your selected save before you load it, even when it is across the map.
+
+### P2330 Recording progress
+
+- Offscreen recording shows video time, replay progress and an estimate of the render time left. For native demos with no known duration, progress is based on the share of the demo file played.
+- Fixed playback speed drifting during video export with motion blur, especially towards the end of long runs.
+
 ## 0.1.93 2026-12-14
 
 ### P2329 See only the lighting

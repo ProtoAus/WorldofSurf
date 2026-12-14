@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 14 Dec 2026: P2332 pending, NOT LIVE
+
+surfd/surfd.py: schedule authoritative progress on accepted stage results and keep the pending bit through the final in-flight spot read. Merge with the then-current live file, not a wholesale replacement. No schema change. Pair with lobby game code for stage/map acknowledgements and the updated client menu. P2331 needs corresponding server-native changes plus SSQC for save prefetch; preserve existing lobby-specific changes when integrating. P2334 requires both lobby and client QC. No deployments made.
+
 ## 14 Dec 2026: LIVE 02:51:14Z UTC — P2328 menu "Add friend" (worldofsurf-db): surfd generation 84ea9069 (Pi agent-work/gen2328-20261214-db; rollback swap2328.sh rollback -> 10b3f56e). Was:
 
 surfd/social.py (WorldofSurf main, P2328): menu_target accepts op `add` with an 8/12-hex mark and menu_read runs befriend()

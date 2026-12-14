@@ -1,10 +1,6 @@
 # BACKLOG.md
 
 ## Lex's 14 Dec list: what P2317-P2329 leave (worldofsurf-db)
-- Stiff Quake crash body on bhop_canals (P2322 item): not reproduced; no map-specific physics setting exists
-  (physics_box3d_* are global). Lex's own crashes do not ragdoll with his settings (cl_quake_crash 0, joke screens off),
-  so it was most likely another player's crash (cl_quakecrash.qc QP_RemoteStart). Falsifier: a remote crash on canals
-  (two-client rig, quakeall-20261212-cc/probe2.sh) -- limbs bend vs one rigid lump.
 - The single-client crash rig (stock kitsune setpos + forward) raised no crash in a WOS-Client overlay, control too:
   P2322's hold / hat / floating-body / axe changes are compile- and read-checked only.
 - Vulkan: P2320's unbuilt-cubemap scale and P2329's r_lightmap view are GL vmt shaders only (r_vmtvulkan.h unchanged).

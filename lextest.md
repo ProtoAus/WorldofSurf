@@ -1,12 +1,19 @@
 # lextest.md — things waiting on a human
 
+## P2330-P2335 next client and lobby checks (14 Dec)
+- P2330: record a replay with and without failed attempts and pause it. Check progress and time left on screen only, not in the video. Check a native demo separately.
+- P2331: on surf_anubis, surf_tensor2 or surf_null, leave a distant save selected, then load it. Compare the very first viewed frame against sv_save_pvs 0 for missing brushes; try ducked too. Switching to a new save and loading in the same packet need not be warm.
+- P2332: with Story/Event already open, compare a task, bonus, final stage plus map and a spot challenge against the eventual board. No duplicate increases on repeats. Requires matching lobby and backend changes.
+- P2333: from bonus 4 portal to 5, or stop in 5; check HUD, !r, time and return to main. On surf_forgotten fly through a foreign start without a switch.
+- P2334: have a second lobby client draw, adjust, drag and cancel boxes/polygons or disconnect. Watch in first person, third person and spec. No persistent zone on the viewer.
+- P2335: watch arlene_ragdoll on bhop_canals fall, settle with bent joints and remain usable. This is the map prop, not a player crash.
+
 ## P2317-P2329 Lex's 14 Dec list (worldofsurf-db)
 
 - Try build: WOS-Client/p2329-try.sh (this list's engine, HL2 plugin and game code over your WOS-Client).
 - P2322 Quake crash (cl_quake_crash 1 or the joke screens on): the camera stays on the body until you press a key; the hat
   falls off every body and stays with it; reset right after a crash -- no body left standing in the air; the axe flies
   off instead of riding the arm. Santa hat / crown steady on other players' heads, crown on top of the head.
-- P2322 open: "stiff ragdoll on canals" not reproduced -- was it your crash or another player's, and which map spot?
 - P2320 surf_fruits stage 4 walls: a faint sheen now (hl2_envmap_unbuilt 0.25; 1 = as before, 0 = none).
 - P2321 a map with a big start zone at Christmas: deep snow covers it all; Settings > Display: "Deep snow at starts",
   "Snow everywhere".
