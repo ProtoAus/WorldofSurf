@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2336: replay snow tracks and a clean snow surface for each video (client QC only).
 # P2330-P2335: ship client engine and HL2 plugin, lobby engine, matching game code and surfd. No qcbuild or recording format change.
 # P2335: Source prop_ragdoll joint limits (HL2 plugin).
 # P2334: live lobby zoning drafts (server + client QC, capability gated).
@@ -1088,7 +1089,7 @@ commit   1c68fd2076cbef565b1638739b3db63600a7e27e
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2335
-patch    2335
+patch    2336
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

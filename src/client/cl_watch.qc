@@ -4902,8 +4902,10 @@ float() Watch_AnchorBase =
 	return ok;
 };
 
+float rec_wt_seekid;            // continuous effects must break even on a short scrub or fail skip
 void(float t) Watch_Seek =
 {
+	rec_wt_seekid = rec_wt_seekid + 1;
 	if (t < rec_wt_vt0) t = rec_wt_vt0;
 	if (t > rec_wt_vt1) t = rec_wt_vt1;
 	// P1289: back in time, the zero the body had latched by then (HUD_AnchorPush); playing on latches again.

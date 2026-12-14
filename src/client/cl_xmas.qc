@@ -2,7 +2,7 @@
 // snow footsteps, props round start/stage zones, deformable snow on start floors, the Santa hat on
 // Quake heads and knocked off by crashes, sleigh bells / a distant "ho ho ho", a slight fog where the
 // map has none (cl_fog.qc) and a snowy grade where it has no grade (glsl/ftesurf_xmasgrade.glsl).
-// Visual and audio only: no collision, nothing the server or a recording sees.
+// Visual and audio only: no collision, nothing the server or a .rec needs to store.
 
 #define XMAS_PROPS 24          // zone props
 #define XMAS_PATCHES 12          // snow patches (P2321: 6 -> 12, a big start zone takes several)
@@ -37,14 +37,16 @@ vector xs_org[XMAS_PATCHES];     // corner x y and base z
 vector xs_size[XMAS_PATCHES];    // width, depth, snow thickness: the shader reads it as e_glowmod
 float xs_edges[XMAS_PATCHES];    // P2321: sides shared with the next patch of the same zone (1 -x, 2 +x, 4 -y, 8 +y): no thin edge there
 float xs_setup[XMAS_PATCHES];    // cells traced; XMAS_CELLS = ready, -1 = dropped
-float xs_dirty[XMAS_PATCHES], xs_upat[XMAS_PATCHES];
+float xs_dirty[XMAS_PATCHES], xs_upat[XMAS_PATCHES], xs_marked[XMAS_PATCHES];
 float xs_n, xs_decaycur, xs_decayat, xs_decayf, xs_passat, xs_stamps;
 int *xs_tex;               // XMAS_PATCHES * XMAS_CELLS texels: r press, g/b floor (1/16 unit + 2048), a floor present
 int *xs_light;             // and the map's light over each cell (rgb / 2)
 float *xs_press;
 float *xs_kind;            // setup: 1 floor, 2 inside a wall (takes a neighbour's floor), 0 nothing
-vector xf_lastl[64];       // per slot: where each foot's drag got to
-vector xf_lastr[64];
+#define XF_REPLAY 64       // the replay runner is not a network player
+vector xf_lastl[65];       // per slot: where each foot's drag got to
+vector xf_lastr[65];
+float xf_seekid, xf_snap;
 
 entity xh_wear;            // the worn Quake-head hat, added once per wearer
 entity xh_loose[XMAS_HATS];
@@ -327,9 +329,32 @@ void() Xmas_PatchClear =
 		if (!strcmp(xs_ent[i].classname, "xmas_snow")) remove(xs_ent[i]);
 		xs_ent[i] = world;
 		xs_setup[i] = -1;
-		xs_dirty[i] = FALSE;
+		xs_dirty[i] = xs_marked[i] = FALSE;
 	}
 	xs_n = 0;
+	xf_lastl[XF_REPLAY] = '0 0 0';
+};
+
+// P2336: a preview or an earlier take must not have already walked the course in frame one.
+// Clear only the pressure channel on touched patches; keep the floor traces and lighting.
+void() Xmas_NewTake =
+{
+	local float i;
+	local int k, end;
+	if (!Xmas_SnowCover() || cvar("r_xmas_snowpatch") <= 0) return;
+	for (i = 0; i < xs_n; i = i + 1)
+	{
+		if (!xs_marked[i]) continue;
+		end = (int)((i + 1) * XMAS_CELLS);
+		for (k = (int)(i * XMAS_CELLS); k < end; k = k + 1i)
+		{
+			xs_press[k] = 0;
+			xs_tex[k] = xs_tex[k] & ~255i;
+		}
+		xs_marked[i] = FALSE;
+		xs_dirty[i] = TRUE;
+		xs_upat[i] = -1;
+	}
 };
 
 // Two map entries: clampmap does not advance a program's sampler list (cl_winter.qc), so a second clampmap replaced the
@@ -559,7 +584,7 @@ void(vector a, vector b, float rad, float depth) Xmas_StampLine =
 			if (v <= xs_press[(int)(s * XMAS_CELLS + k)]) continue;
 			xs_press[(int)(s * XMAS_CELLS + k)] = v;
 			xs_tex[base + (int)k] = (tx & ~255i) | (int)rint(v * 255);
-			xs_dirty[s] = TRUE;
+			xs_dirty[s] = xs_marked[s] = TRUE;
 		}
 		xs_stamps = xs_stamps + 1;
 	}
@@ -569,7 +594,7 @@ void(vector a, vector b, float rad, float depth) Xmas_StampLine =
 void(float slot, vector feet) Xmas_FootStamp =
 {
 	local vector d, side, l, r;
-	if (slot < 0 || slot >= 64 || cvar("r_xmas_drag") <= 0) return;
+	if (slot < 0 || slot > XF_REPLAY || cvar("r_xmas_drag") <= 0) return;
 	d = feet - (xf_lastl[slot] + xf_lastr[slot]) * 0.5;
 	d_z = 0;
 	if (vlen(d) > 160 || xf_lastl[slot] == '0 0 0')
@@ -617,16 +642,33 @@ void(entity e) Xmas_DollStamp =
 		}
 };
 
+// P2336: use Watch_Sample's feet even in a clean video or when the viewer is a spectator.
+// Don't join the two sides of a seek, a skipped attempt or a teleport with a line.
+void(float lift) Xmas_ReplayStamp =
+{
+	if (xf_seekid != rec_wt_seekid || xf_snap != rec_wt_snc || rec_wt_fit == INTERP_SNAP || cvar("r_xmas_drag") <= 0)
+		xf_lastl[XF_REPLAY] = '0 0 0';
+	xf_seekid = rec_wt_seekid;
+	xf_snap = rec_wt_snc;
+	if (rec_wt_ducked) lift = lift * 0.5;
+	Xmas_FootStamp(XF_REPLAY, rec_wt_org - [0, 0, lift]);
+};
+
 void() Xmas_PatchFrame =
 {
 	local float i, s, n, f, lift;
 	local entity b;
 	local vector eye;
-	if (!xs_n || cvar("r_xmas_snowpatch") <= 0) return;
-	if (!Xmas_SnowCover()) return;        // a drift on the snowy floor: it is coloured to meet the floor snow
+	if (!xs_n || cvar("r_xmas_snowpatch") <= 0 || !Xmas_SnowCover())
+	{
+		xf_lastl[XF_REPLAY] = '0 0 0';
+		return;
+	}
 	Xmas_PatchSetup();
 	lift = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? 36 : 0; // centre-origin hulls
-	if (!getstatf(STAT_FS_SPEC))
+	if (rec_wt_on)
+		Xmas_ReplayStamp(lift);
+	else if (!getstatf(STAT_FS_SPEC))
 		Xmas_FootStamp(player_localnum, pmove_org - [0, 0, lift]);
 	for (b = pb_list; b; b = b.pb_nextbody)
 		if (b.pb_n && b.pb_slot != player_localnum + 1)
@@ -1088,6 +1130,7 @@ void() Xmas_Frame =
 	}
 	Xmas_HatsFrame();
 	Xmas_Ambience();                          // also stops a passing sleigh when Christmas goes off
+	if (!rec_wt_on || !xmas_on) xf_lastl[XF_REPLAY] = '0 0 0';
 	if (!xmas_on) return;
 	// Zones can arrive after the map (downloads, a server table); rebuild when the table changes.
 	if (cltime >= xmas_zonecheck)

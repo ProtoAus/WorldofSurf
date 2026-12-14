@@ -108,6 +108,7 @@ void(float notmenu) VRec_Frame =
 	}
 };
 
+void() Xmas_NewTake;
 float() VRec_ConsoleCommand =
 {
 	local float duration;
@@ -123,6 +124,7 @@ float() VRec_ConsoleCommand =
 		}
 		vrec_hud = stof(argv(2));
 		Watch_Seek(rec_wt_vt0);
+		Xmas_NewTake();
 		rec_wt_paused = TRUE;
 		vrec_rate = rec_wt_rate;
 		rec_wt_rate = 1;

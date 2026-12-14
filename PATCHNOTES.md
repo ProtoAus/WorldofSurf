@@ -21,6 +21,10 @@
 
 ## next
 
+### P2336 Snow tracks in replay videos
+
+- The runner now leaves tracks in deep snow when you watch a replay or record it as a video. Each recording starts with fresh snow.
+
 ### P2335 Source ragdolls can bend
 
 - Map ragdolls such as Arlene on bhop_canals can bend at the elbows, knees and other joints instead of falling as one stiff body.

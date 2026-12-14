@@ -11,15 +11,17 @@ PRE = '''
 void(...) print = #1;
 float rec_wt_time, rec_wt_subframe, rec_wt_vt0, rec_wt_vt1, ui_anch_replay, ui_anch_stamp;
 float rec_wt_ccur, rec_wt_snc, rec_wt_dkc, rec_wt_vkc, rec_wt_vj, rec_wt_evshown;
-float rec_wt_evfin, rec_wt_sqshown, rec_wt_bdshown;
+float rec_wt_evfin, rec_wt_sqshown, rec_wt_bdshown, rec_wt_seekid;
 void(float t) HUD_AnchorBack = {};
 '''
 CASES = '''
 void(float t, float fps, float expectloss) probe =
 {
-    local float i, naive, dt, err;
+    local float i, naive, dt, err, previous;
+    previous = rec_wt_seekid;
     rec_wt_subframe = 0.2;
     Watch_Seek(t);
+    if (rec_wt_seekid == previous) print("FAIL continuous effect across seek\\n");
     if (rec_wt_subframe != 0) print("FAIL seek reset\\n");
     naive = t;
     dt = 1 / fps;
@@ -28,6 +30,7 @@ void(float t, float fps, float expectloss) probe =
         naive += dt;
         Watch_VideoStep(dt);
     }
+    if (rec_wt_seekid != previous + 1) print("FAIL cut during playback\\n");
     if (expectloss && naive >= t + 0.95) print("FAIL control did not lose time\\n");
     err = rec_wt_time - (t + 1);
     if (err > 0.0005 || err < -0.0005) print("FAIL drift\\n");
