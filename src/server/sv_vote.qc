@@ -640,7 +640,8 @@ void() Vote_Frame =
 	if (lobby_vt_kind)
 	{
 		c = Vote_Tally();
-		if (time >= vote_end || live < 1 || c >= live)
+		// Map picks can change until the displayed deadline, even for the last voter.
+		if (time >= vote_end || live < 1 || (lobby_vt_kind == VOTE_EXTEND && c >= live))
 			Vote_Close();
 	}
 
@@ -865,7 +866,7 @@ void(entity p, string tail) Vote_Nominate =
 void(entity p, float n, float id) Vote_Cast =
 {
 	if (Tour_Owns()) return;
-	if (!lobby_vt_kind)
+	if (!lobby_vt_kind || time >= vote_end)
 	{
 		sprint(p, PRINT_MEDIUM, "vote: no vote running\n");
 		return;

@@ -6,7 +6,8 @@
   (serverinfo "vote" and friends, grammar in sh_defs.qc; sv_vote.qc writes
   them).  Digits 1..n pick and 0 hides -- but only while the box is asking:
   from VOTE_ARM after it opens until you pick (plus VOTE_GRACE, so a double tap
-  re-picks rather than loading a save), and again after a bare `vote`.  The
+  re-picks rather than loading a save), and again after a bare `vote` or
+  pressing 0 to change a map pick. The
   rest of the time the digits stay SaveLoc's and gfx's: players bind 1 and 2
   to save and load, and a vote must not eat those.
 ===========================================================================
@@ -73,13 +74,24 @@ float() Vote_Spectating =
 	return getplayerkeyvalue(player_localnum, "*spectator") == "1";
 };
 
-float() Vote_Capturing =
+float() Vote_Ready =
 {
 	if (!vt_on || !vt_shown || vt_end <= time || isdemo())
 		return FALSE;
-	if (cltime - vt_seen < VOTE_ARM || rec_sl_holding || Vote_Spectating())
-		return FALSE;
+	return cltime - vt_seen >= VOTE_ARM && !rec_sl_holding && !Vote_Spectating();
+};
+
+float() Vote_Capturing =
+{
+	if (!Vote_Ready()) return FALSE;
 	return !vt_pick || vt_rearm || cltime - vt_castat < VOTE_GRACE;
+};
+
+// Only 0 stays live after a map pick. Keep 1/2 available for save/load
+// until the player explicitly asks to change their vote.
+float() Vote_CanChange =
+{
+	return vt_pick && !vt_rearm && (vt_kind == VOTE_RTV || vt_kind == VOTE_EMAP) && Vote_Ready();
 };
 
 string() Vote_Title =
@@ -174,12 +186,14 @@ float(float scan) Vote_Key =
 		return TRUE;
 	if (vt_krep)
 		return FALSE;
-	if (!Vote_Capturing())
-		return FALSE;
 	d = s - 10 * floor(s / 10);
-	if (d > vt_n)
-		return FALSE;                       // not an option: gfx and SaveLoc keep it
-	Vote_Press(d, "key");
+	if (!d && Vote_CanChange())
+		vt_rearm = TRUE;
+	else
+	{
+		if (d > vt_n || !Vote_Capturing()) return FALSE;
+		Vote_Press(d, "key");
+	}
 	vt_kmine = vt_kmine | b;
 	return TRUE;
 };
@@ -198,10 +212,9 @@ float(float scan) Vote_Takes =
 		return TRUE;
 	if (vt_krep)                        // round 21: as Vote_Key, a repeat it did not take
 		return FALSE;
-	if (!Vote_Capturing())
-		return FALSE;
 	d = s - 10 * floor(s / 10);
-	return d <= vt_n;
+	if (!d && Vote_CanChange()) return TRUE;
+	return d <= vt_n && Vote_Capturing();
 };
 
 void() Vote_Status =
@@ -345,6 +358,8 @@ void(vector scr) Vote_Draw =
 		foot = "vote closed";
 	else if (!vt_pick)
 		foot = sprintf("1-%g vote   0 hide", vt_n);
+	else if (Vote_CanChange())
+		foot = "0 change vote";
 	else if (cap && vt_rearm)
 		foot = sprintf("1-%g change vote   0 hide", vt_n);
 	else

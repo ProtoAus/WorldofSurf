@@ -21,6 +21,9 @@
 
 ## next
 
+### P2348 Change your map vote
+- Picked the wrong map? Press 0, then the new number. RTV and end-of-map ballots stay open until the countdown ends. Only your last pick counts.
+
 ## 0.1.94 2026-12-14
 
 ### P2347 Smoother Vulkan rendering
