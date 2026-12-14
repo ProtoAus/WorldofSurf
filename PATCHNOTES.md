@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.94 2026-12-14
+
 ### P2347 Smoother Vulkan rendering
 
 - Vulkan can draw busy maps faster, especially on dedicated graphics cards. On Linux with NVIDIA and Wayland, the game also spends less time waiting between frames when tearing is enabled.

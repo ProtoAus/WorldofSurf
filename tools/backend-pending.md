@@ -1,12 +1,10 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 14 Dec 2026: P2339 website viewer pending, NOT LIVE
+## 14 Dec 2026: LIVE 12:11:37Z UTC — P2332 Story progress and P2339 website viewer
 
-Carry only `surfd/web/watch.{html,css,js}` together in the next compatible generation. No API, CSP or service changes. The board publisher's UI-only preflight refused the running generation (no Git source_ref); do not override its byte rule. The optional `src/release/site/viewer-index.json` goes through the static site publisher or the next site release, not surfd. After the board follows, verify the three static hashes, the same-origin index and browser record 90897 with no folders. See `src/viewer/README.md` for cold/warm and mounted checks.
+Generation 5a45f313 includes the P2332 `surfd.py` delta merged into live 84ea9069 and the three P2339 `web/watch.{html,css,js}` files. Other runtime members unchanged, no schema change. The staged Story suite passed 55/55. Health, all six scheduled jobs and the live board publication were checked after activation. The 0.1.94 site supplies `viewer-index.json`; the index and all three viewer files matched over HTTPS. Chromium played record 90897 with no folders selected, both on first load and reload.
 
-## 14 Dec 2026: P2332 pending, NOT LIVE
-
-surfd/surfd.py: schedule authoritative progress on accepted stage results and keep the pending bit through the final in-flight spot read. Merge with the then-current live file, not a wholesale replacement. No schema change. Pair with lobby game code for stage/map acknowledgements and the updated client menu. P2331 needs corresponding server-native changes plus SSQC for save prefetch; preserve existing lobby-specific changes when integrating. P2334 requires both lobby and client QC. No deployments made.
+The matching 0.1.94 client and all 12 lobbies are live, including the P2331 engine and game code and both sides of P2334. The last lobby restarted at 12:17:06Z UTC.
 
 ## 14 Dec 2026: LIVE 02:51:14Z UTC — P2328 menu "Add friend" (worldofsurf-db): surfd generation 84ea9069 (Pi agent-work/gen2328-20261214-db; rollback swap2328.sh rollback -> 10b3f56e). Was:
 
