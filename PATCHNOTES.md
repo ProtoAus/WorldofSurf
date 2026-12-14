@@ -21,6 +21,10 @@
 
 ## next
 
+### P2346 No black screen at the end of a lobby load
+
+- When you join a lobby or it changes maps, the loading screen now stays up while the game prepares the first frame.
+
 ### P2344 More textures for Momentum maps
 
 - Maps can now find missing materials in Portal 2 updates and DLCs, Momentum custom content, Hammer, and TF2 and CS:S download folders. This also works when the map's list of required games is incomplete.

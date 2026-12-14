@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2346 Lobby loading screen (14 Dec)
+
+- On Windows, join a lobby on a map you haven't played recently and stay through a map change. Check that the loading screen goes straight to the map, with no blank interval after "Receiving the game state". On a slow load you should see "Preparing the first frame". The animation can pause while shaders compile.
+
 ## P2344 Momentum material folders (14 Dec)
 
 - Compare a map with a Portal 2 DLC or Momentum custom material against the editor. Switch to a map with its own packed version and check that the packed copy still wins.
