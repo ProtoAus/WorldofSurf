@@ -21,6 +21,9 @@
 
 ## next
 
+### P2354 Smoother first visits to Lovetunnel
+- Reduced first-visit stutters on surf_lovetunnel in OpenGL by preparing more shaders while the map loads.
+
 ### P2353 Reflections on rotated glass
 - Fixed a visibility error that could make rotated glass show the wrong part of a map in OpenGL.
 
