@@ -21,6 +21,9 @@
 
 ## next
 
+### P2351 Steadier hats
+- Santa hats and paper crowns follow the animated head more closely when other players move or crouch.
+
 ### P2350 Follow a player's time
 - Click a profile result to highlight that player's time on the leaderboard. Esc returns to the profile, then to the screen you came from.
 

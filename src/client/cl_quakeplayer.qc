@@ -27,6 +27,7 @@ float(string name) precache_decal = #0:precache_decal;
 void(float seat, string key, string value) setlocaluserinfo = #0:setlocaluserinfo;
 float qp_mi, qp_spine, qp_hip, qp_chest, qp_checked, qp_advertised, qp_remote_advertised;
 float qp_mount_retry, qp_physics_retry;
+float qp_headpose;
 void() QP_RemoteReset;
 void() QP_PileReset;
 void() QP_PileStatus;
@@ -164,6 +165,8 @@ void() QP_Reset =
 	QP_FreeDoll("reset", FALSE);
 	QP_RemoteReset();
 	QP_PileReset();
+	if (qp_headpose) skel_delete(qp_headpose);
+	qp_headpose = 0;
 	if (qp_self) remove(qp_self);
 	qp_self = world;
 	if (qp_ghost) remove(qp_ghost);
@@ -915,7 +918,7 @@ float qp_hd_mi[2], qp_hd_head[2], qp_hd_neck[2], qp_hd_next;
 vector qp_headpos, qp_headup, qp_headfwd;
 float(entity e) QP_HeadFrame =
 {
-	local float i;
+	local float i, skeleton;
 	local vector h, n, up, fw, nu;
 	if (!e || !e.modelindex) return FALSE;
 	i = (qp_hd_mi[0] == e.modelindex) ? 0 : ((qp_hd_mi[1] == e.modelindex) ? 1 : -1);
@@ -928,6 +931,16 @@ float(entity e) QP_HeadFrame =
 		qp_hd_neck[i] = gettagindex(e, "Neck");
 	}
 	if (qp_hd_head[i] <= 0 || qp_hd_neck[i] <= 0) return FALSE;
+	// Unlike raw gettaginfo, skel_build clears the unused base blend slots and
+	// applies both sides of the Spine1 split. Borrow its pose only for these tags.
+	skeleton = e.skeletonindex;
+	if (!skeleton && e.modelindex == qp_mi && e.basebone)
+	{
+		if (!qp_headpose) qp_headpose = skel_create(qp_mi);
+		if (!qp_headpose) return FALSE;
+		if (!skel_build(qp_headpose, e, qp_mi, 0, 0, 0)) return FALSE;
+		e.skeletonindex = qp_headpose;
+	}
 	/*P2322 (Lex, 14 Dec: hats and crowns "flicker up and down", the crown "much too low"): the head's own frame. The
 	  remaster's Head joint is a y/z swap of the model (its local +y is the skull's up, +z the face), so gettaginfo's
 	  -v_right is up and v_up is forward, rigid with the skull. Up was Neck->Head, 2.2 units of bone that the run and jump
@@ -937,6 +950,7 @@ float(entity e) QP_HeadFrame =
 	up = -v_right;
 	fw = v_up;
 	n = QP_Tag(e, qp_hd_neck[i]);
+	e.skeletonindex = skeleton;
 	nu = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
 	if (vlen(up) > 0.01 && vlen(fw) > 0.01 && normalize(up) * nu > 0.3)
 	{
