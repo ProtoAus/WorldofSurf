@@ -811,8 +811,8 @@ float() WarpOp_DestMayFlip =
 	return FALSE;
 };
 
-// P2300: the zone SV_TimerFrame latches as the `!r` leg with the body at `p` (sv_timer.qc: the first START over
-// the first STAGE, point test; a running run only its own track's, SV_ZoneOwnArm). -1: none, the latch stands.
+// P2300: possible `!r` leg at p. A foreign START can now take over after a
+// teleport or at rest: defer to the server rather than guess either condition.
 float(vector p) WarpOp_ArmZoneAt =
 {
 	local float z, best, pri, bpri, own, lt;
@@ -827,9 +827,15 @@ float(vector p) WarpOp_ArmZoneAt =
 			pri = 2;
 		else if (zone_type[z] == ZONE_STAGE)
 			pri = 1;
-		if (pri <= bpri)
-			continue;
 		if (own && zone_track[z] != lt)
+		{
+			if (zone_type[z] != ZONE_START)
+				continue;
+			pri = 1;
+		}
+		else if (pri > 0)
+			pri = pri + 1;
+		if (pri <= bpri)
 			continue;
 		if (Zone_PointInside(z, p))
 		{

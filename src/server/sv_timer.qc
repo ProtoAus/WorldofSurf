@@ -15324,6 +15324,9 @@ void(entity e, float z) SV_TimerArm =
 
 	e.run_t_state    = TS_ARMED;
 	e.run_t_armzone  = z;
+	// A stopped time belongs to the previous course, not the new HUD label.
+	if (e.run_t_track != zone_track[z])
+		e.run_t_stopat = 0;
 	e.run_t_track    = zone_track[z];
 	e.run_t_startseg = zone_seg[z];
 	e.run_t_seg      = zone_seg[z];
@@ -17038,23 +17041,31 @@ float(entity e, float z) SV_TimerBackInBox =
 };
 
 
-/*
-  P2225: while a run is live, the arm zone is its own track's: another track's START or STAGE is not
-  there (surf_forgotten's bonus STARTs lie on the main route and cancelled it).  Applied to the live
-  scan's result, not inside SV_ZoneScan, which SV_VerifyStep shares and which already ignores another
-  track's START there.  Everything az feeds follows: TryArm, the `!r` leg (run_leg_zone) and
-  run_t_azone, which SV_TimerJumpWatch launches a bhop start from.  The table order still ranks within
-  the track (START over STAGE, first wins), so a bonus whose START is the main START's box (surf_aircontrol)
-  arms its own when its runner walks back.
-*/
+// P2225: prefer the current track in overlaps. A foreign START on a live route
+// (surf_forgotten) must not steal a run just because the body flew through it.
 float(entity e, float az, vector p, vector mn, vector mx) SV_ZoneOwnArm =
 {
 	local float z, best, pri, bpri;
 
-	if (e.run_t_state != TS_RUNNING || az < 0)
+	if (az < 0)
 		return az;
 	if (zone_track[az] == e.run_t_track)
 		return az;
+	if (e.run_t_state != TS_RUNNING)
+	{
+		// Keep an explicit bonus or stage handover in a shared start (surf_aircontrol).
+		if (zone_type[az] != ZONE_START)
+			return az;
+		z = -1;
+		if (e.run_t_state == TS_ARMED)
+			z = e.run_t_armzone;
+		else if (e.run_t_state == TS_FINISHED)
+			z = e.run_t_pendarm;
+		if (z >= 0 && z < zone_count)
+		if (SV_ZoneOcc(z, p, mn, mx))
+			return z;
+		return az;
+	}
 	best = -1;
 	bpri = 0;
 	for (z = 0; z < zone_count; z = z + 1)
@@ -17077,12 +17088,31 @@ float(entity e, float az, vector p, vector mn, vector mx) SV_ZoneOwnArm =
 	return best;
 };
 
+// Only the live scan can admit a different course. Recheck occupancy each
+// packet: a player who landed in the box at speed can stop inside it.
+float(entity e, float z, float ez, float tp, float bhopz) SV_TimerCourseStart =
+{
+	if (z < 0 || e.run_t_state != TS_RUNNING || bhopz >= 0)
+		return -1;
+	if (zone_type[z] != ZONE_START || e.run_t_freeze || e.movetype != MOVETYPE_WALK)
+		return -1;
+	if (ez >= 0)
+	if (zone_track[ez] == e.run_t_track) // the old clock owns this boundary
+		return -1;
+	if (run_t_bhopjump && z == e.run_t_azone && z == e.run_leg_zone)
+		return z; // keep a deferred launch through the run-up
+	if (tp)
+		return z;
+	if (SV_TimerSlowGround(e) && !SV_TimerFast(e))
+		return z;
+	return -1;
+};
+
 void(entity e, float z) SV_TimerTryArm =
 {
 	local float stop, stops, was, back, wasstage, fast;
 
-	// P2225: SV_ZoneOwnArm already keeps another track's zones out of a live run; this is its backstop.
-	if (e.run_t_state == TS_RUNNING && zone_track[z] != e.run_t_track)
+	if (e.run_t_state == TS_RUNNING && zone_track[z] != e.run_t_track && zone_type[z] != ZONE_START)
 		return;
 
 	// Patch 865 review: entering a START resets gravity, as Momentum's zone entry does
@@ -17155,7 +17185,7 @@ void(entity e, float z) SV_TimerTryArm =
 				return;
 			back = TRUE;
 		}
-		if (run_t_rearmstops)
+		if (run_t_rearmstops && zone_track[z] == e.run_t_track)
 			stops = TRUE;
 	}
 
@@ -18120,7 +18150,7 @@ void(entity e) SV_TimerGhostEnd =
 float(entity e) SV_WatchViewing;
 void(entity e) SV_TimerFrame =
 {
-	local float az, ez, cp, cancel, reqcp;
+	local float az, occupied, ez, cp, cancel, reqcp;
 	local float bhopz, bhopstate, bhopdirty, bhopcheat, bhoptrack;
 	local vector bhophv;
 	local float sz, sin, shit;      // build 43: OUR stage's own boundary box
@@ -18341,7 +18371,8 @@ void(entity e) SV_TimerFrame =
 
 	bhoptrack = e.run_t_track;      // P1561: the track this scan ranked ENDs for
 	SV_ZoneScan(lastp, p, mn, mx, e.run_t_track);	// build 88: the scan, shared with the verifier
-	az = SV_ZoneOwnArm(e, zs_az, p, mn, mx);         // P2225
+	occupied = zs_az;
+	az = SV_ZoneOwnArm(e, occupied, p, mn, mx);
 	ez = zs_ez;
 	cp = zs_cp;
 	cancel = zs_cancel;
@@ -18463,6 +18494,8 @@ void(entity e) SV_TimerFrame =
 
 	// P2225: step 1 can have started a run on this packet; filter as RUNNING before the leg and step 2.
 	az = SV_ZoneOwnArm(e, az, p, mn, mx);
+	if (az < 0 && !cancel)
+		az = SV_TimerCourseStart(e, occupied, ez, tp, bhopz);
 	if (az >= 0)
 	{
 		e.run_leg_zone  = az;
@@ -18504,7 +18537,9 @@ void(entity e) SV_TimerFrame =
 	}
 	if (az != e.run_t_azone)
 	{
+		// A load latches the raw scan. Resolving its overlap isn't a fresh entry.
 		if (az >= 0)
+		if (!(e.run_t_state == TS_ARMED && occupied == e.run_t_azone && az == e.run_t_armzone))
 			SV_TimerTryArm(e, az);
 		e.run_t_azone = az;
 	}
