@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2346: Keep the lobby loading screen visible through first-frame preparation (client only).
+# P2345: Separate stock bhoptimer splits, Surf files and missing-only additions (website only).
 # P2344: Momentum material search paths, optional DLC and downloads (client only).
 # P2343: Public zone library and Shavit review downloads (website only).
 # P2341: Installed materials for Source maps without indexed dependencies (client and HL2 plugin).

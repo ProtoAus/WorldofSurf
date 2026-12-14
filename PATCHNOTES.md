@@ -25,6 +25,10 @@
 
 - When you join a lobby or it changes maps, the loading screen now stays up while the game prepares the first frame.
 
+### P2345 Zone packs for different timers
+
+- Choose separate Shavit-Surf-Timer and stock bhoptimer downloads. The website explains how each timer handles checkpoints and includes an add-on for maps missing from wrldspawn's zone list.
+
 ### P2344 More textures for Momentum maps
 
 - Maps can now find missing materials in Portal 2 updates and DLCs, Momentum custom content, Hammer, and TF2 and CS:S download folders. This also works when the map's list of required games is incomplete.

@@ -68,7 +68,7 @@ def vector(value, size, where):
     return [number(v, where) for v in value]
 
 
-def box(region, where, approximate, *, geometry_candidates=False):
+def box(region, where, approximate, *, geometry_candidates=False, stock=False):
     if not isinstance(region, dict):
         raise Unsupported(f"{where}: expected a region object")
     raw = region.get("points")
@@ -79,7 +79,9 @@ def box(region, where, approximate, *, geometry_candidates=False):
     height = number(region.get("height"), where)
     if geometry_candidates and height <= 0:
         raise Unsupported(f"{where}: height must be positive")
-    if not geometry_candidates and height <= 72:
+    if stock and height <= 0:
+        raise Unsupported(f"{where}: height must be positive")
+    if not stock and not geometry_candidates and height <= 72:
         raise Unsupported(f"{where}: height must exceed 72 (target trigger Z shrink needs review)")
     top = bottom + height
     if not math.isfinite(top) or abs(top) > 1_000_000:
@@ -95,7 +97,7 @@ def box(region, where, approximate, *, geometry_candidates=False):
             expanded = False
         except Unsupported:
             expanded = True
-        if height <= 72:
+        if not stock and height <= 72:
             # SetZoneMinsMaxs at TARGET_REF shrinks Z by 31 or 36 per side.
             # 73 leaves positive extents in both branches; not calibration.
             if bottom + 73 <= 1_000_000:
@@ -129,8 +131,8 @@ def box(region, where, approximate, *, geometry_candidates=False):
     return [x0, y0, bottom], [x1, y1, top], not rectangular
 
 
-def candidates(obj, *, approximate=False, geometry_candidates=False, transformations=None):
-    """Return (JSON zone array, warnings). No output is timing-certified."""
+def candidates(obj, *, approximate=False, geometry_candidates=False, transformations=None, stock=False):
+    """Return (JSON zone array, warnings). Stock bhoptimer uses splits, not Surf stages."""
     if not isinstance(obj, dict) or type(obj.get("formatVersion")) is not int or obj["formatVersion"] != 1:
         raise Unsupported("expected native formatVersion 1")
     tracks = obj.get("tracks")
@@ -140,11 +142,12 @@ def candidates(obj, *, approximate=False, geometry_candidates=False, transformat
     if unknown_tracks:
         raise Unsupported("tracks: additional entries may contain omitted routes: "+", ".join(sorted(unknown_tracks)))
     bonuses = tracks.get("bonuses", [])
-    if not isinstance(bonuses, list) or len(bonuses) > 12:
-        raise Unsupported("target supports at most 12 bonus tracks")
+    max_bonus = 8 if stock else 12
+    if not isinstance(bonuses, list) or len(bonuses) > max_bonus:
+        raise Unsupported(f"target supports at most {max_bonus} bonus tracks")
     result, warnings = [], ["REVIEW REQUIRED: target hull/touch/restart timing is not calibrated"]
 
-    def emit(group, kind, track, ordinal, where):
+    def emit(group, kind, track, ordinal, where, *, checkpoint=False):
         if not isinstance(group, dict) or not isinstance(group.get("regions"), list) or not group["regions"]:
             raise Unsupported(f"{where}: missing regions (no partial track exported)")
         extra_group_keys = set(group)-{"regions"}
@@ -152,7 +155,7 @@ def candidates(obj, *, approximate=False, geometry_candidates=False, transformat
             warnings.append(f"{where}: group fields not carried: {', '.join(sorted(extra_group_keys))}")
         for ri, region in enumerate(group["regions"]):
             path = f"{where}.regions[{ri}]"
-            a, b, expanded = box(region, path, approximate, geometry_candidates=geometry_candidates)
+            a, b, expanded = box(region, path, approximate, geometry_candidates=geometry_candidates, stock=stock)
             zone = {"id": len(result)+1, "type": kind, "track": track,
                     "point_a": a, "point_b": b}
             if ordinal is not None:
@@ -175,7 +178,7 @@ def candidates(obj, *, approximate=False, geometry_candidates=False, transformat
                     warnings.append(f"{path}: APPROXIMATION — polygon replaced by enclosing AABB; touch timing changes")
             if "teleDestPos" in region:
                 dest = vector(region["teleDestPos"], 3, path+".teleDestPos")
-                if kind == "stage" and any(dest):
+                if kind == "stage" and not checkpoint and any(dest):
                     zone["dest"] = dest
                 else:
                     warnings.append(f"{path}: explicit restart position not carried by this target zone type")
@@ -201,10 +204,12 @@ def candidates(obj, *, approximate=False, geometry_candidates=False, transformat
         if extra_zone_keys:
             warnings.append(f"{path}.zones: zone fields not carried: {', '.join(sorted(extra_zone_keys))}")
         groups = track["zones"].get("segments")
-        if not isinstance(groups, list) or not groups or len(groups) > 63:
-            raise Unsupported(f"{path}: expected 1..63 supported segments (target index limit)")
+        max_segments = 69 if stock else 63
+        if not isinstance(groups, list) or not groups or len(groups) > max_segments:
+            raise Unsupported(f"{path}: expected 1..{max_segments} supported segments (target index limit)")
         staged = len(groups) > 1
-        if ti and staged:
+        split = 0
+        if ti and staged and not stock:
             raise Unsupported(f"{path}: staged bonuses not supported by inspected target")
         for si, segment in enumerate(groups):
             if not isinstance(segment, dict):
@@ -212,14 +217,26 @@ def candidates(obj, *, approximate=False, geometry_candidates=False, transformat
             cps = segment.get("checkpoints")
             if not isinstance(cps, list) or not cps:
                 raise Unsupported(f"{path}: segment without a start checkpoint")
-            if (staged or ti) and len(cps) > 1:
+            if not stock and (staged or ti) and len(cps) > 1:
                 raise Unsupported(f"{path}: mixed staged/checkpoint or bonus-checkpoint route not supported")
             for ci, cp in enumerate(cps):
-                kind = ("start" if si == 0 else "stage") if ci == 0 else "checkpoint"
-                ordinal = si+1 if kind == "stage" else ci if kind == "checkpoint" else None
-                if ordinal is not None and ordinal >= 64:
-                    raise Unsupported(f"{path}: target stage/checkpoint index limit")
-                emit(cp, kind, ti, ordinal, f"{path}.zones.segments[{si}].checkpoints[{ci}]")
+                where = f"{path}.zones.segments[{si}].checkpoints[{ci}]"
+                if stock and (si or ci):
+                    # OnStart resets LastStage to zero. OnStageMessage uses data
+                    # directly as an array index. Increment once per group, not region.
+                    split += 1
+                    if split >= 69:
+                        raise Unsupported(f"{path}: stock bhoptimer supports at most 68 splits")
+                    kind, ordinal = "stage", split
+                    source = "checkpoint" if ci else "segment start"
+                    warnings.append(f"{where}: {source} becomes stock stage split {split}; "
+                                    "not enforced, no independent stage clock; review stage teleports")
+                else:
+                    kind = ("start" if si == 0 else "stage") if ci == 0 else "checkpoint"
+                    ordinal = si+1 if kind == "stage" else ci if kind == "checkpoint" else None
+                    if ordinal is not None and ordinal >= 64:
+                        raise Unsupported(f"{path}: target stage/checkpoint index limit")
+                emit(cp, kind, ti, ordinal, where, checkpoint=ci > 0)
             flags = set(segment)-{"checkpoints"}
             if flags:
                 warnings.append(f"{path}.zones.segments[{si}]: segment rules need manual setup: {', '.join(sorted(flags))}")

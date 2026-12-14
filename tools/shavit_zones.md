@@ -189,6 +189,10 @@ Keep source provenance and required credits; do not upload BSPs, Valve content,
 private maps, user editor drafts or account data. No bulk corpus is committed or
 published by the converter code itself; packaging/publication is a separate step.
 
+## Timer profiles (P2345)
+
+The CLI and `z/` continue to target the Surf fork. `zone_library.py` also runs `candidates(..., stock=True)` **from native inputs**, not by relabelling the Surf JSON. It writes `bhoptimer/z/`, with track-local stage splits from 1, a 68-split cap (direct index into 69 entries), bonuses through 8 and no artificial Z padding. Stage splits are not mandatory gates or independent stage records. This also allows mixed routes and bonus checkpoints in the stock profile only. Both profiles keep physical regions together, and a rejected route blocks its entire map for that reader. See [the source audit and test configuration](zone_timers.md) for pinned reader versions, wrldspawn additions and Healthy Zones.
+
 ## Current public library (P2343)
 
 [Map downloads](https://proto.bar/worldofsurf/zones.html) · [Independent zone repository](https://github.com/ProtoAus/world-of-surf-zones) · [Refresh procedure](zone_library.md). The library selects native files by **public mirror digest**, not by the converter's catalogue filter. Only the surf/bhop conversions use that filter.
