@@ -187,7 +187,8 @@ float(entity e) QP_RemoteStart =
 	e.skeletonindex = skel_create(e.modelindex, 1);
 	if (!e.qr_pose || !e.skeletonindex || !skel_build(e.qr_pose, e, e.modelindex, 0, 0, 0)) return FALSE;
 	if (!QP_RagStart(e, QP_DOLL, e.qr_pose)) return FALSE;
-	QP_SeedDoll(e, e.qr_normal, e.qr_vel, force, point, hit_ok);
+	e.qr_blend = QP_ImpactWall(e, e.qr_normal, point, hit_ok, e.qr_blend);
+	QP_SeedDoll(e, e.qr_normal, e.qr_vel, force, point, hit_ok, e.qr_blend);
 	QP_CrashHat(e, e.qr_normal != '0 0 0');
 	if (qp_bodymi)
 	{

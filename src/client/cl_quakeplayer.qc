@@ -666,7 +666,45 @@ void(vector point, float force) QP_ImpactSound =
 	if (!qp_ragman && force >= 0.34) QP_BodySound(point, 0.34 + 0.38 * force, TRUE);
 };
 
-void(entity doll, vector normal, vector velocity, float force, vector hit, float hit_ok) QP_SeedDoll =
+// Probe the stationary face again at spawn. Bound the contact patch by
+// matching traces along the wall instead of blocking a neighbouring lane.
+float(vector p, vector normal) QP_SameWall =
+{
+	traceline(p + normal * 4, p - normal * 4, MOVE_NOMONSTERS, world);
+	// Kitsune includes a stationary brush proxy, not just worldspawn.
+	return (trace_ent.movetype == MOVETYPE_NONE && trace_ent.velocity == '0 0 0' && !trace_startsolid && trace_fraction < 1 &&
+	        trace_plane_normal * normal > 0.995 && fabs((trace_endpos - p) * normal) < 1);
+};
+
+vector(entity doll, vector normal, vector hit, float hit_ok, vector blend) QP_ImpactWall =
+{
+	local float side, width, half, slack, active;
+	local vector tangent, mid;
+	if (!hit_ok) return blend;
+	// Keep the first 100 ms of visual handoff off the wall. A stride reaches
+	// past the 16-unit player hull; preserve tangential and vertical motion.
+	slack = max(0, (doll.origin - hit) * normal - 24 * doll.scale);
+	blend -= normal * min(0, blend * normal + slack);
+	if (fabs(normal_z) >= 0.25) return blend;
+	if (!QP_SameWall(hit, normal)) return blend;
+	tangent = normalize([-normal_y, normal_x, 0]);
+	mid = hit;
+	half = 0;
+	for (side = -1; side <= 1; side += 2)
+	{
+		for (width = 8; width <= 40; width += 8)
+			if (!QP_SameWall(hit + tangent * (width * side), normal)) break;
+		width = (width - 8) * 0.5;
+		half += width;
+		mid += tangent * (width * side);
+	}
+	if (half < 4) return blend;
+	active = skel_ragupdate(doll, sprintf("impactwall %.8g %.8g %.8g %g %g %g %g", mid_x, mid_y, mid_z, normal_x, normal_y, normal_z, half), 0);
+	if (cvar("hud_joke_debug") >= 2) print(sprintf("ragdoll: impact wall %g, width %g, blend %v\n", active, half * 2, blend));
+	return blend;
+};
+
+void(entity doll, vector normal, vector velocity, float force, vector hit, float hit_ok, vector blendoffset) QP_SeedDoll =
 {
 	local vector carry, recoil, chest, center, lever, swing, slide;
 	local float incoming, push, blend;
@@ -692,11 +730,7 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	skel_ragupdate(doll, sprintf("impulse %g %g %g", carry_x, carry_y, carry_z), 0);
 	skel_ragupdate(doll, sprintf("impulsebody chest %g %g %g %g %g %g",
 	                              chest_x, chest_y, chest_z, swing_x, swing_y, swing_z), 0);
-	if (qp_ragman)
-	{
-		if (hit_ok) RM_Break(doll, normal, incoming);
-		RM_Burst(center, normal, force);
-	}
+	if (qp_ragman) RM_Impact(doll, center, normal, hit_ok ? incoming : 0, force, blendoffset);
 	if (cvar("hud_joke_debug") >= 2)
 		print(sprintf("ragdoll: entry %.1f, throw %.1f, carry %v, chest spin %v\n", incoming, push, carry, swing));
 };
@@ -821,7 +855,8 @@ void() QP_StartDoll =
 	if (skel_build(qp_pose, qp_doll, qp_doll.modelindex, 0, 0, 0))
 	if (QP_RagStart(qp_doll, QP_DOLL, qp_pose))
 	{
-		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok);
+		qp_dollblend = QP_ImpactWall(qp_doll, qp_wallnormal, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
+		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
 		QP_CrashHat(qp_doll, TRUE);
 		qp_dollborn = cltime;
 		qp_dollworst = 0;

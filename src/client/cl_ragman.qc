@@ -22,36 +22,47 @@ float(float robot, float paint) RM_CrashSkin =
 // two existing parts of the crash skeleton, never the live pose. They still
 // sleep, freeze and go away with the scene. No additional physics objects.
 .float rm_parts;
-void(entity body, vector normal, float incoming) RM_Break =
+vector(entity e, float tag) QP_Tag;
+void(vector first, vector second, vector normal, float force, float parts) RM_Burst;
+void(entity body, vector center, vector normal, float incoming, float force, vector blend) RM_Impact =
 {
 	local float threshold, left;
-	local vector toss, along;
+	local vector toss, along, first, second;
+	// At impact, the first drawn pose includes the short handoff from the live
+	// model. Read the actual joint pivots before physics can pull them apart.
+	first = second = center;
 	threshold = cvar("cl_ragdoll_break");
-	if (threshold <= 0 || incoming < threshold) return;
-	makevectors(body.angles);
-	left = (normal * v_right >= 0);
-	along = normalize(crossproduct(normal, '0 0 1')) * (left ? 1 : -1);
-	if (skel_ragupdate(body, left ? "enablejoint elbow_l 0" : "enablejoint elbow_r 0", 0))
+	if (threshold > 0 && incoming >= threshold)
 	{
-		toss = along * 105 + normal * 60 + '0 0 95';
-		skel_ragupdate(body, sprintf("impulsebody %s %g %g %g 9 -4 6", left ? "lforearm" : "rforearm", toss_x, toss_y, toss_z), 0);
-		body.rm_parts = 1;
+		makevectors(body.angles);
+		left = (normal * v_right >= 0);
+		along = normalize(crossproduct(normal, '0 0 1')) * (left ? 1 : -1);
+		if (skel_ragupdate(body, left ? "enablejoint elbow_l 0" : "enablejoint elbow_r 0", 0))
+		{
+			first = QP_Tag(body, gettagindex(body, left ? "LowerArm_L" : "LowerArm_R"));
+			toss = along * 105 + normal * 60 + '0 0 95';
+			skel_ragupdate(body, sprintf("impulsebody %s %g %g %g 9 -4 6", left ? "lforearm" : "rforearm", toss_x, toss_y, toss_z), 0);
+			body.rm_parts = 1;
+		}
+		if (incoming >= 1.5 * threshold)
+		if (skel_ragupdate(body, left ? "enablejoint knee_r 0" : "enablejoint knee_l 0", 0))
+		{
+			second = QP_Tag(body, gettagindex(body, left ? "LowerLeg_R" : "LowerLeg_L"));
+			if (!body.rm_parts) first = second;
+			toss = normal * 80 - along * 85 + '0 0 70';
+			skel_ragupdate(body, sprintf("impulsebody %s %g %g %g -6 5 4", left ? "rshin" : "lshin", toss_x, toss_y, toss_z), 0);
+			body.rm_parts += 1;
+		}
 	}
-	if (incoming >= 1.5 * threshold)
-	if (skel_ragupdate(body, left ? "enablejoint knee_r 0" : "enablejoint knee_l 0", 0))
-	{
-		toss = normal * 80 - along * 85 + '0 0 70';
-		skel_ragupdate(body, sprintf("impulsebody %s %g %g %g -6 5 4", left ? "rshin" : "lshin", toss_x, toss_y, toss_z), 0);
-		body.rm_parts += 1;
-	}
+	RM_Burst(first + blend, second + blend, normal, force, body.rm_parts);
 };
 
 // A fixed ring across the entire view, not a physics entity per piece. Velocities
-// are chosen once per burst. Cosmetic fragments don't collide or cast shadows.
+// are chosen once per burst. Cogs trace the floor once, never per frame.
 #define RM_POOL 96
 #define RM_GEAR "wos_ragman_cog"
 vector rm_pos[RM_POOL], rm_vel[RM_POOL];
-float rm_start[RM_POOL], rm_end[RM_POOL], rm_fade[RM_POOL], rm_spin[RM_POOL];
+float rm_start[RM_POOL], rm_end[RM_POOL], rm_fade[RM_POOL], rm_spin[RM_POOL], rm_stop[RM_POOL];
 float rm_next, rm_until, rm_drawn, rm_gear_ready;
 
 void() RM_Clear =
@@ -67,28 +78,45 @@ void() RM_GearMaterial =
 	rm_gear_ready = shaderforname(RM_GEAR, "{\ncull none\nsort blend\n{\nclampmap models/ragman/cog.png\nrgbgen vertex\nalphagen vertex\nblendfunc blend\n}\n}\n");
 };
 
-void(vector center, vector normal, float force) RM_Burst =
+// Drag caps lateral travel. Estimate the landing height below the arc and
+// solve z = vz*t - 64*t*t once, so long fades leave the cog in sight.
+float(vector start, vector v) RM_Landing =
 {
-	local float i, k, gears, sparks, fade, a, speed;
+	local vector p;
+	p = start + [v_x, v_y, 0] * 0.55;
+	traceline(p, p - '0 0 112', MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_fraction == 1) return 6;
+	return (v_z + sqrt(v_z * v_z + 256 * max(0, p_z - trace_endpos_z - 3))) / 128;
+};
+
+void(vector first, vector second, vector normal, float force, float parts) RM_Burst =
+{
+	local float i, k, gears, sparks, fade, a, speed, phase;
 	local vector v;
 	gears = bound(0, floor(cvar("cl_ragdoll_cogs")), 12);
 	sparks = bound(0, floor(cvar("cl_ragdoll_sparks")), 24);
 	if (!gears && !sparks) return;
 	if (gears) RM_GearMaterial();
 	fade = bound(0, cvar("cl_ragdoll_fade"), 5);
+	phase = rm_next;
+	if (cvar("hud_joke_debug") >= 2)
+		print(sprintf("ragdoll: %g breaks, debris origins %v / %v\n", parts, first, parts == 2 ? second : first));
 	for (i = 0; i < gears + sparks; i += 1)
 	{
 		k = rm_next;
 		rm_next += 1;
 		if (rm_next >= RM_POOL) rm_next = 0;
-		a = i * 2.4 + k;
-		speed = (i < gears ? 55 : 145) * (0.8 + 0.4 * force);
-		v = [cos(a), sin(a), 0.35 + 0.55 * fabs(sin(3 * a))];
-		// Reflect the wall-facing half of the spray back into the room.
+		// Split each per-crash budget between sockets, even for odd counts.
+		rm_pos[k] = first;
+		if (parts == 2 && ((i < gears ? i : i - gears) & 1)) rm_pos[k] = second;
+		a = i * 2.4 + phase;
+		speed = (i < gears ? 28 : 96) * (0.8 + 0.4 * force);
+		v = [cos(a), sin(a), 0.35 + 0.55 * fabs(sin(3 * a))] * speed;
+		if (i < gears) v_z = 35 + 18 * fabs(cos(2 * a));
 		v -= normal * (2 * min(0, v * normal));
-		rm_pos[k] = center + normal * 4;
-		rm_vel[k] = v * speed;
-		rm_spin[k] = i < gears ? (i & 1 ? -9 : 11) : 0;
+		rm_vel[k] = v;
+		rm_spin[k] = i < gears ? (i & 1 ? -6 : 7) : 0;
+		if (i < gears) rm_stop[k] = RM_Landing(rm_pos[k], v);
 		rm_start[k] = cltime;
 		rm_fade[k] = fade;
 		rm_end[k] = cltime + 0.35 + fade;
@@ -99,8 +127,8 @@ void(vector center, vector normal, float force) RM_Burst =
 
 void() RM_Draw =
 {
-	local float i, age, opacity, a, phase, gear;
-	local vector eye, right, up, p, d, r, u, tint;
+	local float i, age, opacity, a, phase, gear, t;
+	local vector eye, right, up, p, d, r, u, tint, v;
 	rm_drawn = 0;
 	if (cltime >= rm_until) return;
 	eye = getproperty(VF_ORIGIN);
@@ -114,15 +142,21 @@ void() RM_Draw =
 		if (rm_end[i] <= cltime || ((rm_spin[i] != 0) != gear)) continue;
 		age = cltime - rm_start[i];
 		if (age < 0) continue;
-		p = rm_pos[i] + rm_vel[i] * age - '0 0 160' * (age * age);
+		v = rm_vel[i];
+		t = min(age, rm_stop[i]);
+		if (gear)
+		{
+			p = rm_pos[i] + [v_x, v_y, 0] * (t / (1 + t)) + [0, 0, (v_z - 64 * t) * t];
+		}
+		else p = rm_pos[i] + v * age - '0 0 160' * (age * age);
 		d = p - eye;
 		if (d * v_forward <= 7 || d * d > 1536 * 1536) continue;
 		opacity = rm_fade[i] > 0 ? min(1, (rm_end[i] - cltime) / rm_fade[i]) : 1;
 		if (gear)
 		{
-			phase = rm_spin[i] * age + i;
-			r = (right * cos(phase) + up * sin(phase)) * 3;
-			u = (up * cos(phase) - right * sin(phase)) * 3;
+			phase = rm_spin[i] * t + i;
+			r = (right * cos(phase) + up * sin(phase)) * 3.5;
+			u = (up * cos(phase) - right * sin(phase)) * 3.5;
 			R_BeginPolygon(RM_GEAR, DRAWFLAG_TWOSIDED);
 			R_PolygonVertex(p-r+u, '0 0 0', '1 1 1', opacity);
 			R_PolygonVertex(p+r+u, '1 0 0', '1 1 1', opacity);
@@ -131,7 +165,7 @@ void() RM_Draw =
 		}
 		else
 		{
-			u = '0 0 320' * age - rm_vel[i];
+			u = '0 0 320' * age - v;
 			r = crossproduct(u, d);
 			if (r * r < 0.0001) continue;
 			r = normalize(r) * 0.55;

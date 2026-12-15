@@ -359,6 +359,7 @@ void() MSet_Ragdoll =
 		MSet_RagChoice("cl_ragdoll_enabled", "Ragdoll physics", "Tumble on impact", 1, "off|on");
 		MSet_RagChoice("cl_ragdoll_remote_crashes", "Other players", "Show their crashes", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_throw", "Forward throw", "0 for classic rebound", '0 1 0.05', 0.65, "%.2f");
+		MSet_RagChoice("r_ragdoll_nearest", "Player textures", "Apply with vid_reload", 1, "Smooth|Pixel sharp");
 		cy = MSet_Row("Clear bodies", "Remove local crash effects");
 		if (clientstate() != 2) MSet_Info(cy, "", "Available in game", COL_DIM);
 		else if (cvar_type("cl_ragdoll_clear") & MSET_READONLY) MSet_Info(cy, "", "Locked", COL_DIM);
@@ -380,7 +381,7 @@ void() MSet_Ragdoll =
 	{
 		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Bolts on bumps, X on crashes", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Into wall (u/s), 0 off", '0 3000 50', 900, "%g");
-		MSet_RagSlider("cl_ragdoll_cogs", "Cogs", "Per crash", '0 12 1', 5, "%g");
+		MSet_RagSlider("cl_ragdoll_cogs", "Cogs", "Shared by broken joints", '0 12 1', 5, "%g");
 		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per crash", '0 24 1', 10, "%g");
 		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 1.2, "%.1f s");
 		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");

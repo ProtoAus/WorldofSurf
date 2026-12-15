@@ -21,6 +21,12 @@
 
 ## next
 
+### P2376 Sharper players and closer cogs
+
+- Ragdoll Man and the Quake player keep their pixelated look up close and use anisotropic filtering at an angle. Choose Smooth or Pixel sharp in Settings > Ragdoll > Player, then run vid_reload.
+- Cogs and sparks come from the joints that break. The cogs are bigger, move more slowly and settle nearby as they fade.
+- Fixed a case where a ragdoll's feet poked through the wall on Kitsune. You still get the forward throw.
+
 ### P2375 LateWarp in Graphics
 
 - Open Graphics > LateWarp or type hud_gfx latewarp. Try Late look to update your view just before each frame goes out. Presenter also follows movement between frames on Wayland. OpenGL only. Mode changes during a recorded run apply next run.

@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2376 Player filtering and crash contact (15 Dec)
+
+- `hud_ragdoll` > Player > Player textures, then `vid_reload`. Compare Pixel sharp and Smooth on both avatars in Vulkan and on Windows. Check the visor, belt and sides while rotating the player. Try 4x or 8x anisotropy.
+- Check your usual Kitsune wall at speed, including at an angle and watching someone else. Do the cogs stay in view long enough now? If a body still goes through, send the location and speed. `exec test/p2376-ragwall.cfg` is the offline check on a clean test client with cheats on.
+
 ## P2372 Ragdoll settings (15 Dec)
 
 - `hud_ragdoll` > Player: choose Ragdoll Man. Hit the same wall head-on and at a shallow angle with Forward throw at 0, 0.65 and 1. Does the default feel right? The slider must not change how you surf.
