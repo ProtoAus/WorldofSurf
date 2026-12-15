@@ -2490,6 +2490,9 @@ def case_view_latewarp_declared():
     check(f1 == f2, "the declaration changes no fault (%s vs %s)" % (f1[:1], f2[:1]))
     check(any("r_latewarp 2 6 declared for this run, positional" in x for x in n2), "the declaration is noted")
     check(not any("unknown .view header key" in x for x in n2), "and no longer as an unknown key")
+    full, notes = run(L, view=v[:3] + ["latewarp 2 -1", "positional 1"] + v[3:])
+    check(full == f1 and any("r_latewarp 2 -1 declared for this run, positional" in x for x in notes),
+          "P2375: the uncapped turn marker is also display-only")
     L2 = build(packets=400)
     lie = view_for(L2, rot=90.0, lo=0.30, hi=0.65)
     f3, _ = run(L2, view=lie[:3] + ["latewarp 1 6"] + lie[3:])

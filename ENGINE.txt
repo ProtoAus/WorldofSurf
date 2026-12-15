@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2375: remove LateWarp turn and distance caps and give its controls a Graphics tab (client engine and QC).
 # P2372: ragdoll settings, old config aliases, crash carry, reactive visors and breakaway parts (client engine, QC, menu and art).
 # P2370: larger player customizer preview (client QC).
 # P2368: LateWarp timing, movement, adaptive headroom and live Graphics rows (client engine and QC).
@@ -1107,7 +1108,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   d6accb7f98bdf78aecd10c06ff2d683d19b51d30
+commit   2b8ee26c0453d7fe131b3898c701bc747fb6c091
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1119,8 +1120,8 @@ commit   d6accb7f98bdf78aecd10c06ff2d683d19b51d30
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2372
-patch    2372
+tag      patch-2375
+patch    2375
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

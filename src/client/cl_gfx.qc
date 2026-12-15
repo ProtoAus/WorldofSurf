@@ -33,9 +33,13 @@ float ui_gfx_waterbudget;       // LOCAL native renderer + loaded plugin capabil
 float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on this native renderer + plugin
 float gfx_movers_off;           // P1423: vbsp_movers 0, read once a frame (CSQC_UpdateView) by the mover predraws
 
-float(float cap, float value) latewarp_set = #0:latewarp_set; // P2368: local input or console only
+float(float cap, float value) latewarp_set = #0:latewarp_set; // P2368: mode and cap only
+float(float option, float value) latewarp_option = #0:latewarp_option; // P2375: all six local settings
 float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptive cap
-#define GFX_ROWS     45         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_LW_TAB   6
+#define GFX_LW_FIRST 44
+#define GFX_LW_LAST  49
+#define GFX_ROWS     49         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -610,24 +614,28 @@ string(float row) Gfx_Def =
 	// P2276: engine speed blur (OpenGL). Live, the next frame; no pass below r_speedblur_minspeed.
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
-	if (row == 44) return "r_latewarp|LateWarp|0 1 2|Off;Late look;Presenter||Late look updates the camera from the mouse just before each swap. Presenter also follows movement between frames on Wayland. Other OpenGL windows use late look. A recorded run keeps its starting mode.";
+	if (row == 44) return "r_latewarp|Mode|0 1 2|Off;Late look;Presenter||Late look reads the mouse just before each swap. Presenter also follows movement between frames on Wayland. Other OpenGL windows use late look. A recorded run keeps its starting mode.";
 	if (row == 45)
 	{
 		local float cap;
 		local string values, names;
 
 		cap = cvar("r_latewarp_cap");
-		values = "0 -10 -20";
-		names = "Off;Hz - 10;Hz - 20";
-		// A saved fixed (or custom offset) cap is not Off. Include it until a preset replaces it.
-		if (cap != 0 && cap != -10 && cap != -20)
+		values = "0 -10 -20 150 240 300 340 600";
+		names = "Off;Hz - 10;Hz - 20;150 FPS;240 FPS;300 FPS;340 FPS;600 FPS";
+		// A saved custom rate is not Off. Include it until a preset replaces it.
+		if (strstrofs(strcat(" ", values, " "), sprintf(" %g ", cap)) < 0)
 		{
 			values = sprintf("%s %g", values, cap);
 			names = strcat(names, ";", (cap > 0) ? sprintf("%g FPS", cap) : sprintf("Hz - %g", -cap));
 		}
 		return strcat("r_latewarp_cap|Presenter cap|", values, "|", names,
-			"||With Adaptive Sync detected, stay this many FPS below refresh. At 360 Hz, Hz - 20 means 340 FPS. A lower game cap stays in effect. To cap only the presenter, set r_latewarp_cap to a positive FPS.");
+			"||Hz offsets need Adaptive Sync. At 360 Hz, Hz - 20 means 340 FPS. A lower game cap stays in effect. Fixed FPS limits just the presenter. Turn off Sync wait to pace by that cap alone.");
 	}
+	if (row == 46) return "r_latewarp_vsync|Sync wait|0 1|Off;On||Wait for a compositor callback between presentations. Automatic pacing skips the wait when an adaptive cap is active. This does not change the game's VSync setting.";
+	if (row == 47) return "r_latewarp_overscan|Overscan|0 5 10 15 20 25|Off;5%;10%;15%;20%;25%||Draw extra scenery at each edge to reduce stretching on fast turns. More costs GPU time. The visible field of view and HUD size stay the same.";
+	if (row == 48) return "r_latewarp_posgrid|Depth grid|32 16 8 4 2|32 px;16 px;8 px;4 px;2 px||Spacing of depth samples used to move the view. Smaller cells give finer detail but take more GPU time. Start with 8 px.";
+	if (row == 49) return "r_latewarp_viewmodel|Viewmodel|0 1|Turn with scene;Hold steady||Hold the first-person model in place while the world moves. Applies to both Late look and Presenter.";
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
 	// P2365: engine r_upscale (OpenGL); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
 	if (row == 43) return "r_upscale|Upscaler|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
@@ -713,17 +721,20 @@ string(float row) Gfx_Inert =
 		return "needs update";
 	if (row == 40 && !Milk_Supported())
 		return "OpenGL only";
-	if (row == 44 || row == 45)
+	if (row >= GFX_LW_FIRST && row <= GFX_LW_LAST)
 	{
-		if (!checkbuiltin(latewarp_set) || !checkbuiltin(latewarp_target)) return "Needs a newer engine";
+		if (!checkbuiltin(latewarp_target) || (!checkbuiltin(latewarp_option) && (row > 45 || !checkbuiltin(latewarp_set))))
+			return "Needs a newer engine";
 		if (!Milk_Supported()) return "OpenGL only";
 		if (row == 44 && (getstati(STAT_FS_TIMERFLAGS) & TF_RECORDING))
 		if (cvar("r_latewarp") != cvar("r_latewarp_runmode")) return "Applies next run";
-		if (row == 45)
+		if (row == 49 && !cvar("r_latewarp")) return "Enable LateWarp first";
+		if (row >= 45 && row <= 48)
 		{
-			if (cvar("r_latewarp") != 2) return "Select Presenter first";
+			if (cvar("r_latewarp") != 2) return "Presenter only";
 			if (latewarp_target() < 0) return "Presenter inactive";
-			if (cvar("r_latewarp_cap") < 0 && !latewarp_target()) return "No adaptive cap";
+			if (row == 45 && cvar("r_latewarp_cap") < 0 && !latewarp_target()) return "No adaptive cap";
+			if (row == 46 && latewarp_target() > 0) return "Adaptive pacing";
 		}
 	}
 	if (row == 41 && !Milk_Supported())
@@ -924,9 +935,10 @@ void(float row, float i) Gfx_SetIndex =
 		return;
 	if (row >= 38 && cvar_description(Gfx_Cvar(row)) == "")
 		return;
-	if (row == 44 || row == 45)
+	if (row >= GFX_LW_FIRST && row <= GFX_LW_LAST)
 	{
-		if (checkbuiltin(latewarp_set)) latewarp_set(row == 45, stof(v));
+		if (checkbuiltin(latewarp_option)) latewarp_option(row - GFX_LW_FIRST, stof(v));
+		else if (row <= 45 && checkbuiltin(latewarp_set)) latewarp_set(row == 45, stof(v));
 		return;
 	}
 	localcmd(sprintf("seta %s %s\n", Gfx_Cvar(row), v));
@@ -956,7 +968,7 @@ void(float row) Gfx_Cycle =
   P1566: the panel's tabs, by subject. Rows keep their numbers (`gfx_menu cycle N`); a tab is a list of
   them. The two collision rows show only where cheats are on: anywhere else they are latched and inert.
 */
-#define GFX_TABS 6
+#define GFX_TABS 7
 
 string(float tab) Gfx_TabName =
 {
@@ -965,6 +977,7 @@ string(float tab) Gfx_TabName =
 	if (tab == 2) return "Reflections";
 	if (tab == 3) return "Atmosphere";
 	if (tab == 4) return "Map detail";
+	if (tab == GFX_LW_TAB) return "LateWarp";
 	return "Lighting";
 };
 
@@ -975,7 +988,8 @@ float() Gfx_Cheats =
 
 string(float tab) Gfx_TabRows =
 {
-	if (tab == 0) return "31 43 32 33 16 37 41 34 35 44 45";
+	if (tab == 0) return "31 43 32 33 16 37 41 34 35";
+	if (tab == GFX_LW_TAB) return "44 49 45 46 47 48";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";
 	if (tab == 3) return "11 27 29 28 36 15";
@@ -1266,6 +1280,25 @@ void(vector scr) Gfx_Draw =
 	}
 	if (!dropseen)
 		gfx_drop = 0;
+	if (ui_gfx_page == GFX_LW_TAB)
+	{
+		at = x0 + [0, rh * 6 + pad * 0.5, 0];
+		val = "Late look reads the mouse just before each frame goes out.";
+		if (cvar("r_latewarp") == 2)
+		{
+			val = "Presenter needs Wayland OpenGL. Other GL windows use Late look.";
+			if (checkbuiltin(latewarp_target))
+			if (latewarp_target() >= 0)
+			{
+				val = "Presenter active: updates the view between rendered frames.";
+				if (latewarp_target() > 0) val = sprintf("Adaptive Sync detected: presenter ceiling %g FPS.", latewarp_target());
+				else if (cvar("r_latewarp_cap") < 0) val = "No Adaptive Sync rate detected. Automatic cap is inactive.";
+			}
+		}
+		if (!Milk_Supported()) val = "LateWarp requires OpenGL.";
+		sui_text(at, [hint, hint], val, SUI_THEME_ACCENT, 1, 0);
+		sui_text(at + [0, hint * 1.5, 0], [hint, hint], "Try Overscan if the edges stretch during quick turns.", SUI_THEME_MUTED, 1, 0);
+	}
 
 	// Footer: what * means, the cfg_save_auto trap, Reload map and Close.
 	at = pos + [pad, size_y - fh, 0];
@@ -1327,7 +1360,7 @@ float(string hit) Gfx_LateWarpPress =
 {
 	local float row, idx, prev;
 
-	if (gfx_drop == 44 || gfx_drop == 45)
+	if (gfx_drop >= GFX_LW_FIRST && gfx_drop <= GFX_LW_LAST)
 	{
 		for (idx = 0; idx < Gfx_Count(gfx_drop); idx = idx + 1)
 		if (!strcmp(hit, sprintf("gfx_o%g", idx)))
@@ -1337,7 +1370,7 @@ float(string hit) Gfx_LateWarpPress =
 			return TRUE;
 		}
 	}
-	for (row = 44; row <= 45; row = row + 1)
+	for (row = GFX_LW_FIRST; row <= GFX_LW_LAST; row = row + 1)
 	{
 		prev = !strcmp(hit, sprintf("gfx_p%g", row));
 		if (prev || !strcmp(hit, sprintf("gfx_n%g", row)))
@@ -1421,6 +1454,7 @@ float(float evtype, float scanx, float chary, float devid) Gfx_Input =
 
       gfx_menu             toggle the panel
       gfx_menu open|close
+      hud_gfx latewarp     open the LateWarp tab directly
       gfx_menu page <n>    show tab n (1-based); `tab` is the same
       gfx_menu cycle <n>   step row n to its next value, wrapping
       gfx_menu status [n]  print every row (or row n): value, position, latch mark, why it is inert
@@ -1454,9 +1488,9 @@ float() Gfx_Console =
 		              (_hover_action_count > 0) ? _hover_actions[0] : "-"));
 		return TRUE;
 	}
-	if (a1 == "page" || a1 == "tab")
+	if (a1 == "page" || a1 == "tab" || a1 == "latewarp")
 	{
-		n = stof(a2) - 1;
+		n = (a1 == "latewarp") ? GFX_LW_TAB : stof(a2) - 1;
 		if (n < 0 || n >= GFX_TABS)
 		{
 			print(sprintf("gfx_menu %s: 1..%g\n", a1, GFX_TABS));

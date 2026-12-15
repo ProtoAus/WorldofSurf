@@ -5,9 +5,9 @@
 - `hud_ragdoll` > Player: choose Ragdoll Man. Hit the same wall head-on and at a shallow angle with Forward throw at 0, 0.65 and 1. Does the default feel right? The slider must not change how you surf.
 - `hud_ragdoll effects`: try your own and a friend's paint, Santa hat or crown. Check zigzag eyes on a small bump, X eyes on a crash, and both hat settings. Try Breakaway limbs at 0 and 900 units/s into the wall (forearm at 900, shin at 1350). Check the fade in Vulkan and on Windows. With mounted Quake, check that blood, not robot debris, still follows your settings.
 
-## P2368 LateWarp and Adaptive Sync (15 Dec)
+## P2375 LateWarp and Adaptive Sync (15 Dec)
 
-- On OpenGL, open `hud_gfx` > Performance. Try Off and Late look with the same FPS cap, both on a fast map and while turning on bhop_canals. Compare a fast flick, a ramp near the edge of the screen and the crosshair. Also try Windows. During a recorded run change mode, then check `r_latewarp_stats` before and after starting the next run.
+- On OpenGL, open `hud_gfx` > LateWarp or type `hud_gfx latewarp`. Compare Overscan off and 10% while turning sharply in Presenter, and try the viewmodel and depth grid controls. With no overlap, some of the previous frame will remain until a new scene arrives. Try Off and Late look with the same FPS cap, both on a fast map and while turning on bhop_canals. Compare a fast flick, a ramp near the edge of the screen and the crosshair. Also try Windows. During a recorded run change mode, then check `r_latewarp_stats` before and after starting the next run.
 - On the physical Wayland display, try Presenter, select Hz - 20, and check `r_latewarp_stats` against the monitor's own live refresh readout. At 360 Hz with Adaptive Sync active expect a 340 FPS ceiling; Hz - 10 allows 350. Try a lower game cap too. Switch Adaptive Sync off or move to a fixed-rate output and check that the automatic cap goes away and `cl_maxfps` never changes. Report the compositor and stats if the display isn't detected.
 
 ## P2365 FSR upscaling (15 Dec)

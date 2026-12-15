@@ -21,6 +21,12 @@
 
 ## next
 
+### P2375 LateWarp in Graphics
+
+- Open Graphics > LateWarp or type hud_gfx latewarp. Try Late look to update your view just before each frame goes out. Presenter also follows movement between frames on Wayland. OpenGL only. Mode changes during a recorded run apply next run.
+- LateWarp no longer limits how far you can turn or move between frames. Try Overscan if the edges stretch on fast turns. You can also adjust Sync wait, the depth grid and how the viewmodel follows your turns.
+- Presenter cap can leave 10 or 20 FPS below refresh when Adaptive Sync is detected. At 360 Hz, Hz - 20 targets 340 FPS. Your saved game cap stays unchanged.
+
 ### P2372 Ragdoll settings and breakaway parts
 
 - Open Settings > Ragdoll or type hud_ragdoll. Pick a player, set up the crash camera and tune effects and physics. The new cl_ragdoll_ names work alongside your old binds.
@@ -30,11 +36,6 @@
 ### P2370 Larger player preview
 
 - The player appears a little larger in Customize so you can see the colours and details more easily.
-
-### P2368 LateWarp in Graphics
-
-- Under Graphics > Performance, try Late look to update your view just before each frame goes out. Presenter also follows your movement between frames on Wayland. OpenGL only. Changes to the mode during a recorded run apply next run.
-- Presenter cap can leave 10 or 20 FPS below refresh when Adaptive Sync is detected. At 360 Hz, Hz - 20 targets 340 FPS. Your saved game cap stays unchanged.
 
 ### P2367 Ragdoll Man
 
