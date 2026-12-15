@@ -2438,9 +2438,9 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (hud_external_view) worldonly = CL_SceneWorldOnly();
 	cl_scene_worldonly = worldonly;
 	QP_SelfItems();                 // P2294: your crown and aura, in a third-person view
-	if (cvar("cl_quake_clear"))
+	if (cvar("cl_ragdoll_clear"))
 	{
-		cvar_set("cl_quake_clear", "0");
+		cvar_set("cl_ragdoll_clear", "0");
 		QP_ClearAftermath();
 	}
 	QP_RemoteFrame(!worldonly);
@@ -2576,6 +2576,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (!worldonly)
 	{
 		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
+		RM_Draw();
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
 	local float pg_keepnear;
@@ -2899,8 +2900,8 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
-	if (!strcmp(argv(0), "quake_player_status")) { QP_Status(); return TRUE; }
-	if (!strcmp(argv(0), "quake_clear")) { QP_ClearAftermath(); return TRUE; }
+	if (!strcmp(argv(0), "ragdoll_status") || !strcmp(argv(0), "quake_player_status")) { QP_Status(); return TRUE; }
+	if (!strcmp(argv(0), "ragdoll_clear") || !strcmp(argv(0), "quake_clear")) { QP_ClearAftermath(); return TRUE; }
 	if (GA_Command()) return TRUE;
 	if (argv(0) == "surfsfx_info") { SurfSfx_Info(); return TRUE; }
 	if (!strcmp(argv(0), "reset") || !strcmp(argv(0), "restart") || !strcmp(argv(0), "sl_load"))

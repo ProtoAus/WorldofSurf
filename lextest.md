@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2372 Ragdoll settings (15 Dec)
+
+- `hud_ragdoll` > Player: choose Ragdoll Man. Hit the same wall head-on and at a shallow angle with Forward throw at 0, 0.65 and 1. Does the default feel right? The slider must not change how you surf.
+- `hud_ragdoll effects`: try your own and a friend's paint, Santa hat or crown. Check zigzag eyes on a small bump, X eyes on a crash, and both hat settings. Try Breakaway limbs at 0 and 900 units/s into the wall (forearm at 900, shin at 1350). Check the fade in Vulkan and on Windows. With mounted Quake, check that blood, not robot debris, still follows your settings.
+
 ## P2368 LateWarp and Adaptive Sync (15 Dec)
 
 - On OpenGL, open `hud_gfx` > Performance. Try Off and Late look with the same FPS cap, both on a fast map and while turning on bhop_canals. Compare a fast flick, a ramp near the edge of the screen and the crosshair. Also try Windows. During a recorded run change mode, then check `r_latewarp_stats` before and after starting the next run.

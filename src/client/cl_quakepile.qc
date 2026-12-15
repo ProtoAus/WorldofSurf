@@ -15,13 +15,13 @@ float qp_pile_cansleep; // 1: the engine has skel_ragupdate "sleep"; -1: it does
 float qp_pile_cansolid; // -1: the engine has no skel_ragupdate "freeze" (P2279)
 .entity qpa_gun, qpa_axe;
 
-// P2322 (Lex, 14 Dec: "an option to limit the amount of blood splats"): cl_quake_blood_max splats at once (the ring's
+// P2322 (Lex, 14 Dec: "an option to limit the amount of blood splats"): cl_ragdoll_blood_max splats at once (the ring's
 // first that many slots); a lowered limit removes the splats past it at the next one.
 void(float handle) QP_TrackBlood =
 {
 	local float lim, i;
 	if (handle <= 0 || !checkbuiltin(removedecal)) return;
-	lim = bound(1, floor(cvar("cl_quake_blood_max")), QP_DECAL_MAX);
+	lim = bound(1, floor(cvar("cl_ragdoll_blood_max")), QP_DECAL_MAX);
 	for (i = lim; i < QP_DECAL_MAX; i += 1)
 		if (qp_decals[i]) { removedecal(qp_decals[i]); qp_decals[i] = 0; }
 	if (qp_decalnext >= lim) qp_decalnext = 0;
@@ -76,7 +76,7 @@ float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath
 {
 	local float i, slot, oldest, kept;
 	local entity old;
-	if (!e || !pose || !cvar("cl_quake_pileup") || !checkbuiltin(quake_camera_audio)) return FALSE;
+	if (!e || !pose || !cvar("cl_ragdoll_pileup") || !checkbuiltin(quake_camera_audio)) return FALSE;
 	slot = -1;
 	oldest = -1;
 	kept = cltime + 1;
@@ -209,11 +209,15 @@ void(entity e, float sleeping) QP_DrawAftermath =
 {
 	if (!e) return;
 	e.alpha = 1;
-	if (Scene_InPVS(e, sleeping)) addentity(e);
+	if (Scene_InPVS(e, sleeping))
+	{
+		addentity(e);
+		if (e.qp_hat) QP_DrawCrashHat(e);
+	}
 };
 
 // P2279: a new crash wakes every body it touches, and a pile is one touching heap (16 scenes cost
-// ~3 ms per 100 Hz step). Settled scenes older than the newest cl_quake_pileup_live turn static.
+// ~3 ms per 100 Hz step). Settled scenes older than the newest cl_ragdoll_pileup_live turn static.
 void() QP_PileSolidify =
 {
 	local float i, live, oldest, part;
@@ -233,7 +237,7 @@ void() QP_PileSolidify =
 			if (oldest < 0) oldest = i; // separate: QC's || would still read qp_pile[-1]
 			else if (e.qpa_kept < qp_pile[oldest].qpa_kept) oldest = i;
 		}
-		if (oldest < 0 || live <= max(0, cvar("cl_quake_pileup_live"))) return;
+		if (oldest < 0 || live <= max(0, cvar("cl_ragdoll_pileup_live"))) return;
 		e = qp_pile[oldest];
 		e.qpa_solid = TRUE;
 		for (part = 0; part < 3; part += 1)
@@ -247,13 +251,13 @@ void() QP_PileSolidify =
 	}
 };
 
-// P2294 (Lex: "a ragdoll limit, like 5 models"): cl_quake_ragdoll_max crash bodies at once, counting the pile,
+// P2294 (Lex: "a ragdoll limit, like 5 models"): cl_ragdoll_max crash bodies at once, counting the pile,
 // your crash body and other players' moving ones; the oldest kept body goes first, then the oldest moving
 // scene (never your own crash body, whose camera is on it).
 void() QP_EnforceLimit =
 {
 	local float lim, i, total, oldest, guard;
-	lim = bound(1, floor(cvar("cl_quake_ragdoll_max")), QP_PILE_MAX);
+	lim = bound(1, floor(cvar("cl_ragdoll_max")), QP_PILE_MAX);
 	for (guard = 0; guard < QP_PILE_MAX + QP_REMOTE_MAX; guard += 1)
 	{
 		total = qp_doll ? 1 : 0;
@@ -291,7 +295,7 @@ void(float visible) QP_PileFrame =
 	local float i, still, calm;
 	local entity e, gun, axe;
 	QP_EnforceLimit();              // P2294: also when the limit is lowered
-	if (!cvar("cl_quake_pileup"))
+	if (!cvar("cl_ragdoll_pileup"))
 	{
 		if (qp_pile_mode) QP_PileReset();
 		return;
@@ -306,7 +310,7 @@ void(float visible) QP_PileFrame =
 	{
 		e = qp_pile[i];
 		if (!e) continue;
-		if (!qp_mi || !cvar("cl_quake_ragdoll") || (e.qpa_peer && !cvar("cl_quake_remote_crashes")))
+		if (!qp_mi || !cvar("cl_ragdoll_enabled") || (e.qpa_peer && !cvar("cl_ragdoll_remote_crashes")))
 		{ QP_PileFree(i); continue; }
 		gun = e.qpa_gun;
 		axe = e.qpa_axe;
@@ -386,6 +390,7 @@ void(float visible) QP_PileFrame =
 
 void() QP_ClearAftermath =
 {
+	RM_Clear();
 	QP_CutCrash();
 	QP_RemoteReset();
 	QP_PileReset();
@@ -411,5 +416,5 @@ void() QP_PileStatus =
 		else qp_decals[i] = 0;
 	}
 	print(sprintf("quake pile: %g frozen, %g settling, %g live splats (mode %g), %g solid (live %g)\n",
-	              frozen, moving, blood, cvar("cl_quake_pileup"), solid, cvar("cl_quake_pileup_live")));
+	              frozen, moving, blood, cvar("cl_ragdoll_pileup"), solid, cvar("cl_ragdoll_pileup_live")));
 };

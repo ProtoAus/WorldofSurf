@@ -21,6 +21,12 @@
 
 ## next
 
+### P2372 Ragdoll settings and breakaway parts
+
+- Open Settings > Ragdoll or type hud_ragdoll. Pick a player, set up the crash camera and tune effects and physics. The new cl_ragdoll_ names work alongside your old binds.
+- Ragdoll Man flashes lightning eyes on small wall hits and X eyes on a wipeout. Cogs and sparks fly out instead of blood. Set how many, how long they fade and how hard a hit knocks parts loose.
+- Wall crashes carry some of your incoming speed into the tumble. Turn Forward throw to zero for the old bounce. You can keep Santa hats and crowns on the body or let them fly off.
+
 ### P2370 Larger player preview
 
 - The player appears a little larger in Customize so you can see the colours and details more easily.

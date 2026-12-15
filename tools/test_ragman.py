@@ -83,7 +83,7 @@ class RagdollManTest(unittest.TestCase):
                 self.assertFalse(mask & ~0x78, 'only rotations vary')
                 quat = [values[i] + (values[10+i]*next(channels) if mask & 1 << i else 0) for i in range(3, 7)]
                 self.assertAlmostEqual(sum(v*v for v in quat), 1, places=4)
-        bodies, joined = {}, set()
+        bodies, joined, joints = {}, set(), {}
         for line in RIG.read_text().splitlines():
             parts = line.split()
             if parts[:1] == ['body']:
@@ -92,7 +92,8 @@ class RagdollManTest(unittest.TestCase):
                 self.assertNotIn(bone, bodies.values())
                 bodies[label] = bone
             if parts[:1] == ['joint']:
-                _, _, parent, child = parts
+                _, joint, parent, child = parts
+                joints[joint] = child
                 self.assertIn(parent, bodies)
                 self.assertIn(child, bodies)
                 self.assertNotIn(child, joined)
@@ -106,6 +107,9 @@ class RagdollManTest(unittest.TestCase):
         self.assertEqual(len(bodies), 11)
         self.assertEqual(joined, set(bodies)-{'seat'})
         self.assertEqual(bodies['chest'], 'Spine1')  # QP_SeedDoll pushes this body
+        for side in 'lr':  # RM_Break releases only the two terminal joints
+            self.assertEqual(joints['elbow_'+side], side+'forearm')
+            self.assertEqual(joints['knee_'+side], side+'shin')
         # Box3D's distal self-contact filter matches lowercase label substrings.
         self.assertEqual({b for b, bone in bodies.items() if bone.startswith('Lower')},
                          {'lforearm', 'rforearm', 'lshin', 'rshin'})
@@ -113,12 +117,15 @@ class RagdollManTest(unittest.TestCase):
     def test_skins_and_ship_list(self):
         h = self.h
         name, length, start, tail = unpack_from('<4I', self.data, h[26])
-        self.assertEqual((self.name(name), length, tail), ('FTE_SKINS', 72, 0))
-        self.assertEqual(unpack_from('<3I', self.data, start), (3, 3, 3))
-        mats = self.rows('2I', 3, start+12)
-        self.assertEqual([self.name(i) for i, _ in mats], ['models/ragman/'+n for n in SKINS])
-        self.assertEqual(self.rows('2If', 3, start+36), [(i, 1, 1.) for i in range(3)])
-        files = [MODEL, RIG]
+        self.assertEqual((self.name(name), length, tail), ('FTE_SKINS', 192, 0))
+        self.assertEqual(unpack_from('<3I', self.data, start), (9, 9, 9))
+        mats = self.rows('2I', 9, start+12)
+        names = ['models/ragman/'+n+face for face in ('', '_zap', '_out') for n in SKINS]
+        self.assertEqual([self.name(i) for i, _ in mats], names)
+        self.assertEqual(self.rows('2If', 9, start+84), [(i, 1, 1.) for i in range(9)])
+        files = [MODEL, RIG, ART/'cog.png']
+        with Image.open(files[-1]) as cog:
+            self.assertEqual(cog.getchannel('A').getextrema(), (0, 255))
         for style in SKINS:
             textures = [ART / (style+part+'.tga') for part in ('', '_shirt', '_pants')]
             files.extend(textures)
@@ -129,9 +136,20 @@ class RagdollManTest(unittest.TestCase):
             self.assertGreater(belt.getpixel((32, 96))[0], 220)
             for mask in body, belt:
                 self.assertIsNone(mask.crop((128, 128, 192, 192)).getbbox(), 'eyes are never tinted')
+            faces = {base.crop((128, 128, 192, 192)).tobytes()}
+            for suffix in ('_zap', '_out'):
+                variants = [ART / (style+suffix+part+'.png') for part in ('', '_shirt', '_pants')]
+                files.extend(variants)
+                visor, shirt, pants = [Image.open(p).convert('RGB') for p in variants]
+                self.assertIsNone(ImageChops.difference(body, shirt).getbbox())
+                self.assertIsNone(ImageChops.difference(belt, pants).getbbox())
+                faces.add(visor.crop((128, 128, 192, 192)).tobytes())
+                visor.paste(base.crop((128, 128, 192, 192)), (128, 128))
+                self.assertIsNone(ImageChops.difference(base, visor).getbbox())
+            self.assertEqual(len(faces), 3)
         release = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
         explicit = shipguard.ps_strings(shipguard.ps_array(release, 'ShipGameFiles'))
-        self.assertLess(sum(f.stat().st_size for f in files), 200*1024)
+        self.assertLess(sum(f.stat().st_size for f in files), 220*1024)
         for path in files:
             rel = path.relative_to(ROOT).as_posix()
             self.assertIn(rel, explicit)

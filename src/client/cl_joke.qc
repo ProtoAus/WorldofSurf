@@ -42,12 +42,12 @@ float() Joke_On =
 	return (mode == "" || mode == "surf");
 };
 
-// P2294: cl_quake_crash 1 = with the Quake avatar, a wall crash ragdolls even with the joke screens off (and with
+// P2294: cl_ragdoll_crash 1 = with a skeletal avatar, a wall crash ragdolls even with the joke screens off (and with
 // no WASTED / YOU DIED unless they are on). Surf maps only, as the jokes.
 float() QP_RagdollCrash =
 {
 	local string mode;
-	if (!cvar("cl_quake_crash") || !qp_mi || !cvar("cl_quake_ragdoll")) return FALSE;
+	if (!cvar("cl_ragdoll_crash") || !qp_mi || !cvar("cl_ragdoll_enabled")) return FALSE;
 	mode = serverkey("gamemode");
 	return (mode == "" || mode == "surf");
 };
@@ -328,7 +328,7 @@ float(vector org, vector normal, float lo, float hi) Joke_WallFace =
 // wall stop over several render frames.
 void(vector org, vector vel, float mtype) Joke_Frame =
 {
-	local float dt, h1, crash, zoff, height, lo, hi, need, into, lost, seq, entryspeed, exitspeed, ducked, candoll;
+	local float dt, h1, crash, zoff, height, lo, hi, need, into, lost, seq, entryspeed, exitspeed, ducked, candoll, hard, bump;
 	local vector dir, dv, normal, center, delta;
 
 	crash = Joke_CrashText();
@@ -355,7 +355,9 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 		jk_rampuntil = cltime + JK_WALL_WINDOW;
 	need = jk_pk * bound(0.05, cvar("hud_crash_loss"), 1);
 	dv = jk_pkv - vel;
-	if (jk_have && dt > 0 && jk_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need))
+	hard = (jk_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need));
+	bump = (qp_ragman && rm_eyes && !qp_doll && jk_pk - h1 >= RM_BUMP && qp_self.rm_zap_until <= cltime);
+	if (jk_have && dt > 0 && (hard || bump))
 	{
 		// Probe at the player, not along a chord from the old peak. That chord
 		// can cross a ramp or hit a wall the player redirected away from.
@@ -388,7 +390,8 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
 			// Require real 3D speed loss, not horizontal speed redirected upwards.
 			// Do not cap the remaining speed: a hard hit can leave a fast wall slide.
-			if (lost >= max(85, need) && entryspeed - exitspeed >= max(70, entryspeed * 0.25))
+			hard = (hard && lost >= max(85, need) && entryspeed - exitspeed >= max(70, entryspeed * 0.25));
+			if (hard || (bump && lost >= RM_BUMP && entryspeed - exitspeed >= RM_BUMP))
 			{
 				// A nearby wall is ambiguous during a ramp redirect. A fast, steep
 				// climb can also outlast the contact bit (e.g. after a ramp launch).
@@ -400,6 +403,8 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 				}
 				else if (Joke_WallFace(trace_endpos, normal, lo, hi))
 				{
+					// Keep the peak: the rest of this stop may arrive next frame.
+					if (!hard) { RM_Zap(qp_self); return; }
 					if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.0f -> %.0f u/s)\n", lost, into, entryspeed, exitspeed));
 					if (!qp_doll && !qp_wallat)
 					{

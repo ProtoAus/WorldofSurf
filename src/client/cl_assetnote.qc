@@ -320,13 +320,13 @@ void() AN_Body =
 	local entity b;
 
 	st = AN_OFF;
-	if (qp_ragman || cvar("cl_quake_player") == 2)
+	if (qp_ragman || cvar("cl_ragdoll_player") == 2)
 	{
 		st = qp_ragman ? AN_OK : (qp_checked ? AN_FAILED : AN_PENDING);
 		AN_Add("your player body (Ragdoll Man)", "World of Surf", QP_RAGMAN, st,
 		       qp_checked == 1 ? "Quake unavailable" : "built in", "stock body shown");
 	}
-	else if (cvar("cl_quake_player"))
+	else if (cvar("cl_ragdoll_player"))
 	{
 		if (qp_mi) st = AN_OK;
 		else if (!qp_checked) st = AN_PENDING;

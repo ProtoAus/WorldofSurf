@@ -9,12 +9,15 @@
 #define MSET_SPEED      3
 #define MSET_SKY        4
 #define MSET_ONLINE     5
-#define MSET_COUNT      6
+#define MSET_RAGDOLL    6
+#define MSET_COUNT      7
+#define MSET_READONLY   32      // CVAR_TYPEFLAG_READONLY
 #define MSET_CH         32      // control height
 #define MSET_GAP        8       // between rows
 #define MSET_SENS_LO    0.05    // the slider's log travel, as config_menu's (cl_keycfg.qc)
 #define MSET_SENS_HI    10
 
+float mset_ragpage, mset_ragslide;
 float mset_sec, mset_rows, mset_stacked, mset_contenth, mset_y;
 float mset_w, mset_rh, mset_lw, mset_cx, mset_cw, mset_railw, mset_scrolling;
 vector mset_scroll, mset_content, mset_panesize, mset_view;
@@ -26,6 +29,7 @@ string(float s) MSet_Name =
 	if (s == MSET_SCENE) return "Menu scene";
 	if (s == MSET_SPEED) return "Performance";
 	if (s == MSET_SKY) return "In-game sky";
+	if (s == MSET_RAGDOLL) return "Ragdoll";
 	return "Online & privacy";
 };
 
@@ -36,6 +40,7 @@ string(float s) MSet_Sub =
 	if (s == MSET_SCENE) return "The world behind the menu";
 	if (s == MSET_SPEED) return "What the menu's 3D costs";
 	if (s == MSET_SKY) return "The visualizer sky";
+	if (s == MSET_RAGDOLL) return "Player and crashes";
 	return "Terms, updates, journal";
 };
 
@@ -46,6 +51,7 @@ string(float s) MSet_Blurb =
 	if (s == MSET_SCENE) return "The sky reacts to your speed, landings and whatever is playing.";
 	if (s == MSET_SPEED) return "The menu's alone: a map's sky never uses these.";
 	if (s == MSET_SKY) return "Spatial depth and map colours apply when the visualizer sky is on.";
+	if (s == MSET_RAGDOLL) return "Choose Quake or Ragdoll Man to see ragdolls. Changes apply as you play.";
 	return "Lobbies, the board and story need the online terms. F2 opens these pages anywhere.";
 };
 
@@ -57,12 +63,14 @@ string(float s) MSet_Word =
 	if (s == MSET_SCENE) return "scene";
 	if (s == MSET_SPEED) return "speed";
 	if (s == MSET_SKY) return "sky";
+	if (s == MSET_RAGDOLL) return "ragdoll";
 	return "online";
 };
 
 void(float s) MSet_Open =
 {
 	mset_sec = bound(0, s, MSET_COUNT - 1);
+	mset_ragpage = 0;
 	mset_scroll = '0 0 0';
 	mset_contenth = 0;
 	menu_screen = SCREEN_SETTINGS;
@@ -266,6 +274,135 @@ void(float t) MSet_RampStereo =
 
 // ---------------------------------------------------------------- sections --
 
+// Reading an unregistered game cvar creates it empty before the first map.
+float(string name, float fallback) MSet_RagValue =
+{
+	if (!cvar_type(name)) return fallback;
+	return cvar(name);
+};
+
+void(string name, float value) MSet_RagSet =
+{
+	// Slow-motion and warm-up overrides are session-only.
+	if (name == "r_ragdoll_timescale" || name == "cl_ragdoll_warm") cvar_set(name, sprintf("%g", value));
+	else MM_Seta(name, sprintf("%g", value));
+};
+
+void(string name, string label, string hint, float fallback, string opts) MSet_RagChoice =
+{
+	local float cy, v, hit;
+	cy = MSet_Row(label, hint);
+	v = bound(0, floor(MSet_RagValue(name, fallback)), tokenizebyseparator(opts, "|") - 1);
+	if (cvar_type(name) & MSET_READONLY)
+	{
+		MSet_Info(cy, "", strcat(MSet_Opt(opts, v), " (locked)"), COL_DIM);
+		return;
+	}
+	hit = MSet_Seg(strcat("set_", name), cy, opts, v);
+	if (hit >= 0) MSet_RagSet(name, hit);
+};
+
+// sui_slidercontrol calls back synchronously, while drawing this row.
+void(float t) MSet_RagSlide = { mset_ragslide = t; };
+
+void(string name, string label, string hint, vector range, float fallback, string fmt) MSet_RagSlider =
+{
+	local float cy, v, steps, t, r, newvalue;
+	local string id, value;
+	cy = MSet_Row(label, hint);
+	v = MSet_RagValue(name, fallback);
+	value = sprintf(fmt, v);
+	if (cvar_type(name) & MSET_READONLY)
+	{
+		MSet_Info(cy, "", strcat(value, " (locked)"), COL_DIM);
+		return;
+	}
+	id = strcat("set_", name);
+	steps = rint((range_y - range_x) / range_z);
+	t = bound(0, (v - range_x) / (range_y - range_x), 1);
+	mset_ragslide = t;
+	r = MSet_Slider(id, strcat(id, "_down"), strcat(id, "_up"), cy, t, steps, value, MSet_RagSlide);
+	if (!r && mset_ragslide == t) return;
+	newvalue = range_x + bound(0, rint(mset_ragslide * steps) + r, steps) * range_z;
+	if (fabs(newvalue - v) > 0.00001) MSet_RagSet(name, newvalue);
+};
+
+void() MSet_RagBasics =
+{
+	local float cy, v, hit;
+	local string models;
+	models = "Stock|Quake|Ragdoll Man";
+	cy = MSet_Row("Player model", "Ragdoll Man needs no Quake");
+	v = bound(0, floor(MSet_RagValue("cl_ragdoll_player", 0)), 2);
+	// Only the engine's local commands may change models and mount Quake files.
+	if (!checkbuiltin(localcmd_local) || (cvar_type("cl_ragdoll_player") & MSET_READONLY))
+		MSet_Info(cy, "", strcat(MSet_Opt(models, v), " (locked)"), COL_DIM);
+	else
+	{
+		hit = MSet_Seg("set_cl_ragdoll_player", cy, models, v);
+		if (hit >= 0) localcmd_local(hit == 2 ? "ragdoll on\n" : (hit ? "quake on\n" : "quake off\n"));
+	}
+	if (v == 2)
+		MSet_RagChoice("cl_ragdoll_skin", "Ragdoll Man paint", "Uses Body and Belt colours", 0, "Breaker|Pulse|Impact");
+	else if (v == 1 && mset_sec == MSET_RAGDOLL)
+		MSet_RagSlider("cl_ragdoll_player_scale", "Quake scale", "Player model size", '0.75 1.5 0.01', 1.33, "%.2fx");
+	MSet_RagChoice("cl_ragdoll_crash", "Crash ragdoll", "Even with joke screens off", 1, "off|on");
+	MSet_RagChoice("cl_ragdoll_fail", "Fail ragdoll", "After a teleport", 0, "Off|Fails|All teleports");
+};
+
+void() MSet_Ragdoll =
+{
+	local float cy;
+	if (mset_ragpage == 0)
+	{
+		MSet_RagBasics();
+		MSet_RagChoice("cl_ragdoll_enabled", "Ragdoll physics", "Tumble on impact", 1, "off|on");
+		MSet_RagChoice("cl_ragdoll_remote_crashes", "Other players", "Show their crashes", 1, "off|on");
+		MSet_RagSlider("cl_ragdoll_throw", "Forward throw", "0 for classic rebound", '0 1 0.05', 0.65, "%.2f");
+		cy = MSet_Row("Clear bodies", "Remove local crash effects");
+		if (clientstate() != 2) MSet_Info(cy, "", "Available in game", COL_DIM);
+		else if (cvar_type("cl_ragdoll_clear") & MSET_READONLY) MSet_Info(cy, "", "Locked", COL_DIM);
+		else if (MT_Button("set_cl_ragdoll_clear", [mset_cx, cy], [128, MSET_CH], "Clear now"))
+			cvar_set("cl_ragdoll_clear", "1");
+	}
+	else if (mset_ragpage == 1)
+	{
+		MSet_RagChoice("cl_surf_camera", "Camera", "First person skips crash views", 0, "Auto|Third person|First person");
+		MSet_RagSlider("hud_crash_speed", "Minimum speed", "Before impact, in units/s", '0 3000 50', 500, "%g");
+		MSet_RagSlider("hud_crash_loss", "Speed loss", "Fraction lost on impact", '0.05 1 0.05', 0.35, "%.2f");
+		MSet_RagChoice("hud_crash_hold", "Hold camera", "Stay until a key or click", 1, "off|on");
+		MSet_RagChoice("hud_crash_skip", "Skip on input", "When Hold camera is off", 1, "off|on");
+		MSet_RagChoice("hud_jokes", "Joke screens", "Include crash messages", 0, "off|on");
+		MSet_RagChoice("hud_crash", "Crash message", "When joke screens are on", 3, "Off|Wasted|You died|Either");
+		MSet_RagSlider("hud_joke_volume", "Joke volume", "Crash and other joke sounds", '0 1 0.05', 0.8, "%.2f");
+	}
+	else if (mset_ragpage == 2)
+	{
+		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Bolts on bumps, X on crashes", 1, "off|on");
+		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Into wall (u/s), 0 off", '0 3000 50', 900, "%g");
+		MSet_RagSlider("cl_ragdoll_cogs", "Cogs", "Per crash", '0 12 1', 5, "%g");
+		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per crash", '0 24 1', 10, "%g");
+		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 1.2, "%.1f s");
+		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
+		MSet_RagChoice("cl_ragdoll_blood", "Blood", "Quake player only", 1, "off|on");
+		MSet_RagSlider("cl_ragdoll_blood_max", "Splat limit", "Oldest removed first", '1 192 1', 64, "%g");
+		MSet_RagSlider("cl_ragdoll_sfx", "Player sounds", "Footsteps and movement", '0 1 0.05', 1, "%.2f");
+		MSet_RagSlider("cl_ragdoll_impact_volume", "Impact volume", "Crash sounds", '0 1 0.05', 0.8, "%.2f");
+		MSet_Note("Ragdoll Man loses a forearm at the breakaway speed and a shin at 1.5 times that speed. Fade time applies to cogs and sparks.", COL_DIM);
+	}
+	else
+	{
+		MSet_RagChoice("cl_ragdoll_pileup", "Pile-up", "Keep bodies after crashes", 0, "off|on");
+		MSet_RagSlider("cl_ragdoll_max", "Body limit", "Oldest removed first", '1 16 1', 16, "%g");
+		MSet_RagSlider("cl_ragdoll_pileup_live", "Active piles", "Newest piles can still move", '0 16 1', 4, "%g");
+		MSet_RagSlider("r_ragdoll_rate", "Physics rate", "Steps per second", '20 200 5', 100, "%g");
+		MSet_RagChoice("r_ragdoll_async", "Physics thread", "Worker draws one frame later", 1, "Main|Worker|Worker + log|Main + log");
+		MSet_RagSlider("r_ragdoll_timescale", "Simulation speed", "This session, 0 freezes", '0 1 0.05', 1, "%.2fx");
+		MSet_RagChoice("cl_ragdoll_warm", "Preload crashes", "This session, next map", 1, "off|on");
+		MSet_Note("For smoother play with a large pile, try fewer active bodies or 50 steps per second. These settings never change how you move.", COL_DIM);
+	}
+};
+
 void() MSet_Controls =
 {
 	local float cy, v, r, hit;
@@ -284,26 +421,7 @@ void() MSet_Controls =
 	cy = MSet_Row("Joke screens", "GHEY / WASTED / YOU DIED on surf maps (hud_jokes)");
 	hit = MSet_Seg("set_jokes", cy, "off|on", cvar("hud_jokes") ? 1 : 0);
 	if (hit >= 0) MM_Seta("hud_jokes", ftos(hit));
-	// P2285: the engine's `quake` command mounts Steam files, so only local-level text may run it.
-	cy = MSet_Row("Player models", "Ragdoll Man needs no Quake");
-	v = cvar("cl_quake_player");
-	hit = MSet_Seg("set_quakemodels", cy, "Stock|Quake|Ragdoll Man", v == 2 ? 2 : (v ? 1 : 0));
-	if (hit >= 0)
-	if (checkbuiltin(localcmd_local))
-		localcmd_local(hit == 2 ? "seta cl_quake_player 2\n" : (hit ? "quake on\n" : "quake off\n"));
-	if (v == 2)
-	{
-		cy = MSet_Row("Ragdoll Man paint", "Uses Body and Belt colours");
-		hit = MSet_Seg("set_ragman_skin", cy, "Breaker|Pulse|Impact", bound(0, floor(cvar("cl_ragman_skin")), 2));
-		if (hit >= 0) MM_Seta("cl_ragman_skin", ftos(hit));
-	}
-	// P2294: the game code registers these; before a map has run they read as their defaults.
-	cy = MSet_Row("Crash ragdoll", "Tumble into walls");
-	hit = MSet_Seg("set_quakecrash", cy, "off|on", cvar_type("cl_quake_crash") ? (cvar("cl_quake_crash") ? 1 : 0) : 1);
-	if (hit >= 0) MM_Seta("cl_quake_crash", ftos(hit));
-	cy = MSet_Row("Fail ragdoll", "Leave a body on failure");
-	hit = MSet_Seg("set_quakefail", cy, "off|on", cvar("cl_quake_failragdoll") ? 1 : 0);
-	if (hit >= 0) MM_Seta("cl_quake_failragdoll", ftos(hit));
+	MSet_RagBasics();
 	// P2301: only an engine that has the setting (its type flags include 8, an engine cvar)
 	if (cvar_type("cl_noclipsmooth_time") & 8)
 	{
@@ -505,7 +623,7 @@ void(vector pos, vector size) MSet_Rail =
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	sui_text('16 12 0', SZ_HEAD, "Settings", COL_ACCENT, 1, 0);
-	ih = (size_y >= 480) ? 52 : 36;
+	ih = (size_y >= 480) ? 52 : min(36, floor((size_y - 52) / MSET_COUNT) - 4);
 	y = 52;
 	for (i = 0; i < MSET_COUNT; i = i + 1)
 	{
@@ -549,12 +667,25 @@ float(float width) MSet_Strip =
 
 void(vector pos, vector size) MSet_Pane =
 {
-	local float top;
+	local float top, page;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	sui_text('16 12 0', SZ_HEAD, MSet_Name(mset_sec), COL_ACCENT, 1, 0);
 	sui_text('16 44 0', SZ_LABEL, ui_fit_text(MSet_Blurb(mset_sec), size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
 	top = 76;
+	if (mset_sec == MSET_RAGDOLL)
+	{
+		mset_cx = 16;
+		mset_cw = size_x - 32;
+		page = MSet_Seg("set_ragdoll_page", top, "Player|Crashes|Effects|Physics", mset_ragpage);
+		if (page >= 0 && page != mset_ragpage)
+		{
+			mset_ragpage = page;
+			mset_scroll = '0 0 0';
+			mset_contenth = 0;
+		}
+		top += MSET_CH + 12;
+	}
 	mset_view = [size_x - 32, size_y - top - 12];
 	// Last frame's height decides the gutter, so a section change settles in one frame.
 	mset_scrolling = (mset_contenth > mset_view_y);
@@ -573,6 +704,7 @@ void(vector pos, vector size) MSet_Pane =
 	else if (mset_sec == MSET_SCENE) MSet_Scene();
 	else if (mset_sec == MSET_SPEED) MSet_Speed();
 	else if (mset_sec == MSET_SKY) MSet_Sky();
+	else if (mset_sec == MSET_RAGDOLL) MSet_Ragdoll();
 	else MSet_Online();
 	mset_contenth = mset_y - MSET_GAP;
 	sui_scroll_view_end();
@@ -604,6 +736,7 @@ void(vector size) MSet_Draw =
 
 void() MSet_Probe =
 {
+	if (mset_sec == MSET_RAGDOLL) print(sprintf("settings: ragdoll page %g\n", mset_ragpage));
 	print(sprintf("settings: screen %g section %g %s content %gx%g rail %g\n", menu_screen, mset_sec,
 	              MSet_Word(mset_sec), mset_content_x, mset_content_y, mset_railw));
 	print(sprintf("settings: pane %gx%g view %gx%g rows %g height %g\n", mset_panesize_x, mset_panesize_y,
@@ -612,13 +745,21 @@ void() MSet_Probe =
 	              mset_scrolling, mset_stacked, mset_lw, mset_cx, mset_cw));
 };
 
-// ui_settings [controls|audio|scene|speed|sky|online|probe]
+// ui_settings [controls|audio|scene|speed|sky|online|ragdoll|probe]
+void(string page) MSet_OpenRagdoll =
+{
+	MSet_Open(MSET_RAGDOLL);
+	if (page == "crashes") mset_ragpage = 1;
+	else if (page == "effects") mset_ragpage = 2;
+	else if (page == "physics") mset_ragpage = 3;
+};
+
 void(string arg) MSet_Command =
 {
 	local float i;
 	if (arg == "probe") { MSet_Probe(); return; }
 	if (menu_screen != SCREEN_SETTINGS) MSet_Open(mset_sec);
 	for (i = 0; i < MSET_COUNT; i = i + 1)
-		if (arg == MSet_Word(i)) MSet_Open(i);
+		if (!strcmp(arg, MSet_Word(i))) MSet_Open(i);
 	print(sprintf("ui_settings: open %s\n", MSet_Word(mset_sec)));
 };

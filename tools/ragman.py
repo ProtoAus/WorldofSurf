@@ -14,6 +14,8 @@ from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parents[1] / 'ftesurf/models/ragman'
 SKINS = ('breaker', 'pulse', 'impact')
+# Skin index = paint + 3 * reaction. No extra surface, entity or bone for the visor.
+FACES = ('', '_zap', '_out')
 # Each paint is RGB plus the weights of the player's Body and Belt. The player
 # renderer swaps colours, so Body is _shirt (not _pants as on the stock hull).
 INK, STEEL, MILK, BODY, BELT, SHADE, GLASS, LIGHT, BIB, BACK, FACE, STRIPE, PIN, CLIP, EAR, SOCKET = range(16)
@@ -22,7 +24,7 @@ PAINT = [(12, 19, 32, 0, 0), (52, 66, 84, 0, 0), (231, 243, 249, 0, 0),
          (8, 12, 25, 0, 0), (155, 249, 255, 0, 0)]
 
 
-def paint(style):
+def paint(style, reaction):
     atlas = Image.new('L', (256, 256))
     for cell in range(16):
         tile = Image.new('L', (64, 64), cell if cell < 8 else BODY)
@@ -31,7 +33,14 @@ def paint(style):
             d.rectangle((0, 0, 63, 63), GLASS)
             d.polygon([(0, 0), (52, 0), (17, 9), (0, 17)], STEEL)
             d.line((6, 57, 57, 57), STEEL, 3)
-            if style == 'breaker':
+            if reaction == '_out':
+                for x in (18, 45):
+                    d.line((x-8, 19, x+8, 44), MILK, 6)
+                    d.line((x+8, 19, x-8, 44), MILK, 6)
+            elif reaction == '_zap':
+                for x in (17, 45):
+                    d.line([(x+6, 13), (x-6, 30), (x+6, 30), (x-6, 49)], LIGHT, 7, joint='curve')
+            elif style == 'breaker':
                 for x in (19, 44):
                     d.rounded_rectangle((x-4, 18, x+4, 45), 4, LIGHT)
                     d.rectangle((x-2, 20, x+2, 28), MILK)
@@ -39,8 +48,9 @@ def paint(style):
                 d.line([(0, 32), (14, 32), (22, 15), (30, 45), (37, 26), (42, 32), (63, 32)], LIGHT, 5)
             else:
                 for x in (19, 44):
-                    d.line((x-6, 21, x+6, 42), MILK, 5)
-                    d.line((x+6, 21, x-6, 42), MILK, 5)
+                    # Test dials at rest; reserve the Xs for a real wipeout.
+                    d.ellipse((x-8, 19, x+8, 44), MILK)
+                    d.ellipse((x-4, 25, x+4, 38), GLASS)
         elif cell in (BIB, BACK):
             d.polygon([(0, 0), (64, 0), (64, 8), (32, 23), (0, 8)], SHADE)
             d.line([(0, 7), (32, 21), (63, 7)], BELT, 5)
@@ -85,8 +95,28 @@ def paint(style):
     for suffix, channels in (('', (0, 1, 2)), ('_shirt', (3,)*3), ('_pants', (4,)*3)):
         rgb = Image.merge('RGB', [atlas.point([p[c] for p in PAINT] + [0]*(256-len(PAINT))) for c in channels])
         buf = BytesIO()
-        rgb.save(buf, 'TGA', compression='tga_rle')
-        yield style + suffix + '.tga', buf.getvalue()
+        if reaction:
+            rgb.save(buf, 'PNG')
+        else:
+            rgb.save(buf, 'TGA', compression='tga_rle')
+        yield style + reaction + suffix + ('.png' if reaction else '.tga'), buf.getvalue()
+
+
+def cog():
+    im = Image.new('RGBA', (64, 64))
+    d = ImageDraw.Draw(im)
+    outline = []
+    for i in range(8):
+        for angle, radius in ((-22.5, 23), (-12, 23), (-9, 31), (9, 31), (12, 23)):
+            a = radians(45*i+angle)
+            outline.append((32+cos(a)*radius, 32+sin(a)*radius))
+    d.polygon(outline, (222, 239, 255), (37, 51, 77), width=2)
+    d.ellipse((12, 12, 52, 52), (77, 96, 121))
+    d.ellipse((17, 17, 47, 47), (255, 179, 51))
+    d.ellipse((23, 23, 41, 41), (0, 0, 0, 0), (25, 38, 59), 2)
+    buf = BytesIO()
+    im.save(buf, 'PNG')
+    return buf.getvalue()
 
 
 # Legs precede Spine1: CSQC can blend a separate upper-body pose from here.
@@ -248,8 +278,7 @@ def iqm(mesh):
     def records(fmt, rows):
         return lump(b''.join(pack('<'+fmt, *row) for row in rows))
 
-    # One mesh and three indexed FTE_SKINS, not a model or a surface per limb.
-    mats = [string('models/ragman/'+s) for s in SKINS]
+    mats = [string('models/ragman/'+s+face) for face in FACES for s in SKINS]
     count = len(mats)
     skins = pack('<3I', count, count, count) + b''.join(pack('<2I', mat, 0) for mat in mats)
     skins += b''.join(pack('<2If', i, 1, 1) for i in range(count))
@@ -301,9 +330,10 @@ def main():
     parser.add_argument('--apply', action='store_true', help='write files instead of checking them')
     args = parser.parse_args()
     mesh = mannequin()
-    files = {'ragman.iqm': iqm(mesh)}
-    for style in SKINS:
-        files.update(paint(style))
+    files = {'ragman.iqm': iqm(mesh), 'cog.png': cog()}
+    for face in FACES:
+        for style in SKINS:
+            files.update(paint(style, face))
     if args.apply:
         OUT.mkdir(parents=True, exist_ok=True)
     for name, payload in files.items():

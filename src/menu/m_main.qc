@@ -6925,6 +6925,7 @@ float() ui_sidebar_visible =
 };
 void(vector size) MSet_Draw;            // P1638: m_settings.qc
 void(string arg) MSet_Command;
+void(string page) MSet_OpenRagdoll;
 void() MH_Poll;
 void() MH_Probe;
 float mh_mode, mh_modes_has;           // P1122: m_home.qc's, for ui_home_kind
@@ -8835,6 +8836,7 @@ void() m_init =
 
 	registercommand("ui_updates");
 	registercommand("ui_journal");
+	registercommand("hud_ragdoll");
 	registercommand("ui_mapupload");    // P1746: F8
 	registercommand("ui_vidrec");       // P1747: the Record window (the replay bar's "record video")
 	registercommand("ui_story");
@@ -9712,6 +9714,14 @@ float(string cmd) m_consolecommand =
 	{
 		if (argv(1) != "")
 			ui_playlocal_now(argv(1));
+		return TRUE;
+	}
+
+	if (!strcmp(argv(0), "hud_ragdoll"))
+	{
+		sui_text_unfocus();
+		MSet_OpenRagdoll(argv(1));
+		if (!menu_active) m_open();
 		return TRUE;
 	}
 

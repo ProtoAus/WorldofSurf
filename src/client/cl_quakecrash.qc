@@ -72,7 +72,7 @@ entity(float slot, vector org, vector normal, vector vel, float yaw, float loss)
 {
 	local float i, idx;
 	local entity e;
-	if (!cvar("cl_quake_player") || !qp_mi || slot < 1 || slot > QP_NET_SLOTS) return world;
+	if (!cvar("cl_ragdoll_player") || !qp_mi || slot < 1 || slot > QP_NET_SLOTS) return world;
 	idx = -1;
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
@@ -109,7 +109,7 @@ void() QP_RemoteEvent =
 	normal_x = readfloat(); normal_y = readfloat(); normal_z = readfloat();
 	vel_x = readfloat(); vel_y = readfloat(); vel_z = readfloat();
 	yaw = readfloat(); loss = readfloat();
-	if (!cvar("cl_quake_remote_crashes") || slot == player_localnum + 1 || !(loss >= 85)) return;
+	if (!cvar("cl_ragdoll_remote_crashes") || slot == player_localnum + 1 || !(loss >= 85)) return;
 	QP_SceneSpawn(slot, org, normal, vel, yaw, loss);
 };
 
@@ -142,14 +142,14 @@ float(entity e) QP_RemoteStart =
 		if (hit_ok) e.qr_normal = trace_plane_normal;
 		splats = qp_splats;
 		impacts = qp_impacts;
-		if (hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
+		if (!qp_ragman && hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
 		QP_ImpactSound(point, force);
 		if (cvar("hud_joke_debug"))
 			print(sprintf("quake crash peer: slot %g, blood %g, sound %g, camera %g\n",
 			              e.qr_slot, qp_splats - splats, qp_impacts - impacts, qp_camready));
 	}
 	// Nested: QC's || would call quake_player_physics on an engine without it.
-	can = (cvar("cl_quake_ragdoll") && checkbuiltin(skel_ragupdate) && QP_Exists(QP_DOLL));
+	can = (cvar("cl_ragdoll_enabled") && checkbuiltin(skel_ragupdate) && QP_Exists(QP_DOLL));
 	if (can)
 	if (checkbuiltin(quake_player_physics))
 	if (!quake_player_physics()) can = FALSE;
@@ -163,7 +163,7 @@ float(entity e) QP_RemoteStart =
 	e.colormap = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
-	e.skin = qp_skin;
+	e.skin = RM_CrashSkin(qp_ragman, qp_skin);
 	e.basebone = qp_spine;
 	if (!e.qr_haspose)
 	{
@@ -188,6 +188,7 @@ float(entity e) QP_RemoteStart =
 	if (!e.qr_pose || !e.skeletonindex || !skel_build(e.qr_pose, e, e.modelindex, 0, 0, 0)) return FALSE;
 	if (!QP_RagStart(e, QP_DOLL, e.qr_pose)) return FALSE;
 	QP_SeedDoll(e, e.qr_normal, e.qr_vel, force, point, hit_ok);
+	QP_CrashHat(e, e.qr_normal != '0 0 0');
 	if (qp_bodymi)
 	{
 		e.qr_gun = QP_Drop(e, e.qr_pose, qp_gunmi, FALSE, e.qr_normal, e.qr_vel, force);
@@ -213,24 +214,25 @@ void(float visible) QP_RemoteFrame =
 	{
 		e = qp_remote[i];
 		if (!e) continue;
-		// P2294: cl_quake_remote_crashes 0 drops other players' scenes, not your own fail body
-		if (!cvar("cl_quake_remote_crashes") && e.qr_slot != player_localnum + 1) { QP_RemoteFree(i); continue; }
+		// P2294: cl_ragdoll_remote_crashes 0 drops other players' scenes, not your own fail body
+		if (!cvar("cl_ragdoll_remote_crashes") && e.qr_slot != player_localnum + 1) { QP_RemoteFree(i); continue; }
 		age = cltime - e.qr_born;
 		if (age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (age < 0) { QP_RemoteFree(i); continue; }
 		if (!e.qr_pose)
 		if (!QP_RemoteStart(e)) { QP_RemoteFree(i); continue; }
-		if (!cvar("cl_quake_ragdoll")) { QP_RemoteFree(i); continue; }
+		if (!cvar("cl_ragdoll_enabled")) { QP_RemoteFree(i); continue; }
 		if (!visible) continue;
 		if (!QP_RagPlace(e, e.qr_pose, "Hip", 52)) { QP_RemoteFree(i); continue; }
 		old = e.origin;
 		blend = bound(0, 1 - age / 0.10, 1);
-		fade = cvar("cl_quake_pileup") ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
+		fade = cvar("cl_ragdoll_pileup") ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
 		e.alpha = fade;
 		e.origin = old + e.qr_blend * (blend * blend);
 		if (Scene_InPVS(e, FALSE))
 		{
 			addentity(e);
+			QP_DrawCrashHat(e);
 			QP_ItemsKit(e, Inv_Public(e.qr_slot - 1), 0, TRUE, FALSE);   // P2294: the ice aura on the body
 		}
 		e.origin = old;
@@ -251,13 +253,13 @@ void(float visible) QP_RemoteFrame =
 .vector qw_pkv, qw_prev;
 void(entity b) QP_BodyWatch =
 {
-	local float dt, h1, need, lost, into, entry, exitspd, duck, height, lo, hi, zoff;
+	local float dt, h1, need, lost, into, entry, exitspd, duck, height, lo, hi, zoff, hard, bump;
 	local vector org, vel, dv, dir, normal, feet;
 	local string mode;
 	org = b.pb_rorg;
 	dt = cltime - b.qw_prevt;
 	mode = serverkey("gamemode");
-	if (!cvar("cl_quake_remote_crashes") || !cvar("cl_quake_ragdoll") || !(mode == "" || mode == "surf") ||
+	if (!cvar("cl_ragdoll_remote_crashes") || !cvar("cl_ragdoll_enabled") || !(mode == "" || mode == "surf") ||
 	    b.pb_snap || b.pb_starved || (b.pb_st & (BT_JUMP | BT_HOLD | BT_STARVED | BT_UNDER)) ||
 	    (b.pb_rfl & (PBF_HELD | PBF_NOCLIP)) || dt <= 0 || dt > 0.1 || vlen(org - b.qw_prev) > 256)
 	{
@@ -273,7 +275,9 @@ void(entity b) QP_BodyWatch =
 	if (cltime - b.qw_pkt > JK_WALL_WINDOW) b.qw_have = FALSE;
 	need = b.qw_pk * bound(0.05, cvar("hud_crash_loss"), 1);
 	dv = b.qw_pkv - vel;
-	if (b.qw_have && b.qw_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need))
+	hard = (b.qw_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need));
+	bump = (qp_ragman && rm_eyes && b.qw_pk - h1 >= RM_BUMP && b.rm_zap_until <= cltime);
+	if (b.qw_have && (hard || bump))
 	{
 		duck = (b.pb_rfl & PBF_DUCKED) != 0;
 		zoff = 0;
@@ -299,10 +303,12 @@ void(entity b) QP_BodyWatch =
 			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
 			entry = vlen(b.qw_pkv);
 			exitspd = vlen(vel);
-			if (lost >= max(85, need) && entry - exitspd >= max(70, entry * 0.25))
+			hard = (hard && lost >= max(85, need) && entry - exitspd >= max(70, entry * 0.25));
+			if (hard || (bump && lost >= RM_BUMP && entry - exitspd >= RM_BUMP))
 			if (!(exitspd > entry * 0.5 && vel_z > max(400, exitspd * 0.7)))   // a ramp redirect upwards
 			if (Joke_WallFace(trace_endpos, normal, lo, hi))
 			{
+				if (!hard) { RM_Zap(b); return; }
 				if (cvar("hud_joke_debug")) print(sprintf("quake crash seen: slot %g, %.0f into the wall, %.0f -> %.0f u/s\n",
 				                                          b.pb_slot, lost, entry, exitspd));
 				QP_SceneSpawn(b.pb_slot, feet, normal, b.qw_pkv, b.pb_rang_y, lost);
