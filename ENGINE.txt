@@ -1,6 +1,7 @@
 # The engine build this QuakeC requires.
 # P2370: larger player customizer preview (client QC).
 # P2367: built-in Ragdoll Man player, paints and crash rig (QC and art).
+# P2366: off-camera walls block sunlight in all shadow cascades (Vulkan client engine).
 # P2365: AMD FSR 1 upscaling for r_renderscale below 1, r_upscale (OpenGL client engine and menu).
 # P2363: prepare Source world pipelines during loading (Vulkan client engine).
 # P2362: upload aliased lighting arrays once (OpenGL client engine).
@@ -1104,7 +1105,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   8d07d626a65cecb86e88b2eb0938572a172dcc1b
+commit   66642da4521db8c9bb4c0295bb32885dd0c7ff36
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1116,7 +1117,7 @@ commit   8d07d626a65cecb86e88b2eb0938572a172dcc1b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2365
+tag      patch-2366
 patch    2370
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
