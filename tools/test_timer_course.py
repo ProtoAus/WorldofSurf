@@ -123,7 +123,7 @@ def main():
     timer = (ROOT / 'src/server/sv_timer.qc').read_text()
     code = ''.join(body(timer, name) for name in (
         'SV_TimerMapTeleport', 'SV_TimerStopFrame', 'SV_TimerStopAt', 'SV_TimerSlowGround', 'SV_TimerFast', 'SV_ZoneOwnArm', 'SV_TimerCourseStart',
-        'SV_TimerArm', 'SV_TimerTryArm', 'SV_ZoneScan', 'SV_TimerFrame'))
+        'SV_TimerArm', 'SV_TimerTryArm', 'SV_ZoneScanF', 'SV_ZoneScan', 'SV_TimerFrame'))
     code += body((ROOT / 'src/client/cl_warpop.qc').read_text(), 'WarpOp_ArmZoneAt')
     code = re.sub(r'/\*.*?\*/|//[^\n]*', '', code, flags=re.S)
     fields = set(re.findall(r'\be\.(\w+)', code)) - set(re.findall(r'\w+', PRE.split('float zone_count')[0]))
@@ -134,7 +134,8 @@ def main():
         SV_TimerPacketLag SV_TimerRecFrame SV_TimerRestamp SV_TimerTicks SV_TimerVoid
         SV_TimerWarped SV_WatchViewing cvar dprint sprint SV_BankGravityBind SV_BankGravityResetClear
         SV_TimerArriveSlow SV_TimerBackInBox SV_TimerReturnFinish FS_LegOf PG_Live SV_BankNewAttempt
-        SV_CheatsOn SV_ClockSec SV_InevUnrec SV_LapseForget SV_MapStateReset SV_PBGet SV_TimerClearSplits SV_TrackSegs'''
+        SV_CheatsOn SV_ClockSec SV_InevUnrec SV_LapseForget SV_MapStateReset SV_PBGet SV_TimerClearSplits SV_TrackSegs
+        Zone_FBit SV_ZoneFilterMask SV_ZoneFilterNote SV_ZoneFilterSnap'''
     fixture = '.float ' + ', '.join(sorted(fields)) + ';\n' + PRE
     fixture += ''.join(f'#define {name} zero\n' for name in stubs.split()) + code + CASES
     (ROOT / 'rig').mkdir(exist_ok=True)
