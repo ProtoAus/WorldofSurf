@@ -65,6 +65,10 @@
 - Render scale now goes below 1x (0.5x to 0.77x, the FSR presets) for more frames per second. The smaller picture is upscaled with AMD FSR 1, which keeps edges sharp, instead of a blurry stretch.
 - New Upscaler setting next to Render scale (Settings > Graphics > Performance): AMD FSR 1 or Bilinear. r_upscale_sharpen sets how much it sharpens (0 to 1).
 
+### P2364 Map route checks now apply to finish zones
+- End, stage and checkpoint zones now follow the map's own route checks, as on the original servers. Skipping part of a route, such as flying from ramp 2 straight to the end of a surf_monolith bonus, no longer counts as a finish.
+- If you reach an end zone that way, the game tells you it did not count.
+- The zone editor now keeps these route checks when it saves a zone file.
 ### P2363 Fewer first-run freezes in Vulkan
 
 - Vulkan now prepares common Source map materials during loading, so entering a new area is less likely to freeze your run. Maps can take a little longer to load. Set vk_source_world_warm to 0 to turn this off.

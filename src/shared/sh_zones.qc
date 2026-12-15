@@ -58,7 +58,8 @@
   after index 0. `checkpointsOrdered` additionally requires those hits in order.
   Missing or false `checkpointsRequired` leaves the checkpoints as timed splits.
   P2364: a checkpoint object or `zones.end` may carry `filtername`, the map
-  filter a touch must pass (zone_fbit below; the server applies it in SV_ZoneScan).
+  filter a touch must pass, and `filterNegated`, which inverts it (zone_fbit
+  below; the server applies it in SV_ZoneScanF).
   Still ignored here: `limitStartGroundSpeed`, `stagesEndAtStageStarts`, `bhopEnabled`.
 
   WHERE A TELEPORT ACTUALLY GOES
@@ -192,17 +193,31 @@ float  zone_td_yaw[ZONE_MAX];
 string zone_td_name[ZONE_MAX];
 
 /*
-  P2364: a zone's `filtername`, one bit per distinct name on the map (0 = none);
-  SV_ZoneFilterMask resolves them, SV_ZoneScanF applies them.  surf_monolith b4 was
-  finished ramp 2 -> end: its end zone's filter_name6_2 passes only the name the
-  last ramp gives.  Not hashed: the verifier's scan cannot read it (no player).
-  Client: data only, and its zone editor does not keep the bits in step.
-  23 keeps a mask an exact float; the library's most is 7 (surf_parc_colore).
+  P2364: a zone's `filtername` + `filterNegated`, one bit per distinct pair on the map
+  (0 = none); SV_ZoneFilterMask resolves them, SV_ZoneScanF applies them (Zone_FBit).
+  surf_monolith b4 was finished ramp 2 -> end: its end zone's filter_name6_2 passes
+  only the name the last ramp gives.  Not hashed: the verifier's scan cannot read it
+  (no player).  The client keeps it for the zone editor to write back.
+  23 keeps a mask an exact float; the most seen in one file is 20 (bhop_pit).
 */
 #define ZONE_FMAX 23
 float  zone_fbit[ZONE_MAX];
 string zone_fname[ZONE_FMAX];
+float  zone_fneg[ZONE_FMAX];
 float  zone_fcount;
+// A track whose START is filtered: Momentum names the player to pass it on a restart, which
+// this game does not, so the rest of that track's filters may be unreachable -- not applied.
+float  zone_ftrackoff[ZONE_MAXTRACKS];
+
+// The filter bit a crossing of row z is judged by: 0 when unfiltered or not applied.
+float(float z) Zone_FBit =
+{
+	local float t;
+	t = zone_track[z];
+	if (t < 0 || t >= ZONE_MAXTRACKS || zone_ftrackoff[t])
+		return 0;
+	return zone_fbit[z];
+};
 
 vector zone_pt[ZONE_MAX_POINTS];    // x,y used; z always 0
 // P1561: this END lies wholly inside an EARLIER END of another track (Zone_EndCover), which the
@@ -539,8 +554,11 @@ void() Zone_Clear =
 	{
 		strunzone(zone_fname[z]);
 		zone_fname[z] = "";
+		zone_fneg[z] = 0;
 	}
 	zone_fcount = 0;
+	for (z = 0; z < ZONE_MAXTRACKS; z++)
+		zone_ftrackoff[z] = FALSE;
 
 	zone_count = 0;
 	Zone_BuildRequired();
@@ -1563,17 +1581,18 @@ float(int arr, float type, float track, float seg, float cpn) Zone_AddRegionArra
   cpn is that position kept rather than discarded -- see zone_cp[].  It counts
   across the whole track, so it does not restart with ci in each segment.
 */
-// P2364: the bit for a zone object's `filtername` (see zone_fbit); 0 for none or past the cap.
+// P2364: the bit for a zone object's `filtername` + `filterNegated` (see zone_fbit); 0 for none or past the cap.
 float(int obj) Zone_FilterBit =
 {
 	local string nm;
-	local float i;
+	local float i, neg;
 
 	nm = json_get_string(json_find_object_child(obj, "filtername"));
 	if (nm == "")
 		return 0;
+	neg = !!json_get_float(json_find_object_child(obj, "filterNegated"));
 	for (i = 0; i < zone_fcount; i++)
-		if (zone_fname[i] == nm)
+		if (zone_fname[i] == nm && zone_fneg[i] == neg)
 			return bitshift(1, i);
 	if (zone_fcount >= ZONE_FMAX)
 	{
@@ -1581,6 +1600,7 @@ float(int obj) Zone_FilterBit =
 		return 0;
 	}
 	zone_fname[zone_fcount] = strzone(nm);
+	zone_fneg[zone_fcount] = neg;
 	zone_fcount++;
 	return bitshift(1, zone_fcount - 1);
 };
@@ -1629,6 +1649,8 @@ float(int track, float tracknum) Zone_AddTrack =
 			                         (type == ZONE_CHECKPOINT) ? cpn : 0))
 				return FALSE;
 			fbit = (first < zone_count) ? Zone_FilterBit(cp) : 0;
+			if (fbit && type == ZONE_START && tracknum >= 0 && tracknum < ZONE_MAXTRACKS)
+				zone_ftrackoff[tracknum] = TRUE;
 			for (z = first; z < zone_count; z++)
 			{
 				zone_cp_rule[z] = rule;

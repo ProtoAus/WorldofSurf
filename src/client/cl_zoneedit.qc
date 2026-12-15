@@ -395,6 +395,7 @@ void(float i, float j) ZoneEdit_Swap =
 	f = zone_td_yaw[i];  zone_td_yaw[i]  = zone_td_yaw[j];  zone_td_yaw[j]  = f;
 	v = zone_td_pos[i];  zone_td_pos[i]  = zone_td_pos[j];  zone_td_pos[j]  = v;
 	s = zone_td_name[i]; zone_td_name[i] = zone_td_name[j]; zone_td_name[j] = s;
+	f = zone_fbit[i];    zone_fbit[i]    = zone_fbit[j];    zone_fbit[j]    = f;     // P2364
 };
 
 float(float track, float seg) ZoneEdit_CheckpointRule =
@@ -474,10 +475,12 @@ void(float z) ZoneEdit_Remove =
 		zone_td_pos[i]  = zone_td_pos[i + 1];
 		zone_td_yaw[i]  = zone_td_yaw[i + 1];
 		zone_td_name[i] = zone_td_name[i + 1];
+		zone_fbit[i]    = zone_fbit[i + 1];
 	}
 	zone_count = zone_count - 1;
 	zone_td_name[zone_count] = "";
 	zone_td_kind[zone_count] = ZTD_NONE;
+	zone_fbit[zone_count] = 0;
 	for (i = 0; i < zone_count; i = i + 1)
 		if (zone_first[i] > f)
 			zone_first[i] = zone_first[i] - n;
@@ -507,6 +510,7 @@ float(float type, float track, float seg, float cpn, vector a, vector b, float b
 	zone_td_pos[z]  = '0 0 0';
 	zone_td_yaw[z]  = 0;
 	zone_td_name[z] = "";
+	zone_fbit[z]    = 0;            // P2364: the object's filter is written from its other regions
 	zone_pt[zone_ptcount + 0] = [mn_x, mn_y, 0];
 	zone_pt[zone_ptcount + 1] = [mx_x, mn_y, 0];
 	zone_pt[zone_ptcount + 2] = [mx_x, mx_y, 0];
@@ -594,6 +598,27 @@ void(filestream f, float z) ZoneEdit_WriteRegion =
 	fputs(f, "}");
 };
 
+// P2364: `"filtername":"<name>",` (+ `"filterNegated":true,`) for the zone object these rows make up
+// (any region's bit), or "".
+string(float type, float track, float seg, float cpn) ZoneEdit_Filter =
+{
+	local float z, i;
+	local string nm;
+
+	for (z = 0; z < zone_count; z = z + 1)
+		if (zone_fbit[z] && zone_type[z] == type && zone_track[z] == track)
+		if (seg < 0 || zone_seg[z] == seg)
+		if (cpn < 0 || zone_cp[z] == cpn)
+			for (i = 0; i < zone_fcount; i++)
+				if (zone_fbit[z] == bitshift(1, i))
+				{
+					nm = strreplace("\\", "\\\\", zone_fname[i]);
+					nm = strreplace("\"", "\\\"", nm);
+					return sprintf("\"filtername\":\"%s\",%s", nm, zone_fneg[i] ? "\"filterNegated\":true," : "");
+				}
+	return "";
+};
+
 // Every region that matches, comma separated; seg or cpn -1 is "any".
 float(filestream f, float type, float track, float seg, float cpn) ZoneEdit_WriteRegions =
 {
@@ -633,7 +658,7 @@ void(filestream f, float track) ZoneEdit_WriteTrack =
 		if (rule)
 			fputs(f, rule == ZCP_ORDERED ? "\"checkpointsRequired\":true,\"checkpointsOrdered\":true,"
 			                            : "\"checkpointsRequired\":true,\"checkpointsOrdered\":false,");
-		fputs(f, "\"checkpoints\":[{\"regions\":[");
+		fputs(f, strcat("\"checkpoints\":[{", ZoneEdit_Filter(si ? ZONE_STAGE : ZONE_START, track, si, -1), "\"regions\":["));
 		ZoneEdit_WriteRegions(f, si ? ZONE_STAGE : ZONE_START, track, si, -1);
 		fputs(f, "]}");
 		last = 0;
@@ -649,14 +674,14 @@ void(filestream f, float track) ZoneEdit_WriteTrack =
 					c = zone_cp[z];
 			if (!c)
 				break;
-			fputs(f, ",{\"regions\":[");
+			fputs(f, strcat(",{", ZoneEdit_Filter(ZONE_CHECKPOINT, track, si, c), "\"regions\":["));
 			ZoneEdit_WriteRegions(f, ZONE_CHECKPOINT, track, si, c);
 			fputs(f, "]}");
 			last = c;
 		}
 		fputs(f, "]}");
 	}
-	fputs(f, "],\"end\":{\"regions\":[");
+	fputs(f, strcat("],\"end\":{", ZoneEdit_Filter(ZONE_END, track, -1, -1), "\"regions\":["));
 	ZoneEdit_WriteRegions(f, ZONE_END, track, -1, -1);
 	fputs(f, "]}}}");
 };

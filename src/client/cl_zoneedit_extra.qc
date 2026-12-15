@@ -783,7 +783,7 @@ float() ZoneEdit_AddPolygon =
 	zone_first[z] = first; zone_npts[z] = ze_np;
 	zone_bottom[z] = ze_a_z; zone_top[z] = ze_a_z + ze_h;
 	zone_td_kind[z] = ZTD_NONE; zone_td_pos[z] = '0 0 0';
-	zone_td_yaw[z] = 0; zone_td_name[z] = "";
+	zone_td_yaw[z] = 0; zone_td_name[z] = ""; zone_fbit[z] = 0;   // P2364
 	for (i = 0; i < ze_np; i = i + 1)
 	{
 		p = ze_pts[i]; p_z = 0; zone_pt[first + i] = p;
