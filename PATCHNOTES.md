@@ -30,6 +30,10 @@
 
 - Brief blue arcs and sparks connect Ragdoll Man to the parts that fly off. Set Limb electricity in Settings > Ragdoll > Effects to change the duration or turn it off.
 
+### P2378 Smoother first runs on Canals
+
+- OpenGL prepares more of the shaders used on Canals before you start. The first load can take several seconds longer, but there are fewer freezes as you reach new rooms.
+
 ### P2377 Snow underfoot on Vulkan
 
 - Falling snow now checks for roofs as you move. Flakes glint and streak when you turn or pick up speed.

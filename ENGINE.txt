@@ -1,6 +1,7 @@
 # The engine build this QuakeC requires.
 # P2380: unbuilt reflection scale and lightmap views on Vulkan (client engine).
 # P2379: short electrical arcs from broken sockets to loose limbs (client and menu QC).
+# P2378: refresh the Canals OpenGL shader route list (game data).
 # P2377: rolling snow masks and deformable start patches on Vulkan (client engine and QC).
 # P2376: point-filtered player mipmaps, wall contact and joint debris (client engine and QC).
 # P2375: remove LateWarp turn and distance caps and give its controls a Graphics tab (client engine and QC).
