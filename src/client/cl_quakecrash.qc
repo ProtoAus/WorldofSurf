@@ -233,6 +233,7 @@ void(float visible) QP_RemoteFrame =
 		if (Scene_InPVS(e, FALSE))
 		{
 			addentity(e);
+			RM_QueueLinks(e);
 			QP_DrawCrashHat(e);
 			QP_ItemsKit(e, Inv_Public(e.qr_slot - 1), 0, TRUE, FALSE);   // P2294: the ice aura on the body
 		}

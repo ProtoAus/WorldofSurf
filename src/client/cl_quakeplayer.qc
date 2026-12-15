@@ -103,6 +103,7 @@ void() QP_Register =
 	// P2372: CL_Init registers the settings and legacy aliases before config load.
 	registercommand("ragdoll_status");
 	registercommand("ragdoll_clear");
+	registercvar("cl_ragdoll_arcs", "0.9", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
 	registercvar("hud_crash_hold", "1", CVAR_ARCHIVE);        // 1: the crash camera holds on the body until you press a key
@@ -1524,6 +1525,7 @@ void(float liveview) QP_SelfFrame =
 				dollorg = qp_doll.origin;
 				qp_doll.origin = dollorg + qp_dollblend * (blend * blend);
 				addentity(qp_doll);
+				RM_QueueLinks(qp_doll);
 				QP_DrawCrashHat(qp_doll);
 				QP_ItemsKit(qp_doll, Inv_Public(player_localnum), 0, TRUE, FALSE);   // P2294: the ice aura on the body
 				qp_doll.origin = dollorg;

@@ -212,6 +212,7 @@ void(entity e, float sleeping) QP_DrawAftermath =
 	if (Scene_InPVS(e, sleeping))
 	{
 		addentity(e);
+		if (e.rm_parts) RM_QueueLinks(e);
 		if (e.qp_hat) QP_DrawCrashHat(e);
 	}
 };

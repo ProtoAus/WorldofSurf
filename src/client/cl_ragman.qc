@@ -21,7 +21,8 @@ float(float robot, float paint) RM_CrashSkin =
 // The robot is rigidly weighted: no triangles bridge a joint. Release at most
 // two existing parts of the crash skeleton, never the live pose. They still
 // sleep, freeze and go away with the scene. No additional physics objects.
-.float rm_parts;
+.float rm_parts, rm_break_time;
+.float rm_arm_root, rm_arm_tip, rm_leg_root, rm_leg_tip;
 vector(entity e, float tag) QP_Tag;
 void(vector first, vector second, vector normal, float force, float parts) RM_Burst;
 void(entity body, vector center, vector normal, float incoming, float force, vector blend) RM_Impact =
@@ -39,7 +40,9 @@ void(entity body, vector center, vector normal, float incoming, float force, vec
 		along = normalize(crossproduct(normal, '0 0 1')) * (left ? 1 : -1);
 		if (skel_ragupdate(body, left ? "enablejoint elbow_l 0" : "enablejoint elbow_r 0", 0))
 		{
-			first = QP_Tag(body, gettagindex(body, left ? "LowerArm_L" : "LowerArm_R"));
+			body.rm_arm_root = gettagindex(body, left ? "UpperArm_L" : "UpperArm_R");
+			body.rm_arm_tip = gettagindex(body, left ? "LowerArm_L" : "LowerArm_R");
+			first = QP_Tag(body, body.rm_arm_tip);
 			toss = along * 105 + normal * 60 + '0 0 95';
 			skel_ragupdate(body, sprintf("impulsebody %s %g %g %g 9 -4 6", left ? "lforearm" : "rforearm", toss_x, toss_y, toss_z), 0);
 			body.rm_parts = 1;
@@ -47,14 +50,110 @@ void(entity body, vector center, vector normal, float incoming, float force, vec
 		if (incoming >= 1.5 * threshold)
 		if (skel_ragupdate(body, left ? "enablejoint knee_r 0" : "enablejoint knee_l 0", 0))
 		{
-			second = QP_Tag(body, gettagindex(body, left ? "LowerLeg_R" : "LowerLeg_L"));
+			body.rm_leg_root = gettagindex(body, left ? "UpperLeg_R" : "UpperLeg_L");
+			body.rm_leg_tip = gettagindex(body, left ? "LowerLeg_R" : "LowerLeg_L");
+			second = QP_Tag(body, body.rm_leg_tip);
 			if (!body.rm_parts) first = second;
 			toss = normal * 80 - along * 85 + '0 0 70';
 			skel_ragupdate(body, sprintf("impulsebody %s %g %g %g -6 5 4", left ? "rshin" : "lshin", toss_x, toss_y, toss_z), 0);
 			body.rm_parts += 1;
 		}
 	}
+	if (body.rm_parts) body.rm_break_time = cltime;
 	RM_Burst(first + blend, second + blend, normal, force, body.rm_parts);
+};
+
+// P2379: capture the endpoints while each body has the exact origin submitted
+// to the renderer. Keep only points, never an edict or a pose across frames.
+#define RM_LINKS 4
+vector rm_socket[RM_LINKS], rm_tip[RM_LINKS];
+float rm_charge[RM_LINKS], rm_links, rm_lit;
+
+void(entity body, float upper, float lower, float span, float charge) RM_Link =
+{
+	local vector start, end, delta;
+	local float d2;
+	if (rm_links >= RM_LINKS || upper <= 0 || lower <= 0) return;
+	// Once severed, the lower pivot follows the flying part. Reconstruct the
+	// empty socket from the upper bone's local -Z and the IQM bind length.
+	start = QP_Tag(body, upper);
+	start -= v_up * (span * body.scale);
+	end = QP_Tag(body, lower);
+	delta = end - start;
+	d2 = delta * delta;
+	if (d2 < 4 || d2 >= 144 * 144) return;
+	rm_socket[rm_links] = start;
+	rm_tip[rm_links] = end;
+	rm_charge[rm_links] = charge * min(1, (144 * 144 - d2) / 8192);
+	rm_links += 1;
+};
+
+void(entity body) RM_QueueLinks =
+{
+	local float age, life, charge;
+	local vector range;
+	if (!body.rm_parts || rm_links >= RM_LINKS) return;
+	age = cltime - body.rm_break_time;
+	if (age < 0 || age >= 2) return;
+	// Do not spend the shared budget or touch any bones on distant peers.
+	range = body.origin - getproperty(VF_ORIGIN);
+	if (range * range > 896 * 896) return;
+	life = min(2, cvar("cl_ragdoll_arcs"));
+	if (age >= life) return;
+	charge = min(1, (life - age) * 4);
+	if (body.rm_arm_tip) RM_Link(body, body.rm_arm_root, body.rm_arm_tip, 11, charge);
+	if (body.rm_leg_tip) RM_Link(body, body.rm_leg_root, body.rm_leg_tip, 13.5, charge);
+};
+
+// One depth-tested additive batch. The thin core and blue fringe use the
+// same edge at each bend. No extra lights, particle systems or scene passes.
+void(vector a, vector b, vector half, vector tint, float bright, float tail) RM_Ribbon =
+{
+	R_BeginPolygon("", DRAWFLAG_ADD | DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(a - half, '0 0 0', tint, bright);
+	R_PolygonVertex(a + half, '0 0 0', tint, bright);
+	R_PolygonVertex(b + half, '0 0 0', tint, tail);
+	R_PolygonVertex(b - half, '0 0 0', tint, tail);
+	R_EndPolygon();
+};
+
+void(vector eye, vector forward) RM_DrawLinks =
+{
+	local float i, j, tick, phase, glow, amp, sparks;
+	local vector start, end, gap, side, a, b, dir;
+	tick = floor(cltime * 18);
+	sparks = cvar("cl_ragdoll_sparks") > 0;
+	for (i = 0; i < rm_links; i += 1)
+	{
+		start = rm_socket[i];
+		end = rm_tip[i];
+		a = start - eye;
+		if (a * a > 768 * 768 || a * forward <= 5 || (end - eye) * forward <= 5) continue;
+		gap = end - start;
+		side = crossproduct(gap, a);
+		if (side * side < 0.001) continue;
+		side = normalize(side);
+		phase = tick * 2.37 + i * 4.1;
+		glow = rm_charge[i] * (0.86 + 0.14 * sin(phase));
+		amp = min(3.6, vlen(gap) * 0.11);
+		a = start;
+		for (j = 1; j <= 5; j += 1)
+		{
+			b = end;
+			if (j < 5) b = start + gap * (j * 0.2) + side * (amp * sin(phase + j * 2.65));
+			RM_Ribbon(a, b, side * 0.82, '0.04 0.39 1', glow * 0.45, glow * 0.45);
+			RM_Ribbon(a, b, side * 0.29, '0.7 1 1', glow, glow);
+			a = b;
+		}
+		if (sparks)
+		{
+			dir = normalize(gap);
+			b = side * (5 + 2 * cos(phase));
+			RM_Ribbon(start, start + b + dir * 4, dir * 0.38, '0.65 1 1', glow, 0);
+			RM_Ribbon(end, end - b - dir * 3, dir * 0.38, '1 0.8 0.34', glow, 0);
+		}
+		rm_lit += 1;
+	}
 };
 
 // A fixed ring across the entire view, not a physics entity per piece. Velocities
@@ -70,6 +169,7 @@ void() RM_Clear =
 	local float i;
 	for (i = 0; i < RM_POOL; i += 1) rm_end[i] = 0;
 	rm_until = rm_next = rm_drawn = 0;
+	rm_links = rm_lit = 0;
 };
 
 void() RM_GearMaterial =
@@ -129,10 +229,12 @@ void() RM_Draw =
 {
 	local float i, age, opacity, a, phase, gear, t;
 	local vector eye, right, up, p, d, r, u, tint, v;
-	rm_drawn = 0;
-	if (cltime >= rm_until) return;
+	rm_drawn = rm_lit = 0;
+	if (cltime >= rm_until && !rm_links) return;
 	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
+	if (rm_links) RM_DrawLinks(eye, v_forward);
+	if (cltime >= rm_until) return;
 	right = v_right;
 	up = v_up;
 	// Group by material even when several crashes overlap.
@@ -195,6 +297,7 @@ void(entity live, entity body) RM_Status =
 {
 	print(sprintf("ragdoll: live skin %g, crash skin %g, debris drawn %g/%g\n",
 	              live ? live.skin : -1, body ? body.skin : -1, rm_drawn, RM_POOL));
+	print(sprintf("ragdoll: electrical links drawn %g/%g\n", rm_lit, RM_LINKS));
 	if (body && body.rm_parts)
 		print(sprintf("ragdoll: detached %g, arm spans %.1f/%.1f, leg spans %.1f/%.1f\n", body.rm_parts,
 		              RM_Span(body, "UpperArm_L", "LowerArm_L"), RM_Span(body, "UpperArm_R", "LowerArm_R"),

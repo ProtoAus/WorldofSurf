@@ -513,7 +513,8 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_throw", "Fraction of capped incoming speed to keep on impact. 0 classic rebound, 1 full throw.");
 	cvar_setdescription("cl_ragdoll_break", "Ragdoll Man loses a forearm at this speed into the wall and a shin at 1.5 times that speed. 0 off.");
 	cvar_setdescription("cl_ragdoll_cogs", "Cogs per crash, 0 to 12. Split between broken joints, or from the chest when nothing breaks.");
-	cvar_setdescription("cl_ragdoll_sparks", "Electrical sparks per Ragdoll Man crash, 0 to 24.");
+	cvar_setdescription("cl_ragdoll_sparks", "Electrical sparks per Ragdoll Man crash, 0 to 24. Zero also hides the little sparks at the ends of arcs.");
+	cvar_setdescription("cl_ragdoll_arcs", "Seconds of electricity between a broken joint and the loose part. 0 off, 2 longest.");
 	cvar_setdescription("cl_ragdoll_fade", "Seconds for cogs and sparks to fade after 0.35 s. 0 abrupt, 5 longest.");
 	cvar_setdescription("hud_ragdoll", "Open ragdoll settings. Optional page: player, crashes, effects or physics.");
 	cvar_setdescription("ragdoll_status", "Print the active player model, paint and crash state.");

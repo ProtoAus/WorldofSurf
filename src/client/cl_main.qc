@@ -2434,6 +2434,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// crash eye for scene visibility, not the respawning player's eye.
 	// P2298: a spectator (a tournament's knocked-out players) has no body of its own to draw or follow.
 	liveview = ((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on && !Spec_NativeSpectator());
+	rm_links = rm_lit = 0;    // Collect this view's broken joints only. Local body first.
 	QP_SelfFrame(liveview);
 	hud_external_view = qp_camready;
 	qp_livecamera_dist = 0;

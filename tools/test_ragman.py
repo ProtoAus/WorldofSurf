@@ -107,9 +107,14 @@ class RagdollManTest(unittest.TestCase):
         self.assertEqual(len(bodies), 11)
         self.assertEqual(joined, set(bodies)-{'seat'})
         self.assertEqual(bodies['chest'], 'Spine1')  # QP_SeedDoll pushes this body
-        for side in 'lr':  # RM_Break releases only the two terminal joints
+        for side in 'lr':  # RM_Impact releases only the two terminal joints
             self.assertEqual(joints['elbow_'+side], side+'forearm')
             self.assertEqual(joints['knee_'+side], side+'shin')
+            # RM_QueueLinks reconstructs each socket along the upper bone's -Z.
+            for part, span in [('Arm', 11), ('Leg', 13.5)]:
+                i = names.index('Lower'+part+'_'+side.upper())
+                self.assertEqual(names[bones[i][1]], 'Upper'+part+'_'+side.upper())
+                self.assertEqual(bones[i][2:5], (0, 0, -span))
         # Box3D's distal self-contact filter matches lowercase label substrings.
         self.assertEqual({b for b, bone in bodies.items() if bone.startswith('Lower')},
                          {'lforearm', 'rforearm', 'lshin', 'rshin'})

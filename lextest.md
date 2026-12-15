@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2379 Electrical arcs (15 Dec)
+
+- `hud_ragdoll effects`: with Ragdoll Man, try Limb electricity at 0.9 and 0 seconds. In a lobby check that a friend's detached parts also get short blue arcs and that nothing lingers after `ragdoll_clear`. Compare Vulkan and OpenGL from close up and behind map geometry.
+
 ## P2376 Player filtering and crash contact (15 Dec)
 
 - `hud_ragdoll` > Player > Player textures, then `vid_reload`. Compare Pixel sharp and Smooth on both avatars in Vulkan and on Windows. Check the visor, belt and sides while rotating the player. Try 4x or 8x anisotropy.

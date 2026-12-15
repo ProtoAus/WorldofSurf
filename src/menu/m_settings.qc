@@ -383,6 +383,7 @@ void() MSet_Ragdoll =
 		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Into wall (u/s), 0 off", '0 3000 50', 900, "%g");
 		MSet_RagSlider("cl_ragdoll_cogs", "Cogs", "Shared by broken joints", '0 12 1', 5, "%g");
 		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per crash", '0 24 1', 10, "%g");
+		MSet_RagSlider("cl_ragdoll_arcs", "Limb electricity", "Arc duration, 0 off", '0 2 0.1', 0.9, "%.1f s");
 		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 1.2, "%.1f s");
 		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
 		MSet_RagChoice("cl_ragdoll_blood", "Blood", "Quake player only", 1, "off|on");

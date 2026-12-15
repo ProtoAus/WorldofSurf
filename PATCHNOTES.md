@@ -21,6 +21,10 @@
 
 ## next
 
+### P2379 Electrical arcs on broken limbs
+
+- Brief blue arcs and sparks connect Ragdoll Man to the parts that fly off. Set Limb electricity in Settings > Ragdoll > Effects to change the duration or turn it off.
+
 ### P2376 Sharper players and closer cogs
 
 - Ragdoll Man and the Quake player keep their pixelated look up close and use anisotropic filtering at an angle. Choose Smooth or Pixel sharp in Settings > Ragdoll > Player, then run vid_reload.
