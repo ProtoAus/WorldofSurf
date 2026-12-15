@@ -18439,6 +18439,7 @@ void(entity e) SV_TimerFrame =
 	if (e.run_ms_phase)
 	{
 		SV_TimerWarped(e);
+		SV_ZoneFilterSnap(e);       // P2364: every packet boundary, early returns too
 		return;
 	}
 
@@ -18484,6 +18485,7 @@ void(entity e) SV_TimerFrame =
 	{
 		SV_TimerRecFrame(e);
 		e.run_t_lastorg = e.origin;
+		SV_ZoneFilterSnap(e);
 		return;
 	}
 
@@ -18553,6 +18555,7 @@ void(entity e) SV_TimerFrame =
 
 		SV_TimerRecFrame(e);
 		SV_TimerRestamp(e);
+		SV_ZoneFilterSnap(e);
 		return;
 	}
 
@@ -19051,9 +19054,7 @@ void(entity e) SV_TimerFrame =
 	}
 
 	SV_TimerRecFrame(e);
-	e.run_zfprev = e.targetname;    // P2364: the name the next packet's zone filters may also read
-	e.run_zfprevc = e.run_srcclass;
-	e.run_zfprevok = TRUE;
+	SV_ZoneFilterSnap(e);           // P2364: the name the next packet's zone filters may also read
 
 	// Same for the pre-start ring: a hold would otherwise flush ~3.8 seconds of
 	// genuine approach out of it and replace it with one repeated frame, so the

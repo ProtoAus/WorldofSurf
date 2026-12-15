@@ -2556,7 +2556,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		e.targetname = savedname;
 		e.run_srcclass = savedcls;     // Patch 865: the class filters' marker
 		e.run_namesrc = e.run_classsrc = world;     // P1874: restored, not written by a trigger
-		e.run_zfprevok = FALSE;                     // P2364: nor read beside the name before the load
+		SV_ZoneFilterSnap(e);                       // P2364: nor reads the name before the load
 	}
 	if (hasctx)
 	{

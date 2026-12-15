@@ -187,6 +187,7 @@ void() PutClientInServer =
 	self.targetname   = "";
 	self.run_srcclass = "";           // Patch 865: AddOutput classname, same reasoning
 	self.run_namesrc = self.run_classsrc = world;     // P1874
+	self.run_zfprevok = FALSE;        // P2364
 	self.vbsp_ctx     = "";           // Patch 1036: AddContext, same reasoning
 	self.run_speedmod  = 0;
 	self.bank_speed_player = world;
