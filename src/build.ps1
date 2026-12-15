@@ -153,7 +153,7 @@ $ErrorActionPreference = 'Stop'
 if ($NoDeploy -and ($Pi -or $Run)) { throw '-NoDeploy cannot be combined with -Pi or -Run' }
 $RunningOnWindows = $env:OS -eq 'Windows_NT'
 if (-not $RunningOnWindows -and ($Engine -or $Full)) {
-    throw 'Native -Engine/-Full here targets Windows. Use the workspace wos-build.sh engine/full for Linux.'
+    throw 'Native -Engine/-Full here targets Windows. On Linux use ./build.sh engine (./build.sh clean first for a full rebuild).'
 }
 
 # Derived from this script's own location, so a fresh clone builds wherever it landed.

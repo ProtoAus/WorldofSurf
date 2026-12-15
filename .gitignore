@@ -157,6 +157,8 @@ __pycache__/
 !/ftesurf_debug.bat
 !/Start-Pi.cmd
 !/ftesurf.sh
+# Linux source build; it keeps its downloads and engine checkout in /.build/, which /* ignores.
+!/build.sh
 !/src/
 !/tools/
 !/surfd/

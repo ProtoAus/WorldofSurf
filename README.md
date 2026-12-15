@@ -169,12 +169,17 @@ again, for example at a run's start. It costs about 0.03 ms a frame on, nothing 
 
 ## What you need
 
-**Windows x64, and Linux x86_64 as a beta** (`ftesurf.sh`). The build script is
-Windows-only; nothing in the QC is.
+**Just want to play?** Download the release from
+[proto.bar/worldofsurf](https://proto.bar/worldofsurf/). Everything below is for
+building it yourself.
+
+**Windows x64, or Linux x86_64** (beta). On Linux `./build.sh` builds everything;
+on Windows the engine is built with MSYS2 and the game code with `src/build.ps1`.
+See [Build](#build).
 
 **The engine.** [github.com/ProtoAus/ftequakers](https://github.com/ProtoAus/ftequakers),
-branch `engine-patches`. See [ENGINE.txt](ENGINE.txt) for the exact commit this
-QC build wants.
+branch `main`. [ENGINE.txt](ENGINE.txt) pins the exact commit this game code
+needs; `./build.sh` fetches and builds that commit for you.
 
 > **Stock FTEQW will not work.** The Source movement module
 > (`engine/common/pm_source.c`) and the hl2 plugin's `.phy` collision, VTF/VMT
@@ -209,7 +214,46 @@ searched. Automatic mounting doesn't download missing game content.
 
 ## Build
 
-### 1. Engine, plugins and the QC compiler
+### Linux
+
+```sh
+git clone https://github.com/ProtoAus/WorldofSurf.git
+cd WorldofSurf
+./build.sh deps     # lists missing packages and the command that installs them
+./build.sh          # engine, plugins, game code and game data
+./ftesurf.sh        # play; ./ftesurf.sh --debug also writes ftesurf/logs/qconsole.log
+```
+
+`./build.sh` clones the engine at ENGINE.txt's commit into `.build/ftequakers`,
+fetches the pinned Vulkan headers, builds the client, the dedicated server
+(`fteqw-sv64`), the QuakeC compiler and the `hl2` and `ui_imgui` plugins, puts
+the engine files beside `ftesurf.sh`, and compiles the game code. The first build
+takes a few minutes. After that:
+
+```sh
+./build.sh qc       # after editing src/: game code only
+./build.sh          # after git pull: moves the engine to a new pin (full rebuild) and rebuilds the rest
+./build.sh clean    # the next engine build is a full one
+./build.sh --engine ~/src/ftequakers   # build your own engine checkout, as it is
+```
+
+`./build.sh deps` prints the `apt`, `pacman`, `dnf` or `zypper` command for
+whatever is missing. Tested on CachyOS (GCC 16) and Ubuntu 24.04 and 22.04.
+The binaries link your system's libraries, so they are for your machine.
+Portable release builds come from `tools/linux/build.sh` in a Debian chroot; you
+don't need it to play or to develop.
+
+**Game data.** A git checkout has the code and assets, but not the files
+generated for each release: zone files (without them a map has no timer), the
+map browser's lists and tiers, thumbnails, and the particle, ramp-wear and snow
+bakes. The last step of `./build.sh` (or `./build.sh data` alone) downloads the
+official Linux release that matches `VERSION`, checks it against the release
+feed's SHA-256, and copies in only those files. It never replaces a git-tracked
+file or one you have changed; `.build/gamedata.txt` lists what it installed.
+
+### Windows
+
+#### 1. Engine, plugins and the QC compiler
 
 From the `ftequakers` tree:
 
@@ -224,11 +268,6 @@ make -C engine  qcc-rel     FTE_TARGET=win64          # -> engine/release/fteqcc
 Copy `fteqw64.exe` to `ftesurf64.exe` and `fteplug_hl2_x64.dll` next to it, in
 this directory.
 
-Linux: `tools/linux/build.sh` (via `build-linux.ps1` on Windows, or as root on a
-Linux box after `chroot-setup.sh`) builds a portable `fteqw64`,
-`fteplug_hl2_amd64.so` and `fteplug_ui_imgui_amd64.so` (the run graphs' plots;
-optional); copy them here as `ftesurf64` and the two plugins under their own names.
-
 `FTE_TARGET=win64` is mandatory — msys2's gcc reports `mingw`, so the Makefile's
 auto-detect picks win32. And **the `plugins/hl2` line is not optional**:
 `plugins-rel` does not invoke that sub-makefile's default target, so the GLSL is
@@ -239,7 +278,7 @@ A full rebuild (clean object dir) is required after **any** engine header change
 The makefiles do not track header dependencies; `build.ps1 -Engine -Full` does
 this for you and its header explains what goes wrong otherwise.
 
-### 2. QuakeC
+#### 2. QuakeC
 
 ```powershell
 .\src\build.ps1                # QC only -- what you want 95% of the time
@@ -255,7 +294,11 @@ deploy target is `-QuakeDir` / `$env:FTESURF_QUAKEDIR` and is skipped if absent.
 no source offer to accompany a redistributed binary. Build it from the engine
 tree (step 1) instead.
 
-### 3. Map data (optional, but the browser is empty without it)
+#### 3. Game data
+
+Copy the zone files, map lists and thumbnails from the official Windows archive
+on [proto.bar/worldofsurf](https://proto.bar/worldofsurf/) (the `ftesurf/`
+files your checkout lacks; never its `*.dat`), or regenerate the map data:
 
 ```sh
 python tools/mapmeta.py     # tiers, stages, bonuses, thumbnail ids
@@ -264,9 +307,7 @@ python tools/mapfetch.py    # map screenshots from Momentum's CDN
 python tools/mapthumbs.py   # pack those into menu atlases
 ```
 
-These need the Steam libraries mounted and take a while. Pre-built output is
-attached to the matching [GitHub Release](../../releases) — unzip it into
-`ftesurf/`.
+These need the Steam libraries mounted and take a while.
 
 For a single newly installed/updated map, `mapdeps.py --map <name> --update-map
 --output <catalogue>` updates only that map's generated dependency rows. Existing
@@ -276,11 +317,10 @@ rows/comments stay intact. Add `--dry` to preview without writing. Without
 a full regeneration to an owned staging file. Never hand-edit player data to
 repair this generated asset catalogue.
 
-### 4. Run
+#### 4. Run
 
 ```
 .\ftesurf.bat              # or ftesurf_debug.bat for a flushed console log
-./ftesurf.sh               # Linux; ./ftesurf.sh --debug for the console log
 ```
 
 ---
