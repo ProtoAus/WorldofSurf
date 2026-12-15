@@ -1,5 +1,9 @@
 # BACKLOG.md
 
+## 0.1.95 release follow-ups (15 Dec 2026)
+- Linux quit: a single-core software-rendered menu initialized, then intermittently crashed after `quit`. The 0.1.95 Linux symbols place the fault in `Sys_LockConditional` from `COM_WorkerThread`. Check `common/common.c:COM_DestroyWorkerThread` against newly started workers. Repeat clean menu start, version dump and quit on one and four cores; require exit 0, no signal and all worker threads joined. A paired rerun passed on both 0.1.94 and 0.1.95, so neither a regression nor a fix is established.
+- Before preparing the next client, fix `src/release/release.ps1` Linux `SOURCE.txt` generation to use the Linux bootstrap commit and source fingerprint instead of copying Windows values. Check both archive source files against their respective VERSION.txt and receipt with different launcher pins. Do not modify published packages.
+
 ## OpenGL follow-up after P2360 (15 Dec 2026)
 - Fairy t≈18 s: the actual prior-frame GL fence wait averaged 3.94/4.26 ms paused vs 0.12/0.05 ms either side (swap ≤0.07 ms). GLBudget timestamp intervals: transparent effects ~3 ms, nested views ~1.6 ms; the smoke particle batch led transparent intervals on 260/269 separately tagged frames. Moving, expensive nested frames also predicted longer waits one frame later. Split GLBudget_Push(GPUB_PORTALS) by capture kind in engine/gl/gl_backend.c and isolate steam overdraw at the same view with 4x MSAA. Check unchanged replay layers, alpha and reflections, no shifted wait in swap or draws. Don't disable the drain to trade input latency for FPS.
 

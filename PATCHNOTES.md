@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.95 2026-12-15
+
 ### P2381 Choose whether to prepare shaders while loading
 
 - Settings > Performance now shows how long the last shader warm-up took. Leave it on to reduce first-use stutter, or turn it off for shorter loads. The console switch is r_glsl_warm 0. Use 1 to turn it back on.
