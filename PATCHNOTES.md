@@ -69,6 +69,7 @@
 - End, stage and checkpoint zones now follow the map's own route checks, as on the original servers. Skipping part of a route, such as flying from ramp 2 straight to the end of a surf_monolith bonus, no longer counts as a finish.
 - If you reach an end zone that way, the game tells you it did not count.
 - The zone editor now keeps these route checks when it saves a zone file.
+
 ### P2363 Fewer first-run freezes in Vulkan
 
 - Vulkan now prepares common Source map materials during loading, so entering a new area is less likely to freeze your run. Maps can take a little longer to load. Set vk_source_world_warm to 0 to turn this off.

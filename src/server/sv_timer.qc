@@ -11736,7 +11736,7 @@ float(float *row, float track, float seg, vector from, vector to, vector mn, vec
 		if (id == z)
 			req_contact[id] = -1;
 		if (!SV_RequiredSeen(row, id))
-		if (!(Zone_FBit(z) & fblock))           // P2364
+		if (!fblock || !(Zone_FBit(z) & fblock))    // P2364
 		if (SV_ZoneHit(z, from, to, mn, mx))
 		{
 			hit = 0;
@@ -17854,44 +17854,48 @@ void(entity e) SV_TimerRecFrame =
 float zs_az, zs_ez, zs_cp, zs_cancel;
 
 /*
-  P2364: TRUE when the zone (filter f, the zone's own `filterNegated` zneg) is not applied: it needs f's
-  name or class to MATCH and no AddOutput on this map writes that value, so it would never count.
-  surf_vacant b1's end wants the NAME samEnd while its trigger writes the CLASS samEnd: no Momentum
-  time exists for that bonus, 47 KSF ones do.
+  P2364: TRUE when the zone (filter f, the zone's own `filterNegated` zneg) could never pass: a fresh
+  attempt fails it and no touch trigger on this map writes a name or class that passes it.  Only
+  trigger_* rows onto the activator count: math_counter's OnHitMax fires with no activator here, so
+  surf_autosave b3's and bhop_museum's `!activator AddOutput targetname ng0_pass` never lands.
+  surf_vacant b1's end wants the NAME samEnd while its trigger writes the CLASS: no Momentum time
+  exists for that bonus, 47 KSF ones do.  An empty name matches an unnamed player (SDK 2013's
+  EntityNamesMatch, as SV_NamesMatch).
 */
 float(entity f, float zneg) SV_ZoneFilterDead =
 {
 	local entity o;
-	local string want, key, prm;
-	local float sp;
+	local string want, key, fresh, prm;
+	local float sp, need;
 
-	// Source's EntityNamesMatch matches an empty name against nobody (this game's SV_NamesMatch
-	// matches an unnamed player): such a zone is constant there, open or never -- not applied.
-	if (f.classname == "filter_activator_name" && f.filtername == "")
-		return TRUE;
 	if (SV_Key2(f.Negated, f.negated))
 		zneg = !zneg;
-	if (zneg)
-		return FALSE;               // passes on a non-match, which every fresh attempt is
+	need = !zneg;                   // the zone passes when f's raw match equals this
 	if (f.classname == "filter_activator_name")
 	{
 		want = f.filtername;
 		key = "targetname";
+		fresh = "";
 		if (!strcasecmp(want, "!player"))
-			return FALSE;
+			return !need;           // every player matches
 	}
 	else if (f.classname == "filter_activator_class")
 	{
 		want = f.filterclass;
 		key = "classname";
-		if (SV_NamesMatch(want, "player"))
-			return FALSE;
+		fresh = "player";
 	}
 	else
+		return FALSE;
+	if (SV_NamesMatch(want, fresh) == need)
 		return FALSE;
 	for (o = find(world, classname, "vbsp_output"); o; o = find(o, classname, "vbsp_output"))
 	{
 		if (strcasecmp(o.vbsp_io_input, "addoutput"))
+			continue;
+		if (!FS_IsActivator(o.vbsp_io_target))
+			continue;
+		if (substring(o.owner.classname, 0, 8) != "trigger_")
 			continue;
 		prm = SV_IOTrim(o.vbsp_io_param);
 		if (prm == "")
@@ -17899,7 +17903,7 @@ float(entity f, float zneg) SV_ZoneFilterDead =
 		sp = strstrofs(prm, " ", 0);
 		if (sp >= 0)
 		if (!strcasecmp(SV_IOTrim(substring(prm, 0, sp)), key))
-		if (SV_NamesMatch(want, SV_IOTrim(substring(prm, sp + 1, -1))))
+		if (SV_NamesMatch(want, SV_IOTrim(substring(prm, sp + 1, -1))) == need)
 			return FALSE;
 	}
 	return TRUE;
@@ -17957,6 +17961,9 @@ float(entity e) SV_ZoneFilterMask =
 
 	if (!zone_fcount || !vbsp_io_on)
 		return 0;
+	// A stage run starts mid-route, past names an earlier stage gives (SV_MapStateReset clears them).
+	if (e.run_t_stagerun)
+		return 0;
 	if (zone_fentgen != zone_generation)
 	{
 		for (i = 0; i < zone_fcount; i++)
@@ -18008,13 +18015,14 @@ void(vector lastp, vector p, vector mn, vector mx, float track, float fblock) SV
 		if (ty == ZONE_CHECKPOINT)
 		{
 			if (cp < 0)
-			if (!(Zone_FBit(z) & fblock))
+			if (!fblock || !(Zone_FBit(z) & fblock))
 				if (SV_ZoneHit(z, lastp, p, mn, mx))
 					cp = z;
 			continue;
 		}
 		if (ty == ZONE_END)
 		{
+			if (fblock)
 			if (Zone_FBit(z) & fblock)
 				continue;
 			// P1561: the runner's own track's END outranks another track's where it lies wholly
@@ -18072,7 +18080,7 @@ void(vector lastp, vector p, vector mn, vector mx, float track, float fblock) SV
 		if (ty == ZONE_STAGE)
 		{
 			if (ezpri < 1)
-			if (!(Zone_FBit(z) & fblock))
+			if (!fblock || !(Zone_FBit(z) & fblock))
 				if (SV_ZoneHit(z, lastp, p, mn, mx))
 				{
 					ez = z;
@@ -18093,9 +18101,9 @@ void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
 	SV_ZoneScanF(lastp, p, mn, mx, track, 0);
 };
 
-// P2364: tell the runner when their own END was crossed but its filter refused it; at most once
-// per 5 s per END, so hopping on one does not repeat it.
-.float run_t_fnote, run_t_fnotet;   // that END + 1, and when it was said
+// P2364: tell the runner when their own END was crossed but its filter refused it: on entering one,
+// at most every 5 s (a multi-region END, a hop, a lap).
+.float run_t_fnote, run_t_fnotet;   // a refused END touched now; when it was last said
 void(entity e, vector lastp, vector p, vector mn, vector mx, float fblock) SV_ZoneFilterNote =
 {
 	local float z, hit;
@@ -18106,13 +18114,14 @@ void(entity e, vector lastp, vector p, vector mn, vector mx, float fblock) SV_Zo
 			if (zone_type[z] == ZONE_END && zone_track[z] == e.run_t_track && (Zone_FBit(z) & fblock))
 			if (SV_ZoneHit(z, lastp, p, mn, mx))
 				hit = z + 1;
-	if (!hit || (hit == e.run_t_fnote && time < e.run_t_fnotet + 5))
+	z = e.run_t_fnote;
+	e.run_t_fnote = hit;
+	if (!hit || z || time < e.run_t_fnotet + 5)
 		return;
-	sprint(e, PRINT_HIGH, "^3end zone not counted:^7 the map says part of this route was skipped\n");
+	sprint(e, PRINT_HIGH, "^3end zone not counted:^7 the map's route check has not passed yet\n");
 	if (SV_DevOn())
 		dprint(sprintf("zonefilter: %s refused at end zone %d (track %d, mask %d)\n",
 		               e.netname, hit - 1, e.run_t_track, fblock));
-	e.run_t_fnote = hit;
 	e.run_t_fnotet = time;
 };
 

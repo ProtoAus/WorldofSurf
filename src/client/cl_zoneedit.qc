@@ -1099,7 +1099,7 @@ void(float z) ZoneEdit_BeginReplace =
 // The third click: the box joins the table.
 void() ZoneEdit_Commit =
 {
-	local float z, kind, yaw, track;
+	local float z, kind, yaw, track, fbit;
 	local vector pos, ang;
 	local string nm;
 
@@ -1115,6 +1115,7 @@ void() ZoneEdit_Commit =
 	pos = '0 0 0';
 	yaw = 0;
 	nm = "";
+	fbit = 0;
 	if (ze_replace >= 0)
 	if (ze_replace >= zone_count || ze_rsig != zone_count * 4096 + zone_ptcount)
 	{
@@ -1132,6 +1133,7 @@ void() ZoneEdit_Commit =
 		kind = zone_td_kind[ze_replace];
 		pos = zone_td_pos[ze_replace];
 		yaw = zone_td_yaw[ze_replace];
+		fbit = zone_fbit[ze_replace];   // P2364: and its map filter
 		if (zone_td_name[ze_replace] != "")
 			nm = strzone(zone_td_name[ze_replace]);
 		ZoneEdit_Remove(ze_replace);
@@ -1155,6 +1157,7 @@ void() ZoneEdit_Commit =
 		zone_td_pos[z] = pos;
 		zone_td_yaw[z] = yaw;
 		zone_td_name[z] = nm;
+		zone_fbit[z] = fbit;
 	}
 	else if (ze_ntype == ZONE_START || ze_ntype == ZONE_STAGE)
 	{

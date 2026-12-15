@@ -210,11 +210,16 @@ float  zone_fcount;
 float  zone_ftrackoff[ZONE_MAXTRACKS];
 
 // The filter bit a crossing of row z is judged by: 0 when unfiltered or not applied.
+// Separate tests: QC's || does not short-circuit, and zonepub takes up to 16 bonuses.
 float(float z) Zone_FBit =
 {
 	local float t;
+	if (!zone_fbit[z])
+		return 0;
 	t = zone_track[z];
-	if (t < 0 || t >= ZONE_MAXTRACKS || zone_ftrackoff[t])
+	if (t < 0 || t >= ZONE_MAXTRACKS)
+		return 0;
+	if (zone_ftrackoff[t])
 		return 0;
 	return zone_fbit[z];
 };
@@ -1649,7 +1654,10 @@ float(int track, float tracknum) Zone_AddTrack =
 			                         (type == ZONE_CHECKPOINT) ? cpn : 0))
 				return FALSE;
 			fbit = (first < zone_count) ? Zone_FilterBit(cp) : 0;
-			if (fbit && type == ZONE_START && tracknum >= 0 && tracknum < ZONE_MAXTRACKS)
+			if (type == ZONE_START)     // by the name, so a START past the cap still counts
+			if (json_get_string(json_find_object_child(cp, "filtername")) != "")
+			if (tracknum >= 0)
+			if (tracknum < ZONE_MAXTRACKS)
 				zone_ftrackoff[tracknum] = TRUE;
 			for (z = first; z < zone_count; z++)
 			{
