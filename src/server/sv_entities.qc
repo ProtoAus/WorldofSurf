@@ -6855,6 +6855,11 @@ float(entity t, entity p, int bit) SV_MapStateHeld =
 	return FALSE;
 };
 
+// P2364: the name and class a zone filter may also read: the player's at the last packet boundary,
+// before this packet's triggers renamed them (Source queues those; this game delivers at once).
+.string run_zfprev, run_zfprevc;
+.float  run_zfprevok;
+
 // P1874: what a map wrote onto one player -- an AddOutput name or class, the trigger_onces they spent, the
 // name/class writes still queued for them -- back to a fresh connect's.  Before, a name lived until respawn
 // and a spent trigger_once until disconnect, so name filters judged a new attempt by the last one.
@@ -6928,6 +6933,7 @@ void(entity p, float warp, string why) SV_MapStateReset =
 		p.run_srcclass = "";
 		p.run_classsrc = world;
 	}
+	p.run_zfprevok = FALSE;         // P2364: a new attempt carries no earlier name
 	if (SV_DevOn())
 	if ((nm != "" && !keepn) || (cl != "" && !keepc) || cx != "" || spent || dropped)
 		dprint(strcat(sprintf("mapstate: %s at %s: name '%s' %s, class '%s' %s", p.netname, why,

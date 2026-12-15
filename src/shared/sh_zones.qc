@@ -204,6 +204,7 @@ string zone_td_name[ZONE_MAX];
 float  zone_fbit[ZONE_MAX];
 string zone_fname[ZONE_FMAX];
 float  zone_fneg[ZONE_FMAX];
+float  zone_fuse[ZONE_FMAX];        // on a non-START row (a START's filter is never applied)
 float  zone_fcount;
 // A track whose START is filtered: Momentum names the player to pass it on a restart, which
 // this game does not, so the rest of that track's filters may be unreachable -- not applied.
@@ -560,6 +561,7 @@ void() Zone_Clear =
 		strunzone(zone_fname[z]);
 		zone_fname[z] = "";
 		zone_fneg[z] = 0;
+		zone_fuse[z] = FALSE;
 	}
 	zone_fcount = 0;
 	for (z = 0; z < ZONE_MAXTRACKS; z++)
@@ -1610,6 +1612,14 @@ float(int obj) Zone_FilterBit =
 	return bitshift(1, zone_fcount - 1);
 };
 
+void(float fbit) Zone_FilterUse =
+{
+	local float i;
+	for (i = 0; i < zone_fcount; i++)
+		if (bitshift(1, i) == fbit)
+			zone_fuse[i] = TRUE;
+};
+
 float(int track, float tracknum) Zone_AddTrack =
 {
 	local int zones, segs, seg, cps, cp, endz;
@@ -1654,6 +1664,8 @@ float(int track, float tracknum) Zone_AddTrack =
 			                         (type == ZONE_CHECKPOINT) ? cpn : 0))
 				return FALSE;
 			fbit = (first < zone_count) ? Zone_FilterBit(cp) : 0;
+			if (fbit && type != ZONE_START)
+				Zone_FilterUse(fbit);
 			if (type == ZONE_START)     // by the name, so a START past the cap still counts
 			if (json_get_string(json_find_object_child(cp, "filtername")) != "")
 			if (tracknum >= 0)
@@ -1673,6 +1685,8 @@ float(int track, float tracknum) Zone_AddTrack =
 	                         ZONE_END, tracknum, nseg, 0))
 		return FALSE;
 	fbit = (first < zone_count) ? Zone_FilterBit(endz) : 0;
+	if (fbit)
+		Zone_FilterUse(fbit);
 	for (z = first; z < zone_count; z++)
 		zone_fbit[z] = fbit;
 	return TRUE;

@@ -3543,11 +3543,11 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             the exact-compare rule before (ahop_coast's teleports,
                             bhop_kirous's state gates and ~43 maps differ), so it
                             says which boards a run is comparable on.
-    zonefilter 0|1          P2364.  1: a zone file's `filtername` gated END, STAGE and
-                            CHECKPOINT crossings on the map's filter (vbsp_entity_io on).
-                            The verifier's scan does not apply it.  Absent or 0: every
-                            crossing counted (surf_monolith's bonus ends could be reached
-                            past the route), so it says which boards a run is comparable on.
+    zonefilter 0|1          P2364.  1: this server gates a full-track run's END, STAGE and
+                            CHECKPOINT crossings on the zone file's `filtername` where it can
+                            (vbsp_entity_io on); the verifier's scan does not.  Absent or 0:
+                            every crossing counted (surf_monolith's bonus ends could be reached
+                            past the route).
     softbarrier 0|1         P2305.  trigger_softbarrier brakes as CS:GO's
                             CTriggerSoftBarrier, once per mover tick, each brake a
                             `speed` warp: 1 when the run started with Momentum
@@ -17879,14 +17879,12 @@ float(entity f, float zneg) SV_ZoneFilterDead =
 		if (!strcasecmp(want, "!player"))
 			return !need;           // every player matches
 	}
-	else if (f.classname == "filter_activator_class")
+	else
 	{
 		want = f.filterclass;
 		key = "classname";
 		fresh = "player";
 	}
-	else
-		return FALSE;
 	if (SV_NamesMatch(want, fresh) == need)
 		return FALSE;
 	for (o = find(world, classname, "vbsp_output"); o; o = find(o, classname, "vbsp_output"))
@@ -17897,9 +17895,7 @@ float(entity f, float zneg) SV_ZoneFilterDead =
 			continue;
 		if (substring(o.owner.classname, 0, 8) != "trigger_")
 			continue;
-		prm = SV_IOTrim(o.vbsp_io_param);
-		if (prm == "")
-			return FALSE;           // fired with a run-time value (Patch 1050): cannot tell
+		prm = o.vbsp_io_param;      // split as SV_IOAddOutput does: at the first space, then trimmed
 		sp = strstrofs(prm, " ", 0);
 		if (sp >= 0)
 		if (!strcasecmp(SV_IOTrim(substring(prm, 0, sp)), key))
@@ -17909,28 +17905,30 @@ float(entity f, float zneg) SV_ZoneFilterDead =
 	return TRUE;
 };
 
-// P2364: a name or class filter, or a filter_multi of only those: what AddOutput writes and this game
-// reads as Source does.  Others hang on other emulation (math_counter's OnHitMax fires with no
-// activator here, so bhop_greybox's AddContext never reaches the player).
-float(entity f, float depth) SV_ZoneFilterSimple =
+// P2364: a name or class filter, which AddOutput writes and this game reads as Source does.  Others hang
+// on other emulation (math_counter's OnHitMax fires with no activator here, so bhop_greybox's AddContext
+// never reaches the player); a filter_multi's passability is not worked out, so it is left open too.
+float(entity f) SV_ZoneFilterSimple =
 {
-	local float i;
-	local string nm;
+	return (f.classname == "filter_activator_name" || f.classname == "filter_activator_class");
+};
 
-	if (!f || depth > 4)
-		return FALSE;
-	if (f.classname == "filter_activator_name" || f.classname == "filter_activator_class")
-		return TRUE;
-	if (f.classname != "filter_multi")
-		return FALSE;
-	for (i = 1; i <= 8; i = i + 1)
+// SV_FilterPassesD for a simple filter, given the name and the class to test.
+float(entity f, string nm, string cls) SV_ZoneFilterTest =
+{
+	local float pass;
+	if (f.classname == "filter_activator_name")
 	{
-		nm = SV_MultiSub(f, i);
-		if (nm != "")
-		if (!SV_ZoneFilterSimple(SV_FindFilter(nm), depth + 1))
-			return FALSE;
+		if (!strcasecmp(f.filtername, "!player"))
+			pass = TRUE;
+		else
+			pass = SV_NamesMatch(f.filtername, nm);
 	}
-	return TRUE;
+	else
+		pass = SV_NamesMatch(f.filterclass, cls);
+	if (SV_Key2(f.Negated, f.negated))
+		pass = !pass;
+	return pass;
 };
 
 entity zone_fent[ZONE_FMAX];
@@ -17939,25 +17937,34 @@ int zone_fentgen;
 /*
   P2364: a filter is not applied (the zone counts for everyone, as before P2364) when it is missing,
   not SV_ZoneFilterSimple (a filter this game does not evaluate passes everyone, which `filterNegated`
-  would turn into failing everyone), or not satisfiable (above).
+  would turn into failing everyone), only on a START, or not satisfiable (above).
 */
 void(float i) SV_ZoneFilterResolve =
 {
 	local entity f;
 	f = zone_fent[i] = SV_FindFilter(zone_fname[i]);
 	zone_fskip[i] = TRUE;
-	if (SV_ZoneFilterSimple(f, 0))
+	if (zone_fuse[i])
+	if (f)
+	if (SV_ZoneFilterSimple(f))
 		zone_fskip[i] = SV_ZoneFilterDead(f, zone_fneg[i]);
 	if (zone_fskip[i])
+	if (zone_fuse[i])
 		dprint(sprintf("zonefilter: '%s'%s is %s on %s -- not applied\n", zone_fname[i],
 		               zone_fneg[i] ? " (negated)" : "", f ? "unsatisfiable or not evaluated" : "missing", mapname));
 };
 
-// P2364: the zone_fbit bits whose zone filter e fails now; with vbsp_entity_io off no name is written.
+/*
+  P2364: the zone_fbit bits whose zone filter e fails, with its name now AND with its name at the last
+  packet boundary (run_zfprev): a trigger sharing a checkpoint's volume renames the player on the same
+  move (bhop chains: checkpoint k wants k-1's name), which Source's queued output would not yet show.
+  With vbsp_entity_io off no name is written.
+*/
 float(entity e) SV_ZoneFilterMask =
 {
 	local float i, m, pass;
 	local entity f;
+	local string cls, pcls;
 
 	if (!zone_fcount || !vbsp_io_on)
 		return 0;
@@ -17970,6 +17977,12 @@ float(entity e) SV_ZoneFilterMask =
 			SV_ZoneFilterResolve(i);
 		zone_fentgen = zone_generation;
 	}
+	cls = "player";
+	if (e.run_srcclass != "")
+		cls = e.run_srcclass;
+	pcls = "player";
+	if (e.run_zfprevc != "")
+		pcls = e.run_zfprevc;
 	m = 0;
 	for (i = 0; i < zone_fcount; i++)
 	{
@@ -17982,9 +17995,16 @@ float(entity e) SV_ZoneFilterMask =
 		}
 		if (zone_fskip[i])
 			continue;
-		pass = SV_FilterPasses(f, e);
+		pass = SV_ZoneFilterTest(f, e.targetname, cls);
 		if (zone_fneg[i])
 			pass = !pass;
+		if (!pass)
+		if (e.run_zfprevok)
+		{
+			pass = SV_ZoneFilterTest(f, e.run_zfprev, pcls);
+			if (zone_fneg[i])
+				pass = !pass;
+		}
 		if (!pass)
 			m = m | bitshift(1, i);
 	}
@@ -19031,6 +19051,9 @@ void(entity e) SV_TimerFrame =
 	}
 
 	SV_TimerRecFrame(e);
+	e.run_zfprev = e.targetname;    // P2364: the name the next packet's zone filters may also read
+	e.run_zfprevc = e.run_srcclass;
+	e.run_zfprevok = TRUE;
 
 	// Same for the pre-start ring: a hold would otherwise flush ~3.8 seconds of
 	// genuine approach out of it and replace it with one repeated frame, so the
