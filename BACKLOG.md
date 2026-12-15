@@ -1,7 +1,7 @@
 # BACKLOG.md
 
-## OpenGL follow-up after P2359 (14 Dec 2026)
-- On Fairy at replay t≈18 s the remaining clustered spikes often show frame pacing (engine/gl/gl_screen.c, RSPEED_SCR_PACING) instead of the mask upload. Use cfg/test/p2359-maskupload.cfg, r_spikes 1 and uncapped GL. Time the fence wait separately and compare GPU pass timings through that view against adjacent views. Check for work shifting into swap or draw calls, not just a shorter wait. Do not trade away input latency by disabling the drain.
+## OpenGL follow-up after P2360 (15 Dec 2026)
+- Fairy t≈18 s: the actual prior-frame GL fence wait averaged 3.94/4.26 ms paused vs 0.12/0.05 ms either side (swap ≤0.07 ms). GLBudget timestamp intervals: transparent effects ~3 ms, nested views ~1.6 ms; the smoke particle batch led transparent intervals on 260/269 separately tagged frames. Moving, expensive nested frames also predicted longer waits one frame later. Split GLBudget_Push(GPUB_PORTALS) by capture kind in engine/gl/gl_backend.c and isolate steam overdraw at the same view with 4x MSAA. Check unchanged replay layers, alpha and reflections, no shifted wait in swap or draws. Don't disable the drain to trade input latency for FPS.
 
 ## Vulkan follow-up after P2347 (14 Dec 2026)
 - Water captures still redraw on Vulkan. Before sharing captures across frames, check all top-level views, including entity-only views that can overwrite a deferred backbuffer's targets. Check every sharing material supports the transform. Compare moving reflections against fresh captures at thin edges and grates, not just the final blended colour.

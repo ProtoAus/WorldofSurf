@@ -21,6 +21,9 @@
 
 ## next
 
+### P2360 Faster light fades
+- Maps with lots of glowing lights now spend less CPU time updating their brightness. The lights still fade at the same speed.
+
 ### P2359 Faster falling snow in OpenGL
 - Reduced the time spent updating falling snow as you move through a map, without reducing the number of flakes.
 

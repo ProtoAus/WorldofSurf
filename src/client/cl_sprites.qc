@@ -192,12 +192,9 @@ float  spr_dim_n;
   a few sprites are traced per frame -- and the ramp is what makes the staleness
   invisible.  Source does the same thing for the same reason.
 
-  BUILD 60 -- spr_gtraced IS NOW A VISIT COUNT, and the one thing that reads it
-  still reads it as a boolean.  0 means "never traced, so spr_gvis is not an
-  answer yet" -- the ramp below turns that into a target of 0 so nothing flashes
-  on the first frame.  Anything >= 1 means "spr_gvis is a real answer", which is
-  all that reader wants.  The VALUE is how many times Sprite_Glare's round-robin
-  has visited this glare, and it only ever increments.
+  BUILD 60 -- spr_gtraced is a visit count. 0 means never traced: the slot
+  starts hidden and stays out of the fade list until an answer. A jump can
+  invalidate an answer without resetting the count (spr_gvis = -1).
 
   WHY A RUNNING COUNT AND NOT A RESETTING ONE, because the first version of this
   was the latter and it did not work.  The adaptive path has to force a full
@@ -229,6 +226,10 @@ float  spr_gvis[SPR_MAX];               // last trace: 1 = centre point visible
 float  spr_glare[SPR_MAX];              // 0..1, ramped toward spr_gvis
 float  spr_gtraced[SPR_MAX];            // 0 = never traced; else the visit count
 float  spr_gnext;                       // round-robin cursor for the trace budget
+// P2360: only an answered visit can start a fade. Keep each unfinished slot once.
+float *spr_fades;
+float *spr_fading;
+float  spr_nfade;
 // P1373: answers only change when traced, and a glare outside the view is not traced, so after a
 // teleport one turned to later drew its old place's answer, through a wall, until the cursor came
 // round. An eye jump past vbsp_glare_jump hides every glare and marks each traced answer stale
@@ -1692,6 +1693,8 @@ void(entity e, float id) Sprite_TplNet =
 	spr_free[i] = 0;
 	spr_hide[i] = !e.tfx_on;
 	spr_tnc[i] = -1;                    // switched by its own wire, not ENTWIRE_FXSTATE2
+	// If the old occupant was fading, leave its one list entry in place. It will
+	// retire at zero or advance the new occupant's first answer, never both.
 	spr_gvis[i] = spr_glare[i] = 0;
 	spr_gtraced[i] = FALSE;
 	spr_sky[i] = SKY_UNTESTED;
@@ -1774,8 +1777,15 @@ void() Sprite_LoadForMap =
 	  which reloads in place and would otherwise carry every stale answer
 	  straight into the arm that is meant to be measuring the new one.
 	*/
+	if (!spr_fades)
+	{
+		spr_fades = memalloc(sizeof(float) * SPR_MAX);
+		spr_fading = memalloc(sizeof(float) * SPR_MAX);
+	}
+	spr_nfade = 0;
 	for (mat = 0; mat < SPR_MAX; mat = mat + 1)
 	{
+		spr_fading[mat] = FALSE;
 		spr_gvis[mat] = 0;
 		spr_glare[mat] = 0;
 		spr_gtraced[mat] = FALSE;
@@ -2477,9 +2487,53 @@ void(float k) Beam_PVSRenew =
 		beam_pvsok[k] = Portal_EyesSee(e);
 };
 
+// Called only for committed answers, including a PVS miss. An interrupted
+// corner test keeps its old target and the same place in the fade list.
+void(float i, float answer) Sprite_GlareAnswer =
+{
+	spr_gvis[i] = answer;
+	if (spr_glare[i] == answer || spr_fading[i])
+		return;
+	spr_fades[spr_nfade] = i;
+	spr_nfade = spr_nfade + 1;
+	spr_fading[i] = TRUE;
+};
+
+// Advance once even when hidden or not visited. Compact in place: a settled
+// slot needs no work until its next answer. This includes env_lightglow.
+void(float step) Sprite_FadeGlare =
+{
+	local float j, i, target, keep;
+
+	keep = 0;
+	for (j = 0; j < spr_nfade; j = j + 1)
+	{
+		i = spr_fades[j];
+		target = spr_gvis[i];
+		if (spr_glare[i] < target)
+		{
+			spr_glare[i] = spr_glare[i] + step;
+			if (spr_glare[i] > target) spr_glare[i] = target;
+		}
+		else if (spr_glare[i] > target)
+		{
+			spr_glare[i] = spr_glare[i] - step;
+			if (spr_glare[i] < target) spr_glare[i] = target;
+		}
+		if (spr_glare[i] == target)
+			spr_fading[i] = FALSE;
+		else
+		{
+			spr_fades[keep] = i;
+			keep = keep + 1;
+		}
+	}
+	spr_nfade = keep;
+};
+
 void() Sprite_Glare =
 {
-	local float  i, n, budget, decay, target, step, back, jmp, spd;
+	local float  i, n, budget, decay, step, back, jmp, spd;
 	local vector eye, d;
 	// BUILD 58: the proxy rays.
 	local float  rays, hits, off;
@@ -2723,8 +2777,10 @@ void() Sprite_Glare =
 		spr_gepoch = spr_gepoch + 1;
 		if (jmp > 0)
 		{
+			spr_nfade = 0;
 			for (i = 0; i < spr_n; i = i + 1)
 			{
+				spr_fading[i] = FALSE;
 				spr_glare[i] = 0;
 				if (spr_gtraced[i])
 					spr_gvis[i] = -1;
@@ -2843,7 +2899,7 @@ void() Sprite_Glare =
 			{
 				spr_gtraced[i] = spr_gtraced[i] + 1;
 				spr_gep[i] = spr_gepoch;
-				spr_gvis[i] = 0;
+				Sprite_GlareAnswer(i, 0);
 				spr_pvsglare = spr_pvsglare + 1;
 				continue;
 			}
@@ -2986,7 +3042,7 @@ void() Sprite_Glare =
 			{
 				docorners = FALSE;              // centre blocked, and it was blocked before
 				spr_gcheap = spr_gcheap + 1;
-				spr_gvis[i] = 0;                // P1373: a stale answer, centre blocked from here: the same bound
+				Sprite_GlareAnswer(i, 0);       // P1373: a stale answer, centre blocked from here: the same bound
 			}
 		}
 
@@ -3035,10 +3091,10 @@ void() Sprite_Glare =
 			if (trace_fraction >= 1)
 				hits = hits + 1;
 
-			spr_gvis[i] = hits * 0.2;
+			Sprite_GlareAnswer(i, hits * 0.2);
 		}
 		else if (rays == 1)
-			spr_gvis[i] = hits;        // no corners exist to skip; always a full answer
+			Sprite_GlareAnswer(i, hits);        // no corners exist to skip; always a full answer
 		// else: the cheap path took 0 and wrote it (a stale -1 included).
 		//
 		// spr_gtraced was incremented once, above, on every one of these paths --
@@ -3090,51 +3146,8 @@ void() Sprite_Glare =
 		spr_gsweep_f = 0;
 	}
 
-	// ---- and every glare's fade advances every frame, traced or not ---------
-	/*
-	  BUILD 54, FIXED AFTER MEASUREMENT.  This gate MUST be the same gate the
-	  trace loop above uses, and for one build it was not: it read
-	  `spr_kind[i] != SPRK_BILLBOARD`, which is true for every SPRK_GLOW, so all
-	  166 of surf_tensor2's env_lightglows were traced, answered correctly, and
-	  then had their ramp skipped -- spr_glare stayed at its initial 0 forever
-	  and the draw loop's `if (glare <= 0) continue` threw every one of them
-	  away.
-
-	  IT LOOKED EXACTLY LIKE THE FEATURE NOT EXISTING.  The load-time census said
-	  "lightglows: 166 of 166 drawn" because that counts what was ADDED, and
-	  toggling vbsp_lightglow moved 0.160% of the frame against a same-setting
-	  control of 0.192% at the same vantage -- i.e. below its own noise floor.
-	  Only the control made that readable as "nothing is drawing" rather than as
-	  "the flares are subtle".
-
-	  Written as the trace loop's gate rather than as `== BILLBOARD || == GLOW`
-	  so the two cannot drift apart again: an ORIENTED sprite has a fixed world
-	  normal and is a sign or a tree, and everything else additive is a glare.
-	*/
-	for (i = 0; i < spr_n; i = i + 1)
-	{
-		if (!spr_add[i] || spr_kind[i] == SPRK_ORIENTED)
-			continue;
-
-		/*
-		  Never traced yet: start HIDDEN and let it fade up.  Starting visible
-		  would flash every glow on the map for one ramp on the first frame,
-		  including the ones behind walls -- which is exactly the artefact this
-		  whole function exists to remove.
-		*/
-		target = (spr_gtraced[i] && spr_gvis[i] > 0) ? spr_gvis[i] : 0;	// P1373: -1 is stale
-
-		if (spr_glare[i] < target)
-		{
-			spr_glare[i] = spr_glare[i] + step;
-			if (spr_glare[i] > target) spr_glare[i] = target;
-		}
-		else if (spr_glare[i] > target)
-		{
-			spr_glare[i] = spr_glare[i] - step;
-			if (spr_glare[i] < target) spr_glare[i] = target;
-		}
-	}
+	// The trace gate is the only gate: untraced and stale slots start hidden.
+	Sprite_FadeGlare(step);
 };
 
 // P1373 vbsp_glare_check: a glare drawn this frame whose five proxy rays (Sprite_Glare's shape) are all blocked
