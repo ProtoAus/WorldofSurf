@@ -12,7 +12,7 @@
 
 ## P2365 FSR upscaling (15 Dec)
 
-- OpenGL only (`vid_renderer gl`). Settings > Graphics > Performance: set Render scale to 0.67x, then switch Upscaler between AMD FSR 1 and Bilinear on a map with fine detail (fences, distant ramps, text on walls). FSR should keep edges and text crisper, with no halos or shimmer while you surf. Try `r_upscale_sharpen` 0, 0.5 and 1 and say which you like; 0.5 is the default.
+- OpenGL and, since P2371, Vulkan (check both). Settings > Graphics > Performance: set Render scale to 0.67x, then switch Upscaler between AMD FSR 1 and Bilinear on a map with fine detail (fences, distant ramps, text on walls). FSR should keep edges and text crisper, with no halos or shimmer while you surf. Try `r_upscale_sharpen` 0, 0.5 and 1 and say which you like; 0.5 is the default.
 
 ## P2367 Ragdoll Man (15 Dec)
 

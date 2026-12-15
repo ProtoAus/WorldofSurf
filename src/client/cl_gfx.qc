@@ -637,7 +637,7 @@ string(float row) Gfx_Def =
 	if (row == 48) return "r_latewarp_posgrid|Depth grid|32 16 8 4 2|32 px;16 px;8 px;4 px;2 px||Spacing of depth samples used to move the view. Smaller cells give finer detail but take more GPU time. Start with 8 px.";
 	if (row == 49) return "r_latewarp_viewmodel|Viewmodel|0 1|Turn with scene;Hold steady||Hold the first-person model in place while the world moves. Applies to both Late look and Presenter.";
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
-	// P2365: engine r_upscale (OpenGL); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
+	// P2365: engine r_upscale (OpenGL; Vulkan since P2371); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
 	if (row == 43) return "r_upscale|Upscaler|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
 
 	return "";
@@ -741,8 +741,6 @@ string(float row) Gfx_Inert =
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
 		return "OpenGL only";       // the Vulkan vmt/detail copy (r_vmtvulkan.h) keeps the map's distance
-	if (row == 43 && !Milk_Supported())
-		return "OpenGL only";
 	if (row == 43 && !(cvar("r_renderscale") > 0 && cvar("r_renderscale") < 1))
 		return "needs scale below 1x";
 	if (row == 39 || row == 40)

@@ -33,6 +33,9 @@
 - Ragdoll Man flashes lightning eyes on small wall hits and X eyes on a wipeout. Cogs and sparks fly out instead of blood. Set how many, how long they fade and how hard a hit knocks parts loose.
 - Wall crashes carry some of your incoming speed into the tumble. Turn Forward throw to zero for the old bounce. You can keep Santa hats and crowns on the body or let them fly off.
 
+### P2371 AMD FSR upscaling on Vulkan
+- The Upscaler setting (AMD FSR 1) now works on the Vulkan renderer too, the same as on OpenGL.
+
 ### P2370 Larger player preview
 
 - The player appears a little larger in Customize so you can see the colours and details more easily.
@@ -48,7 +51,7 @@
 
 ### P2365 AMD FSR upscaling for lower render scales
 - Render scale now goes below 1x (0.5x to 0.77x, the FSR presets) for more frames per second. The smaller picture is upscaled with AMD FSR 1, which keeps edges sharp, instead of a blurry stretch.
-- New Upscaler setting next to Render scale (Settings > Graphics > Performance): AMD FSR 1 or Bilinear. r_upscale_sharpen sets how much it sharpens (0 to 1). OpenGL only for now.
+- New Upscaler setting next to Render scale (Settings > Graphics > Performance): AMD FSR 1 or Bilinear. r_upscale_sharpen sets how much it sharpens (0 to 1).
 
 ### P2363 Fewer first-run freezes in Vulkan
 
