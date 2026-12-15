@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2363: prepare Source world pipelines during loading (Vulkan client engine).
 # P2362: upload aliased lighting arrays once (OpenGL client engine).
 # P2361: precompute rolling snow offsets and bulk reset the grid (client QC).
 # P2360: advance only unfinished sprite fades (client QC).
@@ -1100,7 +1101,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   bd66be799acd34673efc9906fa14c8860a62cff0
+commit   33d9df792e6665b3a5b8ce58622b1951ac6d107f
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1112,8 +1113,8 @@ commit   bd66be799acd34673efc9906fa14c8860a62cff0
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2362
-patch    2362
+tag      patch-2363
+patch    2363
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

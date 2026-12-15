@@ -21,6 +21,10 @@
 
 ## next
 
+### P2363 Fewer first-run freezes in Vulkan
+
+- Vulkan now prepares common Source map materials during loading, so entering a new area is less likely to freeze your run. Maps can take a little longer to load. Set vk_source_world_warm to 0 to turn this off.
+
 ### P2362 Less work for lighting and shadows in OpenGL
 - OpenGL no longer sends the same lighting and shadow data twice on drivers that accept both names for it. Shadow detail and lighting settings are unchanged.
 
