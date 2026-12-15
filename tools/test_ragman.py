@@ -163,12 +163,14 @@ class RagdollManTest(unittest.TestCase):
     def test_skins_and_ship_list(self):
         h = self.h
         name, length, start, tail = unpack_from('<4I', self.data, h[26])
-        self.assertEqual((self.name(name), length, tail), ('FTE_SKINS', 192, 0))
-        self.assertEqual(unpack_from('<3I', self.data, start), (9, 9, 9))
-        mats = self.rows('2I', 9, start+12)
-        names = ['models/ragman/'+n+face for face in ('', '_zap', '_out') for n in SKINS]
+        reactions = ('', '_zap', '_out', '_lid', '_blink')
+        names = ['models/ragman/'+n+face for face in reactions for n in SKINS]
+        count = len(names)
+        self.assertEqual((self.name(name), length, tail), ('FTE_SKINS', 12+20*count, 0))
+        self.assertEqual(unpack_from('<3I', self.data, start), (count, count, count))
+        mats = self.rows('2I', count, start+12)
         self.assertEqual([self.name(i) for i, _ in mats], names)
-        self.assertEqual(self.rows('2If', 9, start+84), [(i, 1, 1.) for i in range(9)])
+        self.assertEqual(self.rows('2If', count, start+12+8*count), [(i, 1, 1.) for i in range(count)])
         files = [MODEL, RIG, ART/'cog.png']
         with Image.open(files[-1]) as cog:
             self.assertEqual(cog.getchannel('A').getextrema(), (0, 255))
@@ -193,7 +195,8 @@ class RagdollManTest(unittest.TestCase):
                 shared.append(uniform.tobytes())
             uniforms.add(tuple(shared))
             faces = {face.tobytes()}
-            for suffix in ('_zap', '_out'):
+            height = 24
+            for suffix in reactions[1:]:
                 variants = [ART / (style+suffix+part+'.png') for part in ('', '_shirt', '_pants')]
                 files.extend(variants)
                 visor, shirt, pants = [Image.open(p).convert('RGB') for p in variants]
@@ -204,15 +207,23 @@ class RagdollManTest(unittest.TestCase):
                 if suffix == '_zap':
                     self.assertEqual(face.convert('L').point(lambda v: v > 180).tobytes(),
                                      variant.convert('L').point(lambda v: v > 180).tobytes())
+                if suffix in ('_lid', '_blink'):
+                    bounds = variant.convert('L').point(lambda v: v > 180).getbbox()
+                    self.assertLess(bounds[3] - bounds[1], height)
+                    height = bounds[3] - bounds[1]
                 visor.paste(base.crop((128, 128, 192, 192)), (128, 128))
                 self.assertIsNone(ImageChops.difference(base, visor).getbbox())
-            self.assertEqual(len(faces), 3)
+            self.assertEqual(len(faces), len(reactions))
+            self.assertEqual(height, 3)
         self.assertEqual(len(eyes), 1)
         self.assertEqual(len(chests), 3)
         self.assertEqual(len(uniforms), 1, 'only the chest emblem varies between players')
         release = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
         explicit = shipguard.ps_strings(shipguard.ps_array(release, 'ShipGameFiles'))
-        self.assertLess(sum(f.stat().st_size for f in files), 220*1024)
+        # Keep the original art under 220 KiB; allow 24 KiB more for lids
+        # plus the old budget's headroom for all 18 PNGs.
+        self.assertLess(sum(f.stat().st_size for f in files if '_lid' not in f.stem and '_blink' not in f.stem), 220*1024)
+        self.assertLess(sum(f.stat().st_size for f in files), 244*1024)
         for path in files:
             rel = path.relative_to(ROOT).as_posix()
             self.assertIn(rel, explicit)

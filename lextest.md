@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2383 Robot footing and fail camera (15 Dec)
+
+- On `surf_666`, compare forward-right to forward-left and back-left. Stop beside a wall, turn slowly, then tap crouch halfway through a step. Do the palms and feet look planted? Watch the Customize visor for 7 seconds.
+- Set `cl_ragdoll_fail 1`, `cl_surf_camera 0`. Walk straight off the first platform without strafing, release forward and let the camera follow the fall. Check the landing and return to play. Normal resets should not start this camera.
+
 ## P2382 Robot movement and crashes (15 Dec)
 
 - Try `thirdperson`, crouch-strafe, look up/down and walk into a wall. Do the feet, reach and tilt look natural? Compare the round eyes and different chest emblems on friends. In automatic camera mode (`cl_surf_camera 0`), crash off a tall wall: check the quick pullback, hand reactions, second landing, joint pops and metal/spark mix. Report any camera flicker with the map and position.

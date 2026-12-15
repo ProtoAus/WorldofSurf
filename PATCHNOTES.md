@@ -21,6 +21,11 @@
 
 ## next
 
+### P2383 Steps and falls
+
+- Ragdoll Man plants each foot as he walks, swings his arms evenly on diagonals and eases into a crouch. Each hand can brace against a wall on its own. At rest he breathes and blinks.
+- Turn on Fail ragdoll to watch the fall and landing when a trigger sends you back to the start. Forced first person still skips the camera switch.
+
 ### P2382 Ragdoll Man braces for impact
 
 - Ragdoll Man is now the default on new installs. Each player gets a random chest emblem, round eyes, a real crouch walk and a stride that follows their direction. Look up or down to tilt the head and torso, or walk into a wall to brace against it.

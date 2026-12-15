@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 OUT = Path(__file__).resolve().parents[1] / 'ftesurf/models/ragman'
 SKINS = ('breaker', 'pulse', 'impact')
 # Skin index = paint + 3 * reaction. No extra surface, entity or bone for the visor.
-FACES = ('', '_zap', '_out')
+FACES = ('', '_zap', '_out', '_lid', '_blink')
 # Each paint is RGB plus the weights of the player's Body and Belt. The player
 # renderer swaps colours, so Body is _shirt (not _pants as on the stock hull).
 INK, STEEL, MILK, BODY, BELT, SHADE, GLASS, LIGHT, BIB, BACK, FACE, STRIPE, PIN, CLIP, EAR, SOCKET = range(16)
@@ -40,8 +40,14 @@ def paint(style, reaction):
             else:
                 # 9.25 by 6.5 visor: compensate for the wider projection.
                 for x in (19, 44):
-                    d.ellipse((x-8, 20, x+8, 43), MILK if reaction else LIGHT)
-                    d.ellipse((x-5, 23, x-1, 29), MILK)
+                    if reaction == '_blink':
+                        d.rounded_rectangle((x-8, 31, x+8, 33), 1, LIGHT)
+                    elif reaction == '_lid':
+                        d.ellipse((x-8, 25, x+8, 38), LIGHT)
+                        d.ellipse((x-5, 27, x-1, 30), MILK)
+                    else:
+                        d.ellipse((x-8, 20, x+8, 43), MILK if reaction else LIGHT)
+                        d.ellipse((x-5, 23, x-1, 29), MILK)
         elif cell in (BIB, BACK):
             d.polygon([(0, 0), (64, 0), (64, 8), (32, 23), (0, 8)], SHADE)
             d.line([(0, 7), (32, 21), (63, 7)], BELT, 5)

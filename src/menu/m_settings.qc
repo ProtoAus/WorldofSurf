@@ -347,7 +347,7 @@ void() MSet_RagBasics =
 	else if (v == 1 && mset_sec == MSET_RAGDOLL)
 		MSet_RagSlider("cl_ragdoll_player_scale", "Quake scale", "Player model size", '0.75 1.5 0.01', 1.33, "%.2fx");
 	MSet_RagChoice("cl_ragdoll_crash", "Crash ragdoll", "Even with joke screens off", 1, "off|on");
-	MSet_RagChoice("cl_ragdoll_fail", "Fail ragdoll", "After a teleport", 0, "Off|Fails|All teleports");
+	MSet_RagChoice("cl_ragdoll_fail", "Fail ragdoll", "Watch the fall at the trigger", 0, "Off|Fails|All teleports");
 };
 
 void() MSet_Ragdoll =
@@ -379,7 +379,7 @@ void() MSet_Ragdoll =
 	}
 	else if (mset_ragpage == 2)
 	{
-		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Eyes go out on crashes", 1, "off|on");
+		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Blink, flash and power down", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Impact speed (u/s), 0 off", '0 3000 50', 50, "%g");
 		MSet_RagSlider("cl_ragdoll_cogs", "Loose parts", "Gears, wires and boards", '0 12 1', 4, "%g");
 		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per burst", '0 24 1', 1, "%g");

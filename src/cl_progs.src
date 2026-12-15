@@ -145,6 +145,7 @@ client/cl_boarding.qc
 // cl_board.qc and cl_hud.qc call it through prototypes, cl_main.qc drives it.
 client/cl_ragman.qc
 client/cl_quakeplayer.qc
+client/cl_stride.qc          // P2383: planted stance and contact-driven arm poses
 client/cl_joke.qc
 client/cl_timer.qc
 client/cl_saveloc.qc

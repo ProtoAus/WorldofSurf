@@ -16,8 +16,6 @@
 #define RM_CHEER 8
 #define RM_CROUCH 9
 #define RM_LOW 10
-#define RM_SIDE 16
-#define RM_LOW_SIDE 22
 #define RM_WALK 28
 #define RM_BRACE 34
 float rm_articulated, rm_neck, rm_arm;
@@ -94,9 +92,10 @@ float qp_blood_ready[9], qp_blood_count;
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg, rm_travel;
-.float rm_push;
+.float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
-.float qr_haspose; // P2294: a scene that brought its own pose (the fail body), not the live body's
+.float qr_haspose; // Forced first person can still leave a body without a camera.
+.float qp_failed;  // Local fail view, independent of wall crash and joke toggles.
 .float qp_hat;     // fixed at impact: -1 Santa, 1..12 crown, 0 bare or knocked off
 
 float(string path) QP_Exists =
@@ -259,6 +258,7 @@ void(float ragman) QP_LoadPlayer =
 	{
 		rm_neck = gettagindex(qp_self, "Neck");
 		rm_arm = gettagindex(qp_self, "UpperArm_L");
+		rm_blink_art = (QP_Exists("models/ragman/impact_blink.png") && QP_Exists("models/ragman/impact_lid.png"));
 		rm_articulated = (rm_neck > 0 && rm_arm > 0 && checkbuiltin(skel_postmul_bone) && !strcmp(frametoname(qp_mi, RM_BRACE), "brace"));
 		return;
 	}
@@ -442,7 +442,7 @@ string(entity e) QP_ShotSound =
 	return QP_Exists(strcat("sound/", sample)) ? sample : "";
 };
 
-// Reflect the phase for reverse travel: the same foot still lifts, but moves the other way.
+// Authored fallback for compatibility and ragdoll snapshots.
 void(entity e, float first, float phase) RM_Gait =
 {
 	local float key;
@@ -453,82 +453,22 @@ void(entity e, float first, float phase) RM_Gait =
 	e.lerpfrac = e.baselerpfrac = phase - key;
 };
 
-void(entity e, vector feet, float pitch, float grounded, float dt) RM_LivePose =
-{
-	local float front, left, mix, walk, idle, push, skel, cheer, forwardkey, sidekey;
-	local vector start, fw, rt, up;
-	skel = e.skeletonindex;
-	fw = v_forward; rt = v_right; up = v_up;
-	makevectors(e.angles);
-	front = e.rm_travel * v_forward;
-	left = -(e.rm_travel * v_right);
-	mix = fabs(left) / max(0.001, fabs(front) + fabs(left));
-	walk = grounded ? bound(0, (e.qp_motion - 3) / (e.qp_ducked ? 44 : 96), 1) : 0;
-	idle = e.qp_ducked ? RM_CROUCH : (grounded ? QP_IDLE : RM_CARVE);
-	forwardkey = e.qp_ducked ? RM_LOW : RM_WALK;
-	sidekey = e.qp_ducked ? RM_LOW_SIDE : RM_SIDE;
-	front = front < 0 ? -e.qp_phase : e.qp_phase;
-	left = left < 0 ? -e.qp_phase : e.qp_phase;
-	if (walk > 0)
-	{
-		RM_Gait(e, forwardkey, front);
-		skel_build(skel, e, qp_mi, 0, 0, 0);
-		if (mix > 0.001)
-		{
-			RM_Gait(e, sidekey, left);
-			skel_build(skel, e, qp_mi, 1 - mix, 0, 0);
-		}
-	}
-	if (walk < 1)
-	{
-		RM_Gait(e, idle, 0);
-		skel_build(skel, e, qp_mi, walk, 0, 0);
-	}
+void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose;
 
-	// Keep the dominant authored key pair for the existing crash snapshot path.
-	if (walk > 0.5)
-	{
-		if (mix > 0.5) RM_Gait(e, sidekey, left);
-		else RM_Gait(e, forwardkey, front);
-	}
-
-	// A short chest-height probe catches a blocked player even when travel is zero.
-	push = cheer = 0;
-	if (grounded)
-	{
-		start = feet + [0, 0, (e.qp_ducked ? 31 : 47) * e.scale];
-		traceline(start, start + v_forward * 24, MOVE_NOMONSTERS, world);
-		if (!trace_startsolid && trace_fraction < 1 && fabs(trace_plane_normal_z) < 0.25 && trace_plane_normal * v_forward < -0.75)
-			push = bound(0, (24 - trace_fraction * 24) / 6, 1);
-	}
-	e.rm_push += (push - e.rm_push) * bound(0, dt * 14, 1);
-	if (e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
-		cheer = sin(max(0, cltime - e.qp_shotat) * (3.141593 / QP_FIRETIME));
-	if (cheer > 0 || e.rm_push > 0.001)
-	{
-		e.frame = e.frame2 = e.rm_push > 0.001 ? RM_BRACE : RM_CHEER;
-		skel_build(skel, e, qp_mi, 1 - (e.rm_push > 0.001 ? e.rm_push : cheer), rm_arm, 0);
-		e.frame = e.baseframe; e.frame2 = e.baseframe2;
-	}
-	// Postmultiply in joint space: the neck inherits the smaller spine bend.
-	pitch = bound(-85, pitch - 360 * floor((pitch + 180) / 360), 85);
-	makevectors([pitch * 0.18, 0, 0]);
-	skel_postmul_bone(skel, qp_spine, '0 0 0');
-	makevectors([pitch * 0.54, 0, 0]);
-	skel_postmul_bone(skel, rm_neck, '0 0 0');
-	v_forward = fw; v_right = rt; v_up = up;
-};
-
-// Both arms use the same animation. Locomotion follows rendered distance, so it
+// Locomotion follows rendered distance, so it
 // also works for unwatched pose streams (which don't send the velocity block).
 void(entity e, vector feet, vector look, float grounded, float ducked, float reset, float audible) QP_Pose =
 {
-	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume, live, stride;
+	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume, live;
 	local vector delta;
 	local string step, snow;
 	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
 	e.skin = qp_ragman ? RM_Paint(e.colormap) : 0;
-	if (qp_ragman && rm_eyes && !reset && cltime < e.rm_zap_until) e.skin += RM_ZAP;
+	if (qp_ragman && rm_eyes)
+	{
+		if (!reset && cltime < e.rm_zap_until) e.skin += RM_ZAP;
+		else e.skin += RM_Blink(e, cltime);
+	}
 	e.qp_ducked = ducked != 0;
 	live = (qp_ragman && rm_articulated);
 	if (live && !e.skeletonindex) e.skeletonindex = skel_create(qp_mi);
@@ -542,9 +482,11 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	dt = cltime - e.qp_dtbase;
 	delta = feet - e.qp_prevorg;
 	dist = vlen([delta_x, delta_y, 0]);
-	if (reset || dt > 0.12 || vlen(delta) > 128)
+	if (reset || !e.qp_dtbase || dt < 0 || dt > 0.35 || vlen(delta) > 128)
 	{
 		e.qp_motion = e.qp_stride = e.rm_push = 0;
+		e.rm_step_l = e.rm_step_r = e.rm_touch_l = e.rm_touch_r = 0;
+		e.rm_duck = e.qp_ducked;
 		e.rm_travel = '0 0 0';
 		dist = 0;
 	}
@@ -558,15 +500,13 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		else if (live)
 		{
 			if (dist > 0) e.rm_travel += ([delta_x, delta_y, 0] / dist - e.rm_travel) * min(1, dt * 16);
-			stride = (ducked ? 5 : 10) * e.scale;
-			if (e.qp_motion > 3) e.qp_phase += min(dist / stride, 18 * dt);
 		}
 		else if (e.qp_motion > 15)
 			e.qp_phase += min(dist, 420 * dt) / 25;
 	}
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
 	e.basebone = qp_spine;
-	if (live) RM_LivePose(e, feet, look_x, grounded, dt);
+	if (live) RM_LivePose(e, look_x, grounded, bound(0, dt, 0.12), dist);
 	else
 	{
 		a = QP_IDLE; b = a; frac = 0;
@@ -869,7 +809,15 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	skel_ragupdate(doll, sprintf("impulse %g %g %g", carry_x, carry_y, carry_z), 0);
 	skel_ragupdate(doll, sprintf("impulsebody chest %g %g %g %g %g %g",
 	                              chest_x, chest_y, chest_z, swing_x, swing_y, swing_z), 0);
-	if (qp_ragman) RM_Impact(doll, center, normal, hit_ok ? incoming : 0, force, blendoffset);
+	// Crossing a fail volume is not a wall impact. Wait for solid contact.
+	if (qp_ragman && normal != '0 0 0') RM_Impact(doll, center, normal, hit_ok ? incoming : 0, force, blendoffset);
+	else if (qp_ragman)
+	{
+		// A thin floor trigger can leave no full step before first contact.
+		doll.rm_prev_hip = QP_Tag(doll, qp_hip);
+		doll.rm_sample_at = cltime;
+		doll.rm_velocity = carry;
+	}
 	if (cvar("hud_joke_debug") >= 2)
 		print(sprintf("ragdoll: entry %.1f, throw %.1f, carry %v, chest spin %v\n", incoming, push, carry, swing));
 };
@@ -965,11 +913,12 @@ void(entity body, float wall) QP_CrashHat =
 	}
 };
 
-void() QP_StartDoll =
+void(float failed) QP_StartDoll =
 {
 	if ((qp_hitducked && !checkbuiltin(skel_ragupdate_scaled)) || !QP_CanStartDoll()) return;   // Joke_Frame knocked the hats off
 	QP_FreeDoll("replaced", TRUE);
 	qp_doll = spawn();
+	qp_doll.qp_failed = failed;
 	qp_doll.qr_slot = player_localnum + 1;     // P2294: whose items (QP_ItemsKit)
 	qp_doll.colormap = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
@@ -994,9 +943,9 @@ void() QP_StartDoll =
 	if (skel_build(qp_pose, qp_doll, qp_doll.modelindex, 0, 0, 0))
 	if (QP_RagStart(qp_doll, QP_DOLL, qp_pose))
 	{
-		qp_dollblend = QP_ImpactWall(qp_doll, qp_wallnormal, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
+		if (!failed) qp_dollblend = QP_ImpactWall(qp_doll, qp_wallnormal, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
 		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
-		QP_CrashHat(qp_doll, TRUE);
+		QP_CrashHat(qp_doll, !failed);
 		qp_dollborn = cltime;
 		qp_dollworst = 0;
 		qp_dolluntil = qp_walluntil;
@@ -1013,13 +962,13 @@ void() QP_StartDoll =
 		}
 		qp_dolls += 1;
 		if (cvar("hud_joke_debug")) print(sprintf("quake doll: spawned (ducked %g, scale %g)\n", qp_hitducked, qp_doll.scale));
-		Hats_KnockOff(player_localnum, qp_doll, '0 0 0', qp_wallvel, qp_wallnormal);   // P2294: kept with the body
+		if (!failed) Hats_KnockOff(player_localnum, qp_doll, '0 0 0', qp_wallvel, qp_wallnormal);
 		QP_EnforceLimit();
 	}
 	if (!qp_dolluntil)
 	{
 		QP_FreeDoll("initialization failed", FALSE);
-		Hats_KnockOff(player_localnum, world, '0 0 0', qp_wallvel, qp_wallnormal);
+		if (!failed) Hats_KnockOff(player_localnum, world, '0 0 0', qp_wallvel, qp_wallnormal);
 	}
 };
 
@@ -1055,13 +1004,20 @@ vector qp_campvs;
 void(vector hip, vector renderoffset) QP_DollCamera =
 {
 	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
-	local float dt, cutting, clipped, t;
+	local float dt, cutting, clipped, t, side;
 	torso = QP_Tag(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
 	cutting = !qp_camready;
 	if (cutting)
 	{
 		qp_camaim = aim;
+		// There is no wall normal on a failure. Look down the original
+		// approach, not from the new spawn or its reset view angles.
+		if (qp_doll.qp_failed)
+		{
+			makevectors(qp_hitangles);
+			qp_wallnormal = -v_forward;
+		}
 		axis = qp_wallnormal;
 		axis_z = 0;
 		axis = normalize(axis);
@@ -1069,7 +1025,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 		if (qp_wallvel * edge < 0) edge = -edge;
 		delta = vectoangles(axis * 0.85 + edge * 0.52);
 		qp_camyaw = delta_y;
-		qp_campitch = 13.17;
+		qp_campitch = qp_doll.qp_failed ? 26 : 13.17;
 	}
 	else
 	{
@@ -1082,7 +1038,16 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	}
 	qp_caminput = view_angles;
 	dt = bound(0, clframetime, 0.1);
-	qp_camaim += (aim - qp_camaim) * (1 - pow(0.0000008, dt));
+	delta = aim - qp_camaim;
+	qp_camaim += delta * (1 - pow(0.0000008, dt));
+	if (qp_doll.qp_failed && !cutting)
+	{
+		// Follow the fall in the body's frame. Smoothing both eye and aim
+		// in map space leaves the target a full camera radius above a fast
+		// descent. Smooth the orbit, not the travel, and bound tracking lag.
+		if (vlen(aim - qp_camaim) > 7) qp_camaim = aim - normalize(delta) * 7;
+		qp_camfollow += qp_camaim - (aim - delta);
+	}
 	// Keep the follow solver separate from the short first-person handoff.
 	// Feeding the blended eye back into the orbit can trap it behind the head.
 	makevectors([-qp_campitch, qp_camyaw, 0]);
@@ -1092,6 +1057,36 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	tracebox(pivot, '-8 -8 -8', '8 8 8', desired, MOVE_NOMONSTERS, world);
 	cam = trace_endpos;
 	clipped = (!trace_startsolid && !trace_allsolid);
+	if (qp_doll.qp_failed && clipped && vlen(cam - aim) < 78)
+	{
+		// A ramp lip can pin the orbit to the back of the helmet. First
+		// try above that same shoulder, then toward the open side of the
+		// ramp. Retain the resulting offset in the orbit solver next frame.
+		axis = trace_plane_normal;
+		tracebox(pivot, '-8 -8 -8', '8 8 8', pivot + v_forward * 52 + '0 0 108', MOVE_NOMONSTERS, world);
+		if (!trace_startsolid && !trace_allsolid && vlen(trace_endpos - aim) > vlen(cam - aim)) cam = trace_endpos;
+		if (vlen(cam - aim) < 60)
+		{
+			// Inside a V-shaped ramp, both overhead probes may hit the
+			// underside. Try across the slope before going behind it.
+			for (side = 0; side < 4; side += 1)
+			{
+				if (!side) delta = normalize(v_forward + axis * 1.45 + '0 0 0.55');
+				else if (side == 3) delta = -v_forward;
+				else delta = side == 1 ? v_right : -v_right;
+				tracebox(pivot, '-8 -8 -8', '8 8 8', pivot + delta * 116, MOVE_NOMONSTERS, world);
+				if (trace_startsolid || trace_allsolid || vlen(trace_endpos - aim) <= vlen(cam - aim)) continue;
+				cam = trace_endpos;
+				if (vlen(cam - aim) >= 90) break;
+			}
+			// Keep the open side rather than alternately steering back.
+			if (vlen(cam - aim) >= 60)
+			{
+				delta = vectoangles(cam - aim);
+				qp_camyaw = delta_y;
+			}
+		}
+	}
 	if (!clipped || vlen(cam - aim) < 10)
 	{
 		// Don't alternate between orbit and wall-normal views when a tumbling
@@ -1121,7 +1116,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 		qp_camstart = getproperty(VF_ORIGIN);
 		qp_camlook = getproperty(VF_ANGLES);
 		qp_camenter = qp_camblocked = cltime;
-		if (cvar("cl_surf_camera") == 1 || vlen(qp_camstart - aim) > 96) qp_camenter -= 1;
+		if (qp_doll.qp_failed || cvar("cl_surf_camera") == 1 || vlen(qp_camstart - aim) > 96) qp_camenter -= 1;
 		qp_camready = TRUE;
 		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
 		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
@@ -1310,41 +1305,89 @@ void() QP_SelfItems =
 	Inv_Draw(qp_selfaura, TRUE, 0, FALSE, 0);
 };
 
-// ---- P2294: cl_ragdoll_fail, the body a fail teleport leaves behind ----
+// ---- P2383: watch a fail from the pre-teleport side of the map ----
 // Each live frame keeps the drawn pose; a jump of more than 160 units in one frame (not a save load) keeps the
 // frame before it. Mode 1 spawns that body when the server counts a stage fail within 1.5 s of the jump
-// (STAT_FS_STAGEFAILS), mode 2 at every jump. No camera cut: you keep playing from where it put you.
+// (STAT_FS_STAGEFAILS), mode 2 at every jump. Only the camera and doll
+// stay behind; never hold the respawned player, change the timer or rewind.
 vector qf_feet, qf_vel, qf_snapfeet, qf_snapvel;
+float qf_duck, qf_snapduck, qf_falltime, qf_timer, qf_rearm, qf_tele, qf_tgat;
+vector qf_fallfeet, qf_fallvel;
 float qf_yaw, qf_f[7], qf_snap[7], qf_snapyaw, qf_fails, qf_saveseq, qf_spawned;
 void(vector feet) QP_FailTrack =
 {
-	local float mode, fails, seq, i;
+	local float mode, fails, seq, i, state, rearmed;
 	local entity e;
 	mode = floor(cvar("cl_ragdoll_fail"));
+	state = getstatf(STAT_FS_TIMERSTATE);
+	// On the first stage, falling back into the start cancels and re-arms
+	// the run instead of incrementing the per-stage failure counter. Pair
+	// that server edge with a *map* teleport, never a reset or save load.
+	if (tg_teleseq && tg_teleseq != qf_tele) qf_tgat = cltime;
+	qf_tele = tg_teleseq;
+	if (qf_timer == TS_RUNNING && state == TS_ARMED) qf_rearm = cltime;
+	qf_timer = state;
 	fails = getstatf(STAT_FS_STAGEFAILS);
 	if (fails > qf_fails && qf_ok) qf_failat = cltime;
 	qf_fails = fails;
 	seq = SaveEvent_Seq();
-	if (mode < 1 || !cvar("cl_ragdoll_enabled"))
+	if (mode < 1 || !cvar("cl_ragdoll_enabled") || !qf_ok || seq != qf_saveseq || qp_doll || qp_wallat)
 	{
-		qf_snapt = 0;
+		qf_snapt = qf_failat = qf_falltime = qf_tgat = qf_rearm = 0;
 		qf_saveseq = seq;
 		return;
 	}
 	// More than this frame's travel could explain (fast and at a low frame rate is not a teleport).
-	if (qf_ok && seq == qf_saveseq && vlen(feet - qf_feet) > max(160, vlen(qf_vel) * clframetime * 2 + 64))
+	if (vlen(feet - qf_feet) > max(160, vlen(qf_vel) * clframetime * 2 + 64))
 	{
 		qf_snapfeet = qf_feet;
 		qf_snapvel = qf_vel;
+		// A thin trigger might be only a boot above the floor. Start the
+		// fall from a recent, real airborne sample if the path is still clear.
+		if (qf_falltime && cltime - qf_falltime < 0.20 && qf_fallfeet_z > qf_feet_z + 12)
+		{
+			traceline(qf_fallfeet + '0 0 24', qf_feet + '0 0 24', MOVE_NOMONSTERS, world);
+			if (!trace_startsolid && trace_fraction == 1)
+			{
+				qf_snapfeet = qf_fallfeet;
+				qf_snapvel = qf_fallvel;
+			}
+		}
+		qf_falltime = 0;
+		qf_snapduck = qf_duck;
 		qf_snapyaw = qf_yaw;
 		for (i = 0; i < 7; i += 1) qf_snap[i] = qf_f[i];
 		qf_snapt = cltime;
 	}
 	qf_saveseq = seq;
 	if (!qf_snapt) return;
-	if (mode >= 2 || (qf_failat && fabs(qf_failat - qf_snapt) < 1.5))
+	rearmed = (qf_tgat && qf_rearm && fabs(qf_tgat - qf_snapt) < 0.2 && fabs(qf_rearm - qf_snapt) < 1.5);
+	if (mode >= 2 || rearmed || (qf_failat && fabs(qf_failat - qf_snapt) < 1.5))
 	{
-		qf_snapt = qf_failat = 0;
+		qf_snapt = qf_failat = qf_tgat = qf_rearm = 0;
+		if (QP_Chase())
+		{
+			qp_hitducked = qf_snapduck;
+			qp_hitscale = qf_snap[6];
+			qp_hitangles = [0, qf_snapyaw, 0];
+			qp_hitframe = qf_snap[0]; qp_hitframe2 = qf_snap[1]; qp_hitfrac = qf_snap[2];
+			qp_hitbase = qf_snap[3]; qp_hitbase2 = qf_snap[4]; qp_hitbasefrac = qf_snap[5];
+			qp_wallorg = qf_snapfeet;
+			qp_hitorigin = qp_wallorg + '0 0 24' * qp_hitscale;
+			qp_wallvel = qf_snapvel;
+			qp_wallnormal = qp_wallpoint = '0 0 0';
+			qp_wallforce = qp_wallpoint_ok = 0;
+			qp_walluntil = cltime + QP_NET_LIFE;
+			qp_saveseq = seq;
+			QP_StartDoll(TRUE);
+			if (qp_doll)
+			{
+				qf_spawned += 1;
+				if (cvar("hud_joke_debug")) print(sprintf("quake fail camera: from %v velocity %v, respawn %v, fails %g\n", qf_snapfeet, qf_snapvel, feet, fails));
+			}
+			return;
+		}
+		// First person is an explicit opt-out from all camera cuts.
 		e = QP_SceneSpawn(player_localnum + 1, qf_snapfeet, '0 0 0', qf_snapvel, qf_snapyaw, 0);
 		if (!e) return;
 		e.frame = qf_snap[0]; e.frame2 = qf_snap[1]; e.lerpfrac = qf_snap[2];
@@ -1364,6 +1407,14 @@ void(vector feet) QP_FailKeep =
 	qf_ok = TRUE;
 	qf_feet = feet;
 	qf_vel = pmove_vel;
+	qf_duck = qp_self.qp_ducked;
+	if (pmove_onground || qf_vel_z >= -50) qf_falltime = 0;
+	else if (!qf_falltime || cltime - qf_falltime > 0.15)
+	{
+		qf_falltime = cltime;
+		qf_fallfeet = feet;
+		qf_fallvel = qf_vel;
+	}
 	qf_yaw = qp_self.angles_y;
 	qf_f[0] = qp_self.frame; qf_f[1] = qp_self.frame2; qf_f[2] = qp_self.lerpfrac;
 	qf_f[3] = qp_self.baseframe; qf_f[4] = qp_self.baseframe2; qf_f[5] = qp_self.baselerpfrac;
@@ -1526,6 +1577,13 @@ void() QP_WarmDraw =
 				addentity(e[3]);
 				e[3].skin = qp_skin + RM_OUT;
 				addentity(e[3]);
+				if (rm_blink_art)
+				{
+					e[3].skin = qp_skin + RM_LID;
+					addentity(e[3]);
+					e[3].skin = qp_skin + RM_BLINK;
+					addentity(e[3]);
+				}
 			}
 		}
 		Xmas_HatQuake(e[3]);
@@ -1592,7 +1650,8 @@ void(float liveview) QP_SelfFrame =
 	chase = QP_Chase();
 	if (qp_doll)
 	{
-		if (!liveview || !chase || !cvar("cl_ragdoll_enabled") || !QP_CrashWanted() || intermission)
+		if (!liveview || !chase || !cvar("cl_ragdoll_enabled") || intermission ||
+		    (qp_doll.qp_failed ? cvar("cl_ragdoll_fail") < 1 : !QP_CrashWanted()))
 			QP_FreeDoll("view exit", TRUE);
 		else if (cltime >= qp_dolluntil && !cvar("hud_crash_hold")) QP_FreeDoll("joke complete", TRUE);   // P2322: else until a key (Joke_SkipKey)
 	}
@@ -1635,7 +1694,7 @@ void(float liveview) QP_SelfFrame =
 			QP_FindWallPoint();
 			QP_ImpactSound(qp_wallpoint, qp_wallforce);
 			if (qp_wallpoint_ok) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
-			QP_StartDoll();
+			QP_StartDoll(FALSE);
 		}
 		qp_wallat = 0;
 	}

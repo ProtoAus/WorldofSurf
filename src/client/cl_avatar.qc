@@ -760,6 +760,11 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	quake = (qp_mi != 0);
 	org = feet;
 	mid = 31;
+	if (av_prev.skeletonindex && (!quake || !qp_ragman || av_prev.modelindex != qp_mi))
+	{
+		skel_delete(av_prev.skeletonindex);
+		av_prev.skeletonindex = 0;
+	}
 	if (quake)
 	{
 		if (av_prev.modelindex != qp_mi) setmodelindex(av_prev, qp_mi);
@@ -770,6 +775,13 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 		av_prev.basebone = qp_spine;
 		av_prev.frame = av_prev.frame2 = av_prev.baseframe = av_prev.baseframe2 = QP_IDLE;
 		av_prev.lerpfrac = av_prev.baselerpfrac = 0;
+		if (qp_ragman && rm_articulated)
+		{
+			av_prev.skin += RM_Blink(av_prev, cltime);
+			if (!av_prev.skeletonindex) av_prev.skeletonindex = skel_create(qp_mi);
+			if (av_prev.skeletonindex)
+			if (skel_build(av_prev.skeletonindex, av_prev, qp_mi, 0, 0, 0)) RM_Breathe(av_prev, 1);
+		}
 		org = feet + [0, 0, 24 * av_prev.scale];
 		mid = qp_ragman ? 34 : 28 * av_prev.scale;
 	}

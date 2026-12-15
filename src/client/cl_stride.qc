@@ -1,0 +1,254 @@
+// P2383: all targets are cosmetic. The world foot locks and hand probes
+// belong to one render entity; they never move the player or the server hull.
+.vector rm_plant_l, rm_plant_r, rm_palm_l, rm_palm_r;
+
+float(float t) RM_Ease =
+{
+	t = bound(0, t, 1);
+	return t * t * (3 - 2 * t);
+};
+
+// Express a desired model-space orientation in the parent's axes. Keep the
+// authored joint offsets (both links point down local -Z). No bone scaling.
+vector(vector d) RM_ToJoint =
+{
+	return [d * v_forward, -(d * v_right), d * v_up];
+};
+
+void(float skel, float bone, float parent, vector fw, vector up) RM_Rotate =
+{
+	local vector offset, rt;
+	offset = skel_get_bonerel(skel, bone);
+	skel_get_boneabs(skel, parent);
+	rt = normalize(crossproduct(fw, up));
+	fw = crossproduct(up, rt);
+	skel_set_bone(skel, bone, offset, RM_ToJoint(fw), RM_ToJoint(rt), RM_ToJoint(up));
+};
+
+// Equal-length two-link IK. The pole points to the outside of the bend:
+// knees forward, elbows down and out. A slight bend at full reach avoids
+// flipping the knee when the target is just beyond the leg's length.
+void(float skel, float upper, float parent, float span, vector goal, vector pole) RM_Limb =
+{
+	local vector d, axis, bend, upperup, lowerup, fw;
+	local float half, height;
+	d = goal - skel_get_boneabs(skel, upper);
+	if (d * d < 0.01) return;
+	axis = normalize(d);
+	half = min(span - 0.002, vlen(d) * 0.5);
+	height = sqrt(max(0, span * span - half * half));
+	bend = pole - axis * (axis * pole);
+	if (bend * bend < 0.001) bend = crossproduct(axis, '0 1 0');
+	bend = normalize(bend);
+	upperup = -(axis * half + bend * height) / span;
+	lowerup = (bend * height - axis * half) / span;
+	// Keep the hinges parallel through the bend. Arm poles point backwards.
+	fw = crossproduct(bend, axis);
+	if (parent == qp_chest) fw = -fw;
+	RM_Rotate(skel, upper, parent, crossproduct(fw, upperup), upperup);
+	RM_Rotate(skel, upper + 1, upper, crossproduct(fw, lowerup), lowerup);
+};
+
+// One stance then one swing, half a cycle apart. During stance the sole
+// stays fixed in world space. During swing it passes under the hips on a
+// lifted arc, with a toe push-off and a heel-first landing. At running speed
+// shorten the contact window rather than stretching a planted leg.
+void(entity e, float side, float upper, float phase, float walk, float low, float cycle, float duty) RM_Foot =
+{
+	local vector fw, left, rest, plant, goal, d, ankle, direction;
+	local float old, swing, lift, roll, sizefactor, t, width, lateral, floorz;
+	sizefactor = e.scale;
+	makevectors(e.angles);
+	fw = v_forward; left = -v_right;
+	direction = normalize(e.rm_travel);
+	// Widen the stance and use quicker passing steps when strafing. Both
+	// planted boots should stay put, even the one the hips travel toward.
+	lateral = fabs(direction * left);
+	width = 5 + low + walk * min(5.6, max(0, lateral * duty * cycle * 0.5 - 1.5));
+	duty = min(duty, (width - 3.4) * 2 / max(1, lateral * cycle));
+	rest = e.origin + left * (side * width * sizefactor);
+	phase -= floor(phase);
+	if (side > 0) { old = e.rm_step_l; plant = e.rm_plant_l; }
+	else { old = e.rm_step_r; plant = e.rm_plant_r; }
+	// At touchdown compensate for a frame that straddled the contact.
+	if (!old || phase + 1.001 < old || walk <= 0)
+	{
+		plant = rest + direction * ((duty * 0.5 - min(duty, phase)) * cycle * sizefactor);
+		// Sample the floor once per touchdown, not every rendered frame.
+		if (walk > 0)
+		{
+			traceline(plant - '0 0 16' * sizefactor, plant - '0 0 32' * sizefactor, MOVE_NOMONSTERS, world);
+			if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z > 0.7)
+				plant_z = trace_endpos_z + 24 * sizefactor;
+		}
+	}
+	if (side > 0) { e.rm_step_l = 1 + phase; e.rm_plant_l = plant; }
+	else { e.rm_step_r = 1 + phase; e.rm_plant_r = plant; }
+	goal = plant;
+	lift = roll = 0;
+	if (phase > duty)
+	{
+		swing = (phase - duty) / (1 - duty);
+		t = RM_Ease(swing);
+		// Blend toward the next touchdown, not toward a point that moves
+		// backwards with the support foot. Bend the passing knee out slightly.
+		goal += (rest + direction * (cycle * sizefactor * (duty * 0.5 + 1 - phase)) - goal) * t;
+		lift = sin(swing * 3.141593);
+		goal += left * (side * 1.4 * lift * sizefactor);
+		roll = (18 - 31 * swing) * lift * walk;
+		lift *= (5.5 - 2.5 * low) * (1.28 - 0.56 * swing);
+	}
+	// Don't let an old anchor cross the other boot on a turn or a strafe.
+	d = (goal - rest) * (walk / sizefactor);
+	floorz = bound(-3, d_z, 5);
+	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + floorz + lift * walk];
+	ankle_x = bound(-13, ankle_x, 13);
+	ankle_y = bound(-18, ankle_y, 18);
+	RM_Limb(e.skeletonindex, upper, qp_hip, 13.5, ankle, [1, side * (0.12 + 0.34 * low), 0]);
+	makevectors([roll, 0, 0]);
+	RM_Rotate(e.skeletonindex, upper + 2, upper + 1, v_forward, v_up);
+};
+
+// Probe from each shoulder individually. A second, oblique probe lets the
+// near hand find a wall alongside a runner while the far hand keeps swinging.
+// A planted palm can trail a few units along the wall before sliding after it.
+float(entity e, float side, float upper, float grounded, float dt, float swing) RM_Hand =
+{
+	local vector shoulder, palm, start, finish, target, normal, fw, left, d, goal, rest;
+	local float touch, weight, dist, probe, sizefactor;
+	sizefactor = e.scale;
+	if (side > 0) { weight = e.rm_touch_l; palm = e.rm_palm_l; }
+	else { weight = e.rm_touch_r; palm = e.rm_palm_r; }
+	makevectors(e.angles);
+	fw = v_forward; left = -v_right;
+	shoulder = skel_get_boneabs(e.skeletonindex, upper);
+	start = e.origin + (fw * shoulder_x + left * shoulder_y + '0 0 1' * shoulder_z) * sizefactor;
+	touch = 0;
+	if (grounded)
+	for (probe = 0; probe < 2; probe += 1)
+	{
+		d = probe ? normalize(fw * 0.5 + left * side) : fw;
+		finish = start + d * (25 * sizefactor);
+		finish_z += (side * 2.2 + 1.4 * swing - 1) * sizefactor;
+		traceline(start, finish, MOVE_NOMONSTERS, world);
+		if (trace_startsolid || trace_fraction >= 1 || fabs(trace_plane_normal_z) > 0.42) continue;
+		normal = trace_plane_normal;
+		if (normal * d > -0.36) continue;
+		target = trace_endpos + normal * (3.2 * sizefactor);
+		dist = vlen(target - start) / sizefactor;
+		touch = RM_Ease((22 - dist) / 5);
+		if (!touch) continue;
+		if (weight <= 0.01 || vlen(palm - target) > 22 * sizefactor) palm = target;
+		else
+		{
+			// Snap to the contact plane, not through it. Tangential slip is soft.
+			palm += normal * ((target - palm) * normal);
+			palm += (target - palm) * (1 - pow(0.0001, dt));
+		}
+		break;
+	}
+	weight += (touch - weight) * (1 - pow(0.0000001, dt));
+	if (weight < 0.005) weight = 0;
+	if (side > 0) { e.rm_touch_l = weight; e.rm_palm_l = palm; }
+	else { e.rm_touch_r = weight; e.rm_palm_r = palm; }
+	if (!weight) return 0;
+	d = (palm - e.origin) / sizefactor;
+	goal = [d * fw, d * left, d_z];
+	rest = skel_get_boneabs(e.skeletonindex, upper + 2);
+	goal = rest + (goal - rest) * weight;
+	RM_Limb(e.skeletonindex, upper, qp_chest, 11, goal, [-0.55, side * 0.85, -1]);
+	return weight;
+};
+
+// A little chest expansion and a slower lateral drift at rest. The neck
+// counter-rotates so the eyes stay level. Never bob the feet or camera.
+void(entity e, float strength) RM_Breathe =
+{
+	local float rise, sway, phase, skel;
+	if (strength <= 0) return;
+	skel = e.skeletonindex;
+	phase = cltime * 1.54 + e.colormap * 2.4;
+	rise = sin(phase) * strength;
+	sway = sin(phase * 0.53) * strength;
+	makevectors([-0.68 * rise, 0, 0.55 * sway]);
+	skel_postmul_bone(skel, qp_spine, [0, 0, 0.27 * rise]);
+	makevectors([0.42 * rise, 0, -0.4 * sway]);
+	skel_postmul_bone(skel, rm_neck, '0 0 0');
+};
+
+void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose =
+{
+	local vector fw, rt, up, hip;
+	local float low, walk, cycle, phase, duty, swing, shift, run, lean, skel, cheer, push, key;
+	fw = v_forward; rt = v_right; up = v_up;
+	skel = e.skeletonindex;
+	// Time-based reversible transition, independent of step phase and FPS.
+	e.rm_duck += bound(-dt * 5.5, e.qp_ducked - e.rm_duck, dt * 5.5);
+	low = RM_Ease(e.rm_duck);
+	walk = RM_Ease((e.qp_motion - 2) / (86 - 42 * low));
+	run = RM_Ease((e.qp_motion - 85) / 160);
+	cycle = (43 + 35 * run) * (1 - low * 0.39);
+	duty = 0.5 - 0.2 * run;
+	if (grounded) e.qp_phase += min(travel / (cycle * e.scale), 3.35 * dt) * 6;
+	e.qp_phase -= 6 * floor(e.qp_phase / 6);
+	phase = e.qp_phase / 6;
+	swing = cos((phase - duty * 0.5 + 0.25) * 6.283185) * walk;
+	// Keep an authored frame pair for crash snapshots, but drive live limbs
+	// from a single clock. Opposite signs on two travel axes cannot cancel.
+	key = low > 0.5 ? RM_LOW : RM_WALK;
+	if (!grounded)
+	{
+		RM_Gait(e, RM_CARVE, 0);
+		skel_build(skel, e, qp_mi, 0, 0, 0);
+		e.rm_step_l = e.rm_step_r = 0;
+	}
+	else
+	{
+		RM_Gait(e, QP_IDLE, 0);
+		skel_build(skel, e, qp_mi, 0, 0, 0);
+		if (low > 0)
+		{
+			RM_Gait(e, RM_CROUCH, 0);
+			skel_build(skel, e, qp_mi, 1 - low, 0, 0);
+		}
+		if (walk > 0.5) RM_Gait(e, key, e.qp_phase + 3 * duty + 1.5);
+		else RM_Gait(e, low > 0.5 ? RM_CROUCH : QP_IDLE, 0);
+		shift = cos((phase - duty * 0.5) * 6.283185) * walk;
+		hip = skel_get_bonerel(skel, qp_hip);
+		hip_y += 1.35 * shift;
+		makevectors(e.angles);
+		hip_z -= (1 - low) * (walk * (1.35 + 0.9 * fabs(e.rm_travel * v_right)) + 2.1 * swing * swing) + low * 0.65 * swing * swing;
+		skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
+		RM_Foot(e, 1, qp_hip + 1, phase, walk, low, cycle, duty);
+		RM_Foot(e, -1, qp_hip + 4, phase + 0.5, walk, low, cycle, duty);
+		RM_Breathe(e, 1 - walk);
+		lean = walk * (7 - 4 * low);
+		makevectors([lean, -7 * swing, -2 * shift]);
+		skel_postmul_bone(skel, qp_spine, '0 0 0');
+		makevectors([-lean, 7 * swing, 2 * shift]);
+		skel_postmul_bone(skel, rm_neck, '0 0 0');
+		makevectors([(32 - 13 * low) * swing, 0, 4 * walk]);
+		skel_postmul_bone(skel, rm_arm, '0 0 0');
+		makevectors([-(32 - 13 * low) * swing, 0, -4 * walk]);
+		skel_postmul_bone(skel, rm_arm + 3, '0 0 0');
+		makevectors([(-24 * walk + 9 * swing) * (1 - low), 0, 0]);
+		skel_postmul_bone(skel, rm_arm + 1, '0 0 0');
+		makevectors([(-24 * walk - 9 * swing) * (1 - low), 0, 0]);
+		skel_postmul_bone(skel, rm_arm + 4, '0 0 0');
+	}
+	if (e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
+	{
+		cheer = sin(max(0, cltime - e.qp_shotat) * (3.141593 / QP_FIRETIME));
+		e.frame = e.frame2 = RM_CHEER;
+		skel_build(skel, e, qp_mi, 1 - cheer, rm_arm, 0);
+		e.frame = e.baseframe; e.frame2 = e.baseframe2;
+	}
+	pitch = bound(-85, pitch - 360 * floor((pitch + 180) / 360), 85);
+	makevectors([pitch * 0.18, 0, 0]);
+	skel_postmul_bone(skel, qp_spine, '0 0 0');
+	makevectors([pitch * 0.54, 0, 0]);
+	skel_postmul_bone(skel, rm_neck, '0 0 0');
+	push = RM_Hand(e, 1, rm_arm, grounded, dt, swing);
+	e.rm_push = max(push, RM_Hand(e, -1, rm_arm + 3, grounded, dt, -swing));
+	v_forward = fw; v_right = rt; v_up = up;
+};

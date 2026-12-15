@@ -11,9 +11,33 @@ float(float slot) RM_Paint =
 // One surface: each set of three IQM skins differs only on the visor.
 #define RM_ZAP 3
 #define RM_OUT 6
+#define RM_LID 9
+#define RM_BLINK 12
 #define RM_BUMP 60
 .float rm_zap_until;
-float rm_eyes;
+float rm_eyes, rm_blink_art;
+.float rm_nextblink, rm_blink_end;
+
+// 45 ms closing, 65 ms closed, 55 ms opening. Schedule onset to onset
+// per live entity. No per-frame random draws, and never animate crash skins.
+float(entity e, float now) RM_Blink =
+{
+	local float left;
+	if (!rm_eyes || !rm_blink_art) return 0;
+	if (!e.rm_nextblink || e.rm_nextblink > now + 7)
+	{
+		e.rm_nextblink = now + 5 + 2 * random();
+		e.rm_blink_end = 0;
+	}
+	if (now >= e.rm_nextblink)
+	{
+		e.rm_blink_end = now + 0.165;
+		e.rm_nextblink = now + 5 + 2 * random();
+	}
+	left = e.rm_blink_end - now;
+	if (left <= 0) return 0;
+	return (left > 0.12 || left < 0.055) ? RM_LID : RM_BLINK;
+};
 
 void(entity e) RM_Zap =
 {

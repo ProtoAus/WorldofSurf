@@ -500,7 +500,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_sfx", "Volume of player sounds such as footsteps. 0 off, 1 full.");
 	cvar_setdescription("cl_ragdoll_impact_volume", "Volume of crash impact sounds. 0 silent, 1 full.");
 	cvar_setdescription("cl_ragdoll_crash", "Ragdoll Man and Quake players tumble into walls even with joke screens off. 0 off, 1 on.");
-	cvar_setdescription("cl_ragdoll_fail", "Leave a body after a fail teleport. 0 off, 1 where a fail teleport took you, 2 any teleport.");
+	cvar_setdescription("cl_ragdoll_fail", "Watch the fall from the trigger side. 0 off, 1 failed runs and stages, 2 all teleports. Forced first person leaves a body without switching views.");
 	cvar_setdescription("cl_ragdoll_max", "Most crash bodies kept at once, from 1 to 16. Older ones go first. Lower is faster.");
 	cvar_setdescription("hud_crash_skip", "Any key or click leaves the crash camera and crash screen at once. 0 off, 1 on.");
 	cvar_setdescription("hud_tour_champcam", "When a tournament has its champion, your camera faces the winner and circles them while the card plays. 0 off, 1 on.");
@@ -509,7 +509,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_blood_max", "Most oil and blood splats kept at once, from 1 to 192. Older ones go first. Lower is faster.");
 	cvar_setdescription("cl_ragdoll_warm", "Testing: load the crash models, sounds and physics at map start so the first crash does not stutter. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_player_scale", "Scale the mounted Quake model from 0.75 to 1.5. Ragdoll Man follows the hull.");
-	cvar_setdescription("cl_ragdoll_eyes", "Ragdoll Man flashes on bumps and loses eye power on wipeouts. 0 off, 1 on.");
+	cvar_setdescription("cl_ragdoll_eyes", "Ragdoll Man blinks, flashes on bumps and loses eye power on wipeouts. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_throw", "Fraction of capped incoming speed to keep on impact. 0 classic rebound, 1 full throw.");
 	cvar_setdescription("cl_ragdoll_break", "Impact speed to detach a robot forearm, or 1.5 times this for a shin. Hard landings can break more. 0 off.");
 	cvar_setdescription("cl_ragdoll_cogs", "Machine parts per impact, 0 to 12. Split between broken joints, or from the chest when nothing breaks.");
