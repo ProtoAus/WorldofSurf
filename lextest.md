@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2380 Vulkan material checks (15 Dec)
+
+- Compare `hl2_envmap_unbuilt 0`, `1` and the default `0.25` on Fruits stage 4. A custom reflection or a map with built cubemaps should not change. On Canals try `r_lightmap 1` and `2` on the floor, then `0`.
+
 ## P2379 Electrical arcs (15 Dec)
 
 - `hud_ragdoll effects`: with Ragdoll Man, try Limb electricity at 0.9 and 0 seconds. In a lobby check that a friend's detached parts also get short blue arcs and that nothing lingers after `ragdoll_clear`. Compare Vulkan and OpenGL from close up and behind map geometry.

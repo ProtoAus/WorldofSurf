@@ -21,6 +21,11 @@
 
 ## next
 
+### P2380 Softer reflections on Vulkan
+
+- Maps without baked reflections no longer show the full brightness of the sky on shiny surfaces. Try the tiled walls on Fruits.
+- On Vulkan, use r_lightmap 1 to check baked lighting or 2 to see individual lightmap squares. Use 0 to return to normal.
+
 ### P2379 Electrical arcs on broken limbs
 
 - Brief blue arcs and sparks connect Ragdoll Man to the parts that fly off. Set Limb electricity in Settings > Ragdoll > Effects to change the duration or turn it off.

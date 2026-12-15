@@ -10,7 +10,7 @@
 ## Lex's 14 Dec list: what P2317-P2329 leave (worldofsurf-db)
 - The single-client crash rig (stock kitsune setpos + forward) raised no crash in a WOS-Client overlay, control too:
   P2322's hold / hat / floating-body / axe changes are compile- and read-checked only.
-- Vulkan: P2320's unbuilt-cubemap scale and P2329's r_lightmap view are GL vmt shaders only (r_vmtvulkan.h unchanged).
+- P2380 adds Vulkan's missing reflection scale and lightmap views. Compare an instanced prop with a build-dependent cube against one using a custom reflection texture; the in-game control covered world surfaces.
 - P2319: the recorded-run notice not reached in a rig (setpos put the run in practice).
 - P2327: nothing rigged in a live tournament (needs surfd); P2326/P2328 menu paths not rigged (need a linked account).
 

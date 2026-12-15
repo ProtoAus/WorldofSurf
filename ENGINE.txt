@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2380: unbuilt reflection scale and lightmap views on Vulkan (client engine).
 # P2379: short electrical arcs from broken sockets to loose limbs (client and menu QC).
 # P2377: rolling snow masks and deformable start patches on Vulkan (client engine and QC).
 # P2376: point-filtered player mipmaps, wall contact and joint debris (client engine and QC).
@@ -1115,7 +1116,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   300881ec796b0a68781fe1c4b5ab51f1058bc038
+commit   b15987b64ae8b672af6625ed489de665979fda0e
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1127,8 +1128,8 @@ commit   300881ec796b0a68781fe1c4b5ab51f1058bc038
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2377
-patch    2379
+tag      patch-2380
+patch    2380
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
