@@ -25,6 +25,11 @@
 
 - The player appears a little larger in Customize so you can see the colours and details more easily.
 
+### P2368 LateWarp in Graphics
+
+- Under Graphics > Performance, try Late look to update your view just before each frame goes out. Presenter also follows your movement between frames on Wayland. OpenGL only. Changes to the mode during a recorded run apply next run.
+- Presenter cap can leave 10 or 20 FPS below refresh when Adaptive Sync is detected. At 360 Hz, Hz - 20 targets 340 FPS. Your saved game cap stays unchanged.
+
 ### P2367 Ragdoll Man
 
 - Try Settings > Controls > Player models > Ragdoll Man for wall-crash tumbles without Quake. Pick Breaker, Pulse or Impact paint. Everyone keeps their own Body and Belt colours.

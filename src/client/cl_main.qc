@@ -3319,7 +3319,7 @@ float(string cmd) CSQC_ConsoleCommand =
 
 	// BUILD 14: the renderer settings, in words (cl_gfx.qc).
 	// BUILD 33 gave it arguments -- see Gfx_Console.
-	if (argv(0) == "gfx_menu")
+	if (argv(0) == "gfx_menu" || argv(0) == "hud_gfx")
 		return Gfx_Console();
 	if (Gal_Console())              // P1900: `hud_gallery`
 		return TRUE;

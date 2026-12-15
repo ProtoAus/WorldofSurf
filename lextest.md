@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2368 LateWarp and Adaptive Sync (15 Dec)
+
+- On OpenGL, open `hud_gfx` > Performance. Try Off and Late look with the same FPS cap, both on a fast map and while turning on bhop_canals. Compare a fast flick, a ramp near the edge of the screen and the crosshair. Also try Windows. During a recorded run change mode, then check `r_latewarp_stats` before and after starting the next run.
+- On the physical Wayland display, try Presenter, select Hz - 20, and check `r_latewarp_stats` against the monitor's own live refresh readout. At 360 Hz with Adaptive Sync active expect a 340 FPS ceiling; Hz - 10 allows 350. Try a lower game cap too. Switch Adaptive Sync off or move to a fixed-rate output and check that the automatic cap goes away and `cl_maxfps` never changes. Report the compositor and stats if the display isn't detected.
+
 ## P2365 FSR upscaling (15 Dec)
 
 - OpenGL only (`vid_renderer gl`). Settings > Graphics > Performance: set Render scale to 0.67x, then switch Upscaler between AMD FSR 1 and Bilinear on a map with fine detail (fences, distant ramps, text on walls). FSR should keep edges and text crisper, with no halos or shimmer while you surf. Try `r_upscale_sharpen` 0, 0.5 and 1 and say which you like; 0.5 is the default.

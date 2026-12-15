@@ -33,7 +33,9 @@ float ui_gfx_waterbudget;       // LOCAL native renderer + loaded plugin capabil
 float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on this native renderer + plugin
 float gfx_movers_off;           // P1423: vbsp_movers 0, read once a frame (CSQC_UpdateView) by the mover predraws
 
-#define GFX_ROWS     43         // highest row index; append to keep `gfx_menu cycle N` stable
+float(float cap, float value) latewarp_set = #0:latewarp_set; // P2368: local input or console only
+float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptive cap
+#define GFX_ROWS     45         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -66,6 +68,7 @@ void() Gfx_RegisterCvars =
 
 	// Bindable, so it does not have to live on one key we chose.
 	registercommand("gfx_menu");
+	registercommand("hud_gfx");
 
 	// See Gfx_DrawMissing.  On by default: the thing it warns about is
 	// indistinguishable from a broken engine until you are told otherwise.
@@ -607,6 +610,24 @@ string(float row) Gfx_Def =
 	// P2276: engine speed blur (OpenGL). Live, the next frame; no pass below r_speedblur_minspeed.
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
+	if (row == 44) return "r_latewarp|LateWarp|0 1 2|Off;Late look;Presenter||Late look updates the camera from the mouse just before each swap. Presenter also follows movement between frames on Wayland. Other OpenGL windows use late look. A recorded run keeps its starting mode.";
+	if (row == 45)
+	{
+		local float cap;
+		local string values, names;
+
+		cap = cvar("r_latewarp_cap");
+		values = "0 -10 -20";
+		names = "Off;Hz - 10;Hz - 20";
+		// A saved fixed (or custom offset) cap is not Off. Include it until a preset replaces it.
+		if (cap != 0 && cap != -10 && cap != -20)
+		{
+			values = sprintf("%s %g", values, cap);
+			names = strcat(names, ";", (cap > 0) ? sprintf("%g FPS", cap) : sprintf("Hz - %g", -cap));
+		}
+		return strcat("r_latewarp_cap|Presenter cap|", values, "|", names,
+			"||With Adaptive Sync detected, stay this many FPS below refresh. At 360 Hz, Hz - 20 means 340 FPS. A lower game cap stays in effect. To cap only the presenter, set r_latewarp_cap to a positive FPS.");
+	}
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
 	// P2365: engine r_upscale (OpenGL); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
 	if (row == 43) return "r_upscale|Upscaler|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
@@ -692,6 +713,19 @@ string(float row) Gfx_Inert =
 		return "needs update";
 	if (row == 40 && !Milk_Supported())
 		return "OpenGL only";
+	if (row == 44 || row == 45)
+	{
+		if (!checkbuiltin(latewarp_set) || !checkbuiltin(latewarp_target)) return "Needs a newer engine";
+		if (!Milk_Supported()) return "OpenGL only";
+		if (row == 44 && (getstati(STAT_FS_TIMERFLAGS) & TF_RECORDING))
+		if (cvar("r_latewarp") != cvar("r_latewarp_runmode")) return "Applies next run";
+		if (row == 45)
+		{
+			if (cvar("r_latewarp") != 2) return "Select Presenter first";
+			if (latewarp_target() < 0) return "Presenter inactive";
+			if (cvar("r_latewarp_cap") < 0 && !latewarp_target()) return "No adaptive cap";
+		}
+	}
 	if (row == 41 && !Milk_Supported())
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
@@ -830,6 +864,9 @@ string(float row) Gfx_ValueName =
 	i = Gfx_Index(row);
 	if (i < 0)
 		return "";
+	if (row == 45 && checkbuiltin(latewarp_target))
+	if (latewarp_target() > 0)
+		return sprintf("Hz - %g (%g FPS)", -cvar("r_latewarp_cap"), latewarp_target());
 	return Gfx_Field(Gfx_Field(Gfx_Def(row), 3, "|"), i, ";");
 };
 
@@ -887,6 +924,11 @@ void(float row, float i) Gfx_SetIndex =
 		return;
 	if (row >= 38 && cvar_description(Gfx_Cvar(row)) == "")
 		return;
+	if (row == 44 || row == 45)
+	{
+		if (checkbuiltin(latewarp_set)) latewarp_set(row == 45, stof(v));
+		return;
+	}
 	localcmd(sprintf("seta %s %s\n", Gfx_Cvar(row), v));
 };
 
@@ -933,7 +975,7 @@ float() Gfx_Cheats =
 
 string(float tab) Gfx_TabRows =
 {
-	if (tab == 0) return "31 43 32 33 16 37 41 34 35";
+	if (tab == 0) return "31 43 32 33 16 37 41 34 35 44 45";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";
 	if (tab == 3) return "11 27 29 28 36 15";
@@ -1280,6 +1322,34 @@ void(vector scr) Gfx_Draw =
 	Font_Reset();
 };
 
+// Player-only settings must act during the device press (or a local console command), not a later draw.
+float(string hit) Gfx_LateWarpPress =
+{
+	local float row, idx, prev;
+
+	if (gfx_drop == 44 || gfx_drop == 45)
+	{
+		for (idx = 0; idx < Gfx_Count(gfx_drop); idx = idx + 1)
+		if (!strcmp(hit, sprintf("gfx_o%g", idx)))
+		{
+			Gfx_SetIndex(gfx_drop, idx);
+			gfx_drop = 0;
+			return TRUE;
+		}
+	}
+	for (row = 44; row <= 45; row = row + 1)
+	{
+		prev = !strcmp(hit, sprintf("gfx_p%g", row));
+		if (prev || !strcmp(hit, sprintf("gfx_n%g", row)))
+		{
+			idx = Gfx_Index(row) + (prev ? -1 : 1);
+			if (idx >= 0 && idx < Gfx_Count(row)) Gfx_SetIndex(row, idx);
+			return TRUE;
+		}
+	}
+	return FALSE;
+};
+
 float(float evtype, float scanx, float chary, float devid) Gfx_Input =
 {
 	if (!ui_gfx_open || sc_held)
@@ -1331,7 +1401,11 @@ float(float evtype, float scanx, float chary, float devid) Gfx_Input =
 	if (scanx == K_MOUSE1 || scanx == K_MOUSE2)
 	{
 		if (evtype == IE_KEYDOWN)
+		{
 			_sui_mouse_move(_cursor_position, FALSE);
+			if (scanx == K_MOUSE1 && _hover_action_count > 0)
+			if (Gfx_LateWarpPress(_hover_actions[0])) return TRUE;
+		}
 		sui_input_event(evtype, scanx, chary, devid);
 		return TRUE;
 	}
