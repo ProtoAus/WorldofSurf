@@ -338,6 +338,7 @@ void(float visible) QP_PileFrame =
 		{
 			if (!QP_RagPlace(e, e.qpa_pose, "Hip", 52) || !QP_RagPlace(gun, e.qpa_pose, "Gun", 36) ||
 			    !QP_RagPlace(axe, e.qpa_pose, "Axe", 28)) { QP_PileFree(i); continue; }
+			if (qp_ragman) RM_Reflex(e);
 			calm = QP_PileCalm(e, gun, axe);
 			if (still)
 			{

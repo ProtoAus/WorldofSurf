@@ -6,7 +6,7 @@ The common player renderer adds 24 to the origin. Subtract it on export only.
 """
 import argparse
 from io import BytesIO
-from math import cos, radians, sin, sqrt
+from math import acos, atan2, cos, degrees, hypot, radians, sin, sqrt
 from pathlib import Path
 from struct import pack, pack_into
 
@@ -37,20 +37,11 @@ def paint(style, reaction):
                 for x in (18, 45):
                     d.line((x-8, 19, x+8, 44), MILK, 6)
                     d.line((x+8, 19, x-8, 44), MILK, 6)
-            elif reaction == '_zap':
-                for x in (17, 45):
-                    d.line([(x+6, 13), (x-6, 30), (x+6, 30), (x-6, 49)], LIGHT, 7, joint='curve')
-            elif style == 'breaker':
-                for x in (19, 44):
-                    d.rounded_rectangle((x-4, 18, x+4, 45), 4, LIGHT)
-                    d.rectangle((x-2, 20, x+2, 28), MILK)
-            elif style == 'pulse':
-                d.line([(0, 32), (14, 32), (22, 15), (30, 45), (37, 26), (42, 32), (63, 32)], LIGHT, 5)
             else:
+                # 9.25 by 6.5 visor: compensate for the wider projection.
                 for x in (19, 44):
-                    # Test dials at rest; reserve the Xs for a real wipeout.
-                    d.ellipse((x-8, 19, x+8, 44), MILK)
-                    d.ellipse((x-4, 25, x+4, 38), GLASS)
+                    d.ellipse((x-8, 20, x+8, 43), MILK if reaction else LIGHT)
+                    d.ellipse((x-5, 23, x-1, 29), MILK)
         elif cell in (BIB, BACK):
             d.polygon([(0, 0), (64, 0), (64, 8), (32, 23), (0, 8)], SHADE)
             d.line([(0, 7), (32, 21), (63, 7)], BELT, 5)
@@ -82,15 +73,7 @@ def paint(style, reaction):
             d.rectangle((26, 11, 37, 52), STEEL, MILK, 2)
             d.rectangle((30, 19, 33, 44), BELT)
         elif cell == STRIPE:
-            if style == 'impact':
-                for y in range(2):
-                    for x in range(4):
-                        d.rectangle((16*x, 32*y, 16*x+15, 32*y+31), INK if (x+y) % 2 else MILK)
-            else:
-                d.rectangle((0, 0, 63, 63), BELT)
-                if style == 'pulse':
-                    for x in range(-16, 65, 20):
-                        d.polygon([(x, 63), (x+9, 63), (x+22, 0), (x+13, 0)], INK)
+            d.rectangle((0, 0, 63, 63), BELT)
         atlas.paste(tile, (64*(cell % 4), 64*(cell//4)))
     for suffix, channels in (('', (0, 1, 2)), ('_shirt', (3,)*3), ('_pants', (4,)*3)):
         rgb = Image.merge('RGB', [atlas.point([p[c] for p in PAINT] + [0]*(256-len(PAINT))) for c in channels])
@@ -157,14 +140,56 @@ def poses():
     yield 'carve', surf
     yield 'cheer', arms((31, -29, -22), (84, -52, -67))
 
+    yield 'crouch', stance(True)
+    yield from gait('low', duck=True)
+    yield from gait('side', lateral=True)
+    yield from gait('low_side', duck=True, lateral=True)
+    yield from gait('walk')
+    yield 'brace', arms((10, -4, -107), (10, -4, -107))
+
+
+def gait(name, duck=False, lateral=False):
+    for step in range(6):
+        yield name+str(step), stance(duck, radians(60*step), lateral)
+
+
+def stance(duck, phase=None, lateral=False):
+    # Two equal links: place the ankle, bisect the knee bend, undo both
+    # rotations at the boot. The supporting sole stays at z=0 through a step.
+    swing = sin(phase) if phase is not None else 0
+    lift = cos(phase) if phase is not None else 0
+    lean = 22 if duck else 8
+    twist = (4 if duck else 9)*swing
+    drop = (15.6 if duck else 1) + (0.6 if duck else 2)*swing*swing
+    seat = -5 if duck else 0
+    pose = {'offset': (seat, 0, -drop), 'Spine1': (0, lean, -twist), 'Neck': (0, -lean, twist)}
+    for side, sign in SIDES:
+        reach = swing*sign
+        x = -seat + (0 if lateral else (5 if duck else 11)*reach)
+        y = sign*((1 if duck else 0) + ((4 + 4*swing) if lateral else 0))
+        z = 27-drop-(2 if duck else 4)*max(0, lift*sign)
+        roll = degrees(atan2(y, z))
+        half = degrees(acos(hypot(x, y, z)/27))
+        pitch = -degrees(atan2(x, hypot(y, z)))-half
+        pose['UpperLeg'+side] = (roll, pitch)
+        pose['LowerLeg'+side] = (0, 2*half)
+        pose['Foot'+side] = (-roll, -pitch-2*half)
+        pose['UpperArm'+side] = (sign*(12 if duck else 6), (18 if duck else 33)*reach-lean+8)
+        pose['LowerArm'+side] = (0, (-68 if duck else -43)+10*reach)
+    return pose
+
 
 def local_transform(name, parent, pos, pose):
     origin = BONES[INDEX[parent]][2] if parent else (0, 0, 24)
     delta = tuple(x-y for x, y in zip(pos, origin))
+    if not parent and 'offset' in pose:
+        delta = tuple(x+y for x, y in zip(delta, pose['offset']))
     a, b, *turn = pose.get(name, (0, 0))
     x, y, z = map(radians, (a/2, b/2, sum(turn)/2))
     sx, sy, sz, cx, cy, cz = sin(x), sin(y), sin(z), cos(x), cos(y), cos(z)
-    return (*delta, sx*cy*cz-cx*sy*sz, cx*sy*cz+sx*cy*sz, cx*cy*sz-sx*sy*cz, cx*cy*cz+sx*sy*sz, 1, 1, 1)
+    # Swing the entire leg sideways (Rx Ry); the boot undoes it in Ry Rx order.
+    xy = sx*sy if 'offset' in pose and name.startswith('UpperLeg') else -sx*sy
+    return (*delta, sx*cy*cz-cx*sy*sz, cx*sy*cz+sx*cy*sz, cx*cy*sz+xy*cz, cx*cy*cz-xy*sz, 1, 1, 1)
 
 
 class Mesh:
@@ -297,7 +322,7 @@ def iqm(mesh):
     keys = list(poses())
     anims = records('IIIfI', ((string(name), i, 1, 10, 0) for i, (name, _) in enumerate(keys)))
     # IQM poses store per-channel minima and 16-bit steps. Constant channels
-    # (including every translation and scale) cost nothing in the frame stream.
+    # (including every non-root translation and scale) cost nothing in the frame stream.
     pose_data = []
     frames = [[] for _ in keys]
     for name, parent, p in BONES:

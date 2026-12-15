@@ -2,7 +2,7 @@
 #define QP_REMOTE_MAX 5
 entity qp_remote[QP_REMOTE_MAX];
 float qp_remote_next;
-.float qr_born, qr_loss, qr_pose;   // qr_slot: cl_quakeplayer.qc
+.float qr_born, qr_loss, qr_pose, qr_user;   // qr_slot: cl_quakeplayer.qc
 .vector qr_org, qr_vel, qr_normal, qr_blend;
 .entity qr_gun, qr_axe;
 .float qr_knocked;      // P2294: this scene knocked its player's hat off (Hats_Back when it retires)
@@ -89,6 +89,7 @@ entity(float slot, vector org, vector normal, vector vel, float yaw, float loss)
 	QP_RemoteRetire(idx);
 	e = spawn();
 	e.qr_slot = slot;
+	e.qr_user = stof(getplayerkeyvalue(slot - 1, "userid"));
 	e.qr_org = org;
 	e.qr_vel = vel;
 	e.qr_normal = normal;
@@ -113,16 +114,17 @@ void() QP_RemoteEvent =
 	QP_SceneSpawn(slot, org, normal, vel, yaw, loss);
 };
 
-float(float slot, vector org, vector velocity) QP_RemoteHidesBody =
+// Hide the live runner for two seconds even if they have already moved
+// off the wall. Never hide a new occupant, a failed spawn or a fail echo.
+float(float slot) QP_RemoteHidesBody =
 {
 	local float i;
 	local entity e;
-	if (velocity * velocity > 90 * 90) return FALSE;
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
 		e = qp_remote[i];
-		if (e && e.qr_slot == slot && e.qr_pose && vlen(org - e.qr_org) < 42 && cltime < e.qr_born + QP_NET_LIFE - 0.22)
-			return TRUE;
+		if (e && e.qr_slot == slot && e.qr_pose && !e.qr_haspose && cltime >= e.qr_born && cltime < e.qr_born + 2)
+			return e.qr_user == stof(getplayerkeyvalue(slot - 1, "userid"));
 	}
 	return FALSE;
 };
@@ -142,7 +144,7 @@ float(entity e) QP_RemoteStart =
 		if (hit_ok) e.qr_normal = trace_plane_normal;
 		splats = qp_splats;
 		impacts = qp_impacts;
-		if (!qp_ragman && hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
+		if (hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
 		QP_ImpactSound(point, force);
 		if (cvar("hud_joke_debug"))
 			print(sprintf("quake crash peer: slot %g, blood %g, sound %g, camera %g\n",
@@ -163,7 +165,7 @@ float(entity e) QP_RemoteStart =
 	e.colormap = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
-	e.skin = RM_CrashSkin(qp_ragman, qp_skin);
+	e.skin = qp_ragman ? RM_CrashSkin(TRUE, RM_Paint(e.qr_slot)) : 0;
 	e.basebone = qp_spine;
 	if (!e.qr_haspose)
 	{
@@ -225,6 +227,7 @@ void(float visible) QP_RemoteFrame =
 		if (!cvar("cl_ragdoll_enabled")) { QP_RemoteFree(i); continue; }
 		if (!visible) continue;
 		if (!QP_RagPlace(e, e.qr_pose, "Hip", 52)) { QP_RemoteFree(i); continue; }
+		if (qp_ragman) RM_Reflex(e);
 		old = e.origin;
 		blend = bound(0, 1 - age / 0.10, 1);
 		fade = cvar("cl_ragdoll_pileup") ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);

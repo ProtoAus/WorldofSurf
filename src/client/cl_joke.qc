@@ -69,7 +69,7 @@ void() Joke_Init =
 	registercvar("hud_ghey_ratio", "0.35", CVAR_ARCHIVE);
 	registercvar("hud_crash", "3", CVAR_ARCHIVE);           // 0 off, 1 WASTED, 2 YOU DIED, 3 either
 	registercvar("hud_crash_loss", "0.35", CVAR_ARCHIVE);   // share of entry horizontal speed lost into a wall
-	registercvar("hud_crash_speed", "500", CVAR_ARCHIVE);   // u/s going in, at least
+	registercvar("hud_crash_speed", "300", CVAR_ARCHIVE);   // u/s going in, at least
 	registercvar("hud_joke_volume", "0.8", CVAR_ARCHIVE);
 	registercvar("hud_joke_debug", "0", 0);
 	registercommand("joke_test");

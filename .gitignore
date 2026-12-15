@@ -254,6 +254,7 @@ __pycache__/
 /ftesurf/sound/*
 # P2287: the Christmas sounds (tools/xmas_sounds.py).
 !/ftesurf/sound/christmas/
+!/ftesurf/sound/ragman/
 !/ftesurf/sound/ftesurf/
 /ftesurf/sound/ftesurf/*
 !/ftesurf/sound/ftesurf/board_dong.wav

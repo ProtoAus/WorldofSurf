@@ -9,11 +9,18 @@
 // remaster's indexed MD5 skin uses its top ramp for the body and the lower
 // ramp around the waist. Leave unindexed gear and other avatar types alone.
 #define QP_SWAPCOLORS 32768
-// ragman.py: idle, six distance-keyed strides, carve and an upper-body cheer.
+// ragman.py: each gait has six keys. The first nine frames also ship on older clients.
 #define QP_RUN (qp_ragman ? 1 : 7)
 #define QP_IDLE (qp_ragman ? 0 : 13)
 #define RM_CARVE 7
 #define RM_CHEER 8
+#define RM_CROUCH 9
+#define RM_LOW 10
+#define RM_SIDE 16
+#define RM_LOW_SIDE 22
+#define RM_WALK 28
+#define RM_BRACE 34
+float rm_articulated, rm_neck, rm_arm;
 #define QP_AXE 120
 #define QP_ROCKET 108
 #define QP_SHOT 114
@@ -72,6 +79,9 @@ float qp_groundtime, qp_fallspeed;
 float qp_bodymi, qp_gunmi, qp_axemi;
 entity qp_gun, qp_axe;
 vector qp_camaim, qp_cameye, qp_camangles, qp_caminput, qp_groundprev;
+vector qp_camstart, qp_camlook, qp_camfollow;
+float qp_camenter, qp_camblocked;
+void(entity body) RM_Reflex;
 float qp_camreport, qp_camyaw, qp_campitch;
 float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbasefrac, qp_hitscale, qp_hitducked;
 vector qp_hitangles, qp_hitorigin, qp_dollblend;
@@ -83,7 +93,8 @@ float qp_wallpoint_ok, qp_blood_warmed;
 float qp_blood_ready[9], qp_blood_count;
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
-.vector qp_prevorg;
+.vector qp_prevorg, rm_travel;
+.float rm_push;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
 .float qr_haspose; // P2294: a scene that brought its own pose (the fail body), not the live body's
 .float qp_hat;     // fixed at impact: -1 Santa, 1..12 crown, 0 bare or knocked off
@@ -103,7 +114,7 @@ void() QP_Register =
 	// P2372: CL_Init registers the settings and legacy aliases before config load.
 	registercommand("ragdoll_status");
 	registercommand("ragdoll_clear");
-	registercvar("cl_ragdoll_arcs", "0.9", CVAR_ARCHIVE);
+	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
 	registercvar("hud_crash_hold", "1", CVAR_ARCHIVE);        // 1: the crash camera holds on the body until you press a key
@@ -165,9 +176,17 @@ void() QP_Reset =
 	QP_PileReset();
 	if (qp_headpose) skel_delete(qp_headpose);
 	qp_headpose = 0;
-	if (qp_self) remove(qp_self);
+	if (qp_self)
+	{
+		if (qp_self.skeletonindex) skel_delete(qp_self.skeletonindex);
+		remove(qp_self);
+	}
 	qp_self = world;
-	if (qp_ghost) remove(qp_ghost);
+	if (qp_ghost)
+	{
+		if (qp_ghost.skeletonindex) skel_delete(qp_ghost.skeletonindex);
+		remove(qp_ghost);
+	}
 	qp_ghost = world;
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = qp_blood_count = 0;
@@ -182,6 +201,7 @@ void() QP_Reset =
 
 string(float index) QP_BloodMaterial =
 {
+	if (qp_ragman) return sprintf("ftesurf/ragman_oil%g", index);
 	return index == 0 ? "ftesurf/quake_blood_splatter" : sprintf("ftesurf/quake_blood%g", index);
 };
 
@@ -189,17 +209,21 @@ void() QP_WarmBlood =
 {
 	local float i;
 	local string name, image;
-	if (qp_ragman || qp_blood_warmed || !cvar("cl_ragdoll_blood") || !checkbuiltin(precache_decal)) return;
+	if (qp_blood_warmed || !cvar("cl_ragdoll_blood") || !checkbuiltin(precache_decal)) return;
 	qp_blood_warmed = TRUE;
 	qp_blood_count = 0;
-	for (i = 0; i <= 8; i += 1)
+	for (i = 0; i <= (qp_ragman ? 2 : 8); i += 1)
 	{
-		image = i == 0 ? "materials/decals/blood_splatter.vtf" : sprintf("materials/decals/blood%g.vtf", i);
+		if (qp_ragman)
+			image = i == 0 ? "models/ragman/oil0.png" : (i == 1 ? "models/ragman/oil1.png" : "models/ragman/oil2.png");
+		else image = i == 0 ? "materials/decals/blood_splatter.vtf" : sprintf("materials/decals/blood%g.vtf", i);
 		if (!QP_Exists(image)) continue;
 		name = QP_BloodMaterial(i);
-		// Modulate the wall's already-lit colour (Source blood is a modulate
-		// texture). One clamped pass; no lightmap sample or VMT/world override.
-		shaderforname(name, sprintf("{\nsort decal\npolygonoffset 1\n{\nclampmap %s\nblendfunc gl_dst_color gl_src_color\nrgbgen const ( 1 1 1 )\n}\n}\n", image));
+		// Oil uses straight alpha; Source blood modulates the already-lit wall.
+		if (qp_ragman)
+			shaderforname(name, sprintf("{\nsort decal\npolygonoffset 1\n{\nclampmap %s\nblendfunc blend\nrgbgen identity\n}\n}\n", image));
+		else
+			shaderforname(name, sprintf("{\nsort decal\npolygonoffset 1\n{\nclampmap %s\nblendfunc gl_dst_color gl_src_color\nrgbgen const ( 1 1 1 )\n}\n}\n", image));
 		if (precache_decal(name))
 		{
 			qp_blood_ready[qp_blood_count] = i;
@@ -207,7 +231,7 @@ void() QP_WarmBlood =
 		}
 	}
 	if (cvar("hud_joke_debug") || cvar("developer") >= 2)
-		print(sprintf("quake player: preloaded %g blood materials\n", qp_blood_count));
+		print(sprintf("quake player: preloaded %g %s materials\n", qp_blood_count, qp_ragman ? "oil" : "blood"));
 };
 
 void(float ragman) QP_LoadPlayer =
@@ -231,7 +255,13 @@ void(float ragman) QP_LoadPlayer =
 	}
 	qp_mi = qp_self.modelindex;
 	qp_ragman = ragman;
-	if (ragman) return;  // same unarmed mesh for live play and physics
+	if (ragman)
+	{
+		rm_neck = gettagindex(qp_self, "Neck");
+		rm_arm = gettagindex(qp_self, "UpperArm_L");
+		rm_articulated = (rm_neck > 0 && rm_arm > 0 && checkbuiltin(skel_postmul_bone) && !strcmp(frametoname(qp_mi, RM_BRACE), "brace"));
+		return;
+	}
 	precache_model(QP_CRASHMODEL);
 	precache_model(QP_GUNMODEL);
 	precache_model(QP_AXEMODEL);
@@ -280,7 +310,7 @@ void() QP_Refresh =
 	if (qp_ragman)
 	{
 		// Read the hull once per view, not once per player. Visor centre is 62 above the soles.
-		qp_skin = bound(0, floor(cvar("cl_ragdoll_skin")), 2);
+		qp_skin = RM_Paint(player_localnum + 1);
 		rm_eyes = cvar("cl_ragdoll_eyes");
 		h = qp_centered ? 72 : serverkeyfloat("pm_standheight");
 		qp_rmstand = (h > 0 ? h : 62) / 62;
@@ -350,11 +380,18 @@ vector(entity e, float tag) QP_Tag =
 void() QP_Status =
 {
 	local vector eye;
+	local float head_z;
 	print(sprintf("player model: %s, requested %g, skin %g\n", qp_ragman ? "Ragdoll Man" : (qp_mi ? "Quake" : "stock"), qp_checked, qp_skin));
 	if (qp_ragman && qp_self)
 	{
 		eye = QP_Tag(qp_self, gettagindex(qp_self, "Head")) - qp_self.origin;
 		print(sprintf("Ragdoll Man: visor %.2f above feet, scale %.4f, duck %g\n", eye_z + 24 * qp_self.scale, qp_self.scale, qp_self.qp_ducked));
+		if (qp_self.skeletonindex)
+		{
+			head_z = v_forward_z;
+			QP_Tag(qp_self, qp_chest);
+			print(sprintf("Ragdoll Man: head/torso aim Z %.2f/%.2f, wall reach %.2f\n", head_z, v_forward_z, qp_self.rm_push));
+		}
 	}
 	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
 	              qp_mi != 0, qp_self ? qp_self.baseframe : 0, qp_self ? qp_self.frame : 0, QP_Chase(),
@@ -405,27 +442,110 @@ string(entity e) QP_ShotSound =
 	return QP_Exists(strcat("sound/", sample)) ? sample : "";
 };
 
+// Reflect the phase for reverse travel: the same foot still lifts, but moves the other way.
+void(entity e, float first, float phase) RM_Gait =
+{
+	local float key;
+	phase -= 6 * floor(phase / 6);
+	key = floor(phase);
+	e.frame = e.baseframe = first + key;
+	e.frame2 = e.baseframe2 = first + ((key + 1) % 6);
+	e.lerpfrac = e.baselerpfrac = phase - key;
+};
+
+void(entity e, vector feet, float pitch, float grounded, float dt) RM_LivePose =
+{
+	local float front, left, mix, walk, idle, push, skel, cheer, forwardkey, sidekey;
+	local vector start, fw, rt, up;
+	skel = e.skeletonindex;
+	fw = v_forward; rt = v_right; up = v_up;
+	makevectors(e.angles);
+	front = e.rm_travel * v_forward;
+	left = -(e.rm_travel * v_right);
+	mix = fabs(left) / max(0.001, fabs(front) + fabs(left));
+	walk = grounded ? bound(0, (e.qp_motion - 3) / (e.qp_ducked ? 44 : 96), 1) : 0;
+	idle = e.qp_ducked ? RM_CROUCH : (grounded ? QP_IDLE : RM_CARVE);
+	forwardkey = e.qp_ducked ? RM_LOW : RM_WALK;
+	sidekey = e.qp_ducked ? RM_LOW_SIDE : RM_SIDE;
+	front = front < 0 ? -e.qp_phase : e.qp_phase;
+	left = left < 0 ? -e.qp_phase : e.qp_phase;
+	if (walk > 0)
+	{
+		RM_Gait(e, forwardkey, front);
+		skel_build(skel, e, qp_mi, 0, 0, 0);
+		if (mix > 0.001)
+		{
+			RM_Gait(e, sidekey, left);
+			skel_build(skel, e, qp_mi, 1 - mix, 0, 0);
+		}
+	}
+	if (walk < 1)
+	{
+		RM_Gait(e, idle, 0);
+		skel_build(skel, e, qp_mi, walk, 0, 0);
+	}
+
+	// Keep the dominant authored key pair for the existing crash snapshot path.
+	if (walk > 0.5)
+	{
+		if (mix > 0.5) RM_Gait(e, sidekey, left);
+		else RM_Gait(e, forwardkey, front);
+	}
+
+	// A short chest-height probe catches a blocked player even when travel is zero.
+	push = cheer = 0;
+	if (grounded)
+	{
+		start = feet + [0, 0, (e.qp_ducked ? 31 : 47) * e.scale];
+		traceline(start, start + v_forward * 24, MOVE_NOMONSTERS, world);
+		if (!trace_startsolid && trace_fraction < 1 && fabs(trace_plane_normal_z) < 0.25 && trace_plane_normal * v_forward < -0.75)
+			push = bound(0, (24 - trace_fraction * 24) / 6, 1);
+	}
+	e.rm_push += (push - e.rm_push) * bound(0, dt * 14, 1);
+	if (e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
+		cheer = sin(max(0, cltime - e.qp_shotat) * (3.141593 / QP_FIRETIME));
+	if (cheer > 0 || e.rm_push > 0.001)
+	{
+		e.frame = e.frame2 = e.rm_push > 0.001 ? RM_BRACE : RM_CHEER;
+		skel_build(skel, e, qp_mi, 1 - (e.rm_push > 0.001 ? e.rm_push : cheer), rm_arm, 0);
+		e.frame = e.baseframe; e.frame2 = e.baseframe2;
+	}
+	// Postmultiply in joint space: the neck inherits the smaller spine bend.
+	pitch = bound(-85, pitch - 360 * floor((pitch + 180) / 360), 85);
+	makevectors([pitch * 0.18, 0, 0]);
+	skel_postmul_bone(skel, qp_spine, '0 0 0');
+	makevectors([pitch * 0.54, 0, 0]);
+	skel_postmul_bone(skel, rm_neck, '0 0 0');
+	v_forward = fw; v_right = rt; v_up = up;
+};
+
 // Both arms use the same animation. Locomotion follows rendered distance, so it
 // also works for unwatched pose streams (which don't send the velocity block).
-void(entity e, vector feet, float yaw, float grounded, float ducked, float reset, float audible) QP_Pose =
+void(entity e, vector feet, vector look, float grounded, float ducked, float reset, float audible) QP_Pose =
 {
-	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume;
+	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume, live, stride;
 	local vector delta;
 	local string step, snow;
 	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
-	e.skin = qp_skin;
+	e.skin = qp_ragman ? RM_Paint(e.colormap) : 0;
 	if (qp_ragman && rm_eyes && !reset && cltime < e.rm_zap_until) e.skin += RM_ZAP;
 	e.qp_ducked = ducked != 0;
-	if (qp_ragman) e.scale = ducked ? qp_rmduck : qp_rmstand;
+	live = (qp_ragman && rm_articulated);
+	if (live && !e.skeletonindex) e.skeletonindex = skel_create(qp_mi);
+	if (!e.skeletonindex) live = FALSE;
+	// The bent pose puts the visor at 45 instead of 62. Never resize an
+	// articulated player mid-stride; only old model files need that fallback.
+	if (qp_ragman) e.scale = (ducked && !live) ? qp_rmduck : qp_rmstand;
 	else e.scale = QP_StandingScale() * (ducked ? 0.85 : 1);
 	setorigin(e, feet + [0, 0, 24 * e.scale]);
-	e.angles = [0, yaw, 0];
+	e.angles = [0, look_y, 0];
 	dt = cltime - e.qp_dtbase;
 	delta = feet - e.qp_prevorg;
 	dist = vlen([delta_x, delta_y, 0]);
 	if (reset || dt > 0.12 || vlen(delta) > 128)
 	{
-		e.qp_motion = e.qp_stride = 0;
+		e.qp_motion = e.qp_stride = e.rm_push = 0;
+		e.rm_travel = '0 0 0';
 		dist = 0;
 	}
 	if (dt > 0)
@@ -434,24 +554,33 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 		e.qp_prevorg = feet;
 		speed = min(420, dist / dt);
 		e.qp_motion += (speed - e.qp_motion) * min(1, dt * 16);
-		if (grounded && e.qp_motion > 15)
-			e.qp_phase = e.qp_phase + min(dist, 420 * dt) / 25;
-		else if (!grounded)
-			e.qp_stride = 0;
+		if (!grounded) e.qp_stride = 0;
+		else if (live)
+		{
+			if (dist > 0) e.rm_travel += ([delta_x, delta_y, 0] / dist - e.rm_travel) * min(1, dt * 16);
+			stride = (ducked ? 5 : 10) * e.scale;
+			if (e.qp_motion > 3) e.qp_phase += min(dist / stride, 18 * dt);
+		}
+		else if (e.qp_motion > 15)
+			e.qp_phase += min(dist, 420 * dt) / 25;
 	}
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
-	a = QP_IDLE; b = a; frac = 0;
-	if (!grounded) { a = qp_ragman ? RM_CARVE : QP_RUN + 2; b = a; }
-	else if (e.qp_motion > 15)
-	{
-		f = floor(e.qp_phase);
-		a = QP_RUN + f;
-		b = QP_RUN + ((f + 1) % 6);
-		frac = e.qp_phase - f;
-	}
 	e.basebone = qp_spine;
-	e.baseframe = a; e.baseframe2 = b; e.baselerpfrac = frac;
-	e.frame = a; e.frame2 = b; e.lerpfrac = frac;
+	if (live) RM_LivePose(e, feet, look_x, grounded, dt);
+	else
+	{
+		a = QP_IDLE; b = a; frac = 0;
+		if (!grounded) { a = qp_ragman ? RM_CARVE : QP_RUN + 2; b = a; }
+		else if (e.qp_motion > 15)
+		{
+			f = floor(e.qp_phase);
+			a = QP_RUN + f;
+			b = QP_RUN + ((f + 1) % 6);
+			frac = e.qp_phase - f;
+		}
+		e.baseframe = a; e.baseframe2 = b; e.baselerpfrac = frac;
+		e.frame = a; e.frame2 = b; e.lerpfrac = frac;
+	}
 
 	volume = bound(0, cvar("cl_ragdoll_sfx"), 1);
 	if (audible && volume && grounded && !ducked && e.qp_motion > 70 && dist > 0)
@@ -477,7 +606,7 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 	shotage = max(0, cltime - e.qp_shotat);
 	if (qp_ragman)
 	{
-		if (shotage < QP_FIRETIME)
+		if (!live && shotage < QP_FIRETIME)
 		{
 			e.frame2 = RM_CHEER;
 			e.lerpfrac = sin(shotage * (3.141593 / QP_FIRETIME));
@@ -591,17 +720,25 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 	if (!cvar("cl_ragdoll_blood") || !cvar("vbsp_decals") || !qp_blood_count) return;
 	tangent = velocity - plane * (velocity * plane);
 	speed = vlen(tangent);
-	side = normalize(crossproduct(plane, '0 0 1'));
+	side = normalize(crossproduct(plane, fabs(plane_z) > 0.95 ? '1 0 0' : '0 0 1'));
 	if (speed > 80) side = normalize(crossproduct(plane, tangent));
 	along = crossproduct(side, plane);
 	radius = 16 + force * 31;
 	smear = 1 + bound(0, speed / 470, 0.8);
 	count = 2 + floor(force * 3.99);
-	first = floor(random() * qp_blood_count);
+	first = qp_ragman ? 0 : floor(random() * qp_blood_count);
 	lifetime = cvar("cl_ragdoll_pileup") ? 0 : 12;
 	for (i = 0; i < count; i += 1)
 	{
-		tex = QP_BloodMaterial(qp_blood_ready[(first + i) % qp_blood_count]);
+		// Keep the main puddle black; occasional satellite splashes are coolant.
+		if (qp_ragman)
+		{
+			first = 0;
+			if (i && qp_blood_count > 1)
+			if (random() < 0.2) first = min(qp_blood_count - 1, 1 + floor(random() * 2));
+			tex = QP_BloodMaterial(qp_blood_ready[first]);
+		}
+		else tex = QP_BloodMaterial(qp_blood_ready[(first + i) % qp_blood_count]);
 		pos = point;
 		normal = plane;
 		decalaxis = side;
@@ -628,7 +765,9 @@ void(vector at, float loudness, float crack) QP_BodySound =
 	local string sample;
 	volume = bound(0, cvar("cl_ragdoll_impact_volume"), 1) * loudness;
 	if (volume <= 0) return;
-	if (crack)
+	if (qp_ragman)
+		sample = sprintf("ragman/impact%g.wav", min(3, 1 + floor(random() * 3)));
+	else if (crack)
 	{
 		sample = "physics/flesh/flesh_bloody_break.wav";
 	}
@@ -652,12 +791,11 @@ void(vector point, float force) QP_ImpactSound =
 	if (!volume) return;
 	take = 1 + floor(random() * 3);
 	if (qp_ragman)
-		sample = sprintf("physics/concrete/concrete_impact_hard%g.wav", take);
+		sample = sprintf("ragman/impact%g.wav", min(3, take));
 	else if (force >= 0.34)
 		sample = sprintf("physics/flesh/flesh_impact_hard%g.wav", take);
 	else
 		sample = sprintf("physics/body/body_medium_impact_soft%g.wav", take);
-	if (!qp_ragman)
 	if (!QP_Exists(strcat("sound/", sample)))
 		sample = sprintf("physics/concrete/concrete_impact_hard%g.wav", take);
 	if (!QP_Exists(strcat("sound/", sample))) return;
@@ -917,7 +1055,7 @@ vector qp_campvs;
 void(vector hip, vector renderoffset) QP_DollCamera =
 {
 	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
-	local float dt, cutting, clipped;
+	local float dt, cutting, clipped, t;
 	torso = QP_Tag(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
 	cutting = !qp_camready;
@@ -945,18 +1083,21 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	qp_caminput = view_angles;
 	dt = bound(0, clframetime, 0.1);
 	qp_camaim += (aim - qp_camaim) * (1 - pow(0.0000008, dt));
-	// Cut immediately, then ease both target and eye (including recovery
-	// after an obstruction). Clip every proposed eye before using it.
+	// Keep the follow solver separate from the short first-person handoff.
+	// Feeding the blended eye back into the orbit can trap it behind the head.
 	makevectors([-qp_campitch, qp_camyaw, 0]);
 	desired = qp_camaim + v_forward * 145; // 1.5x the original 94-back, 22-up radius
-	if (!cutting) desired = qp_cameye + (desired - qp_cameye) * (1 - pow(0.000000015, dt));
+	if (!cutting) desired = qp_camfollow + (desired - qp_camfollow) * (1 - pow(0.000000015, dt));
 	pivot = aim;
 	tracebox(pivot, '-8 -8 -8', '8 8 8', desired, MOVE_NOMONSTERS, world);
 	cam = trace_endpos;
 	clipped = (!trace_startsolid && !trace_allsolid);
 	if (!clipped || vlen(cam - aim) < 10)
 	{
-		// Try the existing wall-normal fallback, still with a camera hull.
+		// Don't alternate between orbit and wall-normal views when a tumbling
+		// hip just grazes the floor. Ride out brief obstructions at the last eye.
+		if (!cutting && cltime - qp_camblocked < 0.12) return;
+		clipped = FALSE;
 		fallback = aim + qp_wallnormal * 8 + '0 0 8';
 		traceline(hip, fallback, MOVE_NOMONSTERS, world);
 		if (!trace_startsolid && trace_fraction == 1)
@@ -971,23 +1112,38 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 			}
 		}
 	}
-	if (!clipped || !(vlen(cam - qp_camaim) > 10))
-	{
-		if (qp_camready && checkbuiltin(quake_camera_audio)) quake_camera_audio(FALSE);
-		qp_camready = FALSE;
-		return;
-	}
+	else qp_camblocked = cltime;
+	// No safe pivot: preserve the last clipped eye, angles, PVS and audio.
+	// Only QP_FreeDoll returns to the live camera once we have entered.
+	if (!clipped || !(vlen(cam - qp_camaim) > 10)) return;
 	if (cutting)
 	{
+		qp_camstart = getproperty(VF_ORIGIN);
+		qp_camlook = getproperty(VF_ANGLES);
+		qp_camenter = qp_camblocked = cltime;
+		if (cvar("cl_surf_camera") == 1 || vlen(qp_camstart - aim) > 96) qp_camenter -= 1;
 		qp_camready = TRUE;
 		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
 		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
 	}
 	qp_campvs = pivot;
-	qp_cameye = cam;
+	qp_cameye = qp_camfollow = cam;
 	qp_camangles = vectoangles(qp_camaim - cam);
 	qp_camangles_x = -qp_camangles_x;
 	if (qp_camangles_x < -180) qp_camangles_x += 360;
+	t = bound(0, (cltime - qp_camenter) / 0.17, 1);
+	if (t < 1)
+	{
+		t = t * t * (3 - 2 * t);
+		desired = qp_camstart + (cam - qp_camstart) * t;
+		tracebox(pivot, '-4 -4 -4', '4 4 4', desired, MOVE_NOMONSTERS, world);
+		if (!trace_startsolid && !trace_allsolid)
+		{
+			qp_cameye = trace_endpos;
+			delta = qp_camangles - qp_camlook;
+			qp_camangles = qp_camlook + [QP_SignedAngle(delta_x), QP_SignedAngle(delta_y), QP_SignedAngle(delta_z)] * t;
+		}
+	}
 };
 
 void() QP_ApplyCrashView =
@@ -1143,6 +1299,7 @@ void() QP_SelfItems =
 	setorigin(qp_selfaura, qp_self.origin);
 	qp_selfaura.angles = qp_self.angles;
 	qp_selfaura.scale = qp_self.scale;
+	qp_selfaura.skeletonindex = qp_self.skeletonindex;
 	qp_selfaura.skin = qp_self.skin;
 	qp_selfaura.colormap = qp_self.colormap;
 	qp_selfaura.renderflags = qp_self.renderflags & ~RF_EXTERNALMODEL;
@@ -1225,11 +1382,15 @@ void() QP_WarmSounds =
 {
 	local float i;
 	local string snd;
-	for (i = 0; i < 25; i += 1)
+	for (i = 0; i < (qp_ragman ? 9 : 25); i += 1)
 	{
-		if (qp_ragman && i >= 19) break;
-		if (qp_ragman && i < 6) continue;
-		if (i < 3) snd = sprintf("physics/flesh/flesh_impact_hard%g.wav", i + 1);
+		if (qp_ragman)
+		{
+			if (i < 3) snd = sprintf("ragman/impact%g.wav", i + 1);
+			else if (i < 5) snd = sprintf("ragman/spark%g.wav", i - 2);
+			else snd = sprintf("player/footsteps/concrete%g.wav", i - 4);
+		}
+		else if (i < 3) snd = sprintf("physics/flesh/flesh_impact_hard%g.wav", i + 1);
 		else if (i < 6) snd = sprintf("physics/body/body_medium_impact_soft%g.wav", i - 2);
 		else if (i < 9) snd = sprintf("physics/concrete/concrete_impact_hard%g.wav", i - 5);
 		else if (i < 15) snd = sprintf("physics/body/body_medium_impact_hard%g.wav", i - 8);
@@ -1413,7 +1574,7 @@ float(vector feet, float yaw) QP_DrawGhost =
 	feet = QP_Feet(feet, duck);
 	qp_ghost.colormap = player_localnum + 1;
 	qp_ghost.renderflags = QP_SWAPCOLORS;
-	QP_Pose(qp_ghost, feet, yaw, pmove_onground, duck, FALSE, FALSE);
+	QP_Pose(qp_ghost, feet, [0, yaw, 0], pmove_onground, duck, FALSE, FALSE);
 	qp_ghost.alpha = cvar("ghost_alpha");
 	addentity(qp_ghost);
 	QP_Items(qp_ghost, player_localnum, TRUE);   // P2294: aura, crown or Santa hat, as the stock stand-in wears them
@@ -1465,7 +1626,7 @@ void(float liveview) QP_SelfFrame =
 	qp_self.colormap = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
 	QP_FailTrack(feet);             // P2294: before this frame's pose replaces the one a jump leaves behind
-	QP_Pose(qp_self, feet, ang_y, pmove_onground, duck, FALSE, FALSE);
+	QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
 	QP_FailKeep(feet);
 	if (qp_wallat)
 	{
@@ -1473,7 +1634,7 @@ void(float liveview) QP_SelfFrame =
 		{
 			QP_FindWallPoint();
 			QP_ImpactSound(qp_wallpoint, qp_wallforce);
-			if (!qp_ragman && qp_wallpoint_ok) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
+			if (qp_wallpoint_ok) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
 			QP_StartDoll();
 		}
 		qp_wallat = 0;
@@ -1506,7 +1667,8 @@ void(float liveview) QP_SelfFrame =
 				blend = bound(0, 1 - (cltime - qp_dollborn) / 0.10, 1);
 				QP_DollCamera(worldhip, qp_dollblend * (blend * blend));
 				QP_ApplyCrashView();
-				QP_DollLanding(worldhip);
+				if (qp_ragman) RM_Reflex(qp_doll);
+				else QP_DollLanding(worldhip);
 				if (qp_gun)
 				if (QP_RagPlace(qp_gun, qp_pose, "Gun", 36)) addentity(qp_gun);
 				if (qp_axe)

@@ -188,7 +188,7 @@ vector(vector v) Body_Q32 =
 	        bound(0, floor(v_z * 32), 255)] * (1 / 32);
 };
 
-float(float slot, vector org, vector velocity) QP_RemoteHidesBody;
+float(float slot) QP_RemoteHidesBody;
 void(entity b) QP_BodyWatch;    // cl_quakecrash.qc (P2294)
 float() Body_Predraw =
 {
@@ -206,12 +206,17 @@ float() Body_Predraw =
 	}
 
 	org  = self.pb_rorg;
-	if (quake && QP_RemoteHidesBody(self.pb_slot, org, self.pb_rvel))
+	if (quake && QP_RemoteHidesBody(self.pb_slot))
 	{
 		self.pb_trailok = FALSE;
 		return PREDRAW_NEXT;
 	}
 	duck = (self.pb_rfl & PBF_DUCKED) ? 1 : 2;
+	if (!qp_ragman && self.skeletonindex)
+	{
+		skel_delete(self.skeletonindex);
+		self.skeletonindex = 0;
+	}
 	if (quake)
 	{
 		self.pb_duck = 0;
@@ -278,7 +283,7 @@ float() Body_Predraw =
 		self.forceshader = 0; // use the model material and the owner's existing colormap
 		self.glowmod = '0 0 0';
 		org = QP_Feet(org, duck == 1);
-		QP_Pose(self, org, self.pb_rang_y, self.pb_rfl & PBF_GROUND, duck == 1,
+		QP_Pose(self, org, self.pb_rang, self.pb_rfl & PBF_GROUND, duck == 1,
 		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)
 		{
@@ -337,6 +342,7 @@ void(entity b) Body_Free =
 	local entity c, nx, o;
 	local float i;
 
+	if (b.skeletonindex) skel_delete(b.skeletonindex);
 	c = b.pb_head;
 	for (i = 0; i < PB_RING; i = i + 1)
 	{

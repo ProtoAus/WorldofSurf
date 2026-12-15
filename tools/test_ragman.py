@@ -67,22 +67,23 @@ class RagdollManTest(unittest.TestCase):
         self.assertLess(names.index('Foot_R'), names.index('Spine1'))
         self.assertLess(names.index('Spine1'), names.index('Spine2'))
         anims = self.rows('IIIfI', h[17], h[18])
-        self.assertEqual([self.name(a[0]) for a in anims],
-                         ['idle', *(f'stride{i}' for i in range(6)), 'carve', 'cheer'])
-        self.assertEqual([(a[1], a[2]) for a in anims], [(i, 1) for i in range(9)])
-        self.assertEqual(h[19], 9)
+        expected = ['idle', *(f'stride{i}' for i in range(6)), 'carve', 'cheer', 'crouch',
+                    *(f'{gait}{i}' for gait in ('low', 'side', 'low_side', 'walk') for i in range(6)), 'brace']
+        self.assertEqual([self.name(a[0]) for a in anims], expected)
+        self.assertEqual([(a[1], a[2]) for a in anims], [(i, 1) for i in range(len(expected))])
+        self.assertEqual(h[19], len(expected))
         self.assertEqual(h[13], h[15])
         poses = self.rows('iI20f', h[15], h[16])
         self.assertEqual([p[0] for p in poses], [b[1] for b in bones])
         self.assertEqual(sum(p[1].bit_count() for p in poses), h[20])
         frames = self.rows(f'{h[20]}H', h[19], h[21])
-        self.assertEqual(len(set(frames)), 9)
+        self.assertEqual(len(set(frames)), len(expected))
         for row in frames:
             channels = iter(row)
-            for _, mask, *values in poses:
-                self.assertFalse(mask & ~0x78, 'only rotations vary')
-                quat = [values[i] + (values[10+i]*next(channels) if mask & 1 << i else 0) for i in range(3, 7)]
-                self.assertAlmostEqual(sum(v*v for v in quat), 1, places=4)
+            for parent, mask, *values in poses:
+                self.assertFalse(mask & ~(0x7d if parent == -1 else 0x78), 'only Hip can translate')
+                sample = [values[i] + (values[10+i]*next(channels) if mask & 1 << i else 0) for i in range(10)]
+                self.assertAlmostEqual(sum(v*v for v in sample[3:7]), 1, places=4)
         bodies, joined, joints = {}, set(), {}
         for line in RIG.read_text().splitlines():
             parts = line.split()
@@ -119,6 +120,46 @@ class RagdollManTest(unittest.TestCase):
         self.assertEqual({b for b, bone in bodies.items() if bone.startswith('Lower')},
                          {'lforearm', 'rforearm', 'lshin', 'rshin'})
 
+    def test_planted_feet_and_reach(self):
+        # Decode the shipped bone chain without importing the procedural authoring code.
+        def rotate(q, p):
+            x, y, z, w = q
+            a, b, c = p
+            u, v, t = 2*(y*c-z*b), 2*(z*a-x*c), 2*(x*b-y*a)
+            return a+w*u+y*t-z*v, b+w*v+z*u-x*t, c+w*t+x*v-y*u
+
+        h = self.h
+        bones = self.rows('Ii10f', h[13], h[14])
+        poses = self.rows('iI20f', h[15], h[16])
+        samples = {}
+        for anim, row in zip(self.rows('IIIfI', h[17], h[18]), self.rows(f'{h[20]}H', h[19], h[21])):
+            channels = iter(row)
+            local = [[values[i] + (values[10+i]*next(channels) if mask & 1 << i else 0) for i in range(10)]
+                     for _, mask, *values in poses]
+            points = samples[self.name(anim[0])] = {}
+            for i, (name, *_) in enumerate(bones):
+                bone = self.name(name)
+                p = (0, 0, -4) if bone.startswith('Foot') else (0, 0, 0)
+                while i >= 0:
+                    p = tuple(x+y for x, y in zip(local[i], rotate(local[i][3:7], p)))
+                    i = bones[i][1]
+                points[bone] = (p[0], p[1], p[2]+24)
+        self.assertAlmostEqual(samples['idle']['Head'][2], 62, places=2)
+        self.assertAlmostEqual(samples['crouch']['Head'][2], 45, delta=0.1)
+        self.assertGreater(samples['crouch']['LowerLeg_L'][0], 8)
+        for side in ('L', 'R'):
+            self.assertGreater(samples['brace']['Hand_'+side][0], samples['idle']['Hand_'+side][0]+8)
+        for key, pose in samples.items():
+            if key == 'carve' or key.startswith('stride'):
+                continue
+            feet = [pose['Foot_'+side][2] for side in ('L', 'R')]
+            self.assertAlmostEqual(min(feet), 0, delta=0.002, msg=key)
+            if key[-1].isdigit():
+                self.assertGreater(max(feet), 0.9, key)
+        for gait, axis in (('walk', 0), ('low', 0), ('side', 1), ('low_side', 1)):
+            travel = [samples[gait+str(i)]['Foot_L'][axis] for i in range(6)]
+            self.assertGreater(max(travel)-min(travel), 6, gait)
+
     def test_skins_and_ship_list(self):
         h = self.h
         name, length, start, tail = unpack_from('<4I', self.data, h[26])
@@ -131,6 +172,7 @@ class RagdollManTest(unittest.TestCase):
         files = [MODEL, RIG, ART/'cog.png']
         with Image.open(files[-1]) as cog:
             self.assertEqual(cog.getchannel('A').getextrema(), (0, 255))
+        eyes, chests, uniforms = set(), set(), set()
         for style in SKINS:
             textures = [ART / (style+part+'.tga') for part in ('', '_shirt', '_pants')]
             files.extend(textures)
@@ -141,17 +183,33 @@ class RagdollManTest(unittest.TestCase):
             self.assertGreater(belt.getpixel((32, 96))[0], 220)
             for mask in body, belt:
                 self.assertIsNone(mask.crop((128, 128, 192, 192)).getbbox(), 'eyes are never tinted')
-            faces = {base.crop((128, 128, 192, 192)).tobytes()}
+            face = base.crop((128, 128, 192, 192))
+            eyes.add(face.tobytes())
+            chests.add(base.crop((0, 128, 64, 192)).tobytes())
+            shared = []
+            for tile in base, body, belt:
+                uniform = tile.copy()
+                uniform.paste(0, (0, 128, 64, 192))
+                shared.append(uniform.tobytes())
+            uniforms.add(tuple(shared))
+            faces = {face.tobytes()}
             for suffix in ('_zap', '_out'):
                 variants = [ART / (style+suffix+part+'.png') for part in ('', '_shirt', '_pants')]
                 files.extend(variants)
                 visor, shirt, pants = [Image.open(p).convert('RGB') for p in variants]
                 self.assertIsNone(ImageChops.difference(body, shirt).getbbox())
                 self.assertIsNone(ImageChops.difference(belt, pants).getbbox())
-                faces.add(visor.crop((128, 128, 192, 192)).tobytes())
+                variant = visor.crop((128, 128, 192, 192))
+                faces.add(variant.tobytes())
+                if suffix == '_zap':
+                    self.assertEqual(face.convert('L').point(lambda v: v > 180).tobytes(),
+                                     variant.convert('L').point(lambda v: v > 180).tobytes())
                 visor.paste(base.crop((128, 128, 192, 192)), (128, 128))
                 self.assertIsNone(ImageChops.difference(base, visor).getbbox())
             self.assertEqual(len(faces), 3)
+        self.assertEqual(len(eyes), 1)
+        self.assertEqual(len(chests), 3)
+        self.assertEqual(len(uniforms), 1, 'only the chest emblem varies between players')
         release = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
         explicit = shipguard.ps_strings(shipguard.ps_array(release, 'ShipGameFiles'))
         self.assertLess(sum(f.stat().st_size for f in files), 220*1024)

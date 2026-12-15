@@ -333,7 +333,7 @@ void() MSet_RagBasics =
 	local string models;
 	models = "Stock|Quake|Ragdoll Man";
 	cy = MSet_Row("Player model", "Ragdoll Man needs no Quake");
-	v = bound(0, floor(MSet_RagValue("cl_ragdoll_player", 0)), 2);
+	v = bound(0, floor(MSet_RagValue("cl_ragdoll_player", 2)), 2);
 	// Only the engine's local commands may change models and mount Quake files.
 	if (!checkbuiltin(localcmd_local) || (cvar_type("cl_ragdoll_player") & MSET_READONLY))
 		MSet_Info(cy, "", strcat(MSet_Opt(models, v), " (locked)"), COL_DIM);
@@ -343,7 +343,7 @@ void() MSet_RagBasics =
 		if (hit >= 0) localcmd_local(hit == 2 ? "ragdoll on\n" : (hit ? "quake on\n" : "quake off\n"));
 	}
 	if (v == 2)
-		MSet_RagChoice("cl_ragdoll_skin", "Ragdoll Man paint", "Uses Body and Belt colours", 0, "Breaker|Pulse|Impact");
+		MSet_Info(MSet_Row("Chest paint", "Uses Body and Belt colours"), "", "Random per player", COL_DIM);
 	else if (v == 1 && mset_sec == MSET_RAGDOLL)
 		MSet_RagSlider("cl_ragdoll_player_scale", "Quake scale", "Player model size", '0.75 1.5 0.01', 1.33, "%.2fx");
 	MSet_RagChoice("cl_ragdoll_crash", "Crash ragdoll", "Even with joke screens off", 1, "off|on");
@@ -369,7 +369,7 @@ void() MSet_Ragdoll =
 	else if (mset_ragpage == 1)
 	{
 		MSet_RagChoice("cl_surf_camera", "Camera", "First person skips crash views", 0, "Auto|Third person|First person");
-		MSet_RagSlider("hud_crash_speed", "Minimum speed", "Before impact, in units/s", '0 3000 50', 500, "%g");
+		MSet_RagSlider("hud_crash_speed", "Minimum speed", "Before impact, in units/s", '0 3000 50', 300, "%g");
 		MSet_RagSlider("hud_crash_loss", "Speed loss", "Fraction lost on impact", '0.05 1 0.05', 0.35, "%.2f");
 		MSet_RagChoice("hud_crash_hold", "Hold camera", "Stay until a key or click", 1, "off|on");
 		MSet_RagChoice("hud_crash_skip", "Skip on input", "When Hold camera is off", 1, "off|on");
@@ -379,29 +379,29 @@ void() MSet_Ragdoll =
 	}
 	else if (mset_ragpage == 2)
 	{
-		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Bolts on bumps, X on crashes", 1, "off|on");
-		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Into wall (u/s), 0 off", '0 3000 50', 900, "%g");
-		MSet_RagSlider("cl_ragdoll_cogs", "Cogs", "Shared by broken joints", '0 12 1', 5, "%g");
-		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per crash", '0 24 1', 10, "%g");
-		MSet_RagSlider("cl_ragdoll_arcs", "Limb electricity", "Arc duration, 0 off", '0 2 0.1', 0.9, "%.1f s");
-		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 1.2, "%.1f s");
+		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Eyes go out on crashes", 1, "off|on");
+		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Impact speed (u/s), 0 off", '0 3000 50', 50, "%g");
+		MSet_RagSlider("cl_ragdoll_cogs", "Loose parts", "Gears, wires and boards", '0 12 1', 4, "%g");
+		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per burst", '0 24 1', 1, "%g");
+		MSet_RagSlider("cl_ragdoll_arcs", "Limb electricity", "Arc duration, 0 off", '0 2 0.1', 0.5, "%.1f s");
+		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 2, "%.1f s");
 		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
-		MSet_RagChoice("cl_ragdoll_blood", "Blood", "Quake player only", 1, "off|on");
-		MSet_RagSlider("cl_ragdoll_blood_max", "Splat limit", "Oldest removed first", '1 192 1', 64, "%g");
+		MSet_RagChoice("cl_ragdoll_blood", "Oil and blood", "Robot coolant or Quake blood", 1, "off|on");
+		MSet_RagSlider("cl_ragdoll_blood_max", "Splat limit", "Oldest removed first", '1 192 1', 192, "%g");
 		MSet_RagSlider("cl_ragdoll_sfx", "Player sounds", "Footsteps and movement", '0 1 0.05', 1, "%.2f");
 		MSet_RagSlider("cl_ragdoll_impact_volume", "Impact volume", "Crash sounds", '0 1 0.05', 0.8, "%.2f");
-		MSet_Note("Ragdoll Man loses a forearm at the breakaway speed and a shin at 1.5 times that speed. Fade time applies to cogs and sparks.", COL_DIM);
+		MSet_Note("A forearm breaks at the chosen speed, a shin at 1.5 times that speed. Hard landings can knock more parts loose.", COL_DIM);
 	}
 	else
 	{
-		MSet_RagChoice("cl_ragdoll_pileup", "Pile-up", "Keep bodies after crashes", 0, "off|on");
-		MSet_RagSlider("cl_ragdoll_max", "Body limit", "Oldest removed first", '1 16 1', 16, "%g");
-		MSet_RagSlider("cl_ragdoll_pileup_live", "Active piles", "Newest piles can still move", '0 16 1', 4, "%g");
-		MSet_RagSlider("r_ragdoll_rate", "Physics rate", "Steps per second", '20 200 5', 100, "%g");
+		MSet_RagChoice("cl_ragdoll_pileup", "Pile-up", "Keep bodies after crashes", 1, "off|on");
+		MSet_RagSlider("cl_ragdoll_max", "Body limit", "Oldest removed first", '1 16 1', 5, "%g");
+		MSet_RagSlider("cl_ragdoll_pileup_live", "Active piles", "Newest piles can still move", '0 16 1', 16, "%g");
+		MSet_RagSlider("r_ragdoll_rate", "Physics rate", "Steps per second", '20 200 5', 20, "%g");
 		MSet_RagChoice("r_ragdoll_async", "Physics thread", "Worker draws one frame later", 1, "Main|Worker|Worker + log|Main + log");
 		MSet_RagSlider("r_ragdoll_timescale", "Simulation speed", "This session, 0 freezes", '0 1 0.05', 1, "%.2fx");
 		MSet_RagChoice("cl_ragdoll_warm", "Preload crashes", "This session, next map", 1, "off|on");
-		MSet_Note("For smoother play with a large pile, try fewer active bodies or 50 steps per second. These settings never change how you move.", COL_DIM);
+		MSet_Note("For smoother play try fewer active bodies. More steps improve contact at a higher CPU cost. These settings never change how you move.", COL_DIM);
 	}
 };
 

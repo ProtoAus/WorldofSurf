@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2382 Robot movement and crashes (15 Dec)
+
+- Try `thirdperson`, crouch-strafe, look up/down and walk into a wall. Do the feet, reach and tilt look natural? Compare the round eyes and different chest emblems on friends. In automatic camera mode (`cl_surf_camera 0`), crash off a tall wall: check the quick pullback, hand reactions, second landing, joint pops and metal/spark mix. Report any camera flicker with the map and position.
+
 ## P2380 Vulkan material checks (15 Dec)
 
 - Compare `hl2_envmap_unbuilt 0`, `1` and the default `0.25` on Fruits stage 4. A custom reflection or a map with built cubemaps should not change. On Canals try `r_lightmap 1` and `2` on the floor, then `0`.

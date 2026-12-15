@@ -21,6 +21,12 @@
 
 ## next
 
+### P2382 Ragdoll Man braces for impact
+
+- Ragdoll Man is now the default on new installs. Each player gets a random chest emblem, round eyes, a real crouch walk and a stride that follows their direction. Look up or down to tilt the head and torso, or walk into a wall to brace against it.
+- Crashing robots try to protect themselves and catch ledges or nearby bodies. Hard landings can knock off more parts. Listen for metal impacts and electrical snaps, and look for gears, wires, circuit boards, oil and coolant.
+- The crash camera eases out from first person. Other players' live bodies stay hidden for two seconds when they crash. Ragdolls now collide with more solid surfaces, including skybox walls.
+
 ## 0.1.95 2026-12-15
 
 ### P2381 Choose whether to prepare shaders while loading
