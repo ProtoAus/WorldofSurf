@@ -21,6 +21,9 @@
 
 ## next
 
+### P2362 Less work for lighting and shadows in OpenGL
+- OpenGL no longer sends the same lighting and shadow data twice on drivers that accept both names for it. Shadow detail and lighting settings are unchanged.
+
 ### P2361 Faster snow updates while moving
 - Reduced the work needed to check where snow can fall as you cross the map. The number of flakes and the weather settings are unchanged.
 
