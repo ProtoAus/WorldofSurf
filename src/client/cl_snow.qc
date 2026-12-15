@@ -5,7 +5,7 @@
 // other map gets a rolling mask round the eye from upward traces (Snow_MaskFrame), so flakes fall only
 // where the sky is open. r_snow_indoor 1 ignores both masks (snow everywhere, e.g. a map with no sky).
 // r_snow_debug 1 colours each flake by the mask value it read and hides none.
-// P2293: on OpenGL with glsl/ftesurf_snow2.glsl the rolling mask is used on every map (a baked mask is 2D: on
+// With the v2 assets, OpenGL and P2377 Vulkan use the rolling mask on every map (a baked mask is 2D: on
 // surf_colin_blaster_69000 it let every stage's snow show through the sky), each cell also holds the sky's height over
 // it (no flakes above it) and is closed while the eye's PVS cannot see its column (r_snow_pvs). Glass comes from the
 // roof's own surface flags (Source SURF_TRANS), not getsurfacenearpoint, which scans every face in the map.
@@ -15,7 +15,7 @@ float() Xmas_On;
 void() Xmas_Lost;
 // Set by CSQC_RendererRestarted before Snow_Lost. The requested renderer
 // can be empty, pending a restart, or different after driver fallback.
-float snow_gl;
+float snow_gl, snow_vk2;
 entity snow_ent, snow_ent2;
 string snow_model;
 float snow_active;
@@ -121,7 +121,9 @@ void() Snow_MakeShader =
 void() Snow_MakeRollingShader =
 {
 	// Plain clampmap: any other image flag finds another texture than r_uploadimage's (cl_steampic.qc).
-	if (snow_v2)
+	if (snow_vk2 && snow_v2)
+		shaderforname("ftesurf_snow/rollingvk", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap ", SNOW_RTIMAGE2, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
+	else if (snow_v2)
 		shaderforname("ftesurf_snow/rolling2", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow2\nclampmap ", SNOW_RTIMAGE2, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
 	else
 		shaderforname("ftesurf_snow/rolling", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap ", SNOW_RTIMAGE, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
@@ -432,7 +434,7 @@ void() Snow_Lost =
 		Snow_MakeShader();
 	// The image before the shader naming it: a shader made first keeps a failed placeholder, and
 	// shaderforname returns that cached shader from then on. The startup restart comes before both.
-	if (snow_gl && snow_mtex)
+	if ((snow_gl || (snow_vk2 && snow_v2)) && snow_mtex)
 	{
 		Snow_MaskUpload();
 		Snow_MakeRollingShader();
@@ -500,12 +502,12 @@ void() Snow_Frame =
 		snow_ent.effects = EF_NOSHADOW;
 	}
 	eye = getproperty(VF_ORIGIN);
-	// Vulkan's built-in ftesurf_snow predates the rolling mask (it reads r_snow_maskxy as world units).
+	// Before P2377 the Vulkan snow program only understood baked masks (origin in world units).
 	// P2293: with ftesurf_snow2 the rolling mask wins over a baked one (PVS, sky height).
 	mode = 0;
 	if (!cvar("r_snow_indoor"))
 	{
-		if (snow_gl && snow_v2) mode = 2;
+		if ((snow_gl || snow_vk2) && snow_v2) mode = 2;
 		else mode = (snow_shader != "") ? 1 : ((snow_gl && snow_rolls) ? 2 : 0);
 	}
 	if (mode == 2)
@@ -532,7 +534,7 @@ void() Snow_Frame =
 		{
 			cvar_set("r_snow_maskz", "-32768 65535 2");
 			cvar_set("r_snow_maskxy", sprintf("%g %g %g", snow_mpx - SNOW_MN / 2, snow_mpy - SNOW_MN / 2, snow_mcell));
-			snow_ent.forceshader = shaderforname(snow_v2 ? "ftesurf_snow/rolling2" : "ftesurf_snow/rolling");
+			snow_ent.forceshader = shaderforname(snow_vk2 ? "ftesurf_snow/rollingvk" : (snow_v2 ? "ftesurf_snow/rolling2" : "ftesurf_snow/rolling"));
 		}
 		else
 		{

@@ -689,7 +689,7 @@ string(string id, float row) HE_OptDef =
 		if (row == 17) return "r_xmas_floor|Snowy floors|t|||Snow on every walkable floor while Christmas is on, with snow footsteps. Ramps and walls stay clear.";
 		if (row == 18) return "r_xmas_sounds|Christmas sounds|c|0 0.3 0.6 1|off;quiet;normal;loud|Sleigh bells now and then and a distant ho ho ho, never during a timed run.";
 		// P2321.
-		if (row == 19) return "r_xmas_snowpatch|Deep snow at starts|t|||Deep snow you wade through on the start and stage start floors while Christmas is on. OpenGL only.";
+		if (row == 19) return "r_xmas_snowpatch|Deep snow at starts|t|||Deep snow you wade through on the start and stage start floors while Christmas is on. OpenGL or supported Vulkan Source maps.";
 		if (row == 20) return "r_snow_indoor|Snow everywhere|t|||Snowflakes fall everywhere, under roofs and indoors too. Off: only where the sky is open above you.";
 		return "";
 	}

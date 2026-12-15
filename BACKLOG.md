@@ -63,7 +63,7 @@ causes below are the reports' evidence, not yet reproduced unless said.
 - getlight(org, 1) reads style 0 only (no lightstyles) and a displacement floor's base-face lightmap rectangle.
 - The colinblaster chunk list is per map (tools/winter_chunks.py --cell 4096); a regenerated winter_theme.py mesh needs
   winter_chunks.py run again or the chunk boxes no longer match.
-- Vulkan: none of the deep snow, the chunked caps or the snow PVS mask (GLSL only, as P2287).
+- Vulkan: check the chunked winter cap meshes separately. P2377 covers the rolling snow mask and deformable starts, not these meshes.
 
 ## P2291 owner-copy retention (14 Dec 2026)
 - Set a retention policy for abandoned copies, old parts and stale todos before enabling any cleanup. P2338's

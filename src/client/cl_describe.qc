@@ -809,7 +809,7 @@ void() Describe_Client =
 	cvar_setdescription("r_mist", "Winter mist in the air. 0 off, 1 on. Costs some frames.");
 	cvar_setdescription("winter_info", "Show winter and Christmas status.");
 	cvar_setdescription("r_xmas_floor", "Snow on the ground in Christmas mode, from 0 (none) to 1 (full). OpenGL or supported Vulkan Source maps.");
-	cvar_setdescription("r_xmas_snowpatch", "Deep snow patches on start floors in Christmas mode. 0 off, 1 on. OpenGL only.");
+	cvar_setdescription("r_xmas_snowpatch", "Deep snow patches on start floors in Christmas mode. 0 off, 1 on. OpenGL or supported Vulkan Source maps.");
 	cvar_setdescription("r_xmas_patchdepth", "Depth of deep snow patches in units, 1 to 16. Needs a new map.");
 	cvar_setdescription("r_xmas_patchlight", "Brightness of deep snow patches. 1 is normal, 0 is dark, higher is brighter.");
 	cvar_setdescription("r_xmas_drag", "Your feet drag trenches through deep snow. 0 off, 1 on.");

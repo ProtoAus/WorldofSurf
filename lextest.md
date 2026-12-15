@@ -4,6 +4,10 @@
 
 - `hud_ragdoll effects`: with Ragdoll Man, try Limb electricity at 0.9 and 0 seconds. In a lobby check that a friend's detached parts also get short blue arcs and that nothing lingers after `ragdoll_clear`. Compare Vulkan and OpenGL from close up and behind map geometry.
 
+## P2377 Snow on Vulkan (15 Dec)
+
+- `r_christmas 1`, `r_snow 1`: move under a roof on Canals, compare `r_snow_indoor 0` and `1`, then return to `0`. Check `xmas_info` for rolling mode 2. With `r_xmas_floor 1` drag a trail on a snow-covered start, toggle `r_xmas_snowpatch 0` / `1` and try `vid_restart`. Check seams between adjacent patches.
+
 ## P2376 Player filtering and crash contact (15 Dec)
 
 - `hud_ragdoll` > Player > Player textures, then `vid_reload`. Compare Pixel sharp and Smooth on both avatars in Vulkan and on Windows. Check the visor, belt and sides while rotating the player. Try 4x or 8x anisotropy.

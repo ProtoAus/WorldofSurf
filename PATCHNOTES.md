@@ -25,6 +25,11 @@
 
 - Brief blue arcs and sparks connect Ragdoll Man to the parts that fly off. Set Limb electricity in Settings > Ragdoll > Effects to change the duration or turn it off.
 
+### P2377 Snow underfoot on Vulkan
+
+- Falling snow now checks for roofs as you move. Flakes glint and streak when you turn or pick up speed.
+- In Christmas mode, you can leave tracks in deep snow at supported starts. Toggle Deep snow at starts to compare.
+
 ### P2376 Sharper players and closer cogs
 
 - Ragdoll Man and the Quake player keep their pixelated look up close and use anisotropic filtering at an angle. Choose Smooth or Pixel sharp in Settings > Ragdoll > Player, then run vid_reload.

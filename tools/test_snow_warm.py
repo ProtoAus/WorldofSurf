@@ -20,7 +20,7 @@ void(...) print = #1;
 #define TRUE 1
 float gl, mode, xmas_season, snow_v2, xmas_coverok, budget, warm, sky, indoor, ground, patch;
 float model, legacy, floor_model, floor_program, reads, base_calls, rolling_calls, patch_calls;
-float snow_gl, xmas_on, floor_ext, xs_n, xmas_zonesig, xmas_zonecheck, rebound;
+float snow_gl, snow_vk2, xmas_on, floor_ext, xs_n, xmas_zonesig, xmas_zonecheck, rebound;
 float xs_ent[2];
 float() Milk_Supported = { return gl; };
 float(string s) checkextension = {
@@ -84,11 +84,17 @@ void() main = {
     if (Xmas_SnowCover() || xs_n || rebound != 1) print("FAIL GL patch retained\n");
     floor_ext = 1; skip();
     if (!Xmas_SnowCover()) print("FAIL Vulkan world\n");
+    // P2374 Vulkan knows floors but has no vertex displacement program.
+    xs_n = 1; Xmas_Lost();
+    if (xs_n || rebound != 1) print("FAIL floor-only Vulkan\n");
+    snow_vk2 = xs_n = 1; Xmas_Lost(); skip();
+    if (!xs_n || rebound != 2) print("FAIL Vulkan snow rebind\n");
+    snow_vk2 = 0; Xmas_Lost();
     ground = 0; if (Xmas_SnowCover()) print("FAIL disabled\n"); ground = 1;
     xmas_coverok = 0; if (Xmas_SnowCover()) print("FAIL invented cvar\n"); xmas_coverok = 1;
     xmas_zonesig = 5; xmas_zonecheck = 100; snow_gl = 1; gl = floor_ext = 0;
     Xmas_Lost();
-    if (xmas_zonesig != -1 || xmas_zonecheck || rebound != 1) print("FAIL return to GL\n");
+    if (xmas_zonesig != -1 || xmas_zonecheck || rebound != 2) print("FAIL return to GL\n");
     budget = 0; skip(); budget = 1;
     warm = 0; skip(); warm = 1;
     sky = patch = 0; skip();

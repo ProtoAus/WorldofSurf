@@ -449,8 +449,10 @@ void() Xmas_PatchBuild =
 {
 	local float z, tracks;
 	Xmas_PatchClear();
-	if (!Snow_Exists(XMAS_PATCHMODEL) || !Snow_Exists("glsl/ftesurf_snowpatch2.glsl")) return;
-	if (!snow_gl) return;                // Vulkan has no ftesurf_snowpatch2 program
+	if (!snow_gl && !snow_vk2) return;
+	if (!Snow_Exists(XMAS_PATCHMODEL)) return;
+	if (snow_gl)
+		if (!Snow_Exists("glsl/ftesurf_snowpatch2.glsl")) return;
 	// Main start first, then the stage starts in order, then bonus starts.
 	for (tracks = 0; tracks < 3; tracks = tracks + 1)
 	for (z = 0; z < zone_count && xs_n < XMAS_PATCHES; z = z + 1)
@@ -664,7 +666,7 @@ void() Xmas_PatchFrame =
 	local float i, s, n, f, lift;
 	local entity b;
 	local vector eye;
-	if (!snow_gl || !xs_n || cvar("r_xmas_snowpatch") <= 0 || !Xmas_SnowCover())
+	if ((!snow_gl && !snow_vk2) || !xs_n || cvar("r_xmas_snowpatch") <= 0 || !Xmas_SnowCover())
 	{
 		xf_lastl[XF_REPLAY] = '0 0 0';
 		return;
@@ -1116,9 +1118,9 @@ void() Xmas_Lost =
 {
 	local float i;
 	Winter_Lost();
-	// Patches use an OpenGL-only program, independent of floor coverage.
-	// On a switch back, rebuild them even if the zones never changed.
-	if (!snow_gl)
+	// The dynamic patch program is independent of static floor coverage.
+	// Refresh bindings in either renderer, never keep a stale image handle.
+	if (!snow_gl && !snow_vk2)
 	{
 		Xmas_PatchClear();
 		return;
@@ -1223,7 +1225,7 @@ void() Xmas_Cvars =
 	Xmas_CvarLine("r_snow_pvs", "1: no snow where you cannot see (other stages)");
 	Xmas_CvarLine("r_snow_indoor", "1: snow falls everywhere, under roofs too; 0 only under open sky");
 	Xmas_CvarLine("r_xmas_floor", "snow on floors, 0..1 (OpenGL or supported Vulkan Source maps)");
-	Xmas_CvarLine("r_xmas_snowpatch", "deep snow on start floors, 1 on, 0 off (OpenGL)");
+	Xmas_CvarLine("r_xmas_snowpatch", "deep snow on start floors, 1 on, 0 off (OpenGL or supported Vulkan Source maps)");
 	Xmas_CvarLine("r_xmas_patchdepth", "deep snow depth in units (next map)");
 	Xmas_CvarLine("r_xmas_patchlight", "deep snow brightness against the map's light");
 	Xmas_CvarLine("r_xmas_drag", "feet drag trenches through deep snow, 1 on, 0 off");
