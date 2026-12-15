@@ -11715,7 +11715,7 @@ float(float z, vector from, vector to, vector mn, vector mx) SV_RequiredContact 
 };
 
 float req_contact[ZONE_MAX];
-float(float *row, float track, float seg, vector from, vector to, vector mn, vector mx) SV_RequiredCollect =
+float(float *row, float track, float seg, vector from, vector to, vector mn, vector mx, float fblock) SV_RequiredCollect =
 {
 	local int z, id, prev;
 	local float hit, highest;
@@ -11730,6 +11730,7 @@ float(float *row, float track, float seg, vector from, vector to, vector mn, vec
 		if (id == z)
 			req_contact[id] = -1;
 		if (!SV_RequiredSeen(row, id))
+		if (!(zone_fbit[z] & fblock))           // P2364
 		if (SV_ZoneHit(z, from, to, mn, mx))
 		{
 			hit = 0;
@@ -17835,9 +17836,44 @@ void(entity e) SV_TimerRecFrame =
   exactly the question the live timer asks (SV_VerifyStep).  Pure: reads only the
   zone table and the latched rules, writes only zs_*.  The explanation of each
   test stays with the code below; the order of the tests is the ranking.
+
+  P2364: fblock is SV_ZoneFilterMask's -- an END, CHECKPOINT or STAGE crossing whose
+  zone filter the player fails is not a crossing.  START/STAGE arming stays unfiltered
+  (an unstartable track is worse than an open start).  The verifier passes 0.
 */
 float zs_az, zs_ez, zs_cp, zs_cancel;
-void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
+
+entity zone_fent[ZONE_FMAX];
+int zone_fentgen;
+// P2364: the zone_fbit bits whose filter e fails now.  A missing or unimplemented filter
+// passes (SV_FilterPassesD, as Source); with vbsp_entity_io off no name is ever written.
+float(entity e) SV_ZoneFilterMask =
+{
+	local float i, m;
+	local entity f;
+
+	if (!zone_fcount || !vbsp_io_on)
+		return 0;
+	if (zone_fentgen != zone_generation)
+	{
+		for (i = 0; i < zone_fcount; i++)
+			zone_fent[i] = SV_FindFilter(zone_fname[i]);
+		zone_fentgen = zone_generation;
+	}
+	m = 0;
+	for (i = 0; i < zone_fcount; i++)
+	{
+		f = zone_fent[i];
+		if (f)
+		if (wasfreed(f) || strcasecmp(f.targetname, zone_fname[i]))
+			f = zone_fent[i] = SV_FindFilter(zone_fname[i]);
+		if (!SV_FilterPasses(f, e))
+			m = m | bitshift(1, i);
+	}
+	return m;
+};
+
+void(vector lastp, vector p, vector mn, vector mx, float track, float fblock) SV_ZoneScanF =
 {
 	local float z, ty, az, ez, azpri, ezpri, cp, cancel, pri;
 
@@ -17861,12 +17897,15 @@ void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
 		if (ty == ZONE_CHECKPOINT)
 		{
 			if (cp < 0)
+			if (!(zone_fbit[z] & fblock))
 				if (SV_ZoneHit(z, lastp, p, mn, mx))
 					cp = z;
 			continue;
 		}
 		if (ty == ZONE_END)
 		{
+			if (zone_fbit[z] & fblock)
+				continue;
 			// P1561: the runner's own track's END outranks another track's where it lies wholly
 			// inside it (zone_ecov).  surf_reytx's bonus-2 END is the main END's box, the main
 			// track is first in the table, and SV_TimerEvent ignores another track's END -- so
@@ -17922,6 +17961,7 @@ void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
 		if (ty == ZONE_STAGE)
 		{
 			if (ezpri < 1)
+			if (!(zone_fbit[z] & fblock))
 				if (SV_ZoneHit(z, lastp, p, mn, mx))
 				{
 					ez = z;
@@ -17935,6 +17975,33 @@ void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
 	zs_ez = ez;
 	zs_cp = cp;
 	zs_cancel = cancel;
+};
+
+void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
+{
+	SV_ZoneScanF(lastp, p, mn, mx, track, 0);
+};
+
+// P2364: say so once per entry when the run's own END was crossed but its filter refused it.
+.float run_t_fnote;                 // that END + 1, while still touching it
+void(entity e, vector lastp, vector p, vector mn, vector mx, float fblock) SV_ZoneFilterNote =
+{
+	local float z, hit;
+
+	hit = 0;
+	if (fblock && e.run_t_state == TS_RUNNING)
+		for (z = 0; z < zone_count && !hit; z++)
+			if (zone_type[z] == ZONE_END && zone_track[z] == e.run_t_track && (zone_fbit[z] & fblock))
+			if (SV_ZoneHit(z, lastp, p, mn, mx))
+				hit = z + 1;
+	if (hit && hit != e.run_t_fnote)
+	{
+		sprint(e, PRINT_HIGH, "^3end zone not counted:^7 the map says part of this route was skipped\n");
+		if (SV_DevOn())
+			dprint(sprintf("zonefilter: %s refused at end zone %g (track %g, mask %g)\n",
+			               e.netname, hit - 1, e.run_t_track, fblock));
+	}
+	e.run_t_fnote = hit;
 };
 
 // P2288: the arm zone this frame's scan names for e where it stands (SV_TimerJumpWatch's rest re-arm).
@@ -18018,7 +18085,7 @@ float(vector lastp, vector p, vector pmaxs) SV_VerifyStep =
 	if (zs_cancel)
 		return 2;
 
-	reqcp = SV_RequiredCollect(&vf_req_cp[0], vf_track, vf_seg, lastp, p, PM_HULL_MINS, mx);
+	reqcp = SV_RequiredCollect(&vf_req_cp[0], vf_track, vf_seg, lastp, p, PM_HULL_MINS, mx, 0);
 	r = 0;
 	az = zs_az;
 	if (az != vf_azone)
@@ -18154,7 +18221,7 @@ void(entity e) SV_TimerFrame =
 	local float bhopz, bhopstate, bhopdirty, bhopcheat, bhoptrack;
 	local vector bhophv;
 	local float sz, sin, shit;      // build 43: OUR stage's own boundary box
-	local float tp;
+	local float tp, fblock;
 	local vector p, lastp;
 	local vector mn, mx;            // build 47: the hull the ruleset tests with
 
@@ -18370,7 +18437,9 @@ void(entity e) SV_TimerFrame =
 	mx = SV_RunHullMaxs(e);
 
 	bhoptrack = e.run_t_track;      // P1561: the track this scan ranked ENDs for
-	SV_ZoneScan(lastp, p, mn, mx, e.run_t_track);	// build 88: the scan, shared with the verifier
+	fblock = SV_ZoneFilterMask(e);  // P2364
+	SV_ZoneScanF(lastp, p, mn, mx, e.run_t_track, fblock);	// build 88: the scan, shared with the verifier
+	SV_ZoneFilterNote(e, lastp, p, mn, mx, fblock);
 	occupied = zs_az;
 	az = SV_ZoneOwnArm(e, occupied, p, mn, mx);
 	ez = zs_ez;
@@ -18517,7 +18586,7 @@ void(entity e) SV_TimerFrame =
 	reqcp = 0;
 	if (e.run_t_state == TS_RUNNING)
 	{
-		reqcp = SV_RequiredCollect(SV_RequiredRow(e), e.run_t_track, e.run_t_seg, lastp, p, mn, mx);
+		reqcp = SV_RequiredCollect(SV_RequiredRow(e), e.run_t_track, e.run_t_seg, lastp, p, mn, mx, fblock);
 		if (reqcp > e.run_t_cpmax)
 			SV_TimerCheckpoint(e, reqcp, SV_TimerTicks(e));
 	}
@@ -18834,7 +18903,7 @@ void(entity e) SV_TimerFrame =
 		// so re-take it before the zseed below or the next packet reads a fresh END entry.
 		if (e.run_t_track != bhoptrack)
 		{
-			SV_ZoneScan(lastp, p, mn, mx, e.run_t_track);   // the packet's sweep: a no-op where the rank ignores the track
+			SV_ZoneScanF(lastp, p, mn, mx, e.run_t_track, SV_ZoneFilterMask(e));   // the packet's sweep: a no-op where the rank ignores the track
 			e.run_t_evzone = zs_ez;
 			e.run_t_cpzone = zs_cp;
 		}

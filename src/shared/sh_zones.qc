@@ -57,6 +57,8 @@
   `checkpointsRequired` gates the segment boundary on every logical checkpoint
   after index 0. `checkpointsOrdered` additionally requires those hits in order.
   Missing or false `checkpointsRequired` leaves the checkpoints as timed splits.
+  P2364: a checkpoint object or `zones.end` may carry `filtername`, the map
+  filter a touch must pass (zone_fbit below; the server applies it in SV_ZoneScan).
   Still ignored here: `limitStartGroundSpeed`, `stagesEndAtStageStarts`, `bhopEnabled`.
 
   WHERE A TELEPORT ACTUALLY GOES
@@ -188,6 +190,19 @@ float  zone_td_kind[ZONE_MAX];
 vector zone_td_pos[ZONE_MAX];
 float  zone_td_yaw[ZONE_MAX];
 string zone_td_name[ZONE_MAX];
+
+/*
+  P2364: a zone's `filtername`, one bit per distinct name on the map (0 = none);
+  SV_ZoneFilterMask resolves them, SV_ZoneScanF applies them.  surf_monolith b4 was
+  finished ramp 2 -> end: its end zone's filter_name6_2 passes only the name the
+  last ramp gives.  Not hashed: the verifier's scan cannot read it (no player).
+  Client: data only, and its zone editor does not keep the bits in step.
+  23 keeps a mask an exact float; the library's most is 7 (surf_parc_colore).
+*/
+#define ZONE_FMAX 23
+float  zone_fbit[ZONE_MAX];
+string zone_fname[ZONE_FMAX];
+float  zone_fcount;
 
 vector zone_pt[ZONE_MAX_POINTS];    // x,y used; z always 0
 // P1561: this END lies wholly inside an EARLIER END of another track (Zone_EndCover), which the
@@ -518,7 +533,14 @@ void() Zone_Clear =
 			strunzone(zone_td_name[z]);
 		zone_td_name[z] = "";
 		zone_td_kind[z] = ZTD_NONE;
+		zone_fbit[z] = 0;
 	}
+	for (z = 0; z < zone_fcount; z++)
+	{
+		strunzone(zone_fname[z]);
+		zone_fname[z] = "";
+	}
+	zone_fcount = 0;
 
 	zone_count = 0;
 	Zone_BuildRequired();
@@ -1201,6 +1223,7 @@ float(string pts, float bottom, float height) Zone_AddRing =
 	zone_top[z]    = bottom + height;
 	zone_td_kind[z] = ZTD_NONE;
 	zone_td_name[z] = "";
+	zone_fbit[z] = 0;
 
 	for (i = 0; i < n; i = i + 2)
 	{
@@ -1480,6 +1503,7 @@ float(int rgn, float type, float track, float seg, float cpn) Zone_AddRegion =
 	zone_td_pos[z]  = '0 0 0';
 	zone_td_yaw[z]  = 0;
 	zone_td_name[z] = "";
+	zone_fbit[z] = 0;
 
 	tdp = json_find_object_child(rgn, "teleDestPos");
 	if (json_get_length(tdp) >= 3)
@@ -1539,10 +1563,32 @@ float(int arr, float type, float track, float seg, float cpn) Zone_AddRegionArra
   cpn is that position kept rather than discarded -- see zone_cp[].  It counts
   across the whole track, so it does not restart with ci in each segment.
 */
+// P2364: the bit for a zone object's `filtername` (see zone_fbit); 0 for none or past the cap.
+float(int obj) Zone_FilterBit =
+{
+	local string nm;
+	local float i;
+
+	nm = json_get_string(json_find_object_child(obj, "filtername"));
+	if (nm == "")
+		return 0;
+	for (i = 0; i < zone_fcount; i++)
+		if (zone_fname[i] == nm)
+			return bitshift(1, i);
+	if (zone_fcount >= ZONE_FMAX)
+	{
+		print(sprintf("^3zones: more than %g filter names; '%s' is not applied\n", ZONE_FMAX, nm));
+		return 0;
+	}
+	zone_fname[zone_fcount] = strzone(nm);
+	zone_fcount++;
+	return bitshift(1, zone_fcount - 1);
+};
+
 float(int track, float tracknum) Zone_AddTrack =
 {
 	local int zones, segs, seg, cps, cp, endz;
-	local float si, ci, nseg, ncp, type, cpn, rule, first, z;
+	local float si, ci, nseg, ncp, type, cpn, rule, first, z, fbit;
 
 	zones = json_find_object_child(track, "zones");
 
@@ -1582,14 +1628,24 @@ float(int track, float tracknum) Zone_AddTrack =
 			                         type, tracknum, si,
 			                         (type == ZONE_CHECKPOINT) ? cpn : 0))
 				return FALSE;
+			fbit = (first < zone_count) ? Zone_FilterBit(cp) : 0;
 			for (z = first; z < zone_count; z++)
+			{
 				zone_cp_rule[z] = rule;
+				zone_fbit[z] = fbit;
+			}
 		}
 	}
 
 	endz = json_find_object_child(zones, "end");
-	return Zone_AddRegionArray(json_find_object_child(endz, "regions"),
-	                           ZONE_END, tracknum, nseg, 0);
+	first = zone_count;
+	if (!Zone_AddRegionArray(json_find_object_child(endz, "regions"),
+	                         ZONE_END, tracknum, nseg, 0))
+		return FALSE;
+	fbit = (first < zone_count) ? Zone_FilterBit(endz) : 0;
+	for (z = first; z < zone_count; z++)
+		zone_fbit[z] = fbit;
+	return TRUE;
 };
 
 // Read the whole file in one go.  FILE_READNL makes fgets return the entire
@@ -1801,6 +1857,7 @@ void(vector mn, vector mx, float type, float seg, float cpn, float track) Zone_A
 	zone_td_pos[z]  = '0 0 0';
 	zone_td_yaw[z]  = 0;
 	zone_td_name[z] = "";
+	zone_fbit[z] = 0;
 
 	zone_pt[zone_ptcount + 0] = [mn_x, mn_y, 0];
 	zone_pt[zone_ptcount + 1] = [mx_x, mn_y, 0];
