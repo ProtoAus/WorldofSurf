@@ -21,6 +21,10 @@
 
 ## next
 
+### P2370 Larger player preview
+
+- The player appears a little larger in Customize so you can see the colours and details more easily.
+
 ### P2367 Ragdoll Man
 
 - Try Settings > Controls > Player models > Ragdoll Man for wall-crash tumbles without Quake. Pick Breaker, Pulse or Impact paint. Everyone keeps their own Body and Belt colours.

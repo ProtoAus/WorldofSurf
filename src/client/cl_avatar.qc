@@ -846,7 +846,7 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	  cl_defs.qc:714 says as much on VF_FOV's own declaration: "consider using
 	  afov instead".
 	*/
-	setproperty(VF_AFOV, 36);       // Patch 663: the body fills the card's column
+	setproperty(VF_AFOV, 31);       // Bring the preview closer without scaling the body separately from its hat.
 	addentity(av_prev);
 	Inv_GlowReset();
 	if (quake) QP_ItemsKit(av_prev, kit, santa, TRUE, TRUE);   // P2294: the head's Santa hat or crown, the aura
