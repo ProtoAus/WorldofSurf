@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2367 Ragdoll Man (15 Dec)
+
+- Settings > Controls > Player models: select Ragdoll Man, then try each paint and swap Body and Belt in `hud_player`. Which face reads best in a crowd? In chase view, surf, duck under a low ceiling and hit a wall. Check that the tumble and loose hats feel right. Check a friend's colours and crash from your own view.
+- With Quake installed, switch from Ragdoll Man to Quake and back to Stock mid-map. Without it, selecting Quake should keep the tumbles using Ragdoll Man. Your choice should not change a friend's selection.
+
 ## P2346 Lobby loading screen (14 Dec)
 
 - On Windows, join a lobby on a map you haven't played recently and stay through a map change. Check that the loading screen goes straight to the map, with no blank interval after "Receiving the game state". On a slow load you should see "Preparing the first frame". The animation can pause while shaders compile.

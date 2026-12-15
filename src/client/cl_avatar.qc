@@ -763,18 +763,20 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	if (quake)
 	{
 		if (av_prev.modelindex != qp_mi) setmodelindex(av_prev, qp_mi);
-		av_prev.scale = QP_StandingScale();
+		av_prev.skin = qp_skin;
+		av_prev.scale = qp_ragman ? 1 : QP_StandingScale();
 		av_prev.renderflags = QP_SWAPCOLORS;
 		av_prev.glowmod = '0 0 0';
 		av_prev.basebone = qp_spine;
 		av_prev.frame = av_prev.frame2 = av_prev.baseframe = av_prev.baseframe2 = QP_IDLE;
 		av_prev.lerpfrac = av_prev.baselerpfrac = 0;
 		org = feet + [0, 0, 24 * av_prev.scale];
-		mid = 28 * av_prev.scale;
+		mid = qp_ragman ? 34 : 28 * av_prev.scale;
 	}
 	else if (av_prev.renderflags & QP_SWAPCOLORS)
 	{
 		setmodel(av_prev, "models/player.iqm");
+		av_prev.skin = 0;
 		av_prev.scale = 0;
 		av_prev.renderflags = 0;
 		av_prev.basebone = av_prev.frame = av_prev.frame2 = av_prev.baseframe = av_prev.baseframe2 = 0;

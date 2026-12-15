@@ -285,16 +285,23 @@ void() MSet_Controls =
 	hit = MSet_Seg("set_jokes", cy, "off|on", cvar("hud_jokes") ? 1 : 0);
 	if (hit >= 0) MM_Seta("hud_jokes", ftos(hit));
 	// P2285: the engine's `quake` command mounts Steam files, so only local-level text may run it.
-	cy = MSet_Row("Quake player models", "Every player as a Quake soldier");
-	hit = MSet_Seg("set_quakemodels", cy, "off|on", cvar("cl_quake_player") ? 1 : 0);
+	cy = MSet_Row("Player models", "Ragdoll Man needs no Quake");
+	v = cvar("cl_quake_player");
+	hit = MSet_Seg("set_quakemodels", cy, "Stock|Quake|Ragdoll Man", v == 2 ? 2 : (v ? 1 : 0));
 	if (hit >= 0)
 	if (checkbuiltin(localcmd_local))
-		localcmd_local(hit ? "quake on\n" : "quake off\n");
+		localcmd_local(hit == 2 ? "seta cl_quake_player 2\n" : (hit ? "quake on\n" : "quake off\n"));
+	if (v == 2)
+	{
+		cy = MSet_Row("Ragdoll Man paint", "Uses Body and Belt colours");
+		hit = MSet_Seg("set_ragman_skin", cy, "Breaker|Pulse|Impact", bound(0, floor(cvar("cl_ragman_skin")), 2));
+		if (hit >= 0) MM_Seta("cl_ragman_skin", ftos(hit));
+	}
 	// P2294: the game code registers these; before a map has run they read as their defaults.
-	cy = MSet_Row("Crash ragdoll", "Quake models: ragdoll into walls, no joke text needed");
+	cy = MSet_Row("Crash ragdoll", "Tumble into walls");
 	hit = MSet_Seg("set_quakecrash", cy, "off|on", cvar_type("cl_quake_crash") ? (cvar("cl_quake_crash") ? 1 : 0) : 1);
 	if (hit >= 0) MM_Seta("cl_quake_crash", ftos(hit));
-	cy = MSet_Row("Fail ragdoll", "Quake models: leave a body where a fail teleport took you");
+	cy = MSet_Row("Fail ragdoll", "Leave a body on failure");
 	hit = MSet_Seg("set_quakefail", cy, "off|on", cvar("cl_quake_failragdoll") ? 1 : 0);
 	if (hit >= 0) MM_Seta("cl_quake_failragdoll", ftos(hit));
 	// P2301: only an engine that has the setting (its type flags include 8, an engine cvar)

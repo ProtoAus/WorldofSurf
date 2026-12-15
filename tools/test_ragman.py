@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Read the shipped IQM, not just the exporter. No Steam files or engine required."""
+from pathlib import Path
+from struct import unpack_from
+import unittest
+
+from PIL import Image, ImageChops
+
+import shipguard
+import updatefeed
+
+ROOT = Path(__file__).resolve().parents[1]
+ART = ROOT / 'ftesurf/models/ragman'
+RIG = ROOT / 'ftesurf/scripts/ragman.doll'
+MODEL = ART / 'ragman.iqm'
+SKINS = ('breaker', 'pulse', 'impact')
+
+
+class RagdollManTest(unittest.TestCase):
+    def setUp(self):
+        self.data = MODEL.read_bytes()
+        magic, *self.h = unpack_from('<16s27I', self.data)
+        self.assertEqual(magic, b'INTERQUAKEMODEL\0')
+        self.assertEqual(self.h[:2], [2, len(self.data)])
+        self.text = self.data[self.h[4]:self.h[4]+self.h[3]]
+
+    def rows(self, fmt, count, start):
+        from struct import Struct
+        record = Struct('<'+fmt)
+        return list(record.iter_unpack(self.data[start:start+count*record.size]))
+
+    def name(self, pos):
+        return self.text[pos:self.text.index(0, pos)].decode('ascii')
+
+    def test_geometry(self):
+        h = self.h
+        self.assertEqual(h[5], 1)  # one surface, even with all the visible joints
+        self.assertLess(h[10], 1500)
+        arrays = {kind: offset for kind, _, _, _, offset in self.rows('5I', h[7], h[9])}
+        pts = self.rows('3f', h[8], arrays[0])
+        norms = self.rows('3f', h[8], arrays[2])
+        bones = self.rows('4B', h[8], arrays[4])
+        self.assertEqual(set(self.rows('4B', h[8], arrays[5])), {(255, 0, 0, 0)})
+        self.assertLess(max(b[0] for b in bones), h[13])
+        for i, j, k in self.rows('3I', h[10], h[11]):
+            self.assertEqual(bones[i], bones[j])
+            self.assertEqual(bones[j], bones[k])
+            a, b, c = (u-v for u, v in zip(pts[j], pts[i]))
+            d, e, f = (u-v for u, v in zip(pts[k], pts[i]))
+            cross = (b*f-c*e, c*d-a*f, a*e-b*d)
+            self.assertLess(sum(u*v for u, v in zip(cross, norms[i])), 0, 'clockwise winding')
+        self.assertEqual(min(z for x, y, z in pts), -24)
+        self.assertLessEqual(max(abs(y) for x, y, z in pts), 16)
+        self.assertLess(max(z for x, y, z in pts) + 24, 69)
+
+    def test_rig_and_animation(self):
+        h = self.h
+        bones = self.rows('Ii10f', h[13], h[14])
+        points, names = [], []
+        for name, parent, x, y, z, *rest in bones:
+            self.assertEqual(rest, [0, 0, 0, 1, 1, 1, 1])
+            self.assertLess(parent, len(points))
+            p = points[parent] if parent != -1 else (0, 0, 24)
+            points.append(tuple(a+b for a, b in zip(p, (x, y, z))))
+            names.append(self.name(name))
+        self.assertEqual(points[names.index('Head')], (0, 0, 62))
+        self.assertLess(names.index('Foot_R'), names.index('Spine1'))
+        self.assertLess(names.index('Spine1'), names.index('Spine2'))
+        anims = self.rows('IIIfI', h[17], h[18])
+        self.assertEqual([self.name(a[0]) for a in anims],
+                         ['idle', *(f'stride{i}' for i in range(6)), 'carve', 'cheer'])
+        self.assertEqual([(a[1], a[2]) for a in anims], [(i, 1) for i in range(9)])
+        self.assertEqual(h[19], 9)
+        self.assertEqual(h[13], h[15])
+        poses = self.rows('iI20f', h[15], h[16])
+        self.assertEqual([p[0] for p in poses], [b[1] for b in bones])
+        self.assertEqual(sum(p[1].bit_count() for p in poses), h[20])
+        frames = self.rows(f'{h[20]}H', h[19], h[21])
+        self.assertEqual(len(set(frames)), 9)
+        for row in frames:
+            channels = iter(row)
+            for _, mask, *values in poses:
+                self.assertFalse(mask & ~0x78, 'only rotations vary')
+                quat = [values[i] + (values[10+i]*next(channels) if mask & 1 << i else 0) for i in range(3, 7)]
+                self.assertAlmostEqual(sum(v*v for v in quat), 1, places=4)
+        bodies, joined = {}, set()
+        for line in RIG.read_text().splitlines():
+            parts = line.split()
+            if parts[:1] == ['body']:
+                _, label, bone = parts
+                self.assertIn(bone, names)
+                self.assertNotIn(bone, bodies.values())
+                bodies[label] = bone
+            if parts[:1] == ['joint']:
+                _, _, parent, child = parts
+                self.assertIn(parent, bodies)
+                self.assertIn(child, bodies)
+                self.assertNotIn(child, joined)
+                # The child's pivot must belong to the nearest simulated ancestor.
+                i = bones[names.index(bodies[child])][1]
+                while i >= 0 and names[i] not in bodies.values():
+                    i = bones[i][1]
+                self.assertGreaterEqual(i, 0)
+                self.assertEqual(names[i], bodies[parent])
+                joined.add(child)
+        self.assertEqual(len(bodies), 11)
+        self.assertEqual(joined, set(bodies)-{'seat'})
+        self.assertEqual(bodies['chest'], 'Spine1')  # QP_SeedDoll pushes this body
+        # Box3D's distal self-contact filter matches lowercase label substrings.
+        self.assertEqual({b for b, bone in bodies.items() if bone.startswith('Lower')},
+                         {'lforearm', 'rforearm', 'lshin', 'rshin'})
+
+    def test_skins_and_ship_list(self):
+        h = self.h
+        name, length, start, tail = unpack_from('<4I', self.data, h[26])
+        self.assertEqual((self.name(name), length, tail), ('FTE_SKINS', 72, 0))
+        self.assertEqual(unpack_from('<3I', self.data, start), (3, 3, 3))
+        mats = self.rows('2I', 3, start+12)
+        self.assertEqual([self.name(i) for i, _ in mats], ['models/ragman/'+n for n in SKINS])
+        self.assertEqual(self.rows('2If', 3, start+36), [(i, 1, 1.) for i in range(3)])
+        files = [MODEL, RIG]
+        for style in SKINS:
+            textures = [ART / (style+part+'.tga') for part in ('', '_shirt', '_pants')]
+            files.extend(textures)
+            base, body, belt = [Image.open(p).convert('RGB') for p in textures]
+            self.assertEqual(base.size, (256, 256))
+            self.assertIsNone(ImageChops.multiply(body, belt).getbbox())
+            self.assertGreater(body.getpixel((224, 32))[0], 220)
+            self.assertGreater(belt.getpixel((32, 96))[0], 220)
+            for mask in body, belt:
+                self.assertIsNone(mask.crop((128, 128, 192, 192)).getbbox(), 'eyes are never tinted')
+        release = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
+        explicit = shipguard.ps_strings(shipguard.ps_array(release, 'ShipGameFiles'))
+        self.assertLess(sum(f.stat().st_size for f in files), 200*1024)
+        for path in files:
+            rel = path.relative_to(ROOT).as_posix()
+            self.assertIn(rel, explicit)
+            self.assertTrue(updatefeed.managed(rel), rel)
+
+
+if __name__ == '__main__':
+    unittest.main()

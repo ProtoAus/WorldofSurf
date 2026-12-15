@@ -1,6 +1,23 @@
-# Optional Quake remaster player
+# Ragdoll Man and the optional Quake player
 
-This requires the updated World of Surf engine and gamecode, and the Steam copy of Quake with `rerelease/id1/pak0.pak` installed. Turn it on in Settings > Controls > Quake player models, or at the World of Surf console:
+In **Settings > Controls > Player models**, choose **Stock** (default), **Quake** (try the mounted player, otherwise Ragdoll Man) or **Ragdoll Man** (always use the built-in player). This changes the players you see, not anyone else's setting. The **Crash ragdoll** switch works for both jointed models without joke screens. `cl_surf_camera 0` allows the automatic crash camera. Try `thirdperson` to see yourself, or `hud_player` to change Body and Belt colours.
+
+## Ragdoll Man
+
+No Steam purchase or mount required. Select **Ragdoll Man paint** under Controls, or use the console:
+
+```text
+seta cl_quake_player 2
+seta cl_ragman_skin 0
+```
+
+- **0 Breaker:** twin lights and a whitecap. **1 Pulse:** a signal visor and a bolt. **2 Impact:** crossed eyes and checkered cuffs. The paint is your preference for the whole lobby. Body colours the shells, Belt colours the joints, waist and trim. The visor stays readable. Crashes keep the paint they started with.
+- The idle visor centre sits at the hull roof: normally 62 units above the feet, 45 when ducked. The helmet rises another 6.7 units in the default standing pose. GoldSrc uses its own 72/36 hull heights. Surfing and running lean the torso. The Quake scale setting doesn't change this model or the movement hull.
+- `python -B tools/ragman.py --apply` rebuilds the original IQM, key poses and colour maps with Python and Pillow, without reading any retail assets. Omit `--apply` to check the generated files; `python -B tools/test_ragman.py` checks the exported mesh, rig and release list. The single surface uses rigid bone weights. The 11-body `scripts/ragman.doll` shares the existing warm-up, impact, camera and pile limits. There are no separate dropped props for Ragdoll Man. The older Quake CPU figures below are not Ragdoll Man timings.
+
+## Optional Quake remaster player
+
+The remaster look requires the Steam copy of Quake with `rerelease/id1/pak0.pak` installed. Choose **Quake** or at the World of Surf console:
 
 ```text
 quake
@@ -8,7 +25,7 @@ quake
 
 This saves the selection, mounts the Quake player mesh, skin, animation and fallback weapon sounds, and activates the Box3D backend built into the released Windows and Linux x64 clients. No standalone physics plugin is required. It does not mount the entire remaster `id1` directory or load Quake's gamecode. Use `quake off` to return to the stock player, or `fs_unload quake-player` to stop remounting the add-on as well. You can run `quake` after joining a map: the client attaches Box3D to the running map when the backend is available. `quake_player_status` reports the model, animation, shots and crash effects while in a map.
 
-The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. With Quake models on, every player you see is drawn as a Quake avatar in their own Body and Belt colours, whether or not they own Quake. Turn them off and every player is stock. The choice only changes your own screen; there is no server setting. On a lobby with the pose stream you see each player moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Players who don't own Quake can't turn it on, because the files come from your own Steam copy; they see every player stock. In `ghost` mode, when spectating, and in Jargon's preview, the body you left behind is drawn as the Quake avatar at `ghost_alpha`. Replay bodies and race ghosts are unchanged.
+The live body has blended idle/walk and upper-body weapon actions. First-person viewmodels and their sound path are unchanged. With Quake models on, every player you see is drawn as a Quake avatar in their own Body and Belt colours, whether or not they own Quake. Turn them off and every player is stock. The choice only changes your own screen; there is no server setting. On a lobby with the pose stream you see each player moving and firing, and hear positional weapon sounds. Gunfire follows accepted server shots, not clicks that the server rejects; cosmetic footsteps follow the received movement and prefer mounted CS:S samples, with a quiet Quake landing sample as a fallback. Portal shots keep their existing sound path. Without a usable Quake mount you see Ragdoll Man instead; `quake_player_status` shows the resolved model. In `ghost` mode, when spectating, and in Jargon's preview, the body you left behind is drawn as the selected avatar at `ghost_alpha`. Replay bodies and race ghosts are unchanged.
 
 ## Items and the skin
 
@@ -42,7 +59,7 @@ These are client-only and cosmetic; they don't change movement or runs.
 - `physics_box3d_maxlinearspeed` (default `0`, Box3D's own limit of about 16,000 units/s) caps body speed. Set it before loading a map.
 - How fast the body leaves the wall comes from your impact, not a setting: up to 72% of 260 units/s along the wall, vertical speed held between -245 and 165, plus 30 to 105 units/s away from the wall for harder hits.
 
-### CPU cost
+### CPU cost of the Quake model
 
 A body costs physics time only while it moves: one falling crash body takes about 0.15 ms per step (about 1.5% of one core at 100 steps per second), and a settled pile costs nothing. The expensive moment is a new crash landing on a pile, because it wakes every body it touches. In the P2279 rig (one wall, 13 crash scenes, 202 bodies), a crash woke up to 169 bodies for 2-3 seconds at about 2 ms per step, a fifth of one core. Measured on Linux beside another session's rig, so treat these as ratios:
 

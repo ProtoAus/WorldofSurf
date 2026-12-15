@@ -163,6 +163,7 @@ float(entity e) QP_RemoteStart =
 	e.colormap = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
+	e.skin = qp_skin;
 	e.basebone = qp_spine;
 	if (!e.qr_haspose)
 	{
@@ -171,7 +172,7 @@ float(entity e) QP_RemoteStart =
 		e.baseframe = e.baseframe2 = QP_RUN;
 	}
 	live = e.qr_haspose ? world : Body_Find(e.qr_slot - 1);
-	// P2294: a ducked body too (its 0.85 scale), as the local doll; an older engine's doll is standing size only.
+	// Take the live scale even when ducked; an older engine's doll is standing size only.
 	if (live && live.modelindex == qp_mi && (!live.qp_ducked || checkbuiltin(skel_ragupdate_scaled)) && live.scale > 0)
 	if (vlen(live.origin - (e.qr_org + ('0 0 24' + e.qr_normal * 16) * live.scale)) < 36 * live.scale)
 	{

@@ -320,7 +320,13 @@ void() AN_Body =
 	local entity b;
 
 	st = AN_OFF;
-	if (cvar("cl_quake_player"))
+	if (qp_ragman || cvar("cl_quake_player") == 2)
+	{
+		st = qp_ragman ? AN_OK : (qp_checked ? AN_FAILED : AN_PENDING);
+		AN_Add("your player body (Ragdoll Man)", "World of Surf", QP_RAGMAN, st,
+		       qp_checked == 1 ? "Quake unavailable" : "built in", "stock body shown");
+	}
+	else if (cvar("cl_quake_player"))
 	{
 		if (qp_mi) st = AN_OK;
 		else if (!qp_checked) st = AN_PENDING;
@@ -333,7 +339,7 @@ void() AN_Body =
 		AN_Add("your player body", "World of Surf", "models/player.iqm", AN_OK, "built in", "");
 	if (qp_mi)
 		return;
-	// Other players' Quake bodies draw only with yours loaded (Body_Draw: qp_mi && PBL_QUAKE).
+	// No skeletal rig resolved; the viewer sees stock players.
 	n = 0;
 	for (b = pb_list; b; b = b.pb_nextbody)
 		if (b.pb_lf & PBL_QUAKE)

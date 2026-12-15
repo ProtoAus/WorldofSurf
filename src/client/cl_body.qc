@@ -220,6 +220,7 @@ float() Body_Predraw =
 	else if (duck != self.pb_duck)
 	{
 		self.pb_duck = duck;
+		self.skin = 0;
 		self.scale = 0;
 		self.basebone = self.frame = self.frame2 = self.lerpfrac = 0;
 		self.qp_dtbase = self.qp_shotat = self.qp_burst = 0;
@@ -274,9 +275,9 @@ float() Body_Predraw =
 		self.pb_trailok = FALSE;
 	if (quake)
 	{
-		self.forceshader = 0; // use the MD5 material and the owner's existing colormap
+		self.forceshader = 0; // use the model material and the owner's existing colormap
 		self.glowmod = '0 0 0';
-		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) org_z -= 36;
+		org = QP_Feet(org, duck == 1);
 		QP_Pose(self, org, self.pb_rang_y, self.pb_rfl & PBF_GROUND, duck == 1,
 		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)

@@ -728,10 +728,11 @@ void(entity e) Xmas_HatQuake =
 	if (!QP_HeadFrame(e)) return;
 	// The bent tip (the model's +x) hangs toward the back of the head, pompom showing behind.
 	fwd = -qp_headfwd;
-	xh_wear.origin = qp_headpos + (qp_headup * 5 + qp_headfwd * 1.2) * e.scale;
+	if (qp_ragman) xh_wear.origin = qp_headpos + qp_headup * (5.6 * e.scale);
+	else xh_wear.origin = qp_headpos + (qp_headup * 5 + qp_headfwd * 1.2) * e.scale;
 	a = vectoangles(fwd, qp_headup);
 	xh_wear.angles = [-a_x, a_y, a_z];        // models take pitch negated (r_meshpitch -1)
-	xh_wear.scale = 0.62 * e.scale;
+	xh_wear.scale = QP_SANTA_SCALE * e.scale;
 	xh_wear.alpha = (e.alpha > 0) ? e.alpha : 1;
 	xh_wear.renderflags = e.renderflags & ~QP_SWAPCOLORS;
 	addentity(xh_wear);
@@ -801,7 +802,7 @@ void(float slot, entity scene, vector at, vector vel, vector normal) Hats_KnockO
 	if (scene && QP_HeadFrame(scene))
 	{
 		sc = scene.scale;
-		at = qp_headpos + qp_headup * (4 * sc);
+		at = qp_headpos + qp_headup * ((qp_ragman ? 5.6 : 4) * sc);
 		from = scene.origin;
 	}
 	else
@@ -832,12 +833,12 @@ void(float slot, entity scene, vector at, vector vel, vector normal) Hats_KnockO
 	{
 		kit = Inv_Public(slot);
 		h.xh_crown = kit_z;
-		h.xh_rad = qp_mi ? 4.9 * sc : 11;     // as worn (QP_CrownQuake, P2322)
+		h.xh_rad = qp_mi ? QP_CROWN_RAD * sc : 11;     // as worn (QP_CrownQuake, P2322)
 	}
 	else
 	{
 		setmodel(h, "models/christmas/santa.iqm");
-		h.scale = qp_mi ? 0.62 * sc : 1;      // as it was worn (Xmas_HatQuake)
+		h.scale = qp_mi ? QP_SANTA_SCALE * sc : 1;      // as it was worn (Xmas_HatQuake)
 	}
 	h.origin = at;
 	// P2294: a pop up and a little off the wall, sliding along it as the body does (QP_SeedDoll: 72% of at most

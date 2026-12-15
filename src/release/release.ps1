@@ -261,6 +261,18 @@ $QuakePayload = @(
     'notices/box3d.txt'
 )
 $ShipGameFiles = @(
+    # P2367: original Ragdoll Man. The model globs don't descend into subdirectories.
+    'ftesurf/models/ragman/ragman.iqm'
+    'ftesurf/models/ragman/breaker.tga'
+    'ftesurf/models/ragman/breaker_shirt.tga'
+    'ftesurf/models/ragman/breaker_pants.tga'
+    'ftesurf/models/ragman/pulse.tga'
+    'ftesurf/models/ragman/pulse_shirt.tga'
+    'ftesurf/models/ragman/pulse_pants.tga'
+    'ftesurf/models/ragman/impact.tga'
+    'ftesurf/models/ragman/impact_shirt.tga'
+    'ftesurf/models/ragman/impact_pants.tga'
+    'ftesurf/scripts/ragman.doll'
     # P2251: authored descriptors and rigs only; cfg/quake_player.cfg is covered by $ShipGlobs.
     'ftesurf/models/wos_quake/avatar.md5'
     'ftesurf/models/wos_quake/crash.md5'

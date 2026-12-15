@@ -1,6 +1,7 @@
 #define QP_MODEL "models/wos_quake/avatar.md5"
 #define QP_ANIM "progs/wos_quake/player.md5anim"
-#define QP_DOLL "scripts/wos_quake/player.doll"
+#define QP_RAGMAN "models/ragman/ragman.iqm"
+#define QP_DOLL (qp_ragman ? "scripts/ragman.doll" : "scripts/wos_quake/player.doll")
 #define QP_CRASHMODEL "models/wos_quake/crash.md5"
 #define QP_GUNMODEL "models/wos_quake/gun.md5"
 #define QP_AXEMODEL "models/wos_quake/axe.md5"
@@ -8,8 +9,11 @@
 // remaster's indexed MD5 skin uses its top ramp for the body and the lower
 // ramp around the waist. Leave unindexed gear and other avatar types alone.
 #define QP_SWAPCOLORS 32768
-#define QP_RUN 7       // remaster frame 6; the EXTERNALANIM bind pose is frame 0
-#define QP_IDLE 13
+// ragman.py: idle, six distance-keyed strides, carve and an upper-body cheer.
+#define QP_RUN (qp_ragman ? 1 : 7)
+#define QP_IDLE (qp_ragman ? 0 : 13)
+#define RM_CARVE 7
+#define RM_CHEER 8
 #define QP_AXE 120
 #define QP_ROCKET 108
 #define QP_SHOT 114
@@ -27,6 +31,10 @@ float(string name) precache_decal = #0:precache_decal;
 void(float seat, string key, string value) setlocaluserinfo = #0:setlocaluserinfo;
 float qp_mi, qp_spine, qp_hip, qp_chest, qp_checked, qp_advertised, qp_remote_advertised;
 float qp_mount_retry, qp_physics_retry;
+float qp_ragman, qp_skin;   // resolved rig and paint, not the requested mode in qp_checked
+float qp_centered, qp_rmstand, qp_rmduck;
+#define QP_CROWN_RAD (qp_ragman ? 7.2 : 4.9)
+#define QP_SANTA_SCALE (qp_ragman ? 0.88 : 0.62)
 float qp_headpose;
 void() QP_RemoteReset;
 void() QP_PileReset;
@@ -91,6 +99,7 @@ void() QP_Register =
 {
 	qp_advertised = qp_remote_advertised = -1;
 	registercvar("cl_quake_player", "0", CVAR_ARCHIVE);
+	registercvar("cl_ragman_skin", "0", CVAR_ARCHIVE);
 	registercvar(QP_SCALE_CVAR, QP_SCALE_DEFAULT, CVAR_ARCHIVE);
 	registercvar("cl_quake_pileup", "0", CVAR_ARCHIVE);
 	registercvar("cl_quake_pileup_live", "4", CVAR_ARCHIVE); // P2279: newest pile scenes a crash can still move
@@ -173,6 +182,7 @@ void() QP_Reset =
 	qp_ghost = world;
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = 0;
+	qp_ragman = qp_skin = 0;
 	qp_mount_retry = qp_physics_retry = 0;
 	qp_bodymi = qp_gunmi = qp_axemi = 0;
 	QP_WarmFree();                              // P2294
@@ -211,49 +221,81 @@ void() QP_WarmBlood =
 		print(sprintf("quake player: preloaded %g blood materials\n", qp_blood_count));
 };
 
+void(float ragman) QP_LoadPlayer =
+{
+	local string model, last;
+	model = ragman ? QP_RAGMAN : QP_MODEL;
+	qp_self = spawn();
+	precache_model(model);
+	setmodel(qp_self, model);
+	qp_spine = gettagindex(qp_self, "Spine1");
+	qp_hip = gettagindex(qp_self, "Hip");
+	qp_chest = gettagindex(qp_self, "Spine2");
+	last = frametoname(qp_self.modelindex, ragman ? RM_CHEER : 143);
+	if (qp_hip <= 0 || qp_chest <= 0 || qp_spine <= 1 || !strlen(last) || (ragman && strcmp(last, "cheer")))
+	{
+		print(sprintf("Player rig %s did not load (model %g, spine %g, last frame '%s')\n",
+		              model, qp_self.modelindex, qp_spine, last));
+		remove(qp_self);
+		qp_self = world;
+		return;
+	}
+	qp_mi = qp_self.modelindex;
+	qp_ragman = ragman;
+	if (ragman) return;  // same unarmed mesh for live play and physics
+	precache_model(QP_CRASHMODEL);
+	precache_model(QP_GUNMODEL);
+	precache_model(QP_AXEMODEL);
+	setmodel(qp_self, QP_CRASHMODEL); qp_bodymi = qp_self.modelindex;
+	setmodel(qp_self, QP_GUNMODEL); qp_gunmi = qp_self.modelindex;
+	setmodel(qp_self, QP_AXEMODEL); qp_axemi = qp_self.modelindex;
+	setmodelindex(qp_self, qp_mi);
+};
+
+// GoldSrc sends the centre of a 72/36 unit hull; Source sends feet.
+vector(vector pos, float duck) QP_Feet =
+{
+	if (qp_centered) pos_z -= (duck ? 18 : 36);
+	return pos;
+};
+
 void() QP_Refresh =
 {
-	local float want;
-	want = (cvar("cl_quake_player") != 0);
-	if (!want)
+	local float want, mounted, h;
+	want = cvar("cl_quake_player");
+	if (want && want != 2) want = 1;
+	if (want != qp_checked || (qp_mount_retry > 0 && cltime >= qp_mount_retry))
 	{
-		if (qp_checked) QP_Reset();
-	}
-	else if (!qp_checked || (qp_mount_retry > 0 && cltime >= qp_mount_retry))
-	{
-		if (QP_Exists("progs/wos_quake/player.md5mesh") && QP_Exists(QP_ANIM) && QP_Exists("progs/wos_quake/player_00_00.lmp"))
+		mounted = FALSE;
+		if (want == 1)
+		if (QP_Exists("progs/wos_quake/player.md5mesh"))
+			mounted = (QP_Exists(QP_ANIM) && QP_Exists("progs/wos_quake/player_00_00.lmp"));
+		// A missing late mount or explicitly picking the fallback is not a rig change.
+		if (want && qp_ragman && !mounted)
+			qp_checked = want;
+		else if (want != qp_checked || mounted)
 		{
-			qp_mount_retry = 0;
-			qp_self = spawn();
-			precache_model(QP_MODEL);
-			setmodel(qp_self, QP_MODEL);
-			qp_spine = gettagindex(qp_self, "Spine1");
-			qp_hip = gettagindex(qp_self, "Hip");
-			qp_chest = gettagindex(qp_self, "Spine2");
-			if (qp_hip > 0 && qp_chest > 0 && qp_spine > 1 && frametoname(qp_self.modelindex, 143) != "")
+			if (qp_checked) QP_Reset();
+			qp_checked = want;
+			if (mounted) QP_LoadPlayer(FALSE);
+			if (want && !qp_mi)
 			{
-				qp_mi = qp_self.modelindex;
-				precache_model(QP_CRASHMODEL);
-				precache_model(QP_GUNMODEL);
-				precache_model(QP_AXEMODEL);
-				setmodel(qp_self, QP_CRASHMODEL); qp_bodymi = qp_self.modelindex;
-				setmodel(qp_self, QP_GUNMODEL); qp_gunmi = qp_self.modelindex;
-				setmodel(qp_self, QP_AXEMODEL); qp_axemi = qp_self.modelindex;
-				setmodelindex(qp_self, qp_mi);
+				if (QP_Exists(QP_RAGMAN)) QP_LoadPlayer(TRUE);
+				if (!qp_mi) print("Ragdoll Man unavailable; using the stock body.\n");
+				else if (want == 1) print("Quake player unavailable; using Ragdoll Man.\n");
 			}
-			else
-				print(sprintf("Quake player rig did not load (model %g, spine %g, last frame '%s')\n",
-				              qp_self.modelindex, qp_spine, frametoname(qp_self.modelindex, 143)));
 		}
-		else
-		{
-			// Recheck quietly after a late filesystem mount, even if the
-			// preference was already set when the map started.
-			if (!qp_checked)
-				print("Quake player unavailable; using the stock body. Mount Quake remaster: fs_load quake-player.\n");
-			qp_mount_retry = cltime + 1;
-		}
-		qp_checked = TRUE;
+		qp_mount_retry = (want == 1 && !mounted) ? cltime + 1 : 0;
+	}
+	if (qp_mi) qp_centered = FS_MovementProfileGoldSrc(serverkey("*movementprofile"));
+	if (qp_ragman)
+	{
+		// Read the hull once per view, not once per player. Visor centre is 62 above the soles.
+		qp_skin = bound(0, floor(cvar("cl_ragman_skin")), 2);
+		h = qp_centered ? 72 : serverkeyfloat("pm_standheight");
+		qp_rmstand = (h > 0 ? h : 62) / 62;
+		h = qp_centered ? 36 : serverkeyfloat("pm_duckheight");
+		qp_rmduck = (h > 0 ? h : 45) / 62;
 	}
 	if (qp_mi && cltime >= qp_physics_retry && QP_Chase() && cvar("cl_quake_ragdoll") && !cvar_type("physics_box3d_unitscale"))
 	if (checkbuiltin(quake_player_physics))
@@ -267,7 +309,7 @@ void() QP_Refresh =
 		qp_advertised = want;
 		// Clear the legacy shot opt-in so older servers cannot send the
 		// ambiguous bit-32 suffix to a reader that treats it as ramp only.
-		// P2285 _qall: this reader draws every player as Quake and expects the lobby to send it the
+		// P2285 _qall: this reader draws every player as a skeletal model and expects the lobby to send it the
 		// crashes and shots of players without the mount too.
 		if (checkbuiltin(setlocaluserinfo))
 		{
@@ -291,6 +333,7 @@ void() QP_Refresh =
 float() QP_StandingScale =
 {
 	local float s;
+	if (qp_ragman) return qp_rmstand;
 	// Older engines cannot match a scaled skin to the physics rig.
 	if (!checkbuiltin(skel_ragupdate_scaled)) return 1;
 	s = cvar(QP_SCALE_CVAR);
@@ -316,6 +359,13 @@ vector(entity e, float tag) QP_Tag =
 
 void() QP_Status =
 {
+	local vector eye;
+	print(sprintf("player model: %s, requested %g, skin %g\n", qp_ragman ? "Ragdoll Man" : (qp_mi ? "Quake" : "stock"), qp_checked, qp_skin));
+	if (qp_ragman && qp_self)
+	{
+		eye = QP_Tag(qp_self, gettagindex(qp_self, "Head")) - qp_self.origin;
+		print(sprintf("Ragdoll Man: visor %.2f above feet, scale %.4f, duck %g\n", eye_z + 24 * qp_self.scale, qp_self.scale, qp_self.qp_ducked));
+	}
 	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
 	              qp_mi != 0, qp_self ? qp_self.baseframe : 0, qp_self ? qp_self.frame : 0, QP_Chase(),
 	              cvar_type("physics_box3d_unitscale") != 0, qp_doll != world, qp_dolls));
@@ -359,6 +409,7 @@ string(entity e) QP_ShotSound =
 	else if (e.qp_weapon == FS_WEAPON_SCOUT) sample = "weapons/scout/scout_fire-1.wav";
 	else sample = "weapons/glock/glock18-1.wav";
 	if (QP_Exists(strcat("sound/", sample))) return sample;
+	if (qp_ragman) return "";
 	sample = e.qp_weapon == FS_WEAPON_KNIFE ? "wos_quake/axe.wav" : "wos_quake/shot.wav";
 	return QP_Exists(strcat("sound/", sample)) ? sample : "";
 };
@@ -371,8 +422,10 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 	local vector delta;
 	local string step, snow;
 	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
+	e.skin = qp_skin;
 	e.qp_ducked = ducked != 0;
-	e.scale = QP_StandingScale() * (ducked ? 0.85 : 1);
+	if (qp_ragman) e.scale = ducked ? qp_rmduck : qp_rmstand;
+	else e.scale = QP_StandingScale() * (ducked ? 0.85 : 1);
 	setorigin(e, feet + [0, 0, 24 * e.scale]);
 	e.angles = [0, yaw, 0];
 	dt = cltime - e.qp_dtbase;
@@ -396,7 +449,7 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 	}
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
 	a = QP_IDLE; b = a; frac = 0;
-	if (!grounded) { a = QP_RUN + 2; b = a; }
+	if (!grounded) { a = qp_ragman ? RM_CARVE : QP_RUN + 2; b = a; }
 	else if (e.qp_motion > 15)
 	{
 		f = floor(e.qp_phase);
@@ -422,14 +475,23 @@ void(entity e, vector feet, float yaw, float grounded, float ducked, float reset
 				pointsound(feet, snow, volume * 0.3, ATTN_NORM);
 			else if (QP_Exists(strcat("sound/", step)))
 				pointsound(feet, step, volume * 0.28, ATTN_NORM);
-			else if (QP_Exists("sound/wos_quake/step.wav"))
+			else if (!qp_ragman)
+			if (QP_Exists("sound/wos_quake/step.wav"))
 				pointsound(feet, "wos_quake/step.wav", volume * 0.16, ATTN_NORM);
 		}
 	}
 
 	if (!e.qp_shotat) return;
 	shotage = max(0, cltime - e.qp_shotat);
-	if (shotage < QP_FIRETIME)
+	if (qp_ragman)
+	{
+		if (shotage < QP_FIRETIME)
+		{
+			e.frame2 = RM_CHEER;
+			e.lerpfrac = sin(shotage * (3.141593 / QP_FIRETIME));
+		}
+	}
+	else if (shotage < QP_FIRETIME)
 	{
 		fire = QP_SHOT;
 		if (e.qp_weapon == FS_WEAPON_KNIFE) fire = QP_AXE;
@@ -700,7 +762,7 @@ float() QP_CanStartDoll =
 {
 	if (!qp_mi || !QP_Chase() || !cvar("cl_quake_ragdoll")) return FALSE;
 	if (!checkbuiltin(skel_ragupdate)) return FALSE;
-	// P2294: ducked too. The scaled doll (0.85 of standing) needs skel_ragupdate_scaled; an older engine's
+	// P2294: ducked too. The scaled doll needs skel_ragupdate_scaled; an older engine's
 	// authored shapes are standing size only.
 	if ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) && !checkbuiltin(skel_ragupdate_scaled)) return FALSE;
 	if (!QP_Exists(QP_DOLL)) return FALSE;
@@ -718,6 +780,7 @@ void() QP_StartDoll =
 	qp_doll.colormap = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
+	qp_doll.skin = qp_skin;
 	qp_doll.scale = qp_hitscale;
 	// Clear the wall before the first solve, including limbs ahead of the chest.
 	setorigin(qp_doll, qp_wallorg + ('0 0 24' + qp_wallnormal * 16) * qp_doll.scale);
@@ -947,8 +1010,8 @@ float(entity e) QP_HeadFrame =
 	  poses swing about (and 27 degrees off the skull's up at rest), and the crown ring sat 1.2 up at radius 4.4 inside a
 	  4.5-wide skull, so it z-fought the head. A rig whose frame disagrees with its neck keeps the old reading.*/
 	h = QP_Tag(e, qp_hd_head[i]);
-	up = -v_right;
-	fw = v_up;
+	up = qp_ragman ? v_up : -v_right;
+	fw = qp_ragman ? v_forward : v_up;
 	n = QP_Tag(e, qp_hd_neck[i]);
 	e.skeletonindex = skeleton;
 	nu = (vlen(h - n) > 0.5) ? normalize(h - n) : '0 0 1';
@@ -973,8 +1036,14 @@ float(entity e) QP_HeadFrame =
 void(entity e, float hat) QP_CrownQuake =
 {
 	if (!QP_HeadFrame(e)) return;
+	if (qp_ragman)
+	{
+		Inv_CrownAt(qp_headpos + qp_headup * (5.6 * e.scale), qp_headup, qp_headfwd, QP_CROWN_RAD * e.scale, 7 * e.scale,
+		            hat, (e.alpha > 0) ? e.alpha : 1);
+		return;
+	}
 	// P2322: seated round the top of the skull (its centre is 0.7 ahead of the joint; 4.5 wide there), not inside it.
-	Inv_CrownAt(qp_headpos + (qp_headup * 4.5 + qp_headfwd * 0.7) * e.scale, qp_headup, qp_headfwd, 4.9 * e.scale, 5.6 * e.scale,
+	Inv_CrownAt(qp_headpos + (qp_headup * 4.5 + qp_headfwd * 0.7) * e.scale, qp_headup, qp_headfwd, QP_CROWN_RAD * e.scale, 5.6 * e.scale,
 	            hat, (e.alpha > 0) ? e.alpha : 1);
 };
 
@@ -1010,6 +1079,7 @@ void() QP_SelfItems =
 	setorigin(qp_selfaura, qp_self.origin);
 	qp_selfaura.angles = qp_self.angles;
 	qp_selfaura.scale = qp_self.scale;
+	qp_selfaura.skin = qp_self.skin;
 	qp_selfaura.colormap = qp_self.colormap;
 	qp_selfaura.renderflags = qp_self.renderflags & ~RF_EXTERNALMODEL;
 	qp_selfaura.basebone = qp_self.basebone;
@@ -1093,6 +1163,7 @@ void() QP_WarmSounds =
 	local string snd;
 	for (i = 0; i < 25; i += 1)
 	{
+		if (qp_ragman && i >= 20) break;
 		if (i < 3) snd = sprintf("physics/flesh/flesh_impact_hard%g.wav", i + 1);
 		else if (i < 6) snd = sprintf("physics/body/body_medium_impact_soft%g.wav", i - 2);
 		else if (i < 9) snd = sprintf("physics/concrete/concrete_impact_hard%g.wav", i - 5);
@@ -1209,6 +1280,7 @@ void() QP_WarmDraw =
 		if (!mi) continue;
 		e[i] = spawn();
 		setmodelindex(e[i], mi);
+		e[i].skin = qp_skin;
 		e[i].colormap = player_localnum + 1;
 		e[i].renderflags = QP_SWAPCOLORS;
 		e[i].basebone = qp_spine;
@@ -1258,12 +1330,14 @@ void() QP_WarmDraw =
 // feet are the stand-in's feet, so GoldSrc needs the same hull-centre fix as QP_SelfFrame.
 float(vector feet, float yaw) QP_DrawGhost =
 {
+	local float duck;
 	if (!qp_mi) return FALSE;
 	if (!qp_ghost) qp_ghost = spawn();
-	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
+	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
+	feet = QP_Feet(feet, duck);
 	qp_ghost.colormap = player_localnum + 1;
 	qp_ghost.renderflags = QP_SWAPCOLORS;
-	QP_Pose(qp_ghost, feet, yaw, pmove_onground, getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED, FALSE, FALSE);
+	QP_Pose(qp_ghost, feet, yaw, pmove_onground, duck, FALSE, FALSE);
 	qp_ghost.alpha = cvar("ghost_alpha");
 	addentity(qp_ghost);
 	QP_Items(qp_ghost, player_localnum, TRUE);   // P2294: aura, crown or Santa hat, as the stock stand-in wears them
@@ -1310,9 +1384,8 @@ void(float liveview) QP_SelfFrame =
 	}
 	qp_selfstat = wev;
 	ang = getproperty(VF_CL_VIEWANGLES);
-	feet = pmove_org;
-	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
+	feet = QP_Feet(pmove_org, duck);
 	qp_self.colormap = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
 	QP_FailTrack(feet);             // P2294: before this frame's pose replaces the one a jump leaves behind

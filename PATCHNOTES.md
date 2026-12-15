@@ -21,6 +21,11 @@
 
 ## next
 
+### P2367 Ragdoll Man
+
+- Try Settings > Controls > Player models > Ragdoll Man for wall-crash tumbles without Quake. Pick Breaker, Pulse or Impact paint. Everyone keeps their own Body and Belt colours.
+- Already using Quake? If its player can't load, Ragdoll Man steps in. Choose Stock to go back to the original look.
+
 ### P2363 Fewer first-run freezes in Vulkan
 
 - Vulkan now prepares common Source map materials during loading, so entering a new area is less likely to freeze your run. Maps can take a little longer to load. Set vk_source_world_warm to 0 to turn this off.
