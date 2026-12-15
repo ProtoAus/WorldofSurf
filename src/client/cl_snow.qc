@@ -13,6 +13,9 @@
 float() Winter_ThemeActive; // later winter module: cached, map-specific opt-out
 float() Xmas_On;
 void() Xmas_Lost;
+// Set by CSQC_RendererRestarted before Snow_Lost. The requested renderer
+// can be empty, pending a restart, or different after driver fallback.
+float snow_gl;
 entity snow_ent, snow_ent2;
 string snow_model;
 float snow_active;
@@ -429,7 +432,7 @@ void() Snow_Lost =
 		Snow_MakeShader();
 	// The image before the shader naming it: a shader made first keeps a failed placeholder, and
 	// shaderforname returns that cached shader from then on. The startup restart comes before both.
-	if (snow_mtex)
+	if (snow_gl && snow_mtex)
 	{
 		Snow_MaskUpload();
 		Snow_MakeRollingShader();
@@ -502,8 +505,8 @@ void() Snow_Frame =
 	mode = 0;
 	if (!cvar("r_snow_indoor"))
 	{
-		if (Milk_Supported() && snow_v2) mode = 2;
-		else mode = (snow_shader != "") ? 1 : ((Milk_Supported() && snow_rolls) ? 2 : 0);
+		if (snow_gl && snow_v2) mode = 2;
+		else mode = (snow_shader != "") ? 1 : ((snow_gl && snow_rolls) ? 2 : 0);
 	}
 	if (mode == 2)
 	{

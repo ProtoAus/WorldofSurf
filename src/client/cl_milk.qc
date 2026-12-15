@@ -191,6 +191,7 @@ void(string rendererdescription) CSQC_RendererRestarted =
 	ui_font_gen = ui_font_gen + 1;  // Patch 863: the fonts were baked again
 	HC_Lost();                      // Patch 871
 	Inv_GlowLost();                 // P1230: the aura's and crown's materials and targets
+	snow_gl = (strstrofs(rendererdescription, "OpenGL", 0) >= 0 || strstrofs(rendererdescription, "EGL", 0) == 0);
 	Snow_Lost();                    // P1286: the map's snow shader
 	Winter_Load();                  // P1317: rebuild terrain force-shader handles after vid_restart
 	Weather_Load();                 // same cold path, also replaces sky/ice force-shader handles

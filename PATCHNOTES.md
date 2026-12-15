@@ -27,6 +27,10 @@
 - LateWarp no longer limits how far you can turn or move between frames. Try Overscan if the edges stretch on fast turns. You can also adjust Sync wait, the depth grid and how the viewmodel follows your turns.
 - Presenter cap can leave 10 or 20 FPS below refresh when Adaptive Sync is detected. At 360 Hz, Hz - 20 targets 340 FPS. Your saved game cap stays unchanged.
 
+### P2374 Ground snow in Vulkan
+
+- Christmas mode now adds snow to eligible floors and terrain on Source maps in Vulkan. Adjust it with r_xmas_floor from 0 to 1. Snow that deforms underfoot still requires OpenGL.
+
 ### P2373 Faster water in Vulkan
 
 - Moving past water can now reuse reflections and underwater views instead of redrawing both every frame. Distant water also skips an extra draw when the map no longer needs it.

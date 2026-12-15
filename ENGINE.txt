@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2375: remove LateWarp turn and distance caps and give its controls a Graphics tab (client engine and QC).
+# P2374: ground snow on Vulkan Source maps, renderer-aware patch reset (client engine and QC).
 # P2373: reuse water reflections and refraction during motion (Vulkan client engine).
 # P2372: ragdoll settings, old config aliases, crash carry, reactive visors and breakaway parts (client engine, QC, menu and art).
 # P2371: AMD FSR 1 upscaling on Vulkan, r_upscale (Vulkan client engine and menu).
@@ -1110,7 +1111,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   1465986995542319aa7aca036deb25309bfce049
+commit   eec261b700cade5b0ed6c1d12aa9a7609637b9a4
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1122,7 +1123,7 @@ commit   1465986995542319aa7aca036deb25309bfce049
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2373
+tag      patch-2374
 patch    2375
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
