@@ -208,6 +208,10 @@ void() CSQC_WorldLoaded =
 	// carry an env_fog_controller and 169 a sky_camera, and NONE of the 1337 put
 	// fog keys on worldspawn -- which is the only place the engine's own fog
 	// parser looks -- so until this ran, every fogged map drew flat.  cl_fog.qc.
+	// The fallback fog needs this map's season before shader preparation, not
+	// the last frame's cached value. Authored fog still takes precedence.
+	Xmas_Date();
+	xmas_on = Xmas_On();
 	Fog_LoadFromWorld();
 	Fog_EventWorld();
 

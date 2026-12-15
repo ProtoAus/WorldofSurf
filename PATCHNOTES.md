@@ -40,6 +40,10 @@
 
 - The player appears a little larger in Customize so you can see the colours and details more easily.
 
+### P2369 Fewer stutters in winter
+
+- With Christmas effects on, OpenGL now prepares shaders for the winter haze while the map loads. This cuts first-run stutters on maps such as Fairy and Pantheon.
+
 ### P2367 Ragdoll Man
 
 - Try Settings > Controls > Player models > Ragdoll Man for wall-crash tumbles without Quake. Pick Breaker, Pulse or Impact paint. Everyone keeps their own Body and Belt colours.

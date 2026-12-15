@@ -3,6 +3,7 @@
 # P2372: ragdoll settings, old config aliases, crash carry, reactive visors and breakaway parts (client engine, QC, menu and art).
 # P2371: AMD FSR 1 upscaling on Vulkan, r_upscale (Vulkan client engine and menu).
 # P2370: larger player customizer preview (client QC).
+# P2369: select seasonal fallback fog before shader preparation (client QC).
 # P2368: LateWarp timing, movement, adaptive headroom and live Graphics rows (client engine and QC).
 # P2367: built-in Ragdoll Man player, paints and crash rig (QC and art).
 # P2366: off-camera walls block sunlight in all shadow cascades (Vulkan client engine).
