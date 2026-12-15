@@ -46,7 +46,8 @@ float *snow_mtop;
 float *snow_mden;
 float *snow_mvis;           // 1 in the PVS, 0 not, as of epoch snow_mvep
 float *snow_mvep;
-int   *snow_ring;           // window offsets nearest first: (dx + 32) * 256 + (dy + 32)
+float *snow_ringx;          // P2361: signed offsets in visit order, nearest first
+float *snow_ringy;
 float snow_mw;              // texels a mask row: SNOW_MN, or 2 * SNOW_MN for ftesurf_snow2
 float snow_mcell, snow_mpx, snow_mpy, snow_mcursor, snow_mdirty, snow_mtraces, snow_mtr;
 float snow_pvsep, snow_pvscl, snow_pvscur, snow_pvstests, snow_pvson;
@@ -132,22 +133,46 @@ void() Snow_MaskUpload =
 
 void() Snow_MaskReset =
 {
-	local float i;
+	local int n;
 	if (!snow_mtex) return;
-	for (i = 0; i < SNOW_MN * snow_mw; i = i + 1)
-		snow_mtex[i] = SNOW_CLOSED;     // closed until traced
-	for (i = 0; i < SNOW_MN * SNOW_MN; i = i + 1)
+	// P2361: double the initialized prefix. Both grid and image sizes are
+	// powers of two; the two halves never overlap. Untraced cells stay closed.
+	snow_mtex[0] = SNOW_CLOSED;
+	snow_mcx[0] = 1000000000;
+	snow_mvep[0] = -1;
+	for (n = 1i; n < SNOW_MNI * SNOW_MNI; n = n * 2i)
 	{
-		snow_mcx[i] = snow_mcy[i] = 1000000000;
-		snow_mvep[i] = -1;
+		memcpy(&snow_mtex[n], snow_mtex, n * 4i);
+		memcpy(&snow_mcx[n], snow_mcx, n * 4i);
+		memcpy(&snow_mvep[n], snow_mvep, n * 4i);
 	}
+	memcpy(snow_mcy, snow_mcx, n * 4i);
+	if (snow_v2) memcpy(&snow_mtex[n], snow_mtex, n * 4i);
 	snow_mcursor = snow_pvscur = 0;
 	snow_mdirty = TRUE;
 };
 
+// P2361: same row-major perimeter as scanning each square, without visiting
+// its interior. At radius 32 only the top row and left edge are in -32..31.
+void() Snow_MaskRings =
+{
+	local float r, dx, dy, n, stride;
+	n = 0;
+	for (r = 0; r <= SNOW_MN / 2; r = r + 1)
+	for (dy = -r; dy <= min(r, SNOW_MN / 2 - 1); dy = dy + 1)
+	{
+		stride = (fabs(dy) == r) ? 1 : 2 * r;
+		for (dx = -r; dx <= min(r, SNOW_MN / 2 - 1); dx = dx + stride)
+		{
+			snow_ringx[n] = dx;
+			snow_ringy[n] = dy;
+			n = n + 1;
+		}
+	}
+};
+
 void() Snow_MaskAlloc =
 {
-	local float r, dx, dy, n;
 	if (snow_mtex) return;
 	snow_mtex = memalloc(SNOW_MN * SNOW_MN * 2 * 4);    // room for either layout
 	snow_mcx = memalloc(SNOW_MN * SNOW_MN * 4);
@@ -158,19 +183,10 @@ void() Snow_MaskAlloc =
 	snow_mden = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mvis = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mvep = memalloc(SNOW_MN * SNOW_MN * 4);
-	snow_ring = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_ringx = memalloc(SNOW_MN * SNOW_MN * 4);
+	snow_ringy = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mw = snow_v2 ? 2 * SNOW_MN : SNOW_MN;
-	// Square rings by Chebyshev distance, clipped to the window's -32..31.
-	n = 0;
-	for (r = 0; r <= SNOW_MN / 2; r = r + 1)
-	for (dy = -r; dy <= r; dy = dy + 1)
-	for (dx = -r; dx <= r; dx = dx + 1)
-	{
-		if (fabs(dx) != r && fabs(dy) != r) continue;
-		if (dx >= SNOW_MN / 2 || dy >= SNOW_MN / 2) continue;
-		snow_ring[n] = (int)((dx + SNOW_MN / 2) * 256 + dy + SNOW_MN / 2);
-		n = n + 1;
-	}
+	Snow_MaskRings();
 	Snow_MaskReset();
 };
 
@@ -231,13 +247,12 @@ float(vector p) Snow_Roof =
 // Cell i's texels from what it was traced to and whether the PVS sees it.
 void(float i) Snow_MaskTexel =
 {
-	local float ti, tj, bot;
+	local float bot;
 	local int code, topc;
 	bot = snow_mbot[i];
 	if (!snow_mvis[i] && cvar("r_snow_pvs")) bot = 32767;
 	code = (int)bound(0, rint(bot + 32768), 65535);
 	code = (code >> 8i) | ((code & 255i) << 8i) | ((int)rint(snow_mden[i] * 255) << 16i) | (255i << 24i);
-	tj = floor(i / SNOW_MN); ti = i - tj * SNOW_MN;
 	if (!snow_v2)
 	{
 		if (snow_mtex[i] != code) snow_mdirty = TRUE;
@@ -246,7 +261,7 @@ void(float i) Snow_MaskTexel =
 	}
 	topc = (int)bound(0, rint(snow_mtop[i] + 32768), 65535);
 	topc = (topc >> 8i) | ((topc & 255i) << 8i) | (255i << 24i);
-	i = tj * snow_mw + ti * 2;
+	i = i * 2;
 	if (snow_mtex[i] != code || snow_mtex[i + 1] != topc) snow_mdirty = TRUE;
 	snow_mtex[i] = code;
 	snow_mtex[i + 1] = topc;
@@ -272,20 +287,27 @@ float(float i, vector eye) Snow_CellVisible =
 void(float c, float isx) Snow_MaskCloseLine =
 {
 	local float t, j, i;
-	t = c - SNOW_MN * floor(c / SNOW_MN);
+	t = c & (SNOW_MN - 1);
 	for (j = 0; j < SNOW_MN; j = j + 1)
 	{
 		i = isx ? (j * SNOW_MN + t) : (t * SNOW_MN + j);
 		snow_mcx[i] = 1000000000;
 		snow_mbot[i] = 32767; snow_mtop[i] = 32767; snow_mden[i] = 1; snow_mvis[i] = 1;
-		Snow_MaskTexel(i);
+		// Snow_MaskTexel for a closed line: full density in the first texel,
+		// no density channel in the second. The entire line is dirty anyway.
+		if (snow_v2)
+		{
+			snow_mtex[i * 2] = -1i;
+			snow_mtex[i * 2 + 1] = SNOW_CLOSED;
+		}
+		else snow_mtex[i] = -1i;
 	}
 	snow_mdirty = TRUE;
 };
 
 void(vector eye) Snow_MaskFrame =
 {
-	local float cell, pcx, pcy, budget, checks, k, dx, dy, cx, cy, ti, tj, i, h, cl, tests, vis;
+	local float cell, pcx, pcy, budget, checks, k, cx, cy, i, h, cl, tests, vis;
 	cell = max(32, floor(cvar("r_snow_range") * 2 / SNOW_MN));
 	if (cell != snow_mcell) { snow_mcell = cell; Snow_MaskReset(); }
 	pcx = floor(eye_x / cell);
@@ -322,13 +344,10 @@ void(vector eye) Snow_MaskFrame =
 	checks = 0;
 	while (snow_mcursor < SNOW_MN * SNOW_MN && snow_mtr < budget && checks < 1024)
 	{
-		k = (float)snow_ring[snow_mcursor];
-		dx = floor(k / 256) - SNOW_MN / 2;
-		dy = (k - 256 * floor(k / 256)) - SNOW_MN / 2;
-		cx = pcx + dx; cy = pcy + dy;
-		ti = cx - SNOW_MN * floor(cx / SNOW_MN);
-		tj = cy - SNOW_MN * floor(cy / SNOW_MN);
-		i = tj * SNOW_MN + ti;
+		cx = pcx + snow_ringx[snow_mcursor];
+		cy = pcy + snow_ringy[snow_mcursor];
+		// Integral world cells: low bits give the positive remainder even below zero.
+		i = (cy & (SNOW_MN - 1)) * SNOW_MN + (cx & (SNOW_MN - 1));
 		checks = checks + 1;
 		if (snow_mcx[i] != cx || snow_mcy[i] != cy || fabs(snow_mz[i] - eye_z) > 256)
 		{
@@ -350,12 +369,9 @@ void(vector eye) Snow_MaskFrame =
 	checks = 0;
 	while (snow_pvscur < SNOW_MN * SNOW_MN && snow_pvstests < tests && checks < 1024)
 	{
-		k = (float)snow_ring[snow_pvscur];
-		cx = pcx + floor(k / 256) - SNOW_MN / 2;
-		cy = pcy + (k - 256 * floor(k / 256)) - SNOW_MN / 2;
-		ti = cx - SNOW_MN * floor(cx / SNOW_MN);
-		tj = cy - SNOW_MN * floor(cy / SNOW_MN);
-		i = tj * SNOW_MN + ti;
+		cx = pcx + snow_ringx[snow_pvscur];
+		cy = pcy + snow_ringy[snow_pvscur];
+		i = (cy & (SNOW_MN - 1)) * SNOW_MN + (cx & (SNOW_MN - 1));
 		checks = checks + 1;
 		if (snow_mcx[i] == cx && snow_mcy[i] == cy && snow_mvep[i] != snow_pvsep)
 		{

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2361: precompute rolling snow offsets and bulk reset the grid (client QC).
 # P2360: advance only unfinished sprite fades (client QC).
 # P2359: update the rolling snow mask in place (OpenGL client engine).
 # P2358: prepare seasonal snow programs before play (OpenGL client QC).
@@ -1111,7 +1112,7 @@ commit   8a44c8926306bdea92a82345efe04103ae490446
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2359
-patch    2360
+patch    2361
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

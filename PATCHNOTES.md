@@ -21,6 +21,9 @@
 
 ## next
 
+### P2361 Faster snow updates while moving
+- Reduced the work needed to check where snow can fall as you cross the map. The number of flakes and the weather settings are unchanged.
+
 ### P2360 Faster light fades
 - Maps with lots of glowing lights now spend less CPU time updating their brightness. The lights still fade at the same speed.
 
