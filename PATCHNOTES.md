@@ -21,6 +21,11 @@
 
 ## next
 
+### P2381 Choose whether to prepare shaders while loading
+
+- Settings > Performance now shows how long the last shader warm-up took. Leave it on to reduce first-use stutter, or turn it off for shorter loads. The console switch is r_glsl_warm 0. Use 1 to turn it back on.
+- The loading screen now tells you when it is preparing shaders or Vulkan pipelines. OpenGL also shows how many shaders it has built and how long it has spent.
+
 ### P2380 Softer reflections on Vulkan
 
 - Maps without baked reflections no longer show the full brightness of the sky on shiny surfaces. Try the tiled walls on Fruits.

@@ -31,6 +31,7 @@ float  ls_rn;
 vector ls_ext;                  // ...and the extrusion, perpendicular to it
 float  ls_t0;                   // when this load started
 float  ls_stept;                // when the newest step arrived
+float  ls_preparing;            // the previous draw showed optional shader warm-up
 float  ls_cont0;                // when this connect attempt was first seen, 0 = none
 string ls_dlname;               // the download being timed, zoned
 float  ls_dlb, ls_dlt, ls_dlrate;   // its bytes and time at the last sample; bytes/s
@@ -86,7 +87,7 @@ string(string s) LS_Friendly =
 	if (s == "waiting for server map")
 		return "Waiting for the server to open the next map";
 	if (s == "preparing the first frame")
-		return "Preparing the first frame";
+		return "Loading required graphics";
 	if (s == "receiving map info")
 		return "Receiving map info";
 	if (s == "receiving game state")
@@ -625,11 +626,39 @@ string(string s, float n) LS_Tok =
 
 // The bottom-left lines.  The rate is timed here: the engine refreshes cls.download->rate only
 // when the legacy screen or the console asks (CL_DownloadRate).
-void() LS_Gather =
+// P2381: built variants, not a percentage. The next material can be a cache hit
+// or need a driver compile; there isn't a known total or a reliable ETA.
+string(string status) LS_ShaderPrep =
+{
+	local string phase, label;
+	phase = LS_Tok(status, 0);
+	if (phase == "vulkan") return "Preparing Vulkan graphics pipelines";
+	if (phase == "resources") label = "Waiting for models and textures";
+	else if (phase == "start") label = "Checking map shaders";
+	else
+	{
+		if (phase == "route") label = "Route shaders";
+		else if (phase == "map") label = "Map shaders";
+		else if (phase == "fog") label = "Fog shaders";
+		else if (phase == "materials") label = "Surface shaders";
+		else label = "Effect shaders";
+		label = strcat(label, "  -  ", LS_Tok(status, 1), " compiled so far");
+	}
+	return strcat(label, "  /  ", LS_Tok(status, 2), " s");
+};
+
+void(string prep) LS_Gather =
 {
 	local string s, l, name;
 	local float i, pct, got, left, stage, tot, more;
 	ls_in = 0;
+	if (prep != "")
+	{
+		LS_Info("Shader warm-up helps reduce first-use stutter.", -1);
+		LS_Info("Skip next time: Settings > Performance", -1);
+		LS_Info("Console: r_glsl_warm 0", -1);
+		return;
+	}
 	s = serverkey("transferring");      // the address while the handshake runs, a status line may follow
 	if (s == "")
 		ls_cont0 = 0;
@@ -750,7 +779,7 @@ void(vector pos, vector size, vector isz) LS_CardPic =
 void(vector scr) LS_Draw =
 {
 	local float i, seq, y, dots, bw, bh, phys, x0, th, t0;
-	local string raw, word;
+	local string raw, word, prep;
 	local vector sz, nsz, pic;
 	if (ls_idle || time < ls_last)
 	{	// a new load
@@ -791,7 +820,12 @@ void(vector scr) LS_Draw =
 		ls_seq = seq;
 		ls_stept = time;
 	}
-	LS_Gather();
+	prep = "";
+	if ((cvar_type("scr_shaderprep") & 32) && raw != "")
+		prep = cvar_string("scr_shaderprep");
+	if (ls_preparing && prep == "") ls_stept = time;  // Vulkan may draw only at entry and exit
+	ls_preparing = (prep != "");
+	LS_Gather(prep);
 
 	drawfill('0 0 0', scr, '0 0 0', 1, 0);
 	LS_Card();      // P1453: before the shape, which may be the card's map's model
@@ -818,8 +852,9 @@ void(vector scr) LS_Draw =
 	{
 		if (ls_log[i] == "")
 			break;
-		drawstring(_sui_pixel_align([x0, y]), ls_log[i], sz, '1 1 1', max(0.12, 1 - i * 0.15), 0);
-		if (i == 0 && time - ls_stept >= 1)     // how long the newest step has run
+		word = (i == 0 && prep != "") ? LS_ShaderPrep(prep) : ls_log[i];
+		drawstring(_sui_pixel_align([x0, y]), word, sz, '1 1 1', max(0.12, 1 - i * 0.15), 0);
+		if (i == 0 && prep == "" && time - ls_stept >= 1)     // how long the newest step has run
 			drawstring(_sui_pixel_align([x0 + stringwidth(ls_log[0], TRUE, sz) + sz_y, y]),
 			           sprintf("%.0f s", time - ls_stept), sz, '1 1 1', 0.45, 0);
 		y = y + sz_y * 1.5;

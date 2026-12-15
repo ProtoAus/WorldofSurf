@@ -16,6 +16,8 @@ STUB = r'''
 #include <stdarg.h>
 #include <stdint.h>
 #include <math.h>
+#include <ctype.h>
+#include <assert.h>
 #define QDECL
 #define true 1
 #define false 0
@@ -25,6 +27,17 @@ typedef uintptr_t quintptr_t;
 #define PERMUTATIONS 16
 #define PERMUTATION_FOG 8
 #define FOGTYPE_COUNT 3
+#define FOGTYPE_AIR 0
+#define PERMUTATION_BUMPMAP 1
+#define PERMUTATION_FULLBRIGHT 2
+#define PERMUTATION_UPPERLOWER 4
+#define PERMUTATION_REFLECTCUBEMASK 16
+#define PERMUTATION_FAKESHADOWS 4
+#define PERMUTATION_VC 1
+#define PERMUTATION_INSTANCED 2
+#define SUF_2D 1
+#define TEXLOADED(t) (t)
+#define Shader_PermutationEnabled(bit) 0
 #define SHADER_PASS_MAX 2
 #define MAX_PRECACHE_MODELS 3
 #define MAX_CSMODELS 3
@@ -52,7 +65,24 @@ static void Sys_LockMutex(void *m) {(void)m; if(locked++)abort();}
 static void Sys_UnlockMutex(void *m) {(void)m; if(--locked)abort();}
 typedef struct {float value; int ival;} cvar_t;
 static cvar_t r_glsl_warm={1,1};
-typedef struct {int loadstate,engineflags;} model_t;
+typedef struct {int loadstate,engineflags; const char *name;} model_t;
+typedef int qofs_t, entity_t;
+typedef struct {int bump,fullbright,loweroverlay,upperoverlay,reflectcube,reflectmask;} texnums_t;
+static cvar_t r_reflectcube,r_envcubemap;
+static int r_envcubemap_tex;
+static struct {struct {float density;} globalfog;} r_refdef;
+#define COM_FileBase(name,out,size) Q_strncpyz(out,"test",size)
+#define Q_snprintfz snprintf
+#define BZ_Malloc malloc
+#define BZ_Free free
+typedef const char vfsfile_t;
+static const char *route_file;
+#define FS_OpenVFS(path,mode,flags) (strstr(path,"maproute") ? route_file : NULL)
+#define COM_CheckParm(arg) 0
+#define VFS_GETLEN(f) strlen(f)
+#define VFS_CLOSE(f) ((void)(f))
+#define VFS_READ(f,p,n) ((void)memcpy(p,f,n),(n))
+#define GLSLWarm_Header(buf,size) Q_strncpyz(buf,"fixture",size)
 #define MDLF_SOURCEBSP 0x2000
 typedef struct image_s {int regsequence,flags,status;struct image_s *next;} image_t;
 static image_t *imagelist;
@@ -64,7 +94,11 @@ static struct {
  model_t *worldmodel;
 } cl;
 typedef struct {const char *name;unsigned supportedpermutations;void *permu[PERMUTATIONS];} program_t;
-typedef struct {int uses,numpasses;program_t *prog;struct {program_t *prog;} passes[2];} shader_t;
+typedef struct {int uses,numpasses;program_t *prog;struct {program_t *prog;} passes[2];texnums_t *defaulttextures;int materialnofog,usageflags;const char *name;} shader_t;
+static shader_t *prop_shader;
+void R_GAlias_EntityShaders(entity_t *ent, void (*cb)(void*,shader_t*,texnums_t*), void *ctx) {
+ (void)ent; cb(ctx,prop_shader,NULL);
+}
 static shader_t **r_shaders;
 static unsigned r_numshaders;
 static int qrenderer=QR_OPENGL;
@@ -76,6 +110,16 @@ static glslwarm_t history;
 static int glslwarm_hash,glslwarm_mem=1;
 static double now;
 static int compile_calls,save_calls,pump_calls,complete_job,fail_compile;
+static double charge=.01;
+static int starts,finishes,ticks,built;
+static const char *phase;
+static void SCR_ShaderPrep(const char *label,int n,double dt){
+ assert(!locked);
+ if (!strcmp(label,"start")){assert(starts==finishes && n==0 && dt==0);starts++;ticks=built=0;}
+ else {assert(starts==finishes+1 && dt>=.25 && n>=built);ticks++;built=n;}
+ phase=label;
+}
+static void SCR_ShaderPrepDone(double dt){assert(!locked && dt>=0 && starts==finishes+1);finishes++;}
 static model_t loading_model;
 static image_t loading_image;
 static double Sys_DoubleTime(void) {return now;}
@@ -85,12 +129,13 @@ static void Con_Printf(const char *f,...) {(void)f;}
 static void Q_strncpyz(char *d,const char *s,size_t n) {snprintf(d,n,"%s",s);}
 static model_t *mod_known;
 int mod_numknown;
+#define _WIN32 1
 static void Sys_KeepAlive(void) {}
 static void *Hash_Get(void *h,const char *s) {(void)h;return strcmp(s,"known")?NULL:&history;}
 static void GLSLWarm_Load(void) {}
 static void GLSLWarm_Save(void) {save_calls++;}
 static void *Shader_LoadPermutation(program_t *p,unsigned n) {
- (void)p; compile_calls++;now+=.01;return fail_compile?NULL:(void *)(uintptr_t)(n+100);
+ (void)p; compile_calls++;now+=charge;return fail_compile?NULL:(void *)(uintptr_t)(n+100);
 }
 static int COM_DoWork(int group,int lock) {
  (void)group;(void)lock;pump_calls++;
@@ -103,7 +148,7 @@ static int checks;
 #define CHECK(x) do {checks++;if(!(x)){fprintf(stderr,"FAIL line %i: %s\n",__LINE__,#x);return 1;}}while(0)
 int main(void) {
  program_t p={"known",3,{0}},p2={"known",3,{0}};
- shader_t s={1,2,&p,{{&p},{&p2}}};shader_t *shaders[]={&s,&s};
+ shader_t s={.uses=1,.numpasses=2,.prog=&p,.passes={{&p},{&p2}}};shader_t *shaders[]={&s,&s};
  image_t image={1,0,TEX_LOADED,NULL};
  p.permu[0]=(void *)1;p2.permu[0]=(void *)2;
  r_shaders=shaders;r_numshaders=2;imagelist=&image;
@@ -155,8 +200,10 @@ int main(void) {
  CHECK(mapready.images==0 && !strcmp(mapready.state,"ready-closure"));
  loading_image.regsequence=1;loading_image.flags=IF_RENDERTARGET;GLSLWarm_MapActive();CHECK(mapready.images==0);
  // Disabled and unsupported are never ready. Late compile diagnostics do act.
+ int before=starts;
  r_glsl_warm.ival=0;GLSLWarm_MapActive();CHECK(!strcmp(mapready.state,"disabled"));
  r_glsl_warm.ival=1;qrenderer=2;GLSLWarm_MapActive();CHECK(!strcmp(mapready.state,"unsupported"));
+ CHECK(starts==before && finishes==before);
  qrenderer=QR_OPENGL;r_mapready_budget.value=2;GLSLWarm_MapActive();
  now+=.02;MapReady_Compiled(&p,2,now-.02,1);
  CHECK(mapready.latecompiles==1 && mapready.latefailed==1 && mapready.lateseconds>.019);
@@ -173,7 +220,7 @@ int main(void) {
  r_mapready_budget.value=-INFINITY;GLSLWarm_MapActive();CHECK(mapready.pending==1 && mapready.budgethit);
  // Patch 1574: a program no list knows (a water material's name) warms every combination of its 3 bits after the
  // listed pass, and a missing list still runs that pass; neither moves the listed closure's counters.
- {program_t q={"unlisted",7,{0}};shader_t sq={1,0,&q,{{NULL},{NULL}}};shader_t *two[]={&s,&sq};
+ {program_t q={"unlisted",7,{0}};shader_t sq={.uses=1,.prog=&q};shader_t *two[]={&s,&sq};
   q.permu[0]=(void *)3;r_shaders=two;r_numshaders=2;r_mapready_budget.value=2;shader_reload_needed=0;
   p.permu[1]=(void *)101;p.permu[2]=(void *)102;compile_calls=0;
   GLSLWarm_MapActive();
@@ -187,8 +234,8 @@ int main(void) {
  // Patch 1578: where fog can be drawn, a 4-bit program with the fog bit warms the other fog variant of each listed
  // permutation (12 = 4|FOG listed: 4 too) and the fog-only one, counted apart; a 2-bit one is the whole pass's; none on an
  // unfogged non-Source map; a negative fog density fogs; a Source world always can; a missing list warms the fog-only.
- {program_t f={"known",15,{0}},g={"unlisted",PERMUTATION_FOG|1,{0}};shader_t sf={1,0,&f,{{NULL},{NULL}}};
-  shader_t sg={1,0,&g,{{NULL},{NULL}}};shader_t *fs[]={&sf,&sg};model_t srcworld={MLS_LOADED,MDLF_SOURCEBSP};
+ {program_t f={"known",15,{0}},g={"unlisted",PERMUTATION_FOG|1,{0}};shader_t sf={.uses=1,.prog=&f};
+  shader_t sg={.uses=1,.prog=&g};shader_t *fs[]={&sf,&sg};model_t srcworld={MLS_LOADED,MDLF_SOURCEBSP,"maps/test.bsp"};
   f.permu[0]=(void *)4;g.permu[0]=(void *)5;r_shaders=fs;r_numshaders=2;r_mapready_budget.value=2;compile_calls=0;
   history.bits[0]|=1u<<12;
   GLSLWarm_MapActive();
@@ -209,7 +256,17 @@ int main(void) {
   GLSLWarm_MapActive();
   CHECK(mapready.fogeligible==1 && mapready.fogcompiled==1 && compile_calls==1 && !f.permu[9]);
   glslwarm_mem=1;cl.worldmodel=NULL;history.bits[0]&=~(1u<<12);r_shaders=shaders;}
- puts("PASS readiness acting controls: dedup/masking, completion, timeout, fallback, failed/unrequested resources, renderer modes, late work/reset, whole small programs, fog variants");
+ // P2381: a slow route warms once, a repeat hits cache; prop draws must never pump a card.
+ {model_t world={MLS_LOADED,MDLF_SOURCEBSP,"maps/test.bsp"};entity_t ent=1;
+  cl.worldmodel=&world;route_file="fixture\n1 known\n2 known\n";charge=.3;
+  s.numpasses=0; p.permu[1]=p.permu[2]=NULL;
+  GLSLWarm_MapActive();
+  CHECK(mapready.routecompiled==2 && ticks==2 && built==2 && !strcmp(phase,"route"));
+  GLSLWarm_MapActive();CHECK(!ticks && starts==finishes);
+  texnums_t tex={0};s.defaulttextures=&tex;prop_shader=&s; p.permu[1]=NULL;
+  GLSLWarm_PredictEntity(&ent,PLUGMAPREADY_VC);
+  CHECK(mapready.propcompiled==1 && !ticks && starts==finishes);}
+ puts("PASS readiness acting controls: dedup/masking, completion, timeout, fallback, failed/unrequested resources, renderer modes, late work/reset, whole small programs, fog variants, warm-up progress and prop exclusion");
  printf("checks %i\n",checks);return 0;
 }
 '''
@@ -223,7 +280,7 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
     shader = (a.engine / 'engine/gl/gl_shader.c').read_text()
     image = (a.engine / 'engine/client/image.c').read_text()
-    state = shader[shader.index('cvar_t r_mapready_budget ='):shader.index('typedef struct glslwarm_s')]
+    state = shader[shader.index('cvar_t r_mapready_routeprepare ='):shader.index('typedef struct glslwarm_s')]
     core = shader[shader.index('static void MapReady_Model('):shader.index('void Shader_Shutdown (void)')]
     resources = image[image.index('void Image_Readiness('):image.index('void Image_List_f(void)')]
     mathlib = (a.engine / 'engine/common/mathlib.h').read_text()

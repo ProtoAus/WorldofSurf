@@ -38,7 +38,7 @@ string(float s) MSet_Sub =
 	if (s == MSET_CONTROLS) return "Mouse and keys";
 	if (s == MSET_AUDIO) return "Volume and menu sound";
 	if (s == MSET_SCENE) return "The world behind the menu";
-	if (s == MSET_SPEED) return "What the menu's 3D costs";
+	if (s == MSET_SPEED) return "Map loads and menu 3D";
 	if (s == MSET_SKY) return "The visualizer sky";
 	if (s == MSET_RAGDOLL) return "Player and crashes";
 	return "Terms, updates, journal";
@@ -49,7 +49,7 @@ string(float s) MSet_Blurb =
 	if (s == MSET_CONTROLS) return "Sensitivity applies everywhere. Keys and turn speed are set in a game.";
 	if (s == MSET_AUDIO) return "Changes apply at once.";
 	if (s == MSET_SCENE) return "The sky reacts to your speed, landings and whatever is playing.";
-	if (s == MSET_SPEED) return "The menu's alone: a map's sky never uses these.";
+	if (s == MSET_SPEED) return "Shader warm-up affects maps. The other settings only change the menu.";
 	if (s == MSET_SKY) return "Spatial depth and map colours apply when the visualizer sky is on.";
 	if (s == MSET_RAGDOLL) return "Choose Quake or Ragdoll Man to see ragdolls. Changes apply as you play.";
 	return "Lobbies, the board and story need the online terms. F2 opens these pages anywhere.";
@@ -524,7 +524,26 @@ void() MSet_Scene =
 void() MSet_Speed =
 {
 	local float cy, cur, hit;
-	local string fsr;
+	local string fsr, last;
+	if (cvar_type("r_glsl_warm"))
+	{
+		cy = MSet_Row("Shader warm-up", "For the next map load");
+		cur = (fabs(cvar("r_glsl_warm")) >= 1);
+		if (!checkbuiltin(localcmd_local) || (cvar_type("r_glsl_warm") & MSET_READONLY))
+			MSet_Info(cy, "", cur ? "On (locked)" : "Off (locked)", COL_DIM);
+		else
+		{
+			hit = MSet_Seg("set_warm", cy, "Off|On", cur);
+			if (hit >= 0) localcmd_local(hit ? "r_glsl_warm 1\n" : "r_glsl_warm 0\n");
+		}
+		MSet_Note("On builds shaders while loading to reduce first-use stutter, not raise FPS. Off skips that wait, but a new surface, fog or water can cause a pause in play. Required graphics still load.", COL_DIM);
+		MSet_Note("Warm-up can be quick on repeat visits or take seconds after a driver update. One cold OpenGL load of bhop_canals spent 18 s here. Your time will vary.", COL_DIM);
+		if (cvar_type("scr_lastshaderprep") & MSET_READONLY)
+		{
+			last = cvar_string("scr_lastshaderprep");
+			if (last != "") MSet_Note(sprintf("Last warm-up on this PC: %.2f s", stof(last)), COL_TEXT);
+		}
+	}
 	cy = MSet_Row("Menu scene", "Off is the menu without its 3D world");
 	cur = cvar("milk_menu") ? bound(1, cvar("milk_quality"), 4) : 0;
 	hit = MSet_Seg("mv_q", cy, "off|low|medium|high|ultra", cur);
@@ -739,6 +758,7 @@ void(vector size) MSet_Draw =
 void() MSet_Probe =
 {
 	if (mset_sec == MSET_RAGDOLL) print(sprintf("settings: ragdoll page %g\n", mset_ragpage));
+	if (mset_sec == MSET_SPEED) print(sprintf("settings: shader warm-up flags %g local %g\n", cvar_type("r_glsl_warm"), checkbuiltin(localcmd_local)));
 	print(sprintf("settings: screen %g section %g %s content %gx%g rail %g\n", menu_screen, mset_sec,
 	              MSet_Word(mset_sec), mset_content_x, mset_content_y, mset_railw));
 	print(sprintf("settings: pane %gx%g view %gx%g rows %g height %g\n", mset_panesize_x, mset_panesize_y,
