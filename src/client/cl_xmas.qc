@@ -81,8 +81,8 @@ void() Xmas_Init =
 	registercommand("xmas_cvars");          // P2293: every Christmas setting, its value and what it does
 	registercommand("xmas_bench");
 	registercommand("xmas_hatdrop");
-	// The engine registers r_snowcover when its world shaders can draw it; an older engine cannot. Only the
-	// engine's own counts: a cvar_set on one that lacks it creates a QC cvar (pr_autocreatecvars).
+	// Reject QC-created lookalikes (pr_autocreatecvars). Xmas_SnowCover also
+	// checks whether the current renderer and world can use the engine cvar.
 	xmas_coverok = ((cvar_type("r_snowcover") & 8) != 0);      // CVAR_TYPEFLAG_ENGINE
 	xmas_lm = checkextension("FTESURF_GETLIGHT_LIGHTMAP");
 };
@@ -112,8 +112,14 @@ void() Xmas_LightProbe =
 	}
 };
 
-// OpenGL only: the engine's Vulkan world programs have no snow (ENGINE_PATCHES P2287), so no snow steps there either.
-float() Xmas_SnowCover = { return (xmas_on && xmas_coverok && Milk_Supported() && cvar("r_xmas_floor") > 0); };
+// Older Vulkan clients also register r_snowcover. Require the renderer and
+// current map to support it before enabling snow or its matching footsteps.
+float() Xmas_SnowCover =
+{
+	if (!xmas_on || !xmas_coverok || cvar("r_xmas_floor") <= 0) return FALSE;
+	if (snow_gl) return TRUE;
+	return checkextension("FTESURF_SOURCE_FLOOR_SNOW");
+};
 // P2294: a crash knocked this player's hat (Santa or crown) off and it is not back on yet.
 float(float slot) Hats_Off =
 {
@@ -444,7 +450,7 @@ void() Xmas_PatchBuild =
 	local float z, tracks;
 	Xmas_PatchClear();
 	if (!Snow_Exists(XMAS_PATCHMODEL) || !Snow_Exists("glsl/ftesurf_snowpatch2.glsl")) return;
-	if (!Milk_Supported()) return;        // OpenGL only: Vulkan has no ftesurf_snowpatch2 program
+	if (!snow_gl) return;                // Vulkan has no ftesurf_snowpatch2 program
 	// Main start first, then the stage starts in order, then bonus starts.
 	for (tracks = 0; tracks < 3; tracks = tracks + 1)
 	for (z = 0; z < zone_count && xs_n < XMAS_PATCHES; z = z + 1)
@@ -658,7 +664,7 @@ void() Xmas_PatchFrame =
 	local float i, s, n, f, lift;
 	local entity b;
 	local vector eye;
-	if (!xs_n || cvar("r_xmas_snowpatch") <= 0 || !Xmas_SnowCover())
+	if (!snow_gl || !xs_n || cvar("r_xmas_snowpatch") <= 0 || !Xmas_SnowCover())
 	{
 		xf_lastl[XF_REPLAY] = '0 0 0';
 		return;
@@ -1058,8 +1064,7 @@ void() Xmas_GradeFrame =
 // must wait for their mask and light images; never register those names early.
 void() Xmas_WarmSnow =
 {
-	if (!Xmas_On()) return;
-	if (!Milk_Supported()) return;
+	if (!Xmas_On() || !snow_gl) return;
 	if (cvar("r_glsl_warm") <= 0 || cvar("r_mapready_budget") <= 0) return;
 
 	if (cvar("r_snow") > 0)
@@ -1111,6 +1116,18 @@ void() Xmas_Lost =
 {
 	local float i;
 	Winter_Lost();
+	// Patches use an OpenGL-only program, independent of floor coverage.
+	// On a switch back, rebuild them even if the zones never changed.
+	if (!snow_gl)
+	{
+		Xmas_PatchClear();
+		return;
+	}
+	if (!xs_n)
+	{
+		xmas_zonesig = -1;
+		xmas_zonecheck = 0;
+	}
 	for (i = 0; i < xs_n; i = i + 1)
 	{
 		if (xs_ent[i]) Xmas_PatchBind(i);
@@ -1205,7 +1222,7 @@ void() Xmas_Cvars =
 	Xmas_CvarLine("r_snow_spinblur", "streaks from turning the view, 0..1");
 	Xmas_CvarLine("r_snow_pvs", "1: no snow where you cannot see (other stages)");
 	Xmas_CvarLine("r_snow_indoor", "1: snow falls everywhere, under roofs too; 0 only under open sky");
-	Xmas_CvarLine("r_xmas_floor", "snow on floors, 0..1 (OpenGL)");
+	Xmas_CvarLine("r_xmas_floor", "snow on floors, 0..1 (OpenGL or supported Vulkan Source maps)");
 	Xmas_CvarLine("r_xmas_snowpatch", "deep snow on start floors, 1 on, 0 off (OpenGL)");
 	Xmas_CvarLine("r_xmas_patchdepth", "deep snow depth in units (next map)");
 	Xmas_CvarLine("r_xmas_patchlight", "deep snow brightness against the map's light");
