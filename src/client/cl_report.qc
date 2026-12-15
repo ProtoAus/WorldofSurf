@@ -224,7 +224,7 @@ string() Report_Meta =
 	                                          cvar("vid_fullscreen"))));
 	m = strcat(m, ",", Rp_KV("utc", strftime(FALSE, "%Y-%m-%d %H:%M:%S")));
 	// The settings people change to fix (or that cause) what they report.
-	cv = "vid_renderer vid_vsync cl_maxfps r_renderscale vid_multisample r_reflectmultisample hl2_water "
+	cv = "vid_renderer vid_vsync cl_maxfps r_renderscale r_upscale vid_multisample r_reflectmultisample hl2_water "
 	     "gl_texture_anisotropic_filtering gl_picmip r_bloom r_capturerate milk_quality r_christmas "
 	     "hud_trail cl_netfps rate cl_sl_leadin";
 	n = "";

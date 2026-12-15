@@ -33,7 +33,7 @@ float ui_gfx_waterbudget;       // LOCAL native renderer + loaded plugin capabil
 float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on this native renderer + plugin
 float gfx_movers_off;           // P1423: vbsp_movers 0, read once a frame (CSQC_UpdateView) by the mover predraws
 
-#define GFX_ROWS     42         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_ROWS     43         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -578,7 +578,8 @@ string(float row) Gfx_Def =
 	if (row == 29) return "vbsp_sun|Sun|0 1|Off;On||The map's sun disc and glow.";       // Patch 874, cl_sun.qc
 	if (row == 30) return "vbsp_ropes|Ropes|0 1|Off;On||The map's ropes and cables.";   // cl_ropes.qc
 	// Patch 898's 2x was the default until Patch 1376 made it 1x with MSAA.  Live, the next frame.
-	if (row == 31) return "r_renderscale|Render scale|1 1.5 2|1x;1.5x;2x||Draws the scene at a multiple of the screen's resolution and scales it down: sharper, much slower.";
+	// P2365: below 1x are FSR 1's presets (Performance 0.5, Balanced 0.59, Quality 0.67, Ultra Quality 0.77); r_upscale (row 43).
+	if (row == 31) return "r_renderscale|Render scale|0.5 0.59 0.67 0.77 1 1.5 2|0.5x;0.59x;0.67x;0.77x;1x;1.5x;2x||The scene's resolution against the screen's. Below 1x draws fewer pixels and upscales them (see Upscaler): faster, softer. Above 1x draws more and scales them down: sharper, much slower.";
 	// Patch 1376: P1260's scene target and P1276's capture target read these every frame.
 	if (row == 32) return "vid_multisample|Anti-aliasing|0 2 4 8|Off;2x;4x;8x||Multisample anti-aliasing on the scene's edges.";
 	if (row == 33) return "r_reflectmultisample|Reflection AA|0 2 4 -1|Off;2x;4x;As screen||Anti-aliasing on water and glass reflections.";
@@ -607,6 +608,8 @@ string(float row) Gfx_Def =
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
+	// P2365: engine r_upscale (OpenGL); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
+	if (row == 43) return "r_upscale|Upscaler|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
 
 	return "";
 };
@@ -693,6 +696,10 @@ string(float row) Gfx_Inert =
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
 		return "OpenGL only";       // the Vulkan vmt/detail copy (r_vmtvulkan.h) keeps the map's distance
+	if (row == 43 && !Milk_Supported())
+		return "OpenGL only";
+	if (row == 43 && !(cvar("r_renderscale") > 0 && cvar("r_renderscale") < 1))
+		return "needs scale below 1x";
 	if (row == 39 || row == 40)
 	{
 		if (cvar("r_shadows") != 2 && !(cvar("r_shadows") == -1 && cvar("vk_source_effects_active")))
@@ -926,7 +933,7 @@ float() Gfx_Cheats =
 
 string(float tab) Gfx_TabRows =
 {
-	if (tab == 0) return "31 32 33 16 37 41 34 35";
+	if (tab == 0) return "31 43 32 33 16 37 41 34 35";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";
 	if (tab == 3) return "11 27 29 28 36 15";

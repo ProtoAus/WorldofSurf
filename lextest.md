@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2365 FSR upscaling (15 Dec)
+
+- OpenGL only (`vid_renderer gl`). Settings > Graphics > Performance: set Render scale to 0.67x, then switch Upscaler between AMD FSR 1 and Bilinear on a map with fine detail (fences, distant ramps, text on walls). FSR should keep edges and text crisper, with no halos or shimmer while you surf. Try `r_upscale_sharpen` 0, 0.5 and 1 and say which you like; 0.5 is the default.
+
 ## P2367 Ragdoll Man (15 Dec)
 
 - Settings > Controls > Player models: select Ragdoll Man, then try each paint and swap Body and Belt in `hud_player`. Which face reads best in a crowd? In chase view, surf, duck under a low ceiling and hit a wall. Check that the tumble and loose hats feel right. Check a friend's colours and crash from your own view.

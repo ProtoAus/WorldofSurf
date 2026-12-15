@@ -26,6 +26,10 @@
 - Try Settings > Controls > Player models > Ragdoll Man for wall-crash tumbles without Quake. Pick Breaker, Pulse or Impact paint. Everyone keeps their own Body and Belt colours.
 - Already using Quake? If its player can't load, Ragdoll Man steps in. Choose Stock to go back to the original look.
 
+### P2365 AMD FSR upscaling for lower render scales
+- Render scale now goes below 1x (0.5x to 0.77x, the FSR presets) for more frames per second. The smaller picture is upscaled with AMD FSR 1, which keeps edges sharp, instead of a blurry stretch.
+- New Upscaler setting next to Render scale (Settings > Graphics > Performance): AMD FSR 1 or Bilinear. r_upscale_sharpen sets how much it sharpens (0 to 1). OpenGL only for now.
+
 ### P2363 Fewer first-run freezes in Vulkan
 
 - Vulkan now prepares common Source map materials during loading, so entering a new area is less likely to freeze your run. Maps can take a little longer to load. Set vk_source_world_warm to 0 to turn this off.
