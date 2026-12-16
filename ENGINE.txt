@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2395: recent maps and records, tier percentages and game-aware boards (menu/client QC and surfd).
 # P2390: the input journal records the keyboard turn's frame time, turn-button states and changes ('kt'/'kb', header kturn 1); tools/hidcheck.py checks them (client engine; reader with P2391).
 # P2393: Vulkan programs for the game's fire, smoke, dust, snow, race ghost and Christmas grade; the QC uses them on FTESURF_VK_GAMEFX (client engine and QC).
 # P2392: Vulkan loading also prepares water reflection/refraction views, on eight threads (client engine).
@@ -1141,7 +1142,7 @@ commit   42c5f85812b6aa06155294705e12541caea7ff96
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2390
-patch    2393
+patch    2395
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

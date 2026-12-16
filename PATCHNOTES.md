@@ -21,6 +21,13 @@
 
 ## next
 
+### P2395 Find the map you played last night
+
+- Open a profile's Recent maps for linked lobby play, including unfinished maps. Records lists current World of Surf personal bests newest first, with a world records filter.
+- Switch Public lobbies to Recent records. Pick a player for their profile, play a map or watch an available demo.
+- Profiles show completion percentages by tier and for Surf, Bhop and All. Maps puts Sort beside Gamemode when there is room.
+- Switching leaderboard games clears unsupported modes. CS:S has directions, World of Surf has Segmented and TAS, and Momentum shows normal times.
+
 ### P2393 Fire, dust and your race ghost in Vulkan
 
 - Vulkan now draws fire flames, smoke, steam, floating dust, falling snow and your race ghost the same way OpenGL does. The Christmas colour grade also works in Vulkan on maps without their own colour grading.

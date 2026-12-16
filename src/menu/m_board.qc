@@ -705,6 +705,19 @@ void(float track, float leg) Mlb_SetLeg =
 	Mlb_Fetch(FALSE);
 };
 
+float(float mode) Mlb_ModeAllowed =
+{
+	return FS_ModeAllowed(mode, mlb_tab == MLB_T_OURS || mlb_tab == MLB_T_ALL,
+	                      mlb_tab == MLB_T_KSF || mlb_tab == MLB_T_ALL);
+};
+
+float() Mlb_Mode;
+void() Mlb_Normalize =
+{
+	if (Mlb_ModeAllowed(Mlb_Mode())) return;
+	strunzone(mlb_style); mlb_style = strzone("clean");
+};
+
 void(float t) Mlb_SetTab =
 {
 	if (!mlb_open) return;
@@ -714,8 +727,10 @@ void(float t) Mlb_SetTab =
 	mlb_focusms = 0i;
 	strunzone(mlb_focuswho); mlb_focuswho = "";
 	mlb_tab = mlb_lasttab = t;
+	Mlb_Normalize();
 	print(sprintf("^5board:^7 tab %s\n", Mlb_Tier(t)));
 	Mlb_Fetch(FALSE);
+	Mlb_AuxAsk();
 };
 
 // P1590: the board's mode (FS_MODE_*) from its style; segmented_sw and the like read as Segmented.
@@ -731,6 +746,7 @@ void(string style) Mlb_SetStyle =
 	// P1590: the mode row's styles only; a segmented direction is no longer a board shown.
 	if (strcmp(style, "tas") && strcmp(style, "segmented"))
 	if (strcmp(style, FS_BoardStyle(FS_BoardDirection(style), FALSE))) return;
+	if (!Mlb_ModeAllowed(!strcmp(style, "tas") ? FS_MODE_TAS : (FS_BoardSegmented(style) ? FS_MODE_SEG : FS_BoardDirection(style)))) return;
 	if (!strcmp(style, mlb_style)) return;
 	Mlb_ClearRows();
 	mlb_offset = mlb_focusrank = 0;
@@ -861,6 +877,7 @@ void(string mapname, float t) Mlb_Open =
 	mlb_anyav = FALSE;
 	mlb_open  = TRUE;
 	mlb_tab   = mlb_lasttab = t;
+	Mlb_Normalize();
 	mlb_known = mlb_cksf = mlb_cmom = mlb_cours = 0;
 	mlb_tzoff = Mlb_TzOff();
 	Mlb_ClearRows();
@@ -1963,9 +1980,6 @@ void(vector screensize) Mlb_Draw =
 	// ---- the games, one control; what refreshes them, to its right ------------
 	ytabs = UK_WindowTop();
 	ksffetch = (mlb_tab != MLB_T_OURS && !FS_BoardSegmented(mlb_style) && strcmp(mlb_style, "tas"));    // P1448
-	if (Mlb_Mode() == FS_MODE_TAS)
-		UK_Text([uk_pad, ytabs + (uk_ctlh - uk_t) * 0.5], uk_t, "Community TAS board: every game", SUI_THEME_TEXT, 1);
-	else
 	{
 		UK_SegWell([uk_pad, ytabs], [segw * 3, uk_ctlh]);
 		for (k = 0; k < 3; k = k + 1)
@@ -1993,8 +2007,8 @@ void(vector screensize) Mlb_Draw =
 	// ---- the mode row: Normal is implicit; the lit mode toggles back to it -----
 	ymode = ytabs + uk_ctlh + uk_pad * 0.5;
 	on = Mlb_Mode();
-	UK_Text([uk_pad, ymode + (uk_chiph - uk_ts) * 0.5], uk_ts, (on == 0) ? "Mode: Normal" : "Mode", SUI_THEME_DIM, 1);
-	x = uk_pad + ceil(UK_TextW("Mode: Normal", uk_ts) + uk_pad);
+	UK_Text([uk_pad, ymode + (uk_chiph - uk_ts) * 0.5], uk_ts, on ? "Mode" : (mlb_tab == MLB_T_KSF ? "Mode: Forward" : "Mode: Normal"), SUI_THEME_DIM, 1);
+	x = uk_pad + ceil(UK_TextW("Mode: Forward", uk_ts) + uk_pad);
 	for (k = 0; k < FS_MODES; k = k + 1)
 	{
 		t = FS_ModeAt(k);
@@ -2003,10 +2017,12 @@ void(vector screensize) Mlb_Draw =
 		rw = UK_ChipW(s, uk_t, uk_pad);
 		if (x + rw > w - uk_pad - uk_t * 9 - uk_pad && x > uk_pad * 6)
 		{
-			x = uk_pad + ceil(UK_TextW("Mode: Normal", uk_ts) + uk_pad);
+			x = uk_pad + ceil(UK_TextW("Mode: Forward", uk_ts) + uk_pad);
 			ymode = ymode + uk_chiph + 4;
 		}
-		if (UK_ModeChip(sprintf("mlb_style%g", t), [x, ymode], [rw, uk_chiph], s, FS_ModeColour(t), uk_ts, t == on))
+		if (!Mlb_ModeAllowed(t))
+			UK_ChipEx("", [x, ymode], [rw, uk_chiph], s, uk_ts, FALSE, UK_PLAIN, FALSE, -1);
+		else if (UK_ModeChip(sprintf("mlb_style%g", t), [x, ymode], [rw, uk_chiph], s, FS_ModeColour(t), uk_ts, t == on))
 			Mlb_SetStyle(FS_ModeStyle(FS_ModeToggle(on, t)));
 		x = x + rw + 4;
 	}

@@ -5688,6 +5688,8 @@ def board():
         return game_avatar(request.args.get("avatar"), now)
     if request.args.get("maps") is not None:        # Patch 651: see game_maplist
         return game_maplist()
+    if "recent" in request.args:
+        return game_recent(request.args, now)
     if request.args.get("players") is not None:     # Patch 662: see game_players
         return game_players(request.args.get("players"), now)
     if request.args.get("cards") is not None:      # P1062: visible map-card batch
@@ -9494,6 +9496,76 @@ def _game_player(db, who, now):
                     _people_kick(now)
         player = player_of(db, handle, now) if handle else None
     return handle, player
+
+
+def _recent_records(db, player, firsts, limit, offset):
+    # The partial runs_live index excludes millions of imported rows. Use the
+    # same exact-build, course, style and tie-break as the regular WOS board.
+    live = ', '.join("'%s'" % t for t in TIERS_IMPORTED)
+    first = ("r.rowid = (SELECT rowid FROM runs WHERE map=r.map AND track=r.track"
+             " AND leg=r.leg AND tier=r.tier AND style=r.style ORDER BY " + BOARD_ORDER + " LIMIT 1)")
+    scope = f"r.tier NOT IN ({live}) AND r.tier=? AND r.style IN (?,?)"
+    params = [TIER_RANKED, STYLE_CLEAN, STYLE_SEGMENTED]
+    if player is not None:
+        scope += " AND r.player=?"
+        params.append(player)
+    if firsts:
+        scope += " AND " + first
+        first = '1'
+    # Only resolve parent recordings for the displayed page. These are the
+    # standing PBs, not a log of runs which have since been beaten or removed.
+    rows = db.execute(
+        "SELECT r.map, r.track, r.leg, r.style, r.millis, r.name, r.player, r.submitted, r.replay_id,"
+        f" {first} AS wr, {_PARENT_SQL} AS parent FROM runs r"
+        " WHERE r.rowid IN (SELECT r.rowid FROM runs r INDEXED BY runs_live"
+        f" WHERE {scope} ORDER BY r.submitted DESC, r.rowid DESC LIMIT ? OFFSET ?)"
+        " ORDER BY r.submitted DESC, r.rowid DESC", (*params, limit, offset))
+    return [dict(map=r['map'], track=r['track'], leg=r['leg'], style=r['style'],
+                 ms=r['millis'], wr=r['wr'], rep=r['replay_id'] or r['parent'] or 0,
+                 cut=r['leg'] if r['parent'] and not r['replay_id'] else 0,
+                 date=time.strftime('%Y-%m-%d %H:%M', time.gmtime(r['submitted'])),
+                 name=r['name'], who=web_handle(r['player'])) for r in rows]
+
+
+def game_recent(args, now):
+    """Newest first. A map is visited once in this list even after reconnecting.
+    Publish the order of existing map totals, not login times or session details.
+    """
+    kind, who, only = args['recent'], args.get('player'), args.get('only', '')
+    if kind not in ('played', 'records') or only not in ('', 'wr'):
+        return fail(400, 'bad recent list')
+    if kind == 'played' and (not who or only):
+        return fail(400, 'played needs a player')
+    if who is not None and not re.fullmatch(r'[0-9a-f]{8}|[0-9a-f]{%d}' % WEB_HANDLE_LEN, who):
+        return fail(400, 'bad player')
+    limit = clamp_int(args.get('limit'), 1, 32, 12)
+    offset = clamp_int(args.get('offset'), 0, MAX_RUNS, 0)
+    try:
+        db = get_db()
+        player = None
+        if kind == 'played':
+            # Play can precede the very first finish: that account won't be
+            # in the leaderboard's directory yet. Never guess a short mark.
+            player = social.resolve(db, who) if RANKED_LINKED else None
+            if not player:
+                return fail(404, 'no such player')
+            rows = [dict(row) for row in db.execute(
+                'SELECT m.map, m.seconds FROM play_sessions s JOIN play_maps m'
+                ' ON m.steamid=s.steamid AND m.map=s.map WHERE s.steamid=?'
+                ' GROUP BY m.map ORDER BY MAX(s.updated) DESC, m.map LIMIT ? OFFSET ?',
+                (player, limit + 1, offset))]
+        else:
+            if who:
+                _, player = _game_player(db, who, now)
+                if not player:
+                    return fail(404, 'no such player')
+            rows = _recent_records(db, player, only == 'wr', limit + 1, offset)
+    except sqlite3.Error:
+        log.exception('recent activity db error')
+        return fail(500, 'storage error')
+    body = dict(v=1, recent=kind, player=who or '', only=only, offset=offset,
+                more=int(len(rows) > limit), rows=rows[:limit])
+    return Response(game_json(body), mimetype='application/json')
 
 
 def game_completed(who, now, source=None):

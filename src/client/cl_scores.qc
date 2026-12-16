@@ -250,7 +250,7 @@ float() Scores_ImpState =
 {
 	local float f;
 
-	if (!Scores_IsOnline() || rec_sb_tab == SB_T_TAS)
+	if (!Scores_IsOnline())
 		return SB_IMP_OFF;
 	if (rec_sb_imponly)
 		return SB_IMP_ONLY;
@@ -295,6 +295,15 @@ string() Scores_TierOf =
 	return OB_TIER;
 };
 
+float(float mode) Scores_ModeAllowed =
+{
+	local float f = Scores_ImpState();
+	return FS_ModeAllowed(mode, f == SB_IMP_OFF || f == SB_IMP_ALL,
+	                      f == SB_IMP_KSF || f == SB_IMP_ONLY || f == SB_IMP_ALL);
+};
+
+float() Scores_Mode;
+void(float online, float m) Scores_ModeSet;
 // The filter switch and its slider, as a control or the console sets them.
 // cvar_set and not a queued `seta`: it takes effect in the frame of the click.
 void(float on, float src) Scores_ImpSet =
@@ -302,6 +311,11 @@ void(float on, float src) Scores_ImpSet =
 	rec_sb_imponly = FALSE;
 	cvar_set("sb_filter", on ? "1" : "0");
 	cvar_set("sb_filter_src", ftos(bound(0, rint(src), 2)));
+	if (Scores_IsOnline())
+	{
+		if (!Scores_ModeAllowed(Scores_Mode())) Scores_ModeSet(TRUE, 0);
+		Profile_OnClear();
+	}
 	rec_sb_oscroll = '0 0 0';
 };
 
@@ -319,7 +333,6 @@ float() Scores_ImpTotal =
 	return ob_cnt_ranked;
 };
 
-float() Scores_Mode;                // P1590, below the follow's globals it reads
 // What the list holds, in the footer's words.
 string() Scores_ImpWord =
 {
@@ -368,6 +381,11 @@ float() Scores_Mode =
 
 void(float online, float m) Scores_ModeSet =
 {
+	if (online)
+	{
+		Scores_TabSet(SB_T_ONLINE);    // read the selected source even when leaving Local
+		if (!Scores_ModeAllowed(m)) m = 0;
+	}
 	rec_sb_ksfstyle = (m == FS_MODE_SEG || m == FS_MODE_TAS) ? 0 : m;
 	if (rec_sb_filter == SB_F_TAS || rec_sb_filter == SB_F_STITCHED)
 		rec_sb_filter = SB_F_ALL;
@@ -508,12 +526,11 @@ void() Scores_ApplyFollow =
 		Scores_ModeSet(FALSE, (c == RC_SEGMENT) ? FS_MODE_SEG : 0);   // on no online board this player can see
 		rec_sb_tabauto = i;
 	}
-	else if (rec_sb_finflags & TF_TAS)
-		Scores_ModeSet(TRUE, FS_MODE_TAS);
-	else if (c == RC_SEGMENT)
-		Scores_ModeSet(TRUE, FS_MODE_SEG);
-	else if (c == RC_CLEAN)
-		Scores_ModeSet(TRUE, 0);    // practice/cheated: no board; leave the tab
+	else if ((rec_sb_finflags & TF_TAS) || c == RC_SEGMENT || c == RC_CLEAN)
+	{
+		Scores_ImpSet(TRUE, 0);   // a finish here belongs to WOS, not an import
+		Scores_ModeSet(TRUE, (rec_sb_finflags & TF_TAS) ? FS_MODE_TAS : (c == RC_SEGMENT ? FS_MODE_SEG : 0));
+	}
 };
 
 /*
@@ -1355,6 +1372,8 @@ void() Scores_Refresh =
 	if (rec_sb_finpend)
 	if (rec_sb_open || sc_held)
 		Scores_ApplyFollow();
+	// Direct cvar edits, console tabs and returning from Players also pass here.
+	if (Scores_IsOnline() && !Scores_ModeAllowed(Scores_Mode())) Scores_ModeSet(TRUE, 0);
 	Archive_ClientNeed();
 	if (rec_sb_localfilter != rec_sb_filter)
 	{
@@ -2067,10 +2086,43 @@ void() Scores_GuideFrame =
   Every frame, board open or not: one builder step, and the download of a line
   waiting for its file -- only while no watch is waiting on the same fetch.
 */
+// Menu Demo goes through the same single download and Watch handoff as
+// a board click. Do not consume the request in the game we are leaving.
+void(float pick, float paint) Scores_OnlineHandOff;
+float sb_recent_demo;
+string sb_recent_request;
+void() Scores_RecentFrame =
+{
+	local float rep, leg;
+	local string s;
+	if (sb_recent_demo)
+	{
+		if (rec_sb_wantrep == sb_recent_demo) Scores_OnlineHandOff(-1, FALSE);
+		if (rec_sb_wantrep != sb_recent_demo) sb_recent_demo = 0;
+		return;
+	}
+	if (sb_recent_request == "") return;
+	if (serverkey("map") == "") return;
+	s = sb_recent_request;
+	sb_recent_request = "";
+	if (tokenize(s) != 4) return;
+	if (stof(argv(3)) < gettime(0) || strcmp(argv(0), serverkey("map"))) return;
+	rep = stof(argv(1)); leg = stof(argv(2));
+	if (rep <= 0 || rep >= 16777216 || floor(rep) != rep || leg < 0 || leg > 63 || floor(leg) != leg) return;
+	if (Online_ReplayFetch(rep))
+	{
+		sb_recent_demo = rec_sb_wantrep = rep;
+		rec_sb_wantpaint = FALSE;
+		rec_sb_wantleg = leg;
+		rec_sb_wantmark = "-";
+	}
+};
+
 void() Scores_LinesFrame =
 {
 	local float i, k, j;
 
+	Scores_RecentFrame();
 	if (sb_cmp >= 0 && !cvar("hud_compare")) Scores_CompareClear();
 
 	// Patch 437: the harness handle, mirrored per frame.  Read here rather than at
@@ -4325,15 +4377,15 @@ void(vector scr) Scores_Draw =
 	}
 
 	// Patch 635: the filter, on Online, left of the refresh chip.
-	if (online && rec_sb_tab != SB_T_TAS)
+	if (online)
 		Scores_FilterDraw(x - ceil(pad * 0.75), ytabs, tabh);
 
 	// Normal is implicit; the selected mode toggles off back to Normal.
 	{
 		x = x0 + pad;
 		yc = ytabs + tabh + pad * 0.5;
-		Scores_Text([x, yc + (chiph - rec_sb_szhead) * 0.5], rec_sb_szhead, Scores_Mode() == 0 ? "Mode: Normal" : "Mode", SBC_DIM, 1);
-		x = x + ceil(stringwidth("Mode: Normal", TRUE, [rec_sb_szhead, rec_sb_szhead]) + pad);
+		Scores_Text([x, yc + (chiph - rec_sb_szhead) * 0.5], rec_sb_szhead, Scores_Mode() ? "Mode" : (Scores_ImpState() == SB_IMP_KSF ? "Mode: Forward" : "Mode: Normal"), SBC_DIM, 1);
+		x = x + ceil(stringwidth("Mode: Forward", TRUE, [rec_sb_szhead, rec_sb_szhead]) + pad);
 		on = Scores_Mode();
 		for (idx = 0; idx < FS_MODES; idx = idx + 1)
 		{
@@ -4341,7 +4393,9 @@ void(vector scr) Scores_Draw =
 			if (hot == 0) continue;
 			s = FS_ModeName(hot);
 			stylew = ceil(stringwidth(s, TRUE, [sb_szui, sb_szui]) + pad * 1.4);
-			if (Scores_ModeChip(strcat("sb_ks", ftos(hot)), [x, yc], [stylew, chiph], s, FS_ModeColour(hot), hot == on))
+			if (online && !Scores_ModeAllowed(hot))
+				UK_ChipEx("", [x, yc], [stylew, chiph], s, rec_sb_szhead, FALSE, UK_PLAIN, FALSE, -1);
+			else if (Scores_ModeChip(strcat("sb_ks", ftos(hot)), [x, yc], [stylew, chiph], s, FS_ModeColour(hot), hot == on))
 				Scores_ModeSet(online, FS_ModeToggle(on, hot));
 			x = x + stylew + 4;
 		}
@@ -5422,6 +5476,10 @@ void() Scores_RegisterCvars =
 	// Patch 635: the Online list's filter switch and its slider's stop (0 FTESurf,
 	// 1 Momentum, 2 KSF).  Saved: a switch is a setting, a tab a place.
 	registercvar("sb_filter", "1", CVAR_ARCHIVE);
+	registercvar("ui_recent_demo", "", 0);
+	// Snapshot on entry only. The old map may still have a frame to draw.
+	sb_recent_request = cvar_string("ui_recent_demo");
+	if (sb_recent_request != "") cvar_set("ui_recent_demo", "");
 	registercvar("sb_filter_src", "0", CVAR_ARCHIVE);
 	registercvar("ui_native_scores", "0", CVAR_ARCHIVE);
 	registercvar("ui_native_scores_font", "13", CVAR_ARCHIVE);

@@ -63,6 +63,7 @@ vector pf_d_p, pf_d_sz;     // ...and the list
 
 // ---- the breakdown
 string pf_who;              // who was asked for: a search row's handle, or the game's 8-hex mark
+float pf_recent_tab;
 float  pf_state, pf_req, pf_sent, pf_code, pf_again;
 float  pf_more_req, pf_more_sent;
 float  pf_more_at, pf_more_n;   // no next page before this time; asks since one brought rows
@@ -545,6 +546,7 @@ void(string who) Profile_Show =
 		return;
 	}
 	pf_who = substring(who, 0, strlen(who));    // independent of the panel's zoned selection
+	pf_recent_tab = 0;
 	pf_rn = 0;
 	pf_total = 0;
 	pf_name = "";
@@ -1169,9 +1171,16 @@ void(string bdy) Profile_ParseHits =
 	               (k > 0) ? pf_s_who[0] : "-"));
 };
 
+#include "cl_recent.qc"
+
 // URI_Get_Callback's (cl_online.qc).  -> the reply was one of this file's.
 float(float reqid, float code, string bdy) Profile_Reply =
 {
+	if (recent_req && reqid == recent_req)
+	{
+		Recent_Reply(code, bdy);
+		return TRUE;
+	}
 	if (pf_tq_req)
 	if (reqid == pf_tq_req)
 	{
@@ -1467,6 +1476,7 @@ void() Profile_Reset =
 {
 	Profile_Unfocus();
 	pf_pick = "";
+	pf_recent_tab = 0;
 };
 
 // The search field, in its owner's bracket and the UI face.  `id` is the
@@ -1977,6 +1987,27 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 	local string s, rid;
 	local vector lp, col, bo, bs;
 
+	ch = ceil(hint * 1.9);
+	s = "Overview|Recent maps|Records";
+	i = UK_Segs("pf_recent", p, ch, s, 3, pf_recent_tab, hint, 14);
+	if (i >= 0 && i != pf_recent_tab)
+	{
+		pf_recent_tab = i;
+		Recent_Clear();
+	}
+	w = UK_SegsW(s, 3, hint, 14) + hint;
+	if (pf_state == PFS_OK && pf_play_known && sz_x > w + hint * 6)
+	{
+		s = sprintf("%gh %gm played", floor(pf_play_seconds / 3600), floor(pf_play_seconds / 60) % 60);
+		sui_text([p_x + w, p_y + (ch - hint) * 0.5], [hint, hint], Chat_Fit(s, sz_x - w, hint), SUI_THEME_MUTED, 1, 0);
+	}
+	p_y += ch + 4;
+	sz_y -= ch + 4;
+	if (pf_recent_tab)
+	{
+		Recent_Draw(p, sz, max(11, hint), pf_who, pf_recent_tab == 1, FALSE);
+		return;
+	}
 	if (pf_state != PFS_OK)
 	{
 		s = "Asking the leaderboard...";
@@ -2006,10 +2037,6 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 		return;
 	}
 
-	s = pf_play_known ? sprintf("Tracked playtime: %gh %gm", floor(pf_play_seconds / 3600), floor(pf_play_seconds / 60) % 60) : "Playtime: not recorded yet";
-	sui_text(p, [hint, hint], s, SUI_THEME_MUTED, 1, 0);
-	p_y = p_y + ceil(hint * 1.8);
-	sz_y = sz_y - ceil(hint * 1.8);
 	// ---- the figures
 	n = 4 + (pf_c_has ? 1 : 0);
 	th = ceil(ttl + hint * 3.2);
@@ -2056,15 +2083,16 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 		x = x + tw + hint;
 		// The kind chips' own figure (P1106 review 1): the list it opens is that kind's.
 		at = (pf_cs * 3 + pf_cm) * PF_CMF;
-		s = sprintf("%g/%g", pf_cmt[at + 1], pf_cmt[at]);
+		s = Profile_Percent(pf_cmt[at + 1], pf_cmt[at]);
+		rid = sprintf("%g/%g", pf_cmt[at + 1], pf_cmt[at]);
 		if (pf_fg_has)
 		{
-			if (Profile_TileButton("pf_fig_done", [x, y], [tw, th], s, "", "maps finished", ttl, hint, SUI_THEME_GOOD,
+			if (Profile_TileButton("pf_fig_done", [x, y], [tw, th], s, rid, "maps finished", ttl, hint, SUI_THEME_GOOD,
 			                       pf_ct == "a1" || pf_ct == "a0"))
 				Profile_ListShow("a1");
 		}
 		else
-			Profile_Tile([x, y], [tw, th], s, "", "maps finished", ttl, hint, SUI_THEME_GOOD);
+			Profile_Tile([x, y], [tw, th], s, rid, "maps finished", ttl, hint, SUI_THEME_GOOD);
 	}
 	y = y + th + hint;
 
@@ -2130,7 +2158,7 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 		                    &pf_cm_slide);
 		if (i >= 0)
 			Profile_ModeShow(Profile_PlaceKind(i));
-		s = sprintf("%g / %g maps", f[(pf_cs * 3 + pf_cm) * PF_CMF + 1], f[(pf_cs * 3 + pf_cm) * PF_CMF]);
+		s = strcat(Profile_Completion(f[(pf_cs * 3 + pf_cm) * PF_CMF + 1], f[(pf_cs * 3 + pf_cm) * PF_CMF]), " complete");
 		sui_text([p_x + w + hint, y + (ch - hint) * 0.5], [hint, hint], s, SUI_THEME_DIM, 1, 0);
 		y = y + ch + hint * 0.6;
 	}
@@ -2141,7 +2169,6 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 		lh = ceil(hint * 1.9);
 		w = floor((sz_x - (cols - 1) * tsz * 1.5) / cols) - hint;
 		c0 = ceil(hint * 4.6);                              // "Unrated"
-		c1 = ceil(hint * 4.5);                              // "123/456"
 		Font_Set(ui_font_ui);
 		n = f[cb + 3] + ((f[cb + 2] > 0) ? 1 : 0);
 		rest = f[cb + 1];
@@ -2180,15 +2207,16 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 				sui_roundbox([lp_x - hint * 0.5, lp_y - ceil(hint * 0.4)], [w + hint, lh], ceil(hint * 0.5),
 				             on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
 			sui_text(lp, [hint, hint], s, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1, 0);
+			s = Profile_Completion(td, tof);
+			c1 = ceil(stringwidth(s, TRUE, [hint, hint]));
 			bw = w - c0 - c1 - hint;
-			sui_roundbox([lp_x + c0, lp_y + hint * 0.25], [bw, ceil(hint * 0.5)], hint * 0.25,
+			if (bw > 0) sui_roundbox([lp_x + c0, lp_y + hint * 0.25], [bw, ceil(hint * 0.5)], hint * 0.25,
 			             (on || hot) ? SUI_THEME_CHIP : SUI_THEME_WELL, 1);
-			if (td > 0 && tof > 0)
+			if (bw > 0 && td > 0 && tof > 0)
 				sui_roundbox([lp_x + c0, lp_y + hint * 0.25],
 				             [max(ceil(hint * 0.5), bw * min(1, td / tof)), ceil(hint * 0.5)],
 				             hint * 0.25, (td >= tof) ? SUI_THEME_GOOD : SUI_THEME_ACCENT, 1);
-			s = sprintf("%g/%g", td, tof);
-			sui_text([lp_x + w - stringwidth(s, TRUE, [hint, hint]), lp_y], [hint, hint], s,
+			sui_text([lp_x + w - c1, lp_y], [hint, hint], s,
 			         (on || hot) ? SUI_THEME_TEXT : SUI_THEME_MUTED, 1, 0);
 			if (sui_is_released(rid))
 				Profile_TierShow(on ? -2 : tier);
@@ -2297,7 +2325,9 @@ float(float evtype, float scanx, float rowh) Profile_Wheel =
 	d = 0;
 	if (evtype == IE_KEYDOWN)
 		d = (scanx == K_MWHEELUP) ? 0 - rowh * 3 : rowh * 3;
-	if (sui_hover_index("pf_rows") >= 0)
+	if (sui_hover_index("recent_list") >= 0)
+		recent_scroll_y = max(0, recent_scroll_y + d);
+	else if (sui_hover_index("pf_rows") >= 0)
 		pf_scroll_y = max(0, pf_scroll_y + d);
 	else if (sui_hover_index("pf_ctrows") >= 0)
 		pf_ct_scroll_y = max(0, pf_ct_scroll_y + d);

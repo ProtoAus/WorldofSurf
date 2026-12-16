@@ -4188,6 +4188,20 @@ void() ui_playlocal_close =
 	m_close();
 };
 
+// Only arm playback at the actual map/connect, after the name, join and
+// download gates. A cancelled selection cannot be picked up by a later Play.
+string ui_demo_pick, ui_demo_launch;
+void() ui_demo_depart =
+{
+	if (ui_demo_launch != "")
+	{
+		cvar_set("ui_recent_demo", sprintf("%s %g", ui_demo_launch, gettime(0) + 300));
+		strunzone(ui_demo_launch);
+		ui_demo_launch = "";
+	}
+	else cvar_set("ui_recent_demo", "");
+};
+
 void(string mapname) ui_playlocal_now =
 {
 	if (ui_dl_holds(mapname))
@@ -4203,6 +4217,7 @@ void(string mapname) ui_playlocal_now =
 	localcmd("coop 0\n");
 	// P815: this game reads the curated copy Mzd_Play just refreshed (sv_zones.qc).
 	localcmd("set sv_zones_curated 1\n");
+	ui_demo_depart();
 	localcmd(sprintf("map %S\n", mapname));
 
 	ui_playlocal_close();
@@ -4509,6 +4524,12 @@ void(float eventmax) ui_launch_mode =
 		return;
 	ui_launch_maxfog = eventmax;
 	ui_launch_plain = ui_plain_only;
+	if (ui_name_resume != 1)
+	{
+		if (ui_demo_launch != "") strunzone(ui_demo_launch);
+		ui_demo_launch = ui_demo_pick;
+		ui_demo_pick = "";
+	}
 
 	/*
 	  BUILD 22.  Belt and braces beside m_draw's screen override: this is the
@@ -5327,6 +5348,7 @@ void() ui_join_tick =
 			return;
 		}
 
+		ui_demo_depart();
 		localcmd(sprintf("connect %S\n", addr));
 		ms_query_stale = TRUE;
 		Lob_JoinClear();
@@ -5433,6 +5455,8 @@ void(float i) ui_connect =
 	if (ui_join_busy())
 		return;
 
+	if (ui_demo_launch != "") { strunzone(ui_demo_launch); ui_demo_launch = ""; }
+	cvar_set("ui_recent_demo", "");
 	// The map first, when we can see it is missing or the wrong build.
 	// TRUE means the fetch owns the connect and ui_prejoin_tick issues it.
 	if (ui_prejoin(addr, Lob_Map(i)))
@@ -6267,7 +6291,7 @@ float(float c, vector p, float w, float draw) ui_terms_col =
 		ui_tm_par(p, w, draw, "With online features enabled, play.proto.bar refreshes the map list at startup and serves zones, leaderboards and player pictures. Selecting a map can fetch its backdrop from dl.proto.bar. These services see your IP address, as does any lobby you join.", COL_TEXT);
 		ui_tm_par(p, w, draw, "A zone admin can upload saved zones to play.proto.bar. They are stored with the linked account and go live on the lobbies once none of them has the map loaded; existing times stay.", COL_TEXT);
 		ui_tm_head(p, draw, "Playtime and attempts");
-		ui_tm_par(p, w, draw, "On official lobbies, a linked account also saves real connected time (including spectating), time on each map, and main/bonus course starts to play.proto.bar. These informational totals appear on your public profile; they do not rank a run. Offline and unlinked play are not uploaded. Play offline stops future collection; unlinking stops new account submissions, not totals already received.", COL_TEXT);
+		ui_tm_par(p, w, draw, "On official lobbies, a linked account also saves real connected time (including spectating), time on each map, and main/bonus course starts to play.proto.bar. Your public profile shows these totals and lists maps most recently played first. This does not rank a run. Offline and unlinked play are not uploaded. Play offline stops future collection; unlinking stops new account submissions, not totals already received.", COL_TEXT);
 		ui_tm_head(p, draw, "Steam");
 		ui_tm_par(p, w, draw, "A ranked time needs a Steam account linked to this game. You sign in on Steam's own page in your browser; the game never sees your password. play.proto.bar keeps your Steam ID, name and profile picture and, for this install, the key and id that name it, where and when it was linked, and when and how often it sends ranked runs.", COL_TEXT);
 		ui_tm_par(p, w, draw, "Once linked, your Steam name is your name on lobbies, and it and your picture are shown with your times, in the game and on proto.bar, where they link to your Steam profile and sit beside your Momentum Mod and CS:S records.", COL_TEXT);
@@ -7402,6 +7426,7 @@ void() ui_prejoin_tick =
 		{
 			print(sprintf("^5online:^7 got it -- connecting to %s\n",
 			              pj_addr));
+			ui_demo_depart();
 			localcmd(sprintf("connect %S\n", pj_addr));
 			ms_query_stale = TRUE;
 			ui_prejoin_clear();
@@ -8039,8 +8064,9 @@ void(float group, float f, float n) ui_filter_tip =
 
 float(float width, float y, float shortpanel) ui_map_filters =
 {
-	local float group, f, n, x, gw, on, got, gsl, sw, fh, srcw;
+	local float step, group, f, n, x, gw, on, got, gsl, sw, fh, srcw, pitch;
 	fh = shortpanel ? 26 : UI_MAP_FILTER_H;
+	pitch = shortpanel ? 30 : UI_MAP_FILTER_PITCH;
 	local vector glyph;
 	local string heading, labels, note;
 	x = 16;
@@ -8048,14 +8074,20 @@ float(float width, float y, float shortpanel) ui_map_filters =
 	sw = srcw = 0;
 	note = MCard_DoneNote();
 	if (!ms_compsort && strcmp(note, MCD_LOADING)) note = "";   // P1228: loading shows whatever the sort
-	for (group = 0; group < 5; group = group + 1)
+	// Gamemode + Sort share the first line if they fit. The old groups
+	// keep their ids and their own wrapping below it.
+	for (step = 0; step < 6; step += 1)
 	{
-		heading = group == 0 ? "Tier" : (group == 1 ? "Mode" : (group == 2 ? "Library" : (group == 3 ? "Extra" : "Sort")));
+		group = step < 2 ? 5 - step : step - 2;
+		if (group == 0) { x = 16; y += pitch; }
+		heading = group == 0 ? "Tier" : (group == 1 ? "Mode" : (group == 2 ? "Library" : (group == 3 ? "Extra" : "SORT")));
 		n = group == 0 ? 11 : (group == 1 ? FS_NMODES : (group == 2 ? SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()) : 3));
+		if (group == 5) { heading = "GAMEMODE"; n = 4; }
 		ui_filter_font(ui_font_display);
 		gw = stringwidth(heading, TRUE, sui_native_text_size(UI_MAP_FILTER_HEADING)) + 12;
 		ui_filter_font(ui_font_ui);
-		labels = ui_filter_labels(group, n);
+		labels = group == 5 ? "Default|GoldSrc 250fps|Ahop|Counter-Strike 1.6" : ui_filter_labels(group, n);
+		if (group == 5) gw += UK_SegsW(labels, n, 14, 10) + 4;
 		if (group == 0 || group == 4) gw = gw + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, group ? 16 : UI_MAP_TIER_PAD) + 4;
 		if (group == 2)
 		{
@@ -8070,8 +8102,7 @@ float(float width, float y, float shortpanel) ui_map_filters =
 			sw = min(ui_mode_group_w(), width - gw - 4);
 			gw += sw + 4;
 		}
-		if (group == 4 && note != "") gw = gw + stringwidth(note, TRUE, sui_native_text_size(UI_MAP_FILTER_FONT)) + 6;
-		if (x > 16 && x + gw > width + 16) { x = 16; y += shortpanel ? 30 : UI_MAP_FILTER_PITCH; }
+		if (x > 16 && x + gw > width + 16) { x = 16; y += pitch; }
 		// Keep the display headings distinct, at the same native scale as their width.
 		ui_filter_font(ui_font_display);
 		glyph = sui_native_text_size(UI_MAP_FILTER_HEADING);
@@ -8120,6 +8151,21 @@ float(float width, float y, float shortpanel) ui_map_filters =
 				Mgs_InstalledSet(!Mgs_InstalledOnly());
 			x += UK_ToggleW("installed", UI_MAP_FILTER_FONT, fh) + 4;
 		}
+		if (group == 5)
+		{
+			got = UK_Segs("cs_race", [x, y], fh, labels, n, ms_race, 14, 10);
+			sui_tooltip_for("cs_race1", "250fps movement: Source Bhop and GoldSrc library courses.", 2);
+			sui_tooltip_for("cs_race2", "Half-Life 2 movement: Ahop courses and their own online board.", 2);
+			sui_tooltip_for("cs_race3", "CS 1.6 movement: Source Surf with its own online board; GoldSrc button courses are untimed.", 2);
+			if (got >= 0 && got != ms_race && !ui_join_busy())
+			{
+				ui_race_set(got);
+				ui_refilter();
+				gsl = ms_srcf == SRC_BIT_GS;
+			}
+			x += UK_SegsW(labels, n, 14, 10) + 16;
+			continue;
+		}
 		if (group == 4)
 		{
 			got = UK_Segs("cs_sort", [x, y], fh, labels, n, ms_compsort, UI_MAP_FILTER_FONT, 16);
@@ -8131,9 +8177,10 @@ float(float width, float y, float shortpanel) ui_map_filters =
 		if (group == 4 && note != "")
 		{
 			glyph = sui_native_text_size(UI_MAP_FILTER_FONT);
+			if (x + stringwidth(note, TRUE, glyph) + 6 > width + 16)
+				{ x = 16; y += pitch; }
 			sui_native_text([x + 2, y + (fh - glyph_y) * 0.5], note,
 				UI_MAP_FILTER_FONT, COL_DIM, 1);
-			x = x + stringwidth(note, TRUE, glyph) + 6;
 		}
 		x = x + 12;
 	}
@@ -8165,17 +8212,7 @@ void(vector screensize) screen_create =
 	float shortpanel = size_y < 440;
 	sui_text([16, shortpanel ? 5 : 12], SZ_HEAD, "Maps", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
-	string race_labels = "Default|GoldSrc 250fps|Ahop|Counter-Strike 1.6";
-	float pickmode = UK_Segs("cs_race", [16, shortpanel ? 34 : 48], shortpanel ? 26 : 30, race_labels, 4, ms_race, 14, 10);
-	sui_tooltip_for("cs_race1", "250fps movement: Source Bhop and GoldSrc library courses.", 2);
-	sui_tooltip_for("cs_race2", "Half-Life 2 movement: Ahop courses and their own online board.", 2);
-	sui_tooltip_for("cs_race3", "CS 1.6 movement: Source Surf with its own online board; GoldSrc button courses are untimed.", 2);
-	if (pickmode >= 0 && pickmode != ms_race && !ui_join_busy())
-	{
-		ui_race_set(pickmode);
-		ui_refilter();
-	}
-	y = ui_map_filters(inner, shortpanel ? 65 : 87, shortpanel);
+	y = ui_map_filters(inner, shortpanel ? 34 : 48, shortpanel);
 	if (!ms_race && ms_srcf == SRC_BIT_GS) y = Mgs_ImportStrip(inner, y);
 
 	/*
@@ -8864,6 +8901,8 @@ void() m_init =
 	registercommand("ui_strip_test");
 	registercommand("ui_board_test");
 	registercommand("ui_board");
+	registercvar("ui_recent_demo", "", 0);
+	cvar_set("ui_recent_demo", "");
 	registercvar("ui_board_request", "", 0);
 	cvar_set("ui_board_request", "");
 	// P1799: the zone editor and the map upload window ask for each other (m_mapupload.qc, cl_zoneedit.qc)

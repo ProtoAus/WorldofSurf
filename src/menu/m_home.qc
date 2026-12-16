@@ -469,6 +469,11 @@ void(float i, vector lp, vector cell) MH_TourTile =
 	}
 };
 
+float mh_recent;
+void() Recent_Clear;
+void(vector p, vector sz, float ts, string who, float played, float feed) Recent_Draw;
+string(float done, float total) Profile_Completion;
+string(float done, float total) Profile_Percent;
 void(vector p, vector size) MH_Lobbies =
 {
 	local vector lp, cell, picture, titlefont, mapfont;
@@ -485,11 +490,15 @@ void(vector p, vector size) MH_Lobbies =
 	}
 	sui_style_panel(p, size, 12, 1);
 	sui_push_frame(p, size);
-	sui_text('16 12 0', SZ_HEAD, sprintf("Public lobbies  %g", Lob_Count()), COL_ACCENT, 1, 0);
+	k = UK_Segs("home_recent", '16 8 0', 28, sprintf("Public lobbies  %g|Recent records", Lob_Count()), 2,
+	            mh_recent, size_x < 420 ? 12 : 14, 18);
+	if (k >= 0 && mh_recent != k) { mh_recent = k; Recent_Clear(); }
 	if (Lob_Blocked())
 	{
 		if (ui_button("home_terms", '16 48 0', [size_x - 32, 34], "Online is off - click to choose your terms")) menu_screen = SCREEN_TERMS;
 	}
+	else if (mh_recent)
+		Recent_Draw('16 42 0', [size_x - 32, size_y - 52], size_x < 510 ? 11 : 13, "", FALSE, TRUE);
 	else if (!Lob_Count() && !tn)
 		sui_text('16 54 0', SZ_LABEL, "Waiting for the lobby directory...", COL_DIM, 1, 0);
 	else
@@ -638,8 +647,12 @@ void(vector p, vector size) MH_Stats =
 		value = "--";
 		if (mh_state == 2)
 		{
-			if (i == 2 && mh_source) value = ftos(mh_kall[mh_mode]);
-			else if (mh_native) value = ftos(i == 0 ? mh_ktimes[mh_mode] : (i == 1 ? mh_kwr[mh_mode] : (i == 2 ? mh_kwos[mh_mode] : mh_kwrc[mh_mode])));
+			if (i == 2 && (mh_source || mh_native))
+			{
+				done = mh_source ? mh_kall[mh_mode] : mh_kwos[mh_mode];
+				value = sprintf("%g  %s", done, Profile_Percent(done, mh_kof[mh_mode]));
+			}
+			else if (mh_native) value = ftos(i == 0 ? mh_ktimes[mh_mode] : (i == 1 ? mh_kwr[mh_mode] : mh_kwrc[mh_mode]));
 		}
 		MH_Figure([16 + i * (cw + 6), fy], [cw, fh], label, value);
 	}
@@ -666,7 +679,7 @@ void(vector p, vector size) MH_Stats =
 	}
 	else
 		x = x + 4;
-	s = mh_state == 2 ? sprintf("%g / %g maps", mh_source ? mh_kall[mh_mode] : mh_kwos[mh_mode], mh_kof[mh_mode]) : "-- / -- maps";
+	s = mh_state == 2 ? Profile_Completion(mh_source ? mh_kall[mh_mode] : mh_kwos[mh_mode], mh_kof[mh_mode]) : "-- / -- maps";
 	if (size_x - x - 16 > 0)
 		sui_text([x, cy + 6], '12 12 0', ui_fit_text(s, size_x - x - 16, '12 12 0'), COL_DIM, 1, 0);
 	target = mh_source ? mh_tiers_all : mh_tiers_wos;
@@ -692,7 +705,9 @@ void(vector p, vector size) MH_Stats =
 			tier = stof(argv(0)); done = stof(argv(1)); total = stof(argv(2)); known = TRUE;
 		}
 		label = tier ? sprintf("Tier %g", tier) : "Unrated";
-		s = known ? sprintf("%g / %g", done, total) : "-- / --";
+		s = known ? Profile_Completion(done, total) : "-- / --";
+		if (known && total > 0 && stringwidth(s, TRUE, '12 12 0') > cw - 76)
+			s = Profile_Percent(done, total);
 		if (th >= 30)
 		{
 			sui_roundbox(rp, ts, 6, SUI_THEME_WELL, 0.7);

@@ -62,6 +62,15 @@ vector(float m) FS_ModeColour =
 	return '-1 0 0';
 };
 
+// Both boards: clean is Forward on CS:S. Only WOS supplies segmented
+// and TAS; only KSF supplies direction boards. Momentum supplies clean.
+float(float mode, float wos, float css) FS_ModeAllowed =
+{
+	if (!mode) return TRUE;
+	if (mode == FS_MODE_SEG || mode == FS_MODE_TAS) return wos;
+	return css;
+};
+
 // Normal has no selected chip; clicking the active mode clears it.
 float(float current, float picked) FS_ModeToggle =
 {
