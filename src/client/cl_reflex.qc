@@ -285,7 +285,7 @@ void(entity body) RM_Reflex =
 		if (vel * vel < 2000 * 2000)
 		{
 			RM_Contact(body, pos, vel);
-			RM_Brace(body, pos, vel);
+			if (!RS_Survive(body, pos, vel)) RM_Brace(body, pos, vel);
 		}
 		else vel = '0 0 0';
 	}

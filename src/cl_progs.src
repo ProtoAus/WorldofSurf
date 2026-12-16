@@ -254,6 +254,7 @@ client/cl_spin.qc             // P1387: after cl_trk.qc (Trk_Ride, Trk_Relink), 
 client/cl_body.qc
 client/cl_quakecrash.qc     // remote crash event, uses the visible body pose when available
 client/cl_quakepile.qc      // owns persisted crash poses and blood handles
+client/cl_survive.qc        // ragdoll-survival: ledge hold and climb; before cl_reflex.qc, whose RM_Reflex calls it
 client/cl_reflex.qc         // active robot crash contacts and protective reaching
 client/cl_srcdoll.qc        // P2309: prop_ragdoll dolls from the .phy; after cl_lightingorigin.qc (LO_Delta)
 client/cl_playerlabels.qc

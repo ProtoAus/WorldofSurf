@@ -15,7 +15,8 @@ from PIL import Image, ImageDraw
 OUT = Path(__file__).resolve().parents[1] / 'ftesurf/models/ragman'
 SKINS = ('breaker', 'pulse', 'impact')
 # Skin index = paint + 3 * reaction. No extra surface, entity or bone for the visor.
-FACES = ('', '_zap', '_out', '_lid', '_blink')
+# Reactions 5+ are the survival ragdoll's moods (src/client/cl_survive.qc RS_Eyes); keep their order.
+FACES = ('', '_zap', '_out', '_lid', '_blink', '_scared', '_terrified', '_strain', '_dizzy', '_relieved', '_happy')
 # Each paint is RGB plus the weights of the player's Body and Belt. The player
 # renderer swaps colours, so Body is _shirt (not _pants as on the stock hull).
 INK, STEEL, MILK, BODY, BELT, SHADE, GLASS, LIGHT, BIB, BACK, FACE, STRIPE, PIN, CLIP, EAR, SOCKET = range(16)
@@ -37,6 +38,29 @@ def paint(style, reaction):
                 for x in (18, 45):
                     d.line((x-8, 19, x+8, 44), MILK, 6)
                     d.line((x+8, 19, x-8, 44), MILK, 6)
+            elif reaction in ('_scared', '_terrified'):
+                # The normal eyes (zap's white when terrified); the brows carry the fear, raised toward the middle.
+                big = reaction == '_terrified'
+                for x, side in ((19, 1), (44, -1)):   # side points to the middle
+                    d.ellipse((x-8, 20, x+8, 43), MILK if big else LIGHT)
+                    d.ellipse((x-5, 23, x-1, 29), MILK)
+                    if big:
+                        d.line((x-9*side, 17, x+6*side, 6), MILK, 4)
+                    else:
+                        d.line((x-8*side, 17, x+4*side, 13), MILK, 3)
+            elif reaction == '_strain':
+                d.line([(11, 22), (26, 31), (11, 40)], LIGHT, 5)
+                d.line([(52, 22), (37, 31), (52, 40)], LIGHT, 5)
+            elif reaction == '_dizzy':
+                for x in (19, 44):
+                    pts = [(x + cos(a/4) * a/2.9, 31 + sin(a/4) * a/2.9) for a in range(0, 38)]
+                    d.line(pts, LIGHT, 3)
+            elif reaction == '_relieved':
+                for x in (19, 44):
+                    d.arc((x-10, 20, x+10, 40), 15, 165, MILK, 5)
+            elif reaction == '_happy':
+                for x in (19, 44):
+                    d.arc((x-10, 22, x+10, 46), 195, 345, LIGHT, 6)
             else:
                 # 9.25 by 6.5 visor: compensate for the wider projection.
                 for x in (19, 44):

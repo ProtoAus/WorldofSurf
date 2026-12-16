@@ -14,6 +14,8 @@ ART = ROOT / 'ftesurf/models/ragman'
 RIG = ROOT / 'ftesurf/scripts/ragman.doll'
 MODEL = ART / 'ragman.iqm'
 SKINS = ('breaker', 'pulse', 'impact')
+# Reactions in skin order; 5+ are the survival moods (tools/ragman.py FACES).
+FACES = ('', '_zap', '_out', '_lid', '_blink', '_scared', '_terrified', '_strain', '_dizzy', '_relieved', '_happy')
 
 
 class RagdollManTest(unittest.TestCase):
@@ -163,7 +165,7 @@ class RagdollManTest(unittest.TestCase):
     def test_skins_and_ship_list(self):
         h = self.h
         name, length, start, tail = unpack_from('<4I', self.data, h[26])
-        reactions = ('', '_zap', '_out', '_lid', '_blink')
+        reactions = FACES
         names = ['models/ragman/'+n+face for face in reactions for n in SKINS]
         count = len(names)
         self.assertEqual((self.name(name), length, tail), ('FTE_SKINS', 12+20*count, 0))
@@ -221,9 +223,11 @@ class RagdollManTest(unittest.TestCase):
         release = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
         explicit = shipguard.ps_strings(shipguard.ps_array(release, 'ShipGameFiles'))
         # Keep the original art under 220 KiB; allow 24 KiB more for lids
-        # plus the old budget's headroom for all 18 PNGs.
-        self.assertLess(sum(f.stat().st_size for f in files if '_lid' not in f.stem and '_blink' not in f.stem), 220*1024)
-        self.assertLess(sum(f.stat().st_size for f in files), 244*1024)
+        # plus the old budget's headroom for all 18 PNGs. The 18 survival mood PNGs
+        # (FACES[5:]) were 97 KiB on 2026-12-16, plus 876 bytes of skin table in the IQM:
+        # 100 KiB more for them.
+        self.assertLess(sum(f.stat().st_size for f in files if not any(x in f.stem for x in FACES[3:])), 220*1024)
+        self.assertLess(sum(f.stat().st_size for f in files), (244+100)*1024)
         for path in files:
             rel = path.relative_to(ROOT).as_posix()
             self.assertIn(rel, explicit)

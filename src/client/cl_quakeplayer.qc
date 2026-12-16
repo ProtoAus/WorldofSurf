@@ -119,6 +119,7 @@ void() QP_Register =
 	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
+	registercvar("cl_ragdoll_survive", "0", CVAR_ARCHIVE);    // 1: crashed robots try to survive: panic, grab ledges, get up, wave, scream (cl_survive.qc)
 	registercvar("hud_crash_hold", "1", CVAR_ARCHIVE);        // 1: the crash camera holds on the body until you press a key
 	registercommand("quake_player_status");
 	registercommand("quake_clear");
