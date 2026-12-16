@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2395: recent maps and records, tier percentages and game-aware boards (menu/client QC and surfd).
+# P2394: OpenGL draws shadow maps and bloom by default (r_shadows/r_bloom -1), one-time r_bloom 0 migration, r_shadows_active for the Graphics menu (client engine, plugin and QC).
 # P2390: the input journal records the keyboard turn's frame time, turn-button states and changes ('kt'/'kb', header kturn 1); tools/hidcheck.py checks them (client engine; reader with P2391).
 # P2393: Vulkan programs for the game's fire, smoke, dust, snow, race ghost and Christmas grade; the QC uses them on FTESURF_VK_GAMEFX (client engine and QC).
 # P2392: Vulkan loading also prepares water reflection/refraction views, on eight threads (client engine).
@@ -1129,7 +1130,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   42c5f85812b6aa06155294705e12541caea7ff96
+commit   e6d20559be5afc5b4900902a211c1f0fecab7b79
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1141,7 +1142,7 @@ commit   42c5f85812b6aa06155294705e12541caea7ff96
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2390
+tag      patch-2394
 patch    2395
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.

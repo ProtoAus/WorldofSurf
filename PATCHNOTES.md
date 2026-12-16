@@ -28,6 +28,11 @@
 - Profiles show completion percentages by tier and for Surf, Bhop and All. Maps puts Sort beside Gamemode when there is room.
 - Switching leaderboard games clears unsupported modes. CS:S has directions, World of Surf has Segmented and TAS, and Momentum shows normal times.
 
+### P2394 Shadows and bloom on by default in OpenGL
+
+- OpenGL now draws real-time sun and prop shadows and bloom by default, as Vulkan does. Turn shadows off in Graphics > Shadows, or use r_shadows 0 and r_bloom 0.
+- If your saved settings had bloom off, it comes back on once. Set r_bloom 0 again to keep it off.
+
 ### P2393 Fire, dust and your race ghost in Vulkan
 
 - Vulkan now draws fire flames, smoke, steam, floating dust, falling snow and your race ghost the same way OpenGL does. The Christmas colour grade also works in Vulkan on maps without their own colour grading.

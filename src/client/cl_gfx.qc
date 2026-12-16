@@ -605,6 +605,9 @@ string(float row) Gfx_Def =
 	if (row == 37) return "r_postprocess|Post-process|0 1|Off;On||Bloom, the map's colour grade, FXAA and the underwater warp. Gamma stays.";
 	if (row == 38)
 	{
+		// P2394: an engine with r_shadows_active defaults OpenGL to shadow maps too.
+		if (!strcmp(cvar_defstring("r_shadows"), "-1") && cvar_type("r_shadows_active"))
+			return "r_shadows|Shadows|-1 0 1 2|Renderer default;Off;Blobs;Shadow maps||Real-time shadows, not the map's baked lighting. Renderer default: shadow maps on OpenGL, supported Source sun and prop shadows on Vulkan beta. Blobs are OpenGL only.";
 		if (!strcmp(cvar_defstring("r_shadows"), "-1"))
 			return "r_shadows|Shadows|-1 0 1 2|Renderer default;Off;Blobs;Shadow maps||Real-time shadows, not the map's baked lighting. Renderer default: off on OpenGL, supported Source sun and prop shadows on Vulkan beta. Blobs are OpenGL only.";
 		return "r_shadows|Shadows|0 1 2|Off;Blobs;Shadow maps||Real-time shadows, not the map's baked lighting. Blobs are OpenGL only. Older Vulkan beta clients may still draw their default Source shadows at Off.";
@@ -745,7 +748,8 @@ string(float row) Gfx_Inert =
 		return "needs scale below 1x";
 	if (row == 39 || row == 40)
 	{
-		if (cvar("r_shadows") != 2 && !(cvar("r_shadows") == -1 && cvar("vk_source_effects_active")))
+		if (cvar_type("r_shadows_active") ? !cvar("r_shadows_active") :
+			(cvar("r_shadows") != 2 && !(cvar("r_shadows") == -1 && cvar("vk_source_effects_active"))))
 			return "needs shadow maps";
 	}
 
