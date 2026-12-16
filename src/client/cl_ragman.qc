@@ -15,7 +15,7 @@ float(float slot) RM_Paint =
 #define RM_BLINK 12
 #define RM_BUMP 60
 .float rm_zap_until;
-float rm_eyes, rm_blink_art;
+float rm_eyes, rm_blink_art, rm_fault_art;
 .float rm_nextblink, rm_blink_end;
 
 // 45 ms closing, 65 ms closed, 55 ms opening. Schedule onset to onset
@@ -48,7 +48,7 @@ void(entity e) RM_Zap =
 
 float(float robot, float paint) RM_CrashSkin =
 {
-	if (robot && rm_eyes) return paint + RM_OUT;
+	if (robot) return paint + RM_OUT; // disabling effects leaves an inert wreck, not live pupils
 	return paint;
 };
 
@@ -61,7 +61,7 @@ float(float robot, float paint) RM_CrashSkin =
 .float rm_parts, rm_broken, rm_arm_l, rm_arm_r, rm_leg_l, rm_leg_r;
 .float rm_next_hit, rm_still_at, rm_wrecked, rm_fired, rm_fault_at, rm_glitch_until, rm_last_socket;
 .vector rm_last_chest;
-.float rm_sample_at;
+.float rm_sample_at, rm_wet, rm_splash_at;
 .vector rm_prev_hip, rm_velocity, rm_hit_normal;
 vector(entity e, float tag) QP_Tag;
 void(vector first, vector second, vector normal, float force, float parts) RM_Burst;
@@ -230,7 +230,7 @@ void(vector eye, vector forward) RM_DrawLinks =
 #define RM_BOARD "wos_ragman_board"
 float(string path) QP_Exists;
 float rm_kind[RM_POOL], rm_wire_ready, rm_board_ready;
-float rm_socket_flash[RM_POOL];
+float rm_socket_flash[RM_POOL], rm_droplet[RM_POOL];
 vector rm_pos[RM_POOL], rm_vel[RM_POOL];
 float rm_start[RM_POOL], rm_end[RM_POOL], rm_fade[RM_POOL], rm_spin[RM_POOL], rm_stop[RM_POOL];
 float rm_next, rm_until, rm_drawn, rm_gear_ready;
@@ -297,7 +297,7 @@ void(vector first, vector second, vector normal, float force, float parts, float
 		v -= normal * (2 * min(0, v * normal));
 		rm_vel[k] = v;
 		rm_spin[k] = i < gears ? (i & 1 ? -6 : 7) : 0;
-		rm_kind[k] = rm_socket_flash[k] = 0;
+		rm_kind[k] = rm_socket_flash[k] = rm_droplet[k] = 0;
 		if (i < gears)
 		{
 			rm_kind[k] = 1;
@@ -337,6 +337,28 @@ void(vector point, vector out) RM_JointSpark =
 		rm_socket_flash[k] = i ? 1 : 2;
 		k = (k + 1) % RM_POOL;
 	}
+};
+
+// A single crown of spray per entry. Share the fixed debris pool and the
+// spark batch, not its audio, lighting or user-configured spark lifetime.
+void(vector point) RM_Splash =
+{
+	local float i, k, angle;
+	for (i = 0; i < 12; i += 1)
+	{
+		k = rm_next;
+		rm_next = (k + 1) % RM_POOL;
+		rm_kind[k] = rm_socket_flash[k] = 0;
+		rm_droplet[k] = TRUE;
+		angle = i * 0.523599;
+		rm_pos[k] = point + [cos(angle), sin(angle), 0] * 5;
+		rm_vel[k] = [cos(angle) * 40, sin(angle) * 40, 60 + (i % 3) * 19];
+		rm_start[k] = cltime;
+		rm_fade[k] = 0.24;
+		rm_end[k] = cltime + 0.42;
+		rm_until = max(rm_until, rm_end[k]);
+	}
+	if (cvar("hud_joke_debug") >= 2) print(sprintf("ragdoll: splash at %v\n", point));
 };
 
 void() RM_Draw =
@@ -405,9 +427,9 @@ void() RM_Draw =
 			u = '0 0 320' * age - v;
 			r = crossproduct(u, d);
 			if (r * r < 0.0001) continue;
-			r = normalize(r) * (rm_socket_flash[i] ? 1.05 : 0.55);
-			u = normalize(u) * (rm_socket_flash[i] ? 14 : 10);
-			tint = i & 1 ? '0.1 0.9 1' : '1 0.75 0.2';
+			r = normalize(r) * (rm_droplet[i] ? 1.4 : (rm_socket_flash[i] ? 1.05 : 0.55));
+			u = normalize(u) * (rm_droplet[i] ? 6 : (rm_socket_flash[i] ? 14 : 10));
+			tint = rm_droplet[i] ? '0.45 0.82 1' : (i & 1 ? '0.1 0.9 1' : '1 0.75 0.2');
 			a = opacity * opacity;
 			if (rm_socket_flash[i]) RM_SparkEdge(p, p + u, r * 1.65, a);
 			R_BeginPolygon("", DRAWFLAG_TWOSIDED);

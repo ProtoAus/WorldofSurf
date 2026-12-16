@@ -37,6 +37,12 @@ def paint(style, reaction):
                 for x in (18, 45):
                     d.line((x-8, 19, x+8, 44), MILK, 6)
                     d.line((x+8, 19, x-8, 44), MILK, 6)
+            elif reaction == '_zap':
+                # A broken oscilloscope trace, never a pair of lit pupils.
+                d.line([(4, 34), (14, 34), (22, 17), (30, 47),
+                        (41, 18), (51, 34), (59, 34)], LIGHT, 6, joint='curve')
+                d.line((6, 21, 13, 21), MILK, 3)
+                d.line((43, 45, 56, 45), MILK, 3)
             else:
                 # 9.25 by 6.5 visor: compensate for the wider projection.
                 for x in (19, 44):
@@ -46,7 +52,7 @@ def paint(style, reaction):
                         d.ellipse((x-8, 25, x+8, 38), LIGHT)
                         d.ellipse((x-5, 27, x-1, 30), MILK)
                     else:
-                        d.ellipse((x-8, 20, x+8, 43), MILK if reaction else LIGHT)
+                        d.ellipse((x-8, 20, x+8, 43), LIGHT)
                         d.ellipse((x-5, 23, x-1, 29), MILK)
         elif cell in (BIB, BACK):
             d.polygon([(0, 0), (64, 0), (64, 8), (32, 23), (0, 8)], SHADE)
@@ -221,7 +227,8 @@ class Mesh:
                 u, v = cos(t), sin(t)
             radius = 27 if colour >= BIB else 4
             uv = ((64*(colour % 4)+32+radius*u)/256, (64*(colour//4)+32+radius*v)/256)
-            key = ((x, y, z-24), uv, normal, INDEX[bone])
+            joint = bone[z] if isinstance(bone, dict) else bone
+            key = ((x, y, z-24), uv, normal, INDEX[joint])
             idx.append(self.verts.setdefault(key, len(self.verts)))
         for i in range(2, len(idx)):
             self.tris.append((idx[0], idx[i], idx[i-1]))
@@ -258,7 +265,7 @@ class Mesh:
                              for h, r in ((-.94, .37), (-.4, .99), (.4, .99), (.94, .37))], round=True, hub=hub)
 
 
-def mannequin():
+def mannequin(ghost=False):
     m = Mesh()
     m.shell('Hip', 0, [(28.5, 3, 5, INK), (31.5, 5, 8, SHADE), (33, 5.1, 8.1, BELT),
                        (35.4, 5.1, 8.1, INK), (36, 4, 6, INK)], panel=(2, CLIP, BELT))
@@ -278,6 +285,8 @@ def mannequin():
                             (34.8, 4, 3.7, INK), (36.3, 2.4, 2.4, INK)], round=True)
         m.shell('Hand'+side, y, [(22, 2, 1.7, INK), (23.5, 3.6, 3, MILK), (27, 3.2, 2.9, INK),
                                  (28, 2.1, 2, INK)], x=.7, round=True)
+        if ghost:
+            continue
         y = sign*5
         upper, lower = 'UpperLeg'+side, 'LowerLeg'+side
         m.ball(upper, y, 30, 4.2, STEEL)
@@ -288,6 +297,14 @@ def mannequin():
                             (12, 3.65, 3.65, STRIPE), (14.5, 2.6, 2.6, STEEL)], round=True)
         m.shell('Foot'+side, y, [(0, 6.4, 3.7, INK), (1.5, 6.6, 3.9, MILK),
                                  (2.6, 6.6, 3.9, SHADE), (5.2, 4.1, 3.2, BODY)], x=1.6)
+    if ghost:
+        # Same rig and single draw. Weight entire rings, including both copies
+        # of each seam, to the six unused leg joints. See RM_GhostTail.
+        rings = [(32, 4.4, 7, BELT), (28, 5.1, 7.5, LIGHT), (23, 5, 6.5, MILK),
+                 (18, 4, 5, LIGHT), (13, 2.9, 3.5, LIGHT), (8, 1.7, 2, MILK),
+                 (4, .24, .32, LIGHT)]
+        weights = {ring[0]: joint[0] for ring, joint in zip(rings, BONES)}
+        m.shell(weights, 0, rings[::-1])
     return m
 
 
@@ -361,7 +378,7 @@ def main():
     parser.add_argument('--apply', action='store_true', help='write files instead of checking them')
     args = parser.parse_args()
     mesh = mannequin()
-    files = {'ragman.iqm': iqm(mesh), 'cog.png': cog()}
+    files = {'ragman.iqm': iqm(mesh), 'ghost.iqm': iqm(mannequin(ghost=True)), 'cog.png': cog()}
     for face in FACES:
         for style in SKINS:
             files.update(paint(style, face))

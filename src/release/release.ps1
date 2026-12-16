@@ -263,6 +263,7 @@ $QuakePayload = @(
 $ShipGameFiles = @(
     # P2367: original Ragdoll Man. The model globs don't descend into subdirectories.
     'ftesurf/models/ragman/ragman.iqm'
+    'ftesurf/models/ragman/ghost.iqm'
     'ftesurf/models/ragman/breaker.tga'
     'ftesurf/models/ragman/breaker_shirt.tga'
     'ftesurf/models/ragman/breaker_pants.tga'

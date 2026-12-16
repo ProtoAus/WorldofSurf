@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2399 Robot footing, water and ghost mode (16 Dec)
+
+- In third person walk across and up a slope, then duck-jump. Check for a hovering downhill boot or a heel tucked into the hip. On a crash look for the broken line and Xs (only Xs with reactive eyes off), including after the last spark. A wreck falling into a deep pool should splash and sink instead of dropping like a stone.
+- Type `ghost`, back away a little and watch the blue tail wave. Type `ghost` again and check both boots are back. Check the fade at your usual settings (default `ghost_alpha 0.55`).
+
 ## 0.1.97 (16 Dec)
 
 - Recent records, Refresh and WRs worked with the live service on Linux at 1280×720. Check names, times and dates at your usual display scale, especially on Windows.

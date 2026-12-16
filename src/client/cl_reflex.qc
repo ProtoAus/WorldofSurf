@@ -18,7 +18,6 @@ void(entity body) RM_FaultEyes =
 	if (!rm_eyes || left <= 0) body.rm_glitch_until = 0;
 	else if (left > 0.28) return;
 	else if (left > 0.19 || (left < 0.12 && left > 0.055)) body.skin = paint + RM_ZAP;
-	else if (left > 0.12 && rm_blink_art) body.skin = paint + RM_BLINK;
 };
 
 void(entity body, vector pos, vector chest) RM_Pop =
@@ -85,7 +84,7 @@ void(entity body, vector hip, float dt, float still) RM_Fault =
 	else
 	{
 		body.rm_fired = 2;
-		if (rm_eyes)
+		if (rm_eyes && rm_fault_art)
 		{
 			// Even a short drop gets a beat of silence before the last flicker.
 			body.rm_glitch_until = max(cltime, body.rm_wrecked + 1.85) + 0.28;
@@ -267,6 +266,29 @@ void(entity body, vector pos, vector vel) RM_Brace =
 	RM_Reach(body, RM_RIGHT_ARM, vel, goal + spread, catchable, carry);
 };
 
+// Detect only dry-to-wet crossings at the existing 20 Hz hip sample. Find
+// the boundary along the actual path rather than emitting deep under water.
+void(entity body, vector pos) RM_Water =
+{
+	local float i, wet;
+	local vector a, b, mid;
+	wet = (pointcontents(pos) == CONTENT_WATER);
+	if (wet && !body.rm_wet && cltime >= body.rm_splash_at)
+	{
+		a = body.rm_prev_hip;
+		b = pos;
+		for (i = 0; i < 6; i += 1)
+		{
+			mid = (a + b) * 0.5;
+			if (pointcontents(mid) == CONTENT_WATER) b = mid;
+			else a = mid;
+		}
+		RM_Splash(a);
+		body.rm_splash_at = cltime + 0.5;
+	}
+	body.rm_wet = wet;
+};
+
 void(entity body) RM_Reflex =
 {
 	local float dt, rate;
@@ -279,7 +301,8 @@ void(entity body) RM_Reflex =
 	// Impulses and break thresholds are in simulation units/second. Don't
 	// feed slowed render velocities back into the solver or act while paused.
 	rate = cvar("r_ragdoll_timescale");
-	if (body.rm_sample_at && dt < 0.2 && rate > 0)
+	if (rate > 0) RM_Water(body, pos);
+	if (!body.rm_wet && body.rm_sample_at && dt < 0.2 && rate > 0)
 	{
 		vel = (pos - body.rm_prev_hip) / (dt * rate);
 		if (vel * vel < 2000 * 2000)

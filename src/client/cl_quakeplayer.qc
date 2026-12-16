@@ -18,7 +18,9 @@
 #define RM_LOW 10
 #define RM_WALK 28
 #define RM_BRACE 34
-float rm_articulated, rm_neck, rm_arm;
+#define RM_TAIL_MODEL "models/ragman/ghost.iqm"
+float rm_articulated, rm_neck, rm_arm, rm_tail_mi, rm_tail_checked;
+.float rm_tail;
 #define QP_AXE 120
 #define QP_ROCKET 108
 #define QP_SHOT 114
@@ -95,7 +97,8 @@ float qp_blood_ready[9], qp_blood_count;
 .vector qp_prevorg, rm_travel, rm_plant_l, rm_plant_r;
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
 float rm_local_side;
-.float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight;
+.float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight, rm_grounded;
+.vector rm_probe_l, rm_probe_r, rm_ground_l, rm_ground_r, rm_normal_l, rm_normal_r;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
 .float qr_haspose; // Forced first person can still leave a body without a camera.
 .float qp_failed;  // Local fail view, independent of wall crash and joke toggles.
@@ -192,6 +195,7 @@ void() QP_Reset =
 	qp_ghost = world;
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = qp_blood_count = 0;
+	rm_tail_mi = rm_tail_checked = rm_fault_art = 0;
 	qp_ragman = qp_skin = 0;
 	qp_mount_retry = qp_physics_retry = 0;
 	qp_bodymi = qp_gunmi = qp_axemi = 0;
@@ -262,6 +266,9 @@ void(float ragman) QP_LoadPlayer =
 		rm_neck = gettagindex(qp_self, "Neck");
 		rm_arm = gettagindex(qp_self, "UpperArm_L");
 		rm_blink_art = (QP_Exists("models/ragman/impact_blink.png") && QP_Exists("models/ragman/impact_lid.png"));
+		// The new mesh ships with the zig-zag visor. On older installs the
+		// zap skin is just two live pupils; use only Xs on those wrecks.
+		rm_fault_art = QP_Exists(RM_TAIL_MODEL);
 		rm_articulated = (rm_neck > 0 && rm_arm > 0 && checkbuiltin(skel_postmul_bone) && !strcmp(frametoname(qp_mi, RM_BRACE), "brace"));
 		return;
 	}
@@ -367,7 +374,7 @@ float() QP_StandingScale =
 float(entity e, string rig, float pose) QP_RagStart =
 {
 	local string cmd;
-	cmd = strcat("doll ", rig, " interp");
+	cmd = strcat("doll ", rig, qp_ragman ? " interp water" : " interp");
 	if (checkbuiltin(skel_ragupdate_scaled)) return skel_ragupdate_scaled(e, cmd, pose);
 	return skel_ragupdate(e, cmd, pose);
 };
@@ -463,10 +470,11 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose;
 // also works for unwatched pose streams (which don't send the velocity block).
 void(entity e, vector feet, vector look, float grounded, float ducked, float reset, float audible) QP_Pose =
 {
-	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume, live;
+	local float dt, dist, speed, a, b, frac, shotage, fire, f, n, volume, live, model;
 	local vector delta;
 	local string step, snow;
-	if (e.modelindex != qp_mi) setmodelindex(e, qp_mi);
+	model = e.rm_tail ? rm_tail_mi : qp_mi;
+	if (e.modelindex != model) setmodelindex(e, model);
 	e.skin = qp_ragman ? RM_Paint(e.colormap) : 0;
 	if (qp_ragman && rm_eyes)
 	{
@@ -492,6 +500,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		e.rm_step_l = e.rm_step_r = e.rm_touch_l = e.rm_touch_r = 0;
 		e.rm_duck = e.qp_ducked;
 		e.rm_travel = '0 0 0';
+		e.rm_normal_l = e.rm_normal_r = '0 0 0';
 		e.rm_air = e.rm_weight = !grounded;
 		e.rm_circle = e.rm_reverse = e.rm_bank = e.rm_rise = e.rm_land = 0;
 		delta = '0 0 0';
@@ -519,6 +528,8 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 			// from this footfall instead of stretching back to the platform.
 			e.rm_plant_l += delta;
 			e.rm_plant_r += delta;
+			e.rm_ground_l += delta;
+			e.rm_ground_r += delta;
 			e.rm_rise += (bound(-1, delta_z / (dt * 265), 1) - e.rm_rise) * min(1, dt * 14);
 		}
 	}
@@ -842,13 +853,18 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	skel_ragupdate(doll, sprintf("impulsebody chest %g %g %g %g %g %g",
 	                              chest_x, chest_y, chest_z, swing_x, swing_y, swing_z), 0);
 	// Start one short-circuit budget per wreck, including fail drops.
-	if (qp_ragman) doll.rm_wrecked = cltime;
+	if (qp_ragman)
+	{
+		doll.rm_wrecked = cltime;
+		doll.rm_prev_hip = QP_Tag(doll, qp_hip);
+		doll.rm_wet = (pointcontents(doll.rm_prev_hip) == CONTENT_WATER);
+		if (rm_eyes && rm_fault_art) doll.rm_glitch_until = cltime + 0.28;
+	}
 	// Crossing a fail volume is not a wall impact. Wait for solid contact.
 	if (qp_ragman && normal != '0 0 0') RM_Impact(doll, center, normal, hit_ok ? incoming : 0, force, blendoffset);
 	else if (qp_ragman)
 	{
 		// A thin floor trigger can leave no full step before first contact.
-		doll.rm_prev_hip = QP_Tag(doll, qp_hip);
 		doll.rm_sample_at = cltime;
 		doll.rm_velocity = carry;
 	}
@@ -1655,19 +1671,41 @@ void() QP_WarmDraw =
 };
 #pragma warning enable F333
 
+// Load only for actual ghost mode. Same skeleton, frame and skin numbers as
+// the live rig; old installs without the extra mesh keep their usual legs.
+float() RM_GhostMesh =
+{
+	if (!rm_tail_checked)
+	{
+		rm_tail_checked = TRUE;
+		if (rm_fault_art)
+		{
+			precache_model(RM_TAIL_MODEL);
+			setmodel(qp_ghost, RM_TAIL_MODEL);
+			if (gettagindex(qp_ghost, "Hip") == qp_hip) rm_tail_mi = qp_ghost.modelindex;
+		}
+	}
+	return rm_tail_mi != 0;
+};
+
 // Ghost_DrawBodyAt: the body you left behind (ghost, spectate, Jargon) as the Quake avatar.
 // feet are the stand-in's feet, so GoldSrc needs the same hull-centre fix as QP_SelfFrame.
-float(vector feet, float yaw) QP_DrawGhost =
+float(vector feet, float yaw, float ghost) QP_DrawGhost =
 {
 	local float duck;
 	if (!qp_mi) return FALSE;
 	if (!qp_ghost) qp_ghost = spawn();
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(feet, duck);
+	if (ghost && qp_ragman && rm_articulated) ghost = RM_GhostMesh();
+	else ghost = FALSE;
+	if (qp_ghost.rm_tail != ghost) qp_ghost.qp_dtbase = 0;
+	qp_ghost.rm_tail = ghost;
 	qp_ghost.colormap = player_localnum + 1;
 	qp_ghost.renderflags = QP_SWAPCOLORS;
 	QP_Pose(qp_ghost, feet, [0, yaw, 0], pmove_onground, duck, FALSE, FALSE);
-	qp_ghost.alpha = cvar("ghost_alpha");
+	qp_ghost.alpha = bound(0, cvar("ghost_alpha"), 1);
+	if (!qp_ghost.alpha) return TRUE; // FTE treats an unset alpha as opaque
 	addentity(qp_ghost);
 	QP_Items(qp_ghost, player_localnum, TRUE);   // P2294: aura, crown or Santa hat, as the stock stand-in wears them
 	return TRUE;

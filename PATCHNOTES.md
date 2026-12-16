@@ -25,6 +25,12 @@
 
 - Translucent scenery like the teal sky on surf_1998 no longer washes out zone outlines. Solid walls still hide them unless you turn on zone_xray.
 
+### P2399 Robot footing, sinking wrecks and a ghost tail
+
+- Robots plant their boots on sloping ground and pull both heels in for duck jumps. This only changes how they look, not how you move.
+- Wrecks show Xs or a broken zig-zag, never blinking eyes. Drop one into water to see it splash and sink slowly.
+- Type ghost and look back. Your robot floats with a waving tail instead of legs. Use ghost_alpha to adjust the fade.
+
 ## 0.1.97 2026-12-16
 
 ### P2397 Recent history reconnects automatically

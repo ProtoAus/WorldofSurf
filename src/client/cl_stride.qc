@@ -49,14 +49,42 @@ void(float skel, float upper, float parent, float span, vector goal, vector pole
 	RM_Rotate(skel, upper + 1, upper, crossproduct(fw, lowerup), lowerup);
 };
 
+// The hull rides the uphill corner of a ramp, not the floor under each
+// boot. Cache a short patch of plane per sole; a plant costs one trace,
+// and a swinging boot renews it as it travels. Don't hunt for a floor in air.
+float(entity e, float side, vector sole, float renew, __inout vector normal) RM_Floor =
+{
+	local vector probe, point, d;
+	if (side > 0) { probe = e.rm_probe_l; point = e.rm_ground_l; normal = e.rm_normal_l; }
+	else { probe = e.rm_probe_r; point = e.rm_ground_r; normal = e.rm_normal_r; }
+	d = sole - probe;
+	if (e.rm_grounded && (renew || d * d > 6 * 6))
+	{
+		// Include a diagonal hull's downhill edge, but not the next storey.
+		traceline(sole + '0 0 16' * e.scale, sole - '0 0 42' * e.scale, MOVE_NOMONSTERS, world);
+		normal = '0 0 0';
+		point = sole;
+		if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.65)
+		{
+			normal = trace_plane_normal;
+			point = trace_endpos;
+		}
+		if (side > 0) { e.rm_probe_l = sole; e.rm_ground_l = point; e.rm_normal_l = normal; }
+		else { e.rm_probe_r = sole; e.rm_ground_r = point; e.rm_normal_r = normal; }
+	}
+	if (!normal_z) { normal = '0 0 1'; return 0; }
+	// Ankle is four units from the sole along the *normal*, not world Z.
+	return bound(-42, (point - sole) * normal / (normal_z * e.scale) + 4 / normal_z - 4, 16);
+};
+
 // One stance then one swing, half a cycle apart. During stance the sole
 // stays fixed in world space. During swing it passes under the hips on a
 // lifted arc, with a toe push-off and a heel-first landing. At running speed
 // shorten the contact window rather than stretching a planted leg.
-void(entity e, float side, float upper, float phase, float walk, float low, float cycle, float duty) RM_Foot =
+vector(entity e, float side, __inout vector up, float phase, float walk, float low, float cycle, float duty) RM_Foot =
 {
-	local vector fw, left, rest, plant, goal, d, ankle, direction, tuck;
-	local float old, swing, lift, roll, sizefactor, t, width, lateral, floorz;
+	local vector fw, left, rest, plant, goal, d, ankle, direction, tuck, normal, sole;
+	local float old, swing, lift, roll, sizefactor, t, width, lateral, touchdown;
 	sizefactor = e.scale;
 	makevectors(e.angles);
 	fw = v_forward; left = -v_right;
@@ -71,17 +99,9 @@ void(entity e, float side, float upper, float phase, float walk, float low, floa
 	if (side > 0) { old = e.rm_step_l; plant = e.rm_plant_l; }
 	else { old = e.rm_step_r; plant = e.rm_plant_r; }
 	// At touchdown compensate for a frame that straddled the contact.
-	if (!old || phase + 1.001 < old || walk <= 0)
-	{
+	touchdown = (!old || phase + 1.001 < old);
+	if (touchdown || walk <= 0)
 		plant = rest + direction * ((duty * 0.5 - min(duty, phase)) * cycle * sizefactor);
-		// Sample the floor once per touchdown, not every rendered frame.
-		if (walk > 0 && e.rm_air < 1)
-		{
-			traceline(plant - '0 0 16' * sizefactor, plant - '0 0 32' * sizefactor, MOVE_NOMONSTERS, world);
-			if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z > 0.7)
-				plant_z = trace_endpos_z + 24 * sizefactor;
-		}
-	}
 	if (side > 0) { e.rm_step_l = 1 + phase; e.rm_plant_l = plant; }
 	else { e.rm_step_r = 1 + phase; e.rm_plant_r = plant; }
 	goal = plant;
@@ -103,22 +123,49 @@ void(entity e, float side, float upper, float phase, float walk, float low, floa
 	}
 	// Don't let an old anchor cross the other boot on a turn or a strafe.
 	d = (goal - rest) * (walk / sizefactor);
-	floorz = bound(-3, d_z, 5);
-	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + floorz + lift * walk];
+	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + lift * walk];
 	ankle_x = bound(-17, ankle_x, 17);
 	ankle_y = bound(-19, ankle_y, 19);
+	up = '0 0 1';
+	if (e.rm_weight < 1)
+	{
+		normal = up;
+		sole = e.origin + (fw * ankle_x + left * ankle_y - '0 0 24') * sizefactor;
+		ankle_z += RM_Floor(e, side, sole, touchdown, normal);
+		up = normalize([normal * fw, normal * left, normal_z] * (1 - e.rm_weight) + '0 0 1' * e.rm_weight);
+	}
 	if (e.rm_weight > 0)
 	{
-		// Pull a leading knee up, let the other boot trail, then extend
-		// both legs on the way down. Solve after blending, never stretch.
-		tuck = [side * (6 + 2 * e.rm_rise), side * (8 + low),
-		        -14 + 3.5 * e.rm_rise + side * 1.6 + low * 5];
+		// In a duck the seat has already dropped 15.6 units. Fold BOTH
+		// knees forward and keep the heels under it, not up beside the belt.
+		tuck = [side * (6 + 2 * e.rm_rise), side * 8, -14 + 3.5 * e.rm_rise + side * 1.6];
+		tuck += ([-1 + side * 1.5, side * 6.5, -16 + 1.5 * e.rm_rise + side * 0.5] - tuck) * low;
 		ankle += (tuck - ankle) * e.rm_weight;
-		roll += (13 - 5 * side + 7 * e.rm_rise - roll) * e.rm_weight;
+		roll += (13 - 5 * side * (1 - low) + 7 * e.rm_rise - roll) * e.rm_weight;
 	}
-	RM_Limb(e.skeletonindex, upper, qp_hip, 13.5, ankle, [1, side * (0.12 + 0.34 * low), 0]);
-	makevectors([roll, 0, 0]);
-	RM_Rotate(e.skeletonindex, upper + 2, upper + 1, v_forward, v_up);
+	// Layer toe-off over the floor's tangent, retaining cross-slope bank.
+	if (roll)
+	{
+		makevectors([roll, 0, 0]);
+		up = up * v_up_z + normalize([up_z, 0, -up_x]) * v_up_x;
+	}
+	return ankle;
+};
+
+// Solve the pelvis first. The lower foot needs enough leg left after its
+// horizontal reach. A near-straight knee is preferable to scaling the links.
+float(vector hip, vector ankle, float side) RM_SeatLimit =
+{
+	local float x, y;
+	x = ankle_x - hip_x;
+	y = ankle_y - hip_y - side * 5;
+	return ankle_z + 1 + sqrt(max(0, 26.99 * 26.99 - x * x - y * y));
+};
+
+void(float skel, float upper, float side, vector ankle, vector up, float low) RM_Leg =
+{
+	RM_Limb(skel, upper, qp_hip, 13.5, ankle, [1, side * (0.12 + 0.34 * low), 0]);
+	RM_Rotate(skel, upper + 2, upper + 1, [up_z, 0, -up_x], up);
 };
 
 // Probe from each shoulder individually. A second, oblique probe lets the
@@ -206,20 +253,41 @@ void(entity e, float upper, float side) RM_BalanceArm =
 	skel_postmul_bone(e.skeletonindex, upper + 1, '0 0 0');
 };
 
+// The ghost mesh uses the two leg chains as six successive rings. Translate
+// from their bind centres, restarting at the hip for the second chain.
+void(float skel, float low) RM_GhostTail =
+{
+	local float i, phase, u;
+	local vector delta, prev, bind;
+	prev = '0 0 0';
+	for (i = 1; i <= 6; i += 1)
+	{
+		u = i / 6;
+		phase = 4.5 * cltime - 5.4 * u;
+		delta = [-12 * u + 2 * cos(phase), 6 * sin(phase), 13 * low + 2 * sin(phase)] * u;
+		if (i == 4) prev = '0 0 0';
+		if (i == 1 || i == 4) bind = [0, i == 1 ? 5 : -5, -1];
+		else bind = '0 0 -13.5';
+		skel_set_bone(skel, qp_hip + i, bind + delta - prev, '1 0 0', '0 -1 0', '0 0 1');
+		prev = delta;
+	}
+};
+
 void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose =
 {
-	local vector fw, rt, up, hip;
+	local vector fw, rt, up, hip, foot_l, foot_r, up_l, up_r;
 	local float low, walk, cycle, phase, duty, swing, shift, run, lean, skel, cheer, push, key;
-	local float air, rate, land;
+	local float air, rate, land, slope;
 	fw = v_forward; rt = v_right; up = v_up;
 	skel = e.skeletonindex;
 	// Time-based reversible transition, independent of step phase and FPS.
 	e.rm_duck += bound(-dt * 5.5, e.qp_ducked - e.rm_duck, dt * 5.5);
-	if (grounded && e.rm_air == 1)
+	if (grounded && !e.rm_grounded)
 	{
 		e.rm_step_l = e.rm_step_r = 0;
 		e.rm_land = bound(0, -e.rm_rise, 1);
 	}
+	e.rm_grounded = grounded;
 	e.rm_air = bound(0, e.rm_air + (grounded ? -6.5 : 5.5) * dt, 1);
 	air = e.rm_weight = RM_Ease(e.rm_air);
 	land = grounded ? e.rm_land * sin(e.rm_air * 3.141593) : 0;
@@ -243,6 +311,13 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	cycle = 64 + 46 * run;
 	duty = (26 + run) / cycle;
 	cycle *= 1 - low * 0.39;
+	// Shorter uphill steps leave room for the passing knee without
+	// pulling the trailing boot off the ground. Keep level strides intact.
+	if (grounded && walk && !e.rm_tail)
+	{
+		slope = max(fabs(e.rm_travel * e.rm_normal_l), fabs(e.rm_travel * e.rm_normal_r));
+		cycle *= 1 - 0.35 * RM_Ease(slope / 0.65);
+	}
 	if (grounded) e.qp_phase += min(travel / (cycle * e.scale), 2.4 * dt) * 6;
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
 	phase = e.qp_phase / 6;
@@ -267,9 +342,29 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	hip_y += 1.35 * shift * (1 - air);
 	hip_z -= ((1 - low) * (walk * (2.1 + 0.75 * run + 0.9 * fabs(e.rm_travel * v_right)) + 2.1 * swing * swing) + low * 0.65 * swing * swing) * (1 - air);
 	hip_z -= 3.5 * land * (1 - low);
+	if (e.rm_tail)
+	{
+		hip_z += 2 + 1.4 * sin(cltime * 3);
+		skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
+		RM_GhostTail(skel, low);
+		v_forward = fw; v_right = rt; v_up = up;
+		return;
+	}
+	hip_z += 6 * low * air;
+	up_l = up_r = '0 0 1';
+	foot_l = RM_Foot(e, 1, up_l, phase, walk, low, cycle, duty);
+	foot_r = RM_Foot(e, -1, up_r, phase + 0.5, walk, low, cycle, duty);
+	if (air < 1)
+	{
+		// Follow the hull down even in a crouch. Don't bury the pelvis
+		// through the higher thigh at a sharp step or a one-foot ledge.
+		hip_z += min(0, max(foot_l_z, foot_r_z) + 20);
+		hip_z = max(max(foot_l_z, foot_r_z) + 7,
+		            min(hip_z, RM_SeatLimit(hip, foot_l, 1), RM_SeatLimit(hip, foot_r, -1)));
+	}
 	skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
-	RM_Foot(e, 1, qp_hip + 1, phase, walk, low, cycle, duty);
-	RM_Foot(e, -1, qp_hip + 4, phase + 0.5, walk, low, cycle, duty);
+	RM_Leg(skel, qp_hip + 1, 1, foot_l, up_l, low);
+	RM_Leg(skel, qp_hip + 4, -1, foot_r, up_r, low);
 	RM_Breathe(e, (1 - walk) * (1 - air));
 	walk *= 1 - air;
 	swing *= 1 - air;

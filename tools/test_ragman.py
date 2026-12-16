@@ -53,6 +53,30 @@ class RagdollManTest(unittest.TestCase):
         self.assertLessEqual(max(abs(y) for x, y, z in pts), 16)
         self.assertLess(max(z for x, y, z in pts) + 24, 69)
 
+    def test_ghost_mesh(self):
+        joints = self.rows('Ii10f', self.h[13], self.h[14])
+        normal_tris = self.h[10]
+        self.data = (ART/'ghost.iqm').read_bytes()
+        magic, *h = unpack_from('<16s27I', self.data)
+        self.assertEqual(magic, b'INTERQUAKEMODEL\0')
+        self.assertEqual(h[:2], [2, len(self.data)])
+        self.assertEqual(h[5], 1)
+        self.assertLess(h[10], normal_tris)
+        self.assertEqual(joints, self.rows('Ii10f', h[13], h[14]))
+        self.assertEqual(self.text, self.data[h[4]:h[4]+h[3]])
+        arrays = {kind: offset for kind, _, _, _, offset in self.rows('5I', h[7], h[9])}
+        points = self.rows('3f', h[8], arrays[0])
+        weights = self.rows('4B', h[8], arrays[4])
+        # All copies of each ring travel together; no remaining boot or
+        # thigh vertices, no gaps between segments when the tail bends.
+        rings = [set() for _ in range(6)]
+        for (x, y, z), (bone, *_) in zip(points, weights):
+            if 1 <= bone <= 6:
+                rings[bone-1].add((x, y, z+24))
+        self.assertEqual([len(r) for r in rings], [8]*6)
+        self.assertEqual([{p[2] for p in r} for r in rings], [{28}, {23}, {18}, {13}, {8}, {4}])
+        self.assertIn("'ftesurf/models/ragman/ghost.iqm'", (ROOT/'src/release/release.ps1').read_text())
+
     def test_rig_and_animation(self):
         h = self.h
         bones = self.rows('Ii10f', h[13], h[14])
@@ -205,8 +229,12 @@ class RagdollManTest(unittest.TestCase):
                 variant = visor.crop((128, 128, 192, 192))
                 faces.add(variant.tobytes())
                 if suffix == '_zap':
-                    self.assertEqual(face.convert('L').point(lambda v: v > 180).tobytes(),
-                                     variant.convert('L').point(lambda v: v > 180).tobytes())
+                    # A bright zig-zag through the space BETWEEN the eyes,
+                    # with both live pupil centres dark, not recoloured.
+                    light = variant.convert('L')
+                    self.assertTrue(all(light.getpixel((x, 32)) < 80 for x in (19, 44)))
+                    self.assertGreater(light.getpixel((30, 46)), 180)
+                    self.assertGreater(light.getpixel((22, 17)), 180)
                 if suffix in ('_lid', '_blink'):
                     bounds = variant.convert('L').point(lambda v: v > 180).getbbox()
                     self.assertLess(bounds[3] - bounds[1], height)
