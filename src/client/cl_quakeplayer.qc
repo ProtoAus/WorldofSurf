@@ -105,6 +105,8 @@ float qp_blood_ready[9], qp_blood_count, qp_oil_ready[5];
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg, rm_travel, rm_plant_l, rm_plant_r;
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
+.float rm_heading, rm_turn_from, rm_turn_span, rm_turn_time;
+.vector rm_shuffle; // boot yaw spread about the pelvis, left and right lift (0..1)
 float rm_local_side, rm_fly_alpha;
 .float rm_idle_at, rm_idle_kind, rm_idle_side, rm_idle_t, rm_idle_mix;
 .float rm_seat, rm_seated, rm_riding, rm_carve, rm_probe_at, rm_supported;
@@ -423,6 +425,8 @@ void() QP_Status =
 			QP_Tag(qp_self, qp_chest);
 			print(sprintf("Ragdoll Man: head/torso aim Z %.2f/%.2f, wall reach %.2f\n", head_z, v_forward_z, qp_self.rm_push));
 			print(sprintf("Ragdoll Man: air blend %.2f, bank %.2f, rise %.2f\n", qp_self.rm_weight, qp_self.rm_bank, qp_self.rm_rise));
+			if (!qp_self.rm_tail) print(sprintf("Ragdoll Man: look %.1f, hips %.1f, turn %.1f, lift L/R %.2f/%.2f\n",
+			    qp_self.angles_y, qp_self.rm_heading, qp_self.rm_turn_span, qp_self.rm_shuffle_y, qp_self.rm_shuffle_z));
 			print(sprintf("Ragdoll Man: flyer %g, opacity %.2f, ramp grip %.2f, idle %g, seat %.2f\n", qp_self.rm_tail, qp_self.alpha, qp_self.rm_carve, qp_self.rm_idle_kind, qp_self.rm_seat));
 			print(sprintf("Ragdoll Man: drift %v, trail %v, held %g, model %g, support %g, reload %g\n", qp_self.rm_flow, qp_self.rm_lag, qp_self.rm_held, qp_self.rm_propmi, qp_self.rm_support, qp_self.rm_reloadat));
 		}
@@ -544,6 +548,15 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		e.qp_motion = e.qp_stride = e.rm_push = 0;
 		e.rm_step_l = e.rm_step_r = e.rm_touch_l = e.rm_touch_r = 0;
 		e.rm_duck = e.qp_ducked;
+		// A slow render frame can trip the motion reset in a stationary
+		// glance. Keep just the planted heading/step if the feet didn't
+		// move. Cuts, model changes, long absences and warps still reseed.
+		if (reset || !e.qp_dtbase || dt <= 0.35 || dt >= 0.75 || !grounded || !e.rm_grounded || vlen(delta) > 0.1)
+		{
+			e.rm_heading = look_y;
+			e.rm_turn_span = e.rm_turn_time = 0;
+			e.rm_shuffle = '0 0 0';
+		}
 		e.rm_travel = e.rm_flow = e.rm_lag = '0 0 0';
 		e.rm_normal_l = e.rm_normal_r = '0 0 0';
 		e.rm_idle_at = e.rm_idle_kind = e.rm_idle_mix = e.rm_seated = 0;

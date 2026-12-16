@@ -21,6 +21,11 @@
 
 ## next
 
+### P2413 Robot turns and footwork
+
+- Look around and your robot turns its head and shoulders first. Look farther and it shifts its weight, steps around and plants each boot in turn.
+- Robots angle their hips into diagonals, open their stance for sidesteps and lean back as they backpedal. The upper body follows your aim.
+
 ### P2412 Ghost flight and robot gear
 
 - Ghosts trail their arms and tails as you fly, then settle into a breathing idle.

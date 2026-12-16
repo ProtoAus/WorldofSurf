@@ -77,6 +77,77 @@ float(entity e, float side, vector sole, float renew, __inout vector normal) RM_
 	return bound(-42, (point - sole) * normal / (normal_z * e.scale) + 4 / normal_z - 4, 16);
 };
 
+// P2413: look is always the entity's yaw. Only the pelvis gets its own world
+// heading. In particular don't rotate the prop, wall probes or crash pose.
+float(entity e, float grounded, float dt, float low) RM_Heading =
+{
+	local float yaw, gap, forward, left, goal, speed, lead, follow, lift, t, duration;
+	yaw = e.angles_y;
+	gap = QP_SignedAngle(yaw - e.rm_heading);
+	if (!grounded || e.rm_carve || e.rm_riding || e.rm_tail)
+	{
+		e.rm_turn_span = 0;
+		e.rm_shuffle = '0 0 0';
+		// Leave the last stance through the existing jump blend. For surf
+		// the edge and glove solve in the same frame as the contact plane.
+		if (e.rm_carve || e.rm_riding || e.rm_tail) gap = 0;
+		else gap *= max(0, 1 - 14 * dt);
+		e.rm_heading = QP_SignedAngle(yaw - gap);
+		return gap;
+	}
+	if (e.qp_motion > 8)
+	{
+		// Fold the back half into a backpedal. The product changes sign
+		// continuously at a sidestep, unlike flipping a travel angle by 180.
+		makevectors(e.angles);
+		forward = e.rm_travel * v_forward;
+		left = -(e.rm_travel * v_right);
+		// Both diagonals lead by ~35 degrees. Near pure lateral travel,
+		// open toward the leading side instead of marching straight ahead.
+		goal = 70 * left * forward + 17 * left * RM_Ease((fabs(left) - 0.72) / 0.28);
+		speed = RM_Ease((e.qp_motion - 8) / 36);
+		t = 1 - pow(2.71828183, -14 * dt * speed);
+		e.rm_heading = QP_SignedAngle(e.rm_heading + QP_SignedAngle(gap + goal) * t);
+		e.rm_turn_span = 0;
+		e.rm_shuffle *= max(0, 1 - 12 * dt);
+		return QP_SignedAngle(yaw - e.rm_heading);
+	}
+	// Hold both soles through a glance. Once committed, land one boot
+	// before lifting the other. A moving mouse can't drag the support foot.
+	if (!e.rm_turn_span && fabs(gap) > 52)
+	{
+		e.rm_turn_from = e.rm_heading;
+		e.rm_turn_span = bound(-84, gap, 84);
+		e.rm_turn_time = 0;
+	}
+	if (!e.rm_turn_span)
+	{
+		e.rm_shuffle = '0 0 0';
+		return gap;
+	}
+	if (e.rm_turn_time < 0.5)
+	{
+		// Let the leading foot open further while it is still off the floor.
+		goal = QP_SignedAngle(yaw - e.rm_turn_from);
+		if (e.rm_turn_span > 0) e.rm_turn_span = max(e.rm_turn_span, min(84, goal));
+		else e.rm_turn_span = min(e.rm_turn_span, max(-84, goal));
+	}
+	duration = (0.36 + 0.07 * low) / (1 + RM_Ease((fabs(gap) - 70) / 65));
+	t = min(1, e.rm_turn_time + dt / duration);
+	e.rm_turn_time = t;
+	lead = RM_Ease(2 * t);
+	follow = RM_Ease(2 * t - 1);
+	e.rm_heading = QP_SignedAngle(e.rm_turn_from + 0.5 * e.rm_turn_span * (lead + follow));
+	e.rm_shuffle_x = 0.5 * fabs(e.rm_turn_span) * (lead - follow);
+	// Each lift has zero velocity at contact. The inside leg opens first.
+	lift = 4 * (lead * (1 - lead) + follow * (1 - follow));
+	if ((t < 0.5) == (e.rm_turn_span > 0)) e.rm_shuffle_y = lift;
+	else e.rm_shuffle_y = 0;
+	e.rm_shuffle_z = lift - e.rm_shuffle_y;
+	if (t >= 1) e.rm_turn_span = 0;
+	return QP_SignedAngle(yaw - e.rm_heading);
+};
+
 // One stance then one swing, half a cycle apart. During stance the sole
 // stays fixed in world space. During swing it passes under the hips on a
 // lifted arc, with a toe push-off and a heel-first landing. At running speed
@@ -84,9 +155,9 @@ float(entity e, float side, vector sole, float renew, __inout vector normal) RM_
 vector(entity e, float side, __inout vector up, float phase, float walk, float low, float cycle, float duty) RM_Foot =
 {
 	local vector fw, left, rest, plant, goal, d, ankle, direction, tuck, normal, sole;
-	local float old, swing, lift, roll, sizefactor, t, width, lateral, touchdown;
+	local float old, swing, lift, roll, sizefactor, t, width, lateral, touchdown, raise;
 	sizefactor = e.scale;
-	makevectors(e.angles);
+	makevectors([0, e.rm_heading, 0]);
 	fw = v_forward; left = -v_right;
 	direction = normalize(e.rm_travel);
 	// Open the stance only in motion. Limit sideways contact travel on
@@ -118,7 +189,7 @@ vector(entity e, float side, __inout vector up, float phase, float walk, float l
 		goal += (rest + direction * (cycle * sizefactor * (duty * 0.5 + 1 - phase)) - goal) * t;
 		lift = sin(swing * 3.141593);
 		goal += left * (side * 1.4 * lift * sizefactor);
-		roll = (18 - 31 * swing) * lift * walk;
+		roll = (18 - 31 * swing) * lift * walk * (direction * fw);
 		lift *= (5.4 - 2.5 * low) * (1.18 - 0.36 * swing);
 	}
 	// Don't let an old anchor cross the other boot on a turn or a strafe.
@@ -126,6 +197,14 @@ vector(entity e, float side, __inout vector up, float phase, float walk, float l
 	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + lift * walk];
 	ankle_x = bound(-17, ankle_x, 17);
 	ankle_y = bound(-19, ankle_y, 19);
+	if (e.rm_shuffle_x)
+	{
+		// At rest both boots orbit the same centre. Equal and opposite
+		// offsets cancel the pelvis turn exactly for the supporting sole.
+		raise = side > 0 ? e.rm_shuffle_y : e.rm_shuffle_z;
+		makevectors([0, side * e.rm_shuffle_x, 0]);
+		ankle = v_forward * ankle_x - v_right * (ankle_y + side * raise * 1.4) + [0, 0, ankle_z + raise * (3.8 - 1.6 * low)];
+	}
 	up = '0 0 1';
 	if (e.rm_weight < 1)
 	{
@@ -187,10 +266,14 @@ float(entity e, vector hip, vector l, vector r, float low, float walk, float run
 	return hip_z + e.rm_seat * (1 - air);
 };
 
-void(float skel, float upper, float side, vector ankle, vector up, float low) RM_Leg =
+void(float skel, float upper, float side, vector ankle, vector up, float low, float open) RM_Leg =
 {
-	RM_Limb(skel, upper, qp_hip, 13.5, ankle, [1, side * (0.12 + 0.34 * low), 0]);
-	RM_Rotate(skel, upper + 2, upper + 1, [up_z, 0, -up_x], up);
+	local vector knee, toe;
+	makevectors([0, side * open, 0]);
+	toe = v_forward;
+	knee = toe - v_right * (side * (0.12 + 0.34 * low));
+	RM_Limb(skel, upper, qp_hip, 13.5, ankle, knee);
+	RM_Rotate(skel, upper + 2, upper + 1, toe, up);
 };
 
 // Probe from each shoulder individually. A second, oblique probe lets the
@@ -346,7 +429,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 {
 	local vector fw, rt, up, hip, foot_l, foot_r, up_l, up_r, plane, brush;
 	local float low, walk, cycle, phase, duty, swing, shift, run, lean, skel, cheer, push, key;
-	local float air, rate, land, slope;
+	local float air, rate, land, slope, twist, chest, forward, side, open, sway, reach;
 	fw = v_forward; rt = v_right; up = v_up;
 	skel = e.skeletonindex;
 	plane = RM_Ramp(e, dt);
@@ -376,11 +459,16 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	low = RM_Ease(e.rm_duck);
 	walk = RM_Ease((e.qp_motion - 2) / (86 - 42 * low));
 	run = RM_Ease((e.qp_motion - 85) / 160);
+	twist = RM_Heading(e, grounded, dt, low);
+	makevectors([0, e.rm_heading, 0]);
+	forward = e.rm_travel * v_forward;
+	side = -(e.rm_travel * v_right);
+	open = e.rm_shuffle_x + 11 * fabs(side) * walk * (1 - air);
 	// One clock for both legs. Limit travel during stance rather than
 	// requiring a squat at the end of every long running step.
 	cycle = 56 + 48 * run;
 	duty = (19 + 2 * run) / cycle;
-	cycle *= 1 - low * 0.39;
+	cycle *= (1 - low * 0.39) * (1 - 0.17 * fabs(side));
 	// Shorter uphill steps leave room for the passing knee without
 	// pulling the trailing boot off the ground. Keep level strides intact.
 	if (grounded && walk && !e.rm_tail)
@@ -407,8 +495,8 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	else RM_Gait(e, low > 0.5 ? RM_CROUCH : QP_IDLE, 0);
 	shift = cos((phase - duty * 0.5) * 6.283185) * walk;
 	hip = skel_get_bonerel(skel, qp_hip);
-	makevectors(e.angles);
-	hip_y += 0.9 * shift * (1 - air);
+	sway = e.rm_shuffle_z - e.rm_shuffle_y;
+	hip_y += (0.9 * shift + 1.35 * sway) * (1 - air);
 	hip_z -= 0.55 * swing * swing * (1 - air);
 	hip_z -= 3.5 * land * (1 - low);
 	if (e.rm_tail)
@@ -429,7 +517,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		if (plane_y < 0) RM_Edge(e, plane, hip, foot_l, up_l);
 		else RM_Edge(e, plane, hip, foot_r, up_r);
 	}
-	RM_Idle(e, dt, !e.rm_held && grounded && !air && !low && !walk && !e.rm_push && cltime > e.qp_shotat + QP_FIRETIME);
+	RM_Idle(e, dt, !e.rm_held && grounded && !air && !low && !walk && !e.rm_push && !e.rm_turn_span && fabs(twist) < 15 && cltime > e.qp_shotat + QP_FIRETIME);
 	if (e.rm_idle_kind == 3)
 	{
 		brush = [12, 6 * e.rm_idle_side, -3];
@@ -439,13 +527,28 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		else foot_r += (brush - foot_r) * e.rm_idle_mix;
 	}
 	skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
-	RM_Leg(skel, qp_hip + 1, 1, foot_l, up_l, low);
-	RM_Leg(skel, qp_hip + 4, -1, foot_r, up_r, low);
+	RM_Leg(skel, qp_hip + 1, 1, foot_l, up_l, low, open);
+	RM_Leg(skel, qp_hip + 4, -1, foot_r, up_r, low, open);
+	// Both IK chains are now relative to the pelvis. Carry them back
+	// into the look frame as a unit, including the crouched seat offset.
+	chest = bound(-62, twist * (e.rm_held ? 0.68 : 0.42), 62);
+	if (twist)
+	{
+		makevectors([0, -twist, 0]);
+		hip = v_forward * hip_x - v_right * hip_y + v_up * hip_z;
+		skel_set_bone(skel, qp_hip, hip);
+		makevectors([0, chest, 0]);
+		skel_premul_bone(skel, qp_spine, '0 0 0');
+	}
 	RM_Breathe(e, (1 - walk) * (1 - air));
 	walk *= 1 - air;
-	swing *= 1 - air;
-	shift = shift * (1 - air) + 4 * air * e.rm_bank * (1 - e.rm_brace);
-	lean = walk * (7 - 4 * low) + air * (6 - 5 * e.rm_rise) + 6 * land;
+	// Project the same pendulum onto the two axes rather than fading the
+	// free arms to a standstill on strafes. Grip/brace IK gets final say.
+	reach = 4 * walk + (4.5 * fabs(side) * walk - 6 * swing * side * (1 - air)) * (1 - 0.55 * low);
+	swing *= (1 - air) * forward;
+	shift = (shift + sway) * (1 - air) + 4 * air * e.rm_bank * (1 - e.rm_brace);
+	shift += 2.5 * side * walk + 0.026 * chest;
+	lean = walk * forward * (7 - 4 * low) + air * (6 - 5 * e.rm_rise) + 6 * land;
 	// The spine's local roll brings the near shoulder within reach
 	// of the bank before the wrist is solved.
 	shift -= plane_y * (14 + 2 * low) * e.rm_brace;
@@ -453,9 +556,9 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	skel_postmul_bone(skel, qp_spine, '0 0 0');
 	makevectors([-lean, 7 * swing, 2 * shift]);
 	skel_postmul_bone(skel, rm_neck, '0 0 0');
-	makevectors([(32 - 13 * low) * swing, 0, 4 * walk]);
+	makevectors([(32 - 13 * low) * swing, 0, reach]);
 	skel_postmul_bone(skel, rm_arm, '0 0 0');
-	makevectors([-(32 - 13 * low) * swing, 0, -4 * walk]);
+	makevectors([-(32 - 13 * low) * swing, 0, -reach]);
 	skel_postmul_bone(skel, rm_arm + 3, '0 0 0');
 	makevectors([(-24 * walk + 9 * swing) * (1 - low), 0, 0]);
 	skel_postmul_bone(skel, rm_arm + 1, '0 0 0');
@@ -476,7 +579,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	pitch = bound(-85, pitch - 360 * floor((pitch + 180) / 360), 85);
 	makevectors([pitch * 0.18, 0, 0]);
 	skel_postmul_bone(skel, qp_spine, '0 0 0');
-	makevectors([pitch * 0.54, 0, 0]);
+	makevectors([pitch * 0.54, bound(-58, twist - chest, 58), 0]);
 	skel_postmul_bone(skel, rm_neck, '0 0 0');
 	if (e.rm_idle_mix > 0) RM_Fidget(e);
 	if (e.rm_held) RM_Grip(e, pitch);

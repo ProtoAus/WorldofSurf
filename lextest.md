@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2413 Planted turns (16 Dec)
+
+- Stand still in third person, turn a little with Q/E and then look over either shoulder. Are the two steps easy to read, including in a crouch? Try quick turns in both directions.
+- Walk a circle with W/A/S/D while looking at a fixed spot, first empty-handed, then carrying the Scout. Watch another player do it too. Check for boot skating, stiff sidesteps, the prop drifting off target or the head snapping when changing directions.
+
 ## P2412 Flying and carrying (16 Dec)
 
 - Fly sideways, climb, change direction, stop, and turn the camera in place. Does the tail follow through without too much lag? Watch the head and arms while hovering.
