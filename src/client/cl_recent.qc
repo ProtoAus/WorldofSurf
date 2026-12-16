@@ -137,6 +137,14 @@ void(string map, float rep, float leg) Recent_Launch =
 };
 #endif
 
+// P2396: the face's baked sizes at whole pixels, as UK_Label draws. sui_text at 10, 11 and 13 resampled
+// the 12 px atlas (FONT_UI_SIZES): blocky text in the home menu's Recent records.
+void(vector pos, float sz, string text, vector col) Recent_Text =
+{
+	sz = Font_Px(sz);
+	sui_text([floor(pos_x + 0.5), floor(pos_y + 0.5)], [sz, sz], text, col, 1, 0);
+};
+
 void(int row, float i, vector p, float width, float ts, float feed, float played) Recent_Row =
 {
 	local string map, id, who, label, course, stat, name, date;
@@ -151,7 +159,7 @@ void(int row, float i, vector p, float width, float ts, float feed, float played
 	wr = json_get_float(json_find_object_child(row, "wr"));
 	ms = Profile_JsonInteger(json_find_object_child(row, "ms"));
 	h = ceil(ts * 1.8);
-	small = max(10, ts - 1);
+	small = Font_Px(max(10, ts - 1));
 	right = p_x + width;
 	id = sprintf("recent_%g", i);
 	if (i % 2) sui_fill(p, [width, h * 2], SUI_THEME_WELL, 0.5, 0);
@@ -204,11 +212,10 @@ void(int row, float i, vector p, float width, float ts, float feed, float played
 		if (stringwidth(stat, TRUE, [small, small]) + 10 + stringwidth(date, TRUE, [small, small]) > w)
 			date = substring(date, 0, 10);
 		x = right - stringwidth(date, TRUE, [small, small]);
-		sui_text([x, p_y + h * 1.5 - small * 0.5], [small, small], date, SUI_THEME_DIM, 1, 0);
+		Recent_Text([x, p_y + h * 1.5 - small * 0.5], small, date, SUI_THEME_DIM);
 		w = x - p_x - 12;
 	}
-	sui_text([p_x + 5, p_y + h * 1.5 - small * 0.5], [small, small], Chat_Fit(stat, w, small),
-	         wr ? SUI_THEME_WARN : SUI_THEME_TEXT, 1, 0);
+	Recent_Text([p_x + 5, p_y + h * 1.5 - small * 0.5], small, Chat_Fit(stat, w, small), wr ? SUI_THEME_WARN : SUI_THEME_TEXT);
 };
 
 void(vector p, vector sz, float ts, string who, float played, float feed) Recent_Draw =
@@ -217,9 +224,10 @@ void(vector p, vector sz, float ts, string who, float played, float feed) Recent
 	local float n, i, h, w, more, rowh;
 	local string kind, s;
 	local vector lp;
+	ts = Font_Px(ts);	// every size and width below is measured at the drawn size
 	if (!feed && !Profile_IsWho(who))
 	{
-		sui_text(p, [ts, ts], "Link Steam to see your lobby history", SUI_THEME_DIM, 1, 0);
+		Recent_Text(p, ts, "Link Steam to see your lobby history", SUI_THEME_DIM);
 		return;
 	}
 	kind = played ? "played" : "records";
@@ -240,7 +248,7 @@ void(vector p, vector sz, float ts, string who, float played, float feed) Recent
 		Recent_Ask(0);
 	s = played ? "Linked lobby play, newest first" : "WOS  /  Newest first  /  UTC";
 	i = played ? 0 : UK_SegsW("All PBs|WRs", 2, ts, 12) + 10;
-	sui_text([p_x + i, p_y + (h - ts) * 0.5], [ts, ts], Chat_Fit(s, sz_x - w - i - 4, ts), SUI_THEME_DIM, 1, 0);
+	Recent_Text([p_x + i, p_y + (h - ts) * 0.5], ts, Chat_Fit(s, sz_x - w - i - 4, ts), SUI_THEME_DIM);
 	p_y += h + 5;
 	rows = json_find_object_child(recent_root, "rows");
 	n = json_get_length(rows);
@@ -261,7 +269,7 @@ void(vector p, vector sz, float ts, string who, float played, float feed) Recent
 		if (recent_state == PFS_ASK) s = "Loading...";
 		if (recent_state == PFS_FAIL) s = Recent_Error();
 		if (recent_state == PFS_NOTERMS || recent_state == PFS_NODIR) s = "Online stats are off";
-		sui_text(p + [0, ts], [ts, ts], s, SUI_THEME_DIM, 1, 0);
+		Recent_Text(p + [0, ts], ts, s, SUI_THEME_DIM);
 		return;
 	}
 	rowh = 2 * ceil(ts * 1.8) + 3;

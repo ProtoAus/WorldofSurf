@@ -25,6 +25,10 @@
 
 - If the server isn't ready, Recent records and profile history show when they'll try again. Leave the list open and it will retry on the same page with your filter intact.
 
+### P2396 Sharper Recent records text
+
+- Recent records on the home screen and Recent maps and Records in profiles now draw their text crisply instead of stretched and blocky.
+
 ## 0.1.96 2026-12-16
 
 ### P2395 Find the map you played last night

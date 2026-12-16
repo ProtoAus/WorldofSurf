@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2397: retry recent history after service interruptions (menu/client QC only).
+# P2396: Recent records text on the UI font's baked sizes at whole pixels (menu/client QC only).
 # P2395: recent maps and records, tier percentages and game-aware boards (menu/client QC and surfd).
 # P2394: OpenGL draws shadow maps and bloom by default (r_shadows/r_bloom -1), one-time r_bloom 0 migration, r_shadows_active for the Graphics menu (client engine, plugin and QC).
 # P2390: the input journal records the keyboard turn's frame time, turn-button states and changes ('kt'/'kb', header kturn 1); tools/hidcheck.py checks them (client engine; reader with P2391).

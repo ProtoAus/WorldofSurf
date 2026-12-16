@@ -1999,7 +1999,7 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 	if (pf_state == PFS_OK && pf_play_known && sz_x > w + hint * 6)
 	{
 		s = sprintf("%gh %gm played", floor(pf_play_seconds / 3600), floor(pf_play_seconds / 60) % 60);
-		sui_text([p_x + w, p_y + (ch - hint) * 0.5], [hint, hint], Chat_Fit(s, sz_x - w, hint), SUI_THEME_MUTED, 1, 0);
+		sui_text([p_x + w, floor(p_y + (ch - hint) * 0.5 + 0.5)], [hint, hint], Chat_Fit(s, sz_x - w, hint), SUI_THEME_MUTED, 1, 0);	// P2396: whole pixels
 	}
 	p_y += ch + 4;
 	sz_y -= ch + 4;
