@@ -11,6 +11,14 @@ import time
 CAPACITY = 16
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
+# The default Red is implicit (including offline), not operator-removable. The
+# other IDs follow chapter order, with the house beside Black, then Events.
+RED, HOUSE = 4, 11
+STORY = {2: (5,), 3: (6,), 4: (7,), 5: (8,), 6: (9,), 7: (10, HOUSE), 8: (12,)}
+EVENTS = {1: (13,), 2: (14,), 3: (15,), 4: (16,)}
+for item_id, name in enumerate(('Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Black',
+                                'Beta House', 'Rainbow', 'Mint', 'Sky', 'Lilac', 'Peach'), 5):
+    CATALOG[item_id] = (name, 'model') if item_id == HOUSE else (f'Spray Can ({name})', 'spray')
 # One Santa-hat claim per account for every season, not a yearly key: a key per
 # December would reopen eligibility and refill operator-revoked hats.
 CHRISTMAS_EVENT = "christmas-2026"
@@ -82,6 +90,48 @@ def ensure_event_schema(db):
         raise
 
 
+def ensure_reward_schema(db):
+    # Additive: no rebuild of either legacy CHECK-constrained item table.
+    db.execute("""CREATE TABLE IF NOT EXISTS account_rewards (
+        steamid TEXT NOT NULL REFERENCES account_cosmetics(steamid),
+        item INTEGER NOT NULL CHECK(typeof(item)='integer' AND item BETWEEN 5 AND 16),
+        colour INTEGER NOT NULL DEFAULT 0 CHECK(colour=0),
+        equipped INTEGER NOT NULL DEFAULT 0 CHECK(equipped IN (0,1)),
+        revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1) AND revoked+equipped<=1),
+        PRIMARY KEY(steamid,item))""")
+
+
+def chapter_rewards(calc, sid):
+    for ladder in calc.get('lists', ()):
+        awards = {'story': STORY, 'events': EVENTS}.get(ladder['id'])
+        progress = ladder['mine'].get(sid)
+        if not awards or not progress or not progress['t']:
+            continue
+        for chapter, items in awards.items():
+            # Event 1 requires a medal, not just an always-open first chapter.
+            # A missing/untimed catalogue can collapse calculated bars to zero.
+            if chapter <= progress['open'] and (chapter == 1 or ladder['bars'][chapter - 1] > 0):
+                yield from items
+
+
+def grant_progress(db, sid, calc):
+    """Caller holds the authenticated presence transaction. Keep earned items
+    even when the ladder changes; an operator revoke leaves a tombstone."""
+    due = sorted(set(chapter_rewards(calc, sid)))
+    if not due:
+        return []
+    claimed = {r[0] for r in db.execute('SELECT item FROM account_rewards WHERE steamid=?', (sid,))}
+    new = [item for item in due if item not in claimed]
+    if not new:
+        return []
+    ensure(db, sid)
+    if db.execute('SELECT revision FROM account_cosmetics WHERE steamid=?', (sid,)).fetchone()[0] >= 16777215:
+        return []
+    bump(db, sid)
+    db.executemany('INSERT INTO account_rewards(steamid,item) VALUES(?,?)', [(sid, item) for item in new])
+    return new
+
+
 def ensure_badge_schema(db):
     """Additive, so older services keep reading the original CHECK-constrained mask."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_badges'").fetchone():
@@ -110,6 +160,8 @@ def award_tournament_tester(db, sid):
 def item_table(item):
     if type(item) is not int or item not in CATALOG:
         raise ValueError("Unknown item")
+    if item > RED:
+        return 'account_rewards'
     return "account_event_items" if item == 3 else "account_items"
 
 
@@ -148,6 +200,10 @@ def grant(db, sid, item):
         raise ValueError("Unknown item")
     table = item_table(item)
     if db.execute(f"SELECT 1 FROM {table} WHERE steamid=? AND item=?", (sid, item)).fetchone():
+        if item > RED and db.execute('UPDATE account_rewards SET revoked=0 WHERE steamid=? AND item=? AND revoked=1',
+                                    (sid, item)).rowcount:
+            bump(db, sid)
+            return True
         return False
     if len(owned(db, sid)) >= CAPACITY:
         raise ValueError("Inventory is full")
@@ -178,7 +234,8 @@ def owned(db, sid):
     items = [dict(id=r["item"], colour=r["colour"], equipped=r["equipped"])
              for r in db.execute("SELECT item,colour,equipped FROM account_items WHERE steamid=?"
                                  " UNION ALL SELECT item,colour,equipped FROM account_event_items WHERE steamid=?"
-                                 " ORDER BY item LIMIT 16", (sid, sid))]
+                                 " UNION ALL SELECT item,colour,equipped FROM account_rewards WHERE steamid=? AND revoked=0"
+                                 " ORDER BY item LIMIT 16", (sid, sid, sid))]
     # Also keep read-only profiles / saturated revisions coherent before ensure()
     # can reconcile equipment left by an actual older, Santa-unaware consumer.
     if any(r["id"] == 2 and r["equipped"] for r in items):
@@ -217,14 +274,20 @@ def snapshot(db, sid):
     return result
 
 
-def for_wire(value, modern):
-    if modern:
-        return value
-    # Prior SSQC rejects unknown item ids. Preserve its exact supported subset;
-    # the permanent gift stays owned in the DB and appears after client/server update.
+def for_wire(value, version):
+    # Old SSQC rejects unknown IDs. V3 and public profiles also show the
+    # guaranteed Red; no additional database grant on every old account.
     value = dict(value)
-    value.pop("santa", None)
-    value["items"] = [r for r in value["items"] if r["id"] in (1, 2)]
+    if version in (3, '3'):
+        if value['roles'] & 1:
+            selected = any(r['equipped'] and CATALOG[r['id']][1] == 'spray' for r in value['items'])
+            red = dict(id=RED, colour=0, equipped=int(not selected))
+            value['items'] = sorted([*value['items'], red], key=lambda r: r['id'])
+        return value
+    limit = 3 if version in (2, '2') else 2
+    if limit == 2:
+        value.pop('santa', None)
+    value['items'] = [r for r in value['items'] if r['id'] <= limit]
     return value
 
 
@@ -252,11 +315,19 @@ def grant_christmas_presence(db, sid, now, setting=os.environ.get):
 
 
 def equip(db, sid, item, on, revision):
-    if type(item) is not int or item not in CATALOG or type(on) is not int or on not in (0, 1):
+    if (type(item) is not int or (item != RED and item not in CATALOG)
+            or type(on) is not int or on not in (0, 1)):
         raise ValueError("Invalid equipment")
     current = snapshot(db, sid)
     if current["revision"] != revision:
         return None
+    if item == RED:
+        if not on:
+            raise ValueError('Select another spray can instead')
+        if db.execute('UPDATE account_rewards SET equipped=0 WHERE steamid=? AND item<>? AND equipped=1',
+                      (sid, HOUSE)).rowcount:
+            bump(db, sid)
+        return snapshot(db, sid)
     owned = next((r for r in current["items"] if r["id"] == item), None)
     if owned is None:
         raise ValueError("You do not own that item")
@@ -264,9 +335,9 @@ def equip(db, sid, item, on, revision):
                              CATALOG[r["id"]][1] == CATALOG[item][1] for r in current["items"])
     if owned["equipped"] != on or conflicting:
         bump(db, sid)
-        # One head slot across both tables; aura is an independent category.
-        for other, (_, channel) in CATALOG.items():
-            if on and other != item and channel == CATALOG[item][1]:
+        for row in current['items']:
+            other = row['id']
+            if on and row['equipped'] and other != item and CATALOG[other][1] == CATALOG[item][1]:
                 db.execute(f"UPDATE {item_table(other)} SET equipped=0 WHERE steamid=? AND item=?", (sid, other))
         db.execute(f"UPDATE {item_table(item)} SET equipped=? WHERE steamid=? AND item=?", (on, sid, item))
     return snapshot(db, sid)
@@ -289,7 +360,10 @@ def administer(db, sid, op, value):
         table = item_table(value)
         if db.execute(f"SELECT 1 FROM {table} WHERE steamid=? AND item=?", (sid, value)).fetchone():
             bump(db, sid)
-            db.execute(f"DELETE FROM {table} WHERE steamid=? AND item=?", (sid, value))
+            if value > RED:
+                db.execute('UPDATE account_rewards SET revoked=1,equipped=0 WHERE steamid=? AND item=?', (sid, value))
+            else:
+                db.execute(f"DELETE FROM {table} WHERE steamid=? AND item=?", (sid, value))
         if value == 3:
             db.execute("INSERT INTO account_event_grants(steamid,event,recorded,revoked) VALUES(?,?,?,1)"
                        " ON CONFLICT(steamid,event) DO UPDATE SET revoked=1",

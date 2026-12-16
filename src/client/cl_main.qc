@@ -2445,7 +2445,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		hud_external_view = QP_ApplyLiveView();
 	if (rec_gh_on && !worldonly && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !Spec_NativeSpectator())
 		hud_external_view = QP_GhostView();
-	if (liveview && qp_self && !qp_doll && !worldonly)
+	if (liveview && qp_self && !qp_doll && !worldonly && !qp_house)
 	{
 		if (rm_localshot && qp_livecamera_dist) QP_SpatialShot(qp_self, getproperty(VF_CL_VIEWANGLES));
 		RM_ShowProp(qp_self);
@@ -2501,7 +2501,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Prox_Frame();                   // P810: before addentities/Prox_Delta, even in the overview.
 	addentities((jargonview || hud_external_view) ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
 	VM_Frame();                    // P1348: nonvisual preference/profile sync stays active.
-	if (!worldonly && !jargonview && !qp_mi) PG_SelfFrame(hud_external_view);
+	if (!worldonly && !jargonview && (!qp_mi || qp_house) && !qp_doll) PG_SelfFrame(hud_external_view);
 	if (worldonly || jargonview || hud_external_view)
 	{
 		WP_OverviewFrame();         // discard hidden bursts, recoil and inspect events.

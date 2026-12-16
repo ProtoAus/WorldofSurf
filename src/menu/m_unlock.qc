@@ -23,18 +23,21 @@ void(int root) Unl_PresenceReply =
 	if (!g)
 		return;
 	n = json_get_length(g);         // MENU min's varargs do not promote integers
-	for (i = 0; i < min(8, n); i = i + 1)
+	for (i = 0; i < min(CAN_LAST, n); i = i + 1)
 		if (Unl_Owned(json_get_float(json_get_child_at_index(g, i))))
 			unl_mready = max(unl_mready, cltime + 0.5);
 };
 
 void() Unl_MenuWatch =
 {
+	local float id;
 	if (pf_state != PFS_OK || !pf_inventory_known || MH_Me() == "" || strcmp(pf_handle, MH_Me()))
 		return;
 	if (pf_inventory_x) Unl_Owned(1);
 	if (pf_inventory_y) Unl_Owned(2);
 	if (pf_ownsanta) Unl_Owned(3);
+	for (id = CAN_RED; id <= CAN_LAST; id += 1)
+		if (pf_rewards & Unl_Bit(id)) Unl_Owned(id);
 };
 
 // Not over a gate, a typed line or another modal; those come first and it waits.
@@ -119,7 +122,7 @@ void(vector scr) Unl_MenuDraw =
 	}
 	_action_elements_index = 0;     // the screen under it takes no clicks (MStats_InvDraw's way)
 	got = Unl_Card(scr, min(16, floor(scr_y / 30)), unl_cur, (pf_inventory_known ? pf_inventory_z : 2), FALSE,
-	               "To wear it, open your inventory in any lobby.", Unl_More());
+	               "Equip it from Inventory in any lobby.", Unl_More());
 	if (got)
 	{
 		Unl_Done();

@@ -75,6 +75,7 @@ vector pf_cosmetics;
 float  pf_badge_mask;
 vector pf_inventory;                 // owned aura, owned crown, saved crown colour
 float pf_inventory_known, pf_play_known, pf_play_seconds, pf_ownsanta, pf_santa;
+float pf_rewards, pf_can, pf_house;
 float pf_on_play_known, pf_on_play_seconds, pf_on_attempts;
 float  pf_src, pf_n, pf_maps, pf_last, pf_wr, pf_wrc, pf_top10, pf_av, pf_total, pf_t;
 var float pf_rpts = -1;       // P1737: report points (surfd's report_points); -1 an older surfd that sends none
@@ -554,6 +555,7 @@ void(string who) Profile_Show =
 	pf_badge_mask = 0;
 	pf_inventory = '0 0 0';
 	pf_inventory_known = pf_play_known = pf_play_seconds = pf_ownsanta = pf_santa = 0;
+	pf_rewards = pf_can = pf_house = 0;
 	pf_handle = "";
 	pf_ksfstate = 0;
 	pf_ksfskip = 0;
@@ -892,7 +894,7 @@ void(string bdy) Profile_Parse =
 	items = json_find_object_child(c, "items");
 	pf_inventory_known = (items != 0i);
 	pf_inventory = '0 0 0';
-	pf_ownsanta = 0;
+	pf_ownsanta = pf_rewards = pf_can = pf_house = 0;
 	n = json_get_length(items);       // MENU min's varargs do not promote integers
 	for (i = 0; i < min(16, n); i = i + 1)
 	{
@@ -900,6 +902,15 @@ void(string bdy) Profile_Parse =
 		item = json_get_float(json_find_object_child(row, "id"));
 		if (item == 1) pf_inventory_x = 1;
 		if (item == 3) pf_ownsanta = 1;
+		if (item >= CAN_RED && item <= CAN_LAST && item == floor(item))
+		{
+			pf_rewards = pf_rewards | Unl_Bit(item);
+			if (json_get_float(json_find_object_child(row, "equipped")) == 1)
+			{
+				if (item == BETA_HOUSE) pf_house = 1;
+				else pf_can = item;
+			}
+		}
 		if (item == 2)
 		{
 			pf_inventory_y = 1;

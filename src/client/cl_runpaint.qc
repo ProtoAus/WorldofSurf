@@ -15,7 +15,7 @@ typedef struct {
 RunPaintDot runpaint_q[RUNPAINT_LOOK];
 float runpaint_head, runpaint_count, runpaint_row, runpaint_fail, runpaint_eof;
 float runpaint_credit, runpaint_age, runpaint_hold, runpaint_placed, runpaint_havecam;
-float runpaint_size, runpaint_alpha, runpaint_random, runpaint_start, runpaint_end;
+float runpaint_size, runpaint_alpha, runpaint_start, runpaint_end;
 float runpaint_stamp, runpaint_yaw, runpaint_aimyaw, runpaint_eyeok;
 vector runpaint_rgb, runpaint_hit, runpaint_normal, runpaint_goal, runpaint_focus, runpaint_eye, runpaint_camnormal;
 entity runpaint_probe;
@@ -35,8 +35,6 @@ void() RunPaint_Begin =
 	runpaint_age = runpaint_hold = runpaint_placed = runpaint_havecam = 0;
 	runpaint_credit = RUNPAINT_STEP;
 	runpaint_aimyaw = runpaint_eyeok = 0;
-	runpaint_random = !strcmp(cvar_string("paint_color"), "random");
-	runpaint_rgb = Paint_RGB();
 	runpaint_size = Paint_Size();
 	runpaint_alpha = bound(0.05, cvar("paint_alpha"), 1);
 	runpaint_on = TRUE;
@@ -230,7 +228,7 @@ void(float dt) RunPaint_Frame =
 
 		if (pt_n >= PAINT_CAP) Paint_DropOldest();
 		if (!pt_made) Paint_Shader();
-		if (runpaint_random) runpaint_rgb = Paint_RGB();
+		runpaint_rgb = Paint_RGB();
 		h = Paint_Place(hit, norm, world, runpaint_rgb, runpaint_size, runpaint_alpha);
 		if (h < 0) continue;
 		Paint_Push(h, hit, norm, runpaint_rgb, runpaint_size, runpaint_alpha, 0);

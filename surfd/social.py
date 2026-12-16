@@ -820,7 +820,9 @@ def register(app, d):
                         db.execute("ROLLBACK TO menu_christmas")
                         granted = False
                     db.execute("RELEASE menu_christmas")
-                    return reply({"ok": 1, "granted": [3]} if granted else {"ok": 1})
+                    gifts = [3] if granted else []
+                    gifts.extend(inventory.grant_progress(db, sid, d.story_reward_ladder(now)))
+                    return reply({"ok": 1, "granted": gifts} if gifts else {"ok": 1})
                 if op == "list":
                     # Menus before P770 refuse a list holding relation 4.
                     rows = [r for r in friend_rows(db, sid, now, d.lobby_ttl) if r["relation"] <= 3]
@@ -925,6 +927,7 @@ def register(app, d):
                                    (now, r.get("ack", 0), s["token"]))
                         remember_activity(s["token"], now, r.get("activity", ""), mapname)
                         updated.add(s["token"])
+                ladder = d.story_reward_ladder(now) if updated else {}
                 for r in roster:
                     s = session(db, r["token"], node, now)
                     if s is None:
@@ -934,6 +937,7 @@ def register(app, d):
                     # P1304: this authenticated roster and (P2287) the signed menu
                     # heartbeat earn the event gift. Web/profile/inventory reads cannot.
                     inventory.grant_christmas_presence(db, sid, now, d.setting)
+                    inventory.grant_progress(db, sid, ladder)
                     friends = friend_rows(db, sid, now, d.lobby_ttl)
                     body = json.dumps(friends, ensure_ascii=False, separators=(",", ":"))
                     revision = hashlib.sha256(body.encode("utf-8")).hexdigest()
@@ -961,7 +965,7 @@ def register(app, d):
                     if r.get("inventory") == 1:
                         inventory.ensure(db, sid)
                         row["inventory"] = inventory.for_wire(inventory.snapshot(db, sid),
-                                                              r.get("inventory_version") == 2)
+                                                              r.get("inventory_version"))
                     if "rack" in r:
                         row["room"], row["rack"] = room_since(db, sid, r["rack"], node, now)
                     if r.get("hash", "") != revision:
@@ -1076,7 +1080,7 @@ def register(app, d):
         except sqlite3.Error:
             return reply({"inventory": 1, "ok": 0, "error": "Inventory unavailable"}, 503)
         return reply(dict(inventory=1, ok=1, **inventory.for_wire(
-            value, request.form.get("inventory_version") == "2")))
+            value, request.form.get("inventory_version"))))
 
     @app.post("/api/social/action")
     def action():

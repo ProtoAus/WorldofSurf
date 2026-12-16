@@ -331,16 +331,16 @@ void() MSet_RagBasics =
 {
 	local float cy, v, hit;
 	local string models;
-	models = "Stock|Quake|Ragdoll Man";
-	cy = MSet_Row("Player model", "Ragdoll Man needs no Quake");
-	v = bound(0, floor(MSet_RagValue("cl_ragdoll_player", 2)), 2);
+	models = "Quake|Ragdoll Man";
+	cy = MSet_Row("Base model", "Beta House: Story 7, then Inventory");
+	v = (MSet_RagValue("cl_ragdoll_player", 2) == 1) ? 1 : 2;
 	// Only the engine's local commands may change models and mount Quake files.
 	if (!checkbuiltin(localcmd_local) || (cvar_type("cl_ragdoll_player") & MSET_READONLY))
-		MSet_Info(cy, "", strcat(MSet_Opt(models, v), " (locked)"), COL_DIM);
+		MSet_Info(cy, "", strcat(MSet_Opt(models, v - 1), " (locked)"), COL_DIM);
 	else
 	{
-		hit = MSet_Seg("set_cl_ragdoll_player", cy, models, v);
-		if (hit >= 0) localcmd_local(hit == 2 ? "ragdoll on\n" : (hit ? "quake on\n" : "quake off\n"));
+		hit = MSet_Seg("set_cl_ragdoll_player", cy, models, v - 1);
+		if (hit >= 0) localcmd_local(hit ? "ragdoll on\n" : "quake on\n");
 	}
 	if (v == 2)
 		MSet_Info(MSet_Row("Chest paint", "Uses Body and Belt colours"), "", "Random per player", COL_DIM);

@@ -197,7 +197,6 @@ float() Body_Predraw =
 
 	// P2285: every player. The old `quake = qp_mi && (self.pb_lf & PBL_QUAKE)` compiled as
 	// `(quake = qp_mi) && ...` (fteqcc binds = tighter than && and ||), so it already ignored PBL_QUAKE.
-	quake = (qp_mi != 0);
 	if (!self.pb_n || (spc_hideslot && self.pb_slot == spc_hideslot) || pb_hideothers || Spec_NativeEye(self.pb_slot) ||
 	    (qp_mi && self.pb_slot == (player_localnum + 1)))
 	{
@@ -206,13 +205,15 @@ float() Body_Predraw =
 	}
 
 	org  = self.pb_rorg;
-	if (quake && QP_RemoteHidesBody(self.pb_slot))
+	if (QP_RemoteHidesBody(self.pb_slot))
 	{
 		self.pb_trailok = FALSE;
 		return PREDRAW_NEXT;
 	}
 	duck = (self.pb_rfl & PBF_DUCKED) ? 1 : 2;
-	if (!qp_ragman && self.skeletonindex)
+	quake = (qp_mi != 0 && !Inv_House(self.pb_slot - 1));
+	if (!quake) org = QP_Feet(org, duck == 1);
+	if ((!quake || !qp_ragman) && self.skeletonindex)
 	{
 		skel_delete(self.skeletonindex);
 		self.skeletonindex = 0;
@@ -302,7 +303,8 @@ float() Body_Predraw =
 	else if (cltime == self.pb_pvst)    // P1698: no hat, crown or glow for a body the engine culls
 	{
 		kit = Inv_Public(self.pb_slot - 1);
-		Xmas_BodyCrash(self);
+		if (qp_mi) QP_BodyWatch(self);
+		else Xmas_BodyCrash(self);
 		Inv_Draw(self, kit_y, Hats_Off(self.pb_slot - 1) ? 0 : kit_z, duck == 1, Xmas_HatOn(self.pb_slot - 1));   // P2287/P2294: off for a while after a crash
 	}
 	return PREDRAW_AUTOADD;

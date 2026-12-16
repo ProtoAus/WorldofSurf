@@ -129,7 +129,6 @@ void() Paint_RegisterCvars =
 	registercommand("paint_status");
 	registercommand("paint_save");
 	registercommand("paint_load");
-	registercvar("paint_color", "", CVAR_ARCHIVE);  // "r g b" 0..255; "" is your body colour; "random"
 	registercvar("paint_size",  "16", CVAR_ARCHIVE);
 	registercvar("paint_alpha", "0.9", CVAR_ARCHIVE);
 	registercvar("paint_max",   "8192", CVAR_ARCHIVE);
@@ -137,31 +136,7 @@ void() Paint_RegisterCvars =
 	registercvar("paint_autoload", "1", CVAR_ARCHIVE);  // Patch 777: this map's saved layout
 };
 
-// A saturated hue: h 0..1 round the wheel, s 0..1.
-vector(float h, float s) Paint_Hue =
-{
-	local vector c;
-
-	h = h * 6;
-	c_x = bound(0, fabs(h - 3) - 1, 1);
-	c_y = bound(0, 2 - fabs(h - 2), 1);
-	c_z = bound(0, 2 - fabs(h - 4), 1);
-	return c * s + '1 1 1' * (1 - s);
-};
-
-vector() Paint_RGB =
-{
-	local vector v;
-	local string s;
-
-	s = cvar_string("paint_color");
-	if (!strcmp(s, "random"))
-		return Paint_Hue(random(), 0.75 + random() * 0.25);
-	v = Av_Parse255(s);
-	if (v_x >= 0)
-		return v / 255;
-	return Av_MyBody();
-};
+vector() Paint_RGB = { return Unl_Ink(Inv_Can()); };
 
 float() Paint_Rate = { return bound(0, cvar("paint_rate"), 1000); };
 float() Paint_Held = { return pt_plus || pt_key || pt_key2; };
@@ -744,7 +719,7 @@ void() Paint_Frame =
 	/*
 	  Held: a disc every frame the aim has moved PAINT_GAP of a disc (a sweep draws
 	  a line), and on one spot a disc every 1/paint_rate s (every frame at 0), so a
-	  still spray builds up and a random colour keeps changing.
+	  still spray builds up and the Rainbow can keeps changing.
 	*/
 	if (pt_filln)
 		Paint_Fill(org, pt_filln, pt_filldeg);

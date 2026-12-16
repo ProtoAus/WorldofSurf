@@ -1225,7 +1225,7 @@ void(vector pos, float w) Sty_Hero =
 
 void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 {
-	local float bar, got, off, i, locked, m, p;
+	local float bar, got, off, i, locked, m, p, reward, rightedge;
 	local string title, meta;
 
 	bar = stof(bufstr_get(sty_chbar[L], j));
@@ -1247,14 +1247,26 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 	sui_text([rp_x + 8, rp_y + 20], SZ_HEAD, sprintf("CHAPTER %g", j + 1), locked ? COL_DIM : COL_ACCENT, 1, 0);
 	m = stringwidth(sprintf("CHAPTER %g", j + 1), TRUE, SZ_HEAD);
 	Font_Set(ui_font_ui);
-	if (title != "")
-		sui_text([rp_x + 20 + m, rp_y + 25], SZ_LABEL, title, COL_DIM, 1, 0);
 	if (locked)
 		meta = sprintf("^9LOCKED^7  opens at %g trophies, %g to go", bar, max(0, bar - Sty_Total(L)));
 	else
 		meta = sprintf("%g of %g trophies", got, off);
-	sui_text([rp_x + rs_x - 12 - stringwidth(meta, TRUE, SZ_LABEL), rp_y + 25], SZ_LABEL, meta,
-	         locked ? COL_DIM : COL_TEXT, 1, 0);
+	rightedge = rp_x + rs_x - 12 - stringwidth(meta, TRUE, SZ_LABEL);
+	sui_text([rightedge, rp_y + 25], SZ_LABEL, meta, locked ? COL_DIM : COL_TEXT, 1, 0);
+	reward = 0;
+	if (!strcmp(sty_lid[L], "story") && j < 8) reward = j == 7 ? CAN_RAINBOW : CAN_RED + j;
+	if (!strcmp(sty_lid[L], "events") && j < 4) reward = 13 + j;
+	if (reward)
+	{
+		Unl_Icon(reward, [rp_x + m + 12, rp_y + 12], 36, Unl_Ink(reward));
+		m += 34;
+		if (title != "") title = strcat(title, "  /  ");
+		if (reward == 10) title = strcat(title, "Black + Beta House");
+		else if (reward == 13) title = strcat(title, "Mint on first medal");
+		else title = strcat(title, Unl_ColourName(reward));
+	}
+	if (rightedge > rp_x + m + 48)
+		sui_text([rp_x + 20 + m, rp_y + 25], SZ_LABEL, ui_fit_text(title, rightedge - rp_x - m - 28, SZ_LABEL), COL_DIM, 1, 0);
 	sui_fill([rp_x + 8, rp_y + rs_y - 3], [rs_x - 16, 1], COL_BORDER, 0.6, 0);
 };
 

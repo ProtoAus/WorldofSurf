@@ -143,8 +143,8 @@ void(vector at, float cell, float on) MStats_Badge =
 
 void(vector size, string nm) MStats_InvDraw =
 {
-	local float cell, gap, i, j, x, owned, on, w, h;
-	local vector p, at, colour, a, b, c;
+	local float cell, gap, i, item, owned, on, w, h;
+	local vector p, at;
 	local string id, note;
 	_action_elements_index = 0;     // the page under it takes no clicks
 	sui_fill('0 0 0', size, '0 0 0', 0.6, 0);
@@ -164,36 +164,26 @@ void(vector size, string nm) MStats_InvDraw =
 		owned = pf_inventory_known ? (i == 0 ? pf_inventory_x : (i == 1 ? pf_inventory_y : (i == 2 ? pf_ownsanta : 0)))
 		                           : (i == 0 ? pf_cosmetics_y : (i == 1 ? pf_cosmetics_z : (i == 2 ? pf_santa : 0)));
 		on = i == 0 ? pf_cosmetics_y : (i == 1 ? pf_cosmetics_z : (i == 2 ? pf_santa : 0));
+		item = Unl_GridItem(i);
+		if (item >= CAN_RED)
+		{
+			owned = pf_rewards & Unl_Bit(item);
+			on = item == BETA_HOUSE ? pf_house : (pf_can == item);
+		}
 		sui_roundbox(at, [cell, cell], 6, (owned && on) ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
-		if (!owned || pf_state != PFS_OK) continue;
-		colour = i == 0 ? '0.4 0.83 1' : sui_inventory_colour(pf_inventory_known ? pf_inventory_z : pf_cosmetics_z - 1);
-		if (i == 0)
-		{
-			sui_roundbox(at + [cell * 0.28, cell * 0.18], [cell * 0.44, cell * 0.55], cell * 0.18, colour, 0.85);
-			sui_roundbox(at + [cell * 0.34, cell * 0.24], [cell * 0.32, cell * 0.43], cell * 0.12, SUI_THEME_WELL, 1);
-		}
-		else if (i == 2) sui_inventory_santa(at, cell);
-		else
-		{
-			sui_fill(at + [cell * 0.18, cell * 0.46], [cell * 0.64, cell * 0.28], colour * 0.85, 1, 0);
-			for (j = 0; j < 3; j = j + 1)
-			{
-				x = 0.28 + j * 0.22;
-				a = at + [cell * (x - 0.1), cell * 0.5];
-				b = at + [cell * x, cell * 0.18];
-				c = at + [cell * (x + 0.1), cell * 0.5];
-				sui_transform_point(a); sui_transform_point(b); sui_transform_point(c);
-				R_BeginPolygon("", MS_TWOSIDED, TRUE);
-				R_PolygonVertex(a, '0 0 0', colour * 0.85, 1);
-				R_PolygonVertex(b, '0 0 0', colour, 1);
-				R_PolygonVertex(c, '0 0 0', colour * 0.85, 1);
-				R_EndPolygon();
-			}
-		}
-		MStats_Badge(at, cell, on);
+		if (pf_state != PFS_OK || (!owned && (item < CAN_RED || !pf_inventory_known))) continue;
+		Unl_Icon(item, at, cell, Unl_Tint(item, pf_inventory_known ? pf_inventory_z : pf_cosmetics_z - 1));
 		id = sprintf("ms_inv%g", i);
 		sui_action_element(at, [cell, cell], id, sui_noop);
-		sui_tooltip_for(id, strcat(i == 0 ? "Ice aura" : (i == 1 ? "Paper party crown" : "Santa hat (permanent event gift)"), on ? ": equipped" : ": owned"), 2);
+		if (!owned)
+		{
+			sui_roundbox(at, [cell, cell], 6, SUI_THEME_WELL, 0.68);
+			sui_text(at + [5, cell - 19], SZ_LABEL, Unl_Milestone(item), COL_DIM, 1, 0);
+			sui_tooltip_for(id, strcat(Unl_Name(item), "  /  ", Unl_Source(item)), 2);
+			continue;
+		}
+		MStats_Badge(at, cell, on);
+		sui_tooltip_for(id, strcat(Unl_Name(item), on ? ": equipped" : ": owned"), 2);
 	}
 	note = (pf_state != PFS_OK) ? "Loading..." : (pf_inventory_known ? "Owned items (read-only)" : "Owned items unavailable; equipped items only");
 	sui_text([16, h - 36], SZ_LABEL, ui_fit_text(note, w - 32, SZ_LABEL), COL_DIM, 1, 0);

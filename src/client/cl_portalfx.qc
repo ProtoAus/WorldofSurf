@@ -256,13 +256,12 @@ void(float chase) PG_SelfFrame =
 	}
 	mdl = Ghost_Model();
 	if (strcmp(pg_self.model, mdl)) setmodel(pg_self, mdl);
-	feet = pmove_org;
-	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile"))) feet_z -= 36;
+	feet = QP_Feet(pmove_org, getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED);
 	setorigin(pg_self, feet);
 	pg_self.angles = getproperty(VF_CL_VIEWANGLES);
 	pg_self.angles_x = pg_self.angles_z = 0;
 	pg_self.alpha = 1;
-	Av_Dress(pg_self);
+	Av_GhostDress(pg_self);
 	pg_self.renderflags = RF_EXTERNALMODEL;
 	addentity(pg_self);
 };

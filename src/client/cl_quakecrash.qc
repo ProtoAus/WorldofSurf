@@ -38,7 +38,7 @@ void(float i) QP_RemoteRetire =
 	local entity e;
 	e = qp_remote[i];
 	if (e)
-	if (e.qr_pose)
+	if (!e.house_half && e.qr_pose)
 	if (QP_KeepAftermath(e, e.qr_gun, e.qr_axe, e.qr_pose, e.qr_slot != player_localnum + 1))
 	{
 		if (e.qr_knocked) Hats_Back(e.qr_slot - 1);   // P2294: its hats stay with the kept body
@@ -72,7 +72,7 @@ entity(float slot, vector org, vector normal, vector vel, float yaw, float loss)
 {
 	local float i, idx;
 	local entity e;
-	if (!cvar("cl_ragdoll_player") || !qp_mi || slot < 1 || slot > QP_NET_SLOTS) return world;
+	if (!qp_mi || slot < 1 || slot > QP_NET_SLOTS) return world;
 	idx = -1;
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
@@ -123,7 +123,7 @@ float(float slot) QP_RemoteHidesBody =
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
 		e = qp_remote[i];
-		if (e && e.qr_slot == slot && e.qr_pose && !e.qr_haspose && cltime >= e.qr_born && cltime < e.qr_born + 2)
+		if (e && e.qr_slot == slot && (e.qr_pose || e.house_half) && !e.qr_haspose && cltime >= e.qr_born && cltime < e.qr_born + 2)
 			return e.qr_user == stof(getplayerkeyvalue(slot - 1, "userid"));
 	}
 	return FALSE;
@@ -132,8 +132,9 @@ float(float slot) QP_RemoteHidesBody =
 float(entity e) QP_RemoteStart =
 {
 	local entity live;
-	local float force, hit_ok, splats, impacts, can;
+	local float force, hit_ok, splats, impacts, can, house;
 	local vector point;
+	house = Inv_House(e.qr_slot - 1);
 	force = bound(0, (e.qr_loss - 85) / 625, 1);
 	hit_ok = FALSE;
 	point = e.qr_org + '0 0 40';
@@ -144,17 +145,24 @@ float(entity e) QP_RemoteStart =
 		if (hit_ok) e.qr_normal = trace_plane_normal;
 		splats = qp_splats;
 		impacts = qp_impacts;
-		if (hit_ok) QP_Blood(point, e.qr_normal, e.qr_vel, force);
-		QP_ImpactSound(point, force);
+		if (hit_ok && !house) QP_Blood(point, e.qr_normal, e.qr_vel, force);
+		QP_ImpactSound(point, force, house);
 		if (cvar("hud_joke_debug"))
 			print(sprintf("quake crash peer: slot %g, blood %g, sound %g, camera %g\n",
 			              e.qr_slot, qp_splats - splats, qp_impacts - impacts, qp_camready));
+	}
+	if (house && cvar("cl_ragdoll_enabled"))
+	{
+		live = Body_Find(e.qr_slot - 1);
+		if (e.qr_normal != '0 0 0') e.qr_knocked = Hats_Worn(e.qr_slot - 1) != 0;
+		House_Spawn(e, e.qr_org, e.qr_normal, e.qr_vel, e.qr_haspose ? e.qp_ducked : ((live && live.pb_duck == 1) ? 1 : 0));
+		return TRUE;
 	}
 	// Nested: QC's || would call quake_player_physics on an engine without it.
 	can = (cvar("cl_ragdoll_enabled") && checkbuiltin(skel_ragupdate) && QP_Exists(QP_DOLL));
 	if (can)
 	if (checkbuiltin(quake_player_physics))
-	if (!quake_player_physics()) can = FALSE;
+	if (!quake_player_physics(1)) can = FALSE;
 	if (can)
 	if (!cvar_type("physics_box3d_unitscale")) can = FALSE;
 	if (!can)
@@ -222,9 +230,16 @@ void(float visible) QP_RemoteFrame =
 		age = cltime - e.qr_born;
 		if (age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (age < 0) { QP_RemoteFree(i); continue; }
-		if (!e.qr_pose)
+		if (!e.qr_pose && !e.house_half)
 		if (!QP_RemoteStart(e)) { QP_RemoteFree(i); continue; }
 		if (!cvar("cl_ragdoll_enabled")) { QP_RemoteFree(i); continue; }
+		if (e.house_half)
+		{
+			House_Frame(e);
+			e.alpha = bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
+			if (visible && Scene_InPVS(e, FALSE)) addentity(e);
+			continue;
+		}
 		if (!visible) continue;
 		if (!QP_RagPlace(e, e.qr_pose, "Hip", 52)) { QP_RemoteFree(i); continue; }
 		if (qp_ragman) RM_Reflex(e);
@@ -281,7 +296,7 @@ void(entity b) QP_BodyWatch =
 	need = b.qw_pk * bound(0.05, cvar("hud_crash_loss"), 1);
 	dv = b.qw_pkv - vel;
 	hard = (b.qw_pk >= cvar("hud_crash_speed") && vlen([dv_x, dv_y, 0]) >= max(25, need));
-	bump = (qp_ragman && rm_eyes && b.qw_pk - h1 >= RM_BUMP && b.rm_zap_until <= cltime);
+	bump = (qp_ragman && rm_eyes && b.qw_pk - h1 >= RM_BUMP && b.rm_zap_until <= cltime && !Inv_House(b.pb_slot - 1));
 	if (b.qw_have && (hard || bump))
 	{
 		duck = (b.pb_rfl & PBF_DUCKED) != 0;

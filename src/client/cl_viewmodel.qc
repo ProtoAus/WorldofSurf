@@ -130,7 +130,7 @@ float look_next, look_publishat;
 
 string(float i) Look_ClientCvar =
 {
-	if (i == 0) return "paint_color";
+	// Index zero is reserved for the retired v1 colour field.
 	if (i == 1) return "paint_size";
 	if (i == 2) return "paint_alpha";
 	if (i == 3) return "paint_rate";
@@ -144,7 +144,8 @@ string() Look_Pack =
 	s = "1";
 	for (i = 0; i < AV_LOOKKEYS; i = i + 1)
 		s = strcat(s, ",", cvar_string(strcat("cl_", Av_LookKey(i))));
-	for (i = 0; i < LOOK_NCLIENT; i = i + 1)
+	s = strcat(s, ",");
+	for (i = 1; i < LOOK_NCLIENT; i = i + 1)
 		s = strcat(s, ",", cvar_string(Look_ClientCvar(i)));
 	return s;
 };
@@ -203,7 +204,7 @@ float() Look_ConsoleCommand =
 		for (i = 0; i < AV_LOOKKEYS; i = i + 1)
 			if (strcmp(argv(i + 1), cvar_string(strcat("cl_", Av_LookKey(i)))))
 				Av_Put(Av_LookKey(i), argv(i + 1));
-		for (i = 0; i < LOOK_NCLIENT; i = i + 1)
+		for (i = 1; i < LOOK_NCLIENT; i = i + 1)
 			if (strcmp(argv(AV_LOOKKEYS + 1 + i), cvar_string(Look_ClientCvar(i))))
 				cvar_set(Look_ClientCvar(i), argv(AV_LOOKKEYS + 1 + i));
 		if (strcmp(cur, Look_Pack()))

@@ -129,7 +129,7 @@ void(entity body, vector pos, vector vel) RM_Contact =
 	force = bound(0.12, speed / 620, 1);
 	RM_Impact(body, pos, normal, speed, force, '0 0 0');
 	QP_Blood(point, normal, prev, force);
-	QP_ImpactSound(point, force);
+	QP_ImpactSound(point, force, FALSE);
 	if (cvar("hud_joke_debug") >= 2)
 		print(sprintf("ragdoll: follow-up %.1f u/s at %v, detached %g\n", speed, point, body.rm_parts));
 };

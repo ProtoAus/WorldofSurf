@@ -2145,6 +2145,7 @@ def migrate():
         # service generations can ignore these tables without losing gifts or
         # weakening their newer-core-schema refusal. Creation/stamp is atomic.
         inventory.ensure_event_schema(conn)
+        inventory.ensure_reward_schema(conn)
         # P1448: optional queue tables, as P1304's: not a core-format bump.
         fetchq.ensure(conn)
 
@@ -7635,6 +7636,28 @@ def _story_kick(lists, rev, now):
         _story["busy"] = False
 
 
+def story_reward_ladder(now):
+    """Never work out the ladder in a roster's write transaction. A cold,
+    stale or superseded pass can wait until the next presence heartbeat."""
+    # Presence already holds SQLite's write lock. A ladder reader may hold
+    # _story_lock and need that same DB for track bookkeeping. Never wait here.
+    if not _story_lock.acquire(blocking=False):
+        return {}
+    try:
+        lists, rev = _story_conf()
+        if not lists:
+            return {}
+        calc = _story['calc']
+        if (calc and _story['at'] is not None and _story['calc_rev'] == rev
+                and calc['seq'] == _story['seq'] and 0 <= now - calc['at'] < STORY_TTL):
+            return calc
+        if not _story['busy']:
+            _story_kick(lists, rev, now)
+        return {}
+    finally:
+        _story_lock.release()
+
+
 def _story_current(db, now):
     """The worked-out ladder and the file's revision, or (None, "") when there
     is no file.  A stale answer is served while a thread works out the next;
@@ -10063,7 +10086,7 @@ def game_player(raw, now):
          "completion_wos": _completion_wos(ranked, main_maps), "wos": _wos_figures(ranked),
          "ksf_sync": ksfprofile.status(db, player),
          "mom_sync": momprofile.status(db, player),
-         "cosmetics": inventory.public(db, player),
+         "cosmetics": inventory.for_wire(inventory.public(db, player), 3),
          "playtime": dict(playstats.profile(db, player, on), coverage="official_lobby"),
          "rows_source": rows_source, "rows_only": rows_only, "rows_mode": mode,
          "figs": _profile_figs(ranked),
@@ -10549,7 +10572,8 @@ social.register(app, types.SimpleNamespace(
     get_db=get_db, clock=lambda: time.time(), secret=lambda: SECRET,
     setting=setting, rate_key=rate_key,
     rate_ok=rate_ok, clean_text=clean_text, clean_map=clean_map, game_json=game_json, lobby_ttl=LOBBY_TTL,
-    story_who=story_who, story_editor_on=story_editor_on, story_edit=story_edit))
+    story_who=story_who, story_editor_on=story_editor_on, story_edit=story_edit,
+    story_reward_ladder=story_reward_ladder))
 
 hidupload.register(app, types.SimpleNamespace(
     setting=setting, log=log, clock=lambda: time.time(), rate_ok=rate_ok, rate_key=rate_key,

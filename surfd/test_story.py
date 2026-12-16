@@ -376,6 +376,21 @@ class Story(unittest.TestCase):
         self.assertEqual([c["unlock"] for c in lists[0]["chapters"]], [None, 7])
         self.assertEqual(lists[1]["chapters"][0]["unlock"], None)    # the first chapter is open
 
+    def test_chapter_rewards_from_worked_ladder_not_client_claims(self):
+        self.run_row('surf_two', A, 61000)
+        self.run_row('surf_one', A, 0, leg=2)
+        self.run_row('surf_three', B, 28000)
+        self.run_row('surf_two', C, 60000)
+        self.assertEqual(self.mine(A)[:2], (4, 2))
+        calc = S.story_reward_ladder(self.now)
+        self.assertIn(5, list(S.inventory.chapter_rewards(calc, A)))
+        self.assertEqual(list(S.inventory.chapter_rewards(calc, B)), [13])
+        self.assertEqual(list(S.inventory.chapter_rewards(calc, C)), [])
+        with patch.object(S, '_story_kick') as kick:
+            S._story['seq'] += 1
+            self.assertEqual(S.story_reward_ladder(self.now), {})
+            kick.assert_called_once()
+
     def test_medals_from_wos_rows_only(self):
         self.run_row("surf_two", A, 61000)                       # under 1:01.5: gold
         self.run_row("surf_two", A, 50000, tier="momentum")      # imported: never counts

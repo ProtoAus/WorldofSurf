@@ -40,7 +40,8 @@ void() RM_ClearProps;
 float clframetime; // actual presentation delta; not the stepping network time
 float() quake_player_chase = #0:quake_player_chase;
 float(optional vector pivot) surf_camera_view = #0:surf_camera_view;
-float() quake_player_physics = #0:quake_player_physics;
+// P2309: request the physics world even for an archived Stock (0) preference.
+float(float anyprefs) quake_player_physics = #0:quake_player_physics;
 float(entity e, string cmd, float pose) skel_ragupdate_scaled = #0:skel_ragupdate_scaled;
 void(float mute) quake_camera_audio = #0:quake_camera_audio;
 float(string name) precache_decal = #0:precache_decal;
@@ -60,6 +61,12 @@ float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath
 float(entity e, float pose, string tag, float extent) QP_RagPlace;
 // P2294: later files
 vector(float slot) Inv_Public;
+float(float slot) Inv_House;
+float qp_house;
+.float house_half;
+.vector house_centre;
+void(entity e, vector feet, vector normal, vector vel, float duck) House_Spawn;
+void(entity e) House_Frame;
 void(entity body, float outline, float hat, float duck, float santa) Inv_Draw;
 void(vector base, vector up, vector fwd, float rad, float tall, float hat, float alpha) Inv_CrownAt;
 float(float slot) Hats_Off;
@@ -154,7 +161,7 @@ void(string reason, float keep) QP_FreeDoll =
 	Hats_Back(player_localnum);   // P2294: worn again once the camera is back (the next crash knocks it off again)
 	if (qp_dolluntil && cvar("hud_joke_debug"))
 		print(sprintf("quake doll: retired (%s) after %.3fs\n", reason, cltime - qp_dollborn));
-	if (keep)
+	if (keep && !qp_doll.house_half)
 	if (qp_dolluntil)
 	if (QP_KeepAftermath(qp_doll, qp_gun, qp_axe, qp_pose, FALSE))
 	{
@@ -312,9 +319,18 @@ vector(vector pos, float duck) QP_Feet =
 
 void() QP_Refresh =
 {
-	local float want, mounted, h;
-	want = cvar("cl_ragdoll_player");
-	if (want && want != 2) want = 1;
+	local float want, mounted, h, house;
+	// Legacy Stock (0) is no longer a base model. Keep the rig loaded for
+	// everyone else when this account wears the inventory-only house.
+	want = (cvar("cl_ragdoll_player") == 1) ? 1 : 2;
+	house = Inv_House(player_localnum);
+	if (qp_house != house)
+	{
+		QP_FreeDoll("model change", FALSE);
+		qp_wallat = qf_ok = 0;
+		qp_house = house;
+		if (qp_self) qp_self.qp_dtbase = 0;
+	}
 	if (want != qp_checked || (qp_mount_retry > 0 && cltime >= qp_mount_retry))
 	{
 		mounted = FALSE;
@@ -322,14 +338,14 @@ void() QP_Refresh =
 		if (QP_Exists("progs/wos_quake/player.md5mesh"))
 			mounted = (QP_Exists(QP_ANIM) && QP_Exists("progs/wos_quake/player_00_00.lmp"));
 		// A missing late mount or explicitly picking the fallback is not a rig change.
-		if (want && qp_ragman && !mounted)
+		if (qp_ragman && !mounted)
 			qp_checked = want;
 		else if (want != qp_checked || mounted)
 		{
 			if (qp_checked) QP_Reset();
 			qp_checked = want;
 			if (mounted) QP_LoadPlayer(FALSE);
-			if (want && !qp_mi)
+			if (!qp_mi)
 			{
 				if (QP_Exists(QP_RAGMAN)) QP_LoadPlayer(TRUE);
 				if (!qp_mi) print("Ragdoll Man unavailable; using the stock body.\n");
@@ -338,7 +354,7 @@ void() QP_Refresh =
 		}
 		qp_mount_retry = (want == 1 && !mounted) ? cltime + 1 : 0;
 	}
-	if (qp_mi) qp_centered = FS_MovementProfileGoldSrc(serverkey("*movementprofile"));
+	qp_centered = FS_MovementProfileGoldSrc(serverkey("*movementprofile"));
 	if (qp_ragman)
 	{
 		// Read the hull once per view, not once per player. Visor centre is 62 above the soles.
@@ -354,7 +370,7 @@ void() QP_Refresh =
 	if (checkbuiltin(quake_player_physics))
 	{
 		qp_physics_retry = cltime + 1;
-		quake_player_physics();
+		quake_player_physics(1);
 	}
 	want = (qp_mi != 0);
 	if (want != qp_advertised)
@@ -362,8 +378,7 @@ void() QP_Refresh =
 		qp_advertised = want;
 		// Clear the legacy shot opt-in so older servers cannot send the
 		// ambiguous bit-32 suffix to a reader that treats it as ramp only.
-		// P2285 _qall: this reader draws every player as a skeletal model and expects the lobby to send it the
-		// crashes and shots of players without the mount too.
+		// P2285 _qall: receive crashes and shots for every player, including House wearers.
 		if (checkbuiltin(setlocaluserinfo))
 		{
 			setlocaluserinfo(0, "_qmd5", "0");
@@ -414,8 +429,8 @@ void() QP_Status =
 {
 	local vector eye;
 	local float head_z;
-	print(sprintf("player model: %s, requested %g, skin %g\n", qp_ragman ? "Ragdoll Man" : (qp_mi ? "Quake" : "stock"), qp_checked, qp_skin));
-	if (qp_ragman && qp_self)
+	print(sprintf("player model: %s, requested %g, skin %g\n", qp_house ? "Beta House" : (qp_ragman ? "Ragdoll Man" : (qp_mi ? "Quake" : "fallback")), qp_checked, qp_skin));
+	if (!qp_house && qp_ragman && qp_self)
 	{
 		eye = QP_Tag(qp_self, gettagindex(qp_self, "Head")) - qp_self.origin;
 		print(sprintf("Ragdoll Man: visor %.2f above feet, scale %.4f, duck %g\n", eye_z + 24 * qp_self.scale, qp_self.scale, qp_self.qp_ducked));
@@ -842,14 +857,14 @@ void(vector at, float loudness, float crack) QP_BodySound =
 	if (cvar("hud_joke_debug")) print(sprintf("quake impact: %s\n", sample));
 };
 
-void(vector point, float force) QP_ImpactSound =
+void(vector point, float force, float house) QP_ImpactSound =
 {
 	local string sample;
 	local float volume, take;
 	volume = bound(0, cvar("cl_ragdoll_impact_volume"), 1);
 	if (!volume) return;
 	take = 1 + floor(random() * 3);
-	if (qp_ragman)
+	if (qp_ragman || house)
 		sample = sprintf("ragman/impact%g.wav", min(3, take));
 	else if (force >= 0.34)
 		sample = sprintf("physics/flesh/flesh_impact_hard%g.wav", take);
@@ -861,7 +876,7 @@ void(vector point, float force) QP_ImpactSound =
 	pointsound(point, sample, volume * (0.44 + force * 0.52), ATTN_NORM);
 	qp_impacts += 1;
 	if (cvar("hud_joke_debug")) print(sprintf("quake impact: %s, strength %.2f\n", sample, force));
-	if (!qp_ragman && force >= 0.34) QP_BodySound(point, 0.34 + 0.38 * force, TRUE);
+	if (!house && !qp_ragman && force >= 0.34) QP_BodySound(point, 0.34 + 0.38 * force, TRUE);
 };
 
 // Probe the stationary face again at spawn. Bound the contact patch by
@@ -1013,13 +1028,14 @@ float(entity gear, string bone) QP_DropTravel =
 float() QP_CanStartDoll =
 {
 	if (!qp_mi || !QP_Chase() || !cvar("cl_ragdoll_enabled")) return FALSE;
+	if (qp_house) return TRUE;
 	if (!checkbuiltin(skel_ragupdate)) return FALSE;
 	// P2294: ducked too. The scaled doll needs skel_ragupdate_scaled; an older engine's
 	// authored shapes are standing size only.
 	if ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) && !checkbuiltin(skel_ragupdate_scaled)) return FALSE;
 	if (!QP_Exists(QP_DOLL)) return FALSE;
 	if (checkbuiltin(quake_player_physics))
-	if (!quake_player_physics()) return FALSE;
+	if (!quake_player_physics(1)) return FALSE;
 	return cvar_type("physics_box3d_unitscale") != 0;
 };
 
@@ -1041,11 +1057,21 @@ void(entity body, float wall) QP_CrashHat =
 
 void(float failed) QP_StartDoll =
 {
-	if ((qp_hitducked && !checkbuiltin(skel_ragupdate_scaled)) || !QP_CanStartDoll()) return;   // Joke_Frame knocked the hats off
+	if ((!qp_house && qp_hitducked && !checkbuiltin(skel_ragupdate_scaled)) || !QP_CanStartDoll()) return;   // Joke_Frame knocked the hats off
 	QP_FreeDoll("replaced", TRUE);
 	qp_doll = spawn();
 	qp_doll.qp_failed = failed;
 	qp_doll.qr_slot = player_localnum + 1;     // P2294: whose items (QP_ItemsKit)
+	if (qp_house)
+	{
+		qp_doll.angles = [0, qp_hitangles_y, 0];
+		House_Spawn(qp_doll, qp_wallorg, qp_wallnormal, qp_wallvel, qp_hitducked);
+		qp_dollborn = cltime;
+		qp_dolluntil = qp_walluntil;
+		qp_camreport = 0;
+		qp_dolls += 1;
+		return;
+	}
 	qp_doll.colormap = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
@@ -1131,7 +1157,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 {
 	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
 	local float dt, cutting, clipped, t, side;
-	torso = QP_Tag(qp_doll, qp_chest);
+	torso = qp_doll.house_half ? hip : QP_Tag(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
 	cutting = !qp_camready;
 	if (cutting)
@@ -1411,6 +1437,7 @@ entity qp_selfaura;
 void() QP_SelfItems =
 {
 	local vector kit;
+	if (qp_house) return;
 	if (!qp_mi || !qp_self || qp_doll || !hud_external_view || qp_self.rm_tail || rec_gh_on) return;
 	kit = Inv_Public(player_localnum);
 	QP_ItemsKit(qp_self, kit, 0, FALSE, !Hats_Off(player_localnum) && !Xmas_HatOn(player_localnum));
@@ -1519,6 +1546,7 @@ void(vector feet) QP_FailTrack =
 		e.frame = qf_snap[0]; e.frame2 = qf_snap[1]; e.lerpfrac = qf_snap[2];
 		e.baseframe = qf_snap[3]; e.baseframe2 = qf_snap[4]; e.baselerpfrac = qf_snap[5];
 		e.scale = qf_snap[6];
+		e.qp_ducked = qf_snapduck;
 		e.qr_haspose = TRUE;
 		qf_spawned += 1;
 		if (cvar("hud_joke_debug")) print(sprintf("quake fail body: left at %v\n", qf_snapfeet));
@@ -1618,7 +1646,7 @@ void() QP_WarmFrame =
 	}
 	if (!qp_mi || !cvar("cl_ragdoll_enabled") || !checkbuiltin(skel_ragupdate)) return;
 	if (checkbuiltin(quake_player_physics))
-	if (!quake_player_physics()) return;
+	if (!quake_player_physics(1)) return;
 	if (!cvar_type("physics_box3d_unitscale")) return;
 	QP_WarmSounds();
 	if (!QP_Exists(QP_DOLL)) { qp_warmstage = 2; return; }
@@ -1780,7 +1808,7 @@ void(entity e, float flying) RM_Flight =
 float() QP_GhostView =
 {
 	local vector eye, look;
-	if (!qp_ragman || !qp_self || !rm_articulated || !rm_fly_alpha) return FALSE;
+	if (qp_house || !qp_ragman || !qp_self || !rm_articulated || !rm_fly_alpha) return FALSE;
 	if (!RM_GhostMesh()) return FALSE;
 	eye = getproperty(VF_ORIGIN);
 	look = getproperty(VF_ANGLES);
@@ -1808,7 +1836,7 @@ float() QP_GhostView =
 float(vector feet, float yaw, float ghost) QP_DrawGhost =
 {
 	local float duck;
-	if (!qp_mi) return FALSE;
+	if (!qp_mi || qp_house) return FALSE;
 	if (!qp_ghost) qp_ghost = spawn();
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(feet, duck);
@@ -1877,7 +1905,7 @@ void(float liveview) QP_SelfFrame =
 	feet = QP_Feet(pmove_org, duck);
 	qp_self.colormap = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
-	RM_Flight(qp_self, getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP);
+	RM_Flight(qp_self, !qp_house && getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP);
 	qp_self.rm_riding = (!qp_self.rm_tail && getstatf(STAT_FS_RAMPCONTACT));
 	if (qp_self.rm_riding) qp_self.rm_surfvel = pmove_vel;
 	if (qp_self.rm_tail)
@@ -1888,18 +1916,35 @@ void(float liveview) QP_SelfFrame =
 		return;
 	}
 	QP_FailTrack(feet);             // P2294: before this frame's pose replaces the one a jump leaves behind
-	QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
+	if (qp_house)
+	{
+		qp_self.angles = [0, ang_y, 0];
+		qp_self.qp_ducked = duck;
+		qp_self.scale = 1;
+	}
+	else QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
 	QP_FailKeep(feet);
 	if (qp_wallat)
 	{
 		if (chase && cltime < qp_walluntil)
 		{
 			QP_FindWallPoint();
-			QP_ImpactSound(qp_wallpoint, qp_wallforce);
-			if (qp_wallpoint_ok) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
+			QP_ImpactSound(qp_wallpoint, qp_wallforce, qp_house);
+			if (qp_wallpoint_ok && !qp_house) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
 			QP_StartDoll(FALSE);
 		}
 		qp_wallat = 0;
+	}
+	if (qp_house)
+	{
+		if (qp_doll)
+		{
+			House_Frame(qp_doll);
+			QP_DollCamera(qp_doll.house_centre, '0 0 0');
+			QP_ApplyCrashView();
+			addentity(qp_doll);
+		}
+		return;
 	}
 	if (qp_doll)
 	{

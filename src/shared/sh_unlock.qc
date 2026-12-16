@@ -114,11 +114,87 @@ float() Unl_More =
 
 // ---- the catalogue (surfd inventory.CATALOG; names as the inventory grids say them) ----
 
+#define CAN_RED 4
+#define BETA_HOUSE 11
+#define CAN_RAINBOW 12
+#define CAN_LAST 16
+
+float(float id) Unl_Can = { return (id >= CAN_RED && id <= CAN_LAST && id != BETA_HOUSE); };
+float(float id) Unl_Bit = { return pow(2, id - CAN_RED); };
+
+// Wearables/model on row one; RGB CMYK + rainbow on two and three; Events last.
+float(float i) Unl_GridItem =
+{
+	if (i == 3) return BETA_HOUSE;
+	if (i >= 4 && i <= 10) return i;
+	return i + 1;
+};
+
+string(float id) Unl_ColourName =
+{
+	if (id == 5) return "Green";
+	if (id == 6) return "Blue";
+	if (id == 7) return "Cyan";
+	if (id == 8) return "Magenta";
+	if (id == 9) return "Yellow";
+	if (id == 10) return "Black";
+	if (id == CAN_RAINBOW) return "Rainbow";
+	if (id == 13) return "Mint";
+	if (id == 14) return "Sky";
+	if (id == 15) return "Lilac";
+	if (id == 16) return "Peach";
+	return "Red";
+};
+
+// Always show the milestone on an unowned slot, even without a pointer.
+string(float id) Unl_Milestone =
+{
+	if (id == BETA_HOUSE) return "Story 7";
+	if (id == CAN_RAINBOW) return "Story 8";
+	if (id >= 13) return sprintf("Event %g", id - 12);
+	return sprintf("Story %g", id - 3);
+};
+
+string(float id) Unl_Source =
+{
+	if (id == CAN_RED) return "Starter can";
+	if (id == BETA_HOUSE) return "Story chapter 7 with Black";
+	if (id == CAN_RAINBOW) return "Story chapter 8";
+	if (id == 13) return "Earn a medal in Events";
+	if (id > 13) return sprintf("Events chapter %g", id - 12);
+	return sprintf("Story chapter %g", id - 3);
+};
+
+vector(float hue) Unl_Spectrum =
+{
+	hue = (hue - floor(hue)) * 6;
+	return [bound(0, fabs(hue - 3) - 1, 1), bound(0, 2 - fabs(hue - 2), 1), bound(0, 2 - fabs(hue - 4), 1)];
+};
+
+// One palette for the can, the live brush and replay painting.
+vector(float id) Unl_Ink =
+{
+	if (id == 5) return '0 1 0';
+	if (id == 6) return '0 0 1';
+	if (id == 7) return '0 1 1';
+	if (id == 8) return '1 0 1';
+	if (id == 9) return '1 1 0';
+	if (id == 10) return '0 0 0';
+	if (id == CAN_RAINBOW) return Unl_Spectrum(gettime(0) * 0.35);
+	if (id == 13) return '0.56 1 0.8';
+	if (id == 14) return '0.55 0.84 1';
+	if (id == 15) return '0.81 0.7 1';
+	if (id == 16) return '1 0.73 0.62';
+	return '1 0 0';
+};
+
 string(float id) Unl_Name =
 {
 	if (id == 1) return "Ice aura";
 	if (id == 2) return "Paper party crown";
 	if (id == 3) return "Santa hat";
+	if (id == BETA_HOUSE) return "Beta House";
+	if (Unl_Can(id)) return strcat("Spray Can (", Unl_ColourName(id), ")");
 	return "New item";
 };
 
@@ -127,6 +203,10 @@ string(float id) Unl_Blurb =
 	if (id == 1) return "A cold blue glow around your surfer.";
 	if (id == 2) return "A paper crown in your own party colour.";
 	if (id == 3) return "A Christmas gift. Yours to keep, all year round.";
+	if (id == BETA_HOUSE) return "The original surfer. Bounces in one piece.";
+	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
+	if (id == CAN_RAINBOW) return "Hold Paint to cycle through the rainbow.";
+	if (Unl_Can(id)) return strcat(Unl_Source(id), "  /  Unlimited paint");
 	return "It is waiting in your inventory.";
 };
 
@@ -135,6 +215,7 @@ vector(float id, float colour) Unl_Tint =
 	if (id == 1) return '0.4 0.83 1';
 	if (id == 2) return sui_inventory_colour(colour);
 	if (id == 3) return '1 0.3 0.32';
+	if (Unl_Can(id)) return Unl_Ink(id);
 	return SUI_THEME_WARN;
 };
 
@@ -265,6 +346,33 @@ void(vector c, float r, vector col, float a) Unl_Star =
 void(float id, vector at, float cell, vector col) Unl_Icon =
 {
 	local float j, x;
+	if (Unl_Can(id))
+	{
+		// Brushed rim and nozzle keep the black can visible on a dark card.
+		sui_roundbox(at + [0.42, 0.09] * cell, [0.16, 0.13] * cell, cell * 0.025, '0.85 0.89 0.94', 1);
+		sui_roundbox(at + [0.53, 0.12] * cell, [0.06, 0.055] * cell, 0, SUI_THEME_WELL, 1);
+		sui_roundbox(at + [0.32, 0.2] * cell, [0.36, 0.2] * cell, cell * 0.09, '0.64 0.7 0.78', 1);
+		sui_roundbox(at + [0.28, 0.28] * cell, [0.44, 0.52] * cell, cell * 0.045, '0.91 0.94 1', 1);
+		sui_roundbox(at + [0.30, 0.32] * cell, [0.40, 0.44] * cell, cell * 0.02, col, 1);
+		if (id == CAN_RAINBOW)
+			for (j = 0; j < 6; j += 1)
+				sui_fill(at + [0.30, 0.33 + j * 0.07] * cell, [0.40, 0.072] * cell, Unl_Spectrum(j / 6), 1, 0);
+		sui_roundbox(at + [0.35, 0.34] * cell, [0.05, 0.39] * cell, cell * 0.02, '1 1 1', 0.48);
+		sui_fill(at + [0.61, 0.32] * cell, [0.09, 0.44] * cell, '0 0 0', 0.22, 0);
+		return;
+	}
+	if (id == BETA_HOUSE)
+	{
+		sui_roundbox(at + [0.25, 0.4] * cell, [0.5, 0.35] * cell, 0, col, 1);
+		R_BeginPolygon("", 1024, TRUE);
+		sui_inventory_vertex(at + [0.17, 0.42] * cell, col * 0.65);
+		sui_inventory_vertex(at + [0.5, 0.12] * cell, col);
+		sui_inventory_vertex(at + [0.83, 0.42] * cell, col * 0.65);
+		R_EndPolygon();
+		sui_fill(at + [0.25, 0.54] * cell, [0.5, 0.07] * cell, SUI_THEME_WELL, 1, 0);
+		sui_fill(at + [0.46, 0.42] * cell, [0.08, 0.31] * cell, SUI_THEME_WELL, 1, 0);
+		return;
+	}
 	if (id == 1)
 	{
 		sui_roundbox(at + [cell * 0.28, cell * 0.18], [cell * 0.44, cell * 0.55], cell * 0.18, col, 0.85);
@@ -385,12 +493,12 @@ float(vector scr, float px, float id, float colour, float canwear, string note, 
 	y = y + ceil(uk_pad * 1.4);
 
 	got = 0;
-	bw = ceil(max(uk_t * 8, UK_TextW("Wear it", uk_t) + uk_t * 2));
+	bw = ceil(max(uk_t * 8, UK_TextW(Unl_Can(id) ? "Equip can" : "Wear it", uk_t) + uk_t * 2));
 	x = p_x + floor((w - bw) * 0.5);
 	if (canwear)
 	{
 		x = p_x + floor(w * 0.5 - bw - uk_gap);
-		if (UK_ButtonEx("unl_wear", [x, y], [bw, bh], "Wear it", uk_t, UK_PLAIN, TRUE, FALSE))
+		if (UK_ButtonEx("unl_wear", [x, y], [bw, bh], Unl_Can(id) ? "Equip can" : "Wear it", uk_t, UK_PLAIN, TRUE, FALSE))
 			got = 2;
 		x = p_x + ceil(w * 0.5 + uk_gap);
 	}

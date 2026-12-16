@@ -426,7 +426,6 @@ void() Describe_Client =
 	cvar_setdescription("paint_status", "Print how much paint is on this map.");
 	cvar_setdescription("paint_save", "Save your paint for this map. Optional name: <name>.");
 	cvar_setdescription("paint_load", "Load your saved paint for this map. Optional name: <name>.");
-	cvar_setdescription("paint_color", "Paint color: red green blue values from 0 to 255, or random. Empty uses your body color.");
 	cvar_setdescription("paint_size", "Size of the paint brush, in units (2 to 256).");
 	cvar_setdescription("paint_alpha", "How solid the paint is, from 0.05 (faint) to 1 (solid).");
 	cvar_setdescription("paint_max", "Most paint marks kept at once. Older ones are removed first.");
@@ -487,7 +486,7 @@ void() Describe_Client =
 	cvar_setdescription("vbsp_proximity", "How map objects fade as you get close. 0 not faded, 1 fade, 2 drawn without fade.");
 	cvar_setdescription("vbsp_proximity_debug", "Debug: show proximity fade information.");
 	cvar_setdescription("trail_status", "Print the state of player trails.");
-	cvar_setdescription("cl_ragdoll_player", "Player models: 0 stock, 1 Quake if mounted, 2 built-in Ragdoll Man. Missing Quake uses Ragdoll Man.");
+	cvar_setdescription("cl_ragdoll_player", "Base model: 1 mounted Quake, otherwise Ragdoll Man. Equip Beta House in Inventory after Story chapter 7.");
 	cvar_setdescription("cl_ragdoll_skin", "Legacy setting. Ragdoll Man now assigns chest paint per player automatically.");
 	cvar_setdescription("cl_ragdoll_pileup", "Keep crash bodies, dropped weapons and blood until the map changes. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_pileup_live", "How many of the newest crash piles a new crash can still push around. Older piles stay put.");

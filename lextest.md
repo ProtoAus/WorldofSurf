@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2415 Cans and Beta House (17 Dec)
+
+- With a linked account in a lobby, check Player > Inventory against your Story and Events chapters. Click a can, paint a stripe, reconnect and try it again. Can you tell the cool pastels apart? Try Rainbow without releasing Paint.
+- With Black unlocked, equip Beta House too. Try a glancing crash, a head-on crash and a crouched one. Check the sounds and follow camera, and watch a friend's bounce from another client. Switch back to your base model by clicking the house again.
+
 ## P2413 Planted turns (16 Dec)
 
 - Stand still in third person, turn a little with Q/E and then look over either shoulder. Are the two steps easy to read, including in a crouch? Try quick turns in both directions.

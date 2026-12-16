@@ -2,6 +2,7 @@
    The ice halo is depth-tested per pixel against the scene: no wallhack (P1230, Inv_GlowPass).
    Shaders travel in CSQC; the crown's texture is models/party_crown.png, with polygons without it. */
 float inv_ready, inv_revision, inv_roles, inv_own1, inv_own2, inv_own3, inv_colour, inv_eq1, inv_eq2, inv_eq3, inv_wait, inv_proto_sent;
+float inv_rewards, inv_can, inv_house;
 entity inv_santa_ent;
 float inv_santa_ok;
 void() Inv_SantaLoad;
@@ -22,6 +23,7 @@ void() Inv_Init =
 
 void() Inv_Clear =
 {
+	inv_rewards = inv_can = inv_house = 0;
 	inv_ready = inv_roles = inv_own1 = inv_own2 = inv_own3 = inv_eq1 = inv_eq2 = inv_eq3 = inv_wait = inv_proto_sent = 0;
 	if (inv_who != "") strunzone(inv_who);
 	inv_who = "";
@@ -55,19 +57,39 @@ float() Inv_Valid =
 	return inv_ready && inv_who != "" && !strcmp(inv_who, getplayerkeyvalue(player_localnum, "*ahash"));
 };
 
+float() Inv_Can =
+{
+	if (Inv_Valid() && inv_can) return inv_can;
+	return CAN_RED;
+};
+
+float(float slot) Inv_House =
+{
+	if (slot == player_localnum) return (Inv_Valid() && inv_house);
+	return (stof(Gfx_Field(getplayerkeyvalue(slot, "*kit"), 5, " ")) == 1);
+};
+
 float(float count) Inv_ConsoleCommand =
 {
 	local string command, who;
-	local float revision, roles, own1, own2, own3, colour, eq1, eq2, eq3;
+	local float revision, roles, own1, own2, own3, colour, eq1, eq2, eq3, rewards, can, house;
 	command = argv(0);
 	if (!strcmp(command, "inventory_clear")) { Inv_Clear(); return TRUE; }
 	if (!strcmp(command, "inventory_state"))
 	{
-		if (count != 9 && count != 11) return TRUE;
+		if (count != 9 && count != 11 && count != 14) return TRUE;
 		who = argv(1); revision = stof(argv(2)); roles = stof(argv(3));
 		own1 = stof(argv(4)); own2 = stof(argv(5)); colour = stof(argv(6)); eq1 = stof(argv(7)); eq2 = stof(argv(8));
 		own3 = eq3 = 0;
-		if (count == 11) { own3 = stof(argv(9)); eq3 = stof(argv(10)); }
+		if (count >= 11) { own3 = stof(argv(9)); eq3 = stof(argv(10)); }
+		rewards = can = house = 0;
+		if (count == 14)
+		{
+			rewards = stof(argv(11)); can = stof(argv(12)); house = stof(argv(13));
+			if (rewards < 1 || rewards > 8191 || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
+			if (!Unl_Can(can) || can != floor(can) || (house != 0 && house != 1)) return TRUE;
+			if (!(rewards & Unl_Bit(can)) || (house && !(rewards & Unl_Bit(BETA_HOUSE)))) return TRUE;
+		}
 		if (strcmp(who, getplayerkeyvalue(player_localnum, "*ahash")) || strlen(who) != 8) return TRUE;
 		if (revision < 0 || revision > 16777215 || revision != floor(revision)) return TRUE;
 		if (Inv_Valid() && revision < inv_revision) return TRUE;
@@ -80,12 +102,13 @@ float(float count) Inv_ConsoleCommand =
 		inv_who = strzone(who);
 		inv_revision = revision; inv_roles = roles; inv_own1 = own1; inv_own2 = own2; inv_own3 = own3;
 		inv_colour = colour; inv_eq1 = eq1; inv_eq2 = eq2; inv_eq3 = eq3; inv_ready = TRUE; inv_wait = 0;
-		if (count == 11) inv_proto_sent = TRUE;
+		inv_rewards = rewards; inv_can = can; inv_house = house;
+		if (count == 14) inv_proto_sent = TRUE;
 		if (!inv_proto_sent)
 		{
 			inv_proto_sent = TRUE;
 			// Existing command, non-equip shape: old servers silently ignore it.
-			localcmd("cmd inventory_equip cap 2\n");
+			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\n");
 		}
 		return TRUE;
 	}
@@ -93,6 +116,7 @@ float(float count) Inv_ConsoleCommand =
 	print(sprintf("Inventory: ready %g revision %.0f owned %g/%g equipped %g/%g hat colour %g\n",
 	              Inv_Valid(), inv_revision, inv_own1, inv_own2, inv_eq1, inv_eq2, inv_colour));
 	print(sprintf("Inventory: Santa owned %g equipped %g asset %g\n", inv_own3, inv_eq3, inv_santa_ok));
+	print(sprintf("Inventory: rewards %g spray %s house %g\n", inv_rewards, Unl_ColourName(Inv_Can()), Inv_House(player_localnum)));
 	return TRUE;
 };
 
@@ -115,54 +139,56 @@ void(vector at, float cell, float bsz, float on) Inv_Badge =
 
 void(vector p, float width, float textsize, float editable, vector publickit, vector publicitems, float publicknown, vector winter) Inv_Panel =
 {
-	local float cell, gap, i, j, x, owned, on, item, ready;
-	local vector at, colour;
+	local float cell, gap, i, owned, on, item, ready, rewards, can, house;
+	local vector at;
 	local string id, label, note;
 	gap = max(3, floor(textsize * 0.35));
 	cell = floor((width - gap * 5) / 4);
 	sui_style_panel(p, [width, cell * 4 + gap * 5 + textsize * 6], textsize * 0.75, 0.98);
 	sui_text(p + [gap, gap], [textsize, textsize], "INVENTORY", SUI_THEME_TEXT, 1, 0);
 	ready = Inv_Valid();
+	rewards = editable ? (ready ? inv_rewards : 0) : (publicknown ? pf_rewards : 0);
+	can = editable ? Inv_Can() : pf_can;
+	house = editable ? Inv_House(player_localnum) : pf_house;
+	if (editable) rewards = rewards | 1;
 	for (i = 0; i < 16; i = i + 1)
 	{
 		at = p + [gap + (i % 4) * (cell + gap), textsize * 2 + gap + floor(i / 4) * (cell + gap)];
-		item = i + 1;
+		item = Unl_GridItem(i);
 		owned = editable ? (ready && (i == 0 ? inv_own1 : (i == 1 ? inv_own2 : (i == 2 ? inv_own3 : 0)))) : (publicknown ? (i == 0 ? publicitems_x : (i == 1 ? publicitems_y : (i == 2 ? winter_x : 0))) : (i == 0 ? publickit_y : (i == 1 ? publickit_z : (i == 2 ? winter_y : 0))));
 		on = editable ? (i == 0 ? inv_eq1 : (i == 1 ? inv_eq2 : (i == 2 ? inv_eq3 : 0))) : (i == 0 ? publickit_y : (i == 1 ? publickit_z : (i == 2 ? winter_y : 0)));
 		id = sprintf("inv_slot%g", i);
-		if (owned) sui_action_element(at, [cell, cell], id, sui_noop);
-		sui_roundbox(at, [cell, cell], max(3, textsize * 0.4), (owned && on) ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
-		if (!owned) continue;
-		colour = i == 0 ? '0.4 0.83 1' : Inv_Colour(editable ? inv_colour : (publicknown ? publicitems_z : publickit_z - 1));
-		if (i == 0)
+		if (item >= CAN_RED)
 		{
-			sui_roundbox(at + [cell * 0.28, cell * 0.18], [cell * 0.44, cell * 0.55], cell * 0.18, colour, 0.85);
-			sui_roundbox(at + [cell * 0.34, cell * 0.24], [cell * 0.32, cell * 0.43], cell * 0.12, SUI_THEME_WELL, 1);
+			owned = rewards & Unl_Bit(item);
+			on = item == BETA_HOUSE ? house : (can == item);
 		}
-		else if (i == 2) sui_inventory_santa(at, cell);
-		else
+		if (owned || (editable && item >= CAN_RED)) sui_action_element(at, [cell, cell], id, sui_noop);
+		sui_roundbox(at, [cell, cell], max(3, textsize * 0.4), (owned && on) ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
+		if (!owned && (!editable || item < CAN_RED)) continue;
+		Unl_Icon(item, at, cell, Unl_Tint(item, editable ? inv_colour : (publicknown ? publicitems_z : publickit_z - 1)));
+		if (!owned)
 		{
-			sui_roundbox(at + [cell * 0.18, cell * 0.46], [cell * 0.64, cell * 0.28], 0, colour * 0.85, 1);
-			for (j = 0; j < 3; j = j + 1)
-			{
-				x = 0.28 + j * 0.22;
-				R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
-				R_PolygonVertex(at + [cell * (x - 0.1), cell * 0.5], '0 0 0', colour * 0.85, 1);
-				R_PolygonVertex(at + [cell * x, cell * 0.18], '0 0 0', colour, 1);
-				R_PolygonVertex(at + [cell * (x + 0.1), cell * 0.5], '0 0 0', colour * 0.85, 1);
-				R_EndPolygon();
-			}
+			sui_roundbox(at, [cell, cell], max(3, textsize * 0.4), SUI_THEME_WELL, 0.68);
+			sui_text(at + [3, cell - textsize - 3], [textsize, textsize], Unl_Milestone(item), SUI_THEME_DIM, 1, 0);
+			sui_tooltip_for(id, strcat(Unl_Name(item), "  /  ", Unl_Source(item)), 2);
+			continue;
 		}
 		Inv_Badge(at, cell, Font_Px(textsize * 0.8), on);
-		label = i == 0 ? "Ice aura" : (i == 1 ? "Paper party crown" : "Santa hat (permanent event gift)");
+		label = Unl_Name(item);
+		if (on && Unl_Can(item))
+		{
+			sui_tooltip_for(id, strcat(label, ": equipped"), 2);
+			continue;
+		}
 		sui_tooltip_for(id, strcat(label, editable ? (on ? ": click to unequip" : ": click to equip") : (on ? ": equipped (read-only)" : ": owned (read-only)")), 2);
-		if (editable && owned && sui_is_released(id) && cltime >= inv_wait)
+		if (editable && ready && sui_is_released(id) && cltime >= inv_wait)
 		{
 			localcmd(sprintf("cmd inventory_equip %g %g %.0f\n", item, !on, inv_revision));
 			inv_wait = cltime + 1;
 		}
 	}
-	note = editable ? (ready ? "Click an item to equip / remove" :
+	note = editable ? (ready ? "Choose a can or toggle gear" :
 	       (getplayerkeyvalue(player_localnum, "*ahash") != "" ? "Waiting for lobby inventory service" : "Link Steam on a lobby to load items")) : (publicknown ? "Their owned items (read-only)" : "Inventory unavailable; equipped items only");
 	sui_text(p + [gap, cell * 4 + gap * 5 + textsize * 2.1], [textsize, textsize],
 	         Chat_Fit(note, width - gap * 2, textsize), SUI_THEME_MUTED, 1, 0);

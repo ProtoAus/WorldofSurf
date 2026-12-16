@@ -757,7 +757,7 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 
 	Av_Dress(av_prev);
 	// P2294: your Quake avatar while Quake models are on (your Body and Belt on its ramps), standing idle.
-	quake = (qp_mi != 0);
+	quake = (qp_mi != 0 && !Inv_House(player_localnum));
 	org = feet;
 	mid = 31;
 	if (av_prev.skeletonindex && (!quake || !qp_ragman || av_prev.modelindex != qp_mi))
@@ -919,34 +919,23 @@ float() Av_PaintRateStop =
 };
 
 /*
-  The paint controls: a palette swatch or the body's colour, size, opacity, rate,
+  The paint controls: the inventory can, size, opacity, rate,
   this map's layout (Patch 777) and the keys.  Local cvars, not setinfo: others
   see your paint only through `share`.
 */
 void(vector pos, float w, float psw, float slh) Av_PaintPanel =
 {
-	local float i, chw, sz, al, rs, ln;
-	local vector v;
+	local float can, chw, sz, al, rs, ln;
 	local string k, s, sk;
 
 	chw = ceil(av_hint * 5.5);
 	if (Profile_Chip("av_pclr", [pos_x + w - chw, pos_y - 3], [chw, ceil(av_hint * 1.8)],
 	                 sprintf("Clear %g", Paint_Count()), av_hint, FALSE))
 		Paint_Clear();
-	if (Profile_Chip("av_pbody", [pos_x + w - chw - ceil(av_hint * 4.5) - 6, pos_y - 3],
-	                 [ceil(av_hint * 4.5), ceil(av_hint * 1.8)], "Body", av_hint, cvar_string("paint_color") == ""))
-		cvar_set("paint_color", "");
-	if (Profile_Chip("av_prnd", [pos_x + w - chw * 2 - ceil(av_hint * 4.5) - 12, pos_y - 3], [chw, ceil(av_hint * 1.8)],
-	                 "Random", av_hint, !strcmp(cvar_string("paint_color"), "random")))
-		cvar_set("paint_color", "random");
-	pos_y = Av_Head(pos, "PAINT") + 3;
-	v = Av_Parse255(cvar_string("paint_color"));
-	for (i = 1; i <= AV_COLOURS; i = i + 1)
-	{
-		if (Av_Swatch(sprintf("av_ps%g", i), [pos_x + (i - 1) * (psw + 4), pos_y], psw, i,
-		              !strcmp(Av_255(v * (1 / 255)), Av_255(Av_PaletteRGB(i))), FALSE))
-			cvar_set("paint_color", Av_255(Av_PaletteRGB(i)));
-	}
+	can = Inv_Can();
+	pos_y = Av_Head(pos, Unl_Name(can)) + 3;
+	Unl_Icon(can, pos, psw, Unl_Ink(can));
+	sui_text(pos + [psw + 4, (psw - av_hint) * 0.5], [av_hint, av_hint], "Change can in Inventory", SUI_THEME_DIM, 1, 0);
 	pos_y = pos_y + psw + 6;
 	sz = Paint_Size();
 	Av_Slider("av_psz", pos, [w, slh], 15, bound(0, sz / 4 - 1, 15), "Size", sprintf("%gu", sz),

@@ -37,6 +37,8 @@ float(float id) Unl_CanWear =
 	if (id == 1) return (inv_own1 && !inv_eq1);
 	if (id == 2) return (inv_own2 && !inv_eq2);
 	if (id == 3) return (inv_own3 && !inv_eq3);
+	if (id == BETA_HOUSE) return ((inv_rewards & Unl_Bit(id)) && !inv_house);
+	if (Unl_Can(id)) return ((inv_rewards & Unl_Bit(id)) && inv_can != id);
 	return FALSE;
 };
 
@@ -65,12 +67,15 @@ void(float wear) Unl_Answer =
 
 void() Unl_Watch =
 {
-	local float got;
+	local float got, id;
 	if (!Inv_Valid())
 		return;
 	got = Unl_Owned(1);
 	got = (Unl_Owned(2) || got);
-	got = (Unl_Owned(3) || got);
+	if (inv_own3) got = (Unl_Owned(3) || got);
+	for (id = CAN_RED; id <= CAN_LAST; id += 1)
+		if (inv_rewards & Unl_Bit(id))
+			got = (Unl_Owned(id) || got);
 	if (got)
 		unl_ready = max(unl_ready, cltime + 2);     // not in the frame the lobby's state lands (a spawn, a join)
 };
@@ -170,7 +175,7 @@ void(vector scr) Unl_Draw =
 	wear = (Unl_CanWear(unl_cur) || (unl_preview && unl_pvwear));
 	note = "";
 	if (!wear)
-		note = (Inv_Valid() ? "You already wear it." : "Wear it from your inventory on a lobby (hud_player).");
+		note = (Inv_Valid() ? "Already equipped." : "Equip from Inventory in a lobby (hud_player).");
 	px = min(bound(11, floor(8 * max(0.5, ui_cv_scale)), 24), floor(scr_y / 30));
 	sui_begin(scr_x, scr_y);
 	got = Unl_Card(scr, px, unl_cur, inv_colour, wear, note, Unl_More());

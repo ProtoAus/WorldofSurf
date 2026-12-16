@@ -34,6 +34,7 @@ class InventoryTests(unittest.TestCase):
         event_env.start()
         self.addCleanup(event_env.stop)
         fixture.Friends.setUp(self)
+        self.db.execute("DELETE FROM account_rewards")
         self.db.execute("DELETE FROM account_event_items")
         self.db.execute("DELETE FROM account_event_grants")
         self.db.execute("DELETE FROM account_items")
@@ -266,6 +267,74 @@ class InventoryTests(unittest.TestCase):
     def event_poll(self, indices=(0,), inventory=True, modern=True):
         roster = [{"token": self.tokens[i], "inventory": int(inventory), "inventory_version": 2 if modern else 1} for i in indices]
         return self.post("/api/social/poll", roster=json.dumps(roster))
+
+    def rewards(self, **data):
+        return self.post('/api/social/inventory', token=self.tokens[0], inventory_version='3',
+                         op='equip' if data else 'get', **data)
+
+    def test_palette_and_house_roundtrip(self):
+        def equipped(value):
+            return [r['id'] for r in value['items'] if r['equipped']]
+
+        start = self.rewards().get_json()
+        self.assertEqual(equipped(start), [4])
+        self.assertEqual(self.rewards(item='11', on='1', revision=str(start['revision'])).status_code, 400)
+        sid = IDS[0]
+        def ladder(name, chapter):
+            return dict(id=name, mine={sid: {'open': chapter, 't': 12}}, bars=list(range(8)))
+
+        with self.db:
+            for chapter in range(1, 7):
+                calc = dict(lists=[ladder('story', chapter)])
+                self.assertEqual(I.grant_progress(self.db, sid, calc), [] if chapter == 1 else [chapter + 3])
+            self.assertEqual(I.grant_progress(self.db, sid, dict(lists=[ladder('story', 7)])), [10, 11])
+            calc = dict(lists=[ladder('story', 8), ladder('events', 4)])
+            self.assertEqual(I.grant_progress(self.db, sid, calc), [12, 13, 14, 15, 16])
+            self.assertEqual(I.grant_progress(self.db, sid, calc), [])
+            I.grant(self.db, sid, 3)
+        full = self.rewards().get_json()
+        self.assertEqual([r['id'] for r in full['items']], list(range(1, 17)))
+        self.assertEqual(equipped(full), [4])
+        self.assertEqual(self.rewards(item='10', on='1', revision=str(start['revision'])).status_code, 409)
+        self.assertEqual([r['id'] for r in self.kit().get_json()['items']], [1, 2, 3])
+        self.assertEqual(self.change(2, 1).status_code, 200)
+        for item, selected in ((10, [2, 10]), (11, [2, 10, 11]), (12, [2, 11, 12]),
+                               (4, [2, 4, 11]), (15, [2, 11, 15])):
+            rev = self.rewards().get_json()['revision']
+            changed = self.rewards(item=str(item), on='1', revision=str(rev)).get_json()
+            self.assertEqual(equipped(changed), selected)
+        with self.db:
+            I.administer(self.db, sid, 'revoke', 15)
+            self.assertEqual(I.grant_progress(self.db, sid, calc), [])
+        self.assertEqual(equipped(self.rewards().get_json()), [2, 4, 11])
+        self.assertEqual(equipped(I.for_wire(I.public(self.db, IDS[1]), 3)), [4])
+
+    def test_signed_presence_backfills_once_and_poll_updates_old_owners(self):
+        def story(chapter):
+            return dict(lists=[dict(id='story', mine={IDS[0]: dict(t=12, open=chapter)},
+                                    bars=list(range(8)))])
+        # Real signed routes consult the server's cached ladder. Even a legacy
+        # lobby may claim on presence, but only v3 should see the new rows.
+        with patch.object(S, '_story_conf', return_value=([{}], 'test')), \
+                patch.dict(S._story, calc_rev='test', at=self.now, seq=1):
+            S._story['calc'] = dict(story(7), seq=1, at=self.now)
+            self.assertEqual(self.signin()['granted'], list(range(5, 12)))
+            self.assertNotIn('granted', self.signin())
+            self.assertNotIn('granted', self.signin(1))
+            S._story['calc'] = dict(story(8), seq=1, at=self.now)
+            row = self.event_poll().get_json()['players'][0]
+            self.assertEqual([r['id'] for r in row['inventory']['items']], [1, 2])
+            self.assertEqual([r['id'] for r in self.rewards().get_json()['items']], [1, 2, *range(4, 13)])
+            self.assertEqual(self.db.execute('SELECT COUNT(*) FROM account_rewards WHERE steamid=?',
+                                             (IDS[1],)).fetchone()[0], 0)
+
+    def test_progress_requires_medals_and_real_chapter_bars(self):
+        for name, trophies, bars, expected in [('story', 0, [0, 1], []), ('story', 2, [0, 0], []),
+                                               ('events', 0, [0], []), ('events', 1, [0], [13]),
+                                               ('custom', 20, [0, 1], [])]:
+            calc = {'lists': [dict(id=name, mine={IDS[0]: {'open': len(bars), 't': trophies}}, bars=bars)]}
+            self.assertEqual(list(I.chapter_rewards(calc, IDS[0])), expected)
+            self.assertEqual(list(I.chapter_rewards(calc, IDS[1])), [])
 
     def test_christmas_needs_active_trusted_game_presence_not_inventory_reads(self):
         self.assertEqual([r["id"] for r in self.kit().get_json()["items"]], [1, 2])
