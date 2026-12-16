@@ -11,7 +11,7 @@
   var MAP_PAGE = 100, mapLimit = MAP_PAGE, listKey = null;
   var runviewLoad = null;
   var state = {
-    maps: null, sort: 'active', mt: 0, view: null, seq: 0, run: null
+    base: null, catalogue: null, maps: null, sort: 'active', mt: 0, view: null, seq: 0, run: null
   };
 
   // Difficulty tiers come from Momentum's own map metadata (tools/msml.py reads
@@ -122,6 +122,7 @@
   // ---- hash --------------------------------------------------------------
   //   #m=<map>&t=&l=&s=&tier=   one board
   //   #r=<rid>                  one run
+  //   #progress=<handle>&left=main,stages,bonuses,one   maps for one player
   //   #p=<handle>               one player
   //   #who=<query>[&source=...]  player search (WOS unless specified)
   function readHash() {
@@ -219,16 +220,136 @@
   }
 
   // ---- map list ----------------------------------------------------------
-  var SORTS = {
-    active: function (a, b) { return (b.last - a.last) || byName(a, b); },
-    az: function (a, b) { return byName(a, b); },
-    runs: function (a, b) { return (b.runs - a.runs) || byName(a, b); },
-    times: function (a, b) {
-      return ((b.imp + b.runs) - (a.imp + a.runs)) || byName(a, b);
-    },
-    demos: function (a, b) { return (n0(b.reps) - n0(a.reps)) || byName(a, b); },
-    tier: function (a, b) { return (n0(a.mt) - n0(b.mt)) || byName(a, b); }
-  };
+  var GROUP_KEYS = ['main', 'stages', 'bonuses'];
+  var COURSE_FILTERS = GROUP_KEYS.concat('one');
+  var courseCache = {}, progress = '', filters = [], descending = true;
+  var columns = [
+    ['az', 'Map'], ['author', 'Mapper'], ['tier', 'Tier'], ['type', 'Type'],
+    ['zones', 'Zones'], ['bonuses', 'Bonuses'], ['finishers', 'Finishers'],
+    ['wr', 'WR'], ['pb', 'PB'], ['progress', 'Progress', 'Sort by courses left']
+  ];
+
+  function courseData(row, known) {
+    if (typeof row.map !== 'string' || !row.map || typeof row.author !== 'string' ||
+        ['', 'linear', 'staged'].indexOf(row.type) < 0 ||
+        ['tier', 'cp', 'finishers', 'wr', 'rank', 'pb'].some(function (key) {
+          return !Number.isSafeInteger(row[key]) || row[key] < 0;
+        }) || !GROUP_KEYS.every(function (key) {
+          return typeof row[key] === 'string' && (key === 'main' ? /^[01u?]$/ : /^[01u?-]*$/).test(row[key]);
+        })) { throw new Error('Invalid course data'); }
+    // Guests can see the shape of a board, never a personal result.
+    if (!known) {
+      GROUP_KEYS.forEach(function (k) { row[k] = row[k].replace(/[01]/g, 'u'); });
+    }
+    if (row.main !== '1') { row.pb = row.rank = 0; }
+    var all = row.main + row.stages + row.bonuses;
+    row.left = /[?u]/.test(all) ? null : all.split('0').length - 1;
+    row.one = row.left === 1 && all.includes('1');
+    return row;
+  }
+
+  // Only publish a complete catalogue. A late or failed page must not turn a
+  // prefix of a player's boards into a completion percentage.
+  function courses(handle, seq, render) {
+    var key = handle ? 'player' : 'guest', cached = courseCache[key];
+    if (cached && cached.handle === handle && Date.now() - cached.at < 60000) {
+      render(cached); return;
+    }
+    var result = { handle: handle, rows: new Map() };
+    function page() {
+      var offset = result.rows.size;
+      return get('api/courses?offset=' + offset + '&limit=400' + (handle ? '&player=' + handle : ''))
+        .then(function (body) {
+          if (seq !== state.seq) { return; }
+          if (body.v !== 1 || body.style !== 'clean' || body.source !== 'wos' ||
+              body.requested_player !== handle || typeof body.player_known !== 'boolean' ||
+              body.offset !== offset || !Array.isArray(body.rows) || body.rows.length > 400 ||
+              (typeof body.more !== 'boolean' && body.more !== 0 && body.more !== 1) ||
+              ((body.more || offset) && !body.rows.length) || (offset && result.known !== body.player_known)) {
+            throw new Error('Invalid course catalogue');
+          }
+          result.known = body.player_known;
+          body.rows.forEach(function (r) {
+            var c = courseData(r, handle && result.known), name = c.map.toLowerCase();
+            if (result.rows.has(name)) { throw new Error('Duplicate course map'); }
+            result.rows.set(name, c);
+          });
+          if (body.more) { return page(); }
+          result.at = Date.now();
+          if (result.rows.size && (!handle || result.known)) { courseCache[key] = result; }
+          return result;
+        });
+    }
+    page().then(function (data) {
+      if (seq === state.seq) { render(data); }
+    }, function () { if (seq === state.seq) { render(null); } });
+  }
+
+  function countGroup(s) {
+    return s.includes('?') ? null : s.replace(/-/g, '').length;
+  }
+
+  function courseLink(c, key, i, text) {
+    var track = key === 'bonuses' ? i + 1 : 0, leg = key === 'stages' ? i + 1 : 0;
+    var name = legName(track, leg), status = c[key][i];
+    var a = c.board === false ? el('span', '', text || name) :
+      link('plink', hashFor(c.map, track, leg, 'clean'), text || name);
+    a.title = name + ': ' + (status === '1' ? 'time set' : status === '0' ? 'no clean time yet' : 'progress unknown');
+    a.setAttribute('aria-label', c.map + ' · ' + a.title);
+    return a;
+  }
+
+  function courseStrip(c) {
+    var cell = el('td', 'progress'), strip = el('div', 'strip');
+    cell.appendChild(strip);
+    GROUP_KEYS.forEach(function (key) {
+      var s = c ? c[key] : key === 'main' ? '?' : '';
+      if (!s || !s.replace(/-/g, '')) { return; }
+      var group = el('span', 'tokens ' + key);
+      s.split('').forEach(function (v, i) {
+        if (v === '-') { return; }
+        if (v === '?') {
+          if (s[i - 1] === '?') { return; }
+          var unknown = el('span', 'token unknown', '?');
+          unknown.title = !c ? 'Course data unavailable' : cap(key) + ' unknown';
+          group.appendChild(unknown);
+          return;
+        }
+        var a = courseLink(c, key, i, v === '1' ? '✓' : v === '0' ? '–' : '?');
+        a.className = 'token ' + (v === '1' ? 'done' : v === '0' ? 'open' : 'unknown');
+        group.appendChild(a);
+      });
+      strip.appendChild(group);
+    });
+    return cell;
+  }
+
+  function sortValue(m) {
+    var c = m.course;
+    switch (state.sort) {
+      case 'active': return m.last;
+      case 'az': return m.map.toLowerCase();
+      case 'runs': return m.runs;
+      case 'times': return m.imp + m.runs;
+      case 'demos': return n0(m.reps);
+      case 'tier': return m.mt || null;
+      case 'wr': return m.time || null;
+      case 'author': return c && c.author.toLowerCase() || null;
+      case 'type': return c && c.type || null;
+      case 'pb': return c && c.pb || null;
+      case 'progress': return c ? c.left : null;
+      case 'zones': return m.zones;
+      case 'bonuses': return c ? countGroup(c.bonuses) : null;
+      case 'finishers': return c ? c.finishers : null;
+    }
+  }
+
+  function compareMaps(a, b) {
+    var x = sortValue(a), y = sortValue(b);
+    if (x === y || (x == null && y == null)) { return byName(a, b); }
+    if (x == null || y == null) { return x == null ? 1 : -1; }
+    return (x < y ? -1 : 1) * (descending ? -1 : 1);
+  }
 
   function byName(a, b) {
     var x = a.map.toLowerCase(), y = b.map.toLowerCase();
@@ -265,80 +386,207 @@
     return m.mt === state.mt;
   }
 
+  function mapCell(name, c) {
+    var cell = el('td', 'az'), disabled = c && c.board === false;
+    var a = disabled ? el('span', '', name) : link('plink', '#m=' + encodeURIComponent(name), name);
+    a.title = disabled ? 'No leaderboard available' : name;
+    cell.appendChild(a);
+    return cell;
+  }
+
+  function pbCell(c) {
+    var pb = el('td', 'pb', !c || /[?u]/.test(c.main) ? '?' : c.pb ? fmt(c.pb) : '—');
+    if (c && c.pb) {
+      pb.className += ' timed';
+      pb.title = (c.rank ? '#' + c.rank : '') + (c.wr ? ' · ' + (c.rank === 1 ? 'WR' : c.wr === c.pb ? 'Tied time' : gap(c.pb - c.wr)) : '');
+    }
+    return pb;
+  }
+
+  function mapRow(m, archive) {
+    var c = m.course, tr = el('tr'), cell = mapCell(m.map, c), bits = [];
+    if (c && c.board === false) { bits.push('no leaderboard'); }
+    if (m.runs) {
+      bits.push(m.runs + (m.runs === 1 ? ' run' : ' runs') + (m.last ? ' · ' + ago(m.last) : ''));
+    }
+    if (archive && m.imp) { bits.push(m.imp + ' imported'); }
+    if (archive && m.reps) { bits.push(m.reps + ' to watch'); }
+    if (!bits.length && m.have !== undefined && !(c && c.finishers)) { bits.push('no WOS times yet'); }
+    if (m.have === 0 || m.have === false) { bits.push('not installed here'); }
+    if (c && c.author) { cell.appendChild(el('small', 'mapper-short', c.author)); }
+    if (bits.length) { cell.appendChild(el('small', '', bits.join(' · '))); }
+    if (m.time) { cell.appendChild(el('small', 'wr-short', 'WR ' + fmt(m.time))); }
+    if (c && c.pb) { cell.appendChild(el('small', 'pb-short', 'PB ' + fmt(c.pb))); }
+    tr.appendChild(cell);
+    var author = el('td', 'author');
+    if (c && c.author) {
+      c.author.split(/, */).forEach(function (name, i) {
+        if (i) { author.appendChild(document.createTextNode(', ')); }
+        var button = el('button', 'text-btn', name);
+        button.type = 'button';
+        button.title = 'Show maps by ' + name;
+        button.addEventListener('click', function () { $('q').value = name; renderList(); });
+        author.appendChild(button);
+      });
+    } else { author.textContent = '—'; }
+    tr.appendChild(author);
+    tr.appendChild(el('td', 'tier t' + n0(m.mt), m.mt ? 'T' + m.mt : '—'));
+    tr.appendChild(el('td', 'type', c && c.type ? cap(c.type) : '—'));
+    tr.appendChild(el('td', 'zones', m.zones == null ? '—' : m.zones + (c.type === 'linear' ? ' CP' : ' S')));
+    var bonuses = c && countGroup(c.bonuses);
+    tr.appendChild(el('td', 'bonuses', bonuses == null ? '?' : bonuses || '—'));
+    tr.appendChild(el('td', 'finishers', c ? c.finishers.toLocaleString() : '—'));
+    var wr = el('td', 'wr', m.time ? fmt(m.time) : '—');
+    if (m.time && m.wr && m.time === m.wr.ms) {
+      var holder = el('small', '', plain(m.wr.name));
+      holder.title = holder.textContent;
+      if (m.wr.ver) { holder.appendChild(vchip()); }
+      wr.appendChild(holder);
+    }
+    tr.appendChild(wr);
+    tr.appendChild(pbCell(c));
+    tr.appendChild(courseStrip(c));
+    return tr;
+  }
+
   function renderList(append) {
     if (!state.maps) { return; }
-    var archive = $('archive').checked;
+    var archive = $('archive').checked, type = $('maptype').value;
     var maps = archive ? state.maps : state.wosMaps;
     var q = $('q').value.trim().toLowerCase();
-    var key = JSON.stringify([q, state.sort, state.mt, archive]);
+    var key = JSON.stringify([q, state.sort, descending, state.mt, archive, type, progress, filters]);
     var same = key === listKey;
     if (!same) { mapLimit = MAP_PAGE; listKey = key; }
     var list = maps.filter(function (m) {
-      return (!q || m.map.toLowerCase().indexOf(q) >= 0) && passTier(m);
-    }).sort(SORTS[state.sort]);
-    var ul = $('maps');
-    var start = append === true && same ? ul.children.length : 0;
+      var c = m.course;
+      return (!q || m.map.toLowerCase().includes(q) || (c && c.author.toLowerCase().includes(q))) &&
+        passTier(m) && (!type || (c && c.type === type)) &&
+        filters.every(function (k) { return c && (k === 'one' ? c.one : c[k].includes('0')); });
+    }).sort(compareMaps);
+    var rows = $('maps');
+    var start = append === true && same ? rows.children.length : 0;
     var frag = document.createDocumentFragment();
     var timed = 0, watch = 0, shown = Math.min(list.length, mapLimit);
     maps.forEach(function (m) {
-      if (m.runs > 0) { timed++; }
+      if (m.runs > 0 || (m.course && m.course.finishers)) { timed++; }
       if (archive) { watch += n0(m.reps); }
     });
-    list.slice(start, shown).forEach(function (m) {
-      var has = m.runs > 0 || (archive && m.imp > 0);
-      var li = el('li', has ? '' : 'opt');
-      var a = el('a');
-      a.href = '#m=' + encodeURIComponent(m.map);
-      var who = el('span', 'who', m.map);
-      a.appendChild(who);
-      var badge = mtBadge(m.mt);
-      if (badge) { a.appendChild(badge); }
-      if (m.wr) {
-        a.appendChild(el('span', 'wr', fmt(m.wr.ms)));
-        a.appendChild(el('span', 'why', plain(m.wr.name)));
-        if (m.wr.ver) { a.appendChild(vchip()); }
-      }
-      var bits = [];
-      if (m.runs > 0) {
-        bits.push(m.runs + (m.runs === 1 ? ' run' : ' runs') +
-          (m.last ? ' · last ' + ago(m.last) : ''));
-      }
-      if (archive && m.imp > 0) { bits.push(m.imp + ' imported'); }
-      if (archive && n0(m.reps) > 0) { bits.push(m.reps + ' to watch'); }
-      if (!bits.length) { bits.push('no WOS times yet'); }
-      if (!m.have) { bits.push('not installed here'); }
-      a.appendChild(el('span', 'why', bits.join(' · ')));
-      li.appendChild(a);
-      frag.appendChild(li);
-    });
-    if (!start) { ul.textContent = ''; }
-    ul.appendChild(frag);
-    var bits = [maps.length + ' maps', timed + ' with WOS times'];
-    if (archive) { bits.push(watch.toLocaleString() + ' imported runs to watch'); }
-    if (q || state.mt) { bits.push(list.length + ' matching'); }
+    list.slice(start, shown).forEach(function (m) { frag.appendChild(mapRow(m, archive)); });
+    if (!start) { rows.textContent = ''; }
+    rows.appendChild(frag);
+    var bits = [maps.length + ' maps'];
+    if (state.base) { bits.push(timed + ' with WOS times'); }
+    if (archive && state.base) { bits.push(watch.toLocaleString() + ' imported runs to watch'); }
+    if (q || state.mt || type || filters.length) { bits.push(list.length + ' matching'); }
     if (shown < list.length) { bits.push('showing ' + shown + ' of ' + list.length); }
+    $('nomaps').hidden = !!list.length;
     $('mapsmore').hidden = shown >= list.length;
     $('summary').textContent = bits.join(' · ');
   }
 
-  function showList() {
+  // Match on the full build name (the two feeds may differ in disk casing).
+  function mergeMaps() {
+    var data = state.catalogue, maps = new Map();
+    (state.base || []).forEach(function (m) { maps.set(m.map.toLowerCase(), Object.assign({}, m)); });
+    if (data) {
+      data.rows.forEach(function (c, name) {
+        var m = maps.get(name) || { map: c.map, last: 0, runs: 0, imp: 0 };
+        m.course = c.board === false && maps.has(name) ? Object.assign({}, c, {board: true}) : c;
+        m.mt = c.tier || m.mt;
+        m.zones = c.type === 'linear' ? c.cp || null : countGroup(c.stages) || null;
+        maps.set(name, m);
+      });
+    }
+    state.maps = Array.from(maps.values());
+    state.maps.forEach(function (m) {
+      m.imp = n0(m.imp);
+      m.time = m.course ? m.course.wr : m.wr && m.wr.ms;
+    });
+    state.wosMaps = state.maps.filter(function (m) {
+      return m.have === undefined || m.have || m.runs > 0 || (m.course && m.course.finishers > 0);
+    });
+    $('tiers').hidden = !state.tiers && !state.maps.some(function (m) { return m.mt; });
+    renderList();
+  }
+
+  function progressHash(handle, left) {
+    return handle ? '#progress=' + handle + (left.length ? '&left=' + left.join(',') : '') : '#';
+  }
+
+  function filterState() {
+    Array.prototype.forEach.call($('coursefilters').children, function (b) {
+      b.setAttribute('aria-pressed', filters.includes(b.getAttribute('data-left')) ? 'true' : 'false');
+    });
+    mapBack(progress, filters);
+  }
+
+  function mapBack(handle, left) {
+    $('mapback').href = progressHash(handle, left);
+    $('mapback').textContent = handle ? '← Back to Maps' : '← All maps';
+  }
+
+  function resetFilters() {
+    $('q').value = $('maptype').value = '';
+    $('archive').checked = false;
+    state.mt = 0;
+    Array.prototype.forEach.call($('tiers').children, function (b) { b.setAttribute('aria-pressed', 'false'); });
+    filters = [];
+    state.sort = 'active'; descending = true;
+    sortState();
+  }
+
+  function showList(h) {
+    var fromProfile = !$('player').hidden;
     showOnly('list');
     document.title = 'World of Surf Leaderboard';
     tierRow();
-    if (state.maps) { renderList(); return; }
-    get('api/maps').then(function (body) {
-      state.maps = (body.maps || []).map(function (m) {
-        if (m.imp === undefined) { m.imp = 0; }
-        return m;
+    var seq = state.seq, handle = /^[0-9a-f]{12}$/.test(h.progress) ? h.progress : '';
+    var left = (h.left || '').split(',').filter(function (k) { return COURSE_FILTERS.includes(k); });
+    if (handle !== progress || (handle && (filters.join() !== left.join() || fromProfile))) { resetFilters(); }
+    progress = handle;
+    filters = handle ? left : [];
+    filterState();
+    var context = $('coursecontext'), loading = !state.base;
+    context.textContent = 'WOS · Clean · ';
+    if (handle) {
+      var name = state.prof && state.prof.handle === handle ? state.prof.name : handle;
+      context.appendChild(link('plink', '#p=' + handle, name));
+      context.appendChild(link('button', '#', 'Clear player'));
+    } else { context.appendChild(link('plink', '#who=', 'Choose a player to see progress →')); }
+    $('coursefilters').hidden = true;
+    $('coursenote').textContent = 'Loading course data…';
+    $('maptype').disabled = true;
+    $('maps').textContent = '';
+    $('mapsmore').hidden = $('nomaps').hidden = true;
+    $('summary').textContent = 'Loading maps…';
+    state.maps = state.catalogue = null;
+    if (loading) {
+      get('api/maps').then(function (body) {
+        if (seq !== state.seq) { return; }
+        loading = false;
+        state.base = body.maps || [];
+        state.tiers = body.tiers;
+        if (!filters.length || state.catalogue) { mergeMaps(); }
+      }, function (e) {
+        if (seq !== state.seq) { return; }
+        loading = false;
+        $('summary').textContent = '';
+        showError(e.message + '. Activity and archive data unavailable.');
+        if (state.catalogue) { mergeMaps(); }
       });
-      state.wosMaps = state.maps.filter(function (m) { return m.have || m.runs > 0; });
-      $('tiers').hidden = !body.tiers;
-      showError('');
-      renderList();
-    }, function (e) {
-      $('summary').textContent = '';
-      showError(e.message);
+    }
+    courses(handle, seq, function (data) {
+      state.catalogue = data;
+      var available = !!(data && data.rows.size), known = handle && available && data.known;
+      $('coursefilters').hidden = !known;
+      $('maptype').disabled = !available;
+      if (!available) { $('maptype').value = ''; }
+      $('coursenote').textContent = !available ? 'Course data unavailable. Reload to try again.' :
+        handle && !known ? 'Player progress unavailable. Showing maps without progress.' : '';
+      if (!known) { filters = []; filterState(); }
+      if (!loading && (state.base || available)) { mergeMaps(); }
     });
+    if (state.base && !state.maps && !filters.length) { mergeMaps(); }
   }
 
   // ---- one map -----------------------------------------------------------
@@ -914,6 +1162,53 @@
     return wrap;
   }
 
+  function renderCourses(handle, data) {
+    var note = $('profilenote');
+    if (!data || !data.known || !data.rows.size) {
+      note.textContent = 'WOS clean progress unavailable.';
+      return;
+    }
+    mapBack(handle, []);
+    $('browsemaps').href = progressHash(handle, []);
+    $('browsemaps').hidden = false;
+    var maps = Array.from(data.rows.values()), near = maps.filter(function (c) { return c.one; });
+    var hasLeft = false;
+    GROUP_KEYS.forEach(function (k, i) {
+      var done = 0, left = 0;
+      maps.forEach(function (c) {
+        done += c[k].split('1').length - 1;
+        left += c[k].split('0').length - 1;
+      });
+      var total = done + left, label = ['Maps', 'Stages', 'Bonuses'][i];
+      if (left) { hasLeft = true; }
+      var tile = left ? link('course-stat', progressHash(handle, [k])) : el('div', 'course-stat');
+      tile.appendChild(el('b', '', label));
+      tile.appendChild(el('strong', '', total ? done + ' / ' + total : '—'));
+      tile.appendChild(bar(done, total));
+      var pct = total ? Math.floor(done / total * 100) : 0;
+      tile.appendChild(el('small', '', !total ? 'No known courses' : left ? pct + '% · ' + left + ' left →' : '100% · Complete'));
+      $('coursebars').appendChild(tile);
+    });
+    note.textContent = (hasLeft ? 'Open a bar to browse what’s left. ' : '') +
+      'Unknown courses and checkpoints are excluded.';
+    if (!near.length) { return; }
+    $('near').hidden = false;
+    $('nearcount').textContent = (near.length > 6 ? '6 of ' : '') + near.length + (near.length === 1 ? ' map' : ' maps');
+    $('browseone').href = progressHash(handle, ['one']);
+    near.sort(byName).slice(0, 6).forEach(function (c) {
+      var tr = el('tr'), missing = el('td');
+      tr.appendChild(mapCell(c.map, c));
+      tr.appendChild(el('td', 'tier t' + c.tier, c.tier ? 'T' + c.tier : '—'));
+      tr.appendChild(el('td', 'finishers', c.finishers.toLocaleString()));
+      tr.appendChild(pbCell(c));
+      var key = GROUP_KEYS.find(function (k) { return c[k].includes('0'); });
+      missing.appendChild(courseLink(c, key, c[key].indexOf('0')));
+      tr.appendChild(missing);
+      tr.appendChild(courseStrip(c));
+      $('nearrows').appendChild(tr);
+    });
+  }
+
   function renderProfile(body) {
     document.title = plain(body.name) + ' · World of Surf';
     var h = $('ptitle');
@@ -990,8 +1285,8 @@
     add(body.maps, 'maps');
     var c = body.completion, completionTile;
     if (c) {
-      add(c.done + ' / ' + c.of, 'maps finished',
-          'A map counts once the main track is finished');
+      add(c.done + ' / ' + c.of, 'maps finished by tier',
+          'Main tracks in the difficulty breakdown below. Its map pool and source can differ from WOS clean progress.');
       completionTile = st.lastChild.firstChild;
     }
 
@@ -1014,7 +1309,7 @@
     }
 
     var bt = body.by_tier || {};
-    state.prof = { handle: body.who, shown: 0, total: 0, page: body.limit || 100, maps: {},
+    state.prof = { handle: body.who, name: plain(body.name) || body.who, shown: 0, total: 0, page: body.limit || 100, maps: {},
                    completion: {all: c, wos: body.completion_wos}, source: 'all', completionTile: completionTile,
                    multi: ['ranked', 'momentum', 'ksf']
                      .filter(function (k) { return n0(bt[k]) > 0; }).length > 1 };
@@ -1241,18 +1536,29 @@
       profileRows(body, want);
     }, function (e) {
       b.disabled = false;
-      showError(e.message);
+      if (seq === state.seq && state.prof === P) { showError(e.message); }
     });
   }
 
   function showProfile(handle) {
     showOnly('player');
+    mapBack('', []);
+    state.prof = null;
     $('ptitle').textContent = 'Loading…';
+    $('pstats').textContent = $('psub').textContent = $('prows').textContent = '';
+    $('compwrap').hidden = $('compnote').hidden = $('ptable').hidden = $('pmore').hidden = true;
+    $('courseprofile').hidden = $('near').hidden = $('browsemaps').hidden = true;
+    $('coursebars').textContent = $('nearrows').textContent = '';
     var seq = ++state.seq;
     get('api/player/' + encodeURIComponent(handle)).then(function (body) {
       if (seq !== state.seq) { return; }
       showError('');
       renderProfile(body);
+      if (body.who === handle && /^[0-9a-f]{12}$/.test(handle)) {
+        $('courseprofile').hidden = false;
+        $('profilenote').textContent = 'Loading course progress…';
+        courses(handle, seq, function (data) { renderCourses(handle, data); });
+      }
     }, function (e) {
       if (seq !== state.seq) { return; }
       $('ptitle').textContent = '';
@@ -1264,8 +1570,7 @@
   function route() {
     var h = readHash();
     showError('');
-    // A profile belongs to Players, not to the map it has times on: the only way
-    // to one is through that list, and its back link goes there.
+    // A profile belongs to Players; its course catalogue belongs to Maps.
     navTab((h.p || h.who !== undefined) ? 'people' : 'board');
     if (h.r) { showRun(h.r, h.at); return; }
     if (h.p) {
@@ -1277,7 +1582,27 @@
     if (h.m) { showMap(h); return; }
     state.seq++;
     state.view = null;
-    showList();
+    showList(h);
+  }
+
+  function sortState() {
+    var archive = $('archive').checked;
+    if (!archive && (state.sort === 'times' || state.sort === 'demos')) { state.sort = 'active'; descending = true; }
+    Array.prototype.forEach.call(document.querySelectorAll('.chip[data-sort]'), function (c) {
+      var sort = c.getAttribute('data-sort');
+      c.hidden = !archive && (sort === 'times' || sort === 'demos');
+      c.setAttribute('aria-pressed', sort === state.sort && !((sort === 'tier' || sort === 'az') && descending) ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call($('maphead').children, function (th, i) {
+      if (columns[i][0] === state.sort) { th.setAttribute('aria-sort', descending ? 'descending' : 'ascending'); }
+      else { th.removeAttribute('aria-sort'); }
+    });
+  }
+
+  function updateFilters() {
+    filterState();
+    if (progress && history.replaceState) { history.replaceState(null, '', progressHash(progress, filters)); }
+    renderList();
   }
 
   var tsearch = 0;
@@ -1289,24 +1614,42 @@
       mapLimit += MAP_PAGE;
       renderList(true);
       var next = $('maps').children[shown];
-      if (next) { next.querySelector('a').focus(); }
+      if (next) {
+        var focus = next.querySelector('a');
+        if (!focus) { next.tabIndex = -1; focus = next; }
+        focus.focus();
+      }
     });
     $('runretry').addEventListener('click', route);
-    var chips = document.querySelectorAll('.chip[data-sort]');
-    function sortState() {
-      var archive = $('archive').checked;
-      if (!archive && (state.sort === 'times' || state.sort === 'demos')) { state.sort = 'active'; }
-      Array.prototype.forEach.call(chips, function (c) {
-        var sort = c.getAttribute('data-sort');
-        c.hidden = !archive && (sort === 'times' || sort === 'demos');
-        c.setAttribute('aria-pressed', sort === state.sort ? 'true' : 'false');
+    $('maptype').addEventListener('change', renderList);
+    ['mapreset', 'clearfilters'].forEach(function (id) {
+      $(id).addEventListener('click', function () { resetFilters(); updateFilters(); });
+    });
+    Array.prototype.forEach.call($('coursefilters').children, function (b) {
+      var key = b.getAttribute('data-left');
+      b.addEventListener('click', function () {
+        if (filters.includes(key)) { filters = filters.filter(function (k) { return k !== key; }); }
+        else { filters.push(key); }
+        updateFilters();
       });
-    }
-    Array.prototype.forEach.call(chips, function (c) {
+    });
+    columns.forEach(function (col) {
+      var th = el('th', col[0]), b = el('button', 'text-btn', col[1]);
+      b.type = 'button';
+      b.title = col[2] || 'Sort by ' + col[1];
+      b.addEventListener('click', function () {
+        descending = state.sort === col[0] ? !descending : col[0] === 'finishers';
+        state.sort = col[0];
+        sortState(); renderList();
+      });
+      th.appendChild(b);
+      $('maphead').appendChild(th);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.chip[data-sort]'), function (c) {
       c.addEventListener('click', function () {
         state.sort = c.getAttribute('data-sort');
-        sortState();
-        renderList();
+        descending = state.sort !== 'az' && state.sort !== 'tier';
+        sortState(); renderList();
       });
     });
     $('archive').addEventListener('change', function () { sortState(); renderList(); });

@@ -1268,6 +1268,7 @@ float(float reqid, float code, string body) MF_Reply;
 float(float reqid, float code, string body) MC_Reply;
 float(float reqid, float code, string body) MH_Reply;
 float(float reqid, float code, string body) MCard_Reply;
+float(float reqid, float code, string body) Course_Reply;
 float(float reqid, float code, string body) MCard_DoneReply;  // m_mapcards.qc, P1080
 float(float reqid, float code, string bdy) Profile_Reply;     // client/cl_profile.qc, P1084
 float(float reqid, float code, string bdy) MP_Reply;          // m_pics.qc, Patch 789
@@ -1304,6 +1305,7 @@ void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
 		return;
 	if (MH_Reply(reqid, responsecode, resourcebody))
 		return;
+	if (Course_Reply(reqid, responsecode, resourcebody)) return;
 	if (MCard_Reply(reqid, responsecode, resourcebody))
 		return;
 	if (MCard_DoneReply(reqid, responsecode, resourcebody))

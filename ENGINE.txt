@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2412: flying robot poses, mounted world props and third-person gear events (engine, HL2 plugin, client and server QC).
+# P2411: Maps and profile course progress, menu widths and web board (menu QC, website and surfd).
 # P2410: robot spill controls, braced ramp palm, contact sparks and opaque noclip (client/menu QC and art).
 # P2409: private puzzle collision, snapshots and viewer audio on surf_lodypreview (engine and server QC).
 # P2407: Friends links, compact history tables, mapper search and map type (menu/client QC only).

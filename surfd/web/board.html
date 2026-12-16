@@ -47,8 +47,11 @@
 
   <section id="list">
     <div class="tools">
-      <input id="q" type="search" placeholder="Search maps" autocomplete="off"
-             spellcheck="false" aria-label="Search maps">
+      <input id="q" type="search" placeholder="Map or mapper…" autocomplete="off"
+             spellcheck="false" aria-label="Search maps or mappers">
+      <select id="maptype" aria-label="Map type">
+        <option value="">Any type</option><option value="linear">Linear</option><option value="staged">Staged</option>
+      </select>
       <div class="chips" role="group" aria-label="Sort maps">
         <button type="button" class="chip" data-sort="active" aria-pressed="true">Active</button>
         <button type="button" class="chip" data-sort="az" aria-pressed="false">A-Z</button>
@@ -57,16 +60,38 @@
         <button type="button" class="chip" data-sort="demos" aria-pressed="false" hidden>Most imported demos</button>
         <button type="button" class="chip" data-sort="tier" aria-pressed="false">By tier</button>
       </div>
+      <label class="summary"><input type="checkbox" id="archive" aria-controls="maps"> Include archive-only maps</label>
     </div>
-    <label class="summary"><input type="checkbox" id="archive" aria-controls="maps"> Include archive-only maps</label>
     <div id="tiers" class="chips tierrow" role="group" aria-label="Filter by difficulty tier" hidden></div>
+    <div class="course-tools">
+      <div id="coursefilters" class="chips" role="group" aria-label="Missing clean times" hidden>
+        <button type="button" class="chip" data-left="main">Main missing</button>
+        <button type="button" class="chip" data-left="stages">Stages left</button>
+        <button type="button" class="chip" data-left="bonuses">Bonuses left</button>
+        <button type="button" class="chip" data-left="one" title="At least one clean time set and exactly one missing">One left</button>
+      </div>
+      <button type="button" id="mapreset" class="text-btn">Reset filters</button>
+      <span id="coursecontext"></span>
+    </div>
+    <p id="coursenote" class="summary" role="status"></p>
     <p id="summary" class="summary" role="status" aria-live="polite" aria-atomic="true">Loading maps&hellip;</p>
-    <ul id="maps" class="req"></ul>
+    <div class="course-key">
+      <span><i class="token done">✓</i> Time set</span><span><i class="token open">–</i> Still open</span>
+      <span><i class="token unknown">?</i> Unknown</span><span>Main · stages · round bonuses</span>
+      <span>S = stages · CP = checkpoints, not separate times</span>
+    </div>
+    <div class="course-panel">
+      <table class="catalogue" aria-label="Maps and WOS clean times">
+        <thead><tr id="maphead"></tr></thead>
+        <tbody id="maps"></tbody>
+      </table>
+      <p id="nomaps" hidden>No matching maps. <button type="button" class="text-btn" id="clearfilters">Clear filters</button></p>
+    </div>
     <button id="mapsmore" class="more" type="button" aria-controls="maps" hidden>Show more maps</button>
   </section>
 
   <section id="map" hidden>
-    <a class="back" href="#">&larr; All maps</a>
+    <a class="back" id="mapback" href="#">&larr; All maps</a>
     <h2 id="title" class="maptitle"></h2>
     <!-- P1700: this map's uploaded TAS runs; board.js sets the map (and the course, for a whole one).
          The downloads open ../get.html, which saves the file under its own name (this page's CSP keeps
@@ -134,6 +159,21 @@
     <h2 id="ptitle" class="maptitle"></h2>
     <p id="psub" class="runsub"></p>
     <div id="pstats" class="stats"></div>
+    <section id="courseprofile" aria-label="WOS clean progress" hidden>
+      <h3 class="minor">WOS · Clean <a id="browsemaps" class="plink">Browse Maps →</a></h3>
+      <div id="coursebars"></div>
+      <p id="profilenote" class="summary" role="status"></p>
+      <div id="near" hidden>
+        <h3 class="minor">One course left <span class="hint" id="nearcount"></span> <a id="browseone" class="plink">Open in Maps →</a></h3>
+        <div class="course-panel">
+          <table class="catalogue" aria-label="Maps with one course left">
+            <thead><tr><th>Map</th><th class="tier">Tier</th><th class="finishers">Finishers</th>
+              <th class="pb">PB</th><th>Missing</th><th>Progress</th></tr></thead>
+            <tbody id="nearrows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
     <div id="compwrap" hidden>
       <h3 class="minor">Maps finished, by difficulty <span class="hint">click a tier for its maps</span></h3>
       <div id="compsource" class="seg compmode" role="group" aria-label="Completion source" hidden></div>

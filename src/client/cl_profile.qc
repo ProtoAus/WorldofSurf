@@ -2005,7 +2005,14 @@ void(vector p, vector sz, float ttl, float tsz, float hint, float ownmenu = FALS
 	ch = ceil(hint * 1.9);
 	s = ownmenu ? "Overview|Recent maps|Records|Friends" : "Overview|Recent maps|Records";
 	n = ownmenu ? 4 : 3;
+#ifdef MENU
+	s = strcat(s, "|Progress");
+	n += 1;
+	i = UK_Segs("pf_recent", p, ch, s, n, pf_recent_tab == 4 ? n - 1 : pf_recent_tab, hint, 14);
+	Profile_Page(i == n - 1 ? 4 : i);
+#else
 	Profile_Page(UK_Segs("pf_recent", p, ch, s, n, pf_recent_tab, hint, 14));
+#endif
 	w = UK_SegsW(s, n, hint, 14) + hint;
 #ifdef MENU
 	if (ownmenu && pf_recent_tab == 3)
@@ -2026,6 +2033,13 @@ void(vector p, vector sz, float ttl, float tsz, float hint, float ownmenu = FALS
 	}
 	p_y += ch + 4;
 	sz_y -= ch + 4;
+#ifdef MENU
+	if (pf_recent_tab == 4)
+	{
+		Course_Profile(p, sz, pf_who);
+		return;
+	}
+#endif
 	if (pf_recent_tab)
 	{
 		Recent_Draw(p, sz, max(11, hint), pf_who, pf_recent_tab == 1, FALSE);

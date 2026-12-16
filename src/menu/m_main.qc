@@ -282,6 +282,23 @@ void(vector rp, vector rs, float nx, float compact, float real, float lit, strin
 float() Mgs_InstalledOnly;
 void(float on) Mgs_InstalledSet;
 float ms_dense;                 // ui_maps_list: the list drawn one line a map
+// P2411: the course table is a List presentation, not a ruleset.
+float cr_filter, cr_sort, cr_desc, cr_version, cr_applied, cr_applied_ver;
+float cr_table, cr_details, cr_sheet;
+void() Course_CancelRow;
+float(float row, string query) Course_Search;
+string() MH_Me;
+void(string who) Course_Want;
+void() Course_Probe;
+float(float row) Course_Keep;
+float(float row) Course_Index;
+string(float row, float idx) Course_Type;
+float() Course_Key;
+void() Course_Order;
+float(float w, float y) Course_Header;
+void(float inner, float shortpanel) Course_Filters;
+void(vector size) Course_Sheet;
+void() Course_Close;
 void() Mrow_Open;
 void() Mrow_Wheel;
 float(vector pos, float rh) Mrow_Switch;
@@ -3502,7 +3519,8 @@ float(float row, string q) ui_query_match =
 {
 	if (strstrofs(strtolower(bufstr_get(ms_name, row)), q) >= 0) return TRUE;
 	if (Mgs_Row(row)) return strstrofs(strtolower(Mgs_Show(row)), q) >= 0;
-	return strstrofs(strtolower(bufstr_get(ms_author, row)), q) >= 0;
+	if (strstrofs(strtolower(bufstr_get(ms_author, row)), q) >= 0) return TRUE;
+	return cr_table && Course_Search(row, q);
 };
 
 void() ui_refilter =
@@ -3546,7 +3564,15 @@ void() ui_refilter =
 			}
 		}
 		if (ms_type && !gsl)
-		if (strcmp(bufstr_get(ms_layout, i), layout)) continue;
+		{
+			if (cr_table)
+			{
+				if (strcmp(Course_Type(i, Course_Index(ui_eff(i))), layout)) continue;
+			}
+			else if (strcmp(bufstr_get(ms_layout, i), layout)) continue;
+		}
+		if (cr_table && cr_filter)
+		if (!Course_Keep(ui_eff(i))) continue;
 		if (strcmp(q, ""))
 		if (!ui_query_match(i, q))
 		{
@@ -3578,7 +3604,7 @@ void() ui_refilter =
 		// P1111 (Lex): with show all off, a map without zones or without a picture waits
 		// behind it (it hid only maps with neither a picture nor a tier, which is nearly
 		// none). A search still finds them.
-		if (q == "")
+		if (q == "" && !(cr_table && cr_filter))
 		if (!ui_showall_eff())
 		if (!gs)                    // GoldSrc packages have neither zones nor a picture
 		// Coast should not disappear when switching from Ahop to Bhop
@@ -3653,6 +3679,9 @@ void() ui_refilter =
 		}
 	}
 
+	if (cr_table && cr_sort) Course_Order();
+	cr_applied = Course_Key();
+	cr_applied_ver = cr_version;
 	if (ms_selected >= 0 && !ui_plain_only)
 	{
 		local float s;
@@ -3890,6 +3919,7 @@ void(float row, float css) ui_pick_set =
 		return;
 	bufstr_set(ms_pick, row, css ? "1" : "");
 	if (ms_compsort) mcd_ver = mcd_ver + 1;     // P1080 sorts by the effective build
+	cr_version += 1;
 	fh = fopen("data/mapbuild.txt", FILE_WRITE);
 	if (fh >= 0)
 	{
@@ -6967,6 +6997,7 @@ void(vector screensize) screen_journal =
 
 void(vector screensize) screen_home;
 void(vector screensize) MH_Tabs;
+float() MH_FocusWidth;
 vector(vector screensize) MH_ShellSize;
 vector(vector screensize) MH_ShellOrigin;
 vector(vector screensize) MH_ContentSize;
@@ -6976,8 +7007,10 @@ float() ui_sidebar_visible =
 {
 	local vector size;
 	if (!ui_browser_screen()) return FALSE;
-	if (menu_screen != SCREEN_CREATE) return TRUE;
 	size = MH_ShellSize(ui_sidebar_canvas);
+	if (menu_screen == SCREEN_STATS && size_x < 860) return FALSE;
+	if (MH_FocusWidth() && size_x < MH_FocusWidth() + 272) return FALSE;
+	if (menu_screen != SCREEN_CREATE) return TRUE;
 	return size_x >= 720 && size_y - (size_x < 900 ? 32 : 40) - 12 >= 440;
 };
 void(vector size) MSet_Draw;            // P1638: m_settings.qc
@@ -7849,6 +7882,7 @@ void(vector screensize) ui_status_toast =
 */
 float() ui_create_esc =
 {
+	if (cr_sheet) { Course_Close(); return 1; }
 	if (Mlb_IsOpen())
 	{
 		Mlb_Back("esc");
@@ -8113,7 +8147,8 @@ float(float width, float y, float shortpanel) ui_map_filters =
 	for (step = 0; step < 6; step += 1)
 	{
 		group = step < 2 ? 5 - step : step - 2;
-		if (group == 0) { x = 16; y += pitch; }
+		if (cr_table && !cr_details && group != 0 && group != 1) continue;
+		if (group == 0 && x > 16) { x = 16; y += pitch; }
 		heading = group == 0 ? "Tier" : (group == 1 ? "Mode" : (group == 2 ? "Library" : (group == 3 ? "Extra" : "SORT")));
 		n = group == 0 ? 11 : (group == 1 ? FS_NMODES : (group == 2 ? SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()) : 3));
 		if (group == 5) { heading = "GAMEMODE"; n = 4; }
@@ -8209,7 +8244,7 @@ float(float width, float y, float shortpanel) ui_map_filters =
 		if (group == 4)
 		{
 			got = UK_Segs("cs_sort", [x, y], fh, labels, n, ms_compsort, UI_MAP_FILTER_FONT, 16);
-			if (got >= 0) ui_compsort_set(got);
+			if (got >= 0) { cr_sort = cr_desc = 0; ui_compsort_set(got); }
 			x = x + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, 16) + 4;
 		}
 		for (f = 0; f < n; f = f + 1)
@@ -8262,7 +8297,8 @@ void(vector screensize) screen_create =
 		if (got >= 0) ms_type = got;
 		sui_tooltip_for("cs_type0", "Include maps with unknown type.", 2);
 	}
-	y = ui_map_filters(inner, shortpanel ? 34 : 48, shortpanel);
+	if (cr_table) Course_Filters(inner, shortpanel);
+	y = ui_map_filters(inner, shortpanel ? 34 : 48, shortpanel || (cr_table && !cr_details));
 	if (!ms_race && ms_srcf == SRC_BIT_GS) y = Mgs_ImportStrip(inner, y);
 
 	/*
@@ -8511,6 +8547,7 @@ void(vector screensize) screen_create =
 	}
 	// ---- the list ------------------------------------------------------
 	float by = size_y - 46;         // top of the start/back row
+	if (cr_table && ms_dense) y = Course_Header(inner, y);
 	vector ls = [inner, by - y - 12];
 	ui_cs_rows = floor((ls_y - 2) / rh);
 	ui_cs_rowheight = rh; ui_cs_list_top = y; ui_cs_list_bottom = y + ls_y;
@@ -8519,8 +8556,12 @@ void(vector screensize) screen_create =
 		sui_style_box([16, y], ls, 9, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
 
 		if (ms_viewcount == 0)
-			sui_text([24, y + 10], SZ_ROW, (ms_srcf == SRC_BIT_GS && ms_tier) ? "no matches: GoldSrc maps have no tiers (Tier: any)"
-			         : "no maps match these filters", COL_DIM, 1, 0);
+		{
+			string emptylabel = "No maps match these filters.";
+			if (ms_srcf == SRC_BIT_GS && ms_tier) emptylabel = "No matches: GoldSrc maps have no tiers (Tier: any)";
+			else if (cr_table && ms_nhidden) emptylabel = "No matches. Try More filters > show all, or search by map or mapper.";
+			UK_Text([24, y + 10], 16, UK_Fit(emptylabel, inner - 20, 16), COL_DIM, 1);
+		}
 		else
 		{
 			// sui_list_view only emits rows inside the visible window, so this
@@ -8852,6 +8893,7 @@ void() m_init =
 	MC_SelfMark(cvar_string("cl_self_mark"), TRUE);
 	registercvar("ui_maps_filters", "0", 32);
 	registercvar("ui_maps_large", "1", 32);
+	registercvar("ui_menu_width", "0", 32);
 	registercvar("ui_maps_friends", "0", 32);
 	registercvar("ui_maps_lobbies", "0", 0);
 	registercvar("ui_friends_activity", "-1", 0);
@@ -9141,12 +9183,20 @@ void(vector screensize) m_draw =
 		return;
 	if (!ui_boot_measured) ui_boot_wait_ms = max(0, rint((bootstart - ui_boot_begin) * 1000) - ui_boot_init_ms);
 
+	if (menu_screen != SCREEN_CREATE && menu_screen != SCREEN_STATS) Course_Close();
+	// A gated Play resumes from this exact filtered selection after Continue.
+	if (menu_screen != SCREEN_CREATE && !(menu_screen == SCREEN_NAME && ui_name_resume == 1)) cr_table = FALSE;
+	if (menu_screen == SCREEN_CREATE && !Mlb_IsOpen())
+	{
+		cr_table = (ms_dense && !ms_race && ms_srcf != SRC_BIT_GS);
+		if (cr_table) Course_Want(MH_Me());
+	}
 	// Re-filter only on an actual change.  ms_query is mutated by
 	// sui_text_input during the previous frame's draw, so comparing against
 	// the applied copy here is the cheapest place to notice.
 	if (ms_query != ms_applied_query || ms_tier != ms_applied_tier
 	    || ui_filter_modes() != ms_applied_modes || ms_srcf != ms_applied_srcf
-	    || ms_type != ms_applied_type
+	    || ms_type != ms_applied_type || Course_Key() != cr_applied
 	    || ui_showall_eff() != ms_applied_showall || ms_compsort != ms_applied_compsort
 	    || ms_favonly != ms_applied_favonly)
 		ui_refilter();
@@ -9156,10 +9206,11 @@ void(vector screensize) m_draw =
 		ui_refilter();
 		ms_scroll = favkeep;
 	}
-	else if (ms_compsort && mcd_ver != ms_applied_donever)
+	else if ((ms_compsort && mcd_ver != ms_applied_donever) || (cr_table && (cr_filter || cr_sort || ms_type || strcmp(ms_query, "")) && cr_version != cr_applied_ver))
 	{
-		// New completion data or a build switch re-sorts in place, like ui_dlkb_step.
+		// Never transfer a held action to the new occupant of a visible row.
 		local vector keepscroll;
+		if (cr_table) Course_CancelRow();
 		keepscroll = ms_scroll;
 		ui_refilter();
 		ms_scroll = keepscroll;
@@ -9263,6 +9314,11 @@ void(vector screensize) m_draw =
 			_action_elements_index = acts;
 			Mlb_Draw(content);
 		}
+		else if (cr_sheet)
+		{
+			_action_elements_index = acts;
+			Course_Sheet(content);
+		}
 	}
 	else if (menu_screen == SCREEN_TOURNAMENT)
 		MT_Draw(MH_ContentSize(screensize));
@@ -9273,7 +9329,16 @@ void(vector screensize) m_draw =
 	else if (menu_screen == SCREEN_STORY)
 		screen_story(MH_ContentSize(screensize));
 	else if (menu_screen == SCREEN_STATS)
-		MStats_Draw(MH_ContentSize(screensize));
+	{
+		float statsacts = _action_elements_index;
+		content = ui_sidebar_visible() ? MH_ContentSize(screensize) : screensize;
+		MStats_Draw(content);
+		if (cr_sheet)
+		{
+			_action_elements_index = statsacts;
+			Course_Sheet(content);
+		}
+	}
 	else if (menu_screen == SCREEN_MUSIC)
 	{
 		menu_screen = SCREEN_VISUALS;
@@ -9392,6 +9457,8 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 	}
 	// P1896: a press beside the player search (the Stats page's, the board's) closes its list; the menu never
 	// runs Profile_FieldEvent, which does that in CSQC.
+	if (cr_sheet && evtype == IE_KEYDOWN && scanx == K_ESCAPE)
+	{ Course_Close(); return TRUE; }
 	if (evtype == IE_KEYDOWN && scanx == K_MOUSE1)
 	if (menu_screen == SCREEN_STATS || Mlb_IsOpen())
 	if (!Profile_Over())
@@ -9722,7 +9789,7 @@ float(string cmd) m_consolecommand =
 			              ms_query_stale));
 			return TRUE;
 		}
-		MC_Probe(); MCard_Probe(); MM_BcPanel("menu");
+		MC_Probe(); MCard_Probe(); Course_Probe(); MM_BcPanel("menu");
 		print(sprintf("ui_menu_probe: glass %g\n", sui_style_glass));
 		print(sprintf("browser_maps: selected %g frame %gx%g row %g list %g..%g name20 cards\n", ms_selected, ui_cs_size_x, ui_cs_size_y, ui_cs_rowheight, ui_cs_list_top, ui_cs_list_bottom));
 		print(sprintf("ui_menu_probe: type=%g modes=%g saved=%g\n", ms_type, ui_filter_modes(), ms_modes));

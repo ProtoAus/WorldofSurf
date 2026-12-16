@@ -71,6 +71,8 @@ float  mlb_tzoff;             // s east of UTC when the panel opened
 vector mlb_scroll;
 float  mlb_going, mlb_goto;   // ui_board_test's scroll, held until the rows exist
 string mlb_near, mlb_jumpnote;
+float mlb_backprogress;
+void(float page) Profile_Page;
 float mlb_backstats, mlb_backgame;  // profile owners covered by the board
 float mlb_restoring;                // Back to a board already scrolled, even at #1
 string() MH_Me;
@@ -179,8 +181,11 @@ string() Mlb_Source =
 	return "ranked runs on World of Surf's public lobbies";
 };
 
+string(float track, float leg) Mlb_LegName;
 string() Mlb_EmptyLine =
 {
+	if (mlb_tab == MLB_T_OURS && (mlb_track || mlb_leg) && !strcmp(mlb_style, "clean"))
+		return sprintf("No clean WOS times on %s yet", Mlb_LegName(mlb_track, mlb_leg));
 	if (!strcmp(mlb_style, "tas")) return sprintf("Nobody has a TAS time on %s yet", mlb_map);
 	if (mlb_tab == MLB_T_ALL) return sprintf("Nobody has a time on %s yet", mlb_map);
 	if (mlb_tab == MLB_T_KSF) return sprintf("CS:S has no times on %s", mlb_map);
@@ -618,6 +623,22 @@ void() Mlb_AuxAsk =
 	if (!uri_get(strcat(dir, "/api/board?player=", who, "&on=", uri_escape(mlb_map)), mlb_time_req)) mlb_time_req = 0;
 };
 
+// A progress link can point at a course with no times in any game yet.
+// Keep that selection visible even when it isn't in the server's list.
+void() Mlb_IncludeSelection =
+{
+	local float i;
+	for (i = 0; i < mlb_lgn; i += 1)
+		if (mlb_lgt[i] == mlb_track && mlb_lgl[i] == mlb_leg) break;
+	if (i == mlb_lgn && i < MLB_LEGS)
+	{
+		mlb_lgt[i] = mlb_track; mlb_lgl[i] = mlb_leg;
+		mlb_lgr[i] = mlb_lgm[i] = mlb_lgk[i] = mlb_lgx[i] = 0;
+		mlb_lgn += 1;
+	}
+	mlb_legscroll_y = max(0, (i - 2) * MLB_LEG_H);
+};
+
 float(float id, float code, string body) Mlb_AuxReply =
 {
 	local int root, rows, row, activity;
@@ -640,7 +661,7 @@ float(float id, float code, string body) Mlb_AuxReply =
 		}
 		// P1199: every leg with times in this style, main first (rows come by track, leg).
 		mlb_lgn = 1;
-		mlb_lgt[0] = mlb_lgl[0] = mlb_lgr[0] = mlb_lgm[0] = mlb_lgk[0] = 0;
+		mlb_lgt[0] = mlb_lgl[0] = mlb_lgr[0] = mlb_lgm[0] = mlb_lgk[0] = mlb_lgx[0] = 0;
 		rows = json_find_object_child(root, "boards");
 		n = json_get_length(rows);
 		for (i = 0; i < min(4096, n); i = i + 1)
@@ -664,8 +685,7 @@ float(float id, float code, string body) Mlb_AuxReply =
 		}
 		mlb_course_known = TRUE;
 		mlb_course_failed = FALSE;
-		for (i = 0; i < mlb_lgn; i = i + 1)
-			if (mlb_lgt[i] == mlb_track && mlb_lgl[i] == mlb_leg) mlb_legscroll_y = max(0, (i - 2) * MLB_LEG_H);
+		Mlb_IncludeSelection();
 	}
 	else
 	{
@@ -797,7 +817,7 @@ float() Mlb_IsOpen = { return mlb_open; };
 
 void(string why) Mlb_Close =
 {
-	mlb_backstats = mlb_backgame = FALSE;
+	mlb_backprogress = mlb_backstats = mlb_backgame = FALSE;
 	if (!mlb_open)
 		return;
 	if (mlb_race != "")
@@ -833,11 +853,16 @@ void(string why) Mlb_Close =
 
 void(string why) Mlb_Back =
 {
-	local float stats, game;
+	local float stats, game, progress;
 	stats = mlb_backstats;
+	progress = mlb_backprogress;
 	game = mlb_backgame;
 	Mlb_Close(why);
-	if (stats) menu_screen = SCREEN_STATS;
+	if (stats)
+	{
+		menu_screen = SCREEN_STATS;
+		if (progress) Profile_Page(4);
+	}
 	else if (game && clientstate() == 2) m_close();
 };
 
@@ -1373,13 +1398,12 @@ float(float li, float ms) Mlb_GroupOf =
 */
 void() Mlb_LegsFromGroups =
 {
-	local float i, j, have;
+	local float i, j;
 
 	if (mlb_course_known || mlb_course_req || !mlb_course_failed || mlb_greq || mlb_gat < 0)
 		return;
 	mlb_lgn = 1;
 	mlb_lgt[0] = mlb_lgl[0] = mlb_lgr[0] = mlb_lgm[0] = mlb_lgk[0] = mlb_lgx[0] = 0;
-	have = (mlb_track == 0 && mlb_leg == 0);
 	for (i = 0; i < mlb_gn; i = i + 1)
 	{
 		j = (mlb_gt[i] == 0 && mlb_gl[i] == 0) ? 0 : mlb_lgn;
@@ -1390,19 +1414,10 @@ void() Mlb_LegsFromGroups =
 		}
 		mlb_lgt[j] = mlb_gt[i]; mlb_lgl[j] = mlb_gl[i];
 		mlb_lgr[j] = mlb_lgm[j] = mlb_lgk[j] = mlb_lgx[j] = 0;
-		if (mlb_gt[i] == mlb_track && mlb_gl[i] == mlb_leg) have = TRUE;
-	}
-	if (!have)
-	if (mlb_lgn < MLB_LEGS)
-	{
-		mlb_lgt[mlb_lgn] = mlb_track; mlb_lgl[mlb_lgn] = mlb_leg;
-		mlb_lgr[mlb_lgn] = mlb_lgm[mlb_lgn] = mlb_lgk[mlb_lgn] = mlb_lgx[mlb_lgn] = 0;
-		mlb_lgn = mlb_lgn + 1;
 	}
 	mlb_course_known = TRUE;
 	mlb_legs_grouped = TRUE;
-	for (i = 0; i < mlb_lgn; i = i + 1)
-		if (mlb_lgt[i] == mlb_track && mlb_lgl[i] == mlb_leg) mlb_legscroll_y = max(0, (i - 2) * MLB_LEG_H);
+	Mlb_IncludeSelection();
 	print(sprintf("^5board:^7 legs from groups: %g\n", mlb_lgn));
 };
 

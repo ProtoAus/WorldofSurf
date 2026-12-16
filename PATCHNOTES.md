@@ -27,6 +27,12 @@
 - Robots carry your equipped weapon. The left glove can still skim a ramp, even with the Scout or a portal gun.
 - Watch other players swing, fire and reload, with positional sounds, flashes and impact sparks. Try weapon_reload with a pistol or Scout for a cosmetic reload.
 
+### P2411 Find your next course
+
+- Open Maps > List or the website leaderboard to compare finishers, records and personal bests. Pick a progress strip to open a main, stage or bonus leaderboard.
+- Profile > Progress shows your clean World of Surf times. Filter for missing mains, stages or bonuses. One left finds maps you started that need just one more time. Checkpoints are not separate courses.
+- Choose Auto, Web or Wide for Maps and profiles. If the wider table needs the space, Friends and chat stay available on Lobbies. Cards and Auto remain the defaults.
+
 ### P2410 Robot oil and ramp sparks
 
 - Robot crashes now leave dark oil by default. In Ragdoll > Effects, adjust Oil thickness, turn spills off or bring back the occasional blue and green coolant.

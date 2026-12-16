@@ -37,7 +37,7 @@ float(vector pos, float rh) Mrow_Switch =
 		id = k ? "cs_viewlist" : "cs_viewcards";
 		lbl = k ? "List" : "Cards";
 		UK_Seg(id, p - '2 2 0', [MSW_W + 4, MSW_H + 4], lbl, 12, k == ms_dense);
-		sui_tooltip_for(id, k ? "A compact list: one line a map, no pictures or record times."
+		sui_tooltip_for(id, k ? "A sortable list with WOS clean times and course progress in Default."
 		                      : "Cards: a picture and your times for each map.", 2);
 		if (sui_is_released(id))
 		if (k != ms_dense)
@@ -133,6 +133,8 @@ void(vector p, float idx, float real, float er, string have) Mrow_Action =
   Everything but the name is dropped as the row narrows.  Odd rows are shaded as the
   leaderboard's are (Mlb_DrawRow).
 */
+float cr_show;
+void(vector rp, vector rs, float idx, float real, float er, float hot) Course_Row;
 void(vector rp, vector rs, float idx, float real, float er, float on, float hot) Mrow_Draw =
 {
 	local float gs, gx, a, x, right, ty, ts, w, namew, mn, stages, bonus, pop, neww;
@@ -145,6 +147,11 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 	else if (idx & 1)
 		sui_fill(rp, rs, COL_ROW, 0.6, 0);
 
+	if (cr_table && cr_show)
+	{
+		Course_Row(rp, rs, idx, real, er, on || hot);
+		return;
+	}
 	gs = Mgs_Row(real);
 	gx = Mgs_Gx(real);
 	a = gx ? 0.5 : 1;

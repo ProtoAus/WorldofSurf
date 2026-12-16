@@ -512,6 +512,9 @@ void() MSet_Scene =
 	cur = cvar("milk_react");
 	hit = MSet_Seg("mv_r", cy, "off|normal|wild", cur <= 0 ? 0 : (cur < 1.5 ? 1 : 2));
 	if (hit >= 0) MM_Seta("milk_react", (hit == 0) ? "0" : ((hit == 1) ? "1" : "2"));
+	cy = MSet_Row("Maps and profile width", "Web or Wide gives tables priority over the chat panel");
+	hit = MSet_Seg("set_menuwidth", cy, "Auto|Web|Wide", cvar("ui_menu_width"));
+	if (hit >= 0) MM_Seta("ui_menu_width", ftos(hit));
 	cy = MSet_Row("Menu panels", "Flat, or on a slab in the 3D scene");
 	hit = MSet_Seg("mv_p", cy, "flat|in the world", MM_InWorld() ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_panels", ftos(hit));

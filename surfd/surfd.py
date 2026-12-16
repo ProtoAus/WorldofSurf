@@ -2767,6 +2767,9 @@ def map_index_cached():
 
 def maps_reset():
     """Drop the cached library.  For tests, and for a future admin control."""
+    with _course_lock:
+        _courses.clear()
+        _course_zone.cache_clear()
     with _join_names_lock:
         _join_names_cache.clear()
     with _maps_lock:
@@ -5665,6 +5668,8 @@ def _ban_late(db, player):
 @app.route("/api/board", methods=["GET", "POST"])
 def board():
     if request.method == "POST":
+        if request.args.get("courses") == "1":
+            return fail(405, "method not allowed")
         return board_fetch_request() if request.args.get("fetch") == "1" else ksf_topup_request()
     now = int(time.time())
 
@@ -5690,6 +5695,8 @@ def board():
         return game_maplist()
     if "recent" in request.args:
         return game_recent(request.args, now)
+    if request.args.get("courses") == "1":
+        return course_page(now, game=True)
     if request.args.get("players") is not None:     # Patch 662: see game_players
         return game_players(request.args.get("players"), now)
     if request.args.get("cards") is not None:      # P1062: visible map-card batch
@@ -9566,6 +9573,268 @@ def game_recent(args, now):
     body = dict(v=1, recent=kind, player=who or '', only=only, offset=offset,
                 more=int(len(rows) > limit), rows=rows[:limit])
     return Response(game_json(body), mimetype='application/json')
+
+
+# One snapshot for every player and both surfaces. Pages and unknown handles
+# never grow the cache or start their own library scan.
+COURSE_PAGE = 400
+COURSE_TTL = 30
+_course_lock = threading.Lock()
+_courses = {}
+
+
+def _course_meta():
+    """Exact-build display hints. Counts alone do not prove a playable course."""
+    try:
+        with open(_race_mapmeta(), 'rb') as fh:
+            data = fh.read(CATALOGUE_MAX + 1)
+        if len(data) > CATALOGUE_MAX:
+            return {}
+        lines = data.decode('utf-8').splitlines()
+    except (OSError, UnicodeError):
+        return {}
+    out = {}
+    for line in lines:
+        f = line.split()
+        if len(f) < 10 or f[0] != 'meta' or not clean_map(f[1]):
+            continue
+        author = ''
+        if len(f) > 12 and f[12] != '-' and re.fullmatch(r'[a-zA-Z0-9_.-]{1,64}', f[12]):
+            # tools/mapmeta.py author_token: _ space, .hh one UTF-8 byte.
+            raw = re.sub(rb'\.([0-9a-fA-F]{2})', lambda m: bytes([int(m[1], 16)]),
+                         f[12].replace('_', ' ').encode('ascii'))
+            author = clean_text(raw.decode('utf-8', 'replace'), 64).replace('^', '')
+        kind = {'0': 'staged', '1': 'linear'}.get(f[3], '')
+        ksf = strict_int(f[11], 1, 20) if len(f) > 11 else None
+        out[f[1].lower()] = (kind, strict_int(f[2], 1, 20) or ksf or 0, author,
+                             strict_int(f[4], 0, MAX_LEG) or 0, strict_int(f[5], 0, MAX_TRACK) or 0)
+    return out
+
+
+def _course_segments(track, sizes):
+    """Validate the timing geometry, counting logical checkpoints, not regions."""
+    zones = track['zones']
+    segments = zones['segments']
+    if not isinstance(segments, list) or not 1 <= len(segments) <= MAX_LEG:
+        raise ValueError('bad segments')
+    gates = [zones['end']]
+    for segment in segments:
+        cps = segment['checkpoints']
+        if not isinstance(cps, list) or not 1 <= len(cps) <= 128:
+            raise ValueError('bad checkpoints')
+        gates.extend(cps)
+    for gate in gates:
+        regions = gate['regions']
+        if not isinstance(regions, list) or not 1 <= len(regions) <= 128:
+            raise ValueError('missing regions')
+        for region in regions:
+            points = region['points']
+            if not isinstance(points, list) or not 3 <= len(points) <= 128:
+                raise ValueError('bad polygon')
+            values = [region['bottom'], region['height']]
+            for p in points:
+                if not isinstance(p, list) or len(p) != 2:
+                    raise ValueError('bad point')
+                values.extend(p)
+            if any(type(v) not in (int, float) or not -1e7 <= v <= 1e7 for v in values):
+                raise ValueError('bad coordinate')
+            area = sum(x * points[i-1][1] - y * points[i-1][0] for i, (x, y) in enumerate(points))
+            if region['height'] <= 0 or abs(area) < 1e-6:
+                raise ValueError('collapsed region')
+            sizes.append(len(points))
+    return len(segments), len(gates) - 1 - len(segments)
+
+
+def _course_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError('ambiguous zone keys')
+    return obj
+
+
+@functools.lru_cache(maxsize=4096)
+def _course_zone(path, stamp):
+    """Hold only the inventory, not the zone document. Never borrow another build's zones."""
+    try:
+        with open(path, 'rb') as fh:
+            body = fh.read(262145)
+        if len(body) > 262144:
+            return None
+        doc = json.loads(body.decode('utf-8-sig'), object_pairs_hook=_course_object)
+        if type(doc['formatVersion']) is not int or doc['formatVersion'] != 1:
+            return None
+        tracks = doc['tracks']
+        sizes = []
+        count, cp = _course_segments(tracks['main'], sizes)
+        bonuses = tracks.get('bonuses', [])
+        if bonuses is None:
+            bonuses = []
+        if not isinstance(bonuses, list) or len(bonuses) > 16:
+            return None
+        strip = ''
+        for bonus in bonuses:
+            if bonus is None or bonus == {}:      # Zone_TrackExists: an empty slot is legal
+                strip += '-'
+                continue
+            try:
+                _course_segments(bonus, sizes)
+                strip += '0'
+            except (ValueError, TypeError, KeyError):
+                strip += '?'
+        # sh_zones.qc loads the courses before global regions and skips
+        # regions that exceed its tables. Don't count those as known misses.
+        if len(sizes) > 256 or sum(sizes) > 2048:
+            return None
+        return count, cp, strip
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+
+
+def _lobby_zone_dirs():
+    # Dedicated SV_ZoneLoad: local before online; each QC path tries
+    # data/ across the mounts before the ordinary gamedir paths. Curated
+    # belongs to hosted games, not the public clean boards.
+    game = os.path.join(setting('SURFD_GAME', '/srv/nvme/ftesurf-server/game'), 'ftesurf')
+    mom = os.path.dirname(os.path.normpath(MAPS_DIR))
+    for folder in ('local', 'online'):
+        for mount in (game, mom):
+            yield os.path.join(mount, 'data', 'maps', 'zones', folder)
+        if folder == 'local':
+            yield ZONES_LOCAL_DIR
+            yield ZONES_LIBRARY_DIR
+            yield ZONES_MOMLOCAL_DIR
+        else:
+            yield os.path.join(game, 'maps', 'zones', folder)
+            yield ZONES_DIR
+
+
+def _course_inventory(db, names):
+    try:
+        listing = {r['map']: r for r in mapmanifest.read_list(mapmanifest.LIST_PATH)}
+    except (OSError, ValueError):
+        listing = {}
+    # A library listing suffices: no cold timer scan of every BSP. A timer
+    # brush alone would not tell us which tracks or segments it supplies.
+    # /board/api/map needs board rows or a zoned BSP. The web map feed
+    # supplies additional valid links (e.g. imported-only and brush timers).
+    bsps = set(_join_names(MAPS_DIR, '.bsp'))
+    files = zone_file_index()
+    readable = names | (bsps & files)
+    names = names | set(listing) | bsps
+    names -= mapmanifest.disabled(db, names, files)
+    paths = {}
+    for directory in dict.fromkeys(_lobby_zone_dirs()):
+        for name, (_, leaf) in _join_names(directory, '.json').items():
+            paths.setdefault(name, os.path.join(directory, leaf))
+    meta, tiers = _course_meta(), map_tiers() or {}
+    for name in sorted(names):
+        dl = listing.get(name, {})
+        if dl.get('ahop_only') or clean_map(name) != name:
+            continue
+        kind, tier, author, ns, nb = meta.get(name, ('', 0, '', 0, 0))
+        tier = tiers.get(name) or tier or strict_int(dl.get('tier'), 1, 20) or 0
+        zone = None
+        if name in paths:
+            try:
+                st = os.stat(paths[name])
+                zone = _course_zone(paths[name], (st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size))
+            except OSError:
+                pass                    # unreadable override: never use a lower file
+        if zone:
+            count, cp, bonuses = zone
+            kind = 'staged' if count > 1 else 'linear'
+            main, stages = '0', '0' * count if count > 1 else ''
+        else:
+            main, cp, stages, bonuses = '?', 0, '?' * max(ns, 1), '?' * max(nb, 1)
+        yield dict(map=name, board=name in readable, type=kind, tier=tier, author=author, cp=cp,
+                   main=main, stages=stages, bonuses=bonuses, finishers=0, wr=0)
+
+
+def _course_build(db):
+    # runs_live excludes the multi-million-row imported archive. The runs
+    # primary key gives exactly one PB per player on each selected board.
+    imported = ', '.join("'%s'" % t for t in TIERS_IMPORTED)
+    records = db.execute(
+        'SELECT map, track, leg, player, millis FROM runs INDEXED BY runs_live'
+        f' WHERE tier NOT IN ({imported}) AND tier=? AND style=? AND millis>0'
+        ' AND ((track=0 AND leg BETWEEN 0 AND ?) OR (leg=0 AND track BETWEEN 1 AND ?))'
+        ' ORDER BY map, track, leg, ' + BOARD_ORDER, (TIER_RANKED, STYLE_CLEAN, MAX_LEG, MAX_TRACK))
+    boards, players = {}, {}
+    for name, track, leg, player, ms in records:
+        board = boards.setdefault(name, {})
+        mine = players.setdefault(player, {})
+        if not (track or leg):
+            n, wr = board.get('main', (0, ms))
+            board['main'] = n + 1, wr
+            mine[name] = ms, n + 1
+        else:
+            key = 'bonuses' if track else 'stages'
+            bit = 1 << ((track or leg) - 1)
+            board[key] = board.get(key, 0) | bit
+            mine[name, key] = mine.get((name, key), 0) | bit
+    rows = list(_course_inventory(db, set(boards)))
+    for row in rows:
+        board = boards.get(row['map'], {})
+        if 'main' in board:
+            row['main'] = '0'
+            row['finishers'], row['wr'] = board['main']
+        for key in ('stages', 'bonuses'):
+            # A clean standing PB proves its own course, not the intervening
+            # IDs or the size of an otherwise unknown inventory.
+            bits = board.get(key, 0)
+            strip = row[key].ljust(bits.bit_length(), '?')
+            merged = ''.join('0' if bits >> i & 1 else c for i, c in enumerate(strip))
+            if '?' in strip and '?' not in merged:
+                merged += '?'
+            row[key] = merged
+    return rows, players
+
+
+def _course_row(row, mine):
+    name = row['map']
+    if mine is None:
+        # 'u' is a real course with no player selected. '?' is unresolved
+        # inventory, never an ordinal or an invitation to invent a link.
+        return dict(row, pb=0, rank=0, **{k: row[k].replace('0', 'u') for k in ('main', 'stages', 'bonuses')})
+    pb, rank = mine.get(name, (0, 0))
+    out = dict(row, pb=pb, rank=rank, main='1' if pb else row['main'])
+    for key in ('stages', 'bonuses'):
+        bits = mine.get((name, key), 0)
+        if bits:
+            out[key] = ''.join('1' if bits >> i & 1 else c for i, c in enumerate(row[key]))
+    return out
+
+
+def course_page(now, *, game):
+    who = request.args.get('player', '')
+    if who and not re.fullmatch(r'[0-9a-f]{%d}' % WEB_HANDLE_LEN, who):
+        if not game or not re.fullmatch(r'[0-9a-f]{8}', who):
+            return fail(400, 'bad player')
+    limit = clamp_int(request.args.get('limit'), 1, COURSE_PAGE, COURSE_PAGE)
+    offset = clamp_int(request.args.get('offset'), 0, 1000000, 0)
+    try:
+        db = get_db()
+        _, player = _game_player(db, who, now)
+        with _course_lock:
+            if not _courses or not _within(_courses['at'], time.monotonic(), COURSE_TTL):
+                _courses.update(data=_course_build(db), at=time.monotonic())
+            rows, players = _courses['data']
+    except sqlite3.Error:
+        log.exception('course catalogue db error')
+        return fail(500, 'storage error')
+    mine = players.get(player, {}) if player is not None else None
+    body = dict(v=1, source='wos', style=STYLE_CLEAN, requested_player=who, player_known=mine is not None,
+                offset=offset, more=offset + limit < len(rows),
+                rows=[_course_row(row, mine) for row in rows[offset:offset + limit]])
+    return Response(game_json(body), mimetype='application/json', headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/board/api/courses')
+def web_courses():
+    now = int(time.time())
+    if not rate_ok(rate_key(), now, WEB_RATE_MAX, 'web'):
+        return fail(429, 'rate limited')
+    return course_page(now, game=False)
 
 
 def game_completed(who, now, source=None):

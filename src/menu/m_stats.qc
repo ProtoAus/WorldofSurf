@@ -15,6 +15,7 @@ float  ms_btab, ms_btrack, ms_bleg, ms_btop;
 
 void(string who) MStats_SetOther =
 {
+	Course_Close();
 	if (ms_pf_zoned) strunzone(ms_pf_other);
 	ms_pf_other = ""; ms_pf_zoned = FALSE;
 	ms_inv = ms_friends_pending = FALSE;
@@ -263,6 +264,7 @@ void(vector size) MStats_Draw =
 
 	y0 = y0 + 12;
 	if (!me && pf_recent_tab == 3) Profile_Page(0);
+	if (cr_sheet && (pf_recent_tab != 4 || strcasecmp(cr_who, who))) Course_Close();
 	Profile_DrawStats([pad, y0], [size_x - pad * 2, size_y - pad - y0], ttl, tsz, hint, me);
 	ms_friends_drawn = (me && pf_recent_tab == 3);
 	// The search's list LAST: over everything, and the element sui answers for.

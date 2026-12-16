@@ -208,9 +208,25 @@ void() MH_Poll =
 	if (!mh_req) { MH_Failed(); mh_next = time + 30; }
 };
 
+// Match the website's usable table, not the entire window including the rail.
+// Only Maps and profiles may trade the rail for space. Home always has chat.
+float() MH_FocusWidth =
+{
+	local float mode;
+	if (menu_screen != SCREEN_CREATE && menu_screen != SCREEN_STATS) return 0;
+	mode = cvar("ui_menu_width");
+	if (mode == 1) return 1060 + 32;
+	if (mode == 2) return 1180 + 32;
+	return 0;
+};
+
 vector(vector screensize) MH_ShellSize =
 {
-	return [min(1660, screensize_x - 24), min(972, screensize_y - 56)];
+	local float w, target;
+	w = min(1660, screensize_x - 24);
+	target = MH_FocusWidth();
+	if (target) w = min(w, w < target + 272 ? target : target + 412);
+	return [w, min(972, screensize_y - 56)];
 };
 
 vector(vector screensize) MH_ShellOrigin =
@@ -285,8 +301,18 @@ void(vector screensize) MH_Tabs =
 		else if (i == 5) { if (!ui_synth()) localcmd("quit\n"); }
 		else menu_screen = target;
 	}
-	sui_pop_frame();
 	Font_Set(ui_font_ui);
+	if (floor((screensize_x - total) * 0.5) >= 190)
+	if (menu_screen == SCREEN_MAIN || menu_screen == SCREEN_CREATE || menu_screen == SCREEN_STATS)
+	{
+		i = UK_Segs("home_width", [screensize_x - UK_SegsW("Auto|Web|Wide", 3, 14, 16) - 4,
+			floor((mh_header_size_y - 28) * 0.5)], 28, "Auto|Web|Wide", 3, cvar("ui_menu_width"), 14, 16);
+		if (i >= 0) localcmd(sprintf("seta ui_menu_width %g\n", i));
+		sui_tooltip_for("home_width0", "Maps and profiles: automatic width with the social panel.", 2);
+		sui_tooltip_for("home_width1", "Website width (1060). If space is tight, chat stays on Lobbies.", 2);
+		sui_tooltip_for("home_width2", "Wider tables (1180). If space is tight, chat stays on Lobbies.", 2);
+	}
+	sui_pop_frame();
 };
 
 // Fit the complete directory, never a virtualized window into it.
@@ -741,6 +767,9 @@ void(vector p, vector size) MH_Stats =
 
 vector(vector size) MH_ContentSize =
 {
+	local float target;
+	target = MH_FocusWidth();
+	if (target) return [min(target, size_x), size_y];
 	return [size_x - min(400, max(260, floor(size_x * 0.28))) - 12, size_y];
 };
 
