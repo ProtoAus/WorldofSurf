@@ -947,7 +947,7 @@ void (vector pos, string samp, float vol, float atten) ambientsound = #74;
   channel 0 mixes rather than replaces, so there is no single channel to stop.
   Used by SV_AmbientStop for ambient_generic's StopSound input.
 */
-void(entity ent, float channel) stopsound = #0:stopsound;
+void(entity ent, float channel, optional float flags) stopsound = #0:stopsound; // P2409: optional SOUNDFLAG_UNICAST
 string(string str) precache_model2 = #75;
 string(string str) precache_sound2 = #76;
 string(string str) precache_file2 = #77;

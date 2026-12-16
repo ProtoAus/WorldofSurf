@@ -174,6 +174,7 @@ void() EndFrame =
 		SV_CoastDoorResolveBlock();
 	if (vbsp_fun_child_count)
 		SV_FunhouseFollowers();
+	if (puzzle_active) SV_PuzzleFrame();
 	if (lody_train_n)
 		SV_LodyFollowers();
 	SV_TimerFinishFrame();
@@ -283,6 +284,7 @@ void() StartFrame =
 		SV_PropStaticMissing();     // P1604: into propmiss before the report prints it
 		SV_PropCascadeCasters();    // P1760: before the report prints its count
 		SV_EntityReport();
+		if (puzzle_active) SV_LodyRooms();
 
 		/*
 		  BUILD 47: and the zone loader wants exactly the same guarantee.

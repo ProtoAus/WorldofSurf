@@ -1,5 +1,10 @@
 # AGENT_NOTES.md
 
+## P2409 private puzzle rooms (16 Dec 2026)
+
+- `*puzzle_slots` is the engine's capability, `fs_puzzles` is whether this map actually opted in. Always parenthesize the entire boolean expression in QC. An older server engine must not create overlapping private collision. Verify the literal shared fallback as well as a different map checksum. Use separate processes: split-screen seats share one prediction list. Use `tools/p2409rooms.py` with three developer logs, not a single-client demo.
+- Enroll only a reviewed graph after late linking. Retire parts in place; never `remove()` a live room member or orphan its shared I/O rows. Reset copies the original over the same edict, so rebuild intra-room links and send initial effects even when no input has fired. Keep per-player gates, paths and clocks with the room, never in globals. For a new graph, review output ownership, parent links and delayed inputs, run a full-attempt reset and a slot reuse, and measure the edict/tick cost before lobby rollout.
+
 ## P2406 missing textures: check the player's local report first (16 Dec 2026)
 
 - For a Source map warning, read the affected client's `ftesurf/data/missing/<map>.txt` (on this Linux workspace, check `WOS-Client/ftesurf` and `WOS/ftesurf`, not a scratch worktree). To triage an unnamed map, sort the reports by modification time and check the recorded map and load time. P2406 reports finish with `// end`; a missing footer means the write may be incomplete. Older two-header P1460 files can outlive a release until a fresh map load. Keep the files local.

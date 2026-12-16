@@ -21,6 +21,11 @@
 
 ## next
 
+### P2409 Play surf_lodypreview side by side
+
+- Everyone on the same server gets their own lift, puzzle doors, portal flash, boiler and train timing. Restarting no longer changes somebody else's puzzle.
+- Spectate a friend to see their puzzle, then return to your own. Private rooms require separate game connections, not split screen.
+
 ### P2407 Find a mapper's maps and browse friends and history
 
 - Search Maps by map name or mapper, including co-creators. In Default, search across Surf, Bhop and Climb/KZ or choose one mode. Clear the search to return to your usual mode.

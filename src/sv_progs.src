@@ -24,6 +24,7 @@ server/sv_template.qc       // P1425: point_template / env_entity_maker
 server/sv_gameui.qc         // P1428: trigger_look, game_ui, breakable health, prop skins
 // P732: consumes entity pad fields, exposes lifecycle helpers to timer/player.
 server/sv_monolith.qc
+server/sv_puzzle.qc         // P2409: private Source entity rooms
 server/sv_lody.qc           // surf_lodypreview: puzzle movers, lamps and contacts
 server/sv_zones.qc
 

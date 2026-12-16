@@ -979,7 +979,7 @@ void() Lobby_Precache =
 float() Tour_Owns;
 void(entity p) Lobby_ApplyDimensions =
 {
-	if ((lobby_on && lobby_nocollide) || Tour_Owns())
+	if (puzzle_active || (lobby_on && lobby_nocollide) || Tour_Owns())
 	{
 		p.dimension_solid = 2;
 		p.dimension_hit   = 1;

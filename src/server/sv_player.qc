@@ -231,6 +231,7 @@ void() PutClientInServer =
 	self.classname   = "player";
 	self.health      = 100;
 	if (lody_map) SV_LodyPlayerReset(self);
+	if (puzzle_active) SV_PuzzleSpawn(self);
 	self.takedamage  = DAMAGE_NO;
 	self.solid       = SOLID_SLIDEBOX;
 	self.movetype    = MOVETYPE_WALK;
@@ -463,6 +464,7 @@ void() ClientDisconnect =
 	SV_PeAbandon(self, "as the player left (disconnect, kick, timeout, join/observe or a server stop)");     // P1552
 	SV_CrClose(self);                  // P1418
 	SV_PeForget(self);                 // P1238: its command ring
+	if (puzzle_active) SV_PuzzleDrop(self);
 	SV_PcForget(self);                 // P1211: delayed rows counting this player's commands
 	self.bank_attempt = 0i;
 	SV_StagePruneDue(self);             // Patch 998: a stage's prune still queued
@@ -2177,7 +2179,8 @@ void(string cmd) SV_ParseClientCommand =
 		local float nn;
 		nn = 0;
 		for (en = nextent(world); en; en = nextent(en))
-			if (en.targetname != "" && SV_NamesMatch(argv(1), en.targetname))
+			if ((!en.puzzle_slot || en.puzzle_slot == num_for_edict(self)) &&
+			    en.targetname != "" && SV_NamesMatch(argv(1), en.targetname))
 			{
 				nn = nn + 1;
 				if (nn <= 16)

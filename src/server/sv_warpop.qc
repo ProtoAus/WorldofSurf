@@ -711,6 +711,9 @@ void(entity e) SV_WarpOpPublish =
 entity  tp_chain;               // every live trigger_teleport, relinked each second
 float   tp_chain_at;
 
+// Private room reset restores the spawn image, not the old chain links.
+void() SV_TpChainInvalidate = { tp_chain_at = 0; };
+
 void(entity e) SV_TpEyeDetach =
 {
 	if (e.tp_eye == world)
@@ -772,6 +775,8 @@ void(entity e) SV_TpEyeThink =
 		if (wasfreed(t))
 			continue;
 		if (!SV_TpIsTele(t) || t.solid == SOLID_NOT)
+			continue;
+		if (t.puzzle_slot && t.puzzle_slot != num_for_edict(e))
 			continue;
 		if (SV_Key2(t.StartDisabled, t.startdisabled))
 			continue;

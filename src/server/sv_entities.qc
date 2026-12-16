@@ -1578,9 +1578,22 @@ float() SV_FunhouseSlider;
 entity vbsp_fun_children[3];
 float vbsp_fun_child_count;
 
+// P2409: zero is the normal shared world. A nonzero slot is set only
+// by SV_PuzzleSpawn on an engine advertising the matching physics filter.
+.float puzzle_slot, puzzle_view;
+.entity puzzle_parts, puzzle_next, puzzle_caller;
+float puzzle_active;
+void(entity e, float on) SV_PuzzleSound;
+void(entity p) SV_PuzzleDrop;
+void(entity p) SV_PuzzleSpawn;
+void(entity e) SV_PuzzleRetire;
+void(entity p) SV_LodyPlayerReset;
+void() SV_PuzzleFrame;
+
 // Revision-scoped Source puzzle support (sv_lody.qc). No admission by map name alone.
 float lody_map;
 entity lody_beam_gate;
+.entity lody_myhinge, lody_myslider, lody_riders;
 .float lody_beam_until, lody_rate, lody_cap;
 .string lody_from, lody_to;
 void() SV_LodyReset;
@@ -2873,7 +2886,7 @@ float(entity t, entity act, string then) SV_BreakableBreakThen =
 {
 	if (!t.vbsp_brk)
 		return FALSE;
-	if (!vbsp_mapedit_ok)
+	if (!vbsp_mapedit_ok && !(t.puzzle_slot && then == ""))
 	{
 		dprint(sprintf("break: %s %s held on a lobby (lobby_mapedits 0)\n", t.classname, t.model));
 		return FALSE;
@@ -2887,7 +2900,10 @@ float(entity t, entity act, string then) SV_BreakableBreakThen =
 	if (!wasfreed(t) && t.vbsp_sp_motor && t.vbsp_sp_motor.vbsp_sp_body == t)
 		SV_MotorSync(t.vbsp_sp_motor, world);	// P1726: the broken body takes its drawing with it
 	if (!wasfreed(t))
-		remove(t);
+	{
+		if (t.puzzle_slot) SV_PuzzleRetire(t);
+		else remove(t);
+	}
 	return TRUE;
 };
 void(entity t, entity act) SV_BreakableBreak = { SV_BreakableBreakThen(t, act, ""); };
@@ -4137,7 +4153,7 @@ void(entity t) SV_IOCancelPending =
 	{
 		nx = find(d, classname, "vbsp_iodelay");	// captured BEFORE the remove
 		if (d.owner)
-		if (d.owner.owner == t)
+		if ((d.puzzle_caller ? d.puzzle_caller : d.owner.owner) == t)
 			remove(d);
 	}
 	t.vbsp_relay_wait = FALSE;
@@ -4744,7 +4760,8 @@ void(entity t) SV_AmbientStop =
 	}
 	// PF_StopSound sends a null sample on the channel, reliably, to everyone
 	// (pr_cmds.c:9015-9021) -- so it reaches the same set a reliable loop did.
-	stopsound(t.vbsp_snd_src, CHAN_VOICE);
+	if (t.puzzle_slot) SV_PuzzleSound(t, FALSE);
+	else stopsound(t.vbsp_snd_src, CHAN_VOICE);
 };
 
 void(entity t) SV_AmbientPlay =
@@ -4788,7 +4805,8 @@ void(entity t) SV_AmbientPlay =
 	if (t.vbsp_snd_loop)
 		fl = SOUNDFLAG_FORCELOOP;
 
-	sound(t.vbsp_snd_src, CHAN_VOICE, t.vbsp_snd_wav, t.vbsp_snd_vol,
+	if (t.puzzle_slot) SV_PuzzleSound(t, TRUE);
+	else sound(t.vbsp_snd_src, CHAN_VOICE, t.vbsp_snd_wav, t.vbsp_snd_vol,
 	      t.vbsp_snd_atten, t.vbsp_snd_pitch, fl);
 
 	if (t.vbsp_snd_loop && !t.vbsp_snd_on)
@@ -4821,7 +4839,7 @@ void(entity pl) SV_AmbientResend =
 	for (e = find(world, classname, "ambient_generic"); e;
 	     e = find(e, classname, "ambient_generic"))
 	{
-		if (!e.vbsp_snd_on)
+		if (!e.vbsp_snd_on || e.puzzle_slot)
 			continue;
 		msg_entity = pl;
 		sound(e.vbsp_snd_src, CHAN_VOICE, e.vbsp_snd_wav, e.vbsp_snd_vol,
@@ -5691,6 +5709,11 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 	}
 	if (in == "kill")
 	{
+		if (t.puzzle_slot)
+		{
+			SV_PuzzleRetire(t);
+			return;
+		}
 		if (t.SendEntity == SV_TrkSend)
 			SV_TrkKillRiders(t);        // P1378: Source removes a parent's children with it
 		SV_SpKillKids(t);               // P1387
@@ -6337,11 +6360,15 @@ void(entity o, entity act) SV_IODeliver =
 		return;
 	}
 
-	// Source fires an input at EVERY entity carrying the targetname.
+	// Source fans out within the activator's instance, not into every
+	// other copy of a named door. Delayed rows carry the original actor.
 	while (t)
 	{
-		vbsp_io_value = val;
-		SV_ApplyInput(t, o, act);
+		if (!t.puzzle_slot || (act && t.puzzle_slot == num_for_edict(act)))
+		{
+			vbsp_io_value = val;
+			SV_ApplyInput(t, o, act);
+		}
 		t = SV_FindByName(tn, t);
 	}
 	vbsp_io_value = "";
@@ -6597,6 +6624,7 @@ void(entity src, string name, entity act) SV_FireOutputBody =
 		{
 			d = spawn();
 			d.classname = "vbsp_iodelay";
+			if (src.puzzle_slot) d.puzzle_caller = src; // a shared row's owner is its template
 			d.owner = o;
 			d.enemy = act;
 			SV_BankSnapshot(d);
@@ -6948,6 +6976,13 @@ void(entity p, float warp, string why) SV_MapStateReset =
 		bit = (int)1 << (int)n;
 	if (warp && vbsp_pstate_map)
 		SV_TouchRelocate(p);
+	// The caller excludes same-box reconciliation, stage restarts and
+	// handovers. A new full attempt must not inherit a delayed puzzle row.
+	if (puzzle_active && p.puzzle_parts)
+	{
+		if (lody_map) SV_LodyPlayerReset(p);
+		SV_PuzzleSpawn(p);
+	}
 	keepn = keepc = FALSE;
 	if (!warp)
 	{
@@ -7745,7 +7780,7 @@ void() SV_EntityIOBuild =
 				e.vbsp_snd_src = o;
 		}
 
-		if (!(e.spawnflags & SF_AMBIENT_STARTSILENT))
+		if (!puzzle_active && !(e.spawnflags & SF_AMBIENT_STARTSILENT))
 			SV_AmbientPlay(e);
 	}
 
@@ -15542,7 +15577,7 @@ void() trigger_multiple_touch =
 		  entity that is supposed to have ceased to exist.  On the seven maps
 		  where end-touch IS the progression logic that would be a real misfire.
 		*/
-		if (vbsp_retrigger && bit)
+		if ((vbsp_retrigger || self.puzzle_slot) && bit)
 		{
 			self.vbsp_once_done  = self.vbsp_once_done | bit;
 			vbsp_pstate_map = TRUE;     // P1874
@@ -15554,6 +15589,7 @@ void() trigger_multiple_touch =
 
 		self.touch = SUB_Null;
 		self.solid = SOLID_NOT;
+		if (self.puzzle_slot) return;
 		self.think = SUB_Remove;
 		self.nextthink = time + 0.1;
 	}
@@ -16599,6 +16635,7 @@ void(void() spawnfunc) CheckSpawn =
 	local float nlate;
 
 	self.pg_contact = 0;            // P1929: only sv_portalgun.qc sets it; the loader fills any field a map key names
+	self.puzzle_slot = self.puzzle_view = 0; // never accept an ownership key from a BSP
 	if (GS_Map())                   // P1655: GoldSrc classes spawn in sv_goldsrc.qc; FALSE leaves this one here
 	if (GS_Spawn())
 		return;

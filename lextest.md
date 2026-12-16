@@ -15,9 +15,9 @@
 - Walk and run up and down a slope. Compare hip bounce against P2399 without losing planted contact. On a surf ramp watch the near boot and hand as you accelerate and jump away. Check the spark density and the three idle gestures by eye.
 - In third person, type `ghost` and fly away. The flyer has the tail; the runner is solid. Try noclip in and out of a run, check a second press returns, and check another player's ordinary noclip in a lobby.
 
-## P2404 surf_lodypreview (16 Dec)
+## P2409 surf_lodypreview (16 Dec, supersedes P2404's shared puzzle test)
 
-- Try a full run on the original 2007 preview with two players. Ride the lift, use the lower panel, check the short white flash against the author's video and try the same route again. Check a second player can retry after a boiler cycle, and compare the train crossings under real ping. The doors and their clocks are shared; the trip beams reset only their victim. Report the room and `viewpos` for any dead end.
+- On a P2409 server, play the original preview on separate connections. Try the whole route with a friend one puzzle behind. Watch them, then return. Compare the lamp timing with the author's video, listen for music or sound leaks, and check train crossings under real ping. Restart while they are riding. Report the room and `viewpos` of any dead end. Split screen is not private multiplayer.
 
 ## P2403 Bloom (16 Dec)
 
