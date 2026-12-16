@@ -174,6 +174,8 @@ void() EndFrame =
 		SV_CoastDoorResolveBlock();
 	if (vbsp_fun_child_count)
 		SV_FunhouseFollowers();
+	if (lody_train_n)
+		SV_LodyFollowers();
 	SV_TimerFinishFrame();
 	// P2291: flag writes from thinks reach STAT_FS_TIMERFLAGS too (client edicts come first, PF_clienttype).
 	for (p = nextent(world); p; p = nextent(p))
@@ -276,6 +278,7 @@ void() StartFrame =
 		SV_TrkResolve();            // P1378: before OnMapSpawn's inputs; P1390: after the sky marks
 		SV_FunhouseLink();
 		SV_EntityIOBuild();
+		if (lody_map) SV_LodyLink();
 
 		SV_PropStaticMissing();     // P1604: into propmiss before the report prints it
 		SV_PropCascadeCasters();    // P1760: before the report prints its count

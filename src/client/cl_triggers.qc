@@ -214,6 +214,7 @@ float  tg_c_casefix;                    // P1396: targets/landmarks repaired as 
 string tg_map;
 float  tg_needload;             // lump was not readable yet; Trig_Frame retries
 float  tg_funmove;              // Funhouse moving-hull flag at the last lump load
+float  tg_lody;                 // server moves the preview's parented teleports
 float  tg_gs;                   // P1655: the map is a GoldSrc BSP (*bspversion 30); Source maps read 0
 float  tg_hookseen;             // one-shot "hook alive" print, for tests
 
@@ -2653,6 +2654,7 @@ void() Trig_LoadForMap =
 	tf_clsdyn = tf_ctspawn = tf_tspawn = 0;
 	tg_sk_n = 0;
 	tg_needload = 0;
+	tg_lody = (serverkey("fs_lody") == "1" && serverkey("map") == "surf_lodypreview");
 	tg_gs = (serverkey("*bspversion") == "30");
 	io_n = 0;
 	io_over = 0;
@@ -2864,6 +2866,13 @@ void() Trig_LoadForMap =
 		// over a thousand unwired multiples.
 		else if (cn == "trigger_multiple" && io_n > pend0)
 			kind = TG_EVENT;
+		// No static reset at a train's editor pose, nor a shared prediction of
+		// the trip beams' player-local 250 ms gate. Keep all destination markers.
+		if (tg_lody && cn == "trigger_teleport" && (tparent != "" || mdl == "*111"))
+		{
+			TG_Skip(TG_SK_MOVING, cn, mdl);
+			continue;
+		}
 		// P1425: a template's member is not in the server's map until a ForceSpawn makes a copy, and a copy
 		// is the server's alone: predicting the lump's would snap back every touch, and a member logic_auto
 		// fires no OnMapSpawn there (cl_tplskip.qc).
@@ -3168,6 +3177,7 @@ void() Trig_Frame =
 	Trig_IOMapSpawn();
 	// P1655: the lump was read before *bspversion arrived (the race Patch 1037 notes above)
 	if ((serverkey("*bspversion") == "30") != tg_gs ||
+	    (serverkey("fs_lody") == "1" && serverkey("map") == "surf_lodypreview") != tg_lody ||
 	    (serverkey("fs_funmove") == "1" && serverkey("map") == "surf_funhouse_v1") != tg_funmove)
 		tg_needload = 1;
 	if (!tg_needload)

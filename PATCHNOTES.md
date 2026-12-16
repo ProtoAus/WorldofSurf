@@ -21,6 +21,11 @@
 
 ## next
 
+### P2404 Moving puzzles on surf_lodypreview
+
+- The starting lift carries you down and back. The portal room now flashes on cue instead of staying washed out.
+- Puzzle doors move, train resets follow the trains, and crossing a trip beam resets you instead of everyone in the room.
+
 ### P2402 Softer reflections on surf_olivia
 
 - Marble ramps on surf_olivia and other maps with the same lighting mismatch now keep a softer sheen instead of looking like mirrors. Other reflections keep their original strength.

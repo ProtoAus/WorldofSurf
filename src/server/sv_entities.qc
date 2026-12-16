@@ -1577,6 +1577,19 @@ float() SV_FunhouseSlider;
 .entity vbsp_fun_parent;
 entity vbsp_fun_children[3];
 float vbsp_fun_child_count;
+
+// Revision-scoped Source puzzle support (sv_lody.qc). No admission by map name alone.
+float lody_map;
+entity lody_beam_gate;
+.float lody_beam_until, lody_rate, lody_cap;
+.string lody_from, lody_to;
+void() SV_LodyReset;
+float() SV_LodySpawn;
+float(entity t, string in, string pm, entity act) SV_LodyInput;
+float(entity e) SV_LodyRepeat;
+void() SV_LodyButton;
+float(entity e, entity p) SV_LodyTrainChild;
+void(entity e, entity p) SV_LodyRide;
 //P1378: passable tracktrains, defined beside func_tracktrain below.
 float(entity t, string in, string pm) SV_TrkInput;
 float(entity to, float sf) SV_TrkSend;
@@ -1899,6 +1912,13 @@ void(string key, string value) ED_ParseUnknownEpair =
 	if (value == "")
 		return;
 
+	if (lody_map)
+	{
+		if (key == "LightningStart") { self.lody_from = strcat(value); return; }
+		if (key == "LightningEnd")   { self.lody_to = strcat(value); return; }
+		if (key == "damage")         { self.lody_rate = stof(value); return; }
+		if (key == "damagecap")      { self.lody_cap = stof(value); return; }
+	}
 	// P1425: point_template's Template01-16, env_entity_maker's EntityTemplate (sv_template.qc).
 	if (strtolower(substring(key, 0, 8)) == "template" && stof(substring(key, 8, -1)) >= 1)
 	{
@@ -5313,7 +5333,13 @@ float(entity t, string in) SV_FxInput =
 
 // P1426: env_beam switches as env_laser does (CEnvBeam: named and not SF_BEAM_STARTON starts off); the
 // client draws it from the lump (cl_lasers.qc) and matches this edict's origin and name.
-void() env_beam = { env_laser(); };
+void() env_beam =
+{
+	// The late visual stub drops outputs and endpoint keys. Keep actual trip beams.
+	if (lody_map && self.vbsp_io_raw != "")
+		return;
+	env_laser();
+};
 
 // Kill turns it off and keeps the edict, as for particle systems.
 float(entity t, string in) SV_LaserInput =
@@ -5595,6 +5621,8 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 	*/
 	in = strtolower(in);
 
+	if (lody_map && SV_LodyInput(t, in, pm, act))
+		return;
 	if (!strcmp(t.classname, "linked_portal_door"))
 		if (SV_PortalInput(t, in, pm, act))
 			return;
@@ -7517,6 +7545,8 @@ void(entity e) SV_EntityIOBuildOne =
 		o.vbsp_io_param  = (ntok > 2) ? argv(2) : "";
 		o.vbsp_io_delay  = (ntok > 3) ? stof(argv(3)) : 0;
 		o.vbsp_io_times  = (ntok > 4) ? stof(argv(4)) : -1;
+		if (lody_map && o.vbsp_io_times == 1 && SV_LodyRepeat(e))
+			o.vbsp_io_times = -1; // rearm the entire timed sequence for the next attempt
 
 		// Appended, not pushed: Source fires an entity's outputs in the
 		// order the map declares them, and two AddOutputs writing the same
@@ -7560,6 +7590,8 @@ void(entity e) SV_EntityIOBuildOne =
 		  its fire site.  The warning below is unchanged.
 		*/
 		lk = strtolower(k);
+		if (lody_map && e.classname == "env_beam" && lk == "ontouchedbyentity")
+			continue;
 		if (!SV_IOOutputKnown(lk) && !SV_RotButtonOutputKnown(e, lk) && !SV_LinearOutputKnown(e, lk))
 			if (SV_CensusAdd(strcat("output ", lk)))
 				dprint(sprintf("^3entity I/O: nothing fires '%s' -- %s's "
@@ -8197,6 +8229,7 @@ entity  vbsp_ml_head;                               // Patch 882: the map's limi
 
 void() SV_EntityReset =
 {
+	SV_LodyReset();
 	vbsp_entfire_map = FALSE;                       // P1256
 	vbsp_ml_head = world;                           // Patch 882: it would hold the last map's edicts
 	vbsp_prop_n = vbsp_prop_solid_n = vbsp_prop_scaled_n = vbsp_prop_dropped_n = 0;
@@ -9159,7 +9192,11 @@ void() trigger_teleport_touch =
 	  reading as "the bhop platforms don't work".  See SV_PassesFilter for why
 	  an unresolvable or unimplemented filter deliberately passes.
 	*/
-	if (SV_Key2(self.StartDisabled, self.startdisabled))
+	if (self == lody_beam_gate)
+	{
+		if (other.lody_beam_until <= time) return;
+	}
+	else if (SV_Key2(self.StartDisabled, self.startdisabled))
 		return;
 	if (!SV_TouchFilter(self, other))
 		return;
@@ -9248,6 +9285,9 @@ void() trigger_teleport_touch =
 		snapang = !(self.spawnflags & SF_TELEPORT_PRESERVE_ANGLES);
 	}
 
+	// The trip volume contains its own landing. Spend a hit exactly once,
+	// rather than pinning this player at the reset point for the full pulse.
+	if (self == lody_beam_gate) other.lody_beam_until = 0;
 	setorigin(other, newpos);
 	if (cvar("developer"))             // P1596: the landing, for arms (per event: developer only)
 		dprint(sprintf("teleport: %s to %v (hull mins_z %g)\n", other.netname, newpos, other.mins_z));
@@ -12160,7 +12200,7 @@ void() func_rotating =
 	self.movetype = MOVETYPE_PUSH;          // bmodels.cpp:626/631, both branches
 	self.solid = (self.spawnflags & SF_ROTATING_NOT_SOLID) ? SOLID_NOT : SOLID_BSP;
 	self.vbsp_io_solid = self.solid;
-	if (SV_FunhouseRotator())
+	if ((lody_map && SV_LodySpawn()) || SV_FunhouseRotator())
 		return;
 	self.vbsp_sp_cand = SPK_ROT;
 	self.vbsp_sp_spawnt = time;
@@ -12369,7 +12409,7 @@ void() func_movelinear       =
 	SV_SpawnPassableBrush(SF_MOVELINEAR_NOTSOLID);
 	if (!self.model)
 		return;							// removed there
-	if (SV_SpawnVegetablesGate() || SV_FunhouseSlider())
+	if ((lody_map && SV_LodySpawn()) || SV_SpawnVegetablesGate() || SV_FunhouseSlider())
 		return;
 	if (self.spawnflags & SF_MOVELINEAR_NOTSOLID)
 	if (SV_SpRawSelfOnly(self))
@@ -13545,6 +13585,8 @@ float(entity e) SV_TrkSpawnSees =
 
 float(entity e, entity t) SV_TrkRiderOK =
 {
+	if (lody_map && SV_LodyTrainChild(e, t))
+		return TRUE;
 	if (e.model == "" || substring(e.classname, 0, 5) != "prop_")
 		return FALSE;
 	if (e.solid == SOLID_NOT)
@@ -13663,6 +13705,11 @@ void() SV_TrkResolve =
 		p = SV_TrkParent(e);
 		if (!p.trk_n || p.SendEntity != SV_TrkSend || !SV_TrkRiderOK(e, p))
 			continue;
+		if (lody_map && SV_LodyTrainChild(e, p))
+		{
+			SV_LodyRide(e, p);
+			continue;
+		}
 		Trk_Basis(p.trk_a0);
 		pf = trk_bf;
 		pl = trk_bl;
@@ -15041,6 +15088,8 @@ void() SV_SpawnDoor =
 	self.vbsp_mv_kind   = MVK_DOOR;
 	self.vbsp_mv_locked = (self.spawnflags & SF_DOOR_LOCKED) ? TRUE : FALSE;
 	SV_MoverSetup();
+	if (lody_map && SV_LodySpawn())
+		return;
 	if (SV_BunnyDoorMatch(mapname, infokey(world, "*mapcrc")))
 	{
 		self.vbsp_door_slide = TRUE;
@@ -15126,6 +15175,7 @@ void() func_button =
 
 	// Build 63, Tier 2.  m_bLocked is SEEDED by the spawnflag and is not the
 	// same thing as it -- Unlock clears the flag, the spawnflag stays set.
+	if (lody_map) SV_LodyButton();
 	self.vbsp_mv_kind   = MVK_BUTTON;
 	self.vbsp_mv_locked = (self.spawnflags & SF_DOOR_LOCKED) ? TRUE : FALSE;
 	SV_MoverSetup();
@@ -16571,6 +16621,8 @@ void() SV_OnEntityNoSpawnFunction =
 	cn = self.classname;
 	mdl = self.model;
 
+	if (lody_map && (cn == "light" || cn == "trigger_hurt") && SV_LodySpawn())
+		return;
 	firstseen = SV_CensusAdd(cn);
 
 	// Point entity with no geometry -- nothing to preserve.

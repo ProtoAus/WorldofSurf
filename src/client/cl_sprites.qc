@@ -587,16 +587,31 @@ float  spr_gen;                           // Sprite_LoadForMap's count: a copy's
 .float tfx_cls, tfx_mtnc, tfx_on, tfx_slot, tfx_gen;
 .vector tfx_morg;
 
+// The preview has one sprite. Its otherwise unused event byte carries an
+// absolute multiplier, so a refresh or joining midway cannot compound the size.
+.float fx_nscale;
+float spr_portal_scale;
+
 // P1431: a server state for an env_sprite (ShowSprite/HideSprite/ToggleSprite) or a spotlight (LightOn/LightOff).
 void(entity e) Sprite_FxNet =
 {
-	local float i, hide;
+	local float i, hide, ratio;
 	hide = !e.fx_non;
 	if (e.fx_ncls == FX_CLS_SPRITE)
 	{
 		for (i = 0; i < spr_n; i = i + 1)
 			if (spr_tnc[i] == e.fx_ntnc && vlen(spr_org[i] - e.origin) < 0.1)
+			{
 				spr_hide[i] = hide;
+				if (e.fx_nscale && serverkey("map") == "surf_lodypreview" && serverkey("fs_lody") == "1")
+				{
+					ratio = e.fx_nscale / max(1, spr_portal_scale);
+					spr_hw[i] *= ratio;
+					spr_hh[i] *= ratio;
+					spr_rad[i] *= ratio;
+					spr_portal_scale = e.fx_nscale;
+				}
+			}
 		return;
 	}
 	for (i = 0; i < beam_spot_n; i = i + 1)
@@ -1757,6 +1772,7 @@ void() Sprite_LoadForMap =
 	*/
 	Sprite_LoadOccluders();
 	spr_n = beam_n = beam_spot_n = 0;
+	spr_portal_scale = 1;
 	spr_drawdirty = TRUE;
 	spr_glowext = 0;
 	if (spr_under)

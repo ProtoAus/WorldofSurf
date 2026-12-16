@@ -230,6 +230,7 @@ void() PutClientInServer =
 
 	self.classname   = "player";
 	self.health      = 100;
+	if (lody_map) SV_LodyPlayerReset(self);
 	self.takedamage  = DAMAGE_NO;
 	self.solid       = SOLID_SLIDEBOX;
 	self.movetype    = MOVETYPE_WALK;
@@ -1071,6 +1072,7 @@ void() SV_PlayerPostThinkBody =
 	  call is only correct if the timer has not already scanned this tick.
 	*/
 	SV_BhopFrame(self);
+	if (lody_map) SV_LodyContacts(self);
 
 	// +use, for maps that wire a func_button.  A rising edge on .button5 and a
 	// short trace; nothing at all happens on a map that wires nothing.
