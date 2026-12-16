@@ -178,6 +178,16 @@ HEAD_P1586 = {"hookscan"}
 # faults; real-keyboard gaps are being calibrated.
 KEYTIME_BINS = ("0-0.5", "0.5-1", "1-2", "2-5", "5-10", "10-20", "20-50", "50-100")
 HEAD_P1594 = {"keytiming"}
+# Engine Patch 2390: header `kturn 1` promises
+#   kt <dt 0> <end> <ft> <keys> [<rot> [<n>]]   directly before every 'v' whose kpitch or kyaw is nonzero: the end
+#       of the frame CL_AdjustAngles turned over on the journal's clock (frames tile: end - ft is the previous frame's
+#       end), its frame time ('-': exactly the step from the last 'kt' end), the turn buttons' state bits as
+#       CL_KeyState read them (KT_SLOT_* x 3 bits, KT_SPEED/STRAFE/KLOOK), the `rotate` command's share of kyaw (0
+#       when absent) and how many such calls the 'v' folds (1 when absent);
+#   kb <dt 0> <held> <key>   the turn buttons held changed (KB_* bits), with the scancode the command carried (-1:
+#       typed or an alias; -2: the state at the open, the first 'kb').
+# KTurnCheck recomputes the keyboard term from them and the input table's turn speeds.
+HEAD_P2390 = {"kturn"}
 
 # Engine Patch 310 appended the render-integrity table:
 #   render <cvar> "<value>" "<default>"
@@ -446,6 +456,31 @@ VF_FREE     = 4     # the cursor was free (menu/console); counts reached neither
 # factor in IN_Journal_CheckIdentity's pred).
 IDENTITY_CVARS = ("sensitivity", "m_yaw", "m_pitch", "m_filter", "m_accel", "leftisright")
 
+# P2390: the keyboard turn's rates (engine in_jrn_inputcvars) and the 'kt'/'kb' fields (engine input.h KTURN_*).
+TURN_CVARS = ("cl_yawspeed", "cl_yawspeed2", "cl_pitchspeed", "cl_anglespeedkey", "ruleset_allow_frj")
+(KT_SLOT_LEFT, KT_SLOT_RIGHT, KT_SLOT_LEFT2, KT_SLOT_RIGHT2, KT_SLOT_LOOKUP, KT_SLOT_LOOKDOWN, KT_SLOT_FORWARD,
+ KT_SLOT_BACK) = range(8)
+KT_SPEED, KT_STRAFE, KT_KLOOK = 1 << 24, 1 << 25, 1 << 26
+KT_KEYS = (1 << 24) - 1 | KT_SPEED | KT_STRAFE | KT_KLOOK
+KB_KLOOK, KB_SPEED, KB_STRAFE = 1 << 8, 1 << 9, 1 << 10     # after the eight slots
+KB_HELD = (1 << 11) - 1
+KT_TOL_ABS, KT_TOL_REL = 1e-6, 1e-5   # %.6f prints the term; float32 products (CL_ClampPitch clears the accumulator)
+KT_FT_MAX = 0.1                 # s: a frame this long or longer is not checked (runs stay at the tick rate, P1936)
+KT_YAW_MAX = 400.0              # deg/s after the speed key; fleet journals 16 Dec: 30-170 per journal, 174 at most
+KT_PITCH_MAX = 300.0            # no fleet journal turned the pitch by keyboard
+KT_ANCHOR = 2e-3                # s: a frame's end may lead its 'v' (one realtime offset, fixed at the open)
+KT_CHAIN = 1e-6                 # s: frames tile; what the prints and float32 frame time can round
+# s: a frame's start may trail the view before it: Host_Frame's frame begins at realtime - spare, spare <=
+# cl_maxfps_slop (3 ms default) and <= 0.5/maxfps (cl_main.c); the mapping onto the journal clock adds microseconds
+KT_LEAD = 0.010
+KB_RELEASEALL = 0.5             # s: a release this soon after a release-all ('-' scancode -1, focus loss) has no key
+KB_READ = (1 << 6) - 1 | KB_KLOOK | KB_SPEED | KB_STRAFE   # 'kb' bits that change a turn (+forward/+back: under +klook)
+KT_SETTINGS_MAX = 4             # distinct turn settings one window may hold before its frame is not checked
+# A journal without `kturn` cannot check its keyboard term (review B N4), so one that used it is never clean.
+# False keeps the old reading (those frames trusted as written).
+KTURN_OLD_BLIND = True
+TOUCH_GAIN = 1.75               # in_generic.c IN_MoveMouse: a touch-type pointer's counts, outside strafing
+
 
 class _NativeCharUnavailable(ValueError):
     """The journal does not identify native char signedness or byte encoding."""
@@ -491,6 +526,13 @@ def q_atof(s):
         val /= 10
         total -= 1
     return val * sign
+
+def _q_atoi_or(s, dflt):
+    try:
+        return q_atoi(s)
+    except (ValueError, TypeError):
+        return dflt
+
 
 def q_atoi(s):
     """The engine's Q_atoi (common.c), which sets a cvar's .ival -- what r_xflip
@@ -691,6 +733,8 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
             i += 1
             continue
         hvalue = parts[1] if len(parts) > 1 else ""
+        if parts[0] == "kturn" and parts[0] in head:
+            r.fault("a second 'kturn' header line (the engine writes one)")
         if parts[0] == "anglecause" and (parts[0] in head or
                 lines[i] != "anglecause " + hvalue.strip()):
             r.fault("duplicate/noncanonical anglecause declaration")
@@ -702,7 +746,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
            and parts[0] not in HEAD_P307 and parts[0] not in HEAD_P310 \
            and parts[0] not in HEAD_P468 and parts[0] not in HEAD_P1424 \
            and parts[0] not in HEAD_P1577 and parts[0] not in HEAD_P1586 \
-           and parts[0] not in HEAD_P1594:
+           and parts[0] not in HEAD_P1594 and parts[0] not in HEAD_P2390:
             r.note("unknown header key %r" % parts[0])
         i += 1
     else:
@@ -896,6 +940,27 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     j_hx = j_hy = 0.0    # P2170: what %g can have rounded off each of the window's reports, summed
     j_nm = j_a = 0       # how many 'm' and 'a' records fell in it
     j_raw = None         # the window's 'd' record, if it had one
+    j_devs = set()       # P2390: pointer devids whose 'm'/'a' records fell in this window
+    dwins = []           # P2390: (vline, raw, (vdx, vdy), flags, devs, xflip) for each 'd' window
+    kt_pending = None    # P2390: the 'kt' waiting for its 'v' (it must be the next record)
+    kturn_chk = KTurnCheck(head.get("kturn") == "1")   # P2390: judged frame by frame as each 'v' arrives
+    kt_apart = False     # P2390: a 'kt' since the last 'v' had another record after it
+    kcv = {n: v for (n, v, d) in inputcvars if n in TURN_CVARS and d != "-"}
+    turn_changed = False
+    lir_val = next((v for (n, v, d) in inputcvars if n == "leftisright" and d != "-"), "0")
+    kcv = dict(kcv, leftisright=lir_val)    # the sign travels with the speeds (a threaded 'c' can lead its 'kt')
+    kcv_win = [kcv]      # the distinct turn settings seen in this window, oldest first
+    kb_held = None       # P2390: from the 'kb' records
+    kb_changes = []      # ...(bit, now held, key) since the last 'v'
+    kb_bad = []          # ...lines whose change no key event explains, or the typed/alias ones: (line, why)
+    key_edges = {}       # (scancode, '+'/'-') -> count since the last 'v': each backs one 'kb'
+    first_window = True  # before the first 'v': the opening frame drained its keys before the journal opened
+    x_edges = 0          # 'x' records since the last 'v' (a key the console or chat took): each backs one release
+    releaseall = None    # clock of the last '-' with scancode -1 (the focus-loss release-all)
+    v_prev = ()          # clocks of the last two 'v' records
+    threaded = any(n == "cl_threadedphysics" and v != "-" and _q_atoi_or(v, 1) for (n, v, d) in inputcvars)
+    xflip_moved = False  # a 'c in_xflip' in this window
+    xflip_val = next((v for (n, v, d) in inputcvars if n == "in_xflip" and d != "-"), "0")
     bad_pointer = False  # no complete counts join from unusable coordinates
     noncanon = 0         # P2170: count tokens the engine's %g would not print (in_generic.c prints m/v counts with %g)
     bad_observers = set()  # unusable d/v arithmetic must not become measurements
@@ -916,6 +981,9 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
             continue
         tok = s.split()
         kind = tok[0]
+        if kt_pending is not None and kind not in ("v", "kt"):
+            kt_apart = True     # P2390: the engine writes the 'v' next
+            kt_pending = None
 
         if angle_trace is not None and kind in angle_trace.kinds:
             if end_seen or cap_seen:
@@ -1119,6 +1187,81 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 r.info["tickinput"] = r.info.get("tickinput", 0) + 1
             continue
 
+        if kind == "kt":
+            # P2390 (HEAD_P2390). Not an event, no trailer total; an older hidcheck notes an unknown kind.
+            try:
+                if len(tok) not in (5, 6, 7) or tok[1] != "0":
+                    raise ValueError
+                kt = (lineno + 1, float(tok[2]), None if tok[3] == "-" else float(tok[3]), int(tok[4]),
+                      float(tok[5]) if len(tok) > 5 else 0.0, int(tok[6]) if len(tok) > 6 else 1)
+                if not (all(math.isfinite(x) for x in (kt[1], kt[4])) and (kt[2] is None or
+                        math.isfinite(kt[2]) and kt[2] >= 0) and
+                        0 <= kt[3] <= KT_KEYS and not kt[3] & ~KT_KEYS and kt[5] >= 1):
+                    raise ValueError
+            except ValueError:
+                r.fault("line %d: unusable 'kt' record (the engine writes dt 0, a frame end and time, its keys, a "
+                        "rotate share and a count)" % (lineno + 1))
+                bad_observers.add("v")
+                continue
+            if end_seen or cap_seen:
+                r.fault("line %d: 'kt' record after %r" % (lineno + 1, "end" if end_seen else "truncated"))
+            elif kt_pending is not None:
+                r.fault("line %d: a second 'kt' before one 'v' (the engine writes one per view)" % (lineno + 1))
+            kt_pending = kt + (kb_held,)
+            continue
+
+        if kind == "kb":
+            # P2390 (HEAD_P2390): the turn buttons held changed.
+            try:
+                if len(tok) != 4 or tok[1] != "0":
+                    raise ValueError
+                held, key = int(tok[2]), int(tok[3])
+                if not 0 <= held <= KB_HELD or key < -2:
+                    raise ValueError
+            except ValueError:
+                r.fault("line %d: unusable 'kb' record (the engine writes dt 0, a held mask and a key)" % (lineno + 1))
+                kb_bad.append((lineno + 1, "unusable"))
+                continue
+            if (key == -2) != (kb_held is None):
+                r.fault("line %d: 'kb' key -2 marks the journal's open, and only the first 'kb' carries it"
+                        % (lineno + 1))
+            if key == -2 and (views or frames):
+                r.fault("line %d: the open-state 'kb' after the journal's first frame" % (lineno + 1))
+            if key == -2 and kb_held is None:
+                # a turn command can run in the opening frame before in_journal_begin (binds run first), so the
+                # first frame may show any press or release (seeds, not changes a key must back)
+                kb_changes = [(bit, now, -2) for bit in range(11) for now in (0, 1)]
+            elif kb_held is not None:
+                ups, downs = (held ^ kb_held) & held, (held ^ kb_held) & ~held
+                for bit in range(11):
+                    if (held ^ kb_held) >> bit & 1:
+                        kb_changes.append((bit, held >> bit & 1, key))
+                read = KB_READ | ((1 << KT_SLOT_FORWARD | 1 << KT_SLOT_BACK) if (held | kb_held) & KB_KLOOK else 0)
+                why = None
+                if key >= 0 and first_window:
+                    pass    # the opening frame drains its key events before Cbuf opens the journal
+                elif key >= 0:
+                    # one non-repeat key event of this scancode in this window, in its direction; a KeyDown can
+                    # also release its anti-key and a KeyUp restore it (one press and one release at most)
+                    n = next((e for e in (((key, "+") if ups else None), ((key, "-") if downs else None))
+                              if e is not None and key_edges.get(e)), None)
+                    if n is not None and bin(ups).count("1") <= 1 and bin(downs).count("1") <= 1:
+                        key_edges[n] -= 1
+                    else:
+                        why = "no key event"
+                else:
+                    why = "typed or alias"
+                if why and not ups:     # a release the console or chat took, or a focus-loss release-all
+                    if x_edges:
+                        x_edges -= 1
+                        why = None
+                    elif releaseall is not None and clock - releaseall <= KB_RELEASEALL:
+                        why = None
+                if why and (ups | downs) & read:
+                    kb_bad.append((lineno + 1, why))
+            kb_held = held
+            continue
+
         if kind not in KINDS:
             r.note("line %d: unknown record kind %r" % (lineno + 1, kind))
             continue
@@ -1210,6 +1353,19 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
         # Parse BOTH coordinates before changing the window. The catch-all only
         # counts/attributes events; it cannot validate unusable pointer values.
         if kind in ("m", "a"):
+            try:    # P2390: a pointer counts for the 'd' rule by its number, and only with counts
+                dev = int(tok[2])
+                if tok[2] != str(dev):
+                    raise ValueError
+            except (ValueError, IndexError):
+                r.fault("line %d: %r device %r is not the engine's number" % (lineno + 1, kind, tok[2:3]))
+                bad_pointer = True
+            else:
+                try:
+                    if kind == "a" or float(tok[3]) or float(tok[4]):
+                        j_devs.add(dev)
+                except (ValueError, IndexError):
+                    j_devs.add(dev)     # unusable counts: the coordinate check below says so
             try:
                 x, y = float(tok[3]), float(tok[4])
                 if not (math.isfinite(x) and math.isfinite(y)):
@@ -1256,6 +1412,15 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
 
         if kind == "v":
             # v <dt> <dx> <dy> <flags> <pitch> <yaw>   -- engine Patch 293
+            ktv, kt_pending = kt_pending, None     # P2390: this window's 'kt', turn settings and button changes
+            kwin, kcv_win = kcv_win, [kcv]
+            kchg, kb_changes = kb_changes, []
+            xmoved, xflip_moved = xflip_moved or threaded, False
+            first_window = False
+            kapart, kt_apart = kt_apart, False
+            wdevs, j_devs = j_devs, set()
+            vprev, v_prev = v_prev, (v_prev + (clock,))[-2:]
+            key_edges, x_edges = {}, 0
             try:
                 if len(tok) not in (7, 9):
                     bad_observers.add("v")
@@ -1286,6 +1451,12 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 exp = j_raw if j_raw is not None else (view[1], view[2])
                 joins.append((lineno + 1, j_mx, j_my, exp[0], exp[1],
                               view[3], j_nm, j_a, j_raw is not None, j_ax, j_ay, j_hx, j_hy))
+                if ktv is not None or view[6] or view[7]:
+                    kturn_chk.frame(view, ktv, kwin, kchg, clock, lir_val, kapart, vprev)
+                elif kb_held is not None and not kapart:
+                    kturn_chk.still(view, kb_held, kwin)
+                if j_raw is not None:
+                    dwins.append((lineno + 1, j_raw, (view[1], view[2]), view[3], wdevs, xflip_val, xmoved))
             except ValueError:
                 bad_observers.add("v")
                 r.fault("line %d: 'v' has a non-numeric field" % (lineno + 1))
@@ -1503,11 +1674,28 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 val = token[0]
             except ValueError as exc:
                 r.fault("line %d: malformed quoted cvar: %s" % (lineno + 1, exc))
+                if nm in TURN_CVARS:
+                    kcv = dict(kcv, **{nm: None})
+                    if len(kcv_win) <= KT_SETTINGS_MAX and kcv not in kcv_win:
+                        kcv_win.append(kcv)
+                    turn_changed = True
                 if nm in IDENTITY_CVARS:
                     # Unknown after this change; never reuse a stale scale/sign.
                     idover = dict(idover, **{nm: None})
                 continue
             cvar_changes.append((nm, val))
+            if nm in TURN_CVARS or nm == "leftisright":
+                kcv = dict(kcv, **{nm: val})
+                if len(kcv_win) <= KT_SETTINGS_MAX and kcv not in kcv_win:  # past the cap the frame is unchecked
+                    kcv_win.append(kcv)
+                turn_changed |= nm in TURN_CVARS
+            if nm == "in_xflip":
+                xflip_val = val
+                xflip_moved = True
+            elif nm == "leftisright":
+                lir_val = val
+            elif nm == "cl_threadedphysics" and _q_atoi_or(val, 1):
+                threaded = True
             if _identity_capture_unknown(nm, token, 128):
                 r.fault("line %d: %s capture unavailable at legacy boundary; "
                         "exact identity unproved" % (lineno + 1, nm))
@@ -1529,6 +1717,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
             events += 1
             if kind == "x":
                 hidden += 1
+                x_edges += 1
             keynum = None
             if kind in ("+", "-"):
                 # Parsed once here: the Patch 387 attribution below reads it, and
@@ -1541,6 +1730,11 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                         if nonwin:
                             r.fault("line %d: %r key is not a number: %r"
                                     % (lineno + 1, kind, tok[3]))
+                    else:   # P2390: the edges a 'kb' can cite (an autorepeat '+ ... 1' is not one)
+                        if keynum == -1 and kind == "-":
+                            releaseall = clock
+                        elif kind == "-" or len(tok) < 5 or tok[4] != "1":
+                            key_edges[(keynum, kind)] = key_edges.get((keynum, kind), 0) + 1
                 # Patch 309. Two or three payload fields; three is current.
                 if len(tok) not in (4, 5):
                     r.fault("line %d: %r has %d fields, expected 4 (pre-309) "
@@ -2636,9 +2830,13 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     if noncanon:
         r.info.setdefault("identity_blind", "%d count(s) not in the engine's %%g form" % noncanon)
     snaps = {}
+    if kt_pending is not None and not cap_seen:
+        r.fault("line %d: a 'kt' record with no 'v' after it (the engine writes one just before its view)"
+                % kt_pending[0])
     check_identity(r, idhead, views, controller=controller,
                    unavailable="v" in bad_observers,
                    angle_bases=angle_bases, angle_unbound=angle_unbound, snaps=snaps)
+    kturn_chk.finish(r, kb_bad, turn_changed, threaded)
     if angle_trace is not None:
         angle_trace.count_predicted(r, views, snaps)
     # Patch 312, and ABOVE the same bail-out for the same reason -- plus its own:
@@ -2649,6 +2847,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                "journal; partial or non-finite terms are not measurements.")
     else:
         check_counts_join(r, joins, bool(inputcvars))
+        check_declared_transforms(r, dwins, bool(inputcvars))
 
     # Patch 416: the run nonce, noted into the journal by the client when the
     # server issues one.  REPORTED AND NOT CHECKED, and the distinction is the
@@ -2945,6 +3144,289 @@ def check_counts_join(r, joins, post312):
             "declared no transform for them. This is the signature of something "
             "rewriting the accumulated mouse delta between the event ring and "
             "IN_MoveMouse. %s" % (broke, checked, pct, detail))
+
+
+# P2390: a 'd' record says the pipeline changed the counts. What it can do to one pointer's counts in one frame
+# (IN_MoveMouse): in_xflip negates x, the free cursor / a menu / CSQC / the weapon wheel / a TAS lock drop both,
+# a touch-type pointer outside strafing scales both by TOUCH_GAIN, and touch strafing (a strafe flag on the 'v')
+# replaces them. Fleet, 16 Dec, 1,159 evidence journals, 77 with 'd': 83,851 frames dropped both, 22 were the
+# touch gain (Wayland absolute pointer), none anything else. Any other view delta beside a 'd' is the counts join
+# broken (review B R5 S1); the frame stays out of a clean word either way. Judged only with exactly one pointer in
+# the window: two mix their transforms, and none means counts drained before the open.
+def check_declared_transforms(r, dwins, post312):
+    if not dwins or not post312:
+        return
+
+    def near(a, b):
+        return abs(a - b) <= 5e-6 * (abs(a) + abs(b)) + 1e-9
+
+    bad, judged = [], 0
+    for (ln, (rx, ry), (vx, vy), flags, devs, xflip, xmoved) in dwins:
+        if flags & (VF_STRAFE_X | VF_STRAFE_Y) or len(devs) != 1 or xmoved:
+            continue
+        judged += 1
+        if vx == 0 and vy == 0:
+            continue
+        try:
+            ex = -rx if q_atof(xflip) else rx
+        except (ValueError, TypeError):
+            continue
+        if (near(vx, ex) and near(vy, ry)) or (near(vx, TOUCH_GAIN * ex) and near(vy, TOUCH_GAIN * ry)):
+            continue
+        bad.append((ln, rx, ry, vx, vy))
+    r.info["join_transforms_judged"] = judged
+    if bad:
+        ln, rx, ry, vx, vy = bad[0]
+        r.fault("DECLARED TRANSFORM DOES NOT EXPLAIN THE VIEW on %d of %d frame(s) with a 'd' record: the engine "
+                "can negate x (in_xflip), drop the counts or scale a touch pointer's by %g, and none of those turns "
+                "the declared raw counts into the view delta. First at line %d: raw (%g,%g), view (%g,%g)."
+                % (len(bad), judged, TOUCH_GAIN, ln, rx, ry, vx, vy))
+
+
+# P2390: the keyboard term (kpitch, kyaw) is the client's own number; Patch 305 records the realised change so the
+# identity closes on a keyboard turn, and until now nothing checked it (review B N4). With `kturn 1` the 'kt' record
+# carries what CL_AdjustAngles read, so the term is recomputed exactly (cl_input.c):
+#   yaw   = q*(left - right), q = (cl_yawspeed2 if the second pair is in use, else cl_yawspeed) x speed x ft,
+#           negated under leftisright; nothing while +strafe is held; plus the `rotate` share;
+#   pitch = p*(lookdown - lookup + back - forward), p = cl_pitchspeed x speed x ft, +forward/+back only with +klook;
+#   speed = cl_anglespeedkey while +speed is held, else 1; ruleset_allow_frj 0 clamps it to 2 and the rates to
+#   900/700 (the server's FPD flags can clamp them too, so both readings are taken);
+#   each key's fraction is CL_KeyState's: held 1, pressed this frame 0.5, released and re-pressed 0.75, pressed and
+#   released 0.25, else 0.
+# A term that differs is a FAULT, and so are held bits that contradict the 'kb' records or a press or release with
+# no 'kb' change behind it (BLIND under cl_threadedphysics, where an old build's KeyDown could race the input thread).
+# Never clean, not a fault: a `rotate` share; a frame of KT_FT_MAX or more; a frame that ends after its 'v', ends
+# more than KT_LEAD before the 'v' before it, begins more than KT_LEAD before the 'v' before last, or overlaps the
+# last frame; a frame with a key held throughout that does not tile onto the last (the key turned the frame before
+# too) unless the window changed a bit the turn reads; a 'v' with no 'kt' while the 'kb' records hold a key that turns
+# on its own; a turn press its frame did not see; an effective rate past KT_YAW_MAX/KT_PITCH_MAX; more than
+# KT_SETTINGS_MAX turn settings in one window; a turn speed changed mid-journal; a 'kt' not next to its 'v'; and a
+# turn-button change typed, from an alias, or not backed by its own key event in the window (a release may be backed
+# by a key the console took, 'x', or a focus-loss release-all; the first window is exempt, its keys were drained
+# before the journal opened). What it shows is that the client-written keys, settings and
+# times agree with each other, not that a person pressed the keys: the journal's clock is the client's, and tying
+# it to the server's is the REC join's.
+def _key_fraction(state):
+    held, down, up = state & 1, state & 2, state & 4
+    if down and up:
+        return 0.75 if held else 0.25
+    if down:
+        return 0.5 if held else 0.0
+    return 1.0 if held and not up else 0.0
+
+
+def _kturn_expect(keys, rot, ft, s, lir):
+    """-> (yaw readings, pitch readings, yaw rate, pitch rate) or None for unusable settings."""
+    try:
+        ys, ys2, ps = (q_atof(s[n]) for n in ("cl_yawspeed", "cl_yawspeed2", "cl_pitchspeed"))
+        ask, frj = q_atof(s["cl_anglespeedkey"]), q_atoi(s["ruleset_allow_frj"])
+        flip = q_atoi(lir) != 0
+    except (KeyError, ValueError, TypeError):
+        return None
+    frac = [_key_fraction(keys >> (3 * slot) & 7) for slot in range(8)]
+    speed = (min(max(ask, -2.0), 2.0) if not frj else ask) if keys & KT_SPEED else 1.0
+    if keys & KT_STRAFE:
+        left = right = 0.0
+        yrate = 0.0
+    else:
+        second = frac[KT_SLOT_LEFT2] or frac[KT_SLOT_RIGHT2]
+        left, right = (frac[KT_SLOT_LEFT2], frac[KT_SLOT_RIGHT2]) if second else (frac[KT_SLOT_LEFT], frac[KT_SLOT_RIGHT])
+        yrate = (ys2 if second else ys) * speed
+    prate = ps * speed
+    pitchf = frac[KT_SLOT_LOOKDOWN] - frac[KT_SLOT_LOOKUP]
+    if keys & KT_KLOOK:
+        pitchf += frac[KT_SLOT_BACK] - frac[KT_SLOT_FORWARD]
+    yaws, pitches = set(), set()
+    for clamp in ((False, True) if frj else (True,)):
+        q = (min(max(yrate, -900.0), 900.0) if clamp else yrate) * ft
+        q = -q if flip else q
+        yaws.add(q * left - q * right + rot)
+        pitches.add((min(max(prate, -700.0), 700.0) if clamp else prate) * ft * pitchf)
+    if not all(math.isfinite(x) for x in yaws | pitches):
+        return None
+    return yaws, pitches, abs(yrate * (left - right)), abs(prate * pitchf)
+
+
+def _kturn_held_through(keys):
+    """A slot the frame read that was held the whole frame (state 1)."""
+    slots = [KT_SLOT_LOOKUP, KT_SLOT_LOOKDOWN]
+    if not keys & KT_STRAFE:
+        slots += [KT_SLOT_LEFT, KT_SLOT_RIGHT, KT_SLOT_LEFT2, KT_SLOT_RIGHT2]
+    if keys & KT_KLOOK:
+        slots += [KT_SLOT_FORWARD, KT_SLOT_BACK]
+    return any(keys >> (3 * s) & 7 == 1 for s in slots)
+
+
+def _kturn_shape(held_at, changes):
+    """The 'kb' bits whose change in a window can leave a held key's frame not tiling onto the last: what the turn
+    reads (+forward/+back only while +klook is held at either end of the window)."""
+    klook = bool((held_at or 0) & KB_KLOOK) or any(bit == 8 for bit, _n, _k in changes)
+    return (1 << 6) - 1 | KB_KLOOK | KB_STRAFE | ((1 << KT_SLOT_FORWARD | 1 << KT_SLOT_BACK) if klook else 0)
+
+
+def _kturn_heldbits(keys):
+    """The held bits a 'kt' reads, as the 'kb' mask: (mask of bits read, bits held)."""
+    read = held = 0
+    slots = [KT_SLOT_LOOKUP, KT_SLOT_LOOKDOWN]
+    if not keys & KT_STRAFE:
+        slots += [KT_SLOT_LEFT, KT_SLOT_RIGHT, KT_SLOT_LEFT2, KT_SLOT_RIGHT2]
+    if keys & KT_KLOOK:
+        slots += [KT_SLOT_FORWARD, KT_SLOT_BACK]
+    for slot in slots:
+        read |= 1 << slot
+        held |= (keys >> (3 * slot) & 1) << slot
+    read |= KB_SPEED | KB_STRAFE | KB_KLOOK
+    held |= (KB_SPEED if keys & KT_SPEED else 0) | (KB_STRAFE if keys & KT_STRAFE else 0) | \
+        (KB_KLOOK if keys & KT_KLOOK else 0)
+    return read, held
+
+
+class KTurnCheck:
+    """Judges each keyboard frame as its 'v' arrives (O(1) state; see the block above)."""
+
+    def __init__(self, kturn):
+        self.kturn = kturn
+        self.used = 0
+        self.prev_end = None
+        self.last_end = None    # the last 'kt' end written: the engine's '-' steps from it (in_jrn_kendlast)
+        self.missing, self.wrong, self.keybad, self.loose = [], [], [], {}
+
+    def _blind(self, why):
+        self.loose[why] = self.loose.get(why, 0) + 1
+
+    def frame(self, v, kt, settings, changes, vclock, lir, apart, vprev=()):
+        kp, ky = v[6] or 0.0, v[7] or 0.0
+        self.used += bool(kp or ky)
+        if not self.kturn:
+            return
+        if kt is None:
+            if apart:
+                self._blind("'kt' not next to its 'v'")
+            elif kp or ky:
+                self.missing.append(v[0])
+            return
+        _ln, end, ft, keys, rot, n, held_at = kt
+        last, self.last_end = self.last_end, end
+        if ft is None:          # '-': the step from the last 'kt' end
+            if last is None or end < last:
+                self.missing.append(v[0])
+                return
+            ft = end - last
+        timing = None
+        if n != 1:
+            timing = "several frames in one view"
+        elif ft >= KT_FT_MAX:
+            timing = "frame time"
+        elif end > vclock + KT_ANCHOR:
+            timing = "frame ends after its view"
+        elif end < (vprev[-1] if vprev else 0.0) - KT_LEAD:
+            timing = "frame ends before the view before it"
+        elif vprev and end - ft < (vprev[0] if len(vprev) == 2 else 0.0) - KT_LEAD:
+            timing = "frame begins before the view before last"   # (the open, for the second view)
+        elif self.prev_end is not None and end - ft < self.prev_end - KT_CHAIN:
+            timing = "frames overlap"
+        elif _kturn_held_through(keys) and not _kturn_shape(held_at, changes) & sum({1 << b for b, _n, _k in changes}) \
+                and (self.prev_end is None or abs(end - ft - self.prev_end) > KT_CHAIN):
+            timing = "a held key's frame does not follow the last"   # it turned in the frame before, too
+        self.prev_end = end if self.prev_end is None else max(self.prev_end, end)
+        if held_at is None:
+            self.keybad.append((v[0], "no 'kb' before it"))
+        else:
+            read, held = _kturn_heldbits(keys)
+            if held_at & read != held:
+                self.keybad.append((v[0], "held keys %#x, the 'kb' records say %#x" % (held, held_at & read)))
+            # a turn key pressed in this window shows in its frame (a release can land in a quiet frame, and so
+            # can a press whose turn the other key cancelled: never clean, not a fault)
+            if any(now and key != -2 and bit < 6 and read >> bit & 1 and not keys >> (3 * bit) & 2
+                   for bit, now, key in changes):
+                self._blind("a press its frame did not see")
+            for slot in range(8):
+                state = keys >> (3 * slot) & 7
+                for edge, now in ((2, 1), (4, 0)):
+                    if state & edge and not any(bit == slot and was == now for bit, was, _k in changes):
+                        self.keybad.append((v[0], "a %s with no 'kb' change" % ("press" if now else "release")))
+        if timing:
+            self._blind(timing)
+            return
+        if rot:
+            self._blind("rotate")
+            return
+        if len(settings) > KT_SETTINGS_MAX:
+            self._blind("turn speeds")
+            return
+        found = None
+        for s in settings:
+            e = _kturn_expect(keys, 0.0, ft, s, s.get("leftisright", lir))
+            if e is None:
+                continue
+            if e[2] > KT_YAW_MAX or e[3] > KT_PITCH_MAX:
+                found = "ceiling"
+                continue
+            if any(abs(ky - y) <= KT_TOL_ABS + KT_TOL_REL * abs(y) for y in e[0]) and \
+                    any(abs(kp - p) <= KT_TOL_ABS + KT_TOL_REL * abs(p) for p in e[1]):
+                return
+            found = found or "differs"
+        if found == "ceiling":
+            self._blind("turn speed past %g/%g deg/s" % (KT_YAW_MAX, KT_PITCH_MAX))
+        elif found is None:
+            self._blind("turn speeds")
+        else:
+            self.wrong.append((v[0], kp, ky, keys, ft))
+
+    def still(self, v, held, settings):
+        """A view with no keyboard term while the 'kb' records hold a turn key that turns on its own: CL_AdjustAngles
+        would have turned it, so this frame's turn was left out (merged into another)."""
+        if not self.kturn or not held & ((1 << 6) - 1 | KB_KLOOK):
+            return
+        keys = sum(1 << (3 * slot) for slot in range(8) if held >> slot & 1)
+        keys |= (KT_SPEED if held & KB_SPEED else 0) | (KT_STRAFE if held & KB_STRAFE else 0) | \
+            (KT_KLOOK if held & KB_KLOOK else 0)
+        for s in settings:
+            e = _kturn_expect(keys, 0.0, 1.0, s, s.get("leftisright", "0"))
+            if e is None or not (all(y for y in e[0]) or all(p for p in e[1])):
+                return
+        self._blind("a held turn key turned nothing")
+
+    def finish(self, r, kb_bad=(), turn_changed=False, threaded=False):
+        if not self.used and not self.missing and not self.wrong and not self.keybad and not self.loose:
+            return
+        r.info["kturn_frames"] = self.used
+        if not self.kturn:
+            if self.used:
+                r.info["kturn_unchecked"] = self.used
+                if KTURN_OLD_BLIND:
+                    r.info.setdefault("identity_blind", "a keyboard turn on %d frame(s) that this journal cannot "
+                                      "check (no Patch 2390 'kt' records)" % self.used)
+            return
+        loose = sum(self.loose.values())
+        # client-reported keys, speeds and times agree with the term; not evidence of a person
+        r.info["kturn_matched"] = max(0, self.used - len(self.missing) - len(self.wrong) - loose)
+        if turn_changed:
+            r.info.setdefault("identity_blind", "a turn speed changed during the journal")
+        kb_lines = sorted(set(ln for ln, why in kb_bad))
+        if kb_lines:
+            r.info["kturn_unbacked_buttons"] = len(kb_lines)
+            r.info.setdefault("identity_blind", "%d turn-button change(s) typed, from an alias or with no key event "
+                              "behind them (first at line %d)" % (len(kb_lines), kb_lines[0]))
+        if loose:
+            r.info["kturn_unchecked"] = loose
+            r.info.setdefault("identity_blind", "a keyboard turn on %d frame(s) that cannot be checked (%s)" % (
+                loose, ", ".join("%s %d" % kv for kv in sorted(self.loose.items()))))
+        if self.missing:
+            r.fault("%d frame(s) carry a keyboard turn with no 'kt' record (first at line %d), but the header says "
+                    "kturn 1: the engine writes one before every such view, so this file was edited or assembled"
+                    % (len(self.missing), self.missing[0]))
+        if self.keybad and threaded:    # KeyDown can race the input thread under cl_threadedphysics
+            r.info.setdefault("identity_blind", "turn keys and their records disagree on %d frame(s) under "
+                              "cl_threadedphysics" % len(set(ln for ln, _w in self.keybad)))
+        elif self.keybad:
+            r.fault("TURN KEYS CONTRADICT THEIR RECORDS on %d frame(s): first at line %d, %s"
+                    % (len(set(ln for ln, _w in self.keybad)), self.keybad[0][0], self.keybad[0][1]))
+        if self.wrong:
+            ln, kp, ky, keys, ft = self.wrong[0]
+            r.fault("KEYBOARD TURN THE KEYS DID NOT MAKE on %d frame(s): the turn buttons and turn speeds recorded "
+                    "give another value. First: line %d, kyaw %.6f, kpitch %.6f (keys %#x, frame %.6f s)."
+                    % (len(self.wrong), ln, ky, kp, keys, ft))
 
 
 # ---------------------------------------------------------------------------
