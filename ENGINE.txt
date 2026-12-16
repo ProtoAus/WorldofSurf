@@ -1,4 +1,6 @@
 # The engine build this QuakeC requires.
+# P2388: Vulkan world warm-up also prepares fogged and sunlit (_propsun) pipelines (client engine).
+# P2387: a still-loading or animated wall no longer lets the Vulkan sun leak (client engine).
 # P2385: jumping balance, settled socket sparks and visor glitches (client/menu QC only; engine stays patch-2382).
 # P2384: longer, wider robot steps at a slower cadence (client QC only; engine stays patch-2382).
 # P2383: planted strides, wall contact, blinking, breathing and fail camera (client/menu QC and art, engine stays patch-2382).
@@ -1122,7 +1124,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   adea26e2285ac9462b052bb89b6fc77799f9a5d0
+commit   47a77887937262311b83d9a272aba038df1a9217
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1134,8 +1136,8 @@ commit   adea26e2285ac9462b052bb89b6fc77799f9a5d0
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2382
-patch    2385
+tag      patch-2388
+patch    2388
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

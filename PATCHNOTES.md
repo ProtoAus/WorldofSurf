@@ -21,6 +21,14 @@
 
 ## next
 
+### P2388 Fewer first-look stutters in Vulkan
+
+- Loading in Vulkan now also prepares foggy areas and sunlit surfaces, so your first look around a map stutters less. A map's first load can take a few seconds longer. Set vk_source_world_warm to 0 to turn this off.
+
+### P2387 Sunlight stays outside in Vulkan
+
+- Vulkan sunlight no longer shines through a wall behind you while its texture is still loading, and animated walls now block the sun.
+
 ### P2385 Balance in the air
 
 - Ragdoll Man lifts his knees on takeoff, swings his arms for balance as you strafe and bends into the landing. After a wreck settles, look for a spark or two from the joints and a last flicker in the eyes.
