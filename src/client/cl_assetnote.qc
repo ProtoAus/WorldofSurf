@@ -1,38 +1,23 @@
-// P2282 (Lex): top left of the TAB board, the Steam games and files your loadout and this map asked for
-// that did not load. hud_assets: 0 off, 1 what did not load (default), 2 also what loaded, 3 also the mount
-// each file came from. `assets` prints all of it to the console. Reads only what the engine and the weapon,
-// player and map code already publish; it never asks for a mount (a CS:GO mount can stall for seconds).
+// P2282/P2400: one floating row, shared between the map warning and TAB.
+// hud_assets: 0 off, 1 missing, 2 also loaded, 3 with sources. `assets` lists
+// the full requests. Read the published results, never ask for a mount here.
 
-#define AN_MAX      28
-#define AN_LINES    44
+#define AN_MAX      48
 #define AN_OK       0
-#define AN_NOGAME   1   // the engine looked and the game is not on this PC
+#define AN_NOGAME   1   // the engine looked but couldn't find the game
 #define AN_UNLOADED 2   // not loaded, and no mount says why (Quake and Portal publish no failure)
-#define AN_FAILED   3   // its game is mounted; the file or rig did not load
+#define AN_FAILED   3   // a file or rig did not load
 #define AN_PENDING  4   // not asked for yet this session: loads when you take it out
 #define AN_OFF      5   // other players' choice that your settings hide
-#define AN_SPARE    6   // a game not on this PC that nothing here missed (fs_addons_missing on a whole map)
 
 #define AN_CSS      "Counter-Strike: Source"
 #define AN_CSGO     "CS:GO Legacy"
 #define AN_QUAKE    "Quake (remaster)"
-#define AN_RED      '1.00 0.45 0.35'    // cl_gfx.qc's missing-content banner
-#define AN_GREEN    '0.45 0.90 0.50'
-#define AN_AMBER    '1.00 0.80 0.45'
-#define AN_MUTED    '0.72 0.76 0.84'
 
 string an_what[AN_MAX], an_game[AN_MAX], an_file[AN_MAX], an_note[AN_MAX];
-float an_state[AN_MAX], an_used[AN_MAX];
-float an_n;
-string an_line[AN_LINES];
-vector an_lcol[AN_LINES];
-float an_lsub[AN_LINES];        // a file under the mount line before it (level 3)
-float an_nl, an_red, an_next, an_lvl, an_ver;
-#define AN_ROWS     128
-string an_row[AN_ROWS];         // the panel's wrapped rows (AN_Layout), drawn every frame
-vector an_rowpos[AN_ROWS], an_rowcol[AN_ROWS];
-float an_rowsz[AN_ROWS];
-float an_nrow, an_lay_h, an_lay_ver, an_lay_w, an_lay_sz, an_lay_y;
+float an_state[AN_MAX], an_n, an_more;
+string an_row;
+float an_next, an_lvl, an_width, an_size, an_missing;
 
 void() AN_Register =
 {
@@ -53,16 +38,6 @@ void(string what, string game, string file, float state, string ok, string bad) 
 	an_n = an_n + 1;
 };
 
-void(string s, vector col, float sub) AN_Line =
-{
-	if (an_nl >= AN_LINES)
-		return;
-	an_line[an_nl] = strzone(s);
-	an_lcol[an_nl] = col;
-	an_lsub[an_nl] = sub;
-	an_nl = an_nl + 1;
-};
-
 void() AN_Clear =
 {
 	local float i;
@@ -74,10 +49,7 @@ void() AN_Clear =
 		strunzone(an_file[i]);
 		strunzone(an_note[i]);
 	}
-	an_n = 0;
-	for (i = 0; i < an_nl; i = i + 1)
-		strunzone(an_line[i]);
-	an_nl = 0;
+	an_n = an_more = 0;
 };
 
 // A file that did not open, by its game's session mount cvar: -1 not found, 1 mounted, 0 not asked yet.
@@ -218,66 +190,13 @@ void(float w, string css, string csgo) AN_Gun =
 	AN_Add(css, AN_CSS, model, QP_Exists(model) ? AN_OK : AN_CssWhy(), "", "not drawn");
 };
 
-// Adds a game label to a "|a|b|" set; "?" (no known game) stays out.
-string(string set, string label) AN_Label1 =
-{
-	if (!strcmp(label, "") || !strcmp(label, "?"))
-		return set;
-	if (strstrofs(set, strcat("|", label, "|")) >= 0)
-		return set;
-	return strcat(set, label, "|");
-};
-
-// A file in several games is labelled "CS:S/CS:GO" (assetgames.txt): each game once.
-string(string set, string label) AN_Label =
-{
-	local float k;
-
-	for (k = strstrofs(label, "/"); k >= 0; k = strstrofs(label, "/"))
-	{
-		set = AN_Label1(set, substring(label, 0, k));
-		label = substring(label, k + 1, -1);
-	}
-	return AN_Label1(set, label);
-};
-
+// A folder match in assetgames.txt isn't a dependency. Only name games the
+// filesystem actually tried. Keep unused texdata out of both HUDs (P233).
 void() AN_Map =
 {
-	local float state, n, i, k, nmat, nmod;
-	local string s, l, labels, miss;
+	local float state, n, i, k, visible;
+	local string s, path;
 
-	// What did not load on this map first: Gfx_DrawMissing's counts (materials on drawn faces, then models).
-	nmat = cvar("hl2_unresolved");
-	if (cvar("hl2_unresolved_visible") < 1)
-		nmat = 0;
-	labels = "|";
-	if (nmat >= 1)
-	{
-		n = tokenizebyseparator(cvar_string("hl2_unresolved_list"), ";");    // "<game>: <name>" (P1625)
-		for (i = 0; i < n; i = i + 1)
-		{
-			l = argv(i);
-			k = strstrofs(l, ": ");
-			if (k > 0)
-				labels = AN_Label(labels, substring(l, 0, k));
-		}
-	}
-	nmod = 0;
-	s = cvar_string("mod_unresolved");
-	if (strcmp(s, ""))
-	{
-		Gfx_AssetGame("");          // loads its table before argv holds the names
-		nmod = tokenizebyseparator(s, " ");
-		for (i = 0; i < nmod; i = i + 1)
-			labels = AN_Label(labels, Gfx_AssetGame(argv(i)));
-	}
-	miss = "";
-	if (nmat >= 1)
-		miss = sprintf("%g material%s", nmat, (nmat == 1) ? "" : "s");
-	if (nmod >= 1)
-		miss = strcat(miss, strcmp(miss, "") ? " and " : "", sprintf("%g model%s", nmod, (nmod == 1) ? "" : "s"));
-
-	// This map's packs (P231's fs_automount); a remote map is automounted only with cl_automount 1.
 	state = cvar("fs_automount_state");
 	if (state >= 1 && state <= 3)
 	if (cvar("cl_automount") || !strncmp(serverkey("ip"), "QLoopBack", 9))
@@ -288,30 +207,31 @@ void() AN_Map =
 		else
 		{
 			n = tokenizebyseparator(s, ", ");
-			for (i = 0; i < n; i = i + 1)
-				AN_Add("this map's pack", AN_Title(argv(i)), "", AN_OK, (state == 2) ? "from the asset cache" : "", "");
+			for (i = 0; i < n; i++)
+				AN_Add("this map's pack", AN_Title(argv(i)), "", AN_OK, state == 2 ? "from the asset cache" : "", "");
 		}
 	}
-	// fs_addons.txt games the last filesystem build could not mount (P1382). The same on every map, so red
-	// only when this map is missing something.
-	s = cvar_string("fs_addons_missing");
-	if (strcmp(s, ""))
+	// P1625: at most ten drawn materials, "folder hint: path". Don't fall
+	// back to hl2_unresolved_first; it can be an unused texdata name.
+	visible = cvar("hl2_unresolved_visible");
+	s = cvar_string("hl2_unresolved_list");
+	n = (visible > 0 && s != "") ? min(visible, tokenizebyseparator(s, ";")) : 0;
+	for (i = 0; i < n; i++)
 	{
-		l = "";
-		n = tokenizebyseparator(s, ", ");
-		for (i = 0; i < n; i = i + 1)
-			l = strcat(l, (i > 0) ? ", " : "", AN_Title(argv(i)));
-		if (strcmp(miss, ""))
-			AN_Add("maps' textures and props", l, "", AN_NOGAME, "", "another drive? console: fs_steamlibs");
-		else
-			AN_Add("maps' textures and props", l, "", AN_SPARE, "", "not found on this PC; nothing on this map missed it");
+		path = argv(i);
+		k = strstrofs(path, ": ");
+		if (k >= 0) path = substring(path, k + 2, -1);
+		AN_Add("texture", "", path, AN_FAILED, "", "");
 	}
-	if (!strcmp(miss, ""))
-		return;
-	l = "";
-	if (strlen(labels) > 1)
-		l = strreplace("|", ", ", substring(labels, 1, strlen(labels) - 2));
-	AN_Add(strcat(miss, " on this map"), l, "", AN_FAILED, "", "console: hl2_missing");
+	an_more = visible - n;
+	s = cvar_string("mod_unresolved");
+	if (s != "")
+	{
+		n = tokenizebyseparator(s, " ");
+		for (i = 0; i < n && i < 10; i++)
+			AN_Add("model", "", argv(i), AN_FAILED, "", "");
+		an_more += n - i;
+	}
 };
 
 void() AN_Body =
@@ -392,266 +312,179 @@ void() AN_Weapons =
 	}
 };
 
-// Red first (not found, not loaded, failed), then amber (not yet, hidden), then green (loaded).
-float(float st) AN_Pass =
-{
-	if (st == AN_OK) return 2;
-	if (st == AN_PENDING || st == AN_OFF || st == AN_SPARE) return 1;
-	return 0;
-};
-
-// A state in one word; codes adds the console's colour.
-string(float st, float codes) AN_Word =
-{
-	local string w;
-
-	w = "hidden";
-	if (st == AN_OK) w = "loaded";
-	if (st == AN_NOGAME) w = "game not found";
-	if (st == AN_UNLOADED) w = "not loaded";
-	if (st == AN_FAILED) w = "failed";
-	if (st == AN_PENDING) w = "not yet";
-	if (st == AN_SPARE) w = "game not found, unused here";
-	if (!codes)
-		return w;
-	if (st == AN_OK) return strcat("^2", w, "^7");
-	return strcat((AN_Pass(st) == 0) ? "^1" : "^3", w, "^7");
-};
-
-string(float st, string game, string items) AN_Text =
-{
-	if (st == AN_NOGAME) return sprintf("%s not found on this PC: %s", game, items);
-	if (st == AN_UNLOADED) return sprintf("%s not loaded: %s", game, items);
-	if (st == AN_FAILED)
-		return strcmp(game, "") ? sprintf("Did not load from %s: %s", game, items) : strcat("Did not load: ", items);
-	if (st == AN_PENDING) return sprintf("%s not loaded yet (loads when used): %s", game, items);
-	return sprintf("%s: %s", game, items);
-};
-
-// Level 3: each loaded file under the mount that served it, then the files that did not load.
-void() AN_Mounts =
-{
-	local float i, j, any;
-	local string pk;
-
-	any = 0;
-	for (i = 0; i < an_n; i = i + 1)
-	{
-		an_used[i] = FALSE;
-		if (an_state[i] == AN_OK && strcmp(an_file[i], ""))
-			any = 1;
-	}
-	if (any)
-		AN_Line("Where each file came from:", AN_MUTED, 0);
-	for (i = 0; i < an_n; i = i + 1)
-	{
-		if (an_used[i] || an_state[i] != AN_OK || !strcmp(an_file[i], ""))
-			continue;
-		pk = AN_Pack(whichpack(an_file[i], 2));
-		AN_Line(pk, AN_GREEN, 0);
-		for (j = i; j < an_n; j = j + 1)
-			if (!an_used[j] && an_state[j] == AN_OK && strcmp(an_file[j], ""))
-			if (!strcmp(AN_Pack(whichpack(an_file[j], 2)), pk))
-			{
-				an_used[j] = TRUE;
-				AN_Line(strcat(an_what[j], ": ", an_file[j]), AN_MUTED, 1);
-			}
-	}
-	any = 0;            // 1 only not yet / hidden, 2 something failed
-	for (i = 0; i < an_n; i = i + 1)
-		if (an_state[i] != AN_OK && strcmp(an_file[i], ""))
-			any = max(any, AN_Pass(an_state[i]) ? 1 : 2);
-	if (any)
-		AN_Line("Not loaded:", (any == 2) ? AN_RED : AN_AMBER, 0);
-	for (i = 0; i < an_n; i = i + 1)
-		if (an_state[i] != AN_OK && strcmp(an_file[i], ""))
-			AN_Line(sprintf("%s: %s (%s)", an_what[i], an_file[i], AN_Word(an_state[i], FALSE)), AN_MUTED, 1);
-};
-
-// One line per game and state, every request it covers listed after it.
-void(float lvl) AN_Lines =
-{
-	local float i, j, st, pass;
-	local string items, s;
-	local vector col;
-
-	for (i = 0; i < an_n; i = i + 1)
-		an_used[i] = FALSE;
-	an_red = FALSE;
-	for (pass = 0; pass < 3; pass = pass + 1)
-	{
-		if (pass > 0 && lvl < 2)
-			break;
-		col = AN_RED;
-		if (pass == 1) col = AN_AMBER;
-		if (pass == 2) col = AN_GREEN;
-		for (i = 0; i < an_n; i = i + 1)
-		{
-			st = an_state[i];
-			if (an_used[i] || AN_Pass(st) != pass)
-				continue;
-			items = "";
-			for (j = i; j < an_n; j = j + 1)
-				if (!an_used[j] && an_state[j] == st && !strcmp(an_game[j], an_game[i]))
-				{
-					an_used[j] = TRUE;
-					s = an_what[j];
-					if (strcmp(an_note[j], ""))
-						s = strcat(s, " (", an_note[j], ")");
-					items = strcat(items, strcmp(items, "") ? ", " : "", s);
-				}
-			AN_Line(AN_Text(st, an_game[i], items), col, 0);
-			if (pass == 0)
-				an_red = TRUE;
-		}
-		// P1636: a steam_libraries.txt root that is gone or beats Steam's own copy explains the red above.
-		if (pass == 0 && an_red && strcmp(cvar_string("fs_steamlibs_note"), ""))
-			AN_Line(cvar_string("fs_steamlibs_note"), AN_AMBER, 0);
-	}
-	if (lvl >= 3)
-		AN_Mounts();
-};
-
-void(float lvl) AN_Refresh =
+void(float tab) AN_Refresh =
 {
 	AN_Clear();
-	AN_Weapons();
-	AN_Body();
 	AN_Map();
-	AN_Lines(lvl);
-	an_lvl = lvl;
-	an_next = cltime + 1;
-	an_ver = an_ver + 1;
+	if (tab)
+	{
+		AN_Weapons();
+		AN_Body();
+	}
 };
 
-void(vector pos, string s, float sz, vector col) AN_Row =
+// Game titles for failed mounts. A file failure is NOT a missing game.
+string(float i, float lvl) AN_Label =
 {
-	if (an_nrow >= AN_ROWS)
-		return;
-	an_row[an_nrow] = strzone(s);
-	an_rowpos[an_nrow] = pos;
-	an_rowsz[an_nrow] = sz;
-	an_rowcol[an_nrow] = col;
-	an_nrow = an_nrow + 1;
+	local string s;
+
+	s = an_game[i];
+	if (an_state[i] == AN_OK && lvl >= 3 && an_file[i] != "")
+		return strcat(s, " (", AN_Pack(whichpack(an_file[i], 2)), ")");
+	if (an_state[i] == AN_FAILED || s == "")
+	{
+		s = strreplace("\\", "/", an_file[i]);
+		s = substring(s, FS_LastOf(s, 47) + 1, -1);
+		if (strlen(s) > 4 && !strcasecmp(substring(s, strlen(s) - 4, 4), ".vmt"))
+			s = substring(s, 0, strlen(s) - 4);
+		if (s == "") s = an_what[i];
+	}
+	return s;
 };
 
-// Word-wraps s into w from pos (kept as rows when emit is set); returns the height used.
-float(vector pos, float w, float sz, string s, vector col, float emit) AN_Wrap =
+// Reserve room for the remaining requests before accepting each whole
+// item. Shorten only an oversized first name, never wrap over the board.
+string(float lvl, float w, float sz) AN_List =
 {
-	local float i, j, n, y, lh;
-	local string row, word, cand;
-	local vector v;
+	local float i, pass, n;
+	local string row, item, trial, tail, hint, seen;
+	local vector scale;
 
-	v = [sz, sz];
-	lh = ceil(sz * 1.3);
-	y = 0;
+	scale = [sz, sz];
+	an_missing = an_more;
+	for (i = 0; i < an_n; i++)
+		if (an_state[i] >= AN_NOGAME && an_state[i] <= AN_FAILED)
+			an_missing++;
+	if (!an_missing && lvl < 2) return "";
 	row = "";
-	n = strlen(s);
-	for (i = 0; i < n; i = j + 1)
+	hint = an_missing ? "  |  console: assets report" : "";
+	if (stringwidth(hint, TRUE, scale) > w * 0.4) hint = "";
+	for (pass = 0; pass <= (lvl >= 2); pass++)
 	{
-		j = strstrofs(s, " ", i);
-		if (j < 0)
-			j = n;
-		word = substring(s, i, j - i);
-		if (stringwidth(word, TRUE, v) > w)
-			word = UK_Fit(word, w, sz);
-		cand = strcmp(row, "") ? strcat(row, " ", word) : word;
-		if (strcmp(row, "") && stringwidth(cand, TRUE, v) > w)
+		seen = "|";
+		n = 0;
+		for (i = 0; i < an_n; i++)
 		{
-			if (emit)
-				AN_Row(pos + [0, y], row, sz, col);
-			y = y + lh;
-			row = word;
+			if (an_state[i] > AN_FAILED || (an_state[i] == AN_OK) != pass) continue;
+			item = strdecolorize(AN_Label(i, lvl));
+			item = strreplace("\n", " ", strreplace("\r", " ", item));
+			if (an_state[i] != AN_FAILED && strstrofs(seen, strcat("|", item, "|")) >= 0)
+			{
+				if (!pass) an_missing--;
+				continue;
+			}
+			seen = strcat(seen, item, "|");
+			trial = strcat(row, n ? ", " : (pass ? (row != "" ? "  |  Loaded: " : "Loaded: ") : "Missing: "), item);
+			tail = (!pass && an_missing > n + 1) ? sprintf(" +%g", an_missing - n - 1) : "";
+			if (!pass && stringwidth(strcat(trial, tail, hint), TRUE, scale) > w && stringwidth(strcat(trial, tail), TRUE, scale) <= w)
+				hint = "";
+			if (stringwidth(strcat(trial, tail, hint), TRUE, scale) > w)
+			{
+				if (row == "")
+					return strcat(UK_Fit(trial, w - stringwidth(strcat(tail, hint), TRUE, scale), sz), tail, hint);
+				if (!pass) row = strcat(row, sprintf(" +%g", an_missing - n));
+				return strcat(row, hint);
+			}
+			row = trial;
+			n++;
 		}
-		else
-			row = cand;
+		if (!pass && an_missing > n)
+			row = n ? strcat(row, sprintf(" +%g", an_missing - n)) : sprintf("Missing: %g files", an_missing);
 	}
-	if (strcmp(row, ""))
-	{
-		if (emit)
-			AN_Row(pos + [0, y], row, sz, col);
-		y = y + lh;
-	}
-	return y;
+	return row != "" ? strcat(row, hint) : "";
 };
 
-string(float lvl) AN_Footer =
+// lvl 0 is the temporary map-only HUD, 1..3 are TAB. Don't rescan the
+// loadout, allocate strings or measure text every rendered frame.
+void(vector scr, float lvl, float alpha) AN_DrawRow =
 {
-	if (lvl < 2) return "hud_assets 2: also what loaded; 0: off. Console: assets";
-	if (lvl < 3) return "hud_assets 3: each file's pack; 0: off. Console: assets";
-	return "hud_assets 0: off. Console: assets lists it all.";
-};
-
-// The panel's rows, rebuilt after a refresh or a size change, not every frame.
-void(float lvl, float sz, float fsz, float tw, float lim) AN_Layout =
-{
-	local float i, y, hl, gap, ind, nfit, footh, moreh, lsz;
-
-	for (i = 0; i < an_nrow; i = i + 1)
-		strunzone(an_row[i]);
-	an_nrow = 0;
-	gap = ceil(sz * 0.3);
-	ind = ceil(sz * 1.2);
-	moreh = ceil(fsz * 1.3);
-	footh = AN_Wrap('0 0 0', tw, fsz, AN_Footer(lvl), AN_MUTED, FALSE);
-	y = AN_Wrap('0 0 0', tw, sz, an_red ? "MISSING STEAM CONTENT" : "STEAM CONTENT", an_red ? AN_RED : AN_MUTED, TRUE) + gap;
-	lim = lim - footh - gap - moreh;
-	for (nfit = 0; nfit < an_nl; nfit = nfit + 1)
-	{
-		lsz = an_lsub[nfit] ? fsz : sz;
-		hl = AN_Wrap('0 0 0', tw - an_lsub[nfit] * ind, lsz, an_line[nfit], an_lcol[nfit], FALSE);
-		// The height, and the row cache (the more-line and footer keep 8 rows).
-		if (y + hl > lim || an_nrow + hl / ceil(lsz * 1.3) > AN_ROWS - 8)
-			break;
-		y = y + AN_Wrap([an_lsub[nfit] * ind, y], tw - an_lsub[nfit] * ind, lsz, an_line[nfit], an_lcol[nfit], TRUE);
-	}
-	if (nfit < an_nl)
-		y = y + AN_Wrap([0, y], tw, fsz, sprintf("...%g more lines: console: assets", an_nl - nfit), AN_MUTED, TRUE);
-	y = y + gap;
-	an_lay_h = y + AN_Wrap([0, y], tw, fsz, AN_Footer(lvl), '0.60 0.64 0.70', TRUE);
-};
-
-// After Scores_Draw, top left: in the board's margin when it fits.
-void(vector scr) AN_Draw =
-{
-	local float lvl, sz, fsz, pad, ip, w, i;
-	local vector o;
-
-	if (!rec_sb_open && !sc_held)
-		return;
-	lvl = floor(cvar("hud_assets"));
-	if (lvl < 1)
-		return;
-	if (cltime >= an_next || lvl != an_lvl)
-		AN_Refresh(lvl);
-	if (an_nl < 1)
-		return;
+	local float w, sz, pad;
+	local vector col, pos;
 
 	Font_Set(ui_font_ui);
-	pad = ceil(max(sb_szui, 10) * 0.6);
-	w = sb_edgex - pad * 2;
-	// In the board's left margin, the type shrunk to 12 px if that fits; else a narrow column over its left edge.
-	sz = Font_Px(max(12, min(max(sb_szui, 10), floor(w / 16))));
-	if (w < sz * 15)
-		w = sz * 22;
-	w = min(min(w, sz * 36), scr_x - pad * 2);
-	fsz = Font_Px(max(10, sz * 0.82));
-	ip = ceil(sz * 0.7);
-	if (an_lay_ver != an_ver || an_lay_w != w || an_lay_sz != sz || an_lay_y != scr_y)
+	sz = Font_Px(lvl ? max(12, sb_szui) : 9 * ui_cv_scale);
+	pad = ceil(sz * 0.65);
+	w = lvl ? floor(scr_x * 0.32) - pad : scr_x - 4 * pad;
+	if (cltime >= an_next || cltime + 1 < an_next || lvl != an_lvl || w != an_width || sz != an_size)
 	{
-		AN_Layout(lvl, sz, fsz, w - ip * 2, scr_y - pad * 2 - ip * 2);
-		an_lay_ver = an_ver;
-		an_lay_w = w;
-		an_lay_sz = sz;
-		an_lay_y = scr_y;
+		AN_Refresh(lvl);
+		if (an_row) strunzone(an_row);
+		an_row = strzone(AN_List(lvl, w, sz));
+		an_lvl = lvl;
+		an_next = cltime + 1;
+		an_width = w;
+		an_size = sz;
 	}
-	drawfill([pad, pad], [w, an_lay_h + ip * 2], '0.05 0.03 0.03', 0.86, 0);
-	if (an_red)
-		drawfill([pad, pad], [2, an_lay_h + ip * 2], AN_RED, 0.95, 0);
-	o = [pad + ip, pad + ip];
-	for (i = 0; i < an_nrow; i = i + 1)
-		drawstring(o + an_rowpos[i], an_row[i], [an_rowsz[i], an_rowsz[i]], an_rowcol[i], 1, 0);
+	if (an_row != "")
+	{
+		col = an_missing ? '1 0.82 0.55' : '0.63 0.95 0.74';
+		pos = [pad, pad];
+		if (!lvl) pos = [floor((scr_x - stringwidth(an_row, TRUE, [sz, sz])) * 0.5), floor(scr_y * 0.2)];
+		// A glyph shadow for bright skies, no panel or border.
+		HUD_Text(pos + '1 1 0', an_row, sz, '0 0 0', alpha * 0.85);
+		HUD_Text(pos, an_row, sz, col, alpha);
+	}
 	Font_Reset();
+};
+
+void(vector scr) Gfx_DrawMissing =
+{
+	local float age;
+
+	age = cltime - ui_gfx_loadtime;
+	if (age >= 20 || !cvar("fs_missingwarn") || rec_sb_open || sc_held || Tour_CentreBusy(scr)) return;
+	if (cvar("hl2_unresolved_visible") < 1 && cvar_string("mod_unresolved") == "") return;
+	AN_DrawRow(scr, 0, min(1, (20 - age) / 3));
+};
+
+void(vector scr) AN_Draw =
+{
+	local float lvl;
+
+	if (!rec_sb_open && !sc_held) return;
+	lvl = floor(cvar("hud_assets"));
+	if (lvl >= 1) AN_DrawRow(scr, lvl, 1);
+};
+
+string(float st) AN_Word =
+{
+	if (st == AN_OK) return "^2loaded^7";
+	if (st == AN_NOGAME) return "^1game not found^7";
+	if (st == AN_UNLOADED) return "^1not loaded^7";
+	if (st == AN_FAILED) return "^1failed^7";
+	if (st == AN_PENDING) return "^3not yet^7";
+	return "^3hidden^7";
+};
+
+// A local, read-only report. No new lobby event, payload or opt-in change.
+void() AN_Report =
+{
+	local float state, n, i;
+	local string s, why;
+
+	state = cvar("fs_automount_state");
+	why = "not run (disabled or no index)";
+	if (state == 0) why = "no indexed dependency";
+	if (state == 1) why = "mounted";
+	if (state == 2) why = "using cache";
+	if (state == 3) why = "pack not found; check fs_steamlibs";
+	print(sprintf("Map assets: %s | unresolved materials: %g, flagged for HUD: %g\n", CL_WorldShortName(),
+	              cvar("hl2_unresolved"), cvar("hl2_unresolved_visible")));
+	print("  Automount: ", why, " ", cvar_string("fs_automount_spec"), "\n");
+	s = cvar_string("mod_unresolved");
+	if (s != "")
+	{
+		Gfx_AssetGame("");
+		n = tokenizebyseparator(s, " ");
+		for (i = 0; i < n; i++)
+			print("  Model: ", argv(i), " (folder hint only: ", Gfx_AssetGame(argv(i)), ")\n");
+	}
+	if (state == 4 && cvar("hl2_unresolved_visible") > 0)
+		print("  Check fs_automount and cl_automount, then reload the map.\n");
+	if (cvar_string("fs_addons_missing") != "")
+		print("  Addons not mounted (not necessarily needed here): ", cvar_string("fs_addons_missing"), "\n");
+	if (cvar_string("fs_steamlibs_note") != "") print("  ", cvar_string("fs_steamlibs_note"), "\n");
+	localcmd("hl2_missing map\n");
 };
 
 float(string cmd) AN_Command =
@@ -662,12 +495,18 @@ float(string cmd) AN_Command =
 	s = strtrim(cmd);
 	if (strcmp(s, "assets") && strncmp(s, "assets ", 7))
 		return FALSE;
-	AN_Refresh(3);
-	an_next = 0;                    // the TAB note rebuilds at its own level
-	print("Steam content your loadout and this map asked for (hud_assets 0-3 sets the TAB note):\n");
-	for (i = 0; i < an_n; i = i + 1)
+	if (!strcmp(s, "assets report"))
 	{
-		s = sprintf("  %s  %s  [%s]", AN_Word(an_state[i], TRUE), an_what[i], strcmp(an_game[i], "") ? an_game[i] : "game unknown");
+		AN_Report();
+		return TRUE;
+	}
+	AN_Refresh(TRUE);
+	an_next = 0;
+	print("Game files and map packs (hud_assets 0-3 sets the TAB list):\n");
+	for (i = 0; i < an_n; i++)
+	{
+		s = sprintf("  %s  %s", AN_Word(an_state[i]), an_what[i]);
+		if (an_game[i] != "") s = strcat(s, "  [", an_game[i], "]");
 		if (strcmp(an_file[i], ""))
 		{
 			s = strcat(s, "  ", an_file[i]);
@@ -678,8 +517,11 @@ float(string cmd) AN_Command =
 			s = strcat(s, "  (", an_note[i], ")");
 		print(s, "\n");
 	}
+	if (an_more) print(sprintf("  ...%g more map files\n", an_more));
+	if (cvar_string("fs_addons_missing") != "")
+		print("  Addons not mounted (not necessarily needed here): ", cvar_string("fs_addons_missing"), "\n");
 	if (strcmp(cvar_string("fs_steamlibs_note"), ""))
 		print("  ", cvar_string("fs_steamlibs_note"), "\n");
-	print("fs_steamlibs: where your Steam games were looked for.  hl2_missing: this map's missing materials.\n");
+	print("fs_steamlibs: Steam search paths.  assets report: map details.\n");
 	return TRUE;
 };

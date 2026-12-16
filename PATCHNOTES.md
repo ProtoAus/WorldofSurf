@@ -25,6 +25,11 @@
 
 - Translucent scenery like the teal sky on surf_1998 no longer washes out zone outlines. Solid walls still hide them unless you turn on zone_xray.
 
+### P2400 Clearer missing texture warnings
+
+- Missing games and textures now fit on one floating line. Type assets report in the console for details about the current map, including which packs loaded and which files were not found.
+- Fixed missing materials on surf_olivia, ahop_outlands and surf_vertigo. Sharing a folder name with a game no longer makes the warning suggest you need that game.
+
 ### P2399 Robot footing, sinking wrecks and a ghost tail
 
 - Robots plant their boots on sloping ground and pull both heels in for duck jumps. This only changes how they look, not how you move.

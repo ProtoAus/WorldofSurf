@@ -12,7 +12,7 @@ void() Describe_Client =
 	cvar_setdescription("acct_ask", "Internal: sent by the lobby to ask if you want to link your account.");
 	cvar_setdescription("acct_note", "Internal: the lobby uses it to show a message about your account link.");
 	cvar_setdescription("acct_is", "Internal: the lobby uses it to tell the game which account this install is linked to.");
-	cvar_setdescription("hud_assets", "Show a note about missing or loaded files. 0 off, 1 missing files, 2 also what loaded, 3 also each file's pack.");
+	cvar_setdescription("hud_assets", "TAB content list. 0 off, 1 missing, 2 also loaded, 3 also file sources. Type assets report for map details.");
 	cvar_setdescription("assets", "List the Steam content your loadout and this map asked for, and whether it loaded.");
 	cvar_setdescription("hud_player", "Open or close the player menu (look, trail, stats, friends). Optional: <open|close|stats|friends>.");
 	cvar_setdescription("player_edit", "Open or close the player menu (look, trail, stats, friends). Optional: <open|close|stats|friends>.");
@@ -159,7 +159,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_gfx_x", "Horizontal position of the graphics panel. From 0 (left) to 1 (right).");
 	cvar_setdescription("hud_gfx_y", "Vertical position of the graphics panel. From 0 (top) to 1 (bottom).");
 	cvar_setdescription("gfx_menu", "Open or close the graphics settings panel.");
-	cvar_setdescription("fs_missingwarn", "Warn on screen when map files are missing. 0 off, 1 on.");
+	cvar_setdescription("fs_missingwarn", "Show missing map content for 20 seconds. 0 off, 1 on. Type assets report for details.");
 	cvar_setdescription("cl_matreport", "Report missing surface materials. 0 off, 1 on.");
 	cvar_setdescription("vbsp_movers", "Draw moving map parts like doors and platforms. 0 off, 1 on.");
 	cvar_setdescription("ghost", "Switch your free-flying ghost on or off; bare toggles. Optional: <on|off|status|speed n>.");

@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2400 Missing textures (16 Dec)
+
+- With the new engine and HL2 plugin, check `surf_olivia` and `ahop_outlands` for the old false warnings. Try `surf_vertigo`, then hold TAB: look for a single floating line rather than a box. Check readability on a bright sky at your usual HUD scale.
+- If you see a warning, type `assets report` in the console. Please include the map, automount result and relevant file lines, not a full console dump or personal Steam paths.
+
 ## P2399 Robot footing, water and ghost mode (16 Dec)
 
 - In third person walk across and up a slope, then duck-jump. Check for a hovering downhill boot or a heel tucked into the hip. On a crash look for the broken line and Xs (only Xs with reactive eyes off), including after the last spark. A wreck falling into a deep pool should splash and sink instead of dropping like a stone.

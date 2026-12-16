@@ -134,7 +134,7 @@ void() Gfx_MissingReport =
 };
 
 // FTESurf Patch 1625: the game(s) shipping a models/ or materials/ folder, from scripts/assetgames.txt
-// (tools/assetgames.py), for the banner's model lines -- the hl2 plugin labels materials itself. "?" if none.
+// (tools/assetgames.py). Only a hint in `assets report`, not an install requirement.
 hashtable gfx_agtab;
 float gfx_agloaded;
 string(string path) Gfx_AssetGame =
@@ -179,128 +179,7 @@ string(string path) Gfx_AssetGame =
 
 float(vector scr) Tour_CentreBusy; // cl_tournament.qc (compiled later)
 
-void(vector scr) Gfx_DrawMissing =
-{
-	local vector p;
-	local float n, age, a, sz;
-	local float nvis, nmod, k, shown, y;	// P1625
-	local string mods, hdr;
-
-	if (!cvar("fs_missingwarn"))
-		return;
-	if (Tour_CentreBusy(scr))       // P1672: drawn over the tournament countdown and announcements
-		return;
-
-	/*
-	  FTESurf Build 38: the count that decides whether to draw is not the raw count.
-
-	  hl2_unresolved counts every name the loader could not resolve, including names
-	  that are in the map's texdata string table and on no surface at all -- nothing
-	  a player can walk up to and see.  Patch 233 measures which of them are on a
-	  drawn face or a prop and publishes that separately, and this banner is for the
-	  player, so it draws on that one.
-
-	  The console still lists everything either way, and `hl2_missing` says which is
-	  which.  hl2_unresolved is still what the count on screen reports, because "3
-	  materials did not resolve" and "1 of them is visible" are different claims and
-	  the honest banner makes the first one.
-	*/
-	// P1625: models too (mod_unresolved, engines from P1625; "" before), so a map missing only props still says so.
-	nvis = cvar("hl2_unresolved_visible");
-	n = cvar("hl2_unresolved");     // set by the hl2 plugin at the end of load
-	if (nvis < 1)
-		n = 0;
-	mods = cvar_string("mod_unresolved");
-	nmod = 0;
-	if (mods != "")
-	{
-		Gfx_AssetGame("");	// loads the table (fopen/fgets) before argv holds the names
-		nmod = tokenizebyseparator(mods, " ");
-	}
-	if (n < 1 && nmod < 1)
-		return;
-
-	age = cltime - ui_gfx_loadtime;
-	if (age > 20)
-		return;
-	a = 1;
-	if (age > 17)
-		a = (20 - age) / 3;
-
-	Font_Set(ui_font_ui);
-	sz = Font_Px(10 * ui_cv_scale);
-	// Below the timer block (which runs to ~0.10 with its "ready" line) and well
-	// above the strafe bar at ~0.42.  Measured against a 1280x720 grab, not
-	// guessed: the first placement sat exactly on top of "ready".
-	p  = [scr_x * 0.5, scr_y * 0.20, 0];
-
-	/*
-	FTESurf Build 36: the banner stops naming asset packs.
-
-	It carried the same two hardcoded fs_load lines the console used to, and Patch
-	231 has just established how often that advice is wrong -- 593 of the library's
-	1411 maps reference content that NO pack supplies, and surf_demise, whose three
-	misses are a mistyped $bottommaterial and two prop skins that exist nowhere, was
-	being told to mount CS:GO by both the console AND this banner.
-
-	The console now works out which of four things is actually true, using what
-	fs_automount published (fs_automount_state).  This has no business guessing a
-	second, different answer three lines high in the middle of the screen -- so it
-	says what it can see and points at the one place that knows.
-	*/
-	hdr = "";
-	if (n >= 1)
-		hdr = sprintf("%g material%s", n, (n == 1) ? "" : "s");
-	if (nmod >= 1)
-		hdr = strcat(hdr, (hdr != "") ? " and " : "", sprintf("%g model%s", nmod, (nmod == 1) ? "" : "s"));
-	HUD_TextC(p, strcat(hdr, " did not load on this map"), sz, '1.00 0.45 0.35', a);
-	y = p_y + sz * 1.4;
-	// P1382: an fs_addons.txt game that did not mount is the likelier cause (engines from P1382 say which).
-	if (cvar_string("fs_addons_missing") != "")
-	{
-		HUD_TextC([p_x, y],
-		          sprintf("not found on this PC: %s  (another drive?  console: fs_steamlibs)", cvar_string("fs_addons_missing")),
-		          sz * 0.85, '1.00 0.80 0.45', a * 0.9);
-		y = y + sz * 1.2;
-	}
-	// P1636: a steam_libraries.txt root that is gone or beats Steam's own copy (engines from P1636).
-	if (cvar_string("fs_steamlibs_note") != "")
-	{
-		HUD_TextC([p_x, y], cvar_string("fs_steamlibs_note"), sz * 0.85, '1.00 0.80 0.45', a * 0.9);
-		y = y + sz * 1.2;
-	}
-	// P1625 (Lex, 20 Nov): "<game>: <path>", ten at most -- models first (tokenized above), then the plugin's
-	// materials (hl2_unresolved_list, engines from P1625; hl2_unresolved_first before).
-	shown = 0;
-	for (k = 0; k < nmod && shown < 10; k++)
-	{
-		HUD_TextC([p_x, y], strcat(Gfx_AssetGame(argv(k)), ": ", argv(k)), sz * 0.8, '0.88 0.82 0.78', a * 0.9);
-		y = y + sz * 1.05;
-		shown = shown + 1;
-	}
-	if (n >= 1)
-	{
-		mods = cvar_string("hl2_unresolved_list");
-		if (mods == "")
-			mods = cvar_string("hl2_unresolved_first");
-		nvis = tokenizebyseparator(mods, ";");
-		for (k = 0; k < nvis && shown < 10; k++)
-		{
-			HUD_TextC([p_x, y], argv(k), sz * 0.8, '0.88 0.82 0.78', a * 0.9);
-			y = y + sz * 1.05;
-			shown = shown + 1;
-		}
-	}
-	y = y + sz * 0.3;
-	if (n + nmod > shown)
-		HUD_TextC([p_x, y], sprintf("...%g more: type  hl2_missing  in the console for more", n + nmod - shown),
-		          sz * 0.72, '0.72 0.78 0.90', a * 0.85);
-	else
-		HUD_TextC([p_x, y], "console:  hl2_missing  says what each of them is.", sz * 0.72, '0.72 0.78 0.90', a * 0.85);
-	HUD_TextC([p_x, y + sz * 0.9], "fs_missingwarn 0 hides this.", sz * 0.72, '0.60 0.64 0.70', a * 0.8);
-
-	Font_Reset();
-};
+// P2400: the banner and TAB use the same floating list in cl_assetnote.qc.
 
 /*
   ONE LINE PER SETTING.
@@ -361,7 +240,7 @@ void(vector scr) Gfx_DrawMissing =
   has no up-front registration at all, so it does not exist until a Source map
   has loaded), hl2_displacement_scale (CVAR_CHEAT), hl2_contents_remap (a
   bit-name table, not a cyclable value), hl2_unresolved/_first (status OUTPUTS
-  the plugin writes -- Gfx_DrawMissing above already consumes them), and
+  the plugin writes -- Gfx_DrawMissing already consumes them), and
   r_novis/r_texdiag (engine diagnostics the plugin borrows rather than owns:
   the plugin's `hl2_novis` C variable registers the console name `r_novis`, so
   there is no hl2_ cvar there to expose).
