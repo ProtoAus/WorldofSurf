@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2384 Longer robot steps (16 Dec)
+
+- In third person, walk, run and crouch across a flat platform. The robot should take fewer, longer steps with a wider stance, but cover the same route in the same time. Check both diagonals and watch for a boot sliding or hovering when it lands.
+
 ## P2383 Robot footing and fail camera (15 Dec)
 
 - On `surf_666`, compare forward-right to forward-left and back-left. Stop beside a wall, turn slowly, then tap crouch halfway through a step. Do the palms and feet look planted? Watch the Customize visor for 7 seconds.

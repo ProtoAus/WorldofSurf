@@ -61,11 +61,11 @@ void(entity e, float side, float upper, float phase, float walk, float low, floa
 	makevectors(e.angles);
 	fw = v_forward; left = -v_right;
 	direction = normalize(e.rm_travel);
-	// Widen the stance and use quicker passing steps when strafing. Both
-	// planted boots should stay put, even the one the hips travel toward.
+	// Open the stance only in motion. Limit sideways contact travel on
+	// both edges: neither crossing the other boot nor overextending the hip.
 	lateral = fabs(direction * left);
-	width = 5 + low + walk * min(5.6, max(0, lateral * duty * cycle * 0.5 - 1.5));
-	duty = min(duty, (width - 3.4) * 2 / max(1, lateral * cycle));
+	width = 5 + low + walk * (1.75 + min(4.25, max(0, lateral * duty * cycle * 0.5 - 2)));
+	duty = min(duty, min(width - 3.4, 19 - width) * 2 / max(1, lateral * cycle));
 	rest = e.origin + left * (side * width * sizefactor);
 	phase -= floor(phase);
 	if (side > 0) { old = e.rm_step_l; plant = e.rm_plant_l; }
@@ -90,20 +90,23 @@ void(entity e, float side, float upper, float phase, float walk, float low, floa
 	{
 		swing = (phase - duty) / (1 - duty);
 		t = RM_Ease(swing);
+		// Bring the passing foot through sooner on a long stride, keeping
+		// zero world velocity at both ends of the swing.
+		t += 3 * swing * (1 - swing) * (swing - t);
 		// Blend toward the next touchdown, not toward a point that moves
 		// backwards with the support foot. Bend the passing knee out slightly.
 		goal += (rest + direction * (cycle * sizefactor * (duty * 0.5 + 1 - phase)) - goal) * t;
 		lift = sin(swing * 3.141593);
 		goal += left * (side * 1.4 * lift * sizefactor);
 		roll = (18 - 31 * swing) * lift * walk;
-		lift *= (5.5 - 2.5 * low) * (1.28 - 0.56 * swing);
+		lift *= (6.5 - 3 * low) * (1.28 - 0.56 * swing);
 	}
 	// Don't let an old anchor cross the other boot on a turn or a strafe.
 	d = (goal - rest) * (walk / sizefactor);
 	floorz = bound(-3, d_z, 5);
 	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + floorz + lift * walk];
-	ankle_x = bound(-13, ankle_x, 13);
-	ankle_y = bound(-18, ankle_y, 18);
+	ankle_x = bound(-17, ankle_x, 17);
+	ankle_y = bound(-19, ankle_y, 19);
 	RM_Limb(e.skeletonindex, upper, qp_hip, 13.5, ankle, [1, side * (0.12 + 0.34 * low), 0]);
 	makevectors([roll, 0, 0]);
 	RM_Rotate(e.skeletonindex, upper + 2, upper + 1, v_forward, v_up);
@@ -187,9 +190,13 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	low = RM_Ease(e.rm_duck);
 	walk = RM_Ease((e.qp_motion - 2) / (86 - 42 * low));
 	run = RM_Ease((e.qp_motion - 85) / 160);
-	cycle = (43 + 35 * run) * (1 - low * 0.39);
-	duty = 0.5 - 0.2 * run;
-	if (grounded) e.qp_phase += min(travel / (cycle * e.scale), 3.35 * dt) * 6;
+	// P2384: one cycle is two steps. Cover 32–55 units per step at
+	// full scale. Keep the planted distance within the leg's reach even
+	// at a run; the rest of the longer stride belongs to the swing.
+	cycle = 64 + 46 * run;
+	duty = (26 + run) / cycle;
+	cycle *= 1 - low * 0.39;
+	if (grounded) e.qp_phase += min(travel / (cycle * e.scale), 2.4 * dt) * 6;
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
 	phase = e.qp_phase / 6;
 	swing = cos((phase - duty * 0.5 + 0.25) * 6.283185) * walk;
@@ -217,7 +224,8 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		hip = skel_get_bonerel(skel, qp_hip);
 		hip_y += 1.35 * shift;
 		makevectors(e.angles);
-		hip_z -= (1 - low) * (walk * (1.35 + 0.9 * fabs(e.rm_travel * v_right)) + 2.1 * swing * swing) + low * 0.65 * swing * swing;
+		// Give the longer leading step room to land before the knee locks.
+		hip_z -= (1 - low) * (walk * (2.1 + 0.75 * run + 0.9 * fabs(e.rm_travel * v_right)) + 2.1 * swing * swing) + low * 0.65 * swing * swing;
 		skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
 		RM_Foot(e, 1, qp_hip + 1, phase, walk, low, cycle, duty);
 		RM_Foot(e, -1, qp_hip + 4, phase + 0.5, walk, low, cycle, duty);

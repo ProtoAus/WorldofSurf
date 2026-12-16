@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2384: longer, wider robot steps at a slower cadence (client QC only; engine stays patch-2382).
 # P2383: planted strides, wall contact, blinking, breathing and fail camera (client/menu QC and art, engine stays patch-2382).
 # P2382: Ragdoll Man movement, reactive crashes and Source brush collision (client engine, game assets and QC).
 # P2381: shader warm-up setting, loading progress and last duration (client engine and menu QC).
@@ -1133,7 +1134,7 @@ commit   adea26e2285ac9462b052bb89b6fc77799f9a5d0
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2382
-patch    2383
+patch    2384
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

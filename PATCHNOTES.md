@@ -21,9 +21,9 @@
 
 ## next
 
-### P2383 Steps and falls
+### P2384 Steps and falls
 
-- Ragdoll Man plants each foot as he walks, swings his arms evenly on diagonals and eases into a crouch. Each hand can brace against a wall on its own. At rest he breathes and blinks.
+- Ragdoll Man takes longer, wider steps without changing your speed. He plants each foot, swings his arms evenly on diagonals and eases into a crouch. Each hand can brace against a wall on its own. At rest he breathes and blinks.
 - Turn on Fail ragdoll to watch the fall and landing when a trigger sends you back to the start. Forced first person still skips the camera switch.
 
 ### P2382 Ragdoll Man braces for impact
