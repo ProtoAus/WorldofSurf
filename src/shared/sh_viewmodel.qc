@@ -28,6 +28,15 @@
 #define VM_UIX 19
 #define VM_UIY 20
 
+// P2412: presentation durations in seconds from the mounted CS:S clips.
+float(float w) VM_ReloadTime =
+{
+	if (w == FS_WEAPON_GLOCK) return 2.143;
+	if (w == FS_WEAPON_USP) return 2.676;
+	if (w == FS_WEAPON_SCOUT) return 2.9;
+	return 0;
+};
+
 vector(float field) VM_Range =
 {
 	if (field == 0) return '1 1 1';

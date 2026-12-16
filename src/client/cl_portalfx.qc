@@ -192,6 +192,9 @@ void(entity e) PG_DrawHeld =
 	if (!PG_IsWeapon(e.pg_kind) || !e.pg_slot || e == pg_localwire || pb_hideothers || e.pg_slot == spc_hideslot)
 		return;
 	body = Body_Find(e.pg_slot);
+	// The articulated body submits its own prop, including the built-in
+	// fallback. Don't float another one next to a hidden or crashed robot.
+	if (body && body.pb_n && qp_ragman && rm_articulated && cvar("cl_ragdoll_gear")) return;
 	if (body && body.pb_n)
 	{
 		org = body.pb_rorg;

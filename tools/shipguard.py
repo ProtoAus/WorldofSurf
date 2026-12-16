@@ -164,6 +164,8 @@ PATTERNISH = re.compile(r"[*?<>]|\.\.\.|\s")
 DENY_EXACT = {
     "models/weapons/v_portalgun": "Optional locally mounted Portal viewmodel and its dependencies. "
                                   "Retail assets are not redistributable; lobbies have an original fallback model.",
+    "models/ftesurf/pg1/w_portalgun": "P2412: local Portal world prop; mounted at runtime only.",
+    "models/ftesurf/pg2/w_portalgun": "P2412: local Portal 2 world prop; mounted at runtime only.",
     "models/ftesurf/pg1/v_portalgun": "Runtime alias for the optional locally installed Portal viewmodel. "
                                      "Retail assets are not redistributable; lobbies have an original fallback model.",
     "models/ftesurf/pg2/v_portalgun": "Runtime alias for the optional locally installed Portal 2 viewmodel. "
@@ -301,8 +303,8 @@ DENY_PREFIX = {
                                "install; not ours to redistribute.",
     "models/weapons/t_arms_": "P1862: as models/weapons/ct_arms_.",
     "models/ftesurf/legacy/": "P1862: read-only engine alias (fs.c) onto the player's CS:GO Legacy "
-                              "VPK (USP-S, Glock-18, SSG 08); never a file in our archive.",
-    "models/ftesurf/css/": "P1862: read-only engine alias (fs.c) onto the player's CS:S Glock; "
+                              "VPK (USP-S, Glock-18, SSG 08 and P2412 world knife); never a file in our archive.",
+    "models/ftesurf/css/": "P1862/P2412: read-only alias to local CS:S Glock and robot world props; "
                            "never a file in our archive.",
     "scripts/soundscapes_": "Read from INSIDE the map's BSP or a mounted Source "
                             "VPK, not from our gamedir; a loose copy here would "

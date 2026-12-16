@@ -21,6 +21,12 @@
 
 ## next
 
+### P2412 Ghost flight and robot gear
+
+- Ghosts trail their arms and tails as you fly, then settle into a breathing idle.
+- Robots carry your equipped weapon. The left glove can still skim a ramp, even with the Scout or a portal gun.
+- Watch other players swing, fire and reload, with positional sounds, flashes and impact sparks. Try weapon_reload with a pistol or Scout for a cosmetic reload.
+
 ### P2410 Robot oil and ramp sparks
 
 - Robot crashes now leave dark oil by default. In Ragdoll > Effects, adjust Oil thickness, turn spills off or bring back the occasional blue and green coolant.

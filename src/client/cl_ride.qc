@@ -100,6 +100,9 @@ void(entity e, vector n) RM_Skim =
 	if (along * along > reach * reach) along = normalize(along) * reach;
 	goal = shoulder + n * depth + along;
 	weight = e.rm_brace * RM_Ease((25 - fabs(depth)) / 3);
+	// The right glove always carries the prop. The left can let go of a
+	// two-handed prop to brace. The boot is independent on both sides.
+	if (e.rm_held && side < 0) weight = 0;
 	if (weight > 0)
 	{
 		RM_Limb(e.skeletonindex, upper, qp_chest, 11, palm + (goal - palm) * weight, [-0.8, side * 0.25, -1]);

@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2412 Flying and carrying (16 Dec)
+
+- Fly sideways, climb, change direction, stop, and turn the camera in place. Does the tail follow through without too much lag? Watch the head and arms while hovering.
+- Have a friend change weapons, fire, swing, use `weapon_reload` and drop the weapon. Check sound levels and wall sparks, including from first person. With the Scout and both portal guns, try each bank. Watch the left glove release and the right hand stay on the grip.
+
 ## P2410 Robot oil and ramp sparks (16 Dec)
 
 - Under Ragdoll > Effects try Robot spills Off, Oil and Oil + coolant. Try both ends of Oil thickness on a light floor. Does the heavier setting look oily?

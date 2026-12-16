@@ -19,6 +19,12 @@ No Steam purchase or mount required. Type `ragdoll on` to select the robot.
 - **Settings > Ragdoll > Effects > Robot spills** (`cl_ragdoll_blood`): `0` off, `1` oil only (default), `2` oil with occasional blue or green coolant. Both on settings keep the Quake player's original blood. **Oil thickness** (`cl_ragdoll_oil_thickness`, default `0.75`) ranges from `0` for a thin spray to `1` for thick pools. This changes the shape, spread, opacity and droplets of new decals, not liquid physics. Type `ragdoll_clear` to remove existing spills.
 - `python -B tools/ragman.py --apply` rebuilds the original IQM, key poses and colour maps with Python and Pillow, without reading any retail assets. Omit `--apply` to check the generated files; `python -B tools/test_ragman.py` checks the exported mesh, rig and release list. The single surface uses rigid bone weights. The 11-body `scripts/ragman.doll` shares the existing warm-up, impact, camera and pile limits. There are no separate dropped props for Ragdoll Man. The older Quake CPU figures below are not Ragdoll Man timings.
 
+### Flight and carried models
+
+The ghost's tail and arms follow travel (including climbing and diving), not just mouse turns. Stop to see the idle breathing and glances. Noclip shares the motion, not the transparency.
+
+`cl_ragdoll_gear 1` shows equipped props on the walking robot, including other players in view. Use `glock`, `usp`, `scout`, `knife`, `portalgun` or `portalgun2`; `weapon_drop` frees both hands. The left hand can still skim a ramp. Select the default Legacy knife in the workshop for the CS:GO version. Use `weapon_reload` for a cosmetic reload with a pistol or Scout. No key is rebound. See [timing, content and network limits](p2412-presentation.md).
+
 ## Optional Quake remaster player
 
 The remaster look requires the Steam copy of Quake with `rerelease/id1/pak0.pak` installed. Choose **Quake** or at the World of Surf console:

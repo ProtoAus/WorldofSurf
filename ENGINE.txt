@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2412: flying robot poses, mounted world props and third-person gear events (engine, HL2 plugin, client and server QC).
 # P2410: robot spill controls, braced ramp palm, contact sparks and opaque noclip (client/menu QC and art).
 # P2409: private puzzle collision, snapshots and viewer audio on surf_lodypreview (engine and server QC).
 # P2407: Friends links, compact history tables, mapper search and map type (menu/client QC only).
@@ -1143,7 +1144,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   1dc399f612a81de6dd2ae91c7c088b8372d9f2fd
+commit   e3ea9eed831c9f3d6bfc88cb3e5b77b191cca8b9
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1155,8 +1156,8 @@ commit   1dc399f612a81de6dd2ae91c7c088b8372d9f2fd
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2409
-patch    2410
+tag      patch-2412
+patch    2412
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

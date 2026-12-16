@@ -1946,6 +1946,11 @@ void(string cmd) SV_ParseClientCommand =
 		if (cmdargc == 1 && PG_Allowed(self)) PG_Info(self);
 		return;
 	}
+	if (!strcmp(c, "weapon_reload"))
+	{
+		if (cmdargc == 1) VM_ReloadGesture(self);
+		return;
+	}
 	if (!strcmp(c, "weapon_drop"))
 	{
 		PG_Drop(self);

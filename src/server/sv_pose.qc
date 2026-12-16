@@ -486,9 +486,12 @@ void(entity p) Pose_WeaponEvent =
 		p.qp_stat = ((floor(p.qp_stat / 1024) % 4095) + 1) * 1024 + p.weapon * 8 + (p.weaponframe & 7);
 	av = p.lobby_av;
 	if (!av || !av.SendEntity) return;
-	av.pb_wev = p.weaponframe;
+	// weaponframe starts over on an equip. A remote edge must not collide
+	// with the previous item's first shot. Keep the mode/kind suffix intact.
+	av.pb_wev = ((floor(av.pb_wev / 8) + 1) % 32) * 8 + (p.weaponframe & 7);
 	av.pb_wep = p.weapon;
 	av.pb_weptime = time;
+	if (cvar("developer") >= 2) print(sprintf("pose shot: event %g type %g time %.3f\n", av.pb_wev, av.pb_wep, time));
 	av.SendFlags = av.SendFlags | PB_SHOT;
 };
 
@@ -505,11 +508,16 @@ float(entity to, float sf) Pose_Send =
 	if (to.pb_watch == p || to.pb_dwatch == p)
 		f = f | PB_POSE | PB_SPEC | PB_RUN | (sf & PB_STATE);
 	reader = to ? infokey(to, "_qmd5v2") : "";
-	if ((sf & PB_SHOT) && to && p && to != p && self.pb_wep && time - self.pb_weptime < 0.18)
+	// The first outgoing snapshot can come after many simulation ticks
+	// (217 ms / 20 ticks measured on a listen host). Expire at the same
+	// 350 ms discontinuity as QP_Pose, or immediately on switch/drop.
+	if ((sf & PB_SHOT) && to && p && to != p && self.pb_wep && self.pb_wep == p.weapon && time - self.pb_weptime < 0.35)
 	if (reader == "1")
 	if ((self.pb_lk1_y & PBL_QUAKE) || infokey(to, "_qall") == "1") // P2285
 		f = f | PB_SHOT;
 
+	if ((sf & PB_SHOT) && self.pb_wep && to && to != p)
+	if (cvar("developer") >= 2) print(sprintf("pose shot: event %g age %.3f sent %g\n", self.pb_wev, time - self.pb_weptime, (f & PB_SHOT) != 0));
 	// A 0.1.89 reader interpreted PB_RAMP as an additional two-byte shot.
 	// Send neither optional header bit until the new reader identifies itself.
 	if ((reader == "0" || reader == "1") && (f & PB_POSE) && (self.pb_qf_x & PBR_RAMP))

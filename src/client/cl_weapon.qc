@@ -99,6 +99,7 @@ void() WP_Register =
 	registercommand("surf_weapon");
 	registercommand("give"); // Native give may forward instead; SSQC handles the same aliases.
 	registercommand("weapon_info");
+	registercommand("weapon_reload");
 	registercommand("drop");
 	registercommand("knife"); registercommand("usp");
 	registercommand("scout"); registercommand("glock");
@@ -699,11 +700,36 @@ void() WP_RequestCSSContent =
 		print("Weapon content unavailable. Install Counter-Strike: Source and mount it with fs_load, or update the client for automatic mounting.\n");
 };
 
-float wp_portalholster;
+float wp_portalholster, wp_holdwire;
+
+// *held is a state, not a queued command: only animate an edge on the same
+// visible weapon. A shot or switch always wins. Don't poison wp_ready on a
+// Legacy pack that lacks its own reload clip.
+void(float w, float seq) WP_ReloadGesture =
+{
+	local float held, last;
+	local string clip;
+	last = wp_holdwire;
+	wp_holdwire = 0;
+	if (!VM_ReloadTime(w)) return;
+	held = stof(getplayerkeyvalue(vm_active ? vm_target : player_localnum, "*held"));
+	wp_holdwire = held;
+	if (held == last || (held & 63) != w || (last & 63) != w || seq != wp_sequence ||
+	    wp_weapon != w || wp_drawing || !wp_ready) return;
+	clip = "reload";
+	if (!WP_LegacyGun(w))
+	{
+		if (w == FS_WEAPON_GLOCK) clip = "glock_reload";
+		else if (w == FS_WEAPON_USP && !wp_mode) clip = "reload_unsil";
+	}
+	if (frameforname(wp_ent.modelindex, clip) < 0)
+	if (frameforname(wp_ent.modelindex, strcat("@", clip)) < 0) return;
+	WP_Animate(clip, TRUE);
+};
 
 void() WP_OverviewFrame =
 {
-	wp_weapon = wp_portalholster = 0;
+	wp_weapon = wp_portalholster = wp_holdwire = 0;
 	wp_ready = wp_drawing = wp_motionvalid = FALSE;
 	wp_until = wp_flashuntil = wp_burstleft = wp_burstat = 0;
 	wp_kick = wp_kickvel = wp_zoom = wp_scopepending = wp_ownzoom = wp_rezoomat = 0;
@@ -724,6 +750,7 @@ void() WP_Frame =
 		if (!VM_IsMirroring() && wp_wasmirror) wp_restorezoom = TRUE;
 		wp_wasmirror = VM_IsMirroring();
 		wp_vmserial = vm_serial;
+		wp_holdwire = 0;
 		wp_weapon = wp_portalholster = 0;
 		wp_ready = wp_motionvalid = FALSE;
 		wp_until = wp_flashuntil = wp_kick = wp_kickvel = wp_burstleft = 0;
@@ -731,6 +758,7 @@ void() WP_Frame =
 	}
 	w = VM_Weapon();
 	seq = VM_Event();
+	WP_ReloadGesture(w, seq);
 	if (PG_IsWeapon(w)) WP_MountPortal(w);
 	else WP_MountPortal(0);
 	if (!w && PG_IsWeapon(wp_weapon) && wp_ready && isserver())
@@ -1202,6 +1230,11 @@ float() WP_Command =
 			if (f >= 0) { fclose(f); print("Knife workshop: installed Legacy assets ready for this session.\n"); }
 			else print("Knife workshop: Legacy content unavailable; install it and use the updated client.\n");
 		}
+		return TRUE;
+	}
+	if (!strcmp(cmd, "weapon_reload"))
+	{
+		if (!strcmp(argv(1), "") && !VM_IsMirroring()) localcmd("cmd weapon_reload\n");
 		return TRUE;
 	}
 	if (!strcmp(cmd, "inspect")) { WP_Inspect(); return TRUE; }

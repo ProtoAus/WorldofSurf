@@ -21,6 +21,15 @@
 #define RM_TAIL_MODEL "models/ragman/ghost.iqm"
 float rm_articulated, rm_neck, rm_arm, rm_tail_mi, rm_tail_checked;
 .float rm_tail;
+.vector rm_flow, rm_lag;
+void(entity e, vector travel, float dt) RM_Drift;
+.float rm_held, rm_propmi, rm_legacy, rm_holdwire, rm_reloadat, rm_support, rm_alt, rm_flash;
+.vector rm_grip, rm_point, rm_proptip;
+void(entity e, float visible) RM_Equip;
+void(entity e, float pitch) RM_Grip;
+void(entity e) RM_ShowProp;
+void(entity e, vector look, float volume) RM_ShotFX;
+void() RM_ClearProps;
 #define QP_AXE 120
 #define QP_ROCKET 108
 #define QP_SHOT 114
@@ -124,6 +133,7 @@ void() QP_Register =
 	registercommand("ragdoll_status");
 	registercommand("ragdoll_clear");
 	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
+	registercvar("cl_ragdoll_gear", "1", CVAR_ARCHIVE);
 	registercvar("cl_ragdoll_oil_thickness", "0.75", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
@@ -181,6 +191,7 @@ void(string reason, float keep) QP_FreeDoll =
 void() QP_Reset =
 {
 	RM_Clear();
+	RM_ClearProps();
 	QP_FreeDoll("reset", FALSE);
 	QP_RemoteReset();
 	QP_PileReset();
@@ -413,6 +424,7 @@ void() QP_Status =
 			print(sprintf("Ragdoll Man: head/torso aim Z %.2f/%.2f, wall reach %.2f\n", head_z, v_forward_z, qp_self.rm_push));
 			print(sprintf("Ragdoll Man: air blend %.2f, bank %.2f, rise %.2f\n", qp_self.rm_weight, qp_self.rm_bank, qp_self.rm_rise));
 			print(sprintf("Ragdoll Man: flyer %g, opacity %.2f, ramp grip %.2f, idle %g, seat %.2f\n", qp_self.rm_tail, qp_self.alpha, qp_self.rm_carve, qp_self.rm_idle_kind, qp_self.rm_seat));
+			print(sprintf("Ragdoll Man: drift %v, trail %v, held %g, model %g, support %g, reload %g\n", qp_self.rm_flow, qp_self.rm_lag, qp_self.rm_held, qp_self.rm_propmi, qp_self.rm_support, qp_self.rm_reloadat));
 		}
 	}
 	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
@@ -437,15 +449,18 @@ void() QP_Status =
 void(entity e, float wire, float weapon) QP_ReadShot =
 {
 	local float serial, kind;
+	if (cvar("developer") >= 2) print(sprintf("pose shot: read %g type %g time %.3f\n", wire, weapon, cltime));
 	serial = floor(wire / 8);
 	serial += 1; // 0 means this entity has not seen a shot yet.
-	if (e.qp_serial == serial) return;
+	if (e.qp_serial == serial && e.qp_weapon == weapon && cltime - e.qp_shotat < 1) return;
 	e.qp_serial = serial;
 	kind = (wire & 3);
 	if (kind == FS_WEV_MODE) return;
 	if (e == qp_self) qp_local_shots += 1;
 	else qp_remote_shots += 1;
 	e.qp_weapon = weapon;
+	e.rm_reloadat = 0;
+	e.rm_alt = kind == FS_WEV_ALT;
 	e.qp_mode = ((wire & 4) != 0);
 	e.qp_shotat = cltime + 0.0001;
 	e.qp_shotcount = e.qp_burst = (kind == FS_WEV_BURST ? 3 : 1);
@@ -454,14 +469,33 @@ void(entity e, float wire, float weapon) QP_ReadShot =
 string(entity e) QP_ShotSound =
 {
 	local string sample;
-	if (e.qp_weapon == FS_WEAPON_KNIFE) sample = "weapons/knife/knife_slash1.wav";
+	if (PG_IsWeapon(e.qp_weapon))
+		sample = strcat(e.qp_weapon == FS_WEAPON_PORTALGUN2 ? "ftesurf/pg2/" : "weapons/portalgun/",
+		                e.qp_mode ? "portalgun_shoot_red1.wav" : "portalgun_shoot_blue1.wav");
+	else if (e.qp_weapon == FS_WEAPON_KNIFE) sample = "weapons/knife/knife_slash1.wav";
 	else if (e.qp_weapon == FS_WEAPON_USP) sample = e.qp_mode ? "weapons/usp/usp1.wav" : "weapons/usp/usp_unsil-1.wav";
 	else if (e.qp_weapon == FS_WEAPON_SCOUT) sample = "weapons/scout/scout_fire-1.wav";
 	else sample = "weapons/glock/glock18-1.wav";
 	if (QP_Exists(strcat("sound/", sample))) return sample;
-	if (qp_ragman) return "";
+	if (qp_ragman || PG_IsWeapon(e.qp_weapon)) return "";
 	sample = e.qp_weapon == FS_WEAPON_KNIFE ? "wos_quake/axe.wav" : "wos_quake/shot.wav";
 	return QP_Exists(strcat("sound/", sample)) ? sample : "";
+};
+
+float rm_localshot;
+void(entity e, vector look) QP_SpatialShot =
+{
+	local float volume;
+	local string sample;
+	volume = bound(0, cvar("cl_ragdoll_sfx"), 1) * bound(0, cvar("cl_weapon_sfx"), 1);
+	if (qp_ragman && !e.rm_tail && e.rm_held == e.qp_weapon) RM_ShotFX(e, look, volume);
+	if (!volume) return;
+	sample = QP_ShotSound(e);
+	if (strcmp(sample, ""))
+	{
+		pointsound(e.origin + '0 0 16', sample, volume * 0.8, ATTN_NORM);
+		qp_shotsounds += 1;
+	}
 };
 
 // Authored fallback for compatibility and ragdoll snapshots.
@@ -505,12 +539,12 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	dt = cltime - e.qp_dtbase;
 	delta = feet - e.qp_prevorg;
 	dist = vlen([delta_x, delta_y, 0]);
-	if (reset || !e.qp_dtbase || dt < 0 || dt > 0.35 || vlen(delta) > (e.rm_riding ? max(128, 3500 * dt) : 128))
+	if (reset || !e.qp_dtbase || dt < 0 || dt > 0.35 || vlen(delta) > (e.rm_riding ? max(128, 3500 * dt) : (e.rm_tail ? max(128, 1600 * dt) : 128)))
 	{
 		e.qp_motion = e.qp_stride = e.rm_push = 0;
 		e.rm_step_l = e.rm_step_r = e.rm_touch_l = e.rm_touch_r = 0;
 		e.rm_duck = e.qp_ducked;
-		e.rm_travel = '0 0 0';
+		e.rm_travel = e.rm_flow = e.rm_lag = '0 0 0';
 		e.rm_normal_l = e.rm_normal_r = '0 0 0';
 		e.rm_idle_at = e.rm_idle_kind = e.rm_idle_mix = e.rm_seated = 0;
 		e.rm_carve = e.rm_probe_at = e.rm_supported = e.rm_ride_until = 0;
@@ -549,6 +583,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	}
 	if (dt > 0)
 	{
+		if (live && e.rm_tail) RM_Drift(e, delta, dt);
 		e.qp_dtbase = cltime;
 		e.qp_prevorg = feet;
 		speed = min(420, dist / dt);
@@ -564,7 +599,11 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	}
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
 	e.basebone = qp_spine;
-	if (live) RM_LivePose(e, look_x, grounded, bound(0, dt, 0.12), dist);
+	if (live)
+	{
+		RM_Equip(e, audible || e == qp_self || e == qp_ghost);
+		RM_LivePose(e, look_x, grounded, bound(0, dt, 0.12), dist);
+	}
 	else
 	{
 		a = QP_IDLE; b = a; frac = 0;
@@ -625,15 +664,11 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	n = e.qp_shotcount - e.qp_burst;
 	if (shotage < n * 0.06) return;
 	e.qp_burst -= 1;
-	if (audible && volume && shotage < 0.2 && !PG_IsWeapon(e.qp_weapon))
-	{
-		step = QP_ShotSound(e);
-		if (step != "")
-		{
-			pointsound(e.origin + '0 0 16', step, volume * 0.8, ATTN_NORM);
-			qp_shotsounds += 1;
-		}
-	}
+	if (shotage - n * 0.06 >= 0.2) return;
+	// Only the final camera knows whether the chase sweep succeeded. Never
+	// double the first-person event, even when a wall blocks the chase eye.
+	if (e == qp_self && live) rm_localshot = TRUE;
+	else if (audible) QP_SpatialShot(e, look);
 };
 
 float() QP_Chase =
@@ -1771,6 +1806,7 @@ float(vector feet, float yaw, float ghost) QP_DrawGhost =
 	qp_ghost.alpha = ghost ? 1 : bound(0, cvar("ghost_alpha"), 1);
 	if (!qp_ghost.alpha) return TRUE; // FTE treats an unset alpha as opaque
 	addentity(qp_ghost);
+	RM_ShowProp(qp_ghost);
 	QP_Items(qp_ghost, player_localnum, TRUE);   // P2294: aura, crown or Santa hat, as the stock stand-in wears them
 	return TRUE;
 };
@@ -1781,6 +1817,7 @@ void(float liveview) QP_SelfFrame =
 {
 	local float wev, seq, weapon, chase, duck, blend;
 	local vector feet, ang, hip, worldhip, dollorg;
+	rm_localshot = FALSE;
 	if (!qp_mi) return;
 	QP_WarmFrame();                 // P2294: once a map
 	chase = QP_Chase();
@@ -1801,7 +1838,14 @@ void(float liveview) QP_SelfFrame =
 	{
 		qp_wallat = 0;
 		qp_selfstat = -1;
-		if (qp_self) { qp_self.qp_shotat = qp_self.qp_burst = 0; qp_self.qp_dtbase = 0; }
+		if (qp_self)
+		{
+			qp_self.qp_shotat = qp_self.qp_burst = 0;
+			// The detached ghost eye reuses this rig later in the same view.
+			// Clearing its clock every frame kills the velocity history. The
+			// model transition and the ordinary gap/warp checks still reset it.
+			if (!rec_gh_on || !qp_self.rm_tail || intermission) qp_self.qp_dtbase = 0;
+		}
 		QP_FreeDoll("view exit", TRUE);
 		qf_ok = FALSE;              // P2294: no fail body across a view change
 		return;

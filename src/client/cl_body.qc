@@ -291,9 +291,10 @@ float() Body_Predraw =
 		self.rm_side = ((self.pb_rkeys & FSI_RIGHT) != 0) - ((self.pb_rkeys & FSI_LEFT) != 0);
 		self.rm_riding = (cltime == self.pb_pvst && (self.pb_rfl & PC_RAMP) && !(self.pb_rfl & (PBF_HELD | PBF_NOCLIP)));
 		QP_Pose(self, org, self.pb_rang, !self.rm_tail && (self.pb_rfl & PBF_GROUND), !self.rm_tail && duck == 1,
-		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
+		        self.pb_snap || (self.pb_rfl & PBF_HELD), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)
 		{
+			RM_ShowProp(self);
 			QP_Items(self, self.pb_slot - 1, TRUE);     // P2294: aura, crown or Santa hat (P2287), as on a stock body
 			QP_BodyWatch(self);                         // P2294: their wall crashes, seen here
 		}

@@ -6,6 +6,19 @@
 .float vm_inspectevent, vm_inspectnext;
 .float vm_showweapon, vm_showevent, vm_showinspect, vm_showmode;
 .float vm_publishdirty, vm_publishnext;
+.float vm_holdvalue, vm_holdnext, vm_legacyknife, vm_reloads, vm_gesturetime;
+
+// P2412: third-person gestures only. No inventory, shot, cooldown or map IO changes.
+void(entity e) VM_ReloadGesture =
+{
+	local float duration;
+	if (!e.run_inserver || e.run_sp_phase || e.run_pmhold || e.movetype != MOVETYPE_WALK ||
+	    time < e.vm_gesturetime || time < e.vbsp_nextshot || e.vbsp_burstleft) return;
+	duration = VM_ReloadTime(e.weapon);
+	if (!duration) return;
+	e.vm_reloads = (e.vm_reloads % 255) + 1;
+	e.vm_gesturetime = time + duration;
+};
 
 /* P1616: the look (body, belt, trail, paint) under the Steam account, kept by the lobbies in their shared gamedir as
    data/looks/<who>.txt, one packed line (Look_Pack, cl_viewmodel.qc). P970's handshake: the client sends
@@ -199,6 +212,8 @@ void(entity e) VM_SVConnect =
 	e.vm_setup = "";
 	e.vm_inspectevent = e.vm_inspectnext = 0;
 	e.vm_publishdirty = e.vm_publishnext = 0;
+	e.vm_holdvalue = e.vm_holdnext = e.vm_legacyknife = e.vm_reloads = e.vm_gesturetime = 0;
+	forceinfokey(e, "*held", "");
 	e.vm_showweapon = e.vm_showevent = e.vm_showinspect = e.vm_showmode = 0;
 	forceinfokey(e, "*vm", "");
 	Look_SVConnect(e);
@@ -208,6 +223,7 @@ void(entity e, string packed) VM_SVSetup =
 	if (!strcmp(e.vm_setup, packed)) return;
 	if (strcmp(e.vm_setup, "")) strunzone(e.vm_setup);
 	e.vm_setup = strzone(packed);
+	e.vm_legacyknife = VM_Get(packed, VM_KNIFE) != 0; // One generic world mesh for the Legacy family.
 	e.vm_dirty = TRUE;
 	e.vm_quiet = time + 0.75;
 	e.vm_publishdirty = TRUE;
@@ -371,6 +387,7 @@ void(entity e, string command, float count) VM_SVCommand =
 void() VM_SVFrame =
 {
 	local entity e, source;
+	local float held;
 	e = SV_PlNext(world);
 	while (e)
 	{
@@ -380,6 +397,20 @@ void() VM_SVFrame =
 			forceinfokey(e, "*vm", VM_PublicSetup(e.vm_setup));
 			e.vm_publishdirty = FALSE;
 			e.vm_publishnext = time + 0.2;
+		}
+		// Persistent compact public costume state for late viewers. Do not use
+		// the watched player's weapon, and never republish the setup per shot.
+		if (time >= e.vm_holdnext)
+		{
+			held = e.run_sp_phase ? 0 : e.weapon;
+			if (held == FS_WEAPON_KNIFE && e.vm_legacyknife) held += 64;
+			if (held) held += 128 * e.vm_reloads;
+			if (held != e.vm_holdvalue)
+			{
+				e.vm_holdvalue = held;
+				e.vm_holdnext = time + 0.2;
+				forceinfokey(e, "*held", held ? ftos(held) : "");
+			}
 		}
 		source = e;
 		if (e.run_sp_phase == 1)

@@ -285,23 +285,60 @@ void(entity e, float upper, float side) RM_BalanceArm =
 	skel_postmul_bone(e.skeletonindex, upper + 1, '0 0 0');
 };
 
+// Trail actual motion, including vertical flight. Filter in world space so
+// mouse turns don't drag the tail around with the camera. No physics input.
+void(entity e, vector travel, float dt) RM_Drift =
+{
+	local vector goal;
+	local float a;
+	if (dt <= 0) { e.rm_flow = e.rm_lag = '0 0 0'; return; }
+	goal = travel / max(vlen(travel), dt * 510);
+	a = 1 - pow(2.71828183, -dt * 9);
+	e.rm_flow += (goal - e.rm_flow) * a;
+	e.rm_lag += (e.rm_flow - e.rm_lag) * a;
+};
+
 // The ghost mesh uses the two leg chains as six successive rings. Translate
 // from their bind centres, restarting at the hip for the second chain.
-void(float skel, float low) RM_GhostTail =
+void(entity e, float low) RM_GhostTail =
 {
-	local float i, phase, u;
-	local vector delta, prev, bind;
+	local float skel, i, phase, u, rest, breath, side, t;
+	local vector delta, prev, bind, f, l, drag, early, late;
+	skel = e.skeletonindex;
+	makevectors(e.angles);
+	f = v_forward; l = -v_right;
+	early = [e.rm_flow*f, e.rm_flow*l, e.rm_flow_z];
+	late = [e.rm_lag*f, e.rm_lag*l, e.rm_lag_z];
+	rest = 1 - bound(0, vlen(early) * 2, 1);
+	breath = sin(2.1 * cltime + e.colormap);
 	prev = '0 0 0';
 	for (i = 1; i <= 6; i += 1)
 	{
 		u = i / 6;
 		phase = 4.5 * cltime - 5.4 * u;
-		delta = [-12 * u + 2 * cos(phase), 6 * sin(phase), 13 * low + 2 * sin(phase)] * u;
+		drag = early + (late - early) * u;
+		delta = [-6 * u + 2 * cos(phase), (3 + 2 * rest) * sin(phase),
+		         13 * low + 1.4 * sin(phase) + 7 * (drag_x*drag_x + drag_y*drag_y)] * u;
+		delta -= [15 * drag_x, 15 * drag_y, 8 * drag_z] * (u*u);
 		if (i == 4) prev = '0 0 0';
 		if (i == 1 || i == 4) bind = [0, i == 1 ? 5 : -5, -1];
 		else bind = '0 0 -13.5';
 		skel_set_bone(skel, qp_hip + i, bind + delta - prev, '1 0 0', '0 -1 0', '0 0 1');
 		prev = delta;
+	}
+	makevectors([10 * early_x + 2 * breath, 0, -9 * early_y]);
+	skel_postmul_bone(skel, qp_spine, '0 0 0');
+	t = cltime + e.colormap * 1.7;
+	makevectors([-5 * early_x - 10 * early_z + 3 * breath, rest * 18 * sin(t * 0.82), 4 * rest * sin(t)]);
+	skel_postmul_bone(skel, rm_neck, '0 0 0');
+	for (i = 0; i < 2; i += 1)
+	{
+		side = i ? -1 : 1;
+		makevectors([26 * early_x + 4 * sin(t * 1.8 + side), 0,
+		             side * (10 + 3 * breath - 18 * early_z) - 19 * early_y]);
+		skel_postmul_bone(skel, rm_arm + 3 * i, '0 0 0');
+		makevectors([-12 - 5 * sin(t * 2.1 + side), 0, 0]);
+		skel_postmul_bone(skel, rm_arm + 3 * i + 1, '0 0 0');
 	}
 };
 
@@ -378,7 +415,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	{
 		hip_z += 2 + 1.4 * sin(cltime * 3);
 		skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
-		RM_GhostTail(skel, low);
+		RM_GhostTail(e, low);
 		v_forward = fw; v_right = rt; v_up = up;
 		return;
 	}
@@ -392,7 +429,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		if (plane_y < 0) RM_Edge(e, plane, hip, foot_l, up_l);
 		else RM_Edge(e, plane, hip, foot_r, up_r);
 	}
-	RM_Idle(e, dt, grounded && !air && !low && !walk && !e.rm_push && cltime > e.qp_shotat + QP_FIRETIME);
+	RM_Idle(e, dt, !e.rm_held && grounded && !air && !low && !walk && !e.rm_push && cltime > e.qp_shotat + QP_FIRETIME);
 	if (e.rm_idle_kind == 3)
 	{
 		brush = [12, 6 * e.rm_idle_side, -3];
@@ -429,7 +466,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		RM_BalanceArm(e, rm_arm, 1);
 		RM_BalanceArm(e, rm_arm + 3, -1);
 	}
-	if (e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
+	if (!e.rm_held && e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
 	{
 		cheer = sin(max(0, cltime - e.qp_shotat) * (3.141593 / QP_FIRETIME));
 		e.frame = e.frame2 = RM_CHEER;
@@ -442,6 +479,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	makevectors([pitch * 0.54, 0, 0]);
 	skel_postmul_bone(skel, rm_neck, '0 0 0');
 	if (e.rm_idle_mix > 0) RM_Fidget(e);
+	if (e.rm_held) RM_Grip(e, pitch);
 	if (e.rm_carve)
 	{
 		e.rm_touch_l = e.rm_touch_r = e.rm_push = 0;
@@ -449,8 +487,12 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	}
 	else
 	{
-		push = RM_Hand(e, 1, rm_arm, grounded, dt, swing);
-		e.rm_push = max(push, RM_Hand(e, -1, rm_arm + 3, grounded, dt, -swing));
+		push = 0;
+		if (!e.rm_support) push = RM_Hand(e, 1, rm_arm, grounded, dt, swing);
+		else e.rm_touch_l = 0;
+		if (!e.rm_held) push = max(push, RM_Hand(e, -1, rm_arm + 3, grounded, dt, -swing));
+		else e.rm_touch_r = 0;
+		e.rm_push = push;
 	}
 	v_forward = fw; v_right = rt; v_up = up;
 };
