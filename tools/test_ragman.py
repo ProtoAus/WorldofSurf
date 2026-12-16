@@ -53,6 +53,24 @@ class RagdollManTest(unittest.TestCase):
         self.assertLessEqual(max(abs(y) for x, y, z in pts), 16)
         self.assertLess(max(z for x, y, z in pts) + 24, 69)
 
+    def test_robot_oil(self):
+        from ragman_fx import oil
+        listing = (ROOT/'src/release/release.ps1').read_text()
+        for i in range(5):
+            self.assertIn(f"'ftesurf/models/ragman/oil{i}.png'", listing)
+        for i, thickness in [(3, 0), (0, 0.5), (4, 1)]:
+            with Image.open(ART/f'oil{i}.png') as image:
+                self.assertEqual(image.size, (256, 256))
+                self.assertEqual(image.tobytes(), oil(thickness).tobytes())
+                self.assertEqual(image.getpixel((0, 0))[3], 0)
+                self.assertGreater(image.getpixel((128, 128))[3], 190)
+                # Oil is dark with warm highlights, never a coolant hue.
+                r, g, b, alpha = image.split()
+                self.assertGreater(r.getextrema()[1], 100)
+                self.assertLess(ImageChops.subtract(g, r).getextrema()[1], 10)
+                self.assertLess(ImageChops.subtract(b, r).getextrema()[1], 20)
+                self.assertEqual(alpha.getextrema()[1], round(255*(.78 + thickness*.2)))
+
     def test_ghost_mesh(self):
         joints = self.rows('Ii10f', self.h[13], self.h[14])
         normal_tris = self.h[10]

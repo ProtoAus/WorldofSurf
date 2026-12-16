@@ -230,12 +230,12 @@ void(vector eye, vector forward) RM_DrawLinks =
 #define RM_BOARD "wos_ragman_board"
 float(string path) QP_Exists;
 float rm_kind[RM_POOL], rm_wire_ready, rm_board_ready;
-float rm_socket_flash[RM_POOL], rm_droplet[RM_POOL];
+float rm_socket_flash[RM_POOL], rm_droplet[RM_POOL], rm_hot[RM_POOL];
 vector rm_pos[RM_POOL], rm_vel[RM_POOL];
 float rm_start[RM_POOL], rm_end[RM_POOL], rm_fade[RM_POOL], rm_spin[RM_POOL], rm_stop[RM_POOL];
 float rm_next, rm_until, rm_drawn, rm_gear_ready, rm_scrape_next;
 .float rm_scrape_at;
-.vector rm_surfvel;
+.vector rm_surfvel, rm_plane;
 
 void() RM_Clear =
 {
@@ -299,7 +299,7 @@ void(vector first, vector second, vector normal, float force, float parts, float
 		v -= normal * (2 * min(0, v * normal));
 		rm_vel[k] = v;
 		rm_spin[k] = i < gears ? (i & 1 ? -6 : 7) : 0;
-		rm_kind[k] = rm_socket_flash[k] = rm_droplet[k] = 0;
+		rm_kind[k] = rm_socket_flash[k] = rm_droplet[k] = rm_hot[k] = 0;
 		if (i < gears)
 		{
 			rm_kind[k] = 1;
@@ -341,20 +341,16 @@ void(vector point, vector out) RM_JointSpark =
 	}
 };
 
-// Slide contact: a single short, silent fleck. Both the per-rider and
-// shared limits are in seconds, not frames. Never evict lingering debris.
-void(entity e, vector point, vector normal) RM_Scrape =
+// Each actual contact gets its own hot fleck. Never evict lingering crash
+// debris or spray. The two contacts share a clock, not ring-index parity.
+void(entity e, vector localpoint, vector fw, vector left, vector tangent, float amount) RM_Fleck =
 {
-	local float k, amount, now;
-	local vector tangent;
+	local float k, now;
+	local vector normal, point;
 	now = cltime;
-	if (now < e.rm_scrape_at || now < rm_scrape_next || rm_end[rm_next] > now) return;
-	tangent = e.rm_surfvel - normal * (normal * e.rm_surfvel);
-	amount = bound(0, (vlen(tangent) - 270) / 1500, 1);
-	if (!amount) return;
-	e.rm_scrape_at = now + 1 / (3 + 17 * amount);
-	if (cvar("cl_ragdoll_sparks") < 1) return;
-	rm_scrape_next = now + 0.016;
+	if (rm_end[rm_next] > now) return;
+	normal = e.rm_plane;
+	point = e.origin + e.scale * (fw * localpoint_x + left * localpoint_y + '0 0 1' * localpoint_z);
 	// A fast rider can cross the end of the cached face between samples.
 	// Confirm the actual spark point, not just the infinite plane.
 	traceline(point + normal * 3, point - normal * 3, MOVE_NOMONSTERS, world);
@@ -362,12 +358,30 @@ void(entity e, vector point, vector normal) RM_Scrape =
 	k = rm_next;
 	rm_next = (k + 1) % RM_POOL;
 	rm_kind[k] = rm_droplet[k] = rm_socket_flash[k] = 0;
+	rm_hot[k] = TRUE;
 	rm_pos[k] = trace_endpos + normal * 0.8;
-	rm_vel[k] = normal * (26 + 18 * random()) - normalize(tangent) * (26 + 46 * amount);
+	// Keep some slide momentum: at 1,500 u/s a stationary particle
+	// would be 75 units behind the glove after just 50 ms.
+	rm_vel[k] = normal * (32 + 30 * random()) + tangent * (0.62 + 0.14 * random());
 	rm_start[k] = now;
 	rm_fade[k] = 0.09;
 	rm_end[k] = now + 0.12 + 0.05 * amount;
 	rm_until = max(rm_until, rm_end[k]);
+};
+
+void(entity e, vector boot, vector palm, vector fw, vector left, float footok, float handok) RM_Scrape =
+{
+	local vector tangent;
+	local float amount;
+	if (cltime < rm_scrape_next || (!footok && !handok)) return;
+	tangent = e.rm_surfvel - e.rm_plane * (e.rm_plane * e.rm_surfvel);
+	amount = bound(0, (vlen(tangent) - 270) / 1500, 1);
+	if (!amount) return;
+	e.rm_scrape_at = cltime + 1 / (3 + 14 * amount);
+	if (cvar("cl_ragdoll_sparks") < 1) return;
+	rm_scrape_next = cltime + 0.025;
+	if (footok) RM_Fleck(e, boot, fw, left, tangent, amount);
+	if (handok) RM_Fleck(e, palm, fw, left, tangent, amount);
 };
 
 // A single crown of spray per entry. Share the fixed debris pool and the
@@ -379,7 +393,7 @@ void(vector point) RM_Splash =
 	{
 		k = rm_next;
 		rm_next = (k + 1) % RM_POOL;
-		rm_kind[k] = rm_socket_flash[k] = 0;
+		rm_kind[k] = rm_socket_flash[k] = rm_hot[k] = 0;
 		rm_droplet[k] = TRUE;
 		angle = i * 0.523599;
 		rm_pos[k] = point + [cos(angle), sin(angle), 0] * 5;
@@ -462,6 +476,29 @@ void() RM_Draw =
 			u = normalize(u) * (rm_droplet[i] ? 6 : (rm_socket_flash[i] ? 14 : 10));
 			tint = rm_droplet[i] ? '0.45 0.82 1' : (i & 1 ? '0.1 0.9 1' : '1 0.75 0.2');
 			a = opacity * opacity;
+			if (rm_hot[i])
+			{
+				// Positive inherited velocity; draw the glowing tail behind it.
+				u = -u;
+				// White-hot centre, taper to amber at the tail. Additive world
+				// geometry feeds the map's own exposure and bloom. No lights.
+				R_BeginPolygon("", DRAWFLAG_ADD | DRAWFLAG_TWOSIDED);
+				R_PolygonVertex(p - r * 3, '0 0 0', '1 0.52 0.10', a * 0.4);
+				R_PolygonVertex(p + r * 3, '0 0 0', '1 0.52 0.10', a * 0.4);
+				R_PolygonVertex(p + u * 1.6, '0 0 0', '1 0.22 0.02', 0);
+				R_EndPolygon();
+				RM_Ribbon(p, p + u, r * 1.9, '1 0.55 0.12', a, 0);
+				RM_Ribbon(p - u * 0.14, p + u * 0.47, r * 1.55, '1 0.97 0.8', opacity, a);
+				// Short cross flash at the point of contact. The streak alone
+				// can be hidden behind the boot or viewed nearly end-on.
+				if (age < 0.06)
+				{
+					RM_Ribbon(p - r * 6, p + r * 6, u * 0.065, '1 0.8 0.37', a, a);
+					RM_Ribbon(p - u * 0.25, p + u * 0.25, r * 1.3, '1 0.94 0.66', a, a);
+				}
+				rm_drawn += 1;
+				continue;
+			}
 			if (rm_socket_flash[i]) RM_SparkEdge(p, p + u, r * 1.65, a);
 			R_BeginPolygon("", DRAWFLAG_TWOSIDED);
 			R_PolygonVertex(p-r, '0 0 0', '1 1 1', a);

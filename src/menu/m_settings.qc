@@ -386,7 +386,8 @@ void() MSet_Ragdoll =
 		MSet_RagSlider("cl_ragdoll_arcs", "Limb electricity", "Arc duration, 0 off", '0 2 0.1', 0.5, "%.1f s");
 		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 2, "%.1f s");
 		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
-		MSet_RagChoice("cl_ragdoll_blood", "Oil and blood", "Robot coolant or Quake blood", 1, "off|on");
+		MSet_RagChoice("cl_ragdoll_blood", "Robot spills", "Quake blood follows on/off", 1, "Off|Oil|Oil + coolant");
+		MSet_RagSlider("cl_ragdoll_oil_thickness", "Oil thickness", "Thin spray to heavy pools", '0 1 0.05', 0.75, "%.2f");
 		MSet_RagSlider("cl_ragdoll_blood_max", "Splat limit", "Oldest removed first", '1 192 1', 192, "%g");
 		MSet_RagSlider("cl_ragdoll_sfx", "Player sounds", "Footsteps and movement", '0 1 0.05', 1, "%.2f");
 		MSet_RagSlider("cl_ragdoll_impact_volume", "Impact volume", "Crash sounds", '0 1 0.05', 0.8, "%.2f");

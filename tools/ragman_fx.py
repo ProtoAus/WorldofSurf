@@ -1,16 +1,64 @@
 """Generate the robot crash sprites, decals and mono positional sounds (Pillow)."""
-from math import cos, exp, sin, tanh, tau
+from math import cos, exp, sin, sqrt, tanh, tau
 from pathlib import Path
 from random import Random
 from struct import pack
 import wave
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 GAME = Path(__file__).resolve().parents[1] / 'ftesurf'
 ART = GAME / 'models/ragman'
 AUDIO = GAME / 'sound/ragman'
 RATE = 44100
+
+
+def oil(thickness):
+    """A rounded oil film, with a broken reflection and a raised wet edge.
+
+    Bake the lighting here: ordinary alpha decals, no scene or normal pass.
+    """
+    rng = Random(582 + int(thickness * 2))
+    mask = Image.new('L', (512, 512))
+    draw = ImageDraw.Draw(mask)
+    phase = [rng.random() * tau for _ in range(6)]
+    def radius(a):
+        return 106 + thickness * 30 + sum(
+            amp * sin(a * freq + p) for (freq, amp), p in
+            zip(((3, 17), (5, 13), (7, 9), (11, 6), (16, 4), (23, 2)), phase))
+    def point(a, r):
+        return (256 + r * cos(a), 256 + r * sin(a))
+    draw.polygon([point(a, radius(a)) for a in (i * tau / 256 for i in range(256))], 255)
+    # Viscous lobes pull back into the main pool. Thin oil throws more beads.
+    for i in range(56 - int(30 * thickness)):
+        a = rng.random() * tau
+        r = rng.uniform(radius(a) + 12, 228)
+        size = rng.uniform(3, 14 + 4 * thickness)
+        if i % 5 == 0:
+            draw.line([point(a, radius(a) - 6), point(a, r)], 255, int(size * 1.2))
+        x, y = point(a, r)
+        draw.ellipse((x-size, y-size, x+size, y+size), 255)
+    mask = mask.filter(ImageFilter.GaussianBlur(4 + 3 * thickness)).point(lambda x: min(255, max(0, (x - 70) * 5)))
+    mask = mask.resize((256, 256), Image.Resampling.LANCZOS)
+    height = mask.filter(ImageFilter.GaussianBlur(1.5 + 2.4 * thickness))
+    pixels = Image.new('RGBA', mask.size)
+    for y in range(1, 255):
+        for x in range(1, 255):
+            a = mask.getpixel((x, y))
+            if not a:
+                continue
+            dx = (height.getpixel((x+1, y)) - height.getpixel((x-1, y))) / 64
+            dy = (height.getpixel((x, y+1)) - height.getpixel((x, y-1))) / 64
+            # A narrow warm reflected strip over a cool, smoky second lobe.
+            f = (0.35*dx + 0.48*dy + 0.805) / sqrt(1 + dx*dx + dy*dy)
+            ripple = sin(0.075*x + 0.13*y + 1.6*sin(0.09*x))
+            shine = max(0, f) ** 24 * (0.55 + 0.4*ripple)
+            film = 0.5 + 0.5*sin(0.084*y + 0.7*ripple + 0.02*x)
+            pixels.putpixel((x, y), (round(8 + 19*film + 179*shine),
+                                     round(7 + 12*film + 167*shine),
+                                     round(10 + 10*(1-film) + 146*shine),
+                                     round(a * (0.78 + 0.2*thickness))))
+    return pixels
 
 
 def slick(index, colour):
@@ -98,8 +146,11 @@ def crash(kind, take):
 if __name__ == '__main__':
     AUDIO.mkdir(parents=True, exist_ok=True)
     debris()
-    for index, colour in enumerate([(6, 8, 13), (4, 103, 217), (5, 182, 90)]):
-        slick(index, colour)
+    for index, thickness in ((0, 0.5), (3, 0), (4, 1)):
+        oil(thickness).save(ART / f'oil{index}.png')
+    for index, colour in enumerate([None, (4, 103, 217), (5, 182, 90)]):
+        if colour:
+            slick(index, colour)
         crash('impact', index+1)
     for take in (1, 2):
         crash('spark', take)

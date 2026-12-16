@@ -313,6 +313,8 @@ $ShipGameFiles = @(
     'ftesurf/models/ragman/oil0.png'
     'ftesurf/models/ragman/oil1.png'
     'ftesurf/models/ragman/oil2.png'
+    'ftesurf/models/ragman/oil3.png'
+    'ftesurf/models/ragman/oil4.png'
     'ftesurf/models/ragman/board.png'
     'ftesurf/models/ragman/wire.png'
     'ftesurf/sound/ragman/impact1.wav'

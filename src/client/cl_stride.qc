@@ -268,6 +268,13 @@ void(entity e, float upper, float side) RM_BalanceArm =
 	local float phase, radius, bank, blend;
 	bank = e.rm_bank;
 	blend = e.rm_weight;
+	if (e.rm_carve)
+	{
+		// Don't rotate the forearm underneath an already planted palm.
+		makevectors(e.angles);
+		if (side * (e.rm_plane * v_right) > 0) blend *= 1 - e.rm_brace;
+		if (blend <= 0) return;
+	}
 	phase = e.rm_circle + (side < 0 ? 2.45 : 0);
 	radius = 6 + 8 * fabs(bank);
 	makevectors([(8 + radius * sin(phase)) * blend,
@@ -400,11 +407,11 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	RM_Breathe(e, (1 - walk) * (1 - air));
 	walk *= 1 - air;
 	swing *= 1 - air;
-	shift = shift * (1 - air) + 4 * air * e.rm_bank;
+	shift = shift * (1 - air) + 4 * air * e.rm_bank * (1 - e.rm_brace);
 	lean = walk * (7 - 4 * low) + air * (6 - 5 * e.rm_rise) + 6 * land;
 	// The spine's local roll brings the near shoulder within reach
 	// of the bank before the wrist is solved.
-	shift -= plane_y * 12 * RM_Ease(e.rm_carve);
+	shift -= plane_y * (14 + 2 * low) * e.rm_brace;
 	makevectors([lean, -7 * swing, -2 * shift]);
 	skel_postmul_bone(skel, qp_spine, '0 0 0');
 	makevectors([-lean, 7 * swing, 2 * shift]);

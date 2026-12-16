@@ -2,6 +2,7 @@
 // from being beside a pointy wall and never change the mover or input.
 float(float t) RM_Ease;
 void(float skel, float upper, float parent, float span, vector goal, vector pole) RM_Limb;
+void(float skel, float bone, float parent, vector fw, vector up) RM_Rotate;
 
 // Local movement already supplies a normal. Remote pose cells only carry
 // the contact bit: look down from the foot of the hull to find the plane.
@@ -9,21 +10,28 @@ void(float skel, float upper, float parent, float span, vector goal, vector pole
 vector(entity e, float dt) RM_Ramp =
 {
 	local vector feet, n, dir;
-	local float riding, gap, extent;
+	local float riding, gap, extent, changing, hold;
 	riding = FALSE;
+	e.rm_brace = e.rm_contact_drop = 0;
 	if (e.rm_tail || (!e.rm_riding && !e.rm_carve)) return '0 0 0';
-	if (e.rm_riding)
+	// The hull can step up half its height change in a duck. A missing
+	// slide tick during this transition isn't a jump if the face is still
+	// there. Never acquire a new face without a real movement contact.
+	changing = (e.qp_ducked != e.rm_duck);
+	hold = (changing && e.rm_carve && cltime < e.rm_ride_until);
+	if (e.rm_riding || hold)
 	{
 		feet = e.origin - '0 0 24' * e.scale;
 		if (cltime >= e.rm_probe_at)
 		{
 			e.rm_probe_at = cltime + 0.045;
 			dir = '0 0 1';
-			if (e == qp_self)
+			if (e == qp_self && e.rm_riding)
 				dir = normalize([getstatf(STAT_FS_RAMPNORM), getstatf(STAT_FS_RAMPNORM + 1), getstatf(STAT_FS_RAMPNORM + 2)]);
+			else if (e.rm_supported) dir = e.rm_plane;
 			traceline(feet + '0 0 3', feet - dir * 76, MOVE_NOMONSTERS, world);
 			n = trace_plane_normal;
-			if (trace_startsolid || trace_fraction == 1 || n_z < 0.12 || n_z > 0.708 || (e == qp_self && dir * n < 0.95))
+			if (trace_startsolid || trace_fraction == 1 || n_z < 0.12 || n_z > 0.708 || ((e == qp_self || !e.rm_riding) && dir * n < 0.95))
 				e.rm_supported = FALSE;
 			else
 			{
@@ -35,14 +43,23 @@ vector(entity e, float dt) RM_Ramp =
 		n = e.rm_plane;
 		gap = (feet - e.rm_contact) * n;
 		extent = 16 * (fabs(n_x) + fabs(n_y));
-		riding = (e.rm_supported && fabs(gap - extent) <= 6);
+		gap -= extent;
+		riding = (e.rm_supported && gap >= -6 && gap <= (changing ? 10 : 6));
+		if (riding)
+		{
+			if (e.rm_riding) e.rm_ride_until = cltime + 0.11;
+			// Drop toward the new edge only as far as the hull moved.
+			e.rm_contact_drop = bound(0, (gap - 1) / n_z, 9) / e.scale;
+		}
 	}
 	else e.rm_probe_at = 0;
 	e.rm_carve = bound(0, e.rm_carve + (riding ? 9 : -10) * min(dt, 0.05), 1);
 	if (!e.rm_carve) return '0 0 0';
 	makevectors(e.angles);
 	n = e.rm_plane;
-	return [n * v_forward, -(n * v_right), n_z];
+	n = [n * v_forward, -(n * v_right), n_z];
+	e.rm_brace = RM_Ease(e.rm_carve) * RM_Ease(fabs(n_y) * 3);
+	return n;
 };
 
 // Local coordinates. Lay the near sole flush with the ramp, just as the
@@ -53,47 +70,50 @@ void(entity e, vector n, __inout vector hip, __inout vector ankle, __inout vecto
 	local vector goal;
 	// Fade through looking directly up or down the bank, rather than
 	// snapping the planted side across the body on a turn.
-	weight = RM_Ease(e.rm_carve) * RM_Ease(fabs(n_y) * 3);
+	weight = e.rm_brace;
 	side = n_y < 0 ? 1 : -1;
 	gap = (e.origin - e.rm_contact) * e.rm_plane / e.scale;
-	goal = [-n_x * 9, side * 10, -19];
-	goal += n * bound(-14, 4 - gap - goal * n, 14);
+	goal = [-n_x * 9, side * (10 + 2 * e.rm_duck), -19 - e.rm_contact_drop];
+	goal += n * (4 - gap - goal * n);
 	ankle += (goal - ankle) * weight;
 	up = normalize(up + (n - up) * weight);
-	hip += ([-n_x * 6, -n_y * 7, 2 - 8 * e.rm_duck] - hip) * weight;
+	hip += ([-n_x * 7, -n_y * 8, 1 - 10 * e.rm_duck - e.rm_contact_drop] - hip) * weight;
 };
 
-// Reach after spine/shoulder rotation. Don't stretch to hit a point beyond
-// the wrist. Emit at an actual solved contact only (one of palm or boot).
+// Ride on the flat end of the glove (five model units below the wrist).
+// Pin a point relative to the board, not to the orbiting air pose. Project
+// the desired reach along the face before compromising palm contact.
 void(entity e, vector n) RM_Skim =
 {
-	local vector shoulder, palm, goal, p, hit;
-	local float upper, foot, side, gap, depth, weight;
+	local vector shoulder, palm, goal, along, axis, boot, fw, left;
+	local float upper, foot, side, gap, depth, weight, reach;
 	side = n_y < 0 ? 1 : -1;
 	upper = side > 0 ? rm_arm : rm_arm + 3;
 	foot = side > 0 ? qp_hip + 3 : qp_hip + 6;
 	gap = (e.origin - e.rm_contact) * e.rm_plane / e.scale;
 	shoulder = skel_get_boneabs(e.skeletonindex, upper);
 	palm = skel_get_boneabs(e.skeletonindex, upper + 2);
-	goal = shoulder - '0 0 7';
-	goal += n * (3 - gap - goal * n);
-	weight = RM_Ease(e.rm_carve) * RM_Ease(fabs(n_y) * 3) * RM_Ease((26 - vlen(goal - shoulder)) / 5);
+	depth = 5 - gap - shoulder * n;
+	along = [1, side * 20, 6 - 9 * e.rm_duck - e.rm_contact_drop] - shoulder;
+	along -= n * (along * n);
+	reach = sqrt(max(0, 21.9 * 21.9 - depth * depth));
+	if (along * along > reach * reach) along = normalize(along) * reach;
+	goal = shoulder + n * depth + along;
+	weight = e.rm_brace * RM_Ease((25 - fabs(depth)) / 3);
 	if (weight > 0)
-		RM_Limb(e.skeletonindex, upper, qp_chest, 11, palm + (goal - palm) * weight, [-0.8, side * 0.25, -1]);
-	if (e.rm_carve < 1 || fabs(n_y) < 0.33 || !e.rm_riding || !e.rm_supported || cltime < e.rm_scrape_at) return;
-	if (e == qp_self && cvar("cl_surf_camera") != 1) return;
-	p = skel_get_boneabs(e.skeletonindex, foot);
-	depth = gap + p * n;
-	if (fabs(depth - 4) > 1 || (weight > 0.9 && (rm_next & 1)))
 	{
-		p = skel_get_boneabs(e.skeletonindex, upper + 2);
-		depth = gap + p * n;
-		if (fabs(depth - 3) > 1) return;
+		RM_Limb(e.skeletonindex, upper, qp_chest, 11, palm + (goal - palm) * weight, [-0.8, side * 0.25, -1]);
+		palm = skel_get_boneabs(e.skeletonindex, upper + 2);
+		axis = normalize(v_up + (n - v_up) * weight);
+		RM_Rotate(e.skeletonindex, upper + 2, upper + 1, '1 0 0', axis);
 	}
-	p -= n * depth;
+	if (e.rm_brace < 0.99 || !e.rm_riding || !e.rm_supported || cltime < e.rm_scrape_at) return;
+	if (e == qp_self && cvar("cl_surf_camera") != 1) return;
+	boot = skel_get_boneabs(e.skeletonindex, foot) - n * 4;
+	palm -= n * 5;
 	makevectors(e.angles);
-	hit = e.origin + (v_forward * p_x - v_right * p_y + '0 0 1' * p_z) * e.scale;
-	RM_Scrape(e, hit, e.rm_plane);
+	fw = v_forward; left = -v_right;
+	RM_Scrape(e, boot, palm, fw, left, fabs(gap + boot * n) < 1, weight > 0.98 && fabs(gap + palm * n) < 1);
 };
 
 // No per-frame target searches. Once settled, pick a gesture and a side.

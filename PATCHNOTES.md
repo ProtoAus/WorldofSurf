@@ -21,6 +21,12 @@
 
 ## next
 
+### P2410 Robot oil and ramp sparks
+
+- Robot crashes now leave dark oil by default. In Ragdoll > Effects, adjust Oil thickness, turn spills off or bring back the occasional blue and green coolant.
+- The ramp hand braces against the slope instead of spinning. Crouching keeps the hand and boot closer to the ramp, and each contact can throw bright sparks.
+- Noclip robots keep their tails but stay solid. Only ghost mode uses the ghost fade.
+
 ### P2409 Play surf_lodypreview side by side
 
 - Everyone on the same server gets their own lift, puzzle doors, portal flash, boiler and train timing. Restarting no longer changes somebody else's puzzle.

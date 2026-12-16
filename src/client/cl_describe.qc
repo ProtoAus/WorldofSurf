@@ -166,7 +166,7 @@ void() Describe_Client =
 	cvar_setdescription("ghost_speed", "Ghost flying speed in units per second. 0 follows the server's speed.");
 	cvar_setdescription("ghost_smooth", "Smooth the ghost's movement. 0 off, 1 on.");
 	cvar_setdescription("ghost_body", "Show your body while in ghost mode. 0 off, 1 on.");
-	cvar_setdescription("ghost_alpha", "Opacity of flying ghosts and noclip robots, from 0 to 1. The runner stays solid.");
+	cvar_setdescription("ghost_alpha", "Opacity of the flying ghost, from 0 to 1. Noclip robots and the runner stay solid.");
 	cvar_setdescription("hud_scale", "Overall size of the HUD. Higher is bigger.");
 	cvar_setdescription("hud_speed", "Show the speedometer. 0 off, 1 on.");
 	cvar_setdescription("hud_energy", "Show the energy readout with the speedometer. 0 off, 1 on.");
@@ -496,7 +496,8 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_enabled", "Ragdoll Man and Quake players tumble on impact. 0 off, 1 on.");
 	cvar_setdescription("cl_src_ragdoll", "Ragdolls placed in Source maps flop to the ground as they do in Source. 0 keeps them posed.");
 	cvar_setdescription("cl_src_ragdoll_status", "Debug: set to 1 to list the map's ragdolls and their state; resets itself.");
-	cvar_setdescription("cl_ragdoll_blood", "Show robot oil and coolant or Quake blood on impacts. 0 off, 1 on.");
+	cvar_setdescription("cl_ragdoll_blood", "Impact decals: 0 off, 1 robot oil, 2 oil with occasional blue or green coolant. Both on modes show Quake blood.");
+	cvar_setdescription("cl_ragdoll_oil_thickness", "Oil thickness on new spills: 0 thin spray to 1 heavy, rounded pools.");
 	cvar_setdescription("cl_ragdoll_sfx", "Volume of player sounds such as footsteps. 0 off, 1 full.");
 	cvar_setdescription("cl_ragdoll_impact_volume", "Volume of crash impact sounds. 0 silent, 1 full.");
 	cvar_setdescription("cl_ragdoll_crash", "Ragdoll Man and Quake players tumble into walls even with joke screens off. 0 off, 1 on.");

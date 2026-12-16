@@ -221,7 +221,6 @@ float() Body_Predraw =
 	{
 		self.pb_duck = 0;
 		RM_Flight(self, self.pb_rfl & PBF_NOCLIP);
-		if (self.rm_tail && !self.alpha) return PREDRAW_NEXT;
 		if (self.modelindex != (self.rm_tail ? rm_tail_mi : qp_mi))
 			setmodelindex(self, self.rm_tail ? rm_tail_mi : qp_mi);
 	}

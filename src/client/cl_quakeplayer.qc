@@ -91,7 +91,7 @@ float qp_livecamera_dist;
 vector qp_wallorg, qp_wallnormal, qp_wallvel, qp_wallpoint;
 float qp_wallpoint_ok, qp_blood_warmed;
 #define QP_BLOOD_CLIP 13 // PDC_SOURCE | PDC_TEXTURE_READY | PDC_NO_LIGHTMAP
-float qp_blood_ready[9], qp_blood_count;
+float qp_blood_ready[9], qp_blood_count, qp_oil_ready[5];
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg, rm_travel, rm_plant_l, rm_plant_r;
@@ -99,7 +99,8 @@ float qp_blood_ready[9], qp_blood_count;
 float rm_local_side, rm_fly_alpha;
 .float rm_idle_at, rm_idle_kind, rm_idle_side, rm_idle_t, rm_idle_mix;
 .float rm_seat, rm_seated, rm_riding, rm_carve, rm_probe_at, rm_supported;
-.vector rm_plane, rm_contact;
+.vector rm_contact;
+.float rm_ride_until, rm_brace, rm_contact_drop;
 .float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight, rm_grounded;
 .vector rm_probe_l, rm_probe_r, rm_ground_l, rm_ground_r, rm_normal_l, rm_normal_r;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
@@ -123,6 +124,7 @@ void() QP_Register =
 	registercommand("ragdoll_status");
 	registercommand("ragdoll_clear");
 	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
+	registercvar("cl_ragdoll_oil_thickness", "0.75", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
 	registercvar("hud_crash_hold", "1", CVAR_ARCHIVE);        // 1: the crash camera holds on the body until you press a key
@@ -221,10 +223,13 @@ void() QP_WarmBlood =
 	if (qp_blood_warmed || !cvar("cl_ragdoll_blood") || !checkbuiltin(precache_decal)) return;
 	qp_blood_warmed = TRUE;
 	qp_blood_count = 0;
-	for (i = 0; i <= (qp_ragman ? 2 : 8); i += 1)
+	for (i = 0; i <= (qp_ragman ? 4 : 8); i += 1)
 	{
 		if (qp_ragman)
-			image = i == 0 ? "models/ragman/oil0.png" : (i == 1 ? "models/ragman/oil1.png" : "models/ragman/oil2.png");
+		{
+			qp_oil_ready[i] = FALSE;
+			image = sprintf("models/ragman/oil%g.png", i);
+		}
 		else image = i == 0 ? "materials/decals/blood_splatter.vtf" : sprintf("materials/decals/blood%g.vtf", i);
 		if (!QP_Exists(image)) continue;
 		name = QP_BloodMaterial(i);
@@ -235,6 +240,7 @@ void() QP_WarmBlood =
 			shaderforname(name, sprintf("{\nsort decal\npolygonoffset 1\n{\nclampmap %s\nblendfunc gl_dst_color gl_src_color\nrgbgen const ( 1 1 1 )\n}\n}\n", image));
 		if (precache_decal(name))
 		{
+			if (qp_ragman) qp_oil_ready[i] = TRUE;
 			qp_blood_ready[qp_blood_count] = i;
 			qp_blood_count += 1;
 		}
@@ -507,7 +513,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		e.rm_travel = '0 0 0';
 		e.rm_normal_l = e.rm_normal_r = '0 0 0';
 		e.rm_idle_at = e.rm_idle_kind = e.rm_idle_mix = e.rm_seated = 0;
-		e.rm_carve = e.rm_probe_at = e.rm_supported = 0;
+		e.rm_carve = e.rm_probe_at = e.rm_supported = e.rm_ride_until = 0;
 		e.rm_plane = '0 0 0';
 		e.rm_air = e.rm_weight = !grounded;
 		e.rm_circle = e.rm_reverse = e.rm_bank = e.rm_rise = e.rm_land = 0;
@@ -708,8 +714,10 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 {
 	local vector side, tangent, along, pos, normal, decalaxis;
 	local float radius, smear, speed, i, count, first, size, roll, handle, lifetime;
+	local float mode, thickness, oil, liquid;
 	local string tex;
-	if (!cvar("cl_ragdoll_blood") || !cvar("vbsp_decals") || !qp_blood_count) return;
+	mode = floor(cvar("cl_ragdoll_blood"));
+	if (mode < 1 || !cvar("vbsp_decals") || !qp_blood_count) return;
 	tangent = velocity - plane * (velocity * plane);
 	speed = vlen(tangent);
 	side = normalize(crossproduct(plane, fabs(plane_z) > 0.95 ? '1 0 0' : '0 0 1'));
@@ -718,17 +726,28 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 	radius = 16 + force * 31;
 	smear = 1 + bound(0, speed / 470, 0.8);
 	count = 2 + floor(force * 3.99);
+	thickness = oil = 0;
+	if (qp_ragman)
+	{
+		// Only indices 0, 3 and 4 are oil. Missing art must not shift a
+		// coolant into the oil slot on an old or incomplete install.
+		thickness = bound(0, cvar("cl_ragdoll_oil_thickness"), 1);
+		oil = thickness < 0.33 ? 3 : (thickness >= 0.67 ? 4 : 0);
+		if (!qp_oil_ready[oil]) oil = 0;
+		if (!qp_oil_ready[oil]) return;
+		smear = 1 + (smear - 1) * (1 - thickness * 0.85);
+		count = max(2, count - floor(thickness * force * 2.5));
+	}
 	first = qp_ragman ? 0 : floor(random() * qp_blood_count);
 	lifetime = cvar("cl_ragdoll_pileup") ? 0 : 12;
 	for (i = 0; i < count; i += 1)
 	{
-		// Keep the main puddle black; occasional satellite splashes are coolant.
 		if (qp_ragman)
 		{
-			first = 0;
-			if (i && qp_blood_count > 1)
-			if (random() < 0.2) first = min(qp_blood_count - 1, 1 + floor(random() * 2));
-			tex = QP_BloodMaterial(qp_blood_ready[first]);
+			liquid = oil;
+			if (mode == 2 && i)
+			if (random() < 0.2) liquid = random() < 0.5 ? 1 : 2;
+			tex = QP_BloodMaterial(qp_oil_ready[liquid] ? liquid : oil);
 		}
 		else tex = QP_BloodMaterial(qp_blood_ready[(first + i) % qp_blood_count]);
 		pos = point;
@@ -737,13 +756,13 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 		size = radius;
 		if (i > 0)
 		{
-			pos += along * (0.25 + random() * 0.85) * radius + side * (random() - 0.5) * radius * 1.65;
+			pos += (along * (0.25 + random() * 0.85) + side * (random() - 0.5) * 1.65) * radius * (1 - 0.43 * thickness);
 			traceline(pos + normal * 12, pos - normal * 10, MOVE_NOMONSTERS, world);
 			if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal * normal < 0.85) continue;
 			pos = trace_endpos;
 			roll = (random() - 0.5) * 1.6;
 			decalaxis = normalize(side * cos(roll) + along * sin(roll));
-			size *= 0.36 + random() * 0.32;
+			size *= qp_ragman ? (0.14 + random() * 0.23 + 0.12 * thickness) : (0.36 + random() * 0.32);
 		}
 		handle = adddecal_static(tex, pos + normal * 0.5, normal / 6, decalaxis / size,
 		                         '1 1 1', [1, smear, lifetime], [0, 1, QP_BLOOD_CLIP], '0 1 0');
@@ -1705,7 +1724,7 @@ void(entity e, float flying) RM_Flight =
 	else flying = FALSE;
 	if (e.rm_tail != flying) e.qp_dtbase = 0;
 	e.rm_tail = flying;
-	e.alpha = flying ? rm_fly_alpha : 1;
+	e.alpha = 1; // noclip only borrows the tail, never the ghost's opacity
 };
 
 // Follow the detached eye, not the runner. Never feed the clipped chase eye
@@ -1719,6 +1738,7 @@ float() QP_GhostView =
 	look = getproperty(VF_ANGLES);
 	if (!QP_ApplyLiveView()) return FALSE;
 	RM_Flight(qp_self, TRUE);
+	qp_self.alpha = rm_fly_alpha;
 	// Don't superimpose the two meshes while flying through home.
 	if (cvar("ghost_body")) qp_self.alpha *= bound(0, (vlen(eye - rec_gh_bodyorg) - 12) / 24, 1);
 	// Fade the flyer rather than filling the screen if the chase
@@ -1807,7 +1827,7 @@ void(float liveview) QP_SelfFrame =
 	{
 		qf_ok = FALSE;
 		QP_Pose(qp_self, feet, ang, FALSE, FALSE, FALSE, FALSE);
-		if (qp_self.alpha) addentity(qp_self);
+		addentity(qp_self);
 		return;
 	}
 	QP_FailTrack(feet);             // P2294: before this frame's pose replaces the one a jump leaves behind

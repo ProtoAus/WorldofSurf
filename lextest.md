@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2410 Robot oil and ramp sparks (16 Dec)
+
+- Under Ragdoll > Effects try Robot spills Off, Oil and Oil + coolant. Try both ends of Oil thickness on a light floor. Does the heavier setting look oily?
+- Ride both sides of a ramp, duck and release. Check the palm stays braced and both glove and boot throw sparks. Compare bloom on and off. Check noclip is opaque and ghost mode still fades.
+
 ## P2407 Friends, history and Maps (16 Dec)
 
 - Check Friends beside Full stats and in your own profile. Compare hover and readability with the lobby player panel. With a friend online, open a chat and join them from their row.
