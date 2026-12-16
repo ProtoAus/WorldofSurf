@@ -21,6 +21,10 @@
 
 ## next
 
+### P2402 Softer reflections on surf_olivia
+
+- Marble ramps on surf_olivia and other maps with the same lighting mismatch now keep a softer sheen instead of looking like mirrors. Other reflections keep their original strength.
+
 ### P2401 Clearer zone outlines
 
 - Translucent scenery like the teal sky on surf_1998 no longer washes out zone outlines. Solid walls still hide them unless you turn on zone_xray.
