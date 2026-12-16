@@ -531,6 +531,7 @@ class Report:
         self.angles = None
         self.angle_ghosts = []
         self.angle_cmds = None     # P1613: each joined move's usercmd number (0: none), parallel to angles
+        self.cmd_tick = None       # P2391
         self.angle_idle = None     # P2280: 1 where the joined move carried no move and no buttons, parallel to angles
         self.angle_epoch = []
         self.view_reset_budget = 0  # server restore/session history, never sidecar claims
@@ -4024,6 +4025,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
         # no record means every row is unnumbered, not that the command rule has nothing to say.
         if (cs_seen or head.get("cmdseq") == "1") and len(ang_cs) == len(ang_mt):
             r.angle_cmds = ang_cs
+        r.cmd_tick = tickrate               # P2391: the mover tick in seconds, for the journal's command join
         if len(ang_idle) == len(ang_mt):
             r.angle_idle = ang_idle
         # P1927: SV_RecRewind truncates the body to the loaded save's mark, so what precedes the last restore is

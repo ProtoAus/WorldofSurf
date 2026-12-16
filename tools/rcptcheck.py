@@ -671,15 +671,28 @@ def journal_report(r, path, data):
     if (operations is not None and r.ok is True and not r.faults
             and not rec.faults and signed_get(r, "nonce")):
         return hidcheck.check_hid(path, data=data, angle_authority={
-            "nonce": signed_get(r, "nonce"), "operations": operations})
+            "nonce": signed_get(r, "nonce"), "operations": operations, "commands": rec_commands(rec),
+            "tick": getattr(rec, "cmd_tick", None)})
     return hidcheck.check_hid(path, data=data)
 
 
+def rec_commands(rec):
+    """P2391: (cmd, mover tick, pitch, yaw) of each numbered REC move in order, every session, or None. command_join
+    picks the session the journal belongs to (a resume or retry restarts the client's numbers)."""
+    if rec.angles is None or rec.angle_cmds is None:
+        return None
+    mts, yaws, pits = rec.angles[0], rec.angles[1], rec.angles[2]
+    return [(c, mts[i], pits[i], yaws[i]) for i, c in enumerate(rec.angle_cmds) if c > 0]
+
+
 def journal_word(h):
-    """The journal column's word for a hidcheck report (see join_journal)."""
+    """The journal column's word for a hidcheck report (see join_journal). P2391: a journal whose window for some
+    command the server ran never shows that command's sent angle (cmdjoin_contradicted) is never OK: BLIND."""
     if h.faults:
         return "FAULT"
     if h.info.get("identity_unresolved") or not h.info.get("identity_judged") or h.info.get("identity_blind"):
+        return "BLIND"
+    if h.info.get("cmdjoin_contradicted"):
         return "BLIND"
     return "OK"
 
@@ -964,6 +977,8 @@ def _join_journal(r):
         why = ("%d frame(s) unresolved (%d moved both axes)"
                % (unresolved, h.info.get("identity_whole") or 0)
                if unresolved else h.info.get("identity_blind")
+               or ("%d command(s) sent an angle their journal window never shows" % h.info["cmdjoin_contradicted"]
+                   if h.info.get("identity_judged") and h.info.get("cmdjoin_contradicted") else None)
                or "no frame the identity could judge")
         r.journal_detail = "%s | %s" % (why, r.journal_detail) \
             if r.journal_detail else why

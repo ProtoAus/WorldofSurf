@@ -877,10 +877,13 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     first_f = None
     last_f = None
     seqs = []
+    cframes = []         # P2391: (line, label, abs) of every `f`, for the command join
     notes_seen = []
     dts = []
     views = []           # (lineno, dx, dy, flags, pitch, yaw, kpitch, kyaw, idover)
     angle_trace = AngleCauseTrace() if head.get("anglecause") == "1" else None
+    if angle_trace is not None:
+        angle_trace.frames = cframes
     # The identity's constants as of each 'v': {} = the header's, else the 'c'
     # overrides in force.  The engine writes a 'c' above the first 'v' that used
     # the new value (IN_Journal_View calls IN_Journal_RenderCvars first).
@@ -1303,8 +1306,7 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                 r.fault("line %d: 'f' has an unusable clock or non-numeric field" % (lineno + 1))
                 continue
             seqs.append(seq)
-            if angle_trace is not None:
-                angle_trace.frames.append((lineno + 1, seq))
+            cframes.append((lineno + 1, seq, abst))
             if first_f is None:
                 first_f = abst
             last_f = abst
@@ -2615,12 +2617,22 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
     controller = bool(devids_joy) or any(
         t == "joy" and did not in ("-", "unset") for t, did, _n in devs + devmaps)
     angle_bases, angle_unbound = {}, set()
+    cmdjoin = None
+    if (angle_authority or {}).get("commands") is not None:
+        try:
+            cmdjoin = command_join(r, cframes, views, angle_trace, angle_authority["commands"],
+                                   angle_authority.get("tick"))
+        except Exception as exc:    # P2391 review H5: no join, never a lost identity result
+            cmdjoin = None
+            r.info["cmdjoin_skipped"] = "join error (%s)" % type(exc).__name__
     if angle_trace is not None:
         if cap_seen or not end_seen:
             angle_trace.bad = True  # partial captures do not publish full source totals
         scope = angle_authority or {}
+        angle_trace.cmdjoin = cmdjoin
         angle_bases, angle_unbound = angle_trace.resolve(
             r, views, scope.get("operations", {}), scope.get("nonce"))
+        angle_trace.account_predicted(r, angle_bases, angle_unbound)
     if noncanon:
         r.info.setdefault("identity_blind", "%d count(s) not in the engine's %%g form" % noncanon)
     snaps = {}
@@ -3125,9 +3137,12 @@ class AngleCauseTrace:
         self.lastop = {}
         self.lastend = 0
         self.bad = False
-        self.frames = []          # P1865: (line, cl.movesequence) of every `f` record
+        self.frames = []          # P1865: (line, cl.movesequence, abs) of every `f` record (P2391: _check_hid's list)
         self.predicted_candidates = []
         self.late = 0             # P2170: operations numbered below one already seen for their nonce
+        self.cmdjoin = None       # P2391: command_join's {cmd: status}, set before resolve
+        self.authority = {}
+        self.snap_candidates = []   # P2391: (frame line, previous view, baseline pose) of op-less moved baselines
 
     def capture(self, words, line, views):
         if len(words) < 2 or words[1] != "0":
@@ -3198,8 +3213,8 @@ class AngleCauseTrace:
 
     def _labels(self):
         if getattr(self, "_label_index", None) is None:
-            lines = [l for l, _ in self.frames]
-            seqs = [q for _, q in self.frames]
+            lines = [f[0] for f in self.frames]
+            seqs = [f[1] for f in self.frames]
             self._label_index = (lines, seqs, all(a <= b for a, b in zip(seqs, seqs[1:])))
         return self._label_index
 
@@ -3225,6 +3240,42 @@ class AngleCauseTrace:
 
     def _quiet(self, op, lo, hi):
         return not any(lo < o["line"] < hi for o in self.operations if o is not op)
+
+    JOIN_WIDTH = 64     # P2391: commands one accounting may need joined; wider is unknown, never agreement
+    # P2391: the client picks lastcmd anywhere in command lastseq's window (P136 resample slack), so a delta's size is
+    # free within that window's span. Fleet 16 Dec: 6 of 7 joined honest deltas <= 2 deg (5 <= 0.5); review B min0 8.5.
+    STEER_MAX = 2.0
+
+    def steer_range(self, op, server, views, vlines):
+        """P2391: degrees the views of command lastseq's window span (the resample slack a delta's size rides on)."""
+        hi, lo = self._command_window(server["lastseq"])
+        hi = op["line"] if hi is None or hi > op["line"] else hi
+        if lo is None or lo[0] >= hi:
+            return None
+        span = self._span(views, vlines, lo[0], hi)
+        return max(max(_rem360(a[i] - span[0][i]) for a in span) - min(_rem360(a[i] - span[0][i]) for a in span)
+                   for i in (0, 1))
+
+    def moved_baselines(self, views):
+        """P2391: sorted (baseline line, pose) of op-less intervals whose pose left the previous view before their
+        input (a forced turn the journal records no operation for: a predicted teleport's snap, a reset, a load)."""
+        withops = {o["interval"] for o in self.operations}
+        out = []
+        for serial, end in self.ends.items():
+            base, ordinal = self.baselines.get(serial), end[1]
+            if base is None or serial in withops or not 2 <= ordinal <= len(views):
+                continue
+            prev = views[ordinal - 2]
+            if base[0][2] != 0 or any(abs(_rem360(a - b)) > 0.000000500001
+                                      for a, b in ((base[0][0], prev[4]), (base[0][1], prev[5]))):
+                out.append((base[1], base[0]))
+        out.sort(key=lambda m: m[0])
+        return out
+
+    def joined(self, lo, hi):
+        """P2391: every command lo..hi ran on the server and joined its own frames (command_join)."""
+        st = self.cmdjoin
+        return bool(st) and 0 <= hi - lo <= self.JOIN_WIDTH and all(st.get(c) == "joined" for c in range(lo, hi + 1))
 
     def delta_framed(self, op, server, views, vlines, current):
         """True when the client's labels agree with the server's lastcmd (steering) and ack (banking), False when
@@ -3256,6 +3307,9 @@ class AngleCauseTrace:
 
     def resolve(self, r, views, authority, nonce):
         bases, unbound, accounted = {}, set(), 0
+        self.authority = authority
+        self._views = views
+        joined_deltas, steer_max = 0, 0.0
         faults_before = len(r.faults)
         r.info["anglecause_operations"] = len(self.operations)
         r.info["anglecause_intervals"] = len(self.ends)
@@ -3264,6 +3318,7 @@ class AngleCauseTrace:
         held = framed = 0
         vlines = [v[0] for v in views]
         self.predicted_candidates = []
+        self.snap_candidates = []
         by_interval = {}
         for op in self.operations:
             by_interval.setdefault(op["interval"], []).append(op)
@@ -3306,6 +3361,7 @@ class AngleCauseTrace:
             valid = ranged(ep, base[0]) and close(ep, (current[4], current[5], 0.0), printed=True)
             count = 0
             deltas, all_bound, predicted = [], True, []
+            direct = True
             for op in by_interval.get(serial, []):
                 kind, value = angle_operation(op["wirefmt"], op["wirehex"])
                 # P1865: a delta lands where the client's own float32 add puts it, from its observed pre.
@@ -3325,26 +3381,51 @@ class AngleCauseTrace:
                     predicted.append((op, kind, value))
                 elif op["disposition"] != "direct":
                     nondirect.add(current[0])
+                direct = direct and op["disposition"] == "direct"
+                # P2391: a predicted operation lands where the client's own snap left it: within one angle16 step
+                # (review: honest corrections were 0 in 247 of 270; PRED_CORRECTION's 0.05 was a free turn)
+                landed = (op["post"] == target if op["disposition"] == "direct" else
+                          op["disposition"] == "predicted" and
+                          all(abs(_rem360(op["post"][i] - op["pre"][i])) <= self.PRED_EXACT for i in (0, 1)))
                 valid = (valid and previous[0] < op["line"] < current[0] and ranged(op["pre"], op["post"])
-                         and op["views"] == ordinal - 1 and bound
-                         and op["disposition"] == "direct"
+                         and op["views"] == ordinal - 1 and bound and landed
                          and close(op["pre"], cursor, printed=(count == 0))
-                         and op["post"] == target
                          and op["pre"][2] == 0 and op["post"][2] == 0)
                 cursor = op["post"]
                 count += 1
+            if not count and valid and base[0][2] == 0 and not close(base[0], cursor, printed=True):
+                self.snap_candidates.append((current[0], previous, base[0]))   # moved before its input: a snap?
             valid = valid and base[0][2] == 0 and close(base[0], cursor, printed=not count)
-            if valid and not deltas:
+            if valid and direct and not deltas:
                 bases[current[0]] = (base[0][0], base[0][1], previous[0])
                 accounted += count
                 continue
-            unbound.add(current[0])
-            if valid:
-                held += 1   # every operation server-matched, but a delta: never accounted on client labels
+            if valid and direct:
+                held += 1   # every operation server-matched, but a delta: client labels alone license nothing
                 if all(self.delta_framed(op, server, views, vlines, current) for op, server in deltas):
                     framed += 1
-            elif all_bound and predicted:
-                self.predicted_candidates.append((current[0], predicted))
+                    # P2391: labels the command join pinned around each delta, from its steering to its ack
+                    try:
+                        spans = [self.steer_range(op, server, views, vlines) for op, server in deltas]
+                        steer = max(spans) if None not in spans else 360.0
+                        ok = steer <= self.STEER_MAX and all(
+                            server.get("ack") and self.joined(server["lastseq"] - CMDJOIN_SPAN,
+                                                              server["ack"]["cmdseq"] + 1) for _op, server in deltas)
+                    except Exception:   # P2391 review H5: an accounting error accounts nothing, never ends the read
+                        ok = False
+                    if ok:
+                        bases[current[0]] = (base[0][0], base[0][1], previous[0])
+                        accounted += count
+                        joined_deltas += 1
+                        steer_max = max(steer_max, steer)
+                        continue
+                unbound.add(current[0])
+                continue
+            unbound.add(current[0])
+            if all_bound and predicted:
+                self.predicted_candidates.append(
+                    (current[0], predicted, (base[0][0], base[0][1], previous[0]) if valid and len(predicted) == count
+                     else None))
         if set(self.baselines) != set(self.ends):
             r.fault("unpaired angle baseline/end annotation")
         r.info["anglecause_accounted_operations"] = accounted
@@ -3353,6 +3434,8 @@ class AngleCauseTrace:
         # P1865: server-matched frames held back because they carry a delta, and those whose labels agree
         r.info["anglecause_delta_held_frames"] = held
         r.info["anglecause_delta_framed_frames"] = framed
+        r.info["anglecause_delta_joined_frames"] = joined_deltas      # P2391: accounted (in accounted_frames)
+        r.info["anglecause_delta_steer_max"] = round(steer_max, 3)
         r.info["anglecause_late_operations"] = self.late
         r.info["anglecause_predicted_frames"] = 0   # settled by count_predicted once the identity has run
         r.info["anglecause_unapplied_frames"] = len(unbound & nondirect)   # consumed by CSQC or interleaved
@@ -3365,7 +3448,9 @@ class AngleCauseTrace:
             for key in ("anglecause_operations", "anglecause_intervals",
                         "anglecause_accounted_operations", "anglecause_accounted_frames",
                         "anglecause_unbound_frames", "anglecause_delta_held_frames",
-                        "anglecause_delta_framed_frames", "anglecause_predicted_frames",
+                        "anglecause_delta_framed_frames", "anglecause_delta_joined_frames",
+                        "anglecause_delta_steer_max",
+                        "anglecause_predicted_frames",
                         "anglecause_unapplied_frames", "anglecause_late_operations"):
                 r.info[key] = None
         return bases, unbound
@@ -3387,7 +3472,7 @@ class AngleCauseTrace:
             return all(res[i] is not None and abs(_rem360(res[i] - exp[i])) <= max(0.5, 0.05 * abs(exp[i]))
                        for i in (0, 1))
 
-        for _frame, ops in self.predicted_candidates:
+        for _frame, ops, _acct in self.predicted_candidates:
             ok = True
             for op, kind, value in ops:
                 if not all(abs(_rem360(op["post"][i] - op["pre"][i])) <= self.PRED_CORRECTION
@@ -3416,6 +3501,213 @@ class AngleCauseTrace:
                 used.add(found)
             count += ok
         r.info["anglecause_predicted_frames"] = count
+
+    # P2391: a predicted operation's snap is ACCOUNTED, not just counted. The snap is an op-less interval whose
+    # baseline moved before its input (P401's predicted teleport); it counts when, on each axis, the move is exactly
+    # the server's wired rotation or lands exactly on the server's own target, to one angle16 step; when the snap's
+    # frame builds a command lastseq-2..lastseq+1 (fleet 16 Dec: 91 of 91 accounted, 72 at +1); when snap_licensed
+    # holds; and when every command from the snap's own (less CMDJOIN_SPAN) to the one after the operation's ack
+    # joined its frames, so those labels are the server's commands. Relative (qwdel2n) sets only: absolute ones carry
+    # no lastseq. The operation's frame (moved at most PRED_EXACT) is accounted with it.
+    PRED_EXACT = 360.0 / 65536 + 0.000001
+    PRED_LABELS = (-2, 1)
+
+    def snap_licensed(self, off, pose, prev, server, op, vlines):
+        """P2391 review F1: the rotation branch let a snap at or before lastseq widen lastseq's window (the client
+        sends lastcmd = P - F, the server wires target - lastcmd, the snap lands at target + F: 25-84 deg free). So a
+        snap at or before lastseq must land on the server's target on both axes; one after it (+1) needs lastseq's
+        window and the view the snap left (P) both within STEER_MAX of lastcmd, the direct path's bound."""
+        target = server.get("target")
+        if off <= 0:
+            return target is not None and all(abs(_rem360(pose[i] - target[i])) <= self.PRED_EXACT for i in (0, 1))
+        lastcmd = [x * 360.0 / 65536 for x in server["lastcmd"][:2]]
+        steer = self.steer_range(op, server, self._views, vlines)
+        return steer is not None and steer <= self.STEER_MAX and all(
+            abs(_rem360(prev[4 + i] - lastcmd[i])) <= self.STEER_MAX for i in (0, 1))
+
+    def account_predicted(self, r, bases, unbound):
+        if r.info.get("anglecause_observations_complete") is not True or not self.cmdjoin:
+            return
+        lines, seqs, monotone = self._labels()
+        if not monotone:
+            return
+        vlines = [v[0] for v in self._views]
+        snaps = sorted(self.snap_candidates, key=lambda s: s[0])
+        slines = [s[0] for s in snaps]
+        olines = sorted(o["line"] for o in self.operations)
+        used, done = set(), 0
+        for frame, ops, acct in self.predicted_candidates:
+            try:    # P2391 review H5: an accounting error accounts nothing, never ends the read
+                if acct is None or len(ops) != 1:
+                    continue
+                op, kind, value = ops[0]
+                server = self.authority.get((op["nonce"], op["opid"])) or {}
+                if kind != "delta" or not server.get("ack") or server.get("lastseq") is None:
+                    continue
+                target = server.get("target")
+                k = bisect.bisect_left(olines, op["line"])
+                prior = olines[k - 1] if k else 0
+                found = None
+                for idx in range(bisect.bisect_left(slines, op["line"]) - 1, -1, -1):   # review 2: from the op back
+                    s = snaps[idx]
+                    if s[0] <= prior:
+                        break
+                    if s[0] in used:
+                        continue
+                    prev, pose = s[1], s[2]
+                    rot = (_rem360(pose[0] - prev[4]), _rem360(pose[1] - prev[5]))
+                    if all(abs(_rem360(rot[i] - value[i])) <= self.PRED_EXACT or
+                           (target is not None and abs(_rem360(pose[i] - target[i])) <= self.PRED_EXACT)
+                           for i in (0, 1)):
+                        found = s
+                        break
+                if found is None:
+                    continue
+                i = bisect.bisect_left(lines, found[0]) - 1
+                off = seqs[i] - server["lastseq"] if i >= 0 else None
+                if off is None or not self.PRED_LABELS[0] <= off <= self.PRED_LABELS[1] or \
+                        not self.snap_licensed(off, found[2], found[1], server, op, vlines) or \
+                        not self.joined(seqs[i] - CMDJOIN_SPAN, server["ack"]["cmdseq"] + 1):
+                    continue
+            except Exception:
+                continue
+            used.add(found[0])
+            bases[found[0]] = (found[2][0], found[2][1], found[1][0])
+            unbound.discard(found[0])
+            bases[frame] = acct
+            unbound.discard(frame)
+            done += 1
+        r.info["anglecause_predicted_accounted"] = done
+        if done:    # review: resolve's totals predate these
+            r.info["anglecause_accounted_operations"] += done
+            r.info["anglecause_accounted_frames"] = len(bases)
+            r.info["anglecause_unbound_frames"] = len(unbound)
+
+
+# P2391: THE COMMAND JOIN. Every command the server ran (REC `cseq` numbers, input_angles and mover ticks: server
+# custody) is held to the journal frames labelled with it, in order (AngleCauseTrace's engine-order note: frames
+# labelled k build command k, sent before the first `f` labelled > k). Its sent short must lie in the P136 span of
+# its window, and its mover tick (the msec the server accepted, summed) at the journal clock of its send, within
+# CMDJOIN_LATE of its neighbours' offset. A relabel that moves a window leaves commands frameless, contradicted or
+# off the clock (P2169 review B F1). AngleCauseTrace's accounting reads the statuses (joined()).
+CMDJOIN_SPAN = 3        # a window reaching back further than this many commands for its first view is unbounded
+CMDJOIN_LATE = 0.050    # s a send may stray from its neighbours' clock offset
+CMDJOIN_NEIGH = 32      # commands either side whose offsets give the local one
+CMDJOIN_MAX_COMMANDS = 400000   # fleet 16 Dec: honest max 81,183 a journal
+CMDJOIN_MAX_OPS = 5000          # fleet 16 Dec: honest max 91
+CMDJOIN_WINDOW_WORK = 4096      # span entries one window may build, views x (1 + its operations); honest max 498
+                                # (501 files). Review 2 B1: 10k views x 1k ops in one window took 1.5 GB
+
+
+def _set_at_send(moved, mlines, flines, i, shorts):
+    """Review 2 H1: CSQC_Input_Frame can set input_angles and the view at the send (WarpOp_InputFrame on !r and save
+    loads, cl_warpop.qc:1325-1330; also resume count-in, saveloc hold, ghosting), after that frame's v. The journal
+    shows it as the next op-less moved baseline, after the window's closing `f` and before the next one; the sent
+    short equals its pose to one unit (ANGLE2SHORT truncates)."""
+    k = bisect.bisect_right(mlines, flines[i])
+    if k >= len(moved) or (i + 1 < len(flines) and moved[k][0] > flines[i + 1]):
+        return False
+    pose = moved[k][1]
+    return all(abs(((int(pose[q] * 65536 / 360.0) - shorts[q] + 32768) & 0xffff) - 32768) <= 1 for q in (0, 1))
+
+
+def command_join(r, frames, views, trace, commands, tick):
+    """frames: (line, label, abs) of every `f`; commands: (cmd, mover tick, pitch, yaw) of each REC move in order,
+    first row of each command, every session. -> {cmd: status} (joined, contradicted, unknown, unbounded, late,
+    open), or None when the journal cannot be joined (r.info cmdjoin_skipped says why); r.info cmdjoin_* counts."""
+    if not frames or not commands:
+        r.info["cmdjoin_skipped"] = "no frames" if not frames else "no commands"
+        return None
+    seqs = [f[1] for f in frames]
+    if any(b < a for a, b in zip(seqs, seqs[1:])):
+        r.info["cmdjoin_skipped"] = "labels step back"      # the movesequence fault above
+        return None
+    # A resume or retry restarts the client's numbers (a backward step: a new session) and the journal is one
+    # connection's. Join the one session whose numbers overlap the journal's labels; when several do, the last, and
+    # only if its numbers span the labels (review 2: never a session the journal cannot be told apart from).
+    sessions, cur = [], []
+    for cmd in commands:
+        if cur and cmd[0] < cur[-1][0]:
+            sessions.append(cur)
+            cur = []
+        cur.append(cmd)
+    sessions.append(cur)
+    near = [s for s in sessions if s[0][0] <= seqs[-1] and s[-1][0] >= seqs[0]]
+    if len(near) > 1 and not (near[-1][0][0] <= seqs[0] + CMDJOIN_NEIGH and near[-1][-1][0] >= seqs[-1] - CMDJOIN_NEIGH):
+        r.info["cmdjoin_skipped"] = "%d sessions overlap the journal's labels" % len(near)
+        return None
+    commands = near[-1] if near else sessions[-1]
+    ops = [] if trace is None else sorted((o["line"], o["pre"], o["post"]) for o in trace.operations)
+    if len(commands) > CMDJOIN_MAX_COMMANDS or len(ops) > CMDJOIN_MAX_OPS:
+        r.info["cmdjoin_skipped"] = "%d commands, %d operations: over the join's budget" % (len(commands), len(ops))
+        return None
+    oplines = [o[0] for o in ops]
+    # P2391 review: CL_AngleHistoryFollow rotates the P136 history at a forced turn the journal shows only as an
+    # op-less moved baseline (cl_input.c:2125-2139); a window holding one, or a journal with no angle trace to show
+    # one, cannot contradict: unknown.
+    moved = None if trace is None else trace.moved_baselines(views)
+    mlines = None if moved is None else [m[0] for m in moved]
+    vlines = [v[0] for v in views]
+    flines = [f[0] for f in frames]
+    status, offs, devs = {}, {}, {}
+    order = []
+    for c, mt, pitch, yaw in commands:
+        if not seqs[0] <= c <= seqs[-1] or c in status:
+            continue
+        i = bisect.bisect_right(seqs, c)
+        j = bisect.bisect_left(seqs, c, 0, i) - 1
+        if i >= len(frames) or j < 0:
+            status[c] = "open"          # the journal's first or last command: one side of its window is not here
+            continue
+        if seqs[j] < c - CMDJOIN_SPAN:
+            status[c] = "unbounded"
+            continue
+        lo, hi = flines[j], flines[i]
+        a, b = bisect.bisect_left(vlines, lo), bisect.bisect_left(vlines, hi)
+        here = views[max(a - 1, 0):b]
+        o0, o1 = bisect.bisect_right(oplines, lo), bisect.bisect_left(oplines, hi)
+        if len(here) * (1 + o1 - o0) > CMDJOIN_WINDOW_WORK:
+            status[c] = "unknown"
+            continue
+        span = [(v[4], v[5]) for v in here]
+        for ol, pre, post in ops[o0:o1]:
+            rot = (_rem360(post[0] - pre[0]), _rem360(post[1] - pre[1]))     # P396 turns the resample history
+            span += [(v[4] + rot[0], v[5] + rot[1]) for v in here if v[0] < ol]
+        shorts = [int(math.floor(x * 65536 / 360.0 + 0.5)) for x in (pitch, yaw)]
+        if all(_short_span([s[k] for s in span], shorts[k]) for k in (0, 1)):
+            status[c] = "joined"
+            if tick:
+                order.append(c)
+                offs[c] = (mt * tick - frames[i][2], mt * tick - frames[i - 1][2])
+        elif moved is None or bisect.bisect_right(mlines, lo) < bisect.bisect_left(mlines, hi):
+            status[c] = "unknown"
+        elif _set_at_send(moved, mlines, flines, i, shorts):
+            status[c] = "unknown"
+        else:
+            status[c] = "contradicted"
+    mid = {c: sum(offs[c]) / 2 for c in order}
+    for k, c in enumerate(order):   # the clock: a send off its neighbours' offset moved
+        near = sorted(mid[n] for n in order[max(k - CMDJOIN_NEIGH, 0):k + CMDJOIN_NEIGH + 1])
+        med = near[len(near) // 2]
+        x, z = offs[c]
+        devs[c] = 0.0 if x <= med <= z else min(abs(x - med), abs(z - med))
+        if devs[c] > CMDJOIN_LATE:
+            status[c] = "late"
+    counts = {}
+    for s in status.values():
+        counts[s] = counts.get(s, 0) + 1
+    known = {c[0] for c in commands}
+    r.info["cmdjoin_commands"] = len(status)
+    for s in ("joined", "contradicted", "unknown", "unbounded", "late", "open"):
+        r.info["cmdjoin_" + s] = counts.get(s, 0)
+    r.info["cmdjoin_outside"] = len(known) - len(status)
+    r.info["cmdjoin_unknown_labels"] = sum(1 for s in set(seqs)
+                                           if s not in known and commands[0][0] <= s <= commands[-1][0])
+    d = sorted(devs.values())
+    if d:
+        r.info["cmdjoin_clock_ms"] = [round(d[len(d) // 2] * 1000, 1), round(d[int(len(d) * 0.99)] * 1000, 1),
+                                      round(d[-1] * 1000, 1)]
+    return status
 
 
 def check_identity(r, head, views, controller=False, unavailable=False,

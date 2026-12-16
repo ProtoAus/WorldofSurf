@@ -925,6 +925,20 @@ def signed_ticks(rcptcheck, r):
     return int(value) if re.fullmatch(r"-?[0-9]{1,11}", value) else -2
 
 
+def authority_hint(data):
+    """Eligibility hint only; the existing reader still owns every codec/join. An anglecause journal with an angle
+    operation that moved the view, or a predicted relative one (P2391: those land with post == pre, and their snap is
+    accounted only with the REC's authority; predicted absolute sets are never accounted)."""
+    lines = data.splitlines()
+    begin = next((i for i, line in enumerate(lines) if line.strip() == b"begin"), None)
+    if begin is None or b"anglecause 1" not in lines[:begin]:
+        return False
+    operations = (line.split() for line in lines[begin + 1:] if line.startswith(b"angleop "))
+    return any(len(fields) in (15, 16) and (fields[8:11] != fields[11:14]   # P1865: a delta adds its packet
+                                            or fields[7] == b"predicted" and fields[5] == b"qwdel2n")
+               for fields in operations)
+
+
 def join_journal_authority(r, rcptcheck, *, discover_rec=False):
     """Optional custody for an unbound source journal, not a receipt reread.
 
@@ -940,17 +954,7 @@ def join_journal_authority(r, rcptcheck, *, discover_rec=False):
     if not metrics.get("identity_unresolved"):
         return
     data = r.file_bytes.get(os.path.splitext(r.path)[0] + ".hid")
-    if not isinstance(data, bytes):
-        return
-    lines = data.splitlines()
-    begin = next((i for i, line in enumerate(lines) if line.strip() == b"begin"), None)
-    if begin is None or b"anglecause 1" not in lines[:begin]:
-        return
-    # Eligibility hint only; the existing reader still owns every codec/join.
-    operations = (line.split() for line in lines[begin + 1:]
-                  if line.startswith(b"angleop "))
-    if not any(len(fields) in (15, 16) and fields[8:11] != fields[11:14]   # P1865: a delta adds its packet
-               for fields in operations):
+    if not isinstance(data, bytes) or not authority_hint(data):
         return
     auxiliary = copy.deepcopy(r)
     try:

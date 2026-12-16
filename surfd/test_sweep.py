@@ -2297,6 +2297,24 @@ def case_main_evidence():
           (cron()[1].rstrip().endswith("evidence +0 -1"), n()), (True, 0))
 
 
+def case_authority_hint():
+    """P2391: the late journal's authority pass also runs for a predicted set that landed with post == pre."""
+    _surfd, sweep, _runs = fresh()
+    head = b"FTESURF-HID 1\nanglecause 1\nbegin\n"
+    op = b"angleop 0 0011223344556677 1 0 qwdel2n 55000000000000 %s 3f800000 00000000 00000000 %s 00000000 00000000 1 7\n"
+    check("authority hint: a direct set that moved the view (control)",
+          sweep.authority_hint(head + op % (b"direct", b"40000000")), True)
+    check("authority hint: a predicted set that landed with post == pre",
+          sweep.authority_hint(head + op % (b"predicted", b"3f800000")), True)
+    check("authority hint: a direct set that moved nothing", sweep.authority_hint(head + op % (b"direct", b"3f800000")),
+          False)
+    check("authority hint: no anglecause header", sweep.authority_hint(b"FTESURF-HID 1\nbegin\n" + op % (
+        b"predicted", b"3f800000")), False)
+    absop = (b"angleop 0 0011223344556677 1 0 qwabs4n 0a000000000000000000000000 predicted 3f800000 00000000 "
+             b"00000000 3f800000 00000000 00000000 1\n")
+    check("authority hint: a predicted absolute set (never accounted)", sweep.authority_hint(head + absop), False)
+
+
 def case_disk_note():
     # Patch 423.  The note goes BEFORE the sweep line, which stays last: other
     # cases (and anyone tailing the log) read the last line.
@@ -2365,7 +2383,8 @@ def main():
                  case_receipt_watermark, case_receipt_io_retry, case_receipt_io_budget,
                  case_receipt_incomplete_listing, case_receipt_mixed_fault_io,
                  case_receipt_retry_queue_churn, case_receipt_stale_partial_io,
-                 case_receipt_lost_before_recovery, case_receipt_first_stat_loss, case_disk_note):
+                 case_receipt_lost_before_recovery, case_receipt_first_stat_loss, case_disk_note,
+                 case_authority_hint):
         print("%s:" % case.__name__)
         try:
             case()
