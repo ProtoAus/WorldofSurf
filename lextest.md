@@ -1,9 +1,13 @@
 # lextest.md — things waiting on a human
 
+## 0.1.97 (16 Dec)
+
+- Recent records, Refresh and WRs worked with the live service on Linux at 1280×720. Check names, times and dates at your usual display scale, especially on Windows.
+- Play a linked lobby map without finishing, then check Recent maps. From Recent records try a demo you haven't downloaded before. The local test used a cached demo.
+
 ## 0.1.96 (16 Dec)
 
 - Check speed readability on sunlit snow with the new OpenGL defaults. Compare with `r_bloom 0`. Both launchers installed; Windows renderer and actual gameplay on Windows still need eyes.
-- Once the history service is live, try a linked lobby map without finishing, then open Recent maps. From Recent records, try a demo you haven't already downloaded. The local test used a cached demo.
 
 ## P2385 Balance and a last flicker (16 Dec)
 
