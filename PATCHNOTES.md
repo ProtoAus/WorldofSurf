@@ -21,6 +21,10 @@
 
 ## next
 
+### P2401 Clearer zone outlines
+
+- Translucent scenery like the teal sky on surf_1998 no longer washes out zone outlines. Solid walls still hide them unless you turn on zone_xray.
+
 ## 0.1.97 2026-12-16
 
 ### P2397 Recent history reconnects automatically

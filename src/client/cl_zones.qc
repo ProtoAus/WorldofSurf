@@ -7,7 +7,7 @@
 
   WHY GL_LINES AND NOT CAMERA-FACING QUADS
   ----------------------------------------
-  R_BeginPolygon("") with EXACTLY TWO R_PolygonVertex calls before
+  R_BeginPolygon with EXACTLY TWO R_PolygonVertex calls before
   R_EndPolygon sets BEF_LINES (pr_csqc.c:1686-1690), and that path reaches
   gl_line_width: BE_GenPolyBatches picks buildmeshes = R_DB_Poly
   (gl_alias.c:3192), which is precisely what gl_backend.c:3385 tests before
@@ -26,9 +26,8 @@
   bites, `zone_lines 0` switches to the quad path with zone_thickness in world
   units.
 
-  Drawn BEFORE renderscene() and with the default shader, which is
-  shader_draw_fill_trans (pr_csqc.c:1604-1607) -- it has no nodepthtest, so
-  zones are correctly hidden by walls in front of them.
+  Submitted before renderscene(). Normal outlines draw after blended scenery
+  but still test against the world's depth buffer (Zone_RegisterOutline).
 ===========================================================================
 */
 
@@ -53,16 +52,9 @@ float() ZoneEdit_Busy;      // cl_zoneedit.qc: open or unsaved -- the table is b
 float  zone_cv_draw, zone_cv_dist, zone_cv_alpha, zone_cv_bonus;
 float  zone_cv_lines, zone_cv_thickness;
 
-/*
-  BUILD 40.  Read once per frame, like every other zone cvar.
-
-  zone_cv_shader is the NAME handed to R_BeginPolygon, resolved here rather
-  than at each of the three call sites so the whole overlay cannot end up half
-  x-ray and half not within one frame.  "" is the engine's built-in
-  shader_draw_fill_trans and is the depth-tested default; see
-  scripts/zones.shader for the other one.
-*/
-string zone_cv_shader;
+// Only x-ray overrides both materials. The empty fill name selects the engine's
+// fill_trans and still means normal visibility to the PVS and debug checks.
+string zone_cv_shader, zone_cv_outline;
 float  zone_cv_pvs;             // P1285
 float  zone_cv_fill, zone_cv_fillalpha;
 float  zone_cv_typedraw[ZONE_TYPES];
@@ -84,8 +76,20 @@ vector(string s) Zone_ParseColor =
 	return c;
 };
 
+// P2401: fill_trans shares the blend queue with translucent models, so a sky
+// dome can paint over nearer edges. Change only the sort, not the blend or
+// depth test. Keep this material in CSQC so downloaded progs have it too.
+#define ZONE_OUTLINE "ftesurf_zone_outline"
+void() Zone_RegisterOutline =
+{
+	shaderforname(ZONE_OUTLINE,
+		"{\nsort nearest\nprogram defaultfill\n"
+		"{\nmap $whiteimage\nrgbgen vertex\nalphagen vertex\nblendfunc blend\nmaskalpha\n}\n}\n");
+};
+
 void() Zone_RegisterCvars =
 {
+	Zone_RegisterOutline();
 	// Where cl_zonedl.qc fetches a missing zone file from.  OURS, never the
 	// server's sv_dlURL: see that file's header.  Empty turns it off.
 	// The trailing slash is part of the value -- the url is base + map +
@@ -212,6 +216,7 @@ void() Zone_ReadCvars =
 	zone_cv_fill      = cvar("zone_fill");
 	zone_cv_fillalpha = cvar("zone_fill_alpha");
 	zone_cv_shader    = cvar("zone_xray") ? "ftesurf_zone_xray" : "";
+	zone_cv_outline   = zone_cv_shader != "" ? zone_cv_shader : ZONE_OUTLINE;
 	zone_cv_pvs       = cvar("zone_pvs");
 
 	if (!zone_cv_dname)
@@ -489,9 +494,7 @@ void() Zone_LoadForMap =
 void(vector a, vector b, vector col, float alpha) Zone_Line =
 {
 	// Exactly two vertices between Begin and End is what selects BEF_LINES.
-	// Build 40: the shader name, so zone_xray reaches the lines and not only
-	// the quads.  "" is the built-in depth-tested fill and is the default.
-	R_BeginPolygon(zone_cv_shader);
+	R_BeginPolygon(zone_cv_outline);
 	R_PolygonVertex(a, '0 0 0', col, alpha);
 	R_PolygonVertex(b, '0 0 0', col, alpha);
 	R_EndPolygon();
@@ -535,7 +538,7 @@ void(vector a, vector b, vector col, float alpha, vector eye) Zone_Quad =
 	side = normalize(crossproduct(normalize(dir), normalize(((a + b) * 0.5) - eye)));
 	off = side * (zone_cv_thickness * 0.5);
 
-	R_BeginPolygon(zone_cv_shader);
+	R_BeginPolygon(zone_cv_outline);
 	R_PolygonVertex(a - off, '0 0 0', col, alpha);
 	R_PolygonVertex(a + off, '0 0 0', col, alpha);
 	R_PolygonVertex(b + off, '0 0 0', col, alpha);

@@ -2,12 +2,9 @@
 //
 // WHY THIS FILE EXISTS AT ALL.
 //
-// cl_zones.qc draws every zone edge with R_BeginPolygon(""), and an EMPTY
-// shader name resolves to the engine's built-in shader_draw_fill_trans
-// (pr_csqc.c:1602-1607, defined at r_2d.c:328-338).  That material has no
-// nodepthtest, and Zone_Draw is called before renderscene() precisely so the
-// world's depth buffer occludes it -- which is correct, and is the default this
-// file does NOT change.  It is only reached when zone_xray is set.
+// Normal faces use the built-in shader_draw_fill_trans. Normal edges use
+// Zone_RegisterOutline's late, depth-tested variant (cl_zones.qc, P2401).
+// Only zone_xray replaces both with the no-depth-test material below.
 //
 // THE ROUTE.  For a 3D polygon the builtin calls
 //

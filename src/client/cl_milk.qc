@@ -187,6 +187,7 @@ void(string rendererdescription) CSQC_RendererRestarted =
 	Paint_Lost();                   // Patch 772: re-register before the decals re-resolve
 	qp_blood_warmed = FALSE;        // preload again after the material cache was rebuilt
 	PTrail_Lost();
+	Zone_RegisterOutline();
 	LineGraph_CacheLost();         // Patch 837
 	ui_font_gen = ui_font_gen + 1;  // Patch 863: the fonts were baked again
 	HC_Lost();                      // Patch 871

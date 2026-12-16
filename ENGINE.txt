@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2401: draw normal zone outlines after blended scenery, still hidden by solid walls (client QC only).
 # P2397: retry recent history after service interruptions (menu/client QC only).
 # P2396: Recent records text on the UI font's baked sizes at whole pixels (menu/client QC only).
 # P2395: recent maps and records, tier percentages and game-aware boards (menu/client QC and surfd).
@@ -1145,7 +1146,7 @@ commit   e6d20559be5afc5b4900902a211c1f0fecab7b79
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2394
-patch    2397
+patch    2401
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
