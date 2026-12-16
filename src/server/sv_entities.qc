@@ -5191,6 +5191,11 @@ void() SV_FxKeep =
 
 void() point_tesla = { SV_FxKeep(); };
 
+// P2403: named controllers receive normal scheduled I/O, including chained relays.
+// The scale is shared by the map and survives late joins (STAT_FS_BLOOM).
+float sv_bloom_stat;
+void() env_tonemap_controller = { SV_FxKeep(); };
+
 float(entity t, string in) SV_FxInput =
 {
 	local float on, ev, cls;
@@ -5693,6 +5698,32 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 		SV_BwDrop(t);                   // P1744: no player keeps a copy of a removed booster
 		remove(t);
 		return;
+	}
+	if (t.classname == "env_tonemap_controller")
+	{
+		if (in == "setbloomscale" || in == "setbloomscalerange")
+		{
+			// The PC bloom pass uses the maximum, but the input requires both numbers.
+			// Do not clobber an enclosing command's argv with tokenize().
+			if (in == "setbloomscalerange")
+			{
+				local float space;
+				pm = strtrim(strreplace("\t", " ", pm));
+				space = strstrofs(pm, " ", 0);
+				if (space < 1) return;
+				if (!FS_VsNum(strtrim(substring(pm, space, -1)))) return;
+				pm = substring(pm, 0, space);
+				if (!FS_VsNum(pm)) return;
+			}
+			sv_bloom_stat = 1 + bound(0, stof(pm), 64);
+			dprint(sprintf("maplight: %s %s -> bloom %g\n", t.targetname, in, sv_bloom_stat - 1));
+			return;
+		}
+		if (in == "usedefaultbloomscale")
+		{
+			sv_bloom_stat = 2;
+			return;
+		}
 	}
 	// P1202: a non-solid 3D-skybox prop animates; P1440: so does a non-solid prop_dynamic, as its DefaultAnim
 	// does (P1273). A solid one stays still: its collision cannot follow an animation.

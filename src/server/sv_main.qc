@@ -684,6 +684,9 @@ void() SV_RegisterStats =
 	  so the delta compressor sends it once and then never again.
 	*/
 	clientstat(STAT_FS_FOGCTRL,     EV_STRING, run_fogctrl);
+	// P2403: start at scale 1. No stat (older server) is distinct from scale 0.
+	sv_bloom_stat = 2;
+	pointerstat(STAT_FS_BLOOM, EV_FLOAT, &sv_bloom_stat);
 };
 
 void() worldspawn =

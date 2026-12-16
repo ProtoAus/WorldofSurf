@@ -4,6 +4,11 @@
 
 - Try a full run on the original 2007 preview with two players. Ride the lift, use the lower panel, check the short white flash against the author's video and try the same route again. Check a second player can retry after a boiler cycle, and compare the train crossings under real ping. The doors and their clocks are shared; the trip beams reset only their victim. Report the room and `viewpos` for any dead end.
 
+## P2403 Bloom (16 Dec)
+
+- Enable Post-process. In Graphics, compare Bloom Off, Half and Default on bright snow in `bhop_canals` and the sunset and dark corridor in `surf_pantheon`. Is the glow comfortable at your usual resolution? Try both renderers.
+- On a P2403 server, `r_bloom_mapscale` should read about 0.1 after the Pantheon start trigger. `surf_beginner` has no HDR lighting: changing Bloom should do nothing there. For the old blur try `r_bloom_source 0`, then restore `r_bloom_source 1`.
+
 ## P2400 Missing textures (16 Dec)
 
 - With the new engine and HL2 plugin, check `surf_olivia` and `ahop_outlands` for the old false warnings. Try `surf_vertigo`, then hold TAB: look for a single floating line rather than a box. Check readability on a bright sky at your usual HUD scale.

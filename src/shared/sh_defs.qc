@@ -205,6 +205,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define STAT_FS_WOPCLK 213
 #define STAT_FS_ROUTENAME 214   // P2120/P2299: the seat's authoritative targetname (every map since P2299)
 #define STAT_FS_TICKINPUT 215   // P2280: 1 while this player's run recording allows per-tick input (engine CL_TickInputActive)
+#define STAT_FS_BLOOM 216       // P2403: 1 + global tonemap bloom scale (0 = older server, use lump)
 #define WOPCLK_ROWS 9
 #define STAT_FS_TASPLANAMOUNT 205
 #define STAT_FS_TASPITCHFOLLOW 206

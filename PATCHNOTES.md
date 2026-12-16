@@ -26,6 +26,11 @@
 - The starting lift carries you down and back. The portal room now flashes on cue instead of staying washed out.
 - Puzzle doors move, train resets follow the trains, and crossing a trip beam resets you instead of everyone in the room.
 
+### P2403 Bloom follows the map
+
+- Bright surfaces now glow more like Counter-Strike: Source. Bloom follows map triggers, fades between strengths and stays off on Source maps without HDR lighting.
+- Choose Default, Off, Half or Full under Graphics > Bloom. Your existing bloom setting is kept.
+
 ### P2402 Softer reflections on surf_olivia
 
 - Marble ramps on surf_olivia and other maps with the same lighting mismatch now keep a softer sheen instead of looking like mirrors. Other reflections keep their original strength.

@@ -386,11 +386,21 @@ void(float on) Sun_ApplyAutoExposure =
 		cvar_set("r_autoexposure", "0");
 	sun_aeapplied = on;
 };
+float sun_bloomstat;
 void() Sun_AutoExposureFrame =
 {
-	local float on;
+	local float on, scale;
 	if (!sun_aemax)
 		return;	// no map light read yet
+	// P2403: authoritative, timed map I/O. Older servers have no stat: leave the
+	// lump fallback in place. Only update on a change, not every drawn frame.
+	scale = getstatf(STAT_FS_BLOOM);
+	if (scale >= 1 && scale != sun_bloomstat)
+	{
+		sun_bloomstat = scale;
+		cvar_set("r_bloom_mapscale", ftos(min(64, scale - 1)));
+		dprint(sprintf("maplight: bloom stat %g\n", scale - 1));
+	}
 	on = (cvar("vbsp_autoexposure") != 0);
 	if (on != sun_aeapplied)
 		Sun_ApplyAutoExposure(on);
@@ -507,6 +517,7 @@ void() Sun_MapLight =
 			havecsm = TRUE;
 		}
 	}
+	sun_bloomstat = 0;
 	cvar_set("r_bloom_mapscale", ftos(bloom));
 
 	// Which lighting is drawn only matters to the exposure test and to a map whose HDR keys change the sky ambient;

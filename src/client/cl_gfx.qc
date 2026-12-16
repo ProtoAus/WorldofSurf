@@ -39,7 +39,7 @@ float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptiv
 #define GFX_LW_TAB   6
 #define GFX_LW_FIRST 44
 #define GFX_LW_LAST  49
-#define GFX_ROWS     49         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_ROWS     50         // highest row index; append to keep `gfx_menu cycle N` stable
 
 void() Gfx_WaterSupport =
 {
@@ -482,6 +482,7 @@ string(float row) Gfx_Def =
 	// P1459: engine master switch; Off drops bloom, the map's colour grade, FXAA, r_postprocshader and
 	// the underwater warp. Gamma is not a post effect here and stays. Live, the next frame.
 	if (row == 37) return "r_postprocess|Post-process|0 1|Off;On||Bloom, the map's colour grade, FXAA and the underwater warp. Gamma stays.";
+	if (row == 50) return "r_bloom|Bloom|-1 0 0.5 1|Default;Off;Half;Full||Soft glow around bright surfaces. Default follows the renderer and map. On Source maps with HDR lighting, Half and Full scale the map's glow. Requires Post-process.";
 	if (row == 38)
 	{
 		// P2394: an engine with r_shadows_active defaults OpenGL to shadow maps too.
@@ -869,7 +870,7 @@ float() Gfx_Cheats =
 
 string(float tab) Gfx_TabRows =
 {
-	if (tab == 0) return "31 43 32 33 16 37 41 34 35";
+	if (tab == 0) return "31 43 32 33 16 37 50 41 34 35";
 	if (tab == GFX_LW_TAB) return "44 49 45 46 47 48";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";
