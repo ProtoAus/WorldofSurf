@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## 0.1.96 (16 Dec)
+
+- Check speed readability on sunlit snow with the new OpenGL defaults. Compare with `r_bloom 0`. Both launchers installed; Windows renderer and actual gameplay on Windows still need eyes.
+- Once the history service is live, try a linked lobby map without finishing, then open Recent maps. From Recent records, try a demo you haven't already downloaded. The local test used a cached demo.
+
 ## P2385 Balance and a last flicker (16 Dec)
 
 - `thirdperson`, jump from a standstill, then jump and switch from A to D. Check the arm circles reverse and the knees soften the landing. Do the hands move enough without looking windmilled?

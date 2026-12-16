@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.96 2026-12-16
+
 ### P2395 Find the map you played last night
 
 - Open a profile's Recent maps for linked lobby play, including unfinished maps. Records lists current World of Surf personal bests newest first, with a world records filter.
