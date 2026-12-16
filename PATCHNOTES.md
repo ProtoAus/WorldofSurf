@@ -21,6 +21,10 @@
 
 ## next
 
+### P2406 Automatic missing texture reports
+
+- The game saves a local report in ftesurf/data/missing when a Source map has missing content. No console command needed. A clean reload clears the old report for that map.
+
 ### P2404 Moving puzzles on surf_lodypreview
 
 - The starting lift carries you down and back. The portal room now flashes on cue instead of staying washed out.

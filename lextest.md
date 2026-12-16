@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2406 Automatic missing texture reports (16 Dec)
+
+- Just play. After a fresh Source map load, missing content should leave a report under `ftesurf/data/missing/` without any command. No need to copy the console or post a log. If you see a warning, the map name and which install you used are enough to start a local investigation.
+
 ## P2404 surf_lodypreview (16 Dec)
 
 - Try a full run on the original 2007 preview with two players. Ride the lift, use the lower panel, check the short white flash against the author's video and try the same route again. Check a second player can retry after a boiler cycle, and compare the train crossings under real ping. The doors and their clocks are shared; the trip beams reset only their victim. Report the room and `viewpos` for any dead end.
@@ -12,7 +16,7 @@
 ## P2400 Missing textures (16 Dec)
 
 - With the new engine and HL2 plugin, check `surf_olivia` and `ahop_outlands` for the old false warnings. Try `surf_vertigo`, then hold TAB: look for a single floating line rather than a box. Check readability on a bright sky at your usual HUD scale.
-- If you see a warning, type `assets report` in the console. Please include the map, automount result and relevant file lines, not a full console dump or personal Steam paths.
+- `assets report` is still available for a live recheck; P2406 saves the load results automatically.
 
 ## P2399 Robot footing, water and ghost mode (16 Dec)
 

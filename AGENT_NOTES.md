@@ -1,5 +1,10 @@
 # AGENT_NOTES.md
 
+## P2406 missing textures: check the player's local report first (16 Dec 2026)
+
+- For a Source map warning, read the affected client's `ftesurf/data/missing/<map>.txt` (on this Linux workspace, check `WOS-Client/ftesurf` and `WOS/ftesurf`, not a scratch worktree). To triage an unnamed map, sort the reports by modification time and check the recorded map and load time. P2406 reports finish with `// end`; a missing footer means the write may be incomplete. Older two-header P1460 files can outlive a release until a fresh map load. Keep the files local.
+- No player command needed. Compare raw, on-face/prop, HUD and parse counts. Inspect `fs_automount_state`, game spec, addon misses and the exact named files in the BSP and local packs before blaming a game or suppressing a warning. Folder hints are not ownership. The material evidence is frozen at load; late model names can be unrelated to the map. A clean load removes the prior file. File absence alone proves nothing (old plugin, wrong installation, failed write, no fresh load). `assets report` remains the on-demand mounted-path recheck; `hl2_missing` also includes later shaders. This is not a sampled VTF or rendering audit.
+
 ## P2339 website 3D replay loading (14 Dec 2026)
 
 - Test the map **and** its dependencies. On public 90897, surf_artois's trailing 24 MB ZIP follows all the world lumps. Its packed VMTs reference loose VTFs. The normal game starts with HL2/Episodes and CS:S, the website starts with nothing; `data/mapdeps.txt` alone is insufficient. A pack found is not a successful decode: Momentum's `mount/` repacks the game textures as Strata 7.6, including AXC Zstd mip frames. Before decoding those, connecting more files made the viewer report MORE failures. Do not merely lift the minor-version check.
