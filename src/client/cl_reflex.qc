@@ -4,22 +4,106 @@
 .float rm_grip_until, rm_grip_arm, rm_release;
 .vector rm_grip;
 
-void(entity body) RM_Fault =
+// One final fault per wreck. Wait for BOTH the pelvis and the chest to
+// settle over solid ground. A slow apex, a wall hit and a later pile wake
+// must not consume or replenish the budget. Keep the last flicker visual
+// only: changing the skin cannot wake a sleeping pile.
+void(entity body) RM_FaultEyes =
 {
-	local vector joint, out;
-	local float upper, arm, left;
-	if (!body.rm_sparks_left || cltime < body.rm_spark_at) return;
-	body.rm_sparks_left -= 1;
-	body.rm_spark_at = cltime + 0.22 + random() * 0.55;
-	if (cvar("cl_ragdoll_sparks") <= 0) return;
-	arm = random() < 0.5;
-	left = random() < 0.5;
-	if (arm) upper = gettagindex(body, left ? "UpperArm_L" : "UpperArm_R");
-	else upper = gettagindex(body, left ? "UpperLeg_L" : "UpperLeg_R");
-	if (!upper) return;
-	joint = QP_Tag(body, upper);
-	out = -v_up;
-	RM_JointSpark(joint + out * ((arm ? 11 : 13.5) * body.scale), out, 0.45);
+	local float left, paint;
+	if (!body.rm_glitch_until) return;
+	left = body.rm_glitch_until - cltime;
+	paint = body.skin % 3;
+	body.skin = RM_CrashSkin(TRUE, paint);
+	if (!rm_eyes || left <= 0) body.rm_glitch_until = 0;
+	else if (left > 0.28) return;
+	else if (left > 0.19 || (left < 0.12 && left > 0.055)) body.skin = paint + RM_ZAP;
+	else if (left > 0.12 && rm_blink_art) body.skin = paint + RM_BLINK;
+};
+
+void(entity body, vector pos, vector chest) RM_Pop =
+{
+	local float i, upper, best, score, previous;
+	local vector joint, point, origin, out, dir, view;
+	best = -10000;
+	previous = body.rm_last_socket;
+	origin = (pos + chest) * 0.5;
+	point = chest;
+	view = getproperty(VF_ORIGIN);
+	if (qp_camready) view = qp_cameye;
+	view = normalize(view - origin);
+	// Prefer an exposed socket, not the tip of a detached forearm. Give
+	// the second discharge a different pair of joints where possible.
+	for (i = 0; i < 4; i += 1)
+	{
+		upper = i < 2 ? rm_arm + i * 3 : qp_hip + 1 + (i - 2) * 3;
+		joint = QP_Tag(body, upper);
+		joint -= v_up * ((i < 2 ? 11 : 13.5) * body.scale);
+		dir = joint - origin;
+		score = dir_z + dir * view + random() * 3;
+		if (i + 1 == previous) continue;
+		if (score > best) { best = score; point = joint; body.rm_last_socket = i + 1; }
+	}
+	out = normalize(point - origin);
+	out_z = max(0.2, out_z);
+	// Start at the visible edge of the casing instead of inside its mesh.
+	RM_JointSpark(point + (view * 3 + out * 2.5 + '0 0 2') * body.scale, out);
+};
+
+void(entity body, vector hip, float dt, float still) RM_Fault =
+{
+	local vector chest, motion;
+	local float age;
+	age = cltime - body.rm_wrecked;
+	if (age > 15 || body.rm_fired >= 2)
+	{
+		if (!body.rm_glitch_until) body.rm_wrecked = 0;
+		return;
+	}
+	chest = QP_Tag(body, qp_chest);
+	motion = chest - body.rm_last_chest;
+	body.rm_last_chest = chest;
+	if (!still || motion * motion > 32 * 32 * dt * dt)
+	{
+		body.rm_still_at = 0;
+		return;
+	}
+	if (!body.rm_still_at) body.rm_still_at = cltime;
+	if (cltime - body.rm_still_at < 0.22 || age < 0.65 || cltime < body.rm_fault_at) return;
+	traceline(hip, hip - '0 0 32' * body.scale, MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_fraction >= 1 || trace_plane_normal_z < 0.35)
+	{
+		body.rm_fault_at = cltime + 0.2;
+		return;
+	}
+	if (cvar("cl_ragdoll_sparks") > 0) RM_Pop(body, hip, chest);
+	if (!body.rm_fired && cvar("cl_ragdoll_sparks") > 0 && random() < 0.65)
+	{
+		body.rm_fired = 1;
+		body.rm_fault_at = cltime + 0.24 + random() * 0.16;
+	}
+	else
+	{
+		body.rm_fired = 2;
+		if (rm_eyes)
+		{
+			// Even a short drop gets a beat of silence before the last flicker.
+			body.rm_glitch_until = max(cltime, body.rm_wrecked + 1.85) + 0.28;
+			RM_FaultEyes(body);
+		}
+	}
+	if (cvar("hud_joke_debug") >= 2)
+		print(sprintf("ragdoll: settled fault %.2fs, still %.2fs, final %g, skin %g\n", age, cltime - body.rm_still_at, body.rm_fired == 2, body.skin));
+};
+
+void(entity body) RM_SleepingFault =
+{
+	local float dt;
+	RM_FaultEyes(body);
+	dt = cltime - body.rm_sample_at;
+	if (dt < 0.05) return;
+	body.rm_sample_at = cltime;
+	RM_Fault(body, QP_Tag(body, qp_hip), dt, TRUE);
 };
 
 // A nearby floor alone isn't a hit. Require closing speed, an abrupt loss
@@ -187,9 +271,9 @@ void(entity body) RM_Reflex =
 {
 	local float dt, rate;
 	local vector pos, vel;
+	RM_FaultEyes(body);
 	dt = cltime - body.rm_sample_at;
 	if (dt < 0.05) return;
-	RM_Fault(body);
 	vel = '0 0 0';
 	pos = QP_Tag(body, qp_hip);
 	// Impulses and break thresholds are in simulation units/second. Don't
@@ -205,6 +289,8 @@ void(entity body) RM_Reflex =
 		}
 		else vel = '0 0 0';
 	}
+	if (body.rm_wrecked && rate > 0)
+		RM_Fault(body, pos, dt, dt < 0.2 && vlen(pos - body.rm_prev_hip) < 24 * dt * rate);
 	body.rm_sample_at = cltime;
 	body.rm_velocity = vel;
 	body.rm_prev_hip = pos;

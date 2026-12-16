@@ -283,6 +283,9 @@ float() Body_Predraw =
 		self.forceshader = 0; // use the model material and the owner's existing colormap
 		self.glowmod = '0 0 0';
 		org = QP_Feet(org, duck == 1);
+		// Use the owner's keys only where the existing stream includes them.
+		self.rm_keys_known = self.pb_rfl & PC_SPEC;
+		self.rm_side = ((self.pb_rkeys & FSI_RIGHT) != 0) - ((self.pb_rkeys & FSI_LEFT) != 0);
 		QP_Pose(self, org, self.pb_rang, self.pb_rfl & PBF_GROUND, duck == 1,
 		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)

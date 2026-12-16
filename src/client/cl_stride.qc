@@ -1,6 +1,6 @@
 // P2383: all targets are cosmetic. The world foot locks and hand probes
 // belong to one render entity; they never move the player or the server hull.
-.vector rm_plant_l, rm_plant_r, rm_palm_l, rm_palm_r;
+.vector rm_palm_l, rm_palm_r;
 
 float(float t) RM_Ease =
 {
@@ -55,7 +55,7 @@ void(float skel, float upper, float parent, float span, vector goal, vector pole
 // shorten the contact window rather than stretching a planted leg.
 void(entity e, float side, float upper, float phase, float walk, float low, float cycle, float duty) RM_Foot =
 {
-	local vector fw, left, rest, plant, goal, d, ankle, direction;
+	local vector fw, left, rest, plant, goal, d, ankle, direction, tuck;
 	local float old, swing, lift, roll, sizefactor, t, width, lateral, floorz;
 	sizefactor = e.scale;
 	makevectors(e.angles);
@@ -75,7 +75,7 @@ void(entity e, float side, float upper, float phase, float walk, float low, floa
 	{
 		plant = rest + direction * ((duty * 0.5 - min(duty, phase)) * cycle * sizefactor);
 		// Sample the floor once per touchdown, not every rendered frame.
-		if (walk > 0)
+		if (walk > 0 && e.rm_air < 1)
 		{
 			traceline(plant - '0 0 16' * sizefactor, plant - '0 0 32' * sizefactor, MOVE_NOMONSTERS, world);
 			if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z > 0.7)
@@ -107,6 +107,15 @@ void(entity e, float side, float upper, float phase, float walk, float low, floa
 	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + floorz + lift * walk];
 	ankle_x = bound(-17, ankle_x, 17);
 	ankle_y = bound(-19, ankle_y, 19);
+	if (e.rm_weight > 0)
+	{
+		// Pull a leading knee up, let the other boot trail, then extend
+		// both legs on the way down. Solve after blending, never stretch.
+		tuck = [side * (6 + 2 * e.rm_rise), side * (8 + low),
+		        -14 + 3.5 * e.rm_rise + side * 1.6 + low * 5];
+		ankle += (tuck - ankle) * e.rm_weight;
+		roll += (13 - 5 * side + 7 * e.rm_rise - roll) * e.rm_weight;
+	}
 	RM_Limb(e.skeletonindex, upper, qp_hip, 13.5, ankle, [1, side * (0.12 + 0.34 * low), 0]);
 	makevectors([roll, 0, 0]);
 	RM_Rotate(e.skeletonindex, upper + 2, upper + 1, v_forward, v_up);
@@ -179,14 +188,52 @@ void(entity e, float strength) RM_Breathe =
 	skel_postmul_bone(skel, rm_neck, '0 0 0');
 };
 
+// P2385: give each shoulder a small orbit, with a trailing elbow. Change
+// angular speed, never phase, on a strafe reversal. Stick pressure controls
+// the radius and bank. No input still gives a gentle balancing motion.
+void(entity e, float upper, float side) RM_BalanceArm =
+{
+	local float phase, radius, bank, blend;
+	bank = e.rm_bank;
+	blend = e.rm_weight;
+	phase = e.rm_circle + (side < 0 ? 2.45 : 0);
+	radius = 6 + 8 * fabs(bank);
+	makevectors([(8 + radius * sin(phase)) * blend,
+	             (side * 10 + radius * cos(phase)) * blend,
+	             (side * (52 - 6 * e.rm_rise + radius * 0.72 * cos(phase)) - bank * 11) * blend]);
+	skel_postmul_bone(e.skeletonindex, upper, '0 0 0');
+	makevectors([(-23 + radius * 0.65 * sin(phase - 0.65)) * blend, 0, side * 7 * blend]);
+	skel_postmul_bone(e.skeletonindex, upper + 1, '0 0 0');
+};
+
 void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose =
 {
 	local vector fw, rt, up, hip;
 	local float low, walk, cycle, phase, duty, swing, shift, run, lean, skel, cheer, push, key;
+	local float air, rate, land;
 	fw = v_forward; rt = v_right; up = v_up;
 	skel = e.skeletonindex;
 	// Time-based reversible transition, independent of step phase and FPS.
 	e.rm_duck += bound(-dt * 5.5, e.qp_ducked - e.rm_duck, dt * 5.5);
+	if (grounded && e.rm_air == 1)
+	{
+		e.rm_step_l = e.rm_step_r = 0;
+		e.rm_land = bound(0, -e.rm_rise, 1);
+	}
+	e.rm_air = bound(0, e.rm_air + (grounded ? -6.5 : 5.5) * dt, 1);
+	air = e.rm_weight = RM_Ease(e.rm_air);
+	land = grounded ? e.rm_land * sin(e.rm_air * 3.141593) : 0;
+	if (air > 0)
+	{
+		e.rm_bank += (e.rm_side - e.rm_bank) * (1 - pow(0.000004, dt));
+		// Hysteresis at centre lets even a light left strafe reverse the
+		// orbit without wobbling on noisy stick input or stopping at rest.
+		if (fabs(e.rm_bank) > 0.07) e.rm_reverse = e.rm_bank < 0;
+		rate = 3.4 + 7.5 * fabs(e.rm_bank);
+		e.rm_circle += dt * (e.rm_reverse ? -rate : rate);
+		e.rm_circle -= 6.283185 * floor(e.rm_circle / 6.283185);
+	}
+	else e.rm_bank = e.rm_land = e.rm_rise = 0;
 	low = RM_Ease(e.rm_duck);
 	walk = RM_Ease((e.qp_motion - 2) / (86 - 42 * low));
 	run = RM_Ease((e.qp_motion - 85) / 160);
@@ -203,46 +250,47 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	// Keep an authored frame pair for crash snapshots, but drive live limbs
 	// from a single clock. Opposite signs on two travel axes cannot cancel.
 	key = low > 0.5 ? RM_LOW : RM_WALK;
-	if (!grounded)
+	RM_Gait(e, QP_IDLE, 0);
+	skel_build(skel, e, qp_mi, 0, 0, 0);
+	if (low > 0)
 	{
-		RM_Gait(e, RM_CARVE, 0);
-		skel_build(skel, e, qp_mi, 0, 0, 0);
-		e.rm_step_l = e.rm_step_r = 0;
+		RM_Gait(e, RM_CROUCH, 0);
+		skel_build(skel, e, qp_mi, 1 - low, 0, 0);
 	}
-	else
+	if (air > 0.5) RM_Gait(e, RM_CARVE, 0);
+	else if (walk > 0.5) RM_Gait(e, key, e.qp_phase + 3 * duty + 1.5);
+	else RM_Gait(e, low > 0.5 ? RM_CROUCH : QP_IDLE, 0);
+	shift = cos((phase - duty * 0.5) * 6.283185) * walk;
+	hip = skel_get_bonerel(skel, qp_hip);
+	makevectors(e.angles);
+	// Give the longer leading step room to land before the knee locks.
+	hip_y += 1.35 * shift * (1 - air);
+	hip_z -= ((1 - low) * (walk * (2.1 + 0.75 * run + 0.9 * fabs(e.rm_travel * v_right)) + 2.1 * swing * swing) + low * 0.65 * swing * swing) * (1 - air);
+	hip_z -= 3.5 * land * (1 - low);
+	skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
+	RM_Foot(e, 1, qp_hip + 1, phase, walk, low, cycle, duty);
+	RM_Foot(e, -1, qp_hip + 4, phase + 0.5, walk, low, cycle, duty);
+	RM_Breathe(e, (1 - walk) * (1 - air));
+	walk *= 1 - air;
+	swing *= 1 - air;
+	shift = shift * (1 - air) + 4 * air * e.rm_bank;
+	lean = walk * (7 - 4 * low) + air * (6 - 5 * e.rm_rise) + 6 * land;
+	makevectors([lean, -7 * swing, -2 * shift]);
+	skel_postmul_bone(skel, qp_spine, '0 0 0');
+	makevectors([-lean, 7 * swing, 2 * shift]);
+	skel_postmul_bone(skel, rm_neck, '0 0 0');
+	makevectors([(32 - 13 * low) * swing, 0, 4 * walk]);
+	skel_postmul_bone(skel, rm_arm, '0 0 0');
+	makevectors([-(32 - 13 * low) * swing, 0, -4 * walk]);
+	skel_postmul_bone(skel, rm_arm + 3, '0 0 0');
+	makevectors([(-24 * walk + 9 * swing) * (1 - low), 0, 0]);
+	skel_postmul_bone(skel, rm_arm + 1, '0 0 0');
+	makevectors([(-24 * walk - 9 * swing) * (1 - low), 0, 0]);
+	skel_postmul_bone(skel, rm_arm + 4, '0 0 0');
+	if (air > 0)
 	{
-		RM_Gait(e, QP_IDLE, 0);
-		skel_build(skel, e, qp_mi, 0, 0, 0);
-		if (low > 0)
-		{
-			RM_Gait(e, RM_CROUCH, 0);
-			skel_build(skel, e, qp_mi, 1 - low, 0, 0);
-		}
-		if (walk > 0.5) RM_Gait(e, key, e.qp_phase + 3 * duty + 1.5);
-		else RM_Gait(e, low > 0.5 ? RM_CROUCH : QP_IDLE, 0);
-		shift = cos((phase - duty * 0.5) * 6.283185) * walk;
-		hip = skel_get_bonerel(skel, qp_hip);
-		hip_y += 1.35 * shift;
-		makevectors(e.angles);
-		// Give the longer leading step room to land before the knee locks.
-		hip_z -= (1 - low) * (walk * (2.1 + 0.75 * run + 0.9 * fabs(e.rm_travel * v_right)) + 2.1 * swing * swing) + low * 0.65 * swing * swing;
-		skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
-		RM_Foot(e, 1, qp_hip + 1, phase, walk, low, cycle, duty);
-		RM_Foot(e, -1, qp_hip + 4, phase + 0.5, walk, low, cycle, duty);
-		RM_Breathe(e, 1 - walk);
-		lean = walk * (7 - 4 * low);
-		makevectors([lean, -7 * swing, -2 * shift]);
-		skel_postmul_bone(skel, qp_spine, '0 0 0');
-		makevectors([-lean, 7 * swing, 2 * shift]);
-		skel_postmul_bone(skel, rm_neck, '0 0 0');
-		makevectors([(32 - 13 * low) * swing, 0, 4 * walk]);
-		skel_postmul_bone(skel, rm_arm, '0 0 0');
-		makevectors([-(32 - 13 * low) * swing, 0, -4 * walk]);
-		skel_postmul_bone(skel, rm_arm + 3, '0 0 0');
-		makevectors([(-24 * walk + 9 * swing) * (1 - low), 0, 0]);
-		skel_postmul_bone(skel, rm_arm + 1, '0 0 0');
-		makevectors([(-24 * walk - 9 * swing) * (1 - low), 0, 0]);
-		skel_postmul_bone(skel, rm_arm + 4, '0 0 0');
+		RM_BalanceArm(e, rm_arm, 1);
+		RM_BalanceArm(e, rm_arm + 3, -1);
 	}
 	if (e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
 	{

@@ -1404,6 +1404,9 @@ void() CSQC_Input_Frame =
 	  branches returning before this is what keeps their frames out of the ring.
 	*/
 	Trn_InputFrame();
+	// P2385: sample the final signed stick/key intent without changing the
+	// command. input_movevalues itself is not reliable at render time.
+	rm_local_side = bound(-1, input_movevalues_y / RUN_MOVE_STD, 1);
 };
 
 /*

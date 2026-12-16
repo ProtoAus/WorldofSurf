@@ -80,6 +80,7 @@ vector qp_camaim, qp_cameye, qp_camangles, qp_caminput, qp_groundprev;
 vector qp_camstart, qp_camlook, qp_camfollow;
 float qp_camenter, qp_camblocked;
 void(entity body) RM_Reflex;
+void(entity body) RM_SleepingFault;
 float qp_camreport, qp_camyaw, qp_campitch;
 float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbasefrac, qp_hitscale, qp_hitducked;
 vector qp_hitangles, qp_hitorigin, qp_dollblend;
@@ -91,8 +92,10 @@ float qp_wallpoint_ok, qp_blood_warmed;
 float qp_blood_ready[9], qp_blood_count;
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
-.vector qp_prevorg, rm_travel;
+.vector qp_prevorg, rm_travel, rm_plant_l, rm_plant_r;
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
+float rm_local_side;
+.float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
 .float qr_haspose; // Forced first person can still leave a body without a camera.
 .float qp_failed;  // Local fail view, independent of wall crash and joke toggles.
@@ -391,6 +394,7 @@ void() QP_Status =
 			head_z = v_forward_z;
 			QP_Tag(qp_self, qp_chest);
 			print(sprintf("Ragdoll Man: head/torso aim Z %.2f/%.2f, wall reach %.2f\n", head_z, v_forward_z, qp_self.rm_push));
+			print(sprintf("Ragdoll Man: air blend %.2f, bank %.2f, rise %.2f\n", qp_self.rm_weight, qp_self.rm_bank, qp_self.rm_rise));
 		}
 	}
 	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
@@ -488,7 +492,35 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		e.rm_step_l = e.rm_step_r = e.rm_touch_l = e.rm_touch_r = 0;
 		e.rm_duck = e.qp_ducked;
 		e.rm_travel = '0 0 0';
+		e.rm_air = e.rm_weight = !grounded;
+		e.rm_circle = e.rm_reverse = e.rm_bank = e.rm_rise = e.rm_land = 0;
+		delta = '0 0 0';
 		dist = 0;
+	}
+	// On a straight jump prediction may stop 1-2 units above the start
+	// platform with zero velocity but without the grounded bit. Verify
+	// walkable support for the pose only, never alter movement or its flags.
+	if (live && e == qp_self && !grounded && pmove_vel_z == 0 && fabs(delta_z) < 3)
+	{
+		traceline(feet + '0 0 2', feet - '0 0 2.25', MOVE_NOMONSTERS, world);
+		if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.7) grounded = TRUE;
+	}
+	if (live && dt > 0 && (!grounded || e.rm_air > 0))
+	{
+		if (e == qp_self) e.rm_side = rm_local_side;
+		else if (!e.rm_keys_known)
+		{
+			makevectors(e.angles);
+			e.rm_side = bound(-1, delta * v_right / max(160 * dt, dist), 1);
+		}
+		if (!grounded)
+		{
+			// Carry the planted points through lift-off, so the jump starts
+			// from this footfall instead of stretching back to the platform.
+			e.rm_plant_l += delta;
+			e.rm_plant_r += delta;
+			e.rm_rise += (bound(-1, delta_z / (dt * 265), 1) - e.rm_rise) * min(1, dt * 14);
+		}
 	}
 	if (dt > 0)
 	{
@@ -809,6 +841,8 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	skel_ragupdate(doll, sprintf("impulse %g %g %g", carry_x, carry_y, carry_z), 0);
 	skel_ragupdate(doll, sprintf("impulsebody chest %g %g %g %g %g %g",
 	                              chest_x, chest_y, chest_z, swing_x, swing_y, swing_z), 0);
+	// Start one short-circuit budget per wreck, including fail drops.
+	if (qp_ragman) doll.rm_wrecked = cltime;
 	// Crossing a fail volume is not a wall impact. Wait for solid contact.
 	if (qp_ragman && normal != '0 0 0') RM_Impact(doll, center, normal, hit_ok ? incoming : 0, force, blendoffset);
 	else if (qp_ragman)

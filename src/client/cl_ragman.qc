@@ -59,7 +59,8 @@ float(float robot, float paint) RM_CrashSkin =
 #define RM_LEFT_LEG 4
 #define RM_RIGHT_LEG 8
 .float rm_parts, rm_broken, rm_arm_l, rm_arm_r, rm_leg_l, rm_leg_r;
-.float rm_spark_at, rm_sparks_left, rm_next_hit;
+.float rm_next_hit, rm_still_at, rm_wrecked, rm_fired, rm_fault_at, rm_glitch_until, rm_last_socket;
+.vector rm_last_chest;
 .float rm_sample_at;
 .vector rm_prev_hip, rm_velocity, rm_hit_normal;
 vector(entity e, float tag) QP_Tag;
@@ -74,11 +75,6 @@ void(entity body, vector center, vector normal, float incoming, float force, vec
 	first = second = center;
 	body.rm_hit_normal = normal;
 	body.rm_next_hit = cltime + 0.18;
-	if (!body.rm_spark_at)
-	{
-		body.rm_spark_at = cltime + 0.28 + random() * 0.4;
-		body.rm_sparks_left = 1 + (random() > 0.5);
-	}
 	threshold = cvar("cl_ragdoll_break");
 	if (threshold > 0 && incoming >= threshold)
 	{
@@ -175,6 +171,18 @@ void(vector a, vector b, vector half, vector tint, float bright, float tail) RM_
 	R_EndPolygon();
 };
 
+// A saturated edge under the white core stays legible on pale floors,
+// where additive-only sparks wash out. Fade to a point at the outer end.
+void(vector a, vector b, vector half, float alpha) RM_SparkEdge =
+{
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(a - half, '0 0 0', '0.06 0.42 1', alpha);
+	R_PolygonVertex(a + half, '0 0 0', '0.06 0.42 1', alpha);
+	R_PolygonVertex(b + half * 0.15, '0 0 0', '0.12 0.72 1', alpha * 0.45);
+	R_PolygonVertex(b - half * 0.15, '0 0 0', '0.12 0.72 1', alpha * 0.45);
+	R_EndPolygon();
+};
+
 void(vector eye, vector forward) RM_DrawLinks =
 {
 	local float i, j, tick, phase, glow, amp, sparks;
@@ -222,6 +230,7 @@ void(vector eye, vector forward) RM_DrawLinks =
 #define RM_BOARD "wos_ragman_board"
 float(string path) QP_Exists;
 float rm_kind[RM_POOL], rm_wire_ready, rm_board_ready;
+float rm_socket_flash[RM_POOL];
 vector rm_pos[RM_POOL], rm_vel[RM_POOL];
 float rm_start[RM_POOL], rm_end[RM_POOL], rm_fade[RM_POOL], rm_spin[RM_POOL], rm_stop[RM_POOL];
 float rm_next, rm_until, rm_drawn, rm_gear_ready;
@@ -288,7 +297,7 @@ void(vector first, vector second, vector normal, float force, float parts, float
 		v -= normal * (2 * min(0, v * normal));
 		rm_vel[k] = v;
 		rm_spin[k] = i < gears ? (i & 1 ? -6 : 7) : 0;
-		rm_kind[k] = 0;
+		rm_kind[k] = rm_socket_flash[k] = 0;
 		if (i < gears)
 		{
 			rm_kind[k] = 1;
@@ -310,9 +319,24 @@ void(vector first, vector second, vector normal, float force, float parts) RM_Bu
 	        bound(0, floor(cvar("cl_ragdoll_sparks")), 24));
 };
 
-void(vector point, vector normal, float force) RM_JointSpark =
+// A socket pop starts with a brief star at the joint. Launch the streak
+// up and out, not along a fallen bone into the floor. Same 96-slot budget.
+void(vector point, vector out) RM_JointSpark =
 {
-	RM_Emit(point, point, normal, force, 0, 0, bound(0, floor(cvar("cl_ragdoll_sparks")), 4));
+	local float count, i, k, a;
+	local vector dir;
+	count = bound(0, floor(cvar("cl_ragdoll_sparks")), 4);
+	if (!count) return;
+	k = rm_next;
+	RM_Emit(point, point, '0 0 1', 0.85, 0, 0, count);
+	for (i = 0; i < count; i += 1)
+	{
+		a = k * 2.4;
+		dir = normalize(out + [cos(a) * 0.5, sin(a) * 0.5, 0.95]);
+		rm_vel[k] = dir * 129;
+		rm_socket_flash[k] = i ? 1 : 2;
+		k = (k + 1) % RM_POOL;
+	}
 };
 
 void() RM_Draw =
@@ -365,13 +389,27 @@ void() RM_Draw =
 		}
 		else
 		{
+			if (rm_socket_flash[i] == 2 && age < 0.24)
+			{
+				a = 1 - age / 0.24;
+				u = up * (5 + a * 7);
+				r = right * (4 + a * 5);
+				tint = '0.65 0.95 1';
+				RM_SparkEdge(rm_pos[i], rm_pos[i] + u, right * 2.2, a);
+				RM_SparkEdge(rm_pos[i], rm_pos[i] - u, right * 2.2, a);
+				RM_SparkEdge(rm_pos[i], rm_pos[i] + r, up * 1.9, a);
+				RM_SparkEdge(rm_pos[i], rm_pos[i] - r, up * 1.9, a);
+				RM_Ribbon(rm_pos[i] - r, rm_pos[i] + r, up * 0.62, tint, a, a);
+				RM_Ribbon(rm_pos[i] - u, rm_pos[i] + u, right * 0.62, tint, a, a);
+			}
 			u = '0 0 320' * age - v;
 			r = crossproduct(u, d);
 			if (r * r < 0.0001) continue;
-			r = normalize(r) * 0.55;
-			u = normalize(u) * 10;
+			r = normalize(r) * (rm_socket_flash[i] ? 1.05 : 0.55);
+			u = normalize(u) * (rm_socket_flash[i] ? 14 : 10);
 			tint = i & 1 ? '0.1 0.9 1' : '1 0.75 0.2';
 			a = opacity * opacity;
+			if (rm_socket_flash[i]) RM_SparkEdge(p, p + u, r * 1.65, a);
 			R_BeginPolygon("", DRAWFLAG_TWOSIDED);
 			R_PolygonVertex(p-r, '0 0 0', '1 1 1', a);
 			R_PolygonVertex(p+r, '1 0 0', '1 1 1', a);

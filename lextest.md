@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2385 Balance and a last flicker (16 Dec)
+
+- `thirdperson`, jump from a standstill, then jump and switch from A to D. Check the arm circles reverse and the knees soften the landing. Do the hands move enough without looking windmilled?
+- On `surf_666` walk off the first platform with `cl_ragdoll_fail 1`. On the pale floor look for one or two blue-white socket sparks after the landing. If the visor faces you it should briefly glitch then return to Xs. Try `cl_ragdoll_sparks 0` and `cl_ragdoll_eyes 0` separately.
+
 ## P2384 Longer robot steps (16 Dec)
 
 - In third person, walk, run and crouch across a flat platform. The robot should take fewer, longer steps with a wider stance, but cover the same route in the same time. Check both diagonals and watch for a boot sliding or hovering when it lands.

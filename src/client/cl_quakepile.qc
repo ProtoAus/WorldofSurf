@@ -317,6 +317,7 @@ void(float visible) QP_PileFrame =
 		axe = e.qpa_axe;
 		if (e.qpa_solid)
 		{
+			if (e.rm_wrecked) RM_SleepingFault(e);
 			if (visible) { QP_DrawAftermath(e, TRUE); QP_DrawAftermath(gun, TRUE); QP_DrawAftermath(axe, TRUE); }
 			continue;
 		}
@@ -369,7 +370,11 @@ void(float visible) QP_PileFrame =
 				continue;
 			}
 		}
-		if (e.qpa_sleeping) QP_PileSleep(e);
+		if (e.qpa_sleeping)
+		{
+			QP_PileSleep(e);
+			if (e.rm_wrecked) RM_SleepingFault(e);
+		}
 		if (cltime - e.qpa_kept >= 0.3 && cltime >= e.qpa_floatchk && (e.qpa_sleeping || still))
 		if (QP_PileFloating(e))
 		{

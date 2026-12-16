@@ -21,6 +21,10 @@
 
 ## next
 
+### P2385 Balance in the air
+
+- Ragdoll Man lifts his knees on takeoff, swings his arms for balance as you strafe and bends into the landing. After a wreck settles, look for a spark or two from the joints and a last flicker in the eyes.
+
 ### P2384 Steps and falls
 
 - Ragdoll Man takes longer, wider steps without changing your speed. He plants each foot, swings his arms evenly on diagonals and eases into a crouch. Each hand can brace against a wall on its own. At rest he breathes and blinks.

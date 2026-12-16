@@ -509,11 +509,11 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_blood_max", "Most oil and blood splats kept at once, from 1 to 192. Older ones go first. Lower is faster.");
 	cvar_setdescription("cl_ragdoll_warm", "Testing: load the crash models, sounds and physics at map start so the first crash does not stutter. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_player_scale", "Scale the mounted Quake model from 0.75 to 1.5. Ragdoll Man follows the hull.");
-	cvar_setdescription("cl_ragdoll_eyes", "Ragdoll Man blinks, flashes on bumps and loses eye power on wipeouts. 0 off, 1 on.");
+	cvar_setdescription("cl_ragdoll_eyes", "Ragdoll Man blinks, flashes on bumps and briefly flickers after a wreck settles. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_throw", "Fraction of capped incoming speed to keep on impact. 0 classic rebound, 1 full throw.");
 	cvar_setdescription("cl_ragdoll_break", "Impact speed to detach a robot forearm, or 1.5 times this for a shin. Hard landings can break more. 0 off.");
 	cvar_setdescription("cl_ragdoll_cogs", "Machine parts per impact, 0 to 12. Split between broken joints, or from the chest when nothing breaks.");
-	cvar_setdescription("cl_ragdoll_sparks", "Electrical sparks per robot burst, 0 to 24. Zero also hides the little sparks at the ends of arcs.");
+	cvar_setdescription("cl_ragdoll_sparks", "Sparks per impact, 0 to 24. Settled sockets release up to four per burst. Zero hides those and the sparks on the ends of arcs.");
 	cvar_setdescription("cl_ragdoll_arcs", "Seconds of electricity between a broken joint and the loose part. 0 off, 2 longest.");
 	cvar_setdescription("cl_ragdoll_fade", "Seconds for parts and sparks to fade after 0.35 s. 0 abrupt, 5 longest.");
 	cvar_setdescription("hud_ragdoll", "Open ragdoll settings. Optional page: player, crashes, effects or physics.");

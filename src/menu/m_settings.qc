@@ -379,10 +379,10 @@ void() MSet_Ragdoll =
 	}
 	else if (mset_ragpage == 2)
 	{
-		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Blink, flash and power down", 1, "off|on");
+		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Blink, flash and glitch at rest", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Impact speed (u/s), 0 off", '0 3000 50', 50, "%g");
 		MSet_RagSlider("cl_ragdoll_cogs", "Loose parts", "Gears, wires and boards", '0 12 1', 4, "%g");
-		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Per burst", '0 24 1', 1, "%g");
+		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Impact and settled joints", '0 24 1', 1, "%g");
 		MSet_RagSlider("cl_ragdoll_arcs", "Limb electricity", "Arc duration, 0 off", '0 2 0.1', 0.5, "%.1f s");
 		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 2, "%.1f s");
 		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
