@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2406: automatically save missing texture diagnostics per Source map (HL2 plugin).
+# P2405: robot gait, ramp contacts, idle gestures, flyer and timed noclip routing (client/menu/server QC only).
 # P2404: surf_lodypreview's lights, movers and player-local beam resets (QC only).
 # P2403: CS:S bloom on HDR-capable maps, timed controller scale and Graphics > Bloom (engine, HL2 plugin, client/server QC).
 # P2402: reduce HDR probe substitutions for black LDR cubemaps under LDR lighting (client engine and HL2 plugin).

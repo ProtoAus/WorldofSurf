@@ -72,6 +72,22 @@ void(entity e, float want) SV_NoclipSet =
 		       "^3rewind: noclip does nothing while a replay or the rewind holds you\n");
 		return;
 	}
+	// A second press returns to the runner even if its timer changed in
+	// flight. An explicit ON is idempotent, never toggle the body under it.
+	if (e.rec_gh_on)
+	{
+		if (want < 0) SV_GhostSet(e, FALSE);
+		return;
+	}
+	// Check the authoritative timer too: an ordinary noclip request can
+	// cross the start between the press and this command. Use the normal
+	// ghost gates and markers; a refused detach must not fall through.
+	if (want != 0 && e.run_t_state == TS_RUNNING && !(e.run_t_flags & TF_STOPPED)
+	    && (e.rec_sl_hold ? e.rec_sl_holdmove : e.movetype) != MOVETYPE_NOCLIP)
+	{
+		SV_GhostSet(e, TRUE);
+		return;
+	}
 	if (e.rec_sl_hold)
 	{
 		on = (want < 0) ? (e.rec_sl_holdmove != MOVETYPE_NOCLIP) : want;

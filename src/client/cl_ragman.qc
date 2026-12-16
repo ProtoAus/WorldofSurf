@@ -233,13 +233,15 @@ float rm_kind[RM_POOL], rm_wire_ready, rm_board_ready;
 float rm_socket_flash[RM_POOL], rm_droplet[RM_POOL];
 vector rm_pos[RM_POOL], rm_vel[RM_POOL];
 float rm_start[RM_POOL], rm_end[RM_POOL], rm_fade[RM_POOL], rm_spin[RM_POOL], rm_stop[RM_POOL];
-float rm_next, rm_until, rm_drawn, rm_gear_ready;
+float rm_next, rm_until, rm_drawn, rm_gear_ready, rm_scrape_next;
+.float rm_scrape_at;
+.vector rm_surfvel;
 
 void() RM_Clear =
 {
 	local float i;
 	for (i = 0; i < RM_POOL; i += 1) rm_end[i] = 0;
-	rm_until = rm_next = rm_drawn = 0;
+	rm_until = rm_next = rm_drawn = rm_scrape_next = 0;
 	rm_links = rm_lit = 0;
 };
 
@@ -337,6 +339,35 @@ void(vector point, vector out) RM_JointSpark =
 		rm_socket_flash[k] = i ? 1 : 2;
 		k = (k + 1) % RM_POOL;
 	}
+};
+
+// Slide contact: a single short, silent fleck. Both the per-rider and
+// shared limits are in seconds, not frames. Never evict lingering debris.
+void(entity e, vector point, vector normal) RM_Scrape =
+{
+	local float k, amount, now;
+	local vector tangent;
+	now = cltime;
+	if (now < e.rm_scrape_at || now < rm_scrape_next || rm_end[rm_next] > now) return;
+	tangent = e.rm_surfvel - normal * (normal * e.rm_surfvel);
+	amount = bound(0, (vlen(tangent) - 270) / 1500, 1);
+	if (!amount) return;
+	e.rm_scrape_at = now + 1 / (3 + 17 * amount);
+	if (cvar("cl_ragdoll_sparks") < 1) return;
+	rm_scrape_next = now + 0.016;
+	// A fast rider can cross the end of the cached face between samples.
+	// Confirm the actual spark point, not just the infinite plane.
+	traceline(point + normal * 3, point - normal * 3, MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_fraction == 1 || trace_plane_normal * normal < 0.95) return;
+	k = rm_next;
+	rm_next = (k + 1) % RM_POOL;
+	rm_kind[k] = rm_droplet[k] = rm_socket_flash[k] = 0;
+	rm_pos[k] = trace_endpos + normal * 0.8;
+	rm_vel[k] = normal * (26 + 18 * random()) - normalize(tangent) * (26 + 46 * amount);
+	rm_start[k] = now;
+	rm_fade[k] = 0.09;
+	rm_end[k] = now + 0.12 + 0.05 * amount;
+	rm_until = max(rm_until, rm_end[k]);
 };
 
 // A single crown of spray per entry. Share the fixed debris pool and the

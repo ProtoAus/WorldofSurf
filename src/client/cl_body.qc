@@ -220,12 +220,16 @@ float() Body_Predraw =
 	if (quake)
 	{
 		self.pb_duck = 0;
-		if (self.modelindex != qp_mi) setmodelindex(self, qp_mi);
+		RM_Flight(self, self.pb_rfl & PBF_NOCLIP);
+		if (self.rm_tail && !self.alpha) return PREDRAW_NEXT;
+		if (self.modelindex != (self.rm_tail ? rm_tail_mi : qp_mi))
+			setmodelindex(self, self.rm_tail ? rm_tail_mi : qp_mi);
 	}
 	else if (duck != self.pb_duck)
 	{
 		self.pb_duck = duck;
-		self.skin = 0;
+		self.skin = self.rm_tail = 0;
+		self.alpha = 1;
 		self.scale = 0;
 		self.basebone = self.frame = self.frame2 = self.lerpfrac = 0;
 		self.qp_dtbase = self.qp_shotat = self.qp_burst = 0;
@@ -286,7 +290,8 @@ float() Body_Predraw =
 		// Use the owner's keys only where the existing stream includes them.
 		self.rm_keys_known = self.pb_rfl & PC_SPEC;
 		self.rm_side = ((self.pb_rkeys & FSI_RIGHT) != 0) - ((self.pb_rkeys & FSI_LEFT) != 0);
-		QP_Pose(self, org, self.pb_rang, self.pb_rfl & PBF_GROUND, duck == 1,
+		self.rm_riding = (cltime == self.pb_pvst && (self.pb_rfl & PC_RAMP) && !(self.pb_rfl & (PBF_HELD | PBF_NOCLIP)));
+		QP_Pose(self, org, self.pb_rang, !self.rm_tail && (self.pb_rfl & PBF_GROUND), !self.rm_tail && duck == 1,
 		        self.pb_snap || (self.pb_rfl & (PBF_HELD | PBF_NOCLIP)), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)
 		{

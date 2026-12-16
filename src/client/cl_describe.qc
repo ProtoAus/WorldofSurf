@@ -166,7 +166,7 @@ void() Describe_Client =
 	cvar_setdescription("ghost_speed", "Ghost flying speed in units per second. 0 follows the server's speed.");
 	cvar_setdescription("ghost_smooth", "Smooth the ghost's movement. 0 off, 1 on.");
 	cvar_setdescription("ghost_body", "Show your body while in ghost mode. 0 off, 1 on.");
-	cvar_setdescription("ghost_alpha", "How see-through your ghost body is. From 0 (invisible) to 1 (solid).");
+	cvar_setdescription("ghost_alpha", "Opacity of flying ghosts and noclip robots, from 0 to 1. The runner stays solid.");
 	cvar_setdescription("hud_scale", "Overall size of the HUD. Higher is bigger.");
 	cvar_setdescription("hud_speed", "Show the speedometer. 0 off, 1 on.");
 	cvar_setdescription("hud_energy", "Show the energy readout with the speedometer. 0 off, 1 on.");
@@ -513,7 +513,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_throw", "Fraction of capped incoming speed to keep on impact. 0 classic rebound, 1 full throw.");
 	cvar_setdescription("cl_ragdoll_break", "Impact speed to detach a robot forearm, or 1.5 times this for a shin. Hard landings can break more. 0 off.");
 	cvar_setdescription("cl_ragdoll_cogs", "Machine parts per impact, 0 to 12. Split between broken joints, or from the chest when nothing breaks.");
-	cvar_setdescription("cl_ragdoll_sparks", "Sparks per impact, 0 to 24. Settled sockets release up to four per burst. Zero hides those and the sparks on the ends of arcs.");
+	cvar_setdescription("cl_ragdoll_sparks", "Sparks per impact, 0 to 24. Settled sockets release up to four per burst. Zero also hides ramp and arc sparks.");
 	cvar_setdescription("cl_ragdoll_arcs", "Seconds of electricity between a broken joint and the loose part. 0 off, 2 longest.");
 	cvar_setdescription("cl_ragdoll_fade", "Seconds for parts and sparks to fade after 0.35 s. 0 abrupt, 5 longest.");
 	cvar_setdescription("hud_ragdoll", "Open ragdoll settings. Optional page: player, crashes, effects or physics.");

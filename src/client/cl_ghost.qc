@@ -127,8 +127,7 @@ void() Ghost_RegisterCvars =
 	registercvar("ghost_speed", "0");
 	registercvar("ghost_smooth", "1", CVAR_ARCHIVE);
 
-	// The stand-in's translucency.  It is YOUR body and you are looking at it
-	// from outside, so it wants to read as present rather than solid.
+	// Hide the runner separately. Ghost opacity belongs to the flyer.
 	registercvar("ghost_body",  "1");
 	registercvar("ghost_alpha", "0.55");
 };
@@ -234,7 +233,7 @@ void(vector feet, float yaw) Ghost_DrawBodyAt =
 	setorigin(rec_gh_body, feet);
 
 	rec_gh_body.angles = [0, yaw, 0];
-	rec_gh_body.alpha  = cvar("ghost_alpha");
+	rec_gh_body.alpha  = rec_gh_on ? 1 : cvar("ghost_alpha");
 	rec_gh_body.colormod = '1 1 1';
 
 	/*
@@ -463,8 +462,16 @@ void() Ghost_Frame =
 	{
 		if (!rec_gh_on)
 		{
+			// A server-side noclip redirect can detach without a local
+			// ghost request. The next bare ghost must still return us.
+			rec_gh_want = TRUE;
 			rec_gh_on     = TRUE;
+			// On a predicted keypress, VF_ORIGIN can still be last
+			// frame's third-person chase eye, already 96 units behind.
+			// Start at the unshifted eye saved before the chase instead.
 			rec_gh_camorg = getproperty(VF_ORIGIN);
+			if (rec_gh_pred && rec_gh_predseq == -1 && cvar("cl_surf_camera") == 1 && rec_gh_bodyorg != '0 0 0')
+				rec_gh_camorg = rec_gh_bodyorg;
 			rec_gh_camvel = '0 0 0';
 			rec_gh_bodyang = getproperty(VF_CL_VIEWANGLES);
 			rec_gh_move    = '0 0 0';
@@ -473,7 +480,7 @@ void() Ghost_Frame =
 	}
 	else if (rec_gh_on)
 	{
-		rec_gh_on = FALSE;
+		rec_gh_on = rec_gh_want = FALSE;
 		rec_gh_camvel = '0 0 0';
 
 		/*
@@ -667,7 +674,7 @@ void() Ghost_Status =
 	              (rec_gh_buttons & GH_BTN_SPEED) ? "^5held^7"
 	                                             : (cvar("in_speedbutton") ? "up" : "^1UNREADABLE^7 (in_speedbutton 0)"),
 	              rec_gh_angsnaps));
-	print(sprintf("  model %s   body %s alpha %g\n",
+	print(sprintf("  model %s   body %s   flyer alpha %g\n",
 	              rec_gh_quake ? "Quake avatar" : Ghost_Model(),
 	              cvar("ghost_body") ? "on" : "off", cvar("ghost_alpha")));
 	print(sprintf("  timer %s, flags %d\n",

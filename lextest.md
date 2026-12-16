@@ -4,6 +4,11 @@
 
 - Just play. After a fresh Source map load, missing content should leave a report under `ftesurf/data/missing/` without any command. No need to copy the console or post a log. If you see a warning, the map name and which install you used are enough to start a local investigation.
 
+## P2405 Robot movement and ghost flight (16 Dec)
+
+- Walk and run up and down a slope. Compare hip bounce against P2399 without losing planted contact. On a surf ramp watch the near boot and hand as you accelerate and jump away. Check the spark density and the three idle gestures by eye.
+- In third person, type `ghost` and fly away. The flyer has the tail; the runner is solid. Try noclip in and out of a run, check a second press returns, and check another player's ordinary noclip in a lobby.
+
 ## P2404 surf_lodypreview (16 Dec)
 
 - Try a full run on the original 2007 preview with two players. Ride the lift, use the lower panel, check the short white flash against the author's video and try the same route again. Check a second player can retry after a boiler cycle, and compare the train crossings under real ping. The doors and their clocks are shared; the trip beams reset only their victim. Report the room and `viewpos` for any dead end.

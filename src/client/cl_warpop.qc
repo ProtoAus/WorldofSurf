@@ -1555,7 +1555,9 @@ void() WarpOp_Frame =
 				else if (op == WOP_NOCLIPON || op == WOP_NOCLIPOFF)
 				{
 					// P1706: the toggle, only when the server's movetype is not already what it asked for.
-					if ((op == WOP_NOCLIPON) != (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP))
+					// A crossing of the start can also have satisfied ON by
+					// detaching. Don't undo it with a late string toggle.
+					if (!getstatf(STAT_FS_GHOST) && (op == WOP_NOCLIPON) != (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP))
 						localcmd("cmd noclip\n");
 				}
 				else if (op == WOP_RWGO)
@@ -2285,6 +2287,15 @@ float() WarpOp_Console =
 	if (argv(0) == "noclip")
 	if (argv_start_index(1) < 0)
 	{
+		// Take the same command and aim-pin path as a real ghost press.
+		// Always let an already noclipping player turn it OFF.
+		if (rec_gh_on || (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING
+		    && !(getstatf(STAT_FS_TIMERFLAGS) & TF_STOPPED)
+		    && getstatf(STAT_FS_MOVETYPE) != MOVETYPE_NOCLIP && !rec_sl_holding))
+		{
+			Ghost_Request(!(rec_gh_pred ? rec_gh_predon : rec_gh_on));
+			return TRUE;
+		}
 		if (WarpOp_Noclip())
 			return TRUE;
 		PE_Expect(strcat("noclip not on a command: ", wop_why));

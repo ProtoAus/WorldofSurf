@@ -2443,6 +2443,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	qp_livecamera_dist = 0;
 	if (liveview && !worldonly && !hud_external_view)
 		hud_external_view = QP_ApplyLiveView();
+	if (rec_gh_on && !worldonly && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !Spec_NativeSpectator())
+		hud_external_view = QP_GhostView();
 	if (hud_external_view) worldonly = CL_SceneWorldOnly();
 	cl_scene_worldonly = worldonly;
 	QP_SelfItems();                 // P2294: your crown and aura, in a third-person view

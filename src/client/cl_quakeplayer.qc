@@ -96,7 +96,10 @@ float qp_blood_ready[9], qp_blood_count;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg, rm_travel, rm_plant_l, rm_plant_r;
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
-float rm_local_side;
+float rm_local_side, rm_fly_alpha;
+.float rm_idle_at, rm_idle_kind, rm_idle_side, rm_idle_t, rm_idle_mix;
+.float rm_seat, rm_seated, rm_riding, rm_carve, rm_probe_at, rm_supported;
+.vector rm_plane, rm_contact;
 .float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight, rm_grounded;
 .vector rm_probe_l, rm_probe_r, rm_ground_l, rm_ground_r, rm_normal_l, rm_normal_r;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
@@ -322,6 +325,7 @@ void() QP_Refresh =
 		// Read the hull once per view, not once per player. Visor centre is 62 above the soles.
 		qp_skin = RM_Paint(player_localnum + 1);
 		rm_eyes = cvar("cl_ragdoll_eyes");
+		rm_fly_alpha = bound(0, cvar("ghost_alpha"), 1);
 		h = qp_centered ? 72 : serverkeyfloat("pm_standheight");
 		qp_rmstand = (h > 0 ? h : 62) / 62;
 		h = qp_centered ? 36 : serverkeyfloat("pm_duckheight");
@@ -402,6 +406,7 @@ void() QP_Status =
 			QP_Tag(qp_self, qp_chest);
 			print(sprintf("Ragdoll Man: head/torso aim Z %.2f/%.2f, wall reach %.2f\n", head_z, v_forward_z, qp_self.rm_push));
 			print(sprintf("Ragdoll Man: air blend %.2f, bank %.2f, rise %.2f\n", qp_self.rm_weight, qp_self.rm_bank, qp_self.rm_rise));
+			print(sprintf("Ragdoll Man: flyer %g, opacity %.2f, ramp grip %.2f, idle %g, seat %.2f\n", qp_self.rm_tail, qp_self.alpha, qp_self.rm_carve, qp_self.rm_idle_kind, qp_self.rm_seat));
 		}
 	}
 	print(sprintf("quake player: ready %g, frames %g/%g, chase %g, Box3D plugin %g, ragdoll %g/%g\n",
@@ -494,13 +499,16 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	dt = cltime - e.qp_dtbase;
 	delta = feet - e.qp_prevorg;
 	dist = vlen([delta_x, delta_y, 0]);
-	if (reset || !e.qp_dtbase || dt < 0 || dt > 0.35 || vlen(delta) > 128)
+	if (reset || !e.qp_dtbase || dt < 0 || dt > 0.35 || vlen(delta) > (e.rm_riding ? max(128, 3500 * dt) : 128))
 	{
 		e.qp_motion = e.qp_stride = e.rm_push = 0;
 		e.rm_step_l = e.rm_step_r = e.rm_touch_l = e.rm_touch_r = 0;
 		e.rm_duck = e.qp_ducked;
 		e.rm_travel = '0 0 0';
 		e.rm_normal_l = e.rm_normal_r = '0 0 0';
+		e.rm_idle_at = e.rm_idle_kind = e.rm_idle_mix = e.rm_seated = 0;
+		e.rm_carve = e.rm_probe_at = e.rm_supported = 0;
+		e.rm_plane = '0 0 0';
 		e.rm_air = e.rm_weight = !grounded;
 		e.rm_circle = e.rm_reverse = e.rm_bank = e.rm_rise = e.rm_land = 0;
 		delta = '0 0 0';
@@ -509,7 +517,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	// On a straight jump prediction may stop 1-2 units above the start
 	// platform with zero velocity but without the grounded bit. Verify
 	// walkable support for the pose only, never alter movement or its flags.
-	if (live && e == qp_self && !grounded && pmove_vel_z == 0 && fabs(delta_z) < 3)
+	if (live && (e == qp_self || e == qp_ghost) && !e.rm_tail && !e.rm_riding && !grounded && pmove_vel_z == 0 && fabs(delta_z) < 3)
 	{
 		traceline(feet + '0 0 2', feet - '0 0 2.25', MOVE_NOMONSTERS, world);
 		if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.7) grounded = TRUE;
@@ -539,6 +547,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		e.qp_prevorg = feet;
 		speed = min(420, dist / dt);
 		e.qp_motion += (speed - e.qp_motion) * min(1, dt * 16);
+		if (live && e.rm_riding && e != qp_self) e.rm_surfvel = delta / dt;
 		if (!grounded) e.qp_stride = 0;
 		else if (live)
 		{
@@ -1335,7 +1344,7 @@ entity qp_selfaura;
 void() QP_SelfItems =
 {
 	local vector kit;
-	if (!qp_mi || !qp_self || qp_doll || !hud_external_view) return;
+	if (!qp_mi || !qp_self || qp_doll || !hud_external_view || qp_self.rm_tail || rec_gh_on) return;
 	kit = Inv_Public(player_localnum);
 	QP_ItemsKit(qp_self, kit, 0, FALSE, !Hats_Off(player_localnum) && !Xmas_HatOn(player_localnum));
 	if (!kit_y) return;
@@ -1671,21 +1680,59 @@ void() QP_WarmDraw =
 };
 #pragma warning enable F333
 
-// Load only for actual ghost mode. Same skeleton, frame and skin numbers as
-// the live rig; old installs without the extra mesh keep their usual legs.
+// Load on first use, never by changing a submitted runner's model.
 float() RM_GhostMesh =
 {
+	local entity probe;
 	if (!rm_tail_checked)
 	{
 		rm_tail_checked = TRUE;
 		if (rm_fault_art)
 		{
 			precache_model(RM_TAIL_MODEL);
-			setmodel(qp_ghost, RM_TAIL_MODEL);
-			if (gettagindex(qp_ghost, "Hip") == qp_hip) rm_tail_mi = qp_ghost.modelindex;
+			probe = spawn();
+			setmodel(probe, RM_TAIL_MODEL);
+			if (gettagindex(probe, "Hip") == qp_hip) rm_tail_mi = probe.modelindex;
+			remove(probe);
 		}
 	}
 	return rm_tail_mi != 0;
+};
+
+void(entity e, float flying) RM_Flight =
+{
+	if (flying && qp_ragman && rm_articulated) flying = RM_GhostMesh();
+	else flying = FALSE;
+	if (e.rm_tail != flying) e.qp_dtbase = 0;
+	e.rm_tail = flying;
+	e.alpha = flying ? rm_fly_alpha : 1;
+};
+
+// Follow the detached eye, not the runner. Never feed the clipped chase eye
+// back into the flight integrator, body or next command.
+float() QP_GhostView =
+{
+	local vector eye, look;
+	if (!qp_ragman || !qp_self || !rm_articulated || !rm_fly_alpha) return FALSE;
+	if (!RM_GhostMesh()) return FALSE;
+	eye = getproperty(VF_ORIGIN);
+	look = getproperty(VF_ANGLES);
+	if (!QP_ApplyLiveView()) return FALSE;
+	RM_Flight(qp_self, TRUE);
+	// Don't superimpose the two meshes while flying through home.
+	if (cvar("ghost_body")) qp_self.alpha *= bound(0, (vlen(eye - rec_gh_bodyorg) - 12) / 24, 1);
+	// Fade the flyer rather than filling the screen if the chase
+	// camera backs into a wall. Its flight path is unchanged.
+	qp_self.alpha *= bound(0, (qp_livecamera_dist - 32) / 40, 1);
+	if (qp_self.alpha > 0)
+	{
+		qp_self.colormap = player_localnum + 1;
+		qp_self.renderflags = QP_SWAPCOLORS | RF_EXTERNALMODEL;
+		qp_self.rm_riding = FALSE;
+		QP_Pose(qp_self, eye - '0 0 54' * qp_rmstand, look, FALSE, FALSE, FALSE, FALSE);
+		addentity(qp_self);
+	}
+	return TRUE;
 };
 
 // Ghost_DrawBodyAt: the body you left behind (ghost, spectate, Jargon) as the Quake avatar.
@@ -1697,14 +1744,11 @@ float(vector feet, float yaw, float ghost) QP_DrawGhost =
 	if (!qp_ghost) qp_ghost = spawn();
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(feet, duck);
-	if (ghost && qp_ragman && rm_articulated) ghost = RM_GhostMesh();
-	else ghost = FALSE;
-	if (qp_ghost.rm_tail != ghost) qp_ghost.qp_dtbase = 0;
-	qp_ghost.rm_tail = ghost;
 	qp_ghost.colormap = player_localnum + 1;
 	qp_ghost.renderflags = QP_SWAPCOLORS;
+	qp_ghost.rm_riding = (ghost && getstatf(STAT_FS_RAMPCONTACT));
 	QP_Pose(qp_ghost, feet, [0, yaw, 0], pmove_onground, duck, FALSE, FALSE);
-	qp_ghost.alpha = bound(0, cvar("ghost_alpha"), 1);
+	qp_ghost.alpha = ghost ? 1 : bound(0, cvar("ghost_alpha"), 1);
 	if (!qp_ghost.alpha) return TRUE; // FTE treats an unset alpha as opaque
 	addentity(qp_ghost);
 	QP_Items(qp_ghost, player_localnum, TRUE);   // P2294: aura, crown or Santa hat, as the stock stand-in wears them
@@ -1756,6 +1800,16 @@ void(float liveview) QP_SelfFrame =
 	feet = QP_Feet(pmove_org, duck);
 	qp_self.colormap = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
+	RM_Flight(qp_self, getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP);
+	qp_self.rm_riding = (!qp_self.rm_tail && getstatf(STAT_FS_RAMPCONTACT));
+	if (qp_self.rm_riding) qp_self.rm_surfvel = pmove_vel;
+	if (qp_self.rm_tail)
+	{
+		qf_ok = FALSE;
+		QP_Pose(qp_self, feet, ang, FALSE, FALSE, FALSE, FALSE);
+		if (qp_self.alpha) addentity(qp_self);
+		return;
+	}
 	QP_FailTrack(feet);             // P2294: before this frame's pose replaces the one a jump leaves behind
 	QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
 	QP_FailKeep(feet);

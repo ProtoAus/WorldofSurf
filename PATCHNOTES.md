@@ -25,6 +25,12 @@
 
 - The game saves a local report in ftesurf/data/missing when a Source map has missing content. No console command needed. A clean reload clears the old report for that map.
 
+### P2405 Smoother robot steps, ramp sparks and flying ghosts
+
+- Robots keep their feet planted without bouncing on hills. They lean into surf ramps and leave small sparks that pick up with speed. Set Sparks to zero to turn them off.
+- Stand still and your robot might glance around, scratch a shoulder or brush off a boot.
+- In third person the ghost tail follows the flying camera, not the runner. Noclip robots get a tail too. During a timed run, noclip now sends you into ghost mode instead. Press it again to return. The clock and runner keep going.
+
 ### P2404 Moving puzzles on surf_lodypreview
 
 - The starting lift carries you down and back. The portal room now flashes on cue instead of staying washed out.
