@@ -21,6 +21,10 @@
 
 ## next
 
+### P2397 Recent history reconnects automatically
+
+- If the server isn't ready, Recent records and profile history show when they'll try again. Leave the list open and it will retry on the same page with your filter intact.
+
 ## 0.1.96 2026-12-16
 
 ### P2395 Find the map you played last night

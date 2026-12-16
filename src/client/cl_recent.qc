@@ -2,7 +2,8 @@
 // Keep only the current page. Never substitute the public feed for an unknown player.
 #define RECENT_PAGE 12
 float recent_req, recent_offset, recent_sent, recent_state, recent_firsts;
-string recent_who, recent_kind;
+float recent_retry_at;
+string recent_who, recent_kind, recent_error;
 int recent_root;
 vector recent_scroll;
 
@@ -10,8 +11,16 @@ void() Recent_Clear =
 {
 	if (recent_root) json_free(recent_root);
 	recent_root = 0i;
-	recent_req = recent_state = 0;
+	recent_req = recent_state = recent_retry_at = recent_offset = 0;
+	recent_error = "";
 	recent_scroll = '0 0 0';
+};
+
+void(string message, float delay) Recent_Failed =
+{
+	recent_state = PFS_FAIL;
+	recent_error = message;
+	recent_retry_at = delay ? cltime + delay : 0;
 };
 
 void(float start) Recent_Ask =
@@ -26,23 +35,37 @@ void(float start) Recent_Ask =
 	if (recent_firsts) query = strcat(query, "&only=wr");
 	recent_sent = cltime;
 	recent_req = Profile_Get(sprintf("%s&limit=%g&offset=%g", query, RECENT_PAGE, recent_offset));
-	recent_state = recent_req ? PFS_ASK : PFS_FAIL;
+	if (recent_req) recent_state = PFS_ASK;
+	else Recent_Failed("History unavailable.", 30);
 };
 
 void(float code, string data) Recent_Reply =
 {
 	local int root, rows;
 	recent_req = 0;
-	recent_state = PFS_FAIL;
 	if (code == 404 && recent_who != "" && !strcmp(recent_kind, "records"))
 	{
 		recent_state = PFS_OK;
 		return;
 	}
-	if (code) return;
+	// Pre-P2395 servers read the feed as a board without a map (400),
+	// and a player's list as an ordinary profile (200, who but no recent).
+	if (code == 400 && recent_who == "")
+		return Recent_Failed("History not supported yet.", 60);
+	if (code == 404 && recent_who != "")
+		return Recent_Failed("No linked lobby history for this player.", 0);
+	if (code == 429) return Recent_Failed("Too many requests.", 60);
+	if (code == 1 || code == 408 || code >= 500 || (!code && data == ""))
+		return Recent_Failed("History unavailable.", 30);
+	if (code) return Recent_Failed("Couldn't load history.", 0);
 	root = json_parse(data);
-	if (!root) return;
+	if (!root) return Recent_Failed("Invalid history response.", 0);
 	rows = json_find_object_child(root, "rows");
+	if (recent_who != "" && rows && json_find_object_child(root, "who") && !json_find_object_child(root, "recent"))
+	{
+		json_free(root);
+		return Recent_Failed("History not supported yet.", 60);
+	}
 	if (!rows || json_get_length(rows) > RECENT_PAGE || json_get_float(json_find_object_child(root, "v")) != 1 ||
 	    strcmp(json_get_string(json_find_object_child(root, "recent")), recent_kind) ||
 	    strcmp(json_get_string(json_find_object_child(root, "player")), recent_who) ||
@@ -50,10 +73,34 @@ void(float code, string data) Recent_Reply =
 	    json_get_float(json_find_object_child(root, "offset")) != recent_offset)
 	{
 		json_free(root);
-		return;
+		return Recent_Failed("Invalid history response.", 0);
 	}
 	recent_root = root;
 	recent_state = PFS_OK;
+};
+
+// Called only while this list is visible. Recheck consent before every retry.
+void() Recent_Update =
+{
+	local float gate = Profile_Gate();
+	if (gate)
+	{
+		if (recent_state != gate) Recent_Clear();
+		recent_state = gate;
+		return;
+	}
+	if (!recent_state || recent_state == PFS_NOTERMS || recent_state == PFS_NODIR)
+		Recent_Ask(0);
+	else if (recent_req && cltime - recent_sent > PF_DEADLINE)
+		Recent_Reply(1, "");
+	else if (recent_retry_at && cltime >= recent_retry_at)
+		Recent_Ask(recent_offset);
+};
+
+string() Recent_Error =
+{
+	if (!recent_retry_at) return recent_error;
+	return sprintf("%s Retrying in %gs.", recent_error, ceil(recent_retry_at - cltime));
 };
 
 // Don't round a nearly complete category up to 100%.
@@ -176,13 +223,12 @@ void(vector p, vector sz, float ts, string who, float played, float feed) Recent
 		return;
 	}
 	kind = played ? "played" : "records";
-	if (strcmp(kind, recent_kind) || strcmp(who, recent_who) || (Profile_Gate() && recent_state == PFS_OK))
+	if (strcmp(kind, recent_kind) || strcmp(who, recent_who))
 	{
 		Recent_Clear();
 		recent_kind = kind; recent_who = who; recent_firsts = FALSE;
 	}
-	if (!recent_state) Recent_Ask(0);
-	if (recent_req && cltime - recent_sent > PF_DEADLINE) Recent_Reply(1, "");
+	Recent_Update();
 	h = ceil(ts * 2);
 	w = min(ts * 6, floor(sz_x / 5));
 	if (!played)
@@ -213,7 +259,7 @@ void(vector p, vector sz, float ts, string who, float played, float feed) Recent
 	{
 		s = played ? "No tracked lobby play yet" : "No records yet";
 		if (recent_state == PFS_ASK) s = "Loading...";
-		if (recent_state == PFS_FAIL) s = "History unavailable. Try Refresh.";
+		if (recent_state == PFS_FAIL) s = Recent_Error();
 		if (recent_state == PFS_NOTERMS || recent_state == PFS_NODIR) s = "Online stats are off";
 		sui_text(p + [0, ts], [ts, ts], s, SUI_THEME_DIM, 1, 0);
 		return;
