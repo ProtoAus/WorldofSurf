@@ -1,4 +1,6 @@
 # The engine build this QuakeC requires.
+# P2393: Vulkan programs for the game's fire, smoke, dust, snow, race ghost and Christmas grade; the QC uses them on FTESURF_VK_GAMEFX (client engine and QC).
+# P2392: Vulkan loading also prepares water reflection/refraction views, on eight threads (client engine).
 # P2389: r_taa and r_nearestsort descriptions no longer say OpenGL only (client engine).
 # P2388: Vulkan world warm-up also prepares fogged and sunlit (_propsun) pipelines (client engine).
 # P2387: a still-loading or animated wall no longer lets the Vulkan sun leak (client engine).
@@ -1125,7 +1127,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   7c219144f5a59d8c540a7d9d90cbae0774bb23bc
+commit   3ddf90f73c5f058b1a726d9afc066c6370533511
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1137,8 +1139,8 @@ commit   7c219144f5a59d8c540a7d9d90cbae0774bb23bc
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2389
-patch    2389
+tag      patch-2393
+patch    2393
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

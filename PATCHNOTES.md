@@ -21,6 +21,14 @@
 
 ## next
 
+### P2393 Fire, dust and your race ghost in Vulkan
+
+- Vulkan now draws fire flames, smoke, steam, floating dust, falling snow and your race ghost the same way OpenGL does. The Christmas colour grade also works in Vulkan on maps without their own colour grading.
+
+### P2392 No freeze at your first look at water in Vulkan
+
+- Loading in Vulkan now also prepares water reflections and refraction, using up to eight CPU threads, so the game no longer freezes for up to a second when you first see water. vk_source_world_warm_threads sets the thread count.
+
 ### P2388 Fewer first-look stutters in Vulkan
 
 - Loading in Vulkan now also prepares foggy areas and sunlit surfaces, so your first look around a map stutters less. A map's first load can take a few seconds longer. Set vk_source_world_warm to 0 to turn this off.

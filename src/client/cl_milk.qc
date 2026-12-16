@@ -191,6 +191,7 @@ void(string rendererdescription) CSQC_RendererRestarted =
 	ui_font_gen = ui_font_gen + 1;  // Patch 863: the fonts were baked again
 	HC_Lost();                      // Patch 871
 	Inv_GlowLost();                 // P1230: the aura's and crown's materials and targets
+	RG_Lost();                      // the race ghost's materials
 	snow_gl = (strstrofs(rendererdescription, "OpenGL", 0) >= 0 || strstrofs(rendererdescription, "EGL", 0) == 0);
 	snow_vk2 = checkextension("FTESURF_VK_SNOW2");
 	Snow_Lost();                    // P1286: the map's snow shader

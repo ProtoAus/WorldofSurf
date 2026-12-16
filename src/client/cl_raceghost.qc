@@ -48,6 +48,7 @@ entity rg_ent[RG_MAX];
 vector rg_gp;                   // RG_At's answer
 float  rg_gyaw, rg_gduck, rg_gend, rg_gi;
 float  rg_shd, rg_shb;          // the dither and blend materials
+float  rg_vk, rg_vka, rg_vkn;   // Vulkan: the hud_ghost_alpha/_near its materials were named for
 
 // The two PB slots: [0] LN_S_GHOST a stage's, [1] LN_S_GHR the whole run's.
 string rg_pbpath[2];
@@ -100,8 +101,27 @@ void() RG_RegisterCvars =
   hud_ghost_near of the eye.  The blend one is the same picture at that alpha.
   (The first cut lit it at texture brightness: a dark olive block on Kitsune.)
 */
+// Vulkan compiles no inline glslprogram: an engine with FTESURF_VK_GAMEFX has ftesurf_raceghost, the
+// same code as below (keep them in step), with the two cvars as arguments of a per-value material.
+float(float blend) RG_ShaderVk =
+{
+	local string pass;
+	pass = blend ? "{\nmap models/player\nblendfunc blend\nrgbgen lightingdiffuse\n}\n}\n" : "{\nmap models/player\nrgbgen lightingdiffuse\n}\n}\n";
+	return shaderforname(sprintf("ftesurf/raceghost_vk%g_%g_%g", blend, rg_vka, rg_vkn),
+		strcat(sprintf("{\nprogram ftesurf_raceghost#ALPHA=%g#NEAR=%g#BLEND=%g\ndiffusemap models/player\n", rg_vka, rg_vkn, blend), pass));
+};
+
+// CSQC_RendererRestarted: the materials went with the renderer.
+void() RG_Lost =
+{
+	rg_shd = rg_shb = 0;
+	rg_vk = FALSE;
+};
+
 float() RG_ShaderDither =
 {
+	if (rg_vk)
+		return RG_ShaderVk(0);
 	return shaderforname("ftesurf/raceghost_d",
 		"{\nglslprogram\n{\n"
 		"!!ver 100 150\n"
@@ -150,6 +170,8 @@ float() RG_ShaderDither =
 
 float() RG_ShaderBlend =
 {
+	if (rg_vk)
+		return RG_ShaderVk(1);
 	return shaderforname("ftesurf/raceghost_b",
 		"{\nglslprogram\n{\n"
 		"!!ver 100 150\n"
@@ -760,12 +782,20 @@ void(float jargonview, float tasrun) RG_Frame =
 // Before renderscene: the bodies.
 void() RG_DrawBodies =
 {
-	local float g, dither, m;
+	local float g, dither, m, vk;
 	local entity e;
 
 	if (!(rg_cv & 1) || rg_n < 1)
 		return;
 	dither = cvar("hud_ghost_dither");
+	vk = checkextension("FTESURF_VK_GAMEFX");  // the running renderer (see Emit_VkPrograms)
+	if (vk != rg_vk || (vk && (cvar("hud_ghost_alpha") != rg_vka || cvar("hud_ghost_near") != rg_vkn)))
+	{
+		rg_vk = vk;
+		rg_vka = cvar("hud_ghost_alpha");
+		rg_vkn = cvar("hud_ghost_near");
+		rg_shd = rg_shb = 0;
+	}
 	if (dither && !rg_shd)
 		rg_shd = RG_ShaderDither();
 	if (!dither && !rg_shb)

@@ -631,12 +631,21 @@ float  em_trsolid, em_trshort, em_trfar;    // born in something; too near what 
   A client or a bake from before Patch 659 never asks for this shader: the
   system's own block names the material.
 */
+// The running renderer is Vulkan. Milk_Supported reads vid_renderer, which `ftesurf.sh --vulkan` leaves as
+// it was; FTESURF_VK_SNOW2 (P2377, 0.1.95) is the oldest extension that tests the live renderer.
+float() Emit_RunningVk =
+{
+	if (checkextension("FTESURF_VK_SNOW2"))
+		return TRUE;
+	return !Milk_Supported();
+};
+
 void(string nm, string mat, float apow) Emit_StreakShader =
 {
 	// P2283: Vulkan refuses an inline glslprogram block, and the pass alone drew each streak's whole quad, not
 	// premultiplied: wide, bright bars (surf_tensor2's rain). Off OpenGL the engine's builtin ftesurf_streak is the
 	// same code (keep it in step with the text below); an engine before P2283 has none and draws as before.
-	if (!Milk_Supported())
+	if (Emit_RunningVk())
 	{
 		shaderforname(nm, strcat(
 			sprintf("{\nprogram ftesurf_streak#APOW=%g#CORE=%s\n", apow, TRAIL_CORE),
@@ -1591,6 +1600,15 @@ string(float cls, float layer, float seq, string nm) Emit_SmokeBlock =
   NOT DRAWN: $depthblend (both materials soften where a puff meets a wall or
   the floor; here a large puff is cut by them in a hard line).
 */
+// Vulkan compiles no inline glslprogram; an engine with FTESURF_VK_GAMEFX has these four as
+// builtins (ftesurf_motes/flame/smoke/psnow), the same code as the blocks below: keep them in step.
+// The extension answers for the running renderer; Milk_Supported reads vid_renderer, which
+// `ftesurf.sh --vulkan` leaves as it was.
+float() Emit_VkPrograms =
+{
+	return checkextension("FTESURF_VK_GAMEFX");
+};
+
 void(float cls, float layer) Emit_SmokeShader =
 {
 	local string s;
@@ -1598,6 +1616,20 @@ void(float cls, float layer) Emit_SmokeShader =
 
 	tokenize(Emit_SmokeSpec(cls, layer));
 	vista = stof(argv(0));
+	if (Emit_VkPrograms())
+	{
+		s = sprintf("{\nprogram ftesurf_smoke#FOUT=%g#SFS=%g#EFS=%g#CELL=%g#CF0=%g#CF1=%g",
+		            stof(argv(8)), stof(argv(28)), stof(argv(29)), vista ? SMV_CELL : SM1_CELL, stof(argv(18)), stof(argv(19)));
+		s = strcat(s, sprintf("#C1R=%g#C1G=%g#C1B=%g#C2R=%g#C2G=%g#C2B=%g",
+		            stof(argv(9)) / 255, stof(argv(10)) / 255, stof(argv(11)) / 255,
+		            stof(argv(12)) / 255, stof(argv(13)) / 255, stof(argv(14)) / 255));
+		s = strcat(s, sprintf("#CER=%g#CEG=%g#CEB=%g#VISTA=%g\nsort banner\ncull disable\n{\nmap ",
+		            stof(argv(15)) / 255, stof(argv(16)) / 255, stof(argv(17)) / 255, vista));
+		shaderforname(sprintf("ftesurf_smoke%g%g", cls, layer), strcat(s, vista ? FL_VISTA : FL_SMOKE1,
+			"\nblendfunc gl_one gl_one_minus_src_alpha\nrgbgen vertex\nalphagen vertex\nnodepth\n}\n"
+			"polygonoffset\nsurfaceparm noshadows\nsurfaceparm nodlight\n}\n"));
+		return;
+	}
 	// float(): %g writes 1 for 1.0, and GLSL 1.10 will not multiply an int by a float.
 	s = sprintf("#define FOUT float(%g)\n#define SFS float(%g)\n#define EFS float(%g)\n#define CELL float(%g)\n#define CF0 float(%g)\n#define CF1 float(%g)\n",
 	            stof(argv(8)), stof(argv(28)), stof(argv(29)), vista ? SMV_CELL : SM1_CELL, stof(argv(18)), stof(argv(19)));
@@ -1663,6 +1695,9 @@ void() Emit_FlameShader =
 {
 	local string s, t;
 
+	if (Emit_VkPrograms())
+		s = "{\nprogram ftesurf_flame\nsort ";
+	else
 	s = "{\nglslprogram\n{\n"
 		"!!ver 110\n"
 		"!!samps img=0\n"
@@ -1716,8 +1751,9 @@ string() Emit_FlameWhy =
 		return "vbsp_emit_flame is 0";
 	if (!checkextension("FTE_PART_TEXANIM"))
 		return "this engine has no stepped particle sheets (Patch 531)";
-	if (!Milk_Supported())
-		return "the renderer is not OpenGL";
+	if (Emit_RunningVk())
+		if (!checkextension("FTESURF_VK_GAMEFX"))
+			return "the renderer is not OpenGL";
 	// The extension only says the scripted system was compiled in.
 	if (cvar_string("r_particlesystem") != "script")
 		return "r_particlesystem is not script";
@@ -2155,6 +2191,13 @@ string() Emit_MoteName =
 */
 void() Emit_MoteShader =
 {
+	if (Emit_VkPrograms())
+	{
+		shaderforname(Emit_MoteName(), sprintf("{\nprogram ftesurf_motes#GAIN=%g\nsort additive\ncull disable\n"
+			"{\nmap $whiteimage\nblendfunc gl_one gl_one_minus_src_alpha\nrgbgen vertex\nalphagen vertex\nnodepth\n}\n"
+			"polygonoffset\nsurfaceparm noshadows\nsurfaceparm nodlight\n}\n", em_expo));
+		return;
+	}
 	shaderforname(Emit_MoteName(), strcat(
 		"{\nglslprogram\n{\n"
 		"!!ver 110\n",
@@ -2224,8 +2267,9 @@ string() Emit_MoteWhy =
 {
 	if (!cvar("vbsp_emit_motes"))
 		return "vbsp_emit_motes is 0";
-	if (!Milk_Supported())
-		return "the renderer is not OpenGL";
+	if (Emit_RunningVk())
+		if (!checkextension("FTESURF_VK_GAMEFX"))
+			return "the renderer is not OpenGL";
 	if (cvar_string("r_particlesystem") != "script")
 		return "r_particlesystem is not script";
 	return "";
@@ -2960,8 +3004,12 @@ void() Emit_PrecipDefine =
 	if (pr_snow)
 	{
 		// The motes' blend (Emit_MoteShader) over particle/snow, an UnlitGeneric like rain's.
-		shaderforname(PR_SHADER_SNOW,
-			"{\nglslprogram\n{\n"
+		// As for rain, Vulkan needs a builtin program; the material pass is shared so its blend
+		// and sprite inputs stay identical (from QuickMoon's 02-psnow candidate, 14 Dec).
+		if (Emit_VkPrograms())
+			s = "{\nprogram ftesurf_psnow\n";
+		else
+			s = "{\nglslprogram\n{\n"
 			"!!ver 110\n!!samps img=0\n"
 			"varying vec2 tc;\n"
 			"varying vec4 vc;\n"
@@ -2987,9 +3035,11 @@ void() Emit_PrecipDefine =
 			" float k = 0.5 * (max(kk.r, max(kk.g, kk.b)) + min(kk.r, min(kk.g, kk.b)));\n"
 			" gl_FragColor = vec4(s, 1.0 - k);\n"
 			"}\n#endif\n"
-			"}\nsort additive\ncull disable\n"
+			"}\n";
+		shaderforname(PR_SHADER_SNOW, strcat(s,
+			"sort additive\ncull disable\n"
 			"{\nmap materials/particle/snow.vtf\nblendfunc gl_one gl_one_minus_src_alpha\nrgbgen vertex\nalphagen vertex\nnodepth\n}\n"
-			"surfaceparm noshadows\nsurfaceparm nodlight\n}\n");
+			"surfaceparm noshadows\nsurfaceparm nodlight\n}\n"));
 		for (k = 0; k < PR_SNOW_N; k = k + 1)
 		{
 			// 5.66: a sprite of half-width 1 (tools/pcf.py's QUAD).  It is nothing, and
