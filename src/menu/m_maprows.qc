@@ -135,8 +135,8 @@ void(vector p, float idx, float real, float er, string have) Mrow_Action =
 */
 void(vector rp, vector rs, float idx, float real, float er, float on, float hot) Mrow_Draw =
 {
-	local float gs, gx, a, x, right, ty, ts, w, namew, mn, stages, bonus, linear, pop, neww;
-	local string name, tag, tier, det, size, have, mt, kt, s;
+	local float gs, gx, a, x, right, ty, ts, w, namew, mn, stages, bonus, pop, neww;
+	local string name, tag, tier, det, size, have, mt, kt, s, layout;
 
 	if (on)
 		sui_fill(rp, rs, COL_ROW_SEL, 0.85, 0);
@@ -173,16 +173,16 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 		tier = sprintf("MOM %s | CS:S %s", stof(mt) > 0 ? strcat("T", mt) : "-", stof(kt) > 0 ? strcat("T", kt) : "-");
 		// The card's detail line (screen_create), less what has its own column here.
 		mn = tokenize(bufstr_get(ms_meta, real));
-		stages = bonus = linear = -1;
+		layout = bufstr_get(ms_layout, real);
+		stages = bonus = -1;
 		if (mn > MT_UUID)
 		{
-			linear = strcmp(argv(MT_LINEAR), "-") ? stof(argv(MT_LINEAR)) : -1;
 			stages = strcmp(argv(MT_STAGES), "-") ? stof(argv(MT_STAGES)) : -1;
 			bonus = strcmp(argv(MT_BONUS), "-") ? stof(argv(MT_BONUS)) : -1;
 		}
 		det = ui_row_mode(real);
 		if (stages > 0) det = sprintf("%s%s%g stages", det, (det == "") ? "" : " | ", stages);
-		else if (linear == 1) det = strcat(det, (det == "") ? "" : " | ", "linear");
+		else if (strcmp(layout, "")) det = strcat(det, (det == "") ? "" : " | ", layout);
 		if (bonus > 0) det = sprintf("%s%s%g bonus", det, (det == "") ? "" : ", ", bonus);
 		pop = ui_map_players(er);
 		if (pop >= 0) det = sprintf("%s%s%g playing", det, (det == "") ? "" : " | ", pop);
@@ -190,6 +190,12 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 		if (strcmp(s, "")) det = strcat(det, (det == "") ? "" : " | ", "needs ", s);
 		if (strcmp(bufstr_get(ms_zoned, er), "1"))
 			det = strcat(MAP_NOZONE_ESC, "no zones^7", (det == "") ? "" : " | ", det);
+		if (sui_is_hovered(strcat("cs_row", ftos(idx))))
+		{
+			s = bufstr_get(ms_author, real);
+			if (!strcmp(s, "")) s = bufstr_get(ms_author, er);
+			if (strcmp(s, "")) sui_tooltip_for(strcat("cs_row", ftos(idx)), strcat("by ", s), 2);
+		}
 		// The list asked once at the screen's start (MCard_DoneWant), not a request a row.
 		if (!ms_race && MCard_Done(bufstr_get(ms_name, er)) == 1)
 			det = strcat(SUI_ESC_GOOD, "complete^7", (det == "") ? "" : " | ", det);

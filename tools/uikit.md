@@ -56,6 +56,7 @@ hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is
 | `UK_Rank(xr, rowy, d, rowh, cw, tsz, rank, a, plate)`, `UK_RankColour` | rank with podium plates |
 | `UK_Tag(xr, yc, tsz, label, col)`, `UK_TagW` | coloured pill (groups) |
 | `UK_RowBar`, `UK_Rule`, `UK_Caption` | row highlight, hairline, muted heading |
+| `UK_Link(id, pos, sz, label, tsz, col, live, a)` | Friends and history table cells (P2407): left-aligned text, highlight and underline on hover, activate on click within the same cell. Inactive labels are not hit targets. |
 | `UK_Face(pos, px, drawn, name)` | picture fallback: the name's letter on a disc |
 | `UK_Tile(p, sz, big, note, small, tsz, hint, col)` | a figure tile |
 | `UK_Icon(kind, at, px, col, a)` | vector icons: `UK_ICON_TROPHY`, `_FLAG`, `_BUG`, `_SIGNAL` |

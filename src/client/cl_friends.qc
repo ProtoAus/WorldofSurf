@@ -263,7 +263,7 @@ float(float evtype, float scanx) Friends_Wheel =
 
 void(vector p, vector sz, float tsz, float hint) Friends_Draw =
 {
-	local float y, rowh, i, at, rel, online, menuonline, x, bw, w;
+	local float y, rowh, i, at, rel, online, menuonline, x, bw, w, face, compact, actions, namew, h, alpha;
 	local vector lp;
 	local string who, nm, s;
 
@@ -272,25 +272,31 @@ void(vector p, vector sz, float tsz, float hint) Friends_Draw =
 		// A private game has no account service.  P1009: the menu lists them in a game
 		// now; a game cannot be handed the list, since a server could read it.
 		if (serverkey("board") == "local")
-			s = "Private game: press ESC, then Play -- your friends list loads there";
+			s = "Private game: press ESC and open Friends from Your stats.";
 		else
 			s = "Link Steam on an account-enabled lobby to use Friends";
 		sui_text(p + [0, hint], [tsz, tsz], s, SUI_THEME_DIM, 1, 0);
 		return;
 	}
-	sui_text(p, [hint, hint], "Steam friends on every linked install. Messages appear privately in chat.", SUI_THEME_MUTED, 1, 0);
-	y = p_y + hint * 2;
+	hint = Font_Px(hint);
+	tsz = Font_Px(tsz);
+	y = p_y;
 	s = fr_notice;
 	if (!fr_ready) s = "Loading friends...";
-	if (s != "") sui_text([p_x, y], [hint, hint], Chat_Fit(s, sz_x, hint), SUI_THEME_ACCENT, 1, 0);
+	if (s == "") s = "Select a name for their profile. Messages are private.";
+	UK_Text([p_x, y], hint, UK_Fit(s, sz_x, hint), fr_notice != "" ? SUI_THEME_ACCENT : SUI_THEME_MUTED, 1);
 	y = y + hint * 2;
 	if (fr_ready && !fr_n)
 		sui_text([p_x, y], [tsz, tsz], "No friends yet. Add someone from TAB > Players or their profile.", SUI_THEME_DIM, 1, 0);
-	rowh = ceil(tsz * 3.7);
-	fr_rowh = rowh;
-	bw = ceil(hint * 7);
+	if (!fr_n) return;
 	w = sz_x - tsz;
-	sui_list_view_begin("fr_list", [p_x, y], [sz_x, p_y + sz_y - y], [w, rowh], fr_n, fr_scroll, [0, tsz]);
+	bw = ceil(UK_TextW("Message", hint)) + 14;
+	face = tsz + 8;
+	compact = w < face + bw * 3 + tsz * 16;
+	h = max(tsz + 8, hint + 10);
+	fr_rowh = rowh = compact ? h * 2 : h + 10;
+	UK_Rule([p_x, y], w);
+	sui_list_view_begin("fr_list", [p_x, y + 2], [sz_x, max(1, p_y + sz_y - y - 2)], [w, rowh], fr_n, fr_scroll, [0, tsz]);
 	lp = '0 0 0';
 	for (i = sui_list_item(lp); i > -1; i = sui_list_item(lp))
 	{
@@ -300,14 +306,16 @@ void(vector p, vector sz, float tsz, float hint) Friends_Draw =
 		online = stof(bufstr_get(fr_buf, at + 2));
 		menuonline = (rel == 3 && stof(bufstr_get(fr_buf, at + 7)) == 1 && cltime >= fr_menu_at && cltime - fr_menu_at <= 16);
 		nm = bufstr_get(fr_buf, at + 3);
-		// P788: incoming adds, listed after friends, are drawn faded.
-		sui_roundbox(lp + '0 1 0', [w, rowh - 3], hint * 0.5, SUI_THEME_WELL, rel == 2 ? 0.35 : 0.8);
-		if (!SteamPic_Draw(lp + [hint * 0.5, hint * 0.5], tsz * 2, who, rel == 2 ? 0.45 : 1))
-			sui_roundbox(lp + [hint * 0.5, hint * 0.5], [tsz * 2, tsz * 2], hint * 0.5, SUI_THEME_CHIP,
-			             rel == 2 ? 0.45 : 1);
-		x = lp_x + tsz * 2 + hint;
-		if (Profile_Chip(strcat("fr_profile", who), [x, lp_y + 2], [w - tsz * 2 - hint, tsz * 1.5],
-		                 Chat_Fit(nm, w - tsz * 3, tsz), tsz, FALSE))
+		// Separate action columns keep Remove in place when presence changes.
+		alpha = rel == 2 ? 0.55 : 1;
+		if (i % 2) sui_fill(lp, [w, rowh], SUI_THEME_WELL, 0.55, 0);
+		x = lp_x + face + 12;
+		y = lp_y + (compact ? 0 : 5);
+		actions = lp_x + w - bw * 3;
+		namew = compact ? actions - x - 6 : floor((actions - x) * 0.45);
+		if (!SteamPic_Draw(lp + [4, floor((rowh - face) * 0.5)], face, who, alpha))
+			UK_Face(lp + [4, floor((rowh - face) * 0.5)], face, FALSE, nm);
+		if (UK_Link(strcat("fr_profile", who), [x, y], [namew, h], nm, tsz, SUI_THEME_TEXT, TRUE, alpha))
 		{
 			if (fr_profpick != "") strunzone(fr_profpick);
 			fr_profpick = strzone(who);
@@ -319,30 +327,28 @@ void(vector p, vector sz, float tsz, float hint) Friends_Draw =
 		if (rel == 3 && stof(bufstr_get(fr_buf, at + 7)) == 1) s = menuonline ? "Main menu" : "Presence unavailable";
 		if (rel == 3 && online)
 			s = strcat(bufstr_get(fr_buf, at + 5), "  /  ", bufstr_get(fr_buf, at + 6));
-		sui_text([x, lp_y + tsz * 1.65], [hint, hint], Chat_Fit(s, w - tsz * 3, hint),
-		         (online || menuonline) ? SUI_THEME_GOOD : (rel == 2 ? SUI_THEME_DIM : SUI_THEME_MUTED), 1, 0);
-		y = lp_y + tsz * 2.45;
+		if (!compact) x += namew + 10;
+		UK_Text([x, y + (compact ? h : 0) + floor((h - hint) * 0.5)], hint,
+		        UK_Fit(s, (compact ? lp_x + w : actions) - x - 10, hint),
+		        (online || menuonline) ? SUI_THEME_GOOD : SUI_THEME_MUTED, alpha);
+		x = actions;
 		if (rel == 3 && online)
 		{
-			if (Profile_Chip(strcat("fr_join", who), [x, y], [bw, hint * 1.9], "Join", hint, FALSE))
+			if (UK_Link(strcat("fr_join", who), [x, y], [bw - 8, h], "Join", hint, SUI_THEME_GOOD))
 				Friends_Action("join", who);
-			x = x + bw + 4;
-			if (Profile_Chip(strcat("fr_msg", who), [x, y], [bw, hint * 1.9], "Message", hint, FALSE))
+			if (UK_Link(strcat("fr_msg", who), [x + bw, y], [bw - 8, h], "Message", hint, SUI_THEME_TEXT))
 				Friends_Message(who, nm);
-			x = x + bw + 4;
 		}
 		if (rel == 2)
-		{
-			if (Profile_Chip(strcat("fr_accept", who), [x, y], [bw, hint * 1.9], "Add back", hint, FALSE))
-				Friends_Action("add", who);
-			x = x + bw + 4;
-		}
+		if (UK_Link(strcat("fr_accept", who), [x, y], [bw * 2 - 8, h], "Add back", hint, SUI_THEME_GOOD))
+			Friends_Action("add", who);
+		x += bw * 2;
 		if (rel == 4)
 		{
-			if (Profile_Chip(strcat("fr_unblock", who), [x, y], [bw, hint * 1.9], "Unblock", hint, FALSE))
+			if (UK_Link(strcat("fr_unblock", who), [x, y], [bw, h], "Unblock", hint, SUI_THEME_MUTED))
 				Friends_Action("unblock", who);
 		}
-		else if (Profile_Chip(strcat("fr_del", who), [x, y], [bw, hint * 1.9], "Remove", hint, FALSE))
+		else if (UK_Link(strcat("fr_del", who), [x, y], [bw, h], "Remove", hint, SUI_THEME_MUTED))
 			Friends_Action("remove", who);
 	}
 	sui_list_view_end();

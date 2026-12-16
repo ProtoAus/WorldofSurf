@@ -8,6 +8,8 @@ string ms_pf_other;             // a player picked from the search; "" is me
 float  ms_pf_zoned;
 float  ms_back;                 // P1198: the screen a player click came from
 float  ms_inv;                  // the Inventory window is up
+float  ms_friends_pending;      // apply after Profile_Show resets the new player's tab
+float  ms_friends_drawn;        // suppress the second friends list even on a player's click frame
 string ms_bmap, ms_bstyle;     // P1198: the board a row click left, reopened on Back
 float  ms_btab, ms_btrack, ms_bleg, ms_btop;
 
@@ -15,7 +17,8 @@ void(string who) MStats_SetOther =
 {
 	if (ms_pf_zoned) strunzone(ms_pf_other);
 	ms_pf_other = ""; ms_pf_zoned = FALSE;
-	ms_inv = FALSE;
+	ms_inv = ms_friends_pending = FALSE;
+	pf_recent_tab = 0;
 	if (who != "" && who != MH_Me())
 	{
 		ms_pf_other = strzone(who); ms_pf_zoned = TRUE;
@@ -45,6 +48,14 @@ void() MStats_Open =
 	if (pf_rf_cm != pf_cm || pf_rf_cs != pf_cs) Profile_RowsAsk();
 	menu_screen = SCREEN_STATS;
 };
+
+void() MStats_OpenFriends =
+{
+	MStats_Open();
+	ms_friends_pending = TRUE;
+};
+
+float() MStats_FriendsUp = { return menu_screen == SCREEN_STATS && ms_friends_drawn; };
 
 // P2328: already a friend or asked (the held Friends rows; `who` an 8-hex mark, or a 12-hex handle's first 8).
 float(string who) MS_FriendOf =
@@ -100,7 +111,7 @@ void() MStats_Close =
 {
 	Profile_Reset();
 	sui_text_unfocus();
-	ms_inv = FALSE;
+	ms_inv = ms_friends_pending = ms_friends_drawn = FALSE;
 	menu_screen = ms_back;
 	ms_back = SCREEN_MAIN;
 	if (ms_bmap == "") return;
@@ -198,6 +209,11 @@ void(vector size) MStats_Draw =
 	acct_cl_is = (MH_Me() != "") ? 2 : 1;      // the menu knows only "has a player handle"
 	Profile_Frame();
 	if (who != "") Profile_Show(who);
+	if (ms_friends_pending)
+	{
+		ms_friends_pending = FALSE;
+		Profile_Page(3);
+	}
 	pad = 16; pic = 48; ttl = 24; tsz = 16; hint = 12;
 	fw = min(320, floor(size_x * 0.4)); fh = 30;
 	sui_style_panel('0 0 0', size, 12, 1);
@@ -246,11 +262,9 @@ void(vector size) MStats_Draw =
 	sui_fill([pad, y0], [size_x - pad * 2, 1], SUI_THEME_EDGE, 1, 0);
 
 	y0 = y0 + 12;
-	if (who == "")
-		sui_text([pad, y0 + hint], [tsz, tsz], "Link your Steam account on a lobby to have a World of Surf profile here.",
-		         COL_DIM, 1, 0);
-	else
-		Profile_DrawStats([pad, y0], [size_x - pad * 2, size_y - pad - y0], ttl, tsz, hint);
+	if (!me && pf_recent_tab == 3) Profile_Page(0);
+	Profile_DrawStats([pad, y0], [size_x - pad * 2, size_y - pad - y0], ttl, tsz, hint, me);
+	ms_friends_drawn = (me && pf_recent_tab == 3);
 	// The search's list LAST: over everything, and the element sui answers for.
 	if (!ms_inv)
 		Profile_Drop([size_x - pad - max(fw, tsz * 18), pad + fh + 4], max(fw, tsz * 18), tsz, hint);

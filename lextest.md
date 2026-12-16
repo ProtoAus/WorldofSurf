@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2407 Friends, history and Maps (16 Dec)
+
+- Check Friends beside Full stats and in your own profile. Compare hover and readability with the lobby player panel. With a friend online, open a chat and join them from their row.
+- Try sorting and scrolling a busy Recent records page. Check a row opens the right board, not Play or Demo. Are the one-line columns comfortable at your usual resolution?
+- In Maps, search `plar`, switch between Any, Staged and Linear, then clear the search. Try a mapper with both kinds of maps. The type stays selected but your usual browsing mode should return.
+
 ## P2406 Automatic missing texture reports (16 Dec)
 
 - Just play. After a fresh Source map load, missing content should leave a report under `ftesurf/data/missing/` without any command. No need to copy the console or post a log. If you see a warning, the map name and which install you used are enough to start a local investigation.

@@ -1076,7 +1076,8 @@ string(float row, float more) Sty_Facts =
 	st = (argv(MT_STAGES) != "-") ? stof(argv(MT_STAGES)) : -1;
 	bo = (argv(MT_BONUS) != "-") ? stof(argv(MT_BONUS)) : -1;
 	if (st > 0) s = strcat(s, ", ", more ? sprintf("%g stages", st) : "Staged");
-	else if (argv(MT_LINEAR) == "1") s = strcat(s, ", Linear");
+	else if (!strcmp(bufstr_get(ms_layout, row), "staged")) s = strcat(s, ", Staged");
+	else if (!strcmp(bufstr_get(ms_layout, row), "linear")) s = strcat(s, ", Linear");
 	if (more && bo >= 0) s = strcat(s, ", ", (bo == 0) ? "no bonuses" : sprintf("%g bonus%s", bo, (bo == 1) ? "" : "es"));
 	return s;
 };
@@ -1428,7 +1429,7 @@ void(vector pos, vector size, float L) Sty_Side =
 	// P1728: the mapper, tier/type/counts and the source tiers under the name; the picture gives way when the panel
 	// is too short for them and what follows (about 280 px: medals, best, a note)
 	row = Sty_MapRow(L, i);
-	au = (row >= 0) ? MapAuthor_Text(bufstr_get(ms_author, row)) : "";
+	au = (row >= 0) ? bufstr_get(ms_author, row) : "";
 	facts = Sty_Facts(row, TRUE);
 	src = Sty_Sources(row);
 	k = ((au != "") ? 1 : 0) + ((facts != "") ? 1 : 0) + ((src != "") ? 1 : 0);   // a QC string != is not 0/1

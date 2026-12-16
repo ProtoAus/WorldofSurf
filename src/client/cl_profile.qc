@@ -1979,7 +1979,22 @@ void(vector p, vector sz, float icon, string big, string note, string small, flo
 	UK_Icon(icon, [p_x + sz_x - hint - px, p_y + ceil(hint * 0.7)], px, col, (!strcmp(big, "--") || !strcmp(big, "0")) ? 0.45 : 1);
 };
 
-void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
+void(float page) Profile_Page =
+{
+	if (page < 0 || page == pf_recent_tab) return;
+	pf_recent_tab = page;
+	Recent_Clear();
+#ifdef MENU
+	if (page == 3)
+	{
+		if (mf_online_tab) MF_Cancel();
+		mf_online_tab = FALSE;
+		MF_Open();
+	}
+#endif
+};
+
+void(vector p, vector sz, float ttl, float tsz, float hint, float ownmenu = FALSE) Profile_DrawStats =
 {
 	local float i, x, y, w, tw, th, n, cols, rowh, lh, c0, c1, c2, c3, bw, at, r, retry;
 	local float tier, td, tof, rest, on, hot, cb, ch, wos, fn, fwr, fwrc, ft10, fmaps, chw;
@@ -1988,14 +2003,22 @@ void(vector p, vector sz, float ttl, float tsz, float hint) Profile_DrawStats =
 	local vector lp, col, bo, bs;
 
 	ch = ceil(hint * 1.9);
-	s = "Overview|Recent maps|Records";
-	i = UK_Segs("pf_recent", p, ch, s, 3, pf_recent_tab, hint, 14);
-	if (i >= 0 && i != pf_recent_tab)
+	s = ownmenu ? "Overview|Recent maps|Records|Friends" : "Overview|Recent maps|Records";
+	n = ownmenu ? 4 : 3;
+	Profile_Page(UK_Segs("pf_recent", p, ch, s, n, pf_recent_tab, hint, 14));
+	w = UK_SegsW(s, n, hint, 14) + hint;
+#ifdef MENU
+	if (ownmenu && pf_recent_tab == 3)
 	{
-		pf_recent_tab = i;
-		Recent_Clear();
+		MF_List(p + [0, ch + 6], sz - [0, ch + 6], 8);
+		return;
 	}
-	w = UK_SegsW(s, 3, hint, 14) + hint;
+	if (ownmenu && acct_cl_is != 2)
+	{
+		UK_Text(p + [0, ch + hint], hint, UK_Fit("Link Steam in a lobby to see your profile here.", sz_x, hint), SUI_THEME_DIM, 1);
+		return;
+	}
+#endif
 	if (pf_state == PFS_OK && pf_play_known && sz_x > w + hint * 6)
 	{
 		s = sprintf("%gh %gm played", floor(pf_play_seconds / 3600), floor(pf_play_seconds / 60) % 60);

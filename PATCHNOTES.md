@@ -21,6 +21,13 @@
 
 ## next
 
+### P2407 Find a mapper's maps and browse friends and history
+
+- Search Maps by map name or mapper, including co-creators. In Default, search across Surf, Bhop and Climb/KZ or choose one mode. Clear the search to return to your usual mode.
+- Pick Staged or Linear under Map type. Any includes maps whose type is unknown.
+- Open Friends beside Full stats on the main menu or from your own profile. Names and actions like Join and Message underline when you hover.
+- Recent maps and records now use one line per entry. Scroll, filter by Surf or Bhop and click headings to sort the current page. Click a row for its leaderboard. Play and Demo are separate links.
+
 ### P2406 Automatic missing texture reports
 
 - The game saves a local report in ftesurf/data/missing when a Source map has missing content. No console command needed. A clean reload clears the old report for that map.

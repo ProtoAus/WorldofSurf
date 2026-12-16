@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2407: Friends links, compact history tables, mapper search and map type (menu/client QC only).
 # P2406: automatically save missing texture diagnostics per Source map (HL2 plugin).
 # P2405: robot gait, ramp contacts, idle gestures, flyer and timed noclip routing (client/menu/server QC only).
 # P2404: surf_lodypreview's lights, movers and player-local beam resets (QC only).
@@ -1153,7 +1154,7 @@ commit   fbf0cc6e5960d4458fa0004c63eb0b849c4e56ec
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2406
-patch    2406
+patch    2407
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

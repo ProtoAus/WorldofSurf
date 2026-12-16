@@ -113,6 +113,27 @@ string(string s, float w, float sz) UK_Fit =
 	return strcat(substring(s, 0, UI_CharBytes(s, lo)), "..");
 };
 
+// Inline table actions: the cell is the hit target, only the ink gets an underline.
+// A drag off the link must not fire it (especially Remove and Join), or the row under it.
+float(string id, vector p, vector sz, string text, float ts, vector col, float live = TRUE, float a = 1) UK_Link =
+{
+	local float hot, w;
+	if (sz_x < 8 || sz_y < 1) return FALSE;
+	ts = Font_Px(ts);
+	text = UK_Fit(text, sz_x, ts);
+	if (live) sui_action_element(p, sz, id, sui_noop);
+	hot = (live && sui_is_hovered(id));
+	p = [floor(p_x + 0.5), floor(p_y + (sz_y - ts) * 0.5 + 0.5)];
+	if (hot)
+	{
+		col = SUI_THEME_ACCENT;
+		w = min(sz_x, ceil(UK_TextW(text, ts)));
+		sui_fill(p + [0, ts + 1], [w, 1], col, 1, 0);
+	}
+	UK_Text(p, ts, text, col, hot ? 1 : a);
+	return live && sui_is_released(id) && sui_is_clicked(id);
+};
+
 // A hairline across `w`.
 void(vector pos, float w) UK_Rule =
 {

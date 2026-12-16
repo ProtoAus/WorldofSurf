@@ -2,7 +2,7 @@
 """P2397: exercise the actual history request lifecycle under standalone qclib.
 
 No network or simulated clicks. Stub the clock, URI transport and JSON fields;
-the code choosing whether and when to ask is cl_recent.qc from this checkout.
+the request lifecycle and filtered row index are cl_recent.qc from this checkout.
 """
 import argparse
 from pathlib import Path
@@ -21,6 +21,20 @@ string query_seen;
 void(string s) puts = #1;
 string(string a, ...) strcat = #10;
 float(string a, string b) strcmp = #11;
+float(string a, string b) strcasecmp = #11; // lowercase fixture values
+string(string s) strdecolorize = { return s; };
+string(string s) strtolower = { return s; };
+string(string s, float start, float size) substring = {
+    if (s == "surf_z" || s == "surf_a") return "surf_";
+    if (s == "bhop_x") return "bhop_";
+    return s;
+};
+int(int root, float idx) json_get_child_at_index = { return 10i + (int)idx; };
+int(int row) Profile_JsonInteger = {
+    if (row == 10i) return 1400i;
+    if (row == 11i || row == 13i) return 1200i;
+    return 900i;
+};
 float(float a, float b) max = { return a > b ? a : b; };
 string(string name) cvar_string = { return "server"; };
 string(string fmt, string query, float limit, float start) sprintf = {
@@ -31,6 +45,7 @@ float(string url) Profile_Get = { asked += 1; return asked; };
 void(int root) json_free = {};
 int(string data) json_parse = { if (valid) return 1i; return 0i; };
 int(int root, string name) json_find_object_child = {
+    if (root >= 10i) return root;
     if (!strcmp(name, "v")) return 2i;
     if (!strcmp(name, "recent")) return valid == 2 ? 0i : 3i;
     if (!strcmp(name, "only")) return 4i;
@@ -43,6 +58,10 @@ float(int i) json_get_length = { return 1; };
 string(int i) json_get_string = {
     if (i == 3i) return "records";
     if (i == 4i) return "wr";
+    if (i == 10i) return "surf_z";
+    if (i == 11i) return "bhop_x";
+    if (i == 12i) return "surf_a";
+    if (i == 13i) return "agtricks";
     return "0123456789ab";
 };
 '''
@@ -70,7 +89,7 @@ void() main =
     if (recent_state != PFS_FAIL || recent_retry_at != 127 || recent_root) return;
     cltime = 127;
     Recent_Update();
-    if (asked != 4 || offset_seen != 12 || limit_seen != 12 || recent_req != 4) return;
+    if (asked != 4 || offset_seen != 12 || limit_seen != 32 || recent_req != 4) return;
     if (strcmp(query_seen, "server/api/board?recent=records&player=0123456789ab&only=wr")) return;
     valid = 1;
     Recent_Reply(0, "upgraded");
@@ -115,6 +134,23 @@ void() main =
     Recent_Update();
     if (asked != 10 || recent_state != PFS_FAIL) return;
     puts("PASS missing profile and malformed response stay quiet\\n");
+    recent_game = 1;
+    recent_sort = REC_MAP;
+    recent_scroll_y = 90;
+    Recent_Index(1i, 4, 0);
+    if (recent_visible != 2 || recent_order[0] != 2 || recent_order[1] != 0 || recent_scroll_y) return;
+    recent_game = 2;
+    recent_sort = REC_TIME;
+    Recent_Index(1i, 4, 1);
+    if (recent_visible != 2 || recent_order[0] != 1 || recent_order[1] != 3) return;
+    recent_reverse = 1;
+    recent_game = 0;
+    Recent_Index(1i, 4, 0);
+    if (recent_visible != 4 || recent_order[0] != 0 || recent_order[3] != 2) return;
+    recent_sort = REC_DATE;
+    Recent_Index(1i, 4, 0);
+    if (recent_order[0] != 3 || recent_order[3] != 0 || asked != 10) return;
+    puts("PASS page sort, filtering, stable ties and original row identity\\n");
 };
 '''
 
@@ -124,7 +160,9 @@ def main():
     ap.add_argument('--qcc', type=Path, required=True)
     ap.add_argument('--qcvm', type=Path, required=True)
     args = ap.parse_args()
-    recent = (CLIENT / 'cl_recent.qc').read_text().split('string() Recent_Error =', 1)[0]
+    source = (CLIENT / 'cl_recent.qc').read_text()
+    recent = source[:source.index('string() Recent_Error =')]
+    recent += source[source.index('#define REC_DATE'):source.index('void(vector p, float w, float h, float ts, string title,')]
     profile = (CLIENT / 'cl_profile.qc').read_text()
     definitions = '\n'.join(re.findall(r'^#define (?:PFS_\w+|PF_DEADLINE) .*', profile, re.M))
     header = (CLIENT.parent / 'defs/sv_defs.qc').read_text()
@@ -139,8 +177,8 @@ def main():
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
             print(result.stdout, end='')
             result.check_returncode()
-        if result.stdout.count('PASS ') != 3:
-            raise SystemExit('history lifecycle did not reach all three checkpoints')
+        if result.stdout.count('PASS ') != 4:
+            raise SystemExit('history test did not reach all four checkpoints')
 
 
 if __name__ == '__main__':

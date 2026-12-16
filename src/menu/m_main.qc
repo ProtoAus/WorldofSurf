@@ -491,7 +491,8 @@ strbuf ms_ksftier;
 strbuf ms_momtsrc; // Provenance of the selected MOM value, not a skipped suggestion.
 strbuf ms_modev;
 strbuf ms_meta;
-strbuf ms_author;       // P1178: mapmeta column 12, a token for MapAuthor_Text
+strbuf ms_author;       // P2407: decoded mapmeta column 12, shared by labels and search
+strbuf ms_layout;       // main track only: "staged", "linear", empty unknown
 
 /*
   ms_catv -- the GAMETYPE a map is filed under, one GC_* per map, as a string.
@@ -574,6 +575,8 @@ float  ui_pb_at;
 // The tier filter, ANDed with the gametype set.  0 = any; otherwise the tier.
 float  ms_tier;
 float  ms_applied_tier;
+float  ms_type, ms_applied_type, ms_type_for_race[4];
+float  ms_search_mode;     // temporary category bit while searching Default; zero searches all
 
 // One category at a time, intersected with tier, library and ruleset eligibility.
 float  ms_modes;
@@ -1408,6 +1411,16 @@ float() ui_modes_eff =
 	return ms_srcf == SRC_BIT_GS ? ms_mode_goldsrc : ms_modes;
 };
 
+// A mapper can have both Surf and Bhop maps. While searching, offer All
+// without overwriting the player's saved mode or changing ruleset eligibility.
+float() ui_search_modes = { return strcmp(ms_query, "") && !ms_race && ms_srcf != SRC_BIT_GS; };
+float() ui_filter_modes =
+{
+	if (!ui_search_modes()) return ui_modes_eff();
+	if (ms_search_mode) return ms_search_mode;
+	return ui_cat_bit(GC_SURF) | ui_cat_bit(GC_BHOP) | ui_cat_bit(GC_CLIMB);
+};
+
 float() ui_showall_eff = { return ms_race ? !ms_race_hide_incomplete : ms_showall; };
 
 /*
@@ -1629,17 +1642,20 @@ void() ui_meta_load =
 	if (ms_modev >= 0) buf_del(ms_modev);
 	if (ms_meta  >= 0) buf_del(ms_meta);
 	if (ms_author >= 0) buf_del(ms_author);
+	if (ms_layout >= 0) buf_del(ms_layout);
 	ms_tierv = buf_create();
 	ms_modev = buf_create();
 	ms_meta  = buf_create();
 	ms_author = buf_create();
+	ms_layout = buf_create();
 
 	for (i = 0; i < ms_count; i = i + 1)
 	{
 		bufstr_add(ms_tierv, "0", TRUE);
 		bufstr_add(ms_modev, "0", TRUE);
 		bufstr_add(ms_meta, "", TRUE);
-		bufstr_add(ms_author, "-", TRUE);
+		bufstr_add(ms_author, "", TRUE);
+		bufstr_add(ms_layout, "", TRUE);
 	}
 
 	pth = Mmm_MetaPath();       // P1099: the Pi's copy when it is the newer
@@ -1732,8 +1748,11 @@ void() ui_meta_load =
 			pg = ftos(HD_VPAGE + stof(argv(13)));
 			cl = argv(14);
 		}
-		if (n >= 13)
-			bufstr_set(ms_author, row, argv(12));
+		// Decode the byline once, not per keypress. A bonus count alone says
+		// nothing about the main track. KSF can flag stages without a count.
+		if (n >= 13) bufstr_set(ms_author, row, MapAuthor_Text(argv(12)));
+		if (stof(argv(4)) > 0 || !strcmp(argv(3), "0")) bufstr_set(ms_layout, row, "staged");
+		else if (!strcmp(argv(3), "1")) bufstr_set(ms_layout, row, "linear");
 		editpic = "-";
 		if (n >= 16 && (Mmm_EditPicOK(argv(15)) || argv(15) == key)) editpic = argv(15);
 		if (editpic != "-")
@@ -2537,7 +2556,8 @@ string(string uuid, float scrw) ui_bgpick;
 void(float row) ui_load_card =
 {
 	local string meta, s, au, mt, kt, uuid, want;
-	local float stages, bonus, linear;
+	local float stages, bonus;
+	local string layout;
 	ls_cardpage = ls_cardcell = -1;
 	if (ls_cardinfo != "")
 		strunzone(ls_cardinfo);
@@ -2553,7 +2573,8 @@ void(float row) ui_load_card =
 	if (row < 0)
 		return;
 	meta = bufstr_get(ms_meta, row);
-	stages = bonus = linear = -1;
+	stages = bonus = -1;
+	layout = bufstr_get(ms_layout, row);
 	// P1453: the map's own picture, as ui_map_backdrop picks one -- the browser's if it holds this
 	// map's, else the smallest local copy (the card is about 284x160 at 1080p), else the R2 copy online.
 	uuid = LS_Tok(meta, MT_UUID);
@@ -2594,7 +2615,6 @@ void(float row) ui_load_card =
 			ls_cardpage = stof(LS_Tok(meta, MT_PAGE));
 			ls_cardcell = stof(LS_Tok(meta, MT_CELL));
 		}
-		linear = (LS_Tok(meta, MT_LINEAR) != "-") ? stof(LS_Tok(meta, MT_LINEAR)) : -1;
 		stages = (LS_Tok(meta, MT_STAGES) != "-") ? stof(LS_Tok(meta, MT_STAGES)) : -1;
 		bonus = (LS_Tok(meta, MT_BONUS) != "-") ? stof(LS_Tok(meta, MT_BONUS)) : -1;
 	}
@@ -2602,9 +2622,9 @@ void(float row) ui_load_card =
 	kt = bufstr_get(ms_ksftier, row);
 	s = sprintf("MOM %s | CS:S %s", stof(mt) > 0 ? strcat("T", mt) : "-", stof(kt) > 0 ? strcat("T", kt) : "-");
 	if (stages > 0) s = sprintf("%s | %g stages", s, stages);
-	else if (linear == 1) s = strcat(s, " | linear");
+	else if (strcmp(layout, "")) s = strcat(s, " | ", layout);
 	if (bonus > 0) s = sprintf("%s, %g bonus", s, bonus);
-	au = MapAuthor_Text(bufstr_get(ms_author, row));
+	au = bufstr_get(ms_author, row);
 	if (au != "") s = strcat("by ", au, " | ", s);
 	if (Mgs_Row(row)) s = strcat("GoldSrc | ", Mgs_Kind(row),       // P1658: it has no tiers; its kind
 	                              (Mgs_Warn(row) != "") ? strcat(" | ", MGS_WARN_ESC, "warning: ", Mgs_Warn(row), " missing^7") : "");
@@ -3478,6 +3498,13 @@ float(float row) ui_race_keep =
 	return stof(bufstr_get(ms_catv, row)) == GC_AHOP;
 };
 
+float(float row, string q) ui_query_match =
+{
+	if (strstrofs(strtolower(bufstr_get(ms_name, row)), q) >= 0) return TRUE;
+	if (Mgs_Row(row)) return strstrofs(strtolower(Mgs_Show(row)), q) >= 0;
+	return strstrofs(strtolower(bufstr_get(ms_author, row)), q) >= 0;
+};
+
 void() ui_refilter =
 {
 	if (ms_view >= 0) buf_del(ms_view);
@@ -3486,7 +3513,9 @@ void() ui_refilter =
 	ms_nhidden = 0;
 
 	string q = strtolower(ms_query);
-	float modes = ui_modes_eff();
+	if (!strcmp(q, "")) ms_search_mode = 0;
+	float modes = ui_filter_modes();
+	string layout = ms_type == 1 ? "staged" : "linear";
 	// P1658: the GoldSrc rows are the list's last, and are walked only under their own
 	// library -- so "both", momentum and cs:s list what they did before those rows existed.
 	float gsl = (ms_srcf == SRC_BIT_GS);
@@ -3516,14 +3545,14 @@ void() ui_refilter =
 				if (bufstr_get(ms_enabled, stof(bufstr_get(ms_var, i))) == "0") continue;
 			}
 		}
-		if (q != "" && strstrofs(strtolower(bufstr_get(ms_name, i)), q) < 0 &&
-			(!gs || strstrofs(Mgs_Show(i), q) < 0))
+		if (ms_type && !gsl)
+		if (strcmp(bufstr_get(ms_layout, i), layout)) continue;
+		if (strcmp(q, ""))
+		if (!ui_query_match(i, q))
 		{
-			// ...unless it is the name of the build folded into this row.
-			if (ms_race || bufstr_get(ms_var, i) == "")
-				continue;
-			if (strstrofs(strtolower(bufstr_get(ms_name, stof(bufstr_get(ms_var, i)))), q) < 0)
-				continue;
+			// Either build's title or credits can find the one displayed row.
+			if (ms_race || bufstr_get(ms_var, i) == "") continue;
+			if (!ui_query_match(stof(bufstr_get(ms_var, i)), q)) continue;
 		}
 
 		// Either independently sourced tier matches; legacy collapsed values name neither.
@@ -3633,6 +3662,7 @@ void() ui_refilter =
 	}
 	ms_applied_query = ms_query;
 	ms_applied_tier  = ms_tier;
+	ms_applied_type  = ms_type;
 	ms_applied_modes = modes;
 	ms_applied_srcf  = ms_srcf;
 	ms_applied_showall = ui_showall_eff();
@@ -4029,9 +4059,11 @@ void(float race) ui_race_set =
 {
 	if (race == ms_race) return;
 	ms_tier_for_race[ms_race] = ms_tier;
+	ms_type_for_race[ms_race] = ms_type;
 	ms_library_for_race[ms_race] = ms_srcf;
 	ms_race = race;
 	ms_tier = ms_tier_for_race[race];
+	ms_type = ms_type_for_race[race];
 	ms_srcf = ms_library_for_race[race];
 	ms_selected = -1;
 };
@@ -4044,6 +4076,7 @@ void(float mask) ui_modes_set =
 	else if (ms_race == 2) ui_race_set(0);
 	if (ms_race) ms_mode_for_race[ms_race] = mask;
 	else if (ms_srcf == SRC_BIT_GS) ms_mode_goldsrc = mask;
+	else if (ui_search_modes()) ms_search_mode = mask;
 	else
 	{
 		ms_modes = mask;
@@ -8009,7 +8042,7 @@ float(vector pos, string id, string label, float on) ui_filter_chip =
 string(float group, float f) ui_filter_label =
 {
 	if (group == 0) return f == 0 ? "any" : ftos(f);
-	if (group == 1) return ui_mode_label(f);
+	if (group == 1) return f == FS_NMODES ? "All" : ui_mode_label(f);
 	if (group == 2) return ui_srcf_label(f);
 	if (group == 3) return f == 2 ? "installed" : (f ? "favourites" : "show all");
 	return f == 0 ? "tier" : (f == 1 ? "incomplete first" : "completed first");
@@ -8055,6 +8088,7 @@ void(float group, float f, float n) ui_filter_tip =
 	local string id;
 	id = ui_filter_id(group, f);
 	if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
+	if (group == 1 && f == FS_NMODES) sui_tooltip_for(id, "Search all Default modes: Surf, Bhop and Climb/KZ.", 2);
 	if (group == 2 && f == 3) sui_tooltip_for(id, "Half-Life 1, Adrenaline Gamer and CS 1.6 bhop and kz maps, on a list of their own: no tiers, zones or pictures yet.", 2);
 	else if (group == 2 && f == 0 && n > SRCF_NCHIPS) sui_tooltip_for(id, ms_race ? "All libraries supported by this ruleset." : "Momentum and CS:S maps together. GoldSrc has its own library stop.", 2);
 	else if (group == 2) sui_tooltip_for(id, "Momentum Mod's maps, or CS:S maps: by catalogue, not by folder.", 2);
@@ -8083,6 +8117,7 @@ float(float width, float y, float shortpanel) ui_map_filters =
 		heading = group == 0 ? "Tier" : (group == 1 ? "Mode" : (group == 2 ? "Library" : (group == 3 ? "Extra" : "SORT")));
 		n = group == 0 ? 11 : (group == 1 ? FS_NMODES : (group == 2 ? SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()) : 3));
 		if (group == 5) { heading = "GAMEMODE"; n = 4; }
+		if (group == 1 && ui_search_modes()) n++;
 		ui_filter_font(ui_font_display);
 		gw = stringwidth(heading, TRUE, sui_native_text_size(UI_MAP_FILTER_HEADING)) + 12;
 		ui_filter_font(ui_font_ui);
@@ -8113,10 +8148,15 @@ float(float width, float y, float shortpanel) ui_map_filters =
 		if (group == 1)
 		{
 			on = -1;
-			for (f = 0; f < n; f += 1)
-				if (ui_modes_eff() == ui_cat_bit(ui_mode_id(f))) on = f;
-			got = UK_Stops("cs_mode", [x, y], [sw, fh], labels, n, on, UI_MAP_STOP_FONT);
-			if (got >= 0 && !ui_join_busy()) ui_modes_set(ui_cat_bit(ui_mode_id(got)));
+			for (f = 0; f < FS_NMODES; f += 1)
+				if (ui_filter_modes() == ui_cat_bit(ui_mode_id(f))) on = f;
+			if (ui_search_modes() && !ms_search_mode) on = FS_NMODES;
+			got = UK_Stops("cs_mode", [x, y], [sw, fh], labels, n, on, sw / n < 72 ? 14 : UI_MAP_STOP_FONT);
+			if (got >= 0 && !ui_join_busy())
+			{
+				if (got == FS_NMODES) ms_search_mode = 0;
+				else ui_modes_set(ui_cat_bit(ui_mode_id(got)));
+			}
 			x += sw + 4;
 		}
 		if (group == 0)
@@ -8212,6 +8252,16 @@ void(vector screensize) screen_create =
 	float shortpanel = size_y < 440;
 	sui_text([16, shortpanel ? 5 : 12], SZ_HEAD, "Maps", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
+	// The title line has room even when the other filter groups wrap.
+	if (ms_srcf != SRC_BIT_GS)
+	{
+		local float tx, got;
+		tx = 16 + inner - UK_SegsW("Any|Staged|Linear", 3, 14, 16);
+		UK_TextR([tx - 10, shortpanel ? 9 : 16], 14, "Map type", COL_DIM, 1);
+		got = UK_Segs("cs_type", [tx, shortpanel ? 3 : 9], 28, "Any|Staged|Linear", 3, ms_type, 14, 16);
+		if (got >= 0) ms_type = got;
+		sui_tooltip_for("cs_type0", "Include maps with unknown type.", 2);
+	}
 	y = ui_map_filters(inner, shortpanel ? 34 : 48, shortpanel);
 	if (!ms_race && ms_srcf == SRC_BIT_GS) y = Mgs_ImportStrip(inner, y);
 
@@ -8246,7 +8296,7 @@ void(vector screensize) screen_create =
 
 	float lbw = max(120, stringwidth("leaderboard", TRUE, SZ_LABEL) + 16);
 	ui_field_sel("cs_search", [16, y + 20], [inner - lbw - 8, 28],
-	             ms_query, ms_query_cursor, "search maps...", sel);
+	             ms_query, ms_query_cursor, ms_srcf == SRC_BIT_GS ? "Search maps..." : "Search maps or mappers...", sel);
 	// The old search is selected, not wiped: typing replaces it and a
 	// double-click on it still selects all.  After the field, which would
 	// otherwise put the caret under the click.
@@ -8517,13 +8567,13 @@ void(vector screensize) screen_create =
 					Mgs_Card(rp, rs, nx, compact, real, on || hot, rid);
 				else
 				{
-					local float mn, mpage, mcell, mstages, mbonus, mlinear, cw, neww, pop, ax;
-					local string mtier, mktier, mnmf, sub, mode, dep, au;
+					local float mn, mpage, mcell, mstages, mbonus, cw, neww, pop, ax;
+					local string mtier, mktier, mnmf, sub, mode, dep, au, layout;
 					mn = tokenize(bufstr_get(ms_meta, real));
-					mpage = mcell = -1; mstages = mbonus = mlinear = -1;
+					layout = bufstr_get(ms_layout, real);
+					mpage = mcell = -1; mstages = mbonus = -1;
 					if (mn > MT_UUID)
 					{
-						mlinear = strcmp(argv(MT_LINEAR), "-") ? stof(argv(MT_LINEAR)) : -1;
 						mstages = strcmp(argv(MT_STAGES), "-") ? stof(argv(MT_STAGES)) : -1;
 						mbonus = strcmp(argv(MT_BONUS), "-") ? stof(argv(MT_BONUS)) : -1;
 						mpage = strcmp(argv(MT_PAGE), "-") ? stof(argv(MT_PAGE)) : -1;
@@ -8549,9 +8599,9 @@ void(vector screensize) screen_create =
 						sui_text([rp_x + nx + 4 + stringwidth(mnmf, TRUE, namesize), rp_y + ty], namesize,
 						         strcat(SUI_ESC_GOOD, "NEW"), COL_TEXT, 1, 0);
 					// P1178 (Lex): the author after the name, in what the name leaves.
-					au = MapAuthor_Text(bufstr_get(ms_author, real));
+					au = bufstr_get(ms_author, real);
 					if (au == "")
-						au = MapAuthor_Text(bufstr_get(ms_author, er));
+						au = bufstr_get(ms_author, er);
 					ax = nx + stringwidth(mnmf, TRUE, namesize) + neww + 10;
 					if (au != "" && cwn - (ax - nx) > 48)
 						sui_text([rp_x + ax, rp_y + ty + 3], '16 16 0',
@@ -8563,7 +8613,7 @@ void(vector screensize) screen_create =
 					mode = ui_row_mode(real);
 					if (strcmp(mode, "")) sub = strcat(sub, " | ", mode);
 					if (mstages > 0) sub = sprintf("%s | %g stages", sub, mstages);
-					else if (mlinear == 1) sub = strcat(sub, " | linear");
+					else if (strcmp(layout, "")) sub = strcat(sub, " | ", layout);
 					if (mbonus > 0) sub = sprintf("%s, %g bonus", sub, mbonus);
 					pop = ui_map_players(er);
 					if (pop >= 0) sub = sprintf("%s | %g playing", sub, pop);
@@ -8827,7 +8877,7 @@ void() m_init =
 
 	ms_name = ms_src = ms_lst = -1;
 	ms_tierv = ms_momtier = ms_ksftier = ms_momtsrc = ms_modev = ms_meta = ms_pbv = -1;
-	ms_author = -1;
+	ms_author = ms_layout = -1;
 	ms_catv = ms_pblob = -1;
 	ms_have = ms_new = ms_dlkb = -1;
 	ms_wr = ms_dltier = ms_dataq = ms_deps = -1;
@@ -8839,6 +8889,7 @@ void() m_init =
 	ms_compsort = ms_applied_compsort = 0;
 	ms_selected = -1;
 	ms_tier = ms_applied_tier = 0;
+	ms_type = ms_applied_type = ms_search_mode = 0;
 	// Both libraries, which is the state that lists everything.  Not saved, like
 	// the tier chips it sits beside and unlike the gametype set.
 	ms_srcf = ms_applied_srcf = 0;
@@ -9094,7 +9145,8 @@ void(vector screensize) m_draw =
 	// sui_text_input during the previous frame's draw, so comparing against
 	// the applied copy here is the cheapest place to notice.
 	if (ms_query != ms_applied_query || ms_tier != ms_applied_tier
-	    || ui_modes_eff() != ms_applied_modes || ms_srcf != ms_applied_srcf
+	    || ui_filter_modes() != ms_applied_modes || ms_srcf != ms_applied_srcf
+	    || ms_type != ms_applied_type
 	    || ui_showall_eff() != ms_applied_showall || ms_compsort != ms_applied_compsort
 	    || ms_favonly != ms_applied_favonly)
 		ui_refilter();
@@ -9673,6 +9725,7 @@ float(string cmd) m_consolecommand =
 		MC_Probe(); MCard_Probe(); MM_BcPanel("menu");
 		print(sprintf("ui_menu_probe: glass %g\n", sui_style_glass));
 		print(sprintf("browser_maps: selected %g frame %gx%g row %g list %g..%g name20 cards\n", ms_selected, ui_cs_size_x, ui_cs_size_y, ui_cs_rowheight, ui_cs_list_top, ui_cs_list_bottom));
+		print(sprintf("ui_menu_probe: type=%g modes=%g saved=%g\n", ms_type, ui_filter_modes(), ms_modes));
 		print(sprintf("ui_menu_probe: filters=%g large=%g friends=%g rows=%g maps=%g tier=%g scroll=%.1f\n",
 			cvar("ui_maps_filters"), cvar("ui_maps_large"), cvar("ui_maps_friends"), ui_cs_rows,
 			ms_viewcount, ms_tier, ms_scroll_y));

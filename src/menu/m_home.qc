@@ -613,6 +613,7 @@ float(float kind) Profile_KindPlace;
 float(float place) Profile_PlaceKind;
 float mh_sw_slide;
 
+void() MStats_OpenFriends;
 void(vector p, vector size) MH_Stats =
 {
 	local float target, i, tier, done, total, known, n, rows, cols, cw, th, gy, compact, fy, fh, cy, ph, gr, gc, countw, barw, x, srcw, kindw;
@@ -629,9 +630,11 @@ void(vector p, vector size) MH_Stats =
 	sui_push_frame(p, size);
 	// P1084: the whole panel opens hud_player's Stats page; the switch drawn later wins its clicks.
 	sui_action_element('0 0 0', size, "home_stats_open", sui_noop);
-	s = "Full stats";
-	sui_text([size_x - 16 - stringwidth(s, TRUE, '12 12 0'), 14], '12 12 0', s,
-	         sui_is_hovered("home_stats_open") ? COL_ACCENT : COL_DIM, 1, 0);
+	x = size_x - 16 - ceil(UK_TextW("Full stats", 12));
+	UK_Text([x, 14], 12, "Full stats", sui_is_hovered("home_stats_open") ? COL_ACCENT : COL_DIM, 1);
+	x -= 22 + ceil(UK_TextW("Friends", 12));
+	if (UK_Link("home_friends", [x, 7], [UK_TextW("Friends", 12) + 6, 26], "Friends", 12, COL_TEXT))
+		MStats_OpenFriends();
 	sui_text('16 10 0', compact ? '20 20 0' : SZ_HEAD, "Your stats", COL_ACCENT, 1, 0);
 	note = "";
 	if (!MF_Online()) note = "Online stats off";
@@ -639,7 +642,7 @@ void(vector p, vector size) MH_Stats =
 	else if (mh_state == 1 || mh_req) note = "Updating...";
 	else if (MH_Me() == "") note = "Link or finish a WOS run";
 	else if (!mh_native) note = "WOS service update pending";
-	sui_text([180, 14], '12 12 0', ui_fit_text(note, size_x - 196 - stringwidth("Full stats", TRUE, '12 12 0') - 12, '12 12 0'), COL_DIM, 1, 0);
+	if (x > 214) UK_Text([180, 14], 12, UK_Fit(note, x - 194, 12), COL_DIM, 1);
 	cw = floor((size_x - 32 - 18) / 4);
 	for (i = 0; i < 4; i = i + 1)
 	{
@@ -741,6 +744,7 @@ vector(vector size) MH_ContentSize =
 	return [size_x - min(400, max(260, floor(size_x * 0.28))) - 12, size_y];
 };
 
+float() Profile_BoardNavigate;
 void(vector screensize) screen_home =
 {
 	local vector size, p, grid, content;
@@ -748,7 +752,8 @@ void(vector screensize) screen_home =
 	size = screensize;
 	p = '0 0 0';
 	mh_canvas = size;
-	content = MH_ContentSize(size); left = content_x;
+	content = ui_sidebar_visible() ? MH_ContentSize(size) : size;
+	left = content_x;
 	count = Lob_Count() + MH_TourCount(); if (count < 1) count = 12;
 	sh = min(252, max(210, floor(size_y * 0.27)));
 	lh = size_y - sh - 12;
@@ -756,6 +761,7 @@ void(vector screensize) screen_home =
 	mh_lcols = grid_x; mh_lrows = grid_y; mh_lheight = grid_z;
 	MH_Lobbies(p, [left, lh]);
 	MH_Stats(p + [0, lh + 12], [left, size_y - lh - 12]);
+	if (mh_recent && Profile_BoardNavigate()) Mlb_PollRequest();
 };
 
 void(vector size) MH_Sidebar =
@@ -767,6 +773,13 @@ void(vector size) MH_Sidebar =
 	fh = floor((size_y - 12) * 0.58);
 	mh_canvas = size; mh_content_size = content;
 	mh_sidebar_pos = [left + 12, 0]; mh_sidebar_size = [right, size_y];
+	// The profile already owns mf_list. Give its messages the full rail.
+	if (MStats_FriendsUp())
+	{
+		mh_friends_height = 0; mh_chat_height = size_y;
+		MC_Panel(mh_sidebar_pos, mh_sidebar_size, TRUE);
+		return;
+	}
 	mh_friends_height = fh; mh_chat_height = size_y - fh - 12;
 	if (mf_online_tab) MF_OnlineDraw(p + [left + 12, 0], [right, fh]);
 	else if (mf_linkstate < 0)
