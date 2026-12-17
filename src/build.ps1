@@ -215,6 +215,8 @@ if ($NoDeploy) {
     New-Item -ItemType Directory -Path $NoDeployDir | Out-Null
     Ok "NoDeploy QC outputs: $NoDeployDir"
 }
+$gameVersion = if ($ReleaseVersion) { $ReleaseVersion } else { (Get-Content -LiteralPath (Join-Path $SurfDir 'VERSION') -Raw).Trim() }
+if ($gameVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid game source VERSION' }
 Push-Location $SrcDir
 try {
     foreach ($src in @('sv_progs.src', 'cl_progs.src', 'm_progs.src')) {
@@ -234,12 +236,12 @@ try {
             Copy-Item -LiteralPath $controlSrc -Destination (Join-Path $NoDeployDir $src)
             $qcArgs = @('-max_strings', '4194304', '-srcfile', (Split-Path $controlSrc -Leaf))
         }
-        if ($src -eq 'cl_progs.src' -and $omitArrayDefs) { $qcArgs += '-Fomitarraydefs' }
+        if ($src -eq 'cl_progs.src') {
+            if ($omitArrayDefs) { $qcArgs += '-Fomitarraydefs' }
+            $qcArgs += "-DHUD_RELEASE_VERSION=`"$gameVersion`""
+        }
         if ($src -eq 'm_progs.src') {
-            # This is the compiled menu version, not an install-integrity verdict.
-            $menuVersion = if ($ReleaseVersion) { $ReleaseVersion } else { (Get-Content -LiteralPath (Join-Path $SurfDir 'VERSION') -Raw).Trim() }
-            if ($menuVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid menu source VERSION' }
-            $qcArgs += "-DUI_MENU_VERSION=`"$menuVersion`""
+            $qcArgs += "-DUI_MENU_VERSION=`"$gameVersion`""
             # A local feature menu must not auto-repair itself back to a release.
             # release.ps1 supplies -ReleaseVersion; published menus retain auto-install.
             $menuDevelopment = if ($ReleaseVersion) { 0 } else { 1 }
@@ -707,7 +709,7 @@ Ok "csprogs.dat  $((Get-Item "$ProgsDir\csprogs.dat").Length) bytes"
 if ($PassThru) {
     [pscustomobject]@{
         kind = 'ftesurf-build'
-        release_version = $menuVersion
+        release_version = $gameVersion
         qc = [ordered]@{ 'qwprogs.dat' = (Join-Path $ProgsDir 'qwprogs.dat'); 'csprogs.dat' = (Join-Path $ProgsDir 'csprogs.dat'); 'menu.dat' = (Join-Path $ProgsDir 'menu.dat') }
         native_release = $(if ($Engine) { $ReleaseDir } else { '' })
     }

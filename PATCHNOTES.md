@@ -39,6 +39,10 @@
 
 - Fixed linked portals that looked empty or black from some parts of the room.
 
+### P2426 See when your game needs an update
+
+- If you're running an older version, Map Info shows your version in red, the newer version beside it and how to update.
+
 ### P2425 Cleaner Maps, Story and Event screens
 
 - Removed duplicate titles. Players requests standings on the first visit, and ranking choices wrap before the chat panel.

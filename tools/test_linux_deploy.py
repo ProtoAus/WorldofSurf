@@ -40,6 +40,9 @@ class LinuxDeploy(unittest.TestCase):
         game.mkdir()
         (src / 'build.ps1').write_bytes(source if source is not None else BUILD.read_bytes())
         (src.parent / 'VERSION').write_text('0.1.48\n')
+        (src.parent / 'tools').mkdir()
+        shutil.copyfile(ROOT / 'tools/qcframes.py', src.parent / 'tools/qcframes.py')
+        (src / 'fixture.qc').write_text('float fixture_global;\n')
         for manifest, output in (('sv', 'qwprogs'), ('cl', 'csprogs'), ('m', 'menu')):
             (src / (manifest + '_progs.src')).write_text('../ftesurf/' + output + '.dat\n')
             (game / (output + '.dat')).write_text('previous installed bytes\n')
@@ -56,7 +59,8 @@ else:
     manifest = Path(sys.argv[sys.argv.index('-srcfile') + 1])
     output = Path(manifest.read_text(encoding='utf-8-sig').splitlines()[0])
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text('synthetic QC output\\n')
+    # Minimal v6 header with empty tables for the real post-build frame check.
+    output.write_bytes(bytes([6]) + bytes(59))
 ''')
         compiler.chmod(0o755)
         self.env['FAKE_CC_CALLS'] = str(self.home / 'compiler-calls.jsonl')
@@ -83,8 +87,18 @@ else:
         self.assertEqual(len(calls), 4)
         self.assertTrue(all(c[0] == str(compiler) for c in calls))
         self.assertIn('-Fomitarraydefs', calls[2])
+        self.assertIn('-DHUD_RELEASE_VERSION="0.1.48"', calls[2])
         self.assertIn('-DUI_MENU_VERSION="0.1.48"', calls[3])
         self.assertIn('-DUI_MENU_DEVELOPMENT=1', calls[3])
+
+    def test_release_bump_reaches_both_lobby_hud_and_local_menu(self):
+        src, _, _ = self.fixture()
+        result = run_ps(['-File', str(src / 'build.ps1'), '-NoDeploy', '-ReleaseVersion', '0.1.100'], self.env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = [json.loads(line) for line in Path(self.env['FAKE_CC_CALLS']).read_text().splitlines()]
+        self.assertIn('-DHUD_RELEASE_VERSION="0.1.100"', calls[2])
+        self.assertIn('-DUI_MENU_VERSION="0.1.100"', calls[3])
+        self.assertIn('-DUI_MENU_DEVELOPMENT=0', calls[3])
 
     def test_engine_override_and_unix_compiler_ignore_windows_executable(self):
         src, _, compiler = self.fixture()
