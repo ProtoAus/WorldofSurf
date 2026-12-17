@@ -29,6 +29,12 @@
 
 - Fixed linked portals that looked empty or black from some parts of the room.
 
+### P2425 Cleaner Maps, Story and Event screens
+
+- Removed duplicate titles. Players requests standings on the first visit, and ranking choices wrap before the chat panel.
+- Maps filters use underlined text and a consistent label size. Set ui_maps_switches 1 for sliding dots and toggles, or 0 to switch back.
+- Library now says All and includes matching GoldSrc maps alongside Momentum and CS:S.
+
 ### P2424 Sort your inventory and bank spare gear
 
 - Drag items to arrange two inventory pages. Hold over a page number to switch while dragging. Show the bank underneath to put things away. The game remembers your layout on this computer.

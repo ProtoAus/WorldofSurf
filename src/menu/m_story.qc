@@ -858,7 +858,9 @@ void() Sty_Poll =
 		Sty_AskList();
 	if (sty_lst == STY_OK && sty_pst != STY_ASK && sty_who != "" && time - sty_pat > STY_FRESH)
 		Sty_AskProg();
-	if (sty_tab == STY_TABS - 1 && sty_kst != STY_ASK && (sty_kfor != sty_plist || time - sty_kat > STY_FRESH))
+	// On first open, the zero-initialized list and timestamp aren't a cached reply.
+	if (sty_tab == STY_TABS - 1 && sty_kst != STY_ASK)
+	if (sty_kst == STY_IDLE || sty_kfor != sty_plist || time - sty_kat > STY_FRESH)
 		Sty_AskPlayers(sty_plist);
 };
 
@@ -1511,7 +1513,7 @@ void(vector pos, vector size, float L) Sty_Side =
 
 void(vector pos, vector size) Sty_Players =
 {
-	local float idx, n, t, open, g, s, b, pt, x;
+	local float idx, n, t, open, g, s, b, pt, x, scorex;
 	local string who, av, nm, rid, col;
 	local vector rp, rs;
 
@@ -1558,11 +1560,14 @@ void(vector pos, vector size) Sty_Players =
 		else
 			sui_roundbox([x, rp_y + 6], '32 32 0', 6, COL_ROW, 1);
 		col = !strcmp(who, sty_me) ? " ^2(you)" : "";
-		sui_text([x + 44, rp_y + 13], SZ_ROW, strcat(ui_fit_text(nm, rs_x - 460, SZ_ROW), col), COL_TEXT, 1, 0);
+		// Reserve space for the score before fitting the name, including the (you) tag.
+		scorex = rp_x + rs_x - (rs_x >= 600 ? 424 : 140);
+		sui_text([x + 44, rp_y + 13], SZ_ROW, strcat(ui_fit_text(nm, scorex - x - 52 - stringwidth(col, TRUE, SZ_ROW), SZ_ROW), col), COL_TEXT, 1, 0);
 		Font_Set(ui_font_display);
-		sui_text([rp_x + rs_x - 400, rp_y + 10], SZ_HEAD, ftos(t), STY_GOLD, 1, 0);
+		sui_text([scorex, rp_y + 10], SZ_HEAD, ftos(t), STY_GOLD, 1, 0);
 		Font_Set(ui_font_ui);
-		sui_text([rp_x + rs_x - 330, rp_y + 15], SZ_LABEL, sprintf("chapter %g", open), COL_DIM, 1, 0);
+		sui_text([scorex + 58, rp_y + 15], SZ_LABEL, sprintf("Chapter %g", open), COL_DIM, 1, 0);
+		if (rs_x < 600) continue;
 		Sty_Pip([rp_x + rs_x - 264, rp_y + 15], 3, 1, 1);
 		sui_text([rp_x + rs_x - 244, rp_y + 14], SZ_LABEL, ftos(pt), COL_TEXT, 1, 0);
 		Sty_Pip([rp_x + rs_x - 210, rp_y + 15], 2, 1, 1);
@@ -1591,7 +1596,6 @@ void(vector screensize) screen_story =
 	size = screensize;
 	pos = '0 0 0';
 	sui_style_panel(pos, size, 12, 1);
-	if (!ste_open) sui_text([pos_x + 16, pos_y + 12], SZ_HEAD, "story", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
 
 	// QC evaluates both sides of &&. Only draw an open editor here; the
@@ -1608,36 +1612,45 @@ void(vector screensize) screen_story =
 	{
 		if (k < STY_LISTS && k >= sty_n) continue;
 		rid = strcat("sty_tab", ftos(k));
-		x = x + ui_chip([x, 48], rid, k < STY_LISTS ? sty_ltitle[k] : "Players", sty_tab == k) + 8;
+		x = x + ui_chip([x, 12], rid, k < STY_LISTS ? sty_ltitle[k] : "Players", sty_tab == k) + 8;
 		if (sui_is_released(rid)) sty_tab = k;
 	}
+	y = 12;
 	if (sty_tab == STY_TABS - 1)
 	{
 		x = x + 24;
+		// Keep the ranking choices together when sharing the shell with chat.
+		n = x;
+		for (k = 0; k < sty_n; k += 1) n += ui_chip_w(strcat("Rank by ", sty_ltitle[k])) + 8;
+		if (n > size_x - 8) { x = 16; y += 32; }
 		for (k = 0; k < sty_n; k = k + 1)
 		{
 			rid = strcat("sty_rank", ftos(k));
-			x = x + ui_chip([x, 48], rid, strcat("rank by ", sty_ltitle[k]), sty_plist == k) + 8;
+			msg = strcat("Rank by ", sty_ltitle[k]);
+			if (x + ui_chip_w(msg) > size_x - 16) { x = 16; y += 32; }
+			x = x + ui_chip([x, y], rid, msg, sty_plist == k) + 8;
 			if (sui_is_released(rid)) sty_plist = k;
 		}
 	}
 	// Whose ladder is shown, and the way back to your own.
+	y += 36;
 	if (sty_who != "" && strcmp(sty_who, sty_me))
 	{
-		msg = strcat("viewing ^7", sty_whoname == "" ? "a player" : sty_whoname);
-		if (ui_button("sty_mine", [size_x - 16 - 120, 10], [120, 30], sty_me != "" ? "My story" : "Close"))
+		msg = strcat("Viewing ^7", sty_whoname == "" ? "a player" : sty_whoname);
+		if (ui_button("sty_mine", [size_x - 136, y - 6], [120, 28], sty_me != "" ? "My story" : "Close"))
 			Sty_View(sty_me);
-		sui_text([16, 74], SZ_LABEL, ui_fit_text(msg, size_x - 32, SZ_LABEL), SUI_THEME_ACCENT2, 1, 0);
+		sui_text([16, y], SZ_LABEL, ui_fit_text(msg, size_x - 164, SZ_LABEL), SUI_THEME_ACCENT2, 1, 0);
 	}
 	else if (sty_previewuntil > 0)
-		sui_text([16, 74], SZ_LABEL, ui_fit_text("Provisional progress - confirming...", size_x - 32, SZ_LABEL), SUI_THEME_WARN, 1, 0);
+		sui_text([16, y], SZ_LABEL, ui_fit_text("Provisional progress - confirming...", size_x - 32, SZ_LABEL), SUI_THEME_WARN, 1, 0);
 	else if (sty_note != "" && time - sty_notet < 8)
-		sui_text([16, 74], SZ_LABEL, ui_fit_text(sty_note, size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
+		sui_text([16, y], SZ_LABEL, ui_fit_text(sty_note, size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
 	else if (sty_me == "" && sty_mphase == 0)
-		sui_text([16, 74], SZ_LABEL, ui_fit_text("Finish a run on a lobby and your medals start here.", size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
+		sui_text([16, y], SZ_LABEL, ui_fit_text("Finish a run on a lobby and your medals start here.", size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
+	else y -= 24;
 	if (sty_tab < sty_n) Ste_Draw(size, sty_tab);
 
-	y = 92;
+	y += 24;
 	by = size_y - 46;
 	if (sty_tab == STY_TABS - 1)
 	{

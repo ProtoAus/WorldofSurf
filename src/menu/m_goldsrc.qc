@@ -625,8 +625,9 @@ float(float width, float y) Mgs_ImportStrip =
 	if (!Mgs_CanImport())
 		return y;
 	label = mgs_importstate == 1 ? "Importing..." : "Import local maps";
-	w = UK_ToggleW(label, UI_MAP_FILTER_FONT, UI_MAP_FILTER_H);
-	if (UK_Toggle("cs_gsimport", [16, y], UI_MAP_FILTER_H, label, UI_MAP_FILTER_FONT, FALSE, mgs_importstate != 1))
+	// Import starts an action, not a filter with an on/off state.
+	w = ceil(UK_TextW(label, UI_MAP_FILTER_FONT)) + 24;
+	if (UK_ButtonEx("cs_gsimport", [16, y], [w, UI_MAP_FILTER_H], label, UI_MAP_FILTER_FONT, UK_PLAIN, mgs_importstate != 1, FALSE))
 		Mgs_ImportStart();
 	sui_tooltip_for("cs_gsimport", "Scan map folders and ZIP/RAR archives in downloads/goldsrc (archives go in zipfiles). Imports are local practice only.", 2);
 	msg = "";
