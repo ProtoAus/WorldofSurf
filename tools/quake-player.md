@@ -27,6 +27,12 @@ Use `cl_surf_camera 1`. The centred defaults are `chase_back 96`, `chase_right 0
 
 Quick opposite strafes cancel part of the stride instead of repeatedly snapping the swinging foot from one side to the other. Holding a direction restores the full step. The prop follows the wrist in front of the torso even at steep pitch.
 
+### Two-handed poses and flashes
+
+The robot turns its left shoulder forward to carry the Scout and Portal props close to the chest. The Scout's left palm rests under the fore-end and releases for reloads. Ranged poses follow view pitch up to 48°, then ease to a maximum of 58°. At extreme angles the prop no longer points exactly along the sight line. The camera, input and actual shot are unchanged.
+
+Both views use the mounted CS:S muzzle texture. `cl_weapon_muzzleflash 0` turns it off independently of the wall effects. There is no flash for the silenced USP. Compare both camera modes with `exec cfg/test/p2418pose.cfg` on a fresh solo `surf_pools`.
+
 ### Flight and carried models
 
 The ghost's tail and arms follow travel (including climbing and diving), not just mouse turns. Stop to see the idle breathing and glances. Noclip shares the motion, not the transparency.

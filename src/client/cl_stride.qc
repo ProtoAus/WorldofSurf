@@ -534,7 +534,11 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	// Both IK chains are now relative to the pelvis. Carry them back
 	// into the look frame as a unit, including the crouched seat offset.
 	chest = bound(-62, twist * (e.rm_held ? 0.68 : 0.42), 62);
-	if (twist)
+	// Bring the support shoulder forward instead of reaching across a
+	// square chest. The neck below counter-turns; feet keep their heading.
+	if (e.rm_held == FS_WEAPON_SCOUT) chest = 0.9 * twist - 35;
+	else if (PG_IsWeapon(e.rm_held)) chest = 0.8 * twist - 17;
+	if (twist || chest)
 	{
 		makevectors([0, -twist, 0]);
 		hip = v_forward * hip_x - v_right * hip_y + v_up * hip_z;

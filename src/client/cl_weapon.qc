@@ -12,7 +12,8 @@ float wp_css_mountnext, wp_wantlegacy, wp_legacy_next, wp_legacy_failed, wp_lega
 float wp_mode, wp_burstleft, wp_burstat, wp_kick, wp_kickvel, wp_kickdt;
 float wp_zoom, wp_scopepending, wp_rezoomat, wp_drawstarts;
 entity wp_flashent;
-float wp_flashuntil, wp_flashroll, wp_flashes, wp_muzzletag, wp_flashshot;
+#define WP_FLASH_TIME 0.04
+float wp_flashuntil, wp_flashroll, wp_flashes, wp_muzzletag, wp_flashshot, wp_flashretry;
 vector wp_muzzleorg;
 vector wp_facing, wp_motionbody, wp_motionorg, wp_motionang;
 // Existing DPEF_NOGUNBOB: replace Quake weapon-matrix bob for this entity only.
@@ -446,7 +447,7 @@ void() WP_Muzzle =
 	if (wp_weapon == FS_WEAPON_USP && WP_Silenced()) return;
 	if (wp_flashshot == wp_shots) return;
 	wp_flashshot = wp_shots;
-	wp_flashuntil = cltime + 0.04;
+	wp_flashuntil = cltime + WP_FLASH_TIME;
 	wp_flashroll = random() * 360;
 	wp_flashes = wp_flashes + 1;
 };
@@ -462,24 +463,38 @@ vector() WP_MuzzlePoint =
 	return org;
 };
 
-void() WP_FlashFrame =
+// CS:S sprites/muzzleflash4 points at effects/muzzleflash4. Share the
+// mounted artwork, not the viewmodel transform or its depth override.
+void(vector org, float size, float roll, float fade, float flags) WP_DrawFlash =
 {
-	if (cltime >= wp_flashuntil || wp_muzzletag <= 0) return;
 	if (!wp_flashent)
 	{
+		if (cltime < wp_flashretry) return;
+		if (!QP_Exists("materials/effects/muzzleflash4.vtf"))
+		{
+			wp_flashretry = cltime + 2;
+			return;
+		}
 		wp_flashent = spawn();
 		precache_model("models/ftesurf/muzzle.md3");
 		setmodel(wp_flashent, "models/ftesurf/muzzle.md3");
 		wp_flashent.forceshader = shaderforname("ftesurf/muzzleflash", "{\nprogram default2d\nsort additive\ncull none\n{ map materials/effects/muzzleflash4.vtf\nblendfunc add\nrgbgen entity\nalphagen entity\n}\n}\n");
 	}
-	wp_flashent.origin = WP_MuzzlePoint();
-	wp_flashent.angles = [0, 0, wp_flashroll];
-	wp_flashent.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
-	wp_flashent.effects = WP_EF_NOGUNBOB;
-	wp_flashent.scale = 1.75;
-	wp_flashent.alpha = bound(0, (wp_flashuntil - cltime) / 0.04, 1);
+	wp_flashent.origin = org;
+	wp_flashent.angles = [0, 0, roll];
+	wp_flashent.renderflags = flags | RF_NOSHADOW;
+	wp_flashent.effects = (flags & RF_VIEWMODEL) ? WP_EF_NOGUNBOB : 0i;
+	wp_flashent.scale = size;
+	wp_flashent.alpha = bound(0, fade, 1);
 	wp_flashent.colormod = '1 1 1';
+	if (flags & RF_USEAXIS) makevectors(getproperty(VF_ANGLES) + [0, 0, roll]);
 	addentity(wp_flashent);
+};
+
+void() WP_FlashFrame =
+{
+	if (cltime >= wp_flashuntil || wp_muzzletag <= 0) return;
+	WP_DrawFlash(WP_MuzzlePoint(), 1.75, wp_flashroll, (wp_flashuntil - cltime) / WP_FLASH_TIME, RF_VIEWMODEL | RF_DEPTHHACK);
 };
 
 void(float timestamp, int code, string data) WP_Event =

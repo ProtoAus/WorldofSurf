@@ -21,6 +21,12 @@
 
 ## next
 
+### P2418 Robot arms and two-handed poses
+
+- Robots now raise and lower their whole arm. The pose eases to a stop near the limits without restricting where you can look.
+- Portal props sit upright and closer to the chest. The Scout rests on the forward hand.
+- The robot and first-person view now use the same mounted CS:S muzzle sprite.
+
 ### P2417 Spray cans and the Beta House
 
 - Start with Red. Open Story chapters 2 to 7 for Green, Blue, Cyan, Magenta, Yellow and Black. Chapter 9 adds Rainbow, which changes colour as you spray.

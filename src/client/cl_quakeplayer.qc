@@ -24,7 +24,8 @@ float rm_articulated, rm_neck, rm_arm, rm_tail_mi, rm_tail_checked;
 .vector rm_flow, rm_lag;
 void(entity e, vector travel, float dt) RM_Drift;
 .float rm_held, rm_propmi, rm_legacy, rm_holdwire, rm_reloadat, rm_support, rm_alt, rm_flash;
-.vector rm_grip, rm_point, rm_proptip;
+.float rm_flashroll;
+.vector rm_grip, rm_point;
 void(entity e, float visible) RM_Equip;
 void(entity e, float pitch) RM_Grip;
 void(entity e) RM_ShowProp;
@@ -510,7 +511,7 @@ void(entity e, vector look) QP_SpatialShot =
 	local string sample;
 	volume = bound(0, cvar("cl_ragdoll_sfx"), 1) * bound(0, cvar("cl_weapon_sfx"), 1);
 	// Missing cosmetic props mustn't suppress a real contact. Only the
-	// wrist flash needs a matching model (checked by RM_ShowProp).
+	// muzzle flash needs a matching model (checked by RM_ShowProp).
 	if (qp_ragman && !e.rm_tail) RM_ShotFX(e, look, volume);
 	if (!volume) return;
 	sample = QP_ShotSound(e);

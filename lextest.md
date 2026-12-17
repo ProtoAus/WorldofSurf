@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2418 Robot arms and two-handed poses (17 Dec)
+
+- In a fresh solo `surf_pools`, run `exec cfg/test/p2418pose.cfg`. Compare both Portal shells to the robot under different lighting. Look for one claw above, two below, and space between visor and shell.
+- Check the Scout from the left (`chase_right -36`) as well as the right. Look up, down and sideways while crouching or strafing. Does the palm stay under the fore-end, leaving it for reloads? Check a friend's pose too.
+- Try the Glock in both views. Check the brief flash at the tip, including burst mode, and no flash for a silenced USP or `cl_weapon_muzzleflash 0`.
+
 ## P2417 Cans and Beta House (17 Dec)
 
 - With a linked account in a lobby, check Player > Inventory against your Story and Events chapters. Click a can, paint a stripe, reconnect and try it again. Can you tell the cool pastels apart? Try Rainbow without releasing Paint.

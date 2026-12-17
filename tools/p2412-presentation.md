@@ -1,5 +1,11 @@
 # Robot carry, flight and shot presentation (P2412)
 
+## P2418 update: held props
+
+The two Portal world models aren't interchangeable. In bind space the original's upper claw is on −X and its barrel faces −Z. The sequel uses +Y and +Z respectively. Only these mounted shells get the brightness adjustment. The local stand-in keeps its original axes and colour.
+
+The robot uses the same mounted `effects/muzzleflash4` texture as first person, matching the base texture in the local CS:S `sprites/muzzleflash4` material. The Glock, USP and Scout world meshes have `muzzle_flash` at the `ValveBiped.flash` bone origin. Apply the submitted, scaled model axes **once** to that bind position: `gettaginfo` uses entity angles, not `RF_USEAXIS`. The sprite faces the viewer with normal world depth, not the first-person depth override. The 40 ms duration, scale and rotation are local presentation choices, not a claim of particle-system parity.
+
 ## P2416 update: material-aware impacts
 
 The first-person and robot paths now call the same presentation helper for ordinary ranged contacts. It uses the same render-face lookup and `$surfaceprop` cache as footsteps. Concrete/tile uses flecks and dust, metal uses streaks, wood uses chips, glass uses shards and a cracked decal, and loose soil gets a dust puff without a hard-surface mark. Knife and Portal effects are separate. Surface sounds fall back to concrete when the requested sample is missing.

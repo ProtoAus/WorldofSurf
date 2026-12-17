@@ -116,11 +116,13 @@ void(entity e, float pitch) RM_Grip =
 {
 	local float w, skel, age, duration, recoil, reload, reach, swing, yaw, two, cycle, assist, hand;
 	local vector a, b, grip, goal, f, u, side, palm, support, centre;
-	local float steep, lower, reachlimit;
+	local float excess, scout;
 	w = e.rm_held;
 	recoil = reload = swing = yaw = cycle = assist = 0;
 	skel = e.skeletonindex;
-	two = (PG_IsWeapon(w) || w == FS_WEAPON_SCOUT);
+	scout = (w == FS_WEAPON_SCOUT);
+	two = (PG_IsWeapon(w) || scout);
+	support = '0 0 0';
 	a = skel_get_boneabs(skel, rm_arm + 3);
 	b = skel_get_boneabs(skel, rm_arm);
 	if (e.rm_reloadat)
@@ -161,25 +163,44 @@ void(entity e, float pitch) RM_Grip =
 	// requested target); the left hand can release it on a left-side bank.
 	pitch += 25 * reload - 6 * recoil;
 	if (w == FS_WEAPON_KNIFE) pitch += 24 - 31 * swing;
+	else
+	{
+		// Follow the view 1:1 to 48 degrees, then ease to a stop at 58.
+		// The eyes, camera and actual shot still get the full view pitch.
+		excess = bound(0, fabs(pitch) - 48, 20);
+		pitch = bound(-48, pitch, 48) + (pitch < 0 ? -1 : 1) * excess * (1 - excess / 40);
+	}
 	yaw += 16 * reload;
 	makevectors([pitch, yaw, -24 * reload]);
 	f = v_forward; u = v_up; side = -v_right;
-	reach = two ? 8 : 16;
-	if (w == FS_WEAPON_KNIFE) reach = 12 + 9 * swing;
-	// Rotate the prop about the wrist, not the wrist about the shoulder.
-	// At full pitch the old -up term pushed the grip *behind* the chest.
-	// Keep a shelf in front of the rib cage, even when the spine twists.
 	centre = (a + b) * 0.5;
-	steep = f_z * f_z;
-	lower = max(0, -f_z);
-	grip = a + (b - a) * (two ? 0.17 : (w == FS_WEAPON_KNIFE ? 0.15 : 0.105 + 0.21 * assist));
-	grip += f * (reach - 2.5 * recoil - 5 * reload) - u * (3 + 2 * reload);
-	if (w != FS_WEAPON_KNIFE)
+	if (w == FS_WEAPON_KNIFE)
+		grip = a + (b - a) * 0.15 + f * (12 + 9 * swing) - u * 3;
+	else if (two)
 	{
-		grip_x = max(grip_x, centre_x + 8.5 + 3.5 * steep);
-		grip_y = min(grip_y, centre_y - (two ? 7.5 : 8) + 3 * assist);
-		grip_z += steep * (centre_z - 2 - 2 * lower - grip_z);
-		if (w == FS_WEAPON_SCOUT) grip += [2.5 * lower, -1.25 * lower, -2 * lower];
+		// Measure from the shoulder midpoint so the prop stays close to the
+		// bib while the elbows move. The Scout's fore-end begins just past
+		// 12 in model space. The palm extends another 2–5 beyond the wrist.
+		reach = scout ? 11 : 9;
+		grip = centre - side * (scout ? 4 : 2.5);
+		grip += f * (reach - 1.5 * recoil - 3 * reload) - u * (2.5 + 2 * reload);
+		grip_x = max(grip_x, centre_x + 8);
+		if (scout) support = f * (11.5 - 9 * assist) + side - u;
+		else support = f * 7 + side * 2.5 - u * 2;
+		support -= u * (6 * RM_Pulse(cycle, 0.44));
+		// If the lead arm runs out of reach, move both grips together.
+		goal = grip + support - b;
+		if (goal * goal > 21.8 * 21.8) grip += normalize(goal) * 21.8 - goal;
+	}
+	else
+	{
+		// Two 11-unit links nearly straighten as the pistol swings from
+		// the animated shoulder. Keep clearance without fixing wrist height.
+		grip = a + (b - a) * (0.105 + 0.21 * assist);
+		grip += f * (20.5 - 2.5 * recoil - 5 * reload) - u * (2.5 + 2 * reload);
+		grip_x = max(grip_x, centre_x + 7.5);
+		grip_y = min(grip_y, centre_y - 8 + 3 * assist);
+		support = f * (8 - 6 * assist) + side * 4 - u * (1 + 6 * RM_Pulse(cycle, 0.44));
 	}
 	RM_Limb(skel, rm_arm + 3, qp_chest, 11, grip, [-0.5, -0.7, -1]);
 	RM_Rotate(skel, rm_arm + 5, rm_arm + 4, f, u);
@@ -189,20 +210,16 @@ void(entity e, float pitch) RM_Grip =
 	hand = two ? 1 : assist;
 	if (!hand) return;
 	e.rm_support = TRUE;
-	// Keep the support contact reachable instead of stretching the left
-	// elbow into a straight line when aiming down. Slide along the foregrip.
-	support = side * 4 - u * (1 + 6 * RM_Pulse(cycle, 0.44));
-	goal = grip + support - b;
-	reachlimit = sqrt(max(0, 21.8 * 21.8 - goal * goal + (goal * f) * (goal * f))) - goal * f;
-	goal = grip + support + f * min(8 - 6 * assist, max(3, reachlimit));
+	goal = grip + support;
 	palm = skel_get_boneabs(skel, rm_arm + 2);
 	RM_Limb(skel, rm_arm, qp_chest, 11, palm + (goal - palm) * hand, [-0.45, 0.7, -1]);
+	if (two) RM_Rotate(skel, rm_arm + 2, rm_arm + 1, u, -f);
 };
 
 void(entity e) RM_ShowProp =
 {
-	local float w, size, len;
-	local vector savef, saver, saveu, pos, f, l, u, x, y, z, offset;
+	local float w, size, tag;
+	local vector savef, saver, saveu, pos, f, l, u, x, y, z, offset, tip;
 	if (!qp_ragman || !rm_articulated || !e.rm_held || !e.rm_propmi || !rm_prop || e.rm_tail) return;
 	w = e.rm_held;
 	savef = v_forward; saver = v_right; saveu = v_up;
@@ -214,28 +231,39 @@ void(entity e) RM_ShowProp =
 	// The CSS guns face -Y; the portal props use opposite Z axes. Never
 	// mirror a mesh. RF_USEAXIS takes scale from the three basis vectors.
 	x = l; y = -f; z = u;
-	offset = '-1.5 0 0'; len = 9;
-	if (w == FS_WEAPON_SCOUT) { offset = '1 0 0'; len = 33; }
+	offset = '-1.5 0 0';
+	rm_prop.colormod = '1 1 1';
+	if (w == FS_WEAPON_SCOUT) offset = '-0.5 0 0';
 	else if (w == FS_WEAPON_KNIFE) { x = l; y = u; z = f; offset = '1 0 5'; }
 	else if (PG_IsWeapon(w))
 	{
-		len = 23;
-		if (e.rm_propmi == rm_models[RM_BUILTIN]) { x = f; y = l; z = u; offset = '4 0 3'; len = 18; }
-		else if (w == FS_WEAPON_PORTALGUN) { x = l; y = -u; z = -f; offset = '0 1 3'; }
-		else { x = l; y = u; z = f; offset = '0 0 1'; }
+		if (e.rm_propmi == rm_models[RM_BUILTIN]) { x = f; y = l; z = u; offset = '4 0 3'; }
+		else
+		{
+			// The single upper claw is -X in Portal, +Y in Portal 2.
+			if (w == FS_WEAPON_PORTALGUN) { x = -u; y = -l; z = -f; offset = '0 -0.5 1.5'; }
+			else { x = l; y = u; z = f; offset = '0 0 1'; }
+			// Lift just the mounted shells; retain the map's light and shade.
+			rm_prop.colormod = '1.9 1.9 1.9';
+		}
 	}
-	e.rm_proptip = pos + (f * len + u * 4) * size;
 	setmodelindex(rm_prop, e.rm_propmi);
 	rm_prop.alpha = e.alpha;
 	rm_prop.renderflags = RF_USEAXIS | (e.renderflags & RF_EXTERNALMODEL);
 	setorigin(rm_prop, pos + size * (f * offset_x + l * offset_y + u * offset_z));
 	v_forward = x * size; v_right = -y * size; v_up = z * size;
 	addentity(rm_prop);
-	if (cltime < e.rm_flash && w == e.qp_weapon)
+	if (cltime < e.rm_flash && w == e.qp_weapon && cvar("cl_weapon_muzzleflash") > 0)
 	{
-		makevectors(getproperty(VF_ANGLES));
-		RM_SparkEdge(e.rm_proptip, e.rm_proptip + f * 6, v_right * 2, 1);
-		RM_SparkEdge(e.rm_proptip, e.rm_proptip + f * 6, v_up * 2, 1);
+		// On the three mounted CSS world models muzzle_flash sits directly
+		// on this bone. gettaginfo applies origin but not RF_USEAXIS or scale.
+		tag = gettagindex(rm_prop, "ValveBiped.flash");
+		if (tag > 0)
+		{
+			tip = gettaginfo(rm_prop, tag) - rm_prop.origin;
+			tip = rm_prop.origin + size * (x * tip_x + y * tip_y + z * tip_z);
+			WP_DrawFlash(tip, 4 * size, e.rm_flashroll, (e.rm_flash - cltime) / WP_FLASH_TIME, rm_prop.renderflags);
+		}
 	}
 	v_forward = savef; v_right = saver; v_up = saveu;
 };
@@ -256,7 +284,11 @@ void(entity e, vector look, float volume) RM_ShotFX =
 		if (volume) if (QP_Exists(strcat("sound/", sample))) pointsound(e.origin, sample, volume * 0.6, ATTN_NORM);
 		return;
 	}
-	if (!knife && !(w == FS_WEAPON_USP && e.qp_mode) && cvar("cl_weapon_muzzleflash")) e.rm_flash = cltime + 0.055;
+	if (!knife && !(w == FS_WEAPON_USP && e.qp_mode) && cvar("cl_weapon_muzzleflash") > 0)
+	{
+		e.rm_flash = cltime + WP_FLASH_TIME;
+		e.rm_flashroll = random() * 360;
+	}
 	reach = knife ? (e.rm_alt ? 64 : 80) : 8192;
 	if (e == qp_self) eye = pmove_org + [0, 0, getstatf(STAT_VIEWHEIGHT)];
 	else eye = e.origin + '0 0 1' * ((e.qp_ducked ? 47 : 64) - 24 * e.scale);
