@@ -1254,14 +1254,14 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 	rightedge = rp_x + rs_x - 12 - stringwidth(meta, TRUE, SZ_LABEL);
 	sui_text([rightedge, rp_y + 25], SZ_LABEL, meta, locked ? COL_DIM : COL_TEXT, 1, 0);
 	reward = 0;
-	if (!strcmp(sty_lid[L], "story") && j < 8) reward = j == 7 ? CAN_RAINBOW : CAN_RED + j;
+	if (!strcmp(sty_lid[L], "story") && CAN_RED + j <= CAN_RAINBOW) reward = CAN_RED + j;
 	if (!strcmp(sty_lid[L], "events") && j < 4) reward = 13 + j;
 	if (reward)
 	{
-		Unl_Icon(reward, [rp_x + m + 12, rp_y + 12], 36, Unl_Ink(reward));
+		Unl_Icon(reward, [rp_x + m + 12, rp_y + 12], 36, Unl_Tint(reward, 0));
 		m += 34;
 		if (title != "") title = strcat(title, "  /  ");
-		if (reward == 10) title = strcat(title, "Black + Beta House");
+		if (reward == BETA_HOUSE) title = strcat(title, Unl_Name(reward));
 		else if (reward == 13) title = strcat(title, "Mint on first medal");
 		else title = strcat(title, Unl_ColourName(reward));
 	}

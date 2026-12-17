@@ -21,12 +21,12 @@
 
 ## next
 
-### P2415 Spray cans and the Beta House
+### P2417 Spray cans and the Beta House
 
-- Start with Red. Open Story chapters 2 to 7 for Green, Blue, Cyan, Magenta, Yellow and Black. Chapter 8 adds Rainbow, which changes colour as you spray.
+- Start with Red. Open Story chapters 2 to 7 for Green, Blue, Cyan, Magenta, Yellow and Black. Chapter 9 adds Rainbow, which changes colour as you spray.
 - Earn a medal in Events for Mint. Open Events chapters 2, 3 and 4 for Sky, Lilac and Peach. Previous progress counts.
 - Pick a can in Player > Inventory instead of choosing a paint colour or rolling a random one. Your cans never run out. Size, opacity, spray rate and saved layouts still work.
-- Story chapter 7 also unlocks the original Beta House. Equip it in Inventory and hit a wall with crashes on to bounce in one piece. Unequip it to return to your usual model.
+- Story chapter 8 unlocks the original Beta House. Equip it in Inventory and hit a wall with crashes on to bounce in one piece. Unequip it to return to your usual model.
 
 ### P2413 Robot turns and footwork
 

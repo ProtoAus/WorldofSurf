@@ -149,20 +149,16 @@ string(float id) Unl_ColourName =
 // Always show the milestone on an unowned slot, even without a pointer.
 string(float id) Unl_Milestone =
 {
-	if (id == BETA_HOUSE) return "Story 7";
-	if (id == CAN_RAINBOW) return "Story 8";
 	if (id >= 13) return sprintf("Event %g", id - 12);
-	return sprintf("Story %g", id - 3);
+	return sprintf("Story %g", id - CAN_RED + 1);
 };
 
 string(float id) Unl_Source =
 {
 	if (id == CAN_RED) return "Starter can";
-	if (id == BETA_HOUSE) return "Story chapter 7 with Black";
-	if (id == CAN_RAINBOW) return "Story chapter 8";
 	if (id == 13) return "Earn a medal in Events";
 	if (id > 13) return sprintf("Events chapter %g", id - 12);
-	return sprintf("Story chapter %g", id - 3);
+	return sprintf("Story chapter %g", id - CAN_RED + 1);
 };
 
 vector(float hue) Unl_Spectrum =
@@ -203,9 +199,9 @@ string(float id) Unl_Blurb =
 	if (id == 1) return "A cold blue glow around your surfer.";
 	if (id == 2) return "A paper crown in your own party colour.";
 	if (id == 3) return "A Christmas gift. Yours to keep, all year round.";
-	if (id == BETA_HOUSE) return "The original surfer. Bounces in one piece.";
+	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
-	if (id == CAN_RAINBOW) return "Hold Paint to cycle through the rainbow.";
+	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");
 	if (Unl_Can(id)) return strcat(Unl_Source(id), "  /  Unlimited paint");
 	return "It is waiting in your inventory.";
 };

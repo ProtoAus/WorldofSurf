@@ -12,9 +12,9 @@ CAPACITY = 16
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
 # The default Red is implicit (including offline), not operator-removable. The
-# other IDs follow chapter order, with the house beside Black, then Events.
+# other IDs follow chapter order: Black at 7, House at 8, Rainbow at 9.
 RED, HOUSE = 4, 11
-STORY = {2: (5,), 3: (6,), 4: (7,), 5: (8,), 6: (9,), 7: (10, HOUSE), 8: (12,)}
+STORY = {2: (5,), 3: (6,), 4: (7,), 5: (8,), 6: (9,), 7: (10,), 8: (HOUSE,), 9: (12,)}
 EVENTS = {1: (13,), 2: (14,), 3: (15,), 4: (16,)}
 for item_id, name in enumerate(('Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Black',
                                 'Beta House', 'Rainbow', 'Mint', 'Sky', 'Lilac', 'Peach'), 5):

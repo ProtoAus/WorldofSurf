@@ -332,7 +332,7 @@ void() MSet_RagBasics =
 	local float cy, v, hit;
 	local string models;
 	models = "Quake|Ragdoll Man";
-	cy = MSet_Row("Base model", "Beta House: Story 7, then Inventory");
+	cy = MSet_Row("Base model", "Beta House: Story 8, then Inventory");
 	v = (MSet_RagValue("cl_ragdoll_player", 2) == 1) ? 1 : 2;
 	// Only the engine's local commands may change models and mount Quake files.
 	if (!checkbuiltin(localcmd_local) || (cvar_type("cl_ragdoll_player") & MSET_READONLY))

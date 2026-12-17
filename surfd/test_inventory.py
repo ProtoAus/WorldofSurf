@@ -281,15 +281,15 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.rewards(item='11', on='1', revision=str(start['revision'])).status_code, 400)
         sid = IDS[0]
         def ladder(name, chapter):
-            return dict(id=name, mine={sid: {'open': chapter, 't': 12}}, bars=list(range(8)))
+            return dict(id=name, mine={sid: {'open': chapter, 't': 12}}, bars=list(range(9)))
 
         with self.db:
-            for chapter in range(1, 7):
+            for chapter in range(1, 10):
                 calc = dict(lists=[ladder('story', chapter)])
                 self.assertEqual(I.grant_progress(self.db, sid, calc), [] if chapter == 1 else [chapter + 3])
-            self.assertEqual(I.grant_progress(self.db, sid, dict(lists=[ladder('story', 7)])), [10, 11])
-            calc = dict(lists=[ladder('story', 8), ladder('events', 4)])
-            self.assertEqual(I.grant_progress(self.db, sid, calc), [12, 13, 14, 15, 16])
+                self.assertEqual(I.grant_progress(self.db, sid, calc), [])
+            calc = dict(lists=[ladder('story', 9), ladder('events', 4)])
+            self.assertEqual(I.grant_progress(self.db, sid, calc), [13, 14, 15, 16])
             self.assertEqual(I.grant_progress(self.db, sid, calc), [])
             I.grant(self.db, sid, 3)
         full = self.rewards().get_json()
@@ -312,19 +312,26 @@ class InventoryTests(unittest.TestCase):
     def test_signed_presence_backfills_once_and_poll_updates_old_owners(self):
         def story(chapter):
             return dict(lists=[dict(id='story', mine={IDS[0]: dict(t=12, open=chapter)},
-                                    bars=list(range(8)))])
+                                    bars=list(range(9)))])
         # Real signed routes consult the server's cached ladder. Even a legacy
         # lobby may claim on presence, but only v3 should see the new rows.
         with patch.object(S, '_story_conf', return_value=([{}], 'test')), \
                 patch.dict(S._story, calc_rev='test', at=self.now, seq=1):
             S._story['calc'] = dict(story(7), seq=1, at=self.now)
-            self.assertEqual(self.signin()['granted'], list(range(5, 12)))
+            self.assertEqual(self.signin()['granted'], list(range(5, 11)))
+            rev = self.rewards().get_json()['revision']
+            self.assertEqual(self.rewards(item='11', on='1', revision=str(rev)).status_code, 400)
             self.assertNotIn('granted', self.signin())
             self.assertNotIn('granted', self.signin(1))
             S._story['calc'] = dict(story(8), seq=1, at=self.now)
             row = self.event_poll().get_json()['players'][0]
             self.assertEqual([r['id'] for r in row['inventory']['items']], [1, 2])
-            self.assertEqual([r['id'] for r in self.rewards().get_json()['items']], [1, 2, *range(4, 13)])
+            house = self.rewards().get_json()
+            self.assertEqual([r['id'] for r in house['items']], [1, 2, *range(4, 12)])
+            self.assertEqual(self.rewards(item='12', on='1', revision=str(house['revision'])).status_code, 400)
+            S._story['calc'] = dict(story(9), seq=1, at=self.now)
+            self.assertEqual(self.signin()['granted'], [12])
+            self.assertNotIn('granted', self.signin())
             self.assertEqual(self.db.execute('SELECT COUNT(*) FROM account_rewards WHERE steamid=?',
                                              (IDS[1],)).fetchone()[0], 0)
 

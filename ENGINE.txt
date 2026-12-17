@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2417: Separate Story 7 Black, 8 Beta House and 9 Rainbow (engine help, QC, surfd).
 # P2415: Story and Events spray cans, Beta House, crash and inventory (QC, surfd, client model preference).
 # P2413: robot look, directional stride and planted turns (client QC only).
 # P2412: flying robot poses, mounted world props and third-person gear events (engine, HL2 plugin, client and server QC).
@@ -1147,7 +1148,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   9188abefceb1e161f4c995d483bdfc1f958df1f6
+commit   52f83a216c109f7a9ecef4a07f85198dcc226da4
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1159,8 +1160,8 @@ commit   9188abefceb1e161f4c995d483bdfc1f958df1f6
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2415
-patch    2415
+tag      patch-2417
+patch    2417
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).
