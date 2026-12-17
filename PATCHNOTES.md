@@ -21,6 +21,10 @@
 
 ## next
 
+### P2430 Steadier jumps beside cubes
+
+- Fixed a sideways shake when jumping beside a cube on maps that use both Portal games. You and the server now use the same size cube when both games are mounted.
+
 ### P2428 A clear view at the threshold
 
 - The room on the other side stays visible as you move right up to the opening, even when looking across it at an angle.
