@@ -90,15 +90,25 @@ ftesurf_pg_hands
 	}
 }
 
-// Local knees fade with the animated vertices, not with world height.
+// The boot triangles come after the knees. Resolve the solid parts by
+// depth, then blend only the nearer fade. Transparent hips must not
+// write depth or they punch holes in the shins when looking down.
 ftesurf_fp_legs
 {
 	surfaceparm noshadows
+	{
+		program defaultskin#VC#MASK=0.999#MASKLT=1
+		map $diffuse
+		rgbgen vertex
+		alphagen vertex
+		depthwrite
+	}
 	{
 		program defaultskin#VC
 		map $diffuse
 		rgbgen vertex
 		alphagen vertex
+		depthfunc less
 		blendfunc blend
 	}
 }

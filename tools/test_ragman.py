@@ -43,7 +43,19 @@ class RagdollManTest(unittest.TestCase):
         self.assertEqual((min(opacity), max(opacity)), (0, 1))
         joints = {self.name(unpack_from('<I', data, h[14]+48*data[arrays[4]+4*i])[0]) for i in range(h[8])}
         self.assertEqual(joints, {part+'_'+side for part in ('UpperLeg', 'LowerLeg', 'Foot') for side in 'LR'})
-        self.assertLess(max(unpack_from(f'<{3*h[10]}I', data, h[11])), h[8])
+        # The first-person subset uses the body's exact winding and normals.
+        # Check the actual exported indices, not the generator's in-memory mesh.
+        def faces(blob, header):
+            fields = {kind: start for kind, _, _, _, start in
+                      (unpack_from('<5I', blob, header[9]+20*i) for i in range(header[7]))}
+            vertices = [(unpack_from('<3f', blob, fields[0]+12*i),
+                         unpack_from('<3f', blob, fields[2]+12*i)) for i in range(header[8])]
+            for t in range(header[10]):
+                yield tuple(vertices[k] for k in unpack_from('<3I', blob, header[11]+12*t))
+        body = set(faces(self.data, self.h))
+        self.assertGreater(h[10], 0)
+        for face in faces(data, h):
+            self.assertIn(face, body)
 
     def test_geometry(self):
         h = self.h
