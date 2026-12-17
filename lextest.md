@@ -11,6 +11,11 @@
 - After joining an updated lobby with a linked account, open your inventory. Click to equip the cap on page two. Drag it onto a can, or hold over a page number and drop in another slot. Show the bank, move a can down, hide it, reopen the panel, and check the same layout in the main menu and after a normal quit. Move the can back. No drag should change your equipment. Someone else's inventory should have neither your layout nor a bank.
 - Offline, `exec cfg/test/p2424items.cfg` compares both hats with the Ice outline. Check the fit while turning and crouching, the silhouette of a distant or tilted player and the frame rate with multiple wearers (especially Vulkan and high resolution). No visible rectangle, hard cut at the limbs, glow through walls or sudden distant pop. Compare with and without MSAA.
 
+## P2433 Story and Events group presets (17 Dec)
+
+- On the new client `exec cfg/test/p2433story.cfg` and check the selected Event track against its Clean groups. Try G6 and G4, then another pair. Each time is 1 ms above the group limit. Review and discard without publishing.
+- After backend rollout, sign into the admin site and open Edit Story & Events from Maps. Compare the same group's preview, including Platinum remaining intact. Check the mobile layout and no-group message. Do not publish test data on the live site.
+
 ## P2429 Player progress and editor spacing (17 Dec)
 
 - After website rollout, on Leaderboard choose your WOS player. Compare a main and bonus you know in Maps, Story and Events. Open someone else from Trophy leaders, then My pick. Refresh, then Clear. On a phone check that the chapter jump lands below the header.

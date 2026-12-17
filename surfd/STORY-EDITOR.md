@@ -1,5 +1,35 @@
 # Story and Event catalogue editor
 
+## Group times
+
+In a map draft, press **Fill nofail + groups** (in game) or **Fill from groups**
+(on the admin page). The default is Bronze `nofail`, Silver **G6**, Gold **G4**.
+Select Silver or Gold to choose another group, then press Fill again. Gold must
+have a lower group number than Silver. Platinum and chapter unlocks are untouched.
+
+This looks up the selected track's full Clean leaderboard, using the larger of
+Momentum and KSF, just like the game. A stage, a different bonus or a different
+style is never substituted. Group limits include ties; Story requires a time
+strictly below the rule. For example, a G4 of `0:42.407` becomes `time 0:42.408`.
+Small groups can have identical times. Check the preview before publishing.
+If no groups are available, keep the manual rules. Choosing another map or bonus
+undoes generated fields that have not been edited by hand. Filling is a snapshot,
+not a subscription: later leaderboard changes cannot silently move a published goal.
+
+## Admin website
+
+Sign in to the existing **admin** panel. From Fleet or Maps choose **Edit Story
+& Events** (`/admin/story`). Choose the ladder and chapter, then a specific slot
+or **Add map**. The browser suggests names from the map manifest; an exact map
+name also works. Existing map and track identities cannot be replaced. Use the
+Unlock and Bulk rules tabs separately. Review the before/after values and confirm
+**Publish changes**. This writes the same live file as the game, not a separate
+web copy. A concurrent edit causes a revision conflict: note the draft, discard,
+reload and reconcile. The public leaderboard's player picker does not confer
+access. There is no new password, role or public editing API.
+
+## In game
+
 Players can search by map name in either ladder; search preserves chapter order,
 original slot numbers and normal unlock restrictions. Each tab remembers its own
 query for the session.
@@ -43,7 +73,10 @@ rule, adding platinum, or unlisting a map can change existing progress.
 
 ## Rollout and rollback
 
-- Roll out the service (including `story_editor.py`), the nginx `/api/social/menu`
+- Ship the matching service, `admin.py`, admin templates (including `admin_story.html`)
+  and `story_editor.py` together. The admin web editor uses session, same-origin
+  and CSRF checks; both editing paths require `SURFD_STORY_EDITOR=1`.
+- Roll out the nginx `/api/social/menu`
   body limit, and matching engine/menu/server QuakeC before enabling editing or
   publishing platinum. The editor is off unless `SURFD_STORY_EDITOR=1`.
 - Verify the initial live `SURFD_STORY` catalogue parses cleanly and back it up.

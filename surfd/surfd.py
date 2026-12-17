@@ -6864,11 +6864,39 @@ def story_editor_on():
     return story_editor.fcntl is not None and setting("SURFD_STORY_EDITOR") == "1"
 
 
+def story_preset(payload):
+    """Resolve the same Clean full-run cuts the board draws, never a stage or fallback track."""
+    name, track = payload.get('map'), payload.get('track')
+    if (not isinstance(name, str) or not name or clean_map(name) != name or
+            type(track) is not int or not 0 <= track <= MAX_TRACK or name not in map_index()[0]):
+        raise story_editor.Rejected('Choose an installed map and valid track.')
+    legs = map_groups(get_db(), name, variant_base(name), STYLE_CLEAN, int(time.time()))
+    row = legs.get((track, 0))
+    if not row:
+        raise story_editor.Rejected('No Clean groups for this track. Set the medal times manually.', 422)
+    cuts = row['ms']
+    if (len(cuts) != 7 or any(type(ms) is not int or ms <= 0 for ms in cuts) or
+            cuts != sorted(cuts) or type(row['x']) is not int or row['x'] <= 10):
+        raise story_editor.Rejected('Incomplete Clean groups for this track.', 422)
+    # Index 0 is Top 10. Groups include ties, but a Story time is strictly under.
+    # Send exact strings: a QC float loses individual milliseconds on long maps.
+    times = []
+    for ms in cuts[1:]:
+        minutes, rem = divmod(ms + 1, 60000)
+        word = f'{minutes}:{rem // 1000:02d}.{rem % 1000:03d}'
+        if _story_ms(word) != ms + 1:
+            raise story_editor.Rejected('Group time outside the Story timer range.', 422)
+        times.append(word)
+    return dict(ok=1, map=name, track=track, source=row['src'], count=row['x'], times=times)
+
+
 def story_edit(payload):
+    if payload.get('action') == 'preset':
+        return story_preset(payload)
     result = story_editor.edit(payload, STORY_FILE, STORY_FILE_MAX, story_parse, _story_words,
                                lambda: map_index()[0], clean_map, MAX_TRACK, _story_live)
     if payload["action"] != "read":
-        log.info("story: catalogue published from in-game editor, revision %s", result["rev"][:12])
+        log.info("story: catalogue published, revision %s", result["rev"][:12])
     return result
 # A challenge and the words after it: t a time, n a count, p a percent, s a spot.
 STORY_ARGS = {"finish": "", "time": "t", "reach": "n", "stage": "nt", "nofail": "",
@@ -10646,6 +10674,8 @@ def _register_admin():
         # caller is.  One definition, injected.
         bp = build_blueprint(app, log, connect, LOBBY_TTL,
                              client_identity=client_identity, disk=disk_status,
+                             story=dict(enabled=story_editor_on, edit=story_edit, shot=web_shot,
+                                        limit=story_editor.PAYLOAD_MAX, rejected=story_editor.Rejected),
                              maps=dict(index=map_index, files=zone_file_index,
                                        data=DATA_DIR, clean=clean_map),
                              runs=dict(replay_file=replay_file, restand=restand, rank_run=rank_run,

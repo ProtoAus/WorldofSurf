@@ -21,6 +21,11 @@
 
 ## next
 
+### P2433 Story and Events group times
+
+- Fill Bronze with nofail, Silver with Group 6 and Gold with Group 4. Pick other groups or enter custom times before publishing.
+- The admin website can edit chapter maps, medal rules and trophy requirements alongside the in-game editor.
+
 ### P2431 Stand on sideways doorways
 
 - Walking through a doorway rotated onto its side no longer drops your feet through the bottom edge. If there isn't room to land, you stop on the near side.

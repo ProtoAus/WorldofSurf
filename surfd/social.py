@@ -744,7 +744,7 @@ def register(app, d):
                     raise ValueError()
             except (ValueError, RecursionError):
                 return reply({"ok": 0, "error": "Invalid Story edit"}, 400)
-            write = payload.get("action") != "read"
+            write = payload.get("action") not in ("read", "preset")
             try:
                 db = d.get_db()
                 with db:

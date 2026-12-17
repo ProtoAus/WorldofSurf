@@ -60,6 +60,9 @@ function Get-SurfdDeployPlan {
     $mapEntries = @('surfd/surfd.py', 'surfd/admin.py', 'surfd/mapmanifest.py',
                     'surfd/templates/admin_maps.html')
     if ($all -contains 'surfd/lobbyrace.py') { $mapEntries += 'surfd/lobbyrace.py' }
+    if ($all -contains 'surfd/templates/admin_story.html') {
+        $mapEntries += @('surfd/templates/admin_story.html', 'surfd/templates/admin.html')
+    }
     $hidEntries = @('surfd/surfd.py', 'surfd/hidupload.py')
     # P1117: momprofile's importers ship with it; surfd's migrate makes its table.
     $momEntries = @('surfd/surfd.py', 'surfd/accounts.py', 'surfd/steamsync.py',

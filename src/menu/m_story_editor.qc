@@ -3,6 +3,7 @@
 #define STE_MAP 0
 #define STE_GATE 1
 #define STE_BULK 2
+#define STE_PRESET 3  // Signed read only. The reply changes the local draft, never the catalogue.
 float ste_row, ste_wide;
 float ste_L, ste_group, ste_req, ste_phase, ste_sent, ste_kind, ste_pending_group;
 float ste_buf, ste_count, ste_listed, ste_i, ste_off, ste_bulk, ste_confirm;
@@ -12,6 +13,8 @@ string ste_id, ste_rev, ste_payload, ste_hash, ste_notice;
 string ste_map, ste_track, ste_rule[4], ste_unlock, ste_batch;
 string ste_title, ste_counts, ste_missing, ste_tier, ste_saved_gate;
 string ste_query, ste_filter;
+float ste_silver, ste_gold, ste_filled, ste_choice;
+string ste_prior[3], ste_applied[3];
 float ste_matches, ste_found, ste_generation;
 float ste_querycur, ste_trackcur, ste_rulecur[4], ste_unlockcur, ste_batchcur;
 
@@ -50,6 +53,8 @@ void(float i) Ste_Select =
 {
 	local float m;
 	ste_i = i;
+	ste_silver = 6; ste_gold = 4;
+	ste_filled = ste_choice = FALSE;
 	Sty_Set(i < ste_count ? bufstr_get(ste_buf, i * STE_STRIDE) : "", ste_map);
 	Sty_Set(i < ste_count ? bufstr_get(ste_buf, i * STE_STRIDE + 1) : "0", ste_track);
 	ste_off = i < ste_count ? stof(bufstr_get(ste_buf, i * STE_STRIDE + 2)) : 0;
@@ -75,17 +80,26 @@ void(float kind, float chapter) Ste_Send =
 	local float m;
 	local string body, gate;
 	if (ste_phase || clientstate() != 1 || !checkbuiltin(friends_sign)) return;
+	if (kind == 1 || kind == STE_PRESET)
+	{
+		if (!strlen(ste_map) || strlen(ste_map) > 64) { Ste_Notice("Choose a map from the library."); return; }
+		m = stof(ste_track);
+		if (strcmp(ste_track, ftos(m)) || m < 0 || m > 63 || floor(m) != m)
+		{ Ste_Notice("Bonus must be a whole number from 0 to 63."); return; }
+	}
 	body = sprintf("{\"action\":\"%s\",\"list\":%s,\"chapter\":%.0f", kind == 0 ? "read" : kind == 1 ? "slot" : "group",
 	               Ste_Q(ste_id), chapter);
-	if (kind)
+	if (kind == STE_PRESET)
+	{
+		if (ste_gold >= ste_silver) { Ste_Notice("Gold must use a faster group than Silver."); return; }
+		body = sprintf("{\"action\":\"preset\",\"map\":%s,\"track\":%.0f", Ste_Q(strtolower(ste_map)), stof(ste_track));
+	}
+	else if (kind)
 	{
 		body = strcat(body, ",\"rev\":", Ste_Q(ste_rev));
 		if (kind == 1)
 		{
-			if (!strlen(ste_map) || strlen(ste_map) > 64) { Ste_Notice("Choose a map from the library."); return; }
 			m = stof(ste_track);
-			if (strcmp(ste_track, ftos(m)) || m < 0 || m > 63 || floor(m) != m)
-			{ Ste_Notice("Bonus must be a whole number from 0 to 63."); return; }
 			body = strcat(body, sprintf(",\"slot\":%.0f,\"track\":%.0f,\"off\":%.0f,\"map\":", ste_i, m, ste_off),
 			              Ste_Q(strtolower(ste_map)), ",\"rules\":[");
 			for (m = 0; m < 4; m++)
@@ -112,7 +126,7 @@ void(float kind, float chapter) Ste_Send =
 	ste_phase = 1;
 	ste_req = Lob_NextReq();
 	ste_sent = time;
-	Ste_Notice(kind ? "Publishing..." : "Reading the chapter...");
+	Ste_Notice(kind == STE_PRESET ? "Reading Clean group times..." : kind ? "Publishing..." : "Reading the chapter...");
 	if (!uri_get(strcat(MF_SITE, "/api/social/menu/challenge?op=storyedit&who=", ste_hash), ste_req))
 	{
 		ste_phase = 0;
@@ -127,6 +141,49 @@ string(int node) Ste_Missing =
 	return sprintf("Missing rules:  Bronze %g    Silver %g    Gold %g    Platinum %g",
 	       json_get_float(json_get_child_at_index(a, 0)), json_get_float(json_get_child_at_index(a, 1)),
 	       json_get_float(json_get_child_at_index(a, 2)), json_get_float(json_get_child_at_index(a, 3)));
+};
+
+// Generated times belong only to the course that supplied them. Changing
+// maps or bonuses restores previous values, except fields edited by hand.
+void() Ste_UndoPreset =
+{
+	local float m;
+	if (!ste_filled) return;
+	for (m = 0; m < 3; m++)
+	if (!strcmp(ste_rule[m], ste_applied[m]))
+	{
+		Sty_Set(ste_prior[m], ste_rule[m]);
+		ste_rulecur[m] = strlen(ste_rule[m]);
+	}
+	ste_filled = FALSE;
+};
+
+void(int root) Ste_ApplyPreset =
+{
+	local int times;
+	local float m, count;
+	local string silver, gold, source;
+	times = json_find_object_child(root, "times");
+	count = json_get_float(json_find_object_child(root, "count"));
+	source = json_get_string(json_find_object_child(root, "source"));
+	Ste_Notice("No Clean groups for this track. Draft unchanged.");
+	if (!times || json_get_length(times) != 6 || count <= 10 || !strlen(source)) return;
+	if (strcmp(json_get_string(json_find_object_child(root, "map")), strtolower(ste_map))) return;
+	if (!json_find_object_child(root, "track") || json_get_float(json_find_object_child(root, "track")) != stof(ste_track)) return;
+	silver = json_get_string(json_get_child_at_index(times, ste_silver - 1));
+	gold = json_get_string(json_get_child_at_index(times, ste_gold - 1));
+	if (strlen(silver) < 8 || strlen(silver) > 10 || strlen(gold) < 8 || strlen(gold) > 10) return;
+	Ste_UndoPreset();
+	for (m = 0; m < 3; m++)
+	{
+		Sty_Set(ste_rule[m], ste_prior[m]);
+		Sty_Set(m == 0 ? "nofail" : strcat("time ", m == 1 ? silver : gold), ste_rule[m]);
+		Sty_Set(ste_rule[m], ste_applied[m]);
+		ste_rulecur[m] = strlen(ste_rule[m]);
+	}
+	ste_filled = ste_dirty = TRUE;
+	Ste_Notice(sprintf("Clean %s / %g runs / G%g + G%g. Includes ties (+1 ms).%s", source, count,
+	            ste_silver, ste_gold, !strcmp(silver, gold) ? " Same cutoff." : ""));
 };
 
 float(float req, float code, string body) Ste_Reply =
@@ -171,6 +228,12 @@ float(float req, float code, string body) Ste_Reply =
 		return TRUE;
 	}
 	ste_phase = 0;
+	if (ste_kind == STE_PRESET)
+	{
+		Ste_ApplyPreset(root);
+		json_free(root);
+		return TRUE;
+	}
 	rev = json_get_string(json_find_object_child(root, "rev"));
 	slots = json_find_object_child(root, "slots");
 	if (!MF_Hex(rev, 64) || !slots || json_get_length(slots) > 256)
@@ -225,6 +288,7 @@ float() Ste_Back =
 	if (!ste_open) return FALSE;
 	if (ste_phase) return TRUE;
 	if (ste_confirm) { ste_confirm = FALSE; return TRUE; }
+	if (ste_choice) { ste_choice = 0; return TRUE; }
 	if (ste_chapters) { ste_chapters = FALSE; return TRUE; }
 	if (ste_page == STE_MAP && ste_picker && strlen(ste_map)) { ste_picker = FALSE; return TRUE; }
 	if (ste_dirty) { Ste_Notice("Discard or publish your draft before closing."); return TRUE; }
@@ -395,6 +459,7 @@ void(vector p, vector size) Ste_Picker =
 				Sty_Set("finish", ste_rule[0]);
 				ste_rulecur[0] = 6;
 			}
+			if (strcmp(name, ste_map)) Ste_UndoPreset();
 			Sty_Set(name, ste_map);
 			ste_picker = FALSE;
 			ste_dirty = ste_reveal = TRUE;
@@ -405,11 +470,38 @@ void(vector p, vector size) Ste_Picker =
 	sui_list_view_end();
 };
 
+// An inline chooser instead of a popup outside the scroll viewport. The
+// default pair needs one click, and selecting alternatives never publishes.
+void(float w, float y) Ste_PresetControls =
+{
+	local float i, bw, old;
+	if (!ste_choice)
+	{
+		if (ui_button("ste_preset", [0, y], [w - 194, 30], w < 370 ? "Fill groups" : "Fill nofail + groups")) Ste_Send(STE_PRESET, ste_group);
+		if (ui_button("ste_silver", [w - 188, y], '92 30 0', sprintf("Silver G%g", ste_silver))) ste_choice = 1;
+		if (ui_button("ste_gold", [w - 90, y], '90 30 0', sprintf("Gold G%g", ste_gold))) ste_choice = 2;
+		return;
+	}
+	old = ste_choice == 1 ? ste_silver : ste_gold;
+	Ste_Line([0, y + 6], 66, Ste_Medal(ste_choice), Sty_MedalCol(ste_choice));
+	bw = floor((w - 70) / 6);
+	for (i = 1; i <= 6; i++)
+	if (ui_button(sprintf("ste_g%g", i), [70 + (i - 1) * bw, y], [bw - 4, 30], sprintf("G%g", i), i == old))
+	{
+		if (ste_choice == 1) ste_silver = i;
+		else ste_gold = i;
+		ste_choice = 0;
+		Ste_Notice("Press Fill to update the draft with these groups.");
+		return;
+	}
+};
+
 void(float w) Ste_MapForm =
 {
 	local float row, m, y, empty, tw, start, quick;
-	local string detail;
+	local string detail, oldtrack;
 	empty = Ste_Empty(ste_i);
+	oldtrack = strcat(ste_track, "");
 	row = ui_map_index(ste_map);
 	tw = ste_wide ? 256 : (w >= 500 && !ste_compact) ? 160 : 112;
 	Sty_Thumb('0 0 0', [tw, tw * 9 / 16], row);
@@ -446,8 +538,9 @@ void(float w) Ste_MapForm =
 		else if (ste_compact) Ste_Line('214 52 0', w - 214, ste_off ? "Hidden" : detail, ste_off ? SUI_THEME_WARN : COL_DIM);
 		else Ste_Line('0 102 0', w, strcat(detail, ste_off ? "  /  Hidden - rules retained" : "  /  Listed"), ste_off ? SUI_THEME_WARN : COL_TEXT);
 	}
+	if (strcmp(oldtrack, ste_track)) Ste_UndoPreset();
 	start = ste_wide ? 204 : (ste_compact && (!empty || w >= 390)) ? 80 : 138;
-	if (ste_wide) Ste_Line('0 172 0', w, sprintf("Medal requirements for slot %g", ste_i + 1), COL_ACCENT);
+	Ste_PresetControls(w, ste_wide ? 160 : start + (ste_compact ? 122 : 150));
 	y = start;
 	for (m = 0; m < 4; m++)
 	{
@@ -464,6 +557,7 @@ void(float w) Ste_MapForm =
 			Ste_Notice("");
 		}
 	}
+	if (!ste_wide) y += 40;
 	Ste_Line([0, y + (ste_wide ? 48 : 36)], w, "Examples: finish, time 1:20, nofail, rank 10", COL_DIM);
 	Ste_Line([0, y + (ste_wide ? 72 : 60)], w, "Blank clears a medal. Use soon to reserve it.", COL_DIM);
 };
@@ -583,6 +677,7 @@ void(vector p, vector size) Ste_Detail =
 		}
 	}
 	ste_page = page;
+	if (ste_page != STE_MAP || ste_picker) ste_choice = 0;
 	p_y += ste_wide ? 50 : 38;
 	size_y -= ste_wide ? 50 : 38;
 	if (ste_wide && ste_page != STE_MAP) size_y = min(size_y, 324);
@@ -616,8 +711,8 @@ void(vector p, vector size) Ste_Detail =
 		return;
 	}
 	w = size_x - 12;
-	height = ste_page == STE_MAP ? 336 : ste_page == STE_GATE ? 288 : 248;
-	if (ste_compact && ste_page == STE_MAP && (!Ste_Empty(ste_i) || w >= 390)) height = 248;
+	height = ste_page == STE_MAP ? 376 : ste_page == STE_GATE ? 288 : 248;
+	if (ste_compact && ste_page == STE_MAP && (!Ste_Empty(ste_i) || w >= 390)) height = 288;
 	if (ste_wide && ste_page == STE_MAP) height = 418;
 	sui_scroll_view_begin("ste_form", p, size, [w, height], ste_form, [0, 10]);
 	// Hovered scroll views consume the input queue when checking the wheel.

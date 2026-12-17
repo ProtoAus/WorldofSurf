@@ -1643,7 +1643,7 @@ def tail_file(path, lines=LOG_TAIL_LINES):
 # --------------------------------------------------------------------------
 
 def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
-                    runs=None, disk=None, bans=None, maps=None):
+                    runs=None, disk=None, bans=None, maps=None, story=None):
     """Create and configure the /admin blueprint, or return None if disabled.
 
     `app` is configured here rather than by the caller because the cookie
@@ -1896,7 +1896,7 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         if not logged_in():
             return to_login()
         return render_template("admin.html", csrf=csrf_token(),
-                               tiers=fleet.tiers(),
+                               have_story=story is not None and story['enabled'](), tiers=fleet.tiers(),
                                have_rcon=bool(rcon_password),
                                have_runs=runs is not None,
                                have_bans=bans is not None)
@@ -1906,7 +1906,26 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         if not logged_in():
             return to_login()
         return render_template("admin_maps.html", csrf=csrf_token(),
+                               have_story=story is not None and story['enabled'](),
                                board_url=setting("SURFD_BOARD_URL", "/board/"))
+
+    @bp.get('/story')
+    def story_page():
+        if not logged_in():
+            return to_login()
+        if story is None or not story['enabled']():
+            return 'Story editing is not enabled', 403
+        return render_template('admin_story.html', csrf=csrf_token())
+
+    @bp.get('/api/story/shot/<name>')
+    def story_shot(name):
+        if not logged_in():
+            return jsonify(error='not logged in'), 401
+        if story is None or not story['enabled']():
+            return jsonify(error='Story editing is not enabled'), 403
+        resp = current_app.make_response(story['shot'](name))
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
 
     @bp.get("/api/maps")
     def api_maps():
@@ -2192,6 +2211,35 @@ def build_blueprint(app, log, db_connect, lobby_ttl, client_identity=None,
         # possibly a different map, so nothing we cached about it still holds.
         fleet.invalidate(tier)
         log.info("admin: %s (from %s)", result, client_ip())
+        return result
+
+    @bp.post('/api/story')
+    @control
+    def edit_story():
+        # Administrative session + same-origin CSRF, never the board player pick.
+        # All changes use the game's checked writer and publication lock.
+        if story is None or not story['enabled']():
+            raise AdminError('Story editing is not enabled', 403)
+        raw = request.form.get('payload', '')
+        if len(raw.encode('utf-8')) > story['limit']:
+            raise AdminError('Catalogue request is too large', 413)
+        try:
+            payload = json.loads(raw)
+            if not isinstance(payload, dict) or payload.get('action') not in ('read', 'preset', 'slot', 'group'):
+                raise ValueError()
+            if payload['action'] != 'preset' and payload.get('list') not in ('story', 'events'):
+                raise ValueError()
+        except (ValueError, RecursionError):
+            raise AdminError('Invalid catalogue request') from None
+        try:
+            result = story['edit'](payload)
+        except story['rejected'] as exc:
+            raise AdminError(str(exc), exc.status) from None
+        except (OSError, sqlite3.Error):
+            raise AdminError('Catalogue unavailable. Reload before retrying.', 503) from None
+        if payload['action'] in ('slot', 'group'):
+            log.info('admin story %s %s chapter %s revision %.12s from %s', payload['action'],
+                     payload['list'], payload['chapter'] + 1, result['rev'], client_ip())
         return result
 
     @bp.post("/api/flush")

@@ -20,6 +20,7 @@
   <!-- /sitenav -->
 <span class="spacer"></span><form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Sign out</button></form></header>
 <main>
+{% if have_story %}<p><a class="button" href="/admin/story">Edit Story &amp; Events →</a></p>{% endif %}
 <h2>Map manifest</h2>
 <p class="note">One row per installed build. MOM and KSF tiers are independent, as in Create Server.
 Enabled maps are highlighted. The pool and leaderboard completion admit surf maps and bhop maps with zone files;

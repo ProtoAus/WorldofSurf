@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## P2433 pending: Story and Events admin editor and Clean group presets
+
+Include `surfd.py`, `social.py`, `story_editor.py`, `admin.py` and `templates/{admin,admin_maps,admin_story}.html` in the same backend generation. Keep the existing Story flag and admin session configuration. P2429's public board files are separate; neither the player picker nor Steam linking authorizes edits. Check unauthenticated `/admin/story` redirect and `/admin/api/story` denial, and the admin's read-only preset preview before offering the new menu. No schema change, no republishing the Git catalogue. See `surfd/STORY-EDITOR.md`.
+
 ## P2429 pending: Story and Events progress on the public board
 
 Ship the P2429 `surfd/surfd.py` delta on the live generation before the P2429 `surfd/web/board.{html,js,css}` set. No schema or catalogue edits. Resolve other pending members separately (the earlier inventory change in `game_player` needs its matching inventory module). Do not publish just the static tabs onto a backend without `/board/api/story`. Verify both public aliases, the no-store guest response, player and unknown-player paths, and deep links as in `tools/p2429-board.md`. Client editor spacing travels with the next menu build.

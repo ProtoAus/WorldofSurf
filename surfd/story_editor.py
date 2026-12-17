@@ -154,7 +154,8 @@ def _snapshot(data, lists, loc, letter, chapter, lines, words, live):
         out.append({"map": mapname, "track": int(h[2]) if mapname and len(h) == 3 else 0,
                     "off": int(v["off"] is not None), "rules": rule})
     return dict(ok=1, rev=hashlib.sha256(data).hexdigest(), slots=out,
-                title=c["title"], counts=_counts([c], live), tier=_counts(tier, live), tier_chapters=len(tier),
+                title=c["title"], chapters=[g["title"] for g in chapters],
+                counts=_counts([c], live), tier=_counts(tier, live), tier_chapters=len(tier),
                 unlock="" if c["unlock"] is None else str(c["unlock"]))
 
 
@@ -172,7 +173,7 @@ def edit(payload, path, limit, parse, words, maps, clean_map, track_max, live):
             raise Rejected("The catalogue is not valid UTF-8.", 503) from None
         lists, problems = parse(text)
         if problems or not lists:
-            raise Rejected("Fix the existing catalogue before editing in game.", 409)
+            raise Rejected("Fix the existing catalogue before editing.", 409)
         lines = text.splitlines(keepends=True)
         index = _index(lines, words)
         lid = payload.get("list")

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Story &amp; Events · World of Surf admin</title>
+{% include '_admin_style.html' %}
+<style>
+  main { max-width:1120px; margin:auto; padding:22px 16px; }
+  .workspace { display:grid; grid-template-columns:minmax(260px,32%) minmax(0,1fr); gap:20px; align-items:start; }
+  fieldset { border:0; padding:0; margin:0; min-width:0; }
+  .row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:12px 0; }
+  .card { min-width:0; padding:18px; }
+  .note { margin:6px 0; overflow-wrap:anywhere; }
+  h1 { font-size:26px; margin:0; } h2 { font-size:18px; margin:0 0 12px; }
+  #message { margin:0 0 12px; min-height:24px; color:var(--accent-2); }
+  #message.bad { color:var(--bad); }
+  button, select, input { min-height:36px; max-width:100%; }
+  input, select { border:1px solid var(--line-2); border-radius:7px; background:var(--card-2); padding:7px 10px; color:var(--text); font:inherit; }
+  button[aria-pressed=true], #slots button[aria-current] { background:#163349; color:var(--accent-2); border-color:#255c86; }
+  .primary { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  button:disabled { cursor:default; opacity:.55; }
+  #slots { display:grid; gap:6px; max-height:490px; overflow:auto; margin:10px 0; }
+  #slots button { text-align:left; padding:10px; border-radius:8px; white-space:normal; overflow-wrap:anywhere; }
+  #slots small { display:block; color:var(--text-2); }
+  #add { width:100%; }
+  .hero { display:grid; grid-template-columns:36% minmax(0,1fr); gap:16px; align-items:center; }
+  canvas { width:100%; aspect-ratio:16/9; border-radius:8px; background:#0c0c10; }
+  #map, #bulk-rule { width:100%; } #track { width:72px; }
+  #listed { display:flex; align-items:center; gap:5px; }
+  #off { min-height:0; margin:0 3px 0 0; }
+  #preset { border:1px solid #274464; background:#101e2d; border-radius:9px; padding:12px 14px; margin:16px 0; }
+  #preset .row { margin:4px 0; }
+  #rules label { display:grid; grid-template-columns:92px 1fr; gap:8px; margin:8px 0; align-items:center; }
+  #rules input { min-width:0; font-family:var(--mono); }
+  #rules label:nth-child(1) { color:#ffc190; } #rules label:nth-child(2) { color:#cbd6ec; }
+  #rules label:nth-child(3) { color:#f9da79; } #rules label:nth-child(4) { color:#89dcff; }
+  #actions { justify-content:flex-end; padding-top:14px; border-top:1px solid var(--line); margin-bottom:0; }
+  dialog { width:min(480px,92vw); border:1px solid var(--line-2); background:var(--card); border-radius:12px; padding:22px; color:var(--text); }
+  dialog::backdrop { background:#000b; }
+  #diff { font:14px/1.7 var(--sans); white-space:pre-wrap; overflow-wrap:anywhere; }
+  @media(max-width:750px) { .workspace { grid-template-columns:minmax(0,1fr); gap:12px; } #slots { max-height:160px; } .hero { grid-template-columns:1fr; } canvas { max-width:240px; } .card { padding:12px; } }
+</style>
+</head>
+<body>
+<header>
+  <!-- sitenav:admin page=maps -->
+  <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps" aria-current="page">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <!-- /sitenav -->
+  <span class="spacer"></span><form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Sign out</button></form>
+</header>
+<main>
+<h1>Story &amp; Events</h1>
+<fieldset id="editor" disabled>
+  <div class="row">
+    <select id="ladder" aria-label="Ladder"><option value="story">Story</option><option value="events">Events</option></select>
+    <select id="chapter" aria-label="Chapter"></select>
+    <button id="reload">Reload</button>
+  </div>
+  <p id="message" role="status" aria-live="polite"></p>
+  <div class="workspace" id="work" hidden>
+    <section class="card">
+      <h2>Chapter slots</h2><p id="counts" class="note"></p>
+      <div id="slots"></div><button id="add">+ Add map</button>
+    </section>
+    <section class="card">
+      <div class="row" id="tabs"><button id="slot">Map</button><button id="gate">Unlock</button><button id="bulk">Bulk rules</button></div>
+      <div id="map-form">
+        <div class="hero">
+          <canvas aria-label="Selected map thumbnail" id="preview" width="448" height="252"></canvas>
+          <div><label for="map" id="map-label">Map name</label>
+            <input id="map" type="text" maxlength="64" placeholder="Find a map…" list="library" autocomplete="off" spellcheck="false">
+            <datalist id="library"></datalist>
+            <div class="row"><label>Track <input type="number" id="track" min="0" max="63" value="0" required></label><span class="note">0 main · 1–63 bonus</span></div>
+            <label id="listed"><input id="off" type="checkbox"> Unlist, keeping all rules</label>
+          </div>
+        </div>
+        <section id="preset">
+          <strong>Clean group preset</strong>
+          <div class="row"><span>Bronze: nofail</span><label>Silver <select id="silver"></select></label><label>Gold <select id="gold"></select></label>
+            <button id="apply">Fill from groups</button></div>
+          <p id="source" role="status" class="note">Uses this track’s full runs. Platinum stays unchanged.</p>
+        </section>
+        <div id="rules">
+          {% for name in ['Bronze','Silver','Gold','Platinum'] %}<label>{{ name }}<input id="r{{ loop.index0 }}" type="text" maxlength="160" spellcheck="false" placeholder="No medal"></label>{% endfor %}
+        </div>
+        <p class="note">Examples: finish, nofail, time 1:20.500, rank 10. A blank field clears the medal.</p>
+      </div>
+      <div id="gate-form" hidden>
+        <h2>Unlock this chapter</h2>
+        <p id="first" class="note">Chapter 1 is always open.</p>
+        <div class="row"><label>Trophies <input id="unlock" type="text" inputmode="numeric" pattern="[0-9]{1,4}" maxlength="4" placeholder="Automatic"></label>
+          <button id="auto">Automatic</button></div>
+        <p class="note">Blank uses the ladder percentage of earlier trophies. Zero is an explicit threshold, not automatic. Medal rules are unchanged.</p>
+      </div>
+      <div id="bulk-form" hidden>
+        <h2>Replace one medal on all listed maps</h2>
+        <div class="row"><label>Medal <select id="medal"></select></label></div>
+        <label>Requirement<input type="text" id="bulk-rule" maxlength="160" placeholder="Example: finish"></label>
+        <p class="note">Blank removes this medal across the chapter. Hidden maps and the trophy gate are unchanged.</p>
+      </div>
+      <div id="actions" class="row"><button id="discard">Discard</button><button class="primary" id="review">Review changes</button></div>
+    </section>
+  </div>
+</fieldset>
+<dialog id="confirm" aria-labelledby="review-title">
+  <h2 id="review-title">Review changes</h2>
+  <pre id="diff"></pre>
+  <p class="note">Publishing changes the live catalogue and can change player progress.</p>
+  <div class="row"><button id="back" autofocus>Back</button><button class="primary" id="publish">Publish changes</button></div>
+</dialog>
+</main>
+<script>
+'use strict';
+const csrf = {{ csrf | tojson }};
+const $ = id => document.getElementById(id);
+const labels = ['Bronze', 'Silver', 'Gold', 'Platinum'];
+let data, list = 'story', chapter = 0, slot = 0, page = 'slot', dirty = false, busy = false;
+let preset = null, pending = null, previewId = 0, previewTimer;
+const blankSource = $('source').textContent;
+for (const key of ['silver', 'gold']) {
+  for (let n = 1; n <= 6; n++) $(key).add(new Option('G' + n, n));
+  $(key).value = key === 'silver' ? '6' : '4';
+}
+labels.forEach((name, i) => $('medal').add(new Option(name, i)));
+function message(s, bad = false) { $('message').textContent = s; $('message').classList.toggle('bad', bad); }
+function setDirty(on) {
+  dirty = on;
+  for (const id of ['ladder', 'chapter', 'reload', 'slot', 'gate', 'bulk', 'add']) $(id).disabled = on;
+  for (const b of $('slots').children) b.disabled = on;
+  $('discard').disabled = $('review').disabled = !on;
+  if (on) message('Draft only · Review or discard before switching.');
+}
+async function request(payload) {
+  const r = await fetch('/admin/api/story', {method:'POST', credentials:'same-origin', cache:'no-store',
+    body:new URLSearchParams({csrf, payload:JSON.stringify(payload)})});
+  if (r.status === 401) throw Error('Session expired. Sign in again and reload.');
+  const body = await r.json();
+  if (!r.ok || !body.ok || body.message?.ok !== 1) throw Error(body.error || 'Could not load the catalogue.');
+  return body.message;
+}
+async function run(text, fn) {
+  if (busy) return;
+  busy = $('editor').disabled = true;
+  message(text);
+  try { await fn(); }
+  catch (e) { message(e.message, true); }
+  finally { busy = $('editor').disabled = false; }
+}
+function mapName() { return $('map').value.trim().toLowerCase(); }
+function showPreview() {
+  const id = ++previewId, map = mapName(), ctx = $('preview').getContext('2d');
+  clearTimeout(previewTimer);
+  function hint(s) {
+    ctx.clearRect(0, 0, 448, 252); ctx.fillStyle = '#aaa'; ctx.font = '22px system-ui';
+    ctx.textAlign = 'center'; ctx.fillText(s, 224, 132);
+  }
+  if (!map || !/^[a-z0-9_][a-z0-9_.-]{0,63}$/.test(map) || map.includes('..')) { hint('Choose a map'); return; }
+  hint('Loading…');
+  previewTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('/admin/api/story/shot/' + encodeURIComponent(map));
+      if (!r.ok) throw Error();
+      const bmp = await createImageBitmap(await r.blob());
+      if (previewId === id) ctx.drawImage(bmp, 0, 0, 448, 252);
+      bmp.close();
+    } catch (e) { if (previewId === id) hint('No thumbnail'); }
+  }, 220);
+}
+function select(i, tab = 'slot') {
+  slot = i; page = tab; preset = null;
+  const s = data.slots[i], occupied = !!s?.map;
+  $('map-form').hidden = tab !== 'slot'; $('gate-form').hidden = tab !== 'gate'; $('bulk-form').hidden = tab !== 'bulk';
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', String(b.id === tab));
+  for (const [n, b] of Array.from($('slots').children).entries()) {
+    if (n === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  }
+  $('map-label').textContent = 'Slot ' + (i + 1) + ' · ' + (occupied ? 'Map' : 'Choose map');
+  $('map').value = s?.map || ''; $('track').value = s?.track || 0;
+  $('map').readOnly = $('track').readOnly = occupied;
+  $('listed').hidden = !occupied; $('off').checked = !!s?.off;
+  labels.forEach((_, n) => $('r' + n).value = occupied ? s.rules[n] : (n === 0 ? 'finish' : ''));
+  $('unlock').value = data.unlock;
+  $('first').hidden = !!chapter; $('unlock').disabled = $('auto').disabled = !chapter;
+  $('source').textContent = blankSource;
+  $('medal').value = '0'; $('bulk-rule').value = '';
+  setDirty(false); message('');
+  if (tab === 'slot') showPreview();
+}
+function install(body, mode, ch, i, tab) {
+  data = body; list = mode; chapter = ch;
+  $('work').hidden = false; $('ladder').value = mode;
+  $('chapter').replaceChildren(...body.chapters.map((title, n) => new Option('Chapter ' + (n + 1) + (title ? ' · ' + title : ''), n)));
+  $('chapter').value = ch;
+  const c = body.counts;
+  $('counts').textContent = `${c.listed} listed · ${c.reserved} free · ${c.hidden} hidden`;
+  $('slots').replaceChildren();
+  [...body.slots, null].forEach((s, n) => {
+    const b = document.createElement('button');
+    b.textContent = s ? (n + 1) + '. ' + (s.map || 'Reserved slot') : '+ Append new slot';
+    if (s?.map) {
+      const detail = document.createElement('small');
+      detail.textContent = (s.track ? 'Bonus ' + s.track : 'Main') + (s.off ? ' · Hidden' : '');
+      b.append(detail);
+    }
+    b.onclick = () => select(n);
+    $('slots').append(b);
+  });
+  select(Math.min(i, body.slots.length), tab);
+}
+function load(mode, ch) {
+  // Until a read succeeds keep controls and any old revision bound to the old chapter.
+  $('ladder').value = list; $('chapter').value = chapter;
+  return run('Reading chapter…', async () => install(await request({action:'read', list:mode, chapter:ch}), mode, ch, 0, 'slot'));
+}
+$('ladder').onchange = () => load($('ladder').value, 0);
+$('chapter').onchange = () => load(list, Number($('chapter').value));
+$('reload').onclick = () => load(list, chapter);
+$('discard').onclick = () => select(slot, page);
+for (const b of $('tabs').children) b.onclick = () => select(slot, b.id);
+$('add').onclick = () => {
+  const i = data.slots.findIndex(s => !s.map);
+  select(i < 0 ? data.slots.length : i);
+  $('map').focus();
+};
+$('auto').onclick = () => { $('unlock').value = ''; setDirty(true); };
+$('editor').oninput = e => {
+  const id = e.target.id;
+  if (id === 'ladder' || id === 'chapter') return;
+  if (id === 'silver' || id === 'gold') {
+    $('source').textContent = 'Press Fill from groups to apply these choices.';
+    return;
+  }
+  if (preset && ['r0','r1','r2'].includes(id)) $('source').textContent = 'Custom rules · Fill again to replace Bronze, Silver and Gold.';
+  if (id === 'map' || id === 'track') {
+    // Never carry generated thresholds across tracks.
+    if (preset) labels.slice(0, 3).forEach((_, n) => {
+      if ($('r' + n).value === preset.rules[n]) $('r' + n).value = preset.before[n];
+    });
+    preset = null; $('source').textContent = blankSource;
+    if (id === 'map') showPreview();
+  }
+  setDirty(true);
+};
+function course() {
+  if (!mapName() || !/^(?:[0-9]|[1-5][0-9]|6[0-3])$/.test($('track').value)) throw Error('Choose a map and a track from 0 to 63.');
+  return {map:mapName(), track:Number($('track').value)};
+}
+$('apply').onclick = () => run('Reading Clean group times…', async () => {
+  const key = course(), silver = Number($('silver').value), gold = Number($('gold').value);
+  if (gold >= silver) throw Error('Gold must use a faster group than Silver.');
+  const b = await request({action:'preset', ...key});
+  if (b.map !== mapName() || b.track !== Number($('track').value) || !Array.isArray(b.times) || b.times.length !== 6 ||
+      !b.times.every(t => /^\d{1,3}:[0-5]\d\.\d{3}$/.test(t))) throw Error('Groups unavailable. No changes applied.');
+  const rules = ['nofail', 'time ' + b.times[silver - 1], 'time ' + b.times[gold - 1]];
+  const before = rules.map((_, n) => preset && $('r' + n).value === preset.rules[n] ? preset.before[n] : $('r' + n).value);
+  preset = {rules, before};
+  rules.forEach((v, n) => $('r' + n).value = v);
+  $('source').textContent = `${b.source.toUpperCase()} · ${b.count} runs · G${silver} / G${gold} · 1 ms added to include ties.` +
+    (rules[1] === rules[2] ? ' These groups share a time.' : '');
+  setDirty(true);
+});
+function draft() {
+  const base = {list, chapter, rev:data.rev};
+  if (page === 'slot') {
+    const key = course();
+    const duplicate = data.slots[slot]?.map ? -1 : data.slots.findIndex((s, i) => i !== slot && s.map === key.map && s.track === key.track);
+    if (duplicate >= 0) throw Error('This track is already in slot ' + (duplicate + 1) + '.');
+    return {...base, action:'slot', slot, ...key, off:Number($('off').checked), rules:labels.map((_, i) => $('r' + i).value.trim())};
+  }
+  if (page === 'gate' && !/^[0-9]{0,4}$/.test($('unlock').value)) throw Error('Enter 0–9999 or choose Automatic.');
+  return {...base, action:'group', unlock:page === 'gate' ? $('unlock').value : data.unlock,
+    medal:page === 'bulk' ? Number($('medal').value) : -1, rule:page === 'bulk' ? $('bulk-rule').value.trim() : ''};
+}
+$('review').onclick = () => {
+  try { pending = draft(); } catch (e) { message(e.message, true); return; }
+  const p = pending, lines = [list.toUpperCase() + ' · Chapter ' + (chapter + 1)];
+  if (p.action === 'slot') {
+    lines.push(`Slot ${slot + 1} · ${p.map} · ${p.track ? 'Bonus ' + p.track : 'Main'} · ${p.off ? 'Hidden' : 'Listed'}`);
+    const old = data.slots[slot];
+    if (!old) lines.push('Appending can renumber later levels.');
+    p.rules.forEach((r, i) => {
+      const prior = old?.rules[i] || '';
+      lines.push(labels[i] + ': ' + (prior !== r ? (prior || 'None') + ' → ' : '') + (r || 'None'));
+    });
+  } else if (p.medal < 0) lines.push(`Unlock: ${data.unlock || 'Automatic'} → ${p.unlock || 'Automatic'}`);
+  else lines.push(`${labels[p.medal]} on all ${data.counts.listed} listed maps → ${p.rule || 'Remove medal'}`);
+  $('diff').textContent = lines.join('\n');
+  $('confirm').showModal();
+};
+$('back').onclick = () => $('confirm').close();
+$('publish').onclick = () => {
+  $('confirm').close();
+  const change = pending;
+  pending = null;
+  run('Publishing changes…', async () => {
+    const result = await request(change);
+    install(result, list, chapter, slot, page);
+    message('Published. Player progress will refresh on the next update.');
+  });
+};
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = true; } });
+load(list, chapter);
+fetch('/admin/api/maps', {cache:'no-store'}).then(r => r.json()).then(b => {
+  if (Array.isArray(b.maps)) $('library').replaceChildren(...b.maps.map(m => new Option(m.map, m.map)));
+}).catch(() => { /* Exact map entry still works when suggestions are unavailable. */ });
+</script>
+</body>
+</html>

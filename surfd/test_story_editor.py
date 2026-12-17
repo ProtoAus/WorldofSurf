@@ -19,6 +19,9 @@ env = patch.dict(os.environ, SURFD_HOME=HOME.name, SURFD_ENV=str(PATH.with_suffi
 with env:
     sys.path.insert(0, str(ROOT / "tools"))
     import ed25519
+    import admin
+    os.environ.update(SURFD_ADMIN_HASH=admin.hash_password('editor-fixture', n=2**10),
+                      SURFD_ADMIN_SECRET='test-only-' * 6, SURFD_ADMIN_INSECURE_COOKIE='1')
     import surfd as S
     import social
     import story_editor as E
@@ -197,6 +200,88 @@ class StoryEditor(unittest.TestCase):
                     {"rules": ["not_a_rule", "", "", ""]}, {"rules": ['time 1:00 "', "", "", ""]}):
             self.action("slot", code=400, **dict(base, **bad))
             self.assertEqual(PATH.read_text(), SOURCE)
+
+    def test_signed_group_preset_is_read_only_track_specific_and_includes_ties(self):
+        before = PATH.read_bytes()
+        cuts = [32000, 33500, 34751, 39475, 42407, 62406, 86326]
+        legs = {(2, 0): dict(ms=cuts, x=801, src='ksf'),
+                (0, 1): dict(ms=cuts, x=801, src='ksf')}
+        with patch.object(S, 'map_groups', return_value=legs) as grp:
+            b = self.action('preset', map='surf_two', track=2)
+            self.assertEqual((b['map'], b['track'], b['source'], b['count']), ('surf_two', 2, 'ksf', 801))
+            self.assertEqual((b['times'][5], b['times'][3]), ('1:26.327', '0:42.408'))
+            self.assertEqual([S._story_ms(t) for t in b['times']], [t + 1 for t in cuts[1:]])
+            self.assertEqual(grp.call_args.args[3], 'clean')
+            self.action('preset', map='surf_two', track=0, code=422)
+            self.action('preset', map='surf_two', track=True, code=400)
+            self.action('preset', map='surf_missing', track=0, code=400)
+            legs[(2, 0)]['ms'] = [59999] * 7
+            self.assertEqual(self.action('preset', map='surf_two', track=2)['times'], ['1:00.000'] * 6)
+            legs[(2, 0)]['ms'] = [59999] * 6
+            self.action('preset', map='surf_two', track=2, code=422)
+        self.assertEqual(PATH.read_bytes(), before)
+
+    def test_preset_matches_imported_clean_board_for_selected_bonus(self):
+        with S.app.app_context():
+            db = S.get_db()
+            for track, leg, tier, count, base in [(0, 0, 'ksf', 50, 80000), (2, 1, 'ksf', 80, 4000),
+                                                   (2, 0, 'momentum', 24, 99900), (2, 0, 'ksf', 50, 30000)]:
+                for i in range(count):
+                    key = f'{track}{leg}{tier}{i}'
+                    db.execute('INSERT INTO runs(map,track,leg,tier,style,player,name,ticks,tickrate,millis,'
+                               'flags,node,runid,submitted,replay_id) VALUES '
+                               "('surf_two',?,?,?,'clean',?,'fixture',100,100,?,0,'x',?,1,0)",
+                               (track, leg, tier, key, base + i, 'preset-' + key))
+            db.commit()
+        with patch.object(S, '_groups', {}):
+            answer = self.action('preset', map='surf_two', track=2)
+            self.assertEqual((answer['source'], answer['count']), ('ksf', 50))
+            self.assertEqual([S._story_ms(t) for t in answer['times']], [30000 + r for r in S.group_ranks(50)[1:]])
+            self.assertEqual(self.action('preset', map='surf_two', track=0)['times'][-1], '1:20.050')
+
+    def test_admin_editor_session_csrf_opt_in_and_shared_revision(self):
+        admin_client = S.app.test_client()
+        route = '/admin/api/story'
+        read = dict(action='read', list='story', chapter=1)
+        self.assertEqual(admin_client.get('/admin/story').status_code, 302)
+        self.assertEqual(admin_client.get(route + '/shot/surf_one').status_code, 401)
+        self.assertEqual(admin_client.post(route, data={'payload': json.dumps(read)}).status_code, 401)
+        def token(r):
+            self.assertEqual(r.status_code, 200)
+            return r.get_data(as_text=True).split('name="csrf" value="')[1].split('"')[0]
+        login = dict(csrf=token(admin_client.get('/admin/login')), password='editor-fixture')
+        self.assertEqual(admin_client.post('/admin/login', data=login).status_code, 302)
+        page = admin_client.get('/admin/story')
+        self.assertEqual(page.headers['Cache-Control'], 'no-store')
+        self.assertIn(b'Fill from groups', page.data)
+        csrf = token(page)
+        def send(obj, code=200, headers=None, auth=csrf):
+            r = admin_client.post(route, data=dict(csrf=auth, payload=json.dumps(obj)), headers=headers or {})
+            self.assertEqual(r.status_code, code, r.get_data(as_text=True))
+            return r.get_json()['message'] if code == 200 else r.get_json()
+        send(read, 400, auth='bad')
+        send(read, 403, headers={'Sec-Fetch-Site':'same-site'})
+        send(dict(read, list='other'), 400)
+        send(dict(read, padding='x' * 5000), 413)
+        with patch.dict(os.environ, SURFD_STORY_EDITOR='0'):
+            send(read, 403)
+            self.assertEqual(admin_client.get('/admin/story').status_code, 403)
+        response = send(read)
+        self.assertEqual(response['chapters'], ['Open', 'Later'])
+        self.assertEqual(response['rev'], self.action()['rev'])
+        with patch.object(S, 'map_groups', return_value={(2, 0):dict(ms=[12000] * 7, x=15, src='ksf')}):
+            times = send(dict(action='preset', map='surf_two', track=2))['times']
+        self.assertEqual(PATH.read_text(), SOURCE)
+        rules = ['nofail', 'time ' + times[5], 'time ' + times[3], 'soon']
+        change = dict(read, action='slot', rev=response['rev'], slot=0, map='surf_two', track=2, off=0, rules=rules)
+        saved = send(change)
+        self.assertEqual(saved['slots'][0]['rules'], rules)
+        self.assertEqual(self.action(chapter=1)['rev'], saved['rev'])
+        send(change, 409)
+        self.action('group', chapter=1, unlock='4', medal=-1, rule='', rev=saved['rev'])
+        send(dict(change, rev=saved['rev']), 409)
+        self.assertEqual(send(read)['unlock'], '4')
+        self.assertIn('mode maxfog', PATH.read_text())
 
     def test_shell_publication_shares_lock_and_honours_revision(self):
         stage = PATH.with_suffix(".stage")

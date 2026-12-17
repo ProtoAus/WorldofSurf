@@ -26,6 +26,7 @@
 </header>
 
 <main>
+  {% if have_story %}<p><a class="button" href="/admin/story">Edit Story &amp; Events →</a></p>{% endif %}
   {% if not have_rcon %}
   <div class="card" style="margin-bottom:1rem;border-color:rgba(240,210,90,.45);background:#1a170c">
     <strong>Game-server controls are unavailable.</strong>

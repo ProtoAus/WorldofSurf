@@ -60,6 +60,8 @@ class Tests(unittest.TestCase):
             cls.ksf_set.update({'surfd/story_editor.py', 'surfd/inventory.py'})
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/mapmanifest.py'], check=False).returncode == 0:
             cls.ksf_set.update({'surfd/admin.py', 'surfd/mapmanifest.py', 'surfd/templates/admin_maps.html'})
+        if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/templates/admin_story.html'], check=False).returncode == 0:
+            cls.ksf_set.update({'surfd/templates/admin_story.html', 'surfd/templates/admin.html'})
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/lobbyrace.py'], check=False).returncode == 0:
             cls.ksf_set.add('surfd/lobbyrace.py')
         if run(['git', '-C', str(REPO), 'cat-file', '-e', cls.ref+':surfd/hidupload.py'], check=False).returncode == 0:
