@@ -1164,7 +1164,7 @@ void() QP_CutCrash =
 {
 	if (!qp_wallat && !qp_doll) return;
 	qp_wallat = 0;
-	QP_FreeDoll("reset or save load", TRUE);
+	QP_FreeDoll("camera dismissed", TRUE);
 	Joke_CutCrash();
 };
 

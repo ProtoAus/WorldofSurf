@@ -368,7 +368,7 @@ void() MSet_Ragdoll =
 	}
 	else if (mset_ragpage == 1)
 	{
-		MSet_RagChoice("cl_surf_camera", "Camera", "First person skips crash views", 0, "Auto|Third person|First person");
+		MSet_RagChoice("cl_surf_camera", "Camera", "Auto: first person with crash views", 0, "Auto|Third person|Always first");
 		MSet_RagSlider("hud_crash_speed", "Minimum speed", "Before impact, in units/s", '0 3000 50', 300, "%g");
 		MSet_RagSlider("hud_crash_loss", "Speed loss", "Fraction lost on impact", '0.05 1 0.05', 0.35, "%.2f");
 		MSet_RagChoice("hud_crash_hold", "Hold camera", "Stay until a key or click", 1, "off|on");

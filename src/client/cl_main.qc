@@ -2917,6 +2917,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
+	if (!strcmp(argv(0), "firstperson")) { QP_CutCrash(); return TRUE; }
 	if (!strcmp(argv(0), "ragdoll_status") || !strcmp(argv(0), "quake_player_status")) { QP_Status(); return TRUE; }
 	if (!strcmp(argv(0), "ragdoll_clear") || !strcmp(argv(0), "quake_clear")) { QP_ClearAftermath(); return TRUE; }
 	if (GA_Command()) return TRUE;

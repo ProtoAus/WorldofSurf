@@ -21,6 +21,11 @@
 
 ## next
 
+### P2422 Restore crash views when leaving third person
+
+- firstperson now returns to Auto and leaves the current crash view without disabling future ones.
+- If an older client saved Always first, type firstperson once or choose Auto under Settings > Ragdoll > Crashes > Camera. Choose Always first to keep crash views off.
+
 ## 0.1.98 2026-12-17
 
 ### P2419 Robot weapon handling
