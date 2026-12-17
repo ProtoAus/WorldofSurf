@@ -160,6 +160,8 @@ vector(vector org, vector ang) FS_PortalTransformView =
 #define LPD_MAXEYES 32
 #define LPD_MAXLEVELS 5	// GLR_PortalDrawableAt: R_MAX_RECURSE-1
 float  lpd_offertime;
+entity lpd_nearhead;		// Offered root doors close enough to clip this frame
+.entity lpd_nearnext;
 float  lpd_neyes;			// P1285: Portal_Offer's eye count, for Portal_EyesSee
 vector lpd_offereye, lpd_offerang;
 vector lpd_eye[LPD_MAXEYES];
@@ -174,9 +176,10 @@ void(vector root, vector ang) Portal_Offer =
 {
 	local entity head, d, best;
 	local vector rel;
-	local float i, k, n, levels, cap, width, sig;
+	local float i, k, n, levels, cap, width, sig, side;
 
 	lpd_offertime = cltime;
+	lpd_nearhead = world;
 	lpd_offereye = root;
 	lpd_offerang = ang;
 	head = findchain(classname, "vbsp_portal");
@@ -204,7 +207,8 @@ void(vector root, vector ang) Portal_Offer =
 			if (!d.lpd_ok || d == lpd_eyeexit[i])
 				continue;
 			rel = lpd_eye[i] - d.origin;
-			if (rel * d.lpd_fa <= 0)
+			side = rel * d.lpd_fa;
+			if (side <= 0)
 				continue;
 			if (!lpd_eyelevel[i])
 			if (cap > 0 && vlen(rel) > cap)
@@ -213,6 +217,15 @@ void(vector root, vector ang) Portal_Offer =
 				continue;
 			if (!d.lpd_offer)
 				d.lpd_offer = 1 + lpd_eyelevel[i];
+			// The eye can be closer than the camera near plane before the body
+			// crosses. Use the actual rectangular aperture, not the gun ellipse.
+			// A recursive eye must never change its parent's projection.
+			if (!i && levels > 0 && side < 16)
+			if (fabs(rel * d.lpd_ra) < d.lpd_hw + 4 && fabs(rel * d.lpd_ua) < d.lpd_hh + 4)
+			{
+				d.lpd_nearnext = lpd_nearhead;
+				lpd_nearhead = d;
+			}
 			if (lpd_eyelevel[i] + 1 < levels)
 			if (rel * lpd_eyefwd[i] < 0)
 				d.lpd_score = sqrt(d.lpd_hw * d.lpd_hw + d.lpd_hh * d.lpd_hh) / max(vlen(rel), 1);

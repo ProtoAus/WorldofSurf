@@ -135,17 +135,23 @@ void(entity p, vector eye, vector fwd) PG_BackOutline =
 		}
 };
 
-float(entity gate, vector eye, vector fwd, float nearplane) PG_NearGate =
+float(entity gate, vector eye, vector fwd, float nearplane, float linked) PG_NearGate =
 {
 	local vector delta, rect, size, ray;
 	local float depth, x, y, z, facing, i;
-	if (!gate || !gate.lpd_ok || !gate.pg_visual) return nearplane;
-	delta = eye - gate.pg_visual.origin;
+	if (!gate || !gate.lpd_ok) return nearplane;
+	if (linked)
+		delta = eye - gate.origin; // Already inside the expanded rectangle in Portal_Offer.
+	else
+	{
+		if (!gate.pg_visual) return nearplane;
+		delta = eye - gate.pg_visual.origin;
+		x = (delta * gate.lpd_ra) / PG_HW;
+		y = (delta * gate.lpd_ua) / PG_HH;
+		if (x*x + y*y > 0.64) return nearplane;
+	}
 	depth = delta * gate.lpd_fa;
 	if (depth <= 0 || depth > 24) return nearplane;
-	x = (delta * gate.lpd_ra) / PG_HW;
-	y = (delta * gate.lpd_ua) / PG_HH;
-	if (x*x + y*y > 0.64) return nearplane;
 	// At a glancing angle the corner rays can hit the portal wall much
 	// closer in view-space Z than the centre ray. Keep even those pixels
 	// behind the first-person gun's depth band, without disabling the gun's
@@ -170,14 +176,22 @@ float() PG_BeginNearView =
 {
 	local float orig, n;
 	local vector eye, fwd;
-	if (!pg_accesswire || !cvar("vbsp_portal_render")) return 0;
+	local entity d;
+	if ((!pg_accesswire && (lpd_offertime != cltime || !lpd_nearhead)) || !cvar("vbsp_portal_render")) return 0;
 	orig = getproperty(VF_MINDIST);
 	if (orig <= PG_NEAR_MIN) return 0;
 	eye = getproperty(VF_ORIGIN);
-	makevectors(getproperty(VF_ANGLES));
+	n = orig;
+	makevectors(getproperty(VF_ANGLES)); // final view, including visual kick
 	fwd = v_forward;
-	n = PG_NearGate(pg_accesswire.pg_blue, eye, fwd, orig);
-	n = min(n, PG_NearGate(pg_accesswire.pg_orange, eye, fwd, orig));
+	if (lpd_offertime == cltime && eye == lpd_offereye)
+		for (d = lpd_nearhead; d; d = d.lpd_nearnext)
+			n = PG_NearGate(d, eye, fwd, n, TRUE);
+	if (pg_accesswire)
+	{
+		n = PG_NearGate(pg_accesswire.pg_blue, eye, fwd, n, FALSE);
+		n = PG_NearGate(pg_accesswire.pg_orange, eye, fwd, n, FALSE);
+	}
 	if (n >= orig) return 0;
 	setproperty(VF_MINDIST, n);
 	return orig;

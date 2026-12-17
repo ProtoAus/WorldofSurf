@@ -2601,11 +2601,11 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	QP_ReportCrashView();
 	CL_SpeedBlurFrame(liveview, !worldonly && !hud_external_view && !jargonview);    // P2276
 	renderscene();
+	if (!worldonly) Inv_GlowPass(TRUE); // reconstruct with the scene's actual projection
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
 	TASOptViz_AfterScene();         // P1449: tas_viz_cam's near plane back
 	if (!worldonly)
 	{
-		Inv_GlowPass(TRUE);
 		QP_WarmDraw();              // P2294: once a map, the crash's skins/programs/glyphs into a small target
 		if (notmenu && !cleanview && !hud_external_view) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);

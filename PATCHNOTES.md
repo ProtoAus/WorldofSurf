@@ -21,6 +21,10 @@
 
 ## next
 
+### P2428 A clear view at the threshold
+
+- The room on the other side stays visible as you move right up to the opening, even when looking across it at an angle.
+
 ### P2427 See through open doors
 
 - Fixed linked portals that looked empty or black from some parts of the room.
