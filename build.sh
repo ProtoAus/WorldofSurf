@@ -189,6 +189,7 @@ build_qc() {
         if [ $src = cl_progs ] && ! "$qcc" -Fomitarraydefs --help 2>&1 | grep -q 'Unrecognised flag parameter'; then
             args+=(-Fomitarraydefs)
         fi
+        [ $src = cl_progs ] && args+=("-DHUD_RELEASE_VERSION=\"$ver\"")
         # A self-built menu never auto-installs a release over itself (release.ps1 builds with 0).
         [ $src = m_progs ] && args+=("-DUI_MENU_VERSION=\"$ver\"" -DUI_MENU_DEVELOPMENT=1)
         rc=0; out=$(cd "$ROOT/src" && "$qcc" "${args[@]}" 2>&1) || rc=$?

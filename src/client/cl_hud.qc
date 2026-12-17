@@ -725,6 +725,7 @@ float  ui_eta;              // dE/dt as a fraction of the physical ceiling
 
 void() HUD_ClearEnergyHistory;      // defined below; the anchor reset calls it
 void() HUD_ClearTurnHistory;        // likewise
+void() HUD_ReadMapVersion;
 
 // P1239: ten times a second (about 60 cvar lookups), every frame while the layout editor is up and
 // during menu/m_main.qc's ui_bootcheck (it shoots hud_debug six frames after setting it). Nothing
@@ -777,6 +778,7 @@ void() HUD_ReadCvars =
 	ui_cv_mappos_x  = cvar("hud_mapinfo_x");
 	ui_cv_mappos_y  = cvar("hud_mapinfo_y");
 	ui_cv_mapclock  = cvar("hud_mapinfo_timeleft");
+	if (ui_cv_mapinfo) HUD_ReadMapVersion();
 
 	// CLAMPED, not just defaulted.  hud_strafe_smooth had no guard at all, and
 	// at 0 HUD_UpdateTurn's window collapses to a single frame -- which is
@@ -3957,10 +3959,80 @@ string() HUD_MapAuthor =
 	return hud_au_text;
 };
 
+// A lobby can supply newer CSQC even when the player has update checks off.
+// Its release is a comparison target, never the installed version.
+#ifndef HUD_RELEASE_VERSION
+#define HUD_RELEASE_VERSION "0.0.0"
+#endif
+
+vector(string s) HUD_ReleaseParts =
+{
+	local vector v;
+	local float i, n, c, dots, digits;
+	n = strlen(s);
+	v = '0 0 0';
+	dots = digits = 0;
+	for (i = 0; i < n; i++)
+	{
+		c = str2chr(s, i);
+		if (c == 46 && digits && dots < 2)
+		{
+			v = [v_y, v_z, 0];
+			dots++;
+			digits = 0;
+			continue;
+		}
+		// Keep each component exact in float32. Reject suffixes such as (dev).
+		if (c < 48 || c > 57 || digits >= 7) return '-1 -1 -1';
+		v_z = v_z * 10 + (c - 48);
+		digits++;
+	}
+	if (dots != 2 || !digits) return '-1 -1 -1';
+	return v;
+};
+
+float(string candidate, string current) HUD_ReleaseNewer =
+{
+	local vector a, b;
+	if (!strcmp(candidate, current) || !strlen(candidate)) return FALSE;
+	a = HUD_ReleaseParts(candidate);
+	b = HUD_ReleaseParts(current);
+	if (a_x < 0 || b_x < 0) return FALSE;
+	if (a_x != b_x) return a_x > b_x;
+	if (a_y != b_y) return a_y > b_y;
+	return a_z > b_z;
+};
+
+string ui_cv_mapheading;
+float ui_cv_mapoutdated;
+void() HUD_ReadMapVersion =
+{
+	local string installed, target, feed, heading;
+	installed = cvar_string("ui_release_version");
+	if (!strlen(installed)) installed = cvar_string("ui_menu_version");
+	if (!strlen(installed)) installed = "unknown";
+
+	// Only the engine's existing update result (8 = CVAR_TYPEFLAG_ENGINE).
+	target = HUD_RELEASE_VERSION;
+	if (cvar_type("update_consent") & 8)
+	if (cvar("update_consent") == 1)
+	if (cvar_type("update_version") & 8)
+	{
+		feed = cvar_string("update_version");
+		if (HUD_ReleaseNewer(feed, target)) target = feed;
+	}
+	ui_cv_mapoutdated = HUD_ReleaseNewer(target, installed);
+	if (ui_cv_mapoutdated) installed = strcat("^xf55", installed, "^7 -> ", target);
+	heading = strcat("World of Surf ", installed);
+	if (!strcmp(heading, ui_cv_mapheading)) return;
+	if (ui_cv_mapheading) strunzone(ui_cv_mapheading);
+	ui_cv_mapheading = strzone(heading);
+};
+
 void(vector scr) HUD_DrawMapInfo =
 {
 	local vector p, bp, col;
-	local float sz, tsz, lh, bw, bt, tw;
+	local float sz, tsz, lh, bw, bt, tw, hintsz;
 	local string s;
 
 	if (serverkey("map") == "")
@@ -4015,14 +4087,18 @@ void(vector scr) HUD_DrawMapInfo =
 	  would have been a right-aligned block whose box is the wrong width, i.e. text
 	  hanging off the screen edge with the editor's outline somewhere else.
 	*/
-	// Client-local release metadata, not the version of downloaded lobby CSQC.
-	s = cvar_string("ui_release_version");
-	if (!strcmp(s, "")) s = cvar_string("ui_menu_version");
-	if (!strcmp(s, "")) s = "unknown";
-	s = strcat("World of Surf ", s);
+	s = ui_cv_mapheading;
 	tw = stringwidth(s, TRUE, [tsz, tsz]);  if (tw > bw) bw = tw;
 	HUD_TextR(p, s, tsz, '0.88 0.92 0.98', 0.95);
 	p_y = p_y + tsz * 1.3;
+	if (ui_cv_mapoutdated)
+	{
+		s = "Run the launcher or download the new package.";
+		hintsz = Font_Px(sz * 0.875);
+		tw = stringwidth(s, TRUE, [hintsz, hintsz]); if (tw > bw) bw = tw;
+		HUD_TextR(p, s, hintsz, '1 0.85 0.55', 0.95);
+		p_y = p_y + lh;
+	}
 
 	s = serverkey("map");
 	tw = stringwidth(s, TRUE, [sz, sz]);    if (tw > bw) bw = tw;
