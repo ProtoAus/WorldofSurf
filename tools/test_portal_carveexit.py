@@ -26,6 +26,13 @@ static struct {int physicsmode,sourceversion;} movevars;
 static struct {vec3_t player_mins,player_maxs;int numphysent;physent_t physents[8];int skipent;} pmove;
 static struct {int ival;} pm_skipent_portals={1}, pm_portalcsg_scanall={1};
 #define PE_FRAMESTATE NULL
+#define PM_MemoQ(s,e,mn,mx) ((void)0)
+#define bound(l,x,h) min(h,max(l,x))
+#define PM_TransformedHullCheckFull PM_TransformedHullCheck
+// Any contact-only trace here is a bug: all test doors are linked.
+#define PM_ContactWallInset(p,f,s) (abort(),0.f)
+#define PM_ContactPortalHit(...) (abort(),0)
+#define PM_ContactWallTrace(...) (abort(),0)
 #define MASK_PLAYERSOLID 1
 #define PHYSMODE_SOURCE 42
 #define DIST_EPSILON (0.03125f)
@@ -226,12 +233,15 @@ def main():
     e = a.engine/'engine'
     tst = (e/'common/pmovetst.c').read_text()
     math = (e/'common/mathlib.c').read_text()
-    statics = re.search(r'^static float pm_carveexit_frac = -1;[^\n]*\n(?:static [^\n]*\n){2}', tst, re.M)
-    assert statics, 'pm_carveexit statics'
+    # The production scratch fields now live in pmt_ctx. One test mover.
+    statics = 'static float pm_carveexit_frac=-1; static vec3_t pm_carveexit_dir; static int pm_carveexit_depth;\n'
+    header = (e/'common/pmove.h').read_text()
     code = PREFIX + TYPES
+    code += ''.join(line+'\n' for line in header.splitlines() if line.startswith(('#define PM_CONTACT_', '#define PM_PORTAL_CONTACT')))
     for sig in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
         code += function(math, sig)
-    code += statics.group() + function(tst, 'static void PM_PortalCSG(') + function(tst, 'static trace_t PM_CarveExitRest(')
+    code += statics + function(tst, 'static void PM_PortalCSG(') + function(tst, 'static trace_t PM_CarveExitRest(')
+    code += function(tst, 'trace_t PM_PlayerTraceWithContact (vec3_t start')
     code += function(tst, 'trace_t PM_PlayerTrace (vec3_t start') + TEST
     a.out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)

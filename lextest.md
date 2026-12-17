@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2420 / P2427–28 / P2430–31 Linked doors and cubes (17 Dec)
+
+- On `noneuclidean`, walk through the doorway above the grate looking up, reverse, then move the mouse a little. Check the view stays up, including right at the threshold. Look through the row of three doorways from both ends of the hall.
+- Walk through the quarter-turn door at the centre and near the low edge. Check for a solid sill, a clear return path and no fall into empty space. Jump beside the angled cubes and check for sideways shake.
+- Separate open report: with `!portalgun`, walk slowly from the floor into a high wall portal. If you get stuck, run `cmd portalgun_info` and `cmd viewpos` before moving or clearing either portal, and take a screenshot. A normal save does not record where the two shots landed.
+
 ## P2424 Inventory and hats (17 Dec)
 
 - After joining an updated lobby with a linked account, open your inventory. Click to equip the cap on page two. Drag it onto a can, or hold over a page number and drop in another slot. Show the bank, move a can down, hide it, reopen the panel, and check the same layout in the main menu and after a normal quit. Move the can back. No drag should change your equipment. Someone else's inventory should have neither your layout nor a bank.

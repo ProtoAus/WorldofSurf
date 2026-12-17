@@ -15,7 +15,8 @@ TYPES = r'''
 typedef float vec4_t[4];
 typedef struct {vec3_t normal;float dist;} plane_t;
 typedef struct {float fraction;int startsolid,allsolid,entnum;vec3_t endpos;plane_t plane;} trace_t;
-typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];} physent_t;
+typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];int isportal;} physent_t;
+#define PM_PORTAL_CONTACT 2
 static struct {int physicsmode,sourceversion;float viewheight,duckviewheight;} movevars;
 static struct {vec3_t player_mins,player_maxs;int ducking,ducked,oldbuttons;float ducktime,viewheight;} pmove;
 #define PHYSMODE_SOURCE 42
@@ -135,7 +136,27 @@ int main(void) {
   PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,gs,ge,&t);
   assert(t.fraction<.25f&&pm_carveexit_frac<0);checks++;
  }
- printf("PASS %d actual CSG/posture checks; glancing wall, departure, sill, stale eye, mover-5 sill sweep, mover-6 carve exit\n",checks);
+ // Quarter roll: right, not local up, points vertically. The full AABB
+ // needs support, but a legitimately clear departure must keep its speed.
+ for(int sign=-1;sign<=1;sign+=2) for(int tall=36;tall<=62;tall+=26){
+  physent_t q=p;q.angles[2]=sign*90;q.portalhalf[0]=q.portalhalf[1]=64;
+  pmove.player_maxs[2]=tall;
+  vec3_t a={3,0,-64+1/32.f},b={3,0,-66},bad={3,0,-65},jamb={3,50,-55};
+  q.isportal=1;
+  movevars.sourceversion=19;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,bad,bad,&t);assert(!t.allsolid);checks++;
+  movevars.sourceversion=20;
+  for(int i=0;i<2;i++){
+   float *s=i?jamb:bad;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,s,s,&t);assert(t.allsolid);checks++;
+  }
+  memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,b,&t);
+  assert(!t.startsolid && !t.allsolid && t.fraction<0.0001f && t.plane.normal[2]>.999f);checks++;
+  memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,a,&t);assert(!t.allsolid);checks++;
+ }
+ printf("PASS %d actual CSG/posture checks including rolled sill and jamb\n",checks);
  return 0;
 }
 '''
@@ -160,8 +181,8 @@ def main():
     assert tick.index('PMSrc_Duck ();') < tick.index('PMSrc_SetDuckedEyeOffset(PMSrc_DuckFraction())') < tick.index('PMSrc_LadderMove (NULL)')
     tst = (e/'common/pmovetst.c').read_text()
     csg = function(tst, 'static void PM_PortalCSG(')
-    statics = re.search(r'^static float pm_carveexit_frac = -1;[^\n]*\n(?:static [^\n]*\n){2}', tst, re.M)
-    assert statics, 'pm_carveexit statics'
+    # The three scratch fields moved into pmt_ctx with the worker split.
+    statics = 'static float pm_carveexit_frac=-1; static vec3_t pm_carveexit_dir; static int pm_carveexit_depth;\n'
     rest = function(tst, 'static trace_t PM_CarveExitRest(')
     code = PREFIX + TYPES
     for signature in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
@@ -172,7 +193,7 @@ def main():
         code += m.group()+'\n'
     for name in ['PMSrc_SimpleSpline', 'PMSrc_ViewHeight', 'PMSrc_DuckViewHeight', 'PMSrc_DuckFraction', 'PMSrc_SetDuckedEyeOffset']:
         code += named(source, name)
-    code += statics.group() + csg + STUB + rest + TEST
+    code += statics + csg + STUB + rest + TEST
     a.out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env['PATH'] = str(Path(a.cc).parent)+os.pathsep+env.get('PATH','')
@@ -183,10 +204,10 @@ def main():
             assert armcode.count(flag) == 1
             armcode = armcode.replace(flag, '')
         if arm == 'negative_upright':
-            assert ' && planes[5][2] >= 0.7f)' in armcode
-            armcode = armcode.replace(' && planes[5][2] >= 0.7f)', ')')
+            assert ' && planes[5][2] >= 0.7f && !rolled)' in armcode
+            armcode = armcode.replace(' && planes[5][2] >= 0.7f', '')
         if arm == 'negative_sill':
-            begin = armcode.index('\tif (linked && movevars.sourceversion >= 5 && planes[5][2] >= 0.7f)\n\t{\n\t\tfloat ds = DotProduct(start, planes[6])')
+            begin = armcode.index('\tif (linked && movevars.sourceversion >= 5 && planes[5][2] >= 0.7f && !rolled)\n\t{\n\t\tfloat ds = DotProduct(start, planes[6])')
             end = armcode.index('\n\t}\n', begin)+3
             armcode = armcode[:begin]+armcode[end:]
         if arm == 'negative_back':

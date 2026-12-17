@@ -19,14 +19,17 @@ from test_portals import PREFIX, function
 TYPES = r'''
 typedef struct {vec3_t normal;float dist;} plane_t;
 typedef struct {float fraction;int startsolid,allsolid,entnum;vec3_t endpos;plane_t plane;} trace_t;
-typedef struct {vec3_t origin,angles;float portalhalf[2];int info,isportal;} physent_t;
+typedef struct {vec3_t origin,angles,portaltransform[4];float portalhalf[2];int info,isportal,nonsolid;} physent_t;
 typedef struct {int camera_transform;} extvars_t;
 typedef struct {extvars_t *xv;} wedict_t;
 typedef struct {int unused;} pubprogfuncs_t;
 typedef struct {pubprogfuncs_t *progs;struct {int *self;float *v_forward,*v_right,*v_up;} g;} world_t;
-static struct {int physicsmode,sourceversion;} movevars;
-static struct {vec3_t player_mins,player_maxs,portaloffset,angles,velocity,gravitydir;float viewheight;world_t *world;physent_t physents[2];} pmove;
-#define PHYSMODE_SOURCE 42
+static struct {int physicsmode,sourceversion;float standheight;} movevars;
+static struct {vec3_t player_mins,player_maxs,portaloffset,angles,velocity,gravitydir,safeorigin;float viewheight;world_t *world;physent_t physents[2];int safeorigin_known,gunportalcrossings;} pmove;
+static struct {struct {struct {int farfixbrushes,scaledprops;} *worldmodel;} world;int linkeddoors;} sv;
+static int pm_portalqc;
+#define VectorLength(v) sqrtf(DotProduct(v,v))
+#define VectorInterpolate(a,f,b,o) do{for(int k=0;k<3;k++)(o)[k]=(a)[k]+(f)*((b)[k]-(a)[k]);}while(0)
 #define PR_CURRENT 0
 #define OFS_RETURN 1
 #define OFS_PARM0 4
@@ -62,15 +65,23 @@ static void PR_ExecuteProgram(pubprogfuncs_t *p,int fn){
  for(k=0;k<3;k++)g[OFS_RETURN+k]=ob[k]+o[k]+fb[k]*1;  // LPD_EXITNUDGE
 }
 static vec3_t tested;
-static qboolean PM_TestPlayerPosition(vec3_t pos,qboolean ignoreportals){(void)ignoreportals;VectorCopy(pos,tested);return 1;}
+static int blocked;
+static qboolean PM_TestPlayerPosition(vec3_t pos,qboolean ignoreportals){VectorCopy(pos,tested);return !blocked || (blocked==2 && ignoreportals);}
 static int traces;
 static trace_t PM_PlayerTrace(vec3_t start,vec3_t end,unsigned int mask){
  trace_t t;int k;(void)mask;memset(&t,0,sizeof(t));
- if(!traces++){t.fraction=(-536.25f-start[1])/(end[1]-start[1]);t.entnum=1;  // hull face meets the 0.25-deep door box
+ if(!traces++){t.plane.normal[1]=-1;t.fraction=(-536.25f-start[1])/(end[1]-start[1]);t.entnum=1;  // hull face meets the 0.25-deep door box
   for(k=0;k<3;k++)t.endpos[k]=start[k]+t.fraction*(end[k]-start[k]);}
  else{t.fraction=1;t.entnum=-1;VectorCopy(end,t.endpos);}
  return t;
 }
+'''
+
+CONTACT_STUBS = r'''
+// A linked door may never take the contact-only branches.
+static trace_t PM_PlayerTraceWithContact(vec3_t s,vec3_t e,unsigned m,qboolean *c){if(c)*c=0;return PM_PlayerTrace(s,e,m);}
+#define PM_ContactPortalGuide(t,m,e) (abort(),-1)
+#define PM_ContactCenterFloorExit(p,t,e,v) abort()
 '''
 
 TEST = r'''
@@ -106,9 +117,29 @@ int main(void){
  end[0]=0;end[1]=-500;end[2]=96.03125f;
  Setup(4);t=PM_PlayerTracePortals(start,end,MASK_PLAYERSOLID,&took);
  assert(traces==2&&took>0&&t.endpos[2]==816.0f);checks++;
- // Recordings pinned to movers 4-7 are ones this verifier has; 8 is not (Patch 764 added 7).
- float pin[SV_PMPIN_COUNT];memset(pin,0,sizeof(pin));pin[SV_PMPIN_FIXRAMPBUGS]=2;
- pin[0]=6;assert(SV_PMSrcVer(pin)==6);pin[0]=5;assert(SV_PMSrcVer(pin)==5);pin[0]=4;assert(SV_PMSrcVer(pin)==4);pin[0]=7;assert(SV_PMSrcVer(pin)==7);pin[0]=8;assert(SV_PMSrcVer(pin)!=8);checks+=5;
+ // A refused rolled exit stays on the near side of the source plane.
+ for(int v=19;v<=20;v++)for(blocked=1;blocked<=2;blocked++){
+  Setup(v);pmove.physents[1].portaltransform[2][2]=1;
+  end[0]=0;end[1]=-500;end[2]=96.03125f;
+  t=PM_PlayerTracePortals(start,end,MASK_PLAYERSOLID,&took);
+  assert(!took&&t.endpos[1]==(v==20?-536.28125f:-536.25f));checks++;
+  if(v==20){assert(end[0]==0&&end[1]==-500&&end[2]==96.03125f);checks++;}
+  assert(traces==blocked);checks++;
+ }
+ float pin[SV_PMPIN_COUNT]={0};pin[SV_PMPIN_FIXRAMPBUGS]=2;pin[1]=PHYSMODE_SOURCE;
+ for(int v=4;v<=8;v++){pin[0]=v;assert(SV_PMSrcVer(pin)==v);checks++;}
+ pin[0]=20;assert(SV_PMSrcVer(pin)==18);checks++;
+ // Escaped quotes and values at and above both historical token caps.
+ char entities[4096];
+ for(int n=127;n<=2047;n=2*n+1){
+  snprintf(entities,sizeof(entities),"{\"message\" \"%0*d\" \"k\" \"two \\\"words\\\"\" \"angles\" \"0 0 -90\" \"classname\" \"linked_portal_door\"}",n,0);
+  sv.linkeddoors=SV_HasRolledDoor(entities);assert(SV_PMSrcVer(pin)==20);checks++;
+ }
+ assert(!SV_HasRolledDoor("{\"angles\" \"0 0 90\"}{\"classname\" \"linked_portal_door\"}"));checks++;
+ assert(!SV_HasRolledDoor("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}"));checks++;
+ assert(SV_HasRolledDoor("{\"classname \" \"linked_portal_door\" {\"angles\" \"0 0 0\"} \"angles \" \"0 90 90\"}"));checks++;
+ pin[0]=18;assert(SV_PMSrcVer(pin)==18);checks++;
+ pin[0]=21;assert(SV_PMSrcVer(pin)!=21);checks++;
  printf("PASS %d actual landing checks: mover 5 lands 1/32 above the exit floor, mover 4 keeps the 1/8 snap\n",checks);
  return 0;
 }
@@ -127,14 +158,22 @@ def main():
     user = (e/'server/sv_user.c').read_text()
     header = (e/'server/server.h').read_text()
     code = PREFIX + TYPES
-    for name in ['SV_PMPIN_COUNT', 'SV_PMPIN_FIXRAMPBUGS']:
+    header += '\n' + (e/'common/pmove.h').read_text()
+    code += ''.join(line+'\n' for line in header.splitlines() if line.startswith(('#define PM_CONTACT_', '#define PM_PORTAL_CONTACT', '#define PHYSMODE_', '#define PMSRC_VERSION ')))
+    for name in ['SV_PMPIN_COUNT', 'SV_PMPIN_FIXRAMPBUGS', 'SV_PMPIN_FIXSLOPES']:
         m = re.search(r'^#define\s+'+name+r'\b[^\n/]*', header, re.M)
         assert m, name
         code += m.group()+'\n'
     code += '#define IS_NAN(x) (((*(unsigned *)&x)&nanmask)==nanmask)\n'
     for signature in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
         code += function(math, signature)
-    code += DOOR
+    code += DOOR + CONTACT_STUBS
+    phys = (e/'server/sv_phys.c').read_text()
+    code += function(phys, 'int SV_SourceVersion(void)')
+    code += '#define Q_strcasecmp strcmp\nchar qcc_token[1024];\n'
+    code += next(line+'\n' for line in (e/'qclib/cmdlib.h').read_text().splitlines() if line.startswith('#define qcc_iswhite('))
+    code += function((e/'qclib/qcc_cmdlib.c').read_text(), 'char *QCC_COM_Parse (const char *data)')
+    code += function(phys, 'static qboolean SV_HasRolledDoor(')
     names = user[user.index('const char *sv_pmpin_names[SV_PMPIN_COUNT]'):]
     code += names[:names.index('};')+2] + '\n'
     code += function(user, 'int SV_PMSrcVer(const float *pin)')

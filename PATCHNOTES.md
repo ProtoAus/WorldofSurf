@@ -21,6 +21,12 @@
 
 ## next
 
+### P2431 Stand on sideways doorways
+
+- Walking through a doorway rotated onto its side no longer drops your feet through the bottom edge. If there isn't room to land, you stop on the near side.
+- Old movement saves on maps with these sideways doors need the previous version to load. Other maps keep their movement.
+- Fixed one more way a cached cube from the previous map could cause a sideways shake.
+
 ### P2430 Steadier jumps beside cubes
 
 - Fixed a sideways shake when jumping beside a cube on maps that use both Portal games. You and the server now use the same size cube when both games are mounted.
