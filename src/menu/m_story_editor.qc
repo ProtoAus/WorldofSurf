@@ -653,7 +653,7 @@ float(vector size, float L) Ste_Draw =
 	{
 		if (L < 0 || L >= sty_n) return FALSE;  // Players is not a ladder.
 		if (sty_nch[L])
-		if (ui_button("ste_open", [size_x - 154, 48], [138, 28], "Edit catalogue")) Ste_Open(L);
+		if (ui_button("ste_open", [size_x - 154, 10], [138, 28], "Edit catalogue")) Ste_Open(L);
 		return FALSE;
 	}
 	if (L != ste_L)

@@ -93,14 +93,14 @@ void(float inner, float shortpanel) Course_Filters =
 {
 	local string summary;
 	if (inner < 450) { cr_details = TRUE; return; }
-	if (UK_Link("cs_morefilters", [94, shortpanel ? 2 : 8], [105, 28], cr_details ? "Fewer filters" : "More filters", 14, COL_ACCENT))
+	if (UK_Link("cs_morefilters", [16, shortpanel ? 2 : 8], [110, 28], cr_details ? "Fewer filters" : "More filters", UI_MAP_FILTER_FONT, COL_ACCENT))
 		cr_details = !cr_details;
-	if (inner < 630 || cr_details) return;
+	if (cr_details) return;
 	summary = "Default";
 	if (ms_srcf) summary = strcat(summary, ms_srcf == SRC_BIT_MOM ? " / MOM" : " / CS:S");
-	if (ms_favonly) summary = strcat(summary, " / favourites");
-	if (ms_showall) summary = strcat(summary, " / show all");
-	UK_Text([205, shortpanel ? 9 : 16], 14, UK_Fit(summary, inner - 432, 14), COL_DIM, 1);
+	if (ms_favonly) summary = strcat(summary, " / Favourites");
+	if (ms_showall) summary = strcat(summary, " / Show all");
+	UK_Text([140, shortpanel ? 8 : 14], UI_MAP_FILTER_FONT, UK_Fit(summary, inner - 124, UI_MAP_FILTER_FONT), COL_DIM, 1);
 };
 
 string(float k) Course_Column =
@@ -145,15 +145,17 @@ float(float width, float y) Course_Header =
 		for (bit = 1; bit <= 8; bit *= 2)
 		{
 			id = strcat("cr_left", ftos(bit)); title = Course_FilterLabel(bit);
-			w = ceil(UK_TextW(title, 14)) + 20;
-			if (UK_Seg(id, [x, y], [w, 24], title, 14, cr_filter & bit)) cr_filter ^= bit;
+			w = ui_map_flag_w(title, 24);
+			if (x + w > available + 16) { x = 16; y += 28; }
+			if (ui_map_flag(id, [x, y], 24, title, cr_filter & bit, TRUE)) cr_filter ^= bit;
 			x += w + 6;
 		}
 		sui_tooltip_for("cr_left8", "Started and missing exactly one clean time. Excludes unknown courses.", 2);
 	}
 	if (cr_filter || cr_sort)
 	{
-		if (UK_Link("cr_clear", [x + 4, y], [50, 24], "Reset", 14, COL_ACCENT)) cr_filter = cr_sort = cr_desc = 0;
+		if (x + 54 > available + 16) { x = 16; y += 28; }
+		if (UK_Link("cr_clear", [x + 4, y], [50, 24], "Reset", UI_MAP_FILTER_FONT, COL_ACCENT)) cr_filter = cr_sort = cr_desc = 0;
 		x += 62;
 	}
 	note = Course_Status();

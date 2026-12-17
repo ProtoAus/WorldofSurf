@@ -53,7 +53,7 @@ void(vector screensize) MGal_Draw =
 
 	MGal_Row("Kit: switches", "UK_Segs, UK_Stops, UK_Toggle (P1908)");
 	UK_Segs("mg_w1", MGal_At(UK_SegsW("any|1|2|3", 4, 16, 22), "segments"), 30, "any|1|2|3", 4, 0, 16, 22);
-	UK_Stops("mg_w2", MGal_At(300, "stops"), [300, 32], "both|momentum|cs:s", 3, 0, 16);
+	UK_Stops("mg_w2", MGal_At(300, "stops"), [300, 32], "All|Momentum|CS:S", 3, 0, 16);
 	UK_Toggle("mg_w3", MGal_At(UK_ToggleW("show all", 16, 30), "toggle"), 30, "show all", 16, FALSE, TRUE);
 	UK_Toggle("mg_w4", MGal_At(UK_ToggleW("show all", 16, 30), "toggle on"), 30, "show all", 16, TRUE, TRUE);
 	UK_Toggle("mg_w5", MGal_At(UK_ToggleW("ahop", 16, 30), "disabled"), 30, "ahop", 16, FALSE, FALSE);
@@ -71,11 +71,11 @@ void(vector screensize) MGal_Draw =
 	ui_button("mg_b1", MGal_At(110, "button"), [110, 30], "refresh");
 	ui_button("mg_b2", MGal_At(110, "primary"), [110, 30], "start", TRUE);
 
-	MGal_Row("ui_chip, ui_filter_chip", "m_main.qc  Maps screen filters");
+	MGal_Row("ui_chip, ui_map_flag", "m_main.qc  Maps screen filters");
 	w = ui_chip(MGal_At(ui_chip_w("Surf"), "chip"), "mg_c1", "Surf", FALSE);
 	w = ui_chip(MGal_At(ui_chip_w("Surf"), "chip on"), "mg_c2", "Surf", TRUE);
-	w = ui_filter_chip(MGal_At(80, "filter"), "mg_c3", "both", FALSE);
-	w = ui_filter_chip(MGal_At(80, "filter on"), "mg_c4", "both", TRUE);
+	ui_map_flag("mg_c3", MGal_At(140, "filter"), UI_MAP_FILTER_H, "Show all", FALSE, TRUE);
+	ui_map_flag("mg_c4", MGal_At(140, "filter on"), UI_MAP_FILTER_H, "Show all", TRUE, TRUE);
 
 	MGal_Row("MT_Button", "m_tournament.qc  51 uses (+ Settings)");
 	MT_Button("mg_t1", MGal_At(100, "plain"), [100, 30], "Lobbies", 0, TRUE, FALSE);
@@ -92,13 +92,13 @@ void(vector screensize) MGal_Draw =
 	MSet_Seg("mg_s1", p_y + 4, "Low|Medium|High", 1);
 	MSet_Keycap(MGal_At(40, "keycap"), "F2");
 
-	MGal_Row("Maps-screen controls", "ui_board_button, Mrow_Switch, UK_Stops");
+	MGal_Row("Maps-screen controls", "ui_board_button, Mrow_Switch, ui_selector");
 	ui_board_button(MGal_At(120, "leaderboard"), [120, 30], "surf_mesa");
 	ui_board_button(MGal_At(120, "no map"), [120, 30], "");
 	p = MGal_At(110, "cards/list");
 	Mrow_Switch(p + '110 0 0', 90);
-	w = ui_mode_group_w();
-	UK_Stops("mg_mode", MGal_At(w, "mode"), [w, UI_MAP_FILTER_H], ui_filter_labels(1, FS_NMODES), FS_NMODES, 0, UI_MAP_STOP_FONT);
+	w = ui_selector_w(ui_filter_labels(1, FS_NMODES), FS_NMODES, 16);
+	ui_selector("mg_mode", MGal_At(w, "mode"), [w, UI_MAP_FILTER_H], ui_filter_labels(1, FS_NMODES), FS_NMODES, 0, 16);
 
 	MGal_Row("ui_option", "m_main.qc  main menu entries");
 	ui_option("mg_o1", MGal_At(160, "entry"), 160, 34, "Play", COL_TEXT);

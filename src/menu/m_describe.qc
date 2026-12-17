@@ -24,6 +24,7 @@ void() Describe_Menu =
 	cvar_setdescription("lobby_poll", "How often the lobby list refreshes, in seconds (2 or more).");
 	cvar_setdescription("lobby_dir_gen", "Set by the game; leave it alone. Remembers the lobby list address update.");
 	cvar_setdescription("ui_maps_modes", "Which map type the list shows: 1 surf, 2 bhop, 4 climb, 32 ahop. Set from the map menu.");
+	cvar_setdescription("ui_maps_switches", "Maps filters and layout switch. 0 underlined text, 1 sliding dots and toggles.");
 	cvar_setdescription("ui_maps_compsort", "Map list order. 0 by tier, 1 unfinished first, 2 finished first.");
 	cvar_setdescription("ui_play_online", "Allow online play and the online player list. 0 off, 1 on.");
 	cvar_setdescription("lobby_hosts", "List of trusted lobby server addresses. Change only if told to.");

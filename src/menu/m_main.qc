@@ -611,9 +611,7 @@ float  ms_race_hide_incomplete;
   Which library the list is showing.  Build 89, asked for as "an option to
   switch between Momentum maps and CSS maps for map and download".
 
-  0 = both, otherwise the single SRC_BIT_MOM or SRC_BIT_CSS wanted.  ONE value
-  and not a set, unlike ms_modes: the question here is "which of the two am I
-  browsing", and the answer "neither" is a list with nothing in it.
+  0 = all libraries, otherwise the single SRC_BIT_MOM, SRC_BIT_CSS or SRC_BIT_GS wanted.
 
   IT READS ms_lst, NOT ms_src -- see ms_lst's own essay.  ms_src is where the
   file is and would file de_dust2 under Counter-Strike; ms_lst is which of the
@@ -1252,13 +1250,8 @@ string(float mask) ui_srcname =
 };
 
 /*
-  The library switch's three chips, in strip order.  Build 89.
-
-  A BIT AND NOT A SRC_* INDEX, because that bit is ANDed straight against
-  ms_lst in ui_refilter and 0 is a real answer there -- "do not test this at
-  all" -- rather than a missing one.  Two functions over one table of two
-  entries is the shape every other strip on this screen uses (ui_mode_label /
-  ui_mode_id), and the strip is drawn from the same loop.
+  Library strip order. A bit, not a SRC_* index: ui_refilter tests it
+  against ms_lst, with zero meaning no library restriction.
 */
 float(float slot) ui_srcf_bit =
 {
@@ -1270,14 +1263,13 @@ float(float slot) ui_srcf_bit =
 
 string(float slot) ui_srcf_label =
 {
-	if (slot == 1) return "momentum";
-	if (slot == 2) return "cs:s";
-	if (slot == 3) return "goldsrc";
-	return ms_race ? "all" : "both";
+	if (slot == 1) return "Momentum";
+	if (slot == 2) return "CS:S";
+	if (slot == 3) return "GoldSrc";
+	return "All";
 };
 
-// P1658: a fourth chip, goldsrc, is drawn while the catalogue has rows.  "both" stays the
-// two Source libraries: GoldSrc rows are listed only under their own chip (ui_refilter).
+// Add the GoldSrc choice when its catalogue or importer is available.
 #define SRCF_NCHIPS 3
 
 /*
@@ -3538,12 +3530,13 @@ void() ui_refilter =
 	if (!strcmp(q, "")) ms_search_mode = 0;
 	float modes = ui_filter_modes();
 	string layout = ms_type == 1 ? "staged" : "linear";
-	// P1658: the GoldSrc rows are the list's last, and are walked only under their own
-	// library -- so "both", momentum and cs:s list what they did before those rows existed.
+	// All includes matching GoldSrc courses. Skip the GoldSrc tail for
+	// Source-only libraries and modes with no GoldSrc entries.
 	float gsl = (ms_srcf == SRC_BIT_GS);
-	float i1 = (gsl || ms_race) ? ms_count : Mgs_First();
+	float mixed = (!ms_srcf && (modes & (ui_cat_bit(GC_BHOP) | ui_cat_bit(GC_CLIMB))));
+	float i1 = (gsl || mixed) ? ms_count : Mgs_First();
 
-	for (float i = (gsl && !ms_race) ? Mgs_First() : 0; i < i1; i++)
+	for (float i = gsl ? Mgs_First() : 0; i < i1; i++)
 	{
 		float gs = Mgs_Row(i);
 		if (ms_race && (!ui_race_keep(i) || bufstr_get(ms_race_enabled, i) == "0"))
@@ -3760,7 +3753,7 @@ void(string arg) ui_browse_print =
 	print(sprintf("ui_browse: best times %g\n", wr));
 
 	/*
-	  The three settings of the library switch, counted through the real filter
+	  The original three settings of the library switch, counted through the real filter
 	  rather than by re-deriving it here.  A count taken any other way would
 	  agree with a broken ui_refilter.
 
@@ -3773,6 +3766,7 @@ void(string arg) ui_browse_print =
 	ms_srcf = SRC_BIT_MOM;  ui_refilter();  nm = ms_viewcount;
 	ms_srcf = SRC_BIT_CSS;  ui_refilter();  nc = ms_viewcount;
 	ms_srcf = 0;            ui_refilter();
+	// Keep the legacy diagnostic spelling for b89browse.py and p652builds.py.
 	print(sprintf("ui_browse: library both %g, momentum %g, cs:s %g\n",
 	              n0, nm, nc));
 
@@ -8065,26 +8059,46 @@ void(float slot) ui_filter_font =
 	drawfont = Font_NativeSlot(slot);
 };
 
-float(string label) ui_filter_chip_w =
+// A selector and its measurements always use the same style and font.
+// The dot control divides its track equally; size every stop for the widest label.
+float() ui_map_dots = { return cvar("ui_maps_switches") == 1; };
+
+float(string labels, float n, float pad) ui_selector_w =
 {
-	return stringwidth(label, TRUE, sui_native_text_size(UI_MAP_FILTER_FONT)) + 16;
+	local float f, w;
+	if (!ui_map_dots()) return UK_SegsW(labels, n, UI_MAP_FILTER_FONT, pad);
+	w = 0;
+	for (f = 0; f < n; f += 1)
+		w = max(w, UK_TextW(UK_Part(labels, f), UI_MAP_FILTER_FONT));
+	return n * (ceil(w) + 12);
 };
 
-float(vector pos, string id, string label, float on) ui_filter_chip =
+float(string id, vector pos, vector sz, string labels, float n, float on, float pad) ui_selector =
 {
-	local float w;
-	w = ui_filter_chip_w(label);
-	UK_Seg(id, pos, [w, UI_MAP_FILTER_H], label, UI_MAP_FILTER_FONT, on);
-	return w;
+	if (ui_map_dots()) return UK_Stops(id, pos, sz, labels, n, on, UI_MAP_FILTER_FONT);
+	return UK_Segs(id, pos, sz_y, labels, n, on, UI_MAP_FILTER_FONT, pad);
+};
+
+// Extra and course progress filters are independent, not radio groups.
+float(string label, float h) ui_map_flag_w =
+{
+	if (ui_map_dots()) return UK_ToggleW(label, UI_MAP_FILTER_FONT, h);
+	return ceil(UK_TextW(label, UI_MAP_FILTER_FONT)) + 16;
+};
+
+float(string id, vector pos, float h, string label, float on, float live) ui_map_flag =
+{
+	if (ui_map_dots()) return UK_Toggle(id, pos, h, label, UI_MAP_FILTER_FONT, on, live);
+	return UK_Seg(id, pos, [ui_map_flag_w(label, h), h], label, UI_MAP_FILTER_FONT, on, live);
 };
 
 string(float group, float f) ui_filter_label =
 {
-	if (group == 0) return f == 0 ? "any" : ftos(f);
+	if (group == 0) return f == 0 ? "Any" : ftos(f);
 	if (group == 1) return f == FS_NMODES ? "All" : ui_mode_label(f);
 	if (group == 2) return ui_srcf_label(f);
-	if (group == 3) return f == 2 ? "installed" : (f ? "favourites" : "show all");
-	return f == 0 ? "tier" : (f == 1 ? "incomplete first" : "completed first");
+	if (group == 3) return f == 2 ? "Installed" : (f ? "Favourites" : "Show all");
+	return f == 0 ? "Tier" : (f == 1 ? "Incomplete first" : "Completed first");
 };
 
 string(float group, float f) ui_filter_id =
@@ -8096,40 +8110,26 @@ string(float group, float f) ui_filter_id =
 	return strcat("cs_sort", ftos(f));
 };
 
-float() ui_mode_group_w = { return FS_NMODES * max(68, ui_filter_chip_w("Climb/KZ") + 8); };
-
-// P1908 (Lex): either/or groups are switches -- Tier and Sort the board's Online / Local segments, Library its
-// WOS / Momentum / CS:S stops -- and Extra's two are toggles. Ids stay cs_tier<N>, cs_srcf<N>, cs_sort<N>.
 string(float group, float n) ui_filter_labels =
 {
 	local float f;
 	local string s;
+	if (group == 5) return "Default|GoldSrc 250fps|Ahop|Counter-Strike 1.6";
+	if (group == 6) return "Any|Staged|Linear";
 	s = "";
 	for (f = 0; f < n; f = f + 1)
 		s = strcat(s, f ? "|" : "", ui_filter_label(group, f));
 	return s;
 };
 
-#define UI_MAP_STOP_FONT 16
-#define UI_MAP_TIER_PAD 22                  // keep single-digit tabs easy to click
-float(float n) ui_srcf_stepw =
-{
-	local float f, w, px;
-	px = Font_Px(UI_MAP_STOP_FONT);
-	w = 0;
-	for (f = 0; f < n; f = f + 1)
-		w = max(w, stringwidth(ui_srcf_label(f), TRUE, [px, px]));
-	return ceil(w) + 18;
-};
-
-void(float group, float f, float n) ui_filter_tip =
+void(float group, float f) ui_filter_tip =
 {
 	local string id;
 	id = ui_filter_id(group, f);
 	if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
 	if (group == 1 && f == FS_NMODES) sui_tooltip_for(id, "Search all Default modes: Surf, Bhop and Climb/KZ.", 2);
-	if (group == 2 && f == 3) sui_tooltip_for(id, "Half-Life 1, Adrenaline Gamer and CS 1.6 bhop and kz maps, on a list of their own: no tiers, zones or pictures yet.", 2);
-	else if (group == 2 && f == 0 && n > SRCF_NCHIPS) sui_tooltip_for(id, ms_race ? "All libraries supported by this ruleset." : "Momentum and CS:S maps together. GoldSrc has its own library stop.", 2);
+	if (group == 2 && f == 3) sui_tooltip_for(id, "Half-Life 1, Adrenaline Gamer and CS 1.6 bhop and kz maps. No tiers, zones or pictures yet.", 2);
+	else if (group == 2 && f == 0) sui_tooltip_for(id, "All libraries supported by this mode and ruleset.", 2);
 	else if (group == 2) sui_tooltip_for(id, "Momentum Mod's maps, or CS:S maps: by catalogue, not by folder.", 2);
 	if (group == 3) sui_tooltip_for(id, f == 2 ? "Only installed GoldSrc maps." : (f ? "Only your favourite maps: toggle the star on a map row." : "Also show maps without zones or a picture. Search always finds them."), 2);
 	if (group == 4) sui_tooltip_for(id, "Group by your clean Default-mode main finishes, then tier. Without a linked account the list stays in tier order.", 2);
@@ -8137,46 +8137,61 @@ void(float group, float f, float n) ui_filter_tip =
 
 float(float width, float y, float shortpanel) ui_map_filters =
 {
-	local float step, group, f, n, x, gw, on, got, gsl, sw, fh, srcw, pitch;
-	fh = shortpanel ? 26 : UI_MAP_FILTER_H;
-	pitch = shortpanel ? 30 : UI_MAP_FILTER_PITCH;
+	local float step, group, f, n, x, gw, on, got, gsl, sw, fh, pad, pitch, fx, gap;
 	local vector glyph;
 	local string heading, labels, note;
+	if (width < 850) shortpanel = TRUE;
+	fh = shortpanel ? 26 : UI_MAP_FILTER_H;
+	pitch = shortpanel ? 30 : UI_MAP_FILTER_PITCH;
+	gap = ui_map_dots() ? 8 : 0;
 	x = 16;
 	gsl = ms_srcf == SRC_BIT_GS;
-	sw = srcw = 0;
 	note = MCard_DoneNote();
 	if (!ms_compsort && strcmp(note, MCD_LOADING)) note = "";   // P1228: loading shows whatever the sort
 	// Gamemode + Sort share the first line if they fit. The old groups
 	// keep their ids and their own wrapping below it.
-	for (step = 0; step < 6; step += 1)
+	for (step = 0; step < 7; step += 1)
 	{
-		group = step < 2 ? 5 - step : step - 2;
-		if (cr_table && !cr_details && group != 0 && group != 1) continue;
+		group = step < 2 ? 5 - step : (step == 6 ? 6 : step - 2);
+		if (group == 6 && gsl) continue;
+		if (cr_table && !cr_details && group != 0 && group != 1 && group != 6) continue;
 		if (group == 0 && x > 16) { x = 16; y += pitch; }
-		heading = group == 0 ? "Tier" : (group == 1 ? "Mode" : (group == 2 ? "Library" : (group == 3 ? "Extra" : "SORT")));
-		n = group == 0 ? 11 : (group == 1 ? FS_NMODES : (group == 2 ? SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()) : 3));
-		if (group == 5) { heading = "GAMEMODE"; n = 4; }
-		if (group == 1 && ui_search_modes()) n++;
+		n = 3;
+		if (group == 0) { heading = "Tier"; n = 11; }
+		else if (group == 1) { heading = "Mode"; n = FS_NMODES + ui_search_modes(); }
+		else if (group == 2) { heading = "Library"; n = SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()); }
+		else if (group == 3) heading = "Extra";
+		else if (group == 4) heading = "Sort";
+		else if (group == 5) { heading = "Gamemode"; n = 4; }
+		else heading = "Map type";
 		ui_filter_font(ui_font_display);
 		gw = stringwidth(heading, TRUE, sui_native_text_size(UI_MAP_FILTER_HEADING)) + 12;
 		ui_filter_font(ui_font_ui);
-		labels = group == 5 ? "Default|GoldSrc 250fps|Ahop|Counter-Strike 1.6" : ui_filter_labels(group, n);
-		if (group == 5) gw += UK_SegsW(labels, n, 14, 10) + 4;
-		if (group == 0 || group == 4) gw = gw + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, group ? 16 : UI_MAP_TIER_PAD) + 4;
-		if (group == 2)
+		labels = ui_filter_labels(group, n);
+		pad = group == 0 ? 22 : 14;   // Single-digit tiers need a little more hit area.
+		if (group == 3)
 		{
-			srcw = min(ui_srcf_stepw(n) * n, width - gw - 4);
-			gw += srcw + 4;
+			sw = 0;
+			for (f = 0; f < n; f += 1)
+				sw += ui_map_flag_w(ui_filter_label(group, f), fh) + (f ? gap : 0);
 		}
-		if (group == 3) gw += UK_ToggleW("show all", UI_MAP_FILTER_FONT, fh) + 12
-		                   + UK_ToggleW("favourites", UI_MAP_FILTER_FONT, fh) + 12
-		                   + UK_ToggleW("installed", UI_MAP_FILTER_FONT, fh) + 4;
-		if (group == 1)
+		else
 		{
-			sw = min(ui_mode_group_w(), width - gw - 4);
-			gw += sw + 4;
+			sw = ui_selector_w(labels, n, pad);
+			// Prefer a familiar abbreviation over cutting off a ruleset name.
+			if (sw > width - gw && group == 5)
+			{
+				labels = "Default|250fps|Ahop|CS 1.6";
+				sw = ui_selector_w(labels, n, pad);
+			}
+			if (sw > width - gw && !ui_map_dots())
+			{
+				pad = max(4, pad - ceil((sw + gw - width) / n));
+				sw = ui_selector_w(labels, n, pad);
+			}
+			sw = min(sw, width - gw);
 		}
+		gw += sw;
 		if (x > 16 && x + gw > width + 16) { x = 16; y += pitch; }
 		// Keep the display headings distinct, at the same native scale as their width.
 		ui_filter_font(ui_font_display);
@@ -8191,49 +8206,48 @@ float(float width, float y, float shortpanel) ui_map_filters =
 			for (f = 0; f < FS_NMODES; f += 1)
 				if (ui_filter_modes() == ui_cat_bit(ui_mode_id(f))) on = f;
 			if (ui_search_modes() && !ms_search_mode) on = FS_NMODES;
-			got = UK_Stops("cs_mode", [x, y], [sw, fh], labels, n, on, sw / n < 72 ? 14 : UI_MAP_STOP_FONT);
+			got = ui_selector("cs_mode", [x, y], [sw, fh], labels, n, on, pad);
 			if (got >= 0 && !ui_join_busy())
 			{
 				if (got == FS_NMODES) ms_search_mode = 0;
 				else ui_modes_set(ui_cat_bit(ui_mode_id(got)));
 			}
-			x += sw + 4;
 		}
 		if (group == 0)
 		{
-			got = UK_Segs("cs_tier", [x, y], fh, labels, n, ms_tier, UI_MAP_FILTER_FONT, UI_MAP_TIER_PAD);
+			got = ui_selector("cs_tier", [x, y], [sw, fh], labels, n, ms_tier, pad);
 			if (got >= 0) ms_tier = got;
-			x = x + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, UI_MAP_TIER_PAD) + 4;
 		}
 		if (group == 2)
 		{
 			on = -1;
 			for (f = 0; f < n; f = f + 1)
 				if (ms_srcf == ui_srcf_bit(f)) on = f;
-			got = UK_Stops("cs_srcf", [x, y], [srcw, fh], labels, n, on, UI_MAP_STOP_FONT);
+			got = ui_selector("cs_srcf", [x, y], [sw, fh], labels, n, on, pad);
 			if (got >= 0)
 			{
 				ms_srcf = ui_srcf_bit(got);
 				if (ms_srcf == SRC_BIT_GS) ms_tier = 0;     // P1658: no GoldSrc map has a tier
 			}
-			x += srcw + 4;
 		}
 		if (group == 3)
 		{
-			on = ui_showall_eff();
-			if (UK_Toggle("cs_showall", [x, y], fh, "show all", UI_MAP_FILTER_FONT, on, TRUE))
-				ui_showall_set(!on);
-			x += UK_ToggleW("show all", UI_MAP_FILTER_FONT, fh) + 12;
-			if (UK_Toggle("cs_favonly", [x, y], fh, "favourites", UI_MAP_FILTER_FONT, ms_favonly, TRUE))
-				ms_favonly = !ms_favonly;
-			x += UK_ToggleW("favourites", UI_MAP_FILTER_FONT, fh) + 12;
-			if (UK_Toggle("cs_installed", [x, y], fh, "installed", UI_MAP_FILTER_FONT, gsl && Mgs_InstalledOnly(), gsl))
-				Mgs_InstalledSet(!Mgs_InstalledOnly());
-			x += UK_ToggleW("installed", UI_MAP_FILTER_FONT, fh) + 4;
+			fx = x;
+			for (f = 0; f < n; f += 1)
+			{
+				on = f == 0 ? ui_showall_eff() : (f == 1 ? ms_favonly : gsl && Mgs_InstalledOnly());
+				if (ui_map_flag(ui_filter_id(group, f), [fx, y], fh, ui_filter_label(group, f), on, f != 2 || gsl))
+				{
+					if (f == 0) ui_showall_set(!on);
+					else if (f == 1) ms_favonly = !on;
+					else Mgs_InstalledSet(!on);
+				}
+				fx += ui_map_flag_w(ui_filter_label(group, f), fh) + gap;
+			}
 		}
 		if (group == 5)
 		{
-			got = UK_Segs("cs_race", [x, y], fh, labels, n, ms_race, 14, 10);
+			got = ui_selector("cs_race", [x, y], [sw, fh], labels, n, ms_race, pad);
 			sui_tooltip_for("cs_race1", "250fps movement: Source Bhop and GoldSrc library courses.", 2);
 			sui_tooltip_for("cs_race2", "Half-Life 2 movement: Ahop courses and their own online board.", 2);
 			sui_tooltip_for("cs_race3", "CS 1.6 movement: Source Surf with its own online board; GoldSrc button courses are untimed.", 2);
@@ -8243,17 +8257,23 @@ float(float width, float y, float shortpanel) ui_map_filters =
 				ui_refilter();
 				gsl = ms_srcf == SRC_BIT_GS;
 			}
-			x += UK_SegsW(labels, n, 14, 10) + 16;
-			continue;
 		}
 		if (group == 4)
 		{
-			got = UK_Segs("cs_sort", [x, y], fh, labels, n, ms_compsort, UI_MAP_FILTER_FONT, 16);
+			got = ui_selector("cs_sort", [x, y], [sw, fh], labels, n, ms_compsort, pad);
 			if (got >= 0) { cr_sort = cr_desc = 0; ui_compsort_set(got); }
-			x = x + UK_SegsW(labels, n, UI_MAP_FILTER_FONT, 16) + 4;
 		}
-		for (f = 0; f < n; f = f + 1)
-			ui_filter_tip(group, f, n);
+		if (group == 6)
+		{
+			got = ui_selector("cs_type", [x, y], [sw, fh], labels, n, ms_type, pad);
+			if (got >= 0) ms_type = got;
+			sui_tooltip_for("cs_type0", "Include maps with unknown type.", 2);
+		}
+		x += sw + 4;
+		if (group < 5)
+		{
+			for (f = 0; f < n; f += 1) ui_filter_tip(group, f);
+		}
 		if (group == 4 && note != "")
 		{
 			glyph = sui_native_text_size(UI_MAP_FILTER_FONT);
@@ -8290,20 +8310,14 @@ void(vector screensize) screen_create =
 	ui_cs_lcols = ui_cs_lshow = 0;
 	sui_style_panel(pos, size, 12, 1);
 	float shortpanel = size_y < 440;
-	sui_text([16, shortpanel ? 5 : 12], SZ_HEAD, "Maps", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
-	// The title line has room even when the other filter groups wrap.
-	if (ms_srcf != SRC_BIT_GS)
+	y = shortpanel ? 4 : 10;
+	if (cr_table)
 	{
-		local float tx, got;
-		tx = 16 + inner - UK_SegsW("Any|Staged|Linear", 3, 14, 16);
-		UK_TextR([tx - 10, shortpanel ? 9 : 16], 14, "Map type", COL_DIM, 1);
-		got = UK_Segs("cs_type", [tx, shortpanel ? 3 : 9], 28, "Any|Staged|Linear", 3, ms_type, 14, 16);
-		if (got >= 0) ms_type = got;
-		sui_tooltip_for("cs_type0", "Include maps with unknown type.", 2);
+		Course_Filters(inner, shortpanel);
+		if (inner >= 450) y += 30;
 	}
-	if (cr_table) Course_Filters(inner, shortpanel);
-	y = ui_map_filters(inner, shortpanel ? 34 : 48, shortpanel || (cr_table && !cr_details));
+	y = ui_map_filters(inner, y, shortpanel || (cr_table && !cr_details));
 	if (!ms_race && ms_srcf == SRC_BIT_GS) y = Mgs_ImportStrip(inner, y);
 
 	/*
@@ -8323,17 +8337,14 @@ void(vector screensize) screen_create =
 	string sel = ui_selected_name();
 
 	string mhd;
-	// P1658: of the library being listed -- the GoldSrc rows, or the Source ones as before.
 	float mtot = (ms_srcf == SRC_BIT_GS) ? Mgs_Count() : Mgs_First() - ms_nvar;
-	if (ms_race)
-		mhd = sprintf("maps  %s(%g)", SUI_ESC_MUTED, ms_viewcount);
-	else if (ms_nhidden > 0)
-		mhd = sprintf("map  %s(%g of %g -- %g more searchable)", SUI_ESC_MUTED,
-		              ms_viewcount, mtot, ms_nhidden);
-	else
-		mhd = sprintf("map  %s(%g of %g)", SUI_ESC_MUTED, ms_viewcount, mtot);
-	sui_text([16, y], SZ_LABEL, mhd, COL_DIM, 1, 0);
-	rh = Mrow_Switch([16 + inner, y], rh);      // P1658: Cards | List; the list's rows are MROW_H high
+	if (!ms_srcf) mtot += Mgs_Count();
+	if (ms_race) mhd = sprintf("%g maps", ms_viewcount);
+	else mhd = sprintf("%g of %g maps", ms_viewcount, mtot);
+	if (ms_nhidden > 0) mhd = strcat(mhd, sprintf("  %s%g more searchable", SUI_ESC_MUTED, ms_nhidden));
+	sui_text([16, y + 2], SZ_LABEL, ui_fit_text(mhd, inner - 120, SZ_LABEL), COL_DIM, 1, 0);
+	rh = Mrow_Switch([16 + inner, y], rh);
+	y += 8;      // The 28px view switch sits above the search box.
 
 	float lbw = max(120, stringwidth("leaderboard", TRUE, SZ_LABEL) + 16);
 	ui_field_sel("cs_search", [16, y + 20], [inner - lbw - 8, 28],
@@ -8897,6 +8908,7 @@ void() m_init =
 	registercvar("cl_chat_read", "", 32);     // P1200: m_chat.qc's read marks
 	MC_SelfMark(cvar_string("cl_self_mark"), TRUE);
 	registercvar("ui_maps_filters", "0", 32);
+	registercvar("ui_maps_switches", "0", 32);
 	registercvar("ui_maps_large", "1", 32);
 	registercvar("ui_menu_width", "0", 32);
 	registercvar("ui_maps_friends", "0", 32);
@@ -8937,7 +8949,7 @@ void() m_init =
 	ms_selected = -1;
 	ms_tier = ms_applied_tier = 0;
 	ms_type = ms_applied_type = ms_search_mode = 0;
-	// Both libraries, which is the state that lists everything.  Not saved, like
+	// All libraries. Not saved, like
 	// the tier chips it sits beside and unlike the gametype set.
 	ms_srcf = ms_applied_srcf = 0;
 	// The SAVED set is read when the create screen opens, beside its

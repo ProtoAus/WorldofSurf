@@ -94,7 +94,7 @@ void(vector scr) MyPanel_Draw =
 ## On the kit since P1900
 
 Action boxes: `ui_button`, `ui_board_button`, `MT_Button`, `Tour_Btn`, `KC_Button`, `ZoneEdit_Button`, `ZonePub_Button`.
-Text choices: `ui_chip`, `ui_filter_chip`. Actions: `HE_Chip` (its show/hide box stays a checkbox), `Pl_BlockChip` (danger).
+Text choices: `ui_chip`, `ui_map_flag`. Actions: `HE_Chip` (its show/hide box stays a checkbox), `Pl_BlockChip` (danger).
 Segments: `KC_Seg`, `MSet_Seg`, `Mrow_Switch`, and the wells of `Scores_ViewSwitch`, the board's Online/Local,
 `KC_Header` and hud_player's pages. `KC_KbChip`'s key name is centred.
 
@@ -106,9 +106,10 @@ Tabs: Settings' side rail (`MSet_Rail`: name and subtitle centred) and its narro
 
 ## On the kit since P1908
 
-The Maps screen's filters: Tier, Sort and GoldSrc's kinds are `UK_Segs`, Library is `UK_Stops`, Extra's two and
-Mode's ahop / kz-climb are `UK_Toggle`; the Surf / Bhop switch draws `UK_ToggleTrack`. Ids unchanged (cs_tier<N>,
-cs_srcf<N>, cs_sort<N>, cs_gsk<N>, cs_showall, cs_favonly, cs_also_*). P1906's segmented top bar was undone.
+Maps (P2425): `ui_maps_switches 0` (default) uses underlined `UK_Segs` and independent `UK_Seg` filters.
+`ui_maps_switches 1` uses draggable `UK_Stops` and `UK_Toggle`. Measure with `ui_selector_w` / `ui_map_flag_w`
+and draw with `ui_selector` / `ui_map_flag`; both use `UI_MAP_FILTER_FONT`. Filter IDs are the same in both
+styles; the layout switch uses `cs_viewcards` / `cs_viewlist` for text and `cs_view0` / `cs_view1` for dots.
 
 ## Still local (move to the kit when next touched)
 

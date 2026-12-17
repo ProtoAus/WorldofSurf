@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2427: linked door visibility uses the exit room (HL2 plugin).
+# P2425: Consistent Maps switches, compact page headers and initial Players standings (menu QC only).
 # P2424: Inventory pages and bank, paper hats and fading Ice outline (Vulkan, all VMs, surfd).
 # P2423: Searchable Story and Event editor, map thumbnails and unlock previews (menu QC only).
 # P2420: portal pitch, yaw interpolation and late warp (client engine; patch number reserved before P2422-24).

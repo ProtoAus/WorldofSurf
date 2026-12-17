@@ -10,8 +10,6 @@
 #define MROW_ACT_W  92
 #define MROW_SZ     '16 16 0'
 #define MROW_SM     '12 12 0'
-#define MSW_W       46
-#define MSW_H       18
 
 // ui_create_open: read every time the screen opens, beside its registration.
 void() Mrow_Open =
@@ -26,27 +24,29 @@ void() Mrow_Open =
 */
 float(vector pos, float rh) Mrow_Switch =
 {
-	local float k, top;
-	local string id, lbl;
-	local vector p;
-
-	UK_SegWell([pos_x - 2 * MSW_W - 4, pos_y - 3], [2 * MSW_W + 6, MSW_H + 4]);   // P1900: the kit's segments
-	for (k = 0; k < 2; k = k + 1)
+	local float k, top, w, dots;
+	dots = ui_map_dots();
+	w = ui_selector_w("Cards|List", 2, 16);
+	pos -= [w, 4];
+	if (dots)
+		k = ui_selector("cs_view", pos, [w, 28], "Cards|List", 2, ms_dense, 16);
+	else
 	{
-		p = [pos_x - (2 - k) * MSW_W - (1 - k) * 2, pos_y - 1];
-		id = k ? "cs_viewlist" : "cs_viewcards";
-		lbl = k ? "List" : "Cards";
-		UK_Seg(id, p - '2 2 0', [MSW_W + 4, MSW_H + 4], lbl, 12, k == ms_dense);
-		sui_tooltip_for(id, k ? "A sortable list with WOS clean times and course progress in Default."
-		                      : "Cards: a picture and your times for each map.", 2);
-		if (sui_is_released(id))
-		if (k != ms_dense)
-		{
-			top = floor(ms_scroll_y / max(1, ui_cs_rowheight));
-			ms_dense = k;
-			ms_scroll_y = top * (ms_dense ? MROW_H : rh);
-			localcmd(sprintf("seta ui_maps_list %g\n", ms_dense));      // ui_modes_set's reason
-		}
+		// Preserve the named Cards/List targets in the default layout.
+		k = -1;
+		UK_SegWell(pos, [w, 28]);
+		if (ui_map_flag("cs_viewcards", pos, 28, "Cards", !ms_dense, TRUE)) k = 0;
+		pos_x += ui_map_flag_w("Cards", 28);
+		if (ui_map_flag("cs_viewlist", pos, 28, "List", ms_dense, TRUE)) k = 1;
+	}
+	sui_tooltip_for(dots ? "cs_view0" : "cs_viewcards", "Cards: a picture and your times for each map.", 2);
+	sui_tooltip_for(dots ? "cs_view1" : "cs_viewlist", "A sortable list with WOS clean times and course progress in Default.", 2);
+	if (k >= 0 && k != ms_dense)
+	{
+		top = floor(ms_scroll_y / max(1, ui_cs_rowheight));
+		ms_dense = k;
+		ms_scroll_y = top * (ms_dense ? MROW_H : rh);
+		localcmd(sprintf("seta ui_maps_list %g\n", ms_dense));
 	}
 	return ms_dense ? MROW_H : rh;
 };
@@ -147,7 +147,8 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 	else if (idx & 1)
 		sui_fill(rp, rs, COL_ROW, 0.6, 0);
 
-	if (cr_table && cr_show)
+	// In All, GoldSrc rows still need their own name, availability and actions.
+	if (cr_table && cr_show && !Mgs_Row(real))
 	{
 		Course_Row(rp, rs, idx, real, er, on || hot);
 		return;
