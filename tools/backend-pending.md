@@ -1,12 +1,12 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## P2433 pending: Story and Events admin editor and Clean group presets
+## 17 Dec 2026: LIVE 11:04:16 UTC — inventory, Story and Events (0.1.99)
 
-Include `surfd.py`, `social.py`, `story_editor.py`, `admin.py` and `templates/{admin,admin_maps,admin_story}.html` in the same backend generation. Keep the existing Story flag and admin session configuration. P2429's public board files are separate; neither the player picker nor Steam linking authorizes edits. Check unauthenticated `/admin/story` redirect and `/admin/api/story` denial, and the admin's read-only preset preview before offering the new menu. No schema change, no republishing the Git catalogue. See `surfd/STORY-EDITOR.md`.
+The backend now serves the updated inventory, Story and Events progress, catalogue editor and Clean group presets together. The existing editor setting and catalogue were preserved. No schema change. The logged-out admin page redirected and its API refused access. Preset preview passed in isolation. See `surfd/STORY-EDITOR.md` and `lextest.md` for the signed-in preview without publishing.
 
-## P2429 pending: Story and Events progress on the public board
+The board followed the API deployment. All eight static files matched on both public aliases. Both ladders returned no-store responses for guests and known and unknown players. Chromium checks covered name search, saved player, Trophy leaders, My pick, opening a bonus and returning to Events, phone-width chapter jumps and clearing the selection across reloads. Rapid requests can hit HTTP 429; paced checks passed. Compare your own results with the game as in `tools/p2429-board.md`.
 
-Ship the P2429 `surfd/surfd.py` delta on the live generation before the P2429 `surfd/web/board.{html,js,css}` set. No schema or catalogue edits. Resolve other pending members separately (the earlier inventory change in `game_player` needs its matching inventory module). Do not publish just the static tabs onto a backend without `/board/api/story`. Verify both public aliases, the no-store guest response, player and unknown-player paths, and deep links as in `tools/p2429-board.md`. Client editor spacing travels with the next menu build.
+All 12 warned lobbies finished restarting at 11:06:10 UTC. Windows and Linux 0.1.99 went live at 11:20:10 UTC.
 
 ## 17 Dec 2026: LIVE 06:01:45 UTC — P2411 courses, P2414 leaderboards and P2415 rewards
 

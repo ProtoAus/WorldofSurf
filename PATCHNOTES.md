@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.99 2026-12-17
+
 ### P2438 Portal edges and first-person legs
 
 - Walk into a quarter-turn doorway near its edge and the game can move you sideways just enough to fit, provided the way is clear.

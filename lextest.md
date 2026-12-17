@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## 0.1.99+b105.p2438 — live 17 Dec 2026, 11:20 UTC
+
+- Start your usual launcher and check 0.1.99 in Map Info. Reconnect to a lobby, then check your settings, inventory and local runs. Both public launchers passed isolated installs without starting the game (Linux native, Windows under Wine). The in-game checks below still need your setup.
+- Use a fresh movement save on maps with linked doorways. Keep the previous build for older saves on those maps.
+
 ## P2438 — close portal views and first-person legs
 
 - In a matched client and local server, look along the wall while just inside a gun portal. Check the far rim and your body through it, then cross repeatedly. Watch for a single broken frame at speed, especially on a hardware GPU.
