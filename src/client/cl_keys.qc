@@ -97,6 +97,11 @@ vector rec_wt_gnorm;             // v4: the plane under you, ramp or ground
 float  rec_wt_onground;
 float  rec_wt_ducked;            // PMF_DUCKED, from the .rec flags column
 float  rec_wt_keys;              // the FSI_* mask, from the .view
+float  rec_wt_yaw;               // recorded aim, independent of the spectator camera
+#define WT_CAM_EYES  0
+#define WT_CAM_ORBIT 1
+#define WT_CAM_FREE  2
+float  wt_cam_mode;
 float  rec_wt_psrel;             // FSI_PSREL split out of it: W released for the prestrafe
 float  rec_wt_ticks;             // the run clock, in ticks
 float  rec_wt_state;             // TS_*
@@ -132,7 +137,7 @@ float  rec_wt_tickrate;          // the .rec's own `tickrate` header key
   to avoid it -- the same shape as ui_strafe_bottom, which the board panel
   already stacks under for the same reason.
 */
-float  rec_wt_chromebot;
+float  rec_wt_chromebot, rec_wt_chromeright;
 
 float  rec_wt_v4;                // this recording carries the v4 columns
 float  rec_wt_rc;                // run_rampcontact -- flags bit 16

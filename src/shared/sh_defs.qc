@@ -119,6 +119,12 @@
 #define FS_WEAPON_GLOCK 8
 #define FS_WEAPON_PORTALGUN 16
 #define FS_WEAPON_PORTALGUN2 32
+// Exact IDs below 64: *held reserves bits 6+ for variants and reloads.
+#define FS_WEAPON_STICK 3
+#define FS_WEAPON_ADMINSTICK 5
+float(float w) Stick_IsWeapon = { return w == FS_WEAPON_STICK || w == FS_WEAPON_ADMINSTICK; };
+float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 320 : 160; };
+#define STICK_SWING 0.65
 #define PG_MODEL_ROOT "models/weapons/v_portalgun"
 #define PG2_MODEL_ROOT "models/ftesurf/pg2/v_portalgun"
 float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON_PORTALGUN2; };

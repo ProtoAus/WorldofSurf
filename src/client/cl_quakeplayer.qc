@@ -93,7 +93,7 @@ entity(float slot, vector org, vector normal, vector vel, float yaw, float loss)
 #ifndef VF_RT_COVERAGE
 #define VF_RT_COVERAGE  226     // engine Patch 871; not in fteqcc's table (cl_hudcache.qc)
 #endif
-entity qp_self, qp_doll, qp_ghost;
+entity qp_self, qp_doll, qp_ghost, qp_replay;
 float qp_selfstat, qp_dolluntil, qp_wallat, qp_local_shots, qp_remote_shots, qp_splats, qp_dolls;
 float qp_lastfire, qp_shotsounds, qp_impacts, qp_wallforce;
 float qp_pose, qp_walluntil, qp_dollborn, qp_dollmid, qp_saveseq, qp_dollworst;
@@ -228,6 +228,12 @@ void() QP_Reset =
 		remove(qp_ghost);
 	}
 	qp_ghost = world;
+	if (qp_replay)
+	{
+		if (qp_replay.skeletonindex) skel_delete(qp_replay.skeletonindex);
+		remove(qp_replay);
+		qp_replay = world;
+	}
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = qp_blood_count = 0;
 	rm_tail_mi = rm_tail_checked = rm_fault_art = 0;
@@ -526,6 +532,7 @@ void(entity e, vector look) QP_SpatialShot =
 {
 	local float volume;
 	local string sample;
+	if (Stick_IsWeapon(e.qp_weapon)) return;
 	volume = bound(0, cvar("cl_ragdoll_sfx"), 1) * bound(0, cvar("cl_weapon_sfx"), 1);
 	// Missing cosmetic props mustn't suppress a real contact. Only the
 	// muzzle flash needs a matching model (checked by RM_ShowProp).
@@ -716,7 +723,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	else if (shotage < QP_FIRETIME)
 	{
 		fire = QP_SHOT;
-		if (e.qp_weapon == FS_WEAPON_KNIFE) fire = QP_AXE;
+		if (e.qp_weapon == FS_WEAPON_KNIFE || Stick_IsWeapon(e.qp_weapon)) fire = QP_AXE;
 		if (e.qp_weapon == FS_WEAPON_SCOUT || PG_IsWeapon(e.qp_weapon)) fire = QP_ROCKET;
 		f = min(5, shotage * 24);
 		e.frame = fire + floor(f);

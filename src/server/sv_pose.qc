@@ -289,19 +289,11 @@ void(entity av, entity p, float resume, float watch) Pose_Publish =
 .float qp_crash_loss, qp_crash_cool;
 .vector qp_crash_org, qp_crash_normal, qp_crash_vel;
 
-void(entity p) Pose_QuakeCrash =
+void(entity p, vector o, vector n, vector v, float loss, float stick) Pose_SendCrash =
 {
 	local entity anchor, to, oldmsg;
-	local vector o, n, v;
-	local float loss, slot, i, sent, quake;
-	loss = p.qp_crash_loss;
-	p.qp_crash_loss = 0;
-	if (!loss || time < p.qp_crash_cool || !p.lobby_av) return;
+	local float slot, i, sent, quake;
 	quake = Pose_QuakeReady(p);
-	p.qp_crash_cool = time + 1.65;
-	o = p.qp_crash_org;
-	n = p.qp_crash_normal;
-	v = p.qp_crash_vel;
 	slot = num_for_edict(p);
 	anchor = spawn();
 	setsize(anchor, '0 0 0', '0 0 0');
@@ -312,6 +304,7 @@ void(entity p) Pose_QuakeCrash =
 	{
 		to = edict_num(i);
 		if (to == p || clienttype(to) != CLIENTTYPE_REAL || infokey(to, "_qcrash") != "1") continue;
+		if (stick && to.run_t_state == TS_RUNNING) continue; // no stick scenes for timed viewers
 		if (!quake) if (infokey(to, "_qall") != "1") continue; // P2285: see QP_Refresh's _qall
 		if (!checkpvs(to.origin + to.view_ofs, anchor)) continue;
 		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
@@ -329,6 +322,16 @@ void(entity p) Pose_QuakeCrash =
 	remove(anchor);
 	if (cvar("developer") >= 2)
 		print(sprintf("quake crash server: slot %g, loss %.1f, viewers %g at %v\n", slot, loss, sent, o));
+};
+
+void(entity p) Pose_QuakeCrash =
+{
+	local float loss;
+	loss = p.qp_crash_loss;
+	p.qp_crash_loss = 0;
+	if (!loss || time < p.qp_crash_cool || !p.lobby_av) return;
+	p.qp_crash_cool = time + 1.65;
+	Pose_SendCrash(p, p.qp_crash_org, p.qp_crash_normal, p.qp_crash_vel, loss, FALSE);
 };
 
 // Once per owner packet, after the timer (PlayerPostThink).  Patch 382 also

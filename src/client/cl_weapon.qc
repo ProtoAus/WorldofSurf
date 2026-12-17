@@ -105,6 +105,7 @@ void() WP_Register =
 	registercommand("drop");
 	registercommand("knife"); registercommand("usp");
 	registercommand("scout"); registercommand("glock");
+	registercommand("stick"); registercommand("adminstick");
 	registercommand("portalgun"); registercommand("portalgun2"); registercommand("portalgun_clear");
 	registercommand("portalgun_floor");
 	registercvar("cl_portalgun_offset_z", "-2", CVAR_ARCHIVE);
@@ -157,7 +158,7 @@ float() CSQC_WeaponMouse =
 	if (PG_IsWeapon(w)) return mt == MOVETYPE_WALK;
 	if (mt != MOVETYPE_WALK && mt != MOVETYPE_NOCLIP) return FALSE;
 	return cvar("cl_viewweapon") > 0 &&
-	       (w == FS_WEAPON_KNIFE || w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT || w == FS_WEAPON_GLOCK);
+	       (w == FS_WEAPON_KNIFE || w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT || w == FS_WEAPON_GLOCK || Stick_IsWeapon(w));
 };
 
 // The CS:GO USP-S, SSG 08 or Glock-18 (P2282's TAB note checks it too).
@@ -752,6 +753,77 @@ void() WP_OverviewFrame =
 	vm_pendinginspect = FALSE;
 };
 
+// Draw the same tapered, banded staff in the hand and in first person. The
+// three facets face the viewer so even a nearly end-on shaft stays readable.
+void(vector a, vector b, vector edge, float radius, vector tint, float alpha) Stick_Band =
+{
+	local float i, x, y;
+	local vector colour;
+	for (i = 0; i < 3; i += 1)
+	{
+		x = i == 0 ? -1 : (i == 1 ? -0.55 : 0.45);
+		y = i == 0 ? -0.55 : (i == 1 ? 0.45 : 1);
+		colour = tint * (i == 0 ? 0.48 : (i == 1 ? 1 : 0.72));
+		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+		R_PolygonVertex(a + edge * x, '0 0 0', colour, alpha);
+		R_PolygonVertex(a + edge * y, '0 0 0', colour, alpha);
+		R_PolygonVertex(b + edge * (radius * y), '0 0 0', colour, alpha);
+		R_PolygonVertex(b + edge * (radius * x), '0 0 0', colour, alpha);
+		R_EndPolygon();
+	}
+};
+
+void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
+{
+	local vector edge, trim, wood, tip;
+	edge = normalize(crossproduct(dir, grip - getproperty(VF_ORIGIN))) * (1.65 * scale);
+	trim = w == FS_WEAPON_ADMINSTICK ? '1 0.76 0.12' : '0.95 0.72 0.44';
+	wood = w == FS_WEAPON_ADMINSTICK ? '0.5 0.15 0.09' : '0.64 0.36 0.15';
+	dir *= scale;
+	tip = grip + dir * (Stick_Length(w) - 8);
+	Stick_Band(grip - dir * 8, grip + dir * 6, edge, 1, '0.19 0.11 0.07', alpha);
+	Stick_Band(grip + dir * 6, grip + dir * 8, edge, 1, trim, alpha);
+	Stick_Band(grip + dir * 8, tip - dir * 6, edge, 0.76, wood, alpha);
+	Stick_Band(tip - dir * 6, tip, edge * 0.76, 1, trim, alpha);
+};
+
+float(float age, float alt) Stick_Arc =
+{
+	local float t;
+	t = bound(0, age / STICK_SWING, 1);
+	return sin(t * 3.141593) * sin(t * 6.283185) * (alt ? -1 : 1);
+};
+
+void(float w, float seq) WP_Stick =
+{
+	local float arc, side, lift;
+	local vector eye, grip, dir, savef, saver, saveu;
+	if (w != wp_weapon)
+	{
+		WP_OverviewFrame();
+		wp_weapon = w;
+		wp_animat = cltime - STICK_SWING;
+	}
+	if (seq != wp_sequence)
+	{
+		wp_sequence = seq;
+		wp_animat = cltime;
+		wp_shots += 1;
+		if (seq & 4) localsound("ragman/impact1.wav", VM_Cvar("cl_weapon_sfx"));
+	}
+	if (cvar("r_drawviewmodel") <= 0) return;
+	arc = Stick_Arc(cltime - wp_animat, seq & 1);
+	side = VM_Cvar("cl_viewweapon_left") ? -1 : 1;
+	lift = w == FS_WEAPON_ADMINSTICK ? 0.48 : 0.28;
+	savef = v_forward; saver = v_right; saveu = v_up;
+	makevectors(getproperty(VF_ANGLES));
+	eye = getproperty(VF_ORIGIN);
+	grip = eye + v_forward * 11 + v_right * (side * 6 + arc * 5) - v_up * 7;
+	dir = normalize(v_forward + v_right * (side * 0.19 + arc * 1.25) + v_up * (lift - fabs(arc) * 0.35));
+	Stick_Draw(w, grip, dir, 0.68, 1);
+	v_forward = savef; v_right = saver; v_up = saveu;
+};
+
 void() WP_Frame =
 {
 	local float w, seq, kind, file, legacy;
@@ -798,7 +870,7 @@ void() WP_Frame =
 	mdl = WP_Model(w);
 	legacy = WP_LegacyGun(w);
 	if (w == FS_WEAPON_USP || w == FS_WEAPON_GLOCK) wp_lastpistol = w;
-	if (!strcmp(mdl, "") || (!PG_IsWeapon(w) && VM_Cvar("cl_viewweapon") <= 0) ||
+	if ((!Stick_IsWeapon(w) && !strcmp(mdl, "")) || (!PG_IsWeapon(w) && VM_Cvar("cl_viewweapon") <= 0) ||
 	    (!VM_IsMirroring() && (!LT_StatsAreMine() || getstatf(STAT_FS_SPEC))) ||
 	    rec_gh_on || rec_wt_on || rw_on)
 	{
@@ -811,6 +883,7 @@ void() WP_Frame =
 		wp_sequence = seq;
 		return;
 	}
+	if (Stick_IsWeapon(w)) { WP_Stick(w, seq); return; }
 	if (cvar("fs_legacy_viewmodels") != wp_legacy_seen)
 	{
 		if (wp_legacy_seen == 1) wp_legacy_next = 0;	// a searchpath rebuild closed the pack: ask again now
@@ -1315,7 +1388,8 @@ float() WP_Command =
 	}
 	if (!strcmp(cmd, "slot3")) { localcmd("knife\n"); return TRUE; }
 	giving = !strcmp(cmd, "give");
-	if (!strcmp(cmd, "knife") || !strcmp(cmd, "usp") || !strcmp(cmd, "scout") || !strcmp(cmd, "glock"))
+	if (!strcmp(cmd, "knife") || !strcmp(cmd, "usp") || !strcmp(cmd, "scout") || !strcmp(cmd, "glock") ||
+	    !strcmp(cmd, "stick") || !strcmp(cmd, "adminstick"))
 	{
 		if (strcmp(argv(1), "")) return TRUE;
 		arg = cmd;
@@ -1331,6 +1405,8 @@ float() WP_Command =
 	if (!strcmp(arg, "usp")) w = FS_WEAPON_USP;
 	if (!strcmp(arg, "scout")) w = FS_WEAPON_SCOUT;
 	if (!strcmp(arg, "glock")) w = FS_WEAPON_GLOCK;
+	if (!strcmp(arg, "stick")) w = FS_WEAPON_STICK;
+	if (!strcmp(arg, "adminstick")) w = FS_WEAPON_ADMINSTICK;
 	if (!giving)
 	{
 		if (!strcmp(arg, "1")) w = FS_WEAPON_KNIFE;
@@ -1341,7 +1417,7 @@ float() WP_Command =
 	if (!w || strcmp(argv(2), ""))
 	{
 		if (giving) return FALSE;
-		print("surf_weapon knife|usp|scout|glock (or give weapon_glock / give scout)\n");
+		print("surf_weapon knife|usp|scout|glock|stick|adminstick (or give weapon_glock / give scout)\n");
 		return TRUE;
 	}
 	WP_CancelKnifeChoice();

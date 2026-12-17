@@ -1333,6 +1333,9 @@ void() CSQC_Input_Frame =
 	*/
 	if (rec_wt_open)
 	{
+		// Free flight reads the local command, never the recorded runner's.
+		wt_cam_move = input_movevalues;
+		wt_cam_buttons = input_buttons;
 		input_movevalues = '0 0 0';
 		input_buttons    = 0;
 		return;
@@ -1930,7 +1933,7 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 			return TRUE;
 	}
 	if (rec_wt_open && !runpaint_on)
-		if (Watch_InputEvent(evtype, scanx, chary, devid))
+		if (Watch_InputEvent(evtype, scanx, chary, devid, chat_rep))
 			return TRUE;
 	if (rw_on)                      // Patch 477
 		if (Rewind_InputEvent(evtype, scanx, chary, devid))
@@ -2229,6 +2232,7 @@ void(float live, float plain) CL_SpeedBlurFrame =
 		return;
 	if (rec_wt_on)
 	{
+		if (wt_cam_mode == WT_CAM_FREE) return;
 		v = rec_wt_vel * rec_wt_rate;     // on screen, per real second
 		if (rec_wt_paused && cvar("r_speedblur_debug") != 3)
 			v = '0 0 0';                // 3: a paused replay keeps its speed, to compare a still frame
@@ -2332,7 +2336,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	*/
 	Online_MigrateFrame();
 	Online_Prefetch();              // Patch 781: the sections, ahead of the board
-	Watch_Frame((notmenu && !chat_typing && UI_CursorHeld() == UIC_WATCH));
+	Watch_Frame((notmenu && !chat_typing && !(UI_CursorHeld() & ~UIC_WATCH)));
 	paintdt = notmenu ? bound(0, clframetime, 0.08) : 0;
 	RunPaint_Frame(paintdt);
 	VRec_Frame(notmenu);            // P1747: after the replay's clock
@@ -2440,6 +2444,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	liveview = ((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on && !Spec_NativeSpectator());
 	rm_links = rm_lit = 0;    // Collect this view's broken joints only. Local body first.
 	QP_SelfFrame(liveview);
+	if (rec_wt_on && wt_cam_mode && !worldonly) Watch_DrawRunner();
 	hud_external_view = qp_camready;
 	qp_livecamera_dist = 0;
 	if (liveview && !worldonly && !hud_external_view)

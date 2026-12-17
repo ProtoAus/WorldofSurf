@@ -29,8 +29,19 @@ For bonus 4 load `surf_prosurf` and use `ksf_prosurf_hunter`,
 Aliases do not secretly change maps; the reader refuses a different map name.
 These clips are generated runtime files, not checked-in raw replays.
 
-Existing controls apply: Space pauses; arrows seek; drag the scrub bar;
-Escape closes. Console controls:
+Space or the camera button cycles first person, third person and noclip.
+Hold the right mouse button to orbit or look around; release it to use the
+controls. Noclip flies with movement keys even when paused. Otherwise strafe
+binds scrub. Enter or Play/Pause toggles playback, arrows seek five seconds,
+clicking the rate resets 1x, and Escape closes.
+
+`Bind L ~140 deg/s` estimates the recorded left turn speed, not the viewer's
+speed setting. A small window of recorded ticks rejects isolated mouse
+corrections. Blank means no reliable estimate. A sustained mouse turn can
+still bias it. On recordings without turn flags, `Steady` means consistent
+yaw only, not proof of a bind. No replay can recover the exact key or cvar.
+
+Console controls:
 
 ```text
 replay pause

@@ -166,14 +166,11 @@ void(float m) Spec_SetMode =
 	spc_mode = m;
 };
 
-void(float dx, float dy) Spec_Look =
+vector(vector ang, float dx, float dy, float lim) Spec_MouseAngles =
 {
-	local float s, lim;
+	local float s;
 	local vector ps, vs;
 
-	spc_nlook = spc_nlook + 1;
-	if (spc_mode == SPM_FIRST)
-		return;
 	// IN_MoveMouse's terms (in_generic.c: yaw -= m_yaw * x, pitch += m_pitch * y,
 	// each times sensitivity, r_xflip after); m_filter and m_accel are not copied.
 	// CSQC_MouseMove hands over virtual pixels (pr_csqc.c:9359): back to counts.
@@ -188,9 +185,16 @@ void(float dx, float dy) Spec_Look =
 	s = cvar("sensitivity");
 	if (cvar("leftisright"))            // r_xflip's console name (renderer.c:609)
 		dx = -dx;
-	lim = (spc_mode == SPM_THIRD) ? 80 : 89;
-	spc_camang_y = Ghost_NormAngle(spc_camang_y - dx * s * cvar("m_yaw"));
-	spc_camang_x = bound(-lim, spc_camang_x + dy * s * cvar("m_pitch"), lim);
+	ang_y = Ghost_NormAngle(ang_y - dx * s * cvar("m_yaw"));
+	ang_x = bound(-lim, ang_x + dy * s * cvar("m_pitch"), lim);
+	return ang;
+};
+
+void(float dx, float dy) Spec_Look =
+{
+	spc_nlook = spc_nlook + 1;
+	if (spc_mode != SPM_FIRST)
+		spc_camang = Spec_MouseAngles(spc_camang, dx, dy, (spc_mode == SPM_THIRD) ? 80 : 89);
 };
 
 // A bare "-left" clears both key slots (cl_input.c KeyUp_Scan, k < 0) and the
@@ -674,10 +678,9 @@ void(float st) Spec_Edges =
 // map and eased back out.  "The map" is the client's world: the world model and
 // cl_sprites.qc's static occluders (cl_entview.qc:45).  Networked brush entities
 // (func_brush, doors) are not in it, so the camera can pass through them.
-vector(vector piv, vector cang, float dt) Spec_Orbit =
+vector(vector piv, vector cang, float dt, __inout float dist, __out float allow) Spec_Chase =
 {
-	local float want, allow;
-	local vector cam;
+	local float want;
 
 	want = max(0, cvar("spec_dist"));
 	makevectors(cang);
@@ -691,12 +694,17 @@ vector(vector piv, vector cang, float dt) Spec_Orbit =
 		if (trace_startsolid)
 			allow = 0;
 	}
-	spc_allow = allow;
-	if (allow < spc_dcur)
-		spc_dcur = allow;
+	if (allow < dist)
+		dist = allow;
 	else
-		spc_dcur = spc_dcur + (allow - spc_dcur) * (1 - pow(0.5, dt / SPEC_HALF));
-	cam = piv - v_forward * spc_dcur;
+		dist = dist + (allow - dist) * (1 - pow(0.5, dt / SPEC_HALF));
+	return piv - v_forward * dist;
+};
+
+vector(vector piv, vector cang, float dt) Spec_Orbit =
+{
+	local vector cam;
+	cam = Spec_Chase(piv, cang, dt, spc_dcur, spc_allow);
 
 	tracebox(piv, '-6 -6 -6', '6 6 6', cam, MOVE_NOMONSTERS, world);
 	spc_clr = (trace_fraction >= 1 && !trace_startsolid);

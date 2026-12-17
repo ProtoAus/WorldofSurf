@@ -718,7 +718,7 @@ void() Describe_Client =
 	cvar_setdescription("goto", "Teleport to a spot: spawn, start, main, s<N> for stage N, b<N> for bonus N. Example: goto s3.");
 	cvar_setdescription("startmark", "Set your start mark to where you stand, so goto_start returns here. Optional: <set>, <clear> or <status>.");
 	cvar_setdescription("mom_start_mark_set", "Set your start mark to where you stand, so goto_start returns here. Optional: <set>, <clear> or <status>.");
-	cvar_setdescription("replay", "Watch a replay. Optional: <name> or <run number>.");
+	cvar_setdescription("replay", "Watch <name> or <run number>. Space cycles cameras, Enter plays or pauses. Hold right click to look in third person or noclip.");
 	cvar_setdescription("hud_watch_path", "Draw the replay run's path line while watching. 0 off, 1 on.");
 	cvar_setdescription("hud_watch_path_ahead", "Show the replay path ahead of the playhead too. 0 only behind, 1 whole path.");
 	cvar_setdescription("hud_watch_path_width", "Replay path line thickness in world units.");
@@ -760,8 +760,10 @@ void() Describe_Client =
 	cvar_setdescription("inspect", "Look closely at your weapon.");
 	cvar_setdescription("knife_mount_done", "Set by the game; leave it alone. Knife model finished loading.");
 	cvar_setdescription("css_weapon_mount_done", "Set by the game; leave it alone. Weapon model finished loading.");
-	cvar_setdescription("surf_weapon", "Choose your weapon: <knife|usp|scout|glock>.");
-	cvar_setdescription("give", "Take a weapon: <knife|usp|scout|glock>.");
+	cvar_setdescription("surf_weapon", "Choose your weapon: <knife|usp|scout|glock|stick|adminstick>.");
+	cvar_setdescription("give", "Take a weapon: <knife|usp|scout|glock|stick|adminstick>.");
+	cvar_setdescription("stick", "Swing with either mouse button. Ragdoll hits are cosmetic and skip timed runners.");
+	cvar_setdescription("adminstick", "Switch to the double-length stick. Local host or authorized account only.");
 	cvar_setdescription("weapon_info", "Debug: show details about your current weapon.");
 	cvar_setdescription("drop", "Drop your current weapon.");
 	cvar_setdescription("knife", "Switch to the knife.");

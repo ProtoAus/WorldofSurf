@@ -131,6 +131,12 @@ void(entity e, float visible) RM_Equip =
 	}
 	e.rm_holdwire = held;
 	if (!w) return;
+	if (Stick_IsWeapon(w))
+	{
+		// A nearby player's long staff must never cover a runner's view.
+		if (localbody || getstatf(STAT_FS_TIMERSTATE) != TS_RUNNING) e.rm_held = w;
+		return;
+	}
 	legacy = (w == FS_WEAPON_KNIFE && (held & 64));
 	if (localbody && w == FS_WEAPON_KNIFE) legacy = (KCAT_LocalKnife() != 0);
 	e.rm_propmi = RM_PropModel(w, legacy, silenced);
@@ -178,7 +184,8 @@ void(entity e, float pitch) RM_Grip =
 	if (e.qp_weapon == w && e.qp_shotat && !e.rm_reloadat && !e.rm_threadat)
 	{
 		age = max(0, cltime - e.qp_shotat);
-		if (w == FS_WEAPON_KNIFE)
+		if (Stick_IsWeapon(w)) yaw = -68 * Stick_Arc(age, e.rm_alt);
+		else if (w == FS_WEAPON_KNIFE)
 		{
 			// Fast contact, then settle before the next primary can start.
 			cycle = age / (e.rm_alt ? 0.72 : 0.4);
@@ -282,14 +289,21 @@ void(entity e) RM_ShowProp =
 {
 	local float w, size, tag;
 	local vector savef, saver, saveu, pos, f, l, u, x, y, z, offset, tip;
-	if (!qp_ragman || !rm_articulated || !e.rm_held || !e.rm_propmi || !rm_prop || e.rm_tail) return;
+	if (!qp_ragman || !rm_articulated || !e.rm_held || e.rm_tail) return;
 	w = e.rm_held;
+	if (!Stick_IsWeapon(w) && (!e.rm_propmi || !rm_prop)) return;
 	savef = v_forward; saver = v_right; saveu = v_up;
 	makevectors(e.angles);
 	size = e.scale;
 	pos = e.origin + size * (v_forward * e.rm_grip_x - v_right * e.rm_grip_y + v_up * e.rm_grip_z);
 	makevectors(e.rm_point);
 	f = v_forward; l = -v_right; u = v_up;
+	if (Stick_IsWeapon(w))
+	{
+		if (e != qp_self || qp_livecamera_dist) Stick_Draw(w, pos, normalize(f + u * 0.18), 1, e.alpha);
+		v_forward = savef; v_right = saver; v_up = saveu;
+		return;
+	}
 	// The CSS guns face -Y; the portal props use opposite Z axes. Never
 	// mirror a mesh. RF_USEAXIS takes scale from the three basis vectors.
 	x = l; y = -f; z = u;

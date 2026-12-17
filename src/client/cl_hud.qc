@@ -2373,6 +2373,11 @@ void(vector scr, vector vel, vector org, float speedonly) HUD_DrawSpeed =
 	// gives; hud_energy_size (24, was 16) and hud_trainer_size (10, was 8) likewise.
 	sz = HUD_Size("hud_speed_size", 32 * ui_cv_scale);
 	p  = [scr_x * ui_cv_speedpos_x, scr_y * ui_cv_speedpos_y, 0];
+	// The stock speed and energy stack lands squarely over the chased runner.
+	// Leave player-placed panels alone; this doesn't change the saved layout.
+	if (rec_wt_on && wt_cam_mode == WT_CAM_ORBIT && !speedonly && !ui_he_open)
+	if (ui_cv_speedpos_x == 0.5 && fabs(ui_cv_speedpos_y - 0.6269) < 0.0001)
+		p_x = scr_x * 0.3;
 	bp = p;                     // the anchor, kept -- p walks down the panel
 
 	if (ui_hl_tick)
@@ -4074,6 +4079,10 @@ void(vector scr) HUD_DrawMapInfo =
 	// Right-aligned, so the block stacks against the screen edge rather than
 	// ragged-right off a left margin.  x is the RIGHT edge, y the top.
 	p  = [scr_x * ui_cv_mappos_x, scr_y * ui_cv_mappos_y, 0];
+	// The scaled playback strip can reach under the map title on narrower displays.
+	if (rec_wt_on && p_y < rec_wt_chromebot)
+	if (p_x - stringwidth(ui_cv_mapheading, TRUE, [tsz, tsz]) < rec_wt_chromeright)
+		p_y = rec_wt_chromebot + 8;
 	bp = p;
 	bt = p_y;
 	bw = 0;
@@ -6000,7 +6009,7 @@ void(float dt) HUD_UpdateTurn =
 
 	// fteqcc cannot swizzle a call's return value -- it needs a real lvalue.
 	ang = getproperty(VF_ANGLES);
-	yaw = ang_y;
+	yaw = rec_wt_on ? rec_wt_yaw : ang_y;
 
 	d = yaw - ui_lastyaw;
 	if (!(fabs(d) < 16777216))

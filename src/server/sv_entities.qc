@@ -14737,7 +14737,7 @@ float(entity pl, float reach, float damage) SV_WeaponRay =
 	local float dimension;
 	pl.vbsp_shots = pl.vbsp_shots + 1;
 	// A knife may query harmless contact even when map damage is forbidden.
-	if (pl.weapon != FS_WEAPON_KNIFE)
+	if (pl.weapon != FS_WEAPON_KNIFE && !Stick_IsWeapon(pl.weapon))
 	if (!vbsp_shoot_ok || !vbsp_io_on) return 0;
 	fwd = v_forward; right = v_right; up = v_up;
 	makevectors(pl.v_angle);
@@ -14747,13 +14747,18 @@ float(entity pl, float reach, float damage) SV_WeaponRay =
 	dimension = pl.dimension_hit;
 	pl.hitcontentsmaski = CONTENTBITS_POINTSOLID | CONTENTBIT_MONSTERCLIP;
 	// Include the PLAYER dimension for this query ONLY; movement stays pass-through.
-	if (pl.weapon == FS_WEAPON_KNIFE) pl.dimension_hit = dimension | 2;
+	if (pl.weapon == FS_WEAPON_KNIFE || Stick_IsWeapon(pl.weapon)) pl.dimension_hit = dimension | 2;
 	traceline(src, src + v_forward * reach, FALSE, pl);
 	pl.hitcontentsmaski = mask;
 	pl.dimension_hit = dimension;
 	v_forward = fwd; v_right = right; v_up = up;
 	if (SV_DevOn())
 		dprint(sprintf("shot: %s %s at %v\n", trace_ent.classname, trace_ent.model, trace_endpos));
+	if (Stick_IsWeapon(pl.weapon))
+	{
+		if (trace_startsolid || trace_allsolid || trace_fraction >= 1 || strcmp(trace_ent.classname, "player")) return 0;
+		return 2;
+	}
 	if (trace_fraction >= 1) return 0;
 	if (trace_ent != world)
 	{

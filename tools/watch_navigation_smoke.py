@@ -206,10 +206,14 @@ cmd watch_body last
 replay seek 20
 watch_event down 32
 watch_event up 32
+waitms 200
+watch_probe camera
+watch_event down 13
+watch_event up 13
 waitms 400
 watch_probe play
-watch_event down 32
-watch_event up 32
+watch_event down 13
+watch_event up 13
 replay stop
 echo RUNLINES COMPLETE
 quit
@@ -258,7 +262,8 @@ def grade(gd):
     assert t('console_before') < 20 and t('menu_before') > t('console_end'), 'focus subjects did not ACT'
     assert t('arrow_left') == 15 and t('arrow_right') == 20, 'arrows changed'
     assert t('clamp_start') == 0 and t('clamp_end') == 40, 'seek window clamp failed'
-    assert 20.2 < t('play') < 20.7, 'space did not restart playback'
+    assert t('camera') == 20, 'space disturbed the paused cursor'
+    assert 20.2 < t('play') < 20.7, 'enter did not restart playback'
     first = row(gd, 'watch_body_first.txt', 'body', 7)
     last = row(gd, 'watch_body_last.txt', 'body', 7)
     assert first == last and first[0] == 1, 'native pinned body moved/thawed'

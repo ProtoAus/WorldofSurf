@@ -1638,6 +1638,22 @@ void(vector screensize) screen_story =
 			if (sui_is_released(rid)) sty_plist = k;
 		}
 	}
+	else if (sty_tab < sty_n)
+	{
+		msg = Sty_Population(Sty_LivePlayers(sty_tab, ""));
+		if (msg != "")
+		{
+			msg = strcat(msg, " on this ladder's maps");
+			// Leave room for Edit catalogue on the first row.
+			if (x + stringwidth(msg, TRUE, SZ_LABEL) > size_x - (sty_canedit ? 162 : 16))
+			{
+				x = 16;
+				y += 32;
+				msg = ui_fit_text(msg, size_x - 32, SZ_LABEL);
+			}
+			sui_text([x, y + 6], SZ_LABEL, msg, COL_DIM, 1, 0);
+		}
+	}
 	// Whose ladder is shown, and the way back to your own.
 	y += 36;
 	if (sty_who != "" && strcmp(sty_who, sty_me))
@@ -1729,13 +1745,6 @@ void(vector screensize) screen_story =
 		}
 		if (side && Sty_Match(L, sty_sel[L], strtolower(sty_query[L])))
 			Sty_Side([size_x - 16 - side, y], [side, ls_y], L);
-	}
-
-	if (sty_tab < sty_n)
-	{
-		msg = Sty_Population(Sty_LivePlayers(sty_tab, ""));
-		if (msg != "")
-			sui_text([180, 18], SZ_LABEL, strcat(msg, " on this ladder's maps"), COL_DIM, 1, 0);
 	}
 
 	// The foot: back, the join strip, and Play for the selected level.

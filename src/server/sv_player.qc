@@ -36,6 +36,7 @@ void(entity e, float count) SV_SaveLeadEyeCmd =
 };
 
 .float  ftesurf_lastspawn;
+.float  stick_hitnext;
 void(entity e, float settled) SV_TASReplayFrame;
 void(entity e) SV_TASHistoryReset;
 void(entity e) SV_TASProjectReset;
@@ -244,7 +245,7 @@ void() PutClientInServer =
 	self.items       = 0;
 	PG_Drop(self);
 	self.weapon      = 0;           // Unarmed on spawn; explicit give/select opts in.
-	self.weaponframe = 0;
+	self.weaponframe = self.stick_hitnext = 0;
 	self.vbsp_lastshot = self.vbsp_nextshot = 0;
 	self.vbsp_lastalt = self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = self.vbsp_shots = 0;
 	self.weaponmodel = "";          // models are mounted/rendered client-locally
@@ -990,6 +991,49 @@ string(float f, float p) SV_PhaseNum =
 	return sprintf("%.9g", f);
 };
 
+// Only the engine's in-process host or the linked key this connection proved.
+float(entity p) SV_AdminStickAllowed =
+{
+	local string key, allowed;
+	if (!Lobby_Active() && !strcmp(strtolower(infokey(p, "ip")), "qloopback")) return TRUE;
+	if (p.acct_state != ACCT_LINKED || !p.social_here) return FALSE;
+	// Server-only lowercase SHA-256 of the proven public key's hex text.
+	allowed = cvar_string("sv_adminstick_account");
+	if (strlen(allowed) != 64) return FALSE;
+	key = Account_ProvenKey(p);
+	if (strlen(key) != 64) return FALSE;
+	return !strcmp(allowed, strtolower(digest_hex("SHA256", strtolower(key))));
+};
+
+void(entity p) SV_StickFrame =
+{
+	local entity target;
+	local vector push;
+	if (p.weapon == FS_WEAPON_ADMINSTICK)
+	if (!SV_AdminStickAllowed(p))
+	{
+		p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
+		return;
+	}
+	if (p.movetype != MOVETYPE_WALK || p.run_pmhold || time < p.vbsp_nextshot || (!p.button0 && !p.button3)) return;
+	p.vbsp_nextshot = time + STICK_SWING;
+	p.vbsp_weaponmode = FALSE;
+	if (SV_WeaponRay(p, Stick_Length(p.weapon), 0) == 2)
+	{
+		target = trace_ent;
+		if (target != p && target.run_inserver && target.movetype == MOVETYPE_WALK && !target.run_pmhold &&
+		    target.run_t_state != TS_RUNNING && time >= target.stick_hitnext)
+		{
+			target.stick_hitnext = time + 2;
+			p.vbsp_weaponmode = TRUE;
+			push = normalize(target.origin - p.origin) * 245 + '0 0 180';
+			// Zero normal gives the remote rig an impulse without a fake wall impact.
+			Pose_SendCrash(target, target.origin + [0, 0, target.mins_z], '0 0 0', push, 245, TRUE);
+		}
+	}
+	SV_WeaponEvent(p, p.button3 ? FS_WEV_ALT : FS_WEV_FIRE);
+};
+
 void() SV_PlayerPostThinkBody =
 {
 	local vector dest;
@@ -1080,6 +1124,7 @@ void() SV_PlayerPostThinkBody =
 	// short trace; nothing at all happens on a map that wires nothing.
 	SV_UseFrame(self);
 	if (PG_IsWeapon(self.weapon)) PG_Input(self);
+	else if (Stick_IsWeapon(self.weapon)) SV_StickFrame(self);
 	else SV_ShootFrame(self);       // map-target attack; shared damage gates retained
 
 	/*
@@ -1968,7 +2013,7 @@ void(string cmd) SV_ParseClientCommand =
 		return;
 	}
 	if (!strcmp(c, "weapon") || !strcmp(c, "give") || !strcmp(c, "knife") ||
-	    !strcmp(c, "usp") || !strcmp(c, "scout") || !strcmp(c, "glock"))
+	    !strcmp(c, "usp") || !strcmp(c, "scout") || !strcmp(c, "glock") || !strcmp(c, "stick") || !strcmp(c, "adminstick"))
 	{
 		weaponarg = strtolower(argv(1));
 		if (strcmp(c, "weapon") && strcmp(c, "give"))
@@ -1979,13 +2024,21 @@ void(string cmd) SV_ParseClientCommand =
 		if (!strcmp(substring(weaponarg, 0, 7), "weapon_")) weaponarg = substring(weaponarg, 7, -1);
 		go = 0;
 		if (!strcmp(c, "weapon")) go = stof(weaponarg);
+		if (!strcmp(weaponarg, "stick")) go = FS_WEAPON_STICK;
+		if (!strcmp(weaponarg, "adminstick")) go = FS_WEAPON_ADMINSTICK;
 		if (!strcmp(weaponarg, "knife")) go = FS_WEAPON_KNIFE;
 		if (!strcmp(weaponarg, "usp")) go = FS_WEAPON_USP;
 		if (!strcmp(weaponarg, "scout")) go = FS_WEAPON_SCOUT;
 		if (!strcmp(weaponarg, "glock")) go = FS_WEAPON_GLOCK;
 		if (cmdargc == 2 && (go == FS_WEAPON_KNIFE || go == FS_WEAPON_USP ||
-		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK))
+		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK || Stick_IsWeapon(go)))
 		{
+			if (go == FS_WEAPON_ADMINSTICK)
+			if (!SV_AdminStickAllowed(self))
+			{
+				sprint(self, PRINT_HIGH, "Admin stick: not authorized.\n");
+				return;
+			}
 			if (strcmp(self.classname, "player") || !self.run_inserver ||
 			    self.run_pmhold || (self.movetype != MOVETYPE_WALK && self.movetype != MOVETYPE_NOCLIP)) return;
 			if (self.weapon != go)
@@ -1996,16 +2049,18 @@ void(string cmd) SV_ParseClientCommand =
 				self.vbsp_lastshot = self.button0;
 				self.vbsp_lastalt = self.button3;
 				self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = 0;
-				self.vbsp_nextshot = time + 1.05;
+				if (Stick_IsWeapon(go)) self.vbsp_nextshot = max(self.vbsp_nextshot, time + 0.2);
+				else self.vbsp_nextshot = time + 1.05;
 			}
 			// ONLY the player's explicit give command opts into presentation.
 			if (strcmp(c, "weapon")) stuffcmd(self, "cl_viewweapon 1\n");
-			sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (map targets only; existing damage policy)\n", go));
+			if (Stick_IsWeapon(go)) sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (%s, left/right swing)\n", go, go == FS_WEAPON_STICK ? "stick" : "admin stick"));
+			else sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (map targets only; existing damage policy)\n", go));
 			return;
 		}
 		if (!strcmp(c, "weapon"))
 		{
-			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock\n");
+			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | stick | adminstick\n");
 			return;
 		}
 		// Unknown give syntax follows the pre-existing command path unchanged.

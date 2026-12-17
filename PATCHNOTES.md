@@ -21,6 +21,13 @@
 
 ## next
 
+### P2441 Replay cameras, turn speeds and sticks
+- Watching a replay? Space cycles first person, third person and noclip. Hold right click to look around. Fly with movement keys in noclip, even while paused. Enter plays or pauses.
+- The replay bar has separate play, camera and info buttons. Click the speed to reset it to 1x. Long names no longer crowd the controls.
+- Bind shows estimated turn speed in degrees per second. Steady means a consistent turn without recorded key data. Mouse movement can affect the estimate.
+- Story and Events keep the live player count clear of the tabs.
+- Type stick and swing with either mouse button. Hits show a ragdoll to nearby viewers without moving or hurting the player. Timed runs are protected. The host or an authorized admin can use adminstick for twice the reach.
+
 ## 0.1.99 2026-12-17
 
 ### P2438 Portal edges and first-person legs

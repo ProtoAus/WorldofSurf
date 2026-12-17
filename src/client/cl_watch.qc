@@ -83,7 +83,11 @@ float  rec_wt_open;              // a recording is loaded (drawing or paused)
 float  rec_wt_slseq;             // a raw cmd sl_load also replaces the viewer
 float  rec_wt_tag;               // RT_*, from the filename
 float  rec_wt_pitch;
-float  rec_wt_yaw;
+
+float wt_cam_look, wt_cam_dist, wt_cam_buttons, wt_cam_seek, wt_cam_dt;
+vector wt_cam_org, wt_cam_ang, wt_cam_move;
+vector(vector ang, float dx, float dy, float lim) Spec_MouseAngles;
+vector(vector piv, vector cang, float dt, __inout float dist, __out float allow) Spec_Chase;
 float  rec_wt_evfin;             // the finish row is in the split list
 
 /*
@@ -707,7 +711,8 @@ string() Watch_SourceName =
 // data is immutable between Watch_Free and the next accepted Watch_Scan.
 string wt_chrome_title, wt_chrome_duration, wt_chrome_paused;
 float wt_chrome_cut, wt_chrome_seg, wt_chrome_start, wt_chrome_end;
-float wt_chrome_ticks, wt_chrome_rate;
+float wt_chrome_ticks;
+float wt_turn_line, wt_turn_key, wt_turn_rate, wt_turn_view;
 
 void() Watch_ChromeTextClear =
 {
@@ -723,6 +728,9 @@ void() RunPaint_Begin;
 void() Watch_Free =
 {
 	runpaint_on = FALSE;
+	wt_cam_mode = wt_cam_look = wt_cam_buttons = wt_cam_dt = 0;
+	wt_cam_move = '0 0 0';
+	wt_turn_line = -1;
 	Watch_ChromeTextClear();
 	if (rec_wt_rec >= 1)
 		buf_del(rec_wt_rec);
@@ -4948,6 +4956,13 @@ void() Watch_NavClear =
 	wt_navmove = 0;
 };
 
+void() Watch_EndLook =
+{
+	if (!wt_cam_look) return;
+	wt_cam_look = FALSE;
+	UI_CursorClaim(UIC_WATCH);
+};
+
 void(float evtype, float scanx, float chary) Watch_Track =
 {
 	local float i, dir;
@@ -4955,6 +4970,9 @@ void(float evtype, float scanx, float chary) Watch_Track =
 
 	wt_navix = -1;
 	wt_navrepeat = wt_naveaten = FALSE;
+	// Observe release even when a front panel now owns the event.
+	if ((evtype == IE_KEYUP && scanx == K_MOUSE2) || (evtype == IE_FOCUS && chary == 0))
+		Watch_EndLook();
 	if (evtype == IE_FOCUS)
 	{
 		if (chary == 0) Watch_NavClear();
@@ -4981,7 +4999,7 @@ void(float evtype, float scanx, float chary) Watch_Track =
 	dir = 0;
 	if (!strcmp(bind, "+moveleft")) dir = -1;
 	if (!strcmp(bind, "+moveright")) dir = 1;
-	if (!dir) return;
+	if (!dir || scanx == K_SPACE || scanx == K_ENTER) return;
 	for (i = 0; i < WT_NAVN; i = i + 1)
 		if (!wt_navdown[i])
 		{
@@ -5610,20 +5628,53 @@ void() Watch_Path2D =
 	rec_wt_p2max   = ln_bbmax;
 };
 
-// The camera origin; `replay trace` prints this, so it is what was drawn.
+// Recorded eye, also used by `replay trace` independently of spectator mode.
 // Patch 379: rec_wt_eyeh slides with the duck (Watch_Sample).
 vector() Watch_Eye =
 {
 	return rec_wt_org + [0, 0, rec_wt_eyeh];
 };
 
+string() Watch_CameraName =
+{
+	if (wt_cam_mode == WT_CAM_FREE) return "Noclip";
+	if (wt_cam_mode == WT_CAM_ORBIT) return "Third person";
+	return "First person";
+};
+
+void() Watch_CycleCamera =
+{
+	Watch_EndLook();
+	Watch_NavClear();
+	if (wt_cam_mode == WT_CAM_EYES)
+	{
+		wt_cam_ang = [bound(8, rec_wt_pitch, 55), rec_wt_yaw, 0];
+		wt_cam_org = Watch_Eye();
+		wt_cam_dist = max(0, cvar("spec_dist"));
+		wt_cam_seek = -1;
+		wt_cam_mode = WT_CAM_ORBIT;
+	}
+	else if (wt_cam_mode == WT_CAM_ORBIT)
+		wt_cam_mode = WT_CAM_FREE;    // detach exactly where the orbit left us
+	else
+		wt_cam_mode = WT_CAM_EYES;
+};
+
 void() Watch_Camera =
 {
 	local vector eye;
+	local float allow;
 
 	eye = Watch_Eye();
+	if (wt_cam_mode == WT_CAM_EYES)
+		wt_cam_ang = [rec_wt_pitch, rec_wt_yaw, 0];
+	else if (wt_cam_mode == WT_CAM_ORBIT)
+		eye = Spec_Chase(eye, wt_cam_ang, clframetime, wt_cam_dist, allow);
+	else
+		eye = Ghost_Fly(wt_cam_org, wt_cam_ang, wt_cam_move, wt_cam_buttons, wt_cam_dt);
+	wt_cam_org = eye;
 	setproperty(VF_ORIGIN, eye);
-	setproperty(VF_ANGLES, [rec_wt_pitch, rec_wt_yaw, 0]);
+	setproperty(VF_ANGLES, wt_cam_ang);
 
 	/*
 	  BUILD 43: and TELL THE SERVER, which is the one thing this function used to
@@ -5638,6 +5689,38 @@ void() Watch_Camera =
 	  function, so there is no path that moves the camera without publishing it.
 	*/
 	PVS_Publish(eye);
+};
+
+// The runner is not the live body or a lobby slot. Drive a separate silent
+// pose from the recording; don't dress it with the viewer's current gear.
+void() Watch_DrawRunner =
+{
+	local vector feet;
+	if (vlen(wt_cam_org - Watch_Eye()) < 24)
+	{
+		wt_cam_seek = -1;
+		return;
+	}
+	if (!qp_replay) qp_replay = spawn();
+	feet = QP_Feet(rec_wt_org, rec_wt_ducked);
+	if (qp_mi)
+	{
+		if (wt_cam_seek != rec_wt_seekid || !rec_wt_paused || !qp_replay.modelindex)
+		{
+			qp_replay.rm_riding = rec_wt_rc;
+			qp_replay.rm_surfvel = rec_wt_vel;
+			QP_Pose(qp_replay, feet, [rec_wt_pitch, rec_wt_yaw, 0], rec_wt_onground,
+			        rec_wt_ducked, wt_cam_seek != rec_wt_seekid, FALSE);
+			wt_cam_seek = rec_wt_seekid;
+		}
+	}
+	else
+	{
+		setmodel(qp_replay, rec_wt_ducked ? "models/player_duck.iqm" : "models/player.iqm");
+		setorigin(qp_replay, feet);
+		qp_replay.angles = [0, rec_wt_yaw, 0];
+	}
+	addentity(qp_replay);
 };
 
 void() Watch_Stop =
@@ -6161,42 +6244,103 @@ void(float r) Watch_SetRate =
   So: two font sizes, both snapped, and every vertical is a sum of those two plus
   named padding.  The panel's height is what its contents came to.
 
-  The current UI face, like the board. Title and clock widths are measured,
-  not inferred from character counts. The clock keeps its right edge anchored
-  at the close button while the timeline and speed controls share the row.
+  Reserve fixed transport controls first. Only the name may shrink; a long
+  name, a pause or a turn estimate must never move the timeline or buttons.
 */
 #define WT_PAD   10                 // panel edge to content, both axes
 #define WT_GAP    6                 // between the three rows
 
-/*
-  BUILD 34 -- THE PANEL IS MEASURED, AND IT SCALES.
+void() Watch_TogglePause =
+{
+	Watch_NavClear();
+	if (rec_wt_paused && rec_wt_time >= rec_wt_vt1) Watch_Seek(rec_wt_vt0);
+	rec_wt_paused = !rec_wt_paused;
+};
 
-      "when I pause the demo, the text in the demo player extends to the point
-       where the word pause is off the UI.  can you extend the size of the demo
-       player?"
+// The recording has yaw, not cl_yawspeed. Use a short symmetric tick window
+// so scrubbing, 4x and a paused frame give the same result. KSF carries turn
+// buttons in the .rec; native files may have them only in the .view.
+#define WT_TURN_MASK (FSI_TLEFT | FSI_TRIGHT)
+#define WT_TURN_SIDE 8
+float wt_turn_steps[WT_TURN_SIDE * 2];
+float(float key) Watch_TurnEstimate =
+{
+	local float step, i, j, n, count, time0, t, yaw, a, d, mid, sum, good, nearest, mark, lo, hi;
+	local string line;
 
-  Two separate things, and the first one is the bug.
+	if (key == WT_TURN_MASK || !(rec_wt_tickrate > 0)) return 0;
+	if (!key && (rec_wt_asrc || !strcmp(rec_wt_source, "ksf"))) return 0;
+	mark = rec_wt_ckeys & WT_TURN_MASK;
+	lo = rec_wt_t0 - 1;
+	hi = rec_wt_t1 + 1;
+	if (rec_wt_snc > 0) lo = rec_wt_snt[rec_wt_snc - 1];
+	if (rec_wt_snc < rec_wt_snn) hi = rec_wt_snt[rec_wt_snc];
+	n = nearest = 0;
+	for (step = -1; step <= 1; step += 2)
+	{
+		time0 = rec_wt_cta;
+		yaw = rec_wt_cpa_y;
+		count = 0;
+		// Bound metadata too: imports interleave ksfbuttons and samples.
+		for (i = rec_wt_ccur + step; fabs(i - rec_wt_ccur) <= 3 * WT_TURN_SIDE; i += step)
+		{
+			if (i < rec_wt_rec0 || i >= rec_wt_recn || count == WT_TURN_SIDE) break;
+			line = bufstr_get(rec_wt_rec, i);
+			if (!Watch_IsSample(line)) continue;
+			if (tokenize(line) <= WT_C_KEYS) break;
+			t = stof(argv(WT_C_T));
+			a = stof(argv(WT_C_YAW));
+			if (!(t > lo && t <= hi && fabs(a) < 16777216 && fabs(yaw) < 16777216)) break;
+			if (fabs((t - time0) * step - rec_wt_tickrate) > rec_wt_tickrate * 0.1) break;
+			if ((stof(argv(WT_C_KEYS)) & WT_TURN_MASK) != mark) break;
+			d = Interp_Arc(yaw, a) * step;
+			if (fabs(d) > WT_ASNAP) break;
+			if (!count && fabs(d) > 0.1) nearest = TRUE;
+			for (j = n; j > 0; j -= 1)
+			{
+				if (wt_turn_steps[j - 1] <= d) break;
+				wt_turn_steps[j] = wt_turn_steps[j - 1];
+			}
+			wt_turn_steps[j] = d;
+			n += 1;
+			count += 1;
+			time0 = t;
+			yaw = a;
+		}
+	}
+	if (!nearest || n < (key ? 5 : 12)) return 0;
+	mid = wt_turn_steps[floor(n * 0.5)];
+	if (fabs(mid) <= 0.1 || (key == FSI_TLEFT && mid < 0) || (key == FSI_TRIGHT && mid > 0)) return 0;
+	// Average only the cluster around the median. Native .rec rounds yaw to
+	// tenths; alternating adjacent steps are often one constant turn.
+	sum = good = 0;
+	for (i = 0; i < n; i += 1)
+	if (fabs(wt_turn_steps[i] - mid) <= 0.105)
+	{
+		sum += wt_turn_steps[i];
+		good += 1;
+	}
+	// Without a button marker require four in five steps to agree (up to
+	// three isolated corrections in the full sixteen-step window).
+	if (good < 5 || good < n * (key ? 0.6 : 0.8)) return 0;
+	return rint(sum / (good * rec_wt_tickrate));
+};
 
-  THE WIDTH WAS A CHARACTER COUNT WITH A MAGIC NUMBER IN IT: (owner + 46) * cw.
-  46 assumed a 34-character status line and reserved nothing at all for the close
-  button or its gap.  The status line is 27 characters running and 35 PAUSED --
-  and 37 past ten minutes, 41 past an hour, because Time_TickString grows a field
-  at each.  At hud_scale 2 the paused string therefore overlapped the X by about
-  30 px and at ten minutes ran 19 px past the border.  At hud_scale 1 the 380
-  floor absorbed it, which is why this only ever showed up on a scaled HUD.
+string() Watch_TurnLabel =
+{
+	local float key;
+	key = rec_wt_keys & WT_TURN_MASK;
+	if (wt_turn_line != rec_wt_ccur || wt_turn_key != key || wt_turn_view != rec_wt_asrc)
+	{
+		wt_turn_line = rec_wt_ccur;
+		wt_turn_key = key;
+		wt_turn_view = rec_wt_asrc;
+		wt_turn_rate = Watch_TurnEstimate(key);
+	}
+	if (!wt_turn_rate) return "";
+	return sprintf("%s %s ~%g deg/s", key ? "Bind" : "Steady", wt_turn_rate > 0 ? "L" : "R", fabs(wt_turn_rate));
+};
 
-  It also asked for strlen(rec_wt_owner) while the title DRAWS "unknown" when that
-  is empty, so a headerless .rec under-reserved by seven characters.
-
-  Now both strings are built before the panel is sized and measured with
-  stringwidth, so the panel fits what it is actually about to draw.  The mono
-  face makes that identical to strlen*cw today (sh_font.qc's ladder essay), but
-  it stops being an assumption -- and it lifts the "no colour codes in these
-  values" constraint Watch_InfoRow carries for the same reason.
-
-  hud_watch_scale is the second half: the panel and its text together, on top of
-  hud_scale, because "bigger" was asked for separately from "not broken".
-*/
 void() Watch_ChromeText =
 {
 	local string name, title, duration;
@@ -6217,15 +6361,15 @@ void() Watch_ChromeText =
 	if (rec_wt_wincut)
 	{
 		duration = Time_TickString((rec_wt_wint1 - rec_wt_wint0) / rec_wt_tickrate, rec_wt_tickrate);
-		title = sprintf("Demo  %s   stage %g", name, rec_wt_winseg + 1);
+		title = sprintf("Stage %g   %s", rec_wt_winseg + 1, name);
 	}
 	else
 	{
-		duration = Time_TickString(rec_wt_endticks, rec_wt_tickrate);
-		title = sprintf("Demo  %s   %s%s", name, duration, rec_wt_abandon ? " (abandoned)" : "");
+		duration = Time_TickString(rec_wt_endticks > 0 ? rec_wt_endticks : rec_wt_t1 / rec_wt_tickrate, rec_wt_tickrate);
+		title = rec_wt_abandon ? strcat("Abandoned  ", name) : name;
 	}
 	if (strcmp(rec_wt_source, "ksf") == 0)
-		title = strcat(sprintf("CS:S %s import (build unknown)  ", rec_wt_ksfstyle), title);
+		title = strcat(sprintf("CS:S %s   ", rec_wt_ksfstyle), title);
 	wt_chrome_title = strzone(title);
 	wt_chrome_duration = strzone(duration);
 };
@@ -6239,15 +6383,13 @@ string() Watch_ChromeClock =
 	// Cache an unchanged paused clock, never throttle play/scrub or zone a
 	// different playing timestamp every frame. The cut invalidates the duration.
 	ticks = rec_wt_wincut ? (rec_wt_time - rec_wt_wint0) / rec_wt_tickrate : Watch_ClockTicks();
-	if (rec_wt_paused && wt_chrome_paused != "" && wt_chrome_ticks == ticks && wt_chrome_rate == rec_wt_rate)
+	if (rec_wt_paused && wt_chrome_paused != "" && wt_chrome_ticks == ticks)
 		return wt_chrome_paused;
-	clock = sprintf("%s / %s   %.2fx  %s", Time_TickString(ticks, rec_wt_tickrate),
-	                wt_chrome_duration, rec_wt_rate, rec_wt_paused ? "Play" : "Pause");
+	clock = sprintf("%s / %s", Time_TickString(ticks, rec_wt_tickrate), wt_chrome_duration);
 	if (!rec_wt_paused)
 		return clock;
 	if (wt_chrome_paused != "") strunzone(wt_chrome_paused);
 	wt_chrome_ticks = ticks;
-	wt_chrome_rate = rec_wt_rate;
 	wt_chrome_paused = strzone(clock);
 	return wt_chrome_paused;
 };
@@ -6256,14 +6398,14 @@ void(vector scr) Watch_Chrome =
 {
 	local vector p, sz;
 	local float w, h, y, sp, small, tiny, bx, bw, sw, xs;
-	local float wsc, pad, gap, wtitle, wclock, th, kw;
-	local string s, stitle, sclock;
+	local float wsc, pad, gap, wtitle, wclock, th, kw, bh, playw, camw, ratew, x;
+	local string s, stitle, sclock, turn;
 	local float i, xa, xb, skw, skx, skon, ha;
 	local string hs;
 
-	wsc = cvar("hud_watch_scale");
-	if (wsc < 0.5) wsc = 0.5;       // below this the hint is unreadable anyway
-	if (wsc > 4)   wsc = 4;         // above it the panel is wider than any window
+	wsc = bound(0.5, cvar("hud_watch_scale"), 4);
+	// Respect the requested scale until even the transport would no longer fit.
+	wsc = min(wsc, scr_x / max(360, 325 * ui_cv_scale));
 
 	Font_Set(ui_font_ui);
 	small = Font_Px(8 * ui_cv_scale * wsc);
@@ -6277,24 +6419,14 @@ void(vector scr) Watch_Chrome =
 	stitle = wt_chrome_title;
 	sclock = Watch_ChromeClock();
 
-	wtitle = stringwidth(stitle, TRUE, [small, small]) + small + 4;     // Patch 789: the face
-	Font_Set(ui_font_mono);             // stable-width clock, like the board's time column
-	wclock = stringwidth(sclock, TRUE, [small, small]);
-	Font_Set(ui_font_ui);
-	bw     = small + 4;             // the close button is square on the row height
-
-	/*
-	  The width the panel WANTS, and then what the window will give it: both
-	  strings, the gap between them, the gap before the close button, and the
-	  button.  Everything on the widest row, named rather than counted.
-	*/
-	w = pad * 2 + wtitle + gap + wclock + gap + bw;
-	if (w < 380 * wsc) w = 380 * wsc;
-	if (w > scr_x - 24) w = scr_x - 24;
-
-	// Height: title, bar, hint, with a gap between each and padding top and
-	// bottom.  The bar is the tallest of the three because it is a control.
-	h = pad * 2 + small + gap + (small + 4) + gap + tiny;
+	turn = Watch_TurnLabel();
+	bh = small + gap + 2;
+	playw = UK_TextW("Pause", small) + bh;
+	camw = UK_TextW("Third person", tiny) + bh;
+	ratew = UK_TextW("0.00x", tiny) + bh;
+	w = min(scr_x - 24, max(390 * wsc, small * 47));
+	h = pad * 2 + bh + gap + (small + 4) + gap + tiny + 4;
+	if (rec_wt_hon) h += small;  // names under the timeline
 
 	p  = [floor((scr_x - w) * 0.5), 12];
 	sz = [w, h];
@@ -6305,55 +6437,45 @@ void(vector scr) Watch_Chrome =
 	// layout twice is the same trade ui_strafe_bottom makes, and one frame of
 	// a panel being 8 px out on a cvar change is not worth a second layout pass.
 	rec_wt_chromebot = p_y + h;
+	rec_wt_chromeright = p_x + w;
 
 	sui_style_panel(p, sz, 8 * wsc, 0.98);
 
 	// --- the title line ---------------------------------------------------
-	y  = p_y + pad;
-	bx = p_x + w - pad - bw;
-
-	Profile_Face([p_x + pad, y], small, rec_wt_mark, rec_wt_mark != "", rec_wt_owner);
-	sui_text([p_x + pad + small + 4, y], [small, small], stitle, SUI_THEME_TEXT, 1, 0);
-
-	/*
-	  Where we are, against how long it is -- RIGHT-ALIGNED off the close button
-	  rather than placed at 42% of the width.  A fraction of the width is a
-	  guess about how long the owner's name is, and it was the reason this line
-	  could collide with the title on a narrow window.
-
-	  The floor is the title's MEASURED end plus a gap, not a second guess at how
-	  long the owner's name is.  With the width above sized off the same two
-	  measurements it cannot fire unless the window itself clamped the panel --
-	  which is the one case where something has to give, and the title is the half
-	  you can afford to lose the end of.
-	*/
-	xs = bx - gap - wclock;
-	if (xs < p_x + pad + wtitle + gap)
-		xs = p_x + pad + wtitle + gap;
-	sui_action_element([xs - 2, y - 2], [wclock + 4, small + 4], "wt_pause", sui_noop);
-	if (sui_is_hovered("wt_pause"))
-		sui_roundbox([xs - 2, y - 2], [wclock + 4, small + 4], 4 * wsc, SUI_THEME_HOVER, 1);
-	Font_Set(ui_font_mono);
-	sui_text([xs, y], [small, small], sclock,
-	         rec_wt_paused ? SUI_THEME_WARN : SUI_THEME_DIM, 1, 0);
-	Font_Set(ui_font_ui);
-	if (sui_is_released("wt_pause"))
+	y = p_y + pad;
+	x = p_x + pad;
+	bx = p_x + w - pad - bh;
+	if (UK_ButtonEx("wt_x", [bx, y], [bh, bh], "X", tiny, UK_PLAIN, TRUE, FALSE))
 	{
-		Watch_NavClear();
-		rec_wt_paused = !rec_wt_paused;
-	}
-
-	// --- the close button, top right --------------------------------------
-	sui_action_element([bx, y - 2], [bw, bw], "wt_x", sui_noop);
-	sui_style_box([bx, y - 2], [bw, bw], 4 * wsc,
-	              sui_is_hovered("wt_x") ? SUI_THEME_BAD_BG : SUI_THEME_CHIP,
-	              SUI_THEME_EDGE, 1);
-	sui_text([bx + (bw - stringwidth("X", TRUE, [small, small])) * 0.5, y],
-	         [small, small], "X", SUI_THEME_TEXT, 1, 0);
-	if (sui_is_released("wt_x"))
-	{
+		Font_Reset();
 		Watch_Stop();
 		return;
+	}
+	bx -= gap + camw;
+	if (UK_ButtonEx("wt_camera", [bx, y], [camw, bh], Watch_CameraName(), tiny, UK_PLAIN, TRUE, wt_cam_mode != 0))
+		Watch_CycleCamera();
+	if (UK_ButtonEx("wt_pause", [x, y], [playw, bh], rec_wt_paused ? "Play" : "Pause", small,
+	                rec_wt_paused ? UK_GO : UK_ACCENT, TRUE, FALSE)) Watch_TogglePause();
+	x += playw + pad;
+	if (turn != "")
+	{
+		bw = UK_TextW(turn, tiny);
+		if (bx - x > bw + 2 * gap + small * 5)
+		{
+			bx -= bw + gap;
+			UK_Label([bx, y], [bw, bh], turn, tiny, SUI_THEME_GOOD, 1);
+		}
+	}
+	Font_Set(ui_font_mono);
+	wclock = min(bx - x - gap, UK_TextW(sclock, small));
+	if (wclock > small) UK_Label([x, y], [wclock, bh], sclock, small, SUI_THEME_TEXT, 1);
+	Font_Set(ui_font_ui);
+	x += wclock + pad;
+	wtitle = bx - gap - x - small - 4;
+	if (wtitle > small * 2)
+	{
+		Profile_Face([x, y + (bh - small) * 0.5], small, rec_wt_mark, rec_wt_mark != "", rec_wt_owner);
+		UK_Text([x + small + 4, y + (bh - small) * 0.5], small, UK_Fit(stitle, wtitle, small), SUI_THEME_DIM, 1);
 	}
 
 	// --- the scrub bar ----------------------------------------------------
@@ -6361,7 +6483,7 @@ void(vector scr) Watch_Chrome =
 	// The speed slider is a fixed share of the width rather than a fixed 110
 	// pixels: at hud_scale 2 on a 4K window 110 px is a knob you cannot hit, and
 	// on a 720p window it was a third of the panel.
-	y  = p_y + pad + small + gap;
+	y  = p_y + pad + bh + gap;
 	sw = w * 0.22;
 	// Build 34: the clamps travel with hud_watch_scale too, or a scaled-up panel
 	// gets the same 80px slider it had at 1x sitting in a much wider row.
@@ -6371,9 +6493,9 @@ void(vector scr) Watch_Chrome =
 	sp = (rec_wt_vt1 > rec_wt_vt0)
 	   ? (rec_wt_time - rec_wt_vt0) / (rec_wt_vt1 - rec_wt_vt0) : 0;
 
-	bw = w - pad * 2 - sw - gap * 2;      // the scrub bar's own width
-	th = floor(6 * wsc);                  // the track's own thickness
-	kw = floor(4 * wsc);                  // and the width of a slider knob
+	bw = w - pad * 2 - sw - ratew - gap * 3;
+	th = min(small, max(2, floor(6 * wsc)));   // the track's own thickness
+	kw = max(2, floor(4 * wsc));               // and the width of a slider knob
 
 	sui_roundbox([p_x + pad, y + (small + 4) * 0.5 - th * 0.5], [bw, th],
 	             th * 0.5, SUI_THEME_WELL, 1);
@@ -6497,6 +6619,8 @@ void(vector scr) Watch_Chrome =
 
 	// --- the speed slider -------------------------------------------------
 	xs = p_x + w - pad - sw;
+	if (UK_ButtonEx("wt_normal", [xs - gap - ratew, y], [ratew, small + 4], sprintf("%.2fx", rec_wt_rate),
+	                tiny, UK_PLAIN, TRUE, rec_wt_rate != 1)) Watch_SetRate(1);
 	sui_roundbox([xs, y + (small + 4) * 0.5 - th * 0.5], [sw, th],
 	             th * 0.5, SUI_THEME_WELL, 1);
 	sui_fill([xs + sw * 0.5 - kw * 0.25, y + 1], [kw * 0.5, small + 2],
@@ -6510,16 +6634,7 @@ void(vector scr) Watch_Chrome =
 	//
 	// Drawn at a SNAPPED size, and shortened when the window cannot hold the long
 	// form.  A string that runs out of the box is worse than a shorter one.
-	/*
-	  BUILD 26 -- IT NAMES hud_watch_info, AND THAT IS THE WHOLE OF THAT REPORT.
-
-	  The detail panel shipped in build 25 and was asked for again in build 26,
-	  because it defaults to 0 and NOTHING anywhere said it existed: not this
-	  line, not the console, not default.cfg's own section.  A feature nobody can
-	  find has not shipped.  It is still off by default -- it covers a third of
-	  the left edge -- but it is now one readable string away.
-	*/
-	y = p_y + h - pad - tiny;
+	y = p_y + h - pad - tiny - 2;
 
 	/*
 	  THE SKIP TOGGLE, and why it is a visible control rather than only a cvar.
@@ -6572,7 +6687,6 @@ void(vector scr) Watch_Chrome =
 	if (skx - gap - xb >= p_x + pad)        // a very large hud_watch_scale: left out
 	{
 	skx = skx - gap - xb;
-	skw = skw + gap + xb;
 	sui_action_element([skx, y - 2], [xb, tiny + 4], "wt_skipfail", sui_noop);
 	sui_roundbox([skx, y - 2], [xb, tiny + 4], (tiny + 4) * 0.5,
 	             sui_is_hovered("wt_skipfail") ? SUI_THEME_HOVER : SUI_THEME_CHIP, 1);
@@ -6589,7 +6703,6 @@ void(vector scr) Watch_Chrome =
 	if (skx - gap - xb >= p_x + pad)
 	{
 		skx = skx - gap - xb;
-		skw = skw + gap + xb;
 		sui_action_element([skx, y - 2], [xb, tiny + 4], "wt_vidrec", sui_noop);
 		sui_roundbox([skx, y - 2], [xb, tiny + 4], (tiny + 4) * 0.5,
 		             sui_is_hovered("wt_vidrec") ? SUI_THEME_HOVER : SUI_THEME_CHIP, 1);
@@ -6599,12 +6712,13 @@ void(vector scr) Watch_Chrome =
 	}
 
 	// Patch 431: a stage window's cut, and the way back to the whole run.
-	if (rec_wt_winseg >= 0)
+	if (rec_wt_winseg >= 0 && skx - gap - p_x - pad >= 4 * tiny)
 	{
 		s = rec_wt_wincut ? "whole run" : sprintf("stage %g only", rec_wt_winseg + 1);
 		xb = stringwidth(s, TRUE, [tiny, tiny]) + pad;
+		xb = min(xb, skx - gap - p_x - pad);
+		s = UK_Fit(s, xb - pad, tiny);
 		skx = skx - gap - xb;
-		skw = skw + gap + xb;
 		sui_action_element([skx, y - 2], [xb, tiny + 4], "wt_cut", sui_noop);
 		sui_roundbox([skx, y - 2], [xb, tiny + 4], (tiny + 4) * 0.5,
 		             sui_is_hovered("wt_cut") ? SUI_THEME_HOVER : SUI_THEME_CHIP, 1);
@@ -6613,18 +6727,34 @@ void(vector scr) Watch_Chrome =
 			Watch_SetCut(!rec_wt_wincut);
 	}
 
-	s = "space pause   arrows seek 5s   strafe binds scrub   drag scrub   hud_watch_info 1   esc close";
-	// Build 34: measured like everything else on the panel now.  This ladder was
-	// already the only part that adapted to the width; it just did it by counting.
-	// Build 43: measured against what the toggle left, not against the whole
-	// row, or the long form runs under it on a narrow window.
-	if (stringwidth(s, TRUE, [tiny, tiny]) > w - pad * 2 - skw - gap)
-		s = "space  arrows/strafe  esc   hud_watch_info 1";
-	if (stringwidth(s, TRUE, [tiny, tiny]) > w - pad * 2 - skw - gap)
-		s = "space  arrows/strafe  esc";
-	if (stringwidth(s, TRUE, [tiny, tiny]) > w - pad * 2 - skw - gap)
-		s = "";
-	sui_text([p_x + pad, y], [tiny, tiny], s, SUI_THEME_DIM, 1, 0);
+	x = p_x + pad;
+	bw = skx - gap - x;
+	if (bw > tiny * 5)
+	{
+		xb = UK_TextW("Info", tiny) + pad;
+		if (UK_Chip("wt_info", [x, y - 2], [xb, tiny + 4], "Info", tiny, cvar("hud_watch_info")))
+			cvar_set("hud_watch_info", cvar("hud_watch_info") ? "0" : "1");
+		x += xb + gap;
+		bw -= xb + gap;
+	}
+	if (!strcmp(rec_wt_source, "ksf"))
+	{
+		s = "Map build unknown";
+		xb = UK_TextW(s, tiny) + pad;
+		if (xb < bw)
+		{
+			UK_Text([x, y], tiny, s, SUI_THEME_WARN, 1);
+			x += xb;
+			bw -= xb;
+		}
+	}
+	s = "Space: camera   Enter: play/pause   Arrows: 5s   Strafe: scrub   Esc: close";
+	if (wt_cam_mode == WT_CAM_ORBIT) s = "Hold RMB: orbit   Space: noclip   Enter: play/pause   Arrows: 5s";
+	if (wt_cam_mode == WT_CAM_FREE) s = "Hold RMB: look   WASD: fly   Space: first person   Enter: play/pause";
+	if (UK_TextW(s, tiny) > bw)
+		s = wt_cam_mode ? "Hold RMB: look   Space: camera" : "Space: camera   Enter: play/pause";
+	if (UK_TextW(s, tiny) > bw) s = wt_cam_mode ? "Hold RMB: look" : "Space: camera";
+	if (UK_TextW(s, tiny) <= bw) UK_Text([x, y], tiny, s, SUI_THEME_DIM, 1);
 
 	Font_Reset();
 };
@@ -6903,7 +7033,7 @@ void(vector scr) Watch_Draw =
 {
 	if (!rec_wt_open)
 	{
-		rec_wt_chromebot = 0;
+		rec_wt_chromebot = rec_wt_chromeright = 0;
 		return;
 	}
 
@@ -6919,7 +7049,7 @@ void(vector scr) Watch_Draw =
 
 	// AFTER the chrome, which is what publishes rec_wt_chromebot -- this panel
 	// hangs off it, so drawing first would lay it out against last frame's.
-	if (cvar("hud_watch_info"))
+	if (rec_wt_open && cvar("hud_watch_info"))
 		Watch_Info(scr);
 
 	sui_end();
@@ -7120,6 +7250,8 @@ void(float navfocus) Watch_Frame =
 	if (dt > 0)
 		rec_wt_fps = rec_wt_fps + ((1 / dt) - rec_wt_fps) * (dt / 0.2 > 1 ? 1 : dt / 0.2);
 
+	if (!navfocus) Watch_EndLook();
+	wt_cam_dt = (navfocus && !vrec_state) ? dt : 0;
 	Watch_NavFrame(dt, navfocus);
 	if (!rec_wt_paused)
 	{
@@ -7237,10 +7369,16 @@ void(float navfocus) Watch_Frame =
 	}
 };
 
-float(float evtype, float scanx, float chary, float devid) Watch_InputEvent =
+float(float evtype, float scanx, float chary, float devid, float repeated) Watch_InputEvent =
 {
 	if (!rec_wt_open)
 		return FALSE;
+
+	if (evtype == IE_MOUSEDELTA && wt_cam_look)
+	{
+		wt_cam_ang = Spec_MouseAngles(wt_cam_ang, scanx, chary, wt_cam_mode == WT_CAM_ORBIT ? 80 : 89);
+		return TRUE;
+	}
 
 	// The cursor.  sui wants absolute positions and gets them because
 	// setcursormode(TRUE) put kdm_game into key_dest_absolutemouse, which is
@@ -7261,6 +7399,15 @@ float(float evtype, float scanx, float chary, float devid) Watch_InputEvent =
 		  while the chrome is up -- and the caller must not have fed them to
 		  Keys_Edge either, or the duck box lights every time you click.
 		*/
+		if (wt_cam_mode && scanx == K_MOUSE2)
+		{
+			if (evtype == IE_KEYDOWN && !repeated && !vrec_state && UI_CursorHeld() == UIC_WATCH)
+			{
+				wt_cam_look = TRUE;
+				UI_CursorRelease(UIC_WATCH);
+			}
+			return TRUE;
+		}
 		// The primary mouse buttons remain the chrome's, even if rebound.
 		if (scanx == K_MOUSE1 || scanx == K_MOUSE2)
 		{
@@ -7274,6 +7421,7 @@ float(float evtype, float scanx, float chary, float devid) Watch_InputEvent =
 		if (wt_navix >= 0)
 		{
 			if (evtype == IE_KEYUP || wt_navrepeat) return wt_naveaten;
+			if (wt_cam_mode == WT_CAM_FREE) return FALSE;  // strafe, don't seek
 			wt_navowned[wt_navix] = wt_navactive[wt_navix] = TRUE;
 			rec_wt_paused = TRUE;
 			if (Watch_NavDirection())
@@ -7293,8 +7441,12 @@ float(float evtype, float scanx, float chary, float devid) Watch_InputEvent =
 		}
 		if (scanx == K_SPACE)
 		{
-			Watch_NavClear();
-			rec_wt_paused = !rec_wt_paused;
+			if (!repeated && !vrec_state && !(UI_CursorHeld() & ~UIC_WATCH)) Watch_CycleCamera();
+			return TRUE;
+		}
+		if (scanx == K_ENTER)
+		{
+			if (!repeated && !vrec_state && !(UI_CursorHeld() & ~UIC_WATCH)) Watch_TogglePause();
 			return TRUE;
 		}
 		if (scanx == K_LEFTARROW)
@@ -7401,6 +7553,8 @@ void() Watch_Status =
 	print(sprintf("  ang %.2f %.2f  keys %g  ground %g  duck %g  flags %g\n",
 	              rec_wt_pitch, rec_wt_yaw, rec_wt_keys,
 	              rec_wt_onground, rec_wt_ducked, rec_wt_flags));
+	print(sprintf("  camera %s  eye %v  aim %v  look %g  turn estimate: %s\n", Watch_CameraName(),
+	              wt_cam_org, wt_cam_ang, wt_cam_look, Watch_TurnLabel()));
 	print(sprintf("  view %g lines (%g index)  path %g of %g samples, %g shown, %g tele  events %g\n",
 	              rec_wt_viewn, rec_wt_vxn, ln_n[0], rec_wt_cnt,
 	              ln_ib[0] - ln_ia[0] + 1, ln_bkn[0], rec_wt_evn));

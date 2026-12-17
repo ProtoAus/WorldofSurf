@@ -326,6 +326,7 @@ void() StartFrame =
 	{
 		registercvar("run_shoot", "1");
 		registercvar("lobby_shoot", "0");
+		registercvar("sv_adminstick_account", "");
 		registercvar("lobby_mapedits", "0");
 		registercvar("run_momtriggers", "1");
 		registercvar("run_softbarrier", "0");     // P2305: 2 prints a line per barrier touch (debug only)
