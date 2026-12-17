@@ -15,6 +15,8 @@
 !!cvarf r_snow_sparkle
 !!cvarf r_snow_glint
 !!cvarf r_snow_streak
+!!cvarf r_snow_streaks=1
+!!cvarf capture_snow_streaks_off=0
 !!cvarf r_snow_streakmax
 !!cvar3f r_snow_motion
 !!cvar3f r_snow_spin
@@ -49,6 +51,8 @@ uniform float cvar_r_snow_debug;
 uniform float cvar_r_snow_sparkle;
 uniform float cvar_r_snow_glint;
 uniform float cvar_r_snow_streak;
+uniform float cvar_r_snow_streaks;
+uniform float cvar_capture_snow_streaks_off;
 uniform float cvar_r_snow_streakmax;
 uniform vec3 cvar_r_snow_motion;
 uniform vec3 cvar_r_snow_spin;
@@ -138,7 +142,8 @@ void main()
 	// Streak: the flake's screen motion over r_snow_streak seconds -- the eye's move and turn (a point fixed in the
 	// world sweeps by -spin x r in a turning view), and a quarter of its own fall, so a still view shows dots, not dashes.
 	vec3 vrel = mat3(m_modelview) * (vel * 0.25 - cvar_r_snow_motion - cross(cvar_r_snow_spin, local));
-	vec2 m = (vrel.xy + vp.xy * (vrel.z / depth)) * cvar_r_snow_streak;
+	float shutter = cvar_r_snow_streaks > 0.0 && cvar_capture_snow_streaks_off == 0.0 ? cvar_r_snow_streak : 0.0;
+	vec2 m = (vrel.xy + vp.xy * (vrel.z / depth)) * shutter;
 	float len = min(length(m), depth * 0.35);
 	if (pxv > 0.0 && cvar_r_snow_streakmax > 0.0)
 		len = min(len, cvar_r_snow_streakmax * pxv);

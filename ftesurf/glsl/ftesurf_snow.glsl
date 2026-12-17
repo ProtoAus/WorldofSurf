@@ -14,6 +14,8 @@
 !!cvarf r_snow_debug
 !!cvarf r_snow_sparkle
 !!cvarf r_snow_streak
+!!cvarf r_snow_streaks=1
+!!cvarf capture_snow_streaks_off=0
 !!cvar3f r_snow_motion
 !!cvarf r_snow_px
 !!cvarf r_snow_vh
@@ -49,6 +51,8 @@ uniform vec3 cvar_r_snow_maskz;		// baked: z of value 0, z range of 65535, 1; ro
 uniform float cvar_r_snow_debug;		// 1: a flake shows the mask value it read (white = high roof)
 uniform float cvar_r_snow_sparkle;
 uniform float cvar_r_snow_streak;
+uniform float cvar_r_snow_streaks;
+uniform float cvar_capture_snow_streaks_off;
 uniform vec3 cvar_r_snow_motion;
 uniform float cvar_r_snow_px;		// P2287: flake size in screen pixels (0: r_snow_size world units, the old look)
 uniform float cvar_r_snow_vh;		// the view's height in pixels (cl_snow.qc)
@@ -124,7 +128,8 @@ void main()
 
 	// Streak: the flake's motion across the screen over r_snow_streak seconds, in view units at its depth.
 	vec3 vrel = mat3(m_modelview) * (vel - cvar_r_snow_motion);
-	vec2 m = (vrel.xy + vp.xy * (vrel.z / depth)) * cvar_r_snow_streak;
+	float shutter = cvar_r_snow_streaks > 0.0 && cvar_capture_snow_streaks_off == 0.0 ? cvar_r_snow_streak : 0.0;
+	vec2 m = (vrel.xy + vp.xy * (vrel.z / depth)) * shutter;
 	float len = min(length(m), depth * 0.35);
 	// Glitter: a fixed 1-3 pixels at any distance (view units per pixel = 2 depth / (proj11 * height)).
 	float size = cvar_r_snow_size * (0.6 + 0.8 * rnd.y) * (1.0 + 0.7 * glint);

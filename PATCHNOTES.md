@@ -21,6 +21,11 @@
 
 ## next
 
+### P2437 Snow streaks and video motion blur
+
+- OpenGL: set r_snow_streaks 0 to keep the falling snow but turn off the trails. Set it to 1 to bring back your usual streak length.
+- Record replay as video now has a Snow streaks (GL) option. Auto removes the extra trails when motion blur blends subframes. Off always removes them from recordings. As set uses your normal play setting.
+
 ### P2435 Portal doorways, cubes and ceiling lights
 
 - Walking along the edge of a linked doorway no longer puts your shoulder inside the wall. You can also slide off the rim of a wall portal without getting stuck.

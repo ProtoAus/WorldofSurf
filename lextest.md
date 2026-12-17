@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2437 OpenGL snow in video (17 Dec)
+
+- On your usual recording setup, switch `r_snow_streaks` between 0 and 1 during a fast turn in falling snow. With 1, record the same turn twice with Film blur, first with Snow streaks (GL) on Auto, then As set. Auto should show just the recorder's blur. Your usual streaks should return as soon as capture stops.
+
 ## P2435 Door edges and glass lights (17 Dec)
 
 - With both Portal games mounted, look down at the cubes. Check the blue rings and centre markings. Look up and turn: the bright lights should stay inside their individual frames.

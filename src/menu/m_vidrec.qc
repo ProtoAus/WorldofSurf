@@ -390,7 +390,7 @@ float(vector p, float w, string label, string id, vector range, float value) MVR
 void(vector screensize) MVR_Draw =
 {
 	local vector p, out, rnd;
-	local float w, h, y, ss, ff, secs, frames, sub, step, cap, chosen, fsecs, fspans, skip;
+	local float w, h, y, ss, ff, secs, frames, sub, step, cap, chosen, fsecs, fspans, skip, streaks;
 	local string rep, line;
 	mvr_screen = screensize;
 	w = min(760, screensize_x - 24);
@@ -416,7 +416,9 @@ void(vector screensize) MVR_Draw =
 		return;
 	}
 	ff = (cvar_string("capture_ffmpeg") != "");
-	step = (h < 520) ? 28 : 36;
+	// Leave the summary and Record button room below all nine rows, even
+	// with both custom shutter sliders open on a short screen.
+	step = bound(25, floor((h - 252) / 9), 34);
 	y = p_y + 78;
 	mvr_res = MVR_Row([p_x + 18, y], "Size", "mvr_res", "Window;1080p;1440p;4K", mvr_res); y = y + step;
 	mvr_fps = MVR_Row([p_x + 18, y], "Frame rate", "mvr_fps", "30;60;120", mvr_fps); y = y + step;
@@ -430,6 +432,16 @@ void(vector screensize) MVR_Draw =
 		chosen = MVR_Slider([p_x + 18, y], ss, "Subframes", "mvr_sub", [2, cap, cap - 2], sub); y = y + 28;
 		if (chosen != sub) mvr_samples = chosen;
 		mvr_shutter = MVR_Slider([p_x + 18, y], ss, "Shutter (%)", "mvr_shutter", '1 100 99', mvr_shutter); y = y + 28;
+	}
+	// A saved capture preference, not a temporary override of r_snow_streak.
+	if (cvar_type("capture_snow_streaks"))
+	{
+		streaks = bound(-1, (int)cvar("capture_snow_streaks"), 1) + 1;
+		chosen = MVR_Row([p_x + 18, y], "Snow streaks (GL)", "mvr_snow", "Auto;Off;As set", streaks);
+		if (chosen != streaks) cvar_set("capture_snow_streaks", ftos(chosen - 1));
+		if (w > 670 && chosen == 0)
+			sui_text([mvr_rowx + 8, y], SZ_LABEL, "Off when blending subframes", COL_DIM, 1, 0);
+		y = y + step;
 	}
 	mvr_hud = MVR_Row([p_x + 18, y], "HUD", "mvr_hud", "Hidden;Shown;Speedometer only", mvr_hud); y = y + step;
 	chosen = MVR_Row([p_x + 18, y], "Failed attempts", "mvr_fail", "Keep;Skip", skip);
@@ -457,7 +469,8 @@ void(vector screensize) MVR_Draw =
 		line = "More subframes smooth the blur but take longer. A longer shutter makes longer trails.";
 	else
 		line = "Recording can take longer than playback.";
-	y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, line, COL_DIM, TRUE) + 4;
+	if (y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, line, COL_DIM, FALSE) <= p_y + h - 54)
+		y = y + ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, line, COL_DIM, TRUE) + 4;
 	if (!isserver() && rep != "" && y + 36 <= p_y + h - 54)
 		ui_para([p_x + 18, y], w - 36, SZ_LABEL, 18, "Best in a game you host: on a lobby, other players and moving map parts keep the server's clock.", SUI_THEME_WARN, TRUE);
 	if (!MVR_Busy())
