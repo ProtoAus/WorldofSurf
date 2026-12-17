@@ -21,6 +21,10 @@
 
 ## next
 
+### P2427 See through open doors
+
+- Fixed linked portals that looked empty or black from some parts of the room.
+
 ### P2424 Sort your inventory and bank spare gear
 
 - Drag items to arrange two inventory pages. Hold over a page number to switch while dragging. Show the bank underneath to put things away. The game remembers your layout on this computer.
