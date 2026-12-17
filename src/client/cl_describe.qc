@@ -771,6 +771,8 @@ void() Describe_Client =
 	cvar_setdescription("portalgun", "Switch to the portal gun.");
 	cvar_setdescription("portalgun2", "Switch to the second portal gun.");
 	cvar_setdescription("portalgun_clear", "Remove your portals.");
+	cvar_setdescription("portalgun_floor", "Wall portal rim: 1 stand and slide along the edges, 0 drop out instead. Applies to your pair.");
+	cvar_setdescription("cl_legs", "See your animated legs when you look down in first person. 0 hides them.");
 	cvar_setdescription("cl_portalgun_offset_z", "Move the portal gun up or down in your view.");
 	cvar_setdescription("cl_portalgun_offset_forward", "Move the portal gun forward or back in your view.");
 	cvar_setdescription("cl_portalgun_pitch", "Tilt the portal gun up or down, in degrees.");

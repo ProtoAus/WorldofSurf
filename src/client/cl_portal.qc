@@ -186,6 +186,8 @@ void(vector root, vector ang) Portal_Offer =
 	for (d = head; d; d = d.chain)
 		d.lpd_offer = 0;
 	levels = min(cvar("r_portalrecursion"), LPD_MAXLEVELS);
+	// Match R_PortalDepth: also offer doors and props in the third room.
+	if (levels == 2 && cvar("r_portalextra") == 1) levels = 3;
 	cap = cvar("vbsp_portal_maxdist");
 	width = cvar("r_portalmaxviews");
 	if (width <= 0 || width > 16)
@@ -200,6 +202,9 @@ void(vector root, vector ang) Portal_Offer =
 	n = 1;
 	for (i = 0; i < n; i = i + 1)
 	{
+		// The last exit is a PVS sample for scene entities, not a
+		// request to offer a further room's portals.
+		if (i && lpd_eyelevel[i] >= levels) continue;
 		for (d = head; d; d = d.chain)
 		{
 			d.lpd_score = 0;
@@ -226,7 +231,7 @@ void(vector root, vector ang) Portal_Offer =
 				d.lpd_nearnext = lpd_nearhead;
 				lpd_nearhead = d;
 			}
-			if (lpd_eyelevel[i] + 1 < levels)
+			if (lpd_eyelevel[i] < levels)
 			if (rel * lpd_eyefwd[i] < 0)
 				d.lpd_score = sqrt(d.lpd_hw * d.lpd_hw + d.lpd_hh * d.lpd_hh) / max(vlen(rel), 1);
 		}

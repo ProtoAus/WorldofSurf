@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2438 — close portal views and first-person legs
+
+- In a matched client and local server, look along the wall while just inside a gun portal. Check the far rim and your body through it, then cross repeatedly. Watch for a single broken frame at speed, especially on a hardware GPU.
+- With the practice gun equipped try `portalgun_floor 1` and walk sideways and back out of a high opening. Compare with `portalgun_floor 0`.
+- Look down while strafing and crouching. `cl_legs 0` hides only the local legs. Check chase and the figure seen through a portal for a single full body.
+
 ## P2437 OpenGL snow in video (17 Dec)
 
 - On your usual recording setup, switch `r_snow_streaks` between 0 and 1 during a fast turn in falling snow. With 1, record the same turn twice with Film blur, first with Snow streaks (GL) on Auto, then As set. Auto should show just the recorder's blur. Your usual streaks should return as soon as capture stops.

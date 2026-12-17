@@ -31,10 +31,11 @@ int main(void){
  p->portaltransform[1][1]=1;pmove.player_mins[0]=pmove.player_mins[1]=-16;
  pmove.player_maxs[0]=pmove.player_maxs[1]=16;
  hsn[0][1]=1;hsd[0]=0; // backing wall, y <= 0
- for(int version=18;version<=21;version+=3)for(int height=45;height<=62;height+=17)for(int arm=0;arm<=10;arm++){
+ for(int version=18;version<=22;version+=version==18?3:1)for(int height=45;height<=62;height+=17)for(int arm=0;arm<=14;arm++){
   qboolean contact;trace_t t;vec3_t start={7.71f,3.615f,-65.71f},vel={0,0,-6},end;
   movevars.sourceversion=version;pmove.player_maxs[2]=height;landings=0;blocked=arm==1;nhs=1;
   memset(hsn[1],0,sizeof(hsn[1]));
+  p->portalshelf=arm>=11;
   if(arm==2){nhs++;hsn[1][1]=-1;hsd[1]=-25;} // escape sweep blocked
   if(arm==3)start[2]=-31; // ordinary fall inside the aperture
   if(arm==4)start[2]=-80; // already outside, no wall bypass
@@ -46,6 +47,8 @@ int main(void){
    vel[0]=arm==7?200:0;vel[2]=arm==7?0:-200;
   }
   if(arm==10){start[0]=25;start[2]=-31;vel[0]=200;vel[2]=0;}
+  if(arm==12 || arm==13){start[0]=arm==12?25:-25;start[2]=-31;vel[0]=arm==12?200:-200;vel[2]=0;}
+  if(arm==14){start[2]=-31;vel[1]=-1200;vel[2]=0;}
   VectorMA(start,.015f,vel,end);
   t=PM_PlayerTraceWithContact(start,end,1,arm==9?NULL:&contact);
   if(arm==0 || arm==7 || arm==10){
@@ -53,7 +56,13 @@ int main(void){
    assert(fabsf(t.endpos[0]-start[0])<.001f && t.endpos[2]==start[2]);
   }else if(arm==3 || arm==5){
    assert(!t.startsolid && t.fraction==1 && !memcmp(t.endpos,end,sizeof(end)));
-  }else if(arm==6){assert(t.entnum==1 && t.fraction>0 && t.fraction<1);}
+  }else if(arm==6 || arm==14){assert(t.entnum==1 && t.fraction>0 && t.fraction<1);}
+  else if(arm>=11){
+   assert(!t.startsolid && !t.allsolid && t.fraction<1 && t.entnum==0);
+   assert(t.endpos[1]==start[1]);
+   if(arm==11)assert(t.plane.normal[2]==1);
+   else assert(fabsf(t.plane.normal[0]-(arm==12?-1:1))<.001f);
+  }
   else if(arm==8){assert(t.fraction<1 && !t.startsolid && t.plane.normal[2]==1);}
   else assert(t.startsolid && t.fraction==0);
   assert(landings==(arm==0 || arm==1 || arm==7 || arm==10));cases++;
@@ -79,7 +88,8 @@ def main():
     for sig in ['static void PM_PortalCSG(', 'static trace_t PM_CarveExitRest(',
                 'static void PM_ContactWallAperture(', 'static float PM_ContactWallInset(',
                 'static qboolean PM_ContactWallHull(', 'static qboolean PM_ContactWallTrace(',
-                'static qboolean PM_ContactPortalHit (', 'trace_t PM_PlayerTraceWithContact (vec3_t start',
+                'static qboolean PM_ContactPortalHit (', 'static trace_t PM_TraceHullInternal(',
+                'trace_t PM_PlayerTraceWithContact (vec3_t start',
                 'trace_t PM_PlayerTrace (vec3_t start']:
         code += function(trace, sig)
     args.out.mkdir(parents=True, exist_ok=True)

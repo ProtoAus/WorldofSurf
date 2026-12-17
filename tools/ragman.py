@@ -308,7 +308,18 @@ def mannequin(ghost=False):
     return m
 
 
-def iqm(mesh):
+def first_person(mesh):
+    # Same skeleton, bind pose, palette and joint indices as the full body.
+    legs = Mesh()
+    indices = {}
+    for vertex, index in mesh.verts.items():
+        if BONES[vertex[3]][0].startswith(('UpperLeg', 'LowerLeg', 'Foot')):
+            indices[index] = legs.verts[vertex] = len(legs.verts)
+    legs.tris = [tuple(indices[i] for i in tri) for tri in mesh.tris if tri[0] in indices]
+    return legs
+
+
+def iqm(mesh, fade=False):
     data = bytearray(124)
     text = bytearray(b'\0')
 
@@ -334,11 +345,16 @@ def iqm(mesh):
     n = len(mesh.verts)
     model = lump(pack('<6I', string('Ragdoll Man'), mats[0], 0, n, 0, len(mesh.tris)))
     positions, coords, normals, bones = zip(*mesh.verts)
-    arrays = records('5I', [(0, 0, 7, 3, records('3f', positions)),
+    fields = [(0, 0, 7, 3, records('3f', positions)),
                              (1, 0, 7, 2, records('2f', coords)),
                              (2, 0, 7, 3, records('3f', normals)),
                              (4, 0, 1, 4, records('4B', ((b, 0, 0, 0) for b in bones))),
-                             (5, 0, 1, 4, lump(bytes([255, 0, 0, 0])*n))])
+                             (5, 0, 1, 4, lump(bytes([255, 0, 0, 0])*n))]
+    if fade:
+        # Bind-space alpha rides with the knee as it bends, not world Z.
+        alpha = (min(1.0, max(0.0, (29 - (z + 24))/10)) for x, y, z in positions)
+        fields.append((6, 0, 7, 4, records('4f', ((1, 1, 1, a) for a in alpha))))
+    arrays = records('5I', fields)
     tris = records('3I', mesh.tris)
     joints = records('Ii10f', ((string(name), INDEX.get(parent, -1), *local_transform(name, parent, p, {}))
                                for name, parent, p in BONES))
@@ -368,7 +384,7 @@ def iqm(mesh):
     text_offset = lump(text)
     data.extend(b'\0'*(-len(data) % 4))
     pack_into('<16s27I', data, 0, b'INTERQUAKEMODEL\0', 2, len(data), 0, len(text), text_offset,
-              1, model, 5, n, arrays, len(mesh.tris), tris, 0, len(BONES), joints, len(BONES),
+              1, model, len(fields), n, arrays, len(mesh.tris), tris, 0, len(BONES), joints, len(BONES),
               pose_offset, len(keys), anims, len(keys), channels, frame_offset, bounds, 0, 0, 1, ext)
     return bytes(data)
 
@@ -378,7 +394,8 @@ def main():
     parser.add_argument('--apply', action='store_true', help='write files instead of checking them')
     args = parser.parse_args()
     mesh = mannequin()
-    files = {'ragman.iqm': iqm(mesh), 'ghost.iqm': iqm(mannequin(ghost=True)), 'cog.png': cog()}
+    files = {'ragman.iqm': iqm(mesh), 'ghost.iqm': iqm(mannequin(ghost=True)), 'cog.png': cog(),
+             'legs.iqm': iqm(first_person(mesh), fade=True)}
     for face in FACES:
         for style in SKINS:
             files.update(paint(style, face))

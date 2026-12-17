@@ -10,7 +10,7 @@ void(entity wire) PG_ReadCrossSound;
 void(entity wire) PG_ReadShot;
 .float pg_open_shader, pg_closed_shader, pg_expand_at, pg_link_shader, pg_linked;
 
-#define PG_DRAW_BIAS 0.14
+#define PG_DRAW_BIAS 0.0625
 #define PG_EXIT_CLIP_BIAS 0.25
 #define PG_NEAR_MIN 0.025
 vector portal_exitclip_normal;
@@ -197,6 +197,29 @@ float() PG_BeginNearView =
 	return orig;
 };
 
+// The portal clips against the backing wall. Keep the local external
+// mesh on the room side of it even when the *eye* is deep in the hole.
+// Only the owner-visible pose moves, never the camera or collision.
+vector(entity body) PG_BodyLift =
+{
+	local entity gate;
+	local float i, depth, side, height;
+	local vector d;
+	if (!pg_accesswire || !cvar("vbsp_portal_render")) return '0 0 0';
+	for (i = 0; i < 2; ++i)
+	{
+		gate = i ? pg_accesswire.pg_orange : pg_accesswire.pg_blue;
+		if (!gate || !gate.lpd_ok || fabs(gate.lpd_fa_z) > 0.001) continue;
+		d = body.origin - gate.origin;
+		depth = d * gate.lpd_fa;
+		if (depth < 0 || depth >= 13) continue;
+		side = d * gate.lpd_ra / PG_HW;
+		height = d * gate.lpd_ua / PG_HH;
+		if (side*side + height*height < 1) return gate.lpd_fa * (13 - depth);
+	}
+	return '0 0 0';
+};
+
 void() PG_DrawBackOutlines =
 {
 	local vector eye, fwd;
@@ -300,6 +323,8 @@ void(entity wire) PG_Net =
 	wire.pg_kind = readbyte();
 	access = readbyte();
 	linked = readbyte();
+	wire.pg_shelf = (linked & 2) != 0;
+	linked = linked & 1;
 	if (access && !checkextension("FTESURF_PORTAL_PRACTICE2")) access = 0;
 	wire.pg_pose = readbyte();
 	if (wire.pg_pose)
@@ -319,6 +344,8 @@ void(entity wire) PG_Net =
 	seat = access ? player_localnum + 1 : 0;
 	wire.pg_blue = PG_Read(wire.pg_blue, FALSE, wire.pg_slot, seat);
 	wire.pg_orange = PG_Read(wire.pg_orange, TRUE, wire.pg_slot, seat);
+	if (wire.pg_blue) wire.pg_blue.pg_shelf = wire.pg_shelf;
+	if (wire.pg_orange) wire.pg_orange.pg_shelf = wire.pg_shelf;
 	PG_Link(wire.pg_blue, wire.pg_orange, linked);
 	PG_Link(wire.pg_orange, wire.pg_blue, linked);
 	if (linked && !access && (wire.pg_blue || wire.pg_orange) && (!wire.pg_blue || !wire.pg_orange) && !wire.pg_partial && cvar("developer"))

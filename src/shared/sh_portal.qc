@@ -251,6 +251,7 @@ float(vector n) PG_HullSupport =
 };
 
 .float pg_contact;
+.float pg_shelf;
 #define PG_EXIT_MARGIN 2
 
 vector(vector org, vector ang) PG_MoveTransform =

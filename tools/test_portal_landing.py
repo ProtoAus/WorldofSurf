@@ -19,13 +19,13 @@ from test_portals import PREFIX, function
 TYPES = r'''
 typedef struct {vec3_t normal;float dist;} plane_t;
 typedef struct {float fraction;int startsolid,allsolid,entnum;vec3_t endpos;plane_t plane;} trace_t;
-typedef struct {vec3_t origin,angles,portaltransform[4];float portalhalf[2];int info,isportal,nonsolid;} physent_t;
+typedef struct {vec3_t origin,angles,portaltransform[4];float portalhalf[2],portalexitwidth;int info,isportal,nonsolid;} physent_t;
 typedef struct {int camera_transform;} extvars_t;
 typedef struct {extvars_t *xv;} wedict_t;
 typedef struct {int unused;} pubprogfuncs_t;
 typedef struct {pubprogfuncs_t *progs;struct {int *self;float *v_forward,*v_right,*v_up;} g;} world_t;
 static struct {int physicsmode,sourceversion;float standheight;} movevars;
-static struct {vec3_t player_mins,player_maxs,portaloffset,angles,velocity,gravitydir,safeorigin;float viewheight;world_t *world;physent_t physents[2];int safeorigin_known,gunportalcrossings;} pmove;
+static struct {vec3_t player_mins,player_maxs,portaloffset,angles,velocity,gravitydir,safeorigin;float viewheight;world_t *world;physent_t physents[2];int safeorigin_known,gunportalcrossings,numphysent;} pmove;
 static struct {struct {struct {int farfixbrushes,scaledprops;} *worldmodel;} world;int linkeddoors,rolleddoors;} sv;
 static int pm_portalqc;
 #define VectorLength(v) sqrtf(DotProduct(v,v))
@@ -67,9 +67,14 @@ static void PR_ExecuteProgram(pubprogfuncs_t *p,int fn){
 static vec3_t tested;
 static int blocked;
 static qboolean PM_TestPlayerPosition(vec3_t pos,qboolean ignoreportals){VectorCopy(pos,tested);return !blocked || (blocked==2 && ignoreportals);}
-static int traces;
+static int traces, sidetest;
 static trace_t PM_PlayerTrace(vec3_t start,vec3_t end,unsigned int mask){
  trace_t t;int k;(void)mask;memset(&t,0,sizeof(t));
+ if(sidetest){
+  if(!traces++){t.plane.normal[1]=1;t.fraction=0;t.entnum=0;VectorCopy(start,t.endpos);}
+  else{t.fraction=sidetest==2?.5f:1;t.entnum=t.fraction<1?0:-1;VectorInterpolate(start,t.fraction,end,t.endpos);}
+  return t;
+ }
  if(!traces++){t.plane.normal[1]=-1;t.fraction=(-536.25f-start[1])/(end[1]-start[1]);t.entnum=1;  // hull face meets the 0.25-deep door box
   for(k=0;k<3;k++)t.endpos[k]=start[k]+t.fraction*(end[k]-start[k]);}
  else{t.fraction=1;t.entnum=-1;VectorCopy(end,t.endpos);}
@@ -79,6 +84,7 @@ static trace_t PM_PlayerTrace(vec3_t start,vec3_t end,unsigned int mask){
 
 CONTACT_STUBS = r'''
 // A linked door may never take the contact-only branches.
+static trace_t PM_TurnTrace(vec3_t s,vec3_t e,const physent_t *p){(void)p;return PM_PlayerTrace(s,e,MASK_PLAYERSOLID);}
 static trace_t PM_PlayerTraceWithContact(vec3_t s,vec3_t e,unsigned m,qboolean *c){if(c)*c=0;return PM_PlayerTrace(s,e,m);}
 #define PM_ContactPortalGuide(t,m,e) (abort(),-1)
 #define PM_ContactCenterFloorExit(p,t,e,v) abort()
@@ -134,15 +140,38 @@ int main(void){
  char entities[4096];
  for(int n=127;n<=2047;n=2*n+1){
   snprintf(entities,sizeof(entities),"{\"message\" \"%0*d\" \"k\" \"two \\\"words\\\"\" \"angles\" \"0 0 -90\" \"classname\" \"linked_portal_door\"}",n,0);
-  Scan(entities);assert(SV_PMSrcVer(pin)==20 && SV_SourceVersion()==21);checks++;
+  Scan(entities);assert(SV_PMSrcVer(pin)==20 && SV_SourceVersion()==22);checks++;
  }
  Scan("{\"angles\" \"0 0 90\"}{\"classname\" \"linked_portal_door\"}");assert(sv.linkeddoors&&!sv.rolleddoors);checks++;
- Scan("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}");assert(SV_SourceVersion()==21&&SV_PMSrcVer(pin)==18);checks++;
+ Scan("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}");assert(SV_SourceVersion()==22&&SV_PMSrcVer(pin)==18);checks++;
  Scan("{\"classname\" \"linked_portal_door\"}{\"classname \" \"linked_portal_door\" {\"angles\" \"0 0 0\"} \"angles \" \"0 90 90\"}");assert(sv.rolleddoors);checks++;
  pin[0]=18;assert(SV_PMSrcVer(pin)==18);checks++;
  pin[0]=21;assert(SV_PMSrcVer(pin)==21);checks++;
  Scan("{\"message\" \"linked_portal_door\"}");assert(SV_PMSrcVer(pin)==18 && SV_SourceVersion()==18);checks++;
- pin[0]=22;assert(SV_PMSrcVer(pin)!=22);checks++;
+ pin[0]=22;assert(SV_PMSrcVer(pin)==18);checks++;
+ Scan("{\"classname\" \"linked_portal_door\"}");assert(SV_PMSrcVer(pin)==22);checks++;
+ pin[0]=23;assert(SV_PMSrcVer(pin)!=23);checks++;
+ // At the jamb, looking slightly into the side wall: no bypass of a
+ // lateral obstruction, and no change to an old recording or a flat door.
+ for(int v=21;v<=22;v++)for(int roll=0;roll<2;roll++)for(sidetest=1;sidetest<=2;sidetest++){
+  vec3_t a={399.96875f,-111.9971f,-511.96875f}, b={400.2495f,-112.0792f,-511.96875f};
+  Setup(v);pmove.numphysent=2;
+  physent_t *p=&pmove.physents[1];p->angles[1]=180;p->portalhalf[0]=p->portalhalf[1]=p->portalexitwidth=64;
+  p->origin[0]=400;p->origin[1]=-64;p->origin[2]=-448;p->portaltransform[2][2]=roll;
+  took=100;t=PM_PlayerTracePortals(a,b,MASK_PLAYERSOLID,&took);
+  assert(!took && t.endpos[0]==a[0] && t.endpos[2]==a[2]);
+  if(v==22 && roll && sidetest==1)assert(t.fraction==1&&fabsf(t.endpos[1]+96.96875f)<.001f);
+  else assert(!t.fraction&&t.endpos[1]==a[1]);
+  checks++;
+ }
+ // Independent partner dimensions: do not use the entering door's
+ // half-width as the vertical space at the destination.
+ Setup(22);sidetest=0;
+ physent_t *door=&pmove.physents[1];door->portaltransform[2][2]=1;
+ door->portalhalf[0]=24;door->portalexitwidth=64;VectorCopy(door->origin,org);
+ assert(PM_FitTurn(door,org,start)&&!traces);checks++;
+ door->portalhalf[0]=64;door->portalexitwidth=24;
+ assert(!PM_FitTurn(door,org,start)&&!traces);checks++;
  printf("PASS %d actual landing checks: mover 5 lands 1/32 above the exit floor, mover 4 keeps the 1/8 snap\n",checks);
  return 0;
 }
@@ -182,6 +211,7 @@ def main():
     code += names[:names.index('};')+2] + '\n'
     code += function(user, 'int SV_PMSrcVer(const float *pin)')
     code += function(pm, 'static qboolean PM_PortalTransform(')
+    code += function(pm, 'static qboolean PM_FitTurn(')
     code += function(pm, 'trace_t	PM_PlayerTracePortals(').replace('trace_t	PM_PlayerTracePortals(', 'static trace_t PM_PlayerTracePortals(')
     code += TEST
     a.out.mkdir(parents=True, exist_ok=True)

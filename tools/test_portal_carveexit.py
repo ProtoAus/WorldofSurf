@@ -22,9 +22,10 @@ typedef struct {float fraction;int startsolid,allsolid,entnum;vec3_t endpos;plan
 typedef struct model_s model_t;
 struct model_s {int loadstate;struct {int (*NativeTrace)(model_t*,int,void*,void*,vec3_t,vec3_t,vec3_t,vec3_t,int,unsigned,trace_t*);} funcs;};
 #define MLS_LOADED 2
-typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];int nonsolid,info,isportal;unsigned forcecontentsmask;model_t *model;float scale;vec3_t portaltransform[4];} physent_t;
+typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2],portalexitwidth;int nonsolid,info,isportal,portalshelf;unsigned forcecontentsmask;model_t *model;float scale;vec3_t portaltransform[4];} physent_t;
 static struct {int physicsmode,sourceversion;float standheight;} movevars;
-static struct {vec3_t player_mins,player_maxs;int numphysent;physent_t physents[8];int skipent,capsule;} pmove;
+static struct {vec3_t player_mins,player_maxs;int numphysent;physent_t physents[8];int skipent,capsule;
+ vec3_t velocity,portaloffset,angles,safeorigin;int safeorigin_known,gunportalcrossings;void *world;} pmove;
 static struct {int ival;} pm_skipent_portals={1}, pm_portalcsg_scanall={1};
 #define PE_FRAMESTATE NULL
 #define PM_MemoQ(s,e,mn,mx) ((void)0)
@@ -47,11 +48,19 @@ static void PM_HullForBox(vec3_t a,vec3_t b){(void)a;(void)b;}
 typedef struct {vec3_t mn,mx;} brush_t;
 static brush_t brushes[8];static int nbrushes;
 static int nhs;static float hsn[4][3],hsd[4];
-static model_t worldmodel={.loadstate=MLS_LOADED};
+static model_t worldmodel={.loadstate=MLS_LOADED}, propmodel={.loadstate=MLS_LOADED};
+static int propactive;
 static vec3_t vec3_origin;
 static int PM_TransformedHullCheck(model_t *model,void *fs,vec3_t start,vec3_t end,vec3_t mins,vec3_t maxs,trace_t *tr,vec3_t origin,vec3_t angles,float scale)
 {
  int b,i;(void)fs;(void)origin;(void)angles;(void)scale;
+ if(model==&propmodel){
+  // A packet solid touching only the adjusted sweep. Its plane normal
+  // faces the aperture, so an ordinary portal can erase this specific hit.
+  if(!propactive || (propactive==1 ? end[1]>40 : end[1]<40)) return 0;
+  memset(tr,0,sizeof(*tr));tr->fraction=.75f;tr->plane.normal[0]=1;
+  VectorInterpolate(start,tr->fraction,end,tr->endpos);return 1;
+ }
  if (model!=&worldmodel) return 0;
  memset(tr,0,sizeof(*tr));tr->fraction=1;
  for (i=0;i<nhs;i++){	// half-spaces n.p <= d, for sloped faces (round 3's harness)
@@ -153,6 +162,29 @@ static trace_t Upright(int v,float face,float wall,vec3_t s,vec3_t e){
 }
 int main(void){
  trace_t t;int v;
+ for(int n=1;n<=2;n++){
+  vec3_t o={0,0,0},a={12,46,-31},b={0,32,-31},straight={0,46,-31};
+  Setup(22);pmove.player_maxs[2]=62;Door(0,o,64,64);pmove.numphysent=3;
+  pmove.physents[n]=pmove.physents[1];
+  pmove.physents[3-n]=(physent_t){.model=&propmodel,.info=2,.scale=1};
+  propactive=0;t=PM_TurnTrace(a,b,&pmove.physents[n]);assert(t.fraction==1);checks++;
+  propactive=1;t=PM_TurnTrace(a,straight,&pmove.physents[n]);assert(t.fraction==1);checks++;
+  t=PM_TurnTrace(a,b,&pmove.physents[n]);assert(t.entnum==3-n && t.fraction==.75f);checks++;
+  t=PM_PlayerTrace(a,b,1);assert(t.fraction==.75f);checks++;
+  // Reverse the obstruction: only the original path hits it. The mover
+  // must stop there, not select the door and guide through it instead.
+  float took=0;vec3_t cross={-1,46,-31};pmove.world=&worldmodel;
+  pmove.physents[n].portalexitwidth=64;pmove.physents[n].portaltransform[2][2]=1;
+  pmove.physents[n].portaltransform[1][0]=1;
+  propactive=2;t=PM_PlayerTracePortals(a,cross,1,&took);
+  assert(!took&&t.entnum==3-n&&t.fraction==.75f);checks++;
+  // The obstruction on the corrected segment must refuse the warp too.
+  propactive=1;t=PM_PlayerTracePortals(a,cross,1,&took);
+  assert(!took&&t.entnum==n&&t.endpos[0]>0);checks++;
+  movevars.sourceversion=21;t=PM_PlayerTrace(a,b,1);
+  assert(n==2 ? t.fraction==1 : t.fraction==.75f);checks++;
+ }
+ propactive=0;
  // Non-upright exits (review round 1's exploit): a rest that starts in solid keeps the stop.
  for(v=5;v<=6;v++){
   vec3_t o={0,0,256},vel={-3500,0,-1000},s={-47.95f,0,186};
@@ -245,8 +277,18 @@ def main():
     for sig in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
         code += function(math, sig)
     code += statics + function(tst, 'static void PM_PortalCSG(') + function(tst, 'static trace_t PM_CarveExitRest(')
+    code += function(tst, 'static trace_t PM_TraceHullInternal(') + function(tst, 'trace_t PM_TurnTrace(')
     code += function(tst, 'trace_t PM_PlayerTraceWithContact (vec3_t start')
-    code += function(tst, 'trace_t PM_PlayerTrace (vec3_t start') + TEST
+    code += function(tst, 'trace_t PM_PlayerTrace (vec3_t start')
+    code += r'''
+#define PM_ContactPortalGuide(t,m,e) (abort(),-1)
+#define PM_ContactCenterFloorExit(p,t,e,v) abort()
+#define PM_PortalTransform(...) (abort(),0)
+#define Con_DPrintf(...) ((void)0)
+#define VectorLength(v) sqrtf(DotProduct(v,v))
+'''
+    mover = (e/'common/pmove.c').read_text()
+    code += function(mover, 'static qboolean PM_FitTurn(') + function(mover, 'trace_t\tPM_PlayerTracePortals(') + TEST
     a.out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env['PATH'] = str(Path(a.cc).parent)+os.pathsep+env.get('PATH', '')

@@ -1941,6 +1941,7 @@ void(string cmd) SV_ParseClientCommand =
 		if (cmdargc == 1) PG_Clear(self);
 		return;
 	}
+	if (!strcmp(c, "portalgun_floor")) { PG_Floor(self, argv(1)); return; }
 	if (!strcmp(c, "portalgun_info"))
 	{
 		if (cmdargc == 1 && PG_Allowed(self)) PG_Info(self);

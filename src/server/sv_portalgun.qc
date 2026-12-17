@@ -219,7 +219,8 @@ float(entity to, float flags) PG_Send =
 	WriteShort(MSG_ENTITY, num_for_edict(self.owner));
 	WriteByte(MSG_ENTITY, self.owner.weapon);
 	WriteByte(MSG_ENTITY, cancross);
-	WriteByte(MSG_ENTITY, linked);
+	// The shelf bit is meaningful only on an admitted, linked pair.
+	WriteByte(MSG_ENTITY, (linked && cancross && self.pg_shelf) ? 3 : linked);
 	// Do not publish a remote live pose outside its world visibility set.
 	if (pose)
 	{
@@ -460,6 +461,7 @@ float(entity wire, float commit) PG_PlaceTry =
 	}
 	p.angles = ang;
 	p.lpd_fa = normal;
+	p.pg_shelf = wire.pg_shelf;
 	p.lpd_hw = PG_HW;
 	p.lpd_hh = PG_HH;
 	setsize(p, -ex, ex);
@@ -536,6 +538,21 @@ void(entity pl) PG_Info =
 		pl.run_t_pgused != 0, pl.run_t_dirty != 0, pl.run_st_dirty != 0));
 };
 
+void(entity pl, string mode) PG_Floor =
+{
+	local entity wire;
+	wire = pl.pg_wire;
+	if (!wire || !PG_IsWeapon(pl.weapon) || !PG_Allowed(pl)) return;
+	if (!strcmp(mode, "0") || !strcmp(mode, "1"))
+	{
+		wire.pg_shelf = stof(mode);
+		if (wire.pg_blue) wire.pg_blue.pg_shelf = wire.pg_shelf;
+		if (wire.pg_orange) wire.pg_orange.pg_shelf = wire.pg_shelf;
+		wire.SendFlags = 1;
+	}
+	sprint(pl, PRINT_HIGH, wire.pg_shelf ? "Portal rim: solid floor and sides.\n" : "Portal rim: eject.\n");
+};
+
 void(entity pl, float kind) PG_Equip =
 {
 	if (!checkextension("FTESURF_PORTAL_PRACTICE2"))
@@ -568,6 +585,7 @@ void(entity pl, float kind) PG_Equip =
 	{
 		pl.pg_wire = spawn();
 		pl.pg_wire.owner = pl;
+		pl.pg_wire.pg_shelf = TRUE;
 		pl.pg_wire.SendEntity = PG_Send;
 		pl.pg_wire.pvsflags = PVSF_IGNOREPVS;
 	}
@@ -577,7 +595,7 @@ void(entity pl, float kind) PG_Equip =
 	pl.pg_primary = pl.button0;
 	pl.pg_secondary = pl.button3;
 	pl.pg_nextshot = time + 0.75;
-	sprint(pl, PRINT_HIGH, "Portal gun (Practice): attack = blue, attack2 = orange, portalgun_clear = clear.\n");
+	sprint(pl, PRINT_HIGH, "Portal gun (Practice): attack = blue, attack2 = orange, portalgun_clear = clear. portalgun_floor 1 = solid rim, 0 = eject.\n");
 	if (cvar("sv_portalgun_lobbies") == 1)
 		sprint(pl, PRINT_HIGH, "Place both portals, then look at a player and use Share (F by default) to invite them.\n");
 };

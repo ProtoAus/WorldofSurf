@@ -106,6 +106,7 @@ void() WP_Register =
 	registercommand("knife"); registercommand("usp");
 	registercommand("scout"); registercommand("glock");
 	registercommand("portalgun"); registercommand("portalgun2"); registercommand("portalgun_clear");
+	registercommand("portalgun_floor");
 	registercvar("cl_portalgun_offset_z", "-2", CVAR_ARCHIVE);
 	registercvar("cl_portalgun_offset_forward", "0", CVAR_ARCHIVE);
 	registercvar("cl_portalgun_pitch", "0", CVAR_ARCHIVE);
@@ -1205,6 +1206,13 @@ float() WP_Command =
 	local int *header;
 
 	cmd = argv(0);
+	if (cmd == "portalgun_floor")
+	{
+		if (argv(1) == "1") localcmd("cmd portalgun_floor 1\n");
+		else if (argv(1) == "0") localcmd("cmd portalgun_floor 0\n");
+		else localcmd("cmd portalgun_floor\n");
+		return TRUE;
+	}
 	if (cmd == "portalgun_clear")
 	{
 		if (argv(1) == "") localcmd("cmd portalgun_clear\n");

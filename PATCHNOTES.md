@@ -21,6 +21,13 @@
 
 ## next
 
+### P2438 Portal edges and first-person legs
+
+- Walk into a quarter-turn doorway near its edge and the game can move you sideways just enough to fit, provided the way is clear.
+- Wall portals from the practice gun now have a ledge and solid sides. Use portalgun_floor 0 to slide out instead, or portalgun_floor 1 to restore the ledge.
+- Look down in first person to see your robot's legs walk and crouch. Use cl_legs 0 to hide them.
+- Distant rooms and props stay visible through more linked doorways. Your robot is less likely to disappear into a wall when you look back through your portals.
+
 ### P2437 Snow streaks and video motion blur
 
 - OpenGL: set r_snow_streaks 0 to keep the falling snow but turn off the trails. Set it to 1 to bring back your usual streak length.

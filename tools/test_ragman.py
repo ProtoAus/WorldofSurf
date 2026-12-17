@@ -32,6 +32,19 @@ class RagdollManTest(unittest.TestCase):
     def name(self, pos):
         return self.text[pos:self.text.index(0, pos)].decode('ascii')
 
+    def test_first_person_legs(self):
+        data = (ART / 'legs.iqm').read_bytes()
+        magic, *h = unpack_from('<16s27I', data)
+        self.assertEqual((magic, h[0], h[1], h[13]), (b'INTERQUAKEMODEL\0', 2, len(data), self.h[13]))
+        self.assertEqual(data[h[14]:h[14]+48*h[13]], self.data[self.h[14]:self.h[14]+48*h[13]])
+        arrays = {kind: offset for kind, _, _, _, offset in
+                  (unpack_from('<5I', data, h[9]+20*i) for i in range(h[7]))}
+        opacity = [unpack_from('<4f', data, arrays[6]+16*i)[3] for i in range(h[8])]
+        self.assertEqual((min(opacity), max(opacity)), (0, 1))
+        joints = {self.name(unpack_from('<I', data, h[14]+48*data[arrays[4]+4*i])[0]) for i in range(h[8])}
+        self.assertEqual(joints, {part+'_'+side for part in ('UpperLeg', 'LowerLeg', 'Foot') for side in 'LR'})
+        self.assertLess(max(unpack_from(f'<{3*h[10]}I', data, h[11])), h[8])
+
     def test_geometry(self):
         h = self.h
         self.assertEqual(h[5], 1)  # one surface, even with all the visible joints

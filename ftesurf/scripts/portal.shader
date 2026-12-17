@@ -90,6 +90,19 @@ ftesurf_pg_hands
 	}
 }
 
+// Local knees fade with the animated vertices, not with world height.
+ftesurf_fp_legs
+{
+	surfaceparm noshadows
+	{
+		program defaultskin#VC
+		map $diffuse
+		rgbgen vertex
+		alphagen vertex
+		blendfunc blend
+	}
+}
+
 ftesurf_pg_nohands
 {
 	surfaceparm nodraw
@@ -212,14 +225,15 @@ ftesurf_pg_held_core
 }
 
 // Gun portals sit on solid walls. The tiny world-space lift falls below a
-// depth step at a distance, so bias the material by two steps toward the eye.
+// depth step at a distance. An open pair can also bring the near clip
+// right up to the eye, so give the open surface a few more depth steps.
 // Keep depth testing on, and leave freestanding map portals and collision alone.
 ftesurf_pg_blue_open
 {
 	portal
 	portalfbo
 	portalfboscale 1
-	depthpush -2
+	depthpush -8
 	cull none
 	diffusemap materials/models/portals/portal-blue-color.vtf
 	normalmap materials/models/portals/noise-blur-256x256.vtf
@@ -235,7 +249,7 @@ ftesurf_pg_orange_open
 	portal
 	portalfbo
 	portalfboscale 1
-	depthpush -2
+	depthpush -8
 	cull none
 	diffusemap materials/models/portals/portal-orange-color.vtf
 	normalmap materials/models/portals/noise-blur-256x256.vtf
@@ -278,7 +292,7 @@ ftesurf_pg_open_default
 	portal
 	portalfbo
 	portalfboscale 1
-	depthpush -2
+	depthpush -8
 	cull none
 	{
 		program ftesurf_portalgun#OPEN#PROCEDURAL

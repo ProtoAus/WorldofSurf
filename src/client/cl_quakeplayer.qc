@@ -20,6 +20,9 @@
 #define RM_BRACE 34
 #define RM_TAIL_MODEL "models/ragman/ghost.iqm"
 float rm_articulated, rm_neck, rm_arm, rm_tail_mi, rm_tail_checked;
+entity rm_legs;
+float rm_legs_checked;
+#define RM_LEGS_MODEL "models/ragman/legs.iqm"
 .float rm_tail;
 .vector rm_flow, rm_lag;
 void(entity e, vector travel, float dt) RM_Drift;
@@ -31,6 +34,7 @@ float(float w) WP_LegacyGun;
 void(entity e, float visible) RM_Equip;
 void(entity e, float pitch) RM_Grip;
 void(entity e) RM_ShowProp;
+vector(entity body) PG_BodyLift;
 void(entity e, vector look, float volume) RM_ShotFX;
 void() RM_ClearProps;
 #define QP_AXE 120
@@ -148,6 +152,7 @@ void() QP_Register =
 	registercommand("ragdoll_clear");
 	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
 	registercvar("cl_ragdoll_gear", "1", CVAR_ARCHIVE);
+	registercvar("cl_legs", "1", CVAR_ARCHIVE);
 	registercvar("cl_ragdoll_oil_thickness", "0.75", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
@@ -226,6 +231,8 @@ void() QP_Reset =
 	qp_selfstat = -1;
 	qp_wallat = qp_checked = qp_mi = qp_blood_warmed = qp_blood_count = 0;
 	rm_tail_mi = rm_tail_checked = rm_fault_art = 0;
+	rm_legs = world;
+	rm_legs_checked = FALSE;
 	qp_ragman = qp_skin = 0;
 	qp_mount_retry = qp_physics_retry = 0;
 	qp_bodymi = qp_gunmi = qp_axemi = 0;
@@ -1887,6 +1894,40 @@ float(vector feet, float yaw, float ghost) QP_DrawGhost =
 	return TRUE;
 };
 
+// The legs reference the completed local pose just for addentity. They
+// never drive a second animation, footsteps, shadow or portal reflection.
+void() RM_Legs =
+{
+	if (!qp_ragman || !rm_articulated || !qp_self.skeletonindex || !cvar("cl_legs")) return;
+	if (!rm_legs_checked)
+	{
+		rm_legs_checked = TRUE;
+		if (!QP_Exists(RM_LEGS_MODEL)) return;
+		precache_model(RM_LEGS_MODEL);
+		rm_legs = spawn();
+		setmodel(rm_legs, RM_LEGS_MODEL);
+		rm_legs.forceshader = shaderforname("ftesurf_fp_legs");
+		if (!rm_legs.forceshader || gettagindex(rm_legs, "Hip") != qp_hip)
+		{
+			remove(rm_legs);
+			rm_legs = world;
+		}
+	}
+	if (!rm_legs) return;
+	rm_legs.renderflags = RF_FIRSTPERSON | RF_FPFADE | RF_NOSHADOW | QP_SWAPCOLORS;
+	rm_legs.colormap = qp_self.colormap;
+	rm_legs.skin = qp_self.skin;
+	rm_legs.scale = qp_self.scale;
+	rm_legs.angles = qp_self.angles;
+	// Put the hips behind the eye. A strictly vertical view should see
+	// the boots rather than look down the open ends of both thighs.
+	makevectors(qp_self.angles);
+	rm_legs.origin = qp_self.origin - v_forward * (7 + 3 * qp_self.rm_duck);
+	rm_legs.skeletonindex = qp_self.skeletonindex;
+	addentity(rm_legs);
+	rm_legs.skeletonindex = 0;
+};
+
 // World physics and rendering only: fail/teleport can move the live player
 // away without moving the local crash scene or changing any server state.
 void(float liveview) QP_SelfFrame =
@@ -2036,6 +2077,11 @@ void(float liveview) QP_SelfFrame =
 				return;
 			}
 		}
+	}
+	if (!chase && !qp_house)
+	{
+		RM_Legs();
+		qp_self.origin = qp_self.origin + PG_BodyLift(qp_self);
 	}
 	if (Xmas_HatOn(player_localnum)) Xmas_HatQuake(qp_self);   // P2287
 	addentity(qp_self);
