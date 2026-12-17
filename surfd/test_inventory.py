@@ -34,6 +34,7 @@ class InventoryTests(unittest.TestCase):
         event_env.start()
         self.addCleanup(event_env.stop)
         fixture.Friends.setUp(self)
+        self.db.execute("DELETE FROM account_accessories")
         self.db.execute("DELETE FROM account_rewards")
         self.db.execute("DELETE FROM account_event_items")
         self.db.execute("DELETE FROM account_event_grants")
@@ -271,6 +272,50 @@ class InventoryTests(unittest.TestCase):
     def rewards(self, **data):
         return self.post('/api/social/inventory', token=self.tokens[0], inventory_version='3',
                          op='equip' if data else 'get', **data)
+
+    def test_paged_inventory_and_starter_cap(self):
+        def poll():
+            roster = [dict(token=self.tokens[0], inventory=1, inventory_version=4)]
+            return self.post('/api/social/poll', roster=json.dumps(roster)).get_json()['players'][0]['inventory']
+
+        def equip(item, revision):
+            return self.post('/api/social/inventory', token=self.tokens[0], inventory_version='4',
+                             op='equip', item=str(item), on='1', revision=str(revision))
+
+        sid = IDS[0]
+        self.assertNotIn(17, [r['id'] for r in self.rewards().get_json()['items']])
+        with self.db:
+            for item in (3, *range(5, 17)):
+                I.grant(self.db, sid, item)
+        full = poll()
+        self.assertEqual([r['id'] for r in full['items']], list(range(1, 18)))
+        self.assertEqual(poll(), full)
+        self.assertEqual(len(self.rewards().get_json()['items']), 16)
+        revision = full['revision']
+        for item in (10, 2, 17, 3, 17, 2, 17):
+            changed = equip(item, revision).get_json()
+            self.assertEqual([r['id'] for r in changed['items'] if r['equipped']], sorted({10, item}))
+            self.assertEqual(changed['revision'], revision + 1)
+            revision += 1
+        self.assertEqual(equip(3, revision - 1).status_code, 409)
+        self.assertEqual([r['id'] for r in self.rewards().get_json()['items'] if r['equipped']], [10])
+        self.assertEqual(I.for_wire(I.public(self.db, sid), 4)['items'][-1]['equipped'], 1)
+        with self.db:
+            # A rollback service only knows the older hats. Respect its later choice.
+            self.db.execute('UPDATE account_event_items SET equipped=1 WHERE steamid=?', (sid,))
+        self.assertEqual(I.public(self.db, sid)['items'][-1]['equipped'], 0)
+        repaired = poll()
+        self.assertEqual(repaired['revision'], revision + 1)
+        self.assertEqual([r['id'] for r in repaired['items'] if r['equipped']], [3, 10])
+        self.assertEqual(poll(), repaired)
+        with self.db:
+            I.administer(self.db, sid, 'revoke', 17)
+        revoked = poll()
+        self.assertEqual(len(revoked['items']), 16)
+        self.assertEqual(equip(17, revoked['revision']).status_code, 400)
+        with self.db:
+            I.administer(self.db, sid, 'grant', 17)
+        self.assertEqual(poll()['items'][-1], dict(id=17, colour=0, equipped=0))
 
     def test_palette_and_house_roundtrip(self):
         def equipped(value):

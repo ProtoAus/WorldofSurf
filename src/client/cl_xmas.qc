@@ -766,7 +766,7 @@ float(float slot) Hats_Worn =
 	if (Hats_Off(slot)) return 0;
 	if (xmas_havehat && Xmas_HatOn(slot)) return 1;
 	kit = Inv_Public(slot);
-	return (kit_z >= 1 && kit_z <= 12) ? 2 : 0;
+	return ((kit_z >= 1 && kit_z <= 12) || kit_z == DUNCE_CAP) ? 2 : 0;
 };
 
 // P2322: the hat this slot owns, worn or not (Hats_Worn without the off-window after a crash).
@@ -776,7 +776,7 @@ float(float slot) Hats_Kit =
 	if (slot < 0 || slot >= 64) return 0;
 	if (xmas_havehat && (cvar("r_xmas_hattest") || Inv_SantaFlag(slot) == 1)) return 1;
 	kit = Inv_Public(slot);
-	return (kit_z >= 1 && kit_z <= 12) ? 2 : 0;
+	return ((kit_z >= 1 && kit_z <= 12) || kit_z == DUNCE_CAP) ? 2 : 0;
 };
 
 // The loose hats that came off `scene` go with it (QP_FreeDoll, QP_RemoteFree, QP_PileFree).

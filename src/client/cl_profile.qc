@@ -902,18 +902,19 @@ void(string bdy) Profile_Parse =
 	pf_inventory = '0 0 0';
 	pf_ownsanta = pf_rewards = pf_can = pf_house = 0;
 	n = json_get_length(items);       // MENU min's varargs do not promote integers
-	for (i = 0; i < min(16, n); i = i + 1)
+	for (i = 0; i < min(ITEM_LAST, n); i = i + 1)
 	{
 		row = json_get_child_at_index(items, i);
 		item = json_get_float(json_find_object_child(row, "id"));
 		if (item == 1) pf_inventory_x = 1;
 		if (item == 3) pf_ownsanta = 1;
-		if (item >= CAN_RED && item <= CAN_LAST && item == floor(item))
+		if (item >= CAN_RED && item <= ITEM_LAST && item == floor(item))
 		{
 			pf_rewards = pf_rewards | Unl_Bit(item);
 			if (json_get_float(json_find_object_child(row, "equipped")) == 1)
 			{
 				if (item == BETA_HOUSE) pf_house = 1;
+				else if (item == DUNCE_CAP) pf_cosmetics_z = DUNCE_CAP;
 				else pf_can = item;
 			}
 		}

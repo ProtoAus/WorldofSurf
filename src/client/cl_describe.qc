@@ -866,5 +866,6 @@ void() Describe_Client =
 	cvar_setdescription("cl_game_sfx", "Volume of game movement sounds. 0 off, 1 full.");
 	cvar_setdescription("cl_game_sfx_rev", "Set by the game; leave it alone. Remembers a sound settings update.");
 	cvar_setdescription("ui_tooltip_delay", "Seconds to wait before a tooltip appears, from 0 to 2.");
+	cvar_setdescription("ui_inv_layout", "Your inventory and bank slots on this computer. Clear to restore the default order.");
 	cvar_setdescription("ui_inv_seen", "Set by the game; leave it alone. Remembers which items you have seen.");
 };

@@ -554,6 +554,7 @@ void() Av_Close =
 	if (!av_open)
 		return;
 	av_open = FALSE;
+	Grid_Reset();
 	av_drag = FALSE;
 	av_namefocus = FALSE;
 	Profile_Reset();
@@ -796,6 +797,8 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	}
 	setorigin(av_prev, org);
 
+	// The pyramid extends well above the crown. Leave headroom in the same card.
+	if (kit_z == DUNCE_CAP) mid += quake ? 6 : 12;
 	cam  = feet + [120, -120, 44 + mid - 31];
 	/*
 	  THE PITCH IS NEGATED, AND THAT IS WHY THE BODY SAT LOW IN THE FRAME.
@@ -859,7 +862,7 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	  cl_defs.qc:714 says as much on VF_FOV's own declaration: "consider using
 	  afov instead".
 	*/
-	setproperty(VF_AFOV, 31);       // Bring the preview closer without scaling the body separately from its hat.
+	setproperty(VF_AFOV, kit_z == DUNCE_CAP ? 37 : 31);
 	addentity(av_prev);
 	Inv_GlowReset();
 	if (quake) QP_ItemsKit(av_prev, kit, santa, TRUE, TRUE);   // P2294: the head's Santa hat or crown, the aura
@@ -1125,7 +1128,7 @@ void(vector scr) Av_Draw =
 	if (me) winter_y = Inv_SantaFlag(player_localnum);
 	else if (fr_slot >= 0) winter_y = Inv_SantaFlag(fr_slot);
 	else if (pf_state == PFS_OK) winter_y = pf_santa;
-	Inv_Panel([p_x + sz_x + pad, p_y], kitw, hint, me, kit, pf_inventory, pf_state == PFS_OK && pf_inventory_known, winter);
+	Inv_Panel([p_x + sz_x + pad, p_y], kitw, scr_y - 8, hint, me, kit, winter);
 	if (me)
 	{
 		nm = getplayerkeyvalue(player_localnum, "name");

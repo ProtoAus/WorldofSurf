@@ -10148,7 +10148,7 @@ def game_player(raw, now):
          "completion_wos": _completion_wos(ranked, main_maps), "wos": _wos_figures(ranked),
          "ksf_sync": ksfprofile.status(db, player),
          "mom_sync": momprofile.status(db, player),
-         "cosmetics": inventory.for_wire(inventory.public(db, player), 3),
+         "cosmetics": inventory.for_wire(inventory.public(db, player), 4),
          "playtime": dict(playstats.profile(db, player, on), coverage="official_lobby"),
          "rows_source": rows_source, "rows_only": rows_only, "rows_mode": mode,
          "figs": _profile_figs(ranked),

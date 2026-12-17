@@ -964,6 +964,8 @@ def register(app, d):
                     row = dict(token=r["token"], hash=revision, messages=messages)
                     if r.get("inventory") == 1:
                         inventory.ensure(db, sid)
+                        if r.get('inventory_version') in (4, '4'):
+                            inventory.starter_cap(db, sid)
                         row["inventory"] = inventory.for_wire(inventory.snapshot(db, sid),
                                                               r.get("inventory_version"))
                     if "rack" in r:
@@ -1070,6 +1072,8 @@ def register(app, d):
                     fields = [request.form.get(k, "") for k in ("item", "on", "revision")]
                     if any(not re.fullmatch(r"[0-9]{1,8}", v, re.ASCII) for v in fields):
                         raise ValueError("Invalid inventory action")
+                    if int(fields[0]) >= inventory.DUNCE and request.form.get('inventory_version') != '4':
+                        raise ValueError('Update the lobby to equip this item')
                     value = inventory.equip(db, owner["steamid"], *map(int, fields))
                     if value is None:
                         return reply({"inventory": 1, "ok": 0, "error": "Inventory changed; reload and try again"}, 409)

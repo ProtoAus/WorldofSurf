@@ -242,6 +242,7 @@ client/cl_menu_friends.qc
 client/cl_story.qc
 // Patch 772: the trail line, fed by cl_avatar.qc and cl_body.qc; paint reads cl_avatar.qc's colours.
 client/cl_ptrail.qc
+shared/sh_inventory.qc      // Uses sh_unlock's item icons; Inv_Panel hosts it.
 client/cl_inventory.qc
 client/cl_avatar.qc
 client/cl_paint.qc

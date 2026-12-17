@@ -129,7 +129,7 @@ float rm_local_side, rm_fly_alpha;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
 .float qr_haspose; // Forced first person can still leave a body without a camera.
 .float qp_failed;  // Local fail view, independent of wall crash and joke toggles.
-.float qp_hat;     // fixed at impact: -1 Santa, 1..12 crown, 0 bare or knocked off
+.float qp_hat;     // fixed at impact: -1 Santa, 1..12 crown, 17 dunce, 0 bare or knocked off
 
 float(string path) QP_Exists =
 {
@@ -1443,13 +1443,13 @@ void(entity e, float hat) QP_CrownQuake =
 	            hat, (e.alpha > 0) ? e.alpha : 1);
 };
 
-// kit as Inv_Public gives it (y the ice aura, z the crown colour 1-12); santa 1 = the Santa hat is worn.
+// Inv_Public: y the ice aura, z the crown colour 1-12 or DUNCE_CAP. Santa has its own flag.
 void(entity e, vector kit, float santa, float aura, float hats) QP_ItemsKit =
 {
 	if (aura && kit_y) Inv_Draw(e, TRUE, 0, FALSE, 0);
 	if (!hats) return;
 	if (santa == 1) Xmas_HatQuake(e);
-	else if (kit_z >= 1 && kit_z <= 12) QP_CrownQuake(e, kit_z);
+	else if ((kit_z >= 1 && kit_z <= 12) || kit_z == DUNCE_CAP) QP_CrownQuake(e, kit_z);
 };
 
 void(entity e) QP_DrawCrashHat =

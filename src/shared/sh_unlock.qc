@@ -53,6 +53,7 @@ void(string s) Unl_SeenSet =
 
 void() Unl_SeenInit =
 {
+	registercvar("ui_inv_layout", "", 32);
 	registercvar("ui_inv_seen", "", 32);       // CVAR_ARCHIVE; MENU has no named constant
 	if (cvar_string("ui_inv_seen") == "")
 		Unl_SeenSet("1 2");
@@ -118,11 +119,13 @@ float() Unl_More =
 #define BETA_HOUSE 11
 #define CAN_RAINBOW 12
 #define CAN_LAST 16
+#define DUNCE_CAP 17
+#define ITEM_LAST DUNCE_CAP
 
 float(float id) Unl_Can = { return (id >= CAN_RED && id <= CAN_LAST && id != BETA_HOUSE); };
 float(float id) Unl_Bit = { return pow(2, id - CAN_RED); };
 
-// Wearables/model on row one; RGB CMYK + rainbow on two and three; Events last.
+// Default placement: the original 4x4, then new items in ID order on page two.
 float(float i) Unl_GridItem =
 {
 	if (i == 3) return BETA_HOUSE;
@@ -189,6 +192,7 @@ string(float id) Unl_Name =
 	if (id == 1) return "Ice aura";
 	if (id == 2) return "Paper party crown";
 	if (id == 3) return "Santa hat";
+	if (id == DUNCE_CAP) return "Dunce cap";
 	if (id == BETA_HOUSE) return "Beta House";
 	if (Unl_Can(id)) return strcat("Spray Can (", Unl_ColourName(id), ")");
 	return "New item";
@@ -199,6 +203,7 @@ string(float id) Unl_Blurb =
 	if (id == 1) return "A cold blue glow around your surfer.";
 	if (id == 2) return "A paper crown in your own party colour.";
 	if (id == 3) return "A Christmas gift. Yours to keep, all year round.";
+	if (id == DUNCE_CAP) return "A pointy paper hat. Try not to hit the ceiling.";
 	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
 	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");
@@ -211,6 +216,7 @@ vector(float id, float colour) Unl_Tint =
 	if (id == 1) return '0.4 0.83 1';
 	if (id == 2) return sui_inventory_colour(colour);
 	if (id == 3) return '1 0.3 0.32';
+	if (id == DUNCE_CAP) return '1 0.95 0.79';
 	if (Unl_Can(id)) return Unl_Ink(id);
 	return SUI_THEME_WARN;
 };
@@ -373,6 +379,19 @@ void(float id, vector at, float cell, vector col) Unl_Icon =
 	{
 		sui_roundbox(at + [cell * 0.28, cell * 0.18], [cell * 0.44, cell * 0.55], cell * 0.18, col, 0.85);
 		sui_roundbox(at + [cell * 0.34, cell * 0.24], [cell * 0.32, cell * 0.43], cell * 0.12, SUI_THEME_WELL, 1);
+		return;
+	}
+	if (id == DUNCE_CAP)
+	{
+		for (j = 0; j < 2; j += 1)
+		{
+			R_BeginPolygon("", 1024, TRUE);
+			sui_inventory_vertex(at + [0.5, 0.07] * cell, col);
+			sui_inventory_vertex(at + [j ? 0.83 : 0.17, 0.69] * cell, col);
+			sui_inventory_vertex(at + [0.55, 0.79] * cell, col);
+			R_EndPolygon();
+			col = col * 0.68;
+		}
 		return;
 	}
 	if (id == 3)

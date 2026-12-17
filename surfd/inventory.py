@@ -8,7 +8,8 @@ import os
 import secrets
 import time
 
-CAPACITY = 16
+CAPACITY = 24  # UNL_MAX; page size is a display choice, not an ownership limit
+DUNCE = 17
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
 # The default Red is implicit (including offline), not operator-removable. The
@@ -19,6 +20,7 @@ EVENTS = {1: (13,), 2: (14,), 3: (15,), 4: (16,)}
 for item_id, name in enumerate(('Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Black',
                                 'Beta House', 'Rainbow', 'Mint', 'Sky', 'Lilac', 'Peach'), 5):
     CATALOG[item_id] = (name, 'model') if item_id == HOUSE else (f'Spray Can ({name})', 'spray')
+CATALOG[DUNCE] = ('Dunce cap', 'hat')
 # One Santa-hat claim per account for every season, not a yearly key: a key per
 # December would reopen eligibility and refill operator-revoked hats.
 CHRISTMAS_EVENT = "christmas-2026"
@@ -91,7 +93,13 @@ def ensure_event_schema(db):
 
 
 def ensure_reward_schema(db):
-    # Additive: no rebuild of either legacy CHECK-constrained item table.
+    # Additive: old services can still open the database with their original CHECKs.
+    db.execute("""CREATE TABLE IF NOT EXISTS account_accessories (
+        steamid TEXT NOT NULL REFERENCES account_cosmetics(steamid),
+        item INTEGER NOT NULL CHECK(item=17), colour INTEGER NOT NULL DEFAULT 0 CHECK(colour=0),
+        equipped INTEGER NOT NULL DEFAULT 0 CHECK(equipped IN (0,1)),
+        revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1) AND revoked+equipped<=1),
+        PRIMARY KEY(steamid,item))""")
     db.execute("""CREATE TABLE IF NOT EXISTS account_rewards (
         steamid TEXT NOT NULL REFERENCES account_cosmetics(steamid),
         item INTEGER NOT NULL CHECK(typeof(item)='integer' AND item BETWEEN 5 AND 16),
@@ -160,6 +168,8 @@ def award_tournament_tester(db, sid):
 def item_table(item):
     if type(item) is not int or item not in CATALOG:
         raise ValueError("Unknown item")
+    if item == DUNCE:
+        return 'account_accessories'
     if item > RED:
         return 'account_rewards'
     return "account_event_items" if item == 3 else "account_items"
@@ -200,7 +210,7 @@ def grant(db, sid, item):
         raise ValueError("Unknown item")
     table = item_table(item)
     if db.execute(f"SELECT 1 FROM {table} WHERE steamid=? AND item=?", (sid, item)).fetchone():
-        if item > RED and db.execute('UPDATE account_rewards SET revoked=0 WHERE steamid=? AND item=? AND revoked=1',
+        if item > RED and db.execute(f'UPDATE {table} SET revoked=0 WHERE steamid=? AND item=? AND revoked=1',
                                     (sid, item)).rowcount:
             bump(db, sid)
             return True
@@ -213,17 +223,29 @@ def grant(db, sid, item):
     return True
 
 
+def starter_cap(db, sid):
+    """After ensure(), on authenticated v4 lobby presence only. Revoked rows count as claimed."""
+    if db.execute('SELECT 1 FROM account_accessories WHERE steamid=? AND item=?', (sid, DUNCE)).fetchone():
+        return
+    if db.execute('SELECT revision FROM account_cosmetics WHERE steamid=?', (sid,)).fetchone()[0] < 16777215:
+        grant(db, sid, DUNCE)
+
+
 def ensure(db, sid):
     """One persistent starter grant, not a refill after an operator revokes it."""
     row = db.execute("SELECT revision FROM account_cosmetics WHERE steamid=?", (sid,)).fetchone()
     if row:
-        # A prior generation may equip party2 without knowing Santa3. Honour
-        # that later choice on modern session activity, never delete ownership.
-        if row[0] < 16777215 and db.execute(
-                "SELECT 1 FROM account_items p JOIN account_event_items e ON e.steamid=p.steamid"
-                " WHERE p.steamid=? AND p.item=2 AND p.equipped=1 AND e.equipped=1", (sid,)).fetchone():
-            bump(db, sid)
-            db.execute("UPDATE account_event_items SET equipped=0 WHERE steamid=?", (sid,))
+        # Older services can equip a hat without clearing newer hats. As in owned(),
+        # their choice wins. Repair once on modern session activity, not on a profile read.
+        if row[0] < 16777215:
+            hats = db.execute('SELECT item FROM account_items WHERE steamid=? AND item=2 AND equipped=1'
+                              ' UNION ALL SELECT item FROM account_event_items WHERE steamid=? AND equipped=1'
+                              ' UNION ALL SELECT item FROM account_accessories WHERE steamid=? AND equipped=1'
+                              ' ORDER BY item', (sid, sid, sid)).fetchall()
+            if len(hats) > 1:
+                bump(db, sid)
+                for (item,) in hats[1:]:
+                    db.execute(f'UPDATE {item_table(item)} SET equipped=0 WHERE steamid=? AND item=?', (sid, item))
         return
     db.execute("INSERT INTO account_cosmetics(steamid) VALUES(?)", (sid,))
     for item in (1, 2):
@@ -235,13 +257,16 @@ def owned(db, sid):
              for r in db.execute("SELECT item,colour,equipped FROM account_items WHERE steamid=?"
                                  " UNION ALL SELECT item,colour,equipped FROM account_event_items WHERE steamid=?"
                                  " UNION ALL SELECT item,colour,equipped FROM account_rewards WHERE steamid=? AND revoked=0"
-                                 " ORDER BY item LIMIT 16", (sid, sid, sid))]
+                                 " UNION ALL SELECT item,colour,equipped FROM account_accessories WHERE steamid=? AND revoked=0"
+                                 " ORDER BY item", (sid, sid, sid, sid))]
     # Also keep read-only profiles / saturated revisions coherent before ensure()
-    # can reconcile equipment left by an actual older, Santa-unaware consumer.
-    if any(r["id"] == 2 and r["equipped"] for r in items):
-        for r in items:
-            if r["id"] == 3:
-                r["equipped"] = 0
+    # can reconcile equipment left by a service unaware of the newer hats.
+    hat = False
+    for r in items:
+        if r['equipped'] and CATALOG[r['id']][1] == 'hat':
+            if hat:
+                r['equipped'] = 0
+            hat = True
     return items
 
 
@@ -275,10 +300,12 @@ def snapshot(db, sid):
 
 
 def for_wire(value, version):
-    # Old SSQC rejects unknown IDs. V3 and public profiles also show the
+    # Old SSQC rejects unknown IDs. V3+ and public profiles also show the
     # guaranteed Red; no additional database grant on every old account.
     value = dict(value)
-    if version in (3, '3'):
+    if version in (3, '3', 4, '4'):
+        if version in (3, '3'):
+            value['items'] = [r for r in value['items'] if r['id'] < DUNCE]
         if value['roles'] & 1:
             selected = any(r['equipped'] and CATALOG[r['id']][1] == 'spray' for r in value['items'])
             red = dict(id=RED, colour=0, equipped=int(not selected))
@@ -361,9 +388,12 @@ def administer(db, sid, op, value):
         if db.execute(f"SELECT 1 FROM {table} WHERE steamid=? AND item=?", (sid, value)).fetchone():
             bump(db, sid)
             if value > RED:
-                db.execute('UPDATE account_rewards SET revoked=1,equipped=0 WHERE steamid=? AND item=?', (sid, value))
+                db.execute(f'UPDATE {table} SET revoked=1,equipped=0 WHERE steamid=? AND item=?', (sid, value))
             else:
                 db.execute(f"DELETE FROM {table} WHERE steamid=? AND item=?", (sid, value))
+        elif value == DUNCE:
+            # A pre-emptive operator revoke also prevents the first starter claim.
+            db.execute('INSERT INTO account_accessories(steamid,item,revoked) VALUES(?,?,1)', (sid, value))
         if value == 3:
             db.execute("INSERT INTO account_event_grants(steamid,event,recorded,revoked) VALUES(?,?,?,1)"
                        " ON CONFLICT(steamid,event) DO UPDATE SET revoked=1",

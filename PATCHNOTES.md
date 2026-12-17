@@ -21,6 +21,12 @@
 
 ## next
 
+### P2424 Sort your inventory and bank spare gear
+
+- Drag items to arrange two inventory pages. Hold over a page number to switch while dragging. Show the bank underneath to put things away. The game remembers your layout on this computer.
+- Click to equip in a lobby. Try the new pyramid cap on page two, or wear the paper party hat with its simpler hand-drawn edge.
+- Ice outlines follow angled poses more closely and fade away in the distance.
+
 ### P2422 Restore crash views when leaving third person
 
 - firstperson now returns to Auto and leaves the current crash view without disabling future ones.

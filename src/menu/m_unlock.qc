@@ -23,7 +23,7 @@ void(int root) Unl_PresenceReply =
 	if (!g)
 		return;
 	n = json_get_length(g);         // MENU min's varargs do not promote integers
-	for (i = 0; i < min(CAN_LAST, n); i = i + 1)
+	for (i = 0; i < min(ITEM_LAST, n); i = i + 1)
 		if (Unl_Owned(json_get_float(json_get_child_at_index(g, i))))
 			unl_mready = max(unl_mready, cltime + 0.5);
 };
@@ -36,7 +36,7 @@ void() Unl_MenuWatch =
 	if (pf_inventory_x) Unl_Owned(1);
 	if (pf_inventory_y) Unl_Owned(2);
 	if (pf_ownsanta) Unl_Owned(3);
-	for (id = CAN_RED; id <= CAN_LAST; id += 1)
+	for (id = CAN_RED; id <= ITEM_LAST; id += 1)
 		if (pf_rewards & Unl_Bit(id)) Unl_Owned(id);
 };
 

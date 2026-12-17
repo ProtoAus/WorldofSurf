@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2424: Inventory pages and bank, paper hats and fading Ice outline (Vulkan, all VMs, surfd).
 # P2422: firstperson returns to Auto and dismisses the current crash view (client engine and client/menu QC).
 # P2419: Mounted silenced USP, robot grips and knife feedback (engine, HL2 plugin, client and server QC).
 # P2418: Robot arms, two-handed carry poses and shared muzzle art (client QC only).
@@ -1153,7 +1154,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   484b20a053c77972e40984ee55284bf1faf8d5e7
+commit   b67371116adbf36a82eb5ad161256be15a975e10
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1165,7 +1166,7 @@ commit   484b20a053c77972e40984ee55284bf1faf8d5e7
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2422
+tag      patch-2424
 patch    2422
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.

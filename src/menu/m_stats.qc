@@ -19,6 +19,7 @@ void(string who) MStats_SetOther =
 	Course_Close();
 	if (ms_pf_zoned) strunzone(ms_pf_other);
 	ms_pf_other = ""; ms_pf_zoned = FALSE;
+	Grid_Reset();
 	ms_inv = ms_friends_pending = FALSE;
 	pf_recent_tab = 0;
 	if (who != "" && who != MH_Me())
@@ -118,6 +119,7 @@ void() MStats_Close =
 {
 	Profile_Reset();
 	sui_text_unfocus();
+	Grid_Reset();
 	ms_inv = ms_friends_pending = ms_friends_drawn = FALSE;
 	menu_screen = ms_back;
 	ms_back = SCREEN_MAIN;
@@ -135,72 +137,33 @@ void() MStats_Close =
 };
 
 float() MStats_InvOpen = { return ms_inv && menu_screen == SCREEN_STATS; };
-void() MStats_InvClose = { ms_inv = FALSE; };
-void() MStats_InvToggle = { if (menu_screen == SCREEN_STATS) ms_inv = !ms_inv; };
+void() MStats_InvClose = { Grid_Reset(); ms_inv = FALSE; };
+void() MStats_InvToggle = { if (menu_screen == SCREEN_STATS) { Grid_Reset(); ms_inv = !ms_inv; } };
 
-// P1198: the read-only grid of CSQC's Inv_Panel (cl_inventory.qc), from the profile
-// reply the page already holds: pf_inventory (owned aura, owned crown, crown colour)
-// when the server listed the items, else pf_cosmetics (what is equipped).
-// P1221: cl_inventory.qc's Inv_Badge: ON / OWNED as a pill, at a size the UI face has.
-void(vector at, float cell, float on) MStats_Badge =
-{
-	local string s;
-	local float bsz, bh;
-	s = on ? "ON" : "OWNED";
-	Font_Set(ui_font_ui);
-	bsz = Font_Px(12);
-	bh = ceil(bsz * 1.5);
-	at = at + [4, cell - bh - 4];
-	sui_roundbox(at, [stringwidth(s, TRUE, [bsz, bsz]) + bsz, bh], bh * 0.5, on ? SUI_THEME_GOOD_BG : SUI_THEME_CHIP, 0.92);
-	sui_text(at + [bsz * 0.5, (bh - bsz) * 0.5 + bsz * FONT_CAPDROP], [bsz, bsz], s, on ? SUI_THEME_GOOD : SUI_THEME_DIM, 1, 0);
-};
-
+// The menu can arrange your own items locally, but only a lobby can equip them.
 void(vector size, string nm) MStats_InvDraw =
 {
-	local float cell, gap, i, item, owned, on, w, h;
-	local vector p, at;
-	local string id, note;
-	_action_elements_index = 0;     // the page under it takes no clicks
+	local float w, mine, known;
+	local vector p, worn;
+	local string note;
+	_action_elements_index = 0;
 	sui_fill('0 0 0', size, '0 0 0', 0.6, 0);
 	w = min(420, size_x - 32);
-	gap = 8;
-	cell = floor((w - 32 - gap * 3) / 4);
-	h = 64 + cell * 4 + gap * 3 + 56;
-	p = [floor((size_x - w) * 0.5), floor((size_y - h) * 0.5)];
-	sui_style_panel(p, [w, h], 12, 1);
-	sui_push_frame(p, [w, h]);
-	sui_text('16 14 0', SZ_HEAD, "Inventory", COL_ACCENT, 1, 0);
-	sui_text('16 40 0', SZ_LABEL, ui_fit_text(nm, w - 120, SZ_LABEL), COL_DIM, 1, 0);
-	if (ui_button("ms_inv_close", [w - 84, 12], [68, 28], "Back")) ms_inv = FALSE;
-	for (i = 0; i < 16; i = i + 1)
-	{
-		at = [16 + (i % 4) * (cell + gap), 64 + floor(i / 4) * (cell + gap)];
-		owned = pf_inventory_known ? (i == 0 ? pf_inventory_x : (i == 1 ? pf_inventory_y : (i == 2 ? pf_ownsanta : 0)))
-		                           : (i == 0 ? pf_cosmetics_y : (i == 1 ? pf_cosmetics_z : (i == 2 ? pf_santa : 0)));
-		on = i == 0 ? pf_cosmetics_y : (i == 1 ? pf_cosmetics_z : (i == 2 ? pf_santa : 0));
-		item = Unl_GridItem(i);
-		if (item >= CAN_RED)
-		{
-			owned = pf_rewards & Unl_Bit(item);
-			on = item == BETA_HOUSE ? pf_house : (pf_can == item);
-		}
-		sui_roundbox(at, [cell, cell], 6, (owned && on) ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
-		if (pf_state != PFS_OK || (!owned && (item < CAN_RED || !pf_inventory_known))) continue;
-		Unl_Icon(item, at, cell, Unl_Tint(item, pf_inventory_known ? pf_inventory_z : pf_cosmetics_z - 1));
-		id = sprintf("ms_inv%g", i);
-		sui_action_element(at, [cell, cell], id, sui_noop);
-		if (!owned)
-		{
-			sui_roundbox(at, [cell, cell], 6, SUI_THEME_WELL, 0.68);
-			sui_text(at + [5, cell - 19], SZ_LABEL, Unl_Milestone(item), COL_DIM, 1, 0);
-			sui_tooltip_for(id, strcat(Unl_Name(item), "  /  ", Unl_Source(item)), 2);
-			continue;
-		}
-		MStats_Badge(at, cell, on);
-		sui_tooltip_for(id, strcat(Unl_Name(item), on ? ": equipped" : ": owned"), 2);
-	}
-	note = (pf_state != PFS_OK) ? "Loading..." : (pf_inventory_known ? "Owned items (read-only)" : "Owned items unavailable; equipped items only");
-	sui_text([16, h - 36], SZ_LABEL, ui_fit_text(note, w - 32, SZ_LABEL), COL_DIM, 1, 0);
+	p = [floor((size_x - w) * 0.5), max(4, floor((size_y - (grid_open ? 2 : 1) * (w + 24) - 108) * 0.5))];
+	sui_style_panel(p, [w, 40], 10, 1);
+	sui_text(p + [12, 12], SZ_LABEL, ui_fit_text(nm, w - 100, SZ_LABEL), COL_TEXT, 1, 0);
+	if (ui_button("ms_inv_close", p + [w - 76, 6], [68, 28], "Back")) { MStats_InvClose(); return; }
+	mine = (ms_pf_other == "" && MH_Me() != "" && !strcmp(pf_handle, MH_Me()));
+	known = (pf_state == PFS_OK && pf_inventory_known);
+	worn = [pf_cosmetics_y, pf_cosmetics_z > 0 && pf_cosmetics_z != DUNCE_CAP, pf_santa];
+	if (pf_state == PFS_OK)
+		Grid_Data(known ? [pf_inventory_x, pf_inventory_y, pf_ownsanta] : worn, worn,
+		          known ? pf_inventory_z : pf_cosmetics_z - 1, pf_rewards, pf_can, pf_house, pf_cosmetics_z == DUNCE_CAP);
+	else Grid_Data('0 0 0', '0 0 0', 0, 0, 0, 0, 0);
+	note = (pf_state != PFS_OK) ? "Loading..." : (!known ? "Equipped items only" :
+	       (mine ? "Drag to arrange here. Equip in a lobby." : "Owned items (read-only)"));
+	sui_push_frame([0, p_y + 40], [size_x, size_y - p_y - 40]);
+	Grid_Panel([p_x, 4], w, size_y - p_y - 48, 12, mine, known, known, note);
 	sui_pop_frame();
 };
 
@@ -241,7 +204,7 @@ void(vector size) MStats_Draw =
 	cx = x + room - ceil(hint * 7);
 	if (who != "")
 	if (Profile_Chip("ms_inventory", [cx, y - 2], [ceil(hint * 7), ceil(hint * 1.9)], "Inventory", hint, ms_inv))
-		ms_inv = !ms_inv;
+		MStats_InvToggle();
 	if (!me)
 	{
 		cx = cx - ceil(hint * 8) - 6;
@@ -293,7 +256,7 @@ void() MStats_Probe =
 	              pf_cm, pf_rf_cm, pf_rf_cs, pf_rn, pf_total, pf_rows_wait,
 	              pf_rn ? bufstr_get(pf_bmap, 0) : "--"));
 	print(sprintf("ui_stats: inventory window %g known %g owned %g/%g equipped %g/%g\n",
-	              ms_inv, pf_inventory_known, pf_inventory_x, pf_inventory_y, pf_cosmetics_y, pf_cosmetics_z > 0));
+	              ms_inv, pf_inventory_known, pf_inventory_x, pf_inventory_y, pf_cosmetics_y, pf_cosmetics_z > 0 && pf_cosmetics_z != DUNCE_CAP));
 	print(sprintf("ui_stats: Santa owned %g equipped %g\n", pf_ownsanta, pf_santa));
 	print(sprintf("ui_stats: back %g board %s\n", ms_back, mlb_suspended ? mlb_map : "--"));
 };

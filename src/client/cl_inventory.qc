@@ -2,7 +2,7 @@
    The ice halo is depth-tested per pixel against the scene: no wallhack (P1230, Inv_GlowPass).
    Shaders travel in CSQC; the crown's texture is models/party_crown.png, with polygons without it. */
 float inv_ready, inv_revision, inv_roles, inv_own1, inv_own2, inv_own3, inv_colour, inv_eq1, inv_eq2, inv_eq3, inv_wait, inv_proto_sent;
-float inv_rewards, inv_can, inv_house;
+float inv_rewards, inv_can, inv_house, inv_dunce;
 entity inv_santa_ent;
 float inv_santa_ok;
 void() Inv_SantaLoad;
@@ -23,7 +23,8 @@ void() Inv_Init =
 
 void() Inv_Clear =
 {
-	inv_rewards = inv_can = inv_house = 0;
+	Grid_Reset();
+	inv_rewards = inv_can = inv_house = inv_dunce = 0;
 	inv_ready = inv_roles = inv_own1 = inv_own2 = inv_own3 = inv_eq1 = inv_eq2 = inv_eq3 = inv_wait = inv_proto_sent = 0;
 	if (inv_who != "") strunzone(inv_who);
 	inv_who = "";
@@ -39,6 +40,8 @@ vector(float slot) Inv_Public =
 	result = [stof(Gfx_Field(packed, 0, " ")), stof(Gfx_Field(packed, 1, " ")), stof(Gfx_Field(packed, 2, " "))];
 	if (result_x < 0 || result_x > 7 || result_x != floor(result_x)) return '0 0 0';
 	if ((result_y != 0 && result_y != 1) || result_z < 0 || result_z > 12 || result_z != floor(result_z)) return '0 0 0';
+	// The extra kit field keeps the legacy crown-colour range intact on the wire.
+	if (!result_z && (result_x & 1) && !strcmp(Gfx_Field(packed, 7, " "), "1")) result_z = DUNCE_CAP;
 	return result;
 };
 
@@ -72,21 +75,23 @@ float(float slot) Inv_House =
 float(float count) Inv_ConsoleCommand =
 {
 	local string command, who;
-	local float revision, roles, own1, own2, own3, colour, eq1, eq2, eq3, rewards, can, house;
+	local float revision, roles, own1, own2, own3, colour, eq1, eq2, eq3, rewards, can, house, dunce;
 	command = argv(0);
 	if (!strcmp(command, "inventory_clear")) { Inv_Clear(); return TRUE; }
 	if (!strcmp(command, "inventory_state"))
 	{
-		if (count != 9 && count != 11 && count != 14) return TRUE;
+		if (count != 9 && count != 11 && count != 14 && count != 15) return TRUE;
 		who = argv(1); revision = stof(argv(2)); roles = stof(argv(3));
 		own1 = stof(argv(4)); own2 = stof(argv(5)); colour = stof(argv(6)); eq1 = stof(argv(7)); eq2 = stof(argv(8));
 		own3 = eq3 = 0;
 		if (count >= 11) { own3 = stof(argv(9)); eq3 = stof(argv(10)); }
-		rewards = can = house = 0;
-		if (count == 14)
+		rewards = can = house = dunce = 0;
+		if (count >= 14)
 		{
 			rewards = stof(argv(11)); can = stof(argv(12)); house = stof(argv(13));
-			if (rewards < 1 || rewards > 8191 || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
+			if (rewards < 1 || rewards > (count == 15 ? 16383 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
+			if (count == 15) dunce = stof(argv(14));
+			if (dunce && (dunce != 1 || !(rewards & Unl_Bit(DUNCE_CAP)) || eq2 || eq3)) return TRUE;
 			if (!Unl_Can(can) || can != floor(can) || (house != 0 && house != 1)) return TRUE;
 			if (!(rewards & Unl_Bit(can)) || (house && !(rewards & Unl_Bit(BETA_HOUSE)))) return TRUE;
 		}
@@ -102,13 +107,13 @@ float(float count) Inv_ConsoleCommand =
 		inv_who = strzone(who);
 		inv_revision = revision; inv_roles = roles; inv_own1 = own1; inv_own2 = own2; inv_own3 = own3;
 		inv_colour = colour; inv_eq1 = eq1; inv_eq2 = eq2; inv_eq3 = eq3; inv_ready = TRUE; inv_wait = 0;
-		inv_rewards = rewards; inv_can = can; inv_house = house;
-		if (count == 14) inv_proto_sent = TRUE;
+		inv_rewards = rewards; inv_can = can; inv_house = house; inv_dunce = dunce;
+		if (count == 15) inv_proto_sent = TRUE;
 		if (!inv_proto_sent)
 		{
 			inv_proto_sent = TRUE;
 			// Existing command, non-equip shape: old servers silently ignore it.
-			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\n");
+			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\n");
 		}
 		return TRUE;
 	}
@@ -116,7 +121,7 @@ float(float count) Inv_ConsoleCommand =
 	print(sprintf("Inventory: ready %g revision %.0f owned %g/%g equipped %g/%g hat colour %g\n",
 	              Inv_Valid(), inv_revision, inv_own1, inv_own2, inv_eq1, inv_eq2, inv_colour));
 	print(sprintf("Inventory: Santa owned %g equipped %g asset %g\n", inv_own3, inv_eq3, inv_santa_ok));
-	print(sprintf("Inventory: rewards %g spray %s house %g\n", inv_rewards, Unl_ColourName(Inv_Can()), Inv_House(player_localnum)));
+	print(sprintf("Inventory: rewards %g spray %s house %g dunce %g\n", inv_rewards, Unl_ColourName(Inv_Can()), Inv_House(player_localnum), inv_dunce));
 	return TRUE;
 };
 
@@ -125,81 +130,39 @@ float(float slot, float roles) Inv_PublicBadges =
 	return sui_badge_mask(roles, stof(Gfx_Field(getplayerkeyvalue(slot, "*kit"), 4, " ")));
 };
 
-// P1221: an item cell's ON / OWNED tag, a pill in its bottom-left corner (m_stats.qc draws the same).
-void(vector at, float cell, float bsz, float on) Inv_Badge =
+void(vector p, float width, float height, float ts, float mine, vector kit, vector winter) Inv_Panel =
 {
-	local string s;
-	local float bh;
-	s = on ? "ON" : "OWNED";
-	bh = ceil(bsz * 1.5);
-	at = at + [3, cell - bh - 3];
-	sui_roundbox(at, [stringwidth(s, TRUE, [bsz, bsz]) + bsz, bh], bh * 0.5, on ? SUI_THEME_GOOD_BG : SUI_THEME_CHIP, 0.92);
-	sui_text(at + [bsz * 0.5, (bh - bsz) * 0.5 + bsz * FONT_CAPDROP], [bsz, bsz], s, on ? SUI_THEME_GOOD : SUI_THEME_DIM, 1, 0);
-};
-
-void(vector p, float width, float textsize, float editable, vector publickit, vector publicitems, float publicknown, vector winter) Inv_Panel =
-{
-	local float cell, gap, i, owned, on, item, ready, rewards, can, house;
-	local vector at;
-	local string id, label, note;
-	gap = max(3, floor(textsize * 0.35));
-	cell = floor((width - gap * 5) / 4);
-	sui_style_panel(p, [width, cell * 4 + gap * 5 + textsize * 6], textsize * 0.75, 0.98);
-	sui_text(p + [gap, gap], [textsize, textsize], "INVENTORY", SUI_THEME_TEXT, 1, 0);
-	ready = Inv_Valid();
-	rewards = editable ? (ready ? inv_rewards : 0) : (publicknown ? pf_rewards : 0);
-	can = editable ? Inv_Can() : pf_can;
-	house = editable ? Inv_House(player_localnum) : pf_house;
-	if (editable) rewards = rewards | 1;
-	for (i = 0; i < 16; i = i + 1)
+	local float ready, item, known;
+	local vector worn;
+	local string note;
+	ready = (mine && Inv_Valid());
+	known = (pf_state == PFS_OK && pf_inventory_known);
+	if (mine)
 	{
-		at = p + [gap + (i % 4) * (cell + gap), textsize * 2 + gap + floor(i / 4) * (cell + gap)];
-		item = Unl_GridItem(i);
-		owned = editable ? (ready && (i == 0 ? inv_own1 : (i == 1 ? inv_own2 : (i == 2 ? inv_own3 : 0)))) : (publicknown ? (i == 0 ? publicitems_x : (i == 1 ? publicitems_y : (i == 2 ? winter_x : 0))) : (i == 0 ? publickit_y : (i == 1 ? publickit_z : (i == 2 ? winter_y : 0))));
-		on = editable ? (i == 0 ? inv_eq1 : (i == 1 ? inv_eq2 : (i == 2 ? inv_eq3 : 0))) : (i == 0 ? publickit_y : (i == 1 ? publickit_z : (i == 2 ? winter_y : 0)));
-		id = sprintf("inv_slot%g", i);
-		if (item >= CAN_RED)
-		{
-			owned = rewards & Unl_Bit(item);
-			on = item == BETA_HOUSE ? house : (can == item);
-		}
-		if (owned || (editable && item >= CAN_RED)) sui_action_element(at, [cell, cell], id, sui_noop);
-		sui_roundbox(at, [cell, cell], max(3, textsize * 0.4), (owned && on) ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
-		if (!owned && (!editable || item < CAN_RED)) continue;
-		Unl_Icon(item, at, cell, Unl_Tint(item, editable ? inv_colour : (publicknown ? publicitems_z : publickit_z - 1)));
-		if (!owned)
-		{
-			sui_roundbox(at, [cell, cell], max(3, textsize * 0.4), SUI_THEME_WELL, 0.68);
-			sui_text(at + [3, cell - textsize - 3], [textsize, textsize], Unl_Milestone(item), SUI_THEME_DIM, 1, 0);
-			sui_tooltip_for(id, strcat(Unl_Name(item), "  /  ", Unl_Source(item)), 2);
-			continue;
-		}
-		Inv_Badge(at, cell, Font_Px(textsize * 0.8), on);
-		label = Unl_Name(item);
-		if (on && Unl_Can(item))
-		{
-			sui_tooltip_for(id, strcat(label, ": equipped"), 2);
-			continue;
-		}
-		sui_tooltip_for(id, strcat(label, editable ? (on ? ": click to unequip" : ": click to equip") : (on ? ": equipped (read-only)" : ": owned (read-only)")), 2);
-		if (editable && ready && sui_is_released(id) && cltime >= inv_wait)
-		{
-			localcmd(sprintf("cmd inventory_equip %g %g %.0f\n", item, !on, inv_revision));
-			inv_wait = cltime + 1;
-		}
+		if (ready)
+			Grid_Data([inv_own1, inv_own2, inv_own3], [inv_eq1, inv_eq2, inv_eq3], inv_colour, inv_rewards | 1, Inv_Can(), inv_house, inv_dunce);
+		else Grid_Data('0 0 0', '0 0 0', 0, 1, CAN_RED, 0, 0);
+		note = ready ? "Click to equip / drag to move" : (getplayerkeyvalue(player_localnum, "*ahash") != "" ? "Waiting for lobby inventory service" : "Link Steam on a lobby to load items");
 	}
-	note = editable ? (ready ? "Choose a can or toggle gear" :
-	       (getplayerkeyvalue(player_localnum, "*ahash") != "" ? "Waiting for lobby inventory service" : "Link Steam on a lobby to load items")) : (publicknown ? "Their owned items (read-only)" : "Inventory unavailable; equipped items only");
-	sui_text(p + [gap, cell * 4 + gap * 5 + textsize * 2.1], [textsize, textsize],
-	         Chat_Fit(note, width - gap * 2, textsize), SUI_THEME_MUTED, 1, 0);
+	else
+	{
+		worn = [kit_y, kit_z > 0 && kit_z != DUNCE_CAP, winter_y];
+		Grid_Data(known ? [pf_inventory_x, pf_inventory_y, winter_x] : worn, worn, known ? pf_inventory_z : kit_z - 1,
+		          known ? pf_rewards : 0, pf_can, pf_house, kit_z == DUNCE_CAP);
+		note = known ? "Their owned items (read-only)" : "Equipped items only";
+	}
+	item = Grid_Panel(p, width, height, ts, mine, ready, mine, note);
+	if (!ready || !item || (grid_on[item] && Unl_Can(item)) || cltime < inv_wait) return;
+	localcmd(sprintf("cmd inventory_equip %g %g %.0f\n", item, !grid_on[item], inv_revision));
+	inv_wait = cltime + 1;
 };
 
 /*
   P1230: the Ice aura is a glow in screen space. P1163's sixteen normal-pushed shells split into floating
   panels along the low-poly body's hard edges and cost sixteen skinned draws a wearer. Now each wearer
-  is drawn once into a half-size mask (pixels behind the scene's depth discarded: no wallhack), the
-  mask is blurred by milk_blur, and the blur is added around the visible silhouette. Engines without
-  r_scenedepth (0.1.37 and older) and non-GL renderers keep the shells.
+  is drawn once into a native-size mask (pixels behind the scene's depth discarded: no wallhack).
+  Only the soft light is downsampled and blurred; the cutout stays sharp. Engines without depth
+  sampling or 3D render targets keep the shells.
 */
 #define INV_GLOWMAX 16
 entity inv_glowe[INV_GLOWMAX];
@@ -231,7 +194,9 @@ void() Inv_GlowLost =
 
 void(entity body) Inv_Shells =
 {
-	local float i, t, u;
+	local float i, t, u, fade;
+	fade = bound(0, (1152 - vlen(body.origin - getproperty(VF_ORIGIN))) / 704, 1);
+	if (!fade) return;
 	if (!inv_shader)
 		inv_shader = shaderforname(Inv_N("ftesurf/ice_aura"), "{\n cull back\n sort additive\n glslprogram\n{\n"
 			"!!ver 110\n!!permu FRAMEBLEND\n!!permu SKELETAL\n"
@@ -259,7 +224,7 @@ void(entity body) Inv_Shells =
 		t = i / 16;
 		u = (i + 1) / 16;
 		inv_shell.colormod = [u * 8, 1, 1];
-		inv_shell.alpha = 0.65 * ((1 - t) * (1 - t) - (1 - u) * (1 - u));
+		inv_shell.alpha = fade * 0.65 * ((1 - t) * (1 - t) - (1 - u) * (1 - u));
 		addentity(inv_shell);
 	}
 };
@@ -291,11 +256,12 @@ string(string extra) Inv_MaskCode =
 		// so an edge-on face cannot carry a wide one (review 1).
 		" float slack = 1.0 + min(0.25 * fwidth(df), 6.0);\n"
 		" if (zs < 0.99999 && ds < df - slack) discard;\n"
-		"#endif\n"
-		" gl_FragColor = vec4(1.0);\n}\n#endif\n");
+		// Red is always solid coverage. Only green emits light; fading coverage too would light the body.
+		" gl_FragColor = vec4(1.0, 1.0 - smoothstep(448.0, 1152.0, df), 1.0, 1.0);\n"
+		"#else\n gl_FragColor = vec4(1.0);\n#endif\n}\n#endif\n");
 };
 
-// Per view kind k ("g" the 3D view, "p" the preview): mask -> b1 (horizontal) -> b2 (vertical) -> screen.
+// Per view kind k ("g" the 3D view, "p" the preview): mask -> half -> b1 (horizontal) -> b2 (vertical) -> screen.
 void(string k) Inv_GlowMats =
 {
 	local float bit;
@@ -325,8 +291,9 @@ void(string k) Inv_GlowMats =
 			Inv_MaskCode(""), "}\n {\n map $whiteimage\n }\n}\n"));
 	shaderforname(Inv_N("ftesurf/aura_clr"),
 		"{\nprogram default2d\n{\nmap $whiteimage\nblendfunc gl_zero gl_zero\nrgbgen vertex\nalphagen vertex\n}\n}\n");
-	shaderforname(Inv_N(strcat("ftesurf/aura_blurh_", k)), sprintf("{\n{\nprogram milk_blur#H\nmap $rt:%s\n}\n}\n", Inv_RT(k, "mask")));
-	shaderforname(Inv_N(strcat("ftesurf/aura_blurv_", k)), sprintf("{\n{\nprogram milk_blur#V\nmap $rt:%s\n}\n}\n", Inv_RT(k, "b1")));
+	shaderforname(Inv_N(strcat("ftesurf/aura_down_", k)), sprintf("{\n{\nprogram milk_blur#DOWN\nclampmap $rt:%s\n}\n}\n", Inv_RT(k, "mask")));
+	shaderforname(Inv_N(strcat("ftesurf/aura_blurh_", k)), sprintf("{\n{\nprogram milk_blur#H\nclampmap $rt:%s\n}\n}\n", Inv_RT(k, "half")));
+	shaderforname(Inv_N(strcat("ftesurf/aura_blurv_", k)), sprintf("{\n{\nprogram milk_blur#V\nclampmap $rt:%s\n}\n}\n", Inv_RT(k, "b1")));
 	// A target drawn by a 3D view reads the same way up as one drawn in 2D (GL_Set2D flips 2D into targets).
 	if (!Milk_Supported())
 		shaderforname(Inv_N(strcat("ftesurf/aura_comp_", k)), strcat("{\n program ftesurf_aura_comp\n",
@@ -337,7 +304,7 @@ void(string k) Inv_GlowMats =
 		"!!ver 110\n!!samps glow=0 mask=1\n#include \"sys/defs.h\"\nvarying vec2 tc;\nvarying vec4 vc;\n"
 		"#ifdef VERTEX_SHADER\nvoid main() { tc = v_texcoord; vc = v_colour; gl_Position = ftetransform(); }\n#endif\n"
 		"#ifdef FRAGMENT_SHADER\nvoid main() {\n"
-		" float g = texture2D(s_glow, tc).r;\n"
+		" float g = texture2D(s_glow, tc).g;\n"
 		" float m = texture2D(s_mask, tc).r;\n"
 		" float a = clamp(g * 2.5, 0.0, 1.0) * (1.0 - m) * vc.a;\n"
 		" gl_FragColor = vec4(vc.rgb * a, 1.0);\n}\n#endif\n}\n",
@@ -361,10 +328,27 @@ float() Inv_GlowCan =
 // Just before the main renderscene: this frame's pass needs the scene's depth kept as a texture.
 void() Inv_GlowPre =
 {
-	local float want;
+	local float want, i, count, depth;
+	local vector eye;
 	inv_glowok = Inv_GlowCan() ? 1 : -1;
 	if (inv_glowok > 0)
 	{
+		// Skip depth and blur if every wearer is behind the eye or past the fade.
+		// Same axial distance as the shader, with room for the whole pose.
+		if (inv_glown)
+		{
+			eye = getproperty(VF_ORIGIN);
+			makevectors(getproperty(VF_ANGLES));
+			count = 0;
+			for (i = 0; i < inv_glown; i += 1)
+			{
+				depth = (inv_glowe[i].origin - eye) * v_forward;
+				if (depth < -160 || depth > 1152 + 160) continue;
+				inv_glowe[count] = inv_glowe[i];
+				count += 1;
+			}
+			inv_glown = count;
+		}
 		want = (inv_glown > 0);
 		// Against the cvar itself, not a copy: CSQC restarts at every map while the cvar lives on,
 		// and the console can set it (review 1: left on after a map change, or set off under a pass).
@@ -375,15 +359,15 @@ void() Inv_GlowPre =
 
 /*
   Right after a renderscene that queued wearers, with that view's properties still set: main is the 3D
-  view (its depth tests the mask), otherwise the profile preview (no world). Draws only inside the
-  wearers' projected box; leaves the view properties as it found them. A second clearscene per frame
+  view (its depth tests the mask), otherwise the profile preview (no world). Use the actual viewport:
+  the pose, crash and tilted Quake model need not fit a standing player's projected bounds. A second clearscene per frame
   also decays fading dynamic lights a second time, as the preview's own clearscene already does.
 */
 #pragma warning disable F333        // VF_RT_COVERAGE is not in fteqcc's table (cl_hudcache.qc)
 void(float main) Inv_GlowPass =
 {
-	local float n, i, j, behind, dw, dc, ds, mind, maxd, persp, fs;
-	local vector vmin, vsz, vs, ps, ms, fov, org, ang, lo, hi, p, c, pad, a, s;
+	local float n, i, dw, dc, ds, mind, maxd, persp, fs;
+	local vector vmin, vsz, vs, ps, ms, bs, fov, org, ang;
 	local string k;
 	local entity b;
 	n = inv_glown;
@@ -404,47 +388,11 @@ void(float main) Inv_GlowPass =
 	ps = getproperty(VF_SCREENPSIZE);
 	if (vsz_x < 2 || vsz_y < 2 || vs_x < 1 || vs_y < 1)
 		return;
-	// The wearers' box on screen, padded by the blur's reach (about 16 physical pixels).
-	lo = vmin + vsz;
-	hi = vmin;
-	behind = FALSE;
-	for (i = 0; i < n; i = i + 1)
-	{
-		b = inv_glowe[i];
-		for (j = 0; j < 8; j = j + 1)
-		{
-			c = b.origin + [(j & 1) ? 26 : -26, (j & 2) ? 26 : -26, (j & 4) ? 80 : -6];
-			p = project(c);
-			if (p_z <= -1)
-				behind = TRUE;          // behind the eye: project mirrors it, so take the whole view
-			lo_x = min(lo_x, p_x);
-			lo_y = min(lo_y, p_y);
-			hi_x = max(hi_x, p_x);
-			hi_y = max(hi_y, p_y);
-		}
-	}
-	pad = [16 * vs_x / ps_x, 16 * vs_y / ps_y, 0];
-	if (inv_glowdest != "") pad = '32 32 0';   // P2294: the view's units are the target's (twice the screen's) pixels
-	lo = lo - pad;
-	hi = hi + pad;
-	if (behind)
-	{
-		lo = vmin;
-		hi = vmin + vsz;
-	}
-	lo_x = max(lo_x, vmin_x);
-	lo_y = max(lo_y, vmin_y);
-	hi_x = min(hi_x, vmin_x + vsz_x);
-	hi_y = min(hi_y, vmin_y + vsz_y);
-	if (hi_x - lo_x < 1 || hi_y - lo_y < 1)
-		return;                         // none of them on screen
 	k = main ? "g" : "p";
 	Inv_GlowMats(k);
-	ms = [max(2, floor(vsz_x * ps_x / vs_x * 0.5)), max(2, floor(vsz_y * ps_y / vs_y * 0.5)), 0];
-	if (inv_glowdest != "") ms = [max(2, floor(vsz_x * 0.5)), max(2, floor(vsz_y * 0.5)), 0];
-	// The box in the view's 0..1 (a) and its size (s); the mask/blur rows are a, s scaled by ms.
-	a = [(lo_x - vmin_x) / vsz_x, (lo_y - vmin_y) / vsz_y, 0];
-	s = [(hi_x - lo_x) / vsz_x, (hi_y - lo_y) / vsz_y, 0];
+	ms = [max(2, rint(vsz_x * ps_x / vs_x)), max(2, rint(vsz_y * ps_y / vs_y)), 0];
+	if (inv_glowdest != "") ms = vsz;   // already in physical pixels
+	bs = [ceil(ms_x * 0.5), ceil(ms_y * 0.5), 0];
 
 	fov = getproperty(VF_FOV);
 	org = getproperty(VF_ORIGIN);
@@ -486,17 +434,15 @@ void(float main) Inv_GlowPass =
 	renderscene();
 	setproperty(VF_RT_DEPTH, "");
 
-	// Horizontal, over the box and 8 mask rows above and below it (the vertical pass reads them).
-	setproperty(VF_RT_DESTCOLOUR, Inv_RT(k, "b1"), 1, ms);
-	c = [a_x * ms_x, a_y * ms_y - 8, 0];
-	p = [s_x * ms_x, s_y * ms_y + 16, 0];
-	drawsubpic(c, p, Inv_N(strcat("ftesurf/aura_blurh_", k)), [c_x / ms_x, c_y / ms_y, 0],
-	           [p_x / ms_x, p_y / ms_y, 0], '1 1 1', 1, 0);
+	// Write every sampled texel each frame. A cropped blur can read yesterday's silhouette at its border.
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT(k, "half"), 1, bs);
+	drawsubpic('0 0 0', bs, Inv_N(strcat("ftesurf/aura_down_", k)), '0 0 0', '1 1 0', '1 1 1', 1, 0);
 	setproperty(VF_RT_COVERAGE, 0);
-	setproperty(VF_RT_DESTCOLOUR, Inv_RT(k, "b2"), 1, ms);
-	c = [a_x * ms_x, a_y * ms_y, 0];
-	p = [s_x * ms_x, s_y * ms_y, 0];
-	drawsubpic(c, p, Inv_N(strcat("ftesurf/aura_blurv_", k)), a, s, '1 1 1', 1, 0);
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT(k, "b1"), 1, bs);
+	drawsubpic('0 0 0', bs, Inv_N(strcat("ftesurf/aura_blurh_", k)), '0 0 0', '1 1 0', '1 1 1', 1, 0);
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT(k, "b2"), 1, bs);
+	drawsubpic('0 0 0', bs, Inv_N(strcat("ftesurf/aura_blurv_", k)), '0 0 0', '1 1 0', '1 1 1', 1, 0);
 	setproperty(VF_RT_COVERAGE, 0);
 
 	// Restored while a target is still bound: the engine then leaves the player's stair smoothing.
@@ -513,9 +459,30 @@ void(float main) Inv_GlowPass =
 	setproperty(VF_DRAWENGINESBAR, ds);
 	if (inv_glowdest != "") setproperty(VF_RT_DESTCOLOUR, inv_glowdest, 1, vsz);    // P2294
 	else setproperty(VF_RT_DESTCOLOUR, "");
-	drawsubpic(lo, hi - lo, Inv_N(strcat("ftesurf/aura_comp_", k)), a, s, INV_ICE, 1, 0);
+	drawsubpic(vmin, vsz, Inv_N(strcat("ftesurf/aura_comp_", k)), '0 0 0', '1 1 0', INV_ICE, 1, 0);
 };
 #pragma warning enable F333
+
+// Four flat paper faces, sharing the same head frame and crash physics as the crown.
+void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv_DunceAt =
+{
+	local float i;
+	local vector edge, a, b, tip, col;
+	edge = (fwd + crossproduct(up, fwd)) * (rad * 0.88);
+	tip = base + up * (tall * 1.95);
+	for (i = 0; i < 4; i += 1)
+	{
+		a = base + edge;
+		edge = crossproduct(up, edge);
+		b = base + edge;
+		col = Unl_Tint(DUNCE_CAP, 0) * ((i % 2) ? 1 : 0.72);
+		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+		R_PolygonVertex(a, '0 0 0', col, alpha);
+		R_PolygonVertex(b, '0 0 0', col, alpha);
+		R_PolygonVertex(tip, '0 0 0', col, alpha);
+		R_EndPolygon();
+	}
+};
 
 // P2294: the crown at any base, axis and size (a Quake head, or knocked off on a crash). up is the crown's
 // axis, fwd the body's facing across it; rad and tall are the stock 11 and 14 scaled. The shading stays
@@ -524,6 +491,11 @@ void(vector base, vector up, vector fwd, float rad, float tall, float hat, float
 {
 	local vector a, b, tip, colour, sz, left, da, db;
 	local float i, t, u, band;
+	if (hat == DUNCE_CAP)
+	{
+		Inv_DunceAt(base, up, fwd, rad, tall, alpha);
+		return;
+	}
 	colour = Inv_Colour(hat - 1);
 	if (!inv_hatok)
 	{
@@ -645,6 +617,6 @@ void(entity body, float outline, float hat, float duck, float santa) Inv_Draw =
 			Inv_Shells(body);
 	}
 	if (santa == 1) Inv_SantaHat(body, duck);
-	else if (hat >= 1 && hat <= 12)
+	else if ((hat >= 1 && hat <= 12) || hat == DUNCE_CAP)
 		Inv_Hat(body, hat, duck);
 };

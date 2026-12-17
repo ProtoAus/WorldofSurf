@@ -68,6 +68,7 @@ menu/m_courseui.qc         // P2411: table columns, course picker and profile pr
 // names it reads from menu pieces; m_stats.qc hosts it as cl_avatar.qc does.
 menu/m_statshim.qc
 client/cl_profile.qc
+shared/sh_inventory.qc      // Uses sh_unlock's item icons; MStats_InvDraw hosts it.
 menu/m_stats.qc
 menu/m_mapupload.qc         // P1746: F8 map upload (after m_main, m_tournament, m_friends, m_mapmedia helpers)
 menu/m_vidrec.qc            // P1747: the Record window
