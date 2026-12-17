@@ -10,7 +10,10 @@
 #define MSET_SKY        4
 #define MSET_ONLINE     5
 #define MSET_RAGDOLL    6
-#define MSET_COUNT      7
+#define MSET_KEYS       7
+#define MSET_GFX        8
+#define MSET_CHRISTMAS  9
+#define MSET_COUNT     10
 #define MSET_READONLY   32      // CVAR_TYPEFLAG_READONLY
 #define MSET_CH         32      // control height
 #define MSET_GAP        8       // between rows
@@ -25,6 +28,9 @@ vector mset_scroll, mset_content, mset_panesize, mset_view;
 string(float s) MSet_Name =
 {
 	if (s == MSET_CONTROLS) return "Controls";
+	if (s == MSET_KEYS) return "Key bindings";
+	if (s == MSET_GFX) return "Graphics";
+	if (s == MSET_CHRISTMAS) return "Christmas";
 	if (s == MSET_AUDIO) return "Audio";
 	if (s == MSET_SCENE) return "Menu scene";
 	if (s == MSET_SPEED) return "Performance";
@@ -35,7 +41,10 @@ string(float s) MSet_Name =
 
 string(float s) MSet_Sub =
 {
-	if (s == MSET_CONTROLS) return "Mouse and keys";
+	if (s == MSET_CONTROLS) return "Mouse and turning";
+	if (s == MSET_KEYS) return "Keyboard and mouse";
+	if (s == MSET_GFX) return "Rendering and effects";
+	if (s == MSET_CHRISTMAS) return "Snow and decorations";
 	if (s == MSET_AUDIO) return "Volume and menu sound";
 	if (s == MSET_SCENE) return "The world behind the menu";
 	if (s == MSET_SPEED) return "Map loads and menu 3D";
@@ -46,10 +55,13 @@ string(float s) MSet_Sub =
 
 string(float s) MSet_Blurb =
 {
-	if (s == MSET_CONTROLS) return "Sensitivity applies everywhere. Keys and turn speed are set in a game.";
+	if (s == MSET_CONTROLS) return "For individual keys, choose Key bindings.";
+	if (s == MSET_KEYS) return "Click a key to change it, + to add, right-click to clear. Esc cancels.";
+	if (s == MSET_GFX) return "Hover a setting for details. Some changes need a fresh map load.";
+	if (s == MSET_CHRISTMAS) return "Auto runs from December 1 to January 8. Off keeps your choices.";
 	if (s == MSET_AUDIO) return "Changes apply at once.";
 	if (s == MSET_SCENE) return "The sky reacts to your speed, landings and whatever is playing.";
-	if (s == MSET_SPEED) return "Shader warm-up affects maps. The other settings only change the menu.";
+	if (s == MSET_SPEED) return "Frame rate, shader warm-up and menu rendering.";
 	if (s == MSET_SKY) return "Spatial depth and map colours apply when the visualizer sky is on.";
 	if (s == MSET_RAGDOLL) return "Choose Quake or Ragdoll Man to see ragdolls. Changes apply as you play.";
 	return "Lobbies, the board and story need the online terms. F2 opens these pages anywhere.";
@@ -59,6 +71,9 @@ string(float s) MSet_Blurb =
 string(float s) MSet_Word =
 {
 	if (s == MSET_CONTROLS) return "controls";
+	if (s == MSET_KEYS) return "keys";
+	if (s == MSET_GFX) return "graphics";
+	if (s == MSET_CHRISTMAS) return "christmas";
 	if (s == MSET_AUDIO) return "audio";
 	if (s == MSET_SCENE) return "scene";
 	if (s == MSET_SPEED) return "speed";
@@ -67,12 +82,21 @@ string(float s) MSet_Word =
 	return "online";
 };
 
+#include "m_setsearch.qc"
+
+// Keep section numbers stable for the existing menu links and probes.
+float(float index) MSet_Order =
+{
+	if (!index) return MSET_CONTROLS;
+	if (index <= 3) return MSET_KEYS + index - 1;
+	return index - 3;
+};
+
 void(float s) MSet_Open =
 {
+	MSet_Clear();
 	mset_sec = bound(0, s, MSET_COUNT - 1);
 	mset_ragpage = 0;
-	mset_scroll = '0 0 0';
-	mset_contenth = 0;
 	menu_screen = SCREEN_SETTINGS;
 };
 
@@ -97,20 +121,36 @@ string(string opts, float i) MSet_Opt =
 float(string label, string hint) MSet_Row =
 {
 	local float y, cy, tw;
+	if (mset_heading)
+	{
+		sui_text([4, mset_y + 3], SZ_LABEL, MSet_Name(mset_group), COL_ACCENT, 1, 0);
+		mset_heading = FALSE;
+		mset_y += 28;
+	}
 	y = mset_y;
+	mset_y = y + mset_rh + MSET_GAP;
+	mset_rows = mset_rows + 1;
+	// Broad queries can match every row. Keep off-screen widgets out of SUI's hit list.
+	if (y + mset_rh < mset_scroll_y || y >= mset_scroll_y + mset_view_y) return -1;
 	sui_roundbox([0, y], [mset_w, mset_rh], 8, SUI_THEME_WELL, 0.9);
 	tw = mset_stacked ? mset_w - 28 : mset_lw - 28;
 	sui_text([14, y + 10], SZ_LABEL, ui_fit_text(label, tw, SZ_LABEL), COL_TEXT, 1, 0);
 	sui_text([14, y + 31], '12 12 0', ui_fit_text(hint, tw, '12 12 0'), COL_DIM, 1, 0);
 	cy = mset_stacked ? y + 48 : y + floor((mset_rh - MSET_CH) * 0.5);
-	mset_y = y + mset_rh + MSET_GAP;
-	mset_rows = mset_rows + 1;
 	return cy;
+};
+
+// Negative y means no widget: filtered out or outside the scroll window.
+float(string label, string hint, string aliases) MSet_FilterRow =
+{
+	if (!MSet_Match(label, hint, aliases)) return -1;
+	return MSet_Row(label, hint);
 };
 
 // A wrapped note under the rows.
 void(string text, vector colour) MSet_Note =
 {
+	if (mset_searching) return;
 	mset_y = mset_y + ui_para([4, mset_y + 2], mset_w - 8, '12 12 0', 18, text, colour, TRUE) + 10;
 };
 
@@ -123,6 +163,7 @@ float(string id, float y, string opts, float cur) MSet_Seg =
 {
 	local float n, i, x, w, total, hit;
 	local string cid;
+	if (y < 0) return -1;
 	n = tokenizebyseparator(opts, "|");
 	total = -4;
 	for (i = 0; i < n; i = i + 1)
@@ -164,6 +205,7 @@ float(string id, string downid, string upid, float y, float t, float steps, stri
       void(float t) slide) MSet_Slider =
 {
 	local float x, tw, r, kx;
+	if (y < 0) return 0;
 	r = 0;
 	x = mset_cx;
 	tw = bound(80, mset_cw - 2 * MSET_CH - 104, 360);
@@ -196,6 +238,7 @@ float(vector pos, string key) MSet_Keycap =
 void(float y, string key, string text, vector colour) MSet_Info =
 {
 	local float x;
+	if (y < 0) return;
 	x = mset_cx;
 	if (key != "") x = x + MSet_Keycap([x, y], key) + 10;
 	MT_Place([x, y], [mset_cx + mset_cw - x, MSET_CH], text, 16, colour);
@@ -204,7 +247,7 @@ void(float y, string key, string text, vector colour) MSet_Info =
 // A status pill after a button, where it fits.
 void(float x, float y, string text, vector colour) MSet_PillAt =
 {
-	if (x + MT_Width(text, 12, 0) + 16 <= mset_cx + mset_cw)
+	if (y >= 0 && x + MT_Width(text, 12, 0) + 16 <= mset_cx + mset_cw)
 		MT_Pill([x, y + 6], text, colour);
 };
 
@@ -274,15 +317,21 @@ void(float t) MSet_RampStereo =
 
 // ---------------------------------------------------------------- sections --
 
+#include "../shared/sh_xmasmigration.qc"
+
 // Reading an unregistered game cvar creates it empty before the first map.
 float(string name, float fallback) MSet_RagValue =
 {
+	local string migration;
 	if (!cvar_type(name)) return fallback;
+	migration = Xmas_Migration(name);
+	if (migration != "") return stof(migration);
 	return cvar(name);
 };
 
 void(string name, float value) MSet_RagSet =
 {
+	if (mset_group == MSET_CHRISTMAS || name == "r_xmas_hatfall") Xmas_Migrate(MM_Seta);
 	// Slow-motion and warm-up overrides are session-only.
 	if (name == "r_ragdoll_timescale" || name == "cl_ragdoll_warm") cvar_set(name, sprintf("%g", value));
 	else MM_Seta(name, sprintf("%g", value));
@@ -291,7 +340,8 @@ void(string name, float value) MSet_RagSet =
 void(string name, string label, string hint, float fallback, string opts) MSet_RagChoice =
 {
 	local float cy, v, hit;
-	cy = MSet_Row(label, hint);
+	cy = MSet_FilterRow(label, hint, strcat(name, " ", opts));
+	if (cy < 0) return;
 	v = bound(0, floor(MSet_RagValue(name, fallback)), tokenizebyseparator(opts, "|") - 1);
 	if (cvar_type(name) & MSET_READONLY)
 	{
@@ -309,7 +359,8 @@ void(string name, string label, string hint, vector range, float fallback, strin
 {
 	local float cy, v, steps, t, r, newvalue;
 	local string id, value;
-	cy = MSet_Row(label, hint);
+	cy = MSet_FilterRow(label, hint, name);
+	if (cy < 0) return;
 	v = MSet_RagValue(name, fallback);
 	value = sprintf(fmt, v);
 	if (cvar_type(name) & MSET_READONLY)
@@ -332,7 +383,7 @@ void() MSet_RagBasics =
 	local float cy, v, hit;
 	local string models;
 	models = "Quake|Ragdoll Man";
-	cy = MSet_Row("Base model", "Beta House: Story 8, then Inventory");
+	cy = MSet_FilterRow("Base model", "Beta House: Story 8, then Inventory", "cl_ragdoll_player quake ragdoll man");
 	v = (MSet_RagValue("cl_ragdoll_player", 2) == 1) ? 1 : 2;
 	// Only the engine's local commands may change models and mount Quake files.
 	if (!checkbuiltin(localcmd_local) || (cvar_type("cl_ragdoll_player") & MSET_READONLY))
@@ -343,8 +394,8 @@ void() MSet_RagBasics =
 		if (hit >= 0) localcmd_local(hit ? "ragdoll on\n" : "quake on\n");
 	}
 	if (v == 2)
-		MSet_Info(MSet_Row("Chest paint", "Uses Body and Belt colours"), "", "Random per player", COL_DIM);
-	else if (v == 1 && mset_sec == MSET_RAGDOLL)
+		MSet_Info(MSet_FilterRow("Chest paint", "Uses Body and Belt colours", "color"), "", "Random per player", COL_DIM);
+	else if (v == 1 && mset_group == MSET_RAGDOLL)
 		MSet_RagSlider("cl_ragdoll_player_scale", "Quake scale", "Player model size", '0.75 1.5 0.01', 1.33, "%.2fx");
 	MSet_RagChoice("cl_ragdoll_crash", "Crash ragdoll", "Even with joke screens off", 1, "off|on");
 	MSet_RagChoice("cl_ragdoll_fail", "Fail ragdoll", "Watch the fall at the trigger", 0, "Off|Fails|All teleports");
@@ -353,20 +404,21 @@ void() MSet_RagBasics =
 void() MSet_Ragdoll =
 {
 	local float cy;
-	if (mset_ragpage == 0)
+	if (mset_searching || mset_ragpage == 0)
 	{
 		MSet_RagBasics();
 		MSet_RagChoice("cl_ragdoll_enabled", "Ragdoll physics", "Tumble on impact", 1, "off|on");
 		MSet_RagChoice("cl_ragdoll_remote_crashes", "Other players", "Show their crashes", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_throw", "Forward throw", "0 for classic rebound", '0 1 0.05', 0.65, "%.2f");
 		MSet_RagChoice("r_ragdoll_nearest", "Player textures", "Apply with vid_reload", 1, "Smooth|Pixel sharp");
-		cy = MSet_Row("Clear bodies", "Remove local crash effects");
+		cy = MSet_FilterRow("Clear bodies", "Remove local crash effects", "cl_ragdoll_clear");
 		if (clientstate() != 2) MSet_Info(cy, "", "Available in game", COL_DIM);
 		else if (cvar_type("cl_ragdoll_clear") & MSET_READONLY) MSet_Info(cy, "", "Locked", COL_DIM);
-		else if (MT_Button("set_cl_ragdoll_clear", [mset_cx, cy], [128, MSET_CH], "Clear now"))
+		else if (cy >= 0)
+		if (MT_Button("set_cl_ragdoll_clear", [mset_cx, cy], [128, MSET_CH], "Clear now"))
 			cvar_set("cl_ragdoll_clear", "1");
 	}
-	else if (mset_ragpage == 1)
+	if (mset_searching || mset_ragpage == 1)
 	{
 		MSet_RagChoice("cl_surf_camera", "Camera", "Auto: first person with crash views", 0, "Auto|Third person|Always first");
 		MSet_RagSlider("hud_crash_speed", "Minimum speed", "Before impact, in units/s", '0 3000 50', 300, "%g");
@@ -377,7 +429,7 @@ void() MSet_Ragdoll =
 		MSet_RagChoice("hud_crash", "Crash message", "When joke screens are on", 3, "Off|Wasted|You died|Either");
 		MSet_RagSlider("hud_joke_volume", "Joke volume", "Crash and other joke sounds", '0 1 0.05', 0.8, "%.2f");
 	}
-	else if (mset_ragpage == 2)
+	if (mset_searching || mset_ragpage == 2)
 	{
 		MSet_RagChoice("cl_ragdoll_eyes", "Reactive eyes", "Blink, flash and glitch at rest", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_break", "Breakaway limbs", "Impact speed (u/s), 0 off", '0 3000 50', 50, "%g");
@@ -385,7 +437,7 @@ void() MSet_Ragdoll =
 		MSet_RagSlider("cl_ragdoll_sparks", "Sparks", "Impacts and joints. Zero also stops ramp sparks", '0 24 1', 1, "%g");
 		MSet_RagSlider("cl_ragdoll_arcs", "Limb electricity", "Arc duration, 0 off", '0 2 0.1', 0.5, "%.1f s");
 		MSet_RagSlider("cl_ragdoll_fade", "Fade time", "0 cuts off after 0.35 s", '0 5 0.1', 2, "%.1f s");
-		MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
+		if (!mset_searching) MSet_RagChoice("r_xmas_hatfall", "Hat falls off", "On impact", 1, "off|on");
 		MSet_RagChoice("cl_ragdoll_blood", "Robot spills", "Quake blood follows on/off", 1, "Off|Oil|Oil + coolant");
 		MSet_RagSlider("cl_ragdoll_oil_thickness", "Oil thickness", "Thin spray to heavy pools", '0 1 0.05', 0.75, "%.2f");
 		MSet_RagSlider("cl_ragdoll_blood_max", "Splat limit", "Oldest removed first", '1 192 1', 192, "%g");
@@ -393,7 +445,7 @@ void() MSet_Ragdoll =
 		MSet_RagSlider("cl_ragdoll_impact_volume", "Impact volume", "Crash sounds", '0 1 0.05', 0.8, "%.2f");
 		MSet_Note("A forearm breaks at the chosen speed, a shin at 1.5 times that speed. Hard landings can knock more parts loose.", COL_DIM);
 	}
-	else
+	if (mset_searching || mset_ragpage == 3)
 	{
 		MSet_RagChoice("cl_ragdoll_pileup", "Pile-up", "Keep bodies after crashes", 1, "off|on");
 		MSet_RagSlider("cl_ragdoll_max", "Body limit", "Oldest removed first", '1 16 1', 5, "%g");
@@ -406,29 +458,35 @@ void() MSet_Ragdoll =
 	}
 };
 
+#include "m_setgfx.qc"
+#include "m_setkeys.qc"
+#include "m_setxmas.qc"
+
 void() MSet_Controls =
 {
 	local float cy, v, r, hit;
 	local string k;
-	cy = MSet_Row("Mouse sensitivity", "Drag, or step by 0.05");
+	cy = MSet_FilterRow("Mouse sensitivity", "Drag, or step by 0.05", "mouse speed");
 	v = cvar("sensitivity");
 	r = MSet_Slider("set_sens", "home_sens_down", "home_sens_up", cy, MSet_SensT(v), 0, sprintf("%.2f", v), MSet_SensSlide);
 	if (r) MSet_SensSet(v + r * 0.05);
-	cy = MSet_Row("Keys and turn speed", "Rebind every action, set turn speed");
-	k = MSet_Key("config_menu");
-	MSet_Info(cy, k, (k != "") ? "in a game" : "config_menu in a game (no key bound)", COL_DIM);
-	cy = MSet_Row("HUD layout", "Move, resize and switch HUD parts");
+	MSet_RagSlider("cl_yawspeed", "Turn speed", "Left / right, degrees per second", '0 1000 5', 60, "%g");
+	MSet_RagSlider("cl_yawspeed2", "Second turn speed", "Alternate turn keys", '0 1000 5', 60, "%g");
+	cy = MSet_FilterRow("HUD layout", "Move, resize and switch HUD parts", "hud_edit");
 	k = MSet_Key("hud_edit");
 	MSet_Info(cy, k, (k != "") ? "in a game" : "hud_edit in a game (no key bound)", COL_DIM);
-	// P2228: the joke screens (cl_joke.qc), off by default.
-	cy = MSet_Row("Joke screens", "GHEY / WASTED / YOU DIED on surf maps (hud_jokes)");
-	hit = MSet_Seg("set_jokes", cy, "off|on", cvar("hud_jokes") ? 1 : 0);
-	if (hit >= 0) MM_Seta("hud_jokes", ftos(hit));
-	MSet_RagBasics();
+	// Ragdoll has its own section. Don't duplicate these shortcuts in search.
+	if (!mset_searching)
+	{
+		cy = MSet_Row("Joke screens", "GHEY / WASTED / YOU DIED on surf maps (hud_jokes)");
+		hit = MSet_Seg("set_jokes", cy, "off|on", MSet_RagValue("hud_jokes", 0) ? 1 : 0);
+		if (hit >= 0) MM_Seta("hud_jokes", ftos(hit));
+		MSet_RagBasics();
+	}
 	// P2301: only an engine that has the setting (its type flags include 8, an engine cvar)
 	if (cvar_type("cl_noclipsmooth_time") & 8)
 	{
-		cy = MSet_Row("Noclip weight", "How long noclip takes to speed up and stop; higher feels heavier");
+		cy = MSet_FilterRow("Noclip weight", "How long noclip takes to speed up and stop; higher feels heavier", "cl_noclipsmooth_time");
 		v = bound(50, cvar("cl_noclipsmooth_time"), 1500);
 		r = MSet_Slider("set_ncweight", "set_ncweight_down", "set_ncweight_up", cy, (v - 50) / 1450, 29,
 		                sprintf("%g ms", v), MSet_NoclipWeight);
@@ -439,53 +497,53 @@ void() MSet_Controls =
 void() MSet_Audio =
 {
 	local float cy, v, r, hit;
-	cy = MSet_Row("Effects volume", "Every game sound");
+	cy = MSet_FilterRow("Effects volume", "Every game sound", "master sfx");
 	v = cvar("volume");
 	r = MSet_Slider("set_vol", "home_vol_down", "home_vol_up", cy, v, 20, sprintf("%g%%", floor(v * 100 + 0.5)), MSet_VolSlide);
 	// MH_Settings' steps and bounds.
 	if (r < 0) { cvar_set("volume", ftos(max(0, v - 0.05))); dprint("settings: volume down\n"); }
 	if (r > 0) { cvar_set("volume", ftos(min(1, v + 0.05))); dprint("settings: volume up\n"); }
-	cy = MSet_Row("Movement sounds", "Footsteps, landings, water and surf");
+	cy = MSet_FilterRow("Movement sounds", "Footsteps, landings, water and surf", "cl_game_sfx volume");
 	v = bound(0, cvar("cl_game_sfx"), 1);
 	r = MSet_Slider("set_movesfx", "set_movesfx_down", "set_movesfx_up", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_MoveSfxSlide);
 	if (r) MSet_MoveSfxSlide(v + r * 0.05);
-	cy = MSet_Row("Strafe wind", "Warns when your air strafe is too sharp");
+	cy = MSet_FilterRow("Strafe wind", "Warns when your air strafe is too sharp", "sfx_strafe");
 	hit = MSet_Seg("set_strafesfx", cy, "off|on", cvar("sfx_strafe") > 0);
 	if (hit >= 0) MM_Seta("sfx_strafe", ftos(hit));
-	cy = MSet_Row("Wind onset", "Lower warns earlier; 50% starts at speed loss");
+	cy = MSet_FilterRow("Wind onset", "Lower warns earlier; 50% starts at speed loss", "sfx_strafe_threshold");
 	v = bound(0, cvar("sfx_strafe_threshold"), 1);
 	r = MSet_Slider("set_wind_onset", "set_wind_earlier", "set_wind_later", cy, v, 20,
 	                sprintf("%g%%", floor(v * 100 + 0.5)), MSet_WindOnset);
 	if (r) MSet_WindOnset(v + r * 0.05);
-	cy = MSet_Row("Wind sound", "Choose the wind loop");
+	cy = MSet_FilterRow("Wind sound", "Choose the wind loop", "sfx_strafe_variant tunnel deep");
 	hit = MSet_Seg("set_wind_variant", cy, "Tunnel|Deep", GA_WindVariant());
 	if (hit >= 0) MM_Seta("sfx_strafe_variant", ftos(hit));
-	cy = MSet_Row("High-speed wind", "Open wind above 1,500 units/s");
+	cy = MSet_FilterRow("High-speed wind", "Open wind above 1,500 units/s", "sfx_air volume");
 	v = bound(0, cvar("sfx_air"), 1);
 	r = MSet_Slider("set_airsfx", "set_air_quieter", "set_air_louder", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_AirVolume);
 	if (r) MSet_AirVolume(v + r * 0.05);
-	cy = MSet_Row("Ramp slide", "Slide volume while riding a ramp");
+	cy = MSet_FilterRow("Ramp slide", "Slide volume while riding a ramp", "sfx_ramp");
 	v = bound(0, cvar("sfx_ramp"), 1);
 	r = MSet_Slider("set_rampsfx", "set_ramp_quieter", "set_ramp_louder", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Off", MSet_RampVolume);
 	if (r) MSet_RampVolume(v + r * 0.05);
-	cy = MSet_Row("Slide sound", "Also used for other surfers");
+	cy = MSet_FilterRow("Slide sound", "Also used for other surfers", "sfx_ramp_variant rough smooth metal");
 	hit = MSet_Seg("set_slide_variant", cy, "Rough|Smooth|Metal", GA_SlideVariant());
 	if (hit >= 0) MM_Seta("sfx_ramp_variant", ftos(hit));
-	cy = MSet_Row("Slide stereo", "Leans the slide toward the ramp's side");
+	cy = MSet_FilterRow("Slide stereo", "Leans the slide toward the ramp's side", "sfx_ramp_stereo");
 	v = bound(0, cvar("sfx_ramp_stereo"), 1);
 	r = MSet_Slider("set_rampstereo", "set_stereo_less", "set_stereo_more", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Centred", MSet_RampStereo);
 	if (r) MSet_RampStereo(v + r * 0.05);
-	cy = MSet_Row("Other surfers", "Hear nearby surfers' slides, and who you spectate");
+	cy = MSet_FilterRow("Other surfers", "Hear nearby surfers' slides, and who you spectate", "sfx_lobby");
 	hit = MSet_Seg("set_lobbysfx", cy, "off|on", cvar("sfx_lobby") != 0);
 	if (hit >= 0) MM_Seta("sfx_lobby", ftos(hit));
-	cy = MSet_Row("Menu sounds", "Hover ticks, clicks and flights");
+	cy = MSet_FilterRow("Menu sounds", "Hover ticks, clicks and flights", "milk_sfx");
 	hit = MSet_Seg("mv_x", cy, "off|on", cvar("milk_sfx") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_sfx", ftos(hit));
-	cy = MSet_Row("Muffle game in menu", "Low-pass a game behind the menu");
+	cy = MSet_FilterRow("Muffle game in menu", "Low-pass a game behind the menu", "milk_lowpass");
 	hit = MSet_Seg("mu_l", cy, "off|on", cvar("milk_lowpass") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_lowpass", ftos(hit));
 	MSet_Note("Movement sounds use Half-Life 2 and Counter-Strike: Source audio from any installed Source game (HL2, CS:S, Garry's Mod, TF2, Portal), scaled by Effects volume.", COL_DIM);
@@ -494,31 +552,31 @@ void() MSet_Audio =
 void() MSet_Scene =
 {
 	local float cy, cur, hit;
-	cy = MSet_Row("Menu world", "Changing it dives to the new one");
+	cy = MSet_FilterRow("Menu world", "Changing it dives to the new one", "milk_world lattice monolith vessel fractal shuffle");
 	hit = MSet_Seg("mv_w", cy, "lattice|monolith|vessel|fractal|shuffle", MM_WorldCur());
 	if (hit >= 0)
 		MM_Seta("milk_world", (hit == 0) ? "lattice" : ((hit == 1) ? "monolith" : ((hit == 2) ? "vessel" : ((hit == 3) ? "fractal" : "shuffle"))));
-	cy = MSet_Row("Light trails", "Feedback trails behind moving light");
+	cy = MSet_FilterRow("Light trails", "Feedback trails behind moving light", "milk_trails");
 	cur = cvar("milk_trails");
 	hit = MSet_Seg("mv_t", cy, "off|soft|full", cur <= 0 ? 0 : (cur < 0.9 ? 1 : 2));
 	if (hit >= 0) MM_Seta("milk_trails", (hit == 0) ? "0" : ((hit == 1) ? "0.6" : "1"));
-	cy = MSet_Row("Colour grade", "The scene's final tint");
+	cy = MSet_FilterRow("Colour grade", "The scene's final tint", "milk_grade color");
 	hit = MSet_Seg("mv_g", cy, "natural|cool", cvar("milk_grade") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_grade", ftos(hit));
-	cy = MSet_Row("Kick streaks", "Flashes on the beat");
+	cy = MSet_FilterRow("Kick streaks", "Flashes on the beat", "milk_streaks");
 	hit = MSet_Seg("mv_k", cy, "off|menu|menu + sky", bound(0, cvar("milk_streaks"), 2));
 	if (hit >= 0) MM_Seta("milk_streaks", ftos(hit));
-	cy = MSet_Row("Audio reactivity", "How hard it follows the sound");
+	cy = MSet_FilterRow("Audio reactivity", "How hard it follows the sound", "milk_react music");
 	cur = cvar("milk_react");
 	hit = MSet_Seg("mv_r", cy, "off|normal|wild", cur <= 0 ? 0 : (cur < 1.5 ? 1 : 2));
 	if (hit >= 0) MM_Seta("milk_react", (hit == 0) ? "0" : ((hit == 1) ? "1" : "2"));
-	cy = MSet_Row("Maps and profile width", "Web or Wide gives tables priority over the chat panel");
+	cy = MSet_FilterRow("Maps and profile width", "Web or Wide gives tables priority over the chat panel", "ui_menu_width");
 	hit = MSet_Seg("set_menuwidth", cy, "Auto|Web|Wide", cvar("ui_menu_width"));
 	if (hit >= 0) MM_Seta("ui_menu_width", ftos(hit));
-	cy = MSet_Row("Menu panels", "Flat, or on a slab in the 3D scene");
+	cy = MSet_FilterRow("Menu panels", "Flat, or on a slab in the 3D scene", "milk_panels");
 	hit = MSet_Seg("mv_p", cy, "flat|in the world", MM_InWorld() ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_panels", ftos(hit));
-	cy = MSet_Row("Loading-screen models", "Models drawn while a map loads");
+	cy = MSet_FilterRow("Loading-screen models", "Models drawn while a map loads", "ls_wireangle");
 	hit = MSet_Seg("home_lwire", cy, "side on|from above", cvar("ls_wireangle") >= 22.5);
 	if (hit >= 0) MM_Seta("ls_wireangle", hit ? "45" : "0");     // P1453
 	if (!milk_hasvis)
@@ -529,9 +587,11 @@ void() MSet_Speed =
 {
 	local float cy, cur, hit;
 	local string fsr, last;
+	MSet_RagSlider("cl_maxfps", "FPS limit", "Frame rate cap; 0 for unlimited", '0 1000 1', 1000, "%g");
+	MSet_RagChoice("vid_vsync", "VSync", "Vertical sync; restart if needed", 0, "Off|On");
 	if (cvar_type("r_glsl_warm"))
 	{
-		cy = MSet_Row("Shader warm-up", "For the next map load");
+		cy = MSet_FilterRow("Shader warm-up", "For the next map load", "r_glsl_warm stutter");
 		cur = (fabs(cvar("r_glsl_warm")) >= 1);
 		if (!checkbuiltin(localcmd_local) || (cvar_type("r_glsl_warm") & MSET_READONLY))
 			MSet_Info(cy, "", cur ? "On (locked)" : "Off (locked)", COL_DIM);
@@ -548,7 +608,7 @@ void() MSet_Speed =
 			if (last != "") MSet_Note(sprintf("Last warm-up on this PC: %.2f s", stof(last)), COL_TEXT);
 		}
 	}
-	cy = MSet_Row("Menu scene", "Off is the menu without its 3D world");
+	cy = MSet_FilterRow("Menu scene", "Off is the menu without its 3D world", "milk_menu milk_quality");
 	cur = cvar("milk_menu") ? bound(1, cvar("milk_quality"), 4) : 0;
 	hit = MSet_Seg("mv_q", cy, "off|low|medium|high|ultra", cur);
 	if (hit == 0)
@@ -558,19 +618,19 @@ void() MSet_Speed =
 		MM_Seta("milk_menu", "1");
 		MM_Seta("milk_quality", ftos(hit));
 	}
-	cy = MSet_Row("Resolution", "Native renders at the screen's size");
+	cy = MSet_FilterRow("Resolution", "Native renders at the screen's size", "milk_res");
 	hit = MSet_Seg("mv_res", cy, "by quality|native", cvar("milk_res") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_res", ftos(hit));
-	cy = MSet_Row("Upscaler", "How a smaller render is stretched");
+	cy = MSet_FilterRow("Upscaler", "How a smaller render is stretched", "milk_fsr bilinear");
 	hit = MSet_Seg("mv_fsr", cy, "bilinear|FSR 1", cvar("milk_fsr") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_fsr", ftos(hit));
-	cy = MSet_Row("Checkerboard", "Raymarch half the pixels a frame");
+	cy = MSet_FilterRow("Checkerboard", "Raymarch half the pixels a frame", "milk_checker");
 	hit = MSet_Seg("mv_cb", cy, "off|on", cvar("milk_checker") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_checker", ftos(hit));
-	cy = MSet_Row("Coarse pass", "A cheap pre-pass before the march");
+	cy = MSet_FilterRow("Coarse pass", "A cheap pre-pass before the march", "milk_cone");
 	hit = MSet_Seg("mv_cp", cy, "off|on", cvar("milk_cone") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_cone", ftos(hit));
-	cy = MSet_Row("Right now", "Live, as the scene draws");
+	cy = MSet_FilterRow("Right now", "Live, as the scene draws", "fps");
 	fsr = "";
 	if (milk_cfgup_x > 0) fsr = sprintf(", FSR to %gx%g", milk_cfgup_x, milk_cfgup_y);
 	MSet_Info(cy, "", sprintf("renders %gx%g, the 3D %gx%g%s, %g fps", milk_rtsize_x, milk_rtsize_y,
@@ -580,7 +640,7 @@ void() MSet_Speed =
 void() MSet_Sky =
 {
 	local float cy, hit, supported;
-	cy = MSet_Row("In-game sky", "A map's own sky, or the visualizer");
+	cy = MSet_FilterRow("In-game sky", "A map's own sky, or the visualizer", "milk_sky r_skybox");
 	hit = MSet_Seg("mv_s", cy, "map's own|visualizer", cvar("milk_sky") ? 1 : 0);
 	if (hit >= 0)
 	{
@@ -590,16 +650,16 @@ void() MSet_Sky =
 		if (clientstate() == 2)
 			localcmd(hit ? "r_skybox milk\n" : "r_skybox \"\"\n");
 	}
-	cy = MSet_Row("Sky perspective", "Spatial gives the sky depth");
+	cy = MSet_FilterRow("Sky perspective", "Spatial gives the sky depth", "milk_sky_parallax");
 	hit = MSet_Seg("mv_depth", cy, "fixed|spatial", cvar("milk_sky_parallax") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_sky_parallax", ftos(hit));
-	cy = MSet_Row("Sky colours", "Palette from the map's picture");
+	cy = MSet_FilterRow("Sky colours", "Palette from the map's picture", "milk_sky_palette colors");
 	hit = MSet_Seg("mv_pal", cy, "original|map thumbnail", cvar("milk_sky_palette") ? 1 : 0);
 	if (hit >= 0) MM_Seta("milk_sky_palette", ftos(hit));
 	supported = cvar_type("snd_vis_source");
 	if (supported)
 		supported = cvar("snd_vis_loopback_supported");
-	cy = MSet_Row("Audio source", "What the visualizer listens to");
+	cy = MSet_FilterRow("Audio source", "What the visualizer listens to", "snd_vis_source desktop loopback");
 	if (supported)
 	{
 		hit = MSet_Seg("mv_source", cy, "game mix|desktop audio", cvar("snd_vis_source") == 1 ? 1 : 0);
@@ -623,17 +683,21 @@ void() MSet_Online =
 {
 	local float cy, w, online;
 	online = (ms_consent >= FS_TERMS_ONLINE);
-	cy = MSet_Row("Online play", online ? "Lobbies, boards and story are on" : "Offline only until you accept");
+	cy = MSet_FilterRow("Online play", online ? "Lobbies, boards and story are on" : "Offline only until you accept", "privacy terms");
 	w = ceil(MT_Width("Privacy & online terms", 16, 0)) + 32;
 	// P1703 review 2: through F2's Terms page (Back returns here), not the bare first-boot screen
+	if (cy >= 0)
 	if (MT_Button("home_privacy", [mset_cx, cy], [w, MSET_CH], "Privacy & online terms")) { ui_f2_open("terms"); ui_f2_back = SCREEN_SETTINGS; }
 	MSet_PillAt(mset_cx + w + 12, cy, online ? "ONLINE" : "OFFLINE", online ? SUI_THEME_GOOD : SUI_THEME_WARN);
 	// F2's pages; Back there returns here (ui_f2_back).
-	cy = MSet_Row("Patch notes", "What changed in each build");
+	cy = MSet_FilterRow("Patch notes", "What changed in each build", "changelog");
+	if (cy >= 0)
 	if (MT_Button("set_notes", [mset_cx, cy], [96, MSET_CH], "Open")) { ui_f2_open("notes"); ui_f2_back = SCREEN_SETTINGS; }
-	cy = MSet_Row("Updates", "Check for and install a release");
+	cy = MSet_FilterRow("Updates", "Check for and install a release", "version");
+	if (cy >= 0)
 	if (MT_Button("set_updates", [mset_cx, cy], [96, MSET_CH], "Open")) { ui_f2_open("updates"); ui_f2_back = SCREEN_SETTINGS; }
-	cy = MSet_Row("Input journal", "Uploads for private anti-cheat review");
+	cy = MSet_FilterRow("Input journal", "Uploads for private anti-cheat review", "rec_hid_upload");
+	if (cy >= 0)
 	if (MT_Button("set_journal", [mset_cx, cy], [96, MSET_CH], "Open")) { ui_f2_open("journal"); ui_f2_back = SCREEN_SETTINGS; }
 	MSet_PillAt(mset_cx + 108, cy, cvar("rec_hid_upload") ? "UPLOADS ON" : "UPLOADS OFF", cvar("rec_hid_upload") ? SUI_THEME_GOOD : COL_DIM);
 };
@@ -643,18 +707,19 @@ void() MSet_Online =
 // The section rail, a panel at pos.
 void(vector pos, vector size) MSet_Rail =
 {
-	local float i, y, ih, on, hot;
+	local float i, j, y, ih, on, hot;
 	local string id, ver;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	sui_text('16 12 0', SZ_HEAD, "Settings", COL_ACCENT, 1, 0);
-	ih = (size_y >= 480) ? 52 : min(36, floor((size_y - 52) / MSET_COUNT) - 4);
+	ih = min(52, floor((size_y - 52) / MSET_COUNT) - 4);
 	y = 52;
-	for (i = 0; i < MSET_COUNT; i = i + 1)
+	for (j = 0; j < MSET_COUNT; j = j + 1)
 	{
+		i = MSet_Order(j);
 		id = sprintf("set_sec%g", i);
 		sui_action_element([8, y], [size_x - 16, ih], id, sui_noop);
-		on = (mset_sec == i);
+		on = (!mset_searching && mset_sec == i);
 		hot = sui_is_hovered(id);
 		// The subtitle is part of the target; only the section name is underlined.
 		UK_ChoiceLook([24, y + (ih >= 52 ? 4 : 0)], [size_x - 48, ih >= 52 ? 22 : ih],
@@ -674,13 +739,14 @@ void(vector pos, vector size) MSet_Rail =
 // Narrow: the sections as a wrapping row of buttons; returns the height used.
 float(float width) MSet_Strip =
 {
-	local float i, x, y, w;
+	local float i, j, x, y, w;
 	x = y = 0;
-	for (i = 0; i < MSET_COUNT; i = i + 1)
+	for (j = 0; j < MSET_COUNT; j = j + 1)
 	{
+		i = MSet_Order(j);
 		w = ceil(MT_Width(MSet_Name(i), 16, 0)) + 28;
 		if (x > 0 && x + w > width) { x = 0; y = y + MSET_CH + 6; }
-		if (UK_Seg(sprintf("set_sec%g", i), [x, y], [w, MSET_CH], MSet_Name(i), 16, mset_sec == i)) MSet_Open(i);
+		if (UK_Seg(sprintf("set_sec%g", i), [x, y], [w, MSET_CH], MSet_Name(i), 16, !mset_searching && mset_sec == i)) MSet_Open(i);
 		x = x + w + 6;
 	}
 	return y + MSET_CH;
@@ -688,13 +754,12 @@ float(float width) MSet_Strip =
 
 void(vector pos, vector size) MSet_Pane =
 {
-	local float top, page;
+	local float top, page, i;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
-	sui_text('16 12 0', SZ_HEAD, MSet_Name(mset_sec), COL_ACCENT, 1, 0);
-	sui_text('16 44 0', SZ_LABEL, ui_fit_text(MSet_Blurb(mset_sec), size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
+	MSet_Search(size_x);
 	top = 76;
-	if (mset_sec == MSET_RAGDOLL)
+	if (!mset_searching && mset_sec == MSET_RAGDOLL)
 	{
 		mset_cx = 16;
 		mset_cw = size_x - 32;
@@ -720,14 +785,25 @@ void(vector pos, vector size) MSet_Pane =
 	                      [0, mset_scrolling ? 14 : 0], 40);
 	mset_y = 0;
 	mset_rows = 0;
-	if (mset_sec == MSET_CONTROLS) MSet_Controls();
-	else if (mset_sec == MSET_AUDIO) MSet_Audio();
-	else if (mset_sec == MSET_SCENE) MSet_Scene();
-	else if (mset_sec == MSET_SPEED) MSet_Speed();
-	else if (mset_sec == MSET_SKY) MSet_Sky();
-	else if (mset_sec == MSET_RAGDOLL) MSet_Ragdoll();
-	else MSet_Online();
-	mset_contenth = mset_y - MSET_GAP;
+	for (i = 0; i < MSET_COUNT; i = i + 1)
+	{
+		mset_group = MSet_Order(i);
+		if (!mset_searching && mset_group != mset_sec) continue;
+		mset_heading = mset_searching;
+		if (mset_group == MSET_CONTROLS) MSet_Controls();
+		else if (mset_group == MSET_KEYS) MSet_Keys();
+		else if (mset_group == MSET_GFX) MSet_Graphics();
+		else if (mset_group == MSET_CHRISTMAS) MSet_Christmas();
+		else if (mset_group == MSET_AUDIO) MSet_Audio();
+		else if (mset_group == MSET_SCENE) MSet_Scene();
+		else if (mset_group == MSET_SPEED) MSet_Speed();
+		else if (mset_group == MSET_SKY) MSet_Sky();
+		else if (mset_group == MSET_RAGDOLL) MSet_Ragdoll();
+		else MSet_Online();
+	}
+	if (mset_searching && !mset_rows)
+		sui_text('4 12 0', SZ_LABEL, "No matching settings. Try another word.", COL_DIM, 1, 0);
+	mset_contenth = max(0, mset_y - MSET_GAP);
 	sui_scroll_view_end();
 	sui_pop_frame();
 };
@@ -735,11 +811,12 @@ void(vector pos, vector size) MSet_Pane =
 void(vector size) MSet_Draw =
 {
 	local float h;
+	mset_open = TRUE;
 	mt_fit_used = 0;                // MT_Place's per-frame cache slots, as MT_Draw resets them
 	if (menu_screen == SCREEN_VISUALS)
 		mset_sec = (mm_vispage == 1) ? MSET_SPEED : ((mm_vispage == 2) ? MSET_SKY : MSET_SCENE);
 	mset_content = size;
-	if (size_x >= 700)
+	if (size_x >= 700 && size_y >= 352)
 	{
 		mset_railw = bound(196, floor(size_x * 0.22), 250);
 		MSet_Rail('0 0 0', [mset_railw, size_y]);
@@ -757,6 +834,7 @@ void(vector size) MSet_Draw =
 
 void() MSet_Probe =
 {
+	print(sprintf("settings: search terms %g focus %g capture %g\n", mset_searching, sui_text_has_focus("set_search"), mset_key_capture));
 	if (mset_sec == MSET_RAGDOLL) print(sprintf("settings: ragdoll page %g\n", mset_ragpage));
 	if (mset_sec == MSET_SPEED) print(sprintf("settings: shader warm-up flags %g local %g\n", cvar_type("r_glsl_warm"), checkbuiltin(localcmd_local)));
 	print(sprintf("settings: screen %g section %g %s content %gx%g rail %g\n", menu_screen, mset_sec,
@@ -767,7 +845,7 @@ void() MSet_Probe =
 	              mset_scrolling, mset_stacked, mset_lw, mset_cx, mset_cw));
 };
 
-// ui_settings [controls|audio|scene|speed|sky|online|ragdoll|probe]
+// ui_settings [controls|keys|graphics|christmas|audio|scene|speed|sky|online|ragdoll|probe]
 void(string page) MSet_OpenRagdoll =
 {
 	MSet_Open(MSET_RAGDOLL);

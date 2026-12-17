@@ -28,6 +28,12 @@
 - Story and Events keep the live player count clear of the tabs.
 - Type stick and swing with either mouse button. Hits show a ragdoll to nearby viewers without moving or hurting the player. Timed runs are protected. The host or an authorized admin can use adminstick for twice the reach.
 
+### P2440 Search Settings before joining a map
+
+- Open Settings and press Tab or click the search box. Try `jump`, `shadow`, `xmas` or a console variable name, then change the setting right there. Esc clears the search.
+- Key bindings lets you replace a key, add another with +, or right-click to clear one. Adjust turn speed under Controls.
+- Graphics and Christmas now have their own sections. Set up effects, snow and decorations before you load a map. Your in-game menus use the same settings.
+
 ### P2439 Walking through portals
 
 - Land on the edge of a cube and your robot stays planted instead of falling in place or reaching for the floor below.

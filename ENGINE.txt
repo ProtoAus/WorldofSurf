@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2440: searchable main-menu settings, function-key binding, water capabilities and LateWarp controls (client and menu).
 # P2439: combined quarter-turn crossing, solid portal floor and posed body slices (client, server, plugins and reader).
 # P2438: linked-door fit, nested visibility, practice portal ledges and local legs (client, server and reader).
 # P2437: OpenGL snow streak controls for play and replay video (client engine, shaders, menu).
@@ -1169,7 +1170,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   29780f9277cd77c7fb72372d8076c890e5e25f15
+commit   2dfea5c1f116aec0114d0d4a265b65168bb4e436
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1181,7 +1182,7 @@ commit   29780f9277cd77c7fb72372d8076c890e5e25f15
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2439
+tag      patch-2440
 patch    2441
 # P2441: replay cameras, estimated turn speeds, ladder header and stick swings (QC only).
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).

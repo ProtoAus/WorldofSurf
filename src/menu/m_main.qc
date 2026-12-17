@@ -7008,6 +7008,8 @@ float() ui_sidebar_visible =
 	size = MH_ShellSize(ui_sidebar_canvas);
 	if (menu_screen == SCREEN_STORY && ste_open) return FALSE;
 	if (menu_screen == SCREEN_STATS && size_x < 860) return FALSE;
+	if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS || menu_screen == SCREEN_MUSIC)
+	if (size_x < 870 || size_y < 500) return FALSE;
 	if (MH_FocusWidth() && size_x < MH_FocusWidth() + 272) return FALSE;
 	if (menu_screen != SCREEN_CREATE) return TRUE;
 	return size_x >= 720 && size_y - (size_x < 900 ? 32 : 40) - 12 >= 440;
@@ -7015,6 +7017,9 @@ float() ui_sidebar_visible =
 void(vector size) MSet_Draw;            // P1638: m_settings.qc
 void(string arg) MSet_Command;
 void(string page) MSet_OpenRagdoll;
+void() MSet_Leave;
+string(string cmd) MSet_Key;
+float(float evtype, float scan, float ch) MSet_Input;
 void() MH_Poll;
 void() MH_Probe;
 float mh_mode, mh_modes_has;           // P1122: m_home.qc's, for ui_home_kind
@@ -8917,7 +8922,7 @@ void() m_init =
 	// Repair P731's level30 ui_updates bind too; menu commands reject that level.
 	// P823: F2 opens the journal panel (ui_journal); ui_updates was its name before.
 	if (checkbuiltin(localcmd_local))
-	if (getkeybind(K_F2) == "" || getkeybind(K_F2) == "menu_save" || getkeybind(K_F2) == "ui_updates")
+	if ((getkeybind(K_F2) == "" && MSet_Key("ui_journal") == "") || getkeybind(K_F2) == "menu_save" || getkeybind(K_F2) == "ui_updates")
 		localcmd_local("bind F2 ui_journal\n");
 	MVR_Recover();                      // P1747: settings a recording that never finished left behind
 	if (getkeybind(K_F8) == "")         // P1746: the map upload window (the service decides who may upload)
@@ -9270,6 +9275,8 @@ void(vector screensize) m_draw =
 		ui_tm_full = FALSE;             // P902: so the next entry opens on the summary and its box
 	}
 
+	if (menu_screen != SCREEN_SETTINGS && menu_screen != SCREEN_VISUALS) MSet_Leave();
+
 	// ROADMAP 9: the leaderboard panel lives only over the create screen.
 	if (menu_screen != SCREEN_CREATE)
 	if (Mlb_IsOpen())
@@ -9342,7 +9349,7 @@ void(vector screensize) m_draw =
 	else if (menu_screen == SCREEN_CHAT)
 		MC_Draw(screensize);
 	else if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS)
-		MSet_Draw(MH_ContentSize(screensize));
+		MSet_Draw(ui_sidebar_visible() ? MH_ContentSize(screensize) : screensize);
 	else if (menu_screen == SCREEN_STORY)
 		screen_story(ste_open ? screensize : MH_ContentSize(screensize));
 	else if (menu_screen == SCREEN_STATS)
@@ -9359,7 +9366,7 @@ void(vector screensize) m_draw =
 	else if (menu_screen == SCREEN_MUSIC)
 	{
 		menu_screen = SCREEN_VISUALS;
-		MSet_Draw(MH_ContentSize(screensize));
+		MSet_Draw(ui_sidebar_visible() ? MH_ContentSize(screensize) : screensize);
 	}
 	else
 	{
@@ -9431,6 +9438,7 @@ void() m_close =
 	MM_Close();
 
 	setkeydest(0);
+	MSet_Leave();
 	menu_active = FALSE;
 	sui_keys_forget();
 };
@@ -9465,6 +9473,8 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 	}
 	if (Unl_MenuInput(evtype, scanx))   // P2287: the unlock card's keys while it is up
 		return TRUE;
+	if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS)
+	if (MSet_Input(evtype, scanx, chary)) return TRUE;
 	if (evtype == IE_KEYDOWN && scanx == K_F2)
 	if (ms_consent >= FS_TERMS_VERSION)
 	{
@@ -9579,7 +9589,7 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 
 		/*
 		  ONE FIELD PER SCREEN, because that is how many there are: the create
-		  screen's search box and the name screen's name box, and no other screen
+		  and settings search boxes and the name screen's name box. No other screen
 		  has one at all (the address a create-screen join uses is picked from
 		  /lobbies.json, not typed -- ui_addr_ok validates what the directory gave
 		  it).  A ring over one element means "focus the field", and a screen with
@@ -9590,6 +9600,8 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 			id = "cs_search";
 		else if (menu_screen == SCREEN_NAME)
 			id = "nm_field";
+		else if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS)
+			id = "set_search";
 
 		if (id != "")
 			// Re-pressing TAB on a one-field screen re-claims that field, which is

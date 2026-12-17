@@ -90,26 +90,14 @@ string(float kind) Winter_Model =
 	return "";
 };
 
+#include "../shared/sh_xmasmigration.qc"
+
 void() Winter_Init =
 {
 	registercvar("r_christmas", "2", CVAR_ARCHIVE); // master gate; per-effect settings remain intact
 	registercvar("r_christmas_rev", "0", CVAR_ARCHIVE);
 	registercvar("r_christmas_date", "");
-	// Every archived cvar is saved, default or not (Cvar_WriteVariables), so nearly every config holds the
-	// old default "0": move that to auto once. A later explicit 0 sticks.
-	if (cvar("r_christmas_rev") < 2287)
-	{
-		if (!strcmp(cvar_string("r_christmas"), "0")) cvar_set("r_christmas", "2");
-		cvar_set("r_christmas_rev", "2287");
-	}
-	// P2293: 0.1.91 saved its archived snow defaults; move the ones that changed, where still at the old default.
-	if (cvar("r_christmas_rev") < 2293)
-	{
-		if (!strcmp(cvar_string("r_snow_px"), "1.7")) cvar_set("r_snow_px", "1.25");
-		if (!strcmp(cvar_string("r_snow_layers"), "2")) cvar_set("r_snow_layers", "1");
-		if (!strcmp(cvar_string("r_snow_sparkle"), "1")) cvar_set("r_snow_sparkle", "0.7");
-		cvar_set("r_christmas_rev", "2293");
-	}
+	Xmas_Migrate(cvar_set);
 	Xmas_Date();
 	registercvar("r_winter_props", "1", CVAR_ARCHIVE);
 	registercvar("r_colin_winter", "1", CVAR_ARCHIVE); // authored single-map theme; no global cvar writes
