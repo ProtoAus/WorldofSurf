@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2439 — noneuclidean on a matched engine and game
+
+- Jump onto the last sliver of a cube. Stand, strafe, jump and walk off; look for a real jump pose without the hips dipping towards the lower floor.
+- Walk slowly into the outside corner of a quarter turn. The clearance move and rotation should start together. Use fresh movement saves for linked-door maps.
+- Link a walk-in wall to a high wall with `portalgun_floor 1`. Crouch and strafe near both sides, reverse through it and walk clear. Compare `portalgun_floor 0`.
+- Watch a crossing from chase and from a second player, including through another portal. Check the robot, gun and feet at the rim in both renderers, particularly at speed and under network latency.
+
 ## 0.1.99+b105.p2438 — live 17 Dec 2026, 11:20 UTC
 
 - Start your usual launcher and check 0.1.99 in Map Info. Reconnect to a lobby, then check your settings, inventory and local runs. Both public launchers passed isolated installs without starting the game (Linux native, Windows under Wine). The in-game checks below still need your setup.

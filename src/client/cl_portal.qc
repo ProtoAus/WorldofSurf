@@ -161,6 +161,8 @@ vector(vector org, vector ang) FS_PortalTransformView =
 #define LPD_MAXLEVELS 5	// GLR_PortalDrawableAt: R_MAX_RECURSE-1
 float  lpd_offertime;
 entity lpd_nearhead;		// Offered root doors close enough to clip this frame
+entity lpd_doors;			// Bodies need both sides even when the eye faces away.
+.entity lpd_nextdoor;
 .entity lpd_nearnext;
 float  lpd_neyes;			// P1285: Portal_Offer's eye count, for Portal_EyesSee
 vector lpd_offereye, lpd_offerang;
@@ -571,6 +573,7 @@ void() Portal_Clear =
 		remove(e);
 		e = n;
 	}
+	lpd_doors = world;
 	vbsp_lpd_shown = 0;
 	vbsp_lpd_held = 0;
 	vbsp_apw_n = 0;
@@ -706,6 +709,8 @@ void() Portal_LoadForMap =
 		*/
 		e = spawn();
 		e.classname   = "vbsp_portal";
+		e.lpd_nextdoor = lpd_doors;
+		lpd_doors = e;
 		e.lpd_name    = nm;
 		e.origin      = stov(sorg);
 		e.lpd_partner = FS_PortalMapPartner(vbsp_lpd_map, nm, e.origin, pn);

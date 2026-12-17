@@ -72,7 +72,10 @@ static trace_t PM_PlayerTrace(vec3_t start,vec3_t end,unsigned int mask){
  trace_t t;int k;(void)mask;memset(&t,0,sizeof(t));
  if(sidetest){
   if(!traces++){t.plane.normal[1]=1;t.fraction=0;t.entnum=0;VectorCopy(start,t.endpos);}
-  else{t.fraction=sidetest==2?.5f:1;t.entnum=t.fraction<1?0:-1;VectorInterpolate(start,t.fraction,end,t.endpos);}
+  else if(traces==3 && sidetest>=3){
+   t.fraction=(400-start[0])/(end[0]-start[0]);t.entnum=sidetest==4?0:1;
+   t.plane.normal[0]=-1;VectorInterpolate(start,t.fraction,end,t.endpos);
+  }else{t.fraction=sidetest==2?.5f:1;t.entnum=t.fraction<1?0:-1;VectorInterpolate(start,t.fraction,end,t.endpos);}
   return t;
  }
  if(!traces++){t.plane.normal[1]=-1;t.fraction=(-536.25f-start[1])/(end[1]-start[1]);t.entnum=1;  // hull face meets the 0.25-deep door box
@@ -140,17 +143,18 @@ int main(void){
  char entities[4096];
  for(int n=127;n<=2047;n=2*n+1){
   snprintf(entities,sizeof(entities),"{\"message\" \"%0*d\" \"k\" \"two \\\"words\\\"\" \"angles\" \"0 0 -90\" \"classname\" \"linked_portal_door\"}",n,0);
-  Scan(entities);assert(SV_PMSrcVer(pin)==20 && SV_SourceVersion()==22);checks++;
+  Scan(entities);assert(SV_PMSrcVer(pin)==20 && SV_SourceVersion()==23);checks++;
  }
  Scan("{\"angles\" \"0 0 90\"}{\"classname\" \"linked_portal_door\"}");assert(sv.linkeddoors&&!sv.rolleddoors);checks++;
- Scan("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}");assert(SV_SourceVersion()==22&&SV_PMSrcVer(pin)==18);checks++;
+ Scan("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}");assert(SV_SourceVersion()==23&&SV_PMSrcVer(pin)==18);checks++;
  Scan("{\"classname\" \"linked_portal_door\"}{\"classname \" \"linked_portal_door\" {\"angles\" \"0 0 0\"} \"angles \" \"0 90 90\"}");assert(sv.rolleddoors);checks++;
  pin[0]=18;assert(SV_PMSrcVer(pin)==18);checks++;
  pin[0]=21;assert(SV_PMSrcVer(pin)==21);checks++;
  Scan("{\"message\" \"linked_portal_door\"}");assert(SV_PMSrcVer(pin)==18 && SV_SourceVersion()==18);checks++;
  pin[0]=22;assert(SV_PMSrcVer(pin)==18);checks++;
  Scan("{\"classname\" \"linked_portal_door\"}");assert(SV_PMSrcVer(pin)==22);checks++;
- pin[0]=23;assert(SV_PMSrcVer(pin)!=23);checks++;
+ pin[0]=23;assert(SV_PMSrcVer(pin)==23);checks++;
+ pin[0]=24;assert(SV_PMSrcVer(pin)!=24);checks++;
  // At the jamb, looking slightly into the side wall: no bypass of a
  // lateral obstruction, and no change to an old recording or a flat door.
  for(int v=21;v<=22;v++)for(int roll=0;roll<2;roll++)for(sidetest=1;sidetest<=2;sidetest++){
@@ -164,6 +168,20 @@ int main(void){
   else assert(!t.fraction&&t.endpos[1]==a[1]);
   checks++;
  }
+ // v23: no early sidestep, no half-commit on a blocked sweep or
+ // refused exit, and the very first crossing command transfers.
+ for(sidetest=1;sidetest<=5;sidetest++){
+  vec3_t a={399.96875f,-111.9971f,-511.96875f},b={400.2495f,-112.0792f,-511.96875f},original;
+  Setup(23);pmove.numphysent=2;blocked=sidetest==5;
+  physent_t *p=&pmove.physents[1];p->angles[1]=180;p->portalhalf[0]=p->portalhalf[1]=p->portalexitwidth=64;
+  p->origin[0]=400;p->origin[1]=-64;p->origin[2]=-448;p->portaltransform[2][2]=1;
+  if(sidetest==1)a[0]=399,b[0]=399.5f;
+  VectorCopy(b,original);t=PM_PlayerTracePortals(a,b,MASK_PLAYERSOLID,&took);
+  if(sidetest==3)assert(took>0 && took<1 && traces==4 && t.fraction==1);
+  else assert(!took && !memcmp(a,t.endpos,sizeof(a)) && !memcmp(b,original,sizeof(b)));
+  checks++;
+ }
+ blocked=0;
  // Independent partner dimensions: do not use the entering door's
  // half-width as the vertical space at the destination.
  Setup(22);sidetest=0;

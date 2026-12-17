@@ -189,6 +189,7 @@ vector(vector v) Body_Q32 =
 };
 
 float(float slot) QP_RemoteHidesBody;
+float(entity modelent, entity body, float slot) PG_SplitBody;
 void(entity b) QP_BodyWatch;    // cl_quakecrash.qc (P2294)
 float() Body_Predraw =
 {
@@ -307,6 +308,7 @@ float() Body_Predraw =
 		else Xmas_BodyCrash(self);
 		Inv_Draw(self, kit_y, Hats_Off(self.pb_slot - 1) ? 0 : kit_z, duck == 1, Xmas_HatOn(self.pb_slot - 1));   // P2287/P2294: off for a while after a crash
 	}
+	if (PG_SplitBody(self, self, self.pb_slot)) return PREDRAW_NEXT;
 	return PREDRAW_AUTOADD;
 };
 

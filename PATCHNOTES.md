@@ -28,6 +28,13 @@
 - Story and Events keep the live player count clear of the tabs.
 - Type stick and swing with either mouse button. Hits show a ragdoll to nearby viewers without moving or hurting the player. Timed runs are protected. The host or an authorized admin can use adminstick for twice the reach.
 
+### P2439 Walking through portals
+
+- Land on the edge of a cube and your robot stays planted instead of falling in place or reaching for the floor below.
+- A tight quarter-turn doorway now fits you through as you turn, without a separate sideways shove.
+- Watch a player step through a wall portal and see the same moving body on both sides. The chase camera follows through instead of switching to first person at the wall.
+- Solid wall portals have a flat floor, ceiling and sides. Walking out into midair no longer starts with a dip onto the curved rim. Use portalgun_floor 0 for the old eject mode.
+
 ## 0.1.99 2026-12-17
 
 ### P2438 Portal edges and first-person legs

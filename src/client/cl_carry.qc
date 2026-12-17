@@ -336,7 +336,7 @@ void(entity e) RM_ShowProp =
 	rm_prop.renderflags = RF_USEAXIS | (e.renderflags & RF_EXTERNALMODEL);
 	setorigin(rm_prop, pos + size * (f * offset_x + l * offset_y + u * offset_z));
 	v_forward = x * size; v_right = -y * size; v_up = z * size;
-	addentity(rm_prop);
+	PG_AddBody(rm_prop, e, e == qp_self ? player_localnum + 1 : e.pb_slot);
 	if (cltime < e.rm_flash && w == e.qp_weapon && cvar("cl_weapon_muzzleflash") > 0)
 	{
 		// On the three mounted CSS world models muzzle_flash sits directly

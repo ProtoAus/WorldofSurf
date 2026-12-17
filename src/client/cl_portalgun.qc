@@ -197,27 +197,150 @@ float() PG_BeginNearView =
 	return orig;
 };
 
-// The portal clips against the backing wall. Keep the local external
-// mesh on the room side of it even when the *eye* is deep in the hole.
-// Only the owner-visible pose moves, never the camera or collision.
-vector(entity body) PG_BodyLift =
+// The ordinary chase box starts inside the backing wall for the last
+// eight units. Keep its lateral extent but trim the wall-facing side of
+// the sweep at the mouth, just as for the player. Never skip a solid hit.
+float(entity gate, vector start, vector end, vector normal, float depth) PG_CameraSweep =
+{
+	local vector lo, hi;
+	lo = '-8 -8 -8'; hi = '8 8 8';
+	if (fabs(normal_x) > 0.99999)
+	{
+		if (normal_x > 0) lo_x = -min(depth, 8); else hi_x = min(depth, 8);
+	}
+	else if (fabs(normal_y) > 0.99999)
+	{
+		if (normal_y > 0) lo_y = -min(depth, 8); else hi_y = min(depth, 8);
+	}
+	else return FALSE;
+	// Ignore just this SOLID_PORTAL trigger (it extends 1.25 into the room).
+	tracebox(start, lo, hi, end, MOVE_NOMONSTERS, gate);
+	return !trace_startsolid && !trace_allsolid;
+};
+
+float(entity gate, vector eye, vector dest) PG_ChaseArm =
+{
+	local vector a, b, edge, start, ang, fwd;
+	local float near, far, dist, x, y;
+	if (!gate || !gate.lpd_ok || gate.lpd_ua_z < 0.99999 || gate.lpd_ub_z < 0.99999) return FALSE;
+	a = eye - gate.origin;
+	b = dest - gate.origin;
+	near = a * gate.lpd_fa;
+	far = b * gate.lpd_fa;
+	if (near < 0.03125 || min(near, far) >= 8) return FALSE;
+	edge = a;
+	if (far < 0) edge += (b - a) * (near / (near - far));
+	x = fabs(edge * gate.lpd_ra) + 8;
+	y = fabs(edge * gate.lpd_ua) + 8;
+	if (x > gate.lpd_hw || y > gate.lpd_hh) return FALSE;
+	if (gate.pg_visual && x*x/(PG_HW*PG_HW) + y*y/(PG_HH*PG_HH) > 1) return FALSE;
+	ang = getproperty(VF_ANGLES);
+	start = eye;
+	if (far < 0)
+	{
+		// After the player crosses, the camera stays in the previous
+		// room until the arm itself passes through the doorway.
+		if (!PG_CameraSweep(gate, eye, gate.origin + edge + gate.lpd_fa * 0.0625, gate.lpd_fa, 0)) return FALSE;
+		if (trace_fraction < 1) return FALSE;
+		start = gate.lpd_ob + FS_PortalRotate(gate, edge) + gate.lpd_fb * 0.0625;
+		dest = gate.lpd_ob + FS_PortalRotate(gate, b);
+		if (!PG_CameraSweep(gate.lpd_dst, start, dest, gate.lpd_fb, 0)) return FALSE;
+		dist = vlen(trace_endpos - (gate.lpd_ob + FS_PortalRotate(gate, a)));
+		makevectors(ang);
+		fwd = FS_PortalRotate(gate, v_forward);
+		ang_y = vectoyaw(fwd);
+	}
+	else
+	{
+		if (!PG_CameraSweep(gate, eye, dest, gate.lpd_fa, max(0, min(near, far) - 0.0625))) return FALSE;
+		dist = vlen(trace_endpos - eye);
+	}
+	if (dist < 26 || !surf_camera_view(start)) return FALSE;
+	qp_livecamera_dist = dist;
+	setproperty(VF_ORIGIN, trace_endpos);
+	setproperty(VF_ANGLES, ang);
+	return TRUE;
+};
+
+float(vector eye, vector dest) PG_ChaseView =
+{
+	if (!pg_accesswire || !cvar("vbsp_portal_render")) return FALSE;
+	if (PG_ChaseArm(pg_accesswire.pg_blue, eye, dest)) return TRUE;
+	return PG_ChaseArm(pg_accesswire.pg_orange, eye, dest);
+};
+
+// P2439: keep the real pose, including its held prop. Submit the part
+// behind the plane at the partner, in the same basis as the portal eye.
+// Do not apply the movement clearance nudge to either half of the skin.
+float(entity ent, vector src, vector normal, vector dst, vector x, vector y, vector z) addentity_portal = #0;
+
+float(entity gate, vector centre) PG_InDoor =
+{
+	local vector d;
+	local float depth;
+	if (!gate || !gate.lpd_ok) return FALSE;
+	d = centre - gate.origin;
+	depth = d * gate.lpd_fa;
+	return depth >= 0 && depth <= 32 && fabs(d * gate.lpd_ra) <= gate.lpd_hw && fabs(d * gate.lpd_ua) <= gate.lpd_hh;
+};
+
+entity(float slot, vector centre) PG_BodyGate =
+{
+	local entity wire, gate;
+	if ((!lpd_doors && !pg_wires) || !slot) return world;
+	if (slot == player_localnum + 1) wire = pg_accesswire;
+	else for (wire = pg_wires; wire; wire = wire.pg_nextwire)
+		if (wire.pg_slot == slot) break;
+	if (wire)
+	{
+		if (PG_InDoor(wire.pg_blue, centre)) return wire.pg_blue;
+		if (PG_InDoor(wire.pg_orange, centre)) return wire.pg_orange;
+	}
+	for (gate = lpd_doors; gate; gate = gate.lpd_nextdoor)
+		if (PG_InDoor(gate, centre)) return gate;
+	return world;
+};
+
+// Carry the current step through an upright link. Only bridge two poses
+// at its actual mouths and close in portal space. A respawn, unrelated
+// teleport or rolled landing still resets the feet as before.
+float(entity body, vector feet) PG_CarryPose =
 {
 	local entity gate;
-	local float i, depth, side, height;
-	local vector d;
-	if (!pg_accesswire || !cvar("vbsp_portal_render")) return '0 0 0';
-	for (i = 0; i < 2; ++i)
-	{
-		gate = i ? pg_accesswire.pg_orange : pg_accesswire.pg_blue;
-		if (!gate || !gate.lpd_ok || fabs(gate.lpd_fa_z) > 0.001) continue;
-		d = body.origin - gate.origin;
-		depth = d * gate.lpd_fa;
-		if (depth < 0 || depth >= 13) continue;
-		side = d * gate.lpd_ra / PG_HW;
-		height = d * gate.lpd_ua / PG_HH;
-		if (side*side + height*height < 1) return gate.lpd_fa * (13 - depth);
-	}
-	return '0 0 0';
+	local vector prev;
+	local float yaw;
+	gate = PG_BodyGate(body == qp_self ? player_localnum + 1 : body.pb_slot, body.qp_prevorg + '0 0 24');
+	if (!gate || gate.lpd_ua_z < 0.99999 || gate.lpd_ub_z < 0.99999) return FALSE;
+	prev = gate.lpd_ob + FS_PortalRotate(gate, body.qp_prevorg - gate.origin);
+	if (vlen(feet - prev) > 32 || (feet - gate.lpd_ob) * gate.lpd_fb < 0) return FALSE;
+	body.qp_prevorg = prev;
+	body.rm_plant_l = gate.lpd_ob + FS_PortalRotate(gate, body.rm_plant_l - gate.origin);
+	body.rm_plant_r = gate.lpd_ob + FS_PortalRotate(gate, body.rm_plant_r - gate.origin);
+	body.rm_drive = FS_PortalRotate(gate, body.rm_drive);
+	body.rm_travel = FS_PortalRotate(gate, body.rm_travel);
+	body.rm_flow = FS_PortalRotate(gate, body.rm_flow);
+	body.rm_lag = FS_PortalRotate(gate, body.rm_lag);
+	yaw = vectoyaw(FS_PortalRotate(gate, '1 0 0'));
+	body.rm_heading = QP_SignedAngle(body.rm_heading + yaw);
+	body.rm_turn_from = QP_SignedAngle(body.rm_turn_from + yaw);
+	// The ground probes belong to the old room.
+	body.rm_normal_l = body.rm_normal_r = '0 0 0';
+	return TRUE;
+};
+
+float(entity modelent, entity body, float slot) PG_SplitBody =
+{
+	local entity gate;
+	if (!body || (!pg_wires && !lpd_doors)) return FALSE;
+	gate = PG_BodyGate(slot, body.origin);
+	if (!gate || !cvar("vbsp_portal_render") || !checkbuiltin(addentity_portal)) return FALSE;
+	return addentity_portal(modelent, gate.origin, gate.lpd_fa, gate.lpd_ob,
+		FS_PortalRotate(gate, '1 0 0'), FS_PortalRotate(gate, '0 1 0'), FS_PortalRotate(gate, '0 0 1'));
+};
+
+void(entity modelent, entity body, float slot) PG_AddBody =
+{
+	if (!PG_SplitBody(modelent, body, slot)) addentity(modelent);
 };
 
 void() PG_DrawBackOutlines =

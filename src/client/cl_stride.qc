@@ -66,8 +66,15 @@ float(entity e, float side, vector sole, float renew, __inout vector normal) RM_
 		point = sole;
 		if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.65)
 		{
-			normal = trace_plane_normal;
-			point = trace_endpos;
+			// A boot over a ledge may see the floor below the supporting
+			// hull. Compare the plane at the uphill hull corner, not the
+			// hit height: even a steep continuous ramp can reach the hull.
+			d = trace_endpos - (e.origin - '0 0 24' * e.scale);
+			if (d * trace_plane_normal + 16 * (fabs(trace_plane_normal_x) + fabs(trace_plane_normal_y)) >= -PM_STEP_HEIGHT * trace_plane_normal_z)
+			{
+				normal = trace_plane_normal;
+				point = trace_endpos;
+			}
 		}
 		if (side > 0) { e.rm_probe_l = sole; e.rm_ground_l = point; e.rm_normal_l = normal; }
 		else { e.rm_probe_r = sole; e.rm_ground_r = point; e.rm_normal_r = normal; }

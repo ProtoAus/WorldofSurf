@@ -34,7 +34,8 @@ float(float w) WP_LegacyGun;
 void(entity e, float visible) RM_Equip;
 void(entity e, float pitch) RM_Grip;
 void(entity e) RM_ShowProp;
-vector(entity body) PG_BodyLift;
+void(entity modelent, entity body, float slot) PG_AddBody;
+float(entity body, vector feet) PG_CarryPose;
 void(entity e, vector look, float volume) RM_ShotFX;
 void() RM_ClearProps;
 #define QP_AXE 120
@@ -590,6 +591,11 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	e.angles = [0, look_y, 0];
 	dt = cltime - e.qp_dtbase;
 	delta = feet - e.qp_prevorg;
+	if (live && !e.rm_riding && e.qp_dtbase && dt > 0 && dt < 0.25 && delta * delta > 64 * 64 && PG_CarryPose(e, feet))
+	{
+		delta = feet - e.qp_prevorg;
+		reset = FALSE;
+	}
 	dist = vlen([delta_x, delta_y, 0]);
 	if (reset || !e.qp_dtbase || dt < 0 || dt > 0.35 || vlen(delta) > (e.rm_riding ? max(128, 3500 * dt) : (e.rm_tail ? max(128, 1600 * dt) : 128)))
 	{
@@ -624,8 +630,15 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	// walkable support for the pose only, never alter movement or its flags.
 	if (live && (e == qp_self || e == qp_ghost) && !e.rm_tail && !e.rm_riding && !grounded && pmove_vel_z == 0 && fabs(delta_z) < 3)
 	{
-		traceline(feet + '0 0 2', feet - '0 0 2.25', MOVE_NOMONSTERS, world);
-		if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.7) grounded = TRUE;
+		// At rest trust the server's hull contact: a rotated cube's last
+		// supporting corner can be outside the cosmetic collision mesh.
+		// During prediction gaps check the footprint, not just its centre.
+		if (getstatf(STAT_FS_FLAGS) & FL_ONGROUND) grounded = TRUE;
+		else
+		{
+			tracebox(feet + '0 0 2', PM_HULL_MINS, '16 16 1', feet - '0 0 2.25', MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, world);
+			if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.7) grounded = TRUE;
+		}
 	}
 	if (live && dt > 0 && (!grounded || e.rm_air > 0))
 	{
@@ -750,6 +763,7 @@ float() QP_Chase =
 	return quake_player_chase();
 };
 
+float(vector eye, vector dest) PG_ChaseView;
 float() QP_ApplyLiveView =
 {
 	local vector eye, dest;
@@ -765,6 +779,7 @@ float() QP_ApplyLiveView =
 	right = bound(-96, cvar("chase_right"), 96);
 	up = bound(-96, cvar("chase_up") - cvar("chase_down"), 96);
 	dest = eye - back * v_forward + right * v_right + [0, 0, up];
+	if (PG_ChaseView(eye, dest)) return TRUE;
 	tracebox(eye, '-8 -8 -8', '8 8 8', dest, MOVE_NOMONSTERS, world);
 	dest = trace_endpos;
 	dist = vlen(dest - eye);
@@ -2085,11 +2100,7 @@ void(float liveview) QP_SelfFrame =
 			}
 		}
 	}
-	if (!chase && !qp_house)
-	{
-		RM_Legs();
-		qp_self.origin = qp_self.origin + PG_BodyLift(qp_self);
-	}
+	if (!chase && !qp_house) RM_Legs();
 	if (Xmas_HatOn(player_localnum)) Xmas_HatQuake(qp_self);   // P2287
-	addentity(qp_self);
+	PG_AddBody(qp_self, qp_self, player_localnum + 1);
 };

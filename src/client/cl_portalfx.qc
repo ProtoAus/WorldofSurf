@@ -222,7 +222,7 @@ void(entity e) PG_DrawHeld =
 	gun.angles = ang;
 	makevectors(ang);
 	setorigin(gun, org + v_forward * 13 + v_right * 11 + '0 0 18');
-	if (checkpvs(eye, gun)) addentity(gun);
+	if (checkpvs(eye, gun)) PG_AddBody(gun, body, e.pg_slot);
 };
 
 void() PG_FXFrame =
@@ -263,7 +263,7 @@ void(float chase) PG_SelfFrame =
 	pg_self.alpha = 1;
 	Av_GhostDress(pg_self);
 	pg_self.renderflags = RF_EXTERNALMODEL;
-	addentity(pg_self);
+	PG_AddBody(pg_self, pg_self, player_localnum + 1);
 };
 
 void(vector scr, float cell, vector tint, float alpha) PG_ReticleCell =
