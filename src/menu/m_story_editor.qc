@@ -1,17 +1,19 @@
-// Story/Event catalogue editor, drawn in the existing Story pane using SUI.
-// An install signs only the exact JSON request; every write is checked by surfd.
-// One slot is 3 metadata fields + 4 requirements in the string buffer.
-#define STE_STRIDE 7
-float ste_L, ste_group, ste_req, ste_phase, ste_sent, ste_kind;
-float ste_buf, ste_count, ste_i, ste_off, ste_bulk, ste_confirm;
-float ste_dirty, ste_pending_group;  // 1: map draft, 2: group draft
-vector ste_scroll;
-string ste_rev, ste_payload, ste_hash, ste_notice;
+// The server owns the catalogue. Sign one revision-checked edit at a time.
+#define STE_STRIDE 7  // map, track, unlisted, four rules
+#define STE_MAP 0
+#define STE_GATE 1
+#define STE_BULK 2
+#define STE_ROW 54
+float ste_L, ste_group, ste_req, ste_phase, ste_sent, ste_kind, ste_pending_group;
+float ste_buf, ste_count, ste_listed, ste_i, ste_off, ste_bulk, ste_confirm;
+float ste_page, ste_dirty, ste_chapters, ste_picker, ste_reveal, ste_compact;
+vector ste_scroll, ste_chscroll, ste_results, ste_form;
+string ste_id, ste_rev, ste_payload, ste_hash, ste_notice;
 string ste_map, ste_track, ste_rule[4], ste_unlock, ste_batch;
 string ste_title, ste_counts, ste_missing, ste_tier, ste_saved_gate;
-string ste_mapquery, ste_suggest[3];
-float ste_mapscount;
-float ste_mapcur, ste_trackcur, ste_rulecur[4], ste_unlockcur, ste_batchcur;
+string ste_query, ste_filter;
+float ste_matches, ste_found, ste_generation;
+float ste_querycur, ste_trackcur, ste_rulecur[4], ste_unlockcur, ste_batchcur;
 
 string(float m) Ste_Medal =
 {
@@ -25,11 +27,25 @@ string(string s) Ste_Q =
 	return strcat("\"", s, "\"");
 };
 
-void(string note) Ste_Notice =
+void(string note) Ste_Notice = { Sty_Set(note, ste_notice); };
+
+float(float i) Ste_Empty =
 {
-	Sty_Set(note, ste_notice);
+	if (i >= ste_count) return TRUE;
+	return !strlen(bufstr_get(ste_buf, i * STE_STRIDE));
 };
 
+void() Ste_Search =
+{
+	Sty_Set("", ste_query);
+	ste_querycur = 0;
+	ste_generation = -1;
+	ste_picker = TRUE;
+	ste_results = '0 0 0';
+};
+
+// Restore every draft field together. A bulk edit must preserve the saved gate,
+// and a gate edit must never send a previously selected medal.
 void(float i) Ste_Select =
 {
 	local float m;
@@ -37,32 +53,38 @@ void(float i) Ste_Select =
 	Sty_Set(i < ste_count ? bufstr_get(ste_buf, i * STE_STRIDE) : "", ste_map);
 	Sty_Set(i < ste_count ? bufstr_get(ste_buf, i * STE_STRIDE + 1) : "0", ste_track);
 	ste_off = i < ste_count ? stof(bufstr_get(ste_buf, i * STE_STRIDE + 2)) : 0;
-	ste_mapcur = strlen(ste_map);
 	ste_trackcur = strlen(ste_track);
 	for (m = 0; m < 4; m++)
 	{
 		Sty_Set(i < ste_count ? bufstr_get(ste_buf, i * STE_STRIDE + 3 + m) : "", ste_rule[m]);
 		ste_rulecur[m] = strlen(ste_rule[m]);
 	}
-	ste_dirty = ste_confirm = FALSE;
+	Sty_Set(ste_saved_gate, ste_unlock);
+	ste_unlockcur = strlen(ste_unlock);
+	Sty_Set("", ste_batch);
+	ste_batchcur = ste_bulk = 0;
+	ste_form = '0 0 0';
+	ste_page = STE_MAP;
+	ste_chapters = ste_picker = ste_dirty = ste_confirm = FALSE;
+	if (Ste_Empty(i)) Ste_Search();
+	Ste_Notice("");
 };
 
 void(float kind, float chapter) Ste_Send =
 {
 	local float m;
-	local string body, rev;
+	local string body, gate;
 	if (ste_phase || clientstate() != 1 || !checkbuiltin(friends_sign)) return;
 	body = sprintf("{\"action\":\"%s\",\"list\":%s,\"chapter\":%.0f", kind == 0 ? "read" : kind == 1 ? "slot" : "group",
-	               Ste_Q(sty_lid[ste_L]), chapter);
+	               Ste_Q(ste_id), chapter);
 	if (kind)
 	{
-		rev = ste_rev;
-		body = strcat(body, ",\"rev\":", Ste_Q(rev));
+		body = strcat(body, ",\"rev\":", Ste_Q(ste_rev));
 		if (kind == 1)
 		{
-			if (ste_map == "" || strlen(ste_map) > 64) { Ste_Notice("Enter an exact map name."); return; }
+			if (!strlen(ste_map) || strlen(ste_map) > 64) { Ste_Notice("Choose a map from the library."); return; }
 			m = stof(ste_track);
-			if ((ste_track != "" && ste_track != ftos(m)) || m < 0 || m > 63 || floor(m) != m)
+			if (strcmp(ste_track, ftos(m)) || m < 0 || m > 63 || floor(m) != m)
 			{ Ste_Notice("Bonus must be a whole number from 0 to 63."); return; }
 			body = strcat(body, sprintf(",\"slot\":%.0f,\"track\":%.0f,\"off\":%.0f,\"map\":", ste_i, m, ste_off),
 			              Ste_Q(strtolower(ste_map)), ",\"rules\":[");
@@ -75,8 +97,10 @@ void(float kind, float chapter) Ste_Send =
 		}
 		else
 		{
-			if (strlen(ste_unlock) > 4 || strlen(ste_batch) > 160) { Ste_Notice("Check unlock or requirement length."); return; }
-			body = strcat(body, ",\"unlock\":", Ste_Q(ste_unlock), sprintf(",\"medal\":%.0f,\"rule\":", ste_bulk), Ste_Q(ste_batch));
+			gate = ste_page == STE_GATE ? ste_unlock : ste_saved_gate;
+			if (strlen(gate) > 4 || strlen(ste_batch) > 160) { Ste_Notice("Check unlock or requirement length."); return; }
+			body = strcat(body, ",\"unlock\":", Ste_Q(gate), sprintf(",\"medal\":%.0f,\"rule\":", ste_page == STE_BULK ? ste_bulk : -1),
+			              Ste_Q(ste_page == STE_BULK ? ste_batch : ""));
 		}
 	}
 	body = strcat(body, "}");
@@ -100,7 +124,7 @@ string(int node) Ste_Missing =
 {
 	local int a;
 	a = json_find_object_child(node, "missing");
-	return sprintf("rules needed: Bronze %g   Silver %g   Gold %g   Platinum %g",
+	return sprintf("Missing rules:  Bronze %g    Silver %g    Gold %g    Platinum %g",
 	       json_get_float(json_get_child_at_index(a, 0)), json_get_float(json_get_child_at_index(a, 1)),
 	       json_get_float(json_get_child_at_index(a, 2)), json_get_float(json_get_child_at_index(a, 3)));
 };
@@ -108,14 +132,14 @@ string(int node) Ste_Missing =
 float(float req, float code, string body) Ste_Reply =
 {
 	local int root, slots, o, rules, tier;
-	local float k, m, keep, reserved;
+	local float k, m, keep, reserved, page;
 	local string nonce, expires, ticket, proof, pub, sig, error, rev;
 	if (!ste_phase || req != ste_req) return FALSE;
 	root = json_parse(body);
 	if (!root || code || json_get_float(json_find_object_child(root, "ok")) != 1)
 	{
 		error = root ? json_get_string(json_find_object_child(root, "error")) : "";
-		Ste_Notice(error == "" ? sprintf("Editor unavailable (%g). Reload before retrying.", code) : error);
+		Ste_Notice(!strlen(error) ? sprintf("Editor unavailable (%g). Reload before retrying.", code) : error);
 		if (root) json_free(root);
 		ste_phase = ste_confirm = 0;
 		return TRUE;
@@ -148,36 +172,31 @@ float(float req, float code, string body) Ste_Reply =
 	}
 	ste_phase = 0;
 	rev = json_get_string(json_find_object_child(root, "rev"));
-	if (!MF_Hex(rev, 64)) { json_free(root); Ste_Notice("Invalid catalogue response."); return TRUE; }
+	slots = json_find_object_child(root, "slots");
+	if (!MF_Hex(rev, 64) || !slots || json_get_length(slots) > 256)
+	{ json_free(root); Ste_Notice("Invalid catalogue response. Reload this chapter."); return TRUE; }
 	Sty_Set(rev, ste_rev);
 	keep = ste_pending_group == ste_group ? ste_i : 0;
-	if (ste_pending_group != ste_group) ste_scroll = '0 0 0';
+	page = ste_kind ? ste_page : STE_MAP;
 	ste_group = ste_pending_group;
 	Sty_Set(json_get_string(json_find_object_child(root, "title")), ste_title);
 	o = json_find_object_child(root, "counts");
 	reserved = json_get_float(json_find_object_child(o, "reserved"));
-	Sty_Set(sprintf("%g map%s to add | %g listed | %g unlisted", reserved, reserved == 1 ? "" : "s",
-	                json_get_float(json_find_object_child(o, "listed")), json_get_float(json_find_object_child(o, "hidden"))), ste_counts);
+	ste_listed = json_get_float(json_find_object_child(o, "listed"));
+	Sty_Set(sprintf("%g listed  /  %g free  /  %g hidden", ste_listed, reserved,
+	                json_get_float(json_find_object_child(o, "hidden"))), ste_counts);
 	if (json_get_float(json_find_object_child(root, "tier_chapters")) > 1)
 	{
 		tier = json_find_object_child(root, "tier");
-		Sty_Set(sprintf("%s: %g maps to add across %g chapters", ste_title,
+		Sty_Set(sprintf("%s: %g free slots across %g chapters", ste_title,
 		        json_get_float(json_find_object_child(tier, "reserved")), json_get_float(json_find_object_child(root, "tier_chapters"))), ste_tier);
 	}
 	else Sty_Set("", ste_tier);
 	Sty_Set(Ste_Missing(o), ste_missing);
-	Sty_Set(json_get_string(json_find_object_child(root, "unlock")), ste_unlock);
-	if (!ste_group) Sty_Set("First chapter is open", ste_saved_gate);
-	else if (!strlen(ste_unlock)) Sty_Set("Automatic trophy unlock", ste_saved_gate);
-	else Sty_Set(sprintf("Unlock: %s %s", ste_unlock, stof(ste_unlock) == 1 ? "trophy" : "trophies"), ste_saved_gate);
-	ste_unlockcur = strlen(ste_unlock);
-	Sty_Set("", ste_batch);
-	ste_batchcur = 0;
-	ste_bulk = -1;
+	Sty_Set(json_get_string(json_find_object_child(root, "unlock")), ste_saved_gate);
 	if (ste_buf) buf_del(ste_buf);
 	ste_buf = buf_create();
-	slots = json_find_object_child(root, "slots");
-	ste_count = min(256, (float)json_get_length(slots));
+	ste_count = json_get_length(slots);
 	for (k = 0; k < ste_count; k++)
 	{
 		o = json_get_child_at_index(slots, k);
@@ -190,13 +209,14 @@ float(float req, float code, string body) Ste_Reply =
 	}
 	json_free(root);
 	Ste_Select(min(keep, ste_count));
+	ste_page = page;
+	ste_reveal = TRUE;
 	if (ste_kind)
 	{
-		Ste_Notice("Published. Player progress and unlocks update when the ladder refreshes.");
+		Ste_Notice("Published. Refreshing player progress and unlocks.");
 		Sty_Refresh();
 		Sty_AskList();
 	}
-	else Ste_Notice("");
 	return TRUE;
 };
 
@@ -204,56 +224,421 @@ float() Ste_Back =
 {
 	if (!ste_open) return FALSE;
 	if (ste_phase) return TRUE;
-	if (ste_dirty) { Ste_Notice("Use Discard & close to discard unpublished changes."); return TRUE; }
+	if (ste_confirm) { ste_confirm = FALSE; return TRUE; }
+	if (ste_chapters) { ste_chapters = FALSE; return TRUE; }
+	if (ste_page == STE_MAP && ste_picker && strlen(ste_map)) { ste_picker = FALSE; return TRUE; }
+	if (ste_dirty) { Ste_Notice("Discard or publish your draft before closing."); return TRUE; }
 	ste_open = FALSE;
 	return TRUE;
 };
 
-// Track draft edits so chapter/slot switching never silently discards them.
 void(string id, vector p, vector sz, __inout string s, __inout float cur, string placeholder) Ste_Field =
 {
 	local string old;
 	old = strcat(s, "");
 	ui_field(id, p, sz, s, cur, placeholder);
-	if (strcmp(old, s)) { ste_dirty = strstrofs(id, "ste_g_") == 0 ? 2 : 1; ste_confirm = FALSE; }
+	if (strcmp(old, s)) { ste_dirty = TRUE; Ste_Notice(""); }
 };
 
-void(vector pos, float width) Ste_MapSuggestions =
+// Global ladder indices include hidden and reserved slots. Editor requests
+// instead address a slot within a chapter, not a filtered row number.
+void(float L) Ste_Open =
 {
-	local float i, n;
-	local string query, name;
-	query = strtolower(ste_map);
-	if (strlen(query) < 2) return;
-	if (query != ste_mapquery || ste_mapscount != ms_count)
+	local float i;
+	ste_open = TRUE;
+	ste_L = L;
+	Sty_Set(sty_lid[L], ste_id);
+	ste_group = ste_i = 0;
+	if (sty_sel[L] < sty_nlv[L])
+	if (tokenize(bufstr_get(sty_lvinfo[L], sty_sel[L])) >= 2)
 	{
-		Sty_Set(query, ste_mapquery);
-		ste_mapscount = ms_count;
-		for (i = 0; i < 3; i++) Sty_Set("", ste_suggest[i]);
-		n = 0;
-		for (i = 0; i < ms_count && n < 3; i++)
+		ste_group = stof(argv(1));
+		for (i = 0; i < sty_sel[L]; i++)
+			if (tokenize(bufstr_get(sty_lvinfo[L], i)) >= 2)
+			if (stof(argv(1)) == ste_group) ste_i++;
+	}
+	ste_dirty = ste_chapters = ste_confirm = 0;
+	Sty_Set("", ste_rev);
+	Ste_Send(0, ste_group);
+};
+
+void(vector p, float w, string text, vector colour) Ste_Line =
+{
+	sui_text(p, SZ_LABEL, ui_fit_text(text, w, SZ_LABEL), colour, 1, 0);
+};
+
+float() Ste_Current =
+{
+	return strlen(sty_revision) == 12 && !strcmp(sty_revision, substring(ste_rev, 0, 12));
+};
+
+string(float j) Ste_Bar =
+{
+	local float n;
+	if (!j) return "Always open";
+	if (!Ste_Current()) return "Refresh ladder for threshold";
+	n = stof(bufstr_get(sty_chbar[ste_L], j));
+	return sprintf("%g %s", n, n == 1 ? "trophy" : "trophies");
+};
+
+void(vector p, vector size) Ste_List =
+{
+	local float k, i, row, track, hidden, total, active;
+	local vector rp, rs, scroll;
+	local string id, map, sub;
+	active = (!ste_dirty && !ste_confirm);
+	total = ste_chapters ? sty_nch[ste_L] : ste_count + 1;
+	scroll = ste_chapters ? ste_chscroll : ste_scroll;
+	if (ste_reveal) scroll_y = max(0, (ste_chapters ? ste_group : ste_i) - floor(size_y / STE_ROW / 2)) * STE_ROW;
+	ste_reveal = FALSE;
+	rp = '0 0 0';
+	rs = [size_x - 12, STE_ROW - 2];
+	sui_style_box(p, size, 8, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
+	sui_list_view_begin(ste_chapters ? "ste_groups" : "ste_slots", p + '1 1 0', size - '2 2 0', [rs_x, STE_ROW], total, scroll, [0, 10]);
+	for (k = sui_list_item(rp); k >= 0; k = sui_list_item(rp))
+	{
+		id = sprintf(ste_chapters ? "ste_ch%g" : "ste_slot%g", k);
+		if (active) sui_action_element(rp, rs, id, sui_noop);
+		if (active && sui_is_released(id))
+		{
+			if (ste_chapters) Ste_Send(0, k);
+			else Ste_Select(k);
+		}
+		if (k == (ste_chapters ? ste_group : ste_i)) sui_roundbox(rp, rs, 6, COL_ROW_SEL, 1);
+		else if (active && sui_is_hovered(id)) sui_roundbox(rp, rs, 6, COL_ROW_HOVER, 1);
+		if (ste_chapters)
+		{
+			Ste_Line(rp + '10 6 0', rs_x - 20, sprintf("Ch. %g   %s", k + 1, bufstr_get(sty_chtitle[ste_L], k)), COL_TEXT);
+			Ste_Line(rp + '10 28 0', rs_x - 20, Ste_Bar(k), COL_DIM);
+			continue;
+		}
+		if (k == ste_i && ste_page == STE_MAP && ste_dirty && strlen(ste_map))
+		{
+			Sty_Thumb(rp + '6 6 0', '72 40 0', ui_map_index(ste_map));
+			Ste_Line(rp + '86 6 0', rs_x - 92, sprintf("%g. %s", k + 1, ste_map), COL_TEXT);
+			Ste_Line(rp + '86 28 0', rs_x - 92, "Draft", SUI_THEME_WARN);
+			continue;
+		}
+		if (Ste_Empty(k))
+		{
+			Ste_Line(rp + '10 17 0', rs_x - 20, k == ste_count ? "+ Append new slot" : sprintf("%g.  Reserved slot", k + 1), COL_ACCENT);
+			continue;
+		}
+		i = k * STE_STRIDE;
+		map = bufstr_get(ste_buf, i);
+		track = stof(bufstr_get(ste_buf, i + 1));
+		hidden = stof(bufstr_get(ste_buf, i + 2));
+		row = ui_map_index(map);
+		Sty_Thumb(rp + '6 6 0', '72 40 0', row);
+		Ste_Line(rp + '86 6 0', rs_x - 92, sprintf("%g. %s", k + 1, map), COL_TEXT);
+		sub = track ? sprintf("Bonus %g", track) : "Main";
+		if (hidden) sub = strcat("Hidden / ", sub);
+		else if (row >= 0) sub = strcat(sub, " / ", Sty_Tier(row));
+		Ste_Line(rp + '86 28 0', rs_x - 92, sub, hidden ? SUI_THEME_WARN : COL_DIM);
+	}
+	sui_list_view_end();
+	if (ste_chapters) ste_chscroll = scroll;
+	else ste_scroll = scroll;
+};
+
+// Cache only row numbers, invalidating even on a same-size library reload.
+void(vector p, vector size) Ste_Picker =
+{
+	local float i, row, w;
+	local vector rp, rs;
+	local string name, id, query;
+	w = size_x;
+	Ste_Line(p, w, sprintf("Choose a map for slot %g", ste_i + 1), COL_ACCENT);
+	sui_reread_input();
+	ui_field("ste_map", p + '0 24 0', [w - 78, 30], ste_query, ste_querycur, "Search the map library...");
+	if (ui_button("ste_clear", p + [w - 72, 24], [72, 30], "Clear")) Ste_Search();
+	query = strtolower(ste_query);
+	if (ste_generation != ms_generation || strcmp(query, ste_filter))
+	{
+		if (!ste_matches) ste_matches = buf_create();
+		Sty_Set(query, ste_filter);
+		ste_generation = ms_generation;
+		ste_results = '0 0 0';
+		ste_found = 0;
+		for (i = 0; i < ms_count; i++)
 		{
 			name = strtolower(bufstr_get(ms_name, i));
-			if (name == query) { n = 0; Sty_Set("", ste_suggest[0]); break; }
-			if (strstrofs(name, query) >= 0) { Sty_Set(name, ste_suggest[n]); n++; }
+			if (strlen(query) && strstrofs(name, query) < 0) continue;
+			bufstr_set(ste_matches, ste_found, ftos(i));
+			ste_found++;
 		}
 	}
-	if (ste_suggest[0] == "") return;
-	sui_text(pos, SZ_LABEL, "Maps from the game library:", COL_DIM, 1, 0);
-	for (i = 0; i < 3 && ste_suggest[i] != ""; i++)
-		if (ui_button(sprintf("ste_hint%g", i), [pos_x, pos_y + 18 + i * 22], [width, 21],
-		              ui_fit_text(ste_suggest[i], width - 18, SZ_LABEL)))
+	Ste_Line(p + '0 64 0', w, ste_found ? sprintf("%g %s  /  Select a map to set medals", ste_found, ste_found == 1 ? "result" : "results") : "No matches. Check the name or refresh Maps.", COL_DIM);
+	rp = '0 0 0';
+	rs = [w - 12, STE_ROW - 2];
+	sui_list_view_begin("ste_library", p + '0 88 0', [w, size_y - 88], [rs_x, STE_ROW], ste_found, ste_results, [0, 10]);
+	for (i = sui_list_item(rp); i >= 0; i = sui_list_item(rp))
+	{
+		row = stof(bufstr_get(ste_matches, i));
+		name = bufstr_get(ms_name, row);
+		id = strcat("ste_pick_", name);
+		sui_action_element(rp, rs, id, sui_noop);
+		if (sui_is_hovered(id)) sui_roundbox(rp, rs, 6, COL_ROW_HOVER, 1);
+		Sty_Thumb(rp + '4 4 0', '80 45 0', row);
+		Ste_Line(rp + '94 6 0', rs_x - 100, name, COL_TEXT);
+		Ste_Line(rp + '94 28 0', rs_x - 100, Sty_Facts(row, TRUE), COL_DIM);
+		if (sui_is_released(id))
 		{
-			Sty_Set(ste_suggest[i], ste_map);
-			ste_mapcur = strlen(ste_map);
-			ste_confirm = FALSE;
+			if (!strlen(ste_map))
+			{
+				Sty_Set("finish", ste_rule[0]);
+				ste_rulecur[0] = 6;
+			}
+			Sty_Set(name, ste_map);
+			ste_picker = FALSE;
+			ste_dirty = ste_reveal = TRUE;
+			ste_form = '0 0 0';
+			Ste_Notice("");
 		}
+	}
+	sui_list_view_end();
+};
+
+void(float w) Ste_MapForm =
+{
+	local float row, m, y, empty, tw, start, quick;
+	local string detail;
+	empty = Ste_Empty(ste_i);
+	row = ui_map_index(ste_map);
+	tw = (w >= 500 && !ste_compact) ? 160 : 112;
+	Sty_Thumb('0 0 0', [tw, tw * 9 / 16], row);
+	Ste_Line([tw + 12, 2], w - tw - 12, sprintf("%g. %s", ste_i + 1, ste_map), COL_ACCENT);
+	detail = row < 0 ? "Not in local map library" : Sty_Facts(row, TRUE);
+	Ste_Line([tw + 12, 25], w - tw - 12, detail, COL_DIM);
+	if (empty)
+	{
+		if (ui_button("ste_change", [tw + 12, 48], [ste_compact ? 80 : 116, 26], ste_compact ? "Change" : "Change map")) Ste_Search();
+		if (ste_compact && w >= 390)
+		{
+			Ste_Line([w - 174, 52], 118, "0 main / bonus", COL_DIM);
+			Ste_Field("ste_track", [w - 52, 48], [52, 26], ste_track, ste_trackcur, "0");
+		}
+		else
+		{
+			Ste_Line('0 102 0', w - 76, "Track: 0 = main, 1-63 = bonus", COL_TEXT);
+			Ste_Field("ste_track", [w - 68, 96], [68, 28], ste_track, ste_trackcur, "0");
+		}
+	}
+	else
+	{
+		if (ui_button("ste_off", [tw + 12, 48], [80, 26], ste_off ? "Relist" : "Unlist"))
+		{ ste_off = !ste_off; ste_dirty = TRUE; Ste_Notice(""); }
+		detail = stof(ste_track) ? strcat("Bonus ", ste_track) : "Main track";
+		if (ste_compact) Ste_Line('214 52 0', w - 214, ste_off ? "Hidden" : detail, ste_off ? SUI_THEME_WARN : COL_DIM);
+		else Ste_Line('0 102 0', w, strcat(detail, ste_off ? "  /  Hidden - rules retained" : "  /  Listed"), ste_off ? SUI_THEME_WARN : COL_TEXT);
+	}
+	start = (ste_compact && (!empty || w >= 390)) ? 80 : 138;
+	y = start;
+	for (m = 0; m < 4; m++)
+	{
+		y = start + m * (ste_compact ? 29 : 36);
+		Sty_Pip([0, y + 6], m, strlen(ste_rule[m]) ? 1 : -1, 1);
+		Ste_Line([22, y + 5], 72, Ste_Medal(m), Sty_MedalCol(m));
+		Ste_Field(sprintf("ste_r%g", m), [96, y], [w - 172, ste_compact ? 25 : 30], ste_rule[m], ste_rulecur[m], "No medal");
+		quick = strlen(ste_rule[m]);
+		if (ui_button(sprintf("ste_quick%g", m), [w - 70, y], [70, ste_compact ? 25 : 30], quick ? "Clear" : "Finish"))
+		{
+			Sty_Set(quick ? "" : "finish", ste_rule[m]);
+			ste_rulecur[m] = strlen(ste_rule[m]);
+			ste_dirty = TRUE;
+			Ste_Notice("");
+		}
+	}
+	Ste_Line([0, y + 36], w, "Examples: finish, time 1:20, nofail, rank 10", COL_DIM);
+	Ste_Line([0, y + 60], w, "Blank clears a medal. Use soon to reserve it.", COL_DIM);
+};
+
+// Match surfd's percentage base: best live medal on each timed course
+// in earlier chapters, excluding events outside their window.
+float() Ste_Available =
+{
+	local float i, m, points, elapsed;
+	elapsed = time - sty_lrecv;
+	points = 0;
+	for (i = 0; i < sty_nlv[ste_L]; i++)
+	{
+		if (tokenize(bufstr_get(sty_lvinfo[ste_L], i)) < 15) continue;
+		if (stof(argv(1)) >= ste_group) break;
+		if (!stof(argv(2))) continue;
+		if (stof(argv(9)) && (elapsed < stof(argv(10)) || elapsed >= stof(argv(11)))) continue;
+		for (m = 3; m >= 0; m--)
+			if (!stof(argv(m == 3 ? 13 : 6 + m))) { points += m + 1; break; }
+	}
+	return points;
+};
+
+void(float w) Ste_GateForm =
+{
+	local float available, pct, reward, target;
+	local string line;
+	Ste_Line('0 0 0', w, strcat("Current gate: ", Ste_Bar(ste_group)), COL_ACCENT);
+	if (ste_group)
+	{
+		Ste_Line('0 32 0', w, "Trophies needed to open this chapter", COL_TEXT);
+		Ste_Field("ste_g_unlock", '0 58 0', [w - 128, 32], ste_unlock, ste_unlockcur, "Automatic");
+		if (ui_button("ste_auto", [w - 120, 58], [120, 32], "Automatic", !strlen(ste_unlock)))
+		{ Sty_Set("", ste_unlock); ste_unlockcur = 0; ste_dirty = TRUE; Ste_Notice(""); }
+		ste_dirty = (strcmp(ste_unlock, ste_saved_gate) != 0);
+		if (Ste_Current())
+		{
+			available = Ste_Available();
+			pct = sty_pct[ste_L];
+			target = ceil(available * pct / 100);
+			Ste_Line('0 105 0', w, sprintf("Auto: %g%% of %g earlier trophies = %g", pct, available, target), COL_DIM);
+			if (strlen(ste_unlock)) target = stof(ste_unlock);
+			if (target > available) Ste_Line('0 130 0', w, "Above all currently offered earlier trophies.", SUI_THEME_WARN);
+			else if (!target) Ste_Line('0 130 0', w, "Zero gates do not grant chapter rewards.", SUI_THEME_WARN);
+			else Ste_Line('0 130 0', w, sprintf("Proposed gate: %g trophies", target), COL_PLAY);
+		}
+		else Ste_Line('0 105 0', w, "Ladder changed. Refresh for an estimate.", SUI_THEME_WARN);
+	}
+	else Ste_Line('0 34 0', w, "The first chapter has no trophy requirement.", COL_DIM);
+	reward = Sty_Reward(ste_L, ste_group);
+	if (reward)
+	{
+		Unl_Icon(reward, '0 166 0', 44, Unl_Tint(reward, 0));
+		line = reward == CAN_RED ? "Starter item" : reward == 13 ? "First Events medal" : "Chapter reward";
+		Ste_Line('56 166 0', w - 56, line, COL_DIM);
+		Ste_Line('56 189 0', w - 56, Unl_Name(reward), COL_TEXT);
+	}
+	else Ste_Line('0 166 0', w, "No item assigned to this chapter.", COL_DIM);
+	Ste_Line('0 222 0', w, "Earlier chapters must also be open.", COL_DIM);
+};
+
+void(float w) Ste_BulkForm =
+{
+	local float m, bw;
+	Ste_Line('0 0 0', w, sprintf("Edit one medal on all %g listed maps", ste_listed), COL_ACCENT);
+	Ste_Line('0 24 0', w, ste_missing, COL_DIM);
+	bw = floor((w - 6) / 2);
+	for (m = 0; m < 4; m++)
+		if (ui_button(sprintf("ste_bulk%g", m), [(m % 2) * (bw + 6), 50 + floor(m / 2) * 36], [bw, 30], Ste_Medal(m), ste_bulk == m))
+		{ ste_bulk = m; ste_dirty = TRUE; Ste_Notice(""); }
+	Ste_Field("ste_g_batch", '0 124 0', [w, 32], ste_batch, ste_batchcur, "Example: time 1:30 or finish");
+	Ste_Line('0 164 0', w, strlen(ste_batch) ? "Replaces this rule on every listed map." : "Blank clears this medal on every listed map.", SUI_THEME_WARN);
+	Ste_Line('0 192 0', w, "Hidden maps and trophy gates stay unchanged.", COL_DIM);
+};
+
+void(float w) Ste_Review =
+{
+	local float m;
+	local string line;
+	Ste_Line('0 0 0', w, "Review changes to player progress", SUI_THEME_WARN);
+	if (ste_page == STE_MAP)
+	{
+		line = Ste_Empty(ste_i) ? "Add" : ste_off ? "Save hidden" : "Save listed";
+		Ste_Line('0 28 0', w, sprintf("%s: %s", line, ste_map), COL_TEXT);
+		Ste_Line('0 52 0', w, sprintf("Slot %g  /  %s", ste_i + 1, stof(ste_track) ? strcat("Bonus ", ste_track) : "Main track"), COL_DIM);
+		for (m = 0; m < 4; m++)
+			Ste_Line([0, 80 + m * 24], w, strcat(Ste_Medal(m), ":  ", strlen(ste_rule[m]) ? ste_rule[m] : "None"), Sty_MedalCol(m));
+	}
+	else if (ste_page == STE_GATE)
+	{
+		Ste_Line('0 36 0', w, strcat("From: ", strlen(ste_saved_gate) ? strcat(ste_saved_gate, " trophies") : "Automatic"), COL_DIM);
+		Ste_Line('0 64 0', w, strcat("To: ", strlen(ste_unlock) ? strcat(ste_unlock, " trophies") : "Automatic"), COL_TEXT);
+		Ste_Line('0 96 0', w, "No medal rules will be changed.", COL_DIM);
+	}
+	else
+	{
+		Ste_Line('0 36 0', w, sprintf("%s %s on %g listed maps", strlen(ste_batch) ? "Replace" : "Clear", Ste_Medal(ste_bulk), ste_listed), SUI_THEME_WARN);
+		Ste_Line('0 64 0', w, ste_batch, COL_TEXT);
+		Ste_Line('0 96 0', w, "No trophy gate will be changed.", COL_DIM);
+	}
+};
+
+void(vector p, vector size) Ste_Detail =
+{
+	local float w, height, m, bw, page, n;
+	local vector foot;
+	local string label;
+	bw = floor((size_x - 12) / 3);
+	page = ste_page;
+	for (m = 0; m < 3; m++)
+	{
+		label = m == STE_MAP ? "Map" : m == STE_GATE ? "Unlock" : "Bulk rules";
+		if (ui_button(sprintf("ste_page%g", m), p + [m * (bw + 6), 0], [bw, 30], label, ste_page == m))
+		{
+			if (ste_dirty || ste_confirm) Ste_Notice("Finish or discard the draft before switching tabs.");
+			else { page = m; ste_form = '0 0 0'; Ste_Notice(""); }
+		}
+	}
+	ste_page = page;
+	p_y += 38;
+	size_y -= 38;
+	foot = p + [0, size_y - 32];
+	if (ste_dirty) size_y -= 38;
+	if (ste_confirm)
+	{
+		sui_scroll_view_begin("ste_review", p, size, [size_x - 12, 174], ste_form, [0, 10]);
+		Ste_Review(size_x - 12);
+		sui_scroll_view_end();
+		// The second click must move: double-clicking Review is not approval.
+		if (ui_button("ste_cancel", foot + [size_x - 104, 0], [104, 32], "Back")) { ste_confirm = FALSE; Ste_Notice(""); }
+		if (ui_button("ste_publish", foot, [166, 32], "Publish changes", TRUE))
+		{
+			ste_confirm = FALSE;
+			Ste_Send(ste_page == STE_MAP ? 1 : 2, ste_group);
+		}
+		return;
+	}
+	if (ste_page == STE_MAP && ste_picker)
+	{
+		Ste_Picker(p, size);
+		if (strlen(ste_map))
+		if (ui_button("ste_keep", foot, [138, 32], "Keep selection")) ste_picker = FALSE;
+		return;
+	}
+	w = size_x - 12;
+	height = ste_page == STE_MAP ? 336 : ste_page == STE_GATE ? 288 : 248;
+	if (ste_compact && ste_page == STE_MAP && (!Ste_Empty(ste_i) || w >= 390)) height = 248;
+	sui_scroll_view_begin("ste_form", p, size, [w, height], ste_form, [0, 10]);
+	// Hovered scroll views consume the input queue when checking the wheel.
+	sui_reread_input();
+	if (ste_page == STE_MAP) Ste_MapForm(w);
+	else if (ste_page == STE_GATE) Ste_GateForm(w);
+	else Ste_BulkForm(w);
+	sui_scroll_view_end();
+	if (!ste_dirty) return;
+	if (ui_button("ste_discard", foot, [104, 32], "Discard"))
+	{
+		Ste_Select(ste_i);
+		ste_page = page;
+		return;
+	}
+	label = ste_page == STE_MAP ? "Review map" : ste_page == STE_GATE ? "Review gate" : "Review bulk edit";
+	if (ui_button("ste_review_edit", foot + [size_x - 166, 0], [166, 32], label, TRUE))
+	{
+		if (ste_page == STE_MAP && Ste_Empty(ste_i))
+		{
+			for (n = 0; n < ste_count; n++)
+			if (!strcmp(ste_map, bufstr_get(ste_buf, n * STE_STRIDE)))
+			if (stof(ste_track) == stof(bufstr_get(ste_buf, n * STE_STRIDE + 1)))
+			{
+				Ste_Notice(sprintf("This track is already in slot %g. Discard and edit it there.", n + 1));
+				return;
+			}
+		}
+		if (ste_page == STE_GATE && strlen(ste_unlock))
+		{
+			n = stof(ste_unlock);
+			if (n < 0 || n > 9999 || floor(n) != n || strcmp(ftos(n), ste_unlock))
+			{ Ste_Notice("Enter a whole number from 0 to 9999, or choose Automatic."); return; }
+		}
+		ste_confirm = TRUE;
+		ste_form = '0 0 0';
+		Ste_Notice("");
+	}
 };
 
 float(vector size, float L) Ste_Draw =
 {
-	local vector pos, rp, rs;
-	local float k, m, n, left, y, fy, bv;
-	local string id, line, map;
+	local float left, k, h, listheight;
+	local string line;
 	if (ste_phase && time - ste_sent > STY_WAIT)
 	{
 		ste_phase = ste_confirm = 0;
@@ -266,122 +651,68 @@ float(vector size, float L) Ste_Draw =
 	}
 	if (!ste_open)
 	{
+		if (L < 0 || L >= sty_n) return FALSE;  // Players is not a ladder.
 		if (sty_nch[L])
-		if (ui_button("ste_open", [size_x - 154, 48], [138, 28], "Edit catalogue"))
-		{
-			ste_open = TRUE;
-			ste_L = L; ste_group = ste_i = 0;
-			sty_tab = L;
-			ste_scroll = '0 0 0';
-			ste_dirty = ste_confirm = 0;
-			Sty_Set("", ste_rev);
-			Ste_Send(0, 0);
-		}
+		if (ui_button("ste_open", [size_x - 154, 48], [138, 28], "Edit catalogue")) Ste_Open(L);
 		return FALSE;
 	}
+	if (L != ste_L)
+	{
+		if (!ste_phase && !ste_dirty) { ste_open = FALSE; return FALSE; }
+		if (ste_dirty) Ste_Notice("Discard or publish your draft before switching ladders.");
+		sty_tab = ste_L;
+	}
 	L = ste_L;
-	if (!ste_phase)
-	if (ui_button("ste_close", [size_x - 174, 46], [158, 30], ste_dirty ? "Discard & close" : "Close editor"))
-	{
-		ste_open = ste_dirty = FALSE;
-		return TRUE;
-	}
-	line = sprintf("%s editor | Chapter %g of %g", sty_ltitle[L], ste_group + 1, sty_nch[L]);
-	sui_text([16, 82], SZ_HEAD, ui_fit_text(line, size_x - 32, SZ_HEAD), COL_ACCENT, 1, 0);
-	if (!ste_phase && !ste_dirty && ste_group > 0)
-		if (ui_button("ste_prev", [16, 112], [78, 28], "Previous")) Ste_Send(0, ste_group - 1);
-	if (!ste_phase && !ste_dirty && ste_group + 1 < sty_nch[L])
-		if (ui_button("ste_next", [100, 112], [76, 28], "Next")) Ste_Send(0, ste_group + 1);
-	if (!ste_phase)
-		if (ui_button("ste_reload", [182, 112], [142, 28], ste_dirty ? "Discard & reload" : "Reload chapter")) Ste_Send(0, ste_group);
-	line = strlen(ste_title) ? strcat(ste_title, " | ", ste_saved_gate) : ste_saved_gate;
-	sui_text([332, 117], SZ_LABEL, ui_fit_text(line, size_x - 348, SZ_LABEL), COL_TEXT, 1, 0);
-	sui_text([16, size_y - 30], SZ_LABEL, ui_fit_text(ste_notice, size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
-	if (ste_rev == "") return TRUE;
-	if (size_x < 560 || size_y < 470)
-	{
-		sui_text([16, 158], SZ_LABEL, "Use a larger window or reduce UI scale to edit this chapter.", COL_DIM, 1, 0);
-		return TRUE;
-	}
-	left = floor((size_x - 44) * 0.43);
-	fy = size_y - 42;
-	sui_text([16, 151], SZ_LABEL, ui_fit_text(ste_counts, size_x - 32, SZ_LABEL), COL_TEXT, 1, 0);
-	if (ste_tier != "")
-	{
-		k = stringwidth(ste_counts, TRUE, SZ_LABEL) + 36;
-		sui_text([k, 151], SZ_LABEL, ui_fit_text(ste_tier, size_x - k - 16, SZ_LABEL), COL_TEXT, 1, 0);
-	}
-	sui_text([16, 174], SZ_LABEL, ui_fit_text(ste_missing, size_x - 32, SZ_LABEL), COL_DIM, 1, 0);
-	sui_style_box([16, 200], [left, fy - 200], 9, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
-	rp = '0 0 0';
-	sui_list_view_begin("ste_slots", [17, 201], [left - 2, fy - 202], [left - 16, 28], ste_count + 1, ste_scroll, [0, 10]);
-	for (k = sui_list_item(rp); k > -1; k = sui_list_item(rp))
-	{
-		rs = [left - 16, 28];
-		id = sprintf("ste_slot%g", k);
-		if (!ste_phase && !ste_dirty) sui_action_element(rp, rs, id, sui_noop);
-		if (!ste_phase && !ste_dirty && sui_is_released(id)) Ste_Select(k);
-		if (k == ste_i || sui_is_hovered(id)) sui_roundbox(rp, rs, 5, k == ste_i ? COL_ROW_SEL : COL_ROW_HOVER, 1);
-		map = k < ste_count ? bufstr_get(ste_buf, k * STE_STRIDE) : "";
-		bv = k < ste_count ? stof(bufstr_get(ste_buf, k * STE_STRIDE + 1)) : 0;
-		line = k == ste_count ? "+ Append new map" : sprintf("%g. %s%s%s", k + 1,
-		        map == "" ? "Reserved slot" : map, bv ? sprintf(" [B%g]", bv) : "",
-		        stof(bufstr_get(ste_buf, k * STE_STRIDE + 2)) ? " (unlisted)" : "");
-		sui_text(rp + '6 5 0', SZ_LABEL, ui_fit_text(line, rs_x - 12, SZ_LABEL), COL_TEXT, 1, 0);
-	}
-	sui_list_view_end();
-	pos = [left + 28, 200];
-	n = size_x - pos_x - 16;
-	y = pos_y;
+	line = sprintf("%s  /  Chapter %g of %g", sty_ltitle[L], ste_group + 1, sty_nch[L]);
+	if (strlen(ste_rev) && strcmp(ste_title, sprintf("Chapter %g", ste_group + 1))) line = strcat(line, "   ", ste_title);
+	sui_text([16, 12], SZ_HEAD, ui_fit_text(line, size_x - 294, SZ_HEAD), COL_ACCENT, 1, 0);
+	Ste_Line([16, size_y - 30], size_x - 32, strlen(ste_notice) ? ste_notice : ste_dirty ? "Unpublished changes" : ste_tier, ste_dirty ? SUI_THEME_WARN : COL_DIM);
 	if (ste_phase) return TRUE;
-	if (ste_dirty != 2)
+	if (ui_button("ste_close", [size_x - 136, 10], [120, 30], "Close editor")) { Ste_Back(); return TRUE; }
+	if (L >= sty_n || strcmp(ste_id, sty_lid[L])) { ste_open = FALSE; return TRUE; }
+	if (!ste_dirty)
+	if (ui_button("ste_reload", [size_x - 236, 10], [92, 30], "Reload"))
 	{
-	if (ste_i < ste_count && bufstr_get(ste_buf, ste_i * STE_STRIDE) != "")
-	{
-		line = ste_track == "0" ? ste_map : sprintf("%s | bonus %s", ste_map, ste_track);
-		sui_text([pos_x, y + 5], SZ_LABEL, ui_fit_text(line, n - 106, SZ_LABEL), COL_TEXT, 1, 0);
-		if (ui_button("ste_off", [pos_x + n - 101, y], [101, 26], ste_off ? "Relist" : "Unlist"))
-		{ ste_off = !ste_off; ste_dirty = 1; ste_confirm = 0; }
-	}
-	else
-	{
-		Ste_Field("ste_map", [pos_x, y], [n - 74, 26], ste_map, ste_mapcur, "Type to find a server map");
-		Ste_Field("ste_track", [pos_x + n - 68, y], [68, 26], ste_track, ste_trackcur, "Bonus");
-	}
-	y += 30;
-	for (m = 0; m < 4; m++)
-	{
-		sui_text([pos_x, y + 4], SZ_LABEL, Ste_Medal(m), Sty_MedalCol(m), 1, 0);
-		Ste_Field(sprintf("ste_r%g", m), [pos_x + 76, y], [n - 76, 24], ste_rule[m], ste_rulecur[m], "Empty, soon, finish, time 1:00.000...");
-		y += 27;
-	}
-	if (ui_button("ste_save_map", [pos_x, y], [160, 26], ste_confirm == 1 ? "Confirm map change" : "Publish map", TRUE))
-	{
-		if (ste_confirm == 1) Ste_Send(1, ste_group);
-		else { ste_confirm = 1; Ste_Notice("Publishing changes player progress. Click again to confirm."); }
-	}
-	}
-	y = pos_y + 174;
-	if (ste_dirty == 1)
-	{
-		if (ste_i == ste_count || bufstr_get(ste_buf, ste_i * STE_STRIDE) == "")
-			Ste_MapSuggestions([pos_x, y], n);
-		else sui_text([pos_x, y], SZ_LABEL, "Publish or discard the map draft to edit the chapter.", COL_DIM, 1, 0);
+		Ste_Send(0, ste_group);
+		Sty_AskList();
 		return TRUE;
 	}
-	if (ste_group)
-		Ste_Field("ste_g_unlock", [pos_x, y], [n, 24], ste_unlock, ste_unlockcur, "Unlock trophies (empty = automatic)");
-	else sui_text([pos_x, y + 4], SZ_LABEL, "First chapter is always open", COL_DIM, 1, 0);
-	y += 27;
-	if (ui_button("ste_bulk", [pos_x, y], [110, 24], ste_bulk < 0 ? "Unlock only" : Ste_Medal(ste_bulk)))
-	{ ste_bulk = ste_bulk == 3 ? -1 : ste_bulk + 1; ste_dirty = 2; ste_confirm = 0; }
-	if (ste_bulk >= 0)
-		Ste_Field("ste_g_batch", [pos_x + 116, y], [n - 116, 24], ste_batch, ste_batchcur, "Rule for all listed maps (empty clears)");
-	y += 27;
-	if (ui_button("ste_save_group", [pos_x, y], [176, 26], ste_confirm == 2 ? "Confirm chapter change" : "Publish chapter", TRUE))
+	if (!strlen(ste_rev)) return TRUE;
+	if (size_x < 600 || size_y < 320)
 	{
-		if (ste_confirm == 2) Ste_Send(2, ste_group);
-		else { ste_confirm = 2; Ste_Notice("This affects the whole chapter. Click again to confirm."); }
+		Ste_Line('16 88 0', size_x - 32, "Use a larger window or reduce UI scale to edit.", COL_DIM);
+		if (ste_dirty)
+		if (ui_button("ste_small_discard", '16 124 0', '150 32 0', "Discard draft")) Ste_Select(ste_i);
+		return TRUE;
 	}
+	ste_compact = size_y < 510;
+	left = min(410, floor((size_x - 48) * 0.39));
+	h = size_y - 36;
+	if (!ste_dirty)
+	{
+		if (ste_group > 0)
+		if (ui_button("ste_prev", '16 54 0', '40 30 0', "<")) Ste_Send(0, ste_group - 1);
+		if (ui_button("ste_chapters", '62 54 0', [left - 92, 30], ste_chapters ? "Show slots" : "Chapters", ste_chapters))
+		{ ste_chapters = !ste_chapters; ste_reveal = TRUE; }
+		if (ste_group + 1 < sty_nch[L])
+		if (ui_button("ste_next", [left - 24, 54], '40 30 0', ">")) Ste_Send(0, ste_group + 1);
+	}
+	else Ste_Line('16 60 0', left, sprintf("Chapter %g  /  Draft in progress", ste_group + 1), COL_DIM);
+	if (ste_phase) return TRUE;
+	Ste_Line('16 98 0', left, ste_chapters ? "Choose a chapter" : ste_counts, COL_TEXT);
+	listheight = h - 122;
+	if (!ste_chapters && !ste_dirty)
+	{
+		listheight -= 40;
+		if (ui_button("ste_add", [16, h - 32], [left, 32], "+ Add map", TRUE))
+		{
+			for (k = 0; k < ste_count; k++) if (Ste_Empty(k)) break;
+			Ste_Select(k);
+			ste_reveal = TRUE;
+		}
+	}
+	if (ste_dirty) ste_chapters = FALSE;
+	Ste_List('16 122 0', [left, listheight]);
+	if (!ste_phase) Ste_Detail([left + 32, 54], [size_x - left - 48, h - 54]);
 	return TRUE;
 };

@@ -34,7 +34,7 @@ float sty_canedit;
 float(float req, float code, string body) Ste_Reply;
 float(vector size, float L) Ste_Draw;
 float() Ste_Back;
-float ste_open;
+float sty_pct[STY_LISTS];
 string sty_query[STY_LISTS];
 float sty_querycursor[STY_LISTS];
 float sty_filterbuf, sty_filterlist, sty_filtercount;
@@ -300,6 +300,7 @@ void(string body) Sty_ParseList =
 	for (L = 0; L < n; L = L + 1)
 	{
 		o = json_get_child_at_index(lists, L);
+		sty_pct[L] = json_get_float(json_find_object_child(o, "pct"));
 		Sty_Set(substring(json_get_string(json_find_object_child(o, "id")), 0, 16), sty_lid[L]);
 		Sty_Set(substring(json_get_string(json_find_object_child(o, "title")), 0, 64), sty_ltitle[L]);
 		buf_del(sty_chtitle[L]); sty_chtitle[L] = buf_create();
@@ -1223,6 +1224,14 @@ void(vector pos, float w) Sty_Hero =
 	}
 };
 
+// Same fixed milestones as inventory.chapter_rewards. Red is the starter can.
+float(float L, float j) Sty_Reward =
+{
+	if (!strcmp(sty_lid[L], "story") && CAN_RED + j <= CAN_RAINBOW) return CAN_RED + j;
+	if (!strcmp(sty_lid[L], "events") && j < 4) return 13 + j;
+	return 0;
+};
+
 void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 {
 	local float bar, got, off, i, locked, m, p, reward, rightedge;
@@ -1253,9 +1262,7 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 		meta = sprintf("%g of %g trophies", got, off);
 	rightedge = rp_x + rs_x - 12 - stringwidth(meta, TRUE, SZ_LABEL);
 	sui_text([rightedge, rp_y + 25], SZ_LABEL, meta, locked ? COL_DIM : COL_TEXT, 1, 0);
-	reward = 0;
-	if (!strcmp(sty_lid[L], "story") && CAN_RED + j <= CAN_RAINBOW) reward = CAN_RED + j;
-	if (!strcmp(sty_lid[L], "events") && j < 4) reward = 13 + j;
+	reward = Sty_Reward(L, j);
 	if (reward)
 	{
 		Unl_Icon(reward, [rp_x + m + 12, rp_y + 12], 36, Unl_Tint(reward, 0));
@@ -1584,10 +1591,13 @@ void(vector screensize) screen_story =
 	size = screensize;
 	pos = '0 0 0';
 	sui_style_panel(pos, size, 12, 1);
-	sui_text([pos_x + 16, pos_y + 12], SZ_HEAD, "story", COL_ACCENT, 1, 0);
+	if (!ste_open) sui_text([pos_x + 16, pos_y + 12], SZ_HEAD, "story", COL_ACCENT, 1, 0);
 	sui_push_frame(pos, size);
 
-	if (ste_open && Ste_Draw(size, sty_tab))
+	// QC evaluates both sides of &&. Only draw an open editor here; the
+	// entry button below belongs to a real ladder, never the Players tab.
+	if (ste_open)
+	if (Ste_Draw(size, sty_tab))
 	{
 		sui_pop_frame();
 		return;

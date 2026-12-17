@@ -6,21 +6,36 @@ query for the session.
 
 From the disconnected main menu, a linked Steam account with the **Developer**
 badge can select **Edit catalogue** on Story or Events once the service enables
-it. Use Previous/Next to choose the chapter by its title and trophy unlock. Pick
-an existing map, fill a reserved slot, or use **Append new map**. Adding a map
-uses the server's existing map library, not a BSP or zone upload. Main track is
-bonus `0`; published courses keep their map/track identity. **Unlist** hides a
-map without destroying its slot or rules; **Relist** restores it. Changes take
-effect only after Publish and confirmation.
+it. The editor opens on the selected level. Use **Chapters** to jump directly
+or the arrows to step through chapters. **Add map** fills the first reservation
+in this chapter, then appends if none is free. Pick a specific empty row to fill
+it instead, or **Append new slot** to keep all reservations. Appending can
+renumber later chapters' levels.
+
+Search the Maps library by part of the name, e.g. `haze`. Check the thumbnail,
+tier and layout before choosing. This does not upload a BSP, zones or artwork;
+the server must already know the map. New courses start with Bronze for `finish`.
+Use `0` for main or a bonus number. Published courses keep their map and track.
+**Unlist** hides a map without destroying its slot or rules; **Relist** restores
+it. A duplicate track in this chapter points back to its existing slot.
 
 The editor shows reserved map slots, listed and unlisted maps, and how many
 listed maps still lack an active rule for each medal. Where a tier title spans
 multiple chapters, it also shows the total reserved slots for that tier. These
-are counts against the authored slots, not new target quotas. Chapter changes
-can set the trophy threshold (blank means automatic) and/or apply one medal rule
-to all listed maps in the chapter. Keep **Unlock only** selected to avoid bulk
-medal edits. A blank individual rule clears it; `soon` reserves it without
-awarding it. See [`story.txt`](story.txt) for supported challenge syntax, e.g.
+are counts against the authored slots, not new target quotas.
+
+- **Unlock** changes only this chapter's trophy threshold. The first chapter is
+  always open. **Automatic** (blank) uses the ladder percentage of earlier
+  available trophies, rounded up. A manual zero is not automatic. The item shown
+  is a preview of the existing reward schedule, not a way to assign inventory.
+- **Bulk rules** changes one medal on every listed map of this chapter, leaving
+  hidden maps and the unlock alone. Blank clears the medal; `soon` reserves it
+  without awarding it. **Map** edits just the selected course.
+- **Review** shows the proposed change. Only **Publish changes** sends it.
+  **Back** returns to the draft. **Discard** restores the last loaded values.
+  On a revision conflict, note your draft, discard, reload and reconcile it.
+
+See [`story.txt`](story.txt) for supported challenge syntax, e.g.
 `finish`, `time 1:20.500`, `stage 3 0:15.250`, `nofail` or `rank 10`. Platinum
 is worth four trophies; nothing grants platinum until a live rule is authored.
 Medals and derived unlocks are recalculated from eligible runs, so changing a

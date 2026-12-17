@@ -5,6 +5,10 @@
 - After joining an updated lobby with a linked account, open your inventory. Click to equip the cap on page two. Drag it onto a can, or hold over a page number and drop in another slot. Show the bank, move a can down, hide it, reopen the panel, and check the same layout in the main menu and after a normal quit. Move the can back. No drag should change your equipment. Someone else's inventory should have neither your layout nor a bank.
 - Offline, `exec cfg/test/p2424items.cfg` compares both hats with the Ice outline. Check the fit while turning and crouching, the silhouette of a distant or tilted player and the frame rate with multiple wearers (especially Vulkan and high resolution). No visible rectangle, hard cut at the limbs, glow through walls or sudden distant pop. Compare with and without MSAA.
 
+## P2423 Story and Events editor (17 Dec)
+
+- Disconnected with a linked Developer account, try `exec cfg/test/p2423story.cfg`. Check thumbnails and scrolling at your usual UI scale. In Story, select a reserved slot, search for `haze`, pick the map and review its medals. Use Back and Discard, not Publish, on the public catalogue. On Unlock compare Automatic with the current gate and check the reward preview.
+
 ## 0.1.98 (17 Dec)
 
 - Both public launchers installed without starting the game (Linux and Windows under Wine). On native Windows, launch normally, join a lobby and check your settings and equipped gear after reconnecting.

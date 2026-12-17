@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2424: Inventory pages and bank, paper hats and fading Ice outline (Vulkan, all VMs, surfd).
+# P2423: Searchable Story and Event editor, map thumbnails and unlock previews (menu QC only).
 # P2422: firstperson returns to Auto and dismisses the current crash view (client engine and client/menu QC).
 # P2419: Mounted silenced USP, robot grips and knife feedback (engine, HL2 plugin, client and server QC).
 # P2418: Robot arms, two-handed carry poses and shared muzzle art (client QC only).
@@ -1167,7 +1168,7 @@ commit   b67371116adbf36a82eb5ad161256be15a975e10
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2424
-patch    2422
+patch    2424
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

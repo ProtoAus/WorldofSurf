@@ -176,6 +176,7 @@ void() Sty_Open;
 void() Sty_Esc;
 void() Sty_Prefetch;
 void(vector screensize) screen_story;
+float ste_open;  // The catalogue editor uses the full shell, like a narrow Maps page.
 void(string what, string arg) Sty_Command;
 void() MU_Init;
 void() MU_Poll;
@@ -406,6 +407,7 @@ const float EV_FLOAT = 2;
 // global scalar into a compile-time constant and then refuses every
 // assignment to it (Q106).  They are seeded to -1 in m_init instead.
 strbuf ms_name;
+float ms_generation;  // Row numbers can change without a change in ms_count.
 strbuf ms_src;
 /*
   ms_lst -- WHICH LIST a map belongs to, which is not the same question as
@@ -3177,6 +3179,7 @@ void() ui_load_maps =
 	ms_new   = buf_create();
 	ms_dlkb  = buf_create();
 	ms_count = 0;
+	ms_generation++;
 	ms_ixok = FALSE;            // P1653: same count, other rows is possible after a reload
 	ms_dlcount = 0;
 	ms_dlstale = 0;
@@ -7009,6 +7012,7 @@ float() ui_sidebar_visible =
 	local vector size;
 	if (!ui_browser_screen()) return FALSE;
 	size = MH_ShellSize(ui_sidebar_canvas);
+	if (menu_screen == SCREEN_STORY && ste_open) return FALSE;
 	if (menu_screen == SCREEN_STATS && size_x < 860) return FALSE;
 	if (MH_FocusWidth() && size_x < MH_FocusWidth() + 272) return FALSE;
 	if (menu_screen != SCREEN_CREATE) return TRUE;
@@ -9328,7 +9332,7 @@ void(vector screensize) m_draw =
 	else if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS)
 		MSet_Draw(MH_ContentSize(screensize));
 	else if (menu_screen == SCREEN_STORY)
-		screen_story(MH_ContentSize(screensize));
+		screen_story(ste_open ? screensize : MH_ContentSize(screensize));
 	else if (menu_screen == SCREEN_STATS)
 	{
 		float statsacts = _action_elements_index;

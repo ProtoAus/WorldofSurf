@@ -27,6 +27,12 @@
 - Click to equip in a lobby. Try the new pyramid cap on page two, or wear the paper party hat with its simpler hand-drawn edge.
 - Ice outlines follow angled poses more closely and fade away in the distance.
 
+### P2423 Story and Events catalogue editor
+
+- Editors can jump to a chapter, search maps with thumbnails, fill a reserved slot and review medal changes before publishing.
+- Preview trophy requirements and chapter rewards. Unlock changes and bulk medal edits now have separate controls.
+- Fixed a crash when a developer opened the Players tab.
+
 ### P2422 Restore crash views when leaving third person
 
 - firstperson now returns to Auto and leaves the current crash view without disabling future ones.
