@@ -403,7 +403,10 @@ void() VM_SVFrame =
 		if (time >= e.vm_holdnext)
 		{
 			held = e.run_sp_phase ? 0 : e.weapon;
-			if (held == FS_WEAPON_KNIFE && e.vm_legacyknife) held += 64;
+			// Bit 6 describes the current model, not an action. A late
+			// observer needs the USP variant even before the next shot.
+			if ((held == FS_WEAPON_KNIFE && e.vm_legacyknife) ||
+			    (held == FS_WEAPON_USP && e.vbsp_weaponmode)) held += 64;
 			if (held) held += 128 * e.vm_reloads;
 			if (held != e.vm_holdvalue)
 			{

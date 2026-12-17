@@ -537,7 +537,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	// Bring the support shoulder forward instead of reaching across a
 	// square chest. The neck below counter-turns; feet keep their heading.
 	if (e.rm_held == FS_WEAPON_SCOUT) chest = 0.9 * twist - 35;
-	else if (PG_IsWeapon(e.rm_held)) chest = 0.8 * twist - 17;
+	else if (PG_IsWeapon(e.rm_held)) chest = 0.8 * twist - 23;
 	if (twist || chest)
 	{
 		makevectors([0, -twist, 0]);

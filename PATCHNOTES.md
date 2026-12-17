@@ -21,6 +21,12 @@
 
 ## next
 
+### P2419 Robot weapon handling
+
+- The Scout sits against the shoulder. Portal props rest lower in both hands. Pistols and knives are brighter, with a more relaxed bend at the elbow.
+- Right-clicking with the USP now shows the robot fitting or removing the silencer when you have the matching models installed.
+- Knife slashes and stabs have different movements. Surface hits leave short cuts instead of robot sparks.
+
 ### P2418 Robot arms and two-handed poses
 
 - Robots now raise and lower their whole arm. The pose eases to a stop near the limits without restricting where you can look.

@@ -13,7 +13,9 @@
 float cf_mark[CF_MARKS], cf_cursor, cf_next, cf_until;
 float cf_birth[CF_MAX], cf_span[CF_MAX], cf_type[CF_MAX], cf_seed[CF_MAX];
 vector cf_org[CF_MAX], cf_vel[CF_MAX], cf_tint[CF_MAX];
-float cf_shader[6], cf_markok[8], cf_mount;
+#define CF_CUT 8 // after two shot variants per hard surface
+#define CF_VARIANTS 9
+float cf_shader[6], cf_markok[CF_VARIANTS], cf_mount;
 
 void() CF_Forget =
 {
@@ -22,7 +24,7 @@ void() CF_Forget =
 	for (i = 0; i < CF_MARKS; i += 1) cf_mark[i] = 0;
 	for (i = 0; i < CF_MAX; i += 1) cf_span[i] = 0;
 	for (i = 0; i < 6; i += 1) cf_shader[i] = 0;
-	for (i = 0; i < 8; i += 1) cf_markok[i] = 0;
+	for (i = 0; i < CF_VARIANTS; i += 1) cf_markok[i] = 0;
 	cf_cursor = cf_next = cf_until = 0;
 	cf_mount = cvar("fs_css_weapon_assets");
 };
@@ -45,15 +47,25 @@ string(float kind) CF_Surface =
 	return "concrete";
 };
 
-float(vector p, vector n, float kind) CF_Mark =
+float(vector p, vector n, float kind, float knife) CF_Mark =
 {
 	local float i, choice, handle;
 	local vector tangent;
 	local string stem;
 	if (kind == CF_DIRT || !cvar("vbsp_decals") || !checkbuiltin(adddecal_static) || !checkbuiltin(Decal_RemoveStatic)) return 0;
-	choice = random() < 0.5;
-	i = kind * 2 + choice;
-	stem = sprintf("decals/%s/shot%g", CF_Surface(kind), 1 + choice);
+	if (knife)
+	{
+		// Use the short mounted cut, never a bullet hole. The other two
+		// ManhackCut variants are four times the width of this one.
+		i = CF_CUT;
+		stem = "decals/manhackcut";
+	}
+	else
+	{
+		choice = random() < 0.5;
+		i = kind * 2 + choice;
+		stem = sprintf("decals/%s/shot%g", CF_Surface(kind), 1 + choice);
+	}
 	if (!cf_markok[i])
 	{
 		cf_markok[i] = -1;
@@ -61,6 +73,7 @@ float(vector p, vector n, float kind) CF_Mark =
 	}
 	if (cf_markok[i] < 0) return 0;
 	tangent = normalize(crossproduct(n, fabs(n_z) > 0.8 ? '0 1 0' : '0 0 1'));
+	if (knife) tangent = normalize(tangent + crossproduct(n, tangent) * (random() - 0.5));
 	// PDC_SOURCE | PDC_SOURCESIZE: honour each material's own dimensions
 	// and $decalscale, including the larger fractured glass treatment.
 	handle = adddecal_static(stem, p + n * 0.35, n / 3, tangent / 4, '1 1 1', '1 1 18', '0 1 3', '0 1 0');
@@ -105,9 +118,18 @@ void(float type, vector p, vector velocity, float span, vector tint) CF_Piece =
 	cf_until = max(cf_until, cltime + span);
 };
 
+// A confirmed player contact, a local surface trace and a miss are
+// mutually exclusive. Never layer the air slash over a stab or wall hit.
+string(float playerhit, float alternate) CF_KnifeSound =
+{
+	if (!playerhit) return random() < 0.5 ? "weapons/knife/knife_slash1.wav" : "weapons/knife/knife_slash2.wav";
+	if (alternate) return "weapons/knife/knife_stab.wav";
+	return sprintf("weapons/knife/knife_hit%g.wav", 1 + min(3, floor(random() * 4)));
+};
+
 // Consume the existing cosmetic trace immediately. Capture its face before
 // any material lookup; details that lack a face name use the generic family.
-void(float volume, float localview) CF_Contact =
+void(float volume, float localview, float knife) CF_Contact =
 {
 	local vector p, n, tangent, bitangent, v, colour;
 	local float i, a, kind, worldface, mark, count, mount;
@@ -124,7 +146,7 @@ void(float volume, float localview) CF_Contact =
 	{
 		cf_mount = mount;
 		for (i = 0; i < 6; i += 1) if (cf_shader[i] < 0) cf_shader[i] = 0;
-		for (i = 0; i < 8; i += 1) if (cf_markok[i] < 0) cf_markok[i] = 0;
+		for (i = 0; i < CF_VARIANTS; i += 1) if (cf_markok[i] < 0) cf_markok[i] = 0;
 	}
 	prop = "concrete";
 	if (strcmp(texture, ""))
@@ -134,7 +156,17 @@ void(float volume, float localview) CF_Contact =
 	}
 	kind = CF_Family(prop);
 	surface = CF_Surface(kind);
-	if (volume > 0)
+	if (knife && volume > 0)
+	{
+		sample = "weapons/knife/knife_hitwall1.wav";
+		if (localview) GA_Emit(sample, volume * 0.6);
+		else if (GA_Exists(sample))
+		{
+			pointsound(p, sample, volume * 0.45, ATTN_NORM);
+			qp_shotsounds += 1;
+		}
+	}
+	else if (volume > 0)
 	{
 		sample = sprintf("physics/%s/%s_impact_bullet1.wav", kind == CF_WOOD ? "wood" : surface, kind == CF_WOOD ? "wood_solid" : surface);
 		if (localview)
@@ -150,24 +182,25 @@ void(float volume, float localview) CF_Contact =
 	}
 	if (!cvar("cl_weapon_impacts") || vlen(p - getproperty(VF_ORIGIN)) > 4096) return;
 	mark = 0;
-	if (worldface) mark = CF_Mark(p, n, kind);
+	if (worldface) mark = CF_Mark(p, n, kind, knife);
 	p += n * 0.8;
 	tangent = normalize(crossproduct(n, fabs(n_z) > 0.8 ? '0 1 0' : '0 0 1'));
 	bitangent = crossproduct(n, tangent);
 	colour = '0.66 0.63 0.58';
 	if (kind == CF_WOOD || kind == CF_DIRT) colour = '0.64 0.46 0.29';
 	if (kind == CF_GLASS) colour = '0.8 0.94 1';
-	if (kind != CF_GLASS)
+	if (kind != CF_GLASS && (!knife || kind == CF_DIRT))
 		CF_Piece(CF_DUST, p, 16 * n + '0 0 10', kind == CF_METAL ? 0.19 : 0.44, colour);
 	count = kind == CF_DIRT ? 0 : 5;
+	if (knife && kind != CF_DIRT) count = kind == CF_METAL ? 4 : 2;
 	for (i = 0; i < count; i += 1)
 	{
-		a = (i + random()) * 1.256637;
+		a = (i + random()) * (6.283185 / count);
 		v = n * (25 + 35 * random()) + (tangent * cos(a) + bitangent * sin(a)) * (18 + 54 * random());
 		if (kind == CF_METAL) CF_Piece(kind, p, v * 2.1, 0.09 + 0.09 * random(), '1 0.76 0.38');
 		else CF_Piece(kind, p, v, 0.15 + 0.13 * random(), colour);
 	}
-	if (cvar("developer")) print(sprintf("world contact: %s / %s -> %s, mark %g, pieces %g, local %g\n", texture, prop, surface, mark, count, localview));
+	if (cvar("developer")) print(sprintf("%s contact: %s / %s -> %s, mark %g, pieces %g, local %g\n", knife ? "knife" : "world", texture, prop, surface, mark, count, localview));
 };
 
 // Fixed ring shared by all visible players. Evaluate by age, not render

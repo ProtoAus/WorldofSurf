@@ -131,7 +131,6 @@ void() WP_Register =
 };
 
 float(float w) WP_IsPistol = { return w == FS_WEAPON_USP || w == FS_WEAPON_GLOCK; };
-float(float w) WP_LegacyGun;
 // CS:S's USP starts unsilenced (server mode 0); CS:GO's USP-S starts silenced, so its mode reads inverted.
 float() WP_Silenced = { return WP_LegacyGun(FS_WEAPON_USP) ? !wp_mode : wp_mode; };
 float(float w) WP_LegacyCapable = { return w == FS_WEAPON_USP || w == FS_WEAPON_GLOCK || w == FS_WEAPON_SCOUT; };
@@ -532,18 +531,19 @@ void(float w, float alternate) WP_Bullet =
 	local float reach;
 	wp_shots = wp_shots + 1;
 	WP_Muzzle(); // CSS game code flashes on a confirmed bullet, not a clip event.
-	if (w == FS_WEAPON_KNIFE) snd = (random() < 0.5) ? "weapons/knife/knife_slash1.wav" : "weapons/knife/knife_slash2.wav";
-	else if (w == FS_WEAPON_USP) snd = WP_Silenced() ? "weapons/usp/usp1.wav" : "weapons/usp/usp_unsil-1.wav";
-	else if (w == FS_WEAPON_SCOUT) snd = "weapons/scout/scout_fire-1.wav";
-	else snd = "weapons/glock/glock18-1.wav";
-	if (w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT) wp_kickvel = wp_kickvel - 108.73127; // two-degree peak
-	else if (w == FS_WEAPON_GLOCK && wp_mode) wp_kickvel = wp_kickvel - 54.365635; // burst only; CSS single has no view punch
-	GA_Emit(snd, VM_Cvar("cl_weapon_sfx") * 0.8);
-	if (w == FS_WEAPON_KNIFE && wp_mode)
+	if (w != FS_WEAPON_KNIFE)
+	{
+		if (w == FS_WEAPON_USP) snd = WP_Silenced() ? "weapons/usp/usp1.wav" : "weapons/usp/usp_unsil-1.wav";
+		else if (w == FS_WEAPON_SCOUT) snd = "weapons/scout/scout_fire-1.wav";
+		else snd = "weapons/glock/glock18-1.wav";
+		if (w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT) wp_kickvel = wp_kickvel - 108.73127; // two-degree peak
+		else if (w == FS_WEAPON_GLOCK && wp_mode) wp_kickvel = wp_kickvel - 54.365635; // burst only
+		GA_Emit(snd, VM_Cvar("cl_weapon_sfx") * 0.8);
+	}
+	else if (wp_mode)
 	{
 		// Server confirmed a PLAYER contact, not permission to harm them.
-		snd = alternate ? "weapons/knife/knife_stab.wav" : sprintf("weapons/knife/knife_hit%g.wav", floor(random() * 4) + 1);
-		GA_Emit(snd, VM_Cvar("cl_weapon_sfx") * 0.7);
+		GA_Emit(CF_KnifeSound(TRUE, alternate), VM_Cvar("cl_weapon_sfx") * 0.7);
 		return;
 	}
 	// Unpunched aim is read only; this is cosmetic wall feedback, not authority.
@@ -554,11 +554,8 @@ void(float w, float alternate) WP_Bullet =
 	makevectors(getproperty(VF_ANGLES));
 	traceline(src, src + v_forward * reach, TRUE, world);
 	v_forward = fwd; v_right = right; v_up = up;
-	if (trace_fraction < 1)
-	{
-		if (w == FS_WEAPON_KNIFE) GA_Emit("weapons/knife/knife_hitwall1.wav", VM_Cvar("cl_weapon_sfx") * 0.6);
-		else CF_Contact(VM_Cvar("cl_weapon_sfx"), TRUE);
-	}
+	if (trace_fraction < 1) CF_Contact(VM_Cvar("cl_weapon_sfx"), TRUE, w == FS_WEAPON_KNIFE);
+	else if (w == FS_WEAPON_KNIFE) GA_Emit(CF_KnifeSound(FALSE, alternate), VM_Cvar("cl_weapon_sfx") * 0.8);
 };
 
 void(float w, float kind) WP_Shot =
@@ -570,7 +567,7 @@ void(float w, float kind) WP_Shot =
 			if (kind == FS_WEV_ALT) WP_Animate(wp_mode ? "heavy_hit1" : "heavy_miss1", TRUE);
 			else WP_Animate(strcat(wp_mode ? "light_hit" : "light_miss", (wp_shots % 2) ? "2" : "1"), TRUE);
 		}
-		else WP_Animate((kind == FS_WEV_ALT) ? "stab_miss" : ((wp_shots % 2) ? "midslash2" : "midslash1"), TRUE);
+		else WP_Animate((kind == FS_WEV_ALT) ? (wp_mode ? "stab" : "stab_miss") : ((wp_shots % 2) ? "midslash2" : "midslash1"), TRUE);
 	}
 	else if (w == FS_WEAPON_USP) WP_Animate((wp_mode || WP_LegacyGun(w)) ? "shoot1" : "shoot1_unsil", TRUE);
 	else if (w == FS_WEAPON_SCOUT)
@@ -730,7 +727,7 @@ void(float w, float seq) WP_ReloadGesture =
 	if (!VM_ReloadTime(w)) return;
 	held = stof(getplayerkeyvalue(vm_active ? vm_target : player_localnum, "*held"));
 	wp_holdwire = held;
-	if (held == last || (held & 63) != w || (last & 63) != w || seq != wp_sequence ||
+	if (floor(held / 128) == floor(last / 128) || (held & 63) != w || (last & 63) != w || seq != wp_sequence ||
 	    wp_weapon != w || wp_drawing || !wp_ready) return;
 	clip = "reload";
 	if (!WP_LegacyGun(w))

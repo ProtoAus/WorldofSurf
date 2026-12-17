@@ -1,5 +1,11 @@
 # Robot carry, flight and shot presentation (P2412)
 
+## P2419 update: model variants and knife contacts
+
+The mounted CS:S USP uses separate plain and silenced world models. The robot brings the barrel to its free hand, switches props at the corresponding CS:S sound cue and returns to its firing stance. A first observation or weapon change snaps to the current variant. Missing silenced art falls back to the plain prop. As with the other pistols the remote model represents CS:S; a local Legacy USP-S uses the opposite mode convention. First-person animations are still the mounted clips.
+
+The CS:S and Legacy world knives have a diagonal blade in bind space. Held pitch is limited to 39° up and 41° down independently of the camera. Primary sweeps across the body and secondary drives forward. A player hit uses the server's existing event; a surface contact or miss is cosmetic. A hard surface can show the short mounted `decals/manhackcut` with a small material response. This is an approximation, not verified retail particle or decal parity. `cl_weapon_impacts 0` disables new visuals without muting the sound. Try `exec cfg/test/p2419gear.cfg` offline.
+
 ## P2418 update: held props
 
 The two Portal world models aren't interchangeable. In bind space the original's upper claw is on −X and its barrel faces −Z. The sequel uses +Y and +Z respectively. Only these mounted shells get the brightness adjustment. The local stand-in keeps its original axes and colour.
@@ -8,7 +14,7 @@ The robot uses the same mounted `effects/muzzleflash4` texture as first person, 
 
 ## P2416 update: material-aware impacts
 
-The first-person and robot paths now call the same presentation helper for ordinary ranged contacts. It uses the same render-face lookup and `$surfaceprop` cache as footsteps. Concrete/tile uses flecks and dust, metal uses streaks, wood uses chips, glass uses shards and a cracked decal, and loose soil gets a dust puff without a hard-surface mark. Knife and Portal effects are separate. Surface sounds fall back to concrete when the requested sample is missing.
+The first-person and robot paths now call the same presentation helper for ordinary ranged contacts. It uses the same render-face lookup and `$surfaceprop` cache as footsteps. Concrete/tile uses flecks and dust, metal uses streaks, wood uses chips, glass uses shards and a cracked decal, and loose soil gets a dust puff without a hard-surface mark. Knife contacts now share this path with separate sounds and marks; Portal effects are separate. Surface sounds fall back to concrete when the requested sample is missing.
 
 The viewer's mounted VMTs and textures supply the available art and decal dimensions. Missing assets don't get packaged or downloaded. Particles are approximations, not a port of the retail effect code. The trace is still visual, so a moving surface or late pose can disagree with the server. Only static world geometry gets marks (up to 32, lifetime 18 seconds); the particle pool has 64 slots. Sky and tool faces are ignored. `cl_weapon_impacts 0` stops new visuals, not sound. The camera settings and hand pose are documented in [quake-player.md](quake-player.md). Smoke test: `exec cfg/test/p2416aim.cfg` on a fresh offline `surf_pools`.
 
@@ -39,6 +45,6 @@ Legacy knife choices share one default world mesh, not an advertised reproductio
 ## WOS event path and controls
 
 - `SV_WeaponEvent` already signals `Pose_WeaponEvent`. The owner has `STAT_QP_SHOT`, eligible visible remote bodies have `PB_SHOT`. A shot serial derived from `weaponframe` repeated on re-equip. Advance an independent avatar serial; retain kind and mode. On a slow listen host the first send could be 217 ms old (20 simulation ticks) and the 180 ms check discarded it. Bound freshness to the body's 350 ms discontinuity and require the same item to still be held. `QP_ReadShot` filters duplicate events. This is still best effort, not a reliable channel. No new pose bytes or per-frame bone transmission.
-- `*held` is server-published public appearance: weapon bits 0–5, Legacy family bit 6, reload serial above. It contains neither position nor aim. Read state on first sight, don't replay old reloads. A late joiner should see an idle held model before the first shot. A drop should clear it.
+- `*held` is server-published public appearance: weapon bits 0–5, variant bit 6 (Legacy knife or silenced USP), reload serial above. Variant changes never advance the reload serial. It contains neither position nor aim. Read state on first sight, don't replay old reloads. A late joiner should see an idle held model before the first shot. A drop should clear it.
 - `cfg/test/p2412flight.cfg` is an offline smoke test from fresh `surf_pools`. Compare motion and settling in `ragdoll_status`, held model and support states, and the final empty hands. `cl_ragdoll_gear 0` disables robot carry. `cl_weapon_sfx`, `cl_weapon_muzzleflash` and `cl_ragdoll_sparks` control the new presentation.
 - For two players, equip before the second connects. With both in view, fire once each with Glock, USP and Scout, then use both knife actions. Compare `ragdoll_status` local and remote counters; do not count `PB_SHOT` packets as events. Aim at nearby static geometry and compare the developer `world contact:` material and mark on both clients. Repeat with a miss. Check both banks while carrying: the right wrist should never reach for the face, the left may release the foregrip. Listening for mix, rapid camera switches, latency and visual feel still need human testing.

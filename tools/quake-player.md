@@ -29,7 +29,7 @@ Quick opposite strafes cancel part of the stride instead of repeatedly snapping 
 
 ### Two-handed poses and flashes
 
-The robot turns its left shoulder forward to carry the Scout and Portal props close to the chest. The Scout's left palm rests under the fore-end and releases for reloads. Ranged poses follow view pitch up to 48°, then ease to a maximum of 58°. At extreme angles the prop no longer points exactly along the sight line. The camera, input and actual shot are unchanged.
+The robot seats the Scout near its right shoulder, supporting the fore-end with the left palm until a reload. Portal props sit lower, with the rear housing around the right hand. Pistols keep a slight elbow bend. Right-click the USP to fit or remove the silencer. The world model changes under the left hand, or stays on the plain USP if the mounted variant is unavailable. Knife poses follow a smaller pitch arc, with a sideways slash or a straight stab. Ranged poses follow view pitch up to 48°, then ease to a maximum of 58°. At extreme angles the prop no longer points exactly along the sight line. The camera, input and actual shot are unchanged.
 
 Both views use the mounted CS:S muzzle texture. `cl_weapon_muzzleflash 0` turns it off independently of the wall effects. There is no flash for the silenced USP. Compare both camera modes with `exec cfg/test/p2418pose.cfg` on a fresh solo `surf_pools`.
 

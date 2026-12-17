@@ -58,7 +58,12 @@ class PoseWire(unittest.TestCase):
         head = send.split('WriteByte(MSG_ENTITY, f);', 1)[0]
         self.assertIn('f = sf & (PB_POSE | PB_LOOK);', head)
         self.assertIn('infokey(to, "_qmd5v2")', head)
-        self.assertIn('reader == "1")\n\t\tf = f | PB_SHOT;', head)
+        # Both gates must hold: the reader understands the event AND this
+        # viewer has a corresponding player model (including forced models).
+        self.assertRegex(re.sub(r'//[^\n]*', '', head),
+                         r'if \(reader == "1"\)\s*'
+                         r'if \(\(self\.pb_lk1_y & PBL_QUAKE\) \|\| infokey\(to, "_qall"\) == "1"\)\s*'
+                         r'f = f \| PB_SHOT;')
         self.assertIn('(reader == "0" || reader == "1") && (f & PB_POSE) && (self.pb_qf_x & PBR_RAMP)', head)
         self.assertRegex(send, r'if \(f & PB_SHOT\)\s*\{\s*WriteByte\(MSG_ENTITY, self.pb_wev\);\s*WriteByte\(MSG_ENTITY, self.pb_wep\);')
         self.assertRegex(CLIENT, r'if \(f & PB_SHOT\)\s*\{[^}]+wire = readbyte\(\);\s*weapon = readbyte\(\);')

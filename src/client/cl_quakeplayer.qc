@@ -23,9 +23,11 @@ float rm_articulated, rm_neck, rm_arm, rm_tail_mi, rm_tail_checked;
 .float rm_tail;
 .vector rm_flow, rm_lag;
 void(entity e, vector travel, float dt) RM_Drift;
-.float rm_held, rm_propmi, rm_legacy, rm_holdwire, rm_reloadat, rm_support, rm_alt, rm_flash;
-.float rm_flashroll;
+.float rm_held, rm_propmi, rm_holdwire, rm_reloadat, rm_support, rm_alt, rm_flash;
+#define RM_THREAD_TIME 3.108 // USP mode clips and the server action window
+.float rm_flashroll, rm_silenced, rm_threadat;
 .vector rm_grip, rm_point;
+float(float w) WP_LegacyGun;
 void(entity e, float visible) RM_Equip;
 void(entity e, float pitch) RM_Grip;
 void(entity e) RM_ShowProp;
@@ -484,6 +486,8 @@ void(entity e, float wire, float weapon) QP_ReadShot =
 	e.rm_reloadat = 0;
 	e.rm_alt = kind == FS_WEV_ALT;
 	e.qp_mode = ((wire & 4) != 0);
+	// Only the owner can opt into the inverted first-person USP-S mode.
+	if (weapon == FS_WEAPON_USP && e == qp_self && WP_LegacyGun(weapon)) e.qp_mode = !e.qp_mode;
 	e.qp_shotat = cltime + 0.0001;
 	e.qp_shotcount = e.qp_burst = (kind == FS_WEV_BURST ? 3 : 1);
 };
@@ -512,7 +516,11 @@ void(entity e, vector look) QP_SpatialShot =
 	volume = bound(0, cvar("cl_ragdoll_sfx"), 1) * bound(0, cvar("cl_weapon_sfx"), 1);
 	// Missing cosmetic props mustn't suppress a real contact. Only the
 	// muzzle flash needs a matching model (checked by RM_ShowProp).
-	if (qp_ragman && !e.rm_tail) RM_ShotFX(e, look, volume);
+	if (qp_ragman && !e.rm_tail)
+	{
+		RM_ShotFX(e, look, volume);
+		if (e.qp_weapon == FS_WEAPON_KNIFE) return; // one miss, hit or wall sound
+	}
 	if (!volume) return;
 	sample = QP_ShotSound(e);
 	if (strcmp(sample, ""))
@@ -577,6 +585,9 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 			e.rm_turn_span = e.rm_turn_time = 0;
 			e.rm_shuffle = '0 0 0';
 		}
+		// Feet reset on a 350 ms hitch, but a three-second hand action
+		// can still finish. Only snap the prop after a real discontinuity.
+		if (reset || !e.qp_dtbase || dt < 0 || dt >= RM_THREAD_TIME) e.rm_holdwire = e.rm_threadat = 0;
 		e.rm_travel = e.rm_flow = e.rm_lag = e.rm_drive = '0 0 0';
 		e.rm_commit = 0;
 		e.rm_normal_l = e.rm_normal_r = '0 0 0';

@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2419 Robot gear (17 Dec)
+
+- In a fresh offline `surf_pools`, try `exec cfg/test/p2419gear.cfg` with your optional mounts. Right-click the USP twice, waiting for each gesture to finish. Compare both barrel lengths and listen for a quiet shot with no flash vs a loud one with a flash. Check another player who was already silenced when you joined.
+- Compare the Scout stock at the shoulder with the Portal shell over the right hand and low on the left palm. Try `chase_right -36` to inspect the support elbow. Check for clipping while crouching, twisting and looking down.
+- Compare knife and pistol brightness across maps. Try the knife on a wall and then in the air, with primary and secondary in both views. Check the timing, sound, size of the cut and edge-on pose.
+
 ## P2418 Robot arms and two-handed poses (17 Dec)
 
 - In a fresh solo `surf_pools`, run `exec cfg/test/p2418pose.cfg`. Compare both Portal shells to the robot under different lighting. Look for one claw above, two below, and space between visor and shell.
