@@ -21,6 +21,10 @@
 
 ## next
 
+### P2434 Smoother Vulkan runs on snowy maps
+
+- Vulkan reuses upload buffers as you move through snow. This cuts short freezes on maps such as bhop_canals without reducing snow or shadow quality.
+
 ### P2433 Story and Events group times
 
 - Fill Bronze with nofail, Silver with Group 6 and Gold with Group 4. Pick other groups or enter custom times before publishing.

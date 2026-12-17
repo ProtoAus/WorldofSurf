@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2434 Vulkan on snowy maps (17 Dec)
+
+- On Windows or your usual Linux desktop, replay the same run twice on `bhop_canals` with full effects, first on Vulkan and then OpenGL. Compare the second passes for hitches. With snow active, check that the snow boundary follows you entering and leaving cover, including after a video restart. Local nested Linux tests improved Vulkan but did not reach OpenGL's lows.
+
 ## P2420 / P2427–28 / P2430–31 Linked doors and cubes (17 Dec)
 
 - On `noneuclidean`, walk through the doorway above the grate looking up, reverse, then move the mouse a little. Check the view stays up, including right at the threshold. Look through the row of three doorways from both ends of the hall.
