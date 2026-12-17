@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## P2429 pending: Story and Events progress on the public board
+
+Ship the P2429 `surfd/surfd.py` delta on the live generation before the P2429 `surfd/web/board.{html,js,css}` set. No schema or catalogue edits. Resolve other pending members separately (the earlier inventory change in `game_player` needs its matching inventory module). Do not publish just the static tabs onto a backend without `/board/api/story`. Verify both public aliases, the no-store guest response, player and unknown-player paths, and deep links as in `tools/p2429-board.md`. Client editor spacing travels with the next menu build.
+
 ## 17 Dec 2026: LIVE 06:01:45 UTC — P2411 courses, P2414 leaderboards and P2415 rewards
 
 The backend now serves course progress, leaderboard summaries and inventory rewards. Verified both public course feeds and all eight board files on both site aliases. For the same ranked course, the game and web APIs preserved the original rank, PB, leader and time ahead through a name filter. Check the rendered comparisons in the menu, lobby and browser as listed in lextest.md.

@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- Served by surfd at /board/, proxied from proto.bar/ftesurf/board/.
      Every URL here is relative: surfd and the browser see different prefixes.
-     Five views live in this one document, switched by the hash; board.js owns
+     Views live in this one document, switched by the hash; board.js owns
      which is visible and runview.js draws the run. -->
 <html lang="en">
 <head>
@@ -40,10 +40,36 @@
 
   <header class="mast">
     <h1>Leaderboard</h1>
-    <p class="tagline">Official World of Surf times by default. Open a map to switch to CS:S (KSF) or Momentum Mod.</p>
+    <p class="tagline" id="board-intro">Official World of Surf times by default. Open a map to switch to CS:S (KSF) or Momentum Mod.</p>
   </header>
 
+  <nav class="progress-nav" aria-label="Leaderboards" id="progress-nav">
+    <div class="board-tabs">
+      <a id="tab-maps" href="#">Maps</a>
+      <a id="tab-story" href="#ladder=story">Story</a>
+      <a id="tab-events" href="#ladder=events">Events</a>
+    </div>
+    <div id="view-as"></div>
+  </nav>
   <p id="err" class="err" role="alert" hidden></p>
+
+  <section id="ladder" hidden aria-label="Chapter progress">
+    <div id="ladder-status" role="status"></div>
+    <div class="journey" id="journey" hidden>
+      <div>
+        <header id="ladder-summary"></header>
+        <div class="tools" id="ladder-filters" role="group" aria-label="Filter levels"></div>
+        <div id="chapters"></div>
+      </div>
+      <aside aria-label="Trophy leaders">
+        <details id="leader-panel" open>
+          <summary>Trophy leaders</summary>
+          <p class="summary" id="leader-count"></p>
+          <ol id="leaders"></ol>
+        </details>
+      </aside>
+    </div>
+  </section>
 
   <section id="list">
     <div class="tools">
@@ -178,7 +204,7 @@
   </section>
 
   <section id="people" hidden>
-    <a class="back" href="#">&larr; All maps</a>
+    <a class="back" id="pick-back" href="#">&larr; All maps</a>
     <h2 class="maptitle">Players</h2>
     <div class="tools">
       <input id="pq" type="search" placeholder="Search players" autocomplete="off"
@@ -186,6 +212,7 @@
       <div id="playersources" class="seg" role="group" aria-label="Player record source"></div>
     </div>
     <p id="psummary" class="summary" role="status" aria-live="polite"></p>
+    <p class="summary" id="picker-hint" hidden>Choose a public WOS player to see their course and medal progress. This saves a preference in this browser, not a sign-in.</p>
     <ul id="people-list" class="req"></ul>
   </section>
 

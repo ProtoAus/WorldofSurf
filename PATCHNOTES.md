@@ -31,6 +31,12 @@
 
 - Fixed a sideways shake when jumping beside a cube on maps that use both Portal games. You and the server now use the same size cube when both games are mounted.
 
+### P2429 Follow Story and Events on the leaderboard
+
+- Explore chapters, see which medals each map offers and find out how many trophies you need for the next unlock.
+- Choose a public player to see finishes and missing medals. The browser remembers your pick while you look at other players.
+- On larger screens the catalogue editor keeps controls closer together and shows bigger map thumbnails.
+
 ### P2428 A clear view at the threshold
 
 - The room on the other side stays visible as you move right up to the opening, even when looking across it at an angle.

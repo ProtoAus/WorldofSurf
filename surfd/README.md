@@ -1117,7 +1117,7 @@ the kept file byte-exact, like any other replay. The log line gains
 
 ## Web leaderboard (/board/)
 
-A static page (`web/board.html`, `board.js`, `board.css`) and two JSON routes,
+A static page (`web/board.html`, `board.js`, `board.css`) and JSON routes,
 proxied from `https://proto.bar/ftesurf/board/` by `src/release/ftesurf.nginx`.
 URLs in the page are relative because the browser's prefix is not surfd's.
 
@@ -1131,11 +1131,29 @@ GET /board/api/map?map=&track=&leg=&style=&offset=
 ```
 
 ```
+GET /board/api/story?list=story|events[&player=<handle>]
+  -> {v:1, rev, at, now, pending, list, requested_player, player, chapters, levels, leaders, total}
 GET /board/api/player/<handle>        one player: stats, links, rows
 GET /board/api/player/<handle>/maps   every map with a main board, by tier,
   -> {"tiers":[{"tier","of","done","maps":[{"map","have","ms","tr","games"}]}],
       "unrated":{..}|null,"rated":bool}     `ms` only where finished
 ```
+
+`#ladder=story` and `#ladder=events` read one snapshot per view. `at` dates
+that snapshot; `pending` warns when a refresh is outstanding. The standings
+count public WOS profiles with trophies and show the first 100, ordered as in
+the game. A missing or unknown handle has `player: null` and no personal marks.
+Slot and chapter numbers are one-based; unlisted slots are omitted, not
+renumbered. The best medal (`earned` 0–4) and a recorded finish (`finished`)
+are independent: reaching a stage can earn a medal without finishing. A course
+with no time window has `window: null`; otherwise the end is exclusive.
+
+**Choose player** opens the existing public directory. **View as** stores the
+public handle and display name on this browser (`wos.board.viewer`), used by
+Maps, Story and Events. **Clear** removes it. `&viewer=<handle>` on a ladder
+link overrides that preference for exploration, not for authentication. Only
+**Remember** or another explicit pick replaces the preference. The existing
+Steam install-link flow is unrelated. No account cookie is required.
 
 `tier` on `/board/api/map` (Patch 636): `ranked` (the default, and what any
 other word falls to), `momentum`, `ksf`, `imported` (both) or `combined`

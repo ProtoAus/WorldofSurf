@@ -11,6 +11,11 @@
 - After joining an updated lobby with a linked account, open your inventory. Click to equip the cap on page two. Drag it onto a can, or hold over a page number and drop in another slot. Show the bank, move a can down, hide it, reopen the panel, and check the same layout in the main menu and after a normal quit. Move the can back. No drag should change your equipment. Someone else's inventory should have neither your layout nor a bank.
 - Offline, `exec cfg/test/p2424items.cfg` compares both hats with the Ice outline. Check the fit while turning and crouching, the silhouette of a distant or tilted player and the frame rate with multiple wearers (especially Vulkan and high resolution). No visible rectangle, hard cut at the limbs, glow through walls or sudden distant pop. Compare with and without MSAA.
 
+## P2429 Player progress and editor spacing (17 Dec)
+
+- After website rollout, on Leaderboard choose your WOS player. Compare a main and bonus you know in Maps, Story and Events. Open someone else from Trophy leaders, then My pick. Refresh, then Clear. On a phone check that the chapter jump lands below the header.
+- In the new client, `exec cfg/test/p2429progress.cfg` and click Edit catalogue as a disconnected Developer. Check the larger preview, chapter rows, unlock field and action spacing at normal scale. Discard any draft.
+
 ## P2423 Story and Events editor (17 Dec)
 
 - Disconnected with a linked Developer account, try `exec cfg/test/p2423story.cfg`. Check thumbnails and scrolling at your usual UI scale. In Story, select a reserved slot, search for `haze`, pick the map and review its medals. Use Back and Discard, not Publish, on the public catalogue. On Unlock compare Automatic with the current gate and check the reward preview.

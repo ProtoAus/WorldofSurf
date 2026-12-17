@@ -1,8 +1,8 @@
 // Public leaderboard page.  Every URL is relative (the proxy adds a prefix),
 // and every server string is set with textContent: names are player-chosen.
 //
-// Five views behind one hash route -- map list, one board, one run, one player,
-// player search.  The run view's canvas work lives in runview.js; this file
+// Views behind one hash route -- map list, one board, one run, one player,
+// player search and the two chapter ladders.  The run view's canvas work lives in runview.js; this file
 // does the fetching, the lists and the routing.
 (function () {
   'use strict';
@@ -123,6 +123,7 @@
   //   #m=<map>&t=&l=&s=&tier=   one board; optional viewer, name, offset, focus (original rank) or around=1
   //   #r=<rid>                  one run
   //   #progress=<handle>&left=main,stages,bonuses,one   maps for one player
+  //   #ladder=story|events[&viewer=<handle>]  chapter and medal progress
   //   #p=<handle>               one player
   //   #who=<query>[&source=...]  player search (WOS unless specified)
   function readHash() {
@@ -197,7 +198,9 @@
   }
 
   function showOnly(id) {
-    ['list', 'map', 'run', 'player', 'people'].forEach(function (k) {
+    $('board-intro').hidden = id === 'ladder' || id === 'people';
+    $('progress-nav').hidden = id === 'run';
+    ['list', 'map', 'run', 'player', 'people', 'ladder'].forEach(function (k) {
       $(k).hidden = k !== id;
     });
     if (state.run && id !== 'run') { disposeRun(); }
@@ -217,6 +220,66 @@
         a.removeAttribute('aria-current');
       }
     });
+  }
+
+  // A browser preference, never authentication. Only explicit picks persist;
+  // opening a shared link or exploring the standings cannot replace a pick.
+  var PICK_KEY = 'wos.board.viewer', savedViewer = null, storageAvailable = true;
+  function readPick() {
+    try {
+      var pick = JSON.parse(window.localStorage.getItem(PICK_KEY) || 'null');
+      if (pick && typeof pick.who === 'string' && handlePattern.test(pick.who) &&
+          typeof pick.name === 'string') { savedViewer = {who: pick.who, name: pick.name.slice(0, 80)}; }
+    } catch (e) { /* unavailable or invalid local preference */ }
+  }
+
+  function ladderHash(mode, who) {
+    return '#ladder=' + mode + (who ? '&viewer=' + who : '');
+  }
+
+  function pickPlayer(who, name, mode) {
+    savedViewer = who ? {who: who, name: plain(name).slice(0, 80)} : null;
+    try {
+      if (savedViewer) { window.localStorage.setItem(PICK_KEY, JSON.stringify(savedViewer)); }
+      else { window.localStorage.removeItem(PICK_KEY); }
+      storageAvailable = true;
+    } catch (e) { storageAvailable = false; }
+    var target = mode ? ladderHash(mode, who) : progressHash(who, []);
+    if (location.hash === target || (!location.hash && target === '#')) { route(); }
+    else { location.hash = target; }
+  }
+
+  function viewerName(who) {
+    if (state.prof && state.prof.handle === who) { return state.prof.name; }
+    if (state.selectedPlayer && state.selectedPlayer.who === who) { return state.selectedPlayer.name; }
+    if (savedViewer && savedViewer.who === who) { return savedViewer.name; }
+    return who;
+  }
+
+  function progressNav(mode, who, name) {
+    var box = $('view-as');
+    box.textContent = '';
+    ['maps', 'story', 'events'].forEach(function (id) {
+      var tab = $('tab-' + id);
+      tab.href = id === 'maps' ? progressHash(who, []) : ladderHash(id, who);
+      if (mode === id || (id === 'maps' && !$('list').hidden)) { tab.setAttribute('aria-current', 'page'); }
+      else { tab.removeAttribute('aria-current'); }
+    });
+    var pick = '#who=&pick=' + (mode || 'maps');
+    if (who) {
+      box.appendChild(el('span', '', 'Viewing'));
+      box.appendChild(link('plink', '#p=' + who, name || viewerName(who)));
+      if (name && (!savedViewer || savedViewer.who !== who)) {
+        box.appendChild(boardButton('Remember', function () { pickPlayer(who, name, mode); }, 'button'));
+      }
+      box.appendChild(link('button', pick, 'Change'));
+      if (savedViewer && savedViewer.who !== who) {
+        box.appendChild(link('plink', mode ? ladderHash(mode, savedViewer.who) : progressHash(savedViewer.who, []), 'My pick'));
+      } else {
+        box.appendChild(boardButton('Clear', function () { pickPlayer('', '', mode); }, 'text-btn'));
+      }
+    } else { box.appendChild(link('button', pick, 'Choose player')); }
+    if (!storageAvailable) { box.appendChild(el('small', '', 'Browser storage unavailable')); }
   }
 
   // ---- map list ----------------------------------------------------------
@@ -545,19 +608,15 @@
     showOnly('list');
     document.title = 'World of Surf Leaderboard';
     tierRow();
-    var seq = state.seq, handle = /^[0-9a-f]{12}$/.test(h.progress) ? h.progress : '';
+    var seq = state.seq, handle = handlePattern.test(h.progress) ? h.progress : savedViewer ? savedViewer.who : '';
+    progressNav('', handle);
     var left = (h.left || '').split(',').filter(function (k) { return COURSE_FILTERS.includes(k); });
     if (handle !== progress || (handle && (filters.join() !== left.join() || fromProfile))) { resetFilters(); }
     progress = handle;
     filters = handle ? left : [];
     filterState();
     var context = $('coursecontext'), loading = !state.base;
-    context.textContent = 'WOS · Clean · ';
-    if (handle) {
-      var name = state.prof && state.prof.handle === handle ? state.prof.name : handle;
-      context.appendChild(link('plink', '#p=' + handle, name));
-      context.appendChild(link('button', '#', 'Clear player'));
-    } else { context.appendChild(link('plink', '#who=', 'Choose a player to see progress →')); }
+    context.textContent = 'WOS · Clean · ' + (handle ? viewerName(handle) : 'Choose a player to see progress');
     $('coursefilters').hidden = true;
     $('coursenote').textContent = 'Loading course data…';
     $('maptype').disabled = true;
@@ -1091,14 +1150,19 @@
     state.view = null;
     if (refresh) { state.comparison = null; }
     if (window.scrollTo) { window.scrollTo(0, 0); }
-    var viewer = handlePattern.test(h.viewer) ? h.viewer : '';
+    var viewer = handlePattern.test(h.viewer) ? h.viewer : savedViewer ? savedViewer.who : '';
+    progressNav('', viewer);
     var left = (h.left || '').split(',').filter(function (k) { return COURSE_FILTERS.includes(k); });
     var around = !!viewer && h.around === '1';
     var v = { route: h, viewer: viewer, requestNear: around, friends: h.friends === '1',
       name: around ? '' : Array.from(h.name || '').slice(0, 64).join('').trim(), focus: Number(h.focus),
       context: viewer ? '&viewer=' + viewer + (h.from === 'profile' ? '&from=profile' : left.length ? '&left=' + left.join(',') : '') : '' };
     mapBack(viewer, left);
-    if (viewer && h.from === 'profile') {
+    if (h.from === 'story' || h.from === 'events') {
+      v.context += '&from=' + h.from;
+      $('mapback').href = ladderHash(h.from, viewer);
+      $('mapback').textContent = '← Back to ' + cap(h.from);
+    } else if (viewer && h.from === 'profile') {
       $('mapback').href = '#p=' + viewer;
       $('mapback').textContent = '← Back to Progress';
     }
@@ -1362,7 +1426,7 @@
     return '#who=' + encodeURIComponent(q) + (source === 'ranked' ? '' : '&source=' + source);
   }
 
-  function personRow(p, source, q) {
+  function personRow(p, source, q, mode) {
     var li = el('li');
     var a = el('a');
     a.href = '#p=' + p.who + '&who=' + encodeURIComponent(q) +
@@ -1373,18 +1437,39 @@
     var n = n0(p[source === 'momentum' ? 'mom' : source]);
     a.appendChild(el('span', 'wr', n + (n === 1 ? ' time' : ' times')));
     li.appendChild(a);
+    if (source === 'ranked' && handlePattern.test(p.who)) {
+      li.className = 'pick-row';
+      a.appendChild(el('small', 'player-id', '#' + p.who));
+      var use = boardButton('View as', function () { pickPlayer(p.who, p.name, mode); }, 'button');
+      use.setAttribute('aria-label', 'View as ' + plain(p.name) + ' #' + p.who);
+      li.appendChild(use);
+    }
     return li;
   }
 
-  function showPeople(q, source) {
+  function pickMode(h) { return h.pick === 'story' || h.pick === 'events' ? h.pick : ''; }
+
+  function pickerHash(q, source, h) {
+    return peopleHash(q, source) + (pickMode(h) || h.pick === 'maps' ? '&pick=' + h.pick : '');
+  }
+
+  function showPeople(q, source, mode) {
     showOnly('people');
     document.title = 'Players · World of Surf';
+    $('picker-hint').hidden = source !== 'ranked';
+    $('pick-back').href = mode ? ladderHash(mode, '') : '#';
+    $('pick-back').textContent = mode ? '← Back to ' + cap(mode) : '← All maps';
+    progressNav(mode, savedViewer ? savedViewer.who : '');
+    if (mode || readHash().pick === 'maps') {
+      $('view-as').textContent = '';
+      if (document.activeElement !== $('pq')) { $('pq').focus(); }
+    }
     var box = $('pq'), tabs = $('playersources');
     if (box.value !== q) { box.value = q; }
     tabs.textContent = '';
     TIER_TABS.forEach(function (p) {
       tabs.appendChild(tabButton(p[1], null, p[0] === source, function () {
-        location.hash = peopleHash(box.value.trim(), p[0]);
+        location.hash = pickerHash(box.value.trim(), p[0], readHash());
       }));
     });
     var seq = ++state.seq;
@@ -1401,7 +1486,7 @@
         var ul = $('people-list');
         ul.textContent = '';
         var frag = document.createDocumentFragment();
-        (body.players || []).forEach(function (p) { frag.appendChild(personRow(p, source, q)); });
+        (body.players || []).forEach(function (p) { frag.appendChild(personRow(p, source, q, mode)); });
         ul.appendChild(frag);
         var shown = (body.players || []).length;
         $('psummary').textContent = body.n === 0
@@ -1479,6 +1564,11 @@
     h.appendChild(document.createTextNode(plain(body.name) || '(no name)'));
     var sub = $('psub');
     sub.textContent = '';
+    if (handlePattern.test(body.who) && (body.src === 'ranked' || (body.by_tier || {}).ranked)) {
+      sub.appendChild(boardButton('View as this player', function () { pickPlayer(body.who, body.name, ''); }, 'button'));
+      sub.appendChild(link('button', ladderHash('story', body.who), 'Story'));
+      sub.appendChild(link('button', ladderHash('events', body.who), 'Events'));
+    }
     var chip = srcChip(body.src);
     if (chip) { sub.appendChild(chip); }
     if (body.ext) { sub.appendChild(outLink(steamUrl(body.ext), 'Steam profile ↗')); }
@@ -1804,6 +1894,7 @@
 
   function showProfile(handle) {
     showOnly('player');
+    progressNav('', savedViewer ? savedViewer.who : '');
     mapBack('', []);
     state.prof = null;
     $('ptitle').textContent = 'Loading…';
@@ -1828,6 +1919,228 @@
     });
   }
 
+  // ---- Story and Events ---------------------------------------------------
+  var medals = ['', 'Bronze', 'Silver', 'Gold', 'Platinum'];
+  function count(n) { return Number.isSafeInteger(n) && n >= 0; }
+  function validLadder(b, mode, who) {
+    function person(p) {
+      return p && typeof p.who === 'string' && handlePattern.test(p.who) && typeof p.name === 'string' &&
+        count(p.trophies) && count(p.opened) && p.opened > 0 && p.opened <= b.chapters.length;
+    }
+    if (!b || b.v !== 1 || b.list !== mode || b.requested_player !== who || !count(b.now) ||
+        !count(b.at) || typeof b.pending !== 'boolean' || !/^[0-9a-f]{12}$/.test(b.rev) ||
+        !Array.isArray(b.chapters) || !b.chapters.length || b.chapters.length > 40 ||
+        !b.chapters.every(function (c) { return c && typeof c.title === 'string' && count(c.bar); }) ||
+        !Array.isArray(b.leaders) || !count(b.total) || b.leaders.length !== Math.min(100, b.total) ||
+        !b.leaders.every(person) || !Array.isArray(b.levels) || b.levels.length > 200) { return false; }
+    var p = b.player, last = 0, totals = [0, 0, 0, 0], points = 0;
+    if (p !== null && (!who || !person(p) || p.who !== who || !Array.isArray(p.medals) || p.medals.length !== 4 ||
+        (p.rank === null) !== (p.trophies === 0) ||
+        !(p.rank === null || (count(p.rank) && p.rank > 0 && p.rank <= b.total)))) { return false; }
+    return b.levels.every(function (lv) {
+      if (!lv || !count(lv.number) || lv.number <= last || !count(lv.chapter) || lv.chapter < 1 ||
+          lv.chapter > b.chapters.length || typeof lv.map !== 'string' || !count(lv.track) ||
+          typeof lv.timed !== 'boolean' || typeof lv.mode !== 'string' ||
+          !(lv.window === null || (Array.isArray(lv.window) && lv.window.length === 2 &&
+            lv.window.every(count) && lv.window[0] < lv.window[1])) ||
+          !Array.isArray(lv.goals) || !lv.goals.every(function (g) {
+            return g && count(g.points) && g.points >= 1 && g.points <= 4 && typeof g.text === 'string' && typeof g.live === 'boolean';
+          })) { return false; }
+      last = lv.number;
+      if (p) {
+        if (!count(lv.earned) || lv.earned > 4 || typeof lv.finished !== 'boolean') { return false; }
+        if (lv.earned) { totals[lv.earned - 1]++; points += lv.earned; }
+      }
+      return true;
+    }) && (!p || (points === p.trophies && totals.every(function (n, i) { return n === p.medals[i]; })));
+  }
+
+  function levelState(lv, now) {
+    if (!lv.map) { return 'Coming soon'; }
+    if (lv.window && now < lv.window[0]) { return 'Opens ' + day(lv.window[0]); }
+    if (lv.window && now >= lv.window[1]) { return 'Ended ' + day(lv.window[1] - 1); }
+    if (!lv.timed) { return 'Untimed'; }
+    return '';
+  }
+
+  function finishes(rows, now) {
+    var active = rows.filter(function (lv) { return lv.finished || !levelState(lv, now); });
+    return active.length ? active.filter(function (lv) { return lv.finished; }).length + ' / ' + active.length + ' finished' : '';
+  }
+
+  function levelRow(lv, data) {
+    var row = el('li', 'level-row'), p = data.player, status = levelState(lv, data.now);
+    var info = el('div', 'level-info');
+    row.appendChild(el('span', 'level-number', String(lv.number).padStart(2, '0')));
+    if (!lv.map) { row.appendChild(el('span', 'soon', status)); return row; }
+    var pic = el('img', 'level-shot');
+    pic.alt = ''; pic.loading = 'lazy'; pic.decoding = 'async';
+    pic.addEventListener('error', function () { pic.hidden = true; });
+    pic.src = 'shot/' + encodeURIComponent(lv.map);
+    row.appendChild(pic);
+    var board = hashFor(lv.map, lv.track, 0, 'clean') + '&from=' + data.list + (p ? '&viewer=' + p.who : '');
+    var title = el('div', 'level-title');
+    title.appendChild(link('plink', board, lv.map));
+    if (lv.track) { title.appendChild(el('span', '', 'Bonus ' + lv.track)); }
+    if (lv.mode) { title.appendChild(el('span', '', lv.mode)); }
+    if (!status && lv.window) { status = 'Through ' + day(lv.window[1] - 1) + ' UTC'; }
+    if (status) { title.appendChild(el('span', '', status)); }
+    info.appendChild(title);
+    var goals = el('div', 'goals');
+    lv.goals.forEach(function (g) {
+      var goal = el('span', 'goal medal-' + g.points);
+      goal.appendChild(el('b', '', medals[g.points] + ' '));
+      goal.appendChild(document.createTextNode(g.live ? g.text : 'Coming soon'));
+      goals.appendChild(goal);
+    });
+    if (!lv.goals.length) { goals.textContent = 'No medals offered'; }
+    info.appendChild(goals);
+    row.appendChild(info);
+    if (p) {
+      var result = el('div', 'level-result');
+      if (lv.earned) { result.appendChild(el('b', 'medal-' + lv.earned, medals[lv.earned])); }
+      if (lv.finished) { result.appendChild(el('span', 'finished', '✓ Finished')); }
+      else if (!levelState(lv, data.now)) { result.appendChild(el('span', '', 'No finish')); }
+      row.appendChild(result);
+    }
+    return row;
+  }
+
+  function chapterList(data, filter) {
+    var box = $('chapters'), p = data.player, expanded = false;
+    box.textContent = '';
+    data.chapters.forEach(function (ch, j) {
+      var rows = data.levels.filter(function (lv) { return lv.chapter === j + 1; });
+      var visible = rows.filter(function (lv) {
+        if (filter === 'Finished') { return lv.finished; }
+        if (filter === 'Unfinished') { return !lv.finished && !levelState(lv, data.now); }
+        if (filter === 'No medal') { return !lv.earned && !levelState(lv, data.now) && lv.goals.some(function (g) { return g.live; }); }
+        return true;
+      });
+      if (!visible.length) { return; }
+      var panel = el('details', 'chapter'), head = el('summary'), num = j + 1;
+      panel.id = 'ladder-ch-' + num;
+      var title = ch.title && ch.title !== 'Chapter ' + num ? ' · ' + ch.title : '';
+      head.appendChild(el('strong', '', 'Chapter ' + num + title));
+      if (p) {
+        var tally = finishes(rows, data.now);
+        if (tally) { head.appendChild(el('span', '', tally)); }
+      }
+      var gate = ch.bar + ' trophies';
+      if (p && num <= p.opened) { gate = 'Unlocked'; }
+      else if (p) { gate = 'Locked · ' + gate; }
+      else if (!j) { gate = 'Open to all'; }
+      head.appendChild(el('span', 'gate' + (p && num <= p.opened ? ' finished' : ''), gate));
+      panel.appendChild(head);
+      // Build images only when their chapter is actually explored.
+      var loaded = false;
+      function populate() {
+        if (loaded || !panel.open) { return; }
+        loaded = true;
+        var list = el('ul');
+        visible.forEach(function (lv) { list.appendChild(levelRow(lv, data)); });
+        panel.appendChild(list);
+      }
+      panel.addEventListener('toggle', populate);
+      if (!expanded && (filter !== 'All' || !p || num === p.opened)) {
+        panel.open = expanded = true;
+        populate();
+      }
+      box.appendChild(panel);
+    });
+    if (!box.children.length) { box.appendChild(el('p', 'summary', 'No levels match this filter.')); }
+  }
+
+  function renderLadder(data) {
+    var p = data.player, mode = data.list, title = cap(mode);
+    var hero = $('ladder-summary'), controls = $('ladder-filters'), leaders = $('leaders');
+    hero.textContent = controls.textContent = leaders.textContent = '';
+    var note = $('ladder-status');
+    note.textContent = '';
+    if (data.pending) {
+      note.appendChild(el('span', '', 'Results as of ' + new Date(data.at * 1000).toLocaleString() + ' · update pending. '));
+      note.appendChild(boardButton('Refresh', route, 'button'));
+    }
+    if (!p && data.requested_player) { note.appendChild(el('p', '', 'Player unavailable. Showing the public ladder.')); }
+    if (p) {
+      state.selectedPlayer = { who: p.who, name: plain(p.name) };
+      progressNav(mode, p.who, plain(p.name));
+    }
+    hero.appendChild(el('small', 'eyebrow', title + ' / ' + (p ? 'Player progress' : 'Chapter guide')));
+    if (p) {
+      var name = el('h2', '', plain(p.name) + (p.rank ? ' · #' + p.rank : ''));
+      var tally = finishes(data.levels, data.now);
+      if (tally) { name.appendChild(el('small', 'finish-count', tally)); }
+      hero.appendChild(name);
+      var stats = el('div', 'medal-counts');
+      stats.appendChild(el('strong', '', p.trophies + (p.trophies === 1 ? ' trophy' : ' trophies')));
+      p.medals.forEach(function (n, i) { stats.appendChild(el('span', 'medal-' + (i + 1), n + ' ' + medals[i + 1])); });
+      hero.appendChild(stats);
+      var next = data.chapters[p.opened];
+      if (next && next.bar > p.trophies) {
+        hero.appendChild(bar(p.trophies, next.bar));
+        var remaining = next.bar - p.trophies;
+        hero.appendChild(el('p', '', remaining + ' more ' + (remaining === 1 ? 'trophy' : 'trophies') + ' to open chapter ' + (p.opened + 1) + ' · ' + p.trophies + ' / ' + next.bar));
+      } else if (!next) { hero.appendChild(el('p', '', 'All ' + data.chapters.length + ' chapters unlocked')); }
+      else { hero.appendChild(el('p', '', 'Next chapter has no trophy requirement.')); }
+      if (data.levels.some(function (lv) { return lv.chapter === p.opened; })) {
+        hero.appendChild(boardButton('Jump to chapter ' + p.opened + ' ↓', function () {
+          controls.firstChild.click();
+          var chapter = $('ladder-ch-' + p.opened);
+          chapter.firstChild.focus();
+          chapter.scrollIntoView({block: 'start'});
+        }, 'button'));
+      }
+      ['All', 'Finished', 'Unfinished', 'No medal'].forEach(function (label) {
+        controls.appendChild(tabButton(label, null, label === 'All', function () {
+          Array.prototype.forEach.call(controls.children, function (b) { b.setAttribute('aria-pressed', b.textContent === label ? 'true' : 'false'); });
+          chapterList(data, label);
+        }));
+      });
+    } else {
+      hero.appendChild(el('h2', '', mode === 'story' ? 'Explore the Story' : 'Explore Events'));
+      hero.appendChild(el('p', '', 'Each level’s best medal earns 1–4 trophies. Open a chapter to see its maps and goals.'));
+      hero.appendChild(link('button', '#who=&pick=' + mode, 'Find your progress →'));
+    }
+    $('leader-panel').open = !window.matchMedia || !window.matchMedia('(max-width: 880px)').matches;
+    $('leader-count').textContent = (data.total > data.leaders.length ? 'Top ' + data.leaders.length + ' of ' : '') + data.total +
+      ' public ' + (data.total === 1 ? 'player' : 'players') + ' · Select a name to explore';
+    data.leaders.forEach(function (runner, index) {
+      var li = el('li'), a = link('', ladderHash(mode, runner.who));
+      if (p && runner.who === p.who) { a.setAttribute('aria-current', 'true'); }
+      a.appendChild(el('span', '', '#' + (index + 1)));
+      a.appendChild(el('b', '', plain(runner.name)));
+      a.appendChild(el('small', '', 'Ch. ' + runner.opened));
+      var score = el('strong', '', runner.trophies);
+      score.title = runner.trophies + ' trophies';
+      a.appendChild(score);
+      li.appendChild(a);
+      leaders.appendChild(li);
+    });
+    chapterList(data, 'All');
+    $('journey').hidden = false;
+  }
+
+  function showLadder(h) {
+    var mode = h.ladder, seq = state.seq;
+    var who = handlePattern.test(h.viewer) ? h.viewer : savedViewer ? savedViewer.who : '';
+    showOnly('ladder');
+    if (window.scrollTo) { window.scrollTo(0, 0); }
+    progressNav(mode, who);
+    document.title = cap(mode) + ' · World of Surf';
+    $('journey').hidden = true;
+    $('ladder-status').textContent = 'Loading ' + cap(mode) + '…';
+    get('api/story?list=' + mode + (who ? '&player=' + who : '')).then(function (body) {
+      if (seq !== state.seq) { return; }
+      if (!validLadder(body, mode, who)) { throw new Error('Invalid ladder'); }
+      renderLadder(body);
+    }).catch(function () {
+      if (seq !== state.seq) { return; }
+      $('ladder-status').textContent = cap(mode) + ' progress is unavailable. ';
+      $('ladder-status').appendChild(boardButton('Retry', route, 'button'));
+    });
+  }
+
   // ---- routing -----------------------------------------------------------
   function route() {
     var h = readHash();
@@ -1849,9 +2162,10 @@
       showProfile(h.p);
       return;
     }
-    if (h.who !== undefined) { showPeople(h.who, peopleSource(h.source)); return; }
+    if (h.who !== undefined) { showPeople(h.who, peopleSource(h.source), pickMode(h)); return; }
     if (h.m) { showMap(h); return; }
     state.seq++;
+    if (h.ladder === 'story' || h.ladder === 'events') { showLadder(h); return; }
     showList(h);
   }
 
@@ -1932,6 +2246,7 @@
   var tsearch = 0;
 
   document.addEventListener('DOMContentLoaded', function () {
+    readPick();
     $('q').addEventListener('input', renderList);
     $('mapsmore').addEventListener('click', function () {
       var shown = $('maps').children.length;
@@ -1987,7 +2302,9 @@
       window.clearTimeout(tsearch);
       tsearch = window.setTimeout(function () {
         var h = readHash();
-        if (h.who !== undefined && !h.p) { location.hash = peopleHash(v, peopleSource(h.source)); }
+        if (h.who !== undefined && !h.p) {
+          location.hash = pickerHash(v, peopleSource(h.source), h);
+        }
       }, 220);
     });
     window.addEventListener('hashchange', route);

@@ -53,7 +53,7 @@ function harness(file) {
     document, location: { hash: '' },
     history: { replaceState(_state, _title, hash) { context.location.hash = hash; } }, console, Date,
     Image: function () {},
-    localStorage: { getItem(k) { return this[k]; }, setItem(k, v) { this[k] = v; } },
+    localStorage: { getItem(k) { return this[k]; }, setItem(k, v) { this[k] = v; }, removeItem(k) { delete this[k]; } },
     setTimeout(f, ms) { timers.set(++tid, { f, ms }); return tid; },
     clearTimeout(id) { timers.delete(id); },
     fetch(url) {
@@ -487,6 +487,77 @@ async function peopleSources() {
   assert.match(h.ids.err.textContent, /source filter is unavailable/);
   console.log('PASS player directory: filtered requests, source counts, deep links, search and stale responses');
 }
+async function chapterProgress() {
+  const h = harness('surfd/web/board.js');
+  const { ids, context, requests } = h;
+  const key = 'wos.board.viewer';
+  const person = { who: '123456789abc', name: 'Two names', ranked: 1 };
+  const other = { who: '123456789abd', name: person.name, ranked: 2 };
+  const route = hash => { context.location.hash = hash; h.winEvents.hashchange(); };
+  const level = { number: 1, chapter: 1, track: 2, map: 'surf_tide', mode: '', timed: true,
+    goals: [{ points: 1, text: 'Reach stage 2', live: true }], window: null, earned: 1, finished: false };
+  const data = { v: 1, list: 'story', rev: '314159265358', pending: false, at: 1, now: 2,
+    requested_player: person.who, player: { ...person, rank: 1, trophies: 1, opened: 1, medals: [1, 0, 0, 0] },
+    chapters: [{ title: 'Warmup', bar: 0 }, { title: 'Breakers', bar: 3 }],
+    levels: [level, { ...level, number: 2, map: 'surf_early', track: 0, earned: 0, finished: true },
+      { ...level, number: 3, map: 'surf_later', window: [5, 10], earned: 0 },
+      { ...level, number: 4, map: 'surf_untimed', timed: false, earned: 0 },
+      { ...level, number: 5, chapter: 2, map: '', timed: false, earned: 0 }],
+    total: 1, leaders: [{ ...person, trophies: 1, opened: 1 }] };
+  const reply = async b => { requests.at(-1).resolve(b); await tick(); };
+  context.location.hash = '#who=&pick=story';
+  h.events.DOMContentLoaded();
+  ids.pq.value = 'Two'; ids.pq.events.input(); h.timer(220); h.winEvents.hashchange();
+  assert.equal(context.location.hash, '#who=Two&pick=story');
+  await reply({ source: 'ranked', n: 2, players: [other, person] });
+  ids['people-list'].children[1].querySelector('button').events.click();
+  assert.equal(JSON.parse(context.localStorage[key]).who, person.who);
+  assert.equal(context.location.hash, '#ladder=story&viewer=' + person.who);
+  h.winEvents.hashchange();
+  assert.equal(requests.at(-1).url, 'api/story?list=story&player=' + person.who);
+  await reply(data);
+  assert.equal(ids.journey.hidden, false);
+  assert.match(ids['ladder-summary'].textContent, /2 more trophies/);
+  assert.match(ids['ladder-summary'].textContent, /1 \/ 2 finished/);
+  assert.match(ids.chapters.textContent, /Locked · 3 trophies/);
+  assert.match(ids.chapters.textContent, /BronzeNo finish/);
+  assert.equal(ids.chapters.querySelector('a').href, '#m=surf_tide&t=2&l=0&s=clean&from=story&viewer=' + person.who);
+  ids['ladder-filters'].children[2].events.click();
+  assert.match(ids.chapters.textContent, /surf_tide/);
+  assert.doesNotMatch(ids.chapters.textContent, /early|later|untimed|Coming soon/);
+  ids['ladder-filters'].children[3].events.click();
+  assert.match(ids.chapters.textContent, /surf_early/);
+  assert.doesNotMatch(ids.chapters.textContent, /surf_tide/);
+  ids['ladder-filters'].children[1].events.click();
+  assert.match(ids.chapters.textContent, /✓ Finished/);
+  route(ids.chapters.querySelector('a').href);
+  assert.equal(ids.mapback.href, '#ladder=story&viewer=' + person.who);
+  route('#ladder=events');
+  const stale = requests.at(-1);
+  assert.equal(stale.url, 'api/story?list=events&player=' + person.who);
+  route('#ladder=story&viewer=' + other.who);
+  await reply({ ...data, requested_player: other.who, player: { ...data.player, who: other.who }, pending: true });
+  assert.match(ids['ladder-status'].textContent, /update pending/);
+  assert.equal(JSON.parse(context.localStorage[key]).who, person.who, 'exploring does not overwrite a pick');
+  stale.reject(Error('offline')); await tick(); assert.equal(ids.journey.hidden, false);
+  route('#ladder=story'); await reply({ ...data, levels: [] });
+  assert.equal(ids.journey.hidden, true, 'a partial snapshot cannot turn into zero progress');
+  ids['ladder-status'].querySelector('button').events.click(); await reply({ ...data, player: null });
+  assert.match(ids['ladder-status'].textContent, /Player unavailable/);
+  assert.equal(ids['ladder-filters'].children.length, 0);
+  route('#ladder=story'); await reply(data);
+  ids['view-as'].querySelector('button').events.click(); h.winEvents.hashchange();
+  assert.equal(context.localStorage[key], undefined);
+  assert.equal(requests.at(-1).url, 'api/story?list=story');
+  route('#who=&pick=maps'); await reply({ source: 'ranked', n: 1, players: [person] });
+  context.localStorage.setItem = () => { throw Error('blocked'); };
+  ids['people-list'].querySelector('button').events.click(); h.winEvents.hashchange();
+  assert.match(ids['view-as'].textContent, /storage unavailable/);
+  assert.equal(ids['tab-maps'].getAttribute('aria-current'), 'page');
+  assert.equal(ids['tab-story'].getAttribute('aria-current'), undefined);
+  assert.ok(requests.some(r => r.url.endsWith('&player=' + person.who) && r.url.startsWith('api/courses?')));
+  console.log('PASS public ladders: picker, progress, trophies, exact tracks, filters, stale, unknown, clear and storage denial');
+}
 async function zoning() {
   const h = harness('src/release/site/zoning.js');
   h.requests[0].resolve({ made: '2026-01-01', cell: [1, 1, 2, 2], rows: [
@@ -546,6 +617,6 @@ async function zoningHistory() {
   console.log('PASS zoning history: have=0 canonical names, publication, offline last-good status and rollback');
 }
 (async () => {
-  if (!process.argv.includes('--zoning-only')) { await board(); await boardCourses(); await boardSources(); await boardWindows(); await peopleSources(); }
+  if (!process.argv.includes('--zoning-only')) { await board(); await boardCourses(); await boardSources(); await boardWindows(); await peopleSources(); await chapterProgress(); }
   await zoning(); await zoningHistory();
 })().catch(e => { console.error(e); process.exitCode = 1; });

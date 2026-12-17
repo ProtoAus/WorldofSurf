@@ -8006,6 +8006,18 @@ def story_who(db, pub):
     return ""
 
 
+def _story_pending(calc, rev, now):
+    # Compare the served snapshot, not whichever pass a worker just installed.
+    with _story_lock:
+        return (_story_spot_ev.is_set() or calc.get("seq") != _story["seq"] or rev != _story["rev"]
+                or not 0 <= now - calc["at"] < STORY_TTL)
+
+
+def _story_standings(ladder, names):
+    return sorted(((who, e) for who, e in ladder["mine"].items() if e["t"] > 0), key=lambda kv: (
+        -kv[1]["t"], -kv[1]["n"][3], -kv[1]["n"][2], -kv[1]["n"][1], names[kv[0]].casefold(), kv[0]))
+
+
 def game_story(what, now):
     """?story=list | players&list=<id> | player&who=<handle>: Patch 854's
     three reads for the menu's Story screen."""
@@ -8027,12 +8039,7 @@ def game_story(what, now):
     def av(who):
         return accounts.who_of(who) if who in have else ""
 
-    # Compare the served snapshot, not whichever calc a worker installed while
-    # avatars/body preparation ran. A newly installed stale-seq pass is pending too.
-    with _story_lock:
-        pending = (_story_spot_ev.is_set() or calc.get("seq") != _story["seq"] or rev != _story["rev"]
-                   or not 0 <= now - calc["at"] < STORY_TTL)
-    body = {"v": 1, "t": now, "rev": rev, "pending": int(pending)}
+    body = {"v": 1, "t": now, "rev": rev, "pending": int(_story_pending(calc, rev, now))}
     if what == "list":
         body["lists"] = [{
             "id": L["id"], "title": L["title"], "pct": L["pct"],
@@ -8055,9 +8062,7 @@ def game_story(what, now):
         L = next((L for L in calc["lists"] if L["id"] == lid), None)
         if L is None:
             return fail(404, "no such list")
-        rows = sorted(L["mine"].items(), key=lambda kv: (
-            -kv[1]["t"], -kv[1]["n"][3], -kv[1]["n"][2], -kv[1]["n"][1], calc["names"][kv[0]].casefold(), kv[0]))
-        rows = [kv for kv in rows if kv[1]["t"] > 0]
+        rows = _story_standings(L, calc["names"])
         body.update(list=lid, total=len(rows), players=[
             {"who": web_handle(w), "name": calc["names"][w], "t": e["t"], "open": e["open"],
              "p": e["n"][3], "g": e["n"][2], "s": e["n"][1], "b": e["n"][0], "av": av(w)}
@@ -9912,6 +9917,77 @@ def course_page(now, *, game):
                 offset=offset, more=offset + limit < len(rows),
                 rows=[_course_row(row, mine) for row in rows[offset:offset + limit]])
     return Response(game_json(body), mimetype='application/json', headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/board/api/story')
+def web_story():
+    """One snapshot for the chapter gates, standings and selected public player.
+
+    Deliberately not a proxy for the game API. A Story result need not have a
+    public recording, time or even a public profile. Publish only achievements
+    for directory handles; never join a player's records by name.
+    """
+    now = int(time.time())
+    if not rate_ok(rate_key(), now, WEB_RATE_MAX, 'web'):
+        return fail(429, 'rate limited')
+    lid, handle = request.args.get('list', 'story'), request.args.get('player', '')
+    if lid not in ('story', 'events'):
+        return fail(400, 'bad ladder')
+    if handle and not re.fullmatch(r'[0-9a-f]{%d}' % WEB_HANDLE_LEN, handle):
+        return fail(400, 'bad player')
+    try:
+        db = get_db()
+        calc, rev = _story_current(db, now)
+        ladder = next((s for s in calc['lists'] if s['id'] == lid), None) if calc else None
+        if not ladder:
+            return fail(404, 'no such ladder')
+        _people_current(db, now)
+        # The worker replaces these together. Keep the same pair for the
+        # whole response, including a handle absent from this ladder.
+        with _people_lock:
+            directory, entries = _people['by_handle'], _people['entry']
+        # Both snapshots may precede a ban. Check once, not once per leader.
+        banned = {row[0] for row in db.execute('SELECT steamid FROM accounts WHERE banned_at<>0')}
+        who = directory.get(handle) if handle else None
+        entry = entries.get(handle) if who and who not in banned else None
+    except Exception:
+        log.exception('web story unavailable')
+        return fail(503, 'story unavailable')
+
+    viewer = None
+    if entry and entry['src'] == 'ranked' and calc['handles'].get(handle, who) == who:
+        score = ladder['mine'].get(who, {})
+        name = calc['names'].get(who) or entry['name']
+        if not name or name == who or re.fullmatch(r'[0-9a-f]{32}', name):
+            name = 'unnamed'
+        viewer = dict(who=handle, name=name, trophies=score.get('t', 0),
+                      opened=score.get('open', 1), rank=None, medals=score.get('n', [0] * 4))
+        marks = {i: (p, bool(ms)) for i, p, ms in score.get('lv', [])}
+    leaders, total = [], 0
+    for player, score in _story_standings(ladder, calc['names']):
+        public = web_handle(player)
+        if player in banned or directory.get(public) != player or entries[public]['src'] != 'ranked':
+            continue
+        total += 1
+        if viewer and player == who:
+            viewer['rank'] = total
+        if total <= STORY_PLAYERS_MAX:
+            leaders.append(dict(who=public, name=calc['names'][player], trophies=score['t'], opened=score['open']))
+    levels = []
+    for i, lv in enumerate(ladder['levels']):
+        if lv.get('unlisted'):
+            continue
+        level = dict(number=i + 1, chapter=lv['chap'] + 1, map=lv['name'], track=lv['track'],
+                     timed=bool(lv['timed']), window=lv['win'], mode=lv.get('mode', ''),
+                     goals=[dict(points=STORY_POINTS[c['m']], text=c['t'], live=bool(_story_live(c, lv)))
+                            for c in lv['ch']])
+        if viewer:
+            level['earned'], level['finished'] = marks.get(i, (0, False))
+        levels.append(level)
+    return _json(dict(v=1, rev=rev, list=lid, requested_player=handle, player=viewer,
+                      pending=_story_pending(calc, rev, now), at=calc['at'], now=now,
+                      chapters=[dict(title=t, bar=b) for t, b in zip(ladder['titles'], ladder['bars'])],
+                      levels=levels, leaders=leaders, total=total), 'no-store')
 
 
 @app.get('/board/api/courses')

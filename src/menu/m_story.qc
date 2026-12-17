@@ -1594,7 +1594,13 @@ void(vector screensize) screen_story =
 		Sty_Log(sprintf("story: preview draw generation %g at %g\n", sty_previewgeneration, gettime(0)));
 	}
 	size = screensize;
-	pos = '0 0 0';
+	if (ste_open)
+	{
+		// Keep a five-slot chapter and its form together on a desktop.
+		size_x = min(size_x, 1160);
+		size_y = min(size_y, 652);
+	}
+	pos = [floor((screensize_x - size_x) / 2), floor((screensize_y - size_y) / 2)];
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 

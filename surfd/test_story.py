@@ -156,6 +156,73 @@ class Story(unittest.TestCase):
             reply = self.client.get("/lobbies.json").get_json()
         self.assertEqual((reply["ttl"], reply["lobbies"]), (S.LOBBY_TTL, []))
 
+    def test_web_progress_is_public_and_uses_one_ladder_snapshot(self):
+        (HOME / 'story.txt').write_text(STORY)
+        self.run_row('surf_two', A, 60000, name='Alice')
+        self.run_row('surf_one', B, 1000, name='Bob', leg=3)
+        self.run_row('surf_one', C, 30000, name='Banned')
+        self.run_row('surf_one', G2, 30111, tier='community', name='Not in directory')
+        self.run_row('surf_two', G3, 30222, tier='ksf', name='Archive only')
+        S.people_reset()
+        self.addCleanup(S.people_reset)
+        url = '/board/api/story?list=story'
+        response = self.client.get(url + '&player=' + handle(A))
+        self.assertEqual((response.status_code, response.headers['Cache-Control']), (200, 'no-store'))
+        body = response.get_json()
+        self.assertFalse(body['pending'])
+        self.assertEqual(body['player'], dict(who=handle(A), name='Alice', trophies=3,
+                                              opened=1, rank=1, medals=[0, 0, 1, 0]))
+        self.assertEqual([p['who'] for p in body['leaders']], [handle(A), handle(B)])
+        self.assertEqual(body['chapters'][1]['bar'], 4)
+        self.assertTrue(body['levels'][1]['finished'])
+        self.assertEqual(body['levels'][1]['earned'], 3)
+        self.assertFalse(body['levels'][2]['map'])
+        self.assertFalse(body['levels'][3]['timed'])
+        self.assertEqual(body['levels'][4]['track'], 2)
+        for raw in (A, B, C, G2, handle(C), handle(G2), handle(G3), 'Not in directory', 'Banned', 'Archive only'):
+            self.assertNotIn(raw, response.get_data(as_text=True))
+        self.assertEqual(set(body['levels'][0]), {'number', 'chapter', 'map', 'track', 'timed',
+                                                 'window', 'mode', 'goals', 'earned', 'finished'})
+        bob = self.client.get(url + '&player=' + handle(B)).get_json()
+        self.assertEqual(bob['levels'][0]['earned'], 1)  # reaching a stage is not a finish
+        self.assertFalse(bob['levels'][0]['finished'])
+        for suffix in ('', '&player=' + handle(G2), '&player=' + handle(G3), '&player=' + handle(C),
+                       '&player=' + '0' * 12):
+            guest = self.client.get(url + suffix).get_json()
+            self.assertIsNone(guest['player'])
+            self.assertNotIn('finished', guest['levels'][0])
+            self.assertNotIn('earned', guest['levels'][0])
+        event = self.client.get('/board/api/story?list=events&player=' + handle(A)).get_json()
+        self.assertEqual((event['player']['trophies'], event['total']), (0, 0))
+        self.assertEqual(event['levels'][0]['goals'][0]['text'], 'Beat it fast')
+        self.db.execute('UPDATE accounts SET banned_at=1 WHERE steamid=?', (A,))
+        self.db.commit()
+        held = self.client.get(url + '&player=' + handle(A)).get_json()
+        self.assertIsNone(held['player'])
+        self.assertEqual([p['who'] for p in held['leaders']], [handle(B)])
+        with patch.object(S, '_story_kick'):
+            self.now += S.STORY_TTL
+            self.assertTrue(self.client.get(url).get_json()['pending'])
+        for bad in ('?player=' + A, '?player=1234', '?list=everything'):
+            self.assertEqual(self.client.get('/board/api/story' + bad).status_code, 400)
+        with patch.object(S, 'rate_ok', return_value=False):
+            self.assertEqual(self.client.get(url).status_code, 429)
+        with patch.object(S, '_story_current', side_effect=sqlite3.OperationalError('unavailable')):
+            self.assertEqual(self.client.get(url).status_code, 503)
+
+    def test_web_levels_keep_slot_numbers_and_omit_hidden_data(self):
+        (HOME / 'story.txt').write_text('list story\nchapter\nlevel surf_one\nunlisted\n'
+                                        'level soon\nlevel surf_two\nplatinum time 1:00\n')
+        self.run_row('surf_two', A, 59000)
+        S.people_reset()
+        self.addCleanup(S.people_reset)
+        r = self.client.get('/board/api/story?player=' + handle(A))
+        self.assertNotIn('surf_one', r.get_data(as_text=True))
+        b = r.get_json()
+        self.assertEqual([lv['number'] for lv in b['levels']], [2, 3])
+        self.assertEqual((b['levels'][1]['earned'], b['player']['medals']), (4, [0, 0, 0, 1]))
+        self.assertEqual(self.client.get('/board/api/story?list=events').status_code, 404)
+
     def test_story_list_exports_local_criteria_for_every_matching_level(self):
         text = Path(__file__).with_name("story.txt").read_text()
         (HOME / "story.txt").write_text(text)

@@ -1,6 +1,7 @@
 # The engine build this QuakeC requires.
 # P2431: upright clearance at quarter-turn exits (client and server engine, recording reader).
 # P2430: resolve overlapping game cube assets in map order (engine).
+# P2429: Public Story and Events progress, player picker and desktop editor layout (surfd, web, menu QC).
 # P2428: keep the doorway visible right up to the crossing (client QC only).
 # P2427: linked door visibility uses the exit room (HL2 plugin).
 # P2426: Map Info points out older local releases (client QC and build scripts).
