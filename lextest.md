@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## 0.1.98 (17 Dec)
+
+- Both public launchers installed without starting the game (Linux and Windows under Wine). On native Windows, launch normally, join a lobby and check your settings and equipped gear after reconnecting.
+
 ## P2419 Robot gear (17 Dec)
 
 - In a fresh offline `surf_pools`, try `exec cfg/test/p2419gear.cfg` with your optional mounts. Right-click the USP twice, waiting for each gesture to finish. Compare both barrel lengths and listen for a quiet shot with no flash vs a loud one with a flash. Check another player who was already silenced when you joined.
@@ -25,7 +29,7 @@
 
 ## P2414 Leaderboards and lobby Progress (17 Dec)
 
-- The local playtest's underlined choices and small button corners were approved. After rollout, compare your own rank and gap in the menu, lobby and website on the same course. Check a tied time and a mutual friend outside the first page.
+- The local playtest's underlined choices and small button corners were approved. Both live APIs kept the original rank and gap through a name filter. Compare your own rank and gap in the menu, lobby and website on the same course. Check a tied time and a mutual friend outside the first page.
 - In P > Stats > Progress, try Bonuses left, open a bonus and press Esc. Does the list return to the right map and filter at your usual HUD scale?
 
 ## P2413 Planted turns (16 Dec)

@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.1.98 2026-12-17
+
 ### P2419 Robot weapon handling
 
 - The Scout sits against the shoulder. Portal props rest lower in both hands. Pistols and knives are brighter, with a more relaxed bend at the elbow.

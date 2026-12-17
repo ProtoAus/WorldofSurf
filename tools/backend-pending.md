@@ -1,8 +1,10 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 17 Dec 2026: P2414 leaderboard summaries and navigation — pending activation
+## 17 Dec 2026: LIVE 06:01:45 UTC — P2411 courses, P2414 leaderboards and P2415 rewards
 
-Include the P2414 `surfd/surfd.py` changes and `surfd/web/board.{html,css,js}` together in the next reviewed generation, alongside the course progress endpoints from P2411. No P2414 schema change. The menu ships with the client; lobby Progress and comparison use the matching client progs. Confirm the static board follows the generation, then compare a filtered player's original rank, PB and gap with the unfiltered course in all three views. A client release alone does not update the website or API.
+The backend now serves course progress, leaderboard summaries and inventory rewards. Verified both public course feeds and all eight board files on both site aliases. For the same ranked course, the game and web APIs preserved the original rank, PB, leader and time ahead through a name filter. Check the rendered comparisons in the menu, lobby and browser as listed in lextest.md.
+
+All 12 warned lobbies finished restarting at 06:04:42 UTC. Windows and Linux 0.1.98 went live at 06:08:27 UTC.
 
 ## 14 Dec 2026: LIVE 12:11:37Z UTC — P2332 Story progress and P2339 website viewer
 
