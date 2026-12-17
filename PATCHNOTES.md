@@ -28,6 +28,12 @@
 - Pick a can in Player > Inventory instead of choosing a paint colour or rolling a random one. Your cans never run out. Size, opacity, spray rate and saved layouts still work.
 - Story chapter 8 unlocks the original Beta House. Equip it in Inventory and hit a wall with crashes on to bounce in one piece. Unequip it to return to your usual model.
 
+### P2416 Shoulder view and surface effects
+
+- Adjust the live chase camera with chase_back, chase_right, chase_up and chase_down. The camera still stops at walls.
+- Robots hold the Scout farther to the right and keep their hands in front of the torso while looking down. Rapid changes of strafe direction now take shorter steps.
+- Impacts use the surface you hit, with dust, chips, sparks, cracks and sounds from mounted content. Set cl_weapon_impacts to 0 to turn off new visual effects.
+
 ### P2413 Robot turns and footwork
 
 - Look around and your robot turns its head and shoulders first. Look farther and it shifts its weight, steps around and plants each boot in turn.

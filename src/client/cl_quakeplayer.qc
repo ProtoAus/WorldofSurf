@@ -111,6 +111,8 @@ float qp_blood_ready[9], qp_blood_count, qp_oil_ready[5];
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
 .float qp_dtbase, qp_stride, qp_phase, qp_motion, qp_step, qp_ducked;
 .vector qp_prevorg, rm_travel, rm_plant_l, rm_plant_r;
+.vector rm_drive; // signed ground travel; a reversal passes through zero
+.float rm_commit; // stride amplitude, not a movement speed
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
 .float rm_heading, rm_turn_from, rm_turn_span, rm_turn_time;
 .vector rm_shuffle; // boot yaw spread about the pelvis, left and right lift (0..1)
@@ -507,7 +509,9 @@ void(entity e, vector look) QP_SpatialShot =
 	local float volume;
 	local string sample;
 	volume = bound(0, cvar("cl_ragdoll_sfx"), 1) * bound(0, cvar("cl_weapon_sfx"), 1);
-	if (qp_ragman && !e.rm_tail && e.rm_held == e.qp_weapon) RM_ShotFX(e, look, volume);
+	// Missing cosmetic props mustn't suppress a real contact. Only the
+	// wrist flash needs a matching model (checked by RM_ShowProp).
+	if (qp_ragman && !e.rm_tail) RM_ShotFX(e, look, volume);
 	if (!volume) return;
 	sample = QP_ShotSound(e);
 	if (strcmp(sample, ""))
@@ -572,7 +576,8 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 			e.rm_turn_span = e.rm_turn_time = 0;
 			e.rm_shuffle = '0 0 0';
 		}
-		e.rm_travel = e.rm_flow = e.rm_lag = '0 0 0';
+		e.rm_travel = e.rm_flow = e.rm_lag = e.rm_drive = '0 0 0';
+		e.rm_commit = 0;
 		e.rm_normal_l = e.rm_normal_r = '0 0 0';
 		e.rm_idle_at = e.rm_idle_kind = e.rm_idle_mix = e.rm_seated = 0;
 		e.rm_carve = e.rm_probe_at = e.rm_supported = e.rm_ride_until = 0;
@@ -620,7 +625,13 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		if (!grounded) e.qp_stride = 0;
 		else if (live)
 		{
-			if (dist > 0) e.rm_travel += ([delta_x, delta_y, 0] / dist - e.rm_travel) * min(1, dt * 16);
+			// P2416. Separate intent from travel distance. Reversing A/D
+			// cancels the last sample instead of restarting a full stride.
+			if (dist > 0.001)
+				e.rm_drive += ([delta_x, delta_y, 0] / dist - e.rm_drive) * (1 - pow(2.71828183, -16 * dt));
+			else if (e.qp_motion < 8) e.rm_drive = '0 0 0';
+			e.rm_travel += (e.rm_drive - e.rm_travel) * (1 - pow(2.71828183, -23 * dt));
+			e.rm_commit += (min(1, vlen(e.rm_travel) * 1.15) - e.rm_commit) * (1 - pow(2.71828183, -13 * dt));
 		}
 		else if (e.qp_motion > 15)
 			e.qp_phase += min(dist, 420 * dt) / 25;
@@ -710,12 +721,18 @@ float() QP_Chase =
 float() QP_ApplyLiveView =
 {
 	local vector eye, dest;
-	local float dist;
+	local float dist, back, up, right;
 	if (cvar("cl_surf_camera") != 1 || !checkbuiltin(surf_camera_view)) return FALSE;
 	if (!surf_camera_view()) return FALSE;
 	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
-	dest = eye - 96 * v_forward + '0 0 12';
+	// P2416: this separate sweep used to bypass the engine chase cvars.
+	// Keep the lift world vertical, even when looking straight down. Sweep
+	// the combined offset so a shoulder view can't pass through corners.
+	back = bound(0, cvar("chase_back"), 256);
+	right = bound(-96, cvar("chase_right"), 96);
+	up = bound(-96, cvar("chase_up") - cvar("chase_down"), 96);
+	dest = eye - back * v_forward + right * v_right + [0, 0, up];
 	tracebox(eye, '-8 -8 -8', '8 8 8', dest, MOVE_NOMONSTERS, world);
 	dest = trace_endpos;
 	dist = vlen(dest - eye);

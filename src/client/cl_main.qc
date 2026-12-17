@@ -242,6 +242,7 @@ void() CSQC_WorldLoaded =
 	Snds_LoadFromWorld();
 	SurfSfx_Assets();
 	GM_Clear();                   // map-pak VMTs can shadow the same texture name
+	CF_Forget();
 
 	// Patch 335.  The client-side trigger mirror, out of the same lump and here
 	// for the same reason: the prediction hook needs the map's teleport/push/
@@ -2592,6 +2593,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	{
 		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		RM_Draw();
+		CF_Draw();
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
 	local float pg_keepnear;

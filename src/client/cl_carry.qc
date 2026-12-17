@@ -115,7 +115,8 @@ float(float t, float peak) RM_Pulse =
 void(entity e, float pitch) RM_Grip =
 {
 	local float w, skel, age, duration, recoil, reload, reach, swing, yaw, two, cycle, assist, hand;
-	local vector a, b, grip, goal, f, u, side, palm;
+	local vector a, b, grip, goal, f, u, side, palm, support, centre;
+	local float steep, lower, reachlimit;
 	w = e.rm_held;
 	recoil = reload = swing = yaw = cycle = assist = 0;
 	skel = e.skeletonindex;
@@ -165,8 +166,21 @@ void(entity e, float pitch) RM_Grip =
 	f = v_forward; u = v_up; side = -v_right;
 	reach = two ? 8 : 16;
 	if (w == FS_WEAPON_KNIFE) reach = 12 + 9 * swing;
-	grip = a + (b - a) * (two ? 0.34 : 0.15 + 0.21 * assist);
+	// Rotate the prop about the wrist, not the wrist about the shoulder.
+	// At full pitch the old -up term pushed the grip *behind* the chest.
+	// Keep a shelf in front of the rib cage, even when the spine twists.
+	centre = (a + b) * 0.5;
+	steep = f_z * f_z;
+	lower = max(0, -f_z);
+	grip = a + (b - a) * (two ? 0.17 : (w == FS_WEAPON_KNIFE ? 0.15 : 0.105 + 0.21 * assist));
 	grip += f * (reach - 2.5 * recoil - 5 * reload) - u * (3 + 2 * reload);
+	if (w != FS_WEAPON_KNIFE)
+	{
+		grip_x = max(grip_x, centre_x + 8.5 + 3.5 * steep);
+		grip_y = min(grip_y, centre_y - (two ? 7.5 : 8) + 3 * assist);
+		grip_z += steep * (centre_z - 2 - 2 * lower - grip_z);
+		if (w == FS_WEAPON_SCOUT) grip += [2.5 * lower, -1.25 * lower, -2 * lower];
+	}
 	RM_Limb(skel, rm_arm + 3, qp_chest, 11, grip, [-0.5, -0.7, -1]);
 	RM_Rotate(skel, rm_arm + 5, rm_arm + 4, f, u);
 	grip = skel_get_boneabs(skel, rm_arm + 5);
@@ -175,7 +189,12 @@ void(entity e, float pitch) RM_Grip =
 	hand = two ? 1 : assist;
 	if (!hand) return;
 	e.rm_support = TRUE;
-	goal = grip + f * (9 - 7 * assist) + side * 3 - u * (1 + 6 * RM_Pulse(cycle, 0.44));
+	// Keep the support contact reachable instead of stretching the left
+	// elbow into a straight line when aiming down. Slide along the foregrip.
+	support = side * 4 - u * (1 + 6 * RM_Pulse(cycle, 0.44));
+	goal = grip + support - b;
+	reachlimit = sqrt(max(0, 21.8 * 21.8 - goal * goal + (goal * f) * (goal * f))) - goal * f;
+	goal = grip + support + f * min(8 - 6 * assist, max(3, reachlimit));
 	palm = skel_get_boneabs(skel, rm_arm + 2);
 	RM_Limb(skel, rm_arm, qp_chest, 11, palm + (goal - palm) * hand, [-0.45, 0.7, -1]);
 };
@@ -212,7 +231,7 @@ void(entity e) RM_ShowProp =
 	setorigin(rm_prop, pos + size * (f * offset_x + l * offset_y + u * offset_z));
 	v_forward = x * size; v_right = -y * size; v_up = z * size;
 	addentity(rm_prop);
-	if (cltime < e.rm_flash)
+	if (cltime < e.rm_flash && w == e.qp_weapon)
 	{
 		makevectors(getproperty(VF_ANGLES));
 		RM_SparkEdge(e.rm_proptip, e.rm_proptip + f * 6, v_right * 2, 1);
@@ -246,8 +265,8 @@ void(entity e, vector look, float volume) RM_ShotFX =
 	traceline(eye, eye + v_forward * reach, MOVE_NOMONSTERS, world);
 	v_forward = savef; v_right = saver; v_up = saveu;
 	if (trace_startsolid || trace_fraction >= 1 || trace_plane_normal == '0 0 0') return;
-	if (cvar("developer")) print(sprintf("robot wall FX: slot %g weapon %g at %v\n", e.colormap, w, trace_endpos));
-	sample = knife ? "weapons/knife/knife_hitwall1.wav" : "physics/concrete/concrete_impact_bullet1.wav";
+	if (!knife) { CF_Contact(volume, FALSE); return; }
+	sample = "weapons/knife/knife_hitwall1.wav";
 	if (volume) if (QP_Exists(strcat("sound/", sample))) pointsound(trace_endpos, sample, volume * 0.45, ATTN_NORM);
 	if (rm_end[rm_next] <= cltime) RM_JointSpark(trace_endpos + trace_plane_normal, trace_plane_normal);
 };

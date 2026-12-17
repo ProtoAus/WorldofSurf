@@ -159,7 +159,9 @@ vector(entity e, float side, __inout vector up, float phase, float walk, float l
 	sizefactor = e.scale;
 	makevectors([0, e.rm_heading, 0]);
 	fw = v_forward; left = -v_right;
-	direction = normalize(e.rm_travel);
+	// Do not normalize a nearly cancelled reversal back to unit length.
+	// Continuous reach keeps the airborne boot on its current arc.
+	direction = e.rm_travel;
 	// Open the stance only in motion. Limit sideways contact travel on
 	// both edges: neither crossing the other boot nor overextending the hip.
 	lateral = fabs(direction * left);
@@ -457,7 +459,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	}
 	else e.rm_bank = e.rm_land = e.rm_rise = 0;
 	low = RM_Ease(e.rm_duck);
-	walk = RM_Ease((e.qp_motion - 2) / (86 - 42 * low));
+	walk = RM_Ease((e.qp_motion - 2) / (86 - 42 * low)) * (0.35 + 0.65 * e.rm_commit);
 	run = RM_Ease((e.qp_motion - 85) / 160);
 	twist = RM_Heading(e, grounded, dt, low);
 	makevectors([0, e.rm_heading, 0]);
@@ -476,7 +478,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		slope = max(fabs(e.rm_travel * e.rm_normal_l), fabs(e.rm_travel * e.rm_normal_r));
 		cycle *= 1 - 0.18 * RM_Ease(slope / 0.65);
 	}
-	if (grounded) e.qp_phase += min(travel / (cycle * e.scale), 3.3 * dt) * 6;
+	if (grounded) e.qp_phase += min(travel / (cycle * e.scale), 3.3 * dt) * (3 + 3 * e.rm_commit);
 	e.qp_phase -= 6 * floor(e.qp_phase / 6);
 	phase = e.qp_phase / 6;
 	swing = cos((phase - duty * 0.5 + 0.25) * 6.283185) * walk;

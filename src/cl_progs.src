@@ -364,6 +364,7 @@ client/cl_motionaudio.qc
 client/cl_knife_catalog.qc
 client/cl_knife_catalog_data.qc
 client/cl_viewmodel.qc
+client/cl_contactfx.qc        // P2416: mounted surface effects, after GM and before WP/RM
 client/cl_weapon.qc
 client/cl_portalfx.qc
 client/cl_carry.qc           // P2412: third-person props and animation, after WP/PG

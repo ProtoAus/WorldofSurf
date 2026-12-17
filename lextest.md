@@ -5,6 +5,12 @@
 - With a linked account in a lobby, check Player > Inventory against your Story and Events chapters. Click a can, paint a stripe, reconnect and try it again. Can you tell the cool pastels apart? Try Rainbow without releasing Paint.
 - Check Black unlocks alone at Story 7, Beta House at 8 and Rainbow at 9. Equip Beta House. Try a glancing crash, a head-on crash and a crouched one. Check the sounds and follow camera, and watch a friend's bounce from another client. Switch back to your base model by clicking the house again.
 
+## P2416 Shoulder view and surface effects (17 Dec)
+
+- Try `chase_right 24`, `chase_right -24` and `chase_right 0` in third person. Back into a corner and look straight down with the Scout, standing and crouched. Watch both the wrist and the top of the prop.
+- Alternate A/D rapidly, then hold a direction. Check for skating and heavy or delayed steps. Compare a friend's stance and movement.
+- On your installed content compare floor, metal, wood and glass impacts in both camera modes. Check sound mix, mark size and whether the transient sparks and dust read well. `cl_weapon_impacts 0` should leave the audio but stop new marks and particles.
+
 ## P2413 Planted turns (16 Dec)
 
 - Stand still in third person, turn a little with Q/E and then look over either shoulder. Are the two steps easy to read, including in a crouch? Try quick turns in both directions.

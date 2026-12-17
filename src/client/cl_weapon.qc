@@ -84,6 +84,7 @@ void() WP_Register =
 	registercvar("cl_viewweapon_sway", "0.2", CVAR_ARCHIVE);
 	registercvar("cl_weapon_sfx", "1", CVAR_ARCHIVE);
 	registercvar("cl_weapon_muzzleflash", "1", CVAR_ARCHIVE);
+	registercvar("cl_weapon_impacts", "1", CVAR_ARCHIVE);
 	registercvar("cl_knife_model", "0", CVAR_ARCHIVE);
 	registercvar("cl_knife_equipped", "-1", CVAR_ARCHIVE);
 	registercvar("cl_wshop_guns", "0", CVAR_ARCHIVE);   // CS:GO model per gun: FS_WEAPON_USP|SCOUT|GLOCK bits
@@ -541,7 +542,7 @@ void(float w, float alternate) WP_Bullet =
 	if (trace_fraction < 1)
 	{
 		if (w == FS_WEAPON_KNIFE) GA_Emit("weapons/knife/knife_hitwall1.wav", VM_Cvar("cl_weapon_sfx") * 0.6);
-		else GA_Emit("physics/concrete/concrete_impact_bullet1.wav", VM_Cvar("cl_weapon_sfx") * 0.4);
+		else CF_Contact(VM_Cvar("cl_weapon_sfx"), TRUE);
 	}
 };
 

@@ -21,6 +21,12 @@ No Steam purchase or mount required. Type `ragdoll on` to select the robot.
 - **Settings > Ragdoll > Effects > Robot spills** (`cl_ragdoll_blood`): `0` off, `1` oil only (default), `2` oil with occasional blue or green coolant. Both on settings keep the Quake player's original blood. **Oil thickness** (`cl_ragdoll_oil_thickness`, default `0.75`) ranges from `0` for a thin spray to `1` for thick pools. This changes the shape, spread, opacity and droplets of new decals, not liquid physics. Type `ragdoll_clear` to remove existing spills.
 - `python -B tools/ragman.py --apply` rebuilds the original IQM, key poses and colour maps with Python and Pillow, without reading any retail assets. Omit `--apply` to check the generated files; `python -B tools/test_ragman.py` checks the exported mesh, rig and release list. The single surface uses rigid bone weights. The 11-body `scripts/ragman.doll` shares the existing warm-up, impact, camera and pile limits. There are no separate dropped props for Ragdoll Man. The older Quake CPU figures below are not Ragdoll Man timings.
 
+### Live chase view
+
+Use `cl_surf_camera 1`. The centred defaults are `chase_back 96`, `chase_right 0`, `chase_up 12` and `chase_down 0`. Try `chase_right 24` for a right shoulder view or `-24` for the other side. Height is **up minus down**, in world units. Use `chase_up 0; chase_down 8` for eight units below eye height. The live camera sweeps the whole offset and comes closer at walls. Back distance is limited to 0–256, and lateral and net vertical offsets to ±96. This doesn't move the aim direction, change the crash orbit or enable third person on a server that doesn't allow it.
+
+Quick opposite strafes cancel part of the stride instead of repeatedly snapping the swinging foot from one side to the other. Holding a direction restores the full step. The prop follows the wrist in front of the torso even at steep pitch.
+
 ### Flight and carried models
 
 The ghost's tail and arms follow travel (including climbing and diving), not just mouse turns. Stop to see the idle breathing and glances. Noclip shares the motion, not the transparency.

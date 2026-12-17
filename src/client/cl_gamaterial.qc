@@ -427,16 +427,13 @@ string(string texture, float step, float floornz, vector feet) Winter_Footstep;
 float gm_snowstep;
 float() GM_IsSnowFootstep = { return gm_snowstep; };
 
-string(vector org, float step) GM_Sound =
+// Resolve an existing contact, shared by footsteps and cosmetic impact FX.
+string() GM_TraceTexture =
 {
-	local int at, side, choice;
-	local float near, floornz;
+	local float near;
 	local vector p, clipped, ofwd, oright, oup;
-	local string texture, winterwave;
-	gm_snowstep = FALSE;
+	local string texture;
 	texture = "";
-	traceline(org + '0 0 4', org - '0 0 72', MOVE_NOMONSTERS, world);
-	floornz = (trace_fraction < 1) ? trace_plane_normal_z : 0;
 	// Collision names are16bytes; render names retain the full cubemap VMT path.
 	// FTE's trace id is 1-based; DP_QC_GETSURFACE takes a 0-based index.
 	if (trace_fraction < 1)
@@ -480,6 +477,18 @@ string(vector org, float step) GM_Sound =
 	}
 	if (!strcmp(texture, ""))
 	if (trace_fraction < 1) texture = trace_surfacename;
+	return texture;
+};
+
+string(vector org, float step) GM_Sound =
+{
+	local int at, side, choice;
+	local float floornz;
+	local string texture, winterwave;
+	gm_snowstep = FALSE;
+	traceline(org + '0 0 4', org - '0 0 72', MOVE_NOMONSTERS, world);
+	floornz = (trace_fraction < 1) ? trace_plane_normal_z : 0;
+	texture = GM_TraceTexture();
 	at = GM_Material(texture);
 	gm_lasttex = gm_mats[at * GM_FIELDS];
 	gm_lastprop = gm_mats[at * GM_FIELDS + 1i];
