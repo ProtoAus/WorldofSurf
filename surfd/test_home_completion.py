@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Synthetic filtered seeks and shared WOS/Everything completion contract."""
 import logging
+import sqlite3
+from unittest.mock import patch
 from pathlib import Path
 import shutil
 import unittest
@@ -100,6 +102,50 @@ class HomeCompletion(unittest.TestCase):
         self.assertEqual((merged['near']['tier'], merged['near']['ms']), ('ranked', 2000))
         self.assertEqual(merged['rows'][0]['tr'], 'ksf')  # imported record is faster, but own WOS is preferred
         self.assertEqual(self.c.get('/api/board', query_string=dict(q, near='not-a-player')).status_code, 400)
+
+    def test_summary_and_filtered_seeks(self):
+        q = dict(map='surf_import', tier='ksf', summary=1, viewer=self.who, near=self.who)
+        for path in ('/api/board', '/board/api/map'):
+            with self.subTest(path=path):
+                body = self.get(path, **q)
+                expected = dict(total=1206, leader_name='Other 0', leader_ms=1000,
+                                pb_ms=5000, pb_rank=1206, ahead_ms=2204)
+                self.assertEqual(body['summary'], expected)
+                self.assertEqual(body['offset'], 1200)
+                self.assertEqual(body['rows'][-1]['r'], 1206)
+                single = self.get(path, name='fiXTUre self', **q)
+                self.assertEqual(single['offset'], 0)
+                self.assertEqual([r['r'] for r in single['rows']], [1206])
+                self.assertEqual(single['summary'], expected)
+                miss = self.get(path, name='no such rider', **q)
+                self.assertFalse(miss['near']['found'])
+                self.assertEqual(miss['rows'], [])
+                self.assertEqual(miss['summary'], expected)
+                detached = self.get(path, **dict(q, viewer='deadbeef0000'))
+                self.assertTrue(detached['near']['found'])
+                self.assertEqual(detached['summary']['pb_rank'], 0)
+                self.assertEqual(self.get(path, **dict(q, tier='ranked'))['summary']['total'], 0)
+                self.assertEqual(self.get(path, **dict(q, map='surf_native', tier='ranked'))['summary']['ahead_ms'], 0)
+                self.assertNotIn('summary', self.get(path, map='surf_import', tier='ksf'))
+                self.assertEqual(self.c.get(path, query_string=dict(q, viewer='invalid')).status_code, 400)
+                if path == '/board/api/map':
+                    self.assertEqual(single['n'], 1)
+                    self.assertEqual(single['counts']['ksf'], 1206)
+                    self.assertNotIn('fixture-self', str(body))
+                    self.assertNotIn('player', single['rows'][0])
+                    self.assertEqual(self.c.get(path, query_string=dict(q, near=self.who[:8])).status_code, 400)
+        self.S.RANKED_LINKED = True
+        try:
+            self.assertEqual(self.get('/api/board', **dict(q, viewer=self.who[:8]))['summary'], expected)
+        finally:
+            self.S.RANKED_LINKED = False
+
+    def test_board_failure_is_not_empty_on_new_game_clients(self):
+        with patch.object(self.S, 'board_rows', side_effect=sqlite3.OperationalError('test fixture')):
+            q = dict(map='surf_native', tier='ranked')
+            with self.assertLogs(self.S.log, level='ERROR'):
+                self.assertEqual(self.c.get('/api/board', query_string=dict(q, summary=1)).status_code, 503)
+                self.assertEqual(self.get('/api/board', **q)['rows'], [])
 
     @classmethod
     def tearDownClass(cls):

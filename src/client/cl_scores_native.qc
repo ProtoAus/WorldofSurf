@@ -12,7 +12,7 @@ var float scn_online_epoch = -1;
 float *scn_cells;
 float scn_tokens[48];
 vector scn_pos, scn_size;
-float scn_ref;		//Fastest online ms on the board, once a build.
+float scn_gap_rank;
 string scn_context;	//map|leg|tab|filter the page number belongs to; outlives a close.
 //Rebuilding ~220 labels every frame made five times legacy's temp-string garbage
 //(5.4 against 1.05 MiB/s held open, tools/p603soak.py). Whatever moves a row,
@@ -227,9 +227,8 @@ float(float row, float slot) Scores_NativeToken =
 
 void(float row, float slot) Scores_NativeRow =
 {
-	local float token, ref, tick, usable, line, selected, type, classification;
+	local float token, tick, usable, line, selected, type, classification;
 	local string name, age, runword, why, replay, lineword, gap, timeword, key;
-	ref = 0;
 	token = Scores_NativeToken(row, slot);
 	gap = "";
 	if (!Scores_IsOnline())
@@ -262,7 +261,6 @@ void(float row, float slot) Scores_NativeRow =
 	}
 	else
 	{
-		ref = scn_ref;
 		name = bufstr_get(ob_bname, row);
 		if (row == ob_mine) name = strcat(name, " (you)");
 		age = Online_AgeString(row);
@@ -284,11 +282,7 @@ void(float row, float slot) Scores_NativeRow =
 			}
 		if (ob_ver[row] > 0) replay = strcat(replay, " (verified)");
 		timeword = Time_TickString(ob_ticks[row], 1 / ob_rate[row]);
-		if (ref > 0)
-		{
-			if (ob_ms[row] == ref) gap = "best";
-			else if (ob_ms[row] > ref) gap = strcat("+", Time_MsString((int)ob_ms[row] - (int)ref));
-		}
+		gap = Scores_OnlineGap(row);
 		Scores_NativeCell(token * 16 + 1, token, 1, 0, ftos(ob_rank[row]));
 	}
 	if (!strcmp(name, "")) name = "unknown";
@@ -383,7 +377,8 @@ float(vector p, vector sz) Scores_NativeDraw =
 	{
 		//Transient loading must not open/upload/close a native context every
 		//frame. Readiness precedes allocation; legacy owns the explanation.
-		if (rec_sb_leg < 0 || rec_sb_leg >= rec_sb_legn) { Scores_NativeClose(); return FALSE; }
+		// A filtered view needs the QC index map for every row action.
+		if (sb_friends || rec_sb_leg < 0 || rec_sb_leg >= rec_sb_legn) { Scores_NativeClose(); return FALSE; }
 		if (!Online_Shows(rec_sb_legtrack[rec_sb_leg], rec_sb_legnum[rec_sb_leg],
 			Scores_TierOf(), Scores_StyleOf())) { Scores_NativeClose(); return FALSE; }
 	}
@@ -430,6 +425,11 @@ float(vector p, vector sz) Scores_NativeDraw =
 			scn_prev_wait = FALSE;
 			ob_shift = 0;
 		}
+		if (ob_jumped)
+		{
+			scn_page = (ob_q_near != "" && ob_mine >= 0) ? floor(ob_mine / scn_pagesize) * scn_pagesize : 0;
+			scn_prev_wait = FALSE;
+		}
 		highlight = ob_mine;
 		if (n > 0)
 		if (Scores_OnlineSeekReady())
@@ -468,18 +468,23 @@ float(vector p, vector sz) Scores_NativeDraw =
 	sig2 = [pagesize + fontpx * 1000, (rec_sb_open != 0) * 2 + more, Scores_IsOnline() ? ob_epoch : rec_sb_rowgen];
 	fresh = (!scn_count || scn_stale || seekdone || pagechanged || p != scn_pos || sz != scn_size);
 	if (sig1 != scn_sig1 || sig2 != scn_sig2) fresh = TRUE;
+	if (Scores_IsOnline())
+	{
+		sb_board_first = scn_page;
+		sb_board_count = rows;
+		if (scn_gap_rank != sb_gap_rank) fresh = TRUE;
+	}
 	if (cltime < scn_built || cltime >= scn_built + SCN_PERIOD) fresh = TRUE;
 	if (fresh)
 	{
 		scn_stale = FALSE; scn_built = cltime; scn_sig1 = sig1; scn_sig2 = sig2;
-		if (n == 0) message = Scores_IsOnline() ?
-			sprintf("no %s times on this leg yet", Scores_StyleOf()) : "no runs recorded on this leg yet";
+		if (n == 0) message = Scores_IsOnline() ? Scores_EmptyBoard() : "no runs recorded on this leg yet";
+		else if (Scores_IsOnline())
+		{
+			scn_gap_rank = sb_gap_rank;
+			message = sprintf("#%g-#%g  %s", ob_rank[scn_page], ob_rank[scn_page + rows - 1], Scores_GapLabel());
+		}
 		else message = sprintf("runs %g-%g of %g", scn_page + 1, scn_page + rows, n);
-		scn_ref = 0;
-		if (Scores_IsOnline())
-			for (i = 0; i < ob_n; i = i + 1)
-				if (ob_ms[i] > 0)
-					if (scn_ref == 0 || ob_ms[i] < scn_ref) scn_ref = ob_ms[i];
 		scn_plainchanged = (scn_plainutf8 != Scores_NativePlainMode());
 		scn_plainutf8 = Scores_NativePlainMode();
 		scn_count = 0;

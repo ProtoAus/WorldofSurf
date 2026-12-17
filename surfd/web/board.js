@@ -120,7 +120,7 @@
   }
 
   // ---- hash --------------------------------------------------------------
-  //   #m=<map>&t=&l=&s=&tier=   one board
+  //   #m=<map>&t=&l=&s=&tier=   one board; optional viewer, name, offset, focus (original rank) or around=1
   //   #r=<rid>                  one run
   //   #progress=<handle>&left=main,stages,bonuses,one   maps for one player
   //   #p=<handle>               one player
@@ -289,11 +289,16 @@
     return s.includes('?') ? null : s.replace(/-/g, '').length;
   }
 
+  function playerContext() {
+    if (!$('player').hidden && state.prof) { return '&viewer=' + state.prof.handle + '&from=profile'; }
+    return progress ? '&viewer=' + progress + (filters.length ? '&left=' + filters.join(',') : '') : '';
+  }
+
   function courseLink(c, key, i, text) {
     var track = key === 'bonuses' ? i + 1 : 0, leg = key === 'stages' ? i + 1 : 0;
     var name = legName(track, leg), status = c[key][i];
     var a = c.board === false ? el('span', '', text || name) :
-      link('plink', hashFor(c.map, track, leg, 'clean'), text || name);
+      link('plink', hashFor(c.map, track, leg, 'clean') + playerContext(), text || name);
     a.title = name + ': ' + (status === '1' ? 'time set' : status === '0' ? 'no clean time yet' : 'progress unknown');
     a.setAttribute('aria-label', c.map + ' · ' + a.title);
     return a;
@@ -388,7 +393,7 @@
 
   function mapCell(name, c) {
     var cell = el('td', 'az'), disabled = c && c.board === false;
-    var a = disabled ? el('span', '', name) : link('plink', '#m=' + encodeURIComponent(name), name);
+    var a = disabled ? el('span', '', name) : link('plink', '#m=' + encodeURIComponent(name) + playerContext(), name);
     a.title = disabled ? 'No leaderboard available' : name;
     cell.appendChild(a);
     return cell;
@@ -590,18 +595,26 @@
   }
 
   // ---- one map -----------------------------------------------------------
-  function tabButton(label, n, pressed, go) {
-    var b = el('button');
+  function boardButton(label, go, cls) {
+    var b = el('button', cls, label);
     b.type = 'button';
-    b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-    b.appendChild(document.createTextNode(label));
-    if (n !== null) { b.appendChild(el('span', 'n', n)); }
     b.addEventListener('click', go);
     return b;
   }
 
+  function tabButton(label, n, pressed, go) {
+    var b = boardButton(label, go);
+    b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+    if (n !== null) { b.appendChild(el('span', 'n', n)); }
+    return b;
+  }
+
+  function actionButton(label, go) {
+    return boardButton(label, go, 'button');
+  }
+
   function go(v, track, leg, style, tier) {
-    location.hash = hashFor(v.map, track, leg, style, tier);
+    location.hash = hashFor(v.map, track, leg, style, tier) + v.context;
   }
 
   var TIER_TABS = [['ranked', 'WOS'], ['ksf', 'CS:S (KSF)'], ['momentum', 'Momentum Mod']];
@@ -614,16 +627,22 @@
     legs.textContent = ''; styles.textContent = ''; srcs.textContent = '';
 
     var seen = {}, pairs = [];
-    v.boards.concat([{ track: v.track, leg: v.leg }]).forEach(function (b) {
+    v.boards.concat([{ track: 0, leg: 0 }, { track: v.track, leg: v.leg }]).forEach(function (b) {
       var k = b.track + ':' + b.leg;
       if (!seen[k]) { seen[k] = 1; pairs.push(b); }
     });
     pairs.sort(function (a, b) { return (a.track - b.track) || (a.leg - b.leg); });
-    pairs.forEach(function (p) {
-      legs.appendChild(tabButton(legName(p.track, p.leg), null,
-        p.track === v.track && p.leg === v.leg,
-        function () { go(v, p.track, p.leg, v.style, v.tier); }));
+    v.pairs = pairs;
+    pairs.forEach(function (p, i) {
+      var option = el('option', '', legName(p.track, p.leg));
+      option.value = String(i);
+      legs.appendChild(option);
+      if (p.track === v.track && p.leg === v.leg) { v.course = i; }
     });
+    legs.value = String(v.course);
+    $('prevleg').disabled = v.course === 0;
+    $('nextleg').disabled = v.course === pairs.length - 1;
+    legs.disabled = pairs.length === 1;
 
     // Counted for the source tab in use: under "Ours" a KSF style is empty,
     // and a tab that opens on "No sideways times" is a tab not to draw.
@@ -668,16 +687,70 @@
     });
   }
 
+  var handlePattern = /^[0-9a-f]{12}$/;
+  var favourites = new Set(), localOnly = false;
+  try {
+    var saved = JSON.parse(window.localStorage.getItem('wos.board.favourites') || '[]');
+    if (Array.isArray(saved)) {
+      saved.forEach(function (id) { if (typeof id === 'string' && handlePattern.test(id)) { favourites.add(id); } });
+    }
+  } catch (e) { localOnly = true; }
+
+  function toggleFavourite(v, id) {
+    if (favourites.has(id)) { favourites.delete(id); } else { favourites.add(id); }
+    try { window.localStorage.setItem('wos.board.favourites', JSON.stringify(Array.from(favourites))); }
+    catch (e) { localOnly = true; }
+    drawResults(v);
+  }
+
+  function signed(ms) {
+    return ms === 0 ? '0.000' : ms < 0 ? '−' + gap(-ms).slice(1) : gap(ms);
+  }
+
+  function action(label, title, fn) {
+    var b = el('button', 'text-btn', label);
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.addEventListener('click', fn);
+    return b;
+  }
+
+  // Store the clicked window, not the entire prefix fetched by Show more.
+  function boardLink(v, r, href, text, cls) {
+    var a = link(cls, href, text);
+    a.addEventListener('click', function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
+      var index = v.rows.indexOf(r), offset = v.offset + Math.floor(index / v.page) * v.page;
+      var back = v.around && r.r === v.focus ? currentWindow(v) : windowHash(v, offset, v.name) + '&focus=' + r.r;
+      state.returnTo = { hash: back, destination: href };
+      history.replaceState(null, '', back);
+    });
+    return a;
+  }
+
   function appendRows(v, rows) {
     var tbody = $('rows');
     rows.forEach(function (r) {
       var tier = r.tr || v.tier;
       if (tier === 'combined' || tier === 'imported') { tier = 'momentum'; }
       var tr = el('tr', tier !== 'ranked' ? 'foreign' : '');
+      tr.setAttribute('data-rank', r.r);
+      if (r.r === 1) { tr.className += ' leader'; }
+      if (v.viewer && r.who === v.viewer) { tr.className += ' selected'; }
+      if (r.r === v.focus) { tr.className += ' target'; v.target = tr; }
       tr.appendChild(el('td', 'num', r.r));
       var who = el('td', 'name');
       if (r.av) { who.appendChild(avatar(r.who)); }
-      who.appendChild(link('plink', '#p=' + r.who, plain(r.name)));
+      var name = plain(r.name) || '(no name)';
+      if (handlePattern.test(r.who)) {
+        var saved = favourites.has(r.who);
+        var star = action(saved ? '★' : '☆', (saved ? 'Remove ' : 'Save ') + name +
+          (saved ? ' from' : ' to') + ' Friends in this browser', function () { toggleFavourite(v, r.who); });
+        star.setAttribute('aria-pressed', String(saved));
+        who.appendChild(star);
+      }
+      who.appendChild(boardLink(v, r, '#p=' + r.who, name, 'plink'));
       // P1569: a run continued from other players' shared saves: "+N", every runner on hover.
       if (r.helpers && r.helpers.length) {
         var plus = el('span', 'helped', ' +' + r.helpers.length);
@@ -698,14 +771,26 @@
         time.title = r.segs === 1 ? '1 segment' : r.segs + ' segments';
       }
       tr.appendChild(time);
-      tr.appendChild(el('td', 'num gap', r.r === 1 ? '' : gap(r.ms - v.best)));
+      var ref = v.reference;
+      var diff = ref.ms ? r.r === ref.rank ? 'Ref' : signed(r.ms - ref.ms) : '—';
+      tr.appendChild(el('td', 'num gap' + (r.ms < ref.ms ? ' faster' : ''), diff));
       tr.appendChild(el('td', 'date', day(r.when)));
       var act = el('td', 'act');
+      act.appendChild(action('Compare', 'Use ' + name + ' (#' + r.r + ') as reference', function () {
+        v.pick = { name: name, rank: r.r, ms: r.ms, who: r.who };
+        v.ref = 'pick';
+        drawResults(v);
+      }));
+      if (handlePattern.test(r.who) && r.who !== v.viewer) {
+        act.appendChild(action('Select', 'Show PB and times around ' + name, function () {
+          location.hash = v.base + '&viewer=' + r.who + '&around=1';
+        }));
+      }
       if (r.rep) {
-        act.appendChild(link('watch', '#r=' + r.rep, 'Watch'));
-        act.appendChild(link('watch', 'watch.html#r=' + r.rep, '3D'));
+        act.appendChild(boardLink(v, r, '#r=' + r.rep, 'Watch', 'watch'));
+        act.appendChild(boardLink(v, r, 'watch.html#r=' + r.rep, '3D', 'watch'));
       } else if (r.run) {
-        act.appendChild(link('watch dim', '#r=' + r.run, 'Full run'));
+        act.appendChild(boardLink(v, r, '#r=' + r.run, 'Full run', 'watch dim'));
       }
       if (r.ver) { act.appendChild(vchip()); }
       tr.appendChild(act);
@@ -740,7 +825,7 @@
     if (v.tier === 'ranked' || v.tier === 'momentum_hl1' || v.style === 'tas' || v.style === 'segmented' ||
         !(ksf.eligible || mom.eligible && v.style === 'clean')) { return; }
     var busy = function (x) { return ['queued', 'partial'].indexOf(x.state) >= 0; };
-    var button = tabButton('Fetch', null, false, function () {
+    var button = actionButton('Fetch', function () {
       button.disabled = true;
       note.textContent = 'Queuing…';
       var h = { m: v.key, t: v.track, l: v.leg, s: v.style, tier: v.tier };
@@ -759,25 +844,148 @@
       ? 'Queued for the background crawl. Refresh shortly.'
       : 'Fetches this leg from KSF and Momentum Mod into our database, not just this page.');
     box.appendChild(button); box.appendChild(note);
-    box.appendChild(tabButton('Refresh', null, false, function () {
-      var h = { m: v.key, t: v.track, l: v.leg, s: v.style, tier: v.tier };
-      get(mapQuery(h, 0) + '&refresh=' + Date.now()).then(function (b) {
-        if (state.view === v) { renderMap(b); }
-      }, function (e) { if (state.view === v) { showError(e.message); } });
+    box.appendChild(actionButton('Refresh', function () {
+      showMap(readHash(), true);
     }));
   }
 
-  function renderMap(body) {
-    var v = {
-      map: body.disp, key: body.map, track: body.track, leg: body.leg,
-      style: body.style, tier: mapTier(body.style, body.tier),
-      boards: body.boards || [], total: body.n || 0, shown: 0, best: 0,
-      // THE SERVER'S PAGE SIZE, NOT OURS.  `more` stops when a page comes back
-      // short, so a PAGE that disagreed with surfd's WEB_PAGE would end the
-      // board early and look like the end of the times: drop WEB_PAGE to 25
-      // and every board would stop at 25 with no error anywhere.
-      page: body.limit || PAGE
-    };
+  function stat(label, value, detail) {
+    var box = el('div');
+    box.appendChild(el('small', '', label));
+    box.appendChild(el('strong', '', value));
+    box.appendChild(el('small', '', detail));
+    box.title = [label, value, detail].filter(Boolean).join(' · ');
+    $('boardstats').appendChild(box);
+    return box;
+  }
+
+  function boardStats(v) {
+    var s = v.summary, pb = v.pb, name = state.prof && state.prof.handle === v.viewer ? state.prof.name : '';
+    var match = v.viewer && v.rows.find(function (r) { return r.who === v.viewer; });
+    if (match) { name = plain(match.name) || name; }
+    // Keep the selection recognisable after paging away from their time.
+    if (v.viewer && name) { state.selectedPlayer = { who: v.viewer, name: name }; }
+    if (!name && state.selectedPlayer && state.selectedPlayer.who === v.viewer) { name = state.selectedPlayer.name; }
+    if (!name) { name = v.viewer; }
+    $('boardstats').textContent = '';
+    stat('Leader', v.best ? fmt(v.best) : '—', v.leader || (v.count ? 'Unavailable' : 'No times'));
+    if (!v.viewer) {
+      stat('Board', v.count.toLocaleString(), v.count === 1 ? 'time' : 'times');
+      var guest = stat('Player PB', '—', '');
+      guest.appendChild(v.summary ? action('Choose player', 'Find a player and use Select beside their time', function () {
+        $('boardname').focus();
+        $('boardname').placeholder = 'Find, then use Select…';
+      }) : link('plink', '#who=', 'Choose player'));
+      stat('Compare', v.pick ? '#' + v.pick.rank : '—', v.pick ? v.pick.name : 'Use Compare on a row');
+      return;
+    }
+    stat('PB · ' + name, pb ? fmt(pb) : '—', pb ? '#' + s.pb_rank + ' of ' + v.count :
+      v.summary ? 'No time here' : 'Unavailable');
+    var gapBox = stat('PB to #1', pb && v.best ? signed(pb - v.best) : '—', '');
+    gapBox.appendChild(link('plink', v.base, 'Clear player'));
+    var next = pb && s.pb_rank > 1 && s.ahead_ms > 0 && s.ahead_ms <= pb;
+    stat('Next rank', next ? '#' + (s.pb_rank - 1) : '—', next ?
+      ((pb - s.ahead_ms + 1) / 1000).toFixed(3) + ' s faster to pass' : pb && s.pb_rank === 1 ? 'Leading' : '');
+  }
+
+  function pickChanged(pick, rows) {
+    return rows.some(function (r) {
+      return r.r === pick.rank && (r.who !== pick.who || r.ms !== pick.ms);
+    });
+  }
+
+  function reference(v) {
+    state.comparison = { base: v.base, viewer: v.viewer, ref: v.ref, pick: v.pick };
+    var select = $('ref');
+    select.textContent = '';
+    function option(key, label, rank, ms) {
+      var opt = el('option', '', label);
+      opt.value = key;
+      select.appendChild(opt);
+      if (v.ref === key) {
+        v.reference = { rank: rank, ms: ms };
+        $('gaphead').textContent = 'To ' + (key === 'pb' ? 'PB' : '#' + rank);
+      }
+    }
+    option('leader', 'Leader · #1', 1, v.best);
+    if (v.pb) { option('pb', 'PB · #' + v.summary.pb_rank, v.summary.pb_rank, v.pb); }
+    if (v.pick) { option('pick', v.pick.name + ' · #' + v.pick.rank, v.pick.rank, v.pick.ms); }
+    select.value = v.ref;
+    select.disabled = select.children.length === 1;
+  }
+
+  function drawResults(v, added) {
+    if (!added) { boardStats(v); }
+    reference(v);
+    var visible = v.friends ? v.rows.filter(function (r) { return favourites.has(r.who); }) : v.rows;
+    if (!added || v.friends) {
+      $('rows').textContent = '';
+      v.target = null;
+      appendRows(v, visible);
+    } else { appendRows(v, added); }
+    $('table').hidden = !visible.length;
+    var end = v.offset + v.rows.length;
+    $('range').textContent = (v.rows.length ? (v.offset + 1) + '–' + end : '0') + ' of ' + v.total +
+      (v.name ? ' matches · original ranks' : ' times');
+    $('previous').disabled = !v.offset;
+    $('next').disabled = end >= v.total;
+    $('top').setAttribute('aria-pressed', String(!v.offset && !v.name && !v.around && !v.friends));
+    $('around').setAttribute('aria-pressed', String(v.around && !v.friends));
+    $('friends').setAttribute('aria-pressed', String(v.friends));
+    $('friendnote').hidden = !v.friends && !localOnly;
+    $('friendnote').textContent = '★ Friends: favourites saved ' + (localOnly ? 'for this page only' : 'in this browser') +
+      '. ' + (v.friends ? visible.length + ' in loaded rows only.' : '') +
+      (v.friends && end < v.total ? ' Use Next or Show more to check further.' : '');
+    var empty = $('empty');
+    empty.hidden = !!visible.length;
+    if (!visible.length) {
+      if (v.rows.length) { empty.textContent = 'No favourites here. Turn off Friends and use ☆ beside a name.'; }
+      else if (v.name) { empty.textContent = 'No players match this search. Choose Top to clear it.'; }
+      else if (v.offset) { empty.textContent = 'No times in this range. Choose Top to start again.'; }
+      else {
+        empty.textContent = v.style === 'tas' ? 'No TAS times on ' + legName(v.track, v.leg) + ' yet'
+          : 'No ' + styleName(v.style).toLowerCase() + ' times on ' + legName(v.track, v.leg) +
+            ' for ' + (TIER_NAMES[v.tier] || 'WOS') + ' yet';
+        if (v.tier === 'ranked') { empty.textContent += '. Select CS:S (KSF) or Momentum Mod to see imported times.'; }
+      }
+    }
+    $('more').hidden = !v.rows.length || end >= v.total;
+    pumpMore();
+  }
+
+  function renderMap(body, v) {
+    v.map = body.disp;
+    v.key = body.map;
+    v.track = body.track;
+    v.leg = body.leg;
+    v.style = body.style;
+    v.tier = mapTier(body.style, body.tier);
+    v.base = hashFor(v.map, v.track, v.leg, v.style, v.tier);
+    v.boards = body.boards || [];
+    v.total = body.n || 0;
+    v.page = body.limit || PAGE;
+    v.offset = body.offset || 0;
+    v.rows = body.rows || [];
+    v.summary = body.summary;
+    var s = v.summary || {}, first = v.rows.find(function (r) { return r.r === 1; });
+    v.count = v.summary ? s.total : v.total;
+    v.best = s.leader_ms || (first && first.ms);
+    v.leader = plain(s.leader_name || (first && first.name) || '');
+    v.pb = v.viewer && s.pb_rank && s.pb_ms;
+    v.around = !!(v.requestNear && body.near && body.near.who === v.viewer && body.near.found);
+    if (v.around) { v.focus = s.pb_rank; }
+    if (!v.summary && v.name) {
+      v.name = '';
+      $('mapstatus').textContent = 'Board search unavailable. Showing unfiltered times.';
+    } else if (v.requestNear && !v.around) {
+      $('mapstatus').textContent = body.near ? 'Player not located. Showing top times.' : 'Around player unavailable. Showing top times.';
+    } else { $('mapstatus').textContent = ''; }
+    if (state.comparison && state.comparison.base === v.base && state.comparison.viewer === v.viewer) {
+      var pick = state.comparison.pick;
+      if (pick && pick.rank <= v.count && !pickChanged(pick, v.rows)) { v.pick = pick; }
+      v.ref = state.comparison.ref;
+    }
+    if (!(v.ref === 'pb' && v.pb || v.ref === 'pick' && v.pick)) { v.ref = 'leader'; }
     state.view = v;
     document.title = body.disp + ' · World of Surf Leaderboard';
     var title = $('title');
@@ -789,31 +997,24 @@
       builds.appendChild(document.createTextNode('Related builds: '));
       body.builds.forEach(function (name, i) {
         if (i) { builds.appendChild(document.createTextNode(' · ')); }
-        builds.appendChild(link('', hashFor(name, v.track, v.leg, v.style, v.tier), name));
+        builds.appendChild(link('', hashFor(name, v.track, v.leg, v.style, v.tier) + v.context, name));
       });
       builds.title = 'Imported times are shared; native WOS times stay with the build they were set on.';
-      title.appendChild(builds);
+      $('builds').appendChild(builds);
     }
     renderTabs(v, body.counts || {});
     renderKsfTopup(v, body);
-    $('rows').textContent = '';
-    var rows = body.rows || [];
-    if (rows.length && rows[0].r === 1) { v.best = rows[0].ms; }
-    appendRows(v, rows);
-    v.shown = rows.length;
-    $('table').hidden = rows.length === 0;
-    $('more').hidden = v.shown >= v.total;
-    pumpMore();
-    var empty = $('empty');
-    if (rows.length === 0) {
-      empty.textContent = v.style === 'tas' ? 'No TAS times on ' + legName(v.track, v.leg) + ' yet'
-        : 'No ' + styleName(v.style).toLowerCase() + ' times on ' + legName(v.track, v.leg) +
-          ' for ' + (TIER_NAMES[v.tier] || 'WOS') + ' yet';
-      if (v.tier === 'ranked') { empty.textContent += '. Select CS:S (KSF) or Momentum Mod to see imported times.'; }
-      empty.hidden = false;
-    } else {
-      empty.hidden = true;
-    }
+    $('scope').textContent = TIER_NAMES[v.tier] + ' · ' + styleName(v.style) + ' · ' + legName(v.track, v.leg);
+    $('boardtools').hidden = false;
+    $('boardname').value = v.name;
+    $('boardname').placeholder = 'Find on this board…';
+    $('boardname').disabled = !v.summary;
+    $('boardsearch').hidden = !v.summary;
+    $('rank').value = '';
+    $('rank').max = String(v.count);
+    $('jump').hidden = !v.count;
+    $('around').disabled = !v.pb;
+    drawResults(v);
     var note = $('mapnote');
     note.textContent = body.have ? ''
       : body.bsp ? 'This map is on the servers but has no zones yet, so times cannot be set here.'
@@ -825,7 +1026,8 @@
     $('mapdl').hidden = !body.bsp;
     $('zonedl').href = get + '&get=zones';
     $('zonedl').hidden = !body.have;
-    var full = hashFor(v.map, v.track, v.leg, v.style, v.tier);
+    var full = currentWindow(v);
+    revealTarget(v);
     if (location.hash !== full && history.replaceState) {
       history.replaceState(null, '', full);
     }
@@ -848,7 +1050,7 @@
   // from cache, so nothing is fetched twice.
   function setHero(map) {
     var img = $('maphero');
-    img.hidden = true;
+    $('fullshot').hidden = img.hidden = true;
     img.removeAttribute('src');
     if (!map) { return; }
     var want = String(map);
@@ -859,14 +1061,60 @@
       // that map's picture over this one.
       if (img.getAttribute('data-for') !== want) { return; }
       img.src = probe.src;
-      img.hidden = false;
+      $('fullshot').href = probe.src;
+      $('fullshot').hidden = img.hidden = false;
     };
     probe.src = 'shot/' + encodeURIComponent(want);
   }
 
-  function showMap(h) {
+  function windowHash(v, offset, name) {
+    return v.base + v.context + (name ? '&name=' + encodeURIComponent(name) : '') +
+      (offset ? '&offset=' + offset : '') + (v.friends ? '&friends=1' : '');
+  }
+
+  function currentWindow(v) {
+    if (v.around) { return v.base + v.context + '&around=1' + (v.friends ? '&friends=1' : ''); }
+    return windowHash(v, v.offset, v.name) + (v.focus ? '&focus=' + v.focus : '');
+  }
+
+  function revealTarget(v) {
+    if (v.target && v.target.scrollIntoView) { v.target.scrollIntoView({block: 'nearest'}); }
+  }
+
+  function boardQuery(v, offset, around) {
+    return mapQuery(v.route, around ? 0 : offset) + '&summary=1' + (v.viewer ? '&viewer=' + v.viewer : '') +
+      (around ? '&near=' + v.viewer : v.name ? '&name=' + encodeURIComponent(v.name) : '');
+  }
+
+  function showMap(h, refresh) {
     showOnly('map');
+    state.view = null;
+    if (refresh) { state.comparison = null; }
+    if (window.scrollTo) { window.scrollTo(0, 0); }
+    var viewer = handlePattern.test(h.viewer) ? h.viewer : '';
+    var left = (h.left || '').split(',').filter(function (k) { return COURSE_FILTERS.includes(k); });
+    var around = !!viewer && h.around === '1';
+    var v = { route: h, viewer: viewer, requestNear: around, friends: h.friends === '1',
+      name: around ? '' : Array.from(h.name || '').slice(0, 64).join('').trim(), focus: Number(h.focus),
+      context: viewer ? '&viewer=' + viewer + (h.from === 'profile' ? '&from=profile' : left.length ? '&left=' + left.join(',') : '') : '' };
+    mapBack(viewer, left);
+    if (viewer && h.from === 'profile') {
+      $('mapback').href = '#p=' + viewer;
+      $('mapback').textContent = '← Back to Progress';
+    }
+    showError('');
+    document.title = h.m + ' · World of Surf Leaderboard';
     $('title').textContent = h.m;
+    $('mapstatus').textContent = 'Loading times…';
+    $('boardtools').hidden = $('table').hidden = $('mapretry').hidden = $('more').hidden = $('empty').hidden = $('mapnote').hidden = true;
+    $('more').disabled = false;
+    $('more').textContent = 'Show more';
+    $('mapdetails').open = false;
+    $('prevleg').disabled = $('nextleg').disabled = $('legs').disabled = true;
+    ['scope', 'builds', 'rows', 'legs', 'styles', 'srcs', 'boardstats', 'ksftopup', 'moreerror'].forEach(function (id) {
+      $(id).textContent = '';
+    });
+    pumpMore();
     setHero(h.m);
     // P1700: the TAS board of this map; a stage is no TAS course (uploads are whole), so it opens the map's main
     var tas = 'https://play.proto.bar/tasup/board?map=' + encodeURIComponent(String(h.m || '').toLowerCase());
@@ -874,44 +1122,58 @@
     $('maptas').href = tas;
     $('mapdl').hidden = $('zonedl').hidden = true;
     var seq = ++state.seq;
-    get(mapQuery(h, 0)).then(function (body) {
-      if (seq !== state.seq) { return; }
-      showError('');
-      renderMap(body);
+    var offset = /^\d{1,9}$/.test(h.offset) ? Number(h.offset) : 0;
+    get(boardQuery(v, offset, around) + (refresh ? '&refresh=' + Date.now() : '')).then(function (body) {
+      if (seq === state.seq) { renderMap(body, v); }
     }, function (e) {
       if (seq !== state.seq) { return; }
-      $('table').hidden = true;
-      $('more').hidden = true;
-      $('empty').hidden = true;
-      showError(e.message);
+      $('mapstatus').textContent = 'Times unavailable. ' + e.message;
+      $('mapretry').hidden = false;
     });
   }
 
   function more() {
     var v = state.view;
-    if (!v) { return; }
-    var seq = state.seq;
-    var h = { m: v.key, t: v.track, l: v.leg, s: v.style, tier: v.tier };
+    if (!v || $('more').disabled || $('more').hidden) { return; }
+    if (v.changed) { showMap(readHash(), true); return; }
+    var offset = v.offset + v.rows.length;
     $('more').disabled = true;
-    get(mapQuery(h, v.shown)).then(function (body) {
+    $('moreerror').textContent = '';
+    get(boardQuery(v, offset, false)).then(function (body) {
+      if (state.view !== v) { return; }
       $('more').disabled = false;
-      if (seq !== state.seq || state.view !== v) { return; }
-      var rows = body.rows || [];
-      appendRows(v, rows);
-      v.shown += rows.length;
-      $('more').hidden = rows.length < v.page || v.shown >= v.total;
-      // A page may not fill a tall window: look again without waiting for a scroll.
-      pumpMore();
+      var rows = body.rows || [], s = body.summary;
+      if (!rows.length || body.offset !== offset || body.n !== v.total || body.map !== v.key ||
+          body.track !== v.track || body.leg !== v.leg || body.style !== v.style || body.tier !== v.tier ||
+          !!s !== !!v.summary || s && (s.total !== v.count || s.leader_ms !== v.summary.leader_ms ||
+            s.pb_rank !== v.summary.pb_rank || s.pb_ms !== v.summary.pb_ms || s.ahead_ms !== v.summary.ahead_ms) ||
+          v.pick && pickChanged(v.pick, rows) || rows[0].r <= v.rows[v.rows.length - 1].r) {
+        $('moreerror').textContent = 'Board changed. Reload to see current times.';
+        v.changed = true;
+        $('more').textContent = 'Reload board';
+        pumpMore();
+        return;
+      }
+      $('more').textContent = 'Show more';
+      v.rows.push.apply(v.rows, rows);
+      drawResults(v, rows);
     }, function (e) {
+      if (state.view !== v) { return; }
       $('more').disabled = false;
-      showError(e.message);
+      $('more').textContent = 'Retry more';
+      $('moreerror').textContent = e.message;
+      pumpMore();
     });
   }
 
   // Scrolling to the "Show more" button loads the next page; the button stays as
   // the keyboard path and the fallback without IntersectionObserver.  Bounded by
-  // the board: each page advances the offset and a short one hides the button.
+  // the board: each page advances the offset. Friends and retries are manual.
   var moreObs = null;
+
+  function autoMore() {
+    return state.view && !state.view.friends && !$('more').hidden && !$('moreerror').textContent;
+  }
 
   function pumpMore() {
     if (!moreObs) { return; }
@@ -919,7 +1181,7 @@
     // screen asks again.
     var b = $('more');
     moreObs.unobserve(b);
-    if (!b.hidden) { moreObs.observe(b); }
+    if (autoMore()) { moreObs.observe(b); }
   }
 
   function watchMore() {
@@ -927,7 +1189,7 @@
     var b = $('more');
     moreObs = new window.IntersectionObserver(function (entries) {
       for (var i = 0; i < entries.length; i++) {
-        if (entries[i].isIntersecting && !b.hidden && !b.disabled) {
+        if (entries[i].isIntersecting && !b.disabled && autoMore()) {
           more();
           return;
         }
@@ -1240,7 +1502,7 @@
     sub.appendChild(kspan);
     // P1448: Fetch asks KSF and Momentum Mod for every record of this player.
     if (body.ext || body.momid || body.ksfid) {
-      var fb = tabButton('Fetch records', null, false, function () {
+      var fb = actionButton('Fetch records', function () {
         fb.disabled = true;
         kspan.textContent = 'Queuing…';
         postFetch('api/map?player=' + encodeURIComponent(body.who)).then(function (r) {
@@ -1418,7 +1680,7 @@
     var ul = el('ul', 'cml');
     maps.forEach(function (m) {
       var li = el('li', done ? 'cm done' : (m.have ? 'cm' : 'cm away'));
-      li.appendChild(link('plink', hashFor(m.map, 0, 0, m.s || 'clean', m.tr), m.map));
+      li.appendChild(link('plink', hashFor(m.map, 0, 0, m.s || 'clean', m.tr) + playerContext(), m.map));
       if (done) {
         li.appendChild(el('span', 'ct', fmt(m.ms)));
         (m.games || []).forEach(function (g) {
@@ -1491,7 +1753,7 @@
       pos.appendChild(el('span', 'of', ' / ' + r.of));
       tr.appendChild(pos);
       var mp = el('td', 'name');
-      mp.appendChild(link('plink', hashFor(r.disp, r.track, r.leg, r.style, r.tr), r.disp));
+      mp.appendChild(link('plink', hashFor(r.disp, r.track, r.leg, r.style, r.tr) + playerContext() + '&around=1', r.disp));
       // Only when the profile actually spans sources: a chip on every row of a
       // single-source profile is noise that says the same thing 100 times.
       if (multi) {
@@ -1569,19 +1831,27 @@
   // ---- routing -----------------------------------------------------------
   function route() {
     var h = readHash();
+    state.view = null;
+    var back = state.returnTo && state.returnTo.destination === location.hash ? state.returnTo.hash : '';
+    state.returnTo = null;
     showError('');
     // A profile belongs to Players; its course catalogue belongs to Maps.
     navTab((h.p || h.who !== undefined) ? 'people' : 'board');
-    if (h.r) { showRun(h.r, h.at); return; }
+    if (h.r) {
+      $('runback').href = back || '#';
+      $('runback').textContent = back ? '← Back to board' : '← All maps';
+      showRun(h.r, h.at);
+      return;
+    }
     if (h.p) {
-      $('playersback').href = peopleHash(h.who || '', peopleSource(h.source));
+      $('playersback').textContent = back ? '← Back to board' : '← Players';
+      $('playersback').href = back || peopleHash(h.who || '', peopleSource(h.source));
       showProfile(h.p);
       return;
     }
     if (h.who !== undefined) { showPeople(h.who, peopleSource(h.source)); return; }
     if (h.m) { showMap(h); return; }
     state.seq++;
-    state.view = null;
     showList(h);
   }
 
@@ -1603,6 +1873,60 @@
     filterState();
     if (progress && history.replaceState) { history.replaceState(null, '', progressHash(progress, filters)); }
     renderList();
+  }
+
+  function selectCourse(i) {
+    var v = state.view, p = v.pairs[i];
+    if (p) { go(v, p.track, p.leg, v.style, v.tier); }
+  }
+
+  function boardControls() {
+    $('mapretry').addEventListener('click', function () { showMap(readHash(), true); });
+    $('legs').addEventListener('change', function () { selectCourse(Number(this.value)); });
+    $('prevleg').addEventListener('click', function () { selectCourse(state.view.course - 1); });
+    $('nextleg').addEventListener('click', function () { selectCourse(state.view.course + 1); });
+    $('top').addEventListener('click', function () {
+      var v = state.view;
+      if (location.hash !== v.base + v.context) { location.hash = v.base + v.context; return; }
+      $('boardname').value = '';
+      if (window.scrollTo) { window.scrollTo(0, 0); }
+    });
+    $('around').addEventListener('click', function () {
+      var v = state.view;
+      if (v.around && !v.friends) { revealTarget(v); }
+      else { location.hash = v.base + v.context + '&around=1'; }
+    });
+    $('previous').addEventListener('click', function () {
+      var v = state.view;
+      location.hash = windowHash(v, Math.max(0, v.offset - v.page), v.name);
+    });
+    $('next').addEventListener('click', function () {
+      var v = state.view;
+      location.hash = windowHash(v, v.offset + v.rows.length, v.name);
+    });
+    $('jump').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = state.view, rank = Number($('rank').value);
+      if (!Number.isInteger(rank) || rank < 1 || rank > v.count) { return; }
+      if (v.focus === rank && !v.name && !v.friends && !v.around) { revealTarget(v); return; }
+      location.hash = v.base + v.context + '&offset=' + (rank - 1) + '&focus=' + rank;
+    });
+    $('boardsearch').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = state.view, name = $('boardname').value.trim();
+      location.hash = v.base + v.context + (name ? '&name=' + encodeURIComponent(name) : '');
+    });
+    $('ref').addEventListener('change', function () {
+      var v = state.view;
+      v.ref = $('ref').value;
+      drawResults(v);
+    });
+    $('friends').addEventListener('click', function () {
+      var v = state.view;
+      v.friends = !v.friends;
+      history.replaceState(null, '', currentWindow(v));
+      drawResults(v);
+    });
   }
 
   var tsearch = 0;
@@ -1654,6 +1978,7 @@
     });
     $('archive').addEventListener('change', function () { sortState(); renderList(); });
     sortState();
+    boardControls();
     $('more').addEventListener('click', more);
     $('pmore').addEventListener('click', moreProfile);
     watchMore();

@@ -132,6 +132,24 @@ class Courses(unittest.TestCase):
         self.assertTrue(rows['surf_old']['board'])
         self.assertTrue(rows['bhop_empty']['board'])
 
+    def test_board_reference_uses_exact_build_and_tie_order(self):
+        for route in ('/api/board', '/board/api/map'):
+            q = dict(summary=1, viewer=HANDLE, map='surf_mixed', tier='ranked', offset=2)
+            def board(**changes):
+                with S.app.test_client() as client:
+                    response = client.get(route, query_string=dict(q, **changes))
+                self.assertEqual(response.status_code, 200)
+                return response.json
+            data = board()
+            self.assertEqual(data['summary'], dict(leader_ms=900, leader_name='private-name',
+                                                    total=4, pb_ms=1100, pb_rank=3, ahead_ms=1100))
+            self.assertEqual(data['rows'][0]['r'], 3)
+            build = board(map='surf_mixed_css', offset=0)
+            self.assertEqual(build['summary']['pb_rank'], 0)
+            leg = board(leg=1, offset=0)
+            self.assertEqual(leg['summary']['pb_rank'], 1)
+            self.assertEqual(leg['summary']['ahead_ms'], 0)
+
     def test_unresolved_and_numbered_courses(self):
         rows = {r['map']: r for r in self.get()['rows']}
         for name in ('surf_bad', 'surf_override', 'ph_other'):

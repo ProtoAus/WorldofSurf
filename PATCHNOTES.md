@@ -40,6 +40,13 @@
 - Robots hold the Scout farther to the right and keep their hands in front of the torso while looking down. Rapid changes of strafe direction now take shorter steps.
 - Impacts use the surface you hit, with dust, chips, sparks, cracks and sounds from mounted content. Set cl_weapon_impacts to 0 to turn off new visual effects.
 
+### P2414 Find a time and see who is ahead
+
+- Tabs and filters underline the selected option. Buttons have smaller corners. Sliding switches keep their round tracks.
+- Open P > Stats > Progress in a lobby. Check missing stages and bonuses, open a course board and press Esc to return to the same list.
+- Search a board, jump to a rank or find your time. Compare gaps to the leader, your best or another runner and see how much faster you need to go to move up.
+- On the website, select a player to follow their best across courses. Star players to filter the loaded results. In game, Friends shows mutual friends in the loaded rows.
+
 ### P2413 Robot turns and footwork
 
 - Look around and your robot turns its head and shoulders first. Look farther and it shifts its weight, steps around and plants each boot in turn.

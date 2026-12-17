@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 17 Dec 2026: P2414 leaderboard summaries and navigation — pending activation
+
+Include the P2414 `surfd/surfd.py` changes and `surfd/web/board.{html,css,js}` together in the next reviewed generation, alongside the course progress endpoints from P2411. No P2414 schema change. The menu ships with the client; lobby Progress and comparison use the matching client progs. Confirm the static board follows the generation, then compare a filtered player's original rank, PB and gap with the unfiltered course in all three views. A client release alone does not update the website or API.
+
 ## 14 Dec 2026: LIVE 12:11:37Z UTC — P2332 Story progress and P2339 website viewer
 
 Generation 5a45f313 includes the P2332 `surfd.py` delta merged into live 84ea9069 and the three P2339 `web/watch.{html,css,js}` files. Other runtime members unchanged, no schema change. The staged Story suite passed 55/55. Health, all six scheduled jobs and the live board publication were checked after activation. The 0.1.94 site supplies `viewer-index.json`; the index and all three viewer files matched over HTTPS. Chromium played record 90897 with no folders selected, both on first load and reload.

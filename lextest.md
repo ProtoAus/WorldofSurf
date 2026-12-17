@@ -17,6 +17,11 @@
 - Alternate A/D rapidly, then hold a direction. Check for skating and heavy or delayed steps. Compare a friend's stance and movement.
 - On your installed content compare floor, metal, wood and glass impacts in both camera modes. Check sound mix, mark size and whether the transient sparks and dust read well. `cl_weapon_impacts 0` should leave the audio but stop new marks and particles.
 
+## P2414 Leaderboards and lobby Progress (17 Dec)
+
+- The local playtest's underlined choices and small button corners were approved. After rollout, compare your own rank and gap in the menu, lobby and website on the same course. Check a tied time and a mutual friend outside the first page.
+- In P > Stats > Progress, try Bonuses left, open a bonus and press Esc. Does the list return to the right map and filter at your usual HUD scale?
+
 ## P2413 Planted turns (16 Dec)
 
 - Stand still in third person, turn a little with Q/E and then look over either shoulder. Are the two steps easy to read, including in a crouch? Try quick turns in both directions.

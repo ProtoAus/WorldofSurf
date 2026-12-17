@@ -1222,8 +1222,8 @@ float(string id, vector pos, vector sz, string label, float on, float sc,
 			sui_roundbox(pos + [3 * sc, 3 * sc, 0], sz - [6 * sc, 6 * sc, 0], 2 * sc,
 			             SUI_THEME_ACCENT, 1);
 	}
-	else    // P1900 (Lex): the kit's outlined pill, label centred. P790's rectangles had no rim at rest.
-		UK_PillLook(pos, sz, label, 8 * sc, on, hot, sui_is_held(id), 1, -1);
+	else
+		UK_ChipLook(pos, sz, label, 8 * sc, on, hot, sui_is_held(id), 1, -1);
 
 	sui_tooltip_for(id, tip, sc);
 	return sui_is_released(id);

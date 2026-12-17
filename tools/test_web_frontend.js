@@ -53,6 +53,7 @@ function harness(file) {
     document, location: { hash: '' },
     history: { replaceState(_state, _title, hash) { context.location.hash = hash; } }, console, Date,
     Image: function () {},
+    localStorage: { getItem(k) { return this[k]; }, setItem(k, v) { this[k] = v; } },
     setTimeout(f, ms) { timers.set(++tid, { f, ms }); return tid; },
     clearTimeout(id) { timers.delete(id); },
     fetch(url) {
@@ -178,7 +179,7 @@ async function boardCourses() {
   assert.equal(ids.nearrows.children.length, 2, 'exclude unknown groups and untouched maps');
   assert.match(ids.nearrows.children[1].children[3].title, /#2 · Tied time/);
   assert.deepEqual(ids.nearrows.children.map(x => x.children[4].firstChild.href),
-    ['#m=surf_fixture&t=3&l=0&s=clean', '#m=surf_fixture_v2&t=0&l=3&s=clean']);
+    ['#m=surf_fixture&t=3&l=0&s=clean', '#m=surf_fixture_v2&t=0&l=3&s=clean'].map(url => url + '&viewer=' + player + '&from=profile'));
   route(ids.browseone.href);
   assert.equal(h.requests.at(-1).url, 'api/maps', 'reuse completed course pages from profile');
   await reply({ maps: [{ map: 'Surf_fixture_v2', runs: 2, have: 1, last: 3 },
@@ -191,8 +192,8 @@ async function boardCourses() {
   assert.equal(ids.maps.children.length, 1);
   const strip = ids.maps.firstChild.children[9].firstChild;
   assert.equal(strip.children[1].children.length, 2, 'no token for numbering gaps');
-  assert.equal(strip.children[1].children[1].href, '#m=surf_fixture_v2&t=0&l=3&s=clean');
-  assert.equal(strip.children[2].children[0].href, '#m=surf_fixture_v2&t=2&l=0&s=clean');
+  assert.equal(strip.children[1].children[1].href, '#m=surf_fixture_v2&t=0&l=3&s=clean&viewer=' + player + '&left=one,stages');
+  assert.equal(strip.children[2].children[0].href, '#m=surf_fixture_v2&t=2&l=0&s=clean&viewer=' + player + '&left=one,stages');
   bonuses.events.click(); assert.equal(ids.maps.children.length, 0, 'filters intersect');
   stages.events.click(); assert.match(ids.maps.textContent, /4 CP/);
   assert.equal(ids.mapback.href, '#progress=' + player + '&left=one,bonuses');
@@ -240,7 +241,7 @@ async function boardCourses() {
   route('#p=' + other); await reply({ who: other, name: 'Someone', n: 1, maps: 1 });
   await reply({ ...page, requested_player: other, rows: [{ ...partial, bonuses: '' }] });
   assert.equal(ids.mapback.href, '#progress=' + other, 'never return a different player from a course board');
-  assert.equal(ids.nearrows.firstChild.children[4].firstChild.href, '#m=surf_partial&t=0&l=0&s=clean');
+  assert.equal(ids.nearrows.firstChild.children[4].firstChild.href, '#m=surf_partial&t=0&l=0&s=clean&viewer=' + other + '&from=profile');
   assert.equal(ids.coursebars.children[2].querySelector('small').textContent, 'No known courses');
   route('#p=' + player);
   assert.equal(ids.courseprofile.hidden, true); assert.equal(ids.nearrows.children.length, 0);
@@ -268,7 +269,7 @@ async function boardSources() {
     await tick();
   };
   h.context.location.hash = '#m=surf_fixture'; h.events.DOMContentLoaded();
-  assert.match(h.requests.at(-1).url, /track=0&leg=0&style=clean&tier=ranked$/);
+  assert.match(h.requests.at(-1).url, /track=0&leg=0&style=clean&tier=ranked&summary=1$/);
   await reply('ranked', 'Native runner');
   assert.match(h.ids.rows.textContent, /Native runner/);
   assert.equal(h.ids.ksftopup.children.length, 0, 'no import controls on WOS');
@@ -298,6 +299,153 @@ async function boardSources() {
   assert.match(h.context.location.hash, /tier=combined$/);
   assert.match(h.ids.srcs.textContent, /All games/);
   console.log('PASS source boards: WOS default, CS:S/Momentum opt-in, TAS, source-specific styles and legacy links');
+}
+async function boardWindows() {
+  const h = harness('surfd/web/board.js'), { ids, context, requests } = h;
+  const route = hash => { context.location.hash = hash; h.winEvents.hashchange(); };
+  const click = id => { ids[id].events.click(); h.winEvents.hashchange(); };
+  const submit = id => { ids[id].events.submit({ preventDefault() {} }); h.winEvents.hashchange(); };
+  const query = () => new URLSearchParams(requests.at(-1).url.split('?')[1]);
+  const reply = async body => { requests.at(-1).resolve(body); await tick(); };
+  const viewer = 'abc123def456', other = 'abc000def000';
+  const path = '#m=surf_fixture&t=0&l=0&s=clean&viewer=' + viewer + '&left=one,stages';
+  const row = (r, ms, who, name) => ({ r, ms, who, name, when: 1, tr: 'ranked' });
+  const leader = row(1, 47100, 'aaa000bbb000', '^3Harbor');
+  const ahead = row(136, 53073, other, 'Aster'), pb = row(137, 53115, viewer, 'Rider');
+  const summary = { total: 812, leader_ms: 47100, leader_name: '^3Harbor', pb_rank: 137, pb_ms: 53115, ahead_ms: 53073 };
+  const body = { map: 'surf_fixture', disp: 'surf_fixture', have: 1, bsp: 1, tier: 'ranked', track: 0, leg: 0,
+    style: 'clean', offset: 0, n: 812, limit: 2, summary, rows: [leader, row(2, 47100, other, 'Rider')],
+    boards: [{track: 0, leg: 3}, {track: 2, leg: 0}, {track: 0, leg: 3}] };
+  context.location.hash = path; h.events.DOMContentLoaded();
+  assert.equal(query().get('viewer'), viewer); await reply(body);
+  assert.equal(ids.mapback.href, '#progress=' + viewer + '&left=one,stages');
+  assert.deepEqual(ids.legs.children.map(x => x.textContent), ['Main', 'Stage 3', 'Bonus 2']);
+  assert.equal(ids.prevleg.disabled, true);
+  assert.match(ids.boardstats.textContent, /0:47.100Harbor.*0:53.115#137 of 812.*\+6.015.*#1360.043 s faster to pass/);
+  const selectedViews = () => ['top', 'around', 'friends'].filter(id => ids[id].getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(selectedViews(), ['top']);
+  assert.equal(ids.rows.children[1].children[3].textContent, '0.000', 'tie is not first');
+  click('around');
+  assert.equal(query().get('near'), viewer); assert.equal(query().has('offset'), false);
+  await reply({ ...body, offset: 135, near: { who: viewer, found: true }, rows: [ahead, pb] });
+  assert.match(ids.rows.children[1].className, /selected.*target/);
+  assert.deepEqual(selectedViews(), ['around']);
+  ids.friends.events.click(); assert.deepEqual(selectedViews(), ['friends']);
+  ids.friends.events.click(); assert.deepEqual(selectedViews(), ['around']);
+  assert.equal(context.location.hash, path + '&around=1', 'refresh retains Around and progress filters');
+  assert.equal(ids.rows.children[1].children[3].textContent, '+6.015');
+  ids.rows.firstChild.children[5].firstChild.events.click();
+  assert.equal(ids.gaphead.textContent, 'To #136');
+  assert.equal(ids.rows.children[1].children[3].textContent, '+0.042');
+  click('top'); await reply(body);
+  assert.equal(ids.rows.firstChild.children[3].textContent, '−5.973', 'persist reference away from its page');
+  ids.ref.value = 'pb'; ids.ref.events.change();
+  assert.equal(ids.gaphead.textContent, 'To PB');
+  assert.equal(ids.rows.firstChild.children[3].textContent, '−6.015');
+  ids.boardname.value = 'Rid & er'; submit('boardsearch');
+  assert.equal(query().get('name'), 'Rid & er'); assert.equal(query().has('near'), false);
+  await reply({ ...body, n: 1, rows: [pb] });
+  assert.deepEqual(selectedViews(), [], 'search results are not the Top view');
+  assert.match(ids.range.textContent, /1 of 1 matches · original ranks/);
+  assert.equal(ids.rows.firstChild.firstChild.textContent, '137');
+  assert.equal(ids.rank.max, '812');
+  route(path + '&name=Rider');
+  await reply({ ...body, n: 3, rows: [body.rows[1], pb] });
+  ids.more.events.click();
+  assert.equal(query().get('offset'), '2'); assert.equal(query().get('name'), 'Rider');
+  await reply({ ...body, n: 3, offset: 2, rows: [row(799, 97401, '000013579aaa', 'Rider')] });
+  assert.deepEqual(ids.rows.children.map(tr => tr.firstChild.textContent), ['2', '137', '799']);
+  assert.equal(ids.more.hidden, true); assert.equal(ids.next.disabled, true);
+  route(path + '&name=Missing'); await reply({ ...body, n: 0, rows: [] });
+  assert.match(ids.empty.textContent, /No players match/);
+  assert.match(ids.boardstats.textContent, /#137 of 812/, 'empty search is not an empty board');
+  ids.rank.value = '812'; submit('jump');
+  assert.equal(query().get('offset'), '811'); assert.equal(query().has('name'), false);
+  await reply({ ...body, offset: 811, rows: [row(812, 98000, other, 'Rider')] });
+  assert.deepEqual(selectedViews(), [], 'a rank jump clears the view underline');
+  assert.match(ids.rows.firstChild.className, /target/); assert.equal(ids.next.disabled, true);
+  click('previous'); assert.equal(query().get('offset'), '809');
+  await reply({ ...body, offset: 809, rows: [row(810, 96000, other, 'Rider'), row(811, 97000, viewer, 'Rider')] });
+  const count = requests.length;
+  ids.rows.firstChild.children[1].firstChild.events.click();
+  assert.deepEqual(JSON.parse(context.localStorage['wos.board.favourites']), [other]);
+  ids.friends.events.click(); assert.equal(requests.length, count, 'local list never submitted');
+  assert.match(ids.friendnote.textContent, /1 in loaded rows only/);
+  assert.equal(ids.rows.children.length, 1, 'match handles, not display names');
+  assert.equal(ids.rows.firstChild.firstChild.textContent, '810');
+  click('next'); assert.doesNotMatch(requests.at(-1).url, /friends|abc000def000/);
+  await reply({ ...body, offset: 811, rows: [row(812, 98000, viewer, 'Rider')] });
+  assert.match(ids.empty.textContent, /No favourites/);
+  ids.friends.events.click();
+  click('nextleg'); assert.equal(query().get('leg'), '3');
+  assert.equal(query().get('viewer'), viewer); assert.equal(query().has('offset'), false);
+  await reply({ ...body, leg: 3, summary: { ...summary, ahead_ms: 53115 } });
+  assert.equal(ids.gaphead.textContent, 'To #1', 'different course forgets comparisons');
+  assert.match(ids.boardstats.textContent, /0.001 s faster/);
+  ids.legs.value = '2'; ids.legs.events.change.call(ids.legs); h.winEvents.hashchange();
+  assert.equal(query().get('track'), '2'); assert.equal(query().get('leg'), '0');
+  await reply({ ...body, track: 2, summary: { ...summary, pb_rank: 0, pb_ms: 0 } });
+  assert.equal(ids.around.disabled, true); assert.match(ids.boardstats.textContent, /No time here/);
+  route('#m=surf_fixture&offset=135');
+  await reply({ ...body, summary: undefined, offset: 135, rows: [ahead, pb] });
+  assert.equal(ids.rows.children[1].children[3].textContent, '—', 'never infer #1 from a loaded minimum');
+  assert.match(ids.boardstats.textContent, /Choose player/); assert.doesNotMatch(ids.boardstats.textContent, /No time here/);
+  assert.equal(ids.boardsearch.hidden, true);
+  ids.rows.firstChild.children[5].children[1].events.click(); h.winEvents.hashchange();
+  assert.equal(query().get('viewer'), other); assert.equal(query().get('near'), other);
+  route(path); await reply(body);
+  ids.more.events.click(); const stale = requests.at(-1);
+  route('#m=surf_away&tier=ksf');
+  assert.equal(ids.rows.children.length, 0); assert.equal(ids.srcs.children.length, 0);
+  assert.equal(ids.more.disabled, false); assert.equal(ids.mapdl.hidden, true);
+  const ksf = { ...body, map: 'surf_away', disp: 'surf_away', tier: 'ksf', ksf_topup: { eligible: true } };
+  await reply(ksf); assert.match(ids.ksftopup.textContent, /Fetch/);
+  ids.more.events.click(); const previous = requests.at(-1);
+  stale.reject(Error('offline')); await tick();
+  assert.equal(ids.more.disabled, true, 'stale failure cannot enable another request');
+  assert.equal(ids.moreerror.textContent, ''); assert.equal(ids.err.hidden, true);
+  ids.ksftopup.children[2].events.click();
+  assert.equal(query().has('refresh'), true); assert.equal(ids.ksftopup.children.length, 0);
+  requests.at(-1).reject(Error('offline')); await tick();
+  assert.equal(ids.mapretry.hidden, false); assert.equal(ids.boardtools.hidden, true);
+  assert.match(ids.mapstatus.textContent, /unavailable/);
+  ids.mapretry.events.click(); await reply(ksf);
+  previous.resolve({ ...ksf, offset: 2, rows: [ahead, pb] }); await tick();
+  assert.equal(ids.rows.children.length, 2, 'late page not appended after refresh');
+  ids.more.events.click(); requests.at(-1).reject(Error('offline')); await tick();
+  assert.equal(ids.rows.children.length, 2); assert.equal(ids.more.disabled, false);
+  assert.match(ids.more.textContent, /Retry/); assert.match(ids.moreerror.textContent, /reach/);
+  ids.more.events.click(); assert.equal(query().get('offset'), '2');
+  await reply({ ...ksf, offset: 2, rows: [row(3, 48000, other, 'Another'), row(4, 49000, viewer, 'Fourth')] });
+  assert.equal(ids.moreerror.textContent, ''); assert.equal(ids.rows.children.length, 4);
+  const link = ids.rows.children[3].children[1].querySelector('a');
+  link.events.click({}); route(link.href);
+  assert.match(ids.playersback.href, /tier=ksf&offset=2&focus=4/);
+  route(ids.playersback.href); assert.equal(query().get('offset'), '2');
+  await reply({ ...ksf, offset: 2, rows: [row(3, 48000, other, 'Another'), row(4, 49000, viewer, 'Fourth')] });
+  assert.match(ids.rows.children[1].className, /target/);
+  ids.more.events.click();
+  await reply({ ...ksf, offset: 4, rows: [row(5, 51000, other, 'Fifth')], summary: { ...summary, leader_ms: 45000 } });
+  assert.equal(ids.rows.children.length, 2, 'do not splice windows with different leaders');
+  assert.match(ids.moreerror.textContent, /Board changed/); ids.more.events.click();
+  assert.equal(query().get('offset'), '2'); assert.equal(query().has('refresh'), true);
+  await reply({ ...ksf, offset: 2, rows: [row(3, 48000, other, 'Another'), row(4, 49000, viewer, 'Fourth')] });
+  assert.equal(ids.moreerror.textContent, '');
+  route('#m=surf_fixture&viewer=12345678&around=1');
+  assert.equal(query().has('viewer'), false); assert.equal(query().has('near'), false);
+  await reply({ ...body, rows: [{ ...leader, rep: 'run-one', ver: true }] });
+  ids.boardstats.children[2].children[3].events.click(); assert.equal(ids.boardname.focused, true);
+  assert.equal(ids.mapdl.href, '../get.html?map=surf_fixture&get=map');
+  assert.equal(ids.zonedl.href, '../get.html?map=surf_fixture&get=zones');
+  const actions = ids.rows.firstChild.children[5];
+  assert.match(actions.textContent, /Watch3DVERIFIED/i);
+  const replay = actions.querySelector('a'); replay.events.click({}); route(replay.href);
+  assert.match(ids.runback.href, /surf_fixture.*focus=1/);
+  route(path + '&from=profile'); await reply(body); assert.equal(ids.mapback.href, '#p=' + viewer);
+  context.localStorage.setItem = () => { throw Error('blocked'); };
+  ids.rows.firstChild.children[1].firstChild.events.click();
+  assert.match(ids.friendnote.textContent, /this page only/);
+  console.log('PASS board windows: PB/near, original ranks, tied targets, comparison, local friends, navigation and stale pages');
 }
 async function peopleSources() {
   const h = harness('surfd/web/board.js');
@@ -398,6 +546,6 @@ async function zoningHistory() {
   console.log('PASS zoning history: have=0 canonical names, publication, offline last-good status and rollback');
 }
 (async () => {
-  if (!process.argv.includes('--zoning-only')) { await board(); await boardCourses(); await boardSources(); await peopleSources(); }
+  if (!process.argv.includes('--zoning-only')) { await board(); await boardCourses(); await boardSources(); await boardWindows(); await peopleSources(); }
   await zoning(); await zoningHistory();
 })().catch(e => { console.error(e); process.exitCode = 1; });

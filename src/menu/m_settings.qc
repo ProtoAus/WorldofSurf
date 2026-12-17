@@ -131,7 +131,7 @@ float(string id, float y, string opts, float cur) MSet_Seg =
 	if (total + 8 <= mset_cw)
 	{
 		x = mset_cx + 4;
-		UK_SegWell([mset_cx, y - 4], [total + 8, MSET_CH + 8]);     // P1900: the kit's outlined segments
+		UK_SegWell([x - 2, y - 2], [total + 4, MSET_CH + 4]);
 		for (i = 0; i < n; i = i + 1)
 		{
 			w = max(52, ceil(MT_Width(MSet_Opt(opts, i), 16, 0)) + 24);
@@ -656,15 +656,11 @@ void(vector pos, vector size) MSet_Rail =
 		sui_action_element([8, y], [size_x - 16, ih], id, sui_noop);
 		on = (mset_sec == i);
 		hot = sui_is_hovered(id);
-		// P1906: a tab, so the kit's outlined pill; the name and its line under it centred.
-		UK_PillLook([8, y], [size_x - 16, ih], "", 16, on, hot, sui_is_held(id), 1, -1);
+		// The subtitle is part of the target; only the section name is underlined.
+		UK_ChoiceLook([24, y + (ih >= 52 ? 4 : 0)], [size_x - 48, ih >= 52 ? 22 : ih],
+		              MSet_Name(i), 16, on, COL_ACCENT, hot ? COL_TEXT : (on ? COL_ACCENT : COL_DIM), 1);
 		if (ih >= 52)
-		{
-			UK_Label([24, y + 6], [size_x - 48, 22], MSet_Name(i), 16, on ? COL_ACCENT : COL_TEXT, 1);
-			UK_Label([24, y + 27], [size_x - 48, 18], MSet_Sub(i), 12, COL_DIM, 1);
-		}
-		else
-			UK_Label([24, y], [size_x - 48, ih], MSet_Name(i), 16, on ? COL_ACCENT : COL_TEXT, 1);
+			UK_Label([24, y + 28], [size_x - 48, 18], MSet_Sub(i), 12, SUI_THEME_MUTED, 1);
 		if (sui_is_released(id)) MSet_Open(i);
 		y = y + ih + 4;
 	}
@@ -684,7 +680,7 @@ float(float width) MSet_Strip =
 	{
 		w = ceil(MT_Width(MSet_Name(i), 16, 0)) + 28;
 		if (x > 0 && x + w > width) { x = 0; y = y + MSET_CH + 6; }
-		if (UK_Chip(sprintf("set_sec%g", i), [x, y], [w, MSET_CH], MSet_Name(i), 16, mset_sec == i)) MSet_Open(i);
+		if (UK_Seg(sprintf("set_sec%g", i), [x, y], [w, MSET_CH], MSet_Name(i), 16, mset_sec == i)) MSet_Open(i);
 		x = x + w + 6;
 	}
 	return y + MSET_CH;

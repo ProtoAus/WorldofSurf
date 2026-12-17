@@ -51,14 +51,18 @@ class RemainingRequests(unittest.TestCase):
         self.assertNotIn('8 * u +', toast)
         self.assertNotIn('run_', toast)
 
-    def test_normal_mode_label_reserves_fixed_width_in_both_boards(self):
+    def test_default_mode_reserves_fixed_width_and_can_be_selected_in_both_boards(self):
         source = (ROOT / 'src/client/cl_scores.qc').read_text()
-        self.assertIn('Scores_Mode() == 0 ? "Mode: Normal" : "Mode"', source)
-        self.assertIn('x = x + ceil(stringwidth("Mode: Normal"', source)
+        self.assertIn('stylew = UK_ChipW("Forward", sb_szui, pad);', source)
+        self.assertIn('UK_Seg("sb_ks0", [x, yc], [stylew, chiph], Scores_ImpState() == SB_IMP_KSF ? "Forward" : "Normal", rec_sb_szhead, !on)', source)
+        self.assertIn('if (on) Scores_ModeSet(online, 0);', source)
+        self.assertIn('x = x + stylew + 4;', source)
         self.assertNotIn("THE ONLINE LIST'S FILTER -- a switch", source)
         menu = (ROOT / 'src/menu/m_board.qc').read_text()
-        self.assertIn('(on == 0) ? "Mode: Normal" : "Mode"', menu)          # P1896: the in-game board's words
-        self.assertIn('x = uk_pad + ceil(UK_TextW("Mode: Normal", uk_ts) + uk_pad);', menu)
+        self.assertIn('rw = UK_ChipW("Forward", uk_ts, uk_pad);', menu)
+        self.assertIn('UK_Seg("mlb_style0", [uk_pad, ymode], [rw, uk_chiph], mlb_tab == MLB_T_KSF ? "Forward" : "Normal", uk_ts, !on)', menu)
+        self.assertIn('if (on) Mlb_SetStyle(FS_ModeStyle(0));', menu)
+        self.assertIn('x = uk_pad + rw + uk_gap;', menu)
 
 
 if __name__ == '__main__':

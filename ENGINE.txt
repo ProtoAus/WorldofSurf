@@ -3,6 +3,7 @@
 # P2417: Separate Story 7 Black, 8 Beta House and 9 Rainbow (engine help, QC, surfd).
 # P2416: chase offsets, robot carry clearance, reversals and surface effects (client QC and config only).
 # P2415: Story and Events spray cans, Beta House, crash and inventory (QC, surfd, client model preference).
+# P2414: lobby course progress, leaderboard navigation, comparison and text tabs (client/menu QC, website and surfd).
 # P2413: robot look, directional stride and planted turns (client QC only).
 # P2412: flying robot poses, mounted world props and third-person gear events (engine, HL2 plugin, client and server QC).
 # P2411: Maps and profile course progress, menu widths and web board (menu QC, website and surfd).

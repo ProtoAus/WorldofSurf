@@ -66,7 +66,7 @@ void(vector scr) Gal_Draw =
 	        "hover states are not shown.", sc), SUI_THEME_MUTED, 1);
 	gal_y = t * 0.7 + uk_tt;
 
-	Gal_Row("Kit: pills", "toggles, tabs, filters (sh_uikit.qc)");
+	Gal_Row("Kit: choices", "actions, tabs, filters (sh_uikit.qc)");
 	UK_Chip("gal_k1", Gal_At(t * 6, "chip"), [t * 6, h], "Surf", t, FALSE);
 	UK_Chip("gal_k2", Gal_At(t * 6, "chip on"), [t * 6, h], "Surf", t, TRUE);
 	UK_ChipEx("gal_k3", Gal_At(t * 6, "disabled"), [t * 6, h], "Bhop", t, FALSE, UK_PLAIN, FALSE, -1);
@@ -97,7 +97,7 @@ void(vector scr) Gal_Draw =
 	Gfx_Chip("gal_g3", Gal_At(h * 1.25, "step"), [h * 1.25, h], h * 0.5, "<", t, FALSE, TRUE);
 	Gfx_Chip("gal_g4", Gal_At(h * 1.25, "disabled"), [h * 1.25, h], h * 0.5, ">", t, FALSE, FALSE);
 	Gfx_Chip("gal_g5", Gal_At(h, "close"), [h, h], h * 0.5, "X", t, FALSE, TRUE);
-	Gfx_Chip("gal_g6", Gal_At(t * 7, "pill"), [t * 7, h], h * 0.5, "Close", t, FALSE, TRUE);
+	Gfx_Chip("gal_g6", Gal_At(t * 7, "action"), [t * 7, h], h * 0.5, "Close", t, FALSE, TRUE);
 
 	Gal_Row("Profile_Chip, Scores_Chip", "cl_profile.qc, cl_scores.qc (kit)");
 	Profile_Chip("gal_p1", Gal_At(t * 6, "chip"), [t * 6, uk_chiph], "Fetch", uk_ts, FALSE);

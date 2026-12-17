@@ -91,36 +91,71 @@
   </section>
 
   <section id="map" hidden>
-    <a class="back" id="mapback" href="#">&larr; All maps</a>
-    <h2 id="title" class="maptitle"></h2>
-    <!-- P1700: this map's uploaded TAS runs; board.js sets the map (and the course, for a whole one).
-         The downloads open ../get.html, which saves the file under its own name (this page's CSP keeps
-         fetches same-origin, and the download hosts name their objects by hash). -->
-    <p class="mapacts"><a id="maptas" class="button" href="https://play.proto.bar/tasup/">TAS uploads for this map</a>
-      <a id="mapdl" class="button" href="../get.html" title="The map's .bsp, as the servers run it" hidden>Download map</a>
-      <a id="zonedl" class="button" href="../get.html" title="World of Surf's start, end and checkpoint zones for this map (.json)" hidden>Download zones</a></p>
-    <!-- Decorative: the map's name is already the heading above it, so alt
-         stays empty rather than repeating it to a screen reader. board.js
-         removes it entirely for the 110 maps we hold no picture for. -->
-    <img id="maphero" class="hero" alt="" hidden>
-    <div id="srcs" class="tabrow seg" role="group" aria-label="Record source"></div>
-    <div id="legs" class="tabrow" role="group" aria-label="Track"></div>
-    <div class="tabrow">
-      <span id="styles" class="seg" role="group" aria-label="Style"></span>
+    <div class="maphead">
+      <a id="fullshot" title="Open full map picture" hidden><img id="maphero" class="hero" alt="Full map picture"></a>
+      <div class="mapidentity">
+        <a class="back" id="mapback" href="#">&larr; All maps</a>
+        <h2 id="title" class="maptitle"></h2>
+        <div id="scope"></div>
+      </div>
+      <div class="picker">
+        <button id="prevleg" type="button" aria-label="Previous course">‹</button>
+        <select id="legs" aria-label="Course"></select>
+        <button id="nextleg" type="button" aria-label="Next course">›</button>
+      </div>
     </div>
-    <p id="mapnote" class="note" hidden></p>
+    <details id="mapdetails">
+      <summary>Map downloads &amp; TAS uploads</summary>
+      <p class="mapacts"><a id="maptas" class="button" href="https://play.proto.bar/tasup/">TAS uploads for this map</a>
+        <a id="mapdl" class="button" href="../get.html" title="The map's .bsp, as the servers run it" hidden>Download map</a>
+        <a id="zonedl" class="button" href="../get.html" title="World of Surf's start, end and checkpoint zones for this map (.json)" hidden>Download zones</a></p>
+      <div id="builds"></div>
+    </details>
+    <p id="mapstatus" role="status"></p>
+    <button id="mapretry" type="button" class="button" hidden>Retry board</button>
+    <div id="boardtools" hidden>
+      <div class="switches">
+        <div id="srcs" class="seg" role="group" aria-label="Record source"></div>
+        <div id="styles" class="seg" role="group" aria-label="Style"></div>
+      </div>
+      <div id="ksftopup" class="tabrow" role="group" aria-label="Fetch records"></div>
+      <p id="mapnote" class="note" hidden></p>
+      <div id="boardstats"></div>
+      <div class="boardbar" id="boardnav">
+        <form id="boardsearch" role="search">
+          <input type="search" id="boardname" placeholder="Find on this board…" aria-label="Find a player on this board" maxlength="64" autocomplete="off">
+          <button type="submit">Find</button>
+        </form>
+        <div class="seg">
+          <button type="button" id="top">Top</button>
+          <button type="button" id="around">Around player</button>
+          <button type="button" id="friends" title="Favourites saved in this browser · loaded rows only">★ Friends</button>
+        </div>
+        <form id="jump">
+          <input type="number" id="rank" placeholder="Rank" aria-label="Go to rank" min="1" required inputmode="numeric">
+          <button type="submit">Go</button>
+        </form>
+        <label>Gap to <select id="ref"></select></label>
+      </div>
+      <div class="boardbar">
+        <span id="range" role="status"></span>
+        <button type="button" id="previous">Previous</button>
+        <button type="button" id="next">Next</button>
+      </div>
+      <p id="friendnote" class="summary" hidden></p>
+    </div>
     <p id="empty" class="summary" hidden></p>
     <table id="table" class="runs" hidden>
       <thead><tr><th class="num">#</th><th>Player</th><th class="num">Time</th>
-        <th class="num gapcol">Gap to #1</th><th class="datecol">Date</th><th></th></tr></thead>
+        <th class="num gapcol" id="gaphead">To #1</th><th class="datecol">Date</th><th>Actions</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+    <p id="moreerror" role="alert"></p>
     <button id="more" class="more" type="button" hidden>Show more</button>
-    <div id="ksftopup" class="tabrow" role="group" aria-label="Fetch records"></div>
   </section>
 
   <section id="run" hidden>
-    <a class="back" href="#">&larr; All maps</a>
+    <a class="back" id="runback" href="#">&larr; All maps</a>
     <button id="runretry" class="more" type="button" hidden>Retry run viewer</button>
     <h2 id="runtitle" class="runtitle"></h2>
     <p id="runsub" class="runsub"></p>

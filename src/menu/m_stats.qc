@@ -10,8 +10,9 @@ float  ms_back;                 // P1198: the screen a player click came from
 float  ms_inv;                  // the Inventory window is up
 float  ms_friends_pending;      // apply after Profile_Show resets the new player's tab
 float  ms_friends_drawn;        // suppress the second friends list even on a player's click frame
-string ms_bmap, ms_bstyle;     // P1198: the board a row click left, reopened on Back
-float  ms_btab, ms_btrack, ms_bleg, ms_btop;
+// Profile -> board -> another profile: remember which profile owns the board.
+string ms_bother;
+float ms_bback;
 
 void(string who) MStats_SetOther =
 {
@@ -26,13 +27,21 @@ void(string who) MStats_SetOther =
 	}
 };
 
+// Profile_Show resets the tab when returning from a different row's profile.
+void() MStats_ReturnProgress =
+{
+	local string who;
+	who = ms_pf_other == "" ? MH_Me() : ms_pf_other;
+	if (who != "") Profile_Show(who);
+	Profile_Page(4);
+};
+
 void() MStats_Open =
 {
 	sui_text_unfocus();
 	MStats_SetOther("");
 	Profile_Reset();
 	ms_back = SCREEN_MAIN;
-	if (ms_bmap != "") { strunzone(ms_bmap); ms_bmap = ""; }
 	pf_cm = mh_mode;                // P1122: the kind the home panel showed
 	pf_cm_slide = Profile_KindPlace(pf_cm);
 	if (mh_source_picked)
@@ -91,21 +100,18 @@ void(string who) MStats_Player =
 	local float back, board;
 	back = menu_screen;
 	if (back == SCREEN_STATS) { MStats_SetOther(who); return; }   // keep where Back goes
-	board = (back == SCREEN_CREATE && Mlb_IsOpen());
+	board = (back == SCREEN_CREATE && Mlb_IsOpen() && mlb_race == "");
+	if (board)
+	{
+		strunzone(ms_bother); ms_bother = strzone(ms_pf_other);
+		ms_bback = ms_back;
+		mlb_suspended = TRUE;
+	}
 	if (!menu_active) m_open();
 	MStats_Open();
 	MStats_SetOther(who);
 	if (back == SCREEN_CHAT || back == SCREEN_STORY || back == SCREEN_CREATE
 	    || back == SCREEN_SETTINGS || back == SCREEN_VISUALS || back == SCREEN_TOURNAMENT) ms_back = back;
-	if (board)
-	{
-		ms_bmap = strzone(mlb_map);
-		if (ms_bstyle != "") strunzone(ms_bstyle);
-		ms_btab = mlb_tab;
-		ms_btop = mlb_offset + floor(mlb_scroll_y / MLB_ROW_H);
-		ms_bstyle = strzone(mlb_style);
-		ms_btrack = mlb_track; ms_bleg = mlb_leg;
-	}
 };
 
 void() MStats_Close =
@@ -115,9 +121,17 @@ void() MStats_Close =
 	ms_inv = ms_friends_pending = ms_friends_drawn = FALSE;
 	menu_screen = ms_back;
 	ms_back = SCREEN_MAIN;
-	if (ms_bmap == "") return;
-	Mlb_Reopen(ms_bmap, ms_btab, ms_btrack, ms_bleg, ms_bstyle, ms_btop);
-	strunzone(ms_bmap); ms_bmap = "";
+	if (mlb_suspended && menu_screen == SCREEN_CREATE)
+	{
+		mlb_suspended = FALSE;
+		if (mlb_backstats)
+		{
+			MStats_SetOther(ms_bother);
+			ms_back = ms_bback;
+		}
+		strunzone(ms_bother); ms_bother = "";
+		sui_reset_actions();
+	}
 };
 
 float() MStats_InvOpen = { return ms_inv && menu_screen == SCREEN_STATS; };
@@ -281,5 +295,5 @@ void() MStats_Probe =
 	print(sprintf("ui_stats: inventory window %g known %g owned %g/%g equipped %g/%g\n",
 	              ms_inv, pf_inventory_known, pf_inventory_x, pf_inventory_y, pf_cosmetics_y, pf_cosmetics_z > 0));
 	print(sprintf("ui_stats: Santa owned %g equipped %g\n", pf_ownsanta, pf_santa));
-	print(sprintf("ui_stats: back %g board %s\n", ms_back, (ms_bmap != "") ? ms_bmap : "--"));
+	print(sprintf("ui_stats: back %g board %s\n", ms_back, mlb_suspended ? mlb_map : "--"));
 };

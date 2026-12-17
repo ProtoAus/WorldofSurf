@@ -81,7 +81,7 @@ void(vector p, float idx, float real, float er, string have) Mrow_Action =
 		busy = ui_join_busy();
 		sui_action_element(p, s, id, sui_noop);
 		hov = busy ? FALSE : sui_is_hovered(id);
-		sui_roundbox(p, s, s_y * 0.5, hov ? COL_PLAY : COL_PLAY_HOT, busy ? 0.3 : 1);
+		sui_roundbox(p, s, UK_ControlRadius(s_y), hov ? COL_PLAY : COL_PLAY_HOT, busy ? 0.3 : 1);
 		sui_text([p_x + (s_x - stringwidth("Play", TRUE, MROW_SZ)) * 0.5, p_y + 3], MROW_SZ, "Play",
 		         hov ? SUI_THEME_WELL : COL_PLAY, busy ? 0.3 : 1, 0);
 		if (sui_is_released(id))
@@ -120,7 +120,7 @@ void(vector p, float idx, float real, float er, string have) Mrow_Action =
 		lbl = wrong ? "Re-get" : "Download";
 		sui_action_element(p, s, id, sui_noop);
 		hov = sui_is_hovered(id);
-		sui_style_box(p, s, 7, hov ? COL_ROW_HOVER : COL_ROW, hov ? COL_ACCENT : SUI_THEME_EDGE, 1);
+		sui_style_box(p, s, UK_ControlRadius(s_y), hov ? COL_ROW_HOVER : COL_ROW, hov ? COL_ACCENT : SUI_THEME_EDGE, 1);
 		sui_text([p_x + (s_x - stringwidth(lbl, TRUE, MROW_SZ)) * 0.5, p_y + 3], MROW_SZ, lbl,
 		         hov ? COL_TEXT : COL_ACCENT, 1, 0);
 		if (sui_is_released(id))

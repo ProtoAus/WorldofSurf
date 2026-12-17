@@ -146,7 +146,7 @@ float(float width, float y) Course_Header =
 		{
 			id = strcat("cr_left", ftos(bit)); title = Course_FilterLabel(bit);
 			w = ceil(UK_TextW(title, 14)) + 20;
-			if (UK_Chip(id, [x, y], [w, 24], title, 14, cr_filter & bit)) cr_filter ^= bit;
+			if (UK_Seg(id, [x, y], [w, 24], title, 14, cr_filter & bit)) cr_filter ^= bit;
 			x += w + 6;
 		}
 		sui_tooltip_for("cr_left8", "Started and missing exactly one clean time. Excludes unknown courses.", 2);

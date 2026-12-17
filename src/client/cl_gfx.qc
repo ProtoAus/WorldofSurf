@@ -964,11 +964,12 @@ void() Gfx_Open =
 	UI_CursorClaim(UIC_GFX);
 };
 
-// A pill like Profile_Chip (cl_profile.qc compiles later), with a disabled look. -> clicked and let go over it.
+// Keep the local hit handling, with the same corner limit as the other actions.
 float(string id, vector pos, vector sz, float rad, string label, float tsz, float on, float live) Gfx_Chip =
 {
 	local float hot, tw;
 
+	rad = min(rad, UK_ControlRadius(sz_y));
 	sui_action_element(pos, sz, id, sui_noop);
 	hot = (live && sui_is_hovered(id));
 	if (hot)
@@ -1051,8 +1052,8 @@ void(vector scr) Gfx_Draw =
 	at = pos + [pad, th, 0];
 	for (i = 0; i < GFX_TABS; i = i + 1)
 	{
-		// P1906 (Lex): the tabs are the kit's outlined pills; still picked on the press, as every Gfx_Chip is.
-		UK_Chip(sprintf("gfx_tab%g", i), at + [0, i * (rh + gap), 0], [tw, rh, 0], Gfx_TabName(i), tsz, i == ui_gfx_page);
+		// Match the other tabs visually but keep the graphics panel's press timing.
+		UK_Seg(sprintf("gfx_tab%g", i), at + [0, i * (rh + gap), 0], [tw, rh, 0], Gfx_TabName(i), tsz, i == ui_gfx_page);
 		if (sui_is_clicked(sprintf("gfx_tab%g", i)))
 		{
 			ui_gfx_page = i;

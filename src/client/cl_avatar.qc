@@ -589,6 +589,7 @@ void() Av_Open =
 	av_namefocus = FALSE;
 	Profile_Reset();
 	Profile_Stale(60);
+	if (pfpg_state == PFS_FAIL || cltime - pfpg_sent > 60) Progress_Clear();
 	Profile_TierShow(-2);           // Patch 666: the card opens on the results
 	sui_keys_forget();
 	UI_CursorClaim(UIC_AVATAR);
@@ -1262,7 +1263,7 @@ void(vector scr) Av_Draw =
 			av_namefocus = TRUE;
 		}
 		Profile_FieldLook("av_name", [x, y], [lw, fh], tsz, av_name_text, av_name_caret, "your name",
-		                  av_namefocus, ceil(tsz * 0.5), ceil(tsz * 0.7));
+		                  av_namefocus, UK_ControlRadius(fh), ceil(tsz * 0.7));
 		y = y + fh + ceil(hint * 0.5);
 		y = Av_Wrap(x, y, lw, hint, "Enter to set. Linked accounts use their Steam name.",
 		            SUI_THEME_MUTED);
@@ -1308,12 +1309,12 @@ void(vector scr) Av_Draw =
 		// ---- which part the sliders edit (Patch 457: the body wears a cross)
 		markstr = getplayerkeyvalue(player_localnum, "lobbymark");
 		chw = ceil(hint * 5.5);
-		if (Profile_Chip("av_hmark", [x, y], [chw, ceil(hint * 1.9)], "Belt", hint, av_half == 0))
+		if (Profile_Seg("av_hmark", [x, y], [chw, ceil(hint * 1.9)], "Belt", hint, av_half == 0))
 		{
 			av_half = 0;
 			av_rgb = Av_MyMark() * 255;
 		}
-		if (Profile_Chip("av_hbody", [x + chw + 6, y], [chw, ceil(hint * 1.9)], "Body", hint, av_half == 1))
+		if (Profile_Seg("av_hbody", [x + chw + 6, y], [chw, ceil(hint * 1.9)], "Body", hint, av_half == 1))
 		{
 			av_half = 1;
 			av_rgb = Av_MyBody() * 255;
@@ -1588,6 +1589,8 @@ float(string cmd) Av_ConsoleCommand =
 		Av_AutoBody();
 	else if (argv(1) == "look")             // ...and each look key, asked and saved
 		Av_PrintLook();
+	else if (argv(1) == "progress")
+		Progress_Probe();
 	else if (argv(1) == "status")
 		print(strcat(sprintf("hud_player: open %g page %g view \"%s\" breakdown %g of \"%s\" rows %g/%g",
 		                     av_open, av_tab, av_other, pf_state, pf_who, pf_rn, pf_total),

@@ -208,7 +208,7 @@ float(float evtype, float scanx) Players_Wheel =
 float(string id, vector pos, vector sz, string label, float tsz, float on) Pl_BlockChip =
 {
 	if (!on) return Profile_Chip(id, pos, sz, label, tsz, FALSE);
-	return UK_ChipEx(id, pos, sz, label, tsz, FALSE, UK_DANGER, TRUE, -1);       // P1900: the kit's danger pill
+	return UK_ChipEx(id, pos, sz, label, tsz, FALSE, UK_DANGER, TRUE, -1);       // P1900: the kit's danger action
 };
 
 // The room's main PBs (Players_Best), asked once a map and board generation. P1590: the

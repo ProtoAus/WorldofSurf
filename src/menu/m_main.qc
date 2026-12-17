@@ -213,6 +213,7 @@ vector(vector m) MM_MouseToUI;
 // ROADMAP 9: the selected map's leaderboard panel over SCREEN_CREATE, in
 // m_board.qc (compiled after this file, like m_milk.qc).
 float() Mlb_IsOpen;
+void() Mlb_Go;
 void(string mapname, float t) Mlb_Open;
 void(string mapname, string race) Mlb_OpenRace;
 float ms_race; // 0 Surf/Bhop, 1 GoldSrc 250fps, 2 Ahop, 3 CS 1.6
@@ -1060,14 +1061,14 @@ float(vector pos, string id, string label, float on) ui_chip =
 {
 	local float w;
 	w = ui_chip_w(label);
-	UK_ChipEx(id, pos, [w, CHIP_H], label, SZ_LABEL_H, on, UK_PLAIN, TRUE, -1);       // P1900
+	UK_Seg(id, pos, [w, CHIP_H], label, SZ_LABEL_H, on);
 	return w;
 };
 
 // A text field's box: a recessed well.
 void(vector pos, vector size, float focus) ui_field_box =
 {
-	sui_style_box(pos, size, 7, SUI_THEME_WELL, focus ? COL_ACCENT : SUI_THEME_EDGE, 1);
+	sui_style_box(pos, size, UK_ControlRadius(size_y), SUI_THEME_WELL, focus ? COL_ACCENT : SUI_THEME_EDGE, 1);
 };
 
 // P1680: text longer than the box scrolls inside it (it drew past the right edge, over the button beside it).
@@ -8069,7 +8070,7 @@ float(vector pos, string id, string label, float on) ui_filter_chip =
 {
 	local float w;
 	w = ui_filter_chip_w(label);
-	UK_ChipEx(id, pos, [w, UI_MAP_FILTER_H], label, UI_MAP_FILTER_FONT, on, UK_PLAIN, TRUE, -1);    // P1900
+	UK_Seg(id, pos, [w, UI_MAP_FILTER_H], label, UI_MAP_FILTER_FONT, on);
 	return w;
 };
 
@@ -8106,7 +8107,7 @@ string(float group, float n) ui_filter_labels =
 };
 
 #define UI_MAP_STOP_FONT 16
-#define UI_MAP_TIER_PAD 22                  // a lit digit reads as a pill, not a square
+#define UI_MAP_TIER_PAD 22                  // keep single-digit tabs easy to click
 float(float n) ui_srcf_stepw =
 {
 	local float f, w, px;
@@ -8711,9 +8712,9 @@ void(vector screensize) screen_create =
 					ph = sui_is_hovered(pid);
 					if (pb)
 						ph = FALSE;
-					// A pill, filled under the cursor. One centred word, not two lines:
+					// A button, filled under the cursor. One centred word, not two lines:
 					// there is no second fact to say about a map you already have.
-					sui_roundbox(pp, ps, ps_y * 0.5, ph ? COL_PLAY : COL_PLAY_HOT, pb ? 0.3 : 1);
+					sui_roundbox(pp, ps, UK_ControlRadius(ps_y), ph ? COL_PLAY : COL_PLAY_HOT, pb ? 0.3 : 1);
 					sui_text([pp_x + (ps_x - stringwidth("Play", TRUE, namesize)) * 0.5, pp_y + floor((ps_y - 20) * 0.5)],
 					         namesize, "Play", ph ? SUI_THEME_WELL : COL_PLAY, pb ? 0.3 : 1, 0);
 
@@ -8767,7 +8768,7 @@ void(vector screensize) screen_create =
 					{
 						sui_action_element(gp, gs, gid, sui_noop);
 						float gh = sui_is_hovered(gid);
-						sui_style_box(gp, gs, 7, gh ? COL_ROW_HOVER : COL_ROW,
+						sui_style_box(gp, gs, UK_ControlRadius(gs_y), gh ? COL_ROW_HOVER : COL_ROW,
 						              gh ? COL_ACCENT : SUI_THEME_EDGE, 1);
 						// A re-get is not the same offer as a download and must
 						// not read like one: this row already has a playable
@@ -9469,6 +9470,12 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 	if (menu_screen == SCREEN_VIDREC)
 	if (MVR_Input(evtype, scanx))
 		return TRUE;
+	if (evtype == IE_KEYDOWN && (scanx == K_ENTER || scanx == K_KP_ENTER))
+	if (Mlb_IsOpen() && sui_text_has_focus("mlb_rank"))
+	{
+		Mlb_Go();
+		return TRUE;
+	}
 	// P1186: the sidebar draws the chat on every ui_browser_screen, not only MAIN (MC_Active's test).
 	if (evtype == IE_KEYDOWN && (scanx == K_ENTER || scanx == K_KP_ENTER))
 	if (menu_screen == SCREEN_CHAT || ui_browser_screen())

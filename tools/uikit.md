@@ -6,16 +6,14 @@ old main-menu board). `cl_scores.qc`, `cl_profile.qc` and `m_board.qc` draw thro
 
 ## Rules
 
-Lex, 29 Nov (P1900): **toggles, tabs and filters are pills; actions are the tournament menu's rounded box;
-every control wears the switches' outline; every label is centred** (across, and down by its ink: capitals or
-figures centre the capitals, an all-lowercase label its x-height; UK_Label, P1908).
-Lex, 29 Nov (P1908): **a choice of one is a switch, not a row of pills**: the board's Online / Local segments
-(`UK_Segs`) or its WOS / Momentum / CS:S stops (`UK_Stops`); an on/off setting is a toggle (`UK_Toggle`). The main
-menu's top bar stays floating display-font titles with an underline (`MH_Tabs`): not a switch.
-hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is one call away from the kit.
+P2414 playtest, superseding P1900's pills: **tabs and choices are text; underline the selected label**.
+Keep the full hit area. Hover brightens text without moving the underline. Actions and fields use small
+corners (`UK_ControlRadius`, 2–5 units), not half-circles. `UK_Label` still centres by ink (P1908).
+Keep the animated knobs and round tracks on real switches (`UK_Switch`, `UK_Switch3`, `UK_Toggle`) and
+the draggable WOS / Momentum / CS:S stops (`UK_Stops`). Main menu titles still use `MH_Tabs`.
 `ui_gallery` (menu) and `hud_gallery` (in a map) draw every control by its own code, side by side.
 
-- Colours: `SUI_THEME_*` only (sh_ui.qc). Pill text on a coloured fill is `UK_INK`.
+- Colours: `SUI_THEME_*` only (sh_ui.qc). Button text on a coloured fill is `UK_INK`.
 - One type size drives a panel: `UK_Scale(px)` sets the metrics below. The in-game board uses its
   hud_scale ladder (`Scores_Type`), the menu board `UK_Scale(16)`. Controls also take an explicit `tsz`.
 - A control's own fill ignores menu glass (`UK_Fill`/`UK_Box`); panels and wells stay see-through. A modal
@@ -41,11 +39,12 @@ hud_gfx keeps its own pills (Gfx_Chip, no rim at rest) as Lex's favourite; it is
 |---|---|
 | `UK_Text/TextR/TextC(pos, sz, text, col, a)`, `UK_TextW`, `UK_Fit(s, w, sz)` | snapped text, right/centre aligned, width, cut with ".." |
 | `UK_Label(pos, sz, label, tsz, col, a)` | a control's label, centred both ways, cut to fit |
-| `UK_ChipEx(id, pos, sz, label, tsz, on, style, live, rad)`, `UK_Chip(...)`, `UK_ChipW` | the outlined pill: toggle, tab, filter; styles tint it |
-| `UK_PillLook(pos, sz, label, tsz, on, hot, held, a, rad)` | the pill's look for a control with its own hit handling |
+| `UK_ChipEx(id, pos, sz, label, tsz, on, style, live, rad)`, `UK_Chip(...)`, `UK_ChipW` | compact boxed action or toggle; negative radius uses the shared corner limit |
+| `UK_ChipLook(pos, sz, label, tsz, on, hot, held, a, rad)` | action styling for a control with its own hit handling |
 | `UK_ButtonEx(id, pos, sz, label, tsz, style, enabled, selected)`, `UK_Button(...)` | the action box (MT_Button's): UK_PLAIN, UK_GO, UK_DANGER, UK_ACCENT, UK_QUIET |
-| `UK_ModeChip(id, pos, sz, label, col, tsz, on)` | a mode lit in its own colour (`FS_ModeColour`) |
-| `UK_SegWell(pos, sz)` + `UK_Seg(id, pos, sz, label, tsz, on)` | segmented tabs |
+| `UK_ChoiceLook(pos, sz, label, tsz, on, accent, ink, a)` | text and selection underline for custom targets such as the Settings rail |
+| `UK_ModeChip(id, pos, sz, label, col, tsz, on)` | text with a mode-coloured underline (`FS_ModeColour`) |
+| `UK_SegWell(pos, sz)` + `UK_Seg(id, pos, sz, label, tsz, on, live=TRUE)` | optional baseline and a text tab; `live=FALSE` disables interaction |
 | `UK_Segs(id, pos, h, "a\|b\|c", n, on, tsz, pad)` + `UK_SegsW` | a whole segmented control; ids id0, id1, ... |
 | `UK_Stops(id, pos, sz, "a\|b\|c", n, on, tsz)` | the board's dot stops (press or drag); -> the stop picked or -1 |
 | `UK_Toggle(id, pos, h, label, tsz, on, live)` + `UK_ToggleW`, `UK_ToggleTrack` | on/off switch, label then track |
@@ -95,15 +94,15 @@ void(vector scr) MyPanel_Draw =
 ## On the kit since P1900
 
 Action boxes: `ui_button`, `ui_board_button`, `MT_Button`, `Tour_Btn`, `KC_Button`, `ZoneEdit_Button`, `ZonePub_Button`.
-Pills: `ui_chip`, `ui_filter_chip`, `HE_Chip` (its show/hide box stays a checkbox), `Pl_BlockChip` (danger).
+Text choices: `ui_chip`, `ui_filter_chip`. Actions: `HE_Chip` (its show/hide box stays a checkbox), `Pl_BlockChip` (danger).
 Segments: `KC_Seg`, `MSet_Seg`, `Mrow_Switch`, and the wells of `Scores_ViewSwitch`, the board's Online/Local,
 `KC_Header` and hud_player's pages. `KC_KbChip`'s key name is centred.
 
 ## On the kit since P1906
 
 Keycaps: `UK_Hint` (both leaderboards' footers), `Results_Hint`, `Account_Cap`, `MSet_Keycap`.
-Tabs: Settings' side rail (`MSet_Rail`: outlined pills, name and subtitle centred) and its narrow strip
-(`MSet_Strip`: pills), and hud_gfx's tab column (pills, still picked on the press).
+Tabs: Settings' side rail (`MSet_Rail`: name and subtitle centred) and its narrow strip
+(`MSet_Strip`: text tabs), and hud_gfx's tab column (still picked on the press).
 
 ## On the kit since P1908
 
@@ -115,7 +114,7 @@ cs_srcf<N>, cs_sort<N>, cs_gsk<N>, cs_showall, cs_favonly, cs_also_*). P1906's s
 
 Kept apart on purpose: `KeyMenu_Row` (the save-lock and 7 other key menus: a row with a numbered keycap, not a
 button), `KC_KbChip` (a key on the keyboard map), `TASOptUI_Cell` (a table cell), `ui_option` (main-menu
-navigation), `LineGraph_Chip` (a pill with a series dot), `ui_mode_switch` (Surf/Bhop knob switch),
+navigation), `LineGraph_Chip` (a toggle with a series dot), `ui_mode_switch` (Surf/Bhop knob switch),
 `MT_Pill` = `Tour_Pill` (status tags), `Gfx_Chip` (hud_gfx, above).
 Still to unify:
 - `MSet_Seg`'s narrow stepper fallback (its value box), hud_gfx's other controls (steppers, value, close, footer: Lex's

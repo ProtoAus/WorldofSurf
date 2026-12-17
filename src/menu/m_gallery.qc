@@ -40,7 +40,7 @@ void(vector screensize) MGal_Draw =
 	        "(sh_uikit.qc); hover states are not shown.  ui_gallery close", SUI_THEME_MUTED, 1);
 	mgal_y = 14;
 
-	MGal_Row("Kit: pills", "toggles, tabs, filters (sh_uikit.qc)");
+	MGal_Row("Kit: choices", "actions, tabs, filters (sh_uikit.qc)");
 	UK_Chip("mg_k1", MGal_At(96, "chip"), [96, 30], "Surf", 16, FALSE);
 	UK_Chip("mg_k2", MGal_At(96, "chip on"), [96, 30], "Surf", 16, TRUE);
 	UK_ChipEx("mg_k3", MGal_At(96, "disabled"), [96, 30], "Bhop", 16, FALSE, UK_PLAIN, FALSE, -1);

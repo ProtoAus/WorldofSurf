@@ -1345,9 +1345,9 @@ void(float s, vector pos, float h) LineGraph_Chip =
 	hot = sui_is_hovered(id);
 	if (hot) lgn_hot = s;
 	if (hot)
-		sui_style_box(pos, [w, h], h * 0.5, lg_selected[s] ? SBC_PANEL : SUI_THEME_WELL, SUI_THEME_EDGE_HI, 1);
+		sui_style_box(pos, [w, h], UK_ControlRadius(h), lg_selected[s] ? SBC_PANEL : SUI_THEME_WELL, SUI_THEME_EDGE_HI, 1);
 	else
-		sui_roundbox(pos, [w, h], h * 0.5, lg_selected[s] ? SBC_PANEL : SUI_THEME_WELL, 1);
+		sui_roundbox(pos, [w, h], UK_ControlRadius(h), lg_selected[s] ? SBC_PANEL : SUI_THEME_WELL, 1);
 	sui_roundbox([floor(pos_x + h * 0.5), pos_y + floor((h - d) * 0.5)], [d, d], d * 0.5,
 	             lg_selected[s] ? LineGraph_Colour(s) : SUI_THEME_MUTED, 1);
 	Scores_Text([floor(pos_x + h * 0.5 + d + h * 0.3), pos_y + floor((h - sb_szui) * 0.5)], sb_szui, name,

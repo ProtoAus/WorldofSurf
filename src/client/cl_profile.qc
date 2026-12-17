@@ -535,6 +535,9 @@ void(float k) Profile_ModeShow =
 };
 
 // `who`: a search row's handle, or the 8-hex mark the game knows a player by.
+#ifndef MENU
+void() Progress_Clear;
+#endif
 void(string who) Profile_Show =
 {
 	Profile_Alloc();
@@ -546,6 +549,9 @@ void(string who) Profile_Show =
 			Profile_TierAsk();          // a tier's list let go stale (Profile_Stale)
 		return;
 	}
+#ifndef MENU
+	Progress_Clear();
+#endif
 	pf_who = substring(who, 0, strlen(who));    // independent of the panel's zoned selection
 	pf_recent_tab = 0;
 	pf_rn = 0;
@@ -1183,10 +1189,16 @@ void(string bdy) Profile_ParseHits =
 };
 
 #include "cl_recent.qc"
+#ifndef MENU
+#include "cl_progress.qc"
+#endif
 
 // URI_Get_Callback's (cl_online.qc).  -> the reply was one of this file's.
 float(float reqid, float code, string bdy) Profile_Reply =
 {
+#ifndef MENU
+	if (Progress_Reply(reqid, code, bdy)) return TRUE;
+#endif
 	if (recent_req && reqid == recent_req)
 	{
 		Recent_Reply(code, bdy);
@@ -1369,13 +1381,13 @@ void() Profile_Frame =
 
 // ---- the pieces a panel draws ------------------------------------------------
 
-// A pill.  -> it was let go of.
+// A compact action. -> released over it.
 float(string id, vector pos, vector sz, string label, float tsz, float on) Profile_Chip =
 {
 	return UK_Chip(id, pos, sz, label, tsz, on);
 };
 
-// One half of a two-way switch, on a WELL pill its owner drew.  -> let go of.
+// An underlined profile tab. -> released over it.
 float(string id, vector pos, vector sz, string label, float tsz, float on) Profile_Seg =
 {
 	return UK_Seg(id, pos, sz, label, tsz, on);
@@ -1519,7 +1531,7 @@ void(string id, vector p, vector sz, float tsz) Profile_Field =
 	pf_f_sz = s;
 	pf_f_scr = sui_style_screen;
 	Profile_FieldLook(id, p, sz, tsz, pf_q, pf_q_caret, "Search players", pf_q_focus && pf_q_id == id,
-	                  sz_y * 0.5, inset);
+	                  UK_ControlRadius(sz_y), inset);
 };
 
 // The list under the field.  Drawn LAST in its owner's bracket: it lies over
@@ -2016,14 +2028,10 @@ void(vector p, vector sz, float ttl, float tsz, float hint, float ownmenu = FALS
 	ch = ceil(hint * 1.9);
 	s = ownmenu ? "Overview|Recent maps|Records|Friends" : "Overview|Recent maps|Records";
 	n = ownmenu ? 4 : 3;
-#ifdef MENU
 	s = strcat(s, "|Progress");
 	n += 1;
 	i = UK_Segs("pf_recent", p, ch, s, n, pf_recent_tab == 4 ? n - 1 : pf_recent_tab, hint, 14);
 	Profile_Page(i == n - 1 ? 4 : i);
-#else
-	Profile_Page(UK_Segs("pf_recent", p, ch, s, n, pf_recent_tab, hint, 14));
-#endif
 	w = UK_SegsW(s, n, hint, 14) + hint;
 #ifdef MENU
 	if (ownmenu && pf_recent_tab == 3)
@@ -2044,13 +2052,15 @@ void(vector p, vector sz, float ttl, float tsz, float hint, float ownmenu = FALS
 	}
 	p_y += ch + 4;
 	sz_y -= ch + 4;
-#ifdef MENU
 	if (pf_recent_tab == 4)
 	{
+#ifdef MENU
 		Course_Profile(p, sz, pf_who);
+#else
+		Progress_Draw(p, sz, hint);
+#endif
 		return;
 	}
-#endif
 	if (pf_recent_tab)
 	{
 		Recent_Draw(p, sz, max(11, hint), pf_who, pf_recent_tab == 1, FALSE);
@@ -2373,6 +2383,13 @@ float(float evtype, float scanx, float rowh) Profile_Wheel =
 	d = 0;
 	if (evtype == IE_KEYDOWN)
 		d = (scanx == K_MWHEELUP) ? 0 - rowh * 3 : rowh * 3;
+#ifndef MENU
+	if (sui_hover_index("pg_maps") >= 0)
+		pfpg_scroll_y = max(0, pfpg_scroll_y + d);
+	else if (sui_hover_index("pg_grid") >= 0)
+		pfpg_grid_y = max(0, pfpg_grid_y + d);
+	else
+#endif
 	if (sui_hover_index("recent_list") >= 0)
 		recent_scroll_y = max(0, recent_scroll_y + d);
 	else if (sui_hover_index("pf_rows") >= 0)

@@ -222,6 +222,16 @@ float(float evtype, float scanx, float chary, float devid) Scores_NativeInput;
   always-empty board and look like a server with no times on it.
 */
 float() Scores_IsOnline = { return (rec_sb_tab == SB_T_ONLINE || rec_sb_tab == SB_T_SEGMENT || rec_sb_tab == SB_T_TAS); };
+// Only a visible online scoreboard requests a personal summary. Shared
+// consumers (prefetch, demo downloads) can still fetch a public board.
+string() Scores_Viewer =
+{
+	local string who;
+	if ((!sc_held && !rec_sb_open) || !Scores_IsOnline()) return "";
+	who = getplayerkeyvalue(player_localnum, "*phash");
+	return Friends_MarkSafe(who) ? who : "";
+};
+
 string() Scores_StyleOf =
 {
 	if (rec_sb_tab == SB_T_TAS) return "tas";
@@ -358,6 +368,7 @@ float  rec_sb_fintrack, rec_sb_finleg, rec_sb_finticks, rec_sb_finflags;
 float  rec_sb_finwait;           // a board answer is still owed
 float  rec_sb_finrank;           // *wrank's rank once answered, 0 = none
 float  rec_sb_finbest;           // the standing online best (ms) after it
+float  sb_friends;            // mutual friends in the currently loaded online rows
 float  rec_sb_seek;
 float  rec_sb_tabauto;           // the follow moved the tab to Local; the next can undo it
 
@@ -412,6 +423,7 @@ void() Scores_NoteLocal =
 void(float track, float leg, float ticks, float flags, float owed) Scores_NoteFinish =
 {
 	Scores_NoteLocal();
+	sb_friends = FALSE;          // follow the finish even after browsing friends
 	rec_sb_fintrack = track;
 	rec_sb_finleg   = leg;
 	rec_sb_finticks = ticks;
@@ -1563,6 +1575,8 @@ string(string t) Scores_Delta =
 	return strcat("+", t);
 };
 
+#include "cl_scores_board.qc"
+
 // A filter chip.  Returns TRUE on the frame it is clicked.  Its own size comes
 // from the row size so the chips and the rows are one type scale.
 float(string id, vector pos, vector sz, string label, float on) Scores_Chip =
@@ -1570,8 +1584,7 @@ float(string id, vector pos, vector sz, string label, float on) Scores_Chip =
 	return UK_Chip(id, pos, sz, label, (sz_y < rec_sb_szrow * 1.7) ? rec_sb_szhead : sb_szui, on);
 };
 
-// P1590: a mode on the mode row. Lit: filled (with its own colour where it has one);
-// the rest dim. `col` x < 0 is the theme's (FS_ModeColour).
+// The selected mode keeps its own accent on the underline.
 float(string id, vector pos, vector sz, string label, vector col, float on) Scores_ModeChip =
 {
 	return UK_ModeChip(id, pos, sz, label, col, (sz_y < rec_sb_szrow * 1.7) ? rec_sb_szhead : sb_szui, on);
@@ -1902,10 +1915,11 @@ float(float row) Scores_LineAllRow =
 */
 void() Scores_LineAll =
 {
-	local float n, row, i, any, added, left;
+	local float n, row, i, any, added, left, view, filtered;
 
 	if (rec_sb_leg < 0 || rec_sb_leg >= rec_sb_legn)
 		return;
+	filtered = FALSE;
 	n = rec_sb_rown;
 	if (Scores_IsOnline())
 	{
@@ -1916,20 +1930,25 @@ void() Scores_LineAll =
 			Scores_Note("this list has not arrived yet -- nothing changed");
 			return;
 		}
-		n = ob_n;
+		filtered = sb_friends;
+		if (filtered) Scores_FriendRows();
+		n = filtered ? sb_friend_n : ob_n;
 	}
 
 	// One sentence for the click (Scores_Note), not one a line: with the console's
 	// notify lines on, eight of them covered the title and the tabs.
 	sb_ln_quiet = TRUE;
 	any = 0;
-	for (row = 0; row < n; row = row + 1)
+	for (view = 0; view < n; view = view + 1)
+	{
+		row = filtered ? sb_friend_rows[view] : view;
 		if (Scores_LineKey(row) != "")
 		if (Scores_LineChecked(Scores_LineKey(row)))
 		{
 			Scores_LineToggle(row);
 			any = any + 1;
 		}
+	}
 	if (any)
 	{
 		sb_ln_quiet = FALSE;
@@ -1938,8 +1957,9 @@ void() Scores_LineAll =
 	}
 
 	added = left = 0;
-	for (row = 0; row < n; row = row + 1)
+	for (view = 0; view < n; view = view + 1)
 	{
+		row = filtered ? sb_friend_rows[view] : view;
 		if (!Scores_LineAllRow(row))
 			continue;
 		i = Scores_LineFind(Scores_LineKey(row));
@@ -2850,7 +2870,7 @@ var float sb_ownerpick = -1;
 float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 {
 	local vector lp, ncol;
-	local float idx, hot, d, ref, i, track, leg, pick, pinned, demo_slot, li, g, gp;
+	local float idx, hot, d, i, track, leg, pick, pinned, demo_slot, li, g, gp, view, n, target;
 	local string s, rid, ownerid;
 
 	if (rec_sb_leg < 0 || rec_sb_leg >= rec_sb_legn)
@@ -2946,35 +2966,16 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 		return -1;
 	}
 
-	if (ob_n <= 0)
+	n = sb_friends ? sb_friend_n : ob_n;
+	if (n <= 0)
 	{
 		lp = [rp_x, rp_y + rec_sb_szhead + pad];
-		Scores_Text(lp, rec_sb_szrow,
-		            sprintf("no %s times on this leg yet", Scores_ImpWord()),
-		            SBC_DIM, 1);
+		s = Scores_EmptyBoard();
+		if (sb_friends && ob_n > 0) s = "No friends in the loaded rows - try Earlier or More";
+		Scores_Text(lp, rec_sb_szrow, s, SBC_DIM, 1);
 		return -1;
 	}
 
-	/*
-	  THE DELTA REFERENCE IS THE FASTEST ROW IN MILLISECONDS, not the first row
-	  and not the fastest tick count.
-
-	  surfd ranks by millis for a reason it writes down: a tick is only a
-	  duration at a tickrate, and 4000 ticks at 100 Hz beats 3000 at 50 Hz
-	  despite being the larger number.  Subtracting two rows' ticks would
-	  reproduce exactly that bug in the delta column, on a board that had
-	  ordered them correctly -- so the rank and the gap would disagree.
-	*/
-	ref = 0;
-	for (i = 0; i < ob_n; i = i + 1)
-		if (ob_ms[i] > 0)
-		if (ref == 0 || ob_ms[i] < ref)
-			ref = ob_ms[i];
-
-	// Patch 640: one Steam picture on the board and every name moves over, so
-	// the names stay a column.  Only where 15 character widths are the name's
-	// to begin with (the review: 1024 x 768 at hud_scale 2 has 16.6, 800 x 600
-	// has 12, where the slot would be a third of every name).
 	sb_avpad = 0;
 	if (ob_anyav)
 	if (sb_colx[SBK_TIME] - sb_colx[SBK_OWNER] - rec_sb_cw * 9.5 >= rec_sb_cw * 15)
@@ -2982,14 +2983,14 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 
 	if (ob_shift)
 	{
-		rec_sb_oscroll_y = max(0, rec_sb_oscroll_y + ob_shift * rec_sb_rowh);
+		if (!sb_friends) rec_sb_oscroll_y = max(0, rec_sb_oscroll_y + ob_shift * rec_sb_rowh);
 		ob_shift = 0;
 	}
 	// Patch 357.  The player's own row, pinned under the list when the finish
 	// just set ranks past the page (OB_MAXROW); then the one-time seek to it.
-	pinned = Scores_StandingOutside();
+	pinned = (!sb_friends && Scores_StandingOutside());
 	if (pinned) rs_y = rs_y - rec_sb_rowh;
-	if (Scores_OnlineSeekReady())
+	if (!sb_friends && Scores_OnlineSeekReady())
 	{
 		// Patch 635: to the run's own row, not to the same account's Momentum or
 		// KSF time, which is the one a merged list holds first.
@@ -3000,15 +3001,17 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 	}
 
 	sui_list_view_begin("sb_online", [rp_x, rp_y + rec_sb_szhead + pad * 0.5], rs,
-	                    [rs_x - pad * 0.5, rec_sb_rowh], ob_n,
+	                    [rs_x - pad * 0.5, rec_sb_rowh], n,
 	                    rec_sb_oscroll, [0, ceil(rec_sb_cw)]);
 
 	// Explicitly, and not left to the local stack: 0 means "nobody clicked",
 	// and a row index of 0 is a real answer -- hence the +1 at the click site.
 	pick = 0;
 	lp = '0 0 0';
-	for (idx = sui_list_item(lp); idx > -1; idx = sui_list_item(lp))
+	target = -1;
+	for (view = sui_list_item(lp); view > -1; view = sui_list_item(lp))
 	{
+		idx = sb_friends ? sb_friend_rows[view] : view;
 		rid = strcat("sb_ob", ftos(idx));
 		d   = lp_y + (rec_sb_rowh - rec_sb_szrow) * 0.5;
 
@@ -3053,13 +3056,7 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 
 		Font_Set(ui_font_mono);
 
-		/*
-		  THE SERVER'S RANK, NOT `idx + 1`.  They agree today because nothing
-		  asks for an offset, but the row carries `r` precisely so that a
-		  second page would not renumber itself from 1 -- and a board whose
-		  displayed rank is a function of the scroll position is wrong in a
-		  way nobody would think to check.
-		*/
+		// Original rank, even for a deep page of name matches or friends.
 		Scores_RankCell(lp, d, ob_rank[idx], 1, TRUE);
 
 		/*
@@ -3079,13 +3076,21 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 		  was never measured in ticks assumes no tickrate and puts no float32
 		  product between the number surfd sent and the digit drawn.
 		*/
-		if (ref > 0 && ob_ms[idx] > ref)
-			Scores_Cell(lp, SBK_DELTA, d,
-			            Scores_Delta(Time_MsString((int)ob_ms[idx] - (int)ref)),
-			            SBC_BAD, 0.9);
-		else if (ref > 0 && ob_ms[idx] == ref)
-			Scores_Cell(lp, SBK_DELTA, d,
-			            "best", SBC_GOOD, 0.9);
+		s = Scores_OnlineGap(idx);
+		ncol = (sb_gap_ms <= 0) ? SBC_DIM : ((ob_ms[idx] <= sb_gap_ms) ? SBC_GOOD : SBC_BAD);
+		if (rec_sb_open)
+		{
+			rid = strcat("sb_gaprow_", ftos(idx));
+			sui_action_element([lp_x + sb_colx[SBK_DELTA] - 9 * rec_sb_cw, lp_y],
+			                   [9 * rec_sb_cw, rec_sb_rowh], rid, sui_noop);
+			if (sui_is_hovered(rid))
+			{
+				ncol = SBC_HOT;
+				sui_tooltip_for(rid, "Compare times to this rank", ui_cv_scale);
+			}
+			if (sui_is_released(rid)) { target = idx; pick = 0; }
+		}
+		Scores_Cell(lp, SBK_DELTA, d, s, ncol, 0.9);
 
 		Font_Set(ui_font_ui);
 
@@ -3214,12 +3219,16 @@ float(vector rp, vector rs, float pad) Scores_DrawOnlineRows =
 	}
 	sui_list_view_end();
 
-	// Near the end of what is held: ask for the next page (cl_online.qc, PAGING).
-	if (ob_more)
-	if (floor(rec_sb_oscroll_y / rec_sb_rowh) <= OB_MOREAHEAD)
-		Online_FetchEarlier();
-	if (floor((rec_sb_oscroll_y + rs_y) / rec_sb_rowh) + OB_MOREAHEAD >= ob_n)
-		Online_FetchMore();
+	if (target >= 0) Scores_GapToRow(target);
+	// Filtered Friends uses explicit paging: no automatic whole-board scan.
+	if (!sb_friends)
+	{
+		sb_board_first = floor(rec_sb_oscroll_y / rec_sb_rowh);
+		sb_board_count = floor(rs_y / rec_sb_rowh);
+		// A short final page can still have thousands of earlier rows.
+		if (ob_offset > 0 && sb_board_first <= OB_MOREAHEAD) Online_FetchEarlier();
+		if (floor((rec_sb_oscroll_y + rs_y) / rec_sb_rowh) + OB_MOREAHEAD >= ob_n) Online_FetchMore();
+	}
 
 	// The pinned own row: rank, the standing time, the name.  Not clickable.
 	if (pinned)
@@ -3483,8 +3492,13 @@ string() Scores_CountLine =
 			            Scores_ImpWord(), Scores_LegName(rec_sb_leg));
 			if (Scores_ImpState() == SB_IMP_ALL)
 				s = strcat(s, ", every game");
-			if (Scores_ImpTotal() > ob_n)
-				s = sprintf("%s  (top %g of %g shown)", s, ob_n, Scores_ImpTotal());
+			if (ob_n > 0 && Scores_ImpTotal() > ob_n)
+				s = sprintf("%s  (%g-%g of %g)", s, ob_offset + 1, ob_offset + ob_n, Scores_ImpTotal());
+			if (ob_have_name != "") s = strcat("Name matches: ", s);
+			if (sb_friends) s = sprintf("%g friends in %s", sb_friend_n, s);
+			if (ob_state == OBS_FAIL) s = strcat("Refresh failed - last results: ", s);
+			else if (ob_more_wait > cltime) s = strcat("Page unavailable - retry shortly. ", s);
+			else if (ob_more_req && sb_friends) s = strcat("Loading... ", s);
 			if (ob_fromdisk)
 				s = strcat(s, "   saved copy");
 			if (ob_state == OBS_FETCH)
@@ -3785,8 +3799,8 @@ float(float ow, float online) Scores_Cols =
 	for (i = 0; i < SBK_COUNT; i = i + 1)
 		sb_colr[i] = FALSE;
 
-	x = cw * 0.8;
-	sb_colx[SBK_RANK] = x + cw * 3.4;       // Patch 781: four digits; a 1000th row lost its first
+	x = cw * (online ? 2.8 : 0.8);      // keep all six digits of a deep online rank
+	sb_colx[SBK_RANK] = x + cw * 3.4;
 	sb_colr[SBK_RANK] = TRUE;
 	x = x + cw * 5;
 	sb_colx[SBK_OWNER] = x;
@@ -3955,7 +3969,7 @@ void() Scores_ShowBoard =
 	Profile_OnClear();
 };
 
-// Centred on `mid`, `th` tall: the two views, as one pill.
+// The two view tabs sit outside the panel. Keep a backdrop for bright maps.
 void(float mid, float y, float th) Scores_ViewSwitch =
 {
 	local float sw;
@@ -3964,6 +3978,7 @@ void(float mid, float y, float th) Scores_ViewSwitch =
 	sw = ceil(max(stringwidth("Scoreboard", TRUE, [sb_szui, sb_szui]),
 	              stringwidth("Players", TRUE, [sb_szui, sb_szui])) + sb_szui * 2.5);
 	p = [floor(mid - sw), y];
+	UK_Fill(p, [sw * 2, th], UK_ControlRadius(th), SUI_THEME_PANEL, 1);
 	UK_SegWell(p, [sw * 2, th]);
 	if (Scores_Seg("sb_vboard", p, [sw, th], "Scoreboard", rec_sb_tab != SB_T_PLAYERS))
 		Scores_ShowBoard();
@@ -4166,10 +4181,10 @@ void(vector scr) Scores_Draw =
 		floorw = segw * n + pad
 		       + max((chipw + 6) * 4 - 6, Scores_FilterW() + ceil(pad * 0.75) + chipw + fetchw)
 		       - (pad * 1.5 + sidew);
-		// The five optional mode chips and Jump to me.
-		stylew = stringwidth("Mode: Normal", TRUE, [rec_sb_szhead, rec_sb_szhead]) + pad + sb_szui * 9 + pad;
+		// Size for either default label without shifting the other modes on source changes.
+		stylew = UK_ChipW("Forward", sb_szui, pad) + 4;
 		for (idx = 1; idx < FS_MODES; idx = idx + 1)
-			stylew = stylew + ceil(stringwidth(FS_ModeName(idx), TRUE, [sb_szui, sb_szui]) + pad * 1.4) + 4;
+			stylew = stylew + UK_ChipW(FS_ModeName(idx), sb_szui, pad) + 4;
 		floorw = max(floorw, stylew - (pad * 1.5 + sidew));
 
 		sb_colon[SBK_TAG]  = TRUE;
@@ -4262,7 +4277,7 @@ void(vector scr) Scores_Draw =
 		else
 			Profile_FieldLook("pf_qb", sb_pfp, [sb_pfw, tabh], sb_szui, "", 0,
 			                  Chat_Fit("Right-click to search players", sb_pfw - tabh, sb_szui), FALSE,
-			                  tabh * 0.5, ceil(tabh * 0.45));
+			                  UK_ControlRadius(tabh), ceil(tabh * 0.45));
 		// ...and the way to the player's own profile, beside it.
 		if (Scores_Chip("sb_me", [sb_pfp_x - pad * 0.5 - chipw, sb_pfp_y + (tabh - chiph) * 0.5], [chipw, chiph],
 		                "my profile", FALSE))
@@ -4351,13 +4366,13 @@ void(vector scr) Scores_Draw =
 	if (!online)
 	{
 		// P1590: Segmented and TAS are on the mode row; a class here is the Normal board's.
-		if (Scores_Chip("sb_fx", [x, yc], [chipw, chiph], "Practice", rec_sb_filter == SB_F_PRACTICE))
+		if (UK_Seg("sb_fx", [x, yc], [chipw, chiph], "Practice", rec_sb_szhead, rec_sb_filter == SB_F_PRACTICE))
 			rec_sb_filter = (rec_sb_filter == SB_F_PRACTICE) ? SB_F_ALL : SB_F_PRACTICE;
 		x = x - chipw - 6;
-		if (Scores_Chip("sb_fc", [x, yc], [chipw, chiph], "clean", rec_sb_filter == SB_F_CLEAN))
+		if (UK_Seg("sb_fc", [x, yc], [chipw, chiph], "clean", rec_sb_szhead, rec_sb_filter == SB_F_CLEAN))
 			rec_sb_filter = SB_F_CLEAN;
 		x = x - chipw - 6;
-		if (Scores_Chip("sb_fa", [x, yc], [chipw, chiph], "all", rec_sb_filter == SB_F_ALL))
+		if (UK_Seg("sb_fa", [x, yc], [chipw, chiph], "all", rec_sb_szhead, rec_sb_filter == SB_F_ALL))
 			rec_sb_filter = SB_F_ALL;
 	}
 	else if (rec_sb_leg >= 0 && rec_sb_leg < rec_sb_legn)
@@ -4380,42 +4395,34 @@ void(vector scr) Scores_Draw =
 	if (online)
 		Scores_FilterDraw(x - ceil(pad * 0.75), ytabs, tabh);
 
-	// Normal is implicit; the selected mode toggles off back to Normal.
+	// The default is selectable as well as the result of toggling a mode off.
 	{
 		x = x0 + pad;
 		yc = ytabs + tabh + pad * 0.5;
-		Scores_Text([x, yc + (chiph - rec_sb_szhead) * 0.5], rec_sb_szhead, Scores_Mode() ? "Mode" : (Scores_ImpState() == SB_IMP_KSF ? "Mode: Forward" : "Mode: Normal"), SBC_DIM, 1);
-		x = x + ceil(stringwidth("Mode: Forward", TRUE, [rec_sb_szhead, rec_sb_szhead]) + pad);
 		on = Scores_Mode();
+		stylew = UK_ChipW("Forward", sb_szui, pad);
+		if (UK_Seg("sb_ks0", [x, yc], [stylew, chiph], Scores_ImpState() == SB_IMP_KSF ? "Forward" : "Normal", rec_sb_szhead, !on))
+		if (on) Scores_ModeSet(online, 0);
+		x = x + stylew + 4;
 		for (idx = 0; idx < FS_MODES; idx = idx + 1)
 		{
 			hot = FS_ModeAt(idx);
 			if (hot == 0) continue;
 			s = FS_ModeName(hot);
-			stylew = ceil(stringwidth(s, TRUE, [sb_szui, sb_szui]) + pad * 1.4);
+			stylew = UK_ChipW(s, sb_szui, pad);
 			if (online && !Scores_ModeAllowed(hot))
-				UK_ChipEx("", [x, yc], [stylew, chiph], s, rec_sb_szhead, FALSE, UK_PLAIN, FALSE, -1);
+				UK_Seg("", [x, yc], [stylew, chiph], s, rec_sb_szhead, FALSE, FALSE);
 			else if (Scores_ModeChip(strcat("sb_ks", ftos(hot)), [x, yc], [stylew, chiph], s, FS_ModeColour(hot), hot == on))
 				Scores_ModeSet(online, FS_ModeToggle(on, hot));
 			x = x + stylew + 4;
 		}
 		if (on == FS_MODE_TAS)
 		if (x + pad + stringwidth("assisted, not verified", TRUE, [rec_sb_szhead, rec_sb_szhead])
-		    < x0 + w - pad * 2 - sb_szui * 9)
+		    < x0 + w - pad * 2)
 			Scores_Text([x + pad * 0.5, yc + (chiph - rec_sb_szhead) * 0.5], rec_sb_szhead,
 			            "assisted, not verified", SBC_WARN, 1);
 		gst = FS_ModeStyle(on);
 		Groups_Need(gst);
-	}
-	if (online && pf_on_who == "" && rec_sb_leg >= 0 && rec_sb_leg < rec_sb_legn)
-	if (Scores_Chip("sb_jumpme", [x0 + w - pad - sb_szui * 9, yc], [sb_szui * 9, chiph], "Jump to me", FALSE))
-	{
-		Online_JumpToMe(rec_sb_legtrack[rec_sb_leg], rec_sb_legnum[rec_sb_leg], Scores_TierOf(), Scores_StyleOf());
-	}
-	if (ob_jumped)
-	{
-		if (ob_mine >= 0) rec_sb_oscroll_y = max(0, (ob_mine - 2) * rec_sb_rowh);
-		ob_jumped = FALSE;
 	}
 	ytabs = ytabs + chiph + pad * 0.5;
 	sui_fill([x0 + pad, ytabs + tabh + pad * 0.5], [w - pad * 2, 1], SUI_THEME_EDGE, 1, 0);
@@ -4477,6 +4484,18 @@ void(vector scr) Scores_Draw =
 	if (rec_sb_leg != sb_on_leg || rec_sb_tab != sb_on_tab)
 		Profile_OnClear();
 	native = FALSE;
+	if (online && pf_on_who == "" && rec_sb_leg >= 0 && rec_sb_leg < rec_sb_legn)
+	if (Online_Shows(rec_sb_legtrack[rec_sb_leg], rec_sb_legnum[rec_sb_leg], Scores_TierOf(), Scores_StyleOf()))
+	{
+		if (ob_jumped)
+		{
+			rec_sb_oscroll_y = (ob_q_near != "") ? max(0, (ob_mine - 2) * rec_sb_rowh) : 0;
+			rec_sb_seek = FALSE;
+		}
+		Scores_BoardBar(rp, rs_x);
+		rp_y = rp_y + 2 * rec_sb_rowh;
+		rs_y = rs_y - 2 * rec_sb_rowh;
+	}
 	if (pf_on_who == "")
 		native = Scores_NativeDraw(rp, [rs_x, rs_y + rec_sb_szhead + pad * 0.5]);
 	if (pf_on_who != "")
@@ -4492,7 +4511,7 @@ void(vector scr) Scores_Draw =
 		Scores_HeadCell(rp, SBK_RANK, "#");
 		Scores_HeadCell(rp, SBK_OWNER, "PLAYER");
 		Scores_HeadCell(rp, SBK_TIME, "TIME");
-		Scores_HeadCell(rp, SBK_DELTA, "DELTA");
+		Scores_HeadCell(rp, SBK_DELTA, online ? Scores_GapLabel() : "DELTA");
 		Scores_HeadCell(rp, SBK_REP, "REPLAY");
 		// An online row has no date this client's clock may be trusted against:
 		// the column is an AGE, both of its ends the server's.
@@ -4526,6 +4545,7 @@ void(vector scr) Scores_Draw =
 	}
 	else
 		pick = Scores_NativeRowPick();
+	if (online && pf_on_who == "") ob_jumped = FALSE;
 
 	// ---- the footer: what is listed, and the keys ------------------------------
 	// The hints say what a CLICK does; on an online tab it opens nothing (the
@@ -4587,6 +4607,7 @@ void() Scores_Close =
 	  paths where the board is already shut and the intent must still go.
 	*/
 	Scores_NativeClose();
+	sb_rank_pad = FALSE;
 	rec_sb_wantrep = rec_sb_wantpaint = rec_sb_paintpick = 0;
 	if (rec_sb_momwant) Online_MomClear();
 	rec_sb_momwant = FALSE;
@@ -5100,6 +5121,13 @@ float(string cmd) Scores_ConsoleCommand =
 		// fixtures still type this.
 		else if (argv(1) == "tier")
 			print("scores: the board shows ranked times only (Patch 355)\n");
+		else if (argv(1) == "around") Scores_AroundMe();
+		else if (argv(1) == "rank")
+		{
+			if (rec_sb_open && ob_name == "" && stof(argv(2)) >= 1 && stof(argv(2)) <= 999999)
+				Scores_BoardGo(stof(argv(2)) - 1);
+			else print("scores rank <number>: pin the board and clear the name filter first\n");
+		}
 		else if (argv(1) == "find")         // Patch 663: the search field's twin (no keyboard)
 		{
 			if (rec_sb_open)
@@ -5352,6 +5380,12 @@ void() Scores_Status =
 		print(sprintf("  foot \"%s\"\n", Scores_FootLine()));
 	if (shown)
 	{
+		print(sprintf("  summary %s  offset %g  %s\n", Scores_BoardSummary(), ob_offset, Scores_GapLabel()));
+		if (ob_n > 0)
+		{
+			print(sprintf("  first #%g gap %s\n", ob_rank[0], Scores_OnlineGap(0)));
+			if (ob_mine >= 0) print(sprintf("  mine #%g gap %s\n", ob_rank[ob_mine], Scores_OnlineGap(ob_mine)));
+		}
 		Font_Set(ui_font_ui);
 		for (i = 0; i < ob_n && i < 12; i = i + 1)   // P1879: and its hover, one line
 			print(sprintf("  drawn %g \"%s\"  why \"%s\"  tip \"%s\"\n", i, Scores_OnlineName(i),

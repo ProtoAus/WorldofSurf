@@ -821,13 +821,13 @@ void(vector size) MH_Sidebar =
 		ui_para(p + [left + 28, 112], right - 32, '12 12 0', 18, "Link once on an account-enabled lobby. You can keep playing without linking.", COL_DIM, TRUE);
 	}
 	else MF_Draw(p + [left + 12, 0], [right, fh]);
-	if (ui_button("mf_tab_friends", p + [left + 28, 12], '86 28 0', "Friends", !mf_online_tab) && mf_online_tab)
+	if (UK_Seg("mf_tab_friends", p + [left + 28, 12], '86 28 0', "Friends", SZ_LABEL_H, !mf_online_tab) && mf_online_tab)
 	{
 		MF_Cancel();
 		mf_online_tab = FALSE;
 		MF_Open();
 	}
-	if (ui_button("mf_tab_online", p + [left + 122, 12], [right - 126, 28], "Online Players", mf_online_tab) && !mf_online_tab)
+	if (UK_Seg("mf_tab_online", p + [left + 122, 12], [right - 126, 28], "Online Players", SZ_LABEL_H, mf_online_tab) && !mf_online_tab)
 	{
 		MF_Cancel();
 		mf_online_seen = mf_online_next = 0;

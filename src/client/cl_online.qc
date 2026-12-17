@@ -238,7 +238,12 @@ string ob_have_tier, ob_have_style;
 float  ob_have_zoned;
 
 float  ob_n;
-float ob_offset, ob_jumped;
+float ob_offset, ob_jumped, ob_q_offset;
+float ob_have_near;       // last accepted rows, not a pending or failed Around me request
+// Summary belongs to this exact board, never to a filtered page's minimum.
+float ob_total, ob_leader_ms, ob_pb_ms, ob_pb_rank, ob_ahead_ms;
+string ob_q_viewer, ob_have_viewer;
+string() Scores_Viewer;
 string ob_q_near, ob_jumpnote;
 float  *ob_rank;
 float  *ob_ticks;
@@ -295,6 +300,7 @@ float  ob_bget;            // strbuf: NanoPi Momentum demo handle per row
 float  ob_bmap;            // P925: a KSF row's actual source-map cache folder
 float  ob_bname;           // strbuf: display name per row
 float  ob_bplayer;         // strbuf: stable player id per row
+float  ob_bmark;           // public player mark even on rows without an avatar
 float  ob_bwho;            // strbuf: the player's 8-hex mark where the row says `av`, else ""
 float  ob_bhelp;           // strbuf: P1569 a helped row's other runners, "<n>|a, b" ("" none)
 float  ob_bmarks;          // strbuf: P2177 surfd's `marks` (the run's certification holes; "" none)
@@ -387,6 +393,7 @@ void() Online_FreeQuery =
 {
 	if (!ob_q_zoned)
 		return;
+	strunzone(ob_q_viewer);
 	strunzone(ob_q_name);
 	strunzone(ob_q_map);
 	strunzone(ob_q_tier);
@@ -398,6 +405,8 @@ void() Online_FreeHave =
 {
 	if (!ob_have_zoned)
 		return;
+	strunzone(ob_have_viewer);
+	ob_have_viewer = "";
 	strunzone(ob_have_name);
 	strunzone(ob_have_map);
 	strunzone(ob_have_tier);
@@ -412,8 +421,11 @@ void() Online_FreeHave =
 */
 void() Online_Clear =
 {
+	// The same visible index may refer to a different replay after replacement.
+	if (sui_hold_index("sb_online") >= 0) sui_reset_actions();
 	ob_n = 0;
-	ob_shift = 0;
+	ob_total = ob_leader_ms = ob_pb_ms = ob_pb_rank = ob_ahead_ms = 0;
+	ob_more_wait = ob_shift = 0;
 	ob_anyav = FALSE;
 	ob_t = 0;
 	ob_cnt_ranked = 0;
@@ -431,6 +443,7 @@ void() Online_Clear =
 	  ob_cnt_imported = 0;   <- on purpose, see above
 	*/
 	ob_mine = -1;
+	ob_have_near = FALSE;
 	ob_epoch = ob_epoch + 1;
 	ob_more = FALSE;
 	ob_more_req = 0;            // its reply now matches nothing and is dropped
@@ -438,9 +451,10 @@ void() Online_Clear =
 };
 
 // What the next parsed rows are, as asked: Online_Fetch and a cached copy alike.
-void(string mname, float track, float leg, string tier, string style) Online_SetQuery =
+void(string mname, float track, float leg, string tier, string style, string viewer) Online_SetQuery =
 {
 	Online_FreeQuery();
+	ob_q_viewer = strzone(viewer);
 	ob_q_name = strzone(ob_name);
 	ob_q_map   = strzone(mname);
 	ob_q_tier  = strzone(tier);
@@ -463,7 +477,7 @@ void(string mname, float track, float leg, string tier, string style) Online_Set
   unconfigured lobby_dir is the normal state of an offline install, and the
   board says so rather than reporting a failure nobody caused.
 */
-float(float track, float leg, string tier, string style, string near) Online_FetchAt =
+float(float track, float leg, string tier, string style, string near, float offset) Online_FetchAt =
 {
 	local string dir, url, mname;
 
@@ -517,8 +531,12 @@ float(float track, float leg, string tier, string style, string near) Online_Fet
 	if (mname == "")
 		return FALSE;
 
-	Online_SetQuery(mname, track, leg, tier, style);
-	strunzone(ob_q_near); ob_q_near = strzone(near);
+	Online_SetQuery(mname, track, leg, tier, style, Scores_Viewer());
+	ob_q_offset = offset;
+	if (strcmp(ob_q_near, near))
+	{
+		strunzone(ob_q_near); ob_q_near = strzone(near);
+	}
 	strunzone(ob_jumpnote); ob_jumpnote = "";
 	ob_owed = FALSE;
 
@@ -532,6 +550,9 @@ float(float track, float leg, string tier, string style, string near) Online_Fet
 	url = sprintf("%s/api/board?map=%s&track=%g&leg=%g&tier=%s&style=%s&limit=%g",
 	              dir, uri_escape(mname), track, leg,
 	              uri_escape(tier), uri_escape(style), OB_PAGE);
+	url = strcat(url, "&summary=1");
+	if (ob_q_viewer != "") url = strcat(url, "&viewer=", ob_q_viewer);
+	if (offset > 0) url = strcat(url, sprintf("&offset=%.0f", offset));
 	if (ob_name != "") url = strcat(url, "&name=", uri_escape(ob_name));
 	if (near != "") url = strcat(url, "&near=", uri_escape(near));
 	ob_more_req = 0;            // a new board supersedes any append in flight
@@ -558,7 +579,7 @@ float(float track, float leg, string tier, string style, string near) Online_Fet
 
 float(float track, float leg, string tier, string style) Online_Fetch =
 {
-	return Online_FetchAt(track, leg, tier, style, "");
+	return Online_FetchAt(track, leg, tier, style, "", 0);
 };
 
 float(float track, float leg, string tier, string style) Online_Shows;
@@ -570,13 +591,13 @@ void(float track, float leg, string tier, string style) Online_JumpToMe =
 		strunzone(ob_jumpnote); ob_jumpnote = strzone("Wait for the current list to load, then jump to me.");
 		return;
 	}
-	who = getplayerkeyvalue(player_localnum, "*phash");
+	who = Scores_Viewer();
 	if (who == "")
 	{
 		strunzone(ob_jumpnote); ob_jumpnote = strzone("Your account identity is not available in this game.");
 		return;
 	}
-	Online_FetchAt(track, leg, tier, style, who);
+	Online_FetchAt(track, leg, tier, style, who, 0);
 };
 
 // One /api/board row into slot i.  Both the first page and appended pages use it.
@@ -602,6 +623,8 @@ void(float i, int row) Online_RowSet =
 	ob_rank[i]  = json_get_float(json_find_object_child(row, "r"));
 	ob_ticks[i] = json_get_float(json_find_object_child(row, "ticks"));
 	ob_ms[i]    = json_get_float(json_find_object_child(row, "ms"));
+	// Older servers omit summary. Only the real #1 is a safe fallback.
+	if (ob_rank[i] == 1 && ob_ms[i] > 0) ob_leader_ms = ob_ms[i];
 	ob_flags[i] = json_get_float(json_find_object_child(row, "flags"));
 	/*
 	  HERTZ, as surfd stores it -- NOT seconds per tick.  Kept in the
@@ -642,11 +665,13 @@ void(float i, int row) Online_RowSet =
 	Online_RowHelpers(i, json_find_object_child(row, "helpers"));
 	s = json_get_string(json_find_object_child(row, "player"));
 	bufstr_set(ob_bplayer, i, s);
+	s = FS_GuidId(s);
+	bufstr_set(ob_bmark, i, s);
 	// Patch 640: `av` is surfd saying this player has a Steam picture to fetch.
 	// The mark is a digest, so it is made here and not once a frame.
 	if (json_get_float(json_find_object_child(row, "av")))
 	{
-		bufstr_set(ob_bwho, i, FS_GuidId(s));
+		bufstr_set(ob_bwho, i, s);
 		ob_anyav = TRUE;
 	}
 	else
@@ -666,6 +691,7 @@ void(float to, float from) Online_RowCopy =
 	bufstr_set(ob_bget, to, bufstr_get(ob_bget, from));
 	bufstr_set(ob_bname, to, bufstr_get(ob_bname, from));
 	bufstr_set(ob_bplayer, to, bufstr_get(ob_bplayer, from));
+	bufstr_set(ob_bmark, to, bufstr_get(ob_bmark, from));
 	bufstr_set(ob_bwho, to, bufstr_get(ob_bwho, from));
 	bufstr_set(ob_bhelp, to, bufstr_get(ob_bhelp, from));
 	bufstr_set(ob_bmarks, to, bufstr_get(ob_bmarks, from));     // P2177
@@ -704,7 +730,7 @@ float(float from, float to) Online_FindMine =
 		return -1;
 	imp = -1;
 	for (i = from; i < to; i = i + 1)
-		if (!strcmp(FS_GuidId(bufstr_get(ob_bplayer, i)), s))
+		if (!strcmp(bufstr_get(ob_bmark, i), s))
 		{
 			if (Online_RowSrc(i) == OB_SRC_OURS)
 				return i;
@@ -728,7 +754,7 @@ float(float from, float to) Online_FindMine =
 */
 void(string body) Online_Parse =
 {
-	local int root, rows, counts;
+	local int root, rows, counts, summary;
 	local float n, i;
 	local string s;
 
@@ -757,20 +783,28 @@ void(string body) Online_Parse =
 		rows = json_find_object_child(root, "near");
 		if (strcmp(json_get_string(json_find_object_child(rows, "who")), ob_q_near))
 		{
-			strunzone(ob_jumpnote); ob_jumpnote = strzone("Jump to me is not available on this leaderboard yet.");
+			strunzone(ob_jumpnote); ob_jumpnote = strzone("Around me is not available on this leaderboard yet.");
 			ob_state = OBS_OK;
 			json_free(root);
 			return;
 		}
 		if (!json_get_float(json_find_object_child(rows, "found")))
 		{
-			strunzone(ob_jumpnote); ob_jumpnote = strzone("No record of yours matches the current filters.");
+			strunzone(ob_jumpnote); ob_jumpnote = strzone("No matching time found for your public profile on this list.");
 			ob_state = OBS_OK;
 			json_free(root);
 			return;
 		}
 	}
-	ob_jumped = (ob_q_near != "");
+	if (ob_q_near == "" && ob_q_offset != json_get_float(json_find_object_child(root, "offset")))
+	{
+		json_free(root);
+		ob_state = OBS_FAIL;
+		ob_code = -1;
+		ob_retry_at = 0;
+		return;
+	}
+	ob_jumped = (ob_q_near != "" || ob_q_offset > 0 || ob_offset > 0);
 	ob_offset = json_get_float(json_find_object_child(root, "offset"));
 	Online_Alloc();
 	if (!ob_bmap)
@@ -781,6 +815,8 @@ void(string body) Online_Parse =
 		ob_bname = buf_create();
 	if (!ob_bplayer)
 		ob_bplayer = buf_create();
+	if (!ob_bmark)
+		ob_bmark = buf_create();
 	if (!ob_bwho)
 		ob_bwho = buf_create();
 	if (!ob_bhelp)
@@ -817,6 +853,8 @@ void(string body) Online_Parse =
 	// surfd lowercases the map (surfd.py clean_map); keep our spelling when that
 	// is all that differs, or Online_Describes never matches a capitalised map.
 	s = json_get_string(json_find_object_child(root, "map"));
+	ob_have_near = (ob_q_near != "");
+	ob_have_viewer = strzone(ob_q_viewer);
 	ob_have_name = strzone(ob_q_name);
 	ob_have_map   = strzone((s == "" || !strcasecmp(s, ob_q_map)) ? ob_q_map : s);
 	s = json_get_string(json_find_object_child(root, "tier"));
@@ -827,6 +865,16 @@ void(string body) Online_Parse =
 	ob_have_leg   = json_get_float(json_find_object_child(root, "leg"));
 	ob_have_zoned = TRUE;
 	MapPort_Board(ob_have_map, root);
+
+	summary = json_find_object_child(root, "summary");
+	ob_total = json_get_float(json_find_object_child(summary, "total"));
+	ob_leader_ms = json_get_float(json_find_object_child(summary, "leader_ms"));
+	if (ob_have_viewer != "")
+	{
+		ob_pb_ms = json_get_float(json_find_object_child(summary, "pb_ms"));
+		ob_pb_rank = json_get_float(json_find_object_child(summary, "pb_rank"));
+		ob_ahead_ms = json_get_float(json_find_object_child(summary, "ahead_ms"));
+	}
 
 	rows = json_find_object_child(root, "rows");
 	n = json_get_length(rows);
@@ -854,7 +902,7 @@ void(string body) Online_Parse =
 	  next fetch of any other leg overwrites whole.  The prototype is at the
 	  top of this file: cl_online compiles before cl_players.
 	*/
-	if (ob_have_name == "") Players_AbsorbBoard();
+	if (ob_have_name == "" && ob_offset == 0) Players_AbsorbBoard();
 
 	/*
 	  json_free MUST only be called on the root (sh_json.qc: it maps to
@@ -891,7 +939,7 @@ float() Online_FetchMore =
 	url = strcat(sprintf("%s/api/board?map=%s&track=%g&leg=%g&tier=%s&style=%s",
 	                     dir, uri_escape(ob_have_map), ob_have_track, ob_have_leg,
 	                     uri_escape(ob_have_tier), uri_escape(ob_have_style)),
-	             sprintf("&limit=%g&offset=%g", ob_more_lim, ob_offset + ob_n));
+	             sprintf("&summary=1&limit=%g&offset=%.0f", ob_more_lim, ob_page_from));
 	if (ob_have_name != "") url = strcat(url, "&name=", uri_escape(ob_have_name));
 	ob_more_req = Online_NextReq();
 	ob_more_epoch = ob_epoch;
@@ -921,7 +969,7 @@ float() Online_FetchEarlier =
 	url = strcat(sprintf("%s/api/board?map=%s&track=%g&leg=%g&tier=%s&style=%s",
 	                     dir, uri_escape(ob_have_map), ob_have_track, ob_have_leg,
 	                     uri_escape(ob_have_tier), uri_escape(ob_have_style)),
-	             sprintf("&limit=%g&offset=%g", ob_more_lim, ob_page_from));
+	             sprintf("&summary=1&limit=%g&offset=%.0f", ob_more_lim, ob_page_from));
 	if (ob_have_name != "") url = strcat(url, "&name=", uri_escape(ob_have_name));
 	ob_more_req = Online_NextReq();
 	ob_more_epoch = ob_epoch;
@@ -967,6 +1015,7 @@ void(float code, string body) Online_ParseMore =
 	    || json_get_float(json_find_object_child(root, "track")) != ob_have_track
 	    || json_get_float(json_find_object_child(root, "leg")) != ob_have_leg)
 	{
+		ob_more_wait = cltime + OB_RETRY_SECS;
 		json_free(root);
 		return;
 	}
@@ -974,8 +1023,8 @@ void(float code, string body) Online_ParseMore =
 	n = json_get_length(rows);
 	if (ob_page_dir < 0)
 	{
-		if (json_get_float(json_find_object_child(root, "offset")) == ob_page_from)
-		if (n == ob_more_lim && ob_page_from + n == ob_offset)
+		if (json_get_float(json_find_object_child(root, "offset")) == ob_page_from
+		    && n == ob_more_lim && ob_page_from + n == ob_offset)
 		{
 			kept = min(ob_n, OB_MAXROW - n);
 			if (kept < ob_n) ob_more = TRUE;
@@ -984,13 +1033,14 @@ void(float code, string body) Online_ParseMore =
 			ob_n = kept + n;
 			ob_offset = ob_page_from;
 			ob_shift = ob_shift + n;
-			sui_reset_actions();
+			if (sui_hold_index("sb_online") >= 0) sui_reset_actions();
 			ob_mine = Online_FindMine(0, ob_n);
 		}
+		else ob_more_wait = cltime + OB_RETRY_SECS;
 		json_free(root);
 		return;
 	}
-	if (json_get_float(json_find_object_child(root, "offset")) == ob_offset + ob_n)
+	if (json_get_float(json_find_object_child(root, "offset")) == ob_page_from && ob_page_from == ob_offset + ob_n)
 	{
 		ob_more = (n >= ob_more_lim);
 		if (n > ob_more_lim) n = ob_more_lim;
@@ -1001,7 +1051,7 @@ void(float code, string body) Online_ParseMore =
 			ob_n = ob_n - drop;
 			ob_offset = ob_offset + drop;
 			ob_shift = ob_shift - drop;
-			sui_reset_actions();
+			if (sui_hold_index("sb_online") >= 0) sui_reset_actions();
 			ob_mine = ob_mine >= drop ? ob_mine - drop : -1;
 		}
 		for (i = 0; i < n; i = i + 1)
@@ -1020,6 +1070,7 @@ void(float code, string body) Online_ParseMore =
 		// Not Players_AbsorbBoard: the room list wants the first page's best
 		// times, and it rescans every row held on each call.
 	}
+	else ob_more_wait = cltime + OB_RETRY_SECS;
 	json_free(root);
 };
 
@@ -1036,7 +1087,7 @@ void(float code, string body) Online_ParseMore =
 #define OBP_N      9       // OBP_Section's count
 #define OBP_GAP    0.4     // s between them; surfd's board budget is 120 a minute
 #define OBP_FACES  24      // rows a section's pictures are fetched for ahead of time
-float  obc_key, obc_body;  // strbufs, by slot
+float  obc_key, obc_body, obc_viewer;  // strbufs, by slot
 float  *obc_t;             // cltime stored; -1 read from disk; 0 free
 float  obc_dirty, obc_loaded;
 float  ob_fromdisk;        // the rows up are the saved copy, and nothing newer has landed
@@ -1065,7 +1116,7 @@ float(string key) OBC_Find =
 };
 
 // Into the slot holding `key`, else a free one, else the oldest (disk copies first).
-void(string key, string body, float t) OBC_Put =
+void(string key, string body, float t, string viewer) OBC_Put =
 {
 	local float i, j;
 
@@ -1073,6 +1124,7 @@ void(string key, string body, float t) OBC_Put =
 	{
 		obc_key = buf_create();
 		obc_body = buf_create();
+		obc_viewer = buf_create();
 		obc_t = memalloc(sizeof(float) * OBC_N);
 	}
 	i = OBC_Find(key);
@@ -1084,6 +1136,7 @@ void(string key, string body, float t) OBC_Put =
 			if (obc_t[j] == 0 || obc_t[j] < obc_t[i])
 				i = j;
 	}
+	bufstr_set(obc_viewer, i, viewer);
 	bufstr_set(obc_key, i, key);
 	bufstr_set(obc_body, i, body);
 	obc_t[i] = t;
@@ -1146,6 +1199,7 @@ void() OBC_Save =
 	fputs(fh, strcat(OBC_HEAD, "\n"));
 	for (i = 0; i < OBC_N; i = i + 1)
 		if (obc_t[i] != 0)
+		if (bufstr_get(obc_viewer, i) == "")  // never persist account-specific summaries
 		if (!strcmp(substring(bufstr_get(obc_key, i), 0, 4), "0 0 "))
 		{
 			fputs(fh, "@ ", bufstr_get(obc_key, i), "\n");
@@ -1193,7 +1247,7 @@ void() OBC_Load =
 			if (key != "")
 			if (OBC_Find(key) < 0)
 			{
-				OBC_Put(key, body, -1);
+				OBC_Put(key, body, -1, "");
 				n = n + 1;
 			}
 			key = "";
@@ -1209,7 +1263,9 @@ void() OBC_Load =
 // A held copy onto the board: the reply's own parse, under its own query.
 void(float i, float track, float leg, string tier, string style) Online_FromCache =
 {
-	Online_SetQuery(serverkey("map"), track, leg, tier, style);
+	Online_SetQuery(serverkey("map"), track, leg, tier, style, bufstr_get(obc_viewer, i));
+	ob_q_offset = 0;
+	strunzone(ob_jumpnote); ob_jumpnote = "";
 	strunzone(ob_q_near); ob_q_near = "";
 	ob_req = 0;                     // a board still on the wire lands on nothing
 	Online_Parse(bufstr_get(obc_body, i));
@@ -1258,7 +1314,7 @@ void(float code, string body) Online_PrefetchReply =
 	if (!strcmp(s, obp_key))
 	if (!strcasecmp(json_get_string(json_find_object_child(root, "map")), serverkey("map")))
 	{
-		OBC_Put(obp_key, body, max(cltime, 0.001));
+		OBC_Put(obp_key, body, max(cltime, 0.001), "");
 		n = min(OBP_FACES, json_get_length(rows));
 		for (i = 0; i < n; i = i + 1)
 		{
@@ -2147,13 +2203,11 @@ void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
 	}
 
 	Online_Parse(resourcebody);
-	if (ob_state == OBS_OK)
+	if (ob_state != OBS_OK || ob_jumpnote != "") return;
+	ob_fromdisk = FALSE;
 	if (ob_have_name == "" && ob_q_near == "" && ob_offset == 0)
-	{
 		OBC_Put(OBC_Key(ob_have_track, ob_have_leg, ob_have_tier, ob_have_style),
-		        resourcebody, max(cltime, 0.001));
-		ob_fromdisk = FALSE;
-	}
+		        resourcebody, max(cltime, 0.001), ob_q_viewer);
 };
 
 /*
@@ -2323,7 +2377,7 @@ float(float track, float leg, string tier, string style) Online_Need =
 	    ob_q_tier  == tier  && ob_q_style == style)
 	{
 		// Asked before a finish landed on the board: ask once more (Patch 357).
-		if (ob_q_gen != ob_gen)
+		if (ob_q_gen != ob_gen || strcmp(ob_q_viewer, Scores_Viewer()))
 			return Online_Fetch(track, leg, tier, style);
 		if (ob_owed)
 			return Online_Fetch(track, leg, tier, style);
@@ -2342,7 +2396,7 @@ float(float track, float leg, string tier, string style) Online_Need =
 		if (Online_Retryable(ob_code))
 		{
 			ob_retry_at = 0;
-			return Online_Fetch(track, leg, tier, style);
+			return Online_FetchAt(track, leg, tier, style, ob_q_near, ob_q_offset);
 		}
 		return FALSE;
 	}
@@ -2397,7 +2451,7 @@ void() Online_Prefetch =
 	if (ob_state == OBS_FETCH)
 	if (Online_Asked(0, 0, tier, style, FALSE))
 		return;                         // and is asking it now
-	url = sprintf("%s/api/board?map=%s&track=0&leg=0&tier=%s&style=%s&limit=%g",
+	url = sprintf("%s/api/board?map=%s&track=0&leg=0&tier=%s&style=%s&limit=%g&summary=1",
 	              dir, uri_escape(mname), uri_escape(tier), uri_escape(style), OB_PAGE);
 	obp_req = Online_NextReq();
 	if (!uri_get(url, obp_req))
@@ -2557,6 +2611,7 @@ void() Online_Status =
 	print(sprintf("  rows %g   ranked %g   community %g   imported %g\n",
 	              ob_n, ob_cnt_ranked, ob_cnt_community, ob_cnt_imported));
 	print(sprintf("  gen %g asked %g  mine %g\n", ob_gen, ob_q_gen, ob_mine));
+	print(sprintf("  offset %g total %g leader_ms %g\n", ob_offset, ob_total, ob_leader_ms));
 	print(sprintf("  more %g  append %g  held %g of %g\n",
 	              ob_more, ob_more_req != 0, ob_n, OB_MAXROW));
 	word = "";

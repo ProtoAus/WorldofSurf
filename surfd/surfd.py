@@ -4148,7 +4148,7 @@ def admin_board_rows(db, mapname, track, leg, style, limit, offset):
     return board_rows(db, mapname, track, leg, admin_board_tier(style), style, limit, offset, tags=True)
 
 
-def board_near(db, player, mapname, track, leg, tier, style, base=None, name=""):
+def board_near(db, player, mapname, track, leg, tier, style, base=None, name="", *, target=False):
     """Offset of this player's row in the selected/filtered list, or None.
 
     Prefer WOS on a merged board, then the fastest imported row. The position
@@ -4170,9 +4170,63 @@ def board_near(db, player, mapname, track, leg, tier, style, base=None, name="")
     if mine is None:
         return None
     ms, at, who, own_tier = mine
-    ahead = db.execute("SELECT COUNT(*) FROM runs WHERE " + where + " AND " + BOARD_AHEAD,
-                       args + (ms, ms, at, ms, at, who)).fetchone()[0]
-    return {"offset": max(0, ahead - 5), "ms": ms, "tier": own_tier}
+    # For the target, the slowest time still ahead of us is exactly the
+    # previous place. Equal milliseconds still have a definite board order.
+    cols = "COUNT(*), MAX(millis)" if target else "COUNT(*)"
+    result = db.execute("SELECT " + cols + " FROM runs WHERE " + where + " AND " + BOARD_AHEAD,
+                        args + (ms, ms, at, ms, at, who)).fetchone()
+    position = {"offset": max(0, result[0] - 5), "ms": ms, "tier": own_tier}
+    if target:
+        position.update(rank=result[0] + 1, ahead_ms=result[1] or 0)
+    return position
+
+
+def _board_summary(db, board, counts, mine):
+    """P2414: same course, source and mode regardless of name filter/page.
+    Only display data leaves this helper; the internal player key stays local.
+    """
+    mapname, track, leg, tier, style, base = board
+    tiers = TIER_EXPAND.get(tier, (tier,))
+    total = sum(counts.get(t, 0) for t in tiers)
+    leader = None
+    if total:
+        scope, args = _board_scope(mapname, base, '')
+        leader = db.execute('SELECT millis, name FROM runs WHERE ' + scope
+                            + ' AND track=? AND leg=? AND style=? AND tier IN ('
+                            + ','.join('?' * len(tiers)) + ') ORDER BY ' + BOARD_ORDER + ' LIMIT 1',
+                            args + (track, leg, style) + tiers).fetchone()
+    # A legacy zero-time row is not a usable reference or a personal time.
+    if leader and leader[0] <= 0:
+        leader = None
+    if mine and mine['ms'] <= 0:
+        mine = None
+    return dict(total=total, leader_ms=leader[0] if leader else 0,
+                leader_name=web_plain(clean_text(leader[1], 64)) if leader else '',
+                pb_ms=mine['ms'] if mine else 0, pb_rank=mine['rank'] if mine else 0,
+                ahead_ms=mine['ahead_ms'] if mine else 0)
+
+
+def _board_focus(db, now, board, counts, name, offset, near, viewer, summary, *, game):
+    """A search changes the jump offset, never the underlying PB or leader."""
+    extra = {}
+    player = mine = None
+    if summary:
+        if viewer:
+            player = _game_player(db, viewer, now)[1] if game else player_of(db, viewer, now)
+            if player:
+                mine = board_near(db, player, *board, target=True)
+        extra['summary'] = _board_summary(db, board, counts, mine)
+    if near is not None:
+        if near != viewer:
+            player = _game_player(db, near, now)[1] if game else player_of(db, near, now)
+        position = mine if near == viewer and not name else (
+            board_near(db, player, *board, name=name) if player else None)
+        extra['near'] = dict(who=near, found=position is not None)
+        if position is not None:
+            offset = position['offset']
+            if game:
+                extra['near'].update(ms=position['ms'], tier=position['tier'])
+    return offset, extra
 
 
 # --------------------------------------------------------------------------
@@ -5737,11 +5791,12 @@ def board():
     name_query = web_plain(clean_text(request.args.get("name"), 64)).strip()
     name = name_query.lower()
     near = request.args.get("near")
-    if near is not None:
-        if not re.fullmatch(r"[0-9a-f]{8}|[0-9a-f]{%d}" % WEB_HANDLE_LEN, near):
+    summary = request.args.get('summary') == '1'
+    viewer = request.args.get('viewer', '') if summary else ''
+    for handle in (near, viewer or None):
+        if handle is not None and not re.fullmatch(r"[0-9a-f]{8}|[0-9a-f]{%d}" % WEB_HANDLE_LEN, handle):
             return fail(400, "bad player")
-    found = False
-
+    extra = {'near': dict(who=near, found=False)} if near is not None else {}
     rows = []
     counts = {}
     try:
@@ -5754,16 +5809,13 @@ def board():
         held = tier == TIER_COMMUNITY and style != STYLE_TAS
         if style != STYLE_TAS:
             counts[TIER_COMMUNITY] = 0
-        if near is not None and not held:
-            _people_current(db, now)
-            handle = near
-            if len(near) == 8:
-                with _people_lock:
-                    handle = _people.get("by_mark", {}).get(near) if RANKED_LINKED else None
-            player = player_of(db, handle, now) if handle else None
-            position = board_near(db, player, mapname, track, leg, tier, style, base, name) if player else None
-            if position is not None:
-                offset, found = position["offset"], True
+        board = (mapname, track, leg, tier, style, base)
+        if held:
+            if summary:
+                extra['summary'] = _board_summary(db, board, {}, None)
+        elif summary or near is not None:
+            full = board_counts(db, mapname, track, leg, style, base) if summary and name else counts
+            offset, extra = _board_focus(db, now, board, full, name, offset, near, viewer, summary, game=True)
         rows = [] if held else board_rows(db, mapname, track, leg, tier, style, limit, offset, base, name)
         # A short page of an imported board is a player at the end of what we
         # hold: queue the map for the KSF and Momentum top-ups (ksfimport.py
@@ -5787,6 +5839,8 @@ def board():
         # JSON with a rows array, so a storage fault reads as an empty board
         # rather than as a parse failure three layers away in QC.
         log.exception("board db error: %s", exc)
+        if summary:  # New clients distinguish unavailable data from an empty board.
+            return fail(503, 'board unavailable')
 
     body = game_json(
         {
@@ -5814,9 +5868,7 @@ def board():
             **({"family": _ksf_playback_family(mapname, base)}
                if tier == TIER_KSF or TIER_KSF in TIER_EXPAND.get(tier, ()) else {}),
             **({"name": name_query} if name else {}),
-            **({"near": {"who": near, "found": found,
-                         **({"ms": position["ms"], "tier": position["tier"]} if found else {})}}
-               if near is not None else {}),
+            **extra,
         }
     )
     return Response(body, status=200, mimetype="application/json")
@@ -8597,6 +8649,13 @@ def web_map():
     if style == STYLE_TAS:
         tier = TIER_COMMUNITY
     offset = clamp_int(request.args.get("offset"), 0, MAX_RUNS, 0)
+    summary = request.args.get('summary') == '1'
+    viewer = request.args.get('viewer', '') if summary else ''
+    near = request.args.get('near')
+    for handle in (near, viewer or None):
+        if handle is not None and not re.fullmatch(r'[0-9a-f]{%d}' % WEB_HANDLE_LEN, handle):
+            return fail(400, 'bad player')
+    name = web_plain(clean_text(request.args.get('name'), 64)).strip().lower()
 
     bsp, zoned = map_index()
     base = variant_base(mapname)
@@ -8634,9 +8693,12 @@ def web_map():
         if style == STYLE_TAS:
             tier = TIER_COMMUNITY
         counts = board_counts(db, mapname, track, leg, style, base)
-        n = sum(counts[t] for t in TIER_EXPAND.get(tier, (tier,)))
+        board = (mapname, track, leg, tier, style, base)
+        offset, extra = _board_focus(db, now, board, counts, name, offset, near, viewer, summary, game=False)
+        matches = board_counts(db, mapname, track, leg, style, base, name) if name else counts
+        n = sum(matches[t] for t in TIER_EXPAND.get(tier, (tier,)))
         rows = board_rows(db, mapname, track, leg, tier, style,
-                          WEB_PAGE, offset, base)
+                          WEB_PAGE, offset, base, name)
         pics = avatars(now, db)["site"]
     except sqlite3.Error as exc:
         log.exception("web map db error: %s", exc)
@@ -8662,7 +8724,7 @@ def web_map():
            "track": track, "leg": leg, "style": style, "n": n,
            "have": 1 if (mapname in bsp and mapname in zoned) else 0,
            "bsp": 1 if mapname in bsp else 0,
-           "offset": offset, "limit": WEB_PAGE, "rows": rows}
+           "offset": offset, "limit": WEB_PAGE, "rows": rows, **extra}
     if tiers is not None and mapname in tiers:
         out["mt"] = tiers[mapname]
     if base:

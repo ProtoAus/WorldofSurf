@@ -7,7 +7,7 @@
   - Immediate mode inside a sui_begin bracket; a clickable one returns TRUE on its release frame.
   - Colours are SUI_THEME_* only. Sizes come from one type size: UK_Scale(px) sets the uk_* metrics
     (the in-game board's ladder), or pass a label size `tsz` explicitly.
-  - Controls, including segment wells and switch tracks, ignore menu glass (sui_style_glass): only panels go
+  - Controls, including buttons and switch tracks, ignore menu glass (sui_style_glass): only panels go
     see-through, so a chip over Milk reads as clearly as one over the HUD.
   Recipes and the list of local widgets still to move here: tools/uikit.md.
 */
@@ -147,8 +147,9 @@ void(vector pos, float tsz, string text) UK_Caption =
 };
 
 // ---- controls ----------------------------------------------------------------
-// Lex (29 Nov): toggles, tabs and filters are pills; actions are the tournament menu's rounded box; every
-// control wears the switches' outline; every label is centred both ways.
+// Tabs use a text underline. Buttons and fields have small corners; only switches
+// and sliders use the full half-height radius.
+float(float h) UK_ControlRadius = { return bound(2, floor(h * 0.16 + 0.5), 5); };
 
 #define UK_PLAIN   0
 #define UK_GO      1                    // mint: the step forward (start, create, ready)
@@ -203,26 +204,24 @@ void(vector pos, vector sz, string label, float tsz, vector col, float a) UK_Lab
 	          floor(pos_y + (sz_y - tsz) * 0.5 + tsz * drop + 0.5)], v, label, col, a, 0);
 };
 
-// The plain pill's look alone, for a control that keeps its own hit handling (hud_edit's chips).
-void(vector pos, vector sz, string label, float tsz, float on, float hot, float held, float a, float rad) UK_PillLook =
+// Standalone action, also used by controls that own their hit handling.
+void(vector pos, vector sz, string label, float tsz, float on, float hot, float held, float a, float rad) UK_ChipLook =
 {
 	local vector fill;
-	if (rad < 0) rad = sz_y * 0.5;
+	if (rad < 0) rad = UK_ControlRadius(sz_y);
 	fill = on ? SUI_THEME_SELECTED : (hot ? SUI_THEME_HOVER : SUI_THEME_CHIP);
 	if (held) fill = SUI_THEME_PRESSED;
 	UK_Box(pos, sz, rad, fill, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE), a);
 	UK_Label(pos, sz, label, tsz, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), (a < 1) ? 0.35 : 1);
 };
 
-// The one pill: a toggle, tab or filter. Outlined as the switches are (sky when on, brighter under the cursor);
-// a style tints it (UK_GO / UK_DANGER / UK_ACCENT); `live` FALSE is the disabled look and takes no click.
-// `rad` < 0 is a full pill. -> released over it.
+// Compact action with optional tint. Negative radius uses the shared control corners.
+// Disabled actions draw but take no click. -> released over it.
 float(string id, vector pos, vector sz, string label, float tsz, float on, float style, float live, float rad) UK_ChipEx =
 {
 	local float hot, held, a;
 	local vector fill, rim, tc, tint;
 
-	if (rad < 0) rad = sz_y * 0.5;
 	if (live) sui_action_element(pos, sz, id, sui_noop);
 	hot = (live && sui_is_hovered(id));
 	held = (live && sui_is_held(id));
@@ -237,15 +236,16 @@ float(string id, vector pos, vector sz, string label, float tsz, float on, float
 	}
 	else
 	{
-		UK_PillLook(pos, sz, label, tsz, on, hot, held, a, rad);
+		UK_ChipLook(pos, sz, label, tsz, on, hot, held, a, rad);
 		return live && sui_is_released(id);
 	}
+	if (rad < 0) rad = UK_ControlRadius(sz_y);
 	UK_Box(pos, sz, rad, fill, rim, a);
 	UK_Label(pos, sz, label, tsz, tc, live ? 1 : 0.35);
 	return live && sui_is_released(id);
 };
 
-// A pill toggle or action (UK_ChipEx plain, live, round).
+// A compact toggle or action (UK_ChipEx plain, live).
 float(string id, vector pos, vector sz, string label, float tsz, float on) UK_Chip =
 {
 	return UK_ChipEx(id, pos, sz, label, tsz, on, UK_PLAIN, TRUE, -1);
@@ -257,44 +257,50 @@ float(string label, float tsz, float pad) UK_ChipW =
 	return ceil(UK_TextW(label, tsz) + pad * 1.4);
 };
 
-// A mode on a mode row: lit in its own colour (col_x < 0: the theme's), the rest dim but outlined.
+// Underline only the fitted label. A custom hit area may include a subtitle too.
+void(vector pos, vector sz, string label, float tsz, float on, vector accent, vector ink, float a) UK_ChoiceLook =
+{
+	local float w, line;
+	if (on)
+	{
+		label = UK_Fit(label, sz_x, tsz);
+		w = min(sz_x, ceil(UK_TextW(label, tsz)));
+		line = (sz_y >= 18) ? 2 : 1;
+		sui_fill([floor(pos_x + (sz_x - w) * 0.5 + 0.5), pos_y + sz_y - line], [w, line], accent, 1, 0);
+	}
+	UK_Label(pos, sz, label, tsz, ink, a);
+};
+
+// Hover brightens the text without moving the underline. A read-only selection
+// (such as the comparison target) still marks the current view.
+float(string id, vector pos, vector sz, string label, float tsz, float on, float live, vector accent) UK_Choice =
+{
+	local vector ink;
+	ink = on ? accent : (live ? SUI_THEME_DIM : SUI_THEME_MUTED);
+	if (live)
+	{
+		sui_action_element(pos, sz, id, sui_noop);
+		if (sui_is_hovered(id)) ink = SUI_THEME_TEXT;
+		if (sui_is_held(id)) ink = accent;
+	}
+	UK_ChoiceLook(pos, sz, label, tsz, on, accent, ink, (on || live) ? 1 : 0.8);
+	return live && sui_is_released(id);
+};
+
 float(string id, vector pos, vector sz, string label, vector col, float tsz, float on) UK_ModeChip =
 {
-	local float hot;
-	local vector tc;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (on && col_x >= 0)
-		UK_Box(pos, sz, sz_y * 0.5, col * 0.42, col, 1);
-	else if (on)
-		UK_Box(pos, sz, sz_y * 0.5, SUI_THEME_SELECTED, SUI_THEME_ACCENT, 1);
-	else
-		UK_Box(pos, sz, sz_y * 0.5, hot ? SUI_THEME_HOVER : SUI_THEME_CHIP, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE,
-		       hot ? 1 : 0.55);
-	tc = (col_x >= 0) ? col : SUI_THEME_TEXT;
-	if (on) tc = (col_x >= 0) ? '1 1 1' : SUI_THEME_ACCENT;
-	UK_Label(pos, sz, label, tsz, tc, (on || hot) ? 1 : 0.45);
-	return sui_is_released(id);
+	return UK_Choice(id, pos, sz, label, tsz, on, TRUE, col_x < 0 ? SUI_THEME_ACCENT : col);
 };
 
-// The outlined track a row of UK_Seg segments, or a switch's knob, sits in.
+// Optional shared baseline for a group of choices.
 void(vector pos, vector sz) UK_SegWell =
 {
-	UK_Box(pos, sz, sz_y * 0.5, SUI_THEME_WELL, SUI_THEME_EDGE, 1);
+	UK_Rule([pos_x, pos_y + sz_y - 1], sz_x);
 };
 
-// One segment of a segmented control (tabs), on a UK_SegWell its owner drew.
-float(string id, vector pos, vector sz, string label, float tsz, float on) UK_Seg =
+float(string id, vector pos, vector sz, string label, float tsz, float on, float live = TRUE) UK_Seg =
 {
-	local float hot;
-
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	if (on || hot)
-		UK_Fill(pos + '2 2 0', sz - '4 4 0', (sz_y - 4) * 0.5, on ? SUI_THEME_SELECTED : SUI_THEME_HOVER, 1);
-	UK_Label(pos, sz, label, tsz, on ? SUI_THEME_ACCENT : (hot ? SUI_THEME_TEXT : SUI_THEME_DIM), 1);
-	return sui_is_released(id);
+	return UK_Choice(id, pos, sz, label, tsz, on, live, SUI_THEME_ACCENT);
 };
 
 // A two-way switch: the knob eases under the chosen side; a click anywhere flips it.
@@ -464,7 +470,7 @@ float(string id, vector pos, vector sz, float frac) UK_Slider =
 	return got;
 };
 
-// A segmented control: `n` of "a|b|c" on one well, each its label's width + `pad` (UK_SegsW: the whole width);
+// A tab row: `n` of "a|b|c" on one baseline, each its label's width + `pad` (UK_SegsW: the whole width);
 // the segments' ids are id0, id1, ... -> the segment released, or -1.
 float(string labels, float n, float tsz, float pad) UK_SegsW =
 {
@@ -531,7 +537,7 @@ float(string id, vector pos, vector sz, string label, float tsz, float style, fl
 		fill = SUI_THEME_CHIP; edge = SUI_THEME_EDGE; colour = SUI_THEME_MUTED;
 		if (selected) { fill = SUI_THEME_CHIP * 0.7 + SUI_THEME_ACCENT * 0.22; colour = SUI_THEME_DIM; }
 	}
-	UK_Box(pos, sz, min(7, ceil(sz_y * 0.25)), fill, edge, enabled ? 1 : 0.7);
+	UK_Box(pos, sz, UK_ControlRadius(sz_y), fill, edge, enabled ? 1 : 0.7);
 	UK_Label(pos + [min(8, sz_y * 0.25), 0], sz - [min(16, sz_y * 0.5), 0], label, tsz, colour, 1);
 	return enabled && sui_is_released(id);
 };
