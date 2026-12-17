@@ -253,7 +253,13 @@ void() QP_WarmBlood =
 		if (qp_ragman)
 		{
 			qp_oil_ready[i] = FALSE;
-			image = sprintf("models/ragman/oil%g.png", i);
+			// These are five individual ship entries, not a directory glob.
+			// Keep every path visible to the release literal checker.
+			if (i == 0) image = "models/ragman/oil0.png";
+			else if (i == 1) image = "models/ragman/oil1.png";
+			else if (i == 2) image = "models/ragman/oil2.png";
+			else if (i == 3) image = "models/ragman/oil3.png";
+			else image = "models/ragman/oil4.png";
 		}
 		else image = i == 0 ? "materials/decals/blood_splatter.vtf" : sprintf("materials/decals/blood%g.vtf", i);
 		if (!QP_Exists(image)) continue;
