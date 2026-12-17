@@ -26,7 +26,7 @@ typedef struct {int unused;} pubprogfuncs_t;
 typedef struct {pubprogfuncs_t *progs;struct {int *self;float *v_forward,*v_right,*v_up;} g;} world_t;
 static struct {int physicsmode,sourceversion;float standheight;} movevars;
 static struct {vec3_t player_mins,player_maxs,portaloffset,angles,velocity,gravitydir,safeorigin;float viewheight;world_t *world;physent_t physents[2];int safeorigin_known,gunportalcrossings;} pmove;
-static struct {struct {struct {int farfixbrushes,scaledprops;} *worldmodel;} world;int linkeddoors;} sv;
+static struct {struct {struct {int farfixbrushes,scaledprops;} *worldmodel;} world;int linkeddoors,rolleddoors;} sv;
 static int pm_portalqc;
 #define VectorLength(v) sqrtf(DotProduct(v,v))
 #define VectorInterpolate(a,f,b,o) do{for(int k=0;k<3;k++)(o)[k]=(a)[k]+(f)*((b)[k]-(a)[k]);}while(0)
@@ -117,13 +117,14 @@ int main(void){
  end[0]=0;end[1]=-500;end[2]=96.03125f;
  Setup(4);t=PM_PlayerTracePortals(start,end,MASK_PLAYERSOLID,&took);
  assert(traces==2&&took>0&&t.endpos[2]==816.0f);checks++;
- // A refused rolled exit stays on the near side of the source plane.
- for(int v=19;v<=20;v++)for(blocked=1;blocked<=2;blocked++){
-  Setup(v);pmove.physents[1].portaltransform[2][2]=1;
+ // v20 guards a rolled exit. v21 also guards the unrolled jambs.
+ for(int v=19;v<=21;v++)for(int roll=0;roll<=1;roll++)for(blocked=1;blocked<=2;blocked++){
+  int guarded=v>=21 || (roll && v==20);
+  Setup(v);pmove.physents[1].portaltransform[2][2]=roll;
   end[0]=0;end[1]=-500;end[2]=96.03125f;
   t=PM_PlayerTracePortals(start,end,MASK_PLAYERSOLID,&took);
-  assert(!took&&t.endpos[1]==(v==20?-536.28125f:-536.25f));checks++;
-  if(v==20){assert(end[0]==0&&end[1]==-500&&end[2]==96.03125f);checks++;}
+  assert(!took&&t.endpos[1]==(guarded?-536.28125f:-536.25f));checks++;
+  if(guarded){assert(end[0]==0&&end[1]==-500&&end[2]==96.03125f);checks++;}
   assert(traces==blocked);checks++;
  }
  float pin[SV_PMPIN_COUNT]={0};pin[SV_PMPIN_FIXRAMPBUGS]=2;pin[1]=PHYSMODE_SOURCE;
@@ -133,13 +134,15 @@ int main(void){
  char entities[4096];
  for(int n=127;n<=2047;n=2*n+1){
   snprintf(entities,sizeof(entities),"{\"message\" \"%0*d\" \"k\" \"two \\\"words\\\"\" \"angles\" \"0 0 -90\" \"classname\" \"linked_portal_door\"}",n,0);
-  sv.linkeddoors=SV_HasRolledDoor(entities);assert(SV_PMSrcVer(pin)==20);checks++;
+  Scan(entities);assert(SV_PMSrcVer(pin)==20 && SV_SourceVersion()==21);checks++;
  }
- assert(!SV_HasRolledDoor("{\"angles\" \"0 0 90\"}{\"classname\" \"linked_portal_door\"}"));checks++;
- assert(!SV_HasRolledDoor("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}"));checks++;
- assert(SV_HasRolledDoor("{\"classname \" \"linked_portal_door\" {\"angles\" \"0 0 0\"} \"angles \" \"0 90 90\"}"));checks++;
+ Scan("{\"angles\" \"0 0 90\"}{\"classname\" \"linked_portal_door\"}");assert(sv.linkeddoors&&!sv.rolleddoors);checks++;
+ Scan("{\"classname\" \"linked_portal_door\" \"angles\" \"0 90 0\"}");assert(SV_SourceVersion()==21&&SV_PMSrcVer(pin)==18);checks++;
+ Scan("{\"classname\" \"linked_portal_door\"}{\"classname \" \"linked_portal_door\" {\"angles\" \"0 0 0\"} \"angles \" \"0 90 90\"}");assert(sv.rolleddoors);checks++;
  pin[0]=18;assert(SV_PMSrcVer(pin)==18);checks++;
- pin[0]=21;assert(SV_PMSrcVer(pin)!=21);checks++;
+ pin[0]=21;assert(SV_PMSrcVer(pin)==21);checks++;
+ Scan("{\"message\" \"linked_portal_door\"}");assert(SV_PMSrcVer(pin)==18 && SV_SourceVersion()==18);checks++;
+ pin[0]=22;assert(SV_PMSrcVer(pin)!=22);checks++;
  printf("PASS %d actual landing checks: mover 5 lands 1/32 above the exit floor, mover 4 keeps the 1/8 snap\n",checks);
  return 0;
 }
@@ -173,7 +176,8 @@ def main():
     code += '#define Q_strcasecmp strcmp\nchar qcc_token[1024];\n'
     code += next(line+'\n' for line in (e/'qclib/cmdlib.h').read_text().splitlines() if line.startswith('#define qcc_iswhite('))
     code += function((e/'qclib/qcc_cmdlib.c').read_text(), 'char *QCC_COM_Parse (const char *data)')
-    code += function(phys, 'static qboolean SV_HasRolledDoor(')
+    code += function(phys, 'static void SV_ScanLinkedDoors(')
+    code += 'static void Scan(const char *s){sv.linkeddoors=sv.rolleddoors=0;SV_ScanLinkedDoors(s);}\n'
     names = user[user.index('const char *sv_pmpin_names[SV_PMPIN_COUNT]'):]
     code += names[:names.index('};')+2] + '\n'
     code += function(user, 'int SV_PMSrcVer(const float *pin)')

@@ -156,7 +156,26 @@ int main(void) {
   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,a,&t);assert(!t.allsolid);checks++;
  }
- printf("PASS %d actual CSG/posture checks including rolled sill and jamb\n",checks);
+ // An upright corridor's side walls must survive the carve on the way
+ // through, on departure from inside the wall and on stationary probes.
+ for(int sign=-1;sign<=1;sign+=2) for(int tall=36;tall<=62;tall+=26){
+  physent_t q=p;q.isportal=1;q.portalhalf[0]=q.portalhalf[1]=64;
+  pmove.player_maxs[2]=tall;
+  vec3_t a={3,sign*47,0},b={3,sign*55,0},high={3,0,30};
+  for(int v=20;v<=21;v++){
+   movevars.sourceversion=v;
+   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,b,b,&t);
+   assert(t.allsolid==(v==21));checks++;
+   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,b,&t);
+   assert(!t.allsolid && (v==20 ? t.fraction==1 : fabsf(t.endpos[1]-sign*47.96875f)<.001f&&sign*t.plane.normal[1]<-.99f));checks++;
+   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,high,high,&t);
+   assert(!t.allsolid);checks++; // unchanged centre test on jump clearance
+  }
+ }
+ printf("PASS %d actual CSG/posture checks including rolled sill and upright jambs\n",checks);
  return 0;
 }
 '''

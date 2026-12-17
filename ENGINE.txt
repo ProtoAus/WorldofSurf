@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2435: linked doorway width, gun portal rim clearance, cube skins and glass lights (engine, HL2 and recording reader).
 # P2434: reuse upload memory for small live Vulkan textures (client engine).
 # P2433: Story and Events group times and website admin editing (menu QC and surfd).
 # P2431: upright clearance at quarter-turn exits (client and server engine, recording reader).
@@ -1165,7 +1166,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   74f0cb555d8ffd873c20a4d8efedd0c372697ad9
+commit   10487458496211f4036e99f2efb856e0187fe93e
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1177,8 +1178,8 @@ commit   74f0cb555d8ffd873c20a4d8efedd0c372697ad9
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2434
-patch    2434
+tag      patch-2435
+patch    2435
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.
 # P2233: server and network hardening (text parsers, ordered joins, netchan acceptance and port moves, restricted settings, DTLS peers, limits on client messages and packet work, spectator save-folder stat) already running on the lobby servers, now in the client and local games; the client takes a random qport (engine, client and server; no mover, protocol or qcbuild change).

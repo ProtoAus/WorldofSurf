@@ -21,6 +21,12 @@
 
 ## next
 
+### P2435 Portal doorways, cubes and ceiling lights
+
+- Walking along the edge of a linked doorway no longer puts your shoulder inside the wall. You can also slide off the rim of a wall portal without getting stuck.
+- Cubes use the matching paint and glowing rings when both Portal games are mounted. Glass ceiling lights stay in their frames as you turn.
+- On maps with linked doorways, use the previous build to load older movement saves. Other maps keep their movement version.
+
 ### P2434 Smoother Vulkan runs on snowy maps
 
 - Vulkan reuses upload buffers as you move through snow. This cuts short freezes on maps such as bhop_canals without reducing snow or shadow quality.

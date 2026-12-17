@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2435 Door edges and glass lights (17 Dec)
+
+- With both Portal games mounted, look down at the cubes. Check the blue rings and centre markings. Look up and turn: the bright lights should stay inside their individual frames.
+- Walk against the side wall of a linked corridor, then straight through. The wall should stop your shoulder without blocking the doorway. With two levels of portal views, check the far wall is visible.
+- With two shots on the same wall, cross into the upper one, then strafe and fall off its edge. Check jumping and backing away. If caught, use `cmd portalgun_info` and `cmd viewpos` before moving either shot.
+
 ## P2434 Vulkan on snowy maps (17 Dec)
 
 - On Windows or your usual Linux desktop, replay the same run twice on `bhop_canals` with full effects, first on Vulkan and then OpenGL. Compare the second passes for hitches. With snow active, check that the snow boundary follows you entering and leaving cover, including after a video restart. Local nested Linux tests improved Vulkan but did not reach OpenGL's lows.

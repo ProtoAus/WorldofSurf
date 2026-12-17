@@ -19,20 +19,17 @@ TYPES = r'''
 typedef float vec4_t[4];
 typedef struct {vec3_t normal;float dist;} plane_t;
 typedef struct {float fraction;int startsolid,allsolid,entnum;vec3_t endpos;plane_t plane;} trace_t;
-typedef struct {int loadstate;} model_t;
+typedef struct model_s model_t;
+struct model_s {int loadstate;struct {int (*NativeTrace)(model_t*,int,void*,void*,vec3_t,vec3_t,vec3_t,vec3_t,int,unsigned,trace_t*);} funcs;};
 #define MLS_LOADED 2
-typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];int nonsolid,info,isportal;unsigned forcecontentsmask;model_t *model;float scale;} physent_t;
-static struct {int physicsmode,sourceversion;} movevars;
-static struct {vec3_t player_mins,player_maxs;int numphysent;physent_t physents[8];int skipent;} pmove;
+typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];int nonsolid,info,isportal;unsigned forcecontentsmask;model_t *model;float scale;vec3_t portaltransform[4];} physent_t;
+static struct {int physicsmode,sourceversion;float standheight;} movevars;
+static struct {vec3_t player_mins,player_maxs;int numphysent;physent_t physents[8];int skipent,capsule;} pmove;
 static struct {int ival;} pm_skipent_portals={1}, pm_portalcsg_scanall={1};
 #define PE_FRAMESTATE NULL
 #define PM_MemoQ(s,e,mn,mx) ((void)0)
 #define bound(l,x,h) min(h,max(l,x))
 #define PM_TransformedHullCheckFull PM_TransformedHullCheck
-// Any contact-only trace here is a bug: all test doors are linked.
-#define PM_ContactWallInset(p,f,s) (abort(),0.f)
-#define PM_ContactPortalHit(...) (abort(),0)
-#define PM_ContactWallTrace(...) (abort(),0)
 #define MASK_PLAYERSOLID 1
 #define PHYSMODE_SOURCE 42
 #define DIST_EPSILON (0.03125f)
@@ -50,7 +47,7 @@ static void PM_HullForBox(vec3_t a,vec3_t b){(void)a;(void)b;}
 typedef struct {vec3_t mn,mx;} brush_t;
 static brush_t brushes[8];static int nbrushes;
 static int nhs;static float hsn[4][3],hsd[4];
-static model_t worldmodel={MLS_LOADED};
+static model_t worldmodel={.loadstate=MLS_LOADED};
 static vec3_t vec3_origin;
 static int PM_TransformedHullCheck(model_t *model,void *fs,vec3_t start,vec3_t end,vec3_t mins,vec3_t maxs,trace_t *tr,vec3_t origin,vec3_t angles,float scale)
 {
@@ -236,7 +233,14 @@ def main():
     # The production scratch fields now live in pmt_ctx. One test mover.
     statics = 'static float pm_carveexit_frac=-1; static vec3_t pm_carveexit_dir; static int pm_carveexit_depth;\n'
     header = (e/'common/pmove.h').read_text()
-    code = PREFIX + TYPES
+    code = PREFIX + TYPES + r'''
+// A contact-only trace here is a bug: all test doors are linked.
+#define PM_ContactWallInset(p,f,s) (abort(),0.f)
+#define PM_ContactPortalHit(...) (abort(),0)
+#define PM_ContactWallTrace(...) (abort(),0)
+#define PM_ContactWallHull(p,a,b,mn,mx) ((void)(mn),(void)(mx),abort(),0)
+#define PM_TestPlayerPosition(a,b) (abort(),0)
+'''
     code += ''.join(line+'\n' for line in header.splitlines() if line.startswith(('#define PM_CONTACT_', '#define PM_PORTAL_CONTACT')))
     for sig in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
         code += function(math, sig)
