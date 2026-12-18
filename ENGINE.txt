@@ -1172,7 +1172,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   6c48fc9bb1ad6c48136d9a5677b5e2180a765314
+commit   453bcc9a31ab36925aae1f0f480b5cf49971376c
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1184,8 +1184,9 @@ commit   6c48fc9bb1ad6c48136d9a5677b5e2180a765314
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2452
-patch    2454
+tag      patch-2456
+patch    2456
+# P2456: client prop collision meshes prepared at map load (client engine).
 # P2454: Monolith bonus 4 start ramp compensation (server QC only).
 # P2451: Follow stick hits in the crash camera and show contact sparks (game only).
 # P2450: Steam link code entry and first-boot retry (client QC, menu and sign-in page).

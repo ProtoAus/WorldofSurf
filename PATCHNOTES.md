@@ -21,6 +21,9 @@
 
 ## next
 
+### P2456 Smoother first visits on busy maps
+- Large solid props now get their collision shapes ready while the map loads instead of the first time you reach them. This removes a hitch of over 30 ms late in the bhop_canals route, in both renderers.
+
 ### P2454 Monolith bonus 4 launch height
 - Walking onto the start booster on surf_monolith bonus 4 now sends you about 15 units higher, matching the KSF runs. Horizontal exit speed stays at 1662.
 
