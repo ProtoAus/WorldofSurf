@@ -1183,7 +1183,8 @@ commit   b5247bb240b5f3f01eecb161bffb4502067eda03
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2446
-patch    2446
+patch    2447
+# P2447: Swing contacts, bat, lance and shared sound cues (game and audio only).
 # P2446: Vulkan frame pacing, masked prop shadows and rolling snow visibility (client engine and QC).
 # P2445: Wooden stick inventory unlock and gifts (game and service only).
 # P2444: release celebrations and seasonal snow (menu and website).

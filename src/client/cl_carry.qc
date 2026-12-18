@@ -184,7 +184,7 @@ void(entity e, float pitch) RM_Grip =
 	if (e.qp_weapon == w && e.qp_shotat && !e.rm_reloadat && !e.rm_threadat)
 	{
 		age = max(0, cltime - e.qp_shotat);
-		if (Stick_IsWeapon(w)) yaw = -68 * Stick_Arc(age, e.rm_alt);
+		if (Stick_IsWeapon(w)) yaw = Stick_Yaw(age, e.rm_alt);
 		else if (w == FS_WEAPON_KNIFE)
 		{
 			// Fast contact, then settle before the next primary can start.
@@ -209,7 +209,8 @@ void(entity e, float pitch) RM_Grip =
 	// Solve in body space. Carry the prop from the achieved palm (not the
 	// requested target); the left hand can release it on a left-side bank.
 	pitch += 25 * reload - 6 * recoil;
-	if (w == FS_WEAPON_KNIFE) pitch = bound(-39, pitch * 0.62 + 6 - 9 * swing, 41);
+	if (Stick_IsWeapon(w)) pitch = Stick_Pitch(pitch);
+	else if (w == FS_WEAPON_KNIFE) pitch = bound(-39, pitch * 0.62 + 6 - 9 * swing, 41);
 	else
 	{
 		// Follow the view 1:1 to 48 degrees, then ease to a stop at 58.
@@ -224,7 +225,12 @@ void(entity e, float pitch) RM_Grip =
 	makevectors([pitch, yaw, roll]);
 	f = v_forward; u = v_up; side = -v_right;
 	centre = (a + b) * 0.5;
-	if (w == FS_WEAPON_KNIFE)
+	if (Stick_IsWeapon(w))
+	{
+		// IQM origin is 24 above the feet. Match the server's chest-height sweep.
+		grip = [STICK_HAND, -Stick_Right(yaw), 21 - 17 * e.rm_duck];
+	}
+	else if (w == FS_WEAPON_KNIFE)
 	{
 		grip = a + (b - a) * 0.12 + f * (13 + (e.rm_alt ? 8 : 5) * swing) - u * 3;
 		grip_x = max(grip_x, centre_x + 8);
@@ -300,7 +306,7 @@ void(entity e) RM_ShowProp =
 	f = v_forward; l = -v_right; u = v_up;
 	if (Stick_IsWeapon(w))
 	{
-		if (e != qp_self || qp_livecamera_dist) Stick_Draw(w, pos, normalize(f + u * 0.18), 1, e.alpha);
+		if (e != qp_self || qp_livecamera_dist) Stick_Draw(w, pos, f, 1, e.alpha);
 		v_forward = savef; v_right = saver; v_up = saveu;
 		return;
 	}

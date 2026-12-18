@@ -36,7 +36,7 @@ void(entity e, float count) SV_SaveLeadEyeCmd =
 };
 
 .float  ftesurf_lastspawn;
-.float  stick_hitnext;
+.float  stick_hitnext, stick_drive, stick_lasttime;
 void(entity e, float settled) SV_TASReplayFrame;
 void(entity e) SV_TASHistoryReset;
 void(entity e) SV_TASProjectReset;
@@ -245,7 +245,7 @@ void() PutClientInServer =
 	self.items       = 0;
 	PG_Drop(self);
 	self.weapon      = 0;           // Unarmed on spawn; explicit give/select opts in.
-	self.weaponframe = self.stick_hitnext = 0;
+	self.weaponframe = self.stick_hitnext = self.stick_drive = self.stick_lasttime = 0;
 	self.vbsp_lastshot = self.vbsp_nextshot = 0;
 	self.vbsp_lastalt = self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = self.vbsp_shots = 0;
 	self.weaponmodel = "";          // models are mounted/rendered client-locally
@@ -1013,33 +1013,7 @@ float(entity p) SV_WoodenStickAllowed =
 	return (p.acct_state == ACCT_LINKED && p.social_here && p.inv_stick_until > time);
 };
 
-void(entity p) SV_StickFrame =
-{
-	local entity target;
-	local vector push;
-	if (p.weapon == FS_WEAPON_STICK ? !SV_WoodenStickAllowed(p) : !SV_AdminStickAllowed(p))
-	{
-		p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
-		return;
-	}
-	if (p.movetype != MOVETYPE_WALK || p.run_pmhold || time < p.vbsp_nextshot || (!p.button0 && !p.button3)) return;
-	p.vbsp_nextshot = time + STICK_SWING;
-	p.vbsp_weaponmode = FALSE;
-	if (SV_WeaponRay(p, Stick_Length(p.weapon), 0) == 2)
-	{
-		target = trace_ent;
-		if (target != p && target.run_inserver && target.movetype == MOVETYPE_WALK && !target.run_pmhold &&
-		    target.run_t_state != TS_RUNNING && time >= target.stick_hitnext)
-		{
-			target.stick_hitnext = time + 2;
-			p.vbsp_weaponmode = TRUE;
-			push = normalize(target.origin - p.origin) * 245 + '0 0 180';
-			// Zero normal gives the remote rig an impulse without a fake wall impact.
-			Pose_SendCrash(target, target.origin + [0, 0, target.mins_z], '0 0 0', push, 245, TRUE);
-		}
-	}
-	SV_WeaponEvent(p, p.button3 ? FS_WEV_ALT : FS_WEV_FIRE);
-};
+#include "sv_stick.qc"
 
 void() SV_PlayerPostThinkBody =
 {
@@ -2008,7 +1982,7 @@ void(string cmd) SV_ParseClientCommand =
 	{
 		PG_Drop(self);
 		// No physical item is left behind.
-		self.weapon = self.weaponframe = 0;
+		self.stick_drive = self.weapon = self.weaponframe = 0;
 		self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = 0;
 		return;
 	}
@@ -2020,7 +1994,8 @@ void(string cmd) SV_ParseClientCommand =
 		return;
 	}
 	if (!strcmp(c, "weapon") || !strcmp(c, "give") || !strcmp(c, "knife") ||
-	    !strcmp(c, "usp") || !strcmp(c, "scout") || !strcmp(c, "glock") || !strcmp(c, "stick") || !strcmp(c, "adminstick"))
+	    !strcmp(c, "usp") || !strcmp(c, "scout") || !strcmp(c, "glock") ||
+	    !strcmp(c, "stick") || !strcmp(c, "longstick") || !strcmp(c, "bat") || !strcmp(c, "adminstick"))
 	{
 		weaponarg = strtolower(argv(1));
 		if (strcmp(c, "weapon") && strcmp(c, "give"))
@@ -2031,7 +2006,8 @@ void(string cmd) SV_ParseClientCommand =
 		if (!strcmp(substring(weaponarg, 0, 7), "weapon_")) weaponarg = substring(weaponarg, 7, -1);
 		go = 0;
 		if (!strcmp(c, "weapon")) go = stof(weaponarg);
-		if (!strcmp(weaponarg, "stick")) go = FS_WEAPON_STICK;
+		if (!strcmp(weaponarg, "stick") || !strcmp(weaponarg, "longstick")) go = FS_WEAPON_STICK;
+		if (!strcmp(weaponarg, "bat")) go = FS_WEAPON_BAT;
 		if (!strcmp(weaponarg, "adminstick")) go = FS_WEAPON_ADMINSTICK;
 		if (!strcmp(weaponarg, "knife")) go = FS_WEAPON_KNIFE;
 		if (!strcmp(weaponarg, "usp")) go = FS_WEAPON_USP;
@@ -2040,7 +2016,7 @@ void(string cmd) SV_ParseClientCommand =
 		if (cmdargc == 2 && (go == FS_WEAPON_KNIFE || go == FS_WEAPON_USP ||
 		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK || Stick_IsWeapon(go)))
 		{
-			if (go == FS_WEAPON_STICK)
+			if (go == FS_WEAPON_STICK || go == FS_WEAPON_BAT)
 			if (!SV_WoodenStickAllowed(self))
 			{
 				sprint(self, PRINT_HIGH, "Wooden stick: link your account and earn a Story medal or receive a gift. Allow a moment for inventory sync.\n");
@@ -2057,6 +2033,7 @@ void(string cmd) SV_ParseClientCommand =
 			if (self.weapon != go)
 			{
 				PG_Drop(self);
+				self.stick_drive = 0;
 				self.weapon = go;
 				self.weaponframe = 0;
 				self.vbsp_lastshot = self.button0;
@@ -2067,13 +2044,13 @@ void(string cmd) SV_ParseClientCommand =
 			}
 			// ONLY the player's explicit give command opts into presentation.
 			if (strcmp(c, "weapon")) stuffcmd(self, "cl_viewweapon 1\n");
-			if (Stick_IsWeapon(go)) sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (%s, left/right swing)\n", go, go == FS_WEAPON_STICK ? "stick" : "admin stick"));
+			if (Stick_IsWeapon(go)) sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (%s, left/right swing)\n", go, go == FS_WEAPON_STICK ? "long stick" : (go == FS_WEAPON_BAT ? "baseball bat" : "jousting lance")));
 			else sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (map targets only; existing damage policy)\n", go));
 			return;
 		}
 		if (!strcmp(c, "weapon"))
 		{
-			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | stick | adminstick\n");
+			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | bat | stick | adminstick\n");
 			return;
 		}
 		// Unknown give syntax follows the pre-existing command path unchanged.

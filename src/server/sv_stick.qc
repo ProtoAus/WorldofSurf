@@ -1,0 +1,291 @@
+// Included by sv_player. A button starts ONE animation, not a shot down
+// the crosshair. StartFrame samples the same moving wrist and shaft as RM_Grip.
+.float stick_start, stick_alt, stick_sample, stick_portal, stick_lastportal;
+.vector stick_prev, stick_look;
+
+float(entity p) Stick_Allowed =
+{
+	if (p.weapon == FS_WEAPON_ADMINSTICK) return SV_AdminStickAllowed(p);
+	return SV_WoodenStickAllowed(p);
+};
+
+float(entity p) Stick_Playing =
+{
+	return p.run_inserver && !strcmp(p.classname, "player") && p.movetype == MOVETYPE_WALK &&
+	       !p.run_pmhold && !p.tq_hold && !p.run_tas_paused && p.run_t_state != TS_RUNNING;
+};
+
+// One spatial cue per action. No dependency on the observer seeing the hand,
+// having a rig, or owning a Source installation. Old clients don't read this.
+void(entity p, entity target, vector pos) Stick_Cue =
+{
+	local entity to, oldmsg;
+	local vector d;
+	local float i;
+	oldmsg = msg_entity;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		to = edict_num(i);
+		if (clienttype(to) != CLIENTTYPE_REAL || to.run_t_state == TS_RUNNING) continue;
+		d = to.origin - pos;
+		if (d * d > 1200 * 1200) continue;
+		if (strcmp(infokey(to, "_bat"), "1")) continue;
+		if (to != p && to != target) if (!checkpvs(to.origin + to.view_ofs, target ? target : p)) continue;
+		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+		WriteByte(MSG_MULTICAST, STICK_EV_SOUND);
+		WriteByte(MSG_MULTICAST, num_for_edict(p));
+		WriteByte(MSG_MULTICAST, num_for_edict(target));
+		WriteFloat(MSG_MULTICAST, pos_x); WriteFloat(MSG_MULTICAST, pos_y); WriteFloat(MSG_MULTICAST, pos_z);
+		msg_entity = to;
+		multicast(pos, 9); // MULTICAST_ONE_NOSPECS, as for the crash
+	}
+	msg_entity = oldmsg;
+};
+
+// Closest points between a finite, unit-direction shaft and a vertical
+// capsule. Clamp to the axis first, then project back to the shaft segment.
+// Return distance along the shaft, or a sentinel beyond even the lance.
+#define STICK_MISS 999
+float(vector start, vector dir, float len, vector base, float height, float radius, float w) Stick_Capsule =
+{
+	local float t, reach;
+	local vector d;
+	d = base - start;
+	t = bound(0, (d_x * dir_x + d_y * dir_y) / (1 - dir_z * dir_z), len);
+	d_z += bound(0, t * dir_z - d_z, height);
+	t = bound(0, d * dir, len);
+	d -= dir * t;
+	reach = 1.65;
+	if (w == FS_WEAPON_BAT) reach += 1.73 * bound(0, (t - 14) / 22, 1);
+	else if (w == FS_WEAPON_ADMINSTICK) reach = 3.4 - 1.75 * (t / len);
+	if (d * d > (radius + reach) * (radius + reach)) return STICK_MISS;
+	return t;
+};
+
+// Broad phase against the current movement hull, NOT a hit on its corners.
+// The dedicated server has no client IK. Use helmet, chest/hips, both arms
+// and both legs sized from the robot rig, turning and ducking with the player.
+float(entity target, vector origin, vector grip, vector dir, float len, float w) Stick_Body =
+{
+	local vector delta, extent, mid, side, axis;
+	local float h, z, s, hit, i, low;
+	extent = (target.maxs - target.mins) * 0.5;
+	mid = origin + (target.maxs + target.mins) * 0.5;
+	delta = mid - grip;
+	if (delta * delta > (len + 46) * (len + 46)) return STICK_MISS;
+	// Segment/box separating axes, expanded by the largest barrel radius.
+	extent += '3.5 3.5 3.5';
+	delta -= dir * (len * 0.5);
+	if (fabs(delta_x) > extent_x + fabs(dir_x) * len * 0.5 ||
+	    fabs(delta_y) > extent_y + fabs(dir_y) * len * 0.5 ||
+	    fabs(delta_z) > extent_z + fabs(dir_z) * len * 0.5) return STICK_MISS;
+	axis = crossproduct(delta, dir);
+	if (fabs(axis_z) > extent_x * fabs(dir_y) + extent_y * fabs(dir_x) ||
+	    fabs(axis_x) > extent_y * fabs(dir_z) + extent_z * fabs(dir_y) ||
+	    fabs(axis_y) > extent_z * fabs(dir_x) + extent_x * fabs(dir_z)) return STICK_MISS;
+	h = target.maxs_z - target.mins_z;
+	s = min(1.16, h / 62);
+	z = origin_z + target.maxs_z;
+	low = origin_z + target.mins_z;
+	mid_z = z - 6;
+	hit = Stick_Capsule(grip, dir, len, mid, 0, 6.5, w);
+	mid_z = z - 31 * s;
+	hit = min(hit, Stick_Capsule(grip, dir, len, mid, 15 * s, 8.5, w));
+	makevectors([0, target.v_angle_y, 0]);
+	side = v_right;
+	for (i = -1; i <= 1; i += 2)
+	{
+		mid_z = z - 33 * s;
+		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (11 * i), 18 * s, 3.5, w));
+		mid_z = low + 4;
+		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (5 * i), 24 * s, 4, w));
+	}
+	return hit;
+};
+
+float(entity p, vector a, vector b) Stick_Clear =
+{
+	// World, grates and solid props, ignoring the movement hulls tested above.
+	tracebox(a, '-1 -1 -1', '1 1 1', b, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, p);
+	return !trace_startsolid && !trace_allsolid && trace_fraction == 1;
+};
+
+// One short list per step; do not visit the entire lobby at every angle.
+// Interpolate the target too, but never invent a path across a warp or respawn.
+.vector stick_lastpos;
+float stick_active_until;
+entity stick_target[QP_NET_SLOTS];
+vector stick_motion[QP_NET_SLOTS];
+float stick_count;
+float(entity p, vector chest, float dt) Stick_Nearby =
+{
+	local float i, travel, dist, interval;
+	local entity e;
+	local vector d, motion;
+	stick_count = travel = 0;
+	// Pad for one torso height and the two bounded per-frame movements.
+	dist = Stick_Length(p.weapon) + 64 + 2 * 64;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		e = edict_num(i);
+		if (!e.run_inserver || e == p || time < e.stick_hitnext) continue;
+		d = e.origin - chest;
+		if (d * d > dist * dist) continue;
+		if (!Stick_Playing(e)) continue;
+		interval = time - e.stick_lasttime;
+		motion = e.origin - e.stick_lastpos;
+		if (interval <= 0 || interval > 0.15 || motion * motion > 64 * 64 || e.stick_lastportal != e.run_portalx)
+			motion = '0 0 0';
+		else motion *= min(1, dt / interval);
+		travel = max(travel, vlen(motion));
+		stick_target[stick_count] = e;
+		stick_motion[stick_count] = motion;
+		stick_count += 1;
+	}
+	return travel;
+};
+
+void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
+{
+	local vector grip, dir, tangent, point, push;
+	local float angle, len, i, best, hit, speed;
+	local entity target, victim;
+	angle = Stick_Yaw(age, p.stick_alt);
+	makevectors([0, look_y, 0]);
+	grip = chest + v_forward * STICK_HAND + v_right * Stick_Right(angle);
+	makevectors([look_x, look_y + angle, 0]);
+	dir = v_forward;
+	tangent = p.stick_alt ? v_right : -v_right;
+	len = Stick_Length(p.weapon) - STICK_HAND;
+	best = STICK_MISS;
+	victim = world;
+	for (i = 0; i < stick_count; i += 1)
+	{
+		target = stick_target[i];
+		point = target.origin - stick_motion[i] * (1 - f);
+		hit = Stick_Body(target, point, grip, dir, len, p.weapon);
+		if (hit >= best) continue;
+		if (!Stick_Clear(p, chest, grip)) return;
+		if (!Stick_Clear(p, grip, grip + dir * hit)) continue;
+		best = hit;
+		victim = target;
+	}
+	if (!victim) return;
+	p.stick_drive = 0;
+	p.vbsp_weaponmode = TRUE;
+	victim.stick_hitnext = time + 2;
+	point = grip + dir * best;
+	// The tangent, not the attacker-to-target vector, determines the launch.
+	// A little follow-through and loft. Only the ragdoll gets this impulse.
+	speed = p.weapon == FS_WEAPON_ADMINSTICK ? 485 : (p.weapon == FS_WEAPON_BAT ? 415 : 340);
+	push = normalize(tangent + [dir_x, dir_y, 0] * 0.32) * speed + [0, 0, speed * 0.59];
+	Stick_Cue(p, victim, point);
+	Pose_SendCrash(victim, victim.origin + [0, 0, victim.mins_z], '0 0 0', push, speed, TRUE);
+	if (cvar("developer") >= 2) print(sprintf("stick: hit %g -> %g at %.3f yaw %.1f distance %.1f push %v\n",
+		num_for_edict(p), num_for_edict(victim), age, angle, best, push));
+};
+
+vector(entity p) Stick_Chest = { return p.origin + [0, 0, p.maxs_z - 17]; };
+
+// Resample the drive in order, even if the server ran several ticks between
+// packets. About 3 units per tip step; never sweep across a teleport or hitch.
+void(entity p) Stick_Step =
+{
+	local vector chest, look, delta, turn;
+	local float age, end, start, steps, i, t, f, len, travel;
+	age = time - p.stick_start;
+	if (age <= p.stick_sample) return;
+	chest = Stick_Chest(p);
+	look = [Stick_Pitch(p.v_angle_x), p.v_angle_y, 0];
+	delta = chest - p.stick_prev;
+	turn = look - p.stick_look;
+	turn_y -= 360 * floor((turn_y + 180) / 360);
+	if (p.run_portalx != p.stick_portal || age > STICK_SWING || age - p.stick_sample > 0.15 ||
+	    delta * delta > 64 * 64 || fabs(turn_y) > 90)
+	{
+		p.stick_drive = 0;
+		return;
+	}
+	if (age >= STICK_WINDUP)
+	{
+		start = max(p.stick_sample, STICK_WINDUP);
+		end = min(age, STICK_WINDUP + STICK_DRIVE);
+		len = Stick_Length(p.weapon) - STICK_HAND;
+		travel = Stick_Nearby(p, chest, age - p.stick_sample);
+		travel += vlen(delta) + (vlen(turn) + (end - start) * (2 * STICK_ANGLE / STICK_DRIVE)) * 0.017454 * len;
+		steps = stick_count ? bound(1, ceil(travel / 3), 128) : -1;
+		for (i = (p.stick_sample < STICK_WINDUP ? 0 : 1); i <= steps && p.stick_drive; i += 1)
+		{
+			t = start + (end - start) * (i / steps);
+			f = (t - p.stick_sample) / (age - p.stick_sample);
+			Stick_Sample(p, p.stick_prev + delta * f, p.stick_look + turn * f, t, f);
+		}
+		if (age >= STICK_WINDUP + STICK_DRIVE) p.stick_drive = 0;
+	}
+	p.stick_sample = age;
+	p.stick_prev = chest;
+	p.stick_look = look;
+};
+
+void() Stick_Advance =
+{
+	local entity p;
+	local float i;
+	local int mask;
+	local vector f, r, u;
+	if (time > stick_active_until) return;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (!p.stick_drive) continue;
+		if (p.weapon != p.stick_drive || !Stick_Playing(p))
+		{
+			p.stick_drive = 0;
+			continue;
+		}
+		if (!Stick_Allowed(p))
+		{
+			p.stick_drive = 0;
+			continue;
+		}
+		f = v_forward; r = v_right; u = v_up;
+		mask = p.hitcontentsmaski;
+		p.hitcontentsmaski = CONTENTBITS_POINTSOLID | CONTENTBIT_MONSTERCLIP;
+		Stick_Step(p);
+		p.hitcontentsmaski = mask;
+		v_forward = f; v_right = r; v_up = u;
+	}
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (!p.run_inserver) continue;
+		if (!Stick_Playing(p)) { p.stick_lasttime = 0; continue; }
+		p.stick_lastpos = p.origin;
+		p.stick_lasttime = time;
+		p.stick_lastportal = p.run_portalx;
+	}
+};
+
+void(entity p) SV_StickFrame =
+{
+	if (!Stick_Allowed(p))
+	{
+		p.stick_drive = p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
+		return;
+	}
+	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3)) return;
+	if (!Stick_Playing(p)) return;
+	p.vbsp_nextshot = time + STICK_SWING;
+	p.vbsp_weaponmode = FALSE;
+	p.vbsp_shots += 1;
+	stick_active_until = time + STICK_SWING;
+	p.stick_drive = p.weapon;
+	p.stick_alt = p.button3;
+	p.stick_start = time;
+	p.stick_portal = p.run_portalx;
+	p.stick_sample = 0;
+	p.stick_prev = Stick_Chest(p);
+	p.stick_look = [Stick_Pitch(p.v_angle_x), p.v_angle_y, 0];
+	SV_WeaponEvent(p, p.stick_alt ? FS_WEV_ALT : FS_WEV_FIRE);
+	Stick_Cue(p, world, p.stick_prev);
+};

@@ -78,6 +78,38 @@ class RagdollManTest(unittest.TestCase):
         self.assertLessEqual(max(abs(y) for x, y, z in pts), 16)
         self.assertLess(max(z for x, y, z in pts) + 24, 69)
 
+    def test_stick_audio(self):
+        import tempfile
+        import wave
+        import stick_sounds
+        import struct
+        listing = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
+        explicit = shipguard.ps_strings(shipguard.ps_array(listing, 'ShipGameFiles'))
+        with tempfile.TemporaryDirectory() as tmp:
+            for cue, level, duration in [(stick_sounds.swing, .87, .38), (stick_sounds.homerun, .92, 1.08)]:
+                name = cue.__name__ + '.wav'
+                path = ROOT / 'ftesurf/sound/ragman' / name
+                rel = path.relative_to(ROOT).as_posix()
+                self.assertIn(rel, explicit)
+                self.assertTrue(updatefeed.managed(rel))
+                output = Path(tmp) / name
+                stick_sounds.render(output, cue, level)
+                with wave.open(str(path)) as wav, wave.open(str(output)) as generated:
+                    self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()), (1, 2, 22050))
+                    count = round(duration * 22050)
+                    self.assertEqual(wav.getnframes(), count)
+                    samples = struct.unpack(f'<{count}h', wav.readframes(count))
+                    expected = struct.unpack(f'<{count}h', generated.readframes(count))
+                    self.assertLessEqual(max(abs(a-b) for a, b in zip(samples, expected)), 1)
+                    self.assertEqual((samples[0], samples[-1]), (0, 0))
+                    self.assertTrue(24000 < max(map(abs, samples)) < 31500)
+                    peak = max(range(count), key=lambda i: abs(samples[i])) / 22050
+                    if cue == stick_sounds.swing:
+                        self.assertTrue(.09 < peak < .25)
+                    else:
+                        self.assertLess(peak, .05)
+                        self.assertGreater(max(map(abs, samples[11025:])), 650)  # ringing tail
+
     def test_robot_oil(self):
         from ragman_fx import oil
         listing = (ROOT/'src/release/release.ps1').read_text()

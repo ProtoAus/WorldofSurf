@@ -21,6 +21,10 @@
 
 ## next
 
+### P2447 Swing for the fences
+- Your wooden stick unlock also gives you a baseball bat. Type bat for a short, hard swing or stick for the longer reach. The admin stick is now a shorter jousting lance.
+- The swing itself connects. Left and right click send the ragdoll in opposite directions. Nearby players hear the whoosh and a ringing crack on contact. Nobody takes damage or loses speed, and timed runs stay protected.
+
 ### P2446 Smoother runs on busy maps
 - Vulkan prepares more effects while loading, skips empty scenery batches and draws missing branch shadows on some trees.
 - Returning to an area can reuse collision shapes for large props. Falling snow also skips repeat visibility checks without thinning the flakes.

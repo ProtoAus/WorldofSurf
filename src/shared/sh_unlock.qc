@@ -208,7 +208,7 @@ string(float id) Unl_Blurb =
 	if (id == 2) return "A paper crown in your own party colour.";
 	if (id == 3) return "A Christmas gift. Yours to keep, all year round.";
 	if (id == DUNCE_CAP) return "A pointy paper hat. Try not to hit the ceiling.";
-	if (id == WOODEN_STICK) return "Type stick. Swing with either mouse button.";
+	if (id == WOODEN_STICK) return "Type stick or bat. Swing with either button.";
 	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
 	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");

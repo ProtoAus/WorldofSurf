@@ -122,9 +122,36 @@
 // Exact IDs below 64: *held reserves bits 6+ for variants and reloads.
 #define FS_WEAPON_STICK 3
 #define FS_WEAPON_ADMINSTICK 5
-float(float w) Stick_IsWeapon = { return w == FS_WEAPON_STICK || w == FS_WEAPON_ADMINSTICK; };
-float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 320 : 160; };
+#define FS_WEAPON_BAT 6
+float(float w) Stick_IsWeapon = { return w == FS_WEAPON_STICK || w == FS_WEAPON_ADMINSTICK || w == FS_WEAPON_BAT; };
+// Nominal straight reach from the body, including the hand, not from the camera.
+float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 160 : (w == FS_WEAPON_BAT ? 72 : 112); };
+#define STICK_HAND 14
+#define STICK_WINDUP 0.13
+#define STICK_DRIVE 0.24
 #define STICK_SWING 0.65
+#define STICK_ANGLE 62
+// One clock for the striking edge, the robot wrist and the first-person view.
+// Primary starts on the right (-yaw) and drives left. Recovery cannot score.
+float(float age, float alt) Stick_Yaw =
+{
+	local float t;
+	if (age <= 0 || age >= STICK_SWING) return 0;
+	if (age < STICK_WINDUP)
+	{
+		t = age / STICK_WINDUP;
+		t = -t * t * (3 - 2 * t);
+	}
+	else if (age <= STICK_WINDUP + STICK_DRIVE) t = 2 * (age - STICK_WINDUP) / STICK_DRIVE - 1;
+	else
+	{
+		t = (STICK_SWING - age) / (STICK_SWING - STICK_WINDUP - STICK_DRIVE);
+		t = t * t * (3 - 2 * t);
+	}
+	return (alt ? -STICK_ANGLE : STICK_ANGLE) * t;
+};
+float(float pitch) Stick_Pitch = { return bound(-58, pitch - 360 * floor((pitch + 180) / 360), 58); };
+float(float yaw) Stick_Right = { return 8 - 0.06 * yaw; };
 #define PG_MODEL_ROOT "models/weapons/v_portalgun"
 #define PG2_MODEL_ROOT "models/ftesurf/pg2/v_portalgun"
 float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON_PORTALGUN2; };
@@ -242,6 +269,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define TAS_EV_JPLAN 59      // P1449: Jargon's route from a guide run (tas autosurf <demo> plan), drawn and edited (cl_jargon.qc)
 #define TAS_EV_UPLIST 61     // P1696: a TAS run this game finished, for the Upload tab (SV_TASUpList, cl_tasupload.qc)
 #define TAS_EV_UPNEW 62      // P1712: the run SV_TASUpNote just noted, for the upload offer (cl_tasupload.qc TASUp_NewEvent)
+#define STICK_EV_SOUND 65    // _bat=1: attacker, target (0 = whoosh), position
 #define QP_EV_CRASH 63       // _qcrash=1: slot, origin, normal, entry velocity, yaw, loss
 #define QP_NET_LIFE 3.4
 #define QP_NET_SLOTS 32

@@ -323,6 +323,8 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/impact3.wav'
     'ftesurf/sound/ragman/spark1.wav'
     'ftesurf/sound/ragman/spark2.wav'
+    'ftesurf/sound/ragman/swing.wav'
+    'ftesurf/sound/ragman/homerun.wav'
     'ftesurf/scripts/ragman.doll'
     # P2251: authored descriptors and rigs only; cfg/quake_player.cfg is covered by $ShipGlobs.
     'ftesurf/models/wos_quake/avatar.md5'

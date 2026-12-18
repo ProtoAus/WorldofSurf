@@ -342,6 +342,7 @@ void() StartFrame =
 	SV_SbGateFrame();               // P2305: after the latch it reads
 	SV_RateLift();                  // P1939: released clients' old default rate
 	Pose_Frame();                   // Patch 383: spectator counts and the publish gap
+	Stick_Advance();                 // active drives advance without waiting for another usercmd
 	Pose_SpecBy();                  // Patch 429: who watches whom, after the counts
 	SV_RunKeyFrame();               // P1821: everyone's run and stage for the player lists
 	SV_SpecPublish();               // Patch 382: reads what Lobby_Frame just cached

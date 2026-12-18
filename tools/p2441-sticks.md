@@ -12,30 +12,45 @@ inventory (page 2 by default), or type `stick`. This is a prop, not a badge or
 permanent equipment slot. Offline practice still works. It never grants
 admin-stick access.
 
-Use `stick` or `adminstick` in the console (also `give weapon_stick` or
-`give weapon_adminstick`). `drop` puts it away. With the normal weapon mouse
-controls, left and right click swing in opposite directions. Aim at a player:
-contact is a forward trace on the swing, not a sweep through the scenery.
+The same unlock gives two choices: `bat` (baseball bat, 72 units) and `stick`
+(long wooden stick, 112 units, also `longstick`). `adminstick` is the separate
+160-unit jousting lance. `give weapon_bat` etc. work too. `drop` puts it away.
+The lengths are nominal straight reach from the body, not distances between
+player centres. You can clip a shoulder with the end of the barrel.
 
-A non-lobby listen host can use both. Dedicated servers deny admin sticks by
+Left click swings from right to left, right click the reverse. After 130 ms
+of wind-up the server sweeps the weapon for 240 ms, not during recovery.
+It checks the hull, then head, torso, arms and legs with simple hitboxes.
+These follow position, facing and duck height, not each client skin's animated
+bones. The first contact launches a **visual ragdoll** along the swing. No
+health, physical velocity, camera, run or map changes. A player can't be
+knocked again for two seconds. Timed runners don't swing or receive hits.
+
+The server sends the whoosh and confirmed whack to nearby players. Both are
+original sounds shipped with the game. `cl_weapon_sfx 0` mutes them and
+`sfx_lobby 0` mutes other players' swings. `cl_ragdoll_remote_crashes 0`
+disables the launch without silencing the strike.
+
+A non-lobby listen host can use all three. Dedicated servers deny admin sticks by
 default. To allow one linked account, set `sv_adminstick_account` in the
 server configuration to the lowercase SHA-256 hex digest of the **lowercase
 public-key hex text** for that account (ASCII, no trailing newline). Use only
 a verified public key, never a private key, nickname, badge or network address.
 Clear the setting to revoke access. It grants no other privileges.
 
-## Two-client check
+## Multiplayer check
 
 1. On a disposable server, enable remote player ragdolls on the viewing client.
-   Stand two untimed, walking players 100 units apart. The second client should
-   see the held staff. Hit with each button at least two seconds apart. Look
-   for opposite swings and two remote ragdolls, unchanged target health and
-   movement. The target keeps playing normally, without a forced camera cut.
+   Face +X. Place the victim 57 units ahead and 37 to the right, off the
+   crosshair, and a third player nearby. Hit with the bat in both directions
+   at least two seconds apart. Each should hear one whoosh, then one whack,
+   and see the launch in opposite directions. Try a miss (only the whoosh).
+   Check your own launches in third person. The camera should not cut.
 2. Check a solid wall blocks the contact, and a quick repeat doesn't spawn a
    second ragdoll. Check both `give adminstick` and `cmd weapon 5` are refused
    on an unauthorized client, including one connected over loopback TCP/IP.
-3. With an authorized player, check a 238-unit gap: the ordinary stick misses,
-   the admin stick hits. Both miss at 370. The reaches are 160 and 320 units
-   to the hull. Revoke authorization while equipped and check it drops.
+3. With an authorized player, check a 145-unit gap: the ordinary stick misses,
+   the lance hits. Both miss at 190. At 102 the bat misses and the long stick
+   hits. Revoke authorization while equipped and check it drops.
 4. An active timed runner must neither be a target nor see stick ragdolls.
    Existing ragdoll settings still apply. A hit never deals map or player damage.

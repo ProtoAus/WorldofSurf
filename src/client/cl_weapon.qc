@@ -106,6 +106,7 @@ void() WP_Register =
 	registercommand("knife"); registercommand("usp");
 	registercommand("scout"); registercommand("glock");
 	registercommand("stick"); registercommand("adminstick");
+	registercommand("bat"); registercommand("longstick");
 	registercommand("portalgun"); registercommand("portalgun2"); registercommand("portalgun_clear");
 	registercommand("portalgun_floor");
 	registercvar("cl_portalgun_offset_z", "-2", CVAR_ARCHIVE);
@@ -780,18 +781,53 @@ void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
 	trim = w == FS_WEAPON_ADMINSTICK ? '1 0.76 0.12' : '0.95 0.72 0.44';
 	wood = w == FS_WEAPON_ADMINSTICK ? '0.5 0.15 0.09' : '0.64 0.36 0.15';
 	dir *= scale;
-	tip = grip + dir * (Stick_Length(w) - 8);
+	tip = grip + dir * (Stick_Length(w) - STICK_HAND);
+	if (w == FS_WEAPON_BAT)
+	{
+		// Turned ash: knob, wrapped handle, red tape, flare, striped barrel and end grain.
+		wood = '0.97 0.71 0.42'; trim = '0.86 0.09 0.04';
+		Stick_Band(grip - dir * 7, grip - dir * 5, edge * 1.45, 1, wood, alpha);
+		Stick_Band(grip - dir * 5, grip + dir * 12, edge, 1, '0.15 0.10 0.08', alpha);
+		Stick_Band(grip + dir * 12, grip + dir * 14, edge, 1, trim, alpha);
+		Stick_Band(grip + dir * 14, tip - dir * 22, edge, 2.05, wood, alpha);
+		Stick_Band(tip - dir * 22, tip - dir * 7, edge * 2.05, 1, wood, alpha);
+		Stick_Band(tip - dir * 7, tip - dir * 5, edge * 2.05, 1, trim, alpha);
+		Stick_Band(tip - dir * 5, tip - dir * 1.5, edge * 2.05, 1, wood, alpha);
+		Stick_Band(tip - dir * 1.5, tip, edge * 2.05, 0.72, wood * 0.72, alpha);
+		return;
+	}
+	if (w == FS_WEAPON_ADMINSTICK)
+	{
+		// Flared guard, lacquered shaft and a blunt gold button.
+		Stick_Band(grip - dir * 9, grip + dir * 6, edge, 1, '0.21 0.10 0.06', alpha);
+		Stick_Band(grip + dir * 6, grip + dir * 12, edge * 4.5, 0.46, trim, alpha);
+		Stick_Band(grip + dir * 12, tip - dir * 10, edge * 2.07, 0.48, wood, alpha);
+		Stick_Band(tip - dir * 10, tip - dir * 3, edge, 1.48, trim, alpha);
+		Stick_Band(tip - dir * 3, tip, edge * 1.48, 0.55, trim, alpha);
+		return;
+	}
 	Stick_Band(grip - dir * 8, grip + dir * 6, edge, 1, '0.19 0.11 0.07', alpha);
 	Stick_Band(grip + dir * 6, grip + dir * 8, edge, 1, trim, alpha);
 	Stick_Band(grip + dir * 8, tip - dir * 6, edge, 0.76, wood, alpha);
 	Stick_Band(tip - dir * 6, tip, edge * 0.76, 1, trim, alpha);
 };
 
-float(float age, float alt) Stick_Arc =
+// Both sounds are server events, not viewmodel effects. A hidden gun, freecam
+// or an opted-out ragdoll must not silence (or double up) a nearby hit.
+void() Stick_SoundEvent =
 {
-	local float t;
-	t = bound(0, age / STICK_SWING, 1);
-	return sin(t * 3.141593) * sin(t * 6.283185) * (alt ? -1 : 1);
+	local float owner, victim, volume;
+	local vector pos;
+	owner = readbyte(); victim = readbyte();
+	pos_x = readfloat(); pos_y = readfloat(); pos_z = readfloat();
+	if (owner < 1 || owner > QP_NET_SLOTS || victim > QP_NET_SLOTS) return;
+	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	if (owner != player_localnum + 1 && !cvar("sfx_lobby")) return;
+	volume = bound(0, cvar("cl_weapon_sfx"), 1);
+	if (!volume) return;
+	if (victim) pointsound(pos, "ragman/homerun.wav", volume, 0.8);
+	else pointsound(pos, "ragman/swing.wav", volume * 0.62, 1);
+	if (cvar("developer") >= 2) print(sprintf("stick: sound %g -> %g at %v\n", owner, victim, pos));
 };
 
 void(float w, float seq) WP_Stick =
@@ -809,17 +845,16 @@ void(float w, float seq) WP_Stick =
 		wp_sequence = seq;
 		wp_animat = cltime;
 		wp_shots += 1;
-		if (seq & 4) localsound("ragman/impact1.wav", VM_Cvar("cl_weapon_sfx"));
 	}
 	if (cvar("r_drawviewmodel") <= 0) return;
-	arc = Stick_Arc(cltime - wp_animat, seq & 1);
+	arc = Stick_Yaw(cltime - wp_animat, seq & 1) / STICK_ANGLE;
 	side = VM_Cvar("cl_viewweapon_left") ? -1 : 1;
 	lift = w == FS_WEAPON_ADMINSTICK ? 0.48 : 0.28;
 	savef = v_forward; saver = v_right; saveu = v_up;
 	makevectors(getproperty(VF_ANGLES));
 	eye = getproperty(VF_ORIGIN);
-	grip = eye + v_forward * 11 + v_right * (side * 6 + arc * 5) - v_up * 7;
-	dir = normalize(v_forward + v_right * (side * 0.19 + arc * 1.25) + v_up * (lift - fabs(arc) * 0.35));
+	grip = eye + v_forward * 11 + v_right * (side * 6 - arc * 5) - v_up * 7;
+	dir = normalize(v_forward + v_right * (side * 0.19 - arc * 1.5) + v_up * (lift - fabs(arc) * 0.35));
 	Stick_Draw(w, grip, dir, 0.68, 1);
 	v_forward = savef; v_right = saver; v_up = saveu;
 };
@@ -1389,7 +1424,7 @@ float() WP_Command =
 	if (!strcmp(cmd, "slot3")) { localcmd("knife\n"); return TRUE; }
 	giving = !strcmp(cmd, "give");
 	if (!strcmp(cmd, "knife") || !strcmp(cmd, "usp") || !strcmp(cmd, "scout") || !strcmp(cmd, "glock") ||
-	    !strcmp(cmd, "stick") || !strcmp(cmd, "adminstick"))
+	    !strcmp(cmd, "stick") || !strcmp(cmd, "adminstick") || !strcmp(cmd, "bat") || !strcmp(cmd, "longstick"))
 	{
 		if (strcmp(argv(1), "")) return TRUE;
 		arg = cmd;
@@ -1405,7 +1440,8 @@ float() WP_Command =
 	if (!strcmp(arg, "usp")) w = FS_WEAPON_USP;
 	if (!strcmp(arg, "scout")) w = FS_WEAPON_SCOUT;
 	if (!strcmp(arg, "glock")) w = FS_WEAPON_GLOCK;
-	if (!strcmp(arg, "stick")) w = FS_WEAPON_STICK;
+	if (!strcmp(arg, "stick") || !strcmp(arg, "longstick")) w = FS_WEAPON_STICK;
+	if (!strcmp(arg, "bat")) w = FS_WEAPON_BAT;
 	if (!strcmp(arg, "adminstick")) w = FS_WEAPON_ADMINSTICK;
 	if (!giving)
 	{
@@ -1417,7 +1453,7 @@ float() WP_Command =
 	if (!w || strcmp(argv(2), ""))
 	{
 		if (giving) return FALSE;
-		print("surf_weapon knife|usp|scout|glock|stick|adminstick (or give weapon_glock / give scout)\n");
+		print("surf_weapon knife|usp|scout|glock|bat|stick|adminstick (or give weapon_glock / give scout)\n");
 		return TRUE;
 	}
 	WP_CancelKnifeChoice();

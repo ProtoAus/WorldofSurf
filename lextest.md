@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2447 — bat, stick and lance (next update)
+
+- Try `bat`, `longstick` and (if authorized) `adminstick`. Stand a little off-centre and try one swing each way, at least two seconds apart. Check the last part of `tools/p2441-sticks.md` with another player in a lobby. Does the contact line up with the hand? Do the whoosh, hit and metallic tail balance well over surf sounds on headphones? Check the tumble from each side and against a wall.
+
 ## P2445 — wooden stick (next update)
 
 - In an updated lobby, check a linked player with a Story medal gets the stick. On another test account without a medal, give it via Accounts → Inventory / badges → Manage… → Give Wooden stick. Try Draw stick on the in-game card or click the item on page two. Check drag still moves it without drawing.

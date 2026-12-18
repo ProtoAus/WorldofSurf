@@ -33,6 +33,8 @@ void(entity e, vector travel, float dt) RM_Drift;
 float(float w) WP_LegacyGun;
 void(entity e, float visible) RM_Equip;
 void(entity e, float pitch) RM_Grip;
+float(float slot) QP_RemoteHidesBody;
+.float qr_batted; // an authoritative stick launch, not a fail echo or a wall crash
 void(entity e) RM_ShowProp;
 void(entity modelent, entity body, float slot) PG_AddBody;
 float(entity body, vector feet) PG_CarryPose;
@@ -409,12 +411,13 @@ void() QP_Refresh =
 		// P2285 _qall: receive crashes and shots for every player, including House wearers.
 		if (checkbuiltin(setlocaluserinfo))
 		{
+			setlocaluserinfo(0, "_bat", "1"); // sound reader, independent of visual settings
 			setlocaluserinfo(0, "_qmd5", "0");
 			setlocaluserinfo(0, "_qmd5v2", want ? "1" : "0");
 			setlocaluserinfo(0, "_qall", want ? "1" : "0");
 		}
-		else localcmd(want ? "setinfo _qmd5 0\nsetinfo _qmd5v2 1\nsetinfo _qall 1\n"
-		                   : "setinfo _qmd5 0\nsetinfo _qmd5v2 0\nsetinfo _qall 0\n");
+		else localcmd(want ? "setinfo _bat 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 1\nsetinfo _qall 1\n"
+		                   : "setinfo _bat 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 0\nsetinfo _qall 0\n");
 	}
 	if (qp_mi) QP_WarmBlood();
 	want = (want && cvar("cl_ragdoll_remote_crashes")) ? 1 : 0;
@@ -1032,10 +1035,28 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	lever -= normal * (lever * normal);
 	if (vlen(lever) > 15) lever = normalize(lever) * 15;
 	swing = crossproduct(lever, recoil) / 210 + crossproduct(carry, normal) / 105;
+	if (doll.qr_batted)
+	{
+		// The server already chose the launch vector. Don't apply wall-slide
+		// damping; give the chest a little end-over-end rotation instead.
+		carry = velocity;
+		if (vlen(carry) > 600) carry = normalize(carry) * 600;
+		slide = [carry_x, carry_y, 0];
+		chest = carry + slide * 0.28;
+		swing = crossproduct('0 0 1', carry) / 72;
+	}
 	if (vlen(swing) > 6) swing = normalize(swing) * 6;
 	skel_ragupdate(doll, sprintf("impulse %g %g %g", carry_x, carry_y, carry_z), 0);
 	skel_ragupdate(doll, sprintf("impulsebody chest %g %g %g %g %g %g",
 	                              chest_x, chest_y, chest_z, swing_x, swing_y, swing_z), 0);
+	if (doll.qr_batted)
+	{
+		// Lead with the chest, trail the boots. A uniform velocity alone
+		// translates the entire figure almost upright until it lands.
+		slide = carry - slide * 0.55;
+		skel_ragupdate(doll, sprintf("impulsebody %s %g %g %g", qp_ragman ? "lshin" : "leftshin", slide_x, slide_y, slide_z), 0);
+		skel_ragupdate(doll, sprintf("impulsebody %s %g %g %g", qp_ragman ? "rshin" : "rightshin", slide_x, slide_y, slide_z), 0);
+	}
 	// Start one short-circuit budget per wreck, including fail drops.
 	if (qp_ragman)
 	{
@@ -2129,6 +2150,7 @@ void(float liveview) QP_SelfFrame =
 			}
 		}
 	}
+	if (QP_RemoteHidesBody(player_localnum + 1)) return;
 	if (!chase && !qp_house) RM_Legs();
 	if (Xmas_HatOn(player_localnum)) Xmas_HatQuake(qp_self);   // P2287
 	PG_AddBody(qp_self, qp_self, player_localnum + 1);

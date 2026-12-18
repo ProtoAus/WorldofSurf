@@ -102,16 +102,23 @@ entity(float slot, vector org, vector normal, vector vel, float yaw, float loss)
 
 void() QP_RemoteEvent =
 {
-	local float slot, yaw, loss;
+	local float slot, yaw, loss, stick;
 	local vector org, normal, vel;
+	local entity scene;
 	// Consume the complete packet even while opting out or changing maps.
 	slot = readbyte();
 	org_x = readfloat(); org_y = readfloat(); org_z = readfloat();
 	normal_x = readfloat(); normal_y = readfloat(); normal_z = readfloat();
 	vel_x = readfloat(); vel_y = readfloat(); vel_z = readfloat();
 	yaw = readfloat(); loss = readfloat();
-	if (!cvar("cl_ragdoll_remote_crashes") || slot == player_localnum + 1 || !(loss >= 85)) return;
-	QP_SceneSpawn(slot, org, normal, vel, yaw, loss);
+	// Only stick hits send a zero normal over the network. The hitter,
+	// victim and nearby viewers share this seed. Never move the real camera.
+	stick = (normal == '0 0 0');
+	if (!cvar("cl_ragdoll_remote_crashes") || !(loss >= 85)) return;
+	if (!stick && slot == player_localnum + 1) return;
+	if (stick && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	scene = QP_SceneSpawn(slot, org, normal, vel, yaw, loss);
+	if (scene) scene.qr_batted = stick;
 };
 
 // Hide the live runner for two seconds even if they have already moved
@@ -199,6 +206,8 @@ float(entity e) QP_RemoteStart =
 	if (!QP_RagStart(e, QP_DOLL, e.qr_pose)) return FALSE;
 	e.qr_blend = QP_ImpactWall(e, e.qr_normal, point, hit_ok, e.qr_blend);
 	QP_SeedDoll(e, e.qr_normal, e.qr_vel, force, point, hit_ok, e.qr_blend);
+	if (e.qr_batted && cvar("developer") >= 2)
+		print(sprintf("stick: launched slot %g with %v\n", e.qr_slot, e.qr_vel));
 	QP_CrashHat(e, e.qr_normal != '0 0 0');
 	if (qp_bodymi)
 	{
@@ -226,7 +235,8 @@ void(float visible) QP_RemoteFrame =
 		e = qp_remote[i];
 		if (!e) continue;
 		// P2294: cl_ragdoll_remote_crashes 0 drops other players' scenes, not your own fail body
-		if (!cvar("cl_ragdoll_remote_crashes") && e.qr_slot != player_localnum + 1) { QP_RemoteFree(i); continue; }
+		if (e.qr_batted && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) { QP_RemoteFree(i); continue; }
+		if (!cvar("cl_ragdoll_remote_crashes") && (e.qr_batted || e.qr_slot != player_localnum + 1)) { QP_RemoteFree(i); continue; }
 		age = cltime - e.qr_born;
 		if (age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (age < 0) { QP_RemoteFree(i); continue; }

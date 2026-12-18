@@ -537,7 +537,7 @@ void() MSet_Audio =
 	r = MSet_Slider("set_rampstereo", "set_stereo_less", "set_stereo_more", cy, v, 20,
 	                v > 0 ? sprintf("%g%%", max(1, floor(v * 100 + 0.5))) : "Centred", MSet_RampStereo);
 	if (r) MSet_RampStereo(v + r * 0.05);
-	cy = MSet_FilterRow("Other surfers", "Hear nearby surfers' slides, and who you spectate", "sfx_lobby");
+	cy = MSet_FilterRow("Other surfers", "Hear nearby slides and swings, and who you spectate", "sfx_lobby");
 	hit = MSet_Seg("set_lobbysfx", cy, "off|on", cvar("sfx_lobby") != 0);
 	if (hit >= 0) MM_Seta("sfx_lobby", ftos(hit));
 	cy = MSet_FilterRow("Menu sounds", "Hover ticks, clicks and flights", "milk_sfx");
