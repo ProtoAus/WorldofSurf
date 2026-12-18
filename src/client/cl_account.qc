@@ -31,15 +31,12 @@
   that somebody's link.  A digest with OUR opener is no use to them.
   (surfd/accounts.py has the cuts before this and what their reviews did.)
 
-  NO KEY BUT ENTER, ESC, DIGITS AND A CODE'S OWN LETTERS.  The first cut took
-  Tab for "I have a code", and Alt+Tab is how a player gets to the browser.
-  The prompt that comes up by itself and the wait for the browser take Enter
-  and Esc only, and the game keeps every other key.
+  The automatic prompt and the browser wait leave movement and Alt+Tab
+  alone. F5 explicitly switches either to twelve-character input. The wait
+  also has a button for that, below the existing address action (reopen
+  and copy). Neither click signs anything; consent is still a key.
 
-  ONE CLICK IS THE BOX'S (Patch 653): on the sign-in address while the box
-  waits for the browser, where it does what Enter does there, the page again
-  and the address on the clipboard.  It signs nothing; the consent is still a
-  key.  THE BOX HAS THE CURSOR ONLY IN A LINK THE PLAYER STARTED: from that
+  THE BOX HAS THE CURSOR ONLY IN A LINK THE PLAYER STARTED: from that
   Enter, through the wait and the number, until it ends or a click beside the
   box gives the mouse back (Enter in the wait takes it again).  Never for a
   typed code or a prompt, which a console line can raise: those took the keys
@@ -124,7 +121,7 @@ float  acct_ui_conf;        // the wait is for a CONFIRM: it is out, and cannot 
 float  acct_ui_copied;      // the sign-in address went to the clipboard
 float  acct_ui_opened;      // ...and the engine opened it in a browser
 float  acct_cl_old;         // the engine has no acct_sign: nothing here can link
-float  acct_ui_free;        // the prompt came up by itself: Enter and Esc are its, the rest the game's
+float  acct_ui_free;        // the automatic prompt leaves gameplay keys alone
 string acct_ui_go;          // the code of a start the lobby is still waiting on, zoned
 string acct_ui_key;         // ...and the opener this VM made for it: ACCT_KEYLEN hex, zoned
 string acct_pool;           // SHA-256 of everything Account_Stir was given: 64 hex, zoned
@@ -139,6 +136,7 @@ float  acct_ui_cur;         // waiting for the sign-in WITH the cursor: a click 
 float  acct_ui_mx, acct_ui_my;      // the cursor, from the engine's own moves
 vector acct_ui_bp, acct_ui_bs;      // the box
 vector acct_ui_lp, acct_ui_ls;      // ...and the address on it; no width, not drawn
+vector acct_ui_cp, acct_ui_cs;      // standalone code button, only during a browser wait
 float  acct_ui_had, acct_ui_said;   // what the developer lines last said: the claim, and whose address
 float  acct_ui_seen;        // the engine has said where the cursor is since the box took it
 
@@ -393,7 +391,7 @@ void() Account_Frame =
 	// The lobby ends a start at 600 s; this is for a lobby that went quiet.
 	if (acct_ui == ACCT_UI_GO)
 	if (cltime - acct_ui_t > ACCT_UI_GOLIFE)
-		Account_UiEnd(FALSE, "That took too long. Type link to start again.");
+		Account_UiEnd(FALSE, "That took too long. Open Player > Link Steam to retry.");
 
 	// Patch 653: the mouse is the box's in a link started here (acct_ui_cur, set
 	// by that Enter): the wait, the number, and the confirm's own wait.
@@ -510,7 +508,7 @@ void() Account_Backspace =
 	}
 };
 
-// The box is up and is NOT the keyboard's owner: Enter and Esc are its.
+// The box is up and is NOT the keyboard's owner: only Enter, Esc and F5 are its.
 float() Account_Light =
 {
 	if (acct_ui == ACCT_UI_GO)
@@ -575,6 +573,19 @@ float(vector p, vector sz) Account_Over =
 	return TRUE;
 };
 
+// A standalone sign-in is independent of the address we were polling.
+// Stop polling and discard the opener before taking any input. The existing
+// code path still requires a complete code and a separate confirmation.
+void() Account_EnterCode =
+{
+	if (acct_ui == ACCT_UI_GO)
+		localcmd("cmd link cancel\n");
+	Account_UiClose();
+	acct_ui_bad = 0;
+	Account_UiSet(ACCT_UI_CODE);
+	print("^5steam:^7 type the 12-character code into the box, then press Enter\n");
+};
+
 // A mouse button or the wheel, pressed while the box has the cursor.  -> it was
 // the box's: all of them are, so none runs a bind under a view that cannot turn.
 float(float scanx) Account_Click =
@@ -597,6 +608,12 @@ float(float scanx) Account_Click =
 		Account_Copy();
 		dprint(sprintf("steam: the address was clicked at %g,%g: browser %g, clipboard %g\n",
 		               acct_ui_mx, acct_ui_my, acct_ui_opened, acct_ui_copied));
+		return TRUE;
+	}
+	if (acct_ui == ACCT_UI_GO)
+	if (Account_Over(acct_ui_cp, acct_ui_cs))
+	{
+		Account_EnterCode();
 		return TRUE;
 	}
 	if (Account_Over(acct_ui_bp, acct_ui_bs))
@@ -667,6 +684,14 @@ float(float evtype, float scanx, float chary) Account_InputEvent =
 		return FALSE;
 	if (getkeybind(scanx) == "toggleconsole")
 		return FALSE;
+	if (scanx == K_F5)
+	if (acct_ui == ACCT_UI_PROMPT || acct_ui == ACCT_UI_GO)
+	{
+		if (slot >= 0)
+			acct_ui_ours[slot] = TRUE;
+		Account_EnterCode();
+		return TRUE;
+	}
 	if (Account_Light())
 	if (scanx != K_ESCAPE)
 	if (scanx != K_ENTER)
@@ -981,11 +1006,11 @@ float(string cmd) Account_ConsoleCommand =
 		else if (argv(1) == "soon")
 			Account_UiEnd(FALSE, "One at a time. Wait a few seconds.");
 		else if (argv(1) == "stale")
-			Account_UiEnd(FALSE, "That took too long. Type link to start again.");
+			Account_UiEnd(FALSE, "That took too long. Open Player > Link Steam to retry.");
 		else if (argv(1) == "gone")
-			Account_UiEnd(FALSE, "That sign-in link has ended. Type link to start again.");
+			Account_UiEnd(FALSE, "That sign-in ended. Open Player > Link Steam to retry.");
 		else if (argv(1) == "number")
-			Account_UiEnd(FALSE, "That is not the number on the page. Type link to start again.");
+			Account_UiEnd(FALSE, "That is not the number on the page. Retry in Player > Link Steam.");
 		else if (argv(1) == "later")
 			Account_UiEnd(FALSE, "The leaderboard cannot check that right now. Try again in a minute.");
 		else if (argv(1) == "server")
@@ -1035,7 +1060,7 @@ float(string cmd) Account_ConsoleCommand =
 	acct_ui_owed = 0;
 	acct_ui_free = FALSE;
 	Account_UiSet(ACCT_UI_PROMPT);
-	print("^5steam:^7 link box open. Close the console, then press ^3Enter^7 to link\n");
+	print("^5steam:^7 link box open. Close the console. Type your 12-character code or press ^3Enter^7 to sign in\n");
 	localcmd("cmd link\n");               // the lobby says where this install stands
 	return TRUE;
 };
@@ -1106,6 +1131,7 @@ void(vector scr) Account_Draw =
 	local string s, dots, k1, w1, k2, w2;
 
 	acct_ui_ls = '0 0 0';
+	acct_ui_cs = '0 0 0';
 	if (!acct_ui)
 		return;
 	if (acct_ui == ACCT_UI_PROMPT && av_open)
@@ -1126,7 +1152,7 @@ void(vector scr) Account_Draw =
 	if (acct_ui == ACCT_UI_PROMPT)
 		body = 5.9;
 	else if (acct_ui == ACCT_UI_GO)
-		body = 8.4;
+		body = 10.9;
 	else if (acct_ui == ACCT_UI_CODE)
 		body = 4.4;
 	else if (acct_ui == ACCT_UI_WAIT)
@@ -1156,16 +1182,16 @@ void(vector scr) Account_Draw =
 	{
 		HUD_Text([x + pad, y], "Rank your times under your Steam name.", lsz, SUI_THEME_TEXT, 1);
 		y = y + lsz * 1.6;
-		HUD_Text([x + pad, y], acct_ui_free ? "It takes about twenty seconds."
-		                                    : "Have a code from the sign-in page? Type it here.",
-		         lsz * 0.9, SUI_THEME_MUTED, 1);
+		HUD_Text([x + pad, y], acct_ui_free ? "Have a 12-character code? Press F5 to enter it."
+		                                    : "12-character code? Type it now or press F5.",
+		         lsz * 0.9, SUI_THEME_ACCENT, 1);
 		y = y + lsz * 1.9;
 		Account_Box([x + pad, y], [w - pad * 2, lsz * 2.1], ceil(lsz * 0.45),
 		            SUI_THEME_SELECTED, SUI_THEME_ACCENT, 1);
 		n = Font_Px(lsz * 1.1);
-		HUD_TextC([x + w * 0.5, y + (lsz * 2.1 - n) * 0.5], "Press Enter to link", n, SUI_THEME_TEXT, 1);
+		HUD_TextC([x + w * 0.5, y + (lsz * 2.1 - n) * 0.5], "Press Enter to open Steam sign-in", n, SUI_THEME_TEXT, 1);
 		k1 = "Enter";
-		w1 = "link";
+		w1 = "sign in";
 		if (acct_ui_free)
 			w2 = "later";
 	}
@@ -1206,18 +1232,28 @@ void(vector scr) Account_Draw =
 		y = y + lsz * 2.6;
 		HUD_Text([x + pad, y], strcat("Waiting for you to sign in", dots), lsz * 0.9, SUI_THEME_GOOD, 1);
 		y = y + lsz * 1.5;
-		HUD_Text([x + pad, y], "The page gives you a number to type here.", lsz * 0.9,
+		HUD_Text([x + pad, y], "Wait for your Steam name, then type the 4 digits.", lsz * 0.9,
 		         SUI_THEME_MUTED, 1);
 		y = y + lsz * 1.4;
 		HUD_Text([x + pad, y], acct_ui_cur ? "No page? Click the address above."
 		                                   : "No page? Press Enter to open it again.",
 		         lsz * 0.9, SUI_THEME_MUTED, 1);
+		y = y + lsz * 1.6;
+		acct_ui_cp = [x + pad, y];
+		acct_ui_cs = [w - pad * 2, lsz * 2.0];
+		hot = FALSE;
+		if (acct_ui_had && acct_ui_seen)
+			hot = Account_Over(acct_ui_cp, acct_ui_cs);
+		Account_Box(acct_ui_cp, acct_ui_cs, ceil(lsz * 0.4), hot ? SUI_THEME_CHIP : SUI_THEME_WELL,
+		            hot ? SUI_THEME_ACCENT : SUI_THEME_EDGE, 1);
+		HUD_TextC([x + w * 0.5, y + lsz * 0.5], "F5   Enter a 12-character code", lsz,
+		          hot ? SUI_THEME_TEXT : SUI_THEME_ACCENT, 1);
 		k1 = "Enter";
 		w1 = "open it again";
 	}
 	else if (acct_ui == ACCT_UI_CODE)
 	{
-		HUD_Text([x + pad, y], "Type the code from the sign-in page", lsz, SUI_THEME_TEXT, 1);
+		HUD_Text([x + pad, y], "Type the 12-character code from the sign-in page", lsz, SUI_THEME_TEXT, 1);
 		y = y + lsz * 1.8;
 		// ABCD EFGH JKLM, as the page shows it.
 		Account_Cells(x + w * 0.5, y, lsz * 1.2, acct_ui_buf, ACCT_CODELEN, 4, cltime - acct_ui_bad < 0.6);

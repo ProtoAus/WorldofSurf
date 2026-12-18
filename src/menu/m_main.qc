@@ -6702,6 +6702,9 @@ void() ui_steam_go =
 	print(sprintf("menu: Steam sign-in: joining %s, %g maps known, where the game asks for Enter\n",
 	              Lob_Addr(i), ms_count));
 	menu_screen = SCREEN_MAIN;      // what ESC out of the game comes back to
+	// An explicit sign-in overrides "Not now" or a previous lobby's prompt.
+	// Leave ordinary joins alone. The lobby still has to say we're unlinked.
+	localcmd("set _acct_prompted 0\n");
 	ui_name_skip = TRUE;
 	ui_connect(i);
 	ui_name_skip = FALSE;
@@ -6748,7 +6751,7 @@ void(vector screensize) screen_steam =
 	pick = ui_steam_pick();
 	waited = time - ui_steam_t0;
 	if (pick >= 0)
-		note = "You join a lobby, and the game asks you to press Enter there. That opens proto.bar in your browser, where you sign in on Steam's own page and are given a number to type back into the game. The game never sees your password.";
+		note = "In the lobby, press Enter to sign in through Steam in your browser. Type the 4 digits back in the game. Already have a 12-character code? Press F5 in the Link Steam box instead. The game never sees your password.";
 	else if (Lob_Count() == 0 && waited < 8)
 		note = "Looking for a lobby to sign in on...";
 	else

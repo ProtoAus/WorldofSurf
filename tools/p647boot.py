@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """p647boot.py -- the first-boot screens, driven as a player drives them.  (Patch 647)
 
-    python tools/p647boot.py --progs <dir with the three .dat> [--offline | --later]
+    python tools/p647boot.py --progs <dir with the three .dat> [--offline | --later | --retry]
 
 p615link's rig: a basedir of its own with NO consent file, surfd in this
 process, a lobby on a free port that heartbeats to it, one client.  The
@@ -16,15 +16,19 @@ The default path, as a new player who wants it all:
      through once)
   G  on the lobby the game's own box comes up, asking for Enter
 --later takes ESC on the offer instead: no join, and the game is told not to
-ask again this session.  --offline takes Enter on the terms' default button:
+ask again this session. --retry then explicitly chooses sign-in from the same
+screen, switches to code entry and completes a standalone browser sign-in.
+--offline takes Enter on the terms' default button:
 tier 1, no offer, nothing asked of the directory.
 Three screenshots are kept for looking at.  Exit 1 on any miss.
 """
 import argparse
+from contextlib import closing
 import pathlib
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -41,8 +45,10 @@ def main():
     ap.add_argument("--server", type=pathlib.Path, default=pathlib.Path("C:/FTEQuake/fteqwsv64.exe"))
     ap.add_argument("--output-dir", type=pathlib.Path)
     ap.add_argument("--map", default="bhop_eazy")
-    ap.add_argument("--offline", action="store_true")
-    ap.add_argument("--later", action="store_true")
+    flow = ap.add_mutually_exclusive_group()
+    flow.add_argument("--offline", action="store_true")
+    flow.add_argument("--later", action="store_true")
+    flow.add_argument("--retry", action="store_true")
     ap.add_argument("--previous-online", action="store_true",
                     help="seed the previous online tier; it must not grant the new permission")
     ap.add_argument("--blocked-consent", action="store_true",
@@ -66,6 +72,8 @@ def main():
     if a.blocked_consent and (a.previous_online or a.offline):
         ap.error("--blocked-consent needs a fresh online answer")
     tag = "blocked" if a.blocked_consent else "previous" if a.previous_online else "offline" if a.offline else "later" if a.later else "signin"
+    if a.retry:
+        tag = "retry"
     online_tier = int(re.search(r"^#define FS_TERMS_ONLINE (\d+)",
                                 (L.ROOT / "src/shared/sh_defs.qc").read_text(), re.M).group(1))
 
@@ -90,7 +98,7 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.bind(("127.0.0.1", 0))
             hport = probe.getsockname()[1]
-        web, _db = L.start_surfd(rig, hport, "127.0.0.1")
+        web, db_path = L.start_surfd(rig, hport, "127.0.0.1")
         # What a CLIENT asks the directory (the lobby's own heartbeats are not it).
         asked = []
         S = sys.modules["surfd"]
@@ -120,7 +128,8 @@ def main():
         si.wShowWindow = 4                      # shown, focus left alone (a minimised one may not draw)
         client = subprocess.Popen(
             [str(a.client), "-plugin", "-nobrowse", *common, "+set", "log_name", "p647cl",
-             "-window", "-nosound", "+set", "con_savehistory", "0", "+set", "cl_idlefps", "0",
+             "-window", "-nosound", "+set", "in_keyguard", "0",  # P1576: this fixture posts keys
+             "+set", "con_savehistory", "0", "+set", "cl_idlefps", "0",
              "+set", "cl_maxfps", "100", "+set", "rec_hid_upload", "0",
              # P823: an online answer turns updates on; never let it fetch the real feed
              # (the title menu's ten-minute recheck is forced and ignores autocheck).
@@ -304,7 +313,7 @@ def main():
             L.check("S  the offer asks the directory for lobbies (it could not before the "
                     "answer), and draws", ("/lobbies.json" in asked[n0:], shot("p647_2_steam")),
                     (True, True))
-            if a.later:
+            if a.later or a.retry:
                 keys.press("esc")
                 later = cl.wait("Steam sign-in: not now", 8)
                 time.sleep(2)
@@ -315,7 +324,12 @@ def main():
                         (bool(later), "joining" in cl.text(), held.group(1) if held else None),
                         (True, False, "1"))
                 L.check("...and the main menu draws", shot("p647_3_main"), True)
-            else:
+                if a.retry:
+                    # Reopen only. The offer, as on first boot, still takes a real key.
+                    send("ui_strip_test screen steam")
+                    L.check("S  show the offer again", bool(cl.wait("ui_strip_test: screen steam", 6)), True)
+                    time.sleep(1)
+            if not a.later:
                 keys.press("d")
                 time.sleep(0.4)
                 keys.press("enter")
@@ -339,6 +353,26 @@ def main():
                         bool(box), True)
                 time.sleep(2)
                 L.check("...and it draws", shot("p647_3_prompt"), True)
+                if a.retry and box:
+                    # No opener: the web page gives a long code. Never type it
+                    # until the client positively acknowledges the input mode.
+                    code = L.sign_in(hport, L.SIDS[0], "198.51.100.1").replace("-", "")
+                    keys.VK["f5"] = 0x74
+                    keys.press("f5")
+                    if len(code) != 12 or not cl.wait("type the 12-character code into the box", 5):
+                        raise RuntimeError("no standalone code or no input box")
+                    keys.type(code)
+                    keys.press("enter")
+                    if not cl.wait("Enter to link, Esc to cancel", 15):
+                        raise RuntimeError("no confirmation for the standalone code")
+                    with closing(sqlite3.connect(db_path)) as db:
+                        L.check("G  the code alone links nothing",
+                                db.execute("SELECT steamid FROM keylinks").fetchall(), [])
+                        time.sleep(1)           # fresh Enter after the confirmation is armed
+                        keys.press("enter")
+                        L.check("G  confirmation links just the browser's account",
+                                (bool(cl.wait("now linked to", 15)), db.execute("SELECT steamid FROM keylinks").fetchall()),
+                                (True, [(L.SIDS[0],)]))
                 send("cmd timer")
                 consent_report = cl.wait(r"public pause metadata consent: (\d+) \(needs (\d+)\)", 6)
                 L.check("G  CSQC reports the renewed online answer to the actual server",

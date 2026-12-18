@@ -1440,11 +1440,11 @@ def register(app, d):
             "a link to your Steam profile and beside any times you hold on "
             "Momentum Mod and KSF under the same Steam account. On World of Surf's "
             "lobbies your Steam name is your name.</p>" % (
-                "You started this from the game. Sign in, and this page "
-                "gives you a number to type into it."
+                "You started this from the game. Sign in here for four digits. "
+                "Wait for your Steam name in the game's Link Steam box, then type the digits there."
                 if k else
-                "Your times are ranked under your Steam name. It takes about "
-                "twenty seconds.",
+                "Sign in here for a 12-character code to enter in an official lobby. "
+                "For a four-digit number instead, start from Link Steam in the game.",
                 "?k=" + k if k else "")))
 
     def return_to(state):
@@ -1689,12 +1689,13 @@ def register(app, d):
                 "<p class=\"who\">Signed in as <b>%s</b></p>\n"
                 "<h1>Type this number into the game</h1>\n"
                 "<p class=\"linkcode\">%s</p>\n"
-                "<p class=\"lede\">Go back to World of Surf, type it into the "
-                "<b>Link Steam</b> box and press <kbd>Enter</kbd>.</p>\n"
+                "<p class=\"lede\">Return to the same lobby in World of Surf. Wait for "
+                "<b>Link Steam</b> to show your Steam name and four boxes. Check the "
+                "name, type the digits and press <kbd>Enter</kbd>.</p>\n"
+                "<p>Closed the box or changed lobbies? Open <b>Player &gt; Link Steam</b> "
+                "in an official lobby and press <kbd>Enter</kbd> for a new number.</p>\n"
                 "<p class=\"fine\">Type it only into your own game, and give it to "
-                "nobody: whoever types it links their game to your Steam account. "
-                "No box asking for a number? Type <kbd>link</kbd> in the game's "
-                "console and start again.</p>"
+                "nobody: whoever types it links their game to your Steam account.</p>"
                 % (who, shown)) + installs_html(db, steamid, now, browser, quiet=True))
         elif ended:
             log.info("link: account %s signed in for a start that has ended", steamid)
@@ -1704,9 +1705,9 @@ def register(app, d):
                 "<p class=\"lede\">That link is no longer waiting: it is more than "
                 "ten minutes old, was replaced by a newer one, or was already used "
                 "by another sign-in.</p>\n"
-                "<p class=\"fine\">In World of Surf, press Esc on the Link Steam box if it "
-                "is up, type <kbd>link</kbd> in the console, and use the new "
-                "address it gives you.</p>"
+                "<p class=\"fine\">In an official lobby, close the old sign-in box with "
+                "<kbd>Esc</kbd>. Open <b>Player &gt; Link Steam</b> (default <kbd>P</kbd>), "
+                "press <kbd>Enter</kbd> and use the new browser page.</p>"
                 % who) + installs_html(db, steamid, now, browser, quiet=True))
         else:
             log.info("link: code issued for account %s", steamid)
@@ -1715,12 +1716,17 @@ def register(app, d):
                 "<h1>Type this code into the game</h1>\n"
                 "<p class=\"linkcode\">%s</p>\n"
                 "<ol class=\"steps\">\n"
-                "<li>Go back to World of Surf, on an official lobby.</li>\n"
-                "<li>No <b>Link Steam</b> box on screen? Open the console, type "
-                "<kbd>link</kbd>, press Enter, and close the console.</li>\n"
-                "<li>Type the code into the box and press <kbd>Enter</kbd>.</li>\n"
+                "<li>Join an official World of Surf lobby. This is a 12-character "
+                "code, not a four-digit number.</li>\n"
+                "<li>If <b>Link Steam</b> offers <kbd>F5</kbd>, press it. Otherwise "
+                "close any sign-in box with <kbd>Esc</kbd> and open "
+                "<b>Player &gt; Link Steam</b> (default <kbd>P</kbd>).</li>\n"
+                "<li>Type the code into the game <b>before</b> pressing <kbd>Enter</kbd>. "
+                "Check the Steam name, then press <kbd>Enter</kbd> again to confirm.</li>\n"
                 "</ol>\n"
-                "<p class=\"fine\">The code works once and expires in ten minutes. Keep it to "
+                "<p class=\"fine\">You can also open that box with <kbd>link</kbd> alone in the "
+                "game console. Close the console before typing. Never put the code in chat. "
+                "The code works once and expires in ten minutes. Keep it to "
                 "yourself: whoever types it first is linked to your account. "
                 "Type it only into that box, never after a command. And only "
                 "use a code you got from this page yourself: a code someone "

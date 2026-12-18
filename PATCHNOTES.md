@@ -21,6 +21,10 @@
 
 ## next
 
+### P2450 Enter a Steam code without starting over
+- Already have a 12-character code? Press F5 in the Link Steam box or click the code button while waiting for your browser. For a four-digit number, wait for your Steam name and type it there.
+- Choosing Steam sign-in after Not now brings the prompt back. You can also reopen it from Player > Link Steam in an official lobby.
+
 ### P2449 Put your shoulders into it
 - Ragdoll Man now grips the bat and long stick with both hands, winds up over the shoulder and steps into a wider stance. The admin lance has a low, braced grip of its own.
 

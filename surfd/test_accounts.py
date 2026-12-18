@@ -626,6 +626,9 @@ r = signin(m)
 code = code_of(r)
 check("the page shows a code, in fours", (r.status_code, len(code), code[4:5], code[9:10]),
       (200, accounts.CODE_LEN + 2, "-", "-"))
+check("standalone: choose code entry, or reopen via Player on older clients, before Enter",
+      all(s in text(r) for s in ("12-character", "<kbd>F5</kbd>", "Player &gt; Link Steam",
+                                 "<b>before</b> pressing", "again to confirm", "never after a command")), True)
 check("P1117: ...and the sign-in queued the account's own KSF and Momentum walks",
       (rows(m, "SELECT player, state FROM ksfprofiles"),
        rows(m, "SELECT player, state, cursor FROM momprofiles")),
@@ -1529,6 +1532,9 @@ check("a sign-in at its own address, from ANYWHERE, is shown a four-digit number
       (r.status_code, len(N), N.isdigit(), "Type this number into the game" in text(r),
        started(m, C)),
       (200, accounts.SHOWN_LEN, True, True, [(SID, PUB1, N, "")]))
+check("started: wait for the name and digits, restart if closed, no standalone shortcut",
+      ("four boxes" in text(r), "new number" in text(r), "<kbd>F5</kbd>" in text(r)),
+      (True, True, False))
 check("...the lobby's wait now names the account",
       waiting(m, KEY1, C), {"acct": 1, "state": "ready", "to": "Lex", "from": ""})
 r = signin(m, ip="203.0.113.51", k=K[0])
