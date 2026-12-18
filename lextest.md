@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2452 — jumping across detailed ramps (next update)
+
+- Leave movement sounds on and watch the frame graph while jumping and landing across several sections of a detailed ramp. Compare with jumping in place. Do you still feel a hitch on contact? Listen for the right surface sound, including snow when the floor is covered.
+
 ## P2451 — getting back up after a hit (next update)
 
 - Take a bat hit while holding a strafe key. Check the contact flash and tumble from both sides. Let the body settle, move the mouse to orbit, then tap a key or click. Do both players see you get up? Does it still feel clear in a busy lobby and against a ramp? Check the same with the long stick and admin lance.

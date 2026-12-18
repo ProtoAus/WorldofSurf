@@ -10,7 +10,9 @@ string *gm_mats;
 int gm_propn, gm_soundn, gm_matn, gm_cursor, gm_reads, gm_hits;
 float gm_loaded, gm_css, gm_contactface, gm_contactmodel;
 entity gm_contactent;
-int gm_surfacescans;
+int gm_surfacescans, gm_contactqueries;
+// P2452: narrow the candidates before #439 checks the contact. Old engines use #438.
+float(entity e, vector p) GM_ContactSurface = #0:getsurfacecontact;
 // Existing named FTE search APIs; keep scoped file reads out of generated defs.
 string(searchhandle handle, float num) GM_SearchPackage = #0:search_getpackagename;
 filestream(searchhandle handle, float num) GM_SearchOpen = #0:search_fopen;
@@ -49,7 +51,7 @@ void() GM_Clear =
 	gm_propn = 0i; gm_soundn = 0i; gm_matn = 0i; gm_cursor = 0i;
 	gm_reads = 0i; gm_hits = 0i; gm_loaded = FALSE; gm_css = FALSE;
 	gm_contactface = -1; gm_contactmodel = 0; gm_contactent = world;
-	gm_surfacescans = 0i;
+	gm_surfacescans = gm_contactqueries = 0i;
 	gm_lasttex = ""; gm_lastprop = ""; gm_lastsource = "";
 };
 
@@ -461,7 +463,12 @@ string() GM_TraceTexture =
 		if (near < 0)
 		{
 			gm_surfacescans += 1i;
-			near = getsurfacenearpoint(trace_ent, p);
+			if (checkbuiltin(GM_ContactSurface))
+			{
+				gm_contactqueries += 1i;
+				near = GM_ContactSurface(trace_ent, p);
+			}
+			else near = getsurfacenearpoint(trace_ent, p);
 		}
 		if (near >= 0)
 		{
@@ -488,25 +495,27 @@ string(vector org, float step) GM_Sound =
 	gm_snowstep = FALSE;
 	traceline(org + '0 0 4', org - '0 0 72', MOVE_NOMONSTERS, world);
 	floornz = (trace_fraction < 1) ? trace_plane_normal_z : 0;
+	// P2452: snow needs the floor normal, not the underlying render material.
+	winterwave = Winter_Footstep(step, floornz, org);
+	if (strlen(winterwave))
+	{
+		gm_snowstep = TRUE;
+		gm_lasttex = ""; gm_lastprop = "snow"; gm_lastsource = "Christmas snow";
+		return winterwave;
+	}
 	texture = GM_TraceTexture();
 	at = GM_Material(texture);
 	gm_lasttex = gm_mats[at * GM_FIELDS];
 	gm_lastprop = gm_mats[at * GM_FIELDS + 1i];
 	gm_lastsource = gm_mats[at * GM_FIELDS + 2i];
-	winterwave = Winter_Footstep(step, floornz, org);
-	if (strlen(winterwave))
-	{
-		gm_snowstep = TRUE;
-		gm_lastprop = "snow"; gm_lastsource = "Christmas snow";
-		return winterwave;
-	}
 	side = (int)step % 2i; choice = ((int)step / 2i) % 2i;
 	return gm_mats[at * GM_FIELDS + 3i + side * 2i + choice];
 };
 
 void() GM_Info =
 {
-	print(sprintf("gameaudio: material-db profiles %g aliases %g CSS-samples %g surface-scans %g\n", (float)gm_propn, (float)gm_soundn, gm_css, (float)gm_surfacescans));
+	print(sprintf("gameaudio: material-db profiles %g aliases %g CSS-samples %g surface-scans %g contact-queries %g\n",
+		(float)gm_propn, (float)gm_soundn, gm_css, (float)gm_surfacescans, (float)gm_contactqueries));
 	print(sprintf("gameaudio: texture '%s' surface '%s' via %s metadata-reads %g cache-hits %g\n",
 		gm_lasttex, gm_lastprop, gm_lastsource, (float)gm_reads, (float)gm_hits));
 };
