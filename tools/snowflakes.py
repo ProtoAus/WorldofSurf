@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """P1286: write ftesurf/models/christmas/flakes.iqm, the snow event's flake field.
 
+For the quarter field (first mesh, same seed stream), run:
+    python tools/snowflakes.py --groups 1 --out ftesurf/models/christmas/flakes16.iqm
+
 Every flake is one triangle whose three vertices share ONE position (its seed) and carry corners
 (0,0) (2,0) (0,2); the vertex shader (glsl/ftesurf_snow.glsl) moves the seed, wraps it into a box round
 the eye and opens the corners into a camera-facing triangle that holds the round flake. The CPU never

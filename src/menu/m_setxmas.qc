@@ -57,12 +57,11 @@ void() MSet_Christmas =
 	MSet_RagSlider("r_snow_streakmax", "Streak limit", "0 for unlimited length", '0 192 4', 48, "%g px");
 	MSet_RagSlider("r_snow_spinblur", "Turning blur", "Snow streaks when you turn", '0 1 0.05', 0.5, "%.2f");
 	MSet_RagSlider("r_xmas_floor", "Floor snow", "OpenGL or supported Vulkan maps", '0 1 0.05', 1, "%.2f");
-	MSet_RagChoice("r_xmas_snowpatch", "Deep snow at starts", "Reload map to add patches", 1, "Off|On");
+	MSet_RagChoice("r_xmas_snowpatch", "Deep snow at starts", "Enable on map load, disable anytime", 0, "Off|On");
 	MSet_RagSlider("r_xmas_patchdepth", "Deep snow depth", "Units, reload map to apply", '1 16 1', 6, "%g");
 	MSet_RagSlider("r_xmas_patchlight", "Deep snow brightness", "1 matches map lighting", '0 4 0.05', 1, "%.2fx");
 	MSet_RagChoice("r_xmas_drag", "Snow tracks", "Feet drag trenches in deep snow", 1, "Off|On");
 	MSet_RagChoice("r_winter_props", "Winter decorations", "Trees, snowmen and gifts", 1, "Off|On");
-	MSet_RagChoice("r_colin_winter", "Colin winter theme", "Map-specific extras; reload map", 1, "Off|On");
 	MSet_RagSlider("r_xmas_proplight", "Decoration brightness", "1 matches the floor", '0 4 0.05', 1, "%.2fx");
 	MSet_RagSlider("r_xmas_fog", "Christmas fog", "On maps without fog", '0 2 0.05', 1, "%.2f");
 	MSet_RagSlider("r_xmas_grade", "Snowy colour grade", "On maps without a colour grade", '0 1 0.05', 1, "%.2f");

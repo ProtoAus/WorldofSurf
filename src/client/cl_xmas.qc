@@ -13,6 +13,9 @@
 #define XMAS_PSIZE 1024    // a patch's widest side (the mesh's bounds)
 #define XMAS_PMARGIN 40    // P2293: a patch runs this far past its zone, so it meets the walls round a start
 #define XMAS_PATCHMODEL "models/gibs/winterweather/snowpatch2.iqm"
+#define XMAS_FARMODEL "models/gibs/winterweather/snowpatch2_far.iqm"
+#define XMAS_DRAW_RANGE 4000
+#define XMAS_PVSBOX 65536   // CSQCRF_PVSBOX on FTESURF_SNOW_TILES engines
 #define XMAS_LUM '0.299 0.587 0.114'
 .float xp_shade;               // P2293: a zone prop's brightness for its floor (Xmas_PropAdd)
 #define XMAS_PROPK 1.3         // P2293: a white prop as bright as the floor snow under it, surf_tensor2 screenshots (r_xmas_proplight scales it)
@@ -22,10 +25,13 @@
 
 float xmas_on, xmas_coverok, xmas_gradefree, xmas_fogstate;
 float xmas_lm;             // P2293: the engine reads the floor's lightmap (FTESURF_GETLIGHT_LIGHTMAP)
+float xmas_scaled;          // FTESURF_SNOW_LIGHTMAP: only scale actual lightmap hits
+vector(vector org, float flags, float hit_scale) Xmas_ScaledLight = #92;
 float xmas_lmmap;          // ... and does on this map (a Source map; elsewhere getlight already reads it the old way)
 var float xmas_coverset = -1;   // what r_snowcover was last set to; -1 unknown, so a new VM writes it once
 string xmas_map;
-float xmas_zonesig, xmas_zonecheck;
+float xmas_zonesig, xmas_zonecheck, xmas_props, xmas_deep, xmas_probed, xmas_deep_loaded;
+int xmas_zonegen;
 float xmas_stepkind;       // 1 mounted CS:S snow1..6, 2 christmas/snowstep1..8, 3 winter/snow1..4, -1 none
 float xmas_havehat;
 
@@ -36,13 +42,18 @@ entity xs_ent[XMAS_PATCHES];
 vector xs_org[XMAS_PATCHES];     // corner x y and base z
 vector xs_size[XMAS_PATCHES];    // width, depth, snow thickness: the shader reads it as e_glowmod
 float xs_edges[XMAS_PATCHES];    // P2321: sides shared with the next patch of the same zone (1 -x, 2 +x, 4 -y, 8 +y): no thin edge there
-float xs_setup[XMAS_PATCHES];    // cells traced; XMAS_CELLS = ready, -1 = dropped
+float xs_setup[XMAS_PATCHES];    // cells traced; then wall passes, ready when xs_ent is set, -1 = dropped
 float xs_dirty[XMAS_PATCHES], xs_upat[XMAS_PATCHES], xs_marked[XMAS_PATCHES];
-float xs_n, xs_decaycur, xs_decayat, xs_decayf, xs_passat, xs_stamps;
+float xs_n, xs_stamps, xs_pending, xs_far, xs_cache, xs_hits, xs_built, xs_uploads, xs_traced;
+float xs_walls[XMAS_PATCHES], xs_floors[XMAS_PATCHES], xs_dynamic[XMAS_PATCHES];
+float xs_active[XMAS_PATCHES], xs_cursor[XMAS_PATCHES], xs_decayat[XMAS_PATCHES], xs_next;
+int *xs_cells;             // active pressure indices per tile, no untouched-floor scans
+string xs_key;
+float(float store, vector corner, vector size, string key, int *heights, int *lights) snowtilecache = #0;
 int *xs_tex;               // XMAS_PATCHES * XMAS_CELLS texels: r press, g/b floor (1/16 unit + 2048), a floor present
 int *xs_light;             // and the map's light over each cell (rgb / 2)
-float *xs_press;
-float *xs_kind;            // setup: 1 floor, 2 inside a wall (takes a neighbour's floor), 0 nothing
+float *xs_press;           // pressure at the last update, 0 if not in xs_cells
+float *xs_kind;            // setup: 1 floor, 2 wall, 0 nothing. After bind: pressure timestamp.
 #define XF_REPLAY 64       // the replay runner is not a network player
 vector xf_lastl[65];       // per slot: where each foot's drag got to
 vector xf_lastr[65];
@@ -67,7 +78,8 @@ float() Xmas_Rand2 = { return random() * 2 - 1; };
 void() Xmas_Init =
 {
 	registercvar("r_xmas_floor", "1", CVAR_ARCHIVE);      // engine floor snow strength, 0..1
-	registercvar("r_xmas_snowpatch", "1", CVAR_ARCHIVE);  // deep snow on start floors
+	registercvar("r_xmas_snowpatch", "0", CVAR_ARCHIVE);  // opt in to deep snow on start floors
+	registercvar("r_xmas_patchbudget", "0.2");            // milliseconds per rendered frame
 	registercvar("r_xmas_patchdepth", "6", CVAR_ARCHIVE); // P2293: its depth in units
 	registercvar("r_xmas_patchlight", "1", CVAR_ARCHIVE); // P2293: its brightness against the map's light
 	registercvar("r_xmas_drag", "1", CVAR_ARCHIVE);       // P2293: feet drag trenches through it, 0 off
@@ -100,8 +112,11 @@ void() Xmas_LightProbe =
 {
 	local float z;
 	local vector c;
-	xmas_lmmap = 0;
+	xmas_lmmap = xmas_scaled = 0;
 	if (!xmas_lm) return;
+	// One zone centre can land over a prop or between lightmapped faces.
+	// Use the installed hook, not a changing sample, as the cache identity.
+	if (checkextension("FTESURF_SNOW_LIGHTMAP")) { xmas_lmmap = xmas_scaled = TRUE; return; }
 	for (z = 0; z < zone_count; z = z + 1)
 	{
 		c = (zone_zmins[z] + zone_zmaxs[z]) * 0.5;
@@ -292,7 +307,6 @@ void() Xmas_PropsBuild =
 	local float z, k, starts, kind, stage;
 	local vector mn, mx, mid, corner, out, p, side;
 	Xmas_PropsClear();
-	Xmas_LightProbe();
 	starts = 0;
 	for (z = 0; z < zone_count && xp_n < XMAS_PROPS; z = z + 1)
 	{
@@ -336,8 +350,11 @@ void() Xmas_PatchClear =
 		xs_ent[i] = world;
 		xs_setup[i] = -1;
 		xs_dirty[i] = xs_marked[i] = FALSE;
+		xs_active[i] = xs_cursor[i] = xs_decayat[i] = 0;
 	}
-	xs_n = 0;
+	if (xs_key != "") strunzone(xs_key);
+	xs_key = "";
+	xs_pending = xs_n = xs_next = xs_hits = xs_built = xs_uploads = xs_traced = xs_cache = 0;
 	xf_lastl[XF_REPLAY] = '0 0 0';
 };
 
@@ -346,17 +363,19 @@ void() Xmas_PatchClear =
 void() Xmas_NewTake =
 {
 	local float i;
-	local int k, end;
-	if (!Xmas_SnowCover() || cvar("r_xmas_snowpatch") <= 0) return;
+	local int k, base, j;
+	if (!xs_n) return;
 	for (i = 0; i < xs_n; i = i + 1)
 	{
 		if (!xs_marked[i]) continue;
-		end = (int)((i + 1) * XMAS_CELLS);
-		for (k = (int)(i * XMAS_CELLS); k < end; k = k + 1i)
+		base = (int)(i * XMAS_CELLS);
+		for (j = 0i; j < (int)xs_active[i]; j = j + 1i)
 		{
+			k = xs_cells[base + j];
 			xs_press[k] = 0;
 			xs_tex[k] = xs_tex[k] & ~255i;
 		}
+		xs_active[i] = xs_cursor[i] = 0;
 		xs_marked[i] = FALSE;
 		xs_dirty[i] = TRUE;
 		xs_upat[i] = -1;
@@ -374,6 +393,7 @@ void(float i) Xmas_PatchUpload =
 {
 	r_uploadimage(sprintf("ftesurf_snowpatch2_img%g", i), XMAS_PNI, XMAS_PNI, &xs_tex[(int)(i * XMAS_CELLS)]);
 	xs_dirty[i] = FALSE;
+	xs_uploads = xs_uploads + 1;
 	xs_upat[i] = cltime;
 };
 
@@ -402,16 +422,16 @@ void(float x0, float y0, float w, float d, float floorz, float edges) Xmas_Patch
 		xs_light = memalloc(XMAS_PATCHES * XMAS_CELLS * 4);
 		xs_press = memalloc(XMAS_PATCHES * XMAS_CELLS * 4);
 		xs_kind = memalloc(XMAS_PATCHES * XMAS_CELLS * 4);
+		xs_cells = memalloc(XMAS_PATCHES * XMAS_CELLS * 4);
 	}
 	i = xs_n;
 	xs_n = xs_n + 1;
 	xs_org[i] = [x0, y0, floorz];
 	xs_size[i] = [w, d, bound(1, cvar("r_xmas_patchdepth"), 16)];
 	xs_edges[i] = edges;
-	xs_setup[i] = 0;
-	// Setup overwrites every height and kind. Light and pressure are sparse.
-	memfill8((__variant *)&xs_light[(int)(i * XMAS_CELLS)], 0i, (int)(XMAS_CELLS * 4));
-	memfill8((__variant *)&xs_press[(int)(i * XMAS_CELLS)], 0i, (int)(XMAS_CELLS * 4));
+	xs_setup[i] = xs_walls[i] = xs_floors[i] = xs_dynamic[i] = 0;
+	// Leave the buffers untouched until this tile is actually nearby.
+	xs_pending = xs_pending + 1;
 };
 
 /*P2321 (Lex, 14 Dec: "some start zones are so big it doesn't seem to cover it all"): one patch is a 128-cell grid at
@@ -462,6 +482,17 @@ void() Xmas_PatchBuild =
 		if (tracks == 2 && !(zone_type[z] == ZONE_START && zone_track[z] > 0)) continue;
 		Xmas_PatchAdd(zone_zmins[z], zone_zmaxs[z], zone_bottom[z]);
 	}
+	if (!xs_n) return;
+	// Queue I/O now, outside finalisation. Never wait for an IQM in setmodel.
+	precache_model(XMAS_PATCHMODEL);
+	xs_far = Snow_Exists(XMAS_FARMODEL);
+	if (xs_far) precache_model(XMAS_FARMODEL);
+	xs_cache = checkextension("FTESURF_SNOW_TILES");
+	if (xs_cache)
+		xs_key = strzone(digest_hex("SHA256", xmas_map, ":ldr=", cvar_string("hl2_favour_ldr"),
+			sprintf(":tiles1:%g:%s:%s:%s:%s:%s:%s", xmas_lmmap,
+			cvar_string("hl2_lt_scale"), cvar_string("hl2_lt_srgb_mag"), cvar_string("hl2_lt_face"),
+			cvar_string("hl2_lt_baked_scale"), cvar_string("hl2_lt_worldlight"), cvar_string("hl2_lt_min"))));
 };
 
 int(float off, float present) Xmas_PatchTexel =
@@ -479,80 +510,145 @@ int(vector l) Xmas_LightTexel =
 
 // Wall cells take the floor of a floor neighbour, two cells deep, so the sheet runs on into the brush and meets the
 // wall's face wherever it is between grid points. Nothing else does: a ledge still ends the snow.
-void(float i) Xmas_PatchWalls =
+// 3 is a first-pass fill. Only the second pass may read it. No promotion scan.
+void(float i, int base) Xmas_PatchWalls =
 {
-	local float pass, k, ci, cj, nk, dir, base;
-	base = i * XMAS_CELLS;
-	for (pass = 0; pass < 2; pass = pass + 1)
+	local float pass, k, ci, cj, nk, dir, end;
+	local int cell, near;
+	pass = floor(xs_walls[i] / XMAS_CELLS);
+	k = xs_walls[i] - pass * XMAS_CELLS;
+	end = k + 32; // exact divisor of XMAS_CELLS
+	xs_walls[i] = xs_walls[i] + 32;
+	for (; k < end; k = k + 1)
 	{
-		for (k = 0; k < XMAS_CELLS; k = k + 1)
+		cell = base + (int)k;
+		if (xs_kind[cell] != 2) continue;
+		cj = floor(k / XMAS_PN); ci = k - cj * XMAS_PN;
+		for (dir = 0; dir < 4; dir = dir + 1)
 		{
-			if (xs_kind[(int)(base + k)] != 2) continue;
-			cj = floor(k / XMAS_PN); ci = k - cj * XMAS_PN;
-			for (dir = 0; dir < 4; dir = dir + 1)
-			{
-				nk = -1;
-				if (dir == 0 && ci > 0) nk = k - 1;
-				if (dir == 1 && ci < XMAS_PN - 1) nk = k + 1;
-				if (dir == 2 && cj > 0) nk = k - XMAS_PN;
-				if (dir == 3 && cj < XMAS_PN - 1) nk = k + XMAS_PN;
-				if (nk < 0) continue;
-				if (xs_kind[(int)(base + nk)] != 1) continue;
-				xs_tex[(int)(base + k)] = xs_tex[(int)(base + nk)];
-				xs_light[(int)(base + k)] = xs_light[(int)(base + nk)];
-				xs_kind[(int)(base + k)] = 3 + pass;        // filled this pass; a floor for the next
-				break;
-			}
+			nk = -1;
+			if (dir == 0 && ci > 0) nk = k - 1;
+			if (dir == 1 && ci < XMAS_PN - 1) nk = k + 1;
+			if (dir == 2 && cj > 0) nk = k - XMAS_PN;
+			if (dir == 3 && cj < XMAS_PN - 1) nk = k + XMAS_PN;
+			if (nk < 0) continue;
+			near = base + (int)nk;
+			if (xs_kind[near] != 1 && !(pass && xs_kind[near] == 3)) continue;
+			xs_tex[cell] = xs_tex[near];
+			xs_light[cell] = xs_light[near];
+			xs_kind[cell] = 3 + pass;
+			break;
 		}
-		for (k = 0; k < XMAS_CELLS; k = k + 1)
-			if (xs_kind[(int)(base + k)] == 3 + pass) xs_kind[(int)(base + k)] = 1;
 	}
 };
 
-// Floor traces for patches not ready yet, a bounded number a frame.
-void() Xmas_PatchSetup =
+// Distance to the rectangle, not its southwest corner. A split start can have
+// several tiles at the same distance. Keep their ordering stable across frames.
+float(float i, vector eye) Xmas_PatchDistance =
 {
-	local float i, k, budget, ci, cj, off, kind, n;
+	local vector d, sz;
+	d = eye - xs_org[i]; sz = xs_size[i];
+	d_x = d_x - bound(0, d_x, sz_x);
+	d_y = d_y - bound(0, d_y, sz_y);
+	return vlen(d);
+};
+
+// A cold tile advances through trace, two wall passes and bind. A cache hit
+// skips the first three. The ordinary floor stays visible until it's complete.
+void(vector eye) Xmas_PatchSetup =
+{
+	local float i, k, nearest, distance, ci, cj, kind, off, step, deadline, status;
+	local int base, cell, reuse;
 	local vector o, sz, p;
-	budget = xmas_lmmap ? 256 : 96;  // getlight's cube costs ~7.5 us a call (xmas_bench); the lightmap less
-	for (i = 0; i < xs_n && budget > 0; i = i + 1)
+	local entity e;
+	nearest = XMAS_DRAW_RANGE;
+	i = -1;
+	for (k = 0; k < xs_n; k = k + 1)
 	{
-		if (xs_setup[i] < 0 || xs_setup[i] >= XMAS_CELLS) continue;
-		o = xs_org[i]; sz = xs_size[i];
-		while (xs_setup[i] < XMAS_CELLS && budget > 0)
+		if (xs_ent[k] || xs_setup[k] < 0) continue;
+		distance = Xmas_PatchDistance(k, eye);
+		if (distance < nearest) { nearest = distance; i = k; }
+	}
+	if (i < 0) return;
+	deadline = gettime(2) + bound(0.1, cvar("r_xmas_patchbudget"), 1) * 0.001;
+	base = (int)(i * XMAS_CELLS);
+	o = xs_org[i]; sz = xs_size[i];
+	if (!xs_setup[i])
+	{
+		memfill8((__variant *)&xs_press[base], 0i, (int)(XMAS_CELLS * 4));
+		if (xs_cache)
+		if (snowtilecache(0, o, sz, xs_key, &xs_tex[base], &xs_light[base]))
 		{
-			k = xs_setup[i];
+			xs_hits = xs_hits + 1;
+			xs_setup[i] = XMAS_CELLS;
+			xs_walls[i] = XMAS_CELLS * 2;
+		}
+	}
+	// gettime(2) has 0.1 ms resolution. Also cap counts for older clocks.
+	if (xs_setup[i] < XMAS_CELLS)
+	{
+		for (step = 0; step < 128 && xs_setup[i] < XMAS_CELLS; step = step + 1)
+		{
+			k = xs_setup[i]; cell = base + (int)k;
 			cj = floor(k / XMAS_PN); ci = k - cj * XMAS_PN;
 			p = [o_x + ci * sz_x / (XMAS_PN - 1), o_y + cj * sz_y / (XMAS_PN - 1), o_z + 40];
 			traceline(p, p - '0 0 96', MOVE_NOMONSTERS, world);
+			if (trace_ent != world) xs_dynamic[i] = TRUE;
 			kind = trace_startsolid ? 2 : ((trace_fraction < 1 && trace_plane_normal_z >= 0.7) ? 1 : 0);
-			// A hole sits a little under the floor so its slope into the snow hides in the brush.
-			off = (kind == 1) ? (trace_endpos_z - o_z) : -4;
-			xs_tex[(int)(i * XMAS_CELLS + k)] = Xmas_PatchTexel(off, kind == 1);
-			xs_kind[(int)(i * XMAS_CELLS + k)] = kind;
-			if (kind == 1) xs_light[(int)(i * XMAS_CELLS + k)] = Xmas_LightTexel(Xmas_FloorLight(trace_endpos) * (xmas_lmmap ? XMAS_PATCHK : 1));
+			off = kind == 1 ? trace_endpos_z - o_z : -4;
+			xs_tex[cell] = Xmas_PatchTexel(off, kind == 1);
+			xs_kind[cell] = kind;
+			xs_light[cell] = 0i;
+			if (kind == 1)
+			{
+				xs_floors[i] = xs_floors[i] + 1;
+				// Light is smoother than pressure. Share it over small flat
+				// blocks only, not over a step, missing floor or tile boundary.
+				reuse = cell;
+				if (cell & 3i) reuse = cell - 1i;
+				else if (cell & (3i * XMAS_PNI)) reuse = cell - XMAS_PNI;
+				if (reuse != cell && xs_tex[reuse] == xs_tex[cell]) xs_light[cell] = xs_light[reuse];
+				else if (xmas_scaled) xs_light[cell] = Xmas_LightTexel(Xmas_ScaledLight(trace_endpos + '0 0 4', 3, XMAS_PATCHK));
+				else xs_light[cell] = Xmas_LightTexel(Xmas_FloorLight(trace_endpos) * (xmas_lmmap ? XMAS_PATCHK : 1));
+			}
 			xs_setup[i] = k + 1;
-			budget = budget - 1;
+			xs_traced = xs_traced + 1;
+			if (gettime(2) >= deadline) break;
 		}
-		if (xs_setup[i] >= XMAS_CELLS)
+		if (xs_setup[i] >= XMAS_CELLS && xs_floors[i] < XMAS_CELLS * 0.2)
 		{
-			n = 0;
-			for (k = 0; k < XMAS_CELLS; k = k + 1)
-				if (xs_kind[(int)(i * XMAS_CELLS + k)] == 1) n = n + 1;
-			if (n < XMAS_CELLS * 0.2) { xs_setup[i] = -1; continue; }
-			Xmas_PatchWalls(i);
-			xs_ent[i] = spawn();
-			xs_ent[i].classname = "xmas_snow";
-			precache_model(XMAS_PATCHMODEL);
-			setmodel(xs_ent[i], XMAS_PATCHMODEL);
-			setorigin(xs_ent[i], xs_org[i]);
-			// P2321: shared sides ride in the fractions (.25 low side, .5 high side); the sizes are whole units.
-			xs_ent[i].glowmod = xs_size[i] + [((xs_edges[i] & 1) ? 0.25 : 0) + ((xs_edges[i] & 2) ? 0.5 : 0),
-			                                  ((xs_edges[i] & 4) ? 0.25 : 0) + ((xs_edges[i] & 8) ? 0.5 : 0), 0];
-			Xmas_PatchBind(i);
-			xs_ent[i].effects = EF_NOSHADOW;
+			xs_setup[i] = -1;
+			xs_pending = xs_pending - 1;
 		}
+		return;
 	}
+	if (xs_walls[i] < XMAS_CELLS * 2)
+	{
+		for (step = 0; step < 64 && xs_walls[i] < XMAS_CELLS * 2; step = step + 1)
+		{
+			Xmas_PatchWalls(i, base);
+			if (gettime(2) >= deadline) break;
+		}
+		if (xs_walls[i] == XMAS_CELLS * 2 && xs_cache && !xs_dynamic[i])
+			snowtilecache(1, o, sz, xs_key, &xs_tex[base], &xs_light[base]);
+		return;
+	}
+	status = resourcestatus(RESTYPE_MODEL, 1, XMAS_PATCHMODEL);
+	if (status == RESSTATE_LOADING || status == RESSTATE_NOTLOADED) return;
+	xs_pending = xs_pending - 1;
+	if (status != RESSTATE_LOADED) { xs_setup[i] = -1; return; }
+	e = spawn(); xs_ent[i] = e;
+	e.classname = "xmas_snow";
+	setmodel(e, XMAS_PATCHMODEL);
+	setorigin(e, o);
+	// Two fractional bits identify shared sides. Sizes remain whole units.
+	e.glowmod = sz + [((xs_edges[i] & 1) ? 0.25 : 0) + ((xs_edges[i] & 2) ? 0.5 : 0),
+	                  ((xs_edges[i] & 4) ? 0.25 : 0) + ((xs_edges[i] & 8) ? 0.5 : 0), 0];
+	e.effects = EF_NOSHADOW;
+	if (xs_cache) e.renderflags = XMAS_PVSBOX;
+	setsize(e, '-1 -1 -64', [sz_x + 1, sz_y + 1, 80]);
+	Xmas_PatchBind(i);
+	xs_built = xs_built + 1;
 };
 
 // Press the snow within rad units of the segment a..b (a foot's drag; a = b for a ragdoll bone) to `depth` (0..1),
@@ -561,7 +657,7 @@ void(vector a, vector b, float rad, float depth) Xmas_StampLine =
 {
 	local float s, i, j, i0, i1, j0, j1, cw, ch, k, d, v, fz, t, ll;
 	local vector o, sz, ab, q, at;
-	local int tx, base;
+	local int tx, base, cell, enc;
 	ab = b - a; ab_z = 0;
 	ll = ab * ab;
 	for (s = 0; s < xs_n; s = s + 1)
@@ -588,10 +684,21 @@ void(vector a, vector b, float rad, float depth) Xmas_StampLine =
 			fz = o_z + (float)(((tx >> 8i) & 255i) * 256i + ((tx >> 16i) & 255i)) / 16 - 2048;
 			if (at_z - fz > sz_z + 6) continue;         // above the snow
 			v = depth * (1 - (d / rad) * (d / rad));
-			if (v <= xs_press[(int)(s * XMAS_CELLS + k)]) continue;
-			xs_press[(int)(s * XMAS_CELLS + k)] = v;
-			xs_tex[base + (int)k] = (tx & ~255i) | (int)rint(v * 255);
-			xs_dirty[s] = xs_marked[s] = TRUE;
+			cell = base + (int)k;
+			enc = (int)rint(v * 255);
+			if (!enc) continue;
+			if (!xs_press[cell])
+			{
+				xs_cells[base + (int)xs_active[s]] = cell;
+				xs_active[s] = xs_active[s] + 1;
+			}
+			else if (v <= xs_press[cell] * pow(0.5, max(0, cltime - xs_kind[cell]) / 30)) continue;
+			xs_press[cell] = v;
+			xs_kind[cell] = cltime;
+			xs_marked[s] = TRUE;
+			if (enc == (tx & 255i)) continue;
+			xs_tex[cell] = (tx & ~255i) | enc;
+			xs_dirty[s] = TRUE;
 		}
 		xs_stamps = xs_stamps + 1;
 	}
@@ -661,9 +768,41 @@ void(float lift) Xmas_ReplayStamp =
 	Xmas_FootStamp(XF_REPLAY, rec_wt_org - [0, 0, lift]);
 };
 
+// Maintain the old 30 s half-life even after a long absence. Visit active
+// cells only, retiring a finished one by swapping the tail into its place.
+void(float s) Xmas_Settle =
+{
+	local float left, n, v;
+	local int base, k, enc;
+	if (!xs_active[s] || cltime < xs_decayat[s]) return;
+	base = (int)(s * XMAS_CELLS);
+	n = xs_cursor[s];
+	for (left = 128; left > 0 && n < xs_active[s]; left = left - 1)
+	{
+		k = xs_cells[base + (int)n];
+		v = xs_press[k] * pow(0.5, max(0, cltime - xs_kind[k]) / 30);
+		enc = (int)rint(v * 255);
+		if (enc) n = n + 1;
+		else
+		{
+			xs_press[k] = 0;
+			xs_active[s] = xs_active[s] - 1;
+			xs_cells[base + (int)n] = xs_cells[base + (int)xs_active[s]];
+		}
+		if ((xs_tex[k] & 255i) == enc) continue;
+		xs_tex[k] = (xs_tex[k] & ~255i) | enc;
+		xs_dirty[s] = TRUE;
+	}
+	if (n >= xs_active[s]) { n = 0; xs_decayat[s] = cltime + 0.25; }
+	xs_cursor[s] = n;
+	xs_marked[s] = (xs_active[s] > 0);
+};
+
 void() Xmas_PatchFrame =
 {
-	local float i, s, n, f, lift;
+	local float i, s, distance, lift;
+	local vector sz;
+	local string modelname;
 	local entity b;
 	local vector eye;
 	if ((!snow_gl && !snow_vk2) || !xs_n || cvar("r_xmas_snowpatch") <= 0 || !Xmas_SnowCover())
@@ -671,7 +810,9 @@ void() Xmas_PatchFrame =
 		xf_lastl[XF_REPLAY] = '0 0 0';
 		return;
 	}
-	Xmas_PatchSetup();
+	eye = getproperty(VF_ORIGIN);
+	if (xs_pending) Xmas_PatchSetup(eye);
+	if (!xs_built) return;
 	lift = FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? 36 : 0; // centre-origin hulls
 	if (rec_wt_on)
 		Xmas_ReplayStamp(lift);
@@ -685,37 +826,33 @@ void() Xmas_PatchFrame =
 		if (qp_remote[i]) Xmas_DollStamp(qp_remote[i]);
 	for (i = 0; i < QP_PILE_MAX; i = i + 1)
 		if (qp_pile[i]) Xmas_DollStamp(qp_pile[i]);
-	// Snow settles back with a 30 s half-life: 512 cells a frame; each pass decays every cell once, by the
-	// time the previous pass took (fixed when a pass starts).
-	if (cltime >= xs_decayat)
+	// One recovery slice per frame globally, round-robin between touched tiles.
+	for (i = 0; i < xs_n; i = i + 1)
 	{
-		if (!xs_decaycur)
-		{
-			xs_decayf = pow(0.5, bound(0, cltime - xs_passat, 10) / 30);
-			xs_passat = cltime;
-		}
-		f = xs_decayf;
-		n = 0;
-		while (n < 512)
-		{
-			s = floor(xs_decaycur / XMAS_CELLS);
-			if (s >= xs_n) { xs_decaycur = 0; xs_decayat = cltime + 0.25; break; }
-			if (xs_ent[s] && xs_press[(int)xs_decaycur] > 0.004)
-			{
-				xs_press[(int)xs_decaycur] = xs_press[(int)xs_decaycur] * f;
-				xs_tex[(int)xs_decaycur] = (xs_tex[(int)xs_decaycur] & ~255i) | (int)rint(xs_press[(int)xs_decaycur] * 255);
-				xs_dirty[s] = TRUE;
-			}
-			xs_decaycur = xs_decaycur + 1;
-			n = n + 1;
-		}
+		s = xs_next; xs_next = xs_next + 1;
+		if (xs_next >= xs_n) xs_next = 0;
+		if (!xs_active[s] || cltime < xs_decayat[s]) continue;
+		Xmas_Settle(s);
+		break;
 	}
-	eye = getproperty(VF_ORIGIN);
 	for (i = 0; i < xs_n; i = i + 1)
 	{
 		if (!xs_ent[i]) continue;
+		distance = Xmas_PatchDistance(i, eye);
+		if (distance >= XMAS_DRAW_RANGE) continue;
 		if (xs_dirty[i] && cltime - xs_upat[i] >= 1 / 30) Xmas_PatchUpload(i);
-		if (vlen(xs_org[i] + xs_size[i] * 0.5 - eye) > 4000) continue;
+		// Hysteresis avoids switching back and forth near the LOD boundary.
+		if (xs_far && (distance < 1400 || distance > 1600))
+		{
+			modelname = distance > 1600 ? XMAS_FARMODEL : XMAS_PATCHMODEL;
+			if (strcmp(modelname, xs_ent[i].model))
+			if (resourcestatus(RESTYPE_MODEL, 1, modelname) == RESSTATE_LOADED)
+			{
+				setmodel(xs_ent[i], modelname);
+				sz = xs_size[i];
+				setsize(xs_ent[i], '-1 -1 -64', [sz_x + 1, sz_y + 1, 80]);
+			}
+		}
 		addentity(xs_ent[i]);
 	}
 };
@@ -1069,7 +1206,7 @@ void() Xmas_WarmSnow =
 	if (!Xmas_On() || !snow_gl) return;
 	if (cvar("r_glsl_warm") <= 0 || cvar("r_mapready_budget") <= 0) return;
 
-	if (cvar("r_snow") > 0)
+	if (cvar("r_snow") > 0 && cvar("r_snow_density") > 0 && cvar("r_snow_alpha") > 0)
 	if (Snow_Exists("models/christmas/flakes.iqm") || Snow_Exists("models/snow/flakes.iqm"))
 	{
 		shaderforname("ftesurf_snow");      // the model's own material, even with a rolling mask
@@ -1091,6 +1228,10 @@ void() Xmas_Load =
 	Xmas_PatchClear();
 	xmas_zonesig = -1;
 	xmas_zonecheck = 0;
+	// A cold displacement program can block the first draw for hundreds of
+	// milliseconds. Admit it at map load only, while shader warm-up can run.
+	xmas_deep_loaded = (Xmas_On() && cvar("r_xmas_snowpatch") > 0 && cvar("r_xmas_floor") > 0);
+	xmas_probed = FALSE;
 	Xmas_StepsLoad();
 	Xmas_AmbienceLoad();
 	xmas_havehat = (Snow_Exists("models/christmas/santa.iqm") && Snow_Exists("models/christmas/santa.png"));
@@ -1117,7 +1258,6 @@ void() Xmas_Load =
 void() Xmas_Lost =
 {
 	local float i;
-	Winter_Lost();
 	// The dynamic patch program is independent of static floor coverage.
 	// Refresh bindings in either renderer, never keep a stale image handle.
 	if (!snow_gl && !snow_vk2)
@@ -1147,7 +1287,7 @@ void() Xmas_Shutdown =
 // After Winter_Frame: the final camera, before renderscene.
 void() Xmas_Frame =
 {
-	local float want, sig, i, pl;
+	local float want, sig, i, pl, props, deep;
 	local vector eye, zmn, zmx;
 	if (strcmp(serverkey("map"), xmas_map)) Xmas_Load();
 	xmas_on = Xmas_On();
@@ -1167,9 +1307,16 @@ void() Xmas_Frame =
 	Xmas_HatsFrame();
 	Xmas_Ambience();                          // also stops a passing sleigh when Christmas goes off
 	if (!rec_wt_on || !xmas_on) xf_lastl[XF_REPLAY] = '0 0 0';
-	if (!xmas_on) return;
+	if (!xmas_on)
+	{
+		if (xmas_deep) { Xmas_PatchClear(); xmas_deep = FALSE; }
+		if (xmas_props) { Xmas_PropsClear(); xmas_props = FALSE; }
+		return;
+	}
 	// Zones can arrive after the map (downloads, a server table); rebuild when the table changes.
-	if (cltime >= xmas_zonecheck)
+	props = (cvar("r_winter_props") > 0);
+	deep = (xmas_deep_loaded && want > 0 && cvar("r_xmas_snowpatch") > 0);
+	if (cltime >= xmas_zonecheck || zone_generation != xmas_zonegen || props != xmas_props || deep != xmas_deep)
 	{
 		xmas_zonecheck = cltime + 1;
 		sig = zone_count;
@@ -1178,14 +1325,26 @@ void() Xmas_Frame =
 			zmn = zone_zmins[0]; zmx = zone_zmaxs[0];
 			sig = sig * 7919 + zmn_x + zmx_y * 3 + zone_bottom[0] * 7;
 		}
-		if (sig != xmas_zonesig)
+		if (sig != xmas_zonesig || zone_generation != xmas_zonegen)
 		{
 			xmas_zonesig = sig;
-			Xmas_PropsBuild();
-			Xmas_PatchBuild();
+			xmas_zonegen = zone_generation;
+			xmas_props = xmas_deep = xmas_probed = FALSE;
+			Xmas_PropsClear();
+			Xmas_PatchClear();
 		}
+		if ((props || deep) && !xmas_probed && zone_count)
+		{
+			Xmas_LightProbe();
+			xmas_probed = TRUE;
+		}
+		if (props && !xmas_props) Xmas_PropsBuild();
+		if (deep && !xmas_deep) Xmas_PatchBuild();
+		if (!deep && xmas_deep) Xmas_PatchClear();
+		if (!props && xmas_props) Xmas_PropsClear();
+		xmas_props = props; xmas_deep = deep;
 	}
-	if (cvar("r_winter_props") > 0)
+	if (props)
 	{
 		eye = getproperty(VF_ORIGIN);
 		pl = bound(0, cvar("r_xmas_proplight"), 4);
@@ -1225,7 +1384,8 @@ void() Xmas_Cvars =
 	Xmas_CvarLine("r_snow_pvs", "1: no snow where you cannot see (other stages)");
 	Xmas_CvarLine("r_snow_indoor", "1: snow falls everywhere, under roofs too; 0 only under open sky");
 	Xmas_CvarLine("r_xmas_floor", "snow on floors, 0..1 (OpenGL or supported Vulkan Source maps)");
-	Xmas_CvarLine("r_xmas_snowpatch", "deep snow on start floors, 1 on, 0 off (OpenGL or supported Vulkan Source maps)");
+	Xmas_CvarLine("r_xmas_snowpatch", "deep snow on start floors, 1 enable on map load, 0 off");
+	Xmas_CvarLine("r_xmas_patchbudget", "nearby snow setup target in ms per frame, 0.1..1");
 	Xmas_CvarLine("r_xmas_patchdepth", "deep snow depth in units (next map)");
 	Xmas_CvarLine("r_xmas_patchlight", "deep snow brightness against the map's light");
 	Xmas_CvarLine("r_xmas_drag", "feet drag trenches through deep snow, 1 on, 0 off");
@@ -1275,6 +1435,8 @@ float(string cmd) Xmas_ConsoleCommand =
 	              xmas_on, cvar_string("r_christmas"), xmas_season, xmas_coverset, xmas_coverok, xmas_stepkind));
 	print(sprintf("xmas: props %g, snow patches %g (stamps %g), loose hats %g falls, grade %g (%s), fog %g\n",
 	              xp_n, xs_n, xs_stamps, xh_falls, xmas_gradefree, cvar_string("r_colourcorrection"), xmas_fogstate));
+	if (!xmas_deep_loaded && cvar("r_xmas_snowpatch") > 0) print("xmas: enable Christmas floor snow and reload the map to add deep snow\n");
+	print(sprintf("xmas: deep ready %g pending %g traces %g cache %g hits %g uploads %g\n", xs_built, xs_pending, xs_traced, xs_cache, xs_hits, xs_uploads));
 	print(sprintf("xmas: sounds %g (bells %g, ho ho ho %g)\n", xa_have, xa_bells, xa_hohos));
 	for (i = 0; i < xp_n; i = i + 1)
 		print(sprintf("xmas: prop %g %s at %v lightmap %v cube %v shade %.2f\n", i, xp_ent[i].model, xp_ent[i].origin,

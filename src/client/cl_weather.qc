@@ -50,12 +50,6 @@ void() Weather_Free =
 	wx_boltaxis = '1 0.5 0.5';
 };
 
-vector() Weather_SnowTint =
-{
-	if (wx_tinted) return '0.78 0.86 1';
-	return '1 1 1';
-};
-
 void() Weather_Init =
 {
 	registercvar("r_weather", "0", CVAR_ARCHIVE); // actual moving-view acceptance pending
@@ -90,7 +84,7 @@ void() Weather_Load =
 	{
 		wx_pending = TRUE; wx_retry = time + 0.25; return;
 	}
-	allowed = !strcmp(wx_map, "surf_colin_blaster_69000");
+	allowed = FALSE;
 	n = tokenize(cvar_string("r_weather_maps"));
 	for (i = 0; i < n; i = i + 1)
 		if (!strcmp(argv(i), wx_map)) allowed = TRUE;
@@ -360,6 +354,6 @@ float(string command) Weather_ConsoleCommand =
 	print(sprintf("weather: audio %g tint %g outside %.2f\n", wx_audio, wx_tinted, wx_outside));
 	print(sprintf("weather: burst %g flashes %g thunder %g remaining %g interval %gs loop %s\n", wx_burstid, wx_flashcount, wx_thundercount, wx_flashesleft, bound(5, cvar("r_weather_interval"), 900), wx_loopmode == 2 ? "rain" : "snow"));
 	print("weather: r_weather_test 1 once / 2 repeat / 0 stops preview; r_weather_interval seconds; r_weather_loop snow|rain (audio only)\n");
-	print("weather: r_weather 0 restores lighting (also r_colin_winter 0 on Colin)\n");
+	print("weather: r_weather 0 restores lighting\n");
 	return TRUE;
 };

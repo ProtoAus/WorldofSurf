@@ -23,25 +23,44 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--grid", type=int, default=64)   # = XMAS_PN in cl_xmas.qc (one vertex a texel)
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "ftesurf/models/gibs/winterweather/snowpatch.iqm"))
+    ap.add_argument('--far', action='store_true', help='Half rate interior, full perimeter for mixed LOD neighbours')
     a = ap.parse_args()
     g = a.grid
+    if not 4 <= g <= 255:
+        ap.error('grid must be between 4 and 255')
+    axis = list(range(0, g - 1, 2 if a.far else 1)) + [g - 1]
+    ids = {}
     pos = bytearray(); tc = bytearray(); tri = bytearray()
     for j in range(g):
         for i in range(g):
+            if i not in (0, g - 1) and j not in (0, g - 1) and (i not in axis or j not in axis):
+                continue
+            ids[i, j] = len(ids)
             u, v = i / (g - 1), j / (g - 1)
             pos += struct.pack("<3f", u * 1024.0, v * 1024.0, 0.0)
             tc += struct.pack("<2f", u, v)
     for p in ((0.0, 0.0, -64.0), (1024.0, 1024.0, 64.0)):   # bounds only, no triangle uses them
         pos += struct.pack("<3f", *p)
         tc += struct.pack("<2f", 0.0, 0.0)
-    nv = g * g + 2
-    ntri = 0
-    for j in range(g - 1):
-        for i in range(g - 1):
-            a0 = j * g + i
-            b0, c0, d0 = a0 + 1, a0 + g, a0 + g + 1
-            tri += struct.pack("<3I", a0, b0, d0) + struct.pack("<3I", a0, d0, c0)
-            ntri += 2
+    nv = len(ids) + 2
+    # Split each boundary edge that has a midpoint. Even the corner faces
+    # keep their original winding and meet full-detail neighbours exactly.
+    def face(a, b, c):
+        for p, q, r in ((a,b,c), (b,c,a), (c,a,b)):
+            if abs(p[0]-q[0]) + abs(p[1]-q[1]) != 2 or (p[0] != q[0] and p[1] != q[1]):
+                continue
+            mid = ((p[0]+q[0])//2, (p[1]+q[1])//2)
+            if mid in ids:
+                face(p, mid, r)
+                face(mid, q, r)
+                return
+        tri.extend(struct.pack('<3I', ids[a], ids[b], ids[c]))
+
+    for y, yy in zip(axis, axis[1:]):
+        for x, xx in zip(axis, axis[1:]):
+            face((x,y), (xx,y), (xx,yy))
+            face((x,y), (xx,yy), (x,yy))
+    ntri = len(tri) // 12
     assert nv <= 65536
 
     text = b"\0"

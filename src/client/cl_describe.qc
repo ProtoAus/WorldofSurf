@@ -620,7 +620,7 @@ void() Describe_Client =
 	cvar_setdescription("r_snow_masktraces", "Debug: how many roof checks per frame decide where snow is blocked.");
 	cvar_setdescription("r_snow_maskfill", "Testing: 2 fills the snow cover area with a checkerboard. 0 off.");
 	cvar_setdescription("r_snow_pvs", "Do not draw snow in places you cannot see. 0 off, 1 on.");
-	cvar_setdescription("r_snow_pvstests", "How many snow visibility checks run each frame. Higher fixes snow faster after you move but costs frames.");
+	cvar_setdescription("r_snow_pvstests", "Total snow visibility checks per frame, including new columns. 0 disables visibility checks; roof tests still run.");
 	cvar_setdescription("r_snow_px", "Snowflake size in screen pixels. 0 uses the world size setting instead.");
 	cvar_setdescription("r_snow_vh", "Set by the game; leave it alone. Remembers your screen height.");
 	cvar_setdescription("r_snow_layers", "How many layers of snow. 1 normal, 2 twice as many flakes but slower.");
@@ -812,11 +812,11 @@ void() Describe_Client =
 	cvar_setdescription("r_christmas_rev", "Set by the game; leave it alone. Remembers which Christmas defaults were applied.");
 	cvar_setdescription("r_christmas_date", "Testing: pretend today is this date, as MMDD.");
 	cvar_setdescription("r_winter_props", "Show winter decorations and props on maps. 0 off, 1 on.");
-	cvar_setdescription("r_colin_winter", "Use the special winter look on maps that have one. 0 off, 1 on.");
 	cvar_setdescription("r_mist", "Winter mist in the air. 0 off, 1 on. Costs some frames.");
 	cvar_setdescription("winter_info", "Show winter and Christmas status.");
 	cvar_setdescription("r_xmas_floor", "Snow on the ground in Christmas mode, from 0 (none) to 1 (full). OpenGL or supported Vulkan Source maps.");
-	cvar_setdescription("r_xmas_snowpatch", "Deep snow patches on start floors in Christmas mode. 0 off, 1 on. OpenGL or supported Vulkan Source maps.");
+	cvar_setdescription("r_xmas_snowpatch", "Deep snow and tracks near starts. 0 off (default), 1 enable on map load. OpenGL or supported Vulkan Source maps.");
+	cvar_setdescription("r_xmas_patchbudget", "Target milliseconds per frame for tracing and filling nearby deep snow. 0.1 to 1, default 0.2.");
 	cvar_setdescription("r_xmas_patchdepth", "Depth of deep snow patches in units, 1 to 16. Needs a new map.");
 	cvar_setdescription("r_xmas_patchlight", "Brightness of deep snow patches. 1 is normal, 0 is dark, higher is brighter.");
 	cvar_setdescription("r_xmas_drag", "Your feet drag trenches through deep snow. 0 off, 1 on.");

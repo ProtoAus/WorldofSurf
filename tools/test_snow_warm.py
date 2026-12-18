@@ -27,7 +27,6 @@ float(string s) checkextension = {
     if (s != "FTESURF_SOURCE_FLOOR_SNOW") print("FAIL unexpected extension\n");
     return floor_ext;
 };
-void() Winter_Lost = {};
 void() Xmas_PatchClear = { xs_n = 0; };
 void(float i) Xmas_PatchBind = { rebound += 1; };
 float(string name) cvar = {
@@ -35,6 +34,7 @@ float(string name) cvar = {
     if (name == "r_glsl_warm") return warm;
     if (name == "r_mapready_budget") return budget;
     if (name == "r_snow") return sky;
+    if (name == "r_snow_density" || name == "r_snow_alpha") return 1;
     if (name == "r_snow_indoor") return indoor;
     if (name == "r_xmas_floor") return ground;
     if (name == "r_xmas_snowpatch") return patch;

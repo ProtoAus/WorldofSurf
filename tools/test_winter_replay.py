@@ -36,7 +36,9 @@ float(string name) cvar = {
 vector xf_lastl[65], xf_lastr[65], rec_wt_org, xs_org[2], xs_size[2];
 float xf_seekid, xf_snap, rec_wt_seekid, rec_wt_snc, rec_wt_fit, rec_wt_ducked;
 float xs_n, xs_stamps, xs_ent[2], xs_press[512], xs_marked[2], xs_dirty[2], xs_upat[2];
-int xs_tex[512];
+float cltime, xs_active[2], xs_cursor[2], xs_kind[512], xs_decayat[2];
+float(float a, float b) pow = { if (b == 0) return 1; if (b == 1) return a; return 0; };
+int xs_tex[512], xs_cells[512];
 float() Xmas_SnowCover = { return TRUE; };
 const float PR_RAIN_BUDGET=2400, PR_SNOW_MAX=500, EM_TRAIL_BURST=64, VF_ANGLES=1;
 float pr_n, pr_fx, pr_rain, pr_snow, pr_rdemand, pr_rthr, pr_sacc, pr_sin, pr_nact;
@@ -64,8 +66,15 @@ void() main =
     if (xs_stamps) print("FAIL stationary\n");
     rec_wt_org_x = 28; Xmas_ReplayStamp(0);
     if (xs_stamps != 2 || !xs_marked[1] || !xs_press[358] || !xs_press[390]) print("FAIL two feet\n");
+    i = xs_active[1];
+    xs_dirty[1] = 0;
+    Xmas_Settle(1);
+    if (xs_dirty[1] || xs_active[1] != i) print("FAIL idle upload or retire\\n");
+    cltime = 30;
+    Xmas_Settle(1);
+    if (!xs_dirty[1] || (xs_tex[358] & 255i) != (int)rint(xs_press[358] * 127.5)) print("FAIL recovery\\n");
     Xmas_NewTake();
-    if (xs_marked[1] || !xs_dirty[1] || xs_dirty[0]) print("FAIL patch invalidation\n");
+    if (xs_active[1] || xs_marked[1] || !xs_dirty[1] || xs_dirty[0]) print("FAIL patch invalidation\n");
     for (i=0; i<512; i+=1)
         if (xs_press[i] || xs_tex[i] != cell) print("FAIL pressure reset or damaged floor\n");
     rec_wt_seekid += 1; rec_wt_org_x = 52; Xmas_ReplayStamp(0);
@@ -105,7 +114,7 @@ if __name__ == '__main__':
     fixture = PRE
     for module, names in [
         ('cl_winter', ['Xmas_On']),
-        ('cl_xmas', ['Xmas_NewTake', 'Xmas_StampLine', 'Xmas_FootStamp', 'Xmas_ReplayStamp']),
+        ('cl_xmas', ['Xmas_NewTake', 'Xmas_StampLine', 'Xmas_FootStamp', 'Xmas_ReplayStamp', 'Xmas_Settle']),
         ('cl_emit', ['Emit_PrecipIn', 'Emit_PrecipFrame']),
     ]:
         text = (ROOT / f'src/client/{module}.qc').read_text()

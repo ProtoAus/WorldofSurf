@@ -21,6 +21,11 @@
 
 ## next
 
+### P2448 Lighter Christmas snow
+- Snowy floors, trees and falling flakes stay on for Christmas. Colin Blaster now uses the same effects as other maps, without extra snow caps or forced mist.
+- Deep snow and footprints at starts are optional. New profiles start with them off. Turn them on before loading a map; nearby snow builds gradually and can be reused on return.
+- Lower flake density now draws fewer triangles. Setting density or opacity to zero skips the Christmas snowfield entirely.
+
 ### P2447 Swing for the fences
 - Your wooden stick unlock also gives you a baseball bat. Type bat for a short, hard swing or stick for the longer reach. The admin stick is now a shorter jousting lance.
 - The swing itself connects. Left and right click send the ragdoll in opposite directions. Nearby players hear the whoosh and a ringing crack on contact. Nobody takes damage or loses speed, and timed runs stay protected.

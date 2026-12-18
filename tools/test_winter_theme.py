@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Small P1317 geometry/parser controls. No native appearance/FPS claim."""
 import os
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -56,20 +57,60 @@ class WinterThemeTests(unittest.TestCase):
         self.assertEqual(h[8,8],-1024) # old centre sample really misses the roof
         with self.assertRaises(ValueError):conservative_roof(np.zeros((17,32)))
 
-    def test_theme_is_map_scoped_reversible_and_bounded(self):
+    def test_retired_manifests_cannot_add_colin_props_mist_or_surfaces(self):
         qc=(ROOT/'src/client/cl_winter.qc').read_text()
-        self.assertIn('wi_colin = !strcmp(mname, "surf_colin_blaster_69000")',qc)
-        self.assertIn('return (wi_colin && cvar("r_colin_winter") != 0)',qc)
+        name='surf_colin_blaster_69000'
+        for suffix in ('.txt', '-chunks.txt'):
+            self.assertFalse((ROOT/'ftesurf/gfx/winter'/(name+suffix)).exists())
+            self.assertTrue((ROOT/'tools/legacy-winter'/(name+suffix)).is_file())
+        load=qc.split('void() Winter_Load =',1)[1].split('void() Winter_Frame',1)[0]
+        guard=load.index(f'if (!strcasecmp(mname, "{name}")) return;')
+        for setup in ('Winter_Clear();','Xmas_Date();','wi_map = strzone(mname);'):
+            self.assertLess(load.index(setup),guard)
+        self.assertLess(guard,load.index('fopen('))
+        for retired in ('Winter_Surface','WI_CHUNKS','Winter_ChunkFrame','wi_snowsteps','wi_colin'):
+            self.assertNotIn(retired,qc)
+        for other in ('surf_christmas','surf_bluewinter','surf_frost'):
+            manifest=(ROOT/'ftesurf/gfx/winter'/f'{other}.txt').read_text()
+            self.assertTrue(manifest.startswith(f'winter 1 {other}\n'))
+            for kind in ('prop','mist'):
+                self.assertIn(f'\n{kind} ',manifest)
+                self.assertIn(f'!strcmp(argv(0), "{kind}")',load)
         self.assertIn('#define WI_PROPS 16',qc)
-        self.assertIn('if (Winter_ThemeActive())',qc)
+        self.assertIn('traces >= WI_PROPS + WI_MIST',load)
         self.assertNotIn('cvar_set("r_snow"',qc);self.assertNotIn('cvar_set("r_weather"',qc)
         frame=qc.split('void() Winter_Frame =',1)[1].split('float(string command)',1)[0]
         self.assertNotIn('traceline(',frame);self.assertNotIn('fopen(',frame)
-        self.assertIn('r_colin_winter',(ROOT/'ftesurf/cfg/default.cfg').read_text())
-        self.assertIn('r_colin_winter|Colin Christmas theme',(ROOT/'src/client/cl_hudedit.qc').read_text())
-        self.assertIn('Missing media must not opt older clients into unclipped automatic snow',qc)
+        self.assertIn('if (cvar("r_winter_props") > 0)',frame)
+        self.assertIn('if (cvar("r_mist") <= 0) return;',frame)
         lost=(ROOT/'src/client/cl_milk.qc').read_text().split('CSQC_RendererRestarted =',1)[1].split('// P1235:',1)[0]
         self.assertIn('Winter_Load();',lost);self.assertIn('Weather_Load();',lost)
+
+    def test_colin_uses_standard_snow_steps_weather_and_settings(self):
+        client=ROOT/'src/client'
+        winter=(client/'cl_winter.qc').read_text()
+        weather=(client/'cl_weather.qc').read_text()
+        audio=(client/'cl_gameaudio.qc').read_text()
+        xmas=(client/'cl_xmas.qc').read_text()
+        hud=(client/'cl_hudedit.qc').read_text()
+        for source in (winter,weather,audio,xmas,hud,(client/'cl_describe.qc').read_text(),
+                       (client/'cl_snow.qc').read_text(), (ROOT/'src/menu/m_setxmas.qc').read_text(),
+                       (ROOT/'ftesurf/cfg/default.cfg').read_text()):
+            self.assertNotIn('r_colin_winter',source)
+            self.assertNotIn('Winter_ThemeActive',source)
+        display=hud.split('if (id == "display")',1)[1].split('return "";',1)[0]
+        rows=[int(n) for n in re.findall(r'if \(row == (\d+)\)',display)]
+        self.assertEqual(rows,list(range(len(rows))))
+        self.assertIn('r_xmas_floor|',display);self.assertIn('r_xmas_snowpatch|',display)
+        self.assertNotIn('surf_colin_blaster_69000',xmas+weather+audio)
+        self.assertIn('want = Xmas_SnowCover() ? bound(0, cvar("r_xmas_floor"), 1) : 0;',xmas)
+        self.assertIn('Xmas_PropsBuild();',xmas);self.assertIn('Xmas_PatchFrame();',xmas)
+        self.assertIn('if (!Xmas_On() || floornz < 0.7 || !Xmas_SnowCover()) return "";',winter)
+        self.assertIn('return Xmas_SnowStep(feet, step);',winter)
+        self.assertIn('return (Xmas_On() && Xmas_SnowCover() && cvar("cl_game_sfx") > 0);',audio)
+        allowed=weather.split('allowed = FALSE;',1)[1].split('if (!allowed)',1)[0]
+        self.assertIn('tokenize(cvar_string("r_weather_maps"))',allowed)
+        self.assertIn('if (!strcmp(argv(i), wx_map)) allowed = TRUE;',allowed)
 
     def test_actual_legacy_and_strata_collision_domains_and_cycle_refusal(self):
         folder=os.environ.get('WINTER_TEST_ROOT')

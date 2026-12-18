@@ -20,6 +20,8 @@
 !!cvarf r_snow_px
 !!cvarf r_snow_vh
 
+// FTESURF_SNOW_TIERS: glowmod.x integer 2..4 selects a 16k group; 0/1 is the full field.
+
 // FTESurf P1286: the snow event's flakes. models/christmas/flakes.iqm is seeds only (tools/snowflakes.py):
 // each flake is one position and three corners. Here it falls, sways and drifts by e_time, wraps into a
 // box round e_origin (cl_snow.qc keeps the entity on the eye), and its corners open into a
@@ -86,7 +88,8 @@ void main()
 	maskv = 0.0;
 	float a = 1.0 - smoothstep(0.6, 1.0, length(local.xy) / (box.x * 0.5));
 	a *= 1.0 - smoothstep(0.7, 1.0, abs(local.z) / (box.z * 0.5));
-	a *= step(rnd.z, cvar_r_snow_density);
+	float group = floor(e_glowmod.x) - 2.0;
+	a *= step(rnd.z, group >= 0.0 ? cvar_r_snow_density * 4.0 - group : cvar_r_snow_density);
 	if (cvar_r_snow_maskz.z > 1.5)
 	{
 		vec2 cf = floor(world.xy / max(cvar_r_snow_maskxy.z, 1.0));

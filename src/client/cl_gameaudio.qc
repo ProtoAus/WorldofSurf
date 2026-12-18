@@ -83,10 +83,9 @@ float(vector feet) GA_Water =
 	return level;
 };
 
-float() Winter_ThemeActive;
 float() GM_IsSnowFootstep;
-// Snow steps may play without mounted CS:S: Colin's theme always, Christmas snow when footsteps are on.
-float() GA_SnowOK = { return (Winter_ThemeActive() || (Xmas_On() && Xmas_SnowCover() && cvar("cl_game_sfx") > 0)); };
+// Snow steps may play without mounted CS:S: Christmas supplies its own fallback samples.
+float() GA_SnowOK = { return (Xmas_On() && Xmas_SnowCover() && cvar("cl_game_sfx") > 0); };
 
 float(vector feet, float water, float volume, float onlysnow) GA_Foot =
 {
@@ -110,8 +109,7 @@ float(vector feet, float water, float volume, float onlysnow) GA_Foot =
 		wave = GM_Sound(feet, (float)pick);
 		if (GM_IsSnowFootstep())
 		{
-			if (cvar("cl_game_sfx") > 0) volume = volume * cvar("cl_game_sfx");
-			emitted = GA_Emit(wave, volume);
+			emitted = GA_Emit(wave, volume * cvar("cl_game_sfx"));
 		}
 		else
 		{
@@ -171,7 +169,7 @@ void() GA_Frame =
 
 	// Keep the live body's footsteps, jump, splash and landing off-camera.
 	// Invalidate the sample so we don't replay a pending edge after the cut.
-	if (qp_camready || (cvar("cl_game_sfx") <= 0 && !GA_SnowOK()) || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
+	if (qp_camready || cvar("cl_game_sfx") <= 0 || !LT_StatsAreMine() || rec_gh_on || rec_wt_on ||
 	    getstatf(STAT_FS_SPEC) || rw_on || getstatf(STAT_FS_MOVETYPE) != MOVETYPE_WALK)
 	{
 		ga_valid = FALSE;

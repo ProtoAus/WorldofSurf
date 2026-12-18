@@ -23,6 +23,8 @@
 !!cvarf r_snow_px
 !!cvarf r_snow_vh
 
+// FTESURF_SNOW_TIERS: glowmod.x integer 2..4 selects a 16k group; 0/1 is the full field.
+
 // P2293: ftesurf_snow.glsl's flakes (P1286/P2287; that file stays for older csprogs) with P2293's rolling mask: two
 // texels a cell, x = 2 * (cell mod N): the first holds the height snow stops at (r high, g low, z + 32768) and b = the
 // share of flakes kept; the second the height it starts at (the sky over the column, or 65535 none). A cell the
@@ -91,7 +93,8 @@ void main()
 	maskv = 0.0;
 	float a = 1.0 - smoothstep(0.6, 1.0, length(local.xy) / (box.x * 0.5));
 	a *= 1.0 - smoothstep(0.7, 1.0, abs(local.z) / (box.z * 0.5));
-	a *= step(rnd.z, cvar_r_snow_density);
+	float group = floor(e_glowmod.x) - 2.0;
+	a *= step(rnd.z, group >= 0.0 ? cvar_r_snow_density * 4.0 - group : cvar_r_snow_density);
 	if (cvar_r_snow_maskz.z > 1.5)
 	{
 		vec2 cf = floor(world.xy / max(cvar_r_snow_maskxy.z, 1.0));

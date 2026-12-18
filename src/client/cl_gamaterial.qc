@@ -423,7 +423,7 @@ int(string texture) GM_Material =
 	return at;
 };
 
-string(string texture, float step, float floornz, vector feet) Winter_Footstep;
+string(float step, float floornz, vector feet) Winter_Footstep;
 float gm_snowstep;
 float() GM_IsSnowFootstep = { return gm_snowstep; };
 
@@ -493,7 +493,7 @@ string(vector org, float step) GM_Sound =
 	gm_lasttex = gm_mats[at * GM_FIELDS];
 	gm_lastprop = gm_mats[at * GM_FIELDS + 1i];
 	gm_lastsource = gm_mats[at * GM_FIELDS + 2i];
-	winterwave = Winter_Footstep(texture, step, floornz, org);
+	winterwave = Winter_Footstep(step, floornz, org);
 	if (strlen(winterwave))
 	{
 		gm_snowstep = TRUE;

@@ -8,10 +8,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 N = 64
 # Cell x,y; eye height; PVS cluster; trace and PVS budgets; PVS enabled.
-FRAMES = ([(0, 0, 0, 1, 1024, 192, 1)] * 4 + [
-    # Fully refreshed: shift within the cluster with visibility disabled,
-    # then resume. Crossing the 64-cell seam must invalidate both axes.
-    (-1, 1, 0, 1, 64, 0, 1), (-1, 1, -256, 1, 64, 1, 1),
+FRAMES = ([(0, 0, 0, 1, 1024, 1024, 1)] * 4 + [
+    # Fully refreshed: shift within this cluster, then cross both seams.
+    (-1, 1, 0, 1, 64, 192, 1), (-1, 1, -256, 1, 64, 1, 1),
     (0, 0, -257, 1, 17, 1, 1), (8, -8, 0, 1, 4, 1, 1),
     (0, 0, 0, 1, 0, 1, 1), (-1, 1, 256, 2, 64, 45, 1),
     # A partially refreshed cluster must restart, not skip, after a move.
@@ -25,7 +24,7 @@ FRAMES = ([(0, 0, 0, 1, 1024, 192, 1)] * 4 + [
     (-124, 130, 15, 7, 0, 5, 1),
 ] + [(-124, 130, 15, 7, 1024, 1, 1)] * 4 + [
     (-128, 128, 15, 7, 1024, 1, 1), (-124, 130, 15, 8, 0, 4096, 1),
-])
+] + [(0,0,200,9,1024,1024,1)] * 4 + [(0,0,-200,9,64,8,1), (0,0,1024,9,64,8,1)])
 
 # qcvm has no world, cvars or memory builtins. Use deterministic probes and
 # word copies here. The in-game test exercises the actual engine builtins.
@@ -118,6 +117,7 @@ def mask_case(source, wide):
         code += f'''
         cluster = {cl}; limit = {budget}; pvslimit = {tests}; usepvs = {on};
         Snow_MaskFrame('{32*x} {32*y} {z}');
+        if (snow_pvstests > pvslimit) print("FAIL total visibility budget\\n");
         print("cursors ", ftos(snow_mcursor), " ", ftos(snow_pvscur), "\\n");
         for (i = 0; i < 4096 * {1+wide}; i = i + 1)
             print(itos(snow_mtex[i]), "\\n");
@@ -139,10 +139,12 @@ def expected(wide):
     step = 1 + wide
     tags = {}
     tex = [closed] * (N*N*step)
-    epoch = px = py = last = 0
+    epoch = px = py = last = scan_z = 0
+    pending = False
     enabled = None
     trace = pvs = 0
     for x, y, z, cl, budget, tests, on in FRAMES:
+        on = bool(on and tests)
         dirty = (px, py) != (x, y)
         if dirty:
             trace = pvs = 0
@@ -156,16 +158,24 @@ def expected(wide):
                         tex[step*i+1] = closed
         if max(abs(x-px), abs(y-py)) > 8 or on != enabled:
             tags.clear()
+            pending = False
             tex[:] = [closed] * len(tex)
             trace = pvs = 0
             dirty = True
         px, py, enabled = x, y, on
+        if not trace or abs(z - scan_z) > 256:
+            trace, scan_z = 0, z
         if cl != last:
             last, pvs, epoch = cl, 0, epoch + 1
+            pending = True
+        remaining = tests
         for refresh in (False, True):
             pos, left = (pvs, tests) if refresh else (trace, budget)
             stop = min(pos + 1024, len(ring))
-            while pos < stop and left:
+            if refresh and (not on or not pending):
+                pvs = stop
+                continue
+            while pos < stop and left and (not on or remaining):
                 dx, dy = ring[pos]
                 pos += 1
                 cx, cy = x+dx, y+dy
@@ -178,8 +188,11 @@ def expected(wide):
                     if old and abs(old[2] - z) <= 256:
                         continue
                     yield f'T {cx*32+16} {cy*32+16}'
-                yield f'V {i}'
                 free = i % 4 == 0
+                if on:
+                    yield f'V {i}'
+                    if not free:
+                        remaining -= 1
                 if not refresh or not free:
                     left -= 1
                 height = old[2] if refresh else z
@@ -195,6 +208,8 @@ def expected(wide):
                 pvs = pos
             else:
                 trace = pos
+        if pvs == N*N:
+            pending = False
         if dirty:
             yield 'upload'
         yield f'cursors {trace} {pvs}'

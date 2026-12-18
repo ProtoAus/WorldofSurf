@@ -1,5 +1,5 @@
-// FTESurf P1286: the snow event's falling snow. One entity on the eye draws models/christmas/flakes.iqm
-// (tools/snowflakes.py); glsl/ftesurf_snow.glsl moves every flake, so the CPU cost is this entity.
+// FTESurf P1286: the snow event's falling snow. Fields on the eye draw models/christmas/flakes*.iqm
+// (tools/snowflakes.py); glsl/ftesurf_snow.glsl moves every flake, with no per-flake CPU work.
 // P2287: r_snow 1 snows on every map while Christmas is on (cl_winter.qc Xmas_On), 0 never.
 // A map with a baked sky mask (tools/snowmask.py: gfx/snowmask/<map>.txt + .png, P1293) uses it; any
 // other map gets a rolling mask round the eye from upward traces (Snow_MaskFrame), so flakes fall only
@@ -10,13 +10,14 @@
 // it (no flakes above it) and is closed while the eye's PVS cannot see its column (r_snow_pvs). Glass comes from the
 // roof's own surface flags (Source SURF_TRANS), not getsurfacenearpoint, which scans every face in the map.
 
-float() Winter_ThemeActive; // later winter module: cached, map-specific opt-out
 float() Xmas_On;
 void() Xmas_Lost;
 // Set by CSQC_RendererRestarted before Snow_Lost. The requested renderer
 // can be empty, pending a restart, or different after driver fallback.
 float snow_gl, snow_vk2;
-entity snow_ent, snow_ent2;
+#define SNOW_QUARTER "models/christmas/flakes16.iqm"
+entity snow_ent, snow_extra[5]; // up to three quarter fields per layer
+float snow_tiers, snow_groups, snow_layers;
 string snow_model;
 float snow_active;
 float() Snow_ReplacementActive = { return snow_active; };
@@ -54,6 +55,7 @@ float *snow_ringy;
 float snow_mw;              // texels a mask row: SNOW_MN, or 2 * SNOW_MN for ftesurf_snow2
 float snow_mcell, snow_mpx, snow_mpy, snow_mcursor, snow_mdirty, snow_mtraces, snow_mtr;
 float snow_pvsep, snow_pvscl, snow_pvscur, snow_pvstests, snow_pvson;
+float snow_tracez;          // eye height at the last vertical rescan
 float snow_pvspending;      // a change of cluster can leave traced cells in an older epoch
 vector snow_pvseye;
 entity snow_probe;          // linked over a cell's column for checkpvs
@@ -337,8 +339,18 @@ void(vector eye) Snow_MaskFrame =
 		snow_mcursor = snow_pvscur = 0;
 		cvar_set("r_snow_maskxy", sprintf("%g %g %g", pcx - SNOW_MN / 2, pcy - SNOW_MN / 2, cell));
 	}
-	// A new PVS epoch when the eye changes cluster (Source maps), or moves 96 units (others).
-	if (cvar("r_snow_pvs") != snow_pvson) { snow_pvson = cvar("r_snow_pvs"); Snow_MaskReset(); }
+	// New columns and the old-epoch walk share a single PVS allowance.
+	tests = floor(bound(0, cvar("r_snow_pvstests"), 4096));
+	snow_pvstests = 0;
+	vis = (cvar("r_snow_pvs") > 0 && tests > 0);
+	if (vis != snow_pvson) { snow_pvson = vis; Snow_MaskReset(); }
+	// Anchor each new scan to its actual height. Retrace within budget on
+	// vertical lifts/teleports, retaining valid columns until replaced.
+	if (!snow_mcursor || fabs(eye_z - snow_tracez) > 256)
+	{
+		snow_tracez = eye_z;
+		snow_mcursor = 0;
+	}
 	cl = checkbuiltin(pvscluster) ? pvscluster(eye) : -2;
 	if (cl != snow_pvscl || (cl == -2 && vlen(eye - snow_pvseye) > 96))
 	{
@@ -351,7 +363,7 @@ void(vector eye) Snow_MaskFrame =
 	budget = bound(0, cvar("r_snow_masktraces"), 1024);
 	snow_mtr = 0;
 	stop = min(snow_mcursor + 1024, SNOW_MN * SNOW_MN);
-	while (snow_mcursor < stop && snow_mtr < budget)
+	while (snow_mcursor < stop && snow_mtr < budget && (!snow_pvson || snow_pvstests < tests))
 	{
 		cx = pcx + snow_ringx[snow_mcursor];
 		cy = pcy + snow_ringy[snow_mcursor];
@@ -367,7 +379,7 @@ void(vector eye) Snow_MaskFrame =
 			else h = Snow_Roof([(cx + 0.5) * cell, (cy + 0.5) * cell, eye_z]);
 			snow_mcx[i] = cx; snow_mcy[i] = cy; snow_mz[i] = eye_z;
 			snow_mbot[i] = h; snow_mtop[i] = snow_rtop; snow_mden[i] = snow_rdens;
-			snow_mvis[i] = Snow_CellVisible(i, eye);
+			snow_mvis[i] = snow_pvson ? Snow_CellVisible(i, eye) : TRUE;
 			snow_mvep[i] = snow_pvsep;
 			Snow_MaskTexel(i);
 			snow_mtraces = snow_mtraces + 1;
@@ -375,13 +387,11 @@ void(vector eye) Snow_MaskFrame =
 		snow_mcursor = snow_mcursor + 1;
 	}
 	// PVS: cells traced in an older epoch are asked again, nearest first.
-	tests = bound(0, cvar("r_snow_pvstests"), 4096);
-	snow_pvstests = 0;
 	stop = min(snow_pvscur + 1024, SNOW_MN * SNOW_MN);
 	// Once the previous refresh finished, moving the window only removes
 	// cells or traces new ones in this epoch. Charge the same cursor steps
 	// without looking them up again. Never skip an interrupted refresh.
-	if (!snow_pvspending && tests > 0) snow_pvscur = stop;
+	if (!snow_pvson || (!snow_pvspending && tests > 0)) snow_pvscur = stop;
 	while (snow_pvscur < stop && snow_pvstests < tests)
 	{
 		cx = pcx + snow_ringx[snow_pvscur];
@@ -440,6 +450,7 @@ void() Snow_Load =
 // CSQC_RendererRestarted: vid_restart frees every shader and image, so the handle in .forceshader names another.
 void() Snow_Lost =
 {
+	snow_tiers = 0;
 	if (snow_shader != "")
 		Snow_MakeShader();
 	// The image before the shader naming it: a shader made first keeps a failed placeholder, and
@@ -481,16 +492,69 @@ void(vector eye) Snow_Motion =
 	cvar_set("r_snow_spin", sprintf("%.4f %.4f %.4f", snow_spin_x, snow_spin_y, snow_spin_z));
 };
 
+// Older installs can mix new CSQC with old programs. The GL marker follows the !! header.
+float(string path) Snow_TierProgram =
+{
+	local float fh, i;
+	local string line;
+	fh = fopen(path, FILE_READ);
+	if (fh < 0) return FALSE;
+	for (i = 0; i < 32; i = i + 1)
+	{
+		line = fgets(fh);
+		if not (line) break;
+		if (strstrofs(line, "// FTESURF_SNOW_TIERS:", 0) == 0)
+		{
+			fclose(fh);
+			return TRUE;
+		}
+	}
+	fclose(fh);
+	return FALSE;
+};
+
+float() Snow_HasTiers =
+{
+	if (!checkextension("FTESURF_SNOW_TIERS")) return FALSE;
+	if (snow_gl)
+	{
+		if (!Snow_TierProgram("glsl/ftesurf_snow.glsl")) return FALSE;
+		if (!Snow_TierProgram("glsl/ftesurf_snow2.glsl")) return FALSE;
+	}
+	else if (!snow_vk2) return FALSE;
+	return Snow_Exists(SNOW_QUARTER);
+};
+
+entity(entity e, string modelname) Snow_Field =
+{
+	if (!e)
+	{
+		e = spawn();
+		e.classname = "snow";
+		e.effects = EF_NOSHADOW;
+	}
+	if (strcmp(e.model, modelname)) setmodel(e, modelname);
+	return e;
+};
+
 // Before renderscene, beside RampWear_Frame. Added here, after the move: addentities has already run
 // (cl_main.qc), and an entity it drew would carry last frame's eye.
 void() Snow_Frame =
 {
-	local float mode, h;
-	local vector eye, psz, vsz, sz;
+	local float mode, h, density, fields, i, group;
+	local vector eye, psz, vsz, sz, shift;
+	local string modelname;
+	local entity e;
 	snow_active = FALSE;
 	if (!Xmas_On() || cvar("r_snow") <= 0) return;
+	density = cvar("r_snow_density");
+	if (density <= 0 || cvar("r_snow_alpha") <= 0)
+	{
+		snow_lasteye = snow_lf = snow_motion = snow_spin = '0 0 0';
+		return;
+	}
 
-	if (serverkey("map") != snow_map)
+	if (strcmp(serverkey("map"), snow_map))
 		Snow_Load();
 	if (!snow_have)
 	{
@@ -503,13 +567,18 @@ void() Snow_Frame =
 	}
 	if (snow_have < 0)
 		return;
-	if (!snow_ent)
+	snow_groups = 4;
+	if (density <= 0.75)
 	{
-		precache_model(snow_model);
-		snow_ent = spawn();
-		snow_ent.classname = "snow";
-		setmodel(snow_ent, snow_model);
-		snow_ent.effects = EF_NOSHADOW;
+		if (!snow_tiers) snow_tiers = Snow_HasTiers() ? 1 : -1;
+		if (snow_tiers > 0) snow_groups = ceil(density * 4);
+	}
+	modelname = snow_groups < 4 ? SNOW_QUARTER : snow_model;
+	if (!snow_ent || strcmp(snow_ent.model, modelname))
+	{
+		precache_model(modelname);
+		snow_ent = Snow_Field(snow_ent, modelname);
+		snow_maskon = -1;
 	}
 	eye = getproperty(VF_ORIGIN);
 	// Before P2377 the Vulkan snow program only understood baked masks (origin in world units).
@@ -557,21 +626,26 @@ void() Snow_Frame =
 	psz = getproperty(VF_SCREENPSIZE); vsz = getproperty(VF_SCREENVSIZE); sz = getproperty(VF_SIZE);
 	h = psz_y * sz_y / max(1, vsz_y);
 	if (h != snow_vh) { snow_vh = h; cvar_set("r_snow_vh", ftos(rint(h))); }
+	// Each tier adds a shifted copy of the first mesh. The integer part of glowmod.x
+	// selects its interval of the density slider, without touching the saved value.
+	snow_layers = cvar("r_snow_layers") >= 2 ? 2 : 1;
+	fields = snow_groups < 4 ? snow_groups : 1;
+	snow_ent.glowmod = snow_groups < 4 ? '2 0 0' : '0 0 0';
 	setorigin(snow_ent, eye);
 	addentity(snow_ent);
-	if (cvar("r_snow_layers") >= 2)
+	for (i = 1; i < fields * snow_layers; i = i + 1)
 	{
-		if (!snow_ent2)
-		{
-			snow_ent2 = spawn();
-			snow_ent2.classname = "snow";
-			setmodel(snow_ent2, snow_model);
-			snow_ent2.effects = EF_NOSHADOW;
-			snow_ent2.glowmod = '0.37 0.61 0.13';
-		}
-		snow_ent2.forceshader = snow_ent.forceshader;
-		setorigin(snow_ent2, eye);
-		addentity(snow_ent2);
+		group = i >= fields ? i - fields : i;
+		shift = snow_ent.glowmod;
+		if (group == 1) shift = '3.25 0.73 0.41';
+		if (group == 2) shift = '4.5 0.27 0.83';
+		if (i >= fields) shift = shift + '0.37 0.61 0.13';
+		e = Snow_Field(snow_extra[i - 1], modelname);
+		snow_extra[i - 1] = e;
+		e.glowmod = shift;
+		e.forceshader = snow_ent.forceshader;
+		setorigin(e, eye);
+		addentity(e);
 	}
 	snow_active = TRUE; // only a submitted, installed replacement suppresses map snowfall
 };
@@ -594,6 +668,7 @@ void() Snow_Info =
 		}
 	print(sprintf("snow: %s on %g, mask mode %g (0 none, 1 baked, 2 rolling) v%g, cell %g, traces %g\n",
 	              snow_map, snow_active, snow_maskon, snow_v2 ? 2 : 1, snow_mcell, snow_mtraces));
+	if (snow_active) print(sprintf("snow: %g layers, %g triangles per layer, %s\n", snow_layers, snow_groups * 16000, snow_ent.model));
 	print(sprintf("snow: open cells %g/%g, PVS-hidden %g, glass %g\n", open, SNOW_MN * SNOW_MN, hidden, glass));
 	print(sprintf("snow: motion %v spin %v, PVS epoch %g cluster %g\n", snow_motion, snow_spin, snow_pvsep, snow_pvscl));
 	print(sprintf("snow: maskxy %s maskz %s\n", cvar_string("r_snow_maskxy"), cvar_string("r_snow_maskz")));
