@@ -12,14 +12,16 @@ inventory (page 2 by default), or type `stick`. This is a prop, not a badge or
 permanent equipment slot. Offline practice still works. It never grants
 admin-stick access.
 
-The same unlock gives two choices: `bat` (baseball bat, 72 units) and `stick`
-(long wooden stick, 112 units, also `longstick`). `adminstick` is the separate
+The same unlock gives two choices: `bat` (baseball bat, 58 units) and `stick`
+(long wooden stick, 96 units, also `longstick`). `adminstick` is the separate
 160-unit jousting lance. `give weapon_bat` etc. work too. `drop` puts it away.
 The lengths are nominal straight reach from the body, not distances between
 player centres. You can clip a shoulder with the end of the barrel.
 
-Left click swings from right to left, right click the reverse. After 130 ms
-of wind-up the server sweeps the weapon for 240 ms, not during recovery.
+Left click swings from right to left, right click the reverse. The bat and
+long stick rest on the right shoulder; right click switches shoulders while
+coiling. After 180 ms the server sweeps the weapon for 140 ms (P2457), not
+during the follow-through or recovery. A swing takes 0.72 s.
 It checks the hull, then head, torso, arms and legs with simple hitboxes.
 These follow position, facing and duck height, not each client skin's animated
 bones. The first contact sends a **ragdoll** along the swing. The hitter

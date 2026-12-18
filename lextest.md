@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2457 — shouldered bat and baseball swing (next update)
+
+- In Bat Practice (or `bat`), stand still in first person: the bat should rest up by your right shoulder, not point forward. Swing a few times each way. Does it read as a real swing with follow-through, and does the reset look natural? Orbit with `freecam` and check the same from the front and side. Is the bat length right now (58 units), and the long stick (96)? Does the 0.72 s swing still feel snappy enough?
+
 ## P2452 — jumping across detailed ramps (next update)
 
 - Leave movement sounds on and watch the frame graph while jumping and landing across several sections of a detailed ramp. Compare with jumping in place. Do you still feel a hitch on contact? Listen for the right surface sound, including snow when the floor is covered.

@@ -832,56 +832,67 @@ void() Stick_SoundEvent =
 	if (cvar("developer") >= 2) print(sprintf("stick: sound %g -> %g at %v\n", owner, victim, pos));
 };
 
-// Outside the live contact window the batter can take the barrel back
-// over the shoulder, then wrap through. The lance stays low and drives
-// forward from a tucked grip. Both converge on the server path at contact.
-vector(float w, float age, float alt, __out vector handle, __out float turn, __out float load) Stick_Pose =
+// The admin lance stays low and drives forward from a tucked grip; it meets
+// the server path (Stick_Yaw/Stick_Handle) inside the contact window.
+vector(float age, float alt, __out vector handle, __out float turn, __out float load) Stick_LancePose =
 {
-	local vector ready, cock, angle, draw;
-	local float lance, hand, edge, finish, yaw, t, mix, relax;
-	lance = (w == FS_WEAPON_ADMINSTICK);
+	local vector cock, angle, draw;
+	local float hand, edge, finish, yaw, t, mix;
 	hand = alt ? -1 : 1;
 	finish = STICK_WINDUP + STICK_DRIVE;
-	ready = lance ? '-5 0 0' : (w == FS_WEAPON_BAT ? '-43 -26 0' : '-23 -18 0');
-	draw = lance ? '10 -4 -5' : '12 -3 -2';
-	relax = lance ? -19 : -10;
+	draw = '10 -4 -5';
 	if (age <= 0 || age >= STICK_SWING)
 	{
 		handle = draw;
-		turn = relax;
+		turn = -19;
 		load = 0;
-		return ready;
+		return '-5 0 0';
 	}
 	if (age >= STICK_WINDUP && age <= finish)
 	{
 		yaw = Stick_Yaw(age, alt);
-		handle = Stick_Handle(w, yaw);
-		// The belt starts unwinding before the barrel passes centre.
+		handle = Stick_Handle(FS_WEAPON_ADMINSTICK, yaw);
 		t = (age - STICK_WINDUP) / STICK_DRIVE;
 		mix = RM_Ease(t + 0.36 * t * (1 - t));
-		turn = relax + hand * ((lance ? 30 : 43) * (2 * mix - 1));
-		load = 0.55 + (lance ? 0.45 : 0.24) * sin(3.141593 * t);
+		turn = -19 + hand * 30 * (2 * mix - 1);
+		load = 0.55 + 0.45 * sin(3.141593 * t);
 		return [0, yaw, 0];
 	}
-	// Mirror the stroke, not the ready stance or the hand order.
 	edge = age < STICK_WINDUP ? -hand : hand;
 	t = age < STICK_WINDUP ? age / STICK_WINDUP : (STICK_SWING - age) / (STICK_SWING - finish);
 	mix = RM_Ease(t / 0.66);
 	t = max(0, (t - 0.66) / 0.34);
 	yaw = edge * STICK_ANGLE;
-	cock = lance ? [2, yaw, 0] : [-24, 104 * edge, 0];
-	angle = ready + (cock - ready) * mix;
-	handle = draw + ((lance ? [7, 7 * edge - 3, -5] : [7, 11 * edge, 3]) - draw) * mix;
-	handle += (Stick_Handle(w, yaw) - handle) * t;
-	turn = relax + edge * ((lance ? 31 : 46) * mix - (lance ? 1 : 3) * t);
+	cock = [2, yaw, 0];
+	angle = '-5 0 0' + (cock - '-5 0 0') * mix;
+	handle = draw + ([7, 7 * edge - 3, -5] - draw) * mix;
+	handle += (Stick_Handle(FS_WEAPON_ADMINSTICK, yaw) - handle) * t;
+	turn = -19 + edge * (31 * mix - t);
 	load = 0.33 * mix + 0.22 * t;
 	return angle + ([0, yaw, 0] - angle) * t;
+};
+
+// [pitch, yaw] of the shaft relative to the look, with the view pitch
+// applied; the bat and long stick follow the shared Stick_Frame keys.
+vector(float w, float age, float alt, float pitch, __out vector handle, __out float turn, __out float load) Stick_Pose =
+{
+	local vector angle, body;
+	if (w == FS_WEAPON_ADMINSTICK)
+	{
+		angle = Stick_LancePose(age, alt, handle, turn, load);
+		angle_x = max(-76, angle_x + Stick_Pitch(pitch));
+		return angle;
+	}
+	angle = Stick_Frame(w, age, alt, pitch, handle, body);
+	turn = body_x;
+	load = body_y;
+	return angle;
 };
 
 void(float w, float seq) WP_Stick =
 {
 	local float arc, side, lift, turn, load;
-	local vector eye, grip, dir, savef, saver, saveu, angle, handle;
+	local vector eye, grip, dir, savef, saver, saveu, angle, handle, shaft;
 	if (w != wp_weapon)
 	{
 		WP_OverviewFrame();
@@ -895,16 +906,36 @@ void(float w, float seq) WP_Stick =
 		wp_shots += 1;
 	}
 	if (cvar("r_drawviewmodel") <= 0) return;
-	angle = Stick_Pose(w, cltime - wp_animat, seq & 1, handle, turn, load);
-	arc = angle_y / STICK_ANGLE;
+	angle = Stick_Pose(w, cltime - wp_animat, seq & 1, 0, handle, turn, load);
 	side = VM_Cvar("cl_viewweapon_left") ? -1 : 1;
-	lift = 0.19 - 0.005 * angle_x;
 	savef = v_forward; saver = v_right; saveu = v_up;
-	makevectors(getproperty(VF_ANGLES));
-	eye = getproperty(VF_ORIGIN);
-	grip = eye + v_forward * (7 + 0.42 * handle_x) + v_right * (side * 5 - 0.43 * handle_y) - v_up * (7 - handle_z * 0.28);
-	dir = normalize(v_forward + v_right * (side * 0.14 - arc * 1.5 + angle_x * 0.014) + v_up * (lift - fabs(arc) * 0.16));
-	Stick_Draw(w, grip, dir, 0.68, 1);
+	if (w == FS_WEAPON_ADMINSTICK)
+	{
+		arc = angle_y / STICK_ANGLE;
+		lift = 0.19 - 0.005 * angle_x;
+		makevectors(getproperty(VF_ANGLES));
+		eye = getproperty(VF_ORIGIN);
+		grip = eye + v_forward * (7 + 0.42 * handle_x) + v_right * (side * 5 - 0.43 * handle_y) - v_up * (7 - handle_z * 0.28);
+		dir = normalize(v_forward + v_right * (side * 0.14 - arc * 1.5 + angle_x * 0.014) + v_up * (lift - fabs(arc) * 0.16));
+	}
+	else
+	{
+		// The hand's pose seen from the eye: grip low on the shoulder side,
+		// barrel leaning out past the ear, never back into the lens. While
+		// the raised bat crosses in front of the face, the hands pass above it.
+		makevectors(angle);
+		shaft = v_forward;
+		lift = bound(0, 1.5 - fabs(handle_y) / 6, 1) * bound(0, (shaft_z - 0.4) / 0.4, 1);
+		shaft_x = max(shaft_x, -0.15);
+		shaft_y += 0.6 * bound(-1, handle_y / 8, 1) * max(0, shaft_z);
+		shaft = normalize(shaft);
+		makevectors(getproperty(VF_ANGLES));
+		v_right *= side;
+		eye = getproperty(VF_ORIGIN);
+		grip = eye + v_forward * (16 + 0.5 * handle_x) + v_right * (5 - handle_y) + v_up * (0.8 * handle_z - 12.8 + 32 * lift);
+		dir = v_forward * shaft_x - v_right * shaft_y + v_up * shaft_z;
+	}
+	Stick_Draw(w, grip, dir, w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6, 1);
 	v_forward = savef; v_right = saver; v_up = saveu;
 };
 

@@ -1186,7 +1186,8 @@ commit   dfff8f7eb6fad9d0eca320c262a6b2388ec412fe
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2455
-patch    2456
+patch    2457
+# P2457: Shouldered bat and long stick, baseball swing with follow-through, shorter bat and stick (game only).
 # P2456: client prop collision meshes prepared at map load (client engine).
 # P2454: Monolith bonus 4 start ramp compensation (server QC only).
 # P2451: Follow stick hits in the crash camera and show contact sparks (game only).

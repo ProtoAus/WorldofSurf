@@ -125,12 +125,17 @@
 #define FS_WEAPON_BAT 6
 float(float w) Stick_IsWeapon = { return w == FS_WEAPON_STICK || w == FS_WEAPON_ADMINSTICK || w == FS_WEAPON_BAT; };
 // Nominal straight reach from the body, including the hand, not from the camera.
-float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 160 : (w == FS_WEAPON_BAT ? 72 : 112); };
+// P2457: a bat about two thirds of the robot's height; a shorter long stick.
+float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 160 : (w == FS_WEAPON_BAT ? 58 : 96); };
 #define STICK_HAND 14
-#define STICK_WINDUP 0.13
-#define STICK_DRIVE 0.24
-#define STICK_SWING 0.65
+// The contact window runs from STICK_WINDUP for STICK_DRIVE seconds.
+#define STICK_WINDUP 0.18
+#define STICK_DRIVE 0.14
+#define STICK_SWING 0.72
 #define STICK_ANGLE 62
+// Fastest turn of the shaft inside the window, degrees per second, for the
+// server's sweep step. tools/stick_curve.py measures the keys below.
+#define STICK_RATE 1600
 // One clock for the striking edge, the robot wrist and the first-person view.
 // Primary starts on the right (-yaw) and drives left. Recovery cannot score.
 float(float age, float alt) Stick_Yaw =
@@ -159,6 +164,79 @@ vector(float w, float yaw) Stick_Handle =
 	t = yaw / STICK_ANGLE;
 	if (w == FS_WEAPON_ADMINSTICK) return [STICK_HAND - 5 * t * t, 8 * t - 2, 0];
 	return [STICK_HAND - 5 * t * t, 10 * t, 0];
+};
+// P2457: the bat and long stick rest on the right shoulder, barrel up and
+// back, like a batter waiting for the pitch. Key k returns [pitch (negative
+// is up), yaw left of the look (unwrapped), time]; hand is the grip from the
+// chest (forward, left, up); body is [chest turn, load, share of the view
+// pitch]. Coil, launch with the barrel lagging, a flat contact arc (keys 3-5,
+// the server's window), follow-through over the left shoulder, then a reset
+// behind the head. Right click mirrors keys 1-8: the batter switches
+// shoulders while coiling, so both strokes end where the next one starts.
+vector(float k, float alt, __out vector hand, __out vector body) Stick_Key =
+{
+	local vector a;
+	if (k <= 0 || k >= 9) { a = [-60, 162, 0]; hand = [6, -9, 4]; body = [-26, 0, 0]; }
+	else if (k == 1) { a = [-55, 182, 0.08]; hand = [2, -11, 6]; body = [-36, 0.25, 0]; }
+	else if (k == 2) { a = [-28, 240, 0.14]; hand = [8, -8, -1]; body = [-30, 0.6, 0.5]; }
+	else if (k == 3) { a = [-9, 285, STICK_WINDUP]; hand = [12, -5, -3]; body = [-18, 0.75, 1]; }
+	else if (k == 4) { a = [-2, 360, 0.25]; hand = [14, 0, -3]; body = [8, 0.85, 1]; }
+	else if (k == 5) { a = [-8, 435, STICK_WINDUP + STICK_DRIVE]; hand = [12, 6, -2]; body = [32, 0.7, 1]; }
+	else if (k == 6) { a = [-32, 510, 0.4]; hand = [6, 9, 3]; body = [48, 0.45, 0.4]; }
+	else if (k == 7) { a = [-50, 550, 0.48]; hand = [1, 9, 7]; body = [54, 0.25, 0]; }
+	else { a = [-52, 553, 0.53]; hand = [1, 9, 7]; body = [52, 0.2, 0]; }
+	if (k >= 9) a_z = STICK_SWING;
+	if (alt && k > 0 && k < 9) { a_y = 720 - a_y; hand_y = -hand_y; body_x = -body_x; }
+	if ((alt && k <= 0) || (!alt && k >= 9)) a_y += 360;
+	return a;
+};
+// Cubic Hermite from b to c with finite-difference tangents over the outer
+// neighbours a and d. t = the times of a, b and c; pass a = c or d = b to
+// make b or c a rest key.
+vector(vector a, vector b, vector c, vector d, vector t, float td, float s) Stick_Spline =
+{
+	local float h, s2, s3;
+	local vector m1, m2;
+	h = t_z - t_y;
+	m1 = (c - a) * (h / (t_z - t_x));
+	m2 = (d - b) * (h / (td - t_y));
+	s2 = s * s;
+	s3 = s2 * s;
+	return b * (2 * s3 - 3 * s2 + 1) + m1 * (s3 - 2 * s2 + s) + c * (3 * s2 - 2 * s3) + m2 * (s3 - s2);
+};
+// One clock for the hand, the first-person view and the server's contact
+// sweep: [pitch, yaw] relative to the look, the grip and [turn, load, aim].
+// pitch is the view pitch; only the contact window follows it.
+vector(float w, float age, float alt, float pitch, __out vector hand, __out vector body) Stick_Frame =
+{
+	local vector a0, a1, a2, a3, h0, h1, h2, h3, b0, b1, b2, b3, angle;
+	local float k, s;
+	if (w == FS_WEAPON_ADMINSTICK)
+	{
+		angle = [Stick_Pitch(pitch), Stick_Yaw(age, alt), 0];
+		hand = Stick_Handle(w, angle_y);
+		body = '0 0 1';
+		return angle;
+	}
+	age = bound(0, age, STICK_SWING);
+	for (k = 0; k < 8; k += 1)
+	{
+		a2 = Stick_Key(k + 1, alt, h2, b2);
+		if (age <= a2_z) break;
+	}
+	a1 = Stick_Key(k, alt, h1, b1);
+	a2 = Stick_Key(k + 1, alt, h2, b2);
+	if (k > 0) a0 = Stick_Key(k - 1, alt, h0, b0);
+	else { a0 = a2; h0 = h2; b0 = b2; a0_z = 2 * a1_z - a2_z; }
+	if (k < 8) a3 = Stick_Key(k + 2, alt, h3, b3);
+	else { a3 = a1; h3 = h1; b3 = b1; a3_z = 2 * a2_z - a1_z; }
+	s = (age - a1_z) / (a2_z - a1_z);
+	hand = Stick_Spline(h0, h1, h2, h3, [a0_z, a1_z, a2_z], a3_z, s);
+	body = Stick_Spline(b0, b1, b2, b3, [a0_z, a1_z, a2_z], a3_z, s);
+	angle = Stick_Spline(a0, a1, a2, a3, [a0_z, a1_z, a2_z], a3_z, s);
+	body_z = bound(0, body_z, 1);
+	angle_y -= 360 * floor((angle_y + 180) / 360);
+	return [angle_x + body_z * Stick_Pitch(pitch), angle_y, 0];
 };
 #define PG_MODEL_ROOT "models/weapons/v_portalgun"
 #define PG2_MODEL_ROOT "models/ftesurf/pg2/v_portalgun"

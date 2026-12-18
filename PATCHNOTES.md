@@ -21,6 +21,11 @@
 
 ## next
 
+### P2457 Batter up
+- Ragdoll Man now rests the bat and long stick on his right shoulder, like a batter waiting for the pitch, in first and third person.
+- The swing is a proper baseball swing: a short coil, the barrel whipping round level through the hit, then a follow-through over the other shoulder. Right click switches shoulders first.
+- The bat and long stick are a little shorter. Swings take slightly longer between hits.
+
 ### P2456 Smoother first visits on busy maps
 - Large solid props now get their collision shapes ready while the map loads instead of the first time you reach them. This removes a hitch of over 30 ms late in the bhop_canals route, in both renderers.
 

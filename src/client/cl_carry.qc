@@ -159,8 +159,7 @@ void(entity e, float pitch) RM_SwingPose =
 	local vector angle, handle;
 	age = 0;
 	if (e.qp_weapon == e.rm_held && e.qp_shotat) age = cltime - e.qp_shotat;
-	angle = Stick_Pose(e.rm_held, age, e.rm_alt, handle, turn, load);
-	angle_x = max(-76, angle_x + Stick_Pitch(pitch));
+	angle = Stick_Pose(e.rm_held, age, e.rm_alt, pitch, handle, turn, load);
 	e.rm_swing_angles = angle;
 	e.rm_swing_handle = handle;
 	e.rm_swing_turn = turn;

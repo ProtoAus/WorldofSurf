@@ -35,6 +35,17 @@ void(entity actor) Stick_Validate =
 	e.run_t_state = 0; e.run_pmhold = TRUE;
 	if (Stick_Playing(e)) errors += 2048;
 	if (Stick_Yaw(0.14, 0) >= 0 || Stick_Yaw(0.14, 1) <= 0 || Stick_Yaw(0.33, 0) < 20 || Stick_Yaw(0.33, 1) > -20) errors += 4096;
+	// P2457: shouldered at rest, right to left through a level window, mirrored on the other button.
+	dir = Stick_Frame(FS_WEAPON_BAT, 0, 0, 30, mid, f);
+	if (dir_x > -50 || fabs(dir_y) < 150 || mid_y > -5 || f_z) errors += 16384;
+	dir = Stick_Frame(FS_WEAPON_BAT, STICK_WINDUP + 0.02, 0, 0, mid, f);
+	r = Stick_Frame(FS_WEAPON_BAT, STICK_WINDUP + 0.02, 1, 0, mid, f);
+	if (dir_y > -40 || r_y < 40 || fabs(dir_x) > 10 || fabs(r_x) > 10) errors += 32768;
+	dir = Stick_Frame(FS_WEAPON_BAT, STICK_WINDUP + STICK_DRIVE - 0.02, 0, 30, mid, f);
+	if (dir_y < 40 || fabs(dir_x - 30) > 10 || f_z < 1) errors += 65536;
+	dir = Stick_Frame(FS_WEAPON_STICK, STICK_SWING, 1, 0, mid, f);
+	u = Stick_Frame(FS_WEAPON_BAT, 0, 0, 0, mid, f);
+	if (vlen(dir - u) > 0.01) errors += 131072;
 	mid = Stick_Chest(actor);
 	if (!Stick_Clear(actor, mid, mid + '40 0 0') || Stick_Clear(actor, mid, mid - '0 0 200')) errors += 8192;
 	remove(e);
