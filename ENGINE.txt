@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2455: complete prederror uploads, TF_MAX 128 (CSQC, works on older engines); local origin refresh (server), AG entry velocity and "# 1" dump lines (client). No qcbuild change.
+# P2453: slow-practice camera paced by completed ticks, held through save-lock holds (client engine); watch-only lobby slow-run history (CSQC, works on older engines). No qcbuild change.
 # P2452: narrow Source contact sound searches (client engine and CSQC); older engines keep #438. No qcbuild change.
 # P2448: Christmas flake tiers and cached optional deep snow; standard Colin effects. Ship client engine, CSQC, menu, GL shaders, flakes16.iqm and snowpatch2_far.iqm together. No qcbuild change.
 # P2440: searchable main-menu settings, function-key binding, water capabilities and LateWarp controls (client and menu).
@@ -1173,7 +1174,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   dfff8f7eb6fad9d0eca320c262a6b2388ec412fe
+commit   3be975b8c640f902fc073618b45d36846aa6ea1b
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1185,11 +1186,12 @@ commit   dfff8f7eb6fad9d0eca320c262a6b2388ec412fe
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2455
+tag      patch-2453
 patch    2457
 # P2457: Shouldered bat and long stick, baseball swing with follow-through, shorter bat and stick (game only).
 # P2456: client prop collision meshes prepared at map load (client engine).
 # P2454: Monolith bonus 4 start ramp compensation (server QC only).
+# P2453: Slow-practice camera by movement ticks and lobby slow-run replays (client engine and CSQC).
 # P2451: Follow stick hits in the crash camera and show contact sparks (game only).
 # P2450: Steam link code entry and first-boot retry (client QC, menu and sign-in page).
 # P2449: Two-handed swings and a braced lance (game only).

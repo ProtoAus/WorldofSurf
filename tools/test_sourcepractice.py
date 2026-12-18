@@ -19,6 +19,135 @@ int main(int argc,char **argv) {
  sourcepracticelerp_t s={0},saved;
  vec3_t p={0,0,0},v={100,0,0},out={-999,-999,-999};
  int i;float t;
+ if(argc>1 && !strcmp(argv[1],"tick-grid")) {
+  /* 2000 u/s at .5 = 1 unit per wall ms. Skip one snapshot; alternate
+     20/40 ms spacing, then a 55/5 ms pair beyond the spare packet. */
+  for(int mode=0;mode<5;mode++) {
+   double delay=native_delay(.015f,.5f);float eye=0,last=0,peak=0;
+   int next=0,steps=0,held=0;
+   memset(&s,0,sizeof(s));p[0]=0;v[0]=2000;
+   assert(CL_SourcePracticeRebase(&s,1,.015f,.5f,p));
+   for(i=0;i<=600;i++) {
+    double now=1+.001*i;
+    int arrival=next*30+((mode==1||mode==4)?(next%2)*10:mode==2&&next==4?25:0);
+    steps=0;
+    if(i==arrival) {
+     steps=(mode==3&&next==5)?2:1;
+     p[0]=next*30;next+=(mode==3&&next==3)?2:1;
+    }
+#if HAS_TICK_GRID
+    assert(CL_SourcePracticeFrame(&s,now,now-delay,.015f,.03f,next,mode==4?0:steps,p,v,64,out,&eye));
+#else
+    (void)steps;
+    assert(native_push_height(&s,now,p,v,.03f,64));
+    assert(native_sample_height(&s,now-delay,out,&eye));
+#endif
+    assert(out[0]<=p[0]+.001f);
+    if(i>60) {
+     float d=out[0]-last;
+     peak=fmaxf(peak,d);held+=d<.001f;
+     if(d<-.001f || (mode!=2&&mode!=3&&fabsf(d-1)>.002f) || d>1.09f) {
+      printf("FAIL mode %d t%d: expected steady pace or bounded recovery, got %.4f units/ms\n",mode,i,d);return 2;
+     }
+    }
+    last=out[0];
+   }
+   if(mode==2||mode==3)assert(held>0 && held<20);
+   near(eye,64);printf("PASS mode %d: peak %.4f units/ms held %dms\n",mode,peak,held);
+  }
+  return 0;
+ }
+ if(argc>1 && !strcmp(argv[1],"clock-rates")) {
+#if HAS_TICK_GRID
+  /* One simulated tick doesn't usually divide an integer count of packets.
+     At high render rates an unchanged packet is read many times. */
+  float scales[]={.1f,.25f,.333f,.75f,.95f};
+  for(int hz=0;hz<2;hz++)for(int n=0;n<5;n++) {
+   float tick=hz?.010f:.015f,scale=scales[n],interval=tick/scale,eye=0;
+   double t0=25000,delay=native_delay(tick,scale),arrival=0;
+   float last=0;int packet=0,completed=0;
+   memset(&s,0,sizeof(s));p[0]=0;v[0]=1000;
+   assert(CL_SourcePracticeRebase(&s,t0,tick,scale,p));
+   for(i=0;i<3500;i++) {
+    double elapsed=i*.001;
+    int steps=0;
+    if(elapsed>=arrival) {
+     int total=(int)floor(packet*(double)scale+.00001);
+     steps=total-completed;completed=total;p[0]=tick*1000*completed;
+     arrival=++packet*(double)tick;
+    }
+    assert(CL_SourcePracticeFrame(&s,t0+elapsed,t0+elapsed-delay,tick,interval,packet,steps,p,v,64,out,&eye));
+    if(i>delay*1000+5 && fabsf((out[0]-last)-scale)>.003f) {
+     printf("FAIL %.3f tick %.3f at %dms: pace %g\n",scale,tick,i,out[0]-last);return 2;
+    }
+    last=out[0];
+   }
+  }
+  puts("PASS 10 and 15 ms ticks, .1/.25/.333/.75/.95, long uptime, 1000 fps and ring wrap");return 0;
+#else
+  puts("UNAVAILABLE no tick grid");return 77;
+#endif
+ }
+ if(argc>1 && !strcmp(argv[1],"park-release")) {
+#if HAS_TICK_GRID
+  float eye=64;
+  p[0]=500;v[0]=2000;
+  s.parked=true;
+  assert(CL_SourcePracticeRebase(&s,1,.015f,.5f,p));
+  p[0]=530;
+  for(i=0;i<=30;i++) {
+   assert(CL_SourcePracticeFrame(&s,1+i*.001,.955+i*.001,.015f,.03f,1,0,p,v,64,out,&eye));
+   near(out[0],500+i);
+  }
+  assert(!s.parked && s.count==2);
+  assert(CL_SourcePracticeFrame(&s,1.090,1.045,.015f,.03f,2,0,p,v,64,out,&eye));
+  near(out[0],530);
+  /* Unchanged WALK at the held feet then two completed moves together.
+     The last parked ack must survive Rebase and supply the whole span. */
+  memset(&s,0,sizeof(s));s.parked=true;s.poseack=41;p[0]=500;
+  assert(CL_SourcePracticeRebase(&s,2,.015f,.5f,p) && s.poseack==41);
+  p[0]=560;
+  for(i=0;i<=60;i++) {
+   assert(CL_SourcePracticeFrame(&s,2+i*.001,1.955+i*.001,.015f,.03f,45,i?0:2,p,v,64,out,&eye));
+   if(fabsf(out[0]-(500+i))>.001f){printf("FAIL coalesced release at %dms: %g, expected %d\n",i,out[0],500+i);return 2;}
+  }
+  /* No unchanged WALK was rendered (poseack 0, no tagged count): the first
+     moved packet already holds two ticks. Pace them from the distance. */
+  memset(&s,0,sizeof(s));s.parked=true;p[0]=500;
+  assert(CL_SourcePracticeRebase(&s,3,.015f,.5f,p));
+  p[0]=560;
+  for(i=0;i<=60;i++) {
+   assert(CL_SourcePracticeFrame(&s,3+i*.001,2.955+i*.001,.015f,.03f,45,0,p,v,64,out,&eye));
+   if(fabsf(out[0]-(500+i))>.001f){printf("FAIL untagged coalesced release at %dms: %g, expected %d\n",i,out[0],500+i);return 2;}
+  }
+  /* One untagged tick whose feet moved more than its sent velocity explains:
+     an air unduck (+8.5 z at 100 u/s) is still one tick; a wall-clipped
+     velocity (30 units moved, 300 u/s sent) is paced over at most two. */
+  {
+   struct {float speed,dx,dz,end;int ms;const char *name;} c[]={
+    {100,1.5f,8.5f,501.5f,30,"air unduck"},{300,30,0,530,60,"wall clip"}};
+   for(int k=0;k<2;k++) {
+    memset(&s,0,sizeof(s));s.parked=true;p[0]=500;p[1]=p[2]=0;v[0]=c[k].speed;v[1]=v[2]=0;
+    assert(CL_SourcePracticeRebase(&s,4+k,.015f,.5f,p));
+    p[0]=500+c[k].dx;p[2]=c[k].dz;
+    for(i=0;i<=c[k].ms;i++)
+     assert(CL_SourcePracticeFrame(&s,4+k+i*.001,3.955+k+i*.001,.015f,.03f,45,0,p,v,64,out,&eye));
+    if(fabsf(out[0]-c[k].end)>.001f){printf("FAIL %s release: %g at %dms, expected %g\n",c[k].name,out[0],c[k].ms,c[k].end);return 2;}
+   }
+   p[1]=p[2]=0;v[0]=2000;v[1]=v[2]=0;
+  }
+  puts("PASS held feet to one or two known or untagged ticks without a second hold or extrapolation");return 0;
+#else
+  puts("UNAVAILABLE no parked state");return 77;
+#endif
+ }
+ if(argc>1 && !strcmp(argv[1],"ack-steps")) {
+#if HAS_TICK_GRID
+  test_ack_steps();return 0;
+#else
+  puts("UNAVAILABLE no tick tags");return 77;
+#endif
+ }
  if(argc>1 && !strcmp(argv[1],"posture-eye")) {
   vec3_t mins={-16,-16,0},maxs={16,16,62};int stand,duck,wrong;
   stand=COM_EncodeSize(mins,maxs);maxs[2]=45;duck=COM_EncodeSize(mins,maxs);
@@ -277,7 +406,7 @@ def main():
     ap.add_argument('--view-source', type=Path, help='Exact retained view source for the independent stair integration control')
     ap.add_argument('--cases', help='Comma-separated existing case names for a bounded falsifier, not a new harness')
     a = ap.parse_args()
-    native = a.engine/'engine'
+    native = a.engine.resolve()/'engine'
     source_file = a.source or native/'client/cl_pred.c'
     source = source_file.read_text(encoding='utf-8')
     paired_eye = 'float interval, float viewheight)' in source
@@ -309,10 +438,17 @@ def main():
  return '''+marker.group(0)+''';
 }
 static void native_reset_view(sourcepracticelerp_t *s,const vec3_t old,const vec3_t dest,double time) {
- struct {vec3_t origin;} entity,*ent=&entity;struct {vec3_t simorg;float viewheight;} player={0},*pv=&player;int seat=0;
+ struct {vec3_t origin;struct {struct {int pmovetype;} q1;} u;} entity={0},*ent=&entity;
+ struct {vec3_t simorg;float viewheight;} player={0},*pv=&player;int seat=0;
+ struct {struct {int ackframe;} inframes[1];} cl={0};unsigned sequence=0;
+#ifndef UPDATE_MASK
+#define UPDATE_MASK 7
+#endif
+ enum {MOVETYPE_WALK=3};
+ qboolean parked=false;(void)parked;(void)sequence;(void)cl;
  VectorCopy(old,pv->simorg);VectorCopy(dest,ent->origin);(void)seat;
 '''+snap+'\n}\n'
-    transition = re.search(r'if \(\(s->count \|\| s->releasing\) &&.*?goto discontinuity;',source,re.S)
+    transition = re.search(r'if \(\(s->count \|\| s->releasing(?: \|\| s->parked)?\) &&.*?goto discontinuity;',source,re.S)
     assert transition, 'Actual transition predicate drift'
     transition_control = r'''
 #define STAT_FS_SLSEQ 0
@@ -377,7 +513,7 @@ static float CL_TraceLineProps(vec3_t from,vec3_t to,vec3_t hit,vec3_t normal,in
     getter_args = ',float *height' if paired_eye else ''
     getter_height = '*height=view_sampleheight;' if paired_eye else ''
     view_control = r'''
-struct {vec3_t vieworg;} r_refdef;
+struct {vec3_t vieworg; unsigned flags;} r_refdef;
 static qboolean view_active;
 static float view_delta,view_sampleheight=64;
 static qboolean CL_GetSourcePracticeViewOffset(const void *pv,vec3_t out'''+getter_args+r''') {
@@ -403,6 +539,38 @@ static float native_stair_view(float raw,float delta,float crouch,qboolean activ
     preface += '#define HAS_RESET_MARKER '+str(int(bool(marker)))+'\n'
     preface += '#define HAS_PAIRED_EYE '+str(int(paired_eye))+'\n'
     protocol = (native/'common/protocol.h').read_text(encoding='utf-8')
+    preface += next((line for line in protocol.splitlines() if line.startswith('#define RDF_EXPLICITMINDIST')), '')+'\n'
+    tagged = re.search(r'static int CL_SourcePracticeSteps\(.*?\n\}', source, re.S)
+    preface += '#define HAS_TICK_GRID '+str(int(bool(tagged)))+'\n'
+    if tagged:
+        preface += r'''
+#define UPDATE_MASK 7
+typedef struct {int cmd_sequence;struct {qbyte msec;} cmd[1];} outframe_t;
+static struct {
+ struct {int playernum;struct {int minack;} source_return;} playerview[1];
+ struct {unsigned sequence,owner;float carry;int valid;} sourcephase[1][8];
+ outframe_t outframes[8];float gamespeed;
+} cl;
+''' + tagged.group(0) + r'''
+static void test_ack_steps(void) {
+ cl.gamespeed=1;
+ for(int i=6;i<=10;i++) {
+  int n=i&7;cl.sourcephase[0][n].sequence=i;
+  cl.sourcephase[0][n].valid=cl.sourcephase[0][n].owner=1;
+  cl.sourcephase[0][n].carry=(i%2)?.010f:.003f;
+  cl.outframes[n].cmd_sequence=i;cl.outframes[n].cmd[0].msec=(i%2)?7:8;
+ }
+ assert(CL_SourcePracticeSteps(0,6,7,.015f)==0);
+ assert(CL_SourcePracticeSteps(0,7,8,.015f)==1);
+ assert(CL_SourcePracticeSteps(0,6,10,.015f)==2);
+ cl.outframes[0].cmd_sequence=0;assert(!CL_SourcePracticeSteps(0,6,10,.015f));
+ cl.outframes[0].cmd_sequence=8;cl.sourcephase[0][2].owner=2;assert(!CL_SourcePracticeSteps(0,6,10,.015f));
+ cl.sourcephase[0][2].owner=1;cl.sourcephase[0][6].carry=.018f;assert(!CL_SourcePracticeSteps(0,6,10,.015f));
+ cl.sourcephase[0][6].carry=.007f;assert(!CL_SourcePracticeSteps(0,6,10,.015f));
+ cl.sourcephase[0][6].carry=.003f;cl.playerview[0].source_return.minack=6;assert(!CL_SourcePracticeSteps(0,6,10,.015f));
+ puts("PASS tagged 7/8 ms input pairs, coalesced ticks, stale slots, foreign owner, reset and inconsistent carry");
+}
+'''
     codec_macros = '\n'.join(line for line in protocol.splitlines() if re.match(r'#define ES_SOLID_(NOT|BSP|HULL1|HULL2|HAS_EXTRA_BITS)\b',line))
     common = (native/'common/common.c').read_text(encoding='utf-8')
     decode = re.search(r'void COM_DecodeSize\(.*?\n\}',common,re.S)
@@ -434,17 +602,18 @@ static qboolean legacy_release_view(sourcepracticelerp_t *s,double t,const vec3_
     digest = hashlib.sha256((source_digest+view_digest+script_digest).encode()).hexdigest()
     file = a.out/('sourcepractice-core-'+digest[:12]+'.c')
     file.write_text(preface+compare.group(0)+'\n'+codec+core+guard+reset_control+transition_control+consumer_control+delay_control+roof_control+view_control+compatibility+TEST)
-    gcc = Path('C:/msys64/ucrt64/bin/gcc.exe')
+    gcc = Path('C:/msys64/ucrt64/bin/gcc.exe' if os.name == 'nt' else '/usr/bin/gcc')
     exe = file.with_suffix('.exe')
     env = dict(os.environ)
     env['PATH'] = str(gcc.parent)+os.pathsep+env.get('PATH','')
-    compile = subprocess.run([str(gcc),'-O2','-fno-strict-aliasing','-Wall','-Wextra','-Werror',str(file),'-o',str(exe)],capture_output=True,text=True,env=env)
+    compile = subprocess.run([str(gcc),'-O2','-fno-strict-aliasing','-Wall','-Wextra','-Werror',str(file),'-lm','-o',str(exe)],capture_output=True,text=True,env=env)
     if compile.returncode:
         print('COMPILE_FAILURE (not a product counterexample)',compile.stdout+compile.stderr)
         (a.out/('compile-failure-'+digest[:12]+'.json')).write_text(json.dumps({'source':str(source_file),'viewSource':str(view_file),'scriptSha256':script_digest,'exit':compile.returncode,'stdout':compile.stdout,'stderr':compile.stderr},indent=2)+'\n')
         raise SystemExit(3)
     results = []
     known_cases = ['core','idle-resume','teleport','stair-view','stair-entry','save-epoch','roof-view','packet-delay','clock-hold','scale-rebase','scale-release','short-reset','render-consumer','posture-eye','idle-eye','posture-floor']
+    known_cases.extend(['tick-grid','clock-rates','park-release','ack-steps'])
     cases = a.cases.split(',') if a.cases else known_cases
     assert cases and len(set(cases))==len(cases) and all(case in known_cases for case in cases), 'Unknown/duplicate case'
     for case in cases:

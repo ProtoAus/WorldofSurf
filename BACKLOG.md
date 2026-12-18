@@ -10,6 +10,11 @@ From the 18 Dec audit of 551 lobby reports (private: FTESurf-private/worktrees/p
 - TF_Find runs a linear strcmp and strcasecmp pass per predicted command for each overlapping name filter (now up to 128). Cache the index per slot at map load.
 - Engine `tools/test_pm_ag_world.c` users need `-DMULTITHREAD` (pmove.h's FTE_TLS); only test_ag_predict_velocity.py passes it.
 
+## P2453 slow-practice camera -- what it leaves (19 Dec 2026)
+- A save-lock release starts its first segment with no spare packet (`CL_SourcePracticeFrame`, parked branch). A packet more than 1 ms late soon after release freezes the view 1-6 ms until steering moves the grid; worst 33 ms over the first 60 intervals at 0.9x with 13.3 ms packets (synthetic harness, not a real network). Stamping one tick later keeps the margin but slows the first segment: decide from the lextest.md feel check.
+- Untagged first release counts 1-2 ticks horizontally. A fast fall that grazes a wall on its first tick counts 2 for 1 (half speed for one tick, then one interval of lag inside the steering dead band until the next stop). A purely vertical release with coalesced ticks still plays 2-3x for one segment.
+- The finish's camera view is still published as `_tas.view` beside the downloaded `_lta.rec`; unused, since TAS replays use mover angles (P1559). `_tas.rec` copies fetched by hand before P2453 stay upload-eligible.
+
 ## Vulkan follow-ups after P2446 (18 Dec 2026)
 - Compare `VKBE_RecordSourceSun` with `GLBE_BaseEntTextures` on Canals. A tree visible in one view now casts its branch mask, but shadows can disappear around the bend. Check light-view versus camera-visible batches before changing culling. Require matching ground shadows without solid quads or extra colour draws.
 - Canals still has a repeatable late hitch with and without falling snow. Time the engine calls inside `CSQC_UpdateView` separately: VM self time includes builtins. Replay the same corner without profiling and check the slowest frames, not just the average. Repeat the tail comparison on Boreas, where Vulkan still trails OpenGL.

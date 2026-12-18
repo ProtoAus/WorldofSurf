@@ -4,6 +4,10 @@
 
 - In Bat Practice (or `bat`), stand still in first person: the bat should rest up by your right shoulder, not point forward. Swing a few times each way. Does it read as a real swing with follow-through, and does the reset look natural? Orbit with `freecam` and check the same from the front and side. Is the bat length right now (58 units), and the long stick (96)? Does the 0.72 s swing still feel snappy enough?
 
+## P2453 — slow-practice camera and saves (next client and lobby QC)
+
+On a fast bonus try `host_timescale 0.5` and `0.25`, especially on a turning ramp. Save at speed, hold load, step between nearby saves, release and try a short tap. Check there is no slide through the previous line, kick after release or second pause. Compare `cl_source_practice_lerp 0` with `1` (restore `1`), return to `host_timescale 1` and restart. Finish a slowed run with the scoreboard closed and watch it in Local with the TAS filter after syncing. See `cfg/test/p2453slow.cfg`.
+
 ## P2452 — jumping across detailed ramps (next update)
 
 - Leave movement sounds on and watch the frame graph while jumping and landing across several sections of a detailed ramp. Compare with jumping in place. Do you still feel a hitch on contact? Listen for the right surface sound, including snow when the floor is covered.

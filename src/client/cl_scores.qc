@@ -113,6 +113,7 @@ float  rec_sb_best;              // the fastest CLEAN time on this leg, or 0
 #define SB_F_STITCHED  2
 #define SB_F_PRACTICE  3
 #define SB_F_TAS       4
+#define SB_TAG_LOBBY_TAS -1  // Local only, never a shared RT_* or upload tag
 
 /*
 ===========================================================================
@@ -750,6 +751,7 @@ float(string path) Scores_TrailerTicks =
 */
 float(float r) Scores_Clean =
 {
+	if (rec_sb_rowtag[r] == SB_TAG_LOBBY_TAS) return RC_TAS;
 	if (rec_sb_rowflags[r] >= 0)
 		return FS_RunClass(rec_sb_rowflags[r]);
 
@@ -931,6 +933,16 @@ void() Archive_ClientCancel =
 	if (ar_state >= 2) ar_state = 0;
 };
 
+// Lobby slow practice is watch-only. Keep the stamp and path length, but
+// never create *_tas.rec (SV_TASUpScan, SV_TASUpBest) or claim its .view.
+#define SB_LOBBY_TAS "lta"
+string(string leaf) Archive_ClientPath =
+{
+	if (!strcmp(substring(leaf, strlen(leaf) - 8, 8), "_tas.rec"))
+		leaf = strcat(substring(leaf, 0, strlen(leaf) - 7), SB_LOBBY_TAS, ".rec");
+	return FS_MovementProfilePath(ar_profile, strcat(FS_RunDir(ar_map, ar_track, ar_leg), leaf));
+};
+
 float(string leaf) Archive_ClientLeaf =
 {
 	local float i, c;
@@ -941,7 +953,8 @@ float(string leaf) Archive_ClientLeaf =
 		c = str2chr(leaf, i);
 		if (!(c >= 48 && c <= 57) && !(c >= 97 && c <= 122) && c != 45 && c != 95) return FALSE;
 	}
-	return FS_NameTicks(substring(leaf, 0, strlen(leaf) - 4)) > 0;
+	leaf = substring(leaf, 0, strlen(leaf) - 4);
+	return (FS_NameTicks(leaf) > 0 && strcmp(FS_NameTag(leaf), SB_LOBBY_TAS));
 };
 
 void(float track, float leg, float offset, float automatic) Archive_ClientList =
@@ -994,7 +1007,7 @@ void(float row, float paint) Archive_ClientGetIn =
 	Archive_ClientCancel();
 	ar_transfer = ar_transfer + 1;
 	if (!Archive_ClientLeaf(bufstr_get(ar_rows, row - 1))) return;
-	path = strzone(FS_MovementProfilePath(ar_profile, strcat(FS_RunDir(ar_map, ar_track, ar_leg), bufstr_get(ar_rows, row - 1))));
+	path = strzone(Archive_ClientPath(bufstr_get(ar_rows, row - 1)));
 	if (!strcmp(path, "")) { strunzone(path); return; }
 	// Read-open failure is not absence. This acquisition excludes external
 	// writers; only uncached write-path absence admits a new part/final.
@@ -1159,13 +1172,14 @@ float() Archive_ClientRows =
 	i = rec_sb_idxarchive; rec_sb_idxarchive = i + 1;
 	leaf = bufstr_get(ar_rows, i);
 	if (!Archive_ClientLeaf(leaf)) return TRUE;
-	path = FS_MovementProfilePath(ar_profile, strcat(FS_RunDir(ar_map, ar_track, ar_leg), leaf));
+	path = Archive_ClientPath(leaf);
 	if (!strlen(path)) return TRUE;
 	fh = fopen(path, FILE_READ);
 	if (fh >= 0) { fclose(fh); return TRUE; }
 	base = substring(leaf, 0, strlen(leaf) - 4);
 	rec_sb_rowticks[SB_MAXROW] = FS_NameTicks(base);
 	rec_sb_rowtag[SB_MAXROW] = FS_TagFromName(FS_NameTag(base));
+	if (rec_sb_rowtag[SB_MAXROW] == RT_TAS) rec_sb_rowtag[SB_MAXROW] = SB_TAG_LOBBY_TAS;
 	rec_sb_rowflags[SB_MAXROW] = stof(bufstr_get(ar_flags, i)); rec_sb_rowver[SB_MAXROW] = 5;
 	bufstr_set(rec_sb_bowner, SB_MAXROW, bufstr_get(ar_owners, i));
 	bufstr_set(rec_sb_bdate, SB_MAXROW, bufstr_get(ar_dates, i));
@@ -1305,7 +1319,7 @@ void(float leg) Scores_BuildRows =
 void() Scores_IndexFrame =
 {
 	local float cut, dot, work;
-	local string fn, base, dir;
+	local string fn, base, dir, tag;
 	if (rec_sb_idxframe == cltime) return;
 	rec_sb_idxframe = cltime;
 	rec_sb_idxheaders = rec_sb_idxwork = 0;
@@ -1335,7 +1349,9 @@ void() Scores_IndexFrame =
 		dot = strlen(base) - 4;
 		if (dot < 1) continue;
 		base = substring(base, 0, dot);
-		rec_sb_rowtag[SB_MAXROW] = FS_TagFromName(FS_NameTag(base));
+		tag = FS_NameTag(base);
+		rec_sb_rowtag[SB_MAXROW] = !strcmp(tag, SB_LOBBY_TAS)
+			? SB_TAG_LOBBY_TAS : FS_TagFromName(tag);
 		if (rec_sb_rowtag[SB_MAXROW] == RT_NONE) continue;
 		rec_sb_rowticks[SB_MAXROW] = FS_NameTicks(base);
 		Scores_ReadHeader(SB_MAXROW, fn);

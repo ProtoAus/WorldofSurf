@@ -38,6 +38,10 @@
 ### P2454 Monolith bonus 4 launch height
 - Walking onto the start booster on surf_monolith bonus 4 now sends you about 15 units higher, matching the KSF runs. Horizontal exit speed stays at 1662.
 
+### P2453 Steadier slow practice and lobby replays
+- The slow-motion camera follows movement ticks instead of speeding up and slowing down with packet arrivals. Loading a save locks the camera to the saved spot until movement resumes.
+- Finished slow runs from recording-enabled lobbies now download to Local under the TAS filter. You can watch them without adding a ranked time or a TAS upload.
+
 ### P2452 Smoother jumps and landings
 - On detailed maps, crossing onto a new surface could cause a frame hitch when the game chose a footstep sound. The game now checks nearby surfaces and skips that work entirely for snow sounds.
 
