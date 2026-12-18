@@ -21,6 +21,10 @@
 
 ## next
 
+### P2445 A wooden stick for your inventory
+- Earn your first Story medal to unlock the wooden stick in lobbies. Previous medals count too. You can also receive it as a gift.
+- Type stick to draw it, swing with either mouse button and type drop to put it away. You can still practise with it on a local map without an account.
+
 ## 0.2.0 2026-12-18
 
 ### P2444 A little sparkle on Home

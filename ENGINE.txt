@@ -1183,7 +1183,8 @@ commit   fc021d9d3181acfe8a0e0ee4a292c606577d53d0
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2442
-patch    2444
+patch    2445
+# P2445: Wooden stick inventory unlock and gifts (game and service only).
 # P2444: release celebrations and seasonal snow (menu and website).
 # P2443: freecam orbits the live runner; initialise the spectator plate width (client QC).
 # P2442: round flakes by default, plus streak switches in both renderers.

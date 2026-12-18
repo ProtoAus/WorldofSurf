@@ -1005,12 +1005,19 @@ float(entity p) SV_AdminStickAllowed =
 	return !strcmp(allowed, strtolower(digest_hex("SHA256", strtolower(key))));
 };
 
+// No account service in local practice. On a lobby, never trust a client
+// capability, inventory UI, weapon number or admin entitlement as ownership.
+float(entity p) SV_WoodenStickAllowed =
+{
+	if (!Lobby_Active()) return TRUE;
+	return (p.acct_state == ACCT_LINKED && p.social_here && p.inv_stick_until > time);
+};
+
 void(entity p) SV_StickFrame =
 {
 	local entity target;
 	local vector push;
-	if (p.weapon == FS_WEAPON_ADMINSTICK)
-	if (!SV_AdminStickAllowed(p))
+	if (p.weapon == FS_WEAPON_STICK ? !SV_WoodenStickAllowed(p) : !SV_AdminStickAllowed(p))
 	{
 		p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
 		return;
@@ -2033,6 +2040,12 @@ void(string cmd) SV_ParseClientCommand =
 		if (cmdargc == 2 && (go == FS_WEAPON_KNIFE || go == FS_WEAPON_USP ||
 		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK || Stick_IsWeapon(go)))
 		{
+			if (go == FS_WEAPON_STICK)
+			if (!SV_WoodenStickAllowed(self))
+			{
+				sprint(self, PRINT_HIGH, "Wooden stick: link your account and earn a Story medal or receive a gift. Allow a moment for inventory sync.\n");
+				return;
+			}
 			if (go == FS_WEAPON_ADMINSTICK)
 			if (!SV_AdminStickAllowed(self))
 			{

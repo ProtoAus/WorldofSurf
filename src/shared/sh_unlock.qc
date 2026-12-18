@@ -120,7 +120,8 @@ float() Unl_More =
 #define CAN_RAINBOW 12
 #define CAN_LAST 16
 #define DUNCE_CAP 17
-#define ITEM_LAST DUNCE_CAP
+#define WOODEN_STICK 18
+#define ITEM_LAST WOODEN_STICK
 
 float(float id) Unl_Can = { return (id >= CAN_RED && id <= CAN_LAST && id != BETA_HOUSE); };
 float(float id) Unl_Bit = { return pow(2, id - CAN_RED); };
@@ -152,12 +153,14 @@ string(float id) Unl_ColourName =
 // Always show the milestone on an unowned slot, even without a pointer.
 string(float id) Unl_Milestone =
 {
+	if (id == WOODEN_STICK) return "Story medal";
 	if (id >= 13) return sprintf("Event %g", id - 12);
 	return sprintf("Story %g", id - CAN_RED + 1);
 };
 
 string(float id) Unl_Source =
 {
+	if (id == WOODEN_STICK) return "Earn a Story medal or receive a gift";
 	if (id == CAN_RED) return "Starter can";
 	if (id == 13) return "Earn a medal in Events";
 	if (id > 13) return sprintf("Events chapter %g", id - 12);
@@ -193,6 +196,7 @@ string(float id) Unl_Name =
 	if (id == 2) return "Paper party crown";
 	if (id == 3) return "Santa hat";
 	if (id == DUNCE_CAP) return "Dunce cap";
+	if (id == WOODEN_STICK) return "Wooden stick";
 	if (id == BETA_HOUSE) return "Beta House";
 	if (Unl_Can(id)) return strcat("Spray Can (", Unl_ColourName(id), ")");
 	return "New item";
@@ -204,6 +208,7 @@ string(float id) Unl_Blurb =
 	if (id == 2) return "A paper crown in your own party colour.";
 	if (id == 3) return "A Christmas gift. Yours to keep, all year round.";
 	if (id == DUNCE_CAP) return "A pointy paper hat. Try not to hit the ceiling.";
+	if (id == WOODEN_STICK) return "Type stick. Swing with either mouse button.";
 	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
 	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");
@@ -217,6 +222,7 @@ vector(float id, float colour) Unl_Tint =
 	if (id == 2) return sui_inventory_colour(colour);
 	if (id == 3) return '1 0.3 0.32';
 	if (id == DUNCE_CAP) return '1 0.95 0.79';
+	if (id == WOODEN_STICK) return '0.87 0.56 0.25';
 	if (Unl_Can(id)) return Unl_Ink(id);
 	return SUI_THEME_WARN;
 };
@@ -348,6 +354,22 @@ void(vector c, float r, vector col, float a) Unl_Star =
 void(float id, vector at, float cell, vector col) Unl_Icon =
 {
 	local float j, x;
+	if (id == WOODEN_STICK)
+	{
+		// Tapered shaft, leather grip and two rings, like the carried prop.
+		for (j = 0; j < 4; j += 1)
+		{
+			x = j == 0 ? 0.16 : (j == 1 ? 0.2 : (j == 2 ? 0.31 : 0.68));
+			R_BeginPolygon("", 1024, TRUE);
+			sui_inventory_vertex(at + [x-0.04, 1-x-0.04] * cell, j == 1 ? col*0.35 : col);
+			sui_inventory_vertex(at + [x+0.04, 1-x+0.04] * cell, j == 1 ? col*0.35 : col);
+			x += j == 0 ? 0.68 : (j == 1 ? 0.23 : 0.035);
+			sui_inventory_vertex(at + [x+0.06, 1-x+0.06] * cell, j == 1 ? col*0.5 : (j ? '1 0.84 0.57' : col));
+			sui_inventory_vertex(at + [x-0.06, 1-x-0.06] * cell, j == 1 ? col*0.5 : (j ? '1 0.84 0.57' : col));
+			R_EndPolygon();
+		}
+		return;
+	}
 	if (Unl_Can(id))
 	{
 		// Brushed rim and nozzle keep the black can visible on a dark card.
@@ -460,6 +482,7 @@ float(vector scr, float px, float id, float colour, float canwear, string note, 
 {
 	local float t, a, w, h, pv, y, bw, bh, x, got, glass, nsz;
 	local vector p, tint;
+	local string action;
 
 	t = max(0, gettime(0) - unl_t0);
 	a = min(1, t / 0.18);
@@ -508,12 +531,13 @@ float(vector scr, float px, float id, float colour, float canwear, string note, 
 	y = y + ceil(uk_pad * 1.4);
 
 	got = 0;
-	bw = ceil(max(uk_t * 8, UK_TextW(Unl_Can(id) ? "Equip can" : "Wear it", uk_t) + uk_t * 2));
+	action = (id == WOODEN_STICK ? "Draw stick" : (Unl_Can(id) ? "Equip can" : "Wear it"));
+	bw = ceil(max(uk_t * 8, UK_TextW(action, uk_t) + uk_t * 2));
 	x = p_x + floor((w - bw) * 0.5);
 	if (canwear)
 	{
 		x = p_x + floor(w * 0.5 - bw - uk_gap);
-		if (UK_ButtonEx("unl_wear", [x, y], [bw, bh], Unl_Can(id) ? "Equip can" : "Wear it", uk_t, UK_PLAIN, TRUE, FALSE))
+		if (UK_ButtonEx("unl_wear", [x, y], [bw, bh], action, uk_t, UK_PLAIN, TRUE, FALSE))
 			got = 2;
 		x = p_x + ceil(w * 0.5 + uk_gap);
 	}

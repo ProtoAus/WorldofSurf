@@ -2,7 +2,7 @@
   cl_unlock.qc -- P2287: the "new item unlocked" card in game (sh_unlock.qc draws it).
   Owned items come only from the private inventory the lobby relays (cl_inventory.qc Inv_Valid, inv_own*).
   The card waits while a timed run is on (TS_RUNNING, not spectating) or another panel has the mouse, and steps
-  aside, still queued, if either starts while it is up. Wear it is the grid's own `cmd inventory_equip` (Inv_Panel).
+  aside, still queued, if either starts while it is up. Item actions match the inventory grid.
 */
 #define UIC_UNLOCK 131072       // cl_hud.qc's cursor register: the next free bit after UIC_TOURNAMENT
 
@@ -37,6 +37,7 @@ float(float id) Unl_CanWear =
 	if (id == 1) return (inv_own1 && !inv_eq1);
 	if (id == 2) return (inv_own2 && !inv_eq2);
 	if (id == 3) return (inv_own3 && !inv_eq3);
+	if (id == WOODEN_STICK) return ((inv_rewards & Unl_Bit(id)) && getstatf(STAT_ACTIVEWEAPON) != FS_WEAPON_STICK);
 	if (id == DUNCE_CAP) return ((inv_rewards & Unl_Bit(id)) && !inv_dunce);
 	if (id == BETA_HOUSE) return ((inv_rewards & Unl_Bit(id)) && !inv_house);
 	if (Unl_Can(id)) return ((inv_rewards & Unl_Bit(id)) && inv_can != id);
@@ -51,16 +52,10 @@ void() Unl_Close =
 	sui_tooltip_reset();
 };
 
-// Answered: seen; Wear it also asks the lobby to equip it (the server and surfd check ownership and revision).
 void(float wear) Unl_Answer =
 {
-	if (wear)
-	if (Unl_CanWear(unl_cur))
-	if (cltime >= inv_wait)
-	{
-		localcmd(sprintf("cmd inventory_equip %g 1 %.0f\n", unl_cur, inv_revision));
-		inv_wait = cltime + 1;
-	}
+	if (wear && !unl_preview)
+	if (Unl_CanWear(unl_cur)) Inv_UseItem(unl_cur, TRUE);
 	Unl_Done();
 	Unl_Close();
 	unl_ready = cltime + 0.6;
@@ -175,7 +170,7 @@ void(vector scr) Unl_Draw =
 	}
 	wear = (Unl_CanWear(unl_cur) || (unl_preview && unl_pvwear));
 	note = "";
-	if (!wear)
+	if (!wear && unl_cur != WOODEN_STICK)
 		note = (Inv_Valid() ? "Already equipped." : "Equip from Inventory in a lobby (hud_player).");
 	px = min(bound(11, floor(8 * max(0.5, ui_cv_scale)), 24), floor(scr_y / 30));
 	sui_begin(scr_x, scr_y);

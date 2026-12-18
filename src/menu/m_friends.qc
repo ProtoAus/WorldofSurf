@@ -404,7 +404,7 @@ float(float reqid, float code, string body) MF_PresenceReply =
 	if (tokenize(proof) != 2) { json_free(root); return TRUE; }
 	pub = argv(0); sig = argv(1);
 	if (!MF_Hex(pub, 64) || !MF_Hex(sig, 128)) { json_free(root); return TRUE; }
-	form = sprintf("op=presence&who=-&nonce=%s&expires=%s&ticket=%s&pub=%s&sig=%s", nonce, expires, ticket, pub, sig);
+	form = sprintf("op=presence&who=-&inventory_version=5&nonce=%s&expires=%s&ticket=%s&pub=%s&sig=%s", nonce, expires, ticket, pub, sig);
 	mf_presence_req = Lob_NextReq();
 	mf_presence_wire = mf_presence_req;
 	mf_presence_phase = 2;

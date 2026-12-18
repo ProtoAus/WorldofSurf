@@ -763,7 +763,7 @@ void() Describe_Client =
 	cvar_setdescription("css_weapon_mount_done", "Set by the game; leave it alone. Weapon model finished loading.");
 	cvar_setdescription("surf_weapon", "Choose your weapon: <knife|usp|scout|glock|stick|adminstick>.");
 	cvar_setdescription("give", "Take a weapon: <knife|usp|scout|glock|stick|adminstick>.");
-	cvar_setdescription("stick", "Swing with either mouse button. Ragdoll hits are cosmetic and skip timed runners.");
+	cvar_setdescription("stick", "Wooden stick: earn a Story medal or receive a gift. Swing with either mouse button. Cosmetic hits skip timed runners.");
 	cvar_setdescription("adminstick", "Switch to the double-length stick. Local host or authorized account only.");
 	cvar_setdescription("weapon_info", "Debug: show details about your current weapon.");
 	cvar_setdescription("drop", "Drop your current weapon.");

@@ -1,13 +1,14 @@
-/* Account cosmetics, never sourced from client userinfo or used for authorization.
+/* Account cosmetics, never sourced from client userinfo or used for administrative access.
    Public *kit is roles/outline/party-colour+1/Santa/extra badges/house/can/dunce; old clients read the prefix.
    Private ownership stays on owner. P1304 capability uses the existing equip command. */
 .float inv_revision, inv_req, inv_deadline, inv_next, inv_proto;
+.float inv_stick_until; // P2445: short lease from validated account inventory only
 
 void(entity e) Inv_SVReset =
 {
 	e.inv_req = 0;
 	e.inv_revision = -1;
-	e.inv_next = e.inv_proto = 0;
+	e.inv_next = e.inv_proto = e.inv_stick_until = 0;
 	forceinfokey(e, "*kit", "");
 	stuffcmd(e, "inventory_clear\n");
 };
@@ -31,7 +32,7 @@ void(entity e, float root) Inv_SVApply =
 	if ((outline != 0 && outline != 1) || hat < 0 || hat > 12 || hat != floor(hat)) return;
 	if (santa != 0 && santa != 1) return;
 	items = json_find_object_child(root, "items");
-	if (json_get_length(items) > 17) return;
+	if (json_get_length(items) > 18) return;
 	own1 = own2 = own3 = hatcolour = eq1 = eq2 = eq3 = 0;
 	rewards = can = house = dunce = 0;
 	for (i = 0; i < json_get_length(items); i = i + 1)
@@ -44,12 +45,16 @@ void(entity e, float root) Inv_SVApply =
 		if (id == 1) { if (own1) return; own1 = 1; eq1 = on; }
 		else if (id == 2) { if (own2) return; own2 = 1; hatcolour = colour; eq2 = on; }
 		else if (id == 3) { if (own3 || colour != 0) return; own3 = 1; eq3 = on; }
-		else if (id >= 4 && id <= 17 && id == floor(id) && !colour)
+		else if (id >= 4 && id <= 18 && id == floor(id) && !colour)
 		{
 			bit = pow(2, id - 4);
 			if (rewards & bit) return;
 			rewards += bit;
-			if (id == 17) dunce = on;
+			if (id == 18)
+			{
+				if (on) return; // Prop, not persistent equipment.
+			}
+			else if (id == 17) dunce = on;
 			else if (id == 11) house = on;
 			else if (on)
 			{
@@ -62,12 +67,14 @@ void(entity e, float root) Inv_SVApply =
 	if (outline != eq1 || hat != (eq2 ? hatcolour + 1 : 0) || santa != eq3 || eq2 + eq3 + dunce > 1) return;
 	if (rewards && (!(rewards & 1) || !can)) return;
 	e.inv_revision = revision;
+	e.inv_stick_until = (rewards & 16384) ? time + 30 : 0;
 	forceinfokey(e, "*kit", strcat(sprintf("%g %g %g %g %g %g %g", roles, outline, hat, santa, badges, house, can), dunce ? " 1" : ""));
 	state = strcat(sprintf("inventory_state %s %.0f %g %g %g %g",
 	        infokey(e, "*ahash"), revision, roles, own1, own2, hatcolour), sprintf(" %g %g", eq1, eq2));
 	if (e.inv_proto >= 2) state = strcat(state, sprintf(" %g %g", own3, eq3));
+	if (e.inv_proto < 5) rewards = rewards & 16383;
 	if (e.inv_proto >= 3 && rewards) state = strcat(state, sprintf(" %g %g %g", e.inv_proto == 3 ? (rewards & 8191) : rewards, can, house));
-	if (e.inv_proto == 4 && rewards) state = strcat(state, sprintf(" %g", dunce));
+	if (e.inv_proto >= 4 && rewards) state = strcat(state, sprintf(" %g", dunce));
 	stuffcmd(e, strcat(state, "\n"));
 };
 
@@ -78,7 +85,7 @@ void(entity e, float count) Inv_SVCommand =
 	// Old servers silently ignore this non-equip shape (count3). New clients
 	// send it only after a verified private state, so pre-spawn commands cannot vanish.
 	if (count == 3)
-	if (!strcmp(argv(1), "cap") && (!strcmp(argv(2), "2") || !strcmp(argv(2), "3") || !strcmp(argv(2), "4")))
+	if (!strcmp(argv(1), "cap") && (!strcmp(argv(2), "2") || !strcmp(argv(2), "3") || !strcmp(argv(2), "4") || !strcmp(argv(2), "5")))
 	{
 		if (e.acct_state == 2 && strlen(e.social_token) == 64 && e.inv_proto < stof(argv(2)))
 		{
@@ -99,7 +106,7 @@ void(entity e, float count) Inv_SVCommand =
 	e.inv_req = Account_NextId();
 	e.inv_deadline = time + 15;
 	form = strcat(Social_Form(), "&token=", e.social_token,
-	              sprintf("&op=equip&inventory_version=4&item=%g&on=%g&revision=%.0f", item, on, revision));
+	              sprintf("&op=equip&inventory_version=5&item=%g&on=%g&revision=%.0f", item, on, revision));
 	uri_post(strcat(cvar_string("lobby_master"), "/api/social/inventory"), e.inv_req,
 	         "application/x-www-form-urlencoded", form);
 };

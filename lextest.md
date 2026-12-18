@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2445 — wooden stick (next update)
+
+- In an updated lobby, check a linked player with a Story medal gets the stick. On another test account without a medal, give it via Accounts → Inventory / badges → Manage… → Give Wooden stick. Try Draw stick on the in-game card or click the item on page two. Check drag still moves it without drawing.
+- Use `thirdperson; chase_back 144; freecam` with the robot, orbit to the side and click once with each mouse button. Check the grip and the opposite swings. Revoke while held, rejoin, then give it back. The separate admin stick should stay locked.
+
 ## 0.2.0+b105.p2444 — live 18 Dec 2026, 09:15 UTC
 
 - Use your usual launcher, check 0.2.0 in Map Info, then reconnect. Check your settings, inventory and runs. Public no-launch installs passed on Linux and under Wine; still try native Windows.

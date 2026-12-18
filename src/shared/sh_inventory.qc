@@ -155,7 +155,7 @@ float(vector p, float width, float available, float ts, float mine, float ready,
 			at = [p_x + floor((width - 4 * cell - 3 * gap) / 2) + (i % 4) * (cell + gap), top_y + floor(i / 4) * (cell + gap)];
 			if (is_2dpoint_in_bbox(mouse, at, square)) dst = slot;
 			sui_roundbox(at, square, 4, (grid_drag && dst == slot) ? SUI_THEME_ACCENT : ((owned && on) ? SUI_THEME_SELECTED : SUI_THEME_WELL), 1);
-			if (!owned && (side || !milestones || item < CAN_RED || item > CAN_LAST)) continue;
+			if (!owned && (side || !milestones || item < CAN_RED || (item > CAN_LAST && item != WOODEN_STICK))) continue;
 			id = sprintf("inv_slot%g", slot);
 			sui_action_element(at, square, id, sui_noop);
 			Unl_Icon(item, at, cell, Unl_Tint(item, grid_colour));
@@ -177,6 +177,10 @@ float(vector p, float width, float available, float ts, float mine, float ready,
 			if (!grid_drag)
 			{
 				label = strcat(Unl_Name(item), on ? ": equipped" : ": owned");
+				if (item == WOODEN_STICK && mine) label = "Wooden stick: type stick in a lobby";
+#ifndef MENU
+				if (item == WOODEN_STICK && mine && ready) label = "Wooden stick: click to draw";
+#endif
 				if (mine && ready) label = strcat(label, " / drag to move");
 				sui_tooltip_for(id, label, 2);
 			}

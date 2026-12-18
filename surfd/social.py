@@ -822,6 +822,10 @@ def register(app, d):
                     db.execute("RELEASE menu_christmas")
                     gifts = [3] if granted else []
                     gifts.extend(inventory.grant_progress(db, sid, d.story_reward_ladder(now)))
+                    # Older menus accept unknown IDs as seen. Do not spend their
+                    # notification; the next capable profile/lobby will show it.
+                    if request.form.get('inventory_version') != '5':
+                        gifts = [item for item in gifts if item != inventory.STICK]
                     return reply({"ok": 1, "granted": gifts} if gifts else {"ok": 1})
                 if op == "list":
                     # Menus before P770 refuse a list holding relation 4.
@@ -964,7 +968,7 @@ def register(app, d):
                     row = dict(token=r["token"], hash=revision, messages=messages)
                     if r.get("inventory") == 1:
                         inventory.ensure(db, sid)
-                        if r.get('inventory_version') in (4, '4'):
+                        if r.get('inventory_version') in (4, '4', 5, '5'):
                             inventory.starter_cap(db, sid)
                         row["inventory"] = inventory.for_wire(inventory.snapshot(db, sid),
                                                               r.get("inventory_version"))
@@ -1072,7 +1076,7 @@ def register(app, d):
                     fields = [request.form.get(k, "") for k in ("item", "on", "revision")]
                     if any(not re.fullmatch(r"[0-9]{1,8}", v, re.ASCII) for v in fields):
                         raise ValueError("Invalid inventory action")
-                    if int(fields[0]) >= inventory.DUNCE and request.form.get('inventory_version') != '4':
+                    if int(fields[0]) >= inventory.DUNCE and request.form.get('inventory_version') not in ('4', '5'):
                         raise ValueError('Update the lobby to equip this item')
                     value = inventory.equip(db, owner["steamid"], *map(int, fields))
                     if value is None:

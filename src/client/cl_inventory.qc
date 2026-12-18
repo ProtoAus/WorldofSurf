@@ -89,7 +89,7 @@ float(float count) Inv_ConsoleCommand =
 		if (count >= 14)
 		{
 			rewards = stof(argv(11)); can = stof(argv(12)); house = stof(argv(13));
-			if (rewards < 1 || rewards > (count == 15 ? 16383 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
+			if (rewards < 1 || rewards > (count == 15 ? 32767 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
 			if (count == 15) dunce = stof(argv(14));
 			if (dunce && (dunce != 1 || !(rewards & Unl_Bit(DUNCE_CAP)) || eq2 || eq3)) return TRUE;
 			if (!Unl_Can(can) || can != floor(can) || (house != 0 && house != 1)) return TRUE;
@@ -108,12 +108,11 @@ float(float count) Inv_ConsoleCommand =
 		inv_revision = revision; inv_roles = roles; inv_own1 = own1; inv_own2 = own2; inv_own3 = own3;
 		inv_colour = colour; inv_eq1 = eq1; inv_eq2 = eq2; inv_eq3 = eq3; inv_ready = TRUE; inv_wait = 0;
 		inv_rewards = rewards; inv_can = can; inv_house = house; inv_dunce = dunce;
-		if (count == 15) inv_proto_sent = TRUE;
 		if (!inv_proto_sent)
 		{
 			inv_proto_sent = TRUE;
 			// Existing command, non-equip shape: old servers silently ignore it.
-			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\n");
+			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\ncmd inventory_equip cap 5\n");
 		}
 		return TRUE;
 	}
@@ -128,6 +127,20 @@ float(float count) Inv_ConsoleCommand =
 float(float slot, float roles) Inv_PublicBadges =
 {
 	return sui_badge_mask(roles, stof(Gfx_Field(getplayerkeyvalue(slot, "*kit"), 4, " ")));
+};
+
+// The grid and unlock card share the same action. Props never occupy a worn slot.
+void(float item, float on) Inv_UseItem =
+{
+	if (!Inv_Valid()) return;
+	if (item == WOODEN_STICK)
+	{
+		if (inv_rewards & Unl_Bit(item)) localcmd("stick\n");
+		return;
+	}
+	if (cltime < inv_wait) return;
+	localcmd(sprintf("cmd inventory_equip %g %g %.0f\n", item, on, inv_revision));
+	inv_wait = cltime + 1;
 };
 
 void(vector p, float width, float height, float ts, float mine, vector kit, vector winter) Inv_Panel =
@@ -152,9 +165,8 @@ void(vector p, float width, float height, float ts, float mine, vector kit, vect
 		note = known ? "Their owned items (read-only)" : "Equipped items only";
 	}
 	item = Grid_Panel(p, width, height, ts, mine, ready, mine, note);
-	if (!ready || !item || (grid_on[item] && Unl_Can(item)) || cltime < inv_wait) return;
-	localcmd(sprintf("cmd inventory_equip %g %g %.0f\n", item, !grid_on[item], inv_revision));
-	inv_wait = cltime + 1;
+	if (!ready || !item || (grid_on[item] && Unl_Can(item))) return;
+	Inv_UseItem(item, !grid_on[item]);
 };
 
 /*

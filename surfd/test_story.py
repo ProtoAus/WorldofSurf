@@ -451,7 +451,8 @@ class Story(unittest.TestCase):
         self.assertEqual(self.mine(A)[:2], (4, 2))
         calc = S.story_reward_ladder(self.now)
         self.assertIn(5, list(S.inventory.chapter_rewards(calc, A)))
-        self.assertEqual(list(S.inventory.chapter_rewards(calc, B)), [13])
+        self.assertIn(S.inventory.STICK, list(S.inventory.chapter_rewards(calc, A)))
+        self.assertEqual(list(S.inventory.chapter_rewards(calc, B)), [S.inventory.STICK, 13])
         self.assertEqual(list(S.inventory.chapter_rewards(calc, C)), [])
         with patch.object(S, '_story_kick') as kick:
             S._story['seq'] += 1

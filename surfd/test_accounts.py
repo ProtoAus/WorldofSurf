@@ -504,9 +504,10 @@ def racing_connect():
 
 
 outcomes = []
-for at in range(1, 27):                 # Previous 25 + additive chapter rewards.
+for at in range(1, 29):                 # Include props and the accessory table before chapter rewards.
     conn = sqlite3.connect(m._test_db)
     conn.executescript("".join("DROP TABLE IF EXISTS %s;" % t for t in TABLES + ["links"])
+                       + "DROP TABLE IF EXISTS account_props; DROP TABLE IF EXISTS account_accessories;"
                        + "DROP TABLE IF EXISTS account_rewards;"
                        + "DROP TABLE IF EXISTS ksfprofiles; DROP TABLE IF EXISTS ksf_unbound;"
                        + "PRAGMA user_version=11;")
@@ -521,16 +522,16 @@ for at in range(1, 27):                 # Previous 25 + additive chapter rewards
     finally:
         m.connect = real_connect
 names = {r[0] for r in rows(m, "SELECT name FROM sqlite_master WHERE type='table'")}
-check("another process finishing the account steps at any of their twenty-six statements breaks neither",
+check("another process finishing the account steps at any raced statement breaks neither",
       (outcomes, sorted(names & set(TABLES)), "links" in names,
        rows(m, "PRAGMA user_version")[0][0]),
-      (["ok"] * 26, TABLES, False, m.SCHEMA_VERSION))
-check("...and those twenty-six were the statements raced: each table, and each index by its table",
+      (["ok"] * 28, TABLES, False, m.SCHEMA_VERSION))
+check("...and these were the statements raced: each table, and each index by its table",
       [r[1] for r in RACED],
       ["accounts", "linkcodes", "linkcodes", "linknonces", "runs", "ksftopup", "ksfprofiles", "ksf_unbound",
        "social_friends", "social_friends", "social_sessions", "social_sessions", "social_messages", "social_messages",
        "social_menu_presence", "social_menu_presence(seen);", "social_menu_presence(steamid);",
-       "social_menu_messages", "social_menu_messages(until);", "account_viewmodels", "account_rewards", "keylinks", "keylinks",
+       "social_menu_messages", "social_menu_messages(until);", "account_viewmodels", "account_props", "account_accessories", "account_rewards", "keylinks", "keylinks",
        "installs", "runpins", "runs"])
 
 print("\n--- 2. off unless SURFD_BOARD_URL is set -------------------------")

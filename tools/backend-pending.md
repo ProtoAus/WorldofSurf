@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 18 Dec 2026: PENDING P2445 — wooden stick for the next update
+
+Apply the `surfd/inventory.py`, `surfd/social.py` and `surfd/surfd.py` changes to the serving generation **before** rolling out lobby progs. Startup adds `account_props` without changing existing item tables or the core schema version. Keep that table on rollback. The previous service does not understand inventory v5: roll back dependent progs first. The existing Accounts page gets Give/Revoke from the catalogue; no manual grants or database backfill are needed. Verify an earned item, a gift and a revoke with test accounts as in `tools/p2441-sticks.md`.
+
 ## 17 Dec 2026: LIVE 11:04:16 UTC — inventory, Story and Events (0.1.99)
 
 The backend now serves the updated inventory, Story and Events progress, catalogue editor and Clean group presets together. The existing editor setting and catalogue were preserved. No schema change. The logged-out admin page redirected and its API refused access. Preset preview passed in isolation. See `surfd/STORY-EDITOR.md` and `lextest.md` for the signed-in preview without publishing.

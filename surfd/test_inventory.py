@@ -34,6 +34,7 @@ class InventoryTests(unittest.TestCase):
         event_env.start()
         self.addCleanup(event_env.stop)
         fixture.Friends.setUp(self)
+        self.db.execute("DELETE FROM account_props")
         self.db.execute("DELETE FROM account_accessories")
         self.db.execute("DELETE FROM account_rewards")
         self.db.execute("DELETE FROM account_event_items")
@@ -204,6 +205,13 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(b'to publish zones from the zone editor', page.data)
         self.assertIn(b'Mapper Admin', page.data)
         self.assertIn(b'Tournament Tester', page.data)
+        self.assertIn(b'Wooden stick', page.data)
+        for op, owned in [('grant', True), ('revoke', False)]:
+            gift = dict(form, action=op, value=str(I.STICK))
+            self.assertTrue(c.post('/admin/api/inventory', data=gift).get_json()['ok'])
+            kit = I.snapshot(self.db, IDS[0])
+            self.assertEqual(any(row['id'] == I.STICK for row in kit['items']), owned)
+            self.assertEqual((kit['roles'], kit['badges']), (7, 24))
         for value, roles, badges in (("zoner", 5, 24), ("developer", 1, 24),
                                       ("mapper-admin", 1, 16), ("tournament-tester", 1, 0)):
             self.assertTrue(c.post("/admin/api/inventory", data=dict(form, action="remove-role", value=value)).get_json()["ok"])
@@ -273,6 +281,52 @@ class InventoryTests(unittest.TestCase):
         return self.post('/api/social/inventory', token=self.tokens[0], inventory_version='3',
                          op='equip' if data else 'get', **data)
 
+    def test_stick_old_menu_grants_without_unknown_card(self):
+        sid = IDS[0]
+        calc = dict(lists=[dict(id='story', mine={sid: dict(t=1, open=1)}, bars=[0])])
+        with patch.object(S, '_story_conf', return_value=([{}], 'legacy')), \
+                patch.dict(S._story, calc_rev='legacy', at=self.now, seq=1, calc=dict(calc, seq=1, at=self.now)):
+            reply = self.signin()
+            self.assertTrue(reply['ok'])
+            self.assertNotIn('granted', reply)
+            self.assertIn(I.STICK, [row['id'] for row in I.snapshot(self.db, sid)['items']])
+            self.assertNotIn(I.STICK, [row['id'] for row in self.rewards().get_json()['items']])
+            self.assertEqual(self.kit(op='grant', item=str(I.STICK)).status_code, 400)
+
+    def test_wooden_stick_earned_or_gifted_never_worn(self):
+        sid, other = IDS[:2]
+        def calc(points):
+            return dict(lists=[dict(id='story', mine={sid: dict(t=points, open=1)}, bars=[0])])
+
+        def owned(version):
+            return [row['id'] for row in I.for_wire(I.snapshot(self.db, sid), version)['items']]
+
+        with self.db:
+            I.ensure(self.db, sid)
+            self.assertEqual(I.grant_progress(self.db, sid, calc(0)), [])
+            self.assertNotIn(I.STICK, owned(5))
+            self.assertEqual(I.grant_progress(self.db, sid, calc(1)), [I.STICK])
+            self.assertEqual(I.grant_progress(self.db, sid, calc(1)), [])
+            for v in (1, 2, 3, 4, '4'):
+                self.assertNotIn(I.STICK, owned(v))
+            self.assertIn(I.STICK, owned('5'))
+            rev = I.snapshot(self.db, sid)['revision']
+            with self.assertRaises(ValueError):
+                I.equip(self.db, sid, I.STICK, 1, rev)
+            self.assertEqual(I.snapshot(self.db, sid)['revision'], rev)
+            I.administer(self.db, sid, 'revoke', I.STICK)
+            self.assertEqual(I.grant_progress(self.db, sid, calc(1)), [])
+            self.assertNotIn(I.STICK, owned(5))
+            I.administer(self.db, sid, 'grant', I.STICK)
+            self.assertIn(I.STICK, owned(5))
+            gift = I.administer(self.db, other, 'grant', I.STICK)
+            self.assertEqual(gift['items'][-1], dict(id=I.STICK, colour=0, equipped=0))
+            self.assertEqual(gift, I.administer(self.db, other, 'grant', I.STICK))
+            self.assertEqual(gift['roles'], 1)
+        roster = [dict(token=self.tokens[0], inventory=1, inventory_version=5)]
+        got = self.post('/api/social/poll', roster=json.dumps(roster)).get_json()['players'][0]
+        self.assertEqual(got['inventory']['items'][-1], dict(id=I.STICK, colour=0, equipped=0))
+
     def test_paged_inventory_and_starter_cap(self):
         def poll():
             roster = [dict(token=self.tokens[0], inventory=1, inventory_version=4)]
@@ -331,7 +385,7 @@ class InventoryTests(unittest.TestCase):
         with self.db:
             for chapter in range(1, 10):
                 calc = dict(lists=[ladder('story', chapter)])
-                self.assertEqual(I.grant_progress(self.db, sid, calc), [] if chapter == 1 else [chapter + 3])
+                self.assertEqual(I.grant_progress(self.db, sid, calc), [I.STICK] if chapter == 1 else [chapter + 3])
                 self.assertEqual(I.grant_progress(self.db, sid, calc), [])
             calc = dict(lists=[ladder('story', 9), ladder('events', 4)])
             self.assertEqual(I.grant_progress(self.db, sid, calc), [13, 14, 15, 16])
@@ -363,7 +417,9 @@ class InventoryTests(unittest.TestCase):
         with patch.object(S, '_story_conf', return_value=([{}], 'test')), \
                 patch.dict(S._story, calc_rev='test', at=self.now, seq=1):
             S._story['calc'] = dict(story(7), seq=1, at=self.now)
-            self.assertEqual(self.signin()['granted'], list(range(5, 11)))
+            signed = self.menu_form(0, 'presence')
+            signed['inventory_version'] = '5'
+            self.assertEqual(self.menu_read(signed)['granted'], [*range(5, 11), I.STICK])
             rev = self.rewards().get_json()['revision']
             self.assertEqual(self.rewards(item='11', on='1', revision=str(rev)).status_code, 400)
             self.assertNotIn('granted', self.signin())
@@ -381,7 +437,7 @@ class InventoryTests(unittest.TestCase):
                                              (IDS[1],)).fetchone()[0], 0)
 
     def test_progress_requires_medals_and_real_chapter_bars(self):
-        for name, trophies, bars, expected in [('story', 0, [0, 1], []), ('story', 2, [0, 0], []),
+        for name, trophies, bars, expected in [('story', 0, [0, 1], []), ('story', 2, [0, 0], [I.STICK]),
                                                ('events', 0, [0], []), ('events', 1, [0], [13]),
                                                ('custom', 20, [0, 1], [])]:
             calc = {'lists': [dict(id=name, mine={IDS[0]: {'open': len(bars), 't': trophies}}, bars=bars)]}

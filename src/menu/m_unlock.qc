@@ -122,7 +122,7 @@ void(vector scr) Unl_MenuDraw =
 	}
 	_action_elements_index = 0;     // the screen under it takes no clicks (MStats_InvDraw's way)
 	got = Unl_Card(scr, min(16, floor(scr_y / 30)), unl_cur, (pf_inventory_known ? pf_inventory_z : 2), FALSE,
-	               "Equip it from Inventory in any lobby.", Unl_More());
+	               unl_cur == WOODEN_STICK ? "Draw it from Inventory in a lobby." : "Equip it from Inventory in any lobby.", Unl_More());
 	if (got)
 	{
 		Unl_Done();

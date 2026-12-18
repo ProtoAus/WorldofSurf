@@ -1,5 +1,17 @@
 # Stick controls and server setup
 
+P2445: In a public lobby the wooden stick is an account item. A Story medal
+(including one earned before the update) or an operator gift unlocks it. The
+first Story chapter simply being open does not count. Open Admin → Accounts,
+find the linked account and click **Manage…** under Inventory / badges.
+Choose **Give Wooden stick** and confirm with the button of the same name.
+**Revoke Wooden stick** removes it until you explicitly give it back. Allow
+the next inventory refresh.
+Click **Draw stick** on the in-game unlock card, click the item in your lobby
+inventory (page 2 by default), or type `stick`. This is a prop, not a badge or
+permanent equipment slot. Offline practice still works. It never grants
+admin-stick access.
+
 Use `stick` or `adminstick` in the console (also `give weapon_stick` or
 `give weapon_adminstick`). `drop` puts it away. With the normal weapon mouse
 controls, left and right click swing in opposite directions. Aim at a player:
