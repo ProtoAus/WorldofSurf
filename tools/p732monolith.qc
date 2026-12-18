@@ -49,8 +49,9 @@ void(entity pad, entity e, float split) P732_ZeroPulse =
 	local string tag;
 	if (split) tag = "separate-packet"; else tag = "same-packet";
 	P732_Player(e); e.run_t_hopped = e.run_t_dirty = 0;
-	SV_MonolithB4Touch(pad,e); SV_MonolithB4Command(e);
-	e.button2 = e.run_jumpcmd = 1; // new input, but no native mover progress
+	SV_MonolithB4Touch(pad,e);
+	e.button2 = 1; SV_MonolithB4Command(e); // input precedes PreThink
+	e.run_jumpcmd = 1; // new input, but no native mover progress
 	SV_MonolithB4Touch(pad,e);
 	P732_Check(strcat(tag, " zero-tick pulse keeps phase without new input latch"), (e.run_mono_phase == 1 && !e.run_jumpcmd && e.velocity == '-1662 0 0'));
 	SV_MonolithB4Frame(e);
@@ -62,6 +63,42 @@ void(entity pad, entity e, float split) P732_ZeroPulse =
 	SV_MonolithB4Command(e); e.run_movetick = 2; e.velocity = '-1668.867 0 429';
 	P732_ArmDetector(e); SV_TimerJumpWatch(e);
 	P732_Check(strcat(tag, " actual detector keeps generated rise clean"), (e.run_t_jumps == 1 && !e.run_t_hopped && !e.run_t_dirty));
+};
+// P2454: current surf rules. Run the actual pre-move command selection, not
+// just the touch: a jump would skip the losses the walk is compensating.
+void(entity pad, entity e, float phase, float split) P2454_Pending =
+{
+	local vector raw, walk;
+	local string label;
+
+	P732_Player(e); SV_MonolithB4Touch(pad,e);
+	if (phase == 2)
+	{
+		SV_MonolithB4Command(e);
+		e.run_movetick = 1; e.flags = 0;
+		e.origin = '-11015.435 -5454 15942.145'; e.velocity = '-1562.28 0 401.55';
+		SV_MonolithB4Touch(pad,e);
+	}
+	label = sprintf("phase%g split%g ", phase, split);
+	raw = e.velocity;
+	SV_MonolithB4Command(e);
+	walk = e.velocity;
+	P732_Check(strcat(label, "pending walk compensates"), (fabs(walk_x + (phase == 1 ? 1775.104 : 1896.207)) < 0.001 && !walk_y && !walk_z));
+	if (split)
+	{
+		SV_MonolithB4Frame(e); e.run_pushed = e.run_jumpcmd = 0;
+		P732_Check(strcat(label, "zero-tick packet does not bank compensation"), e.velocity == raw);
+	}
+	e.button2 = 1; SV_MonolithB4Command(e); e.run_jumpcmd = 1;
+	P732_Check(strcat(label, "jump before progress takes original seed"), e.velocity == raw);
+	SV_MonolithB4Touch(pad,e);
+	e.button2 = 0; SV_MonolithB4Command(e);
+	P732_Check(strcat(label, "zero tick pulse release restores only pending walk"), (e.velocity == walk && !e.run_jumpcmd));
+	e.velocity_z = 20; SV_MonolithB4Command(e);
+	P732_Check(strcat(label, "intervening velocity survives"), e.velocity_z == 20);
+	e.velocity = walk; e.button2 = 1; SV_MonolithB4Command(e); e.run_jumpcmd = 1;
+	e.run_movetick += 1; e.velocity_z = 301; SV_MonolithB4Touch(pad,e);
+	P732_Check(strcat(label, "real jump keeps input and rise, no added speed"), (!e.run_mono_phase && e.run_jumpcmd && e.velocity_x == raw_x && e.velocity_z == 301));
 };
 void() P732_Units =
 {
@@ -179,6 +216,14 @@ void() P732_Units =
 	P732_Check("post-ghost body still completes its reapplication", (e.run_mono_phase == 2 && e.velocity == '-1784 0 0'));
 	P732_Player(e); SV_MonolithB4Touch(p,e);
 	P732_Check("clean reentry restarts first phase", (e.run_mono_phase == 1 && e.velocity == '-1662 0 0'));
+	P2454_Pending(p,e,1,FALSE); P2454_Pending(p,e,1,TRUE);
+	P2454_Pending(p,e,2,FALSE); P2454_Pending(p,e,2,TRUE);
+	P732_Player(e); e.run_movetickrate = 0.01; SV_MonolithB4Touch(p,e); SV_MonolithB4Command(e);
+	P732_Check("other tick interval retains old write", e.velocity == '-1662 0 0');
+	P732_Player(e); e.origin_z += 5; SV_MonolithB4Touch(p,e); SV_MonolithB4Command(e);
+	P732_Check("off ramp retains old write", e.velocity == '-1662 0 0');
+	P732_Player(e); SV_MonolithB4Touch(p,e); e.run_movetick = 1; SV_MonolithB4Command(e);
+	P732_Check("spent seed never compensated", e.velocity == '-1662 0 0');
 	print(sprintf("P732 UNIT SUMMARY pass%g fail%g\n", p732_pass, p732_fail));
 	remove(e); remove(b); remove(p); remove(self);
 };

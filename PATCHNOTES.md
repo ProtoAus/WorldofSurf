@@ -21,6 +21,9 @@
 
 ## next
 
+### P2454 Monolith bonus 4 launch height
+- Walking onto the start booster on surf_monolith bonus 4 now sends you about 15 units higher, matching the KSF runs. Horizontal exit speed stays at 1662.
+
 ### P2451 Down for the count
 - A bat, stick or lance hit now throws sparks where it connects. Nearby players see you tumble, and your crash camera follows you to the ground.
 - Move the mouse to look around. Press a key or click to get back up. Another hit can't restart your crash while you're down. Your usual crash camera settings still apply.

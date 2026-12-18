@@ -19,6 +19,7 @@
 .float bank_mono_bad;
 
 void(entity e) SV_MonolithB4Frame;
+void(entity e, float moving) SV_MonolithB4Walk;
 
 void(entity e) SV_MonolithB4Reset =
 {
@@ -37,6 +38,7 @@ void(entity e) SV_MonolithB4InputEnd =
 {
 	if (!e.run_mono_phase) return;
 	if (e.run_movetick != e.run_mono_cmdtick) return;
+	SV_MonolithB4Walk(e, FALSE);    // no friction was taken on a zero-tick command
 	if (!e.run_mono_jumpbefore) e.run_jumpcmd = FALSE;
 };
 
@@ -51,6 +53,52 @@ float(entity pad) SV_MonolithB4Pad =
 	if (pad.HorizontalSpeedAngle != '0 180 0') return FALSE;
 	if (SV_Key2(pad.EveryTick, pad.everytick) || SV_Key2(pad.OnThink, pad.onthink)) return FALSE;
 	return TRUE;
+};
+
+void(entity e, vector vel) SV_MonolithB4Write =
+{
+	if (vel != e.velocity)
+		SV_BankCauseAffect(e, e.bank_mono_player, e.bank_mono_attempt, e.bank_mono_bad);
+	e.velocity = vel;
+	SV_RecWarp(e, "speed");
+};
+
+// P2454: reproduce the two KSF displacements, not just the exit speed.
+// On this 6:23 incline RNGFix keeps the first projected move instead of the
+// full stair step, and grounds the second zero-Z write instead of air-clipping
+// it. Invert those two losses *only* for the pending walk on this ramp.
+void(entity e, float moving) SV_MonolithB4Walk =
+{
+	local vector raw, walk;
+	local float k;
+
+	if (e.run_movetick != e.run_mono_tick) return;
+	if (e.run_mono_phase != 1 && e.run_mono_phase != 2) return;
+	k = 6.0 / 23.0;
+	if (e.run_mono_phase == 1)
+	{
+		raw = '-1662 0 0';
+		walk = raw * (1 + k*k);           // undo X projection after friction
+	}
+	else
+	{
+		raw = '-1784 0 0';
+		walk = raw;
+		walk_x = (raw_x + 6*k) / 0.94;   // air's half gravity, not ground friction
+	}
+	// Undo an unconsumed walk before re-evaluating input. A jump skips
+	// friction. Never replace an intervening velocity, or manufacture Z.
+	if (!moving)
+	{
+		if (e.velocity == walk) SV_MonolithB4Write(e, raw);
+		return;
+	}
+	if (e.velocity != raw || e.button2 || e.run_jumpcmd) return;
+	if (e.run_movetickrate != PM_TICK || (e.gravity != 0 && e.gravity != 1)) return;
+	if (cvar("pm_physicsmode") != 1 || cvar("pm_sourceversion") < 14 || cvar("pm_fixslopes") != 2) return;
+	if (cvar("sv_friction") != 4 || cvar("sv_gravity") != 800) return;
+	if (fabs(e.origin_z - 15936 + (e.origin_x + 10992) * k) > 0.125) return;
+	SV_MonolithB4Write(e, walk);
 };
 
 void(entity e) SV_MonolithB4Command =
@@ -72,6 +120,7 @@ void(entity e) SV_MonolithB4Command =
 	}
 	// Finalize the previous move before another command in this packet.
 	SV_MonolithB4Frame(e);
+	SV_MonolithB4Walk(e, TRUE);
 	// Only the move immediately after reapplication can manufacture this lift.
 	if (e.run_mono_phase == 2)
 	{
@@ -130,10 +179,7 @@ float(entity pad, entity e, entity bp, int ba, float bb) SV_MonolithB4Touch =
 	// never clear any earlier hopped/dirty taint to make this profile eligible.
 	e.run_pushed = TRUE;
 	e.run_pushlift = TRUE;
-	if (vel != e.velocity)
-		SV_BankCauseAffect(e, e.bank_mono_player, e.bank_mono_attempt, e.bank_mono_bad);
-	e.velocity = vel;
-	SV_RecWarp(e, "speed");
+	SV_MonolithB4Write(e, vel);
 	return TRUE;
 };
 
@@ -162,10 +208,7 @@ void(entity e) SV_MonolithB4Frame =
 		vel = e.velocity;
 		vel_x = -1662;
 		vel_y = 0;
-		if (vel != e.velocity)
-			SV_BankCauseAffect(e, e.bank_mono_player, e.bank_mono_attempt, e.bank_mono_bad);
-		e.velocity = vel;
-		SV_RecWarp(e, "speed");
+		SV_MonolithB4Write(e, vel);
 		SV_MonolithB4Reset(e);
 	}
 };

@@ -1,5 +1,32 @@
 # P732 — explicit Monolith B4 KSF compatibility
 
+## P2454 — keep the launch on the current mover
+
+A horizontal-only exit check hides the regression. With the same first two
+writes, mover 13 gave the KSF displacements; mover 14 with `pm_fixslopes 2`
+keeps the projected first move and grounds the next zero-Z write. On the
+standard 15 ms surf rules that loses about 15 units of apex height, even
+though both launches settle at 1662. The original CSS map still uses its own
+scripts and is not a substitute for a KSF trajectory.
+
+For a straight approach let k = 6/23 (rise/run), f = 1 - 4 * 0.015 = 0.94
+and g = 800 * 0.015 / 2 = 6. Positive numbers below are speed along -X.
+The first walk needs the old 1662*f after projection: multiply the input by
+1+k*k. The second needs the old air projection (1784-g*k)/(1+k*k): send
+(1784-g*k)/f into the ground walk. Both still start with Z zero. This is
+only for the pending write on this ramp, before an actual non-jump move;
+a command without mover progress returns the unspent speed. Keep the original
+exit, movement clock and existing eligibility rules.
+
+Run `cfg/test/p2454monolith.cfg` in a disposable gamedir with the port and
+its B4 zones. Check the saved `run.rec` with `python -B tools/test_monolith_b4.py
+<path>` (or `--baseline` on the unpatched control, `--ksf` on KSF imports).
+The test needs a 15 ms sample stream through the apex. Align on pad contact,
+not timer zero, since the imported timer starts earlier. The expected first
+two displacements, H/V, peak rise and energy are from six KSF runs. The
+fixture in `tools/p732monolith.qc` additionally checks each pending walk,
+jumps, pulse/release, intervening velocity, packet end and other approaches.
+
 ## Scope and cause
 
 Momentum's `surf_monolith` converts B4's opposed-ramp launch into a one-shot
