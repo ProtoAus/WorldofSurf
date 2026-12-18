@@ -21,6 +21,10 @@
 
 ## next
 
+### P2446 Smoother runs on busy maps
+- Vulkan prepares more effects while loading, skips empty scenery batches and draws missing branch shadows on some trees.
+- Returning to an area can reuse collision shapes for large props. Falling snow also skips repeat visibility checks without thinning the flakes.
+
 ### P2445 A wooden stick for your inventory
 - Earn your first Story medal to unlock the wooden stick in lobbies. Previous medals count too. You can also receive it as a gift.
 - Type stick to draw it, swing with either mouse button and type drop to put it away. You can still practise with it on a local map without an account.

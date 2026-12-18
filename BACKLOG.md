@@ -1,5 +1,9 @@
 # BACKLOG.md
 
+## Vulkan follow-ups after P2446 (18 Dec 2026)
+- Compare `VKBE_RecordSourceSun` with `GLBE_BaseEntTextures` on Canals. A tree visible in one view now casts its branch mask, but shadows can disappear around the bend. Check light-view versus camera-visible batches before changing culling. Require matching ground shadows without solid quads or extra colour draws.
+- Canals still has a repeatable late hitch with and without falling snow. Time the engine calls inside `CSQC_UpdateView` separately: VM self time includes builtins. Replay the same corner without profiling and check the slowest frames, not just the average. Repeat the tail comparison on Boreas, where Vulkan still trails OpenGL.
+
 ## 0.1.95 release follow-ups (15 Dec 2026)
 - Linux quit: a single-core software-rendered menu initialized, then intermittently crashed after `quit`. The 0.1.95 Linux symbols place the fault in `Sys_LockConditional` from `COM_WorkerThread`. Check `common/common.c:COM_DestroyWorkerThread` against newly started workers. Repeat clean menu start, version dump and quit on one and four cores; require exit 0, no signal and all worker threads joined. A paired rerun passed on both 0.1.94 and 0.1.95, so neither a regression nor a fix is established.
 - Before preparing the next client, fix `src/release/release.ps1` Linux `SOURCE.txt` generation to use the Linux bootstrap commit and source fingerprint instead of copying Windows values. Check both archive source files against their respective VERSION.txt and receipt with different launcher pins. Do not modify published packages.

@@ -9,12 +9,22 @@ ROOT = Path(__file__).resolve().parents[1]
 N = 64
 # Cell x,y; eye height; PVS cluster; trace and PVS budgets; PVS enabled.
 FRAMES = ([(0, 0, 0, 1, 1024, 192, 1)] * 4 + [
-    (-1, 1, 0, 1, 64, 0, 1), (-1, 1, 256, 2, 64, 45, 1),
+    # Fully refreshed: shift within the cluster with visibility disabled,
+    # then resume. Crossing the 64-cell seam must invalidate both axes.
+    (-1, 1, 0, 1, 64, 0, 1), (-1, 1, -256, 1, 64, 1, 1),
+    (0, 0, -257, 1, 17, 1, 1), (8, -8, 0, 1, 4, 1, 1),
+    (0, 0, 0, 1, 0, 1, 1), (-1, 1, 256, 2, 64, 45, 1),
+    # A partially refreshed cluster must restart, not skip, after a move.
+    (1, -1, 256, 2, 0, 23, 1), (-1, 1, 256, 2, 64, 0, 1),
     (-1, 1, 257, 2, 64, 192, 1), (-3, -1, -555, 3, 7, 1, 1),
     (5, -9, -555, 3, 0, 4096, 1), (-64, 63, 0, 4, 129, 44, 1),
     (-65, 64, 0, 4, 1024, 400, 1), (-65, 64, 0, 5, 702, 507, 1),
     (123, -134, 15, 6, 768, 1, 0), (124, -135, 16, 7, 19, 3, 0),
     (124, -135, 16, 7, 3, 3, 1), (124, -135, 16, 7, 0, 0, 1),
+    # Teleport without changing cluster, then fill and revisit closed lines.
+    (-124, 130, 15, 7, 0, 5, 1),
+] + [(-124, 130, 15, 7, 1024, 1, 1)] * 4 + [
+    (-128, 128, 15, 7, 1024, 1, 1), (-124, 130, 15, 8, 0, 4096, 1),
 ])
 
 # qcvm has no world, cvars or memory builtins. Use deterministic probes and
@@ -28,6 +38,7 @@ string(int x) itos = #17;
 #define TRUE 1
 #define FALSE 0
 float snow_v2, snow_rdens, snow_rtop, cluster, limit, pvslimit, usepvs;
+float lookups;
 float(float x) fabs = { return x < 0 ? -x : x; };
 float(float x) rint = { return floor(x + 0.5); };
 float(float a, float b) min = { return a < b ? a : b; };
@@ -81,7 +92,13 @@ def mask_case(source, wide):
     code = source[source.index('#define SNOW_MN '):source.index('entity snow_probe;')] + RIG
     for name in ['Snow_MaskReset', 'Snow_MaskRings', 'Snow_MaskTexel',
                  'Snow_MaskCloseLine', 'Snow_MaskFrame']:
-        code += func(name)
+        part = func(name)
+        if name == 'Snow_MaskFrame':
+            # Count actual refresh visits separately from logical steps.
+            key = 'cx = pcx + snow_ringx[snow_pvscur];'
+            assert part.count(key) == 1
+            part = part.replace(key, 'lookups = lookups + 1; ' + key)
+        code += part
     init = []
     for key in 'mtex mcx mcy mz mbot mtop mden mvis mvep ringx ringy'.split():
         kind, size = ('int', 8193) if key == 'mtex' else ('float', 4097)
@@ -96,7 +113,8 @@ def mask_case(source, wide):
     for (i = 0; i < 4096; i = i + 1)
         print("R ", ftos(snow_ringx[i]), " ", ftos(snow_ringy[i]), "\\n");
     '''
-    for x, y, z, cl, budget, tests, on in FRAMES:
+    for frame, (x, y, z, cl, budget, tests, on) in enumerate(FRAMES):
+        code += 'lookups = 0;\n'
         code += f'''
         cluster = {cl}; limit = {budget}; pvslimit = {tests}; usepvs = {on};
         Snow_MaskFrame('{32*x} {32*y} {z}');
@@ -105,6 +123,10 @@ def mask_case(source, wide):
             print(itos(snow_mtex[i]), "\\n");
         if (snow_mtex[{4096*(1+wide)}] != 0i) print("FAIL overrun\\n");
         '''
+        if frame in (5, 6, 7, 8):
+            code += 'if (lookups) print("FAIL redundant PVS scan\\n");\n'
+        if frame == 10:
+            code += 'if (!lookups) print("FAIL stale PVS skipped\\n");\n'
     return code + 'print("done\\n");\n};\n'
 
 

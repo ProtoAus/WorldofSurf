@@ -54,6 +54,7 @@ float *snow_ringy;
 float snow_mw;              // texels a mask row: SNOW_MN, or 2 * SNOW_MN for ftesurf_snow2
 float snow_mcell, snow_mpx, snow_mpy, snow_mcursor, snow_mdirty, snow_mtraces, snow_mtr;
 float snow_pvsep, snow_pvscl, snow_pvscur, snow_pvstests, snow_pvson;
+float snow_pvspending;      // a change of cluster can leave traced cells in an older epoch
 vector snow_pvseye;
 entity snow_probe;          // linked over a cell's column for checkpvs
 vector snow_lasteye, snow_motion, snow_spin, snow_lf, snow_lr, snow_lu;
@@ -153,6 +154,7 @@ void() Snow_MaskReset =
 	}
 	memcpy(snow_mcy, snow_mcx, n * 4i);
 	if (snow_v2) memcpy(&snow_mtex[n], snow_mtex, n * 4i);
+	snow_pvspending = FALSE;
 	snow_mcursor = snow_pvscur = 0;
 	snow_mdirty = TRUE;
 };
@@ -297,6 +299,7 @@ void(float c, float isx) Snow_MaskCloseLine =
 	{
 		i = isx ? (j * SNOW_MN + t) : (t * SNOW_MN + j);
 		snow_mcx[i] = 1000000000;
+		snow_mvep[i] = -1;
 		snow_mbot[i] = 32767; snow_mtop[i] = 32767; snow_mden[i] = 1; snow_mvis[i] = 1;
 		// Snow_MaskTexel for a closed line: full density in the first texel,
 		// no density channel in the second. The entire line is dirty anyway.
@@ -312,7 +315,7 @@ void(float c, float isx) Snow_MaskCloseLine =
 
 void(vector eye) Snow_MaskFrame =
 {
-	local float cell, pcx, pcy, budget, checks, k, cx, cy, i, h, cl, tests, vis;
+	local float cell, pcx, pcy, budget, stop, k, cx, cy, i, h, cl, tests, vis, dz;
 	cell = max(32, floor(cvar("r_snow_range") * 2 / SNOW_MN));
 	if (cell != snow_mcell) { snow_mcell = cell; Snow_MaskReset(); }
 	pcx = floor(eye_x / cell);
@@ -342,19 +345,22 @@ void(vector eye) Snow_MaskFrame =
 		snow_pvscl = cl;
 		snow_pvseye = eye;
 		snow_pvsep = snow_pvsep + 1;
+		snow_pvspending = TRUE;
 		snow_pvscur = 0;
 	}
 	budget = bound(0, cvar("r_snow_masktraces"), 1024);
 	snow_mtr = 0;
-	checks = 0;
-	while (snow_mcursor < SNOW_MN * SNOW_MN && snow_mtr < budget && checks < 1024)
+	stop = min(snow_mcursor + 1024, SNOW_MN * SNOW_MN);
+	while (snow_mcursor < stop && snow_mtr < budget)
 	{
 		cx = pcx + snow_ringx[snow_mcursor];
 		cy = pcy + snow_ringy[snow_mcursor];
 		// Integral world cells: low bits give the positive remainder even below zero.
 		i = (cy & (SNOW_MN - 1)) * SNOW_MN + (cx & (SNOW_MN - 1));
-		checks = checks + 1;
-		if (snow_mcx[i] != cx || snow_mcy[i] != cy || fabs(snow_mz[i] - eye_z) > 256)
+		// The 64x64 window maps one-to-one onto the grid. Every incoming
+		// line is invalidated before either walk; no other cell can alias it.
+		dz = snow_mz[i] - eye_z;
+		if (snow_mvep[i] < 0 || dz > 256 || dz < -256)
 		{
 			snow_rdens = 1; snow_rtop = 32767;
 			if (cvar("r_snow_maskfill") == 2) h = ((cx + cy) & 1) ? -32768 : 32767;    // tests: a checkerboard
@@ -371,14 +377,17 @@ void(vector eye) Snow_MaskFrame =
 	// PVS: cells traced in an older epoch are asked again, nearest first.
 	tests = bound(0, cvar("r_snow_pvstests"), 4096);
 	snow_pvstests = 0;
-	checks = 0;
-	while (snow_pvscur < SNOW_MN * SNOW_MN && snow_pvstests < tests && checks < 1024)
+	stop = min(snow_pvscur + 1024, SNOW_MN * SNOW_MN);
+	// Once the previous refresh finished, moving the window only removes
+	// cells or traces new ones in this epoch. Charge the same cursor steps
+	// without looking them up again. Never skip an interrupted refresh.
+	if (!snow_pvspending && tests > 0) snow_pvscur = stop;
+	while (snow_pvscur < stop && snow_pvstests < tests)
 	{
 		cx = pcx + snow_ringx[snow_pvscur];
 		cy = pcy + snow_ringy[snow_pvscur];
 		i = (cy & (SNOW_MN - 1)) * SNOW_MN + (cx & (SNOW_MN - 1));
-		checks = checks + 1;
-		if (snow_mcx[i] == cx && snow_mcy[i] == cy && snow_mvep[i] != snow_pvsep)
+		if (snow_mvep[i] >= 0 && snow_mvep[i] != snow_pvsep)
 		{
 			vis = Snow_CellVisible(i, eye);
 			snow_mvep[i] = snow_pvsep;
@@ -386,6 +395,7 @@ void(vector eye) Snow_MaskFrame =
 		}
 		snow_pvscur = snow_pvscur + 1;
 	}
+	if (snow_pvscur == SNOW_MN * SNOW_MN) snow_pvspending = FALSE;
 	if (snow_mdirty)
 		Snow_MaskUpload();
 };
