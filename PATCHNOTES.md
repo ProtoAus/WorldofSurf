@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.0 2026-12-18
+
 ### P2444 A little sparkle on Home
 - Look for fireworks on milestone releases and a light snowfall on Home and the download page from 1 December to 7 January. Turn off Home celebrations in Christmas settings for a quiet menu.
 

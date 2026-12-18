@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## 0.2.0+b105.p2444 — live 18 Dec 2026, 09:15 UTC
+
+- Use your usual launcher, check 0.2.0 in Map Info, then reconnect. Check your settings, inventory and runs. Public no-launch installs passed on Linux and under Wine; still try native Windows.
+- On Home look for the short Major Release greeting and fireworks. Turn off Home celebrations in Christmas settings. Check that falling snow is round on a new profile and that saved streak preferences still work.
+- For a front shot, use `thirdperson; chase_back 104; freecam` on a local map. Orbit while moving, including near a wall and through an upright portal. Type `freecam` again and check steering. Try a recording in your usual renderer.
+
 ## P2439 — noneuclidean on a matched engine and game
 
 - Jump onto the last sliver of a cube. Stand, strafe, jump and walk off; look for a real jump pose without the hips dipping towards the lower floor.
