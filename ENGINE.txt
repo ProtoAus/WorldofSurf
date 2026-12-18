@@ -1174,7 +1174,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   3be975b8c640f902fc073618b45d36846aa6ea1b
+commit   5cb5287b139f774d6a5eb8191489fa89f455edde
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1186,8 +1186,9 @@ commit   3be975b8c640f902fc073618b45d36846aa6ea1b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2453
-patch    2457
+tag      patch-2458
+patch    2458
+# P2458: Vulkan sun shadows from leafy, off-camera and high props (client engine and hl2 plugin).
 # P2457: Shouldered bat and long stick, baseball swing with follow-through, shorter bat and stick (game only).
 # P2456: client prop collision meshes prepared at map load (client engine).
 # P2454: Monolith bonus 4 start ramp compensation (server QC only).

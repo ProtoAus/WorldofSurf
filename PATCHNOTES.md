@@ -21,6 +21,9 @@
 
 ## next
 
+### P2458 Tree shadows on Vulkan
+- On Vulkan, trees, bushes and see-through props now cast sun shadows through their leaves and gaps, including trees just out of view or high above you. bhop_canals now looks much closer to OpenGL.
+
 ### P2457 Batter up
 - Ragdoll Man now rests the bat and long stick on his right shoulder, like a batter waiting for the pitch, in first and third person.
 - The swing is a proper baseball swing: a short coil, the barrel whipping round level through the hit, then a follow-through over the other shoulder. Right click switches shoulders first.
