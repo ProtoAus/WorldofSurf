@@ -245,7 +245,8 @@ float(entity gate, vector eye, vector dest) PG_ChaseArm =
 		start = gate.lpd_ob + FS_PortalRotate(gate, edge) + gate.lpd_fb * 0.0625;
 		dest = gate.lpd_ob + FS_PortalRotate(gate, b);
 		if (!PG_CameraSweep(gate.lpd_dst, start, dest, gate.lpd_fb, 0)) return FALSE;
-		dist = vlen(trace_endpos - (gate.lpd_ob + FS_PortalRotate(gate, a)));
+		eye = gate.lpd_ob + FS_PortalRotate(gate, a);
+		dist = vlen(trace_endpos - eye);
 		makevectors(ang);
 		fwd = FS_PortalRotate(gate, v_forward);
 		ang_y = vectoyaw(fwd);
@@ -257,6 +258,7 @@ float(entity gate, vector eye, vector dest) PG_ChaseArm =
 	}
 	if (dist < 26 || !surf_camera_view(start)) return FALSE;
 	qp_livecamera_dist = dist;
+	if (qp_freecam) ang = QP_FreecamLook(eye, trace_endpos);
 	setproperty(VF_ORIGIN, trace_endpos);
 	setproperty(VF_ANGLES, ang);
 	return TRUE;

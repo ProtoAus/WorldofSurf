@@ -437,7 +437,7 @@ void(vector screensize) MVR_Draw =
 	if (cvar_type("capture_snow_streaks"))
 	{
 		streaks = bound(-1, (int)cvar("capture_snow_streaks"), 1) + 1;
-		chosen = MVR_Row([p_x + 18, y], "Snow streaks (GL)", "mvr_snow", "Auto;Off;As set", streaks);
+		chosen = MVR_Row([p_x + 18, y], "Snow streaks", "mvr_snow", "Auto;Off;As set", streaks);
 		if (chosen != streaks) cvar_set("capture_snow_streaks", ftos(chosen - 1));
 		if (w > 670 && chosen == 0)
 			sui_text([mvr_rowx + 8, y], SZ_LABEL, "Off when blending subframes", COL_DIM, 1, 0);

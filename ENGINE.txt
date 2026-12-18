@@ -1170,7 +1170,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   2dfea5c1f116aec0114d0d4a265b65168bb4e436
+commit   fc021d9d3181acfe8a0e0ee4a292c606577d53d0
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1182,8 +1182,11 @@ commit   2dfea5c1f116aec0114d0d4a265b65168bb4e436
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2440
-patch    2441
+tag      patch-2442
+patch    2444
+# P2444: release celebrations and seasonal snow (menu and website).
+# P2443: freecam orbits the live runner; initialise the spectator plate width (client QC).
+# P2442: round flakes by default, plus streak switches in both renderers.
 # P2441: replay cameras, estimated turn speeds, ladder header and stick swings (QC only).
 # P2261: plain replay viewing keeps the run class and charges viewing time (server QC only; no engine pin, protocol or qcbuild change).
 # P2260: ramp scrape and air-strafe wind use locally predicted Source contact, with snapshot fallback when unavailable. No mover, protocol or qcbuild change.

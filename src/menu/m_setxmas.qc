@@ -32,6 +32,7 @@ void(string name, string label, string hint, float axis, vector fallback, vector
 
 void() MSet_Christmas =
 {
+	MSet_RagChoice("ui_celebrations", "Home celebrations", "Menu snow and release fireworks", 1, "Off|On");
 	MSet_RagChoice("r_christmas", "Christmas mode", "Auto: 1 Dec to 8 Jan", 2, "Off|On|Auto");
 	MSet_RagChoice("r_snow", "Falling snow", "Show snowflakes", 1, "Off|On");
 	MSet_RagChoice("r_snow_indoor", "Snow everywhere", "Include indoors and under roofs", 0, "Off|On");
@@ -51,7 +52,7 @@ void() MSet_Christmas =
 	MSet_XmasAxis("r_snow_wind", "Snow wind Y", "Units per second", 1, '6 4 0', '-200 200 1', "%g");
 	MSet_XmasAxis("r_snow_wind", "Snow wind Z", "Positive lifts flakes (units/s)", 2, '6 4 0', '-200 200 1', "%g");
 	if (cvar_type("r_snow_streaks") & (GFX_TYPEFLAG_ENGINE | MSET_GFX_DESC))
-		MSet_RagChoice("r_snow_streaks", "Snow streaks", "OpenGL: stretch moving flakes", 1, "Off|On");
+		MSet_RagChoice("r_snow_streaks", "Snow streaks", "Stretch moving flakes", 0, "Off|On");
 	MSet_RagSlider("r_snow_streak", "Streak duration", "Motion blur duration, 0 off", '0 0.1 0.005', 0.03, "%.3f s");
 	MSet_RagSlider("r_snow_streakmax", "Streak limit", "0 for unlimited length", '0 192 4', 48, "%g px");
 	MSet_RagSlider("r_snow_spinblur", "Turning blur", "Snow streaks when you turn", '0 1 0.05', 0.5, "%.2f");

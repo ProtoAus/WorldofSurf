@@ -21,6 +21,15 @@
 
 ## next
 
+### P2444 A little sparkle on Home
+- Look for fireworks on milestone releases and a light snowfall on Home and the download page from 1 December to 7 January. Turn off Home celebrations in Christmas settings for a quiet menu.
+
+### P2443 Film your run from any angle
+- In third person, type freecam to orbit your player with the mouse without turning them. Type it again to go back to the chase camera. Use chase_back to frame a wider shot.
+
+### P2442 Round snowflakes by default
+- Falling snow stays round by default. Turn on Snow streaks in Christmas settings if you prefer trails. Vulkan now follows the same streak and recording settings as OpenGL.
+
 ### P2441 Replay cameras, turn speeds and sticks
 - Watching a replay? Space cycles first person, third person and noclip. Hold right click to look around. Fly with movement keys in noclip, even while paused. Enter plays or pauses.
 - The replay bar has separate play, camera and info buttons. Click the speed to reset it to 1x. Long names no longer crowd the controls.

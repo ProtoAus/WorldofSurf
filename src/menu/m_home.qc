@@ -236,6 +236,87 @@ vector(vector screensize) MH_ShellOrigin =
 	return [floor((screensize_x - size_x) * 0.5), 44 + floor((screensize_y - 56 - size_y) * 0.5)];
 };
 
+// P2444: composite once over the finished Milk image, never into feedback,
+// active gameplay, or the hit list. No RNG shared with the music visualiser.
+float mh_party_started, mh_party_age, mh_party_last, mh_party_snow, mh_party_check;
+string mh_party_title;
+
+string(string v) MH_Milestone =
+{
+	local float patch;
+	if (tokenizebyseparator(v, ".") != 3) return "";
+	patch = stof(argv(2));
+	if (patch > 0 && patch == 100 * floor(patch / 100)) return "Another 100 updates!";
+	if (!patch && (stof(argv(0)) || stof(argv(1)))) return "Major Release!";
+	return "";
+};
+
+void(vector centre, float age, vector tint) MH_Rocket =
+{
+	local float i, a, t, reach;
+	local vector p;
+	if (age < 0 || age >= 1.5) return;
+	if (age < 0.55)
+	{
+		t = 1 - age / 0.55;
+		sui_fill(centre + [0, 65*t*t], '2 5 0', tint, 1-t*t, 0);
+		return;
+	}
+	t = (age - 0.55) / 0.95;
+	for (i = 0; i < 12; i++)
+	{
+		a = i * 0.523599;
+		reach = ((i & 1) ? 19 : 30) * t * (2 - t);
+		p = centre + [cos(a)*reach, sin(a)*reach + 7*t*t];
+		sui_fill(p, '2 2 0', (i & 1) ? '1 1 1' : tint, 1-t, 0);
+	}
+};
+
+void(vector canvas) MH_Celebrate =
+{
+	local float i, x, y, size, d, age, w, left, mode, snow;
+	local vector f;
+	if (!cvar("ui_celebrations")) return;
+	if (!mh_party_started)
+	{
+		mh_party_started = TRUE;
+		mh_party_last = cltime;
+		mh_party_title = MH_Milestone(UI_MENU_VERSION);
+	}
+	if (cltime >= mh_party_check)
+	{
+		d = stof(strftime(FALSE, "%m%d")); // UTC, independent of the hat giveaway's grace day
+		mh_party_snow = (d >= 1201 || (d >= 101 && d <= 107));
+		mh_party_check = cltime + 30;
+	}
+	// Before the first map ClientQC may not have registered these settings.
+	mode = cvar_type("r_christmas") ? cvar("r_christmas") : 2;
+	snow = cvar_type("r_snow") ? cvar("r_snow") : 1;
+	if ((mode == 1 || (mode == 2 && mh_party_snow)) && cvar("milk_menu") && snow > 0)
+	for (i = 0; i < 42; i++)
+	{
+		x = i * 0.37;
+		y = i * 0.618 + cltime / (14 + (i % 11));
+		size = 1 + (i % 3);
+		sui_fill([(x - floor(x))*canvas_x + 12*sin(y*6.283), (y - floor(y))*canvas_y],
+		         [size, size], '0.83 0.93 1', 0.15 * size, 0);
+	}
+	// A slow first shader compile must not swallow the entire launch.
+	if (!strcmp(mh_party_title, "") || mh_party_age >= 6) return;
+	mh_party_age += bound(0, cltime - mh_party_last, 0.1);
+	mh_party_last = cltime;
+	age = mh_party_age;
+	// Leave 320 px for the updater and 120 for the FPS counter even on small screens.
+	f = '16 16 0';
+	w = stringwidth(mh_party_title, TRUE, f);
+	left = max(372, floor((canvas_x - w) * 0.5));
+	if (left + w + 168 > canvas_x) return;
+	sui_text([left, 14], f, mh_party_title, '1 0.86 0.5', min(1, 6-age), 0);
+	if (!cvar("milk_menu")) return;
+	MH_Rocket([left - 32, 24], age - 0.12, '1 0.81 0.4');
+	MH_Rocket([left + w + 32, 24], age - 0.8, '0.56 0.83 1');
+};
+
 string(float slot, float n) MH_TabLabel =
 {
 	if (slot < 0) return "DISCONNECT";

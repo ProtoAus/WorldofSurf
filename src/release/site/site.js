@@ -91,6 +91,52 @@
       .then(function (d) { if (d && d.releases && d.releases.length) { patchNotes(notes, d.releases); } }, function () {});
   }
 
+  // Use the installed page's release, never a possibly newer feed or patch note.
+  // The run line has its own clock: these decorations need neither its data nor a second render loop.
+  function celebrate(hero, brand, now) {
+    var badge = brand.querySelector('.beta');
+    var v = badge && /^(\d+)\.(\d+)\.(\d+)\s/.exec(badge.title);
+    var title = '';
+    if (v && +v[3] > 0 && +v[3] % 100 === 0) { title = 'Another 100 updates!'; }
+    if (v && +v[3] === 0 && (+v[1] || +v[2])) { title = 'Major Release!'; }
+    var tag, i;
+    if (title) {
+      tag = el('div', 'milestone', title);
+      brand.parentNode.insertBefore(tag, brand);
+    }
+    if (reduce) { return; }
+
+    // December and the first seven days of January, UTC. Leave the centre clear for copy.
+    var month = now.getUTCMonth();
+    if (month === 11 || (month === 0 && now.getUTCDate() <= 7)) {
+      var snow = el('div', 'flurries');
+      snow.setAttribute('aria-hidden', 'true');
+      for (i = 0; i < 42; i++) {
+        var flake = el('i'), duration = 14 + i % 11;
+        flake.style.left = ((i * 37) % 100) + '%';
+        flake.style.animationDuration = duration + 's';
+        flake.style.animationDelay = -(i * 0.618 % 1) * duration + 's';
+        snow.appendChild(flake);
+      }
+      hero.insertBefore(snow, hero.querySelector('.wrap'));
+    }
+    if (!tag) { return; }
+    // A single pair of small rockets, not an infinite loop behind the buttons.
+    for (var side = 0; side < 2; side++) {
+      var rocket = el('span', 'salute');
+      rocket.setAttribute('aria-hidden', 'true');
+      for (i = 0; i < 12; i++) {
+        var spark = el('i');
+        spark.style.setProperty('--ray', (i * 30 + side * 15) + 'deg');
+        rocket.appendChild(spark);
+      }
+      tag.appendChild(rocket);
+    }
+  }
+  var hero = document.querySelector('.landing .hero');
+  var brand = hero && hero.querySelector('.hero-brand');
+  if (brand) { celebrate(hero, brand, new Date()); }
+
   // ---- the hero: a real run's path, coloured by speed as the game colours it ----
   var cv = document.getElementById('runline');
   if (!cv || !cv.getContext || !window.fetch) { return; }

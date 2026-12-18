@@ -14,7 +14,7 @@
 !!cvarf r_snow_debug
 !!cvarf r_snow_sparkle
 !!cvarf r_snow_streak
-!!cvarf r_snow_streaks=1
+!!cvarf r_snow_streaks=0
 !!cvarf capture_snow_streaks_off=0
 !!cvar3f r_snow_motion
 !!cvarf r_snow_px

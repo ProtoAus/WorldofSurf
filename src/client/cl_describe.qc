@@ -517,6 +517,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_arcs", "Seconds of electricity between a broken joint and the loose part. 0 off, 2 longest.");
 	cvar_setdescription("cl_ragdoll_fade", "Seconds for parts and sparks to fade after 0.35 s. 0 abrupt, 5 longest.");
 	cvar_setdescription("hud_ragdoll", "Open ragdoll settings. Optional page: player, crashes, effects or physics.");
+	cvar_setdescription("freecam", "In third person, toggle mouse orbit around your player without steering. Use chase_back for distance.");
 	cvar_setdescription("ragdoll_status", "Print the active player model, paint and crash state.");
 	cvar_setdescription("ragdoll_clear", "Remove all crash bodies, debris, dropped weapons and blood.");
 	cvar_setdescription("hud_ghost", "Race ghosts of other runs. 0 off, 1 see-through ghost bodies, 2 name tags and lines only, 3 both.");

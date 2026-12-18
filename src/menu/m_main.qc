@@ -179,6 +179,7 @@ void(vector screensize) screen_story;
 float ste_open;  // The catalogue editor uses the full shell, like a narrow Maps page.
 void(string what, string arg) Sty_Command;
 void() MU_Init;
+void(vector canvas) MH_Celebrate;
 void() MU_Poll;
 void() MU_Probe;
 void(float on) MU_Consent;
@@ -8916,6 +8917,7 @@ void() m_init =
 	registercvar("ui_maps_switches", "0", 32);
 	registercvar("ui_maps_large", "1", 32);
 	registercvar("ui_menu_width", "0", 32);
+	registercvar("ui_celebrations", "1", 32);
 	registercvar("ui_maps_friends", "0", 32);
 	registercvar("ui_maps_lobbies", "0", 0);
 	registercvar("ui_friends_activity", "-1", 0);
@@ -9285,6 +9287,8 @@ void(vector screensize) m_draw =
 	MU_Poll();
 	// Root coordinates, exactly once; no panel may darken its own rectangle.
 	ui_backdrop(fullsize);
+	if (menu_screen == SCREEN_MAIN && clientstate() == 1 && !mgal_on)
+		MH_Celebrate(fullsize);
 	if (menu_screen == SCREEN_CREATE) ui_map_backdrop(fullsize);
 	shell = (menu_screen == SCREEN_MAIN || menu_screen == SCREEN_CREATE || menu_screen == SCREEN_STORY
 	         || menu_screen == SCREEN_VISUALS || menu_screen == SCREEN_MUSIC || menu_screen == SCREEN_CHAT || menu_screen == SCREEN_SETTINGS

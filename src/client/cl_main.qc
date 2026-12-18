@@ -2056,8 +2056,15 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	{
 		if ((rec_sl_holding && rec_sl_holdang_ok) || Timer_ResumeHolding()) return TRUE;
 		if (evtype == IE_MOUSEDELTA && cl_input_real)
-		if (Tour_ChampMouse(scanx, chary)) return TRUE;   // P2327
-		if (evtype == IE_MOUSEDELTA && cl_input_real) return QP_OrbitMouse(scanx, chary);
+		{
+			if (Tour_ChampMouse(scanx, chary)) return TRUE;   // P2327
+			if (qp_freecam && cvar("cl_surf_camera") == 1)
+			{
+				qp_freeangles = Spec_MouseAngles(qp_freeangles, scanx, chary, 80);
+				return TRUE; // before mouselook; never write the player's angles
+			}
+			return QP_OrbitMouse(scanx, chary);
+		}
 	}
 
 	return FALSE;
@@ -2447,6 +2454,9 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (rec_wt_on && wt_cam_mode && !worldonly) Watch_DrawRunner();
 	hud_external_view = qp_camready;
 	qp_livecamera_dist = 0;
+	// The ghost also calls QP_ApplyLiveView. It must never inherit the orbit.
+	qp_liveplayer = (liveview && !worldonly && !hud_external_view && !intermission && !Spec_Active());
+	if (!qp_liveplayer || cvar("cl_surf_camera") != 1) qp_freecam = FALSE;
 	if (liveview && !worldonly && !hud_external_view)
 		hud_external_view = QP_ApplyLiveView();
 	if (rec_gh_on && !worldonly && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !Spec_NativeSpectator())
@@ -2922,7 +2932,23 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
-	if (!strcmp(argv(0), "firstperson")) { QP_CutCrash(); return TRUE; }
+	if (!strcmp(argv(0), "firstperson")) { qp_freecam = FALSE; QP_CutCrash(); return TRUE; }
+	if (!strcmp(argv(0), "freecam"))
+	{
+		if (!checkbuiltin(cmdlevel_local)) return TRUE;
+		if (!cmdlevel_local()) return TRUE;
+		if (qp_freecam) qp_freecam = FALSE;
+		else if (!qp_liveplayer || cvar("cl_surf_camera") != 1 || !checkbuiltin(surf_camera_view))
+			print("freecam: switch to thirdperson while playing.\n");
+		else
+		{
+			qp_freeangles = getproperty(VF_CL_VIEWANGLES);
+			qp_freeangles_x = bound(-80, qp_freeangles_x, 80);
+			qp_freeangles_z = 0;
+			qp_freecam = TRUE;
+		}
+		return TRUE;
+	}
 	if (!strcmp(argv(0), "ragdoll_status") || !strcmp(argv(0), "quake_player_status")) { QP_Status(); return TRUE; }
 	if (!strcmp(argv(0), "ragdoll_clear") || !strcmp(argv(0), "quake_clear")) { QP_ClearAftermath(); return TRUE; }
 	if (GA_Command()) return TRUE;

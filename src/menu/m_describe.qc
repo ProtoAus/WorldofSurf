@@ -85,6 +85,7 @@ void() Describe_Menu =
 	cvar_setdescription("ui_maps_assetmounts", "Also list asset packs in the map list. 0 hide, 1 show.");
 	cvar_setdescription("ui_bootangles", "Testing: camera angles for startup test screenshots.");
 	cvar_setdescription("ui_maps_list", "Map list layout. 0 cards with pictures, 1 sortable list with clean WOS course progress in Default.");
+	cvar_setdescription("ui_celebrations", "Home menu: show seasonal flakes and the milestone release greeting. 0 disables both.");
 	cvar_setdescription("ui_menu_width", "Maps and profile width: 0 automatic, 1 web (1060), 2 wide (1180). Keeps chat on Lobbies when space is tight.");
 	cvar_setdescription("ui_dropfiles", "Set by the game; leave it alone. Lets you drop files onto the upload window.");
 	cvar_setdescription("milk_menu", "Animated menu background. 0 off, 1 on.");

@@ -447,6 +447,7 @@ void(vector scr) Players_DrawHud =
 	x = p_x - bw + pad;
 	y = p_y;
 	ty = floor((lh - 3 - sz) * 0.5);
+	watchw = 0;
 	if (spec)
 	{
 		nm = (watch >= 0) ? strdecolorize(getplayerkeyvalue(watch, "name")) : "";

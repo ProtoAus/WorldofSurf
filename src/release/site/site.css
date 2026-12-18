@@ -337,6 +337,48 @@ details ul { padding-left: 20px; margin: 0; }
   .requirements-inline { margin-top: 12px; }
 }
 
+/* P2444. Snow sits above the recorded path but under the hero's shade and content. */
+.landing .flurries, .landing .salute { position: absolute; pointer-events: none; }
+.landing .flurries { inset: 0; overflow: hidden; }
+.landing .flurries i {
+  position: absolute; top: -4px; height: 100%; width: 2px;
+  animation: drift linear infinite;
+}
+.landing .flurries i::before {
+  content: ''; display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; background: #d4edff;
+}
+.landing .flurries i:nth-child(3n) { width: 3px; opacity: .55; }
+.landing .flurries i:nth-child(3n+1) { opacity: .4; }
+@keyframes drift {
+  0% { transform: translate(-8px, 0); }
+  45% { transform: translate(14px, 45%); }
+  100% { transform: translate(-3px, calc(100% + 5px)); }
+}
+.landing .milestone {
+  position: relative; width: fit-content; margin: 0 auto 12px; color: #ffda80;
+  font: 600 14px/1.4 var(--sans); letter-spacing: .025em;
+}
+.landing .salute { top: 50%; right: calc(100% + 32px); color: #ffcf66; --launch: .12s; }
+.landing .salute:last-child { right: auto; left: calc(100% + 32px); color: var(--accent-2); --launch: .8s; }
+.landing .salute::before, .landing .salute i {
+  position: absolute; width: 2px; height: 6px; opacity: 0; border-radius: 2px;
+  background: currentColor; box-shadow: 0 0 4px currentColor;
+}
+.landing .salute::before { content: ''; animation: lift .55s ease-out var(--launch); }
+.landing .salute i { animation: pop .95s ease-out calc(var(--launch) + .55s); --reach: 30px; }
+.landing .salute i:nth-child(even) { --reach: 19px; color: #fff; }
+@keyframes lift {
+  from { transform: translateY(65px); opacity: 0; }
+  40%, to { opacity: 1; }
+}
+@keyframes pop {
+  from { transform: rotate(var(--ray)) translateY(0); opacity: 1; }
+  to { transform: translateY(7px) rotate(var(--ray)) translateY(var(--reach)) scale(.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing .flurries, .landing .salute { display: none; }
+}
+
 /* ---- patch notes (P876): site.js fills them from patchnotes.json ------------------ */
 .notes {
   display: flex; flex-direction: column; text-align: left;

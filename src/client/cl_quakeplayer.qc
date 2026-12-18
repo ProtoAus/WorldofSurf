@@ -112,6 +112,8 @@ float qp_hitframe, qp_hitframe2, qp_hitfrac, qp_hitbase, qp_hitbase2, qp_hitbase
 vector qp_hitangles, qp_hitorigin, qp_dollblend;
 float() QP_Chase;
 float qp_livecamera_dist;
+float qp_liveplayer, qp_freecam;
+vector qp_freeangles;
 vector qp_wallorg, qp_wallnormal, qp_wallvel, qp_wallpoint;
 float qp_wallpoint_ok, qp_blood_warmed;
 #define QP_BLOOD_CLIP 13 // PDC_SOURCE | PDC_TEXTURE_READY | PDC_NO_LIGHTMAP
@@ -158,6 +160,7 @@ void() QP_Register =
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
 	// P2322 (Lex, 14 Dec): the crash camera stays on the body until a key; a cap on blood splats.
 	registercvar("hud_crash_hold", "1", CVAR_ARCHIVE);        // 1: the crash camera holds on the body until you press a key
+	registercommand("freecam");
 	registercommand("quake_player_status");
 	registercommand("quake_clear");
 };
@@ -763,22 +766,47 @@ float() QP_Chase =
 	return quake_player_chase();
 };
 
+// P2443: the arm rotates around the eye, but frame the torso, not the
+// empty space above the head. Use the actual clipped eye in either room.
+vector(vector eye, vector cam) QP_FreecamLook =
+{
+	local vector ang;
+	ang = vectoangles(eye - '0 0 18' - cam);
+	ang_x = -ang_x;
+	if (ang_x < -180) ang_x += 360;
+	return ang;
+};
+
 float(vector eye, vector dest) PG_ChaseView;
 float() QP_ApplyLiveView =
 {
 	local vector eye, dest;
 	local float dist, back, up, right;
 	if (cvar("cl_surf_camera") != 1 || !checkbuiltin(surf_camera_view)) return FALSE;
-	if (!surf_camera_view()) return FALSE;
+	if (!surf_camera_view())
+	{
+		qp_freecam = FALSE;
+		return FALSE;
+	}
 	eye = getproperty(VF_ORIGIN);
-	makevectors(getproperty(VF_ANGLES));
 	// P2416: this separate sweep used to bypass the engine chase cvars.
 	// Keep the lift world vertical, even when looking straight down. Sweep
 	// the combined offset so a shoulder view can't pass through corners.
 	back = bound(0, cvar("chase_back"), 256);
 	right = bound(-96, cvar("chase_right"), 96);
 	up = bound(-96, cvar("chase_up") - cvar("chase_down"), 96);
-	dest = eye - back * v_forward + right * v_right + [0, 0, up];
+	if (qp_freecam)
+	{
+		// A centred arm can swing all the way around even with a shoulder
+		// offset configured. Leave the normal chase settings untouched.
+		makevectors(qp_freeangles);
+		dest = eye - max(36, back) * v_forward;
+	}
+	else
+	{
+		makevectors(getproperty(VF_ANGLES));
+		dest = eye - back * v_forward + right * v_right + [0, 0, up];
+	}
 	if (PG_ChaseView(eye, dest)) return TRUE;
 	tracebox(eye, '-8 -8 -8', '8 8 8', dest, MOVE_NOMONSTERS, world);
 	dest = trace_endpos;
@@ -787,6 +815,7 @@ float() QP_ApplyLiveView =
 	if (trace_startsolid || trace_allsolid || !(dist >= 26)) return FALSE;
 	if (!surf_camera_view(eye)) return FALSE;
 	qp_livecamera_dist = dist;
+	if (qp_freecam) setproperty(VF_ANGLES, QP_FreecamLook(eye, dest));
 	setproperty(VF_ORIGIN, dest);
 	return TRUE;
 };
