@@ -126,7 +126,7 @@ float qp_blood_ready[9], qp_blood_count, qp_oil_ready[5];
 .vector rm_drive; // signed ground travel; a reversal passes through zero
 .float rm_commit; // stride amplitude, not a movement speed
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
-.float rm_heading, rm_turn_from, rm_turn_span, rm_turn_time;
+.float rm_heading, rm_turn_from, rm_turn_span, rm_turn_time, rm_bat_stance;
 .vector rm_shuffle; // boot yaw spread about the pelvis, left and right lift (0..1)
 float rm_local_side, rm_fly_alpha;
 .float rm_idle_at, rm_idle_kind, rm_idle_side, rm_idle_t, rm_idle_mix;
@@ -614,7 +614,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 		if (reset || !e.qp_dtbase || dt <= 0.35 || dt >= 0.75 || !grounded || !e.rm_grounded || vlen(delta) > 0.1)
 		{
 			e.rm_heading = look_y;
-			e.rm_turn_span = e.rm_turn_time = 0;
+			e.rm_turn_span = e.rm_turn_time = e.rm_bat_stance = 0;
 			e.rm_shuffle = '0 0 0';
 		}
 		// Feet reset on a 350 ms hitch, but a three-second hand action

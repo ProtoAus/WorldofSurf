@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2449 — full-body swings (next update)
+
+- With Ragdoll Man and gear on, use `thirdperson; chase_back 128; freecam` to orbit from the front to the side. Try `bat`, `stick` and, if authorized, `adminstick`. Click once with each button. Look for the two-handed wind-up, turn through the ball and return; the lance should tuck lower behind its guard. Check both grips while ducking, strafing or riding a ramp. Try `drop` mid-swing. Check from a friend's view in a lobby too.
+
 ## P2447 — bat, stick and lance (next update)
 
 - Try `bat`, `longstick` and (if authorized) `adminstick`. Stand a little off-centre and try one swing each way, at least two seconds apart. Check the last part of `tools/p2441-sticks.md` with another player in a lobby. Does the contact line up with the hand? Do the whoosh, hit and metallic tail balance well over surf sounds on headphones? Check the tumble from each side and against a wall.

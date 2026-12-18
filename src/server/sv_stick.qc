@@ -152,7 +152,8 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	local entity target, victim;
 	angle = Stick_Yaw(age, p.stick_alt);
 	makevectors([0, look_y, 0]);
-	grip = chest + v_forward * STICK_HAND + v_right * Stick_Right(angle);
+	grip = Stick_Handle(p.weapon, angle);
+	grip = chest + v_forward * grip_x - v_right * grip_y;
 	makevectors([look_x, look_y + angle, 0]);
 	dir = v_forward;
 	tangent = p.stick_alt ? v_right : -v_right;
@@ -212,7 +213,9 @@ void(entity p) Stick_Step =
 		end = min(age, STICK_WINDUP + STICK_DRIVE);
 		len = Stick_Length(p.weapon) - STICK_HAND;
 		travel = Stick_Nearby(p, chest, age - p.stick_sample);
-		travel += vlen(delta) + (vlen(turn) + (end - start) * (2 * STICK_ANGLE / STICK_DRIVE)) * 0.017454 * len;
+		// The grip itself moves at most sqrt(10^2+10^2) / radians(62)
+		// units per radian during the drive and stays within STICK_HAND.
+		travel += vlen(delta) + (vlen(turn) + (end - start) * (2 * STICK_ANGLE / STICK_DRIVE)) * 0.017454 * (len + STICK_HAND);
 		steps = stick_count ? bound(1, ceil(travel / 3), 128) : -1;
 		for (i = (p.stick_sample < STICK_WINDUP ? 0 : 1); i <= steps && p.stick_drive; i += 1)
 		{

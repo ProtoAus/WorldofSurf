@@ -151,7 +151,15 @@ float(float age, float alt) Stick_Yaw =
 	return (alt ? -STICK_ANGLE : STICK_ANGLE) * t;
 };
 float(float pitch) Stick_Pitch = { return bound(-58, pitch - 360 * floor((pitch + 180) / 360), 58); };
-float(float yaw) Stick_Right = { return 8 - 0.06 * yaw; };
+// Both hands travel across the body. The barrel extends fully only when
+// passing the centre. Offset from the chest in forward, left, up axes.
+vector(float w, float yaw) Stick_Handle =
+{
+	local float t;
+	t = yaw / STICK_ANGLE;
+	if (w == FS_WEAPON_ADMINSTICK) return [STICK_HAND - 5 * t * t, 8 * t - 2, 0];
+	return [STICK_HAND - 5 * t * t, 10 * t, 0];
+};
 #define PG_MODEL_ROOT "models/weapons/v_portalgun"
 #define PG2_MODEL_ROOT "models/ftesurf/pg2/v_portalgun"
 float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON_PORTALGUN2; };

@@ -151,12 +151,77 @@ float(float t, float peak) RM_Pulse =
 	return 1 - RM_Ease((t - peak) / (1 - peak));
 };
 
+// Called before the seat and spine solve; both arms use that same sample
+// after the shoulders have moved. No carry-over from another held prop.
+void(entity e, float pitch) RM_SwingPose =
+{
+	local float age, turn, load;
+	local vector angle, handle;
+	age = 0;
+	if (e.qp_weapon == e.rm_held && e.qp_shotat) age = cltime - e.qp_shotat;
+	angle = Stick_Pose(e.rm_held, age, e.rm_alt, handle, turn, load);
+	angle_x = max(-76, angle_x + Stick_Pitch(pitch));
+	e.rm_swing_angles = angle;
+	e.rm_swing_handle = handle;
+	e.rm_swing_turn = turn;
+	e.rm_swing_load = load;
+};
+
+// Both wrists aim at the same rigid handle, not at independent points on
+// the chest. Hand geometry extends down its local -Z beyond the wrist.
+// Place the centre of each glove on the handle, thumbs along the shaft.
+void(entity e) RM_SwingGrip =
+{
+	local vector a, b, grip, right, left, axis, side, up, ra, la, goal, d, pole;
+	local float skel, lance, i, load;
+	skel = e.skeletonindex;
+	lance = (e.rm_held == FS_WEAPON_ADMINSTICK);
+	load = e.rm_swing_load;
+	a = skel_get_boneabs(skel, rm_arm + 3);
+	b = skel_get_boneabs(skel, rm_arm);
+	makevectors(e.rm_swing_angles);
+	axis = v_forward; side = -v_right; up = v_up;
+	// The robot origin sits 24 scaled units above the feet. Keep the
+	// contact corridor in world units at non-default heights as well.
+	grip = e.rm_swing_handle;
+	grip_z -= 17;
+	grip = grip * (1 / e.scale);
+	grip_z += (e.qp_ducked ? 45 * qp_rmduck : 62 * qp_rmstand) / e.scale - 24;
+	// Knuckles out. On the lance the rear hand pulls the butt into the
+	// pocket while the lead hand cups the shaft just behind the guard.
+	ra = normalize(-side - up * (lance ? 0.7 : 0.18));
+	la = normalize(side - up * (lance ? 1.3 : 0.55));
+	right = ra * 2.4 + axis * (lance ? -5.6 : 2.6);
+	left = la * 2.4 + axis * (lance ? 2.3 : -3.9);
+	// At steep pitches and while ducking, tuck the pair as one rigid unit
+	// rather than stretching a link or letting the outside glove slip.
+	for (i = 0; i < 3; i += 1)
+	{
+		d = grip + right - a;
+		if (d * d > 21.85 * 21.85) grip += normalize(d) * 21.85 - d;
+		d = grip + left - b;
+		if (d * d > 21.85 * 21.85) grip += normalize(d) * 21.85 - d;
+		else break;
+	}
+	goal = grip + right;
+	pole = [-0.42, -1, (lance ? -1 : -0.65 + 0.75 * load)];
+	RM_Limb(skel, rm_arm + 3, qp_chest, 11, goal, pole);
+	RM_Rotate(skel, rm_arm + 5, rm_arm + 4, axis, ra);
+	grip = skel_get_boneabs(skel, rm_arm + 5) - right;
+	e.rm_grip = grip;
+	e.rm_point = e.rm_swing_angles + [0, e.angles_y, 0];
+	e.rm_support = TRUE;
+	RM_Limb(skel, rm_arm, qp_chest, 11, grip + left, [-0.42, 1, (lance ? -1 : -0.6)]);
+	RM_Rotate(skel, rm_arm + 2, rm_arm + 1, axis, la);
+};
+
 void(entity e, float pitch) RM_Grip =
 {
 	local float w, skel, age, duration, recoil, reload, swing, yaw, two, cycle, assist, hand;
 	local vector a, b, grip, goal, f, u, side, palm, support, centre;
 	local float excess, scout, thread, turn, roll;
 	w = e.rm_held;
+	if (Stick_IsWeapon(w)) { RM_SwingGrip(e); return; }
 	recoil = reload = swing = yaw = cycle = assist = thread = turn = 0;
 	skel = e.skeletonindex;
 	scout = (w == FS_WEAPON_SCOUT);
@@ -184,8 +249,7 @@ void(entity e, float pitch) RM_Grip =
 	if (e.qp_weapon == w && e.qp_shotat && !e.rm_reloadat && !e.rm_threadat)
 	{
 		age = max(0, cltime - e.qp_shotat);
-		if (Stick_IsWeapon(w)) yaw = Stick_Yaw(age, e.rm_alt);
-		else if (w == FS_WEAPON_KNIFE)
+		if (w == FS_WEAPON_KNIFE)
 		{
 			// Fast contact, then settle before the next primary can start.
 			cycle = age / (e.rm_alt ? 0.72 : 0.4);
@@ -209,8 +273,7 @@ void(entity e, float pitch) RM_Grip =
 	// Solve in body space. Carry the prop from the achieved palm (not the
 	// requested target); the left hand can release it on a left-side bank.
 	pitch += 25 * reload - 6 * recoil;
-	if (Stick_IsWeapon(w)) pitch = Stick_Pitch(pitch);
-	else if (w == FS_WEAPON_KNIFE) pitch = bound(-39, pitch * 0.62 + 6 - 9 * swing, 41);
+	if (w == FS_WEAPON_KNIFE) pitch = bound(-39, pitch * 0.62 + 6 - 9 * swing, 41);
 	else
 	{
 		// Follow the view 1:1 to 48 degrees, then ease to a stop at 58.
@@ -225,12 +288,7 @@ void(entity e, float pitch) RM_Grip =
 	makevectors([pitch, yaw, roll]);
 	f = v_forward; u = v_up; side = -v_right;
 	centre = (a + b) * 0.5;
-	if (Stick_IsWeapon(w))
-	{
-		// IQM origin is 24 above the feet. Match the server's chest-height sweep.
-		grip = [STICK_HAND, -Stick_Right(yaw), 21 - 17 * e.rm_duck];
-	}
-	else if (w == FS_WEAPON_KNIFE)
+	if (w == FS_WEAPON_KNIFE)
 	{
 		grip = a + (b - a) * 0.12 + f * (13 + (e.rm_alt ? 8 : 5) * swing) - u * 3;
 		grip_x = max(grip_x, centre_x + 8);

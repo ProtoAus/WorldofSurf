@@ -21,6 +21,9 @@
 
 ## next
 
+### P2449 Put your shoulders into it
+- Ragdoll Man now grips the bat and long stick with both hands, winds up over the shoulder and steps into a wider stance. The admin lance has a low, braced grip of its own.
+
 ### P2448 Lighter Christmas snow
 - Snowy floors, trees and falling flakes stay on for Christmas. Colin Blaster now uses the same effects as other maps, without extra snow caps or forced mist.
 - Deep snow and footprints at starts are optional. New profiles start with them off. Turn them on before loading a map; nearby snow builds gradually and can be reused on return.

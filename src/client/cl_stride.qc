@@ -169,10 +169,10 @@ vector(entity e, float side, __inout vector up, float phase, float walk, float l
 	// Do not normalize a nearly cancelled reversal back to unit length.
 	// Continuous reach keeps the airborne boot on its current arc.
 	direction = e.rm_travel;
-	// Open the stance only in motion. Limit sideways contact travel on
-	// both edges: neither crossing the other boot nor overextending the hip.
+	// Open the stance on the approach to the plate. Both boots stay on
+	// their own floor probes while the belt rotates through the drive.
 	lateral = fabs(direction * left);
-	width = 5 + low + walk * (1.25 + min(3, max(0, lateral * duty * cycle * 0.5 - 2)));
+	width = 5 + low + 3.3 * e.rm_bat_stance + walk * (1.25 + min(3, max(0, lateral * duty * cycle * 0.5 - 2)));
 	duty = min(duty, min(width - 3.4, 19 - width) * 2 / max(1, lateral * cycle));
 	rest = e.origin + left * (side * width * sizefactor);
 	phase -= floor(phase);
@@ -204,7 +204,7 @@ vector(entity e, float side, __inout vector up, float phase, float walk, float l
 	// Don't let an old anchor cross the other boot on a turn or a strafe.
 	d = (goal - rest) * (walk / sizefactor);
 	ankle = [d * fw, side * max(3.4, width + side * (d * left)), -20 + lift * walk];
-	ankle_x = bound(-17, ankle_x, 17);
+	ankle_x = bound(-17, ankle_x + 3.6 * side * e.rm_bat_stance, 17);
 	ankle_y = bound(-19, ankle_y, 19);
 	if (e.rm_shuffle_x)
 	{
@@ -434,11 +434,18 @@ void(entity e, float low) RM_GhostTail =
 	}
 };
 
+// Turn the belt first, keep the visor on target and let the barrel finish
+// after the shoulders. No new pose clock: local and remote use QP_ReadShot.
+void(entity e, float pitch) RM_SwingPose;
+.vector rm_swing_angles, rm_swing_handle;
+.float rm_swing_turn, rm_swing_load;
+
 void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose =
 {
 	local vector fw, rt, up, hip, foot_l, foot_r, up_l, up_r, plane, brush;
 	local float low, walk, cycle, phase, duty, swing, shift, run, lean, skel, cheer, push, key;
 	local float air, rate, land, slope, twist, chest, forward, side, open, sway, reach;
+	local float melee, belt, plant;
 	fw = v_forward; rt = v_right; up = v_up;
 	skel = e.skeletonindex;
 	plane = RM_Ramp(e, dt);
@@ -517,6 +524,21 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		return;
 	}
 	hip_z += 6 * low * air;
+	melee = Stick_IsWeapon(e.rm_held);
+	plant = (1 - air) * (1 - walk) * (1 - low);
+	e.rm_bat_stance += bound(-dt * 8, (melee ? plant : 0) - e.rm_bat_stance, dt * 8);
+	belt = 0;
+	if (melee)
+	{
+		RM_SwingPose(e, pitch);
+		// Lower the seat as the weight transfers. The leg solver below
+		// still owns both soles, including on slopes and during a turn.
+		belt = e.rm_swing_turn * (0.19 + 0.23 * plant);
+		hip_y += belt * 0.115 * plant;
+		hip_z -= 2.6 * e.rm_swing_load * plant;
+	}
+	hip_z -= 1.4 * e.rm_bat_stance;
+	open += 9 * e.rm_bat_stance;
 	up_l = up_r = '0 0 1';
 	foot_l = RM_Foot(e, 1, up_l, phase, walk, low, cycle, duty);
 	foot_r = RM_Foot(e, -1, up_r, phase + 0.5, walk, low, cycle, duty);
@@ -535,7 +557,12 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		if (e.rm_idle_side > 0) foot_l += (brush - foot_l) * e.rm_idle_mix;
 		else foot_r += (brush - foot_r) * e.rm_idle_mix;
 	}
-	skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
+	if (belt)
+	{
+		makevectors([0, belt, 0]);
+		skel_set_bone(skel, qp_hip, hip);
+	}
+	else skel_set_bone(skel, qp_hip, hip, '1 0 0', '0 -1 0', '0 0 1');
 	RM_Leg(skel, qp_hip + 1, 1, foot_l, up_l, low, open);
 	RM_Leg(skel, qp_hip + 4, -1, foot_r, up_r, low, open);
 	// Both IK chains are now relative to the pelvis. Carry them back
@@ -545,12 +572,14 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	// square chest. The neck below counter-turns; feet keep their heading.
 	if (e.rm_held == FS_WEAPON_SCOUT) chest = 0.9 * twist - 35;
 	else if (PG_IsWeapon(e.rm_held)) chest = 0.8 * twist - 23;
-	if (twist || chest)
+	if (melee) chest = twist + e.rm_swing_turn;
+	if (twist || chest || belt)
 	{
 		makevectors([0, -twist, 0]);
 		hip = v_forward * hip_x - v_right * hip_y + v_up * hip_z;
+		if (belt) makevectors([0, belt - twist, 0]);
 		skel_set_bone(skel, qp_hip, hip);
-		makevectors([0, chest, 0]);
+		makevectors([0, chest - belt, 0]);
 		skel_premul_bone(skel, qp_spine, '0 0 0');
 	}
 	RM_Breathe(e, (1 - walk) * (1 - air));
@@ -562,6 +591,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	shift = (shift + sway) * (1 - air) + 4 * air * e.rm_bank * (1 - e.rm_brace);
 	shift += 2.5 * side * walk + 0.026 * chest;
 	lean = walk * forward * (7 - 4 * low) + air * (6 - 5 * e.rm_rise) + 6 * land;
+	if (melee) lean += (2 + 9 * e.rm_swing_load) * (1 - low) * (1 - air);
 	// The spine's local roll brings the near shoulder within reach
 	// of the bank before the wrist is solved.
 	shift -= plane_y * (14 + 2 * low) * e.rm_brace;
