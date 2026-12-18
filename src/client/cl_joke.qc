@@ -281,6 +281,14 @@ float(float kind, float replace) Joke_Crash =
 	return TRUE;
 };
 
+void() Joke_StickCrash =
+{
+	local float kind;
+	Joke_CutCrash();
+	kind = Joke_CrashText();
+	if (kind) Joke_Crash(kind, TRUE);
+};
+
 // Board_Frame, after Board_Compute for a live graded board.
 void(vector org, vector n) Joke_Board =
 {
@@ -414,13 +422,13 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 						if (crash)
 						{
 							if (Joke_Crash(crash, candoll))    // impact sound and blood even without a doll
-								QP_WallCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
+								QP_QueueCrash(center, normal, jk_pkv, lost, jk_c_t0 + (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T));
 						}
 						else if (candoll)
 						{   // P2294: the plain ragdoll, no text or sting
 							jk_c_kind = 0;
 							jk_c_t0 = cltime;
-							QP_WallCrash(center, normal, jk_pkv, lost, cltime + JK_WASTED_T);
+							QP_QueueCrash(center, normal, jk_pkv, lost, cltime + JK_WASTED_T);
 						}
 					}
 					jk_have = FALSE;
@@ -578,11 +586,24 @@ void(vector scr) Joke_DrawCrash =
 // cl_main's HUD pass, under the replay chrome.
 void(vector scr) Joke_Draw =
 {
-	if ((!jk_g_n || cltime - jk_g_t0 > JK_GHEY_T) && (!jk_c_kind || cltime - jk_c_t0 > JK_DIED_T)) return;
-	Joke_FontCheck();
-	drawfont = jk_font;
-	Joke_DrawCrash(scr);
-	Joke_DrawGhey(scr);
+	local float sz, w;
+	local string hint;
+	if ((jk_g_n && cltime - jk_g_t0 <= JK_GHEY_T) || (jk_c_kind && cltime - jk_c_t0 <= JK_DIED_T))
+	{
+		Joke_FontCheck();
+		drawfont = jk_font;
+		Joke_DrawCrash(scr);
+		Joke_DrawGhey(scr);
+		Font_Reset();
+	}
+	if (!qp_camready || !qp_doll.qr_batted || cltime - qp_dollborn < JK_SKIP_GRACE) return;
+	if (!cvar("hud_crash_hold") && !cvar("hud_crash_skip")) return;
+	hint = "Press any key to get up";
+	Font_Set(ui_font_ui);
+	sz = Font_Px(bound(16, scr_y * 0.025, 32));
+	w = stringwidth(hint, TRUE, [sz, sz]) + sz * 1.5;
+	drawfill([(scr_x - w) * 0.5, scr_y * 0.79 - sz * 0.4], [w, sz * 1.8], '0.03 0.04 0.06', 0.84, 0);
+	HUD_TextC([scr_x * 0.5, scr_y * 0.79], hint, sz, '1 0.9 0.66', 1);
 	Font_Reset();
 };
 

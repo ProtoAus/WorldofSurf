@@ -15,6 +15,27 @@ float(entity p) Stick_Playing =
 	       !p.run_pmhold && !p.tq_hold && !p.run_tas_paused && p.run_t_state != TS_RUNNING;
 };
 
+// Only a recent server hit can open a camera. If its client disappears
+// without dismissing, stop hiding the player. Bots keep the short scene.
+// No movement hold: this only controls stick targeting and presentation.
+void(entity p, float active) Stick_View =
+{
+	if (active)
+	{
+		if (p.stick_view) { p.stick_view = time + 15; return; }
+		if (!p.stick_canview || time >= p.stick_hitnext || !Stick_Playing(p)) return;
+		p.stick_canview = FALSE;
+		p.stick_view = time + 15;
+	}
+	else
+	{
+		if (!p.stick_view) return;
+		p.stick_view = 0;
+	}
+	forceinfokey(p, "*batcam", active ? "1" : "");
+	if (cvar("developer") >= 2) print(sprintf("stick: camera %g slot %g\n", active, num_for_edict(p)));
+};
+
 // One spatial cue per action. No dependency on the observer seeing the hand,
 // having a rig, or owning a Source installation. Old clients don't read this.
 void(entity p, entity target, vector pos) Stick_Cue =
@@ -128,7 +149,7 @@ float(entity p, vector chest, float dt) Stick_Nearby =
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		e = edict_num(i);
-		if (!e.run_inserver || e == p || time < e.stick_hitnext) continue;
+		if (!e.run_inserver || e == p || e.stick_view || time < e.stick_hitnext) continue;
 		d = e.origin - chest;
 		if (d * d > dist * dist) continue;
 		if (!Stick_Playing(e)) continue;
@@ -175,6 +196,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	p.stick_drive = 0;
 	p.vbsp_weaponmode = TRUE;
 	victim.stick_hitnext = time + 2;
+	victim.stick_canview = TRUE;
 	point = grip + dir * best;
 	// The tangent, not the attacker-to-target vector, determines the launch.
 	// A little follow-through and loft. Only the ragdoll gets this impulse.
@@ -241,7 +263,7 @@ void() Stick_Advance =
 	{
 		p = edict_num(i);
 		if (!p.stick_drive) continue;
-		if (p.weapon != p.stick_drive || !Stick_Playing(p))
+		if (p.stick_view || p.weapon != p.stick_drive || !Stick_Playing(p))
 		{
 			p.stick_drive = 0;
 			continue;
@@ -277,7 +299,7 @@ void(entity p) SV_StickFrame =
 		return;
 	}
 	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3)) return;
-	if (!Stick_Playing(p)) return;
+	if (p.stick_view || !Stick_Playing(p)) return;
 	p.vbsp_nextshot = time + STICK_SWING;
 	p.vbsp_weaponmode = FALSE;
 	p.vbsp_shots += 1;

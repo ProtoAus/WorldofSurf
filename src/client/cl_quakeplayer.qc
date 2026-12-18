@@ -88,6 +88,7 @@ void(float slot) Hats_Back;
 void() QP_EnforceLimit;
 float() Joke_On;
 void() Joke_Warm;
+void() Joke_StickCrash;
 float() QP_CrashWanted;             // cl_joke.qc: the joke text or the plain ragdoll wants wall crashes
 void() QP_WarmFree;
 float qp_warmstage, qp_warmdrawn;   // P2294 warm-up (QP_WarmFrame / QP_WarmDraw)
@@ -118,6 +119,7 @@ float qp_liveplayer, qp_freecam;
 vector qp_freeangles;
 vector qp_wallorg, qp_wallnormal, qp_wallvel, qp_wallpoint;
 float qp_wallpoint_ok, qp_blood_warmed;
+float qp_stick_report; // renew only while we actually have a crash eye
 #define QP_BLOOD_CLIP 13 // PDC_SOURCE | PDC_TEXTURE_READY | PDC_NO_LIGHTMAP
 float qp_blood_ready[9], qp_blood_count, qp_oil_ready[5];
 .float qp_serial, qp_shotat, qp_weapon, qp_mode, qp_burst, qp_shotcount;
@@ -174,6 +176,8 @@ void(string reason, float keep) QP_FreeDoll =
 	if (qp_camready && checkbuiltin(quake_camera_audio)) quake_camera_audio(FALSE);
 	qp_camready = FALSE;
 	if (!qp_doll) return;
+	if (qp_stick_report) localcmd("cmd stick_view 0\n");
+	qp_stick_report = 0;
 	Hats_Back(player_localnum);   // P2294: worn again once the camera is back (the next crash knocks it off again)
 	if (qp_dolluntil && cvar("hud_joke_debug"))
 		print(sprintf("quake doll: retired (%s) after %.3fs\n", reason, cltime - qp_dollborn));
@@ -823,8 +827,8 @@ float() QP_ApplyLiveView =
 	return TRUE;
 };
 
-// Only the live wall leg of Joke_Frame calls this, after starting the overlay.
-void(vector org, vector normal, vector vel, float lost, float endtime) QP_WallCrash =
+// Save the last live pose. Only a server stick hit queues a zero normal.
+void(vector org, vector normal, vector vel, float lost, float endtime) QP_QueueCrash =
 {
 	if (!qp_self || !QP_Chase()) return;
 	qp_wallorg = org;
@@ -833,7 +837,6 @@ void(vector org, vector normal, vector vel, float lost, float endtime) QP_WallCr
 	qp_wallforce = bound(0, (lost - 85) / 625, 1);
 	qp_walluntil = endtime;
 	qp_saveseq = SaveEvent_Seq();
-	// HUD runs after scene submission. Save the pose we actually drew as the hit arrived.
 	qp_hitangles = qp_self.angles;
 	qp_hitorigin = qp_self.origin;
 	qp_hitframe = qp_self.frame;
@@ -1169,12 +1172,13 @@ void(entity body, float wall) QP_CrashHat =
 	}
 };
 
-void(float failed) QP_StartDoll =
+void(float failed, float batted) QP_StartDoll =
 {
 	if ((!qp_house && qp_hitducked && !checkbuiltin(skel_ragupdate_scaled)) || !QP_CanStartDoll()) return;   // Joke_Frame knocked the hats off
 	QP_FreeDoll("replaced", TRUE);
 	qp_doll = spawn();
 	qp_doll.qp_failed = failed;
+	qp_doll.qr_batted = batted;
 	qp_doll.qr_slot = player_localnum + 1;     // P2294: whose items (QP_ItemsKit)
 	if (qp_house)
 	{
@@ -1209,9 +1213,9 @@ void(float failed) QP_StartDoll =
 	if (skel_build(qp_pose, qp_doll, qp_doll.modelindex, 0, 0, 0))
 	if (QP_RagStart(qp_doll, QP_DOLL, qp_pose))
 	{
-		if (!failed) qp_dollblend = QP_ImpactWall(qp_doll, qp_wallnormal, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
+		if (!failed && !batted) qp_dollblend = QP_ImpactWall(qp_doll, qp_wallnormal, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
 		QP_SeedDoll(qp_doll, qp_wallnormal, qp_wallvel, qp_wallforce, qp_wallpoint, qp_wallpoint_ok, qp_dollblend);
-		QP_CrashHat(qp_doll, !failed);
+		QP_CrashHat(qp_doll, !failed && !batted);
 		qp_dollborn = cltime;
 		qp_dollworst = 0;
 		qp_dolluntil = qp_walluntil;
@@ -1228,13 +1232,13 @@ void(float failed) QP_StartDoll =
 		}
 		qp_dolls += 1;
 		if (cvar("hud_joke_debug")) print(sprintf("quake doll: spawned (ducked %g, scale %g)\n", qp_hitducked, qp_doll.scale));
-		if (!failed) Hats_KnockOff(player_localnum, qp_doll, '0 0 0', qp_wallvel, qp_wallnormal);
+		if (!failed && !batted) Hats_KnockOff(player_localnum, qp_doll, '0 0 0', qp_wallvel, qp_wallnormal);
 		QP_EnforceLimit();
 	}
 	if (!qp_dolluntil)
 	{
 		QP_FreeDoll("initialization failed", FALSE);
-		if (!failed) Hats_KnockOff(player_localnum, world, '0 0 0', qp_wallvel, qp_wallnormal);
+		if (!failed && !batted) Hats_KnockOff(player_localnum, world, '0 0 0', qp_wallvel, qp_wallnormal);
 	}
 };
 
@@ -1270,16 +1274,17 @@ vector qp_campvs;
 void(vector hip, vector renderoffset) QP_DollCamera =
 {
 	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
-	local float dt, cutting, clipped, t, side;
+	local float dt, cutting, clipped, t, side, airborne;
+	airborne = (qp_doll.qp_failed || qp_doll.qr_batted);
 	torso = qp_doll.house_half ? hip : QP_Tag(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
 	cutting = !qp_camready;
 	if (cutting)
 	{
 		qp_camaim = aim;
-		// There is no wall normal on a failure. Look down the original
-		// approach, not from the new spawn or its reset view angles.
-		if (qp_doll.qp_failed)
+		// Neither a fail nor a stick supplies a wall normal. Look down
+		// the original approach, not from the new spawn or its reset angles.
+		if (airborne)
 		{
 			makevectors(qp_hitangles);
 			qp_wallnormal = -v_forward;
@@ -1291,7 +1296,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 		if (qp_wallvel * edge < 0) edge = -edge;
 		delta = vectoangles(axis * 0.85 + edge * 0.52);
 		qp_camyaw = delta_y;
-		qp_campitch = qp_doll.qp_failed ? 26 : 13.17;
+		qp_campitch = airborne ? 26 : 13.17;
 	}
 	else
 	{
@@ -1306,7 +1311,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	dt = bound(0, clframetime, 0.1);
 	delta = aim - qp_camaim;
 	qp_camaim += delta * (1 - pow(0.0000008, dt));
-	if (qp_doll.qp_failed && !cutting)
+	if (airborne && !cutting)
 	{
 		// Follow the fall in the body's frame. Smoothing both eye and aim
 		// in map space leaves the target a full camera radius above a fast
@@ -1323,7 +1328,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	tracebox(pivot, '-8 -8 -8', '8 8 8', desired, MOVE_NOMONSTERS, world);
 	cam = trace_endpos;
 	clipped = (!trace_startsolid && !trace_allsolid);
-	if (qp_doll.qp_failed && clipped && vlen(cam - aim) < 78)
+	if (airborne && clipped && vlen(cam - aim) < 78)
 	{
 		// A ramp lip can pin the orbit to the back of the helmet. First
 		// try above that same shoulder, then toward the open side of the
@@ -1382,7 +1387,7 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 		qp_camstart = getproperty(VF_ORIGIN);
 		qp_camlook = getproperty(VF_ANGLES);
 		qp_camenter = qp_camblocked = cltime;
-		if (qp_doll.qp_failed || cvar("cl_surf_camera") == 1 || vlen(qp_camstart - aim) > 96) qp_camenter -= 1;
+		if (airborne || cvar("cl_surf_camera") == 1 || vlen(qp_camstart - aim) > 96) qp_camenter -= 1;
 		qp_camready = TRUE;
 		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
 		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
@@ -1412,6 +1417,11 @@ void() QP_ApplyCrashView =
 	if (!qp_camready) return;
 	if (checkbuiltin(surf_camera_view))
 		if (!surf_camera_view(qp_campvs)) return;
+	if (qp_doll.qr_batted && cltime >= qp_stick_report)
+	{
+		localcmd("cmd stick_view 1\n");
+		qp_stick_report = cltime + 5;
+	}
 	setproperty(VF_ORIGIN, qp_cameye);
 	setproperty(VF_ANGLES, qp_camangles);
 	setproperty(VF_DRAWCROSSHAIR, FALSE);
@@ -1646,7 +1656,7 @@ void(vector feet) QP_FailTrack =
 			qp_wallforce = qp_wallpoint_ok = 0;
 			qp_walluntil = cltime + QP_NET_LIFE;
 			qp_saveseq = seq;
-			QP_StartDoll(TRUE);
+			QP_StartDoll(TRUE, FALSE);
 			if (qp_doll)
 			{
 				qf_spawned += 1;
@@ -2013,9 +2023,11 @@ void(float liveview) QP_SelfFrame =
 	if (qp_doll)
 	{
 		if (!liveview || !chase || !cvar("cl_ragdoll_enabled") || intermission ||
+		    (qp_doll.qr_batted && (!cvar("cl_ragdoll_remote_crashes") || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING)) ||
 		    (qp_doll.qp_failed ? cvar("cl_ragdoll_fail") < 1 : !QP_CrashWanted()))
 			QP_FreeDoll("view exit", TRUE);
-		else if (cltime >= qp_dolluntil && !cvar("hud_crash_hold")) QP_FreeDoll("joke complete", TRUE);   // P2322: else until a key (Joke_SkipKey)
+		else if (cltime >= qp_dolluntil && (!cvar("hud_crash_hold") || (qp_doll.qr_batted && !qp_camready)))
+			QP_FreeDoll("joke complete", TRUE);   // Never hold a blocked cut the player cannot dismiss.
 	}
 	if ((qp_doll || qp_wallat) && qp_saveseq != SaveEvent_Seq())
 	{
@@ -2074,12 +2086,28 @@ void(float liveview) QP_SelfFrame =
 	QP_FailKeep(feet);
 	if (qp_wallat)
 	{
-		if (chase && cltime < qp_walluntil)
+		// No wall trace, blood or second wall sound for a stick. A run
+		// can start after packet receipt.
+		if (qp_wallnormal == '0 0 0')
+		{
+			if (chase && cltime < qp_walluntil && getstatf(STAT_FS_TIMERSTATE) != TS_RUNNING &&
+			    cvar("cl_ragdoll_remote_crashes") && QP_CrashWanted())
+			{
+				qp_wallpoint_ok = FALSE;
+				QP_StartDoll(FALSE, TRUE);
+				if (qp_doll && qp_doll.qr_batted)
+				{
+					Joke_StickCrash();
+					if (cvar("developer") >= 2) print(sprintf("stick: launched slot %g with %v (camera)\n", qp_doll.qr_slot, qp_wallvel));
+				}
+			}
+		}
+		else if (chase && cltime < qp_walluntil)
 		{
 			QP_FindWallPoint();
 			QP_ImpactSound(qp_wallpoint, qp_wallforce, qp_house);
 			if (qp_wallpoint_ok && !qp_house) QP_Blood(qp_wallpoint, qp_wallnormal, qp_wallvel, qp_wallforce);
-			QP_StartDoll(FALSE);
+			QP_StartDoll(FALSE, FALSE);
 		}
 		qp_wallat = 0;
 	}

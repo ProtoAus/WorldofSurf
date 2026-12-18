@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2451 — getting back up after a hit (next update)
+
+- Take a bat hit while holding a strafe key. Check the contact flash and tumble from both sides. Let the body settle, move the mouse to orbit, then tap a key or click. Do both players see you get up? Does it still feel clear in a busy lobby and against a ramp? Check the same with the long stick and admin lance.
+
 ## P2449 — full-body swings (next update)
 
 - With Ragdoll Man and gear on, use `thirdperson; chase_back 128; freecam` to orbit from the front to the side. Try `bat`, `stick` and, if authorized, `adminstick`. Click once with each button. Look for the two-handed wind-up, turn through the ball and return; the lance should tuck lower behind its guard. Check both grips while ducking, strafing or riding a ramp. Try `drop` mid-swing. Check from a friend's view in a lobby too.

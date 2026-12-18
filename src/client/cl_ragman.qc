@@ -341,6 +341,30 @@ void(vector point, vector out) RM_JointSpark =
 	}
 };
 
+// The bat's contact, not a joint break. One bright star and a short fan
+// of hot streaks in the same bounded pool. The server cue owns the sound.
+void(vector point) RM_StickHit =
+{
+	local float k, i, a;
+	if (cvar("cl_ragdoll_sparks") < 1) return;
+	for (i = 0; i < 7; i += 1)
+	{
+		k = rm_next;
+		rm_next = (k + 1) % RM_POOL;
+		rm_kind[k] = rm_droplet[k] = 0;
+		rm_hot[k] = TRUE;
+		rm_socket_flash[k] = i ? 0 : 2;
+		rm_pos[k] = point;
+		a = i * 2.4;
+		rm_vel[k] = [cos(a) * 90, sin(a) * 90, 26 + 88 * cos(a * 3)] * (0.85 + 0.07 * i);
+		rm_start[k] = cltime;
+		rm_fade[k] = 0.19;
+		rm_end[k] = cltime + 0.31;
+		rm_until = max(rm_until, rm_end[k]);
+	}
+	if (cvar("developer") >= 2) print(sprintf("stick: sparks at %v\n", point));
+};
+
 // Each actual contact gets its own hot fleck. Never evict lingering crash
 // debris or spray. The two contacts share a clock, not ring-index parity.
 void(entity e, vector localpoint, vector fw, vector left, vector tangent, float amount) RM_Fleck =

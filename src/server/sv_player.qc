@@ -36,7 +36,7 @@ void(entity e, float count) SV_SaveLeadEyeCmd =
 };
 
 .float  ftesurf_lastspawn;
-.float  stick_hitnext, stick_drive, stick_lasttime;
+.float  stick_hitnext, stick_drive, stick_lasttime, stick_view, stick_canview;
 void(entity e, float settled) SV_TASReplayFrame;
 void(entity e) SV_TASHistoryReset;
 void(entity e) SV_TASProjectReset;
@@ -246,6 +246,8 @@ void() PutClientInServer =
 	PG_Drop(self);
 	self.weapon      = 0;           // Unarmed on spawn; explicit give/select opts in.
 	self.weaponframe = self.stick_hitnext = self.stick_drive = self.stick_lasttime = 0;
+	self.stick_view = self.stick_canview = 0;
+	forceinfokey(self, "*batcam", "");
 	self.vbsp_lastshot = self.vbsp_nextshot = 0;
 	self.vbsp_lastalt = self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = self.vbsp_shots = 0;
 	self.weaponmodel = "";          // models are mounted/rendered client-locally
@@ -1198,6 +1200,7 @@ void() PlayerPostThink =
 
 	p = self;
 	SV_PlayerPostThinkBody();
+	if (p.stick_view) if (time >= p.stick_view || !Stick_Playing(p)) Stick_View(p, FALSE);
 	SV_FlagsPublish(p);
 };
 
@@ -1984,6 +1987,12 @@ void(string cmd) SV_ParseClientCommand =
 		// No physical item is left behind.
 		self.stick_drive = self.weapon = self.weaponframe = 0;
 		self.vbsp_weaponmode = self.vbsp_burstleft = self.vbsp_burstat = 0;
+		return;
+	}
+	if (!strcmp(c, "stick_view"))
+	{
+		if (cmdargc == 2 && (!strcmp(argv(1), "1") || !strcmp(argv(1), "0")))
+			Stick_View(self, !strcmp(argv(1), "1"));
 		return;
 	}
 	if (!strcmp(c, "weapon_info"))

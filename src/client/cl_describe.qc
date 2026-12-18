@@ -491,7 +491,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_pileup", "Keep crash bodies, dropped weapons and blood until the map changes. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_pileup_live", "How many of the newest crash piles a new crash can still push around. Older piles stay put.");
 	cvar_setdescription("cl_ragdoll_clear", "Set to 1 to clear crashed players now; resets itself.");
-	cvar_setdescription("cl_ragdoll_remote_crashes", "Show crashes of other players. 0 off, 1 on.");
+	cvar_setdescription("cl_ragdoll_remote_crashes", "Show other players' crashes and stick hits (including on you). 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_enabled", "Ragdoll Man and Quake players tumble on impact. 0 off, 1 on.");
 	cvar_setdescription("cl_src_ragdoll", "Ragdolls placed in Source maps flop to the ground as they do in Source. 0 keeps them posed.");
 	cvar_setdescription("cl_src_ragdoll_status", "Debug: set to 1 to list the map's ragdolls and their state; resets itself.");
@@ -513,7 +513,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_throw", "Fraction of capped incoming speed to keep on impact. 0 classic rebound, 1 full throw.");
 	cvar_setdescription("cl_ragdoll_break", "Impact speed to detach a robot forearm, or 1.5 times this for a shin. Hard landings can break more. 0 off.");
 	cvar_setdescription("cl_ragdoll_cogs", "Machine parts per impact, 0 to 12. Split between broken joints, or from the chest when nothing breaks.");
-	cvar_setdescription("cl_ragdoll_sparks", "Sparks per impact, 0 to 24. Settled sockets release up to four per burst. Zero also hides ramp and arc sparks.");
+	cvar_setdescription("cl_ragdoll_sparks", "Sparks per impact, 0 to 24. Settled sockets release up to four per burst. Zero also hides stick, ramp and arc sparks.");
 	cvar_setdescription("cl_ragdoll_arcs", "Seconds of electricity between a broken joint and the loose part. 0 off, 2 longest.");
 	cvar_setdescription("cl_ragdoll_fade", "Seconds for parts and sparks to fade after 0.35 s. 0 abrupt, 5 longest.");
 	cvar_setdescription("hud_ragdoll", "Open ragdoll settings. Optional page: player, crashes, effects or physics.");

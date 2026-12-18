@@ -304,7 +304,7 @@ void(entity p, vector o, vector n, vector v, float loss, float stick) Pose_SendC
 	{
 		to = edict_num(i);
 		if (clienttype(to) != CLIENTTYPE_REAL || infokey(to, "_qcrash") != "1") continue;
-		// The new reader also shows its own cosmetic launch, without a camera cut.
+		// The stick reader can follow its own launch in the crash camera.
 		if (to == p && (!stick || infokey(to, "_bat") != "1")) continue;
 		if (stick && to.run_t_state == TS_RUNNING) continue; // no stick scenes for timed viewers
 		if (!quake) if (infokey(to, "_qall") != "1") continue; // P2285: see QP_Refresh's _qall

@@ -22,14 +22,23 @@ Left click swings from right to left, right click the reverse. After 130 ms
 of wind-up the server sweeps the weapon for 240 ms, not during recovery.
 It checks the hull, then head, torso, arms and legs with simple hitboxes.
 These follow position, facing and duck height, not each client skin's animated
-bones. The first contact launches a **visual ragdoll** along the swing. No
-health, physical velocity, camera, run or map changes. A player can't be
-knocked again for two seconds. Timed runners don't swing or receive hits.
+bones. The first contact sends a **ragdoll** along the swing. The hitter
+and nearby players see it too, but only the victim gets the crash camera.
+Move the mouse to orbit. After the first 0.4 seconds, press a new key or
+click to get back up. A held key doesn't count. Another hit can't restart
+that camera. No damage, physical push or timer changes. There's a two-second
+hit cooldown even if you get up early. Timed runners can't swing or be hit.
 
 The server sends the whoosh and confirmed whack to nearby players. Both are
 original sounds shipped with the game. `cl_weapon_sfx 0` mutes them and
-`sfx_lobby 0` mutes other players' swings. `cl_ragdoll_remote_crashes 0`
-disables the launch without silencing the strike.
+`sfx_lobby 0` mutes other players' swings. The spark burst marks the actual
+hit even with sound muted. `cl_ragdoll_sparks 0` hides it.
+
+`cl_ragdoll_remote_crashes 0` disables stick launches on your screen without
+silencing the strike. Regular crash preferences still apply: `hud_crash_hold 0`
+returns automatically, `cl_surf_camera 2` keeps first person, and `hud_jokes`
+controls the optional joke screen. With pile-up on, the body can stay behind
+when you get up.
 
 A non-lobby listen host can use all three. Dedicated servers deny admin sticks by
 default. To allow one linked account, set `sv_adminstick_account` in the
@@ -45,7 +54,9 @@ Clear the setting to revoke access. It grants no other privileges.
    crosshair, and a third player nearby. Hit with the bat in both directions
    at least two seconds apart. Each should hear one whoosh, then one whack,
    and see the launch in opposite directions. Try a miss (only the whoosh).
-   Check your own launches in third person. The camera should not cut.
+   Look for sparks only on contact. Wait five seconds. Check both other
+   players still see the fallen body while the victim orbits it. Have the
+   victim press a key. The live player should reappear for everyone.
 2. Check a solid wall blocks the contact, and a quick repeat doesn't spawn a
    second ragdoll. Check both `give adminstick` and `cmd weapon 5` are refused
    on an unauthorized client, including one connected over loopback TCP/IP.

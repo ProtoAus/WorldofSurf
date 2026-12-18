@@ -1,10 +1,12 @@
-// Remote crash scenes are cosmetic and never enter the local camera/joke state.
+// Never give a remote scene the camera. Route the local stick victim
+// to QP_QueueCrash before creating any spectator copy.
 #define QP_REMOTE_MAX 5
 entity qp_remote[QP_REMOTE_MAX];
 float qp_remote_next;
 .float qr_born, qr_loss, qr_pose, qr_user;   // qr_slot: cl_quakeplayer.qc
 .vector qr_org, qr_vel, qr_normal, qr_blend;
 .entity qr_gun, qr_axe;
+.float qr_held;         // saw this victim acknowledge their camera on this hit
 .float qr_knocked;      // P2294: this scene knocked its player's hat off (Hats_Back when it retires)
 
 void(entity e) QP_RemoteRemoveProp =
@@ -79,7 +81,9 @@ entity(float slot, vector org, vector normal, vector vel, float yaw, float loss)
 		e = qp_remote[i];
 		if (e && e.qr_slot == slot)
 		{
-			if (cltime - e.qr_born < 1.5 && cltime >= e.qr_born) return world;
+			// A wall echo must not replace the body the victim is watching.
+			if (e.qr_user == stof(getplayerkeyvalue(slot - 1, "userid")))
+			if (e.qr_held || (cltime - e.qr_born < 1.5 && cltime >= e.qr_born)) return world;
 			idx = i;
 			break;
 		}
@@ -112,17 +116,28 @@ void() QP_RemoteEvent =
 	vel_x = readfloat(); vel_y = readfloat(); vel_z = readfloat();
 	yaw = readfloat(); loss = readfloat();
 	// Only stick hits send a zero normal over the network. The hitter,
-	// victim and nearby viewers share this seed. Never move the real camera.
+	// victim and nearby viewers share this seed. Only the victim can cut.
 	stick = (normal == '0 0 0');
 	if (!cvar("cl_ragdoll_remote_crashes") || !(loss >= 85)) return;
 	if (!stick && slot == player_localnum + 1) return;
 	if (stick && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	if (stick && slot == player_localnum + 1)
+	{
+		// Keep a held view and its key grace intact. Always-first and
+		// crash-camera opt-outs still get the old cosmetic launch.
+		if (qp_doll || qp_wallat) return;
+		if (qp_self && !qp_self.rm_tail && QP_CrashWanted() && QP_Chase())
+		{
+			QP_QueueCrash(org, normal, vel, loss, cltime + QP_NET_LIFE);
+			return;
+		}
+	}
 	scene = QP_SceneSpawn(slot, org, normal, vel, yaw, loss);
 	if (scene) scene.qr_batted = stick;
 };
 
-// Hide the live runner for two seconds even if they have already moved
-// off the wall. Never hide a new occupant, a failed spawn or a fail echo.
+// Hide a runner for two seconds after a wall, or through their stick
+// camera. Never hide a new occupant, a failed spawn or a fail echo.
 float(float slot) QP_RemoteHidesBody =
 {
 	local float i;
@@ -130,7 +145,7 @@ float(float slot) QP_RemoteHidesBody =
 	for (i = 0; i < QP_REMOTE_MAX; i += 1)
 	{
 		e = qp_remote[i];
-		if (e && e.qr_slot == slot && (e.qr_pose || e.house_half) && !e.qr_haspose && cltime >= e.qr_born && cltime < e.qr_born + 2)
+		if (e && e.qr_slot == slot && (e.qr_pose || e.house_half) && !e.qr_haspose && cltime >= e.qr_born && (e.qr_held || cltime < e.qr_born + 2))
 			return e.qr_user == stof(getplayerkeyvalue(slot - 1, "userid"));
 	}
 	return FALSE;
@@ -238,15 +253,30 @@ void(float visible) QP_RemoteFrame =
 		if (e.qr_batted && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) { QP_RemoteFree(i); continue; }
 		if (!cvar("cl_ragdoll_remote_crashes") && (e.qr_batted || e.qr_slot != player_localnum + 1)) { QP_RemoteFree(i); continue; }
 		age = cltime - e.qr_born;
-		if (age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (age < 0) { QP_RemoteFree(i); continue; }
+		if (e.qr_batted && e.qr_slot != player_localnum + 1)
+		{
+			if (e.qr_user != stof(getplayerkeyvalue(e.qr_slot - 1, "userid"))) { QP_RemoteFree(i); continue; }
+			if (!strcmp(getplayerkeyvalue(e.qr_slot - 1, "*batcam"), "1"))
+			{
+				if (!e.qr_held && cvar("developer") >= 2) print(sprintf("stick: holding slot %g\n", e.qr_slot));
+				e.qr_held = TRUE;
+			}
+			else if (e.qr_held)
+			{
+				if (cvar("developer") >= 2) print(sprintf("stick: returned slot %g after %.2fs\n", e.qr_slot, age));
+				QP_RemoteRetire(i);
+				continue;
+			}
+		}
+		if (!e.qr_held && age >= QP_NET_LIFE) { QP_RemoteRetire(i); continue; }
 		if (!e.qr_pose && !e.house_half)
 		if (!QP_RemoteStart(e)) { QP_RemoteFree(i); continue; }
 		if (!cvar("cl_ragdoll_enabled")) { QP_RemoteFree(i); continue; }
 		if (e.house_half)
 		{
 			House_Frame(e);
-			e.alpha = bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
+			e.alpha = e.qr_held ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
 			if (visible && Scene_InPVS(e, FALSE)) addentity(e);
 			continue;
 		}
@@ -255,7 +285,7 @@ void(float visible) QP_RemoteFrame =
 		if (qp_ragman) RM_Reflex(e);
 		old = e.origin;
 		blend = bound(0, 1 - age / 0.10, 1);
-		fade = cvar("cl_ragdoll_pileup") ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
+		fade = (e.qr_held || cvar("cl_ragdoll_pileup")) ? 1 : bound(0.01, (QP_NET_LIFE - age) / 0.22, 1);
 		e.alpha = fade;
 		e.origin = old + e.qr_blend * (blend * blend);
 		if (Scene_InPVS(e, FALSE))

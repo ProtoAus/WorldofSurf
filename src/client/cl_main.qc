@@ -2058,7 +2058,7 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		if (evtype == IE_MOUSEDELTA && cl_input_real)
 		{
 			if (Tour_ChampMouse(scanx, chary)) return TRUE;   // P2327
-			if (qp_freecam && cvar("cl_surf_camera") == 1)
+			if (qp_freecam && !qp_camready && cvar("cl_surf_camera") == 1)
 			{
 				qp_freeangles = Spec_MouseAngles(qp_freeangles, scanx, chary, 80);
 				return TRUE; // before mouselook; never write the player's angles

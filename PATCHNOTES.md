@@ -21,6 +21,10 @@
 
 ## next
 
+### P2451 Down for the count
+- A bat, stick or lance hit now throws sparks where it connects. Nearby players see you tumble, and your crash camera follows you to the ground.
+- Move the mouse to look around. Press a key or click to get back up. Another hit can't restart your crash while you're down. Your usual crash camera settings still apply.
+
 ### P2450 Enter a Steam code without starting over
 - Already have a 12-character code? Press F5 in the Link Steam box or click the code button while waiting for your browser. For a four-digit number, wait for your Steam name and type it there.
 - Choosing Steam sign-in after Not now brings the prompt back. You can also reopen it from Player > Link Steam in an official lobby.

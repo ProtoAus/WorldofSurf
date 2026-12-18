@@ -822,6 +822,8 @@ void() Stick_SoundEvent =
 	pos_x = readfloat(); pos_y = readfloat(); pos_z = readfloat();
 	if (owner < 1 || owner > QP_NET_SLOTS || victim > QP_NET_SLOTS) return;
 	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	// Only a confirmed contact produces a flash, even with sounds muted.
+	if (victim) RM_StickHit(pos);
 	if (owner != player_localnum + 1 && !cvar("sfx_lobby")) return;
 	volume = bound(0, cvar("cl_weapon_sfx"), 1);
 	if (!volume) return;

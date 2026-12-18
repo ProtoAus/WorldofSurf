@@ -1184,7 +1184,8 @@ commit   96162ad1e224072385c5fbe567edfe2c4d37a9f5
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2448
-patch    2450
+patch    2451
+# P2451: Follow stick hits in the crash camera and show contact sparks (game only).
 # P2450: Steam link code entry and first-boot retry (client QC, menu and sign-in page).
 # P2449: Two-handed swings and a braced lance (game only).
 # P2447: Swing contacts, bat, lance and shared sound cues (game and audio only).
