@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2455: complete prederror uploads, TF_MAX 128 (CSQC, works on older engines); local origin refresh (server), AG entry velocity and "# 1" dump lines (client). No qcbuild change.
 # P2452: narrow Source contact sound searches (client engine and CSQC); older engines keep #438. No qcbuild change.
 # P2448: Christmas flake tiers and cached optional deep snow; standard Colin effects. Ship client engine, CSQC, menu, GL shaders, flakes16.iqm and snowpatch2_far.iqm together. No qcbuild change.
 # P2440: searchable main-menu settings, function-key binding, water capabilities and LateWarp controls (client and menu).
@@ -1172,7 +1173,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   453bcc9a31ab36925aae1f0f480b5cf49971376c
+commit   dfff8f7eb6fad9d0eca320c262a6b2388ec412fe
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1184,7 +1185,7 @@ commit   453bcc9a31ab36925aae1f0f480b5cf49971376c
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2456
+tag      patch-2455
 patch    2456
 # P2456: client prop collision meshes prepared at map load (client engine).
 # P2454: Monolith bonus 4 start ramp compensation (server QC only).

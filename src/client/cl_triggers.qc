@@ -265,7 +265,7 @@ void(float why, string cls, string name) TG_Skip =
   Resolution is one-shot at load, not cached-then-stale: the lump cannot
   change mid-map, and neither can this evaluation.
 */
-#define TF_MAX 64
+#define TF_MAX 128
 #define TFR_PASS    2
 #define TFR_UNKNOWN 1
 #define TFR_FAIL    0
@@ -2350,6 +2350,49 @@ string(float i, float seq) TG_NameFor =
 	return io_tnv[r];
 };
 
+// A sampled overlap decision, not a server verdict. Track entry/change per
+// slot across replays; a crowd of refusals cannot spend the firing budget.
+#define TG_TN_FIRED 1
+#define TG_TN_CONTEXT 2
+#define TG_TN_WARP 3
+#define TG_TN_NONAME 4
+#define TG_TN_REFUSED 5
+#define TG_TN_UNKNOWN 6
+#define TG_TN_GATE 7
+#define TG_TN_BYPASS 8
+#define TG_TN_NODEST 9
+.float tg_tnote_seq, tg_tnote_why;
+float tg_tnote_fire, tg_tnote_skip;
+void(float i, float seq, float why) TG_TeleNote =
+{
+	local entity e;
+	local float changed, bits;
+	if (tg_kind[i] != TG_TELE && tg_kind[i] != TG_RELTELE)
+		return;
+	e = tg_ent[i];
+	if (seq < e.tg_tnote_seq)
+		return;
+	changed = (seq > e.tg_tnote_seq + 1 || why != e.tg_tnote_why);
+	e.tg_tnote_seq = seq;
+	e.tg_tnote_why = why;
+	if (!changed)
+		return;
+	if (why == TG_TN_FIRED)
+	{
+		if (cltime < tg_tnote_fire) return;
+		tg_tnote_fire = cltime + 0.25;
+	}
+	else
+	{
+		if (cltime < tg_tnote_skip) return;
+		tg_tnote_skip = cltime + 0.25;
+	}
+	bits = e.tg_fname + 2 * tg_route_live + 4 * tg_route_unk + 8 * tg_io_gated[i]
+	      + 16 * e.tg_netgate + 32 * e.tg_netready + 64 * e.tg_neton;
+	PE_Note(sprintf("tele seq %.0f offset %g first %.0f slot %g kind %g why %g flags %g",
+	                seq, predmove_offset, tg_chain0, i, tg_kind[i], why, bits));
+};
+
 void(float seq) GA_PredMove;           // cl_gameaudio.qc, P2223
 void(float seq) Noclip_PredMove;       // cl_main.qc, P2227
 void(float seat, float seq, float msec) TG_PredictMove;
@@ -2364,7 +2407,7 @@ void(float seat, float seq, float msec) CSQC_PredictPlayerMove =
 
 void(float seat, float seq, float msec) TG_PredictMove =
 {
-	local float i, hit, k, hadroute;
+	local float i, hit, k, hadroute, nodest;
 	local vector smin, smax, org1, b0, b1;
 
 	if (!cvar("cl_triggers")) return;
@@ -2479,7 +2522,10 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		if (!TG_Overlaps(tg_ent[i], predmove_org0, org1))
 			continue;
 		if (tg_ent[i].tg_fctx && tg_ctx_live)
-			continue;                   // Patch 1037: the server judges its filter on contexts
+		{
+			TG_TeleNote(i, seq, TG_TN_CONTEXT);
+			continue;
+		}
 		if (tg_ent[i].tg_fname)
 		{
 			// P2299: the seat's stat seeds it at the ack, as the rows ran (*tn rides the reliable channel:
@@ -2489,6 +2535,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 				if (tg_route_unk)
 				if (!(tg_kind[i] == TG_EVENT && tg_io_in[i]))
 				{
+					TG_TeleNote(i, seq, TG_TN_WARP);
 					if (tg_cv_debug >= 2)
 						print(sprintf("trig: seq %g #%g name unknown after a warp\n", seq, i));
 					continue;
@@ -2496,7 +2543,10 @@ void(float seat, float seq, float msec) TG_PredictMove =
 				tf_rtname = tg_route_name;
 			}
 			else if (!tg_tnlive)
+			{
+				TG_TeleNote(i, seq, TG_TN_NONAME);
 				continue;
+			}
 			else
 				tf_rtname = TG_NameFor(i, seq);
 			tf_rtmode = 1;
@@ -2510,6 +2560,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			if (hit != TFR_PASS)
 			if (!(tg_kind[i] == TG_EVENT && tg_io_in[i]))
 			{
+				TG_TeleNote(i, seq, hit == TFR_UNKNOWN ? TG_TN_UNKNOWN : TG_TN_REFUSED);
 				if (tg_cv_debug >= 2)
 					print(sprintf("trig: seq %g #%g name '%s' refused\n", seq, i, tf_rtname));
 				continue;
@@ -2521,7 +2572,10 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		// setspeed is SOLID_NOT and never dispatched at all.  Either way:
 		// no effect and no edge state while gated off.
 		if (tg_io_gated[i] && !TG_IOEff(i, seq))
+		{
+			TG_TeleNote(i, seq, TG_TN_GATE);
 			continue;
+		}
 
 		if (tg_kind[i] == TG_EVENT)
 		{
@@ -2536,10 +2590,15 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			continue;
 		}
 
-		if (tg_kind[i] == TG_TELE)
-			hit = TG_FireTeleport(i, seq);
-		else if (tg_kind[i] == TG_RELTELE)
-			hit = TG_FireRelTele(i, seq);
+		if (tg_kind[i] == TG_TELE || tg_kind[i] == TG_RELTELE)
+		{
+			nodest = tg_c_nodest;
+			if (tg_kind[i] == TG_TELE)
+				hit = TG_FireTeleport(i, seq);
+			else
+				hit = TG_FireRelTele(i, seq);
+			TG_TeleNote(i, seq, hit ? TG_TN_FIRED : (tg_c_nodest != nodest ? TG_TN_NODEST : TG_TN_BYPASS));
+		}
 		else if (tg_kind[i] == TG_SPEED)
 			hit = TG_FireSpeed(i, seq);
 		else if (tg_kind[i] == TG_BARRIER)
@@ -2639,6 +2698,7 @@ void() Trig_LoadForMap =
 	tg_rl_pre = tg_rl_name = "";
 
 	tg_teleseq = 0;
+	tg_tnote_fire = tg_tnote_skip = 0;
 	tg_pusharmed = 0;
 	tg_hookseen = 0;
 	tg_c_tele = tg_c_push = tg_c_speed = tg_c_barrier = 0;
@@ -3159,6 +3219,8 @@ void() Trig_LoadForMap =
 	              "%g filtered resolved static (%g left to the server while it judges contexts); "
 	              "%g targetname rows, %g filters\n",
 	              tg_c_filt, tg_c_dis, tg_c_over, tg_c_filtok, tg_c_fctx, tt_n, tf_n));
+	print(sprintf("trig: filters %g/%g, %g excess%s\n", tf_n, TF_MAX, tf_over,
+	              tf_over ? " -- all filtered triggers left to server" : ""));
 	print(sprintf("trig: IO %g rows%s, %g gated (%g startdisabled predicted, "
 	              "%g event sources), %g demoted, %g event multiples\n",
 	              io_n, io_over ? " (TABLE FULL -- named slots demoted)" : "",

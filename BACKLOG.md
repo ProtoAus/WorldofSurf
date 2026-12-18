@@ -1,5 +1,15 @@
 # BACKLOG.md
 
+## Prediction reports and seamlessness after P2455 (19 Dec 2026)
+From the 18 Dec audit of 551 lobby reports (private: FTESurf-private/worktrees/predaudit-1218-cy, FIXES.md). Not built:
+- P2455's local origin refresh (sv_ents.c) is fixture-proven only. Falsifier: owned server with `net_fakeloss`, client `cmd setpos` to rest 50 times on old vs new server; count prederr lines and time to agreement after each, plus bytes per second per client. Require zero stale-at-rest corrections on the new server.
+- Teleports one command early on surf_lodypreview and surf_prime_time_r3vamp. The client tests every slot at the command's end point in lump order, while the server walks its area list in reverse and retests after each touch (cl_triggers.qc TG_PredictMove vs World_TouchAllLinks). Reproduce one chain before changing any order or timing.
+- surf_starlight's delayed (0.6 s) point_teleport outputs are server-only. Classify them separately in reports before considering a scheduled client event.
+- Reports still lack a player-facing measure: the visible correction, frames until agreement and repeated snaps. They also lack an automatic class (stale snapshot, teleport early/late, filter capacity, velocity clamp, frame stall) and counters for attempted -> captured -> validated -> stored -> paired.
+- A CS16 lobby clamps velocity at every native command part (sv_user.c). The client clamps only at command entry (P2455), so a part's post-QC velocity above sv_maxvelocity still mispredicts.
+- TF_Find runs a linear strcmp and strcasecmp pass per predicted command for each overlapping name filter (now up to 128). Cache the index per slot at map load.
+- Engine `tools/test_pm_ag_world.c` users need `-DMULTITHREAD` (pmove.h's FTE_TLS); only test_ag_predict_velocity.py passes it.
+
 ## Vulkan follow-ups after P2446 (18 Dec 2026)
 - Compare `VKBE_RecordSourceSun` with `GLBE_BaseEntTextures` on Canals. A tree visible in one view now casts its branch mask, but shadows can disappear around the bend. Check light-view versus camera-visible batches before changing culling. Require matching ground shadows without solid quads or extra colour draws.
 - Canals still has a repeatable late hitch with and without falling snow. Time the engine calls inside `CSQC_UpdateView` separately: VM self time includes builtins. Replay the same corner without profiling and check the slowest frames, not just the average. Repeat the tail comparison on Boreas, where Vulkan still trails OpenGL.

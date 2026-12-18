@@ -2,13 +2,14 @@
 """prederr_replay.py -- P1404: replay a prederror report on a rig and say whether the error comes back.
 
     python -I tools/prederr_replay.py REPORT --rigroot DIR --progs BUILD_DIR [--before N] [--after N]
-                                      [--start SEQ] [--ping MS] [--clexe EXE] [--plan] [--keep]
+                                      [--start SEQ] [--ping MS] [--clexe EXE] [--plan]
 
 REPORT is a lobby-stored report (data/prederr/<map>_<utc>_p<port>_s<slot>.txt). The replay starts at
 report command START (default: the worst command minus --before), from the lobby's state after
 START-1 as the report's ring recorded it, and feeds the recorded angles, moves and buttons of every
 command after it (cl_prederr.qc pe_replay; the lobby side is sv_prederr.qc pe_state, sv_cheats only).
-Warp ops (impulse 201 up) are not replayed; the tool says when the span has one.
+Warp state is not restored (192..199), and CSQC skips impulses >=200.
+Plans with gaps or incomplete provenance are diagnostic only, never graded.
 
 Verdicts (three, because a replay that leaves the recorded path measures nothing):
   REPRODUCED      a prediction error of 8+ units within 3 commands of the worst command ("(smaller)"
@@ -25,6 +26,11 @@ in RIGROOT/<report stem>/. Nothing is written outside RIGROOT.
 """
 import argparse, datetime, hashlib, os, pathlib, re, shutil, socket, subprocess, sys, time
 
+# -I omits the script's own directory.
+if str(pathlib.Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import prederr_report as reports
+
 LOCK = pathlib.Path(r'C:\FTESurf-worktrees\rig.lock')
 PORT = 27931
 PATH_TOL = 32.0         # units: the replayed server origin against the report's (one hull width)
@@ -32,57 +38,133 @@ VEL_TOL = 10.0          # u/s: its velocity; a step or an edge offsets the origi
 SETTLE = 12             # commands after the state lands before an error counts (ping + margin)
 
 
-def parse(path):
-    rep = {'srv': {}, 'ring': {}, 'acks': {}, 'name': None, 'names': {}, 'fs_tn': None, 'map': None, 'ping': None, 'worst': None, 'worst_seq': None,
-           'netfps': '66.6667', 'maxfps': '1000'}
-    sect = None
+def _vector(row, prefix):
+    return tuple(row[prefix + axis] for axis in 'xyz')
+
+
+def _context(rep, report):
     acks = False
-    for ln in open(path, encoding='utf-8', errors='replace'):
-        ln = ln.rstrip('\n')
-        if ln.startswith('== '):
-            sect = ln[3:].strip()
-            acks = False
-            continue
-        if ln.startswith('# acks:'):      # P1403: one row per acknowledged snapshot, full precision
+    seen = set()
+    for ln in report.ctx:
+        if ln.startswith('# acks:'):
+            if acks:
+                report.issue('duplicate-ack-section')
             acks = True
             continue
-        if ln.startswith('map ') and rep['map'] is None:
-            rep['map'] = ln.split()[1]
-        m = re.match(r'client \S+ worst (\S+) seq (\d+)', ln)
-        if m:
-            rep['worst'], rep['worst_seq'] = float(m.group(1)), int(m.group(2))
-        m = re.match(r'activator name "(.*?)"(?: fs_tn "(.*?)")?$', ln)     # P1405 reports
-        if m:
-            rep['name'], rep['fs_tn'] = m.group(1), m.group(2)
-        if ln.startswith('names '):
-            rep['names'] = dict((int(g), n) for g, n in re.findall(r'(\d+) "([^"]*)"', ln))
-        m = re.match(r'ping (\d+)', ln)
-        if m and rep['ping'] is None:
-            rep['ping'] = int(m.group(1))
-        m = re.match(r'cvars cl_netfps (\S+) rate \S+ cl_maxfps (\S+)', ln)
-        if m:
-            try:      # numbers only: these go into the rig's cfg (review)
-                rep['netfps'], rep['maxfps'] = '%g' % float(m.group(1)), '%g' % float(m.group(2))
-            except ValueError:
-                pass
-        if ln.startswith('#') or not ln or not (ln[0].isdigit() or ln[0] == '-'):
+        if acks:
+            if not ln or ln.startswith('#'):
+                continue
+            fields = 'rt t seq sent ox oy oz vx vy vz gp gen'.split()
+            if len(ln.split()) == 11:     # P1403, before name generations
+                fields.pop()
+            row = reports.numbers(ln, fields)
+            if not row or not row['seq'].is_integer() or not row.get('gen', 0.).is_integer():
+                report.issue('invalid-ack-row')
+                continue
+            seq = int(row['seq'])
+            if seq in rep['acks']:
+                report.issue('duplicate-ack-seq')
+                continue
+            rep['acks'][seq] = {'org': _vector(row, 'o'), 'vel': _vector(row, 'v'),
+                                'gen': int(row['gen']) if 'gen' in row else None}
             continue
-        f = ln.split()
-        if acks and len(f) >= 11:
-            rep['acks'][int(f[2])] = {'org': tuple(map(float, f[4:7])), 'vel': tuple(map(float, f[7:10])),
-                                      'gen': int(float(f[11])) if len(f) > 11 else None}
+        key = ln.partition(' ')[0]
+        if key not in ('activator', 'names', 'ping', 'cvars'):
             continue
-        if sect == 'server' and len(f) >= 16:
-            seq = int(f[3])
-            rep['srv'][seq] = {'org': tuple(map(float, f[7:10])), 'vel': tuple(map(float, f[10:13])),
-                               'impulse': int(float(f[15])), 'msec': float(f[4])}
-        elif sect == 'ring' and len(f) >= 25:
-            seq = int(f[1])
-            rep['ring'][seq] = {'porg': tuple(map(float, f[2:5])), 'sorg': tuple(map(float, f[5:8])),
-                                'svel': tuple(map(float, f[11:14])), 'msec': float(f[17]),
-                                'ang': tuple(map(float, f[18:21])), 'mv': tuple(map(float, f[21:24])),
-                                'btn': int(float(f[24])), 'cmdvalid': int(f[25]) if len(f) > 25 else 1}
+        if key in seen:
+            report.issue('duplicate-context-field')
+            continue
+        seen.add(key)
+        m = re.fullmatch(r'activator name "([^"]*)"(?: fs_tn "([^"]*)")?', ln)
+        if m:
+            rep['name'], rep['fs_tn'] = m.groups()
+        elif key == 'names':
+            if not re.fullmatch(r'names(?: \d{1,10} "[^"]*")+', ln):
+                report.issue('invalid-name-generations')
+                continue
+            for g, name in re.findall(r'(\d{1,10}) "([^"]*)"', ln):
+                if int(g) in rep['names']:
+                    report.issue('duplicate-name-generation')
+                rep['names'][int(g)] = name
+        elif key == 'ping':
+            m = re.match(r'ping (\d{1,6})(?: |$)', ln)
+            if m:
+                rep['ping'] = int(m[1])
+            else:
+                report.issue('invalid-replay-ping')
+        elif key == 'cvars':
+            m = re.match(r'cvars cl_netfps (\S+) rate \S+ cl_maxfps (\S+)', ln)
+            fps = reports.numbers(' '.join(m.groups()), ['netfps', 'maxfps']) if m else None
+            if fps and 1 <= fps['netfps'] <= 10000 and 0 <= fps['maxfps'] <= 100000:
+                rep.update({k: '%g' % v for k, v in fps.items()})
+            else:
+                report.issue('invalid-replay-fps')
+
+
+def parse(path):
+    report = reports.load(path)
+    rep = {'srv': {}, 'ring': {}, 'acks': {}, 'name': None, 'names': {}, 'fs_tn': None,
+           'map': report.map, 'ping': None, 'worst': report.peak, 'worst_seq': report.peak_seq,
+           'netfps': '66.6667', 'maxfps': '1000', 'report': report}
+    _context(rep, report)
+    for r in report.rows:
+        seq = int(r['seq'])
+        rep['ring'].setdefault(seq, {'porg': _vector(r, 'p'), 'sorg': _vector(r, 's'),
+                                    'svel': _vector(r, 'sv'), 'msec': r['msec'],
+                                    'ang': (r['pitch'], r['yaw'], r['roll']),
+                                    'mv': (r['fwd'], r['side'], r['up']), 'btn': int(r['buttons']),
+                                    'cmdvalid': r.get('cmdvalid', 1)})
+    # SV_RunCmdPart clears impulse after the first piece. The final piece
+    # supplies the last body sample, not the impulse for the whole command.
+    previous = None
+    for r in report.server_rows:
+        if not r['kind']:
+            previous = None
+            continue
+        seq = int(r['seq'])
+        cmd = rep['srv'].setdefault(seq, {'msec': r['msec'], 'impulse': int(r['impulse']),
+                                          'kind': r['kind'], 'pieces': 0, 'end': 0., 'valid': True})
+        if ((cmd['pieces'] and previous != seq) or abs(r['off'] - cmd['end']) > .001 or r['piece'] < 0 or r['off'] < 0
+                or r['msec'] != cmd['msec'] or r['kind'] != cmd['kind']
+                or (cmd['pieces'] and r['impulse'])):
+            cmd['valid'] = False
+        previous = seq
+        cmd.update(org=_vector(r, 'o'), vel=_vector(r, 'v'), end=r['off'] + r['piece'], pieces=cmd['pieces'] + 1)
+    for cmd in rep['srv'].values():
+        if abs(cmd['end'] - cmd['msec']) > .001 or not 0 < cmd['msec'] <= 500:
+            cmd['valid'] = False
+    rep['issues'] = list(report.issues)
     return rep
+
+
+def coverage(rep, rows):
+    """Reasons a diagnostic plan cannot support a reproduction verdict."""
+    report = rep['report']
+    # A rejected sibling is not evidence against a complete fallback. Two
+    # different, correctly paired payloads, on the other hand, are ambiguous.
+    ignored = {'invalid-http-header', 'http-token-mismatch'} if report.delivery == 'inline' else set()
+    reasons = [reason for reason in rep['issues'] if reason not in ignored]
+    if report.delivery not in ('inline', 'http'):
+        reasons.append('unconfirmed-lobby-report')
+    if rep['ping'] is None:
+        reasons.append('missing-replay-ping')
+    if not report.binding or report.ring_version != 2:
+        reasons.append('unqualified-command-identity')
+    if not rows:
+        return reasons + ['missing-inputs']
+    if any(not rep['ring'].get(s, {}).get('cmdvalid') for s, _, _ in rows):
+        reasons.append('interpolated-inputs')
+    if any(s not in rep['srv'] for s, _, _ in rows):
+        reasons.append('missing-server-commands')
+    if any(not rep['srv'][s]['valid'] for s, _, _ in rows if s in rep['srv']):
+        reasons.append('ambiguous-server-pieces')
+    if any(imp >= 192 for _, _, imp in rows):
+        reasons.append('unreplayed-warp-state')
+    w = rep['worst_seq']
+    if (rows[0][0] + rep['settle'] > w - 3 or rows[-1][0] < w + 3
+            or any(s != rows[0][0] + i for i, (s, _, _) in enumerate(rows))):
+        reasons.append('incomplete-peak-window')
+    return reasons
 
 
 def dist(a, b):
@@ -97,19 +179,26 @@ def settle(rep):
 def plan(rep, a):
     ring = rep['ring']
     if not ring or rep['worst_seq'] is None:
-        raise SystemExit('report has no ring or no worst line')
+        raise SystemExit('CANNOT TELL: no ring or no worst line; ' + ', '.join(rep['issues']))
     w = rep['worst_seq']
     lo = min(ring)
     rep['settle'] = settle(rep)
+    if getattr(a, 'ping', None) is not None:
+        rep['settle'] = max(rep['settle'], settle({'ping': a.ping}))
+    if w not in ring:
+        raise SystemExit('CANNOT TELL: reported peak absent from the ring')
     start = a.start if a.start is not None else max(lo + 1, w - max(a.before, rep['settle'] + 48))
     if start + rep['settle'] > w:
         raise SystemExit('CANNOT TELL: the error is at command %d, %d after the recording starts: no lead-in to replay'
                          % (w, w - lo))
-    while start - 1 not in ring and start - 1 > lo:   # the ring skipped it: start a command earlier
-        start -= 1
-    if start - 1 not in ring:
-        raise SystemExit('no ring row for the state before command %d' % start)
+    # Find the previous retained state without iterating an untrusted sequence gap.
+    anchor = max((seq for seq in ring if seq < start), default=None)
+    if anchor is None:
+        raise SystemExit('CANNOT TELL: no ring row for the state before command %d' % start)
+    start = anchor + 1
     end = min(max(ring), w + a.after)
+    if end - start + 1 > 1024:  # PE_RPMAX
+        raise SystemExit('CANNOT TELL: more commands than the client can load')
     good = sorted(s for s, r in ring.items() if r['cmdvalid'])
     rows, filled, msfix = [], 0, 0
     for s in range(start, end + 1):
@@ -119,7 +208,7 @@ def plan(rep, a):
             prv = max((g for g in good if g < s), default=None)
             nxt = min((g for g in good if g > s), default=None)
             if prv is None:
-                raise SystemExit('no ring row at or before command %d' % s)
+                raise SystemExit('CANNOT TELL: no valid inputs at or before command %d' % s)
             p = ring[prv]
             ang = p['ang']
             if nxt is not None:
@@ -141,13 +230,16 @@ def plan(rep, a):
         print('note: %d of %d commands were not in the ring; their inputs are held/interpolated' % (filled, len(rows)))
     rep['start_name'] = None
     if rep['fs_tn'] is not None and rep['fs_tn'] != '1':
-        print('note: the lobby did not publish names (fs_tn "%s"): name filters were the server\'s' % rep['fs_tn'])
+        print('note: the lobby did not publish names; name filters were server-side')
     if start - 1 in rep['acks']:     # P1403 rows carry the state to 0.001
         st = rep['acks'][start - 1]
         print('start state from the ack rows (full precision)')
         g = st.get('gen')
         if g is not None and g in rep['names']:
-            rep['start_name'] = rep['names'][g]
+            name = rep['names'][g]
+            if not re.fullmatch(r'[a-zA-Z0-9_. -]*', name):
+                raise SystemExit('CANNOT TELL: unsafe name for replay')
+            rep['start_name'] = name
         elif g is not None:
             rep['start_name_why'] = 'its generation (%d) is older than the report keeps' % g
         return start, st['org'], st['vel'], rows
@@ -249,22 +341,25 @@ def run(rep, a, rig, rows):
 
 
 def grade(rep, rig, start, rows):
+    reasons = coverage(rep, rows)
+    if reasons:
+        return 'CANNOT TELL', reasons
     cl = rig / 'clhome' / 'ftesurf' / 'logs' / 'cl.log'
     txt = cl.read_text(encoding='utf-8', errors='replace') if cl.exists() else ''
     out = []
-    m = re.search(r'pe_replay: (\d+) rows, state on command (\d+)', txt)
-    if not m:
-        return 'CANNOT TELL', ['the replay did not start (no "pe_replay: N rows" line in cl.log)']
-    s0 = int(m.group(2))
-    if int(m.group(1)) != len(rows):
-        return 'CANNOT TELL', ['the client loaded %s of %d rows' % (m.group(1), len(rows))]
-    landed = re.search(r'pe_state: on command (\d+) at', txt)
-    if not landed:
-        return 'CANNOT TELL', ['the lobby never applied the state (no "pe_state: on command" line)']
-    land = int(landed.group(1))
+    starts = re.findall(r'pe_replay: (\d+) rows, state on command (\d+)', txt)
+    landed = re.findall(r'pe_state: on command (\d+) at', txt)
+    if len(starts) != 1 or len(landed) != 1:
+        return 'CANNOT TELL', ['missing or ambiguous replay start/state']
+    count, s0 = map(int, starts[0])
+    if count != len(rows):
+        return 'CANNOT TELL', ['the client loaded %d of %d rows' % (count, len(rows))]
+    land = int(landed[0])
     if land != s0:      # rows s0..land-1 ran from the idle spot: the path is not the report's
         return 'CANNOT TELL', ['the state landed on command %d, %d after the first row' % (land, land - s0)]
-    done = re.search(r'pe_replay: done at command (\d+)', txt) is not None
+    done = re.findall(r'pe_replay: done at command (\d+)', txt)
+    if done != [str(s0 + len(rows))]:
+        return 'CANNOT TELL', ['replay unfinished or ambiguous']
     shift = start - s0                  # report seq = replay seq + shift (row r runs on command s0 + r)
     errs = []
     for mm in re.finditer(r'prederr: seq (\d+) origin off by ([\d.]+) \(predicted', txt):
@@ -272,22 +367,23 @@ def grade(rep, rig, start, rows):
         if rs >= land + rep['settle']:
             errs.append((rs + shift, float(mm.group(2))))
     ring = rig / 'clhome' / 'ftesurf' / 'data' / 'prederr' / 'replay_ring.txt'
-    dev, vdev, have = {}, {}, set()
-    if ring.exists():
-        for ln in open(ring, encoding='utf-8', errors='replace'):
-            f = ln.split()
-            if len(f) < 25 or not f[1].isdigit():
-                continue
-            rseq = int(f[1]) + shift
-            have.add(rseq)       # the replay measured this command
-            r = rep['ring'].get(rseq)
-            if r:
-                dev[rseq] = dist(tuple(map(float, f[5:8])), r['sorg'])
-                vdev[rseq] = dist(tuple(map(float, f[11:14])), r['svel'])
+    dev, vdev, measured = {}, {}, {}
+    if not ring.is_file():
+        return 'CANNOT TELL', ['no replay ring']
+    replay = reports.load(ring)
+    if replay.delivery != 'local' or replay.issues or replay.declared_rows is None:
+        return 'CANNOT TELL', ['invalid replay ring'] + replay.issues
+    for sample in replay.rows:
+        rseq = int(sample['seq']) + shift
+        r = rep['ring'].get(rseq)
+        if r:
+            measured[rseq] = reports.err(sample)
+            dev[rseq] = dist(_vector(sample, 's'), r['sorg'])
+            vdev[rseq] = dist(_vector(sample, 'sv'), r['svel'])
     w, worst = rep['worst_seq'], rep['worst']
-    span = [x for x in sorted(dev) if land + rep['settle'] + shift <= x < w]
-    if not span:
-        return 'CANNOT TELL', out + ['no replayed server state to compare before the worst command']
+    span = range(start + rep['settle'], w)
+    if not span or any(x not in dev for x in range(span.start, w + 4)):
+        return 'CANNOT TELL', ['incomplete replay comparison coverage through the peak window']
     first_bad = next((x for x in span if dev[x] > PATH_TOL or vdev[x] > VEL_TOL), None)
     out.append('path: %d commands compared before the worst, max deviation %.1f units / %.1f u/s%s' % (
         len(span), max(dev[x] for x in span), max(vdev[x] for x in span),
@@ -296,35 +392,24 @@ def grade(rep, rig, start, rows):
     why = {}                          # report seq -> today's report decision for its error
     for mm in re.finditer(r'pe note \d+: prederr \d+ (\d+) [\d.]+[^\n]*\n[^\n]*pe note \d+: (not reported: [^\n]*)', txt):
         why[int(mm.group(1)) + shift] = mm.group(2)
-    at = [x for x in range(w, w + 4) if x in dev]          # what the rig's server did at the error
-    at_bad = [x for x in at if dev[x] > PATH_TOL or vdev[x] > VEL_TOL]
-    at_why = None
-    if len(at) < 2 or at_bad:
-        at_why = 'the rig\'s server did not do what the report\'s did at the error (%s)' % (
-            'compared %d of 4 commands' % len(at) if len(at) < 2 else
-            'command %d off by %.1f units / %.1f u/s' % (at_bad[0], dev[at_bad[0]], vdev[at_bad[0]]))
+    if first_bad is not None:
+        return 'CANNOT TELL', out + ['the replay left the recorded path before the error']
+    if any(dev[x] > PATH_TOL or vdev[x] > VEL_TOL for x in range(w, w + 4)):
+        return 'CANNOT TELL', out + ['the replay left the recorded path at the error']
     hits = sorted(((x, e) for x, e in errs if abs(x - w) <= 3 and e >= 8.0), key=lambda t: -t[1])
-    if hits and (first_bad is None or first_bad >= hits[0][0] - 1):
-        if at_why:
-            return 'CANNOT TELL', out + [at_why]
+    # Silence is not a negative control if the comparison ring saw the error.
+    # Allow for hundredth-unit rounding of the two origins and the log distance.
+    if (any(abs(measured[x] - e) > .03 for x, e in hits)
+            or any(measured[x] >= 8.03 and not any(h == x for h, _ in hits) for x in range(w - 3, w + 4))):
+        return 'CANNOT TELL', out + ['replay log and comparison ring disagree']
+    nf = re.findall(r'(\d+) name-filtered\)', txt)
+    if rep.get('start_name') is None and nf and int(nf[-1]) > 0:
+        return 'CANNOT TELL', out + ['unknown start name on a map with name-filtered triggers']
+    if hits:
         h, e = hits[0]
         v = 'REPRODUCED' + (' (smaller)' if e < 0.5 * worst else '') + \
             (' (expected: %s)' % why[h][len('not reported: '):] if h in why else '')
         return v, out + ['%.1f units at report command %d (report: %.1f at %d)' % (e, h, worst, w)]
-    if first_bad is not None:
-        warps = [x for x, _, imp in rows if imp >= 201 and x <= first_bad]
-        return 'CANNOT TELL', out + ['the replay left the recorded path before the error' +
-                                     (' (a warp op at report command %d is not replayed)' % warps[-1] if warps else '')]
-    if at_why:
-        return 'CANNOT TELL', out + [at_why]
-    nf = re.findall(r'(\d+) name-filtered\)', txt)
-    if rep.get('start_name') is None and nf and int(nf[-1]) > 0:
-        return 'CANNOT TELL', out + ['the player\'s name at the start is unknown and the map has %s name-filtered '
-                                     'triggers' % nf[-1]]
-    near = [x for x in range(w - 3, w + 4) if x in have]   # the report's own ring may skip some
-    if not done or len(near) < 5:
-        return 'CANNOT TELL', out + ['nothing measured at the worst command (%d of 7 rows around it%s)' % (
-            len(near), '' if done else ', replay unfinished')]
     return 'NOT REPRODUCED', out
 
 
@@ -343,12 +428,18 @@ def main():
     a = ap.parse_args()
     rep = parse(a.report)
     start, org, vel, rows = plan(rep, a)
-    warps = [(s, imp) for s, _, imp in rows if imp >= 201]
+    reasons = coverage(rep, rows)
+    if not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*', rep['map'] or ''):
+        raise SystemExit('CANNOT TELL: invalid or absent map')
     print('report %s: map %s, worst %.1f at %d, ping %s; replay %d..%d (%d rows) from %s vel %s' % (
         a.report.name, rep['map'], rep['worst'], rep['worst_seq'], rep['ping'], start, rows[-1][0], len(rows),
         ' '.join('%.1f' % x for x in org), ' '.join('%.1f' % x for x in vel)))
-    if warps:
-        print('note: warp ops in the span are not replayed:', warps[:6])
+    if rep['issues']:
+        print('integrity/coverage:', ', '.join(rep['issues']))
+    if reasons:
+        print('VERDICT CANNOT TELL:', ', '.join(reasons))
+        if not a.plan:
+            return
     if not a.rigroot:
         raise SystemExit('--rigroot is required')
     rig = a.rigroot / a.report.stem

@@ -24,6 +24,12 @@
 ### P2456 Smoother first visits on busy maps
 - Large solid props now get their collision shapes ready while the map loads instead of the first time you reach them. This removes a hitch of over 30 ms late in the bhop_canals route, in both renderers.
 
+### P2455 Complete movement reports and fewer snap-backs
+- Automatic movement mismatch reports now carry your game's full prediction history, so the snap-backs you report can be traced. They still send only with your online consent, and turning reports off cancels one in progress.
+- Maps with many filtered teleports, such as surf_lt_unicorn, now predict them on your side instead of leaving every filtered teleport to the server.
+- Lobbies resend your own position with every update, so one lost packet right after a reset, save load or teleport can no longer leave you a step behind.
+- GoldSrc movement now applies the lobby's speed cap at the start of each move the same way the lobby does, avoiding big corrections at extreme speed.
+
 ### P2454 Monolith bonus 4 launch height
 - Walking onto the start booster on surf_monolith bonus 4 now sends you about 15 units higher, matching the KSF runs. Horizontal exit speed stays at 1662.
 

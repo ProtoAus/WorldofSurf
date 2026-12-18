@@ -33,116 +33,45 @@ from pathlib import Path
 PI = "proto@192.168.1.102"
 PI_DIR = "/srv/nvme/ftesurf-server/game/ftesurf/data/prederr/"
 PI_RD_DIR = "/srv/nvme/ftesurf-ops/reportd-state/prederr/"     # P1554: reportd's <stem>.client halves
-RING_COLS = ("t seq px py pz sx sy sz pvx pvy pvz svx svy svz pground sground pmtype msec "
-             "pitch yaw roll fwd side up buttons").split()
-RING_V2_COLS = RING_COLS + "cmdvalid predvalid predpm seedseq seedcarry phasehit parts ticks".split()
-SV_COLS = "t rt kind seq msec piece off ox oy oz vx vy vz movetype onground impulse".split()
+
+# Also support -I and file-based test imports, where tools/ is not on sys.path.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import prederr_report as reports
+from prederr_report import RING_COLS, RING_V2_COLS, SV_COLS, err
 
 
 def clean(s):
     """A report is client-written: no terminal control bytes reach the screen."""
+    s = re.sub(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", "[redacted]", s)
     return "".join(c if c == "\t" or 32 <= ord(c) < 127 or ord(c) > 159 else "?" for c in s)
 
 
-def numrows(lines, cols):
-    rows = []
-    for line in lines:
-        f = line.split()
-        if len(f) != len(cols) or line.startswith("#"):
-            continue
-        try:
-            row = dict(zip(cols, map(float, f)))
-            if all(math.isfinite(v) for v in row.values()):
-                rows.append(row)
-        except ValueError:
-            continue
-    return rows
-
-
 def parse(text):
-    head, ctx, ring, sv = [], [], [], []
-    part = "head"
-    ring_version = 1
-    for line in text.splitlines():
-        if line.startswith("== context"):
-            part = "ctx"
-            continue
-        if line.startswith("== ring"):
-            part = "ring"
-            continue
-        if line.startswith("== server"):
-            if sv:
-                part = "tail"           # only the lobby's own section; a client chunk can spell it too
-                continue
-            part = "sv"
-            sv.append(line)
-            continue
-        if line.startswith("== "):
-            part = "tail"
-            continue
-        if part == "head":
-            head.append(line)
-        elif part == "ctx":
-            ctx.append(line)
-        elif part == "ring":
-            if line.startswith("FTESURF-PREDRING"):
-                head.append(line)
-                try:
-                    ring_version = int(line.split()[1])
-                except (ValueError, IndexError):
-                    ring_version = 0
-            elif line.startswith(("# engine ", "# command_identity ")):
-                head.append(line)
-            ring.append(line)
-        elif part == "sv":
-            sv.append(line)
-    cols = {1: RING_COLS, 2: RING_V2_COLS}.get(ring_version)
-    if cols is None:
-        head.append("unsupported ring schema %d" % ring_version)
-    return head, ctx, numrows(ring, cols) if cols is not None else [], sv
-
-
-def http_half(p):
-    """P1554: the client half reportd stored beside a lobby file (<stem>.client), past its own header; or None."""
-    c = p.with_suffix(".client")
-    if not c.is_file():
-        return None
-    text = c.read_text(encoding="utf-8", errors="replace")
-    i = text.find("\n== ")
-    return text[i + 1:] if text.startswith("FTESURF-PREDERR-CLIENT") and i >= 0 else None
+    r = reports.parse(text)
+    return r.head, r.ctx, r.rows, r.sv
 
 
 def load(path):
-    p = Path(path)
-    text = p.read_text(encoding="utf-8", errors="replace")
-    half = http_half(p) if text.startswith("FTESURF-PREDERR") else None
-    if half is not None and "\n== client\n" in text:
-        text = text.split("\n== client\n", 1)[0] + "\n== client\n" + half
-    if text.startswith("FTESURF-PREDRING"):
-        ctx = p.with_name(p.stem + "_ctx.txt")
-        ctx_text = ctx.read_text(encoding="utf-8", errors="replace") if ctx.exists() else ""
-        text = "== context\n" + ctx_text + "\n== ring\n" + text
-    elif text.startswith("FTESURF-PREDCTX"):
-        ring = p.with_name(p.stem[:-4] + ".txt")
-        text = "== context\n" + text + "\n== ring\n" + (ring.read_text(errors="replace") if ring.exists() else "")
-    return parse(text)
+    r = reports.load(path)
+    return r.head, r.ctx, r.rows, r.sv
 
 
-def provenance(head, ctx):
+def provenance(head, ctx, binding):
     """Allowlist diagnostics, never echo the lobby's account/address headers."""
     for prefix in ("FTESURF-PREDRING", "# engine ", "# command_identity ", "unsupported ring schema"):
         line = next((s for s in head if s.startswith(prefix)), None)
         if line:
             print("  " + clean(line))
-    reporter = next((s for s in ctx if s.startswith("reporter ")), None)
-    if reporter:
-        print("  " + clean(reporter))
-    binding = any(s == "# command_identity ack-seat-tag-v1" for s in head)
+    for prefix in ("reporter ", "capture ", "filters "):   # P2455: the capture's own binding and trigger filter load
+        line = next((s for s in ctx if s.startswith(prefix)), None)
+        if line:
+            print("  " + clean(line))
     if binding:
         print("  command identity: declared acknowledged move/local seat, sequence-tag checked (not attestation)")
     else:
         engine = next((s for s in head if s.startswith("# engine ")), "")
-        patch = re.search(r"patch-(\d+)", engine)
+        patch = re.search(r"patch-(\d{1,10})", engine)
         label = "pre-P1326 command identity not qualified" if patch and int(patch.group(1)) < 1326 else "command identity not qualified by this dump"
         print("  WARNING: " + label + "; timing/angles/movement/buttons may belong to another command")
     return binding
@@ -167,7 +96,7 @@ def gap_report(rows, wi):
     return prev
 
 
-def server_report(sv, rows, worst, prev):
+def server_report(sv, srows, worst, prev):
     """Observed command identities and delayed body samples in a frozen window."""
     if not sv:
         print("  server section absent; command receipt/execution unknown")
@@ -180,7 +109,6 @@ def server_report(sv, rows, worst, prev):
             print("  server counters (not window-local): " + clean(line))
         elif line.startswith("mark "):
             print("  server: " + clean(line))
-    srows = numrows(sv, SV_COLS)
     if not srows:
         print("  server rows: none in the section")
         return
@@ -224,10 +152,6 @@ def server_report(sv, rows, worst, prev):
             r["vx"], r["vy"], r["vz"], r["movetype"], r["onground"], r["impulse"]))
 
 
-def err(r):
-    return math.dist((r["px"], r["py"], r["pz"]), (r["sx"], r["sy"], r["sz"]))
-
-
 def print_comparison(r, mark, binding):
     inputs = "inputs" if binding and r.get("cmdvalid") == 1 else "inputs(unqualified)"
     print("   %s seq %5d err %8.2f  pred %9.1f %9.1f %9.1f  srv %9.1f %9.1f %9.1f  pvz %7.1f "
@@ -242,54 +166,46 @@ def print_comparison(r, mark, binding):
 
 
 def upload_verdict(path):
-    """P1552: what became of a lobby-stored report's client half, from the lobby's own end markers.
-    None for a client's local pair (nothing was uploaded)."""
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
-    if not text.startswith("FTESURF-PREDERR"):
-        return None
-    if "\n== client\n" not in text:
-        return "no client section: the lobby stopped before it"
-    sent = http_half(Path(path))
-    if sent is not None:
-        return "client half by http (%d KB, %s)" % (len(sent) // 1024, Path(path).with_suffix(".client").name)
-    half = text.split("\n== client\n", 1)[1]
-    if half.rstrip().endswith("== http"):
-        return "client half sent by http, but no .client file beside this one (fetch the folder again)"
-    # The lobby's marker is the file's last line; the lines before it are the client's own text, which could
-    # spell "== end" too (review), so only the last non-empty line counts.
-    lines = half.rstrip().splitlines()
-    last = lines[-1].rstrip("\r") if lines else ""
-    marker = re.match(r"^== (end|refused .*|abandoned .*)$", last)
-    body = "\n".join(lines[:-1]) if marker else half
-    size = "EMPTY" if not body.strip() else "%d KB" % (len(body) // 1024)
-    if marker and marker.group(1) == "end":
-        return "client half whole (%s)" % size
-    if marker:
-        return "client half %s, not whole: %s" % (size, clean(marker.group(1)))
-    return ("client half %s with no end line: a lobby from before P1552, a map change or a server crash"
-            % size)
+    return _delivery(reports.load(path))
+
+
+def _delivery(report):
+    return {'inline': 'client half whole (inline)', 'http': 'client half by http',
+            'missing': 'client half sent by http, but no matched .client file beside this one',
+            'incomplete': 'no completion marker; client half not confirmed',
+            'abandoned': 'client half abandoned, not whole',
+            'refused': 'client half refused, not whole'}.get(report.delivery)
 
 
 def triage(path, eps, window, around):
-    head, ctx, rows, sv = load(path)
+    report = reports.load(path)
+    head, ctx, rows, sv = report.head, report.ctx, report.rows, report.sv
     print("=" * 78)
-    print(path)
+    print(clean(str(path)))
     for line in head:
         if line.startswith(("utc ", "map ", "client ")):
             print("  " + clean(line))
-    verdict = upload_verdict(path)
+    verdict = _delivery(report)
     if verdict:
         print("  upload: " + verdict)
+    if report.issues:
+        print("  integrity/coverage: " + ", ".join(report.issues))
+    if report.mark_seq is not None:
+        print("  first mark (lobby): seq %d" % report.mark_seq)
+    if report.peak_seq is not None:
+        print("  reported peak: seq %d, %.2f units" % (report.peak_seq, report.peak))
     # P1552: this player's earlier uploads, from the client's notes (cl_prederr.qc PE_Note "upload ...")
     for line in [l for l in ctx if re.search(r"^\S+ \S+ upload\b", l)][-6:]:
         print("  earlier upload note: " + clean(line))
-    binding = provenance(head, ctx)
+    binding = provenance(head, ctx, report.binding)
     if not rows:
         print("  no valid ring rows for the declared schema; report not graded")
         return False
     print("  ring: %d rows, seq %d..%d, %.1f s" % (len(rows), rows[0]["seq"], rows[-1]["seq"],
                                                    rows[-1]["t"] - rows[0]["t"]))
-    worst = max(rows, key=err)
+    worst = report.ring_worst
+    if report.peak_seq is not None:
+        print("  retained ring maximum: seq %d, %.2f units" % (worst["seq"], err(worst)))
     if err(worst) <= eps:
         print("  no disagreement above eps %.3g in retained ring (largest %.3f units)" % (eps, err(worst)))
         print("  diagnostic snapshot only; errors outside these retained position comparisons are unknown")
@@ -299,12 +215,12 @@ def triage(path, eps, window, around):
         return True
     # The line the report was made for (header "client <stem> worst N seq S"), not an excused one
     # elsewhere in the ring (P1238).
-    m = next((re.search(r"worst [\d.]+ (?:at )?seq (\d+)", l) for l in head + ctx
-              if re.search(r"worst [\d.]+ (?:at )?seq \d+", l)), None)
-    if m:
-        named = [r for r in rows if r["seq"] == int(m.group(1))]
-        if named and err(named[0]) > eps:
+    named = [r for r in rows if r["seq"] == report.peak_seq]
+    if report.peak_seq is not None:
+        if len(named) == 1 and err(named[0]) > eps:
             worst = named[0]
+        elif len(named) != 1:
+            print("  reported peak missing or ambiguous; showing retained ring maximum instead")
     wi = rows.index(worst)
     first = wi
     while first > 0 and err(rows[first - 1]) > eps:
@@ -314,7 +230,7 @@ def triage(path, eps, window, around):
     print("  disagreement starts at seq %d (%d retained comparisons before the worst, eps %.1f)" % (
         rows[first]["seq"], wi - first, eps))
     prev = gap_report(rows, wi)
-    server_report(sv, rows, worst, prev if prev is not None else (rows[wi - 1] if wi else None))
+    server_report(sv, report.server_rows, worst, prev if prev is not None else (rows[wi - 1] if wi else None))
     print("  rows around the start:")
     for r in rows[max(0, first - around):min(len(rows), wi + around + 1)]:
         mark = "*" if r is worst else (">" if r is rows[first] else " ")
@@ -322,7 +238,7 @@ def triage(path, eps, window, around):
     lo, hi = rows[first]["seq"] - window * 70, worst["seq"] + 20
     print("  context (seq %d..%d):" % (lo, hi))
     for line in ctx:
-        m = re.match(r"([\d.]+) (\d+) (.*)", line)
+        m = re.match(r"([\d.]+) (\d{1,10}) (.*)", line)
         if m and lo <= int(m.group(2)) <= hi:
             print("    " + clean(line))
     return True
