@@ -503,8 +503,8 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_fail", "Watch the fall from the trigger side. 0 off, 1 failed runs and stages, 2 all teleports. Forced first person leaves a body without switching views.");
 	cvar_setdescription("cl_ragdoll_max", "Most crash bodies kept at once, from 1 to 16. Older ones go first. Lower is faster.");
 	cvar_setdescription("hud_crash_skip", "Any key or click leaves the crash camera and crash screen at once. 0 off, 1 on.");
-	cvar_setdescription("hud_tour_champcam", "When a tournament has its champion, your camera faces the winner and circles them while the card plays. 0 off, 1 on.");
-	cvar_setdescription("hud_tour_champcam_spin", "How fast the champion camera circles the winner, in degrees a second. 0 holds still; the mouse turns it either way.");
+	cvar_setdescription("hud_tour_champcam", "When a tournament has its champion, you spectate the winner in third person (SPACE changes the view), or as a server spectator your camera faces them while the card plays. 0 off, 1 on.");
+	cvar_setdescription("hud_tour_champcam_spin", "How fast the champion camera circles the winner when you watch as a server spectator, in degrees a second, until you move the mouse. 0 holds still. Players watch the winner through spectate instead.");
 	cvar_setdescription("hud_crash_hold", "The crash camera stays on your body until you press a key. 0 returns when the crash screen ends, 1 on.");
 	cvar_setdescription("cl_ragdoll_blood_max", "Most oil and blood splats kept at once, from 1 to 192. Older ones go first. Lower is faster.");
 	cvar_setdescription("cl_ragdoll_warm", "Testing: load the crash models, sounds and physics at map start so the first crash does not stutter. 0 off, 1 on.");

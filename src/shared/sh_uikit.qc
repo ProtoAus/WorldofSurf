@@ -542,6 +542,34 @@ float(string id, vector pos, vector sz, string label, float tsz, float style, fl
 	return enabled && sui_is_released(id);
 };
 
+// P2477 (Lex): the button a player has to press (Accept seat, Ready) wears a pulsing halo and a light running round its
+// edge, about 1.4 s a lap. Draw it just before the button.
+void(vector pos, vector sz, vector col) UK_CallGlow =
+{
+	local float t, k, i, g, per, s, d, w, h, r;
+	local vector at;
+	t = gettime();
+	k = 0.5 + 0.5 * sin(t * 4);
+	r = UK_ControlRadius(sz_y);
+	for (i = 1; i <= 3; i = i + 1)
+	{
+		g = i * (2 + 2 * k);
+		UK_Fill(pos - [g, g], sz + [2 * g, 2 * g], r + g, col, (0.16 - i * 0.04) * (0.55 + 0.45 * k));
+	}
+	w = sz_x + 4; h = sz_y + 4; per = 2 * (w + h);
+	s = (t * 0.7 - floor(t * 0.7)) * per;
+	for (i = 0; i < 28; i = i + 1)        // overlapping 5 px dots read as one streak
+	{
+		d = s - i * 3;
+		if (d < 0) d = d + per;
+		if (d < w) at = [d, 0];
+		else if (d < w + h) at = [w, d - w];
+		else if (d < 2 * w + h) at = [w - (d - w - h), h];
+		else at = [0, h - (d - 2 * w - h)];
+		UK_Fill(pos - '4.5 4.5 0' + at, '5 5 0', 2.5, col, 0.95 * (1 - i / 28));
+	}
+};
+
 // A boxed button, measured: `sz_x` is a floor. `primary` is the one that moves you forward (UK_GO).
 float(string id, vector pos, vector sz, string label, float tsz, float primary) UK_Button =
 {

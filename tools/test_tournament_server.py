@@ -227,9 +227,25 @@ void() TQ_TestFrame =
             "eliminated seat can practice during warmup");
     TQ_Test(av.alpha == 0.25 && av.pb_lk2_y == 64, "eliminated body publishes quarter alpha to both avatar paths");
     strunzone(tq_phase); tq_phase = strzone("countdown");
-    TQ_Test(!Tour_CanSurf(e), "eliminated seat cannot surf the scored countdown");
+    // P2477: with the game's spectate offered the knocked out keep a body (held on it by default), not a QW spectator.
+    TQ_Test(!Tour_CanSurf(e), "eliminated seat cannot surf the scored countdown without the game's spectate");
+    lobby_on = lobby_avatars = lobby_stream = TRUE;
+    TQ_Test(Tour_CanSurf(e), "eliminated seat keeps a ghost body through the scored countdown");
     strunzone(tq_phase); tq_phase = strzone("live"); tq_goat = time - 2; tq_live = TRUE;
-    TQ_Test(!Tour_CanSurf(e), "eliminated seat cannot surf the scored round");
+    TQ_Test(Tour_CanSurf(e), "eliminated seat keeps a ghost body through the scored round");
+    lobby_on = lobby_avatars = lobby_stream = FALSE;
+    TQ_Test(!Tour_CanSurf(e), "eliminated seat cannot surf the scored round without the game's spectate");
+    TQ_Test(!Tour_SpecTargetOK(e), "a scored round never offers a knocked-out player as a spectate target");
+    e.tq_role = 1; TQ_Test(Tour_SpecTargetOK(e), "a competitor is a spectate target in a scored round"); e.tq_role = 3;
+    e.tq_ghostround = 0; e.tq_specauto = tq_round; Tour_SpecEnded(e, "leave");
+    TQ_Test(e.tq_ghostround == tq_round, "leaving the automatic spectate is !play for the round");
+    e.tq_ghostround = 0; Tour_SpecEnded(e, "respawn");
+    TQ_Test(e.tq_ghostround == tq_round, "a respawn out of the spectate is !play too (no re-grab loop)");
+    e.tq_ghostround = 0; Tour_SpecEnded(e, "notarget"); Tour_SpecEnded(e, "tournament");
+    TQ_Test(!e.tq_ghostround, "the target leaving or a round reset keeps the player watching");
+    e.tq_specauto = 0; e.tq_ghostround = 0; Tour_SpecEnded(e, "leave");
+    TQ_Test(!e.tq_ghostround, "leaving a spectate this round did not start does not choose ghost");
+    TQ_Test(Tour_GhostOpt(e, FALSE) && !e.tq_ghostround, "!watch returns to the automatic spectate");
     queued = tq_qwrite; Tour_RunStart(e); Tour_Finished(e);
     TQ_Test(!e.tq_runround && tq_qwrite == queued, "ghost cannot score a tournament run");
     Tour_Disconnected(e);

@@ -873,11 +873,16 @@ void(vector scr) Tour_Draw =
 		if (serverkey("tournament_warmup") == "1" && serverkey("tournament_auto") != "0")
 		{
 			ready = (getplayerkeyvalue(player_localnum, "*tqready") == "1");
+			if (!ready) UK_CallGlow([x, y], [bw, 40], UK_StyleTint(UK_GO));      // P2477
 			if (Tour_Btn("tour_ready", [x, y], [bw, 40], ready ? "Unready" : "Ready", !ready, TRUE))
 				Tour_Ask(ready ? "unready" : "ready");
 		}
-		else if (Tour_Btn("tour_ready", [x, y], [bw, 40], ready ? "Ready" : "Ready on map", ready ? 0 : 1, !strcmp(tour_map, serverkey("map"))))
-			Tour_Ask("ready");
+		else
+		{
+			if (!ready && !strcmp(tour_map, serverkey("map"))) UK_CallGlow([x, y], [bw, 40], UK_StyleTint(UK_GO));
+			if (Tour_Btn("tour_ready", [x, y], [bw, 40], ready ? "Ready" : "Ready on map", ready ? 0 : 1, !strcmp(tour_map, serverkey("map"))))
+				Tour_Ask("ready");
+		}
 		x -= 10;
 	}
 	if (myplayer && phase == "live" && serverkey("tournament_overtime") == "1")
@@ -888,7 +893,10 @@ void(vector scr) Tour_Draw =
 	}
 	if (myplayer && phase == "lobby")
 	{
-		x -= bw; if (Tour_Btn("tour_accept", [x, y], [bw, 40], accepted ? "Accepted" : "Accept seat", accepted ? 0 : 1, !accepted)) Tour_Ask("accept"); x -= 10;
+		x -= bw;
+		if (!accepted) UK_CallGlow([x, y], [bw, 40], UK_StyleTint(UK_GO));
+		if (Tour_Btn("tour_accept", [x, y], [bw, 40], accepted ? "Accepted" : "Accept seat", accepted ? 0 : 1, !accepted)) Tour_Ask("accept");
+		x -= 10;
 	}
 	if (host && phase == "lobby") { x -= bw; if (Tour_Btn("tour_lock", [x, y], [bw, 40], "Lock roster", 1, TRUE)) Tour_Ask("lock"); x -= 10; }
 	line = tour_note;
@@ -996,7 +1004,8 @@ string(float remaining) Tour_NextStep =
 	// P2327: knocked out, a round can still be practised as a ghost (sv_tournament.qc Tour_GhostOpt).
 	if (myout && (Tour_PlayPhase() == "live" || Tour_PlayPhase() == "countdown"))
 	{
-		if (getplayerkeyvalue(player_localnum, "*spectator") == "1") return "You're out: watch, or type !play to practise this map as a ghost";
+		if (getplayerkeyvalue(player_localnum, "*spectator") == "1" || getstatf(STAT_FS_SPEC) != 0)     // P2477
+			return "You're out: watching. SPACE changes the view, ESC or !play to practise as a ghost";
 		return "Practising as a ghost: nothing counts. Type !watch to spectate";
 	}
 	if (Tour_PlayPhase() == "live")
@@ -1123,6 +1132,13 @@ float() Tour_HudActive =
 	return TRUE;
 };
 
+// P2477: a player still connecting has a name before *phash/*ahash (Tour_PlayerSlot) and *fsready; one whose name is a seat
+// nobody here fills is that seat's player, shown on it as "connecting" rather than a second row "spectating".
+float(float slot, string epoch) Tour_Connecting =
+{
+	return !Players_Ready(slot, epoch) || getplayerkeyvalue(slot, "*ahash") == "";
+};
+
 #define TOUR_HUD_ROWS 12
 void(vector scr) Tour_Hud =
 {
@@ -1130,6 +1146,8 @@ void(vector scr) Tour_Hud =
 	local float w, h, x, remaining, i, rows, rh, risk, big, n, dnf, lh1, lh2, pad, bigpx, scale, subpx;
 	local float j, hintn, titlen, slot, mine, face, rowh, inset, rdy;
 	local float watch, nspec, specs[TOUR_PLAYERS], total, k, out, seen[64], watched;
+	local float seatslot[TOUR_PLAYERS];
+	local string epoch;
 	local string line, title, name, tm, hint, who, phase, selflabel, role;
 	// Plain draws only: sui_begin empties sui's single hit-test list and sui_end clears the click and typing
 	// buffers, so an always-on bracket here broke every menu drawn after it (P1649 review). Hidden while
@@ -1158,8 +1176,10 @@ void(vector scr) Tour_Hud =
 	p = '16 8 0';
 	w = min(360, floor(scr_x / 3) - p_x - pad);
 	watch = (getplayerkeyvalue(player_localnum, "*spectator") == "1") ? stof(getplayerkeyvalue(player_localnum, "spectator_target")) - 1 : -1;
+	if (getstatf(STAT_FS_SPEC) > 0) watch = getstatf(STAT_FS_SPEC) - 1;     // P2477: the game's spectate (an entnum)
 	if (watch == player_localnum || watch < 0 || watch >= 64) watch = -1;
 	for (i = 0; i < 64; i += 1) seen[i] = FALSE;
+	epoch = serverkey("fs_historyepoch");
 	nspec = 0;
 	for (i = 0; i < tour_np && nspec < TOUR_PLAYERS; i += 1)
 	{
@@ -1167,6 +1187,20 @@ void(vector scr) Tour_Hud =
 		slot = Tour_PlayerSlot(argv(1));
 		if (slot >= 0 && slot < 64) seen[slot] = TRUE;
 		if (argv(3) == "spectator") { specs[nspec] = i; nspec += 1; }
+	}
+	for (k = 0; k < tour_hn; k += 1)        // P2477: then each unfilled seat claims its joining player
+	{
+		seatslot[k] = -1;
+		tokenize(bufstr_get(tour_players, tour_hrow[k]));
+		if (Tour_PlayerSlot(argv(1)) >= 0) continue;
+		name = strdecolorize(Tour_Text(argv(2), 256));
+		for (j = 0; j < 64; j += 1)
+			if (!seen[j] && getplayerkeyvalue(j, "name") != "" && Tour_Connecting(j, epoch))
+			if (!strcmp(strdecolorize(getplayerkeyvalue(j, "name")), name))
+			{
+				seatslot[k] = j; seen[j] = TRUE;
+				break;
+			}
 	}
 	for (i = 0; i < 64 && nspec < TOUR_PLAYERS; i += 1)
 		if (!seen[i] && getplayerkeyvalue(i, "name") != "") { specs[nspec] = -1 - i; nspec += 1; }   // here, not on the roster
@@ -1232,6 +1266,11 @@ void(vector scr) Tour_Hud =
 			rdy = (phase == "loading" && role == "player" && Tour_IsReady(argv(1), stof(argv(4))));
 			if (rdy) { colour = '0.45 1 0.55'; tm = "READY"; }
 			who = argv(1); slot = Tour_PlayerSlot(who);
+			if (slot < 0 && seatslot[k] >= 0)
+			{
+				slot = seatslot[k];
+				if (!rdy && role == "player" && stof(argv(8)) != 1) { colour = '0.6 0.66 0.78'; tm = "connecting"; }
+			}
 			name = strcat(ftos(i + 1), "  ", name);
 		}
 		else
@@ -1248,6 +1287,7 @@ void(vector scr) Tour_Hud =
 			{
 				slot = -1 - j; who = "";
 				name = UI_NameShow(strdecolorize(getplayerkeyvalue(slot, "name")), 0);
+				if (!Players_Ready(slot, epoch)) tm = "connecting";      // P2477 (an unlinked guest stays "spectating")
 			}
 		}
 		mine = ((who != "" && !strcmp(who, tour_me)) || (who == "" && slot == player_localnum));   // QC: = binds tighter than ||

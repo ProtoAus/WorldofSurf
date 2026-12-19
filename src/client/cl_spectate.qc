@@ -374,9 +374,13 @@ void() Spec_Leave =
 float(float dir) Spec_Step =
 {
 	local vector o, a, v;
-	local float from, i, s, e, bp, me;
+	local float from, i, s, e, bp, me, tq;
 
 	me = player_localnum;
+	// P2477: a scored tournament round (some *tqplayer) is watched through its competitors (sv SV_SpecTarget).
+	tq = FALSE;
+	for (i = 0; i < PL_MAXSLOT; i = i + 1)
+		if (getplayerkeyvalue(i, "*tqplayer") == "1") tq = TRUE;
 	from = me;
 	if (spc_stat > 0)
 		from = spc_stat - 1;
@@ -390,6 +394,8 @@ float(float dir) Spec_Step =
 		if (s == me)
 			continue;
 		if (getplayerkeyvalue(s, "name") == "")
+			continue;
+		if (tq && getplayerkeyvalue(s, "*tqplayer") != "1")
 			continue;
 		o = '0 0 0';  a = '0 0 0';  v = '0 0 0';  e = 0;
 		bp = Body_Pose(s, o, a, e, v);

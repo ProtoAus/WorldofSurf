@@ -31,6 +31,8 @@ float tq_warmbegan, tq_warmend, tq_warmfirst, tq_warmstartat;
 .float tq_skipvote, tq_warmready, tq_watchbuzzer, tq_watchretry;
 .float tq_readysaid;    // P2298: the warmup "has readied" line, at most once per 5 s a player
 .float tq_ghostround;   // P2327: the round a knocked-out player chose to surf as a ghost (!play); 0 none
+.float tq_specauto;     // P2477: the round Tour_AutoWatch put this knocked-out player on the game's spectate; 0 none
+.float tq_specnext;     // P2477: its next try (a refusal waits)
 float tq_live, tq_resultsat, tq_moving, tq_moveat, tq_arrived, tq_arrive_sent, tq_broken;
 string tq_ruleset, tq_kind, tq_profile;
 float tq_expected_tick;
@@ -139,14 +141,63 @@ void(entity e) Tour_Unhold =
 
 float() Tour_ScoredPhase = { return tq_phase == "countdown" || tq_phase == "live"; };
 
-/*P2327 (Lex, 14 Dec: knocked-out players "wanna play too ... play as a ghost if they want to practice"): spectating
-  still starts with each round's countdown, but a knocked-out player may take the round's map as a ghost (!play; !watch
-  to spectate again), as in warmup: role 3, so nothing they run scores (Tour_Finished counts role 1) and native tracking
-  never lands on them (*tqplayer is role 1's). The choice lasts that round only.*/
+/*P2327 (Lex, 14 Dec: knocked-out players "wanna play too ... play as a ghost if they want to practice"): a knocked-out
+  player may take the round's map as a ghost (!play; !watch to spectate again), as in warmup: role 3, so nothing they
+  run scores (Tour_Finished counts role 1) and native tracking never lands on them (*tqplayer is role 1's). The choice
+  lasts that round only.
+  P2477 (Lex, 19 Dec: the knocked-out spectate was "jittery and doesn't have third person and freecam"; !play and then
+  spectate was the one wanted): the QW spectator is gone for them. Through a scored round they keep a hidden ghost body,
+  and Tour_AutoWatch puts it on the game's own spectate of a competitor (cl_spectate.qc: SPACE first/third/free, mouse
+  buttons step). Their own ESC out of it is !play.*/
 float(entity e) Tour_CanSurf =
 {
 	if (e.tq_role == 3 && Tour_ScoredPhase() && tq_round > 0 && e.tq_ghostround == tq_round) return TRUE;
+	// "finished" too: the champion card puts every body on the winner's spectate (cl_tourfx.qc Tour_ChampCam).
+	// Without the game's spectate (no lobby avatars) the knocked out stay QW spectators, as before P2477.
+	if (e.tq_role == 3 && tq_round > 0 && (Tour_ScoredPhase() || tq_phase == "finished") && SV_SpecOffered()) return TRUE;
 	return e.tq_role == 1 || (e.tq_role == 3 && tq_phase == "loading" && tq_arrived);
+};
+
+float(entity e) Tour_AutoWatching = { return e.tq_role == 3 && e.run_sp_phase && e.tq_specauto == tq_round && tq_round > 0; };
+
+// Through a scored round's own competitors only, so the knocked out (hidden, no avatar) never come up as targets.
+float(entity t) Tour_SpecTargetOK =
+{
+	if (!tq_owned || !strlen(tq_id) || !Tour_ScoredPhase()) return TRUE;
+	return t.tq_role == 1;
+};
+
+// Every release (SV_SpecRelease). An exit the player made (ESC, a move, !r, a load, a replay...) is !play for the round;
+// the target leaving, a round reset or the server keep them watching (Tour_AutoWatch picks again).
+void(entity e, string why) Tour_SpecEnded =
+{
+	if (!tq_owned || e.tq_role != 3 || !Tour_ScoredPhase() || e.tq_specauto != tq_round || tq_round <= 0) return;
+	if (!strcmp(why, "notarget") || !strcmp(why, "tournament") || !strcmp(why, "server") || !strcmp(why, "rotate")
+		|| !strcmp(why, "drop") || !strcmp(why, "overtime ended") || !strcmp(why, "no racers remaining")) return;
+	if (e.tq_ghostround == tq_round) return;
+	e.tq_ghostround = tq_round;
+	Tour_Tell(e, "Practising as a ghost: nothing counts. !watch to spectate again.");
+};
+
+// Per packet (Tour_PreThink): one try every 2 s while there is nobody to watch; a refusal (SV_SpecStart says why,
+// once) makes them a ghost for the round rather than retrying. A spectate they started themselves counts as the watch.
+void(entity e) Tour_AutoWatch =
+{
+	local entity t;
+	if (e.tq_role != 3 || !Tour_ScoredPhase() || tq_round <= 0 || e.tq_ghostround == tq_round) return;
+	if (e.run_sp_phase) { e.tq_specauto = tq_round; return; }
+	if (time < e.tq_specnext) return;
+	e.tq_specnext = time + 2;
+	t = SV_SpecPick(e, 0);
+	if (!t) return;
+	if (e.run_t_state == TS_RUNNING) SV_TimerVoid(e, "tournament spectate");    // a ghost's run never counts
+	e.tq_specauto = tq_round;
+	SV_SpecStart(e, num_for_edict(t));
+	if (!e.run_sp_phase)
+	{
+		e.tq_ghostround = tq_round;
+		Tour_Tell(e, "Practising as a ghost for now. !watch to spectate.");
+	}
 };
 
 // !play / !watch from a knocked-out player during a round; FALSE leaves the words to their usual meaning.
@@ -154,8 +205,10 @@ float(entity e, float play) Tour_GhostOpt =
 {
 	if (!tq_owned || !strlen(tq_id) || e.tq_role != 3 || !Tour_ScoredPhase() || tq_round <= 0) return FALSE;
 	e.tq_ghostround = play ? tq_round : 0;
+	e.tq_specnext = 0;
+	if (play) SV_SpecRelease(e, "tournament");
 	Tour_Tell(e, play ? "You are a ghost on this round's map: practise all you like, nothing counts. !watch to spectate again."
-	                  : "Spectating. !play to practise this round's map as a ghost.");
+	                  : "Spectating. SPACE changes the view, ESC or !play to practise this round's map as a ghost.");
 	return TRUE;
 };
 
@@ -197,7 +250,8 @@ void(entity e, float restart) Tour_Play =
 		self = saved;
 	}
 	Lobby_AvatarGhost(e, e.tq_role == 3);
-	if (!e.lobby_av && cvar("lobby_enable") && cvar("lobby_avatars")) Lobby_AvatarSpawn(e);
+	if (Tour_AutoWatching(e)) { if (e.lobby_av) Lobby_AvatarFree(e); }   // P2477: a held watcher is not drawn
+	else if (!e.lobby_av && cvar("lobby_enable") && cvar("lobby_avatars")) Lobby_AvatarSpawn(e);
 };
 
 // The countdown's reset: no spectating, save-lock or replay pin carried into the round, and no running attempt.
@@ -249,6 +303,7 @@ void(entity e) Tour_Connected =
 	e.tq_role = e.tq_seenrev = e.tq_stream = e.tq_hold = 0;
 	e.tq_runround = e.tq_runstart = e.tq_best = e.tq_bound = e.tq_nojournal = e.tq_speccmd = e.tq_skipvote = 0;
 	e.tq_warmready = e.tq_watchbuzzer = e.tq_watchretry = e.tq_buzzround = 0;
+	e.tq_ghostround = e.tq_specauto = e.tq_specnext = 0;     // P2477
 	forceinfokey(e, "*tqready", "");
 	forceinfokey(e, "*tqwatch", "");
 	forceinfokey(e, "*tqplayer", "");
@@ -518,6 +573,7 @@ void() Tour_Clear =
 		if (kind != CLIENTTYPE_REAL) continue;
 		Tour_Unhold(e);
 		e.tq_buzzround = 0;
+		e.tq_ghostround = e.tq_specauto = e.tq_specnext = 0;     // P2477: a new match restarts its round numbers
 		forceinfokey(e, "*tqwatch", "");
 		forceinfokey(e, "*tqplayer", "");
 		Lobby_AvatarGhost(e, FALSE);
@@ -949,6 +1005,13 @@ void(int match, string envelope) Tour_Adopt =
 				e = edict_num(i); if (clienttype(e) == CLIENTTYPE_NOTACLIENT) break;
 				if (clienttype(e) != CLIENTTYPE_REAL) continue;
 				Tour_RefreshRole(e);
+				if (e.tq_role == 3)         // P2477: out of warmup's ghost, noclip or replay, onto the round's auto-watch
+				{
+					Tour_StartReset(e);
+					e.tq_ghostround = e.tq_specauto = e.tq_specnext = 0;
+					if (!stof(infokey(e, "*spectator"))) Tour_Play(e, TRUE);
+					continue;
+				}
 				if (e.tq_role != 1) continue;
 				Tour_StartReset(e);
 				Tour_Play(e, TRUE);
@@ -1448,6 +1511,7 @@ float(entity e) Tour_PreThink =
 		e.velocity = '0 0 0';
 		return TRUE;
 	}
+	Tour_AutoWatch(e);
 	return FALSE;
 };
 

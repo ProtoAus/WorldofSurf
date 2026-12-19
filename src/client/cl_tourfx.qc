@@ -136,6 +136,28 @@ void(vector c, string s, float px, vector rgb, float a, float base = 0) TFx_Text
 #define TFX_FULL 4
 string tfx_fullwho[TFX_FULL], tfx_fullpic[TFX_FULL];
 float tfx_fulln;
+// P2477 (Lex: the winner's "avatar cutout doesn't quite work"): a picture cut to the frame's rounded square. A square
+// drawpic left its corners outside the frame's arcs (the ring is 3 px, the arc's radius 0.22 px + 3). One convex fan;
+// a 2D polygon looks its image up as drawpic does (pr_csqc.c PR_R_PolygonShader -> R_RegisterPic).
+void(vector p, float px, string pic, float r, float a) TFx_RoundPic =
+{
+	local float i, k, ang;
+	local vector c, v;
+	r = bound(0, r, px * 0.5);
+	R_BeginPolygon(pic, DRAWFLAG_TWOSIDED, TRUE);
+	for (i = 0; i < 4; i += 1)
+	{
+		c = p + [(i == 0 || i == 3) ? px - r : r, (i < 2) ? px - r : r];
+		for (k = 0; k <= 6; k += 1)
+		{
+			ang = (i * 90 + k * 15) * (M_PI / 180);
+			v = c + [cos(ang), sin(ang)] * r;
+			R_PolygonVertex(v, [(v_x - p_x) / px, (v_y - p_y) / px], '1 1 1', a);
+		}
+	}
+	R_EndPolygon();
+};
+
 float(vector p, float px, string who, float a) TFx_FullPic =
 {
 	local float i, c;
@@ -161,7 +183,7 @@ float(vector p, float px, string who, float a) TFx_FullPic =
 	}
 	sz = drawgetimagesize(tfx_fullpic[i]);
 	if (sz_x <= 0) return FALSE;
-	drawpic(p, tfx_fullpic[i], [px, px], '1 1 1', a, 0);
+	TFx_RoundPic(p, px, tfx_fullpic[i], px * 0.22, a);
 	return TRUE;
 };
 
@@ -174,8 +196,9 @@ void(vector c, float px, string who, string name, vector col, float ring, float 
 	p = c - [px, px] * 0.5;
 	_sui_round_draw(p - [ring, ring], [px, px] + [ring, ring] * 2, px * 0.22 + ring, col, a);
 	if (who != "" && px > 80 && TFx_FullPic(p, px, who, a)) return;
-	if (who != "" && SteamPic_Draw(p, px, who, a)) return;
-	_sui_round_draw(p, [px, px], px * 0.5, SUI_THEME_CHIP, a);
+	l = (who != "") ? SteamPic_Of(who) : "";
+	if (l != "") { TFx_RoundPic(p, px, l, px * 0.22, a); return; }
+	_sui_round_draw(p, [px, px], px * 0.22, SUI_THEME_CHIP, a);       // the letter's tile is the frame's shape too
 	l = strtoupper(substring(strdecolorize(name), 0, 1));
 	if (l == "") l = "?";
 	drawstring(p + [(px - stringwidth(l, TRUE, [px * 0.5, px * 0.5])) * 0.5, px * 0.25], l, [px * 0.5, px * 0.5], SUI_THEME_DIM, a, 0);
@@ -455,7 +478,7 @@ void(vector scr, float t, float a) TFx_Champion =
   plays, a viewer's camera swings round to face the winner from the front, orbits them slowly (hud_tour_champcam_spin
   degrees a second) and the mouse turns it about them. A winner watching themselves keeps their own view (their own body
   is not drawn in first person); hud_tour_champcam 0 turns it off. Cosmetic: the view only, never input or movement.*/
-float tour_cam_on, tour_cam_yaw, tour_cam_pitch, tour_cam_slot, tour_cam_dist;
+float tour_cam_on, tour_cam_yaw, tour_cam_pitch, tour_cam_slot, tour_cam_dist, tour_cam_asked, tour_cam_still;
 vector tour_cam_eye, tour_cam_aim;
 float() Tour_ChampSlot =
 {
@@ -467,11 +490,22 @@ float() Tour_ChampSlot =
 	}
 	return -1;
 };
+float() Tour_ChampIsMe =
+{
+	local float i;
+	for (i = 0; i < tour_np; i += 1)
+	{
+		tokenize(bufstr_get(tour_players, i));
+		if (argv(3) == "player" && stof(argv(8)) == 1 && Tour_PlayerSlot(argv(1)) == player_localnum) return TRUE;
+	}
+	return FALSE;
+};
 float(float dx, float dy) Tour_ChampMouse =
 {
 	local float sens;
 	if (!tour_cam_on) return FALSE;
 	sens = cvar("sensitivity");
+	tour_cam_still = TRUE;              // P2477: your mouse stops the orbit's spin
 	tour_cam_yaw -= dx * cvar("m_yaw") * sens;
 	tour_cam_pitch = bound(-30, tour_cam_pitch + dy * cvar("m_pitch") * sens, 60);
 	return TRUE;     // turns the camera, not you
@@ -488,6 +522,22 @@ void() Tour_ChampCam =
 	}
 	slot = Tour_ChampSlot();
 	if (slot < 0 || slot == player_localnum) { tour_cam_on = FALSE; return; }
+	// P2477 (Lex, 19 Dec: "spectate the winner in third person while rotating the camera. Allow space bar to change
+	// modes and disable the spinning"): a viewer with a body watches the winner through the game's spectate, third
+	// person (mouse orbits, SPACE first/third/free, ESC leaves). The orbit below is a QW spectator's, and no longer spins.
+	if (getplayerkeyvalue(player_localnum, "*spectator") != "1")
+	{
+		tour_cam_on = FALSE;
+		if (tour_cam_asked != tour_evtat)
+		{
+			tour_cam_asked = tour_evtat;
+			// Not a co-champion (they keep their own view) nor anyone mid-run (the request would hold the run).
+			if (Tour_ChampIsMe() || Timer_Stat(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+			Spec_SetMode(SPM_THIRD);
+			if (getstatf(STAT_FS_SPEC) != slot + 1) Spec_Request(slot);
+		}
+		return;
+	}
 	b = Body_Find(slot);
 	if (!b) { tour_cam_on = FALSE; return; }
 	aim = b.pb_rorg + (FS_MovementProfileGoldSrc(serverkey("*movementprofile")) ? '0 0 10' : '0 0 46');
@@ -499,9 +549,10 @@ void() Tour_ChampCam =
 		tour_cam_pitch = 12;
 		tour_cam_aim = aim;
 		tour_cam_dist = 0;
+		tour_cam_still = FALSE;
 	}
 	dt = bound(0, clframetime, 0.1);
-	tour_cam_yaw += bound(-90, cvar("hud_tour_champcam_spin"), 90) * dt;
+	if (!tour_cam_still) tour_cam_yaw += bound(-90, cvar("hud_tour_champcam_spin"), 90) * dt;
 	tour_cam_aim += (aim - tour_cam_aim) * (1 - pow(0.0005, dt));     // follows a winner still moving, smoothly
 	makevectors([-tour_cam_pitch, tour_cam_yaw, 0]);
 	tracebox(tour_cam_aim, '-6 -6 -6', '6 6 6', tour_cam_aim - v_forward * 130, MOVE_NOMONSTERS, world);

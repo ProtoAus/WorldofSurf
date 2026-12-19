@@ -2353,6 +2353,8 @@ float(vector size, float draw, float textinside) MT_Actions =
 		{
 			x -= bw; n += 1;
 			if (draw)
+			if (mt_ok && !MT_Busy("accept")) UK_CallGlow([x, y], [bw, 40], UK_StyleTint(UK_GO));     // P2477
+			if (draw)
 			if (MT_Button("mt_accept", [x, y], [bw, 40], MT_Busy("accept") ? "Accepting..." : "Accept seat", host ? 0 : 1, mt_ok))
 				MT_Action("accept", mt_id, "-", "-", 0);
 			x -= 10;
@@ -2371,6 +2373,8 @@ float(vector size, float draw, float textinside) MT_Actions =
 		if (isplayer)
 		{
 			x -= bw; n += 1;
+			if (draw)
+			if (!MT_LocalFlag("ready", myready) && mt_ok && !MT_Busy("ready")) UK_CallGlow([x, y], [bw, 40], UK_StyleTint(UK_GO));
 			if (draw)
 			if (MT_Button("mt_ready", [x, y], [bw, 40], MT_LocalFlag("ready", myready) ? "Not ready" : "I'm ready", MT_LocalFlag("ready", myready) ? 0 : 1, mt_ok && !MT_Busy("ready")))
 				MT_Action("ready", mt_id, "-", "-", !myready);

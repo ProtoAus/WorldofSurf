@@ -6579,12 +6579,17 @@ void() SV_SpecPublish =
 	localcmd(sprintf("serverinfo fs_spec %g\n", on));
 };
 
+float(entity t) Tour_SpecTargetOK;     // sv_tournament.qc, P2477
+void(entity e, string why) Tour_SpecEnded;
+
 // Who may be watched: a connected player other than e, with a body.
 float(entity e, entity t) SV_SpecTarget =
 {
 	local float ct;
 
 	if (t == world || t == e || t.classname != "player")
+		return FALSE;
+	if (!Tour_SpecTargetOK(t))              // P2477: a scored tournament round is watched through its competitors
 		return FALSE;
 	ct = clienttype(t);
 	if (ct != CLIENTTYPE_REAL && ct != CLIENTTYPE_BOT)
@@ -6883,6 +6888,7 @@ void(entity e, string why) SV_SpecRelease =
 
 	if (!e.run_sp_phase)
 		return;
+	Tour_SpecEnded(e, why);                 // P2477: a knocked-out player's own exit is !play
 
 	rb = "";
 	if (e.origin != e.run_sp_org)
