@@ -199,12 +199,15 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	point = grip + dir * best;
 	// The tangent, not the attacker-to-target vector, determines the launch.
 	// A little follow-through and loft. Only the ragdoll gets this impulse.
-	speed = p.weapon == FS_WEAPON_ADMINSTICK ? 485 : (p.weapon == FS_WEAPON_BAT ? 415 : 340);
+	// P2464: the farther out along the shaft, the faster that point moves, so
+	// longer sticks kick harder: ~440 at the bat's tip, ~570 at the long
+	// stick's, ~730 at the lance's, ~220 at the hands.
+	speed = 58 * sqrt(best + STICK_HAND);
 	push = normalize(tangent + [dir_x, dir_y, 0] * 0.32) * speed + [0, 0, speed * 0.59];
 	Stick_Cue(p, victim, point);
 	Pose_SendCrash(victim, victim.origin + [0, 0, victim.mins_z], '0 0 0', push, speed, TRUE);
-	if (cvar("developer") >= 2) print(sprintf("stick: hit %g -> %g at %.3f yaw %.1f distance %.1f push %v\n",
-		num_for_edict(p), num_for_edict(victim), age, angle_y, best, push));
+	if (cvar("developer") >= 2) print(sprintf("stick: hit %g -> %g at %.3f yaw %.1f distance %.1f speed %.0f push %v\n",
+		num_for_edict(p), num_for_edict(victim), age, angle_y, best, speed, push));
 };
 
 vector(entity p) Stick_Chest = { return p.origin + [0, 0, p.maxs_z - 17]; };

@@ -326,6 +326,10 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/swing.wav'
     'ftesurf/sound/ragman/homerun.wav'
     'ftesurf/scripts/ragman.doll'
+    # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
+    'ftesurf/scripts/ragman_bat.doll'
+    'ftesurf/scripts/ragman_stick.doll'
+    'ftesurf/scripts/ragman_lance.doll'
     # P2251: authored descriptors and rigs only; cfg/quake_player.cfg is covered by $ShipGlobs.
     'ftesurf/models/wos_quake/avatar.md5'
     'ftesurf/models/wos_quake/crash.md5'

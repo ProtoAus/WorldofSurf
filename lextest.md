@@ -4,6 +4,10 @@
 
 - In the game's leaderboard for surf_monolith bonus 4, open the TAS tab and click Proto 23.985: it should play your slowed run. Do the same for medley bonus 4 and anubis stages 2 and 3. Then finish one new slowed run on a lobby and check its row plays straight away.
 
+## P2464 — bat in hand (next update)
+
+- In Bat Practice, stand still in third person and orbit with `freecam`: the bat should rest out over the right shoulder, clear of the helmet, and stay clear through a swing each way and the reset. Walk, run, jump and turn quickly: does it bounce and lag naturally, in first person too (`cl_viewweapon_bob` / `_sway` scale it)? Hit Sparky close in and with the long stick's or lance's tip: do far hits fly clearly farther? Get hit or crash while holding a bat: does it fly off and land on its own? On a surf map, ride a ramp each way and swing: one hand on the ramp, the bat in the other?
+
 ## P2457 — shouldered bat and baseball swing (next update)
 
 - In Bat Practice (or `bat`), stand still in first person: the bat should rest up by your right shoulder, not point forward. Swing a few times each way. Does it read as a real swing with follow-through, and does the reset look natural? Orbit with `freecam` and check the same from the front and side. Is the bat length right now (58 units), and the long stick (96)? Does the 0.72 s swing still feel snappy enough?

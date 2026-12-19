@@ -155,15 +155,91 @@ float(float t, float peak) RM_Pulse =
 // after the shoulders have moved. No carry-over from another held prop.
 void(entity e, float pitch) RM_SwingPose =
 {
-	local float age, turn, load;
+	local float age, turn, load, m, cross;
 	local vector angle, handle;
 	age = 0;
 	if (e.qp_weapon == e.rm_held && e.qp_shotat) age = cltime - e.qp_shotat;
 	angle = Stick_Pose(e.rm_held, age, e.rm_alt, pitch, handle, turn, load);
+	e.rm_swing_free = 1;
+	if (age > 0 && age < STICK_SWING) e.rm_swing_free = max(RM_Ease(1 - age / 0.04), RM_Ease((age - 0.5) / 0.2));
+	// P2464: with the right glove on the ramp, carry it on the left shoulder
+	// until the swing leaves and from its follow-through. The contact window
+	// keeps the shared pose that the server sweeps.
+	m = max(0, -e.rm_hold);
+	if (age > 0 && age < STICK_SWING) m *= max(RM_Ease(1 - age / 0.05), RM_Ease((age - 0.47) / 0.25));
+	if (m > 0)
+	{
+		if (e.rm_held == FS_WEAPON_ADMINSTICK)
+		{
+			angle_y -= 360 * floor((angle_y + 180) / 360);
+			angle_y *= 1 - m;
+			handle_y += (4 - handle_y) * m;
+			turn += (19 - turn) * m;
+		}
+		else
+		{
+			// Across the back only with the stick stood up and the hands out
+			// in front of the helmet (the same path as the shoulder switch).
+			cross = sin(3.141593 * m) * bound(0, (12 - handle_y) / 24, 1);
+			angle_y -= 360 * floor(angle_y / 360);
+			angle += ([-58, 160, 0] - angle) * m;
+			angle_x += (-84 - angle_x) * cross;
+			handle += ([5, 12, 3] - handle) * m + [9 * cross, 0, 0];
+			turn += (24 - turn) * m;
+			load *= 1 - m;
+		}
+	}
 	e.rm_swing_angles = angle;
 	e.rm_swing_handle = handle;
 	e.rm_swing_turn = turn;
 	e.rm_swing_load = load;
+};
+
+// P2464: the barrel's weight. A damped spring (3 Hz) on a point 30 units up
+// the shaft, kept relative to the body so speed costs nothing but a change
+// of speed (a jump, a landing, a stop) swings it, as does turning and the
+// step bounce. Returns the shaft in body axes, at most 14 degrees off.
+.vector rm_lagtip, rm_lagvel, rm_lagorg, rm_lagbody, rm_shaft;
+.float rm_lagat;
+vector(entity e, vector grip, vector axis) RM_SwingLag =
+{
+	local float dt, free, step;
+	local vector f, l, u, aim, base, tip, vel, dir;
+	dt = cltime - e.rm_lagat;
+	free = e.rm_swing_free;
+	makevectors(e.angles);
+	f = v_forward; l = -v_right; u = v_up;
+	aim = f * axis_x + l * axis_y + u * axis_z;
+	base = (f * grip_x + l * grip_y + u * grip_z) * e.scale;
+	tip = base + aim * 30;
+	if (dt <= 0 || dt > 0.1 || vlen(e.origin - e.rm_lagorg) > 64 || vlen(e.rm_lagtip - tip) > 24)
+	{
+		e.rm_lagtip = tip;
+		e.rm_lagvel = e.rm_lagbody = '0 0 0';
+	}
+	else
+	{
+		// Smooth the body's speed first: a remote body's interpolated
+		// origin steps between packets.
+		vel = e.rm_lagbody + ((e.origin - e.rm_lagorg) / dt - e.rm_lagbody) * (1 - pow(2.7182818, -dt / 0.05));
+		dir = e.rm_lagbody - vel;
+		if (vlen(dir) > 120) dir = normalize(dir) * 120;
+		e.rm_lagbody = vel;
+		e.rm_lagvel += dir;
+		// Semi-implicit steps short enough to stay stable at 10 fps.
+		for (step = ceil(dt / 0.02); step > 0; step -= 1)
+		{
+			e.rm_lagvel += ((tip - e.rm_lagtip) * 361 - e.rm_lagvel * 12) * (dt / ceil(dt / 0.02));
+			e.rm_lagtip += e.rm_lagvel * (dt / ceil(dt / 0.02));
+		}
+		e.rm_lagtip = tip + (e.rm_lagtip - tip) * free;
+		e.rm_lagvel *= free;
+	}
+	e.rm_lagat = cltime;
+	e.rm_lagorg = e.origin;
+	dir = normalize(e.rm_lagtip - base);
+	if (dir * aim < 0.97) dir = aim * 0.97 + normalize(dir - aim * (dir * aim)) * 0.2425;
+	return [dir * f, dir * l, dir * u];
 };
 
 // Both wrists aim at the same rigid handle, not at independent points on
@@ -171,11 +247,12 @@ void(entity e, float pitch) RM_SwingPose =
 // Place the centre of each glove on the handle, thumbs along the shaft.
 void(entity e) RM_SwingGrip =
 {
-	local vector a, b, grip, right, left, axis, side, up, ra, la, goal, d, pole;
-	local float skel, lance, i, load;
+	local vector a, b, grip, right, left, axis, side, up, ra, la, d, pole, reach;
+	local float skel, lance, i, load, hold;
 	skel = e.skeletonindex;
 	lance = (e.rm_held == FS_WEAPON_ADMINSTICK);
 	load = e.rm_swing_load;
+	hold = e.rm_hold;
 	a = skel_get_boneabs(skel, rm_arm + 3);
 	b = skel_get_boneabs(skel, rm_arm);
 	makevectors(e.rm_swing_angles);
@@ -186,6 +263,11 @@ void(entity e) RM_SwingGrip =
 	grip_z -= 17;
 	grip = grip * (1 / e.scale);
 	grip_z += (e.qp_ducked ? 45 * qp_rmduck : 62 * qp_rmstand) / e.scale - 24;
+	grip += e.rm_bob;
+	axis = RM_SwingLag(e, grip, axis);
+	side = normalize(side - axis * (side * axis));
+	up = crossproduct(axis, side);
+	e.rm_shaft = axis;
 	// Knuckles out. On the lance the rear hand pulls the butt into the
 	// pocket while the lead hand cups the shaft just behind the guard.
 	ra = normalize(-side - up * (lance ? 0.7 : 0.18));
@@ -193,25 +275,39 @@ void(entity e) RM_SwingGrip =
 	right = ra * 2.4 + axis * (lance ? -5.6 : 2.6);
 	left = la * 2.4 + axis * (lance ? 2.3 : -3.9);
 	// At steep pitches and while ducking, tuck the pair as one rigid unit
-	// rather than stretching a link or letting the outside glove slip.
+	// rather than stretching a link or letting the outside glove slip. A
+	// glove going to the ramp (rm_hold) lets go of the reach gradually.
+	reach_x = 21.85 + 40 * max(0, -hold);
+	reach_y = 21.85 + 40 * max(0, hold);
 	for (i = 0; i < 3; i += 1)
 	{
 		d = grip + right - a;
-		if (d * d > 21.85 * 21.85) grip += normalize(d) * 21.85 - d;
+		if (d * d > reach_x * reach_x) grip += normalize(d) * reach_x - d;
 		d = grip + left - b;
-		if (d * d > 21.85 * 21.85) grip += normalize(d) * 21.85 - d;
+		if (d * d > reach_y * reach_y) grip += normalize(d) * reach_y - d;
 		else break;
 	}
-	goal = grip + right;
 	pole = [-0.42, -1, (lance ? -1 : -0.65 + 0.75 * load)];
-	RM_Limb(skel, rm_arm + 3, qp_chest, 11, goal, pole);
-	RM_Rotate(skel, rm_arm + 5, rm_arm + 4, axis, ra);
-	grip = skel_get_boneabs(skel, rm_arm + 5) - right;
+	// The glove that keeps the stick goes first; the drawn shaft follows it.
+	if (hold < 0)
+	{
+		RM_Limb(skel, rm_arm, qp_chest, 11, grip + left, [-0.42, 1, (lance ? -1 : -0.6)]);
+		RM_Rotate(skel, rm_arm + 2, rm_arm + 1, axis, la);
+		grip = skel_get_boneabs(skel, rm_arm + 2) - left;
+		RM_Limb(skel, rm_arm + 3, qp_chest, 11, grip + right, pole);
+		RM_Rotate(skel, rm_arm + 5, rm_arm + 4, axis, ra);
+	}
+	else
+	{
+		RM_Limb(skel, rm_arm + 3, qp_chest, 11, grip + right, pole);
+		RM_Rotate(skel, rm_arm + 5, rm_arm + 4, axis, ra);
+		grip = skel_get_boneabs(skel, rm_arm + 5) - right;
+		RM_Limb(skel, rm_arm, qp_chest, 11, grip + left, [-0.42, 1, (lance ? -1 : -0.6)]);
+		RM_Rotate(skel, rm_arm + 2, rm_arm + 1, axis, la);
+	}
 	e.rm_grip = grip;
 	e.rm_point = e.rm_swing_angles + [0, e.angles_y, 0];
 	e.rm_support = TRUE;
-	RM_Limb(skel, rm_arm, qp_chest, 11, grip + left, [-0.42, 1, (lance ? -1 : -0.6)]);
-	RM_Rotate(skel, rm_arm + 2, rm_arm + 1, axis, la);
 };
 
 void(entity e, float pitch) RM_Grip =
@@ -359,14 +455,16 @@ void(entity e) RM_ShowProp =
 	makevectors(e.angles);
 	size = e.scale;
 	pos = e.origin + size * (v_forward * e.rm_grip_x - v_right * e.rm_grip_y + v_up * e.rm_grip_z);
-	makevectors(e.rm_point);
-	f = v_forward; l = -v_right; u = v_up;
 	if (Stick_IsWeapon(w))
 	{
+		// RM_SwingGrip's shaft, barrel lag included, in body axes.
+		f = v_forward * e.rm_shaft_x - v_right * e.rm_shaft_y + v_up * e.rm_shaft_z;
 		if (e != qp_self || qp_livecamera_dist) Stick_Draw(w, pos, f, 1, e.alpha);
 		v_forward = savef; v_right = saver; v_up = saveu;
 		return;
 	}
+	makevectors(e.rm_point);
+	f = v_forward; l = -v_right; u = v_up;
 	// The CSS guns face -Y; the portal props use opposite Z axes. Never
 	// mirror a mesh. RF_USEAXIS takes scale from the three basis vectors.
 	x = l; y = -f; z = u;
@@ -413,6 +511,142 @@ void(entity e) RM_ShowProp =
 		}
 	}
 	v_forward = savef; v_right = saver; v_up = saveu;
+};
+
+// P2464: a held stick leaves the hands in a crash and tumbles as its own
+// Box3D capsule: scripts/ragman_<bat|stick|lance>.doll, one body on the robot
+// rig's Hand_R with bone X along the shaft from the grip. It lasts as long
+// as the body it came from (crash scene, your doll, a pile-up body).
+#define RM_LOOSE_MAX 4
+entity rm_loose[RM_LOOSE_MAX];
+.entity rm_stick;
+
+void(float i) RM_LooseFree =
+{
+	local entity s;
+	s = rm_loose[i];
+	rm_loose[i] = world;
+	if (!s) return;
+	if (s.owner && !wasfreed(s.owner) && s.owner.rm_stick == s) s.owner.rm_stick = world;
+	QP_RemoteRemoveProp(s);
+};
+
+// body: the new doll or scene; live: the player's drawn body, whose last
+// pose (RM_SwingGrip) places the stick, or the resting key if it was not
+// drawn lately. Placed relative to the doll, which starts clear of the wall.
+void(entity body, entity live, float w, vector vel, vector normal, float force) RM_LooseThrow =
+{
+	local entity s;
+	local float i, slot, bone, turn, load;
+	local vector grip, dir, hand, f, r, u, spin, out, savef, saver, saveu;
+	local string rig;
+	if (!qp_ragman || !qp_mi || !body || !live || body.rm_stick || !Stick_IsWeapon(w) || !cvar("cl_ragdoll_gear")) return;
+	rig = w == FS_WEAPON_BAT ? "scripts/ragman_bat.doll" : (w == FS_WEAPON_ADMINSTICK ? "scripts/ragman_lance.doll" : "scripts/ragman_stick.doll");
+	if (!QP_Exists(rig)) return;
+	savef = v_forward; saver = v_right; saveu = v_up;
+	if (live.rm_held == w && cltime - live.rm_lagat < 0.25)
+	{
+		grip = live.rm_grip;
+		dir = live.rm_shaft;
+	}
+	else
+	{
+		makevectors(Stick_Pose(w, 0, 0, 0, hand, turn, load));
+		dir = v_forward;
+		grip = hand + [0, 0, 62 * qp_rmstand - 41];
+	}
+	makevectors(live.angles);
+	f = v_forward; r = v_right; u = v_up;
+	grip = body.origin + (f * grip_x - r * grip_y + u * grip_z) * live.scale;
+	dir = normalize(f * dir_x - r * dir_y + u * dir_z);
+	// Out of the doll's arm and chest capsules, and never into a wall.
+	out = grip - body.origin;
+	out_z = 0;
+	if (vlen(out) > 1) grip += normalize(out) * 4;
+	grip_z += 2;
+	tracebox(body.origin, '-2 -2 -2', '2 2 2', grip, MOVE_NOMONSTERS, world);
+	grip = trace_endpos;
+	traceline(grip, grip + dir * (Stick_Length(w) - STICK_HAND), MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_fraction < 1)
+	{
+		dir = '0 0 1';
+		traceline(grip, grip + dir * (Stick_Length(w) - STICK_HAND), MOVE_NOMONSTERS, world);
+	}
+	if (trace_startsolid || trace_fraction < 1) { v_forward = savef; v_right = saver; v_up = saveu; return; }
+	if (normal == '0 0 0') vel = vel * 0.8 + '0 0 40';
+	else
+	{
+		// As QP_Drop throws the Quake gun off a wall.
+		vel -= normal * min(0, vel * normal);
+		if (vlen(vel) > 225) vel = normalize(vel) * 225;
+		vel = vel * 0.68 + normal * (65 + 70 * force) + '0 0 50';
+	}
+	// End over end about the axis across the shaft and its travel.
+	spin = crossproduct(dir, vel);
+	if (vlen(spin) < 1) spin = crossproduct(dir, '0 0 1');
+	if (vlen(spin) < 0.01) spin = '1 0 0';
+	spin = normalize(spin) * 9 + dir * 2;
+	slot = 0;
+	for (i = 0; i < RM_LOOSE_MAX; i += 1)
+	{
+		if (!rm_loose[i]) { slot = i; break; }
+		if (rm_loose[i].qr_born < rm_loose[slot].qr_born) slot = i;
+	}
+	RM_LooseFree(slot);
+	s = spawn();
+	setmodelindex(s, qp_mi);
+	s.scale = 1;
+	setorigin(s, grip);
+	s.skeletonindex = skel_create(qp_mi, 1);
+	bone = gettagindex(s, "Hand_R");
+	r = crossproduct(dir, '0 0 1');
+	if (vlen(r) < 0.1) r = crossproduct(dir, '1 0 0');
+	r = normalize(r);
+	u = crossproduct(r, dir);
+	if (s.skeletonindex && bone > 0)
+	{
+		// The whole shaft orientation lives in the bone, not in mesh angles.
+		skel_set_bone(s.skeletonindex, bone, '0 0 0', dir, r, u);
+		if (QP_RagStart(s, rig, 0))
+		{
+			skel_ragupdate(s, sprintf("impulsebody stick %g %g %g %g %g %g", vel_x, vel_y, vel_z, spin_x, spin_y, spin_z), 0);
+			s.owner = body;
+			s.rm_held = w;
+			s.qr_born = cltime;
+			body.rm_stick = s;
+			rm_loose[slot] = s;
+			if (cvar("developer") >= 2) print(sprintf("stick: loose %g at %v along %v speed %.0f\n", w, grip, dir, vlen(vel)));
+			v_forward = savef; v_right = saver; v_up = saveu;
+			return;
+		}
+	}
+	QP_RemoteRemoveProp(s);
+	v_forward = savef; v_right = saver; v_up = saveu;
+};
+
+// Once per frame with the crash scenes (cl_main.qc), drawn like the held one.
+void(float visible) RM_LooseFrame =
+{
+	local float i, fade;
+	local entity s, body;
+	local vector grip, dir, savef, saver, saveu;
+	for (i = 0; i < RM_LOOSE_MAX; i += 1)
+	{
+		s = rm_loose[i];
+		if (!s) continue;
+		body = s.owner;
+		if (!body || wasfreed(body) || body.rm_stick != s || !qp_mi || !cvar("cl_ragdoll_enabled")) { RM_LooseFree(i); continue; }
+		if (!QP_RagPlace(s, 0, "Hand_R", Stick_Length(s.rm_held))) { RM_LooseFree(i); continue; }
+		// A frozen pile body (QP_PileSolidify) takes its settled stick along.
+		if (body.qpa_solid && !s.qpa_solid && skel_ragupdate(s, "still", 0)) s.qpa_solid = skel_ragupdate(s, "freeze", 0);
+		if (!visible || !Scene_InPVS(s, FALSE)) continue;
+		fade = body.alpha ? body.alpha : 1;
+		savef = v_forward; saver = v_right; saveu = v_up;
+		grip = QP_Tag(s, s.qpa_tag);
+		dir = v_forward;
+		Stick_Draw(s.rm_held, grip, dir, 1, fade);
+		v_forward = savef; v_right = saver; v_up = saveu;
+	}
 };
 
 // Approximate visual wall feedback on a confirmed event only. No gameplay

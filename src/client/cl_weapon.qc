@@ -889,6 +889,72 @@ vector(float w, float age, float alt, float pitch, __out vector handle, __out fl
 	return angle;
 };
 
+// P2464: weight in the hands, as RM_SwingLag gives the third-person stick: a
+// step bounce on the grip and a barrel that lags the view and any change of
+// speed (a jump, a landing, a stop). Scaled by cl_viewweapon_bob and _sway,
+// 1x at their 0.2 default; both ease out of the swing itself.
+vector wp_sticktip, wp_sticktipvel, wp_stickvel, wp_stickeye;
+float wp_stickat, wp_stickphase, wp_stickground;
+void(float age, __inout vector grip, __inout vector dir) WP_StickMotion =
+{
+	local float dt, speed, bob, sway, free, step, lift;
+	local vector vel, eye, base, aim, tip, kick, lag;
+	eye = getproperty(VF_ORIGIN);
+	vel = pmove_vel;
+	step = pmove_onground;
+	if (VM_IsMirroring())
+	{
+		vel = [getstatf(STAT_FS_VELOCITY), getstatf(STAT_FS_VELOCITY + 1), getstatf(STAT_FS_VELOCITY + 2)];
+		if (spc_hkok) vel = spc_hvel;
+		step = fabs(vel_z) < 1;
+	}
+	dt = cltime - wp_stickat;
+	wp_stickat = cltime;
+	free = 1;
+	if (age > 0 && age < STICK_SWING) free = max(RM_Ease(1 - age / 0.04), RM_Ease((age - 0.5) / 0.2));
+	bob = bound(0, VM_Cvar("cl_viewweapon_bob") / 0.2, 2) * free;
+	sway = bound(0, VM_Cvar("cl_viewweapon_sway") / 0.2, 2);
+	base = grip - eye;
+	aim = normalize(dir);
+	tip = base + aim * 30;
+	if (dt <= 0 || dt > 0.1 || vlen(eye - wp_stickeye) > 64 || vlen(wp_sticktip - tip) > 24)
+	{
+		wp_sticktip = tip;
+		wp_sticktipvel = '0 0 0';
+		wp_stickvel = vel;
+		wp_stickground = step;
+	}
+	else
+	{
+		// Two steps per 0.9 of travel at 320, as WP_Motion paces its bob.
+		speed = bound(0, vlen([vel_x, vel_y, 0]), 320);
+		wp_stickphase += dt * speed / 320;
+		wp_stickphase -= floor(wp_stickphase / 0.9) * 0.9;
+		wp_stickground += bound(-dt * 8, step - wp_stickground, dt * 8);
+		lift = 1.3 * speed / 320 * wp_stickground * bob;
+		makevectors(getproperty(VF_ANGLES));
+		base += v_up * (lift * 0.5 * (cos(wp_stickphase * 6.2831853 / 0.45) - 1)) + v_right * (lift * 0.5 * sin(wp_stickphase * 6.2831853 / 0.9));
+		tip = base + aim * 30;
+		kick = wp_stickvel;
+		wp_stickvel += (vel - wp_stickvel) * (1 - pow(2.7182818, -dt / 0.04));
+		kick -= wp_stickvel;
+		if (vlen(kick) > 120) kick = normalize(kick) * 120;
+		wp_sticktipvel += kick;
+		for (speed = ceil(dt / 0.02); speed > 0; speed -= 1)
+		{
+			wp_sticktipvel += ((tip - wp_sticktip) * 576 - wp_sticktipvel * 15.4) * (dt / ceil(dt / 0.02));
+			wp_sticktip += wp_sticktipvel * (dt / ceil(dt / 0.02));
+		}
+		wp_sticktip = tip + (wp_sticktip - tip) * free;
+		wp_sticktipvel *= free;
+	}
+	wp_stickeye = eye;
+	lag = normalize(wp_sticktip - base);
+	if (lag * aim < 0.985) lag = aim * 0.985 + normalize(lag - aim * (lag * aim)) * 0.1736;
+	grip = eye + base;
+	dir = normalize(aim + (lag - aim) * sway) * vlen(dir);
+};
+
 void(float w, float seq) WP_Stick =
 {
 	local float arc, side, lift, turn, load;
@@ -935,6 +1001,7 @@ void(float w, float seq) WP_Stick =
 		grip = eye + v_forward * (16 + 0.5 * handle_x) + v_right * (5 - handle_y) + v_up * (0.8 * handle_z - 12.8 + 32 * lift);
 		dir = v_forward * shaft_x - v_right * shaft_y + v_up * shaft_z;
 	}
+	WP_StickMotion(cltime - wp_animat, grip, dir);
 	Stick_Draw(w, grip, dir, w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6, 1);
 	v_forward = savef; v_right = saver; v_up = saveu;
 };

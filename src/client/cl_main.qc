@@ -2476,6 +2476,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	}
 	QP_RemoteFrame(!worldonly);
 	QP_PileFrame(!worldonly);
+	RM_LooseFrame(!worldonly);      // P2464: sticks thrown from the hands in those crashes
 	SrcDoll_Frame(!worldonly);      // P2309
 
 	/*

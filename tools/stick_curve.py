@@ -1,10 +1,11 @@
-"""Measure the bat/long-stick swing keys in src/shared/sh_defs.qc (P2457).
+"""Measure the bat/long-stick swing keys in src/shared/sh_defs.qc (P2457, P2464).
 
 python3 tools/stick_curve.py [--plot out.png]
 
 Prints the fastest turn of the shaft inside the contact window, which
-STICK_RATE must exceed (sv_stick.qc sizes its sweep steps from it), and the
-pose at a few ages. Mirrors Stick_Key / Stick_Spline / Stick_Frame.
+STICK_RATE must exceed (sv_stick.qc sizes its sweep steps from it), the
+closest the bat comes to the helmet, and the pose at a few ages. Mirrors
+Stick_Key / Stick_Spline / Stick_Frame.
 """
 import argparse
 import math
@@ -18,8 +19,8 @@ def load():
     text = SRC.read_text()
     consts = {k: float(v) for k, v in re.findall(r'#define (STICK_\w+) ([\d.]+)', text)}
     body = text[text.index('Stick_Key ='):text.index('Stick_Spline =')]
-    rows = re.findall(r'a = \[([^\]]+)\]; hand = \[([^\]]+)\]; body = \[([^\]]+)\]', body)
-    assert len(rows) == 9, len(rows)
+    rows = re.findall(r'(?:else )?(if \(([^{]*)\)|else) \{ a = \[([^\]]+)\]; hand = \[([^\]]+)\]; body = \[([^\]]+)\]', body)
+    assert len(rows) == 15, len(rows)
 
     def num(s):
         s = s.strip()
@@ -28,19 +29,28 @@ def load():
         if '+' in s:
             return sum(num(x) for x in s.split('+'))
         return float(s)
-    keys = [tuple([num(x) for x in part.split(',')] for part in row) for row in rows]
+    # Stick_Key's if/else chain: (condition, [pitch, yaw, time], hand, body), first match wins.
+    keys = [((cond or 'True').replace('&&', 'and').replace('||', 'or'),
+             *([num(x) for x in part.split(',')] for part in row)) for _, cond, *row in rows]
     return consts, keys
 
 
+def last(consts):
+    return int(consts['STICK_KEYS'])
+
+
 def key(keys, consts, k, alt):
-    a, hand, body = (list(v) for v in keys[0 if k >= 9 else k])
-    if k >= 9:
+    for cond, *values in keys:
+        if eval(cond.replace('STICK_KEYS', str(last(consts))), {}, {'k': k, 'alt': alt}):
+            a, hand, body = (list(v) for v in values)
+            break
+    if k >= last(consts):
         a[2] = consts['STICK_SWING']
-    if alt and 0 < k < 9:
+    if alt and 0 < k < last(consts):
         a[1] = 720 - a[1]
         hand[1] = -hand[1]
         body[0] = -body[0]
-    if (alt and k <= 0) or (not alt and k >= 9):
+    if (alt and k <= 0) or (not alt and k >= last(consts)):
         a[1] += 360
     return a, hand, body
 
@@ -57,7 +67,7 @@ def spline(a, b, c, d, t, td, s):
 def frame(consts, keys, age, alt, pitch=0.0):
     age = min(max(age, 0), consts['STICK_SWING'])
     k = 0
-    while k < 8 and age > key(keys, consts, k + 1, alt)[0][2]:
+    while k < last(consts) - 1 and age > key(keys, consts, k + 1, alt)[0][2]:
         k += 1
     p1 = key(keys, consts, k, alt)
     p2 = key(keys, consts, k + 1, alt)
@@ -66,7 +76,7 @@ def frame(consts, keys, age, alt, pitch=0.0):
     else:
         p0 = tuple(list(v) for v in p2)
         p0[0][2] = 2 * p1[0][2] - p2[0][2]
-    if k < 8:
+    if k < last(consts) - 1:
         p3 = key(keys, consts, k + 2, alt)
     else:
         p3 = tuple(list(v) for v in p1)
@@ -83,6 +93,27 @@ def frame(consts, keys, age, alt, pitch=0.0):
 def shaft(angle):
     p, y = math.radians(angle[0]), math.radians(angle[1])
     return [math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), -math.sin(p)]
+
+
+# Ragdoll Man in model units (tools/ragman.py): the grip's Z is the hand key + 21
+# (RM_SwingGrip at standing height), the helmet a 6.9 ball 38.6 up, leaning
+# forward about the hip with the swing's load (RM_LivePose). Bat radii follow
+# Stick_Draw. The arm IK can move the grip, so keep a margin.
+def gap(consts, keys, age, alt, length):
+    angle, hand, body = frame(consts, keys, age, alt)
+    grip = [hand[0], hand[1], hand[2] + 21]
+    d = shaft(angle)
+    lean = math.radians(2 + 9 * body[1])
+    head = [30.6 * math.sin(lean), 0, 8 + 30.6 * math.cos(lean)]
+    best, t = 1e9, -7.0
+    while t <= length - consts['STICK_HAND']:
+        radius = 1.65
+        if length == 58:
+            radius = 2.4 if t < -5 else 1.65 + 1.73 * min(1, max(0, (t - 14) / 8))
+        p = [g + x * t for g, x in zip(grip, d)]
+        best = min(best, math.dist(p, head) - 6.9 - radius)
+        t += 0.5
+    return best
 
 
 def main():
@@ -104,6 +135,11 @@ def main():
                 age += dt
     print(f'window {lo:.3f}-{hi:.3f} s; fastest shaft turn {worst:.0f} deg/s; STICK_RATE {consts["STICK_RATE"]:.0f}')
     assert worst < consts['STICK_RATE'], 'raise STICK_RATE'
+    for length in (58, 96):
+        low = min((gap(consts, keys, i / 500, alt, length), i / 500, alt)
+                  for alt in (0, 1) for i in range(int(consts['STICK_SWING'] * 500) + 1))
+        print(f'length {length}: closest to the helmet {low[0]:.1f} at {low[1]:.3f} s, alt {low[2]}')
+        assert low[0] > 1.5, 'the bat passes through the helmet'
     for alt in (0, 1):
         for age in (0, 0.08, 0.14, lo, 0.25, hi, 0.4, 0.48, 0.6, consts['STICK_SWING']):
             angle, hand, body = frame(consts, keys, age, alt)

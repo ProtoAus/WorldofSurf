@@ -21,6 +21,13 @@
 
 ## next
 
+### P2464 Bat in hand
+- The bat and long stick rest out over Ragdoll Man's right shoulder instead of poking into his head, and stay clear of it through the whole swing and back.
+- A hit kicks harder the farther out along the bat, stick or lance it lands. A tip hit with the long stick or lance sends you much farther than one near the hands.
+- Bats, sticks and lances bounce with each step, lag a little behind quick turns and dip when you land, in first and third person.
+- When someone holding one crashes or gets hit, it flies out of their hands and tumbles on its own.
+- On a ramp, Ragdoll Man braces against it with one hand, keeps the bat in the other and swings one-handed.
+
 ### P2460 Faster glass and ice on Vulkan
 - On Vulkan, glass, ice and waterfalls that bend the view behind them now cost much less to draw. surf_boreas, surf_pantheon and surf_tensor2 run smoother with fewer dips, and look exactly the same.
 

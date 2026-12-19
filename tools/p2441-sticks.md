@@ -19,12 +19,20 @@ The lengths are nominal straight reach from the body, not distances between
 player centres. You can clip a shoulder with the end of the barrel.
 
 Left click swings from right to left, right click the reverse. The bat and
-long stick rest on the right shoulder; right click switches shoulders while
-coiling. After 180 ms the server sweeps the weapon for 140 ms (P2457), not
-during the follow-through or recovery. A swing takes 0.72 s.
+long stick rest on the right shoulder; right click stands the stick up and
+switches shoulders before coiling. After 180 ms the server sweeps the weapon
+for 140 ms (P2457), not during the follow-through or recovery. A swing takes
+0.72 s. Riding a ramp, Ragdoll Man braces with the glove on the ramp side and
+holds the stick in the other, on that hand's shoulder, and swings one-handed
+(P2464, his look only; the server sweeps the same path either way).
 It checks the hull, then head, torso, arms and legs with simple hitboxes.
 These follow position, facing and duck height, not each client skin's animated
-bones. The first contact sends a **ragdoll** along the swing. The hitter
+bones. The first contact sends a **ragdoll** along the swing, faster the
+farther out along the shaft it lands: 58 x the square root of (contact
+distance + 14), so ~220 at the hands, ~440 at the bat's tip, ~570 at the long
+stick's and ~730 at the lance's (P2464), plus 0.59 of that upward. If the
+crashing player was holding a stick, it leaves their hands and tumbles on its
+own (cl_ragdoll_gear 0 hides it, as it hides held props). The hitter
 and nearby players see it too, but only the victim gets the crash camera.
 Move the mouse to orbit. After the first 0.4 seconds, press a new key or
 click to get back up. A held key doesn't count. Another hit can't restart

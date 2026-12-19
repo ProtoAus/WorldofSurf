@@ -69,6 +69,7 @@ void() QP_PileStatus;
 void(float handle) QP_TrackBlood;
 float(entity e, entity gun, entity axe, float pose, float peer) QP_KeepAftermath;
 float(entity e, float pose, string tag, float extent) QP_RagPlace;
+void(entity body, entity live, float w, vector vel, vector normal, float force) RM_LooseThrow; // cl_carry.qc
 // P2294: later files
 vector(float slot) Inv_Public;
 float(float slot) Inv_House;
@@ -135,6 +136,11 @@ float rm_local_side, rm_fly_alpha;
 .float rm_seat, rm_seated, rm_riding, rm_carve, rm_probe_at, rm_supported;
 .vector rm_contact;
 .float rm_ride_until, rm_brace, rm_contact_drop;
+// P2464 sticks: rm_hold is -1 when only the left glove holds, +1 only the right
+// (the other braces on the ramp); rm_bob is the hands' step bounce and
+// rm_swing_free (1 at rest) fades it and the barrel lag out of a swing.
+.float rm_hold, rm_swing_free;
+.vector rm_bob;
 .float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight, rm_grounded;
 .vector rm_probe_l, rm_probe_r, rm_ground_l, rm_ground_r, rm_normal_l, rm_normal_r;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)
@@ -1042,8 +1048,9 @@ void(entity doll, vector normal, vector velocity, float force, vector hit, float
 	{
 		// The server already chose the launch vector. Don't apply wall-slide
 		// damping; give the chest a little end-over-end rotation instead.
+		// P2464: a lance tip launches at ~850 (sv_stick.qc Stick_Sample).
 		carry = velocity;
-		if (vlen(carry) > 600) carry = normalize(carry) * 600;
+		if (vlen(carry) > 900) carry = normalize(carry) * 900;
 		slide = [carry_x, carry_y, 0];
 		chest = carry + slide * 0.28;
 		swing = crossproduct('0 0 1', carry) / 72;
@@ -1230,6 +1237,7 @@ void(float failed, float batted) QP_StartDoll =
 			qp_gun = QP_Drop(qp_doll, qp_pose, qp_gunmi, FALSE, qp_wallnormal, qp_wallvel, qp_wallforce);
 			qp_axe = QP_Drop(qp_doll, qp_pose, qp_axemi, TRUE, qp_wallnormal, qp_wallvel, qp_wallforce);
 		}
+		if (!qp_self.rm_tail) RM_LooseThrow(qp_doll, qp_self, getstatf(STAT_ACTIVEWEAPON), qp_wallvel, qp_wallnormal, qp_wallforce);
 		qp_dolls += 1;
 		if (cvar("hud_joke_debug")) print(sprintf("quake doll: spawned (ducked %g, scale %g)\n", qp_hitducked, qp_doll.scale));
 		if (!failed && !batted) Hats_KnockOff(player_localnum, qp_doll, '0 0 0', qp_wallvel, qp_wallnormal);

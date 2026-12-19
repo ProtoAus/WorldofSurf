@@ -445,7 +445,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	local vector fw, rt, up, hip, foot_l, foot_r, up_l, up_r, plane, brush;
 	local float low, walk, cycle, phase, duty, swing, shift, run, lean, skel, cheer, push, key;
 	local float air, rate, land, slope, twist, chest, forward, side, open, sway, reach;
-	local float melee, belt, plant;
+	local float melee, belt, plant, hold;
 	fw = v_forward; rt = v_right; up = v_up;
 	skel = e.skeletonindex;
 	plane = RM_Ramp(e, dt);
@@ -530,13 +530,20 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	belt = 0;
 	if (melee)
 	{
+		// The glove on the ramp side braces (RM_Skim); the other one holds.
+		hold = e.rm_carve ? (plane_y < 0 ? 1 : -1) * e.rm_brace : 0;
+		e.rm_hold += bound(-dt * 5, hold - e.rm_hold, dt * 5);
 		RM_SwingPose(e, pitch);
 		// Lower the seat as the weight transfers. The leg solver below
 		// still owns both soles, including on slopes and during a turn.
 		belt = e.rm_swing_turn * (0.19 + 0.23 * plant);
 		hip_y += belt * 0.115 * plant;
 		hip_z -= 2.6 * e.rm_swing_load * plant;
+		// The hands ride the step: down at each footfall (twice the hip's
+		// dip), across with the hips and into a landing.
+		e.rm_bob = [0, 0.9 * shift * (1 - air), -(1.2 + 1.3 * run) * swing * swing * (1 - air) - 3.5 * land * (1 - low)] * e.rm_swing_free;
 	}
+	else e.rm_hold = 0;
 	hip_z -= 1.4 * e.rm_bat_stance;
 	open += 9 * e.rm_bat_stance;
 	up_l = up_r = '0 0 1';

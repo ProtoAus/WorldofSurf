@@ -100,9 +100,11 @@ void(entity e, vector n) RM_Skim =
 	if (along * along > reach * reach) along = normalize(along) * reach;
 	goal = shoulder + n * depth + along;
 	weight = e.rm_brace * RM_Ease((25 - fabs(depth)) / 3);
-	// A bat or lance needs both grips. Other props can release the left
-	// glove to brace. The boot is independent on both sides.
-	if (e.rm_held && (side < 0 || Stick_IsWeapon(e.rm_held))) weight = 0;
+	// Other props can release the left glove to brace. P2464: a stick moves
+	// to the glove off the ramp (rm_hold), so either side can brace. The
+	// boot is independent on both sides.
+	if (Stick_IsWeapon(e.rm_held)) weight *= bound(0, side * e.rm_hold, 1);
+	else if (e.rm_held && side < 0) weight = 0;
 	if (weight > 0)
 	{
 		RM_Limb(e.skeletonindex, upper, qp_chest, 11, palm + (goal - palm) * weight, [-0.8, side * 0.25, -1]);

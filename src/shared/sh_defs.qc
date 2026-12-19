@@ -169,25 +169,35 @@ vector(float w, float yaw) Stick_Handle =
 // back, like a batter waiting for the pitch. Key k returns [pitch (negative
 // is up), yaw left of the look (unwrapped), time]; hand is the grip from the
 // chest (forward, left, up); body is [chest turn, load, share of the view
-// pitch]. Coil, launch with the barrel lagging, a flat contact arc (keys 3-5,
-// the server's window), follow-through over the left shoulder, then a reset
-// behind the head. Right click mirrors keys 1-8: the batter switches
-// shoulders while coiling, so both strokes end where the next one starts.
+// pitch]. Coil, launch with the barrel lagging, a flat contact arc (keys 4-6,
+// the server's window), follow-through over the left shoulder, then the bat
+// stands up and crosses in front of the face back to the right shoulder.
+// Right click mirrors keys 1 to STICK_KEYS - 1 but has its own shoulder
+// switch: up, across in front, down into the coil, and it finishes on the
+// right shoulder. P2464: the barrel never crosses behind the helmet
+// (tools/stick_curve.py checks the gap).
+#define STICK_KEYS 11
 vector(float k, float alt, __out vector hand, __out vector body) Stick_Key =
 {
 	local vector a;
-	if (k <= 0 || k >= 9) { a = [-60, 162, 0]; hand = [6, -9, 4]; body = [-26, 0, 0]; }
-	else if (k == 1) { a = [-55, 182, 0.08]; hand = [2, -11, 6]; body = [-36, 0.25, 0]; }
-	else if (k == 2) { a = [-28, 240, 0.14]; hand = [8, -8, -1]; body = [-30, 0.6, 0.5]; }
-	else if (k == 3) { a = [-9, 285, STICK_WINDUP]; hand = [12, -5, -3]; body = [-18, 0.75, 1]; }
-	else if (k == 4) { a = [-2, 360, 0.25]; hand = [14, 0, -3]; body = [8, 0.85, 1]; }
-	else if (k == 5) { a = [-8, 435, STICK_WINDUP + STICK_DRIVE]; hand = [12, 6, -2]; body = [32, 0.7, 1]; }
-	else if (k == 6) { a = [-32, 510, 0.4]; hand = [6, 9, 3]; body = [48, 0.45, 0.4]; }
-	else if (k == 7) { a = [-50, 550, 0.48]; hand = [1, 9, 7]; body = [54, 0.25, 0]; }
-	else { a = [-52, 553, 0.53]; hand = [1, 9, 7]; body = [52, 0.2, 0]; }
-	if (k >= 9) a_z = STICK_SWING;
-	if (alt && k > 0 && k < 9) { a_y = 720 - a_y; hand_y = -hand_y; body_x = -body_x; }
-	if ((alt && k <= 0) || (!alt && k >= 9)) a_y += 360;
+	if (k <= 0 || k >= STICK_KEYS) { a = [-58, 200, 0]; hand = [5, -12, 3]; body = [-24, 0, 0]; }
+	else if (alt && k == 1) { a = [-86, 175, 0.05]; hand = [12, 7, 6]; body = [20, 0.1, 0]; }
+	else if (alt && k == 2) { a = [-84, 200, 0.1]; hand = [12, -8, 5]; body = [-10, 0.3, 0.2]; }
+	else if (k == 1) { a = [-55, 206, 0.05]; hand = [3, -12.5, 4]; body = [-30, 0.12, 0]; }
+	else if (k == 2) { a = [-48, 218, 0.1]; hand = [2, -13, 5]; body = [-34, 0.3, 0]; }
+	else if (k == 3) { a = [-28, 240, 0.14]; hand = [8, -8, -1]; body = [-30, 0.6, 0.5]; }
+	else if (k == 4) { a = [-9, 285, STICK_WINDUP]; hand = [12, -5, -3]; body = [-18, 0.75, 1]; }
+	else if (k == 5) { a = [-2, 360, 0.25]; hand = [14, 0, -3]; body = [8, 0.85, 1]; }
+	else if (k == 6) { a = [-8, 435, STICK_WINDUP + STICK_DRIVE]; hand = [12, 6, -2]; body = [32, 0.7, 1]; }
+	else if (k == 7) { a = [-32, 510, 0.4]; hand = [6, 9, 3]; body = [48, 0.45, 0.4]; }
+	else if (k == 8) { a = [-52, 515, 0.47]; hand = [1, 11, 7]; body = [54, 0.25, 0]; }
+	else if (alt && k == 9) { a = [-55, 518, 0.54]; hand = [3, 11, 5]; body = [30, 0.1, 0]; }
+	else if (alt) { a = [-57, 519, 0.62]; hand = [4, 11.5, 4]; body = [26, 0.05, 0]; }
+	else if (k == 9) { a = [-86, 540, 0.54]; hand = [11, 8, 7]; body = [40, 0.15, 0]; }
+	else { a = [-85, 600, 0.62]; hand = [14, -6, 6]; body = [0, 0.1, 0]; }
+	if (k >= STICK_KEYS) a_z = STICK_SWING;
+	if (alt && k > 0 && k < STICK_KEYS) { a_y = 720 - a_y; hand_y = -hand_y; body_x = -body_x; }
+	if ((alt && k <= 0) || (!alt && k >= STICK_KEYS)) a_y += 360;
 	return a;
 };
 // Cubic Hermite from b to c with finite-difference tangents over the outer
@@ -219,7 +229,7 @@ vector(float w, float age, float alt, float pitch, __out vector hand, __out vect
 		return angle;
 	}
 	age = bound(0, age, STICK_SWING);
-	for (k = 0; k < 8; k += 1)
+	for (k = 0; k < STICK_KEYS - 1; k += 1)
 	{
 		a2 = Stick_Key(k + 1, alt, h2, b2);
 		if (age <= a2_z) break;
@@ -228,7 +238,7 @@ vector(float w, float age, float alt, float pitch, __out vector hand, __out vect
 	a2 = Stick_Key(k + 1, alt, h2, b2);
 	if (k > 0) a0 = Stick_Key(k - 1, alt, h0, b0);
 	else { a0 = a2; h0 = h2; b0 = b2; a0_z = 2 * a1_z - a2_z; }
-	if (k < 8) a3 = Stick_Key(k + 2, alt, h3, b3);
+	if (k < STICK_KEYS - 1) a3 = Stick_Key(k + 2, alt, h3, b3);
 	else { a3 = a1; h3 = h1; b3 = b1; a3_z = 2 * a2_z - a1_z; }
 	s = (age - a1_z) / (a2_z - a1_z);
 	hand = Stick_Spline(h0, h1, h2, h3, [a0_z, a1_z, a2_z], a3_z, s);

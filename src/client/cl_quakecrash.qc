@@ -229,6 +229,7 @@ float(entity e) QP_RemoteStart =
 		e.qr_gun = QP_Drop(e, e.qr_pose, qp_gunmi, FALSE, e.qr_normal, e.qr_vel, force);
 		e.qr_axe = QP_Drop(e, e.qr_pose, qp_axemi, TRUE, e.qr_normal, e.qr_vel, force);
 	}
+	if (live) RM_LooseThrow(e, live, live.rm_held, e.qr_vel, e.qr_normal, force);   // P2464
 	if (cvar("hud_joke_debug")) print(sprintf("quake crash peer: ragdoll spawned for slot %g\n", e.qr_slot));
 	if (e.qr_normal != '0 0 0')
 	{
