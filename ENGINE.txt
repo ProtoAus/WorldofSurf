@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2468: GoldSrc 250fps / CS 1.6 list every GoldSrc map (All mode, name-based chips, local imports), a GoldSrc map no lobby takes plays locally on sv_goldsrcprofile (menu only; no engine pin, protocol or qcbuild change).
 # P2466: portal share guests keep their own gun gates beside the shared pair; FTESURF_PORTAL_SHARE_OWN (server engine; the QC falls back on older ones). No qcbuild change.
 # P2462: teleport gates sent as each player's command saw them (server QC); prederror counters, filter index cache (CSQC, works on older engines); cs16 native parts in prediction (client). No qcbuild change.
 # P2463: Vulkan sun shadows from your own body, other players, non-Source models and skinned Source props (client engine). No qcbuild change.

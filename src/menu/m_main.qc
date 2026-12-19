@@ -271,6 +271,7 @@ string(float row) Mgs_Show;
 float() Mgs_CanImport;
 float(float width, float y) Mgs_ImportStrip;
 float(float row) Mgs_Cat;
+float(float row) Mgs_Bits;       // P2468: every Mode chip a GoldSrc row is listed under
 float(string id) Mgs_Find;
 float(string id) Mgs_Installed;
 string(float row) Mgs_Kind;
@@ -1416,6 +1417,10 @@ float(float cat) ui_cat_bit =
 };
 
 #define FS_MODES_DEFAULT  1
+#define UI_MODES_ALL      511   // P2468: every category bit, GC_SURF..GC_OTHER
+
+// P2468: GoldSrc 250fps, CS 1.6 and Default's GoldSrc library offer an All chip, and start on it.
+float() ui_all_modes = { return ms_race == 1 || ms_race == 3 || (!ms_race && ms_srcf == SRC_BIT_GS); };
 
 // Switching rulesets or browsing local GoldSrc imports doesn't overwrite the Source preference.
 float() ui_modes_eff =
@@ -3505,7 +3510,7 @@ float(float row) ui_sort_rank =
 float(float row) ui_race_keep =
 {
 	local string n;
-	if (Mgs_Row(row)) return (ms_race == 1 || ms_race == 3) && !Mgs_Local(row) && !Mgs_Gx(row);
+	if (Mgs_Row(row)) return (ms_race == 1 || ms_race == 3) && !Mgs_Gx(row);    // P2468: local imports play here
 	n = strtolower(bufstr_get(ms_name, row));
 	if (ms_race == 1) return substring(n, 0, 5) == "bhop_" || n == "agtricks";
 	if (ms_race == 3) return substring(n, 0, 5) == "surf_" || bufstr_get(ms_dl_surf, row) == "1";
@@ -3534,7 +3539,8 @@ void() ui_refilter =
 	// All includes matching GoldSrc courses. Skip the GoldSrc tail for
 	// Source-only libraries and modes with no GoldSrc entries.
 	float gsl = (ms_srcf == SRC_BIT_GS);
-	float mixed = (!ms_srcf && (modes & (ui_cat_bit(GC_BHOP) | ui_cat_bit(GC_CLIMB))));
+	// P2468: the GoldSrc gamemodes reach their tail from every chip (Surf lists surf/slide-named maps).
+	float mixed = (!ms_srcf && (ms_race == 1 || ms_race == 3 || (modes & (ui_cat_bit(GC_BHOP) | ui_cat_bit(GC_CLIMB)))));
 	float i1 = (gsl || mixed) ? ms_count : Mgs_First();
 
 	for (float i = gsl ? Mgs_First() : 0; i < i1; i++)
@@ -3547,9 +3553,10 @@ void() ui_refilter =
 		if (!ms_race && cat == GC_AHOP && ui_coast(i)) cat = GC_BHOP;
 		if (!gs && ms_race == 1) cat = GC_BHOP;
 		if (!gs && ms_race == 3) cat = GC_SURF;
-		if (gs && cat == GC_OTHER) cat = GC_BHOP;
+		// P2468: a GoldSrc row is under every chip its kind or its name names (Mgs_Bits).
+		float bits = gs ? Mgs_Bits(i) : ui_cat_bit(cat);
 		// The legacy ui_goldsrc test command can still ask for every kind.
-		if ((ms_race || !gsl || modes) && !(modes & ui_cat_bit(cat))) continue;
+		if ((ms_race || !gsl || modes) && !(modes & bits)) continue;
 		if (gsl && Mgs_InstalledOnly() && bufstr_get(ms_have, i) != "1") continue;
 		// Ordinary play folds variants; race boards and joins name the exact build.
 		if (!ms_race)
@@ -4079,7 +4086,7 @@ void() ui_maplist_changed =
 float(float m) ui_modes_sane =
 {
 	// Keep the existing Surf/Bhop values; combined legacy masks still migrate to Surf.
-	if (m == 2 || m == 32 || m == 4) return m;
+	if (m == 2 || m == 32 || m == 4 || m == UI_MODES_ALL) return m;
 	return FS_MODES_DEFAULT;
 };
 
@@ -4656,7 +4663,8 @@ void(float eventmax) ui_launch_mode =
 		return;
 	}
 
-	if (race != "")
+	// P2468: GoldSrc courses are untimed online, so one no lobby is asked for plays locally instead.
+	if (race != "" && !Mgs_Row(ms_selected))
 	{
 		if (ms_consent < FS_TERMS_ONLINE) menu_screen = SCREEN_TERMS;
 		ui_st_result("This gamemode needs an online lobby and online consent", -1);
@@ -5426,6 +5434,19 @@ void() ui_join_tick =
 	*/
 	if (Lob_JoinRace() != "")
 	{
+		// P2468: a GoldSrc map no lobby takes plays here instead.  On sv_goldsrcprofile, which the menu cannot
+		// set (CVAR_NOTFROMSERVER refuses menu cvar_set and localcmd alike), so the line names it.
+		if (Mgs_Find(mapname) >= 0)
+		{
+			ui_st_result(sprintf("No lobby: %s -- playing locally, %s movement", st == LJ_READY ?
+			             "the directory offered a server this build will not join" : Lob_JoinWhy(),
+			             cvar_string("sv_goldsrcprofile")), -1);
+			print(sprintf("^3online:^7 %s plays locally on sv_goldsrcprofile %S (set cs16 for CS 1.6 movement)\n",
+			              mapname, cvar_string("sv_goldsrcprofile")));
+			ui_launch_local(mapname);
+			Lob_JoinClear();
+			return;
+		}
 		ui_st_result(st == LJ_READY ? "The directory offered a server this build will not join" :
 		             sprintf("No lobby: %s", Lob_JoinWhy()), -1);
 		Lob_JoinClear();
@@ -8136,7 +8157,17 @@ void(float group, float f) ui_filter_tip =
 	local string id;
 	id = ui_filter_id(group, f);
 	if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
-	if (group == 1 && f == FS_NMODES) sui_tooltip_for(id, "Search all Default modes: Surf, Bhop and Climb/KZ.", 2);
+	if (group == 1 && f == FS_NMODES)
+	{
+		if (!ui_all_modes()) sui_tooltip_for(id, "Search all Default modes: Surf, Bhop and Climb/KZ.", 2);
+		else if (ms_race == 1) sui_tooltip_for(id, "Every 250fps map: Source Bhop and every GoldSrc map (Half-Life, AG and CS 1.6).", 2);
+		else if (ms_race == 3) sui_tooltip_for(id, "Every CS 1.6 map: Source Surf and every GoldSrc map (Half-Life, AG and CS 1.6).", 2);
+		else sui_tooltip_for(id, "Every GoldSrc map: Half-Life, AG and CS 1.6.", 2);
+	}
+	else if (group == 1 && ui_all_modes() && f != 2)
+		sui_tooltip_for(id, f == 0 ? "Surf, and GoldSrc maps with surf or slide in their name." :
+		                (f == 1 ? "Bhop: GoldSrc maps the catalogue calls bhop, or with hop or bunny in their name." :
+		                 "Climb/KZ: GoldSrc maps the catalogue calls kz, or with kz, climb or kreedz in their name."), 2);
 	if (group == 2 && f == 3) sui_tooltip_for(id, "Half-Life 1, Adrenaline Gamer and CS 1.6 bhop and kz maps. No tiers, zones or pictures yet.", 2);
 	else if (group == 2 && f == 0) sui_tooltip_for(id, "All libraries supported by this mode and ruleset.", 2);
 	else if (group == 2) sui_tooltip_for(id, "Momentum Mod's maps, or CS:S maps: by catalogue, not by folder.", 2);
@@ -8167,7 +8198,7 @@ float(float width, float y, float shortpanel) ui_map_filters =
 		if (group == 0 && x > 16) { x = 16; y += pitch; }
 		n = 3;
 		if (group == 0) { heading = "Tier"; n = 11; }
-		else if (group == 1) { heading = "Mode"; n = FS_NMODES + ui_search_modes(); }
+		else if (group == 1) { heading = "Mode"; n = FS_NMODES + (ui_search_modes() || ui_all_modes()); }
 		else if (group == 2) { heading = "Library"; n = SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()); }
 		else if (group == 3) heading = "Extra";
 		else if (group == 4) heading = "Sort";
@@ -8215,10 +8246,12 @@ float(float width, float y, float shortpanel) ui_map_filters =
 			for (f = 0; f < FS_NMODES; f += 1)
 				if (ui_filter_modes() == ui_cat_bit(ui_mode_id(f))) on = f;
 			if (ui_search_modes() && !ms_search_mode) on = FS_NMODES;
+			if (ui_all_modes() && ui_filter_modes() == UI_MODES_ALL) on = FS_NMODES;
 			got = ui_selector("cs_mode", [x, y], [sw, fh], labels, n, on, pad);
 			if (got >= 0 && !ui_join_busy())
 			{
-				if (got == FS_NMODES) ms_search_mode = 0;
+				if (got == FS_NMODES && ui_all_modes()) ui_modes_set(UI_MODES_ALL);
+				else if (got == FS_NMODES) ms_search_mode = 0;
 				else ui_modes_set(ui_cat_bit(ui_mode_id(got)));
 			}
 		}
@@ -8966,10 +8999,10 @@ void() m_init =
 	// registercvar (ui_create_open); this only keeps the set from being empty
 	// before then.
 	ms_modes = ms_applied_modes = FS_MODES_DEFAULT;
-	ms_mode_goldsrc = ui_cat_bit(GC_BHOP);
-	ms_mode_for_race[1] = ui_cat_bit(GC_BHOP);
+	ms_mode_goldsrc = UI_MODES_ALL;            // P2468: the GoldSrc places start on All
+	ms_mode_for_race[1] = UI_MODES_ALL;
 	ms_mode_for_race[2] = ui_cat_bit(GC_AHOP);
-	ms_mode_for_race[3] = ui_cat_bit(GC_SURF);
+	ms_mode_for_race[3] = UI_MODES_ALL;
 	ms_view = buf_create();
 
 	// ms_bgfor must not start equal to ms_selected, or the first frame would

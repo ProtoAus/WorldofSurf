@@ -53,7 +53,7 @@ void() Describe_Menu =
 	cvar_setdescription("ui_stats_open", "Open the statistics window.");
 	cvar_setdescription("ui_maplist", "Debug: print counts of the maps in the list. Optional: <filter text>.");
 	cvar_setdescription("ui_browse", "Debug: print details of the map browser.");
-	cvar_setdescription("ui_goldsrc", "Debug: report GoldSrc map import state. Optional: <import|fetch|playlocal> or a map name.");
+	cvar_setdescription("ui_goldsrc", "Debug: report GoldSrc map import state. Optional: <import|fetch|playlocal|race N [mask]> or a map name.");
 	cvar_setdescription("ui_tournaments", "Open the tournaments window.");
 	cvar_setdescription("ui_tournament_say", "Debug: send a tournament chat line. Argument: <text>.");
 	cvar_setdescription("ui_compsort", "Debug: check the map list order. Optional: refresh.");

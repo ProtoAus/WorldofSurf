@@ -1,5 +1,15 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 19 Dec 2026: LIVE 16:48 UTC — P2468 Ahop maps in the library (Pi data only, no generation)
+
+71 Momentum Ahop maps (VividWolf's 7 Dec stage, `ftesurf-ops/ahop-staging-20261207-vividwolf`) are in `momentum/maps`, `zones/online` and `ftesurf-site/zones`, placed with mapwatch's publish rule under its locks (receipt and scripts: Pi `agent-work/gsahop-1219-cc`). The lobby race table `ftesurf/data/mapmeta.txt` (SURFD_MAPMETA) has gamemode 9 on 64 more rows and two new rows (df_dfwc2021-2, df_poon-tech); old file `mapmeta.txt.pre2468-20261219T164827Z`. That column is what admits a non-`ahop_` map to the Ahop lobbies and its mapdl row: **anything that replaces this file must keep those rows** (never give a `bhop_` name mode 9: the client reads the ahop flag as Ahop-only). mapnew listed them at 16:58 UTC (98 Ahop rows).
+
+Still pending for the next surfd generation (BACKLOG "Ahop and GoldSrc maps after P2468"): census Momentum gamemode 9 in mapwatch/mapnew and accept Ahop Beta rows, so new Ahop maps arrive without a hand install.
+
+## 19 Dec 2026: P2468 GoldSrc maps on the lobbies (Pi data + surfd.env)
+
+All 1,308 GoldSrc catalogue packages are staged in `ftesurf/downloads/goldsrc` (1,017 added from the R2 objects, xz and pk3 SHA-256 checked). Half-Life's valve/cstrike/czero assets (WADs, models, sprites, sounds, gfx; no configs, binaries or maps) are in `/srv/nvme/ftesurf-server/goldsrc-stock/Half-Life` (mode 700, proto). LIVE 17:43:04 UTC: `/srv/nvme/ftesurf-server/game/steam_libraries.txt` names that folder (lobbies resolve `steam:Half-Life/*` through it; their own gamedirs are unaffected), and `SURFD_GOLDSRC_STOCK='7'` in surfd.env (was '0'; backup Pi `agent-work/gsahop-1219-cc/surfd.env.pre2468-20261219T174304Z`; surfd reads it per request, no restart). The live `_join_goldsrc_installed` admits all 1,308 rows (was 291). Measured 19 Dec: a dedicated server runs a map whose stock files are missing (warns only), so a lobby that has not re-read steam_libraries.txt yet still hosts it. Roll back: '0' again and remove the file.
+
 ## 19 Dec 2026: PENDING — P2480 tournament draft clock waits out a surfd stall (next generation; Claude Code, root FTESurf-worktrees/lexlist-1219-cc/tourcrash)
 
 `surfd/party_lobbies.py` only: `stall_pause` (new), `clock()` takes the room's `touched`, and `action()` selects it. A party room's draft turn (45 s) or blind stage (30 s) is lengthened by any silence longer than 15 s since the last signed member request, so a surfd stall or restart no longer uses up the turn and bans or picks a map for the player on turn (Lex's room, 19 Dec 12:44:34-12:45:15 UTC). Generation 412435dd's runtime `party_lobbies.py` (sha256 `7039be003c5b3d8569b51d02f4a33e95da5c68a9bd8ad809535fdc252e523616`) is byte-identical to main before P2480, so main's file can be taken as is; 3-way merge if the live file has changed since. No schema, lobby or client change; rooms drafting at the swap keep working (the new code reads only existing fields). Check: `cd surfd && python3 -m unittest test_party_lobbies` (55 tests).

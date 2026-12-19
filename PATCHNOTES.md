@@ -32,6 +32,13 @@
 - !startpos (or !startmark, !setstart) sets your start mark from chat, and !drop drops your weapon. Both work from a key bound to say too.
 - In the chat box, ! (or / or .) followed by one of your console commands or settings runs it, for example !sensitivity 2 or !kill. The lobby's own chat commands still go to the lobby, and words that are not commands are said as normal.
 
+### P2468 All GoldSrc maps in GoldSrc 250fps and CS 1.6, and every Momentum Ahop map
+- GoldSrc 250fps and Counter-Strike 1.6 now start on a new All mode: every GoldSrc map (Half-Life, AG and CS 1.6) is listed beside the Source ones, your own imported GoldSrc maps included.
+- GoldSrc maps are filed by name as well as by kind: surf and slide maps under Surf, hop and bunny maps under Bhop, kz, climb and kreedz maps under Climb/KZ. A map can be under more than one.
+- In those two gamemodes, a GoldSrc map that no lobby can host now starts a local game instead of doing nothing. It uses your sv_goldsrcprofile movement: 250fps unless you set it to cs16 in the console.
+- Ahop lists every map Momentum shows in its Ahop Ranked, Unranked and Beta tabs that runs here: 98 maps instead of 4, all playable on the Ahop lobbies. This part is live already.
+- The GoldSrc lobbies now host all 1,308 GoldSrc maps, not only the 291 that need no Half-Life or CS 1.6 files. Also live already.
+
 ## 0.2.1 2026-12-19
 
 ### P2466 Portal gun sharing and smoother portals

@@ -49,6 +49,7 @@ string mgs_newst;               // the reply's stamp, strzoned; "" none
 var float mgs_tid = -1;         // strbufs: the id
 var float mgs_tshow = -1;       // the name shown (no "_gs")
 var float mgs_tcat = -1;        // GC_BHOP | GC_CLIMB | GC_OTHER
+var float mgs_tbits = -1;       // P2468: ui_cat_bit of every Mode chip the row is listed under (Mgs_NameBits)
 var float mgs_tkb = -1;         // gs: the download in KB, as mapdl.txt sizes are (a float holds 2^24 exactly)
 var float mgs_tneed = -1;       // gs: the needs sum
 var float mgs_twhy = -1;        // gx: why not; gs: what it lacks (P1669, Mgs_Warn); in words
@@ -79,6 +80,31 @@ float(float row) Mgs_Cat =
 	if (!Mgs_Row(row))
 		return 0;
 	return stof(bufstr_get(mgs_tcat, row - mgs_row0));
+};
+
+/*
+  P2468: GoldSrc names follow no prefix rule (kz 435, bhop 199, then slide_, bkz_, kzro_, cg_, ... on the 1,308
+  of 20 Nov), so a row is under its kind's chip AND under every chip its name names: surf/slide Surf, hop/bunny
+  Bhop, kz/climb/kreedz Climb/KZ.  "other" (AG trick and jump maps) stays under Bhop.  On that catalogue:
+  Bhop 573, Climb/KZ 855, Surf 36; 120 are under both Bhop and Climb/KZ.
+*/
+float(string id, float cat) Mgs_NameBits =
+{
+	local float b;
+	b = ui_cat_bit(cat == GC_CLIMB ? GC_CLIMB : GC_BHOP);
+	id = strtolower(id);
+	if (strstrofs(id, "surf") >= 0 || strstrofs(id, "slide") >= 0) b = b | ui_cat_bit(GC_SURF);
+	if (strstrofs(id, "hop") >= 0 || strstrofs(id, "bunny") >= 0) b = b | ui_cat_bit(GC_BHOP);
+	if (strstrofs(id, "kz") >= 0 || strstrofs(id, "climb") >= 0 || strstrofs(id, "kreedz") >= 0)
+		b = b | ui_cat_bit(GC_CLIMB);
+	return b;
+};
+
+float(float row) Mgs_Bits =
+{
+	if (!Mgs_Row(row))
+		return 0;
+	return stof(bufstr_get(mgs_tbits, row - mgs_row0));
 };
 
 float() Mgs_InstalledOnly = { return mgs_installed_only; };
@@ -417,7 +443,7 @@ void() Mgs_TableClear =
 {
 	if (mgs_tid >= 0)
 	{
-		buf_del(mgs_tid); buf_del(mgs_tshow); buf_del(mgs_tcat);
+		buf_del(mgs_tid); buf_del(mgs_tshow); buf_del(mgs_tcat); buf_del(mgs_tbits);
 		buf_del(mgs_tkb); buf_del(mgs_tneed); buf_del(mgs_twhy);
 	}
 	if (mgs_byid) hash_destroytab(mgs_byid);
@@ -430,7 +456,7 @@ void() Mgs_TableClear =
 
 void() Mgs_TableAlloc =
 {
-	mgs_tid = buf_create(); mgs_tshow = buf_create(); mgs_tcat = buf_create();
+	mgs_tid = buf_create(); mgs_tshow = buf_create(); mgs_tcat = buf_create(); mgs_tbits = buf_create();
 	mgs_tkb = buf_create(); mgs_tneed = buf_create(); mgs_twhy = buf_create();
 	mgs_byid = hash_createtab(4096, EV_FLOAT);
 };
@@ -464,6 +490,7 @@ void(string id, float cat, string kb, string need, string why) Mgs_TableAdd =
 	bufstr_set(mgs_tid, mgs_tn, id);
 	bufstr_set(mgs_tshow, mgs_tn, substring(id, 0, strlen(id) - 3));
 	bufstr_set(mgs_tcat, mgs_tn, ftos(cat));
+	bufstr_set(mgs_tbits, mgs_tn, ftos(Mgs_NameBits(substring(id, 0, strlen(id) - 3), cat)));
 	bufstr_set(mgs_tkb, mgs_tn, kb);
 	bufstr_set(mgs_tneed, mgs_tn, need);
 	bufstr_set(mgs_twhy, mgs_tn, why);
@@ -583,6 +610,7 @@ void() Mgs_LoadLocal =
 		cat = kind == "bhop" ? GC_BHOP : (kind == "kz" ? GC_CLIMB : GC_OTHER);
 		Mgs_TableAdd(id, cat, ftos(ceil(bytes / 1024)), ftos(need), Mgs_Missing(flags));
 		bufstr_set(mgs_tshow, mgs_tn - 1, show);
+		bufstr_set(mgs_tbits, mgs_tn - 1, ftos(Mgs_NameBits(show, cat)));
 		mgs_tlocal++;
 		if (cat == GC_BHOP) mgs_tnb++;
 		if (cat == GC_CLIMB) mgs_tnk++;
@@ -728,11 +756,18 @@ void() Mgs_Append =
 
 string(float row) Mgs_Show = { return bufstr_get(mgs_tshow, row - mgs_row0); };
 
+// The catalogue's kind, then the chips only the name adds (P2468): "kz/surf", "bhop/kz".
 string(float row) Mgs_Kind =
 {
-	local float cat;
+	local float cat, b;
+	local string s;
 	cat = stof(bufstr_get(mgs_tcat, row - mgs_row0));
-	return (cat == GC_BHOP) ? "bhop" : ((cat == GC_CLIMB) ? "kz" : "other");
+	b = stof(bufstr_get(mgs_tbits, row - mgs_row0));
+	s = (cat == GC_BHOP) ? "bhop" : ((cat == GC_CLIMB) ? "kz" : "other");
+	if ((b & ui_cat_bit(GC_SURF))) s = strcat(s, "/surf");
+	if (cat == GC_CLIMB && (b & ui_cat_bit(GC_BHOP))) s = strcat(s, "/bhop");
+	if (cat != GC_CLIMB && (b & ui_cat_bit(GC_CLIMB))) s = strcat(s, "/kz");
+	return s;
 };
 
 // "installed", or the download's size; nothing for a row that cannot be offered.
@@ -870,7 +905,7 @@ float(string id) Mgs_Launch =
 // and a Mode chip as a click does; `need <mask>` draws those games as missing (-1: Steam's answer).
 void() Mgs_Command =
 {
-	local float r;
+	local float r, i, gs, lc, kb;
 	if (argv(1) == "import")
 		Mgs_ImportStart();
 	else if (argv(1) == "playlocal")
@@ -892,10 +927,44 @@ void() Mgs_Command =
 			ms_srcf = SRC_BIT_GS;
 			ms_tier = 0;
 			float kind = bound(0, floor(stof(argv(2))), 3);
-			ms_mode_goldsrc = (kind == 1 || kind == 2) ? ui_cat_bit(kind == 2 ? GC_CLIMB : GC_BHOP) : 0;
+			ms_mode_goldsrc = (kind == 1 || kind == 2) ? ui_cat_bit(kind == 2 ? GC_CLIMB : GC_BHOP) : UI_MODES_ALL;
 			mgs_installed_only = kind == 3;
 			ui_refilter();
 		}
+	}
+	else if (argv(1) == "race")
+	{
+		// P2468, for arms: `race <0-3> [mode mask]` as the Gamemode and Mode clicks do, then the view's own counts.
+		ui_race_set(bound(0, floor(stof(argv(2))), 3));
+		if (argv(3) != "")
+			ui_modes_set(stof(argv(3)));
+		ui_refilter();
+		gs = lc = kb = 0;
+		for (i = 0; i < ms_viewcount; i = i + 1)
+		{
+			r = stof(bufstr_get(ms_view, i));
+			if (Mgs_Row(r)) gs = gs + 1;
+			if (Mgs_Local(r)) lc = lc + 1;
+			if (Mgs_Row(r) && (Mgs_Bits(r) & ui_cat_bit(GC_SURF))) kb = kb + 1;
+		}
+		print(sprintf("ui_goldsrc: race %g modes %g view %g goldsrc %g local %g surf-named %g all-chip %g\n",
+		              ms_race, ui_filter_modes(), ms_viewcount, gs, lc, kb, ui_all_modes()));
+		return;
+	}
+	else if (argv(1) == "play")
+	{
+		// P2468, for arms: the Play button on this row, in the gamemode `race` picked.
+		r = ui_map_index(argv(2));
+		if (!Mgs_Row(r))
+		{
+			print(sprintf("ui_goldsrc: %S is not a GoldSrc row\n", argv(2)));
+			return;
+		}
+		menu_screen = SCREEN_CREATE;
+		ms_selected = r;
+		print(sprintf("ui_goldsrc: play %s race %S sv_goldsrcprofile %S\n", argv(2), ui_race_id(), cvar_string("sv_goldsrcprofile")));
+		ui_launch_mode(FALSE);
+		return;
 	}
 	else if (argv(1) == "need")
 	{

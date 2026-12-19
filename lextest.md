@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2468 — Ahop maps (live now) and GoldSrc gamemode lists (next update)
+
+- Live now: Maps > Gamemode Ahop lists 98 maps (was 4). Pick a new one, say ahop_castle or df_cruton2, and press Play: a lobby should load it on Ahop movement with its timer zones. Also try ahop_suitless_sauntering (Beta, staged course).
+- Live now: GoldSrc lobbies take every GoldSrc map (1,308, was 291). In today's menu pick Counter-Strike 1.6 > Climb/KZ, then Play kz-endo_bikinihop (it needs CS 1.6 files): a lobby should load it, textures and models intact.
+- Next update: Maps > Counter-Strike 1.6 starts on Mode All with the GoldSrc maps after the Source surf ones; Surf adds the GoldSrc surf and slide maps and your imported CS 1.6 surf maps (surf_kitsune, surf_aurora2, ...). Same in GoldSrc 250fps.
+- Next update: in CS 1.6, press Play on one of your imported surf maps: it should start a local game (250fps movement unless you typed `sv_goldsrcprofile cs16` first; the status line says which). Does a local CS 1.6 game need CS 1.6 movement by itself? The menu cannot set it, so that would be an engine change.
+
 ## 0.2.1+b105.p2466 — live 19 Dec 2026, 11:41 UTC
 
 - Use your usual launcher, check 0.2.1 in Map Info, then reconnect. Check your settings, inventory (the wooden stick) and runs. Public no-launch installs passed on Linux and under Wine; still try native Windows.
