@@ -7,6 +7,10 @@
 - Watch another player holding a portal gun: only the one gun, in their hands, no second copy trailing them.
 - In third person, stand halfway through a portal and orbit (freecam): is the seam across the body gone on your GPU, OpenGL and Vulkan? Walk through in first person: no jump as your eye passes the opening?
 
+## P2461 — the faster TAS run holds the TAS board slot (after P2459's surfd generation and its backfill `--apply`)
+
+- Needs the 23.985's replay (the P2459 backfill) and no rejected TAS run of yours on that course. Upload a TAS run (F6/F7 or tasup) that beats one of your slowed lobby runs, say surf_monolith bonus 4 under 23.985. Within 5 minutes the TAS tab should show the upload, and clicking it should play the upload. Remove the upload on /tasup: the 23.985 should come back and still play.
+
 ## P2459 — slowed lobby runs keep their replay (after the surfd generation and the backfill)
 
 - In the game's leaderboard for surf_monolith bonus 4, open the TAS tab and click Proto 23.985: it should play your slowed run. Do the same for medley bonus 4 and anubis stages 2 and 3. Then finish one new slowed run on a lobby and check its row plays straight away.

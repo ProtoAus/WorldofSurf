@@ -46,6 +46,9 @@
 ### P2463 Your shadow on Vulkan
 - On Vulkan, you, other players, ragdolls and moving props such as doors, fences and winches now cast sun shadows on Source maps, as they do on OpenGL.
 
+### P2461 Your faster TAS run takes the TAS board
+- If you have a slowed lobby run and an uploaded TAS run on the same course, the TAS leaderboard now shows whichever is faster, as long as its replay plays. Take the upload down and your lobby run comes back.
+
 ### P2460 Faster glass and ice on Vulkan
 - On Vulkan, glass, ice and waterfalls that bend the view behind them now cost much less to draw. surf_boreas, surf_pantheon and surf_tensor2 run smoother with fewer dips, and look exactly the same.
 

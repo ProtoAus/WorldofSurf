@@ -2,6 +2,7 @@
 # P2466: portal share guests keep their own gun gates beside the shared pair; FTESURF_PORTAL_SHARE_OWN (server engine; the QC falls back on older ones). No qcbuild change.
 # P2462: teleport gates sent as each player's command saw them (server QC); prederror counters, filter index cache (CSQC, works on older engines); cs16 native parts in prediction (client). No qcbuild change.
 # P2463: Vulkan sun shadows from your own body, other players, non-Source models and skinned Source props (client engine). No qcbuild change.
+# P2461: on the TAS board the faster of a player's lobby TAS run and uploaded TAS run holds the slot (surfd/tasindex.py only). No engine or qcbuild change.
 # P2460: Vulkan refraction reuses the main view's scene resolve as its screen copy (client engine). No qcbuild change.
 # P2459: lobby slow-practice finishes keep their _tas.rec replay on the TAS board, plus a backfill for rows filed without one (surfd only). No engine or qcbuild change.
 # P2455: complete prederror uploads, TF_MAX 128 (CSQC, works on older engines); local origin refresh (server), AG entry velocity and "# 1" dump lines (client). No qcbuild change.

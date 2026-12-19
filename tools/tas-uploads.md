@@ -283,7 +283,7 @@ The TAS tab (web board, game boards) is surfd's community/tas rows; tasupd's upl
 (`surfd/ftesurf-tasindex.{service,timer}`; not crontab, which the generation kits hash). Only into an empty slot: a
 player with any TAS row of their own on that course (live, or set aside by surfd), or an unrejected lobby recording
 of it, keeps it and the upload stays on /tasup/board -- the first review round showed that displacing and later restoring a lobby row can undo a reject or
-lose a better lobby run. A row whose upload stops being shown (removed, rejected, beaten by the player's own better
+lose a better lobby run. (Superseded by P2461 below: the faster time wins.) A row whose upload stops being shown (removed, rejected, beaten by the player's own better
 upload) is taken out and the slot refilled from the player's best unrejected lobby replay (surfd.restand's rule).
 Banned accounts are left to accounts.ban_rows; an upload row surfd set aside is not filed again. No state file: it
 looks at every (map, track, player) tasupd's store has held, by primary key, and takes surfd's write lock only to
@@ -292,16 +292,90 @@ write. Never imports surfd (its connect() migrates). A held upload reaches the b
 Install / upgrade (proto, no root; D=/srv/nvme/ftesurf-ops/tasindex, C=<commit>):
 
     mkdir -p $D/$C && git -C <clean checkout> show $C:surfd/tasindex.py > $D/$C/tasindex.py
-    python3 $D/$C/tasindex.py --store /srv/nvme/ftesurf-ops/tasupd-state/tasup.sqlite3 --db /srv/nvme/surfd/data/surfd.db --dry-run
+    /usr/bin/python3.11 -I -B $D/$C/tasindex.py --store /srv/nvme/ftesurf-ops/tasupd-state/tasup.sqlite3 --db /srv/nvme/surfd/data/surfd.db --dry-run
     git -C <checkout> show $C:surfd/ftesurf-tasindex.service | sed "s/@COMMIT@/$C/" > ~/.config/systemd/user/ftesurf-tasindex.service
     git -C <checkout> show $C:surfd/ftesurf-tasindex.timer > ~/.config/systemd/user/ftesurf-tasindex.timer
     systemctl --user daemon-reload && systemctl --user enable --now ftesurf-tasindex.timer
 
 LIVE 24 Nov 2026 18:37:22Z (worldofsurf-8b): release $D/d8c4953325c9c4bc844a921eb09eed8c6e39714b, timer enabled; the
 first pass filed Rounin's surf_sandtrap2 main (48.165) and Proto's bonus 4 (7.830). Log: $D/tasindex.log (a line only
-when a pass changed something). Stop: `systemctl --user disable --now
+when a pass changed something; since P2461 also deferred work or a busy pass). Stop: `systemctl --user disable --now
 ftesurf-tasindex.timer`; rollback: then the dry-run command with `--withdraw` instead of `--dry-run` (every upload row
 off, slots refilled from lobby replays). `--full` finds upload rows of courses the store no longer names.
+
+P2461 (Lex 19 Dec, once P2459 gave lobby TAS finishes their recordings): the faster time holds the slot, as submit_run
+and surfd.restand already rule (a tie keeps the time standing).
+- An upload stands only when it beats the player's best unrejected lobby recording on that course; over a lobby run
+  only when tasplaus passed it (verdict PASS: a record or first upload P1716 publishes with a note counts) or its
+  owner approved it, never a physics HOLD or crashed check P1871 shows unapproved, and over a lobby run only with a
+  copy the game plays as tasupd checked it (plays_as_checked: the game finds `begin` in what /api/replay serves, every
+  header line up to it at most 4091 bytes since recpublic's longest rewrite adds 4, the game and tasplaus take the
+  same lines as samples, and nothing where QC tokenize and split() read a line differently: no quote, `//`,
+  `{}()[]':,;\`, control byte or odd break outside the name lines (`owner`, `signed`, `takeover`, `propmiss`, read to
+  the line's end), which no real recording has; `tickrate`, `movetickrate`, `end`, `leg`, `startseg` and `track` plain
+  numbers (the last four 1-18 digits, as tasplaus.hdr_int reads them), since QC's stof stops at a `_` that Python's
+  int/float skip; at most 400,000 lines). Else nothing could be watched or reviewed. A copy is checked once, before it
+  is written, and trusted by its sha256 from then on; a refused upload leaves an empty mark under
+  TASUP_DIR/.refused-p2461/<sha256>, is not read again, uses none of a pass's reads, and a mark outranks a copy in
+  place (nor is a refused copy kept for its review). A row a ban or boardarchive parked, or surfd set aside, acts on
+  the mark once it is back on the live board; until then its copy is served as before, and the mark stays while any
+  'tasup' replays row names that copy.
+- It takes a lobby row's place (`displaced`, then `added`) only when that row's replay is the player's unrejected
+  recording of the course, no slower than the row, so the P1806 refill brings that time back when the upload comes off
+  or on `--withdraw` (restand's row, marks included; runid '', which nothing reads on a leg-0 TAS row). The refill
+  writes on the board the removed row was on: a row boardarchive (`mode:<label>:`) parked, or (on `--withdraw`; passes
+  leave banned players to ban_rows) one a ban (`banned:`) parked, comes back with the restore or unban. Nothing is
+  snapshotted, so the P1806 round-1 problems do not return: a reject in between is honoured and a better lobby run
+  wins. A lobby recording that beats a standing upload takes the slot back the same way.
+- Once a TAS recording of the player's on the course's live board (a lobby run or an upload's copy) has a review
+  reject, their uploads there only fill an empty slot, and one standing over a lobby recording comes off: tasupd takes
+  a rejected run back as a new upload with a tick or a header line edited, so no time or file match can tell. An
+  upload copy with any review is kept when its row comes off while tasupd still shows the upload, so a refiled upload
+  keeps its id and reviews (once tasupd stops showing it, removed, held or rejected, the copy goes, so /api/replay no
+  longer serves it, and an approve is left behind, as before). boardarchive moves lobby recordings, not upload copies,
+  so an upload copy's reject counts whatever the map version.
+- A rep-0 lobby row, or one surfd set aside (`community^...`), keeps the slot; a row a ban or boardarchive parked is
+  on another board and does not.
+- The fastest of the player's shown uploads that may stand is filed. Over a lobby run, a newer one that may not
+  (unplayable, or kept off by a set-aside row) leaves a slower standing one in place; with no lobby run the fastest is
+  filed, playable or not, as since P1806. A pass's first plan reads whole at most two uploads a course: the fastest
+  candidate and the standing one (each copy, and its tasupd source when the copy is missing); and a pass starts no
+  full check after its first 60 s (CHECK_BUDGET, the wall clock of the first plan): a course past it is planned
+  without the uploads it has not read, so its removals and its standing upload stay right (one whose own standing
+  upload's copy needs the read waits whole), and those uploads wait for a later pass (`deferred`); the courses the
+  budget reaches first change every 5 minutes.
+- Upgrade (no Root step):
+  1. `systemctl --user disable --now ftesurf-tasindex.timer` (a stopped timer stays enabled, and `Persistent=true`
+     fires it at once after a session or reboot restart). Wait until `systemctl --user show -p LoadState -p
+     ActiveState ftesurf-tasindex.service` prints `LoadState=loaded` and `ActiveState=inactive` or `failed`: a running
+     pass of this oneshot unit is `activating`, the version before P2461 takes no lock, and a unit name it cannot find
+     also reads inactive.
+  2. Install the P2461 release dir and repoint the unit: the install block above without its `enable --now`
+     (daemon-reload only).
+  3. Run the dry-run command with `--recheck` added, then again without `--dry-run`, as the unit runs it
+     (`/usr/bin/python3.11 -I -B`). It reads every copy of ours a replays row names (any board, kept ones too), marks
+     the ones plays_as_checked refuses (`recheck refused` lines), sweeps the unnamed ones (none made before P2461 was
+     checked as served), and plans as if no unnamed copy were there, nor one whose bytes are not its row's sha256; it
+     sweeps again after its commit.
+  4. A hand run is done only when it prints its totals line and exits 0. Killed before that, or 75 (busy): run it
+     again. A `--recheck` exits 1 with `unchecked=N` when it could not read or mark a copy (`recheck unreadable`,
+     `copy mark failed`), which later passes would trust: fix that and run it again, as after a `sweep failed` line.
+     Look at any `recheck refused` line before going on: a refused copy on a row a ban, boardarchive or surfd parked
+     stays served until that row comes back (none on 19 Dec).
+  5. The plain dry run lists what the first pass changes (all of it only when it reports deferred=0: a dry run keeps
+     no copies or marks, so it spends its 60 s on reads again, from a start that moves every 5 minutes). Then
+     `systemctl --user enable --now ftesurf-tasindex.timer`.
+  One pass runs at a time (a lock in TASUP_DIR): a pass that finds another changes nothing and logs `tasindex busy`; a
+  hand run (`--dry-run`, `--recheck`, `--withdraw`, `--full`) then exits 75 with `busy=1`, and one with no flag cannot
+  be told from the timer's and exits 0 (read its `tasindex busy` line).
+- Rollback: disable the timer and wait for the service as above (`inactive` or `failed`), run THIS version's
+  `--withdraw` (exit 75: again; an older tasindex refills only the live board, so a displaced lobby row on a ban's or
+  an archive's board would be lost; it also sweeps the refusal marks but those of copies it keeps), then repoint the
+  unit and `enable --now` the timer: 219de021 checks only that the game finds `begin`, so it serves an upload's copy
+  plays_as_checked refuses again, into an empty slot, as before P2461. To keep that rule instead, stop after this
+  version's `--withdraw` and leave the timer disabled: no uploads on the board until a fixed version is installed. A
+  rollback keeps only rejected upload copies: an approve on another copy is left pointing at a deleted replays row,
+  and the upload, refiled later, comes back unreviewed.
 
 tasupd half: the Steam sign-in lasts 30 days, renewed by a page read a day after the cookie was made, and at most 90
 days from the Steam sign-in; Sign out ends the account's session in every browser (meta `session <steamid>` = a
