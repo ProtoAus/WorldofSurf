@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.1 2026-12-19
+
 ### P2466 Portal gun sharing and smoother portals
 - Sharing portals works with either portal gun, before you have placed any portals, and with a player who holds a portal gun too: on updated servers they keep their own portals as well.
 - A portal share now lasts through deaths, respawns and loading saves, and a new share replaces an old one instead of being refused. An offer nobody answered can be sent again after 15 seconds.

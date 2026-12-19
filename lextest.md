@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## 0.2.1+b105.p2466 — live 19 Dec 2026, 11:41 UTC
+
+- Use your usual launcher, check 0.2.1 in Map Info, then reconnect. Check your settings, inventory (the wooden stick) and runs. Public no-launch installs passed on Linux and under Wine; still try native Windows.
+- On the TAS board: your four slowed lobby runs (surf_monolith and surf_medley bonus 4, surf_anubis stages 2 and 3) now have replays; click one to watch it.
+- The entries below waiting on "the next lobby deploy", "the next update" or the P2459 surfd generation, up to P2466, are live now.
+
 ## P2466 — portal sharing, level crossings, no seam (next lobby deploy and next update)
 
 - In a lobby with portal Practice, one player says !portalgun, the other !portalgun2. Before placing any portals, look at the other player, press F then 4; they accept with F3. Place both portals: can they walk through yours, and through their own pair too? Have them die, respawn and load a save: can they still use yours? (On a lobby still running the old server engine their gun is put away instead; the share should still work.)
