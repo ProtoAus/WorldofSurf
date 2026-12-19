@@ -344,6 +344,7 @@ and surfd.restand already rule (a tie keeps the time standing).
   without the uploads it has not read, so its removals and its standing upload stay right (one whose own standing
   upload's copy needs the read waits whole), and those uploads wait for a later pass (`deferred`); the courses the
   budget reaches first change every 5 minutes.
+LIVE 19 Dec 2026 11:20:19 UTC: release dir 82fb2c1d431cadfff7ac372f079fe8af5d54e696 (unit backup ~/.config/systemd/user/ftesurf-tasindex.service.pre2461); `--recheck` dry and real changed nothing, unchecked=0, no sweep or refused lines; timer re-enabled.
 - Upgrade (no Root step):
   1. `systemctl --user disable --now ftesurf-tasindex.timer` (a stopped timer stays enabled, and `Persistent=true`
      fires it at once after a session or reboot restart). Wait until `systemctl --user show -p LoadState -p
