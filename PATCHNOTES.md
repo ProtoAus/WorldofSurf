@@ -21,6 +21,9 @@
 
 ## next
 
+### P2482 No instant finish on staged maps whose end sits by the start
+- On a staged map a full run now has to reach at least stage 2 before the end counts, so maps like surf_summer, whose end zone is right beside the start, can no longer be finished in a fraction of a second.
+
 ### P2477 Tournament: knockout spectate, connecting seats, Ready glow, champion view
 - Knocked out of a tournament, you now watch a competitor with the full spectate: smooth, with first person, third person and free camera (SPACE), and the mouse buttons to switch player.
 - ESC or !play lets a knocked-out player practise the map as a ghost; !watch goes back to spectating.

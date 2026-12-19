@@ -1,11 +1,16 @@
 # lextest.md — things waiting on a human
 
+## P2482 — no instant finish beside the start (next lobby deploy)
+
+- On surf_summer, leave the start and walk straight into the end zone beside it: the console should say "the end counts after the stages, not from stage 1" and nothing is posted. Then play a few stages normally and finish: it should count as usual.
+
 ## P2477 — tournament knocked-out spectate, connecting seats, Ready glow, champion view (next lobby deploy and next update)
 
 - Get knocked out in a tournament: from the next round's countdown you should be watching a competitor smoothly, with SPACE cycling first/third/free and the mouse buttons switching player (competitors only). Press ESC: you are a ghost on the map ("!watch to spectate again"); type !watch to go back.
 - Watch the list while someone joins: they should show "connecting" on their own seat, not a second "spectating" row.
 - In the room's lobby and ready check, Accept seat / I'm ready (and Ready in the F6 panel) should glow with a light running round them until pressed. Too much or too little?
 - At the end, the champion card: you spectate the winner in third person (SPACE changes the view, ESC leaves). Is the winner's picture cut cleanly to its rounded frame?
+
 ## P2470 — surf_colin_blaster_69000 sun shadows (next update; OpenGL and Vulkan)
 
 - On surf_colin_blaster_69000 with shadows on (r_shadows 2), stand in the start room facing away from the sun and type r_shadows_mapsun 0, then 1. With 1, lit walls have no dark strip along the floor at their foot, the shadows lie on the same side of walls as the soft darker areas you see with r_shadows 0, and your own shadow points the same way.

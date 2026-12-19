@@ -16364,6 +16364,14 @@ void(entity e, float cpn, float ticks) SV_TimerCheckpoint =
 float(entity e, float z, float notify) SV_TimerBoundaryAllowed =
 {
 	local float first, missing;
+	// P2482 (Akatosh, surf_summer: "end zone just next to start zone ... so you can instantly finish"): on a staged
+	// track a full run's END needs at least one stage boundary behind it. Skipped middle stages still finish, as splits.
+	if (zone_type[z] == ZONE_END && e.run_t_segs > 1 && !e.run_t_stagerun && e.run_t_seg <= e.run_t_startseg)
+	{
+		if (notify)
+			sprint(e, PRINT_HIGH, sprintf("^3timer:^7 the end counts after the stages, not from stage %g\n", e.run_t_startseg + 1));
+		return FALSE;
+	}
 	first = zone_type[z] == ZONE_END ? e.run_t_startseg : e.run_t_seg;
 	missing = SV_RequiredMissing(SV_RequiredRow(e), e.run_t_track, first, zone_seg[z]);
 	if (missing)
