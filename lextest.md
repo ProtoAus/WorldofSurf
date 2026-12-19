@@ -54,6 +54,10 @@
 - Click into the chat field, move the pointer over the messages and type a line: every letter arrives (they were dropped before).
 - In a tournament room, the room chat scrolls with the wheel; drag across two rows of it and right-click to copy.
 
+## P2478 — boosters ported from CS:S push as hard as on KSF (next lobby deploy and next update)
+
+- surf_prosurf bonus 4: hop into the pad at the end of the start box and jump. The speedometer just after the launch should read about 2365 (your approach speed plus 2015), where it read about 2350 before; KSF's record replays (r21127 hunter, r21128) read 2366-2368 there. It should feel the same as before otherwise: the boost still comes just after your jump.
+
 ## P2480 — the draft timer waits out a tournament service stall (after the next surfd generation)
 
 - Nothing to do unless the service stalls in a draft. If it does (the menu says the tournament service did not answer), the player on turn should get back the time they had left when it answers again, and no map should be banned or picked for them.

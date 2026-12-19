@@ -1196,6 +1196,7 @@ commit   2a22a9c074a0bf91e74d0232946ad20cf13f53aa
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2470
 patch    2481
+# P2478: an AddOutput basevelocity from an entity Momentum ported from CS:S (`_ported_by_tools`) pays CS:S's (1 + tick/2), as KSF does: surf_prosurf bonus 4's pad gives 2015, not 2000 (server and client QC). No engine or qcbuild change.
 # P2476: slowed (TAS-class) replays re-time each sample to its tick, so they play without stutter (client CSQC).
 # P2474: replays and the videos recorded from them play the surf ramp, strafe and air sounds of the run watched (client CSQC).
 # P2470: sun shadows on maps with a baked sun page and no env_cascade_light (surf_colin_blaster_69000) are thrown along the baked sun and reach r_shadows_cascade_worlddist (8192); r_shadows_mapsun 0 = before (client engine, hl2 plugin, GL and Vulkan). No qcbuild change.

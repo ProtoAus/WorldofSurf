@@ -131,7 +131,7 @@ vector predmove_basevel;        // this command's net push write; the engine
                                 // holds it as .run_basevel's mirror (w)
 float  predmove_bvfired;        // a continuous push fired, even if the net
                                 // vector cancelled to zero (w)
-vector predmove_bvset;          // Patch 1025: an AddOutput basevelocity write, paid exactly (w)
+vector predmove_bvset;          // Patch 1025: an AddOutput basevelocity write, the engine stores it / (1 + tick/2) (w)
 float  predmove_bvsetflag;      // ...nonzero when written (w)
 float  predmove_wasground;      // Patch 1025: on the ground as this move began (ro)
 vector predmove_mins;           // player hull (ro)
@@ -590,6 +590,7 @@ float  io_fired[TIO_MAX];       // committed fires; mapspawn rows: 1 = done
 string io_tgt[TIO_MAX];
 string io_tnv[TIO_MAX];         // P1563: an AddOutput targetname row's new name ("" for classname)
 vector *io_bv;                  // Patch 1025: an IOP_BVEL row's vector (memalloc: globals are full)
+float  *io_bvcs;                // P2478: ...1 when its owner has `_ported_by_tools`: paid at CS:S's scale
 float  *io_gv;                  // P1211: an IOP_GRAV row's value
 float  tg_pc_rows;              // P1211: the map has rows TG_PcAdd takes
 vector *io_vsop;                // P1205: an IN_VSVEL row's per-axis rule (FS_VsVelParse)
@@ -740,8 +741,12 @@ void(string key, string val) TG_IOParse =
 		{
 			parm = IOP_BVEL;
 			if (!io_bv)
+			{
 				io_bv = memalloc(sizeof(vector) * TIO_MAX);
+				io_bvcs = memalloc(sizeof(float) * TIO_MAX);
+			}
 			io_bv[io_n] = (sp < 0) ? '0 0 0' : stov(substring(p0, sp + 1, -1));
+			io_bvcs[io_n] = 0;          // Trig_LoadForMap sets it once the entity's keys are read
 		}
 		else if (w == "gravity")
 		{
@@ -1245,7 +1250,7 @@ void(float seq, float seconds, float offset, float held, vector vel, float grav)
 
 void(float i, float ev, float seq) TG_IOFireEv =
 {
-	local float o;
+	local float o, cs;
 	local string pre, rlpre;
 	for (o = 0; o < io_n; o = o + 1)
 	{
@@ -1267,12 +1272,19 @@ void(float i, float ev, float seq) TG_IOFireEv =
 			if (tg_endexact && TG_IOBvelOK(o))
 			if (FS_IsActivator(io_tgt[o]))
 			{
+				// P2478: the engine stores bvset / (1 + tick/2); a ported row's carrier stays whole,
+				// as the server's SV_IOAddOutput keeps it, so the cash-out pays CS:S's 2015 for 2000.
 				predmove_bvset = io_bv[o];
+				if (io_bvcs[o])
+				{
+					cs = serverkeyfloat("pm_ticrate");
+					predmove_bvset = predmove_bvset * (1 + ((cs > 0) ? cs : PM_TICK) * 0.5);
+				}
 				predmove_bvsetflag = 1;
 				if (tg_cv_debug)
-					print(sprintf("^5trig^7: seq %g IO #%g %s -> basevelocity %v\n", seq, i,
+					print(sprintf("^5trig^7: seq %g IO #%g %s -> basevelocity %v (bvset %v)\n", seq, i,
 					              (ev == EV_START) ? "OnStartTouch" : (ev == EV_END) ? "OnEndTouch" : "OnJump",
-					              io_bv[o]));
+					              io_bv[o], predmove_bvset));
 			}
 			continue;
 		}
@@ -2685,7 +2697,7 @@ void() Trig_LoadForMap =
 	local float  hmode, hs, hsmode, vsmode, hsp, vsp, ssstrict;
 	local float  negu, negl, ftype, fi, r;
 	local float  keeph, keepv, hsamount, vsamount, onthink, interval, everytick;
-	local float  kind, i, opened, pend0, waitk, box;
+	local float  kind, i, opened, pend0, waitk, box, ported;
 	local entity e;
 
 	// free the previous map's probe edicts
@@ -2767,7 +2779,7 @@ void() Trig_LoadForMap =
 		onthink = interval = everytick = 0;
 		negu = negl = ftype = 0;
 		pend0 = io_n;
-		waitk = 0;
+		waitk = ported = 0;
 		for (fi = 0; fi < 8; fi = fi + 1)
 			tg_p_subu[fi] = tg_p_subl[fi] = "";
 
@@ -2852,7 +2864,12 @@ void() Trig_LoadForMap =
 			else if (key == "everytick")              everytick = stof(tok);
 			else if (key == "wait")                   waitk    = stof(tok);
 			else if (key == "master")                 master   = tok;
+			else if (key == "_ported_by_tools")       ported   = stof(tok);   // P2478 (server: ED_ParseUnknownEpair)
 		}
+		if (ported)
+			for (r = pend0; r < io_n; r = r + 1)
+				if (io_parm[r] == IOP_BVEL)
+					io_bvcs[r] = 1;
 
 		// P1655: a GoldSrc map's keys, turned into the ones the mirror reads, as the server's spawns
 		// do (sv_goldsrc.qc GS_SpawnTeleport, GS_SpawnPush, func_conveyor).  A brush's "angles" there

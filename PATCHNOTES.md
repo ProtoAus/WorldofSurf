@@ -31,6 +31,10 @@
 - The crash ragdoll and WASTED / YOU DIED now count a hard hit wherever it lands on you: a ledge at your feet, a beam at head height, the corner of a pillar or a wall end. Before, only a wall straight ahead at chest height counted.
 - Landings, walking up stairs, boarding and changing ramps, teleports and light wall scrapes still never crash. Other players' crashes (with Quake models on) use the same test.
 
+### P2478 Boosters on maps ported from CS:S push as hard as on KSF
+- The surf_prosurf bonus 4 booster now launches you at the same speed as on KSF: 2015 on top of your speed instead of 2000, measured against the KSF record replays.
+- Booster pads like it on other maps ported from CS:S (about 330 maps) also push 0.75 percent harder now, as they do on CS:S servers. Push volumes and maps made for Momentum are unchanged.
+
 ### P2477 Tournament: knockout spectate, connecting seats, Ready glow, champion view
 - Knocked out of a tournament, you now watch a competitor with the full spectate: smooth, with first person, third person and free camera (SPACE), and the mouse buttons to switch player.
 - ESC or !play lets a knocked-out player practise the map as a ghost; !watch goes back to spectating.

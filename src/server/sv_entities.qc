@@ -1446,7 +1446,7 @@ void(entity pl) SV_BaseVelocityFrame =
 		// The one line that makes this patch checkable from a log: what was
 		// held, and what it was worth.  A pad authored `basevelocity 0 0 650`
 		// prints 645.2 here (Patch 1025 stores 650 / (1 + tick/2), 15 ms tick)
-		// and moves the speed by exactly 650 -- if it prints 9.8
+		// and moves the speed by exactly 650 (a ported pad, P2478: 650, +654.9) -- if it prints 9.8
 		// the cash-out is not running and the carrier is being drained by
 		// StartGravity instead, which is precisely the bug this patch fixes.
 		// sprintf tops out at eight varargs, so this reports DELTAS rather than
@@ -1916,6 +1916,7 @@ float(entity f, entity act) SV_CtxFilter =
 };
 
 .float vbsp_fx_init;            // P1433: env_steam's InitialState (the key's case varies, so caught here)
+.float vbsp_ported;             // P2478: `_ported_by_tools`, Momentum's port of a CS:S entity (SV_IOAddOutput)
 
 void(string key, string value) ED_ParseUnknownEpair =
 {
@@ -1940,6 +1941,7 @@ void(string key, string value) ED_ParseUnknownEpair =
 	}
 	if (!strcasecmp(key, "entitytemplate")) { self.tpl_maker = strcat(value); return; }
 	if (!strcasecmp(key, "initialstate")) { self.vbsp_fx_init = stof(value); return; }     // P1433: env_steam
+	if (!strcasecmp(key, "ported_by_tools")) { self.vbsp_ported = stof(value); return; }   // P2478: SV_BadField drops the '_'
 
 	if (substring(key, 0, 2) == "On" || strstrofs(VBSP_GUI_OUTPUTS, strcat("\n", strtolower(key), "\n"), 0) >= 0)
 	{
@@ -3113,6 +3115,8 @@ void(entity t, string param) SV_IOAddOutput =
 	  authored number: its bhop_ceaseless replays rise by exactly 400, 550, 700, 800, 1000, 1050,
 	  1200 and 1250 (data/momentum/bhop_ceaseless/main, vz less 8 of gravity), so Patch 1025
 	  divides the cash-out's (1 + tick/2) out, as SV_IOAddSpeed does.
+	  P2478: except on an entity Momentum's tools ported from CS:S (`_ported_by_tools`), which pays
+	  as CS:S does, the KSF demos' 2015.0 for `2000 0 0` (ENGINE_PATCHES.md Patch 2478).
 
 	  IT IS A SET OF ALL THREE COMPONENTS, never an add: Source's
 	  UTIL_StringToVector (util_shared.cpp:916-946) parses up to three floats
@@ -3144,7 +3148,8 @@ void(entity t, string param) SV_IOAddOutput =
 			t.run_basevel = [stof(argv(0)), 0, 0];
 		else
 			return;
-		t.run_basevel = t.run_basevel * (1 / (1 + run_bv_tick * 0.5));     // Patch 1025, above
+		if (!vbsp_io_src.vbsp_ported)
+			t.run_basevel = t.run_basevel * (1 / (1 + run_bv_tick * 0.5));     // Patch 1025, above
 		// Price the final stored value, not the authored pre-scale vector.
 		if (t.run_basevel != beforevel)
 			SV_BankAffect(t);
