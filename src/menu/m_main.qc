@@ -9495,6 +9495,8 @@ void() Menu_RendererRestarted =
 
 float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 {
+	if (evtype == IE_KEYDOWN && scanx == K_MOUSE1)
+		ts_press_n += 1;                // P2473: m_textsel.qc's "a press beside the history"
 	// Native motion/navigation replaces helper focus only after SUI draws it.
 	// A confirmation in this input batch can still name the old selection.
 	if (!ui_synth_pending)

@@ -8,6 +8,9 @@ float mc_rows, mc_view, mc_friends;
 float mc_count, mc_height, mc_cursor;
 float *mc_rowy;                  // P1214: row i's top; [mc_count] is the content height
 float mc_rowy_n, mc_lay_w, mc_lay_gen, mc_gen;
+// P2473: message i as selectable text (m_textsel.qc: "label: text", ^ doubled) and how it lays out,
+// "board labellength rowstart...", for the width it was laid out at.
+var float mc_lt = -1, mc_lr = -1;
 vector mc_scroll, mc_friend_scroll;
 float mc_visible, mc_req, mc_wire, mc_phase, mc_at, mc_next, mc_seen;
 string mc_peer, mc_peer_name, mc_me, mc_draft, mc_note;
@@ -148,10 +151,18 @@ void() MC_MarkRead =
 
 void() MC_Rebuild =
 {
-	local float i, follow;
-	local string row;
+	local float i, follow, a, b;
+	local string row, ida, idb;
 	follow = (mc_scroll_y >= max(0, (mc_rowy_n > mc_count ? mc_rowy[mc_count] : 0) - mc_height) - 8);
 	mc_gen = mc_gen + 1;
+	// P2473: a selection follows its two messages, by id, into the new view.
+	ida = idb = "";
+	if (mc_view >= 0 && TS_Owns(TS_MC))
+	{
+		if (tokenize(bufstr_get(mc_view, ts_am)) == 6) ida = argv(4);
+		if (tokenize(bufstr_get(mc_view, ts_bm)) == 6) idb = argv(4);
+	}
+	if (ts_pn == TS_MC) ts_on = FALSE;    // a drag held through this goes on
 	if (mc_view >= 0) buf_del(mc_view);
 	mc_view = buf_create();
 	mc_count = 0;
@@ -163,6 +174,20 @@ void() MC_Rebuild =
 		if (strcmp(argv(0), mc_peer)) continue;
 		bufstr_set(mc_view, mc_count, row);
 		mc_count = mc_count + 1;
+	}
+	if (ida != "" && idb != "")
+	{
+		a = b = -1;
+		for (i = 0; i < mc_count; i = i + 1)
+			if (tokenize(bufstr_get(mc_view, i)) == 6)
+			{
+				if (!strcmp(argv(4), ida)) a = i;
+				if (!strcmp(argv(4), idb)) b = i;
+			}
+		if (a >= 0 && b >= 0)
+		{
+			ts_am = a; ts_bm = b; ts_on = TRUE;
+		}
 	}
 	if (follow) mc_scroll_y = 999999;
 	mc_markdue = TRUE;
@@ -177,6 +202,7 @@ void(string who, string name) MC_Select =
 	MC_Keep(mc_draft, "");
 	mc_cursor = 0;
 	mc_scroll_y = 999999;
+	if (ts_pn == TS_MC) TS_Clear();
 	MC_Rebuild();
 };
 
@@ -203,6 +229,7 @@ void() MC_Clear =
 	MC_Keep(mc_sent, "");
 	MC_Keep(mc_peer, "-");
 	MC_Keep(mc_peer_name, "Public lobby");
+	if (ts_pn == TS_MC) TS_Clear();
 };
 
 void(string why) MC_Fail =
@@ -458,58 +485,68 @@ void() MC_Probe =
 	              (mc_rows >= 0) ? buf_getsize(mc_rows) : -1, mc_count, mc_peer, mc_unread_n, cvar_string("cl_chat_read")));
 	print(sprintf("browser_chat: server-reads %g first-unread %S pending-read %S\n", mc_reads,
 	              mc_unread_n ? bufstr_get(mc_unread, 0) : "", mc_readsend));
+	TS_Probe();
 };
 
-// Message i of mc_view at rp (draw), or only measured. -> its height, gap included.
-float(float i, vector rp, float width, float draw) MC_Row =
+// P2473: message i as m_textsel.qc selects it (the layout's text for this width).
+string(float m) MC_SelMsg = { return (mc_lt >= 0) ? bufstr_get(mc_lt, m) : ""; };
+
+// Message i of mc_view at rp, as MC_Layout laid it out; every row is selectable text (TS_Row).
+void(float i, vector rp, float width) MC_Row =
 {
-	local string msgid, who, name, text, id, ini, tag, label;
-	local float taglen, labelw;
-	if (tokenize(bufstr_get(mc_view, i)) != 6) return 0;
+	local string msgid, who, name, ini, id, t, label;
+	local float n, k, x, y0, a, b, ll, labelw, df;
+	local vector col;
+	if (tokenize(bufstr_get(mc_view, i)) != 6) return;
 	msgid = argv(4);
-	who = argv(1); name = uri_unescape(argv(2)); text = uri_unescape(argv(3));
+	who = argv(1); name = uri_unescape(argv(2));
 	if (!strcmp(who, mc_me)) name = "You";
-	// P996: "* ..." in the room is a board line surfd said for the player (social.announce).
-	// P1291: drawn as the in-game chat draws one (cl_chat.qc): their picture (who is the *ahash mark), then the
-	// green line, no "board" title; nothing in the picture's square until it has loaded.
-	if (argv(0) == "-")              // the public room, not a message
-	if (substring(text, 0, 2) == "* ")
+	t = MC_SelMsg(i);
+	n = TS_Parse(bufstr_get(mc_lr, i)) - 2;
+	if (n < 1) return;
+	df = drawfont;
+	if (ts_po[0])                    // a board line: picture, then the green line (MC_Layout)
 	{
-		if (draw) MP_Draw(rp, MC_PITCH, who, 1);
-		return MC_GAP + ui_para(rp + [MC_PITCH + 4, 0], width - 24 - MC_PITCH, SZ_LABEL, MC_PITCH,
-		       MC_Plain(strcat(name, " ", substring(text, 2, -1))), SUI_THEME_GOOD, draw);
+		MP_Draw(rp, MC_PITCH, who, 1);
+		x = MC_PITCH + 4; y0 = 0; col = SUI_THEME_GOOD;
 	}
-	taglen = (argv(0) == "-") ? ChatRoom_TagLen(text) : 0;
-	tag = taglen ? substring(text, 0, taglen - 1) : "";
-	if (taglen) text = substring(text, taglen, -1);
-	// P1685: the sender's picture and name open Stats.
-	if (draw)
+	else
 	{
+		// P1685: the sender's picture and name open Stats.
 		if (!MP_Draw(rp, MC_PITCH, who, 1))
 		{
 			sui_roundbox(rp, [MC_PITCH, MC_PITCH], 5, SUI_THEME_HOVER, 1);
 			ini = strtoupper(substring(strdecolorize(name), 0, 1));
 			sui_text(rp + [(MC_PITCH - stringwidth(ini, FALSE, '12 12 0')) * 0.5, 3], '12 12 0', MC_Plain(ini), COL_DIM, 1, 0);
 		}
-		labelw = width - 26 - MC_PITCH;
-		label = "";
-		if (taglen)                        // leave room for the speaker even with a long map name
-			label = strcat(ui_fit_text(MC_Plain(tag), labelw * 0.5, SZ_LABEL), " ");
-		label = strcat(label, ui_fit_text(MC_Plain(name), labelw - stringwidth(label, TRUE, SZ_LABEL), SZ_LABEL));
-		labelw = stringwidth(label, TRUE, SZ_LABEL);
+		ll = ts_po[1];
+		label = substring(t, 0, ll);
+		TS_Row(TS_MC, i, 0, label, rp + [MC_PITCH + 6, -1], MC_PITCH, SZ_LABEL, df);
 		sui_text(rp + [MC_PITCH + 6, 0], SZ_LABEL, label, COL_ACCENT, 1, 0);
+		labelw = stringwidth(label, TRUE, SZ_LABEL);
 		id = strcat("mc_who", msgid);          // P1206: the line's id, not its row (a snapshot can land mid-click)
 		sui_action_element(rp, [min(width - 20, MC_PITCH + 6 + labelw), 20], id, sui_noop);
 		if (sui_is_hovered(id))
 			sui_fill(rp + [MC_PITCH + 6, 18], [labelw, 1], COL_ACCENT, 1, 0);
 		if (sui_is_released(id)) MStats_Player(who);
+		x = MC_PITCH + 6; y0 = MC_NAME_H; col = COL_TEXT;
 	}
-	return MC_NAME_H + MC_GAP + ui_para(rp + [MC_PITCH + 6, MC_NAME_H], width - 26 - MC_PITCH, SZ_LABEL, MC_PITCH, MC_Plain(text), COL_TEXT, draw);
+	for (k = 0; k < n; k = k + 1)
+	{
+		a = ts_po[2 + k];
+		b = (k + 1 < n) ? ts_po[3 + k] : strlen(t);
+		label = TS_Trim(substring(t, a, b - a));
+		TS_Row(TS_MC, i, a, label, rp + [x, y0 + k * MC_PITCH - 1], MC_PITCH, SZ_LABEL, df);
+		sui_text(rp + [x, y0 + k * MC_PITCH], SZ_LABEL, label, col, 1, 0);
+	}
 };
 
+// Each message's text, rows and height for this width. P2473: TS_Wrap instead of ui_para, which kept
+// 12 lines, ran a longer word past the box and lost the offsets a selection needs.
 void(float width) MC_Layout =
 {
-	local float i;
+	local float i, h, taglen, labelw, n;
+	local string who, name, text, tag, label, body, rows;
 	if (mc_lay_w == width && mc_lay_gen == mc_gen && mc_rowy_n > mc_count) return;
 	if (mc_rowy_n <= mc_count)
 	{
@@ -517,9 +554,49 @@ void(float width) MC_Layout =
 		mc_rowy_n = mc_count + 64;
 		mc_rowy = memalloc(sizeof(float) * mc_rowy_n);
 	}
+	if (mc_lt < 0) mc_lt = buf_create();
+	if (mc_lr < 0) mc_lr = buf_create();
 	mc_rowy[0] = 0;
 	for (i = 0; i < mc_count; i = i + 1)
-		mc_rowy[i + 1] = mc_rowy[i] + MC_Row(i, '0 0 0', width, FALSE);
+	{
+		h = 0;
+		bufstr_set(mc_lt, i, "");
+		bufstr_set(mc_lr, i, "");
+		if (tokenize(bufstr_get(mc_view, i)) == 6)
+		{
+			who = argv(1); name = uri_unescape(argv(2)); text = uri_unescape(argv(3));
+			if (!strcmp(who, mc_me)) name = "You";
+			// P996: "* ..." in the room is a board line surfd said for the player (social.announce).
+			// P1291: drawn as the in-game chat draws one (cl_chat.qc): their picture (who is the *ahash mark), then the
+			// green line, no "board" title; nothing in the picture's square until it has loaded.
+			if (argv(0) == "-" && substring(text, 0, 2) == "* ")
+			{
+				body = MC_Plain(strcat(name, " ", substring(text, 2, -1)));
+				rows = TS_Wrap(body, 0, width - 24 - MC_PITCH, width - 24 - MC_PITCH, SZ_LABEL);
+				bufstr_set(mc_lt, i, body);
+				bufstr_set(mc_lr, i, strcat("1 0 ", rows));
+				h = MC_GAP + TS_Parse(rows) * MC_PITCH;
+			}
+			else
+			{
+				taglen = (argv(0) == "-") ? ChatRoom_TagLen(text) : 0;
+				tag = taglen ? substring(text, 0, taglen - 1) : "";
+				if (taglen) text = substring(text, taglen, -1);
+				labelw = width - 26 - MC_PITCH;
+				label = "";
+				if (taglen)                        // leave room for the speaker even with a long map name
+					label = strcat(ui_fit_text(MC_Plain(tag), labelw * 0.5, SZ_LABEL), " ");
+				label = strcat(label, ui_fit_text(MC_Plain(name), labelw - stringwidth(label, TRUE, SZ_LABEL), SZ_LABEL));
+				body = MC_Plain(text);
+				rows = TS_Wrap(body, strlen(label) + 2, labelw, labelw, SZ_LABEL);
+				bufstr_set(mc_lt, i, strcat(label, ": ", body));
+				bufstr_set(mc_lr, i, sprintf("0 %g %s", strlen(label), rows));
+				n = TS_Parse(rows);
+				h = MC_NAME_H + MC_GAP + n * MC_PITCH;
+			}
+		}
+		mc_rowy[i + 1] = mc_rowy[i] + h;
+	}
 	mc_lay_w = width;
 	mc_lay_gen = mc_gen;
 };
@@ -527,7 +604,7 @@ void(float width) MC_Layout =
 void(vector pos, vector size, float embedded) MC_Panel =
 {
 	local vector rp;
-	local float left, right, i, width, compact, message_y, field_y, field_h;
+	local float left, right, i, width, compact, message_y, field_y, field_h, hist, k0;
 	local string who, name, text, id;
 	if (mc_pick != "" && !mc_wire && mc_me != "")
 	{
@@ -599,15 +676,21 @@ void(vector pos, vector size, float embedded) MC_Panel =
 	sui_text([right, compact ? 48 : 62], compact ? SZ_LABEL : SZ_HEAD,
 		ui_fit_text(MC_Plain(mc_peer_name), width, compact ? SZ_LABEL : SZ_HEAD), COL_TEXT, 1, 0);
 	mc_height = max(24, field_y - message_y - 12);
+	hist = FALSE;
 	if (mc_view >= 0 && mc_seen > 0 && time >= mc_seen && time - mc_seen <= 24)
 	{
 		MC_Layout(width);                  // the row wraps at width - 20, as before
+		// P2473: a hovered scroll view reads every key; the field below still needs them.
+		k0 = _input_index;
 		sui_scroll_view_begin("mc_messages", [right, message_y], [width, mc_height], [width - 14, mc_rowy[mc_count]],
 		                      mc_scroll, [0, 6], MC_NAME_H + MC_PITCH);
+		_input_index = k0;
+		TS_Begin(TS_MC, "mc_hist", [0, rint(mc_scroll_y)], [width - 6, mc_height]);
+		hist = TRUE;
 		for (i = 0; i < mc_count; i = i + 1)
 			if (mc_rowy[i + 1] > mc_scroll_y)
 			if (mc_rowy[i] < mc_scroll_y + mc_height)
-				MC_Row(i, [0, mc_rowy[i]], width, TRUE);
+				MC_Row(i, [0, mc_rowy[i]], width);
 		sui_scroll_view_end();
 		if (!mc_count) sui_text([right, message_y + 8], SZ_LABEL, "No messages yet.", COL_DIM, 1, 0);
 		if (mc_markdue) MC_MarkRead();
@@ -626,5 +709,7 @@ void(vector pos, vector size, float embedded) MC_Panel =
 	if (ui_button("mc_send", [size_x - 96, field_y], [80, field_h], mc_wire ? "wait..." : "send")) MC_Send();
 	if (mc_note != "")
 		sui_text([right + 2, field_y + field_h + 3], '12 12 0', ui_fit_text(MC_Plain(mc_note), width - 2, '12 12 0'), COL_DIM, 1, 0);
+	if (hist)
+		mc_scroll_y += TS_End(TS_MC, "mc_hist", "mc_messages", MC_SelMsg, mc_height - MC_PITCH, "mc_text", mc_draft, mc_cursor);
 	sui_pop_frame();
 };

@@ -210,7 +210,7 @@ string(float pending) TQ_Chat = {
     local string text;
     text="";
     for (i=0; i<mt_chatnl; i+=1)
-        if (stof(bufstr_get(mt_chatlines,i*5+4))==pending) text=strcat(text,bufstr_get(mt_chatlines,i*5+3));
+        if (stof(bufstr_get(mt_chatlines,i*MT_CHAT_LF+4))==pending) text=strcat(text,bufstr_get(mt_chatlines,i*MT_CHAT_LF+3));
     return text;
 };
 void() TQ_MenuFixture = {

@@ -50,10 +50,15 @@ float mt_queue, mt_qn, mt_qstale;
 string mt_fid, mt_ftarget, mt_fmap, mt_ftext, mt_rejoin;
 float mt_fvalue, mt_fexpected, mt_fretried, mt_userop;
 // Room chat: authoritative tail plus local pending lines, wrapped once per change/width.
-#define MT_CHAT_FIELDS 4 // who name text seat
+#define MT_CHAT_FIELDS 5 // who name text seat seq
+#define MT_CHAT_LF 7     // a wrapped line: seat, prefix, prefix width, text, pending, message, offset (P2473)
+#define MT_CHAT_LINES 1600
 float mt_chat, mt_nchat, mt_chatseq, mt_chatgen, mt_chatlines, mt_chatnl, mt_chatwrapgen, mt_chatwrapw, mt_chatseen, mt_chatat;
 string mt_chatsig, mt_chatrestore; // mt_chatdraft is declared in m_main.qc
 float mt_chatcursor;
+var float mt_chatmsg = -1;       // P2473: strbuf, message i as selectable text ("name: text", m_textsel.qc)
+vector mt_chatscroll;
+float mt_chatmax;                // the scroll's bottom at the last draw: a view there follows new lines
 // The TOURNAMENT tab shows only where the service has tournaments switched on
 // (or ui_tournaments 1): a quiet public GET, re-asked every 5 minutes.
 float mt_probeat;
@@ -421,6 +426,8 @@ void() MT_ClearParty =
 	mt_actualblind = mt_blind = 0; MT_Set("", mt_choice);
 	if (mt_chat) buf_del(mt_chat);
 	mt_chat = mt_nchat = mt_chatseq = mt_chatat = 0; mt_chatgen += 1; MT_Set("", mt_chatsig);
+	mt_chatscroll = '0 0 0'; mt_chatmax = 0;
+	if (ts_pn == TS_MT) TS_Clear();
 	// Without a room nothing needs the 2 s presence poll off this screen.
 	mt_engaged = FALSE;
 	MT_ClearQueue();
@@ -640,7 +647,7 @@ float(int party) MT_Snapshot =
 	local int players, maps, item, settings, pool, sched, chat;
 	local float np, nm, i, j, pb, mb, good, hostfound, mefound, row, page, cell, seat, byseat;
 	local string id, host, phase, who, role, name, status, kind, profile, selected, ruleset, by, byname, style;
-	local float tiers, tick, count, revision, capacity, seconds, tier, cb, n, at;
+	local float tiers, tick, count, revision, capacity, seconds, tier, cb, n, at, sa, sb, sq;
 	local string text;
 	id = json_get_string(json_find_object_child(party, "id"));
 	if (id == "")
@@ -817,8 +824,16 @@ float(int party) MT_Snapshot =
 	if (text != mt_chatsig)
 	{
 		MT_Set(text, mt_chatsig);
+		// P2473: a selection follows its two messages by seq; all the room sends is kept (it scrolls).
+		sa = sb = -1;
+		if (TS_Owns(TS_MT))
+		{
+			if (ts_am < mt_nchat) sa = stof(bufstr_get(mt_chat, ts_am * MT_CHAT_FIELDS + 4));
+			if (ts_bm < mt_nchat) sb = stof(bufstr_get(mt_chat, ts_bm * MT_CHAT_FIELDS + 4));
+		}
+		if (ts_pn == TS_MT) ts_on = FALSE;
 		cb = buf_create(); n = 0;
-		for (j = max(0, count - 40); j < count; j += 1)
+		for (j = 0; j < count; j += 1)
 		{
 			item = json_get_child_at_index(chat, j);
 			who = json_get_string(json_find_object_child(item, "who"));
@@ -830,10 +845,18 @@ float(int party) MT_Snapshot =
 			bufstr_set(cb, n * MT_CHAT_FIELDS + 1, MT_Text(json_get_string(json_find_object_child(item, "name")), 64));
 			bufstr_set(cb, n * MT_CHAT_FIELDS + 2, text);
 			bufstr_set(cb, n * MT_CHAT_FIELDS + 3, ftos(seat));
+			sq = json_get_float(json_find_object_child(item, "seq"));
+			bufstr_set(cb, n * MT_CHAT_FIELDS + 4, ftos(sq));
+			if (sa > 0 && sq == sa) sa = -2 - n;
+			if (sb > 0 && sq == sb) sb = -2 - n;
 			n += 1;
 		}
 		if (mt_chat) buf_del(mt_chat);
 		mt_chat = cb; mt_nchat = n; mt_chatgen += 1; mt_chatat = time;
+		if (sa <= -2 && sb <= -2)
+		{
+			ts_am = -2 - sa; ts_bm = -2 - sb; ts_on = TRUE;
+		}
 	}
 	mt_fresh = time;
 	if (mt_op == "configure" && mt_editgen == mt_sentgen) mt_dirty = FALSE;
@@ -2094,23 +2117,25 @@ void(vector size) MT_DrawSchedule =
 	MT_Place([16, y], [size_x - 32, 18], banned, 12, SUI_THEME_MUTED);
 };
 
-// Room chat, word-wrapped with the drawn font once per change of lines or width.
+// Room chat, word-wrapped with the drawn font once per change of lines or width (m_textsel.qc TS_Wrap).
 string(float i, float field) MT_Chat = { return bufstr_get(mt_chat, i * MT_CHAT_FIELDS + field); };
+string(float m) MT_SelMsg = { return (mt_chatmsg >= 0) ? bufstr_get(mt_chatmsg, m) : ""; };
 void(float width) MT_WrapChat =
 {
-	local float i, previous, legacy, nw, w, cut, j, at, lo, hi, mid, first, me, slot, seat, pending;
+	local float i, previous, legacy, nw, k, n, a, b, me, slot, seat, pending, row;
 	local vector glyph;
-	local string rest, line, prefix;
+	local string rest, prefix, all;
 	if (mt_chatlines && mt_chatwrapgen == mt_chatgen && mt_chatwrapw == width) return;
 	mt_chatwrapgen = mt_chatgen; mt_chatwrapw = width;
 	if (!mt_chatlines) mt_chatlines = buf_create();
+	if (mt_chatmsg < 0) mt_chatmsg = buf_create();
 	mt_chatnl = 0;
 	previous = ui_font_cur; Font_Set(ui_font_ui);
 	legacy = drawfont; drawfont = Font_NativeSlot(legacy);
 	glyph = sui_native_text_size(16);
 	me = MT_MeIndex(); slot = -2;
 	prefix = rest = ""; seat = -1;
-	for (i = 0; mt_chatnl < 240; i += 1)
+	for (i = 0; mt_chatnl < MT_CHAT_LINES; i += 1)
 	{
 		pending = (i >= mt_nchat);
 		if (!pending)
@@ -2125,47 +2150,25 @@ void(float width) MT_WrapChat =
 			seat = (me >= 0) ? stof(MT_Player(me, 9)) : -1;
 			rest = MT_ChatText((slot == -1) ? mt_ftext : bufstr_get(mt_queue, slot * MT_QF + 7));
 		}
+		all = strcat(prefix, rest);
+		bufstr_set(mt_chatmsg, i, all);
+		if (rest == "") continue;
 		nw = ceil(stringwidth(prefix, TRUE, glyph));
-		w = max(40, width - nw); first = TRUE;
-		while (rest != "" && mt_chatnl < 240)
+		// Continuation lines are indented so they never line up with a speaker's name.
+		n = TS_Parse(TS_Wrap(rest, strlen(prefix), max(40, width - nw), width - 14, glyph));
+		for (k = 0; k < n && mt_chatnl < MT_CHAT_LINES; k += 1)
 		{
-			if (stringwidth(rest, TRUE, glyph) <= w) { line = rest; rest = ""; }
-			else
-			{
-				cut = 0; j = 0;
-				while (TRUE)
-				{
-					at = strstrofs(rest, " ", j);
-					if (at < 0) break;
-					if (stringwidth(substring(rest, 0, at), TRUE, glyph) > w) break;
-					cut = at; j = at + 1;
-				}
-				if (cut > 0) { line = substring(rest, 0, cut); rest = substring(rest, cut + 1, strlen(rest) - cut - 1); }
-				else
-				{
-					// One word wider than the line: cut it at a character boundary.
-					lo = 1; hi = strlen(rest);
-					while (lo < hi)
-					{
-						mid = ceil((lo + hi) / 2);
-						if (stringwidth(substring(rest, 0, UI_CharBytes(rest, mid)), TRUE, glyph) <= w) lo = mid;
-						else hi = mid - 1;
-					}
-					cut = max(1, UI_CharBytes(rest, lo));
-					// Never split a doubled caret: the half left on the next line would be a colour code.
-					j = cut; at = 0;
-					while (j > 0 && str2chr(rest, j - 1) == '^') { at += 1; j -= 1; }
-					if (at & 1) cut = (cut > 1) ? cut - 1 : 2;
-					line = substring(rest, 0, cut); rest = substring(rest, cut, strlen(rest) - cut);
-				}
-			}
-			bufstr_set(mt_chatlines, mt_chatnl * 5, ftos(seat));
-			bufstr_set(mt_chatlines, mt_chatnl * 5 + 1, first ? prefix : "");
-			bufstr_set(mt_chatlines, mt_chatnl * 5 + 2, first ? ftos(nw) : "0");
-			bufstr_set(mt_chatlines, mt_chatnl * 5 + 3, line);
-			bufstr_set(mt_chatlines, mt_chatnl * 5 + 4, pending ? "1" : "0");
-			// Continuation lines are indented so they never line up with a speaker's name.
-			mt_chatnl += 1; first = FALSE; w = width - 14;
+			a = ts_po[k];
+			b = (k + 1 < n) ? ts_po[k + 1] : strlen(all);
+			row = mt_chatnl * MT_CHAT_LF;
+			bufstr_set(mt_chatlines, row, ftos(seat));
+			bufstr_set(mt_chatlines, row + 1, k ? "" : prefix);
+			bufstr_set(mt_chatlines, row + 2, k ? "0" : ftos(nw));
+			bufstr_set(mt_chatlines, row + 3, TS_Trim(substring(all, a, b - a)));
+			bufstr_set(mt_chatlines, row + 4, pending ? "1" : "0");
+			bufstr_set(mt_chatlines, row + 5, ftos(i));
+			bufstr_set(mt_chatlines, row + 6, ftos(k ? a : 0));
+			mt_chatnl += 1;
 		}
 	}
 	drawfont = legacy; Font_Set(previous);
@@ -2189,30 +2192,56 @@ void() MT_ChatSend =
 
 void(vector size) MT_DrawChat =
 {
-	local float top, fieldy, avail, lines, first, k, y, seat, nw;
-	local vector colour;
+	local float top, fieldy, avail, k, y, y0, seat, nw, cw, content, newmax, df, previous, legacy, row, last, k0;
+	local vector colour, glyph;
+	local string line;
 	MT_Label('16 14 0', "room chat", 24, SUI_THEME_ACCENT, size_x - 32);
 	fieldy = size_y - 48;
 	ui_field("mt_chat_text", [16, fieldy], [size_x - 32 - 88, 34], mt_chatdraft, mt_chatcursor, mt_started ? "Chat closes at launch" : "Message the room...");
 	if (MT_Button("mt_chat_send", [size_x - 96, fieldy], '80 34 0', "Send", 0, (!mt_started && strlen(mt_chatdraft) > 0)))
 		MT_ChatSend();
 	top = 52; avail = fieldy - 10 - top;
-	MT_WrapChat(size_x - 32);
-	lines = max(0, floor(avail / 20));
-	first = max(0, mt_chatnl - lines);
-	y = top + avail - (mt_chatnl - first) * 20;
-	for (k = first; k < mt_chatnl; k += 1)
+	cw = size_x - 32 - 10;                 // the scroll bar's 6 px and a gap
+	MT_WrapChat(cw);
+	// P2473: the whole room scrolls (it showed the newest lines that fit); a view at the bottom stays there.
+	content = mt_chatnl * 20;
+	newmax = max(0, content - avail);
+	if (mt_chatscroll_y >= mt_chatmax - 4) mt_chatscroll_y = newmax;
+	mt_chatmax = newmax;
+	previous = ui_font_cur; Font_Set(ui_font_ui);
+	legacy = drawfont; df = Font_NativeSlot(legacy); drawfont = df;
+	glyph = sui_native_text_size(16);      // MT_Place's face and size, for the selection's measures
+	drawfont = legacy; Font_Set(previous);
+	k0 = _input_index;                     // a hovered scroll view reads every key
+	sui_scroll_view_begin("mt_chat_view", [16, top], [size_x - 32, avail], [cw, max(content, avail)], mt_chatscroll, [0, 6], 60);
+	_input_index = k0;
+	TS_Begin(TS_MT, "mt_chat_hist", [0, rint(mt_chatscroll_y)], [size_x - 38, avail]);
+	y0 = max(0, avail - content);           // a short room sits on the field
+	last = min(mt_chatnl, floor(mt_chatscroll_y / 20) + ceil(avail / 20) + 2);
+	for (k = max(0, floor(mt_chatscroll_y / 20) - 1); k < last; k += 1)
 	{
-		seat = stof(bufstr_get(mt_chatlines, k * 5));
+		row = k * MT_CHAT_LF;
+		y = y0 + k * 20;
+		seat = stof(bufstr_get(mt_chatlines, row));
 		colour = (seat >= 0) ? MT_SeatColour(seat) : SUI_THEME_DIM;
-		nw = stof(bufstr_get(mt_chatlines, k * 5 + 2));
-		if (nw > 0) MT_Place([16, y], [nw, 20], bufstr_get(mt_chatlines, k * 5 + 1), 16, colour);
-		else nw = 14;
-		colour = (bufstr_get(mt_chatlines, k * 5 + 4) == "1") ? SUI_THEME_DIM : SUI_THEME_TEXT;
-		MT_Place([16 + nw, y], [size_x - 32 - nw, 20], bufstr_get(mt_chatlines, k * 5 + 3), 16, colour);
-		y += 20;
+		nw = stof(bufstr_get(mt_chatlines, row + 2));
+		line = bufstr_get(mt_chatlines, row + 3);
+		if (nw > 0)
+		{
+			TS_Row(TS_MT, stof(bufstr_get(mt_chatlines, row + 5)), 0, strcat(bufstr_get(mt_chatlines, row + 1), line), [0, y], 20, glyph, df);
+			MT_Place([0, y], [nw, 20], bufstr_get(mt_chatlines, row + 1), 16, colour);
+		}
+		else
+		{
+			nw = 14;
+			TS_Row(TS_MT, stof(bufstr_get(mt_chatlines, row + 5)), stof(bufstr_get(mt_chatlines, row + 6)), line, [nw, y], 20, glyph, df);
+		}
+		colour = (bufstr_get(mt_chatlines, row + 4) == "1") ? SUI_THEME_DIM : SUI_THEME_TEXT;
+		MT_Place([nw, y], [cw - nw, 20], line, 16, colour);
 	}
+	sui_scroll_view_end();
 	if (!mt_chatnl) MT_Place([16, top], [size_x - 32, 20], "Say hi. Everyone in the room sees this, players and spectators.", 12, SUI_THEME_MUTED);
+	mt_chatscroll_y += TS_End(TS_MT, "mt_chat_hist", "mt_chat_view", MT_SelMsg, avail - 20, "mt_chat_text", mt_chatdraft, mt_chatcursor);
 };
 
 // What to do next, as one line: under the panels when the screen has room below

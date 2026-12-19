@@ -1198,6 +1198,7 @@ patch    2480
 # P2472: Ice aura shells drawn from the wearer itself (every pose: Ragdoll Man, swings, crashes; CSQC, any engine); Vulkan program ftesurf_aura_shell, FTESURF_VK_AURASHELL (client engine; an older Vulkan engine draws no shells). No qcbuild change.
 # P2471: the first-person stick drawn as a viewmodel: DRAWFLAG_VIEWMODEL scene polygons, last, in the viewmodel's depth at the view's own FOV (client engine and CSQC; an older engine ignores the bit). No qcbuild change.
 # P2480: the tournament room draft clock (turns and blind stages) waits while no member's request reaches the room, as in a surfd stall or restart (surfd/party_lobbies.py only). No engine or qcbuild change.
+# P2473: menu chats (main menu, tournament room) select, copy and scroll like the in-game chat; m_textsel.qc (menu only). No engine or qcbuild change.
 # P2466: portal sharing with either gun or none, before placing, kept through deaths and save loads; low wall shots at walk height (no step or kick); one held gun per player; no seam in a split body (server engine, server and client QC).
 # P2465: Graphics Reset all (panel footer and Settings > Graphics), default markers and gfx_menu reset/defaults (client CSQC and menu).
 # P2464: Bat clear of the helmet, hit speed by contact distance, step bounce and barrel lag, loose sticks in crashes, one-handed ramp hold (game only, three new ragman_*.doll rigs).

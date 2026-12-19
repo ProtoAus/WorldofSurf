@@ -1,5 +1,12 @@
 # BACKLOG.md
 
+## Menu chat selection after P2473 (19 Dec 2026)
+- The tournament room chat now scrolls through everything the room sends, but surfd keeps only the last 40 lines (party_lobbies.py CHAT_KEEP): more scrollback needs a larger CHAT_KEEP in a surfd generation (the menu keeps up to 200).
+- Tournament chat names do not open the speaker's profile; the in-game and main-menu chats' names do (m_chat.qc passes an 8-hex mark to MStats_Player). A tournament `who` may be 8 or 12 hex (MT_Who); whether MStats_Player takes the 12-hex form is untested.
+- cl_chat.qc (in-game, ring slot + stamp) and m_textsel.qc (menu panels) hold the same selection rules twice; a rule changed in one belongs in the other.
+- tools/test_tournament_menu.py fails 3 of 70 on main before P2473 too (the cold/selected/primary button checks): MT_Button draws through UK_ButtonEx since P1900, and the test's TQ_Box sink only replaces sui_style_box in m_tournament.qc. Its chat checks pass.
+- Engine pr_menu.c PF_m_clipboard_got dereferences a NULL clipboard (nothing copied yet, no X/Wayland owner): our menu never calls clipboard_get, but the P2473 rig that did crashed (SIGSEGV). Guard `utf8` as CL_PasteLine does.
+
 ## Ice aura and the first-person stick after P2471/P2472 (19 Dec 2026)
 - Vulkan with MSAA (Lex's vk + vid_multisample 4) still draws P1163's shells, not P1230's glow: `VK_RenderTargets3DSupported`
   is false there because `VK_SceneDepthKeep` (vk_init.c) cannot copy multisampled depth. The glow would need sample 0 of

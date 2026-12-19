@@ -18,6 +18,12 @@
 - On the TAS board: your four slowed lobby runs (surf_monolith and surf_medley bonus 4, surf_anubis stages 2 and 3) now have replays; click one to watch it.
 - The entries below waiting on "the next lobby deploy", "the next update" or the P2459 surfd generation, up to P2466, are live now.
 
+## P2473 — select and copy in the menu chats (next update)
+
+- Main menu, lobby chat: drag from the middle of one message down into the next two; the text highlights across the lines. Right-click: "Copied" shows top right; paste into another app (Discord, a text editor): one line per message, "Name: text". Double-click a word, then press Ctrl+C and paste; triple-click a message, then Ctrl+Insert. With text selected, Shift+click further down stretches it. Drag above the box and hold: it scrolls back.
+- Click into the chat field, move the pointer over the messages and type a line: every letter arrives (they were dropped before).
+- In a tournament room, the room chat scrolls with the wheel; drag across two rows of it and right-click to copy.
+
 ## P2480 — the draft timer waits out a tournament service stall (after the next surfd generation)
 
 - Nothing to do unless the service stalls in a draft. If it does (the menu says the tournament service did not answer), the player on turn should get back the time they had left when it answers again, and no map should be banned or picked for them.

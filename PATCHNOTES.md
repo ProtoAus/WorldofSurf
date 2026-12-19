@@ -27,6 +27,12 @@
 - After tas off, loading a save you made outside TAS and slow practice takes you out of TAS straight away; you no longer have to go back to the start zone. Use !r for a timed attempt.
 - A load never turns TAS controls or slow motion off by itself, so practising from saves at a slower speed works as before.
 
+### P2473 Select and copy text in the menu chats
+- The main menu chat and the tournament room chat work like the in-game chat: drag across lines to highlight text, double click a word, triple click a whole message, and Shift+click to stretch a selection.
+- Right-click, Ctrl+C or Ctrl+Insert copies the highlighted text, one line per message with the names, and Copied shows in the corner.
+- The tournament room chat scrolls back through the whole room with the mouse wheel or Page Up and Page Down, and a drag past the top or bottom of either chat scrolls it.
+- Long words and links in the main menu chat wrap instead of being cut off at the edge, and letters typed while the pointer is over the messages are no longer lost.
+
 ### P2472 Ice aura follows the robot
 - The Ice aura no longer shows a second, smaller robot that ignores the wearer's pose.
 - Where the glow cannot be drawn (Vulkan with anti-aliasing on), the aura's blue shell now hugs the wearer through every move, swing and crash, instead of a white copy.
