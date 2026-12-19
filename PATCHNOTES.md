@@ -31,6 +31,11 @@
 - The crash ragdoll and WASTED / YOU DIED now count a hard hit wherever it lands on you: a ledge at your feet, a beam at head height, the corner of a pillar or a wall end. Before, only a wall straight ahead at chest height counted.
 - Landings, walking up stairs, boarding and changing ramps, teleports and light wall scrapes still never crash. Other players' crashes (with Quake models on) use the same test.
 
+### P2479 Smoother first visits on Vulkan
+- The first time you play a map on Vulkan, effects the loading screen did not get ready in time no longer freeze the game for a split second: they finish preparing in the background while you play.
+- Signs, waterfalls, faded walls, light glows, window skies and the sky itself on maps like surf_tendies, surf_hallow and bhop_canals are now prepared while the map loads.
+- With map fog turned off, a map that starts foggy prepares its effects for the clear view you actually see.
+
 ### P2478 Boosters on maps ported from CS:S push as hard as on KSF
 - The surf_prosurf bonus 4 booster now launches you at the same speed as on KSF: 2015 on top of your speed instead of 2000, measured against the KSF record replays.
 - Booster pads like it on other maps ported from CS:S (about 330 maps) also push 0.75 percent harder now, as they do on CS:S servers. Push volumes and maps made for Momentum are unchanged.
