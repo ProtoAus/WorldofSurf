@@ -378,12 +378,21 @@ class PartyAPI(unittest.TestCase):
     def raw(self):
         return json.loads(self.db.execute('SELECT state FROM tournament_parties').fetchone()[0])
 
+    def wait(self, seconds, i=2, step=5):
+        """Moves the clock on while member i's menu keeps polling, as menus do every 3-8 s (P2480 pauses the draft
+        clock of a room nobody reaches); the caller makes the last request."""
+        while seconds > step:
+            self.now += step
+            seconds -= step
+            self.act('state', i)
+        self.now += seconds
+
     def test_p1650_draft_turn_clock_bans_then_picks_for_idle_players(self):
         m = self.locked()
         self.assertEqual((self.raw()['_turn_at'], m['turn_left']), ([0, self.now], 45))
         first = m['turn_who']
         name = next(p['name'] for p in m['players'] if p['who'] == first)
-        self.now += 44
+        self.wait(44)
         self.assertEqual(self.act('state', 2)['party']['revision'], m['revision'])
         self.now += 1
         expected = random.Random('%s:clock:0' % self.raw()['_seed']).choice(
@@ -396,7 +405,7 @@ class PartyAPI(unittest.TestCase):
         self.assertEqual(self.act('state', 0)['party']['revision'], out['revision'])
         notes = []
         while out['phase'] == 'draft':
-            self.now += 45
+            self.wait(45)
             out = self.act('state', 2)['party']
             notes.append(out['note'])
         self.assertIn('ran out of time; a map was picked for them.', notes[-1])
@@ -405,6 +414,7 @@ class PartyAPI(unittest.TestCase):
         self.assertNotIn('_turn_at', self.raw())
         self.assertNotIn('turn_left', out)
 
+    @patch.object(P, 'STALL_SECONDS', 10**9)  # its 45 s jumps stand for polled time; P2480 has its own test
     def test_p1650_draft_turn_clock_serialises_overlapping_polls_and_runs_in_browse(self):
         m = self.locked()
         start = self.now
@@ -456,9 +466,66 @@ class PartyAPI(unittest.TestCase):
         next(p for p in raw['players'] if p['who'] == m['turn_who'])['name'] = '\U0001f642' * 64
         self.db.execute('UPDATE tournament_parties SET state=?', (json.dumps(raw),))
         self.db.commit()
-        self.now += P.TURN_SECONDS
+        self.wait(P.TURN_SECONDS)
         note = self.act('state', 0)['party']['note']
         self.assertEqual(note, '\U0001f642' * 4 + '... ran out of time; a map was banned for them.')
+
+    def stalled_draft(self):
+        """19 Dec 12:44:34 UTC: surfd answered nothing for 31 s mid-draft. 10 s into a turn, nobody reaches the room
+        for 36 s, past the turn's deadline; returns (room at lock, turn start, first poll back)."""
+        m = self.locked()
+        start = self.now
+        self.wait(10)
+        self.assertEqual(self.act('state', 2)['party']['turn_left'], 35)
+        self.now += 36
+        return m, start, self.act('state', 2)['party']
+
+    @patch.object(P, 'STALL_SECONDS', 10**9)
+    def test_p2480_control_a_stall_without_the_pause_bans_for_the_player_on_turn(self):
+        m, start, out = self.stalled_draft()
+        self.assertEqual(out['revision'], m['revision'] + 1)
+        self.assertEqual([c['by'] for c in out['maps'] if c['status'] == 'banned'], [m['turn_who']])
+        self.assertIn('ran out of time; a map was banned for them.', out['note'])
+
+    def test_p2480_draft_clock_waits_out_a_service_stall(self):
+        m, start, out = self.stalled_draft()
+        self.assertEqual((out['revision'], out['turn_who'], out['turn_left']), (m['revision'], m['turn_who'], 35))
+        self.assertTrue(all(c['status'] == 'pool' for c in out['maps']))
+        self.assertEqual(self.raw()['_turn_at'], [0, start + 36])
+        # Credited once: neither the directory nor the next member poll adds the same silence again.
+        self.client.get('/api/tournament-lobbies?brief=1')
+        self.now += 2
+        self.assertEqual(self.act('state', 0)['party']['turn_left'], 33)
+        self.assertEqual(self.raw()['_turn_at'], [0, start + 36])
+        # With the members' menus polling again, the turn still runs out for an idle player.
+        self.wait(33)
+        out = self.act('state', 0)['party']
+        self.assertEqual((out['revision'], out['turn_left']), (m['revision'] + 1, 45))
+        self.assertNotEqual(out['turn_who'], m['turn_who'])
+
+    def test_p2480_directory_alone_pauses_a_room_nobody_reaches(self):
+        m = self.locked()
+        start = self.now
+        for _ in range(4):
+            self.now += 20  # a non-member's browser every 20 s; no member request at all
+            self.assertEqual(self.client.get('/api/tournament-lobbies?brief=1').status_code, 200)
+        self.assertEqual(self.raw()['_turn_at'], [0, start + 80])
+        self.assertEqual(self.act('state', 1)['party']['turn_left'], 45)
+
+    def test_p2480_blind_stage_waits_out_a_service_stall(self):
+        m = self.blind_room()
+        card = m['maps'][0]['name']
+        self.assertEqual(self.send(self.form('ban', 0, m, map=card))['party']['my_choice'], card)
+        self.wait(10, i=1)
+        self.assertEqual(self.act('state', 1)['party']['turn_left'], 20)
+        self.now += 25  # past the stage's end
+        out = self.act('state', 0)['party']
+        self.assertEqual((out['turn_kind'], out['turn_left'], out['my_choice']), ('ban', 20, card))
+        self.assertTrue(all(c['status'] == 'pool' for c in out['maps']))
+        self.wait(20, i=1)
+        out = self.act('state', 1)['party']
+        self.assertEqual((out['turn_kind'], out['turn_left']), ('pick', 30))
+        self.assertEqual([c['name'] for c in out['maps'] if c['status'] == 'banned'], [card])
 
     def test_p1650_draft_clock_skips_a_room_it_cannot_move(self):
         m = self.locked()

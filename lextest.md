@@ -6,6 +6,10 @@
 - On the TAS board: your four slowed lobby runs (surf_monolith and surf_medley bonus 4, surf_anubis stages 2 and 3) now have replays; click one to watch it.
 - The entries below waiting on "the next lobby deploy", "the next update" or the P2459 surfd generation, up to P2466, are live now.
 
+## P2480 — the draft timer waits out a tournament service stall (after the next surfd generation)
+
+- Nothing to do unless the service stalls in a draft. If it does (the menu says the tournament service did not answer), the player on turn should get back the time they had left when it answers again, and no map should be banned or picked for them.
+
 ## P2469 — chat commands with a dot, console commands from chat (next lobby deploy and next update)
 
 - In a tournament warmup, type .ready in chat: you should be marked ready (and .unready undoes it). In a lobby's start zone, type !startpos: "startmark: set zone ..." in the console, and !r brings you back there.

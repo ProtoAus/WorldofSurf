@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 19 Dec 2026: PENDING — P2480 tournament draft clock waits out a surfd stall (next generation; Claude Code, root FTESurf-worktrees/lexlist-1219-cc/tourcrash)
+
+`surfd/party_lobbies.py` only: `stall_pause` (new), `clock()` takes the room's `touched`, and `action()` selects it. A party room's draft turn (45 s) or blind stage (30 s) is lengthened by any silence longer than 15 s since the last signed member request, so a surfd stall or restart no longer uses up the turn and bans or picks a map for the player on turn (Lex's room, 19 Dec 12:44:34-12:45:15 UTC). Generation 412435dd's runtime `party_lobbies.py` (sha256 `7039be003c5b3d8569b51d02f4a33e95da5c68a9bd8ad809535fdc252e523616`) is byte-identical to main before P2480, so main's file can be taken as is; 3-way merge if the live file has changed since. No schema, lobby or client change; rooms drafting at the swap keep working (the new code reads only existing fields). Check: `cd surfd && python3 -m unittest test_party_lobbies` (55 tests).
+
 ## 19 Dec 2026: LIVE 11:31:29 UTC — P2459 lobby slow-practice replays on the TAS board (generation 412435dd)
 
 Generation 412435dd (P2445, P2450, P2459) OPEN 11:31:29 UTC at 0 players, audit PASS. The backfill below ran with `--apply` at 11:32:57 UTC: linked 4 (replays 91435-91438), skipped 0.

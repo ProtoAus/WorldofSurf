@@ -21,6 +21,9 @@
 
 ## next
 
+### P2480 Tournament draft timer waits out a service hiccup
+- If the tournament service stops answering during the map draft, the pick and ban timer now waits for it instead of running out and choosing a map for the player on turn.
+
 ### P2469 Chat commands with a dot, and console commands from chat
 - Chat commands also work starting with a dot: .ready works like !ready and /ready, .r like !r, and so on.
 - !startpos (or !startmark, !setstart) sets your start mark from chat, and !drop drops your weapon. Both work from a key bound to say too.

@@ -1193,7 +1193,8 @@ commit   88f30e4c517affeb9f2b73964e3a9cd5e4842a17
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2466
-patch    2469
+patch    2480
+# P2480: the tournament room draft clock (turns and blind stages) waits while no member's request reaches the room, as in a surfd stall or restart (surfd/party_lobbies.py only). No engine or qcbuild change.
 # P2466: portal sharing with either gun or none, before placing, kept through deaths and save loads; low wall shots at walk height (no step or kick); one held gun per player; no seam in a split body (server engine, server and client QC).
 # P2465: Graphics Reset all (panel footer and Settings > Graphics), default markers and gfx_menu reset/defaults (client CSQC and menu).
 # P2464: Bat clear of the helmet, hit speed by contact distance, step bounce and barrel lag, loose sticks in crashes, one-handed ramp hold (game only, three new ragman_*.doll rigs).

@@ -22,6 +22,7 @@ ONLINE_TTL = 35
 IDLE_TTL = 900
 TURN_SECONDS = 45  # per party draft ban/pick, then a seeded map is chosen for that player
 BLIND_SECONDS = 30
+STALL_SECONDS = 15  # a member's menu signs a state poll every 3-8 s; longer silence is surfd or the network down
 OPTIONAL = ('buzzer_beaters', 'draft_mode', 'game_version')
 VERSION = re.compile(r'[A-Za-z0-9][A-Za-z0-9. +_()\-]{0,31}\Z')
 JOIN_COOLDOWN = 10  # seconds between one account's joins of one room: each join bumps the revision
@@ -138,6 +139,25 @@ def blind_clock(m, now):
         rules.finish_draft(m)
         m['menu_phase'] = 'ready'
     return m
+
+
+def stall_pause(m, now, contact):
+    """P2480: the draft clock runs only while a member can reach the room. `contact` is the room's last signed member
+    request (tournament_parties.touched); a longer silence than STALL_SECONDS (a surfd stall or restart) is added to
+    the current turn or blind stage. Returns the new state, or None when nothing changed."""
+    if m is None or m.get('menu_started') or m.get('phase') != 'draft' or type(contact) is not int:
+        return None
+    if m.get('draft_mode') == 'blind':
+        vote = m.get('_blind')
+        if not isinstance(vote, dict) or type(vote.get('until')) is not int:
+            return None
+        gap = now - max(contact, vote['until'] - BLIND_SECONDS)
+        return dict(m, _blind=dict(vote, until=vote['until'] + gap)) if gap > STALL_SECONDS else None
+    at = m.get('_turn_at')
+    if not (isinstance(at, list) and len(at) == 2 and at[0] == m.get('_turn') and type(at[1]) is int):
+        return None
+    gap = now - max(contact, at[1])
+    return dict(m, _turn_at=[at[0], at[1] + gap]) if gap > STALL_SECONDS else None
 
 
 def turn_clock(m, now):
@@ -280,16 +300,17 @@ def register(app, d):
             out['turn_left'] = max(0, at[1] + TURN_SECONDS - now)
         return out
 
-    def clock(m, now):
+    def clock(m, now, contact):
         try:
-            return turn_clock(m, now)
+            paused = stall_pause(m, now, contact)
+            return turn_clock(paused or m, now) or paused
         except Exception:  # one bad room must not fail the directory or its members' requests
             bad_room(d.log, m.get('id') if isinstance(m, dict) else None)
             return None
 
     def listing(db, row, now, brief):
         m = room_state(row)
-        ticked = clock(m, now)
+        ticked = clock(m, now, row['touched'])
         if ticked:
             m = ticked
             db.execute('UPDATE tournament_parties SET state=? WHERE id=?', (d.game_json(m), row['id']))
@@ -450,12 +471,12 @@ def register(app, d):
                 expire(db, now)
                 active = db.execute('SELECT party FROM tournament_party_members WHERE account=?', (sid,)).fetchone()
                 ident = active['party'] if data['id'] == '-' and active else data['id']
-                row = db.execute('SELECT id,state FROM tournament_parties WHERE id=?', (ident,)).fetchone()
+                row = db.execute('SELECT id,state,touched FROM tournament_parties WHERE id=?', (ident,)).fetchone()
                 try:
                     m = room_state(row) if row else None
                 except ValueError:
                     raise rules.Refusal('That room is broken; it will be cleared shortly.')
-                ticked = clock(m, now)
+                ticked = clock(m, now, row['touched'] if row else None)
                 if ticked:
                     # Kept even by a replayed request; a refused action rolls it back and the next poll redoes it.
                     m = ticked
@@ -586,7 +607,7 @@ def register(app, d):
                         db.execute('DELETE FROM tournament_party_members WHERE party=?', (m['id'],))
                     elif not m.get('menu_started'):
                         m['menu_phase'] = 'draft' if m['phase'] == 'draft' else 'ready' if m['phase'] == 'loading' else 'waiting'
-                m = clock(m, now) or m  # stamps a turn this action began, clears it off the draft
+                m = clock(m, now, now) or m  # stamps a turn this action began, clears it off the draft
                 if m and m['phase'] in rules.TERMINAL:
                     db.execute('DELETE FROM tournament_parties WHERE id=?', (m['id'],))
                 elif m:
