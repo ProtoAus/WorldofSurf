@@ -245,6 +245,8 @@ string(float i) Vote_Label =
 		return (i == 0) ? "Yes" : "No";
 	if (i + 1 == vote_optx)
 		return sprintf("Extend +%g min", Vote_Step() / 60);
+	if (Battle_MapPlays(vote_opt[i]) != btl_on)        // P2467: the option changes the mode
+		return strcat(btl_on ? "Surf: " : "Battle Surf: ", vote_opt[i]);
 	return vote_opt[i];
 };
 

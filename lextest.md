@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2467 — Battle Surf (after the lobby deploy: lobby 11 becomes "Battle Surf #1")
+
+- Join Battle Surf #1 (or load surf_greatriver_xtreme_v4 from Maps on any lobby): the team menu opens; press 1 (Red) or 2 (Blue). Your robot turns red or blue for everyone, a bat is in your hand, and you start on your side of the map.
+- With someone on the other side: three seconds frozen (3, 2, 1, GO!), then one bat hit knocks them out with a ragdoll. Knocked out, you watch your hitter from behind, the camera slowly circling; the mouse still looks around, Mouse1/Mouse2 change player, Space changes the mode and stops the circling.
+- Right click tosses the ball from your other hand; left click as it comes down whacks it forward. Does the timing feel fair? A hit player sits cross-legged with spinning eyes and birds for 3 seconds and can be batted. Whack a ball at a map button: it should press.
+- TAB: Red and Blue side by side with knocks, deaths and ping, round time, rounds left and map time; knocked-out rows dark. Right click, then click a standing player while you are out to watch them; Mute works on voice and chat.
+- At a round's end: the winner banner fades and the final knockout plays in the small camera on the right. Esc while knocked out opens the menu (you stay out until the round ends).
 ## P2483 — progress lists, started maps first (next update)
 
 - In game Stats > Progress, pick Stages left: maps where you have finished some stages should be at the top, most complete first. Same in the main menu's Maps table with the Stages left filter (and Bonuses left, Main missing, One left).

@@ -326,6 +326,13 @@ float(float op, vector org, vector vel, vector ang, float duck) WarpOp_Queue =
 {
 	local float i;
 
+	// P2467: the battle owns the body (the server refuses these too): nothing predicted, the stringcmd
+	// fallback is refused with its reason. A save goes as the op: the server answers its ticket, then refuses.
+	if (btl_on && op != WOP_RELEASE && op != WOP_SAVE)
+	{
+		wop_why = "it is off in Battle Surf";
+		return FALSE;
+	}
 	i = WarpOp_Slot();
 	if (i < 0)
 		return FALSE;

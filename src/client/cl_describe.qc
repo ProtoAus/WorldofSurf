@@ -505,6 +505,9 @@ void() Describe_Client =
 	cvar_setdescription("hud_crash_skip", "Any key or click leaves the crash camera and crash screen at once. 0 off, 1 on.");
 	cvar_setdescription("hud_tour_champcam", "When a tournament has its champion, you spectate the winner in third person (SPACE changes the view), or as a server spectator your camera faces them while the card plays. 0 off, 1 on.");
 	cvar_setdescription("hud_tour_champcam_spin", "How fast the champion camera circles the winner when you watch as a server spectator, in degrees a second, until you move the mouse. 0 holds still. Players watch the winner through spectate instead.");
+	cvar_setdescription("hud_battle_spin", "Battle Surf: knocked out, your camera circles the player you watch at this many degrees a second. 0 holds still; changing the camera mode stops it.");
+	cvar_setdescription("hud_battle_inset", "Battle Surf: at the end of a round, the last knockout in a small camera on the right. 0 off, 1 on.");
+	cvar_setdescription("battle_teams", "Battle Surf: open the team picker (1 Red, 2 Blue, 3 Auto, 4 Spectate). Chat !red !blue !auto !spectate do the same.");
 	cvar_setdescription("hud_crash_hold", "The crash camera stays on your body until you press a key. 0 returns when the crash screen ends, 1 on.");
 	cvar_setdescription("cl_ragdoll_blood_max", "Most oil and blood splats kept at once, from 1 to 192. Older ones go first. Lower is faster.");
 	cvar_setdescription("cl_ragdoll_warm", "Testing: load the crash models, sounds and physics at map start so the first crash does not stutter. 0 off, 1 on.");

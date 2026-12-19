@@ -42,6 +42,7 @@ server/sv_zones.qc
 // builtin/field from defs/sv_defs.qc.  It is only ever CALLED from later files
 // (sv_player.qc's connect/disconnect, sv_main.qc's frame), and calls still run
 // downhill.
+server/sv_battledefs.qc     // P2467: Battle Surf state for sv_lobby/sv_timer/sv_saveloc; sv_battle.qc is in sv_player.qc
 server/sv_lobby.qc
 // Event fog owns per-player mode; the timer below latches its whole-run fact.
 server/sv_eventfog.qc

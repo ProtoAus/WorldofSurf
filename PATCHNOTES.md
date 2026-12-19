@@ -83,6 +83,15 @@
 - In those two gamemodes, a GoldSrc map that no lobby can host now starts a local game instead of doing nothing. It uses your sv_goldsrcprofile movement: 250fps unless you set it to cs16 in the console.
 - Ahop lists every map Momentum shows in its Ahop Ranked, Unranked and Beta tabs that runs here: 98 maps instead of 4, all playable on the Ahop lobbies. This part is live already.
 - The GoldSrc lobbies now host all 1,308 GoldSrc maps, not only the 291 that need no Half-Life or CS 1.6 files. Also live already.
+### P2467 Battle Surf: red against blue with bats and baseballs
+- New game mode, Battle Surf: pick Red or Blue, everyone carries a bat, and the two teams start on opposite sides of the map.
+- Each round starts with 3 seconds frozen at your spawn, then 5 minutes to surf and swing. One bat hit knocks a player out with a ragdoll; the last team standing wins, or the team with more players left when time runs out.
+- Knocked out, you watch the player who hit you from behind, the camera slowly circling. Move the mouse to look, Mouse1 and Mouse2 pick another player, and Space changes the camera mode, which stops the circling.
+- Baseballs: right click tosses one up from your other hand, and a left click timed as it drops whacks it forward. A player it hits is dizzy for 3 seconds, sat cross-legged with spinning eyes and birds round their head, and cannot move or swing.
+- Everyone starts a round with one baseball and more lie around the map; a whacked ball also presses any button it hits.
+- TAB shows the battle board: both teams side by side with knockouts, deaths and ping, the round time, rounds left and the map's time. Knocked-out players are darkened; right click for the mouse, then click a player to watch them, or Mute.
+- The winner of each round is announced, then the round's final knockout plays in a small camera. Join a side with !red, !blue, !auto or !spectate, or with the team menu (!team, keys 1 to 4).
+- The map vote and its hour work as on every lobby; a Battle Surf lobby runs all the time, and surf_greatriver_xtreme_v4 plays Battle Surf on any lobby that goes to it.
 
 ## 0.2.1 2026-12-19
 

@@ -523,6 +523,12 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		v_forward = fw; v_right = rt; v_up = up;
 		return;
 	}
+	if (e.btl_sit > 0.001)          // P2467: dizzy on the floor (cl_battle.qc)
+	{
+		Battle_SitPose(e, skel, hip);
+		v_forward = fw; v_right = rt; v_up = up;
+		return;
+	}
 	hip_z += 6 * low * air;
 	melee = Stick_IsWeapon(e.rm_held);
 	plant = (1 - air) * (1 - walk) * (1 - low);

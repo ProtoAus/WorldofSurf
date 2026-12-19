@@ -6596,6 +6596,8 @@ float(entity e, entity t) SV_SpecTarget =
 		return FALSE;
 	if (!t.lobby_av)
 		return FALSE;
+	if (btl_on && !Battle_Alive(t))     // P2467: the knocked out and the unassigned are not in play
+		return FALSE;
 	return SV_SpecOffered();
 };
 

@@ -109,6 +109,11 @@ entity() SV_SelectSpawnPoint =
 {
 	local entity spot;
 
+	if (btl_on)                     // P2467: a side's spawns
+	{
+		spot = Battle_Spot(self);
+		if (spot) return spot;
+	}
 	spot = SV_FindSpawnClass("info_player_start");
 	if (spot) return spot;
 	spot = SV_FindSpawnClass("info_player_counterterrorist");
@@ -349,6 +354,7 @@ void() PutClientInServer =
 	SV_SaveRootFor(self);
 	self.run_inserver = TRUE;
 	SV_RosterReady(self);
+	Battle_Spawned(self);           // P2467: armed, held for the freeze, or watching
 };
 
 /*
@@ -454,12 +460,14 @@ void() ClientConnect =
 	Account_Connect(self);              // Patch 615: edicts are recycled
 	Tour_Connected(self);
 	VM_SVConnect(self);
+	Battle_Connect(self);           // P2467
 };
 
 void(entity e) SV_TASToolsDisconnect;   // P1449: sv_tasautosurf.qc
 void() ClientDisconnect =
 {
 	ZoneWire_Disconnect(self);
+	Battle_Disconnect(self);            // P2467: a ball in the air falls
 	PG_Leave(self);                     // P2466: the own pair and every share either way
 	SV_TASToolsDisconnect(self);        // P1449 review: a demo's file handle, a search, an autosurf
 	SV_TASContactSpansFree(self);
@@ -628,6 +636,7 @@ void() SV_PreThinkCommand =
 	SV_PadCmd(self, self.run_pmhold || self.run_t_viewowner || self.rec_wt_hold || self.run_t_freeze
 	                || self.rec_sl_hold || self.rec_gh_on);
 	if (Tour_PreThink(self)) return;
+	if (Battle_PreThink(self)) return;  // P2467: the freeze and dizzy holds
 	if (SV_TimerSlowGround(self))       // P1643: at rest before this command moves the body
 		self.run_t_prerest = TRUE;
 	else if (SV_TimerFastGround(self))  // review 5: a later fast ground tick ends what that showed
@@ -1017,6 +1026,7 @@ float(entity p) SV_WoodenStickAllowed =
 };
 
 #include "sv_stick.qc"
+#include "sv_battle.qc"         // P2467: Battle Surf, after the swing it shares
 
 void() SV_PlayerPostThinkBody =
 {
@@ -1026,6 +1036,7 @@ void() SV_PlayerPostThinkBody =
 	SV_HeldCheck(self);
 	SV_TASAutoKeysStat(self);           // the keys HUD shows what a TAS tape or Jargon pressed (Lex), before the paused return
 	if (self.tq_hold) { Pose_Capture(self); return; } // no save-spectate rollback; P1672: avatars still pose (and say held)
+	if (self.btl_hold) { Pose_Capture(self); return; } // P2467: as the tournament's
 	SV_NoColPost(self);                 // P1193: before anything else traces
 	SV_PeNameSync(self);                // P1405: the client's name filters
 	SV_VsVelPost(self);                 // P1205: a VScript velocity write from this command's touches
@@ -1927,6 +1938,7 @@ void(string cmd) SV_ParseClientCommand =
 	}
 	cmdargc = tokenize(cmd);
 	c = argv(0);
+	if (btl_on) if (Battle_Command(self, c, cmdargc)) return;     // P2467: teams, watching, and what the mode refuses
 	if (c == "tour") { Tour_Command(self, cmdargc); return; }
 	if (c == "ready" || c == "unready")
 		if (Tour_WarmReady(self, c == "ready")) return;
@@ -2848,6 +2860,7 @@ void(string cmd) SV_ParseClientCommand =
 		sp = strstrofs(norm, " ", 0);
 		w = (sp < 0) ? norm : substring(norm, 0, sp);
 		tail = (sp < 0) ? "" : substring(norm, sp + 1, strlen(norm) - (sp + 1));
+		if (btl_on) if (Battle_Say(self, w, tail)) return;      // P2467: !red !blue !auto !spectate !team
 
 		if (tail == "" && (w == "!portalgun" || w == "!portalgun2"))
 		{

@@ -4120,6 +4120,7 @@ void(vector scr) Scores_Draw =
 
 	if (!rec_sb_open && !sc_held)
 		return;
+	if (btl_on) { Battle_Board(scr); return; }     // P2467: the battle board instead of the leaderboard
 
 	Scores_Refresh();
 
@@ -4720,6 +4721,7 @@ float(float evtype, float scanx, float chary, float devid) Scores_InputEvent =
 		Scores_Close();
 		return TRUE;
 	}
+	if (btl_on) return Battle_BoardInput(evtype, scanx, chary, devid);  // P2467
 
 	// Other keys still belong to an active search field before board navigation.
 	if (rec_sb_open)

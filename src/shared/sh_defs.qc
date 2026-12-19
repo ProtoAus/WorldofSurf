@@ -53,6 +53,7 @@
                                 //   in sprite recordings from before the particle half)
 #define ENTWIRE_WTEXT 12        // P1438: a point_worldtext's Enable/Disable and SetMessage (cl_wtext.qc); 11 is P1432's
 #define ENTWIRE_PORTALGUN 17  // per-recipient traversal + linked appearance without the partner transform
+#define ENTWIRE_BALL 18       // P2467: a Battle Surf baseball (sv_battle.qc Battle_BallSend, cl_battle.qc)
 #define WT_SET_MSG 1            // P1438: which of ENTWIRE_WTEXT's optional fields follow
 #define WT_SET_COL 2
 #define WT_SET_SIZE 4
@@ -369,6 +370,29 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define QP_EV_CRASH 63       // _qcrash=1: slot, origin, normal, entry velocity, yaw, loss
 #define QP_NET_LIFE 3.4
 #define QP_NET_SLOTS 32
+// P2467 Battle Surf (sv_battle.qc, cl_battle.qc). Events go only to _battle=1 readers.
+#define BTL_EV_KO 70         // attacker, victim, position
+#define BTL_EV_ROUND 71      // state, round, winner (0 a draw)
+#define BTL_EV_BALL 72       // kind (BTL_BALL_*), owner, target, position
+#define BTL_BALL_WHACK 1
+#define BTL_BALL_DIZZY 2
+#define BTL_BALL_BUTTON 3
+#define BTL_WAIT 0           // states: fewer than one player a side
+#define BTL_FREEZE 1
+#define BTL_LIVE 2
+#define BTL_END 3
+#define BTL_RED 1
+#define BTL_BLUE 2
+#define BTL_MAXBALLS 3
+// The toss rises from the off hand under its own gravity, in the owner's frame, from Stick_Chest.
+// Descending through BTL_SWEET +- BTL_WINDOW at the bat's contact (click + BTL_CONTACT) is a hit.
+#define BTL_TOSS_VZ 250
+#define BTL_TOSS_G 900
+#define BTL_TOSS_LIFE 0.9
+#define BTL_SWEET -6
+#define BTL_WINDOW 22
+#define BTL_CONTACT 0.25
+vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_TOSS_G * age * age]; };
 #define TAS_CONTACT_ROWS 4
 #define TAS_CONTACT_MAX 4096
 #define TAS_PAGE_ROWS 8

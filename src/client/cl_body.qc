@@ -206,7 +206,7 @@ float() Body_Predraw =
 	}
 
 	org  = self.pb_rorg;
-	if (QP_RemoteHidesBody(self.pb_slot))
+	if (QP_RemoteHidesBody(self.pb_slot) || Battle_BodyHidden(self))     // P2467: out of the round
 	{
 		self.pb_trailok = FALSE;
 		return PREDRAW_NEXT;
@@ -292,6 +292,7 @@ float() Body_Predraw =
 		self.rm_keys_known = self.pb_rfl & PC_SPEC;
 		self.rm_side = ((self.pb_rkeys & FSI_RIGHT) != 0) - ((self.pb_rkeys & FSI_LEFT) != 0);
 		self.rm_riding = (cltime == self.pb_pvst && (self.pb_rfl & PC_RAMP) && !(self.pb_rfl & (PBF_HELD | PBF_NOCLIP)));
+		Battle_SitBlend(self, self.pb_slot - 1, self.pb_rfl & PBF_GROUND);     // P2467: dizzy, seated
 		QP_Pose(self, org, self.pb_rang, !self.rm_tail && (self.pb_rfl & PBF_GROUND), !self.rm_tail && duck == 1,
 		        self.pb_snap || (self.pb_rfl & PBF_HELD), cltime == self.pb_pvst);
 		if (cltime == self.pb_pvst)
@@ -299,6 +300,7 @@ float() Body_Predraw =
 			RM_ShowProp(self);
 			QP_Items(self, self.pb_slot - 1, TRUE);     // P2294: aura, crown or Santa hat (P2287), as on a stock body
 			QP_BodyWatch(self);                         // P2294: their wall crashes, seen here
+			Battle_BodyFx(self, self.pb_slot - 1);      // P2467: dizzy eyes and birds, the ball in hand
 		}
 	}
 	else if (cltime == self.pb_pvst)    // P1698: no hat, crown or glow for a body the engine culls
@@ -309,6 +311,7 @@ float() Body_Predraw =
 		Inv_Draw(self, kit_y, Hats_Off(self.pb_slot - 1) ? 0 : kit_z, duck == 1, Xmas_HatOn(self.pb_slot - 1));   // P2287/P2294: off for a while after a crash
 	}
 	if (PG_SplitBody(self, self, self.pb_slot)) return PREDRAW_NEXT;
+	self.btl_drawn = cltime;            // P2467: the round's final-knockout inset adds only bodies drawn this frame
 	return PREDRAW_AUTOADD;
 };
 
@@ -959,6 +962,8 @@ void(float isnew) CSQC_Ent_Update =
 			self.classname = "portalgun_wire";
 			PG_Net(self);
 		}
+		else if (f == ENTWIRE_BALL)
+			Battle_BallNet();               // P2467
 		else if (f == ENTWIRE_PORTALSTATE)
 		{
 			self.pb_portalwire = TRUE;

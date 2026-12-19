@@ -121,7 +121,7 @@ void() QP_RemoteEvent =
 	if (!cvar("cl_ragdoll_remote_crashes") || !(loss >= 85)) return;
 	if (!stick && slot == player_localnum + 1) return;
 	if (stick && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
-	if (stick && slot == player_localnum + 1)
+	if (stick && slot == player_localnum + 1 && !btl_on)    // P2467: a battle knockout watches the hitter; the doll is a scene
 	{
 		// Keep a held view and its key grace intact. Always-first and
 		// crash-camera opt-outs still get the old cosmetic launch.

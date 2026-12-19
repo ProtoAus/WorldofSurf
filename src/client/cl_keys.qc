@@ -162,6 +162,8 @@ float  pb_nbodies;               // stream bodies holding a sample, last frame
 // Patch 385, spectate: written by cl_spectate.qc's Spec_Frame, read by cl_hud,
 // cl_timer, cl_ghost and cl_players, which compile before it.
 float  spc_stat;                 // STAT_FS_SPEC as last latched: 0 off, n>0 entnum n, <0 countdown
+float  spc_spin;                 // P2467: the third-person orbit, degrees a second; Spec_SetMode stops it, a spectate's end clears it
+float  spc_spinwas;              // ... the stat it last saw, for that end
 float  spc_cam;                  // the camera is spectate's this frame
 float  spc_hud;                  // the HUD draws the watched player from the spc_h* below
 // P2298: the engine's own tracking (a tournament's forced spectators, cl_cam.c Cam_TourneyTrackOnly) puts the eye in

@@ -1711,6 +1711,11 @@ void() Lobby_Frame =
 				tv = Lobby_ParseRGB(infokey(p, "lobbymark"));
 				if (tv_x < 0)
 					tv = bv;
+				if (btl_on && p.btl_team)   // P2467: the side's colours
+				{
+					bv = Battle_RGB(p.btl_team, 0);
+					tv = Battle_RGB(p.btl_team, 1);
+				}
 			}
 			else
 			{
@@ -2472,6 +2477,7 @@ void() Lobby_Heartbeat =
 	               cvar("sv_playerslots"),
 	               cvar("sv_port"),
 	               uri_escape(cvar_string("hostname")));
+	if (btl_on) body = strcat(body, "&mode=battle");   // P2467: for a future picker badge; older surfd ignores it
 	if (checkbuiltin(lobbyrace_change) && serverkey("*lobbyrace") != "" && !cvar("tournament_enable"))
 	{
 		body = strcat(body, "&race=", uri_escape(serverkey("*lobbyrace")));
@@ -3881,6 +3887,9 @@ void() Lobby_Cycle =
 			if (!lobby_cyc_hold0)
 			{
 				lobby_cyc_hold0 = time;
+				if (btl_on)     // P2467: the battle holds the change for its round (sv_battle.qc)
+					bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s after this round\n", nxt));
+				else
 				bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s waits for the runs in progress "
 				       "(at most %g min)\n", nxt, ceil(hold / 60)));
 			}

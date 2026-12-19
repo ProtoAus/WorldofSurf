@@ -260,6 +260,11 @@ void() SV_WarpOpCommand =
 	}
 	if (self.classname != "player" || !self.run_inserver)
 		return;
+	if (btl_on && op != WOP_RELEASE)    // P2467: Battle Surf owns the body (as Battle_Refused for the stringcmds)
+	{
+		Battle_Refuse(self, "that");
+		return;
+	}
 	if (SV_DevOn())
 		dprint(sprintf("warpop: %g at command %g\n", op, input_cmd_sequence_hi * 65536 + input_cmd_sequence_lo));
 

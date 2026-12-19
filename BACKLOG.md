@@ -6,6 +6,20 @@
 - The lobby's crash event for Quake viewers (engine PMSrc_ObserveWall, pm_source.c) still counts only airborne, unducked hits ending at 480 u/s or less; the viewer's own QP_BodyWatch finds the others (QP_SceneSpawn keeps one).
 - Raw .map lab only: non-axial brushes have no bevels there, so the hull stops 15 units short of a diamond pillar's tip and no face is found within Joke_RealFace's 6 units (BSPs carry bevels; not seen on one).
 
+## Battle Surf after P2467 (19 Dec 2026)
+- surfd ignores the heartbeat's `mode=battle`: no Battle badge in the Maps picker, and /api/join can match a surf
+  request to the battle lobby while it sits on that map (surf_rebel_resistance) or move it while idle (it returns after
+  battle_return). Fix in the next generation: keep the mode per node, skip mode=battle rows for ordinary joins unless
+  the asked map is a battle one. Falsifier: idle battle lobby, join surf_kitsune, the battle lobby is not picked.
+- The seated dizzy pose is the robot's (cl_stride.qc RM_LivePose); with Quake models a dizzy player stands, with the
+  eyes and birds (that rig has no skeleton to pose).
+- Maps whose terrorist and counter-terrorist spawns share one area (surf_mesa, surf_aircontrol_ksf) start both sides
+  together; sv_battle.qc Battle_Spot splits by distance only when a team class is missing.
+- The whack is a timing window (BTL_CONTACT after the click, the toss height inside BTL_SWEET +- BTL_WINDOW), not the
+  bat's swept geometry against the ball; the swing is drawn but not consulted.
+- The final-knockout inset is a live camera on the ragdoll from the round's end, not a replay of the hit.
+- Bots (`battle bot red|blue [n]`, sv_cheats on a lobby) stand where they spawn: practice targets, no AI.
+- Battle Surf needs a lobby (lobby_enable 1): without avatars there are no bodies to see or spectate.
 ## Replay sounds and slowed-replay timing after P2474/P2476 (20 Dec 2026)
 - Footsteps, jumps and landings (cl_gameaudio.qc GA_Frame) are still silent in replays and their videos; only the surf loops follow the replay rider. The same focus would do (rec_wt_org/vel/onground, a jump from the flags column).
 - Native demos (`record`/`playdemo`, `capturedemo`) are not verified either way: a headless local `record` of a ramp ride played back with the camera parked at the spawn (rig root lexlist-1219-cc/demofx, natdemo2). By the code they take the live path: ramp contact and speed from the recorded stats, and no strafe wind (it reads live input).

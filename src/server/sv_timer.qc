@@ -18450,6 +18450,14 @@ void(entity e) SV_TimerFrame =
 		SV_ZoneFilterSnap(e);       // P2364: every packet boundary, early returns too
 		return;
 	}
+	// P2467: Battle Surf times nothing; a run armed before the map latched it is dropped.
+	if (btl_on)
+	{
+		if (e.run_t_state) SV_TimerVoid(e, "battle");
+		SV_TimerWarped(e);
+		SV_ZoneFilterSnap(e);
+		return;
+	}
 
 	/*
 	  GHOSTING: NO ZONE TESTS AT ALL.  Build 30.

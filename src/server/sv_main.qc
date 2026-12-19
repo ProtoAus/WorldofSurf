@@ -367,6 +367,7 @@ void() StartFrame =
 	Lobby_Heartbeat();
 	Social_Frame();
 	Tour_Frame();
+	Battle_Frame();                 // P2467: rounds, holds and balls; before Lobby_Cycle, whose hold a round sets
 	PlayStats_Frame();
 	Account_SelfFrame();            // Patch 1000: private games publish players' own marks
 	VM_SVFrame();

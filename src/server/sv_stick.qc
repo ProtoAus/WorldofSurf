@@ -5,6 +5,7 @@
 
 float(entity p) Stick_Allowed =
 {
+	if (btl_on) return p.weapon == FS_WEAPON_BAT && Battle_Alive(p);    // P2467: the mode hands out the bat
 	if (p.weapon == FS_WEAPON_ADMINSTICK) return SV_AdminStickAllowed(p);
 	return SV_WoodenStickAllowed(p);
 };
@@ -152,7 +153,8 @@ float(entity p, vector chest, float dt) Stick_Nearby =
 		if (!e.run_inserver || e == p || e.stick_view || time < e.stick_hitnext) continue;
 		d = e.origin - chest;
 		if (d * d > dist * dist) continue;
-		if (!Stick_Playing(e)) continue;
+		if (btl_on) { if (!Battle_Hittable(p, e)) continue; }  // P2467: the other side, dizzy ones too
+		else if (!Stick_Playing(e)) continue;
 		interval = time - e.stick_lasttime;
 		motion = e.origin - e.stick_lastpos;
 		if (interval <= 0 || interval > 0.15 || motion * motion > 64 * 64 || e.stick_lastportal != e.run_portalx)
@@ -204,6 +206,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	// stick's, ~730 at the lance's, ~220 at the hands.
 	speed = 58 * sqrt(best + STICK_HAND);
 	push = normalize(tangent + [dir_x, dir_y, 0] * 0.32) * speed + [0, 0, speed * 0.59];
+	if (Battle_StickHit(p, victim, point, push, speed)) return;    // P2467: a knockout
 	Stick_Cue(p, victim, point);
 	Pose_SendCrash(victim, victim.origin + [0, 0, victim.mins_z], '0 0 0', push, speed, TRUE);
 	if (cvar("developer") >= 2) print(sprintf("stick: hit %g -> %g at %.3f yaw %.1f distance %.1f speed %.0f push %v\n",
@@ -300,6 +303,7 @@ void(entity p) SV_StickFrame =
 		p.stick_drive = p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
 		return;
 	}
+	if (Battle_StickFrame(p)) return;   // P2467: right click tosses a ball
 	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3)) return;
 	if (p.stick_view || !Stick_Playing(p)) return;
 	p.vbsp_nextshot = time + STICK_SWING;
@@ -308,6 +312,7 @@ void(entity p) SV_StickFrame =
 	stick_active_until = time + STICK_SWING;
 	p.stick_drive = p.weapon;
 	p.stick_alt = p.button3;
+	if (btl_on) Battle_Swung(p);       // P2467: a swing at a tossed ball
 	p.stick_start = time;
 	p.stick_portal = p.run_portalx;
 	p.stick_sample = 0;

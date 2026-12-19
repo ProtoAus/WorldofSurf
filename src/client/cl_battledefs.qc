@@ -1,0 +1,61 @@
+// P2467 Battle Surf, client: the state files before cl_battle.qc read (cl_body, cl_stride,
+// cl_spectate, cl_scores, cl_share), and prototypes for their calls into it.
+float btl_on, btl_state, btl_round, btl_until, btl_wins1, btl_wins2, btl_winner;
+float btl_roundtime, btl_freezetime, btl_endtime;
+string btl_key;
+.float btl_sit;                 // a body's dizzy seat, 0..1
+.float btl_drawn;               // the cltime Body_Predraw last added it (the inset adds only those)
+
+// serverinfo "battle": state round until red-wins blue-wins winner roundtime freezetime endtime (sv_battle.qc).
+void() Battle_Read =
+{
+	local string s;
+	s = serverkey("battle");
+	if (!strcmp(s, btl_key)) return;
+	if (btl_key) strunzone(btl_key);
+	btl_key = strzone(s);
+	btl_on = (tokenize(s) >= 9);
+	btl_state = stof(argv(0));
+	btl_round = stof(argv(1));
+	btl_until = stof(argv(2));
+	btl_wins1 = stof(argv(3));
+	btl_wins2 = stof(argv(4));
+	btl_winner = stof(argv(5));
+	btl_roundtime = stof(argv(6));
+	btl_freezetime = stof(argv(7));
+	btl_endtime = stof(argv(8));
+};
+
+// The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
+float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
+void() Battle_Cache =
+{
+	local float i;
+	for (i = 0; i < QP_NET_SLOTS; i += 1)
+	{
+		btl_slon[i] = strlen(getplayerkeyvalue(i, "name")) > 0;
+		btl_slteam[i] = btl_slon[i] ? stof(getplayerkeyvalue(i, "*bteam")) : 0;
+		btl_slout[i] = btl_slon[i] ? !strcmp(getplayerkeyvalue(i, "*bko"), "1") : 0;
+		btl_sldz[i] = btl_slon[i] ? stof(getplayerkeyvalue(i, "*bdz")) : 0;
+		btl_slballs[i] = btl_slon[i] ? stof(getplayerkeyvalue(i, "*bb")) : 0;
+	}
+};
+float(float s) Battle_Slot = { return s >= 0 && s < QP_NET_SLOTS; };
+float(float s) Battle_TeamOf = { if (!Battle_Slot(s)) return 0; return btl_slteam[s]; };
+float(float s) Battle_OutOf = { if (!Battle_Slot(s)) return 0; return btl_slout[s]; };
+float(float s) Battle_BallsOf = { if (!Battle_Slot(s)) return 0; return btl_slballs[s]; };
+float(float s) Battle_DizzyLeft =
+{
+	if (!Battle_Slot(s)) return 0;
+	return (btl_sldz[s] > time) ? btl_sldz[s] - time : 0;
+};
+vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.34 0.28' : (t == BTL_BLUE ? '0.38 0.62 1' : '0.78 0.78 0.78'); };
+
+float(entity e) Battle_BodyHidden;
+void(entity e, float slot0) Battle_BodyFx;
+float(entity e, float slot0, float grounded) Battle_SitBlend;
+void(entity e, float skel, vector hip) Battle_SitPose;
+void() Battle_BallNet;
+void(float ev) Battle_Event;
+void(vector scr) Battle_Board;
+float(float evtype, float scanx, float chary, float devid) Battle_BoardInput;

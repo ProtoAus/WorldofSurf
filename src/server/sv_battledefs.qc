@@ -1,0 +1,42 @@
+// P2467 Battle Surf: the state files before sv_battle.qc read (sv_lobby colours and heartbeat,
+// sv_timer's gate, sv_saveloc's spectate targets), and prototypes for sv_player.qc's early callers.
+// sv_battle.qc itself is included by sv_player.qc after sv_stick.qc, whose swing it shares.
+float btl_on;                   // this map plays Battle Surf (Battle_Latch)
+float btl_latched;
+float btl_state, btl_until, btl_round;
+.float btl_team;                // BTL_RED, BTL_BLUE or 0 (not on a side yet)
+.float btl_out;                 // out of this round: held spectating, hidden, not a target
+.float btl_hold;                // held by the battle (freeze, dizzy): run_pmhold + MOVETYPE_NONE
+.float btl_dizzy;               // dizzy until this time
+.float btl_tellat;              // the next refusal said (a client can send several a packet)
+
+// The refusal of a command the mode owns, at most one a second.
+void(entity p, string what) Battle_Refuse =
+{
+	if (time < p.btl_tellat) return;
+	p.btl_tellat = time + 1;
+	sprint(p, PRINT_HIGH, sprintf("^5battle:^7 %s is off in Battle Surf\n", what));
+};
+
+float(entity p) Battle_Alive = { return btl_on && p.btl_team && !p.btl_out; };
+// The team's body (mark 0) and cross (mark 1), published as the player's lobby colours.
+vector(float t, float mark) Battle_RGB =
+{
+	if (t == BTL_RED) return mark ? '0.42 0.04 0.03' : '0.88 0.14 0.11';
+	return mark ? '0.05 0.14 0.48' : '0.16 0.42 0.98';
+};
+
+void() Battle_Latch;
+float(string m) Battle_MapPlays;
+void(entity p) Battle_Connect;
+void(entity p) Battle_Disconnect;
+void(entity p) Battle_Spawned;
+entity(entity p) Battle_Spot;
+float(entity p) Battle_PreThink;
+float(entity p, string c, float argc) Battle_Command;
+float(entity p, string w, string tail) Battle_Say;
+float(entity p, entity v, vector at, vector push, float speed) Battle_StickHit;
+float(entity p) Battle_StickFrame;
+void(entity p) Battle_Swung;
+float(entity p, entity v) Battle_Hittable;
+void() Battle_Frame;

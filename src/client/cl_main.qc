@@ -399,6 +399,7 @@ void() TimeScale_ThreadRelease =
 void(float apilevel, string enginename, float engineversion) CSQC_Init =
 {
 	Tour_Init();
+	Battle_Init();                  // P2467
 	SaveEvent_Init();
 	Font_Init();
 	sui_style_init();
@@ -1902,6 +1903,7 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	if (rec_sb_open || sc_held)
 		if (Scores_InputEvent(evtype, scanx, chary, devid))
 			return TRUE;
+	if (Battle_InputEvent(evtype, scanx, chary, devid)) return TRUE;   // P2467: the team picker's number keys
 
 	// A viewer must not swallow the engine bind which opens the board, or
 	// the save-lock's digit keys. The open board still takes priority above.
@@ -2419,6 +2421,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// VF_ORIGIN before any camera override.
 	Av_SelfTrail();
 
+	Battle_Frame();                 // P2467: the battle serverinfo and who has a ball up, before the bodies
 	// Patch 383: the streamed bodies, after the ghost's capture and before the
 	// spectate camera, which reads Body_Pose, and addentities, which draws them.
 	Body_Frame();
@@ -2604,11 +2607,13 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// Cosmetic shot punch lives ONLY in the main scene, never input/aim/sidecars.
 	QP_ApplyCrashView(); // Final main-scene view after other camera/viewmodel passes.
 	if (!worldonly) Tour_ChampCam();   // P2327: the champion card's orbit about the winner
+	if (!worldonly) Battle_View();     // P2467: dizzy
 	wp_baseview = getproperty(VF_ANGLES);
 	if (!worldonly)
 	{
 		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		RM_Draw();
+		Battle_Draw3D();            // P2467: the baseballs
 		CF_Draw();
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
@@ -2623,6 +2628,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (!worldonly)
 	{
 		QP_WarmDraw();              // P2294: once a map, the crash's skins/programs/glyphs into a small target
+		if (notmenu && !cleanview) Battle_Inset(scr);  // P2467: the round's last knockout
 		if (notmenu && !cleanview && !hud_external_view) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);
 		if (notmenu && !runpaint_on && !speedview && !hud_external_view) WP_ScopeDraw(scr);
@@ -2791,7 +2797,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		if (!Tour_CentreBusy(scr)) MapMsg_Draw(scr); // Patch 870: game_text and env_hudhint; P1672: not under the tournament's
 		SaveLoc_Draw(scr);
 		Vote_Draw(scr);                 // Patch 372: over saveloc and the chatbox
-		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
+		Tour_Hud(scr);
+		Battle_Hud(scr);                // P2467                  // P1649: banner, standings and announcements while a match exists
 		Share_Draw(scr);                // Patch 777
 		if (HC_Begin(1))                // Patch 871: hud_fps's second layer
 		{
@@ -2931,6 +2938,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Xmas_ConsoleCommand(cmd)) return TRUE;  // P2287
 	if (VRec_ConsoleCommand()) return TRUE;     // P1747
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
+	if (Battle_ConsoleCommand(cmdargc)) return TRUE;    // P2467
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
 	if (!strcmp(argv(0), "firstperson")) { qp_freecam = FALSE; QP_CutCrash(); return TRUE; }

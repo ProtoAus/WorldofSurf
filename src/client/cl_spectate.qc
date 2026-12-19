@@ -150,6 +150,7 @@ void() Spec_EyeRelease =
 
 void(float m) Spec_SetMode =
 {
+	spc_spin = 0;                   // P2467: choosing a camera ends the orbit
 	if (m == spc_mode)
 		return;
 	if (spc_mode == SPM_FREE)
@@ -396,6 +397,9 @@ float(float dir) Spec_Step =
 		if (getplayerkeyvalue(s, "name") == "")
 			continue;
 		if (tq && getplayerkeyvalue(s, "*tqplayer") != "1")
+			continue;
+		if (btl_on)
+		if (Battle_OutOf(s) || !Battle_TeamOf(s))     // P2467: only players still in the round
 			continue;
 		o = '0 0 0';  a = '0 0 0';  v = '0 0 0';  e = 0;
 		bp = Body_Pose(s, o, a, e, v);
@@ -732,6 +736,16 @@ void() Spec_Frame =
 	spc_lastt = cltime;
 
 	Spec_Edges(st);
+	// P2467: an orbit lasts one spectate. Knocked out of Battle Surf, you watch your hitter from behind, orbiting.
+	if (st <= 0 && spc_spinwas > 0) spc_spin = 0;
+	if (btl_on)
+	if (st > 0 && spc_spinwas <= 0 && Battle_OutOf(player_localnum))
+	{
+		Spec_SetMode(SPM_THIRD);
+		spc_spin = max(0, cvar("hud_battle_spin"));
+		spc_camang_x = 18;
+	}
+	spc_spinwas = st;
 
 	// Turned on mid-window, the input thread would hand the mouse back to the aim
 	// (Spec_Request's check).
@@ -760,6 +774,7 @@ void() Spec_Frame =
 
 	if (spc_mode == SPM_THIRD)
 	{
+		if (spc_spin) spc_camang_y = Ghost_NormAngle(spc_camang_y + spc_spin * dt);
 		spc_camang_x = bound(-80, spc_camang_x, 80);
 		cang = spc_camang;
 		cam  = Spec_Orbit(piv, cang, dt);
@@ -791,7 +806,7 @@ void() Spec_Frame =
 	spc_cam = TRUE;
 
 	// Your own body, where the hold left it -- unless the stream already draws it.
-	if (!Body_Has(player_localnum))
+	if (!Body_Has(player_localnum) && !Battle_OutOf(player_localnum))     // P2467: knocked out, only the doll (0 off battle maps)
 	{
 		aim = getproperty(VF_CL_VIEWANGLES);
 		Ghost_DrawBodyAt(rec_gh_bodyfeet, aim_y);
@@ -920,6 +935,7 @@ float(float evtype, float scanx, float chary, float devid) Spec_InputEvent =
 
 	if (scanx == K_ESCAPE)
 	{
+		if (Battle_OutOf(player_localnum)) return FALSE;     // P2467: out until the round ends; Esc is the menu
 		Spec_Leave();
 		return TRUE;
 	}
