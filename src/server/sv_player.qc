@@ -2881,6 +2881,18 @@ void(string cmd) SV_ParseClientCommand =
 			if (w == "!resume")  { SV_MsAccept(self);     return; }
 			if (w == "!discard") { SV_MsDiscardCmd(self); return; }
 		}
+		// P2469: the console's startmark and drop, from chat (a bound `say !drop` too). New words: sh_chatcmd.qc ChatCmd_ServerWord.
+		if (w == "!startpos" || w == "!startmark" || w == "!setstart")
+		if (tail == "" || tail == "set" || tail == "clear" || tail == "status")
+		{
+			SV_StartMarkCommand((tail == "") ? "set" : tail);
+			return;
+		}
+		if (w == "!drop" && tail == "")
+		{
+			stuffcmd(self, "drop\n");   // cl_weapon.qc WP_Drop: also stops the knife coming back
+			return;
+		}
 
 		if (w == "!m" || w == "!s" || w == "!b" || w == "!r")
 		{

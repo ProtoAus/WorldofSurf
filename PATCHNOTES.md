@@ -21,6 +21,11 @@
 
 ## next
 
+### P2469 Chat commands with a dot, and console commands from chat
+- Chat commands also work starting with a dot: .ready works like !ready and /ready, .r like !r, and so on.
+- !startpos (or !startmark, !setstart) sets your start mark from chat, and !drop drops your weapon. Both work from a key bound to say too.
+- In the chat box, ! (or / or .) followed by one of your console commands or settings runs it, for example !sensitivity 2 or !kill. The lobby's own chat commands still go to the lobby, and words that are not commands are said as normal.
+
 ## 0.2.1 2026-12-19
 
 ### P2466 Portal gun sharing and smoother portals

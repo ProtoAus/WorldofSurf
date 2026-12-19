@@ -151,6 +151,30 @@ float(string text) Chat_Disconnect =
 	localcmd("disconnect\n");
 	return TRUE;
 };
+// P2469: "!name", "/name" or ".name" from the chatbox, naming a console command, alias or cvar of this client and not one
+// of the lobby's chat words (sh_chatcmd.qc), runs here as typed instead of being said. One command: no ';' or newline,
+// and none of the words below, which a typo in chat should never reach.
+float(string text) Chat_Console =
+{
+	local string w, line;
+	local float sp;
+	text = strtrim(text);
+	if (strlen(text) >= 2)
+	if (substring(text, 0, 1) == "\"" && substring(text, strlen(text) - 1, 1) == "\"")
+		text = strtrim(substring(text, 1, strlen(text) - 2));
+	if (substring(ChatCmd_Normalize(text), 0, 1) != "!") return FALSE;
+	line = substring(text, 1, strlen(text) - 1);     // the typer's case, for names and arguments
+	sp = strstrofs(line, " ", 0);
+	w = strtolower((sp < 0) ? line : substring(line, 0, sp));
+	if (w == "" || ChatCmd_ServerWord(w)) return FALSE;
+	if (strstrofs(line, ";", 0) >= 0 || strstrofs(line, "\n", 0) >= 0 || strstrofs(line, "\r", 0) >= 0) return FALSE;
+	if (strstrofs(" quit exit map changelevel connect reconnect exec alias bind unbind unbindall rcon writeconfig"
+	              " cfg_save cfg_load fs_restart vid_restart menu_restart quote ", strcat(" ", w, " "), 0) >= 0) return FALSE;
+	if (!checkcommand(w)) return FALSE;
+	print(sprintf("^7]%s\n", line));
+	localcmd(strcat(line, "\n"));
+	return TRUE;
+};
 string chat_buf;
 string chat_private, chat_private_name;
 // P1010: the room goes through the lobby's relay, so it needs a linked lobby.
@@ -2163,6 +2187,7 @@ float(float evtype, float scanx, float chary, float devid) Chat_InputEvent =
 				localcmd(sprintf("cmd friend message %s %s\n", chat_private, uri_escape(chat_buf)));
 			else if (!Chat_Disconnect(chat_buf))
 			if (!WarpOp_Chat(chat_buf))
+			if (!Chat_Console(chat_buf))
 			{
 				// P1187: said here (the lobby echoes it), and to everyone posted to the room
 				// too -- not a !command, which is this lobby's alone, quoted or not (the

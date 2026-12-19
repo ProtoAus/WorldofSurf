@@ -6,6 +6,11 @@
 - On the TAS board: your four slowed lobby runs (surf_monolith and surf_medley bonus 4, surf_anubis stages 2 and 3) now have replays; click one to watch it.
 - The entries below waiting on "the next lobby deploy", "the next update" or the P2459 surfd generation, up to P2466, are live now.
 
+## P2469 — chat commands with a dot, console commands from chat (next lobby deploy and next update)
+
+- In a tournament warmup, type .ready in chat: you should be marked ready (and .unready undoes it). In a lobby's start zone, type !startpos: "startmark: set zone ..." in the console, and !r brings you back there.
+- Type !sensitivity 2 in chat: the console shows ]sensitivity 2 and your sensitivity changes; nothing is said in chat. Type !rank or !gb hello: those are said in chat as before.
+
 ## P2466 — portal sharing, level crossings, no seam (next lobby deploy and next update)
 
 - In a lobby with portal Practice, one player says !portalgun, the other !portalgun2. Before placing any portals, look at the other player, press F then 4; they accept with F3. Place both portals: can they walk through yours, and through their own pair too? Have them die, respawn and load a save: can they still use yours? (On a lobby still running the old server engine their gun is put away instead; the share should still work.)
