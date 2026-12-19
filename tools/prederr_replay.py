@@ -102,7 +102,10 @@ def _context(rep, report):
 
 
 def parse(path):
-    report = reports.load(path)
+    return parse_report(reports.load(path))
+
+
+def parse_report(report):
     rep = {'srv': {}, 'ring': {}, 'acks': {}, 'name': None, 'names': {}, 'fs_tn': None,
            'map': report.map, 'ping': None, 'worst': report.peak, 'worst_seq': report.peak_seq,
            'netfps': '66.6667', 'maxfps': '1000', 'report': report}

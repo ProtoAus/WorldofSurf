@@ -1,14 +1,19 @@
 # BACKLOG.md
 
-## Prediction reports and seamlessness after P2455 (19 Dec 2026)
-From the 18 Dec audit of 551 lobby reports (private: FTESurf-private/worktrees/predaudit-1218-cy, FIXES.md). Not built:
-- P2455's local origin refresh (sv_ents.c) is fixture-proven only. Falsifier: owned server with `net_fakeloss`, client `cmd setpos` to rest 50 times on old vs new server; count prederr lines and time to agreement after each, plus bytes per second per client. Require zero stale-at-rest corrections on the new server.
-- Teleports one command early on surf_lodypreview and surf_prime_time_r3vamp. The client tests every slot at the command's end point in lump order, while the server walks its area list in reverse and retests after each touch (cl_triggers.qc TG_PredictMove vs World_TouchAllLinks). Reproduce one chain before changing any order or timing.
-- surf_starlight's delayed (0.6 s) point_teleport outputs are server-only. Classify them separately in reports before considering a scheduled client event.
-- Reports still lack a player-facing measure: the visible correction, frames until agreement and repeated snaps. They also lack an automatic class (stale snapshot, teleport early/late, filter capacity, velocity clamp, frame stall) and counters for attempted -> captured -> validated -> stored -> paired.
-- A CS16 lobby clamps velocity at every native command part (sv_user.c). The client clamps only at command entry (P2455), so a part's post-QC velocity above sv_maxvelocity still mispredicts.
-- TF_Find runs a linear strcmp and strcasecmp pass per predicted command for each overlapping name filter (now up to 128). Cache the index per slot at map load.
-- Engine `tools/test_pm_ag_world.c` users need `-DMULTITHREAD` (pmove.h's FTE_TLS); only test_ag_predict_velocity.py passes it.
+## Prediction reports after P2462 (19 Dec 2026)
+P2462 closed P2455's list: loss falsifier, early teleports, CS16 parts, filter cache, report measures, classes and counters. What it leaves:
+- The teleport gate fix (server QC) is untested with two or more clients, real latency or loss, and on surf_prime_time_r3vamp live.
+  - Push and setspeed pads on lobbies are per-player copies (vbsp_mp) and keep the old timing.
+  - Known misses, to fix only if reports show them:
+    - an Enable fired by a touch outside the stamped touch functions during a 0-tick part;
+    - a Disable then Enable of a listed gate both earlier in one touch pass;
+    - one state bit cannot describe a switch that falls between parts of the acknowledged command.
+  - surf_vitamin_e's report one command LATE on *377 (a 2-unit plate) is a different signature, not looked at.
+- Older than P2462: a gate switched during sv_send.c's forced step (a player with a packet gap over 0.5 s moving into an instant output) sets SendFlags after the clients earlier in that send loop were processed, and SV_CleanupEnts clears it, so they keep the old gate until it next switches. Fix: mark it in SV_TsSwitch (`t.ts_resend = ts_resend_any = TRUE`), one extra send per switch.
+- surf_starlight's delayed (0.6 s) point_teleport outputs are still server-only. Reports now class them as server-only-warp (4 in the 18 Dec corpus; surf_lt_unicorn's chains are 15 more). A scheduled client event is the next step if they matter.
+- Reader classes to check against new reports: stale-snapshot is broad (221 against the audit's strict 65); velocity-clamp infers the cap from a held value; teleport-late relies on fire notes; frame-stall windows are judgement calls. 214 of 555 stay unknown.
+- Counters skip a mark that makes no dump (no fresh capture name, reports turned off) and a capture whose poll stalls, so the counts need not add up.
+- Engine `tools/test_pm_ag_world.c` built alone still fails to link (PM_NoclipStep since P2241); test_ag_predict_velocity.py runs its suite in its own build.
 
 ## P2459 lobby TAS replays -- what it leaves (19 Dec 2026)
 - tasindex.plan keeps an upload off a course's TAS slot whenever the player has an unrejected lobby TAS replay there, and refills from that replay, even when the upload is faster. Since P2459 those replays exist, and submit_run files one for every finish, so the board can show the slower lobby time. No live course has both today. Falsifier: upload U1 9000 ms standing, a lobby TAS finish at 9750, then upload U2 at 7500; the slot shows 9750. Lex to rule: fastest wins, or lobby wins.

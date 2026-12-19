@@ -13,6 +13,8 @@ RING_COLS = ('t seq px py pz sx sy sz pvx pvy pvz svx svy svz pground sground pm
              'pitch yaw roll fwd side up buttons').split()
 RING_V2_COLS = RING_COLS + 'cmdvalid predvalid predpm seedseq seedcarry phasehit parts ticks'.split()
 SV_COLS = 't rt kind seq msec piece off ox oy oz vx vy vz movetype onground impulse'.split()
+DETAIL_COLS = 'ack snapshot mask oldseed to frac distance'.split()   # P2455 `# 1` lines, -1 = unknown
+ACK_COLS = 'rt t seq sent ox oy oz vx vy vz gp gen'.split()         # P1403 `# acks:` rows
 
 
 def err(row):
@@ -35,10 +37,21 @@ class Report:
     ring_version: int | None = None
     declared_rows: int | None = None
     binding: bool = False
+    details: list[dict[str, float]] = field(default_factory=list, repr=False)
+    acks: list[dict[str, float]] = field(default_factory=list, repr=False)
+    capture: dict | None = None
+    filters: dict | None = None
+    counters: dict | None = None
+    # Malformed optional diagnostics (details, capture, filters, counters): shown, never gate a replay.
+    soft_issues: list[str] = field(default_factory=list)
 
     def issue(self, reason):
         if reason not in self.issues:
             self.issues.append(reason)
+
+    def soft(self, reason):
+        if reason not in self.soft_issues:
+            self.soft_issues.append(reason)
 
     @property
     def ring_worst(self):
@@ -193,6 +206,14 @@ def _ring(report, ring):
                     report.issue('invalid-command-identity')
                 report.binding = line == '# command_identity ack-seat-tag-v1'
             report.head.append(line)
+        elif line.startswith('# 1 '):
+            d = numbers(line[4:], DETAIL_COLS)
+            if (not d or not all(d[k].is_integer() for k in DETAIL_COLS[:5]) or d['ack'] < 1
+                    or min(d[k] for k in DETAIL_COLS[1:5]) < -1 or d['mask'] > 15
+                    or (d['distance'] < 0 and d['distance'] != -1)):
+                report.soft('invalid-detail-row')
+            else:
+                report.details.append(d)
         elif line and not line.startswith('#'):
             row = numbers(line, cols)
             if (not row or not row['seq'].is_integer() or not 0 <= row['seq'] <= 4294967295
@@ -215,6 +236,61 @@ def _ring(report, ring):
         report.issue('ring-row-count')
     if not report.rows:
         report.issue('empty-ring')
+    # cl_pred.c makes a detail only with its own ring row, at error >= 8 (rows print to 0.01).
+    errs = {}
+    for r in report.rows:
+        errs.setdefault(r['seq'], err(r))
+    acks = [d['ack'] for d in report.details]
+    if len(set(acks)) != len(acks):
+        report.soft('duplicate-detail-ack')
+    if any(a not in errs or errs[a] < AGREE - .05 for a in acks):
+        report.soft('detail-without-matching-row')
+
+
+def _pairs(report, line, name):
+    """`<name> key value ...`: keys may grow (P2462 counters); a bad line yields None, never a guess."""
+    f = line.split()[1:]
+    keys, values = f[0::2], f[1::2]
+    if (not f or len(keys) != len(values) or len(set(keys)) != len(keys)
+            or not all(re.fullmatch(r'[a-z][a-z0-9_]{0,31}', k) for k in keys)
+            or not all(re.fullmatch(r'\d{1,12}(?:\.\d{1,6})?', v) for v in values)):
+        report.soft('invalid-%s-line' % name)
+        return None
+    return {k: float(v) for k, v in zip(keys, values)}
+
+
+def _context_extras(report):
+    """P2455/P2462 context lines and P1403 ack rows, for the descriptive measures only."""
+    acks = False
+    seen = set()
+    for line in report.ctx:
+        if line.startswith('# acks:'):
+            acks = True
+        elif acks:
+            if line and not line.startswith('#'):
+                cols = ACK_COLS if len(line.split()) == len(ACK_COLS) else ACK_COLS[:-1]
+                row = numbers(line, cols)
+                if row and row['seq'].is_integer():
+                    report.acks.append(row)
+        elif line.startswith(('capture ', 'filters ', 'counters ')):
+            name = line.split(' ', 1)[0]
+            if name in seen:
+                report.soft('duplicate-%s-line' % name)
+                setattr(report, name, None)
+                continue
+            seen.add(name)
+            if name == 'capture':
+                m = re.fullmatch(r'capture \S{1,64} seat (\d) mark (\d{1,10}) error (\d{1,9}(?:\.\d+)?) '
+                                 r'peak (\d{1,10}) error (\d{1,9}(?:\.\d+)?)', line)
+                if not m:
+                    report.soft('invalid-capture-line')
+                    continue
+                report.capture = dict(seat=int(m[1]), mark=int(m[2]), first=float(m[3]),
+                                      peak=int(m[4]), peak_error=float(m[5]))
+            else:
+                setattr(report, name, _pairs(report, line, name))
+    if report.capture and report.mark_seq is not None and report.capture['mark'] != report.mark_seq:
+        report.soft('conflicting-capture-mark')
 
 
 def _metadata(report, head, lobby):
@@ -296,6 +372,7 @@ def parse(text, side=None):
     _metadata(report, head, lobby)
     _server(report, legacy)
     _ring(report, ring)
+    _context_extras(report)
     if report.peak_seq is not None and report.rows:
         named = [r for r in report.rows if r['seq'] == report.peak_seq]
         if len(named) != 1:
@@ -305,13 +382,14 @@ def parse(text, side=None):
     return report
 
 
-def load(path):
+def load(path, side_dir=None):
+    """side_dir: where reportd keeps the <stem>.client halves, when not beside the lobby file."""
     path = Path(path)
     if path.suffix == '.client' and path.with_suffix('.txt').is_file():
         path = path.with_suffix('.txt')
     text = _read(path)
     if text.startswith('FTESURF-PREDERR 1\n'):
-        side = path.with_suffix('.client')
+        side = (Path(side_dir) / path.name if side_dir else path).with_suffix('.client')
         return parse(text, _read(side) if side.is_file() else None)
     if text.startswith('FTESURF-PREDRING '):
         ctx = path.with_name(path.stem + '_ctx.txt')
@@ -327,3 +405,328 @@ def load(path):
         if ring.is_file():
             text = text.rstrip('\n') + '\n== ring\n' + _read(ring)
     return parse(text)
+
+
+# What the player saw and the likely cause (P2462). Descriptive only: never gates a replay.
+AGREE = 8.0         # units: cl_pred.c CL_PredictionDetail writes `# 1` only at error >= 8; replay's REPRODUCED is 8+
+EXACT = .15         # one sent value printed twice (prederr notes 0.1, ring/lobby rows 0.01, acks 0.001)
+MATCH = 1.0         # a prediction that agrees with a lobby body
+WARP = 32.0         # a disagreement of a hull width or more
+JUMP = 32.0         # lobby displacement in one command beyond speed * msec: a warp. 264,529 lobby steps (Nov-Dec
+                    # reports): 123 at 16-32, 10 at 32-48, 23 at 48-64; surf_lt_unicorn's 97-unit hop is 61
+STALL_MS = 50.0     # a command this long, and 3x the window's median
+STALL_GAP = .1      # s: no comparison, or no lobby command arrival, for this long
+TELE_KINDS = (1, 5) # cl_triggers.qc TG_TELE, TG_RELTELE
+UNKNOWN = 'unknown'
+# Precedence, most exact signature first; frame-stall is an association, so it comes last.
+CLASSES = ('velocity-clamp', 'stale-snapshot', 'teleport-early', 'teleport-late', 'filter-capacity',
+           'server-only-warp', 'frame-stall', UNKNOWN)
+_NUM = r'(-?\d{1,9}(?:\.\d{1,6})?)'
+
+
+def _unique(pairs):
+    """seq -> value; a seq seen with two different values reads as absent."""
+    out, bad = {}, set()
+    for k, v in pairs:
+        if k in out and out[k] != v:
+            bad.add(k)
+        out.setdefault(k, v)
+    for k in bad:
+        del out[k]
+    return out
+
+
+def _median(values):
+    values = sorted(values)
+    return values[len(values) // 2] if values else 0.
+
+
+def _speed(v):
+    return math.hypot(*v)
+
+
+def first_mark(report):
+    """The comparison that opened the capture: the lobby's frozen mark, else the client's capture line."""
+    if report.mark_seq is not None:
+        return report.mark_seq
+    return report.capture['mark'] if report.capture else None
+
+
+class Evidence:
+    """Per-command lookups over one report: client prediction (ring row, else its prederr note), what the
+    client compared it with (ring, else ack row, else note) and the lobby's body after the command."""
+
+    def __init__(self, report):
+        self.report = report
+        seat = report.capture['seat'] if report.capture else 0
+        ordered = 'duplicate-ring-seq' not in report.issues and 'unordered-ring-seq' not in report.issues
+        self.rows = report.rows if ordered else []
+        self.ring = _unique((int(r['seq']), r) for r in self.rows)
+        self.acks = _unique((int(a['seq']), a) for a in report.acks)
+        notes, self.fired = [], set()
+        for line in report.ctx:
+            if line.startswith('# acks:'):
+                break
+            m = re.fullmatch(r'\d{1,9}\.\d{3} \d{1,10} (.{1,250})', line)
+            what = m[1] if m else ''
+            m = re.fullmatch(r'prederr (\d) (\d{1,10}) ' + ' '.join([_NUM] * 7), what)
+            if m and int(m[1]) == seat:
+                v = tuple(map(float, m.groups()[2:]))
+                notes.append((int(m[2]), (v[1:4], v[4:7])))
+            # PE_TrigFired (enter-only) and P2455 TG_TeleNote why 1: the client's own teleport, as first predicted
+            m = re.fullmatch(r'trig #\d{1,4} \S{1,16} kind (\d) fired at seq (\d{1,10})', what)
+            if m and int(m[1]) in TELE_KINDS:
+                self.fired.add(int(m[2]))
+            m = re.fullmatch(r'tele seq (\d{1,10}) offset \S+ first \d+ slot \d+ kind (\d) why 1 flags \d+', what)
+            if m and int(m[2]) in TELE_KINDS:
+                self.fired.add(int(m[1]))
+        self.notes = _unique(notes)
+        self.sv, bad, last = {}, set(), None
+        for r in report.server_rows:
+            s = int(r['seq'])
+            if r['kind']:
+                if s in self.sv and last != s:
+                    bad.add(s)              # a command's parts are adjacent; a repeat later is ambiguous
+                cmd = self.sv.setdefault(s, dict(msec=r['msec'], impulse=r['impulse'], t=r['t'], rt=r['rt']))
+                cmd.update(org=(r['ox'], r['oy'], r['oz']), vel=(r['vx'], r['vy'], r['vz']))   # after its last part
+            last = s if r['kind'] else None
+        for s in bad:
+            del self.sv[s]
+        self.stalls = []
+        for line in report.sv:
+            m = re.fullmatch(r'stall (\d{1,9}\.\d{3}) (\d{1,6}) ms', line)
+            if m:
+                self.stalls.append((float(m[1]), float(m[2])))
+
+    def pred(self, s):
+        r = self.ring.get(s)
+        if r:
+            return (r['px'], r['py'], r['pz'])
+        return self.notes[s][0] if s in self.notes else None
+
+    def recv(self, s):
+        r, a = self.ring.get(s), self.acks.get(s)
+        if r:
+            return (r['sx'], r['sy'], r['sz'])
+        if a:
+            return (a['ox'], a['oy'], a['oz'])
+        return self.notes[s][1] if s in self.notes else None
+
+    def body(self, s):
+        return self.sv[s]['org'] if s in self.sv else None
+
+    def jump(self, s):
+        """Lobby displacement over command s beyond what its speed covers; None without both bodies."""
+        a, b = self.sv.get(s - 1), self.sv.get(s)
+        if not a or not b:
+            return None
+        return math.dist(a['org'], b['org']) - max(_speed(a['vel']), _speed(b['vel'])) * b['msec'] / 1000
+
+    def warp_op(self, s):
+        return next(((k, int(self.sv[k]['impulse'])) for k in range(s - 3, s + 2)
+                     if k in self.sv and self.sv[k]['impulse'] >= 192), None)
+
+    # Each predicate below returns a reason or None. p = prediction, b = lobby body, both at seq s.
+    def clamp(self, s, p, b):
+        """GoldSrc/AG: the seed (ack s-1) is over the lobby's per-axis cap on an axis where the lobby's
+        sample at s-1 holds exactly that cap (on another axis too, or again at s)."""
+        seed, cmd, nxt = self.acks.get(s - 1), self.sv.get(s - 1), self.sv.get(s)
+        if not seed or not cmd:
+            return None
+        sv = cmd['vel']
+        for i, axis in enumerate('xyz'):
+            a, c = seed['v' + axis], sv[i]
+            if abs(c) < 1000 or a * c <= 0 or abs(a) <= abs(c) + 1:
+                continue
+            if (any(j != i and abs(abs(sv[j]) - abs(c)) <= .05 for j in range(3))
+                    or (nxt and abs(abs(nxt['vel'][i]) - abs(c)) <= .05)):
+                return ('seed (ack %d) velocity %s %.1f, lobby %.1f at that command, held at %.0f: '
+                        'a per-axis cap the seed was not clamped to' % (s - 1, axis, a, c, abs(c)))
+        return None
+
+    def stale(self, s, p, b):
+        """Prediction = the lobby body, while what the client compared it with is an older body (or current XY
+        with an older Z) 32+ units away. Not required, but where it was seen: just after a reset or load."""
+        rv = self.recv(s)
+        if rv is None or math.dist(p, b) >= MATCH or math.dist(rv, b) < WARP:
+            return None
+        for j in range(1, 11):
+            old = self.body(s - j)
+            if old and math.dist(rv, old) < EXACT:
+                return ('compared against the lobby body of %d command(s) earlier (%.0f units off); '
+                        'prediction %.2f from the current body' % (j, math.dist(rv, b), math.dist(p, b)))
+        if math.dist(rv[:2], b[:2]) < EXACT:
+            for j in range(1, 11):
+                old = self.body(s - j)
+                if old and abs(rv[2] - old[2]) < EXACT:
+                    return ('compared against current XY with the Z of %d command(s) earlier (%.0f units off); '
+                            'prediction %.2f from the current body' % (j, math.dist(rv, b), math.dist(p, b)))
+        return None
+
+    def early(self, s, p, b):
+        """surf_lodypreview-style: the client's position is where the lobby warps to one command later."""
+        nb, j1 = self.body(s + 1), self.jump(s + 1)
+        if math.dist(p, b) < WARP or nb is None or j1 is None or j1 <= JUMP or self.warp_op(s + 1):
+            return None
+        if math.dist(p, nb) < MATCH:
+            return ('prediction is the lobby body of seq %d (%.2f units), after its %.0f-unit warp there'
+                    % (s + 1, math.dist(p, nb), j1))
+        if s in self.fired and s + 1 not in self.fired and not (self.jump(s) or 0) > JUMP:
+            return 'client teleport fired at seq %d; the lobby warped %.0f units at %d' % (s, j1, s + 1)
+        return None
+
+    def late(self, s, p, b):
+        """The lobby warps at s, the client's own teleport fires at s+1. Later comparisons are re-predicted
+        from the warped seed, so only the client's fire note (trig/tele) can show its original timing."""
+        j0 = self.jump(s)
+        if math.dist(p, b) < WARP or j0 is None or j0 <= JUMP or self.warp_op(s):
+            return None
+        if s + 1 in self.fired and s not in self.fired:
+            return 'the lobby warped %.0f units at seq %d; client teleport fired at seq %d' % (j0, s, s + 1)
+        return None
+
+    def server_only(self, s, p, b):
+        """The lobby's latest warp w in s-3..s (acks can skip the warp's own command), no client teleport
+        fired at w-1..w+1 that another lobby warp does not explain, and the prediction at s still within
+        reach of the lobby's body before w. Returns (reason, commands back to an earlier lobby warp)."""
+        if math.dist(p, b) < WARP or self.warp_op(s):
+            return None
+        w = next((k for k in range(s, s - 4, -1) if (self.jump(k) or 0) > JUMP), None)
+        if w is None or self.warp_op(w):
+            return None
+        if any(k in self.fired and (k == w or not (self.jump(k) or 0) > JUMP) for k in (w - 1, w, w + 1)):
+            return None
+        # An agreeing comparison after the warp means the client had it. Without a ring, an ack with no
+        # prederr note (cl_prederror 4 prints every larger one; coalescing can hide one) counts as agreement.
+        for k in range(w, s):
+            if (err(self.ring[k]) < AGREE if k in self.ring else (not self.ring and k in self.acks and k not in self.notes)):
+                return None
+        prev = self.sv[w - 1]
+        ms = [self.sv[k]['msec'] for k in range(w, s + 1) if k in self.sv]
+        if len(ms) != s - w + 1 or math.dist(p, prev['org']) > _speed(prev['vel']) * sum(ms) / 1000 + WARP:
+            return None
+        chain = next((k for k in (1, 2, 3) if (self.jump(w - k) or 0) > JUMP), None)
+        why = 'the lobby warped %.0f units at seq %d; the client kept moving (no client teleport)' % (self.jump(w), w)
+        if chain:
+            why += ', %d command(s) after an earlier lobby warp' % chain
+        return why, chain
+
+    def stall(self, s):
+        """A long command, a gap in the lobby's command arrivals or in the client's comparisons, or a
+        lobby frame stall, at or just before s. Association only."""
+        found = []
+        med = _median(c['msec'] for c in self.sv.values())
+        for k in (s - 2, s - 1, s):
+            c, pc = self.sv.get(k), self.sv.get(k - 1)
+            if c and c['msec'] >= max(STALL_MS, 3 * med):
+                found.append('command %d ran %.0f ms (median %.0f)' % (k, c['msec'], med))
+            if c and pc and c['rt'] - pc['rt'] >= STALL_GAP:
+                found.append('lobby received command %d %.0f ms after %d' % (k, 1000 * (c['rt'] - pc['rt']), k - 1))
+        if s in self.sv:
+            t = self.sv[s]['t']
+            found += ['lobby frame stall %.0f ms %.2f s before it' % (ms, t - at)
+                      for at, ms in self.stalls if t - .3 <= at <= t + .05]
+        rows = self.rows
+        i = next((i for i, r in enumerate(rows) if r['seq'] == s), None)
+        if i is not None:
+            usual = _median(rows[k]['t'] - rows[k - 1]['t'] for k in range(1, len(rows)))
+            gap = rows[i]['t'] - rows[i - 1]['t'] if i else 0
+            if gap >= max(STALL_GAP, 3 * usual):
+                found.append('no client comparison for %.0f ms before it (usual %.0f)' % (1000 * gap, 1000 * usual))
+            ms = _median(r['msec'] for r in rows if r.get('cmdvalid', 1) and r['msec'] > 0)
+            found += ['client command %d was %.0f ms (median %.0f)' % (r['seq'], r['msec'], ms)
+                      for r in rows[max(0, i - 2):i + 1]
+                      if r.get('cmdvalid', 1) and r['msec'] >= max(STALL_MS, 3 * ms)]
+        return '; '.join(found) or None
+
+
+def classify_at(ev, s):
+    """(class, reason) for the comparison at command s; see CLASSES for the order."""
+    p, b = ev.pred(s), ev.body(s)
+    if p is None:
+        return UNKNOWN, 'no prediction recorded for seq %d (no ring row or prederr note)' % s
+    if b is None:
+        return UNKNOWN, 'no lobby body row for seq %d' % s
+    for cls, test in (('velocity-clamp', ev.clamp), ('stale-snapshot', ev.stale),
+                      ('teleport-early', ev.early), ('teleport-late', ev.late)):
+        why = test(s, p, b)
+        if why:
+            return cls, why
+    only = ev.server_only(s, p, b)
+    if only:
+        why, chain = only
+        excess = (ev.report.filters or {}).get('excess')
+        if chain and excess:
+            return 'filter-capacity', why + '; the client table dropped %d name filter(s), so filtered triggers are the lobby\'s' % excess
+        if chain:
+            why += ('; filter capacity unknown (no filters line)' if excess is None else '; no filter excess')
+        return 'server-only-warp', why
+    why = ev.stall(s)
+    if why:
+        return 'frame-stall', why
+    facts = ['prediction %.1f units from the lobby body' % math.dist(p, b)]
+    rv = ev.recv(s)
+    if rv is not None:
+        facts.append('compared value %.1f from it' % math.dist(rv, b))
+    op = ev.warp_op(s)
+    if op:
+        facts.append('warp op %d at seq %d' % (op[1], op[0]))
+    if (ev.jump(s) or 0) > JUMP:
+        facts.append('lobby warp at this command')
+    return UNKNOWN, '; '.join(facts)
+
+
+def classify(report):
+    """The report's class: its first mark's, unless that is unknown and the peak's is not."""
+    ev = Evidence(report)
+    out = {}
+    for name, s in (('mark', first_mark(report)), ('peak', report.peak_seq)):
+        out[name] = (s,) + (classify_at(ev, s) if s is not None else (UNKNOWN, 'not named by the report'))
+    use = out['mark'] if out['mark'][1] != UNKNOWN or out['peak'][1] == UNKNOWN else out['peak']
+    return dict(at=use[0], cls=use[1], reason=use[2], mark=out['mark'], peak=out['peak'])
+
+
+def measures(report):
+    """Player-facing numbers from the first mark on (else the peak); None = unknown, with *_why saying why.
+    visible: the engine's own re-blend distance (`# 1`), never inferred from a coordinate difference.
+    agree: (commands, client ms from ring t, comparisons at/above AGREE) to the first ring comparison under
+    AGREE; agree_censored: (commands, ms, comparisons) of a ring that ends still in disagreement.
+    episodes: separate runs at/above AGREE from the mark to the ring's end; 2+ is a repeated snap."""
+    start = first_mark(report)
+    if start is None:
+        start = report.peak_seq
+    m = dict(start=start, visible_mark=None, visible_peak=None, visible_unknown=0, visible_why=None,
+             agree=None, agree_censored=None, agree_why=None, episodes=None, window=None)
+    if start is None:
+        m['visible_why'] = m['agree_why'] = 'no mark or peak named'
+        return m
+    if not report.details:
+        m['visible_why'] = 'no `# 1` detail lines; reports before P2455 have none'
+    else:
+        details = _unique((int(d['ack']), d) for d in report.details)
+        at = details.get(start)
+        later = [d for a, d in details.items() if a >= start]
+        known = [d for d in later if d['distance'] >= 0]
+        m['visible_unknown'] = len(later) - len(known)
+        if at and at['distance'] >= 0:
+            m['visible_mark'] = at['distance']
+        else:
+            m['visible_why'] = 'the engine could not re-blend seq %d' % start if at else 'no detail line for seq %d' % start
+        if known:
+            top = max(known, key=lambda d: d['distance'])
+            m['visible_peak'] = (top['distance'], int(top['ack']))
+    rows = Evidence(report).rows
+    i0 = [i for i, r in enumerate(rows) if r['seq'] == start]
+    if len(i0) != 1:
+        m['agree_why'] = 'no ordered ring rows' if not rows else 'seq %d is not in the ring' % start
+        return m
+    tail = rows[i0[0]:]
+    bad = [err(r) >= AGREE for r in tail]
+    m['window'] = (len(tail), 1000 * (tail[-1]['t'] - tail[0]['t']))
+    m['episodes'] = sum(1 for k, x in enumerate(bad) if x and (k == 0 or not bad[k - 1]))
+    j = next((k for k, x in enumerate(bad) if not x), None)
+    if j is None:
+        m['agree_censored'] = (int(tail[-1]['seq'] - start), m['window'][1], len(tail))
+    else:
+        m['agree'] = (int(tail[j]['seq'] - start), 1000 * (tail[j]['t'] - tail[0]['t']), j)
+    return m

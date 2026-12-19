@@ -3170,6 +3170,149 @@ void(entity t, string param) SV_IOAddOutput =
 // P1196: named teleports too. One StartDisabled at spawn stays SOLID_BSPTRIGGER (its
 // touch returns at StartDisabled); a Disable makes it SOLID_NOT. Both read off.
 float(entity b, entity p) SV_SbOn;      // P2305, below trigger_softbarrier_touch
+
+/*
+  P2462: the client re-predicts the command a snapshot acknowledges with that snapshot's gates (cl_pred.c's
+  prop.sequence seed, TG_IOEff), so a gate must reach a player as their acknowledged command went by it. A lobby
+  runs a packet's commands as it arrives and answers after the next physics frame, so a delayed output there
+  (surf_lodypreview *5, surf_prime_time_r3vamp *129) and an Enable later in the same touch pass than the gate's
+  own touch (surf_industries *18 -> logic_case -> *19 or *20) reached the player with the reply to a command that
+  had not seen it: the client teleported one command early. Each player now gets a gate as of their latest
+  command part (its last few switches are kept), and the change again after their next commands. A player behind
+  a switch the history had to drop gets the current state, as before P2462.
+*/
+int    ts_clock;                // command parts, trigger touches and gate switches, in order
+entity ts_incmd;                // whose commands are running (PlayerPreThink to PlayerPostThink; StartFrame clears it)
+int    ts_passclk;              // ts_incmd.ts_pre once its touch pass reached a trigger
+float  ts_resend_any;           // some gate has ts_resend
+.int   ts_pre;                  // player: ts_clock at their latest command part...
+.float ts_premt;                // ...and run_movetick then (it moves on once the part's move ran)
+.float ts_pretime;              // ...and time then
+.int   ts_hitclk;               // trigger: ts_clock at its latest touch by ts_incmd...
+.entity ts_hitby;               // ...that player
+.float ts_n, ts_base;           // gate: switches kept (up to 3), and its state before the first
+.int   ts_last;                 // ...the newest one's ts_clock
+.int   ts_cut;                  // ...and the newest switch dropped while a player was still behind it
+.int   ts_k1, ts_k2, ts_k3;     // ...each one's ts_clock,
+.float ts_v1, ts_v2, ts_v3;     // ...the state after it,
+.entity ts_w1, ts_w2, ts_w3;    // ...and the player whose running command went by that state
+.float ts_resend;               // gate: was sent as it was
+
+void(entity p) SV_TsPre =       // PlayerPreThink, each command part
+{
+	local entity e;
+	if (ts_clock > 1000000000i)     // a map held for days: start again, forgetting every kept switch
+	{
+		for (e = nextent(world); e; e = nextent(e))
+		{
+			e.ts_pre = 0i;
+			e.ts_hitclk = 0i;
+			e.ts_cut = 0i;
+			e.ts_n = 0;
+		}
+		ts_clock = 0i;
+		ts_passclk = 0i;
+	}
+	ts_clock = ts_clock + 1i;
+	p.ts_pre = ts_clock;
+	p.ts_premt = p.run_movetick;
+	p.ts_pretime = time;
+	ts_incmd = p;
+};
+
+void(entity t, entity p) SV_TsTouch =   // a trigger's touch function, enabled or not
+{
+	if (p != ts_incmd)
+		return;
+	ts_passclk = p.ts_pre;
+	ts_clock = ts_clock + 1i;
+	t.ts_hitclk = ts_clock;
+	t.ts_hitby = p;
+};
+
+void(entity t) SV_TsDrop =      // fold the oldest kept switch into the base
+{
+	t.ts_base = t.ts_v1;
+	t.ts_k1 = t.ts_k2; t.ts_v1 = t.ts_v2; t.ts_w1 = t.ts_w2;
+	t.ts_k2 = t.ts_k3; t.ts_v2 = t.ts_v3; t.ts_w2 = t.ts_w3;
+	t.ts_n = t.ts_n - 1;
+};
+
+// SV_IOEnable: t's sent state switched from was; listed: it was solid, so in a touch pass's list.
+void(entity t, float was, float listed) SV_TsSwitch =
+{
+	local entity p, w;
+	local int oldest;
+	local float i;
+
+	oldest = ts_clock;              // a switch before every player's latest command part is the base now
+	for (i = 1; i <= 32; i = i + 1)
+	{
+		p = edict_num(i);
+		if (p.classname == "player" && p.ts_pre > 0i && p.ts_pre < oldest)
+			oldest = p.ts_pre;
+	}
+	if (!t.ts_n)
+		t.ts_base = was;
+	while (t.ts_n && (t.ts_n >= 3 || t.ts_k1 < oldest))
+	{
+		if (t.ts_k1 > oldest)       // a fourth switch while someone is behind the oldest: they get the current state
+			t.ts_cut = t.ts_k1;
+		SV_TsDrop(t);
+	}
+	ts_clock = ts_clock + 1i;
+	t.ts_last = ts_clock;
+	// The running command goes by the new state unless its touch pass already reached t, or began (or its move
+	// ran) without t in the list.
+	p = ts_incmd;
+	w = p;
+	if (p)
+	if ((t.ts_hitby == p && t.ts_hitclk > p.ts_pre) || (!listed && (ts_passclk == p.ts_pre || p.run_movetick != p.ts_premt)))
+		w = world;
+	t.ts_n = t.ts_n + 1;
+	if (t.ts_n == 1)      { t.ts_k1 = ts_clock; t.ts_v1 = !was; t.ts_w1 = w; }
+	else if (t.ts_n == 2) { t.ts_k2 = ts_clock; t.ts_v2 = !was; t.ts_w2 = w; }
+	else                  { t.ts_k3 = ts_clock; t.ts_v3 = !was; t.ts_w3 = w; }
+};
+
+// t's shared state as p's latest command part went by it.
+float(entity t, entity p) SV_TsAsOf =
+{
+	local float s;
+	s = t.ts_base;
+	if (t.ts_n < 1 || !(t.ts_k1 < p.ts_pre || t.ts_w1 == p)) return s;
+	s = t.ts_v1;
+	if (t.ts_n < 2 || !(t.ts_k2 < p.ts_pre || t.ts_w2 == p)) return s;
+	s = t.ts_v2;
+	if (t.ts_n < 3 || !(t.ts_k3 < p.ts_pre || t.ts_w3 == p)) return s;
+	return t.ts_v3;
+};
+
+void(entity p) SV_TsPost =      // PlayerPostThink (each CS16 native part, else each packet)
+{
+	local entity e;
+	ts_incmd = world;
+	if (ts_resend_any)              // a frame that read packets replies without a tick; SV_TsFrame repeats it
+		for (e = findfloat(world, ts_resend, TRUE); e; e = findfloat(e, ts_resend, TRUE))
+			e.SendFlags = 1;
+};
+
+// StartFrame: before the physics frame's thinks, so none is credited to a command, and before any send. A PostThink
+// can run inside the send loop (sv_send.c's forced step), where setting SendFlags would miss the clients already sent.
+void() SV_TsFrame =
+{
+	local entity e;
+	ts_incmd = world;
+	if (!ts_resend_any)
+		return;
+	ts_resend_any = FALSE;          // a player still behind marks it again when sent
+	for (e = findfloat(world, ts_resend, TRUE); e; e = findfloat(e, ts_resend, TRUE))
+	{
+		e.ts_resend = FALSE;
+		e.SendFlags = 1;
+	}
+};
+
 float(entity to, float changed) SV_TrigStateSend =
 {
 	local float on;
@@ -3179,6 +3322,14 @@ float(entity to, float changed) SV_TrigStateSend =
 	WriteShort(MSG_ENTITY, stof(substring(self.model, 1, -1)));
 	// P1744: each client gets its own world's view (SV_PpOff).
 	on = (self.solid != SOLID_NOT && !SV_PpOff(self, to));
+	// A switch since to's latest command began; one idle 0.25 s (a TAS pause) gets the current state.
+	if (self.ts_n && to.ts_pre > 0i && self.ts_last > to.ts_pre && to.ts_pre > self.ts_cut && time - to.ts_pretime < 0.25)
+	if (SV_TsAsOf(self, to) != on)
+	{
+		on = !on;                   // P2462: as to's latest command went by it; SV_TsFrame re-sends the change
+		self.ts_resend = TRUE;
+		ts_resend_any = TRUE;
+	}
 	if (!strcmp(self.classname, "trigger_softbarrier"))
 		on = (on && SV_SbOn(self, to));     // P2305: SV_SbGateFrame re-sends when it changes
 	WriteByte(MSG_ENTITY, on);
@@ -3532,7 +3683,7 @@ void(entity t, float on, float wasoff) SV_IOBankSlot =
 
 void(entity t, float on) SV_IOEnable =
 {
-	local float wasoff;
+	local float wasoff, waslisted;
 	// P1387 review 2: Source's func_tracktrain has no Enable/Disable; a csprogs train made solid here
 	// would leave its hull at its spawn spot while it is drawn on its path.
 	if (t.SendEntity == SV_TrkSend)
@@ -3540,6 +3691,7 @@ void(entity t, float on) SV_IOEnable =
 	if (t == nocol_off)
 		SV_NoColRestore();        // P1193: I/O acts on the real solidity
 	wasoff = SV_Key2(t.StartDisabled, t.startdisabled);
+	waslisted = (t.solid != SOLID_NOT);
 	SV_IOBankSlot(t, on, wasoff);
 	if (!on)
 	{
@@ -3578,7 +3730,12 @@ void(entity t, float on) SV_IOEnable =
 	t.StartDisabled = t.startdisabled = !on;
 	SV_BrushRenderState(t);		// also keeps an areaportal window's pane hidden
 	if (t.SendEntity == SV_TrigStateSend)
+	{
 		t.SendFlags = 1;
+		if ((waslisted && !wasoff) != (t.solid != SOLID_NOT && on))     // what SV_TrigStateSend sends
+		if (!SV_PpBooster(t))           // P2462: not a pad with per-player worlds (each its own state)
+			SV_TsSwitch(t, (waslisted && !wasoff), waslisted);
+	}
 
 	/*
 	  Patch 256.  A logic_timer stops its own think when it finds itself
@@ -7186,6 +7343,7 @@ void(entity trig, entity act) SV_TriggerIOTouch =
 {
 	local int bit;
 
+	SV_TsTouch(trig, act);          // P2462
 	if (!trig.vbsp_io_out)
 		return;
 
@@ -9229,6 +9387,7 @@ void() trigger_teleport_touch =
 	local int ba;
 	local string tgt;
 
+	SV_TsTouch(self, other);        // P2462: the touch pass reached it, enabled or not
 	if (other.classname != "player")
 		return;
 	if (other.health <= 0)
@@ -10224,6 +10383,7 @@ void() trigger_push_touch =
 	local int ba;
 	local float spd, bb;
 
+	SV_TsTouch(self, other);        // P2462
 	if (other.classname != "player")
 		return;
 	if (SV_PpOff(self, other))
@@ -10632,6 +10792,7 @@ void() trigger_setspeed_touch =
 	local entity bp;
 	local int ba;
 
+	SV_TsTouch(self, other);        // P2462
 	if (other.classname != "player")
 		return;
 	if (SV_PpOff(self, other))
@@ -11046,6 +11207,7 @@ void() trigger_softbarrier_touch =
 	local int ba;
 	local float bb;
 
+	SV_TsTouch(self, other);        // P2462
 	if (other.classname != "player" || other.health <= 0)
 		return;
 	if (other.movetype == MOVETYPE_NOCLIP || other.movetype == MOVETYPE_NONE)

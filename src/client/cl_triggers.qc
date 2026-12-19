@@ -308,8 +308,10 @@ string tf_filt[TF_MAX];           // the filter's OWN filtername (match name)
 float  tf_neg[TF_MAX];
 float  tf_type[TF_MAX];           // filter_multi's filtertype: 1 = OR
 string tf_sub[TF_MAX * 8];
+float  tf_subidx[TF_MAX * 8];     // P2462: TF_Find(tf_sub[..]), resolved once per map (TF_Resolve)
 string tg_p_subu[8], tg_p_subl[8];  // dual-case parse scratch, per entity
 string tg_filt[TG_MAX];           // admitted trigger's filtername, if any
+float  tg_filtidx[TG_MAX];        // P2462: TF_Find(tg_filt[..]), resolved once per map (TF_Resolve)
 float  tg_c_filtok;               // filtered but statically passing
 
 // SV_FindByName's two passes: exact first, case-insensitive fallback, both in
@@ -327,6 +329,17 @@ float(string want) TF_Find =
 		if (!strcasecmp(tf_name[i], want))
 			return i;
 	return -1;
+};
+
+// P2462: names and the table are fixed after Trig_LoadForMap's walk, so the lookups are made once there
+// instead of two string passes over up to TF_MAX rows per filtered touch per predicted command.
+void() TF_Resolve =
+{
+	local float i;
+	for (i = 0; i < TF_MAX * 8; i = i + 1)
+		tf_subidx[i] = (i < tf_n * 8 && tf_sub[i] != "") ? TF_Find(tf_sub[i]) : -1;
+	for (i = 0; i < tg_n; i = i + 1)
+		tg_filtidx[i] = (tg_filt[i] != "") ? TF_Find(tg_filt[i]) : -1;
 };
 
 // SV_NamesMatch: case-insensitive, `*` ends a prefix.
@@ -395,7 +408,7 @@ float(float r, float depth) TF_EvalD =
 		if (tf_sub[r * 8 + i] == "")
 			continue;
 		n = n + 1;
-		sub = TF_EvalD(TF_Find(tf_sub[r * 8 + i]), depth + 1);
+		sub = TF_EvalD(tf_subidx[r * 8 + i], depth + 1);
 		if (isor)
 		{
 			if (sub == TFR_PASS)
@@ -431,7 +444,7 @@ float(float r, float depth) TF_KnownD =
 	{
 		for (i = 0; i < 8; i = i + 1)
 			if (tf_sub[r * 8 + i] != "")
-			if (!TF_KnownD(TF_Find(tf_sub[r * 8 + i]), depth + 1))
+			if (!TF_KnownD(tf_subidx[r * 8 + i], depth + 1))
 				return FALSE;
 		return TRUE;
 	}
@@ -872,7 +885,7 @@ float(float s) TG_IONameEventOK =
 		tf_rtmode = 1;
 		tf_ctxmode = 1;
 		tf_rtname = io_tnv[o];
-		r = TF_EvalD(TF_Find(tg_filt[s]), 0);
+		r = TF_EvalD(tg_filtidx[s], 0);
 		tf_rtmode = 0;
 		tf_ctxmode = 0;
 		if (r != TFR_PASS)
@@ -2551,7 +2564,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 				tf_rtname = TG_NameFor(i, seq);
 			tf_rtmode = 1;
 			tf_ctxmode = 1;
-			hit = TF_EvalD(TF_Find(tg_filt[i]), 0);
+			hit = TF_EvalD(tg_filtidx[i], 0);
 			if (tg_route_live && tg_route_unk)
 				hit = TFR_PASS;         // only an event already inside gets here: kept, as the refusal below
 			tf_rtmode = 0;
@@ -3112,19 +3125,20 @@ void() Trig_LoadForMap =
 	// Filter resolution, after the walk.  A trigger whose verdict is not a
 	// static PASS is demoted: edict freed, kind zeroed, box inverted so every
 	// consumer -- fire loop and the trig_* commands alike -- skips the slot.
+	TF_Resolve();
 	for (i = 0; i < tg_n; i = i + 1)
 	{
 		if (tg_filt[i] == "" || !tg_kind[i])
 			continue;                   // no filter, or TG_ShapeBoxes demoted it already
-		r = tf_over ? TFR_UNKNOWN : TF_EvalD(TF_Find(tg_filt[i]), 0);
-		if (r == TFR_PASS && tg_ent[i].tg_isbox && !TF_KnownD(TF_Find(tg_filt[i]), 0))
+		r = tf_over ? TFR_UNKNOWN : TF_EvalD(tg_filtidx[i], 0);
+		if (r == TFR_PASS && tg_ent[i].tg_isbox && !TF_KnownD(tg_filtidx[i], 0))
 			r = TFR_UNKNOWN;            // Patch 906: the server's box is inert, or judged there
 		if (r == TFR_PASS)
 		{
 			// Patch 1037: a pass that needs contexts ignored is skipped per frame while the server judges
 			// them; a slot whose own rows the mirror replays is demoted instead (skipping would drop them).
 			tf_ctxmode = 1;
-			if (TF_EvalD(TF_Find(tg_filt[i]), 0) != TFR_PASS)
+			if (TF_EvalD(tg_filtidx[i], 0) != TFR_PASS)
 			{
 				if (tg_kind[i] == TG_EVENT || TG_IOSource(i))
 					r = TFR_UNKNOWN;
@@ -3151,7 +3165,7 @@ void() Trig_LoadForMap =
 			tf_rtmode = 1;
 			tf_ctxmode = 1;
 			tf_rtname = "";
-			r = TF_EvalD(TF_Find(tg_filt[i]), 0);
+			r = TF_EvalD(tg_filtidx[i], 0);
 			tf_rtmode = 0;
 			tf_ctxmode = 0;
 			if (r != TFR_UNKNOWN)

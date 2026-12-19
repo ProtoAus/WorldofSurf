@@ -841,6 +841,7 @@ void() SV_PreThinkCommand =
 // before the engine moves the body.  Its early returns come back here too.
 void() PlayerPreThink =
 {
+	SV_TsPre(self);                     // P2462
 	self.sb_premt = self.run_movetick;  // P2305: before this piece's move, so a barrier knows if it ran a tick
 	SV_TickInputStat(self);     // P2280
 	SV_PreThinkCommand();
@@ -1199,6 +1200,7 @@ void() PlayerPostThink =
 	local entity p;
 
 	p = self;
+	SV_TsPost(p);                       // P2462: before the body, whose switches come after these commands
 	SV_PlayerPostThinkBody();
 	if (p.stick_view) if (time >= p.stick_view || !Stick_Playing(p)) Stick_View(p, FALSE);
 	SV_FlagsPublish(p);

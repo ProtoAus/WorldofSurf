@@ -21,6 +21,10 @@
 
 ## next
 
+### P2462 Teleport gates in step with the lobby
+- Teleport gates that switch on while you stand in them, as on surf_lodypreview, surf_prime_time_r3vamp and surf_industries, no longer send you through a step early and pull you back.
+- Movement mismatch reports now count how many were caught, sent and stored, so reports that go missing can be found.
+
 ### P2465 Reset graphics to defaults
 - The Graphics panel (X in game) and Settings > Graphics have a Reset all button. Click it twice to put every graphics setting back to what a fresh install starts with.
 - In the Graphics panel, a dot marks each setting that is off its default, and hovering a setting shows its default. gfx_menu defaults lists the changed ones in the console.

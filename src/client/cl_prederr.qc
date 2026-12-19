@@ -37,6 +37,9 @@ string pe_cur;                  // the chunk being filled, zoned
 float  pe_cur_used;             // its bytes
 float  pe_ack_stale, pe_coalesced;
 float  pe_ring_t;               // when the context was chunked: the ring has 2 s from then
+// P2462: this map's report pipeline (the VM restarts per map), written in each context's "counters" line.
+float  pe_c_over, pe_c_taken, pe_c_mark, pe_c_dump, pe_c_local, pe_c_valid, pe_c_invalid, pe_c_stored, pe_c_failed;
+float  pe_c_cancel, pe_c_session;   // session: random per map, so readers never merge two players on one lobby slot
 float  pe_box_end;              // the side box is up until this
 float  pe_box_err;
 var float pe_send = -1;           // strbuf of chunks being sent; -1 = idle
@@ -304,9 +307,14 @@ float(string stem, string identity) PE_WriteContext =
 		return 0;
 	fputs(f, "FTESURF-PREDCTX 1\n");
 	fputs(f, strcat(identity, "\n"));
-	fputs(f, sprintf("reporter P2455 fs_wop \"%s\" expected %g of %g\n", PE_Txt(serverkey("fs_wop"), 16), pe_exp_n, PE_EXPECT));
+	fputs(f, sprintf("reporter P2462 fs_wop \"%s\" expected %g of %g\n", PE_Txt(serverkey("fs_wop"), 16), pe_exp_n, PE_EXPECT));
 	fputs(f, sprintf("map %s\nworst %.2f at seq %.0f\n", PE_Txt(serverkey("map"), 64), pe_err, pe_errseq));
 	fputs(f, sprintf("filters stored %g excess %g cap %g coalesced %.0f\n", tf_n, tf_over, TF_MAX, pe_coalesced));
+	if (!pe_c_session) pe_c_session = 1 + floor(random() * 999999);
+	fputs(f, sprintf("counters session %.0f over %.0f skipped %.0f marks %.0f dumps %.0f local %.0f", pe_c_session,
+	                 pe_c_over, pe_c_over - pe_c_taken, pe_c_mark, pe_c_dump, pe_c_local));
+	fputs(f, sprintf(" valid %.0f invalid %.0f stored %.0f failed %.0f cancelled %.0f\n", pe_c_valid, pe_c_invalid,
+	                 pe_c_stored, pe_c_failed, pe_c_cancel));
 	fputs(f, sprintf("cvars cl_netfps %s rate %s cl_maxfps %s cl_prederror %s cl_triggers %s cl_warpop %s\n",
 	                 cvar_string("cl_netfps"), cvar_string("rate"), cvar_string("cl_maxfps"),
 	                 cvar_string("cl_prederror"), cvar_string("cl_triggers"), cvar_string("cl_warpop")));
@@ -367,6 +375,7 @@ void() PE_SendStop =
 
 void() PE_Revoke =
 {
+	if (pe_name != "") pe_c_cancel += 1;   // a capture or upload under way
 	pe_share = FALSE;
 	pe_box_end = pe_sent_ok = pe_points_plus = 0;
 	PE_SendStop();
@@ -403,11 +412,13 @@ void() PE_Write =
 	}
 	identity = sprintf("capture %s seat %.0f mark %.0f error %.2f peak %.0f error %.2f",
 	                   stem, pe_seat, pe_mark, pe_firsterr, pe_errseq, pe_err);
+	pe_c_dump += 1;
 	bytes = PE_WriteContext(stem, identity);
 	localcmd(sprintf("prederr_dump %s.txt %.0f\n", stem, pe_seat));
 	print(sprintf("prederr: dump requested in %s.txt (worst %.0f units)\n", path, pe_err));
 	if (bytes <= 0 || !pe_share || pe_seat != 0 || !PE_Allowed() || pe_name != "")
 	{
+		pe_c_local += 1;               // counted from the next context on
 		print("prederr: local only (context unavailable, sharing off, unsupported seat or upload busy)\n");
 		return;
 	}
@@ -588,6 +599,7 @@ void() PE_Frame =
 		srv = (n >= 9) ? stov(sprintf("%s %s %s", argv(6), argv(7), argv(8))) : '0 0 0';
 		pred = (n >= 9) ? stov(sprintf("%s %s %s", argv(3), argv(4), argv(5))) : '0 0 0';
 		PE_Note(strcat("prederr ", cvar_string("cl_prederror_last")));
+		if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report")) pe_c_over += 1;
 		if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report") && PE_Local())
 			PE_Note("not reported: this PC hosts the game");
 		else if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report") && cltime - pe_join_t < 3)
@@ -607,8 +619,10 @@ void() PE_Frame =
 			PE_Note(strcat("not reported: ", PE_Unpredicted()));     // P2311
 		else if (cvar("cl_prederr_report") > 0 && e >= cvar("cl_prederr_report"))
 		{
+			pe_c_taken += 1;
 			if (!pe_due && cltime >= pe_cool)
 			{
+				pe_c_mark += 1;
 				pe_due = cltime + 1.5;     // the commands after it go in the ring too
 				pe_err = 0;
 				pe_seat = seat;
@@ -637,6 +651,7 @@ void() PE_Frame =
 	{
 		print("prederr: lobby upload window expired; not sending chunks\n");
 		pe_sent_ok = -1;
+		pe_c_failed += 1;
 		PE_SendStop();
 	}
 	if (pe_send >= 0 && pe_http_req && gettime(0) > pe_http_t + 15)
@@ -651,6 +666,7 @@ void() PE_Frame =
 		PE_Note(sprintf("upload: no answer to chunk %g of %g in 10 s (%.1f s in)", pe_send_i - 1, pe_send_n - 1,
 		                cltime - pe_up_t0));
 		pe_sent_ok = -1;
+		pe_c_failed += 1;
 		PE_SendStop();
 	}
 };
@@ -860,6 +876,7 @@ float(float reqid, float code, string body) PE_HttpReply =
 		sendevent("pe", "fs", -1, "");  // the lobby's file ends "== http"
 		PE_Note(sprintf("upload: sent by http in %.1f s", cltime - pe_up_t0));
 		pe_sent_ok = 1;
+		pe_c_stored += 1;
 		pe_box_end = cltime + 4;
 		print("prederr: report sent, thank you\n");
 		PE_SendStop();
@@ -898,6 +915,7 @@ void() PE_Poll =
 	{
 		print("prederr: incomplete, mismatched or oversized capture; not sent\n");
 		pe_sent_ok = -1;
+		pe_c_invalid += 1;
 		PE_SendStop();
 		return;
 	}
@@ -911,6 +929,7 @@ void() PE_Poll =
 		return;
 	}
 	pe_polling = FALSE;
+	pe_c_valid += 1;
 	pe_send_n = buf_getsize(pe_send);
 	bufstr_set(pe_send, 0, sprintf("begin %s %.0f %.0f %.0f", pe_name, pe_send_n - 1, pe_name_err, pe_name_seq));
 	pe_send_i = 0;
@@ -1057,6 +1076,7 @@ float(string cmd) PE_ConsoleCommand =
 		print(sprintf("prederr: the lobby did not take the report (%s)\n", argv(2)));
 		PE_Note(sprintf("upload: refused after chunk %g of %g", pe_send_i - 1, pe_send_n - 1));
 		pe_sent_ok = -1;
+		pe_c_failed += 1;
 		PE_SendStop();
 		return TRUE;
 	}
@@ -1074,6 +1094,7 @@ float(string cmd) PE_ConsoleCommand =
 		return TRUE;
 	}
 	pe_sent_ok = 1;
+	pe_c_stored += 1;
 	pe_box_end = cltime + 4;
 	print("prederr: report sent, thank you\n");
 	PE_Note(sprintf("upload: sent, %g chunks in %.1f s", pe_send_n - 1, cltime - pe_up_t0));

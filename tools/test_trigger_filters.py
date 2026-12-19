@@ -3,6 +3,8 @@
 
 Pass fteqcc, qcvm and an owned scratch directory. --baseline takes a pre-change
 cl_triggers.qc and expects its 64-row cutoff instead, without the new notes.
+"PASS multi" (P2462): the cached lookups equal TF_Find for every row and slot,
+and a filter_multi judges its members through them.
 Synthetic lump fields and brush slots, no engine geometry, I/O or network.
 """
 import argparse
@@ -88,6 +90,29 @@ void(float total, float cap) RunLoad =
     print("PASS load ", ftos(total), "\n");
 };
 '''
+MULTI = r'''
+void() RunMulti =
+{
+    local float i;
+    RunLoad(108, 128);
+    for (i = 0; i < tg_n; i++)
+        if (tg_filtidx[i] != TF_Find(tg_filt[i])) return;
+    tf_class[5] = "filter_multi"; tf_type[5] = 0;
+    tf_sub[40] = "1"; tf_sub[41] = "7"; tf_sub[42] = "missing";
+    TF_Resolve();
+    for (i = 0; i < tf_n * 8; i++)
+        if (tf_sub[i] != "" && tf_subidx[i] != TF_Find(tf_sub[i])) return;
+    if (tf_subidx[40] != 0 || tf_subidx[41] != 6 || tf_subidx[42] != -1) return;
+    tf_rtmode = 1; tf_rtname = "route";
+    if (TF_EvalD(5, 0) != TFR_PASS) return;
+    tf_neg[6] = 1;
+    if (TF_EvalD(5, 0) != TFR_FAIL) return;
+    tf_type[5] = 1;
+    if (TF_EvalD(5, 0) != TFR_PASS) return;
+    tf_neg[6] = 0;
+    print("PASS multi\n");
+};
+'''
 NOTES = r'''
 float cltime, predmove_offset, notes, lastwhy, tg_chain0, tg_route_live, tg_route_unk;
 string(string fmt, float seq, float off, float first, float slot, float kind, float why, float bits) sprintf =
@@ -130,11 +155,11 @@ def fixture(source, baseline):
     code += LOAD.replace('REGISTER_ROWS', rows).replace('RESOLVE_SLOTS', resolve)
     if not baseline:
         helper = part('#define TG_TN_FIRED ', 'void(float seq) GA_PredMove;')
-        code += NOTES.replace('NOTE_HELPER', helper)
+        code += NOTES.replace('NOTE_HELPER', helper) + MULTI
     cases = [64, 65, 108, 128, 129]
     code += 'void() main = {\n' + ''.join(f'RunLoad({n}, {64 if baseline else 128});\n' for n in cases)
-    code += '};\n' if baseline else 'RunNotes();\n};\n'
-    expected = [f'PASS load {n}' for n in cases] + ([] if baseline else ['PASS notes'])
+    code += '};\n' if baseline else 'RunNotes();\nRunMulti();\n};\n'
+    expected = [f'PASS load {n}' for n in cases] + ([] if baseline else ['PASS notes', 'PASS load 108', 'PASS multi'])
     return code, expected
 
 

@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import io
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -179,6 +180,226 @@ class Reader(unittest.TestCase):
         self.ring.write_text(ring({}))
         self.log.write_text(self.log.read_text().replace('done at command 25', 'done at command 24'))
         self.assertEqual(self.grade(lobby()), 'CANNOT TELL')
+
+
+def path(s):
+    """The lobby body after command s: 300 u/s along x, 15 ms commands."""
+    return (4.5 * s, 0., 0.)
+
+
+def sv_line(s, org=None, vel=(300, 0, 0), msec=15, impulse=0):
+    org = path(s) if org is None else org
+    return '%.3f %.3f 1 %d %g %g 0 %.2f %.2f %.2f %.1f %.1f %.1f 3 1 %d\n' % (
+        s * .015, s * .015, s, msec, msec, *org, *vel, impulse)
+
+
+def note(s, pred, srv):
+    return s, 'prederr 0 %d %.2f %.1f %.1f %.1f %.1f %.1f %.1f' % (s, math.dist(pred, srv), *pred, *srv)
+
+
+def ring_line(s, pred, srv, t=None, msec=15):
+    r = dict.fromkeys(reports.RING_V2_COLS, 0)
+    r.update(t=s * .015 if t is None else t, seq=s, msec=msec, cmdvalid=1, predvalid=1, seedseq=s - 1)
+    r.update(zip(('px', 'py', 'pz', 'sx', 'sy', 'sz'), (*pred, *srv)))
+    return ' '.join('%.4f' % v if k == 't' else '%g' % v for k, v in r.items()) + '\n'
+
+
+def made(mark=20, sv=None, notes=(), acks=(), ring='', ctx='', stalls=(), peak=None):
+    """A lobby report: 40 lobby rows on `path` (sv overrides by seq), client notes/acks/ring as given."""
+    sv = sv or {}
+    peak = mark if peak is None else peak
+    text = ('FTESURF-PREDERR 1\nmap synthetic\nutc 2000-01-01 00:00:00\nclient synthetic worst 40 seq %d\n' % peak
+            + '== server\nFTESURF-PREDSV 1\nmark seq %d at 1.000; rows 40; sv_fps 72 sv_mintic 0 sv_maxtic 1\n' % mark
+            + ''.join(sv_line(s, **sv.get(s, {})) for s in range(1, 41))
+            + ''.join('stall %.3f %d ms\n' % st for st in stalls)
+            + '== client\n== context\nFTESURF-PREDCTX 1\n' + ctx + 'map synthetic\nworst 40.00 at seq %d\n' % peak
+            + ''.join('%.3f %d %s\n' % (s * .015, s, what) for s, what in notes)
+            + '# acks: rt t ack sent org(3) vel(3) ground+2*pmtype namegen\n'
+            + ''.join('%.4f %.3f %d %d %.3f %.3f %.3f %.3f %.3f %.3f 1 0\n' % (s * .015, s * .015, s, s + 2, *o, *v)
+                      for s, o, v in acks)
+            + ('== ring\nFTESURF-PREDRING 2\n# command_identity ack-seat-tag-v1\n' + ring if ring else '')
+            + '== end\n')
+    return reports.parse(text)
+
+
+def warped(at, dest):
+    """Lobby rows that warp to `dest` at command `at` and keep moving from there."""
+    return {s: dict(org=(dest[0] + 4.5 * (s - at), dest[1], dest[2])) for s in range(at, 41)}
+
+
+D, D2 = (9000., 3000., 500.), (9000., 3000., 2100.)
+
+
+class Classes(unittest.TestCase):
+    """One positive and one negative control per class; the negatives must fall elsewhere, mostly unknown."""
+
+    def cls(self, report, where='mark'):
+        return reports.classify(report)[where][1:]
+
+    def test_velocity_clamp(self):
+        sv = {19: dict(vel=(2000, -2000, 2000))}
+        seed = [(19, path(19), (27206.25, -15756.375, 39022.375))]
+        notes = [note(20, (path(20)[0] + 70, 0, 0), path(20))]
+        self.assertEqual(self.cls(made(sv=sv, acks=seed, notes=notes))[0], 'velocity-clamp')
+        sv = {19: dict(vel=(1500, -1800, 900))}     # seed above, but no axis sits at a held cap
+        self.assertEqual(self.cls(made(sv=sv, acks=seed, notes=notes))[0], 'unknown')
+        seed = [(19, path(19), (1999, -1990, 1500))]  # cap held, seed under it
+        self.assertEqual(self.cls(made(sv={19: dict(vel=(2000, -2000, 2000))}, acks=seed, notes=notes))[0], 'unknown')
+
+    def test_stale_snapshot(self):
+        a, b = (0., 0., 0.), (1000., 500., 100.)
+        sv = {s: dict(org=a if s < 18 else b, vel=(0, 0, 0), impulse=203 if s == 18 else 0) for s in range(1, 41)}
+        cls, why = self.cls(made(sv=sv, notes=[note(20, b, a)]))
+        self.assertEqual(cls, 'stale-snapshot')
+        self.assertIn('3 command(s) earlier', why)
+        cls, why = self.cls(made(sv=sv, notes=[note(20, b, (1000, 500, 0))]))
+        self.assertEqual(cls, 'stale-snapshot')
+        self.assertIn('current XY with the Z', why)
+        cls, why = self.cls(made(sv=sv, notes=[note(20, b, (10, 10, 0))]))   # not an older body
+        self.assertEqual(cls, 'unknown')
+        self.assertIn('warp op 203 at seq 18', why)
+        self.assertEqual(self.cls(made(sv=sv, notes=[note(20, (1100, 500, 100), a)]))[0], 'unknown')
+
+    def test_teleport_early(self):
+        sv = warped(21, D)
+        self.assertEqual(self.cls(made(sv=sv, notes=[note(20, D, path(20))]))[0], 'teleport-early')
+        off = (D[0] + 3, D[1], D[2])                 # 3 units from the lobby's next body: not its destination
+        self.assertEqual(self.cls(made(sv=sv, notes=[note(20, off, path(20))]))[0], 'unknown')
+        fired = [(20, 'trig #3 *7 kind 1 fired at seq 20')]   # its own fire note at 20 says early anyway
+        self.assertEqual(self.cls(made(sv=sv, notes=fired + [note(20, off, path(20))]))[0], 'teleport-early')
+
+    def test_teleport_late_and_server_only_warp(self):
+        sv, mine = warped(20, D), note(20, path(20), D)
+        late = made(sv=sv, notes=[(21, 'trig #3 *7 kind 1 fired at seq 21'), mine])
+        self.assertEqual(self.cls(late)[0], 'teleport-late')
+        tele = made(sv=sv, notes=[(21, 'tele seq 21 offset 0 first 18 slot 3 kind 1 why 1 flags 0'), mine])
+        self.assertEqual(self.cls(tele)[0], 'teleport-late')
+        push = made(sv=sv, notes=[(21, 'trig #3 *7 kind 2 fired at seq 21'), mine])   # a push, not a teleport
+        cls, why = self.cls(push)
+        self.assertEqual(cls, 'server-only-warp')
+        self.assertNotIn('earlier lobby warp', why)
+        refused = made(sv=sv, notes=[(21, 'tele seq 21 offset 0 first 18 slot 3 kind 1 why 5 flags 1'), mine])
+        self.assertEqual(self.cls(refused)[0], 'server-only-warp')
+        same = made(sv=sv, notes=[(20, 'trig #3 *7 kind 1 fired at seq 20'), mine])   # the client fired too
+        self.assertEqual(self.cls(same)[0], 'unknown')
+        sv[20]['impulse'] = 201                       # a warp op is the client's own prediction
+        cls, why = self.cls(made(sv=sv, notes=[mine]))
+        self.assertEqual(cls, 'unknown')
+        self.assertIn('warp op 201', why)
+        lost = made(sv=warped(20, D), notes=[note(20, (path(20)[0] + 900, 0, 0), D)])   # nowhere near the old body
+        self.assertEqual(self.cls(lost)[0], 'unknown')
+
+    def test_server_only_warp_through_skipped_acks(self):
+        # the warp's own command was never compared: the first comparison after it is at 22
+        sv = warped(20, D)
+        self.assertEqual(self.cls(made(mark=22, sv=sv, notes=[note(22, path(22), sv[22]['org'])]))[0], 'server-only-warp')
+        # an ack at 21 with no prederr note: the client agreed after the warp, so 22 is something else
+        acks = [(21, sv[21]['org'], (300, 0, 0))]
+        self.assertEqual(self.cls(made(mark=22, sv=sv, acks=acks, notes=[note(22, path(22), sv[22]['org'])]))[0], 'unknown')
+
+    def test_filter_capacity(self):
+        sv = warped(19, D)                  # first hop, which the client predicted
+        sv.update(warped(20, D2))           # second hop, the lobby's alone
+        hop = [(19, 'trig #3 *7 kind 1 fired at seq 19'), note(20, (D[0] + 4.5, D[1], D[2]), D2)]
+        cls, why = self.cls(made(sv=sv, notes=hop, ctx='filters stored 128 excess 3 cap 128 coalesced 0\n'))
+        self.assertEqual(cls, 'filter-capacity')
+        self.assertIn('dropped 3 name filter', why)
+        cls, why = self.cls(made(sv=sv, notes=hop, ctx='filters stored 108 excess 0 cap 128 coalesced 0\n'))
+        self.assertEqual((cls, why.endswith('no filter excess')), ('server-only-warp', True))
+        cls, why = self.cls(made(sv=sv, notes=hop))
+        self.assertEqual(cls, 'server-only-warp')
+        self.assertIn('filter capacity unknown (no filters line)', why)
+        alone = made(sv=warped(20, D2), notes=[note(20, path(20), D2)], ctx='filters stored 128 excess 3 cap 128 coalesced 0\n')
+        self.assertEqual(self.cls(alone)[0], 'server-only-warp')   # no chain: not this map's filtered hop
+
+    def test_frame_stall(self):
+        off = note(20, (path(20)[0] + 40, 0, 0), path(20))
+        cls, why = self.cls(made(notes=[off], stalls=[(20 * .015 - .1, 120)]))
+        self.assertEqual(cls, 'frame-stall')
+        self.assertIn('lobby frame stall 120 ms', why)
+        cls, why = self.cls(made(notes=[off], sv={19: dict(msec=120)}))
+        self.assertEqual(cls, 'frame-stall')
+        self.assertIn('command 19 ran 120 ms', why)
+        self.assertEqual(self.cls(made(notes=[off], stalls=[(20 * .015 + 1, 120)]))[0], 'unknown')   # 1 s after
+        self.assertEqual(self.cls(made(notes=[off], sv={19: dict(msec=30)}))[0], 'unknown')
+
+    def test_unknown_without_evidence(self):
+        cls, why = self.cls(made())
+        self.assertEqual(cls, 'unknown')
+        self.assertIn('no prediction recorded for seq 20', why)
+        r = made(notes=[note(20, (500, 0, 0), path(20))])
+        r.server_rows.clear()
+        self.assertEqual(self.cls(r), ('unknown', 'no lobby body row for seq 20'))
+        c = reports.classify(made(notes=[note(25, D, path(25))], sv=warped(26, D), peak=25))
+        self.assertEqual((c['at'], c['cls'], c['mark'][1]), (25, 'teleport-early', 'unknown'))   # mark unknown: the peak's
+
+
+def errors_ring(errs, extra=''):
+    rows = ''.join(ring_line(s, (path(s)[0] + errs.get(s, 0), 0, 0), path(s)) for s in range(10, 31))
+    return '# rows 21 seat 0 now 1.0\n' + rows + extra
+
+
+class Measures(unittest.TestCase):
+    def test_agreement_and_repeated_snaps(self):
+        m = reports.measures(made(ring=errors_ring({20: 40, 21: 20, 22: 9, 23: 2, 27: 12})))
+        self.assertEqual(m['agree'][0], 3)
+        self.assertAlmostEqual(m['agree'][1], 45, places=3)
+        self.assertEqual((m['agree'][2], m['episodes'], m['window'][0]), (3, 2, 11))
+        m = reports.measures(made(ring=errors_ring({20: 40, 21: 8})))   # 8 counts: the engine's own >= 8
+        self.assertEqual((m['agree'][0], m['episodes']), (2, 1))
+        m = reports.measures(made(ring=errors_ring({20: 40, 21: 7.9})))
+        self.assertEqual((m['agree'][0], m['episodes']), (1, 1))
+
+    def test_never_agreed_is_censored_not_invented(self):
+        m = reports.measures(made(ring=errors_ring({s: 50 for s in range(20, 31)})))
+        self.assertIsNone(m['agree'])
+        self.assertEqual(m['agree_censored'][0], 10)
+        self.assertEqual(m['episodes'], 1)
+
+    def test_agreement_unknown_without_ring_or_mark_row(self):
+        m = reports.measures(made(notes=[note(20, D, path(20))]))
+        self.assertEqual((m['agree'], m['episodes'], m['agree_why']), (None, None, 'no ordered ring rows'))
+        m = reports.measures(made(mark=35, ring=errors_ring({20: 40})))
+        self.assertEqual(m['agree_why'], 'seq 35 is not in the ring')
+
+    def test_visible_correction_only_from_detail_lines(self):
+        details = '# 1 20 100 7 18 21 0.400000 12.500\n# 1 21 101 7 18 22 0.500000 30.250\n# 1 27 102 4 -1 -1 -1.000000 -1.000\n'
+        m = reports.measures(made(ring=errors_ring({20: 40, 21: 20, 27: 12}, details)))
+        self.assertEqual((m['visible_mark'], m['visible_peak'], m['visible_unknown']), (12.5, (30.25, 21), 1))
+        m = reports.measures(made(ring=errors_ring({20: 40, 21: 20})))     # 40-unit error, no detail line
+        self.assertIsNone(m['visible_mark'])
+        self.assertIsNone(m['visible_peak'])
+        self.assertIn('no `# 1` detail lines', m['visible_why'])
+        m = reports.measures(made(ring=errors_ring({20: 40}, '# 1 20 100 7 -1 -1 -1.000000 -1.000\n')))
+        self.assertEqual((m['visible_mark'], m['visible_why']), (None, 'the engine could not re-blend seq 20'))
+
+
+class Extras(unittest.TestCase):
+    def test_counters_filters_capture_parse_generically(self):
+        ctx = ('capture 20000101_000000_synthetic_1_2 seat 0 mark 20 error 40.00 peak 20 error 40.00\n'
+               'reporter P2462 fs_wop "1" expected 0 of 16\n'
+               'filters stored 128 excess 2 cap 128 coalesced 4\n'
+               'counters over 9 skipped 3 marks 2 dumps 2 local 0 valid 1 invalid 0 stored 1 failed 0 later 7\n')
+        r = made(ctx=ctx)
+        self.assertEqual(r.counters['over'], 9)
+        self.assertEqual(r.counters['later'], 7)            # keys may grow
+        self.assertEqual((r.filters['excess'], r.capture['mark'], r.soft_issues), (2, 20, []))
+        r = made(ctx=ctx.replace('mark 20', 'mark 19'))
+        self.assertIn('conflicting-capture-mark', r.soft_issues)
+
+    def test_bad_optional_lines_are_soft_and_never_gate_replay(self):
+        good = made(ring=errors_ring({20: 40}))
+        for ctx, ring_extra, soft in [('counters over x marks 1\n', '', 'invalid-counters-line'),
+                                      ('counters over 1 over 2\n', '', 'invalid-counters-line'),
+                                      ('counters over 1\ncounters over 2\n', '', 'duplicate-counters-line'),
+                                      ('filters stored 1 excess\n', '', 'invalid-filters-line'),
+                                      ('', '# 1 20 x 7 1 1 0.5 3\n', 'invalid-detail-row'),
+                                      ('', '# 1 15 100 7 1 1 0.5 3\n', 'detail-without-matching-row')]:
+            with self.subTest(soft=soft):
+                r = made(ctx=ctx, ring=errors_ring({20: 40}, ring_extra))
+                self.assertIn(soft, r.soft_issues)
+                self.assertEqual(r.issues, good.issues)
+                self.assertIsNone(r.counters if 'counters' in soft else None)
 
 
 if __name__ == '__main__':

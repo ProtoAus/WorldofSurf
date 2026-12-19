@@ -216,6 +216,98 @@ class ReportReader(unittest.TestCase):
         self.assertIn('disagreement starts at seq 13', text)
         self.assertNotIn('no disagreement above eps', text)
 
+    def lobby_file(self, folder, stem, *, ring=True, counters='', http=False, end='== end\n', client=True):
+        """A lobby report shaped like test_prederr_report's replayable fixture (seq 20 peak, seq 18 mark)."""
+        token = 'cd' * 16
+        rows = ''.join(server(i, time=i / 66) + '\n' for i in range(1, 25))
+        ring_rows = []
+        for i in range(1, 25):
+            values = native(i, i / 66, 10.25 if i == 20 else 0, [1, 1, 0, i - 1, 0, 0, 1, 1]).split()
+            values[TRIAGE.RING_COLS.index('msec')] = '15'
+            ring_rows.append(' '.join(values))
+        body = ('== context\nFTESURF-PREDCTX 1\nmap synthetic\nworst 10.25 at seq 20\n' + counters
+                + 'cvars cl_netfps 66 rate 10000 cl_maxfps 1000\nping 10 pl 0\nnames 0 ""\n'
+                '# acks: rt t ack sent org(3) vel(3) ground+2*pmtype namegen\n0 0 1 2 0 0 0 0 0 0 1 0\n')
+        if ring:
+            body += ('== ring\nFTESURF-PREDRING 2\n# command_identity ack-seat-tag-v1\n# rows 24 seat 0 now 1.0\n'
+                     + '\n'.join(ring_rows) + '\n')
+        head = ('FTESURF-PREDERR 1\nmap synthetic\nutc 2000-01-01 00:00:%02d\nclient synthetic worst 10 seq 20\n'
+                'player Fixture slot 1 account PRIVATE_ACCOUNT_SENTINEL ping 1\ntoken %s\n'
+                '== server\nFTESURF-PREDSV 1\nmark seq 18 at 1.000; rows 24; sv_fps 72 sv_mintic 0 sv_maxtic 1\n'
+                % (len(list(folder.glob('*.txt'))), token) + rows)
+        path = folder / (stem + '.txt')
+        if http:
+            path.write_text(head + '== client\n== http\n', encoding='utf8')
+            if client:
+                (self.root / 'halves' / (stem + '.client')).write_text(
+                    'FTESURF-PREDERR-CLIENT 1\ntoken %s\nsource 0badf00d\nreceived 2000-01-01 00:00:00\n' % token + body,
+                    encoding='utf8')
+        else:
+            path.write_text(head + ('== client\n' + body + end if client else ''), encoding='utf8')
+        return path
+
+    def run_health(self, folder, halves=None):
+        out = io.StringIO()
+        argv = ['prederr_triage', '--health', str(folder)] + (['--client-dir', str(halves)] if halves else [])
+        with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(out):
+            rc = TRIAGE.main()
+        (self.root / 'health.stdout').write_text(out.getvalue(), encoding='utf8')
+        return rc, out.getvalue()
+
+    def test_report_prints_player_view_and_class(self):
+        folder = self.root / 'lobby'
+        folder.mkdir()
+        _, text = self.run_report(self.lobby_file(folder, 'synthetic_20000101_000000_p27510_s1'))
+        self.assertIn('player view from seq 18', text)
+        self.assertIn('visible correction: unknown at the mark (no `# 1` detail lines', text)
+        self.assertIn('agreement after 0 commands', text)     # the mark row itself is under 8 units
+        self.assertIn('class: unknown (mark seq 18)', text)
+
+    def test_health_funnel_alert_and_counters(self):
+        folder, halves = self.root / 'lobby', self.root / 'halves'
+        folder.mkdir()
+        halves.mkdir()
+        c = 'counters over %d skipped 0 marks %d dumps %d local 0 valid 1 invalid 0 stored %d failed 0\n'
+        s = 'counters session %d over %d skipped 0 marks %d dumps %d local 0 valid 1 invalid 0 stored %d failed 0 cancelled 1\n'
+        self.lobby_file(folder, 'synthetic_20000101_000001_p27510_s1', counters=c % (5, 1, 1, 0))
+        self.lobby_file(folder, 'synthetic_20000101_000002_p27510_s1', ring=False, counters=c % (9, 2, 2, 1))
+        self.lobby_file(folder, 'synthetic_20000101_000003_p27520_s2', http=True, counters=c % (1, 1, 1, 1))
+        self.lobby_file(folder, 'synthetic_20000101_000004_p27510_s1', counters=c % (1, 1, 1, 0))   # a new session
+        # Same slot, counts never lower: only the session numbers keep these two players apart.
+        self.lobby_file(folder, 'synthetic_20000101_000007_p27510_s1', counters=s % (424242, 2, 1, 1, 0))
+        self.lobby_file(folder, 'synthetic_20000101_000008_p27510_s1', counters=s % (424242, 3, 1, 1, 0))
+        self.lobby_file(folder, 'synthetic_20000101_000009_p27510_s1', counters=s % (737373, 4, 2, 2, 1))
+        self.lobby_file(folder, 'synthetic_20000101_000005_p27530_s3', client=False)
+        self.lobby_file(folder, 'synthetic_20000101_000006_p27540_s4', http=True, client=False)
+        rc, text = self.run_health(folder, halves)
+        self.assertEqual(rc, 0)
+        self.assertIn('stored                9   client half: inline 6, http 1, incomplete 1, missing 1', text)
+        self.assertIn('has ring              6   without: missing-client-boundary 1, missing-http-body 1, missing-ring 1', text)
+        self.assertIn('validated             6', text)
+        self.assertIn('paired (HTTP)         1   of the validated; 5 inline need no pairing', text)
+        self.assertIn('replay-qualified      6', text)
+        self.assertIn('ALERT: 1 complete automated report(s) without their ring (utc 2000-01-01 00:00:01 .. 2000-01-01 00:00:01)', text)
+        self.assertIn('counters (7 report(s), 5 map session(s)): over 18 skipped 0 marks 7 dumps 7 local 0 valid 5 invalid 0 stored 3 failed 0 cancelled 2', text)
+        self.assertIn('classes (the mark\'s, else the peak\'s): unknown 9', text)
+        for secret in ('PRIVATE_ACCOUNT_SENTINEL', 'cd' * 16, '0badf00d', 'p27510', '000001'):
+            self.assertNotIn(secret, text)
+        rc, text = self.run_health(folder)       # without reportd's halves the HTTP one is unpaired
+        self.assertIn('paired (HTTP)         0', text)
+        self.assertIn('missing-http-body 2', text)
+
+    def test_health_without_alert_or_counters(self):
+        folder = self.root / 'lobby'
+        folder.mkdir()
+        self.lobby_file(folder, 'synthetic_20000101_000001_p27510_s1')
+        self.lobby_file(folder, 'synthetic_20000101_000002_p27510_s1', ring=False, end='== abandoned timeout\n')
+        rc, text = self.run_health(folder)
+        self.assertEqual(rc, 0)
+        self.assertNotIn('ALERT', text)          # abandoned is not complete: no packaging alarm
+        self.assertIn('counters: no report carries a counters line', text)
+        empty = self.root / 'empty'
+        empty.mkdir()
+        self.assertEqual(self.run_health(empty)[0], 1)
+
     def test_local_ring_and_context_pair_still_read(self):
         path = self.root / 'local.txt'
         path.write_text('FTESURF-PREDRING 1\n' + native(12, 0) + '\n' + native(13, .015, 9), encoding='utf8')
