@@ -533,8 +533,9 @@ void() Tour_ChampCam =
 			tour_cam_asked = tour_evtat;
 			// Not a co-champion (they keep their own view) nor anyone mid-run (the request would hold the run).
 			if (Tour_ChampIsMe() || Timer_Stat(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
-			Spec_SetMode(SPM_THIRD);
+			Spec_SetMode(SPM_THIRD);                // clears spc_spin, so the orbit is set after it
 			if (getstatf(STAT_FS_SPEC) != slot + 1) Spec_Request(slot);
+			spc_spin = max(0, cvar("hud_tour_champcam_spin"));    // P2467's orbit: SPACE stops it, the mouse still steers
 		}
 		return;
 	}

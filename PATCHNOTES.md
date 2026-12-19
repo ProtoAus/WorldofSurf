@@ -40,7 +40,7 @@
 - ESC or !play lets a knocked-out player practise the map as a ghost; !watch goes back to spectating.
 - Players still connecting show as connecting on their own seat, instead of an extra spectating row with their name twice.
 - Accept seat and Ready glow with a light running round the button while they are waiting for you.
-- When a tournament has its champion, you watch them in third person (SPACE changes the view), and their picture is cut to its frame.
+- When a tournament has its champion, the camera circles them in third person until you press SPACE to change the view, and their picture is cut to its frame.
 
 ### P2480 Tournament draft timer waits out a service hiccup
 - If the tournament service stops answering during the map draft, the pick and ban timer now waits for it instead of running out and choosing a map for the player on turn.
