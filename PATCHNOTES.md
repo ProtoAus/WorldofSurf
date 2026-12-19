@@ -30,9 +30,16 @@
 
 ### P2480 Tournament draft timer waits out a service hiccup
 - If the tournament service stops answering during the map draft, the pick and ban timer now waits for it instead of running out and choosing a map for the player on turn.
+
+### P2476 Smooth replays of slowed runs
+- Replays and videos of runs played with host_timescale below 1 no longer stutter: the rider moves at an even speed instead of lurching every few frames.
+
 ### P2475 Leave TAS by loading a save made outside it
 - After tas off, loading a save you made outside TAS and slow practice takes you out of TAS straight away; you no longer have to go back to the start zone. Use !r for a timed attempt.
 - A load never turns TAS controls or slow motion off by itself, so practising from saves at a slower speed works as before.
+
+### P2474 Surf sounds in replays and videos
+- Replays, and videos recorded from them, now play the ramp slide, strafe wind and high-speed air sounds of the run you are watching, also when the video hides the HUD.
 
 ### P2473 Select and copy text in the menu chats
 - The main menu chat and the tournament room chat work like the in-game chat: drag across lines to highlight text, double click a word, triple click a whole message, and Shift+click to stretch a selection.

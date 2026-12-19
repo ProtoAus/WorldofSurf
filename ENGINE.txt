@@ -1195,6 +1195,8 @@ commit   2a22a9c074a0bf91e74d0232946ad20cf13f53aa
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2470
 patch    2480
+# P2476: slowed (TAS-class) replays re-time each sample to its tick, so they play without stutter (client CSQC).
+# P2474: replays and the videos recorded from them play the surf ramp, strafe and air sounds of the run watched (client CSQC).
 # P2470: sun shadows on maps with a baked sun page and no env_cascade_light (surf_colin_blaster_69000) are thrown along the baked sun and reach r_shadows_cascade_worlddist (8192); r_shadows_mapsun 0 = before (client engine, hl2 plugin, GL and Vulkan). No qcbuild change.
 # P2472: Ice aura shells drawn from the wearer itself (every pose: Ragdoll Man, swings, crashes; CSQC, any engine); Vulkan program ftesurf_aura_shell, FTESURF_VK_AURASHELL (client engine; an older Vulkan engine draws no shells). No qcbuild change.
 # P2471: the first-person stick drawn as a viewmodel: DRAWFLAG_VIEWMODEL scene polygons, last, in the viewmodel's depth at the view's own FOV (client engine and CSQC; an older engine ignores the bit). No qcbuild change.

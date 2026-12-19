@@ -172,6 +172,9 @@ wt_trn_t *wt_trn;
 #define wt_trn_speed wt_trn->speed
 #define wt_trn_cap wt_trn->cap
 #define wt_trn_broke wt_trn->broke
+float  rec_wt_physmode;         // P2474: pmpin's physmode, -1 none (cl_surfsfx.qc's replay wind)
+float  rec_wt_movekeys;         // P2474: an import's move columns are key presses, +-1 (`moves keys|buttons`)
+float  rec_wt_retimed;          // P2476: samples Watch_TickAlign moved to their tick
 float  *rec_wt_inf;             // per buffer line: contact inferred at that sample
 /*
   `momquality <ratio> <ceiling> <lowconf>` on an imported run: how far its
@@ -337,6 +340,7 @@ float  rec_wt_cflb;
 float  rec_wt_ckeys;
 vector rec_wt_cnorm;
 vector rec_wt_cmv;
+vector rec_wt_cmvb;              // P2474: rnext's move, the command of the tick from ta to tb
 float  rec_wt_cfit;              // INTERP_*: what this interval is drawn with
 float  rec_wt_cfa;               // the duck fraction at ta
 float  rec_wt_snc;
@@ -2399,6 +2403,237 @@ void(float endb, float aband) Watch_FailClose =
 	wt_frest = wt_fss = -1;
 };
 
+#define WT_TA_TOL 0.05          // P2476: of a tick; t is written %.4f, 0.0067 of a 15 ms tick
+
+// P2476: the carry the next `in` row starts with, i.e. the command time the moves before sample line i left
+// unsimulated; -1 when another sample or a record that restores the mover (a load, a restart, the end) comes first.
+float(float i) Watch_TickCarry =
+{
+	local float j, c;
+	local string s, k;
+	for (j = i + 1; j < rec_wt_recn; j = j + 1)
+	{
+		s = bufstr_get(rec_wt_rec, j);
+		c = str2chr(s, 0);
+		if (c == 45 || (c >= 48 && c <= 57))
+			return -1;
+		tokenize(s);
+		k = argv(0);
+		if (!strcmp(k, "in") || !strcmp(k, "fzin"))
+			return stof(argv(3));
+		if (!strcmp(k, "seed") || !strcmp(k, "session") || !strcmp(k, "savejoin") || !strcmp(k, "pause")
+		    || !strcmp(k, "resume") || !strcmp(k, "restart") || !strcmp(k, "retry") || !strcmp(k, "end"))
+			return -1;
+	}
+	return -1;
+};
+
+/*
+  P2476: put each sample at its pose. t counts the command time the mover consumed (the grammar over SV_RecOpen,
+  v5), so it includes the carry no tick has simulated yet. Slow practice runs several commands a tick and the carry
+  a packet leaves alternates: a tick's pose sat 1.47 or 1.53 ticks after the last and the replay ran 0.68x and
+  1.31x in turn. The pose is at t - carry; measured from a stretch's commonest carry, so a steady run keeps its
+  times. A stretch ends where that step is not whole ticks. Run once, on the freshly loaded buffer.
+  Only TAS-class files (every slowed run is one; their camera is the .rec's, P1559): an ordinary run's carry moves
+  only at a hitch, where re-timing would shift the rest of the run by a few ms against its .view and smooth nothing.
+*/
+#define WT_TA_NV 8
+float wt_ta_cv[WT_TA_NV], wt_ta_cn[WT_TA_NV];
+float wt_ta_nv;
+
+// a stretch's carries: count c (-1 none); WT_TA_NV distinct values are plenty, a slowed run has two or three
+void(float c) Watch_TickCount =
+{
+	local float i;
+	if (c < 0)
+		return;
+	for (i = 0; i < wt_ta_nv; i = i + 1)
+		if (fabs(c - wt_ta_cv[i]) < 0.000001)
+		{
+			wt_ta_cn[i] = wt_ta_cn[i] + 1;
+			return;
+		}
+	if (wt_ta_nv >= WT_TA_NV)
+		return;
+	wt_ta_cv[wt_ta_nv] = c;
+	wt_ta_cn[wt_ta_nv] = 1;
+	wt_ta_nv = wt_ta_nv + 1;
+};
+
+// the next sample's t as written, or a large number at the end
+float(float i) Watch_TickNext =
+{
+	local float j, c;
+	local string s;
+	for (j = i + 1; j < rec_wt_recn; j = j + 1)
+	{
+		s = bufstr_get(rec_wt_rec, j);
+		c = str2chr(s, 0);
+		if (c == 45 || (c >= 48 && c <= 57))
+			return stof(s);
+	}
+	return 1000000000;
+};
+
+// the stretch from line seg as "<line> <commonest carry>"; -1 when it had none
+void(float sb, float seg) Watch_TickClose =
+{
+	local float i, best, ref;
+	ref = -1;
+	if (wt_ta_nv > 0)
+	{
+		best = 0;           // not `best < 0 || cn[best]`: no short circuit, and cn[-1] fails the bound check
+		for (i = 1; i < wt_ta_nv; i = i + 1)
+			if (wt_ta_cn[i] > wt_ta_cn[best])
+				best = i;
+		ref = wt_ta_cv[best];
+	}
+	bufstr_add(sb, sprintf("%d %.9g", seg, ref), TRUE);
+	wt_ta_nv = 0;
+};
+
+void() Watch_TickAlign =
+{
+	local float i, j, c, t, pt, pc, k, need, sb, mix, seg, n, ref, e, nt, last, b;
+	local string s, ts, bl;
+
+	rec_wt_retimed = 0;
+	if (rec_wt_recflags < 0)
+		return;
+	if (!(rec_wt_recflags & TF_TAS))
+		return;
+	need = FALSE;
+	pt = -1;
+	for (i = rec_wt_rec0; i < rec_wt_recn; i = i + 1)
+	{
+		s = bufstr_get(rec_wt_rec, i);
+		c = str2chr(s, 0);
+		if (c != 45 && (c < 48 || c > 57))
+			continue;
+		t = stof(s);
+		if (t < 0)
+		{
+			pt = -1;
+			continue;
+		}
+		if (pt >= 0)
+		{
+			k = (t - pt) / rec_wt_tickrate;
+			if (k > 0 && k < 16)
+			if (fabs(k - rint(k)) > WT_TA_TOL)
+			{
+				need = TRUE;
+				break;
+			}
+		}
+		pt = t;
+	}
+	if (!need)
+		return;
+
+	// Pass 1: the stretches and their commonest carry.
+	sb = buf_create_ex("string", 0);
+	if (sb < 1)
+		return;
+	seg = pt = pc = -1;
+	wt_ta_nv = 0;
+	mix = FALSE;
+	for (i = rec_wt_rec0; i < rec_wt_recn; i = i + 1)
+	{
+		s = bufstr_get(rec_wt_rec, i);
+		c = str2chr(s, 0);
+		if (c != 45 && (c < 48 || c > 57))
+			continue;
+		t = stof(s);
+		if (t < 0)
+		{
+			pt = pc = -1;
+			continue;
+		}
+		c = Watch_TickCarry(i);
+		k = -1;
+		if (c >= 0 && pc >= 0)
+			k = ((t - c) - (pt - pc)) / rec_wt_tickrate;
+		if (k < 1 - WT_TA_TOL || fabs(k - rint(k)) > WT_TA_TOL)
+		{
+			if (seg >= 0)
+				Watch_TickClose(sb, seg);
+			seg = i;
+		}
+		else if (fabs(c - pc) >= 0.000001)
+			mix = TRUE;
+		Watch_TickCount(c);
+		pt = t;
+		pc = c;
+	}
+	if (seg >= 0)
+		Watch_TickClose(sb, seg);
+
+	// Pass 2: move each sample whose carry is not its stretch's, with the `board` its packet wrote just before it
+	// at the same t (SV_TimerRecFrame); only to between the sample before (as moved) and the one after (as
+	// written), so the order holds, and never from the run below 0.
+	n = mix ? buf_getsize(sb) : 0;
+	j = 0;
+	seg = ref = -1;
+	last = -1;
+	if (n > 0)
+		seg = stof(bufstr_get(sb, 0));
+	for (i = rec_wt_rec0; i < rec_wt_recn && n > 0; i = i + 1)
+	{
+		s = bufstr_get(rec_wt_rec, i);
+		c = str2chr(s, 0);
+		if (c != 45 && (c < 48 || c > 57))
+			continue;
+		while (seg >= 0 && i >= seg)
+		{
+			tokenize(bufstr_get(sb, j));
+			ref = stof(argv(1));
+			j = j + 1;
+			seg = -1;
+			if (j < n)
+				seg = stof(bufstr_get(sb, j));
+		}
+		t = stof(s);
+		if (t < 0)
+			continue;
+		nt = t;
+		c = Watch_TickCarry(i);
+		e = c - ref;
+		if (c >= 0 && ref >= 0)
+		if (fabs(e) >= 0.00005)
+		{
+			e = stof(sprintf("%.4f", t - e));       // compared as it will be written
+			if ((e > last) && (e >= 0) && (e < Watch_TickNext(i)))
+				nt = e;
+		}
+		if (nt != t)
+		{
+			ts = substring(s, 0, strstrofs(s, " "));
+			bufstr_set(rec_wt_rec, i, strcat(sprintf("%.4f", nt), substring(s, strstrofs(s, " "), -1)));
+			rec_wt_retimed = rec_wt_retimed + 1;
+			for (b = i - 1; b >= rec_wt_rec0; b = b - 1)
+			{
+				bl = bufstr_get(rec_wt_rec, b);
+				c = str2chr(bl, 0);
+				if (c == 45 || (c >= 48 && c <= 57))
+					break;
+				if (!strcmp(substring(bl, 0, 6), "board "))
+				{
+					tokenize(bl);
+					if (!strcmp(argv(1), ts))
+						bufstr_set(rec_wt_rec, b, strcat("board ", sprintf("%.4f", nt),
+						                                 substring(bl, argv_end_index(1), -1)));
+					break;
+				}
+			}
+		}
+		last = nt;
+	}
+	buf_del(sb);
+	if (rec_wt_retimed)
+		print(sprintf("replay: %g samples re-timed to their ticks (slow practice)\n", rec_wt_retimed));
+};
+
 void() Watch_Scan =
 {
 	local float i, n, c, ver, nextix;
@@ -2416,6 +2651,8 @@ void() Watch_Scan =
 	rec_wt_cmdseq   = 0;
 	if (!wt_trn) wt_trn = memalloc(sizeof(wt_trn_t));
 	wt_trn_moves = wt_trn_aa = wt_trn_speed = wt_trn_cap = 0;
+	rec_wt_physmode = -1;
+	rec_wt_movekeys = FALSE;
 	mrate           = 0;
 	ver            = 0;
 	rec_wt_track    = 0;
@@ -2471,7 +2708,10 @@ void() Watch_Scan =
 			rec_wt_source = argv(1);
 		}
 		if (argv(0) == "moves")
+		{
 			wt_trn_moves = (argv(1) == "wishvel" || argv(1) == "keys" || argv(1) == "recorded" || argv(1) == "buttons");
+			rec_wt_movekeys = ((argv(1) == "keys") || (argv(1) == "buttons"));
+		}
 		if (argv(0) == "momdemo")     rec_wt_momdemo  = TRUE;
 		if (argv(0) == "demodata")    rec_wt_momdemo  = stof(argv(1)) > 0;
 		if (argv(0) == "ksfground")   rec_wt_gndi     = (stof(argv(1)) == 0);
@@ -2494,6 +2734,8 @@ void() Watch_Scan =
 			if (vp >= 0) wt_trn_speed = stof(substring(s, vp + 10, 24));
 			vp = strstrofs(s, " maxairspeed=");
 			if (vp >= 0) wt_trn_cap = stof(substring(s, vp + 13, 24));
+			vp = strstrofs(s, " physmode=");
+			if (vp >= 0) rec_wt_physmode = stof(substring(s, vp + 10, 8));
 			// The file's own eye heights (sv_user.c:111 pins both by name).
 			vp = strstrofs(s, " viewheight=");
 			vq = strstrofs(s, " duckviewheight=");
@@ -2524,6 +2766,7 @@ void() Watch_Scan =
 
 	if (!(rec_wt_tickrate > 0))         // P1953: or a nan, which hung the first seek
 		rec_wt_tickrate = PM_TICK;
+	Watch_TickAlign();                  // P2476: before anything reads a sample's t
 
 	if (!rec_wt_vhsrc)
 	{
@@ -5081,6 +5324,7 @@ void() Watch_Parse =
 	rec_wt_cvb  = rec_wt_cva;
 	rec_wt_cpb  = rec_wt_cpa;
 	rec_wt_cflb = rec_wt_cfla;
+	rec_wt_cmvb = rec_wt_cmv;
 	if (rec_wt_rnext >= rec_wt_rec0)
 	{
 		tokenize(bufstr_get(rec_wt_rec, rec_wt_rnext));
@@ -5090,6 +5334,8 @@ void() Watch_Parse =
 		rec_wt_cvb  = [stof(argv(WT_C_VEL)), stof(argv(WT_C_VEL + 1)),
 		               stof(argv(WT_C_VEL + 2))];
 		rec_wt_cpb  = [stof(argv(WT_C_PITCH)), stof(argv(WT_C_YAW)), 0];
+		if (rec_wt_v4)
+			rec_wt_cmvb = [stof(argv(WT_C_MOVE)), stof(argv(WT_C_MOVE + 1)), 0];
 		rec_wt_cflb = Watch_Flags(rec_wt_rnext);
 	}
 
@@ -7546,7 +7792,7 @@ void() Watch_Status =
 	print(sprintf("  window stage %g  %.4f..%.4f  cut %g  abandoned %g  state %g  finrow %g\n",
 	              rec_wt_winseg + 1, rec_wt_wint0, rec_wt_wint1, rec_wt_wincut,
 	              rec_wt_abandon, rec_wt_state, rec_wt_evfin));
-	print(sprintf("  view %.4f..%.4f\n", rec_wt_vt0, rec_wt_vt1));   // Patch 431
+	print(sprintf("  view %.4f..%.4f  retimed %g\n", rec_wt_vt0, rec_wt_vt1, rec_wt_retimed));   // Patch 431, P2476
 	print(sprintf("  org %.2f %.2f %.2f  vel %.2f %.2f %.2f\n",
 	              rec_wt_org_x, rec_wt_org_y, rec_wt_org_z,
 	              rec_wt_vel_x, rec_wt_vel_y, rec_wt_vel_z));

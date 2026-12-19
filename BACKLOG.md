@@ -1,5 +1,11 @@
 # BACKLOG.md
 
+## Replay sounds and slowed-replay timing after P2474/P2476 (20 Dec 2026)
+- Footsteps, jumps and landings (cl_gameaudio.qc GA_Frame) are still silent in replays and their videos; only the surf loops follow the replay rider. The same focus would do (rec_wt_org/vel/onground, a jump from the flags column).
+- Native demos (`record`/`playdemo`, `capturedemo`) are not verified either way: a headless local `record` of a ramp ride played back with the camera parked at the spawn (rig root lexlist-1219-cc/demofx, natdemo2). By the code they take the live path: ramp contact and speed from the recorded stats, and no strafe wind (it reads live input).
+- P2476 re-times only the replay window's copy of a file. Run lines, race ghosts, the paint cinematic (cl_runpaint.qc) and the website's 3D replay (src/viewer) read the written t. Slowed runs are never bests, so ghosts never meet one; a viewer that plays TAS rows would need the same pass.
+- The recorder still stamps a sample with its packet's command time, carry included (sv_timer.qc SV_RecLine). Writing the pose time, or sampling only packets that complete a tick, would fix it at the source; it is the evidence clock, so that needs its own reviewed patch.
+
 ## Menu chat selection after P2473 (19 Dec 2026)
 - The tournament room chat now scrolls through everything the room sends, but surfd keeps only the last 40 lines (party_lobbies.py CHAT_KEEP): more scrollback needs a larger CHAT_KEEP in a surfd generation (the menu keeps up to 200).
 - Tournament chat names do not open the speaker's profile; the in-game and main-menu chats' names do (m_chat.qc passes an 8-hex mark to MStats_Player). A tournament `who` may be 8 or 12 hex (MT_Who); whether MStats_Player takes the 12-hex form is untested.

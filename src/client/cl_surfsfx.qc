@@ -42,23 +42,19 @@ float(float grade, float threshold) SurfSfx_WindLevel =
 	return 0.05 + 0.30 * sqrt((grade - threshold) / (1 - threshold));
 };
 
-float(vector vel) SurfSfx_StrafeLevel =
+// yaw and mv (forward, side) are the command the tick ran; P2474: a replay passes its recorded ones and movevars.
+float(vector vel, float yaw, vector mv, float aa, float maxspeed, float aircap, float dt) SurfSfx_StrafeOf =
 {
 	local vector wish;
-	local float speed, wishspeed, maxspeed, aircap, aa, dt, fric, c, cap, push;
+	local float speed, wishspeed, fric, c, cap, push;
 
-	if (!getinputstate(clientcommandframe)) return 0;
-	makevectors([0, input_angles_y, 0]);
-	wish = v_forward * input_movevalues_x + v_right * input_movevalues_y;
+	makevectors([0, yaw, 0]);
+	wish = v_forward * mv_x + v_right * mv_y;
 	wishspeed = vlen(wish);
-	aa = serverkeyfloat("sv_airaccelerate");
 	if (wishspeed <= 0 || aa <= 0) return 0;
 
-	maxspeed = serverkeyfloat("sv_maxspeed");
 	if (maxspeed <= 0) maxspeed = PM_RUN_SPEED;
-	aircap = serverkeyfloat("pm_maxairspeed");
 	if (aircap <= 0) aircap = 30;
-	dt = serverkeyfloat("pm_ticrate");
 	if (dt <= 0) dt = PM_TICK;
 	fric = (vel_z > 0 && vel_z <= 140) ? 0.25 : 1;
 	wish = wish * (1 / wishspeed);
@@ -73,6 +69,13 @@ float(vector vel) SurfSfx_StrafeLevel =
 	// Taper the early cue on slow hops and very small movement input.
 	return SurfSfx_WindLevel(sfa_stress, cvar("sfx_strafe_threshold"))
 	       * bound(0, (speed - 100) / 300, 1) * bound(0, push / aircap, 1);
+};
+
+float(vector vel) SurfSfx_StrafeLevel =
+{
+	if (!getinputstate(clientcommandframe)) return 0;
+	return SurfSfx_StrafeOf(vel, input_angles_y, input_movevalues, serverkeyfloat("sv_airaccelerate"),
+	                        serverkeyfloat("sv_maxspeed"), serverkeyfloat("pm_maxairspeed"), serverkeyfloat("pm_ticrate"));
 };
 
 float(float speed) SurfSfx_RampLevel =
@@ -383,9 +386,32 @@ void(float level, float dt, float skip) SurfSfx_Remote =
 	}
 };
 
+// P2474: the tick from the drawn sample to the next: the velocity it started from (a sample's velocity is after
+// its own command, which leaves vel.wish at the air cap) and the next sample's command and yaw, with the file's
+// movevars (its pmpin), else this server's. v3 files carry no command.
+float() SurfSfx_ReplayStrafe =
+{
+	local float aa, ms, cap, pm;
+	local vector mv;
+	if (!rec_wt_v4 || rec_wt_paused) return 0;
+	if (!wt_trn_moves) return 0;
+	pm = (rec_wt_physmode >= 0) ? rec_wt_physmode : serverkeyfloat("pm_physicsmode");
+	if (pm != 1) return 0;
+	aa = wt_trn_aa;
+	if (aa <= 0) aa = serverkeyfloat("sv_airaccelerate");
+	ms = wt_trn_speed;
+	if (ms <= 0) ms = serverkeyfloat("sv_maxspeed");
+	cap = wt_trn_cap;
+	if (cap <= 0) cap = serverkeyfloat("pm_maxairspeed");
+	mv = rec_wt_cmvb;
+	if (rec_wt_movekeys) mv = mv * 450;     // a pressed key is a full move
+	return SurfSfx_StrafeOf(rec_wt_cva, rec_wt_cpb_y, mv, aa, ms, cap, rec_wt_tickrate);
+};
+
 // P2274: the focus rider, whose cues play as your own (sfa_who): 1 you, 2 you seen from outside (third
 // person, crash camera), 3 the rider spectate shows in first or third person (its free camera hears
-// everyone as other riders), 4 the player a native spectator tracks (stats are the target's, Patch 361).
+// everyone as other riders), 4 the player a native spectator tracks (stats are the target's, Patch 361),
+// 5 (P2474) the rider of the open replay, from its sample (cl_watch.qc Watch_Sample); live riders stay quiet.
 void(float active) SurfSfx_Frame =
 {
 	local float mix, dt, ground, contact, wantwind, wantslide, wantair, speed, skip, spec, fresh;
@@ -393,7 +419,7 @@ void(float active) SurfSfx_Frame =
 	local entity b;
 
 	mix = bound(0, cvar("cl_game_sfx"), 1);
-	if (!active || !mix || intermission || serverkeyfloat(SERVERKEY_PAUSESTATE) || rec_wt_on || rw_on)
+	if (!active || !mix || intermission || serverkeyfloat(SERVERKEY_PAUSESTATE) || rw_on)
 	{
 		SurfSfx_Reset();
 		return;
@@ -405,7 +431,9 @@ void(float active) SurfSfx_Frame =
 	spec = getstatf(STAT_FS_SPEC);
 	b = world;
 	skip = sfa_who = 0;
-	if (spec > 0)
+	if (rec_wt_on)
+		sfa_who = 5;
+	else if (spec > 0)
 	{
 		if (spc_cam)
 		if (spc_mode != SPM_FREE)
@@ -424,14 +452,33 @@ void(float active) SurfSfx_Frame =
 			sfa_who = 4;
 		}
 	}
-	SurfSfx_Remote(cvar("sfx_lobby") ? mix * bound(0, cvar("sfx_ramp"), 1) : 0, dt, skip);
+	SurfSfx_Remote((cvar("sfx_lobby") && sfa_who != 5) ? mix * bound(0, cvar("sfx_ramp"), 1) : 0, dt, skip);
 
-	if ((sfa_wind_pick < 0 && sfa_slide_pick < 0 && !sfa_air_path) || rec_gh_on || !sfa_who)
+	if ((sfa_wind_pick < 0 && sfa_slide_pick < 0 && !sfa_air_path) || (rec_gh_on && sfa_who != 5) || !sfa_who)
 	{
 		SurfSfx_StopLocal();
 		return;
 	}
-	if (sfa_who == 3)
+	if (sfa_who == 5)
+	{
+		if (GA_Water(rec_wt_org) >= 2)
+		{
+			SurfSfx_StopLocal();
+			return;
+		}
+		feet = rec_wt_org;
+		ground = rec_wt_onground;
+		contact = rec_wt_rc;
+		vel = rec_wt_vel;
+		speed = vlen(vel);
+		// paused, or held on the last frame: everything fades out
+		if (rec_wt_paused)
+		{
+			contact = speed = 0;
+			vel = '0 0 0';
+		}
+	}
+	else if (sfa_who == 3)
 	{
 		// The drawn pose (cl_body.qc), not your held body's stats.
 		if (!b || cltime - b.pb_rxt > 0.22 || b.pb_snap || (b.pb_head.pc_fl & (PBF_HELD | PBF_NOCLIP))
@@ -476,7 +523,7 @@ void(float active) SurfSfx_Frame =
 		}
 		speed = vlen(vel);
 	}
-	sfa_boost = (sfa_who == 1) ? 1 : SFA_WATCH;
+	sfa_boost = (sfa_who == 1 || (sfa_who == 5 && wt_cam_mode == WT_CAM_EYES)) ? 1 : SFA_WATCH;
 	wantwind = wantslide = wantair = sfa_stress = 0;
 	contact = (!ground && contact);
 	if (sfa_air_path) wantair = sfa_boost * mix * bound(0, cvar("sfx_air"), 1) * SurfSfx_AirLevel(speed);
@@ -494,6 +541,11 @@ void(float active) SurfSfx_Frame =
 			sfa_nsrc = 0;
 			if (sfa_who != 4) n = SurfSfx_TraceRamp(feet);
 			if (n != '0 0 0') sfa_nsrc = 1;
+			else if (sfa_who == 5)
+			{
+				if (rec_wt_gnorm_z < PM_STANDABLE) n = rec_wt_gnorm;    // v4's recorded plane; v3 holds '0 0 1'
+				if (n != '0 0 0') sfa_nsrc = 3;
+			}
 			else if (sfa_who != 3)
 			{
 				n = [getstatf(STAT_FS_RAMPNORM), getstatf(STAT_FS_RAMPNORM + 1), getstatf(STAT_FS_RAMPNORM + 2)];
@@ -505,11 +557,15 @@ void(float active) SurfSfx_Frame =
 	}
 	// On the ramp the flat-air projection is not the plane grade. Suppress the wind
 	// through short contact gaps rather than sounding a false warning while riding.
-	// It reads your input, so it is never another rider's.
-	if (sfa_who <= 2)
-	if (sfa_wind_pick >= 0 && !ground && !contact && cltime - sfa_rampat > 0.08 && cvar("sfx_strafe") > 0
-	    && serverkeyfloat("pm_physicsmode") == 1)
-		wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_StrafeLevel(vel);
+	// It reads your input (or the replay's recorded command), so it is never another rider's.
+	if (sfa_who <= 2 || sfa_who == 5)
+	if (sfa_wind_pick >= 0 && !ground && !contact && cltime - sfa_rampat > 0.08 && cvar("sfx_strafe") > 0)
+	{
+		if (sfa_who == 5)
+			wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_ReplayStrafe();
+		else if (serverkeyfloat("pm_physicsmode") == 1)
+			wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_StrafeLevel(vel);
+	}
 
 	if (!sfa_local && (wantwind >= SFA_FLOOR || wantslide >= SFA_FLOOR || wantair >= SFA_FLOOR)) sfa_local = spawn();
 	if (!sfa_local) return;
@@ -542,8 +598,8 @@ void() SurfSfx_Info =
 	print(sprintf("surfsfx: mounted air %g; air gain %.3f; air pitch %.1f%%\n", !!sfa_air_path, sfa_air_gain, airpitch));
 	print(sprintf("surfsfx: focus %s x%.2f; ramp plane %v from %s; stereo side %.2f (sfx_ramp_stereo %g); other surfers %s\n",
 	              (sfa_who == 1) ? "you" : ((sfa_who == 2) ? "you (outside view)" : ((sfa_who == 3) ? "spectated rider"
-	              : ((sfa_who == 4) ? "tracked player" : "none"))), sfa_boost, sfa_rampn,
-	              (sfa_nsrc == 1) ? "trace" : ((sfa_nsrc == 2) ? "server" : "nothing"), sfa_pan,
+	              : ((sfa_who == 4) ? "tracked player" : ((sfa_who == 5) ? "replay rider" : "none")))), sfa_boost, sfa_rampn,
+	              (sfa_nsrc == 1) ? "trace" : ((sfa_nsrc == 2) ? "server" : ((sfa_nsrc == 3) ? "replay" : "nothing")), sfa_pan,
 	              bound(0, cvar("sfx_ramp_stereo"), 1), cvar("sfx_lobby") ? "on" : "off"));
 	if (sfa_local && sfa_local.sfa_level)
 	{

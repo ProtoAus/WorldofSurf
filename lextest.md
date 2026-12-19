@@ -29,6 +29,11 @@
 - On the TAS board: your four slowed lobby runs (surf_monolith and surf_medley bonus 4, surf_anubis stages 2 and 3) now have replays; click one to watch it.
 - The entries below waiting on "the next lobby deploy", "the next update" or the P2459 surfd generation, up to P2466, are live now.
 
+## P2474/P2476 — surf sounds and smooth slowed runs in replays (next update)
+
+- Watch your slowed surf_monolith bonus 4 replay (TAS tab, Proto 23.985, or `replay monolith_b4.rec` on surf_monolith): the rider should move evenly the whole way, with no lurch every few frames. Record it with the Record window, HUD hidden: is the video smooth too?
+- In that replay and its video, do you hear the ramp slide on each ramp and the air rush at high speed, and do they fade when you pause? Watch an ordinary run too: does it sound like playing it, strafe wind included when a strafe oversteers?
+
 ## P2473 — select and copy in the menu chats (next update)
 
 - Main menu, lobby chat: drag from the middle of one message down into the next two; the text highlights across the lines. Right-click: "Copied" shows top right; paste into another app (Discord, a text editor): one line per message, "Name: text". Double-click a word, then press Ctrl+C and paste; triple-click a message, then Ctrl+Insert. With text selected, Shift+click further down stretches it. Drag above the box and hold: it scrolls back.

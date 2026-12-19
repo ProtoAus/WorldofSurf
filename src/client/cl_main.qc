@@ -2579,7 +2579,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// the trace pass is on a 4 Hz timer and only the volume ramp runs per frame.
 	Snds_Frame();
 	GA_Frame();                    // actual local body, after camera/body capture
-	SurfSfx_Frame(notmenu && !worldonly && !jargonview && !cleanview && !speedview);
+	SurfSfx_Frame(notmenu && !worldonly && !jargonview);   // P2474: a video with its HUD hidden keeps them
 	Noclip_Frame();                // P2227: a resting wheel's noclip speed
 	MA_Frame(notmenu);              // same body, bounded local audio only
 
