@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2463: Vulkan sun shadows from your own body, other players, non-Source models and skinned Source props (client engine). No qcbuild change.
 # P2460: Vulkan refraction reuses the main view's scene resolve as its screen copy (client engine). No qcbuild change.
 # P2459: lobby slow-practice finishes keep their _tas.rec replay on the TAS board, plus a backfill for rows filed without one (surfd only). No engine or qcbuild change.
 # P2455: complete prederror uploads, TF_MAX 128 (CSQC, works on older engines); local origin refresh (server), AG entry velocity and "# 1" dump lines (client). No qcbuild change.
@@ -1176,7 +1177,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   b184dff6c4764ac568fd033c28486218026da93f
+commit   86a4bfc0374bdd64dac597786a4ffff2d3699577
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1188,7 +1189,7 @@ commit   b184dff6c4764ac568fd033c28486218026da93f
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2460
+tag      patch-2463
 patch    2465
 # P2465: Graphics Reset all (panel footer and Settings > Graphics), default markers and gfx_menu reset/defaults (client CSQC and menu).
 # P2464: Bat clear of the helmet, hit speed by contact distance, step bounce and barrel lag, loose sticks in crashes, one-handed ramp hold (game only, three new ragman_*.doll rigs).

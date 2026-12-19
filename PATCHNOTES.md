@@ -32,6 +32,9 @@
 - When someone holding one crashes or gets hit, it flies out of their hands and tumbles on its own.
 - On a ramp, Ragdoll Man braces against it with one hand, keeps the bat in the other and swings one-handed.
 
+### P2463 Your shadow on Vulkan
+- On Vulkan, you, other players, ragdolls and moving props such as doors, fences and winches now cast sun shadows on Source maps, as they do on OpenGL.
+
 ### P2460 Faster glass and ice on Vulkan
 - On Vulkan, glass, ice and waterfalls that bend the view behind them now cost much less to draw. surf_boreas, surf_pantheon and surf_tensor2 run smoother with fewer dips, and look exactly the same.
 
