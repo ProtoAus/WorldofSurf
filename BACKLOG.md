@@ -1,5 +1,8 @@
 # BACKLOG.md
 
+## 0.2.1 release follow-up (19 Dec 2026)
+- tools/seed_release_assets.py seeds every ship-glob file of the predecessor archive that is not tracked now, so a file a patch deleted comes back from the archive: P2448's two gfx/winter/surf_colin_blaster_69000 files (one un-ignored, which stopped the seed). 0.2.1 dropped the stale negation and deleted both after seeding; the seeder should skip paths tracked at the predecessor's source commit.
+
 ## Gun portal floor after P2466 (19 Dec 2026)
 - A floor-level gun portal sits with its oval's bottom 8 units above the floor, and its walkable throat floor is that 8 units lower (PM_ContactBoxHeight's `+ 8`, PG_WalkAlign's `PG_HH + 8`). Walking is level since P2466, but your feet pass through the strip of wall under the oval, and on a high exit you stand 8 units below its visible lip. A flush lip means centre = floor + PG_HH and a throat floor at the oval's bottom: a new Source mover version for gun portals, a QC switch on pm_sourceversion, and the reader's mover list. Falsifier: a floor-level shot's oval bottom equals the floor and the crossing still lands at sill + 1/32 both ways.
 - If a low wall cannot reach walk height (the opening would hit a ceiling), PG_WalkAlign leaves the shot where it fitted and the old step and 18-unit reverse exit come back there. The mover could step the exact landing up to stepheight before falling back (pmove.c PM_PortalTransform, smoothwall branch); also a mover version.
