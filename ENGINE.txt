@@ -1181,7 +1181,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   cfd406258e1d072fcc87c7613363993caf4ba23c
+commit   a3f5be9ccebcf3c976217f0c89e6582b6c35da59
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1193,8 +1193,9 @@ commit   cfd406258e1d072fcc87c7613363993caf4ba23c
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2471
+tag      patch-2472
 patch    2480
+# P2472: Ice aura shells drawn from the wearer itself (every pose: Ragdoll Man, swings, crashes; CSQC, any engine); Vulkan program ftesurf_aura_shell, FTESURF_VK_AURASHELL (client engine; an older Vulkan engine draws no shells). No qcbuild change.
 # P2471: the first-person stick drawn as a viewmodel: DRAWFLAG_VIEWMODEL scene polygons, last, in the viewmodel's depth at the view's own FOV (client engine and CSQC; an older engine ignores the bit). No qcbuild change.
 # P2480: the tournament room draft clock (turns and blind stages) waits while no member's request reaches the room, as in a surfd stall or restart (surfd/party_lobbies.py only). No engine or qcbuild change.
 # P2466: portal sharing with either gun or none, before placing, kept through deaths and save loads; low wall shots at walk height (no step or kick); one held gun per player; no seam in a split body (server engine, server and client QC).

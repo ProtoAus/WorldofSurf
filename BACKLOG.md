@@ -1,5 +1,22 @@
 # BACKLOG.md
 
+## Ice aura and the first-person stick after P2471/P2472 (19 Dec 2026)
+- Vulkan with MSAA (Lex's vk + vid_multisample 4) still draws P1163's shells, not P1230's glow: `VK_RenderTargets3DSupported`
+  is false there because `VK_SceneDepthKeep` (vk_init.c) cannot copy multisampled depth. The glow would need sample 0 of
+  the scene depth resolved into rt/$lastgameviewdepth (as ftesurf_taa_ms reads it) and 3D views into single-sample
+  targets under MSAA. Falsifier: those settings, Ice aura on, the soft glow and its cutout instead of sixteen shells.
+- The shells are unchanged in look (P1230's complaint: hard-edged bodies split them into panels along the edges). P2472
+  only makes them follow the pose and draw on Vulkan at all.
+- The third-person stick (cl_carry.qc, other players' and your own in a third-person view) is still a blended world
+  polygon with no depth write: a blended or additive thing drawn after it (zone face, sprite, translucent prop) covers it
+  where it is in front. An opaque fill material when its alpha is 1 would sort it with the world.
+- Any other near-camera CSQC polygon held in first person (Battle Surf's ball, cl_battle.qc) can pass
+  DRAWFLAG_VIEWMODEL (0x4000, engine P2471): drawn last, in the viewmodel's depth range, at the view's own FOV.
+- Vulkan ignores BEF_FORCETWOSIDED (DRAWFLAG_TWOSIDED; GL_CullFace honours it), so a CSQC polygon wound away from the
+  eye is culled there: P2471's rig quads drew on OpenGL and not on Vulkan, and zone faces seen from inside (Patch 274's
+  reason for TWOSIDED) are likely the same. Fix where vk_backend.c picks the pipeline's cull flags (BE_PipelineFlags'
+  callers): no SHADER_CULL_* under BEF_FORCETWOSIDED. Falsifier: zone_fill 1, stand in a zone on Vulkan, its far faces show.
+
 ## Ahop and GoldSrc maps after P2468 (19 Dec 2026)
 - New Momentum Ahop maps still need a hand install: surfd/mapwatch.py and mapnew.py census only Momentum gamemodes 1/2/3 (MOM_MODES), so an approved map whose boards are Ahop (gamemode 9) is never fetched, and tools/mapscan.py push_beta sends only surf/bhop Beta maps (gamemode 1/2/3 or a surf_/bhop_ name) and reads Momentum's cache from a Windows path (tools/mapgrab.py MOMENTUM). Falsifier: a new approved ahop_ map stays off the Pi past mapwatch's next run. Fix in the next surfd generation: gamemode 9 in MOM_MODES (floor ~19; 38 approved on 19 Dec), nativeGamemode 9 in betaids.tsv/extra_list, and a mode-9 row in SURFD_MAPMETA for each installed non-ahop_ name.
 - Nine bhop_ maps Momentum lists under Ahop (bhop_canals ranked; bhop_parallel, bhop_goldsrc2, bhop_bunnyrace unranked; bhop_ancientcanals, bhop_dustbowl, bhop_upward, bhop_badwater, bhop_odyssey beta) show only under Bhop: mapdl's ahop flag means Ahop-only (m_main.qc ui_cat_load), so a mode-9 row would take them out of Default Bhop. Needs an "also Ahop" flag value (mapwatch list_rows + menu), like ahop_coast's ui_coast special case.

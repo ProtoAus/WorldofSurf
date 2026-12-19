@@ -7,8 +7,7 @@ entity inv_santa_ent;
 float inv_santa_ok;
 void() Inv_SantaLoad;
 string inv_who;
-entity inv_shell;
-float inv_shader;
+float inv_shader;     // the shell material; -1 none on this engine and renderer (Inv_ShellShader)
 
 vector(float colour) Inv_Colour = { return sui_inventory_colour(colour); };
 
@@ -204,12 +203,16 @@ void() Inv_GlowLost =
 	inv_shader = 0;
 };
 
-void(entity body) Inv_Shells =
+// The shell material: Vulkan compiles no inline glslprogram, and without one the pass drew a plain white copy of the body.
+float() Inv_ShellShader =
 {
-	local float i, t, u, fade;
-	fade = bound(0, (1152 - vlen(body.origin - getproperty(VF_ORIGIN))) / 704, 1);
-	if (!fade) return;
-	if (!inv_shader)
+	if (inv_shader) return inv_shader;
+	if (checkextension("FTESURF_VK_AURASHELL"))     // engine Patch 2472: the code below as ftesurf_aura_shell
+		inv_shader = shaderforname(Inv_N("ftesurf/ice_aura"), "{\n cull back\n sort additive\n program ftesurf_aura_shell\n"
+			" {\n map $whiteimage\n blendfunc GL_SRC_ALPHA GL_ONE\n }\n}\n");
+	else if (checkextension("FTESURF_VK_SNOW2"))    // Vulkan, an engine before it: no shells
+		inv_shader = -1;
+	else
 		inv_shader = shaderforname(Inv_N("ftesurf/ice_aura"), "{\n cull back\n sort additive\n glslprogram\n{\n"
 			"!!ver 110\n!!permu FRAMEBLEND\n!!permu SKELETAL\n"
 			"#include \"sys/defs.h\"\n"
@@ -220,25 +223,32 @@ void(entity body) Inv_Shells =
 			"#ifdef FRAGMENT_SHADER\nvoid main() {\n"
 			" gl_FragColor=vec4(0.3,0.75,1.0,e_colourident.a);\n}\n#endif\n"
 			"}\n {\n map $whiteimage\n blendfunc GL_SRC_ALPHA GL_ONE\n }\n}\n");
-	if (!inv_shell) { inv_shell = spawn(); inv_shell.effects = EF_NOSHADOW; }
-	setmodel(inv_shell, body.model);
-	setorigin(inv_shell, body.origin);
-	inv_shell.angles = body.angles;
-	inv_shell.frame = body.frame;
-	inv_shell.frame2 = body.frame2;
-	inv_shell.lerpfrac = body.lerpfrac;
-	inv_shell.forceshader = inv_shader;
-	inv_shell.scale = 1;
+	return inv_shader;
+};
+
+// P2472: the shells are the wearer itself, drawn again. A copy took the model and frames but not the skeleton (Ragdoll
+// Man's live pose, a crash's ragdoll), the scale or the lower body's frames: a second, unposed robot stood in the first.
+void(entity body) Inv_Shells =
+{
+	local float i, t, u, fade, fs, fl, ef, a;
+	local vector cm;
+	fade = bound(0, (1152 - vlen(body.origin - getproperty(VF_ORIGIN))) / 704, 1);
+	if (!fade || !body.modelindex || Inv_ShellShader() < 0) return;
+	fs = body.forceshader; cm = body.colormod; a = body.alpha; fl = body.renderflags; ef = body.effects;
+	body.forceshader = inv_shader;
+	body.renderflags = fl | RF_NOSHADOW;
+	body.effects = ef | EF_NOSHADOW;
 	// Integrated shell weights approximate a squared fade, not bright rings.
-	// Radius travels in colour.r; the program emits a fixed ice-blue colour.
+	// Radius travels in colour.r (model units: divided by the body's scale); the program emits a fixed ice-blue colour.
 	for (i = 0; i < 16; i = i + 1)
 	{
 		t = i / 16;
 		u = (i + 1) / 16;
-		inv_shell.colormod = [u * 8, 1, 1];
-		inv_shell.alpha = fade * 0.65 * ((1 - t) * (1 - t) - (1 - u) * (1 - u));
-		addentity(inv_shell);
+		body.colormod = [u * 8 / (body.scale ? body.scale : 1), 1, 1];
+		body.alpha = fade * 0.65 * ((1 - t) * (1 - t) - (1 - u) * (1 - u));
+		addentity(body);
 	}
+	body.forceshader = fs; body.colormod = cm; body.alpha = a; body.renderflags = fl; body.effects = ef;
 };
 
 // The mask program; `extra` adds the depth test (the 3D view) or nothing (the preview).

@@ -27,6 +27,10 @@
 - After tas off, loading a save you made outside TAS and slow practice takes you out of TAS straight away; you no longer have to go back to the start zone. Use !r for a timed attempt.
 - A load never turns TAS controls or slow motion off by itself, so practising from saves at a slower speed works as before.
 
+### P2472 Ice aura follows the robot
+- The Ice aura no longer shows a second, smaller robot that ignores the wearer's pose.
+- Where the glow cannot be drawn (Vulkan with anti-aliasing on), the aura's blue shell now hugs the wearer through every move, swing and crash, instead of a white copy.
+
 ### P2471 First-person stick in front of everything
 - The bat, long stick and lance you hold in first person are no longer drawn behind see-through map parts, sprites, glows and zone boxes. Like a gun, the stick now always shows in front of the world.
 

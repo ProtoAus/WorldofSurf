@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2471/P2472 — first-person stick in front, Ice aura on the robot (next update: client engine and csprogs)
+
+- On Vulkan (your usual settings), hold the bat (then the long stick and the lance) in first person and look through a zone box with `zone_fill 1`, a glowing sprite, glass and a see-through map part: the stick should always show in front of them, at the same size and place as before. Swing it into a wall: it shows in front of the wall, like a gun.
+- With the Ice aura on and Ragdoll Man as your model, look at yourself in third person (and at another player wearing it): no second, smaller robot; the blue shell should follow every move, a swing and a crash. Then the same with `vid_multisample 1` (vid_restart): the soft glow instead of the shell.
+
 ## P2468 — Ahop maps (live now) and GoldSrc gamemode lists (next update)
 
 - Live now: Maps > Gamemode Ahop lists 98 maps (was 4). Pick a new one, say ahop_castle or df_cruton2, and press Play: a lobby should load it on Ahop movement with its timer zones. Also try ahop_suitless_sauntering (Beta, staged course).
