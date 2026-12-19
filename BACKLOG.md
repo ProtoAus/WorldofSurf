@@ -1,5 +1,11 @@
 # BACKLOG.md
 
+## Crash detection after P2481 (19 Dec 2026)
+- Fixtures are a raw .map lab (FTE terrain brushes) and surf_kitsune's walls: no ledge, corner or beam on a real Source map was driven. Falsifier: lextest P2481, or a rig on a Source map with a knee-high lip and a pillar corner (lexlist-1219-cc/crashdetect/rig/lab.py has the case format).
+- Other players' crashes (QP_BodyWatch) use the same face test but were not driven with two clients.
+- The lobby's crash event for Quake viewers (engine PMSrc_ObserveWall, pm_source.c) still counts only airborne, unducked hits ending at 480 u/s or less; the viewer's own QP_BodyWatch finds the others (QP_SceneSpawn keeps one).
+- Raw .map lab only: non-axial brushes have no bevels there, so the hull stops 15 units short of a diamond pillar's tip and no face is found within Joke_RealFace's 6 units (BSPs carry bevels; not seen on one).
+
 ## Replay sounds and slowed-replay timing after P2474/P2476 (20 Dec 2026)
 - Footsteps, jumps and landings (cl_gameaudio.qc GA_Frame) are still silent in replays and their videos; only the surf loops follow the replay rider. The same focus would do (rec_wt_org/vel/onground, a jump from the flags column).
 - Native demos (`record`/`playdemo`, `capturedemo`) are not verified either way: a headless local `record` of a ramp ride played back with the camera parked at the spawn (rig root lexlist-1219-cc/demofx, natdemo2). By the code they take the live path: ramp contact and speed from the recorded stats, and no strafe wind (it reads live input).

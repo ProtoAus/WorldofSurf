@@ -38,6 +38,11 @@
 - On the TAS board: your four slowed lobby runs (surf_monolith and surf_medley bonus 4, surf_anubis stages 2 and 3) now have replays; click one to watch it.
 - The entries below waiting on "the next lobby deploy", "the next update" or the P2459 surfd generation, up to P2466, are live now.
 
+## P2481 — crashes at the feet, on corners and under beams (next lobby csprogs or next update)
+
+- With the crash ragdoll on (Settings > Controls > Crash ragdoll, or `hud_jokes 1` + `hud_crash 3`), at 500+ u/s: clip a ledge or lip a little higher than a step with only your feet, hit the corner of a pillar or the end of a wall with one side of your body, and run your head into a low beam or overhang. Each should crash. A wall dead ahead still crashes as before.
+- None of these should crash: a hard landing on flat ground, running and bhopping up stairs, landing on a ramp and changing ramps across seams, a shallow scrape along a wall, `!r`, a teleport, a save load. Tell me any spot where it crashes without a real hit, or misses a hit that killed your speed (map and roughly where).
+
 ## P2474/P2476 — surf sounds and smooth slowed runs in replays (next update)
 
 - Watch your slowed surf_monolith bonus 4 replay (TAS tab, Proto 23.985, or `replay monolith_b4.rec` on surf_monolith): the rider should move evenly the whole way, with no lurch every few frames. Record it with the Record window, HUD hidden: is the video smooth too?

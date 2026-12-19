@@ -307,15 +307,15 @@ void(float visible) QP_RemoteFrame =
 // P2294: other players' wall crashes, seen from their movement. The live lobbies' engine reports no crashes
 // (the lobby's QP_EV_CRASH needs the mover's qp_crash_* seed, which their build lacks), so a viewer with Quake
 // models on finds them itself: the rendered body's speed (from its drawn path; the pose stream sends velocity
-// only to spectators) drops into a near-vertical face ahead of it -- Joke_Frame's test with your own
-// hud_crash_speed and hud_crash_loss. A lobby that does send the event and this find the same crash once
+// only to spectators) drops into a near-vertical face it hit -- Joke_Frame's test (P2481 Joke_HitFace) with your
+// own hud_crash_speed and hud_crash_loss. A lobby that does send the event and this find the same crash once
 // (QP_SceneSpawn's 1.5 s). Called from Body_Predraw for each Quake body in view.
 .float qw_pk, qw_pkt, qw_have, qw_prevt;
-.vector qw_pkv, qw_prev;
+.vector qw_pkv, qw_prev, qw_pko;
 void(entity b) QP_BodyWatch =
 {
-	local float dt, h1, need, lost, into, entry, exitspd, duck, height, lo, hi, zoff, hard, bump;
-	local vector org, vel, dv, dir, normal, feet;
+	local float dt, h1, need, lost, entry, exitspd, hard, bump;
+	local vector org, vel, dv, normal, feet;
 	local string mode;
 	org = b.pb_rorg;
 	dt = cltime - b.qw_prevt;
@@ -340,34 +340,19 @@ void(entity b) QP_BodyWatch =
 	bump = (qp_ragman && rm_eyes && b.qw_pk - h1 >= RM_BUMP && b.rm_zap_until <= cltime && !Inv_House(b.pb_slot - 1));
 	if (b.qw_have && (hard || bump))
 	{
-		duck = (b.pb_rfl & PBF_DUCKED) != 0;
-		zoff = 0;
-		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile")))
+		Joke_Hull(b.pb_rfl & PBF_DUCKED);
+		// From the peak: the drawn path blends pose cells, so a hit inside one cell shows as two steps
+		// with a steady-looking stretch between them (Joke_Frame's steady frame would land in the hit).
+		lost = Joke_HitFace(b.qw_pko, b.qw_pkv, org, vel);
+		normal = jk_hn;
+		feet = jk_he + [0, 0, jk_hzoff];
+		if (lost > 0)
 		{
-			zoff = duck ? -18 : -36;
-			height = -2 * zoff;
-		}
-		else
-		{
-			height = serverkeyfloat(duck ? "pm_duckheight" : "pm_standheight");
-			if (height <= 0) height = duck ? 45 : 62;
-		}
-		lo = zoff + min(18, height * 0.5);
-		hi = zoff + height * 0.95;
-		dir = normalize([b.qw_pkv_x, b.qw_pkv_y, 0]);
-		tracebox(org - dir * 4, [-16, -16, lo], [16, 16, hi], org + dir * 12, MOVE_NOMONSTERS, world);
-		normal = trace_plane_normal;
-		feet = trace_endpos + [0, 0, zoff];
-		if (trace_fraction < 1 && !trace_startsolid && fabs(normal_z) < JK_RAMP_MIN_NZ)
-		{
-			into = -([b.qw_pkv_x, b.qw_pkv_y, 0] * normal);
-			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
 			entry = vlen(b.qw_pkv);
 			exitspd = vlen(vel);
 			hard = (hard && lost >= max(85, need) && entry - exitspd >= max(70, entry * 0.25));
 			if (hard || (bump && lost >= RM_BUMP && entry - exitspd >= RM_BUMP))
 			if (!(exitspd > entry * 0.5 && vel_z > max(400, exitspd * 0.7)))   // a ramp redirect upwards
-			if (Joke_WallFace(trace_endpos, normal, lo, hi))
 			{
 				if (!hard) { RM_Zap(b); return; }
 				if (cvar("hud_joke_debug")) print(sprintf("quake crash seen: slot %g, %.0f into the wall, %.0f -> %.0f u/s\n",
@@ -382,6 +367,7 @@ void(entity b) QP_BodyWatch =
 	{
 		b.qw_have = TRUE;
 		b.qw_pk = h1;
+		b.qw_pko = org;
 		b.qw_pkv = vel;
 		b.qw_pkt = cltime;
 	}

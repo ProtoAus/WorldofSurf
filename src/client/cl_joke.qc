@@ -31,6 +31,11 @@ float jk_c_t0, jk_c_kind;   // 1 WASTED, 2 YOU DIED
 #define JK_RAMP_MIN_NZ 0.10  // Source mover's steepest surfable face
 float jk_have, jk_pk, jk_pkt, jk_teleseq, jk_saveseq, jk_rampuntil;
 vector jk_pko, jk_pkv;
+vector jk_pro, jk_prv;      // the last frame not losing speed fast: the move just before the loss
+float jk_lh, jk_lt;
+// Losing more than this share of horizontal speed a second is not a steady frame: Source friction is 4/s, a
+// 25% loss in one 15 ms tick reads 17/s on interpolated frames (7.5/s even at 30 fps).
+#define JK_STEADY_RATE 6
 
 // P2228: off unless asked for (players could not find the switch), and only in surf mode (bhop's walls
 // and landings are not crashes).  A new name, because hud_crash 3 / hud_ghey 1 are already saved in configs.
@@ -312,32 +317,97 @@ void(vector org, vector n) Joke_Board =
 	else if (verdict == 0) jk_streak = 0;
 };
 
-// A player hull can hit a vertical bevel on a ramp seam. Check the actual
-// surface with point traces at the leading support corner, above the feet.
-float(vector org, vector normal, float lo, float hi) Joke_WallFace =
+// The probe hull: the player's (GoldSrc's origin is the hull centre).
+float jk_hzoff, jk_hlost, jk_hinto, jk_hup;
+vector jk_hmin, jk_hmax, jk_hn, jk_he;
+void(float ducked) Joke_Hull =
 {
-	local vector dir, p;
-	local float i;
-
-	dir = normalize([normal_x, normal_y, 0]);
-	p = org - [16 * (dir_x > 0.001 ? 1 : (dir_x < -0.001 ? -1 : 0)),
-	           16 * (dir_y > 0.001 ? 1 : (dir_y < -0.001 ? -1 : 0)), 0];
-	for (i = 0; i < 3; i += 1)
+	local float height;
+	jk_hzoff = 0;
+	if (FS_MovementProfileGoldSrc(serverkey("*movementprofile")))
 	{
-		p_z = org_z + lo + (hi - lo) * (i + 1) / 4;
-		traceline(p + dir * 4, p - dir * 4, MOVE_NOMONSTERS, world);
-		if (trace_fraction < 1 && !trace_startsolid && fabs(trace_plane_normal_z) < JK_RAMP_MIN_NZ && trace_plane_normal * normal >= 0.98)
-			return TRUE;
+		jk_hzoff = ducked ? -18 : -36;
+		height = -2 * jk_hzoff;
+	}
+	else
+	{
+		height = serverkeyfloat(ducked ? "pm_duckheight" : "pm_standheight");
+		if (height <= 0) height = ducked ? 45 : 62;
+	}
+	jk_hmin = [-16, -16, jk_hzoff];
+	jk_hmax = [16, 16, jk_hzoff + height];
+};
+
+// A hull trace also stops on the vertical bevel of a seam between two ramp brushes, where no wall is. Point
+// traces across the hull's leading side (every 8 units feet to head, every 3.9 across, to the probe hull's edge)
+// for a real near-vertical face within 6 units, facing as the hit did: a ledge, a corner or an edge meets only
+// part of that side (P2265 looked along the centre, 28-49 units up, and missed them).
+float(vector end, vector n) Joke_RealFace =
+{
+	local vector d, side, c, p;
+	local float i, j, z;
+	d = normalize([n_x, n_y, 0]);
+	if (d == '0 0 0') return FALSE;
+	side = [-d_y, d_x, 0];
+	c = end - d * (jk_hmax_x / max(fabs(d_x), fabs(d_y)));     // where -d leaves the hull's square
+	for (i = 0; i < 12; i += 1)
+	{
+		z = min(jk_hmin_z + 1.5 + 8 * i, jk_hmax_z - 1);
+		for (j = -4; j <= 4; j += 1)
+		{
+			p = c + side * (j * 3.875) + [0, 0, z];
+			traceline(p + d * 2, p - d * 6, MOVE_NOMONSTERS, world);
+			if (trace_fraction < 1 && !trace_startsolid && trace_plane_normal_z < JK_RAMP_MIN_NZ && trace_plane_normal_z > -0.7)
+			if ([trace_plane_normal_x, trace_plane_normal_y, 0] * d >= 0.6)
+			{
+				jk_hup = z - jk_hmin_z;
+				return TRUE;
+			}
+		}
+		if (z >= jk_hmax_z - 1) break;
 	}
 	return FALSE;
+};
+
+// One hull sweep (0.5 in from the hull, so a body touching a face does not start in it); keeps the biggest loss
+// into a real face. Floors, ramp faces and ceilings never count.
+void(vector start, vector end, vector prev, vector vel) Joke_TryFace =
+{
+	local float into, lost;
+	local vector n, e;
+	tracebox(start, jk_hmin + '0.5 0.5 1', jk_hmax - '0.5 0.5 0.5', end, MOVE_NOMONSTERS, world);
+	n = trace_plane_normal;
+	e = trace_endpos;
+	if (trace_fraction >= 1 || trace_startsolid || n_z >= JK_RAMP_MIN_NZ || n_z <= -0.7) return;
+	into = -(prev * n);
+	lost = into - max(0, -(vel * n));
+	if (lost <= jk_hlost) return;
+	if (!Joke_RealFace(e, n)) return;      // separate: QC's || runs both sides
+	jk_hlost = lost; jk_hinto = into; jk_hn = n; jk_he = e;
+};
+
+// P2481: what the move hit, wherever it is on the body (Lex: nothing straight ahead, a ledge at the feet, a
+// corner). The straight line from the last frame before the loss, as far as the body got (at most 4 ticks of it)
+// plus 4: the move as it would have gone. Then from the body now along the speed it lost: a stop spread over
+// interpolated frames ends at the face. Returns the speed lost into that face (0: none); Joke_Hull first.
+float(vector pre, vector prev, vector org, vector vel) Joke_HitFace =
+{
+	local vector dv;
+	jk_hlost = 0;
+	jk_hn = '0 0 0';
+	if (prev != '0 0 0') Joke_TryFace(pre, pre + normalize(prev) * (min(vlen(org - pre), vlen(prev) * 0.06) + 4), prev, vel);
+	dv = prev - vel;
+	dv_z = 0;
+	if (vlen(dv) > 1) Joke_TryFace(org, org + normalize(dv) * 6, prev, vel);
+	return jk_hlost;
 };
 
 // Compare to the fastest recent frame; interpolation can spread one actual
 // wall stop over several render frames.
 void(vector org, vector vel, float mtype) Joke_Frame =
 {
-	local float dt, h1, crash, zoff, height, lo, hi, need, into, lost, seq, entryspeed, exitspeed, ducked, candoll, hard, bump;
-	local vector dir, dv, normal, center, delta;
+	local float dt, h1, crash, need, into, lost, seq, entryspeed, exitspeed, candoll, hard, bump;
+	local vector dv, normal, center, delta;
 
 	crash = Joke_CrashText();
 	if ((!crash && !QP_RagdollCrash()) || mtype != MOVETYPE_WALK || getstatf(STAT_FS_HOLD) || getstatf(STAT_FS_PIN) > 0 || SaveEvent_Pending())
@@ -367,35 +437,20 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 	bump = (qp_ragman && rm_eyes && !qp_doll && jk_pk - h1 >= RM_BUMP && qp_self.rm_zap_until <= cltime);
 	if (jk_have && dt > 0 && (hard || bump))
 	{
-		// Probe at the player, not along a chord from the old peak. That chord
-		// can cross a ramp or hit a wall the player redirected away from.
-		ducked = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
-		zoff = 0;
-		if (FS_MovementProfileGoldSrc(serverkey("*movementprofile")))
-		{
-			zoff = ducked ? -18 : -36;
-			height = -2 * zoff;
-		}
-		else
-		{
-			height = serverkeyfloat(ducked ? "pm_duckheight" : "pm_standheight");
-			if (height <= 0) height = ducked ? 45 : 62;
-		}
-		lo = zoff + min(18, height * 0.5);
-		hi = zoff + height * 0.95;
-		dir = normalize([jk_pkv_x, jk_pkv_y, 0]);
-		tracebox(org - dir * 4, [-16, -16, lo], [16, 16, hi], org + dir * 8, MOVE_NOMONSTERS, world);
-		normal = trace_plane_normal;
-		center = trace_endpos + [0, 0, zoff];
-		entryspeed = vlen(jk_pkv);
+		Joke_Hull(getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED);
+		lost = Joke_HitFace(jk_pro, jk_prv, org, vel);
+		into = jk_hinto;
+		normal = jk_hn;
+		center = jk_he + [0, 0, jk_hzoff];
+		// Judged from the move that hit, not the peak: friction before it is not the wall's.
+		entryspeed = vlen(jk_prv);
 		exitspeed = vlen(vel);
+		need = vlen([jk_prv_x, jk_prv_y, 0]) * bound(0.05, cvar("hud_crash_loss"), 1);
 		if (cvar("hud_joke_debug") >= 2)
-			print(sprintf("crash: candidate %.0f -> %.0f u/s, body %v, hit %.2f solid %g normal %v\n",
-			              entryspeed, exitspeed, org, trace_fraction, trace_startsolid, normal));
-		if (trace_fraction < 1 && !trace_startsolid && fabs(normal_z) < JK_RAMP_MIN_NZ)
+			print(sprintf("crash: candidate %.0f -> %.0f u/s, body %v, face %v lost %.0f at %.0f up\n",
+			              entryspeed, exitspeed, org, normal, lost, lost > 0 ? jk_hup : 0));
+		if (lost > 0)
 		{
-			into = -([jk_pkv_x, jk_pkv_y, 0] * normal);
-			lost = into - max(0, -([vel_x, vel_y, 0] * normal));
 			// Require real 3D speed loss, not horizontal speed redirected upwards.
 			// Do not cap the remaining speed: a hard hit can leave a fast wall slide.
 			hard = (hard && lost >= max(85, need) && entryspeed - exitspeed >= max(70, entryspeed * 0.25));
@@ -409,7 +464,7 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 					if (cvar("hud_joke_debug") >= 2) print(sprintf("crash: ramp redirect (%.0f -> %.0f u/s, vertical %.0f)\n", entryspeed, exitspeed, vel_z));
 					jk_have = FALSE;
 				}
-				else if (Joke_WallFace(trace_endpos, normal, lo, hi))
+				else
 				{
 					// Keep the peak: the rest of this stop may arrive next frame.
 					if (!hard) { RM_Zap(qp_self); return; }
@@ -436,6 +491,9 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 			}
 		}
 	}
+	if (!jk_have || cltime <= jk_lt || jk_lh - h1 <= jk_lh * JK_STEADY_RATE * (cltime - jk_lt)) { jk_pro = org; jk_prv = vel; }
+	jk_lh = h1;
+	jk_lt = cltime;
 	if (!jk_have || h1 >= jk_pk)
 	{
 		jk_have = TRUE; jk_pk = h1; jk_pko = org; jk_pkv = vel; jk_pkt = cltime;
