@@ -1,5 +1,6 @@
 /*
-  Return from slow practice is a NEW attempt, never forgiveness of an old run.
+  Return from slow practice is a NEW attempt, never forgiveness of an old run (and P2475's clean save load below is
+  not one either: it lowers the ancestry but admits no attempt).
   Normal speed + a supported armed opening box requests a per-seat input fence.
   CSQC consumes its pending command as neutral and keeps sending neutral commands
   until completion. A reliable event identifies that first generated sequence;
@@ -33,6 +34,28 @@ void(entity e, float blocked) SV_TimeScaleReturnCancel =
 	e.run_ts_return = e.run_ts_return_frame = e.run_ts_return_until = 0;
 	e.run_ts_return_seed = e.run_ts_return_ready = 0;
 	e.run_ts_return_block = blocked;
+};
+
+// P2475 (Lex): loading a save-lock made outside TAS ends TAS and slow-practice ancestry without the start box, once
+// `tas off` has stopped the controls (a load never turns them off: slow practice and TAS from a save load constantly).
+// SV_SaveApplyStateRows asks for an ordinary load of a clean row with a native snapshot (it replaces the carry this
+// fence's sourcepractice_reset would); that load grants no start-box arm (sl_untassed), so a clean attempt is a later
+// !r or walk-in. Refused with no side effect while any TAS work runs. The rewind ring goes: rewinding into the old
+// attempt would bring back a TAS-made state under no label.
+float(entity e) SV_TASLoadUntas =
+{
+	local float slot;
+	slot = num_for_edict(e) - 1;
+	if (!(slot >= 0 && slot < FS_MAXPLAYERS)) return FALSE;
+	if (e.run_tas_mode || e.run_timescale != 1 || e.taslg_on || e.topt_on || e.tsol_on || e.as_on || e.tasp_load ||
+		e.run_tas_replaystate == TAS_TAPE_ACTIVE || e.run_tas_replaystate == TAS_TAPE_STAGING)
+		return FALSE;
+	e.run_ts_used = FALSE;
+	sv_ts_taint_uid[slot] = 0;
+	e.run_tas_used = FALSE;
+	sv_tas_taint_uid[slot] = 0;
+	SV_RewindReset(e);
+	return TRUE;
 };
 
 // Fresh geometry, independent of flags cleared by explicit respawn. On success

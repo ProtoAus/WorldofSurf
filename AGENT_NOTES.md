@@ -4126,7 +4126,9 @@ processes were interrupted. Real linked/populated Home acceptance is separate.
   support. Refuse before taint/scalar changes; query/normal1 remain available.
 - Scalar1 ack is NOT a server command-drain boundary. An accepted slow request
   keeps practice eligibility sticky until fresh map/reconnect; saved flags cannot
-  erase the runtime latch. QW serverdata CL_ClearState wipes cl/pending commands.
+  erase the runtime latch -- except P2475's ordinary load of a clean, native-snapshot
+  row after `tas off` at scale 1, which lowers the ancestry but grants no start-box
+  arm (sl_untassed), so the round trip of scaled commands lands in no clean attempt. QW serverdata CL_ClearState wipes cl/pending commands.
   Native observe/join calls ClientConnect after ED_Clear WITHOUT a reconnect;
   preserve the taint using the existing native userid in VM-only slot state.
   Reset that state explicitly at worldspawn and on a genuinely new userid.

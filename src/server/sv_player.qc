@@ -1740,7 +1740,7 @@ void(entity e, float argc) SV_TASCommand =
 			e.run_tas_mode = FALSE;
 			e.run_tas_pitchfollow = 0;
 			e.run_timescale = 1;
-			sprint(e, PRINT_HIGH, "tas: controls off, normal speed; ancestry is not cleared\n");
+			sprint(e, PRINT_HIGH, "tas: controls off, normal speed; still TAS until you stand in the start after !r, or load a save made outside TAS\n");
 		}
 		else
 			sprint(e, PRINT_HIGH, "tas: playing; queued steps cancelled, TAS ancestry retained\n");

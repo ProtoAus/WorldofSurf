@@ -2030,6 +2030,7 @@ void(entity e, float hop, float rwd) SV_SaveLoadTag =
 // read cannot leave a stale TRUE) and read by SV_SaveLocLoad's arm gate -- the one
 // reader, the other two callers (SV_RetryApply, SV_MsApply) ask nothing of it.
 float sl_voided;
+float sl_untassed;      // P2475: this load cleared TAS ancestry (SV_TASLoadUntas): no start-box grant, no rest re-arm
 
 /*
   PATCH 450: DID THIS SAVE COME FROM THE BSP THAT IS LOADED NOW?  Set on every
@@ -2241,6 +2242,7 @@ float(string a, float hi) SL_InevNum =
 };
 
 void(entity pl) PG_Drop;
+float(entity e) SV_TASLoadUntas;    // sv_practicereturn.qc, P2475
 float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 {
 	local string k, snapshot;
@@ -2249,6 +2251,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	local float ticks, elapsed, haveelapsed, mark, samples, padn, cps, serial;
 	local float st, tr, ss, sg, sgs, spl, dlt, flg, pbv, dty, rfrom;
 	local float tasnative, tasnseen; // absent/ambiguous TAS origin stays native
+	local float flgseen;            // P2475: exactly one `flags` row proves a non-TAS save
 	local float cht;                // build 44, the cheat latch
 	local float hcy;                // Patch 478 r11, run_t_handcarry
 	local float plc, plcseen, dmt;  // P1643, run_t_placed
@@ -2301,6 +2304,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		}
 	}
 	sl_voided = FALSE;
+	sl_untassed = FALSE;
 	// Patch 450: cleared on EVERY call and above the fopen, for the same reason
 	// sl_voided is -- a failed read must not leave a stale TRUE that grants an arm.
 	sl_mapsame = FALSE;
@@ -2312,6 +2316,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	ticks = elapsed = haveelapsed = mark = samples = padn = cps = serial = 0;
 	st = TS_IDLE; tr = ss = sg = spl = dlt = flg = pbv = dty = rfrom = 0;
 	tasnative = -1; tasnseen = 0;
+	flgseen = 0;
 	plt = PLAT_VERIFIED;
 	pdk = 0;
 	imk = imksl = imkn = imkwho = imkt = imkren = imkres = imkur = 0;
@@ -2415,7 +2420,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		if (k == "elapsed")    { elapsed = stof(argv(1)); haveelapsed = TRUE; continue; }
 		if (k == "split")      { spl = stof(argv(1)); continue; }
 		if (k == "delta")      { dlt = stof(argv(1)); continue; }
-		if (k == "flags")      { flg = stof(argv(1)); continue; }
+		if (k == "flags")      { flg = stof(argv(1)); flgseen = flgseen + ((n == 2 && ftos(flg) == argv(1)) ? 1 : 2); continue; }
 		if (!strcmp(k, "plat")) { if (stof(argv(1)) > plt) plt = stof(argv(1)); continue; }  // P1603: raise-only
 		if (!strcmp(k, "pad"))  { if (stof(argv(1)) > 0) pdk = 1; continue; }               // P1694
 		if (k == "pb")         { pbv = stof(argv(1)); continue; }
@@ -2536,6 +2541,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	{
 		fgv = 0;
 		tasnative = -1;
+		flgseen = 0;
 	}
 	// P1643: a file without `placed`, as SV_SaveReadLight reads one (2: judged by height below).
 	if (!plcseen)
@@ -2860,7 +2866,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 	                                    // that sent it; a warp-op load (read after the count) loses one command
 	// P1055: restored movement state does not inherit a queued live-control grant.
 	SV_TASCancel(e);
-	// Raise ancestry before recorder/header restore; never lower either latch.
+	// Raise ancestry before recorder/header restore. Only P2475's branch below lowers it.
 	if (flg & TF_TAS)
 	{
 		if (tasnative == 0)
@@ -2871,6 +2877,17 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		}
 		else
 			SV_TASMark(e); // legacy, malformed or duplicate origin is conservative
+	}
+	// P2475: an ordinary load (SV_SaveLocLoad) of a clean, well-formed row with its native snapshot, after `tas off`.
+	else if (!retry && flgseen == 1 && tasnative != 1 && strlen(snapshot) && (e.run_tas_used || e.run_ts_used))
+	{
+		if (SV_TASLoadUntas(e))
+		{
+			sl_untassed = TRUE;
+			sprint(e, PRINT_HIGH, "tas: this save was made outside TAS, so you are out of TAS -- ^2!r^7 for a timed attempt\n");
+		}
+		else if (!e.run_tas_mode && e.run_timescale == 1)
+			sprint(e, PRINT_HIGH, "tas: this save is not TAS, but TAS work is still stopping; load it again in a moment\n");
 	}
 
 	/*
@@ -3417,7 +3434,7 @@ float(entity e, float id, float retry) SV_SaveApplyState =
 {
 	local float rows, ok;
 
-	sl_voided = sl_mapsame = FALSE;
+	sl_voided = sl_mapsame = sl_untassed = FALSE;
 	rows = SL_StateSnapshot(id);
 	if (rows < 1) return FALSE;
 	if (!SL_StateViewValid(rows))
@@ -5808,7 +5825,7 @@ void(entity e, float n) SV_SaveLocLoad =
 		if (sl_mapsame)
 		if (SL_RowGrounded(e, r))
 			grant = TRUE;
-		if (grant)
+		if (grant && !sl_untassed)
 		{
 			e.run_t_azone = -1;
 			SV_MapStateReset(e, TRUE, "a load into a start");     // P1874: that arm admits a clean attempt
@@ -5816,7 +5833,7 @@ void(entity e, float n) SV_SaveLocLoad =
 		// P2288: an ARMED refused row may arm at its rest (SV_TimerJumpWatch) -- with Patch 450's proof as
 		// the grant has, no row inside a brush, and none of a hand-over's carry or ledge cache from before.
 		tracebox(e.origin, SV_RunHullMins(e), SV_RunHullMaxs(e), e.origin, MOVE_NOMONSTERS, e);
-		e.run_t_loadunsure = (!sl_mapsame || trace_startsolid) ? TRUE : FALSE;
+		e.run_t_loadunsure = (!sl_mapsame || trace_startsolid || sl_untassed) ? TRUE : FALSE;
 		if (e.run_t_loadunsure && SV_DevOn())
 			dprint(sprintf("save: start-box load not proven (mapsame %g embedded %g): no rest re-arm\n",
 			               sl_mapsame, trace_startsolid));

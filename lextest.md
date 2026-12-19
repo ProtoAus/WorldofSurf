@@ -10,6 +10,11 @@
 
 - Nothing to do unless the service stalls in a draft. If it does (the menu says the tournament service did not answer), the player on turn should get back the time they had left when it answers again, and no map should be banned or picked for them.
 
+## P2475 — leave TAS by loading a non-TAS save (next lobby deploy and next update)
+
+- On a lobby, save somewhere with your save key, then type tas on, move a bit, and tas off: the console says you are still TAS. Load the save you made first: "you are out of TAS", and the HUD should no longer say TAS. Then !r and finish: does it count as a normal run?
+- With host_timescale 0.5, load a save a few times: you should stay at half speed (the load does not turn it off).
+
 ## P2469 — chat commands with a dot, console commands from chat (next lobby deploy and next update)
 
 - In a tournament warmup, type .ready in chat: you should be marked ready (and .unready undoes it). In a lobby's start zone, type !startpos: "startmark: set zone ..." in the console, and !r brings you back there.

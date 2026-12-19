@@ -23,6 +23,9 @@
 
 ### P2480 Tournament draft timer waits out a service hiccup
 - If the tournament service stops answering during the map draft, the pick and ban timer now waits for it instead of running out and choosing a map for the player on turn.
+### P2475 Leave TAS by loading a save made outside it
+- After tas off, loading a save you made outside TAS and slow practice takes you out of TAS straight away; you no longer have to go back to the start zone. Use !r for a timed attempt.
+- A load never turns TAS controls or slow motion off by itself, so practising from saves at a slower speed works as before.
 
 ### P2469 Chat commands with a dot, and console commands from chat
 - Chat commands also work starting with a dot: .ready works like !ready and /ready, .r like !r, and so on.
