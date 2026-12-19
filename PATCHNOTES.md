@@ -27,6 +27,9 @@
 - After tas off, loading a save you made outside TAS and slow practice takes you out of TAS straight away; you no longer have to go back to the start zone. Use !r for a timed attempt.
 - A load never turns TAS controls or slow motion off by itself, so practising from saves at a slower speed works as before.
 
+### P2471 First-person stick in front of everything
+- The bat, long stick and lance you hold in first person are no longer drawn behind see-through map parts, sprites, glows and zone boxes. Like a gun, the stick now always shows in front of the world.
+
 ### P2469 Chat commands with a dot, and console commands from chat
 - Chat commands also work starting with a dot: .ready works like !ready and /ready, .r like !r, and so on.
 - !startpos (or !startmark, !setstart) sets your start mark from chat, and !drop drops your weapon. Both work from a key bound to say too.

@@ -756,6 +756,8 @@ void() WP_OverviewFrame =
 
 // Draw the same tapered, banded staff in the hand and in first person. The
 // three facets face the viewer so even a nearly end-on shaft stays readable.
+#define DRAWFLAG_VIEWMODEL 0x4000       // engine Patch 2471: drawn last, as the held models are; an older engine ignores it
+float wp_stickflags;                    // DRAWFLAG_VIEWMODEL while WP_Stick draws the first-person staff
 void(vector a, vector b, vector edge, float radius, vector tint, float alpha) Stick_Band =
 {
 	local float i, x, y;
@@ -765,7 +767,7 @@ void(vector a, vector b, vector edge, float radius, vector tint, float alpha) St
 		x = i == 0 ? -1 : (i == 1 ? -0.55 : 0.45);
 		y = i == 0 ? -0.55 : (i == 1 ? 0.45 : 1);
 		colour = tint * (i == 0 ? 0.48 : (i == 1 ? 1 : 0.72));
-		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+		R_BeginPolygon("", DRAWFLAG_TWOSIDED | wp_stickflags);
 		R_PolygonVertex(a + edge * x, '0 0 0', colour, alpha);
 		R_PolygonVertex(a + edge * y, '0 0 0', colour, alpha);
 		R_PolygonVertex(b + edge * (radius * y), '0 0 0', colour, alpha);
@@ -1002,7 +1004,9 @@ void(float w, float seq) WP_Stick =
 		dir = v_forward * shaft_x - v_right * shaft_y + v_up * shaft_z;
 	}
 	WP_StickMotion(cltime - wp_animat, grip, dir);
+	wp_stickflags = DRAWFLAG_VIEWMODEL;     // P2471: blended surfaces, sprites and zones drew over it
 	Stick_Draw(w, grip, dir, w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6, 1);
+	wp_stickflags = 0;
 	v_forward = savef; v_right = saver; v_up = saveu;
 };
 
