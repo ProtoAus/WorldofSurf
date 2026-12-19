@@ -45,22 +45,41 @@ float(entity pl, entity peer) PG_StopShare =
 	return PG_Unshare(peer, pl) || stopped;
 };
 
+float(entity pl) PG_Equipped = { return (pl.pg_wire && PG_IsWeapon(pl.weapon)); };
+
+// P2466: a server engine that keeps a guest's own gun gates working beside the
+// shared pair. Older ones admit one owner's gates, so a guest's gun is put away.
+float() PG_ShareKeepsGun =
+{
+	return checkextension("FTESURF_PORTAL_SHARE_OWN");
+};
+
+// Only lasting reasons. A death, hold or another movement mode just pauses
+// traversal (the engine checks SV_ContactPortalsAllowed every move).
+string(entity pl, float self_) PG_ShareIneligible =
+{
+	if (strcmp(pl.classname, "player") || !pl.run_inserver)
+		return self_ ? "join the game first" : "they are not playing right now";
+	if (pl.run_tas_used)
+		return self_ ? "portals are not available in a TAS session" : "they are in a TAS session";
+	if (!checkbuiltin(portalpractice) || !portalpractice(pl))
+		return self_ ? "portal Practice is not available for you here" : "portal Practice is not available for them right now";
+	return "";
+};
+
 string(entity owner, entity guest) PG_ShareBlock =
 {
-	local entity wire;
+	local string why;
 	if (cvar("sv_portalgun_lobbies") != 1 || !checkbuiltin(portalshare) || !checkbuiltin(portalshareowner))
 		return "portal sharing is available only in a lobby with portal Practice enabled";
-	if (!PG_Allowed(owner) || owner.movetype != MOVETYPE_WALK || owner.run_pmhold)
-		return "you cannot share portals in your current mode";
-	wire = owner.pg_wire;
-	if (!wire || !PG_IsWeapon(owner.weapon)) return "equip a portal gun with !portalgun or !portalgun2 first";
-	if (!wire.pg_blue || !wire.pg_orange || !wire.pg_blue.camera_transform || !wire.pg_orange.camera_transform)
-		return "place both portals before sharing";
-	if (!PG_Allowed(guest) || guest.movetype != MOVETYPE_WALK || guest.run_pmhold)
-		return "the recipient must be an active player who can enter portal Practice";
-	if (guest.pg_wire) return "the recipient already has a portal gun equipped";
-	if (PG_SharedFrom(guest) == owner) return "the recipient already has access to these portals";
-	if (PG_SharedFrom(guest)) return "the recipient is already using someone else's portals";
+	if (!owner.pg_wire || !PG_IsWeapon(owner.weapon)) return "equip a portal gun first (!portalgun or !portalgun2)";
+	why = PG_ShareIneligible(owner, TRUE);
+	if (why != "") return why;
+	// Older engines refuse an owner who is someone's guest (one owner per mover).
+	if (!PG_ShareKeepsGun() && PG_SharedFrom(owner)) return "stop using the other player's portals first (share stop)";
+	why = PG_ShareIneligible(guest, FALSE);
+	if (why != "") return why;
+	if (PG_SharedFrom(guest) == owner) return "they can already use your portals";
 	return "";
 };
 
@@ -71,6 +90,16 @@ void(entity pl) PG_Mark =
 	SV_TimerCheat(pl);
 	pl.run_t_handcarry = pl.run_t_handcarry | TF_CHEAT;
 	pl.run_t_placed = TRUE;
+};
+
+// The distance from the player to the nearer gate of a pair.
+float(entity wire, entity pl) PG_WireNear =
+{
+	local float d;
+	d = 9999999;
+	if (wire.pg_blue) d = vlen(wire.pg_blue.origin - pl.origin);
+	if (wire.pg_orange) d = min(d, vlen(wire.pg_orange.origin - pl.origin));
+	return d;
 };
 
 // Before each command, maintain the practice mark while equipped or shared.
@@ -85,7 +114,9 @@ void(entity pl) PG_Crossed =
 	{
 		owner = PG_SharedFrom(pl);
 		wire = pl.pg_wire;
-		if (owner) wire = owner.pg_wire;
+		// P2466: a guest may hold both pairs. The one just used has a gate at hand.
+		if (owner && owner.pg_wire && (!wire || PG_WireNear(owner.pg_wire, pl) < PG_WireNear(wire, pl)))
+			wire = owner.pg_wire;
 		if (pl.pg_moveevents > pl.pg_seenevent && wire)
 		{
 			wire.pg_crossslot = num_for_edict(pl);
@@ -100,13 +131,24 @@ void(entity pl) PG_Crossed =
 		PG_Mark(pl);
 };
 
+void(entity pl) PG_Drop;
 float(entity owner, entity guest) PG_AdmitShare =
 {
+	local entity prev;
 	if (PG_ShareBlock(owner, guest) != "") return FALSE;
 	// First mark the attempt; only then publish collision access to native PMove.
 	PG_Mark(guest);
+	// A newer offer replaces an older one: one inbound share per player.
+	prev = PG_SharedFrom(guest);
+	if (prev) PG_Unshare(prev, guest);
+	if (guest.pg_wire && !PG_ShareKeepsGun())
+	{
+		sprint(guest, PRINT_HIGH, "^7share: this server runs one portal pair per player, so your own portal gun was put away\n");
+		PG_Drop(guest);
+	}
 	if (!portalshare(owner, guest, 1)) return FALSE;
 	owner.pg_wire.SendFlags = 1;
+	if (guest.pg_wire) guest.pg_wire.SendFlags = 1;
 	stuffcmd(owner, sprintf("share_pg %g 1\n", num_for_edict(guest) - 1));
 	stuffcmd(guest, sprintf("share_pg %g 1\n", num_for_edict(owner) - 1));
 	return TRUE;
@@ -136,11 +178,12 @@ void(entity pl) PG_Clear =
 	wire.SendFlags = 1;
 };
 
+// P2466: drops this player's OWN gun and pair (and so its outbound shares).
+// Access to someone else's shared pair survives a respawn or a save load;
+// PG_Leave ends it as well.
 void(entity pl) PG_Drop =
 {
-	local entity peer, owner;
-	owner = PG_SharedFrom(pl);
-	if (owner) PG_Unshare(owner, pl);
+	local entity peer;
 	if (!pl.pg_wire && !PG_IsWeapon(pl.weapon)) return;
 	PG_CancelShares(pl);
 	if (cvar("sv_portalgun_lobbies") == 1)
@@ -154,13 +197,24 @@ void(entity pl) PG_Drop =
 	pl.pg_wire = world;
 };
 
+// Leaving the server: the own pair and every share either way.
+void(entity pl) PG_Leave =
+{
+	local entity peer;
+	if (cvar("sv_portalgun_lobbies") == 1)
+		for (peer = SV_PlNext(world); peer; peer = SV_PlNext(peer))
+			if (peer != pl) PG_Unshare(peer, pl);
+	PG_Drop(pl);
+};
+
 void() PG_Guard =
 {
 	local entity g, next, pl, wire, host;
 	for (pl = SV_PlNext(world); pl; pl = SV_PlNext(pl))
 	{
 		host = PG_SharedFrom(pl);
-		if (host && (!PG_Allowed(pl) || pl.run_pmhold || pl.movetype != MOVETYPE_WALK)) PG_Unshare(host, pl);
+		// Only lasting reasons end a guest's access; a death or hold only pauses it.
+		if (host && PG_ShareIneligible(pl, FALSE) != "") PG_Unshare(host, pl);
 		wire = pl.pg_wire;
 		if (!wire) continue;
 		if (!PG_IsWeapon(pl.weapon) || !PG_Allowed(pl) || pl.run_pmhold || pl.movetype != MOVETYPE_WALK) PG_Drop(pl);
@@ -341,6 +395,11 @@ float(vector center, vector normal, vector right, vector up, float plane, entity
 // A walk-height wall shot should line up with the floor, rather than
 // baking a few units of aiming error into a different-height landing.
 // Keep deliberate high shots, non-flat floors and other surfaces as aimed.
+// P2466: the native throat's floor is PG_HH + 8 below the centre (pmovetst.c
+// PM_ContactBoxHeight). A shot aimed lower than walk height used to be pushed
+// up only until it fitted (PG_Shift), leaving that floor up to 8 units under
+// the room's: a step down halfway through, and a reverse crossing that landed
+// in the floor and was ejected 18 units. Any lower shot now rises to the floor.
 #define PG_WALK_SNAP 9
 vector(vector center, vector normal, vector right, vector up, float plane, entity pl, entity partner) PG_WalkAlign =
 {
@@ -352,7 +411,8 @@ vector(vector center, vector normal, vector right, vector up, float plane, entit
 	if (!PG_WallHit() || trace_plane_normal_z < 0.9999) return center;
 	aligned = center;
 	aligned_z = trace_endpos_z + PG_HH + 8;
-	if (fabs(aligned_z - center_z) > PG_WALK_SNAP) return center;
+	// The trace bounds a lowering to PG_WALK_SNAP; a raise has no aiming limit.
+	if (center_z - aligned_z > PG_WALK_SNAP) return center;
 	pg_quiet = TRUE;
 	fits = PG_Fits(aligned, normal, right, up, plane, pl, partner);
 	pg_quiet = FALSE;
@@ -428,7 +488,7 @@ float(entity wire, float commit) PG_PlaceTry =
 	if (commit)
 	{	// where the shot was launched at, never a new search
 		at = wire.pg_endpoint - center;
-		if (fabs(at * normal) > 0.125 || vlen(at) > PG_SHIFT + 0.5) return PG_Reject("surface moved");
+		if (fabs(at * normal) > 0.125 || vlen(at) > PG_SHIFT + PG_HH + 8.5) return PG_Reject("surface moved");
 		center = wire.pg_endpoint;
 		if (!PG_Fits(center, normal, right, up, plane, pl, partner)) return FALSE;
 	}
@@ -439,7 +499,8 @@ float(entity wire, float commit) PG_PlaceTry =
 		{
 			at = PG_Shift(center, normal, right, up, plane, pl, partner);
 			if (!pg_shifted) return FALSE;
-			center = at;
+			// The nearest fit can stop just above the floor: walk height again.
+			center = PG_WalkAlign(at, normal, right, up, plane, pl, partner);
 		}
 		wire.pg_endpoint = center;
 		return TRUE;
@@ -575,11 +636,10 @@ void(entity pl, float kind) PG_Equip =
 		sprint(pl, PRINT_HIGH, "Portal gun is already equipped (Practice).\n");
 		return;
 	}
-	if (PG_SharedFrom(pl))
-	{
-		sprint(pl, PRINT_HIGH, "Stop your portal share before equipping a gun.\n");
-		return;
-	}
+	// P2466: newer engines keep shared portals working beside your own pair;
+	// older ones admit one pair per player, so equipping leaves the share.
+	if (PG_SharedFrom(pl) && !PG_ShareKeepsGun())
+		PG_Unshare(PG_SharedFrom(pl), pl);
 	PG_Mark(pl);
 	if (!pl.pg_wire)
 	{

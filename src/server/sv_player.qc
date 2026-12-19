@@ -460,7 +460,7 @@ void(entity e) SV_TASToolsDisconnect;   // P1449: sv_tasautosurf.qc
 void() ClientDisconnect =
 {
 	ZoneWire_Disconnect(self);
-	PG_Drop(self);
+	PG_Leave(self);                     // P2466: the own pair and every share either way
 	SV_TASToolsDisconnect(self);        // P1449 review: a demo's file handle, a search, an autosurf
 	SV_TASContactSpansFree(self);
 	SV_TASShareCancel(self);           // callbacks/deferred opens belong to this connection

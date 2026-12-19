@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2466 — portal sharing, level crossings, no seam (next lobby deploy and next update)
+
+- In a lobby with portal Practice, one player says !portalgun, the other !portalgun2. Before placing any portals, look at the other player, press F then 4; they accept with F3. Place both portals: can they walk through yours, and through their own pair too? Have them die, respawn and load a save: can they still use yours? (On a lobby still running the old server engine their gun is put away instead; the share should still work.)
+- Shoot one portal low on a wall (aim near the floor) and one high on another wall. Walk slowly into the low one, then back and forth across it several times: the floor should stay level and nothing should throw you out.
+- Watch another player holding a portal gun: only the one gun, in their hands, no second copy trailing them.
+- In third person, stand halfway through a portal and orbit (freecam): is the seam across the body gone on your GPU, OpenGL and Vulkan? Walk through in first person: no jump as your eye passes the opening?
+
 ## P2459 — slowed lobby runs keep their replay (after the surfd generation and the backfill)
 
 - In the game's leaderboard for surf_monolith bonus 4, open the TAS tab and click Proto 23.985: it should play your slowed run. Do the same for medley bonus 4 and anubis stages 2 and 3. Then finish one new slowed run on a lobby and check its row plays straight away.

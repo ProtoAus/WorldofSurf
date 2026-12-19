@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2466: portal share guests keep their own gun gates beside the shared pair; FTESURF_PORTAL_SHARE_OWN (server engine; the QC falls back on older ones). No qcbuild change.
 # P2462: teleport gates sent as each player's command saw them (server QC); prederror counters, filter index cache (CSQC, works on older engines); cs16 native parts in prediction (client). No qcbuild change.
 # P2463: Vulkan sun shadows from your own body, other players, non-Source models and skinned Source props (client engine). No qcbuild change.
 # P2460: Vulkan refraction reuses the main view's scene resolve as its screen copy (client engine). No qcbuild change.
@@ -1178,7 +1179,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   9ee0ef97ea8f9a26885df0a58968681da5eb0973
+commit   88f30e4c517affeb9f2b73964e3a9cd5e4842a17
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1190,8 +1191,9 @@ commit   9ee0ef97ea8f9a26885df0a58968681da5eb0973
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2462
-patch    2465
+tag      patch-2466
+patch    2466
+# P2466: portal sharing with either gun or none, before placing, kept through deaths and save loads; low wall shots at walk height (no step or kick); one held gun per player; no seam in a split body (server engine, server and client QC).
 # P2465: Graphics Reset all (panel footer and Settings > Graphics), default markers and gfx_menu reset/defaults (client CSQC and menu).
 # P2464: Bat clear of the helmet, hit speed by contact distance, step bounce and barrel lag, loose sticks in crashes, one-handed ramp hold (game only, three new ragman_*.doll rigs).
 # P2458: Vulkan sun shadows from leafy, off-camera and high props (client engine and hl2 plugin).

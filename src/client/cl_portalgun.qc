@@ -1,5 +1,5 @@
 .entity pg_blue, pg_orange, pg_visual;
-entity pg_localwire, pg_accesswire, pg_wires;
+entity pg_localwire, pg_sharewire, pg_wires;   // own pair; the pair someone shared with you (P2466)
 void(entity wire) PG_ReadCrossSound;
 .entity pg_nextwire, pg_handheld;
 .float pg_slot, pg_kind, pg_received, pg_yaw, pg_pose, pg_canmove, pg_partial;
@@ -8,11 +8,29 @@ void(entity wire) PG_ReadCrossSound;
 .float pg_fx_starttime, pg_fx_endtime, pg_fx_duration;
 .vector pg_fx_origin, pg_fx_target;
 void(entity wire) PG_ReadShot;
+
+// P2466: the pairs that can carry you: 0 your own (when the server says it
+// can), 1 the pair someone shared with you. world when there is none.
+entity(float which) PG_Access =
+{
+	if (which) return pg_sharewire;
+	if (pg_localwire && pg_localwire.pg_canmove) return pg_localwire;
+	return world;
+};
 .float pg_open_shader, pg_closed_shader, pg_expand_at, pg_link_shader, pg_linked;
 
 #define PG_DRAW_BIAS 0.0625
 #define PG_EXIT_CLIP_BIAS 0.25
 #define PG_NEAR_MIN 0.025
+/*
+  P2466: the seam in a body split by a gun portal. The near half shows only in
+  front of the drawn oval (PG_DRAW_BIAS), and the portal view clips everything
+  closer than PG_EXIT_CLIP_BIAS to the exit wall, so a band of the body about
+  0.3 units deep was never drawn. Lift each half that far off its own wall and
+  move the portal camera out by twice that: both cut faces are then drawn, and
+  meet again in the image. Near the mouth both blend back to the exact view.
+*/
+#define PG_SEAM_LIFT (PG_EXIT_CLIP_BIAS + 0.03125)
 vector portal_exitclip_normal;
 float portal_exitclip_dist;
 float pg_retail_ring, pg_retail_particles, pg_checked_assets, pg_asset_mounts;
@@ -50,13 +68,20 @@ void() PG_Assets =
 };
 #define PG_EXPAND_TIME 0.16
 
+// PG_SEAM_LIFT, fading to 0 over the last 16 units before the opening.
+float(entity gate, vector eye) PG_SeamLift =
+{
+	return PG_SEAM_LIFT * bound(0, (fabs((eye - gate.origin) * gate.lpd_fa) - 4) / 12, 1);
+};
+
 vector(vector org, vector ang) PG_ViewTransform =
 {
-	// Keep the eye on the exact portal transform. Clip the far wall in
-	// the renderer, not by pushing the preview camera into the exit room.
+	// The exact portal transform at the mouth. Clip the far wall in the
+	// renderer, not by pushing the preview camera into the exit room;
+	// further out, move it by the two seam lifts (P2466).
 	portal_exitclip_normal = self.lpd_fb;
 	portal_exitclip_dist = self.lpd_ob * self.lpd_fb + PG_EXIT_CLIP_BIAS;
-	return FS_PortalTransformView(org, ang) - self.lpd_fb * (LPD_EXITNUDGE + PG_DRAW_BIAS);
+	return FS_PortalTransformView(org, ang) - self.lpd_fb * (LPD_EXITNUDGE + PG_DRAW_BIAS - 2 * PG_SeamLift(self, org));
 };
 
 float() PG_Predraw =
@@ -174,10 +199,10 @@ float(entity gate, vector eye, vector fwd, float nearplane, float linked) PG_Nea
 // Scope the nearer clip plane to this first-person scene only.
 float() PG_BeginNearView =
 {
-	local float orig, n;
+	local float orig, n, i;
 	local vector eye, fwd;
 	local entity d;
-	if ((!pg_accesswire && (lpd_offertime != cltime || !lpd_nearhead)) || !cvar("vbsp_portal_render")) return 0;
+	if ((!PG_Access(0) && !PG_Access(1) && (lpd_offertime != cltime || !lpd_nearhead)) || !cvar("vbsp_portal_render")) return 0;
 	orig = getproperty(VF_MINDIST);
 	if (orig <= PG_NEAR_MIN) return 0;
 	eye = getproperty(VF_ORIGIN);
@@ -187,11 +212,12 @@ float() PG_BeginNearView =
 	if (lpd_offertime == cltime && eye == lpd_offereye)
 		for (d = lpd_nearhead; d; d = d.lpd_nearnext)
 			n = PG_NearGate(d, eye, fwd, n, TRUE);
-	if (pg_accesswire)
-	{
-		n = PG_NearGate(pg_accesswire.pg_blue, eye, fwd, n, FALSE);
-		n = PG_NearGate(pg_accesswire.pg_orange, eye, fwd, n, FALSE);
-	}
+	for (i = 0; i < 2; ++i)
+		if (PG_Access(i))
+		{
+			n = PG_NearGate(PG_Access(i).pg_blue, eye, fwd, n, FALSE);
+			n = PG_NearGate(PG_Access(i).pg_orange, eye, fwd, n, FALSE);
+		}
 	if (n >= orig) return 0;
 	setproperty(VF_MINDIST, n);
 	return orig;
@@ -266,9 +292,15 @@ float(entity gate, vector eye, vector dest) PG_ChaseArm =
 
 float(vector eye, vector dest) PG_ChaseView =
 {
-	if (!pg_accesswire || !cvar("vbsp_portal_render")) return FALSE;
-	if (PG_ChaseArm(pg_accesswire.pg_blue, eye, dest)) return TRUE;
-	return PG_ChaseArm(pg_accesswire.pg_orange, eye, dest);
+	local float i;
+	if (!cvar("vbsp_portal_render")) return FALSE;
+	for (i = 0; i < 2; ++i)
+		if (PG_Access(i))
+		{
+			if (PG_ChaseArm(PG_Access(i).pg_blue, eye, dest)) return TRUE;
+			if (PG_ChaseArm(PG_Access(i).pg_orange, eye, dest)) return TRUE;
+		}
+	return FALSE;
 };
 
 // P2439: keep the real pose, including its held prop. Submit the part
@@ -290,7 +322,17 @@ entity(float slot, vector centre) PG_BodyGate =
 {
 	local entity wire, gate;
 	if ((!lpd_doors && !pg_wires) || !slot) return world;
-	if (slot == player_localnum + 1) wire = pg_accesswire;
+	if (slot == player_localnum + 1)
+	{
+		// Your own pair and a shared one (P2466).
+		wire = PG_Access(1);
+		if (wire)
+		{
+			if (PG_InDoor(wire.pg_blue, centre)) return wire.pg_blue;
+			if (PG_InDoor(wire.pg_orange, centre)) return wire.pg_orange;
+		}
+		wire = PG_Access(0);
+	}
 	else for (wire = pg_wires; wire; wire = wire.pg_nextwire)
 		if (wire.pg_slot == slot) break;
 	if (wire)
@@ -333,11 +375,21 @@ float(entity body, vector feet) PG_CarryPose =
 float(entity modelent, entity body, float slot) PG_SplitBody =
 {
 	local entity gate;
+	local vector org;
+	local float lift, ok;
 	if (!body || (!pg_wires && !lpd_doors)) return FALSE;
 	gate = PG_BodyGate(slot, body.origin);
 	if (!gate || !cvar("vbsp_portal_render") || !checkbuiltin(addentity_portal)) return FALSE;
-	return addentity_portal(modelent, gate.origin, gate.lpd_fa, gate.lpd_ob,
+	// P2466: lift both halves off their walls (PG_SEAM_LIFT). The cut stays on
+	// the true plane in the body; only where each half is drawn moves.
+	lift = 0;
+	if (!strcmp(gate.classname, "portalgun_gate")) lift = PG_SeamLift(gate, getproperty(VF_ORIGIN));
+	org = modelent.origin;
+	modelent.origin = org + gate.lpd_fa * lift;
+	ok = addentity_portal(modelent, gate.origin + gate.lpd_fa * lift, gate.lpd_fa, gate.lpd_ob + gate.lpd_fb * lift,
 		FS_PortalRotate(gate, '1 0 0'), FS_PortalRotate(gate, '0 1 0'), FS_PortalRotate(gate, '0 0 1'));
+	modelent.origin = org;
+	return ok;
 };
 
 void(entity modelent, entity body, float slot) PG_AddBody =
@@ -348,12 +400,17 @@ void(entity modelent, entity body, float slot) PG_AddBody =
 void() PG_DrawBackOutlines =
 {
 	local vector eye, fwd;
-	if (!pg_accesswire || !cvar("cl_portalgun_outline") || !cvar("vbsp_portal_render")) return;
+	local float i;
+	if (!cvar("cl_portalgun_outline") || !cvar("vbsp_portal_render")) return;
 	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
 	fwd = v_forward;
-	PG_BackOutline(pg_accesswire.pg_blue, eye, fwd);
-	PG_BackOutline(pg_accesswire.pg_orange, eye, fwd);
+	for (i = 0; i < 2; ++i)
+		if (PG_Access(i))
+		{
+			PG_BackOutline(PG_Access(i).pg_blue, eye, fwd);
+			PG_BackOutline(PG_Access(i).pg_orange, eye, fwd);
+		}
 };
 
 entity(entity p, float orange, float ownerslot, float mineslot) PG_Read =
@@ -480,8 +537,8 @@ void(entity wire) PG_Net =
 		print(sprintf("portalgun wire: owner %g traversal %g pose %g\n", wire.pg_slot, access, wire.pg_pose));
 	wire.pg_canmove = access;
 	if (slot) pg_localwire = wire;
-	if (access) pg_accesswire = wire;
-	else if (pg_accesswire == wire) pg_accesswire = world;
+	else if (access) pg_sharewire = wire;
+	else if (pg_sharewire == wire) pg_sharewire = world;
 	PG_ReadCrossSound(wire);
 	PG_ReadShot(wire);
 	wire.pg_received = TRUE;
@@ -491,7 +548,7 @@ void(entity wire) PG_Remove =
 {
 	local entity e;
 	if (pg_localwire == wire) pg_localwire = world;
-	if (pg_accesswire == wire) pg_accesswire = world;
+	if (pg_sharewire == wire) pg_sharewire = world;
 	if (pg_wires == wire) pg_wires = wire.pg_nextwire;
 	else for (e = pg_wires; e; e = e.pg_nextwire)
 		if (e.pg_nextwire == wire) { e.pg_nextwire = wire.pg_nextwire; break; }

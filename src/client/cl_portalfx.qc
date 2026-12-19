@@ -189,9 +189,13 @@ void(entity e) PG_DrawHeld =
 {
 	local entity body, gun;
 	local vector org, ang, eye;
+	local float active;
 	if (!PG_IsWeapon(e.pg_kind) || !e.pg_slot || e == pg_localwire || pb_hideothers || e.pg_slot == spc_hideslot)
 		return;
-	body = Body_Find(e.pg_slot);
+	// P2466: Body_Find takes the 0-based slot; pg_slot is the edict number.
+	// With slot + 1 this found no body (or the next player's), so a second,
+	// built-in gun floated at the 15 Hz pose beside the robot's own prop.
+	body = Body_Find(e.pg_slot - 1);
 	// The articulated body submits its own prop, including the built-in
 	// fallback. Don't float another one next to a hidden or crashed robot.
 	if (body && body.pb_n && qp_ragman && rm_articulated && cvar("cl_ragdoll_gear")) return;
@@ -202,8 +206,10 @@ void(entity e) PG_DrawHeld =
 	}
 	else
 	{
-		if (!e.pg_pose) return;
-		org = e.pg_holderorg;
+		// No streamed body: the engine's own interpolated player, not the pose.
+		active = getentity(e.pg_slot, GE_ACTIVE);
+		if (!active) return;
+		org = getentity(e.pg_slot, GE_ORIGIN);
 		ang = [0, e.pg_yaw, 0];
 	}
 	eye = getproperty(VF_ORIGIN);
@@ -243,9 +249,8 @@ void(float chase) PG_SelfFrame =
 	local vector feet;
 	if (!chase)
 	{
-		if (!pg_accesswire) return;
-		if (!pg_accesswire.pg_blue) return;
-		if (!pg_accesswire.pg_blue.lpd_ok) return;
+		// A linked pair that can carry you, your own or a shared one (P2466).
+		if (!(PG_Access(0).pg_blue.lpd_ok || PG_Access(1).pg_blue.lpd_ok)) return;
 	}
 	if (pmove_org == '0 0 0' || rec_gh_on || rec_wt_on || rw_on) return;
 	if (Spec_Active() || !LT_StatsAreMine()) return;

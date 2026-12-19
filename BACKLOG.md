@@ -1,5 +1,9 @@
 # BACKLOG.md
 
+## Gun portal floor after P2466 (19 Dec 2026)
+- A floor-level gun portal sits with its oval's bottom 8 units above the floor, and its walkable throat floor is that 8 units lower (PM_ContactBoxHeight's `+ 8`, PG_WalkAlign's `PG_HH + 8`). Walking is level since P2466, but your feet pass through the strip of wall under the oval, and on a high exit you stand 8 units below its visible lip. A flush lip means centre = floor + PG_HH and a throat floor at the oval's bottom: a new Source mover version for gun portals, a QC switch on pm_sourceversion, and the reader's mover list. Falsifier: a floor-level shot's oval bottom equals the floor and the crossing still lands at sill + 1/32 both ways.
+- If a low wall cannot reach walk height (the opening would hit a ceiling), PG_WalkAlign leaves the shot where it fitted and the old step and 18-unit reverse exit come back there. The mover could step the exact landing up to stepheight before falling back (pmove.c PM_PortalTransform, smoothwall branch); also a mover version.
+
 ## Prediction reports after P2462 (19 Dec 2026)
 P2462 closed P2455's list: loss falsifier, early teleports, CS16 parts, filter cache, report measures, classes and counters. What it leaves:
 - The teleport gate fix (server QC) is untested with two or more clients, real latency or loss, and on surf_prime_time_r3vamp live.

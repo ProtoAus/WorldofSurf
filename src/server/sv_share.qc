@@ -35,13 +35,16 @@
 string(entity owner, entity guest) PG_ShareBlock;
 float(entity owner, entity guest) PG_AdmitShare;
 float(entity player, entity other) PG_StopShare;
+float() PG_ShareKeepsGun;
+float(entity pl) PG_Equipped;
 #define SH_EV_DISC  1       // live, or a live share's first dump: the sender's
 #define SH_EV_END   2
 #define SH_EV_LDISC 3       // a layout the receiver took: theirs now
 #define SH_EV_LINK  4       // in order with the discs, so a re-link's drop cannot eat its dump
 #define SH_EV_GOT   5       // events this server has had from you
 #define SH_WAIT    20       // seconds an offer stands
-#define SH_COOL    60       // after a no or no answer, before that sender asks again
+#define SH_COOL    60       // after a no, before that sender asks again
+#define SH_COOL_UNSEEN 15   // P2466: after no answer at all (the card may simply have been missed)
 #define SH_RATE    300      // discs a second, per sender
 #define SH_BURST   600
 #define SH_RXWIN   300      // discs a receiver has not acknowledged (6.9 KB)
@@ -136,10 +139,10 @@ void(entity t) Share_Drop =
 };
 
 // After a no or no answer: that sender asks this player again in SH_COOL s (review round 2).
-void(float from, entity t) Share_Cool =
+void(float from, entity t, float wait) Share_Cool =
 {
 	Share_Alloc();
-	sh_cool[from * FS_MAXPLAYERS + Share_Slot(t)] = time + SH_COOL;
+	sh_cool[from * FS_MAXPLAYERS + Share_Slot(t)] = time + wait;
 };
 
 void(entity t) Share_Expire =
@@ -148,7 +151,7 @@ void(entity t) Share_Expire =
 	e = Share_Player(t.sh_from - 1);
 	if (e)
 	{
-		Share_Cool(Share_Slot(e), t);
+		Share_Cool(Share_Slot(e), t, SH_COOL_UNSEEN);
 		sprint(e, PRINT_HIGH, sprintf("^7share: %s did not answer; the offer expired\n", t.netname));
 	}
 	Share_Drop(t);
@@ -278,7 +281,7 @@ void(entity t, float yes, float id, float disabled) Share_Answer =
 	}
 	if (!yes)
 	{
-		Share_Cool(Share_Slot(e), t);
+		Share_Cool(Share_Slot(e), t, SH_COOL);
 		sprint(e, PRINT_HIGH, sprintf("^7share: %s %s\n", t.netname, disabled ? "has share offers turned off" : "declined the offer"));
 		sprint(t, PRINT_HIGH, disabled ? "^7share: offer declined because share offers are off\n" : "^7share: you declined the offer\n");
 		return;
@@ -289,7 +292,8 @@ void(entity t, float yes, float id, float disabled) Share_Answer =
 		if (reason == "" && PG_AdmitShare(e, t))
 		{
 			sprint(e, PRINT_HIGH, sprintf("^7share: %s can use your portals in Practice\n", t.netname));
-			sprint(t, PRINT_HIGH, sprintf("^7share: using %s's portals in Practice; share stop to leave\n", e.netname));
+			sprint(t, PRINT_HIGH, sprintf("^7share: using %s's portals in Practice%s; share stop to leave\n", e.netname,
+				PG_Equipped(t) ? " (your own portals still work)" : ""));
 		}
 		else
 		{

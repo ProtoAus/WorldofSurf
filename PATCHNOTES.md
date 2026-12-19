@@ -21,6 +21,13 @@
 
 ## next
 
+### P2466 Portal gun sharing and smoother portals
+- Sharing portals works with either portal gun, before you have placed any portals, and with a player who holds a portal gun too: on updated servers they keep their own portals as well.
+- A portal share now lasts through deaths, respawns and loading saves, and a new share replaces an old one instead of being refused. An offer nobody answered can be sent again after 15 seconds.
+- Portals shot low on a wall now line up with the floor, so walking through no longer drops you a step halfway, and walking back no longer throws you out of the portal.
+- Another player's portal gun no longer shows a second, lagging copy beside them.
+- The seam across a body stepping through a gun portal is closed.
+
 ### P2462 Teleport gates in step with the lobby
 - Teleport gates that switch on while you stand in them, as on surf_lodypreview, surf_prime_time_r3vamp and surf_industries, no longer send you through a step early and pull you back.
 - Movement mismatch reports now count how many were caught, sent and stored, so reports that go missing can be found.
