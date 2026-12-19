@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2483 — progress lists, started maps first (next update)
+
+- In game Stats > Progress, pick Stages left: maps where you have finished some stages should be at the top, most complete first. Same in the main menu's Maps table with the Stages left filter (and Bonuses left, Main missing, One left).
+
 ## P2482 — no instant finish beside the start (next lobby deploy)
 
 - On surf_summer, leave the start and walk straight into the end zone beside it: the console should say "the end counts after the stages, not from stage 1" and nothing is posted. Then play a few stages normally and finish: it should count as usual.

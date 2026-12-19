@@ -21,6 +21,9 @@
 
 ## next
 
+### P2483 Progress lists put the maps you have started first
+- In Stats > Progress and the Maps table, a filter such as Stages left now lists first the maps you have already done some of that kind on, the most complete first, then the rest.
+
 ### P2482 No instant finish on staged maps whose end sits by the start
 - On a staged map a full run now has to reach at least stage 2 before the end counts, so maps like surf_summer, whose end zone is right beside the start, can no longer be finished in a fraction of a second.
 

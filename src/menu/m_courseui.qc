@@ -46,6 +46,28 @@ float(float row, float idx, float k) Course_Zones =
 	return -1;
 };
 
+// P2483 (Lex: "sort the maps of interest to the top ... stages left should show the maps you've completed stages on
+// first"): under a filter with no column sort, courses of the filtered kind (stages, bonuses; all of them for Main
+// missing or One left) you have some done of first, the most complete first, then fewest open; then the rest by name.
+string(float idx) Course_Interest =
+{
+	local vector n, g;
+	local float k, frac;
+	n = '0 0 0';
+	for (k = 0; k < 3; k += 1)
+	{
+		if (k == 0 && (cr_filter & (CR_STAGE | CR_BONUS))) continue;           // main counts only for the whole-map filters
+		if (k == 1 && (cr_filter & CR_BONUS) && !(cr_filter & CR_STAGE)) continue;
+		if (k == 2 && (cr_filter & CR_STAGE) && !(cr_filter & CR_BONUS)) continue;
+		g = Course_Count(Course_Bits(idx, k));
+		if (g_x > 0) n_x += g_x;
+		if (g_x >= 0) n_y += g_y;
+	}
+	if (n_x <= 0) return sprintf("1%06.0f%04.0f", 999999, min(9999, n_y));
+	frac = n_x / (n_x + n_y);
+	return sprintf("0%06.0f%04.0f", floor((1 - frac) * 999999), min(9999, n_y));
+};
+
 // Only explicit column sorts use buf_sort: fixed-width decimal keys sort
 // numerically. The name and row id break ties; unknowns stay last both ways.
 void() Course_Order =
@@ -60,6 +82,11 @@ void() Course_Order =
 		row = stof(bufstr_get(ms_view, i)); er = ui_eff(row); idx = Course_Index(er);
 		name = strtolower(bufstr_get(ms_name, row));
 		absent = FALSE; v = -1; key = "";
+		if (!cr_sort)       // P2483: a filter alone lists the maps you have started first (Course_Interest)
+		{
+			bufstr_add(order, sprintf("%s %s %08.0f", Course_Interest(idx), name, row), TRUE);
+			continue;
+		}
 		if (cr_sort == CR_NAME) key = name;
 		else if (cr_sort == CR_TYPE)
 		{
@@ -80,7 +107,7 @@ void() Course_Order =
 		prefix = absent == cr_desc ? "0" : "1";
 		bufstr_add(order, sprintf("%s%s %s %08.0f", prefix, key, name, row), TRUE);
 	}
-	buf_sort(order, 0, cr_desc);
+	buf_sort(order, 0, cr_sort ? cr_desc : FALSE);
 	for (i = 0; i < ms_viewcount; i += 1)
 	{
 		key = bufstr_get(order, i);

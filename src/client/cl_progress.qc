@@ -84,19 +84,50 @@ float(int row) Progress_Add =
 	return TRUE;
 };
 
+// P2483 (Lex: "sort the maps of interest to the top ... stages left should show the maps you've completed stages on
+// first"): a filter lists first the maps you have some of its kind done on (stages, bonuses; all courses for Main
+// missing and One left), the most complete first, then fewest open; the rest keep the board's order. As the menu's
+// Course_Interest (m_courseui.qc).
+string(float i, float choice) Progress_Interest =
+{
+	local string bits;
+	local vector n;
+	local float frac;
+	bits = bufstr_get(pfpg_main, i);                    // main's one character, then the stages
+	if (choice == 2) bits = substring(bits, 1, -1);
+	else if (choice == 3) bits = bufstr_get(pfpg_bonus, i);
+	else bits = strcat(bits, bufstr_get(pfpg_bonus, i));
+	n = Progress_Count(bits);
+	if (n_x <= 0) return sprintf("1%06.0f%04.0f%06.0f", 999999, 0, i);
+	frac = n_x / (n_x + n_y);
+	return sprintf("0%06.0f%04.0f%06.0f", floor((1 - frac) * 999999), min(9999, n_y), i);
+};
+
 void(float choice) Progress_Filter =
 {
 	local float i;
+	local strbuf order;
+	local string key;
 	pfpg_filter = choice;
 	pfpg_scroll = '0 0 0';
 	pfpg_matches = 0;
+	order = choice ? buf_create() : -1;
 	for (i = 0; i < pfpg_count; i += 1)
 	{
 		if (choice)
 		if (!(stof(bufstr_get(pfpg_masks, i)) & (1 << (choice - 1)))) continue;
-		bufstr_set(pfpg_match, pfpg_matches, ftos(i));
+		if (choice) bufstr_add(order, Progress_Interest(i, choice), TRUE);
+		else bufstr_set(pfpg_match, pfpg_matches, ftos(i));
 		pfpg_matches += 1;
 	}
+	if (!choice) return;
+	buf_sort(order, 0, FALSE);
+	for (i = 0; i < pfpg_matches; i += 1)
+	{
+		key = bufstr_get(order, i);
+		bufstr_set(pfpg_match, i, ftos(stof(substring(key, strlen(key) - 6, 6))));
+	}
+	buf_del(order);
 };
 
 #define PG_UNKNOWN 6

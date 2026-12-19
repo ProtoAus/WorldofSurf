@@ -3684,7 +3684,7 @@ void() ui_refilter =
 		}
 	}
 
-	if (cr_table && cr_sort) Course_Order();
+	if (cr_table && (cr_sort || cr_filter)) Course_Order();
 	cr_applied = Course_Key();
 	cr_applied_ver = cr_version;
 	if (ms_selected >= 0 && !ui_plain_only)
