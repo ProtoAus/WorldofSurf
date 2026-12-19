@@ -21,6 +21,9 @@
 
 ## next
 
+### P2460 Faster glass and ice on Vulkan
+- On Vulkan, glass, ice and waterfalls that bend the view behind them now cost much less to draw. surf_boreas, surf_pantheon and surf_tensor2 run smoother with fewer dips, and look exactly the same.
+
 ### P2459 Slowed lobby runs keep their replay
 - Runs you finish on a lobby with host_timescale below 1 go on the TAS leaderboard with their replay, so you can click them to watch. Your earlier slowed runs get theirs too.
 
