@@ -455,6 +455,9 @@ string(float row) Gfx_Tip =
 	s = sprintf("%s\n\nConsole:  %s %s\nValues:  %s", Gfx_Field(def, 5, "|"), cv, cvar_string(cv), s);
 	if (Gfx_NeedsReload(row))
 		s = strcat(s, "\n* Applies after Reload map (a fresh map load if it still does not show).");
+	v = Gfx_DefaultName(row);
+	if (v != "")
+		s = strcat(s, "\nDefault:  ", v);
 	why = Gfx_Inert(row);
 	if (why != "")
 		s = strcat(s, "\nNot active here: ", why, ".");
@@ -466,6 +469,22 @@ float gfx_drag, gfx_mx, gfx_my;         // P1566: the title bar is held; the las
 float gfx_drop;                         // the row whose value list is open, 0 none
 float gfx_titleh;
 vector gfx_pos, gfx_size, gfx_off, gfx_dpos, gfx_dsize;
+float gfx_resetarm;             // P2465: Reset all is armed until this cltime; the next press applies it
+float gfx_resetshow, gfx_resetn, gfx_resetr;    // its result line until gfx_resetshow
+float gfx_resetdiff, gfx_resetat;               // rows off their default, rechecked every 0.25 s
+vector gfx_resetpos;                            // the Reset all chip's centre, for `gfx_menu status` and click arms
+
+// A press (Gfx_Input) or `gfx_menu reset`: LateWarp's builtin acts only there.
+void() Gfx_Reset =
+{
+	gfx_resetarm = 0;
+	gfx_resetn = Gfx_ResetAll(TRUE);
+	gfx_resetr = gfx_resetreload;
+	gfx_resetshow = cltime + 6;
+	gfx_resetat = 0;
+	print(sprintf("graphics reset: %g setting%s back to default%s\n", gfx_resetn, gfx_resetn == 1 ? "" : "s",
+	              gfx_resetr ? sprintf(", %g apply after Reload map", gfx_resetr) : ""));
+};
 
 void() Gfx_Close =
 {
@@ -626,6 +645,10 @@ void(vector scr) Gfx_Draw =
 		if (Gfx_NeedsReload(row))
 			sui_text(at + [stringwidth(label, TRUE, [tsz, tsz]) + tsz * 0.3, (rh - tsz) * 0.5, 0], [tsz, tsz], "*",
 			         SUI_THEME_FOCUS, a, 0);
+		// P2465: off its default (the tooltip says what that is)
+		val = Gfx_DefaultValue(row);
+		if (val != "" && stof(cvar_string(Gfx_Cvar(row))) != stof(val))
+			sui_roundbox(at + [lw - tsz * 0.9, (rh - tsz * 0.4) * 0.5, 0], [tsz * 0.4, tsz * 0.4, 0], tsz * 0.2, SUI_THEME_ACCENT, a);
 
 		idx = Gfx_Index(row);
 		cnt = Gfx_Count(row);
@@ -732,17 +755,43 @@ void(vector scr) Gfx_Draw =
 	}
 	sui_tooltip_for("gfx_retry", "Console:  retry\nReloads the map you are hosting, or reconnects to a server. "
 	                "It can reuse cached map data, so a * setting that still does not show needs the map loaded fresh.", sc);
+	if (cltime >= gfx_resetat || cltime < gfx_resetat - 1)
+	{
+		gfx_resetdiff = Gfx_ResetAll(FALSE);
+		gfx_resetat = cltime + 0.25;
+	}
+	if (cltime >= gfx_resetarm || !gfx_resetdiff)
+		gfx_resetarm = 0;
+	// Applied in Gfx_Input on the press: this only draws it.
+	gfx_resetpos = at + [size_x - pad * 2 - tsz * 20.5 - gap * 2, rh * 0.5, 0];
+	Gfx_Chip("gfx_reset", at + [size_x - pad * 2 - tsz * 25 - gap * 2, 0, 0], [tsz * 9, rh, 0], rh * 0.5,
+	         gfx_resetarm ? "Confirm reset" : "Reset all", tsz, gfx_resetarm != 0, gfx_resetdiff > 0);
+	sui_tooltip_for("gfx_reset", gfx_resetdiff ?
+		sprintf("Console:  gfx_menu reset\nPuts every setting on every tab back to what a fresh install starts with. "
+		        "%g differ now (marked with a dot; gfx_menu defaults lists them). Click twice to confirm.", gfx_resetdiff) :
+		"Console:  gfx_menu reset\nEvery setting here is already at its default.", sc);
 	if (Gfx_Chip("gfx_done", at + [size_x - pad * 2 - tsz * 7, 0, 0], [tsz * 7, rh, 0], rh * 0.5, "Close", tsz, FALSE, TRUE))
 	{
 		Gfx_Close(); sui_end(); Font_Reset(); return;
 	}
-	sui_text(at + [0, (rh - hint) * 0.5 - hint * 0.6, 0], [hint, hint], "*", SUI_THEME_FOCUS, 1, 0);
-	sui_text(at + [hint * 0.9, (rh - hint) * 0.5 - hint * 0.6, 0], [hint, hint],
-	         "applies after Reload map", SUI_THEME_MUTED, 1, 0);
-	if (cvar("cfg_save_auto"))
-		sui_text(at + [hint * 0.9, (rh - hint) * 0.5 + hint * 0.7, 0], [hint, hint],
-		         "settings save on quit", SUI_THEME_MUTED, 1, 0);
+	if (cltime < gfx_resetshow && cltime > gfx_resetshow - 7)
+	{
+		sui_text(at + [0, (rh - hint) * 0.5 - hint * 0.6, 0], [hint, hint],
+		         sprintf("%g setting%s back to default.", gfx_resetn, gfx_resetn == 1 ? "" : "s"), SUI_THEME_GOOD, 1, 0);
+		if (gfx_resetr)
+			sui_text(at + [0, (rh - hint) * 0.5 + hint * 0.7, 0], [hint, hint],
+			         sprintf("%g apply after Reload map.", gfx_resetr), SUI_THEME_FOCUS, 1, 0);
+	}
 	else
+	{
+		sui_text(at + [0, (rh - hint) * 0.5 - hint * 0.6, 0], [hint, hint], "*", SUI_THEME_FOCUS, 1, 0);
+		sui_text(at + [hint * 0.9, (rh - hint) * 0.5 - hint * 0.6, 0], [hint, hint],
+		         "applies after Reload map", SUI_THEME_MUTED, 1, 0);
+		if (cvar("cfg_save_auto"))
+			sui_text(at + [hint * 0.9, (rh - hint) * 0.5 + hint * 0.7, 0], [hint, hint],
+			         "settings save on quit", SUI_THEME_MUTED, 1, 0);
+	}
+	if (!cvar("cfg_save_auto"))
 		sui_text(at + [0, rh + hint * 0.4, 0], [hint, hint],
 		         "cfg_save_auto is 0: changes here will not survive a quit (seta cfg_save_auto 1, or cfg_save).",
 		         SUI_THEME_BAD, 1, 0);
@@ -857,7 +906,16 @@ float(float evtype, float scanx, float chary, float devid) Gfx_Input =
 		{
 			_sui_mouse_move(_cursor_position, FALSE);
 			if (scanx == K_MOUSE1 && _hover_action_count > 0)
-			if (Gfx_LateWarpPress(_hover_actions[0])) return TRUE;
+			{
+				if (Gfx_LateWarpPress(_hover_actions[0])) return TRUE;
+				// P2465: the first press arms Reset all, a second within 3 s applies it.
+				if (_hover_actions[0] == "gfx_reset" && gfx_resetdiff)
+				{
+					if (gfx_resetarm && cltime < gfx_resetarm) Gfx_Reset();
+					else gfx_resetarm = cltime + 3;
+					return TRUE;
+				}
+			}
 		}
 		sui_input_event(evtype, scanx, chary, devid);
 		return TRUE;
@@ -879,6 +937,8 @@ float(float evtype, float scanx, float chary, float devid) Gfx_Input =
       gfx_menu cycle <n>   step row n to its next value, wrapping
       gfx_menu status [n]  print every row (or row n): value, position, latch mark, why it is inert
       gfx_menu resetpos    put the panel back where it starts
+      gfx_menu reset       P2465: every setting back to its default (Reset all, without the confirm)
+      gfx_menu defaults    P2465: list the settings that differ from their defaults
       gfx_menu move|press|release|click <x> <y>
                            arms: the pointer at pixel x y through Gfx_Input (three moves first: sui's cursor
                            wakes after ~10 px of motion); prints what is under it
@@ -949,7 +1009,8 @@ float() Gfx_Console =
 			i = 1;
 			n = GFX_ROWS;
 			print(sprintf("^5gfx_menu^7  %g settings in %g tabs  (tab %g shown, open %g)  panel %v size %v\n",
-			              GFX_ROWS, GFX_TABS, ui_gfx_page + 1, ui_gfx_open, gfx_pos, gfx_size));
+			              GFX_ROWS, GFX_TABS, ui_gfx_page + 1, ui_gfx_open, gfx_pos, gfx_size),
+			      sprintf("  reset chip at %v, %g off default\n", gfx_resetpos, gfx_resetdiff));
 			for (t = 0; t < GFX_TABS; t = t + 1)
 				print(sprintf("  tab %g %-16s rows %s\n", t + 1, Gfx_TabName(t), Gfx_TabRows(t)));
 			// Every row on exactly one tab (19 and 20 only where cheats are on).
@@ -993,6 +1054,25 @@ float() Gfx_Console =
 			Gfx_Close();
 		return TRUE;
 	}
+	if (a1 == "reset")
+	{
+		Gfx_Reset();
+		return TRUE;
+	}
+	if (a1 == "defaults")
+	{
+		n = 0;
+		for (i = 1; i <= GFX_ROWS; i = i + 1)
+		{
+			inert = Gfx_DefaultValue(i);
+			if (inert == "" || stof(cvar_string(Gfx_Cvar(i))) == stof(inert))
+				continue;
+			print(sprintf("  %2g %-21s %-14s now %-24s default %s\n", i, Gfx_Cvar(i), Gfx_Label(i), Gfx_ValueName(i), Gfx_DefaultName(i)));
+			n = n + 1;
+		}
+		print(sprintf("gfx_menu defaults: %g setting%s differ%s\n", n, n == 1 ? "" : "s", n == 1 ? "s" : ""));
+		return TRUE;
+	}
 	if (a1 == "resetpos")
 	{
 		cvar_set("hud_gfx_x", "0.0333");
@@ -1001,7 +1081,7 @@ float() Gfx_Console =
 	}
 	if (a1 != "")
 	{
-		print("gfx_menu [open | close | page|tab <n> | cycle <n> | status [n] | resetpos | move|press|release|click <x> <y>]\n");
+		print("gfx_menu [open | close | page|tab <n> | cycle <n> | status [n] | reset | defaults | resetpos | move|press|release|click <x> <y>]\n");
 		return TRUE;
 	}
 

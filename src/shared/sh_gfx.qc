@@ -477,3 +477,79 @@ string(float tab) Gfx_TabRows =
 	}
 	return "38 39 40 21 22 23 24 25 26";
 };
+
+/*
+  P2465: Reset all (the panel's footer, Settings > Graphics): each row back to what a fresh install
+  starts with. That is cvar_defstring: cvar_lockdefaults makes default.cfg's `set` the default, and an
+  engine or plugin registration keeps its own default under an earlier saved value (cvar.c Cvar_Register).
+  The vbsp_* switches are CSQC's registercvar("1"), which leaves a cvar a saved `seta` already made alone,
+  default included, so they use their registered 1. "" = leave the row: the server's collision rows, a
+  cvar this engine lacks (or a CSQC switch not registered yet, which will start On), read-only, or
+  LateWarp without its builtin.
+*/
+float gfx_resetreload;          // after Gfx_ResetAll: how many changed rows need a reload (*)
+
+string(float row) Gfx_DefaultValue =
+{
+	local string cv;
+	local float flags;
+
+	cv = Gfx_Field(Gfx_Def(row), 0, "|");
+	flags = cvar_type(cv);
+	if (cv == "" || row == 19 || row == 20 || !flags || (flags & 32))   // 32: CVAR_TYPEFLAG_READONLY
+		return "";
+	if (!strncmp(cv, "vbsp_", 5))
+		return "1";
+	if ((row >= 38 || row == 35 || row == 37) && !(flags & 16))         // 16: HASDESCRIPTION; a seta'd stand-in
+		return "";
+	if (row >= GFX_LW_FIRST && row <= GFX_LW_LAST && !checkbuiltin(latewarp_option))
+		return "";
+	return cvar_defstring(cv);
+};
+
+// How many rows differ from their default; apply 1 also sets them (LateWarp only from a press or a
+// console command, as Gfx_SetIndex) and prints each change.
+float(float apply) Gfx_ResetAll =
+{
+	local float row, n;
+	local string cv, def;
+
+	n = 0;
+	gfx_resetreload = 0;
+	for (row = 1; row <= GFX_ROWS; row = row + 1)
+	{
+		def = Gfx_DefaultValue(row);
+		if (def == "")
+			continue;
+		cv = Gfx_Field(Gfx_Def(row), 0, "|");
+		if (stof(cvar_string(cv)) == stof(def))
+			continue;
+		n = n + 1;
+		if (Gfx_DefNeedsReload(Gfx_Def(row)))
+			gfx_resetreload = gfx_resetreload + 1;
+		if (!apply)
+			continue;
+		print(sprintf("graphics reset: %s %s -> %s\n", cv, cvar_string(cv), def));
+		if (row >= GFX_LW_FIRST && row <= GFX_LW_LAST)
+			latewarp_option(row - GFX_LW_FIRST, stof(def));
+		else
+			localcmd(sprintf("seta %s \"%s\"\n", cv, def));
+	}
+	return n;
+};
+
+// The tooltip line: what the default reads as on this row, or "" when the row has none.
+string(float row) Gfx_DefaultName =
+{
+	local string def, vals;
+	local float i;
+
+	def = Gfx_DefaultValue(row);
+	if (def == "")
+		return "";
+	vals = Gfx_Field(Gfx_Def(row), 2, "|");
+	i = Gfx_Nearest(vals, stof(def));
+	if (i >= 0 && stof(Gfx_Field(vals, i, " ")) == stof(def))
+		return sprintf("%s (%s)", Gfx_Field(Gfx_Field(Gfx_Def(row), 3, "|"), i, ";"), def);
+	return def;
+};

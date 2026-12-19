@@ -52,6 +52,39 @@ string(float row) MSet_GfxHint =
 	return "";
 };
 
+// P2465: Reset all, above the rows; the in-game panel's footer has the same (Gfx_ResetAll).
+float mset_gfxarm, mset_gfxshow, mset_gfxn, mset_gfxr;
+void() MSet_GfxReset =
+{
+	local float cy, n;
+	local string hint;
+	n = Gfx_ResetAll(FALSE);
+	hint = n ? sprintf("%g setting%s below differ%s from a fresh install", n, n == 1 ? "" : "s", n == 1 ? "s" : "") :
+		"Every setting below is at its default";
+	if (cltime < mset_gfxshow && cltime > mset_gfxshow - 7)
+		hint = sprintf("%g put back%s", mset_gfxn, mset_gfxr ? sprintf("; %g apply on a fresh map load", mset_gfxr) : "");
+	cy = MSet_FilterRow("Reset graphics", hint, "reset defaults default restore fresh gfx_menu");
+	if (cy < 0) return;
+	sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_gfx_reset",
+		"Puts every graphics setting back to what a fresh install starts with. Click twice to confirm.\ngfx_menu reset", 2);
+	if (cltime >= mset_gfxarm || !n) mset_gfxarm = 0;
+	if (MT_Button("set_gfx_reset", [mset_cx, cy], [176, MSET_CH], mset_gfxarm ? "Confirm reset" : "Reset all",
+	              mset_gfxarm ? 2 : 0, n > 0))
+	{
+		if (mset_gfxarm)
+		{
+			mset_gfxn = Gfx_ResetAll(TRUE);
+			mset_gfxr = gfx_resetreload;
+			mset_gfxshow = cltime + 6;
+			mset_gfxarm = 0;
+			print(sprintf("graphics reset: %g back to default\n", mset_gfxn));
+		}
+		else mset_gfxarm = cltime + 3;
+	}
+	if (mset_gfxarm) MSet_PillAt(mset_cx + 188, cy, "CLICK AGAIN", COL_ACCENT);
+	else if (n) MSet_PillAt(mset_cx + 188, cy, sprintf("%g CHANGED", n), COL_DIM);
+};
+
 void() MSet_Graphics =
 {
 	local float tab, i, row, flags, cy, cur, hit, reload;
@@ -65,6 +98,7 @@ void() MSet_Graphics =
 		ui_gfx_waterbudget = checkextension("FTE_CSQC_HL2_WATER_BUDGET");
 		ui_gfx_waterscreen = checkextension("FTE_CSQC_HL2_WATER_SCREEN");
 	}
+	MSet_GfxReset();
 	for (tab = 0; tab < GFX_TABS; tab = tab + 1)
 	{
 		rows = Gfx_TabRows(tab);
@@ -94,7 +128,9 @@ void() MSet_Graphics =
 			cy = MSet_FilterRow(label, hint, aliases);
 			if (cy < 0) continue;
 			id = strcat("set_", cv);
-			sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], id, strcat(hint, "\n", cv), 2);
+			value = Gfx_DefaultName(row);
+			if (value != "") value = strcat("   default ", value);
+			sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], id, strcat(hint, "\n", cv, value), 2);
 			if (lock != "")
 			{
 				MSet_Info(cy, "", lock, COL_DIM);

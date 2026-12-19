@@ -158,7 +158,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_gamemode", "Open or close the game mode picker. Optional mode number to pick it: <number>.");
 	cvar_setdescription("hud_gfx_x", "Horizontal position of the graphics panel. From 0 (left) to 1 (right).");
 	cvar_setdescription("hud_gfx_y", "Vertical position of the graphics panel. From 0 (top) to 1 (bottom).");
-	cvar_setdescription("gfx_menu", "Open or close the graphics settings panel.");
+	cvar_setdescription("gfx_menu", "Open or close the graphics settings panel. gfx_menu reset puts every setting back to its default; gfx_menu defaults lists the ones that differ.");
 	cvar_setdescription("fs_missingwarn", "Show missing map content for 20 seconds. 0 off, 1 on. Type assets report for details.");
 	cvar_setdescription("cl_matreport", "Report missing surface materials. 0 off, 1 on.");
 	cvar_setdescription("vbsp_movers", "Draw moving map parts like doors and platforms. 0 off, 1 on.");

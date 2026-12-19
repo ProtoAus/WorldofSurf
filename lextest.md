@@ -4,6 +4,10 @@
 
 - In the game's leaderboard for surf_monolith bonus 4, open the TAS tab and click Proto 23.985: it should play your slowed run. Do the same for medley bonus 4 and anubis stages 2 and 3. Then finish one new slowed run on a lobby and check its row plays straight away.
 
+## P2465 — reset graphics to defaults (next update)
+
+- In game, open the Graphics panel (X), change a few settings on different tabs and check each gets a dot. Click Reset all, then Confirm reset: the dots go, and the footer says how many went back and how many need Reload map. Hover a row to see its default. In the main menu, Settings > Graphics has the same Reset all at the top. Does the frame rate come back to normal on a map you know?
+
 ## P2464 — bat in hand (next update)
 
 - In Bat Practice, stand still in third person and orbit with `freecam`: the bat should rest out over the right shoulder, clear of the helmet, and stay clear through a swing each way and the reset. Walk, run, jump and turn quickly: does it bounce and lag naturally, in first person too (`cl_viewweapon_bob` / `_sway` scale it)? Hit Sparky close in and with the long stick's or lance's tip: do far hits fly clearly farther? Get hit or crash while holding a bat: does it fly off and land on its own? On a surf map, ride a ramp each way and swing: one hand on the ramp, the bat in the other?

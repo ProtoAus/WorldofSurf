@@ -21,6 +21,10 @@
 
 ## next
 
+### P2465 Reset graphics to defaults
+- The Graphics panel (X in game) and Settings > Graphics have a Reset all button. Click it twice to put every graphics setting back to what a fresh install starts with.
+- In the Graphics panel, a dot marks each setting that is off its default, and hovering a setting shows its default. gfx_menu defaults lists the changed ones in the console.
+
 ### P2464 Bat in hand
 - The bat and long stick rest out over Ragdoll Man's right shoulder instead of poking into his head, and stay clear of it through the whole swing and back.
 - A hit kicks harder the farther out along the bat, stick or lance it lands. A tip hit with the long stick or lance sends you much farther than one near the hands.

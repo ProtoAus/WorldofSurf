@@ -1189,7 +1189,8 @@ commit   b184dff6c4764ac568fd033c28486218026da93f
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2460
-patch    2464
+patch    2465
+# P2465: Graphics Reset all (panel footer and Settings > Graphics), default markers and gfx_menu reset/defaults (client CSQC and menu).
 # P2464: Bat clear of the helmet, hit speed by contact distance, step bounce and barrel lag, loose sticks in crashes, one-handed ramp hold (game only, three new ragman_*.doll rigs).
 # P2458: Vulkan sun shadows from leafy, off-camera and high props (client engine and hl2 plugin).
 # P2457: Shouldered bat and long stick, baseball swing with follow-through, shorter bat and stick (game only).
