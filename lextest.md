@@ -1,6 +1,6 @@
 # lextest.md — things waiting on a human
 
-## P2467 — Battle Surf (after the lobby deploy: lobby 11 becomes "Battle Surf #1")
+## P2467 — Battle Surf (LIVE 19 Dec 2026 22:57 UTC on all 12 lobbies; lobby 11 is "Battle Surf #1")
 
 - Join Battle Surf #1 (or load surf_greatriver_xtreme_v4 from Maps on any lobby): the team menu opens; press 1 (Red) or 2 (Blue). Your robot turns red or blue for everyone, a bat is in your hand, and you start on your side of the map.
 - With someone on the other side: three seconds frozen (3, 2, 1, GO!), then one bat hit knocks them out with a ragdoll. Knocked out, you watch your hitter from behind, the camera slowly circling; the mouse still looks around, Mouse1/Mouse2 change player, Space changes the mode and stops the circling.
