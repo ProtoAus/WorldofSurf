@@ -10,6 +10,11 @@ From the 18 Dec audit of 551 lobby reports (private: FTESurf-private/worktrees/p
 - TF_Find runs a linear strcmp and strcasecmp pass per predicted command for each overlapping name filter (now up to 128). Cache the index per slot at map load.
 - Engine `tools/test_pm_ag_world.c` users need `-DMULTITHREAD` (pmove.h's FTE_TLS); only test_ag_predict_velocity.py passes it.
 
+## P2459 lobby TAS replays -- what it leaves (19 Dec 2026)
+- tasindex.plan keeps an upload off a course's TAS slot whenever the player has an unrejected lobby TAS replay there, and refills from that replay, even when the upload is faster. Since P2459 those replays exist, and submit_run files one for every finish, so the board can show the slower lobby time. No live course has both today. Falsifier: upload U1 9000 ms standing, a lobby TAS finish at 9750, then upload U2 at 7500; the slot shows 9750. Lex to rule: fastest wins, or lobby wins.
+- The backfill (`surfd/p2459_tasleaves.py`) links only the rows standing at rep 0. Slower and tied lobby TAS finishes before P2459 get no replays row: their posts are gone. Their files are still on disk.
+- A lobby leaf without an install digest (`s<slot>`, no guid) is still refused, as before, and its finish files with rep 0.
+
 ## P2453 slow-practice camera -- what it leaves (19 Dec 2026)
 - A save-lock release starts its first segment with no spare packet (`CL_SourcePracticeFrame`, parked branch). A packet more than 1 ms late soon after release freezes the view 1-6 ms until steering moves the grid; worst 33 ms over the first 60 intervals at 0.9x with 13.3 ms packets (synthetic harness, not a real network). Stamping one tick later keeps the margin but slows the first segment: decide from the lextest.md feel check.
 - Untagged first release counts 1-2 ticks horizontally. A fast fall that grazes a wall on its first tick counts 2 for 1 (half speed for one tick, then one interval of lag inside the steering dead band until the next stop). A purely vertical release with coalesced ticks still plays 2-3x for one segment.

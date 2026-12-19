@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2459: lobby slow-practice finishes keep their _tas.rec replay on the TAS board, plus a backfill for rows filed without one (surfd only). No engine or qcbuild change.
 # P2455: complete prederror uploads, TF_MAX 128 (CSQC, works on older engines); local origin refresh (server), AG entry velocity and "# 1" dump lines (client). No qcbuild change.
 # P2453: slow-practice camera paced by completed ticks, held through save-lock holds (client engine); watch-only lobby slow-run history (CSQC, works on older engines). No qcbuild change.
 # P2452: narrow Source contact sound searches (client engine and CSQC); older engines keep #438. No qcbuild change.
@@ -1187,7 +1188,7 @@ commit   5cb5287b139f774d6a5eb8191489fa89f455edde
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2458
-patch    2458
+patch    2459
 # P2458: Vulkan sun shadows from leafy, off-camera and high props (client engine and hl2 plugin).
 # P2457: Shouldered bat and long stick, baseball swing with follow-through, shorter bat and stick (game only).
 # P2456: client prop collision meshes prepared at map load (client engine).

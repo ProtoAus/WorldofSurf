@@ -1,5 +1,16 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 19 Dec 2026: PENDING P2459 — lobby slow-practice replays on the TAS board
+
+`surfd.py`: `_LEAF_OK` gains `tas`; submit_run keeps a `tas` leaf on the TAS board only. `admin.py`: the default review queue leaves out TAS replays, as its other lists do (`hold` still lists them). 3-way merge these hunks into the live runtime's files. No schema, lobby or client change. Until this is live, every lobby `host_timescale` finish still files with rep 0 (surfd.log "rejecting malformed rec leaf ..._tas.rec").
+
+What changes besides the replay: the sweep verifies each lobby TAS finish, slower ones included (a replays row is filed for every finish). tasindex's code is unchanged, but its existing rule now has lobby replays to act on: a player's unrejected lobby TAS replay keeps an upload off that course's TAS slot, even a faster upload (BACKLOG "P2459").
+
+After the generation is live, link the rows filed before it, from a checkout of this commit, in bash as proto. Pass the running service's surfd.py (the tool refuses one whose `_LEAF_OK` lacks `tas`) and the swap time:
+`L="$(readlink -e /proc/$(systemctl show -p MainPID --value surfd)/cwd)/surfd.py"; B=$(date -d "$(systemctl show -p ActiveEnterTimestamp --value surfd)" +%s); test -f "$L" && echo "$L $B"`, then
+`python3.11 -B surfd/p2459_tasleaves.py --db /srv/nvme/surfd/data/surfd.db --runs /srv/nvme/ftesurf-server/game/ftesurf/data/runs --before "$B" --apply --live-surfd "$L"`.
+Without `--apply` it only reads. The read-only dry run at 2026-12-19T01:48:46Z found 4 rows to link, 0 skipped (all Proto's: monolith bonus 4, medley bonus 4, anubis stages 2 and 3; each file's digest is one of the account's installs). `--apply` prints each replay id and the row's earlier plat/pad/oldgame. Rollback: set those rows' `replay_id` to 0 and their marks back, then delete those `replays` rows and their `verdicts` rows. If a run ever went in before the generation, the sweep stored REFUSE "file missing or unusable name" with checked 1: set `checked = 0` on that replay to re-check it. lextest.md has the click check.
+
 ## 18 Dec 2026: PENDING P2445 — wooden stick for the next update
 
 Apply the `surfd/inventory.py`, `surfd/social.py` and `surfd/surfd.py` changes to the serving generation **before** rolling out lobby progs. Startup adds `account_props` without changing existing item tables or the core schema version. Keep that table on rollback. The previous service does not understand inventory v5: roll back dependent progs first. The existing Accounts page gets Give/Revoke from the catalogue; no manual grants or database backfill are needed. Verify an earned item, a gift and a revoke with test accounts as in `tools/p2441-sticks.md`.

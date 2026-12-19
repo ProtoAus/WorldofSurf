@@ -355,7 +355,8 @@ _QUEUE_UNSEEN = (
 
 # pending = what the next sweep would pick: checked 0 and under the ERROR cap.
 RUN_STATES = {
-    "queue": "x.verdict = 'HOLD' AND x.decision IS NULL AND " + _QUEUE_UNSEEN,
+    # P2459: not a lobby TAS replay's (its board ignores verdicts; `hold` still lists it), as the other lists.
+    "queue": "x.verdict = 'HOLD' AND x.decision IS NULL AND x.style <> 'tas' AND " + _QUEUE_UNSEEN,
     "hold": "x.verdict = 'HOLD'",
     "pass": "x.verdict = 'PASS'",
     "refuse": "x.verdict = 'REFUSE'",

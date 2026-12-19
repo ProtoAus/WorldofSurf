@@ -21,6 +21,9 @@
 
 ## next
 
+### P2459 Slowed lobby runs keep their replay
+- Runs you finish on a lobby with host_timescale below 1 go on the TAS leaderboard with their replay, so you can click them to watch. Your earlier slowed runs get theirs too.
+
 ### P2458 Tree shadows on Vulkan
 - On Vulkan, trees, bushes and see-through props now cast sun shadows through their leaves and gaps, including trees just out of view or high above you. bhop_canals now looks much closer to OpenGL.
 

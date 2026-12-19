@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2459 — slowed lobby runs keep their replay (after the surfd generation and the backfill)
+
+- In the game's leaderboard for surf_monolith bonus 4, open the TAS tab and click Proto 23.985: it should play your slowed run. Do the same for medley bonus 4 and anubis stages 2 and 3. Then finish one new slowed run on a lobby and check its row plays straight away.
+
 ## P2457 — shouldered bat and baseball swing (next update)
 
 - In Bat Practice (or `bat`), stand still in first person: the bat should rest up by your right shoulder, not point forward. Swing a few times each way. Does it read as a real swing with follow-through, and does the reset look natural? Orbit with `freecam` and check the same from the front and side. Is the bat length right now (58 units), and the long stick (96)? Does the 0.72 s swing still feel snappy enough?

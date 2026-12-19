@@ -571,13 +571,20 @@ else:
     hit = re.search(r"FS_TagArchived\s*=\s*\{(.*?)\n\};", qc, re.S)
     body = hit.group(1) if hit else ""
     archived = set(re.findall(r"tag == (RT_[A-Z]+)\)\s*return TRUE", body))
-    check("FS_TagArchived is exactly PB, SHADOW, RUN, LOBBY",
-          archived, {"RT_PB", "RT_SHADOW", "RT_RUN", "RT_LOBBY"})
+    check("FS_TagArchived is exactly PB, SHADOW, RUN, LOBBY, TAS",
+          archived, {"RT_PB", "RT_SHADOW", "RT_RUN", "RT_LOBBY", "RT_TAS"})
+    # P2459: and every archived tag but LOBBY (below) is accepted under the QC's own name for it.
+    hit = re.search(r"FS_TagName\s*=\s*\{(.*?)\n\};", qc, re.S)
+    names = dict(re.findall(r"tag == (RT_[A-Z]+)\)\s*return \"([a-z]+)\"", hit.group(1) if hit else ""))
+    import surfd as _s0
+    check("every archived tag but LOBBY is spelled in the pattern",
+          {t: bool(_s0._LEAF_OK.match("0004108_%s.rec" % names.get(t, "?"))) for t in archived - {"RT_LOBBY"}},
+          {t: True for t in archived - {"RT_LOBBY"}})
 
     # RT_LOBBY is archived but is written by the CLIENT to its own disk, so it
     # never reaches a lobby's data/runs and is deliberately not in the pattern.
     import surfd as _s
-    for tag, want in (("run", True), ("pb", True), ("shadow", True), ("segmented", True),
+    for tag, want in (("run", True), ("pb", True), ("shadow", True), ("segmented", True), ("tas", True),
                       ("lobby", False), ("last", False), ("cheat", False)):
         nm = "0004108_alice-%s_%s.rec" % (ident, tag)
         check("pattern accepts %-9s == %s" % (tag, want),
@@ -785,6 +792,294 @@ check("...and the imported row keeps its time, stamp, node and demo link",
 check("...and the imported replay is left kind 'momentum'",
       one(m, "SELECT kind FROM replays WHERE id=?", (mom_rid,))["kind"],
       "momentum")
+
+
+# --------------------------------------------------------------------------
+print("\n--- 16. P2459: a lobby's slow-practice finish files its _tas.rec -----")
+# Lobbies post host_timescale finishes with TF_TAS (style tas, community tier) naming the
+# RT_TAS leaf SV_TimerFinish kept; until P2459 the pattern refused it, so rows had rep 0.
+
+m = fresh()
+TASF = m.TF_TAS | m.TF_CHEAT | m.TF_PRACTICE
+TLEAF = leaf(1599, tag="tas")
+TBODY = ("FTESURF-REC 5\nmap surf_test\ntrack 4\nflags %d\ntickrate 0.015\nbegin\n" % TASF
+         + ("x 1 2 3\n" * 50) + "end 1599\n")
+put_rec(m, "surf_test", 4, 0, TLEAF, TBODY)
+got = submit(m, track=4, ticks=1599, flags=TASF, rec=TLEAF)
+check("the TAS finish is stored", isinstance(got, dict) and got.get("stored"), True)
+rep = one(m, "SELECT id, tier, style, bound FROM replays WHERE leaf=?", (TLEAF,))
+check("...and its _tas.rec is filed, bound, on the TAS board",
+      rep and (rep["tier"], rep["style"], rep["bound"]), ("community", "tas", 1))
+check("...and the reply hands back its handle", got.get("rep"), rep and rep["id"])
+b = board(m, track=4, tier="community", style="tas")
+check("the TAS board row carries the handle",
+      [r["rep"] for r in b["rows"]] if isinstance(b, dict) else b, [rep and rep["id"]])
+st, data = fetch(m, rep and rep["id"])
+check("the route serves its exact bytes", (st, data.decode("utf-8")), (200, TBODY))
+import admin as _admin
+import sweep as _sweep
+conn = m.connect()
+try:
+    with conn:
+        _sweep.record(conn, rep["id"], "HOLD", "r", -1, "e" * 32, "p" * 64, 2000000000)
+    counts, _rows = _admin.list_runs(conn, "hold", "", 0, 3)
+finally:
+    conn.close()
+check("its HOLD is listed under hold, not in the admin's default queue", (counts["hold"], counts["queue"]), (1, 0))
+put_rec(m, "surf_test", 0, 0, leaf(4200), "FTESURF-REC 5\nmap surf_test\nbegin\nx\nend 4200\n")
+got = submit(m, ticks=4200, flags=m.TF_NOJOURNAL, rec=leaf(4200))
+conn = m.connect()
+try:
+    held = one(m, "SELECT id, tier, style FROM replays WHERE leaf=?", (leaf(4200),))
+    with conn:
+        _sweep.record(conn, held["id"], "HOLD", "r", -1, "e" * 32, "p" * 64, 2000000000)
+    counts, _rows = _admin.list_runs(conn, "queue", "", 0, 3)
+finally:
+    conn.close()
+check("CONTROL: a held community (not TAS) run's HOLD is still queued",
+      ((held["tier"], held["style"]), counts["hold"], counts["queue"]), (("community", "clean"), 2, 1))
+
+# A tas leaf on any other board is dropped, the run kept -- even when its header
+# carries no `flags`, which is the one case the file binding cannot catch.
+m = fresh()
+put_rec(m, "surf_test", 0, 0, leaf(4108, tag="tas"), "FTESURF-REC 5\nmap surf_test\nbegin\nx\nend 4108\n")
+got = submit(m, ticks=4108, rec=leaf(4108, tag="tas"))
+check("a clean run naming a _tas.rec is stored", isinstance(got, dict) and got.get("stored"), True)
+check("...without the leaf", len(rows(m, "SELECT 1 FROM replays")), 0)
+put_rec(m, "surf_test", 0, 0, leaf(4109), "FTESURF-REC 5\nmap surf_test\nbegin\nx\nend 4109\n")
+got = submit(m, ticks=4109, rec=leaf(4109))
+check("CONTROL: the same post naming a _run.rec files it",
+      len(rows(m, "SELECT 1 FROM replays")), 1)
+
+
+# --------------------------------------------------------------------------
+print("\n--- 17. P2459 backfill: a rep-0 TAS row gets the replay submit_run files")
+# Live rows were filed before the fix: leaf refused, rep 0, and no runid (TAS posts send none).
+import p2459_tasleaves as B
+
+
+def tas_body(ticks, flags, mapname="surf_test", runid="20261218-161831-0-p27520"):
+    return ("FTESURF-REC 14\nmap %s\ntrack 4\nleg 0\ntickrate 0.015\nowner Proto\nrunid %s\nflags %d   \nplat 1\n"
+            "begin\n" % (mapname, runid, flags) + ("x 1 2 3\n" * 40) + "plat 2\npad 1\nend %d 1592 44 0\n" % ticks)
+
+
+REPCOLS = [c for c in B.RCOLS if c not in ("submitted", "sha_at")] + ["kind", "seen", "checked"]
+RUNCOLS = ("map", "track", "leg", "tier", "style", "player", "name", "ticks", "tickrate", "millis", "flags", "node",
+           "runid", "plat", "pad", "oldgame", "marks")
+TL = leaf(1599, tag="tas")
+TF = (fresh().TF_TAS | 256 | 1)
+want = fresh()
+put_rec(want, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(want, track=4, ticks=1599, flags=TF, rec=TL)
+wrep = one(want, "SELECT %s FROM replays" % ", ".join(REPCOLS))
+wrun = one(want, "SELECT %s FROM runs" % ", ".join(RUNCOLS))
+check("CONTROL: the fixed submit raises the row's plat and pad from the file (the post sent neither)",
+      (wrun["plat"], wrun["pad"]), (want.PLAT_MAX, 1))
+
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)                       # the live state: no leaf
+check("before: the row has no replay", one(m, "SELECT replay_id FROM runs")["replay_id"], 0)
+log = []
+check("a dry run finds it", B.run(m, m._test_db, log=log.append), (1, 0))
+check("...and writes nothing", len(rows(m, "SELECT 1 FROM replays")), 0)
+check("--apply links it", B.run(m, m._test_db, apply=True, log=log.append), (1, 0))
+grep = one(m, "SELECT %s FROM replays" % ", ".join(REPCOLS))
+check("the replays row is the one submit_run files", grep, wrep)
+check("the board row is the one submit_run files", one(m, "SELECT %s FROM runs" % ", ".join(RUNCOLS)), wrun)
+r = one(m, "SELECT r.replay_id, p.id, p.submitted, p.sha_at, r.submitted AS rs FROM runs r, replays p")
+check("...linked, with the evidence dated at the post", (r["replay_id"], r["submitted"], r["sha_at"]),
+      (r["id"], r["rs"], r["rs"]))
+b = board(m, track=4, tier="community", style="tas")
+check("the TAS board row carries the handle", [x["rep"] for x in b["rows"]], [r["id"]])
+check("...and the route serves it", fetch(m, r["id"])[0], 200)
+check("a second pass finds nothing", B.run(m, m._test_db, apply=True, log=log.append), (0, 0))
+
+# Refusals: each leaves the row at rep 0.
+for label, setup in (
+        ("a file written long after the post", lambda m, p: os.utime(p, (1, 1))),
+        ("a header for another board (flags)", lambda m, p: put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF | 2))),
+        ("a header for another map", lambda m, p: put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF, "surf_other"))),
+        ("an end at another tick", lambda m, p: put_rec(m, "surf_test", 4, 0, TL, tas_body(1600, TF))),
+        ("two of the player's files that would both bind",
+         lambda m, p: put_rec(m, "surf_test", 4, 0, TL.replace("_tas", "-%s_tas" % ("ab" * 16)), tas_body(1599, TF))),
+        ("only another player's file", lambda m, p: (os.remove(p), put_rec(m, "surf_test", 4, 0,
+                                                                           leaf(1599, "bob", "bob", "tas"),
+                                                                           tas_body(1599, TF)))),
+        ("a leaf with no install digest", lambda m, p: (os.remove(p), put_rec(m, "surf_test", 4, 0, "0001599_s3_tas.rec",
+                                                                             tas_body(1599, TF)))),
+        ("a file stamped for another tick", lambda m, p: (os.remove(p), put_rec(m, "surf_test", 4, 0,
+                                                                              leaf(1600, tag="tas"),
+                                                                              tas_body(1599, TF)))),
+        ("a _run.rec at that tick", lambda m, p: (os.remove(p), put_rec(m, "surf_test", 4, 0, leaf(1599),
+                                                                        tas_body(1599, TF))))):
+    m = fresh()
+    p = put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+    submit(m, track=4, ticks=1599, flags=TF)
+    setup(m, p)
+    got = B.run(m, m._test_db, apply=True, log=lambda s: None)
+    check("skipped: %s" % label, (got, one(m, "SELECT replay_id FROM runs")["replay_id"]), ((0, 1), 0))
+
+# Another player's file beside the row's own does not make it ambiguous.
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+put_rec(m, "surf_test", 4, 0, leaf(1599, "bob", "bob", "tas"), tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)
+check("another player's file beside it: the row's own is linked",
+      (B.run(m, m._test_db, apply=True, log=lambda s: None), one(m, "SELECT leaf FROM replays")["leaf"]), ((1, 0), TL))
+
+# A capitalised map directory: the row's key is lowercase, the file's folder is not.
+m = fresh()
+put_rec(m, "Surf_Test", 4, 0, TL, tas_body(1599, TF, "Surf_Test"))
+submit(m, map="Surf_Test", track=4, ticks=1599, flags=TF)
+check("a capitalised map directory is found",
+      (B.run(m, m._test_db, apply=True, log=lambda s: None), one(m, "SELECT map, map_dir FROM replays")),
+      ((1, 0), {"map": "surf_test", "map_dir": "Surf_Test"}))
+
+# Inside the write lock: a row re-posted since the plan is left alone, and a leaf filed meanwhile skips only its row.
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)
+put_rec(m, "surf_test", 3, 0, TL, tas_body(1599, TF).replace("track 4", "track 3"))
+submit(m, track=3, ticks=1599, flags=TF)
+real = B.filing
+
+
+def racing(S, row, cand):
+    got = real(S, row, cand)
+    c = sqlite3.connect(m._test_db)
+    if row["track"] == 4:
+        c.execute("UPDATE runs SET submitted = submitted + 1 WHERE track = 4")
+    c.commit()
+    c.close()
+    return got
+
+
+B.filing = racing
+try:
+    check("a row re-posted between the plan and the lock is skipped; the other row links",
+          B.run(m, m._test_db, apply=True, log=lambda s: None), (1, 1))
+finally:
+    B.filing = real
+check("...and the re-posted row is untouched", one(m, "SELECT replay_id FROM runs WHERE track = 4")["replay_id"], 0)
+
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)
+put_rec(m, "surf_test", 3, 0, TL, tas_body(1599, TF).replace("track 4", "track 3"))
+submit(m, track=3, ticks=1599, flags=TF)
+
+
+def filed(S, row, cand):
+    got = real(S, row, cand)
+    if row["track"] == 3:
+        c = sqlite3.connect(m._test_db)
+        c.execute("INSERT INTO replays (map, map_dir, track, leg, leaf, tier, style, player, name, ticks, tickrate,"
+                  " millis, flags, node, submitted) SELECT map, map_dir, track, leg, leaf, tier, style, player, name,"
+                  " ticks, tickrate, millis, flags, node, submitted FROM (SELECT ? AS map, ? AS map_dir, 3 AS track,"
+                  " 0 AS leg, ? AS leaf, 'community' AS tier, 'tas' AS style, 'alice' AS player, 'Alice' AS name,"
+                  " 1599 AS ticks, 66.6667 AS tickrate, 23985 AS millis, ? AS flags, 'p27510' AS node, 1 AS submitted)",
+                  ("surf_test", "surf_test", TL, TF))
+        c.commit()
+        c.close()
+    return got
+
+
+B.filing = filed
+try:
+    check("a leaf filed between the plan and the lock skips only its row",
+          B.run(m, m._test_db, apply=True, log=lambda s: None), (1, 1))
+finally:
+    B.filing = real
+
+# --apply checks the running service first: an older _LEAF_OK would leave the leaf unservable.
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)
+here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "surfd.py")
+old = os.path.join(m._test_home, "old-surfd.py")
+with open(here) as fh, open(old, "w") as out:
+    out.write(fh.read().replace("|segmented|tas)", "|segmented)"))
+check("CONTROL: the older pattern is the one refused", B.live_accepts_tas(old), False)
+args = ["--db", m._test_db, "--runs", m._test_runs, "--apply"]
+check("--apply without --live-surfd refuses", B.main(args), 2)
+check("--apply against an older surfd refuses", B.main(args + ["--live-surfd", old]), 2)
+check("--apply against a path that is not there refuses", B.main(args + ["--live-surfd", "/surfd.py"]), 2)
+check("...and neither wrote", one(m, "SELECT replay_id FROM runs")["replay_id"], 0)
+submitted = one(m, "SELECT submitted FROM runs")["submitted"]
+check("--before at the post leaves it", B.main(args + ["--live-surfd", here, "--before", str(submitted)]), 0)
+check("...unlinked", one(m, "SELECT replay_id FROM runs")["replay_id"], 0)
+check("--apply against this surfd links", B.main(args + ["--live-surfd", here, "--before", str(submitted + 1)]), 0)
+check("...the row", one(m, "SELECT replay_id FROM runs")["replay_id"] > 0, True)
+
+# An account's row: its file carries one of the account's installs' digests, never the SteamID's.
+SID = "76561198000000001"
+
+
+def account_row(installs, leafname=TL):
+    m = fresh()
+    put_rec(m, "surf_test", 4, 0, leafname, tas_body(1599, TF))
+    submit(m, track=4, ticks=1599, flags=TF)
+    c = sqlite3.connect(m._test_db)
+    c.execute("UPDATE runs SET player = ?", (SID,))
+    for i in installs:
+        c.execute("INSERT INTO installs (steamid, install, pub, first_at, last_at) VALUES (?, ?, '', 0, 0)", (SID, i))
+    c.commit()
+    c.close()
+    return B.run(m, m._test_db, apply=True, log=lambda s: None), one(m, "SELECT replay_id FROM runs")["replay_id"] > 0
+
+
+check("an account row links its install's file", account_row(["bob", "alice"]), ((1, 0), True))
+check("...not a file of an install it does not have", account_row(["bob"]), ((0, 1), False))
+check("...nor one named for the SteamID itself", account_row(["bob"], leaf(1599, SID, "alice", "tas")), ((0, 1), False))
+check("...even with no installs at all", account_row([], leaf(1599, SID, "alice", "tas")), ((0, 1), False))
+
+# The live guard reads the last module-level _LEAF_OK literal pattern, and says no to anything else.
+gd = tempfile.mkdtemp(prefix="p2459-guard-")
+_HOMES.append(gd)
+
+
+def guard(text, mode="w"):
+    path = os.path.join(gd, "g%d.py" % len(os.listdir(gd)))
+    with open(path, mode) as fh:
+        fh.write(text)
+    return B.live_accepts_tas(path)
+
+
+TASPAT = 'import re\n_LEAF_OK = re.compile(r"^[0-9]{7,10}_(?:[a-z]+-[0-9a-f]{8}(?:-[0-9a-f]{32})?_)?(?P<tag>run|tas)\\.rec$")\n'
+check("CONTROL: a pattern with tas passes the guard", guard(TASPAT), True)
+check("a tas pattern without the digest shapes is refused",
+      guard('import re\n_LEAF_OK = re.compile(r"^[0-9]{7,10}_(?:s[0-9]_)?(?P<tag>run|tas)\\.rec$")\n'), False)
+check("a file with no _LEAF_OK is refused", guard("import re\nX = 1\n"), False)
+check("a computed pattern is refused", guard('import re\n_LEAF_OK = re.compile("^[0-9]+_" + ".*tas\\\\.rec$")\n'), False)
+check("a pattern not made by re.compile is refused", guard('import re\n_LEAF_OK = str("^[0-9]+_.*_tas\\\\.rec$")\n'),
+      False)
+check("a directory is refused", B.live_accepts_tas(gd), False)
+check("a later _LEAF_OK without tas wins", guard(TASPAT + '_LEAF_OK = re.compile(r"^x$")\n'), False)
+check("a pattern built from a name is refused", guard('import re\nP = "tas"\n_LEAF_OK = re.compile(P)\n'), False)
+check("a file that is not Python is refused", guard(b"\xff\xfe_LEAF_OK", "wb"), False)
+check("a missing file is refused", B.live_accepts_tas(os.path.join(gd, "none.py")), False)
+
+# A DB path the sqlite URI would misread (?, #, %).
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)
+odd = os.path.join(m._test_home, "a#b?c%d")
+os.makedirs(odd)
+src = sqlite3.connect(m._test_db)
+dst = sqlite3.connect(os.path.join(odd, "s.db"))
+src.backup(dst)
+src.close()
+dst.close()
+check("a dry run reads a DB whose path has ? # %", B.run(m, os.path.join(odd, "s.db"), log=lambda s: None), (1, 0))
+
+# The command line, dry run: imports surfd under its own home and leaves this DB alone.
+m = fresh()
+put_rec(m, "surf_test", 4, 0, TL, tas_body(1599, TF))
+submit(m, track=4, ticks=1599, flags=TF)
+check("main() dry run exits 0", B.main(["--db", m._test_db, "--runs", m._test_runs]), 0)
+check("...and writes nothing", (len(rows(m, "SELECT 1 FROM replays")), one(m, "SELECT replay_id FROM runs")["replay_id"]),
+      (0, 0))
 
 
 # --------------------------------------------------------------------------

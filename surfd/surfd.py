@@ -2408,8 +2408,9 @@ _LEAF_OK = re.compile(
     r"^[0-9]{7,10}_"
     # e26b5768 (15 Nov) adds `-<32 hex>` to every history who (sv_timer.qc SV_RecHistoryWho);
     # P1592: `segmented` is the new name of `shadow`.
+    # P2459: `tas` (RT_TAS, archived since e26b5768) is a lobby's slow-practice finish; TAS board only (submit_run).
     r"(?:(?:[a-z0-9]{1,12}-)?(?P<digest>[0-9a-f]{8})(?:-[0-9a-f]{32})?_|s[0-9]{1,2}_)?"
-    r"(?:run|pb|shadow|segmented)\.rec$"
+    r"(?P<tag>run|pb|shadow|segmented|tas)\.rec$"
 )
 
 # An evidence file's leaf: its runid (sv_timer.qc SV_RecOpen) + ".rec".
@@ -5165,6 +5166,10 @@ def submit_run():
     shape = _LEAF_OK.match(leaf) if leaf else None
     if leaf and not shape:
         log.warning("rejecting malformed rec leaf %r from %s", leaf, src)
+        leaf = ""
+    # A header without `flags` binds no board (_rec_disagrees), so the tag must.
+    if leaf and shape.group("tag") == "tas" and style != STYLE_TAS:
+        log.warning("rec leaf %r is a TAS file, the post a %s run, from %s; dropping the leaf", leaf, style, src)
         leaf = ""
     if leaf and leaf.split("_", 1)[0] != str(ticks).zfill(7):
         log.warning("rec leaf %r disagrees with ticks %d from %s",
