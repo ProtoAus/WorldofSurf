@@ -1181,7 +1181,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   a3f5be9ccebcf3c976217f0c89e6582b6c35da59
+commit   2a22a9c074a0bf91e74d0232946ad20cf13f53aa
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1193,8 +1193,9 @@ commit   a3f5be9ccebcf3c976217f0c89e6582b6c35da59
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2472
+tag      patch-2470
 patch    2480
+# P2470: sun shadows on maps with a baked sun page and no env_cascade_light (surf_colin_blaster_69000) are thrown along the baked sun and reach r_shadows_cascade_worlddist (8192); r_shadows_mapsun 0 = before (client engine, hl2 plugin, GL and Vulkan). No qcbuild change.
 # P2472: Ice aura shells drawn from the wearer itself (every pose: Ragdoll Man, swings, crashes; CSQC, any engine); Vulkan program ftesurf_aura_shell, FTESURF_VK_AURASHELL (client engine; an older Vulkan engine draws no shells). No qcbuild change.
 # P2471: the first-person stick drawn as a viewmodel: DRAWFLAG_VIEWMODEL scene polygons, last, in the viewmodel's depth at the view's own FOV (client engine and CSQC; an older engine ignores the bit). No qcbuild change.
 # P2480: the tournament room draft clock (turns and blind stages) waits while no member's request reaches the room, as in a surfd stall or restart (surfd/party_lobbies.py only). No engine or qcbuild change.

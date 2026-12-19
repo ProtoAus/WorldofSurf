@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2470 — surf_colin_blaster_69000 sun shadows (next update; OpenGL and Vulkan)
+
+- On surf_colin_blaster_69000 with shadows on (r_shadows 2), stand in the start room facing away from the sun and type r_shadows_mapsun 0, then 1. With 1, lit walls have no dark strip along the floor at their foot, the shadows lie on the same side of walls as the soft darker areas you see with r_shadows 0, and your own shadow points the same way.
+- Surf stage 1 into 2 with r_shadows_mapsun 1: the rooms ahead should already show their shadows instead of them fading in about 1500 units in front of you. Say if the shadow near your feet looks blurrier than before (the nearest shadow detail is now 0.3 units a texel, was 0.08-0.23).
+
 ## P2471/P2472 — first-person stick in front, Ice aura on the robot (next update: client engine and csprogs)
 
 - On Vulkan (your usual settings), hold the bat (then the long stick and the lance) in first person and look through a zone box with `zone_fill 1`, a glowing sprite, glass and a see-through map part: the stick should always show in front of them, at the same size and place as before. Swing it into a wall: it shows in front of the wall, like a gun.
