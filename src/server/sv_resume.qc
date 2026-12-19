@@ -48,6 +48,7 @@ entity  rec_ms_owner;   // one copy per lobby: the first fgets reads the whole f
 // ms.txt, read by SV_MsReadMeta and consumed in the same call.
 float  ms_ticks, ms_seg, ms_segs, ms_track, ms_leg, ms_sess, ms_day, ms_tickrate;
 float  ms_maxvel;               // P841: -1 = a slot written before the cap was recorded
+float  ms_bvcss;                // P2484: -1 = a slot written before the booster rule was recorded
 float  ms_lines, ms_bytes, ms_n, ms_padn, ms_cp, ms_in, ms_pk, ms_warp, ms_ride;
 float ms_views, ms_parks;
 float ms_utcday, ms_utcsec, ms_utcbad, ms_gap;
@@ -175,6 +176,7 @@ void(entity e, float ticks, string why, string mode, float bytes, string dg) SV_
 	fputs(f, sprintf("zonerule %d %d %d\n", run_t_swept, run_t_hull, run_t_hulllive));
 	fputs(f, sprintf("tickrate %.9g\n", run_t_tick));
 	fputs(f, sprintf("maxvel %.9g\n", cvar("sv_maxvelocity")));     // P841
+	fputs(f, sprintf("bvcss %g\n", vbsp_bvcss));     // P2484
 	fputs(f, sprintf("rec %s\n", mode));
 	fputs(f, sprintf("recbytes %d\n", bytes));
 	if (strlen(dg))
@@ -202,6 +204,7 @@ float(string path) SV_MsReadMeta =
 
 	ms_ticks = ms_seg = ms_segs = ms_track = ms_leg = ms_sess = ms_day = ms_tickrate = 0;
 	ms_maxvel = -1;
+	ms_bvcss = -1;
 	ms_lines = ms_n = ms_padn = ms_cp = ms_in = ms_pk = ms_warp = ms_ride = 0;
 	ms_views = ms_parks = 0;
 	ms_utcday = -1; ms_utcsec = ms_utcbad = 0;
@@ -242,6 +245,7 @@ float(string path) SV_MsReadMeta =
 		else if (k == "zonecrc")   ms_zonecrc = argv(1);
 		else if (k == "tickrate")  ms_tickrate = stof(argv(1));
 		else if (k == "maxvel")    ms_maxvel = stof(argv(1));
+		else if (k == "bvcss")     ms_bvcss = stof(argv(1));
 		else if (k == "rec")       ms_rec = argv(1);
 		else if (k == "recbytes")  ms_bytes = stof(argv(1));
 		else if (k == "runid")     ms_rid = argv(1);
@@ -343,6 +347,11 @@ string() SV_MsStale =
 		ms_maxvel = SV_MapCfgFloat("sv_maxvelocity", 3500);
 	if (fabs(ms_maxvel - cvar("sv_maxvelocity")) > 0.001)
 		return "the speed cap changed";
+	// P2484: the booster pay rule; a slot from before it was recorded ran map rule 0 (P2478 or older).
+	if (ms_bvcss < 0)
+		ms_bvcss = 0;
+	if (ms_bvcss != vbsp_bvcss)
+		return "the booster rule changed";
 	days = cvar("run_resume_days");
 	if (days > 0)
 	if (ms_day > 0)

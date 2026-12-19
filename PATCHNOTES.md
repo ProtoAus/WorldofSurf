@@ -21,6 +21,11 @@
 
 ## next
 
+### P2484 Boosters on KSF's maps push as hard as on KSF
+- Booster pads on CS:S maps that were never ported to Momentum (about 260 with boosters, like surf_prosurf_css and KSF's own maps) now push 0.75 percent harder, as on KSF: surf_prosurf_css bonus 4 gives 2015, not 2000.
+- On maps ported from CS:S every booster now pushes as on KSF, not only the ones Momentum's tools changed. Maps made for Momentum, like bhop_ceaseless, are unchanged.
+- A run you paused on a map whose boosters changed cannot be continued after this update: it is dropped when you come back, as after a speed cap change.
+
 ### P2483 Progress lists put the maps you have started first
 - In Stats > Progress and the Maps table, a filter such as Stages left now lists first the maps you have already done some of that kind on, the most complete first, then the rest.
 

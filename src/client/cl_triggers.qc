@@ -1274,8 +1274,9 @@ void(float i, float ev, float seq) TG_IOFireEv =
 			{
 				// P2478: the engine stores bvset / (1 + tick/2); a ported row's carrier stays whole,
 				// as the server's SV_IOAddOutput keeps it, so the cash-out pays CS:S's 2015 for 2000.
+				// P2484: so does every row on a map the server says is CS:S's (SV_BvCssMap).
 				predmove_bvset = io_bv[o];
-				if (io_bvcs[o])
+				if (io_bvcs[o] || serverkeyfloat("fs_bvcss"))
 				{
 					cs = serverkeyfloat("pm_ticrate");
 					predmove_bvset = predmove_bvset * (1 + ((cs > 0) ? cs : PM_TICK) * 0.5);

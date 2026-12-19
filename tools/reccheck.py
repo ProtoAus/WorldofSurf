@@ -318,6 +318,7 @@ HEAD_V9 = HEAD_V8 | {"pmpin", "nonce", "proprule", "movebnd", "holdclock", "view
                      "contexts",    # Patch 1036, additive
                      "filtermatch", # Patch 1367, additive
                      "zonefilter",  # P2364, additive: zone filternames gated crossings
+                     "bvcss",       # P2484, additive: boosters paid CS:S's scale map-wide
                      "bhopdoors",   # P1596, additive
                      "startrule",   # Patch 1371, additive
                      "gamemode",   # Patch 1371, additive

@@ -61,6 +61,11 @@
 - Click into the chat field, move the pointer over the messages and type a line: every letter arrives (they were dropped before).
 - In a tournament room, the room chat scrolls with the wheel; drag across two rows of it and right-click to copy.
 
+## P2484 — boosters on KSF's own maps push as on KSF (next lobby deploy and next update)
+
+- surf_prosurf_css bonus 4 (!b 4): hop into the pad at the end of the start box. The speedometer just after it should read your approach speed plus about 2015 (2000 before), the same as surf_prosurf's bonus 4 now. The console's `serverinfo` shows `fs_bvcss 1` there.
+- bhop_ceaseless: the pads should feel exactly as before, and `serverinfo` shows `fs_bvcss 0`.
+
 ## P2478 — boosters ported from CS:S push as hard as on KSF (next lobby deploy and next update)
 
 - surf_prosurf bonus 4: hop into the pad at the end of the start box and jump. The speedometer just after the launch should read about 2365 (your approach speed plus 2015), where it read about 2350 before; KSF's record replays (r21127 hunter, r21128) read 2366-2368 there. It should feel the same as before otherwise: the boost still comes just after your jump.

@@ -1917,6 +1917,10 @@ float(entity f, entity act) SV_CtxFilter =
 
 .float vbsp_fx_init;            // P1433: env_steam's InitialState (the key's case varies, so caught here)
 .float vbsp_ported;             // P2478: `_ported_by_tools`, Momentum's port of a CS:S entity (SV_IOAddOutput)
+float  vbsp_map_ported;         // P2484: an entity of this map has it (SV_EntityReset clears)
+float  vbsp_map_bvout;          // P2484: an output of this map mentions basevelocity (SV_EntityReset clears)
+float  vbsp_bvcss;              // P2484: every AddOutput basevelocity here pays CS:S's (1 + tick/2) (SV_BvCssMap)
+string vbsp_bvcss_why;          // P2484: which test decided it, for the rec header (constants only)
 
 void(string key, string value) ED_ParseUnknownEpair =
 {
@@ -1941,7 +1945,13 @@ void(string key, string value) ED_ParseUnknownEpair =
 	}
 	if (!strcasecmp(key, "entitytemplate")) { self.tpl_maker = strcat(value); return; }
 	if (!strcasecmp(key, "initialstate")) { self.vbsp_fx_init = stof(value); return; }     // P1433: env_steam
-	if (!strcasecmp(key, "ported_by_tools")) { self.vbsp_ported = stof(value); return; }   // P2478: SV_BadField drops the '_'
+	if (!strcasecmp(key, "ported_by_tools"))    // P2478: SV_BadField drops the '_'
+	{
+		self.vbsp_ported = stof(value);
+		if (self.vbsp_ported)
+			vbsp_map_ported = 1;
+		return;
+	}
 
 	if (substring(key, 0, 2) == "On" || strstrofs(VBSP_GUI_OUTPUTS, strcat("\n", strtolower(key), "\n"), 0) >= 0)
 	{
@@ -1959,6 +1969,9 @@ void(string key, string value) ED_ParseUnknownEpair =
 			return;
 		}
 		self.vbsp_io_rawn = self.vbsp_io_rawn + 1;
+		if (!vbsp_map_bvout)
+		if (strstrofs(strtolower(value), "basevelocity", 0) >= 0)
+			vbsp_map_bvout = 1;     // P2484: SV_BvCssMap's rule can only matter here
 
 		// A newline cannot occur inside a VBSP keyvalue (the lump is
 		// line-structured and the parser would have split there), and neither
@@ -2315,6 +2328,46 @@ void(string fields) SV_LateStash =
 	remove(self);
 };
 
+// P2484: a CS:S map pays as KSF does on every booster: Momentum's port of one, or a v19/v20 BSP (what CS:S loads)
+// that Momentum's catalogue does not list (serverinfo maptiersrc rank/sugg: the engine's trusted data/mapmeta.txt
+// read, P841) with KSF's tier (ksf) or a CS:S team spawn. Library census, 723 maps with such outputs: all 236
+// KSF-only builds, none of the 85 unported Momentum ones (ENGINE_PATCHES.md Patch 2484).
+float() SV_BvCssMap =
+{
+	local float v;
+	local string ts;
+
+	// No booster, nothing to pay: 0, so a parked run here never reads the rule as changed (sv_resume.qc).
+	vbsp_bvcss_why = "nobv";
+	if (!vbsp_map_bvout)
+		return FALSE;
+	vbsp_bvcss_why = "port";
+	if (vbsp_map_ported)
+		return TRUE;
+	// hl2_bspversion is the last VBSP this process parsed: a Quake 1 map (also "") can read a stale 20, and then
+	// fails every test below (no catalogue row, no team spawn).
+	vbsp_bvcss_why = "ver";
+	if (strcmp(infokey(world, "*bspversion"), ""))
+		return FALSE;
+	v = cvar("hl2_bspversion");
+	if (v != 19 && v != 20)
+		return FALSE;
+	ts = infokey(world, "maptiersrc");
+	vbsp_bvcss_why = "ksf";
+	if (!strcmp(ts, "ksf"))
+		return TRUE;
+	vbsp_bvcss_why = "mom";
+	if (!strcmp(ts, "rank") || !strcmp(ts, "sugg"))
+		return FALSE;
+	vbsp_bvcss_why = "team";
+	if (find(world, classname, "info_player_terrorist"))
+		return TRUE;
+	if (find(world, classname, "info_player_counterterrorist"))
+		return TRUE;
+	vbsp_bvcss_why = "none";
+	return FALSE;
+};
+
 void() SV_LateSpawnAll =
 {
 	local float i, j, n, ntok, fld, last;
@@ -2324,6 +2377,10 @@ void() SV_LateSpawnAll =
 	if (!find(world, classname, "info_player_counterterrorist"))
 	if (find(world, classname, "info_player_terrorist"))
 		vbsp_map_team = 2;
+	vbsp_bvcss = SV_BvCssMap();
+	forceinfokey(world, "fs_bvcss", vbsp_bvcss ? "1" : "0");    // the client mirror pays the same (cl_triggers.qc)
+	dprint(sprintf("boosters: CS:S pay %g (%s; bsp v%g, maptiersrc '%s')\n", vbsp_bvcss, vbsp_bvcss_why,
+	               cvar("hl2_bspversion"), infokey(world, "maptiersrc")));
 
 	// The numbering the physent digest of older recordings depends on: an arm compares it.
 	last = 0;
@@ -3116,7 +3173,8 @@ void(entity t, string param) SV_IOAddOutput =
 	  1200 and 1250 (data/momentum/bhop_ceaseless/main, vz less 8 of gravity), so Patch 1025
 	  divides the cash-out's (1 + tick/2) out, as SV_IOAddSpeed does.
 	  P2478: except on an entity Momentum's tools ported from CS:S (`_ported_by_tools`), which pays
-	  as CS:S does, the KSF demos' 2015.0 for `2000 0 0` (ENGINE_PATCHES.md Patch 2478).
+	  as CS:S does, the KSF demos' 2015.0 for `2000 0 0` (ENGINE_PATCHES.md Patch 2478); P2484: and
+	  on every output of a CS:S map (SV_BvCssMap).
 
 	  IT IS A SET OF ALL THREE COMPONENTS, never an add: Source's
 	  UTIL_StringToVector (util_shared.cpp:916-946) parses up to three floats
@@ -3148,7 +3206,7 @@ void(entity t, string param) SV_IOAddOutput =
 			t.run_basevel = [stof(argv(0)), 0, 0];
 		else
 			return;
-		if (!vbsp_io_src.vbsp_ported)
+		if (!(vbsp_io_src.vbsp_ported || vbsp_bvcss))
 			t.run_basevel = t.run_basevel * (1 / (1 + run_bv_tick * 0.5));     // Patch 1025, above
 		// Price the final stored value, not the authored pre-scale vector.
 		if (t.run_basevel != beforevel)
@@ -8460,6 +8518,9 @@ void() SV_EntityReset =
 {
 	SV_LodyReset();
 	vbsp_entfire_map = FALSE;                       // P1256
+	vbsp_map_ported = world.vbsp_ported ? 1 : 0;    // P2484: worldspawn's own keys are already read
+	vbsp_bvcss = vbsp_map_bvout = 0;
+	vbsp_bvcss_why = "";
 	vbsp_ml_head = world;                           // Patch 882: it would hold the last map's edicts
 	vbsp_prop_n = vbsp_prop_solid_n = vbsp_prop_scaled_n = vbsp_prop_dropped_n = 0;
 	vbsp_prop_anim_n = 0;

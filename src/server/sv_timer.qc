@@ -3548,6 +3548,15 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
                             (vbsp_entity_io on); the verifier's scan does not.  Absent or 0:
                             every crossing counted (surf_monolith's bonus ends could be reached
                             past the route).
+    bvcss <0|1> <why>       P2484.  1: every AddOutput basevelocity on this map paid CS:S's
+                            (1 + tick/2), as KSF does; 0 or absent: only `_ported_by_tools`
+                            entities did (P2478; none before it).  <why> is SV_BvCssMap's deciding
+                            test, in order: nobv (no output mentions basevelocity: 0), port (an
+                            entity has `_ported_by_tools`: 1), ver (not
+                            a v19/v20 Source BSP: 0), ksf (serverinfo maptiersrc ksf: 1), mom
+                            (maptiersrc rank or sugg: 0), team (an info_player_terrorist or
+                            _counterterrorist: 1), none (0).  maptiersrc is this server's
+                            data/mapmeta.txt row.  The `ride` lines carry what was paid either way.
     softbarrier 0|1         P2305.  trigger_softbarrier brakes as CS:GO's
                             CTriggerSoftBarrier, once per mover tick, each brake a
                             `speed` warp: 1 when the run started with Momentum
@@ -6591,6 +6600,7 @@ void(entity e) SV_RecOpen =
 	SV_RecPut(e, strcat("contexts ", (vbsp_ctx_on && vbsp_io_on) ? "1" : "0"));     // Patch 1036, additive
 	SV_RecPut(e, "filtermatch 1");     // Patch 1367, additive
 	SV_RecPut(e, strcat("zonefilter ", vbsp_io_on ? "1" : "0"));     // P2364, additive
+	SV_RecPut(e, sprintf("bvcss %g %s", vbsp_bvcss, vbsp_bvcss_why));     // P2484, additive
 	SV_RecPut(e, "bhopdoors 1");       // P1596, additive
 	SV_RecPut(e, strcat("startrule ", run_t_bhopjump ? "jump" : "leave"));     // Patch 1371, additive
 	SV_RecPut(e, strcat("gamemode ", serverkey("gamemode") != "" ? serverkey("gamemode") : "-"));     // Patch 1371, additive
