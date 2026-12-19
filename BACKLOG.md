@@ -2,6 +2,8 @@
 
 ## 0.2.1 release follow-up (19 Dec 2026)
 - tools/seed_release_assets.py seeds every ship-glob file of the predecessor archive that is not tracked now, so a file a patch deleted comes back from the archive: P2448's two gfx/winter/surf_colin_blaster_69000 files (one un-ignored, which stopped the seed). 0.2.1 dropped the stale negation and deleted both after seeding; the seeder should skip paths tracked at the predecessor's source commit.
+- roll.py's last check (protected player files unchanged) failed on the 0.2.1 swap: restarting lobby 5 disconnected its player, and Ar2_Close removed that connection's archive scratch (data/parts/p1568-archive-27550-*). 0.2.1's roll.py skips that scratch (rel0201-cc artifacts); carry the skip into the next roll.py.
+- Win64 build: one compiler warning more than 0.2.0, from an engine change in fc021d9d3..88f30e4c5: engine/common/mathlib.h 'error2' is used uninitialized (-Wuninitialized).
 
 ## Gun portal floor after P2466 (19 Dec 2026)
 - A floor-level gun portal sits with its oval's bottom 8 units above the floor, and its walkable throat floor is that 8 units lower (PM_ContactBoxHeight's `+ 8`, PG_WalkAlign's `PG_HH + 8`). Walking is level since P2466, but your feet pass through the strip of wall under the oval, and on a high exit you stand 8 units below its visible lip. A flush lip means centre = floor + PG_HH and a throat floor at the oval's bottom: a new Source mover version for gun portals, a QC switch on pm_sourceversion, and the reader's mover list. Falsifier: a floor-level shot's oval bottom equals the floor and the crossing still lands at sill + 1/32 both ways.
@@ -39,6 +41,7 @@ P2462 closed P2455's list: loss falsifier, early teleports, CS16 parts, filter c
 - tasupd accepts a `tickrate` within 1e-6 of 0.015, so the replay's own time readout can differ from the board's by up to ~0.1 s on a 25-minute run (display only; the board uses tasupd's ticks).
 - While a player's fastest shown upload has a row parked by a ban or boardarchive (or set aside by surfd), plan returns `skipped` for the course, so their slower uploads are not filed on the live board meanwhile (only that player's own slot).
 - tasindex files an upload onto an archived map's empty live board (boardarchive), as since P1806. Restore then needs `--park-live-as`, which parks the upload's row: it is skipped from then on, while the restored (maybe slower) lobby row stands, until the upload changes.
+- --recheck edge cases from review round 14 (none met on the live upgrade, 19 Dec 11:20Z: no sweep, unreadable or refused lines): an unnamed copy the sweep cannot remove (unlink fails, a leg dir it cannot list, a symlinked dir) leaves exit 0 and a later pass trusts it by sha (count sweep failures as `unchecked`); a replays row naming its sha in another spelling is skipped silently (check the bytes, mark sha256(data)); a missing copy (ENOENT) counts as unchecked though nothing can trust it (skip ENOENT); a dry run cannot see a mark directory it could not write. Rollback to 219de021 also lets a refused upload stand over a slower lobby run filed later.
 
 ## P2459 lobby TAS replays -- what it leaves (19 Dec 2026)
 - DONE P2461 (Lex: "the fastest one should win"): tasindex.plan lets the faster time hold the slot.
