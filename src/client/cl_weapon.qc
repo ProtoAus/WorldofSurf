@@ -1082,8 +1082,8 @@ void(float w, float seq) WP_Stick =
 	if (seq != wp_sequence)
 	{
 		wp_sequence = seq;
-		if (wp_echo && cltime - wp_swingat < WP_SwingWindow()) wp_echo = 0;     // P2500: the echo of the swing drawn on the click
-		else wp_animat = cltime;
+		if (!(wp_echo && cltime - wp_swingat < WP_SwingWindow())) wp_animat = cltime;     // P2500: else the echo of the swing drawn on the click
+		wp_echo = 0;
 		wp_shots += 1;
 	}
 	if (cvar("r_drawviewmodel") <= 0) return;
@@ -1779,7 +1779,7 @@ void() WP_SwingInputFrame =
 	w = getstatf(STAT_ACTIVEWEAPON);
 	if (w != wp_pweapon) { wp_pweapon = w; wp_pnext = max(wp_pnext, cltime + 0.2); }    // sv_player.qc's draw delay
 	if (wp_echo) if (floor(VM_Event() / 8) == wp_swingseq) if (cltime - wp_swingat > WP_SwingWindow()) WP_SwingCancel();
-	if (!Stick_IsWeapon(w)) return;
+	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active()) return;
 	b0 = input_buttons & 1;
 	b3 = (input_buttons & 4) != 0;
 	if (!b0 && !b3) return;
