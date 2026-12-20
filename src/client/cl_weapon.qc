@@ -846,7 +846,8 @@ void(entity e) Stick_Doppler =
 };
 
 // pointsound has no pitch: sound() from an emitter placed at the contact, held
-// (stick_until) while its sound plays, since a followed sound moves with it.
+// (stick_until) while its sound plays, since a followed sound moves with it. One
+// fixed channel each: when all are busy, the reused one cuts its old sound off.
 void(vector pos, string samp, float vol, float atten, float pitch, float length) Stick_Play =
 {
 	local entity e;
@@ -861,10 +862,10 @@ void(vector pos, string samp, float vol, float atten, float pitch, float length)
 	e.stick_pitch = pitch;
 	e.stick_until = cltime + length / pitch;
 	Stick_Doppler(e);
-	sound(e, CHAN_AUTO, samp, vol, atten, rint(pitch * 100), SOUNDFLAG_FOLLOW);
+	sound(e, CHAN_ITEM, samp, vol, atten, rint(pitch * 100), SOUNDFLAG_FOLLOW);
 };
 
-// Each frame after the camera is final (cl_main.qc, beside SurfSfx_Frame).
+// Each frame, once the main view's camera is final (cl_main.qc, before renderscene).
 void() Stick_SoundFrame =
 {
 	local float i;

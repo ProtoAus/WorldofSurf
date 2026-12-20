@@ -2583,7 +2583,6 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Snds_Frame();
 	GA_Frame();                    // actual local body, after camera/body capture
 	SurfSfx_Frame(notmenu && !worldonly && !jargonview);   // P2474: a video with its HUD hidden keeps them
-	Stick_SoundFrame();            // P2488: hit sounds keep their pitch under s_doppler
 	Noclip_Frame();                // P2227: a resting wheel's noclip speed
 	MA_Frame(notmenu);              // same body, bounded local audio only
 
@@ -2622,6 +2621,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	pg_keepnear = (!worldonly && !hud_external_view && notmenu && !cleanview) ? PG_BeginNearView() : 0;
 	QP_ReportCrashView();
 	CL_SpeedBlurFrame(liveview, !worldonly && !hud_external_view && !jargonview);    // P2276
+	Stick_SoundFrame();             // P2488: after every camera setter (TASOptViz_Cam, Tour_ChampCam): the listener is this view
 	renderscene();
 	if (!worldonly) Inv_GlowPass(TRUE); // reconstruct with the scene's actual projection
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
