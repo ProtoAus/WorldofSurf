@@ -21,6 +21,10 @@
 
 ## next
 
+### P2514 The final knockout camera replays the second before it
+- At the end of a round the final knockout camera first replays the last second before the knockout, framed side on to the hitter and the player they hit, then shows the knocked-out player as before.
+- The camera moves smoothly: it draws up to 60 times a second instead of 30, eases between the replay and the live view, and no longer jumps when a wall comes between it and the player.
+
 ### P2513 Missed tosses land where you can pick them up, and two balls a round
 - A baseball toss you do not hit now drops where it meets the floor and lands there. Before, it fell on through the floor and was lost under the map. On your screen it drops at once, without a jump.
 - Each player now starts a Battle Surf round with two baseballs.
