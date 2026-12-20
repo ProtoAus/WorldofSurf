@@ -758,6 +758,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_weapon_muzzleflash", "Show the flash when you fire. 0 off, 1 on.");
 	cvar_setdescription("cl_knife_model", "Which knife model you use. Pick it in the weapon menu.");
 	cvar_setdescription("cl_knife_equipped", "Set by the game; leave it alone. Remembers if you had the knife out.");
+	cvar_setdescription("cl_knife_auto", "Take your knife out on every map you join. 0 only when you equip it, 1 every map.");
 	cvar_setdescription("cl_wshop_guns", "Which guns use workshop models. Pick them in the weapon menu.");
 	cvar_setdescription("viewmodel_offset_x", "Move the weapon sideways in your view. Negative left, positive right. CS:GO models only.");
 	cvar_setdescription("viewmodel_offset_y", "Move the weapon forward or back in your view. CS:GO models only.");

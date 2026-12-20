@@ -223,6 +223,8 @@ void(vector scr) RouteEdit_DrawHint =
 	Font_Set(f0);
 };
 
+void() TOV_Lost = { tov_shader = 0; };
+
 void() TASOptViz_Draw =
 {
 	local float i, j, age, a, n;

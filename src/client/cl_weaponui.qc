@@ -521,8 +521,12 @@ void(vector scr) WPU_Draw =
 	arms = cvar("cl_knife_arms") ? KCAT_LocalHands() : -1;
 	box = [width - tsz * 7, row, 0];
 	sui_text(at + [0, (row - tsz) * 0.5, 0], [tsz, tsz], "Knife", SUI_THEME_DIM, 1, 0);
-	if (WPU_ChoiceChip("wpu_knife", at + [tsz * 7, 0, 0], box, strcat(WPU_OptionLabel(kind), "  v"), tsz, wpu_drop == 1))
+	if (WPU_ChoiceChip("wpu_knife", at + [tsz * 7, 0, 0], box - [tsz * 8, 0, 0], strcat(WPU_OptionLabel(kind), "  v"), tsz, wpu_drop == 1))
 		{ wpu_drop = (wpu_drop == 1) ? 0 : 1; wpu_page = 0; }
+	// P2517: the knife comes out on its own only with this on
+	if (WPU_ChoiceChip("wpu_knifeauto", at + [width - tsz * 7.5, 0, 0], [tsz * 7.5, row, 0], "Every map", tsz, cvar("cl_knife_auto") > 0))
+		localcmd(sprintf("seta cl_knife_auto %g\n", cvar("cl_knife_auto") > 0 ? 0 : 1));
+	sui_tooltip_for("wpu_knifeauto", "Take the knife out on every map you join. Off: only when you equip it.", sc);
 	if (wpu_drop == 1) pop = at + [tsz * 7, row + 4, 0];
 	at_y += tsz * 2.5;
 	if (!wpu_tab)
@@ -799,6 +803,13 @@ float() WPU_Command =
 	else if (wpu_open) WPU_Close();
 	else WPU_Open();
 	return TRUE;
+};
+
+// CSQC_RendererRestarted: the knife's skin rules name materials the restart freed (drawn as the checker).
+void() WPU_Lost =
+{
+	wpu_skinstate = wpu_rows[0] = wpu_rows[1] = -1;
+	shaderforname("knife_hidden", "{\nsurfaceparm nodraw\n}\n");
 };
 
 void() WPU_Register =

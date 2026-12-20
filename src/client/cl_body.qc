@@ -137,6 +137,9 @@ float() Body_TickRate =
 	return t;
 };
 
+// CSQC_RendererRestarted: the handle names another shader after a restart; Body_ReadCvars makes it again.
+void() Body_FadeLost = { pb_fadeshader = 0; };
+
 void() Body_ReadCvars =
 {
 	pb_cv_delay   = cvar("cl_body_delay");

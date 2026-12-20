@@ -6,7 +6,9 @@
 
 float() Online_NextReq;
 void() RampWear_Load;
+void() RampWear_Register;
 string rw_map, rw_shader, rw_texture;
+float rw_modern;
 float rw_n, rw_ntri, rw_lift, rw_alloc, rw_imgw, rw_imgh;
 vector *rw_cen;
 vector *rw_pos;
@@ -353,10 +355,18 @@ void() RampWear_Load =
 	fh = fopen("glsl/ftesurf_rampwear_v2.glsl", FILE_READ); modern = (fh >= 0); if (modern) fclose(fh);
 	rw_shader = strzone(sprintf("ftesurf_rampwear_%s/%s/%s", modern ? "v2_close" : "legacy_close", mname, substring(hash, 0, 16)));
 	strunzone(hash);
-	shaderforname(rw_shader, sprintf("{\npolygonoffset 1\nnomipmaps\nnopicmip\nsort decal\n{\nprogram %s\nblendfunc %s\nclampmap $nosrgb:%s\nrgbgen exactvertex\nalphagen vertex\n}\n}\n",
-	              modern ? "ftesurf_rampwear_v2" : "ftesurf_rampwear",
-	              modern ? "gl_dst_color gl_src_color" : "gl_dst_color gl_zero", rw_texture));
+	rw_modern = modern;
+	RampWear_Register();
 	print(sprintf("rampwear: %s, %g surfaces, %g triangles, real lift %.3f units\n", mname, rw_n, rw_ntri, rw_lift));
+};
+
+// Also from CSQC_RendererRestarted: the restart freed the material, and the wear drew as the missing-texture checker.
+void() RampWear_Register =
+{
+	if (rw_shader == "") return;
+	shaderforname(rw_shader, sprintf("{\npolygonoffset 1\nnomipmaps\nnopicmip\nsort decal\n{\nprogram %s\nblendfunc %s\nclampmap $nosrgb:%s\nrgbgen exactvertex\nalphagen vertex\n}\n}\n",
+	              rw_modern ? "ftesurf_rampwear_v2" : "ftesurf_rampwear",
+	              rw_modern ? "gl_dst_color gl_src_color" : "gl_dst_color gl_zero", rw_texture));
 };
 
 void() RampWear_Frame =

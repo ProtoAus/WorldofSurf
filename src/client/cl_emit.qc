@@ -4773,6 +4773,13 @@ void() Emit_LoadFromWorld =
 	Emit_LoadForMap();
 };
 
+// CSQC_RendererRestarted: the restart freed every r_part effect and material defined here, so
+// Emit_Frame's latch reloads the map's emitters (98 particle types before a switch, 38 after).
+void() Emit_Lost =
+{
+	vbsp_em_map = "";
+};
+
 /*
 ===========================================================================
   Emitting

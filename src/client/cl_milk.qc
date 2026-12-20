@@ -175,6 +175,10 @@ void() MilkSky_WorldLoaded =
 		localcmd("r_skybox milk\n");
 };
 
+void() CF_Lost;
+void() WP_Lost;
+void() WPU_Lost;
+void() TOV_Lost;
 void(string rendererdescription) CSQC_RendererRestarted =
 {
 	cl_scene_worldonly = FALSE;
@@ -198,6 +202,10 @@ void(string rendererdescription) CSQC_RendererRestarted =
 	Snow_Lost();                    // P1286: the map's snow shader
 	Winter_Load();                  // Reload map decorations and mist after vid_restart
 	Weather_Load();                 // same cold path, also replaces sky/ice force-shader handles
+	// P2515: materials, effects and handles that were made once and then drawn by a freed name
+	RM_Lost(); RM_LegsLost(); RampWear_Register(); Emit_Lost(); CF_Lost(); TOV_Lost();
+	Portal_Lost(); PG_Lost(); WP_Lost(); WPU_Lost(); Body_FadeLost();
+	localcmd("exec particles/ftesurf_avatar.cfg\n");      // CSQC_WorldLoaded's 60 effects; only Emit_Lost's 38 came back
 };
 
 // P1235: before clearscene.  A 2D draw into a target leaves the scene time on realtime

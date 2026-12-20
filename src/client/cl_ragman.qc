@@ -255,6 +255,14 @@ void() RM_GearMaterial =
 	if (QP_Exists("models/ragman/board.png")) rm_board_ready = shaderforname(RM_BOARD, sprintf(shader, "models/ragman/board.png"));
 };
 
+// CSQC_RendererRestarted: the restart freed them, and R_BeginPolygon by name then drew the missing-texture checker.
+void() RM_Lost =
+{
+	if (!rm_gear_ready) return;
+	rm_gear_ready = rm_wire_ready = rm_board_ready = 0;
+	RM_GearMaterial();
+};
+
 // Drag caps lateral travel. Estimate the landing height below the arc and
 // solve z = vz*t - 64*t*t once, so long fades leave the cog in sight.
 float(vector start, vector v) RM_Landing =

@@ -52,7 +52,8 @@ void(float saved_enabled) WP_AccountKnifeReady =
 	if (wp_explicitchoice) return;
 	if (cvar("cl_knife_equipped") < 0 && saved_enabled)
 		cvar_set("cl_knife_equipped", "1");
-	wp_restoreknife = (cvar("cl_knife_equipped") == 1);
+	// P2517: only with "Every map" on; an explicit equip (WP_EquipKnife) still holds for its map.
+	wp_restoreknife = (cvar("cl_knife_equipped") == 1 && cvar("cl_knife_auto") > 0);
 };
 
 void() WP_Drop =
@@ -89,6 +90,7 @@ void() WP_Register =
 	registercvar("cl_weapon_impacts", "1", CVAR_ARCHIVE);
 	registercvar("cl_knife_model", "0", CVAR_ARCHIVE);
 	registercvar("cl_knife_equipped", "-1", CVAR_ARCHIVE);
+	registercvar("cl_knife_auto", "0", CVAR_ARCHIVE);	// P2517: Lex, 21 Dec: no knife by default
 	registercvar("cl_wshop_guns", "0", CVAR_ARCHIVE);   // CS:GO model per gun: FS_WEAPON_USP|SCOUT|GLOCK bits
 	// viewmodel_offset_*: CS:GO's own names and desktop defaults (right, forward, up); CS:GO models only.
 	registercvar("viewmodel_offset_x", "1", CVAR_ARCHIVE);
@@ -468,6 +470,17 @@ vector() WP_MuzzlePoint =
 
 // CS:S sprites/muzzleflash4 points at effects/muzzleflash4. Share the
 // mounted artwork, not the viewmodel transform or its depth override.
+float() WP_FlashShader =
+{
+	return shaderforname("ftesurf/muzzleflash", "{\nprogram default2d\nsort additive\ncull none\n{ map materials/effects/muzzleflash4.vtf\nblendfunc add\nrgbgen entity\nalphagen entity\n}\n}\n");
+};
+
+// CSQC_RendererRestarted: a .forceshader handle from before the restart names another shader.
+void() WP_Lost =
+{
+	if (wp_flashent) wp_flashent.forceshader = WP_FlashShader();
+};
+
 void(vector org, float size, float roll, float fade, float flags) WP_DrawFlash =
 {
 	if (!wp_flashent)
@@ -481,7 +494,7 @@ void(vector org, float size, float roll, float fade, float flags) WP_DrawFlash =
 		wp_flashent = spawn();
 		precache_model("models/ftesurf/muzzle.md3");
 		setmodel(wp_flashent, "models/ftesurf/muzzle.md3");
-		wp_flashent.forceshader = shaderforname("ftesurf/muzzleflash", "{\nprogram default2d\nsort additive\ncull none\n{ map materials/effects/muzzleflash4.vtf\nblendfunc add\nrgbgen entity\nalphagen entity\n}\n}\n");
+		wp_flashent.forceshader = WP_FlashShader();
 	}
 	wp_flashent.origin = org;
 	wp_flashent.angles = [0, 0, roll];
@@ -768,7 +781,7 @@ void(vector a, vector b, vector edge, float radius, vector tint, float alpha) St
 		x = i == 0 ? -1 : (i == 1 ? -0.55 : 0.45);
 		y = i == 0 ? -0.55 : (i == 1 ? 0.45 : 1);
 		colour = tint * (i == 0 ? 0.48 : (i == 1 ? 1 : 0.72));
-		R_BeginPolygon("", DRAWFLAG_TWOSIDED | wp_stickflags);
+		R_BeginPolygon(wp_stickshader, DRAWFLAG_TWOSIDED | wp_stickflags);	// P2522: the aura's mask in Inv_GlowPass
 		R_PolygonVertex(a + edge * x, '0 0 0', colour, alpha);
 		R_PolygonVertex(a + edge * y, '0 0 0', colour, alpha);
 		R_PolygonVertex(b + edge * (radius * y), '0 0 0', colour, alpha);

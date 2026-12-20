@@ -882,6 +882,16 @@ void(entity e) Xmas_HatQuake =
 	xh_wear.alpha = (e.alpha > 0) ? e.alpha : 1;
 	xh_wear.renderflags = e.renderflags & ~QP_SWAPCOLORS;
 	addentity(xh_wear);
+	Inv_AuraPiece(xh_wear);	// P2522
+};
+
+// P2522: QP_SelfItems, in a third-person view: your own hat as QP_SelfFrame left it in xh_wear.
+void() Xmas_AuraSelfHat =
+{
+	if (!xh_wear) return;
+	inv_aurarec = TRUE;
+	Inv_AuraPiece(xh_wear);
+	inv_aurarec = FALSE;
 };
 
 vector(float slot) Xmas_HeadPos =

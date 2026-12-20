@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## Lex's play-test list after P2515-P2522 (21 Dec 2026)
+- Not reproduced: the white dashes on surf_kvas bonus 4's far platform edges (Lex's surf_kvas_000-002, OpenGL by the screenshot timing). VK and GL at the same spot, with and without ramp wear (Lex's downloaded atlas) and falling snow, drew none. Next: Lex's renderer and Christmas state when it shows.
+- Not looked at: "displacements inverted" at Lex's save 11 (surf_kvas, 0:07.6, E -4118, a tunnel with a blue swirl), about 4100 units below the WR route at that time. Needs the position (`viewpos` there); his saves are not read.
+- Adaptive sync failing after several VK/GL switches: not reproducible in the nested compositor; likely the P2515 heap corruption. Lex to re-check on a build with P2515.
+- Bat shadows: the bat, stick and lance are blended R_BeginPolygon bands (BEF_NOSHADOWS, not Vulkan sun casters). Casting needs a bat model (IQM/OBJ drawn with RF_USEAXIS, as rm_prop) or polygon casters in both renderers.
+- Player shadows at a distance: by design. The sun cascades reach 2048 units around the eye (fading from 70%, square, so farther on diagonals); on maps whose world does not cast, the throw fade keeps only what is near the surface below. r_shadows_cascade_dist trades reach for resolution.
+- P2516: SCR_RSShot (server snap, scr_allowsnap 0) still reads the backbuffer between frames on Vulkan; a lost device leaks a screenshot slot (8 max). P2520: hidcheck reads a held turn key's slowed frames as unmeasured; recording the scale in 'kt' would let it check them. P2522: the crown's mask is its full band (no alpha test); first-person viewmodels have no aura. P2519 awaits Lex's in-game check (no rig reaches a wall crash).
+
 ## Battle Surf play-test list after P2506-P2513 (20 Dec 2026)
 - Deploy: the lobby progs need the live lobby.cfg's `battle_balls 1` changed to 2 and `battle_knock 300` added (ftesurf/cfg/lobby/lobby.cfg has both); the code defaults are the same.
 - P2505 (engine b25b5890f, patch-2505) needs a client release. Its open ends: water that shares another plane's capture shows that plane's reflection (as sloped/wall world water already did); on Vulkan, rig screenshots after the first repeat the first image and frame-time dumps stop (rig only).

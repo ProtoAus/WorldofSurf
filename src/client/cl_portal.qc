@@ -29,7 +29,7 @@
 string vbsp_lpd_map;      // lazy-reload key, same idiom as vbsp_sky_mapname
 float  vbsp_lpd_shown;    // how many doors we built
 float  vbsp_lpd_held;     // ...and how many are name-holders with no aperture
-float  vbsp_lpd_shader;   // shaderforname handle, resolved once
+float  vbsp_lpd_shader;   // shaderforname handle, resolved per map and again by Portal_Lost
 
 // Patch 207: the stale-lump guard.  See Portal_Poll at the bottom of this file.
 string vbsp_lpd_sig;
@@ -594,6 +594,12 @@ void() Portal_Clear =
   to every door resolved after it -- surf_kitsune built 9 of its 18, which is
   exactly one per pair.
 */
+// CSQC_RendererRestarted: a handle from before the restart names another shader.
+void() Portal_Lost =
+{
+	if (vbsp_lpd_shader) vbsp_lpd_shader = shaderforname("ftesurf_portal");
+};
+
 void() Portal_LoadForMap =
 {
 	local string tok, key;

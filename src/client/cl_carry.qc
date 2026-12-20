@@ -444,6 +444,17 @@ void(entity e, float pitch) RM_Grip =
 	else if (thread) RM_Rotate(skel, rm_arm + 2, rm_arm + 1, side - u * (0.6 * turn), -f);
 };
 
+// P2522: a body whose player wears the aura (their own in a third-person view only, as QP_SelfItems draws it).
+float(entity e) Inv_AuraOn =
+{
+	local vector kit;
+	if (e == qp_self) { if (!hud_external_view) return FALSE; kit = Inv_Public(player_localnum); }
+	else if (e == qp_ghost) kit = Inv_Public(player_localnum);     // QP_DrawGhost gives it your aura
+	else if (e.pb_slot > 0) kit = Inv_Public(e.pb_slot - 1);
+	else return FALSE;
+	return kit_y > 0;
+};
+
 void(entity e) RM_ShowProp =
 {
 	local float w, size, tag;
@@ -459,7 +470,13 @@ void(entity e) RM_ShowProp =
 	{
 		// RM_SwingGrip's shaft, barrel lag included, in body axes.
 		f = v_forward * e.rm_shaft_x - v_right * e.rm_shaft_y + v_up * e.rm_shaft_z;
-		if (e != qp_self || qp_livecamera_dist) Stick_Draw(w, pos, f, 1, e.alpha);
+		if (e != qp_self || qp_livecamera_dist)
+		{
+			Stick_Draw(w, pos, f, 1, e.alpha);
+			inv_aurarec = Inv_AuraOn(e);	// P2522
+			Inv_AuraPoly(2, pos, f, '0 0 0', w, 0, 0);
+			inv_aurarec = FALSE;
+		}
 		v_forward = savef; v_right = saver; v_up = saveu;
 		return;
 	}
@@ -497,6 +514,9 @@ void(entity e) RM_ShowProp =
 	rm_prop.renderflags = RF_USEAXIS | (e.renderflags & RF_EXTERNALMODEL);
 	setorigin(rm_prop, pos + size * (f * offset_x + l * offset_y + u * offset_z));
 	v_forward = x * size; v_right = -y * size; v_up = z * size;
+	inv_aurarec = Inv_AuraOn(e);	// P2522: the knife, gun or portal gun with its axes
+	Inv_AuraPiece(rm_prop);
+	inv_aurarec = FALSE;
 	PG_AddBody(rm_prop, e, e == qp_self ? player_localnum + 1 : e.pb_slot);
 	if (cltime < e.rm_flash && w == e.qp_weapon && cvar("cl_weapon_muzzleflash") > 0)
 	{

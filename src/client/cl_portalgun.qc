@@ -18,6 +18,7 @@ entity(float which) PG_Access =
 	return world;
 };
 .float pg_open_shader, pg_closed_shader, pg_expand_at, pg_link_shader, pg_linked;
+.float pg_ringorange;       // P2515: the ring's colour, for PG_Lost
 
 #define PG_DRAW_BIAS 0.0625
 #define PG_EXIT_CLIP_BIAS 0.25
@@ -413,6 +414,20 @@ void() PG_DrawBackOutlines =
 		}
 };
 
+// CSQC_RendererRestarted: handles from before the restart name other shaders; PG_Read looks the rings up again.
+void() PG_Lost =
+{
+	local entity vis;
+	local string color;
+	for (vis = find(world, classname, "portalgun_view"); vis; vis = find(vis, classname, "portalgun_view"))
+	{	// at once: a portal that does not move gets no PG_Read to look them up again
+		vis.pg_link_shader = shaderforname("ftesurf_pg_link_default");
+		color = vis.pg_ringorange ? "orange" : "blue";
+		vis.pg_open_shader = shaderforname(vis.pg_kind ? strcat("ftesurf_pg_", color, "_open") : "ftesurf_pg_open_default");
+		vis.pg_closed_shader = shaderforname(vis.pg_kind ? strcat("ftesurf_pg_", color, "_closed") : "ftesurf_pg_closed_default");
+	}
+};
+
 entity(entity p, float orange, float ownerslot, float mineslot) PG_Read =
 {
 	local vector org, ang, extent, normal;
@@ -453,6 +468,7 @@ entity(entity p, float orange, float ownerslot, float mineslot) PG_Read =
 	// Retail gradients have baked blue/orange. Remote pairs need neutral rings.
 	PG_Assets();
 	retail = (ownerslot == player_localnum + 1 && pg_retail_ring);
+	vis.pg_ringorange = orange;
 	if (!vis.pg_open_shader || vis.pg_kind != retail)
 	{
 		vis.pg_kind = retail;

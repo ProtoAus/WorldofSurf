@@ -17,6 +17,12 @@ vector cf_org[CF_MAX], cf_vel[CF_MAX], cf_tint[CF_MAX];
 #define CF_VARIANTS 9
 float cf_shader[6], cf_markok[CF_VARIANTS], cf_mount;
 
+void() CF_Lost =
+{
+	local float i;
+	for (i = 0; i < 6; i += 1) cf_shader[i] = 0;
+};
+
 void() CF_Forget =
 {
 	local float i;

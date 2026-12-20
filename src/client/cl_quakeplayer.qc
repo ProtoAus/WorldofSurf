@@ -80,6 +80,8 @@ void(entity e, vector feet, vector normal, vector vel, float duck) House_Spawn;
 void(entity e) House_Frame;
 void(entity body, float outline, float hat, float duck, float santa) Inv_Draw;
 void(vector base, vector up, vector fwd, float rad, float tall, float hat, float alpha) Inv_CrownAt;
+float inv_aurarec;                  // P2522: cl_inventory.qc records what a queued aura wearer is drawn with
+void() Xmas_AuraSelfHat;            // cl_xmas.qc
 float(float slot) Hats_Off;
 float(float slot) Hats_Worn;
 float(float slot) Hats_Kit;
@@ -115,6 +117,9 @@ entity qp_gun, qp_axe;
 vector qp_camaim, qp_cameye, qp_camangles, qp_caminput, qp_groundprev;
 vector qp_camstart, qp_camlook, qp_camfollow;
 float qp_camenter, qp_camblocked;
+float qp_camdist;            // P2519: the spring arm's current length
+float qp_camlift;            // P2519: 0..1, how far an airborne boom is raised over a ramp lip
+vector qp_campivot;          // P2519: last open point on the way to the body
 void(entity body) RM_Reflex;
 void(entity body) RM_SleepingFault;
 float qp_camreport, qp_camyaw, qp_campitch;
@@ -1291,10 +1296,20 @@ float(float dx, float dy) QP_OrbitMouse =
 
 vector qp_campvs;
 
+// P2519: free length along dir from pivot, up to want; an 8-unit box, then a 3-unit one hard against a wall.
+float(vector pivot, vector dir, float want) QP_CamRoom =
+{
+	tracebox(pivot, '-8 -8 -8', '8 8 8', pivot + dir * want, MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_allsolid)
+		tracebox(pivot, '-3 -3 -3', '3 3 3', pivot + dir * want, MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_allsolid) return 0;
+	return max(0, vlen(trace_endpos - pivot) - 2);
+};
+
 void(vector hip, vector renderoffset) QP_DollCamera =
 {
-	local vector torso, aim, axis, cam, desired, edge, delta, pivot, fallback;
-	local float dt, cutting, clipped, t, side, airborne;
+	local vector torso, aim, axis, cam, desired, edge, delta, pivot, dir, look;
+	local float dt, cutting, t, side, airborne, want, room, best, bestyaw, yaw;
 	airborne = (qp_doll.qp_failed || qp_doll.qr_batted);
 	torso = qp_doll.house_half ? hip : QP_Tag(qp_doll, qp_chest);
 	aim = (torso + hip) * 0.5 + '0 0 5' + renderoffset;
@@ -1344,77 +1359,91 @@ void(vector hip, vector renderoffset) QP_DollCamera =
 	makevectors([-qp_campitch, qp_camyaw, 0]);
 	desired = qp_camaim + v_forward * 145; // 1.5x the original 94-back, 22-up radius
 	if (!cutting) desired = qp_camfollow + (desired - qp_camfollow) * (1 - pow(0.000000015, dt));
-	pivot = aim;
-	tracebox(pivot, '-8 -8 -8', '8 8 8', desired, MOVE_NOMONSTERS, world);
-	cam = trace_endpos;
-	clipped = (!trace_startsolid && !trace_allsolid);
-	if (airborne && clipped && vlen(cam - aim) < 78)
+	qp_camfollow = desired;	// P2519: the unclipped orbit point; the clipped eye never feeds back
+
+	// P2519: a spring arm, so a body against a wall no longer cuts between the orbit and a wall shot
+	// every few frames (the flicker). The pivot is the body when that is open, else the nearest open point
+	// on the way to it (never the live eye: a fail doll starts after the respawn); the boom pulls in at
+	// once and eases back out over ~0.5 s.
+	if (cutting)
 	{
-		// A ramp lip can pin the orbit to the back of the helmet. First
-		// try above that same shoulder, then toward the open side of the
-		// ramp. Retain the resulting offset in the orbit solver next frame.
-		axis = trace_plane_normal;
-		tracebox(pivot, '-8 -8 -8', '8 8 8', pivot + v_forward * 52 + '0 0 108', MOVE_NOMONSTERS, world);
-		if (!trace_startsolid && !trace_allsolid && vlen(trace_endpos - aim) > vlen(cam - aim)) cam = trace_endpos;
-		if (vlen(cam - aim) < 60)
-		{
-			// Inside a V-shaped ramp, both overhead probes may hit the
-			// underside. Try across the slope before going behind it.
-			for (side = 0; side < 4; side += 1)
-			{
-				if (!side) delta = normalize(v_forward + axis * 1.45 + '0 0 0.55');
-				else if (side == 3) delta = -v_forward;
-				else delta = side == 1 ? v_right : -v_right;
-				tracebox(pivot, '-8 -8 -8', '8 8 8', pivot + delta * 116, MOVE_NOMONSTERS, world);
-				if (trace_startsolid || trace_allsolid || vlen(trace_endpos - aim) <= vlen(cam - aim)) continue;
-				cam = trace_endpos;
-				if (vlen(cam - aim) >= 90) break;
-			}
-			// Keep the open side rather than alternately steering back.
-			if (vlen(cam - aim) >= 60)
-			{
-				delta = vectoangles(cam - aim);
-				qp_camyaw = delta_y;
-			}
-		}
+		qp_campivot = aim;
+		qp_camlift = 0;
+		qp_camblocked = 0;
 	}
-	if (!clipped || vlen(cam - aim) < 10)
+	pivot = aim;
+	tracebox(pivot, '-4 -4 -4', '4 4 4', pivot, MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_allsolid)
 	{
-		// Don't alternate between orbit and wall-normal views when a tumbling
-		// hip just grazes the floor. Ride out brief obstructions at the last eye.
-		if (!cutting && cltime - qp_camblocked < 0.12) return;
-		clipped = FALSE;
-		fallback = aim + qp_wallnormal * 8 + '0 0 8';
-		traceline(hip, fallback, MOVE_NOMONSTERS, world);
+		pivot = hip + '0 0 8';
+		tracebox(pivot, '-4 -4 -4', '4 4 4', pivot, MOVE_NOMONSTERS, world);
+	}
+	if (trace_startsolid || trace_allsolid)
+	{
+		tracebox(qp_campivot, '-4 -4 -4', '4 4 4', aim, MOVE_NOMONSTERS, world);
+		pivot = (trace_startsolid || trace_allsolid) ? qp_campivot : trace_endpos;
+	}
+	qp_campivot = pivot;
+	dir = desired - pivot;
+	want = min(vlen(dir), 145);
+	dir = normalize(dir);
+	if (airborne)
+	{	// A ramp lip can pin the orbit to the back of the helmet: rise above that shoulder, smoothly and kept.
+		axis = normalize(dir + '0 0 0.75');
+		room = QP_CamRoom(pivot, dir, want);
+		t = QP_CamRoom(pivot, axis, want);
+		side = ((room < 60 && t > room + 24) || (qp_camlift > 0.5 && t >= room));
+		if (cutting) qp_camlift = side;
+		else qp_camlift += (side - qp_camlift) * (1 - pow(0.02, dt));
+		dir = normalize(dir + '0 0 0.75' * qp_camlift);
+	}
+	room = QP_CamRoom(pivot, dir, want);
+	if (cutting || room < qp_camdist) qp_camdist = room;
+	else qp_camdist += (room - qp_camdist) * (1 - pow(0.004, dt));
+	if (qp_camdist < 48)
+	{	// Squeezed: turn toward the most open side and keep it, instead of cutting to another shot.
+		best = room; bestyaw = qp_camyaw;
+		for (side = 1; side < 8; side += 1)
+		{
+			yaw = qp_camyaw + side * 45;
+			makevectors([-qp_campitch, yaw, 0]);
+			t = QP_CamRoom(pivot, v_forward, 145);
+			if (t > best + 16) { best = t; bestyaw = yaw; }
+		}
+		if (best >= 64) qp_camyaw += QP_SignedAngle(bestyaw - qp_camyaw) * (1 - pow(0.02, dt));
+		else if (qp_camdist < 16 && !airborne)
+			qp_camblocked = cltime + 0.5;	// boxed in: the wall-side shot below, held so it cannot flicker
+	}
+	if (cltime < qp_camblocked)
+	{	// The old fallback: from just off the wall the body hit, out along its normal and up.
+		edge = aim + qp_wallnormal * 8 + '0 0 8';
+		traceline(hip, edge, MOVE_NOMONSTERS, world);
 		if (!trace_startsolid && trace_fraction == 1)
 		{
-			tracebox(fallback, '-8 -8 -8', '8 8 8',
-			         aim + qp_wallnormal * 126 + '0 0 37.5', MOVE_NOMONSTERS, world);
-			if (!trace_startsolid && !trace_allsolid)
-			{
-				pivot = fallback;
-				cam = trace_endpos;
-				clipped = TRUE;
-			}
+			axis = aim + qp_wallnormal * 126 + '0 0 37.5' - edge;
+			t = QP_CamRoom(edge, normalize(axis), vlen(axis));
+			if (t > 16) { pivot = edge; dir = normalize(axis); qp_camdist = t; }
 		}
+		if (pivot != edge && qp_camdist < 8 && !cutting) return;	// no shot at all: keep the last eye, as before
 	}
-	else qp_camblocked = cltime;
-	// No safe pivot: preserve the last clipped eye, angles, PVS and audio.
-	// Only QP_FreeDoll returns to the live camera once we have entered.
-	if (!clipped || !(vlen(cam - qp_camaim) > 10)) return;
+	cam = pivot + dir * qp_camdist;
+	if (cutting && qp_camdist < 10) return;	// no room yet: stay in the live view, as before
 	if (cutting)
 	{
 		qp_camstart = getproperty(VF_ORIGIN);
 		qp_camlook = getproperty(VF_ANGLES);
-		qp_camenter = qp_camblocked = cltime;
+		qp_camenter = cltime;
 		if (airborne || cvar("cl_surf_camera") == 1 || vlen(qp_camstart - aim) > 96) qp_camenter -= 1;
 		qp_camready = TRUE;
 		if (checkbuiltin(quake_camera_audio)) quake_camera_audio(TRUE);
 		if (cvar("hud_joke_debug")) print("quake doll: camera entered\n");
 	}
 	qp_campvs = pivot;
-	qp_cameye = qp_camfollow = cam;
-	qp_camangles = vectoangles(qp_camaim - cam);
+	qp_cameye = cam;
+	// Close in, look along the boom: aiming at a point a few units away swung the view with every twitch.
+	look = qp_camaim - cam;
+	if (vlen(look) < 40) look = look + dir * (vlen(look) - 40);
+	qp_camangles = vectoangles(look);
 	qp_camangles_x = -qp_camangles_x;
 	if (qp_camangles_x < -180) qp_camangles_x += 360;
 	t = bound(0, (cltime - qp_camenter) / 0.17, 1);
@@ -1557,8 +1586,10 @@ void(entity e, vector kit, float santa, float aura, float hats) QP_ItemsKit =
 {
 	if (aura && kit_y) Inv_Draw(e, TRUE, 0, FALSE, 0);
 	if (!hats) return;
+	inv_aurarec = ((aura || e == qp_self) && kit_y);	// P2522: QP_SelfItems runs only in a third-person view
 	if (santa == 1) Xmas_HatQuake(e);
 	else if ((kit_z >= 1 && kit_z <= 12) || kit_z == DUNCE_CAP) QP_CrownQuake(e, kit_z);
+	inv_aurarec = FALSE;
 };
 
 void(entity e) QP_DrawCrashHat =
@@ -1586,6 +1617,7 @@ void() QP_SelfItems =
 	kit = Inv_Public(player_localnum);
 	QP_ItemsKit(qp_self, kit, 0, FALSE, !Hats_Off(player_localnum) && !Xmas_HatOn(player_localnum));
 	if (!kit_y) return;
+	if (Xmas_HatOn(player_localnum)) Xmas_AuraSelfHat();     // P2522: only a third-person view reaches here
 	if (!qp_selfaura) qp_selfaura = spawn();
 	if (qp_selfaura.modelindex != qp_self.modelindex) setmodelindex(qp_selfaura, qp_self.modelindex);
 	setorigin(qp_selfaura, qp_self.origin);
@@ -1998,6 +2030,12 @@ float(vector feet, float yaw, float ghost) QP_DrawGhost =
 
 // The legs reference the completed local pose just for addentity. They
 // never drive a second animation, footsteps, shadow or portal reflection.
+// CSQC_RendererRestarted: a .forceshader handle from before the restart names another shader.
+void() RM_LegsLost =
+{
+	if (rm_legs) rm_legs.forceshader = shaderforname("ftesurf_fp_legs");
+};
+
 void() RM_Legs =
 {
 	if (!qp_ragman || !rm_articulated || !qp_self.skeletonindex || !cvar("cl_legs")) return;

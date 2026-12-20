@@ -2268,10 +2268,13 @@ void(float live, float plain) CL_SpeedBlurFrame =
 };
 #pragma warning enable F333
 
+// P2518: read by the engine (pr_csqc.c CSQC_LookHeld): nonzero while the view is pinned, so r_latewarp stands aside.
+float input_lookheld;
+
 void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 {
-	local vector scr, wp_baseview;
-	local float navfocus, worldonly, jargonview, cleanview, speedview, paintdt, liveview;
+	local vector scr, wp_baseview, heldang;
+	local float navfocus, worldonly, jargonview, cleanview, speedview, paintdt, liveview, heldpin;
 
 	SaveEvent_Frame();          // input can run later; render events need it too
 	TimeScale_ViewSeats();
@@ -2284,6 +2287,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// bounce.  See SaveLoc_LockAngles.
 	SaveLoc_LockAngles();
 	Timer_ResumeLockAngles(); // P920: also pin the native accumulator at render rate
+	input_lookheld = ((rec_sl_holding && rec_sl_holdang_ok && !Spec_Active()) || Timer_ResumeHolding());
+	heldpin = Timer_ResumeHolding() ? 2 : (input_lookheld && !SaveEvent_Pending());	// as SaveLoc_LockAngles: not over a load's own angle
 
 	// The angle sidecar, AFTER the lock: what belongs in the file is the angle
 	// this frame is actually drawn at, not the one the mouse asked for.  Runs
@@ -2371,6 +2376,16 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 
 	MilkSky_Passes();               // P1235: its render targets before clearscene (cl_milk.qc)
 	clearscene();
+	inv_pieces = inv_polys = 0;     // P2522: only this view's wearers; a later inset (Battle_Inset) records after the pass
+	// P2518: clearscene drew from simangles, which already holds this frame's +left/+right turn
+	// (CL_AdjustAngles runs before CL_PredictMove; the locks above write only the view angles).
+	if (heldpin)
+	{
+		heldang = getproperty(VF_ANGLES);
+		heldang_x = (heldpin == 2) ? ui_ms_holdang_x : rec_sl_holdang_x;
+		heldang_y = (heldpin == 2) ? ui_ms_holdang_y : rec_sl_holdang_y;
+		setproperty(VF_ANGLES, heldang);
+	}
 
 	setproperty(VF_DRAWENGINESBAR, 0);
 	/*

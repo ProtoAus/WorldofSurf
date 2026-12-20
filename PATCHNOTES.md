@@ -67,6 +67,31 @@
 - When the server turns down a swing (the bat is taken back), its shown hit or whack goes with it at once instead of flying on for a moment.
 - A bomb you have just hit is no longer shown hit a second time by the same swing when it passes close to you.
 
+### P2515 Switching between Vulkan and OpenGL works again
+- Switching renderers (vid_renderer and vid_restart) no longer corrupts memory. That corruption crashed the game soon after, in the graphics driver or on the next map.
+- After a switch, ragdoll cogs, wires and boards, ramp wear, knife skins, portal rings, map effects (fire, smoke, dust, rain) and player trails come back instead of going missing or showing as pink and black squares.
+
+### P2516 Screenshots on Vulkan no longer freeze the game
+- Taking a screenshot on Vulkan froze the game for good. Now it saves the frame you see and writes the file in the background, so it no longer causes a hitch either.
+
+### P2517 The knife is off unless you turn it on
+- You no longer take out the knife on every map you join. Turn on "Every map" beside Knife in the weapon workshop to get it back on every map; equipping it yourself works as before.
+
+### P2518 A held load keeps the view still
+- While you hold a load key (or the resume count-in runs), the turn keys and r_latewarp no longer move the frozen view.
+
+### P2519 Steadier crash camera
+- The ragdoll camera no longer gets stuck in walls or flickers between two shots when the body lands against one. It pulls in close, eases back out and turns toward open space.
+
+### P2520 Turn keys follow host_timescale
+- In slow practice the turn keys (+left, +right, look up and down) slow down with host_timescale: at 0.5 they turn half as fast. The mouse is unchanged.
+
+### P2521 No more stretched shapes between objects
+- Fixed a drawing bug that could stretch a shape across the screen between two objects, such as the bat in your hand and one on the ground after a crash.
+
+### P2522 The Ice aura covers what you hold and wear
+- The Ice aura now also glows around the knife, gun, portal gun, bat, stick or lance in your hand and around crowns, dunce caps and Santa hats.
+
 ## 0.2.2 2026-12-20
 
 ### P2502 Faster sun shadows on Vulkan

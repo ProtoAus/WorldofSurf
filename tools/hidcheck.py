@@ -183,7 +183,9 @@ HEAD_P1594 = {"keytiming"}
 #       of the frame CL_AdjustAngles turned over on the journal's clock (frames tile: end - ft is the previous frame's
 #       end), its frame time ('-': exactly the step from the last 'kt' end), the turn buttons' state bits as
 #       CL_KeyState read them (KT_SLOT_* x 3 bits, KT_SPEED/STRAFE/KLOOK), the `rotate` command's share of kyaw (0
-#       when absent) and how many such calls the 'v' folds (1 when absent);
+#       when absent) and how many such calls the 'v' folds (1 when absent). Engine Patch 2520: in slow practice
+#       (TF_PRACTICE, STAT_FS_TIMESCALE below 1) <ft> is the frame time times the timescale, so a held key's
+#       frames do not tile and read as unmeasured, never as wrong;
 #   kb <dt 0> <held> <key>   the turn buttons held changed (KB_* bits), with the scancode the command carried (-1:
 #       typed or an alias; -2: the state at the open, the first 'kb').
 # KTurnCheck recomputes the keyboard term from them and the input table's turn speeds.

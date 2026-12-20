@@ -184,6 +184,39 @@ float inv_maskd, inv_mask;  // the mask: tested against the scene's depth, and n
 float inv_hatok;            // 1 models/party_crown.png loads, -1 it does not, 0 not asked yet
 float inv_gen;              // renderer generation: a restart drops targets and materials (Inv_GlowLost)
 string inv_glowdest;        // P2294: "" the pass ends on the screen; else the target the view was drawn into (Av_Preview)
+// P2522: what a wearer holds or wears joins the mask (Lex, 21 Dec). The pieces are shared entities and polygons
+// redrawn per body, so each is copied (with its RF_USEAXIS axes) or its call recorded, and replayed in the pass.
+#define INV_PIECES 24
+entity inv_piece[INV_PIECES];
+vector inv_piecef[INV_PIECES], inv_piecer[INV_PIECES], inv_pieceu[INV_PIECES];
+float inv_pieces;
+#define INV_POLYS 24
+float inv_polyk[INV_POLYS], inv_polyrad[INV_POLYS], inv_polytall[INV_POLYS], inv_polyhat[INV_POLYS];
+vector inv_polya[INV_POLYS], inv_polyb[INV_POLYS], inv_polyc[INV_POLYS];
+float inv_polys;
+float inv_polymask;         // the pass replays them: draw with inv_polyname, record nothing
+string inv_polyname;
+string wp_stickshader;      // cl_weapon.qc Stick_Band: "" normally, the mask in the pass
+void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw;
+void(entity piece) Inv_AuraPiece =
+{
+	if (!inv_aurarec || inv_polymask || inv_pieces >= INV_PIECES) return;
+	if (!inv_piece[inv_pieces]) inv_piece[inv_pieces] = spawn();
+	copyentity(piece, inv_piece[inv_pieces]);
+	inv_piece[inv_pieces].drawmask = 0;
+	// The pass's clearscene drops the external view, so your own pieces would be culled (as qp_selfaura does)
+	inv_piece[inv_pieces].renderflags = inv_piece[inv_pieces].renderflags - (inv_piece[inv_pieces].renderflags & RF_EXTERNALMODEL);
+	inv_piecef[inv_pieces] = v_forward; inv_piecer[inv_pieces] = v_right; inv_pieceu[inv_pieces] = v_up;
+	inv_pieces += 1;
+};
+// kind 1 a crown or dunce cap (a base, b up, c forward), 2 a stick (a grip, b direction, rad = weapon)
+void(float kind, vector a, vector b, vector c, float rad, float tall, float hat) Inv_AuraPoly =
+{
+	if (!inv_aurarec || inv_polymask || inv_polys >= INV_POLYS) return;
+	inv_polyk[inv_polys] = kind; inv_polya[inv_polys] = a; inv_polyb[inv_polys] = b; inv_polyc[inv_polys] = c;
+	inv_polyrad[inv_polys] = rad; inv_polytall[inv_polys] = tall; inv_polyhat[inv_polys] = hat;
+	inv_polys += 1;
+};
 const vector INV_ICE = '0.3 0.75 1.0';
 #ifndef VF_RT_COVERAGE
 #define VF_RT_COVERAGE  226     // engine Patch 871; not in fteqcc's table (cl_hudcache.qc)
@@ -385,15 +418,42 @@ void() Inv_GlowPre =
   the pose, crash and tilted Quake model need not fit a standing player's projected bounds. A second clearscene per frame
   also decays fading dynamic lights a second time, as the preview's own clearscene already does.
 */
+// P2522: the pieces recorded for this view's wearers, with the mask (Inv_GlowPass, between its clearscene and renderscene).
+void(float main, float np, float npl) Inv_GlowPieces =
+{
+	local float i;
+	local vector sf, sr, su;
+	sf = v_forward; sr = v_right; su = v_up;
+	for (i = 0; i < np; i += 1)
+	{
+		v_forward = inv_piecef[i]; v_right = inv_piecer[i]; v_up = inv_pieceu[i];	// RF_USEAXIS reads them
+		inv_piece[i].forceshader = main ? inv_maskd : inv_mask;
+		addentity(inv_piece[i]);
+	}
+	v_forward = sf; v_right = sr; v_up = su;
+	inv_polymask = TRUE;
+	inv_polyname = Inv_N(main ? "ftesurf/aura_maskd" : "ftesurf/aura_mask");
+	wp_stickshader = inv_polyname;
+	for (i = 0; i < npl; i += 1)
+	{
+		if (inv_polyk[i] == 2) Stick_Draw(inv_polyrad[i], inv_polya[i], inv_polyb[i], 1, 1);
+		else Inv_CrownAt(inv_polya[i], inv_polyb[i], inv_polyc[i], inv_polyrad[i], inv_polytall[i], inv_polyhat[i], 1);
+	}
+	inv_polymask = FALSE;
+	wp_stickshader = "";
+};
+
 #pragma warning disable F333        // VF_RT_COVERAGE is not in fteqcc's table (cl_hudcache.qc)
 void(float main) Inv_GlowPass =
 {
-	local float n, i, dw, dc, ds, mind, maxd, persp, fs;
+	local float n, i, dw, dc, ds, mind, maxd, persp, fs, np, npl;
 	local vector vmin, vsz, vs, ps, ms, bs, fov, org, ang;
 	local string k;
 	local entity b;
 	n = inv_glown;
 	inv_glown = 0;
+	np = inv_pieces; npl = inv_polys;
+	inv_pieces = inv_polys = 0;
 	if (n <= 0 || inv_glowok <= 0)
 		return;
 	// Fail closed: only on depth this frame's view wrote (an old frame's could show a wearer the
@@ -453,6 +513,7 @@ void(float main) Inv_GlowPass =
 		addentity(b);
 		b.forceshader = fs;
 	}
+	Inv_GlowPieces(main, np, npl);
 	renderscene();
 	setproperty(VF_RT_DEPTH, "");
 
@@ -500,6 +561,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv
 		shaderforname(Inv_N("ftesurf/dunce_cap"), "{\n cull disable\n {\n map $whiteimage\n rgbgen vertex\n }\n}\n");
 	}
 	sh = (alpha < 1) ? "" : Inv_N("ftesurf/dunce_cap");     // fading with its body: the blended one
+	Inv_AuraPoly(1, base, up, fwd, rad, tall, DUNCE_CAP);
 	edge = (fwd + crossproduct(up, fwd)) * (rad * 0.88);
 	tip = base + up * (tall * 1.95);
 	for (i = 0; i < 4; i += 1)
@@ -508,7 +570,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv
 		edge = crossproduct(up, edge);
 		b = base + edge;
 		col = Unl_Tint(DUNCE_CAP, 0) * ((i % 2) ? 1 : 0.72);
-		R_BeginPolygon(sh, DRAWFLAG_TWOSIDED);
+		R_BeginPolygon(inv_polymask ? inv_polyname : sh, DRAWFLAG_TWOSIDED);
 		R_PolygonVertex(a, '0 0 0', col, alpha);
 		R_PolygonVertex(b, '0 0 0', col, alpha);
 		R_PolygonVertex(tip, '0 0 0', col, alpha);
@@ -528,6 +590,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float hat, float
 		Inv_DunceAt(base, up, fwd, rad, tall, alpha);
 		return;
 	}
+	Inv_AuraPoly(1, base, up, fwd, rad, tall, hat);
 	colour = Inv_Colour(hat - 1);
 	if (!inv_hatok)
 	{
@@ -548,7 +611,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float hat, float
 			db = fwd * cos(u) + left * sin(u);
 			a = base + da * rad;
 			b = base + db * rad;
-			R_BeginPolygon(Inv_N("ftesurf/party_crown"), DRAWFLAG_TWOSIDED);
+			R_BeginPolygon(inv_polymask ? inv_polyname : Inv_N("ftesurf/party_crown"), DRAWFLAG_TWOSIDED);
 			R_PolygonVertex(a, [i / 32, 1, 0], colour * (0.8 + 0.2 * da_x), alpha);
 			R_PolygonVertex(b, [(i + 1) / 32, 1, 0], colour * (0.8 + 0.2 * db_x), alpha);
 			R_PolygonVertex(b + up * tall, [(i + 1) / 32, 0, 0], colour * (0.8 + 0.2 * db_x), alpha);
@@ -566,7 +629,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float hat, float
 		db = fwd * cos(u) + left * sin(u);
 		a = base + da * rad;
 		b = base + db * rad;
-		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+		R_BeginPolygon(inv_polymask ? inv_polyname : "", DRAWFLAG_TWOSIDED);
 		R_PolygonVertex(a, '0 0 0', colour * (0.8 + 0.2 * da_x), alpha);
 		R_PolygonVertex(b, '0 0 0', colour * (0.8 + 0.2 * db_x), alpha);
 		R_PolygonVertex(b + up * band, '0 0 0', colour * (0.8 + 0.2 * db_x), alpha);
@@ -578,7 +641,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float hat, float
 		db = fwd * cos(t + 0.78539816) + left * sin(t + 0.78539816);
 		b = base + db * rad + up * band;
 		tip = base + (fwd * cos(u) + left * sin(u)) * rad + up * tall;
-		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+		R_BeginPolygon(inv_polymask ? inv_polyname : "", DRAWFLAG_TWOSIDED);
 		R_PolygonVertex(a, '0 0 0', colour * (0.8 + 0.2 * da_x), alpha);
 		R_PolygonVertex(b, '0 0 0', colour * (0.8 + 0.2 * db_x), alpha);
 		R_PolygonVertex(tip, '0 0 0', colour, alpha);
@@ -624,13 +687,16 @@ void(entity body, float duck) Inv_SantaHat =
 	inv_santa_ent.alpha = body.alpha > 0 ? body.alpha : 1;
 	inv_santa_ent.renderflags = body.renderflags;
 	addentity(inv_santa_ent);
+	Inv_AuraPiece(inv_santa_ent);
 };
 
 // The preview queues its own wearer; nothing the 3D view left behind belongs in its pass.
-void() Inv_GlowReset = { inv_glown = 0; };
+void() Inv_GlowReset = { inv_glown = 0; inv_pieces = inv_polys = 0; };
 
 void(entity body, float outline, float hat, float duck, float santa) Inv_Draw =
 {
+	local float queued;
+	queued = FALSE;
 	if (outline)
 	{
 		if (!inv_glowok)
@@ -641,6 +707,7 @@ void(entity body, float outline, float hat, float duck, float santa) Inv_Draw =
 			{
 				inv_glowe[inv_glown] = body;
 				inv_glown = inv_glown + 1;
+				queued = TRUE;
 			}
 			else
 				Inv_Shells(body);       // past the queue: the old look rather than none
@@ -648,7 +715,9 @@ void(entity body, float outline, float hat, float duck, float santa) Inv_Draw =
 		else
 			Inv_Shells(body);
 	}
+	inv_aurarec = queued;	// P2522: not for a wearer drawn with the shells
 	if (santa == 1) Inv_SantaHat(body, duck);
 	else if ((hat >= 1 && hat <= 12) || hat == DUNCE_CAP)
 		Inv_Hat(body, hat, duck);
+	inv_aurarec = FALSE;
 };

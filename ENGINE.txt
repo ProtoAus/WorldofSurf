@@ -1194,7 +1194,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   b25b5890ffbb1da48c825e20a6b08a39920f1243
+commit   0ab488a4d40ddfbcf8f30678afff038c73d4b63a
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1206,8 +1206,16 @@ commit   b25b5890ffbb1da48c825e20a6b08a39920f1243
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2505
-patch    2505
+tag      patch-2521
+patch    2522
+# P2522: the Ice aura's mask also draws what a wearer holds and wears (third-person knife, guns, portal gun, bat, stick, lance; crowns, dunce caps, Santa hats) (client QC only). No engine pin, protocol or qcbuild change.
+# P2521: a 2D polygon flush no longer rewinds the 3D polygon index count to a vertex count (stretched shapes between objects, e.g. a held and a dropped bat) (client engine). No qcbuild change.
+# P2520: the turn keys follow host_timescale in slow practice; the 'kt' journal record carries the scaled frame time (client engine). No qcbuild change.
+# P2519: the crash ragdoll camera is a spring arm on the body (no sticking in close walls, no flicker) (client QC only). No engine pin, protocol or qcbuild change.
+# P2518: a held save-load key or resume count-in keeps the drawn view still against the turn keys and r_latewarp (csprogs input_lookheld, engine CSQC_LookHeld) (client QC + client engine; an older engine ignores the global). No qcbuild change.
+# P2517: the knife is opt-in: cl_knife_auto (default 0, workshop "Every map") gates the account restore (client QC only). No engine pin, protocol or qcbuild change.
+# P2516: Vulkan screenshots no longer freeze the game: named and drawn at the command, copied after the render pass, written on a loader thread (client engine). No qcbuild change.
+# P2515: renderer switches (vid_restart VK<->GL): Font_Init clears P2352's linear font planes (heap corruption, crashes), stale CSQC skin ids cleared; the game re-makes its materials, handles and particle effects (client engine + client QC). No qcbuild change.
 # P2505: water on brush entities (func_water_analog) shares the view's one reflection/refraction capture and draws nothing off screen; on surf_greatriver_xtreme_v4 default water went from 14-62 fps to 491-829 (GL) (client engine, GL and Vulkan). No qcbuild change.
 # P2503: the Vulkan world warm-up also prepares masked props' sun shadow pipelines (depth override, depth-clamped) (client engine). No qcbuild change.
 # P2502: Vulkan sun cascades keep the static world's depth between frames and copy each frame's window in, as GL r_shadows_staticworld; vk_source_sun_kept (client engine). No qcbuild change.
