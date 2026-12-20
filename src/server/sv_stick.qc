@@ -63,7 +63,7 @@ void(entity p, entity target, vector pos) Stick_Cue =
 		WriteFloat(MSG_MULTICAST, pos_x); WriteFloat(MSG_MULTICAST, pos_y); WriteFloat(MSG_MULTICAST, pos_z);
 		if (rich)
 		{
-			WriteByte(MSG_MULTICAST, p.weapon);
+			WriteByte(MSG_MULTICAST, btl_on ? FS_WEAPON_BAT : p.weapon);     // Battle Surf's balls and knockouts are the bat's
 			WriteByte(MSG_MULTICAST, stick_cue_along1 > 0 ? bound(0, rint(stick_cue_along1 - 1), 254) : 255);
 		}
 		msg_entity = to;
@@ -215,8 +215,8 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	// stick's, ~730 at the lance's, ~220 at the hands.
 	speed = 58 * sqrt(best + STICK_HAND);
 	push = normalize(tangent + [dir_x, dir_y, 0] * 0.32) * speed + [0, 0, speed * 0.59];
+	stick_cue_along1 = best + 1;     // Battle_StickHit's knockout cue reads it too
 	if (Battle_StickHit(p, victim, point, push, speed)) return;    // P2467: a knockout
-	stick_cue_along1 = best + 1;
 	Stick_Cue(p, victim, point);
 	Pose_SendCrash(victim, victim.origin + [0, 0, victim.mins_z], '0 0 0', push, speed, TRUE);
 	if (cvar("developer") >= 2) print(sprintf("stick: hit %g -> %g at %.3f yaw %.1f distance %.1f speed %.0f push %v\n",

@@ -833,14 +833,28 @@ string(string want) Stick_SoundFile =
 };
 
 // pointsound has no pitch: sound() from a reused emitter placed at the contact.
+// With s_doppler the mixer replaces the rate every frame from velocities (see
+// cl_surfsfx.qc SurfSfx_Place), so the pitch also rides as a velocity toward the ear.
 void(vector pos, string samp, float vol, float atten, float pitch) Stick_Play =
 {
 	local entity e;
+	local float dop;
 	e = stick_emit[stick_emitn];
 	if (!e) { e = spawn(); stick_emit[stick_emitn] = e; }
 	stick_emitn = (stick_emitn + 1) % STICK_EMITTERS;
 	setorigin(e, pos);
+	dop = cvar("s_doppler");
+	e.velocity = '0 0 0';
+	if (dop) e.velocity = normalize(pos - SurfSfx_EarOrigin()) * ((pitch - 1) * 9000 / dop);
 	sound(e, CHAN_AUTO, samp, vol, atten, rint(pitch * 100));
+};
+
+// _bat2 is session userinfo an older csprogs never clears; it must not outlive this
+// one, or a later server whose csprogs predates STICK_EV_HIT would get it (fatal there).
+void() Stick_Shutdown =
+{
+	if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_bat2", "");
+	else localcmd("setinfo _bat2 \"\"\n");
 };
 
 // Both sounds are server events, not viewmodel effects. A hidden gun, freecam
