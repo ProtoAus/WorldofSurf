@@ -21,6 +21,20 @@
 
 ## next
 
+### P2491 Float colour on Vulkan when you ask for it
+- `r_hdr_framebuffer` now works on Vulkan: turn it on and the picture is drawn in high-precision colour, so very bright light can build up before it is brought back into range.
+
+### P2490 Screen-space water on Vulkan
+- Screen-space water now works on Vulkan as it does on OpenGL: deep water darkens with depth, and the shore and things around it reflect in the surface, without drawing the scene a second time.
+- Vulkan's graphics menu now offers it too. It costs less than the full water, and on Vulkan it runs faster than OpenGL's own screen-space water.
+
+### P2489 The Ice aura glows on Vulkan with anti-aliasing on
+- With anti-aliasing (MSAA) on, Vulkan now draws the Ice aura as a soft glow around the wearer, as OpenGL does, instead of the shell copies.
+
+### P2487 Smoother Vulkan around players and moving props
+- Vulkan now animates player models, ragdolls, doors and other moving props on the graphics card, as OpenGL does, instead of on the CPU. Busy scenes run smoother, most of all with lots of players around.
+- How they look does not change. `vk_gpu_skinning 0` switches back to the old way.
+
 ### P2488 A crack for the bat, a whack for the stick
 - Bat, stick and lance hits each sound different now: the bat cracks with a metal ting, the stick cracks like wood, and the lance gives a deeper knock. Swings sound a little different for each too.
 - The farther out along it you connect, the louder and brighter the hit, so a tip hit (the one that sends them flying) sounds best.
