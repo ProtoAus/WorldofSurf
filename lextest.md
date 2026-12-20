@@ -1,8 +1,8 @@
 # lextest.md — things waiting on a human
 
-## P2486 — Bomb Surf (not on the lobbies yet)
+## P2486 — Bomb Surf (LIVE 20 Dec 2026 06:52 UTC on all 12 lobbies; lobby 12 is "Bomb Surf #1")
 
-- Try it on a local lobby with `sv_battle 2` (or put the map in `lobby_bomb_maps`). Alone, join a side and the warm-up bomb is yours: swing and it flies off, then comes back for you after a second; each return is faster.
+- Join Bomb Surf #1 (or a local lobby with `sv_battle 2`). Alone, join a side and the warm-up bomb is yours: swing and it flies off, then comes back for you after a second; each return is faster. Wait and it blows up on you (you are back in 3 s).
 - Round start: 3, 2, 1, GO with the bomb in someone's hand ("YOU SERVE FIRST"). Holding it: SWING! with a bar running out; swing to send it at the nearest enemy. Wait 3 seconds and it explodes on you and goes to the other team.
 - Flying: it beeps and its light flashes, quicker the faster it goes, with a trail in the colour of the team it hunts. Coming for you: BOMB INCOMING and red edges. Swing as it reaches you (you have about your ping of grace on contact).
 - Feel to judge: speed (bomb_speed 800, bomb_gain 1.2 a hit, bomb_maxspeed 3200, bomb_creep 35 a second), bat reach (bomb_reach 100), the beep (the board bell pitched up), the blast (impacts and thunder pitched down), wings and trail.
