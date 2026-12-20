@@ -21,6 +21,11 @@
 
 ## next
 
+### P2495 Hitboxes: see what the bat and the bomb hit
+- Type hitboxes in the console (or set hud_hitboxes 1) to draw every player's box and the body parts a bat swing is tested against, on any map.
+- Each bat swing shows where the server swept the bat, with a red mark where it hit. Baseball and bomb sizes show too.
+- In Bomb Surf it also shows the box the bomb catches a player in and how far your swing reaches, and says why your last swing at the bomb hit or missed.
+
 ### P2493 Bomb Surf: the bomb goes where you hit it
 - The bomb flies off the way you hit it. If someone on the other team is in that direction, it follows them; if no one is, it keeps going that way for about a second (until it touches a wall) before it hunts the nearest player.
 - It turns in smooth curves, sharper only as it closes in or to get round a wall, and your screen draws it along its curve between updates, so its flight looks smooth.

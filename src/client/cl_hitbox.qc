@@ -1,0 +1,258 @@
+/*
+  P2495 hitboxes: `hitboxes` (or hud_hitboxes 1) draws what the server's bat and bomb tests use, in the world,
+  depth-tested, on any map. Players: the movement box (white) and the bat's body capsules (yellow, as
+  sv_stick.qc Stick_Body builds them from the hull). The bat: each server frame of a swing's contact phase as
+  the server swept it (cyan, its reach at the tip), a hit's point (red) -- HB_EV_SWEEP, sent to askers only.
+  Baseballs and the bomb: their boxes (sv_battle.qc 3, sv_bomb.qc 7); while the bomb flies, the box it reaches
+  a hunted player in (body + 9, red) and your swing reach (green). The last swing at the bomb's verdict
+  (HB_EV_SWING): where the server judged it and why.
+*/
+#define HB_SWEEPS 96
+float hb_on, hb_sent, hb_sentok;
+vector hb_mn, hb_mx;
+vector hb_cam;
+vector hb_sg[HB_SWEEPS], hb_st[HB_SWEEPS], hb_sa[HB_SWEEPS];
+float hb_sat[HB_SWEEPS], hb_shit[HB_SWEEPS], hb_sw[HB_SWEEPS], hb_sp[HB_SWEEPS], hb_si;
+float hb_vwhy, hb_vd, hb_vreach, hb_vat;
+vector hb_vc, hb_vw;
+
+void() HB_Init =
+{
+	registercvar("hud_hitboxes", "0");
+	registercommand("hitboxes");
+};
+
+float(float argc) HB_ConsoleCommand =
+{
+	if (strcmp(argv(0), "hitboxes")) return FALSE;
+	cvar_set("hud_hitboxes", cvar("hud_hitboxes") ? "0" : "1");
+	print(cvar("hud_hitboxes") ? "hitboxes on: players' boxes and bat capsules, bat sweeps, ball and bomb sizes\n" : "hitboxes off\n");
+	return TRUE;
+};
+
+// The server sends sweeps and verdicts only to a reader that says so (userinfo _hitboxes).
+void() HB_Frame =
+{
+	local float on;                 // a named local: a frame of temporaries only can sit on globals (tools/qcframes.py)
+	on = (cvar("hud_hitboxes") != 0);
+	hb_on = on;
+	if (hb_sentok) if (on == hb_sent) return;
+	hb_sentok = TRUE;
+	hb_sent = on;
+	if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_hitboxes", on ? "1" : "0");
+	else localcmd(sprintf("setinfo _hitboxes %g\n", on));
+};
+
+void(float t) HB_Event =
+{
+	local float i;
+	local vector v;
+	if (t == HB_EV_SWEEP)
+	{
+		i = hb_si;
+		hb_si = (hb_si + 1) % HB_SWEEPS;
+		hb_sp[i] = readbyte();          // the swinger, entnum
+		hb_sw[i] = readbyte();
+		hb_shit[i] = readbyte();
+		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_sg[i] = v;
+		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_st[i] = v;
+		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_sa[i] = v;
+		hb_sat[i] = time;
+		return;
+	}
+	hb_vwhy = readbyte();
+	hb_vd = readshort();
+	hb_vreach = readshort();
+	hb_vc_x = readfloat(); hb_vc_y = readfloat(); hb_vc_z = readfloat();
+	hb_vw_x = readfloat(); hb_vw_y = readfloat(); hb_vw_z = readfloat();
+	hb_vat = time;
+};
+
+// ---- drawing: thin camera-facing quads, both windings (Vulkan culls a TWOSIDED one wound away) ----------
+void(vector a, vector b, vector col) HB_Line =
+{
+	local vector h;
+	h = crossproduct(b - a, hb_cam - a);
+	if (vlen(h) < 0.0001) return;
+	h = normalize(h) * max(0.12, vlen(a - hb_cam) * 0.0016);    // about the same width on screen at any distance
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(a - h, '0 0 0', col, 1); R_PolygonVertex(a + h, '0 0 0', col, 1);
+	R_PolygonVertex(b + h, '0 0 0', col, 1); R_PolygonVertex(b - h, '0 0 0', col, 1);
+	R_EndPolygon();
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(b - h, '0 0 0', col, 1); R_PolygonVertex(b + h, '0 0 0', col, 1);
+	R_PolygonVertex(a + h, '0 0 0', col, 1); R_PolygonVertex(a - h, '0 0 0', col, 1);
+	R_EndPolygon();
+};
+
+void(vector mn, vector mx, vector col) HB_Box =
+{
+	HB_Line(mn, [mx_x, mn_y, mn_z], col); HB_Line([mx_x, mn_y, mn_z], [mx_x, mx_y, mn_z], col);
+	HB_Line([mx_x, mx_y, mn_z], [mn_x, mx_y, mn_z], col); HB_Line([mn_x, mx_y, mn_z], mn, col);
+	HB_Line([mn_x, mn_y, mx_z], [mx_x, mn_y, mx_z], col); HB_Line([mx_x, mn_y, mx_z], mx, col);
+	HB_Line(mx, [mn_x, mx_y, mx_z], col); HB_Line([mn_x, mx_y, mx_z], [mn_x, mn_y, mx_z], col);
+	HB_Line(mn, [mn_x, mn_y, mx_z], col); HB_Line([mx_x, mn_y, mn_z], [mx_x, mn_y, mx_z], col);
+	HB_Line([mx_x, mx_y, mn_z], mx, col); HB_Line([mn_x, mx_y, mn_z], [mn_x, mx_y, mx_z], col);
+};
+
+void(vector c, vector u, vector v, float r, vector col, float n) HB_Circle =
+{
+	local float i;
+	for (i = 0; i < n; i += 1)
+		HB_Line(c + (u * cos(i * 6.2832 / n) + v * sin(i * 6.2832 / n)) * r,
+		        c + (u * cos((i + 1) * 6.2832 / n) + v * sin((i + 1) * 6.2832 / n)) * r, col);
+};
+
+// A vertical capsule from base up `height`, radius r (Stick_Capsule's shape); height 0 is a sphere.
+void(vector base, float height, float r, vector col) HB_Capsule =
+{
+	local vector top;
+	top = base + [0, 0, height];
+	HB_Circle(base, '1 0 0', '0 1 0', r, col, 12);
+	HB_Circle(top, '1 0 0', '0 1 0', r, col, 12);
+	HB_Circle(base, '1 0 0', '0 0 1', r, col, 8);   // the round ends, side on: the test reaches r past each end
+	HB_Circle(top, '0 1 0', '0 0 1', r, col, 8);
+	if (height <= 0) return;
+	HB_Line(base + '1 0 0' * r, top + '1 0 0' * r, col); HB_Line(base - '1 0 0' * r, top - '1 0 0' * r, col);
+	HB_Line(base + '0 1 0' * r, top + '0 1 0' * r, col); HB_Line(base - '0 1 0' * r, top - '0 1 0' * r, col);
+};
+
+// The player hull on this lobby (as QP_Refresh reads it): hb_mn, hb_mx about the origin; its height.
+float(float duck) HB_Hull =
+{
+	local float h;
+	if (qp_centered) { h = duck ? 36 : 72; hb_mn = [-16, -16, -h * 0.5]; hb_mx = [16, 16, h * 0.5]; return h; }
+	h = serverkeyfloat(duck ? "pm_duckheight" : "pm_standheight");
+	if (h <= 0) h = duck ? 45 : 62;
+	hb_mn = '-16 -16 0'; hb_mx = [16, 16, h];
+	return h;
+};
+
+// A player's hull and the bat's body capsules, as Stick_Body builds them (sv_stick.qc).
+void(vector org, float duck, float yaw, vector col) HB_Player =
+{
+	local vector mn, mx, mid, side;
+	local float h, s, z, low, i;
+	h = HB_Hull(duck);
+	mn = hb_mn; mx = hb_mx;
+	HB_Box(org + mn, org + mx, col);
+	s = min(1.16, h / 62);
+	z = org_z + mx_z;
+	low = org_z + mn_z;
+	mid = org + (mn + mx) * 0.5;
+	HB_Capsule([mid_x, mid_y, z - 6], 0, 6.5, '1 0.85 0.2');
+	HB_Capsule([mid_x, mid_y, z - 31 * s], 15 * s, 8.5, '1 0.85 0.2');
+	makevectors([0, yaw, 0]);
+	side = v_right;
+	for (i = -1; i <= 1; i += 2)
+	{
+		HB_Capsule([mid_x, mid_y, z - 33 * s] + side * (11 * i), 18 * s, 3.5, '1 0.85 0.2');
+		HB_Capsule([mid_x, mid_y, low + 4] + side * (5 * i), 24 * s, 4, '1 0.85 0.2');
+	}
+};
+
+void() HB_Draw3D =
+{
+	local float i, k, age, me, side;
+	local entity e, b;
+	local vector c, p, col, u, v, d;
+	if (!hb_on) return;
+	hb_cam = getproperty(VF_ORIGIN);
+	me = player_localnum;
+	for (i = 0; i < QP_NET_SLOTS; i += 1)
+	{
+		if (!strlen(getplayerkeyvalue(i, "name"))) continue;
+		if (btl_on) if (Battle_OutOf(i)) continue;
+		if (i == me && !hud_external_view) continue;        // yours is round the camera
+		e = Body_Find(i);
+		if (!e) continue;
+		col = btl_on ? Battle_Ink(Battle_TeamOf(i)) : '0.9 0.9 0.9';
+		HB_Player(e.pb_rorg, (e.pb_rfl & PBF_DUCKED) != 0, e.pb_rang_y, col);
+	}
+	for (k = 0; k < HB_SWEEPS; k += 1)
+	{	// the server's sweeps, fading over 2.5 s (yours in first person 1 s and no rings: it is all round the camera);
+		// the bat is 1.65 thick at the hands, 3.38 at the tip
+		age = time - hb_sat[k];
+		side = (hb_sp[k] == me + 1 && !hud_external_view && !Spec_Active());
+		if (!hb_sat[k] || age > (side ? 1 : 2.5) || age < 0) continue;
+		col = (hb_shit[k] ? '1 0.2 0.15' : '0.2 0.9 1') * (1 - age / 3.5);
+		HB_Line(hb_sg[k], hb_st[k], col);
+		if (side) { if (hb_shit[k]) HB_Box(hb_sa[k] - '2 2 2', hb_sa[k] + '2 2 2', '1 0.1 0.1'); continue; }
+		d = normalize(hb_st[k] - hb_sg[k]);
+		u = normalize(crossproduct(d, '0 0 1'));
+		if (vlen(u) < 0.5) u = '1 0 0';
+		v = crossproduct(u, d);
+		HB_Circle(hb_st[k], u, v, (hb_sw[k] == FS_WEAPON_BAT) ? 3.38 : 1.65, col, 8);
+		if (hb_shit[k]) HB_Box(hb_sa[k] - '2 2 2', hb_sa[k] + '2 2 2', '1 0.1 0.1');
+	}
+	if (btl_on)
+	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
+		if (b.btl_bst) { p = Battle_BallPos(b); HB_Box(p - '3 3 3', p + '3 3 3', '1 1 0.6'); }
+	if (btl_bomb) if (bomb_cur)
+	{
+		HB_Box(bomb_at - '7 7 7', bomb_at + '7 7 7', '1 0.55 0.1');
+		side = Bomb_Hunts(bomb_cur);
+		if (bomb_cur.bomb_st == BOMB_FLY)
+		for (i = 0; i < QP_NET_SLOTS; i += 1)
+		{	// where it reaches a hunted player: their box grown by 9
+			if (!strlen(getplayerkeyvalue(i, "name")) || Battle_OutOf(i)) continue;
+			if (side) if (Battle_TeamOf(i) != side) continue;
+			e = Body_Find(i);
+			if (!e) continue;
+			HB_Hull((e.pb_rfl & PBF_DUCKED) != 0);      // sv_bomb.qc Bomb_Reached: the box grown by 9
+			HB_Box(e.pb_rorg + hb_mn - '9 9 9', e.pb_rorg + hb_mx + '9 9 9', '1 0.15 0.1');
+		}
+		if (!Spec_Active()) if (!Battle_OutOf(me)) if (!side || Battle_TeamOf(me) == side)
+		{	// your reach, level with your chest, and its front half
+			c = Bomb_Chest(me + 1);
+			u = getproperty(VF_CL_VIEWANGLES);
+			makevectors([0, u_y, 0]);
+			HB_Circle(c, v_forward, v_right, btl_reach ? btl_reach : 100, '0.3 1 0.4', 32);
+			HB_Line(c - v_right * (btl_reach ? btl_reach : 100), c + v_right * (btl_reach ? btl_reach : 100), '0.3 1 0.4');
+		}
+	}
+	if (hb_vat && time - hb_vat < 3)
+		HB_Line(hb_vc, hb_vw, (hb_vwhy == HB_SW_HIT) ? '0.3 1 0.4' : '1 0.6 0.35');
+};
+
+string(float why) HB_Why =
+{
+	if (why == HB_SW_HIT) return "HIT";
+	if (why == HB_SW_FAR) return "out of reach";
+	if (why == HB_SW_BEHIND) return "behind you";
+	if (why == HB_SW_WALL) return "a wall between";
+	if (why == HB_SW_SIDE) return "not your side's to hit";
+	if (why == HB_SW_COOL) return "in the cooldown after a miss";
+	if (why == HB_SW_LATE) return "clicked after it landed";
+	if (why == HB_SW_OWN) return "the swing that sent it";
+	return "?";
+};
+
+// One legend line above the bottom hints, and the last swing at the bomb's verdict over it.
+void(vector scr) HB_Hud =
+{
+	local float px, y, sc, x, w;
+	local string s;
+	if (!hb_on) return;
+	sc = bound(1, ui_cv_scale, 2);
+	Font_Set(ui_font_ui);
+	px = Font_Px(12 * sc);
+	y = scr_y - px * 6.5;
+	s = "HITBOXES   box   bat capsules   bat sweep (hit)   bomb / ball   reached in   your reach";     // the pieces below, measured
+	w = stringwidth(s, TRUE, [px, px]);
+	x = (scr_x - w) * 0.5;
+	drawfill([x - px * 0.5, y - px * 0.3], [w + px, px * 1.6], '0 0 0', 0.55, 0);
+	HUD_Text([x, y], "HITBOXES  ", px, '1 1 1', 1); x += stringwidth("HITBOXES  ", TRUE, [px, px]);
+	HUD_Text([x, y], " box  ", px, '0.9 0.9 0.9', 1); x += stringwidth(" box  ", TRUE, [px, px]);
+	HUD_Text([x, y], " bat capsules  ", px, '1 0.85 0.2', 1); x += stringwidth(" bat capsules  ", TRUE, [px, px]);
+	HUD_Text([x, y], " bat sweep ", px, '0.2 0.9 1', 1); x += stringwidth(" bat sweep ", TRUE, [px, px]);
+	HUD_Text([x, y], "(hit)  ", px, '1 0.25 0.2', 1); x += stringwidth("(hit)  ", TRUE, [px, px]);
+	HUD_Text([x, y], " bomb ", px, '1 0.55 0.1', 1); x += stringwidth(" bomb ", TRUE, [px, px]);
+	HUD_Text([x, y], "/ ball  ", px, '1 1 0.6', 1); x += stringwidth("/ ball  ", TRUE, [px, px]);
+	HUD_Text([x, y], " reached in  ", px, '1 0.15 0.1', 1); x += stringwidth(" reached in  ", TRUE, [px, px]);
+	HUD_Text([x, y], " your reach", px, '0.3 1 0.4', 1);
+	if (hb_vat && time - hb_vat < 6)
+		HUD_TextC([scr_x * 0.5, y - px * 1.7], sprintf("last swing at the bomb: %s, %g away (reach %g)", HB_Why(hb_vwhy), hb_vd, hb_vreach),
+		          px, (hb_vwhy == HB_SW_HIT) ? '0.3 1 0.4' : '1 0.6 0.35', 1);
+	Font_Reset();
+};

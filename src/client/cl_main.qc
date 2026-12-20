@@ -400,6 +400,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 {
 	Tour_Init();
 	Battle_Init();                  // P2467
+	HB_Init();                      // P2495
 	SaveEvent_Init();
 	Font_Init();
 	sui_style_init();
@@ -2422,6 +2423,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Av_SelfTrail();
 
 	Battle_Frame();                 // P2467: the battle serverinfo and who has a ball up, before the bodies
+	HB_Frame();                     // P2495: hitboxes' userinfo
 	// Patch 383: the streamed bodies, after the ghost's capture and before the
 	// spectate camera, which reads Body_Pose, and addentities, which draws them.
 	Body_Frame();
@@ -2614,6 +2616,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		RM_Draw();
 		Battle_Draw3D();            // P2467: the baseballs
+		HB_Draw3D();                // P2495: hitboxes
 		CF_Draw();
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
 	}
@@ -2800,6 +2803,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Vote_Draw(scr);                 // Patch 372: over saveloc and the chatbox
 		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
 		Battle_Hud(scr);                // P2467
+		HB_Hud(scr);                    // P2495
 		Share_Draw(scr);                // Patch 777
 		if (HC_Begin(1))                // Patch 871: hud_fps's second layer
 		{
@@ -2940,6 +2944,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (VRec_ConsoleCommand()) return TRUE;     // P1747
 	if (Tour_Command(cmdargc, cmd)) return TRUE;
 	if (Battle_ConsoleCommand(cmdargc)) return TRUE;    // P2467
+	if (HB_ConsoleCommand(cmdargc)) return TRUE;        // P2495
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
 	if (!strcmp(argv(0), "firstperson")) { qp_freecam = FALSE; QP_CutCrash(); return TRUE; }

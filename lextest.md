@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2495 — hitboxes (main only; reaches the lobbies with the next swap)
+
+- In the console: `hitboxes`. Each player gets a box (team colour) and yellow capsules: the body parts a bat swing tests. Swing near someone: cyan lines show each frame of the swing as the server swept it, a red box where it hit. Do the bat's reach and the capsules match what you expect?
+- In Bomb Surf: the bomb's box (orange), the red box it catches players in, your green reach ring, and under the legend why your last swing at the bomb hit or missed ("out of reach, 132 away", "behind you", "not your side's to hit"...).
+
 ## P2493 — Bomb Surf: the bomb goes where you hit it (next lobby update)
 
 - On Bomb Surf, aim your swing at a player on the other team who is not the nearest one: the bomb should go to the one you aimed at. Aim at empty space: it should fly straight that way for about a second, then turn back for the nearest player.

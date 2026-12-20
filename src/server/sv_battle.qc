@@ -691,9 +691,10 @@ void(entity p, float dt) Battle_Fall =
 void() Battle_PublishState =
 {
 	local string s;
-	// state round until red-wins blue-wins winner roundtime freezetime endtime kind (cl_battledefs.qc Battle_Read)
+	// state round until red-wins blue-wins winner roundtime freezetime endtime kind reach (cl_battledefs.qc Battle_Read)
 	s = strcat(sprintf("%g %g %.2f %g %g ", btl_state, btl_round, btl_until, btl_wins1, btl_wins2),
-	           sprintf("%g %g %g %g %g", btl_winner, Battle_RoundTime(), Battle_FreezeTime(), Battle_EndTime(), btl_bomb ? 2 : 1));
+	           sprintf("%g %g %g %g %g %g", btl_winner, Battle_RoundTime(), Battle_FreezeTime(), Battle_EndTime(), btl_bomb ? 2 : 1,
+	                   bound(40, cvar("bomb_reach"), 200)));     // P2495: the reach, for hitboxes
 	if (!strcmp(s, btl_pub)) return;
 	if (btl_pub) strunzone(btl_pub);
 	btl_pub = strzone(s);

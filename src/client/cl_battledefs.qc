@@ -3,6 +3,7 @@
 float btl_on, btl_state, btl_round, btl_until, btl_wins1, btl_wins2, btl_winner;
 float btl_roundtime, btl_freezetime, btl_endtime;
 float btl_bomb;                 // P2486: the map plays Bomb Surf
+float btl_reach;                // P2495: the server's bomb_reach (hitboxes)
 string btl_key;
 .float btl_sit;                 // a body's dizzy seat, 0..1
 .float btl_drawn;               // the cltime Body_Predraw last added it (the inset adds only those)
@@ -26,6 +27,7 @@ void() Battle_Read =
 	btl_freezetime = stof(argv(7));
 	btl_endtime = stof(argv(8));
 	btl_bomb = (stof(argv(9)) == 2);
+	btl_reach = stof(argv(10));
 };
 
 // The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
@@ -59,6 +61,7 @@ float(entity e, float slot0, float grounded) Battle_SitBlend;
 void(entity e, float skel, vector hip) Battle_SitPose;
 void() Battle_BallNet;
 void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: ENTWIRE_BOMB2 (P2493)
+void(float t) HB_Event;         // P2495 cl_hitbox.qc
 void(float ev) Battle_Event;
 void(vector scr) Battle_Board;
 float(float evtype, float scanx, float chary, float devid) Battle_BoardInput;

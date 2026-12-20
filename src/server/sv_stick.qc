@@ -177,6 +177,8 @@ float(entity p, vector chest, float dt) Stick_Nearby =
 	return travel;
 };
 
+float() HB_Any;                    // P2495, below
+void(entity p, vector grip, vector tip, float hit, vector at) HB_Sweep;
 void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 {
 	local vector grip, dir, tangent, point, push, angle, body;
@@ -208,6 +210,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	victim.stick_hitnext = time + 2;
 	victim.stick_canview = TRUE;
 	point = grip + dir * best;
+	if (HB_Any()) HB_Sweep(p, grip, grip + dir * len, TRUE, point);     // P2495
 	// The tangent, not the attacker-to-target vector, determines the launch.
 	// A little follow-through and loft. Only the ragdoll gets this impulse.
 	// P2464: the farther out along the shaft, the faster that point moves, so
@@ -224,6 +227,65 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 };
 
 vector(entity p) Stick_Chest = { return p.origin + [0, 0, p.maxs_z - 17]; };
+
+// P2495 hitboxes: the server's own sweep, for players who asked (userinfo _hitboxes 1, cl_hitbox.qc).
+float hb_any, hb_anyat;
+.float hb_wants;
+float() HB_Any =
+{
+	local float i;
+	local entity p;
+	if (time < hb_anyat) return hb_any;     // userinfo read once a second
+	hb_anyat = time + 1;
+	hb_any = FALSE;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		p.hb_wants = FALSE;
+		if (clienttype(p) == CLIENTTYPE_REAL) p.hb_wants = !strcmp(infokey(p, "_hitboxes"), "1");
+		if (p.hb_wants) hb_any = TRUE;
+	}
+	return hb_any;
+};
+float(entity to) HB_Wants = { HB_Any(); return to.hb_wants; };
+
+// To the askers within 1500 (and the swinger): the shaft as swept, and a hit's point.
+void(entity p, vector grip, vector tip, float hit, vector at) HB_Sweep =
+{
+	local entity to, oldmsg;
+	local float i;
+	local vector d;
+	oldmsg = msg_entity;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		to = edict_num(i);
+		if (!HB_Wants(to)) continue;
+		d = to.origin - grip;
+		if (to != p) if (d * d > 1500 * 1500) continue;
+		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+		WriteByte(MSG_MULTICAST, HB_EV_SWEEP);
+		WriteByte(MSG_MULTICAST, num_for_edict(p));
+		WriteByte(MSG_MULTICAST, p.weapon);
+		WriteByte(MSG_MULTICAST, hit);
+		WriteFloat(MSG_MULTICAST, grip_x); WriteFloat(MSG_MULTICAST, grip_y); WriteFloat(MSG_MULTICAST, grip_z);
+		WriteFloat(MSG_MULTICAST, tip_x); WriteFloat(MSG_MULTICAST, tip_y); WriteFloat(MSG_MULTICAST, tip_z);
+		WriteFloat(MSG_MULTICAST, at_x); WriteFloat(MSG_MULTICAST, at_y); WriteFloat(MSG_MULTICAST, at_z);
+		msg_entity = to;
+		multicast(grip, 9);     // MULTICAST_ONE_NOSPECS
+	}
+	msg_entity = oldmsg;
+};
+
+// The shaft at a swing's age, worked out as Stick_Sample does.
+void(entity p, vector chest, vector look, float age) HB_SweepAt =
+{
+	local vector grip, angle, body;
+	angle = Stick_Frame(p.weapon, age, p.stick_alt, look_x, grip, body);
+	makevectors([0, look_y, 0]);
+	grip = chest + v_forward * grip_x - v_right * grip_y + v_up * grip_z;
+	makevectors([angle_x, look_y + angle_y, 0]);
+	HB_Sweep(p, grip, grip + v_forward * (Stick_Length(p.weapon) - STICK_HAND), FALSE, grip);
+};
 
 // Resample the drive in order, even if the server ran several ticks between
 // packets. About 3 units per tip step; never sweep across a teleport or hitch.
@@ -259,6 +321,11 @@ void(entity p) Stick_Step =
 			t = start + (end - start) * (i / steps);
 			f = (t - p.stick_sample) / (age - p.stick_sample);
 			Stick_Sample(p, p.stick_prev + delta * f, p.stick_look + turn * f, t, f);
+		}
+		if (p.stick_drive) if (HB_Any())
+		{	// P2495: every frame of the contact phase, targets near or not, where the last sample was (a hit sent its own)
+			f = (end - p.stick_sample) / (age - p.stick_sample);
+			HB_SweepAt(p, p.stick_prev + delta * f, p.stick_look + turn * f, end);
 		}
 		if (age >= STICK_WINDUP + STICK_DRIVE) p.stick_drive = 0;
 	}

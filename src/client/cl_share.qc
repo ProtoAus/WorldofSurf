@@ -328,6 +328,7 @@ void() CSQC_Parse_Event =
 	if (t == STICK_EV_SOUND) { Stick_SoundEvent(FALSE); return; }
 	if (t == STICK_EV_HIT) { Stick_SoundEvent(TRUE); return; }
 	if (t >= BTL_EV_KO && t <= BTL_EV_BOMB) { Battle_Event(t); return; }   // P2467, P2486
+	if (t == HB_EV_SWEEP || t == HB_EV_SWING) { HB_Event(t); return; }     // P2495 hitboxes
 	if (t == TAS_EV_PAGE) { TASTimeline_Event(); return; }
 	if (t == TAS_EV_PAGE2) { TASTimeline_Event2(); return; }
 	if (t == TAS_EV_SECTIONS) { TASSections_Event(); return; }
