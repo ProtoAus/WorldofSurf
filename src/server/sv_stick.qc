@@ -241,6 +241,7 @@ float() HB_Any =
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		p = edict_num(i);
+		if (!p) continue;               // past the last entity on a small local game
 		p.hb_wants = FALSE;
 		if (clienttype(p) == CLIENTTYPE_REAL) p.hb_wants = !strcmp(infokey(p, "_hitboxes"), "1");
 		if (p.hb_wants) hb_any = TRUE;

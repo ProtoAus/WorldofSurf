@@ -113,7 +113,8 @@ void(float steer) Bomb_Net =
 	self.bomb_tgt = readbyte();
 	self.bomb_side = readbyte();
 	self.bomb_ghost = (self.bomb_side & 4) != 0;
-	self.bomb_boost = (self.bomb_side & 8) != 0;    // P2494
+	if ((self.bomb_side & 8) && !self.bomb_boost) { bomb_superat = time; bomb_superby = self.bomb_by; }   // P2494: it caught fire (the event may be lost)
+	self.bomb_boost = (self.bomb_side & 8) != 0;
 	self.bomb_side = self.bomb_side & 3;
 	self.bomb_hits = readbyte();
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
@@ -133,7 +134,7 @@ void(float steer) Bomb_Net =
 		self.bomb_err = was - self.origin;
 		self.bomb_errat = time;
 		if (cvar("bomb_debug")) print(sprintf("bomb: drawn %.1f off at the update\n", vlen(self.bomb_err)));
-		if (vlen(self.bomb_err) > max(160, self.bomb_spd * 0.12)) self.bomb_err = '0 0 0';
+		if (vlen(self.bomb_err) > max(160, self.bomb_spd * (self.bomb_boost ? 1.5 : 1) * 0.12)) self.bomb_err = '0 0 0';
 	}
 };
 
@@ -181,8 +182,6 @@ void(float kind, float a, float b, vector at) Bomb_Event =
 	if (kind == BOMB_EV_SERVE || kind == BOMB_EV_HIT || kind == BOMB_EV_SUPER) bomb_beepat = 0;
 	if (kind == BOMB_EV_SUPER)
 	{	// P2494: a crack and a whoosh where it was hit
-		bomb_superat = time;
-		bomb_superby = a;
 		if (!bomb_snd) bomb_snd = spawn();
 		setorigin(bomb_snd, at);
 		i = bound(0, cvar("cl_weapon_sfx"), 1);
@@ -611,7 +610,7 @@ float(vector scr, float sc) Bomb_Hud =
 		return FALSE;
 	}
 	if (Spec_Active() || Battle_OutOf(me - 1)) return FALSE;
-	if (bomb_superby == me) if (time - bomb_superat < 0.9) if (b.bomb_st == BOMB_FLY)
+	if (bomb_superby == me) if (time - bomb_superat < 0.9) if (b.bomb_st == BOMB_FLY) if (b.bomb_boost) if (b.bomb_by == me)
 	{	// P2494: yours
 		Font_Set(ui_font_display);
 		TFx_Text(c, "SUPER HIT!", big * (1 + 0.2 * max(0, 0.25 - (time - bomb_superat)) * 4), '1 0.6 0.1', 1 - max(0, time - bomb_superat - 0.6) / 0.3, big);

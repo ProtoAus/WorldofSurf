@@ -95,13 +95,17 @@ void(vector mn, vector mx, vector col) HB_Box =
 	HB_Line([mx_x, mx_y, mn_z], mx, col); HB_Line([mn_x, mx_y, mn_z], [mn_x, mx_y, mx_z], col);
 };
 
-void(vector c, vector u, vector v, float r, vector col, float n) HB_Circle =
+// An arc from a0 to a1 radians about c in the u-v plane, n segments.
+void(vector c, vector u, vector v, float r, vector col, float n, float a0, float a1) HB_Arc =
 {
-	local float i;
+	local float i, b0, b1;
 	for (i = 0; i < n; i += 1)
-		HB_Line(c + (u * cos(i * 6.2832 / n) + v * sin(i * 6.2832 / n)) * r,
-		        c + (u * cos((i + 1) * 6.2832 / n) + v * sin((i + 1) * 6.2832 / n)) * r, col);
+	{
+		b0 = a0 + (a1 - a0) * (i / n); b1 = a0 + (a1 - a0) * ((i + 1) / n);
+		HB_Line(c + (u * cos(b0) + v * sin(b0)) * r, c + (u * cos(b1) + v * sin(b1)) * r, col);
+	}
 };
+void(vector c, vector u, vector v, float r, vector col, float n) HB_Circle = { HB_Arc(c, u, v, r, col, n, 0, 6.2832); };
 
 // A vertical capsule from base up `height`, radius r (Stick_Capsule's shape); height 0 is a sphere.
 void(vector base, float height, float r, vector col) HB_Capsule =
@@ -110,8 +114,10 @@ void(vector base, float height, float r, vector col) HB_Capsule =
 	top = base + [0, 0, height];
 	HB_Circle(base, '1 0 0', '0 1 0', r, col, 12);
 	HB_Circle(top, '1 0 0', '0 1 0', r, col, 12);
-	HB_Circle(base, '1 0 0', '0 0 1', r, col, 8);   // the round ends, side on: the test reaches r past each end
-	HB_Circle(top, '0 1 0', '0 0 1', r, col, 8);
+	HB_Arc(base, '1 0 0', '0 0 1', r, col, 6, 3.1416, 6.2832);     // the round ends, side on, in both planes:
+	HB_Arc(base, '0 1 0', '0 0 1', r, col, 6, 3.1416, 6.2832);     // the test reaches r past each end
+	HB_Arc(top, '1 0 0', '0 0 1', r, col, 6, 0, 3.1416);
+	HB_Arc(top, '0 1 0', '0 0 1', r, col, 6, 0, 3.1416);
 	if (height <= 0) return;
 	HB_Line(base + '1 0 0' * r, top + '1 0 0' * r, col); HB_Line(base - '1 0 0' * r, top - '1 0 0' * r, col);
 	HB_Line(base + '0 1 0' * r, top + '0 1 0' * r, col); HB_Line(base - '0 1 0' * r, top - '0 1 0' * r, col);
@@ -202,7 +208,7 @@ void() HB_Draw3D =
 			HB_Hull((e.pb_rfl & PBF_DUCKED) != 0);      // sv_bomb.qc Bomb_Reached: the box grown by 9
 			HB_Box(e.pb_rorg + hb_mn - '9 9 9', e.pb_rorg + hb_mx + '9 9 9', '1 0.15 0.1');
 		}
-		if (!Spec_Active()) if (!Battle_OutOf(me)) if (!side || Battle_TeamOf(me) == side)
+		if (!Spec_Active()) if (!Battle_OutOf(me)) if (Battle_TeamOf(me))       // either side: the other may super-hit (P2494)
 		{	// your reach, level with your chest, and its front half
 			c = Bomb_Chest(me + 1);
 			u = getproperty(VF_CL_VIEWANGLES);
