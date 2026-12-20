@@ -973,7 +973,7 @@ def register(app, d):
                         if r.get('inventory_version') in (4, '4', 5, '5'):
                             inventory.starter_cap(db, sid)
                         row["inventory"] = inventory.for_wire(inventory.snapshot(db, sid),
-                                                              r.get("inventory_version"), r.get("gear") == 1)
+                                                              r.get("inventory_version"), request.form.get("gear") == "1")
                     if "rack" in r:
                         row["room"], row["rack"] = room_since(db, sid, r["rack"], node, now)
                     if r.get("hash", "") != revision:

@@ -111,7 +111,7 @@ string(string token, string hash, string ack, string activity, string rack) Soci
 {
 	// uri_escape has an 8192-byte output limit. Encode each bounded row,
 	// never the complete 64-player snapshot (which exceeds that limit).
-	return uri_escape(sprintf("{\"token\":\"%s\",\"hash\":\"%s\",\"ack\":%s,\"activity\":\"%s\",\"rack\":%s,\"inventory\":1,\"inventory_version\":5,\"gear\":1}",
+	return uri_escape(sprintf("{\"token\":\"%s\",\"hash\":\"%s\",\"ack\":%s,\"activity\":\"%s\",\"rack\":%s,\"inventory\":1,\"inventory_version\":5}",
 	                         token, hash, ack != "" ? ack : "0", activity, rack != "" ? rack : "-1"));
 };
 
@@ -144,7 +144,7 @@ void() Social_Frame =
 	social_poll = Account_NextId();
 	social_polltime = time;
 	if (!uri_post(strcat(cvar_string("lobby_master"), "/api/social/poll"), social_poll,
-	              "application/x-www-form-urlencoded", strcat(Social_Form(), "&roster=", roster)))
+	              "application/x-www-form-urlencoded", strcat(Social_Form(), "&gear=1&roster=", roster)))     // P2485: once, not per row (MAX_BODY)
 		social_poll = 0;
 };
 

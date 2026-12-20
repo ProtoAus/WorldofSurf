@@ -360,9 +360,9 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(I.grant_progress(self.db, other, calc), [I.STICK])
             self.assertEqual(I.grant_progress(self.db, other, calc), [])
             self.assertNotIn(I.BAT, ids(I.snapshot(self.db, other)))
-        old, new = [self.post('/api/social/poll', roster=json.dumps([dict(
-            token=self.tokens[0], inventory=1, inventory_version=5, **extra)])).get_json()['players'][0]
-            for extra in ({}, dict(gear=1))]
+        row = json.dumps([dict(token=self.tokens[0], inventory=1, inventory_version=5)])
+        old, new = [self.post('/api/social/poll', roster=row, **extra).get_json()['players'][0]
+                    for extra in ({}, dict(gear='1'))]
         self.assertNotIn(I.BAT, ids(old['inventory']))
         self.assertNotIn('gear', old['inventory'])
         self.assertEqual((ids(new['inventory'])[-1], new['inventory']['gear']), (I.BAT, 1))

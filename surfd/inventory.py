@@ -143,7 +143,8 @@ def ensure_gear_schema(db):
                        " SELECT steamid,?,revoked FROM account_props WHERE item=?", (BAT, STICK))
         db.execute("COMMIT")
     except BaseException:
-        db.execute("ROLLBACK")
+        if db.in_transaction:      # SQLite may have rolled back itself (disk full, I/O)
+            db.execute("ROLLBACK")
         raise
 
 

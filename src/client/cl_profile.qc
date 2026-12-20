@@ -924,6 +924,9 @@ void(string bdy) Profile_Parse =
 			pf_inventory_z = bound(0, json_get_float(json_find_object_child(row, "colour")), 11);
 		}
 	}
+	// P2485: a service before it lists no bat; its stick brings one (sv_inventory.qc's rule).
+	if (json_get_float(json_find_object_child(c, "gear")) != 1 && (pf_rewards & Unl_Bit(WOODEN_STICK)))
+		pf_rewards = pf_rewards | Unl_Bit(BASEBALL_BAT);
 	c = json_find_object_child(root, "playtime");
 	pf_play_known = !strcmp(json_get_string(json_find_object_child(c, "scope")), "steam_linked_game");
 	pf_play_seconds = max(0, json_get_float(json_find_object_child(c, "seconds")));
