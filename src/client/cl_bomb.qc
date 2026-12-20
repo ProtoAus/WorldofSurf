@@ -7,7 +7,7 @@
 #define BOMB_TRAIL 48
 #define BOMB_TRAILLIFE 0.5
 #define BOMB_SPARKS 12
-.float bomb_st, bomb_who, bomb_by, bomb_tgt, bomb_side, bomb_ghost, bomb_hits, bomb_spd, bomb_left, bomb_serve, bomb_rx, bomb_errat;
+.float bomb_st, bomb_who, bomb_by, bomb_tgt, bomb_side, bomb_ghost, bomb_hits, bomb_spd, bomb_left, bomb_serve, bomb_rx, bomb_errat, bomb_errhl;
 .vector bomb_vel, bomb_err, bomb_loff;   // bomb_loff: a latched bomb's place on its victim's chest
 .vector bomb_acc;                       // P2493: its steering at the last state, units/s^2
 .float bomb_lok;                         // bomb_loff taken (it needs the victim's body)
@@ -23,7 +23,18 @@ vector bomb_boompos;
 vector bomb_spark[BOMB_SPARKS];
 float bomb_boomv, bomb_boomby, bomb_boomheld;  // the last blast's victim and hitter (slot+1), a serve that ran out (BOMB_EV_TIMEOUT)
 float bomb_superat, bomb_superby;   // P2494: the last super hit, by whom (slot+1)
+float bomb_coolat, bomb_cooluntil;  // P2497: your miss's recovery (BOMB_EV_COOL)
 .float bomb_boost;                  // P2494: on fire this turn
+// P2497: your own hit, shown the moment the bat meets it (Bomb_PredFrame), the server's path then taken over
+float bomb_lswing, bomb_lclick;
+float bomb_pred, bomb_predat, bomb_predhits, bomb_predserve;
+float bomb_led, bomb_ledhits, bomb_ledat, bomb_ledlead;    // after the server's own: its flight run on ahead by your round trip (Bomb_SimReseed)
+float bomb_psimt, bomb_perrat;
+vector bomb_perr;
+vector bomb_predfrom, bomb_predvel;
+float bomb_pspd, bomb_pstraight, bomb_ptgt, bomb_pstep;     // the shown flight, run as sv_bomb.qc Bomb_Fly does its first part
+vector bomb_ppos;
+float bomb_hitrx;               // when this client saw the bomb last hit or served (its air time, for the shown hit's speed)
 float bomb_dfl;                 // DRAWFLAG_VIEWMODEL while the held bomb is drawn in first person
 #ifndef DRAWFLAG_VIEWMODEL
 #define DRAWFLAG_VIEWMODEL 0x4000   // P2471: drawn last in the gun's depth range; older engines ignore it
@@ -31,6 +42,7 @@ float bomb_dfl;                 // DRAWFLAG_VIEWMODEL while the held bomb is dra
 
 void() Bomb_Init =
 {
+	registercvar("bomb_test_swing", "0");      // P2497 tests: see Bomb_TestInput
 	precache_sound("ftesurf/board_bell.wav");
 	precache_sound("ragman/impact1.wav");
 	precache_sound("ragman/impact2.wav");
@@ -89,14 +101,286 @@ vector(entity b) Bomb_Pos =
 		}
 		return c + b.bomb_loff;
 	}
+	if (bomb_pred || bomb_led) return bomb_ppos + bomb_perr * pow(0.5, (time - bomb_perrat) / 0.08);    // P2497: your hit's flight (Bomb_SimAdvance)
 	if (b.bomb_st == BOMB_FLY)
 	{	// run on from the last state (20 Hz) along its curve (P2493), not through a wall
 		dt = bound(0, time - b.bomb_rx, 0.2);
 		c = b.origin + b.bomb_vel * dt + b.bomb_acc * (0.5 * dt * dt);
 		if (dt > 0.02) if (!b.bomb_ghost) { traceline(b.origin, c, MOVE_NOMONSTERS, world); c = trace_endpos; }
-		return c + b.bomb_err * pow(0.5, (time - b.bomb_errat) / 0.03);
+		return c + b.bomb_err * pow(0.5, (time - b.bomb_errat) / max(0.03, b.bomb_errhl));
 	}
 	return b.origin;
+};
+
+// ---- P2497: your hit, shown when the bat meets it ---------------------------------------------------------
+// The server judges a swing where its swinger saw the bomb (Bomb_SwingCheck: their round trip back), so this
+// client can call its own first, by the same rules: a click (Bomb_InputFrame), then in the contact phase the
+// bomb as drawn in reach, in front, in sight -> the crack and a flight off the bat now. The server's hit takes
+// over (Bomb_PredNet, a round trip ahead at first, eased); if it never comes, the drawn bomb goes back.
+float(float slot1) Bomb_Ping = { return bound(0, stof(getplayerkeyvalue(slot1 - 1, "ping")) * 0.001, 0.6); };
+
+// CSQC_Input_Frame's: your swings as the server starts them (button0 or button3, one a STICK_SWING).
+void() Bomb_InputFrame =
+{
+	local float me;
+	me = player_localnum + 1;
+	if (!btl_bomb || Battle_OutOf(me - 1) || !Battle_TeamOf(me - 1) || btl_state == BTL_FREEZE) return;
+	if (input_buttons & 5) if (time - bomb_lswing >= STICK_SWING) bomb_lswing = bomb_lclick = time;
+};
+
+// What the server will count, as far as this client can see it (super hits are left to the server).
+float(entity b) Bomb_PredOK =
+{
+	local float me, age, r;
+	local vector c, d, ang;
+	me = player_localnum + 1;
+	age = time - bomb_lclick;
+	if (age < BOMB_SWING0 || bomb_lclick < bomb_cooluntil) return FALSE;
+	if (b.bomb_st == BOMB_HELD) return b.bomb_who == me;
+	if (b.bomb_st == BOMB_LATCH) { if (b.bomb_who != me) return FALSE; }
+	else if (b.bomb_st != BOMB_FLY) return FALSE;
+	if (b.bomb_side) if (Battle_TeamOf(me - 1) != b.bomb_side) return FALSE;
+	if (b.bomb_by == me) if (b.bomb_st == BOMB_FLY) if (b.bomb_vel * (Bomb_Chest(me) - bomb_at) < 0) return FALSE;   // yours, going away
+	c = Bomb_Chest(me);
+	r = btl_reach ? btl_reach : 100;
+	d = bomb_at - c;
+	if (vlen(d) > r) return FALSE;
+	if (b.bomb_st == BOMB_LATCH) return TRUE;
+	ang = getproperty(VF_CL_VIEWANGLES);
+	makevectors([0, ang_y, 0]);
+	if (d_x * d_x + d_y * d_y > 24 * 24) if (d * v_forward < 0) return FALSE;
+	traceline(c, bomb_at, MOVE_NOMONSTERS, world);
+	return trace_fraction >= 1;
+};
+
+// The crack, as Stick_SoundEvent plays a bat's hit (it skips the server's echo of this one: btl_predhitat).
+void(vector pos) Bomb_PredCrack =
+{
+	local float vol;
+	RM_StickHit(pos);
+	btl_predhitat = time;
+	vol = bound(0, cvar("cl_weapon_sfx"), 1);
+	if (!vol) return;
+	if (!stick_sndready)
+	{
+		stick_sndready = TRUE;
+		stick_crack_bat = Stick_SoundFile("ragman/crack_bat.wav");
+		stick_crack_wood = Stick_SoundFile("ragman/crack_wood.wav");
+		stick_crack_stick = Stick_SoundFile("ragman/crack_stick.wav");
+		precache_sound("ragman/swing.wav");
+	}
+	Stick_Play(pos, stick_crack_bat, vol, 0.8, 1.02, 1.08);
+};
+
+// The player Bomb_Aimed would follow: of the hunted, the nearest the line in bomb_cone, in sight (slot+1).
+float(vector o, vector dir, float side, float me) Bomb_PredAimed =
+{
+	local float i, c, d, sc, bs, best, cmin;
+	local vector p;
+	cmin = cos((btl_bcone ? btl_bcone : 30) * 0.0174533);
+	best = 0; bs = 999999;
+	for (i = 0; i < QP_NET_SLOTS; i += 1)
+	{
+		if (!strlen(getplayerkeyvalue(i, "name")) || Battle_OutOf(i) || !Battle_TeamOf(i) || i + 1 == me) continue;
+		if (side) if (Battle_TeamOf(i) != side) continue;
+		p = Bomb_Chest(i + 1);
+		if (!bomb_okorg) continue;
+		d = vlen(p - o);
+		if (d < 1 || d > 4000) continue;
+		c = normalize(p - o) * dir;
+		if (c < cmin) continue;
+		traceline(o, p, MOVE_NOMONSTERS, world);
+		if (trace_fraction < 1) continue;
+		sc = (1 - c) * 4000 + d * 0.25;
+		if (sc < bs) { bs = sc; best = i + 1; }
+	}
+	return best;
+};
+
+void(entity b) Bomb_PredHit =
+{
+	local vector ang;
+	local float me, mx, tair;
+	me = player_localnum + 1;
+	ang = getproperty(VF_CL_VIEWANGLES);
+	ang_x = bound(-60, ang_x, 50);
+	makevectors(ang);
+	bomb_predserve = (b.bomb_st == BOMB_HELD);
+	// the server's speed: a serve's own; a return's, with the air's creep since the last hit (its round trip on), times the gain
+	mx = btl_bmax ? btl_bmax : 3200;
+	tair = time - bomb_hitrx + Bomb_Ping(me);
+	bomb_pspd = bomb_predserve ? b.bomb_spd : min(mx, (b.bomb_spd + btl_bcreep * tair) * (btl_bgain ? btl_bgain : 1.2));
+	bomb_pred = TRUE;
+	bomb_predat = time;
+	bomb_predhits = b.bomb_hits;
+	bomb_predfrom = bomb_ppos = bomb_at;
+	bomb_predvel = v_forward * (bomb_pspd + max(0, pmove_vel * v_forward) * 0.3);
+	bomb_psimt = 0;
+	bomb_pstraight = 0.3;           // sim time
+	bomb_perr = '0 0 0';
+	bomb_pstep = time;
+	bomb_ptgt = Bomb_PredAimed(bomb_at, v_forward, (btl_state == BTL_WAIT) ? 0 : 3 - Battle_TeamOf(me - 1), me);
+	bomb_lclick = 0;
+	bomb_beepat = 0;
+	Bomb_PredCrack(bomb_at);
+	if (cvar("developer") >= 2) print(sprintf("bomb: shown hit at %.0f, speed %.0f, %.3f after the click, follows %g, aim %v\n", vlen(bomb_at - Bomb_Chest(me)), bomb_pspd, time - bomb_lswing, bomb_ptgt, ang));
+};
+
+// Your hit's flight, dt on, by the server's rules (sv_bomb.qc Bomb_Fly): straight for bomb_pstraight of sim time,
+// then its steering at the followed player (the lead, the harder last stretch, Reynolds capped at bomb_turn speeds
+// a second), a wall ahead curved along, sliding on a touch. No waypoints or tunnels.
+void(float dt) Bomb_SimAdvance =
+{
+	local float s, k, d, i, left;
+	local vector v, want, aim, steer, o, n;
+	local entity e;
+	if (dt <= 0) return;
+	bomb_psimt += dt;
+	o = bomb_ppos;
+	v = bomb_predvel;
+	if (vlen(v) < 1) return;        // stopped head on at a wall: the server says where from here
+	s = bomb_pspd + btl_bcreep * bomb_psimt;
+	k = btl_bturn ? btl_bturn : 2.6;
+	want = (vlen(v) > 1) ? normalize(v) : '0 0 1';
+	if (bomb_psimt >= bomb_pstraight) if (bomb_ptgt)
+	{
+		aim = Bomb_Chest(bomb_ptgt);
+		if (bomb_okorg)
+		{
+			d = vlen(aim - o);
+			e = Body_Find(bomb_ptgt - 1);
+			if (e) aim += e.pb_rvel * (min(0.4, d / max(1, s)) * 0.6);
+			want = normalize(aim - o);
+			k *= 1 + 2 * bound(0, (320 - d) / 240, 1);
+		}
+	}
+	if (vlen(v) > 1)
+	{	// as Bomb_Fly: a wall ahead within 0.35 s is curved along, harder the nearer (short of a followed player)
+		d = vlen(v) * 0.35;
+		if (bomb_ptgt) { aim = Bomb_Chest(bomb_ptgt); if (bomb_okorg) d = min(d, max(0, vlen(aim - o) - 24)); }
+		if (d > 8)
+		{
+			tracebox(o, '-7 -7 -7', '7 7 7', o + normalize(v) * d, MOVE_NOMONSTERS, world);
+			if (!trace_startsolid) if (trace_fraction < 1)
+			{
+				n = trace_plane_normal;
+				if (want * n < 0)
+				{
+					steer = want - n * (want * n);
+					if (vlen(steer) < 0.2) { steer = normalize(v); steer = steer - n * (steer * n); }
+					if (vlen(steer) > 0.05) want = normalize(steer);
+				}
+				k = max(k, (btl_bturn ? btl_bturn : 2.6) * (1 + 3 * (1 - trace_fraction)));
+			}
+		}
+	}
+	steer = want * s - v;
+	k *= s * dt;
+	if (vlen(steer) > k) steer = normalize(steer) * k;
+	v += steer;
+	left = dt;
+	for (i = 0; i < 3 && left > 0; i += 1)
+	{
+		tracebox(o, '-7 -7 -7', '7 7 7', o + v * left, MOVE_NOMONSTERS, world);
+		if (trace_startsolid || trace_allsolid) { o += v * left; break; }
+		o = trace_endpos;
+		if (trace_fraction >= 1) break;
+		n = trace_plane_normal;
+		if (v * n < -0.7 * vlen(v))
+		{	// head on: where it goes from here is the server's to say
+			v = '0 0 0';
+			break;
+		}
+		v = (v - n * (v * n)) * 0.85;
+		left *= 1 - trace_fraction;
+	}
+	bomb_ppos = o;
+	bomb_predvel = v;
+};
+
+// The server's state of your hit, run on by your round trip (where it is by now, as your shown hit put it): the
+// drawn flight eases onto it. On the server's own hit and each update after it, until someone else hits it.
+void(entity b) Bomb_SimReseed =
+{
+	local vector before;
+	local float left, st;
+	before = bomb_ppos + bomb_perr * pow(0.5, (time - bomb_perrat) / 0.08);
+	bomb_ppos = b.origin;
+	bomb_predvel = b.bomb_vel;
+	bomb_pspd = max(vlen(b.bomb_vel), b.bomb_spd * (b.bomb_boost ? 1.5 : 1));
+	bomb_psimt = 0;
+	bomb_pstraight = max(0, 0.3 - (time - bomb_ledat));
+	bomb_ptgt = b.bomb_tgt;         // the server's word on who it hunts (none: it flies on as hit)
+	for (left = bomb_ledlead; left > 0.0001; left -= st)
+	{
+		st = min(0.05, left);
+		Bomb_SimAdvance(st);
+	}
+	bomb_psimt = 0;
+	bomb_pstraight = max(0, 0.3 - (time - bomb_ledat) - bomb_ledlead);
+	bomb_perr = before - bomb_ppos;
+	bomb_perrat = time;
+	if (vlen(bomb_perr) > 1200) bomb_perr = '0 0 0';
+};
+
+// Each frame: start one, or give one up the server never confirmed.
+void(entity b) Bomb_PredFrame =
+{
+	if (bomb_pred || bomb_led)
+	{
+		Bomb_SimAdvance(min(0.1, time - bomb_pstep));
+		bomb_pstep = time;
+		if (bomb_led) return;          // until someone else's hit, a latch or a blast (Bomb_PredNet, Bomb_Event)
+		if (time - bomb_predat > Bomb_Ping(player_localnum + 1) + 0.35)
+		{	// the server did not count it: back to where it really is
+			bomb_pred = FALSE;
+			if (cvar("developer") >= 2) print("bomb: shown hit not confirmed\n");
+		}
+		return;
+	}
+	if (!bomb_lclick) return;
+	if (time - bomb_lclick > BOMB_SWING1) { bomb_lclick = 0; return; }
+	if (Bomb_PredOK(b)) Bomb_PredHit(b);
+};
+
+// Bomb_Net's, while one is shown: the server's own hit takes over -- its state run on ahead by your round trip
+// (Bomb_SimReseed), every update, until someone else hits it, latches or it goes off.
+void(entity b, vector was, float washits) Bomb_PredNet =
+{
+	local float me;
+	me = player_localnum + 1;
+	if (bomb_pred)
+	{
+		if (b.bomb_st == BOMB_FLY && b.bomb_by == me && (b.bomb_hits != bomb_predhits || bomb_predserve))
+		{
+			bomb_pred = FALSE;
+			bomb_led = TRUE;
+			bomb_ledhits = b.bomb_hits;
+			bomb_ledat = time;
+			bomb_ledlead = Bomb_Ping(me);
+			Bomb_SimReseed(b);
+			if (cvar("developer") >= 2) print(sprintf("bomb: shown hit confirmed after %.3f, %.0f off, lead %.3f\n", time - bomb_predat, vlen(bomb_perr), bomb_ledlead));
+			return;
+		}
+		if (b.bomb_hits != bomb_predhits) if (b.bomb_by != me) bomb_pred = FALSE;    // someone else got there first
+		return;
+	}
+	if (b.bomb_st == BOMB_FLY && b.bomb_by == me && b.bomb_hits == bomb_ledhits)
+	{
+		Bomb_SimReseed(b);
+		if (cvar("developer") >= 3) print(sprintf("bomb: run on, %.0f off\n", vlen(bomb_perr)));
+		return;
+	}
+	// someone else's hit, a latch, a blast: the plain drawn path again, eased from where yours was
+	bomb_led = FALSE;
+	b.bomb_err = '0 0 0';
+	if (b.bomb_st == BOMB_FLY)
+	{
+		b.bomb_err = was - Bomb_Pos(b);
+		b.bomb_errat = time;
+		b.bomb_errhl = 0.08;
+		if (vlen(b.bomb_err) > 1200) b.bomb_err = '0 0 0';
+	}
 };
 
 void(float steer) Bomb_Net =
@@ -104,7 +388,7 @@ void(float steer) Bomb_Net =
 	local vector was;
 	local float st, fly, was_who, was_fire, was_hits;
 	fly = (self.bomb_st == BOMB_FLY);
-	was = fly ? Bomb_Pos(self) : self.origin;
+	was = (fly || bomb_pred) ? Bomb_Pos(self) : self.origin;
 	self.classname = "btl_bomb";
 	was_who = self.bomb_who;
 	st = readbyte();
@@ -118,6 +402,7 @@ void(float steer) Bomb_Net =
 	self.bomb_side = self.bomb_side & 3;
 	was_hits = self.bomb_hits;
 	self.bomb_hits = readbyte();
+	if (self.bomb_hits != was_hits || (st == BOMB_FLY && self.bomb_st == BOMB_HELD)) bomb_hitrx = time;   // P2497
 	// P2494: it caught fire, or a new hit on fire (an off update between two may be lost, the event too)
 	if (self.bomb_boost) if (!was_fire || self.bomb_hits != was_hits) { bomb_superat = time; bomb_superby = self.bomb_by; }
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
@@ -134,11 +419,14 @@ void(float steer) Bomb_Net =
 	self.bomb_err = '0 0 0';
 	if (fly && st == BOMB_FLY)
 	{	// the drawn path eases onto the new state instead of jumping, unless it bounced
-		self.bomb_err = was - self.origin;
+		self.bomb_err = '0 0 0';
+		if (!bomb_pred) self.bomb_err = was - Bomb_Pos(self);      // the new state as it is drawn now (a lead included)
 		self.bomb_errat = time;
 		if (cvar("bomb_debug")) print(sprintf("bomb: drawn %.1f off at the update\n", vlen(self.bomb_err)));
 		if (vlen(self.bomb_err) > max(160, vlen(self.bomb_vel) * 0.12)) self.bomb_err = '0 0 0';
 	}
+	self.bomb_errhl = 0.03;
+	if (bomb_pred || bomb_led) Bomb_PredNet(self, was, was_hits);
 };
 
 // The side it hunts: a held bomb, the server's other side.
@@ -181,7 +469,9 @@ void(entity b) Bomb_Beep =
 void(float kind, float a, float b, vector at) Bomb_Event =
 {
 	local float i;
-	if (kind == BOMB_EV_BOOM || kind == BOMB_EV_TIMEOUT) { bomb_boomv = a; bomb_boomby = b; bomb_boomheld = (kind == BOMB_EV_TIMEOUT); }
+	if (kind == BOMB_EV_BOOM || kind == BOMB_EV_TIMEOUT) { bomb_boomv = a; bomb_boomby = b; bomb_boomheld = (kind == BOMB_EV_TIMEOUT); bomb_pred = bomb_led = FALSE; }
+	if (kind == BOMB_EV_FIZZLE) bomb_pred = bomb_led = FALSE;
+	if (kind == BOMB_EV_COOL) { bomb_coolat = time; bomb_cooluntil = time + b * 0.1; return; }
 	if (kind == BOMB_EV_SERVE || kind == BOMB_EV_HIT || kind == BOMB_EV_SUPER) bomb_beepat = 0;
 	if (kind == BOMB_EV_SUPER)
 	{	// P2494: a crack and a whoosh where it was hit
@@ -219,6 +509,8 @@ void() Bomb_Frame =
 	if (!b) return;
 	if (!b.bomb_st) return;
 	bomb_cur = b;
+	bomb_at = Bomb_Pos(b);
+	Bomb_PredFrame(b);                  // P2497: your hit, shown now
 	bomb_at = Bomb_Pos(b);
 	if (b.bomb_st != bomb_wasst || b.bomb_hits != bomb_washits)
 	{
@@ -612,7 +904,7 @@ float(vector scr, float sc) Bomb_Hud =
 		HUD_TextC([scr_x * 0.5, 80 * sc], s, px, ink, 0.95);
 		return FALSE;
 	}
-	if (Spec_Active() || Battle_OutOf(me - 1)) return FALSE;
+	if (Spec_Active() || Battle_OutOf(me - 1) || bomb_pred) return FALSE;     // P2497: not while your hit is shown
 	if (bomb_superby == me) if (time - bomb_superat < 0.9) if (b.bomb_st == BOMB_FLY) if (b.bomb_boost) if (b.bomb_by == me)
 	{	// P2494: yours
 		Font_Set(ui_font_display);
@@ -620,12 +912,12 @@ float(vector scr, float sc) Bomb_Hud =
 		Font_Set(ui_font_ui);
 		return TRUE;
 	}
-	if (b.bomb_st == BOMB_LATCH && b.bomb_who == me)
-	{
-		Font_Set(ui_font_display);
-		TFx_Text(c, "SWING!", big * 1.2, '1 0.25 0.2', 0.6 + 0.4 * sin(cltime * 40), big * 1.2);
-		Font_Set(ui_font_ui);
-		return TRUE;
+	if (time < bomb_cooluntil)
+	{	// P2497: a miss -- the next swing counts from here
+		w = 70 * sc;
+		t = (bomb_cooluntil - time) / max(0.1, bomb_cooluntil - bomb_coolat);
+		drawfill([scr_x * 0.5 - w * 0.5, scr_y * 0.5 + 18 * sc], [w, 3 * sc], '0 0 0', 0.5, 0);
+		drawfill([scr_x * 0.5 - w * 0.5, scr_y * 0.5 + 18 * sc], [w * t, 3 * sc], '1 0.6 0.3', 0.9, 0);
 	}
 	if (b.bomb_st == BOMB_FLY && b.bomb_tgt == me)
 	{
@@ -639,8 +931,46 @@ float(vector scr, float sc) Bomb_Hud =
 		Font_Set(ui_font_display);
 		TFx_Text(c, b.bomb_boost ? "FIRE BOMB INCOMING" : "BOMB INCOMING", big * 0.7, b.bomb_boost ? '1 0.55 0.1' : '1 0.35 0.28', a, big * 0.7);
 		Font_Set(ui_font_ui);
-		HUD_TextC(c + [0, big * 0.55], sprintf("%.0f away  ·  swing as it reaches you", t), px * 0.85, '1 1 1', 0.9);
+		HUD_TextC(c + [0, big * 0.55], sprintf("%.0f away  ·  swing just before it reaches you", t), px * 0.85, '1 1 1', 0.9);
 		return TRUE;
 	}
 	return FALSE;
+};
+
+// Tests (sv_cheats only; bomb_test_swing = the click's lead in seconds): an ideal player who clicks when the bomb
+// as drawn here will reach its chest in that long, facing it, and serves at once -- hit rates by ping (rig p*.cfg).
+float bomb_tclick;
+void() Bomb_TestInput =
+{
+	local float lead, d, v, me;
+	local vector c, a, ang;
+	local entity b;
+	lead = cvar("bomb_test_swing");
+	if (lead <= 0 || !btl_bomb || strtolower(serverkey("*cheats")) != "on") return;     // the server says "ON"
+	b = find(world, classname, "btl_bomb");
+	if (!b) return;
+	me = player_localnum + 1;
+	if (Battle_OutOf(me - 1) || !Battle_TeamOf(me - 1) || time - bomb_tclick < 0.75) return;
+	c = Bomb_Chest(me);
+	a = Bomb_Pos(b);
+	if (b.bomb_st == BOMB_HELD)
+	{
+		if (b.bomb_who != me || btl_state == BTL_FREEZE || b.bomb_left - (time - b.bomb_rx) > b.bomb_serve - 0.3) return;
+	}
+	else if (b.bomb_st == BOMB_FLY)
+	{
+		if (b.bomb_side) if (Battle_TeamOf(me - 1) != b.bomb_side) return;
+		v = vlen(b.bomb_vel);
+		if (v < 50 || b.bomb_vel * (c - a) <= 0) return;      // not coming this way
+		d = vlen(a - c);
+		if ((d - 25) / v > lead) return;
+		ang = vectoangles(a - c);       // it turns to face the bomb, as a player would: the view, so both sides aim alike
+		ang_x = -ang_x;
+		setproperty(VF_CL_VIEWANGLES, ang);
+		input_angles = ang;
+	}
+	else return;
+	bomb_tclick = time;
+	input_buttons = input_buttons | 1;
+	print(sprintf("bomb test: click at %.0f (state %g)\n", vlen(a - c), b.bomb_st));
 };

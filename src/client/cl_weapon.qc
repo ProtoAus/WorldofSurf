@@ -896,6 +896,7 @@ void(float rich) Stick_SoundEvent =
 	if (rich) { w = readbyte(); along = readbyte(); }
 	if (owner < 1 || owner > QP_NET_SLOTS || victim > QP_NET_SLOTS) return;
 	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	if (owner == player_localnum + 1) if (victim == owner) if (time - btl_predhitat < 1.5) { btl_predhitat = 0; return; }   // P2497: already cracked when it was shown
 	// Only a confirmed contact produces a flash, even with sounds muted.
 	if (victim) RM_StickHit(pos);
 	if (owner != player_localnum + 1 && !cvar("sfx_lobby")) return;

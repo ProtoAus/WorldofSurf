@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## Bomb Surf and baseballs at ping after P2497/P2498 (20 Dec 2026)
+
+- Measured with an ideal test player (bomb_test_swing / battle_test_whack, sv_minping on a local server): returns that count at 0-500 ms, and shown hits handed to the server's flight 6-160 units off at 0 ms, 28-92 at 300, mostly under 50 at 500. One handover in 12 at 500 ms was about 1100 off (a late click with no one in line). It eases with a 0.08 s half-life, a fast swoop rather than a jump.
+- After your hit, the bomb or ball is drawn about one round trip ahead of the server's word for the rest of that flight. A hit on a player is the server's to say, so your shown ball can pass someone for up to a round trip before it bounces off them.
+- Remote players' swings at you are not lag compensated here (session items-1220-cc P2501). The swing animation's own prediction is its P2500; switch Bomb_InputFrame/Battle_InputFrame to its wp_swingat when it lands.
+- The rig's test player does not steer: on surf_greatriver_xtreme_v4 at 300 ms it fell off the map twice (counted as blown bombs, not missed hits).
+- Rig: FTESurf-worktrees/battle-1219-cc/rig (pmeasure.sh p3.cfg, wmeasure.sh w1.cfg; pcount.sh/wcount.sh count from the logs).
+
 ## Bomb Surf flight after P2493 (20 Dec 2026)
 
 - bomb_cone (30) and bomb_free (1 s) are first guesses; Lex's play decides. A hit with no one in the cone that then finds the nearest player behind the hitter brakes and comes back (the steering's 180-degree turn), not an instant reversal.

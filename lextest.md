@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2497/P2498 — Bomb Surf and baseballs at real ping (main only)
+
+- Ask a friend far away (or test with `sv_minping 300` on a local server: it adds lag to everyone under 300 ms). Bomb Surf: swing as the bomb reaches you. The crack and the bomb flying off should be instant, then its flight carries on smoothly. Does it feel like it counts where you saw it?
+- Watch for the bomb sliding when the server takes over after your hit (most at high ping, near walls): how visible is it?
+- Battle Surf: right click tosses the ball the moment you click; time the left click by eye. The whack should fly at once and count, at any ping.
+- A missed swing at the bomb shows a short orange bar under the crosshair: swings during it don't count.
+
 ## P2494 — super hits (main only; reaches the lobbies with the next swap)
 
 - In Bomb Surf, swing at the bomb your own team just sent while it flies past you: SUPER HIT!, the bomb catches fire (flames, a fire trail, an orange light) and goes 50% faster; the other team sees FIRE BOMB INCOMING. A second super hit in the same flight is refused (with hitboxes on: "its super hit is spent this turn").

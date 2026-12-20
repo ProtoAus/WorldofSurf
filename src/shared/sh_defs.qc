@@ -415,12 +415,15 @@ vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_
 #define BOMB_EV_BOOM 4       // the victim, the last hitter (0: it had left)
 #define BOMB_EV_FIZZLE 5
 #define BOMB_EV_SUPER 7      // P2494: as HIT, by the side that sent it: on fire for the turn
+#define BOMB_EV_COOL 8       // P2497, to the swinger only: a miss; tenths of a second before a swing counts again
 #define BOMB_EV_TIMEOUT 6    // as BOOM, for a serve that ran out: the server, 0
 #define BOMB_HELD 1          // states: a server's, before the swing
 #define BOMB_FLY 2
 #define BOMB_LATCH 3         // on the player it reached, for their lag's grace
 #define BOMB_HAND_FWD 30     // a held bomb: this far in front of the chest
 #define BOMB_HAND_UP 2
+#define BOMB_SWING0 (STICK_WINDUP - 0.06)                   // a swing meets it from its click + this (sv_bomb.qc, cl_bomb.qc)
+#define BOMB_SWING1 (STICK_WINDUP + STICK_DRIVE + 0.06)     // until this
 #define TAS_CONTACT_ROWS 4
 #define TAS_CONTACT_MAX 4096
 #define TAS_PAGE_ROWS 8

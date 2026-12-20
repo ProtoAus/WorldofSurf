@@ -1307,6 +1307,10 @@ void() CSQC_Input_Frame =
 	// direction. The engine sums a pad's stick onto held keys and scales it x360
 	// while walking (in_generic.c); a per-axis clamp would skew a walking stick.
 	CL_MoveToStandard();
+	Bomb_TestInput();               // P2497: tests only (sv_cheats, bomb_test_swing)
+	Bomb_InputFrame();              // P2497: your swings, for the hit shown before the server's
+	Battle_TestInput();             // P2498: tests only (sv_cheats, battle_test_whack)
+	Battle_InputFrame();            // P2498: your toss and whack, shown from your clicks
 	if (TimeScale_ReturnInputFrame()) return;
 	// Patch 385: the spectate window, countdown included, ahead of the replay so
 	// its time is zeroed whatever else is open.  The stat, not spc_stat: this can

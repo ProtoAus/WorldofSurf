@@ -10,13 +10,11 @@
   now or where the swinger saw it (their lag, at most BOMB_REWIND); a swing that misses a bomb
   hunting your side costs BOMB_MISS. Only the hunted side can hit it.
 */
-#define BOMB_HIST 48            // frames of its path: BOMB_REWIND + 0.05 at 100 Hz
+#define BOMB_HIST 96            // frames of its path: past BOMB_REWIND at 100 Hz (0.96 s)
 #define BOMB_MINS '-7 -7 -7'
 #define BOMB_MAXS '7 7 7'
-#define BOMB_SWING0 (STICK_WINDUP - 0.06)                   // a swing meets it from its click + this
-#define BOMB_SWING1 (STICK_WINDUP + STICK_DRIVE + 0.06)     // until this
 #define BOMB_MISS 1.0           // after a swing that missed a bomb hunting your side, none counts for this long
-#define BOMB_REWIND 0.2
+#define BOMB_REWIND 0.65        // P2497: a 600 ms player's full round trip (Lex: pings to 350 seen, test to 500)
 #define BOMB_SELF 1.2           // warm-up: the hitter is a target again after this (alone, it comes back)
 #define BOMB_FUSE 45            // a flight this long without a hit explodes on its target
 
@@ -32,6 +30,7 @@ float bomb_hits, bomb_spd, bomb_hitat, bomb_straight, bomb_pick, bomb_plan, bomb
 vector bomb_off, bomb_blast, bomb_mins, bomb_maxs;
 float bomb_latchat, bomb_sendat, bomb_seeck, bomb_see;
 float bomb_boost;               // P2494: this turn is a super hit (on fire, Bomb_Super)
+vector bomb_reachpt;            // P2497: Bomb_Reached's contact point
 vector bomb_wp;                 // the way out of a room: a waypoint it can see the target from, if any
 float bomb_wpat;                // replan after; 0: none
 float bomb_wpsees;              // the last search found a probe end with sight of the target
@@ -74,7 +73,7 @@ void() Bomb_Cvars =
 float() Bomb_Speed0 = { return bound(200, cvar("bomb_speed"), 3000); };
 float() Bomb_Max = { return bound(400, cvar("bomb_maxspeed"), 6000); };
 float() Bomb_ServeTime = { return bound(1, cvar("bomb_serve"), 15); };
-float(entity p) Bomb_Lag = { if (clienttype(p) != CLIENTTYPE_REAL) return 0; return bound(0, stof(infokey(p, "ping")) * 0.001, 0.3); };
+float(entity p) Bomb_Lag = { if (clienttype(p) != CLIENTTYPE_REAL) return 0; return bound(0, stof(infokey(p, "ping")) * 0.001, 0.6); };
 
 // In front of the chest, short of a wall the server stands against.
 vector(entity p) Bomb_Hand =
@@ -116,6 +115,21 @@ float(entity to, float sf) Bomb_Send =
 	return TRUE;
 };
 
+// One player's BTL_EV_BOMB (Battle_Send's layout), unreliable.
+void(entity p, float kind, float b) Bomb_Tell =
+{
+	local entity o;
+	if (clienttype(p) != CLIENTTYPE_REAL || strcmp(infokey(p, "_battle"), "1")) return;
+	o = msg_entity;
+	WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+	WriteByte(MSG_MULTICAST, BTL_EV_BOMB);
+	WriteByte(MSG_MULTICAST, kind); WriteByte(MSG_MULTICAST, num_for_edict(p)); WriteByte(MSG_MULTICAST, bound(0, b, 255));
+	WriteFloat(MSG_MULTICAST, p.origin_x); WriteFloat(MSG_MULTICAST, p.origin_y); WriteFloat(MSG_MULTICAST, p.origin_z);
+	msg_entity = p;
+	multicast(p.origin, 9);
+	msg_entity = o;
+};
+
 // Its path, for a swing judged where the swinger saw it.
 void() Bomb_HistReset =
 {
@@ -123,13 +137,20 @@ void() Bomb_HistReset =
 	for (i = 0; i < BOMB_HIST; i += 1) { bomb_hp[i] = bomb_e.origin; bomb_ht[i] = time; }
 };
 
+// Where it was at t, between the two frames about it (P2497: the older one alone was up to 48 units off).
 vector(float t) Bomb_At =
 {
-	local float i, k;
+	local float i, k, j;
 	for (i = 0; i < BOMB_HIST; i += 1)
 	{
 		k = (bomb_hi + BOMB_HIST - i) % BOMB_HIST;
-		if (bomb_ht[k] <= t) return bomb_hp[k];
+		if (bomb_ht[k] <= t)
+		{
+			if (i == 0) return bomb_hp[k];
+			j = (k + 1) % BOMB_HIST;
+			if (bomb_ht[j] - bomb_ht[k] < 0.0001) return bomb_hp[k];
+			return bomb_hp[k] + (bomb_hp[j] - bomb_hp[k]) * ((t - bomb_ht[k]) / (bomb_ht[j] - bomb_ht[k]));
+		}
 	}
 	return bomb_hp[(bomb_hi + 1) % BOMB_HIST];
 };
@@ -304,6 +325,7 @@ void(entity p) Bomb_Hit =
 	Battle_Send(BTL_EV_BOMB, super ? BOMB_EV_SUPER : BOMB_EV_HIT, num_for_edict(p), min(bomb_hits, 255), at, FALSE);
 	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it%s, %g hits, %.0f u/s, pitch %.0f, follows %s\n", p.netname, super ? " (SUPER)" : "", bomb_hits,
 	                                          vlen(bomb_e.velocity), ang_x, bomb_lock ? bomb_lock.netname : "(no one in line)"));
+	if (cvar("developer") >= 2) print(sprintf("bomb: aim %v vel %v\n", ang, bomb_e.velocity));
 };
 
 float(entity p) Bomb_Huntable =
@@ -566,7 +588,7 @@ entity(vector a, vector b) Bomb_Reached =
 		t = (ab2 > 0.001) ? bound(0, ((c - a) * ab) / ab2, 1) : 0;
 		q = a + ab * t - c;
 		if (fabs(q_x) > ext_x || fabs(q_y) > ext_y || fabs(q_z) > ext_z) continue;
-		if (t < bt) { bt = t; best = p; }
+		if (t < bt) { bt = t; best = p; bomb_reachpt = a + ab * t; }
 	}
 	return best;
 };
@@ -577,7 +599,7 @@ void(entity v) Bomb_Latch =
 	bomb_st = BOMB_LATCH;
 	bomb_who = v;
 	bomb_latchat = time;
-	bomb_until = time + bound(0.1, Bomb_Lag(v) + 0.1, 0.35) + BOMB_SWING0;    // a click in time still has to come round
+	bomb_until = time + bound(0.1, Bomb_Lag(v) + 0.1, 0.75) + BOMB_SWING0;    // their whole round trip, and the windup of a click in time
 	bomb_blast = bomb_e.velocity;
 	bomb_off = bomb_e.origin - v.origin;
 	bomb_e.velocity = '0 0 0';
@@ -657,7 +679,11 @@ void(entity p) Bomb_SwingCheck =
 	if (!Battle_Alive(p) || p.btl_hold) { p.bomb_swingat = p.bomb_hbwhy = 0; return; }
 	if (age > BOMB_SWING1)
 	{	// a miss (one clicked inside a cooldown does not renew it)
-		if (bomb_st != BOMB_HELD) if (p.bomb_tried) if (p.bomb_swingat >= p.bomb_cool) p.bomb_cool = p.bomb_swingat + BOMB_SWING1 + BOMB_MISS;    // from the click: frame-proof; either side (P2494), a real attempt only
+		if (bomb_st != BOMB_HELD) if (p.bomb_tried) if (p.bomb_swingat >= p.bomb_cool)
+		{	// from the click: frame-proof; either side (P2494), a real attempt only; the swinger is told (P2497)
+			p.bomb_cool = p.bomb_swingat + BOMB_SWING1 + BOMB_MISS;
+			Bomb_Tell(p, BOMB_EV_COOL, rint((p.bomb_cool - time) * 10));
+		}
 		p.bomb_swingat = 0;
 		Bomb_HBSend(p);
 		return;
@@ -688,13 +714,14 @@ void(entity p) Bomb_SwingCheck =
 	}
 	else if (vlen(w - c) > r)
 	{
-		if (vlen(w - c) > max(r * 2, min(r + vlen(bomb_e.velocity) * lag, r + 400))) { Bomb_HBNote(p, HB_SW_FAR, c, w); return; }     // a pass-by, within 400 past reach
+		if (vlen(w - c) > max(r * 2, min(r + vlen(bomb_e.velocity) * lag, r + 1200))) { Bomb_HBNote(p, HB_SW_FAR, c, w); return; }     // where it could have been
 		w2 = Bomb_At(time - lag);
 		if (vlen(w2 - c) > r) { Bomb_HBNote(p, HB_SW_FAR, c, w2); return; }
 		w = w2;
 	}
 	d = w - c;
 	makevectors([0, p.v_angle_y, 0]);
+	if (bomb_st != BOMB_LATCH || p != bomb_who)     // one on you: any way you face
 	if (d_x * d_x + d_y * d_y > 24 * 24) if (d * v_forward < 0) { Bomb_HBNote(p, HB_SW_BEHIND, c, w); return; }     // behind you
 	if (bomb_st != BOMB_LATCH || p != bomb_who)
 	{
@@ -855,7 +882,8 @@ void() Bomb_Frame =
 		}
 		setorigin(bomb_e, Bomb_Hand(p));
 		// a swing clicked in time still meets it once the bat comes round
-		if (btl_state != BTL_FREEZE && time >= bomb_until)
+		// the server's countdown ends their lag before its own clicks could arrive; a swing clicked in time still meets it
+		if (btl_state != BTL_FREEZE && time >= bomb_until + Bomb_Lag(p))
 			if (!p.bomb_swingat || p.bomb_swingat - Bomb_Lag(p) > bomb_until) Bomb_Boom(p, world);
 	}
 	else if (bomb_st == BOMB_LATCH)
@@ -896,7 +924,7 @@ void() Bomb_Frame =
 		a = bomb_e.origin;
 		Bomb_Fly(frametime);
 		p = Bomb_Reached(a, bomb_e.origin);
-		if (p) Bomb_Latch(p);
+		if (p) { setorigin(bomb_e, bomb_reachpt); Bomb_Latch(p); }     // where it touched, not the step's end (P2497)
 	}
 	if (!bomb_e) return;
 	bomb_hi = (bomb_hi + 1) % BOMB_HIST;

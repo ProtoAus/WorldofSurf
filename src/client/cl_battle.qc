@@ -26,6 +26,7 @@ void() Battle_Init =
 	registercvar("hud_battle_spin", "12", CVAR_ARCHIVE);   // the knocked-out camera's orbit, degrees a second
 	registercvar("hud_battle_inset", "1", CVAR_ARCHIVE);   // the round's last knockout in a small camera
 	registercommand("battle_teams");
+	registercvar("battle_test_whack", "0");     // P2498 tests: Battle_TestInput
 	precache_sound("ftesurf/board_bell.wav");
 	precache_sound("ftesurf/board_bong.wav");
 	precache_sound("ftesurf/board_dong.wav");
@@ -85,9 +86,25 @@ void(float ev) Battle_Event =
 // ---- balls ------------------------------------------------------------------------------------------
 .float btl_bst, btl_bown, btl_brx, btl_bage, btl_bhot;
 .vector btl_bvel;
+// P2498: your toss and whack, shown from your clicks. The server judges the whack on the gap between the
+// toss's and the swing's packets (sv_battle.qc Battle_Whack), which is your own timing; so your toss is drawn
+// from your right click, and a whack in the window flies off at once. The server's ball then takes over
+// (a round trip ahead at first, eased); cl_weapon.qc skips the server's echo of the crack (btl_predhitat).
+.float btl_blead, btl_berrat;
+.vector btl_berr;
+float btl_lbtn, btl_ltoss, btl_lswing, btl_lwhackat, btl_pw, btl_pwat;
+vector btl_pwfrom, btl_pwvel;
 
+vector(entity b) Battle_BallPos;
+vector() Battle_PwPos;
 void() Battle_BallNet =
 {
+	local vector was;
+	local float washad, wasst;
+	washad = (self.classname == "btl_ball");
+	wasst = self.btl_bst;
+	was = '0 0 0';
+	if (washad) if (wasst == 2) was = Battle_BallPos(self);
 	self.classname = "btl_ball";
 	self.btl_bst = readbyte();
 	self.btl_bown = readbyte();
@@ -95,11 +112,64 @@ void() Battle_BallNet =
 	self.btl_bvel_x = readfloat(); self.btl_bvel_y = readfloat(); self.btl_bvel_z = readfloat();
 	self.btl_bage = readfloat();
 	self.btl_bhot = readbyte();
-	self.btl_brx = time;
 	self.drawmask = 0;
+	if (btl_pw) if (self.btl_bown == player_localnum + 1) if (self.btl_bst == 2) if (self.btl_bhot) if (!washad || wasst != 2)
+	{	// (just whacked: not another of yours still in the air)	// P2498: the server's whack: drawn a round trip ahead of its state for the whole flight (where your shown
+		// whack put it), the gap eased
+		btl_pw = FALSE;
+		self.btl_blead = bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6);
+		was = Battle_PwPos();
+		self.btl_brx = time;
+		self.btl_berr = '0 0 0';
+		self.btl_berr = was - Battle_BallPos(self);
+		self.btl_berrat = time;
+		if (vlen(self.btl_berr) > 1200) self.btl_berr = '0 0 0';     // a swoop onto the server's (it may have hit someone meanwhile), not a jump
+		if (cvar("developer") >= 2) print(sprintf("battle: shown whack confirmed after %.3f, %.0f off, shown %v from %v, server %v\n", time - btl_pwat, vlen(self.btl_berr), was, btl_pwfrom, self.origin));
+		return;
+	}
+	if (self.btl_bst != 2) self.btl_blead = 0;
+	self.btl_brx = time;
+	self.btl_berr = '0 0 0';
+	if (washad) if (self.btl_bst == 2) if (wasst == 2)
+	{	// from where it was drawn, not a jump at each update
+		self.btl_berr = was - Battle_BallPos(self);
+		self.btl_berrat = time;
+		if (vlen(self.btl_berr) > 300) self.btl_berr = '0 0 0';
+	}
 };
 
 // As the server's Battle_TossPos, on this client's view of the owner (yours predicted).
+// sv_battle.qc Battle_BallFly's flight, t on: its gravity, its bounces off the world, its rest (not bodies:
+// those are the server's to say). Steps of 0.05 s, each its exact arc.
+vector(vector o, vector v, float t) Battle_BallRun =
+{
+	local float h, i, j, vn, left;
+	local vector e, n;
+	for (i = 0; i < 16 && t > 0.0001; i += 1)
+	{
+		h = min(0.05, t);
+		t -= h;
+		e = o + v * h - [0, 0, 320 * h * h];
+		v_z -= 640 * h;
+		left = 1;
+		for (j = 0; j < 3; j += 1)
+		{
+			tracebox(o, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, world);
+			if (trace_startsolid) traceline(o, e, MOVE_NOMONSTERS, world);     // grazing at the start: the point's path
+			if (trace_startsolid) { o = e; break; }
+			o = trace_endpos;
+			if (trace_fraction >= 1) break;
+			n = trace_plane_normal;
+			vn = v * n;
+			v = (v - n * (vn * 1.55)) * 0.86;
+			if (n_z > 0.7 && vlen(v) < 70) return o;
+			left *= 1 - trace_fraction;
+			e = o + v * (h * left);
+		}
+	}
+	return o;
+};
+
 vector(entity b) Battle_BallPos =
 {
 	local float age, yaw, dt;
@@ -126,11 +196,87 @@ vector(entity b) Battle_BallPos =
 		return feet + '0 0 45' + v_forward * off_x + v_right * off_y + v_up * off_z;
 	}
 	if (b.btl_bst == 2)
-	{
-		dt = bound(0, time - b.btl_brx, 0.15);
-		return b.origin + b.btl_bvel * dt - [0, 0, 320 * dt * dt];
+	{	// 20 Hz (P2498): run on by the server's rules (your own whack's, a round trip further: see Battle_BallNet)
+		dt = bound(0, time - b.btl_brx, 0.25) + b.btl_blead;
+		return Battle_BallRun(b.origin, b.btl_bvel, dt) + b.btl_berr * pow(0.5, (time - b.btl_berrat) / 0.1);
 	}
 	return b.origin;
+};
+
+// P2498: your toss as drawn from your click (Battle_BallPos's own-toss path), and your shown whack's flight.
+vector(float age) Battle_LocalToss =
+{
+	local vector feet, off, ang;
+	feet = QP_Feet(pmove_org, FALSE);
+	ang = getproperty(VF_CL_VIEWANGLES);
+	off = Battle_Toss(min(BTL_TOSS_LIFE, age));
+	makevectors([0, ang_y, 0]);
+	return feet + '0 0 45' + v_forward * off_x + v_right * off_y + v_up * off_z;
+};
+vector() Battle_PwPos =
+{
+	return Battle_BallRun(btl_pwfrom, btl_pwvel, time - btl_pwat);
+};
+
+// Tests (sv_cheats only; battle_test_whack 1): toss, then swing so the bat meets it at the sweet spot by this
+// client's own clock (BTL_SWEET under Battle_Toss is at 0.5786 s; the swing contacts BTL_CONTACT after its click).
+float btl_tnext, btl_tstep;
+void() Battle_TestInput =
+{
+	if (!cvar("battle_test_whack") || !btl_on || btl_bomb || strtolower(serverkey("*cheats")) != "on") return;
+	if (Battle_OutOf(player_localnum) || !Battle_TeamOf(player_localnum) || btl_state == BTL_FREEZE) return;
+	if (btl_tstep == 1) { if (time >= btl_ltoss + 0.5786 - BTL_CONTACT) { input_buttons = input_buttons | 1; btl_tstep = 2; btl_tnext = time + 1.6; } return; }
+	if (time < btl_tnext || Battle_BallsOf(player_localnum) < 1) return;
+	if (btl_lbtn & 4) return;       // its up first, for the edge
+	input_buttons = input_buttons | 4;
+	btl_tstep = 1;
+};
+
+// CSQC_Input_Frame's: your toss (right click's edge with a ball, none up) and swings as Battle_StickFrame and
+// SV_StickFrame start them; a swing with your toss up whacks it at BTL_CONTACT, judged here as the server will.
+void() Battle_InputFrame =
+{
+	local float me, swing, age, h, q, spd;
+	local vector ang, dir, off;
+	me = player_localnum + 1;
+	if (btl_ltoss) if (time - btl_ltoss > BTL_TOSS_LIFE) btl_ltoss = 0;
+	if (btl_pw) if (time - btl_pwat > bound(0, stof(getplayerkeyvalue(me - 1, "ping")) * 0.001, 0.6) + 0.4) btl_pw = FALSE;
+	if (btl_lwhackat) if (time >= btl_lwhackat)
+	{
+		btl_lwhackat = 0;
+		age = time - btl_ltoss;
+		off = Battle_Toss(age);
+		h = off_z;
+		if (btl_ltoss) if (age >= 0.25) if (fabs(h - BTL_SWEET) <= BTL_WINDOW)
+		{	// as Battle_Whack: the speed by the hand-to-sweet-spot gap, the swing's way, a little up
+			q = 1 - fabs(h - BTL_SWEET) / BTL_WINDOW;
+			spd = 1050 + 650 * q;
+			ang = getproperty(VF_CL_VIEWANGLES);
+			ang_x = bound(-45, ang_x, 45);
+			makevectors(ang);
+			dir = normalize(v_forward + '0 0 0.06');
+			btl_pwfrom = Battle_LocalToss(age);
+			btl_pwvel = pmove_vel + dir * spd;
+			btl_pwat = time;
+			btl_pw = TRUE;
+			btl_ltoss = 0;
+			Bomb_PredCrack(btl_pwfrom);     // the bat's crack and flash now (and btl_predhitat: no echo)
+		}
+	}
+	swing = 0;
+	if (btl_on) if (!btl_bomb) if (Battle_TeamOf(me - 1)) if (!Battle_OutOf(me - 1)) if (btl_state != BTL_FREEZE) if (Battle_DizzyLeft(me - 1) <= 0)
+	{
+		if ((input_buttons & 4) && !(btl_lbtn & 4) && Battle_BallsOf(me - 1) > 0 && !btl_ltoss && !btl_tossup[me])
+			btl_ltoss = time;       // the toss: no swing this packet
+		else if (time - btl_lswing >= STICK_SWING)
+			swing = (input_buttons & 1) || ((input_buttons & 4) && !btl_ltoss);   // right click held with a ball up does not swing
+	}
+	if (swing)
+	{
+		btl_lswing = time;
+		if (btl_ltoss) btl_lwhackat = time + BTL_CONTACT;
+	}
+	btl_lbtn = input_buttons;
 };
 
 vector(float lat, float lon) Battle_SphereDir =
@@ -208,9 +354,12 @@ void() Battle_Draw3D =
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 	{
 		if (!b.btl_bst) continue;
+		if (b.btl_bown == player_localnum + 1) if (b.btl_bst == 1 || (b.btl_bst == 2 && btl_pw)) if (btl_ltoss || btl_pw) continue;   // P2498: yours is drawn from your clicks
 		spin = (b.btl_bst == 3) ? 0 : (time - b.btl_brx + b.btl_bage) * 900;
 		Battle_DrawBall(Battle_BallPos(b), 2.6, spin, 1);
 	}
+	if (btl_ltoss) Battle_DrawBall(Battle_LocalToss(time - btl_ltoss), 2.6, (time - btl_ltoss) * 900, 1);
+	if (btl_pw) Battle_DrawBall(Battle_PwPos(), 2.6, (time - btl_pwat) * 900, 1);
 	n = player_localnum;
 	if (Spec_Active() || hud_external_view || !Battle_TeamOf(n) || Battle_OutOf(n) || Battle_DizzyLeft(n) > 0) return;
 	if (Battle_BallsOf(n) < 1 || btl_tossup[n + 1] || !cvar("cl_viewweapon")) return;
@@ -398,6 +547,7 @@ void() Battle_Frame =
 	for (i = 0; i <= QP_NET_SLOTS; i += 1) btl_tossup[i] = FALSE;
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 		if (b.btl_bst == 1 && b.btl_bown > 0 && b.btl_bown <= QP_NET_SLOTS) btl_tossup[b.btl_bown] = TRUE;
+	if (btl_ltoss) btl_tossup[player_localnum + 1] = TRUE;     // P2498: yours, from your click
 	i = Battle_TeamOf(player_localnum);
 	if (!i && !btl_pick && !btl_pickshut) { btl_pick = TRUE; btl_pickteam = 0; }
 	if (btl_pick && i != btl_pickteam) btl_pick = FALSE;       // joined or switched: done

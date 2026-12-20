@@ -30,6 +30,17 @@
 ### P2503 Fewer first-visit hitches on Vulkan
 - Vulkan now prepares the sun shadows of see-through props (leaves, grates) while the map loads, so they no longer cause a short hitch the first time you see them.
 
+### P2498 Baseballs at any ping: your toss and whack show the moment you click
+- Your baseball toss now starts the moment you right click, and a well-timed whack flies off the moment the bat meets it, instead of a round trip later. Hitting the timing by eye now works at any ping.
+- A whacked ball no longer hits players through walls, and fast surfers can no longer slip through it between two frames.
+- Flying balls use a third of the network they did, and a ball can only be picked up where you can reach it.
+
+### P2497 Bomb Surf at any ping: your hit shows at once and counts where you saw it
+- When your bat meets the bomb, the crack and the bomb flying off happen at once on your screen, then the server's flight takes over smoothly. Before, you waited a round trip and watched the bomb sit on you first.
+- The server now judges your swing against where you saw the bomb, for pings up to about 600 ms (it stopped at 200 ms). In tests at 400 ms a perfectly timed return now always counts, where it used to fail most of the time.
+- A bomb that reaches you waits your ping before it goes off, so a swing you made in time still saves you. Serves get the same allowance when your countdown runs out.
+- A short bar under the crosshair shows the second after a missed swing during which another swing will not count.
+
 ### P2494 Super hits: your team can whack its own bomb once a turn and set it on fire
 - In Bomb Surf the team that sent the bomb can now hit it too, once per flight: a super hit that sets it on fire and sends it off 50% faster.
 - When the other team hits it back, the fire goes out and the bomb goes back to its normal speed, speeding up by the usual amount from there.

@@ -22,7 +22,7 @@
 .entity btl_toss;               // the player's ball in the air off the hand
 // Balls: classname "btl_ball".
 .float btl_bstate;              // 1 tossed (in the owner's frame), 2 flying, 3 at rest
-.float btl_bt0, btl_hot, btl_bpick;
+.float btl_bt0, btl_hot, btl_bpick, btl_bsendat;
 .entity btl_bowner, btl_btn;
 #define BTL_B_TOSS 1
 #define BTL_B_FLY 2
@@ -333,10 +333,11 @@ entity(entity owner, float st, vector org, vector vel) Battle_BallNew =
 	local entity b, e;
 	if (btl_nballs >= BTL_BALLS_CAP)
 	{	// the oldest ball at rest goes
+		b = world;
 		for (e = find(world, classname, "btl_ball"); e; e = find(e, classname, "btl_ball"))
-			if (e.btl_bstate == BTL_B_REST) break;
-		if (!e) return world;
-		Battle_BallFree(e);
+			if (e.btl_bstate == BTL_B_REST) if (!b || e.btl_bt0 < b.btl_bt0) b = e;
+		if (!b) return world;
+		Battle_BallFree(b);
 	}
 	b = spawn();
 	b.classname = "btl_ball";
@@ -426,50 +427,62 @@ void(entity t, entity b) Battle_BallButton =
 
 float(entity v, entity by, vector dir) Battle_Dizzy;
 float btl_hitfrac;
-// The nearest standing enemy along a -> e, as the bat's body capsules see it; world if none.
-entity(entity b, vector a, vector e) Battle_BallBody =
+// The nearest standing enemy along a -> e (step seconds), as the bat's body capsules see it; world if none.
+// P2498: each body is tested in its own moving frame (the ball's start moved by its motion over the step),
+// so a fast surfer cannot pass through between two frames.
+entity(entity b, vector a, vector e, float step) Battle_BallBody =
 {
 	local entity t, best, owner;
 	local vector dir;
 	local float len, i, hit, bd;
+	local vector ra;
 	owner = b.btl_bowner;
-	dir = e - a;
-	len = vlen(dir);
-	if (len < 0.01) return world;
-	dir = dir * (1 / len);
 	best = world;
-	bd = STICK_MISS;
+	bd = 2;
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		t = edict_num(i);
 		if (t == owner || !Battle_Player(t) || !Battle_Alive(t) || t.btl_dizzy > time) continue;
 		if (owner) if (!Battle_Hittable(owner, t)) continue;
-		hit = Stick_Body(t, t.origin, a, dir, len, 0);
-		if (hit < bd) { bd = hit; best = t; }
+		ra = a + t.velocity * step;     // where the ball started, seen from the body as it is now
+		dir = e - ra;
+		len = vlen(dir);
+		if (len < 0.01) continue;
+		hit = Stick_Body(t, t.origin, ra, dir * (1 / len), len, 0);
+		if (hit < STICK_MISS) if (hit / len < bd) { bd = hit / len; best = t; }
 	}
-	if (best) btl_hitfrac = bd / len;
+	if (best) btl_hitfrac = bd;
 	return best;
 };
 
 void(entity b, float dt) Battle_BallFly =
 {
-	local vector a, e, v, n;
-	local float i, vn, rest, left;
-	local entity hit;
+	local vector a, e, v, n, we;
+	local float i, vn, rest, left, wf, bounced;
+	local entity hit, went;
 	v = b.velocity;
 	v_z -= cvar("sv_gravity") * 0.8 * dt;
 	a = b.origin;
 	left = dt;
-	rest = FALSE;
+	rest = bounced = FALSE;
 	for (i = 0; i < 3 && left > 0; i += 1)
 	{
 		e = a + v * left;
+		// P2498: the world first, then bodies only short of it (no hits through a wall)
+		tracebox(a, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, b);
+		if (trace_startsolid || trace_allsolid)
+		{
+			rest = TRUE;
+			break;
+		}
+		we = trace_endpos; wf = trace_fraction; n = trace_plane_normal; went = trace_ent;
 		if (b.btl_hot > time)
 		{
-			hit = Battle_BallBody(b, a, e);
+			hit = Battle_BallBody(b, a, we, left * wf);
 			if (hit)
 			{
-				a = a + (e - a) * btl_hitfrac;
+				a = a + (we - a) * btl_hitfrac;
+				bounced = TRUE;
 				if (Battle_Dizzy(hit, b.btl_bowner, v))
 				{
 					Battle_Send(BTL_EV_BALL, BTL_BALL_DIZZY, b.btl_bowner ? num_for_edict(b.btl_bowner) : 0, num_for_edict(hit), a, FALSE);
@@ -480,19 +493,13 @@ void(entity b, float dt) Battle_BallFly =
 				break;
 			}
 		}
-		tracebox(a, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, b);
-		if (trace_startsolid || trace_allsolid)
-		{
-			rest = TRUE;
-			break;
-		}
-		a = trace_endpos;
-		if (trace_fraction == 1) break;
-		if (trace_ent && trace_ent != world) Battle_BallButton(trace_ent, b);
-		n = trace_plane_normal;
+		a = we;
+		if (wf == 1) break;
+		if (went && went != world) Battle_BallButton(went, b);
+		bounced = TRUE;
 		vn = v * n;
 		v = (v - n * (vn * 1.55)) * 0.86;
-		left = left * (1 - trace_fraction);
+		left = left * (1 - wf);
 		if (n_z > 0.7 && vlen(v) < 70) { rest = TRUE; break; }
 	}
 	setorigin(b, a);
@@ -504,7 +511,11 @@ void(entity b, float dt) Battle_BallFly =
 		b.btl_bpick = time + 0.5;
 		b.btl_bowner = world;
 	}
-	b.SendFlags = 1;
+	if (rest || bounced || time >= b.btl_bsendat)
+	{	// P2498: 20 a second in the air and at each turn; the client runs it on between
+		b.SendFlags = 1;
+		b.btl_bsendat = time + 0.05;
+	}
 };
 
 // The bat met the toss at its contact moment: the hand-to-sweet-spot gap sets the speed.
@@ -578,6 +589,8 @@ void(entity b) Battle_BallThink =
 		if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time) continue;
 		d = b.origin - (p.origin + '0 0 20');
 		if (fabs(d_z) > 52 || d_x * d_x + d_y * d_y > 30 * 30) continue;
+		traceline(b.origin, p.origin + '0 0 20', MOVE_NOMONSTERS, b);
+		if (trace_fraction < 1) continue;     // P2498: not through a wall
 		p.btl_balls += 1;
 		Battle_Pub(p);
 		Battle_BallFree(b);
@@ -691,10 +704,14 @@ void(entity p, float dt) Battle_Fall =
 void() Battle_PublishState =
 {
 	local string s;
-	// state round until red-wins blue-wins winner roundtime freezetime endtime kind reach (cl_battledefs.qc Battle_Read)
+	// state round until red-wins blue-wins winner roundtime freezetime endtime kind reach gain creep turn cone maxspeed
+	// (cl_battledefs.qc Battle_Read; reach P2495 for hitboxes, the rest P2497 for the client's shown hit)
 	s = strcat(sprintf("%g %g %.2f %g %g ", btl_state, btl_round, btl_until, btl_wins1, btl_wins2),
 	           sprintf("%g %g %g %g %g %g", btl_winner, Battle_RoundTime(), Battle_FreezeTime(), Battle_EndTime(), btl_bomb ? 2 : 1,
-	                   bound(40, cvar("bomb_reach"), 200)));     // P2495: the reach, for hitboxes
+	                   bound(40, cvar("bomb_reach"), 200)));
+	if (btl_bomb)
+		s = strcat(s, sprintf(" %g %g %g %g %g", bound(1, cvar("bomb_gain"), 3), max(0, cvar("bomb_creep")), bound(0.5, cvar("bomb_turn"), 20),
+		                      bound(5, cvar("bomb_cone"), 60), bound(400, cvar("bomb_maxspeed"), 6000)));
 	if (!strcmp(s, btl_pub)) return;
 	if (btl_pub) strunzone(btl_pub);
 	btl_pub = strzone(s);
