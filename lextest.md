@@ -1,7 +1,5 @@
 # lextest.md — things waiting on a human
 
-
-
 ## P2493 — Bomb Surf: the bomb goes where you hit it (next lobby update)
 
 - On Bomb Surf, aim your swing at a player on the other team who is not the nearest one: the bomb should go to the one you aimed at. Aim at empty space: it should fly straight that way for about a second, then turn back for the nearest player.

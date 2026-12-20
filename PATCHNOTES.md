@@ -28,6 +28,7 @@
 
 ### P2492 The stick cracks like a firecracker
 - A stick hit is now a sharp, bright firecracker crack with a quick echo instead of a wooden knock. The lance keeps the deep wooden knock.
+
 ### P2491 Float colour on Vulkan when you ask for it
 - `r_hdr_framebuffer` now works on Vulkan: turn it on and the picture is drawn in high-precision colour, so very bright light can build up before it is brought back into range.
 
