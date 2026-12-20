@@ -47,7 +47,7 @@
 
 ### P2501 Bat hits land where you saw them
 - A bat, stick or lance swing now hits players where your screen showed them, not where the server has them a ping later, for pings up to a second.
-- Tested at 0 to 500 ping against a player crossing in front of you at 800 units a second: before, every such swing missed; now about 9 in 10 hit.
+- Tested at 0 to 500 ping against a player crossing in front of you at 800 units a second: before, every such swing missed; now nearly all hit.
 - Surfing fast no longer cancels your swing, the head is hit where the helmet is drawn, and a crouching player's bat is drawn in their hands, not 12 units low.
 
 ### P2494 Super hits: your team can whack its own bomb once a turn and set it on fire
