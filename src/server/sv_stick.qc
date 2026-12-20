@@ -6,6 +6,7 @@
 .float stick_vtime;                 // P2501: input_servertime then: the newest snapshot the swinger had (sv_user.c laggedtime)
 .float stick_dlag, stick_dcal;      // P2501: its screen's delay behind that snapshot, measured from its reports; the swing measured
 .float stick_ltick;                 // P2501: run_movetick at the last sample
+.float stick_roff, stick_roffat;    // P2501: a swing's first accepted report's screen delay, and the swing it is for
 
 float(entity p) Stick_Allowed =
 {
@@ -150,67 +151,74 @@ float(entity target, vector origin, vector grip, vector dir, float len, float w)
 #define STICK_HIST 96              // 1.44 s at pm_ticrate 0.015; a rewind past it tests the current pose
 #define STICK_REWIND_MAX 1.0        // Source's sv_maxunlag
 #define STICK_VIEWS 8             // cl_weapon.qc WP_SwingReport's nearest
-float stick_ht[QP_NET_SLOTS * STICK_HIST];
-vector stick_ho[QP_NET_SLOTS * STICK_HIST], stick_hb[QP_NET_SLOTS * STICK_HIST];   // origin; [yaw, warps + portal crossings, maxs_z]
+float stick_ht[QP_NET_SLOTS * STICK_HIST], stick_hw[QP_NET_SLOTS * STICK_HIST];   // tick + 1; Stick_HistKey
+vector stick_ho[QP_NET_SLOTS * STICK_HIST], stick_hb[QP_NET_SLOTS * STICK_HIST];   // origin; [yaw, mins_z, maxs_z]
 float stick_vs[QP_NET_SLOTS * STICK_VIEWS], stick_vt[QP_NET_SLOTS * STICK_VIEWS];  // a swinger's report: slot, tick mod 65536
 .float stick_vn, stick_vat;         // its length and arrival time
 .float stick_rtick, stick_rtime;    // the last tick recorded and when
 .float stick_vmax;                  // the newest snapshot the client has acked (a false old ack cannot age its view)
+.float stick_holds;                 // packets recorded while held (dizzy, frozen): QC moved it, its ticks stood still
 vector stick_rorg;
-float stick_ryaw, stick_rtop, stick_tr;
+float stick_ryaw, stick_rlow, stick_rtop, stick_tr;
+
+// Changes at every warp, portal crossing and held packet: a rewind never reaches back past one.
+float(entity e) Stick_HistKey = { return e.btl_warps + e.run_portalx + e.stick_holds; };
 
 // SV_PlayerPostThinkBody, once a packet: a packet can carry several ticks, so the ones between are filled in.
 void(entity e) Stick_Record =
 {
 	local float k, b, t, n, w;
-	local vector o0, h0;
+	local vector o0;
 	b = num_for_edict(e) - 1;
-	if (b < 0 || b >= QP_NET_SLOTS || e.run_movetick < 0) return;
-	if (clienttype(e) == CLIENTTYPE_REAL) if (input_servertime > e.stick_vmax || e.stick_vmax > time) e.stick_vmax = input_servertime;
-	b *= STICK_HIST;
-	w = e.btl_warps + e.run_portalx;
+	if (b < 0 || b >= QP_NET_SLOTS || !(e.run_movetick >= 0 && e.run_movetick < 16000000) || e.stick_rtick < 0) return;
 	n = e.run_movetick - e.stick_rtick;
+	// input_servertime is the last command run's, maybe another client's when every command of this packet was dropped
+	if (n) if (clienttype(e) == CLIENTTYPE_REAL) if (input_servertime > e.stick_vmax || e.stick_vmax > time) e.stick_vmax = input_servertime;
+	if (e.run_pmhold) e.stick_holds += 1;
+	b *= STICK_HIST;
+	w = Stick_HistKey(e);
 	k = b + (e.stick_rtick % STICK_HIST);
-	h0 = stick_hb[k];
-	if (n > 1) if (n <= 16) if (stick_ht[k] == e.stick_rtick + 1) if (h0_y == w)
+	if (n > 1) if (n <= 32) if (stick_ht[k] == e.stick_rtick + 1) if (stick_hw[k] == w)
 	{
 		o0 = stick_ho[k];
 		for (t = 1; t < n; t += 1)
 		{
 			k = b + ((e.stick_rtick + t) % STICK_HIST);
 			stick_ht[k] = e.stick_rtick + t + 1;
+			stick_hw[k] = w;
 			stick_ho[k] = o0 + (e.origin - o0) * (t / n);
-			stick_hb[k] = [e.v_angle_y, w, e.maxs_z];
+			stick_hb[k] = [e.v_angle_y, e.mins_z, e.maxs_z];
 		}
 	}
 	k = b + (e.run_movetick % STICK_HIST);
 	stick_ht[k] = e.run_movetick + 1;
+	stick_hw[k] = w;
 	stick_ho[k] = e.origin;
-	stick_hb[k] = [e.v_angle_y, w, e.maxs_z];
+	stick_hb[k] = [e.v_angle_y, e.mins_z, e.maxs_z];
 	e.stick_rtick = e.run_movetick;
 	e.stick_rtime = time;
 };
 
 // The pose at a (fractional) tick into stick_r*; FALSE (test the current pose) when it is not recorded, is from
-// before a warp or portal crossing (Source stops at a teleport), or the target is held (QC moves it, not ticks).
+// before a warp, portal crossing or hold (Source stops at a teleport), or the target is held now.
 float(entity e, float tick) Stick_HistAt =
 {
 	local float b, t0, k0, k1, f;
-	local vector h0, h1;
+	local vector h0;
 	b = num_for_edict(e) - 1;
 	if (b < 0 || b >= QP_NET_SLOTS || e.run_pmhold || time - e.stick_rtime > 0.25) return FALSE;
 	tick = min(tick, e.run_movetick);
-	if (tick < 0) return FALSE;
+	if (!(tick >= 0 && tick < 16000000)) return FALSE;
 	t0 = floor(tick);
 	k0 = b * STICK_HIST + (t0 % STICK_HIST);
 	if (stick_ht[k0] != t0 + 1) return FALSE;
+	if (stick_hw[k0] != Stick_HistKey(e)) return FALSE;
 	h0 = stick_hb[k0];
-	if (h0_y != e.btl_warps + e.run_portalx) return FALSE;
 	stick_rorg = stick_ho[k0];
-	stick_ryaw = h0_x; stick_rtop = h0_z;
+	stick_ryaw = h0_x; stick_rlow = h0_y; stick_rtop = h0_z;
 	f = tick - t0;
 	k1 = b * STICK_HIST + ((t0 + 1) % STICK_HIST);
-	if (f > 0) if (stick_ht[k1] == t0 + 2) { h1 = stick_hb[k1]; if (h1_y == h0_y) stick_rorg += (stick_ho[k1] - stick_rorg) * f; }
+	if (f > 0) if (stick_ht[k1] == t0 + 2) if (stick_hw[k1] == stick_hw[k0]) stick_rorg += (stick_ho[k1] - stick_rorg) * f;
 	return TRUE;
 };
 
@@ -250,10 +258,11 @@ float(entity p) Stick_ViewAge =
 // The target tick the swinger saw at swing age 0; a sample at age t tests base + t / pm_ticrate (stick_tr).
 float(entity p, entity e, float age) Stick_ViewBase =
 {
-	local float k, i, cur, d, off, view;
+	local float k, i, cur, d, off, view, stale;
 	cur = e.run_movetick;
 	if (clienttype(p) != CLIENTTYPE_REAL) return cur - age / stick_tr;
 	view = Stick_ViewAge(p);
+	stale = max(0, time - e.stick_rtime);     // cur is as of its last packet: a late or bursty target's ticks lag time
 	if (p.stick_vat >= p.stick_start - 0.3) if (p.stick_vat <= p.stick_start + STICK_WINDUP)
 	{
 		k = (num_for_edict(p) - 1) * STICK_VIEWS;
@@ -262,11 +271,16 @@ float(entity p, entity e, float age) Stick_ViewBase =
 			{
 				d = ((cur - stick_vt[k + i]) % 65536 + 65536) % 65536;
 				if (d >= 32768) d -= 65536;     // ahead of the server's tick: a stalled target, extrapolated
-				off = d * stick_tr - age;       // behind the target's tick at the swing's start
-				// Only a tick that screen could have drawn: not newer than its newest snapshot (less the body's
-				// 0.03 s extrapolation), not more than STICK_SLACK behind it. Else (a report queued behind another
-				// reliable message, so a swing's earlier; a hostile one) the estimate below.
-				if (off < view - 0.04 || off > min(STICK_REWIND_MAX, view + STICK_SLACK)) break;
+				off = d * stick_tr - max(0, age - stale);     // behind the target's tick at the swing's start
+				// Not more than STICK_SLACK behind its newest snapshot, or it is not this swing's (queued behind
+				// another reliable message, so an earlier swing's; a hostile one): the estimate below. Newer than
+				// that snapshot (a stalled target, extrapolated) only shortens the rewind: take it, learn nothing.
+				if (off > min(STICK_REWIND_MAX, view + STICK_SLACK)) break;
+				if (off < view - 0.04) return cur - max(d, 0);
+				// One screen delay a swing: the first report sets it, the others must agree (each body draws at its
+				// own Body_Delay, within 0.05 s), so a modified client cannot pick each target's moment.
+				if (p.stick_roffat != p.stick_start) { p.stick_roffat = p.stick_start; p.stick_roff = off - view; }
+				else if (fabs(off - view - p.stick_roff) > 0.05) break;
 				if (p.stick_dcal != p.stick_start)
 				{	// once a swing: for the next one whose report comes late
 					if (p.stick_dcal) p.stick_dlag += (bound(0, off - view, STICK_SLACK) - p.stick_dlag) * 0.3;
@@ -276,8 +290,8 @@ float(entity p, entity e, float age) Stick_ViewBase =
 				return cur - d;
 			}
 	}
-	// No usable report (a client from before P2501, or the report late).
-	return cur - age / stick_tr - min(STICK_REWIND_MAX, view + (p.stick_dcal ? p.stick_dlag : STICK_DRAWN)) / stick_tr;
+	// No usable report (a client from before P2501, or the report late): the tick it drew, in server time.
+	return cur - max(0, age + min(STICK_REWIND_MAX, view + (p.stick_dcal ? p.stick_dlag : STICK_DRAWN)) - stale) / stick_tr;
 };
 
 float(entity p, vector a, vector b) Stick_Clear =
@@ -357,7 +371,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 		target = stick_target[i];
 		hit = STICK_MISS;
 		if (stick_tbase[i] != STICK_NOBASE) if (Stick_HistAt(target, stick_tbase[i] + age / stick_tr))
-			hit = Stick_BodyAt(stick_rorg, stick_ryaw, target.mins, [target.maxs_x, target.maxs_y, stick_rtop], grip, dir, len, p.weapon);
+			hit = Stick_BodyAt(stick_rorg, stick_ryaw, [target.mins_x, target.mins_y, stick_rlow], [target.maxs_x, target.maxs_y, stick_rtop], grip, dir, len, p.weapon);
 		else stick_tbase[i] = STICK_NOBASE;
 		if (stick_tbase[i] == STICK_NOBASE)
 		{

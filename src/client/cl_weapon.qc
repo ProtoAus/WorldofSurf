@@ -1179,6 +1179,7 @@ void() WP_Frame =
 		wp_motionvalid = FALSE;
 		wp_kick = wp_kickvel = wp_burstleft = 0;
 		wp_zoom = wp_scopepending = 0;
+		if (seq != wp_sequence) wp_echo = 0;     // P2500: an echo while the view weapon is hidden
 		wp_sequence = seq;
 		return;
 	}
