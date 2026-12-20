@@ -21,6 +21,10 @@
 
 ## next
 
+### P2505 Battle Surf's river map runs fast with water on
+- surf_greatriver_xtreme_v4's water reflected and refracted the whole scene separately for every water surface in view, up to 88 times a frame: 14 to 62 fps on a fast PC. It now shares one capture as other maps' water does: about 500 to 830 fps.
+- Maps whose water is made of brush entities no longer draw that water when none of it is on screen. The slower frames were also what made clicks and mouse moves feel late there.
+
 ### P2514 The final knockout camera replays the second before it
 - At the end of a round the final knockout camera first replays the last second before the knockout, framed side on to the hitter and the player they hit, then shows the knocked-out player as before.
 - The camera moves smoothly: it draws up to 60 times a second instead of 30, eases between the replay and the live view, and no longer jumps when a wall comes between it and the player.

@@ -2,7 +2,7 @@
 
 ## Battle Surf play-test list after P2506-P2513 (20 Dec 2026)
 - Deploy: the lobby progs need the live lobby.cfg's `battle_balls 1` changed to 2 and `battle_knock 300` added (ftesurf/cfg/lobby/lobby.cfg has both); the code defaults are the same.
-- P2505 (battle maps' water cost) is still open.
+- P2505 (engine b25b5890f, patch-2505) needs a client release. Its open ends: water that shares another plane's capture shows that plane's reflection (as sloped/wall world water already did); on Vulkan, rig screenshots after the first repeat the first image and frame-time dumps stop (rig only).
 - P2514's replay is what this screen drew: up to 6 bodies (yours and the nearest), 30 a second (their places and bats eased between, limbs stepped), from skeleton objects made once (240 at most of the engine's 1024). A knockout out of sight has no replay and shows live at once.
 - P2512's body parts stand upright: a surfer leaning on a ramp or mid-swing is not followed (the server has no client IK); the wider parts and the larger detection box cover most of it.
 - P2513: a dropped ball is picked up 0.5 s after it lands under you, silently; a pickup sound would need a new sound file (client release).
