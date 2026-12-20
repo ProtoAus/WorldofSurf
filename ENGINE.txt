@@ -1191,7 +1191,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   d48182899cb4317e9eb972c7bc639a14a2577527
+commit   ae382872b064aa3beeef619a8741923914fbc154
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1203,8 +1203,11 @@ commit   d48182899cb4317e9eb972c7bc639a14a2577527
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2491
-patch    2493
+tag      patch-2503
+patch    2503
+# P2503: the Vulkan world warm-up also prepares masked props' sun shadow pipelines (depth override, depth-clamped) (client engine). No qcbuild change.
+# P2502: Vulkan sun cascades keep the static world's depth between frames and copy each frame's window in, as GL r_shadows_staticworld; vk_source_sun_kept (client engine). No qcbuild change.
+# P2496: solid Source props off camera cast Vulkan sun shadows, as GL (hl2 plugin). No qcbuild change.
 # P2493: Bomb Surf: a hit sends the bomb along the aim and it follows the hunted player in that cone (bomb_cone), else flies on (bomb_free) before the nearest; wall look-ahead instead of slides; the client extrapolates with the sent steering (server and client QC; no engine change).
 # P2492: the stick's hit sound is a synthesized firecracker crack (ragman/crack_stick.wav, tools/stick_sounds.py crack_pop); the lance keeps crack_wood (client QC and audio only).
 # P2488: per-weapon hit sounds (ragman/crack_bat.wav, crack_wood.wav from tools/stick_sounds.py), louder and brighter farther out along the shaft; STICK_EV_HIT (66) to clients with _bat2 (game and audio only; no engine change).

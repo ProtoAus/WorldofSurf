@@ -21,6 +21,15 @@
 
 ## next
 
+### P2502 Faster sun shadows on Vulkan
+- On Vulkan, sun shadows now reuse the map's own shadows from earlier frames instead of drawing them again every frame, as OpenGL does: about 5% less time per frame on bhop_canals, with the same picture.
+
+### P2496 Shadows from things behind you on Vulkan
+- On Vulkan, solid props behind you or out of sight (rocks, driftwood, railings) now throw their sun shadows into view, as they do on OpenGL.
+
+### P2503 Fewer first-visit hitches on Vulkan
+- Vulkan now prepares the sun shadows of see-through props (leaves, grates) while the map loads, so they no longer cause a short hitch the first time you see them.
+
 ### P2494 Super hits: your team can whack its own bomb once a turn and set it on fire
 - In Bomb Surf the team that sent the bomb can now hit it too, once per flight: a super hit that sets it on fire and sends it off 50% faster.
 - When the other team hits it back, the fire goes out and the bomb goes back to its normal speed, speeding up by the usual amount from there.
