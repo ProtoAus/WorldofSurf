@@ -677,6 +677,7 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 		v.btl_fallvel = v.velocity + (normalize([dir_x, dir_y, 0]) + '0 0 0.25') * bound(0, cvar("battle_knock"), 1500);
 	Battle_Hold(v);
 	v.btl_dizzy = time + bound(0.5, cvar("battle_dizzy"), 10);
+	v.btl_dizzyat = time;
 	v.btl_fallt = 0;
 	if (cvar("developer") >= 2) print(sprintf("battle: %s dizzy at %v, %s, knocked %v\n", v.netname, v.origin, (v.flags & FL_ONGROUND) ? "standing" : "in the air", v.btl_fallvel));
 	Battle_Pub(v);
@@ -874,6 +875,7 @@ float(entity p) Battle_StickFrame =
 	if (!btl_on) return FALSE;
 	edge = (p.button3 && !p.btl_lastalt);
 	p.btl_lastalt = p.button3;
+	if (p.btl_dizzy > time) return (p.button0 || p.button3);     // P2511: dizzy (held or flying on): no swing, no toss
 	if (edge && p.btl_balls > 0 && !p.btl_toss && !p.stick_view && Stick_Playing(p) && !p.btl_hold)
 	{
 		Battle_TossUp(p);
@@ -1263,11 +1265,28 @@ void() Battle_Frame =
 			{
 				p.btl_dizzy = 0;
 				if (cvar("developer") >= 2) print(sprintf("battle: %s back up at %v\n", p.netname, p.origin));
-				if (btl_state != BTL_FREEZE) { Battle_Unhold(p); p.velocity = p.btl_fallvel; }     // P2511: still falling, it goes on
+				if (btl_state != BTL_FREEZE) if (p.btl_hold) { Battle_Unhold(p); p.velocity = p.btl_fallvel; }     // P2511: still falling, it goes on
 				p.btl_fallvel = '0 0 0';
 				Battle_Pub(p);
 			}
-			else Battle_Fall(p, frametime);
+			else if (p.btl_hold)
+			{
+				Battle_Fall(p, frametime);
+				// P2511: a held body touches no trigger (teleports, kill volumes), so one still flying after 0.6 s goes
+				// back to the mover, dizzy (no swings), and sits again where it lands
+				if (p.btl_fallvel != '0 0 0') if (time > p.btl_dizzyat + 0.6) if (btl_state != BTL_FREEZE)
+				{
+					Battle_Unhold(p);
+					p.velocity = p.btl_fallvel;
+					p.btl_fallvel = '0 0 0';
+					if (cvar("developer") >= 2) print(sprintf("battle: %s flies on at %v\n", p.netname, p.origin));
+				}
+			}
+			else if (p.flags & FL_ONGROUND)
+			{
+				Battle_Hold(p);
+				if (cvar("developer") >= 2) print(sprintf("battle: %s landed dizzy at %v\n", p.netname, p.origin));
+			}
 		}
 		if (p.btl_whackat && time >= p.btl_whackat)
 		{

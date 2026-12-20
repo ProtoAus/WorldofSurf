@@ -60,6 +60,7 @@ string(float slot1) Battle_Name =
 };
 
 // ---- events -------------------------------------------------------------------------------------
+void() Battle_LocalBallsClear;
 void(float ev) Battle_Event =
 {
 	local float a, b, c, i;
@@ -80,7 +81,7 @@ void(float ev) Battle_Event =
 	if (ev == BTL_EV_ROUND)
 	{
 		btl_evstate = a; btl_evat = cltime; btl_evwin = c;
-		if (a == BTL_FREEZE) { btl_kov = 0; btl_lastdigit = 0; btl_mykoat = 0; }
+		if (a == BTL_FREEZE) { btl_kov = 0; btl_lastdigit = 0; btl_mykoat = 0; Battle_LocalBallsClear(); }
 		if (a == BTL_LIVE) localsound("ftesurf/board_bell.wav");
 		if (a == BTL_END) localsound("ftesurf/board_dong.wav");
 		return;
@@ -105,6 +106,7 @@ float btl_lbtn, btl_ltoss, btl_lswing, btl_lwhackat, btl_pw, btl_pwat, btl_seens
 vector btl_pwfrom, btl_pwvel;
 float btl_ld, btl_ldat, btl_ldprevok;    // P2513: your toss let go by your clock, run until the server's own drop
 vector btl_ldfrom, btl_ldvel, btl_ldprev;
+void() Battle_LocalBallsClear = { btl_ltoss = btl_ld = btl_pw = btl_lwhackat = 0; };    // P2513: a new round's balls
 
 vector(entity b) Battle_BallPos;
 vector() Battle_PwPos;
@@ -149,14 +151,20 @@ void() Battle_BallNet =
 	if (self.btl_bst != 2) self.btl_blead = 0;
 	self.btl_brx = time;
 	self.btl_berr = '0 0 0';
+	if (!washad) if (self.btl_bst == 2 || self.btl_bst == 3) if (self.btl_bown == me) if (btl_ld || btl_ltoss)
+	{	// P2513: the first word of your toss is its drop already (a lost packet, or it met the world at once)
+		washad = TRUE; wasst = 1; wasown = me;
+		was = btl_ld ? Battle_LdPos() : Battle_LocalToss(time - btl_ltoss);
+	}
 	if (washad) if (wasst == 1 || wasst == 2) if (self.btl_bst == 2 || self.btl_bst == 3)
 	{	// from where it was drawn, not a jump at each update or as it leaves a hand
 		if (wasst == 1) if (wasown == me)
-		{
+		{	// P2513: your toss left your hand on the server, whatever drew it here
 			btl_ld = FALSE;
+			btl_ltoss = btl_lwhackat = 0;
 			if (!self.btl_bhot)
-			{	// P2513: your toss let go: the server's drop, a round trip ahead (its body is where yours was then)
-				btl_ltoss = btl_lwhackat = 0;
+			{	// dropped (a whack shown here did not happen): a round trip ahead, its body is where yours was then
+				btl_pw = FALSE;
 				if (self.btl_bst == 2) self.btl_blead = bound(0, stof(getplayerkeyvalue(me - 1, "ping")) * 0.001, 0.6);
 				if (cvar("developer") >= 2) print(sprintf("battle: your toss's drop confirmed, %.0f off\n", vlen(was - Battle_BallPos(self))));
 			}
@@ -174,7 +182,7 @@ vector(vector o, vector v, float t) Battle_BallRun =
 {
 	local float h, i, j, vn, left;
 	local vector e, n;
-	for (i = 0; i < 16 && t > 0.0001; i += 1)
+	for (i = 0; i < 32 && t > 0.0001; i += 1)
 	{
 		h = min(0.05, t);
 		t -= h;
@@ -199,17 +207,32 @@ vector(vector o, vector v, float t) Battle_BallRun =
 	return o;
 };
 
+// P2513: the chest a toss is held at, as the server's Stick_Chest (origin + maxs_z - 17) on this lobby's hull,
+// standing or ducked (it was 45 over the feet either way: 17 too high ducked); the feet as QP_Feet has them.
+vector(vector org, float duck) Battle_Chest =
+{
+	local float h;
+	if (qp_centered) h = duck ? 36 : 72;
+	else
+	{
+		h = serverkeyfloat(duck ? "pm_duckheight" : "pm_standheight");
+		if (h <= 0) h = duck ? 45 : 62;
+	}
+	return QP_Feet(org, duck) + [0, 0, h - 17];
+};
+float() Battle_MeDucked = { return (getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0; };
+
 vector(entity b) Battle_BallPos =
 {
 	local float age, yaw, dt;
-	local vector feet, off;
+	local vector chest, off;
 	local entity body;
 	if (b.btl_bst == 1)
 	{
 		age = min(BTL_TOSS_LIFE, b.btl_bage + (time - b.btl_brx));
 		if (b.btl_bown == player_localnum + 1)
 		{
-			feet = QP_Feet(pmove_org, FALSE);
+			chest = Battle_Chest(pmove_org, Battle_MeDucked());
 			off = getproperty(VF_CL_VIEWANGLES);
 			yaw = off_y;
 		}
@@ -217,12 +240,12 @@ vector(entity b) Battle_BallPos =
 		{
 			body = Body_Find(b.btl_bown - 1);
 			if (!body) return b.origin;
-			feet = QP_Feet(body.pb_rorg, FALSE);
+			chest = Battle_Chest(body.pb_rorg, (body.pb_rfl & PBF_DUCKED) != 0);
 			yaw = body.pb_rang_y;
 		}
 		off = Battle_Toss(age);
 		makevectors([0, yaw, 0]);
-		traceline(feet + '0 0 45', feet + '0 0 45' + v_forward * off_x + v_right * off_y + v_up * off_z, MOVE_NOMONSTERS, world);
+		traceline(chest, chest + v_forward * off_x + v_right * off_y + v_up * off_z, MOVE_NOMONSTERS, world);
 		return trace_endpos;    // P2513: not into the floor before the server's drop arrives
 	}
 	if (b.btl_bst == 2)
@@ -236,12 +259,12 @@ vector(entity b) Battle_BallPos =
 // P2498: your toss as drawn from your click (Battle_BallPos's own-toss path), and your shown whack's flight.
 vector(float age) Battle_LocalToss =
 {
-	local vector feet, off, ang;
-	feet = QP_Feet(pmove_org, FALSE);
+	local vector chest, off, ang;
+	chest = Battle_Chest(pmove_org, Battle_MeDucked());
 	ang = getproperty(VF_CL_VIEWANGLES);
 	off = Battle_Toss(min(BTL_TOSS_LIFE, age));
 	makevectors([0, ang_y, 0]);
-	return feet + '0 0 45' + v_forward * off_x + v_right * off_y + v_up * off_z;
+	return chest + v_forward * off_x + v_right * off_y + v_up * off_z;
 };
 vector() Battle_PwPos =
 {
@@ -264,7 +287,7 @@ void() Battle_LocalTossStep =
 {
 	local float age;
 	local vector p;
-	if (btl_ld) if (time - btl_ldat > 1.6) btl_ld = FALSE;     // the server's never came (whacked or gone there)
+	if (btl_ld) if (time - btl_ldat > 0.5 + bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6)) btl_ld = FALSE;     // the server's never came
 	if (!btl_ltoss) { btl_ldprevok = FALSE; return; }
 	age = time - btl_ltoss;
 	if (age >= BTL_TOSS_LIFE) { Battle_LocalDrop(Battle_LocalToss(BTL_TOSS_LIFE), BTL_TOSS_LIFE); return; }
@@ -678,7 +701,7 @@ void() Battle_Frame =
 	for (i = 0; i <= QP_NET_SLOTS; i += 1) btl_tossup[i] = FALSE;
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 		if (b.btl_bst == 1 && b.btl_bown > 0 && b.btl_bown <= QP_NET_SLOTS) btl_tossup[b.btl_bown] = TRUE;
-	if (btl_ltoss) btl_tossup[player_localnum + 1] = TRUE;     // P2498: yours, from your click
+	if (btl_ltoss || btl_ld) btl_tossup[player_localnum + 1] = TRUE;     // P2498: yours, from your click (P2513: or let go, the server's not yet)
 	i = Battle_TeamOf(player_localnum);
 	if (!i && !btl_pick && !btl_pickshut) { btl_pick = TRUE; btl_pickteam = 0; }
 	if (btl_pick && i != btl_pickteam) btl_pick = FALSE;       // joined or switched: done

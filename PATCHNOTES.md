@@ -35,6 +35,7 @@
 
 ### P2511 A baseball knocks you on, not back
 - A baseball that hits you on the ground now drops you where you stand. One that hits you in the air keeps your flight and knocks you on along the ball's path. Before, it hopped you about 30 units back.
+- Knocked on in the air, you get your movement back after a moment but stay dizzy, with no swings or tosses, until it wears off, and sit down if you land while dizzy.
 
 ### P2510 The final knockout camera shows the bats
 - The final knockout camera now draws the bats players hold, their hats and the dizzy birds.
