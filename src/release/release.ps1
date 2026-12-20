@@ -325,6 +325,9 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/spark2.wav'
     'ftesurf/sound/ragman/swing.wav'
     'ftesurf/sound/ragman/homerun.wav'
+    # P2488: each weapon's crack (tools/stick_sounds.py)
+    'ftesurf/sound/ragman/crack_wood.wav'
+    'ftesurf/sound/ragman/crack_bat.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'

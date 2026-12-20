@@ -1198,7 +1198,8 @@ commit   23cc71452725b6b51e3dd3b32cfdd731d8b7529b
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2479
-patch    2485
+patch    2488
+# P2488: per-weapon hit sounds (ragman/crack_bat.wav, crack_wood.wav from tools/stick_sounds.py), louder and brighter farther out along the shaft; STICK_EV_HIT (66) to clients with _bat2 (game and audio only; no engine change).
 # P2485: the bat (19), wooden stick (18) and lance (20) are separate account items, each given or revoked on Admin > Accounts; lobbies and menus ask for 19/20 with `gear` (game, menu and service only; no engine change).
 # P2484: on a CS:S map every AddOutput basevelocity pays CS:S's (1 + tick/2) as KSF does: KSF's builds (surf_prosurf_css, maps only KSF lists) and every output of a Momentum port; Momentum's own maps keep their pay (server and client QC; serverinfo fs_bvcss, rec header `bvcss <0|1> <why>`, a parked Multi-Session run drops when the rule changed). No engine or qcbuild change.
 # P2478: an AddOutput basevelocity from an entity Momentum ported from CS:S (`_ported_by_tools`) pays CS:S's (1 + tick/2), as KSF does: surf_prosurf bonus 4's pad gives 2015, not 2000 (server and client QC). No engine or qcbuild change.

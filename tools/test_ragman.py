@@ -86,7 +86,8 @@ class RagdollManTest(unittest.TestCase):
         listing = (ROOT / 'src/release/release.ps1').read_text(encoding='utf-8-sig')
         explicit = shipguard.ps_strings(shipguard.ps_array(listing, 'ShipGameFiles'))
         with tempfile.TemporaryDirectory() as tmp:
-            for cue, level, duration in [(stick_sounds.swing, .87, .38), (stick_sounds.homerun, .92, 1.08)]:
+            for cue, level, duration in [(stick_sounds.swing, .87, .38), (stick_sounds.homerun, .92, 1.08),
+                                         (stick_sounds.crack_wood, .93, .46), (stick_sounds.crack_bat, .93, 1.05)]:
                 name = cue.__name__ + '.wav'
                 path = ROOT / 'ftesurf/sound/ragman' / name
                 rel = path.relative_to(ROOT).as_posix()
@@ -106,9 +107,16 @@ class RagdollManTest(unittest.TestCase):
                     peak = max(range(count), key=lambda i: abs(samples[i])) / 22050
                     if cue == stick_sounds.swing:
                         self.assertTrue(.09 < peak < .25)
-                    else:
+                    elif cue == stick_sounds.homerun:
                         self.assertLess(peak, .05)
                         self.assertGreater(max(map(abs, samples[11025:])), 650)  # ringing tail
+                    else:
+                        self.assertLess(peak, .005)     # P2488: the crack leads
+                        late = max(map(abs, samples[round(.3 * 22050):]))
+                        if cue == stick_sounds.crack_bat:
+                            self.assertGreater(late, 1500)  # the metal ting rings on
+                        else:
+                            self.assertLess(late, 400)      # wood is dead by 0.3 s
 
     def test_robot_oil(self):
         from ragman_fx import oil

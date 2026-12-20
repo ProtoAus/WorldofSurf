@@ -368,6 +368,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define TAS_EV_UPLIST 61     // P1696: a TAS run this game finished, for the Upload tab (SV_TASUpList, cl_tasupload.qc)
 #define TAS_EV_UPNEW 62      // P1712: the run SV_TASUpNote just noted, for the upload offer (cl_tasupload.qc TASUp_NewEvent)
 #define STICK_EV_SOUND 65    // _bat=1: attacker, target (0 = whoosh), position
+#define STICK_EV_HIT 66      // P2488, _bat2=1 instead: STICK_EV_SOUND's fields, weapon, contact distance along the shaft (255 unknown)
 #define QP_EV_CRASH 63       // _qcrash=1: slot, origin, normal, entry velocity, yaw, loss
 #define QP_NET_LIFE 3.4
 #define QP_NET_SLOTS 32

@@ -1,5 +1,10 @@
 # BACKLOG.md
 
+## Hit sounds after P2488 (20 Dec 2026)
+
+- The cracks are synthesized (tools/stick_sounds.py) and tuned by spectrogram, not by ear: Lex's listen decides (lextest.md, audition-p2488 in items-1220-cc). A lobby whose csprogs reach players before the release's two wavs plays homerun.wav pitched as the crack would be.
+- Battle Surf knockouts and ball hits send no contact distance and play at full strength.
+
 ## Bat, stick and lance items after P2485 (20 Dec 2026)
 
 - Ownership is a 30 s lease refreshed by the social poll (sv_inventory.qc), as for P2445's stick: a revoke takes up to about half a minute to stop a draw, and a held stick is not dropped at once (the swing re-checks Stick_Allowed).

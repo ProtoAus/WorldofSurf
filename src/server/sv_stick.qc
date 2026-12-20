@@ -38,11 +38,14 @@ void(entity p, float active) Stick_View =
 
 // One spatial cue per action. No dependency on the observer seeing the hand,
 // having a rig, or owning a Source installation. Old clients don't read this.
+// P2488: clients with _bat2 get STICK_EV_HIT, which adds the weapon and how far
+// out the hit landed (stick_cue_along1 = distance + 1, set by the caller; 0 unknown).
+float stick_cue_along1;
 void(entity p, entity target, vector pos) Stick_Cue =
 {
 	local entity to, oldmsg;
 	local vector d;
-	local float i;
+	local float i, rich;
 	oldmsg = msg_entity;
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
@@ -50,17 +53,24 @@ void(entity p, entity target, vector pos) Stick_Cue =
 		if (clienttype(to) != CLIENTTYPE_REAL || to.run_t_state == TS_RUNNING) continue;
 		d = to.origin - pos;
 		if (d * d > 1200 * 1200) continue;
-		if (strcmp(infokey(to, "_bat"), "1")) continue;
+		rich = !strcmp(infokey(to, "_bat2"), "1");
+		if (!rich) if (strcmp(infokey(to, "_bat"), "1")) continue;
 		if (to != p && to != target) if (!checkpvs(to.origin + to.view_ofs, target ? target : p)) continue;
 		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
-		WriteByte(MSG_MULTICAST, STICK_EV_SOUND);
+		WriteByte(MSG_MULTICAST, rich ? STICK_EV_HIT : STICK_EV_SOUND);
 		WriteByte(MSG_MULTICAST, num_for_edict(p));
 		WriteByte(MSG_MULTICAST, num_for_edict(target));
 		WriteFloat(MSG_MULTICAST, pos_x); WriteFloat(MSG_MULTICAST, pos_y); WriteFloat(MSG_MULTICAST, pos_z);
+		if (rich)
+		{
+			WriteByte(MSG_MULTICAST, p.weapon);
+			WriteByte(MSG_MULTICAST, stick_cue_along1 > 0 ? bound(0, rint(stick_cue_along1 - 1), 254) : 255);
+		}
 		msg_entity = to;
 		multicast(pos, 9); // MULTICAST_ONE_NOSPECS, as for the crash
 	}
 	msg_entity = oldmsg;
+	stick_cue_along1 = 0;
 };
 
 // Closest points between a finite, unit-direction shaft and a vertical
@@ -206,6 +216,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	speed = 58 * sqrt(best + STICK_HAND);
 	push = normalize(tangent + [dir_x, dir_y, 0] * 0.32) * speed + [0, 0, speed * 0.59];
 	if (Battle_StickHit(p, victim, point, push, speed)) return;    // P2467: a knockout
+	stick_cue_along1 = best + 1;
 	Stick_Cue(p, victim, point);
 	Pose_SendCrash(victim, victim.origin + [0, 0, victim.mins_z], '0 0 0', push, speed, TRUE);
 	if (cvar("developer") >= 2) print(sprintf("stick: hit %g -> %g at %.3f yaw %.1f distance %.1f speed %.0f push %v\n",

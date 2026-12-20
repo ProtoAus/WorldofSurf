@@ -422,12 +422,13 @@ void() QP_Refresh =
 		if (checkbuiltin(setlocaluserinfo))
 		{
 			setlocaluserinfo(0, "_bat", "1"); // sound reader, independent of visual settings
+			setlocaluserinfo(0, "_bat2", "1"); // P2488: STICK_EV_HIT reader
 			setlocaluserinfo(0, "_qmd5", "0");
 			setlocaluserinfo(0, "_qmd5v2", want ? "1" : "0");
 			setlocaluserinfo(0, "_qall", want ? "1" : "0");
 		}
-		else localcmd(want ? "setinfo _bat 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 1\nsetinfo _qall 1\n"
-		                   : "setinfo _bat 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 0\nsetinfo _qall 0\n");
+		else localcmd(want ? "setinfo _bat 1\nsetinfo _bat2 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 1\nsetinfo _qall 1\n"
+		                   : "setinfo _bat 1\nsetinfo _bat2 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 0\nsetinfo _qall 0\n");
 	}
 	if (qp_mi) QP_WarmBlood();
 	want = (want && cvar("cl_ragdoll_remote_crashes")) ? 1 : 0;

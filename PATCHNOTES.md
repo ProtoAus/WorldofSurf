@@ -21,6 +21,10 @@
 
 ## next
 
+### P2488 A crack for the bat, a whack for the stick
+- Bat, stick and lance hits each sound different now: the bat cracks with a metal ting, the stick cracks like wood, and the lance gives a deeper knock. Swings sound a little different for each too.
+- The farther out along it you connect, the louder and brighter the hit, so a tip hit (the one that sends them flying) sounds best.
+
 ### P2486 Bomb Surf: a homing bomb with wings, a hot potato for bats
 - New game mode, Bomb Surf: Battle Surf's teams, rounds and board, played with one winged bomb instead of bat knockouts.
 - The bomb hunts the nearest player on the other team, steering round walls, and explodes on whoever it reaches: they crash like a normal crash and are out for the round.

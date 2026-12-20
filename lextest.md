@@ -9,6 +9,11 @@
 - Between sealed rooms (greatriver's spawns are joined by teleports) it looks for a way round for 1.5 s, then flickers through the wall. Does that read well enough?
 - Bots: `battle bot red 2`, `bomb_bots 1` (sv_cheats) makes them swing back at it.
 
+
+## P2488 — bat, stick and lance hit sounds (next update)
+
+- Hit someone (or a Battle Surf ball) with the bat, then the stick, then the lance: the bat should crack with a metal ting, the stick crack like dry wood, the lance knock deeper. Is the bat's crack satisfying on a tip hit? Hit near your hands too: quieter and duller. Audition files: FTESurf-worktrees/items-1220-cc/audition-p2488.
+
 ## P2485 — bat, stick and lance as three gifts (needs the next surfd generation, lobby progs and client)
 
 - Admin > Accounts > Manage… on a test account: the Items list offers Give Wooden stick, Give Baseball bat and Give Jousting lance. Give the bat and the lance only. In a lobby the "New item unlocked" card shows each one (Draw bat / Draw lance); inventory page 2 shows bat and lance as OWNED, the stick greyed. `lance` and `bat` draw them; `stick` is refused.

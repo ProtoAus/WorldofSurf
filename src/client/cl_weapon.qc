@@ -814,14 +814,48 @@ void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
 	Stick_Band(tip - dir * 6, tip, edge * 0.76, 1, trim, alpha);
 };
 
+// P2488: each weapon's crack (tools/stick_sounds.py); a client whose release lacks
+// the file (lobby csprogs ahead of it) falls back to homerun.wav.
+#define STICK_EMITTERS 8
+entity stick_emit[STICK_EMITTERS];
+float stick_emitn, stick_sndready;
+string stick_crack_bat, stick_crack_wood;
+
+string(string want) Stick_SoundFile =
+{
+	local float h, n;
+	n = 0;
+	h = search_begin(strcat("sound/", want), TRUE, TRUE);
+	if (h >= 0) { n = search_getsize(h); search_end(h); }
+	if (n <= 0) want = "ragman/homerun.wav";
+	precache_sound(want);
+	return strzone(want);
+};
+
+// pointsound has no pitch: sound() from a reused emitter placed at the contact.
+void(vector pos, string samp, float vol, float atten, float pitch) Stick_Play =
+{
+	local entity e;
+	e = stick_emit[stick_emitn];
+	if (!e) { e = spawn(); stick_emit[stick_emitn] = e; }
+	stick_emitn = (stick_emitn + 1) % STICK_EMITTERS;
+	setorigin(e, pos);
+	sound(e, CHAN_AUTO, samp, vol, atten, rint(pitch * 100));
+};
+
 // Both sounds are server events, not viewmodel effects. A hidden gun, freecam
 // or an opted-out ragdoll must not silence (or double up) a nearby hit.
-void() Stick_SoundEvent =
+// rich (STICK_EV_HIT): the weapon picks the crack, and a hit farther out along
+// the shaft (the harder launch) is louder and brighter.
+void(float rich) Stick_SoundEvent =
 {
-	local float owner, victim, volume;
+	local float owner, victim, volume, w, along, s, pitch;
 	local vector pos;
+	local string samp;
 	owner = readbyte(); victim = readbyte();
 	pos_x = readfloat(); pos_y = readfloat(); pos_z = readfloat();
+	w = along = 0;
+	if (rich) { w = readbyte(); along = readbyte(); }
 	if (owner < 1 || owner > QP_NET_SLOTS || victim > QP_NET_SLOTS) return;
 	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
 	// Only a confirmed contact produces a flash, even with sounds muted.
@@ -829,9 +863,38 @@ void() Stick_SoundEvent =
 	if (owner != player_localnum + 1 && !cvar("sfx_lobby")) return;
 	volume = bound(0, cvar("cl_weapon_sfx"), 1);
 	if (!volume) return;
-	if (victim) pointsound(pos, "ragman/homerun.wav", volume, 0.8);
-	else pointsound(pos, "ragman/swing.wav", volume * 0.62, 1);
-	if (cvar("developer") >= 2) print(sprintf("stick: sound %g -> %g at %v\n", owner, victim, pos));
+	if (!rich)
+	{
+		if (victim) pointsound(pos, "ragman/homerun.wav", volume, 0.8);
+		else pointsound(pos, "ragman/swing.wav", volume * 0.62, 1);
+		if (cvar("developer") >= 2) print(sprintf("stick: sound %g -> %g at %v\n", owner, victim, pos));
+		return;
+	}
+	if (!stick_sndready)
+	{
+		stick_sndready = TRUE;
+		stick_crack_bat = Stick_SoundFile("ragman/crack_bat.wav");
+		stick_crack_wood = Stick_SoundFile("ragman/crack_wood.wav");
+		precache_sound("ragman/swing.wav");
+	}
+	s = 1;
+	if (along < 255 && Stick_IsWeapon(w)) s = bound(0, along / (Stick_Length(w) - STICK_HAND), 1);
+	if (victim)
+	{
+		samp = w == FS_WEAPON_BAT ? stick_crack_bat : stick_crack_wood;
+		pitch = (0.9 + 0.12 * s) * (w == FS_WEAPON_ADMINSTICK ? 0.8 : 1);
+		volume = volume * (0.62 + 0.38 * s);
+		Stick_Play(pos, samp, volume, 0.8, pitch);
+	}
+	else
+	{
+		samp = "ragman/swing.wav";
+		pitch = w == FS_WEAPON_BAT ? 1.08 : (w == FS_WEAPON_ADMINSTICK ? 0.86 : 1);
+		volume = volume * 0.62;
+		Stick_Play(pos, samp, volume, 1, pitch);
+	}
+	if (cvar("developer") >= 2)
+		print(sprintf("stick: sound %g -> %g weapon %g along %g sample %s volume %.2f pitch %.2f\n", owner, victim, w, along, samp, volume, pitch));
 };
 
 // The admin lance stays low and drives forward from a tucked grip; it meets

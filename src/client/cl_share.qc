@@ -315,7 +315,7 @@ void() TASUp_ListEvent;       // P1696: the Upload tab's runs (cl_tasupload.qc)
 void() TASUp_NewEvent;        // P1712: the upload offer (cl_tasupload.qc)
 void() TASProject_Event;
 
-void() Stick_SoundEvent;
+void(float rich) Stick_SoundEvent;
 void() CSQC_Parse_Event =
 {
 	local float t, from, cnt;
@@ -325,7 +325,8 @@ void() CSQC_Parse_Event =
 	t = readbyte();
 	if (t == ZW_EV_PREVIEW) { ZoneWire_Receive(); return; }
 	if (t == QP_EV_CRASH) { QP_RemoteEvent(); return; }
-	if (t == STICK_EV_SOUND) { Stick_SoundEvent(); return; }
+	if (t == STICK_EV_SOUND) { Stick_SoundEvent(FALSE); return; }
+	if (t == STICK_EV_HIT) { Stick_SoundEvent(TRUE); return; }
 	if (t >= BTL_EV_KO && t <= BTL_EV_BOMB) { Battle_Event(t); return; }   // P2467, P2486
 	if (t == TAS_EV_PAGE) { TASTimeline_Event(); return; }
 	if (t == TAS_EV_PAGE2) { TASTimeline_Event2(); return; }
