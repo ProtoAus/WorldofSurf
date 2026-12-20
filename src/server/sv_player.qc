@@ -1037,6 +1037,7 @@ float(entity p, float w) SV_StickOwned =
 
 #include "sv_stick.qc"
 #include "sv_battle.qc"         // P2467: Battle Surf, after the swing it shares
+#include "sv_bomb.qc"           // P2486: Bomb Surf, on Battle Surf's rounds
 
 void() SV_PlayerPostThinkBody =
 {

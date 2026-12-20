@@ -54,6 +54,7 @@
 #define ENTWIRE_WTEXT 12        // P1438: a point_worldtext's Enable/Disable and SetMessage (cl_wtext.qc); 11 is P1432's
 #define ENTWIRE_PORTALGUN 17  // per-recipient traversal + linked appearance without the partner transform
 #define ENTWIRE_BALL 18       // P2467: a Battle Surf baseball (sv_battle.qc Battle_BallSend, cl_battle.qc)
+#define ENTWIRE_BOMB 19       // P2486: the Bomb Surf bomb (sv_bomb.qc Bomb_Send, cl_bomb.qc Bomb_Net)
 #define WT_SET_MSG 1            // P1438: which of ENTWIRE_WTEXT's optional fields follow
 #define WT_SET_COL 2
 #define WT_SET_SIZE 4
@@ -393,6 +394,19 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define BTL_WINDOW 22
 #define BTL_CONTACT 0.25
 vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_TOSS_G * age * age]; };
+// P2486 Bomb Surf (sv_bomb.qc, cl_bomb.qc)
+#define BTL_EV_BOMB 73       // kind (BOMB_EV_*), player, other, position
+#define BOMB_EV_SERVE 1      // the server
+#define BOMB_EV_HIT 2        // the hitter, hits since the serve
+#define BOMB_EV_LATCH 3      // the player it reached
+#define BOMB_EV_BOOM 4       // the victim, the last hitter (0: it had left)
+#define BOMB_EV_FIZZLE 5
+#define BOMB_EV_TIMEOUT 6    // as BOOM, for a serve that ran out: the server, 0
+#define BOMB_HELD 1          // states: a server's, before the swing
+#define BOMB_FLY 2
+#define BOMB_LATCH 3         // on the player it reached, for their lag's grace
+#define BOMB_HAND_FWD 30     // a held bomb: this far in front of the chest
+#define BOMB_HAND_UP 2
 #define TAS_CONTACT_ROWS 4
 #define TAS_CONTACT_MAX 4096
 #define TAS_PAGE_ROWS 8

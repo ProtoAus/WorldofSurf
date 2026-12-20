@@ -13,6 +13,18 @@
 - The lobby's crash event for Quake viewers (engine PMSrc_ObserveWall, pm_source.c) still counts only airborne, unducked hits ending at 480 u/s or less; the viewer's own QP_BodyWatch finds the others (QP_SceneSpawn keeps one).
 - Raw .map lab only: non-axial brushes have no bevels there, so the hull stops 15 units short of a diamond pillar's tip and no face is found within Joke_RealFace's 6 units (BSPs carry bevels; not seen on one).
 
+## Bomb Surf after P2486 (20 Dec 2026)
+- No navigation: sv_bomb.qc plans round walls with probes (Bomb_Waypoint) and tunnels when it finds no line to its
+  target for 1.5 s. It never takes teleports, so between rooms a map joins only by teleport (greatriver's spawns) it
+  always tunnels. A teleport-aware or breadcrumb planner (follow players' own paths) would make that a flight.
+- The beep is board_bell.wav pitched to 190-280% and the blast is impact2/impact1/spark1/thunder-out pitched down:
+  shipped sounds, since a new .wav only reaches players with a release.
+- Bots stand still; `bomb_bots` (sv_cheats) only makes them swing at a bomb in reach.
+- surfd ignores `mode=bomb` as it does `mode=battle` (see below).
+- cl_bomb.qc winds each additive polygon once, towards the main view's eye (Vulkan keeps clockwise as seen; GL draws
+  both and would add them twice). A portal or water view sees them from elsewhere and may cull them: untested.
+- The bomb's solid parts are fill polygons that write no depth outside first person, so its far band and wing show
+  through the sphere (as Battle Surf's ball); an opaque fill material would sort them.
 ## Battle Surf after P2467 (19 Dec 2026)
 - surfd ignores the heartbeat's `mode=battle`: no Battle badge in the Maps picker, and /api/join can match a surf
   request to the battle lobby while it sits on that map (surf_rebel_resistance) or move it while idle (it returns after

@@ -1,0 +1,716 @@
+/*
+  P2486 Bomb Surf. Included by sv_player.qc after sv_battle.qc, whose sides, rounds, board, holds
+  and spectating it plays on (btl_bomb: the bat knocks nobody out, there are no baseballs).
+
+  One winged bomb homes on the nearest standing player of the side its last hitter is not on,
+  steering round the world, and explodes on whoever it reaches (the crash ragdoll, out for the
+  round); its last hitter then serves it again. A server has bomb_serve seconds to swing, else it
+  explodes on them and goes to the other side. Each hit is faster, and the client's beeps with it.
+  A swing meets it in the bat's contact phase, in front, within bomb_reach of the chest, where it is
+  now or where the swinger saw it (their lag, at most BOMB_REWIND); a swing that misses a bomb
+  hunting your side costs BOMB_MISS. Only the hunted side can hit it.
+*/
+#define BOMB_HIST 48            // frames of its path: BOMB_REWIND + 0.05 at 100 Hz
+#define BOMB_MINS '-7 -7 -7'
+#define BOMB_MAXS '7 7 7'
+#define BOMB_SWING0 (STICK_WINDUP - 0.06)                   // a swing meets it from its click + this
+#define BOMB_SWING1 (STICK_WINDUP + STICK_DRIVE + 0.06)     // until this
+#define BOMB_MISS 1.0           // after a swing that missed a bomb hunting your side, none counts for this long
+#define BOMB_REWIND 0.2
+#define BOMB_SELF 1.2           // warm-up: the hitter is a target again after this (alone, it comes back)
+#define BOMB_FUSE 45            // a flight this long without a hit explodes on its target
+
+entity bomb_e;
+float bomb_st;                  // BOMB_HELD, BOMB_FLY, BOMB_LATCH; 0 with no bomb
+entity bomb_who;                // HELD: the server; LATCH: the player it reached
+entity bomb_by;                 // the last hitter
+entity bomb_tgt;
+float bomb_side;                // the side it hunts; 0 in the warm-up (anyone)
+float bomb_hside;               // the server's side: who serves if they go
+float bomb_until;               // HELD: it explodes on the server; LATCH: it explodes
+float bomb_hits, bomb_spd, bomb_hitat, bomb_straight, bomb_pick, bomb_plan, bomb_best, bomb_bestat, bomb_ghost, bomb_waitat;
+vector bomb_off, bomb_blast, bomb_mins, bomb_maxs;
+float bomb_latchat, bomb_sendat, bomb_seeck, bomb_see;
+vector bomb_wp;                 // the way out of a room: a waypoint it can see the target from, if any
+float bomb_wpat;                // replan after; 0: none
+float bomb_wpsees;              // the last search found a probe end with sight of the target
+float bomb_seeat;               // when it last had a clear line to its target
+vector bomb_been[8];            // its recent waypoints, not to go back to
+float bomb_beeni;
+vector bomb_hp[BOMB_HIST];
+float bomb_ht[BOMB_HIST];
+float bomb_hi, bomb_cvreg, bomb_dbgat;
+.float bomb_swingat, bomb_servedat, bomb_botnext, bomb_cool;
+
+void() Bomb_Cvars =
+{
+	if (bomb_cvreg) return;
+	bomb_cvreg = TRUE;
+	registercvar("bomb_serve", "3");         // seconds a server has to swing
+	registercvar("bomb_speed", "800");       // a serve's speed, units a second
+	registercvar("bomb_gain", "1.2");        // each hit after the serve multiplies it
+	registercvar("bomb_maxspeed", "3200");
+	registercvar("bomb_creep", "35");        // speed it gains a second in the air
+	registercvar("bomb_turn", "2.6");        // steering: velocity change a second, in speeds
+	registercvar("bomb_reach", "100");       // a swing meets it this far from the chest
+	registercvar("bomb_roundtime", "600");
+	registercvar("bomb_bots", "0");          // sv_cheats: the chance a test bot swings at a bomb in reach
+	registercvar("bomb_debug", "0");         // its flight, 5 lines a second
+};
+
+float() Bomb_Speed0 = { return bound(200, cvar("bomb_speed"), 3000); };
+float() Bomb_Max = { return bound(400, cvar("bomb_maxspeed"), 6000); };
+float() Bomb_ServeTime = { return bound(1, cvar("bomb_serve"), 15); };
+float(entity p) Bomb_Lag = { if (clienttype(p) != CLIENTTYPE_REAL) return 0; return bound(0, stof(infokey(p, "ping")) * 0.001, 0.3); };
+
+// In front of the chest, short of a wall the server stands against.
+vector(entity p) Bomb_Hand =
+{
+	local vector c;
+	c = Stick_Chest(p);
+	makevectors([0, p.v_angle_y, 0]);
+	tracebox(c, bomb_mins, bomb_maxs, c + v_forward * BOMB_HAND_FWD + v_up * BOMB_HAND_UP, MOVE_NOMONSTERS, p);
+	return trace_endpos;
+};
+
+// state who by target side(+4 ghost) hits origin velocity speed left serve (cl_bomb.qc Bomb_Net)
+float(entity to, float sf) Bomb_Send =
+{
+	WriteByte(MSG_ENTITY, ENTWIRE_TYPED);
+	WriteByte(MSG_ENTITY, ENTWIRE_BOMB);
+	WriteByte(MSG_ENTITY, bomb_st);
+	WriteByte(MSG_ENTITY, bomb_who ? num_for_edict(bomb_who) : 0);
+	WriteByte(MSG_ENTITY, bomb_by ? num_for_edict(bomb_by) : 0);
+	WriteByte(MSG_ENTITY, bomb_tgt ? num_for_edict(bomb_tgt) : 0);
+	WriteByte(MSG_ENTITY, bomb_side + ((bomb_ghost >= time) ? 4 : 0));
+	WriteByte(MSG_ENTITY, min(bomb_hits, 255));
+	WriteFloat(MSG_ENTITY, self.origin_x); WriteFloat(MSG_ENTITY, self.origin_y); WriteFloat(MSG_ENTITY, self.origin_z);
+	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_x, 32000));
+	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_y, 32000));
+	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_z, 32000));
+	WriteShort(MSG_ENTITY, bomb_spd);
+	WriteShort(MSG_ENTITY, (bomb_until > time) ? min(30000, (bomb_until - time) * 1000) : 0);
+	WriteByte(MSG_ENTITY, Bomb_ServeTime() * 10);
+	return TRUE;
+};
+
+// Its path, for a swing judged where the swinger saw it.
+void() Bomb_HistReset =
+{
+	local float i;
+	for (i = 0; i < BOMB_HIST; i += 1) { bomb_hp[i] = bomb_e.origin; bomb_ht[i] = time; }
+};
+
+vector(float t) Bomb_At =
+{
+	local float i, k;
+	for (i = 0; i < BOMB_HIST; i += 1)
+	{
+		k = (bomb_hi + BOMB_HIST - i) % BOMB_HIST;
+		if (bomb_ht[k] <= t) return bomb_hp[k];
+	}
+	return bomb_hp[(bomb_hi + 1) % BOMB_HIST];
+};
+
+// Its state goes out on a change and, in the air, 20 times a second; the client runs it on between.
+void() Bomb_Dirty = { bomb_e.SendFlags = 1; bomb_sendat = time + 0.05 - frametime * 0.5; };
+
+void() Bomb_Remove =
+{
+	if (bomb_e) remove(bomb_e);
+	bomb_e = world;
+	bomb_st = 0;
+	bomb_who = bomb_by = bomb_tgt = world;
+	bomb_side = bomb_hits = bomb_ghost = 0;
+};
+
+void(vector org) Bomb_Make =
+{
+	if (!bomb_e)
+	{
+		bomb_e = spawn();
+		bomb_e.classname = "btl_bomb";
+		bomb_e.solid = SOLID_NOT;
+		bomb_e.movetype = MOVETYPE_NONE;
+		bomb_e.SendEntity = Bomb_Send;
+		bomb_e.pvsflags = PVSF_IGNOREPVS;      // its marker shows through walls
+	}
+	setsize(bomb_e, bomb_mins, bomb_maxs);
+	setorigin(bomb_e, org);
+	bomb_e.velocity = '0 0 0';
+	Bomb_Dirty();
+};
+
+// The side's standing player who served longest ago (ties at random); any side for t 0.
+entity(float t, entity not) Bomb_NextServer =
+{
+	local entity p, best;
+	local float i, n;
+	best = world;
+	n = 0;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (p == not || !Battle_Player(p) || !Battle_Alive(p)) continue;
+		if (t) if (p.btl_team != t) continue;
+		if (!best || p.bomb_servedat < best.bomb_servedat) { best = p; n = 1; }
+		else if (p.bomb_servedat == best.bomb_servedat)
+		{
+			n += 1;
+			if (random() * n < 1) best = p;
+		}
+	}
+	return best;
+};
+
+void(entity p) Bomb_Serve =
+{
+	if (!p) { Bomb_Remove(); return; }
+	if (GS_Map()) { bomb_mins = bomb_maxs = '0 0 0'; }    // a hull BSP traces any box as a player hull: a point
+	else { bomb_mins = BOMB_MINS; bomb_maxs = BOMB_MAXS; }
+	Bomb_Make(Bomb_Hand(p));
+	bomb_st = BOMB_HELD;
+	bomb_who = p;
+	bomb_hside = p.btl_team;
+	bomb_by = bomb_tgt = world;
+	bomb_hits = bomb_ghost = 0;
+	bomb_spd = Bomb_Speed0();
+	bomb_until = ((btl_state == BTL_FREEZE) ? max(time, btl_until) : time) + Bomb_ServeTime();
+	p.bomb_servedat = time;
+	p.bomb_swingat = p.bomb_cool = 0;
+	Bomb_HistReset();
+	Battle_Send(BTL_EV_BOMB, BOMB_EV_SERVE, num_for_edict(p), 0, bomb_e.origin, TRUE);
+	Battle_Tell(p, sprintf("you have the bomb -- swing within %g seconds of the start", Bomb_ServeTime()));
+	if (cvar("developer") >= 2) print(sprintf("bomb: %s serves\n", p.netname));
+};
+
+void(float w) Bomb_RoundStart =
+{
+	local entity p;
+	Bomb_Remove();
+	p = Bomb_NextServer(w ? 3 - w : ((random() < 0.5) ? BTL_RED : BTL_BLUE), world);    // the side that lost serves
+	if (!p) p = Bomb_NextServer(0, world);
+	Bomb_Serve(p);
+};
+
+// A swing sends it the way the hitter looks, at the speed this hit gives it; it homes after BOMB_STRAIGHT.
+void(entity p) Bomb_Hit =
+{
+	local vector ang, at;
+	if (bomb_st == BOMB_HELD) at = Bomb_Hand(p);
+	else
+	{	// the speed it had, the air's creep included, times the gain
+		at = bomb_e.origin;
+		bomb_hits += 1;
+		bomb_spd = min(Bomb_Max(), (bomb_spd + max(0, cvar("bomb_creep")) * (time - bomb_hitat)) * bound(1, cvar("bomb_gain"), 3));
+	}
+	ang = p.v_angle;
+	ang_x = bound(-60, ang_x, 50);
+	makevectors(ang);
+	setorigin(bomb_e, at);
+	bomb_e.velocity = v_forward * bomb_spd + p.velocity * 0.3;
+	bomb_st = BOMB_FLY;
+	bomb_who = world;
+	bomb_by = p;
+	bomb_side = (btl_state == BTL_WAIT) ? 0 : 3 - p.btl_team;
+	bomb_tgt = world;
+	bomb_pick = bomb_plan = bomb_ghost = bomb_wpat = 0;
+	for (bomb_beeni = 0; bomb_beeni < 8; bomb_beeni += 1) bomb_been[bomb_beeni] = '0 0 99999';
+	bomb_beeni = 0;
+	bomb_hitat = bomb_seeat = time;
+	bomb_seeck = 0;
+	bomb_straight = time + 0.3;
+	bomb_best = 999999;
+	bomb_bestat = time;
+	Bomb_HistReset();
+	p.bomb_swingat = p.bomb_cool = 0;
+	Bomb_Dirty();
+	Stick_Cue(p, p, at);
+	Battle_Send(BTL_EV_BOMB, BOMB_EV_HIT, num_for_edict(p), min(bomb_hits, 255), at, FALSE);
+	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it, %g hits, %.0f u/s, pitch %.0f\n", p.netname, bomb_hits, bomb_spd, ang_x));
+};
+
+float(entity p) Bomb_Huntable =
+{
+	if (!Battle_Player(p) || !Battle_Alive(p)) return FALSE;
+	if (bomb_side) return p.btl_team == bomb_side;
+	return p != bomb_by || time - bomb_hitat > BOMB_SELF;
+};
+
+entity() Bomb_Pick =
+{
+	local entity p, best;
+	local float i, d, bd;
+	best = world;
+	bd = 999999;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (!Bomb_Huntable(p)) continue;
+		d = vlen(Stick_Chest(p) - bomb_e.origin);
+		if (p == bomb_tgt) d *= 0.8;    // another has to be clearly closer
+		if (d < bd) { bd = d; best = p; }
+	}
+	return best;
+};
+
+float(vector a, vector b) Bomb_Open =
+{
+	tracebox(a, bomb_mins, bomb_maxs, b, MOVE_NOMONSTERS, bomb_e);
+	return !trace_startsolid && trace_fraction >= 1;
+};
+
+// The way out when walls are between it and the target: 28 probes all round (16 level, 10 tilted,
+// up, down; turned at random each time) to their first wall; of the 8 ends that get nearest it, the
+// one with the shortest way on to a target it can see wins, else the nearest of them. Ends near its
+// recent waypoints count as farther. 36 traces, at most every 0.25 s.
+#define BOMB_PROBES 28
+#define BOMB_PICKS 8
+vector bomb_pe[BOMB_PICKS];
+float bomb_ps[BOMB_PICKS];
+vector(vector o, vector aim) Bomb_Waypoint =
+{
+	local float i, k, j, f, sc, yaw, pitch, rot, best;
+	local vector e, bestp;
+	for (k = 0; k < BOMB_PICKS; k += 1) bomb_ps[k] = 999999;
+	rot = random() * 22.5;
+	for (i = 0; i < BOMB_PROBES; i += 1)
+	{
+		if (i < 16) { yaw = i * 22.5; pitch = 0; }
+		else if (i < 22) { yaw = (i - 16) * 60; pitch = 35; }
+		else if (i < 26) { yaw = (i - 22) * 90 + 45; pitch = -35; }
+		else { yaw = 0; pitch = (i == 26) ? 85 : -85; }
+		makevectors([-pitch, yaw + rot, 0]);
+		tracebox(o, bomb_mins, bomb_maxs, o + v_forward * 1200, MOVE_NOMONSTERS, bomb_e);
+		if (trace_startsolid) continue;
+		f = trace_fraction * 1200;
+		if (f < 48) continue;
+		e = o + v_forward * (f - 24);
+		sc = vlen(aim - e) - f * 0.3;
+		for (k = 0; k < 8; k += 1)
+			if (vlen(bomb_been[k] - e) < 160) sc += 1500;
+		for (k = 0; k < BOMB_PICKS; k += 1)
+			if (sc < bomb_ps[k])
+			{	// keep the 8 best, in order
+				for (j = BOMB_PICKS - 1; j > k; j -= 1) { bomb_ps[j] = bomb_ps[j - 1]; bomb_pe[j] = bomb_pe[j - 1]; }
+				bomb_ps[k] = sc;
+				bomb_pe[k] = e;
+				break;
+			}
+	}
+	bomb_wpsees = FALSE;
+	bestp = o;
+	best = 999999;
+	for (k = 0; k < BOMB_PICKS; k += 1)
+	{
+		if (bomb_ps[k] >= 999999) break;
+		if (Bomb_Open(bomb_pe[k], aim))
+		{
+			sc = vlen(bomb_pe[k] - o) + vlen(aim - bomb_pe[k]);
+			for (j = 0; j < 8; j += 1)
+				if (vlen(bomb_been[j] - bomb_pe[k]) < 160) sc += 1500;
+			if (!bomb_wpsees || sc < best) { best = sc; bestp = bomb_pe[k]; }
+			bomb_wpsees = TRUE;
+		}
+	}
+	if (!bomb_wpsees && bomb_ps[0] < 999999) bestp = bomb_pe[0];
+	return bestp;
+};
+
+void(float dt) Bomb_Fly =
+{
+	local vector o, v, aim, want, steer, n;
+	local float s, d, k, i, left, see, k2;
+	local entity e;
+	o = bomb_e.origin;
+	v = bomb_e.velocity;
+	if (time >= bomb_pick)
+	{
+		e = Bomb_Pick();
+		if (e != bomb_tgt) { bomb_tgt = e; bomb_best = 999999; bomb_bestat = time; }
+		bomb_pick = time + 0.15;
+	}
+	s = min(Bomb_Max(), bomb_spd + max(0, cvar("bomb_creep")) * (time - bomb_hitat));
+	k = bound(0.5, cvar("bomb_turn"), 20);
+	want = (vlen(v) > 1) ? normalize(v) : '0 0 1';
+	if (time >= bomb_straight)
+	{
+		if (!bomb_tgt) s *= 0.35;       // nobody to hunt: it idles
+		else
+		{
+			aim = Stick_Chest(bomb_tgt);
+			d = vlen(aim - o);
+			aim += bomb_tgt.velocity * (min(0.4, d / s) * 0.6);    // a little lead
+			want = normalize(aim - o);
+			if (d < 160) k *= 3;        // the last stretch: it turns in on them
+			if (time >= bomb_seeck || bomb_ghost >= time)
+			{	// 20 a second, and every frame while it tunnels (it stops the moment it can see)
+				bomb_see = Bomb_Open(o, aim);
+				bomb_seeck = time + 0.05;
+			}
+			see = bomb_see;
+			if (see)
+			{
+				bomb_seeat = time;
+				if (bomb_ghost >= time) { bomb_ghost = 0; bomb_wpat = 0; }     // out in the open with a clear line
+			}
+			if (bomb_ghost < time)
+			{	// no way round (sealed rooms: surf maps join their spawns by teleport): it tunnels through
+				if (d < bomb_best - 24) { bomb_best = d; bomb_bestat = time; }
+				if (time - bomb_bestat > 2.2 || (time - bomb_seeat > 1.5 && bomb_wpat && !bomb_wpsees))
+				{
+					bomb_ghost = time + 4;
+					bomb_best = d;
+					bomb_bestat = time;
+					if (cvar("developer") >= 2) print(sprintf("bomb: no way round to %s (%.0f), through the wall\n", bomb_tgt.netname, d));
+				}
+			}
+			if (bomb_ghost < time) if (!see)
+			{	// a waypoint it can reach, kept until it gets there, sees the target, or loses sight of it
+				k2 = (time >= bomb_plan);
+				if (k2) if (bomb_wpat) if (time < bomb_wpat) if (vlen(bomb_wp - o) >= 64) k2 = !Bomb_Open(o, bomb_wp);    // still good: keep it
+				if (k2)
+				{
+					bomb_wp = Bomb_Waypoint(o, aim);
+					bomb_wpat = time + 1.5;
+					bomb_plan = time + 0.25;
+					bomb_been[bomb_beeni] = bomb_wp;
+					bomb_beeni = (bomb_beeni + 1) % 8;
+					if (cvar("developer") >= 2) print(sprintf("bomb: waypoint %.0f away, %.0f from %s\n", vlen(bomb_wp - o), vlen(aim - bomb_wp), bomb_tgt.netname));
+				}
+				if (bomb_wpat) want = normalize(bomb_wp - o);
+			}
+			else bomb_wpat = 0;
+		}
+	}
+	steer = want * s - v;           // as Reynolds: the change, capped, so a turn past 90 degrees brakes
+	k *= s * dt;
+	if (vlen(steer) > k) steer = normalize(steer) * k;
+	v += steer;
+	left = dt;
+	if (bomb_ghost >= time) o += v * dt;
+	else
+	for (i = 0; i < 3 && left > 0; i += 1)
+	{
+		tracebox(o, bomb_mins, bomb_maxs, o + v * left, MOVE_NOMONSTERS, bomb_e);
+		if (trace_startsolid || trace_allsolid)
+		{	// inside a mover or a wall: out the far side
+			bomb_ghost = time + 0.5;
+			o += v * left;
+			break;
+		}
+		o = trace_endpos;
+		if (trace_fraction >= 1) break;
+		n = trace_plane_normal;
+		v = (v - n * (v * n)) * 0.85;
+		left *= 1 - trace_fraction;
+	}
+	setorigin(bomb_e, o);
+	bomb_e.velocity = v;
+	if (cvar("bomb_debug")) if (time >= bomb_dbgat)
+	{
+		bomb_dbgat = time + 0.2;
+		print(strcat(sprintf("bomb: %.2f at %v speed %.0f/%.0f ", time - bomb_hitat, o, vlen(v), s),
+		      sprintf("target %s d %.0f open %g ghost %g wp %g\n", bomb_tgt.netname, bomb_tgt ? vlen(Stick_Chest(bomb_tgt) - o) : -1,
+		              bomb_tgt ? Bomb_Open(o, Stick_Chest(bomb_tgt)) : -1, bomb_ghost >= time, bomb_wpat > 0)));
+	}
+};
+
+// The first huntable player the step a -> b comes within the bomb's size of.
+entity(vector a, vector b) Bomb_Reached =
+{
+	local entity p, best;
+	local float i, t, bt, ab2;
+	local vector c, ext, q, ab;
+	best = world;
+	bt = 2;
+	ab = b - a;
+	ab2 = ab * ab;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (!Bomb_Huntable(p)) continue;
+		c = p.origin + (p.mins + p.maxs) * 0.5;
+		ext = (p.maxs - p.mins) * 0.5 + '9 9 9';
+		t = (ab2 > 0.001) ? bound(0, ((c - a) * ab) / ab2, 1) : 0;
+		q = a + ab * t - c;
+		if (fabs(q_x) > ext_x || fabs(q_y) > ext_y || fabs(q_z) > ext_z) continue;
+		if (t < bt) { bt = t; best = p; }
+	}
+	return best;
+};
+
+// It reached v: it holds on for their lag's worth, a last chance for their swing.
+void(entity v) Bomb_Latch =
+{
+	bomb_st = BOMB_LATCH;
+	bomb_who = v;
+	bomb_latchat = time;
+	bomb_until = time + bound(0.1, Bomb_Lag(v) + 0.1, 0.35) + BOMB_SWING0;    // a click in time still has to come round
+	bomb_blast = bomb_e.velocity;
+	bomb_off = bomb_e.origin - v.origin;
+	bomb_e.velocity = '0 0 0';
+	Bomb_Dirty();
+	Battle_Send(BTL_EV_BOMB, BOMB_EV_LATCH, num_for_edict(v), 0, bomb_e.origin, FALSE);
+};
+
+// The crash and the knockout; the last hitter serves next, else (a serve ran out) the other side.
+void(entity v, entity by) Bomb_Boom =
+{
+	local vector at, push, dir;
+	local entity nx;
+	local float side, orphan;
+	at = bomb_e.origin;
+	orphan = (!by && bomb_st != BOMB_HELD);    // its hitter left
+	dir = (bomb_st == BOMB_LATCH) ? bomb_blast : bomb_e.velocity;
+	if (vlen([dir_x, dir_y, 0]) < 1) { makevectors([0, v.v_angle_y, 0]); dir = -v_forward; }
+	push = normalize([dir_x, dir_y, 0]) * 280 + '0 0 430';
+	side = v.btl_team;
+	bomb_st = 0;
+	bomb_who = world;
+	Pose_SendCrash(v, v.origin + [0, 0, v.mins_z], '0 0 0', push, vlen(push), TRUE);
+	Battle_Send(BTL_EV_BOMB, (!by && !orphan) ? BOMB_EV_TIMEOUT : BOMB_EV_BOOM, num_for_edict(v), by ? num_for_edict(by) : 0, at, TRUE);
+	Battle_Knock(by ? by : v, v, at);
+	print(sprintf("bomb: %s blew up (%s)\n", v.netname, by ? by.netname : (orphan ? "its hitter left" : "serve ran out")));
+	if (btl_state == BTL_LIVE)
+	{	// that was the side's last: Battle_Frame ends the round, nobody serves
+		Battle_Count();
+		if (!btl_a1 || !btl_a2) { Bomb_Remove(); return; }
+	}
+	nx = world;
+	if (by) if (Battle_Alive(by)) nx = by;
+	if (!nx) nx = Bomb_NextServer((btl_state == BTL_WAIT) ? 0 : 3 - side, v);
+	Bomb_Serve(nx);
+	if (!by) if (nx) if (v.btl_out) Battle_Spectate(v, nx);    // watch where it went
+};
+
+void(entity p) Bomb_Swung = { p.bomb_swingat = time; };
+
+// A swing in its contact phase meets the bomb in front within reach: where it is, or where the
+// swinger saw it. A held bomb: the server's own swing. A swing that ends without meeting a bomb
+// that hunts your side costs BOMB_MISS (holding the button down blocks nothing).
+void(entity p) Bomb_SwingCheck =
+{
+	local float age, r, lag;
+	local vector c, w, d;
+	age = time - p.bomb_swingat;
+	if (!Battle_Alive(p) || p.btl_hold) { p.bomb_swingat = 0; return; }
+	if (age > BOMB_SWING1)
+	{	// a miss (one clicked inside a cooldown does not renew it)
+		if (bomb_st != BOMB_HELD) if (!bomb_side || p.btl_team == bomb_side) if (p.bomb_swingat >= p.bomb_cool) p.bomb_cool = p.bomb_swingat + BOMB_SWING1 + BOMB_MISS;    // from the click: frame-proof
+		p.bomb_swingat = 0;
+		return;
+	}
+	if (bomb_st == BOMB_HELD)
+	{	// the server's: the bat comes round to it
+		if (p == bomb_who) if (btl_state != BTL_FREEZE) if (age >= BOMB_SWING0) Bomb_Hit(p);
+		return;
+	}
+	if (age < BOMB_SWING0 || p.bomb_swingat < p.bomb_cool) return;
+	if (bomb_side) if (p.btl_team != bomb_side) return;    // the hunted side's to hit
+	if (p == bomb_by && time < bomb_straight) return;     // the swing that sent it
+	c = Stick_Chest(p);
+	r = bound(40, cvar("bomb_reach"), 200);
+	w = bomb_e.origin;
+	lag = min(BOMB_REWIND, Bomb_Lag(p) + 0.05);
+	if (bomb_st == BOMB_LATCH)
+	{	// on someone: only a click from before its victim could see it land counts, and no rewind
+		if (p.bomb_swingat > bomb_latchat + lag) return;
+		if (vlen(w - c) > r) return;
+	}
+	else if (vlen(w - c) > r)
+	{
+		if (vlen(w - c) > r * 2) return;
+		w = Bomb_At(time - lag);
+		if (vlen(w - c) > r) return;
+	}
+	d = w - c;
+	makevectors([0, p.v_angle_y, 0]);
+	if (d_x * d_x + d_y * d_y > 24 * 24) if (d * v_forward < 0) return;     // behind you
+	if (bomb_st != BOMB_LATCH || p != bomb_who)
+	{
+		traceline(c, w, MOVE_NOMONSTERS, p);
+		if (trace_fraction < 1) return;     // through a wall
+	}
+	Bomb_Hit(p);
+};
+
+// Test and practice bots (sv_cheats): face the other side and swing at a bomb in reach, bomb_bots of the time.
+void(entity b) Bomb_Bot =
+{
+	local entity t, e;
+	local float i, d, bd;
+	if (!cvar("sv_cheats") || cvar("bomb_bots") <= 0 || !Battle_Alive(b) || time < b.bomb_botnext || b.btl_hold) return;
+	if (bomb_st == BOMB_HELD)
+	{
+		if (bomb_who != b || btl_state == BTL_FREEZE || bomb_until - time > Bomb_ServeTime() - 0.8) return;
+	}
+	else
+	{	// only one hunting its side (or anyone, in the warm-up)
+		if (vlen(bomb_e.origin - Stick_Chest(b)) > bound(40, cvar("bomb_reach"), 200) * 0.85) return;
+		if (bomb_side) if (b.btl_team != bomb_side) return;
+		if (b == bomb_by) if (time < bomb_straight) return;
+	}
+	b.bomb_botnext = time + 0.8;
+	if (random() > cvar("bomb_bots")) return;
+	t = world;
+	bd = 999999;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		e = edict_num(i);
+		if (!Battle_Alive(e) || e == b) continue;
+		if (btl_state != BTL_WAIT) if (e.btl_team == b.btl_team) continue;
+		d = vlen(e.origin - b.origin);
+		if (d < bd) { bd = d; t = e; }
+	}
+	if (t)
+	{
+		b.v_angle = vectoangles(Stick_Chest(t) - Stick_Chest(b));
+		b.v_angle_x = -b.v_angle_x;
+		b.angles_y = b.v_angle_y;
+	}
+	b.button0 = 1;
+	SV_StickFrame(b);
+	b.button0 = 0;
+};
+
+// A player who leaves or changes side: a bomb on them goes off (the hitter's knockout, the hitter's
+// serve); nothing of theirs is credited to whoever takes the slot.
+void(entity p) Bomb_Leave =
+{
+	local entity nx;
+	p.bomb_swingat = p.bomb_cool = 0;
+	if (!btl_bomb || !bomb_e) return;
+	if (bomb_st == BOMB_HELD && bomb_who == p)
+	{	// in a live round the other side serves, as if it had gone off; before it, their side
+		nx = Bomb_NextServer((btl_state == BTL_WAIT) ? 0 : ((btl_state == BTL_LIVE) ? 3 - bomb_hside : bomb_hside), p);
+		if (!nx) nx = Bomb_NextServer(0, p);
+		Bomb_Serve(nx);
+	}
+	if (bomb_st == BOMB_LATCH && bomb_who == p)
+	{
+		Battle_Send(BTL_EV_BOMB, BOMB_EV_BOOM, num_for_edict(p), bomb_by ? num_for_edict(bomb_by) : 0, bomb_e.origin, TRUE);
+		if (bomb_by) if (bomb_by != p)
+		{
+			bomb_by.btl_knocks += 1;
+			Battle_Pub(bomb_by);
+			Battle_Send(BTL_EV_KO, num_for_edict(bomb_by), num_for_edict(p), 0, bomb_e.origin, TRUE);
+		}
+		bomb_st = 0;
+		bomb_who = world;
+		nx = world;
+		if (bomb_by) if (bomb_by != p) if (Battle_Alive(bomb_by)) nx = bomb_by;
+		if (!nx) nx = Bomb_NextServer((btl_state == BTL_WAIT) ? 0 : 3 - p.btl_team, p);
+		if (!nx) nx = Bomb_NextServer(0, p);
+		Bomb_Serve(nx);
+	}
+	if (bomb_by == p) bomb_by = world;
+	if (bomb_tgt == p) { bomb_tgt = world; bomb_pick = 0; }
+};
+
+// sv_cheats tests: `battle bomb` (state), `battle bombto <ent>` (serve it), `battle bombhit` (as a swing in reach)
+float(entity p, string a) Bomb_Command =
+{
+	if (Battle_Is(a, "bomb"))
+	{
+		Battle_Tell(p, sprintf("bomb: state %g who %g by %g target %g side %g hits %g", bomb_st, num_for_edict(bomb_who),
+		            num_for_edict(bomb_by), num_for_edict(bomb_tgt), bomb_side, bomb_hits));
+		Battle_Tell(p, sprintf("bomb: speed %.0f at %v left %.2f ghost %g", bomb_spd, bomb_e.origin, bomb_until - time, bomb_ghost >= time));
+		return TRUE;
+	}
+	if (!cvar("sv_cheats")) return FALSE;
+	if (Battle_Is(a, "bombto"))
+	{
+		if (btl_bomb) if (stof(argv(2)) >= 1) if (stof(argv(2)) <= QP_NET_SLOTS) if (Battle_Alive(edict_num(stof(argv(2)))))
+			Bomb_Serve(edict_num(stof(argv(2))));
+		return TRUE;
+	}
+	if (Battle_Is(a, "bombhit"))
+	{
+		if (btl_bomb) if (bomb_st == BOMB_FLY || bomb_st == BOMB_LATCH || (bomb_st == BOMB_HELD && bomb_who == p)) Bomb_Hit(p);
+		return TRUE;
+	}
+	return FALSE;
+};
+
+void() Bomb_Frame =
+{
+	local entity p;
+	local float i;
+	local vector a;
+	if (!btl_bomb) return;
+	Bomb_Cvars();
+	if (btl_state == BTL_END) { if (bomb_e) Bomb_Remove(); return; }
+	if (btl_state == BTL_WAIT && !bomb_e && time >= bomb_waitat)
+	{	// warm-up: someone on a side has one
+		bomb_waitat = time + 1;
+		p = Bomb_NextServer(0, world);
+		if (p) Bomb_Serve(p);
+	}
+	if (!bomb_e) return;
+	for (i = 1; i <= QP_NET_SLOTS && bomb_st; i += 1)
+	{
+		p = edict_num(i);
+		if (!Battle_Player(p)) continue;
+		if (clienttype(p) == CLIENTTYPE_BOT) Bomb_Bot(p);
+		if (p.bomb_swingat) Bomb_SwingCheck(p);
+	}
+	if (bomb_st == BOMB_HELD)
+	{
+		p = bomb_who;
+		if (!Battle_Alive(p))
+		{	// left or changed side: as Bomb_Leave (the other side in a live round), else anyone
+			p = Bomb_NextServer((btl_state == BTL_WAIT) ? 0 : ((btl_state == BTL_LIVE) ? 3 - bomb_hside : bomb_hside), bomb_who);    // as Bomb_Leave
+			if (!p) p = Bomb_NextServer(0, bomb_who);
+			Bomb_Serve(p);
+			return;
+		}
+		setorigin(bomb_e, Bomb_Hand(p));
+		// a swing clicked in time still meets it once the bat comes round
+		if (btl_state != BTL_FREEZE && time >= bomb_until)
+			if (!p.bomb_swingat || p.bomb_swingat - Bomb_Lag(p) > bomb_until) Bomb_Boom(p, world);
+	}
+	else if (bomb_st == BOMB_LATCH)
+	{
+		p = bomb_who;
+		if (!Battle_Alive(p))
+		{
+			bomb_st = BOMB_FLY;
+			bomb_who = world;
+			bomb_pick = 0;
+		}
+		else
+		{
+			setorigin(bomb_e, p.origin + bomb_off);
+			if (time >= bomb_until) Bomb_Boom(p, bomb_by);
+		}
+	}
+	else if (bomb_st == BOMB_FLY)
+	{
+		if (time - bomb_hitat > BOMB_FUSE)
+		{	// nobody hit it this long: it goes off on whoever it hunts, so running away does not pay
+			if (bomb_tgt) if (Bomb_Huntable(bomb_tgt))
+			{
+				bomb_blast = bomb_e.velocity;
+				setorigin(bomb_e, Stick_Chest(bomb_tgt));
+				bomb_st = BOMB_LATCH;
+				Bomb_Boom(bomb_tgt, bomb_by);
+				return;
+			}
+			Battle_Send(BTL_EV_BOMB, BOMB_EV_FIZZLE, 0, 0, bomb_e.origin, TRUE);
+			p = Bomb_NextServer(bomb_side, world);
+			if (!p) p = Bomb_NextServer(0, world);
+			Bomb_Serve(p);
+			return;
+		}
+		a = bomb_e.origin;
+		Bomb_Fly(frametime);
+		p = Bomb_Reached(a, bomb_e.origin);
+		if (p) Bomb_Latch(p);
+	}
+	if (!bomb_e) return;
+	bomb_hi = (bomb_hi + 1) % BOMB_HIST;
+	bomb_hp[bomb_hi] = bomb_e.origin;
+	bomb_ht[bomb_hi] = time;
+	if (bomb_st != BOMB_HELD) if (time >= bomb_sendat) Bomb_Dirty();
+};

@@ -15,7 +15,7 @@ float btl_feednext;
 float btl_kov, btl_koa, btl_koat, btl_koyaw;   // the round's last knockout: victim and attacker slot+1, when
 vector btl_kopos;
 float btl_evstate, btl_evat, btl_evwin;         // the last round event, as it arrived
-float btl_mykoat, btl_mykoby;                   // you were knocked out, by whom (slot+1)
+float btl_mykoat, btl_mykoby, btl_mykohow;      // you were knocked out, by whom (slot+1); P2486: 1 your serve ran out, 2 your own bomb
 float btl_pick, btl_pickshut, btl_pickteam, btl_pickdown, btl_capsent, btl_lastdigit, btl_tossup[QP_NET_SLOTS + 1];
 float btl_insetnext;
 var float btl_insetgen = -1;
@@ -31,6 +31,7 @@ void() Battle_Init =
 	precache_sound("ftesurf/board_dong.wav");
 	precache_sound("ragman/impact2.wav");
 	precache_sound("ragman/spark1.wav");
+	Bomb_Init();
 };
 
 float(float argc) Battle_ConsoleCommand =
@@ -55,6 +56,7 @@ void(float ev) Battle_Event =
 	local vector at;
 	a = readbyte(); b = readbyte(); c = readbyte();
 	at_x = readfloat(); at_y = readfloat(); at_z = readfloat();
+	if (ev == BTL_EV_BOMB) { Bomb_Event(a, b, c, at); return; }
 	if (ev == BTL_EV_KO)
 	{
 		i = btl_feednext;
@@ -62,7 +64,7 @@ void(float ev) Battle_Event =
 		btl_feedat[i] = cltime; btl_feeda[i] = a; btl_feedv[i] = b;
 		btl_kov = b; btl_koa = a; btl_koat = cltime; btl_kopos = at;
 		btl_koyaw = random() * 360;
-		if (b == player_localnum + 1) { btl_mykoat = cltime; btl_mykoby = a; }
+		if (b == player_localnum + 1) { btl_mykoat = cltime; btl_mykoby = a; btl_mykohow = (bomb_boomv != b) ? 0 : (bomb_boomheld ? 1 : ((bomb_boomby == b) ? 2 : 0)); }
 		return;
 	}
 	if (ev == BTL_EV_ROUND)
@@ -202,6 +204,7 @@ void() Battle_Draw3D =
 	local vector o, f, r, u, ang;
 	local float spin, n;
 	if (!btl_on) return;
+	Bomb_Draw3D();
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 	{
 		if (!b.btl_bst) continue;
@@ -398,6 +401,7 @@ void() Battle_Frame =
 	i = Battle_TeamOf(player_localnum);
 	if (!i && !btl_pick && !btl_pickshut) { btl_pick = TRUE; btl_pickteam = 0; }
 	if (btl_pick && i != btl_pickteam) btl_pick = FALSE;       // joined or switched: done
+	Bomb_Frame();
 	if (btl_state == BTL_FREEZE)
 	{	// the countdown's beat, here so a held TAB or a hidden HUD keeps it
 		i = min(ceil(btl_until - time), max(1, ceil(btl_freezetime)));
@@ -408,13 +412,21 @@ void() Battle_Frame =
 // The camera shakes and rolls while you are dizzy. After every other camera pass.
 void() Battle_View =
 {
-	local float k, t;
+	local float k, t, s;
 	local vector ang;
-	if (!btl_on || Spec_Active()) return;
-	k = min(1, Battle_DizzyLeft(player_localnum));
-	if (k <= 0) return;
+	if (!btl_on) return;
 	t = cltime;
 	ang = getproperty(VF_ANGLES);
+	s = (btl_bomb && bomb_boomat) ? max(0, 1 - (time - bomb_boomat) / 0.45) * max(0, 1 - vlen(bomb_boompos - getproperty(VF_ORIGIN)) / 900) : 0;
+	if (s > 0)
+	{	// P2486: a blast nearby shakes the camera
+		ang_x += 3 * s * sin(t * 53);
+		ang_z += 4 * s * sin(t * 41);
+		setproperty(VF_ANGLES, ang);
+	}
+	if (Spec_Active()) return;
+	k = min(1, Battle_DizzyLeft(player_localnum));
+	if (k <= 0) return;
 	ang_x += 4 * k * sin(t * 1.7);
 	ang_y += 5 * k * sin(t * 1.1);
 	ang_z += 10 * k * sin(t * 2.3);
@@ -640,7 +652,7 @@ void(vector scr, float sc) Battle_Centre =
 void(vector scr, float sc) Battle_Feed =
 {
 	local float i, j, px, y, age, a, w;
-	local string sa, sv, line;
+	local string sa, sv, line, mid;
 	px = Font_Px(13 * sc);
 	y = max(scr_y * 0.2, 120 * sc);     // under the map info and the sides' pips
 	for (j = 0; j < BTL_FEED; j += 1)
@@ -651,15 +663,17 @@ void(vector scr, float sc) Battle_Feed =
 		a = bound(0, (7 - age) / 0.5, 1);
 		sa = Chat_Fit(Battle_Name(btl_feeda[i]), 160 * sc, px);
 		sv = Chat_Fit(Battle_Name(btl_feedv[i]), 160 * sc, px);
-		line = strcat(sa, "  knocked out  ", sv);
+		mid = btl_bomb ? "  bombed  " : "  knocked out  ";
+		if (btl_bomb) if (btl_feeda[i] == btl_feedv[i]) { mid = "  blew up"; sv = ""; }      // P2486: its own bomb
+		line = strcat(sa, mid, sv);
 		w = stringwidth(line, TRUE, [px, px]) + px;
 		_sui_round_draw([scr_x - w - 14 * sc - px * 0.5, y - px * 0.3], [w + px * 0.4, px * 1.6], px * 0.4, '0 0 0',
 		                (btl_feedv[i] == player_localnum + 1 || btl_feeda[i] == player_localnum + 1) ? 0.7 * a : 0.45 * a);
 		w = scr_x - 14 * sc - px * 0.3;
 		HUD_TextR([w, y], sv, px, Battle_Ink(Battle_TeamOf(btl_feedv[i] - 1)), a);
 		w -= stringwidth(sv, TRUE, [px, px]);
-		HUD_TextR([w, y], "  knocked out  ", px, '0.75 0.75 0.75', a);
-		w -= stringwidth("  knocked out  ", TRUE, [px, px]);
+		HUD_TextR([w, y], mid, px, '0.75 0.75 0.75', a);
+		w -= stringwidth(mid, TRUE, [px, px]);
 		HUD_TextR([w, y], sa, px, Battle_Ink(Battle_TeamOf(btl_feeda[i] - 1)), a);
 		y += px * 1.9;
 	}
@@ -703,7 +717,7 @@ void(vector scr) Battle_Hud =
 
 void(vector scr) Battle_HudBody =
 {
-	local float sc, px, n, t, y, dz;
+	local float sc, px, n, t, y, dz, card;
 	local string s;
 	if (!btl_on) return;
 	sc = bound(1, ui_cv_scale, 2);
@@ -723,14 +737,16 @@ void(vector scr) Battle_HudBody =
 		drawfill(btl_insetp - [2, px * 1.6], [2, btl_insets_y + px * 1.6], '1 0.85 0.4', 0.9, 0);
 		drawfill(btl_insetp + [btl_insets_x, -px * 1.6], [2, btl_insets_y + px * 1.6], '1 0.85 0.4', 0.9, 0);
 		drawfill(btl_insetp - [0, px * 1.6], [btl_insets_x, px * 1.6], '0 0 0', 0.65, 0);
-		HUD_Text(btl_insetp + [px * 0.4, -px * 1.4], "FINAL KNOCKOUT", px * 0.85, '1 0.85 0.4', 1);
+		HUD_Text(btl_insetp + [px * 0.4, -px * 1.4], btl_bomb ? "FINAL BLAST" : "FINAL KNOCKOUT", px * 0.85, '1 0.85 0.4', 1);
 		drawfill(btl_insetp + [0, btl_insets_y - px * 1.5], [btl_insets_x, px * 1.5], '0 0 0', 0.55, 0);
 		HUD_TextC(btl_insetp + [btl_insets_x * 0.5, btl_insets_y - px * 1.35],
-		          Chat_Fit(strcat(Battle_Name(btl_koa), "  >  ", Battle_Name(btl_kov)), btl_insets_x - px, Font_Px(px * 0.8)), px * 0.8, '1 1 1', 1);
+		          Chat_Fit((btl_bomb && btl_koa == btl_kov) ? strcat(Battle_Name(btl_kov), " blew up") : strcat(Battle_Name(btl_koa), "  >  ", Battle_Name(btl_kov)),
+		                   btl_insets_x - px, Font_Px(px * 0.8)), px * 0.8, '1 1 1', 1);
 	}
 	Battle_TopBar(scr, sc);
 	if (!btl_insets_x) Battle_Feed(scr, sc);     // the inset takes that side while the round is over
 	if (!rec_sb_open && !sc_held) Battle_Centre(scr, sc);
+	card = (!rec_sb_open && !sc_held && !btl_pick) ? Bomb_Hud(scr, sc) : FALSE;
 	y = scr_y * 0.68;
 	if (btl_pick && !rec_sb_open && !sc_held)
 	{
@@ -747,9 +763,14 @@ void(vector scr) Battle_HudBody =
 		if (btl_mykoat && cltime - btl_mykoat < 2.5 && btl_state != BTL_END)     // the round's banner says it otherwise
 		{
 			Font_Set(ui_font_display);
-			HUD_TextC([scr_x * 0.5, scr_y * 0.42], "KNOCKED OUT", Font_Px(40 * sc), '1 0.35 0.3', 1 - max(0, cltime - btl_mykoat - 2) * 2);
+			HUD_TextC([scr_x * 0.5, scr_y * 0.42], btl_bomb ? "BLOWN UP" : "KNOCKED OUT", Font_Px(40 * sc), '1 0.35 0.3', 1 - max(0, cltime - btl_mykoat - 2) * 2);
 			Font_Set(ui_font_ui);
-			if (btl_mykoby) HUD_TextC([scr_x * 0.5, scr_y * 0.42 + 44 * sc], strcat("by ", Battle_Name(btl_mykoby)), px, '1 1 1', 1);
+			if (btl_bomb && btl_mykoby == player_localnum + 1)
+			{	// the bomb's own knockouts: a serve that ran out, your own hit come back, or a hitter who left
+				if (btl_mykohow) HUD_TextC([scr_x * 0.5, scr_y * 0.42 + 44 * sc], (btl_mykohow == 1) ? "you held it too long" : "your own bomb came back",
+				                           px, '1 1 1', 1);
+			}
+			else if (btl_mykoby) HUD_TextC([scr_x * 0.5, scr_y * 0.42 + 44 * sc], strcat("by ", Battle_Name(btl_mykoby)), px, '1 1 1', 1);
 		}
 		if (spc_stat <= 0) HUD_TextC([scr_x * 0.5, y], "Out until the next round", px, '1 1 1', 1);   // watching: Spec_Draw says whom
 		return;
@@ -764,8 +785,10 @@ void(vector scr) Battle_HudBody =
 		return;
 	}
 	t = Battle_BallsOf(n);
+	if (card) return;
 	if (btl_state == BTL_WAIT) HUD_TextC([scr_x * 0.5, y - px * 1.6], "Warm-up: the round starts once both sides have a player", px * 0.85, '0.85 0.85 0.85', 1);
-	if (t > 0) s = sprintf("Baseball x%g  ·  right click: toss  ·  left click as it drops: whack", t);
+	if (btl_bomb) s = "Bat: left / right click  ·  hit the bomb on to the other side before it reaches you";
+	else if (t > 0) s = sprintf("Baseball x%g  ·  right click: toss  ·  left click as it drops: whack", t);
 	else s = "Bat: left / right click to swing  ·  find baseballs around the map";
 	HUD_TextC([scr_x * 0.5, y], s, px * 0.8, '0.9 0.9 0.9', 0.9);
 };
@@ -920,12 +943,12 @@ void(vector scr) Battle_Board =
 	sui_fill('0 0 0', [scr_x, scr_y], '0 0 0', 0.5, 0);
 	sui_roundbox([x0, y0], [w, h], 12 * sc, '0.07 0.08 0.1', 0.96);
 	Font_Set(ui_font_display);
-	sui_text([x0 + gap, y0 + gap * 0.8], [tsz * 1.7, tsz * 1.7], "BATTLE SURF", '1 1 1', 1, 0);
+	sui_text([x0 + gap, y0 + gap * 0.8], [tsz * 1.7, tsz * 1.7], btl_bomb ? "BOMB SURF" : "BATTLE SURF", '1 1 1', 1, 0);
 	Font_Set(ui_font_ui);
 	s = mapname;
 	if (!strcmp(substring(s, 0, 5), "maps/")) s = substring(s, 5, -1);
 	if (!strcmp(substring(s, strlen(s) - 4, 4), ".bsp")) s = substring(s, 0, strlen(s) - 4);
-	sui_text([x0 + gap + stringwidth("BATTLE SURF", TRUE, [tsz * 1.7, tsz * 1.7]) + gap, y0 + gap * 0.8 + tsz * 0.5], [tsz, tsz],
+	sui_text([x0 + gap + stringwidth(btl_bomb ? "BOMB SURF" : "BATTLE SURF", TRUE, [tsz * 1.7, tsz * 1.7]) + gap, y0 + gap * 0.8 + tsz * 0.5], [tsz, tsz],
 	         s, SUI_THEME_DIM, 1, 0);
 	// round, its clock, the rounds still to come and the map's own clock
 	s = (btl_state == BTL_WAIT) ? "Warm-up" : sprintf("Round %g", btl_round);

@@ -14,6 +14,7 @@
   anywhere. The directory may still send a battle lobby to another map for a player: that
   map plays as normal surf, and an empty battle lobby goes back to its rotation after
   battle_return seconds.
+  P2486: a map in lobby_bomb_maps (or sv_battle 2) plays Bomb Surf on the same rounds (sv_bomb.qc).
 */
 .float btl_knocks, btl_deaths, btl_balls, btl_back, btl_vw, btl_specat, btl_lastalt, btl_whackat;
 .float btl_fallt;
@@ -38,6 +39,7 @@ void() Battle_Cvars =
 	btl_cvreg = TRUE;
 	registercvar("sv_battle", "0");             // 1: this server's lobby_maps play Battle Surf
 	registercvar("lobby_battle_maps", "");      // maps that play Battle Surf on any server
+	registercvar("lobby_bomb_maps", "");        // P2486: maps that play Bomb Surf on any server (before the above)
 	registercvar("battle_roundtime", "300");
 	registercvar("battle_freezetime", "3");
 	registercvar("battle_endtime", "8");
@@ -46,6 +48,7 @@ void() Battle_Cvars =
 	registercvar("battle_dizzy", "3");
 	registercvar("battle_warmko", "3");         // warm-up (one side empty): back in after this
 	registercvar("battle_return", "180");
+	Bomb_Cvars();
 };
 
 float(string a, string b) Battle_Is = { return !strcmp(a, b); };
@@ -57,25 +60,33 @@ float(string list, string m) Battle_Listed =
 	return strstrofs(strcat(" ", strtolower(list), " "), strcat(" ", strtolower(m), " "), 0) >= 0;
 };
 
-float(string m) Battle_MapPlays =
+// sv_battle 1 plays Battle Surf on the server's lobby_maps, 2 Bomb Surf.
+float(string m) Battle_MapKind =
 {
 	Battle_Cvars();
-	if (Battle_Listed(cvar_string("lobby_battle_maps"), m)) return TRUE;
-	if (!cvar("sv_battle")) return FALSE;
-	if (!strlen(cvar_string("lobby_maps"))) return TRUE;
-	return Battle_Listed(cvar_string("lobby_maps"), m);
+	if (Battle_Listed(cvar_string("lobby_bomb_maps"), m)) return 2;
+	if (Battle_Listed(cvar_string("lobby_battle_maps"), m)) return 1;
+	if (!cvar("sv_battle")) return 0;
+	if (strlen(cvar_string("lobby_maps"))) if (!Battle_Listed(cvar_string("lobby_maps"), m)) return 0;
+	return (cvar("sv_battle") == 2) ? 2 : 1;
 };
+
+float(string m) Battle_MapPlays = { return Battle_MapKind(m) > 0; };
+string() Battle_Mode = { return btl_bomb ? "Bomb Surf" : "Battle Surf"; };
 
 void() Battle_Latch =
 {
+	local float k;
 	if (btl_latched) return;
 	btl_latched = TRUE;
-	btl_on = Battle_MapPlays(mapname);
+	k = Battle_MapKind(mapname);
+	btl_on = (k > 0);
+	btl_bomb = (k == 2);
 	btl_emptyat = time;
-	if (btl_on) print(sprintf("battle: %s plays Battle Surf\n", mapname));
+	if (btl_on) print(sprintf("battle: %s plays %s\n", mapname, Battle_Mode()));
 };
 
-float() Battle_RoundTime = { return bound(30, cvar("battle_roundtime"), 1800); };
+float() Battle_RoundTime = { return bound(30, cvar(btl_bomb ? "bomb_roundtime" : "battle_roundtime"), 1800); };
 float() Battle_FreezeTime = { return bound(0, cvar("battle_freezetime"), 15); };
 float() Battle_EndTime = { return bound(3, cvar("battle_endtime"), 30); };
 string(float t) Battle_TeamName = { return t == BTL_RED ? "Red" : (t == BTL_BLUE ? "Blue" : "Spectators"); };
@@ -680,9 +691,9 @@ void(entity p, float dt) Battle_Fall =
 void() Battle_PublishState =
 {
 	local string s;
-	// state round until red-wins blue-wins winner roundtime freezetime endtime (cl_battledefs.qc Battle_Read)
+	// state round until red-wins blue-wins winner roundtime freezetime endtime kind (cl_battledefs.qc Battle_Read)
 	s = strcat(sprintf("%g %g %.2f %g %g ", btl_state, btl_round, btl_until, btl_wins1, btl_wins2),
-	           sprintf("%g %g %g %g", btl_winner, Battle_RoundTime(), Battle_FreezeTime(), Battle_EndTime()));
+	           sprintf("%g %g %g %g %g", btl_winner, Battle_RoundTime(), Battle_FreezeTime(), Battle_EndTime(), btl_bomb ? 2 : 1));
 	if (!strcmp(s, btl_pub)) return;
 	if (btl_pub) strunzone(btl_pub);
 	btl_pub = strzone(s);
@@ -711,10 +722,11 @@ void(entity p) Battle_Arm =
 void() Battle_RoundStart =
 {
 	local entity p;
-	local float i;
+	local float i, w;
 	btl_round += 1;
 	btl_state = BTL_FREEZE;
 	btl_until = time + Battle_FreezeTime();
+	w = btl_winner;
 	btl_winner = 0;
 	Battle_BallsClear();
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
@@ -724,12 +736,13 @@ void() Battle_RoundStart =
 		p.btl_dizzy = p.btl_whackat = p.btl_back = 0;
 		p.btl_toss = world;
 		p.btl_out = !p.btl_team;
-		p.btl_balls = p.btl_team ? bound(0, cvar("battle_balls"), BTL_MAXBALLS) : 0;
+		p.btl_balls = (p.btl_team && !btl_bomb) ? bound(0, cvar("battle_balls"), BTL_MAXBALLS) : 0;
 		if (p.btl_team) Battle_Respawn(p);
 		else Battle_Spectate(p, world);
 		Battle_Pub(p);
 	}
-	Battle_BallsSpawn();
+	if (btl_bomb) Bomb_RoundStart(w);
+	else Battle_BallsSpawn();
 	Battle_Send(BTL_EV_ROUND, BTL_FREEZE, btl_round, 0, '0 0 0', TRUE);
 	bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g -- ^1Red %g^7 : ^4%g Blue^7\n", btl_round, btl_wins1, btl_wins2));
 };
@@ -753,6 +766,7 @@ void(float w) Battle_RoundEnd =
 	btl_state = BTL_END;
 	btl_until = time + Battle_EndTime();
 	btl_winner = w;
+	Bomb_Remove();
 	if (w == BTL_RED) btl_wins1 += 1;
 	if (w == BTL_BLUE) btl_wins2 += 1;
 	Battle_Send(BTL_EV_ROUND, BTL_END, btl_round, w, '0 0 0', TRUE);
@@ -769,6 +783,7 @@ void() Battle_ToWait =
 	btl_state = BTL_WAIT;
 	btl_until = 0;
 	btl_winner = 0;
+	Bomb_Remove();
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		p = edict_num(i);
@@ -798,6 +813,7 @@ void(entity a, entity v, vector at) Battle_Knock =
 // sv_stick.qc's target filter: a standing (or dizzy) player of the other side.
 float(entity p, entity v) Battle_Hittable =
 {
+	if (btl_bomb) return FALSE;     // P2486: the bat is for the bomb
 	if (!Battle_Alive(v) || !Battle_Player(v)) return FALSE;
 	if (p.btl_team && v.btl_team == p.btl_team) return FALSE;
 	return v.movetype == MOVETYPE_WALK || v.btl_dizzy > time;
@@ -833,6 +849,7 @@ float(entity p) Battle_StickFrame =
 // After SV_StickFrame starts a swing: one with a ball up is a forehand that meets it.
 void(entity p) Battle_Swung =
 {
+	if (btl_bomb) { Bomb_Swung(p); return; }
 	if (!btl_on || !p.btl_toss) return;
 	p.stick_alt = FALSE;
 	p.btl_whackat = time + BTL_CONTACT;
@@ -869,6 +886,7 @@ void(entity p, float t) Battle_SetTeam =
 			return;
 		}
 	}
+	Bomb_Leave(p);                      // P2486: a bomb on them goes off first
 	p.btl_team = t;
 	p.btl_back = 0;
 	Battle_DropToss(p);
@@ -883,7 +901,7 @@ void(entity p, float t) Battle_SetTeam =
 	{
 		p.btl_out = FALSE;
 		p.btl_dizzy = 0;
-		p.btl_balls = bound(0, cvar("battle_balls"), BTL_MAXBALLS);
+		p.btl_balls = btl_bomb ? 0 : bound(0, cvar("battle_balls"), BTL_MAXBALLS);
 		Battle_Respawn(p);
 	}
 	else
@@ -1018,6 +1036,7 @@ float(entity p, string c, float argc) Battle_Command =
 			if (t) if (Battle_StickHit(t, p, p.origin + '0 0 40', '0 0 300', 300)) Battle_Tell(p, "selfko");
 		}
 		else if (Battle_Is(a, "goto")) Battle_Goto(p, edict_num(stof(argv(2))), stof(argv(3)));
+		else if (Bomb_Command(p, a)) {}
 		else Battle_Status(p);
 		return TRUE;
 	}
@@ -1061,7 +1080,7 @@ float(entity p, string w, string tail) Battle_Say =
 	if (Battle_Is(w, "!r") || Battle_Is(w, "!m") || Battle_Is(w, "!s") || Battle_Is(w, "!b") || Battle_Is(w, "!resume") || Battle_Is(w, "!portalgun") || Battle_Is(w, "!portalgun2") ||
 	    Battle_Is(w, "!spec") || Battle_Is(w, "!watch") || Battle_Is(w, "!play"))
 	{
-		Battle_Tell(p, sprintf("%s is off in Battle Surf -- !red !blue !auto !spectate", w));
+		Battle_Tell(p, sprintf("%s is off in %s -- !red !blue !auto !spectate", w, Battle_Mode()));
 		return TRUE;
 	}
 	return FALSE;
@@ -1081,7 +1100,7 @@ void(entity p) Battle_Connect =
 	}
 	if (t == BTL_RED || t == BTL_BLUE) p.btl_team = t;     // the side stays across battle maps
 	p.btl_out = (!p.btl_team || btl_state == BTL_LIVE || btl_state == BTL_END);
-	if (p.btl_team && !p.btl_out) p.btl_balls = bound(0, cvar("battle_balls"), BTL_MAXBALLS);
+	if (p.btl_team && !p.btl_out && !btl_bomb) p.btl_balls = bound(0, cvar("battle_balls"), BTL_MAXBALLS);
 	Battle_Pub(p);
 };
 
@@ -1090,6 +1109,7 @@ void(entity p) Battle_Disconnect =
 	if (!btl_on) return;
 	Battle_DropToss(p);
 	Battle_Disown(p);
+	Bomb_Leave(p);
 	Battle_Clear(p);
 };
 
@@ -1175,7 +1195,7 @@ void() Battle_Frame =
 		if (p.movetype == MOVETYPE_NOCLIP)
 		{
 			p.movetype = p.run_sp_phase ? MOVETYPE_NONE : MOVETYPE_WALK;
-			Battle_Tell(p, "noclip is off in Battle Surf");
+			Battle_Tell(p, sprintf("noclip is off in %s", Battle_Mode()));
 		}
 		if (p.btl_out)
 		{
@@ -1207,5 +1227,6 @@ void() Battle_Frame =
 		if (p.weapon != FS_WEAPON_BAT && p.btl_team && !p.btl_hold) Battle_Arm(p);
 	}
 	Battle_BallsFrame();
+	Bomb_Frame();
 	Battle_PublishState();
 };

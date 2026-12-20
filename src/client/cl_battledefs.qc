@@ -2,11 +2,12 @@
 // cl_spectate, cl_scores, cl_share), and prototypes for their calls into it.
 float btl_on, btl_state, btl_round, btl_until, btl_wins1, btl_wins2, btl_winner;
 float btl_roundtime, btl_freezetime, btl_endtime;
+float btl_bomb;                 // P2486: the map plays Bomb Surf
 string btl_key;
 .float btl_sit;                 // a body's dizzy seat, 0..1
 .float btl_drawn;               // the cltime Body_Predraw last added it (the inset adds only those)
 
-// serverinfo "battle": state round until red-wins blue-wins winner roundtime freezetime endtime (sv_battle.qc).
+// serverinfo "battle": state round until red-wins blue-wins winner roundtime freezetime endtime kind (sv_battle.qc).
 void() Battle_Read =
 {
 	local string s;
@@ -24,6 +25,7 @@ void() Battle_Read =
 	btl_roundtime = stof(argv(6));
 	btl_freezetime = stof(argv(7));
 	btl_endtime = stof(argv(8));
+	btl_bomb = (stof(argv(9)) == 2);
 };
 
 // The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
@@ -56,6 +58,7 @@ void(entity e, float slot0) Battle_BodyFx;
 float(entity e, float slot0, float grounded) Battle_SitBlend;
 void(entity e, float skel, vector hip) Battle_SitPose;
 void() Battle_BallNet;
+void() Bomb_Net;                // P2486 cl_bomb.qc
 void(float ev) Battle_Event;
 void(vector scr) Battle_Board;
 float(float evtype, float scanx, float chary, float devid) Battle_BoardInput;

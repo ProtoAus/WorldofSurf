@@ -2,6 +2,7 @@
 // sv_timer's gate, sv_saveloc's spectate targets), and prototypes for sv_player.qc's early callers.
 // sv_battle.qc itself is included by sv_player.qc after sv_stick.qc, whose swing it shares.
 float btl_on;                   // this map plays Battle Surf (Battle_Latch)
+float btl_bomb;                 // P2486: as Bomb Surf (sv_bomb.qc)
 float btl_latched;
 float btl_state, btl_until, btl_round;
 .float btl_team;                // BTL_RED, BTL_BLUE or 0 (not on a side yet)
@@ -15,7 +16,7 @@ void(entity p, string what) Battle_Refuse =
 {
 	if (time < p.btl_tellat) return;
 	p.btl_tellat = time + 1;
-	sprint(p, PRINT_HIGH, sprintf("^5battle:^7 %s is off in Battle Surf\n", what));
+	sprint(p, PRINT_HIGH, sprintf("^5battle:^7 %s is off in %s\n", what, btl_bomb ? "Bomb Surf" : "Battle Surf"));
 };
 
 float(entity p) Battle_Alive = { return btl_on && p.btl_team && !p.btl_out; };
@@ -28,6 +29,7 @@ vector(float t, float mark) Battle_RGB =
 
 void() Battle_Latch;
 float(string m) Battle_MapPlays;
+float(string m) Battle_MapKind;    // 0 surf, 1 Battle Surf, 2 Bomb Surf
 void(entity p) Battle_Connect;
 void(entity p) Battle_Disconnect;
 void(entity p) Battle_Spawned;
@@ -40,3 +42,11 @@ float(entity p) Battle_StickFrame;
 void(entity p) Battle_Swung;
 float(entity p, entity v) Battle_Hittable;
 void() Battle_Frame;
+// P2486 sv_bomb.qc, included after sv_battle.qc
+void() Bomb_Cvars;
+void() Bomb_Remove;
+void(float lastwinner) Bomb_RoundStart;
+void(entity p) Bomb_Swung;
+void(entity p) Bomb_Leave;
+void() Bomb_Frame;
+float(entity p, string a) Bomb_Command;

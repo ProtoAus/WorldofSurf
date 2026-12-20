@@ -2477,7 +2477,7 @@ void() Lobby_Heartbeat =
 	               cvar("sv_playerslots"),
 	               cvar("sv_port"),
 	               uri_escape(cvar_string("hostname")));
-	if (btl_on) body = strcat(body, "&mode=battle");   // P2467: for a future picker badge; older surfd ignores it
+	if (btl_on) body = strcat(body, btl_bomb ? "&mode=bomb" : "&mode=battle");   // P2467/P2486: for a future picker badge; older surfd ignores it
 	if (checkbuiltin(lobbyrace_change) && serverkey("*lobbyrace") != "" && !cvar("tournament_enable"))
 	{
 		body = strcat(body, "&race=", uri_escape(serverkey("*lobbyrace")));

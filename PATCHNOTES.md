@@ -21,6 +21,14 @@
 
 ## next
 
+### P2486 Bomb Surf: a homing bomb with wings, a hot potato for bats
+- New game mode, Bomb Surf: Battle Surf's teams, rounds and board, played with one winged bomb instead of bat knockouts.
+- The bomb hunts the nearest player on the other team, steering round walls, and explodes on whoever it reaches: they crash like a normal crash and are out for the round.
+- Swing your bat at it as it reaches you to send it back at the other team. Every hit makes it faster, and its beeps and flashes get quicker with it.
+- One player starts each round holding it with 3 seconds to swing. Miss and it explodes on them, then goes to a player on the other team, who gets 3 seconds of their own.
+- When the bomb gets someone, whoever hit it last serves the next one. Rounds go on until one team is left, and the team that lost the last round serves first.
+- An arrow at the screen's edge points to the bomb, the edges flash red when it is coming for you, and TAB shows the Bomb Surf board.
+
 ### P2485 Bat, stick and lance: three separate gifts
 - The baseball bat, the wooden stick and the jousting lance are now three items in your inventory, each with its own picture and unlock card. An admin can give or take back each one on its own.
 - A Story medal still brings both the stick and the bat, and if you already have the stick you keep the bat. The lance is a gift: click it in your inventory or type lance to draw it.

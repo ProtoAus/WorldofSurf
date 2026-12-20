@@ -241,12 +241,14 @@ float(float lim) Vote_BuildMaps =
 
 string(float i) Vote_Label =
 {
+	local float k;
 	if (lobby_vt_kind == VOTE_EXTEND)
 		return (i == 0) ? "Yes" : "No";
 	if (i + 1 == vote_optx)
 		return sprintf("Extend +%g min", Vote_Step() / 60);
-	if (Battle_MapPlays(vote_opt[i]) != btl_on)        // P2467: the option changes the mode
-		return strcat(btl_on ? "Surf: " : "Battle Surf: ", vote_opt[i]);
+	k = Battle_MapKind(vote_opt[i]);         // P2467/P2486: the option changes the mode
+	if (k != (btl_on ? (btl_bomb ? 2 : 1) : 0))
+		return strcat((k == 2) ? "Bomb Surf: " : (k ? "Battle Surf: " : "Surf: "), vote_opt[i]);
 	return vote_opt[i];
 };
 

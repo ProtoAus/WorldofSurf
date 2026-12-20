@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2486 — Bomb Surf (not on the lobbies yet)
+
+- Try it on a local lobby with `sv_battle 2` (or put the map in `lobby_bomb_maps`). Alone, join a side and the warm-up bomb is yours: swing and it flies off, then comes back for you after a second; each return is faster.
+- Round start: 3, 2, 1, GO with the bomb in someone's hand ("YOU SERVE FIRST"). Holding it: SWING! with a bar running out; swing to send it at the nearest enemy. Wait 3 seconds and it explodes on you and goes to the other team.
+- Flying: it beeps and its light flashes, quicker the faster it goes, with a trail in the colour of the team it hunts. Coming for you: BOMB INCOMING and red edges. Swing as it reaches you (you have about your ping of grace on contact).
+- Feel to judge: speed (bomb_speed 800, bomb_gain 1.2 a hit, bomb_maxspeed 3200, bomb_creep 35 a second), bat reach (bomb_reach 100), the beep (the board bell pitched up), the blast (impacts and thunder pitched down), wings and trail.
+- Between sealed rooms (greatriver's spawns are joined by teleports) it looks for a way round for 1.5 s, then flickers through the wall. Does that read well enough?
+- Bots: `battle bot red 2`, `bomb_bots 1` (sv_cheats) makes them swing back at it.
 
 ## P2485 — bat, stick and lance as three gifts (needs the next surfd generation, lobby progs and client)
 

@@ -400,6 +400,7 @@ client/cl_gallery.qc        // P1900: hud_gallery, every button/chip/tab drawn b
 client/cl_xmas.qc
 client/cl_assetnote.qc      // P2282: after cl_scores/cl_weapon/cl_body/cl_gfx (what it reads), before cl_main (draw)
 client/cl_unlock.qc         // P2287: after everything it reads (Inv_*, UI_Cursor*, Spec_Active), before cl_main (hooks)
+client/cl_bomb.qc           // P2486: Bomb Surf's bomb and HUD; before cl_battle.qc, which calls it
 client/cl_battle.qc         // P2467: Battle Surf HUD, board, balls, dizzy bodies; after cl_tourfx/cl_players/cl_scores, before cl_main
 client/cl_describe.qc      // P2302: console descriptions of the client cvars and commands (CSQC_Init calls it)
 client/cl_main.qc

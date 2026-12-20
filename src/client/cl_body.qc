@@ -964,6 +964,8 @@ void(float isnew) CSQC_Ent_Update =
 		}
 		else if (f == ENTWIRE_BALL)
 			Battle_BallNet();               // P2467
+		else if (f == ENTWIRE_BOMB)
+			Bomb_Net();                     // P2486
 		else if (f == ENTWIRE_PORTALSTATE)
 		{
 			self.pb_portalwire = TRUE;
