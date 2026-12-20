@@ -6,6 +6,7 @@ float btl_bomb;                 // P2486: as Bomb Surf (sv_bomb.qc)
 float btl_latched;
 float btl_state, btl_until, btl_round;
 .float btl_team;                // BTL_RED, BTL_BLUE or 0 (not on a side yet)
+.float btl_warps;               // P2493: SV_TimerWarped's count (teleports, loads): the bomb lets go of a locked player who warps
 .float btl_out;                 // out of this round: held spectating, hidden, not a target
 .float btl_hold;                // held by the battle (freeze, dizzy): run_pmhold + MOVETYPE_NONE
 .float btl_dizzy;               // dizzy until this time

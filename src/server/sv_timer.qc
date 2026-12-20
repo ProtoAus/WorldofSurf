@@ -12573,6 +12573,7 @@ void(entity e) SV_TimerRestamp =
 // Only real placements invalidate an in-flight movement profile.
 void(entity e) SV_TimerWarped =
 {
+	e.btl_warps += 1;               // P2493 (sv_bomb.qc bomb_lock)
 	SV_MonolithB4Reset(e);
 	SV_TimerRestamp(e);
 };

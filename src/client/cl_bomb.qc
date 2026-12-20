@@ -97,7 +97,7 @@ vector(entity b) Bomb_Pos =
 	return b.origin;
 };
 
-void() Bomb_Net =
+void(float steer) Bomb_Net =
 {
 	local vector was;
 	local float st, fly, was_who;
@@ -115,7 +115,8 @@ void() Bomb_Net =
 	self.bomb_hits = readbyte();
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
 	self.bomb_vel_x = readshort(); self.bomb_vel_y = readshort(); self.bomb_vel_z = readshort();
-	self.bomb_acc_x = readshort() * 4; self.bomb_acc_y = readshort() * 4; self.bomb_acc_z = readshort() * 4;
+	self.bomb_acc = '0 0 0';
+	if (steer) { self.bomb_acc_x = readshort() * 4; self.bomb_acc_y = readshort() * 4; self.bomb_acc_z = readshort() * 4; }
 	self.bomb_spd = readshort();
 	self.bomb_left = readshort() * 0.001;
 	self.bomb_serve = readbyte() * 0.1;

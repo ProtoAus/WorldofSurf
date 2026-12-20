@@ -58,7 +58,7 @@ void(entity e, float slot0) Battle_BodyFx;
 float(entity e, float slot0, float grounded) Battle_SitBlend;
 void(entity e, float skel, vector hip) Battle_SitPose;
 void() Battle_BallNet;
-void() Bomb_Net;                // P2486 cl_bomb.qc
+void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: ENTWIRE_BOMB2 (P2493)
 void(float ev) Battle_Event;
 void(vector scr) Battle_Board;
 float(float evtype, float scanx, float chary, float devid) Battle_BoardInput;

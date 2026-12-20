@@ -55,6 +55,7 @@
 #define ENTWIRE_PORTALGUN 17  // per-recipient traversal + linked appearance without the partner transform
 #define ENTWIRE_BALL 18       // P2467: a Battle Surf baseball (sv_battle.qc Battle_BallSend, cl_battle.qc)
 #define ENTWIRE_BOMB 19       // P2486: the Bomb Surf bomb (sv_bomb.qc Bomb_Send, cl_bomb.qc Bomb_Net)
+#define ENTWIRE_BOMB2 20      // P2493: ENTWIRE_BOMB plus its steering after the velocity (P2486 recordings keep 19)
 #define WT_SET_MSG 1            // P1438: which of ENTWIRE_WTEXT's optional fields follow
 #define WT_SET_COL 2
 #define WT_SET_SIZE 4
