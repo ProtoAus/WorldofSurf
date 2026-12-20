@@ -100,6 +100,34 @@ def crack_wood(rng):
     return [math.tanh(1.35 * x) for x in wet]
 
 
+def crack_pop(rng, boom=0.85, crackle=0.55, wood=0.35, taps=((7, .3), (13, .24), (21, .18), (34, .12)),
+              combs=(19.7, 26.3, 31.1, 37.9), feedback=.55, mix=.36):
+    # P2492 stick: a firecracker's report. An N-wave (a sharp overpressure falling through an
+    # underpressure in ~1 ms) on a 4 ms bright burst, the casing's crackle over the next 15 ms,
+    # a short low boom, a trace of wood, and a quick hard echo off the room.
+    n = round(0.42 * RATE)
+    hiss, knock = resonator(5200, 0.7), resonator(1850, 2.2)
+    pops = sorted(rng.uniform(.002, .017) for _ in range(9))
+    dry = []
+    for i in range(n):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        nwave = 0.0
+        if t < .0012:
+            nwave = 3.2 * (1 - 2 * t / .0012) * (1 - math.exp(-t * 9000))
+        burst = hiss(noise) * 3.0 * math.exp(-t * 260)
+        crack = sum(rng.uniform(.5, 1) * math.exp(-abs(t - p) * 4200) for p in pops) * noise * crackle * 2.2
+        thump = math.sin(TAU * (64 * t + 0.9 * (1 - math.exp(-t * 90)))) * boom * math.exp(-t * 38)
+        tone = knock(noise) * wood * 2.4 * math.exp(-t * 140)
+        dry.append(nwave + burst + crack + thump + tone)
+    wet = room(dry, taps, combs, feedback, mix, .45)
+    return [math.tanh(1.6 * x) for x in wet]
+
+
+def crack_stick(rng):
+    return crack_pop(rng)
+
+
 def crack_bat(rng):
     # P2488 bat: the hard crack of the barrel meeting the ball, then the ting of
     # a hollow metal tube (inharmonic modes, detuned pairs beat as it rings out).
@@ -139,3 +167,4 @@ if __name__ == '__main__':
     render(folder / 'homerun.wav', homerun, .92)
     render(folder / 'crack_wood.wav', crack_wood, .93)
     render(folder / 'crack_bat.wav', crack_bat, .93)
+    render(folder / 'crack_stick.wav', crack_stick, .95)

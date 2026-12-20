@@ -819,7 +819,7 @@ void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
 #define STICK_EMITTERS 8
 entity stick_emit[STICK_EMITTERS];
 float stick_sndready;
-string stick_crack_bat, stick_crack_wood;
+string stick_crack_bat, stick_crack_wood, stick_crack_stick;
 .float stick_until, stick_pitch;    // cltime the emitter's sound ends; its pitch
 
 string(string want) Stick_SoundFile =
@@ -913,16 +913,17 @@ void(float rich) Stick_SoundEvent =
 		stick_sndready = TRUE;
 		stick_crack_bat = Stick_SoundFile("ragman/crack_bat.wav");
 		stick_crack_wood = Stick_SoundFile("ragman/crack_wood.wav");
+		stick_crack_stick = Stick_SoundFile("ragman/crack_stick.wav");     // P2492
 		precache_sound("ragman/swing.wav");
 	}
 	s = 1;
 	if (along < 255 && Stick_IsWeapon(w)) s = bound(0, along / (Stick_Length(w) - STICK_HAND), 1);
 	if (victim)
 	{
-		samp = w == FS_WEAPON_BAT ? stick_crack_bat : stick_crack_wood;
+		samp = w == FS_WEAPON_BAT ? stick_crack_bat : (w == FS_WEAPON_ADMINSTICK ? stick_crack_wood : stick_crack_stick);
 		pitch = (0.9 + 0.12 * s) * (w == FS_WEAPON_ADMINSTICK ? 0.8 : 1);
 		volume = volume * (0.62 + 0.38 * s);
-		Stick_Play(pos, samp, volume, 0.8, pitch, strcmp(samp, "ragman/crack_wood.wav") ? 1.08 : 0.46);    // bat 1.05 s, homerun.wav 1.08
+		Stick_Play(pos, samp, volume, 0.8, pitch, !strcmp(samp, "ragman/crack_wood.wav") ? 0.46 : (!strcmp(samp, "ragman/crack_stick.wav") ? 0.42 : 1.08));    // bat 1.05 s, homerun.wav 1.08
 	}
 	else
 	{

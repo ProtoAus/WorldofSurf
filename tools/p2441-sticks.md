@@ -41,7 +41,7 @@ click to get back up. A held key doesn't count. Another hit can't restart
 that camera. No damage, physical push or timer changes. There's a two-second
 hit cooldown even if you get up early. Timed runners can't swing or be hit.
 
-The server sends the whoosh and confirmed whack to nearby players (P2488: clients with `_bat2` get the weapon and the contact distance too: the bat cracks with a metal ting, the stick and lance with wood, the lance pitched down, all louder and brighter farther out along the shaft). Both are
+The server sends the whoosh and confirmed whack to nearby players (P2488: clients with `_bat2` get the weapon and the contact distance too: the bat cracks with a metal ting, the stick like a firecracker (P2492), the lance with a deep wooden knock, all louder and brighter farther out along the shaft). Both are
 original sounds shipped with the game. `cl_weapon_sfx 0` mutes them and
 `sfx_lobby 0` mutes other players' swings. The spark burst marks the actual
 hit even with sound muted. `cl_ragdoll_sparks 0` hides it.

@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+
+## P2492 — the stick's firecracker crack (next update)
+
+- Hit someone with the stick: a sharp, bright crack with a quick echo, like a firecracker? The lance should still knock deep and wooden. Alternatives to compare (whip, big, woody) are in FTESurf-worktrees/items-1220-cc/audition-p2492; any of them can replace it.
+
 ## P2486 — Bomb Surf (LIVE 20 Dec 2026 06:52 UTC on all 12 lobbies; lobby 12 is "Bomb Surf #1")
 
 - Join Bomb Surf #1 (or a local lobby with `sv_battle 2`). Alone, join a side and the warm-up bomb is yours: swing and it flies off, then comes back for you after a second; each return is faster. Wait and it blows up on you (you are back in 3 s).

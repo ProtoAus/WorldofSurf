@@ -328,6 +328,8 @@ $ShipGameFiles = @(
     # P2488: each weapon's crack (tools/stick_sounds.py)
     'ftesurf/sound/ragman/crack_wood.wav'
     'ftesurf/sound/ragman/crack_bat.wav'
+    # P2492: the stick's firecracker crack
+    'ftesurf/sound/ragman/crack_stick.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'
