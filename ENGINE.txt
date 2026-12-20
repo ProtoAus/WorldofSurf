@@ -5,6 +5,7 @@
 # P2487: Vulkan poses skeletal models on the GPU (SKELETAL in defaultskin, depthonly, rtlight, vmt/vertexlit, knife and aura programs; vk_gpu_skinning, vk_skinstats) (client engine). No qcbuild change.
 # P2479: Vulkan first visits: the world warm-up keeps compiling after the loading card and also prepares brush entities, light glows, progless overlays, more Source programs and the sky (client engine). No qcbuild change.
 # P2481: crash ragdoll and joke screens find the face the move hit anywhere on the hull: a ledge at the feet, a corner, a beam at the head (client QC only; engine pin, mover, protocol and qcbuild unchanged).
+# P2494: Bomb Surf super hits: the side that sent the bomb hits it once a flight, on fire at bomb_superhit for that flight (server and client QC, lobby.cfg; no engine pin, protocol or qcbuild change).
 # P2495: hitboxes (hud_hitboxes / hitboxes): players' boxes and bat capsules, the server's bat sweeps and bomb swing verdicts to askers (server and client QC; no engine pin, protocol or qcbuild change).
 # P2486: Bomb Surf, Battle Surf's rounds with one homing winged bomb batted between the teams (server and client QC, lobby.cfg; no engine pin, protocol or qcbuild change).
 # P2467: Battle Surf, red against blue with bats and baseballs on surf maps (server and client QC, lobby configs; no engine pin, protocol or qcbuild change).

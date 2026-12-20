@@ -31,6 +31,7 @@ float bomb_until;               // HELD: it explodes on the server; LATCH: it ex
 float bomb_hits, bomb_spd, bomb_hitat, bomb_straight, bomb_pick, bomb_plan, bomb_best, bomb_bestat, bomb_ghost, bomb_waitat;
 vector bomb_off, bomb_blast, bomb_mins, bomb_maxs;
 float bomb_latchat, bomb_sendat, bomb_seeck, bomb_see;
+float bomb_boost;               // P2494: this turn is a super hit (on fire, Bomb_Super)
 vector bomb_wp;                 // the way out of a room: a waypoint it can see the target from, if any
 float bomb_wpat;                // replan after; 0: none
 float bomb_wpsees;              // the last search found a probe end with sight of the target
@@ -66,6 +67,7 @@ void() Bomb_Cvars =
 	registercvar("bomb_debug", "0");         // its flight, 5 lines a second
 	registercvar("bomb_cone", "30");         // P2493: degrees off the hit direction a player can be and still be followed
 	registercvar("bomb_free", "1");          // P2493: seconds it flies on as hit when no one is in that cone
+	registercvar("bomb_superhit", "1.5");    // P2494: a super hit's speed for its turn (the side that sent it, once a turn)
 };
 
 float() Bomb_Speed0 = { return bound(200, cvar("bomb_speed"), 3000); };
@@ -94,7 +96,7 @@ float(entity to, float sf) Bomb_Send =
 	WriteByte(MSG_ENTITY, bomb_who ? num_for_edict(bomb_who) : 0);
 	WriteByte(MSG_ENTITY, bomb_by ? num_for_edict(bomb_by) : 0);
 	WriteByte(MSG_ENTITY, bomb_tgt ? num_for_edict(bomb_tgt) : 0);
-	WriteByte(MSG_ENTITY, bomb_side + ((bomb_ghost >= time) ? 4 : 0));
+	WriteByte(MSG_ENTITY, bomb_side + ((bomb_ghost >= time) ? 4 : 0) + (bomb_boost ? 8 : 0));    // +8 P2494: on fire
 	WriteByte(MSG_ENTITY, min(bomb_hits, 255));
 	WriteFloat(MSG_ENTITY, self.origin_x); WriteFloat(MSG_ENTITY, self.origin_y); WriteFloat(MSG_ENTITY, self.origin_z);
 	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_x, 32000));
@@ -140,7 +142,7 @@ void() Bomb_Remove =
 	bomb_e = world;
 	bomb_st = 0;
 	bomb_who = bomb_by = bomb_tgt = world;
-	bomb_side = bomb_hits = bomb_ghost = 0;
+	bomb_side = bomb_hits = bomb_ghost = bomb_boost = 0;
 };
 
 void(vector org) Bomb_Make =
@@ -192,7 +194,7 @@ void(entity p) Bomb_Serve =
 	bomb_who = p;
 	bomb_hside = p.btl_team;
 	bomb_by = bomb_tgt = world;
-	bomb_hits = bomb_ghost = 0;
+	bomb_hits = bomb_ghost = bomb_boost = 0;
 	bomb_spd = Bomb_Speed0();
 	bomb_until = ((btl_state == BTL_FREEZE) ? max(time, btl_until) : time) + Bomb_ServeTime();
 	p.bomb_servedat = time;
@@ -247,22 +249,34 @@ entity(vector o, vector dir) Bomb_Aimed =
 	return best;
 };
 
+float() Bomb_Super = { return bound(1, cvar("bomb_superhit"), 3); };
+
 void(entity p) Bomb_Hit =
 {
 	local vector ang, at;
+	local float super;
+	// P2494: the side that sent it, on it in the air: a super hit, on fire at Bomb_Super for this turn only
+	super = (bomb_st == BOMB_FLY && bomb_side && p.btl_team != bomb_side);
 	if (bomb_st == BOMB_HELD) at = Bomb_Hand(p);
+	else if (super)
+	{	// the air's creep kept, no gain: the regular speed carries on under the fire
+		at = bomb_e.origin;
+		bomb_hits += 1;
+		bomb_spd = min(Bomb_Max(), bomb_spd + max(0, cvar("bomb_creep")) * (time - bomb_hitat));
+	}
 	else
 	{	// the speed it had, the air's creep included, times the gain
 		at = bomb_e.origin;
 		bomb_hits += 1;
 		bomb_spd = min(Bomb_Max(), (bomb_spd + max(0, cvar("bomb_creep")) * (time - bomb_hitat)) * bound(1, cvar("bomb_gain"), 3));
 	}
+	bomb_boost = super;
 	ang = p.v_angle;
 	ang_x = bound(-60, ang_x, 50);
 	makevectors(ang);
 	setorigin(bomb_e, at);
 	// P2493: where it was hit; the hitter's own speed adds power along it, never a sideways push
-	bomb_e.velocity = v_forward * (bomb_spd + max(0, p.velocity * v_forward) * 0.3);
+	bomb_e.velocity = v_forward * (bomb_spd * (bomb_boost ? Bomb_Super() : 1) + max(0, p.velocity * v_forward) * 0.3);
 	bomb_st = BOMB_FLY;
 	bomb_who = world;
 	bomb_by = p;
@@ -286,8 +300,9 @@ void(entity p) Bomb_Hit =
 	p.bomb_swingat = p.bomb_cool = 0;
 	Bomb_Dirty();
 	Stick_Cue(p, p, at);
-	Battle_Send(BTL_EV_BOMB, BOMB_EV_HIT, num_for_edict(p), min(bomb_hits, 255), at, FALSE);
-	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it, %g hits, %.0f u/s, pitch %.0f, follows %s\n", p.netname, bomb_hits, bomb_spd, ang_x, bomb_lock ? bomb_lock.netname : "(no one in line)"));
+	Battle_Send(BTL_EV_BOMB, super ? BOMB_EV_SUPER : BOMB_EV_HIT, num_for_edict(p), min(bomb_hits, 255), at, FALSE);
+	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it%s, %g hits, %.0f u/s, pitch %.0f, follows %s\n", p.netname, super ? " (SUPER)" : "", bomb_hits,
+	                                          bomb_spd * (super ? Bomb_Super() : 1), ang_x, bomb_lock ? bomb_lock.netname : "(no one in line)"));
 };
 
 float(entity p) Bomb_Huntable =
@@ -404,6 +419,7 @@ void(float dt) Bomb_Fly =
 		bomb_pick = time + 0.15;
 	}
 	s = min(Bomb_Max(), bomb_spd + max(0, cvar("bomb_creep")) * (time - bomb_hitat));
+	if (bomb_boost) s *= Bomb_Super();      // P2494: on fire, for this turn
 	k = bound(0.5, cvar("bomb_turn"), 20);
 	want = (vlen(v) > 1) ? normalize(v) : '0 0 1';
 	if (time >= bomb_straight)
@@ -640,7 +656,7 @@ void(entity p) Bomb_SwingCheck =
 	if (!Battle_Alive(p) || p.btl_hold) { p.bomb_swingat = p.bomb_hbwhy = 0; return; }
 	if (age > BOMB_SWING1)
 	{	// a miss (one clicked inside a cooldown does not renew it)
-		if (bomb_st != BOMB_HELD) if (!bomb_side || p.btl_team == bomb_side) if (p.bomb_swingat >= p.bomb_cool) p.bomb_cool = p.bomb_swingat + BOMB_SWING1 + BOMB_MISS;    // from the click: frame-proof
+		if (bomb_st != BOMB_HELD) if (p.bomb_swingat >= p.bomb_cool) p.bomb_cool = p.bomb_swingat + BOMB_SWING1 + BOMB_MISS;    // from the click: frame-proof; either side (P2494)
 		p.bomb_swingat = 0;
 		Bomb_HBSend(p);
 		return;
@@ -654,7 +670,11 @@ void(entity p) Bomb_SwingCheck =
 	c = Stick_Chest(p);
 	w = bomb_e.origin;
 	if (p.bomb_swingat < p.bomb_cool) { Bomb_HBNote(p, HB_SW_COOL, c, w); return; }
-	if (bomb_side) if (p.btl_team != bomb_side) { Bomb_HBNote(p, HB_SW_SIDE, c, w); return; }    // the hunted side's to hit
+	if (bomb_side) if (p.btl_team != bomb_side)
+	{	// P2494: the side that sent it may hit it once a turn, in the air in a round: the super hit
+		if (bomb_boost) { Bomb_HBNote(p, HB_SW_USED, c, w); return; }
+		if (bomb_st != BOMB_FLY || btl_state != BTL_LIVE) { Bomb_HBNote(p, HB_SW_SIDE, c, w); return; }
+	}
 	if (p == bomb_by && time < bomb_straight) { Bomb_HBNote(p, HB_SW_OWN, c, w); return; }      // the swing that sent it
 	r = bound(40, cvar("bomb_reach"), 200);
 	lag = min(BOMB_REWIND, Bomb_Lag(p) + 0.05);
@@ -773,6 +793,21 @@ float(entity p, string a) Bomb_Command =
 	{
 		if (btl_bomb) if (stof(argv(2)) >= 1) if (stof(argv(2)) <= QP_NET_SLOTS) if (Battle_Alive(edict_num(stof(argv(2)))))
 			Bomb_Serve(edict_num(stof(argv(2))));
+		return TRUE;
+	}
+	if (Battle_Is(a, "bombgoto"))
+	{	// tests: stand in the flying bomb's way, facing it, argv(2) units ahead (P2494)
+		if (btl_bomb) if (bomb_st == BOMB_FLY) if (Battle_Alive(p))
+		{
+			setorigin(p, bomb_e.origin + normalize(bomb_e.velocity) * ((stof(argv(2)) > 0) ? stof(argv(2)) : 80) - [0, 0, p.maxs_z - 17]);
+			p.velocity = '0 0 0';
+			p.angles = vectoangles(bomb_e.origin - Stick_Chest(p));
+			p.angles_x = 0;
+			p.v_angle = p.angles;
+			p.fixangle = TRUE;
+			p.effects = p.effects ^ ZONE_EF_TELEPORT_BIT;
+			SV_TimerWarped(p);
+		}
 		return TRUE;
 	}
 	if (Battle_Is(a, "bombhit"))

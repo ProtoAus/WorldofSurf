@@ -21,6 +21,11 @@
 
 ## next
 
+### P2494 Super hits: your team can whack its own bomb once a turn and set it on fire
+- In Bomb Surf the team that sent the bomb can now hit it too, once per flight: a super hit that sets it on fire and sends it off 50% faster.
+- When the other team hits it back, the fire goes out and the bomb goes back to its normal speed, speeding up by the usual amount from there.
+- The team it is coming for sees FIRE BOMB INCOMING; the player who made the super hit sees SUPER HIT!
+
 ### P2495 Hitboxes: see what the bat and the bomb hit
 - Type hitboxes in the console (or set hud_hitboxes 1) to draw every player's box and the body parts a bat swing is tested against, on any map.
 - Each bat swing shows where the server swept the bat, with a red mark where it hit. Baseball and bomb sizes show too.

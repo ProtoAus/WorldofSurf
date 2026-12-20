@@ -225,6 +225,7 @@ string(float why) HB_Why =
 	if (why == HB_SW_COOL) return "in the cooldown after a miss";
 	if (why == HB_SW_LATE) return "clicked after it landed";
 	if (why == HB_SW_OWN) return "the swing that sent it";
+	if (why == HB_SW_USED) return "its super hit is spent this turn";
 	return "?";
 };
 

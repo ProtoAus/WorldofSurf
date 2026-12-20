@@ -379,6 +379,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define HB_SW_COOL 6         // clicked inside the miss cooldown
 #define HB_SW_LATE 7         // clicked after it landed on someone
 #define HB_SW_OWN 8          // the swing that sent it
+#define HB_SW_USED 9         // P2494: its super hit is spent this turn
 #define STICK_EV_HIT 66      // P2488, _bat2=1 instead: STICK_EV_SOUND's fields, weapon, contact distance along the shaft (255 unknown)
 #define QP_EV_CRASH 63       // _qcrash=1: slot, origin, normal, entry velocity, yaw, loss
 #define QP_NET_LIFE 3.4
@@ -413,6 +414,7 @@ vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_
 #define BOMB_EV_LATCH 3      // the player it reached
 #define BOMB_EV_BOOM 4       // the victim, the last hitter (0: it had left)
 #define BOMB_EV_FIZZLE 5
+#define BOMB_EV_SUPER 7      // P2494: as HIT, by the side that sent it: on fire for the turn
 #define BOMB_EV_TIMEOUT 6    // as BOOM, for a serve that ran out: the server, 0
 #define BOMB_HELD 1          // states: a server's, before the swing
 #define BOMB_FLY 2

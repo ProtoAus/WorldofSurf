@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2494 — super hits (main only; reaches the lobbies with the next swap)
+
+- In Bomb Surf, swing at the bomb your own team just sent while it flies past you: SUPER HIT!, the bomb catches fire (flames, a fire trail, an orange light) and goes 50% faster; the other team sees FIRE BOMB INCOMING. A second super hit in the same flight is refused (with hitboxes on: "its super hit is spent this turn").
+- When the other team returns it, the fire goes out and its speed is the normal one again (bomb_superhit 1.5 sets the boost). Fun, or too strong?
+
 ## P2495 — hitboxes (main only; reaches the lobbies with the next swap)
 
 - In the console: `hitboxes`. Each player gets a box (team colour) and yellow capsules: the body parts a bat swing tests. Swing near someone: cyan lines show each frame of the swing as the server swept it, a red box where it hit. Do the bat's reach and the capsules match what you expect?

@@ -22,6 +22,8 @@ float bomb_boomat, bomb_boomsz;
 vector bomb_boompos;
 vector bomb_spark[BOMB_SPARKS];
 float bomb_boomv, bomb_boomby, bomb_boomheld;  // the last blast's victim and hitter (slot+1), a serve that ran out (BOMB_EV_TIMEOUT)
+float bomb_superat, bomb_superby;   // P2494: the last super hit, by whom (slot+1)
+.float bomb_boost;                  // P2494: on fire this turn
 float bomb_dfl;                 // DRAWFLAG_VIEWMODEL while the held bomb is drawn in first person
 #ifndef DRAWFLAG_VIEWMODEL
 #define DRAWFLAG_VIEWMODEL 0x4000   // P2471: drawn last in the gun's depth range; older engines ignore it
@@ -110,7 +112,8 @@ void(float steer) Bomb_Net =
 	self.bomb_by = readbyte();
 	self.bomb_tgt = readbyte();
 	self.bomb_side = readbyte();
-	self.bomb_ghost = (self.bomb_side >= 4);
+	self.bomb_ghost = (self.bomb_side & 4) != 0;
+	self.bomb_boost = (self.bomb_side & 8) != 0;    // P2494
 	self.bomb_side = self.bomb_side & 3;
 	self.bomb_hits = readbyte();
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
@@ -152,7 +155,7 @@ float(entity b) Bomb_Gap =
 		k = bound(0, (b.bomb_left - (time - b.bomb_rx)) / max(1, b.bomb_serve), 1);
 		return 0.09 + 0.55 * k;
 	}
-	k = 0.75 * pow(800 / max(300, b.bomb_spd), 1.7);
+	k = 0.75 * pow(800 / max(300, b.bomb_spd * (b.bomb_boost ? 1.5 : 1)), 1.7);
 	if (b.bomb_tgt)
 	{	// closing in: quicker still
 		c = Bomb_Chest(b.bomb_tgt);
@@ -168,14 +171,25 @@ void(entity b) Bomb_Beep =
 	if (!bomb_snd) bomb_snd = spawn();
 	setorigin(bomb_snd, bomb_at);
 	sound(bomb_snd, CHAN_AUTO, "ftesurf/board_bell.wav", 0.8, 0.5,
-	      (b.bomb_st == BOMB_FLY) ? 190 + 9 * min(b.bomb_hits, 10) : 235, 0);
+	      (b.bomb_st == BOMB_FLY) ? 190 + 9 * min(b.bomb_hits, 10) + (b.bomb_boost ? 45 : 0) : 235, 0);
 };
 
 void(float kind, float a, float b, vector at) Bomb_Event =
 {
 	local float i;
 	if (kind == BOMB_EV_BOOM || kind == BOMB_EV_TIMEOUT) { bomb_boomv = a; bomb_boomby = b; bomb_boomheld = (kind == BOMB_EV_TIMEOUT); }
-	if (kind == BOMB_EV_SERVE || kind == BOMB_EV_HIT) bomb_beepat = 0;
+	if (kind == BOMB_EV_SERVE || kind == BOMB_EV_HIT || kind == BOMB_EV_SUPER) bomb_beepat = 0;
+	if (kind == BOMB_EV_SUPER)
+	{	// P2494: a crack and a whoosh where it was hit
+		bomb_superat = time;
+		bomb_superby = a;
+		if (!bomb_snd) bomb_snd = spawn();
+		setorigin(bomb_snd, at);
+		i = bound(0, cvar("cl_weapon_sfx"), 1);
+		sound(bomb_snd, CHAN_AUTO, "ragman/spark1.wav", i, 0.4, 70, 0);
+		sound(bomb_snd, CHAN_AUTO, "winter/thunder-out.wav", 0.45 * i, 0.5, 260, 0);
+		return;
+	}
 	if (kind == BOMB_EV_SERVE && a == player_localnum + 1) localsound("ftesurf/board_dong.wav");
 	if (kind != BOMB_EV_BOOM && kind != BOMB_EV_TIMEOUT && kind != BOMB_EV_FIZZLE) return;
 	bomb_boomat = time;
@@ -364,9 +378,11 @@ void() Bomb_DrawBoom =
 
 void() Bomb_DrawTrail =
 {
-	local float i, j, k, na, nb, age, w;
+	local float i, j, k, na, nb, age, w, fire;
 	local vector ink, a, b, cam;
 	ink = Battle_Ink(bomb_cur ? Bomb_Hunts(bomb_cur) : 0);
+	fire = 1;
+	if (bomb_cur) if (bomb_cur.bomb_boost) { ink = '1 0.45 0.08'; fire = 2; }     // P2494: a fire trail
 	cam = getproperty(VF_ORIGIN);
 	for (i = 0; i < BOMB_TRAIL - 1; i += 1)
 	{
@@ -381,7 +397,7 @@ void() Bomb_DrawTrail =
 		nb = 1 - (time - bomb_tt[k]) / BOMB_TRAILLIFE;
 		if (nb <= 0) return;
 		if (vlen(a - cam) < 48 || vlen(b - cam) < 48) continue;     // off your own bat: not across your eyes
-		w = 0.6 + 3.6 * na;
+		w = (0.6 + 3.6 * na) * fire;
 		Bomb_Streak(a, b, w, ink * (0.25 + 0.6 * na) + '0.25 0.2 0.1' * nb);
 	}
 };
@@ -419,6 +435,38 @@ void(vector c, vector fw, vector rt, vector up, float sc, vector ink, float k, f
 	if (k > 0) Bomb_Glow(c, (12 + 26 * k) * sc, ink * (0.5 * k));
 };
 
+// P2494: flames off the back of a bomb on fire: flickering tongues, white-yellow at the root to red, one
+// winding to the eye (Bomb_Facing), and an orange glow.
+void(vector c, vector fw, vector up, float sc) Bomb_Fire =
+{
+	local float i, l, a, fl;
+	local vector rt, root, tip, side, w;
+	rt = normalize(crossproduct(fw, up));
+	fl = DRAWFLAG_TWOSIDED | DRAWFLAG_ADD | bomb_dfl;
+	for (i = 0; i < 11; i += 1)
+	{
+		a = i * 0.5712 + cltime * 3;
+		side = rt * cos(a) + up * sin(a);
+		root = c + side * (5.5 * sc) - fw * (2 * sc);
+		l = (18 + 9 * sin(cltime * 31 + i * 2.1) + 5 * sin(cltime * 17 + i)) * sc;
+		tip = root - fw * l + up * (l * 0.35) + side * (l * 0.25);
+		w = normalize(crossproduct(tip - root, getproperty(VF_ORIGIN) - root)) * (3.6 * sc);
+		R_BeginPolygon("", fl);
+		if (Bomb_Facing(root - w, root + w, tip))
+		{
+			R_PolygonVertex(root - w, '0 0 0', '1 0.7 0.28', 1); R_PolygonVertex(root + w, '0 0 0', '1 0.7 0.28', 1);
+			R_PolygonVertex(tip, '0 0 0', '0.5 0.06 0', 1);
+		}
+		else
+		{
+			R_PolygonVertex(tip, '0 0 0', '0.5 0.06 0', 1);
+			R_PolygonVertex(root + w, '0 0 0', '1 0.7 0.28', 1); R_PolygonVertex(root - w, '0 0 0', '1 0.7 0.28', 1);
+		}
+		R_EndPolygon();
+	}
+	Bomb_Glow(c - fw * (4 * sc), (24 + 4 * sin(cltime * 23)) * sc, '0.8 0.35 0.05');
+};
+
 // Battle_Draw3D's, before renderscene. A bomb in your hands is drawn small in the view, as the bat is.
 void() Bomb_Draw3D =
 {
@@ -453,6 +501,7 @@ void() Bomb_Draw3D =
 	flap = sin(cltime * (14 + min(b.bomb_spd, 3000) / 110)) * 0.75;
 	if (b.bomb_st == BOMB_LATCH) flap = sin(cltime * 40) * 0.9;
 	if (k > 0) dynamiclight_add(c, 110 + 230 * k, ink * (0.4 + 1.4 * k), 0, "", PFLAGS_NOSHADOW);
+	if (b.bomb_boost) dynamiclight_add(c, 190 + 30 * sin(cltime * 29), '1.6 0.7 0.15', 0, "", PFLAGS_NOSHADOW);     // P2494
 	if (Bomb_InView(b))
 	{	// in your hands, or the hands you watch from: small in the view, on the side away from the bat
 		if (!cvar("cl_viewweapon") || cvar("r_drawviewmodel") <= 0) return;
@@ -464,6 +513,7 @@ void() Bomb_Draw3D =
 		return;
 	}
 	Bomb_Model(c, fw, rt, up, 1, ink, k, flap, !b.bomb_ghost || (floor(cltime * 16) % 2));    // through a wall: it flickers
+	if (b.bomb_boost) Bomb_Fire(c, fw, up, 1);
 };
 
 // ---- the HUD ------------------------------------------------------------------------------------------
@@ -561,6 +611,13 @@ float(vector scr, float sc) Bomb_Hud =
 		return FALSE;
 	}
 	if (Spec_Active() || Battle_OutOf(me - 1)) return FALSE;
+	if (bomb_superby == me) if (time - bomb_superat < 0.9) if (b.bomb_st == BOMB_FLY)
+	{	// P2494: yours
+		Font_Set(ui_font_display);
+		TFx_Text(c, "SUPER HIT!", big * (1 + 0.2 * max(0, 0.25 - (time - bomb_superat)) * 4), '1 0.6 0.1', 1 - max(0, time - bomb_superat - 0.6) / 0.3, big);
+		Font_Set(ui_font_ui);
+		return TRUE;
+	}
 	if (b.bomb_st == BOMB_LATCH && b.bomb_who == me)
 	{
 		Font_Set(ui_font_display);
@@ -578,7 +635,7 @@ float(vector scr, float sc) Bomb_Hud =
 		drawfill('0 0 0', [w, scr_y], '1 0.15 0.1', a * 0.5, 0);
 		drawfill([scr_x - w, 0], [w, scr_y], '1 0.15 0.1', a * 0.5, 0);
 		Font_Set(ui_font_display);
-		TFx_Text(c, "BOMB INCOMING", big * 0.7, '1 0.35 0.28', a, big * 0.7);
+		TFx_Text(c, b.bomb_boost ? "FIRE BOMB INCOMING" : "BOMB INCOMING", big * 0.7, b.bomb_boost ? '1 0.55 0.1' : '1 0.35 0.28', a, big * 0.7);
 		Font_Set(ui_font_ui);
 		HUD_TextC(c + [0, big * 0.55], sprintf("%.0f away  ·  swing as it reaches you", t), px * 0.85, '1 1 1', 0.9);
 		return TRUE;
