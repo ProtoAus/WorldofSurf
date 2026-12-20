@@ -3,6 +3,7 @@
 ## Bomb Surf flight after P2493 (20 Dec 2026)
 
 - bomb_cone (30) and bomb_free (1 s) are first guesses; Lex's play decides. A hit with no one in the cone that then finds the nearest player behind the hitter brakes and comes back (the steering's 180-degree turn), not an instant reversal.
+- In the straight phase the look-ahead stops short of a locked target by straight-line distance, though the target can be up to bomb_cone off the hit line: a fast bomb can then meet a sloped wall past them once and slide (review round 3 model: 8 of 10 sloped-wall cases, reach sooner in 9). Refinement: cap only while the flight line passes within reach of the target.
 - The wall look-ahead is off while the bomb follows a waypoint (the way there is open by construction) or tunnels; a wall met then still slides it as before.
 - Arm: FTESurf-worktrees/items-1220-cc/tools/bomb.py + fixture_bomb.py (aim/free cases on surf_greatriver_xtreme_v4; bomb_debug 2 prints every frame, 3 the aim test per player).
 

@@ -12570,8 +12570,9 @@ void(entity e) SV_TimerRestamp =
 		e.run_st_tp = e.run_st_tp + 1;
 };
 
-// Only real placements invalidate an in-flight movement profile.
-void(entity e) SV_TimerRestampHeld = { SV_MonolithB4Reset(e); SV_TimerRestamp(e); };     // every tick, not a placement
+// Both reset the movement profile and empty the padding ring ("IT MUST NOT CALL SV_TimerWarped" below):
+// SV_TimerRestampHeld every tick for a held body, SV_TimerWarped at a real placement, which P2493 counts.
+void(entity e) SV_TimerRestampHeld = { SV_MonolithB4Reset(e); SV_TimerRestamp(e); };
 void(entity e) SV_TimerWarped =
 {
 	e.btl_warps += 1;               // P2493: real placements only (sv_bomb.qc bomb_lock)
