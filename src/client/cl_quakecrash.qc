@@ -120,6 +120,7 @@ void() QP_RemoteEvent =
 	stick = (normal == '0 0 0');
 	if (!cvar("cl_ragdoll_remote_crashes") || !(loss >= 85)) return;
 	if (!stick && slot == player_localnum + 1) return;
+	if (!stick && btl_on) return;      // P2509: a wall crash; Battle/Bomb Surf keep only bat and blast launches
 	if (stick && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
 	if (stick && slot == player_localnum + 1 && !btl_on)    // P2467: a battle knockout watches the hitter; the doll is a scene
 	{
@@ -355,6 +356,7 @@ void(entity b) QP_BodyWatch =
 			if (!(exitspd > entry * 0.5 && vel_z > max(400, exitspd * 0.7)))   // a ramp redirect upwards
 			{
 				if (!hard) { RM_Zap(b); return; }
+				if (btl_on) { b.qw_have = FALSE; return; }     // P2509: no wall crashes in Battle/Bomb Surf
 				if (cvar("hud_joke_debug")) print(sprintf("quake crash seen: slot %g, %.0f into the wall, %.0f -> %.0f u/s\n",
 				                                          b.pb_slot, lost, entry, exitspd));
 				QP_SceneSpawn(b.pb_slot, feet, normal, b.qw_pkv, b.pb_rang_y, lost);

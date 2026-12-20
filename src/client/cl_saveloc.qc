@@ -994,7 +994,7 @@ float(float scan, float down) SaveLoc_Key =
 	}
 
 	rec_sl_cv = cvar("rec_savelock");
-	if (!rec_sl_cv)
+	if (!rec_sl_cv || btl_on)         // P2506: no panel and no save keys in Battle/Bomb Surf
 	{
 		rec_sl_refkey = 0;
 		rec_sl_8held  = 0;
@@ -1140,6 +1140,12 @@ float() SaveLoc_Console =
 	local float k, op;
 
 	c = argv(0);
+
+	// P2506 (Lex): Battle/Bomb Surf has no saves; their keys (1, 2 and 4 are bound with the panel down) do nothing
+	if (btl_on)
+	if (c == "+sl_hold" || c == "-sl_hold" || c == "sl_load" || c == "sl_next" || c == "sl_prev" || c == "sl_first" ||
+	    c == "sl_last" || c == "sl_goto" || c == "sl_save" || c == "sl_del" || c == "sl_delall")
+		return TRUE;
 
 	// The hold pair, which is Momentum's +mom_saveloc_current. SaveLoc_LoadKey
 	// is called rather than copied: its own header forbids a second copy of the
@@ -1379,9 +1385,9 @@ void(vector scr) SaveLoc_Draw =
 	}
 	if (!rec_sl_open)
 		return;
-	if (!cvar("rec_savelock"))
+	if (!cvar("rec_savelock") || btl_on)
 	{
-		rec_sl_open = FALSE;         // turned off underneath us
+		rec_sl_open = FALSE;         // turned off underneath us (P2506: or a battle map)
 		return;
 	}
 

@@ -3365,7 +3365,7 @@ float(string cmd) CSQC_ConsoleCommand =
 
 	if (argv(0) == "saveloc_menu" || argv(0) == "save_menu")    // Patch 762: save_menu is the bound name
 	{
-		rec_sl_open = !rec_sl_open;
+		rec_sl_open = (!rec_sl_open && !btl_on);     // P2506: never in Battle/Bomb Surf
 		rec_sl_armdel = 0;          // an arm does not survive the panel closing (was z's)
 		return TRUE;
 	}

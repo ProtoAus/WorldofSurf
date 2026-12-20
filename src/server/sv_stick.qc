@@ -102,7 +102,10 @@ float(vector start, vector dir, float len, vector base, float height, float radi
 // and both legs sized from the robot rig, turning and ducking with the player.
 // P2501: the pose is passed in (a rewound one from Stick_HistAt). The helmet sits on the drawn one
 // (Ragdoll Man's 54..68.7 above the soles; it was 5 units low and its top unhittable).
-float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector dir, float len, float w) Stick_BodyAt =
+// P2512 (Lex): the parts sized to the drawn robot (its shoulder pads and arms stood outside them), a seated
+// set for a dizzy body on the floor, and a detection box past the movement hull. cl_hitbox.qc HB_Player draws
+// the same pieces: change both.
+float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector dir, float len, float w, float seat) Stick_BodyAt =
 {
 	local vector delta, extent, mid, side, axis;
 	local float h, z, s, hit, i, low;
@@ -110,8 +113,8 @@ float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector di
 	mid = origin + (maxs + mins) * 0.5;
 	delta = mid - grip;
 	if (delta * delta > (len + 52) * (len + 52)) return STICK_MISS;
-	// Segment/box separating axes, expanded by the largest barrel radius (and the helmet past the hull top).
-	extent += '3.5 3.5 10';
+	// Segment/box separating axes, expanded past the widest part (the shoulders) and the helmet past the hull top.
+	extent += '8 8 10';
 	delta -= dir * (len * 0.5);
 	if (fabs(delta_x) > extent_x + fabs(dir_x) * len * 0.5 ||
 	    fabs(delta_y) > extent_y + fabs(dir_y) * len * 0.5 ||
@@ -124,24 +127,42 @@ float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector di
 	s = min(1.16, h / 62);
 	z = origin_z + maxs_z;
 	low = origin_z + mins_z;
+	makevectors([0, yaw, 0]);
+	side = v_right;
+	if (seat)
+	{	// sat cross-legged (cl_battle.qc Battle_SitBlend): head, trunk, shoulders and arms, knees
+		mid_z = low + 44;
+		hit = Stick_Capsule(grip, dir, len, mid, 0, 9, w);
+		mid_z = low + 10;
+		hit = min(hit, Stick_Capsule(grip, dir, len, mid, 22, 10, w));
+		for (i = -1; i <= 1; i += 2)
+		{
+			mid_z = low + 16;
+			hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (13 * i), 16, 5, w));
+			mid_z = low + 2;
+			hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (9 * i) + v_forward * 4, 8, 7, w));
+		}
+		return hit;
+	}
 	mid_z = z - s;
 	hit = Stick_Capsule(grip, dir, len, mid, 0, 7, w);
 	mid_z = z - 31 * s;
-	hit = min(hit, Stick_Capsule(grip, dir, len, mid, 15 * s, 8.5, w));
-	makevectors([0, yaw, 0]);
-	side = v_right;
+	hit = min(hit, Stick_Capsule(grip, dir, len, mid, 15 * s, 10, w));
 	for (i = -1; i <= 1; i += 2)
 	{
 		mid_z = z - 33 * s;
-		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (11 * i), 18 * s, 3.5, w));
+		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (12.5 * i), 18 * s, 5, w));
 		mid_z = low + 4;
-		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (5 * i), 24 * s, 4, w));
+		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (5 * i), 24 * s, 5, w));
 	}
 	return hit;
 };
+// P2512: a dizzy body sits once it is on the floor with time left (cl_battle.qc Battle_SitBlend's want). Held, it
+// stops Stick_HistAt's rewinds (stick_holds), so its pose now is the one a swing meets.
+float(entity t) Stick_Seated = { return (btl_on && t.btl_dizzy > time + 0.15 && (t.flags & FL_ONGROUND)); };
 float(entity target, vector origin, vector grip, vector dir, float len, float w) Stick_Body =
 {
-	return Stick_BodyAt(origin, target.v_angle_y, target.mins, target.maxs, grip, dir, len, w);
+	return Stick_BodyAt(origin, target.v_angle_y, target.mins, target.maxs, grip, dir, len, w, Stick_Seated(target));
 };
 
 // P2501 lag compensation. Each player's last STICK_HIST movement ticks (the pose stream's clock, sv_pose.qc),
@@ -366,7 +387,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 		target = stick_target[i];
 		hit = STICK_MISS;
 		if (stick_tbase[i] != STICK_NOBASE) if (Stick_HistAt(target, stick_tbase[i] + age / stick_tr))
-			hit = Stick_BodyAt(stick_rorg, stick_ryaw, [target.mins_x, target.mins_y, stick_rlow], [target.maxs_x, target.maxs_y, stick_rtop], grip, dir, len, p.weapon);
+			hit = Stick_BodyAt(stick_rorg, stick_ryaw, [target.mins_x, target.mins_y, stick_rlow], [target.maxs_x, target.maxs_y, stick_rtop], grip, dir, len, p.weapon, Stick_Seated(target));
 		else stick_tbase[i] = STICK_NOBASE;
 		if (stick_tbase[i] == STICK_NOBASE)
 		{

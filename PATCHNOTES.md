@@ -21,6 +21,36 @@
 
 ## next
 
+### P2513 Missed tosses land where you can pick them up, and two balls a round
+- A baseball toss you do not hit now drops where it meets the floor and lands there. Before, it fell on through the floor and was lost under the map. On your screen it drops at once, without a jump.
+- Each player now starts a Battle Surf round with two baseballs.
+
+### P2512 Bat and ball hits fit the robot
+- Bat and baseball hits now test body parts sized to the drawn robot (its shoulders and arms stuck out of them) and a detection box a little larger than the movement box.
+- A dizzy player sitting on the floor is hit where they sit, not where they stood. hitboxes shows the same shapes.
+
+### P2511 A baseball knocks you on, not back
+- A baseball that hits you on the ground now drops you where you stand. One that hits you in the air keeps your flight and knocks you on along the ball's path. Before, it hopped you about 30 units back.
+
+### P2510 The final knockout camera shows the bats
+- The final knockout camera now draws the bats players hold, their hats and the dizzy birds.
+- MSAA does not reach that small camera, so it now draws it at twice the size and shrinks it for smooth edges (hud_battle_inset_aa 1 turns that off).
+
+### P2509 No wall crashes in Battle Surf
+- Battle Surf and Bomb Surf no longer throw you into a ragdoll when you hit a wall. Bat knockouts and the bomb blast still do.
+
+### P2508 A Counter-Strike style Battle Surf board
+- The TAB board is now compact and sized to your screen (at 1080p it filled it): red on top, blue below, one line a player with their picture, and the round score between the two sides.
+- Knocked-out players are darkened with a skull over their picture, on the board and in the bar at the top, which now shows every player's picture beside their side's wins.
+
+### P2507 Hats and baseballs look right
+- The Dunce cap is solid again. It was drawn see-through, so it looked inside out and covered a bat held in front of it.
+- The Santa hat now tilts with your head when you look up or down. It used to tip the other way.
+- A new baseball: solid, lit, with its red seam running all the way round. cl_baseball_style 1 swaps it for a flat cartoon ball drawn like the bat.
+
+### P2506 No save menu in Battle Surf
+- In Battle Surf and Bomb Surf the saved-positions menu no longer opens and the save keys do nothing: no darkened screen, no messages and no mouse lag.
+
 ### P2504 Bomb hits and whacks follow the swing you see
 - Your shown Bomb Surf hit and baseball whack now come from the same swing your bat draws on the click, so a hit is never shown for a swing the server will not make (just after switching weapons, for example).
 - In Battle Surf a right-click swing with no ball up now also shows the moment you click.

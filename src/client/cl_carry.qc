@@ -649,6 +649,25 @@ void(float visible) RM_LooseFrame =
 	}
 };
 
+// P2510: the same sticks drawn again, nothing else (cl_battle.qc Battle_Inset's own scene, its camera set).
+void() RM_LooseDraw =
+{
+	local float i;
+	local entity s, body;
+	local vector grip, savef, saver, saveu;
+	for (i = 0; i < RM_LOOSE_MAX; i += 1)
+	{
+		s = rm_loose[i];
+		if (!s) continue;
+		body = s.owner;
+		if (!body || wasfreed(body) || body.rm_stick != s) continue;
+		savef = v_forward; saver = v_right; saveu = v_up;
+		grip = QP_Tag(s, s.qpa_tag);
+		Stick_Draw(s.rm_held, grip, v_forward, 1, body.alpha ? body.alpha : 1);
+		v_forward = savef; v_right = saver; v_up = saveu;
+	}
+};
+
 // Approximate visual wall feedback on a confirmed event only. No gameplay
 // trace results or hit claims travel back to the server. Portal has its own FX.
 void(entity e, vector look, float volume) RM_ShotFX =

@@ -135,10 +135,11 @@ float(float duck) HB_Hull =
 	return h;
 };
 
-// A player's hull and the bat's body capsules, as Stick_Body builds them (sv_stick.qc).
-void(vector org, float duck, float yaw, vector col) HB_Player =
+// A player's hull and the bat's body capsules, as Stick_Body builds them (sv_stick.qc Stick_BodyAt, P2512:
+// change both); seat: a dizzy body sat on the floor.
+void(vector org, float duck, float yaw, vector col, float seat) HB_Player =
 {
-	local vector mn, mx, mid, side;
+	local vector mn, mx, mid, side, fw;
 	local float h, s, z, low, i;
 	h = HB_Hull(duck);
 	mn = hb_mn; mx = hb_mx;
@@ -147,14 +148,26 @@ void(vector org, float duck, float yaw, vector col) HB_Player =
 	z = org_z + mx_z;
 	low = org_z + mn_z;
 	mid = org + (mn + mx) * 0.5;
-	HB_Capsule([mid_x, mid_y, z - s], 0, 7, '1 0.85 0.2');          // sv_stick.qc Stick_BodyAt's head
-	HB_Capsule([mid_x, mid_y, z - 31 * s], 15 * s, 8.5, '1 0.85 0.2');
 	makevectors([0, yaw, 0]);
 	side = v_right;
+	fw = v_forward;
+	if (seat)
+	{
+		HB_Capsule([mid_x, mid_y, low + 44], 0, 9, '1 0.85 0.2');
+		HB_Capsule([mid_x, mid_y, low + 10], 22, 10, '1 0.85 0.2');
+		for (i = -1; i <= 1; i += 2)
+		{
+			HB_Capsule([mid_x, mid_y, low + 16] + side * (13 * i), 16, 5, '1 0.85 0.2');
+			HB_Capsule([mid_x, mid_y, low + 2] + side * (9 * i) + fw * 4, 8, 7, '1 0.85 0.2');
+		}
+		return;
+	}
+	HB_Capsule([mid_x, mid_y, z - s], 0, 7, '1 0.85 0.2');
+	HB_Capsule([mid_x, mid_y, z - 31 * s], 15 * s, 10, '1 0.85 0.2');
 	for (i = -1; i <= 1; i += 2)
 	{
-		HB_Capsule([mid_x, mid_y, z - 33 * s] + side * (11 * i), 18 * s, 3.5, '1 0.85 0.2');
-		HB_Capsule([mid_x, mid_y, low + 4] + side * (5 * i), 24 * s, 4, '1 0.85 0.2');
+		HB_Capsule([mid_x, mid_y, z - 33 * s] + side * (12.5 * i), 18 * s, 5, '1 0.85 0.2');
+		HB_Capsule([mid_x, mid_y, low + 4] + side * (5 * i), 24 * s, 5, '1 0.85 0.2');
 	}
 };
 
@@ -174,7 +187,7 @@ void() HB_Draw3D =
 		e = Body_Find(i);
 		if (!e) continue;
 		col = btl_on ? Battle_Ink(Battle_TeamOf(i)) : '0.9 0.9 0.9';
-		HB_Player(e.pb_rorg, (e.pb_rfl & PBF_DUCKED) != 0, e.pb_rang_y, col);
+		HB_Player(e.pb_rorg, (e.pb_rfl & PBF_DUCKED) != 0, e.pb_rang_y, col, e.btl_sit > 0.5);
 	}
 	for (k = 0; k < HB_SWEEPS; k += 1)
 	{	// the server's sweeps, fading over 2.5 s (yours in first person 1 s and no rings: it is all round the camera);

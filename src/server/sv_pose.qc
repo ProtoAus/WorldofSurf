@@ -331,7 +331,7 @@ void(entity p) Pose_QuakeCrash =
 	local float loss;
 	loss = p.qp_crash_loss;
 	p.qp_crash_loss = 0;
-	if (!loss || time < p.qp_crash_cool || !p.lobby_av) return;
+	if (!loss || time < p.qp_crash_cool || !p.lobby_av || btl_on) return;     // P2509: no wall crashes in Battle/Bomb Surf
 	p.qp_crash_cool = time + 1.65;
 	Pose_SendCrash(p, p.qp_crash_org, p.qp_crash_normal, p.qp_crash_vel, loss, FALSE);
 };

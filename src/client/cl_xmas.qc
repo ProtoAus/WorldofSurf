@@ -862,7 +862,7 @@ void() Xmas_PatchFrame =
 // Head and neck bones give the head's up; the hat's +x (its bent tip) follows the body's facing.
 void(entity e) Xmas_HatQuake =
 {
-	local vector fwd, a;
+	local vector fwd;
 	if (!xmas_havehat || !e || !e.modelindex) return;
 	if (e.modelindex != xh_tagmi)
 	{
@@ -875,8 +875,9 @@ void(entity e) Xmas_HatQuake =
 	fwd = -qp_headfwd;
 	if (qp_ragman) xh_wear.origin = qp_headpos + qp_headup * (5.6 * e.scale);
 	else xh_wear.origin = qp_headpos + (qp_headup * 5 + qp_headfwd * 1.2) * e.scale;
-	a = vectoangles(fwd, qp_headup);
-	xh_wear.angles = [-a_x, a_y, a_z];        // models take pitch negated (r_meshpitch -1)
+	// P2507: vectoangles is already an entity's (r_meshpitch -1 applied, +pitch up); negating it tipped the hat
+	// the wrong way as the head looked up or down (level, the pitch is 0 and it looked right)
+	xh_wear.angles = vectoangles(fwd, qp_headup);
 	xh_wear.scale = QP_SANTA_SCALE * e.scale;
 	xh_wear.alpha = (e.alpha > 0) ? e.alpha : 1;
 	xh_wear.renderflags = e.renderflags & ~QP_SWAPCOLORS;

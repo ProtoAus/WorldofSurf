@@ -1,5 +1,12 @@
 # BACKLOG.md
 
+## Battle Surf play-test list after P2506-P2513 (20 Dec 2026)
+- Deploy: the lobby progs need the live lobby.cfg's `battle_balls 1` changed to 2 and `battle_knock 300` added (ftesurf/cfg/lobby/lobby.cfg has both); the code defaults are the same.
+- P2514 (final replay from a second before the knockout, smooth corner camera) and P2505 (battle maps' water cost) are still open.
+- P2512's body parts stand upright: a surfer leaning on a ramp or mid-swing is not followed (the server has no client IK); the wider parts and the larger detection box cover most of it.
+- P2513: a dropped ball is picked up 0.5 s after it lands under you, silently; a pickup sound would need a new sound file (client release).
+- P2509 gates are untested in a rig (no arm reaches wall-crash speed); the bat knockout and the bomb blast still launch (a10 rig).
+
 ## Bomb Surf and baseballs at ping after P2497/P2498 (20 Dec 2026)
 
 - Measured with an ideal test player (bomb_test_swing / battle_test_whack, sv_minping on a local server): returns that count at 0-500 ms, and shown hits handed to the server's flight 6-160 units off at 0 ms, 28-92 at 300, mostly under 50 at 500. One handover in 12 at 500 ms was about 1100 off (a late click with no one in line). It eases with a 0.08 s half-life, a fast swoop rather than a jump.

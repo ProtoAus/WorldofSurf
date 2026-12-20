@@ -486,10 +486,20 @@ void(float main) Inv_GlowPass =
 #pragma warning enable F333
 
 // Four flat paper faces, sharing the same head frame and crash physics as the crown.
+// P2507 (Lex: inside out, and drawn over the bat): the default polygon shader blends and writes no depth, so
+// the far faces showed through the near ones and it sorted over solid models; an opaque one, both sides.
+float inv_duncesh;
 void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv_DunceAt =
 {
 	local float i;
 	local vector edge, a, b, tip, col;
+	local string sh;
+	if (inv_duncesh != inv_gen + 1)
+	{	// made again after a renderer restart (Inv_N)
+		inv_duncesh = inv_gen + 1;
+		shaderforname(Inv_N("ftesurf/dunce_cap"), "{\n cull disable\n {\n map $whiteimage\n rgbgen vertex\n }\n}\n");
+	}
+	sh = (alpha < 1) ? "" : Inv_N("ftesurf/dunce_cap");     // fading with its body: the blended one
 	edge = (fwd + crossproduct(up, fwd)) * (rad * 0.88);
 	tip = base + up * (tall * 1.95);
 	for (i = 0; i < 4; i += 1)
@@ -498,7 +508,7 @@ void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv
 		edge = crossproduct(up, edge);
 		b = base + edge;
 		col = Unl_Tint(DUNCE_CAP, 0) * ((i % 2) ? 1 : 0.72);
-		R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+		R_BeginPolygon(sh, DRAWFLAG_TWOSIDED);
 		R_PolygonVertex(a, '0 0 0', col, alpha);
 		R_PolygonVertex(b, '0 0 0', col, alpha);
 		R_PolygonVertex(tip, '0 0 0', col, alpha);

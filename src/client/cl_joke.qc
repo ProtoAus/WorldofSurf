@@ -469,7 +469,7 @@ void(vector org, vector vel, float mtype) Joke_Frame =
 					// Keep the peak: the rest of this stop may arrive next frame.
 					if (!hard) { RM_Zap(qp_self); return; }
 					if (cvar("hud_joke_debug")) print(sprintf("crash: wall took %.0f of %.0f u/s into face (%.0f -> %.0f u/s)\n", lost, into, entryspeed, exitspeed));
-					if (!qp_doll && !qp_wallat)
+					if (!qp_doll && !qp_wallat && !btl_on)    // P2509: Battle/Bomb Surf have no wall crashes
 					{
 						// P2294: a doll knocks the hats off itself and keeps them with the body (QP_StartDoll)
 						candoll = QP_CanStartDoll();

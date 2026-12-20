@@ -43,9 +43,10 @@ void() Battle_Cvars =
 	registercvar("battle_roundtime", "300");
 	registercvar("battle_freezetime", "3");
 	registercvar("battle_endtime", "8");
-	registercvar("battle_balls", "1");          // each player's balls at the round start
+	registercvar("battle_balls", "2");          // each player's balls at the round start (P2513: two)
 	registercvar("battle_ballspawns", "6");     // loose balls left around the map each round
 	registercvar("battle_dizzy", "3");
+	registercvar("battle_knock", "300");        // P2511: a ball's knock on a player in the air (u/s)
 	registercvar("battle_warmko", "3");         // warm-up (one side empty): back in after this
 	registercvar("battle_return", "180");
 	Bomb_Cvars();
@@ -558,7 +559,7 @@ void(entity b) Battle_BallThink =
 {
 	local entity o, p;
 	local float age, i;
-	local vector d;
+	local vector d, np;
 	if (b.btl_bstate == BTL_B_TOSS)
 	{
 		o = b.btl_bowner;
@@ -573,7 +574,19 @@ void(entity b) Battle_BallThink =
 			Battle_BallLoose(b, o.velocity + [0, 0, BTL_TOSS_VZ - BTL_TOSS_G * age]);
 			return;
 		}
-		setorigin(b, Battle_TossPos(o, age));
+		np = Battle_TossPos(o, age);
+		// P2513: a missed toss falls past the feet by 0.7 s: it meets the floor (or a wall) there and drops,
+		// instead of going on into it and being let go inside or under the map
+		if (vlen(np - b.origin) < 256) tracebox(b.origin, '-3 -3 -3', '3 3 3', np, MOVE_NOMONSTERS, b);
+		else trace_fraction = 1;        // a teleport carried it
+		if (!trace_startsolid) if (trace_fraction < 1)
+		{
+			setorigin(b, trace_endpos);
+			Battle_BallLoose(b, o.velocity + [0, 0, BTL_TOSS_VZ - BTL_TOSS_G * age]);
+			if (cvar("developer") >= 2) print(sprintf("battle: %s's toss met the world at %.2f s\n", o.netname, age));
+			return;
+		}
+		setorigin(b, np);
 		return;
 	}
 	if (b.btl_bstate == BTL_B_FLY)
@@ -593,6 +606,7 @@ void(entity b) Battle_BallThink =
 		if (trace_fraction < 1) continue;     // P2498: not through a wall
 		p.btl_balls += 1;
 		Battle_Pub(p);
+		if (cvar("developer") >= 2) print(sprintf("battle: %s picked up a ball at %v (%g now)\n", p.netname, b.origin, p.btl_balls));
 		Battle_BallFree(b);
 		return;
 	}
@@ -656,11 +670,15 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 	if (!Battle_Alive(v) || v.btl_dizzy > time) return FALSE;
 	if (btl_state != BTL_LIVE && btl_state != BTL_WAIT) return FALSE;
 	Battle_DropToss(v);
-	v.btl_fallvel = v.velocity * 0.3 + normalize([dir_x, dir_y, 0]) * 120;
-	v.btl_fallvel_z = max(0, v.velocity_z * 0.3) + 80;
+	// P2511 (Lex): standing, they sit where they were hit; in the air they keep their flight and the ball
+	// knocks them on along its way (battle_knock u/s, a quarter of it up)
+	v.btl_fallvel = '0 0 0';
+	if (!(v.flags & FL_ONGROUND))
+		v.btl_fallvel = v.velocity + (normalize([dir_x, dir_y, 0]) + '0 0 0.25') * bound(0, cvar("battle_knock"), 1500);
 	Battle_Hold(v);
 	v.btl_dizzy = time + bound(0.5, cvar("battle_dizzy"), 10);
 	v.btl_fallt = 0;
+	if (cvar("developer") >= 2) print(sprintf("battle: %s dizzy at %v, %s, knocked %v\n", v.netname, v.origin, (v.flags & FL_ONGROUND) ? "standing" : "in the air", v.btl_fallvel));
 	Battle_Pub(v);
 	if (by) Battle_Tell(by, sprintf("%s is dizzy -- go get them", Lobby_ChatName(v)));
 	Battle_Tell(v, "dizzy!");
@@ -1037,15 +1055,28 @@ float(entity p, string c, float argc) Battle_Command =
 			t = world;
 			bd = 999999;
 			for (e = find(world, classname, argv(2)); e; e = find(e, classname, argv(2)))
+			if (e != p)
 			{
 				traceline(o, (e.absmin + e.absmax) * 0.5, MOVE_NOMONSTERS, p);
 				d = vlen((e.absmin + e.absmax) * 0.5 - o);
-				if (trace_ent == e && d < bd) { bd = d; t = e; }
+				if (trace_ent == e || trace_fraction >= 1) if (d < bd) { bd = d; t = e; }     // a player: the world clear (they are no MOVE_NOMONSTERS hit)
 			}
 			if (!t) { Battle_Tell(p, "ballat: none in sight"); return TRUE; }
 			e = Battle_BallNew(p, BTL_B_FLY, o, normalize((t.absmin + t.absmax) * 0.5 - o) * 1400);
 			if (e) e.btl_hot = time + 4;
 			Battle_Tell(p, sprintf("ballat: %s %g units away", t.classname, bd));
+		}
+		else if (Battle_Is(a, "ballme") && cvar("sv_cheats") && Battle_Alive(p))
+		{	// tests (P2511): the first standing enemy's hot ball at you from 120 units in front
+			for (t = nextent(world); t; t = nextent(t))
+				if (Battle_Player(t)) if (Battle_Alive(t)) if (t.btl_team != p.btl_team) break;
+			makevectors([0, p.v_angle_y, 0]);
+			o = p.origin + v_forward * 120 + '0 0 20';
+			if (t)
+			{
+				e = Battle_BallNew(t, BTL_B_FLY, o, normalize((p.absmin + p.absmax) * 0.5 + p.velocity * 0.08 - o) * 1400);
+				if (e) e.btl_hot = time + 4;
+			}
 		}
 		else if (Battle_Is(a, "selfko") && cvar("sv_cheats") && Battle_Alive(p))
 		{	// tests: knocked out by the first standing enemy, as their bat would
@@ -1231,8 +1262,9 @@ void() Battle_Frame =
 			if (time >= p.btl_dizzy)
 			{
 				p.btl_dizzy = 0;
+				if (cvar("developer") >= 2) print(sprintf("battle: %s back up at %v\n", p.netname, p.origin));
+				if (btl_state != BTL_FREEZE) { Battle_Unhold(p); p.velocity = p.btl_fallvel; }     // P2511: still falling, it goes on
 				p.btl_fallvel = '0 0 0';
-				if (btl_state != BTL_FREEZE) Battle_Unhold(p);
 				Battle_Pub(p);
 			}
 			else Battle_Fall(p, frametime);
