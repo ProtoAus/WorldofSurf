@@ -6,7 +6,6 @@
 .float stick_vtime;                 // P2501: input_servertime then: the newest snapshot the swinger had (sv_user.c laggedtime)
 .float stick_dlag, stick_dcal;      // P2501: its screen's delay behind that snapshot, measured from its reports; the swing measured
 .float stick_ltick;                 // P2501: run_movetick at the last sample
-.float stick_roff, stick_roffat;    // P2501: a swing's first accepted report's screen delay, and the swing it is for
 
 float(entity p) Stick_Allowed =
 {
@@ -174,7 +173,7 @@ void(entity e) Stick_Record =
 	n = e.run_movetick - e.stick_rtick;
 	// input_servertime is the last command run's, maybe another client's when every command of this packet was dropped
 	if (n) if (clienttype(e) == CLIENTTYPE_REAL) if (input_servertime > e.stick_vmax || e.stick_vmax > time) e.stick_vmax = input_servertime;
-	if (e.run_pmhold) e.stick_holds += 1;
+	if (e.run_pmhold) e.stick_holds = (e.stick_holds + 1) % 65536;
 	b *= STICK_HIST;
 	w = Stick_HistKey(e);
 	k = b + (e.stick_rtick % STICK_HIST);
@@ -274,13 +273,9 @@ float(entity p, entity e, float age) Stick_ViewBase =
 				off = d * stick_tr - max(0, age - stale);     // behind the target's tick at the swing's start
 				// Not more than STICK_SLACK behind its newest snapshot, or it is not this swing's (queued behind
 				// another reliable message, so an earlier swing's; a hostile one): the estimate below. Newer than
-				// that snapshot (a stalled target, extrapolated) only shortens the rewind: take it, learn nothing.
+				// that snapshot only for a stalled target (its body extrapolated): take it, learn nothing.
 				if (off > min(STICK_REWIND_MAX, view + STICK_SLACK)) break;
-				if (off < view - 0.04) return cur - max(d, 0);
-				// One screen delay a swing: the first report sets it, the others must agree (each body draws at its
-				// own Body_Delay, within 0.05 s), so a modified client cannot pick each target's moment.
-				if (p.stick_roffat != p.stick_start) { p.stick_roffat = p.stick_start; p.stick_roff = off - view; }
-				else if (fabs(off - view - p.stick_roff) > 0.05) break;
+				if (off < view - 0.04) { if (stale > 0.05) return cur - max(d, 0); break; }
 				if (p.stick_dcal != p.stick_start)
 				{	// once a swing: for the next one whose report comes late
 					if (p.stick_dcal) p.stick_dlag += (bound(0, off - view, STICK_SLACK) - p.stick_dlag) * 0.3;
@@ -576,7 +571,7 @@ void(entity p) SV_StickFrame =
 	if (btl_on) Battle_Swung(p);       // P2467: a swing at a tossed ball
 	p.stick_start = time;
 	p.stick_warps = p.btl_warps;
-	p.stick_vtime = max(input_servertime, p.stick_vmax);
+	p.stick_vtime = p.stick_vmax;          // Stick_Record ran earlier in this PostThink; input_servertime may be another client's
 	p.stick_ltick = p.run_movetick;
 	p.stick_portal = p.run_portalx;
 	p.stick_sample = 0;
