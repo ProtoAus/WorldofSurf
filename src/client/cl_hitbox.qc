@@ -146,7 +146,7 @@ void(vector org, float duck, float yaw, vector col) HB_Player =
 	z = org_z + mx_z;
 	low = org_z + mn_z;
 	mid = org + (mn + mx) * 0.5;
-	HB_Capsule([mid_x, mid_y, z - 6], 0, 6.5, '1 0.85 0.2');
+	HB_Capsule([mid_x, mid_y, z - s], 0, 7, '1 0.85 0.2');          // sv_stick.qc Stick_BodyAt's head
 	HB_Capsule([mid_x, mid_y, z - 31 * s], 15 * s, 8.5, '1 0.85 0.2');
 	makevectors([0, yaw, 0]);
 	side = v_right;

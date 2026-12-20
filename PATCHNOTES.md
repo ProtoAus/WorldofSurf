@@ -41,6 +41,15 @@
 - A bomb that reaches you waits your ping before it goes off, so a swing you made in time still saves you. Serves get the same allowance when your countdown runs out.
 - A short bar under the crosshair shows the second after a missed swing during which another swing will not count.
 
+### P2500 Your swing starts the moment you click
+- The bat, stick and lance swing on your screen, with their whoosh, the instant you click instead of a round trip later, so on a high ping the bat no longer answers late.
+- If the server turns a swing down, your screen takes it back. cl_predict_swing 0 waits for the server as before.
+
+### P2501 Bat hits land where you saw them
+- A bat, stick or lance swing now hits players where your screen showed them, not where the server has them a ping later, for pings up to a second.
+- Tested at 0 to 500 ping against a player crossing in front of you at 800 units a second: before, every such swing missed; now about 9 in 10 hit.
+- Surfing fast no longer cancels your swing, the head is hit where the helmet is drawn, and a crouching player's bat is drawn in their hands, not 12 units low.
+
 ### P2494 Super hits: your team can whack its own bomb once a turn and set it on fire
 - In Bomb Surf the team that sent the bomb can now hit it too, once per flight: a super hit that sets it on fire and sends it off 50% faster.
 - When the other team hits it back, the fire goes out and the bomb goes back to its normal speed, speeding up by the usual amount from there.

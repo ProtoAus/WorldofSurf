@@ -8,6 +8,13 @@
 - The rig's test player does not steer: on surf_greatriver_xtreme_v4 at 300 ms it fell off the map twice (counted as blown bombs, not missed hits).
 - Rig: FTESurf-worktrees/battle-1219-cc/rig (pmeasure.sh p3.cfg, wmeasure.sh w1.cfg; pcount.sh/wcount.sh count from the logs).
 
+## Melee lag compensation after P2501 (20 Dec 2026)
+
+- Arm: FTESurf-worktrees/items-1220-cc/tools/melee.py + fixture_melee.py (queue2.sh holds the shared game lock; melee_pairs.py lists each swing): a bot crossing the batter's front at 800 u/s, sweep +-700 (a +-260 sweep aliased with 500 ms of lag), sv_minping 0-500. Hits / swings that hit as drawn: main 0/12 at 0, 200 and 500; P2501 8/12 (0), 11/12 (200), 10/10 (400), 9/10 (500), 11/11 (400, cl_predict_swing 0); a pre-P2501 client 12/12 (200), 9/11 (400).
+- At 0 ms the rewinds split by one tick (191/207 ms) and the shorter ones mostly missed: the fixture fires at the first touching sample, so one tick (12 units) decides it. Not chased: whether the bot ticks at pm_ticrate (Stick_ViewBase's age / tr assumes 66.7 a second).
+- The screen sat 0.07-0.22 s behind its newest snapshot (input_servertime) on the 25 fps rig client; a fast client is unmeasured. STICK_DRAWN 0.1 serves until a client's own reports teach its delay.
+- The report rides the reliable channel and came late (behind another reliable message) on 2 of 12 swings at 500 ms; the estimate covers it. A usercmd field would remove the lateness.
+
 ## Bomb Surf flight after P2493 (20 Dec 2026)
 
 - bomb_cone (30) and bomb_free (1 s) are first guesses; Lex's play decides. A hit with no one in the cone that then finds the nearest player behind the hitter brakes and comes back (the steering's 180-degree turn), not an instant reversal.

@@ -1417,6 +1417,7 @@ void() CSQC_Input_Frame =
 	// P2385: sample the final signed stick/key intent without changing the
 	// command. input_movevalues itself is not reliable at render time.
 	rm_local_side = bound(-1, input_movevalues_y / RUN_MOVE_STD, 1);
+	WP_SwingInputFrame();           // P2500: a swing drawn on the click, with the command that carries it
 };
 
 /*

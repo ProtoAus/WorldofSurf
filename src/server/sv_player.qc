@@ -1045,6 +1045,7 @@ void() SV_PlayerPostThinkBody =
 
 	PG_Crossed(self);               // P1929: above every early return and the timer's scan
 	SV_HeldCheck(self);
+	Stick_Record(self);             // P2501: every tick's pose, for lag-compensated swings (sv_stick.qc)
 	SV_TASAutoKeysStat(self);           // the keys HUD shows what a TAS tape or Jargon pressed (Lex), before the paused return
 	if (self.tq_hold) { Pose_Capture(self); return; } // no save-spectate rollback; P1672: avatars still pose (and say held)
 	if (self.btl_hold) { Pose_Capture(self); return; } // P2467: as the tournament's

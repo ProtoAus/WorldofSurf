@@ -84,6 +84,7 @@ void() WP_Register =
 	registercvar("cl_viewweapon_bob", "0.2", CVAR_ARCHIVE);
 	registercvar("cl_viewweapon_sway", "0.2", CVAR_ARCHIVE);
 	registercvar("cl_weapon_sfx", "1", CVAR_ARCHIVE);
+	registercvar("cl_predict_swing", "1");      // P2500
 	registercvar("cl_weapon_muzzleflash", "1", CVAR_ARCHIVE);
 	registercvar("cl_weapon_impacts", "1", CVAR_ARCHIVE);
 	registercvar("cl_knife_model", "0", CVAR_ARCHIVE);
@@ -881,6 +882,16 @@ void() Stick_Shutdown =
 	else localcmd("setinfo _bat2 \"\"\n");
 };
 
+void() Stick_SoundInit =
+{
+	if (stick_sndready) return;
+	stick_sndready = TRUE;
+	stick_crack_bat = Stick_SoundFile("ragman/crack_bat.wav");
+	stick_crack_wood = Stick_SoundFile("ragman/crack_wood.wav");
+	stick_crack_stick = Stick_SoundFile("ragman/crack_stick.wav");     // P2492
+	precache_sound("ragman/swing.wav");
+};
+
 // Both sounds are server events, not viewmodel effects. A hidden gun, freecam
 // or an opted-out ragdoll must not silence (or double up) a nearby hit.
 // rich (STICK_EV_HIT): the weapon picks the crack, and a hit farther out along
@@ -902,6 +913,11 @@ void(float rich) Stick_SoundEvent =
 	if (owner != player_localnum + 1 && !cvar("sfx_lobby")) return;
 	volume = bound(0, cvar("cl_weapon_sfx"), 1);
 	if (!volume) return;
+	if (!victim) if (owner == player_localnum + 1) if (wp_swingsound) if (cltime - wp_swingat < WP_SwingWindow())
+	{	// P2500: this swing's whoosh played on the click
+		wp_swingsound = FALSE;
+		return;
+	}
 	if (!rich)
 	{
 		if (victim) pointsound(pos, "ragman/homerun.wav", volume, 0.8);
@@ -909,14 +925,7 @@ void(float rich) Stick_SoundEvent =
 		if (cvar("developer") >= 2) print(sprintf("stick: sound %g -> %g at %v\n", owner, victim, pos));
 		return;
 	}
-	if (!stick_sndready)
-	{
-		stick_sndready = TRUE;
-		stick_crack_bat = Stick_SoundFile("ragman/crack_bat.wav");
-		stick_crack_wood = Stick_SoundFile("ragman/crack_wood.wav");
-		stick_crack_stick = Stick_SoundFile("ragman/crack_stick.wav");     // P2492
-		precache_sound("ragman/swing.wav");
-	}
+	Stick_SoundInit();
 	s = 1;
 	if (along < 255 && Stick_IsWeapon(w)) s = bound(0, along / (Stick_Length(w) - STICK_HAND), 1);
 	if (victim)
@@ -1073,11 +1082,12 @@ void(float w, float seq) WP_Stick =
 	if (seq != wp_sequence)
 	{
 		wp_sequence = seq;
-		wp_animat = cltime;
+		if (wp_echo && cltime - wp_swingat < WP_SwingWindow()) wp_echo = 0;     // P2500: the echo of the swing drawn on the click
+		else wp_animat = cltime;
 		wp_shots += 1;
 	}
 	if (cvar("r_drawviewmodel") <= 0) return;
-	angle = Stick_Pose(w, cltime - wp_animat, seq & 1, 0, handle, turn, load);
+	angle = Stick_Pose(w, cltime - wp_animat, (wp_echo ? wp_swingalt : (seq & 1)), 0, handle, turn, load);
 	side = VM_Cvar("cl_viewweapon_left") ? -1 : 1;
 	savef = v_forward; saver = v_right; saveu = v_up;
 	if (w == FS_WEAPON_ADMINSTICK)
@@ -1717,4 +1727,87 @@ float() WP_Command =
 	cvar_set("cl_viewweapon", "1");
 	localcmd(sprintf("cmd weapon %g\n", w));
 	return TRUE;
+};
+
+// P2500: the swing drawn on the click. The server swings at the command with the button when its own
+// cooldown allows (sv_stick.qc SV_StickFrame), so the same rules here start the first-person bat, the
+// body and the whoosh at once; the server's echo arrives a round trip later and is taken as this swing.
+// No echo within WP_SwingWindow: refused (a lease, a hold), and the swing is taken back.
+float wp_pnext, wp_pweapon;
+float() WP_SwingWindow = { return bound(0.15, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001 + 0.25, 1.2); };
+
+// Which tick of the nearest players this screen draws (sv_stick.qc CSEv_sview_s tests the swing there;
+// one left out gets the server's estimate). Reach: the bat's, and the ground a surfer covers in the swing.
+.float wp_reported;
+void(vector org) WP_SwingReport =
+{
+	local entity b, best;
+	local float n, d, bd, reach;
+	local string s;
+	if (pb_tick <= 0) return;
+	reach = 300 + vlen(pmove_vel) * 0.7;
+	s = "";
+	for (n = 0; n < 8; n += 1)
+	{
+		best = world;
+		bd = reach;
+		for (b = pb_list; b; b = b.pb_nextbody)
+		{
+			if (!b.pb_n || b.pb_slot == player_localnum + 1 || b.wp_reported == cltime) continue;
+			d = vlen(b.origin - org);
+			if (d < bd) { bd = d; best = b; }
+		}
+		if (!best) break;
+		best.wp_reported = cltime;
+		s = strcat(s, sprintf(" %g %.2f", best.pb_slot, (best.pb_reval / pb_tick) % 65536));
+	}
+	if (n) sendevent("sview", "s", s);
+};
+
+void() WP_SwingCancel =
+{
+	if (cvar("developer") >= 2) print(sprintf("stick: predicted swing at %.3f not confirmed, taken back\n", wp_swingat));
+	wp_animat = cltime - STICK_SWING;
+	if (qp_self) qp_self.qp_shotat = 0;
+	wp_swingat = wp_echo = wp_swingbody = wp_swingsound = 0;
+};
+
+// CSQC_Input_Frame, once per outgoing command with its final buttons.
+void() WP_SwingInputFrame =
+{
+	local float w, b0, b3, vol;
+	w = getstatf(STAT_ACTIVEWEAPON);
+	if (w != wp_pweapon) { wp_pweapon = w; wp_pnext = max(wp_pnext, cltime + 0.2); }    // sv_player.qc's draw delay
+	if (wp_echo) if (floor(VM_Event() / 8) == wp_swingseq) if (cltime - wp_swingat > WP_SwingWindow()) WP_SwingCancel();
+	if (!Stick_IsWeapon(w)) return;
+	b0 = input_buttons & 1;
+	b3 = (input_buttons & 4) != 0;
+	if (!b0 && !b3) return;
+	if (cltime < wp_pnext || qp_camready || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	if (btl_on) if (!btl_bomb) if (b3) if (!b0) return;    // Battle Surf: a right click tosses (sv_battle.qc Battle_StickFrame)
+	wp_pnext = cltime + STICK_SWING;
+	WP_SwingReport(pmove_org);    // lag compensation, also with cl_predict_swing 0
+	if (!cvar("cl_predict_swing")) return;
+	wp_swingat = cltime;
+	wp_swingalt = b3;
+	wp_swingseq = floor(VM_Event() / 8);
+	wp_echo = wp_swingbody = wp_swingsound = 1;
+	wp_animat = cltime;
+	if (qp_self)
+	{
+		qp_self.qp_weapon = w;
+		qp_self.rm_alt = b3;
+		qp_self.qp_mode = qp_self.rm_reloadat = 0;
+		qp_self.qp_shotat = cltime + 0.0001;
+		qp_self.qp_shotcount = qp_self.qp_burst = 1;
+	}
+	vol = bound(0, cvar("cl_weapon_sfx"), 1);
+	if (vol)
+	{
+		Stick_SoundInit();
+		Stick_Play(pmove_org + '0 0 40', "ragman/swing.wav", vol * 0.62, 1,
+		           w == FS_WEAPON_BAT ? 1.08 : (w == FS_WEAPON_ADMINSTICK ? 0.86 : 1), 0.38);
+	}
+	else wp_swingsound = 0;
+	if (cvar("developer") >= 2) print(sprintf("stick: predicted swing %g alt %g at %.3f\n", w, b3, cltime));
 };

@@ -103,6 +103,12 @@ float qp_selfstat, qp_dolluntil, qp_wallat, qp_local_shots, qp_remote_shots, qp_
 float qp_lastfire, qp_shotsounds, qp_impacts, qp_wallforce;
 float qp_pose, qp_walluntil, qp_dollborn, qp_dollmid, qp_saveseq, qp_dollworst;
 float qp_camready, qp_grounded, qp_groundfalls, qp_cracks, qp_drops;
+// P2500: the local swing drawn on the click (cl_weapon.qc WP_SwingInputFrame), ahead of the server's echo.
+float wp_swingat;               // cltime it started, 0 none (cl_bomb.qc / cl_battle.qc may read it)
+float wp_swingalt;              // its direction: the right click
+float wp_swingseq;              // the server's swing count (VM_Event / 8) when it was drawn
+float wp_echo, wp_swingbody, wp_swingsound;     // the server's first-person, body and whoosh echoes still to come
+float() WP_SwingWindow;         // how long an unconfirmed swing waits for its echo
 float qp_groundtime, qp_fallspeed;
 float qp_bodymi, qp_gunmi, qp_axemi;
 entity qp_gun, qp_axe;
@@ -517,6 +523,11 @@ void(entity e, float wire, float weapon) QP_ReadShot =
 	e.qp_serial = serial;
 	kind = (wire & 3);
 	if (kind == FS_WEV_MODE) return;
+	if (e == qp_self) if (wp_swingbody) if (Stick_IsWeapon(weapon)) if (cltime - wp_swingat < WP_SwingWindow())
+	{	// P2500: the echo of the swing drawn on the click keeps its start
+		wp_swingbody = FALSE;
+		return;
+	}
 	if (e == qp_self) qp_local_shots += 1;
 	else qp_remote_shots += 1;
 	e.qp_weapon = weapon;

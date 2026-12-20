@@ -1,4 +1,6 @@
 # The engine build this QuakeC requires.
+# P2500: bat, stick and lance swings drawn on the click (cl_predict_swing), the server's echo taken as that swing (client QC only; no engine pin, protocol or qcbuild change).
+# P2501: melee lag compensation: a swing tests each target at the tick the swinger's screen drew (CSQC sview report, else input_servertime + that client's learned drawing delay), up to 1 s; a warp, not speed, cancels a swing (server and client QC; no engine pin, protocol or qcbuild change).
 # P2491: r_hdr_framebuffer on Vulkan: a nonzero value draws the view through an RGBA16F target, as GL (client engine). No qcbuild change.
 # P2490: hl2_water 5 on Vulkan: the view's depth copied beside the colour for screen water (multisampled under MSAA, vmt/water_ms), depth fog and GL's reflection march; the menu offers Screen-space on Vulkan (client engine). No qcbuild change.
 # P2489: r_scenedepth under vid_multisample on Vulkan (sample 0 into an R32F rt/$lastgameviewdepth), so FTESURF_RENDERTARGETS_3D holds with MSAA and the Ice aura glows (client engine). No qcbuild change.

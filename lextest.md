@@ -7,6 +7,11 @@
 - Battle Surf: right click tosses the ball the moment you click; time the left click by eye. The whack should fly at once and count, at any ping.
 - A missed swing at the bomb shows a short orange bar under the crosshair: swings during it don't count.
 
+## P2500/P2501 — swings drawn on the click, bat hits where you saw them (next release)
+
+- With a bat, stick or lance, click: the swing and its whoosh should start at once, also on a far-away lobby. Swing at someone running past you: does it hit when it looks like a hit? Any hits that looked like misses (too generous)?
+- `cl_predict_swing 0` goes back to waiting for the server. `hitboxes` now draws the head sphere on the helmet.
+
 ## P2494 — super hits (main only; reaches the lobbies with the next swap)
 
 - In Bomb Surf, swing at the bomb your own team just sent while it flies past you: SUPER HIT!, the bomb catches fire (flames, a fire trail, an orange light) and goes 50% faster; the other team sees FIRE BOMB INCOMING. A second super hit in the same flight is refused (with hitboxes on: "its super hit is spent this turn").

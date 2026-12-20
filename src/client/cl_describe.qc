@@ -752,6 +752,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_viewweapon_bob", "How much the weapon bobs as you move. 0 none, higher is more.");
 	cvar_setdescription("cl_viewweapon_sway", "How much the weapon sways as you turn. 0 none, higher is more.");
 	cvar_setdescription("cl_weapon_sfx", "Play weapon sounds. 0 off, 1 on.");
+	cvar_setdescription("cl_predict_swing", "Draw the bat, stick or lance swing the moment you click, before the server answers. 0 waits for the server (a round trip later).");
 	cvar_setdescription("cl_weapon_muzzleflash", "Show the flash when you fire. 0 off, 1 on.");
 	cvar_setdescription("cl_knife_model", "Which knife model you use. Pick it in the weapon menu.");
 	cvar_setdescription("cl_knife_equipped", "Set by the game; leave it alone. Remembers if you had the knife out.");
