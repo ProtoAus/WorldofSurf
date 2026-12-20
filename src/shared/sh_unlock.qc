@@ -121,10 +121,14 @@ float() Unl_More =
 #define CAN_LAST 16
 #define DUNCE_CAP 17
 #define WOODEN_STICK 18
-#define ITEM_LAST WOODEN_STICK
+#define BASEBALL_BAT 19         // P2485: its own gift (the stick brought it before)
+#define JOUSTING_LANCE 20       // P2485: the lance as a gift
+#define ITEM_LAST JOUSTING_LANCE
 
 float(float id) Unl_Can = { return (id >= CAN_RED && id <= CAN_LAST && id != BETA_HOUSE); };
 float(float id) Unl_Bit = { return pow(2, id - CAN_RED); };
+float(float id) Unl_Prop = { return (id >= WOODEN_STICK && id <= JOUSTING_LANCE); };     // drawn, never worn
+string(float id) Unl_Command = { return id == BASEBALL_BAT ? "bat" : (id == JOUSTING_LANCE ? "lance" : "stick"); };
 
 // Default placement: the original 4x4, then new items in ID order on page two.
 float(float i) Unl_GridItem =
@@ -153,14 +157,16 @@ string(float id) Unl_ColourName =
 // Always show the milestone on an unowned slot, even without a pointer.
 string(float id) Unl_Milestone =
 {
-	if (id == WOODEN_STICK) return "Story medal";
+	if (id == WOODEN_STICK || id == BASEBALL_BAT) return "Story medal";
+	if (id == JOUSTING_LANCE) return "Gift";
 	if (id >= 13) return sprintf("Event %g", id - 12);
 	return sprintf("Story %g", id - CAN_RED + 1);
 };
 
 string(float id) Unl_Source =
 {
-	if (id == WOODEN_STICK) return "Earn a Story medal or receive a gift";
+	if (id == WOODEN_STICK || id == BASEBALL_BAT) return "Earn a Story medal or receive a gift";
+	if (id == JOUSTING_LANCE) return "Received as a gift";
 	if (id == CAN_RED) return "Starter can";
 	if (id == 13) return "Earn a medal in Events";
 	if (id > 13) return sprintf("Events chapter %g", id - 12);
@@ -197,6 +203,8 @@ string(float id) Unl_Name =
 	if (id == 3) return "Santa hat";
 	if (id == DUNCE_CAP) return "Dunce cap";
 	if (id == WOODEN_STICK) return "Wooden stick";
+	if (id == BASEBALL_BAT) return "Baseball bat";
+	if (id == JOUSTING_LANCE) return "Jousting lance";
 	if (id == BETA_HOUSE) return "Beta House";
 	if (Unl_Can(id)) return strcat("Spray Can (", Unl_ColourName(id), ")");
 	return "New item";
@@ -208,7 +216,9 @@ string(float id) Unl_Blurb =
 	if (id == 2) return "A paper crown in your own party colour.";
 	if (id == 3) return "A Christmas gift. Yours to keep, all year round.";
 	if (id == DUNCE_CAP) return "A pointy paper hat. Try not to hit the ceiling.";
-	if (id == WOODEN_STICK) return "Type stick or bat. Swing with either button.";
+	if (id == WOODEN_STICK) return "Type stick. Swing with either button.";
+	if (id == BASEBALL_BAT) return "Type bat. A short, hard swing.";
+	if (id == JOUSTING_LANCE) return "Type lance. The longest reach there is.";
 	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
 	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");
@@ -223,6 +233,8 @@ vector(float id, float colour) Unl_Tint =
 	if (id == 3) return '1 0.3 0.32';
 	if (id == DUNCE_CAP) return '1 0.95 0.79';
 	if (id == WOODEN_STICK) return '0.87 0.56 0.25';
+	if (id == BASEBALL_BAT) return '0.97 0.71 0.42';       // cl_weapon.qc Stick_Draw's ash
+	if (id == JOUSTING_LANCE) return '0.5 0.15 0.09';      // and lacquer
 	if (Unl_Can(id)) return Unl_Ink(id);
 	return SUI_THEME_WARN;
 };
@@ -349,11 +361,46 @@ void(vector c, float r, vector col, float a) Unl_Star =
 	R_EndPolygon();
 };
 
+// One band of a shaft on the icon's diagonal: t along it (0 lower left), w half-widths, in cells.
+void(vector at, float cell, float t0, float t1, float w0, float w1, vector c0, vector c1) Unl_Band =
+{
+	local vector a, b, n;
+	a = at + ([0.1, 0.9] + [0.8, -0.8] * t0) * cell;
+	b = at + ([0.1, 0.9] + [0.8, -0.8] * t1) * cell;
+	n = [0.7071, 0.7071] * cell;
+	R_BeginPolygon("", 1024, TRUE);
+	sui_inventory_vertex(a - n * w0, c0);
+	sui_inventory_vertex(a + n * w0, c0);
+	sui_inventory_vertex(b + n * w1, c1);
+	sui_inventory_vertex(b - n * w1, c1);
+	R_EndPolygon();
+};
+
 // The item's inventory-grid icon (cl_inventory.qc Inv_Panel, m_stats.qc) in a `cell` box; a gift box for an id the
 // grids do not draw yet.
 void(float id, vector at, float cell, vector col) Unl_Icon =
 {
 	local float j, x;
+	if (id == BASEBALL_BAT)
+	{
+		// Knob, taped handle, red band, flare and barrel, as Stick_Draw's bat.
+		Unl_Band(at, cell, 0.04, 0.1, 0.07, 0.07, col * 0.8, col * 0.8);
+		Unl_Band(at, cell, 0.1, 0.38, 0.032, 0.032, '0.15 0.1 0.08', '0.25 0.18 0.14');
+		Unl_Band(at, cell, 0.38, 0.43, 0.034, 0.036, '0.86 0.09 0.04', '0.86 0.09 0.04');
+		Unl_Band(at, cell, 0.43, 0.72, 0.036, 0.085, col * 0.85, col);
+		Unl_Band(at, cell, 0.72, 0.97, 0.085, 0.085, col, col);
+		Unl_Band(at, cell, 0.97, 1, 0.085, 0.06, col * 0.72, col * 0.72);
+		return;
+	}
+	if (id == JOUSTING_LANCE)
+	{
+		// Grip, gold guard, lacquered shaft and gold button, as Stick_Draw's lance.
+		Unl_Band(at, cell, 0, 0.18, 0.035, 0.035, '0.21 0.1 0.06', '0.3 0.15 0.09');
+		Unl_Band(at, cell, 0.18, 0.3, 0.13, 0.04, '1 0.76 0.12', '0.75 0.55 0.1');
+		Unl_Band(at, cell, 0.3, 0.92, 0.045, 0.022, col * 1.3, col);
+		Unl_Band(at, cell, 0.92, 1, 0.026, 0.012, '1 0.76 0.12', '1 0.76 0.12');
+		return;
+	}
 	if (id == WOODEN_STICK)
 	{
 		// Tapered shaft, leather grip and two rings, like the carried prop.
@@ -531,7 +578,7 @@ float(vector scr, float px, float id, float colour, float canwear, string note, 
 	y = y + ceil(uk_pad * 1.4);
 
 	got = 0;
-	action = (id == WOODEN_STICK ? "Draw stick" : (Unl_Can(id) ? "Equip can" : "Wear it"));
+	action = (Unl_Prop(id) ? strcat("Draw ", Unl_Command(id)) : (Unl_Can(id) ? "Equip can" : "Wear it"));
 	bw = ceil(max(uk_t * 8, UK_TextW(action, uk_t) + uk_t * 2));
 	x = p_x + floor((w - bw) * 0.5);
 	if (canwear)

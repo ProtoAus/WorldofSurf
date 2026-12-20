@@ -1019,10 +1019,20 @@ float(entity p) SV_AdminStickAllowed =
 
 // No account service in local practice. On a lobby, never trust a client
 // capability, inventory UI, weapon number or admin entitlement as ownership.
-float(entity p) SV_WoodenStickAllowed =
+// P2485: stick, bat and lance are separate account items; the lance stays
+// host/sv_adminstick_account-only off the lobbies, where no inventory exists.
+float(entity p, float w) SV_StickOwned =
 {
-	if (!Lobby_Active()) return TRUE;
-	return (p.acct_state == ACCT_LINKED && p.social_here && p.inv_stick_until > time);
+	if (w == FS_WEAPON_ADMINSTICK)
+	{
+		if (SV_AdminStickAllowed(p)) return TRUE;
+		if (!Lobby_Active()) return FALSE;
+	}
+	else if (!Lobby_Active()) return TRUE;
+	if (p.acct_state != ACCT_LINKED || !p.social_here) return FALSE;
+	if (w == FS_WEAPON_BAT) return (p.inv_bat_until > time);
+	if (w == FS_WEAPON_ADMINSTICK) return (p.inv_lance_until > time);
+	return (p.inv_stick_until > time);
 };
 
 #include "sv_stick.qc"
@@ -2018,7 +2028,7 @@ void(string cmd) SV_ParseClientCommand =
 	}
 	if (!strcmp(c, "weapon") || !strcmp(c, "give") || !strcmp(c, "knife") ||
 	    !strcmp(c, "usp") || !strcmp(c, "scout") || !strcmp(c, "glock") ||
-	    !strcmp(c, "stick") || !strcmp(c, "longstick") || !strcmp(c, "bat") || !strcmp(c, "adminstick"))
+	    !strcmp(c, "stick") || !strcmp(c, "longstick") || !strcmp(c, "bat") || !strcmp(c, "adminstick") || !strcmp(c, "lance"))
 	{
 		weaponarg = strtolower(argv(1));
 		if (strcmp(c, "weapon") && strcmp(c, "give"))
@@ -2031,7 +2041,7 @@ void(string cmd) SV_ParseClientCommand =
 		if (!strcmp(c, "weapon")) go = stof(weaponarg);
 		if (!strcmp(weaponarg, "stick") || !strcmp(weaponarg, "longstick")) go = FS_WEAPON_STICK;
 		if (!strcmp(weaponarg, "bat")) go = FS_WEAPON_BAT;
-		if (!strcmp(weaponarg, "adminstick")) go = FS_WEAPON_ADMINSTICK;
+		if (!strcmp(weaponarg, "adminstick") || !strcmp(weaponarg, "lance")) go = FS_WEAPON_ADMINSTICK;
 		if (!strcmp(weaponarg, "knife")) go = FS_WEAPON_KNIFE;
 		if (!strcmp(weaponarg, "usp")) go = FS_WEAPON_USP;
 		if (!strcmp(weaponarg, "scout")) go = FS_WEAPON_SCOUT;
@@ -2039,16 +2049,13 @@ void(string cmd) SV_ParseClientCommand =
 		if (cmdargc == 2 && (go == FS_WEAPON_KNIFE || go == FS_WEAPON_USP ||
 		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK || Stick_IsWeapon(go)))
 		{
-			if (go == FS_WEAPON_STICK || go == FS_WEAPON_BAT)
-			if (!SV_WoodenStickAllowed(self))
+			if (Stick_IsWeapon(go))
+			if (!SV_StickOwned(self, go))
 			{
-				sprint(self, PRINT_HIGH, "Wooden stick: link your account and earn a Story medal or receive a gift. Allow a moment for inventory sync.\n");
-				return;
-			}
-			if (go == FS_WEAPON_ADMINSTICK)
-			if (!SV_AdminStickAllowed(self))
-			{
-				sprint(self, PRINT_HIGH, "Admin stick: not authorized.\n");
+				if (go == FS_WEAPON_ADMINSTICK && !Lobby_Active()) sprint(self, PRINT_HIGH, "Jousting lance: not authorized on this server.\n");
+				else sprint(self, PRINT_HIGH, sprintf("%s: link your account and %s. Allow a moment for inventory sync.\n",
+				            go == FS_WEAPON_STICK ? "Wooden stick" : (go == FS_WEAPON_BAT ? "Baseball bat" : "Jousting lance"),
+				            go == FS_WEAPON_ADMINSTICK ? "receive it as a gift" : "earn a Story medal or receive a gift"));
 				return;
 			}
 			if (strcmp(self.classname, "player") || !self.run_inserver ||
@@ -2073,7 +2080,7 @@ void(string cmd) SV_ParseClientCommand =
 		}
 		if (!strcmp(c, "weapon"))
 		{
-			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | bat | stick | adminstick\n");
+			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | bat | stick | lance\n");
 			return;
 		}
 		// Unknown give syntax follows the pre-existing command path unchanged.

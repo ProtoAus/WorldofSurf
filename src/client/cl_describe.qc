@@ -764,12 +764,13 @@ void() Describe_Client =
 	cvar_setdescription("inspect", "Look closely at your weapon.");
 	cvar_setdescription("knife_mount_done", "Set by the game; leave it alone. Knife model finished loading.");
 	cvar_setdescription("css_weapon_mount_done", "Set by the game; leave it alone. Weapon model finished loading.");
-	cvar_setdescription("surf_weapon", "Choose your weapon: <knife|usp|scout|glock|bat|stick|adminstick>.");
-	cvar_setdescription("give", "Take a weapon: <knife|usp|scout|glock|bat|stick|adminstick>.");
-	cvar_setdescription("bat", "Baseball bat (72 units). Unlock with the wooden stick. Left click sends a ragdoll left, right click sends it right.");
+	cvar_setdescription("surf_weapon", "Choose your weapon: <knife|usp|scout|glock|bat|stick|lance>.");
+	cvar_setdescription("give", "Take a weapon: <knife|usp|scout|glock|bat|stick|lance>.");
+	cvar_setdescription("bat", "Baseball bat (72 units). Earn a Story medal or receive a gift. Left click sends a ragdoll left, right click sends it right.");
 	cvar_setdescription("stick", "Long wooden stick (112 units). Earn a Story medal or receive a gift. Swing with either button. Timed runs are protected.");
 	cvar_setdescription("longstick", "Draw the long wooden stick (same as stick).");
-	cvar_setdescription("adminstick", "Jousting lance (160 units). Local host or authorized account only.");
+	cvar_setdescription("lance", "Jousting lance (160 units). A gift item on lobbies; the host can draw it in a game they host.");
+	cvar_setdescription("adminstick", "Draw the jousting lance (same as lance).");
 	cvar_setdescription("weapon_info", "Debug: show details about your current weapon.");
 	cvar_setdescription("drop", "Drop your current weapon.");
 	cvar_setdescription("knife", "Switch to the knife.");

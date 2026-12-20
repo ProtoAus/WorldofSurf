@@ -1,20 +1,22 @@
 # Stick controls and server setup
 
-P2445: In a public lobby the wooden stick is an account item. A Story medal
-(including one earned before the update) or an operator gift unlocks it. The
-first Story chapter simply being open does not count. Open Admin → Accounts,
-find the linked account and click **Manage…** under Inventory / badges.
-Choose **Give Wooden stick** and confirm with the button of the same name.
-**Revoke Wooden stick** removes it until you explicitly give it back. Allow
-the next inventory refresh.
-Click **Draw stick** on the in-game unlock card, click the item in your lobby
-inventory (page 2 by default), or type `stick`. This is a prop, not a badge or
-permanent equipment slot. Offline practice still works. It never grants
-admin-stick access.
+P2485: In a public lobby the baseball bat, the wooden stick and the jousting
+lance are three account items (ids 19, 18 and 20). A Story medal (including
+one earned before the update) unlocks the stick and the bat; the first Story
+chapter simply being open does not count. An account that held the stick
+before P2485 also holds the bat. The lance is a gift only. To give or take one
+back, open Admin → Accounts, find the linked account and click **Manage…**
+under Inventory / badges. Choose **Give Baseball bat**, **Give Wooden stick**
+or **Give Jousting lance** and confirm with the button of the same name.
+**Revoke …** removes it until you explicitly give it back (a revoke before a
+medal also stops the automatic grant). Allow the next inventory refresh.
+Click **Draw bat / stick / lance** on the in-game unlock card, click the item
+in your lobby inventory (page 2 by default), or type `bat`, `stick` (also
+`longstick`) or `lance` (also `adminstick`). These are props, not badges or
+permanent equipment slots. `give weapon_bat` etc. work too. `drop` puts it
+away. Offline practice still draws the bat and stick freely.
 
-The same unlock gives two choices: `bat` (baseball bat, 58 units) and `stick`
-(long wooden stick, 96 units, also `longstick`). `adminstick` is the separate
-160-unit jousting lance. `give weapon_bat` etc. work too. `drop` puts it away.
+Lengths: bat 58 units, long stick 96, lance 160.
 The lengths are nominal straight reach from the body, not distances between
 player centres. You can clip a shoulder with the end of the barrel.
 
@@ -50,8 +52,8 @@ returns automatically, `cl_surf_camera 2` keeps first person, and `hud_jokes`
 controls the optional joke screen. With pile-up on, the body can stay behind
 when you get up.
 
-A non-lobby listen host can use all three. Dedicated servers deny admin sticks by
-default. To allow one linked account, set `sv_adminstick_account` in the
+A non-lobby listen host can use all three. Off the lobbies (no inventory there),
+dedicated servers deny the lance by default. To allow one linked account, set `sv_adminstick_account` in the
 server configuration to the lowercase SHA-256 hex digest of the **lowercase
 public-key hex text** for that account (ASCII, no trailing newline). Use only
 a verified public key, never a private key, nickname, badge or network address.

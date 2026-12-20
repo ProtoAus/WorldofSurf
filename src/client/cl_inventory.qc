@@ -88,7 +88,7 @@ float(float count) Inv_ConsoleCommand =
 		if (count >= 14)
 		{
 			rewards = stof(argv(11)); can = stof(argv(12)); house = stof(argv(13));
-			if (rewards < 1 || rewards > (count == 15 ? 32767 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
+			if (rewards < 1 || rewards > (count == 15 ? 131071 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
 			if (count == 15) dunce = stof(argv(14));
 			if (dunce && (dunce != 1 || !(rewards & Unl_Bit(DUNCE_CAP)) || eq2 || eq3)) return TRUE;
 			if (!Unl_Can(can) || can != floor(can) || (house != 0 && house != 1)) return TRUE;
@@ -111,7 +111,7 @@ float(float count) Inv_ConsoleCommand =
 		{
 			inv_proto_sent = TRUE;
 			// Existing command, non-equip shape: old servers silently ignore it.
-			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\ncmd inventory_equip cap 5\n");
+			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\ncmd inventory_equip cap 5\ncmd inventory_equip cap 6\n");
 		}
 		return TRUE;
 	}
@@ -132,9 +132,9 @@ float(float slot, float roles) Inv_PublicBadges =
 void(float item, float on) Inv_UseItem =
 {
 	if (!Inv_Valid()) return;
-	if (item == WOODEN_STICK)
+	if (Unl_Prop(item))
 	{
-		if (inv_rewards & Unl_Bit(item)) localcmd("stick\n");
+		if (inv_rewards & Unl_Bit(item)) localcmd(strcat(Unl_Command(item), "\n"));
 		return;
 	}
 	if (cltime < inv_wait) return;

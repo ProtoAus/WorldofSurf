@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+
+## P2485 — bat, stick and lance as three gifts (needs the next surfd generation, lobby progs and client)
+
+- Admin > Accounts > Manage… on a test account: the Items list offers Give Wooden stick, Give Baseball bat and Give Jousting lance. Give the bat and the lance only. In a lobby the "New item unlocked" card shows each one (Draw bat / Draw lance); inventory page 2 shows bat and lance as OWNED, the stick greyed. `lance` and `bat` draw them; `stick` is refused.
+- Revoke the lance: within about half a minute `lance` is refused again. An account that already had the wooden stick should also have the bat after the update, with no card for the stick again.
+
 ## P2467 — Battle Surf (LIVE 19 Dec 2026 22:57 UTC on all 12 lobbies; lobby 11 is "Battle Surf #1")
 
 - Join Battle Surf #1 (or load surf_greatriver_xtreme_v4 from Maps on any lobby): the team menu opens; press 1 (Red) or 2 (Blue). Your robot turns red or blue for everyone, a bat is in your hand, and you start on your side of the map.

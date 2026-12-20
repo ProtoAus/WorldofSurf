@@ -10,18 +10,22 @@ import time
 
 CAPACITY = 24  # UNL_MAX; page size is a display choice, not an ownership limit
 DUNCE, STICK = 17, 18
+BAT, LANCE = 19, 20   # P2485: the stick's bat and the admin lance, each its own gift
+PROPS = (STICK, BAT, LANCE)   # drawn with a game command (stick, bat, lance), never equipped
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
 # The default Red is implicit (including offline), not operator-removable. The
 # other IDs follow chapter order: Black at 7, House at 8, Rainbow at 9.
 RED, HOUSE = 4, 11
-STORY = {1: (STICK,), 2: (5,), 3: (6,), 4: (7,), 5: (8,), 6: (9,), 7: (10,), 8: (HOUSE,), 9: (12,)}
+STORY = {1: (STICK, BAT), 2: (5,), 3: (6,), 4: (7,), 5: (8,), 6: (9,), 7: (10,), 8: (HOUSE,), 9: (12,)}
 EVENTS = {1: (13,), 2: (14,), 3: (15,), 4: (16,)}
 for item_id, name in enumerate(('Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Black',
                                 'Beta House', 'Rainbow', 'Mint', 'Sky', 'Lilac', 'Peach'), 5):
     CATALOG[item_id] = (name, 'model') if item_id == HOUSE else (f'Spray Can ({name})', 'spray')
 CATALOG[DUNCE] = ('Dunce cap', 'hat')
 CATALOG[STICK] = ('Wooden stick', 'prop')
+CATALOG[BAT] = ('Baseball bat', 'prop')
+CATALOG[LANCE] = ('Jousting lance', 'prop')
 # One Santa-hat claim per account for every season, not a yearly key: a key per
 # December would reopen eligibility and refill operator-revoked hats.
 CHRISTMAS_EVENT = "christmas-2026"
@@ -117,6 +121,32 @@ def ensure_reward_schema(db):
         PRIMARY KEY(steamid,item))""")
 
 
+# P2485: additive like account_props, whose CHECK(item=18) older services keep.
+SQL_GEAR = """CREATE TABLE account_gear (
+ steamid TEXT NOT NULL REFERENCES account_cosmetics(steamid),
+ item INTEGER NOT NULL CHECK(item IN (19,20)), colour INTEGER NOT NULL DEFAULT 0 CHECK(colour=0),
+ equipped INTEGER NOT NULL DEFAULT 0 CHECK(equipped=0),
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)),
+ PRIMARY KEY(steamid,item))"""
+
+
+def ensure_gear_schema(db):
+    """Until P2485 the wooden stick also drew the bat, so the table is born, in one transaction,
+    with a bat row copied from every stick row (an operator revoke included)."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_gear'").fetchone():
+            db.execute(SQL_GEAR)
+            db.execute("UPDATE account_cosmetics SET revision=revision+1 WHERE revision<16777215 AND steamid IN"
+                       " (SELECT steamid FROM account_props WHERE item=? AND revoked=0)", (STICK,))
+            db.execute("INSERT INTO account_gear(steamid,item,revoked)"
+                       " SELECT steamid,?,revoked FROM account_props WHERE item=?", (BAT, STICK))
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+
+
 def chapter_rewards(calc, sid):
     for ladder in calc.get('lists', ()):
         awards = {'story': STORY, 'events': EVENTS}.get(ladder['id'])
@@ -137,7 +167,8 @@ def grant_progress(db, sid, calc):
     if not due:
         return []
     claimed = {r[0] for r in db.execute('SELECT item FROM account_rewards WHERE steamid=?'
-                                        ' UNION ALL SELECT item FROM account_props WHERE steamid=?', (sid, sid))}
+                                        ' UNION ALL SELECT item FROM account_props WHERE steamid=?'
+                                        ' UNION ALL SELECT item FROM account_gear WHERE steamid=?', (sid, sid, sid))}
     new = [item for item in due if item not in claimed]
     if not new:
         return []
@@ -180,6 +211,8 @@ def item_table(item):
         raise ValueError("Unknown item")
     if item == STICK:
         return 'account_props'
+    if item in (BAT, LANCE):
+        return 'account_gear'
     if item == DUNCE:
         return 'account_accessories'
     if item > RED:
@@ -271,7 +304,8 @@ def owned(db, sid):
                                  " UNION ALL SELECT item,colour,equipped FROM account_rewards WHERE steamid=? AND revoked=0"
                                  " UNION ALL SELECT item,colour,equipped FROM account_accessories WHERE steamid=? AND revoked=0"
                                  " UNION ALL SELECT item,colour,equipped FROM account_props WHERE steamid=? AND revoked=0"
-                                 " ORDER BY item", (sid, sid, sid, sid, sid))]
+                                 " UNION ALL SELECT item,colour,equipped FROM account_gear WHERE steamid=? AND revoked=0"
+                                 " ORDER BY item", (sid, sid, sid, sid, sid, sid))]
     # Also keep read-only profiles / saturated revisions coherent before ensure()
     # can reconcile equipment left by a service unaware of the newer hats.
     hat = False
@@ -312,10 +346,16 @@ def snapshot(db, sid):
     return result
 
 
-def for_wire(value, version):
+def for_wire(value, version, gear=False):
     # Old SSQC rejects unknown IDs. V3+ and public profiles also show the
     # guaranteed Red; no additional database grant on every old account.
+    # P2485: the bat and lance only to a reader that asks (gear); `gear` in the
+    # reply tells a new lobby that the stick no longer brings the bat.
     value = dict(value)
+    if gear:
+        value['gear'] = 1
+    else:
+        value['items'] = [r for r in value['items'] if r['id'] not in (BAT, LANCE)]
     if version in (3, '3', 4, '4', 5, '5'):
         if version not in (5, '5'):
             limit = DUNCE if version in (4, '4') else DUNCE - 1
@@ -356,8 +396,8 @@ def grant_christmas_presence(db, sid, now, setting=os.environ.get):
 
 
 def equip(db, sid, item, on, revision):
-    if item == STICK:
-        raise ValueError('Use stick in a lobby to draw your wooden stick')
+    if item in PROPS:
+        raise ValueError('Draw it in a lobby: type %s' % {STICK: 'stick', BAT: 'bat', LANCE: 'lance'}[item])
     if (type(item) is not int or (item != RED and item not in CATALOG)
             or type(on) is not int or on not in (0, 1)):
         raise ValueError("Invalid equipment")
@@ -407,7 +447,7 @@ def administer(db, sid, op, value):
                 db.execute(f'UPDATE {table} SET revoked=1,equipped=0 WHERE steamid=? AND item=?', (sid, value))
             else:
                 db.execute(f"DELETE FROM {table} WHERE steamid=? AND item=?", (sid, value))
-        elif value in (DUNCE, STICK):
+        elif value in (DUNCE, *PROPS):
             # A pre-emptive operator revoke also prevents the first automatic claim.
             db.execute(f'INSERT INTO {table}(steamid,item,revoked) VALUES(?,?,1)', (sid, value))
         if value == 3:

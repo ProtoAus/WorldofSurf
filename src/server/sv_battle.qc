@@ -948,7 +948,7 @@ float(string c) Battle_Refused =
 	if (Battle_Is(c, "kill") || Battle_Is(c, "rec_spec") || Battle_Is(c, "rec_watchpos")) return TRUE;
 	if (Battle_Is(c, "rec_ghost") || Battle_Is(c, "rec_watch") || Battle_Is(c, "rec_savepos") || Battle_Is(c, "rw_arm") || Battle_Is(c, "ms_resume") || Battle_Is(c, "tas")) return TRUE;
 	if (Battle_Is(c, "host_timescale") || Battle_Is(c, "portalgun") || Battle_Is(c, "portalgun2") || Battle_Is(c, "weapon_drop") || Battle_Is(c, "give") || Battle_Is(c, "weapon")) return TRUE;
-	if (Battle_Is(c, "knife") || Battle_Is(c, "usp") || Battle_Is(c, "scout") || Battle_Is(c, "glock") || Battle_Is(c, "stick") || Battle_Is(c, "longstick") || Battle_Is(c, "adminstick")) return TRUE;
+	if (Battle_Is(c, "knife") || Battle_Is(c, "usp") || Battle_Is(c, "scout") || Battle_Is(c, "glock") || Battle_Is(c, "stick") || Battle_Is(c, "longstick") || Battle_Is(c, "adminstick") || Battle_Is(c, "lance")) return TRUE;
 	if (Battle_Is(c, "zone_dests") || Battle_Is(c, "zone_cps")) return FALSE;     // lists, nothing moves
 	if (Battle_Is(substring(c, 0, 3), "sl_") || Battle_Is(substring(c, 0, 5), "zone_")) return TRUE;
 	return FALSE;

@@ -35,6 +35,7 @@ class InventoryTests(unittest.TestCase):
         self.addCleanup(event_env.stop)
         fixture.Friends.setUp(self)
         self.db.execute("DELETE FROM account_props")
+        self.db.execute("DELETE FROM account_gear")
         self.db.execute("DELETE FROM account_accessories")
         self.db.execute("DELETE FROM account_rewards")
         self.db.execute("DELETE FROM account_event_items")
@@ -205,13 +206,15 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(b'to publish zones from the zone editor', page.data)
         self.assertIn(b'Mapper Admin', page.data)
         self.assertIn(b'Tournament Tester', page.data)
-        self.assertIn(b'Wooden stick', page.data)
-        for op, owned in [('grant', True), ('revoke', False)]:
-            gift = dict(form, action=op, value=str(I.STICK))
-            self.assertTrue(c.post('/admin/api/inventory', data=gift).get_json()['ok'])
-            kit = I.snapshot(self.db, IDS[0])
-            self.assertEqual(any(row['id'] == I.STICK for row in kit['items']), owned)
-            self.assertEqual((kit['roles'], kit['badges']), (7, 24))
+        for name in (b'Wooden stick', b'Baseball bat', b'Jousting lance'):
+            self.assertIn(name, page.data)
+        for item in I.PROPS:
+            for op, owned in [('grant', True), ('revoke', False)]:
+                gift = dict(form, action=op, value=str(item))
+                self.assertTrue(c.post('/admin/api/inventory', data=gift).get_json()['ok'])
+                kit = I.snapshot(self.db, IDS[0])
+                self.assertEqual(any(row['id'] == item for row in kit['items']), owned)
+                self.assertEqual((kit['roles'], kit['badges']), (7, 24))
         for value, roles, badges in (("zoner", 5, 24), ("developer", 1, 24),
                                       ("mapper-admin", 1, 16), ("tournament-tester", 1, 0)):
             self.assertTrue(c.post("/admin/api/inventory", data=dict(form, action="remove-role", value=value)).get_json()["ok"])
@@ -305,7 +308,7 @@ class InventoryTests(unittest.TestCase):
             I.ensure(self.db, sid)
             self.assertEqual(I.grant_progress(self.db, sid, calc(0)), [])
             self.assertNotIn(I.STICK, owned(5))
-            self.assertEqual(I.grant_progress(self.db, sid, calc(1)), [I.STICK])
+            self.assertEqual(I.grant_progress(self.db, sid, calc(1)), [I.STICK, I.BAT])
             self.assertEqual(I.grant_progress(self.db, sid, calc(1)), [])
             for v in (1, 2, 3, 4, '4'):
                 self.assertNotIn(I.STICK, owned(v))
@@ -326,6 +329,83 @@ class InventoryTests(unittest.TestCase):
         roster = [dict(token=self.tokens[0], inventory=1, inventory_version=5)]
         got = self.post('/api/social/poll', roster=json.dumps(roster)).get_json()['players'][0]
         self.assertEqual(got['inventory']['items'][-1], dict(id=I.STICK, colour=0, equipped=0))
+
+    def test_p2485_bat_and_lance_are_gifts_only_new_readers_see(self):
+        sid, other = IDS[:2]
+        def ids(value):
+            return [r['id'] for r in value['items']]
+
+        with self.db:
+            I.ensure(self.db, sid)
+            for item in (I.BAT, I.LANCE):
+                gift = I.administer(self.db, sid, 'grant', item)
+                self.assertEqual(gift['items'][-1], dict(id=item, colour=0, equipped=0))
+            self.assertEqual(I.administer(self.db, sid, 'grant', I.LANCE), gift)
+            snap = I.snapshot(self.db, sid)
+            for v in (1, 2, 3, 4, 5, '5'):
+                self.assertFalse({I.BAT, I.LANCE} & set(ids(I.for_wire(snap, v))))
+                self.assertNotIn('gear', I.for_wire(snap, v))
+            self.assertEqual(ids(I.for_wire(snap, 5, True))[-2:], [I.BAT, I.LANCE])
+            self.assertEqual(I.for_wire(snap, '5', True)['gear'], 1)
+            self.assertFalse({I.BAT, I.LANCE} & set(ids(I.for_wire(snap, 4, True))))
+            for item in (I.BAT, I.LANCE):
+                with self.assertRaises(ValueError):
+                    I.equip(self.db, sid, item, 1, snap['revision'])
+            self.assertEqual(I.snapshot(self.db, sid)['revision'], snap['revision'])
+            I.administer(self.db, sid, 'revoke', I.LANCE)
+            self.assertEqual(ids(I.for_wire(I.snapshot(self.db, sid), 5, True))[-1], I.BAT)
+            # A revoke before the medal stops the automatic bat; the stick still comes.
+            I.administer(self.db, other, 'revoke', I.BAT)
+            calc = dict(lists=[dict(id='story', mine={other: dict(t=1, open=1)}, bars=[0])])
+            self.assertEqual(I.grant_progress(self.db, other, calc), [I.STICK])
+            self.assertEqual(I.grant_progress(self.db, other, calc), [])
+            self.assertNotIn(I.BAT, ids(I.snapshot(self.db, other)))
+        old, new = [self.post('/api/social/poll', roster=json.dumps([dict(
+            token=self.tokens[0], inventory=1, inventory_version=5, **extra)])).get_json()['players'][0]
+            for extra in ({}, dict(gear=1))]
+        self.assertNotIn(I.BAT, ids(old['inventory']))
+        self.assertNotIn('gear', old['inventory'])
+        self.assertEqual((ids(new['inventory'])[-1], new['inventory']['gear']), (I.BAT, 1))
+        got = self.post('/api/social/inventory', token=self.tokens[0], inventory_version='5', op='get', gear='1')
+        self.assertEqual(ids(got.get_json())[-1], I.BAT)
+        got = self.post('/api/social/inventory', token=self.tokens[0], inventory_version='5', op='get')
+        self.assertNotIn(I.BAT, ids(got.get_json()))
+
+    def test_p2485_menu_hears_of_the_bat_only_when_it_asks(self):
+        calc = dict(lists=[dict(id='story', mine={IDS[0]: dict(t=1, open=1)}, bars=[0])])
+        with patch.object(S, '_story_conf', return_value=([{}], 'g')), \
+                patch.dict(S._story, calc_rev='g', at=self.now, seq=1, calc=dict(calc, seq=1, at=self.now)):
+            signed = self.menu_form(0, 'presence')
+            signed.update(inventory_version='5', gear='1')
+            self.assertEqual(self.menu_read(signed)['granted'], [I.STICK, I.BAT])
+        calc = dict(lists=[dict(id='story', mine={IDS[1]: dict(t=1, open=1)}, bars=[0])])
+        with patch.object(S, '_story_conf', return_value=([{}], 'h')), \
+                patch.dict(S._story, calc_rev='h', at=self.now, seq=1, calc=dict(calc, seq=1, at=self.now)):
+            signed = self.menu_form(1, 'presence')
+            signed['inventory_version'] = '5'
+            self.assertEqual(self.menu_read(signed)['granted'], [I.STICK])
+        self.assertIn(I.BAT, [r['id'] for r in I.snapshot(self.db, IDS[1])['items']])
+
+    def test_p2485_gear_table_is_born_with_a_bat_for_each_stick(self):
+        sid, other, third = IDS[:3]
+        with self.db:
+            for who in (sid, other, third):
+                I.ensure(self.db, who)
+            I.grant(self.db, sid, I.STICK)
+            I.grant(self.db, other, I.STICK)
+            I.administer(self.db, other, 'revoke', I.STICK)
+            self.db.execute('DROP TABLE account_gear')
+        revs = dict(self.db.execute('SELECT steamid,revision FROM account_cosmetics'))
+        I.ensure_gear_schema(self.db)
+        self.assertEqual(sorted(tuple(r) for r in self.db.execute('SELECT steamid,item,revoked FROM account_gear')),
+                         sorted([(sid, I.BAT, 0), (other, I.BAT, 1)]))
+        now = dict(self.db.execute('SELECT steamid,revision FROM account_cosmetics'))
+        self.assertEqual({k: now[k] - revs[k] for k in revs}, {k: int(k == sid) for k in revs})
+        I.ensure_gear_schema(self.db)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM account_gear').fetchone()[0], 2)
+        self.assertEqual(dict(self.db.execute('SELECT steamid,revision FROM account_cosmetics')), now)
+        self.assertEqual([r['id'] for r in I.snapshot(self.db, sid)['items']][-2:], [I.STICK, I.BAT])
+        self.assertNotIn(I.BAT, [r['id'] for r in I.snapshot(self.db, other)['items']])
 
     def test_paged_inventory_and_starter_cap(self):
         def poll():
@@ -385,7 +465,7 @@ class InventoryTests(unittest.TestCase):
         with self.db:
             for chapter in range(1, 10):
                 calc = dict(lists=[ladder('story', chapter)])
-                self.assertEqual(I.grant_progress(self.db, sid, calc), [I.STICK] if chapter == 1 else [chapter + 3])
+                self.assertEqual(I.grant_progress(self.db, sid, calc), [I.STICK, I.BAT] if chapter == 1 else [chapter + 3])
                 self.assertEqual(I.grant_progress(self.db, sid, calc), [])
             calc = dict(lists=[ladder('story', 9), ladder('events', 4)])
             self.assertEqual(I.grant_progress(self.db, sid, calc), [13, 14, 15, 16])
@@ -437,7 +517,7 @@ class InventoryTests(unittest.TestCase):
                                              (IDS[1],)).fetchone()[0], 0)
 
     def test_progress_requires_medals_and_real_chapter_bars(self):
-        for name, trophies, bars, expected in [('story', 0, [0, 1], []), ('story', 2, [0, 0], [I.STICK]),
+        for name, trophies, bars, expected in [('story', 0, [0, 1], []), ('story', 2, [0, 0], [I.STICK, I.BAT]),
                                                ('events', 0, [0], []), ('events', 1, [0], [13]),
                                                ('custom', 20, [0, 1], [])]:
             calc = {'lists': [dict(id=name, mine={IDS[0]: {'open': len(bars), 't': trophies}}, bars=bars)]}

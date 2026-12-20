@@ -37,7 +37,8 @@ float(float id) Unl_CanWear =
 	if (id == 1) return (inv_own1 && !inv_eq1);
 	if (id == 2) return (inv_own2 && !inv_eq2);
 	if (id == 3) return (inv_own3 && !inv_eq3);
-	if (id == WOODEN_STICK) return ((inv_rewards & Unl_Bit(id)) && getstatf(STAT_ACTIVEWEAPON) != FS_WEAPON_STICK);
+	if (Unl_Prop(id)) return ((inv_rewards & Unl_Bit(id)) && getstatf(STAT_ACTIVEWEAPON) !=
+	                          (id == BASEBALL_BAT ? FS_WEAPON_BAT : (id == JOUSTING_LANCE ? FS_WEAPON_ADMINSTICK : FS_WEAPON_STICK)));
 	if (id == DUNCE_CAP) return ((inv_rewards & Unl_Bit(id)) && !inv_dunce);
 	if (id == BETA_HOUSE) return ((inv_rewards & Unl_Bit(id)) && !inv_house);
 	if (Unl_Can(id)) return ((inv_rewards & Unl_Bit(id)) && inv_can != id);
@@ -170,7 +171,7 @@ void(vector scr) Unl_Draw =
 	}
 	wear = (Unl_CanWear(unl_cur) || (unl_preview && unl_pvwear));
 	note = "";
-	if (!wear && unl_cur != WOODEN_STICK)
+	if (!wear && !Unl_Prop(unl_cur))
 		note = (Inv_Valid() ? "Already equipped." : "Equip from Inventory in a lobby (hud_player).");
 	px = min(bound(11, floor(8 * max(0.5, ui_cv_scale)), 24), floor(scr_y / 30));
 	sui_begin(scr_x, scr_y);

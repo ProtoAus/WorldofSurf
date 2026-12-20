@@ -106,7 +106,7 @@ void() WP_Register =
 	registercommand("knife"); registercommand("usp");
 	registercommand("scout"); registercommand("glock");
 	registercommand("stick"); registercommand("adminstick");
-	registercommand("bat"); registercommand("longstick");
+	registercommand("bat"); registercommand("longstick"); registercommand("lance");
 	registercommand("portalgun"); registercommand("portalgun2"); registercommand("portalgun_clear");
 	registercommand("portalgun_floor");
 	registercvar("cl_portalgun_offset_z", "-2", CVAR_ARCHIVE);
@@ -1575,7 +1575,7 @@ float() WP_Command =
 	if (!strcmp(cmd, "slot3")) { localcmd("knife\n"); return TRUE; }
 	giving = !strcmp(cmd, "give");
 	if (!strcmp(cmd, "knife") || !strcmp(cmd, "usp") || !strcmp(cmd, "scout") || !strcmp(cmd, "glock") ||
-	    !strcmp(cmd, "stick") || !strcmp(cmd, "adminstick") || !strcmp(cmd, "bat") || !strcmp(cmd, "longstick"))
+	    !strcmp(cmd, "stick") || !strcmp(cmd, "adminstick") || !strcmp(cmd, "bat") || !strcmp(cmd, "longstick") || !strcmp(cmd, "lance"))
 	{
 		if (strcmp(argv(1), "")) return TRUE;
 		arg = cmd;
@@ -1593,7 +1593,7 @@ float() WP_Command =
 	if (!strcmp(arg, "glock")) w = FS_WEAPON_GLOCK;
 	if (!strcmp(arg, "stick") || !strcmp(arg, "longstick")) w = FS_WEAPON_STICK;
 	if (!strcmp(arg, "bat")) w = FS_WEAPON_BAT;
-	if (!strcmp(arg, "adminstick")) w = FS_WEAPON_ADMINSTICK;
+	if (!strcmp(arg, "adminstick") || !strcmp(arg, "lance")) w = FS_WEAPON_ADMINSTICK;
 	if (!giving)
 	{
 		if (!strcmp(arg, "1")) w = FS_WEAPON_KNIFE;
@@ -1604,7 +1604,7 @@ float() WP_Command =
 	if (!w || strcmp(argv(2), ""))
 	{
 		if (giving) return FALSE;
-		print("surf_weapon knife|usp|scout|glock|bat|stick|adminstick (or give weapon_glock / give scout)\n");
+		print("surf_weapon knife|usp|scout|glock|bat|stick|lance (or give weapon_glock / give scout)\n");
 		return TRUE;
 	}
 	WP_CancelKnifeChoice();

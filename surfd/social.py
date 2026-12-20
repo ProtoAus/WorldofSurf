@@ -825,7 +825,9 @@ def register(app, d):
                     # Older menus accept unknown IDs as seen. Do not spend their
                     # notification; the next capable profile/lobby will show it.
                     if request.form.get('inventory_version') != '5':
-                        gifts = [item for item in gifts if item != inventory.STICK]
+                        gifts = [item for item in gifts if item not in inventory.PROPS]
+                    elif request.form.get('gear') != '1':      # P2485: menus before it
+                        gifts = [item for item in gifts if item not in (inventory.BAT, inventory.LANCE)]
                     return reply({"ok": 1, "granted": gifts} if gifts else {"ok": 1})
                 if op == "list":
                     # Menus before P770 refuse a list holding relation 4.
@@ -971,7 +973,7 @@ def register(app, d):
                         if r.get('inventory_version') in (4, '4', 5, '5'):
                             inventory.starter_cap(db, sid)
                         row["inventory"] = inventory.for_wire(inventory.snapshot(db, sid),
-                                                              r.get("inventory_version"))
+                                                              r.get("inventory_version"), r.get("gear") == 1)
                     if "rack" in r:
                         row["room"], row["rack"] = room_since(db, sid, r["rack"], node, now)
                     if r.get("hash", "") != revision:
@@ -1088,7 +1090,7 @@ def register(app, d):
         except sqlite3.Error:
             return reply({"inventory": 1, "ok": 0, "error": "Inventory unavailable"}, 503)
         return reply(dict(inventory=1, ok=1, **inventory.for_wire(
-            value, request.form.get("inventory_version"))))
+            value, request.form.get("inventory_version"), request.form.get("gear") == "1")))
 
     @app.post("/api/social/action")
     def action():

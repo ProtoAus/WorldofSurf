@@ -6,8 +6,7 @@
 float(entity p) Stick_Allowed =
 {
 	if (btl_on) return p.weapon == FS_WEAPON_BAT && Battle_Alive(p);    // P2467: the mode hands out the bat
-	if (p.weapon == FS_WEAPON_ADMINSTICK) return SV_AdminStickAllowed(p);
-	return SV_WoodenStickAllowed(p);
+	return SV_StickOwned(p, p.weapon);
 };
 
 float(entity p) Stick_Playing =
