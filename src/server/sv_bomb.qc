@@ -36,6 +36,11 @@ float bomb_wpat;                // replan after; 0: none
 float bomb_wpsees;              // the last search found a probe end with sight of the target
 float bomb_seeat;               // when it last had a clear line to its target
 vector bomb_been[8];            // its recent waypoints, not to go back to
+entity bomb_lock;               // P2493: the player in the direction it was hit, followed while huntable
+float bomb_free;                // P2493: no one there: it flies on as hit until this (or a wall), then hunts the nearest
+vector bomb_acc;                // P2493: this frame's steering, units/s^2: the client draws the curve with it
+float bomb_aheadat, bomb_aheadf;  // P2493: the wall look-ahead, 20 a second (trace budget, as bomb_see): when, how far (1 clear)
+vector bomb_aheadn;
 float bomb_beeni;
 vector bomb_hp[BOMB_HIST];
 float bomb_ht[BOMB_HIST];
@@ -56,6 +61,8 @@ void() Bomb_Cvars =
 	registercvar("bomb_roundtime", "600");
 	registercvar("bomb_bots", "0");          // sv_cheats: the chance a test bot swings at a bomb in reach
 	registercvar("bomb_debug", "0");         // its flight, 5 lines a second
+	registercvar("bomb_cone", "30");         // P2493: degrees off the hit direction a player can be and still be followed
+	registercvar("bomb_free", "1");          // P2493: seconds it flies on as hit when no one is in that cone
 };
 
 float() Bomb_Speed0 = { return bound(200, cvar("bomb_speed"), 3000); };
@@ -88,6 +95,9 @@ float(entity to, float sf) Bomb_Send =
 	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_x, 32000));
 	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_y, 32000));
 	WriteShort(MSG_ENTITY, bound(-32000, self.velocity_z, 32000));
+	WriteShort(MSG_ENTITY, (bomb_st == BOMB_FLY) ? bound(-32000, bomb_acc_x * 0.25, 32000) : 0);    // P2493: steering, units/s^2 / 4
+	WriteShort(MSG_ENTITY, (bomb_st == BOMB_FLY) ? bound(-32000, bomb_acc_y * 0.25, 32000) : 0);
+	WriteShort(MSG_ENTITY, (bomb_st == BOMB_FLY) ? bound(-32000, bomb_acc_z * 0.25, 32000) : 0);
 	WriteShort(MSG_ENTITY, bomb_spd);
 	WriteShort(MSG_ENTITY, (bomb_until > time) ? min(30000, (bomb_until - time) * 1000) : 0);
 	WriteByte(MSG_ENTITY, Bomb_ServeTime() * 10);
@@ -194,6 +204,32 @@ void(float w) Bomb_RoundStart =
 };
 
 // A swing sends it the way the hitter looks, at the speed this hit gives it; it homes after BOMB_STRAIGHT.
+float(entity p) Bomb_Huntable;
+// P2493: the hunted player nearest the line from `o` along `dir`, within bomb_cone and in sight.
+entity(vector o, vector dir) Bomb_Aimed =
+{
+	local entity p, best;
+	local float i, c, cmin, d, sc, bs;
+	cmin = cos(bound(5, cvar("bomb_cone"), 60) * (M_PI / 180));
+	best = world;
+	bs = 999999;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (cvar("bomb_debug") >= 3) if (Battle_Player(p)) { traceline(o, Stick_Chest(p), MOVE_NOMONSTERS, bomb_e); print(sprintf("bomb: aim %s huntable %g d %.0f cos %.3f line %.2f\n", p.netname, Bomb_Huntable(p), vlen(Stick_Chest(p) - o), normalize(Stick_Chest(p) - o) * dir, trace_fraction)); }
+		if (!Bomb_Huntable(p)) continue;
+		d = vlen(Stick_Chest(p) - o);
+		if (d < 1 || d > 4000) continue;
+		c = normalize(Stick_Chest(p) - o) * dir;
+		if (c < cmin) continue;
+		traceline(o, Stick_Chest(p), MOVE_NOMONSTERS, bomb_e);
+		if (trace_fraction < 1) continue;
+		sc = (1 - c) * 4000 + d * 0.25;     // the line first, then the nearer
+		if (sc < bs) { bs = sc; best = p; }
+	}
+	return best;
+};
+
 void(entity p) Bomb_Hit =
 {
 	local vector ang, at;
@@ -208,7 +244,8 @@ void(entity p) Bomb_Hit =
 	ang_x = bound(-60, ang_x, 50);
 	makevectors(ang);
 	setorigin(bomb_e, at);
-	bomb_e.velocity = v_forward * bomb_spd + p.velocity * 0.3;
+	// P2493: where it was hit; the hitter's own speed adds power along it, never a sideways push
+	bomb_e.velocity = v_forward * (bomb_spd + max(0, p.velocity * v_forward) * 0.3);
 	bomb_st = BOMB_FLY;
 	bomb_who = world;
 	bomb_by = p;
@@ -222,12 +259,17 @@ void(entity p) Bomb_Hit =
 	bomb_straight = time + 0.3;
 	bomb_best = 999999;
 	bomb_bestat = time;
+	bomb_lock = Bomb_Aimed(at, v_forward);
+	bomb_free = bomb_lock ? 0 : time + bound(0, cvar("bomb_free"), 5);
+	bomb_acc = '0 0 0';
+	bomb_aheadat = 0;
+	bomb_aheadf = 1;
 	Bomb_HistReset();
 	p.bomb_swingat = p.bomb_cool = 0;
 	Bomb_Dirty();
 	Stick_Cue(p, p, at);
 	Battle_Send(BTL_EV_BOMB, BOMB_EV_HIT, num_for_edict(p), min(bomb_hits, 255), at, FALSE);
-	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it, %g hits, %.0f u/s, pitch %.0f\n", p.netname, bomb_hits, bomb_spd, ang_x));
+	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it, %g hits, %.0f u/s, pitch %.0f, follows %s\n", p.netname, bomb_hits, bomb_spd, ang_x, bomb_lock ? bomb_lock.netname : "(no one in line)"));
 };
 
 float(entity p) Bomb_Huntable =
@@ -324,9 +366,17 @@ void(float dt) Bomb_Fly =
 	local entity e;
 	o = bomb_e.origin;
 	v = bomb_e.velocity;
-	if (time >= bomb_pick)
-	{
-		e = Bomb_Pick();
+	if (time >= bomb_pick || (bomb_free && time >= bomb_free))
+	{	// P2493: the player it was hit at; with no one there, whoever comes into its line; after bomb_free, the nearest
+		if (bomb_free) if (time >= bomb_free) bomb_free = 0;    // ended: pick now, not at the next tick
+		if (bomb_lock) if (!Bomb_Huntable(bomb_lock)) bomb_lock = world;
+		if (!bomb_lock) if (time < bomb_free) if (vlen(v) > 1)
+		{
+			bomb_lock = Bomb_Aimed(o, normalize(v));
+			if (bomb_lock) if (cvar("developer") >= 2) print(sprintf("bomb: %s came into its line\n", bomb_lock.netname));
+		}
+		e = bomb_lock;
+		if (!e) if (time >= bomb_free) e = Bomb_Pick();
 		if (e != bomb_tgt) { bomb_tgt = e; bomb_best = 999999; bomb_bestat = time; }
 		bomb_pick = time + 0.15;
 	}
@@ -335,14 +385,14 @@ void(float dt) Bomb_Fly =
 	want = (vlen(v) > 1) ? normalize(v) : '0 0 1';
 	if (time >= bomb_straight)
 	{
-		if (!bomb_tgt) s *= 0.35;       // nobody to hunt: it idles
+		if (!bomb_tgt) { if (time >= bomb_free) s *= 0.35; }      // nobody to hunt: it idles (not while it flies on as hit)
 		else
 		{
 			aim = Stick_Chest(bomb_tgt);
 			d = vlen(aim - o);
 			aim += bomb_tgt.velocity * (min(0.4, d / s) * 0.6);    // a little lead
 			want = normalize(aim - o);
-			if (d < 160) k *= 3;        // the last stretch: it turns in on them
+			k *= 1 + 2 * bound(0, (320 - d) / 240, 1);    // P2493: easing into the last stretch's harder turn (x3 by 80 units)
 			if (time >= bomb_seeck || bomb_ghost >= time)
 			{	// 20 a second, and every frame while it tunnels (it stops the moment it can see)
 				bomb_see = Bomb_Open(o, aim);
@@ -383,9 +433,35 @@ void(float dt) Bomb_Fly =
 			else bomb_wpat = 0;
 		}
 	}
+	// P2493: a wall ahead within 0.35 s is curved along, harder the nearer, instead of met and slid off.
+	// Not while it follows a waypoint (the way there is open by construction) or tunnels.
+	if (bomb_ghost < time) if (!bomb_wpat) if (vlen(v) > 1)
+	{
+		if (time >= bomb_aheadat)
+		{
+			bomb_aheadat = time + 0.05;
+			tracebox(o, bomb_mins, bomb_maxs, o + v * 0.35, MOVE_NOMONSTERS, bomb_e);
+			bomb_aheadf = (trace_startsolid || trace_fraction >= 1) ? 1 : trace_fraction;
+			bomb_aheadn = trace_plane_normal;
+		}
+		if (bomb_aheadf < 1)
+		{
+			n = bomb_aheadn;
+			if (time < bomb_free) bomb_free = time;     // flying on as hit ends at a wall
+			if (want * n < 0)
+			{	// along the wall: the wanted way's part along it, or the flight's when it was head on
+				steer = want - n * (want * n);
+				if (vlen(steer) < 0.2) { steer = normalize(v); steer = steer - n * (steer * n); }
+				if (vlen(steer) > 0.05) want = normalize(steer);
+			}
+			k = max(k, bound(0.5, cvar("bomb_turn"), 20) * (1 + 3 * (1 - bomb_aheadf)));
+		}
+	}
+	else bomb_aheadf = 1;
 	steer = want * s - v;           // as Reynolds: the change, capped, so a turn past 90 degrees brakes
 	k *= s * dt;
 	if (vlen(steer) > k) steer = normalize(steer) * k;
+	bomb_acc = (dt > 0) ? steer * (1 / dt) : '0 0 0';
 	v += steer;
 	left = dt;
 	if (bomb_ghost >= time) o += v * dt;
@@ -404,15 +480,18 @@ void(float dt) Bomb_Fly =
 		n = trace_plane_normal;
 		v = (v - n * (v * n)) * 0.85;
 		left *= 1 - trace_fraction;
+		if (time < bomb_free) bomb_free = time;
 	}
 	setorigin(bomb_e, o);
 	bomb_e.velocity = v;
+	if (cvar("bomb_debug") >= 2) print(sprintf("bomb: path %.3f %v %v %v\n", time - bomb_hitat, o, v, bomb_acc));    // P2493: every frame
 	if (cvar("bomb_debug")) if (time >= bomb_dbgat)
 	{
 		bomb_dbgat = time + 0.2;
 		print(strcat(sprintf("bomb: %.2f at %v speed %.0f/%.0f ", time - bomb_hitat, o, vlen(v), s),
-		      sprintf("target %s d %.0f open %g ghost %g wp %g\n", bomb_tgt.netname, bomb_tgt ? vlen(Stick_Chest(bomb_tgt) - o) : -1,
-		              bomb_tgt ? Bomb_Open(o, Stick_Chest(bomb_tgt)) : -1, bomb_ghost >= time, bomb_wpat > 0)));
+		      sprintf("target %s d %.0f open %g ghost %g wp %g ", bomb_tgt.netname, bomb_tgt ? vlen(Stick_Chest(bomb_tgt) - o) : -1,
+		              bomb_tgt ? Bomb_Open(o, Stick_Chest(bomb_tgt)) : -1, bomb_ghost >= time, bomb_wpat > 0),
+		      sprintf("lock %g free %g turn %.0f\n", bomb_lock != world, time < bomb_free, vlen(bomb_acc) / max(1, vlen(v)) * (180 / M_PI))));
 	}
 };
 
@@ -606,6 +685,7 @@ void(entity p) Bomb_Leave =
 	}
 	if (bomb_by == p) bomb_by = world;
 	if (bomb_tgt == p) { bomb_tgt = world; bomb_pick = 0; }
+	if (bomb_lock == p) bomb_lock = world;
 };
 
 // sv_cheats tests: `battle bomb` (state), `battle bombto <ent>` (serve it), `battle bombhit` (as a swing in reach)

@@ -1,5 +1,11 @@
 # BACKLOG.md
 
+## Bomb Surf flight after P2493 (20 Dec 2026)
+
+- bomb_cone (30) and bomb_free (1 s) are first guesses; Lex's play decides. A hit with no one in the cone that then finds the nearest player behind the hitter brakes and comes back (the steering's 180-degree turn), not an instant reversal.
+- The wall look-ahead is off while the bomb follows a waypoint (the way there is open by construction) or tunnels; a wall met then still slides it as before.
+- Arm: FTESurf-worktrees/items-1220-cc/tools/bomb.py + fixture_bomb.py (aim/free cases on surf_greatriver_xtreme_v4; bomb_debug 2 prints every frame, 3 the aim test per player).
+
 ## Hit sounds after P2488 (20 Dec 2026)
 
 - The cracks are synthesized (tools/stick_sounds.py) and tuned by spectrogram, not by ear: Lex's listen decides (lextest.md, audition-p2488 in items-1220-cc). A lobby whose csprogs reach players before the release's two wavs plays homerun.wav pitched as the crack would be.

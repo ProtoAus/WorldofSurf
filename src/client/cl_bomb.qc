@@ -9,6 +9,7 @@
 #define BOMB_SPARKS 12
 .float bomb_st, bomb_who, bomb_by, bomb_tgt, bomb_side, bomb_ghost, bomb_hits, bomb_spd, bomb_left, bomb_serve, bomb_rx, bomb_errat;
 .vector bomb_vel, bomb_err, bomb_loff;   // bomb_loff: a latched bomb's place on its victim's chest
+.vector bomb_acc;                       // P2493: its steering at the last state, units/s^2
 .float bomb_lok;                         // bomb_loff taken (it needs the victim's body)
 entity bomb_cur;                // this frame's bomb, world with none (Bomb_Frame)
 vector bomb_at, bomb_fw;        // where and which way it is drawn
@@ -87,9 +88,9 @@ vector(entity b) Bomb_Pos =
 		return c + b.bomb_loff;
 	}
 	if (b.bomb_st == BOMB_FLY)
-	{	// run on from the last state (20 Hz), not through a wall
+	{	// run on from the last state (20 Hz) along its curve (P2493), not through a wall
 		dt = bound(0, time - b.bomb_rx, 0.2);
-		c = b.origin + b.bomb_vel * dt;
+		c = b.origin + b.bomb_vel * dt + b.bomb_acc * (0.5 * dt * dt);
 		if (dt > 0.02) if (!b.bomb_ghost) { traceline(b.origin, c, MOVE_NOMONSTERS, world); c = trace_endpos; }
 		return c + b.bomb_err * pow(0.5, (time - b.bomb_errat) / 0.03);
 	}
@@ -114,6 +115,7 @@ void() Bomb_Net =
 	self.bomb_hits = readbyte();
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
 	self.bomb_vel_x = readshort(); self.bomb_vel_y = readshort(); self.bomb_vel_z = readshort();
+	self.bomb_acc_x = readshort() * 4; self.bomb_acc_y = readshort() * 4; self.bomb_acc_z = readshort() * 4;
 	self.bomb_spd = readshort();
 	self.bomb_left = readshort() * 0.001;
 	self.bomb_serve = readbyte() * 0.1;
@@ -126,6 +128,7 @@ void() Bomb_Net =
 	{	// the drawn path eases onto the new state instead of jumping, unless it bounced
 		self.bomb_err = was - self.origin;
 		self.bomb_errat = time;
+		if (cvar("bomb_debug")) print(sprintf("bomb: drawn %.1f off at the update\n", vlen(self.bomb_err)));
 		if (vlen(self.bomb_err) > max(160, self.bomb_spd * 0.12)) self.bomb_err = '0 0 0';
 	}
 };
@@ -430,7 +433,7 @@ void() Bomb_Draw3D =
 	bomb_at = c;
 	if (b.bomb_st == BOMB_FLY)
 	{
-		v = b.bomb_vel;
+		v = b.bomb_vel + b.bomb_acc * bound(0, time - b.bomb_rx, 0.2);
 		if (vlen(v) > 20) bomb_fw = normalize(v);
 	}
 	else if (b.bomb_st == BOMB_HELD)

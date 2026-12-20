@@ -1,6 +1,12 @@
 # lextest.md — things waiting on a human
 
 
+
+## P2493 — Bomb Surf: the bomb goes where you hit it (next lobby update)
+
+- On Bomb Surf, aim your swing at a player on the other team who is not the nearest one: the bomb should go to the one you aimed at. Aim at empty space: it should fly straight that way for about a second, then turn back for the nearest player.
+- Watch its flight: smooth curves, no sudden jerks, even at high speed after several hits? Swing while surfing fast: it should still go where you look. Too narrow or too wide an aim cone, or too short a straight flight? (bomb_cone 30, bomb_free 1 in lobby.cfg)
+
 ## P2492 — the stick's firecracker crack (next update)
 
 - Hit someone with the stick: a sharp, bright crack with a quick echo, like a firecracker? The lance should still knock deep and wooden. Alternatives to compare (whip, big, woody) are in FTESurf-worktrees/items-1220-cc/audition-p2492; any of them can replace it.

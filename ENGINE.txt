@@ -1202,7 +1202,8 @@ commit   d48182899cb4317e9eb972c7bc639a14a2577527
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2491
-patch    2492
+patch    2493
+# P2493: Bomb Surf: a hit sends the bomb along the aim and it follows the hunted player in that cone (bomb_cone), else flies on (bomb_free) before the nearest; wall look-ahead instead of slides; the client extrapolates with the sent steering (server and client QC; no engine change).
 # P2492: the stick's hit sound is a synthesized firecracker crack (ragman/crack_stick.wav, tools/stick_sounds.py crack_pop); the lance keeps crack_wood (client QC and audio only).
 # P2488: per-weapon hit sounds (ragman/crack_bat.wav, crack_wood.wav from tools/stick_sounds.py), louder and brighter farther out along the shaft; STICK_EV_HIT (66) to clients with _bat2 (game and audio only; no engine change).
 # P2485: the bat (19), wooden stick (18) and lance (20) are separate account items, each given or revoked on Admin > Accounts; lobbies and menus ask for 19/20 with `gear` (game, menu and service only; no engine change).
