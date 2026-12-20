@@ -538,7 +538,8 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	{
 		// The glove on the ramp side braces (RM_Skim); the other one holds.
 		hold = e.rm_carve ? (plane_y < 0 ? 1 : -1) * e.rm_brace : 0;
-		e.rm_hold += bound(-dt * 5, hold - e.rm_hold, dt * 5);
+		// P2532: 12/s, was 5/s: Battle Surf's short rides swapped sides before the glove got there (Lex, greatriver)
+		e.rm_hold += bound(-dt * 12, hold - e.rm_hold, dt * 12);
 		RM_SwingPose(e, pitch);
 		// Lower the seat as the weight transfers. The leg solver below
 		// still owns both soles, including on slopes and during a turn.

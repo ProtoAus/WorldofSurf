@@ -118,6 +118,12 @@
 ### P2522 The Ice aura covers what you hold and wear
 - The Ice aura now also glows around the knife, gun, portal gun, bat, stick or lance in your hand and around crowns, dunce caps and Santa hats.
 
+### P2531 More detailed Christmas snow
+- The snow on the ground in Christmas mode now has drifts, ripples and grain up close instead of a flat white wash. Far away it looks as before.
+
+### P2532 Your body reaches for the ramp with a bat in hand
+- With a bat, stick or lance in hand (Battle Surf), your body now plants its free hand on the ramp you ride in a fraction of a second, as it does with empty hands. Before, it often took longer than the ride.
+
 ## 0.2.2 2026-12-20
 
 ### P2502 Faster sun shadows on Vulkan

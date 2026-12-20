@@ -103,7 +103,8 @@ void(entity e, vector n) RM_Skim =
 	// Other props can release the left glove to brace. P2464: a stick moves
 	// to the glove off the ramp (rm_hold), so either side can brace. The
 	// boot is independent on both sides.
-	if (Stick_IsWeapon(e.rm_held)) weight *= bound(0, side * e.rm_hold, 1);
+	// P2532: the swap's progress toward its target (side * rm_brace), so the brace is not counted twice
+	if (Stick_IsWeapon(e.rm_held)) weight *= bound(0, side * e.rm_hold / max(e.rm_brace, 0.05), 1);
 	else if (e.rm_held && side < 0) weight = 0;
 	if (weight > 0)
 	{

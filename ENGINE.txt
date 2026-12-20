@@ -1194,7 +1194,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   0ab488a4d40ddfbcf8f30678afff038c73d4b63a
+commit   2ea491ddb6bc720b5b4c9bc8de8190a331044415
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1206,8 +1206,10 @@ commit   0ab488a4d40ddfbcf8f30678afff038c73d4b63a
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2521
-patch    2522
+tag      patch-2531
+patch    2532
+# P2532: with a bat, stick or lance in hand the body plants its glove on the ramp in about 0.16 s (was 0.47 s, longer than many Battle Surf rides): faster hand swap, weight against its target (client QC only). No engine pin, protocol or qcbuild change.
+# P2531: the Christmas floor snow gets close-range drifts, ripples and grain (GL and Vulkan; Vulkan's snow hash is precise, so no seams) (client engine). No qcbuild change.
 # P2522: the Ice aura's mask also draws what a wearer holds and wears (third-person knife, guns, portal gun, bat, stick, lance; crowns, dunce caps, Santa hats) (client QC only). No engine pin, protocol or qcbuild change.
 # P2521: a 2D polygon flush no longer rewinds the 3D polygon index count to a vertex count (stretched shapes between objects, e.g. a held and a dropped bat) (client engine). No qcbuild change.
 # P2520: the turn keys follow host_timescale in slow practice; the 'kt' journal record carries the scaled frame time (client engine). No qcbuild change.
