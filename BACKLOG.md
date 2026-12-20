@@ -5,7 +5,7 @@
 - Ownership is a 30 s lease refreshed by the social poll (sv_inventory.qc), as for P2445's stick: a revoke takes up to about half a minute to stop a draw, and a held stick is not dropped at once (the swing re-checks Stick_Allowed).
 - The native inventory smoke (tools/inventory_smoke.py) is still Windows-only. P2485's sandboxed Linux arm (dedicated server, mock backend, headless client; cases gear/legacy, new and old progs) is in FTESurf-worktrees/items-1220-cc/tools/inv.py; folding it into tools/ would give Linux a lobby inventory check.
 - An unowned lance is not shown in the grid (like the dunce cap); unowned stick and bat show "Story medal".
-- A rollback to a service before P2485 after the migration leaves account_gear unmirrored: stick changes made meanwhile need the bat given/revoked by hand after rolling forward (tools/backend-pending.md). A bat revoke on a stick owner takes effect in game only once every lobby runs P2485 progs (older lobbies keep "the stick brings the bat").
+- A rollback to a service before P2485 after the migration leaves account_gear unmirrored: operator stick gifts/revokes made meanwhile need the bat given/revoked by hand after rolling forward (medal-earned sticks heal on the next poll) (tools/backend-pending.md). A bat revoke on a stick owner takes effect in game only once every lobby runs P2485 progs (older lobbies keep "the stick brings the bat").
 
 ## Crash detection after P2481 (19 Dec 2026)
 - Fixtures are a raw .map lab (FTE terrain brushes) and surf_kitsune's walls: no ledge, corner or beam on a real Source map was driven. Falsifier: lextest P2481, or a rig on a Source map with a knee-high lip and a pillar corner (lexlist-1219-cc/crashdetect/rig/lab.py has the case format).
