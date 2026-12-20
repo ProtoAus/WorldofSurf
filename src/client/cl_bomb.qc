@@ -102,7 +102,7 @@ vector(entity b) Bomb_Pos =
 void(float steer) Bomb_Net =
 {
 	local vector was;
-	local float st, fly, was_who;
+	local float st, fly, was_who, was_fire, was_hits;
 	fly = (self.bomb_st == BOMB_FLY);
 	was = fly ? Bomb_Pos(self) : self.origin;
 	self.classname = "btl_bomb";
@@ -113,10 +113,13 @@ void(float steer) Bomb_Net =
 	self.bomb_tgt = readbyte();
 	self.bomb_side = readbyte();
 	self.bomb_ghost = (self.bomb_side & 4) != 0;
-	if ((self.bomb_side & 8) && !self.bomb_boost) { bomb_superat = time; bomb_superby = self.bomb_by; }   // P2494: it caught fire (the event may be lost)
+	was_fire = self.bomb_boost;
 	self.bomb_boost = (self.bomb_side & 8) != 0;
 	self.bomb_side = self.bomb_side & 3;
+	was_hits = self.bomb_hits;
 	self.bomb_hits = readbyte();
+	// P2494: it caught fire, or a new hit on fire (an off update between two may be lost, the event too)
+	if (self.bomb_boost) if (!was_fire || self.bomb_hits != was_hits) { bomb_superat = time; bomb_superby = self.bomb_by; }
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
 	self.bomb_vel_x = readshort(); self.bomb_vel_y = readshort(); self.bomb_vel_z = readshort();
 	self.bomb_acc = '0 0 0';
@@ -134,7 +137,7 @@ void(float steer) Bomb_Net =
 		self.bomb_err = was - self.origin;
 		self.bomb_errat = time;
 		if (cvar("bomb_debug")) print(sprintf("bomb: drawn %.1f off at the update\n", vlen(self.bomb_err)));
-		if (vlen(self.bomb_err) > max(160, self.bomb_spd * (self.bomb_boost ? 1.5 : 1) * 0.12)) self.bomb_err = '0 0 0';
+		if (vlen(self.bomb_err) > max(160, vlen(self.bomb_vel) * 0.12)) self.bomb_err = '0 0 0';
 	}
 };
 
@@ -156,7 +159,7 @@ float(entity b) Bomb_Gap =
 		k = bound(0, (b.bomb_left - (time - b.bomb_rx)) / max(1, b.bomb_serve), 1);
 		return 0.09 + 0.55 * k;
 	}
-	k = 0.75 * pow(800 / max(300, b.bomb_spd * (b.bomb_boost ? 1.5 : 1)), 1.7);
+	k = 0.75 * pow(800 / max(300, (b.bomb_st == BOMB_FLY) ? vlen(b.bomb_vel) : b.bomb_spd), 1.7);
 	if (b.bomb_tgt)
 	{	// closing in: quicker still
 		c = Bomb_Chest(b.bomb_tgt);

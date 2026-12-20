@@ -303,7 +303,7 @@ void(entity p) Bomb_Hit =
 	Stick_Cue(p, p, at);
 	Battle_Send(BTL_EV_BOMB, super ? BOMB_EV_SUPER : BOMB_EV_HIT, num_for_edict(p), min(bomb_hits, 255), at, FALSE);
 	if (cvar("developer") >= 2) print(sprintf("bomb: %s hit it%s, %g hits, %.0f u/s, pitch %.0f, follows %s\n", p.netname, super ? " (SUPER)" : "", bomb_hits,
-	                                          bomb_spd * (super ? Bomb_Super() : 1), ang_x, bomb_lock ? bomb_lock.netname : "(no one in line)"));
+	                                          vlen(bomb_e.velocity), ang_x, bomb_lock ? bomb_lock.netname : "(no one in line)"));
 };
 
 float(entity p) Bomb_Huntable =
@@ -674,8 +674,8 @@ void(entity p) Bomb_SwingCheck =
 	if (bomb_side) if (p.btl_team != bomb_side)
 	{	// P2494: the side that sent it may hit it once a turn, in the air in a round: the super hit
 		if (bomb_boost) { Bomb_HBNote(p, HB_SW_USED, c, w); return; }
-		// a click from before this flight (a teammate's return a moment ago) is not one
-		if (bomb_st != BOMB_FLY || btl_state != BTL_LIVE || p.bomb_swingat <= bomb_hitat) { Bomb_HBNote(p, HB_SW_SIDE, c, w); return; }
+		// a click from before this flight could be seen (a teammate's return a moment ago) is not one
+		if (bomb_st != BOMB_FLY || btl_state != BTL_LIVE || p.bomb_swingat <= bomb_hitat + Bomb_Lag(p)) { Bomb_HBNote(p, HB_SW_SIDE, c, w); return; }
 	}
 	if (p == bomb_by && time < bomb_straight) { Bomb_HBNote(p, HB_SW_OWN, c, w); return; }      // the swing that sent it
 	r = bound(40, cvar("bomb_reach"), 200);
@@ -688,7 +688,7 @@ void(entity p) Bomb_SwingCheck =
 	}
 	else if (vlen(w - c) > r)
 	{
-		if (vlen(w - c) > max(r * 2, r + vlen(bomb_e.velocity) * lag)) { Bomb_HBNote(p, HB_SW_FAR, c, w); return; }     // where a pass-by could have been
+		if (vlen(w - c) > max(r * 2, min(r + vlen(bomb_e.velocity) * lag, r + 400))) { Bomb_HBNote(p, HB_SW_FAR, c, w); return; }     // a pass-by, within 400 past reach
 		w2 = Bomb_At(time - lag);
 		if (vlen(w2 - c) > r) { Bomb_HBNote(p, HB_SW_FAR, c, w2); return; }
 		w = w2;
