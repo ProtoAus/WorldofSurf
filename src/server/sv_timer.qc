@@ -12571,11 +12571,11 @@ void(entity e) SV_TimerRestamp =
 };
 
 // Only real placements invalidate an in-flight movement profile.
+void(entity e) SV_TimerRestampHeld = { SV_MonolithB4Reset(e); SV_TimerRestamp(e); };     // every tick, not a placement
 void(entity e) SV_TimerWarped =
 {
-	e.btl_warps += 1;               // P2493 (sv_bomb.qc bomb_lock)
-	SV_MonolithB4Reset(e);
-	SV_TimerRestamp(e);
+	e.btl_warps += 1;               // P2493: real placements only (sv_bomb.qc bomb_lock)
+	SV_TimerRestampHeld(e);
 };
 
 /*
@@ -18457,7 +18457,7 @@ void(entity e) SV_TimerFrame =
 	// part file under the copy that is writing it (sv_resume.qc).
 	if (e.run_ms_phase)
 	{
-		SV_TimerWarped(e);
+		SV_TimerRestampHeld(e);
 		SV_ZoneFilterSnap(e);       // P2364: every packet boundary, early returns too
 		return;
 	}
@@ -18465,7 +18465,7 @@ void(entity e) SV_TimerFrame =
 	if (btl_on)
 	{
 		if (e.run_t_state) SV_TimerVoid(e, "battle");
-		SV_TimerWarped(e);
+		SV_TimerRestampHeld(e);
 		SV_ZoneFilterSnap(e);
 		return;
 	}

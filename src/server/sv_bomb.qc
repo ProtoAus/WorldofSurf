@@ -38,7 +38,7 @@ float bomb_seeat;               // when it last had a clear line to its target
 vector bomb_been[8];            // its recent waypoints, not to go back to
 entity bomb_lock;               // P2493: the player in the direction it was hit, followed while huntable and not warped
 float bomb_lockwarps;           // their btl_warps when locked
-float bomb_free;                // P2493: no one there: it flies on as hit until this (or a wall), then hunts the nearest
+float bomb_free;                // P2493: no one there: it flies on as hit until this (or a wall it touches), then hunts the nearest
 vector bomb_acc;                // P2493: this frame's steering, units/s^2: the client draws the curve with it
 float bomb_aheadat, bomb_aheadf;  // P2493: the wall look-ahead, 20 a second (trace budget, as bomb_see): when, how far (1 clear)
 vector bomb_aheadn;
@@ -452,6 +452,11 @@ void(float dt) Bomb_Fly =
 	// Not past a target it can see (the floor or wall behind them), on a waypoint (the way there is
 	// open by construction), or while it tunnels.
 	ahead = ((bomb_ghost < time) && !bomb_wpat && (vlen(v) > 1));
+	if (time < bomb_straight) if (bomb_tgt == bomb_lock) if (bomb_lock)
+	{	// the straight phase: Bomb_Aimed just found the locked one in line
+		d = vlen(Stick_Chest(bomb_lock) - o);
+		see = TRUE;
+	}
 	if (ahead)
 	{
 		if (time >= bomb_aheadat)

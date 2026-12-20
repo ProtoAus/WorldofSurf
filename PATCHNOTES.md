@@ -22,7 +22,7 @@
 ## next
 
 ### P2493 Bomb Surf: the bomb goes where you hit it
-- The bomb flies off the way you hit it. If someone on the other team is in that direction, it follows them; if no one is, it keeps going that way for a second (or until a wall) before it hunts the nearest player.
+- The bomb flies off the way you hit it. If someone on the other team is in that direction, it follows them; if no one is, it keeps going that way for about a second, curving along any wall, before it hunts the nearest player.
 - It turns in smooth curves, sharper only as it closes in or to get round a wall, and your screen draws it along its curve between updates, so its flight looks smooth.
 - Swinging on the move no longer knocks it sideways: your speed adds power, but it still goes where you aimed.
 
