@@ -508,6 +508,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_battle_spin", "Battle Surf: knocked out, your camera circles the player you watch at this many degrees a second. 0 holds still; changing the camera mode stops it.");
 	cvar_setdescription("hud_battle_inset", "Battle Surf: at the end of a round, the last knockout in a small camera on the right. 0 off, 1 on.");
 	cvar_setdescription("hud_hitboxes", "1 draws what the bat and the bomb test against: players' boxes and the bat's body capsules, each bat swing as the server swept it (and a hit's point), the baseball and bomb boxes, where the bomb reaches a player, your bomb reach, and your last swing at the bomb's verdict. The command hitboxes toggles it.");
+	cvar_setdescription("hud_bomb_aura", "Bomb Surf: a glow round the bomb in the colour of the side it hunts, seen through walls. 0 shows the old ring instead.");
 	cvar_setdescription("bomb_test_swing", "Tests only (needs sv_cheats): an ideal Bomb Surf player that swings when the bomb as drawn will reach it in this many seconds, and serves at once. 0 is off.");
 	cvar_setdescription("hud_battle_inset_aa", "Battle Surf's final knockout camera: 2 draws it at twice the size and shrinks it, smoothing its edges; 1 off.");
 	cvar_setdescription("cl_baseball_style", "Battle Surf's baseball: 0 a 3D ball with its seam all the way round, 1 a flat cartoon ball facing you.");

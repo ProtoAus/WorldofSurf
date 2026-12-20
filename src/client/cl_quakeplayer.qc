@@ -606,7 +606,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	local string step, snow;
 	model = e.rm_tail ? rm_tail_mi : qp_mi;
 	if (e.modelindex != model) setmodelindex(e, model);
-	e.skin = qp_ragman ? RM_Paint(e.colormap) : 0;
+	e.skin = qp_ragman ? RM_Paint(Battle_OwnerSlot1(e)) : 0;
 	if (qp_ragman && rm_eyes)
 	{
 		if (!reset && cltime < e.rm_zap_until) e.skin += RM_ZAP;
@@ -1214,7 +1214,8 @@ void(float failed, float batted) QP_StartDoll =
 		qp_dolls += 1;
 		return;
 	}
-	qp_doll.colormap = player_localnum + 1;
+	qp_doll.colormap = Battle_Colormap(player_localnum + 1);     // P2529
+	qp_doll.btl_cmslot = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
 	qp_doll.skin = RM_CrashSkin(qp_ragman, qp_skin);
@@ -1998,7 +1999,8 @@ float() QP_GhostView =
 	qp_self.alpha *= bound(0, (qp_livecamera_dist - 32) / 40, 1);
 	if (qp_self.alpha > 0)
 	{
-		qp_self.colormap = player_localnum + 1;
+		qp_self.colormap = Battle_Colormap(player_localnum + 1);     // P2529
+		qp_self.btl_cmslot = player_localnum + 1;
 		qp_self.renderflags = QP_SWAPCOLORS | RF_EXTERNALMODEL;
 		qp_self.rm_riding = FALSE;
 		QP_Pose(qp_self, eye - '0 0 54' * qp_rmstand, look, FALSE, FALSE, FALSE, FALSE);
@@ -2118,10 +2120,14 @@ void(float liveview) QP_SelfFrame =
 		QP_ReadShot(qp_self, seq * 8 + (wev & 7), weapon);
 	}
 	qp_selfstat = wev;
+	// P2526 (Lex: floating in the air in third person): a Battle/Bomb Surf spectator or knocked-out player is held
+	// where their body was (a spawn above the floor, mid-air): they have no body to show
+	if (btl_on) if (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum)) return;
 	ang = getproperty(VF_CL_VIEWANGLES);
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(pmove_org, duck);
-	qp_self.colormap = player_localnum + 1;
+	qp_self.colormap = Battle_Colormap(player_localnum + 1);     // P2529
+	qp_self.btl_cmslot = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
 	RM_Flight(qp_self, !qp_house && getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP);
 	qp_self.rm_riding = (!qp_self.rm_tail && getstatf(STAT_FS_RAMPCONTACT));

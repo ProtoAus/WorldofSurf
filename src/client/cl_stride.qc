@@ -343,7 +343,7 @@ void(entity e, float strength) RM_Breathe =
 	local float rise, sway, phase, skel;
 	if (strength <= 0) return;
 	skel = e.skeletonindex;
-	phase = cltime * 1.54 + e.colormap * 2.4;
+	phase = cltime * 1.54 + Battle_OwnerSlot1(e) * 2.4;
 	rise = sin(phase) * strength;
 	sway = sin(phase * 0.53) * strength;
 	makevectors([-0.68 * rise, 0, 0.55 * sway]);
@@ -402,7 +402,7 @@ void(entity e, float low) RM_GhostTail =
 	early = [e.rm_flow*f, e.rm_flow*l, e.rm_flow_z];
 	late = [e.rm_lag*f, e.rm_lag*l, e.rm_lag_z];
 	rest = 1 - bound(0, vlen(early) * 2, 1);
-	breath = sin(2.1 * cltime + e.colormap);
+	breath = sin(2.1 * cltime + Battle_OwnerSlot1(e));
 	prev = '0 0 0';
 	for (i = 1; i <= 6; i += 1)
 	{
@@ -420,7 +420,7 @@ void(entity e, float low) RM_GhostTail =
 	}
 	makevectors([10 * early_x + 2 * breath, 0, -9 * early_y]);
 	skel_postmul_bone(skel, qp_spine, '0 0 0');
-	t = cltime + e.colormap * 1.7;
+	t = cltime + Battle_OwnerSlot1(e) * 1.7;
 	makevectors([-5 * early_x - 10 * early_z + 3 * breath, rest * 18 * sin(t * 0.82), 4 * rest * sin(t)]);
 	skel_postmul_bone(skel, rm_neck, '0 0 0');
 	for (i = 0; i < 2; i += 1)

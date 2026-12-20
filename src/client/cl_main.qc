@@ -2647,6 +2647,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Stick_SoundFrame();             // P2488: after every camera setter (TASOptViz_Cam, Tour_ChampCam): the listener is this view
 	renderscene();
 	if (!worldonly) Inv_GlowPass(TRUE); // reconstruct with the scene's actual projection
+	if (!worldonly) Bomb_GlowPass();     // P2530: the bomb's own aura, through walls
 	if (pg_keepnear) setproperty(VF_MINDIST, pg_keepnear);
 	TASOptViz_AfterScene();         // P1449: tas_viz_cam's near plane back
 	if (!worldonly)

@@ -400,6 +400,9 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define BTL_MAXBALLS 3
 // The toss rises from the off hand under its own gravity, in the owner's frame, from Stick_Chest.
 // Descending through BTL_SWEET +- BTL_WINDOW at the bat's contact (click + BTL_CONTACT) is a hit.
+// P2527: what a baseball's traces hit: the world, windows and, of the clips, the monster bit a Source grate carries
+// (hl2_contents_remap: grate = PLAYERCLIP|MONSTERCLIP; a player clip alone, the surf maps' invisible walls, is not hit)
+#define BTL_BALLMASK (CONTENTBIT_SOLID | 0x00000002i | CONTENTBIT_MONSTERCLIP)
 #define BTL_TOSS_VZ 250
 #define BTL_TOSS_G 900
 #define BTL_TOSS_LIFE 0.9

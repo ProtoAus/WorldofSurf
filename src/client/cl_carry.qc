@@ -87,13 +87,13 @@ void(entity e, float visible) RM_Equip =
 	e.rm_support = e.rm_propmi = 0;
 	last = e.rm_held;
 	e.rm_held = 0;
-	if (!visible || e.rm_tail || !e.colormap || !cvar("cl_ragdoll_gear"))
+	if (!visible || e.rm_tail || !Battle_OwnerSlot1(e) || !cvar("cl_ragdoll_gear"))
 	{
 		e.rm_holdwire = e.rm_reloadat = e.rm_flash = e.rm_threadat = 0;
 		return;
 	}
 	localbody = (e == qp_self || e == qp_ghost);
-	held = stof(getplayerkeyvalue(e.colormap - 1, "*held"));
+	held = stof(getplayerkeyvalue(Battle_OwnerSlot1(e) - 1, "*held"));     // P2529: not .colormap (a side's colours in battle)
 	w = held & 63;
 	if (localbody) w = getstatf(STAT_ACTIVEWEAPON);
 	if (last != w) e.rm_reloadat = e.rm_flash = e.rm_threadat = 0;

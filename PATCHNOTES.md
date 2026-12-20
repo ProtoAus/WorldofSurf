@@ -21,6 +21,32 @@
 
 ## next
 
+### P2530 The bomb glows through walls
+- Bomb Surf's bomb now has a glow round its shape in the colour of the side it hunts, seen through walls like the Ice aura, instead of the ring. hud_bomb_aura 0 brings the ring back.
+
+### P2529 Team colours in Battle Surf
+- In Battle Surf and Bomb Surf every player model now wears its side's red or blue, whatever colours its owner picked.
+
+### P2528 Battle Surf and Bomb Surf play on greatriver
+- The Battle Surf and Bomb Surf lobbies now play surf_greatriver_xtreme_v4 only.
+
+### P2527 Baseballs stop on grates
+- A baseball no longer falls through grates, such as the one at greatriver's spawn.
+
+### P2526 No floating body for Battle Surf spectators
+- In Battle Surf a spectator or a knocked-out player no longer shows a body. In third person you could see yourself floating where you were held.
+- hitboxes now shows your own boxes in third person.
+
+### P2525 Hard landings make you dizzy
+- In Battle Surf a landing that would kill you in Counter-Strike: Source from full health (about 1000 u/s, a drop of roughly 625 units) leaves you dizzy where you land. battle_falldizzy sets the speed; 0 turns it off.
+
+### P2524 A bigger, brighter baseball with a trail
+- Baseballs are a fifth bigger and almost fullbright, and a fast one leaves a faint short trail.
+
+### P2523 Battle Surf board and HUD touch-ups
+- The TAB board's text now draws at the font's own sizes (some of it looked stretched), with bigger names and title, and a BALL column: the players your baseballs made dizzy.
+- The warm-up label sits in the middle of its box, the team picker is compact, and the control hints in the middle of the screen are gone.
+
 ### P2505 Battle Surf's river map runs fast with water on
 - surf_greatriver_xtreme_v4's water reflected and refracted the whole scene separately for every water surface in view, up to 88 times a frame: 14 to 62 fps on a fast PC. It now shares one capture as other maps' water does: about 500 to 830 fps.
 - Maps whose water is made of brush entities no longer draw that water when none of it is on screen. The slower frames were also what made clicks and mouse moves feel late there.

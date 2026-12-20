@@ -17,6 +17,8 @@
   P2486: a map in lobby_bomb_maps (or sv_battle 2) plays Bomb Surf on the same rounds (sv_bomb.qc).
 */
 .float btl_knocks, btl_deaths, btl_balls, btl_back, btl_vw, btl_specat, btl_lastalt, btl_whackat;
+.float btl_bhits;                       // P2523: players your baseballs made dizzy (*bh)
+.float btl_airvz, btl_airwarps;         // P2525: the last fall speed in the air, and the warps it was measured over
 .float btl_fallt;
 .vector btl_fallvel;
 .entity btl_toss;               // the player's ball in the air off the hand
@@ -47,6 +49,7 @@ void() Battle_Cvars =
 	registercvar("battle_ballspawns", "6");     // loose balls left around the map each round
 	registercvar("battle_dizzy", "3");
 	registercvar("battle_knock", "300");        // P2511: a ball's knock on a player in the air (u/s)
+	registercvar("battle_falldizzy", "1000");   // P2525: landing faster than this (u/s down) dizzies; 0 off
 	registercvar("battle_warmko", "3");         // warm-up (one side empty): back in after this
 	registercvar("battle_return", "180");
 	Bomb_Cvars();
@@ -109,11 +112,12 @@ void(entity p) Battle_Pub =
 	forceinfokey(p, "*bd", p.btl_deaths ? ftos(p.btl_deaths) : "");
 	forceinfokey(p, "*bdz", p.btl_dizzy > time ? sprintf("%.2f", p.btl_dizzy) : "");
 	forceinfokey(p, "*bb", p.btl_balls ? ftos(p.btl_balls) : "");
+	forceinfokey(p, "*bh", p.btl_bhits ? ftos(p.btl_bhits) : "");
 };
 
 void(entity p) Battle_Clear =
 {
-	p.btl_team = p.btl_out = p.btl_hold = p.btl_dizzy = p.btl_knocks = p.btl_deaths = p.btl_balls = 0;
+	p.btl_team = p.btl_out = p.btl_hold = p.btl_dizzy = p.btl_knocks = p.btl_deaths = p.btl_balls = p.btl_bhits = 0;
 	p.btl_back = p.btl_vw = p.btl_specat = p.btl_lastalt = p.btl_whackat = p.btl_fallt = 0;
 	p.btl_fallvel = '0 0 0';
 	p.btl_toss = world;
@@ -344,6 +348,7 @@ entity(entity owner, float st, vector org, vector vel) Battle_BallNew =
 	b.classname = "btl_ball";
 	b.solid = SOLID_NOT;
 	b.movetype = MOVETYPE_NONE;
+	b.hitcontentsmaski = BTL_BALLMASK;      // P2527: grates (CONTENTBIT_MONSTERCLIP) stop it, players' clips do not
 	setsize(b, '-3 -3 -3', '3 3 3');
 	setorigin(b, org);
 	b.velocity = vel;
@@ -486,6 +491,7 @@ void(entity b, float dt) Battle_BallFly =
 				bounced = TRUE;
 				if (Battle_Dizzy(hit, b.btl_bowner, v))
 				{
+					if (b.btl_bowner) { b.btl_bowner.btl_bhits += 1; Battle_Pub(b.btl_bowner); }      // P2523: the board's ball knocks
 					Battle_Send(BTL_EV_BALL, BTL_BALL_DIZZY, b.btl_bowner ? num_for_edict(b.btl_bowner) : 0, num_for_edict(hit), a, FALSE);
 					Stick_Cue(b.btl_bowner ? b.btl_bowner : hit, hit, a);
 				}
@@ -1068,6 +1074,13 @@ float(entity p, string c, float argc) Battle_Command =
 			if (e) e.btl_hot = time + 4;
 			Battle_Tell(p, sprintf("ballat: %s %g units away", t.classname, bd));
 		}
+		else if (Battle_Is(a, "fallme") && cvar("sv_cheats") && Battle_Alive(p))
+		{	// tests (P2525): a fall onto the floor under you at this speed
+			setorigin(p, p.origin + '0 0 24');
+			p.flags = p.flags - (p.flags & FL_ONGROUND);
+			p.velocity = [0, 0, -stof(argv(2))];
+			p.btl_airvz = p.velocity_z;
+		}
 		else if (Battle_Is(a, "ballme") && cvar("sv_cheats") && Battle_Alive(p))
 		{	// tests (P2511): the first standing enemy's hot ball at you from 120 units in front
 			for (t = nextent(world); t; t = nextent(t))
@@ -1259,6 +1272,22 @@ void() Battle_Frame =
 			continue;
 		}
 		if (p.run_sp_phase) SV_SpecRelease(p, "battle");     // standing players do not watch
+		// P2525 (Lex): a landing that would kill in CS:S from full health (battle_falldizzy u/s down, ~625 units of
+		// drop at 800 gravity) leaves you dizzy where you land. Only on a floor (a surf ramp takes the speed), not across a warp.
+		if (!p.btl_hold)
+		{
+			if (p.btl_airwarps != p.btl_warps) { p.btl_airwarps = p.btl_warps; p.btl_airvz = 0; }
+			if (!(p.flags & FL_ONGROUND)) p.btl_airvz = p.velocity_z;
+			else
+			{
+				if (!btl_bomb) if (cvar("battle_falldizzy") > 0) if (p.btl_airvz < -cvar("battle_falldizzy"))
+				{
+					if (cvar("developer") >= 2) print(sprintf("battle: %s landed at %.0f u/s\n", p.netname, -p.btl_airvz));
+					Battle_Dizzy(p, world, '0 0 0');
+				}
+				p.btl_airvz = 0;
+			}
+		}
 		if (p.btl_dizzy)
 		{
 			if (time >= p.btl_dizzy)

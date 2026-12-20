@@ -175,6 +175,10 @@ void() Battle_BallNet =
 	}
 };
 
+// P2527: the pass entity of this file's ball traces, carrying the ball's contents mask (grates stop it).
+entity btl_probe;
+entity() Battle_Probe = { if (!btl_probe) { btl_probe = spawn(); btl_probe.hitcontentsmaski = BTL_BALLMASK; } return btl_probe; };
+
 // As the server's Battle_TossPos, on this client's view of the owner (yours predicted).
 // sv_battle.qc Battle_BallFly's flight, t on: its gravity, its bounces off the world, its rest (not bodies:
 // those are the server's to say). Steps of 0.05 s, each its exact arc.
@@ -191,8 +195,8 @@ vector(vector o, vector v, float t) Battle_BallRun =
 		left = 1;
 		for (j = 0; j < 3; j += 1)
 		{
-			tracebox(o, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, world);
-			if (trace_startsolid) traceline(o, e, MOVE_NOMONSTERS, world);     // grazing at the start: the point's path
+			tracebox(o, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, Battle_Probe());
+			if (trace_startsolid) traceline(o, e, MOVE_NOMONSTERS, Battle_Probe());     // grazing at the start: the point's path
 			if (trace_startsolid) { o = e; break; }
 			o = trace_endpos;
 			if (trace_fraction >= 1) break;
@@ -245,7 +249,7 @@ vector(entity b) Battle_BallPos =
 		}
 		off = Battle_Toss(age);
 		makevectors([0, yaw, 0]);
-		traceline(chest, chest + v_forward * off_x + v_right * off_y + v_up * off_z, MOVE_NOMONSTERS, world);
+		traceline(chest, chest + v_forward * off_x + v_right * off_y + v_up * off_z, MOVE_NOMONSTERS, Battle_Probe());
 		return trace_endpos;    // P2513: not into the floor before the server's drop arrives
 	}
 	if (b.btl_bst == 2)
@@ -294,7 +298,7 @@ void() Battle_LocalTossStep =
 	p = Battle_LocalToss(age);
 	if (btl_ldprevok) if (vlen(p - btl_ldprev) < 256)
 	{
-		tracebox(btl_ldprev, '-3 -3 -3', '3 3 3', p, MOVE_NOMONSTERS, world);
+		tracebox(btl_ldprev, '-3 -3 -3', '3 3 3', p, MOVE_NOMONSTERS, Battle_Probe());
 		if (!trace_startsolid) if (trace_fraction < 1) { Battle_LocalDrop(trace_endpos, age); return; }
 	}
 	btl_ldprev = p;
@@ -422,8 +426,8 @@ void(vector c, float r, float spin, float a, float fl) Battle_DrawBall3D =
 		d2 = Battle_SphereDir(la + 30, lo + 30);
 		d3 = Battle_SphereDir(la + 30, lo);
 		n = normalize(d0 + d1 + d2 + d3);
-		sh = 0.5 + 0.5 * max(0, n * lt);
-		col = '1 0.96 0.88' * sh;
+		sh = 0.86 + 0.14 * max(0, n * lt);     // P2524: almost fullbright
+		col = '1 0.97 0.9' * sh;
 		Battle_Quad2(m, fl, c + d0 * r, c + d1 * r, c + d2 * r, c + d3 * r, col, a);
 	}
 	makevectors([35, spin, spin * 0.5]);
@@ -436,8 +440,8 @@ void(vector c, float r, float spin, float a, float fl) Battle_DrawBall3D =
 		b0 = normalize(crossproduct(s1 - s0, s0)) * (r * 0.07);     // the band's width, across the curve on the surface
 		t0 = c + s0 * (r * 1.015);
 		t1 = c + s1 * (r * 1.015);
-		sh = 0.55 + 0.45 * max(0, s0 * lt);
-		Battle_Quad2(m, fl, t0 - b0, t0 + b0, t1 + b0, t1 - b0, '0.86 0.1 0.08' * sh, a);
+		sh = 0.86 + 0.14 * max(0, s0 * lt);
+		Battle_Quad2(m, fl, t0 - b0, t0 + b0, t1 + b0, t1 - b0, '0.95 0.12 0.08' * sh, a);
 	}
 };
 
@@ -461,7 +465,7 @@ void(vector c, float r, float spin, float a, float fl) Battle_DrawBallFlat =
 			t = ((k % 2) ? 19 - i : i) * 0.314159;
 			p = rt * cos(t) + up * sin(t);
 			if (k < 2) { R_PolygonVertex(c + p * (r * 1.14), '0 0 0', '0.12 0.06 0.05', a); continue; }
-			col = '1 0.96 0.88' * ((cos(t) * -0.5 + sin(t) * 0.85 > 0.2) ? 1 : 0.8);      // lit from the top left
+			col = '1 0.97 0.9' * ((cos(t) * -0.5 + sin(t) * 0.85 > 0.2) ? 1 : 0.92);      // lit from the top left (P2524: barely)
 			R_PolygonVertex(c - v_forward * 0.05 + p * r, '0 0 0', col, a);
 		}
 		R_EndPolygon();
@@ -490,8 +494,35 @@ void(vector c, float r, float spin, float a, float fp = FALSE) Battle_DrawBall =
 	local float fl;
 	fl = DRAWFLAG_TWOSIDED | (fp ? DRAWFLAG_VIEWMODEL : 0);
 	if (!fp) if (btl_cballn < BTL_RFL) { btl_cball[btl_cballn] = c; btl_cballn += 1; }     // P2514: for the replay
+	r *= 1.2;       // P2524 (Lex): a fifth bigger, to be seen
 	if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, spin, a, fl);
 	else Battle_DrawBall3D(c, r, spin, a, fl);
+};
+
+// P2524 (Lex): a faint short streak behind a fast ball, its own width at the ball tapering to nothing, fading in
+// from 500 u/s; blended (it is see-through), camera-facing, both windings.
+void(vector c, vector v) Battle_DrawTrail =
+{
+	local float spd, a, len;
+	local vector dir, side, tail, cr;
+	spd = vlen(v);
+	a = bound(0, (spd - 500) / 700, 1) * 0.35;
+	if (a <= 0.01) return;
+	dir = v * (1 / spd);
+	len = min(spd * 0.05, 80);
+	tail = c - dir * len;
+	side = crossproduct(dir, c - getproperty(VF_ORIGIN));
+	if (vlen(side) < 0.001) return;
+	side = normalize(side) * 2.6;      // the ball's radius (its 3.1 drawn, less the taper's start)
+	cr = '1 0.97 0.9';
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(c - side, '0 0 0', cr, a); R_PolygonVertex(c + side, '0 0 0', cr, a);
+	R_PolygonVertex(tail, '0 0 0', cr, 0);
+	R_EndPolygon();
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(tail, '0 0 0', cr, 0); R_PolygonVertex(c + side, '0 0 0', cr, a);
+	R_PolygonVertex(c - side, '0 0 0', cr, a);
+	R_EndPolygon();
 };
 
 // Every ball in the world, and the one in your off hand. Before renderscene: the polygons queue
@@ -508,12 +539,14 @@ void() Battle_Draw3D =
 		if (!b.btl_bst) continue;
 		if (b.btl_bown == player_localnum + 1) if (b.btl_bst == 1 || (b.btl_bst == 2 && btl_pw)) if (btl_ltoss || btl_pw || btl_ld) continue;   // P2498: yours is drawn from your clicks
 		spin = (b.btl_bst == 3) ? 0 : (time - b.btl_brx + b.btl_bage) * 900;
-		Battle_DrawBall(Battle_BallPos(b), 2.6, spin, 1);
+		o = Battle_BallPos(b);
+		Battle_DrawBall(o, 2.6, spin, 1);
+		if (b.btl_bst == 2) Battle_DrawTrail(o, b.btl_bvel - '0 0 640' * (bound(0, time - b.btl_brx, 0.25) + b.btl_blead));   // P2524
 	}
 	Battle_LocalTossStep();
 	if (btl_ltoss) Battle_DrawBall(Battle_LocalToss(time - btl_ltoss), 2.6, (time - btl_ltoss) * 900, 1);
 	if (btl_ld) Battle_DrawBall(Battle_LdPos(), 2.6, (time - btl_ldat) * 900, 1);
-	if (btl_pw) Battle_DrawBall(Battle_PwPos(), 2.6, (time - btl_pwat) * 900, 1);
+	if (btl_pw) { o = Battle_PwPos(); Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1); Battle_DrawTrail(o, btl_pwvel - '0 0 640' * (time - btl_pwat)); }
 	n = player_localnum;
 	if (Spec_Active() || hud_external_view || !Battle_TeamOf(n) || Battle_OutOf(n) || Battle_DizzyLeft(n) > 0) return;
 	if (Battle_BallsOf(n) < 1 || btl_tossup[n + 1] || !cvar("cl_viewweapon")) return;
@@ -525,7 +558,7 @@ void() Battle_Draw3D =
 };
 
 // ---- dizzy bodies -----------------------------------------------------------------------------------
-float(entity e) Battle_BodyHidden = { if (!btl_on) return FALSE; return Battle_OutOf(e.pb_slot - 1); };
+float(entity e) Battle_BodyHidden = { if (!btl_on) return FALSE; return (Battle_OutOf(e.pb_slot - 1) || !Battle_TeamOf(e.pb_slot - 1)); };     // P2526: spectators too
 
 // The seat eases in once a dizzy body is on the floor and out as it stands.
 float(entity e, float slot0, float grounded) Battle_SitBlend =
@@ -1068,7 +1101,8 @@ void(vector scr, float sc) Battle_TopBar =
 	local string s;
 	local vector col;
 	sc = Battle_UiScale(scr);
-	px = Font_Px(13 * sc);
+	Font_Set(ui_font_display);      // P2523: sizes taken in the font they are drawn in (Font_Px snaps to its own)
+	px = Font_Px(15 * sc);
 	big = Font_Px(22 * sc);
 	h = ceil(32 * sc); y = ceil(6 * sc); gap = ceil(3 * sc);
 	x0 = floor(scr_x * 0.5);
@@ -1076,11 +1110,9 @@ void(vector scr, float sc) Battle_TopBar =
 	if (btl_state == BTL_WAIT) s = "WARM-UP";
 	else if (btl_state == BTL_END) s = "ROUND OVER";
 	else s = Time_Clock(ceil(left));
-	Font_Set(ui_font_display);
-	w = max(ceil(78 * sc), ceil(stringwidth(s, TRUE, [Font_Px(px), Font_Px(px)]) + px * 1.2));     // the words fit (HUD_TextC sizes by Font_Px)
+	w = max(ceil(78 * sc), ceil(stringwidth(s, TRUE, [px, px]) + px * 1.4));     // the words fit their box
 	_sui_round_draw([x0 - w * 0.5, y], [w, h], 6 * sc, '0 0 0', 0.6);
 	col = (btl_state == BTL_LIVE && left < 30 && floor(cltime * 2) % 2) ? '1 0.35 0.3' : '1 1 1';
-	Font_Set(ui_font_display);
 	if (btl_state == BTL_LIVE || btl_state == BTL_FREEZE)
 		HUD_TextC([x0, y + (h - big) * 0.5], s, big, col, 1);
 	else
@@ -1091,6 +1123,7 @@ void(vector scr, float sc) Battle_TopBar =
 	HUD_TextC([x0 - w * 0.5 - gap - h * 0.575, y + (h - big) * 0.5], ftos(btl_wins1), big, '1 1 1', 1);
 	HUD_TextC([x0 + w * 0.5 + gap + h * 0.575, y + (h - big) * 0.5], ftos(btl_wins2), big, '1 1 1', 1);
 	Font_Set(ui_font_ui);
+	px = Font_Px(13 * sc);
 	for (t = BTL_RED; t <= BTL_BLUE; t += 1)
 	{
 		n = 0;
@@ -1185,32 +1218,39 @@ void(vector scr, float sc) Battle_Feed =
 	}
 };
 
+// P2523 (Lex: excessive): compact, sized from the screen as the board is.
 void(vector scr, float sc) Battle_Picker =
 {
-	local float px, big, w, h, x, y, i, t;
+	local float px, big, w, h, x, y, i, t, cw;
 	local string s;
 	local vector col;
-	px = Font_Px(16 * sc);
-	big = Font_Px(30 * sc);
-	w = min(scr_x - 40, 560 * sc); h = 200 * sc;
-	x = (scr_x - w) * 0.5; y = scr_y * 0.32;
-	_sui_round_draw([x, y], [w, h], 12 * sc, '0.06 0.07 0.09', 0.92);
+	sc = Battle_UiScale(scr);
+	w = min(scr_x - 40, ceil(430 * sc)); h = ceil(132 * sc);
+	x = floor((scr_x - w) * 0.5); y = floor(scr_y * 0.34);
+	cw = (w - 24 * sc) / 4;
+	_sui_round_draw([x, y], [w, h], 10 * sc, '0.06 0.07 0.09', 0.92);
 	Font_Set(ui_font_display);
-	HUD_TextC([scr_x * 0.5, y + 14 * sc], "CHOOSE YOUR TEAM", big, '1 1 1', 1);
-	Font_Set(ui_font_ui);
+	big = Font_Px(20 * sc);
+	HUD_TextC([scr_x * 0.5, y + 10 * sc], "CHOOSE YOUR TEAM", big, '1 1 1', 1);
 	for (i = 0; i < 4; i += 1)
 	{
 		t = (i == 0) ? BTL_RED : ((i == 1) ? BTL_BLUE : 0);
 		col = (i < 2) ? Battle_Ink(t) * 0.6 : '0.25 0.26 0.3';
-		_sui_round_draw([x + 16 * sc + i * (w - 32 * sc) / 4, y + 64 * sc], [(w - 32 * sc) / 4 - 10 * sc, 84 * sc], 9 * sc, col, 0.95);
+		_sui_round_draw([x + 12 * sc + i * cw, y + 40 * sc], [cw - 8 * sc, 58 * sc], 7 * sc, col, 0.95);
+		Font_Set(ui_font_display);
+		big = Font_Px(22 * sc);
+		HUD_TextC([x + 12 * sc + (i + 0.5) * cw - 4 * sc, y + 46 * sc], ftos(i + 1), big, '1 1 1', 1);
+		Font_Set(ui_font_ui);
+		px = Font_Px(13 * sc);
 		if (i == 0) s = sprintf("RED (%g)", Battle_Count(BTL_RED));
 		else if (i == 1) s = sprintf("BLUE (%g)", Battle_Count(BTL_BLUE));
 		else if (i == 2) s = "AUTO";
 		else s = "SPECTATE";
-		HUD_TextC([x + 16 * sc + (i + 0.5) * (w - 32 * sc) / 4 - 5 * sc, y + 76 * sc], ftos(i + 1), big, '1 1 1', 1);
-		HUD_TextC([x + 16 * sc + (i + 0.5) * (w - 32 * sc) / 4 - 5 * sc, y + 118 * sc], s, px, '1 1 1', 1);
+		HUD_TextC([x + 12 * sc + (i + 0.5) * cw - 4 * sc, y + 74 * sc], s, px, '1 1 1', 1);
 	}
-	HUD_TextC([scr_x * 0.5, y + h - px * 1.8], "Press 1-4  ·  !red !blue !auto in chat  ·  Esc to close", px * 0.8, '0.75 0.75 0.75', 1);
+	Font_Set(ui_font_ui);
+	px = Font_Px(12 * sc);
+	HUD_TextC([scr_x * 0.5, y + h - px * 1.6], "Press 1-4  ·  !red !blue !auto in chat  ·  Esc to close", px, '0.75 0.75 0.75', 1);
 };
 
 void(vector scr) Battle_HudBody;
@@ -1224,7 +1264,6 @@ void(vector scr) Battle_Hud =
 void(vector scr) Battle_HudBody =
 {
 	local float sc, px, n, t, y, dz, card;
-	local string s;
 	if (!btl_on) return;
 	sc = bound(1, ui_cv_scale, 2);
 	Font_Set(ui_font_ui);
@@ -1290,13 +1329,9 @@ void(vector scr) Battle_HudBody =
 		Font_Reset();
 		return;
 	}
-	t = Battle_BallsOf(n);
 	if (card) return;
-	if (btl_state == BTL_WAIT) HUD_TextC([scr_x * 0.5, y - px * 1.6], "Warm-up: the round starts once both sides have a player", px * 0.85, '0.85 0.85 0.85', 1);
-	if (btl_bomb) s = "Bat: left / right click  ·  hit the bomb on to the other side before it reaches you";
-	else if (t > 0) s = sprintf("Baseball x%g  ·  right click: toss  ·  left click as it drops: whack", t);
-	else s = "Bat: left / right click to swing  ·  find baseballs around the map";
-	HUD_TextC([scr_x * 0.5, y], s, px * 0.8, '0.9 0.9 0.9', 0.9);
+	// P2523 (Lex): no control hints, the controls are plain; only why nothing is happening yet
+	if (btl_state == BTL_WAIT) HUD_TextC([scr_x * 0.5, y], "Warm-up: the round starts once both sides have a player", px * 0.85, '0.85 0.85 0.85', 1);
 };
 
 float(float evtype, float scanx, float chary, float devid) Battle_InputEvent =
@@ -1379,42 +1414,50 @@ void(vector pos, float px, float slot) Battle_Avatar =
 // Lines a side takes (its header and its players, one empty line when there are none).
 float(float t) Battle_BoardLines = { return 1 + max(1, Battle_Count(t)); };
 
+// P2523 (Lex: stretched text): every size is taken after the Font_Set it is drawn with -- Font_Px snaps to the
+// current font's own sizes, and a size taken under another font is drawn scaled.
+float(float font, float want) Battle_Px = { Font_Set(font); return Font_Px(want); };
+
 void(vector p, float w, float t, float sc, float rowh) Battle_BoardTeam =
 {
-	local float i, y, k, out, me, dz, hot, vmute, blocked, kx, dx, x, px, big, mx, bw, n, standing, av;
+	local float i, y, k, out, me, dz, hot, vmute, blocked, kx, bx, dx, x, px, lab, big, nmpx, mx, bw, n, standing, av, cw;
 	local string nm, id, s, fit;
 	local vector ink, c;
 	ink = Battle_Ink(t);
-	px = Font_Px(13 * sc);
-	big = Font_Px(17 * sc);
 	av = rowh - 6 * sc;
 	n = standing = 0;
 	for (i = 0; i < QP_NET_SLOTS; i += 1)
 		if (strlen(getplayerkeyvalue(i, "name")) && Battle_TeamOf(i) == t) { n += 1; if (!Battle_OutOf(i)) standing += 1; }
-	// the header line: the side, who is standing, the columns (from the right, as CS:S: mute, ping, deaths, knocks)
+	// the header line: the side, who is standing, the columns (from the right, as CS:S: mute, ping, deaths, ball
+	// knocks (Battle Surf), knocks)
 	sui_roundbox(p, [w, rowh - 2], 5 * sc, ink * 0.3, 0.95);
 	sui_fill(p, [4 * sc, rowh - 2], ink, 1, 0);
-	Font_Set(ui_font_display);
+	big = Battle_Px(ui_font_display, 20 * sc);
 	s = (t == BTL_RED) ? "RED" : "BLUE";
 	sui_text(p + [12 * sc, (rowh - 2 - big) * 0.5], [big, big], s, '1 1 1', 1, 0);
-	x = p_x + 12 * sc + stringwidth(s, TRUE, [big, big]) + 10 * sc;
-	Font_Set(ui_font_ui);
+	x = p_x + 12 * sc + stringwidth(s, TRUE, [big, big]) + 12 * sc;
+	px = Battle_Px(ui_font_ui, 15 * sc);
 	sui_text([x, p_y + (rowh - 2 - px) * 0.5], [px, px], sprintf("%g of %g standing", standing, n), '0.88 0.88 0.9', 1, 0);
-	bw = ceil(stringwidth("Unmute", TRUE, [px, px])) + px * 1.4;
+	lab = Font_Px(13 * sc);
+	bw = ceil(stringwidth("Unmute", TRUE, [lab, lab])) + lab * 1.4;
 	mx = p_x + w - bw - 6 * sc;
-	x = mx - px - ceil(stringwidth("PING", TRUE, [px, px]));
-	k = ceil(stringwidth("888", TRUE, [px, px]));
-	dx = x - px - k;
-	kx = dx - px * 0.6 - k;
-	sui_text([kx, p_y + (rowh - 2 - px) * 0.5], [px, px], "K", SUI_THEME_MUTED, 1, 0);
-	sui_text([dx, p_y + (rowh - 2 - px) * 0.5], [px, px], "D", SUI_THEME_MUTED, 1, 0);
-	sui_text([x, p_y + (rowh - 2 - px) * 0.5], [px, px], "PING", SUI_THEME_MUTED, 1, 0);
+	cw = ceil(stringwidth("BALL", TRUE, [lab, lab])) + px;          // a stats column
+	x = mx - cw;                                    // PING
+	dx = x - cw;                                    // D
+	bx = btl_bomb ? dx : dx - cw;                   // BALL (Battle Surf)
+	kx = bx - cw;                                   // K
+	k = p_y + (rowh - 2 - lab) * 0.5;
+	sui_text([kx, k], [lab, lab], "K", SUI_THEME_MUTED, 1, 0);
+	if (!btl_bomb) sui_text([bx, k], [lab, lab], "BALL", SUI_THEME_MUTED, 1, 0);
+	sui_text([dx, k], [lab, lab], "D", SUI_THEME_MUTED, 1, 0);
+	sui_text([x, k], [lab, lab], "PING", SUI_THEME_MUTED, 1, 0);
 	y = p_y + rowh;
 	if (!n)
 	{
 		sui_text([p_x + 12 * sc, y + (rowh - 2 - px) * 0.5], [px, px], "nobody yet", SUI_THEME_MUTED, 1, 0);
 		return;
 	}
+	nmpx = Font_Px(18 * sc);
 	for (i = 0; i < QP_NET_SLOTS; i += 1)
 	{
 		nm = getplayerkeyvalue(i, "name");
@@ -1438,29 +1481,30 @@ void(vector p, float w, float t, float sc, float rowh) Battle_BoardTeam =
 		if (me) sui_roundbox([p_x, y], [3 * sc, rowh - 2], 1.5, ink, 1);
 		if (spc_stat == i + 1) sui_roundbox([p_x + w - 3 * sc, y], [3 * sc, rowh - 2], 1.5, SUI_THEME_ACCENT, 1);
 		Battle_Avatar([p_x + 8 * sc, y + (rowh - 2 - av) * 0.5], av, i);
+		Font_Set(ui_font_ui);
 		c = out ? '0.45 0.45 0.47' : '1 1 1';
 		s = "";
 		if (out) s = "OUT";
 		else if (dz > 0) s = "DIZZY";
 		else if (hot && Battle_OutOf(player_localnum)) s = "WATCH";
-		x = p_x + 8 * sc + av + 8 * sc;
-		k = Font_Px(14 * sc);
-		fit = Chat_Fit(nm, kx - px - x - (strlen(s) ? stringwidth(s, TRUE, [px, px]) + px * 0.6 : 0), k);
-		sui_text([x, y + (rowh - 2 - k) * 0.5], [k, k], fit, c, 1, 0);
+		x = p_x + 8 * sc + av + 10 * sc;
+		fit = Chat_Fit(nm, kx - px - x - (strlen(s) ? stringwidth(s, TRUE, [lab, lab]) + px * 0.6 : 0), nmpx);
+		sui_text([x, y + (rowh - 2 - nmpx) * 0.5], [nmpx, nmpx], fit, c, 1, 0);
 		if (strlen(s))
-			sui_text([x + stringwidth(fit, TRUE, [k, k]) + px * 0.6, y + (rowh - 2 - px) * 0.5], [px, px], s,
+			sui_text([x + stringwidth(fit, TRUE, [nmpx, nmpx]) + px * 0.6, y + (rowh - 2 - lab) * 0.5], [lab, lab], s,
 			         out ? '0.65 0.32 0.3' : '1 0.85 0.3', 1, 0);
 		k = y + (rowh - 2 - px) * 0.5;
-		x = mx - px - ceil(stringwidth("PING", TRUE, [px, px]));
+		x = mx - cw;
 		sui_text([kx, k], [px, px], ftos(stof(getplayerkeyvalue(i, "*bk"))), c, 1, 0);
+		if (!btl_bomb) sui_text([bx, k], [px, px], ftos(stof(getplayerkeyvalue(i, "*bh"))), c, 1, 0);
 		sui_text([dx, k], [px, px], ftos(stof(getplayerkeyvalue(i, "*bd"))), c, 1, 0);
 		sui_text([x, k], [px, px], getplayerkeyvalue(i, "ping"), out ? c : SUI_THEME_DIM, 1, 0);
 		if (!me)
 		{
 			vmute = stof(getplayerkeyvalue(i, "vignored"));
 			blocked = Chat_Silenced(nm);
-			if (Profile_Chip(sprintf("btl_mute%g", i), [mx, y + (rowh - 2 - px * 1.7) * 0.5], [bw, px * 1.7],
-			                 (vmute || blocked) ? "Unmute" : "Mute", px, vmute || blocked))
+			if (Profile_Chip(sprintf("btl_mute%g", i), [mx, y + (rowh - 2 - lab * 1.8) * 0.5], [bw, lab * 1.8],
+			                 (vmute || blocked) ? "Unmute" : "Mute", lab, vmute || blocked))
 			if (rec_sb_open)
 			{	// voice and chat together
 				if (vmute || blocked)
@@ -1481,64 +1525,63 @@ void(vector p, float w, float t, float sc, float rowh) Battle_BoardTeam =
 
 void(vector scr) Battle_Board =
 {
-	local float sc, px, w, h, x0, y0, pad, rowh, head, band, foot, i, bw, bx, left, y, big, n;
+	local float sc, px, w, h, x0, y0, pad, rowh, head, band, foot, i, bw, bx, left, y, big, n, tp, sm;
 	local string s, specs, nm;
 	sc = Battle_UiScale(scr);
-	rowh = ceil(28 * sc);
-	head = ceil(38 * sc); band = ceil(54 * sc); foot = ceil(40 * sc); pad = ceil(12 * sc);
+	rowh = ceil(34 * sc);
+	head = ceil(46 * sc); band = ceil(62 * sc); foot = ceil(46 * sc); pad = ceil(14 * sc);
 	n = Battle_BoardLines(BTL_RED) + Battle_BoardLines(BTL_BLUE);
 	h = head + band + foot + n * rowh + pad * 2;
 	if (h > scr_y - 24)
 	{	// many players on a small screen: all of it smaller, not cut off
 		sc *= (scr_y - 24) / h;
-		rowh = ceil(28 * sc);
-		head = ceil(38 * sc); band = ceil(54 * sc); foot = ceil(40 * sc); pad = ceil(12 * sc);
+		rowh = ceil(34 * sc);
+		head = ceil(46 * sc); band = ceil(62 * sc); foot = ceil(46 * sc); pad = ceil(14 * sc);
 		h = head + band + foot + n * rowh + pad * 2;
 	}
-	px = Font_Px(13 * sc);
-	big = Font_Px(30 * sc);
-	w = min(scr_x - 24, ceil(700 * sc));
+	w = min(scr_x - 24, ceil(780 * sc));
 	x0 = floor((scr_x - w) * 0.5);
 	y0 = floor(max(12, (scr_y - h) * 0.4));
 	sui_begin(scr_x, scr_y);
 	sui_fill('0 0 0', [scr_x, scr_y], '0 0 0', 0.35, 0);
 	sui_roundbox([x0, y0], [w, h], 10 * sc, '0.07 0.08 0.1', 0.94);
 	// the title line: the mode and map, the clocks on the right
-	Font_Set(ui_font_display);
+	tp = Battle_Px(ui_font_display, 26 * sc);
 	s = btl_bomb ? "BOMB SURF" : "BATTLE SURF";
-	sui_text([x0 + pad, y0 + pad], [Font_Px(20 * sc), Font_Px(20 * sc)], s, '1 1 1', 1, 0);
-	bx = x0 + pad + stringwidth(s, TRUE, [Font_Px(20 * sc), Font_Px(20 * sc)]) + 10 * sc;
-	Font_Set(ui_font_ui);
+	sui_text([x0 + pad, y0 + pad], [tp, tp], s, '1 1 1', 1, 0);
+	bx = x0 + pad + stringwidth(s, TRUE, [tp, tp]) + 12 * sc;
+	px = Battle_Px(ui_font_ui, 16 * sc);
 	s = mapname;
 	if (!strcmp(substring(s, 0, 5), "maps/")) s = substring(s, 5, -1);
 	if (!strcmp(substring(s, strlen(s) - 4, 4), ".bsp")) s = substring(s, 0, strlen(s) - 4);
-	sui_text([bx, y0 + pad + Font_Px(20 * sc) - px], [px, px], Chat_Fit(s, w * 0.4, px), SUI_THEME_DIM, 1, 0);
+	sui_text([bx, y0 + pad + tp - px - 2 * sc], [px, px], Chat_Fit(s, w * 0.4, px), SUI_THEME_DIM, 1, 0);
 	s = "";
 	left = Battle_RoundsLeft();
 	if (left >= 0) s = sprintf("%g rounds left", left);
 	left = MapClock_Left();
 	if (left >= 0) s = strcat(s, strlen(s) ? "    map " : "map ", Time_Clock(ceil(left)));
-	sui_text([x0 + w - pad - stringwidth(s, TRUE, [px, px]), y0 + pad + Font_Px(20 * sc) - px], [px, px], s, SUI_THEME_DIM, 1, 0);
+	sui_text([x0 + w - pad - stringwidth(s, TRUE, [px, px]), y0 + pad + tp - px - 2 * sc], [px, px], s, SUI_THEME_DIM, 1, 0);
 	// red, then the score between the sides (CS's: the wins, the round and its clock), then blue
 	y = y0 + pad + head;
 	Battle_BoardTeam([x0 + pad, y], w - pad * 2, BTL_RED, sc, rowh);
 	y += Battle_BoardLines(BTL_RED) * rowh;
 	sui_fill([x0 + pad, y + band * 0.5 - 1], [w - pad * 2, 2], '1 1 1', 0.08, 0);
-	Font_Set(ui_font_display);
+	big = Battle_Px(ui_font_display, 34 * sc);
 	s = ftos(btl_wins1);
 	sui_roundbox([x0 + w * 0.5 - big * 3.6, y + (band - big * 1.3) * 0.5], [big * 1.6, big * 1.3], 6 * sc, Battle_Ink(BTL_RED) * 0.5, 0.95);
 	sui_text([x0 + w * 0.5 - big * 2.8 - stringwidth(s, TRUE, [big, big]) * 0.5, y + (band - big) * 0.5], [big, big], s, '1 1 1', 1, 0);
 	s = ftos(btl_wins2);
 	sui_roundbox([x0 + w * 0.5 + big * 2, y + (band - big * 1.3) * 0.5], [big * 1.6, big * 1.3], 6 * sc, Battle_Ink(BTL_BLUE) * 0.5, 0.95);
 	sui_text([x0 + w * 0.5 + big * 2.8 - stringwidth(s, TRUE, [big, big]) * 0.5, y + (band - big) * 0.5], [big, big], s, '1 1 1', 1, 0);
-	Font_Set(ui_font_ui);
+	px = Battle_Px(ui_font_ui, 15 * sc);
 	s = (btl_state == BTL_WAIT) ? "WARM-UP" : sprintf("ROUND %g", btl_round);
 	sui_text([x0 + w * 0.5 - stringwidth(s, TRUE, [px, px]) * 0.5, y + band * 0.5 - px * 1.15], [px, px], s, '0.92 0.92 0.92', 1, 0);
-	s = Time_Clock(ceil(Battle_RoundLeft()));
+	s = (btl_state == BTL_WAIT) ? "" : Time_Clock(ceil(Battle_RoundLeft()));     // no clock runs in the warm-up
 	sui_text([x0 + w * 0.5 - stringwidth(s, TRUE, [px, px]) * 0.5, y + band * 0.5 + px * 0.15], [px, px], s, SUI_THEME_DIM, 1, 0);
 	y += band;
 	Battle_BoardTeam([x0 + pad, y], w - pad * 2, BTL_BLUE, sc, rowh);
 	// spectators, and the sides to join
+	px = Battle_Px(ui_font_ui, 15 * sc);
 	y = y0 + h - pad - foot * 0.5;
 	specs = "";
 	for (i = 0; i < QP_NET_SLOTS; i += 1)
@@ -1562,8 +1605,11 @@ void(vector scr) Battle_Board =
 	if (Profile_Chip("btl_jspec", [bx, y - px], [bw, px * 2], "Spectate", px, !Battle_TeamOf(player_localnum)))
 		if (rec_sb_open) localcmd("cmd team spec\n");
 	if (!rec_sb_open)
-		sui_text([x0 + w * 0.5 - stringwidth("Right click to use the mouse", TRUE, [px * 0.9, px * 0.9]) * 0.5, y0 + h + 4 * sc],
-		         [px * 0.9, px * 0.9], "Right click to use the mouse", SUI_THEME_MUTED, 0.9, 0);
+	{
+		sm = Font_Px(13 * sc);
+		sui_text([x0 + w * 0.5 - stringwidth("Right click to use the mouse", TRUE, [sm, sm]) * 0.5, y0 + h + 4 * sc],
+		         [sm, sm], "Right click to use the mouse", SUI_THEME_MUTED, 0.9, 0);
+	}
 	sui_end();
 	Font_Reset();
 };

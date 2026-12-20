@@ -193,7 +193,8 @@ float(entity e) QP_RemoteStart =
 		if (e.qr_normal != '0 0 0') Hats_KnockOff(e.qr_slot - 1, world, '0 0 0', e.qr_vel, e.qr_normal);
 		return FALSE;
 	}
-	e.colormap = e.qr_slot;
+	e.colormap = Battle_Colormap(e.qr_slot);     // P2529
+	e.btl_cmslot = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);
 	e.skin = qp_ragman ? RM_CrashSkin(TRUE, RM_Paint(e.qr_slot)) : 0;

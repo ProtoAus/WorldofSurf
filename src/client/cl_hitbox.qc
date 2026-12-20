@@ -184,6 +184,14 @@ void() HB_Draw3D =
 		if (!strlen(getplayerkeyvalue(i, "name"))) continue;
 		if (btl_on) if (Battle_OutOf(i)) continue;
 		if (i == me && !hud_external_view) continue;        // yours is round the camera
+		if (i == me)
+		{	// P2526: yours in third person is the predicted one (your pose-stream body is never drawn)
+			if (btl_on) if (!Battle_TeamOf(me)) continue;
+			d = getproperty(VF_CL_VIEWANGLES);
+			HB_Player(pmove_org, Battle_MeDucked(), d_y,
+			          btl_on ? Battle_Ink(Battle_TeamOf(me)) : '0.9 0.9 0.9', Battle_DizzyLeft(me) > 0.15 && pmove_onground);
+			continue;
+		}
 		e = Body_Find(i);
 		if (!e) continue;
 		col = btl_on ? Battle_Ink(Battle_TeamOf(i)) : '0.9 0.9 0.9';

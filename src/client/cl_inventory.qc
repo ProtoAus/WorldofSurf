@@ -321,7 +321,7 @@ void(string k) Inv_GlowMats =
 {
 	local float bit;
 	local string mask;
-	bit = (k == "g") ? 1 : 2;
+	bit = (k == "g") ? 1 : ((k == "p") ? 2 : 4);      // P2530: "b", Bomb_GlowPass's (its mask is the undepthed one, as "p")
 	// P2294: the card's glow adds light and leaves alpha alone, so in Av_Preview's target the alpha stays the body's
 	// coverage (the comp program writes 1, which made its whole box opaque there).
 	mask = (k == "p") ? " maskalpha\n" : "";

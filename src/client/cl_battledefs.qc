@@ -58,6 +58,18 @@ float(float s) Battle_DizzyLeft =
 	return (btl_sldz[s] > time) ? btl_sldz[s] - time : 0;
 };
 vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.34 0.28' : (t == BTL_BLUE ? '0.38 0.62 1' : '0.78 0.78 0.78'); };
+// P2529 (Lex): in Battle/Bomb Surf a body wears its side's colours whatever its owner picked: the DP colormap form
+// the renderer reads past the player slots (pr_csqc.c: top = c >> 4 & 15, bottom = c & 15; Quake's red row 4,
+// blue 13). .btl_cmslot keeps the owner (slot + 1) for what read .colormap as one (the held item, the gait's phase).
+.float btl_cmslot;
+float(float slot1) Battle_Colormap =
+{
+	local float t;
+	t = Battle_TeamOf(slot1 - 1);
+	if (!btl_on || !t) return slot1;
+	return (t == BTL_RED) ? 1024 + 4 * 17 : 1024 + 13 * 17;
+};
+float(entity e) Battle_OwnerSlot1 = { return e.btl_cmslot ? e.btl_cmslot : e.colormap; };
 
 float(entity e) Battle_BodyHidden;
 void(entity e, float slot0) Battle_BodyFx;

@@ -8,6 +8,12 @@
 - Player shadows at a distance: by design. The sun cascades reach 2048 units around the eye (fading from 70%, square, so farther on diagonals); on maps whose world does not cast, the throw fade keeps only what is near the surface below. r_shadows_cascade_dist trades reach for resolution.
 - P2516: SCR_RSShot (server snap, scr_allowsnap 0) still reads the backbuffer between frames on Vulkan; a lost device leaks a screenshot slot (8 max). P2520: hidcheck reads a held turn key's slowed frames as unmeasured; recording the scale in 'kt' would let it check them. P2522: the crown's mask is its full band (no alpha test); first-person viewmodels have no aura. P2519 awaits Lex's in-game check (no rig reaches a wall crash).
 
+## Battle Surf list 2 after P2523-P2530 (20 Dec 2026)
+- Deploy: lobby11.cfg/lobby12.cfg rotations are greatriver only (P2528) and lobby.cfg gains battle_falldizzy 1000; the live configs need both at the next lobby swap (with P2513's battle_balls 2 and battle_knock 300).
+- P2526: the floating self was not reproduced in a rig; the fix follows the code (a battle spectator is held where the body was, a spawn can be above the floor). Ask Lex if he still sees it.
+- P2525's fall test reads the last airborne server frame's velocity_z, so a landing is judged within one frame of gravity; a warp in between cancels it (btl_warps).
+- P2530 reuses Inv_GlowMats with a third key "b" (cl_inventory.qc); the bomb's own glows and fire stay out of its mask.
+
 ## Battle Surf play-test list after P2506-P2513 (20 Dec 2026)
 - Deploy: the lobby progs need the live lobby.cfg's `battle_balls 1` changed to 2 and `battle_knock 300` added (ftesurf/cfg/lobby/lobby.cfg has both); the code defaults are the same.
 - P2505 (engine b25b5890f, patch-2505) needs a client release. Its open ends: water that shares another plane's capture shows that plane's reflection (as sloped/wall world water already did); on Vulkan, rig screenshots after the first repeat the first image and frame-time dumps stop (rig only).

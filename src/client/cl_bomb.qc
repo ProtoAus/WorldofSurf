@@ -36,6 +36,7 @@ float bomb_pspd, bomb_pstraight, bomb_ptgt, bomb_pstep;     // the shown flight,
 vector bomb_ppos;
 float bomb_hitrx;               // when this client saw the bomb last hit or served (its air time, for the shown hit's speed)
 float bomb_dfl;                 // DRAWFLAG_VIEWMODEL while the held bomb is drawn in first person
+string bomb_polysh;             // P2530: the shader Bomb_Quad/Bomb_Wing draw with ("", or Bomb_GlowPass's mask)
 #ifndef DRAWFLAG_VIEWMODEL
 #define DRAWFLAG_VIEWMODEL 0x4000   // P2471: drawn last in the gun's depth range; older engines ignore it
 #endif
@@ -43,6 +44,7 @@ float bomb_dfl;                 // DRAWFLAG_VIEWMODEL while the held bomb is dra
 void() Bomb_Init =
 {
 	registercvar("bomb_test_swing", "0");      // P2497 tests: see Bomb_TestInput
+	registercvar("hud_bomb_aura", "1", CVAR_ARCHIVE);     // P2530: the glow round the bomb, seen through walls
 	precache_sound("ftesurf/board_bell.wav");
 	precache_sound("ragman/impact1.wav");
 	precache_sound("ragman/impact2.wav");
@@ -559,13 +561,13 @@ void(vector a, vector b, vector c, vector d, vector col, float add) Bomb_Quad =
 	fwd = add ? Bomb_Facing(a, b, c) : TRUE;
 	if (fwd)
 	{
-		R_BeginPolygon("", fl);
+		R_BeginPolygon(bomb_polysh, fl);
 		R_PolygonVertex(a, '0 0 0', col, 1); R_PolygonVertex(b, '0 0 0', col, 1);
 		R_PolygonVertex(c, '0 0 0', col, 1); R_PolygonVertex(d, '0 0 0', col, 1);
 		R_EndPolygon();
 	}
 	if (add && fwd) return;
-	R_BeginPolygon("", fl);
+	R_BeginPolygon(bomb_polysh, fl);
 	R_PolygonVertex(d, '0 0 0', col, 1); R_PolygonVertex(c, '0 0 0', col, 1);
 	R_PolygonVertex(b, '0 0 0', col, 1); R_PolygonVertex(a, '0 0 0', col, 1);
 	R_EndPolygon();
@@ -597,6 +599,7 @@ void(vector c, float r, vector col, float add) Bomb_Sphere =
 // A camera-facing additive disc, `col` at the middle fading to nothing at r: glows and flashes.
 void(vector c, float r, vector col) Bomb_Glow =
 {
+	if (bomb_polysh != "") return;    // P2530: no light in the aura's silhouette
 	local vector rt, up, p0, p1;
 	local float i, fl;
 	makevectors(getproperty(VF_ANGLES));
@@ -632,14 +635,14 @@ void(vector c, vector fw, vector rt, vector up, float s, float flap) Bomb_Wing =
 	t0 = root + span * 13 + fw * 1.5;
 	t1 = root + span * 15.5 - fw * 3;
 	m = root + span * 8 - fw * 6.5;
-	R_BeginPolygon("", DRAWFLAG_TWOSIDED | bomb_dfl);
+	R_BeginPolygon(bomb_polysh, DRAWFLAG_TWOSIDED | bomb_dfl);
 	R_PolygonVertex(root + fw * 2.8, '0 0 0', '0.97 0.97 0.94', 1);
 	R_PolygonVertex(t0, '0 0 0', '1 1 1', 1);
 	R_PolygonVertex(t1, '0 0 0', '0.9 0.9 0.9', 1);
 	R_PolygonVertex(m, '0 0 0', '0.82 0.82 0.85', 1);
 	R_PolygonVertex(root - fw * 3, '0 0 0', '0.85 0.85 0.88', 1);
 	R_EndPolygon();
-	R_BeginPolygon("", DRAWFLAG_TWOSIDED | bomb_dfl);
+	R_BeginPolygon(bomb_polysh, DRAWFLAG_TWOSIDED | bomb_dfl);
 	R_PolygonVertex(root - fw * 3, '0 0 0', '0.7 0.7 0.74', 1);
 	R_PolygonVertex(m, '0 0 0', '0.68 0.68 0.72', 1);
 	R_PolygonVertex(t1, '0 0 0', '0.75 0.75 0.78', 1);
@@ -825,8 +828,92 @@ void() Bomb_Draw3D =
 	if (b.bomb_boost) Bomb_Fire(c, fw, up, 1);
 };
 
+// P2530 (Lex: like the Ice aura, round the model, seen through walls): Inv_GlowPass's pass with its own targets ("b"),
+// the mask NOT depth-tested against the scene (so walls do not hide it; the Ice aura's main one is, P1230), the hunted
+// side's colour. After the main view's renderscene and Inv_GlowPass (cl_main.qc). The ring it replaces stays for a
+// renderer without 3D targets.
+float bomb_auraon;
+#pragma warning disable F333        // VF_RT_COVERAGE is not in fteqcc's table (cl_hudcache.qc)
+void() Bomb_GlowPass =
+{
+	local float dw, dc, ds, mind, maxd, persp;
+	local vector vmin, vsz, vs, ps, ms, bs, fov, org, ang, fw, rt, up;
+	local entity b;
+	bomb_auraon = FALSE;
+	b = bomb_cur;
+	if (!btl_bomb || !b || !cvar("hud_bomb_aura") || inv_glowok <= 0) return;
+	if (b.bomb_st != BOMB_FLY && b.bomb_st != BOMB_LATCH && b.bomb_st != BOMB_HELD) return;
+	if (Bomb_InView(b)) return;     // in the hands you see from
+	if (getproperty(VF_RT_COVERAGE) < 0 || (isdemo() && cvar("capturedemowidth") && cvar("capturedemoheight"))) return;
+	vmin = getproperty(VF_MIN);
+	vsz = getproperty(VF_SIZE);
+	vs = getproperty(VF_SCREENVSIZE);
+	ps = getproperty(VF_SCREENPSIZE);
+	if (vsz_x < 2 || vsz_y < 2 || vs_x < 1 || vs_y < 1) return;
+	Inv_GlowMats("b");
+	ms = [max(2, rint(vsz_x * ps_x / vs_x)), max(2, rint(vsz_y * ps_y / vs_y)), 0];
+	bs = [ceil(ms_x * 0.5), ceil(ms_y * 0.5), 0];
+	fov = getproperty(VF_FOV);
+	org = getproperty(VF_ORIGIN);
+	ang = getproperty(VF_ANGLES);
+	mind = getproperty(VF_MINDIST);
+	maxd = getproperty(VF_MAXDIST);
+	persp = getproperty(VF_PERSPECTIVE);
+	dw = getproperty(VF_DRAWWORLD);
+	dc = getproperty(VF_DRAWCROSSHAIR);
+	ds = getproperty(VF_DRAWENGINESBAR);
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT("b", "mask"), 1, ms);
+	drawsubpic('0 0 0', ms, Inv_N("ftesurf/aura_clr"), '0 0 0', '1 1 0', '0 0 0', 0, 0);
+	setproperty(VF_RT_COVERAGE, 0);
+	clearscene();
+	setproperty(VF_MIN, '0 0 0');
+	setproperty(VF_SIZE, ms);
+	setproperty(VF_FOV, fov);
+	setproperty(VF_ORIGIN, org);
+	setproperty(VF_ANGLES, ang);
+	setproperty(VF_MINDIST, mind);
+	setproperty(VF_MAXDIST, maxd);
+	setproperty(VF_PERSPECTIVE, persp);
+	setproperty(VF_DRAWWORLD, 0);
+	setproperty(VF_RT_DEPTH, Inv_RT("b", "depth"), 4, ms);
+	fw = (vlen(bomb_fw) > 0.5) ? bomb_fw : '1 0 0';
+	rt = crossproduct(fw, '0 0 1');
+	rt = (vlen(rt) < 0.01) ? '0 1 0' : normalize(rt);
+	up = crossproduct(rt, fw);
+	bomb_polysh = Inv_N("ftesurf/aura_mask");
+	Bomb_Model(bomb_at, fw, rt, up, 1, '1 1 1', 0, 0, TRUE);
+	bomb_polysh = "";
+	renderscene();
+	setproperty(VF_RT_DEPTH, "");
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT("b", "half"), 1, bs);
+	drawsubpic('0 0 0', bs, Inv_N("ftesurf/aura_down_b"), '0 0 0', '1 1 0', '1 1 1', 1, 0);
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT("b", "b1"), 1, bs);
+	drawsubpic('0 0 0', bs, Inv_N("ftesurf/aura_blurh_b"), '0 0 0', '1 1 0', '1 1 1', 1, 0);
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_RT_DESTCOLOUR, Inv_RT("b", "b2"), 1, bs);
+	drawsubpic('0 0 0', bs, Inv_N("ftesurf/aura_blurv_b"), '0 0 0', '1 1 0', '1 1 1', 1, 0);
+	setproperty(VF_RT_COVERAGE, 0);
+	setproperty(VF_MIN, vmin);
+	setproperty(VF_SIZE, vsz);
+	setproperty(VF_FOV, fov);
+	setproperty(VF_ORIGIN, org);
+	setproperty(VF_ANGLES, ang);
+	setproperty(VF_MINDIST, mind);
+	setproperty(VF_MAXDIST, maxd);
+	setproperty(VF_PERSPECTIVE, persp);
+	setproperty(VF_DRAWWORLD, dw);
+	setproperty(VF_DRAWCROSSHAIR, dc);
+	setproperty(VF_DRAWENGINESBAR, ds);
+	setproperty(VF_RT_DESTCOLOUR, "");
+	drawsubpic(vmin, vsz, Inv_N("ftesurf/aura_comp_b"), '0 0 0', '1 1 0', Battle_Ink(Bomb_Hunts(b)) * 1.3, 1, 0);
+	bomb_auraon = TRUE;
+};
+#pragma warning enable F333
+
 // ---- the HUD ------------------------------------------------------------------------------------------
-// On screen: a ring round it; off screen or behind: an arrow at the edge, pointing to it.
+// On screen: a ring round it (P2530: or the aura); off screen or behind: an arrow at the edge, pointing to it.
 void(vector scr, float sc) Bomb_Marker =
 {
 	local vector org, d, p, dir, ink, c, a1, a2, a3;
@@ -847,7 +934,7 @@ void(vector scr, float sc) Bomb_Marker =
 		{
 			if (dist < 90) return;
 			sz = bound(8, 1400 / max(dist, 1), 22) * sc;
-			TFx_Ring([p_x, p_y], sz, 2 * sc, ink, mine ? 0.95 : 0.6);
+			if (!bomb_auraon) TFx_Ring([p_x, p_y], sz, 2 * sc, ink, mine ? 0.95 : 0.6);     // P2530: the aura instead, when it drew
 			if (b.bomb_hits > 0) HUD_TextC([p_x, p_y + sz + 3 * sc], sprintf("x%g", b.bomb_hits + 1), Font_Px(11 * sc), ink, 0.85);
 			return;
 		}
