@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.2 2026-12-20
+
 ### P2502 Faster sun shadows on Vulkan
 - On Vulkan, sun shadows now reuse the map's own shadows from earlier frames instead of drawing them again every frame, as OpenGL does: about 5% less time per frame on bhop_canals, with the same picture.
 

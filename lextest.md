@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## 0.2.2+b105.p2503 — live 20 Dec 2026, 12:35 UTC
+
+- Use your usual launcher, check 0.2.2 in Map Info, then reconnect. Public no-launch installs passed on Linux and under Wine; native Windows play untested.
+- Backend: give and revoke the baseball bat and the jousting lance on Admin > Accounts (P2485); a stick owner already has the bat.
+- The entries below waiting on "the next release", "the next lobby update" or the P2485/P2480 surfd generation, up to P2503, are live now (Bomb/Battle Surf P2493-P2498 included).
+
 ## P2497/P2498 — Bomb Surf and baseballs at real ping (main only)
 
 - Ask a friend far away (or test with `sv_minping 300` on a local server: it adds lag to everyone under 300 ms). Bomb Surf: swing as the bomb reaches you. The crack and the bomb flying off should be instant, then its flight carries on smoothly. Does it feel like it counts where you saw it?
