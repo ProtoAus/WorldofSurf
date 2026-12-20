@@ -8,6 +8,12 @@
 - The rig's test player does not steer: on surf_greatriver_xtreme_v4 at 300 ms it fell off the map twice (counted as blown bombs, not missed hits).
 - Rig: FTESurf-worktrees/battle-1219-cc/rig (pmeasure.sh p3.cfg, wmeasure.sh w1.cfg; pcount.sh/wcount.sh count from the logs).
 
+## Release 0.2.2 follow-ups (20 Dec 2026)
+
+- P2484's reader line (`bvcss` a known header key) is NOT on the Pi: the live reccheck.py (ff6045e7) notes the key as unknown on every new lobby recording (a note, never a verdict input). Install it with the next reader update (0.2.0's reader.py procedure; the backend kit pins the reader, so after or with a generation).
+- The fleet roll's protected-files check (roll.py snapshots) assumed an empty fleet: with players online it now skips live per-slot recordings (parts/p<port>-<slot>[-x].rec), archive scratch, and saves written in the hour before binding (a warned player leaves or resumes). Four refused attempts warned the lobbies before the fifth ran; a quiet-fleet rule or a server-side "do not save" during the countdown would avoid the repeats.
+- The stage passed 140 MB (140.2; +1.07 MB: progs, exe, three crack wavs): -MaxTotalMB 142 in rel0202-cc/prepare-client-offline.sh.
+
 ## Melee lag compensation after P2501 (20 Dec 2026)
 
 - Arm: FTESurf-worktrees/items-1220-cc/tools/melee.py + fixture_melee.py (queue2.sh holds the shared game lock; melee_pairs.py lists each swing): a bot crossing the batter's front at 800 u/s, sweep +-700 (a +-260 sweep aliased with 500 ms of lag), sv_minping 0-500. Hits / swings that hit as drawn: main 0/12 at 0, 200 and 500; P2501 8/12 (0), 11/12 (200), 10/10 (400), 9/10 (500), 11/11 (400, cl_predict_swing 0); a pre-P2501 client 12/12 (200), 9/11 (400).
