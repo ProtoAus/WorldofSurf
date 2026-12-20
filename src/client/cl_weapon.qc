@@ -1785,7 +1785,7 @@ void() WP_SwingInputFrame =
 	b3 = (input_buttons & 4) != 0;
 	if (!b0 && !b3) return;
 	if (cltime < wp_pnext || qp_camready || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
-	if (btl_on) if (!btl_bomb) if (b3) if (!b0) return;    // Battle Surf: a right click tosses (sv_battle.qc Battle_StickFrame)
+	if (btl_on) if (!btl_bomb) if (b3) if (!b0) if (Battle_AltTosses()) return;    // Battle Surf: a right click tosses (P2504)
 	wp_pnext = cltime + STICK_SWING;
 	WP_SwingReport(pmove_org);    // lag compensation, also with cl_predict_swing 0
 	if (!cvar("cl_predict_swing")) return;

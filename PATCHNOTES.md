@@ -21,6 +21,13 @@
 
 ## next
 
+### P2504 Bomb hits and whacks follow the swing you see
+- Your shown Bomb Surf hit and baseball whack now come from the same swing your bat draws on the click, so a hit is never shown for a swing the server will not make (just after switching weapons, for example).
+- In Battle Surf a right-click swing with no ball up now also shows the moment you click.
+- cl_predict_swing 0 now also waits for the server before showing your bomb hits and whacks.
+- When the server turns down a swing (the bat is taken back), its shown hit or whack goes with it at once instead of flying on for a moment.
+- A bomb you have just hit is no longer shown hit a second time by the same swing when it passes close to you.
+
 ## 0.2.2 2026-12-20
 
 ### P2502 Faster sun shadows on Vulkan

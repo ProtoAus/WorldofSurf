@@ -120,12 +120,21 @@ vector(entity b) Bomb_Pos =
 float(float slot1) Bomb_Ping = { return bound(0, stof(getplayerkeyvalue(slot1 - 1, "ping")) * 0.001, 0.6); };
 
 // CSQC_Input_Frame's: your swings as the server starts them (button0 or button3, one a STICK_SWING).
+float bomb_seensw;
 void() Bomb_InputFrame =
 {
 	local float me;
+	if (wp_swingat == bomb_seensw) return;
+	bomb_seensw = wp_swingat;
+	if (!wp_swingat)
+	{	// taken back (WP_SwingCancel): the server never swung, so its hit is not coming either
+		bomb_lclick = 0;
+		if (bomb_pred) { bomb_pred = FALSE; if (cvar("developer") >= 2) print("bomb: shown hit taken back with its swing\n"); }
+		return;
+	}
 	me = player_localnum + 1;
 	if (!btl_bomb || Battle_OutOf(me - 1) || !Battle_TeamOf(me - 1) || btl_state == BTL_FREEZE) return;
-	if (input_buttons & 5) if (time - bomb_lswing >= STICK_SWING) bomb_lswing = bomb_lclick = time;
+	bomb_lswing = bomb_lclick = time - (cltime - wp_swingat);   // P2504: the predicted swing's own click (WP_SwingInputFrame)
 };
 
 // What the server will count, as far as this client can see it (super hits are left to the server).
@@ -141,6 +150,7 @@ float(entity b) Bomb_PredOK =
 	else if (b.bomb_st != BOMB_FLY) return FALSE;
 	if (b.bomb_side) if (Battle_TeamOf(me - 1) != b.bomb_side) return FALSE;
 	if (b.bomb_by == me) if (b.bomb_st == BOMB_FLY) if (b.bomb_vel * (Bomb_Chest(me) - bomb_at) < 0) return FALSE;   // yours, going away
+	if (b.bomb_by == me) if (b.bomb_st == BOMB_FLY) if (time < bomb_hitrx + 0.3) return FALSE;   // the swing that sent it (HB_SW_OWN); the eased path can sit inside reach
 	c = Bomb_Chest(me);
 	r = btl_reach ? btl_reach : 100;
 	d = bomb_at - c;
@@ -471,7 +481,12 @@ void(float kind, float a, float b, vector at) Bomb_Event =
 	local float i;
 	if (kind == BOMB_EV_BOOM || kind == BOMB_EV_TIMEOUT) { bomb_boomv = a; bomb_boomby = b; bomb_boomheld = (kind == BOMB_EV_TIMEOUT); bomb_pred = bomb_led = FALSE; }
 	if (kind == BOMB_EV_FIZZLE) bomb_pred = bomb_led = FALSE;
-	if (kind == BOMB_EV_COOL) { bomb_coolat = time; bomb_cooluntil = time + b * 0.1; return; }
+	if (kind == BOMB_EV_COOL)
+	{
+		bomb_coolat = time; bomb_cooluntil = time + b * 0.1;
+		if (cvar("developer") >= 2) print(sprintf("bomb: your swing missed, none counts for %.1f s\n", b * 0.1));
+		return;
+	}
 	if (kind == BOMB_EV_SERVE || kind == BOMB_EV_HIT || kind == BOMB_EV_SUPER) bomb_beepat = 0;
 	if (kind == BOMB_EV_SUPER)
 	{	// P2494: a crack and a whoosh where it was hit

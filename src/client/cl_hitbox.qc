@@ -66,6 +66,7 @@ void(float t) HB_Event =
 	hb_vc_x = readfloat(); hb_vc_y = readfloat(); hb_vc_z = readfloat();
 	hb_vw_x = readfloat(); hb_vw_y = readfloat(); hb_vw_z = readfloat();
 	hb_vat = time;
+	if (cvar("developer") >= 2) print(sprintf("hitboxes: swing at the bomb judged %g (HB_SW_*), %g away, reach %g\n", hb_vwhy, hb_vd, hb_vreach));
 };
 
 // ---- drawing: thin camera-facing quads, both windings (Vulkan culls a TWOSIDED one wound away) ----------

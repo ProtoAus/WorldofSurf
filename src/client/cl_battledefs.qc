@@ -5,6 +5,7 @@ float btl_roundtime, btl_freezetime, btl_endtime;
 float btl_bomb;                 // P2486: the map plays Bomb Surf
 float btl_reach;                // P2495: the server's bomb_reach (hitboxes)
 float btl_bgain, btl_bcreep, btl_bturn, btl_bcone, btl_bmax;    // P2497: its bomb_gain creep turn cone maxspeed (the shown hit)
+float() Battle_AltTosses;       // P2504: cl_battle.qc; WP_SwingInputFrame asks it
 float btl_predhitat;            // P2497: when this client showed its own hit before the server said it (cl_weapon.qc skips the echo)
 string btl_key;
 .float btl_sit;                 // a body's dizzy seat, 0..1

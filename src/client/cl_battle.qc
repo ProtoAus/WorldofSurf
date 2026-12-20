@@ -92,7 +92,7 @@ void(float ev) Battle_Event =
 // (a round trip ahead at first, eased); cl_weapon.qc skips the server's echo of the crack (btl_predhitat).
 .float btl_blead, btl_berrat;
 .vector btl_berr;
-float btl_lbtn, btl_ltoss, btl_lswing, btl_lwhackat, btl_pw, btl_pwat;
+float btl_lbtn, btl_ltoss, btl_lswing, btl_lwhackat, btl_pw, btl_pwat, btl_seensw;
 vector btl_pwfrom, btl_pwvel;
 
 vector(entity b) Battle_BallPos;
@@ -218,6 +218,10 @@ vector() Battle_PwPos =
 	return Battle_BallRun(btl_pwfrom, btl_pwvel, time - btl_pwat);
 };
 
+// P2504: a right click alone is the toss's while one is up, the one this click starts included (Battle_InputFrame
+// runs first); otherwise the server swings on it (sv_battle.qc Battle_StickFrame).
+float() Battle_AltTosses = { return (btl_ltoss || btl_tossup[player_localnum + 1]); };
+
 // Tests (sv_cheats only; battle_test_whack 1): toss, then swing so the bat meets it at the sweet spot by this
 // client's own clock (BTL_SWEET under Battle_Toss is at 0.5786 s; the swing contacts BTL_CONTACT after its click).
 float btl_tnext, btl_tstep;
@@ -263,18 +267,19 @@ void() Battle_InputFrame =
 			Bomb_PredCrack(btl_pwfrom);     // the bat's crack and flash now (and btl_predhitat: no echo)
 		}
 	}
-	swing = 0;
+	// P2504: the swing is the predicted one (WP_SwingInputFrame, at the end of the last input frame), at its own click
+	swing = (wp_swingat && wp_swingat != btl_seensw);
+	if (!wp_swingat) if (btl_seensw) { btl_lwhackat = 0; btl_pw = FALSE; }     // taken back (WP_SwingCancel)
+	btl_seensw = wp_swingat;
 	if (btl_on) if (!btl_bomb) if (Battle_TeamOf(me - 1)) if (!Battle_OutOf(me - 1)) if (btl_state != BTL_FREEZE) if (Battle_DizzyLeft(me - 1) <= 0)
 	{
+		if (swing)
+		{
+			btl_lswing = time - (cltime - wp_swingat);
+			if (btl_ltoss) btl_lwhackat = btl_lswing + BTL_CONTACT;
+		}
 		if ((input_buttons & 4) && !(btl_lbtn & 4) && Battle_BallsOf(me - 1) > 0 && !btl_ltoss && !btl_tossup[me])
-			btl_ltoss = time;       // the toss: no swing this packet
-		else if (time - btl_lswing >= STICK_SWING)
-			swing = (input_buttons & 1) || ((input_buttons & 4) && !btl_ltoss);   // right click held with a ball up does not swing
-	}
-	if (swing)
-	{
-		btl_lswing = time;
-		if (btl_ltoss) btl_lwhackat = time + BTL_CONTACT;
+			btl_ltoss = time;       // the toss (sv_battle.qc Battle_StickFrame: it swallows that click)
 	}
 	btl_lbtn = input_buttons;
 };
