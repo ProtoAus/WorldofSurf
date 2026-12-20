@@ -11,7 +11,7 @@
 ## Release 0.2.2 follow-ups (20 Dec 2026)
 
 - P2484's reader line (`bvcss` a known header key) is NOT on the Pi: the live reccheck.py (ff6045e7) notes the key as unknown on every new lobby recording (a note, never a verdict input). Install it with the next reader update (0.2.0's reader.py procedure; the backend kit pins the reader, so after or with a generation).
-- The fleet roll's protected-files check (roll.py snapshots) assumed an empty fleet: with players online it now skips live per-slot recordings (parts/p<port>-<slot>[-x].rec), archive scratch, and saves written in the hour before binding (a warned player leaves or resumes). Four refused attempts warned the lobbies before the fifth ran; a quiet-fleet rule or a server-side "do not save" during the countdown would avoid the repeats.
+- The fleet roll's protected-files check (roll.py snapshots) assumed an empty fleet: with players online it now skips live per-slot recordings (parts/p<port>-<slot>[-x].rec), archive scratch, and saves written in the hour before binding (a warned player leaves or resumes). Two refused attempts (the 4th and 5th of 6) sent the 10-second warning without restarting anything; a quiet-fleet rule or a server-side "do not save" during the countdown would avoid the repeats.
 - The stage passed 140 MB (140.2; +1.07 MB: progs, exe, three crack wavs): -MaxTotalMB 142 in rel0202-cc/prepare-client-offline.sh.
 
 ## Melee lag compensation after P2501 (20 Dec 2026)
