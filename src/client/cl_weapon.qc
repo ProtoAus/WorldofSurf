@@ -818,8 +818,9 @@ void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
 // the file (lobby csprogs ahead of it) falls back to homerun.wav.
 #define STICK_EMITTERS 8
 entity stick_emit[STICK_EMITTERS];
-float stick_emitn, stick_sndready;
+float stick_sndready;
 string stick_crack_bat, stick_crack_wood;
+.float stick_until, stick_pitch;    // cltime the emitter's sound ends; its pitch
 
 string(string want) Stick_SoundFile =
 {
@@ -832,21 +833,43 @@ string(string want) Stick_SoundFile =
 	return strzone(want);
 };
 
-// pointsound has no pitch: sound() from a reused emitter placed at the contact.
-// With s_doppler the mixer replaces the rate every frame from velocities (see
-// cl_surfsfx.qc SurfSfx_Place), so the pitch also rides as a velocity toward the ear.
-void(vector pos, string samp, float vol, float atten, float pitch) Stick_Play =
+// With s_doppler the mixer replaces a placed sound's rate every frame with
+// 1 + s_doppler * dir.(listener vel + source vel) / 9000 (snd_dma.c SND_Spatialize).
+// As SurfSfx_Place does, the followed emitter's velocity cancels the listener's and
+// carries the pitch along the current ear-to-contact direction (Stick_SoundFrame).
+void(entity e) Stick_Doppler =
 {
-	local entity e;
 	local float dop;
-	e = stick_emit[stick_emitn];
-	if (!e) { e = spawn(); stick_emit[stick_emitn] = e; }
-	stick_emitn = (stick_emitn + 1) % STICK_EMITTERS;
-	setorigin(e, pos);
 	dop = cvar("s_doppler");
 	e.velocity = '0 0 0';
-	if (dop) e.velocity = normalize(pos - SurfSfx_EarOrigin()) * ((pitch - 1) * 9000 / dop);
-	sound(e, CHAN_AUTO, samp, vol, atten, rint(pitch * 100));
+	if (dop) e.velocity = normalize(e.origin - SurfSfx_EarOrigin()) * ((e.stick_pitch - 1) * 9000 / dop) - pmove_vel;
+};
+
+// pointsound has no pitch: sound() from an emitter placed at the contact, held
+// (stick_until) while its sound plays, since a followed sound moves with it.
+void(vector pos, string samp, float vol, float atten, float pitch, float length) Stick_Play =
+{
+	local entity e;
+	local float i;
+	e = world;
+	for (i = 0; i < STICK_EMITTERS; i += 1)
+	{
+		if (!stick_emit[i]) stick_emit[i] = spawn();
+		if (!e || stick_emit[i].stick_until < e.stick_until) e = stick_emit[i];
+	}
+	setorigin(e, pos);
+	e.stick_pitch = pitch;
+	e.stick_until = cltime + length / pitch;
+	Stick_Doppler(e);
+	sound(e, CHAN_AUTO, samp, vol, atten, rint(pitch * 100), SOUNDFLAG_FOLLOW);
+};
+
+// Each frame after the camera is final (cl_main.qc, beside SurfSfx_Frame).
+void() Stick_SoundFrame =
+{
+	local float i;
+	for (i = 0; i < STICK_EMITTERS; i += 1)
+		if (stick_emit[i]) if (stick_emit[i].stick_until > cltime) Stick_Doppler(stick_emit[i]);
 };
 
 // _bat2 is session userinfo an older csprogs never clears; it must not outlive this
@@ -898,14 +921,14 @@ void(float rich) Stick_SoundEvent =
 		samp = w == FS_WEAPON_BAT ? stick_crack_bat : stick_crack_wood;
 		pitch = (0.9 + 0.12 * s) * (w == FS_WEAPON_ADMINSTICK ? 0.8 : 1);
 		volume = volume * (0.62 + 0.38 * s);
-		Stick_Play(pos, samp, volume, 0.8, pitch);
+		Stick_Play(pos, samp, volume, 0.8, pitch, strcmp(samp, "ragman/crack_wood.wav") ? 1.08 : 0.46);    // bat 1.05 s, homerun.wav 1.08
 	}
 	else
 	{
 		samp = "ragman/swing.wav";
 		pitch = w == FS_WEAPON_BAT ? 1.08 : (w == FS_WEAPON_ADMINSTICK ? 0.86 : 1);
 		volume = volume * 0.62;
-		Stick_Play(pos, samp, volume, 1, pitch);
+		Stick_Play(pos, samp, volume, 1, pitch, 0.38);
 	}
 	if (cvar("developer") >= 2)
 		print(sprintf("stick: sound %g -> %g weapon %g along %g sample %s volume %.2f pitch %.2f\n", owner, victim, w, along, samp, volume, pitch));

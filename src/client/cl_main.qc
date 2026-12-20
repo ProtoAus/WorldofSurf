@@ -2583,6 +2583,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Snds_Frame();
 	GA_Frame();                    // actual local body, after camera/body capture
 	SurfSfx_Frame(notmenu && !worldonly && !jargonview);   // P2474: a video with its HUD hidden keeps them
+	Stick_SoundFrame();            // P2488: hit sounds keep their pitch under s_doppler
 	Noclip_Frame();                // P2227: a resting wheel's noclip speed
 	MA_Frame(notmenu);              // same body, bounded local audio only
 

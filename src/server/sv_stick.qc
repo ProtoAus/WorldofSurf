@@ -63,7 +63,7 @@ void(entity p, entity target, vector pos) Stick_Cue =
 		WriteFloat(MSG_MULTICAST, pos_x); WriteFloat(MSG_MULTICAST, pos_y); WriteFloat(MSG_MULTICAST, pos_z);
 		if (rich)
 		{
-			WriteByte(MSG_MULTICAST, btl_on ? FS_WEAPON_BAT : p.weapon);     // Battle Surf's balls and knockouts are the bat's
+			WriteByte(MSG_MULTICAST, (btl_on && p.btl_team) ? FS_WEAPON_BAT : p.weapon);    // a side holds the bat (balls, knockouts)
 			WriteByte(MSG_MULTICAST, stick_cue_along1 > 0 ? bound(0, rint(stick_cue_along1 - 1), 254) : 255);
 		}
 		msg_entity = to;
