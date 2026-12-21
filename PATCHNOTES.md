@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.4 2026-12-21
+
 ### P2563 Hit baseballs back, and off the ground
 - A bat, stick or lance swung at a baseball thrown at you hits it back along your aim. Each hit back in a rally sends the ball 20% faster than it came and sets it on fire.
 - A baseball lying on the ground can be hit too: swing low at it to chip it up and away.
