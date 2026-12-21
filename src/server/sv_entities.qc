@@ -14610,6 +14610,7 @@ void(entity t, void() fn, float dt) SV_MoverArm =
 };
 
 .float vbsp_door_slide, vbsp_door_rotate;   // explicitly admitted solid pushers
+.float vbsp_door_gen;                       // P2552: any other door's Source travel (1 slide, 2 rotate), admitted on a battle map
 .vector vbsp_door_closed, vbsp_door_open;  // origin for sliders, angles for rotators
 
 void() SV_SolidDoorReturn = { SV_DoorClose(self, self.vbsp_mv_act); };
@@ -14629,6 +14630,7 @@ void() SV_SolidDoorArrived =
 {
 	self.velocity = self.avelocity = '0 0 0';
 	self.nextthink = 0;
+	if (SV_DevOn()) dprint(sprintf("door: %s %s arrived %s at %v\n", self.classname, self.targetname, (self.vbsp_mv_state == TS_GOING_UP) ? "open" : "closed", self.origin));
 	if (self.vbsp_mv_state == TS_GOING_UP)
 	{
 		SV_SolidDoorSnap(self.vbsp_door_open);
@@ -15074,6 +15076,12 @@ void(entity t, entity act) SV_DoorOpen =
 		return;
 	t.vbsp_mv_state = TS_GOING_UP;
 	t.vbsp_mv_act   = act;
+	if (t.vbsp_door_gen) if (Battle_BreaksOn())
+	{	// P2552: on a Battle/Bomb Surf map (no run is timed there) every door moves
+		if (t.vbsp_door_gen == 2) t.vbsp_door_rotate = TRUE;
+		else t.vbsp_door_slide = TRUE;
+		t.vbsp_door_gen = 0;
+	}
 	if (t.vbsp_door_slide || t.vbsp_door_rotate)
 		SV_SolidDoorMove(t, t.vbsp_door_open);
 	if (t.vbsp_mv_kind == MVK_DOOR)
@@ -15088,6 +15096,12 @@ void(entity t, entity act) SV_DoorClose =
 		return;
 	t.vbsp_mv_state = TS_GOING_DOWN;
 	t.vbsp_mv_act   = act;
+	if (t.vbsp_door_gen) if (Battle_BreaksOn())
+	{	// P2552: on a Battle/Bomb Surf map (no run is timed there) every door moves
+		if (t.vbsp_door_gen == 2) t.vbsp_door_rotate = TRUE;
+		else t.vbsp_door_slide = TRUE;
+		t.vbsp_door_gen = 0;
+	}
 	if (t.vbsp_door_slide || t.vbsp_door_rotate)
 		SV_SolidDoorMove(t, t.vbsp_door_closed);
 	if (t.vbsp_mv_kind == MVK_DOOR)
@@ -15335,7 +15349,9 @@ void() SV_CoastDoorResolveBlock =
 	vbsp_coast_blocked = world;
 	if (wasfreed(door) || door.vbsp_mv_state != state)
 		return;
-	mate = (door == vbsp_coast_right) ? vbsp_coast_left : vbsp_coast_right;
+	mate = (door == vbsp_coast_right) ? vbsp_coast_left : ((door == vbsp_coast_left) ? vbsp_coast_right : world);     // P2552: others have no mate
+	if (!mate && door.vbsp_mv_wait < 0) return;      // P2552: as Source's CBaseDoor::Blocked, a door that never returns keeps pushing
+	if (SV_DevOn()) dprint(sprintf("door: %s %s blocked going %s, reversed\n", door.classname, door.targetname, (state == TS_GOING_UP) ? "open" : "closed"));
 	if (state == TS_GOING_DOWN)
 	{
 		SV_DoorOpen(door, door.vbsp_mv_act);
@@ -15371,6 +15387,44 @@ void() SV_SpawnCoastDoor =
 	self.blocked = SV_CoastDoorBlocked;
 };
 
+// P2552 (Lex: greatriver's Topdoor2 never opened): a door none of the rules above admits keeps Source's own travel
+// (doors.cpp Spawn: the movedir angles, the compiled size less 2 less lip; a rotating door's distance about its spawnflag axis),
+// moved by the first Open or Close on a battle map (SV_DoorOpen), reversed when blocked, opened by touch with
+// SF_DOOR_PTOUCH (1024). Off battle maps it stays state-only.
+void() SV_GenDoorTouch =
+{
+	if (!Battle_BreaksOn() || other.classname != "player" || !(self.spawnflags & 1024)) return;
+	SV_DoorOpen(self, other);
+};
+void() SV_SpawnGenDoor =
+{
+	local vector dir, size;
+	local float travel, d;
+	if (self.vbsp_door_slide || self.vbsp_door_rotate || self.vbsp_mv_kind != MVK_DOOR) return;
+	if (self.classname == "func_door_rotating")
+	{
+		self.vbsp_door_gen = 2;
+		self.vbsp_door_closed = self.angles;
+		self.vbsp_door_open = self.angles;
+		d = (self.spawnflags & SF_DOOR_ROTATE_BACKWARDS) ? -self.distance : self.distance;
+		if (self.spawnflags & 64) self.vbsp_door_open_z += d;          // SF_DOOR_ROTATE_ROLL
+		else if (self.spawnflags & 128) self.vbsp_door_open_x += d;    // SF_DOOR_ROTATE_PITCH
+		else self.vbsp_door_open_y += d;
+	}
+	else
+	{
+		makevectors(self.movedir);
+		dir = v_forward;
+		size = self.maxs - self.mins;
+		travel = fabs(dir_x * (size_x - 4)) + fabs(dir_y * (size_y - 4)) + fabs(dir_z * (size_z - 4)) - SV_Key2(self.lip, self.Lip);     // loaded bounds carry a unit each side
+		self.vbsp_door_gen = 1;
+		self.vbsp_door_closed = self.origin;
+		self.vbsp_door_open = self.origin + dir * travel;
+	}
+	self.touch = SV_GenDoorTouch;
+	self.blocked = SV_CoastDoorBlocked;
+};
+
 void() SV_SpawnDoor =
 {
 	if (!self.model)
@@ -15402,6 +15456,7 @@ void() SV_SpawnDoor =
 	}
 	else
 		SV_SpawnCoastDoor();
+	SV_SpawnGenDoor();                  // P2552
 };
 
 void() func_door          = { SV_SpawnDoor(); };

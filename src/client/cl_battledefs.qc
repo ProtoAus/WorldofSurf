@@ -92,6 +92,9 @@ float(entity e, float slot0, float grounded) Battle_SitBlend;
 void(entity e, float skel, vector hip) Battle_SitPose;
 void() Battle_BallNet;
 void() Battle_StickNet;          // P2538
+vector(vector org, float duck) Battle_Chest;     // P2553: cl_weapon.qc's predicted wall touch
+float() Battle_MeDucked;
+entity() Battle_Probe;
 void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: ENTWIRE_BOMB2 (P2493)
 void(float t) HB_Event;         // P2495 cl_hitbox.qc
 void(float ev) Battle_Event;

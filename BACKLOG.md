@@ -7,13 +7,19 @@
 - Crash: verify recovery from a real window/surface loss on both platforms; the Linux startup check forced a driver result. A historic native stack without matching binaries and symbols is not a current regression.
 - Network: use a fresh `report net` and matching lobby timing for long read gaps. The client alone cannot distinguish a missed send, receive or paused network read. Frame and prediction timings are separate columns.
 
+## Lex's doors, sounds and shadows list (21 Dec 2026)
+- P2552: on Battle/Bomb Surf maps a func_door/func_door_rotating no map rule admits moves as Source's (movedir; the size less 2 a side less lip; a rotating door's distance), on its first Open or Close there; elsewhere it stays state-only. Not done: blocked damage (dmg), sounds, locked doors. A blocked door with wait -1 keeps pushing, no damage.
+- greatriver's other unhandled entities (ent_census): trigger_hurt 6 (100-damage strips at z -20, a 1000-damage AFK platform, Jailhurt 10, a -200 heal) do nothing in Battle Surf, which has no health; the rest are visual (move_rope, func_illusionary, light_spot, infodecal, env_embers, env_spritetrail, point_camera).
+- P2554: with no shadow_control the shadow colour is 0.3 grey on every map. It was 3 x the sky ambient + 0.3, white (no shadow) on 14 of the 23 installed sunlit maps. Source's GetAmbientLightColor is not in the public SDK: reading it as mat_ambient_light (0 unless env_ambient_light) rests on that entity's description; the white shadow was measured.
+- P2551: at 8+ a side on a 960-wide window the top bar runs under the top-right server/map text (before compact mode too).
+
 ## Battle Surf latency audit after P2539-P2547 (21 Dec 2026)
 - P2544: a whacked ball's targets are rewound by the thrower's view lag (Stick_ViewAge + its drawing delay) for the whole flight; favours the thrower (a victim can be hit where they were, up to STICK_REWIND_MAX). Peer ea57b0's P2540 replaces Stick_BodyAt: that call in Battle_BallBody moves to Stick_BodyHit.
 - P2545: toss and swing are stamped with their click's command tick (btl_e3tick/e0tick from Battle_CommandFrame); client and server can still differ by one 15 ms tick at the window's edge. A click whose command was lost outright reaches the server in a later one.
 - P2546: the fall check is per command; a jump with the key held right after a hard fall (no floor contact) counts as the landing. The rig could not reproduce the old per-frame miss (landings with cl_netfps 20 were caught both ways) nor a ground-band hop; both paths are by reading. The client still learns of a fall dizzy one way late (BTL_BALL_FALL).
 - P2547 undoes a dizzy slide's jump on the next command (about one tick of hop shows, then the body is back on the floor). The hit's own correction is about knock x round trip (55 units at 200 ms); engine prediction smoothing could ease it.
 - P2549: breaks on normal lobbies stay held (lobby_mapedits); Battle/Bomb Surf hide and mend them each round, but a map's OnBreak outputs stay fired. A swing with nobody near samples the world every 12 units (at most 16 a frame).
-- P2550: the swinger hears their own wall touch a round trip late (STICK_EV_WALL from the server); a ball's thrower hears its bounces late too.
+- P2553: your own swing's wall touch (WP_SwingWorldFrame) and your whacked ball's bounces (Battle_BallBounces, on its drawn path) sound from your client; the server leaves you out of its BTL_BALL_IMPACT. Where the drawn path and the server's part (a body in the way), you hear the drawn one. Others' sounds still come a one-way trip late.
 - A seated hitbox (Stick_Seated) starts at the server's dizzy while others' drawn body eases into the seat over ~0.38 s; keys held through a freeze give a one-round-trip jump at its end.
 
 ## Lex's pickups list after P2537/P2538 (21 Dec 2026)

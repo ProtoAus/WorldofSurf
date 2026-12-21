@@ -2544,6 +2544,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	addentities((jargonview || hud_external_view) ? MASK_ENGINE : (MASK_ENGINE | MASK_VIEWMODEL));
 	VM_Frame();                    // P1348: nonvisual preference/profile sync stays active.
 	if (!worldonly && !jargonview && (!qp_mi || qp_house) && !qp_doll) PG_SelfFrame(hud_external_view);
+	WP_SwingWorldFrame();           // P2553: your swing's wall touch, first and third person
 	if (worldonly || jargonview || hud_external_view)
 	{
 		WP_OverviewFrame();         // discard hidden bursts, recoil and inspect events.

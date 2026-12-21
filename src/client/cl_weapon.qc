@@ -909,8 +909,47 @@ void() Stick_SoundInit =
 // or an opted-out ragdoll must not silence (or double up) a nearby hit.
 // rich (STICK_EV_HIT): the weapon picks the crack, and a hit farther out along
 // the shaft (the harder launch) is louder and brighter.
+// P2553 (Lex: the swinger heard it a round trip late): your predicted swing's touch of the world, by the server's own
+// samples (sv_stick.qc Stick_Sample/Stick_WorldTouch: the shaft at each age, once a swing) on your predicted body.
+float wp_wtouchat, wp_wsample, wp_wswing;
+void() WP_SwingWorldFrame =
+{
+	local float w, age, i, t, len, a0;
+	local vector chest, look, grip, dir, angle, hand, body;
+	if (!wp_swingat) return;
+	if (wp_wswing != wp_swingat) { wp_wswing = wp_swingat; wp_wsample = STICK_WINDUP; }
+	if (wp_wtouchat == wp_swingat) return;
+	w = getstatf(STAT_ACTIVEWEAPON);
+	if (!Stick_IsWeapon(w)) return;
+	age = min(cltime - wp_swingat, STICK_WINDUP + STICK_DRIVE);
+	if (age <= wp_wsample) return;
+	chest = Battle_Chest(pmove_org, Battle_MeDucked());
+	look = getproperty(VF_CL_VIEWANGLES);
+	look_x = Stick_Pitch(look_x);
+	len = Stick_Length(w) - STICK_HAND;
+	a0 = wp_wsample;
+	wp_wsample = age;
+	for (i = 1; i <= 4; i += 1)
+	{
+		t = a0 + (age - a0) * (i / 4);
+		angle = Stick_Frame(w, t, wp_swingalt, look_x, hand, body);
+		makevectors([0, look_y, 0]);
+		grip = chest + v_forward * hand_x - v_right * hand_y + v_up * hand_z;
+		makevectors([angle_x, look_y + angle_y, 0]);
+		dir = v_forward;
+		traceline(chest, grip, MOVE_NOMONSTERS, Battle_Probe());
+		if (trace_fraction < 1) return;      // the hands through a wall touch nothing (Stick_Clear)
+		tracebox(grip, '-1 -1 -1', '1 1 1', grip + dir * len, MOVE_NOMONSTERS | 512, Battle_Probe());
+		if (trace_startsolid || trace_allsolid || trace_fraction >= 1) continue;
+		wp_wtouchat = wp_swingat;
+		CF_Contact(VM_Cvar("cl_weapon_sfx"), TRUE, FALSE, TRUE);
+		if (cvar("developer") >= 2) print(sprintf("stick: your swing touched the world at %v (shown)\n", trace_endpos));
+		return;
+	}
+};
+
 // P2550 (Lex): a swing's touch of the world (sv_stick.qc Stick_WorldTouch): the surface's CS:S impact, as a bullet's,
-// with its chips and no hole; yours unplaced.
+// with its chips and no hole; yours unplaced, and shown already when your swing was (P2553).
 void() Stick_WallEvent =
 {
 	local float who, w, bz, byaw;
@@ -918,6 +957,7 @@ void() Stick_WallEvent =
 	who = readbyte(); w = readbyte();
 	at_x = readfloat(); at_y = readfloat(); at_z = readfloat();
 	bz = readbyte(); byaw = readbyte();
+	if (who == player_localnum + 1) if (cltime - wp_wtouchat < 1) return;
 	n = Stick_NormalFrom(bz, byaw);
 	traceline(at + n * 4, at - n * 8, MOVE_NOMONSTERS, world);
 	CF_Contact(VM_Cvar("cl_weapon_sfx"), who == player_localnum + 1, FALSE, TRUE);

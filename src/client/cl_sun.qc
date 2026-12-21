@@ -569,9 +569,11 @@ void() Sun_MapLight =
 		thr = stov(cvar_defstring("r_shadows_throwdirection"));
 	if (thr != '0 0 0')
 		cvar_set("r_shadows_throwdirection", sprintf("%g %g %g", thr_x, thr_y, thr_z));
-	// No shadow_control: CClientShadowMgr::LevelInitPreEntity's min(1, 3 x sky ambient + 0.3).
+	// No shadow_control: CClientShadowMgr::LevelInitPreEntity's 3 x ambient + 0.3, where the ambient is env_ambient_light's
+	// mat_ambient_light (0 here), not the sky's. P2554: the sky's made 14 of the 23 installed sunlit maps' shadows white
+	// (greatriver's _ambient brightness 800); maps with no light_environment already had 0.3.
 	if (!havesc)
-		sccol = [min(1, 3 * skyamb_x + 0.3), min(1, 3 * skyamb_y + 0.3), min(1, 3 * skyamb_z + 0.3)];
+		sccol = '0.3 0.3 0.3';
 	cvar_set("r_shadows_color", sprintf("%g %g %g", sccol_x, sccol_y, sccol_z));
 	// A cascade map's lightmap holds the sun's shadows: a dynamic one takes the sun out, down to the sky's share.
 	v = '0 0 0';

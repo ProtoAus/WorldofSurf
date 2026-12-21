@@ -31,6 +31,8 @@ float btl_insetdist, btl_insetfor, btl_insetlast, btl_insetrp, btl_insetyaw, btl
 string btl_birdsnd;                             // P2533: Battle_Birds
 // P2537/P2538 pickups (Battle_PickFrame)
 .float btl_lpick;               // shown picked up by you at
+.float btl_bsndt;               // P2553: your whacked ball's drawn age its bounces were heard to
+float btl_pwsndt;
 .float btl_sdrop;
 float btl_pkn;                  // your pickups shown, not yet in your *bb (oldest first)
 float btl_pkat[BTL_MAXBALLS];
@@ -121,6 +123,7 @@ void(float ev) Battle_Event =
 		{	// P2550 (Lex): the surface's CS:S impact, as a bullet's (cl_contactfx.qc), no hole
 			n = Stick_NormalFrom(b, c);
 			traceline(at + n * 4, at - n * 8, MOVE_NOMONSTERS, world);
+			if (cvar("developer") >= 2) print("battle: a ball's impact from the server\n");
 			CF_Contact(bound(0, cvar("cl_weapon_sfx"), 1) * 0.6, FALSE, FALSE, TRUE);
 		}
 	}
@@ -175,6 +178,7 @@ void() Battle_BallNet =
 		// whack put it), the gap eased
 		btl_pw = FALSE;
 		self.btl_blead = bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6);
+		self.btl_bsndt = self.btl_blead;     // P2553
 		was = Battle_PwPos();
 		self.btl_brx = time;
 		self.btl_berr = '0 0 0';
@@ -186,6 +190,7 @@ void() Battle_BallNet =
 	}
 	if (self.btl_bst != 2) self.btl_blead = 0;
 	self.btl_brx = time;
+	self.btl_bsndt = self.btl_blead;     // P2553: a new state draws on from here
 	self.btl_berr = '0 0 0';
 	if (!washad) if (self.btl_bst == 2 || self.btl_bst == 3) if (self.btl_bown == me) if (btl_ld || btl_ltoss)
 	{	// P2513: the first word of your toss is its drop already (a lost packet, or it met the world at once)
@@ -245,6 +250,43 @@ vector(vector o, vector v, float t) Battle_BallRun =
 		}
 	}
 	return o;
+};
+
+// P2553 (Lex: the thrower heard their ball's bounces a round trip late): Battle_BallRun's path from o, the surface's
+// impact (CF_Contact, as the server's BTL_BALL_IMPACT, which leaves the thrower out) at each bounce it draws in (t0, t1].
+void(vector o, vector v, float t0, float t1) Battle_BallBounces =
+{
+	local float h, i, j, vn, left, t, bt;
+	local vector e, n;
+	t = 0;
+	for (i = 0; i < 32 && t < t1 - 0.0001; i += 1)
+	{
+		h = min(0.05, t1 - t);
+		e = o + v * h - [0, 0, 320 * h * h];
+		v_z -= 640 * h;
+		left = 1;
+		for (j = 0; j < 3; j += 1)
+		{
+			tracebox(o, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, Battle_Probe());
+			if (trace_startsolid) traceline(o, e, MOVE_NOMONSTERS, Battle_Probe());
+			if (trace_startsolid) { o = e; break; }
+			o = trace_endpos;
+			if (trace_fraction >= 1) break;
+			n = trace_plane_normal;
+			vn = v * n;
+			bt = t + h * (1 - left * (1 - trace_fraction));
+			if (-vn > 200) if (bt > t0) if (bt <= t1)
+			{
+				if (cvar("developer") >= 2) print(sprintf("battle: your ball's impact shown at %v\n", o));
+				CF_Contact(bound(0, cvar("cl_weapon_sfx"), 1) * 0.6, FALSE, FALSE, TRUE);
+			}
+			v = (v - n * (vn * 1.55)) * 0.86;
+			if (n_z > 0.7 && vlen(v) < 70) return;
+			left *= 1 - trace_fraction;
+			e = o + v * (h * left);
+		}
+		t += h;
+	}
 };
 
 // P2513: the chest a toss is held at, as the server's Stick_Chest (origin + maxs_z - 17) on this lobby's hull,
@@ -385,6 +427,7 @@ void() Battle_InputFrame =
 			btl_pwfrom = Battle_LocalToss(age);
 			btl_pwvel = pmove_vel + dir * spd;
 			btl_pwat = time;
+			btl_pwsndt = 0;
 			btl_pw = TRUE;
 			btl_ltoss = 0;
 			Bomb_PredCrack(btl_pwfrom);     // the bat's crack and flash now (and btl_predhitat: no echo)
@@ -777,7 +820,7 @@ void() Battle_Draw3D =
 {
 	local entity b;
 	local vector o, f, r, u, ang;
-	local float spin, n;
+	local float spin, n, bsd;
 	if (!btl_on) return;
 	Bomb_Draw3D();
 	btl_eye = getproperty(VF_ORIGIN);
@@ -799,11 +842,18 @@ void() Battle_Draw3D =
 		o = Battle_BallPos(b);
 		Battle_DrawBall(o, 2.6, spin, 1);
 		if (b.btl_bst == 2) Battle_DrawTrail(o, b.btl_bvel - '0 0 640' * (bound(0, time - b.btl_brx, 0.25) + b.btl_blead));   // P2524
+		if (b.btl_bst == 2) if (b.btl_blead > 0) if (b.btl_bown == player_localnum + 1)
+		{	// P2553: your whacked ball, drawn a round trip ahead: its bounces as drawn
+			bsd = bound(0, time - b.btl_brx, 0.25) + b.btl_blead;
+			Battle_BallBounces(b.origin, b.btl_bvel, b.btl_bsndt, bsd);
+			b.btl_bsndt = bsd;
+		}
 	}
 	Battle_LocalTossStep();
 	if (btl_ltoss) Battle_DrawBall(Battle_LocalToss(time - btl_ltoss), 2.6, (time - btl_ltoss) * 900, 1);
 	if (btl_ld) Battle_DrawBall(Battle_LdPos(), 2.6, (time - btl_ldat) * 900, 1);
 	if (btl_pw) { o = Battle_PwPos(); Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1); Battle_DrawTrail(o, btl_pwvel - '0 0 640' * (time - btl_pwat)); }
+	if (btl_pw) { Battle_BallBounces(btl_pwfrom, btl_pwvel, btl_pwsndt, time - btl_pwat); btl_pwsndt = time - btl_pwat; }     // P2553: your shown whack's
 	n = player_localnum;
 	if (Spec_Active() || hud_external_view || !Battle_TeamOf(n) || Battle_OutOf(n) || Battle_DizzyLeft(n) > 0) return;
 	if (Battle_BallsShown() < 1 || btl_tossup[n + 1] || !cvar("cl_viewweapon")) return;     // P2537: as counted
@@ -1397,7 +1447,7 @@ void(vector pos, float px, float slot) Battle_Avatar;
 // (out: dark with a skull, dizzy: a yellow ring).
 void(vector scr, float sc) Battle_TopBar =
 {
-	local float px, big, w, h, x0, y, left, i, t, n, gap, x;
+	local float px, big, w, h, x0, y, left, i, t, n, gap, x, cnt, room, a, fit, more, pass;
 	local string s;
 	local vector col;
 	sc = Battle_UiScale(scr);
@@ -1426,14 +1476,33 @@ void(vector scr, float sc) Battle_TopBar =
 	px = Font_Px(13 * sc);
 	for (t = BTL_RED; t <= BTL_BLUE; t += 1)
 	{
+		cnt = 0;
+		for (i = 0; i < QP_NET_SLOTS; i += 1) if (Battle_TeamOf(i) == t) if (strlen(getplayerkeyvalue(i, "name"))) cnt += 1;
+		if (!cnt) continue;
+		// P2551 (peer ea57b0: 64-player Battle overflowed the screen at ~31 a side): the faces shrink to fit the side's
+		// room, down to 55%; past that the standing ones come first and a "+N" box ends the row
+		room = x0 - w * 0.5 - gap - h * 1.15 - gap - 6 * sc;
+		a = floor(bound(h * 0.55, room / cnt - gap, h));
+		fit = max(1, floor(room / (a + gap)));
+		more = (cnt > fit) ? cnt - (fit - 1) : 0;
 		n = 0;
+		for (pass = 0; pass < (more ? 2 : 1); pass += 1)
 		for (i = 0; i < QP_NET_SLOTS; i += 1)
 		{
-			if (!strlen(getplayerkeyvalue(i, "name")) || Battle_TeamOf(i) != t) continue;
-			if (t == BTL_RED) x = x0 - w * 0.5 - gap - h * 1.15 - (n + 1) * (h + gap);
-			else x = x0 + w * 0.5 + gap + h * 1.15 + gap + n * (h + gap);
-			Battle_Avatar([x, y], h, i);
+			if (Battle_TeamOf(i) != t || !strlen(getplayerkeyvalue(i, "name"))) continue;
+			if (more) if ((pass == 0) == (Battle_OutOf(i) != 0)) continue;     // standing first
+			if (more) if (n >= fit - 1) break;
+			if (t == BTL_RED) x = x0 - w * 0.5 - gap - h * 1.15 - (n + 1) * (a + gap);
+			else x = x0 + w * 0.5 + gap + h * 1.15 + gap + n * (a + gap);
+			Battle_Avatar([x, y + (h - a) * 0.5], a, i);
 			n += 1;
+		}
+		if (more)
+		{
+			if (t == BTL_RED) x = x0 - w * 0.5 - gap - h * 1.15 - (n + 1) * (a + gap);
+			else x = x0 + w * 0.5 + gap + h * 1.15 + gap + n * (a + gap);
+			_sui_round_draw([x, y + (h - a) * 0.5], [a, a], 4 * sc, '0 0 0', 0.6);
+			HUD_TextC([x + a * 0.5, y + (h - px) * 0.5], sprintf("+%g", cnt - n), px, '1 1 1', 1);
 		}
 	}
 	if (btl_round > 0 && btl_state != BTL_WAIT && btl_state != BTL_FREEZE)

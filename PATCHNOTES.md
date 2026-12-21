@@ -30,6 +30,19 @@
 ### P2555 Vulkan startup fallback
 - If Vulkan loses the game window while starting up, the game can try another video mode or renderer instead of closing.
 
+### P2554 Player shadows on bright maps
+- On maps with a bright sun and no shadow setting of their own, such as surf_greatriver_xtreme_v4, shadows came out white, so players cast none. They now use Counter-Strike: Source's grey there.
+
+### P2553 Your own impact sounds play at once
+- Your own bat hitting a wall, and your own hit baseball bouncing, now sound when you see it rather than a round trip later.
+
+### P2552 Doors open in Battle Surf and Bomb Surf
+- Map doors that never moved now open, wait and close on Battle Surf and Bomb Surf maps, from their buttons, pads or a touch. A player in the way sends them back. surf_greatriver_xtreme_v4's top doors open from their pad.
+
+### P2551 Battle Surf with many players
+- With many players on a side the top bar's faces shrink to fit; past that the standing players come first and a "+N" box counts the rest.
+- The server spends less time on pickups and players each frame.
+
 ### P2550 Impact sounds for bats, sticks and baseballs
 - A bat, stick or lance swung into a wall, and a baseball bouncing off one, now make that surface's Counter-Strike: Source impact sound with its chips, as a bullet does. They leave no bullet hole.
 

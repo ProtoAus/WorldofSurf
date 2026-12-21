@@ -31,6 +31,9 @@
 .float btl_btick, btl_swtick;   // P2545: the toss's and the swing's run_movetick (the client's command clock)
 .float btl_lastjump;            // P2547: the previous command's jump button
 .float btl_bbrk, btl_bimpat;    // P2549/P2550: a whacked ball's breakable hit (one a flight); its next impact sound
+.float btl_bwhacked;            // P2553: whacked, its thrower hears its bounces from its own drawing (cl_battle.qc)
+.float btl_bnext;               // a resting ball's next pickup test: nobody can reach it sooner (peer ea57b0's profile)
+float btl_pktests, btl_pkdists, btl_pkprint;    // developer 2: a second's pickup tests and distance checks
 .float btl_lb0, btl_lb3, btl_e0tick, btl_e3tick;   // P2545: the buttons per command, and the tick each last went down
 #define BTL_B_TOSS 1
 #define BTL_B_FLY 2
@@ -40,6 +43,8 @@
 float btl_cvreg, btl_n1, btl_n2, btl_a1, btl_a2, btl_wins1, btl_wins2, btl_winner, btl_emptyat, btl_returned;
 float btl_nballs;
 entity btl_pickp[QP_NET_SLOTS];     // who may pick up a ball this frame (Battle_BallsFrame)
+entity btl_pl[QP_NET_SLOTS];        // this frame's players (Battle_Count): Battle_Player once a slot a frame (peer ea57b0's profile)
+float btl_pln;
 float btl_pickn;
 float btl_tr;                   // P2544/P2545: pm_ticrate, every frame (sv_stick.qc's stick_tr is set by a swing)
 float btl_pickups, btl_pickspots;   // P2537: this warm-up's or round's pickups are out, from this many spots
@@ -140,16 +145,20 @@ void() Battle_Count =
 	local entity p;
 	local float i;
 	btl_n1 = btl_n2 = btl_a1 = btl_a2 = 0;
+	btl_pln = 0;
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		p = edict_num(i);
 		if (!Battle_Player(p)) continue;
+		btl_pl[btl_pln] = p;
+		btl_pln += 1;
 		if (p.btl_team == BTL_RED) { btl_n1 += 1; if (!p.btl_out) btl_a1 += 1; }
 		if (p.btl_team == BTL_BLUE) { btl_n2 += 1; if (!p.btl_out) btl_a2 += 1; }
 	}
 };
 
 // Reliable (10, MULTICAST_ONE_R_NOSPECS) for knockouts and rounds; the ball sounds go unreliable.
+entity btl_sendskip;            // P2553: a client Battle_Send leaves out (it shows the event itself)
 void(float ev, float a, float b, float c, vector at, float reliable) Battle_Send =
 {
 	local entity to, oldmsg;
@@ -158,6 +167,7 @@ void(float ev, float a, float b, float c, vector at, float reliable) Battle_Send
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		to = edict_num(i);
+		if (to == btl_sendskip) continue;
 		if (clienttype(to) != CLIENTTYPE_REAL || strcmp(infokey(to, "_battle"), "1")) continue;
 		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
 		WriteByte(MSG_MULTICAST, ev);
@@ -546,7 +556,9 @@ void(entity b, float dt) Battle_BallFly =
 		if (-vn > 200) if (time >= b.btl_bimpat)
 		{	// P2550: the surface's CS:S impact sound, at most every 0.08 s a ball
 			b.btl_bimpat = time + 0.08;
+			btl_sendskip = b.btl_bwhacked ? b.btl_bowner : world;
 			Battle_Send(BTL_EV_BALL, BTL_BALL_IMPACT, Stick_NormalZ(n), Stick_NormalYaw(n), we, FALSE);
+			btl_sendskip = world;
 		}
 		// P2549 (Lex): a hit ball does 25 to a breakable, once a flight
 		if (b.btl_hot > time) if (went) if (went != world) if (went.vbsp_brk == 2) if (!b.btl_bbrk)
@@ -565,6 +577,8 @@ void(entity b, float dt) Battle_BallFly =
 	if (rest)
 	{
 		b.btl_bstate = BTL_B_REST;
+		b.btl_bwhacked = FALSE;
+		b.btl_bnext = 0;
 		b.btl_bpick = time + 0.5;
 		b.btl_bowner = world;
 	}
@@ -610,6 +624,7 @@ void(entity p) Battle_Whack =
 	b.velocity = p.velocity + dir * speed;
 	b.btl_hot = time + 4;
 	b.btl_btn = world;
+	b.btl_bwhacked = TRUE;           // P2553
 	b.SendFlags = 1;
 	b.btl_blag = (clienttype(p) == CLIENTTYPE_REAL) ? min(STICK_REWIND_MAX, Stick_ViewAge(p) + (p.stick_dcal ? p.stick_dlag : STICK_DRAWN)) : 0;     // P2544
 	Stick_Cue(p, p, at);
@@ -620,7 +635,7 @@ void(entity p) Battle_Whack =
 void(entity b) Battle_BallThink =
 {
 	local entity o, p;
-	local float age, i;
+	local float age, i, near;
 	local vector d, np;
 	if (b.btl_bstate == BTL_B_TOSS)
 	{
@@ -658,6 +673,17 @@ void(entity b) Battle_BallThink =
 		return;
 	}
 	if (time < b.btl_bpick) return;
+	if (time < b.btl_bnext) return;
+	btl_pkdists += 1;
+	near = 999999999;
+	for (i = 0; i < btl_pln; i += 1)
+	{	// every player, eligible or not (one may become so next frame): the pickup reach is 60 from the ball
+		d = b.origin - (btl_pl[i].origin + '0 0 20');
+		near = min(near, d * d);
+	}
+	near = sqrt(near) - 64;
+	if (near > 150) { b.btl_bnext = time + min(0.25, near / 4000); return; }     // 4000 u/s: past sv_maxvelocity
+	btl_pktests += 1;
 	for (i = 0; i < btl_pickn; i += 1)
 	{	// Battle_BallsFrame's list of who may pick up, the box test first (peer ea57b0's profile: balls x slots a frame)
 		p = btl_pickp[i];
@@ -749,10 +775,10 @@ void() Battle_BallsFrame =
 	local float i;
 	if (btl_nballs <= 0) return;
 	btl_pickn = 0;
-	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	for (i = 0; i < btl_pln; i += 1)
 	{
-		p = edict_num(i);
-		if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time || p.btl_stick) continue;
+		p = btl_pl[i];
+		if (!Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time || p.btl_stick) continue;
 		btl_pickp[btl_pickn] = p;
 		btl_pickn += 1;
 	}
@@ -760,6 +786,12 @@ void() Battle_BallsFrame =
 	{
 		nb = find(b, classname, "btl_ball");
 		Battle_BallThink(b);
+	}
+	if (time >= btl_pkprint)
+	{
+		if (cvar("developer") >= 2) print(sprintf("battle: %g balls; a second's distance checks %g, pickup tests %g\n", btl_nballs, btl_pkdists, btl_pktests));
+		btl_pkprint = time + 1;
+		btl_pktests = btl_pkdists = 0;
 	}
 };
 
@@ -871,12 +903,12 @@ void() Battle_SticksFrame =
 	{
 		ns = find(s, classname, "btl_stickp");
 		if (time < s.btl_bt0 + 0.5) continue;
-		for (i = 1; i <= QP_NET_SLOTS; i += 1)
+		for (i = 0; i < btl_pln; i += 1)
 		{
-			p = edict_num(i);
-			if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_stick || p.btl_dizzy > time || p.btl_hold) continue;
+			p = btl_pl[i];
 			d = s.origin - (p.origin + '0 0 20');
 			if (fabs(d_z) > 60 || d_x * d_x + d_y * d_y > 40 * 40) continue;
+			if (!Battle_Alive(p) || p.btl_stick || p.btl_dizzy > time || p.btl_hold) continue;
 			traceline(s.origin, p.origin + '0 0 20', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));
 			if (trace_fraction < 1) continue;     // not through a wall
 			Battle_TakeStick(p, s);
@@ -1421,7 +1453,7 @@ float(entity p, string c, float argc) Battle_Command =
 			if (argc >= 7) setorigin(p, [stof(argv(4)), stof(argv(5)), stof(argv(6))]);
 			else setorigin(p, p.origin + '0 0 24');
 			p.flags = p.flags - (p.flags & FL_ONGROUND);
-			if (argc >= 8) { p.v_angle = [0, stof(argv(7)), 0]; p.angles = p.v_angle; p.fixangle = TRUE; }     // P2536: facing it too (ballme)
+			if (argc >= 8) { p.v_angle = [stof(argv(8)), stof(argv(7)), 0]; p.angles = p.v_angle; p.fixangle = TRUE; }     // P2536: facing it too (ballme) [P2554: pitch]
 			makevectors([0, p.v_angle_y, 0]);
 			p.velocity = v_forward * stof(argv(3)) - [0, 0, stof(argv(2))];
 			p.btl_airvz = p.velocity_z;
@@ -1605,10 +1637,10 @@ void() Battle_Frame =
 	}
 	if (btl_state == BTL_FREEZE || btl_state == BTL_LIVE) lobby_cyc_runseen = time;
 
-	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	for (i = 0; i < btl_pln; i += 1)
 	{
-		p = edict_num(i);
-		if (!Battle_Player(p)) continue;
+		p = btl_pl[i];
+		if (!Battle_Player(p)) continue;     // still one (Battle_Count's list is this frame's)
 		if (p.movetype == MOVETYPE_NOCLIP)
 		{
 			p.movetype = p.run_sp_phase ? MOVETYPE_NONE : MOVETYPE_WALK;
