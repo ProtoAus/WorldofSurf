@@ -1,5 +1,10 @@
 # BACKLOG.md
 
+## Lex's dizzy list after P2533-P2535 (21 Dec 2026)
+- P2535's slide runs on the mover; the client stops sending move and jump once it reads the slide (*bdz "<end> s"). Input sent before that (one round trip) still moves it: a rig caught a held jump and back hopping out of the slide's first frame. The dizzy itself is the server's.
+- P2535: a ball-hit flight that lands still sits where it lands (only a fall's dizzy slides). P2525's fall check still runs once a server frame: a landing and a hop inside one frame escape it.
+- P2533: the wav (tools/battle_sounds.py) ships with the next client release; a client without it plays nothing (checked at start). Remote bodies use Body_Find; a body out of view keeps its last place.
+
 ## Lex's play-test list after P2515-P2522 (21 Dec 2026)
 - Not reproduced: the white dashes on surf_kvas bonus 4's far platform edges (Lex's surf_kvas_000-002, OpenGL by the screenshot timing). VK and GL at the same spot, with and without ramp wear (Lex's downloaded atlas) and falling snow, drew none. Next: Lex's renderer and Christmas state when it shows.
 - Not looked at: "displacements inverted" at Lex's save 11 (surf_kvas, 0:07.6, E -4118, a tunnel with a blue swirl), about 4100 units below the WR route at that time. Needs the position (`viewpos` there); his saves are not read.

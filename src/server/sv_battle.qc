@@ -110,7 +110,7 @@ void(entity p) Battle_Pub =
 	forceinfokey(p, "*bko", (btl_on && p.btl_out) ? "1" : "");
 	forceinfokey(p, "*bk", p.btl_knocks ? ftos(p.btl_knocks) : "");
 	forceinfokey(p, "*bd", p.btl_deaths ? ftos(p.btl_deaths) : "");
-	forceinfokey(p, "*bdz", p.btl_dizzy > time ? sprintf("%.2f", p.btl_dizzy) : "");
+	forceinfokey(p, "*bdz", p.btl_dizzy > time ? sprintf("%.2f%s", p.btl_dizzy, p.btl_slide ? " s" : "") : "");     // P2535: " s" a slide
 	forceinfokey(p, "*bb", p.btl_balls ? ftos(p.btl_balls) : "");
 	forceinfokey(p, "*bh", p.btl_bhits ? ftos(p.btl_bhits) : "");
 };
@@ -679,6 +679,7 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 	// P2511 (Lex): standing, they sit where they were hit; in the air they keep their flight and the ball
 	// knocks them on along its way (battle_knock u/s, a quarter of it up)
 	v.btl_fallvel = '0 0 0';
+	v.btl_slide = FALSE;
 	if (!(v.flags & FL_ONGROUND))
 		v.btl_fallvel = v.velocity + (normalize([dir_x, dir_y, 0]) + '0 0 0.25') * bound(0, cvar("battle_knock"), 1500);
 	Battle_Hold(v);
@@ -1075,10 +1076,12 @@ float(entity p, string c, float argc) Battle_Command =
 			Battle_Tell(p, sprintf("ballat: %s %g units away", t.classname, bd));
 		}
 		else if (Battle_Is(a, "fallme") && cvar("sv_cheats") && Battle_Alive(p))
-		{	// tests (P2525): a fall onto the floor under you at this speed
-			setorigin(p, p.origin + '0 0 24');
+		{	// tests (P2525): a fall onto the floor under you at this speed [P2535: forward u/s, P2534: from x y z [yaw]]
+			if (argc >= 7) setorigin(p, [stof(argv(4)), stof(argv(5)), stof(argv(6))]);
+			else setorigin(p, p.origin + '0 0 24');
 			p.flags = p.flags - (p.flags & FL_ONGROUND);
-			p.velocity = [0, 0, -stof(argv(2))];
+			makevectors([0, (argc >= 8) ? stof(argv(7)) : p.v_angle_y, 0]);
+			p.velocity = v_forward * stof(argv(3)) - [0, 0, stof(argv(2))];
 			p.btl_airvz = p.velocity_z;
 		}
 		else if (Battle_Is(a, "ballme") && cvar("sv_cheats") && Battle_Alive(p))
@@ -1223,6 +1226,7 @@ void() Battle_Frame =
 {
 	local entity p;
 	local float i;
+	local vector fv;
 	Battle_Cvars();
 	Battle_Latch();
 	if (!btl_on) { Battle_OffFrame(); return; }
@@ -1273,17 +1277,31 @@ void() Battle_Frame =
 		}
 		if (p.run_sp_phase) SV_SpecRelease(p, "battle");     // standing players do not watch
 		// P2525 (Lex): a landing that would kill in CS:S from full health (battle_falldizzy u/s down, ~625 units of
-		// drop at 800 gravity) leaves you dizzy where you land. Only on a floor (a surf ramp takes the speed), not across a warp.
+		// drop at 800 gravity) leaves you dizzy. Only on a floor (a surf ramp takes the speed), not across a warp.
+		// P2534: nor in water, however shallow (CS:S CheckFalling: any water level takes the fall).
 		if (!p.btl_hold)
 		{
 			if (p.btl_airwarps != p.btl_warps) { p.btl_airwarps = p.btl_warps; p.btl_airvz = 0; }
-			if (!(p.flags & FL_ONGROUND)) p.btl_airvz = p.velocity_z;
+			if (p.waterlevel > 0)
+			{
+				if (p.btl_airvz < -1) if (cvar("developer") >= 2) print(sprintf("battle: %s into water (level %g%s) at %.0f u/s\n", p.netname, p.waterlevel, (p.flags & FL_ONGROUND) ? ", landed" : "", -p.btl_airvz));
+				p.btl_airvz = 0;
+			}
+			else if (!(p.flags & FL_ONGROUND)) p.btl_airvz = p.velocity_z;
 			else
 			{
 				if (!btl_bomb) if (cvar("battle_falldizzy") > 0) if (p.btl_airvz < -cvar("battle_falldizzy"))
 				{
 					if (cvar("developer") >= 2) print(sprintf("battle: %s landed at %.0f u/s\n", p.netname, -p.btl_airvz));
-					Battle_Dizzy(p, world, '0 0 0');
+					fv = p.velocity;
+					if (Battle_Dizzy(p, world, '0 0 0'))
+					{	// P2535 (Lex): slides on, the mover's own ground friction (the client sends no move), and sits where it stops
+						Battle_Unhold(p);
+						p.velocity = [fv_x, fv_y, 0];
+						p.btl_slide = TRUE;
+						Battle_Pub(p);
+						if (cvar("developer") >= 2) print(sprintf("battle: %s slides on at %.0f u/s\n", p.netname, vlen(p.velocity)));
+					}
 				}
 				p.btl_airvz = 0;
 			}
@@ -1311,10 +1329,10 @@ void() Battle_Frame =
 					if (cvar("developer") >= 2) print(sprintf("battle: %s flies on at %v\n", p.netname, p.origin));
 				}
 			}
-			else if (p.flags & FL_ONGROUND)
+			else if (p.flags & FL_ONGROUND) if (!p.btl_slide || vlen([p.velocity_x, p.velocity_y, 0]) < 5)
 			{
 				Battle_Hold(p);
-				if (cvar("developer") >= 2) print(sprintf("battle: %s landed dizzy at %v\n", p.netname, p.origin));
+				if (cvar("developer") >= 2) print(sprintf("battle: %s landed dizzy at %v%s\n", p.netname, p.origin, p.btl_slide ? sprintf(" (slid %.2f s)", time - p.btl_dizzyat) : ""));
 			}
 		}
 		if (p.btl_whackat && time >= p.btl_whackat)

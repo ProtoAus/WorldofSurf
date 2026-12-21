@@ -330,6 +330,8 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/crack_bat.wav'
     # P2492: the stick's firecracker crack
     'ftesurf/sound/ragman/crack_stick.wav'
+    # P2533: Battle Surf's dizzy birds (tools/battle_sounds.py)
+    'ftesurf/sound/ragman/dizzy_birds.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'

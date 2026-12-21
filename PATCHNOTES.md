@@ -21,6 +21,15 @@
 
 ## next
 
+### P2535 Hard landings slide
+- In Battle Surf a hard landing no longer stops you dead: you slide on with your speed and the floor's normal friction, then sit dizzy where you stop. You cannot steer or jump while you slide.
+
+### P2534 Landing in water never makes you dizzy
+- In Battle Surf a hard landing in water, however shallow, no longer makes you dizzy, as water takes the fall in Counter-Strike: Source.
+
+### P2533 Dizzy birds tweet
+- The birds circling a dizzy Battle Surf player now tweet for the 3 seconds, heard from their head, and stop if the dizzy ends early.
+
 ### P2530 The bomb glows through walls
 - Bomb Surf's bomb now has a glow round its shape in the colour of the side it hunts, seen through walls like the Ice aura, instead of the ring. hud_bomb_aura 0 brings the ring back.
 

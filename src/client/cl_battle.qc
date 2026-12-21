@@ -28,8 +28,13 @@ float btl_cballn;
 vector btl_insetpiv;                            // P2514: the inset camera's eased pivot and distance
 float btl_insetdist, btl_insetfor, btl_insetlast, btl_insetrp, btl_insetyaw, btl_insetyaw0, btl_insetfar;
 
+string btl_birdsnd;                             // P2533: Battle_Birds
+entity btl_birdent[QP_NET_SLOTS];
+float btl_birdend[QP_NET_SLOTS];
+
 void() Battle_Init =
 {
+	local float h;
 	registercvar("hud_battle_spin", "12", CVAR_ARCHIVE);   // the knocked-out camera's orbit, degrees a second
 	registercvar("hud_battle_inset", "1", CVAR_ARCHIVE);   // the round's last knockout in a small camera
 	registercvar("hud_battle_inset_aa", "2", CVAR_ARCHIVE);    // P2510: its smoothing, drawn 2x and shrunk (1 off)
@@ -41,6 +46,9 @@ void() Battle_Init =
 	precache_sound("ftesurf/board_dong.wav");
 	precache_sound("ragman/impact2.wav");
 	precache_sound("ragman/spark1.wav");
+	h = search_begin("sound/ragman/dizzy_birds.wav", TRUE, TRUE);     // P2533
+	if (h >= 0) { if (search_getsize(h) > 0) btl_birdsnd = "ragman/dizzy_birds.wav"; search_end(h); }
+	if (btl_birdsnd != "") precache_sound(btl_birdsnd);
 	Bomb_Init();
 };
 
@@ -367,6 +375,13 @@ void() Battle_InputFrame =
 		}
 		if ((input_buttons & 4) && !(btl_lbtn & 4) && Battle_BallsOf(me - 1) > 0 && !btl_ltoss && !btl_tossup[me])
 			btl_ltoss = time;       // the toss (sv_battle.qc Battle_StickFrame: it swallows that click)
+	}
+	// P2535: a fall's slide is not yours to steer (it runs on the mover's own friction, sv_battle.qc): no move, no
+	// jump, in the air too. A knock's flight keeps its steering.
+	if (btl_on) if (btl_slslide[me - 1]) if (Battle_DizzyLeft(me - 1) > 0)
+	{
+		input_movevalues = '0 0 0';
+		input_buttons = input_buttons - (input_buttons & 2);
 	}
 	btl_lbtn = input_buttons;
 };
@@ -716,12 +731,49 @@ void(entity e, float slot0) Battle_BodyFx =
 	Battle_DrawBall(p + v_forward * 1.5 - v_up * 1.2, 2.6, 0, 1);
 };
 
+// P2533 (Lex): the circling birds twerp for the dizzy's 3 s (tools/battle_sounds.py), placed on each dizzy body, yours
+// unplaced; cut if the dizzy ends early (a knockout, the round). Silent on an install without the wav.
+void() Battle_Birds =
+{
+	local float s, dz;
+	local entity e, b;
+	for (s = 0; s < QP_NET_SLOTS; s += 1)
+	{
+		dz = (btl_on && btl_birdsnd != "" && !Battle_OutOf(s)) ? btl_sldz[s] : 0;
+		e = btl_birdent[s];
+		if (dz > time && dz != btl_birdend[s])
+		{
+			if (!e) { e = spawn(); btl_birdent[s] = e; }
+			btl_birdend[s] = dz;
+			if (s == player_localnum) sound(e, CHAN_VOICE, btl_birdsnd, 0.55, ATTN_NONE, 100, SOUNDFLAG_NOSPACIALISE);
+			else
+			{
+				b = Body_Find(s);
+				if (b) setorigin(e, b.origin + '0 0 12');
+				sound(e, CHAN_VOICE, btl_birdsnd, 0.85, ATTN_NORM, 100, SOUNDFLAG_FOLLOW);
+			}
+			if (cvar("developer") >= 2) print(sprintf("battle: birds on slot %g for %.1f s at %v\n", s, dz - time, e.origin));
+		}
+		if (!btl_birdend[s]) continue;
+		if (dz != btl_birdend[s] && time < btl_birdend[s] - 0.25)
+		{
+			stopsound(e, CHAN_VOICE);
+			btl_birdend[s] = 0;
+			if (cvar("developer") >= 2) print(sprintf("battle: birds cut on slot %g\n", s));
+			continue;
+		}
+		if (time > btl_birdend[s] + 0.5) { btl_birdend[s] = 0; continue; }
+		if (s != player_localnum) { b = Body_Find(s); if (b) setorigin(e, b.origin + '0 0 12'); }
+	}
+};
+
 // ---- the frame ----------------------------------------------------------------------------------------
 void() Battle_Frame =
 {
 	local entity b;
 	local float i;
 	Battle_Read();
+	Battle_Birds();
 	if (!btl_capsent)
 	{	// the server sends battle events only to a reader that says so
 		btl_capsent = TRUE;
