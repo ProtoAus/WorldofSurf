@@ -1,5 +1,13 @@
 # BACKLOG.md
 
+## Battle Surf latency audit after P2539 (21 Dec 2026)
+- The audit (a reader of sv_battle/sv_stick/cl_battle/engine prediction, then rigs at 150-200 ms) found these left, by size:
+- Baseballs are not lag-compensated (Battle_BallBody tests bodies now; others' bodies are drawn ~interp behind): a thrower leads by about a round trip. Rewinding targets by the thrower's view age (Stick_ViewBase/Stick_HistAt, capped) would fix it; risk: hits from behind cover.
+- The whack is judged on packet-arrival frames (Battle_Swung, +-81 ms window); jitter can turn a whack seen as a hit into a miss. Stamping toss and swing in run_movetick would let the client reproduce the verdict.
+- The fall dizzy is decided once a server frame (a landing and a hop inside one frame escape it) and learned by the client one way late (BTL_BALL_FALL); keys sent before that still nudge the slide. A per-command check in SV_PreThinkCommand plus the same landing test in the client's prediction would close it.
+- Jumps are not stopped on the server while dizzy (the usercmd's jump bit is not QC's to clear; Battle_MaxSpeed stops steering only). The hit's own correction is about knock x round trip (55 units at 200 ms in a rig); engine prediction smoothing could ease it.
+- A seated hitbox (Stick_Seated) starts at the server's dizzy while others' drawn body eases into the seat over ~0.38 s; keys held through a freeze give a one-round-trip jump at its end.
+
 ## Lex's pickups list after P2537/P2538 (21 Dec 2026)
 - Map spots are the map's weapon_* entities (SV_OnEntityNoSpawnFunction): greatriver has 104, 5 of them AWPs; 4 have no floor within 512 units, so 95 balls and 5 sticks. Two AWP sticks are in the underground room by a 1400 u/s push (rig: a player stuck there could not walk to them). Bomb Surf places none.
 - A client without models/ftesurf/baseball.iqm (csprogs ahead of the release) draws resting balls as polygons: a rig view of the rifle racks ran 100 fps against 160 with the model (llvmpipe). The pickup sounds need the release too.

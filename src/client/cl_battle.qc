@@ -113,6 +113,7 @@ void(float ev) Battle_Event =
 	}
 	if (ev == BTL_EV_BALL)
 	{
+		if (a == BTL_BALL_DIZZY || a == BTL_BALL_FALL) if (c > 0 && c <= QP_NET_SLOTS) if (!(btl_sldz[c - 1] > time)) btl_pdz[c - 1] = time + BTL_DIZZY_GUESS;     // P2539
 		if (a == BTL_BALL_DIZZY) pointsound(at, "ragman/impact2.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.8);
 		if (a == BTL_BALL_BUTTON) pointsound(at, "ragman/spark1.wav", bound(0, cvar("cl_weapon_sfx"), 1) * 0.8, 1);
 	}
@@ -400,7 +401,7 @@ void() Battle_InputFrame =
 	}
 	// P2535/P2536: a dizzy body held or sliding (on the mover's own friction, sv_battle.qc) is not yours to steer: no
 	// move, no jump. A knock's flight that flies on past 0.6 s steers in the air.
-	if (btl_on) if (btl_slnoctl[me - 1]) if (Battle_DizzyLeft(me - 1) > 0)
+	if (btl_on) if (Battle_NoCtl(me - 1))
 	{
 		input_movevalues = '0 0 0';
 		input_buttons = input_buttons - (input_buttons & 2);
@@ -961,27 +962,29 @@ void(entity e, float slot0) Battle_BodyFx =
 // unplaced; cut if the dizzy ends early (a knockout, the round). Silent on an install without the wav.
 void() Battle_Birds =
 {
-	local float s, dz;
+	local float s, dz, t;
 	local entity e, b;
 	for (s = 0; s < QP_NET_SLOTS; s += 1)
 	{
-		dz = (btl_on && btl_birdsnd != "" && !Battle_OutOf(s)) ? btl_sldz[s] : 0;
+		dz = (btl_on && btl_birdsnd != "" && !Battle_OutOf(s) && Battle_DizzyLeft(s) > 0) ? time + Battle_DizzyLeft(s) : 0;
 		e = btl_birdent[s];
+		if (dz > time && btl_birdend[s] > time && fabs(dz - btl_birdend[s]) < 0.75) btl_birdend[s] = dz;     // P2539: *bdz after the early word
 		if (dz > time && dz != btl_birdend[s])
 		{
 			if (!e) { e = spawn(); btl_birdent[s] = e; }
 			btl_birdend[s] = dz;
-			if (s == player_localnum) sound(e, CHAN_VOICE, btl_birdsnd, 0.55, ATTN_NONE, 100, SOUNDFLAG_NOSPACIALISE);
+			t = max(0, BTL_DIZZY_GUESS - (dz - time) - 0.05);       // P2539: started late, ends with it
+			if (s == player_localnum) sound(e, CHAN_VOICE, btl_birdsnd, 0.55, ATTN_NONE, 100, SOUNDFLAG_NOSPACIALISE, t);
 			else
 			{
 				b = Body_Find(s);
 				if (b) setorigin(e, b.origin + '0 0 12');
-				sound(e, CHAN_VOICE, btl_birdsnd, 0.85, ATTN_NORM, 100, SOUNDFLAG_FOLLOW);
+				sound(e, CHAN_VOICE, btl_birdsnd, 0.85, ATTN_NORM, 100, SOUNDFLAG_FOLLOW, t);
 			}
 			if (cvar("developer") >= 2) print(sprintf("battle: birds on slot %g for %.1f s at %v\n", s, dz - time, e.origin));
 		}
 		if (!btl_birdend[s]) continue;
-		if (dz != btl_birdend[s] && time < btl_birdend[s] - 0.25)
+		if (fabs(dz - btl_birdend[s]) > 0.01 && time < btl_birdend[s] - 0.25)
 		{
 			stopsound(e, CHAN_VOICE);
 			btl_birdend[s] = 0;
@@ -1026,6 +1029,7 @@ void() Battle_Frame =
 };
 
 // The camera shakes and rolls while you are dizzy. After every other camera pass.
+float btl_shakeat;
 void() Battle_View =
 {
 	local float k, t, s;
@@ -1042,7 +1046,9 @@ void() Battle_View =
 	}
 	if (Spec_Active()) return;
 	k = min(1, Battle_DizzyLeft(player_localnum));
-	if (k <= 0) return;
+	if (k <= 0) { btl_shakeat = 0; return; }
+	if (!btl_shakeat) btl_shakeat = time;
+	k *= min(1, (time - btl_shakeat) / 0.25);      // P2539: in over a quarter second, not 10 degrees of roll at once
 	ang_x += 4 * k * sin(t * 1.7);
 	ang_y += 5 * k * sin(t * 1.1);
 	ang_z += 10 * k * sin(t * 2.3);

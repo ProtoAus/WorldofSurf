@@ -21,6 +21,10 @@
 
 ## next
 
+### P2539 Getting hit feels right at high ping
+- A baseball that hits you in the air now knocks you on as ordinary movement your game predicts. At 200 ms ping your view jumped back about 150 units and stuttered; now it moves a little. Others see your flight instead of a body hanging in the air.
+- Dizziness, its shake and its birds start as soon as the hit reaches you, the shake eases in, and you can't steer or swing while dizzy. In third person your own body sits dizzy too.
+
 ### P2538 A stick to pick up in Battle Surf
 - Where greatriver's AWPs were, a stick now floats and turns under a spotlight. It reaches further than the bat and takes the place of your bat and your balls: they drop around you when you take it.
 - You can't pick up balls while you hold the stick. A knockout drops it where you fell, for anyone to take, and every stick is back in its place each round.

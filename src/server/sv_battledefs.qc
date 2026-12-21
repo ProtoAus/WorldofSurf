@@ -54,6 +54,7 @@ void(entity p) Battle_Disconnect;
 void(entity p) Battle_Spawned;
 entity(entity p) Battle_Spot;
 float(entity p) Battle_PreThink;
+void(entity p) Battle_MaxSpeed;     // P2539
 float(entity p, string c, float argc) Battle_Command;
 float(entity p, string w, string tail) Battle_Say;
 float(entity p, entity v, vector at, vector push, float speed) Battle_StickHit;

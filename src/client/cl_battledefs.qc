@@ -38,6 +38,7 @@ void() Battle_Read =
 float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
 float btl_slnoctl[QP_NET_SLOTS];        // P2535/P2536: dizzy and steered by nothing (held or sliding)
 float btl_slstick[QP_NET_SLOTS];        // P2538: holds the map's stick (*bs)
+float btl_pdz[QP_NET_SLOTS];            // P2539: a dizzy's early word (the unreliable ball event), until *bdz says
 void() Battle_Cache =
 {
 	local float i;
@@ -50,6 +51,7 @@ void() Battle_Cache =
 		s = btl_slon[i] ? getplayerkeyvalue(i, "*bdz") : "";
 		btl_sldz[i] = stof(s);
 		btl_slnoctl[i] = (strstrofs(s, " n") >= 0);
+		if (btl_sldz[i] > time) btl_pdz[i] = 0;
 		btl_slballs[i] = btl_slon[i] ? stof(getplayerkeyvalue(i, "*bb")) : 0;
 		btl_slstick[i] = btl_slon[i] ? !strcmp(getplayerkeyvalue(i, "*bs"), "1") : 0;
 	}
@@ -59,11 +61,16 @@ float(float s) Battle_TeamOf = { if (!Battle_Slot(s)) return 0; return btl_sltea
 float(float s) Battle_OutOf = { if (!Battle_Slot(s)) return 0; return btl_slout[s]; };
 float(float s) Battle_BallsOf = { if (!Battle_Slot(s)) return 0; return btl_slballs[s]; };
 float(float s) Battle_StickOf = { if (!Battle_Slot(s)) return 0; return btl_slstick[s]; };
+// P2539: *bdz is reliable and can come a round trip after the hit; the ball event (sent unreliably, at once) starts a
+// dizzy of the default length here for its first second, until *bdz confirms it (Battle_Cache) or it lapses.
 float(float s) Battle_DizzyLeft =
 {
 	if (!Battle_Slot(s)) return 0;
-	return (btl_sldz[s] > time) ? btl_sldz[s] - time : 0;
+	if (btl_sldz[s] > time) return btl_sldz[s] - time;
+	if (btl_pdz[s] > time) if (btl_pdz[s] - time > BTL_DIZZY_GUESS - 1) return btl_pdz[s] - time;
+	return 0;
 };
+float(float s) Battle_NoCtl = { if (!Battle_Slot(s)) return 0; return (btl_slnoctl[s] && btl_sldz[s] > time) || (!(btl_sldz[s] > time) && Battle_DizzyLeft(s) > 0); };
 vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.34 0.28' : (t == BTL_BLUE ? '0.38 0.62 1' : '0.78 0.78 0.78'); };
 // P2529 (Lex): in Battle/Bomb Surf a body wears its side's colours whatever its owner picked: the DP colormap form
 // the renderer reads past the player slots (pr_csqc.c: top = c >> 4 & 15, bottom = c & 15; Quake's red row 4,

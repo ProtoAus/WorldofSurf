@@ -2146,7 +2146,12 @@ void(float liveview) QP_SelfFrame =
 		qp_self.qp_ducked = duck;
 		qp_self.scale = 1;
 	}
-	else QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
+	else
+	{
+		Battle_SitBlend(qp_self, player_localnum, pmove_onground);     // P2539: your own body sits dizzy too (third person)
+		QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
+		if (hud_external_view) Battle_BodyFx(qp_self, player_localnum);    // its eyes and birds (not round the first-person eye)
+	}
 	QP_FailKeep(feet);
 	if (qp_wallat)
 	{

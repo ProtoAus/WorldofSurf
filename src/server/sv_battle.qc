@@ -824,13 +824,16 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 	// knocks them on along its way (battle_knock u/s, a quarter of it up)
 	v.btl_fallvel = '0 0 0';
 	v.btl_noctl = TRUE;         // P2536: held, then sliding: the client sends no move from the hit on
+	// P2539 (latency audit): in the air the knock goes on the mover, predicted by the victim's client (a held QC flight
+	// snapped its view back by its speed x the round trip and hung for others); steered by nothing (Battle_MaxSpeed)
 	if (!(v.flags & FL_ONGROUND))
-		v.btl_fallvel = v.velocity + (normalize([dir_x, dir_y, 0]) + '0 0 0.25') * bound(0, cvar("battle_knock"), 1500);
-	Battle_Hold(v);
+		v.velocity = v.velocity + (normalize([dir_x, dir_y, 0]) + '0 0 0.25') * bound(0, cvar("battle_knock"), 1500);
+	else
+		Battle_Hold(v);
 	v.btl_dizzy = time + bound(0.5, cvar("battle_dizzy"), 10);
 	v.btl_dizzyat = time;
 	v.btl_fallt = 0;
-	if (cvar("developer") >= 2) print(sprintf("battle: %s dizzy at %v, %s, knocked %v\n", v.netname, v.origin, (v.flags & FL_ONGROUND) ? "standing" : "in the air", v.btl_fallvel));
+	if (cvar("developer") >= 2) print(sprintf("battle: %s dizzy at %v, %s, moving %v\n", v.netname, v.origin, (v.flags & FL_ONGROUND) ? "standing" : "in the air", v.velocity));
 	Battle_Pub(v);
 	if (by) Battle_Tell(by, sprintf("%s is dizzy -- go get them", Lobby_ChatName(v)));
 	Battle_Tell(v, "dizzy!");
@@ -882,6 +885,11 @@ void(entity p, vector vel) Battle_Slide =
 	if (!p.btl_noctl) { p.btl_noctl = TRUE; Battle_Pub(p); }
 	if (cvar("developer") >= 2) print(sprintf("battle: %s slides on at %.0f u/s from %v at %.2f s in\n", p.netname, vlen(vel), p.origin, time - p.btl_dizzyat));
 };
+
+// P2539: SV_PreThinkCommand's, after .maxspeed is set: a dizzy body on the mover (a knock's flight, a slide) gains no
+// speed from keys a client still sends (some before it reads *bdz, all from a modified one). 0 reads as the default
+// (pm_source.c PMSrc_MaxSpeedForInputs). Jumps are not stopped.
+void(entity p) Battle_MaxSpeed = { if (btl_on) if (p.btl_noctl) if (p.btl_dizzy > time) if (!p.btl_hold) p.maxspeed = 0.01; };
 
 // ---- rounds ------------------------------------------------------------------------------------
 void() Battle_PublishState =
@@ -1464,7 +1472,11 @@ void() Battle_Frame =
 				{
 					if (cvar("developer") >= 2) print(sprintf("battle: %s landed at %.0f u/s\n", p.netname, -p.btl_airvz));
 					fv = p.velocity;
-					if (Battle_Dizzy(p, world, '0 0 0')) Battle_Slide(p, [fv_x, fv_y, 0]);     // P2535
+					if (Battle_Dizzy(p, world, '0 0 0'))
+					{
+						Battle_Slide(p, [fv_x, fv_y, 0]);     // P2535
+						Battle_Send(BTL_EV_BALL, BTL_BALL_FALL, 0, num_for_edict(p), p.origin, FALSE);     // P2539: the client's early word
+					}
 				}
 				p.btl_airvz = 0;
 			}

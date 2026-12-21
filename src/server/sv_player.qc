@@ -807,6 +807,7 @@ void() SV_PreThinkCommand =
 				self.bank_speed_attempt, self.bank_speed_bad);
 		self.maxspeed = speedcap;
 	}
+	Battle_MaxSpeed(self);              // P2539: a dizzy body is steered by nothing
 
 	/*
 	  BUILD 82 -- THE INPUT TRACE, and it is the LAST thing PreThink does.
