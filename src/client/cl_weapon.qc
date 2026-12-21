@@ -370,6 +370,34 @@ string(string name) WP_SoundPath =
 	return path;
 };
 
+// The installed model may differ from the catalog build. Never hand WP_Animate a missing
+// alternate (it disables the viewmodel). Keep the 1..3 clip numbers on the spectator wire.
+vector wp_inspectweights;
+void() WP_InspectSetup =
+{
+	local float row;
+	wp_inspectweights = '0 0 0';
+	if (wp_weapon != FS_WEAPON_KNIFE) return;
+	row = KCAT_Knife();
+	if (row <= 0 || row >= kcat_knives) return;
+	wp_inspectweights = kcat_inspect[row];
+	if (wp_inspectweights == '0 0 0') return;
+	if (frameforname(wp_ent.modelindex, "@lookat01") < 0) wp_inspectweights_x = 0;
+	if (frameforname(wp_ent.modelindex, "@lookat02") < 0) wp_inspectweights_y = 0;
+	if (frameforname(wp_ent.modelindex, "@lookat03") < 0) wp_inspectweights_z = 0;
+};
+
+float(float roll) WP_InspectChoice =
+{
+	local vector w;
+	w = wp_inspectweights;
+	roll *= w_x + w_y + w_z;
+	if (roll < w_x) return 1;
+	if (roll < w_x + w_y) return 2;
+	if (w_z) return 3;
+	return w_y ? 2 : (w_x ? 1 : 0);
+};
+
 // One inspect event per frame after equip, never play it. Resolve before the animation needs it.
 void() WP_WarmInspect =
 {
@@ -380,7 +408,7 @@ void() WP_WarmInspect =
 	if (wp_weapon != FS_WEAPON_KNIFE || KCAT_Knife() <= 0) { wp_warmdone = TRUE; return; }
 	if (!checkbuiltin(getmodeleventidx)) { wp_warmdone = TRUE; return; }
 	clip = KCAT_Get(KCAT_Knife(), KCAT_INSPECT);
-	if (KCAT_Knife() == 1) clip = sprintf("lookat0%g", wp_warmclip + 1);
+	if (wp_inspectweights != '0 0 0') clip = sprintf("@lookat0%g", wp_warmclip + 1);
 	if (!strcmp(clip, "")) { wp_warmdone = TRUE; return; }
 	f = frameforname(wp_ent.modelindex, clip);
 	if (f < 0) f = frameforname(wp_ent.modelindex, strcat("@", clip));
@@ -395,7 +423,7 @@ void() WP_WarmInspect =
 	{
 		wp_warmevent = 0;
 		wp_warmclip = wp_warmclip + 1;
-		if (KCAT_Knife() != 1 || wp_warmclip >= 3) wp_warmdone = TRUE;
+		if (wp_warmclip >= (wp_inspectweights_z ? 3 : (wp_inspectweights_y ? 2 : 1))) wp_warmdone = TRUE;
 		return;
 	}
 	wp_warmevent = wp_warmevent + 1;
@@ -481,7 +509,7 @@ void() WP_Lost =
 	if (wp_flashent) wp_flashent.forceshader = WP_FlashShader();
 };
 
-void(vector org, float size, float roll, float fade, float flags) WP_DrawFlash =
+void() WP_PrepareFlash =
 {
 	if (!wp_flashent)
 	{
@@ -496,6 +524,12 @@ void(vector org, float size, float roll, float fade, float flags) WP_DrawFlash =
 		setmodel(wp_flashent, "models/ftesurf/muzzle.md3");
 		wp_flashent.forceshader = WP_FlashShader();
 	}
+};
+
+void(vector org, float size, float roll, float fade, float flags) WP_DrawFlash =
+{
+	WP_PrepareFlash();
+	if (!wp_flashent) return;
 	wp_flashent.origin = org;
 	wp_flashent.angles = [0, 0, roll];
 	wp_flashent.renderflags = flags | RF_NOSHADOW;
@@ -1330,6 +1364,7 @@ void() WP_Frame =
 		{
 			wp_muzzletag = 0;
 			WP_LoadMuzzle(); // CSQC's private model slots are NEGATIVE.
+			WP_InspectSetup();
 			wp_ready = WP_Animate((w == FS_WEAPON_GLOCK) ? "glock_draw" :
 				(w == FS_WEAPON_USP && legacy && WP_Silenced()) ? "draw_silenced" :
 				(w == FS_WEAPON_USP && !legacy && !wp_mode) ? "draw_unsil" : "draw", TRUE);
@@ -1350,6 +1385,8 @@ void() WP_Frame =
 			WP_RequestCSSContent();
 		return;
 	}
+	// The CS:S mount can finish after the first draw has already started.
+	if (wp_drawing) if (ga_warmmount != cvar("fs_css_weapon_assets")) CF_WarmSounds();
 	WP_KickFrame();
 	if (seq != wp_sequence)
 	{
@@ -1477,12 +1514,18 @@ void() WP_Inspect =
 		return;
 	}
 	inspectkind = 0;
-	if (KCAT_Knife() == 1)
+	if (wp_inspectweights != '0 0 0')
 	{
-		if (vm_replaying) inspectkind = bound(1, vm_inspect % 4, 3);
-		else inspectkind = floor(random() * 3) + 1;
-		clip = sprintf("lookat0%g", inspectkind);
+		if (vm_replaying) inspectkind = vm_inspect % 4;
+		else inspectkind = WP_InspectChoice(random());
+		if (inspectkind) clip = sprintf("@lookat0%g", inspectkind);
+		if (frameforname(wp_ent.modelindex, clip) < 0)
+		{
+			inspectkind = WP_InspectChoice(0);
+			clip = sprintf("@lookat0%g", inspectkind);
+		}
 	}
+	if (frameforname(wp_ent.modelindex, clip) < 0) return;
 	if (WP_Animate(clip, TRUE))
 	{
 		wp_until = time + bound(0.08, wp_duration, 20);

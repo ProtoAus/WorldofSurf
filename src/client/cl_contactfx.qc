@@ -53,31 +53,28 @@ string(float kind) CF_Surface =
 	return "concrete";
 };
 
-float(vector p, vector n, float kind, float knife) CF_Mark =
+string(float i) CF_MarkName =
 {
-	local float i, choice, handle;
-	local vector tangent;
 	local string stem;
-	if (kind == CF_DIRT || !cvar("vbsp_decals") || !checkbuiltin(adddecal_static) || !checkbuiltin(Decal_RemoveStatic)) return 0;
-	if (knife)
-	{
-		// Use the short mounted cut, never a bullet hole. The other two
-		// ManhackCut variants are four times the width of this one.
-		i = CF_CUT;
-		stem = "decals/manhackcut";
-	}
-	else
-	{
-		choice = random() < 0.5;
-		i = kind * 2 + choice;
-		stem = sprintf("decals/%s/shot%g", CF_Surface(kind), 1 + choice);
-	}
+	// The short mounted cut. The other two ManhackCut variants are four times as wide.
+	if (i == CF_CUT) stem = "decals/manhackcut";
+	else stem = sprintf("decals/%s/shot%g", CF_Surface(floor(i / 2)), 1 + i % 2);
 	if (!cf_markok[i])
 	{
 		cf_markok[i] = -1;
 		if (QP_Exists(strcat("materials/", stem, ".vmt")) && QP_Exists(strcat("materials/", stem, ".vtf"))) cf_markok[i] = 1;
 	}
-	if (cf_markok[i] < 0) return 0;
+	return cf_markok[i] > 0 ? stem : "";
+};
+
+float(vector p, vector n, float kind, float knife) CF_Mark =
+{
+	local float handle;
+	local vector tangent;
+	local string stem;
+	if (kind == CF_DIRT || !cvar("vbsp_decals") || !checkbuiltin(adddecal_static) || !checkbuiltin(Decal_RemoveStatic)) return 0;
+	stem = CF_MarkName(knife ? CF_CUT : kind * 2 + (random() < 0.5));
+	if (!strcmp(stem, "")) return 0;
 	tangent = normalize(crossproduct(n, fabs(n_z) > 0.8 ? '0 1 0' : '0 0 1'));
 	if (knife) tangent = normalize(tangent + crossproduct(n, tangent) * (random() - 0.5));
 	// PDC_SOURCE | PDC_SOURCESIZE: honour each material's own dimensions
@@ -107,6 +104,47 @@ string(float kind) CF_Material =
 		if (shaderforname(name, sprintf("{\ncull none\nsort blend\n{\nclampmap %s\nrgbgen vertex\nalphagen vertex\nblendfunc %s\n}\n}\n", path, blend))) cf_shader[kind] = 1;
 	}
 	return cf_shader[kind] > 0 ? name : "";
+};
+
+string(float kind) CF_ImpactSound =
+{
+	local string surface;
+	surface = CF_Surface(kind);
+	return sprintf("physics/%s/%s_impact_bullet1.wav", surface, kind == CF_WOOD ? "wood_solid" : surface);
+};
+
+void() CF_WarmSounds =
+{
+	local float i;
+	GA_ForgetWarm();
+	if (cvar("cl_weapon_sfx") > 0)
+	{
+		GA_Warm("weapons/usp/usp1.wav");
+		GA_Warm("weapons/usp/usp_unsil-1.wav");
+		GA_Warm("weapons/knife/knife_hitwall1.wav");
+		GA_Warm("weapons/knife/knife_stab.wav");
+		for (i = 1; i <= 2; i += 1) GA_Warm(sprintf("weapons/knife/knife_slash%g.wav", i));
+		for (i = 1; i <= 4; i += 1) GA_Warm(sprintf("weapons/knife/knife_hit%g.wav", i));
+		for (i = CF_STONE; i <= CF_DIRT; i += 1) GA_Warm(CF_ImpactSound(i));
+	}
+};
+
+// P2567: load the surface/sound manifests and optional effect art at map load, not on strike.
+void() CF_Warm =
+{
+	local float i;
+	local string stem;
+	CF_WarmSounds();
+	if (!cvar("cl_weapon_impacts") && cvar("cl_weapon_sfx") <= 0) return;
+	GM_Load();
+	if (!cvar("cl_weapon_impacts")) return;
+	for (i = CF_STONE; i <= CF_DUST; i += 1) CF_Material(i);
+	if (!cvar("vbsp_decals") || !checkbuiltin(adddecal_static) || !checkbuiltin(Decal_RemoveStatic)) return;
+	for (i = 0; i < CF_VARIANTS; i += 1)
+	{
+		stem = CF_MarkName(i);
+		if (strcmp(stem, "")) shaderforname(stem);
+	}
 };
 
 void(float type, vector p, vector velocity, float span, vector tint) CF_Piece =
@@ -174,7 +212,7 @@ void(float volume, float localview, float knife, float nomark = FALSE) CF_Contac
 	}
 	else if (volume > 0)
 	{
-		sample = sprintf("physics/%s/%s_impact_bullet1.wav", kind == CF_WOOD ? "wood" : surface, kind == CF_WOOD ? "wood_solid" : surface);
+		sample = CF_ImpactSound(kind);
 		if (localview)
 		{
 			if (!GA_Emit(sample, volume * 0.4) && kind != CF_STONE)

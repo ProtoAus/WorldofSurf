@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2565/P2567/P2570 — final replay and weapons (next client)
+
+- Try landing the last hit and being knocked out. Check that the replay follows the launch without skipping, including in Bomb Surf. Is the title clear at your normal HUD scale?
+- On the setup that hitched, compare the first and later knife strikes and USP shots after drawing the weapon. If it still hitches, note the map, renderer, weapon skin and whether the attack hit a surface.
+- Inspect the Skeleton a few times with a spectator. Do you both see the same move? The alternate is about one in six; Falchion is about one in a hundred.
+
 ## 0.2.2+b105.p2503 — live 20 Dec 2026, 12:35 UTC
 
 - Use your usual launcher, check 0.2.2 in Map Info, then reconnect. Public no-launch installs passed on Linux and under Wine; native Windows play untested.

@@ -244,6 +244,8 @@ void() CSQC_WorldLoaded =
 	SurfSfx_Assets();
 	GM_Clear();                   // map-pak VMTs can shadow the same texture name
 	CF_Forget();
+	CF_Warm();
+	if (cvar("cl_weapon_muzzleflash") > 0) WP_PrepareFlash();
 
 	// Patch 335.  The client-side trigger mirror, out of the same lump and here
 	// for the same reason: the prediction hook needs the map's teleport/push/

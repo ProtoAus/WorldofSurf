@@ -15,18 +15,44 @@ void() GM_Info;
 void(string texture) GM_Inspect;
 string(vector org, float step) GM_Sound;
 
+// P2567: only the small, fixed set of weapon samples we actually precached. A miss still
+// probes the live search path so a late mount works; don't cache arbitrary map sounds.
+#define GA_WARM_MAX 16
+string ga_warm[GA_WARM_MAX];
+float ga_warmn, ga_warmmount;
+void() GA_ForgetWarm =
+{
+	while (ga_warmn > 0)
+	{
+		ga_warmn -= 1;
+		strunzone(ga_warm[ga_warmn]);
+		ga_warm[ga_warmn] = "";
+	}
+	ga_warmmount = cvar("fs_css_weapon_assets");
+};
+
 float(string path) GA_Exists =
 {
-	local float f;
-
+	local float f, i;
+	if (ga_warmn) if (ga_warmmount == cvar("fs_css_weapon_assets"))
+		for (i = 0; i < ga_warmn; i += 1) if (!strcmp(ga_warm[i], path)) return TRUE;
 	f = fopen(strcat("sound/", path), FILE_READ);
 	if (f < 0) return FALSE;
 	fclose(f);
 	return TRUE;
 };
 
+void(string path) GA_Warm =
+{
+	if (ga_warmn >= GA_WARM_MAX || !GA_Exists(path)) return;
+	precache_sound(path);
+	ga_warm[ga_warmn] = strzone(path);
+	ga_warmn += 1;
+};
+
 void() GA_Assets =
 {
+	GA_ForgetWarm();
 	GM_Clear();
 	ga_footvariant = 0;
 	ga_css = GA_Exists("player/footsteps/concrete1.wav");

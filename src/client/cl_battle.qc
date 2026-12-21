@@ -89,6 +89,7 @@ string(float slot1) Battle_Name =
 
 // ---- events -------------------------------------------------------------------------------------
 void() Battle_LocalBallsClear;
+void() Battle_RecReset;
 void(float ev) Battle_Event =
 {
 	local float a, b, c, i;
@@ -109,7 +110,7 @@ void(float ev) Battle_Event =
 	if (ev == BTL_EV_ROUND)
 	{
 		btl_evstate = a; btl_evat = cltime; btl_evwin = c;
-		if (a == BTL_FREEZE) { btl_kov = 0; btl_lastdigit = 0; btl_mykoat = 0; Battle_LocalBallsClear(); }
+		if (a == BTL_FREEZE) { btl_kov = 0; btl_lastdigit = 0; btl_mykoat = 0; Battle_LocalBallsClear(); Battle_RecReset(); }
 		if (a == BTL_LIVE) localsound("ftesurf/board_bell.wav");
 		if (a == BTL_END) localsound("ftesurf/board_dong.wav");
 		return;
@@ -1244,11 +1245,13 @@ float(float wantslot1) Battle_KOScene =
 
 // ---- the final replay (P2514, Lex: "a second before" the knockout, a smooth corner camera) -------------
 // While a round is live, 30 times a second: the nearest bodies this screen drew (their skeletons copied into
-// objects made once and reused), the balls it drew and the bomb. When the round ends, the inset plays the last
-// BTL_REPLAY seconds before the knockout from them, then the knocked-out body live.
+// objects made once and reused), the balls it drew and the bomb. Keep writing through the final launch:
+// the inset reads BTL_REPLAY seconds behind, so the camera and body see the same flight from impact.
 #define BTL_REPLAY 1.1
 float btl_rft[BTL_RF];                  // each frame's cltime (0: none)
-float btl_rfi, btl_rfnext;
+float btl_rfi, btl_rfnext, btl_ragtime;
+float btl_rbrag[BTL_RF * BTL_RFB];
+vector btl_rbhip[BTL_RF * BTL_RFB];
 float btl_rbslot[BTL_RF * BTL_RFB];     // slot + 1 (0: none)
 float btl_rbskel[BTL_RF * BTL_RFB], btl_rbmi[BTL_RF * BTL_RFB], btl_rbheld[BTL_RF * BTL_RFB];
 float btl_rbscale[BTL_RF * BTL_RFB], btl_rbcmap[BTL_RF * BTL_RFB], btl_rbskin[BTL_RF * BTL_RFB];
@@ -1259,16 +1262,30 @@ vector btl_rbomb[BTL_RF], btl_rbombfw[BTL_RF], btl_rbombink[BTL_RF];
 float btl_rbombon[BTL_RF];
 entity btl_rpx[BTL_RFB];                // the replay's stand-in bodies
 
-void(float k, float n, entity e, float slot1) Battle_RecBody =
+void() Battle_RecReset =
+{
+	local float i;
+	for (i = 0; i < BTL_RF; i += 1) btl_rft[i] = 0;
+	btl_rfnext = btl_ragtime = 0;
+};
+
+void(float k, float n, entity e, float slot1, float rag) Battle_RecBody =
 {
 	local float x;
 	x = k * BTL_RFB + n;
-	if (btl_rbskel[x] && btl_rbmi[x] != e.modelindex) { skel_delete(btl_rbskel[x]); btl_rbskel[x] = 0; }
-	if (!btl_rbskel[x]) btl_rbskel[x] = skel_create(e.modelindex);
+	// A simulated doll has absolute bones. skel_copybones cannot copy those into a relative pose.
+	if (btl_rbskel[x] && (btl_rbmi[x] != e.modelindex || btl_rbrag[x] != rag)) { skel_delete(btl_rbskel[x]); btl_rbskel[x] = 0; }
+	if (!btl_rbskel[x]) btl_rbskel[x] = skel_create(e.modelindex, rag);
 	if (!btl_rbskel[x]) return;
 	skel_copybones(btl_rbskel[x], e.skeletonindex, 0, 0);
 	btl_rbslot[x] = slot1;
 	btl_rbmi[x] = e.modelindex;
+	btl_rbrag[x] = rag;
+	if (rag)
+	{
+		btl_rbhip[x] = QP_Tag(e, qp_hip);
+		btl_ragtime = cltime;
+	}
 	btl_rborg[x] = e.origin; btl_rbang[x] = e.angles; btl_rbscale[x] = e.scale;
 	btl_rbcmap[x] = e.colormap; btl_rbskin[x] = e.skin;
 	btl_rbheld[x] = e.rm_held; btl_rbgrip[x] = e.rm_grip; btl_rbshaft[x] = e.rm_shaft;
@@ -1278,19 +1295,38 @@ void(float k, float n, entity e, float slot1) Battle_RecBody =
 void() Battle_RecFrame =
 {
 	local float k, n, i, d, bd, best, x, picked;
-	local entity e;
+	local entity e, doll;
 	local vector eye;
-	if (!btl_on || btl_state != BTL_LIVE || !qp_ragman || !rm_articulated || cltime < btl_rfnext) { if (btl_state != BTL_LIVE) btl_cballn = 0; return; }
+	if (!btl_on || !qp_ragman || !rm_articulated) return;
+	doll = world;
+	if (btl_evstate == BTL_END)
+	{
+		btl_cballn = 0;
+		if (!btl_kov || !cvar("hud_battle_inset")) return;
+		if (btl_ragtime && cltime < btl_rfnext) return;
+		i = Battle_KOScene(btl_kov);
+		if (!i) return;     // once the scene retires keep its last pose, not an empty frame
+		doll = qp_remote[i - 1];
+		if (!doll.qr_batted || doll.modelindex != qp_mi || !doll.skeletonindex) return;
+	}
+	else if (btl_state != BTL_LIVE) { btl_cballn = 0; return; }
+	else if (cltime < btl_rfnext) return;
 	btl_rfnext = cltime + 1 / 30 - 0.002;
 	k = btl_rfi;
 	btl_rfi = (btl_rfi + 1) % BTL_RF;
 	btl_rft[k] = cltime;
 	for (n = 0; n < BTL_RFB; n += 1) btl_rbslot[k * BTL_RFB + n] = 0;
 	n = 0;
+	if (doll)
+	{
+		Battle_RecBody(k, n, doll, btl_kov, TRUE);
+		n += 1;
+	}
 	if (qp_self) if (qp_self.skeletonindex) if (qp_self.modelindex == qp_mi) if (!Battle_OutOf(player_localnum))
+	if (!doll || btl_kov != player_localnum + 1)
 	{	// yours: posed every frame, drawn or not
-		Battle_RecBody(k, 0, qp_self, player_localnum + 1);
-		n = 1;
+		Battle_RecBody(k, n, qp_self, player_localnum + 1, FALSE);
+		n += 1;
 	}
 	eye = getproperty(VF_ORIGIN);
 	while (n < BTL_RFB)
@@ -1308,14 +1344,14 @@ void() Battle_RecFrame =
 			if (d < bd) { bd = d; best = i; }
 		}
 		if (best < 0) break;
-		Battle_RecBody(k, n, Body_Find(best), best + 1);
+		Battle_RecBody(k, n, Body_Find(best), best + 1, FALSE);
 		n += 1;
 	}
 	btl_rln[k] = btl_cballn;
 	for (i = 0; i < btl_cballn; i += 1) btl_rlpos[k * BTL_RFL + i] = btl_cball[i];
 	btl_cballn = 0;
 	btl_rbombon[k] = FALSE;
-	if (btl_bomb) if (bomb_cur) if (bomb_cur.bomb_st) if (!Bomb_InView(bomb_cur))
+	if (!doll && btl_bomb) if (bomb_cur) if (bomb_cur.bomb_st) if (!Bomb_InView(bomb_cur))
 	{
 		btl_rbombon[k] = TRUE;
 		btl_rbomb[k] = bomb_at; btl_rbombfw[k] = (vlen(bomb_fw) > 0.5) ? bomb_fw : '1 0 0';
@@ -1341,34 +1377,48 @@ void(float t) Battle_RecAt =
 
 float(float a, float b, float f) Battle_LerpYaw = { b = a + anglemod(b - a + 180) - 180; return a + (b - a) * f; };
 
-// The recorded scene at time t into the inset's scene (its camera already set); the victim's place, if recorded.
-vector btl_rpvictim, btl_rpattacker;
-float btl_rpdbg;
-float(float t) Battle_RecDraw =
+float(float frame, float slot1) Battle_RecSlot =
 {
-	local float j, x, y, i, s, have;
+	local float x;
+	if (frame >= 0) for (x = frame * BTL_RFB; x < (frame + 1) * BTL_RFB; x += 1)
+		if (btl_rbslot[x] == slot1) return x;
+	return -1;
+};
+
+// Physics periodically rebases the entity origin. Interpolate the hip instead, translating the
+// sampled pose by the same amount. Never blend a standing pose into a rebased physics origin.
+vector(float x, float y) Battle_RecMove =
+{
+	local vector d;
+	if (y < 0) return '0 0 0';
+	if (btl_rbrag[x] != btl_rbrag[y]) return '0 0 0';
+	d = btl_rbrag[x] ? btl_rbhip[y] - btl_rbhip[x] : btl_rborg[y] - btl_rborg[x];
+	return vlen(d) < 200 ? d * btl_rpf : '0 0 0';
+};
+
+float btl_rpdbg;
+void(float t) Battle_RecDraw =
+{
+	local float j, x, y, i, s;
 	local vector o, fw, rt, up, a2;
 	local entity p;
-	Battle_RecAt(t);
-	if (btl_rpa < 0) return FALSE;
-	have = FALSE;
 	for (j = 0; j < BTL_RFB; j += 1)
 	{
 		x = btl_rpa * BTL_RFB + j;
 		s = btl_rbslot[x];
 		if (!s || !btl_rbskel[x]) continue;
-		y = -1;
-		if (btl_rpb >= 0) for (i = 0; i < BTL_RFB; i += 1) if (btl_rbslot[btl_rpb * BTL_RFB + i] == s) y = btl_rpb * BTL_RFB + i;
+		y = Battle_RecSlot(btl_rpb, s);
 		if (!btl_rpx[j]) btl_rpx[j] = spawn();
 		p = btl_rpx[j];
 		if (p.modelindex != btl_rbmi[x]) setmodelindex(p, btl_rbmi[x]);
 		p.skeletonindex = btl_rbskel[x];
 		p.colormap = btl_rbcmap[x]; p.skin = btl_rbskin[x]; p.scale = btl_rbscale[x];
-		p.rm_held = btl_rbheld[x]; p.rm_tail = 0; p.alpha = 1; p.renderflags = 0;
-		o = btl_rborg[x]; p.angles = btl_rbang[x]; p.rm_grip = btl_rbgrip[x]; p.rm_shaft = btl_rbshaft[x];
-		if (y >= 0) if (vlen(btl_rborg[y] - o) < 200)
-		{	// between the two frames: the place, the facing and the bat (the limbs keep frame a's pose)
-			o += (btl_rborg[y] - o) * btl_rpf;
+		p.rm_held = btl_rbheld[x]; p.rm_tail = 0; p.alpha = 1; p.renderflags = QP_SWAPCOLORS;
+		o = btl_rborg[x] + Battle_RecMove(x, y); p.angles = btl_rbang[x];
+		if (btl_rbrag[x]) { setorigin(p, o); addentity(p); continue; }
+		p.rm_grip = btl_rbgrip[x]; p.rm_shaft = btl_rbshaft[x];
+		if (y >= 0) if (!btl_rbrag[y] && vlen(btl_rborg[y] - btl_rborg[x]) < 200)
+		{	// between the two frames: the facing and the bat (the limbs keep frame a's pose)
 			a2 = btl_rbang[y];
 			p.angles_y = Battle_LerpYaw(p.angles_y, a2_y, btl_rpf);
 			p.rm_grip += (btl_rbgrip[y] - p.rm_grip) * btl_rpf;
@@ -1378,8 +1428,6 @@ float(float t) Battle_RecDraw =
 		addentity(p);
 		RM_ShowProp(p);
 		QP_Items(p, s - 1, FALSE);
-		if (s == btl_kov) { btl_rpvictim = o; have = TRUE; }
-		if (s == btl_koa) btl_rpattacker = o;
 	}
 	if (cvar("developer") >= 2) if (btl_insetfor != btl_rpdbg)
 	{
@@ -1398,18 +1446,18 @@ float(float t) Battle_RecDraw =
 		up = crossproduct(rt, fw);
 		Bomb_Model(o, fw, rt, up, 1, btl_rbombink[btl_rpa], 0, sin(t * 30) * 0.75, TRUE);
 	}
-	return have;
 };
 
-// The round's last knockout in a small camera while the round is over: the replay of the second before it
-// (P2514), then the knocked-out body live, orbited. A render target at up to 60 Hz (as QP_WarmDraw: restored
+// The round's last knockout: the approach and launch on one clock, then orbit the final pose.
+// A render target at up to 60 Hz (as QP_WarmDraw: restored
 // while bound, so the main view's eye smoothing stays) of the bodies and dolls this frame posed and drew (no
 // predraw runs); Battle_HudBody draws it.
 #pragma warning disable F333        // VF_RT_COVERAGE is not in fteqcc's table (cl_hudcache.qc)
 void(vector scr) Battle_Inset =
 {
 	local vector vmin, vsz, fov, org, ang, piv, cam, p, s, aim, rs, ps, vs;
-	local float mind, maxd, persp, dw, dc, ds, t, i, k, w, ss, dt, want, rp, yw;
+	local float mind, maxd, persp, dw, dc, ds, t, i, k, w, ss, dt, want, rp, yw, play, victim, attacker;
+	local vector approach;
 	local entity e;
 	Battle_RecFrame();
 	if (!btl_on || btl_state != BTL_END || !btl_kov || !cvar("hud_battle_inset") || scr_x < 480) return;
@@ -1426,38 +1474,59 @@ void(vector scr) Battle_Inset =
 	btl_insets = s;
 	if (cltime < btl_insetnext && cltime > btl_insetnext - 1) return;   // the target keeps the last frame
 	btl_insetnext = cltime + 1 / 60 - 0.002;
-	// P2514: the second before the knockout first (when this screen recorded it), then the body live
-	rp = (t < BTL_REPLAY && btl_koat > 0);
+	play = btl_koat - BTL_REPLAY + t;
+	Battle_RecAt(play);
+	rp = (btl_rpa >= 0 && btl_koat > 0 && (t < BTL_REPLAY || btl_ragtime));
 	piv = btl_kopos + '0 0 20';
-	k = Battle_KOScene(btl_kov);
-	if (k) piv = qp_remote[k - 1].origin + '0 0 6';
+	victim = attacker = -1;
+	if (rp)
+	{
+		victim = Battle_RecSlot(btl_rpa, btl_kov);
+		if (victim >= 0)
+		{
+			if (btl_rbrag[victim]) piv = btl_rbhip[victim] + '0 0 6';
+			else
+			{
+				piv = btl_rborg[victim] + '0 0 30';
+				if (btl_koa && btl_koa != btl_kov) attacker = Battle_RecSlot(btl_rpa, btl_koa);
+			}
+			piv += Battle_RecMove(victim, Battle_RecSlot(btl_rpb, btl_kov));
+		}
+	}
+	else
+	{
+		k = Battle_KOScene(btl_kov);
+		if (k) piv = qp_remote[k - 1].origin + '0 0 6';
+	}
 	if (btl_insetfor != btl_evat)
 	{	// a new round's inset: the camera starts where it is meant to be
 		btl_insetfor = btl_evat;
 		btl_insetdist = 0;
 		btl_insetpiv = piv;
-		btl_rpvictim = btl_rpattacker = '0 0 0';
 		btl_insetlast = cltime;
 		btl_insetyaw = btl_insetyaw0 = btl_koyaw;
 		btl_insetfar = 130;
 	}
 	dt = bound(0, cltime - btl_insetlast, 0.1);
 	btl_insetlast = cltime;
-	yw = btl_insetyaw0 + (t - BTL_REPLAY) * 24;     // live: the orbit carries on from where the replay looked
+	yw = btl_insetyaw0 + (t - BTL_REPLAY) * 24;
 	btl_insetfar = 130;
-	if (rp) if (btl_rpvictim != '0 0 0')
-	{	// the replay: side on to the hitter and the one they hit, back far enough for both
-		piv = btl_rpvictim + '0 0 30';
-		if (btl_rpattacker != '0 0 0') if (vlen(btl_rpattacker - btl_rpvictim) < 400)
+	if (rp && t < BTL_REPLAY)
+	{	// Side on to the hitter and the one they hit, back far enough for both.
+		yw = btl_koyaw + t * 8;
+		if (attacker >= 0)
 		{
-			piv = (btl_rpattacker + btl_rpvictim) * 0.5 + '0 0 30';
-			yw = vectoyaw(btl_rpvictim - btl_rpattacker) + 90 + t * 8;
-			btl_insetfar = bound(110, vlen(btl_rpattacker - btl_rpvictim) + 80, 260);
+			approach = piv - (btl_rborg[attacker] + Battle_RecMove(attacker, Battle_RecSlot(btl_rpb, btl_koa)) + '0 0 30');
+			if (vlen(approach) < 400)
+			{
+				piv -= approach * 0.5;
+				yw = vectoyaw(approach) + 90 + t * 8;
+				btl_insetfar = bound(110, vlen(approach) + 80, 260);
+			}
 		}
-		else yw = btl_koyaw + t * 8;
-		btl_insetyaw0 = yw - (BTL_REPLAY - t) * 24;     // where the live orbit will start from
+		btl_insetyaw0 = yw + (BTL_REPLAY - t) * 24;
 	}
-	btl_insetpiv += (piv - btl_insetpiv) * (1 - pow(0.5, dt / 0.08));     // eased: no jump between replay and live
+	btl_insetpiv += (piv - btl_insetpiv) * (1 - pow(0.5, dt / 0.08));
 	btl_insetyaw += (anglemod(yw - btl_insetyaw + 180) - 180) * (1 - pow(0.5, dt / 0.1));
 	makevectors([25, btl_insetyaw, 0]);
 	traceline(btl_insetpiv, btl_insetpiv - v_forward * btl_insetfar, MOVE_NOMONSTERS, world);
@@ -1489,7 +1558,7 @@ void(vector scr) Battle_Inset =
 	setproperty(VF_DRAWWORLD, 1);
 	setproperty(VF_DRAWCROSSHAIR, 0);
 	setproperty(VF_DRAWENGINESBAR, 0);
-	if (rp) if (!Battle_RecDraw(btl_koat - BTL_REPLAY + t)) if (btl_rpa < 0) rp = FALSE;     // nothing recorded: live
+	if (rp) Battle_RecDraw(play);
 	btl_insetrp = rp;
 	if (!rp)
 	{
@@ -1796,9 +1865,15 @@ void(vector scr) Battle_Hud =
 
 void(vector scr) Battle_HudBody =
 {
-	local float sc, px, n, t, y, dz, card;
+	local float sc, px, n, t, y, dz, card, size, width;
+	local string title;
 	if (!btl_on) return;
 	sc = bound(1, ui_cv_scale, 2);
+	Font_Set(ui_font_ui);
+	Battle_TopBar(scr, sc);
+	if (!btl_insets_x) Battle_Feed(scr, sc);
+	// The translucent round banner can cross the caption on short screens. Paint the inset over it.
+	if (!rec_sb_open && !sc_held) Battle_Centre(scr, sc);
 	Font_Set(ui_font_ui);
 	px = Font_Px(15 * sc);
 	n = player_localnum;
@@ -1814,16 +1889,17 @@ void(vector scr) Battle_HudBody =
 		drawfill(btl_insetp + [-2, btl_insets_y], [btl_insets_x + 4, 2], '1 0.85 0.4', 0.9, 0);
 		drawfill(btl_insetp - [2, px * 1.6], [2, btl_insets_y + px * 1.6], '1 0.85 0.4', 0.9, 0);
 		drawfill(btl_insetp + [btl_insets_x, -px * 1.6], [2, btl_insets_y + px * 1.6], '1 0.85 0.4', 0.9, 0);
-		drawfill(btl_insetp - [0, px * 1.6], [btl_insets_x, px * 1.6], '0 0 0', 0.65, 0);
-		HUD_Text(btl_insetp + [px * 0.4, -px * 1.4], strcat(btl_bomb ? "FINAL BLAST" : "FINAL KNOCKOUT", btl_insetrp ? "  -  REPLAY" : ""), px * 0.85, '1 0.85 0.4', 1);
+		drawfill(btl_insetp - [0, px * 1.6], [btl_insets_x, px * 1.6], '0.045 0.055 0.075', 1, 0);
+		title = strcat(btl_bomb ? "FINAL BLAST" : "FINAL KNOCKOUT", btl_insetrp ? "  -  REPLAY" : "");
+		size = Font_Px(px * 0.85);
+		width = stringwidth(title, TRUE, [size, size]);
+		if (width > btl_insets_x - px * 0.8) size = floor(size * (btl_insets_x - px * 0.8) / width);
+		HUD_TextDraw(btl_insetp + [px * 0.4, -px * 0.8 - size * 0.6], title, size, '1 0.85 0.4', 1);
 		drawfill(btl_insetp + [0, btl_insets_y - px * 1.5], [btl_insets_x, px * 1.5], '0 0 0', 0.55, 0);
 		HUD_TextC(btl_insetp + [btl_insets_x * 0.5, btl_insets_y - px * 1.35],
 		          Chat_Fit((btl_bomb && btl_koa == btl_kov) ? strcat(Battle_Name(btl_kov), " blew up") : strcat(Battle_Name(btl_koa), "  >  ", Battle_Name(btl_kov)),
 		                   btl_insets_x - px, Font_Px(px * 0.8)), px * 0.8, '1 1 1', 1);
 	}
-	Battle_TopBar(scr, sc);
-	if (!btl_insets_x) Battle_Feed(scr, sc);     // the inset takes that side while the round is over
-	if (!rec_sb_open && !sc_held) Battle_Centre(scr, sc);
 	card = (!rec_sb_open && !sc_held && !btl_pick) ? Bomb_Hud(scr, sc) : FALSE;
 	y = scr_y * 0.68;
 	if (btl_pick && !rec_sb_open && !sc_held)

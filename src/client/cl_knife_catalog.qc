@@ -26,6 +26,7 @@ float(float field) VM_ViewValue;
 #define KCAT_LAYERS 64i
 string *kcat_values;
 float kcat_knives, kcat_hands, kcat_layers;
+vector kcat_inspect[32];    // activity weights for lookat01..03; zero keeps the single catalog clip
 void() KCAT_Data;
 
 void(int row, int field, string value) KCAT_Set =

@@ -139,7 +139,6 @@
   together; sv_battle.qc Battle_Spot splits by distance only when a team class is missing.
 - The whack is a timing window (BTL_CONTACT after the click, the toss height inside BTL_SWEET +- BTL_WINDOW), not the
   bat's swept geometry against the ball; the swing is drawn but not consulted.
-- The final-knockout inset is a live camera on the ragdoll from the round's end, not a replay of the hit.
 - Bots (`battle bot red|blue [n]`, sv_cheats on a lobby) stand where they spawn: practice targets, no AI.
 - Battle Surf needs a lobby (lobby_enable 1): without avatars there are no bodies to see or spectate.
 ## Replay sounds and slowed-replay timing after P2474/P2476 (20 Dec 2026)

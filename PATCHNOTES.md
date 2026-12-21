@@ -21,13 +21,27 @@
 
 ## next
 
+### P2570 First shots on Vulkan
+
+Vulkan now prepares the muzzle flash and hit effects while the map loads, instead of stopping to compile them when you fire.
+
 ### P2568 Tree shadows on Vulkan
 
 Tree shadows now fall across the green slime on bhop_canals instead of stopping at its edge. Other opaque brush surfaces can receive the same shadows.
 
+### P2567 Weapons and knife inspects
+
+- The game loads the sounds and effects for knife hits and gunshots before you need them.
+- Knives with alternate inspect animations now play them at the odds in the model. Spectators see the same choice.
+
 ### P2566 Less work drawing maps with lots of lights
 
 On maps like surf_fairy, the game skips repeated checks for lights and sprites it already knows are out of sight.
+
+### P2565 Battle Surf and Bomb Surf replays
+
+- The final replay follows the hit through the launch and fall instead of skipping straight to where the body is now.
+- The replay title fits the window and stays readable over the round result.
 
 ### P2564 Fewer first-run hitches on Vulkan
 

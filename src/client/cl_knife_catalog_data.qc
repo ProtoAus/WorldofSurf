@@ -9,6 +9,7 @@ void() KCAT_Data =
 	KCAT_Row(1i, "Butterfly", "models/weapons/v_knife_butterfly.mdl");
 	KCAT_Mesh(1i, "materials/models/weapons/v_models/knife_butterfly/knife_butterfly.vtf", "materials/models/weapons/customization/knife_butterfly/knife_butterfly_masks.vtf", "studio:v_knife_butterfly.smd:l0:m0", "", "", "");
 	KCAT_Clips(1i, "@draw", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[1] = '1 1 1';
 	KCAT_Set(1i, 15i, "1");
 	KCAT_Row(2i, "M9 Bayonet", "models/weapons/v_knife_m9_bay.mdl");
 	KCAT_Mesh(2i, "materials/models/weapons/v_models/knife_m9_bay/knife_m9_bay.vtf", "materials/models/weapons/customization/knife_m9_bay/knife_m9_bay_masks.vtf", "studio:v_knife_m9_bay.smd:l0:m0", "", "", "");
@@ -25,14 +26,17 @@ void() KCAT_Data =
 	KCAT_Row(5i, "Survival knife", "models/weapons/v_knife_canis.mdl");
 	KCAT_Mesh(5i, "materials/models/weapons/v_models/knife_canis/knife_canis.vtf", "materials/models/weapons/customization/knife_canis/knife_canis_masks.vtf", "studio:knife_canis.smd:l0:m0", "", "", "");
 	KCAT_Clips(5i, "@draw2", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[5] = '1 3 0';
 	KCAT_Set(5i, 15i, "3");
 	KCAT_Row(6i, "Paracord knife", "models/weapons/v_knife_cord.mdl");
 	KCAT_Mesh(6i, "materials/models/weapons/v_models/knife_cord/knife_cord.vtf", "materials/models/weapons/customization/knife_cord/knife_cord_masks.vtf", "studio:knife_cord.smd:l0:m0", "", "", "");
 	KCAT_Clips(6i, "@draw2", "@idle1", "@lookat02", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[6] = '4 1 0';
 	KCAT_Set(6i, 15i, "3");
 	KCAT_Row(7i, "Classic knife", "models/weapons/v_knife_css.mdl");
 	KCAT_Mesh(7i, "materials/models/weapons/v_models/knife_css/knife_css.vtf", "materials/models/weapons/customization/knife_css/knife_css_masks.vtf", "studio:knife_css.smd:l0:m0", "", "", "");
 	KCAT_Clips(7i, "@draw", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[7] = '5 1 0';
 	KCAT_Set(7i, 15i, "3");
 	KCAT_Row(8i, "Default CT knife", "models/weapons/v_knife_default_ct.mdl");
 	KCAT_Mesh(8i, "materials/models/weapons/v_models/knife_ct/knife_ct.vtf", "materials/models/weapons/customization/knife_ct/knife_ct_masks.vtf", "studio:../knife_ct/knife_ct_model.smd:l0:m0", "", "", "");
@@ -45,6 +49,7 @@ void() KCAT_Data =
 	KCAT_Row(10i, "Falchion", "models/weapons/v_knife_falchion_advanced.mdl");
 	KCAT_Mesh(10i, "materials/models/weapons/v_models/knife_falchion_advanced/knife_falchion_advanced.vtf", "materials/models/weapons/customization/knife_falchion_advanced/knife_falchion_advanced_masks.vtf", "studio:v_knife_falchion_advanced.smd:l0:m0", "", "", "");
 	KCAT_Clips(10i, "@draw", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[10] = '100 1 0';
 	KCAT_Set(10i, 15i, "3");
 	KCAT_Row(11i, "Flip knife", "models/weapons/v_knife_flip.mdl");
 	KCAT_Mesh(11i, "materials/models/weapons/v_models/knife_flip/knife_flip.vtf", "materials/models/weapons/customization/knife_flip/knife_flip_masks.vtf", "studio:knife_flip.smd:l0:m0", "", "", "");
@@ -73,6 +78,7 @@ void() KCAT_Data =
 	KCAT_Row(17i, "Nomad knife", "models/weapons/v_knife_outdoor.mdl");
 	KCAT_Mesh(17i, "materials/models/weapons/v_models/knife_outdoor/knife_outdoor.vtf", "materials/models/weapons/customization/knife_outdoor/knife_outdoor_masks.vtf", "studio:knife_outdoor.smd:l0:m0", "", "", "");
 	KCAT_Clips(17i, "@draw2", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[17] = '1 4 0';
 	KCAT_Set(17i, 15i, "3");
 	KCAT_Row(18i, "Shadow Daggers", "models/weapons/v_knife_push.mdl");
 	KCAT_Mesh(18i, "materials/models/weapons/v_models/knife_push/knife_push.vtf", "materials/models/weapons/customization/knife_push/knife_push_masks.vtf", "studio:v_knife_push.smd:l0:m0", "", "", "");
@@ -81,10 +87,12 @@ void() KCAT_Data =
 	KCAT_Row(19i, "Skeleton knife", "models/weapons/v_knife_skeleton.mdl");
 	KCAT_Mesh(19i, "materials/models/weapons/v_models/knife_skeleton/knife_skeleton.vtf", "materials/models/weapons/customization/knife_skeleton/knife_skeleton_masks.vtf", "studio:knife_skeleton.smd:l0:m0", "", "", "");
 	KCAT_Clips(19i, "@draw2", "@idle1", "@lookat02", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[19] = '5 1 0';
 	KCAT_Set(19i, 15i, "3");
 	KCAT_Row(20i, "Stiletto", "models/weapons/v_knife_stiletto.mdl");
 	KCAT_Mesh(20i, "materials/models/weapons/v_models/knife_stiletto/knife_stiletto.vtf", "materials/models/weapons/customization/knife_stiletto/knife_stiletto_masks.vtf", "studio:knife_stiletto.smd:l0:m0", "", "", "");
 	KCAT_Clips(20i, "@draw", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[20] = '1 3 0';
 	KCAT_Set(20i, 15i, "3");
 	KCAT_Row(21i, "Bowie knife", "models/weapons/v_knife_survival_bowie.mdl");
 	KCAT_Mesh(21i, "materials/models/weapons/v_models/knife_survival_bowie/knife_survival_bowie.vtf", "materials/models/weapons/customization/knife_survival_bowie/knife_survival_bowie_masks.vtf", "studio:v_knife_survival_bowie.smd:l0:m0", "", "", "");
@@ -97,10 +105,12 @@ void() KCAT_Data =
 	KCAT_Row(23i, "Ursus", "models/weapons/v_knife_ursus.mdl");
 	KCAT_Mesh(23i, "materials/models/weapons/v_models/knife_ursus/knife_ursus.vtf", "materials/models/weapons/customization/knife_ursus/knife_ursus_masks.vtf", "studio:knife_ursus.smd:l0:m0", "", "", "");
 	KCAT_Clips(23i, "@draw2", "@idle1", "@lookat02", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[23] = '3 1 0';
 	KCAT_Set(23i, 15i, "3");
 	KCAT_Row(24i, "Talon knife", "models/weapons/v_knife_widowmaker.mdl");
 	KCAT_Mesh(24i, "materials/models/weapons/v_models/knife_widowmaker/knife_widowmaker.vtf", "materials/models/weapons/customization/knife_widowmaker/knife_widowmaker_masks.vtf", "studio:knife_widowmaker.smd:l0:m0", "", "", "");
 	KCAT_Clips(24i, "@draw", "@idle1", "@lookat01", "@light_miss1", "@heavy_miss1", "@light_hit1", "@heavy_hit1");
+	kcat_inspect[24] = '3 1 0';
 	KCAT_Set(24i, 15i, "3");
 	KCAT_Row(32i, "Counter-Terrorist (complete)", "models/weapons/ct_arms.mdl");
 	KCAT_Set(32i, KCAT_COMPLETE, "1");

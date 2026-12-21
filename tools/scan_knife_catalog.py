@@ -121,7 +121,7 @@ class Mdl:
                         result.append((f'{bodyname}:{name}:l{lod}:m{mesh}', materials[slots[slot]]))
         return result
 
-    def animations(self):
+    def animation_model(self):
         model = self
         if not self.u32(180) and self.u32(336):
             if self.u32(336) != 1:
@@ -132,6 +132,28 @@ class Mdl:
                     'models/weapons/v_ct_knife_anim.mdl', 'models/weapons/v_t_knife_anim.mdl'):
                 raise ResourceError('unexpected weapon include path: ' + self.path)
             model = Mdl(self.source, path)
+        return model
+
+    def inspect_weights(self, names):
+        # v49 mstudioseqdesc_t: lookat sequence activity weights, NOT the raw
+        # animation order (some knives list their uncommon clip first).
+        n, offset = self.u32(188), self.u32(192)
+        if n > 256:
+            raise ResourceError('sequence table limit: ' + self.path)
+        self.span(offset, n, 212)
+        weights = [0, 0, 0]  # vm_inspect carries clip numbers 1..3
+        for base in range(offset, offset + n * 212, 212):
+            label = self.text(base + self.u32(base + 4))
+            if not re.fullmatch(r'lookat0[123]', label) or '@' + label not in names:
+                continue
+            weight = self.u32(base + 20)
+            if weight > 32767:
+                raise ResourceError('inspect weight outside range: ' + self.path)
+            weights[int(label[-1]) - 1] = weight
+        return weights
+
+    def animations(self):
+        model = self.animation_model()
         n, offset = model.u32(180), model.u32(184)
         if n > 128:
             raise ResourceError('animation table limit: ' + self.path)
@@ -285,6 +307,9 @@ def generate(vpk):
             if not clips[0] or not clips[1]:
                 raise ResourceError('no usable draw/idle in ' + path + ': ' + repr(names))
             lines.append('\tKCAT_Clips(%di, %s);' % (row, ', '.join(map(quote, clips))))
+            weights = model.animation_model().inspect_weights(names)
+            if sum(w > 0 for w in weights) > 1:
+                lines.append(f"\tkcat_inspect[{row}] = '{' '.join(map(str, weights))}';")
             family = '1' if row == 1 else ('2' if row == 2 else '3')
             lines.append(f'\tKCAT_Set({row}i, 15i, "{family}");')
         records.append(dict(row=row, kind=kind, label=label, path=path, meshes=len(meshes), base=base, mask=mask, animations=names))
