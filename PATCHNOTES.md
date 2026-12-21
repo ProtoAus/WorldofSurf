@@ -21,6 +21,10 @@
 
 ## next
 
+### P2573 Fewer first-run hitches on Vulkan
+
+- Vulkan now prepares animated waterfalls and fire effects while loading, reducing stutters when they first come into view on maps such as surf_fairy and surf_pantheon.
+
 ### P2572 Two-sided effects on Vulkan
 
 Effects marked to show from both sides no longer disappear when you look at them from behind.
