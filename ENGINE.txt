@@ -1195,7 +1195,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   717ba32b68bf77f62414c07216a227cf2d4da64b
+commit   c37b757affadf9fa19851be09d74e62e0e0d23f8
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1207,8 +1207,9 @@ commit   717ba32b68bf77f62414c07216a227cf2d4da64b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2564
-patch    2566
+tag      patch-2568
+patch    2568
+# P2568: opaque inline brush faces receive sun shadows on Vulkan (client engine). No qcbuild change.
 # P2564: Vulkan prepares distance fades and linked portal pipelines before the first draw (client engine). No qcbuild change.
 # P2560: func_monitor screens show their point_camera (hl2 plugin: _rt_Camera is the render target base; csprogs cl_monitor.qc renders it). No qcbuild change.
 # P2557: BSP material byte aliases, missing patch includes and dependency scanning (engine and HL2 plugin).

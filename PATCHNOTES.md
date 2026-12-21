@@ -21,6 +21,10 @@
 
 ## next
 
+### P2568 Tree shadows on Vulkan
+
+Tree shadows now fall across the green slime on bhop_canals instead of stopping at its edge. Other opaque brush surfaces can receive the same shadows.
+
 ### P2566 Less work drawing maps with lots of lights
 
 On maps like surf_fairy, the game skips repeated checks for lights and sprites it already knows are out of sight.
