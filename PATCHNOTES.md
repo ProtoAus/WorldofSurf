@@ -21,6 +21,10 @@
 
 ## next
 
+### P2576 Smoother dust and snow effects on Vulkan
+
+- Vulkan prepares more dust, snowfall and reflection effects during loading. This reduces first-run stutters on maps such as surf_happyhands and surf_whiteout.
+
 ### P2575 Speed blur on Vulkan
 
 - Turn on Speed blur in Graphics to streak nearby walls and ramps as you pick up speed. Turning in place leaves the view sharp. It's still off by default.
