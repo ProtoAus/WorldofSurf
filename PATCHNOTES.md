@@ -21,6 +21,10 @@
 
 ## next
 
+### P2564 Fewer first-run hitches on Vulkan
+
+Vulkan prepares more effects as the map loads, so passing a linked portal or seeing distant walls and foliage fade into view is less likely to interrupt your run.
+
 ## 0.2.4 2026-12-21
 
 ### P2563 Hit baseballs back, and off the ground
