@@ -104,6 +104,19 @@ def stick_grab(rng):
         yield math.tanh(1.2 * (knock + shimmer))
 
 
+def ball_fire(rng):
+    # P2563: a parried ball catching fire: a breathy whoomp (low noise bands, a fast swell and a slower fade) and crackles.
+    lo, mid = resonator(170, 1.1), resonator(520, 0.9)
+    cracks = sorted(rng.uniform(0.04, 0.45) for _ in range(9))
+    for i in range(round(0.6 * RATE)):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        env = min(1, t / 0.035) * math.exp(-t * 5.5)
+        whoomp = (lo(noise) * 1.7 + mid(noise) * 0.7 * math.exp(-t * 9)) * env
+        crackle = sum(noise * 0.8 * math.exp(-(t - c) * 1100) for c in cracks if c <= t < c + 0.006)
+        yield math.tanh(1.4 * (whoomp + crackle))
+
+
 def render(path, generator, level):
     samples = list(generator(random.Random(2533)))
     scale = level * 32767 / max(map(abs, samples))
@@ -119,6 +132,6 @@ if __name__ == '__main__':
     folder = parser.parse_args().out
     folder.mkdir(parents=True, exist_ok=True)
     for name, gen, level in (('dizzy_birds.wav', dizzy_birds, .8), ('ball_catch.wav', ball_catch, .85),
-                             ('stick_grab.wav', stick_grab, .8)):
+                             ('stick_grab.wav', stick_grab, .8), ('ball_fire.wav', ball_fire, .8)):
         if not (folder / name).exists():
             render(folder / name, gen, level)

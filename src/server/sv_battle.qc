@@ -32,6 +32,16 @@
 .float btl_lastjump;            // P2547: the previous command's jump button
 .float btl_bbrk, btl_bimpat;    // P2549/P2550: a whacked ball's breakable hit (one a flight); its next impact sound
 .float btl_bwhacked;            // P2553: whacked, its thrower hears its bounces from its own drawing (cl_battle.qc)
+// P2563 (Battle_BatBalls, below Battle_BallFly)
+.vector btl_sego, btl_segv, btl_psego, btl_psegv;     // its flight now and before its last bounce: start, velocity
+.float btl_segt, btl_psegt;
+.float btl_parry;               // parries this flight run (it burns while > 0)
+.float btl_batsw;               // the swing (stick_start) that last hit it
+float(entity p, entity b, vector at, vector v) Battle_SwingMeets;
+.entity btl_pvic;               // P2563: the body it reached, its hit held for that player's parry (Battle_ParryWait)
+.float btl_pdl;                 // until then
+.vector btl_pvel;               // its velocity as it reached them
+entity btl_lastparry;          // tests: battle volley
 .float btl_bnext;               // a resting ball's next pickup test: nobody can reach it sooner (peer ea57b0's profile)
 float btl_pktests, btl_pkdists, btl_pkprint;    // developer 2: a second's pickup tests and distance checks
 .float btl_lb0, btl_lb3, btl_e0tick, btl_e3tick;   // P2545: the buttons per command, and the tick each last went down
@@ -344,7 +354,7 @@ float(entity to, float flags) Battle_BallSend =
 	WriteFloat(MSG_ENTITY, self.origin_x); WriteFloat(MSG_ENTITY, self.origin_y); WriteFloat(MSG_ENTITY, self.origin_z);
 	WriteFloat(MSG_ENTITY, self.velocity_x); WriteFloat(MSG_ENTITY, self.velocity_y); WriteFloat(MSG_ENTITY, self.velocity_z);
 	WriteFloat(MSG_ENTITY, time - self.btl_bt0);
-	WriteByte(MSG_ENTITY, self.btl_hot > time);
+	WriteByte(MSG_ENTITY, (self.btl_hot > time) + 2 * min(self.btl_parry, 100));     // P2563: and its parries (it burns)
 	return TRUE;
 };
 
@@ -508,11 +518,60 @@ entity(entity b, vector a, vector e, float step) Battle_BallBody =
 	return best;
 };
 
+void(entity b, entity hit, vector a, vector v) Battle_BallHitBody =
+{
+	if (Battle_Dizzy(hit, b.btl_bowner, v))
+	{
+		if (b.btl_bowner) { b.btl_bowner.btl_bhits += 1; Battle_Pub(b.btl_bowner); }      // P2523: the board's ball knocks
+		Battle_Send(BTL_EV_BALL, BTL_BALL_DIZZY, b.btl_bowner ? num_for_edict(b.btl_bowner) : 0, num_for_edict(hit), a, FALSE);
+		Stick_Cue(b.btl_bowner ? b.btl_bowner : hit, hit, a);
+	}
+};
+// P2563 (Lex: smooth at ping): a hot ball reaching a player with a bat who faces it waits up to their ping (at most 0.3 s)
+// for their swing: their client showed the parry at the swing, and the swing reaches here a one-way trip after the ball
+// reached them on their screen. It stays where it met them, unsent (clients draw it on), until a swing meets it where they
+// saw it (Battle_BatBalls) or the wait ends and the hit lands as it would have (Battle_BallFly). Bots get no wait.
+float(entity p, entity b, vector at, vector v) Battle_ParryWait =
+{
+	if (clienttype(p) != CLIENTTYPE_REAL || !Stick_IsWeapon(p.weapon) || p.btl_dizzy > time || p.btl_out) return FALSE;
+	makevectors([0, p.v_angle_y, 0]);
+	if (v_forward * normalize([0 - v_x, 0 - v_y, 0]) < 0.3) return FALSE;
+	b.btl_pvic = p;
+	b.btl_pdl = time + min(0.3, stof(infokey(p, "ping")) * 0.001 + 0.03);
+	b.btl_pvel = v;
+	setorigin(b, at);
+	b.velocity = '0 0 0';
+	if (cvar("developer") >= 2) print(sprintf("battle: ball reached %s, held %.0f ms for a parry\n", p.netname, (b.btl_pdl - time) * 1000));
+	return TRUE;
+};
 void(entity b, float dt) Battle_BallFly =
 {
 	local vector a, e, v, n, we;
 	local float i, vn, rest, left, wf, bounced;
 	local entity hit, went;
+	if (b.btl_pvic)
+	{	// P2563: held for a parry (Battle_ParryWait): their swing's contact phase meets it (as the client shows it), or the hit lands
+		if (time < b.btl_pdl) if (!wasfreed(b.btl_pvic)) if (Battle_Alive(b.btl_pvic))
+		{
+			Battle_SwingMeets(b.btl_pvic, b, b.origin, b.btl_pvel);
+			return;
+		}
+		hit = b.btl_pvic;
+		b.btl_pvic = world;
+		if (cvar("developer") >= 2) print(sprintf("battle: no parry from %s: the ball hits\n", hit.netname));
+		if (!wasfreed(hit)) if (Battle_Alive(hit)) Battle_BallHitBody(b, hit, b.origin, b.btl_pvel);
+		b.velocity = b.btl_pvel * -0.18 + '0 0 140';
+		b.btl_hot = 0;
+		b.btl_psego = b.btl_sego; b.btl_psegv = b.btl_segv; b.btl_psegt = b.btl_segt;
+		b.btl_sego = b.origin; b.btl_segv = b.velocity; b.btl_segt = time;
+		b.SendFlags = 1;
+		return;
+	}
+	if (b.btl_segt < b.btl_bt0)
+	{	// P2563: a new flight (Battle_BallAt)
+		b.btl_psegt = 0;
+		b.btl_sego = b.origin; b.btl_segv = b.velocity; b.btl_segt = b.btl_bt0;
+	}
 	v = b.velocity;
 	v_z -= cvar("sv_gravity") * 0.8 * dt;
 	a = b.origin;
@@ -532,17 +591,14 @@ void(entity b, float dt) Battle_BallFly =
 		if (b.btl_hot > time)
 		{
 			hit = Battle_BallBody(b, a, we, left * wf);
+			if (hit) if (Battle_SwingMeets(hit, b, a + (we - a) * btl_hitfrac, v)) return;     // P2563: parried at the body
+			if (hit) if (Battle_ParryWait(hit, b, a + (we - a) * btl_hitfrac, v)) return;     // P2563: or held for their swing
 			if (hit)
 			{
 				a = a + (we - a) * btl_hitfrac;
 				bounced = TRUE;
 				if (cvar("developer") >= 2) print(sprintf("battle: ball hit %s, its body %.0f ms back (%.0f units from where it is now)\n", hit.netname, b.btl_blag * 1000, btl_hitback));
-				if (Battle_Dizzy(hit, b.btl_bowner, v))
-				{
-					if (b.btl_bowner) { b.btl_bowner.btl_bhits += 1; Battle_Pub(b.btl_bowner); }      // P2523: the board's ball knocks
-					Battle_Send(BTL_EV_BALL, BTL_BALL_DIZZY, b.btl_bowner ? num_for_edict(b.btl_bowner) : 0, num_for_edict(hit), a, FALSE);
-					Stick_Cue(b.btl_bowner ? b.btl_bowner : hit, hit, a);
-				}
+				Battle_BallHitBody(b, hit, a, v);
 				v = v * -0.18 + '0 0 140';
 				b.btl_hot = 0;
 				break;
@@ -574,6 +630,12 @@ void(entity b, float dt) Battle_BallFly =
 	setorigin(b, a);
 	b.velocity = rest ? '0 0 0' : v;
 	if (vlen(v) < 300) b.btl_hot = 0;
+	if (bounced) if (!rest)
+	{	// P2563: its flight from here
+		b.btl_psego = b.btl_sego; b.btl_psegv = b.btl_segv; b.btl_psegt = b.btl_segt;
+		b.btl_sego = a; b.btl_segv = v; b.btl_segt = time;
+	}
+	if (!b.btl_hot) b.btl_parry = 0;     // P2563: out, not burning
 	if (rest)
 	{
 		b.btl_bstate = BTL_B_REST;
@@ -590,6 +652,109 @@ void(entity b, float dt) Battle_BallFly =
 };
 
 // The bat met the toss at its contact moment: the hand-to-sweet-spot gap sets the speed.
+// P2563 (Lex: hit back the balls thrown at you, and balls on the ground; a parry sets the ball alight and sends it 20%
+// faster each time). A swing's shaft samples (Stick_Sample) test every ball near: one in flight where the swinger saw it
+// (its flight rewound by their view age, Stick_ViewAge, as P2544 rewinds a ball's targets), one at rest where it lies.
+#define BTL_BAT_R 12            // the ball's 3, the shaft's ~3 and slack
+#define BTL_PARRY_GAIN 1.2
+#define BTL_BALL_MAXSPEED 6000  // 10 parries from a full whack; its trace steps 90 units a tick there
+vector(entity b, float t) Battle_BallAt =
+{
+	local float g, dt;
+	local vector o, v;
+	if (b.btl_bstate != BTL_B_FLY || !b.btl_segt || t >= time) return b.origin;
+	g = cvar("sv_gravity") * 0.8;
+	if (t >= b.btl_segt) { o = b.btl_sego; v = b.btl_segv; dt = t - b.btl_segt; }
+	else if (b.btl_psegt) if (t >= b.btl_psegt) { o = b.btl_psego; v = b.btl_psegv; dt = t - b.btl_psegt; }
+	else return b.btl_psego;
+	else return b.btl_sego;
+	return o + v * dt - [0, 0, 0.5 * g * dt * dt];
+};
+float(entity p, vector chest, float reach) Battle_BallsNear =
+{
+	local entity b;
+	local vector d;
+	local float r;
+	if (!btl_on || btl_bomb) return FALSE;
+	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
+	{
+		if (b.btl_bstate != BTL_B_FLY && b.btl_bstate != BTL_B_REST) continue;
+		d = b.origin - chest;
+		r = reach;
+		if (b.btl_bstate == BTL_B_FLY) r += vlen(b.velocity) * min(STICK_REWIND_MAX, Stick_ViewAge(p) + 0.1);
+		if (d * d < r * r) return TRUE;
+	}
+	return FALSE;
+};
+void(entity p, entity b, vector at, float along) Battle_BatBall =
+{
+	local vector ang, dir, ch;
+	local float speed, parry, low;
+	parry = (b.btl_bstate == BTL_B_FLY && b.btl_hot > time && b.btl_bowner != p);
+	ch = Stick_Chest(p);
+	low = (b.btl_bstate == BTL_B_REST || at_z < ch_z - 24);
+	ang = p.v_angle;
+	ang_x = bound(-45, ang_x, 45);
+	makevectors(ang);
+	dir = normalize(v_forward + '0 0 0.06');
+	if (low) { makevectors([0, p.v_angle_y, 0]); dir = normalize(v_forward + '0 0 0.45'); }     // off the floor: a lofted chip
+	if (parry) { b.btl_parry += 1; speed = max(1300, vlen(b.btl_pvic ? b.btl_pvel : b.velocity) * BTL_PARRY_GAIN); btl_lastparry = b; }
+	else { b.btl_parry = 0; speed = low ? 1000 : 1300; }
+	speed = min(speed, BTL_BALL_MAXSPEED);
+	if (b.btl_bstate == BTL_B_REST) at = b.origin + '0 0 2';
+	setorigin(b, at);
+	b.btl_pvic = world;
+	b.btl_bstate = BTL_B_FLY;
+	b.btl_bt0 = time;
+	b.btl_batsw = p.stick_start;
+	b.velocity = p.velocity + dir * speed;
+	b.btl_bowner = p;
+	b.btl_hot = time + 4;
+	b.btl_btn = world;
+	b.btl_bbrk = FALSE;
+	b.btl_bwhacked = TRUE;
+	b.SendFlags = 1;
+	b.btl_blag = (clienttype(p) == CLIENTTYPE_REAL) ? min(STICK_REWIND_MAX, Stick_ViewAge(p) + (p.stick_dcal ? p.stick_dlag : STICK_DRAWN)) : 0;     // P2544
+	Stick_Cue(p, p, at);
+	Battle_Send(BTL_EV_BALL, parry ? BTL_BALL_PARRY : BTL_BALL_WHACK, num_for_edict(p), min(b.btl_parry, 255), at, FALSE);
+	if (cvar("developer") >= 2) print(sprintf("battle: %s %s a ball %.0f u/s (parry %g, %.0f along, its place %.0f ms back)\n", p.netname, parry ? "parried" : (low ? "chipped" : "hit"), speed, b.btl_parry, along, (b.btl_bstate == BTL_B_FLY && !low) ? Stick_ViewAge(p) * 1000 : 0));
+};
+void(entity p, vector grip, vector dir, float len, float age) Battle_BatBalls =
+{
+	local entity b;
+	local vector at, c;
+	local float k, lag;
+	at = '0 0 0';
+	lag = (clienttype(p) == CLIENTTYPE_REAL) ? min(STICK_REWIND_MAX, Stick_ViewAge(p)) : 0;
+	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
+	{
+		if (b.btl_batsw == p.stick_start) continue;     // this swing has hit it
+		if (b.btl_bstate == BTL_B_FLY) at = Battle_BallAt(b, p.stick_start + age - lag);
+		else if (b.btl_bstate == BTL_B_REST) at = b.origin;
+		else continue;
+		k = bound(0, (at - grip) * dir, len);
+		c = grip + dir * k;
+		if (vlen(at - c) > BTL_BAT_R) continue;
+		if (!Stick_Clear(p, grip, c)) continue;
+		Battle_BatBall(p, b, at, k);
+		return;
+	}
+};
+// P2563: a ball that reaches a body whose swing is in its contact phase, facing it, was met by the bat (the server saw
+// both in one frame); Battle_BallFly asks before it dizzies.
+float(entity p, entity b, vector at, vector v) Battle_SwingMeets =
+{
+	local float age;
+	if (!Stick_IsWeapon(p.weapon) || !p.stick_start) return FALSE;
+	age = time - p.stick_start;
+	if (age < STICK_WINDUP - 0.05 || age > STICK_WINDUP + STICK_DRIVE + 0.05) return FALSE;
+	makevectors([0, p.v_angle_y, 0]);
+	if (v_forward * normalize([0 - v_x, 0 - v_y, 0]) < 0.3) return FALSE;
+	if (b.btl_batsw == p.stick_start) return FALSE;
+	Battle_BatBall(p, b, at, 0);
+	return TRUE;
+};
+
 void(entity p) Battle_Whack =
 {
 	local entity b;
@@ -1196,6 +1361,23 @@ void() Battle_ToWait =
 	}
 };
 
+void(entity a, entity v, vector at) Battle_Knock;
+// P2559 (Lex): a trigger_hurt of 100+ knocks out as it would kill 100 health in CS:S (Source pulses damage/2 at the
+// touch and every 0.5 s: 1000 at once, 100 after half a second in it). Only lethal ones are made touchable (sv_entities.qc).
+.float btl_hurtsum, btl_hurtat;
+void(entity p, entity t, float dmg) Battle_Hurt =
+{
+	if (!btl_on || !Battle_Alive(p) || p.btl_out) return;
+	if (time - p.btl_hurtat < 0.5) return;
+	if (time - p.btl_hurtat > 0.6) p.btl_hurtsum = 0;
+	p.btl_hurtat = time;
+	p.btl_hurtsum += dmg * 0.5;
+	SV_FireOutput(t, "OnHurtPlayer", p);
+	if (cvar("developer") >= 2) print(sprintf("battle: %s hurt %g by %s (%g so far)\n", p.netname, dmg * 0.5, t.model, p.btl_hurtsum));
+	if (p.btl_hurtsum < 100) return;
+	p.btl_hurtsum = 0;
+	Battle_Knock(p, p, p.origin);
+};
 void(entity a, entity v, vector at) Battle_Knock =
 {
 	Battle_DropToss(v);
@@ -1458,6 +1640,13 @@ float(entity p, string c, float argc) Battle_Command =
 			p.velocity = v_forward * stof(argv(3)) - [0, 0, stof(argv(2))];
 			p.btl_airvz = p.velocity_z;
 		}
+		else if (Battle_Is(a, "aimat") && cvar("sv_cheats"))
+		{	// tests (P2562): look at a point
+			o = vectoangles([stof(argv(2)), stof(argv(3)), stof(argv(4))] - (p.origin + p.view_ofs));
+			p.v_angle = [0 - o_x, o_y, 0];
+			p.angles = p.v_angle;
+			p.fixangle = TRUE;
+		}
 		else if (Battle_Is(a, "stickhere") && cvar("sv_cheats"))
 		{	// tests (P2538): a dropped stick this far in front of you
 			makevectors([0, p.v_angle_y, 0]);
@@ -1468,11 +1657,31 @@ float(entity p, string c, float argc) Battle_Command =
 			for (t = nextent(world); t; t = nextent(t))
 				if (Battle_Player(t)) if (Battle_Alive(t)) if (t.btl_team != p.btl_team) break;
 			makevectors([0, p.v_angle_y, 0]);
-			o = p.origin + v_forward * 120 + '0 0 20';
+			o = p.origin + v_forward * ((argc >= 3) ? stof(argv(2)) : 120) + '0 0 20';     // P2563: [distance]
 			if (t)
 			{
 				e = Battle_BallNew(t, BTL_B_FLY, o, normalize((p.absmin + p.absmax) * 0.5 + p.velocity * 0.08 - o) * 1400);
 				if (e) e.btl_hot = time + 4;
+			}
+		}
+		else if (Battle_Is(a, "volley") && cvar("sv_cheats") && Battle_Alive(p))
+		{	// tests (P2563): your hot ball back at you from 120 units in front, as the enemy's parry would send it
+			for (t = nextent(world); t; t = nextent(t))
+				if (Battle_Player(t)) if (Battle_Alive(t)) if (t.btl_team != p.btl_team) break;
+			e = btl_lastparry;
+			if (t) if (e) if (!wasfreed(e)) if (e.classname == "btl_ball")
+			{
+				e.btl_bstate = BTL_B_FLY;
+				makevectors([0, p.v_angle_y, 0]);
+				o = p.origin + v_forward * 120 + '0 0 20';
+				setorigin(e, o);
+				e.btl_parry = max(e.btl_parry, 1) + 1;
+				e.velocity = normalize((p.absmin + p.absmax) * 0.5 - o) * min(BTL_BALL_MAXSPEED, max(1680, vlen(e.velocity)) * BTL_PARRY_GAIN);
+				e.btl_bowner = t;
+				e.btl_bt0 = time;
+				e.btl_hot = time + 4;
+				e.SendFlags = 1;
+				print(sprintf("battle: volley: %s's ball back at %s, %.0f u/s, parry %g\n", t.netname, p.netname, vlen(e.velocity), e.btl_parry));
 			}
 		}
 		else if (Battle_Is(a, "selfko") && cvar("sv_cheats") && Battle_Alive(p))

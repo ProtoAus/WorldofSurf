@@ -21,6 +21,23 @@
 
 ## next
 
+### P2563 Hit baseballs back, and off the ground
+- A bat, stick or lance swung at a baseball thrown at you hits it back along your aim. Each hit back in a rally sends the ball 20% faster than it came and sets it on fire.
+- A baseball lying on the ground can be hit too: swing low at it to chip it up and away.
+- Your hit shows on your screen at once. The server judges it where you saw the ball, and holds a ball that reaches you for your swing for up to your ping.
+
+### P2562 Jail buttons in Battle Surf
+- On Battle Surf and Bomb Surf maps, Share (F) presses a button set inside a prop, such as the jail buttons in surf_greatriver_xtreme_v4's vents, and a bat swing presses a button that reacts to damage.
+
+### P2561 Forward stays held when you jump in Battle Surf
+- The pre-strafe assist no longer lets go of your forward key when you jump on Battle Surf and Bomb Surf maps.
+
+### P2560 Security monitors
+- Security monitors on Source maps, such as the one on surf_greatriver_xtreme_v4, show their camera's view as in Counter-Strike: Source. The setting vbsp_monitors 0 turns them off.
+
+### P2559 Deadly map hazards in Battle Surf
+- On Battle Surf and Bomb Surf maps, a map's deadly hurt area (100 damage or more) knocks you out where it would kill you in Counter-Strike: Source, such as surf_greatriver_xtreme_v4's AFK pit.
+
 ## 0.2.3 2026-12-21
 
 ### P2557 Packed materials on Fruits and Vegetables

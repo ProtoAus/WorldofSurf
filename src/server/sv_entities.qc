@@ -7629,7 +7629,7 @@ void(entity p) SV_TriggerJumpEdge =
 void(entity pl) SV_UseFrame =
 {
 	local vector src;
-	local entity t;
+	local entity t, e;
 
 	if (!pl.button5)
 	{
@@ -7653,6 +7653,15 @@ void(entity pl) SV_UseFrame =
 	traceline(src, src + v_forward * PM_USE_RANGE, FALSE, pl);
 
 	t = trace_ent;
+	if (cvar("developer") >= 2) dprint(sprintf("use: %s's +use hit %s %s at %v\n", pl.netname, t.classname, t.model, trace_endpos));
+	if (t) if (t != world) if (!t.vbsp_io_out) if (substring(t.classname, 0, 5) == "prop_") if (Battle_BreaksOn())
+	{	// P2562 (Lex: share presses greatriver's jail buttons): one a prop encloses (its vent duct's hull swallows the
+		// button; CS:S players shoot it through) answers a use that reaches the prop, on a battle map
+		for (e = findradius(trace_endpos, 24); e; e = e.chain)
+			if (e.classname == "func_button") if (e.vbsp_io_out) break;
+		if (e) t = e;
+		if (e) if (cvar("developer") >= 2) dprint(sprintf("use: through %s to %s %s\n", trace_ent.model, t.classname, t.model));
+	}
 	if (!t || t == world)
 		return;
 	if (!t.vbsp_io_out)
@@ -16973,6 +16982,16 @@ void(void() spawnfunc) CheckSpawn =
 		SV_TrkGone(pn);                 // P1378: csprogs or a late spawn draws it, so a train cannot see it
 };
 
+// P2559 (Lex: a lethal trigger_hurt knocks a player out in Battle/Bomb Surf, which has no health)
+.float damage;
+float(string m) Battle_MapKind;
+void(entity p, entity t, float dmg) Battle_Hurt;
+void() SV_HurtTouch =
+{
+	if (other.classname != "player" || SV_Key2(self.StartDisabled, self.startdisabled)) return;
+	Battle_Hurt(other, self, self.damage);
+};
+
 void() SV_OnEntityNoSpawnFunction =
 {
 	local string cn;
@@ -16984,6 +17003,16 @@ void() SV_OnEntityNoSpawnFunction =
 
 	if (lody_map && (cn == "light" || cn == "trigger_hurt") && SV_LodySpawn())
 		return;
+	if (cn == "trigger_hurt") if (mdl != "") if (self.damage >= 100) if (Battle_MapKind(mapname))
+	{	// P2559: a lethal one on a Battle/Bomb Surf map knocks out (Battle_Hurt); elsewhere it stays inert
+		SV_BindInvisibleBrush();
+		SV_TrigSolid();
+		self.movetype = MOVETYPE_NONE;
+		self.touch = SV_HurtTouch;
+		if (SV_Key2(self.StartDisabled, self.startdisabled)) self.solid = SOLID_NOT;
+		if (SV_DevOn()) dprint(sprintf("battle: %s %s (damage %g) knocks out\n", cn, mdl, self.damage));
+		return;
+	}
 	firstseen = SV_CensusAdd(cn);
 	if (SV_ClassPrefix(cn, "weapon_")) Battle_SpotAdd(self.origin, cn == "weapon_awp");     // P2537/P2538: Battle Surf's pickups
 

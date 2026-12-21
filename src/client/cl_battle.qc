@@ -119,6 +119,8 @@ void(float ev) Battle_Event =
 		if (a == BTL_BALL_DIZZY || a == BTL_BALL_FALL) if (c > 0 && c <= QP_NET_SLOTS) if (!(btl_sldz[c - 1] > time)) btl_pdz[c - 1] = time + BTL_DIZZY_GUESS;     // P2539
 		if (a == BTL_BALL_DIZZY) pointsound(at, "ragman/impact2.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.8);
 		if (a == BTL_BALL_BUTTON) pointsound(at, "ragman/spark1.wav", bound(0, cvar("cl_weapon_sfx"), 1) * 0.8, 1);
+		if (a == BTL_BALL_PARRY) if (b != player_localnum + 1 || time - btl_predfireat > 1.5)     // P2563: yours shown at the swing
+			pointsound(at, "ragman/ball_fire.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.7);
 		if (a == BTL_BALL_IMPACT)
 		{	// P2550 (Lex): the surface's CS:S impact, as a bullet's (cl_contactfx.qc), no hole
 			n = Stick_NormalFrom(b, c);
@@ -131,6 +133,9 @@ void(float ev) Battle_Event =
 
 // ---- balls ------------------------------------------------------------------------------------------
 .float btl_bst, btl_bown, btl_brx, btl_bage, btl_bhot;
+.float btl_bfire;                // P2563: its parries this flight (it burns)
+.float btl_phide;                // P2563: drawn no more since you hit it, until the server says so
+float btl_pwfire;               // P2563: your shown hit's ball burns at this level
 .vector btl_bvel;
 // P2498: your toss and whack, shown from your clicks. The server judges the whack on the gap between the
 // toss's and the swing's packets (sv_battle.qc Battle_Whack), which is your own timing; so your toss is drawn
@@ -172,11 +177,15 @@ void() Battle_BallNet =
 	self.btl_bvel_x = readfloat(); self.btl_bvel_y = readfloat(); self.btl_bvel_z = readfloat();
 	self.btl_bage = readfloat();
 	self.btl_bhot = readbyte();
+	self.btl_bfire = floor(self.btl_bhot / 2);     // P2563
+	self.btl_bhot = self.btl_bhot & 1;
 	self.drawmask = 0;
-	if (btl_pw) if (self.btl_bown == player_localnum + 1) if (self.btl_bst == 2) if (self.btl_bhot) if (!washad || wasst != 2)
+	if (self.btl_bown == player_localnum + 1 || time - self.btl_phide > 1.5) self.btl_phide = 0;     // P2563: yours now (or the server never agreed)
+	if (btl_pw) if (self.btl_bown == player_localnum + 1) if (self.btl_bst == 2) if (self.btl_bhot) if (!washad || wasst != 2 || wasown != player_localnum + 1)     // P2563: or yours now (a parry)
 	{	// (just whacked: not another of yours still in the air)	// P2498: the server's whack: drawn a round trip ahead of its state for the whole flight (where your shown
 		// whack put it), the gap eased
 		btl_pw = FALSE;
+		self.btl_phide = 0;
 		self.btl_blead = bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6);
 		self.btl_bsndt = self.btl_blead;     // P2553
 		was = Battle_PwPos();
@@ -250,6 +259,103 @@ vector(vector o, vector v, float t) Battle_BallRun =
 		}
 	}
 	return o;
+};
+
+// P2563 (Lex: hit back the balls thrown at you, and balls on the ground): your predicted swing's shaft (cl_weapon.qc
+// WP_SwingWorldFrame) against the balls as drawn; the crack and flash at once, the server's echo skipped (btl_predhitat).
+// The server judges it on the ball where you saw it (sv_battle.qc Battle_BatBalls).
+#define BTL_BAT_R_CL 12
+float(vector grip, vector dir, float len, float back) Battle_PredBatBall =
+{
+	local entity b;
+	local vector at, c, look, chest, out, d;
+	local float k, w, parry, spd;
+	local string samp;
+	at = '0 0 0';
+	chest = Battle_Chest(pmove_org, Battle_MeDucked());
+	look = getproperty(VF_CL_VIEWANGLES);
+	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
+	{
+		if (b.btl_bst == 2) at = Battle_BallPos(b) - b.btl_bvel * back;     // where it was drawn at this sample (a frame's samples)
+		else if (b.btl_bst == 3) { if (b.btl_lpick) continue; at = b.origin; }
+		else continue;
+		k = bound(0, (at - grip) * dir, len);
+		c = grip + dir * k;
+		if (vlen(at - c) > BTL_BAT_R_CL)
+		{	// the server's Battle_ParryWait + Battle_SwingMeets: a hot ball on course for your body, faced, that the server holds
+			// for your swing -- from a one-way trip before it reaches you as drawn to a one-way trip after (its hold)
+			if (b.btl_bst != 2 || !b.btl_bhot || b.btl_bown == player_localnum + 1) continue;
+			spd = vlen(b.btl_bvel);
+			if (spd < 1) continue;
+			out = b.btl_bvel * (1 / spd);
+			d = chest - at;
+			k = d * out;                    // how far ahead along its way its nearest pass to you is
+			d = d - out * k;
+			if (d_x * d_x + d_y * d_y > 30 * 30 || d_z < -20 || d_z > 50) continue;
+			w = bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6) * 0.5;
+			if (k / spd > w + 0.05 || k / spd < 0 - w - 0.03) continue;
+			makevectors([0, look_y, 0]);
+			if (v_forward * normalize([0 - b.btl_bvel_x, 0 - b.btl_bvel_y, 0]) < 0.3) continue;
+		}
+		w = getstatf(STAT_ACTIVEWEAPON);
+		samp = (w == FS_WEAPON_BAT) ? "ragman/crack_bat.wav" : ((w == FS_WEAPON_ADMINSTICK) ? "ragman/crack_wood.wav" : "ragman/crack_stick.wav");
+		btl_predhitat = time;
+		RM_StickHit(at);
+		pointsound(at, samp, bound(0, cvar("cl_weapon_sfx"), 1), 0.8);
+		parry = (b.btl_bst == 2 && b.btl_bhot && b.btl_bown != player_localnum + 1);
+		if (parry)
+		{
+			btl_predfireat = time;
+			pointsound(at, "ragman/ball_fire.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.7);
+		}
+		// its new flight shown now, as your whack's (btl_pw, P2498), by the server's rule (sv_battle.qc Battle_BatBall)
+		if (b.btl_bst == 3 || at_z < chest_z - 24) { makevectors([0, look_y, 0]); out = normalize(v_forward + '0 0 0.45'); spd = 1000; }
+		else
+		{
+			look_x = bound(-45, look_x, 45);
+			makevectors(look);
+			out = normalize(v_forward + '0 0 0.06');
+			spd = parry ? max(1300, vlen(b.btl_bvel) * 1.2) : 1300;
+		}
+		btl_pwfrom = at;
+		btl_pwvel = pmove_vel + out * min(spd, 6000);
+		btl_pwat = time;
+		btl_pwsndt = 0;
+		btl_pwfire = parry ? b.btl_bfire + 1 : 0;
+		btl_pw = TRUE;
+		b.btl_phide = time;
+		if (cvar("developer") >= 2) print(sprintf("battle: your swing met a ball at %v (shown, %s)\n", at, (b.btl_bst == 3) ? "on the ground" : (b.btl_bhot ? "parry" : "loose")));
+		return TRUE;
+	}
+	return FALSE;
+};
+
+// P2563: a parried ball burns: flames streaming back from it, longer with each parry, and its light.
+void(vector o, vector v, float level) Battle_DrawFire =
+{
+	local vector back, side, c, tail;
+	local float i, s, f, k, len, a, spd;
+	spd = vlen(v);
+	back = (spd > 1) ? v * (-1 / spd) : '0 0 1';
+	side = crossproduct(back, o - getproperty(VF_ORIGIN));
+	if (vlen(side) < 0.001) return;
+	side = normalize(side);
+	k = min(level, 6);
+	len = 16 + 7 * k + min(spd, 4000) * 0.008;
+	for (i = 0; i < 3; i += 1)
+	{
+		f = cltime * (11 + i * 4) + i * 1.7;
+		s = (3.4 + k * 0.45) * (1 - i * 0.2);
+		a = 0.6 - i * 0.14;
+		c = o + side * sin(f) * 1.2;
+		tail = c + back * len * (0.75 + 0.25 * sin(f * 1.3)) * (1 + i * 0.3) + side * sin(f * 0.7) * 3;
+		R_BeginPolygon("", DRAWFLAG_ADD | DRAWFLAG_TWOSIDED);
+		R_PolygonVertex(c - side * s, '0 0 0', '1 0.62 0.16', a);
+		R_PolygonVertex(c + side * s, '0 0 0', '1 0.62 0.16', a);
+		R_PolygonVertex(tail, '0 0 0', '1 0.12 0.02', 0);
+		R_EndPolygon();
+	}
+	dynamiclight_add(o, 70 + 20 * k, '1.3 0.55 0.15', 0, "", PFLAGS_NOSHADOW);
 };
 
 // P2553 (Lex: the thrower heard their ball's bounces a round trip late): Battle_BallRun's path from o, the surface's
@@ -428,6 +534,7 @@ void() Battle_InputFrame =
 			btl_pwvel = pmove_vel + dir * spd;
 			btl_pwat = time;
 			btl_pwsndt = 0;
+			btl_pwfire = 0;
 			btl_pw = TRUE;
 			btl_ltoss = 0;
 			Bomb_PredCrack(btl_pwfrom);     // the bat's crack and flash now (and btl_predhitat: no echo)
@@ -832,6 +939,7 @@ void() Battle_Draw3D =
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 	{
 		if (!b.btl_bst) continue;
+		if (b.btl_phide) if (time - b.btl_phide < 1.5) continue;     // P2563: the ball you hit is drawn from your swing (btl_pw)
 		if (b.btl_bst == 3)
 		{	// P2537: at rest (yours shown picked up: hidden until the server says)
 			if (!b.btl_lpick || time - b.btl_lpick >= spin) Battle_DrawRestBall(b, b.origin + b.btl_berr * pow(0.5, (time - b.btl_berrat) / 0.1));
@@ -842,6 +950,7 @@ void() Battle_Draw3D =
 		o = Battle_BallPos(b);
 		Battle_DrawBall(o, 2.6, spin, 1);
 		if (b.btl_bst == 2) Battle_DrawTrail(o, b.btl_bvel - '0 0 640' * (bound(0, time - b.btl_brx, 0.25) + b.btl_blead));   // P2524
+		if (b.btl_bst == 2) if (b.btl_bfire > 0) Battle_DrawFire(o, b.btl_bvel - '0 0 640' * (bound(0, time - b.btl_brx, 0.25) + b.btl_blead), b.btl_bfire);     // P2563
 		if (b.btl_bst == 2) if (b.btl_blead > 0) if (b.btl_bown == player_localnum + 1)
 		{	// P2553: your whacked ball, drawn a round trip ahead: its bounces as drawn
 			bsd = bound(0, time - b.btl_brx, 0.25) + b.btl_blead;
@@ -853,6 +962,7 @@ void() Battle_Draw3D =
 	if (btl_ltoss) Battle_DrawBall(Battle_LocalToss(time - btl_ltoss), 2.6, (time - btl_ltoss) * 900, 1);
 	if (btl_ld) Battle_DrawBall(Battle_LdPos(), 2.6, (time - btl_ldat) * 900, 1);
 	if (btl_pw) { o = Battle_PwPos(); Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1); Battle_DrawTrail(o, btl_pwvel - '0 0 640' * (time - btl_pwat)); }
+	if (btl_pw) if (btl_pwfire > 0) Battle_DrawFire(Battle_PwPos(), btl_pwvel - '0 0 640' * (time - btl_pwat), btl_pwfire);     // P2563
 	if (btl_pw) { Battle_BallBounces(btl_pwfrom, btl_pwvel, btl_pwsndt, time - btl_pwat); btl_pwsndt = time - btl_pwat; }     // P2553: your shown whack's
 	n = player_localnum;
 	if (Spec_Active() || hud_external_view || !Battle_TeamOf(n) || Battle_OutOf(n) || Battle_DizzyLeft(n) > 0) return;

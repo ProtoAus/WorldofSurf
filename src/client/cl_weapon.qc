@@ -911,14 +911,14 @@ void() Stick_SoundInit =
 // the shaft (the harder launch) is louder and brighter.
 // P2553 (Lex: the swinger heard it a round trip late): your predicted swing's touch of the world, by the server's own
 // samples (sv_stick.qc Stick_Sample/Stick_WorldTouch: the shaft at each age, once a swing) on your predicted body.
-float wp_wtouchat, wp_wsample, wp_wswing;
+float wp_wtouchat, wp_wsample, wp_wswing, wp_btouchat;
 void() WP_SwingWorldFrame =
 {
 	local float w, age, i, t, len, a0;
 	local vector chest, look, grip, dir, angle, hand, body;
 	if (!wp_swingat) return;
 	if (wp_wswing != wp_swingat) { wp_wswing = wp_swingat; wp_wsample = STICK_WINDUP; }
-	if (wp_wtouchat == wp_swingat) return;
+	if (wp_wtouchat == wp_swingat) if (wp_btouchat == wp_swingat || !btl_on) return;
 	w = getstatf(STAT_ACTIVEWEAPON);
 	if (!Stick_IsWeapon(w)) return;
 	age = min(cltime - wp_swingat, STICK_WINDUP + STICK_DRIVE);
@@ -929,9 +929,9 @@ void() WP_SwingWorldFrame =
 	len = Stick_Length(w) - STICK_HAND;
 	a0 = wp_wsample;
 	wp_wsample = age;
-	for (i = 1; i <= 4; i += 1)
+	for (i = 1; i <= 8; i += 1)
 	{
-		t = a0 + (age - a0) * (i / 4);
+		t = a0 + (age - a0) * (i / 8);
 		angle = Stick_Frame(w, t, wp_swingalt, look_x, hand, body);
 		makevectors([0, look_y, 0]);
 		grip = chest + v_forward * hand_x - v_right * hand_y + v_up * hand_z;
@@ -939,12 +939,13 @@ void() WP_SwingWorldFrame =
 		dir = v_forward;
 		traceline(chest, grip, MOVE_NOMONSTERS, Battle_Probe());
 		if (trace_fraction < 1) return;      // the hands through a wall touch nothing (Stick_Clear)
+		if (btl_on) if (wp_btouchat != wp_swingat) if (Battle_PredBatBall(grip, dir, len, age - t)) wp_btouchat = wp_swingat;     // P2563
+		if (wp_wtouchat == wp_swingat) continue;
 		tracebox(grip, '-1 -1 -1', '1 1 1', grip + dir * len, MOVE_NOMONSTERS | 512, Battle_Probe());
 		if (trace_startsolid || trace_allsolid || trace_fraction >= 1) continue;
 		wp_wtouchat = wp_swingat;
 		CF_Contact(VM_Cvar("cl_weapon_sfx"), TRUE, FALSE, TRUE);
 		if (cvar("developer") >= 2) print(sprintf("stick: your swing touched the world at %v (shown)\n", trace_endpos));
-		return;
 	}
 };
 

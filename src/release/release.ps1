@@ -335,6 +335,8 @@ $ShipGameFiles = @(
     # P2537/P2538: the pickups' sounds (tools/battle_sounds.py)
     'ftesurf/sound/ragman/ball_catch.wav'
     'ftesurf/sound/ragman/stick_grab.wav'
+    # P2563: a parried ball catching fire (tools/battle_sounds.py)
+    'ftesurf/sound/ragman/ball_fire.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'

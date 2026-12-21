@@ -400,6 +400,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define BTL_BALL_FALL 4          // P2539: a hard landing's dizzy (no ball): target is the player
 #define BTL_DIZZY_GUESS 3        // P2539: battle_dizzy's default, the client's guess until *bdz
 #define BTL_BALL_IMPACT 5        // P2550: a ball off a surface: owner and target are its normal (Stick_NormalBytes)
+#define BTL_BALL_PARRY 6         // P2563: a hot ball sent back by a swing: owner is the swinger, target its parries
 #define BTL_WAIT 0           // states: fewer than one player a side
 #define BTL_FREEZE 1
 #define BTL_LIVE 2

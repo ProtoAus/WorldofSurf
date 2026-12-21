@@ -385,6 +385,7 @@ void() Describe_Client =
 	cvar_setdescription("vbsp_fog", "Draw the map's fog. 0 off, 1 on. Does not affect ranking.");
 	cvar_setdescription("vbsp_fog_distance", "Fog distance multiplier from 0.1 to 16. Higher pushes fog farther away. -1 uses the map's own setting.");
 	cvar_setdescription("vbsp_fog_density", "How thick the fog is, from 0 (none) to 1 (full). -1 uses the map's own setting.");
+	cvar_setdescription("vbsp_monitors", "Show the camera view on security monitors in Source maps. 0 off, 1 on.");
 	cvar_setdescription("run_prestrafe", "Release your forward key for you when you jump from the start. 0 off, 1 on.");
 	cvar_setdescription("run_prestrafe_time", "How long you must stand on the ground before a jump counts as a start jump, in seconds.");
 	cvar_setdescription("rec_retry", "Allow the retry command, which restarts the map and puts you back where you were. 0 off, 1 on.");

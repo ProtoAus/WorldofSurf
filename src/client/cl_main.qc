@@ -233,6 +233,7 @@ void() CSQC_WorldLoaded =
 	LO_Load();                      // P1832: static authored lighting references, composed with tint
 	SrcDoll_Load();                 // P2309: after LO_Load, its deltalisten composes with LO_Delta
 	Ropes_LoadForMap();
+	Monitor_LoadForMap();           // P2560
 
 	// Build 66.  env_soundscape, out of the same lump and here for the same
 	// reason -- 1,702 across 125 maps, and until this ran a map had no way to
@@ -1086,7 +1087,8 @@ void() PreStrafe_InputFrame =
 
 	// P1664: never on a GoldSrc (BSP 30) map. A KZ climb is a standing jump with W held onto a ledge, and the
 	// assist took W for the whole flight, so the body went straight up (Lex on bkz_goldbhop_gs).
-	if (!cvar("run_prestrafe") || serverkey("*bspversion") == "30")
+	// P2561 (Lex): nor on a Battle/Bomb Surf map, where no run is timed and the jump keeps its W.
+	if (!cvar("run_prestrafe") || serverkey("*bspversion") == "30" || btl_on)
 	{
 		run_ps_release = FALSE;
 		return;
@@ -2654,6 +2656,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (!worldonly)
 	{
 		QP_WarmDraw();              // P2294: once a map, the crash's skins/programs/glyphs into a small target
+		if (notmenu && !cleanview) Monitor_Frame();     // P2560: a monitor's camera, for the next frame
 		if (notmenu && !cleanview) Battle_Inset(scr);  // P2467: the round's last knockout
 		if (notmenu && !cleanview && !hud_external_view) PG_DrawBackOutlines();
 		if (wp_kick != 0) setproperty(VF_ANGLES, wp_baseview);

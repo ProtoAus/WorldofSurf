@@ -487,10 +487,14 @@ void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouc
 	t = trace_ent; at = trace_endpos; n = trace_plane_normal;
 	Stick_WallCue(p, at, n);
 	if (cvar("developer") >= 2) print(sprintf("stick: %g touched %s %s at %v\n", num_for_edict(p), t.classname, t.model, at));
-	if (t) if (t != world) if (t.vbsp_brk == 2) SV_EntityDamage(t, p, Stick_BreakDamage(p.weapon));
+	// P2562: on a battle map a swing presses a damage-activated button too (greatriver's jail: OnDamaged opens the cells)
+	if (t) if (t != world) if (t.vbsp_brk == 2 || (btl_on && t.vbsp_mv_kind == MVK_BUTTON)) SV_EntityDamage(t, p, Stick_BreakDamage(p.weapon));
 };
 
 float() HB_Any;                    // P2495, below
+float btl_batnear;                 // P2563: this swing's samples test baseballs (Battle_BallsNear)
+float(entity p, vector chest, float reach) Battle_BallsNear;
+void(entity p, vector grip, vector dir, float len, float age) Battle_BatBalls;
 void(entity p, vector grip, vector tip, float hit, vector at) HB_Sweep;
 void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 {
@@ -505,6 +509,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	tangent = p.stick_alt ? v_right : -v_right;
 	len = Stick_Length(p.weapon) - STICK_HAND;
 	Stick_WorldTouch(p, chest, grip, dir, len);     // P2549/P2550
+	if (btl_batnear) if (Stick_Clear(p, chest, grip)) Battle_BatBalls(p, grip, dir, len, age);     // P2563
 	best = STICK_MISS;
 	victim = world;
 	for (i = 0; i < stick_count; i += 1)
@@ -641,6 +646,8 @@ void(entity p) Stick_Step =
 		travel += vlen(delta) + (vlen(turn) + (end - start) * STICK_RATE) * 0.017454 * (len + STICK_HAND);
 		steps = stick_count ? bound(1, ceil(travel / 3), 128) : -1;
 		if (!stick_count) if (p.stick_wtouch != p.stick_start) steps = bound(1, ceil(travel / 12), 16);     // P2549: the world, nobody near
+		btl_batnear = Battle_BallsNear(p, chest, len + STICK_HAND + 40);     // P2563: a ball near, sampled every 4 units
+		if (btl_batnear) steps = max(steps, bound(1, ceil(travel / 4), 64));
 		for (i = (p.stick_sample < STICK_WINDUP ? 0 : 1); i <= steps && p.stick_drive; i += 1)
 		{
 			t = start + (end - start) * (i / steps);

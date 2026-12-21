@@ -6,6 +6,7 @@ float btl_bomb;                 // P2486: the map plays Bomb Surf
 float btl_reach;                // P2495: the server's bomb_reach (hitboxes)
 float btl_bgain, btl_bcreep, btl_bturn, btl_bcone, btl_bmax;    // P2497: its bomb_gain creep turn cone maxspeed (the shown hit)
 float() Battle_AltTosses;       // P2504: cl_battle.qc; WP_SwingInputFrame asks it
+float btl_predfireat;           // P2563: when this client showed its own parry (the server's BTL_BALL_PARRY is skipped)
 float btl_predhitat;            // P2497: when this client showed its own hit before the server said it (cl_weapon.qc skips the echo)
 string btl_key;
 .float btl_sit;                 // a body's dizzy seat, 0..1
@@ -93,6 +94,7 @@ void(entity e, float skel, vector hip) Battle_SitPose;
 void() Battle_BallNet;
 void() Battle_StickNet;          // P2538
 vector(vector org, float duck) Battle_Chest;     // P2553: cl_weapon.qc's predicted wall touch
+float(vector grip, vector dir, float len, float back) Battle_PredBatBall;     // P2563: and its ball touch
 float() Battle_MeDucked;
 entity() Battle_Probe;
 void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: ENTWIRE_BOMB2 (P2493)

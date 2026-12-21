@@ -162,6 +162,7 @@ client/cl_sun.qc
 // P1832: wraps Tint_Delta; main loads lighting references after Tint_Load.
 client/cl_lightingorigin.qc
 client/cl_ropes.qc
+client/cl_monitor.qc         // P2560: func_monitor screens; cl_main.qc loads and draws them
 client/cl_gfx.qc
 // Patch 372: the vote box.  After cl_gfx.qc (Gfx_Row, Gfx_Field) and cl_hud.qc
 // (HUD_SK, the map clock); cl_hudedit.qc and cl_main.qc call into it.
