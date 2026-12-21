@@ -353,6 +353,16 @@ def source_base_pack(momentum_mount, steam_common):
     return pack
 
 
+_MATERIAL_LOWER = str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+_ZIP_MATERIAL_BYTES = 128 + len('materials/.vmt')  # fs_zip.c: zpackfile_t.name
+
+
+def material_path(path):
+    """Fold ASCII like Q_strlwr; Latin-1 carries the BSP's original bytes."""
+    path = path.replace('\\', '/')
+    return path.lower() if path.isascii() else path.translate(_MATERIAL_LOWER)
+
+
 class BspPak(Pack):
     """The map's own embedded pakfile (lump 40) wearing the same interface.
 
@@ -373,8 +383,26 @@ class BspPak(Pack):
             if not raw:
                 return
             self.zip = zipfile.ZipFile(BytesIO(raw))
-            self._names = {n.lower().replace("\\", "/"): n
-                           for n in self.zip.namelist()}
+            # zipfile decodes unflagged names as CP437. A Source material
+            # can use those original bytes instead. Like FSZIP, register
+            # exact UTF-8 names first, then add legacy material aliases.
+            aliases = []
+            for info in self.zip.infolist():
+                n = info.filename
+                key = n.lower().replace('\\', '/')
+                if not n.isascii() and key.startswith('materials/') and key.endswith(('.vmt', '.vtf')):
+                    key = material_path(n.encode('utf-8').decode('latin-1'))
+                    if not info.flag_bits & 0x800:
+                        try:
+                            raw = n.encode('cp437')
+                        except UnicodeEncodeError:  # Unicode path extra field, not CP437
+                            raw = b''
+                        if (0 < len(raw) < _ZIP_MATERIAL_BYTES and not re.search(rb'[\x00-\x1f\x7f]', raw)
+                                and '/../' not in key and (info.external_attr >> 28) != 0xa):
+                            aliases.append((material_path(raw.decode('latin-1')), n))
+                self._names[key] = n
+            for key, n in aliases:
+                self._names.setdefault(key, n)
         except Exception:
             self.zip = None
             self._names = {}
@@ -535,7 +563,7 @@ def candidates(mat):
     to be mounted.  Stripping back to it is what makes surf_utopia's three
     glasswindow entries attribute to TF2 rather than to nothing.
     """
-    m = mat.lower().replace("\\", "/").lstrip("/")
+    m = material_path(mat).lstrip("/")
     #Some maps write the extension into the texdata name ("water/water_well_
     #beneath.vmt").  Source tolerates it and so does FTE, so a name that already
     #carries it must not be turned into a .vmt.vmt that matches nothing.
@@ -590,7 +618,7 @@ def write_unshipped(path, rows):
 
 def texpath(value):
     """A VMT texture value as the path the engine will look for."""
-    v = value.strip().strip('"').replace("\\", "/").lstrip("/").lower()
+    v = material_path(value.strip().strip('"')).lstrip("/")
     if not v or v in NOT_A_FILE or v.startswith("_rt_"):
         return None
     if v.endswith(".vtf"):
@@ -617,7 +645,7 @@ def vmt_refs(text):
                 tex.append((k, p))
     inc = []
     for quoted, bare in _INCLUDE.findall(s):
-        v = (quoted or bare).strip().replace("\\", "/").lstrip("/").lower()
+        v = material_path((quoted or bare).strip()).lstrip("/")
         if not v:
             continue
         if not v.endswith(".vmt"):
