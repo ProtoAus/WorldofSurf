@@ -21,6 +21,10 @@
 
 ## next
 
+### P2574 Smoother first visits on Vulkan
+
+Vulkan prepares more scrolling effects and foliage shadows before you reach them, including on bhop_canals.
+
 ### P2573 Fewer first-run hitches on Vulkan
 
 - Vulkan now prepares animated waterfalls and fire effects while loading, reducing stutters when they first come into view on maps such as surf_fairy and surf_pantheon.

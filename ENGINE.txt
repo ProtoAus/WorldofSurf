@@ -1195,7 +1195,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   7e38a2d78dc8828b0c0b64e06d577862a6ae892b
+commit   dfd23e077a7c539abc0fce61c0c27eb59246cf86
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1207,8 +1207,9 @@ commit   7e38a2d78dc8828b0c0b64e06d577862a6ae892b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2573
-patch    2573
+tag      patch-2574
+patch    2574
+# P2574: prepare scrolling fades and sun masks on Vulkan (client engine). No qcbuild change.
 # P2573: prepare animated refraction and fire before first sight on Vulkan (client engine). No qcbuild change.
 # P2572: Vulkan two-sided scene polygons (client engine). No qcbuild change.
 # P2571: Vulkan keeps recent reflections and refractions on stable shared brush water (client engine). No qcbuild change.
