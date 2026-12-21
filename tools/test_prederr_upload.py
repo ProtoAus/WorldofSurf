@@ -9,6 +9,7 @@ rows as '# rows' declares. --expect-missing-ring grades the pre-P2455 control in
   python3 -B tools/test_prederr_upload.py --client <ftesurf64> --server <fteqw-sv64> \
       --progs <dir with qwprogs/csprogs/menu.dat> --engine-tree <ftequakers checkout> --work-dir <new dir>
 
+--repeat exercises a second capture in the same VM after the 60 s cooldown (P2556).
 --work-dir must be new and inside a task root with OWNER.md. Run under `wos-lock game`.
 """
 import argparse, ast, os, re, shutil, socket, subprocess, sys, time
@@ -18,6 +19,7 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 for name in ('client', 'server', 'progs', 'engine_tree', 'work_dir'):
     ap.add_argument('--' + name.replace('_', '-'), type=Path, required=True)
 ap.add_argument('--expect-missing-ring', action='store_true')
+ap.add_argument('--repeat', action='store_true')
 args = ap.parse_args()
 client_bin, server_bin, progs = args.client.resolve(), args.server.resolve(), args.progs.resolve()
 wos = Path(__file__).resolve().parents[1]
@@ -84,7 +86,8 @@ cgame = gamedir(root / 'cli')
     'vid_width 640\nvid_height 480\ncl_netfps 66.6667\ncl_idlefps 0\ncl_maxfps 100\nset vid_headless_sleep 0\n'
     'set rec_terms 9\nset cl_prederror 4\nset cl_prederr_report 32\nset cl_prederr_ask 1\nset cl_prederr_http 0\n'
     'setinfo spectator 0\nconnect 127.0.0.1:%d\nwaitmap 60\nwaitms 6000\necho PE_RIG_KICK\ncmd setpos 0 0 300\n'
-    'waitms 12000\necho PE_RIG_DONE\nquit\n' % port)
+    % port + ('waitms 65000\necho PE_RIG_AGAIN\ncmd setpos 0 0 400\n' if args.repeat else '') +
+    'waitms 12000\necho PE_RIG_DONE\nquit\n')
 
 # Private headless compositor; its own child reports the socket (peers run nested compositors too).
 (root / 'sway.cfg').write_text('output * resolution 1280x720\nexec sh -c \'printf %%s "$WAYLAND_DISPLAY" > %s\'\n'
@@ -152,19 +155,24 @@ for line in clog.splitlines():
         print('client:', line[:200])
 store = sgame / 'data/prederr'
 reports = sorted(store.glob('pe_floor_*.txt')) if store.is_dir() else []
-assert len(reports) == 1, 'expected one lobby report, got %d' % len(reports)
-text = reports[0].read_text(errors='replace').splitlines()
-sections = [l for l in text if l.startswith('== ')]
-assert '== context' in sections and sections[-1] == '== end', sections
-rows = declared = 0
-if '== ring' in text:
-    ring = text[text.index('== ring') + 1:]
-    declared = next(int(l.split()[2]) for l in ring if l.startswith('# rows '))
-    rows = sum(1 for l in ring if l and l[0] in '0123456789')
-print('lobby report', reports[0].name, 'sections', sections, 'ring rows', rows, 'declared', declared)
-if args.expect_missing_ring:
-    assert '== ring' not in sections, 'control stored a ring: is this really the pre-P2455 CSQC?'
-    print('CONTROL OK: lobby report has context but no ring')
-else:
-    assert rows > 0 and rows == declared, 'ring missing or incomplete'
-    print('PASS: lobby report carries the full native ring')
+expected = 2 if args.repeat else 1
+if args.repeat:
+    assert 'PE_RIG_AGAIN' in clog and 'PE_RIG_DONE' in clog, 'client did not finish the second arm'
+    assert clog.count('prederr: dump requested in ') == 2, 'expected two local captures'
+assert len(reports) == expected, 'expected %d lobby report(s), got %d' % (expected, len(reports))
+for report in reports:
+    text = report.read_text(errors='replace').splitlines()
+    sections = [l for l in text if l.startswith('== ')]
+    assert '== context' in sections and sections[-1] == '== end', sections
+    rows = declared = 0
+    if '== ring' in text:
+        ring = text[text.index('== ring') + 1:]
+        declared = next(int(l.split()[2]) for l in ring if l.startswith('# rows '))
+        rows = sum(1 for l in ring if l and l[0] in '0123456789')
+    print('lobby report', report.name, 'sections', sections, 'ring rows', rows, 'declared', declared)
+    if args.expect_missing_ring:
+        assert '== ring' not in sections, 'control stored a ring: is this really the pre-P2455 CSQC?'
+        print('CONTROL OK: lobby report has context but no ring')
+    else:
+        assert rows > 0 and rows == declared, 'ring missing or incomplete'
+        print('PASS: lobby report carries the full native ring')

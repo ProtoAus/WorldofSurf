@@ -428,6 +428,9 @@ void() PE_Write =
 	pe_name_seq = pe_errseq;
 	pe_name_seat = pe_seat;
 	pe_ctx_bytes = bytes;
+	// Start on the context. PE_Poll checks the ring deadline BEFORE it opens
+	// a file, so a previous job's ring phase would reject every later job.
+	pe_file_native = FALSE;
 	pe_polling = TRUE;
 	pe_capture_t = pe_poll_t = gettime(0);
 	pe_box_end = cltime + 6;
@@ -905,7 +908,7 @@ void() PE_Poll =
 		{
 			pe_send = buf_create();
 			if (pe_send >= 0) bufstr_add(pe_send, "begin", TRUE);
-			pe_send_bytes = pe_file_native = 0;
+			pe_send_bytes = 0;
 		}
 		r = (pe_send < 0) ? -1 : PE_PackOpen();
 	}

@@ -420,7 +420,7 @@ TELE_KINDS = (1, 5) # cl_triggers.qc TG_TELE, TG_RELTELE
 UNKNOWN = 'unknown'
 # Precedence, most exact signature first; frame-stall is an association, so it comes last.
 CLASSES = ('velocity-clamp', 'stale-snapshot', 'teleport-early', 'teleport-late', 'filter-capacity',
-           'server-only-warp', 'frame-stall', UNKNOWN)
+           'server-only-warp', 'movement-hold', 'frame-stall', UNKNOWN)
 _NUM = r'(-?\d{1,9}(?:\.\d{1,6})?)'
 
 
@@ -514,6 +514,25 @@ class Evidence:
 
     def body(self, s):
         return self.sv[s]['org'] if s in self.sv else None
+
+    def hold(self, s):
+        """Bound prediction crossed PM_NORMAL <-> PM_NONE, not necessarily a benign correction."""
+        row = self.ring.get(s)
+        if (not self.report.binding or self.report.issues or not row or not row.get('cmdvalid')
+                or not row['predvalid'] or row['seedseq'] != s - 1 or err(row) < AGREE):
+            return None
+        before, after = row['predpm'], row['pmtype']
+        if (before, after) not in ((0, 5), (5, 0)):
+            return None
+        # The context packs ground + 2*pmtype. Require both exact acks,
+        # including the position the native comparison actually received.
+        a, b = self.acks.get(s - 1), self.acks.get(s)
+        if (not a or not b or a['gp'] not in (2*before, 2*before+1)
+                or b['gp'] not in (2*after, 2*after+1)
+                or math.dist((b['ox'], b['oy'], b['oz']), self.recv(s)) > EXACT):
+            return None
+        direction = 'PM_NORMAL -> PM_NONE' if after == 5 else 'PM_NONE -> PM_NORMAL'
+        return '%s between acks %d and %d; cause unknown, not excused' % (direction, s - 1, s)
 
     def jump(self, s):
         """Lobby displacement over command s beyond what its speed covers; None without both bodies."""
@@ -646,7 +665,9 @@ def classify_at(ev, s):
     if p is None:
         return UNKNOWN, 'no prediction recorded for seq %d (no ring row or prederr note)' % s
     if b is None:
-        return UNKNOWN, 'no lobby body row for seq %d' % s
+        why = ev.hold(s)
+        absent = 'no lobby body row for seq %d' % s
+        return ('movement-hold', why + '; ' + absent) if why else (UNKNOWN, absent)
     for cls, test in (('velocity-clamp', ev.clamp), ('stale-snapshot', ev.stale),
                       ('teleport-early', ev.early), ('teleport-late', ev.late)):
         why = test(s, p, b)
@@ -661,6 +682,9 @@ def classify_at(ev, s):
         if chain:
             why += ('; filter capacity unknown (no filters line)' if excess is None else '; no filter excess')
         return 'server-only-warp', why
+    why = ev.hold(s)
+    if why:
+        return 'movement-hold', why
     why = ev.stall(s)
     if why:
         return 'frame-stall', why

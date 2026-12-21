@@ -312,6 +312,31 @@ class Classes(unittest.TestCase):
         alone = made(sv=warped(20, D2), notes=[note(20, path(20), D2)], ctx='filters stored 128 excess 3 cap 128 coalesced 0\n')
         self.assertEqual(self.cls(alone)[0], 'server-only-warp')   # no chain: not this map's filtered hop
 
+    def test_movement_hold_requires_both_acks_and_bound_seed(self):
+        def sample(before=0, after=5):
+            rep = made(ring='# rows 1 seat 0 now 1\n' + ring_line(20, (path(20)[0]+40, 0, 0), path(20)),
+                       acks=[(s, path(s), (0, 0, 0)) for s in (19, 20)])
+            self.assertFalse(rep.issues)
+            rep.rows[0].update(predpm=before, pmtype=after)
+            rep.acks[0]['gp'], rep.acks[1]['gp'] = before * 2 + 1, after * 2
+            rep.server_rows = [row for row in rep.server_rows if row['seq'] != 20]
+            return rep
+
+        for before, after in ((0, 5), (5, 0)):
+            cls, why = self.cls(sample(before, after))
+            self.assertEqual(cls, 'movement-hold')
+            self.assertIn('no lobby body', why)
+            self.assertIn('not excused', why)
+        for r in (sample(0, 0), sample(0, 1)):
+            self.assertEqual(self.cls(r)[0], 'unknown')
+        for change in (lambda r: r.acks.pop(0), lambda r: r.acks[1].update(gp=1),
+                       lambda r: r.acks[1].update(ox=1000), lambda r: r.rows[0].update(seedseq=18),
+                       lambda r: r.rows[0].update(cmdvalid=0), lambda r: r.rows[0].update(predvalid=0),
+                       lambda r: setattr(r, 'binding', False)):
+            r = sample()
+            change(r)
+            self.assertEqual(self.cls(r)[0], 'unknown')
+
     def test_frame_stall(self):
         off = note(20, (path(20)[0] + 40, 0, 0), path(20))
         cls, why = self.cls(made(notes=[off], stalls=[(20 * .015 - .1, 120)]))
