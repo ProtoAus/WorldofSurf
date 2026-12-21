@@ -1,5 +1,10 @@
 # BACKLOG.md
 
+## WOS-Launcher 0.1.9 follow-ups (P2558, 21 Dec 2026)
+- Players get 0.1.9 only from the page's separate line (dl.proto.bar/ftesurf/launcher/, saved as WOS-Launcher-0.1.9[.exe]). To reach every install, a release must name it in the feed's "launcher" entry: release.ps1 takes the Windows launcher only as the reused published bootstrap or a SignPath-signed CI build (Use-CIBootstrap), and SignPath was never set up (no secrets/vars), so either finish signing or add an unsigned-CI path (Lex decides). Then drop the P2558 line from page.template.html.
+- Until then the engine refreshes a WOS-Launcher(.exe) copy that 0.1.9 puts in a new install back to the feed's 8de1339 launcher (8 s feed cap); the in-game restart then runs that one. Players who hit "error decoding response body" again start WOS-Launcher-0.1.9 themselves.
+- The engine's own feed check (qkupdate.c) was not audited for the same short-timeout pattern.
+
 ## Report follow-ups after P2555-P2557 (21 Dec 2026)
 
 - Prediction: `movement-hold` marks a measured PM_NORMAL / PM_NONE transition, not the cause. Recheck after the Battle Surf mover changes reach players. Compare a held hit with an ordinary round reset; do not suppress either or infer a replay from a missing lobby row. For the early teleports on Ace and Prosurf, capture replay-qualified inputs before changing trigger timing.
