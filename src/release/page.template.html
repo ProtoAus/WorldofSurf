@@ -60,15 +60,18 @@
         <!-- The badge's colours cycle like the in-game board's Perfect (cl_hud.qc HUD_BoardGrade). -->
         <h1 class="hero-brand"><img src="worldofsurf-wordmark.svg" width="720" height="320" alt="World of Surf"><span
           class="beta" title="@@VERSION@@ &middot; @@DATE@@ &middot; QuakeC build @@QCBUILD@@ &middot; engine patch @@ENGINEPATCH@@"><span>B</span><span>E</span><span>T</span><span>A</span></span></h1>
-        <!-- The launcher installs the game into its own folder and updates it. R2 serves
-             it with Content-Disposition naming it WOS-Launcher(.exe), the name the
-             engine's update handoff runs (qkupdate.c QKU_Restart_f); `download` alone
-             is ignored cross-origin. -->
+        <!-- The launcher installs the game into its own folder (or one the player picks) and updates it.
+             P2558: the buttons are WOS-Launcher 0.1.10 until a release names it in the signed feed's
+             "launcher" entry (then give the buttons the release's launcher tokens again and drop
+             "Old launcher"). R2 saves 0.1.10 as WOS-Launcher-0.1.10(.exe): the engine refreshes a
+             WOS-Launcher(.exe) whose bytes differ from the feed's; 0.1.10 puts that name, which the engine's
+             update handoff runs (qkupdate.c QKU_Restart_f), in the install itself. The release's launchers
+             keep R2's WOS-Launcher(.exe) name. `download` alone is ignored cross-origin. -->
         <div class="cta">
-          <a class="btn" href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe" title="Installs and updates World of Surf &middot; SHA-256: @@LAUNCHER_SHA256@@">Download for Windows
+          <a class="btn" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.10.exe" download="WOS-Launcher-0.1.10.exe" title="Installs and updates World of Surf &middot; launcher 0.1.10 &middot; SHA-256: 80af1f7dff7fad0558021ccdfdff601bf228edd04d8996cb34801c5982ea9c04">Download for Windows
             <small>x64 &middot; launcher</small></a>
           <!--LINUX-BEGIN-->
-          <a class="btn alt" href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher" title="Tested in WSL only &middot; glibc @@LINUX_GLIBC@@+ &middot; engine patch @@LINUX_ENGINE@@ &middot; SHA-256: @@LINUX_LAUNCHER_SHA256@@">Download for Linux
+          <a class="btn alt" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.10-linux-x86_64" download="WOS-Launcher-0.1.10" title="Tested in WSL only &middot; glibc 2.30+ &middot; launcher 0.1.10 &middot; SHA-256: f2007389206fac8a75c38a7d674a399ddeb9fdec3e816314d41aad4f80afb24a">Download for Linux
             <small>x86_64 &middot; launcher &middot; beta, unranked</small></a>
           <!--LINUX-END-->
         </div>
@@ -78,12 +81,12 @@
           &middot; <a href="@@LINUX_URL@@" download="@@LINUX_FILENAME@@" title="@@LINUX_SIZE_BYTES@@ bytes &middot; SHA-256: @@LINUX_SHA256@@">Linux</a> (@@LINUX_SIZE_HUMAN@@)
           <!--LINUX-END-->
         </p>
-        <!-- P2558: launcher 0.1.9 rides beside the release's launcher until a release puts it in the signed
-             feed's "launcher" entry (then drop this line). It is saved as WOS-Launcher-0.1.9(.exe), not
-             WOS-Launcher(.exe): the engine refreshes a WOS-Launcher(.exe) whose bytes differ from the feed's. -->
-        <p class="launch-note">New launcher 0.1.9: fixes &ldquo;Update service unavailable&rdquo; on slow connections, asks where to install, and shows your version and the latest &middot;
-          <a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.9.exe" download="WOS-Launcher-0.1.9.exe" title="Unsigned, like the launcher above &middot; SHA-256: 9f84f425af2d5532bf03ac5c405dbbbac59aff1cdb1b3088320461edcc538000">Windows</a>
-          &middot; <a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.9-linux-x86_64" download="WOS-Launcher-0.1.9" title="glibc 2.30+ &middot; SHA-256: c4afbcf5339afc4c51c8267b4fbf1a87a59b7674413041ba567bd40471499502">Linux</a></p>
+        <p class="launch-note">Old launcher:
+          <a href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe" title="The release's launcher &middot; SHA-256: @@LAUNCHER_SHA256@@">Windows</a>
+          <!--LINUX-BEGIN-->
+          &middot; <a href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher" title="Tested in WSL only &middot; glibc @@LINUX_GLIBC@@+ &middot; engine patch @@LINUX_ENGINE@@ &middot; SHA-256: @@LINUX_LAUNCHER_SHA256@@">Linux</a>
+          <!--LINUX-END-->
+        </p>
         <p class="launch-note"><a href="zones.html">Download surf &amp; bhop map zones</a> by tier for World of Surf and Shavit timers, or <a href="https://github.com/ProtoAus/world-of-surf-zones/releases/latest/download/world-of-surf-zones.7z">get the full 7z</a>.</p>
         <p class="launch-note">Windows launcher: free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>,
           certificate by <a href="https://signpath.org">SignPath Foundation</a> &middot; <a href="codesigning.html">Code signing policy</a></p>
