@@ -36,7 +36,7 @@ void() Battle_Read =
 
 // The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
 float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
-float btl_slslide[QP_NET_SLOTS];        // P2535: the dizzy is a fall's slide
+float btl_slnoctl[QP_NET_SLOTS];        // P2535/P2536: dizzy and steered by nothing (held or sliding)
 void() Battle_Cache =
 {
 	local float i;
@@ -48,7 +48,7 @@ void() Battle_Cache =
 		btl_slout[i] = btl_slon[i] ? !strcmp(getplayerkeyvalue(i, "*bko"), "1") : 0;
 		s = btl_slon[i] ? getplayerkeyvalue(i, "*bdz") : "";
 		btl_sldz[i] = stof(s);
-		btl_slslide[i] = (strstrofs(s, " s") >= 0);
+		btl_slnoctl[i] = (strstrofs(s, " n") >= 0);
 		btl_slballs[i] = btl_slon[i] ? stof(getplayerkeyvalue(i, "*bb")) : 0;
 	}
 };

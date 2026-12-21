@@ -1,8 +1,8 @@
 # BACKLOG.md
 
-## Lex's dizzy list after P2533-P2535 (21 Dec 2026)
-- P2535's slide runs on the mover; the client stops sending move and jump once it reads the slide (*bdz "<end> s"). Input sent before that (one round trip) still moves it: a rig caught a held jump and back hopping out of the slide's first frame. The dizzy itself is the server's.
-- P2535: a ball-hit flight that lands still sits where it lands (only a fall's dizzy slides). P2525's fall check still runs once a server frame: a landing and a hop inside one frame escape it.
+## Lex's dizzy list after P2533-P2536 (21 Dec 2026)
+- P2535/P2536: slides run on the mover; the client stops sending move and jump once it reads *bdz "<end> n" (set at the hit, so a ball's held flight lands with no input; dropped while a flight flies on past 0.6 s, so it steers in the air). A fall dizzy and a flier's landing are learned on the mover: one round trip of input still moves them (a rig caught a held jump and back hopping out of a fall slide's first frame). The dizzy itself is the server's.
+- P2525's fall check still runs once a server frame: a landing and a hop inside one frame escape it.
 - P2533: the wav (tools/battle_sounds.py) ships with the next client release; a client without it plays nothing (checked at start). Remote bodies use Body_Find; a body out of view keeps its last place.
 
 ## Lex's play-test list after P2515-P2522 (21 Dec 2026)

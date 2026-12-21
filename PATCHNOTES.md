@@ -21,6 +21,9 @@
 
 ## next
 
+### P2536 Players knocked through the air slide when they land
+- In Battle Surf a player a baseball knocks through the air now slides on when they land, like after a hard landing, then sits dizzy where they stop. A player hit while standing still sits where they were hit.
+
 ### P2535 Hard landings slide
 - In Battle Surf a hard landing no longer stops you dead: you slide on with your speed and the floor's normal friction, then sit dizzy where you stop. You cannot steer or jump while you slide.
 

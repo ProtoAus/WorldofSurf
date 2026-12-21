@@ -110,7 +110,7 @@ void(entity p) Battle_Pub =
 	forceinfokey(p, "*bko", (btl_on && p.btl_out) ? "1" : "");
 	forceinfokey(p, "*bk", p.btl_knocks ? ftos(p.btl_knocks) : "");
 	forceinfokey(p, "*bd", p.btl_deaths ? ftos(p.btl_deaths) : "");
-	forceinfokey(p, "*bdz", p.btl_dizzy > time ? sprintf("%.2f%s", p.btl_dizzy, p.btl_slide ? " s" : "") : "");     // P2535: " s" a slide
+	forceinfokey(p, "*bdz", p.btl_dizzy > time ? sprintf("%.2f%s", p.btl_dizzy, p.btl_noctl ? " n" : "") : "");     // P2535: " n" no steering
 	forceinfokey(p, "*bb", p.btl_balls ? ftos(p.btl_balls) : "");
 	forceinfokey(p, "*bh", p.btl_bhits ? ftos(p.btl_bhits) : "");
 };
@@ -679,7 +679,7 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 	// P2511 (Lex): standing, they sit where they were hit; in the air they keep their flight and the ball
 	// knocks them on along its way (battle_knock u/s, a quarter of it up)
 	v.btl_fallvel = '0 0 0';
-	v.btl_slide = FALSE;
+	v.btl_noctl = TRUE;         // P2536: held, then sliding: the client sends no move from the hit on
 	if (!(v.flags & FL_ONGROUND))
 		v.btl_fallvel = v.velocity + (normalize([dir_x, dir_y, 0]) + '0 0 0.25') * bound(0, cvar("battle_knock"), 1500);
 	Battle_Hold(v);
@@ -693,19 +693,20 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 	return TRUE;
 };
 
-void(entity p, float dt) Battle_Fall =
+vector(entity p, float dt) Battle_Fall =
 {
-	local vector v, a, b;
+	local vector v, a, b, land;
 	local float i;
 	v = p.btl_fallvel;
 	a = p.origin;
+	land = '0 0 0';
 	if (v == '0 0 0')
 	{
 		tracebox(a, p.mins, p.maxs, a - '0 0 2', MOVE_NOMONSTERS, p);
 		if (trace_fraction < 1 && trace_plane_normal_z > 0.7)
 		{	// every frame: the held zero-tick move does not keep it, and the pose stream's ground sits them
 			p.flags = p.flags | FL_ONGROUND;
-			return;
+			return land;
 		}
 	}
 	v_z = max(-3500, v_z - cvar("sv_gravity") * dt);
@@ -717,13 +718,25 @@ void(entity p, float dt) Battle_Fall =
 		a = trace_endpos;
 		if (trace_fraction == 1) break;
 		dt = dt * (1 - trace_fraction);
-		if (trace_plane_normal_z > 0.7) { v = '0 0 0'; break; }
+		if (trace_plane_normal_z > 0.7) { land = [v_x, v_y, 0]; v = '0 0 0'; break; }     // P2536: the speed it lands with
 		v = v - trace_plane_normal * (v * trace_plane_normal);
 	}
 	if (a != p.origin) setorigin(p, a);
 	p.btl_fallvel = v;
 	if (v == '0 0 0') p.flags = p.flags | FL_ONGROUND;
 	else p.flags = p.flags - (p.flags & FL_ONGROUND);
+	return land;
+};
+
+// P2535/P2536 (Lex): a dizzy body on a floor with speed slides on the mover (its own friction, steps and triggers),
+// steered by nothing (*bdz " n"), and Battle_Frame sits it held once it moves under 5 u/s.
+void(entity p, vector vel) Battle_Slide =
+{
+	Battle_Unhold(p);
+	p.velocity = vel;
+	p.btl_fallvel = '0 0 0';
+	if (!p.btl_noctl) { p.btl_noctl = TRUE; Battle_Pub(p); }
+	if (cvar("developer") >= 2) print(sprintf("battle: %s slides on at %.0f u/s from %v at %.2f s in\n", p.netname, vlen(vel), p.origin, time - p.btl_dizzyat));
 };
 
 // ---- rounds ------------------------------------------------------------------------------------
@@ -1080,7 +1093,8 @@ float(entity p, string c, float argc) Battle_Command =
 			if (argc >= 7) setorigin(p, [stof(argv(4)), stof(argv(5)), stof(argv(6))]);
 			else setorigin(p, p.origin + '0 0 24');
 			p.flags = p.flags - (p.flags & FL_ONGROUND);
-			makevectors([0, (argc >= 8) ? stof(argv(7)) : p.v_angle_y, 0]);
+			if (argc >= 8) { p.v_angle = [0, stof(argv(7)), 0]; p.angles = p.v_angle; p.fixangle = TRUE; }     // P2536: facing it too (ballme)
+			makevectors([0, p.v_angle_y, 0]);
 			p.velocity = v_forward * stof(argv(3)) - [0, 0, stof(argv(2))];
 			p.btl_airvz = p.velocity_z;
 		}
@@ -1294,14 +1308,7 @@ void() Battle_Frame =
 				{
 					if (cvar("developer") >= 2) print(sprintf("battle: %s landed at %.0f u/s\n", p.netname, -p.btl_airvz));
 					fv = p.velocity;
-					if (Battle_Dizzy(p, world, '0 0 0'))
-					{	// P2535 (Lex): slides on, the mover's own ground friction (the client sends no move), and sits where it stops
-						Battle_Unhold(p);
-						p.velocity = [fv_x, fv_y, 0];
-						p.btl_slide = TRUE;
-						Battle_Pub(p);
-						if (cvar("developer") >= 2) print(sprintf("battle: %s slides on at %.0f u/s\n", p.netname, vlen(p.velocity)));
-					}
+					if (Battle_Dizzy(p, world, '0 0 0')) Battle_Slide(p, [fv_x, fv_y, 0]);     // P2535
 				}
 				p.btl_airvz = 0;
 			}
@@ -1318,21 +1325,28 @@ void() Battle_Frame =
 			}
 			else if (p.btl_hold)
 			{
-				Battle_Fall(p, frametime);
+				fv = Battle_Fall(p, frametime);
+				if (vlen(fv) >= 5) if (btl_state != BTL_FREEZE) Battle_Slide(p, fv);     // P2536: a knock's flight lands and slides
 				// P2511: a held body touches no trigger (teleports, kill volumes), so one still flying after 0.6 s goes
-				// back to the mover, dizzy (no swings), and sits again where it lands
-				if (p.btl_fallvel != '0 0 0') if (time > p.btl_dizzyat + 0.6) if (btl_state != BTL_FREEZE)
+				// back to the mover, dizzy (no swings) and steering in the air, and slides where it lands
+				if (p.btl_hold) if (p.btl_fallvel != '0 0 0') if (time > p.btl_dizzyat + 0.6) if (btl_state != BTL_FREEZE)
 				{
 					Battle_Unhold(p);
 					p.velocity = p.btl_fallvel;
 					p.btl_fallvel = '0 0 0';
+					p.btl_noctl = FALSE;
+					Battle_Pub(p);
 					if (cvar("developer") >= 2) print(sprintf("battle: %s flies on at %v\n", p.netname, p.origin));
 				}
 			}
-			else if (p.flags & FL_ONGROUND) if (!p.btl_slide || vlen([p.velocity_x, p.velocity_y, 0]) < 5)
+			else if (p.flags & FL_ONGROUND)
 			{
-				Battle_Hold(p);
-				if (cvar("developer") >= 2) print(sprintf("battle: %s landed dizzy at %v%s\n", p.netname, p.origin, p.btl_slide ? sprintf(" (slid %.2f s)", time - p.btl_dizzyat) : ""));
+				if (vlen([p.velocity_x, p.velocity_y, 0]) < 5)
+				{
+					Battle_Hold(p);
+					if (cvar("developer") >= 2) print(sprintf("battle: %s landed dizzy at %v (%.2f s in)\n", p.netname, p.origin, time - p.btl_dizzyat));
+				}
+				else if (!p.btl_noctl) Battle_Slide(p, [p.velocity_x, p.velocity_y, 0]);     // P2536: a flier lands
 			}
 		}
 		if (p.btl_whackat && time >= p.btl_whackat)

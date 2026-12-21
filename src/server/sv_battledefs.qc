@@ -11,7 +11,7 @@ float btl_state, btl_until, btl_round;
 .float btl_hold;                // held by the battle (freeze, dizzy): run_pmhold + MOVETYPE_NONE
 .float btl_dizzy;               // dizzy until this time
 .float btl_dizzyat;             // P2511: hit at
-.float btl_slide;               // P2535: a fall's dizzy, sliding on the mover until it stops
+.float btl_noctl;               // P2535/P2536: dizzy and steered by nothing (held or sliding), published in *bdz
 .float btl_tellat;              // the next refusal said (a client can send several a packet)
 
 // The refusal of a command the mode owns, at most one a second.

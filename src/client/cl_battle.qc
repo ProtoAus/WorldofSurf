@@ -376,9 +376,9 @@ void() Battle_InputFrame =
 		if ((input_buttons & 4) && !(btl_lbtn & 4) && Battle_BallsOf(me - 1) > 0 && !btl_ltoss && !btl_tossup[me])
 			btl_ltoss = time;       // the toss (sv_battle.qc Battle_StickFrame: it swallows that click)
 	}
-	// P2535: a fall's slide is not yours to steer (it runs on the mover's own friction, sv_battle.qc): no move, no
-	// jump, in the air too. A knock's flight keeps its steering.
-	if (btl_on) if (btl_slslide[me - 1]) if (Battle_DizzyLeft(me - 1) > 0)
+	// P2535/P2536: a dizzy body held or sliding (on the mover's own friction, sv_battle.qc) is not yours to steer: no
+	// move, no jump. A knock's flight that flies on past 0.6 s steers in the air.
+	if (btl_on) if (btl_slnoctl[me - 1]) if (Battle_DizzyLeft(me - 1) > 0)
 	{
 		input_movevalues = '0 0 0';
 		input_buttons = input_buttons - (input_buttons & 2);
