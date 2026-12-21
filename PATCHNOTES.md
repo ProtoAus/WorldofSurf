@@ -21,6 +21,10 @@
 
 ## next
 
+### P2579 Fewer hitches around moving models
+
+- On maps such as surf_centipedes, lighting a crowd of moving models takes less work. Both Vulkan and OpenGL now skip lighting checks when a solid wall is in the way.
+
 ### P2578 Smoother portal approaches on Vulkan
 
 - Approaching a linked portal on maps such as bhop_canals is less likely to cause a hitch. Vulkan skips scenery you can't see through the doorway without lowering the portal's resolution.
