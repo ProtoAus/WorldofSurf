@@ -21,9 +21,13 @@
 
 ## next
 
+### P2575 Speed blur on Vulkan
+
+- Turn on Speed blur in Graphics to streak nearby walls and ramps as you pick up speed. Turning in place leaves the view sharp. It's still off by default.
+
 ### P2574 Smoother first visits on Vulkan
 
-Vulkan prepares more scrolling effects and foliage shadows before you reach them, including on bhop_canals.
+- Vulkan prepares more scrolling effects and foliage shadows before you reach them, including on bhop_canals.
 
 ### P2573 Fewer first-run hitches on Vulkan
 
@@ -31,19 +35,19 @@ Vulkan prepares more scrolling effects and foliage shadows before you reach them
 
 ### P2572 Two-sided effects on Vulkan
 
-Effects marked to show from both sides no longer disappear when you look at them from behind.
+- Effects marked to show from both sides no longer disappear when you look at them from behind.
 
 ### P2571 Faster reflective water on Vulkan
 
-On maps such as surf_greatriver_xtreme_v4, Vulkan now reuses recent water reflections and refractions when the view permits, instead of rendering both again every frame. The reflection resolution stays the same.
+- On maps such as surf_greatriver_xtreme_v4, Vulkan now reuses recent water reflections and refractions when the view permits, instead of rendering both again every frame. The reflection resolution stays the same.
 
 ### P2570 First shots on Vulkan
 
-Vulkan now prepares the muzzle flash and hit effects while the map loads, instead of stopping to compile them when you fire.
+- Vulkan now prepares the muzzle flash and hit effects while the map loads, instead of stopping to compile them when you fire.
 
 ### P2568 Tree shadows on Vulkan
 
-Tree shadows now fall across the green slime on bhop_canals instead of stopping at its edge. Other opaque brush surfaces can receive the same shadows.
+- Tree shadows now fall across the green slime on bhop_canals instead of stopping at its edge. Other opaque brush surfaces can receive the same shadows.
 
 ### P2567 Weapons and knife inspects
 
@@ -52,7 +56,7 @@ Tree shadows now fall across the green slime on bhop_canals instead of stopping 
 
 ### P2566 Less work drawing maps with lots of lights
 
-On maps like surf_fairy, the game skips repeated checks for lights and sprites it already knows are out of sight.
+- On maps like surf_fairy, the game skips repeated checks for lights and sprites it already knows are out of sight.
 
 ### P2565 Battle Surf and Bomb Surf replays
 
@@ -61,7 +65,7 @@ On maps like surf_fairy, the game skips repeated checks for lights and sprites i
 
 ### P2564 Fewer first-run hitches on Vulkan
 
-Vulkan prepares more effects as the map loads, so passing a linked portal or seeing distant walls and foliage fade into view is less likely to interrupt your run.
+- Vulkan prepares more effects as the map loads, so passing a linked portal or seeing distant walls and foliage fade into view is less likely to interrupt your run.
 
 ## 0.2.4 2026-12-21
 
