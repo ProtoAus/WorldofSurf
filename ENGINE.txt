@@ -1195,7 +1195,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   beaeb2e8b7cc392a7696266046f6f87fbc1dfca4
+commit   c16970a3e35c740418dd4b9313613a07aaa7c1fb
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1207,8 +1207,9 @@ commit   beaeb2e8b7cc392a7696266046f6f87fbc1dfca4
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2570
-patch    2570
+tag      patch-2571
+patch    2571
+# P2571: Vulkan keeps recent reflections and refractions on stable shared brush water (client engine). No qcbuild change.
 # P2570: predict first contact and muzzle flash pipelines (Vulkan client). No qcbuild change.
 # P2568: opaque inline brush faces receive sun shadows on Vulkan (client engine). No qcbuild change.
 # P2567: prepare weapon effects and use model inspect weights (client QC and catalog tool).

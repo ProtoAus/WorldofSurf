@@ -21,6 +21,10 @@
 
 ## next
 
+### P2571 Faster reflective water on Vulkan
+
+On maps such as surf_greatriver_xtreme_v4, Vulkan now reuses recent water reflections and refractions when the view permits, instead of rendering both again every frame. The reflection resolution stays the same.
+
 ### P2570 First shots on Vulkan
 
 Vulkan now prepares the muzzle flash and hit effects while the map loads, instead of stopping to compile them when you fire.
