@@ -909,6 +909,21 @@ void() Stick_SoundInit =
 // or an opted-out ragdoll must not silence (or double up) a nearby hit.
 // rich (STICK_EV_HIT): the weapon picks the crack, and a hit farther out along
 // the shaft (the harder launch) is louder and brighter.
+// P2550 (Lex): a swing's touch of the world (sv_stick.qc Stick_WorldTouch): the surface's CS:S impact, as a bullet's,
+// with its chips and no hole; yours unplaced.
+void() Stick_WallEvent =
+{
+	local float who, w, bz, byaw;
+	local vector at, n;
+	who = readbyte(); w = readbyte();
+	at_x = readfloat(); at_y = readfloat(); at_z = readfloat();
+	bz = readbyte(); byaw = readbyte();
+	n = Stick_NormalFrom(bz, byaw);
+	traceline(at + n * 4, at - n * 8, MOVE_NOMONSTERS, world);
+	CF_Contact(VM_Cvar("cl_weapon_sfx"), who == player_localnum + 1, FALSE, TRUE);
+	if (cvar("developer") >= 2) print(sprintf("stick: %g's weapon %g touched the world at %v\n", who, w, at));
+};
+
 void(float rich) Stick_SoundEvent =
 {
 	local float owner, victim, volume, w, along, s, pitch;

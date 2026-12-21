@@ -316,6 +316,7 @@ void() TASUp_NewEvent;        // P1712: the upload offer (cl_tasupload.qc)
 void() TASProject_Event;
 
 void(float rich) Stick_SoundEvent;
+void() Stick_WallEvent;             // P2550, cl_weapon.qc
 void() CSQC_Parse_Event =
 {
 	local float t, from, cnt;
@@ -327,6 +328,7 @@ void() CSQC_Parse_Event =
 	if (t == QP_EV_CRASH) { QP_RemoteEvent(); return; }
 	if (t == STICK_EV_SOUND) { Stick_SoundEvent(FALSE); return; }
 	if (t == STICK_EV_HIT) { Stick_SoundEvent(TRUE); return; }
+	if (t == STICK_EV_WALL) { Stick_WallEvent(); return; }     // P2550
 	if (t >= BTL_EV_KO && t <= BTL_EV_BOMB) { Battle_Event(t); return; }   // P2467, P2486
 	if (t == HB_EV_SWEEP || t == HB_EV_SWING) { HB_Event(t); return; }     // P2495 hitboxes
 	if (t == TAS_EV_PAGE) { TASTimeline_Event(); return; }
@@ -729,6 +731,8 @@ float(string cmd) Share_ConsoleCommand =
 	if (c == "share")
 	{
 		v = argv(1);
+		// P2548 (Lex): in Battle and Bomb Surf the share key presses +use instead (map buttons; sharing is a surf thing)
+		if (btl_on) if (v == "" || v == "pick") { btl_usepress = cltime; return TRUE; }
 		if (v == "" || v == "pick")
 		{
 			if (sh_to)

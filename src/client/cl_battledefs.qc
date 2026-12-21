@@ -38,6 +38,7 @@ void() Battle_Read =
 float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
 float btl_slnoctl[QP_NET_SLOTS];        // P2535/P2536: dizzy and steered by nothing (held or sliding)
 float btl_slstick[QP_NET_SLOTS];        // P2538: holds the map's stick (*bs)
+float btl_usepress;                     // P2548: share's key (F) in Battle/Bomb Surf: +use for a moment (cl_battle.qc Battle_InputFrame)
 float btl_pdz[QP_NET_SLOTS];            // P2539: a dizzy's early word (the unreliable ball event), until *bdz says
 void() Battle_Cache =
 {

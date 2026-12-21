@@ -434,6 +434,7 @@ void() QP_Refresh =
 		{
 			setlocaluserinfo(0, "_bat", "1"); // sound reader, independent of visual settings
 			setlocaluserinfo(0, "_bat2", "1"); // P2488: STICK_EV_HIT reader
+			setlocaluserinfo(0, "_bat3", "1"); // P2550: STICK_EV_WALL reader
 			setlocaluserinfo(0, "_qmd5", "0");
 			setlocaluserinfo(0, "_qmd5v2", want ? "1" : "0");
 			setlocaluserinfo(0, "_qall", want ? "1" : "0");

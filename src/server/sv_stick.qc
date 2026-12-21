@@ -366,6 +366,52 @@ float(entity p, vector chest, float dt) Stick_Nearby =
 	return travel;
 };
 
+// P2549/P2550 (Lex): a swing's first touch of the world or a breakable, once a swing (not once a sample or a body part):
+// a breakable takes the weapon's damage (bat 50, stick 75, lance 150), and the players near hear the surface's CS:S impact
+// with its chips (STICK_EV_WALL, cl_weapon.qc Stick_WallEvent). The hands through a wall touch nothing.
+.float stick_wtouch;
+float(float w) Stick_BreakDamage = { return (w == FS_WEAPON_ADMINSTICK) ? 150 : ((w == FS_WEAPON_BAT) ? 50 : 75); };
+void(entity p, vector at, vector n) Stick_WallCue =
+{
+	local entity to, oldmsg;
+	local vector d;
+	local float i;
+	oldmsg = msg_entity;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		to = edict_num(i);
+		if (clienttype(to) != CLIENTTYPE_REAL || to.run_t_state == TS_RUNNING) continue;
+		d = to.origin - at;
+		if (d * d > 1200 * 1200) continue;
+		if (strcmp(infokey(to, "_bat3"), "1")) continue;
+		if (to != p) if (!checkpvs(to.origin + to.view_ofs, p)) continue;
+		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+		WriteByte(MSG_MULTICAST, STICK_EV_WALL);
+		WriteByte(MSG_MULTICAST, num_for_edict(p));
+		WriteByte(MSG_MULTICAST, p.weapon);
+		WriteFloat(MSG_MULTICAST, at_x); WriteFloat(MSG_MULTICAST, at_y); WriteFloat(MSG_MULTICAST, at_z);
+		WriteByte(MSG_MULTICAST, Stick_NormalZ(n));
+		WriteByte(MSG_MULTICAST, Stick_NormalYaw(n));
+		msg_entity = to;
+		multicast(at, 9); // MULTICAST_ONE_NOSPECS
+	}
+	msg_entity = oldmsg;
+};
+void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouch =
+{
+	local entity t;
+	local vector at, n;
+	if (p.stick_wtouch == p.stick_start) return;
+	if (!Stick_Clear(p, chest, grip)) return;
+	tracebox(grip, '-1 -1 -1', '1 1 1', grip + dir * len, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, p);
+	if (trace_startsolid || trace_allsolid || trace_fraction >= 1) return;
+	p.stick_wtouch = p.stick_start;
+	t = trace_ent; at = trace_endpos; n = trace_plane_normal;
+	Stick_WallCue(p, at, n);
+	if (cvar("developer") >= 2) print(sprintf("stick: %g touched %s %s at %v\n", num_for_edict(p), t.classname, t.model, at));
+	if (t) if (t != world) if (t.vbsp_brk == 2) SV_EntityDamage(t, p, Stick_BreakDamage(p.weapon));
+};
+
 float() HB_Any;                    // P2495, below
 void(entity p, vector grip, vector tip, float hit, vector at) HB_Sweep;
 void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
@@ -380,6 +426,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 	dir = v_forward;
 	tangent = p.stick_alt ? v_right : -v_right;
 	len = Stick_Length(p.weapon) - STICK_HAND;
+	Stick_WorldTouch(p, chest, grip, dir, len);     // P2549/P2550
 	best = STICK_MISS;
 	victim = world;
 	for (i = 0; i < stick_count; i += 1)
@@ -515,6 +562,7 @@ void(entity p) Stick_Step =
 		// bounds the shaft's turn in the window (tools/stick_curve.py).
 		travel += vlen(delta) + (vlen(turn) + (end - start) * STICK_RATE) * 0.017454 * (len + STICK_HAND);
 		steps = stick_count ? bound(1, ceil(travel / 3), 128) : -1;
+		if (!stick_count) if (p.stick_wtouch != p.stick_start) steps = bound(1, ceil(travel / 12), 16);     // P2549: the world, nobody near
 		for (i = (p.stick_sample < STICK_WINDUP ? 0 : 1); i <= steps && p.stick_drive; i += 1)
 		{
 			t = start + (end - start) * (i / steps);

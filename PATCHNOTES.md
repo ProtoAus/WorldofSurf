@@ -21,6 +21,27 @@
 
 ## next
 
+### P2550 Impact sounds for bats, sticks and baseballs
+- A bat, stick or lance swung into a wall, and a baseball bouncing off one, now make that surface's Counter-Strike: Source impact sound with its chips, as a bullet does. They leave no bullet hole.
+
+### P2549 Bats, sticks and baseballs break breakables
+- A swing breaks breakable glass and other breakables: a bat does 50, a stick 75, a lance 150, once a swing however many parts of it touch. A hit baseball does 25. In Battle Surf and Bomb Surf broken pieces come back each round.
+
+### P2548 F presses buttons in Battle Surf
+- In Battle Surf and Bomb Surf the share key (F) is +use instead: it presses the map's buttons.
+
+### P2547 No jumping while dizzy
+- A dizzy player can no longer jump out of a slide: the server puts a jump back on the floor, so a modified game gains nothing either.
+
+### P2546 Hard landings can't be dodged
+- A hard landing is now checked on every move, not once a server frame, and holding jump through it so you hop straight back up still makes you dizzy.
+
+### P2545 Whacks judged by your own timing
+- Whether you hit your own toss is now judged by the time between your two clicks as your game sent them. Late or bunched-up packets no longer turn a whack you saw land into a miss.
+
+### P2544 Baseballs hit where you saw the player
+- A baseball you whack now hits a player where your screen showed them as it got there, as bat swings already did. At high ping you no longer have to lead a moving player by your ping.
+
 ### P2539 Getting hit feels right at high ping
 - A baseball that hits you in the air now knocks you on as ordinary movement your game predicts. At 200 ms ping your view jumped back about 150 units and stuttered; now it moves a little. Others see your flight instead of a body hanging in the air.
 - Dizziness, its shake and its birds start as soon as the hit reaches you, the shake eases in, and you can't steer or swing while dizzy. In third person your own body sits dizzy too.

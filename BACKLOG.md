@@ -1,11 +1,12 @@
 # BACKLOG.md
 
-## Battle Surf latency audit after P2539 (21 Dec 2026)
-- The audit (a reader of sv_battle/sv_stick/cl_battle/engine prediction, then rigs at 150-200 ms) found these left, by size:
-- Baseballs are not lag-compensated (Battle_BallBody tests bodies now; others' bodies are drawn ~interp behind): a thrower leads by about a round trip. Rewinding targets by the thrower's view age (Stick_ViewBase/Stick_HistAt, capped) would fix it; risk: hits from behind cover.
-- The whack is judged on packet-arrival frames (Battle_Swung, +-81 ms window); jitter can turn a whack seen as a hit into a miss. Stamping toss and swing in run_movetick would let the client reproduce the verdict.
-- The fall dizzy is decided once a server frame (a landing and a hop inside one frame escape it) and learned by the client one way late (BTL_BALL_FALL); keys sent before that still nudge the slide. A per-command check in SV_PreThinkCommand plus the same landing test in the client's prediction would close it.
-- Jumps are not stopped on the server while dizzy (the usercmd's jump bit is not QC's to clear; Battle_MaxSpeed stops steering only). The hit's own correction is about knock x round trip (55 units at 200 ms in a rig); engine prediction smoothing could ease it.
+## Battle Surf latency audit after P2539-P2547 (21 Dec 2026)
+- P2544: a whacked ball's targets are rewound by the thrower's view lag (Stick_ViewAge + its drawing delay) for the whole flight; favours the thrower (a victim can be hit where they were, up to STICK_REWIND_MAX). Peer ea57b0's P2540 replaces Stick_BodyAt: that call in Battle_BallBody moves to Stick_BodyHit.
+- P2545: toss and swing are stamped with their click's command tick (btl_e3tick/e0tick from Battle_CommandFrame); client and server can still differ by one 15 ms tick at the window's edge. A click whose command was lost outright reaches the server in a later one.
+- P2546: the fall check is per command; a jump with the key held right after a hard fall (no floor contact) counts as the landing. The rig could not reproduce the old per-frame miss (landings with cl_netfps 20 were caught both ways) nor a ground-band hop; both paths are by reading. The client still learns of a fall dizzy one way late (BTL_BALL_FALL).
+- P2547 undoes a dizzy slide's jump on the next command (about one tick of hop shows, then the body is back on the floor). The hit's own correction is about knock x round trip (55 units at 200 ms); engine prediction smoothing could ease it.
+- P2549: breaks on normal lobbies stay held (lobby_mapedits); Battle/Bomb Surf hide and mend them each round, but a map's OnBreak outputs stay fired. A swing with nobody near samples the world every 12 units (at most 16 a frame).
+- P2550: the swinger hears their own wall touch a round trip late (STICK_EV_WALL from the server); a ball's thrower hears its bounces late too.
 - A seated hitbox (Stick_Seated) starts at the server's dizzy while others' drawn body eases into the seat over ~0.38 s; keys held through a freeze give a one-round-trip jump at its end.
 
 ## Lex's pickups list after P2537/P2538 (21 Dec 2026)

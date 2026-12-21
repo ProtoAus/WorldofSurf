@@ -637,6 +637,7 @@ void() SV_PreThinkCommand =
 	                || self.rec_sl_hold || self.rec_gh_on);
 	if (Tour_PreThink(self)) return;
 	if (Battle_PreThink(self)) return;  // P2467: the freeze and dizzy holds
+	Battle_CommandFrame(self);          // P2546/P2547: the fall check and a dizzy jump, per command
 	if (SV_TimerSlowGround(self))       // P1643: at rest before this command moves the body
 		self.run_t_prerest = TRUE;
 	else if (SV_TimerFastGround(self))  // review 5: a later fast ground tick ends what that showed

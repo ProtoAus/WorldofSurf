@@ -159,6 +159,10 @@ float(float age, float alt) Stick_Yaw =
 	}
 	return (alt ? -STICK_ANGLE : STICK_ANGLE) * t;
 };
+// P2550: a surface normal in two bytes (z, yaw), for the impact events; and back.
+float(vector n) Stick_NormalZ = { return bound(0, rint((n_z * 0.5 + 0.5) * 255), 255); };
+float(vector n) Stick_NormalYaw = { return rint(vectoyaw(n) / 360 * 255) % 256; };
+vector(float bz, float byaw) Stick_NormalFrom = { local float z, r, y; z = bz / 255 * 2 - 1; r = sqrt(max(0, 1 - z * z)); y = byaw / 255 * 6.283185; return [r * cos(y), r * sin(y), z]; };
 float(float pitch) Stick_Pitch = { return bound(-58, pitch - 360 * floor((pitch + 180) / 360), 58); };
 // Both hands travel across the body. The barrel extends fully only when
 // passing the centre. Offset from the chest in forward, left, up axes.
@@ -382,6 +386,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define HB_SW_OWN 8          // the swing that sent it
 #define HB_SW_USED 9         // P2494: its super hit is spent this turn
 #define STICK_EV_HIT 66      // P2488, _bat2=1 instead: STICK_EV_SOUND's fields, weapon, contact distance along the shaft (255 unknown)
+#define STICK_EV_WALL 69     // P2550 _bat3=1: a swing's touch of the world: attacker, weapon, position, normal (Stick_NormalBytes)
 #define QP_EV_CRASH 63       // _qcrash=1: slot, origin, normal, entry velocity, yaw, loss
 #define QP_NET_LIFE 3.4
 #define QP_NET_SLOTS 32
@@ -394,6 +399,7 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define BTL_BALL_BUTTON 3
 #define BTL_BALL_FALL 4          // P2539: a hard landing's dizzy (no ball): target is the player
 #define BTL_DIZZY_GUESS 3        // P2539: battle_dizzy's default, the client's guess until *bdz
+#define BTL_BALL_IMPACT 5        // P2550: a ball off a surface: owner and target are its normal (Stick_NormalBytes)
 #define BTL_WAIT 0           // states: fewer than one player a side
 #define BTL_FREEZE 1
 #define BTL_LIVE 2

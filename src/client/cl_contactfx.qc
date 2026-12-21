@@ -135,7 +135,7 @@ string(float playerhit, float alternate) CF_KnifeSound =
 
 // Consume the existing cosmetic trace immediately. Capture its face before
 // any material lookup; details that lack a face name use the generic family.
-void(float volume, float localview, float knife) CF_Contact =
+void(float volume, float localview, float knife, float nomark = FALSE) CF_Contact =
 {
 	local vector p, n, tangent, bitangent, v, colour;
 	local float i, a, kind, worldface, mark, count, mount;
@@ -188,7 +188,7 @@ void(float volume, float localview, float knife) CF_Contact =
 	}
 	if (!cvar("cl_weapon_impacts") || vlen(p - getproperty(VF_ORIGIN)) > 4096) return;
 	mark = 0;
-	if (worldface) mark = CF_Mark(p, n, kind, knife);
+	if (worldface) if (!nomark) mark = CF_Mark(p, n, kind, knife);     // P2550: a bat or a ball leaves no hole
 	p += n * 0.8;
 	tangent = normalize(crossproduct(n, fabs(n_z) > 0.8 ? '0 1 0' : '0 0 1'));
 	bitangent = crossproduct(n, tangent);

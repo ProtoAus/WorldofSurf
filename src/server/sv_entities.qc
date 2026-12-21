@@ -2934,6 +2934,9 @@ void() point_teleport = { SV_LateStash("targetname target spawnflags origin angl
 #define SF_BREAK_TRIGGER_ONLY 1
 .float vbsp_brk;            // 1 breakable, 2 also takes damage
 .float minhealthdmg;        // less damage than this is not taken (func_break.cpp:823)
+.float btl_broke, btl_hp0, btl_brk0;     // P2549: broken in Battle/Bomb Surf (hidden, back each round), and as spawned
+float() Battle_BreaksOn;                // P2549: sv_battle.qc (compiled later)
+void(entity t) Battle_BreakHide;
 // Latched in StartFrame: off on a lobby unless lobby_mapedits.  A Break or a
 // retargeted teleport there changes the map for every player, and pm_verify
 // replays on an unbroken copy (physents HOLD on later runs).
@@ -2945,7 +2948,7 @@ float(entity t, entity act, string then) SV_BreakableBreakThen =
 {
 	if (!t.vbsp_brk)
 		return FALSE;
-	if (!vbsp_mapedit_ok && !(t.puzzle_slot && then == ""))
+	if (!vbsp_mapedit_ok && !Battle_BreaksOn() && !(t.puzzle_slot && then == ""))     // P2549: Battle/Bomb Surf breaks (and mends each round)
 	{
 		dprint(sprintf("break: %s %s held on a lobby (lobby_mapedits 0)\n", t.classname, t.model));
 		return FALSE;
@@ -2961,6 +2964,7 @@ float(entity t, entity act, string then) SV_BreakableBreakThen =
 	if (!wasfreed(t))
 	{
 		if (t.puzzle_slot) SV_PuzzleRetire(t);
+		else if (Battle_BreaksOn()) Battle_BreakHide(t);
 		else remove(t);
 	}
 	return TRUE;
@@ -15515,6 +15519,8 @@ void() SV_SpawnBreakable =
 	self.vbsp_mv_kind = 0;
 	// Patch 865: Break / Shatter / the test shot (SV_BreakableBreak).
 	self.vbsp_brk = (self.health > 0 && !(self.spawnflags & SF_BREAK_TRIGGER_ONLY)) ? 2 : 1;
+	self.btl_hp0 = self.health;     // P2549
+	self.btl_brk0 = self.vbsp_brk;
 };
 
 void() func_breakable      = { SV_SpawnBreakable(); };

@@ -27,6 +27,11 @@
 .float btl_bt0, btl_hot, btl_bpick, btl_bsendat;
 .entity btl_bowner, btl_btn;
 .float btl_sdrop;               // P2538: a stick a knockout dropped (classname "btl_stickp")
+.float btl_blag;                // P2544: a whacked ball's thrower's view lag: its targets are tested that far back
+.float btl_btick, btl_swtick;   // P2545: the toss's and the swing's run_movetick (the client's command clock)
+.float btl_lastjump;            // P2547: the previous command's jump button
+.float btl_bbrk, btl_bimpat;    // P2549/P2550: a whacked ball's breakable hit (one a flight); its next impact sound
+.float btl_lb0, btl_lb3, btl_e0tick, btl_e3tick;   // P2545: the buttons per command, and the tick each last went down
 #define BTL_B_TOSS 1
 #define BTL_B_FLY 2
 #define BTL_B_REST 3
@@ -34,6 +39,9 @@
 
 float btl_cvreg, btl_n1, btl_n2, btl_a1, btl_a2, btl_wins1, btl_wins2, btl_winner, btl_emptyat, btl_returned;
 float btl_nballs;
+entity btl_pickp[QP_NET_SLOTS];     // who may pick up a ball this frame (Battle_BallsFrame)
+float btl_pickn;
+float btl_tr;                   // P2544/P2545: pm_ticrate, every frame (sv_stick.qc's stick_tr is set by a swing)
 float btl_pickups, btl_pickspots;   // P2537: this warm-up's or round's pickups are out, from this many spots
 string btl_pub;
 
@@ -412,6 +420,7 @@ void(entity p) Battle_TossUp =
 	b = Battle_BallNew(p, BTL_B_TOSS, Battle_TossPos(p, 0), '0 0 0');
 	if (!b) return;
 	p.btl_toss = b;
+	b.btl_btick = (p.run_movetick - p.btl_e3tick <= 32) ? p.btl_e3tick : p.run_movetick;     // P2545: its click's command
 	p.btl_balls -= 1;
 	Battle_Pub(p);
 	if (cvar("developer") >= 2) print(sprintf("battle: %s tossed a ball\n", p.netname));
@@ -440,28 +449,52 @@ float btl_hitfrac;
 // The nearest standing enemy along a -> e (step seconds), as the bat's body capsules see it; world if none.
 // P2498: each body is tested in its own moving frame (the ball's start moved by its motion over the step),
 // so a fast surfer cannot pass through between two frames.
+// P2544 (latency audit): a whacked ball meets each body where its thrower's screen drew it as the ball got there
+// (btl_blag back, Stick_HistAt as a swing's lag compensation): the thrower leads a target as they see it. The ball's
+// own path needs no rewind: the thrower's screen draws it a round trip ahead of the server's (cl_battle.qc), which
+// puts it at the same point as the bodies it drew. Within STICK_REWIND_MAX, never across a warp or hold.
+float btl_hitback;
 entity(entity b, vector a, vector e, float step) Battle_BallBody =
 {
 	local entity t, best, owner;
-	local vector dir;
-	local float len, i, hit, bd;
+	local vector dir, org, mv, o0, lo, hi;
+	local float len, i, hit, bd, tk, yaw, rew, back;
 	local vector ra;
 	owner = b.btl_bowner;
 	best = world;
 	bd = 2;
+	yaw = back = 0;
+	lo = hi = '0 0 0';
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		t = edict_num(i);
 		if (t == owner || !Battle_Player(t) || !Battle_Alive(t) || t.btl_dizzy > time) continue;
 		if (owner) if (!Battle_Hittable(owner, t)) continue;
-		ra = a + t.velocity * step;     // where the ball started, seen from the body as it is now
+		org = t.origin;
+		mv = t.velocity * step;
+		rew = FALSE;
+		if (b.btl_blag > 0) if (b.btl_hot > time)
+		{
+			tk = t.run_movetick - max(0, b.btl_blag - max(0, time - t.stick_rtime)) / btl_tr;
+			o0 = '0 0 0';
+			if (Stick_HistAt(t, tk - step / btl_tr)) o0 = stick_rorg;
+			if (Stick_HistAt(t, tk))
+			{
+				org = stick_rorg; yaw = stick_ryaw;
+				lo = [t.mins_x, t.mins_y, stick_rlow]; hi = [t.maxs_x, t.maxs_y, stick_rtop];
+				if (o0 != '0 0 0') mv = org - o0;
+				rew = TRUE;
+			}
+		}
+		ra = a + mv;     // where the ball started, seen from the body as it is (or was) then
 		dir = e - ra;
 		len = vlen(dir);
 		if (len < 0.01) continue;
-		hit = Stick_Body(t, t.origin, ra, dir * (1 / len), len, 0);
-		if (hit < STICK_MISS) if (hit / len < bd) { bd = hit / len; best = t; }
+		if (rew) hit = Stick_BodyAt(org, yaw, lo, hi, ra, dir * (1 / len), len, 0, Stick_Seated(t));
+		else hit = Stick_Body(t, t.origin, ra, dir * (1 / len), len, 0);
+		if (hit < STICK_MISS) if (hit / len < bd) { bd = hit / len; best = t; back = rew ? vlen(t.origin - org) : 0; }
 	}
-	if (best) btl_hitfrac = bd;
+	if (best) { btl_hitfrac = bd; btl_hitback = back; }
 	return best;
 };
 
@@ -493,6 +526,7 @@ void(entity b, float dt) Battle_BallFly =
 			{
 				a = a + (we - a) * btl_hitfrac;
 				bounced = TRUE;
+				if (cvar("developer") >= 2) print(sprintf("battle: ball hit %s, its body %.0f ms back (%.0f units from where it is now)\n", hit.netname, b.btl_blag * 1000, btl_hitback));
 				if (Battle_Dizzy(hit, b.btl_bowner, v))
 				{
 					if (b.btl_bowner) { b.btl_bowner.btl_bhits += 1; Battle_Pub(b.btl_bowner); }      // P2523: the board's ball knocks
@@ -509,6 +543,18 @@ void(entity b, float dt) Battle_BallFly =
 		if (went && went != world) Battle_BallButton(went, b);
 		bounced = TRUE;
 		vn = v * n;
+		if (-vn > 200) if (time >= b.btl_bimpat)
+		{	// P2550: the surface's CS:S impact sound, at most every 0.08 s a ball
+			b.btl_bimpat = time + 0.08;
+			Battle_Send(BTL_EV_BALL, BTL_BALL_IMPACT, Stick_NormalZ(n), Stick_NormalYaw(n), we, FALSE);
+		}
+		// P2549 (Lex): a hit ball does 25 to a breakable, once a flight
+		if (b.btl_hot > time) if (went) if (went != world) if (went.vbsp_brk == 2) if (!b.btl_bbrk)
+		{
+			b.btl_bbrk = TRUE;
+			if (cvar("developer") >= 2) print(sprintf("battle: ball hit %s %s for 25\n", went.classname, went.model));
+			SV_EntityDamage(went, b.btl_bowner, 25);
+		}
 		v = (v - n * (vn * 1.55)) * 0.86;
 		left = left * (1 - wf);
 		if (n_z > 0.7 && vlen(v) < 70) { rest = TRUE; break; }
@@ -533,16 +579,21 @@ void(entity b, float dt) Battle_BallFly =
 void(entity p) Battle_Whack =
 {
 	local entity b;
-	local float age, h, q, speed;
+	local float age, h, q, speed, sage;
 	local vector ang, dir, at, off;
 	b = p.btl_toss;
 	if (!b || b.btl_bstate != BTL_B_TOSS) return;
+	// P2545 (Lex, latency audit): the toss's age at the bat by the client's own command clock (ticks between the toss's
+	// and the swing's commands), as its shown whack judged it; the packets' arrival frames put network jitter in it
 	age = time - b.btl_bt0;
+	sage = age;
+	if (b.btl_btick > 0) if (p.btl_swtick >= b.btl_btick) if ((p.btl_swtick - b.btl_btick) * btl_tr < 2)
+		age = (p.btl_swtick - b.btl_btick) * btl_tr + BTL_CONTACT;
 	off = Battle_Toss(age);
 	h = off_z;
 	if (age < 0.25 || fabs(h - BTL_SWEET) > BTL_WINDOW)
 	{
-		if (cvar("developer") >= 2) print(sprintf("battle: %s missed the ball (age %.3f height %.1f)\n", p.netname, age, h));
+		if (cvar("developer") >= 2) print(sprintf("battle: %s missed the ball (age %.3f, by arrival %.3f; height %.1f)\n", p.netname, age, sage, h));
 		return;
 	}
 	q = 1 - fabs(h - BTL_SWEET) / BTL_WINDOW;
@@ -560,9 +611,10 @@ void(entity p) Battle_Whack =
 	b.btl_hot = time + 4;
 	b.btl_btn = world;
 	b.SendFlags = 1;
+	b.btl_blag = (clienttype(p) == CLIENTTYPE_REAL) ? min(STICK_REWIND_MAX, Stick_ViewAge(p) + (p.stick_dcal ? p.stick_dlag : STICK_DRAWN)) : 0;     // P2544
 	Stick_Cue(p, p, at);
 	Battle_Send(BTL_EV_BALL, BTL_BALL_WHACK, num_for_edict(p), 0, at, FALSE);
-	if (cvar("developer") >= 2) print(sprintf("battle: %s whacked the ball %.0f u/s (age %.3f height %.1f)\n", p.netname, speed, age, h));
+	if (cvar("developer") >= 2) print(sprintf("battle: %s whacked the ball %.0f u/s (age %.3f, by arrival %.3f; height %.1f; targets %.0f ms back)\n", p.netname, speed, age, sage, h, b.btl_blag * 1000));
 };
 
 void(entity b) Battle_BallThink =
@@ -606,12 +658,12 @@ void(entity b) Battle_BallThink =
 		return;
 	}
 	if (time < b.btl_bpick) return;
-	for (i = 1; i <= QP_NET_SLOTS; i += 1)
-	{
-		p = edict_num(i);
-		if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time || p.btl_stick) continue;
+	for (i = 0; i < btl_pickn; i += 1)
+	{	// Battle_BallsFrame's list of who may pick up, the box test first (peer ea57b0's profile: balls x slots a frame)
+		p = btl_pickp[i];
 		d = b.origin - (p.origin + '0 0 20');
 		if (fabs(d_z) > 52 || d_x * d_x + d_y * d_y > 30 * 30) continue;
+		if (p.btl_balls >= BTL_MAXBALLS) continue;     // filled by another ball this frame
 		traceline(b.origin, p.origin + '0 0 20', MOVE_NOMONSTERS, b);
 		if (trace_fraction < 1) continue;     // P2498: not through a wall
 		p.btl_balls += 1;
@@ -693,13 +745,51 @@ void() Battle_BallsSpawn =
 
 void() Battle_BallsFrame =
 {
-	local entity b, nb;
+	local entity b, nb, p;
+	local float i;
 	if (btl_nballs <= 0) return;
+	btl_pickn = 0;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time || p.btl_stick) continue;
+		btl_pickp[btl_pickn] = p;
+		btl_pickn += 1;
+	}
 	for (b = find(world, classname, "btl_ball"); b; b = nb)
 	{
 		nb = find(b, classname, "btl_ball");
 		Battle_BallThink(b);
 	}
+};
+
+// ---- breakables (P2549) -----------------------------------------------------------------------
+// Lex: bats, sticks and hit balls break the map's breakables. Here a break hides it (sv_entities.qc
+// SV_BreakableBreakThen) and each round mends it, as CS does; OnBreak's outputs stay fired.
+float() Battle_BreaksOn = { return btl_on; };
+void(entity t) Battle_BreakHide =
+{
+	t.btl_broke = TRUE;
+	t.solid = SOLID_NOT;
+	t.modelindex = 0;
+	setorigin(t, t.origin);
+};
+void() Battle_BreaksMend =
+{
+	local entity e;
+	local float n;
+	n = 0;
+	for (e = nextent(world); e; e = nextent(e))
+		if (e.btl_broke)
+		{
+			n += 1;
+			e.btl_broke = FALSE;
+			e.solid = SOLID_BSP;
+			setmodel(e, e.model);
+			e.health = e.btl_hp0;
+			e.vbsp_brk = e.btl_brk0;
+		}
+	if (n) if (cvar("developer") >= 2) print(sprintf("battle: %g breakables mended\n", n));
 };
 
 // ---- the stick (P2538) -------------------------------------------------------------------------
@@ -802,6 +892,7 @@ void() Battle_PickupsReset =
 	local float i;
 	Battle_BallsClear();
 	Battle_SticksClear();
+	Battle_BreaksMend();             // P2549
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		p = edict_num(i);
@@ -891,6 +982,72 @@ void(entity p, vector vel) Battle_Slide =
 // (pm_source.c PMSrc_MaxSpeedForInputs). Jumps are not stopped.
 void(entity p) Battle_MaxSpeed = { if (btl_on) if (p.btl_noctl) if (p.btl_dizzy > time) if (!p.btl_hold) p.maxspeed = 0.01; };
 
+// SV_PreThinkCommand's, once a command before its move (a held one returns earlier), with the previous command's
+// post-move state and .run_wasground its pre-move ground (Patch 414's edge).
+void(entity p) Battle_CommandFrame =
+{
+	local vector fv;
+	local float jumped;
+	// P2545: a click's own command tick (a packet carries several commands; the toss and the swing run once a packet)
+	if (p.button0) if (!p.btl_lb0) p.btl_e0tick = p.run_movetick;
+	if (p.button3) if (!p.btl_lb3) p.btl_e3tick = p.run_movetick;
+	p.btl_lb0 = p.button0; p.btl_lb3 = p.button3;
+	if (!btl_on || !Battle_Player(p) || !Battle_Alive(p)) { p.btl_lastjump = p.button2; p.btl_airvz = 0; return; }
+	// P2547 (latency audit): a jump while dizzy and unsteered (a slide; the usercmd's jump bit is not QC's to clear) is
+	// put back on the floor: the client sends none (Battle_InputFrame), so this is a key sent before it knew, or a
+	// modified client. A push that lifts the body (no jump held) is left alone.
+	if (p.btl_dizzy > time) if (p.btl_noctl) if (p.btl_lastjump) if (p.run_wasground) if (!(p.flags & FL_ONGROUND)) if (p.velocity_z > 0)
+	{
+		p.velocity_z = 0;
+		tracebox(p.origin, p.mins, p.maxs, p.origin - '0 0 48', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK | CONTENTBIT_PLAYERCLIP));
+		if (!trace_startsolid) if (trace_fraction < 1) { setorigin(p, trace_endpos); p.flags = p.flags | FL_ONGROUND; }
+		if (cvar("developer") >= 2) print(sprintf("battle: %s's jump while dizzy undone at %v\n", p.netname, p.origin));
+	}
+	jumped = p.btl_lastjump;
+	p.btl_lastjump = p.button2;
+	// P2525 (Lex): a landing that would kill in CS:S from full health (battle_falldizzy u/s down, ~625 units of
+	// drop at 800 gravity) leaves you dizzy. Only on a floor (a surf ramp takes the speed), not across a warp.
+	// P2534: nor in water, however shallow (CS:S CheckFalling: any water level takes the fall).
+	// P2546 (latency audit): per command, not per server frame: a landing and a hop in one frame no longer escape it.
+	if (p.btl_airwarps != p.btl_warps) { p.btl_airwarps = p.btl_warps; p.btl_airvz = 0; }
+	if (p.waterlevel > 0)
+	{
+		if (p.btl_airvz < -1) if (cvar("developer") >= 2) print(sprintf("battle: %s into water (level %g%s) at %.0f u/s\n", p.netname, p.waterlevel, (p.flags & FL_ONGROUND) ? ", landed" : "", -p.btl_airvz));
+		p.btl_airvz = 0;
+	}
+	else if (!(p.flags & FL_ONGROUND))
+	{
+		// P2546: a hop off the floor without touching it (the mover's ground band, jump held: CS's jumpbug) is the
+		// landing it skipped: the hop is taken back and the body put on the floor, then dizzy as below
+		if (jumped) if (p.velocity_z > 0) if (!btl_bomb) if (cvar("battle_falldizzy") > 0) if (p.btl_airvz < -cvar("battle_falldizzy"))
+		{
+			tracebox(p.origin, p.mins, p.maxs, p.origin - '0 0 48', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK | CONTENTBIT_PLAYERCLIP));
+			if (!trace_startsolid) if (trace_fraction < 1)
+			{
+				setorigin(p, trace_endpos);
+				p.velocity_z = 0;
+				p.flags = p.flags | FL_ONGROUND;
+				if (cvar("developer") >= 2) print(sprintf("battle: %s hopped off the floor at %.0f u/s: landed\n", p.netname, -p.btl_airvz));
+			}
+		}
+		if (!(p.flags & FL_ONGROUND)) p.btl_airvz = p.velocity_z;
+	}
+	if (p.flags & FL_ONGROUND) if (p.waterlevel <= 0)
+	{
+		if (!btl_bomb) if (cvar("battle_falldizzy") > 0) if (p.btl_airvz < -cvar("battle_falldizzy"))
+		{
+			if (cvar("developer") >= 2) print(sprintf("battle: %s landed at %.0f u/s\n", p.netname, -p.btl_airvz));
+			fv = p.velocity;
+			if (Battle_Dizzy(p, world, '0 0 0'))
+			{
+				Battle_Slide(p, [fv_x, fv_y, 0]);     // P2535
+				Battle_Send(BTL_EV_BALL, BTL_BALL_FALL, 0, num_for_edict(p), p.origin, FALSE);     // P2539: the client's early word
+			}
+		}
+		p.btl_airvz = 0;
+	}
+};
+
 // ---- rounds ------------------------------------------------------------------------------------
 void() Battle_PublishState =
 {
@@ -939,6 +1096,7 @@ void() Battle_RoundStart =
 	btl_winner = 0;
 	Battle_BallsClear();
 	Battle_SticksClear();
+	Battle_BreaksMend();             // P2549
 	btl_pickups = TRUE;
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
@@ -1068,6 +1226,8 @@ void(entity p) Battle_Swung =
 	if (!btl_on || !p.btl_toss) return;
 	p.stick_alt = FALSE;
 	p.btl_whackat = time + BTL_CONTACT;
+	p.btl_swtick = max(p.btl_e0tick, p.btl_e3tick);     // P2545: its click's command (a held button: this packet's)
+	if (p.run_movetick - p.btl_swtick > 32) p.btl_swtick = p.run_movetick;
 	if (cvar("developer") >= 2) print(sprintf("battle: %s swings at the toss (age %.3f)\n", p.netname, time - p.btl_toss.btl_bt0));
 };
 
@@ -1192,8 +1352,8 @@ float(entity p, string c, float argc) Battle_Command =
 {
 	local string a;
 	local entity t, e;
-	local float d, bd;
-	local vector o;
+	local float d, bd, lag;
+	local vector o, at;
 	if (!btl_on) return FALSE;
 	a = strtolower(argv(1));
 	if (Battle_Is(c, "team") || Battle_Is(c, "jointeam"))
@@ -1242,9 +1402,19 @@ float(entity p, string c, float argc) Battle_Command =
 				if (trace_ent == e || trace_fraction >= 1) if (d < bd) { bd = d; t = e; }     // a player: the world clear (they are no MOVE_NOMONSTERS hit)
 			}
 			if (!t) { Battle_Tell(p, "ballat: none in sight"); return TRUE; }
-			e = Battle_BallNew(p, BTL_B_FLY, o, normalize((t.absmin + t.absmax) * 0.5 - o) * 1400);
-			if (e) e.btl_hot = time + 4;
-			Battle_Tell(p, sprintf("ballat: %s %g units away", t.classname, bd));
+			at = (t.absmin + t.absmax) * 0.5;
+			lag = 0;
+			if (Battle_Is(argv(3), "lag") || Battle_Is(argv(3), "nolag"))
+			{	// P2544 tests: thrown as the thrower's screen drew it (its view lag back, led by the flight), with or without
+				// the rewind
+				lag = min(STICK_REWIND_MAX, Stick_ViewAge(p) + (p.stick_dcal ? p.stick_dlag : STICK_DRAWN));
+				if (Stick_HistAt(t, t.run_movetick - lag / btl_tr)) at = stick_rorg + [0, 0, (stick_rlow + stick_rtop) * 0.5];
+				at += t.velocity * (vlen(at - o) / 1400);
+				if (Battle_Is(argv(3), "nolag")) lag = 0;
+			}
+			e = Battle_BallNew(p, BTL_B_FLY, o, normalize(at - o) * 1400);
+			if (e) { e.btl_hot = time + 4; e.btl_blag = lag; }
+			Battle_Tell(p, sprintf("ballat: %s %g units away, aimed %.0f units off it now", t.classname, bd, vlen(at - (t.absmin + t.absmax) * 0.5)));
 		}
 		else if (Battle_Is(a, "fallme") && cvar("sv_cheats") && Battle_Alive(p))
 		{	// tests (P2525): a fall onto the floor under you at this speed [P2535: forward u/s, P2534: from x y z [yaw]]
@@ -1407,6 +1577,7 @@ void() Battle_Frame =
 	local vector fv;
 	Battle_Cvars();
 	Battle_Latch();
+	btl_tr = bound(0.005, cvar("pm_ticrate"), 0.05);
 	if (!btl_on) { Battle_OffFrame(); return; }
 	Battle_Count();
 	if (btl_state == BTL_WAIT)
@@ -1454,33 +1625,6 @@ void() Battle_Frame =
 			continue;
 		}
 		if (p.run_sp_phase) SV_SpecRelease(p, "battle");     // standing players do not watch
-		// P2525 (Lex): a landing that would kill in CS:S from full health (battle_falldizzy u/s down, ~625 units of
-		// drop at 800 gravity) leaves you dizzy. Only on a floor (a surf ramp takes the speed), not across a warp.
-		// P2534: nor in water, however shallow (CS:S CheckFalling: any water level takes the fall).
-		if (!p.btl_hold)
-		{
-			if (p.btl_airwarps != p.btl_warps) { p.btl_airwarps = p.btl_warps; p.btl_airvz = 0; }
-			if (p.waterlevel > 0)
-			{
-				if (p.btl_airvz < -1) if (cvar("developer") >= 2) print(sprintf("battle: %s into water (level %g%s) at %.0f u/s\n", p.netname, p.waterlevel, (p.flags & FL_ONGROUND) ? ", landed" : "", -p.btl_airvz));
-				p.btl_airvz = 0;
-			}
-			else if (!(p.flags & FL_ONGROUND)) p.btl_airvz = p.velocity_z;
-			else
-			{
-				if (!btl_bomb) if (cvar("battle_falldizzy") > 0) if (p.btl_airvz < -cvar("battle_falldizzy"))
-				{
-					if (cvar("developer") >= 2) print(sprintf("battle: %s landed at %.0f u/s\n", p.netname, -p.btl_airvz));
-					fv = p.velocity;
-					if (Battle_Dizzy(p, world, '0 0 0'))
-					{
-						Battle_Slide(p, [fv_x, fv_y, 0]);     // P2535
-						Battle_Send(BTL_EV_BALL, BTL_BALL_FALL, 0, num_for_edict(p), p.origin, FALSE);     // P2539: the client's early word
-					}
-				}
-				p.btl_airvz = 0;
-			}
-		}
 		if (p.btl_dizzy)
 		{
 			if (time >= p.btl_dizzy)

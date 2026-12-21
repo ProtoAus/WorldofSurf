@@ -48,6 +48,7 @@ void() Battle_Init =
 	registercvar("hud_battle_inset_aa", "2", CVAR_ARCHIVE);    // P2510: its smoothing, drawn 2x and shrunk (1 off)
 	registercommand("battle_teams");
 	registercvar("battle_test_whack", "0");     // P2498 tests: Battle_TestInput
+	registercvar("battle_test_whack_ofs", "0");     // P2545 tests: that many seconds off the sweet spot
 	registercvar("cl_baseball_style", "0", CVAR_ARCHIVE);   // P2507: 0 a 3D ball, 1 a flat cartoon one
 	precache_sound("ftesurf/board_bell.wav");
 	precache_sound("ftesurf/board_bong.wav");
@@ -89,7 +90,7 @@ void() Battle_LocalBallsClear;
 void(float ev) Battle_Event =
 {
 	local float a, b, c, i;
-	local vector at;
+	local vector at, n;
 	a = readbyte(); b = readbyte(); c = readbyte();
 	at_x = readfloat(); at_y = readfloat(); at_z = readfloat();
 	if (ev == BTL_EV_BOMB) { Bomb_Event(a, b, c, at); return; }
@@ -116,6 +117,12 @@ void(float ev) Battle_Event =
 		if (a == BTL_BALL_DIZZY || a == BTL_BALL_FALL) if (c > 0 && c <= QP_NET_SLOTS) if (!(btl_sldz[c - 1] > time)) btl_pdz[c - 1] = time + BTL_DIZZY_GUESS;     // P2539
 		if (a == BTL_BALL_DIZZY) pointsound(at, "ragman/impact2.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.8);
 		if (a == BTL_BALL_BUTTON) pointsound(at, "ragman/spark1.wav", bound(0, cvar("cl_weapon_sfx"), 1) * 0.8, 1);
+		if (a == BTL_BALL_IMPACT)
+		{	// P2550 (Lex): the surface's CS:S impact, as a bullet's (cl_contactfx.qc), no hole
+			n = Stick_NormalFrom(b, c);
+			traceline(at + n * 4, at - n * 8, MOVE_NOMONSTERS, world);
+			CF_Contact(bound(0, cvar("cl_weapon_sfx"), 1) * 0.6, FALSE, FALSE, TRUE);
+		}
 	}
 };
 
@@ -129,6 +136,8 @@ void(float ev) Battle_Event =
 .float btl_blead, btl_berrat;
 .vector btl_berr;
 float btl_lbtn, btl_ltoss, btl_lswing, btl_lwhackat, btl_pw, btl_pwat, btl_seensw;
+float btl_ltossc;          // P2545: your toss by this machine's own clock (cltime), as the server's command ticks count it;
+                           // btl_lwhackat is on it too (time, the server's clock here, jumps as snapshots come late)
 vector btl_pwfrom, btl_pwvel;
 float btl_ld, btl_ldat, btl_ldprevok;    // P2513: your toss let go by your clock, run until the server's own drop
 vector btl_ldfrom, btl_ldvel, btl_ldprev;
@@ -343,7 +352,7 @@ void() Battle_TestInput =
 {
 	if (!cvar("battle_test_whack") || !btl_on || btl_bomb || strtolower(serverkey("*cheats")) != "on") return;
 	if (Battle_OutOf(player_localnum) || !Battle_TeamOf(player_localnum) || btl_state == BTL_FREEZE) return;
-	if (btl_tstep == 1) { if (time >= btl_ltoss + 0.5786 - BTL_CONTACT) { input_buttons = input_buttons | 1; btl_tstep = 2; btl_tnext = time + 1.6; } return; }
+	if (btl_tstep == 1) { if (cltime >= btl_ltossc + 0.5786 - BTL_CONTACT + cvar("battle_test_whack_ofs")) { input_buttons = input_buttons | 1; btl_tstep = 2; btl_tnext = time + 1.6; } return; }
 	if (time < btl_tnext || Battle_BallsOf(player_localnum) < 1) return;
 	if (btl_lbtn & 4) return;       // its up first, for the edge
 	input_buttons = input_buttons | 4;
@@ -359,10 +368,10 @@ void() Battle_InputFrame =
 	me = player_localnum + 1;
 	Battle_LocalTossStep();
 	if (btl_pw) if (time - btl_pwat > bound(0, stof(getplayerkeyvalue(me - 1, "ping")) * 0.001, 0.6) + 0.4) btl_pw = FALSE;
-	if (btl_lwhackat) if (time >= btl_lwhackat)
+	if (btl_lwhackat) if (cltime >= btl_lwhackat)
 	{
+		age = btl_lwhackat - btl_ltossc;     // P2545: as the server's ticks judge it (sv_battle.qc Battle_Whack)
 		btl_lwhackat = 0;
-		age = time - btl_ltoss;
 		off = Battle_Toss(age);
 		h = off_z;
 		if (btl_ltoss) if (age >= 0.25) if (fabs(h - BTL_SWEET) <= BTL_WINDOW)
@@ -390,11 +399,12 @@ void() Battle_InputFrame =
 		if (swing)
 		{
 			btl_lswing = time - (cltime - wp_swingat);
-			if (btl_ltoss) btl_lwhackat = btl_lswing + BTL_CONTACT;
+			if (btl_ltoss) btl_lwhackat = wp_swingat + BTL_CONTACT;     // P2545: cltime
 		}
 		if ((input_buttons & 4) && !(btl_lbtn & 4) && Battle_BallsOf(me - 1) > 0 && !btl_ltoss && !btl_tossup[me])
 		{
 			btl_ltoss = time;       // the toss (sv_battle.qc Battle_StickFrame: it swallows that click)
+			btl_ltossc = cltime;
 			btl_tossn = 1;          // P2537: out of the count until your *bb says so
 			btl_tossat = time;
 		}
@@ -405,6 +415,11 @@ void() Battle_InputFrame =
 	{
 		input_movevalues = '0 0 0';
 		input_buttons = input_buttons - (input_buttons & 2);
+	}
+	if (btl_usepress)
+	{	// P2548: share's key as a +use press (.button5, input bit 16), long enough for one packet to carry it
+		if (btl_on) if (cltime - btl_usepress < 0.1) input_buttons = input_buttons | 16;
+		if (!btl_on || cltime - btl_usepress >= 0.1) btl_usepress = 0;
 	}
 	btl_lbtn = input_buttons;
 };

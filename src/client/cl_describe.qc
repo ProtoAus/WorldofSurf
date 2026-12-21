@@ -513,6 +513,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_battle_inset_aa", "Battle Surf's final knockout camera: 2 draws it at twice the size and shrinks it, smoothing its edges; 1 off.");
 	cvar_setdescription("cl_baseball_style", "Battle Surf's baseball: 0 a 3D ball with its seam all the way round, 1 a flat cartoon ball facing you.");
 	cvar_setdescription("battle_test_whack", "Tests only (needs sv_cheats): toss a baseball and whack it at the sweet spot by this client's own clock, over and over. 0 is off.");
+	cvar_setdescription("battle_test_whack_ofs", "Tests only: battle_test_whack swings this many seconds after the sweet spot (negative: before).");
 	cvar_setdescription("hitboxes", "Toggles hud_hitboxes: players' boxes and bat capsules, bat sweeps as the server ran them, ball and bomb sizes.");
 	cvar_setdescription("battle_teams", "Battle Surf: open the team picker (1 Red, 2 Blue, 3 Auto, 4 Spectate). Chat !red !blue !auto !spectate do the same.");
 	cvar_setdescription("hud_crash_hold", "The crash camera stays on your body until you press a key. 0 returns when the crash screen ends, 1 on.");
