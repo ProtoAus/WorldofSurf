@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.3 2026-12-21
+
 ### P2557 Packed materials on Fruits and Vegetables
 - Textures with accented letters in their names load from the map again. The missing materials report also names the file a broken material depends on when that file is missing.
 
