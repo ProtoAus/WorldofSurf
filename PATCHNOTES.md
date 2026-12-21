@@ -21,6 +21,10 @@
 
 ## next
 
+### P2572 Two-sided effects on Vulkan
+
+Effects marked to show from both sides no longer disappear when you look at them from behind.
+
 ### P2571 Faster reflective water on Vulkan
 
 On maps such as surf_greatriver_xtreme_v4, Vulkan now reuses recent water reflections and refractions when the view permits, instead of rendering both again every frame. The reflection resolution stays the same.
