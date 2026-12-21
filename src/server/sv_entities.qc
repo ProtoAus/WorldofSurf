@@ -8514,6 +8514,8 @@ entity vbsp_lpd_reporter;	// Patch 207: deferred count, see linked_portal_door_r
 
 entity  vbsp_ml_head;                               // Patch 882: the map's limit and slide triggers
 
+void() Battle_SpotsReset;                       // P2537: sv_battledefs.qc (compiled later)
+void(vector org, float stick) Battle_SpotAdd;
 void() SV_EntityReset =
 {
 	SV_LodyReset();
@@ -8537,6 +8539,7 @@ void() SV_EntityReset =
 	vbsp_prop_missing_listed = 0;                   // P1604
 	vbsp_prop_static_n = -1;
 	vbsp_water_n = vbsp_reltele_n = 0;
+	Battle_SpotsReset();            // P2537
 	vbsp_need_report = TRUE;
 	tpl_built = tpl_count = 0;      // P1425: CheckSpawn captures this map's named entities
 
@@ -16921,6 +16924,7 @@ void() SV_OnEntityNoSpawnFunction =
 	if (lody_map && (cn == "light" || cn == "trigger_hurt") && SV_LodySpawn())
 		return;
 	firstseen = SV_CensusAdd(cn);
+	if (SV_ClassPrefix(cn, "weapon_")) Battle_SpotAdd(self.origin, cn == "weapon_awp");     // P2537/P2538: Battle Surf's pickups
 
 	// Point entity with no geometry -- nothing to preserve.
 	if (!mdl || substring(mdl, 0, 1) != "*")

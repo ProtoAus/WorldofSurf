@@ -13,6 +13,22 @@ float btl_state, btl_until, btl_round;
 .float btl_dizzyat;             // P2511: hit at
 .float btl_noctl;               // P2535/P2536: dizzy and steered by nothing (held or sliding), published in *bdz
 .float btl_tellat;              // the next refusal said (a client can send several a packet)
+.float btl_stick;               // P2538: holds the map's stick (in place of the bat and the balls)
+
+// P2537/P2538 (Lex): the map's CS:S weapons (sv_entities.qc SV_OnEntityNoSpawnFunction), each a ball to pick up in
+// Battle Surf, an AWP's a stick. Kept per map (SV_EntityReset).
+#define BTL_SPOTS 256
+vector btl_spot[BTL_SPOTS];
+float btl_spotstick[BTL_SPOTS];
+float btl_nspots;
+void() Battle_SpotsReset = { btl_nspots = 0; };
+void(vector org, float stick) Battle_SpotAdd =
+{
+	if (btl_nspots >= BTL_SPOTS) return;
+	btl_spot[btl_nspots] = org;
+	btl_spotstick[btl_nspots] = stick;
+	btl_nspots += 1;
+};
 
 // The refusal of a command the mode owns, at most one a second.
 void(entity p, string what) Battle_Refuse =

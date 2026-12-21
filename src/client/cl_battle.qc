@@ -29,6 +29,14 @@ vector btl_insetpiv;                            // P2514: the inset camera's eas
 float btl_insetdist, btl_insetfor, btl_insetlast, btl_insetrp, btl_insetyaw, btl_insetyaw0, btl_insetfar;
 
 string btl_birdsnd;                             // P2533: Battle_Birds
+// P2537/P2538 pickups (Battle_PickFrame)
+.float btl_lpick;               // shown picked up by you at
+.float btl_sdrop;
+float btl_pkn;                  // your pickups shown, not yet in your *bb (oldest first)
+float btl_pkat[BTL_MAXBALLS];
+float btl_lastbb, btl_tossn, btl_tossat, btl_lstickat, btl_hudn, btl_hudpopat;
+string btl_catchsnd, btl_grabsnd, btl_ballmdl;
+vector btl_eye, btl_eyef, btl_eyer, btl_eyeu;
 entity btl_birdent[QP_NET_SLOTS];
 float btl_birdend[QP_NET_SLOTS];
 
@@ -49,6 +57,15 @@ void() Battle_Init =
 	h = search_begin("sound/ragman/dizzy_birds.wav", TRUE, TRUE);     // P2533
 	if (h >= 0) { if (search_getsize(h) > 0) btl_birdsnd = "ragman/dizzy_birds.wav"; search_end(h); }
 	if (btl_birdsnd != "") precache_sound(btl_birdsnd);
+	h = search_begin("models/ftesurf/baseball.iqm", TRUE, TRUE);     // P2537: balls at rest drawn by the engine (tools/baseball_model.py)
+	if (h >= 0) { if (search_getsize(h) > 0) btl_ballmdl = "models/ftesurf/baseball.iqm"; search_end(h); }
+	if (btl_ballmdl != "") precache_model(btl_ballmdl);
+	h = search_begin("sound/ragman/ball_catch.wav", TRUE, TRUE);     // P2537
+	if (h >= 0) { if (search_getsize(h) > 0) btl_catchsnd = "ragman/ball_catch.wav"; search_end(h); }
+	if (btl_catchsnd != "") precache_sound(btl_catchsnd);
+	h = search_begin("sound/ragman/stick_grab.wav", TRUE, TRUE);     // P2538
+	if (h >= 0) { if (search_getsize(h) > 0) btl_grabsnd = "ragman/stick_grab.wav"; search_end(h); }
+	if (btl_grabsnd != "") precache_sound(btl_grabsnd);
 	Bomb_Init();
 };
 
@@ -136,6 +153,7 @@ void() Battle_BallNet =
 	}
 	self.classname = "btl_ball";
 	self.btl_bst = readbyte();
+	if (!washad || self.btl_bst != 3) self.btl_lpick = 0;     // P2537
 	self.btl_bown = readbyte();
 	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
 	self.btl_bvel_x = readfloat(); self.btl_bvel_y = readfloat(); self.btl_bvel_z = readfloat();
@@ -374,7 +392,11 @@ void() Battle_InputFrame =
 			if (btl_ltoss) btl_lwhackat = btl_lswing + BTL_CONTACT;
 		}
 		if ((input_buttons & 4) && !(btl_lbtn & 4) && Battle_BallsOf(me - 1) > 0 && !btl_ltoss && !btl_tossup[me])
+		{
 			btl_ltoss = time;       // the toss (sv_battle.qc Battle_StickFrame: it swallows that click)
+			btl_tossn = 1;          // P2537: out of the count until your *bb says so
+			btl_tossat = time;
+		}
 	}
 	// P2535/P2536: a dizzy body held or sliding (on the mover's own friction, sv_battle.qc) is not yours to steer: no
 	// move, no jump. A knock's flight that flies on past 0.6 s steers in the air.
@@ -540,6 +562,199 @@ void(vector c, vector v) Battle_DrawTrail =
 	R_EndPolygon();
 };
 
+// ---- pickups (P2537/P2538) ----------------------------------------------------------------------------
+// Lex: balls where the map's weapons were (sv_battle.qc Battle_SpotsSpawn), up to BTL_MAXBALLS, sticks where its AWPs were.
+// Your own pickup is shown at once (gone, counted, heard) by the server's rule (Battle_BallThink, Battle_SticksFrame) on
+// your predicted origin; your *bb / *bs then take over, and one the server gave someone else comes back after a round trip.
+
+float() Battle_PickWait = { return bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6) + 0.35; };
+float() Battle_StickShown = { return Battle_StickOf(player_localnum) || (btl_lstickat && time - btl_lstickat < Battle_PickWait()); };
+float() Battle_BallsShown =
+{
+	if (Battle_StickShown()) return 0;
+	return bound(0, Battle_BallsOf(player_localnum) + btl_pkn - btl_tossn, BTL_MAXBALLS);
+};
+void() Battle_PickPop =
+{
+	local float i;
+	for (i = 1; i < btl_pkn; i += 1) btl_pkat[i - 1] = btl_pkat[i];
+	btl_pkn = max(0, btl_pkn - 1);
+};
+
+void() Battle_StickNet =
+{
+	if (self.classname != "btl_stickp") { self.btl_brx = time; self.btl_lpick = 0; }
+	self.classname = "btl_stickp";
+	self.origin_x = readfloat(); self.origin_y = readfloat(); self.origin_z = readfloat();
+	self.btl_sdrop = readbyte();
+	self.drawmask = 0;
+};
+
+// After Battle_Cache: the server's word on yours, then any pickup under you now.
+void() Battle_PickFrame =
+{
+	local float me, bb, k, w;
+	local entity b;
+	local vector d, o;
+	me = player_localnum;
+	bb = Battle_BallsOf(me);
+	w = Battle_PickWait();
+	if (bb > btl_lastbb) for (k = bb - btl_lastbb; k > 0 && btl_pkn > 0; k -= 1)
+	{
+		if (cvar("developer") >= 2) print(sprintf("battle: shown pickup confirmed after %.3f s\n", time - btl_pkat[0]));
+		Battle_PickPop();
+	}
+	if (bb < btl_lastbb) btl_tossn = 0;
+	btl_lastbb = bb;
+	while (btl_pkn > 0 && time - btl_pkat[0] > w) Battle_PickPop();
+	if (btl_tossn) if (time - btl_tossat > w) btl_tossn = 0;
+	if (Battle_StickOf(me)) if (btl_lstickat) { if (cvar("developer") >= 2) print(sprintf("battle: shown stick confirmed after %.3f s\n", time - btl_lstickat)); btl_lstickat = 0; }
+	if (btl_bomb || !Battle_TeamOf(me) || Battle_OutOf(me) || Battle_DizzyLeft(me) > 0 || Spec_Active()) return;
+	if (btl_state != BTL_LIVE && btl_state != BTL_WAIT) return;
+	o = pmove_org + '0 0 20';
+	if (!Battle_StickShown())
+	for (b = find(world, classname, "btl_stickp"); b; b = find(b, classname, "btl_stickp"))
+	{
+		if (b.btl_lpick && time - b.btl_lpick < w) continue;
+		if (time - b.btl_brx < 0.5) continue;
+		d = b.origin - o;
+		if (fabs(d_z) > 60 || d_x * d_x + d_y * d_y > 40 * 40) continue;
+		traceline(b.origin, o, MOVE_NOMONSTERS, Battle_Probe());
+		if (trace_fraction < 1) continue;
+		b.btl_lpick = btl_lstickat = time;
+		btl_pkn = 0;            // the stick takes the balls
+		if (btl_grabsnd != "") localsound(btl_grabsnd);
+		if (cvar("developer") >= 2) print(sprintf("battle: shown taking the stick at %v\n", b.origin));
+		return;
+	}
+	if (Battle_BallsShown() >= BTL_MAXBALLS || Battle_StickShown()) return;
+	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
+	{
+		if (b.btl_bst != 3) continue;
+		if (b.btl_lpick && time - b.btl_lpick < w) continue;
+		if (b.btl_bage + (time - b.btl_brx) < 0.5) continue;
+		d = b.origin - o;
+		if (fabs(d_z) > 52 || d_x * d_x + d_y * d_y > 30 * 30) continue;
+		traceline(b.origin, o, MOVE_NOMONSTERS, Battle_Probe());
+		if (trace_fraction < 1) continue;
+		b.btl_lpick = time;
+		btl_pkat[btl_pkn] = time;
+		btl_pkn += 1;
+		if (btl_catchsnd != "") localsound(btl_catchsnd);
+		if (cvar("developer") >= 2) print(sprintf("battle: shown picking up a ball at %v (%g shown)\n", b.origin, Battle_BallsShown()));
+		return;     // one a frame
+	}
+};
+
+// A ball at rest. The engine draws the model (tools/baseball_model.py) once its landing has eased (one call: the
+// polygon ball is ~1100 builtin calls, 95 of them on greatriver took a rig view from 160 to 100 fps). Without the
+// model (a lobby's csprogs ahead of the client): the full ball near, a lit disc facing the eye further, nothing
+// behind the eye or past 3000 units. Not in the replay's list (resting balls are many).
+void(entity b, vector c) Battle_DrawRestBall =
+{
+	local vector d, p;
+	local float dist, r, i, k, t;
+	local string m;
+	d = c - btl_eye;
+	dist = vlen(d);
+	if (dist > 3000 || d * btl_eyef < -8) return;
+	if (btl_ballmdl != "") if (cvar("cl_baseball_style") != 1) if (time - b.btl_berrat > 0.3)
+	{
+		if (b.model != btl_ballmdl)
+		{
+			setmodel(b, btl_ballmdl);
+			b.angles = [0, (b.origin_x * 7 + b.origin_y * 13) % 360, 25];     // a seam that differs ball to ball
+			b.effects = EF_FULLBRIGHT | EF_NOSHADOW;                            // P2524: near fullbright
+		}
+		addentity(b);
+		return;
+	}
+	r = 2.6 * 1.2;
+	if (dist < 450)
+	{
+		if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, 0, 1, DRAWFLAG_TWOSIDED);
+		else Battle_DrawBall3D(c, r, 0, 1, DRAWFLAG_TWOSIDED);
+		return;
+	}
+	m = Battle_BallShader(1);
+	for (k = 0; k < 2; k += 1)
+	{
+		R_BeginPolygon(m, DRAWFLAG_TWOSIDED);
+		for (i = 0; i < 10; i += 1)
+		{
+			t = ((k == 1) ? 9 - i : i) * 0.628318;
+			p = btl_eyer * cos(t) + btl_eyeu * sin(t);
+			R_PolygonVertex(c + p * r, '0 0 0', '1 0.97 0.9' * (0.9 + 0.1 * sin(t)), 1);
+		}
+		R_EndPolygon();
+	}
+};
+
+float btl_beamsh;
+string() Battle_BeamShader =
+{
+	if (btl_beamsh != inv_gen + 1)
+	{	// made again after a renderer restart (Inv_N)
+		btl_beamsh = inv_gen + 1;
+		shaderforname(Inv_N("ftesurf/btl_beam"), "{\n cull disable\n {\n map $whiteimage\n blendfunc GL_SRC_ALPHA GL_ONE\n rgbgen vertex\n alphagen vertex\n }\n}\n");
+	}
+	return Inv_N("ftesurf/btl_beam");
+};
+
+// Lex's fake spotlight on a stick: a soft additive cone from up to 170 units above down to a pool on the floor, and a
+// light (no shadows). Both windings (Vulkan culls a two-sided polygon wound away).
+void(vector c) Battle_Spotlight =
+{
+	local vector top, base, col, t0, t1, b0, b1;
+	local float k, w, a0, a1;
+	local string sh;
+	traceline(c, c + '0 0 170', MOVE_NOMONSTERS, world);
+	top = trace_endpos - '0 0 2';
+	traceline(c, c - '0 0 64', MOVE_NOMONSTERS, world);
+	base = trace_endpos + '0 0 0.6';
+	sh = Battle_BeamShader();
+	col = '1 0.92 0.72';
+	for (k = 0; k < 12; k += 1)
+	{
+		a0 = k * 0.523599; a1 = a0 + 0.523599;
+		t0 = top + [cos(a0), sin(a0), 0] * 3; t1 = top + [cos(a1), sin(a1), 0] * 3;
+		b0 = base + [cos(a0), sin(a0), 0] * 30; b1 = base + [cos(a1), sin(a1), 0] * 30;
+		for (w = 0; w < 2; w += 1)
+		{
+			R_BeginPolygon(sh, DRAWFLAG_TWOSIDED);
+			if (w) { R_PolygonVertex(t0, '0 0 0', col, 0.13); R_PolygonVertex(t1, '0 0 0', col, 0.13); R_PolygonVertex(b1, '0 0 0', col, 0.03); R_PolygonVertex(b0, '0 0 0', col, 0.03); }
+			else { R_PolygonVertex(b0, '0 0 0', col, 0.03); R_PolygonVertex(b1, '0 0 0', col, 0.03); R_PolygonVertex(t1, '0 0 0', col, 0.13); R_PolygonVertex(t0, '0 0 0', col, 0.13); }
+			R_EndPolygon();
+		}
+	}
+	for (w = 0; w < 2; w += 1)
+	{	// the pool: a fan from its bright middle
+		R_BeginPolygon(sh, DRAWFLAG_TWOSIDED);
+		R_PolygonVertex(base, '0 0 0', col, 0.3);
+		for (k = 0; k <= 16; k += 1)
+		{
+			a0 = (w ? 16 - k : k) * 0.392699;
+			R_PolygonVertex(base + [cos(a0), sin(a0), 0] * 34, '0 0 0', col, 0);
+		}
+		R_EndPolygon();
+	}
+	dynamiclight_add(c + '0 0 30', 150, col * 1.2, 0, "", PFLAGS_NOSHADOW);
+};
+
+// A stick to pick up: floating, bobbing and turning slowly over its spot (Lex), lying a little tilted.
+void(entity s) Battle_DrawStickP =
+{
+	local float t, yaw, half;
+	local vector c, dir;
+	t = time - s.btl_brx + s.origin_x * 0.013;
+	c = s.origin + [0, 0, 3.5 * sin(t * 2.4)];
+	yaw = t * 0.75;
+	dir = normalize([cos(yaw), sin(yaw), 0.22]);
+	half = (Stick_Length(FS_WEAPON_STICK) - STICK_HAND + 8) * 0.5;
+	Stick_Draw(FS_WEAPON_STICK, c - dir * (half - 8), dir, 1, 1);
+	Battle_Spotlight(s.origin);
+};
+
 // Every ball in the world, and the one in your off hand. Before renderscene: the polygons queue
 // into the scene, depth-tested.
 void() Battle_Draw3D =
@@ -549,9 +764,20 @@ void() Battle_Draw3D =
 	local float spin, n;
 	if (!btl_on) return;
 	Bomb_Draw3D();
+	btl_eye = getproperty(VF_ORIGIN);
+	makevectors(getproperty(VF_ANGLES));
+	btl_eyef = v_forward; btl_eyer = v_right; btl_eyeu = v_up;
+	spin = Battle_PickWait();
+	for (b = find(world, classname, "btl_stickp"); b; b = find(b, classname, "btl_stickp"))
+		if (!b.btl_lpick || time - b.btl_lpick >= spin) Battle_DrawStickP(b);     // P2538
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 	{
 		if (!b.btl_bst) continue;
+		if (b.btl_bst == 3)
+		{	// P2537: at rest (yours shown picked up: hidden until the server says)
+			if (!b.btl_lpick || time - b.btl_lpick >= spin) Battle_DrawRestBall(b, b.origin + b.btl_berr * pow(0.5, (time - b.btl_berrat) / 0.1));
+			continue;
+		}
 		if (b.btl_bown == player_localnum + 1) if (b.btl_bst == 1 || (b.btl_bst == 2 && btl_pw)) if (btl_ltoss || btl_pw || btl_ld) continue;   // P2498: yours is drawn from your clicks
 		spin = (b.btl_bst == 3) ? 0 : (time - b.btl_brx + b.btl_bage) * 900;
 		o = Battle_BallPos(b);
@@ -564,7 +790,7 @@ void() Battle_Draw3D =
 	if (btl_pw) { o = Battle_PwPos(); Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1); Battle_DrawTrail(o, btl_pwvel - '0 0 640' * (time - btl_pwat)); }
 	n = player_localnum;
 	if (Spec_Active() || hud_external_view || !Battle_TeamOf(n) || Battle_OutOf(n) || Battle_DizzyLeft(n) > 0) return;
-	if (Battle_BallsOf(n) < 1 || btl_tossup[n + 1] || !cvar("cl_viewweapon")) return;
+	if (Battle_BallsShown() < 1 || btl_tossup[n + 1] || !cvar("cl_viewweapon")) return;     // P2537: as counted
 	o = getproperty(VF_ORIGIN);
 	ang = getproperty(VF_ANGLES);
 	makevectors(ang);
@@ -783,6 +1009,7 @@ void() Battle_Frame =
 	btl_insets = '0 0 0';
 	if (!btl_on) { btl_pick = FALSE; return; }
 	Battle_Cache();
+	Battle_PickFrame();             // P2537
 	for (i = 0; i <= QP_NET_SLOTS; i += 1) btl_tossup[i] = FALSE;
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 		if (b.btl_bst == 1 && b.btl_bown > 0 && b.btl_bown <= QP_NET_SLOTS) btl_tossup[b.btl_bown] = TRUE;
@@ -1305,6 +1532,60 @@ void(vector scr, float sc) Battle_Picker =
 	HUD_TextC([scr_x * 0.5, y + h - px * 1.6], "Press 1-4  ·  !red !blue !auto in chat  ·  Esc to close", px, '0.75 0.75 0.75', 1);
 };
 
+void(vector c, float r, vector col, float a) Battle_Disc2D =
+{
+	local float i, t;
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
+	for (i = 0; i < 18; i += 1)
+	{
+		t = i * 0.349066;
+		R_PolygonVertex(c + [cos(t), sin(t), 0] * r, '0 0 0', col, a);
+	}
+	R_EndPolygon();
+};
+
+// P2537 (Lex): your balls bottom left, BTL_MAXBALLS places (a new one pops), or the stick you hold (P2538).
+// From the shown count (Battle_PickFrame), so a pickup or a toss shows at once.
+void(vector scr, float sc) Battle_BallsHud =
+{
+	local float n, i, r, px, x, y, have, pop, k;
+	local vector c, s0, s1;
+	n = Battle_BallsShown();
+	if (n > btl_hudn) btl_hudpopat = cltime;
+	btl_hudn = n;
+	r = 7 * sc;
+	px = Font_Px(12 * sc);
+	x = 16 * sc;
+	y = scr_y - 26 * sc - (r * 2 + 12 * sc);     // over the key hints' bar
+	drawfill([x, y], [r * 2 * BTL_MAXBALLS + 26 * sc + stringwidth("STICK", TRUE, [px, px]), r * 2 + 12 * sc], '0 0 0', 0.45, 0);
+	if (Battle_StickShown())
+	{	// the stick, slanted, and its name
+		s0 = [x + 10 * sc, y + r * 2 + 4 * sc];
+		s1 = [x + 10 * sc + r * 5, y + 4 * sc];
+		drawline(4 * sc, s0, s1, '0.64 0.36 0.15', 1, 0);
+		drawline(4 * sc, s0, s0 + (s1 - s0) * 0.22, '0.19 0.11 0.07', 1, 0);
+		HUD_Text([x + 16 * sc + r * 5, y + 6 * sc + r - px * 0.5], "STICK", px, '1 0.92 0.72', 1);
+		return;
+	}
+	for (i = 0; i < BTL_MAXBALLS; i += 1)
+	{
+		have = (i < n);
+		pop = (have && i == n - 1) ? 1 + 0.4 * max(0, 1 - (cltime - btl_hudpopat) / 0.22) : 1;
+		c = [x + 8 * sc + r + i * (r * 2 + 4 * sc), y + 6 * sc + r];
+		if (!have) { Battle_Disc2D(c, r, '0.55 0.55 0.55', 0.35); continue; }
+		Battle_Disc2D(c, r * pop * 1.1, '0.12 0.06 0.05', 0.9);
+		Battle_Disc2D(c, r * pop, '1 0.97 0.9', 1);
+		for (k = -1; k <= 1; k += 2)
+		{	// two seams bowed toward the middle
+			s0 = c + [k * 0.62 * r * pop, -0.7 * r * pop, 0];
+			s1 = c + [k * 0.34 * r * pop, 0, 0];
+			drawline(1.6 * sc, s0, s1, '0.86 0.1 0.08', 1, 0);
+			drawline(1.6 * sc, s1, c + [k * 0.62 * r * pop, 0.7 * r * pop, 0], '0.86 0.1 0.08', 1, 0);
+		}
+	}
+	HUD_Text([x + 14 * sc + BTL_MAXBALLS * (r * 2 + 4 * sc), y + 6 * sc + r - px * 0.5], ftos(n), px, '1 1 1', 1);
+};
+
 void(vector scr) Battle_HudBody;
 void(vector scr) Battle_Hud =
 {
@@ -1372,6 +1653,7 @@ void(vector scr) Battle_HudBody =
 		if (spc_stat <= 0) HUD_TextC([scr_x * 0.5, y], "Out until the next round", px, '1 1 1', 1);   // watching: Spec_Draw says whom
 		return;
 	}
+	if (!btl_bomb) Battle_BallsHud(scr, sc);     // P2537
 	dz = Battle_DizzyLeft(n);
 	if (dz > 0)
 	{

@@ -37,6 +37,7 @@ void() Battle_Read =
 // The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
 float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
 float btl_slnoctl[QP_NET_SLOTS];        // P2535/P2536: dizzy and steered by nothing (held or sliding)
+float btl_slstick[QP_NET_SLOTS];        // P2538: holds the map's stick (*bs)
 void() Battle_Cache =
 {
 	local float i;
@@ -50,12 +51,14 @@ void() Battle_Cache =
 		btl_sldz[i] = stof(s);
 		btl_slnoctl[i] = (strstrofs(s, " n") >= 0);
 		btl_slballs[i] = btl_slon[i] ? stof(getplayerkeyvalue(i, "*bb")) : 0;
+		btl_slstick[i] = btl_slon[i] ? !strcmp(getplayerkeyvalue(i, "*bs"), "1") : 0;
 	}
 };
 float(float s) Battle_Slot = { return s >= 0 && s < QP_NET_SLOTS; };
 float(float s) Battle_TeamOf = { if (!Battle_Slot(s)) return 0; return btl_slteam[s]; };
 float(float s) Battle_OutOf = { if (!Battle_Slot(s)) return 0; return btl_slout[s]; };
 float(float s) Battle_BallsOf = { if (!Battle_Slot(s)) return 0; return btl_slballs[s]; };
+float(float s) Battle_StickOf = { if (!Battle_Slot(s)) return 0; return btl_slstick[s]; };
 float(float s) Battle_DizzyLeft =
 {
 	if (!Battle_Slot(s)) return 0;
@@ -80,6 +83,7 @@ void(entity e, float slot0) Battle_BodyFx;
 float(entity e, float slot0, float grounded) Battle_SitBlend;
 void(entity e, float skel, vector hip) Battle_SitPose;
 void() Battle_BallNet;
+void() Battle_StickNet;          // P2538
 void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: ENTWIRE_BOMB2 (P2493)
 void(float t) HB_Event;         // P2495 cl_hitbox.qc
 void(float ev) Battle_Event;

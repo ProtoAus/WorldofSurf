@@ -21,6 +21,14 @@
 
 ## next
 
+### P2538 A stick to pick up in Battle Surf
+- Where greatriver's AWPs were, a stick now floats and turns under a spotlight. It reaches further than the bat and takes the place of your bat and your balls: they drop around you when you take it.
+- You can't pick up balls while you hold the stick. A knockout drops it where you fell, for anyone to take, and every stick is back in its place each round.
+
+### P2537 Baseballs to pick up in Battle Surf
+- Every weapon greatriver had is now a baseball lying where it was, back each round. Walk over one to pick it up, up to 3; you start a round with 2.
+- Your balls show in the bottom left. A pickup shows and sounds at once, even at high ping, and a ball lying on the ground costs almost nothing to draw.
+
 ### P2536 Players knocked through the air slide when they land
 - In Battle Surf a player a baseball knocks through the air now slides on when they land, like after a hard landing, then sits dizzy where they stop. A player hit while standing still sits where they were hit.
 

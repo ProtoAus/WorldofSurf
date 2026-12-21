@@ -1,6 +1,6 @@
 """Synthesize the original Battle Surf cues. No game samples or third-party DSP.
 
-python3 tools/battle_sounds.py <output directory>  (writes new files only)
+python3 tools/battle_sounds.py <output directory>  (writes the files it lacks only)
 """
 import argparse
 import math
@@ -63,6 +63,47 @@ def dizzy_birds(rng):
     return [x * min(1, (LENGTH - i / RATE) / 0.5) for i, x in enumerate(out)]
 
 
+def resonator(hz, q):
+    # Two-pole band-pass (RBJ, constant peak gain).
+    w = TAU * hz / RATE
+    alpha = math.sin(w) / (2 * q)
+    a0 = 1 + alpha
+    b0, a1, a2 = alpha / a0, -2 * math.cos(w) / a0, (1 - alpha) / a0
+    x1 = x2 = y1 = y2 = 0.0
+
+    def step(x):
+        nonlocal x1, x2, y1, y2
+        y = b0 * x - b0 * x2 - a1 * y1 - a2 * y2
+        x1, x2, y1, y2 = x, x1, y, y1
+        return y
+    return step
+
+
+def ball_catch(rng):
+    # P2537: a ball into a glove: a leather slap (a mid band of noise), a short low thump and a faint bright tick.
+    band, slap = resonator(950, 1.8), resonator(2300, 2.5)
+    for i in range(round(0.26 * RATE)):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        hit = band(noise) * 2.2 * math.exp(-t * 90) + slap(noise) * 0.9 * math.exp(-t * 260)
+        thump = math.sin(TAU * (150 * t + 0.6 * (1 - math.exp(-t * 80)))) * 0.8 * math.exp(-t * 34)
+        tick = math.sin(TAU * 2650 * t) * 0.12 * math.exp(-t * 45)
+        yield math.tanh(1.3 * (hit + thump + tick))
+
+
+def stick_grab(rng):
+    # P2538: a wooden knock as the stick is caught, then a soft rising shimmer.
+    knock_lo, knock_hi = resonator(620, 6), resonator(1480, 7)
+    for i in range(round(0.5 * RATE)):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        click = noise * math.exp(-t * 1800)
+        knock = (knock_lo(click) * 3.2 + knock_hi(click) * 2.0) * math.exp(-t * 18)
+        rise = min(1, t / 0.05) * math.exp(-max(0, t - 0.08) * 7)
+        shimmer = sum(math.sin(TAU * f * (t + 0.9 * t * t)) for f in (880, 1320, 1760)) * 0.07 * rise
+        yield math.tanh(1.2 * (knock + shimmer))
+
+
 def render(path, generator, level):
     samples = list(generator(random.Random(2533)))
     scale = level * 32767 / max(map(abs, samples))
@@ -77,4 +118,7 @@ if __name__ == '__main__':
     parser.add_argument('out', type=Path)
     folder = parser.parse_args().out
     folder.mkdir(parents=True, exist_ok=True)
-    render(folder / 'dizzy_birds.wav', dizzy_birds, .8)
+    for name, gen, level in (('dizzy_birds.wav', dizzy_birds, .8), ('ball_catch.wav', ball_catch, .85),
+                             ('stick_grab.wav', stick_grab, .8)):
+        if not (folder / name).exists():
+            render(folder / name, gen, level)

@@ -26,13 +26,15 @@
 .float btl_bstate;              // 1 tossed (in the owner's frame), 2 flying, 3 at rest
 .float btl_bt0, btl_hot, btl_bpick, btl_bsendat;
 .entity btl_bowner, btl_btn;
+.float btl_sdrop;               // P2538: a stick a knockout dropped (classname "btl_stickp")
 #define BTL_B_TOSS 1
 #define BTL_B_FLY 2
 #define BTL_B_REST 3
-#define BTL_BALLS_CAP 48
+#define BTL_BALLS_CAP 192      // P2537: a ball on each of the map's weapon spots (greatriver: 118)
 
 float btl_cvreg, btl_n1, btl_n2, btl_a1, btl_a2, btl_wins1, btl_wins2, btl_winner, btl_emptyat, btl_returned;
 float btl_nballs;
+float btl_pickups, btl_pickspots;   // P2537: this warm-up's or round's pickups are out, from this many spots
 string btl_pub;
 
 void() Battle_Cvars =
@@ -113,6 +115,7 @@ void(entity p) Battle_Pub =
 	forceinfokey(p, "*bdz", p.btl_dizzy > time ? sprintf("%.2f%s", p.btl_dizzy, p.btl_noctl ? " n" : "") : "");     // P2535: " n" no steering
 	forceinfokey(p, "*bb", p.btl_balls ? ftos(p.btl_balls) : "");
 	forceinfokey(p, "*bh", p.btl_bhits ? ftos(p.btl_bhits) : "");
+	forceinfokey(p, "*bs", p.btl_stick ? "1" : "");     // P2538: holds the stick
 };
 
 void(entity p) Battle_Clear =
@@ -121,6 +124,7 @@ void(entity p) Battle_Clear =
 	p.btl_back = p.btl_vw = p.btl_specat = p.btl_lastalt = p.btl_whackat = p.btl_fallt = 0;
 	p.btl_fallvel = '0 0 0';
 	p.btl_toss = world;
+	p.btl_stick = FALSE;
 };
 
 void() Battle_Count =
@@ -605,7 +609,7 @@ void(entity b) Battle_BallThink =
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		p = edict_num(i);
-		if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time) continue;
+		if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_balls >= BTL_MAXBALLS || p.btl_dizzy > time || p.btl_stick) continue;
 		d = b.origin - (p.origin + '0 0 20');
 		if (fabs(d_z) > 52 || d_x * d_x + d_y * d_y > 30 * 30) continue;
 		traceline(b.origin, p.origin + '0 0 20', MOVE_NOMONSTERS, b);
@@ -629,12 +633,42 @@ void() Battle_BallsClear =
 	btl_nballs = 0;
 };
 
-// Loose balls to find: teleport destinations first (a surf map's stage starts), else spawns.
+void(vector at, float dropped) Battle_StickNew;
+// P2537: the pass entity of placement traces, with a mask: a world pass traces past grates (player|monster clip),
+// which the spawn floor of greatriver partly is.
+entity btl_sprobe;
+entity(float mask) Battle_SProbe =
+{
+	if (!btl_sprobe) btl_sprobe = spawn();
+	btl_sprobe.hitcontentsmaski = mask;
+	return btl_sprobe;
+};
+// P2537/P2538 (Lex): a ball on the floor under each of the map's weapons, a stick over each AWP's.
+float() Battle_SpotsSpawn =
+{
+	local float i, nb, ns;
+	local vector o;
+	nb = ns = 0;
+	for (i = 0; i < btl_nspots; i += 1)
+	{
+		o = btl_spot[i];
+		if (btl_spotstick[i]) { Battle_StickNew(o, FALSE); ns += 1; continue; }
+		tracebox(o + '0 0 8', '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));
+		if (trace_startsolid) tracebox(o + '0 0 24', '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));     // in a rack
+		if (trace_startsolid || trace_fraction == 1) continue;
+		if (Battle_BallNew(world, BTL_B_REST, trace_endpos, '0 0 0')) nb += 1;
+	}
+	if (cvar("developer") >= 2) print(sprintf("battle: %g balls and %g sticks on the map's %g weapon spots\n", nb, ns, btl_nspots));
+	return btl_nspots > 0;
+};
+
+// Loose balls to find: the map's weapon spots (P2537), else teleport destinations (a surf map's stage starts), else spawns.
 void() Battle_BallsSpawn =
 {
 	local float n, i, k;
 	local entity e;
 	local vector o;
+	if (Battle_SpotsSpawn()) return;
 	n = bound(0, cvar("battle_ballspawns"), 24);
 	btl_ncand = 0;
 	Battle_AddClass("info_teleport_destination");
@@ -651,7 +685,7 @@ void() Battle_BallsSpawn =
 		btl_ncand -= 1;
 		btl_cand[i] = btl_cand[btl_ncand];
 		o = e.origin + '0 0 8';
-		tracebox(o, '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, world);
+		tracebox(o, '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));     // P2537: grates too
 		if (trace_startsolid || trace_fraction == 1) continue;
 		Battle_BallNew(world, BTL_B_REST, trace_endpos, '0 0 0');
 	}
@@ -666,6 +700,116 @@ void() Battle_BallsFrame =
 		nb = find(b, classname, "btl_ball");
 		Battle_BallThink(b);
 	}
+};
+
+// ---- the stick (P2538) -------------------------------------------------------------------------
+// Lex: the map's AWPs are sticks to pick up, longer than the bat (Stick_Length), in place of the bat and the balls
+// (they drop round you as you take it); a knockout drops it where you fell. Drawn floating, bobbing and turning
+// (cl_battle.qc); all go at the round's end.
+float(entity to, float flags) Battle_StickSend =
+{
+	WriteByte(MSG_ENTITY, ENTWIRE_TYPED);
+	WriteByte(MSG_ENTITY, ENTWIRE_BTLSTICK);
+	WriteFloat(MSG_ENTITY, self.origin_x); WriteFloat(MSG_ENTITY, self.origin_y); WriteFloat(MSG_ENTITY, self.origin_z);
+	WriteByte(MSG_ENTITY, self.btl_sdrop);
+	return TRUE;
+};
+
+// 30 units over the floor under at (a dropped one looks further down), else at at.
+void(vector at, float dropped) Battle_StickNew =
+{
+	local entity s;
+	tracebox(at + '0 0 8', '-3 -3 -3', '3 3 3', at - (dropped ? '0 0 2048' : '0 0 512'), MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK | CONTENTBIT_PLAYERCLIP));
+	if (!trace_startsolid) if (trace_fraction < 1) at = trace_endpos + '0 0 30';
+	s = spawn();
+	s.classname = "btl_stickp";
+	s.solid = SOLID_NOT;
+	s.movetype = MOVETYPE_NONE;
+	setorigin(s, at);
+	s.btl_sdrop = dropped;
+	s.btl_bt0 = time;
+	s.SendEntity = Battle_StickSend;
+	s.SendFlags = 1;
+	if (cvar("developer") >= 2) print(sprintf("battle: a stick %s at %v\n", dropped ? "dropped" : "placed", at));
+};
+
+void() Battle_SticksClear =
+{
+	local entity s, ns;
+	for (s = find(world, classname, "btl_stickp"); s; s = ns)
+	{
+		ns = find(s, classname, "btl_stickp");
+		remove(s);
+	}
+};
+
+void(entity p) Battle_Arm;
+// A holder knocked out, leaving or changing side lets it go where they are.
+void(entity p) Battle_StickDrop =
+{
+	if (!p.btl_stick) return;
+	p.btl_stick = FALSE;
+	Battle_StickNew(p.origin, TRUE);
+};
+
+void(entity p, entity s) Battle_TakeStick =
+{
+	local float n, k;
+	Battle_DropToss(p);
+	n = p.btl_balls;
+	p.btl_balls = 0;
+	for (k = 0; k < n; k += 1)
+	{	// the balls you held drop round you, for others
+		makevectors([0, p.v_angle_y + 60 + k * 120, 0]);
+		Battle_BallNew(world, BTL_B_FLY, p.origin + '0 0 8', v_forward * 110 + p.velocity * 0.5 + '0 0 140');
+	}
+	p.btl_stick = TRUE;
+	Battle_Arm(p);
+	Battle_Pub(p);
+	if (cvar("developer") >= 2) print(sprintf("battle: %s took the stick at %v, dropped %g balls\n", p.netname, s.origin, n));
+	remove(s);
+	Battle_Tell(p, "the stick: longer than the bat, no balls; a knockout drops it");
+};
+
+void() Battle_SticksFrame =
+{
+	local entity s, ns, p;
+	local float i;
+	local vector d;
+	if (btl_state != BTL_LIVE && btl_state != BTL_WAIT) return;
+	for (s = find(world, classname, "btl_stickp"); s; s = ns)
+	{
+		ns = find(s, classname, "btl_stickp");
+		if (time < s.btl_bt0 + 0.5) continue;
+		for (i = 1; i <= QP_NET_SLOTS; i += 1)
+		{
+			p = edict_num(i);
+			if (!Battle_Player(p) || !Battle_Alive(p) || p.btl_stick || p.btl_dizzy > time || p.btl_hold) continue;
+			d = s.origin - (p.origin + '0 0 20');
+			if (fabs(d_z) > 60 || d_x * d_x + d_y * d_y > 40 * 40) continue;
+			traceline(s.origin, p.origin + '0 0 20', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));
+			if (trace_fraction < 1) continue;     // not through a wall
+			Battle_TakeStick(p, s);
+			break;
+		}
+	}
+};
+
+// P2537: a warm-up's or round's pickups, fresh: the map's balls and sticks, nobody holding one.
+void() Battle_PickupsReset =
+{
+	local entity p;
+	local float i;
+	Battle_BallsClear();
+	Battle_SticksClear();
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		p = edict_num(i);
+		if (Battle_Player(p)) if (p.btl_stick) { p.btl_stick = FALSE; if (p.btl_team && !p.btl_hold) Battle_Arm(p); Battle_Pub(p); }
+	}
+	if (!btl_bomb) Battle_BallsSpawn();
+	btl_pickups = TRUE;
+	btl_pickspots = btl_nspots;
 };
 
 // ---- dizzy -----------------------------------------------------------------------------------
@@ -766,7 +910,7 @@ float() Battle_MapDue =
 
 void(entity p) Battle_Arm =
 {
-	p.weapon = FS_WEAPON_BAT;
+	p.weapon = p.btl_stick ? FS_WEAPON_STICK : FS_WEAPON_BAT;     // P2538
 	p.weaponframe = p.stick_drive = 0;
 	p.vbsp_nextshot = max(p.vbsp_nextshot, time + 0.2);
 	if (!p.btl_vw)
@@ -786,12 +930,15 @@ void() Battle_RoundStart =
 	w = btl_winner;
 	btl_winner = 0;
 	Battle_BallsClear();
+	Battle_SticksClear();
+	btl_pickups = TRUE;
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		p = edict_num(i);
 		if (!Battle_Player(p)) continue;
 		p.btl_dizzy = p.btl_whackat = p.btl_back = 0;
 		p.btl_toss = world;
+		p.btl_stick = FALSE;
 		p.btl_out = !p.btl_team;
 		p.btl_balls = (p.btl_team && !btl_bomb) ? bound(0, cvar("battle_balls"), BTL_MAXBALLS) : 0;
 		if (p.btl_team) Battle_Respawn(p);
@@ -840,6 +987,7 @@ void() Battle_ToWait =
 	btl_state = BTL_WAIT;
 	btl_until = 0;
 	btl_winner = 0;
+	btl_pickups = FALSE;            // P2537: Battle_Frame puts them out
 	Bomb_Remove();
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
@@ -853,6 +1001,7 @@ void() Battle_ToWait =
 void(entity a, entity v, vector at) Battle_Knock =
 {
 	Battle_DropToss(v);
+	Battle_StickDrop(v);           // P2538: where they fell
 	v.btl_dizzy = 0;
 	Battle_Unhold(v);
 	v.btl_out = TRUE;
@@ -948,6 +1097,7 @@ void(entity p, float t) Battle_SetTeam =
 	p.btl_team = t;
 	p.btl_back = 0;
 	Battle_DropToss(p);
+	Battle_StickDrop(p);
 	Battle_Disown(p);
 	bprint(PRINT_HIGH, sprintf("^5battle:^7 %s joins %s%s^7\n", Lobby_ChatName(p), Battle_TeamInk(t), Battle_TeamName(t)));
 	if (!t)
@@ -1098,6 +1248,11 @@ float(entity p, string c, float argc) Battle_Command =
 			p.velocity = v_forward * stof(argv(3)) - [0, 0, stof(argv(2))];
 			p.btl_airvz = p.velocity_z;
 		}
+		else if (Battle_Is(a, "stickhere") && cvar("sv_cheats"))
+		{	// tests (P2538): a dropped stick this far in front of you
+			makevectors([0, p.v_angle_y, 0]);
+			Battle_StickNew(p.origin + v_forward * stof(argv(2)) + '0 0 24', TRUE);
+		}
 		else if (Battle_Is(a, "ballme") && cvar("sv_cheats") && Battle_Alive(p))
 		{	// tests (P2511): the first standing enemy's hot ball at you from 120 units in front
 			for (t = nextent(world); t; t = nextent(t))
@@ -1189,6 +1344,7 @@ void(entity p) Battle_Disconnect =
 {
 	if (!btl_on) return;
 	Battle_DropToss(p);
+	Battle_StickDrop(p);
 	Battle_Disown(p);
 	Bomb_Leave(p);
 	Battle_Clear(p);
@@ -1354,9 +1510,12 @@ void() Battle_Frame =
 			p.btl_whackat = 0;
 			Battle_Whack(p);
 		}
-		if (p.weapon != FS_WEAPON_BAT && p.btl_team && !p.btl_hold) Battle_Arm(p);
+		if (p.weapon != (p.btl_stick ? FS_WEAPON_STICK : FS_WEAPON_BAT) && p.btl_team && !p.btl_hold) Battle_Arm(p);
 	}
+	// P2537: the warm-up's (a round's are Battle_RoundStart's); again once the map's spots are in (the first frame can come first)
+	if (btl_state == BTL_WAIT) if (!btl_pickups || btl_pickspots != btl_nspots) Battle_PickupsReset();
 	Battle_BallsFrame();
+	Battle_SticksFrame();
 	Bomb_Frame();
 	Battle_PublishState();
 };

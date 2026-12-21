@@ -9,7 +9,7 @@
 
 float(entity p) Stick_Allowed =
 {
-	if (btl_on) return p.weapon == FS_WEAPON_BAT && Battle_Alive(p);    // P2467: the mode hands out the bat
+	if (btl_on) return p.weapon == (p.btl_stick ? FS_WEAPON_STICK : FS_WEAPON_BAT) && Battle_Alive(p);    // P2467: the mode hands out the bat (P2538: or the stick)
 	return SV_StickOwned(p, p.weapon);
 };
 
@@ -67,7 +67,7 @@ void(entity p, entity target, vector pos) Stick_Cue =
 		WriteFloat(MSG_MULTICAST, pos_x); WriteFloat(MSG_MULTICAST, pos_y); WriteFloat(MSG_MULTICAST, pos_z);
 		if (rich)
 		{
-			WriteByte(MSG_MULTICAST, (btl_on && p.btl_team) ? FS_WEAPON_BAT : p.weapon);    // a side holds the bat (balls, knockouts)
+			WriteByte(MSG_MULTICAST, (btl_on && p.btl_team && !p.btl_stick) ? FS_WEAPON_BAT : p.weapon);    // a side holds the bat (balls, knockouts) or the stick (P2538)
 			WriteByte(MSG_MULTICAST, stick_cue_along1 > 0 ? bound(0, rint(stick_cue_along1 - 1), 254) : 255);
 		}
 		msg_entity = to;

@@ -1,5 +1,11 @@
 # BACKLOG.md
 
+## Lex's pickups list after P2537/P2538 (21 Dec 2026)
+- Map spots are the map's weapon_* entities (SV_OnEntityNoSpawnFunction): greatriver has 104, 5 of them AWPs; 4 have no floor within 512 units, so 95 balls and 5 sticks. Two AWP sticks are in the underground room by a 1400 u/s push (rig: a player stuck there could not walk to them). Bomb Surf places none.
+- A client without models/ftesurf/baseball.iqm (csprogs ahead of the release) draws resting balls as polygons: a rig view of the rifle racks ran 100 fps against 160 with the model (llvmpipe). The pickup sounds need the release too.
+- Your own pickups are shown at once (Battle_PickFrame, the server's rule on your predicted origin); one the server gave someone else comes back after ping + 0.35 s. Others' pickups show a round trip late. Bots never pick up.
+- The stick reuses FS_WEAPON_STICK (96 long, thin; the bat 58 with a thick barrel). Its pickup and the HUD count overlap the chat's last line at small sizes.
+
 ## Lex's dizzy list after P2533-P2536 (21 Dec 2026)
 - P2535/P2536: slides run on the mover; the client stops sending move and jump once it reads *bdz "<end> n" (set at the hit, so a ball's held flight lands with no input; dropped while a flight flies on past 0.6 s, so it steers in the air). A fall dizzy and a flier's landing are learned on the mover: one round trip of input still moves them (a rig caught a held jump and back hopping out of a fall slide's first frame). The dizzy itself is the server's.
 - P2525's fall check still runs once a server frame: a landing and a hop inside one frame escape it.

@@ -332,6 +332,9 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/crack_stick.wav'
     # P2533: Battle Surf's dizzy birds (tools/battle_sounds.py)
     'ftesurf/sound/ragman/dizzy_birds.wav'
+    # P2537/P2538: the pickups' sounds (tools/battle_sounds.py)
+    'ftesurf/sound/ragman/ball_catch.wav'
+    'ftesurf/sound/ragman/stick_grab.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'
@@ -403,6 +406,9 @@ $ShipGameFiles = @(
     'ftesurf/gfx/ui/roundmask.png'
     # Reproducible original quad; texture comes only from the mounted CSS install.
     'ftesurf/models/ftesurf/muzzle.md3'
+    # P2537: Battle Surf's baseball at rest (tools/baseball_model.py)
+    'ftesurf/models/ftesurf/baseball.iqm'
+    'ftesurf/models/ftesurf/baseball.png'
     # P1286: the snow event's flake field (tools/snowflakes.py); the models glob does not recurse.
     'ftesurf/models/christmas/flakes.iqm'
     # Normal snow has its own namespace; the models glob does not recurse.
