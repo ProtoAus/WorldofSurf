@@ -21,6 +21,10 @@
 
 ## next
 
+### P2578 Smoother portal approaches on Vulkan
+
+- Approaching a linked portal on maps such as bhop_canals is less likely to cause a hitch. Vulkan skips scenery you can't see through the doorway without lowering the portal's resolution.
+
 ### P2576 Smoother dust and snow effects on Vulkan
 
 - Vulkan prepares more dust, snowfall and reflection effects during loading. This reduces first-run stutters on maps such as surf_happyhands and surf_whiteout.
