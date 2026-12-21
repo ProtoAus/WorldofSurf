@@ -191,6 +191,13 @@
 ### P2532 Your body reaches for the ramp with a bat in hand
 - With a bat, stick or lance in hand (Battle Surf), your body now plants its free hand on the ramp you ride in a fraction of a second, as it does with empty hands. Before, it often took longer than the ride.
 
+### P2540 Bat hits follow the body you see
+- Bats, sticks, lances and baseballs now hit players as they are drawn: the glove on the ramp and the lean while surfing, the arms out in the air, the hands on the bat in a swing. The old hitbox stood upright and missed the arms.
+- The hitboxes view (hitboxes in the console) draws the new shapes.
+
+### P2541 Smoother with many players
+- Other players who are off screen, far away or out of sight are animated less often, which saves frame time on busy servers. Close players still animate every frame. Setting: cl_ragdoll_lod (0 turns it off).
+
 ## 0.2.2 2026-12-20
 
 ### P2502 Faster sun shadows on Vulkan

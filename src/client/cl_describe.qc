@@ -520,6 +520,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_ragdoll_blood_max", "Most oil and blood splats kept at once, from 1 to 192. Older ones go first. Lower is faster.");
 	cvar_setdescription("cl_ragdoll_warm", "Testing: load the crash models, sounds and physics at map start so the first crash does not stutter. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_player_scale", "Scale the mounted Quake model from 0.75 to 1.5. Ragdoll Man follows the hull.");
+	cvar_setdescription("cl_ragdoll_lod", "Animate other players less often when they are off screen, far away or out of sight. 0 every frame, 1 on.");
 	cvar_setdescription("cl_ragdoll_eyes", "Ragdoll Man blinks, flashes on bumps and briefly flickers after a wreck settles. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_throw", "Fraction of capped incoming speed to keep on impact. 0 classic rebound, 1 full throw.");
 	cvar_setdescription("cl_ragdoll_break", "Impact speed to detach a robot forearm, or 1.5 times this for a shin. Hard landings can break more. 0 off.");

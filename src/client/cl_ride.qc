@@ -29,7 +29,7 @@ vector(entity e, float dt) RM_Ramp =
 			if (e == qp_self && e.rm_riding)
 				dir = normalize([getstatf(STAT_FS_RAMPNORM), getstatf(STAT_FS_RAMPNORM + 1), getstatf(STAT_FS_RAMPNORM + 2)]);
 			else if (e.rm_supported) dir = e.rm_plane;
-			traceline(feet + '0 0 3', feet - dir * 76, MOVE_NOMONSTERS, world);
+			traceline(feet + '0 0 3', feet - dir * 76, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, world);     // P2540: prop ramps too
 			n = trace_plane_normal;
 			if (trace_startsolid || trace_fraction == 1 || n_z < 0.12 || n_z > 0.708 || ((e == qp_self || !e.rm_riding) && dir * n < 0.95))
 				e.rm_supported = FALSE;

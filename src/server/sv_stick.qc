@@ -97,24 +97,52 @@ float(vector start, vector dir, float len, vector base, float height, float radi
 	return t;
 };
 
-// Broad phase against the movement hull, NOT a hit on its corners.
-// The dedicated server has no client IK. Use helmet, chest/hips, both arms
-// and both legs sized from the robot rig, turning and ducking with the player.
-// P2501: the pose is passed in (a rewound one from Stick_HistAt). The helmet sits on the drawn one
-// (Ragdoll Man's 54..68.7 above the soles; it was 5 units low and its top unhittable).
-// P2512 (Lex): the parts sized to the drawn robot (its shoulder pads and arms stood outside them), a seated
-// set for a dizzy body on the floor, and a detection box past the movement hull. cl_hitbox.qc HB_Player draws
-// the same pieces: change both.
-float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector dir, float len, float w, float seat) Stick_BodyAt =
+// P2540: closest approach of the shaft to one piece of the body (a capsule from a to b, a sphere when they meet);
+// the distance along the shaft, or STICK_MISS. Stick_Capsule's bat and lance thickness.
+float(vector start, vector dir, float len, vector a, vector b, float radius, float w) Stick_Segment =
 {
-	local vector delta, extent, mid, side, axis;
-	local float h, z, s, hit, i, low;
+	local vector e, r, d;
+	local float ee, f, c, bb, t, u, reach, den;
+	e = b - a;
+	r = start - a;
+	ee = e * e; f = e * r; c = dir * r; bb = dir * e;
+	if (ee < 0.0001) { u = 0; t = bound(0, -c, len); }
+	else
+	{
+		den = ee - bb * bb;
+		t = den > 0.0001 ? bound(0, (bb * f - c * ee) / den, len) : 0;
+		u = bound(0, (bb * t + f) / ee, 1);
+		t = bound(0, bb * u - c, len);
+	}
+	d = start + dir * t - a - e * u;
+	reach = 1.65;
+	if (w == FS_WEAPON_BAT) reach += 1.73 * bound(0, (t - 14) / 22, 1);
+	else if (w == FS_WEAPON_ADMINSTICK) reach = 3.4 - 1.75 * (t / len);
+	if (d * d > (radius + reach) * (radius + reach)) return STICK_MISS;
+	return t;
+};
+
+// The target's pose for Stick_BodyHit: Stick_HistAt's rewound one, or Stick_HistNow's.
+vector stick_rorg, stick_rmn, stick_rmx, stick_rpose, stick_rn, stick_rswing;
+float stick_ryaw, stick_rlow, stick_rtop, stick_rseat, stick_tr;
+
+// Broad phase against the movement hull, NOT a hit on its corners.
+// P2501: the pose is a rewound one (Stick_HistAt) or the current one (Stick_HistNow), in stick_r*.
+// P2512 (Lex): a seated set for a dizzy body on the floor, and a detection box past the movement hull.
+// P2540: the rest is the drawn pose (sh_hitpose.qc), not the upright robot P2512 sized: the gloves on the ramp,
+// the lean, the tuck, the arms out in the air and on the stick in a swing. cl_hitbox.qc HB_Player draws the same.
+float(vector grip, vector dir, float len, float w) Stick_BodyHit =
+{
+	local vector delta, extent, mid, side, axis, origin, mins, maxs;
+	local float hit, i, low;
+	origin = stick_rorg; mins = stick_rmn; maxs = stick_rmx;
 	extent = (maxs - mins) * 0.5;
 	mid = origin + (maxs + mins) * 0.5;
 	delta = mid - grip;
-	if (delta * delta > (len + 52) * (len + 52)) return STICK_MISS;
-	// Segment/box separating axes, expanded past the widest part (the shoulders) and the helmet past the hull top.
-	extent += '8 8 10';
+	if (delta * delta > (len + 64) * (len + 64)) return STICK_MISS;
+	// Segment/box separating axes, expanded past the pieces: a braced stick glove mid-swing reaches 41.4 u from the
+	// hull's axis with its radius (all reachable inputs, review of P2540) and the stick 3.4 more; the helmet 76.4 up.
+	extent += '30 30 16';
 	delta -= dir * (len * 0.5);
 	if (fabs(delta_x) > extent_x + fabs(dir_x) * len * 0.5 ||
 	    fabs(delta_y) > extent_y + fabs(dir_y) * len * 0.5 ||
@@ -123,14 +151,11 @@ float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector di
 	if (fabs(axis_z) > extent_x * fabs(dir_y) + extent_y * fabs(dir_x) ||
 	    fabs(axis_x) > extent_y * fabs(dir_z) + extent_z * fabs(dir_y) ||
 	    fabs(axis_y) > extent_z * fabs(dir_x) + extent_x * fabs(dir_z)) return STICK_MISS;
-	h = maxs_z - mins_z;
-	s = min(1.16, h / 62);
-	z = origin_z + maxs_z;
 	low = origin_z + mins_z;
-	makevectors([0, yaw, 0]);
-	side = v_right;
-	if (seat)
+	if (stick_rseat)
 	{	// sat cross-legged (cl_battle.qc Battle_SitBlend): head, trunk, shoulders and arms, knees
+		makevectors([0, stick_ryaw, 0]);
+		side = v_right;
 		mid_z = low + 44;
 		hit = Stick_Capsule(grip, dir, len, mid, 0, 9, w);
 		mid_z = low + 10;
@@ -144,25 +169,64 @@ float(vector origin, float yaw, vector mins, vector maxs, vector grip, vector di
 		}
 		return hit;
 	}
-	mid_z = z - s;
-	hit = Stick_Capsule(grip, dir, len, mid, 0, 7, w);
-	mid_z = z - 31 * s;
-	hit = min(hit, Stick_Capsule(grip, dir, len, mid, 15 * s, 10, w));
-	for (i = -1; i <= 1; i += 2)
+	HP_Joints(stick_rpose, stick_rn, stick_ryaw, stick_rswing, maxs_z - mins_z);
+	HP_Place([origin_x, origin_y, low], stick_ryaw, stick_rpose_x);
+	hit = STICK_MISS;
+	for (i = 0; i < HP_PIECES; i += 1)
 	{
-		mid_z = z - 33 * s;
-		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (12.5 * i), 18 * s, 5, w));
-		mid_z = low + 4;
-		hit = min(hit, Stick_Capsule(grip, dir, len, mid + side * (5 * i), 24 * s, 5, w));
+		HP_Piece(i);
+		hit = min(hit, Stick_Segment(grip, dir, len, hp_a, hp_b, hp_r, w));
 	}
 	return hit;
 };
 // P2512: a dizzy body sits once it is on the floor with time left (cl_battle.qc Battle_SitBlend's want). Held, it
 // stops Stick_HistAt's rewinds (stick_holds), so its pose now is the one a swing meets.
 float(entity t) Stick_Seated = { return (btl_on && t.btl_dizzy > time + 0.15 && (t.flags & FL_ONGROUND)); };
+// P2540: the hit pose's inputs. cl_stride.qc's air and cl_ride.qc's carve, stepped here once a packet.
+.float hp_air, hp_ride, hp_at, hp_warps, hp_gap;
+.vector hp_n;                       // the last ramp's normal, kept while the ride fades as rm_plane is
+void(entity e) Stick_PoseStep =
+{
+	local float dt, ride;
+	dt = bound(0, time - e.hp_at, 0.5);
+	e.hp_at = time;
+	if (e.hp_warps != e.btl_warps || e.run_pmhold)
+	{	// QP_Pose's reset at a placement or a hold: air from the floor, no ride
+		e.hp_warps = e.btl_warps;
+		e.hp_air = !(e.flags & FL_ONGROUND);
+		e.hp_ride = 0;
+		return;
+	}
+	e.hp_air = bound(0, e.hp_air + (((e.flags & FL_ONGROUND) && !e.hp_ride) ? -HP_AIR_DOWN : HP_AIR_UP) * dt, 1);
+	ride = (e.run_rampcontact && e.run_rampnormal_z >= 0.12 && e.run_rampnormal_z <= 0.708);     // cl_ride.qc RM_Ramp's faces
+	e.hp_ride = bound(0, e.hp_ride + (ride ? HP_RIDE_UP : -HP_RIDE_DOWN) * dt, 1);
+	if (ride) e.hp_n = e.run_rampnormal;
+};
+vector(entity e) Stick_PoseNow = { return [e.hp_air, e.hp_ride, e.v_angle_x]; };
+vector(entity e) Stick_SwingNow =
+{
+	local float age;
+	age = time - e.stick_start;
+	if (!Stick_IsWeapon(e.weapon) || !e.stick_start || age < 0 || age >= STICK_SWING) return [Stick_IsWeapon(e.weapon) ? e.weapon : 0, 0, 0];
+	return [e.weapon, age, e.stick_alt];
+};
+float() Stick_Tick = { return stick_tr ? stick_tr : bound(0.005, cvar("pm_ticrate"), 0.05); };
+// cl_body.qc Body_Delay, the drawing delay a viewer draws a remote swing ahead of its body by: cl_body_delay, or 1.5
+// gaps between its samples + 20 ms. A body publishes at most once a packet (sv_pose.qc), at least pb_capticks apart.
+float(entity e) Stick_SwingLead = { return max(HP_SWING_LEAD, 1.5 * max(e.hp_gap, pb_capticks, 1) * Stick_Tick() + 0.02); };
+// The target as it is now, for Stick_BodyHit.
+void(entity e, vector origin) Stick_HistNow =
+{
+	stick_rorg = origin; stick_ryaw = e.v_angle_y;
+	stick_rmn = e.mins; stick_rmx = e.maxs; stick_rlow = e.mins_z; stick_rtop = e.maxs_z;
+	stick_rpose = Stick_PoseNow(e); stick_rn = e.hp_n; stick_rswing = Stick_SwingNow(e);
+	if (stick_rswing_y > 0) stick_rswing_y += Stick_SwingLead(e);
+	stick_rseat = Stick_Seated(e);
+};
 float(entity target, vector origin, vector grip, vector dir, float len, float w) Stick_Body =
 {
-	return Stick_BodyAt(origin, target.v_angle_y, target.mins, target.maxs, grip, dir, len, w, Stick_Seated(target));
+	Stick_HistNow(target, origin);
+	return Stick_BodyHit(grip, dir, len, w);
 };
 
 // P2501 lag compensation. Each player's last STICK_HIST movement ticks (the pose stream's clock, sv_pose.qc),
@@ -173,14 +237,13 @@ float(entity target, vector origin, vector grip, vector dir, float len, float w)
 #define STICK_VIEWS 8             // cl_weapon.qc WP_SwingReport's nearest
 float stick_ht[QP_NET_SLOTS * STICK_HIST], stick_hw[QP_NET_SLOTS * STICK_HIST];   // tick + 1; Stick_HistKey
 vector stick_ho[QP_NET_SLOTS * STICK_HIST], stick_hb[QP_NET_SLOTS * STICK_HIST];   // origin; [yaw, mins_z, maxs_z]
+vector stick_hp[QP_NET_SLOTS * STICK_HIST], stick_hn[QP_NET_SLOTS * STICK_HIST];   // P2540: Stick_PoseNow, hp_n
+vector stick_hs[QP_NET_SLOTS * STICK_HIST];                                         // P2540: Stick_SwingNow
 float stick_vs[QP_NET_SLOTS * STICK_VIEWS], stick_vt[QP_NET_SLOTS * STICK_VIEWS];  // a swinger's report: slot, tick mod 65536
 .float stick_vn, stick_vat;         // its length and arrival time
 .float stick_rtick, stick_rtime;    // the last tick recorded and when
 .float stick_vmax;                  // the newest snapshot the client has acked (a false old ack cannot age its view)
 .float stick_holds;                 // packets recorded while held (dizzy, frozen): QC moved it, its ticks stood still
-vector stick_rorg;
-float stick_ryaw, stick_rlow, stick_rtop, stick_tr;
-
 // Changes at every warp, portal crossing and held packet: a rewind never reaches back past one.
 float(entity e) Stick_HistKey = { return e.btl_warps + e.run_portalx + e.stick_holds; };
 
@@ -188,19 +251,23 @@ float(entity e) Stick_HistKey = { return e.btl_warps + e.run_portalx + e.stick_h
 void(entity e) Stick_Record =
 {
 	local float k, b, t, n, w;
-	local vector o0;
+	local vector o0, p0, p1;
 	b = num_for_edict(e) - 1;
 	if (b < 0 || b >= QP_NET_SLOTS || !(e.run_movetick >= 0 && e.run_movetick < 16000000) || e.stick_rtick < 0) return;
 	n = e.run_movetick - e.stick_rtick;
 	// input_servertime is the last command run's, maybe another client's when every command of this packet was dropped
 	if (n) if (clienttype(e) == CLIENTTYPE_REAL) if (input_servertime > e.stick_vmax || e.stick_vmax > time) e.stick_vmax = input_servertime;
 	if (e.run_pmhold) e.stick_holds = (e.stick_holds + 1) % 65536;
+	Stick_PoseStep(e);
+	if (n > 0) if (n <= 8) e.hp_gap += (n - e.hp_gap) * 0.1;        // ticks a packet: Stick_SwingLead
 	b *= STICK_HIST;
 	w = Stick_HistKey(e);
 	k = b + (e.stick_rtick % STICK_HIST);
 	if (n > 1) if (n <= 32) if (stick_ht[k] == e.stick_rtick + 1) if (stick_hw[k] == w)
 	{
 		o0 = stick_ho[k];
+		p0 = stick_hp[k];
+		p1 = Stick_PoseNow(e);
 		for (t = 1; t < n; t += 1)
 		{
 			k = b + ((e.stick_rtick + t) % STICK_HIST);
@@ -208,6 +275,7 @@ void(entity e) Stick_Record =
 			stick_hw[k] = w;
 			stick_ho[k] = o0 + (e.origin - o0) * (t / n);
 			stick_hb[k] = [e.v_angle_y, e.mins_z, e.maxs_z];
+			stick_hp[k] = p0 + (p1 - p0) * (t / n); stick_hn[k] = e.hp_n; stick_hs[k] = Stick_SwingNow(e);
 		}
 	}
 	k = b + (e.run_movetick % STICK_HIST);
@@ -215,11 +283,12 @@ void(entity e) Stick_Record =
 	stick_hw[k] = w;
 	stick_ho[k] = e.origin;
 	stick_hb[k] = [e.v_angle_y, e.mins_z, e.maxs_z];
+	stick_hp[k] = Stick_PoseNow(e); stick_hn[k] = e.hp_n; stick_hs[k] = Stick_SwingNow(e);
 	e.stick_rtick = e.run_movetick;
 	e.stick_rtime = time;
 };
 
-// The pose at a (fractional) tick into stick_r*; FALSE (test the current pose) when it is not recorded, is from
+// The pose at a (fractional) tick into stick_r* (P2540: with its hit pose); FALSE (test the current pose) when it is not recorded, is from
 // before a warp, portal crossing or hold (Source stops at a teleport), or the target is held now.
 float(entity e, float tick) Stick_HistAt =
 {
@@ -236,6 +305,15 @@ float(entity e, float tick) Stick_HistAt =
 	h0 = stick_hb[k0];
 	stick_rorg = stick_ho[k0];
 	stick_ryaw = h0_x; stick_rlow = h0_y; stick_rtop = h0_z;
+	stick_rmn = [e.mins_x, e.mins_y, h0_y]; stick_rmx = [e.maxs_x, e.maxs_y, h0_z];
+	stick_rpose = stick_hp[k0]; stick_rn = stick_hn[k0]; stick_rswing = stick_hs[k0];
+	if (stick_rswing_y > 0) stick_rswing_y += Stick_SwingLead(e);
+	else if (stick_rswing_x) if (e.stick_start)
+	{	// a tick recorded at rest just before its swing: the viewer already draws the swing that far
+		f = e.stick_rtime - (e.stick_rtick - t0) * Stick_Tick() + Stick_SwingLead(e) - e.stick_start;
+		if (f > 0) if (f < STICK_SWING) stick_rswing = [stick_rswing_x, f, e.stick_alt];
+	}
+	stick_rseat = Stick_Seated(e);
 	f = tick - t0;
 	k1 = b * STICK_HIST + ((t0 + 1) % STICK_HIST);
 	if (f > 0) if (stick_ht[k1] == t0 + 2) if (stick_hw[k1] == stick_hw[k0]) stick_rorg += (stick_ho[k1] - stick_rorg) * f;
@@ -434,7 +512,7 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 		target = stick_target[i];
 		hit = STICK_MISS;
 		if (stick_tbase[i] != STICK_NOBASE) if (Stick_HistAt(target, stick_tbase[i] + age / stick_tr))
-			hit = Stick_BodyAt(stick_rorg, stick_ryaw, [target.mins_x, target.mins_y, stick_rlow], [target.maxs_x, target.maxs_y, stick_rtop], grip, dir, len, p.weapon, Stick_Seated(target));
+			hit = Stick_BodyHit(grip, dir, len, p.weapon);
 		else stick_tbase[i] = STICK_NOBASE;
 		if (stick_tbase[i] == STICK_NOBASE)
 		{

@@ -135,17 +135,36 @@ float(float duck) HB_Hull =
 	return h;
 };
 
-// A player's hull and the bat's body capsules, as Stick_Body builds them (sv_stick.qc Stick_BodyAt, P2512:
-// change both); seat: a dizzy body sat on the floor.
-void(vector org, float duck, float yaw, vector col, float seat) HB_Player =
+// P2540: a capsule from a to b (a sphere when they meet), Stick_Segment's shape.
+void(vector a, vector b, float r, vector col) HB_Segment =
+{
+	local vector ax, u, v;
+	ax = b - a;
+	if (ax * ax < 0.0001)
+	{
+		HB_Circle(a, '1 0 0', '0 1 0', r, col, 12); HB_Circle(a, '1 0 0', '0 0 1', r, col, 12); HB_Circle(a, '0 1 0', '0 0 1', r, col, 12);
+		return;
+	}
+	ax = normalize(ax);
+	u = crossproduct(ax, fabs(ax_z) < 0.9 ? '0 0 1' : '1 0 0');
+	u = normalize(u);
+	v = crossproduct(ax, u);
+	HB_Circle(a, u, v, r, col, 10); HB_Circle(b, u, v, r, col, 10);
+	HB_Arc(a, u, -ax, r, col, 5, 0, 3.1416); HB_Arc(a, v, -ax, r, col, 5, 0, 3.1416);
+	HB_Arc(b, u, ax, r, col, 5, 0, 3.1416); HB_Arc(b, v, ax, r, col, 5, 0, 3.1416);
+	HB_Line(a + u * r, b + u * r, col); HB_Line(a - u * r, b - u * r, col);
+	HB_Line(a + v * r, b + v * r, col); HB_Line(a - v * r, b - v * r, col);
+};
+
+// A player's hull and the stick's body pieces as sv_stick.qc Stick_BodyHit tests them; seat: a dizzy body sat
+// on the floor (P2512, change both). P2540: pose = [air, ride, pitch], n the ramp, swing [stick, age, alt].
+void(vector org, float duck, float yaw, vector col, float seat, vector pose, vector n, vector swing) HB_Player =
 {
 	local vector mn, mx, mid, side, fw;
-	local float h, s, z, low, i;
+	local float h, low, i;
 	h = HB_Hull(duck);
 	mn = hb_mn; mx = hb_mx;
 	HB_Box(org + mn, org + mx, col);
-	s = min(1.16, h / 62);
-	z = org_z + mx_z;
 	low = org_z + mn_z;
 	mid = org + (mn + mx) * 0.5;
 	makevectors([0, yaw, 0]);
@@ -162,13 +181,24 @@ void(vector org, float duck, float yaw, vector col, float seat) HB_Player =
 		}
 		return;
 	}
-	HB_Capsule([mid_x, mid_y, z - s], 0, 7, '1 0.85 0.2');
-	HB_Capsule([mid_x, mid_y, z - 31 * s], 15 * s, 10, '1 0.85 0.2');
-	for (i = -1; i <= 1; i += 2)
+	HP_Joints(pose, n, yaw, swing, h);
+	HP_Place([org_x, org_y, low], yaw, pose_x);
+	for (i = 0; i < HP_PIECES; i += 1)
 	{
-		HB_Capsule([mid_x, mid_y, z - 33 * s] + side * (12.5 * i), 18 * s, 5, '1 0.85 0.2');
-		HB_Capsule([mid_x, mid_y, low + 4] + side * (5 * i), 24 * s, 5, '1 0.85 0.2');
+		HP_Piece(i);
+		HB_Segment(hp_a, hp_b, hp_r, '1 0.85 0.2');
 	}
+};
+
+// P2540: a drawn body's hit pose inputs, as the server steps them (sv_stick.qc Stick_PoseNow, Stick_SwingNow).
+vector(entity e, float pitch) HB_PoseOf = { return e ? [e.rm_air, e.rm_carve, pitch] : '1 0 0'; };
+vector(entity e) HB_SwingOf =
+{
+	local float age;
+	if (!e || !Stick_IsWeapon(e.rm_held)) return '0 0 0';
+	age = (e.qp_weapon == e.rm_held && e.qp_shotat) ? cltime - e.qp_shotat : 0;
+	if (age < 0 || age >= STICK_SWING) age = 0;
+	return [e.rm_held, age, e.rm_alt];
 };
 
 void() HB_Draw3D =
@@ -189,13 +219,15 @@ void() HB_Draw3D =
 			if (btl_on) if (!Battle_TeamOf(me)) continue;
 			d = getproperty(VF_CL_VIEWANGLES);
 			HB_Player(pmove_org, Battle_MeDucked(), d_y,
-			          btl_on ? Battle_Ink(Battle_TeamOf(me)) : '0.9 0.9 0.9', Battle_DizzyLeft(me) > 0.15 && pmove_onground);
+			          btl_on ? Battle_Ink(Battle_TeamOf(me)) : '0.9 0.9 0.9', Battle_DizzyLeft(me) > 0.15 && pmove_onground,
+			          HB_PoseOf(qp_self, d_x), qp_self ? qp_self.rm_plane : '0 0 0', HB_SwingOf(qp_self));
 			continue;
 		}
 		e = Body_Find(i);
 		if (!e) continue;
 		col = btl_on ? Battle_Ink(Battle_TeamOf(i)) : '0.9 0.9 0.9';
-		HB_Player(e.pb_rorg, (e.pb_rfl & PBF_DUCKED) != 0, e.pb_rang_y, col, e.btl_sit > 0.5);
+		HB_Player(e.pb_rorg, (e.pb_rfl & PBF_DUCKED) != 0, e.pb_rang_y, col, e.btl_sit > 0.5,
+		          HB_PoseOf(e, e.pb_rang_x), e.rm_plane, HB_SwingOf(e));
 	}
 	for (k = 0; k < HB_SWEEPS; k += 1)
 	{	// the server's sweeps, fading over 2.5 s (yours in first person 1 s and no rings: it is all round the camera);

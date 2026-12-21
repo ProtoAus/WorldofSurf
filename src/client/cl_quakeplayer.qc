@@ -175,6 +175,7 @@ void() QP_Register =
 	registercommand("ragdoll_status");
 	registercommand("ragdoll_clear");
 	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
+	registercvar("cl_ragdoll_lod", "1", CVAR_ARCHIVE);     // P2541
 	registercvar("cl_ragdoll_gear", "1", CVAR_ARCHIVE);
 	registercvar("cl_legs", "1", CVAR_ARCHIVE);
 	registercvar("cl_ragdoll_oil_thickness", "0.75", CVAR_ARCHIVE);

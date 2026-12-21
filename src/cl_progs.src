@@ -2,6 +2,8 @@
 
 defs/cl_defs.qc
 shared/sh_defs.qc
+shared/sh_hitpose_fit.qc    // P2540: tools/hitpose_fit.py's table
+shared/sh_hitpose.qc        // P2540: the hit pose, shared with cl_hitbox.qc and sv_stick.qc
 shared/sh_streamfile.qc
 shared/sh_trk.qc            // P1378: tracktrain paths, shared with sv_entities.qc
 shared/sh_spin.qc           // P1387: Patch 860 motion, shared with sv_entities.qc

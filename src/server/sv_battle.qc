@@ -500,7 +500,7 @@ entity(entity b, vector a, vector e, float step) Battle_BallBody =
 		dir = e - ra;
 		len = vlen(dir);
 		if (len < 0.01) continue;
-		if (rew) hit = Stick_BodyAt(org, yaw, lo, hi, ra, dir * (1 / len), len, 0, Stick_Seated(t));
+		if (rew) hit = Stick_BodyHit(ra, dir * (1 / len), len, 0);       // P2540: stick_r* from Stick_HistAt(t, tk)
 		else hit = Stick_Body(t, t.origin, ra, dir * (1 / len), len, 0);
 		if (hit < STICK_MISS) if (hit / len < bd) { bd = hit / len; best = t; back = rew ? vlen(t.origin - org) : 0; }
 	}

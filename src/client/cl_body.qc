@@ -194,6 +194,62 @@ vector(vector v) Body_Q32 =
 float(float slot) QP_RemoteHidesBody;
 float(entity modelent, entity body, float slot) PG_SplitBody;
 void(entity b) QP_BodyWatch;    // cl_quakecrash.qc (P2294)
+// P2541: a remote body's pose costs ~30 us of QC a frame (31 bots behind the camera, VK 1080p), seen or not.
+// Off-screen bodies pose at 20 Hz, ones under 100 px tall at 60/30/15 Hz by height, unseen (outside the PVS) at 4 Hz;
+// at least 30 Hz within 1500 u in a live Battle round; every frame through a scope (WP_ScopeView zooms after the bodies
+// are posed). A body that moved 64 u (120 unseen) since its last pose poses now: QP_Pose reseeds its state past 128 u.
+float(entity b, vector feet, float reset) Body_PoseDue =
+{
+	local vector d, fov, size, vo;
+	local float z, tx, ty, ivl, px;
+	if (reset || !b.qp_dtbase || !cvar("cl_ragdoll_lod") || b.qp_burst > 0) return TRUE;
+	if (cltime != b.pb_pvst)
+	{
+		if (vlen(feet - b.qp_prevorg) > 120) return TRUE;
+		ivl = 0.25;
+	}
+	else
+	{
+		if (vlen(feet - b.qp_prevorg) > 64 || WP_IsScoped()) return TRUE;
+		d = getproperty(VF_ANGLES);    // a vector local first: getproperty is float-typed
+		makevectors(d);
+		vo = getproperty(VF_ORIGIN);
+		d = feet + '0 0 32' - vo;
+		z = d * v_forward;
+		size = getproperty(VF_SIZE);
+		fov = getproperty(VF_FOV);      // 0 until the engine applies VF_AFOV at the render, unless set explicitly
+		if (fov_x <= 0 || fov_y <= 0)
+		{	// scr_fov_mode 0 on a wide view: the fov is horizontal
+			fov_x = getproperty(VF_AFOV);
+			if (fov_x <= 0) fov_x = cvar("fov");
+			fov_x = bound(10, fov_x, 170) * (0.5 * 3.141593 / 180);
+			tx = sin(fov_x) / cos(fov_x);
+			ty = tx * size_y / max(1, size_x);
+		}
+		else
+		{
+			fov *= 0.5 * 3.141593 / 180;
+			tx = sin(fov_x) / max(0.01, cos(fov_x));
+			ty = sin(fov_y) / max(0.01, cos(fov_y));
+		}
+		// 1.34 and 100 u: other fov modes see wider, and a limb or a near shadow reaches past the body's centre
+		if (z < -100 || fabs(d * v_right) > z * tx * 1.34 + 100 || fabs(d * v_up) > z * ty * 1.34 + 100) ivl = 0.05;
+		else
+		{
+			px = 72 * size_y / (2 * max(1, z) * ty);    // standing height in pixels
+			if (px >= 100) return TRUE;
+			ivl = px >= 40 ? 1 / 60 : (px >= 16 ? 1 / 30 : 1 / 15);
+		}
+	}
+	// cl_battle.qc Battle_RecFrame keeps the nearest bodies' bones at 30 Hz for the final-knockout replay
+	if (btl_on && qp_ragman && btl_state == BTL_LIVE)
+	{
+		vo = getproperty(VF_ORIGIN);
+		if (vlen(feet - vo) < 1500) ivl = min(ivl, 1 / 30);
+	}
+	return cltime - b.qp_dtbase >= ivl - 0.002;        // a frame's float jitter must not cost one
+};
+
 float() Body_Predraw =
 {
 	local float duck, quake;
@@ -297,8 +353,14 @@ float() Body_Predraw =
 		self.rm_side = ((self.pb_rkeys & FSI_RIGHT) != 0) - ((self.pb_rkeys & FSI_LEFT) != 0);
 		self.rm_riding = (cltime == self.pb_pvst && (self.pb_rfl & PC_RAMP) && !(self.pb_rfl & (PBF_HELD | PBF_NOCLIP)));
 		Battle_SitBlend(self, self.pb_slot - 1, self.pb_rfl & PBF_GROUND);     // P2467: dizzy, seated
-		QP_Pose(self, org, self.pb_rang, !self.rm_tail && (self.pb_rfl & PBF_GROUND), !self.rm_tail && duck == 1,
-		        self.pb_snap || (self.pb_rfl & PBF_HELD), cltime == self.pb_pvst);
+		if (Body_PoseDue(self, org, self.pb_snap || (self.pb_rfl & PBF_HELD)))
+			QP_Pose(self, org, self.pb_rang, !self.rm_tail && (self.pb_rfl & PBF_GROUND), !self.rm_tail && duck == 1,
+			        self.pb_snap || (self.pb_rfl & PBF_HELD), cltime == self.pb_pvst);
+		else
+		{	// P2541: the last pose, carried along
+			setorigin(self, org + [0, 0, 24 * self.scale]);
+			self.angles = [0, self.pb_rang_y, 0];
+		}
 		if (cltime == self.pb_pvst)
 		{
 			RM_ShowProp(self);
