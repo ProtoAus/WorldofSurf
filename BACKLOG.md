@@ -1,5 +1,12 @@
 # BACKLOG.md
 
+## Report follow-ups after P2555-P2557 (21 Dec 2026)
+
+- Prediction: `movement-hold` marks a measured PM_NORMAL / PM_NONE transition, not the cause. Recheck after the Battle Surf mover changes reach players. Compare a held hit with an ordinary round reset; do not suppress either or infer a replay from a missing lobby row. For the early teleports on Ace and Prosurf, capture replay-qualified inputs before changing trigger timing.
+- Materials: verify the active prop skin behind Starlight's missing alpha before changing the HUD or fallback. Lodypreview's four patch failures point to one absent skybox include. Check the source pack rather than treating the patches as four syntax errors. Don't ship guessed artwork.
+- Crash: verify recovery from a real window/surface loss on both platforms; the Linux startup check forced a driver result. A historic native stack without matching binaries and symbols is not a current regression.
+- Network: use a fresh `report net` and matching lobby timing for long read gaps. The client alone cannot distinguish a missed send, receive or paused network read. Frame and prediction timings are separate columns.
+
 ## Battle Surf latency audit after P2539-P2547 (21 Dec 2026)
 - P2544: a whacked ball's targets are rewound by the thrower's view lag (Stick_ViewAge + its drawing delay) for the whole flight; favours the thrower (a victim can be hit where they were, up to STICK_REWIND_MAX). Peer ea57b0's P2540 replaces Stick_BodyAt: that call in Battle_BallBody moves to Stick_BodyHit.
 - P2545: toss and swing are stamped with their click's command tick (btl_e3tick/e0tick from Battle_CommandFrame); client and server can still differ by one 15 ms tick at the window's edge. A click whose command was lost outright reaches the server in a later one.

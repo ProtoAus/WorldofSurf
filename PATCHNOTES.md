@@ -21,6 +21,15 @@
 
 ## next
 
+### P2557 Packed materials on Fruits and Vegetables
+- Textures with accented letters in their names load from the map again. The missing materials report also names the file a broken material depends on when that file is missing.
+
+### P2556 Repeated prediction reports
+- After one prediction report, the next one on the same map could get stuck on your machine. It now goes through the same checks and upload as the first.
+
+### P2555 Vulkan startup fallback
+- If Vulkan loses the game window while starting up, the game can try another video mode or renderer instead of closing.
+
 ### P2550 Impact sounds for bats, sticks and baseballs
 - A bat, stick or lance swung into a wall, and a baseball bouncing off one, now make that surface's Counter-Strike: Source impact sound with its chips, as a bullet does. They leave no bullet hole.
 
