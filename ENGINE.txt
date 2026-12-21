@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2566: avoid revisiting sprites and light glows already outside this view's PVS (client QC only; no engine pin, protocol or qcbuild change).
 # P2500: bat, stick and lance swings drawn on the click (cl_predict_swing), the server's echo taken as that swing (client QC only; no engine pin, protocol or qcbuild change).
 # P2501: melee lag compensation: a swing tests each target at the tick the swinger's screen drew (CSQC sview report, else input_servertime + that client's learned drawing delay), up to 1 s; a warp, not speed, cancels a swing (server and client QC; no engine pin, protocol or qcbuild change).
 # P2491: r_hdr_framebuffer on Vulkan: a nonzero value draws the view through an RGBA16F target, as GL (client engine). No qcbuild change.
@@ -1207,7 +1208,7 @@ commit   717ba32b68bf77f62414c07216a227cf2d4da64b
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2564
-patch    2564
+patch    2566
 # P2564: Vulkan prepares distance fades and linked portal pipelines before the first draw (client engine). No qcbuild change.
 # P2560: func_monitor screens show their point_camera (hl2 plugin: _rt_Camera is the render target base; csprogs cl_monitor.qc renders it). No qcbuild change.
 # P2557: BSP material byte aliases, missing patch includes and dependency scanning (engine and HL2 plugin).

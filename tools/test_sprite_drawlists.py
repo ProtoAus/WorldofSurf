@@ -30,17 +30,24 @@ def main():
     p.add_argument('--pak', type=Path, required=True)
     a = p.parse_args()
     source = (a.source / 'src/client/cl_sprites.qc').read_text(encoding='utf8')
-    helper = function(source, 'Sprite_DrawLists')
+    candidates = function(source, 'Sprite_DrawCandidates')
+    helper = '\n'.join([function(source, 'Sprite_DrawLists'), candidates, function(source, 'Sprite_DrawReject')])
     # Wiring controls: successful adds/reused template slots and every table load invalidate.
     for name in ('Sprite_Add', 'Glow_Add'):
         assert re.search(r'spr_n = spr_n \+ 1;\s+spr_drawdirty = TRUE;', function(source, name)), name
     load = function(source, 'Sprite_LoadForMap')
-    assert re.search(r'spr_n = beam_n = beam_spot_n = 0;\s+spr_drawdirty = TRUE;', load)
+    assert re.search(r'spr_n = beam_n = beam_spot_n = 0;\s+spr_portal_scale = 1;\s+spr_drawdirty = TRUE;', load)
     draw = function(source, 'Sprite_Draw')
-    assert 'if (spr_drawdirty || !spr_drawhead)\n\t\tSprite_DrawLists();' in draw
-    assert draw.index('Sprite_DrawLists();') < draw.index('eye = getproperty(VF_ORIGIN);')
-    assert 'for (i = spr_drawhead[m]; i >= 0; i = spr_drawnext[i])' in draw
-    assert 'for (i = spr_drawhead[SPRMAT_MAX]; i >= 0; i = spr_drawnext[i])' in draw
+    assert 'if (spr_drawdirty || !spr_drawhead)\n\t\tSprite_DrawLists();' in candidates
+    assert draw.index('Sprite_PVSFrame();') < draw.index('Sprite_DrawCandidates();') < draw.index('Sprite_SkyTick(eye);')
+    for slot, guard in [('m', ''), ('SPRMAT_MAX', 'glowmat != "" && ')]:
+        loop = f'for (i = spr_walkhead[{slot}]; {guard}i >= 0; i = spr_walknext[i])'
+        assert loop in draw
+        part = draw.split(loop)[1].split('Sprite_DrawReject(', 1)
+        assert re.search(r'prev = last;\s+last = i;', part[0])
+        assert re.search(r'if \(spr_sky\[i\] != SKY_UNTESTED\)\s+if \(spr_sky\[i\] != SKY_ROOM\)', part[0])
+        assert re.search(r'if \(!spr_pvsok\[i\]\)\s+\{\s+$', part[0])
+        assert re.match(re.escape(slot) + r', i, prev\);\s+last = prev;\s+continue;', part[1])
     constants = '\n'.join(re.findall(r'(?m)^#define (?:SPR_MAX|SPRMAT_MAX|SPRK_GLOW)\s+\d+[^\n]*', source))
     prefix = constants + '''
 #define TRUE 1
@@ -49,6 +56,9 @@ float spr_n, spr_drawdirty;
 float spr_mat[SPR_MAX], spr_kind[SPR_MAX];
 float *spr_drawhead;
 float *spr_drawnext;
+float *spr_walkhead;
+float *spr_walknext;
+float spr_walkepoch, spr_walkgate, spr_walkout, spr_pvsgate, scene_pvs_epoch;
 float checks, failures;
 void(float ok, string label) Check =
 {
@@ -84,6 +94,39 @@ void() Compare =
     }
     Check(visits == spr_n, "each live slot visited exactly once");
 };
+// Compare every surviving link against the unpruned list, including empty batches.
+void(float prune) Working =
+{
+    local float m, i, found, last, prev, seen, lost;
+    seen = lost = 0;
+    Sprite_DrawCandidates();
+    for (m = 0; m <= SPRMAT_MAX; m = m + 1)
+    {
+        last = -1;
+        for (i = spr_walkhead[m]; i >= 0; i = spr_walknext[i])
+        {
+            prev = last;
+            last = i;
+            if (prune == 1 && (i % 5) != 2)
+            {
+                Sprite_DrawReject(m, i, prev);
+                last = prev;
+                continue;
+            }
+        }
+        found = spr_walkhead[m];
+        for (i = spr_drawhead[m]; i >= 0; i = spr_drawnext[i])
+        {
+            seen = seen + 1;
+            if (prune && (i % 5) != 2) { lost = lost + 1; continue; }
+            Check(found == i, "survivor in original order");
+            if (found < 0) return;
+            found = spr_walknext[found];
+        }
+        Check(found == -1, "no extra survivors");
+    }
+    Check(seen == spr_n && lost == spr_walkout, "original list intact and rejection count exact");
+};
 void() worldspawn =
 {
     local float i, mode;
@@ -101,10 +144,18 @@ void() worldspawn =
             if (mode == 3) spr_mat[i] = SPRMAT_MAX - 1;
         }
         Compare();
+        spr_drawdirty = TRUE;
+        spr_pvsgate = TRUE;
+        Working(0); Working(1); Working(2);  // reuse without pruning twice
+        scene_pvs_epoch = scene_pvs_epoch + 1;
+        Working(0); Working(1);
+        spr_pvsgate = FALSE; Working(0);
+        spr_pvsgate = TRUE; Working(0); Working(1);
         // Same-count template slot reuse, including material<->glow changes.
         spr_mat[0] = SPRMAT_MAX - 1; spr_kind[0] = 0;
         spr_mat[SPR_MAX - 1] = -1; spr_kind[SPR_MAX - 1] = SPRK_GLOW;
         spr_mat[511] = 1; spr_kind[511] = 1;
+        spr_drawdirty = TRUE; Working(0);
         Compare();
         // Shrink/reload and append after an empty table must discard old chains.
         spr_n = 1; Compare(); spr_n = 0; Compare();
@@ -172,7 +223,7 @@ void() SpectatorDisconnect = {};
     (out / 'combined.log').write_bytes(logs)
     assert code == 0, ('owned server exit', code)
     results = re.findall(rb'DRAWLIST RESULT checks=(\d+) failures=(\d+)', logs)
-    assert results and all(int(checks) >= 12000 and int(fails) == 0 for checks, fails in results), results
+    assert results and all(int(checks) >= 40000 and int(fails) == 0 for checks, fails in results), results
     assert b'DRAWLIST FAIL' not in logs
     print('Exact QC helper: checks=%s failures=%s; synthetic ordering/lifetime only.' % tuple(x.decode() for x in results[0]))
 

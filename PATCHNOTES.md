@@ -21,6 +21,10 @@
 
 ## next
 
+### P2566 Less work drawing maps with lots of lights
+
+On maps like surf_fairy, the game skips repeated checks for lights and sprites it already knows are out of sight.
+
 ### P2564 Fewer first-run hitches on Vulkan
 
 Vulkan prepares more effects as the map loads, so passing a linked portal or seeing distant walls and foliage fade into view is less likely to interrupt your run.

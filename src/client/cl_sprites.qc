@@ -3457,9 +3457,46 @@ void() Sprite_DrawLists =
 	spr_drawdirty = FALSE;
 };
 
+// P2566: keep the full material lists. A failed P1907 check stays false for the
+// rest of this visibility epoch. Unlink just that slot from the working copy:
+// walking past a light again need not repeat its distance, sky and PVS checks.
+// SKY_UNTESTED and SKY_ROOM never reach the rejection; a tested slot can only
+// become either again on a table rebuild (including template slot reuse).
+float *spr_walkhead;
+float *spr_walknext;
+float spr_walkepoch, spr_walkgate, spr_walkout;
+void() Sprite_DrawCandidates =
+{
+	if (spr_drawdirty || !spr_drawhead)
+		Sprite_DrawLists();
+	else if (spr_walkgate == spr_pvsgate)
+		if (!spr_pvsgate || spr_walkepoch == scene_pvs_epoch)
+			return;
+	if (!spr_walkhead)
+	{
+		spr_walkhead = memalloc(sizeof(float) * (SPRMAT_MAX + 1));
+		spr_walknext = memalloc(sizeof(float) * SPR_MAX);
+	}
+	memcpy(spr_walkhead, spr_drawhead, sizeof(float) * (SPRMAT_MAX + 1));
+	memcpy(spr_walknext, spr_drawnext, sizeof(float) * SPR_MAX);
+	spr_walkepoch = scene_pvs_epoch;
+	spr_walkgate = spr_pvsgate;
+	spr_walkout = 0;
+};
+
+void(float m, float i, float prev) Sprite_DrawReject =
+{
+	// Leave i's successor intact for the loop increment, including consecutive removals.
+	if (prev < 0)
+		spr_walkhead[m] = spr_walknext[i];
+	else
+		spr_walknext[prev] = spr_walknext[i];
+	spr_walkout = spr_walkout + 1;
+};
+
 void() Sprite_Draw =
 {
-	local float  i, m, maxdist, drawn, dbg, mo, orientmode, pvsdraw;
+	local float  i, m, maxdist, drawn, dbg, mo, orientmode, pvsdraw, prev, last;
 	local vector eye, fwd, vright, vpright, vpup, r, u, dd;
 	local vector a, b, c, d, side, mid;
 	local float  flags, glare, useglare, useglare_on, underon, ub;
@@ -3522,12 +3559,11 @@ void() Sprite_Draw =
 	if (!spr_n && !beam_n && !fx_n && !xp_live && !wt_n && !sh_busy && !gib_live && !sv_n)
 		return;
 
-	if (spr_drawdirty || !spr_drawhead)
-		Sprite_DrawLists();
 	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
 	fwd = v_forward;
 	Sprite_PVSFrame();	// P1907
+	Sprite_DrawCandidates();
 	pvsdraw = 0;
 	Sprite_TraceStart();	// P1488
 	if (cvar("vbsp_sprite_skyrays") > 0)
@@ -3639,7 +3675,7 @@ void() Sprite_Draw =
 		              underon, cvar("vbsp_sprite_under_rays"), spr_under_n, spr_utraced));
 		print(sprintf("  behind the sky (vbsp_sprite_skyrays %g): %g skipped last frame\n",
 		              cvar("vbsp_sprite_skyrays"), spr_skyhid));
-		print(sprintf("  outside the PVS (vbsp_sprite_pvs %g, on %g): %g not drawn last frame; %g sky and %g glare visits without rays since load\n",
+		print(sprintf("  outside the PVS (vbsp_sprite_pvs %g, on %g): %g excluded last frame; %g sky and %g glare visits without rays since load\n",
 		              cvar("vbsp_sprite_pvs"), spr_pvsgate, spr_pvsdraw, spr_pvssky, spr_pvsglare));
 		print(Sprite_SkyAxisCensus(eye, fwd));
 		print(sprintf("  lasers (vbsp_lasers %g): %g of %g kept at load as %g beam entries, %g drawn last frame\n",
@@ -3670,9 +3706,7 @@ void() Sprite_Draw =
 	  Materials in the OUTER loop.  Consecutive polygons sharing a shader and
 	  flags do not flush the batch (pr_csqc.c:1671), so walking the sprites in
 	  material order turns bhop_rpg's 862 quads into roughly 30 draw calls
-	  instead of 862.  The cost is sprmat_n passes over the array -- at most 96
-	  times 1024 tests of one float, once per frame, and no work at all for the
-	  ones that do not match.
+	  instead of 862. Walk each material's surviving slots in original order.
 	*/
 	// Reset HERE rather than at the top of the function: the census above has
 	// already printed it, so what it printed is last frame's finished total.
@@ -3712,8 +3746,11 @@ void() Sprite_Draw =
 		else if (orientmode == 1)
 			mo = SPRO_PARALLEL;
 
-		for (i = spr_drawhead[m]; i >= 0; i = spr_drawnext[i])
+		last = -1;
+		for (i = spr_walkhead[m]; i >= 0; i = spr_walknext[i])
 		{
+			prev = last;
+			last = i;
 			if (spr_hide[i])
 				continue;
 			if (skyon && spr_sky[i] == SKY_BEHIND)
@@ -3727,7 +3764,8 @@ void() Sprite_Draw =
 			// Distance and behind-camera, off the precomputed radius.  Same two
 			// tests Zone_Draw uses, and for the same reason: CSQC polygons get
 			// no PVS and no frustum cull from the engine.
-			if (maxdist > 0 && vlen(dd) - spr_rad[i] > maxdist)
+			if (maxdist > 0)
+			if (vlen(dd) - spr_rad[i] > maxdist)
 				continue;
 			if (fwd * dd < -spr_rad[i])
 				continue;
@@ -3739,7 +3777,8 @@ void() Sprite_Draw =
 					Sprite_PVSRenew(i);
 				if (!spr_pvsok[i])
 				{
-					pvsdraw = pvsdraw + 1;
+					Sprite_DrawReject(m, i, prev);
+					last = prev;
 					continue;
 				}
 			}
@@ -3925,8 +3964,11 @@ void() Sprite_Draw =
 		glowmat = fallback_checked ? fallback : Sprite_GlowFallback();
 	if (dbg && spr_drawhead[SPRMAT_MAX] >= 0)
 		print(sprintf("vbsp_sprite_debug: env_lightglow drawing with %s\n", glowmat));
-	for (i = spr_drawhead[SPRMAT_MAX]; glowmat != "" && i >= 0; i = spr_drawnext[i])
+	last = -1;
+	for (i = spr_walkhead[SPRMAT_MAX]; glowmat != "" && i >= 0; i = spr_walknext[i])
 	{
+		prev = last;
+		last = i;
 		if (skyon && spr_sky[i] == SKY_BEHIND)
 		{
 			skyhid = skyhid + 1;
@@ -3940,7 +3982,8 @@ void() Sprite_Draw =
 				Sprite_PVSRenew(i);
 			if (!spr_pvsok[i])
 			{
-				pvsdraw = pvsdraw + 1;
+				Sprite_DrawReject(SPRMAT_MAX, i, prev);
+				last = prev;
 				continue;
 			}
 		}
@@ -4107,7 +4150,8 @@ void() Sprite_Draw =
 		mid = (beam_org[i] + beam_end[i]) * 0.5;
 		dd = mid - eye;
 
-		if (maxdist > 0 && vlen(dd) - beam_rad[i] > maxdist)
+		if (maxdist > 0)
+		if (vlen(dd) - beam_rad[i] > maxdist)
 			continue;
 		if (fwd * dd < -beam_rad[i])
 			continue;
@@ -4146,7 +4190,7 @@ void() Sprite_Draw =
 		drawn = drawn + 1;
 	}
 	spr_skyhid = skyhid;
-	spr_pvsdraw = pvsdraw;
+	spr_pvsdraw = pvsdraw + spr_walkout;	// beams plus sprites already excluded by this epoch's PVS
 	drawn = drawn + Laser_Draw(eye, fwd, maxdist, skyon);   // P1252: adds its sky skips to spr_skyhid
 	drawn = drawn + Fx_Draw(eye, fwd, maxdist);             // P1430: tesla and env_beam arcs
 	drawn = drawn + Explode_Draw(eye, fwd);                 // P1435
