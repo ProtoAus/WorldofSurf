@@ -905,6 +905,8 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 	local string tex;
 	mode = floor(cvar("cl_ragdoll_blood"));
 	if (mode < 1 || !cvar("vbsp_decals") || !qp_blood_count) return;
+	traceline(point + plane * 4, point - plane * 8, MOVE_NOMONSTERS, world);
+	if (Decal_TraceSky()) return;
 	tangent = velocity - plane * (velocity * plane);
 	speed = vlen(tangent);
 	side = normalize(crossproduct(plane, fabs(plane_z) > 0.95 ? '1 0 0' : '0 0 1'));
@@ -945,7 +947,7 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 		{
 			pos += (along * (0.25 + random() * 0.85) + side * (random() - 0.5) * 1.65) * radius * (1 - 0.43 * thickness);
 			traceline(pos + normal * 12, pos - normal * 10, MOVE_NOMONSTERS, world);
-			if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal * normal < 0.85) continue;
+			if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal * normal < 0.85 || Decal_TraceSky()) continue;
 			pos = trace_endpos;
 			roll = (random() - 0.5) * 1.6;
 			decalaxis = normalize(side * cos(roll) + along * sin(roll));

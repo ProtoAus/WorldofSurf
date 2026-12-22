@@ -21,6 +21,14 @@
 
 ## next
 
+### P2619 Battle Surf and Bomb Surf fixes
+
+- On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the second jail cell's door is gone too, so both cells are always open.
+- Your bat no longer swings by itself when you respawn or when the spectator camera moves to another player. A button you were already holding has to be let go first. Knives and guns stay idle on a camera change instead of being drawn again.
+- When everyone leaves a Battle Surf or Bomb Surf lobby, the score goes back to 0 - 0 and the map reloads fresh. An empty lobby also reloads every 2 hours.
+- Ragdolls and their marks are cleared at the start of every round.
+- Blood, oil and scorch marks no longer appear on the sky.
+
 ## 0.2.5 2026-12-22
 
 ### P2617 Map list refreshes wait for the menu

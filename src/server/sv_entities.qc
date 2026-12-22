@@ -15465,11 +15465,11 @@ void() SV_SpawnGenDoor =
 float(string m) Battle_MapKind;
 float() SV_BattleDropDoor =
 {
-	if (strcmp(mapname, "surf_greatriver_xtreme_v4") || strcmp(self.classname, "func_door") || strcmp(self.model, "*139") ||
-	    strcmp(substring(self.targetname, 0, 5), "Jailt"))
-		return FALSE;
+	if (strcmp(mapname, "surf_greatriver_xtreme_v4") || strcmp(self.classname, "func_door") ||
+	    (strcmp(self.model, "*139") && strcmp(self.model, "*8")) || strcmp(substring(self.targetname, 0, 5), "Jailt"))
+		return FALSE;       // P2593 Jailtuer1 (*139); Lex 23 Dec: Jailtuer2 (*8) too
 	if (!Battle_MapKind(mapname)) return FALSE;
-	print(sprintf("battle: %s %s %s removed (P2593)\n", mapname, self.classname, self.model));
+	print(sprintf("battle: %s %s %s %s removed\n", mapname, self.classname, self.model, self.targetname));
 	return TRUE;
 };
 

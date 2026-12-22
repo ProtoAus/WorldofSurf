@@ -111,7 +111,11 @@ void(float ev) Battle_Event =
 	if (ev == BTL_EV_ROUND)
 	{
 		btl_evstate = a; btl_evat = cltime; btl_evwin = c;
-		if (a == BTL_FREEZE) { btl_kov = 0; btl_lastdigit = 0; btl_mykoat = 0; Battle_LocalBallsClear(); Battle_RecReset(); }
+		if (a == BTL_FREEZE)
+		{
+			btl_kov = 0; btl_lastdigit = 0; btl_mykoat = 0; Battle_LocalBallsClear(); Battle_RecReset();
+			QP_ClearAftermath();    // Lex 23 Dec: last round's ragdolls, their decals and your knockout camera go
+		}
 		if (a == BTL_LIVE) localsound("ftesurf/board_bell.wav");
 		if (a == BTL_END) localsound("ftesurf/board_dong.wav");
 		return;

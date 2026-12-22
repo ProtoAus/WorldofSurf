@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2619 — Battle Surf quick fixes (next lobby update)
+
+- On greatriver in Battle Surf, both jail cells should be open with no doors.
+- Get knocked out holding mouse1, spectate in first person, and come back next round. The bat should not swing until you click again. Switch spectator cameras to someone holding a knife: it should not play the draw.
+- Leave an empty Battle Surf lobby and come back a minute later. It should show 0 - 0 on a freshly loaded map.
+- Knock someone into the sky or a skybox wall. There should be no blood or oil on the sky, and last round's ragdolls should be gone when the next round starts.
+
 ## P2616 — Trick Surf HUD and replay bar
 
 - Pick a trick with a recording. Can you spot the next gate while surfing without the route card getting in the way? In `!ttop`, choose **Watch #1**, pause with Jump, drag to a turn, switch camera and slow it down. Check the size at your usual HUD scale. Does Escape give you control back?
@@ -45,7 +52,7 @@
 
 ## P2593 — greatriver's first jail door gone in Battle/Bomb Surf (LIVE on the lobbies 22 Dec 02:10 UTC; client unchanged)
 
-- On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open; the other cell's door (Jailtür2) is unchanged. Should Jailtür2 go too?
+- On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open. Jailtür2 goes too in P2619 (Lex 23 Dec).
 
 ## P2595 / P2589 — local replay lighting (OpenGL, next client)
 

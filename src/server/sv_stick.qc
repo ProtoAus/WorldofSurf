@@ -724,8 +724,9 @@ void(entity p) SV_StickFrame =
 		p.stick_drive = p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
 		return;
 	}
+	if (!p.button0 && !p.button3) p.btl_armup = FALSE;
 	if (Battle_StickFrame(p)) return;   // P2467: right click tosses a ball
-	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3)) return;
+	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3) || p.btl_armup) return;     // cl_weapon.qc wp_armup
 	if (p.stick_view || !Stick_Playing(p)) return;
 	p.vbsp_nextshot = time + STICK_SWING;
 	p.vbsp_weaponmode = FALSE;

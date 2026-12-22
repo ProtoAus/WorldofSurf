@@ -202,6 +202,17 @@ vector(float i) Decal_ProbeDir =
   that produces nothing (the nearest hit was a static prop's hull, which Source never decals) tries the
   next-nearest face with another normal, up to four.
 */
+// Lex 23 Dec (no blood or oil on the skybox): the last trace ended on sky. VBSP sides carry no SURF_SKY; the plugin
+// names them "sky/..." (cl_emit.qc's rain), Source's brushes are tools/toolsskybox; a hull trace stops past CONTENT_SKY.
+string trace_surfacename;       // the engine fills it for a progs that declares it (cl_emit.qc)
+float() Decal_TraceSky =
+{
+	if (trace_fraction >= 1) return FALSE;
+	if (trace_surfaceflags & 4i) return TRUE;
+	if (!strncasecmp(trace_surfacename, "sky", 3) || strstrofs(strtolower(trace_surfacename), "toolsskybox", 0) >= 0) return TRUE;
+	return (pointcontents(trace_endpos - trace_plane_normal * 2) == CONTENT_SKY || pointcontents(trace_endpos + trace_plane_normal * 2) == CONTENT_SKY);
+};
+
 void(vector org, string tex, float size) Decal_Place =
 {
 	local vector dir, n, hit, s, t, t0, t1, t2;

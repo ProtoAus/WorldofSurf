@@ -1291,6 +1291,7 @@ void(entity p) Battle_Arm =
 	p.weapon = p.btl_stick ? FS_WEAPON_STICK : FS_WEAPON_BAT;     // P2538
 	p.weaponframe = p.stick_drive = 0;
 	p.vbsp_nextshot = max(p.vbsp_nextshot, time + 0.2);
+	p.btl_armup = TRUE;             // Lex 23 Dec (a bat swung at every respawn): a button held from before swings nothing
 	if (!p.btl_vw)
 	{	// the bat is the mode: show it (the give command's presentation opt-in)
 		p.btl_vw = TRUE;
@@ -1827,6 +1828,27 @@ void() Battle_OffFrame =
 	localcmd(sprintf("changelevel %s\n", m));
 };
 
+// Lex 23 Dec: an emptied battle lobby starts over at 0 - 0, and once played (or 2 hours up) reloads its map fresh.
+float btl_reloaded;
+void() Battle_EmptyFrame =
+{
+	if (Lobby_PlayerCount() > 0) { btl_emptyat = time; return; }
+	if (time - btl_emptyat < 5) return;
+	if (btl_round || btl_wins1 || btl_wins2)
+	{
+		print(sprintf("battle: empty -- the score %g : %g after %g rounds starts over\n", btl_wins1, btl_wins2, btl_round));
+		btl_round = btl_wins1 = btl_wins2 = 0;
+		if (btl_state != BTL_WAIT) Battle_ToWait();
+		btl_reloaded = -1;          // played since the load: reload
+	}
+	if (btl_reloaded > 0 || time - btl_emptyat < 60 || Tour_Owns() || lobby_map_pending || Vote_Changing()) return;
+	if (btl_reloaded == 0 && time < 7200) return;
+	if (!Lobby_MapNameOK(mapname)) return;
+	btl_reloaded = 1;
+	print(sprintf("battle: empty %.0f s, map up %.0f s -- reloading %s\n", time - btl_emptyat, time, mapname));
+	localcmd(sprintf("changelevel %s\n", mapname));
+};
+
 void() Battle_Frame =
 {
 	local entity p;
@@ -1836,6 +1858,7 @@ void() Battle_Frame =
 	Battle_Latch();
 	btl_tr = bound(0.005, cvar("pm_ticrate"), 0.05);
 	if (!btl_on) { Battle_OffFrame(); return; }
+	if (Lobby_Active()) Battle_EmptyFrame();
 	Battle_Count();
 	if (btl_state == BTL_WAIT)
 	{

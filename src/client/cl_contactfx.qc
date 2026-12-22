@@ -179,7 +179,7 @@ void(float volume, float localview, float knife, float nomark = FALSE) CF_Contac
 	local float i, a, kind, worldface, mark, count, mount;
 	local string texture, prop, surface, sample;
 	local int index;
-	if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal == '0 0 0' || (trace_surfaceflags & 4i)) return;
+	if (trace_fraction >= 1 || trace_startsolid || trace_plane_normal == '0 0 0' || Decal_TraceSky()) return;
 	if (!volume && !cvar("cl_weapon_impacts")) return;
 	p = trace_endpos; n = trace_plane_normal;
 	worldface = trace_ent == world;

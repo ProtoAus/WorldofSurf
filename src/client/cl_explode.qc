@@ -383,7 +383,7 @@ void() Explode_LoadForMap =
 		else if (trace_fraction < 1)
 		{
 			eo = trace_endpos + trace_plane_normal * 24;
-			if (trace_ent == world)
+			if (trace_ent == world && !Decal_TraceSky())
 			{
 				xp_hit[i] = trace_endpos;
 				xp_hn[i] = trace_plane_normal;

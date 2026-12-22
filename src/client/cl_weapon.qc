@@ -30,7 +30,7 @@ float() WP_LocalZoom = { return wp_zoom; };
 
 // Local equip intent is separate from cloud cosmetics and draw visibility.
 // -1 migrates only a saved, enabled account setup; 0 is an explicit Drop.
-float wp_restoreat, wp_explicitchoice, wp_modelmissing;
+float wp_restoreat, wp_explicitchoice, wp_modelmissing, wp_quietat;
 int wp_choiceepoch;
 void() WP_CancelKnifeChoice =
 {
@@ -1177,15 +1177,17 @@ void(float w, float seq) WP_Stick =
 	local float arc, side, lift, turn, load;
 	local vector eye, grip, dir, savef, saver, saveu, angle, handle, shaft;
 	if (w != wp_weapon)
-	{
+	{	// Lex 23 Dec: a respawn or a new camera (the serial another body's) is not a swing
 		WP_OverviewFrame();
 		wp_weapon = w;
 		wp_animat = cltime - STICK_SWING;
+		wp_sequence = seq;
 	}
 	if (seq != wp_sequence)
 	{
 		wp_sequence = seq;
 		if (!(wp_echo && cltime - wp_swingat < WP_SwingWindow())) wp_animat = cltime;     // P2500: else the echo of the swing drawn on the click
+		if (cvar("developer") >= 2) print(sprintf("stick: view swing seq %g echo %g\n", seq, wp_echo));
 		wp_echo = 0;
 		wp_shots += 1;
 	}
@@ -1238,6 +1240,7 @@ void() WP_Frame =
 		if (!VM_IsMirroring() && wp_wasmirror) wp_restorezoom = TRUE;
 		wp_wasmirror = VM_IsMirroring();
 		wp_vmserial = vm_serial;
+		wp_quietat = cltime;        // Lex 23 Dec: a camera change shows the held item idle, not drawn again
 		wp_holdwire = 0;
 		wp_weapon = wp_portalholster = 0;
 		wp_ready = wp_motionvalid = FALSE;
@@ -1365,7 +1368,8 @@ void() WP_Frame =
 			wp_muzzletag = 0;
 			WP_LoadMuzzle(); // CSQC's private model slots are NEGATIVE.
 			WP_InspectSetup();
-			wp_ready = WP_Animate((w == FS_WEAPON_GLOCK) ? "glock_draw" :
+			if (cltime - wp_quietat < 1) wp_ready = WP_Animate(WP_Idle(w), FALSE);
+			else wp_ready = WP_Animate((w == FS_WEAPON_GLOCK) ? "glock_draw" :
 				(w == FS_WEAPON_USP && legacy && WP_Silenced()) ? "draw_silenced" :
 				(w == FS_WEAPON_USP && !legacy && !wp_mode) ? "draw_unsil" : "draw", TRUE);
 		}
@@ -1374,8 +1378,8 @@ void() WP_Frame =
 			wp_legacy_failed = (float)((int)wp_legacy_failed | (int)w);
 			print("Workshop: unsupported Legacy pistol animation/model; showing CS:S instead.\n");
 		}
-		wp_drawing = wp_ready;
-		if (wp_ready) wp_drawstarts = wp_drawstarts + 1;
+		wp_drawing = (wp_ready && cltime - wp_quietat >= 1);
+		if (wp_drawing) wp_drawstarts = wp_drawstarts + 1;
 		wp_zoom = wp_scopepending = 0;
 	}
 	if (!wp_ready)
@@ -1846,7 +1850,7 @@ float() WP_Command =
 // cooldown allows (sv_stick.qc SV_StickFrame), so the same rules here start the first-person bat, the
 // body and the whoosh at once; the server's echo arrives a round trip later and is taken as this swing.
 // No echo within WP_SwingWindow: refused (a lease, a hold), and the swing is taken back.
-float wp_pnext, wp_pweapon;
+float wp_pnext, wp_pweapon, wp_armup;
 float() WP_SwingWindow = { return bound(0.15, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001 + 0.25, 1.2); };
 
 // Which tick of the nearest players this screen draws (sv_stick.qc CSEv_sview_s tests the swing there;
@@ -1890,14 +1894,19 @@ void() WP_SwingInputFrame =
 {
 	local float w, b0, b3, vol;
 	w = getstatf(STAT_ACTIVEWEAPON);
-	if (w != wp_pweapon) { wp_pweapon = w; wp_pnext = max(wp_pnext, cltime + 0.2); }    // sv_player.qc's draw delay
-	if (wp_echo) if (floor(VM_Event() / 8) == wp_swingseq) if (cltime - wp_swingat > WP_SwingWindow()) WP_SwingCancel();
-	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active()) return;
 	b0 = input_buttons & 1;
 	b3 = (input_buttons & 4) != 0;
+	if (w != wp_pweapon) { wp_pweapon = w; wp_pnext = max(wp_pnext, cltime + 0.2); }    // sv_player.qc's draw delay
+	// sv_battle.qc Battle_Arm's btl_armup: armed (a respawn) with a button down swings nothing until it comes up.
+	// Out, the stats can be the watched player's (their bat), so take out, watching and the freeze as unarmed.
+	if (btl_on) if (Spec_Active() || Battle_OutOf(player_localnum) || btl_state == BTL_FREEZE || !Stick_IsWeapon(w)) wp_armup = TRUE;
+	if (!b0 && !b3) wp_armup = FALSE;
+	if (wp_echo) if (floor(VM_Event() / 8) == wp_swingseq) if (cltime - wp_swingat > WP_SwingWindow()) WP_SwingCancel();
+	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active()) return;
 	if (!b0 && !b3) return;
 	if (cltime < wp_pnext || qp_camready || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
 	if (btl_on) if (!btl_bomb) if (b3) if (!b0) if (Battle_AltTosses()) return;    // Battle Surf: a right click tosses (P2504)
+	if (wp_armup) return;
 	if (btl_on) if (Battle_DizzyLeft(player_localnum) > 0 || btl_state == BTL_FREEZE || Battle_OutOf(player_localnum)) return;     // P2539: the server swings none
 	wp_pnext = cltime + STICK_SWING;
 	WP_SwingReport(pmove_org);    // lag compensation, also with cl_predict_swing 0
