@@ -166,7 +166,7 @@ void(vector scr) SW_Draw =
 		return;
 	}
 	c = [scr_x, scr_y, 0] * 0.5;
-	r = min(scr_x, scr_y) * 0.31;
+	r = min(scr_x, scr_y) * 0.27;
 	pick = SW_Pick();
 	span = SW_TAU / sw_size;
 	sui_style_hud(scr);

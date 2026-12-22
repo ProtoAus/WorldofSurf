@@ -21,6 +21,10 @@
 
 ## next
 
+### P2596 Smaller stage wheel
+
+- The stage and bonus wheel is 13% smaller so you can see more of the map. Picking a start takes the same mouse movement as before.
+
 ### P2594 Less work outside Battle Surf
 
 - The game no longer checks every player for Battle Surf's dizzy sound each frame when the mode is off and no sounds are finishing.
