@@ -8,7 +8,7 @@ float(string w) ChatCmd_ServerWord;
 float(string t) ChatCmd_Bare =
 {
 	local string w, tail;
-	local float i, ch, sp, digits;
+	local float i, ch, ch0, sp, digits;
 	sp = strstrofs(t, " ", 0);
 	w = (sp < 0) ? t : substring(t, 0, sp);
 	tail = (sp < 0) ? "" : strtrim(substring(t, sp + 1, strlen(t) - sp - 1));
@@ -19,7 +19,7 @@ float(string t) ChatCmd_Bare =
 		ch = str2chr(tail, i);
 		if (ch < '0' || ch > '9') digits = FALSE;
 	}
-	ch = str2chr(w, 0);
+	ch = ch0 = str2chr(w, 0);
 	if (ch == 'm' || ch == 's' || ch == 'b' || ch == 'r')
 	{
 		for (i = 1; i < strlen(w); i = i + 1)
@@ -27,11 +27,12 @@ float(string t) ChatCmd_Bare =
 			ch = str2chr(w, i);
 			if (ch < '0' || ch > '9') break;
 		}
-		if (i == strlen(w)) return digits && (strlen(w) == 1 || tail == "");
+		// Only stages and bonuses are numbered: "m8" and "r8" are said, not a warp out of a run.
+		if (i == strlen(w)) return (tail == "" && strlen(w) == 1) || ((ch0 == 's' || ch0 == 'b') && digits && (strlen(w) == 1 || tail == ""));
 	}
 	if (strstrofs(" bat stick lance gun ", strcat(" ", w, " "), 0) >= 0) return tail == "";
 	if (!ChatCmd_ServerWord(w)) return FALSE;
-	if (w == "nominate" || w == "spec" || w == "time") return TRUE;
+	if (w == "nominate" || w == "spec") return TRUE;     // not "time": "time flies" is said; "!time name" still looks up
 	if (w == "setstart") return tail == "" || tail == "set" || tail == "clear" || tail == "status";
 	if (w == "trick" && tail == "off") return TRUE;
 	if (w == "tricks" || w == "route") return digits;
