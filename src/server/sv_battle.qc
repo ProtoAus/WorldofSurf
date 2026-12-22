@@ -394,6 +394,15 @@ entity(entity owner, float st, vector org, vector vel) Battle_BallNew =
 	return b;
 };
 
+// P2604: the grenade's template offset puts a baseball inside the wall.
+// Drop it from the chute itself, just like a loose ball, with no attacker.
+void(entity maker) Battle_DispenseBall =
+{
+	if (!btl_on || btl_bomb || !maker || btl_nballs >= BTL_BALLS_CAP) return;
+	if (strcmp(maker.targetname, "deagle1") || strcmp(maker.tpl_maker, "temp1")) return;
+	Battle_BallNew(world, BTL_B_FLY, maker.origin, '0 0 0');
+};
+
 vector(entity o, float age) Battle_TossPos =
 {
 	local vector off;

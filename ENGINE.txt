@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2604: Greatriver's grenade switch drops a baseball in Battle Surf (server QC only; no engine pin, protocol or qcbuild change).
 # P2599: Greatriver battle buttons accept use, swings and baseballs without skipping locks (server QC only; no engine pin, protocol or qcbuild change).
 # P2592: Trick Surf practice (server and menu QC only; no engine pin, protocol or qcbuild change).
 # P2593: surf_greatriver_xtreme_v4's first jail cell door (func_door *139) is removed in Battle/Bomb Surf (server QC only; no engine pin, protocol or qcbuild change).
@@ -1211,7 +1212,7 @@ commit   54dc08f4f4d3861d4ef0c820e501915a69432a21
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2602
-patch    2602
+patch    2604
 # P2602: exact Source shader lighting reuse at identical sample points (HL2 client plugin). No qcbuild change.
 # P2597 landed after P2598: simpler Settings, a General section (menu QC only; no engine pin, protocol or qcbuild change).
 # P2595 after P2598: OpenGL movie material, lighting, fog and contact shading. Keep patch high-water and qcbuild.

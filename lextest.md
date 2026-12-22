@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2604 — Greatriver baseball dispenser (server only)
+
+- In Battle Surf, press or hit the jail grenade switch. A baseball should drop from the chute and bounce down to the floor. Check the pickup feels reachable with the bat and room in your inventory. Try again after about eight seconds. Bomb Surf has no baseball drops.
+
 ## P2599 — Greatriver buttons (server only)
 
 - Battle or Bomb Surf: try F and the bat from your usual jail spots. The first cell stays open; the other door and exit ignore direct hits. Press the vent switches for the remaining cell and the exit. Do the hits feel right from the surf line?

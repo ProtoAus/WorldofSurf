@@ -17039,6 +17039,7 @@ void() SV_HurtTouch =
 	Battle_Hurt(other, self, self.damage);
 };
 
+void(entity maker) Battle_DispenseBall;
 void() SV_OnEntityNoSpawnFunction =
 {
 	local string cn;
@@ -17059,6 +17060,19 @@ void() SV_OnEntityNoSpawnFunction =
 		if (SV_Key2(self.StartDisabled, self.startdisabled)) self.solid = SOLID_NOT;
 		if (SV_DevOn()) dprint(sprintf("battle: %s %s (damage %g) knocks out\n", cn, mdl, self.damage));
 		return;
+	}
+	// P2604: keep Greatriver's named grenade for temp1, not the round's
+	// static pickups. Only the maker's copy dispenses a baseball.
+	if (!strcmp(cn, "weapon_hegrenade"))
+	if (!strcmp(mapname, "surf_greatriver_xtreme_v4") && !strcmp(self.targetname, "weapon"))
+	{
+		if (tpl_built)
+		{
+			Battle_DispenseBall(self.tpl_by);
+			remove(self);
+			return;
+		}
+		if (Battle_MapKind(mapname) == 1) return;
 	}
 	firstseen = SV_CensusAdd(cn);
 	if (SV_ClassPrefix(cn, "weapon_")) Battle_SpotAdd(self.origin, cn == "weapon_awp");     // P2537/P2538: Battle Surf's pickups

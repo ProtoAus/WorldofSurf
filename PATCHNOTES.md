@@ -21,6 +21,10 @@
 
 ## next
 
+### P2604 Greatriver baseball dispenser
+
+- In Battle Surf, press or hit the grenade switch in jail to drop a baseball. Pick it up below the switch. Once the button resets you can use it again.
+
 ### P2602 Less work lighting stationary models
 
 - On maps like Canals, the game can reuse model lighting at the same spot instead of checking the same lights again.
