@@ -534,6 +534,7 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_RUNFILE,     EV_STRING, rec_rec_leaf);
 	clientstat(STAT_FS_RUNID,       EV_STRING, rec_rec_rid);
 	clientstat(STAT_FS_RWARM,       EV_STRING, rwa_stat);          // P1706
+	clientstat(STAT_FS_RWFLOOR,     EV_STRING, rw_floor_event);           // P2614
 
 	/*
 	  BUILD 24: a stage lifted out of a main run, and the four values the client
@@ -625,6 +626,7 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_WOPCUR,         EV_STRING, wop_cur);           // P1238
 	clientstat(STAT_FS_WOPCHAIN,       EV_STRING, wop_chain);         // P1342: exact-C-bound +2/-2/+3/-3
 	clientstat(STAT_FS_WOPCLK,         EV_STRING, wop_clk);           // P1754: those rows' run clocks
+	clientstat(STAT_FS_WOPRANGE,       EV_STRING, wop_range);         // P2614: rapid list navigation
 	clientstat(STAT_FS_SAVEROOT,       EV_STRING, sl_rootstat);
 	clientstat(STAT_FS_SOURCEPHASE,    EV_STRING, svpm_phase_stat);
 	clientstat(STAT_FS_TICKINPUT,      EV_FLOAT, run_tickstat);       // P2280

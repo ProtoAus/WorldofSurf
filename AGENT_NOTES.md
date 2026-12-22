@@ -288,6 +288,12 @@
   sway, the 0.1.90 engine, a synthetic three-stage .rec): FTESurf-worktrees/vidrec-skipfail-20261212-4a/rig.sh, fixture/.
 - A cleanup `pkill -f <path>` whose pattern is in the command itself kills that shell (exit 144, nothing after it ran).
 
+## P2614 testing save-lock and a loaded trail (22 Dec 2026)
+
+- `python tools/test_savelock_burst.py --qcc <fteqcc> --server <fteqw-sv64> --map <local BSP>` uses a temporary dedicated QC VM. A Source BSP needs the matching plugin. It exercises the actual QC helpers, not the renderer, packets, key repeat delivery or timing. Keep the isolated project and local map private.
+- For a cold restore, carry the isolated save folder, including trail.txt, into a NEW dedicated server. A load within the run that wrote the save may keep native samples, so is not that control. `rewind status` must show `on 1` and a pin before grading `rewind key 115`: a clean run asks for confirmation the first time. Compare state.txt of the newly written slot and the actual load, not just the success print. A held load back into the start can be a reset: first prove the seed state is running.
+- R extends D only on long lists, indexed relative to the same cursor. At 15 saves start on 6, take six steps each way under hold at 50 ms spacing. Count the op carries AND check the selected row and acknowledged position. For teleport tests `cmd setpos` starts on receipt, not local dispatch. Add the upstream delay to the drop time and require the trigger fire before the op. Exclude that setup move from the step window. Keep the existing blind `!r` if the teleport could change the destination.
+
 ## P1706 high-ping ops: what they do to test arms (21 Nov 2026, worldofsurf-88)
 
 - New warp ops below WOP_SAVE: WOP_NOCLIPON/OFF 199/198, WOP_RWGO 197, WOP_LOADNOW 196, WOP_GHOSTON/OFF 195/194,

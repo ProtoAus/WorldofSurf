@@ -3850,6 +3850,11 @@ float ss_nopush;                         // a create it is not told of
 void(entity e, float r) SV_SaveSyncGone;
 void(entity e) SV_SaveSyncDelAll;
 
+// P2614: optional companion to a LOAD only. Saves made while browsing
+// must not advance the boundary. Old clients still get the exact L/E grammar.
+.float rw_floor;
+.string rw_floor_event;
+
 // One save/load event out to the client.  See STAT_FS_SLSEQ.
 void(entity e, float op, float id) SV_SaveLocEvent =
 {
@@ -3866,6 +3871,8 @@ void(entity e, float op, float id) SV_SaveLocEvent =
 	if (op == SLOP_LOADED)
 	{
 		duck = ((e.pmove_flags & PMF_DUCKED) != 0);
+		if (e.rw_floor_event != "") strunzone(e.rw_floor_event);
+		e.rw_floor_event = strzone(sprintf("%.0f %.0f", e.rec_sl_slseq, e.rw_floor));
 		// Placement queues posture; pmove_flags still describes the abandoned body.
 		if (e.run_forceduck == FD_DUCK || e.run_forceduck == FD_STAND)
 			duck = (e.run_forceduck == FD_DUCK);
@@ -4433,7 +4440,9 @@ float  rw_statebase;
 // On disconnect: the next player in the slot starts empty.
 void(entity e) SV_RewindReset =
 {
-	e.rw_n = e.rw_head = e.rw_last = e.rw_st = 0;
+	if (e.rw_floor_event != "") strunzone(e.rw_floor_event);
+	e.rw_floor_event = "";
+	e.rw_n = e.rw_head = e.rw_last = e.rw_st = e.rw_floor = 0;
 	e.rw_sn = e.rw_shead = 0;
 	e.rw_playbase = e.rw_playtoken = e.rw_playserial = 0;
 	e.rw_sbkt = -1;
@@ -4524,6 +4533,10 @@ void(entity e) SV_RewindRebase =
 	if (m)
 	if (e.rw_sn > 0)
 		e.rw_sbkt = floor(m[(RW_CAP + (e.rw_shead - 1 + RW_SLOWCAP) % RW_SLOWCAP) * RW_STRIDE] / RW_SLOWEVERY);
+	// A new recorder cannot serve the prefix the client can still see. Keep
+	// this boundary across warm cuts on that recorder, not across run starts.
+	if (!e.rw_n && !e.rw_sn)
+		e.rw_floor = (e.run_t_state == TS_RUNNING) ? t : 0;
 	e.rw_st = e.run_t_state;
 	e.rw_last = t;
 };

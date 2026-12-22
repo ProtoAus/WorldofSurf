@@ -21,6 +21,10 @@
 
 ## next
 
+### P2614 Smoother save-lock switching and rewind saves
+
+Step through nearby saves without waiting for a reply at each one. After loading a save, rewind and press S to keep a point on the trail. If the server no longer has that part of the run, the HUD labels it as untimed practice. Points the server still has can keep their time.
+
 ### P2612 Follow the fastest Trick Surf run
 
 - The first recorded finish replaces the dotted guide with the actual path through the trick. Beat the time to put your line on display for everyone practising it in that lobby.

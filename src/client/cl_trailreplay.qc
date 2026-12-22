@@ -32,7 +32,7 @@ string(string c) Trail_Command =
 	return strcat(c, " ", sprintf("%d", tr_ticket));
 };
 
-void() Trail_RewindPrefix =
+void(float last) Trail_RewindPrefixAt =
 {
 	local float i;
 	Trail_ReplayClear();
@@ -43,8 +43,7 @@ void() Trail_RewindPrefix =
 	tr_rep_end = tr_cur_t;
 	// P1756: the engine copies the rows (a row at a time here was ~20 ms a save at 35k rows); tr_rep_n ends the
 	// copy at the last row at/before tr_rep_end -- rows past tr_rawn are a cut branch's.
-	i = Trail_RawIndex(tr_rep_end);
-	tr_rep_n = (i >= 0 && stof(bufstr_get(tr_raw, i)) <= tr_rep_end) ? i + 1 : 0;
+	tr_rep_n = last + 1;
 	// Review: a cut leaves its old tail in the buffer (only a trim or a file load drops it): when the rows wanted are
 	// under a third of it, copy just those.
 	if (tr_rep_n * 3 >= buf_getsize(tr_raw))
@@ -52,6 +51,13 @@ void() Trail_RewindPrefix =
 	else
 		for (i = 0; i < tr_rep_n; i = i + 1)
 			bufstr_set(tr_rep_raw, i, bufstr_get(tr_raw, i));
+};
+
+void() Trail_RewindPrefix =
+{
+	local float i;
+	i = Trail_RawIndex(tr_cur_t);
+	Trail_RewindPrefixAt((i >= 0 && stof(bufstr_get(tr_raw, i)) <= tr_cur_t) ? i : -1);
 };
 
 void() Trail_ReplayPrefix =

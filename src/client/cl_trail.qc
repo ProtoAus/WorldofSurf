@@ -83,6 +83,7 @@ float  tr_lastt;                // the run clock of the last sample, seconds
 vector tr_lastp;                // ...and where it was
 float  tr_settle;               // cltime a clock-back restart may still drop a stale head
 float  tr_gen;                  // Patch 477: lines opened, so a line is told from one two runs back
+float  tr_loadseq;              // P2614: the load that supplied this line (not a later save)
 // P1006: a stage teleport in a running run no longer opens a new line.  The next
 // sample breaks it, and the line is drawn from that sample's time on.
 float  tr_contbrk;              // the next sample starts a stage: break, and remember its time
@@ -148,7 +149,7 @@ void() Trail_Reset =
 	if (tr_old >= 1)
 		buf_del(tr_old);            // P1899
 	tr_old = tr_oldn = 0;
-	tr_raw = tr_rawn = tr_stitch = tr_slseq = tr_practice = tr_catching = ln_holdslot = 0;
+	tr_raw = tr_rawn = tr_stitch = tr_slseq = tr_loadseq = tr_practice = tr_catching = ln_holdslot = 0;
 	tr_timedgo_ack = tr_saveack = tr_rep_ack = tr_rep_go = 0;
 	Trail_ReplayClear();
 };
@@ -180,6 +181,7 @@ void() Trail_Open =
 	Trail_RawClear();
 	tr_settle = cltime + TR_SETTLE;     // Patch 477: a load can start a line from idle too
 	tr_gen    = tr_gen + 1;
+	tr_loadseq = 0;
 	tr_contbrk = FALSE;
 	tr_stagefrom = 0;
 	tr_on     = TRUE;
@@ -612,6 +614,7 @@ void() Trail_Frame =
 				// P1087: a TAS go restores a tick of this run's own line and its save has no
 				// trail file (STAT_FS_SAVETICKS is the cursor's, not that tick): the clock-back
 				// trim below keeps the line to the restored tick, where it was emptied here.
+				tr_loadseq = sq;
 				loaded = Trail_Load(id, saved);
 				if (!loaded)
 				if (!Trail_TASGo(st) || tr_raw < 1)

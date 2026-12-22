@@ -337,6 +337,11 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 // Optional: old clients/servers keep C and numeric fallbacks; no save/run format change.
 #define STAT_FS_WOPCHAIN 207
 #define WOPCHAIN_MAX 1400
+// P2614: optional R "<exact C>" [clock + nine row fields] in +4,-4,...,+6,-6
+// order. Only whole rows; 62 tokens maximum. C/D stay compatible.
+#define STAT_FS_WOPRANGE 217
+#define STAT_FS_RWFLOOR 218     // P2614: "load-seq first-native-tick"; earlier trail is practice-only
+#define WOP_RANGE_ROWS 6
 // P1754: "K <crc16 of the STAT_FS_WOPCUR string> <its length>" then nine run clocks -- cursor, next, prev, first,
 // last, +2, -2, +3, -3: T a running clock a load resumes at T ticks, -2 - T a finished run's T, -1 none (SV_WarpOpClk).
 #define STAT_FS_WOPCLK 213

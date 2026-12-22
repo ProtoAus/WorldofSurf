@@ -21,6 +21,7 @@
 .string wop_cur;                 // P1238: STAT_FS_WOPCUR, zoned (SV_WarpOpCur)
 .string wop_chain;               // P1342: optional exact-C-bound extra rows, zoned
 .string wop_clk;                 // P1754: STAT_FS_WOPCLK, zoned
+.string wop_range;               // P2614: farther rows, only on lists longer than the D window
 .float  wop_csig, wop_ct;        // ...a cheap signature of what it carries, and when it was last built
 float  wop_live;                 // fs_wop published
 
@@ -551,6 +552,36 @@ float(float base, float cnt, float pos) SV_WarpOpClk =
 	return rec_sl_tick[r];
 };
 
+// P2614: a burst can walk past D before the first answer. Build this only on
+// cursor publication, not per command. Stop before duplicating either side.
+void(entity e, float base, float cnt, float idx) SV_WarpOpRange =
+{
+	local float k, delta, pos;
+	local string s, row;
+	local vector o;
+
+	s = "";
+	if (cnt > 7 && idx >= 1 && idx <= cnt && rec_sl_org)
+	{
+		s = strcat("R \"", e.wop_cur, "\" ");
+		for (k = 0; k < min(WOP_RANGE_ROWS, cnt - 7); k = k + 1)
+		{
+			delta = 4 + floor(k / 2);
+			pos = 1 + (idx - 1 + ((k & 1) ? -delta : delta) + cnt) % cnt;
+			o = SV_WarpOpRow(base + pos - 1);
+			row = strcat(sprintf("%.0f ", SV_WarpOpClk(base, cnt, pos)), SV_WopCurRow(o, wop_rowang, wop_rowvel));
+			if (strlen(s) + strlen(row) > WOPCHAIN_MAX)
+				break;
+			s = strcat(s, row);
+		}
+	}
+	if (strcmp(e.wop_range, s))
+	{
+		if (e.wop_range != "") strunzone(e.wop_range);
+		e.wop_range = (s != "") ? strzone(s) : "";
+	}
+};
+
 float wop_kclk[WOPCLK_ROWS];
 // P1238: STAT_FS_WOPCUR, rebuilt after the rows.  The sprintfs run only when the signature moves, or
 // once a second so a signature that collided cannot leave the string stale for longer.
@@ -632,6 +663,7 @@ void(entity e) SV_WarpOpCur =
 		if (e.wop_clk != "") strunzone(e.wop_clk);
 		e.wop_clk = strzone(kc);
 	}
+	SV_WarpOpRange(e, base, cnt, idx);
 };
 
 /*

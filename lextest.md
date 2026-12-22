@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2614 — save-lock and rewind on a distant lobby
+
+- Hold load, tap next six times, go back and release on a moving save. Try holding next down too. Does the camera keep up and do you leave at the selected speed? Hit a fail teleport and immediately load or `!r`. If you still see a jump, please note the map, ping and keys and send the F6 report.
+- Reconnect, load a timed save and open rewind (confirm if asked). Scrub back before the load. When the HUD says sampled practice, press S, then load that new save. Check position, crouch and speed. A point after the load, or an earlier point still held by the server, should retain its time. ESC on a running attempt should keep the head timed.
+
 ## P2609 — Trick Surf visual guide
 
 - Select `!fish` in Christmas Jungle. Can you tell what to hit from the roof? Are the gently pulsing gold edges and tinted faces readable against snow? Check that a wall covers the guide, turning around leaves an arrow and hits flash green. In `!tricks`, switch Route guide → Boxes only → Guide off. Does the dotted preview help or get in your way?

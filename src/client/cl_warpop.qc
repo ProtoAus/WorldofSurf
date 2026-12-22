@@ -43,6 +43,23 @@ float(float seq) Noclip_PredTarget;
 
 #define WOP_RING 64                 // a slot is held 64 commands past its answer: room for a held key
 float  *wop_seq;                // the command it rode; -1 queued; 0 free
+// P2614: both prediction hooks used to scan 64 slots for every piece of
+// every unacked command, even between saves. Index only carried commands;
+// check the full sequence against the ring (slots can expire or be reused).
+#define WOP_LOOKUP 128
+float wop_lookup[WOP_LOOKUP], wop_latest;
+float(float seq) WarpOp_Lookup =
+{
+	local float i;
+	i = wop_lookup[seq & (WOP_LOOKUP - 1)];
+	if (wop_seq[i] == seq) return i;
+	// A later command could have overwritten this bucket. Preserve the
+	// original search for unusually old replays and out-of-order input.
+	if (seq + WOP_LOOKUP <= wop_latest)
+		for (i = 0; i < WOP_RING; i = i + 1)
+			if (wop_seq[i] == seq) return i;
+	return -1;
+};
 float  *wop_op;
 float  *wop_q;                  // queue order while queued
 float  *wop_duck;
@@ -286,7 +303,45 @@ void() WarpOp_Clk =
 	wop_k_ok = TRUE;
 };
 
-void() WarpOp_Cur = { WarpOp_CurC(); WarpOp_Clk(); };
+// P2614: optional outer window. Never combine a new cursor with an older
+// answer (or vice versa), even if the list length and cursor agree again.
+string wop_range_src, wop_range_cur;
+float wop_range_n, wop_range_clk[WOP_RANGE_ROWS];
+vector wop_range_org[WOP_RANGE_ROWS], wop_range_ang[WOP_RANGE_ROWS], wop_range_vel[WOP_RANGE_ROWS];
+void() WarpOp_Range =
+{
+	local float n, b, i, limit;
+	local string s;
+	s = getstats(STAT_FS_WOPRANGE);
+	if (!strcmp(s, wop_range_src))
+		return;
+	if (wop_range_src != "") strunzone(wop_range_src);
+	if (wop_range_cur != "") strunzone(wop_range_cur);
+	wop_range_src = (s != "") ? strzone(s) : "";
+	wop_range_cur = "";
+	wop_range_n = 0;
+	if (s == "" || strlen(s) > WOPCHAIN_MAX)
+		return;
+	n = tokenize(s);
+	if (n < 12 || n > 2 + 10 * WOP_RANGE_ROWS || (n - 2) % 10 || strcmp(argv(0), "R"))
+		return;
+	limit = stof("3.4028234663852886e38");
+	for (i = 2; i < n; i = i + 1)
+		if (!Watch_OwnViewNumber(argv(i), limit))
+			return;
+	wop_range_cur = strzone(argv(1));
+	wop_range_n = (n - 2) / 10;
+	for (i = 0; i < wop_range_n; i = i + 1)
+	{
+		b = 2 + 10 * i;
+		wop_range_clk[i] = stof(argv(b));
+		wop_range_org[i] = [stof(argv(b+1)), stof(argv(b+2)), stof(argv(b+3))];
+		wop_range_ang[i] = [stof(argv(b+4)), stof(argv(b+5)), stof(argv(b+6))];
+		wop_range_vel[i] = [stof(argv(b+7)), stof(argv(b+8)), stof(argv(b+9))];
+	}
+};
+
+void() WarpOp_Cur = { WarpOp_CurC(); WarpOp_Clk(); WarpOp_Range(); };
 // Row r's resumed clock (-1 none/unknown) and stored clock (0 none, -1 unknown), into wop_tgclk / wop_tgstore.
 void(float r) WarpOp_KRow =
 {
@@ -567,7 +622,7 @@ float(float op) WarpOp_Row =
 // The published row at list position idx for the window around cursor i0 (cnt rows) into wop_tg*.
 float(float idx, float i0, float cnt) WarpOp_RowAt =
 {
-	local float b;
+	local float b, v;
 
 	wop_tgclk = wop_tgstore = -1;
 	if (idx == i0 && wop_c_ok)
@@ -604,6 +659,18 @@ float(float idx, float i0, float cnt) WarpOp_RowAt =
 				wop_tgang = wop_x_ang[b];
 				wop_tgvel = wop_x_vel[b];
 				WarpOp_KRow(5 + b);                             // the D rows are this C's (WarpOp_Cur)
+				return (wop_tgorg != '0 0 0');
+			}
+		if (wop_range_n && !strcmp(wop_range_cur, wop_c_src))
+		for (b = 0; b < wop_range_n; b = b + 1)
+			if (idx == WarpOp_Offset(i0, cnt, (4 + floor(b / 2)) * ((b & 1) ? -1 : 1)))
+			{
+				wop_tgorg = wop_range_org[b];
+				wop_tgang = wop_range_ang[b];
+				wop_tgvel = wop_range_vel[b];
+				v = wop_range_clk[b];
+				wop_tgclk = (v >= 0) ? v : -1;
+				wop_tgstore = (v >= 0) ? v : ((v <= -2) ? -2 - v : 0);
 				return (wop_tgorg != '0 0 0');
 			}
 		return FALSE;
@@ -1237,9 +1304,29 @@ void() WarpOp_SaveFrame =
   Patch 759: 3/4/5/6 at one command -- SV_SaveLocStep/First/Last.  Every press is
   sent at once, in order; it is predicted when its row (WarpOp_Row) is published
   and the server's bucket has a charge, else blind.  A key's auto-repeat (rep)
-  waits for the last step's answer and is dropped rather than sent blind.
+  can walk known rows without paying an RTT per step; never queue a repeat
+  behind a blind/refused move, past four outstanding steps, or at an unknown row.
   FALSE: send the stringcmd.
 */
+float() WarpOp_RepeatBlocked =
+{
+	local float i, n, op;
+	n = 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+	{
+		op = wop_op[i];
+		if (op != WOP_LOAD && op != WOP_LOADNOW && (op < WOP_NEXT || op > WOP_LAST))
+			continue;
+		if (!WarpOp_Unanswered(i))
+			continue;
+		if (wop_blind[i])
+			return TRUE;
+		if (op >= WOP_NEXT && op <= WOP_LAST)
+			n = n + 1;
+	}
+	return n >= 4;
+};
+
 float(float op, float rep) WarpOp_Step =
 {
 	local float blind, charged;
@@ -1253,7 +1340,7 @@ float(float op, float rep) WarpOp_Step =
 	if (getstatf(STAT_FS_SAVECOUNT) < 1 || getstatf(STAT_FS_SAVEINDEX) < 1)
 		return FALSE;
 	if (rep)
-	if (WarpOp_Pending(WOPP_LIST))
+	if (WarpOp_RepeatBlocked())
 		return TRUE;
 	blind = WarpOp_Row(op) ? 0 : WOPB_BLIND;
 	if (rep && blind)
@@ -1431,6 +1518,7 @@ void() WarpOp_PracticeReturnCancel =
 	if (wop_seq)
 		for (i = 0; i < WOP_RING; i = i + 1)
 			wop_seq[i] = 0;
+	wop_latest = 0;
 	wop_qn = wop_loadseq = wop_loadackat = wop_relseq = wop_relat = 0;
 	wop_resetq = wop_resetseq = wop_resetat = 0;
 	wop_rellast = wop_loadlast = 0;
@@ -1706,6 +1794,8 @@ void() WarpOp_InputFrame =
 	if (best < 0)
 		return;
 	wop_seq[best] = clientcommandframe;
+	wop_lookup[clientcommandframe & (WOP_LOOKUP - 1)] = best;
+	wop_latest = max(wop_latest, clientcommandframe);
 	if (wop_resetq && wop_q[best] == wop_resetq)
 		wop_resetseq = clientcommandframe;
 	input_impulse = wop_op[best];
@@ -1756,7 +1846,8 @@ void() WarpOp_InputFrame =
 		// scoreboard ping is only as fresh as its last `pings` request).
 		wop_savelag = (clientcommandframe - servercommandframe) / max(cvar("cl_netfps"), 10);
 	}
-	dprint(sprintf("warpop: %g on command %g\n", wop_op[best], clientcommandframe));
+	dprint(sprintf("warpop: %g on command %g%s\n", wop_op[best], clientcommandframe,
+	               wop_blind[best] ? " blind" : ""));
 	// P1238: blind, and the cursor stats the prediction read (they can arrive in different packets).
 	PE_Note(sprintf("warpop %g on command %g%s ack %g save %g of %g", wop_op[best], clientcommandframe,
 	                wop_blind[best] ? " blind" : "", WarpOp_Ack(), WarpOp_Idx(), WarpOp_Cnt()));
@@ -1958,12 +2049,11 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 	if (!seat)
 	if (offset == 0)
 	if (wop_seq)
-		for (i = 0; i < WOP_RING; i = i + 1)
-			if (wop_seq[i] == seq)
-			{
-				WarpOp_Apply(wop_op[i], i);
-				break;
-			}
+	{
+		i = WarpOp_Lookup(seq);
+		if (i >= 0)
+			WarpOp_Apply(wop_op[i], i);
+	}
 	// P1706: what WarpOp_Noclip reads to choose on or off: the newest command's movetype after its ops.
 	if (!seat)
 	if (seq >= wop_pmt_seq || cltime - wop_pmt_t > 0.5 || cltime < wop_pmt_t)
@@ -2025,25 +2115,22 @@ void(float seat, float seq) WarpOp_PostMove =
 	wop_pmduck = (fabs(h - wop_hd) < 0.5) ? 1 : ((fabs(h - wop_hs) < 0.5) ? 0 : -1);
 	if (!wop_seq)
 		return;
-	for (i = 0; i < WOP_RING; i = i + 1)
-		if (wop_seq[i] == seq)
-		{
-			// P1547: the save's aim is its command's (v_angle at PlayerPreThink), z 0: no turn.
-			if (wop_op[i] == WOP_SAVE)
-			{
-				wop_ang[i] = WarpOp_Round4([predmove_cmdangles_x, predmove_cmdangles_y, 0]);
-				return;
-			}
-			a = wop_ang[i];
-			if (a_z)
-			if (wop_op[i] != WOP_RELEASE)
-			if (checkcommand("predangle_dump") == 1)
-			{
-				predmove_anglesnap = [a_x, a_y, 0];
-				predmove_fixangle = 1;
-			}
-			return;
-		}
+	i = WarpOp_Lookup(seq);
+	if (i < 0) return;
+	// P1547: the save's aim is its command's (v_angle at PlayerPreThink), z 0: no turn.
+	if (wop_op[i] == WOP_SAVE)
+	{
+		wop_ang[i] = WarpOp_Round4([predmove_cmdangles_x, predmove_cmdangles_y, 0]);
+		return;
+	}
+	a = wop_ang[i];
+	if (a_z)
+	if (wop_op[i] != WOP_RELEASE)
+	if (checkcommand("predangle_dump") == 1)
+	{
+		predmove_anglesnap = [a_x, a_y, 0];
+		predmove_fixangle = 1;
+	}
 };
 
 // `say !r` / `!m` / `!s N` / `!b N`, from a bind (CSQC_ChatSay) or the chat box.

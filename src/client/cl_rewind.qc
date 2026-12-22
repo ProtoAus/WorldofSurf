@@ -553,6 +553,28 @@ string() Rewind_At =
 	return sprintf("%g %g %g %g", tk, tr_cur_p_x, tr_cur_p_y, tr_cur_p_z);
 };
 
+// P2614: a cold restore can show more line than the new recorder owns.
+// Use the existing untimed pose route only before that boundary; never turn
+// the rest of a running line (or an exact TAS request) into a placement.
+float() Rewind_PracticeCursor =
+{
+	local string s;
+	local float split, ticks;
+	// ESC from a running attempt resumes the pinned head, not the last
+	// picture sample (which may still be short of the restored tick).
+	if (rw_leave || rw_tas) return FALSE;
+	if (tr_practice) return TRUE;
+	if (tr_tick <= 0 || !tr_loadseq || SaveEvent_Pending() || tr_slseq != SaveEvent_Seq())
+		return FALSE;
+	// Never use the previous load's cutoff, even if the stats split across
+	// packets. This getter can run in a bind: do not tokenize over its argv.
+	s = getstats(STAT_FS_RWFLOOR);
+	split = strstrofs(s, " ", 0);
+	if (split < 1 || stof(s) != tr_loadseq) return FALSE;
+	ticks = stof(substring(s, split + 1, strlen(s) - split - 1));
+	return (ticks > 0 && ticks == floor(ticks) && rint(tr_cur_t / tr_tick) < ticks);
+};
+
 void() Rewind_Save =
 {
 	SaveLoc_Cmd("sl_save");
@@ -599,7 +621,7 @@ void() Rewind_ArmParse =
 
 float() Rewind_OpGoOn =
 {
-	return (cvar("cl_warpop") && serverkey("fs_woprwgo") == "1" && !rw_tas && !tr_practice);
+	return (cvar("cl_warpop") && serverkey("fs_woprwgo") == "1" && !rw_tas && !Rewind_PracticeCursor());
 };
 
 // Browsing, every frame: arm the cursor where it rests (not while a scrub key moves it), at most ten a
@@ -793,11 +815,11 @@ void() Rewind_Go =
 	rec_rp_golines = rec_rp_lines;
 	rw_reqtick = tr_tick;
 	rw_reqticks = (tr_tick > 0) ? rint(tr_cur_t / tr_tick) : 0;
-	rw_go_practice = tr_practice;
+	rw_go_practice = Rewind_PracticeCursor();
 	rw_nativeok = FALSE;
 	Trail_ReplayClear();
 	WarpOp_StringLoad();            // P1706: its load event is not a predicted op's
-	if (tr_practice)
+	if (rw_go_practice)
 	{
 		c = SaveLoc_SaveCommand();
 		SaveLoc_Cmd(strcat("sl_goview", substring(c, 11, strlen(c) - 11)));
@@ -1128,7 +1150,7 @@ string() Rewind_ResumeInfo =
 			Time_TickString(rw_reqticks, rw_reqtick),
 			rw_nativeticks * rw_nativetick - rw_reqticks * rw_reqtick);
 	}
-	if (tr_practice) return "sampled practice cursor -- resume is untimed";
+	if (Rewind_PracticeCursor()) return "sampled practice cursor -- save and resume are untimed";
 	if (tr_tick <= 0) return "sampled request unavailable";
 	return sprintf("sampled request %s -- native resume selects nearest recorded position",
 		Time_TickString(rint(tr_cur_t / tr_tick), tr_tick));
@@ -1181,12 +1203,12 @@ void(vector scr) Rewind_Draw =
 		s = "...";
 	else if (rw_tas)
 		s = sprintf("TAS tick %.0f   arrows: one tick   ENTER: restore, stay paused   unavailable ticks refuse", rw_tickpos);
+	else if (Rewind_PracticeCursor())
+		s = "arrows/strafe binds scrub   ENTER resume sampled practice   S save sampled practice";
 	else if (Rewind_Old() == 2)
 		s = "arrows/strafe binds scrub   too far back: the server keeps about half an hour";
 	else if (Rewind_Old())
 		s = "arrows/strafe binds scrub   ENTER resume   older than two minutes: lands on the nearest second";
-	else if (tr_practice)
-		s = "arrows/strafe binds scrub   ENTER resume sampled practice   S save sampled practice";
 	else
 		s = "arrows/strafe binds scrub   ENTER native resume   S native save";
 	s = strcat("REWIND: ", s, (rw_st0 == TS_RUNNING) ? "   ESC resume where you were" : "   ESC back");
@@ -1492,13 +1514,14 @@ string() SaveLoc_SaveCommand =
 	Trail_ReplayClear();
 	if (rw_on && !rw_cd && !rw_ack)
 	{
-		if (!tr_practice)
+		if (!Rewind_PracticeCursor())
 		{
 			Trail_RewindPrefix();   // also bounds the ended-run practice fallback
 			return strcat("sl_saveat ", Rewind_At());
 		}
-		Trail_CursorState(tr_cur_t);
-		Trail_RewindPrefix();
+		// Line_Add keeps every ln_step-th raw row. Time alone is ambiguous
+		// when two commands share a clock. Cut and pose at this very row.
+		Trail_RewindPrefixAt(Trail_CursorRow(floor(rw_i) * ln_step[tr_live]));
 		return sprintf("sl_saveview %s %s %.6f %.6f %g %g",
 		               sprintf("%.6f %.6f %.6f", tr_cur_p_x, tr_cur_p_y, tr_cur_p_z),
 		               sprintf("%.6f %.6f %.6f", tr_cur_vel_x, tr_cur_vel_y, tr_cur_vel_z),

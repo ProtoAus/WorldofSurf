@@ -194,20 +194,23 @@ float(float t) Trail_RawIndex =
 };
 
 // Authoritative practice-save posture/velocity remains the selected sample.
-void(float t) Trail_CursorState =
+float(float i) Trail_CursorRow =
 {
-	local float i, n;
+	local float n;
 
 	tr_cur_flags = 0;
-	tr_cur_ang = '0 0 0';
-	i = Trail_RawIndex(t);
-	if (i < 0) return;
+	tr_cur_ang = tr_cur_vel = '0 0 0';
+	if (i < 0 || i >= Trail_RawN()) return -1;
 	n = tokenize(bufstr_get(tr_raw, i));
-	if (n != 14 && n != 15) return;
+	if (n != 14 && n != 15) return -1;
 	tr_cur_flags = stof(argv(7));
 	tr_cur_ang = [stof(argv(13)), stof(argv(10)), 0];
 	tr_cur_vel = [stof(argv(4)), stof(argv(5)), stof(argv(6))];
+	return i;
 };
+
+// Time-only consumers take the last equal-clock row, unlike an indexed save.
+void(float t) Trail_CursorState = { Trail_CursorRow(Trail_RawIndex(t)); };
 
 float tr_vis_ok, tr_vis_flags, tr_vis_eref, tr_vis_erefok;
 vector tr_vis_vel, tr_vis_ang;

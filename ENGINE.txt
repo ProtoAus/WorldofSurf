@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2614: save-lock burst prediction and rewind on a restored trail (client and server QC, same engine and qcbuild).
 # P2612: Trick Surf lobby records, lines, ghosts and viewing (paired server/client QC, no engine pin or qcbuild change).
 # P2609: Trick Surf trigger bounds and next-step guide (server/client QC; no engine pin, protocol or qcbuild change).
 # P2607: Ray tracing and LateWarp in Settings (menu QC only; keep patch high-water, engine pin and qcbuild).
@@ -1216,7 +1217,7 @@ commit   675eb600d97be3483b03cd75ebf3dcb72912cdd6
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2611
-patch    2612
+patch    2614
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
 # P2601 after P2606: optional native rope spans and distance shortlist. Keep patch high-water and qcbuild.
