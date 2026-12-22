@@ -21,6 +21,10 @@
 
 ## next
 
+### P2617 Map list refreshes wait for the menu
+
+- A new map list could briefly freeze the game during a run. The browser now waits until you open the menu or disconnect to refresh its catalogues. It keeps your selected map if it's still listed.
+
 ### P2616 Trick Surf uses the demo player controls
 
 - Drag the timeline or change speed while watching a trick. Click the camera button to switch views. Jump pauses or resumes, and starts the run again from the final frame.

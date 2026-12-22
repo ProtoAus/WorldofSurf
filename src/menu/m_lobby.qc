@@ -960,8 +960,7 @@ float()  Lob_JoinUntil  = { return lj_until; };
   saved as it came: each row is rebuilt from fields that each passed their own
   test, and a body that is not this grammar from its first line saves nothing.
 
-  Asked from m_draw at boot and every 60 s after, behind Lob_Poll's consent
-  test (the same disclosure to the same host).
+  Asked at boot and every 60 s in the menu, behind Lob_Poll's consent test.
 ===========================================================================
 */
 #define MDL_FILE     "data/mapdl.net.txt"
@@ -983,7 +982,10 @@ float  mdl_req;                 // 0 when nothing is outstanding
 float  mdl_state;
 float  mdl_rows;                // rows the saved list holds
 float  mdl_bad;                 // rows the reply held that were not kept
+string mdl_pending;             // one bounded reply, owned until the menu can apply it
+float  mdl_pending_len;         // an empty QC string can have a non-zero handle
 
+float() ui_catalogue_active;
 void() ui_maplist_changed;      // m_main.qc: the picker reloads its list
 
 float() Mdl_State = { return mdl_state; };
@@ -1061,7 +1063,7 @@ string(string ln) Mdl_Row =
 		if (argv(14) != "1" && argv(14) != "0") return "";
 		ln = strcat(ln, " ", argv(14));
 	}
-	return strcat(ln, "\n");
+	return ln;                      // buf_writefile supplies the newline
 };
 
 float mdl_next, mdl_sent;
@@ -1095,21 +1097,33 @@ float() Mdl_NetOlder =
 	return (strcmp(a, b) < 0);
 };
 
+void(string body, float len) Mdl_Apply;
 void() Mdl_Ask =
 {
 	local string dir;
 
+	if (mdl_pending_len)
+	{
+		if (!ui_catalogue_active()) return;
+		if (strlen(mdl_pending) == mdl_pending_len)
+			Mdl_Apply(mdl_pending, mdl_pending_len);
+		strunzone(mdl_pending);
+		mdl_pending = "";
+		mdl_pending_len = 0;
+		return;
+	}
 	if (mdl_state == MDLS_ASKED)
 	{
 		// The engine's HTTP client has no timeout. The id stays, so a late reply still lands.
 		if (time - mdl_sent > 10)
 		{
 			mdl_state = MDLS_NONE;
-			print("^5maplist:^7 the directory did not answer in 10 s -- asking again within a minute\n");
+			print("^5maplist:^7 the directory did not answer in 10 s -- will retry in the menu\n");
 		}
 		return;
 	}
 	if (time < mdl_next) return;
+	if (!ui_catalogue_active()) return;
 	if (cvar("rec_terms") < FS_TERMS_ONLINE)
 		return;
 	dir = cvar_string("lobby_dir");
@@ -1133,10 +1147,7 @@ void() Mdl_Refresh = { mdl_next = 0; };
 // From URI_Get_Callback.  TRUE when the id was this request's.
 float(float reqid, float code, string body) Mdl_Reply =
 {
-	local filestream fh;
-	local strbuf keep;
-	local float len, rows, bad, lines, i;
-	local string ln, row, stamp, had;
+	local float len;
 
 	if (!mdl_req)
 		return FALSE;
@@ -1158,6 +1169,24 @@ float(float reqid, float code, string body) Mdl_Reply =
 		return TRUE;
 	}
 
+	// HTTP completes on the main thread. Even checking the stamp searches mounted packs.
+	if (ui_catalogue_active())
+		Mdl_Apply(body, len);
+	else
+	{
+		mdl_pending = strzone(body);
+		mdl_pending_len = len;
+	}
+	return TRUE;
+};
+
+void(string body, float len) Mdl_Apply =
+{
+	local filestream fh;
+	local strbuf keep;
+	local float rows, bad, lines;
+	local string ln, row, stamp, had;
+
 	// The same bytes as last time are the same list: nothing to write or reload --
 	// unless the saved copy is older than the shipped list, which ui_dl_load then
 	// prefers: rewritten, it is the newer again (Patch 781).
@@ -1170,12 +1199,12 @@ float(float reqid, float code, string body) Mdl_Reply =
 		had = fgets(fh);
 		fclose(fh);
 	}
-	if (had == stamp)
+	if (!strcmp(had, stamp))
 	if (!Mdl_NetOlder())
 	{
 		mdl_state = MDLS_SAME;
 		print("^5maplist:^7 the directory's list is the one saved\n");
-		return TRUE;
+		return;
 	}
 
 	/*
@@ -1189,13 +1218,13 @@ float(float reqid, float code, string body) Mdl_Reply =
 	if (fh < 0)
 	{
 		print(strcat("^5maplist:^7 could not write ", MDL_TMP, "\n"));
-		return TRUE;
+		return;
 	}
 	fputs(fh, body);
 	fclose(fh);
 	fh = fopen(MDL_TMP, FILE_READ);
 	if (fh < 0)
-		return TRUE;
+		return;
 	keep = buf_create();
 	rows = bad = lines = 0;
 	fgets(fh);                          // the header, tested above
@@ -1229,26 +1258,24 @@ float(float reqid, float code, string body) Mdl_Reply =
 	{
 		buf_del(keep);
 		print(sprintf("^5maplist:^7 no row of the directory's list could be kept (%g read) -- nothing saved\n", bad));
-		return TRUE;
+		return;
 	}
 	fh = fopen(MDL_FILE, FILE_WRITE);
 	if (fh < 0)
 	{
 		buf_del(keep);
 		print(strcat("^5maplist:^7 could not write ", MDL_FILE, "\n"));
-		return TRUE;
+		return;
 	}
 	fputs(fh, MDL_HEAD);
 	fputs(fh, strcat(stamp, "\n"));
-	for (i = 0; i < rows; i = i + 1)
-		fputs(fh, bufstr_get(keep, i));
+	buf_writefile(fh, keep);
 	fclose(fh);
 	buf_del(keep);
 	mdl_rows = rows;
 	mdl_state = MDLS_SAVED;
 	print(sprintf("^5maplist:^7 saved %g map(s) from the directory, %g row(s) not kept\n", rows, bad));
 	ui_maplist_changed();
-	return TRUE;
 };
 
 /*

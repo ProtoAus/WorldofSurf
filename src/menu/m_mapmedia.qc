@@ -23,6 +23,8 @@
 #define MMM_SLICE     150       // P1116: lines checked a frame (~3 ms); the whole meta table was 55 ms
 
 float mmm_req, mmm_kind, mmm_sent, mmm_done, mmm_took;
+float mmm_deps_due, mmm_pending_len;
+string mmm_pending;
 float mmm_fresh;                // a table was taken: the map list reloads once the menu is open
 float mmm_urls, mmm_urlsok;     // strbuf, rebuilt by every ui_meta_load
 float mmm_pagesz[MMM_MAXPAGES]; // the chosen table's "# atlas P bytes"; 0 = not listed
@@ -236,10 +238,33 @@ void(float kind) Mmm_Get =
 
 // Every frame, beside Mdl_Ask: once a session, after consent.
 void() Mmm_Step;
+void(float took) Mmm_Next;
+void(string body) Mmm_Check;
 float mmm_refresh;
 void() Mmm_RefreshMeta = { mmm_refresh = TRUE; };
-void() Mmm_Ask =
+void(float active) Mmm_Ask =
 {
+	if (mmm_req)
+	{
+		if (time - mmm_sent > 20)
+		{
+			mmm_req = 0;
+			Mmm_Next(FALSE);
+		}
+		return;
+	}
+	if (!active) return;
+	if (mmm_pending_len)
+	{
+		if (strlen(mmm_pending) == mmm_pending_len)
+			Mmm_Check(mmm_pending);
+		else
+			Mmm_Next(FALSE);
+		strunzone(mmm_pending);
+		mmm_pending = "";
+		mmm_pending_len = 0;
+		return;
+	}
 	if (mmm_done)
 	{
 		if (!mmm_refresh || ms_consent < FS_TERMS_ONLINE) return;
@@ -251,26 +276,15 @@ void() Mmm_Ask =
 		Mmm_Step();
 		return;
 	}
-	if (mmm_req)
-	{
-		if (time - mmm_sent > 20)
-		{
-			mmm_req = 0;                // no answer: what was taken stands
-			if (mmm_kind == 1)
-				Mmm_Get(2);
-			if (!mmm_req)
-			{
-				mmm_done = TRUE;
-				mmm_fresh = mmm_took;
-			}
-		}
-		return;
-	}
 	if (ms_consent < FS_TERMS_ONLINE)
 		return;
-	Mmm_Get(1);
+	Mmm_Get(mmm_deps_due ? 2 : 1);
+	mmm_deps_due = FALSE;
 	if (!mmm_req)
+	{
 		mmm_done = TRUE;
+		mmm_fresh = mmm_took;
+	}
 };
 
 // A space-joined line from tokens a..n-1 of the last tokenize.
@@ -445,8 +459,8 @@ void(float took) Mmm_Next =
 	if (took)
 		mmm_took = TRUE;
 	if (mmm_kind == 1)
-		Mmm_Get(2);
-	if (!mmm_req)
+		mmm_deps_due = TRUE;   // even on timeout or error, the next GET waits for an active frame
+	else
 	{
 		mmm_done = TRUE;
 		mmm_fresh = mmm_took;
@@ -479,26 +493,44 @@ void() Mmm_Step =
 	Mmm_Next(took);
 };
 
+void(string body) Mmm_Check =
+{
+	mmm_in = Mmm_Spool(body, (mmm_kind == 1) ? "FTESURF-MAPMETA 1" : "FTESURF-MAPDEPS 1");
+	if (mmm_in < 0)
+	{
+		Mmm_Next(FALSE);
+		return;
+	}
+	fgets(mmm_in);              // the magic line
+	mmm_keep = buf_create();
+	mmm_rows = mmm_lines = mmm_st = mmm_seen = 0;
+	mmm_endn = -1;
+	mmm_job = mmm_kind;         // Mmm_Ask steps it from the next frame
+};
+
 float(float reqid, float code, string body) Mmm_Reply =
 {
+	local float len;
 	if (!mmm_req || reqid != mmm_req)
 		return FALSE;
 	mmm_req = 0;
-	if (code == 0 || code == 200)
+	if (code != 0 && code != 200)
 	{
-		mmm_in = Mmm_Spool(body, (mmm_kind == 1) ? "FTESURF-MAPMETA 1" : "FTESURF-MAPDEPS 1");
-		if (mmm_in >= 0)
+		print(sprintf("^5mapmedia:^7 the Pi answered %g -- the installed tables stand\n", code));
+		Mmm_Next(FALSE);
+	}
+	else if (ui_catalogue_active())
+		Mmm_Check(body);
+	else
+	{
+		len = strlen(body);
+		if (!len || len > MMM_MAXLEN)
+			Mmm_Next(FALSE);
+		else
 		{
-			fgets(mmm_in);              // the magic line
-			mmm_keep = buf_create();
-			mmm_rows = mmm_lines = mmm_st = mmm_seen = 0;
-			mmm_endn = -1;
-			mmm_job = mmm_kind;         // Mmm_Ask steps it from the next frame
-			return TRUE;
+			mmm_pending = strzone(body);
+			mmm_pending_len = len;
 		}
 	}
-	else
-		print(sprintf("^5mapmedia:^7 the Pi answered %g -- the installed tables stand\n", code));
-	Mmm_Next(FALSE);
 	return TRUE;
 };

@@ -34,6 +34,8 @@
 
 // The fetch: once a session, after consent.
 float  mgs_req, mgs_sent, mgs_done, mgs_fresh;
+float  mgs_pending_len;
+string mgs_pending;
 float  mgs_parses, mgs_putat;   // Mgs_Load's parses; the count when the last table was written
 float  mgs_job;                 // a reply is being checked, MGS_SLICE lines a frame
 filestream mgs_in;
@@ -346,9 +348,25 @@ void() Mgs_Step =
 };
 
 // Every frame, beside Mmm_Ask (m_draw): the fetch, its check, and the list's reload.
-void() Mgs_Ask =
+void(string body) Mgs_Check;
+void(float active) Mgs_Ask =
 {
+	if (mgs_req && time - mgs_sent > 20)
+	{
+		mgs_req = 0;            // no answer: the saved catalogue stands
+		mgs_done = TRUE;
+	}
+	if (!active) return;
 	Mgs_ImportTick();
+	if (mgs_pending_len)
+	{
+		if (strlen(mgs_pending) == mgs_pending_len)
+			Mgs_Check(mgs_pending);
+		strunzone(mgs_pending);
+		mgs_pending = "";
+		mgs_pending_len = 0;
+		return;
+	}
 	if (mgs_fresh)
 	{
 		if (!menu_active)
@@ -365,16 +383,7 @@ void() Mgs_Ask =
 		Mgs_Step();
 		return;
 	}
-	if (mgs_req)
-	{
-		if (time - mgs_sent > 20)
-		{
-			mgs_req = 0;            // no answer: the saved catalogue stands
-			mgs_done = TRUE;
-		}
-		return;
-	}
-	if (ms_consent < FS_TERMS_ONLINE)
+	if (mgs_req || ms_consent < FS_TERMS_ONLINE)
 		return;
 	mgs_sent = time;
 	mgs_req = Lob_NextReq();
@@ -389,7 +398,7 @@ void() Mgs_Ask =
 // From URI_Get_Callback.  TRUE when the id was this request's.
 float(float reqid, float code, string body) Mgs_Reply =
 {
-	local filestream fh;
+	local float len;
 	if (!mgs_req || reqid != mgs_req)
 		return FALSE;
 	mgs_req = 0;
@@ -400,23 +409,37 @@ float(float reqid, float code, string body) Mgs_Reply =
 		return TRUE;
 	}
 	// The header line whole; CRLF passes, as every row is rebuilt from its tokens and written with LF.
-	if (strlen(body) > MGS_MAXLEN || strcmp(substring(body, 0, strlen(MGS_HEAD)), MGS_HEAD)
+	len = strlen(body);
+	if (len > MGS_MAXLEN || strcmp(substring(body, 0, strlen(MGS_HEAD)), MGS_HEAD)
 	    || strstrofs("\r\n", substring(body, strlen(MGS_HEAD), 1)) < 0)
 	{
 		print("^5goldsrc:^7 a reply that is not a catalogue -- the saved one stands\n");
 		return TRUE;
 	}
+	if (ui_catalogue_active())
+		Mgs_Check(body);
+	else
+	{
+		mgs_pending = strzone(body);
+		mgs_pending_len = len;
+	}
+	return TRUE;
+};
+
+void(string body) Mgs_Check =
+{
+	local filestream fh;
 	// Through a file: one write, then the engine's line reader (Mdl_Reply's reason).
 	fh = fopen(MGS_TMP, FILE_WRITE);
 	if (fh < 0)
-		return TRUE;
+		return;
 	fputs(fh, body);
 	fclose(fh);
 	mgs_in = fopen(MGS_TMP, FILE_READ);
 	if (mgs_in < 0)
 	{
 		fremove(MGS_TMP);
-		return TRUE;
+		return;
 	}
 	fgets(mgs_in);                              // the header, tested above
 	mgs_keep = buf_create();
@@ -425,7 +448,6 @@ float(float reqid, float code, string body) Mgs_Reply =
 	mgs_newst = "";
 	mgs_job = TRUE;
 	mgs_done = FALSE;                           // Mgs_Ask steps it from the next frame
-	return TRUE;
 };
 
 // m_shutdown: a reply mid-check is not left on disk.
@@ -917,7 +939,7 @@ void() Mgs_Command =
 	}
 	else if (argv(1) == "fetch")
 	{
-		if (!mgs_job)
+		if (!mgs_job && !mgs_pending_len)
 			mgs_done = mgs_req = 0;
 	}
 	else if (argv(1) == "lib")

@@ -278,7 +278,7 @@ string(float row) Mgs_Kind;
 string(float row) Mgs_Warn;     // P1669: what a playable row lacks, in words; "" when complete
 #define MGS_WARN_ESC "^xf44"
 void() Mgs_Append;
-void() Mgs_Ask;
+void(float active) Mgs_Ask;
 void() Mgs_Shutdown;
 void() Mgs_Command;
 float(string id) Mgs_Launch;
@@ -348,6 +348,9 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 #define SRC_BIT_GS      16      // P1658: a GoldSrc catalogue row (m_goldsrc.qc), never a mount
 
 float menu_active;
+
+// Keep the disconnected boot preload, but don't scan under a connection, game or demo.
+float() ui_catalogue_active = { return menu_active || clientstate() == 1; };
 float menu_screen;
 float() ui_browser_screen =
 {
@@ -2761,8 +2764,7 @@ void() ui_dl_load =
 	ui_dlkb_i = 0;
 	ui_dlkb_bare = FALSE;
 
-	// Patch 652: the list fetched from the directory (m_lobby.qc Mdl_Reply,
-	// which wrote it row by row), else the one the release shipped.
+	// Prefer the directory's checked rows, else the list the release shipped.
 	// Patch 781: not when the shipped one is newer (offline after an update).
 	older = Mdl_NetOlder();
 	fh = -1;
@@ -4086,7 +4088,7 @@ void() ui_maplist_changed =
 	if (keep != "")
 	{
 		for (i = 0; i < ms_count; i = i + 1)
-			if (bufstr_get(ms_name, i) == keep)
+			if (!strcmp(bufstr_get(ms_name, i), keep))
 				ms_selected = i;
 		strunzone(keep);
 	}
@@ -9195,9 +9197,6 @@ void() ui_boot_preload =
 	}
 	if (time < ui_boot_at)
 		return;
-	if (clientstate() != 1)
-	if (!menu_active)
-		return;
 	ui_boot_done = TRUE;
 	t = gettime(1);
 	ui_create_open();
@@ -9213,7 +9212,7 @@ float ms_cstate;               // P1225: clientstate() as m_draw last saw it
 void(float age) Profile_Stale;  // client/cl_profile.qc, compiled after this file
 void(vector screensize) m_draw =
 {
-	local float shell, shellhead, bootstart;
+	local float shell, shellhead, bootstart, catalogue;
 	local vector fullsize, shellsize, shellpos, content;
 	fullsize = screensize;
 	cltime = gettime(0);            // P1084: client/cl_profile.qc's clock
@@ -9260,22 +9259,25 @@ void(vector screensize) m_draw =
 	MP_Frame();                     // Patch 789: the menu's pictures
 	Mlb_Poll();
 	MUp_PollRequest();              // P1799: the zone editor's Map upload tab, with the menu closed too
-	// Warm the catalogue on boot, even before the picker is opened. Mdl_Ask
-	// owns consent, in-flight and one-minute refresh guards.
+	// Expire requests even during play. Only a visible menu or disconnected boot
+	// may start the next request, spool a reply, step validation or probe files.
+	catalogue = ui_catalogue_active();
 	Mdl_Ask();
-	Mmm_Ask();                      // P1099
-	if (mmm_fresh)
-	if (menu_active)
+	Mmm_Ask(catalogue);
+	if (mmm_fresh && menu_active)
 	{
 		mmm_fresh = FALSE;
-		ui_maplist_changed();       // keeps the selection, resets the backdrop
+		ui_maplist_changed();
 	}
-	Mgs_Ask();                      // P1658: the GoldSrc catalogue, the same way
+	Mgs_Ask(catalogue);
+	if (catalogue)
+	{
+		ui_boot_preload();
+		ui_dlkb_step();             // actions needing a verdict still call ui_dlkb_finish
+	}
 	Mzd_Pump();
 	if (clientstate() == 2)
 		Mzd_Watch(serverkey("map"), serverkey("zonecrc"), isserver() && !isdemo());
-	ui_boot_preload();
-	ui_dlkb_step();                 // Patch 999
 
 	// A joined main-menu waiting room must receive the host's Start even
 	// while another menu page is open. MT_Frame keeps its own consent/state gate.

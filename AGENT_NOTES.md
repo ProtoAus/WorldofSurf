@@ -3591,6 +3591,11 @@ in lextest/BACKLOG. Legacy dirty native checkouts and canonical config/data unto
   or rerun swaps: fixed-generation read-only postflight completed the missing
   gates, with12 fresh rows. Original logs and rollback bytes remain retained.
 
+## Hidden map catalogue work (P2617)
+
+- Menu `m_draw` keeps running during play. A URI completion can arrive after the menu closes. FTE runs that callback on the command timer (`input` in engine-spike), not in an HTTP worker. Gating the next GET alone still allowed a full picker rebuild on a changed reply. The second trap is gating timeouts: the map directory keeps a late ID after 10 s; media and GoldSrc discard theirs at 20 s. Keep these clocks running even when deferring requests, spool writes and `ui_dlkb_step`. Test the dependency GET after failures too.
+- Use an explicit length for the retained reply. `if (mdl_pending)` kept taking the pending branch every frame after `strunzone` and assignment of `""` in a real menu run. A successful first save does not prove it can refresh again. `tools/test_menu_catalogue.py --work-root <owned-dir> --compiler <fteqcc> --client <native-client>` exercises the frame block with synthetic transport and actual native QC string lifetimes. For the unmodified menu, delay a loopback `maps=1` reply across `ui_close` in a live map, measure the closed interval separately from reopening, then ask again with identical and invalid data. A list change can still cost a frame when opening the menu.
+
 ## Finish costs and harness traps (P1116, 29 Oct 2026)
 
 - tools/p1116finish.py measures a lobby finish with a real-sized journal (`in_journal_synth`

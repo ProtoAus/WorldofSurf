@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2617: keep map catalogue refreshes out of play (menu QC only; same engine and qcbuild).
 # P2616: shared replay bar and Trick Surf HUD (client QC only, same engine and qcbuild).
 # P2615: faster demo overlay and jump to play/pause (client QC only, same engine and qcbuild).
 # P2614: save-lock burst prediction and rewind on a restored trail (client and server QC, same engine and qcbuild).
@@ -1219,7 +1220,7 @@ commit   4e2911e1d7201efb78238a51682a11e9eb799c50
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2613
-patch    2616
+patch    2617
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
