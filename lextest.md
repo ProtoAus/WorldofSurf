@@ -1,6 +1,6 @@
 # lextest.md — things waiting on a human
 
-## P2640 — Battle/Bomb follow-ups (next lobby update)
+## P2640 — Battle/Bomb follow-ups (LIVE on the lobbies 22 Dec 20:06 UTC)
 
 - Stand over a ragdoll, look down at it and swing. Does it fly off?
 - Bomb Surf: fly at the bomb and click just as it reaches you. Does what you see (hit or blast) match what you heard?
