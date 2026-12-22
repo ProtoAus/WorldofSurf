@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2634 — snow colour in the sun (next client)
+
+- Christmas mode on surf_colin_blaster_69000 (the start floor) and bhop_canals (the outdoor canal sections), on GL and Vulkan: is the sunlit snow white with no pink or red patches, and does the snow in shadow still look like snow, not grey?
+
 ## P2641 — rocket launcher gift (surfd generation, then lobby QC, then the client release)
 
 - In /admin give your account the Rocket launcher. In an updated lobby: does Inventory show it on page two with its icon, and does choosing it (or typing `rocket`) put it in your hands? Revoke it in /admin: within about a minute `rocket` should refuse.

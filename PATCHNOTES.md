@@ -35,6 +35,10 @@
 - cl_rocket_style 1 shows the Quake remaster's models, sounds and square particles instead (when the remaster is installed). It only changes the look; every style plays the same.
 - Rocket jump and blast other players, Quake's way. A blast never moves anyone in a timed run that counts, including you. Outside a run or in a practice run it does, and a run started off a blast is a practice run.
 
+### P2634 White snow in the sun on surf_colin_blaster_69000 and bhop_canals
+
+- Christmas snow in bright sunlight on maps like surf_colin_blaster_69000 and bhop_canals is white again instead of pink or orange. Snow in shade keeps its blue, and other maps look the same.
+
 ### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
 
 - Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.
