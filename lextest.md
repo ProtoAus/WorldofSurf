@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2645 — CS:GO skin changes without a stall (next lobby update; local games with the next client release)
+
+- With a CS:GO knife and gloves, change the knife finish and the glove finish a few times in the workshop, go back to one you had, and switch knife -> pistol -> knife. Any visible hitch left (the very first use of a finish can still take a moment)?
+
 ## P2633 — sharper Christmas snow (next client)
 
 - Christmas mode on a snowy start (surf_kvas, or any map), GL and Vulkan, with deep snow on: stand still and look down. Are the drifts and grain the ones you liked, now about 4x sharper? Walk and turn: does anything shimmer or crawl? Does the deep snow at the start match the floor around it?

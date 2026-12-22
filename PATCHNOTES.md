@@ -21,6 +21,10 @@
 
 ## next
 
+### P2645 Smoother skin changes for CS:GO knives and gloves
+
+- Changing a CS:GO knife or glove finish, switching back to one you used before, or taking the knife out again no longer stalls for a moment; the game remembers which finish textures it already found.
+
 ### P2644 Rocket launcher: the Team Fortress 2 look
 
 - cl_rocket_style 2 draws the rocket launcher with Team Fortress 2's launcher, rocket, sounds, smoke trail and explosions, from your own Steam Team Fortress 2. Without it you see Quake's.

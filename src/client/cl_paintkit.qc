@@ -103,15 +103,29 @@ string(string path) PK_Alias =
 	if (strstrofs(path, PK_ROOT, 0) != 0) return "";
 	return strcat(PK_ALIAS, substring(path, strlen(PK_ROOT), -1));
 };
+// P2645: each path's answer kept until a mount changes. A skin switch tested its ~17 textures with fopen every
+// time: 9.6 ms of one frame switching back to a skin already shown (r_spikes 2), 22-43 ms on a kit's first use.
+hashtable pk_hastab;
+float pk_hasready, pk_hasmounts;
 float(string path) PK_Has =
 {
-	local float f;
+	local float f, known, mounts;
 	if (!strcmp(path, "$whiteimage")) return TRUE;
 	if (!strcmp(path, "")) return FALSE;
+	mounts = (cvar("fs_legacy_viewmodels") + 2) * 16 + (cvar("fs_css_weapon_assets") + 2) * 4 + cvar("fs_knife_texture") + 2;
+	if (!pk_hasready || mounts != pk_hasmounts)
+	{
+		if (pk_hasready) hash_destroytab(pk_hastab);
+		pk_hastab = hash_createtab(256, EV_FLOAT);
+		pk_hasready = TRUE;
+		pk_hasmounts = mounts;
+	}
+	known = hash_get(pk_hastab, path, 0);
+	if (known) return known == 1;
 	f = fopen(path, FILE_READ);
-	if (f < 0) return FALSE;
-	fclose(f);
-	return TRUE;
+	if (f >= 0) fclose(f);
+	hash_add(pk_hastab, path, f >= 0 ? 1 : 2, EV_FLOAT);
+	return f >= 0;
 };
 string(string rel) PK_Asset =
 {
