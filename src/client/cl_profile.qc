@@ -117,6 +117,8 @@ float  pf_sw_slide;         // the source switch's knob, 0 Everything .. 1 World
 float *pf_fg;
 float  pf_fg_has;           // the answer had them (it filters rows by kind too, and echoes it)
 float  pf_rf_cm;            // the kind the rows held were asked with
+float  pf_rf_lg;            // P2628: asked for main tracks and bonuses only (ui_profile_stages 0)
+float  pf_lg_slide, pf_rows_cut;     // the switch's knob; Profile_Rows met an older surfd's first stage row
 
 // ---- one tier's maps, of whoever the breakdown is of
 #define PF_CTROWS   2500    // maps held of one list (the unrated are 1,600; P1106's not-yet 2,000)
@@ -155,6 +157,7 @@ void() Profile_Alloc =
 {
 	if (pf_rf)
 		return;
+	registercvar("ui_profile_stages", "0", 32);     // P2628: 0 main + bonuses, 1 with stages (32 CVAR_ARCHIVE; menu.dat has no name for it)
 	pf_rf = memalloc(sizeof(float) * PF_ROWS * PF_RF);
 	pf_rms = memalloc(sizeof(int) * PF_ROWS);
 	pf_bmap = buf_create();
@@ -173,7 +176,7 @@ string() Profile_CompletionArg = { return pf_cs ? "&completion_source=wos" : "";
 string(float cs, float ro, float cm) Profile_RowsArg =
 {
 	return strcat((cs < 0) ? "&source=auto" : (cs ? "&source=wos" : ""), (ro == 1) ? "&only=wr" : ((ro == 2) ? "&only=top10" : ""),
-	              (cm == 1) ? "&mode=surf" : ((cm == 2) ? "&mode=bhop" : ""));
+	              (cm == 1) ? "&mode=surf" : ((cm == 2) ? "&mode=bhop" : ""), pf_rf_lg ? "&legs=main" : "");
 };
 
 string() Profile_ModeArg =
@@ -359,6 +362,7 @@ void() Profile_Ask =
 	pf_rf_cs = pf_cs_picked ? pf_cs : -1;
 	pf_rf_ro = pf_ro;
 	pf_rf_cm = pf_cm;
+	pf_rf_lg = !cvar("ui_profile_stages");
 	pf_req = Profile_Get(sprintf("%s/api/board?player=%s&limit=%g%s", cvar_string("lobby_dir"),
 	                             pf_who, PF_PAGE, Profile_RowsArg(pf_rf_cs, pf_rf_ro, pf_rf_cm)));
 	pf_state = pf_req ? PFS_ASK : PFS_FAIL;
@@ -469,6 +473,7 @@ void() Profile_RowsAsk =
 	pf_rf_cs = pf_cs;
 	pf_rf_ro = pf_ro;
 	pf_rf_cm = pf_cm;
+	pf_rf_lg = !cvar("ui_profile_stages");
 	pf_rn = 0;
 	pf_total = 1;                    // unknown until the page says
 	pf_scroll = '0 0 0';
@@ -761,9 +766,16 @@ float(int root) Profile_Rows =
 	rows = json_find_object_child(root, "rows");
 	n = json_get_length(rows);
 	took = 0;
+	// P2628: a surfd without `legs` sends stages too, last (surfd.py _row_group): the list ends at the first.
+	pf_rows_cut = FALSE;
 	for (i = 0; i < n && pf_rn < PF_ROWS; i = i + 1)
 	{
 		row = json_get_child_at_index(rows, i);
+		if (pf_rf_lg && json_get_float(json_find_object_child(row, "leg")) > 0)
+		{
+			pf_rows_cut = TRUE;
+			break;
+		}
 		Profile_RowF(row, pf_rf, pf_rn * PF_RF);
 		pf_rms[pf_rn] = Profile_JsonInteger(json_find_object_child(row, "ms"));
 		bufstr_set(pf_bmap, pf_rn, strdecolorize(substring(
@@ -968,12 +980,12 @@ void(string bdy) Profile_Parse =
 	pf_rows_wait = FALSE;
 	Profile_Rows(root);
 	json_free(root);
-	if (pf_total < pf_rn)
+	if (pf_total < pf_rn || pf_rows_cut)
 		pf_total = pf_rn;
 	pf_state = PFS_OK;
 	// The rows came with the filter asked; the source may have defaulted otherwise here.
 	if (pf_rf_ok)
-	if (pf_rf_cs != pf_cs || pf_rf_ro != pf_ro || (pf_fg_has && pf_rf_cm != pf_cm))
+	if (pf_rf_cs != pf_cs || pf_rf_ro != pf_ro || (pf_fg_has && pf_rf_cm != pf_cm) || pf_rf_lg != !cvar("ui_profile_stages"))
 		Profile_RowsAsk();
 	pf_got = cltime;
 	if (!pf_said)
@@ -1137,6 +1149,8 @@ void(string bdy) Profile_ParseMore =
 	                 == ((pf_rf_ro == 1) ? "wr" : ((pf_rf_ro == 2) ? "top10" : "")))
 	if (!pf_fg_has || json_get_string(json_find_object_child(root, "rows_mode"))
 	                  == ((pf_rf_cm == 1) ? "surf" : ((pf_rf_cm == 2) ? "bhop" : "")))
+	if (json_get_string(json_find_object_child(root, "rows_legs")) == (pf_rf_lg ? "main" : "")
+	    || !json_find_object_child(root, "rows_legs"))     // an older surfd: Profile_Rows filters
 	{
 		pf_rows_wait = FALSE;
 		// What is there NOW; and a page of nothing was the end, whatever it says.
@@ -1148,7 +1162,7 @@ void(string bdy) Profile_ParseMore =
 		}
 		else
 			pf_total = pf_rn;
-		if (pf_total < pf_rn)
+		if (pf_total < pf_rn || pf_rows_cut)
 			pf_total = pf_rn;
 		dprint(sprintf("profile: a page landed, %g rows of %g held\n", pf_rn, pf_total));
 	}
@@ -2289,6 +2303,22 @@ void(vector p, vector sz, float ttl, float tsz, float hint, float ownmenu = FALS
 	{
 		Profile_DrawTier([p_x, y], [sz_x, p_y + sz_y - y], tsz, hint);
 		return;
+	}
+
+	// P2628 (Lex): most people want the main tracks and bonuses, not every stage
+	if (pf_rf_ok)
+	{
+		if (!pf_rows_wait && pf_rf_lg != !cvar("ui_profile_stages"))
+			Profile_RowsAsk();          // changed elsewhere (the other VM's profile, the console)
+		ch = ceil(hint * 1.8);
+		Font_Set(ui_font_ui);
+		if (Profile_Switch("pf_lg_sw", [p_x, y], [hint * 18, ch], "Main + bonuses", "With stages", cvar("ui_profile_stages") != 0,
+		                   hint, &pf_lg_slide))
+		{
+			cvar_set("ui_profile_stages", cvar("ui_profile_stages") ? "0" : "1");
+			Profile_RowsAsk();
+		}
+		y = y + ch + hint * 0.6;
 	}
 
 	// ---- results, best first

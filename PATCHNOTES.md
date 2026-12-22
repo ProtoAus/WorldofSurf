@@ -21,6 +21,10 @@
 
 ## next
 
+### P2628 Profiles show main and bonus times first
+
+- A player's profile now lists only main and bonus completions by default. Flip the switch above the list to With stages to see every stage time too; your choice is remembered.
+
 ### P2627 A warning when your weapon or player model is missing
 
 - Taking out a knife or gun whose game isn't installed or loaded now shows a red line at the top left for a few seconds, naming the game it needs. Choosing the Quake body without Quake on Steam says so too.

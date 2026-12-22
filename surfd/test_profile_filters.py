@@ -118,6 +118,45 @@ class Filters(unittest.TestCase):
             self.assertEqual(self.ask(bad).status_code, 400, bad)
 
 
+class Legs(unittest.TestCase):
+    """P2628: legs=main keeps main tracks and bonuses, drops stages; the echo says so."""
+    @classmethod
+    def setUpClass(cls):
+        db = S.connect()
+        db.execute('DELETE FROM runs')
+        sql = ("INSERT INTO runs(map,track,leg,tier,style,player,name,ticks,tickrate,millis,flags,node,runid,"
+               "submitted,replay_id) VALUES (?,?,?,?,'clean',?,'me',100,100,?,0,'x',?,1000,0)")
+        for i, (track, leg) in enumerate([(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (1, 1)]):
+            db.execute(sql, ('surf_g', track, leg, S.TIER_RANKED, ME, 1000 + i, 'g%d' % i))
+        db.commit()
+        db.close()
+        S.people_reset()
+
+    def legs(self, args):
+        with patch.object(K, 'fetch', side_effect=AssertionError('no network')):
+            with S.app.test_client() as c:
+                r = c.get('/api/board?player=' + S.web_handle(ME) + '&limit=50' + args)
+        self.assertEqual(r.status_code, 200, r.data[:200])
+        return [(row['track'], row['leg']) for row in r.json['rows']], r.json
+
+    def test_main_and_bonuses(self):
+        got, j = self.legs('&legs=main')
+        self.assertEqual(got, [(0, 0), (1, 0), (2, 0)])
+        self.assertEqual((j['total'], j['rows_legs']), (3, 'main'))
+
+    def test_default_keeps_stages_last(self):
+        got, j = self.legs('')
+        self.assertEqual(len(got), 6)
+        self.assertEqual(j['rows_legs'], '')
+        # The client's fallback for an older surfd stops at the first stage row: they come last.
+        first = next(i for i, (_t, leg) in enumerate(got) if leg > 0)
+        self.assertTrue(all(leg > 0 for _t, leg in got[first:]))
+
+    def test_bad_value(self):
+        with S.app.test_client() as c:
+            self.assertEqual(c.get('/api/board?player=' + S.web_handle(ME) + '&legs=stages').status_code, 400)
+
+
 if __name__ == '__main__':
     try:
         unittest.main()

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2628: profile records Main + bonuses switch (client and menu QC, surfd legs=main; no engine pin, protocol or qcbuild change).
 # P2627: a knife, gun or body taken out without its model says so top left (client QC only; no engine pin, protocol or qcbuild change).
 # P2626: Battle/Bomb Surf HUD: kill feed top left with weapon icons and dizzy/fire marks (BTL_EV_KO third byte), killcam without its caption, a battle HUD profile (hud_profile, hud_btl_*/hud_surf_*), Bomb Surf incoming bar + distance, a nearer growing arrow, an edge fade, head avatars higher and gone on ragdolls (server and client QC; no engine pin, protocol or qcbuild change).
 # P2625: the F3 report panel drags by its title bar (client QC only; no engine pin, protocol or qcbuild change).

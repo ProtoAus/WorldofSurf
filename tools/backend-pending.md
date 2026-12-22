@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 22 Dec 2026: PENDING — P2628 profile rows `legs=main` (Claude Code, root FTESurf-worktrees/feat-1223-cc)
+
+`surfd/surfd.py` only (the /api/board?player= branch): `legs=main` keeps track rows with leg 0 (main and bonuses), anything else but "" is a 400, and the reply echoes `rows_legs`. Not urgent: a client without the echo filters the rows itself and stops at the first stage row (surfd sorts stages last), so profiles are right before and after the swap. Test: `surfd/test_profile_filters.py` (class Legs).
+
 ## 20 Dec 2026: LIVE 11:46:30 UTC — P2485 bat, stick and lance as three gifts (generation a61387db, 0.2.2; Claude Code, kit FTESurf-private/worktrees/backend0202-cc)
 
 OPEN at 0 players in 13.5 s, audit PASS with the P2485 smoke (a stick owner holds the bat, gear 1). Was pending:

@@ -10161,7 +10161,8 @@ def game_player(raw, now):
     # `source=auto` is wos when the player has a ranked row, else all (the echo says which).
     rows_source = request.args.get("source", "all")
     rows_only = request.args.get("only", "")
-    if rows_source not in ("all", "wos", "auto") or rows_only not in ("", "wr", "top10"):
+    rows_legs = request.args.get("legs", "")     # P2628: "main" = main tracks and bonuses, no stages
+    if rows_source not in ("all", "wos", "auto") or rows_only not in ("", "wr", "top10") or rows_legs not in ("", "main"):
         return fail(400, "bad row filter")
     on = None
     if ct is None and request.args.get("on") is not None:
@@ -10234,7 +10235,8 @@ def game_player(raw, now):
               if (rows_source == "all" or r["tier"] == TIER_RANKED)
               and (rows_only != "wr" or rk == 1)
               and (rows_only != "top10" or (1 <= rk <= 10 and of > 1))
-              and (not mode or _map_mode(r["map"]) == mode)]
+              and (not mode or _map_mode(r["map"]) == mode)
+              and (rows_legs != "main" or r["leg"] == 0)]
     rows = [{"map": bsp.get(r["map"], r["map"]), "track": r["track"], "leg": r["leg"],
              "tr": r["tier"], "style": r["style"], "ms": r["millis"],
              "when": r["submitted"], "r": rk, "of": of}
@@ -10260,7 +10262,7 @@ def game_player(raw, now):
          "mom_sync": momprofile.status(db, player),
          "cosmetics": inventory.for_wire(inventory.public(db, player), 5, True),   # P2485: readers skip ids they lack
          "playtime": dict(playstats.profile(db, player, on), coverage="official_lobby"),
-         "rows_source": rows_source, "rows_only": rows_only, "rows_mode": mode,
+         "rows_source": rows_source, "rows_only": rows_only, "rows_mode": mode, "rows_legs": rows_legs,
          "figs": _profile_figs(ranked),
          "offset": offset, "total": len(picked), "limit": limit, "rows": rows}),
         status=200, mimetype="application/json")
