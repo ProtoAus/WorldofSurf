@@ -1,5 +1,10 @@
 # AGENT_NOTES.md
 
+## P2615 — demo playback controls and markers (22 Dec 2026)
+
+- `tools/watch_navigation_smoke.py`: use the isolated rig's `data/test` for the client probes. The engine correctly refuses CSQC writes to `cfg/`; the server's own body probes stay in `cfg/test`. Test the real button through the action list and CSQC_InputEvent. A demo status or simulated camera command doesn't exercise its click target. The baseline must reject Space (changes camera instead of playing). Check press/repeat/rebind/up, including a wheel bound to jump. These synthetic edges aren't physical keyboard tests.
+- Slot zero's `Line_End` publishes an entire batch at one cltime. The mark alpha can use its first point's publication age only when that invariant holds; the playhead still uses each event's own time. Don't extend this shortcut to the live trail. `sui_round_fixed` caches the two same-sized knobs, not the changing progress fill or slider hit boxes. Check ordinary timer costs without VM profiling; its relative cost per builtin and per QC call differs.
+
 ## P2409 private puzzle rooms (16 Dec 2026)
 
 - `*puzzle_slots` is the engine's capability, `fs_puzzles` is whether this map actually opted in. Always parenthesize the entire boolean expression in QC. An older server engine must not create overlapping private collision. Verify the literal shared fallback as well as a different map checksum. Use separate processes: split-screen seats share one prediction list. Use `tools/p2409rooms.py` with three developer logs, not a single-client demo.

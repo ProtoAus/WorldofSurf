@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2615 — demo controls (next client QC)
+
+- Play a run, hold Space and release. It should pause just once. Resume with your Jump bind. Try a wheel notch if you use wheel jump. Click the left camera button through Third person, Freecam and First person while paused; check right-drag look, WASD flight and the two slider grips at your usual HUD scale.
+
 ## P2614 — save-lock and rewind on a distant lobby
 
 - Hold load, tap next six times, go back and release on a moving save. Try holding next down too. Does the camera keep up and do you leave at the selected speed? Hit a fail teleport and immediately load or `!r`. If you still see a jump, please note the map, ping and keys and send the F6 report.

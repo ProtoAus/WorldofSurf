@@ -736,7 +736,7 @@ void() Describe_Client =
 	cvar_setdescription("-stagewheel", "Release to go to the highlighted start. Release in the centre to cancel.");
 	cvar_setdescription("startmark", "Set your start mark to where you stand, so goto_start returns here. Optional: <set>, <clear> or <status>.");
 	cvar_setdescription("mom_start_mark_set", "Set your start mark to where you stand, so goto_start returns here. Optional: <set>, <clear> or <status>.");
-	cvar_setdescription("replay", "Watch <name> or <run number>. Space cycles cameras, Enter plays or pauses. Hold right click to look in third person or noclip.");
+	cvar_setdescription("replay", "Watch <name> or <run number>. Space, Jump or Enter plays or pauses. Click the camera button to cycle first person, third person and freecam. Hold right click to look around in third person or freecam.");
 	cvar_setdescription("hud_watch_path", "Draw the replay run's path line while watching. 0 off, 1 on.");
 	cvar_setdescription("hud_watch_path_ahead", "Show the replay path ahead of the playhead too. 0 only behind, 1 whole path.");
 	cvar_setdescription("hud_watch_path_width", "Replay path line thickness in world units.");

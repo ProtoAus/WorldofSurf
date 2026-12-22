@@ -21,6 +21,11 @@
 
 ## next
 
+### P2615 Faster demo playback controls
+
+- Press Space, Jump or Enter to pause and resume a run. The button on the left now switches between First person, Third person and Freecam without moving the playhead. Hold right click to look around.
+- The player spends less time drawing the timeline and route markers, especially on long runs.
+
 ### P2614 Smoother save-lock switching and rewind saves
 
 Step through nearby saves without waiting for a reply at each one. After loading a save, rewind and press S to keep a point on the trail. If the server no longer has that part of the run, the HUD labels it as untimed practice. Points the server still has can keep their time.

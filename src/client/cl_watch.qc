@@ -5180,7 +5180,8 @@ void(float t) Watch_Seek =
 	rec_wt_bdshown = -2;
 };
 
-// Bare movement binds, retained by physical press rather than re-read at up.
+// Bare strafe and jump binds, retained by physical press rather than re-read at up.
+// Direction zero is a playback toggle, never a held scrub.
 // Pre-open/earlier-panel presses never become scrubs on an OS repeat. Taken
 // presses keep their repeats/up after close, without starting movement.
 #define WT_NAVN 16
@@ -5236,13 +5237,15 @@ void(float evtype, float scanx, float chary) Watch_Track =
 			return;
 		}
 	if (evtype == IE_KEYUP) return;
-	bind = getkeybind(scanx);
+	bind = Keys_BindNow(scanx);
 	if (!strcmp(bind, "toggleconsole") || !strcmp(bind, "togglemenu"))
 		Watch_NavClear();
-	dir = 0;
+	if (scanx == K_SPACE || scanx == K_ENTER || scanx == K_ESCAPE ||
+	    scanx == K_MOUSE1 || scanx == K_MOUSE2) return;
 	if (!strcmp(bind, "+moveleft")) dir = -1;
-	if (!strcmp(bind, "+moveright")) dir = 1;
-	if (!dir || scanx == K_SPACE || scanx == K_ENTER) return;
+	else if (!strcmp(bind, "+moveright")) dir = 1;
+	else if (!strcmp(bind, "+jump")) dir = 0;
+	else return;
 	for (i = 0; i < WT_NAVN; i = i + 1)
 		if (!wt_navdown[i])
 		{
@@ -5883,7 +5886,7 @@ vector() Watch_Eye =
 
 string() Watch_CameraName =
 {
-	if (wt_cam_mode == WT_CAM_FREE) return "Noclip";
+	if (wt_cam_mode == WT_CAM_FREE) return "Freecam";
 	if (wt_cam_mode == WT_CAM_ORBIT) return "Third person";
 	return "First person";
 };
@@ -6640,11 +6643,19 @@ string() Watch_ChromeClock =
 	return wt_chrome_paused;
 };
 
+// P2615: both handles share one pixel-sized mask. Bake only their shape;
+// position, speed, colour and hit testing still follow every drag.
+void(vector pos, vector size, vector col) Watch_Knob =
+{
+	sui_transform_box(pos, size);
+	sui_round_fixed(pos, size, size_x * 0.5, col, 1);
+};
+
 void(vector scr) Watch_Chrome =
 {
 	local vector p, sz;
 	local float w, h, y, sp, small, tiny, bx, bw, sw, xs;
-	local float wsc, pad, gap, wtitle, wclock, th, kw, bh, playw, camw, ratew, x;
+	local float wsc, pad, gap, wtitle, wclock, th, kw, bh, camw, ratew, x;
 	local string s, stitle, sclock, turn;
 	local float i, xa, xb, skw, skx, skon, ha;
 	local string hs;
@@ -6667,7 +6678,6 @@ void(vector scr) Watch_Chrome =
 
 	turn = Watch_TurnLabel();
 	bh = small + gap + 2;
-	playw = UK_TextW("Pause", small) + bh;
 	camw = UK_TextW("Third person", tiny) + bh;
 	ratew = UK_TextW("0.00x", tiny) + bh;
 	w = min(scr_x - 24, max(390 * wsc, small * 47));
@@ -6697,12 +6707,15 @@ void(vector scr) Watch_Chrome =
 		Watch_Stop();
 		return;
 	}
-	bx -= gap + camw;
-	if (UK_ButtonEx("wt_camera", [bx, y], [camw, bh], Watch_CameraName(), tiny, UK_PLAIN, TRUE, wt_cam_mode != 0))
+	if (UK_ButtonEx("wt_camera", [x, y], [camw, bh], Watch_CameraName(), tiny, UK_ACCENT, TRUE, FALSE))
 		Watch_CycleCamera();
-	if (UK_ButtonEx("wt_pause", [x, y], [playw, bh], rec_wt_paused ? "Play" : "Pause", small,
-	                rec_wt_paused ? UK_GO : UK_ACCENT, TRUE, FALSE)) Watch_TogglePause();
-	x += playw + pad;
+	x += camw + pad;
+	if (rec_wt_paused)
+	{
+		bw = UK_TextW("Paused", tiny);
+		bx -= bw + gap;
+		UK_Label([bx, y], [bw, bh], "Paused", tiny, SUI_THEME_WARN, 1);
+	}
 	if (turn != "")
 	{
 		bw = UK_TextW(turn, tiny);
@@ -6857,8 +6870,7 @@ void(vector scr) Watch_Chrome =
 	  kind of object.  Clamped a knob's width inside either end so it is still
 	  wholly on the bar at t0 and t1 rather than half outside the panel.
 	*/
-	sui_roundbox([p_x + pad + bound(0, bw * sp, bw) - kw * 0.5, y], [kw, small + 4],
-	             kw * 0.5, SUI_THEME_TEXT, 1);
+	Watch_Knob([p_x + pad + bound(0, bw * sp, bw) - kw * 0.5, y], [kw, small + 4], SUI_THEME_TEXT);
 
 	sui_slidercontrol("wt_scrub", [p_x + pad, y], [bw, small + 4],
 	                  [0, 1, 0], sp, Watch_ScrubTo);
@@ -6871,8 +6883,7 @@ void(vector scr) Watch_Chrome =
 	             th * 0.5, SUI_THEME_WELL, 1);
 	sui_fill([xs + sw * 0.5 - kw * 0.25, y + 1], [kw * 0.5, small + 2],
 	         SUI_THEME_MUTED, 1, 0);
-	sui_roundbox([xs + sw * rec_wt_slider - kw * 0.5, y], [kw, small + 4],
-	             kw * 0.5, SUI_THEME_ACCENT2, 1);
+	Watch_Knob([xs + sw * rec_wt_slider - kw * 0.5, y], [kw, small + 4], SUI_THEME_ACCENT2);
 	sui_slidercontrol("wt_speed", [xs, y], [sw, small + 4],
 	                  [0, 1, 0], rec_wt_slider, Watch_SetSpeed);
 
@@ -6994,12 +7005,12 @@ void(vector scr) Watch_Chrome =
 			bw -= xb;
 		}
 	}
-	s = "Space: camera   Enter: play/pause   Arrows: 5s   Strafe: scrub   Esc: close";
-	if (wt_cam_mode == WT_CAM_ORBIT) s = "Hold RMB: orbit   Space: noclip   Enter: play/pause   Arrows: 5s";
-	if (wt_cam_mode == WT_CAM_FREE) s = "Hold RMB: look   WASD: fly   Space: first person   Enter: play/pause";
+	s = "Space / Jump: play/pause   Arrows: 5s   Strafe: scrub   Esc: close";
+	if (wt_cam_mode == WT_CAM_ORBIT) s = "Space / Jump: play/pause   Hold RMB: orbit   Arrows: 5s";
+	if (wt_cam_mode == WT_CAM_FREE) s = "Space / Jump: play/pause   Hold RMB: look   WASD: fly";
 	if (UK_TextW(s, tiny) > bw)
-		s = wt_cam_mode ? "Hold RMB: look   Space: camera" : "Space: camera   Enter: play/pause";
-	if (UK_TextW(s, tiny) > bw) s = wt_cam_mode ? "Hold RMB: look" : "Space: camera";
+		s = wt_cam_mode ? "Space: play/pause   RMB: look" : "Space / Jump: play/pause";
+	if (UK_TextW(s, tiny) > bw) s = "Space: play/pause";
 	if (UK_TextW(s, tiny) <= bw) UK_Text([x, y], tiny, s, SUI_THEME_DIM, 1);
 
 	Font_Reset();
@@ -7639,12 +7650,7 @@ float(float evtype, float scanx, float chary, float devid, float repeated) Watch
 
 	if (evtype == IE_KEYDOWN || evtype == IE_KEYUP)
 	{
-		/*
-		  MOUSE1 is bound to +duck and MOUSE2 to +jump, so a click on the close
-		  button would also crouch the frozen player.  Both are swallowed whole
-		  while the chrome is up -- and the caller must not have fed them to
-		  Keys_Edge either, or the duck box lights every time you click.
-		*/
+		// Click and look take priority over gameplay binds on MOUSE1 and MOUSE2.
 		if (wt_cam_mode && scanx == K_MOUSE2)
 		{
 			if (evtype == IE_KEYDOWN && !repeated && !vrec_state && UI_CursorHeld() == UIC_WATCH)
@@ -7667,32 +7673,29 @@ float(float evtype, float scanx, float chary, float devid, float repeated) Watch
 		if (wt_navix >= 0)
 		{
 			if (evtype == IE_KEYUP || wt_navrepeat) return wt_naveaten;
-			if (wt_cam_mode == WT_CAM_FREE) return FALSE;  // strafe, don't seek
-			wt_navowned[wt_navix] = wt_navactive[wt_navix] = TRUE;
-			rec_wt_paused = TRUE;
-			if (Watch_NavDirection())
-				Watch_Seek(rec_wt_time + wt_navdir[wt_navix] * rec_wt_tickrate);
+			if (wt_navdir[wt_navix])
+			{
+				if (wt_cam_mode == WT_CAM_FREE) return FALSE;  // strafe, don't seek
+				wt_navowned[wt_navix] = wt_navactive[wt_navix] = TRUE;
+				rec_wt_paused = TRUE;
+				if (Watch_NavDirection())
+					Watch_Seek(rec_wt_time + wt_navdir[wt_navix] * rec_wt_tickrate);
+				return TRUE;
+			}
+			wt_navowned[wt_navix] = TRUE;  // jump: take its repeats/up even after a rebind
+		}
+		if (evtype == IE_KEYUP) return FALSE;
+		if (scanx == K_SPACE || scanx == K_ENTER || wt_navix >= 0)
+		{
+			if (!repeated && !vrec_state && !(UI_CursorHeld() & ~UIC_WATCH)) Watch_TogglePause();
 			return TRUE;
 		}
-		if (evtype == IE_KEYUP)
-			return FALSE;
-
 		// Escape closes.  keys.c:3205 says csqc may steal it, and the board is
 		// open with key_dest still kdm_game, so the test there passes and the
 		// menu does not open behind us.
 		if (scanx == K_ESCAPE)
 		{
 			Watch_Stop();
-			return TRUE;
-		}
-		if (scanx == K_SPACE)
-		{
-			if (!repeated && !vrec_state && !(UI_CursorHeld() & ~UIC_WATCH)) Watch_CycleCamera();
-			return TRUE;
-		}
-		if (scanx == K_ENTER)
-		{
-			if (!repeated && !vrec_state && !(UI_CursorHeld() & ~UIC_WATCH)) Watch_TogglePause();
 			return TRUE;
 		}
 		if (scanx == K_LEFTARROW)

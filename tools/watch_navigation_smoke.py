@@ -5,7 +5,9 @@ Pre-registered: the unchanged baseline must reject this same oracle. Bare strafe
 binds pause/seek continuously with acceleration; opposed directions cancel;
 release stops even behind chat/console/menu; pre-open repeats do not take over;
 rebinds retain physical ownership; close/reopen cannot restart an owned press.
-Arrows retain +/-5s jumps. Synthetic straight replay pose/HUD must follow seek;
+Arrows retain +/-5s jumps. Space and Jump control playback, not the camera;
+the camera must cycle via the actual left-hand button without moving time.
+Synthetic straight replay pose/HUD must follow seek;
 this is viewer navigation, NOT recorder/evidence or human input-device proof.
 
 python tools/watch_navigation_smoke.py --output-dir <private dir> [--baseline <pre-patch ref>]
@@ -26,13 +28,36 @@ PROBE = r'''
 void(string label) WatchNav_Probe =
 {
 	local float f;
-	f = fopen(strcat("cfg/test/watch_nav_", label, ".txt"), FILE_WRITE);
+	// Client probes belong in the disposable rig's data tree, not executable cfg/.
+	f = fopen(strcat("data/test/watch_nav_", label, ".txt"), FILE_WRITE);
 	if (f < 0) { print("WATCH NAV WRITE FAILED\n"); return; }
 	fputs(f, sprintf("cursor %.6f %d %d %.6f", cltime, rec_wt_open, rec_wt_paused, rec_wt_time));
 	fputs(f, sprintf(" %.6f %.6f %.6f", rec_wt_org_x, rec_wt_org_y, rec_wt_org_z));
 	fputs(f, sprintf(" %.6f %.6f %.6f\n", rec_wt_vel_x, rec_wt_vel_y, rec_wt_vel_z));
 	fclose(f);
 	print("WATCH NAV PROBE ", label, "\n");
+	print(sprintf("WATCH NAV CAMERA %s %g\n", label, wt_cam_mode));
+};
+
+void() WatchNav_Click =
+{
+	local float i, n, old, took;
+	local vector pos, screen;
+	screen = getproperty(VF_SCREENVSIZE);
+	pos = '0 0 0';
+	n = old = 0;
+	for (i = 0; i < min(MAX_ACTION_ELEMENTS, _action_elements_index); i += 1)
+	{
+		if (_action_elements[i].id == "wt_pause") old += 1;
+		if (_action_elements[i].id != "wt_camera") continue;
+		pos = _action_elements[i].pos + _action_elements[i].size * 0.5;
+		n += 1;
+	}
+	if (n != 1 || old || pos_x >= screen_x * 0.5) { print("WATCH NAV BAD TRANSPORT\n"); return; }
+	took = CSQC_InputEvent(IE_MOUSEABS, pos_x, pos_y, 0);
+	took += CSQC_InputEvent(IE_KEYDOWN, K_MOUSE1, 0, 0);
+	took += CSQC_InputEvent(IE_KEYUP, K_MOUSE1, 0, 0);
+	print(sprintf("WATCH NAV CLICK %g\n", took));
 };
 '''
 SERVER = r'''
@@ -202,12 +227,52 @@ watch_event down 104
 waitms 400
 watch_probe clamp_end
 watch_event up 104
-cmd watch_body last
+bind SPACE +moveleft
+bind k +jump
+bind MWHEELUP +jump
 replay seek 20
+wait 4
+watch_event down 32
 watch_event down 32
 watch_event up 32
-waitms 200
-watch_probe camera
+waitms 300
+watch_probe space
+watch_event down 107
+bind k +moveright
+watch_event down 107
+watch_event up 107
+wait 4
+watch_probe jump
+waitms 300
+watch_probe held
+watch_event down 515
+watch_event up 515
+waitms 300
+watch_probe wheel
+watch_event down 32
+watch_event up 32
+wait 4
+watch_probe paused
+replay seek 20
+wait 4
+watch_click
+wait 4
+watch_probe third
+watch_click
+wait 4
+watch_probe free
+watch_event down 32
+watch_event up 32
+waitms 300
+watch_probe freeplay
+watch_event down 32
+watch_event up 32
+replay seek 20
+wait 4
+watch_click
+wait 4
+watch_probe eyes
+cmd watch_body last
 watch_event down 13
 watch_event up 13
 waitms 400
@@ -221,7 +286,8 @@ quit
 
 
 def row(gd, name, prefix, count):
-    lines = (gd / 'cfg/test' / name).read_text().splitlines()
+    folder = 'data/test' if name.startswith('watch_nav_') else 'cfg/test'
+    lines = (gd / folder / name).read_text().splitlines()
     assert len(lines) == 1 and lines[0].split()[0] == prefix, name
     words = lines[0].split()[1:]
     assert len(words) == count, name
@@ -242,7 +308,10 @@ def grade(gd):
         points[label] = row(gd, f'watch_nav_{label}.txt', 'cursor', 10)
         p = points[label]
         if label != 'closed':
-            assert p[1:3] == [1, 0 if label == 'play' else 1], (label, 'wrong playback state')
+            playing = label in ('space', 'wheel', 'freeplay', 'play')
+            assert p[1:3] == [1, 0 if playing else 1], (label, 'wrong playback state')
+            mode = {'third': 1, 'free': 2, 'freeplay': 2}.get(label, 0)
+            assert re.findall(rf'WATCH NAV CAMERA {label} (\d+)\n', log) == [str(mode)], (label, 'wrong camera')
             # .03u exceeds six-decimal text plus float32 interpolation error
             # at this fixture's <=14500u coordinate magnitude (not pixel error).
             assert all(abs(a-b) < .03 for a, b in zip(p[4:7], [p[3]*100-11500, 1300, 14500])), (label, 'pose not cursor')
@@ -262,7 +331,13 @@ def grade(gd):
     assert t('console_before') < 20 and t('menu_before') > t('console_end'), 'focus subjects did not ACT'
     assert t('arrow_left') == 15 and t('arrow_right') == 20, 'arrows changed'
     assert t('clamp_start') == 0 and t('clamp_end') == 40, 'seek window clamp failed'
-    assert t('camera') == 20, 'space disturbed the paused cursor'
+    assert 20.15 < t('space') < 20.6, 'space did not play once'
+    assert t('space') <= t('jump') == t('held') < t('space')+.15, 'jump/repeat/rebind changed cursor'
+    assert t('held')+.15 < t('wheel') < t('held')+.6, 'wheel jump did not resume'
+    assert t('wheel') <= t('paused') < t('wheel')+.15, 'space did not pause'
+    assert 'WATCH NAV BAD TRANSPORT' not in log and re.findall(r'WATCH NAV CLICK (\d+)\n', log) == ['3']*3
+    assert t('third') == t('free') == t('eyes') == 20, 'camera click changed paused cursor'
+    assert 20.15 < t('freeplay') < 20.6, 'space did not play in freecam'
     assert 20.2 < t('play') < 20.7, 'enter did not restart playback'
     first = row(gd, 'watch_body_first.txt', 'body', 7)
     last = row(gd, 'watch_body_last.txt', 'body', 7)
@@ -272,6 +347,9 @@ def grade(gd):
     assert len(events) == len(re.findall(r'^watch_event ', CFG, re.M)), 'unacted input chain'
     assert ('down', '100', '0') in events and ('down', '97', '1') in events, 'input control/subject did not ACT'
     assert ('down', '103', '1') in events and ('up', '103', '1') in events, 'closed/rebound ownership missing'
+    for scan in ('107', '515'):
+        assert [(e, took) for e, k, took in events if k == scan] == [
+            ('down', '1')] * (2 if scan == '107' else 1) + [('up', '1')], 'jump press leaked'
     print(f'PASS demo navigation: {len(points)} cursor probes, {len(events)} whole-chain events, native pinned body unchanged')
 
 
@@ -282,8 +360,8 @@ def instrument(work):
     p.write_text(once(p.read_text(), '\tif (c == "rec_nack")', '\tif (c == "watch_body") { WatchNav_Body(self, argv(1)); return; }\n\tif (c == "rec_nack")'))
     p = work / 'src/client/cl_main.qc'
     text = once(p.read_text(), 'float(string cmd) CSQC_ConsoleCommand =', PROBE+'\nfloat(string cmd) CSQC_ConsoleCommand =')
-    text = once(text, '\t// Patch 372.  `vote key', '\tif (argv(0) == "watch_probe") { WatchNav_Probe(argv(1)); return TRUE; }\n\tif (argv(0) == "watch_event")\n\t{\n\t\tlocal float kind, took;\n\t\tkind = IE_KEYDOWN;\n\t\tif (argv(1) == "up") kind = IE_KEYUP;\n\t\tif (argv(1) == "focus") kind = IE_FOCUS;\n\t\ttook = CSQC_InputEvent(kind, stof(argv(2)), 0, 0);\n\t\tprint(sprintf("WATCH NAV EVENT %s %g %g\\n", argv(1), stof(argv(2)), took));\n\t\treturn TRUE;\n\t}\n\t// Patch 372.  `vote key')
-    text = once(text, '\tWatch_RegisterCvars();', '\tWatch_RegisterCvars();\n\tregistercommand("watch_probe");\n\tregistercommand("watch_event");')
+    text = once(text, '\t// Patch 372.  `vote key', '\tif (argv(0) == "watch_click") { WatchNav_Click(); return TRUE; }\n\tif (argv(0) == "watch_probe") { WatchNav_Probe(argv(1)); return TRUE; }\n\tif (argv(0) == "watch_event")\n\t{\n\t\tlocal float kind, took;\n\t\tkind = IE_KEYDOWN;\n\t\tif (argv(1) == "up") kind = IE_KEYUP;\n\t\tif (argv(1) == "focus") kind = IE_FOCUS;\n\t\ttook = CSQC_InputEvent(kind, stof(argv(2)), 0, 0);\n\t\tprint(sprintf("WATCH NAV EVENT %s %g %g\\n", argv(1), stof(argv(2)), took));\n\t\treturn TRUE;\n\t}\n\t// Patch 372.  `vote key')
+    text = once(text, '\tWatch_RegisterCvars();', '\tWatch_RegisterCvars();\n\tregistercommand("watch_click");\n\tregistercommand("watch_probe");\n\tregistercommand("watch_event");')
     p.write_text(text)
 
 

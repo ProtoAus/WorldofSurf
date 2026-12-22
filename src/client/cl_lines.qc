@@ -131,6 +131,7 @@ float *ln_leg;
 float  *ln_spd;
 float  *ln_t;
 float  *ln_born;                // visual publication time, demo and two live slots
+float  ln_demo_batch;           // slot zero was published all at once: every mark shares point zero's birth
 float  *ln_published;
 float  ln_reveal;               // seconds: chunk/playhead reveal, 0 is immediate
 float  *ln_brk;                 // 1: no segment from the previous point (a teleport)
@@ -908,6 +909,7 @@ void(float s) Line_Clear =
 	ln_n[s]  = 0;
 	ln_endn[s] = 0;
 	ln_published[s] = 0;
+	if (!s) ln_demo_batch = FALSE;
 	ln_tintd[s] = ln_drawf[s] = 0;
 	ln_g[s] = ln_start[s] = 0;
 	ln_track[s] = ln_leg[s] = -1;
@@ -1983,8 +1985,13 @@ void(float s) Line_End =
 	// One demo fade, not a stagger restarted every chunk. Live births belong
 	// to sample arrival in Line_Add; bulk rebuilds never reset their ages.
 	if (s == 0)
+	{
+		// Watch builds the whole path before Line_End. Keep the per-point
+		// fallback if a later publication extends it (as live trails do).
+		ln_demo_batch = (ln_published[s] == 0 && n > 0);
 		for (i = ln_published[s]; i < n; i = i + 1)
 			ln_born[Line_BirthBase(s) + i] = cltime;
+	}
 	ln_published[s] = n;
 	if (!from)
 		ln_bkn[s] = 0;
@@ -3675,10 +3682,11 @@ void(float s, float ia, float ib, float tplay, float ahead, float alpha) Line_Ma
 		else
 			continue;                   // a break: the teleport pass owns it
 		p = ln_ep[n + e];
-		// Patch 649: the sample's index is only read for a birth (the replay's line and the
-		// live run's); a board line's mark does not pay the search for it.
+		// Only the publication fade needs a sample index. For a single
+		// batch use point zero, not a binary search per visible mark.
+		// The playhead fade always uses the mark's own exact time.
 		k2 = 0;
-		if (s == 0 || LN_TRAIL(s))
+		if (ln_reveal > 0 && ((!s && !ln_demo_batch) || LN_TRAIL(s)))
 			k2 = Line_Find(s, ln_et[n + e]);
 		al = Line_Reveal(s, k2, ln_et[n + e], tplay, ahead) * alpha;
 		if (ln_fadek > 0)
