@@ -381,7 +381,9 @@ void(entity p, float ms, float speed) TrLine_Finish =
 		}
 		path = TrLine_Path(p, id, kind); old = TrLine_Load(path, id, check);
 		if (old > 0 && ms >= old) continue;
-		if (old < 0 || !TrLine_Save(path, data, check, old)) { failed = TRUE; continue; }
+		// QC evaluates both sides of ||. A refused primary must never rotate.
+		if (old < 0) { failed = TRUE; continue; }
+		if (!TrLine_Save(path, data, check, old)) { failed = TRUE; continue; }
 		if (kind == TL_WR) installed = TRUE;
 		else personal = TRUE;
 	}
