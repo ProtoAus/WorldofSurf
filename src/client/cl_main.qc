@@ -2659,7 +2659,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	{
 		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		RM_Draw();
-		if (trui_state && notmenu && !cleanview && !hud_external_view) TrickUI_Marker();
+		if (trui_state && notmenu && !cleanview && !hud_external_view) TrickGuide_World();
 		Battle_Draw3D();            // P2467: the baseballs
 		HB_Draw3D();                // P2495: hitboxes
 		CF_Draw();
@@ -2849,7 +2849,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		SaveLoc_Draw(scr);
 		Vote_Draw(scr);                 // Patch 372: over saveloc and the chatbox
 		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
-		if (trui_state && !worldonly && !hud_external_view) TrickUI_Hud(scr);
+		if (trui_state && notmenu && !cleanview && !worldonly && !hud_external_view) TrickUI_Hud(scr);
 		Battle_Hud(scr);                // P2467
 		HB_Hud(scr);                    // P2495
 		Share_Draw(scr);                // Patch 777

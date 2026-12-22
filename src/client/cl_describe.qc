@@ -17,6 +17,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_player", "Open or close the player menu (look, trail, stats, friends). Optional: <open|close|stats|friends>.");
 	cvar_setdescription("player_edit", "Open or close the player menu (look, trail, stats, friends). Optional: <open|close|stats|friends>.");
 	cvar_setdescription("cl_pcolour", "Set by the game; leave it alone. Your player colour as chosen by the server.");
+	cvar_setdescription("cl_trickguide", "Trick Surf guidance: 0 off, 1 current box and hits, 2 also preview the following target and order.");
 	cvar_setdescription("cl_trailself", "Show your own trail. 0 off, 1 on.");
 	cvar_setdescription("hud_player_x", "Horizontal position of the player menu. From 0 (left) to 1 (right).");
 	cvar_setdescription("hud_player_y", "Vertical position of the player menu. From 0 (top) to 1 (bottom).");

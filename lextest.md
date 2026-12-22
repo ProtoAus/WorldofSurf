@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2609 — Trick Surf visual guide
+
+- Select `!fish` in Christmas Jungle. Can you tell what to hit from the roof? Are the gently pulsing gold edges and tinted faces readable against snow? Check that a wall covers the guide, turning around leaves an arrow and hits flash green. In `!tricks`, switch Route guide → Boxes only → Guide off. Does the dotted preview help or get in your way?
+
 ## P2600 — Trick Surf feel and route guidance
 
 - In #10 try `!tricks fish`, pick Fish, read `!route 12` and check the return through the gap. Favourite it. Does the marker help through the teleporter? Does `!r` get you back on the roof?

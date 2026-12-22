@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2609: Trick Surf trigger bounds and next-step guide (server/client QC; no engine pin, protocol or qcbuild change).
 # P2607: Ray tracing and LateWarp in Settings (menu QC only; keep patch high-water, engine pin and qcbuild).
 # P2604: Greatriver's grenade switch drops a baseball in Battle Surf (server QC only; no engine pin, protocol or qcbuild change).
 # P2600: Trick Surf practice catalogues, HUD and personal progress (server/client QC; no engine pin, network protocol or qcbuild change).
@@ -1214,7 +1215,7 @@ commit   787833d3c10421b8d63f09d7e6dd7842e349769f
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2605
-patch    2608
+patch    2609
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
 # P2601 after P2606: optional native rope spans and distance shortlist. Keep patch high-water and qcbuild.
 # P2603 after P2604: opt-in local OpenGL diffuse bounce and volumetric haze. Keep patch high-water and qcbuild.

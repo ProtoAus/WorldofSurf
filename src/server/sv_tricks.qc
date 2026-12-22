@@ -214,15 +214,28 @@ float(entity p) Trick_Ms =
 
 void(entity p) Trick_Hud =
 {
-	local float r, n, k;
-	local vector c;
+	local float r, n, k, after;
+	local vector c, halfsize, preview, extent;
+	local entity brush;
 	r = p.trick_goal;
 	if (!r) { stuffcmd(p, "wos_trhud 0 0 0 0 0 0 0 0 0 0 None None 0\n"); return; }
 	n = Trick_Length(r);
 	k = Trick_Gate(r, min(n - 1, p.trick_next)); c = Trick_Center(k);
+	// P2609: one reliable snapshot per transition, no streamed entities or per-frame queries.
+	// These are brush bounds for guidance; only actual engine contacts advance a step.
+	brush = tr_brush[k]; halfsize = (brush.absmax - brush.absmin) * 0.5;
+	preview = extent = '0 0 0';
+	if (p.trick_next + 1 < n && p.trick_phase <= TR_RUN)
+	{
+		after = Trick_Gate(r, p.trick_next + 1);
+		brush = tr_brush[after]; preview = Trick_Center(after);
+		extent = (brush.absmax - brush.absmin) * 0.5;
+	}
 	stuffcmd(p, strcat(sprintf("wos_trhud %.0f %g %g %g %g %.0f %g ",
 		tr_id[r], p.trick_next, n, tr_tier[r], tr_cap[r], Trick_Ms(p), p.trick_phase),
-		sprintf("%.1f %.1f %.1f %s %s %.0f\n", c_x, c_y, c_z, bufstr_get(tr_title, r), bufstr_get(tr_label, k), TrStats_Time(p, tr_id[r]))));
+		sprintf("%.1f %.1f %.1f %s %s %.0f ", c_x, c_y, c_z, bufstr_get(tr_title, r), bufstr_get(tr_label, k), TrStats_Time(p, tr_id[r])),
+		sprintf("%.1f %.1f %.1f ", halfsize_x, halfsize_y, halfsize_z),
+		sprintf("%.1f %.1f %.1f %.1f %.1f %.1f\n", preview_x, preview_y, preview_z, extent_x, extent_y, extent_z)));
 };
 
 void(entity p) Trick_Reset =

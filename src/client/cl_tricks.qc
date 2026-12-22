@@ -1,4 +1,4 @@
-// P2600: the server owns the route, clock and catalogue. Keep one page and one target.
+// P2600/P2609: the server owns the route, clock and catalogue. Keep one page and two targets.
 #define UIC_TRICKS 262144
 #define TRUI_ROWS 6
 #define TRUI_READY 1
@@ -6,20 +6,25 @@
 #define TRUI_FAILED 3
 #define TRUI_COMPLETE 4
 float trui_state, trui_done, trui_total, trui_tier, trui_cap, trui_elapsed, trui_stamp, trui_pb;
-vector trui_goal;
+vector trui_goal, trui_half, trui_preview, trui_previewhalf;
+vector trui_hit, trui_hithalf;
+float trui_hituntil, trui_route;
 string trui_title, trui_target;
 float trui_open, trui_page, trui_pages, trui_count, trui_rows, trui_selected, trui_keys;
 string trui_query;
 float trui_id[TRUI_ROWS], trui_fav[TRUI_ROWS];
 string trui_name[TRUI_ROWS], trui_detail[TRUI_ROWS], trui_best[TRUI_ROWS];
 
+void() TrickGuide_Register;
 void() TrickUI_Init =
 {
+	TrickGuide_Register();
 	// CSQC_Parse_StuffCmd would consume unrelated server commands too.
 	registercommand("wos_trhud");
 	registercommand("wos_trlist");
 	registercommand("wos_trrow");
 	registercommand("tricks");
+	registercvar("cl_trickguide", "2", CVAR_ARCHIVE);
 };
 
 float() TrickUI_Map =
@@ -38,7 +43,7 @@ void() TrickUI_Close =
 void() TrickUI_Clear =
 {
 	TrickUI_Close();
-	trui_state = trui_keys = 0;
+	trui_state = trui_keys = trui_hituntil = 0;
 };
 
 float() TrickUI_Busy =
@@ -91,11 +96,11 @@ string(float ms) TrickUI_Best =
 	return ms ? strcat("PB ", Time_MsString((int)ms)) : "No PB";
 };
 
-void() TrickUI_HudRecord =
+void(float argc) TrickUI_HudRecord =
 {
-	local float i;
+	local float i, done, route;
 	if (!TrickUI_Uint(7, 0, TRUI_COMPLETE)) return;
-	if (!stof(argv(7))) { trui_state = 0; return; }
+	if (!stof(argv(7))) { trui_state = trui_hituntil = 0; return; }
 	if (!TrickUI_Uint(1, 1, 999999) || !TrickUI_Uint(3, 1, 9999) || !TrickUI_Uint(2, 0, stof(argv(3))) ||
 	    !TrickUI_Uint(4, 0, 99) || !TrickUI_CapOK(5) || !TrickUI_Uint(6, 0, 16777215) ||
 	    !TrickUI_Uint(13, 0, 16777215) || !TrickUI_Token(argv(11), FALSE) || !TrickUI_Token(argv(12), FALSE)) return;
@@ -104,7 +109,26 @@ void() TrickUI_HudRecord =
 		if (!VM_NumberToken(argv(i))) return;
 		if (fabs(stof(argv(i))) > 131072) return;
 	}
-	trui_done = stof(argv(2)); trui_total = stof(argv(3)); trui_tier = stof(argv(4));
+	for (i = 14; i < argc; ++i)
+	{
+		if (!VM_NumberToken(argv(i)) || fabs(stof(argv(i))) > 131072) return;
+		if ((i < 17 || i > 19) && stof(argv(i)) < 0) return;
+	}
+	done = stof(argv(2)); route = stof(argv(1));
+	if (!done || route != trui_route || !trui_state || stof(argv(7)) == TRUI_FAILED) trui_hituntil = 0;
+	else if (done == trui_done + 1)
+	{
+		trui_hit = trui_goal; trui_hithalf = trui_half;
+		trui_hituntil = cltime + 1.15;
+	}
+	trui_half = trui_previewhalf = '0 0 0';
+	if (argc == 23)
+	{
+		trui_half = [stof(argv(14)), stof(argv(15)), stof(argv(16))];
+		trui_preview = [stof(argv(17)), stof(argv(18)), stof(argv(19))];
+		trui_previewhalf = [stof(argv(20)), stof(argv(21)), stof(argv(22))];
+	}
+	trui_route = route; trui_done = done; trui_total = stof(argv(3)); trui_tier = stof(argv(4));
 	trui_cap = stof(argv(5)); trui_elapsed = stof(argv(6)); trui_stamp = time;
 	trui_state = stof(argv(7)); trui_pb = stof(argv(13));
 	trui_goal = [stof(argv(8)), stof(argv(9)), stof(argv(10))];
@@ -171,7 +195,7 @@ float(float argc) TrickUI_Command =
 		if (argc == 2) TrickUI_Request(1, strtolower(argv(1)));
 		else if (trui_open) TrickUI_Close(); else TrickUI_Request(1, "all");
 	}
-	else if (!strcmp(cmd, "wos_trhud") && argc == 14) TrickUI_HudRecord();
+	else if (!strcmp(cmd, "wos_trhud") && (argc == 14 || argc == 23)) TrickUI_HudRecord(argc);
 	else if (!strcmp(cmd, "wos_trlist") && argc == 5) TrickUI_ListRecord();
 	else if (!strcmp(cmd, "wos_trrow") && argc == 9) TrickUI_RowRecord();
 	return TRUE;
@@ -276,10 +300,12 @@ float(float ev, float key, float ch, float dev) TrickUI_Input =
 	return TRUE;
 };
 
+#include "cl_trickguide.qc"
+
 void(vector scr) TrickUI_Browser =
 {
 	local vector p, at, size;
-	local float u, small, i, next, active, row, fav, page, filter, close, retry, off;
+	local float u, small, i, next, active, row, fav, page, filter, close, retry, off, guide;
 	local string id, label;
 	if (!trui_open) return;
 	if (TrickUI_Busy()) { TrickUI_Close(); return; }
@@ -334,6 +360,10 @@ void(vector scr) TrickUI_Browser =
 	at = p + '1 26.9 0' * u;
 	if (Gfx_Chip("trui_prev", at, '7 2.2 0' * u, 0.5 * u, "< Prev", small, FALSE, trui_page > 1)) page = -1;
 	if (Gfx_Chip("trui_next", at + '7.5 0 0' * u, '7 2.2 0' * u, 0.5 * u, "Next >", small, FALSE, trui_page < trui_pages)) page = 1;
+	guide = TrickGuide_Mode();
+	label = (guide == 2) ? "Route guide" : (guide ? "Boxes only" : "Guide off");
+	if (Gfx_Chip("trui_guide", at + '15 0 0' * u, '8.5 2.2 0' * u, 0.5 * u, label, small, guide, TRUE))
+		cvar_set("cl_trickguide", guide == 2 ? "1" : (guide ? "0" : "2"));
 	retry = Gfx_Chip("trui_retry", at + '24 0 0' * u, '8.5 2.2 0' * u, 0.5 * u, "Retry (R)", small, FALSE, trui_state);
 	off = Gfx_Chip("trui_off", at + '33 0 0' * u, '9 2.2 0' * u, 0.5 * u, "Stop (O)", small, FALSE, trui_state);
 	label = "1-6: pick    Arrows: row / page    F: favourite    Esc: close    !tricks <search>";
@@ -358,6 +388,11 @@ void(vector scr) TrickUI_Hud =
 	small = Font_Px(0.85 * u);
 	p = [scr_x - 24 * u, scr_y * 0.23, 0];
 	col = trui_state == TRUI_FAILED ? SUI_THEME_WARN : SUI_THEME_ACCENT;
+	if (TrickGuide_Mode() && trui_state != TRUI_FAILED)
+	{
+		TrickGuide_Draw(scr, u);
+		col = (trui_state == TRUI_COMPLETE || trui_hituntil > cltime) ? TRG_HIT : TRG_GOAL;
+	}
 	ms = trui_elapsed;
 	if (trui_state == TRUI_RUNNING) ms += 1000 * max(0, time - trui_stamp);
 	drawfill(p, '23 6.65 0' * u, SUI_THEME_WELL, 0.86, 0);
@@ -383,31 +418,4 @@ void(vector scr) TrickUI_Hud =
 	}
 	UK_Text(p + '0.6 5 0' * u, small, label, col, 1);
 	Font_Reset();
-};
-
-// A hollow world-space diamond. Scale by distance so the goal stays readable across the map.
-void() TrickUI_Marker =
-{
-	local vector d, side, up, a, b, col;
-	local float r, i;
-	if ((trui_state != TRUI_READY && trui_state != TRUI_RUNNING) || trui_open || Spec_Active() || rec_wt_on) return;
-	d = trui_goal - getproperty(VF_ORIGIN);
-	if (vlen(d) < 24) return;
-	r = bound(3, vlen(d) * 0.018, 384);
-	d = normalize(d);
-	side = normalize(crossproduct(d, fabs(d_z) < 0.99 ? '0 0 1' : '1 0 0'));
-	up = crossproduct(side, d);
-	col = trui_state == TRUI_READY ? '1 0.79 0.24' : '0.12 1 0.81';
-	a = up * r;
-	for (i = 0; i < 4; ++i)
-	{
-		b = crossproduct(d, a);
-		R_BeginPolygon("ftesurf_zone_xray", DRAWFLAG_TWOSIDED);
-		R_PolygonVertex(trui_goal + a, '0 0 0', col, 0.95);
-		R_PolygonVertex(trui_goal + b, '0 0 0', col, 0.95);
-		R_PolygonVertex(trui_goal + b * 0.72, '0 0 0', col, 0.75);
-		R_PolygonVertex(trui_goal + a * 0.72, '0 0 0', col, 0.75);
-		R_EndPolygon();
-		a = b;
-	}
 };

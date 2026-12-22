@@ -21,6 +21,11 @@
 
 ## next
 
+### P2609 See where to go in Trick Surf
+
+- Aim for the gently pulsing gold box. It flashes green when you hit it. Blue previews the following step. Walls hide the translucent boxes and the dotted line, which shows the order rather than a path you have to follow.
+- Turn towards the arrow if the target goes off screen. In !tricks, click Route guide for just the boxes or to hide the guide.
+
 ### P2608 Follow a recorded run
 
 - Play six seconds of Proto's surf_utopia run on the Anti-Cheat page. Drag along the height graph to see the same moment on the route from above.
