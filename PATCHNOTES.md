@@ -21,6 +21,10 @@
 
 ## next
 
+### P2602 Less work lighting stationary models
+
+- On maps like Canals, the game can reuse model lighting at the same spot instead of checking the same lights again.
+
 ### P2599 Greatriver buttons in Battle and Bomb Surf
 
 - Press switches with F or a swing, or hit them with a baseball in Battle Surf. The jail doors still need their switches. The bridge still needs the buttons in order, and you can run the sequence again after it resets.
