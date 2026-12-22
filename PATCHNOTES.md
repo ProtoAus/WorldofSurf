@@ -21,6 +21,10 @@
 
 ## next
 
+### P2611 Vulkan frame waits on NVIDIA Wayland
+
+- With VSync off, Vulkan no longer rebuilds its display buffers just because a frame is still being drawn when it checks for the next one.
+
 ### P2610 Smoother first look at glowing surfaces
 
 - Vulkan prepares more glowing surfaces during map loading. This avoids a pause near the start of Centipedes.

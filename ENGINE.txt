@@ -1202,7 +1202,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   3272b35e6e666ea3af29dc163c9e0842037fcb7b
+commit   675eb600d97be3483b03cd75ebf3dcb72912cdd6
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1214,8 +1214,8 @@ commit   3272b35e6e666ea3af29dc163c9e0842037fcb7b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2610
-patch    2610
+tag      patch-2611
+patch    2611
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
 # P2601 after P2606: optional native rope spans and distance shortlist. Keep patch high-water and qcbuild.
