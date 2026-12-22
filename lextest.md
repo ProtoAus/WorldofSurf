@@ -1,6 +1,6 @@
 # lextest.md — things waiting on a human
 
-## P2593 — greatriver's first jail door gone in Battle/Bomb Surf (main; lobbies with the next qwprogs swap)
+## P2593 — greatriver's first jail door gone in Battle/Bomb Surf (LIVE on the lobbies 22 Dec 02:10 UTC; client unchanged)
 
 - On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open; the other cell's door (Jailtür2) is unchanged. Should Jailtür2 go too?
 
