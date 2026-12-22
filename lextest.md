@@ -4,6 +4,11 @@
 
 - In Battle Surf, press or hit the jail grenade switch. A baseball should drop from the chute and bounce down to the floor. Check the pickup feels reachable with the bat and room in your inventory. Try again after about eight seconds. Bomb Surf has no baseball drops.
 
+## P2603 — bounced light and haze (local OpenGL movie mode)
+
+- Try `r_raytrace 2`, `r_raytrace_gi 1.35`, `r_raytrace_volume 0.75`, `r_raytrace_samples 16` on a local replay. Set the two new effects to 0 independently. `r_raytrace_strength 0` lets you see them without reflections. Check motion through doorways and at a turn; light should not pop or bleed across the near edge.
+- On surf_spectra, try `vbsp_lightglow 0` before loading the map to hide its own view-space flares. The new haze should have no round point-light blobs. `r_mist 0` disables the separate holiday mist, not the map's fog. Try recording with a window as large as the capture size.
+
 ## P2599 — Greatriver buttons (server only)
 
 - Battle or Bomb Surf: try F and the bat from your usual jail spots. The first cell stays open; the other door and exit ignore direct hits. Press the vent switches for the remaining cell and the exit. Do the hits feel right from the surf line?

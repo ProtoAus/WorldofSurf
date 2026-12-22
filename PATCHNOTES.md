@@ -25,6 +25,11 @@
 
 - In Battle Surf, press or hit the grenade switch in jail to drop a baseball. Pick it up below the switch. Once the button resets you can use it again.
 
+### P2603 Bounced light and volumetric haze in replay videos
+
+- With r_raytrace 2 on a local OpenGL map or replay, try r_raytrace_gi 1.35 for light bouncing off nearby surfaces and r_raytrace_volume 0.75 for light scattered through the air. Set either to 0 to turn it off. Both start off.
+- r_raytrace_samples sets the quality from 4 to 32. Try 16 for a recording. These effects are expensive. Set r_raytrace_strength 0 to keep just the new lighting, or r_raytrace 0 to switch off the movie pass.
+
 ### P2602 Less work lighting stationary models
 
 - On maps like Canals, the game can reuse model lighting at the same spot instead of checking the same lights again.
