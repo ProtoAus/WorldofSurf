@@ -1,8 +1,8 @@
 # BACKLOG.md
 
-## P2637 Canals after shader preparation (22 Dec 2026)
+## P2643 Canals after prop collision compaction (22 Dec 2026)
 
-- On the 162.18 s replay a hitch around 137 s survives with no compiles or uploads. Vulkan at 1x: 21 ms in a frame dominated by QC, then 18 ms mostly in opaque drawing. The process took hundreds of major page faults there. The 4x debug pass confirmed Box3D reused the three large collision meshes at this turn. Recheck with ample resident memory and trace page-ins before attributing this to physics or changing the warm-up again. The accelerated OpenGL run also had a separate server spike near the finish.
+- The 137 s turn reused the collision meshes but still compared hundreds of thousands of vertex positions. P2643 cuts that work and the measured page-in burst. The earlier 36 s QC spike didn't recur with little paging, even before this change. If it does recur, trace the client at 1x with page-fault sampling. The separate accelerated OpenGL server spike isn't a shader compile.
 
 ## Lex's list after 0.2.3 (21 Dec 2026)
 - P2559: only a trigger_hurt of 100+ on a battle map (Battle_MapKind at spawn) becomes a trigger; smaller ones (greatriver's Jailhurt 10) still do nothing, and so does the -200 heal. Source's pulses (damage/2 at the touch, then every 0.5 s) against 100 health. OnHurtPlayer fires; greatriver's *212 wires OnTrigger, which CTriggerHurt does not have.

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2643: compact sparse Source prop collision meshes in the client world and prepare fogged main-view Vulkan decals. Client engine only; no qcbuild or protocol change.
 # P2640: third-person dizzy lap pose (the sit branch skipped RM_Grip), swings bat ragdolls on the floor (the view sweep), no splats on windows with sky behind, a late click on a bomb that reached you counts 0.1-0.18 s for anyone (server and client QC; no engine pin, protocol or qcbuild change).
 # P2639: guns and the knife fire on the click (SV_ShootFrame's rules per command, matched to the STAT_WEAPONFRAME serial, taken back when refused), viewmodel clips on cltime with each model's sequence fades/loop periods, sound scripts read once a map, catalogue lookups memoised (client QC only; no engine pin, protocol or qcbuild change).
 # P2637: prepare fogged fades, glows and scene lines in Vulkan and prioritize the late OpenGL prop shader on bhop_canals (client engine and route list; no qcbuild or protocol change). Patch high-water includes P2641.
@@ -1228,7 +1229,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   a6111b00647a20dada85a8c0232a25758d2e7682
+commit   b8b603b0052dccd1fce4ba042e9e324a388c6881
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1240,8 +1241,8 @@ commit   a6111b00647a20dada85a8c0232a25758d2e7682
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2637
-patch    2641
+tag      patch-2643
+patch    2643
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

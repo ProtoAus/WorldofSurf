@@ -12,9 +12,9 @@
 - Slash with the CS:S and a CS:GO knife and watch it settle back to idle; take out a CS:GO USP-S and Scout. Do the moves fade together like CS:S/CS:GO now, with no snap at the end and no little pause each idle loop (the CS:S Glock's was most visible)?
 - Equip a CS:GO knife for the first time on a map, then switch weapons a few times: any hitch left?
 
-## P2637 — bhop_canals first trip (next client)
+## P2637 / P2643 — bhop_canals first trip (next client)
 
-- With fog and 4x MSAA on, run the 2:42.18 replay from the start on Vulkan. Watch for catches around 0:19 and 1:00 as textures fade, then the last turn around 2:17. Compare with OpenGL near the finish. The shader fix doesn't cover all slow frames: note the time and renderer if you still feel one.
+- With fog and 4x MSAA on, run the 2:42.18 replay from the start on Vulkan. Watch for catches around 0:19 and 1:00 as textures fade, at 0:36 and on the turn around 2:17. Then start a fresh client and skip to 1:50 to approach that turn directly. Compare with OpenGL near the finish. Note the time, renderer and other running games if you still feel one.
 
 ## P2634 — snow colour in the sun (next client)
 

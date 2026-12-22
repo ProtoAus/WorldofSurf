@@ -21,6 +21,10 @@
 
 ## next
 
+### P2643 Less work at tight turns with large props
+
+- The client no longer copies an entire model for each small piece of its collision mesh. This helps both renderers on maps like bhop_canals. Vulkan also prepares fogged decals before you reach them, even if you skip ahead in a replay.
+
 ### P2641 Rocket launcher as a gift
 
 - The rocket launcher is an inventory item admins can give from the admin panel. Once you have it, pick it in Inventory or type rocket in a lobby.
