@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2633 — sharper Christmas snow (next client)
+
+- Christmas mode on a snowy start (surf_kvas, or any map), GL and Vulkan, with deep snow on: stand still and look down. Are the drifts and grain the ones you liked, now about 4x sharper? Walk and turn: does anything shimmer or crawl? Does the deep snow at the start match the floor around it?
+
 ## P2644 — rocket launcher, Team Fortress 2 look (with the next client release + lobby csprogs)
 
 - With TF2 installed: `cl_rocket_style 2`, take the launcher. Does it look and sound like TF2's (launcher, its draw and fire animations, the rocket, its smoke trail, the wall and mid-air explosions)? Does anything look wrong or too big next to TF2 itself? Without TF2 it should keep showing Quake.

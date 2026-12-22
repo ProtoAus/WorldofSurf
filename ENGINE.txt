@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2633: Christmas floor snow at 4x the resolution (quarter-cell octaves in the drifts and grain, GL and Vulkan) and the same close detail in the deep snow (game glsl/ftesurf_snowpatch2.glsl + its Vulkan program, precise hash); client engine, pin 6a513c24f tag patch-2633 (contains P2642/P2643); no qcbuild or protocol change.
 # P2644: the rocket launcher's Team Fortress 2 look, cl_rocket_style 2 (client QC only; no engine pin, protocol or qcbuild change).
 # P2643: compact sparse Source prop collision meshes in the client world and prepare fogged main-view Vulkan decals. Client engine only; no qcbuild or protocol change.
 # P2642: link flat displacements by a box a unit wider than the mesh, so terrain lying on its own node plane draws (hl2 plugin, client; no qcbuild or protocol change). Patch high-water includes P2643.
@@ -1233,7 +1234,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   54995566dd6933501a267b35a90124e88af10db2
+commit   6a513c24fc57834180714e9c80d05a56a520ec63
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1245,7 +1246,7 @@ commit   54995566dd6933501a267b35a90124e88af10db2
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2642
+tag      patch-2633
 patch    2643
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.

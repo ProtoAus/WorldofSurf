@@ -74,6 +74,10 @@
 
 - Christmas snow in bright sunlight on maps like surf_colin_blaster_69000 and bhop_canals is white again instead of pink or orange. Snow in shade keeps its blue, and other maps look the same.
 
+### P2633 Sharper Christmas snow
+
+- The snow on the ground in Christmas mode is four times sharper up close: the same drifts and grain, with fine detail inside them instead of a soft blur. Deep snow at the starts now has the same detail, and on Vulkan it no longer shows faint stripes.
+
 ### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
 
 - Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.
