@@ -123,12 +123,13 @@ float() Unl_More =
 #define WOODEN_STICK 18
 #define BASEBALL_BAT 19         // P2485: its own gift (the stick brought it before)
 #define JOUSTING_LANCE 20       // P2485: the lance as a gift
-#define ITEM_LAST JOUSTING_LANCE
+#define ROCKET_LAUNCHER 21      // a gift; drawn from the player's Steam Quake (cl_rocket.qc)
+#define ITEM_LAST ROCKET_LAUNCHER
 
 float(float id) Unl_Can = { return (id >= CAN_RED && id <= CAN_LAST && id != BETA_HOUSE); };
 float(float id) Unl_Bit = { return pow(2, id - CAN_RED); };
-float(float id) Unl_Prop = { return (id >= WOODEN_STICK && id <= JOUSTING_LANCE); };     // drawn, never worn
-string(float id) Unl_Command = { return id == BASEBALL_BAT ? "bat" : (id == JOUSTING_LANCE ? "lance" : "stick"); };
+float(float id) Unl_Prop = { return (id >= WOODEN_STICK && id <= ROCKET_LAUNCHER); };     // drawn, never worn
+string(float id) Unl_Command = { return id == BASEBALL_BAT ? "bat" : (id == JOUSTING_LANCE ? "lance" : (id == ROCKET_LAUNCHER ? "rocket" : "stick")); };
 
 // Default placement: the original 4x4, then new items in ID order on page two.
 float(float i) Unl_GridItem =
@@ -158,7 +159,7 @@ string(float id) Unl_ColourName =
 string(float id) Unl_Milestone =
 {
 	if (id == WOODEN_STICK || id == BASEBALL_BAT) return "Story medal";
-	if (id == JOUSTING_LANCE) return "Gift";
+	if (id == JOUSTING_LANCE || id == ROCKET_LAUNCHER) return "Gift";
 	if (id >= 13) return sprintf("Event %g", id - 12);
 	return sprintf("Story %g", id - CAN_RED + 1);
 };
@@ -166,7 +167,7 @@ string(float id) Unl_Milestone =
 string(float id) Unl_Source =
 {
 	if (id == WOODEN_STICK || id == BASEBALL_BAT) return "Earn a Story medal or receive a gift";
-	if (id == JOUSTING_LANCE) return "Received as a gift";
+	if (id == JOUSTING_LANCE || id == ROCKET_LAUNCHER) return "Received as a gift";
 	if (id == CAN_RED) return "Starter can";
 	if (id == 13) return "Earn a medal in Events";
 	if (id > 13) return sprintf("Events chapter %g", id - 12);
@@ -205,6 +206,7 @@ string(float id) Unl_Name =
 	if (id == WOODEN_STICK) return "Wooden stick";
 	if (id == BASEBALL_BAT) return "Baseball bat";
 	if (id == JOUSTING_LANCE) return "Jousting lance";
+	if (id == ROCKET_LAUNCHER) return "Rocket launcher";
 	if (id == BETA_HOUSE) return "Beta House";
 	if (Unl_Can(id)) return strcat("Spray Can (", Unl_ColourName(id), ")");
 	return "New item";
@@ -219,6 +221,7 @@ string(float id) Unl_Blurb =
 	if (id == WOODEN_STICK) return "Type stick. Swing with either button.";
 	if (id == BASEBALL_BAT) return "Type bat. A short, hard swing.";
 	if (id == JOUSTING_LANCE) return "Type lance. The longest reach there is.";
+	if (id == ROCKET_LAUNCHER) return "Type rocket. Quake's, from your Steam Quake. Rocket jump when no run counts.";
 	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
 	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");
@@ -235,6 +238,7 @@ vector(float id, float colour) Unl_Tint =
 	if (id == WOODEN_STICK) return '0.87 0.56 0.25';
 	if (id == BASEBALL_BAT) return '0.97 0.71 0.42';       // cl_weapon.qc Stick_Draw's ash
 	if (id == JOUSTING_LANCE) return '0.5 0.15 0.09';      // and lacquer
+	if (id == ROCKET_LAUNCHER) return '0.55 0.42 0.3';     // v_rock2's brown steel
 	if (Unl_Can(id)) return Unl_Ink(id);
 	return SUI_THEME_WARN;
 };
@@ -399,6 +403,16 @@ void(float id, vector at, float cell, vector col) Unl_Icon =
 		Unl_Band(at, cell, 0.18, 0.3, 0.13, 0.04, '1 0.76 0.12', '0.75 0.55 0.1');
 		Unl_Band(at, cell, 0.3, 0.92, 0.045, 0.022, col * 1.3, col);
 		Unl_Band(at, cell, 0.92, 1, 0.026, 0.012, '1 0.76 0.12', '1 0.76 0.12');
+		return;
+	}
+	if (id == ROCKET_LAUNCHER)
+	{
+		// Quake's launcher on the diagonal: grip, the tube with a red band, the flared muzzle and a rocket's nose.
+		Unl_Band(at, cell, 0.02, 0.2, 0.05, 0.05, '0.18 0.12 0.08', '0.26 0.18 0.12');
+		Unl_Band(at, cell, 0.12, 0.84, 0.12, 0.11, col * 0.7, col);
+		Unl_Band(at, cell, 0.5, 0.56, 0.115, 0.115, '0.7 0.12 0.06', '0.7 0.12 0.06');
+		Unl_Band(at, cell, 0.84, 0.96, 0.11, 0.14, col * 1.15, col * 0.9);
+		Unl_Band(at, cell, 0.94, 1, 0.07, 0.02, '1 0.62 0.2', '1 0.85 0.4');
 		return;
 	}
 	if (id == WOODEN_STICK)

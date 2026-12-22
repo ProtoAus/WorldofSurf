@@ -88,7 +88,7 @@ float(float count) Inv_ConsoleCommand =
 		if (count >= 14)
 		{
 			rewards = stof(argv(11)); can = stof(argv(12)); house = stof(argv(13));
-			if (rewards < 1 || rewards > (count == 15 ? 131071 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;
+			if (rewards < 1 || rewards > (count == 15 ? 262143 : 8191) || rewards != floor(rewards) || !(rewards & 1)) return TRUE;   // bit 17: the rocket (cap 7)
 			if (count == 15) dunce = stof(argv(14));
 			if (dunce && (dunce != 1 || !(rewards & Unl_Bit(DUNCE_CAP)) || eq2 || eq3)) return TRUE;
 			if (!Unl_Can(can) || can != floor(can) || (house != 0 && house != 1)) return TRUE;
@@ -111,7 +111,7 @@ float(float count) Inv_ConsoleCommand =
 		{
 			inv_proto_sent = TRUE;
 			// Existing command, non-equip shape: old servers silently ignore it.
-			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\ncmd inventory_equip cap 5\ncmd inventory_equip cap 6\n");
+			localcmd("cmd inventory_equip cap 2\ncmd inventory_equip cap 3\ncmd inventory_equip cap 4\ncmd inventory_equip cap 5\ncmd inventory_equip cap 6\ncmd inventory_equip cap 7\n");
 		}
 		return TRUE;
 	}

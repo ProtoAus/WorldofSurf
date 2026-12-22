@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2641 — rocket launcher gift (surfd generation, then lobby QC, then the client release)
+
+- In /admin give your account the Rocket launcher. In an updated lobby: does Inventory show it on page two with its icon, and does choosing it (or typing `rocket`) put it in your hands? Revoke it in /admin: within about a minute `rocket` should refuse.
+
 ## P2635 — Quake's rocket launcher (next client release + lobby QC)
 
 - Host a local game, type `rocket` and look at it next to Quake (Steam Quake installed): view model and its firing frames, the rocket in flight with its trail and light, the explosion sprite, particles and the orange flash on the walls, both sounds. Then `cl_rocket_style 1` for the remaster's models, sounds and square particles. Anything that looks or sounds off from Quake?

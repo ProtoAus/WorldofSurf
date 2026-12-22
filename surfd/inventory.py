@@ -11,7 +11,8 @@ import time
 CAPACITY = 24  # UNL_MAX; page size is a display choice, not an ownership limit
 DUNCE, STICK = 17, 18
 BAT, LANCE = 19, 20   # P2485: the stick's bat and the admin lance, each its own gift
-PROPS = (STICK, BAT, LANCE)   # drawn with a game command (stick, bat, lance), never equipped
+ROCKET = 21           # the rocket launcher, a gift (account_arms); only to a reader that asks with rl=1
+PROPS = (STICK, BAT, LANCE, ROCKET)   # drawn with a game command (stick, bat, lance, rocket), never equipped
 COLOURS = 12
 CATALOG = {1: ("Ice outline", "aura"), 2: ("Paper party hat", "hat"), 3: ("Santa hat", "hat")}
 # The default Red is implicit (including offline), not operator-removable. The
@@ -26,6 +27,7 @@ CATALOG[DUNCE] = ('Dunce cap', 'hat')
 CATALOG[STICK] = ('Wooden stick', 'prop')
 CATALOG[BAT] = ('Baseball bat', 'prop')
 CATALOG[LANCE] = ('Jousting lance', 'prop')
+CATALOG[ROCKET] = ('Rocket launcher', 'prop')
 # One Santa-hat claim per account for every season, not a yearly key: a key per
 # December would reopen eligibility and refill operator-revoked hats.
 CHRISTMAS_EVENT = "christmas-2026"
@@ -148,6 +150,26 @@ def ensure_gear_schema(db):
         raise
 
 
+# The rocket launcher: additive like account_gear, whose CHECK(item IN (19,20)) older services keep.
+SQL_ARMS = """CREATE TABLE IF NOT EXISTS account_arms (
+ steamid TEXT NOT NULL REFERENCES account_cosmetics(steamid),
+ item INTEGER NOT NULL CHECK(item=21), colour INTEGER NOT NULL DEFAULT 0 CHECK(colour=0),
+ equipped INTEGER NOT NULL DEFAULT 0 CHECK(equipped=0),
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)),
+ PRIMARY KEY(steamid,item))"""
+
+
+def ensure_arms_schema(db):
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(SQL_ARMS)
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+
+
 def chapter_rewards(calc, sid):
     for ladder in calc.get('lists', ()):
         awards = {'story': STORY, 'events': EVENTS}.get(ladder['id'])
@@ -169,7 +191,8 @@ def grant_progress(db, sid, calc):
         return []
     claimed = {r[0] for r in db.execute('SELECT item FROM account_rewards WHERE steamid=?'
                                         ' UNION ALL SELECT item FROM account_props WHERE steamid=?'
-                                        ' UNION ALL SELECT item FROM account_gear WHERE steamid=?', (sid, sid, sid))}
+                                        ' UNION ALL SELECT item FROM account_gear WHERE steamid=?'
+                                        ' UNION ALL SELECT item FROM account_arms WHERE steamid=?', (sid, sid, sid, sid))}
     new = [item for item in due if item not in claimed]
     if not new:
         return []
@@ -214,6 +237,8 @@ def item_table(item):
         return 'account_props'
     if item in (BAT, LANCE):
         return 'account_gear'
+    if item == ROCKET:
+        return 'account_arms'
     if item == DUNCE:
         return 'account_accessories'
     if item > RED:
@@ -306,7 +331,8 @@ def owned(db, sid):
                                  " UNION ALL SELECT item,colour,equipped FROM account_accessories WHERE steamid=? AND revoked=0"
                                  " UNION ALL SELECT item,colour,equipped FROM account_props WHERE steamid=? AND revoked=0"
                                  " UNION ALL SELECT item,colour,equipped FROM account_gear WHERE steamid=? AND revoked=0"
-                                 " ORDER BY item", (sid, sid, sid, sid, sid, sid))]
+                                 " UNION ALL SELECT item,colour,equipped FROM account_arms WHERE steamid=? AND revoked=0"
+                                 " ORDER BY item", (sid, sid, sid, sid, sid, sid, sid))]
     # Also keep read-only profiles / saturated revisions coherent before ensure()
     # can reconcile equipment left by a service unaware of the newer hats.
     hat = False
@@ -347,16 +373,20 @@ def snapshot(db, sid):
     return result
 
 
-def for_wire(value, version, gear=False):
+def for_wire(value, version, gear=False, rl=False):
     # Old SSQC rejects unknown IDs. V3+ and public profiles also show the
     # guaranteed Red; no additional database grant on every old account.
     # P2485: the bat and lance only to a reader that asks (gear); `gear` in the
     # reply tells a new lobby that the stick no longer brings the bat.
+    # The rocket launcher (21) only to a gear reader that also asks with rl: a lobby
+    # before it refuses a whole inventory holding an id past 20.
     value = dict(value)
     if gear:
         value['gear'] = 1
     else:
         value['items'] = [r for r in value['items'] if r['id'] not in (BAT, LANCE)]
+    if not (gear and rl):
+        value['items'] = [r for r in value['items'] if r['id'] != ROCKET]
     if version in (3, '3', 4, '4', 5, '5'):
         if version not in (5, '5'):
             limit = DUNCE if version in (4, '4') else DUNCE - 1
@@ -398,7 +428,7 @@ def grant_christmas_presence(db, sid, now, setting=os.environ.get):
 
 def equip(db, sid, item, on, revision):
     if item in PROPS:
-        raise ValueError('Draw it in a lobby: type %s' % {STICK: 'stick', BAT: 'bat', LANCE: 'lance'}[item])
+        raise ValueError('Draw it in a lobby: type %s' % {STICK: 'stick', BAT: 'bat', LANCE: 'lance', ROCKET: 'rocket'}[item])
     if (type(item) is not int or (item != RED and item not in CATALOG)
             or type(on) is not int or on not in (0, 1)):
         raise ValueError("Invalid equipment")

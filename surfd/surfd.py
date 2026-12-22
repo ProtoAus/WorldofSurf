@@ -2147,6 +2147,7 @@ def migrate():
         inventory.ensure_event_schema(conn)
         inventory.ensure_reward_schema(conn)
         inventory.ensure_gear_schema(conn)      # P2485, its own transaction
+        inventory.ensure_arms_schema(conn)      # the rocket launcher (item 21), its own transaction
         # P1448: optional queue tables, as P1304's: not a core-format bump.
         fetchq.ensure(conn)
 
@@ -10260,7 +10261,7 @@ def game_player(raw, now):
          "completion_wos": _completion_wos(ranked, main_maps), "wos": _wos_figures(ranked),
          "ksf_sync": ksfprofile.status(db, player),
          "mom_sync": momprofile.status(db, player),
-         "cosmetics": inventory.for_wire(inventory.public(db, player), 5, True),   # P2485: readers skip ids they lack
+         "cosmetics": inventory.for_wire(inventory.public(db, player), 5, True, True),   # P2485: readers skip ids they lack
          "playtime": dict(playstats.profile(db, player, on), coverage="official_lobby"),
          "rows_source": rows_source, "rows_only": rows_only, "rows_mode": mode, "rows_legs": rows_legs,
          "figs": _profile_figs(ranked),

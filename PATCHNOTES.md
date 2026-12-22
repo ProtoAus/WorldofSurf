@@ -21,6 +21,10 @@
 
 ## next
 
+### P2641 Rocket launcher as a gift
+
+- The rocket launcher is an inventory item admins can give from the admin panel. Once you have it, pick it in Inventory or type rocket in a lobby.
+
 ### P2636 Santa hat without the flickering line
 
 - The Santa hat is rebuilt so no line flickers along its top or where the red meets the white brim, also when it fades close to the camera. Same hat, a slightly rounder top.

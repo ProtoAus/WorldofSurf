@@ -144,7 +144,7 @@ void() Social_Frame =
 	social_poll = Account_NextId();
 	social_polltime = time;
 	if (!uri_post(strcat(cvar_string("lobby_master"), "/api/social/poll"), social_poll,
-	              "application/x-www-form-urlencoded", strcat(Social_Form(), "&gear=1&roster=", roster)))     // P2485: once, not per row (MAX_BODY)
+	              "application/x-www-form-urlencoded", strcat(Social_Form(), "&gear=1&rl=1&roster=", roster)))     // P2485: once, not per row (MAX_BODY); rl: item 21
 		social_poll = 0;
 };
 

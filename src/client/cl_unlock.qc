@@ -38,7 +38,8 @@ float(float id) Unl_CanWear =
 	if (id == 2) return (inv_own2 && !inv_eq2);
 	if (id == 3) return (inv_own3 && !inv_eq3);
 	if (Unl_Prop(id)) return ((inv_rewards & Unl_Bit(id)) && getstatf(STAT_ACTIVEWEAPON) !=
-	                          (id == BASEBALL_BAT ? FS_WEAPON_BAT : (id == JOUSTING_LANCE ? FS_WEAPON_ADMINSTICK : FS_WEAPON_STICK)));
+	                          (id == BASEBALL_BAT ? FS_WEAPON_BAT : (id == JOUSTING_LANCE ? FS_WEAPON_ADMINSTICK :
+	                          (id == ROCKET_LAUNCHER ? FS_WEAPON_ROCKET : FS_WEAPON_STICK))));
 	if (id == DUNCE_CAP) return ((inv_rewards & Unl_Bit(id)) && !inv_dunce);
 	if (id == BETA_HOUSE) return ((inv_rewards & Unl_Bit(id)) && !inv_house);
 	if (Unl_Can(id)) return ((inv_rewards & Unl_Bit(id)) && inv_can != id);

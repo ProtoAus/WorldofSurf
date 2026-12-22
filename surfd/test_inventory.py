@@ -36,6 +36,7 @@ class InventoryTests(unittest.TestCase):
         fixture.Friends.setUp(self)
         self.db.execute("DELETE FROM account_props")
         self.db.execute("DELETE FROM account_gear")
+        self.db.execute("DELETE FROM account_arms")
         self.db.execute("DELETE FROM account_accessories")
         self.db.execute("DELETE FROM account_rewards")
         self.db.execute("DELETE FROM account_event_items")
@@ -406,6 +407,39 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(dict(self.db.execute('SELECT steamid,revision FROM account_cosmetics')), now)
         self.assertEqual([r['id'] for r in I.snapshot(self.db, sid)['items']][-2:], [I.STICK, I.BAT])
         self.assertNotIn(I.BAT, [r['id'] for r in I.snapshot(self.db, other)['items']])
+
+    def test_rocket_launcher_is_a_gift_only_rl_readers_see(self):
+        sid = IDS[0]
+        def ids(value):
+            return [r['id'] for r in value['items']]
+
+        with self.db:
+            I.ensure(self.db, sid)
+            gift = I.administer(self.db, sid, 'grant', I.ROCKET)
+            self.assertEqual(gift['items'][-1], dict(id=I.ROCKET, colour=0, equipped=0))
+            self.assertEqual(I.administer(self.db, sid, 'grant', I.ROCKET), gift)
+            snap = I.snapshot(self.db, sid)
+            for v in (1, 2, 3, 4, 5, '5'):
+                self.assertNotIn(I.ROCKET, ids(I.for_wire(snap, v)))
+                self.assertNotIn(I.ROCKET, ids(I.for_wire(snap, v, True)))    # a lobby before it refuses id 21
+                self.assertNotIn(I.ROCKET, ids(I.for_wire(snap, v, False, True)))
+            self.assertEqual(ids(I.for_wire(snap, 5, True, True))[-1], I.ROCKET)
+            self.assertNotIn(I.ROCKET, ids(I.for_wire(snap, 4, True, True)))
+            with self.assertRaises(ValueError):
+                I.equip(self.db, sid, I.ROCKET, 1, snap['revision'])
+            I.administer(self.db, sid, 'revoke', I.ROCKET)
+            self.assertNotIn(I.ROCKET, ids(I.snapshot(self.db, sid)))
+            I.administer(self.db, sid, 'grant', I.ROCKET)
+        row = json.dumps([dict(token=self.tokens[0], inventory=1, inventory_version=5)])
+        old, gear, new = [self.post('/api/social/poll', roster=row, **extra).get_json()['players'][0]
+                          for extra in ({}, dict(gear='1'), dict(gear='1', rl='1'))]
+        self.assertNotIn(I.ROCKET, ids(old['inventory']))
+        self.assertNotIn(I.ROCKET, ids(gear['inventory']))
+        self.assertEqual(ids(new['inventory'])[-1], I.ROCKET)
+        got = self.post('/api/social/inventory', token=self.tokens[0], inventory_version='5', op='get', gear='1', rl='1')
+        self.assertEqual(ids(got.get_json())[-1], I.ROCKET)
+        got = self.post('/api/social/inventory', token=self.tokens[0], inventory_version='5', op='get', gear='1')
+        self.assertNotIn(I.ROCKET, ids(got.get_json()))
 
     def test_paged_inventory_and_starter_cap(self):
         def poll():

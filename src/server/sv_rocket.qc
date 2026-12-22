@@ -24,13 +24,15 @@ float(entity p) SV_RocketMoves =
 	return !FS_RunProtected(p.run_t_state, p.run_t_flags);
 };
 
-// As the lance (sv_player.qc SV_StickOwned): sv_adminstick_account's key; off the lobbies the host, or
-// everyone when the operator sets sv_rocket_open 1. Never in Battle/Bomb Surf.
+// As the lance (sv_player.qc SV_StickOwned): on a lobby the account's gift (item 21, sv_inventory.qc's
+// lease) or sv_adminstick_account's key; off the lobbies the host, or everyone when the operator sets
+// sv_rocket_open 1. Never in Battle/Bomb Surf.
 float(entity p) SV_RocketOwned =
 {
 	if (btl_on) return FALSE;
 	if (SV_AdminStickAllowed(p)) return TRUE;
-	return (!Lobby_Active() && cvar("sv_rocket_open") != 0);
+	if (!Lobby_Active()) return (cvar("sv_rocket_open") != 0);
+	return (p.acct_state == ACCT_LINKED && p.social_here && p.inv_rocket_until > time);
 };
 
 float(entity to, float flags) SV_RocketSend =
