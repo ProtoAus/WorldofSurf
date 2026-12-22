@@ -5272,18 +5272,26 @@ float() Watch_NavDirection =
 	return right ? 1 : -1;
 };
 
-void(float dt, float focus) Watch_NavFrame =
+float(float dt, float focus) PlayBar_NavStep =
 {
 	local float dir, rate;
 	if (!focus) Watch_NavClear();
 	dir = Watch_NavDirection();
 	if (dir != wt_navmove) wt_navat = cltime;
 	wt_navmove = dir;
-	if (!dir) return;
-	rec_wt_paused = TRUE;
+	if (!dir) return 0;
 	rate = WT_NAVRATE0 + (WT_NAVRATEMAX - WT_NAVRATE0)
 	       * min(1, (cltime - wt_navat) / WT_NAVACCEL);
-	Watch_Seek(rec_wt_time + dir * rate * dt);
+	return dir * rate * dt;
+};
+
+void(float dt, float focus) Watch_NavFrame =
+{
+	local float step;
+	step = PlayBar_NavStep(dt, focus);
+	if (!wt_navmove) return;
+	rec_wt_paused = TRUE;
+	Watch_Seek(rec_wt_time + step);
 };
 
 float(float evtype) Watch_AfterTook =
@@ -6437,6 +6445,10 @@ float(float seg) Watch_StageWindow =
   The chrome
 ===========================================================================
 */
+#define WT_PAD   10                 // panel edge to content, both axes
+#define WT_GAP    6                 // between the three rows
+#include "cl_playbar.qc"
+
 void(float v) Watch_ScrubTo =
 {
 	Watch_Seek(rec_wt_vt0 + v * (rec_wt_vt1 - rec_wt_vt0));
@@ -6450,16 +6462,8 @@ void(float v) Watch_ScrubTo =
 */
 void(float v) Watch_SetSpeed =
 {
-	if (v > 0.47)
-	if (v < 0.53)
-		v = 0.5;
-
-	rec_wt_slider = v;
-
-	if (v <= 0.5)
-		rec_wt_rate = 0.1 + (v / 0.5) * 0.9;
-	else
-		rec_wt_rate = 1 + ((v - 0.5) / 0.5) * 3;
+	rec_wt_slider = PlayBar_Snap(v);
+	rec_wt_rate = PlayBar_Rate(rec_wt_slider);
 };
 
 // The same setting from the other end: a console `replay speed 2` means two
@@ -6496,9 +6500,6 @@ void(float r) Watch_SetRate =
   Reserve fixed transport controls first. Only the name may shrink; a long
   name, a pause or a turn estimate must never move the timeline or buttons.
 */
-#define WT_PAD   10                 // panel edge to content, both axes
-#define WT_GAP    6                 // between the three rows
-
 void() Watch_TogglePause =
 {
 	Watch_NavClear();
@@ -6643,49 +6644,21 @@ string() Watch_ChromeClock =
 	return wt_chrome_paused;
 };
 
-// P2615: both handles share one pixel-sized mask. Bake only their shape;
-// position, speed, colour and hit testing still follow every drag.
-void(vector pos, vector size, vector col) Watch_Knob =
-{
-	sui_transform_box(pos, size);
-	sui_round_fixed(pos, size, size_x * 0.5, col, 1);
-};
-
 void(vector scr) Watch_Chrome =
 {
-	local vector p, sz;
-	local float w, h, y, sp, small, tiny, bx, bw, sw, xs;
-	local float wsc, pad, gap, wtitle, wclock, th, kw, bh, camw, ratew, x;
-	local string s, stitle, sclock, turn;
+	local vector p;
+	local float w, h, y, sp, small, tiny, bw, action;
+	local float wsc, pad, gap, th, kw, x;
+	local string s;
 	local float i, xa, xb, skw, skx, skon, ha;
 	local string hs;
 
-	wsc = bound(0.5, cvar("hud_watch_scale"), 4);
-	// Respect the requested scale until even the transport would no longer fit.
-	wsc = min(wsc, scr_x / max(360, 325 * ui_cv_scale));
-
-	Font_Set(ui_font_ui);
-	small = Font_Px(8 * ui_cv_scale * wsc);
-	tiny  = Font_Px(7 * ui_cv_scale * wsc);
-	pad   = floor(WT_PAD * wsc);    // panel edge to content
-	gap   = floor(WT_GAP * wsc);    // between rows, and either side of the clock
-
-	// Only the strings are cached: widths and hit regions still follow the
-	// acting fonts, scale and viewport this frame.
+	PlayBar_Layout(scr, rec_wt_hon);
+	wsc = playbar.scale; small = playbar.small; tiny = playbar.tiny;
+	p = playbar.pos; w = playbar.w; h = playbar.h;
+	pad = playbar.pad; gap = playbar.gap; y = playbar.y;
+	bw = playbar.bw; th = playbar.th; kw = playbar.kw;
 	Watch_ChromeText();
-	stitle = wt_chrome_title;
-	sclock = Watch_ChromeClock();
-
-	turn = Watch_TurnLabel();
-	bh = small + gap + 2;
-	camw = UK_TextW("Third person", tiny) + bh;
-	ratew = UK_TextW("0.00x", tiny) + bh;
-	w = min(scr_x - 24, max(390 * wsc, small * 47));
-	h = pad * 2 + bh + gap + (small + 4) + gap + tiny + 4;
-	if (rec_wt_hon) h += small;  // names under the timeline
-
-	p  = [floor((scr_x - w) * 0.5), 12];
-	sz = [w, h];
 
 	// Published for Timer_DrawPanel, which is drawn EARLIER in the frame -- so
 	// this is last frame's value and the timer settles one frame after a
@@ -6695,71 +6668,20 @@ void(vector scr) Watch_Chrome =
 	rec_wt_chromebot = p_y + h;
 	rec_wt_chromeright = p_x + w;
 
-	sui_style_panel(p, sz, 8 * wsc, 0.98);
-
-	// --- the title line ---------------------------------------------------
-	y = p_y + pad;
-	x = p_x + pad;
-	bx = p_x + w - pad - bh;
-	if (UK_ButtonEx("wt_x", [bx, y], [bh, bh], "X", tiny, UK_PLAIN, TRUE, FALSE))
+	action = PlayBar_Header(wt_chrome_title, Watch_ChromeClock(), rec_wt_owner, rec_wt_mark,
+	                        Watch_TurnLabel(), Watch_CameraName(), rec_wt_paused);
+	if (action == PLAYBAR_CLOSE)
 	{
 		Font_Reset();
 		Watch_Stop();
 		return;
 	}
-	if (UK_ButtonEx("wt_camera", [x, y], [camw, bh], Watch_CameraName(), tiny, UK_ACCENT, TRUE, FALSE))
-		Watch_CycleCamera();
-	x += camw + pad;
-	if (rec_wt_paused)
-	{
-		bw = UK_TextW("Paused", tiny);
-		bx -= bw + gap;
-		UK_Label([bx, y], [bw, bh], "Paused", tiny, SUI_THEME_WARN, 1);
-	}
-	if (turn != "")
-	{
-		bw = UK_TextW(turn, tiny);
-		if (bx - x > bw + 2 * gap + small * 5)
-		{
-			bx -= bw + gap;
-			UK_Label([bx, y], [bw, bh], turn, tiny, SUI_THEME_GOOD, 1);
-		}
-	}
-	Font_Set(ui_font_mono);
-	wclock = min(bx - x - gap, UK_TextW(sclock, small));
-	if (wclock > small) UK_Label([x, y], [wclock, bh], sclock, small, SUI_THEME_TEXT, 1);
-	Font_Set(ui_font_ui);
-	x += wclock + pad;
-	wtitle = bx - gap - x - small - 4;
-	if (wtitle > small * 2)
-	{
-		Profile_Face([x, y + (bh - small) * 0.5], small, rec_wt_mark, rec_wt_mark != "", rec_wt_owner);
-		UK_Text([x + small + 4, y + (bh - small) * 0.5], small, UK_Fit(stitle, wtitle, small), SUI_THEME_DIM, 1);
-	}
-
-	// --- the scrub bar ----------------------------------------------------
-	//
-	// The speed slider is a fixed share of the width rather than a fixed 110
-	// pixels: at hud_scale 2 on a 4K window 110 px is a knob you cannot hit, and
-	// on a 720p window it was a third of the panel.
-	y  = p_y + pad + bh + gap;
-	sw = w * 0.22;
-	// Build 34: the clamps travel with hud_watch_scale too, or a scaled-up panel
-	// gets the same 80px slider it had at 1x sitting in a much wider row.
-	if (sw < 80 * wsc) sw = 80 * wsc;
-	if (sw > 220 * wsc) sw = 220 * wsc;
+	if (action == PLAYBAR_CAMERA) Watch_CycleCamera();
 
 	sp = (rec_wt_vt1 > rec_wt_vt0)
 	   ? (rec_wt_time - rec_wt_vt0) / (rec_wt_vt1 - rec_wt_vt0) : 0;
 
-	bw = w - pad * 2 - sw - ratew - gap * 3;
-	th = min(small, max(2, floor(6 * wsc)));   // the track's own thickness
-	kw = max(2, floor(4 * wsc));               // and the width of a slider knob
-
-	sui_roundbox([p_x + pad, y + (small + 4) * 0.5 - th * 0.5], [bw, th],
-	             th * 0.5, SUI_THEME_WELL, 1);
-	sui_roundbox([p_x + pad, y + (small + 4) * 0.5 - th * 0.5], [bw * sp, th],
-	             th * 0.5, SUI_THEME_ACCENT, 1);
+	PlayBar_Track(sp);
 
 	/*
 	  The t = 0 mark: everything left of it is the approach the padding ring
@@ -6870,22 +6792,7 @@ void(vector scr) Watch_Chrome =
 	  kind of object.  Clamped a knob's width inside either end so it is still
 	  wholly on the bar at t0 and t1 rather than half outside the panel.
 	*/
-	Watch_Knob([p_x + pad + bound(0, bw * sp, bw) - kw * 0.5, y], [kw, small + 4], SUI_THEME_TEXT);
-
-	sui_slidercontrol("wt_scrub", [p_x + pad, y], [bw, small + 4],
-	                  [0, 1, 0], sp, Watch_ScrubTo);
-
-	// --- the speed slider -------------------------------------------------
-	xs = p_x + w - pad - sw;
-	if (UK_ButtonEx("wt_normal", [xs - gap - ratew, y], [ratew, small + 4], sprintf("%.2fx", rec_wt_rate),
-	                tiny, UK_PLAIN, TRUE, rec_wt_rate != 1)) Watch_SetRate(1);
-	sui_roundbox([xs, y + (small + 4) * 0.5 - th * 0.5], [sw, th],
-	             th * 0.5, SUI_THEME_WELL, 1);
-	sui_fill([xs + sw * 0.5 - kw * 0.25, y + 1], [kw * 0.5, small + 2],
-	         SUI_THEME_MUTED, 1, 0);
-	Watch_Knob([xs + sw * rec_wt_slider - kw * 0.5, y], [kw, small + 4], SUI_THEME_ACCENT2);
-	sui_slidercontrol("wt_speed", [xs, y], [sw, small + 4],
-	                  [0, 1, 0], rec_wt_slider, Watch_SetSpeed);
+	PlayBar_Sliders(sp, Watch_ScrubTo, rec_wt_slider, rec_wt_rate, Watch_SetSpeed);
 
 	// --- the hint ---------------------------------------------------------
 	//

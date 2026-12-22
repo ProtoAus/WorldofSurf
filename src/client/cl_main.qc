@@ -2386,7 +2386,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	{
 		if (!TrickUI_Map()) TrickUI_Clear();
 		else if (trui_open && (!notmenu || cleanview)) TrickUI_Close();
-		else TrPlay_Frame();
+		else TrPlay_Frame(notmenu && !cleanview && !chat_typing && !sc_held && !rec_sb_open && UI_CursorHeld() == UIC_TRICKS);
 	}
 	speedview = (VRec_SpeedOnly() && !runpaint_on);
 	// Patch 475: the live line's sampler.  Before clearscene with the other
@@ -2948,7 +2948,10 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		*/
 		HUD_EditDraw(scr);
 		SW_Draw(scr);
-		if (tl_watch) TrPlay_Hud(scr);
+		if (tl_watch)
+		{
+			if (!chat_typing && !sc_held && !rec_sb_open && UI_CursorHeld() == UIC_TRICKS) TrPlay_Hud(scr);
+		}
 		else TrickUI_Browser(scr);
 		KC_Draw(scr);                   // Patch 762: closes itself if another panel takes the mouse
 		Report_Draw(scr);               // P1391: likewise

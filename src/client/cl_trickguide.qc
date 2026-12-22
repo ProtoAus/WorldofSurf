@@ -147,11 +147,11 @@ void() TrickGuide_World =
 void(vector at, string text, vector col, float u) TrickGuide_Tag =
 {
 	local vector sz;
-	sz = [stringwidth(text, TRUE, [u, u]) + u, u * 1.55, 0];
-	at = at - sz * 0.5;
-	drawfill(at, sz, '0.018 0.032 0.062', 0.78, 0);
-	drawfill(at, [u * 0.19, sz_y], col, 0.95, 0);
-	UK_Text(at + [u * 0.55, u * 0.23], u, text, col, 1);
+	u = Font_Px(u);
+	sz = [UK_TextW(text, u) + 1.36*u, u * 1.72, 0];
+	at -= sz * 0.5;
+	UK_Box(at, sz, 0.48*u, SUI_THEME_WELL, col, 0.94);
+	UK_Label(at, sz, text, u, col, 1);
 };
 
 // The depth buffer clips the geometry, not HUD text. Don't pin labels on

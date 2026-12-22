@@ -381,7 +381,11 @@ def main():
     work.rmdir()
     subprocess.run(['git', '-C', str(ROOT), 'worktree', 'add', '--detach', str(work), a.baseline or 'HEAD'], check=True)
     if not a.baseline:
-        for path in ('src/client/cl_watch.qc', 'src/client/cl_main.qc'):
+        # Playback and Trick Surf are compiled together; test the complete
+        # working transport, even before its new include has been committed.
+        for path in ('src/client/cl_watch.qc', 'src/client/cl_main.qc', 'src/client/cl_playbar.qc',
+                     'src/client/cl_trickplay.qc', 'src/client/cl_tricks.qc',
+                     'src/client/cl_trickboard.qc', 'src/client/cl_trickguide.qc'):
             shutil.copy2(ROOT/path, work/path)
     shutil.copy2(ROOT/'src/fteqcc64.exe', work/'src/fteqcc64.exe')
     instrument(work)

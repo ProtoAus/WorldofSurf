@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2616 — Trick Surf HUD and replay bar
+
+- Pick a trick with a recording. Can you spot the next gate while surfing without the route card getting in the way? In `!ttop`, choose **Watch #1**, pause with Jump, drag to a turn, switch camera and slow it down. Check the size at your usual HUD scale. Does Escape give you control back?
+
 ## P2615 — demo controls (next client QC)
 
 - Play a run, hold Space and release. It should pause just once. Resume with your Jump bind. Try a wheel notch if you use wheel jump. Click the left camera button through Third person, Freecam and First person while paused; check right-drag look, WASD flight and the two slider grips at your usual HUD scale.

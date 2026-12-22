@@ -21,6 +21,11 @@
 
 ## next
 
+### P2616 Trick Surf uses the demo player controls
+
+- Drag the timeline or change speed while watching a trick. Click the camera button to switch views. Jump pauses or resumes, and starts the run again from the final frame.
+- The route HUD highlights your next target, shows progress through the gates and separates your personal best from the fastest line. The records panel fits the number of finishers.
+
 ### P2615 Faster demo playback controls
 
 - Press Space, Jump or Enter to pause and resume a run. The button on the left now switches between First person, Third person and Freecam without moving the playhead. Hold right click to look around.

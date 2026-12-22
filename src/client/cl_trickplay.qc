@@ -8,9 +8,9 @@ float *tl_in;
 float tl_received, tl_length, tl_source, tl_loading, tl_timeout, tl_requestat;
 string tl_in_name;
 float tl_line, tl_ghost, tl_watch, tl_want, tl_camera, tl_pause, tl_pos, tl_last, tl_ping;
-float tl_hold, tl_heldkey, tl_duck;
+float tl_hold, tl_duck, tl_rate, tl_slider;
 vector tl_point, tl_angle;
-float tl_board, tl_sort, tl_page, tl_pages, tl_players, tl_rows;
+float tl_sort, tl_page, tl_pages, tl_players, tl_rows;
 string tl_rowname[6];
 float tl_rank[6], tl_time[6], tl_speed[6], tl_finishes[6];
 
@@ -22,11 +22,22 @@ void(float mode) TrPlay_Send =
 	localcmd(sprintf("cmd trview %g %.0f %.0f\n", mode, tl_serial, trui_route));
 };
 
+void() TrPlay_Release =
+{
+	if (tl_watch)
+	{
+		Watch_NavClear();
+		UI_CursorRelease(UIC_TRICKS);
+		if (!UI_CursorHeld()) sui_reset_actions();
+	}
+	tl_watch = tl_want = tl_hold = tl_pause = 0;
+	TrCam_Clear();
+};
+
 void() TrPlay_Stop =
 {
 	if (tl_watch || tl_hold) TrPlay_Send(0);
-	tl_watch = tl_want = tl_hold = tl_pause = 0;
-	TrCam_Clear();
+	TrPlay_Release();
 };
 
 void() TrPlay_Reset =
@@ -145,20 +156,50 @@ void(float action, float kind) TrPlay_Action =
 	if (kind && !TrPlay_Has(kind) && tl_loading != kind) tl_dirty[kind] = TRUE;
 };
 
-void() TrPlay_Frame =
+void() TrPlay_Camera =
 {
-	local float i;
+	tl_camera = 3 - tl_camera;
+	Watch_NavClear(); TrCam_Clear();
+};
+
+void() TrPlay_Pause =
+{
+	Watch_NavClear();
+	if (tl_pause && tl_pos >= tl_duration[tl_watch]) tl_pos = 0;
+	tl_pause = !tl_pause;
+};
+
+void(float f) TrPlay_Scrub =
+{
+	Watch_NavClear();
+	tl_pos = f * tl_duration[tl_watch];
+};
+
+void(float f) TrPlay_Speed =
+{
+	tl_slider = PlayBar_Snap(f);
+	tl_rate = PlayBar_Rate(tl_slider);
+};
+
+void(float focus) TrPlay_Frame =
+{
+	local float i, dt, seek;
 	if (!trui_state) return;
 	if (tl_want && (trui_open || TrickUI_Busy() || rec_wt_on || rw_on || rec_gh_on || Spec_Active() || intermission)) TrPlay_Stop();
 	if (tl_watch || tl_hold)
 	{
+		// An active replay owns UIC_TRICKS. Chat and other panels suspend
+		// its scrub input, not the hold; the original viewer behaves likewise.
 		if (rec_wt_on || rw_on || rec_gh_on || Spec_Active() || intermission || (tl_hold && cltime > tl_hold)) { TrPlay_Stop(); return; }
 		if (tl_watch)
 		{
 			if (cltime >= tl_ping) { TrPlay_Send(2); tl_ping = cltime + 3; }
-			if (!tl_pause) tl_pos += 1000 * max(0, cltime - tl_last);
-			tl_last = cltime;
-			if (tl_pos > tl_duration[tl_watch] + 900) TrPlay_Stop();
+			dt = max(0, cltime - tl_last); tl_last = cltime;
+			seek = PlayBar_NavStep(dt, focus);
+			if (seek) { tl_pause = TRUE; tl_pos += 1000 * seek; }
+			if (!tl_pause) tl_pos += 1000 * dt * tl_rate;
+			tl_pos = bound(0, tl_pos, tl_duration[tl_watch]);
+			if (tl_pos >= tl_duration[tl_watch]) tl_pause = TRUE;
 		}
 		return;
 	}
@@ -181,24 +222,44 @@ void() TrPlay_Frame =
 void(float id, float serial) TrPlay_Ack =
 {
 	if (serial != tl_serial || (!tl_hold && !tl_watch)) return;
-	if (!id) { tl_hold = tl_watch = tl_want = 0; TrCam_Clear(); return; }
+	if (!id) { TrPlay_Release(); return; }
 	if (!tl_hold || id != trui_route || !TrPlay_Has(tl_want) || trui_open || TrickUI_Busy()) { TrPlay_Stop(); return; }
 	tl_watch = tl_want; tl_want = tl_hold = tl_pause = tl_pos = 0;
 	tl_camera = 1; tl_last = cltime; tl_ping = cltime + 3;
+	TrPlay_Speed(0.5); Watch_NavClear();
+	UI_CursorClaim(UIC_TRICKS); sui_reset_actions();
 	dprint(sprintf("Trick replay: %g / %s / %.0f ms\n", id, TrPlay_Kind(tl_watch), tl_duration[tl_watch]));
 };
 
-float(float ev, float key) TrPlay_Key =
+float(float ev, float key, float ch, float dev) TrPlay_Input =
 {
-	if (ev == IE_KEYUP && key == tl_heldkey && key) { tl_heldkey = 0; return TRUE; }
-	if (!tl_watch || chat_typing || ev != IE_KEYDOWN) return FALSE;
-	if (key != K_ESCAPE && key != K_SPACE && key != 'c' && key != K_LEFTARROW && key != K_RIGHTARROW) return FALSE;
-	if (key == tl_heldkey) return TRUE;
-	tl_heldkey = key;
+	if (!tl_watch || chat_typing || sc_held || rec_sb_open || UI_CursorHeld() != UIC_TRICKS) return FALSE;
+	if (ev == IE_MOUSEABS || ev == IE_MOUSEDELTA || key == K_MOUSE1 || key == K_MOUSE2)
+	{
+		if (ev == IE_KEYDOWN) _sui_mouse_move(_cursor_position, FALSE);
+		sui_input_event(ev, key, ch, dev);
+		return TRUE;
+	}
+	if (ev != IE_KEYDOWN) return FALSE;
+	// Watch_Track has already paired the original physical press with its bind.
+	if (wt_navix >= 0)
+	{
+		if (wt_navrepeat) return wt_naveaten;
+		wt_navowned[wt_navix] = TRUE;
+		if (wt_navdir[wt_navix])
+		{
+			wt_navactive[wt_navix] = tl_pause = TRUE;
+			if (Watch_NavDirection()) tl_pos = bound(0, tl_pos + wt_navdir[wt_navix] * 40, tl_duration[tl_watch]);
+			return TRUE;
+		}
+		TrPlay_Pause(); return TRUE;
+	}
 	if (key == K_ESCAPE) TrPlay_Stop();
-	else if (key == K_SPACE) tl_pause = !tl_pause;
-	else if (key == 'c') { tl_camera = 3 - tl_camera; TrCam_Clear(); }
-	else tl_pos = bound(0, tl_pos + (key == K_LEFTARROW ? -1000 : 1000), tl_duration[tl_watch]);
+	else if (key == K_SPACE || key == K_ENTER) { if (!chat_rep) TrPlay_Pause(); }
+	else if (key == 'c') { if (!chat_rep) TrPlay_Camera(); }
+	else if (key == K_LEFTARROW || key == K_RIGHTARROW)
+		tl_pos = bound(0, tl_pos + (key == K_LEFTARROW ? -1000 : 1000), tl_duration[tl_watch]);
+	else return FALSE;
 	return TRUE;
 };
 
@@ -257,18 +318,28 @@ void() TrPlay_View =
 
 void(vector scr) TrPlay_Hud =
 {
-	local float u, ms;
-	local vector p, col;
-	local string title;
-	Font_Set(ui_font_ui);
-	u = min(20, scr_x / 49, scr_y / 24);
-	col = TrPlay_Colour(tl_watch); ms = min(tl_pos, tl_duration[tl_watch]);
-	p = [scr_x*0.5 - 21*u, scr_y - 6*u, 0];
-	drawfill(p, '42 4.4 0' * u, SUI_THEME_WELL, 0.94, 0);
-	title = sprintf("%s  /  %s  /  %s", TrPlay_Kind(tl_watch), tl_names[tl_watch], tl_camera == 1 ? "First person" : "Chase");
-	UK_Text(p + '0.7 0.55 0' * u, u, UK_Fit(title, 27*u, u), col, 1);
-	UK_TextR(p + '41 0.55 0' * u, u, strcat(Time_MsString((int)ms), " / ", Time_MsString((int)tl_duration[tl_watch])), SUI_THEME_TEXT, 1);
-	drawfill(p + '0 2 0' * u, [42*u*ms/tl_duration[tl_watch], 0.16*u], col, 1, 0);
-	UK_Text(p + '0.7 2.9 0' * u, u*0.86, strcat(tl_pause ? "Space: resume" : "Space: pause", "    C: camera    Left/Right: seek    Esc: return"), SUI_THEME_DIM, 1);
-	Font_Reset();
+	local float action, ms, length, fraction, u, w, step;
+	local vector p;
+	local string title, clock, label, hint;
+	ms = tl_pos; length = tl_duration[tl_watch]; fraction = ms / length;
+	step = tl_data[tl_watch][TrPlay_Index(tl_watch, ms)*10 + 7];
+	sui_begin(scr_x, scr_y);
+	PlayBar_Layout(scr, FALSE);
+	title = strcat(tl_names[tl_watch], "   /   ", trui_title);
+	clock = strcat(Time_MsString((int)ms), " / ", Time_MsString((int)length));
+	action = PlayBar_Header(title, clock, tl_names[tl_watch], "", "", tl_camera == 1 ? "First person" : "Third person", tl_pause);
+	PlayBar_Track(fraction);
+	PlayBar_Sliders(fraction, TrPlay_Scrub, tl_slider, tl_rate, TrPlay_Speed);
+	p = playbar.pos; u = playbar.tiny; w = playbar.w - playbar.pad * 2;
+	p_x += playbar.pad; p_y += playbar.h - playbar.pad - u - 2;
+	label = sprintf("%s   /   Step %g of %g", TrPlay_Kind(tl_watch), step, trui_total);
+	UK_TextR(p + [w, 0], u, label, TrPlay_Colour(tl_watch), 1);
+	w -= UK_TextW(label, u) + playbar.pad;
+	hint = "Space / Jump: play/pause   Arrows: 1s   Strafe: scrub   Esc: close";
+	if (UK_TextW(hint, u) > w) hint = "Space: play/pause   Arrows: 1s   Esc: close";
+	if (UK_TextW(hint, u) > w) hint = "Space: play/pause";
+	if (UK_TextW(hint, u) <= w) UK_Text(p, u, hint, SUI_THEME_DIM, 1);
+	sui_end(); Font_Reset();
+	if (action == PLAYBAR_CLOSE) TrPlay_Stop();
+	else if (action == PLAYBAR_CAMERA) TrPlay_Camera();
 };

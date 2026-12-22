@@ -31,26 +31,25 @@ float(string cmd, float argc) TrUI_LineCommand =
 	if (!strcmp(cmd, "wos_trboard"))
 	{
 		if (argc != 6 || !TrickUI_Uint(2, 0, 2) || !TrickUI_Uint(3, 1, 43) || !TrickUI_Uint(4, 1, 43) || !TrickUI_Uint(5, 0, 256)) return TRUE;
-		if (TrickUI_Busy() || tl_watch) return TRUE;
+		if (TrickUI_Busy() || tl_watch || stof(argv(4)) != max(1, ceil(stof(argv(5))/6)) || stof(argv(3)) > stof(argv(4))) return TRUE;
 		if (tl_want) TrPlay_Stop();
 		tl_sort = stof(argv(2)); tl_page = stof(argv(3)); tl_pages = stof(argv(4)); tl_players = stof(argv(5)); tl_rows = 0;
 		tl_board = trui_open = TRUE; UI_CursorClaim(UIC_TRICKS); sui_reset_actions();
 		return TRUE;
 	}
-	if (!tl_board || argc != 7 || tl_rows >= 6 || !TrickUI_Uint(2, 1, 256) || !TrickUI_Token(argv(3), FALSE) || !TrickUI_Uint(4, 1, 16777215) || !TrickUI_Uint(5, 0, 999999) || !TrickUI_Uint(6, 1, 16777215)) return TRUE;
+	if (!tl_board || argc != 7 || tl_rows >= 6 || !TrickUI_Uint(2, 1, tl_players) || !TrickUI_Token(argv(3), FALSE) || !TrickUI_Uint(4, 1, 16777215) || !TrickUI_Uint(5, 0, 999999) || !TrickUI_Uint(6, 1, 16777215)) return TRUE;
+	if (stof(argv(2)) != (tl_page-1)*6 + tl_rows + 1) return TRUE;
 	i = tl_rows; ++tl_rows;
 	if (strlen(tl_rowname[i])) strunzone(tl_rowname[i]);
 	tl_rowname[i] = strzone(argv(3)); tl_rank[i] = stof(argv(2)); tl_time[i] = stof(argv(4)); tl_speed[i] = stof(argv(5)); tl_finishes[i] = stof(argv(6));
 	return TRUE;
 };
 
-void(vector p, float u, float small) TrUI_Controls =
+void(vector at, float u, float small) TrUI_Controls =
 {
 	local float i, action, option;
 	local string label;
-	local vector at;
 	action = 0;
-	at = p + '1 29.9 0' * u;
 	if (!trui_state)
 	{
 		UK_Text(at + '0 0.55 0' * u, small, "Pick a trick for records, lines, ghosts and replays.", SUI_THEME_DIM, 1);
@@ -67,7 +66,8 @@ void(vector p, float u, float small) TrUI_Controls =
 		if (i == 1) { option = tl_line; label = strcat("Line: ", option == TL_WR ? "#1" : (option ? "PB" : "off")); }
 		else if (i == 2) { option = tl_ghost; label = strcat("Ghost: ", option == TL_WR ? "#1" : (option ? "PB" : "off")); }
 		else label = i == 3 ? "Watch #1" : "Watch PB";
-		if (Gfx_Chip(sprintf("tr_control%g", i), at + [8.5*u*i, 0], '8 2.2 0' * u, 0.5*u, label, small, option, TRUE)) action = i;
+		if (UK_ButtonEx(sprintf("tr_control%g", i), at + [8.5*u*i, 0], '8 2.2 0' * u, label, small,
+		                i == 3 ? UK_ACCENT : UK_PLAIN, TRUE, option)) action = i;
 	}
 	if (action == 1) TrPlay_Action(1, tl_line == 2 ? 0 : tl_line + 1);
 	if (action == 2) TrPlay_Action(2, tl_ghost == 2 ? 0 : tl_ghost + 1);
@@ -76,26 +76,41 @@ void(vector p, float u, float small) TrUI_Controls =
 
 void(vector scr, vector p, vector size, float u, float small) TrUI_Board =
 {
-	local float i, close, page;
+	local float i, close, page, rows, footer;
 	local vector at;
 	local string label;
+	// Fit the last page and empty boards to the data, not six blank rows.
+	rows = tl_players ? min(6, tl_players - (tl_page-1)*6) : 2;
+	footer = 8.9 + 3.13*rows;
+	size_y = (footer + (tl_pages > 1 ? 8.1 : 5.1))*u;
+	p_y = floor((scr_y - size_y) * 0.5);
 	sui_begin(scr_x, scr_y);
 	sui_style_panel(p, size, u*0.75, 0.98);
-	UK_Text(p + '1 0.9 0'*u, u*1.15, UK_Fit(strcat("Records  /  ", trui_title), 29*u, u*1.15), SUI_THEME_TEXT, 1);
-	UK_TextR(p + '40 1 0'*u, small, sprintf("%g %s   %g / %g", tl_players, tl_players == 1 ? "player" : "players", tl_page, tl_pages), SUI_THEME_DIM, 1);
+	UK_Text(p + '1 0.8 0'*u, u*1.15, UK_Fit(trui_title, 27*u, u*1.15), SUI_THEME_TEXT, 1);
+	UK_Text(p + '1 2.38 0'*u, small, "Trick Surf   /   Lobby records", SUI_THEME_DIM, 1);
+	label = sprintf("%g %s", tl_players, tl_players == 1 ? "player" : "players");
+	if (tl_pages > 1) label = strcat(label, sprintf("   /   %g of %g", tl_page, tl_pages));
+	UK_TextR(p + '40 1 0'*u, small, label, SUI_THEME_DIM, 1);
 	close = Gfx_Chip("tr_bclose", p + '41 0.5 0'*u, '2 2 0'*u, u, "X", u, FALSE, TRUE);
+	at = p + '1 3.9 0'*u;
+	UK_SegWell(at, '42 2.2 0'*u);
 	for (i = 0; i < 3; ++i)
 	{
 		label = i == 0 ? "Fastest time" : (i == 1 ? "Exit speed" : "Most finishes");
-		if (Gfx_Chip(sprintf("tr_sort%g", i), p + [1 + i*14.2, 3, 0]*u, '13.6 2.2 0'*u, 0.5*u, label, small, i == tl_sort, TRUE)) TrUI_Standings(i, 1);
+		if (UK_Seg(sprintf("tr_sort%g", i), at + [i*14*u, 0], '14 2.2 0'*u, label, small, i == tl_sort)) TrUI_Standings(i, 1);
 	}
-	at = p + '1 6 0'*u;
-	UK_Text(at + '0.7 0 0'*u, small, "Rank    Player", SUI_THEME_DIM, 1);
+	at = p + '1 6.92 0'*u;
+	UK_Text(at + '0.7 0 0'*u, small, "Rank", SUI_THEME_DIM, 1);
+	UK_Text(at + '4 0 0'*u, small, "Player", SUI_THEME_DIM, 1);
 	UK_TextR(at + '26 0 0'*u, small, "Best time", SUI_THEME_DIM, 1);
 	UK_TextR(at + '34 0 0'*u, small, "Best u/s", SUI_THEME_DIM, 1);
 	UK_TextR(at + '41 0 0'*u, small, "Finishes", SUI_THEME_DIM, 1);
 	at_y += 1.5*u;
-	if (!tl_players) UK_Text(at + '1 2 0'*u, u, "No finishes yet. Set the first line!", SUI_THEME_ACCENT, 1);
+	if (!tl_players)
+	{
+		UK_TextC(at + '21 1.65 0'*u, u, "No finishes yet", SUI_THEME_TEXT, 1);
+		UK_TextC(at + '21 3.3 0'*u, small, "Finish this trick to set the first line.", SUI_THEME_DIM, 1);
+	}
 	for (i = 0; i < tl_rows; ++i)
 	{
 		sui_roundbox(at, '42 2.85 0'*u, 0.4*u, tl_rank[i] == 1 ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
@@ -107,12 +122,15 @@ void(vector scr, vector p, vector size, float u, float small) TrUI_Board =
 		at_y += 3.13*u;
 	}
 	page = 0;
-	at = p + '1 26.9 0'*u;
-	if (Gfx_Chip("tr_bprev", at, '7 2.2 0'*u, 0.5*u, "< Prev", small, FALSE, tl_page > 1)) page = -1;
-	if (Gfx_Chip("tr_bnext", at + '7.5 0 0'*u, '7 2.2 0'*u, 0.5*u, "Next >", small, FALSE, tl_page < tl_pages)) page = 1;
-	UK_TextR(at + '41.5 0.6 0'*u, small, "Trick Surf practice  /  This lobby", SUI_THEME_DIM, 1);
-	TrUI_Controls(p, u, small);
-	UK_Text(p + '1 33 0'*u, small, "#1 = fastest recording     PB = your fastest recording", SUI_THEME_MUTED, 1);
+	at = p + [1, footer, 0]*u;
+	if (tl_pages > 1)
+	{
+		if (Gfx_Chip("tr_bprev", at, '7 2.2 0'*u, 0.5*u, "< Prev", small, FALSE, tl_page > 1)) page = -1;
+		if (Gfx_Chip("tr_bnext", at + '7.5 0 0'*u, '7 2.2 0'*u, 0.5*u, "Next >", small, FALSE, tl_page < tl_pages)) page = 1;
+		at_y += 3*u;
+	}
+	TrUI_Controls(at, u, small);
+	UK_Text(at + '0 3.1 0'*u, small, "#1 is the fastest recording.    PB is your personal best.", SUI_THEME_DIM, 1);
 	sui_end(); Font_Reset();
 	if (close) TrickUI_Close();
 	else if (page) TrUI_Standings(tl_sort, tl_page + page);
