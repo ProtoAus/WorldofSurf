@@ -21,6 +21,11 @@
 
 ## next
 
+### P2622 Swing your bat during a run
+
+- You can swing the bat, stick and lance after your run starts. A swing never moves you, so your time still counts.
+- Players in a timed run still can't be hit. Players whose run is already practice (after a save load, noclip and so on) can be hit like everyone else.
+
 ### P2620 Chat commands without the !
 
 - Type a command on its own without !, / or . in front: r, m, s 2, b 4 or b4, rtv, nominate, spec, resume and the rest. Only a whole line that is exactly a command counts, so ordinary chat like "r u ok" is still said.

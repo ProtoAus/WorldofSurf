@@ -13,10 +13,16 @@ float(entity p) Stick_Allowed =
 	return SV_StickOwned(p, p.weapon);
 };
 
-float(entity p) Stick_Playing =
+// P2622: may swing, also in a run (a swing never moves its swinger).
+float(entity p) Stick_Ready =
 {
 	return p.run_inserver && !strcmp(p.classname, "player") && p.movetype == MOVETYPE_WALK &&
-	       !p.run_pmhold && !p.tq_hold && !p.run_tas_paused && p.run_t_state != TS_RUNNING;
+	       !p.run_pmhold && !p.tq_hold && !p.run_tas_paused;
+};
+// May be hit (targets, the hit camera): ready and not in a run that counts (sh_defs.qc FS_RunProtected).
+float(entity p) Stick_Playing =
+{
+	return Stick_Ready(p) && !FS_RunProtected(p.run_t_state, p.run_t_flags);
 };
 
 // Only a recent server hit can open a camera. If its client disappears
@@ -54,7 +60,7 @@ void(entity p, entity target, vector pos) Stick_Cue =
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		to = edict_num(i);
-		if (clienttype(to) != CLIENTTYPE_REAL || to.run_t_state == TS_RUNNING) continue;
+		if (clienttype(to) != CLIENTTYPE_REAL || (to != p && FS_RunProtected(to.run_t_state, to.run_t_flags))) continue;
 		d = to.origin - pos;
 		if (d * d > 1200 * 1200) continue;
 		rich = !strcmp(infokey(to, "_bat2"), "1");
@@ -458,7 +464,7 @@ void(entity p, vector at, vector n) Stick_WallCue =
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 	{
 		to = edict_num(i);
-		if (clienttype(to) != CLIENTTYPE_REAL || to.run_t_state == TS_RUNNING) continue;
+		if (clienttype(to) != CLIENTTYPE_REAL || (to != p && FS_RunProtected(to.run_t_state, to.run_t_flags))) continue;
 		d = to.origin - at;
 		if (d * d > 1200 * 1200) continue;
 		if (strcmp(infokey(to, "_bat3"), "1")) continue;
@@ -689,7 +695,7 @@ void() Stick_Advance =
 	{
 		p = edict_num(i);
 		if (!p.stick_drive) continue;
-		if (p.stick_view || p.weapon != p.stick_drive || !Stick_Playing(p))
+		if (p.stick_view || p.weapon != p.stick_drive || !Stick_Ready(p))
 		{
 			p.stick_drive = 0;
 			continue;
@@ -727,7 +733,7 @@ void(entity p) SV_StickFrame =
 	if (!p.button0 && !p.button3) p.btl_armup = FALSE;
 	if (Battle_StickFrame(p)) return;   // P2467: right click tosses a ball
 	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3) || p.btl_armup) return;     // cl_weapon.qc wp_armup
-	if (p.stick_view || !Stick_Playing(p)) return;
+	if (p.stick_view || !Stick_Ready(p)) return;
 	p.vbsp_nextshot = time + STICK_SWING;
 	p.vbsp_weaponmode = FALSE;
 	p.vbsp_shots += 1;

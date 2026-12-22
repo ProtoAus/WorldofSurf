@@ -306,7 +306,7 @@ void(entity p, vector o, vector n, vector v, float loss, float stick) Pose_SendC
 		if (clienttype(to) != CLIENTTYPE_REAL || infokey(to, "_qcrash") != "1") continue;
 		// The stick reader can follow its own launch in the crash camera.
 		if (to == p && (!stick || infokey(to, "_bat") != "1")) continue;
-		if (stick && to.run_t_state == TS_RUNNING) continue; // no stick scenes for timed viewers
+		if (stick && FS_RunProtected(to.run_t_state, to.run_t_flags)) continue; // no stick scenes in a run that counts (P2622)
 		if (!quake) if (infokey(to, "_qall") != "1") continue; // P2285: see QP_Refresh's _qall
 		if (!checkpvs(to.origin + to.view_ofs, anchor)) continue;
 		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);

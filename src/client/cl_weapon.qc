@@ -1904,7 +1904,7 @@ void() WP_SwingInputFrame =
 	if (wp_echo) if (floor(VM_Event() / 8) == wp_swingseq) if (cltime - wp_swingat > WP_SwingWindow()) WP_SwingCancel();
 	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active()) return;
 	if (!b0 && !b3) return;
-	if (cltime < wp_pnext || qp_camready || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	if (cltime < wp_pnext || qp_camready) return;     // P2622: a run swings too (sv_stick.qc Stick_Ready)
 	if (btl_on) if (!btl_bomb) if (b3) if (!b0) if (Battle_AltTosses()) return;    // Battle Surf: a right click tosses (P2504)
 	if (wp_armup) return;
 	if (btl_on) if (Battle_DizzyLeft(player_localnum) > 0 || btl_state == BTL_FREEZE || Battle_OutOf(player_localnum)) return;     // P2539: the server swings none

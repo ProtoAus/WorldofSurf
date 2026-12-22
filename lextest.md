@@ -11534,3 +11534,8 @@ acceptance. Report the door/route and whether standing or ducked if it feels wro
 
 - Two players pick the same body swatch in one lobby: both wear it. Change lobby: body and belt stay the same.
 - **Auto body** changes the body only, and gives the same colour after a restart and in another lobby. The belt stays as it was.
+
+## P2622 swing during a run (22 Dec 2026)
+
+- On a lobby with the bat: start a run (leave the start) and click: the bat swings and your time keeps running.
+- With a friend: they start a run, you swing at them: no hit, no ragdoll for them. They load a save (run turns practice) or noclip, you swing again: they are hit.

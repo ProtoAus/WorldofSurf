@@ -2755,6 +2755,15 @@ float(float flags) FS_RunClass =
 	if (flags & TF_PRACTICE) return RC_PRACTICE;
 	return RC_CLEAN;
 };
+// P2622: a timed run that still counts (clean, segmented, TAS, unknown): swings never hit its player and its viewer
+// gets no one else's stick scenes. A practice or cheat run can be hit like a player outside a run.
+float(float state, float flags) FS_RunProtected =
+{
+	local float c;
+	if (state != TS_RUNNING) return FALSE;
+	c = FS_RunClass(flags);
+	return c != RC_PRACTICE && c != RC_CHEAT;
+};
 
 /*
   ...and the word, which is what the report actually asked to change.
