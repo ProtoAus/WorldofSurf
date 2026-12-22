@@ -13,12 +13,12 @@
 - Christmas Jungle, your saves 8 and 10: is the snowy floor there? Save 9 faces a wall whose own texture is plain white neon, so it stays white; does CS:S show it differently? Any other surface still missing there?
 - surf_presmon_fix and surf_antagonist2 had the most hidden ground: does anything look wrong now that it shows?
 
-## P2638 — !maps (next lobby update)
+## P2638 — !maps (LIVE on the lobbies 22 Dec 20:52 UTC)
 
 - On lobby #10, alone, type `map` and press a number. Does it change after about 3 seconds? Try `maps t3`, `maps bhop` and part of a name.
 - With a friend there: does the friend get the 15 second box, and do the number keys vote for both of you without loading a save? Tie: it should stay.
 
-## P2631 — Trick Surf: runs to watch, ghost, panel (next lobby update)
+## P2631 — Trick Surf: runs to watch, ghost, panel (LIVE on the lobbies 22 Dec 20:52 UTC)
 
 - Finish a trick, retry with the ghost on (`!tghost pb`). Is the ghost smooth now, and does its body run, jump and land like you did? (Your older recordings stay choppy until you beat them.)
 - Hold Tab, right click, click a run in the top three or Recent finishes. Does it play in the demo bar? Same in Records.
