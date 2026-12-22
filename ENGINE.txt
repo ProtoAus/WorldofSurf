@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2637: prepare fogged fades, glows and scene lines in Vulkan and prioritize the late OpenGL prop shader on bhop_canals (client engine and route list; no qcbuild or protocol change). Patch high-water includes P2641.
 # P2634: Christmas floor snow neutralised against the light with the baked sun in it on Strata sun-page maps (GL lightmapped/transition, Vulkan SourceBakedLight; client engine, pin e3d8f8be9 tag patch-2634; no qcbuild or protocol change).
 # P2641: the rocket launcher as an account gift, item 21: surfd account_arms and an rl=1 wire flag, lobby inventory cap 7, Inventory and the unlock card (server/client/menu QC + surfd; no engine pin, protocol or qcbuild change).
 # P2635: Quake's rocket launcher: fs_rocket_mount/fs_rocket_tf2_mount mount it from the player's Steam Quake, remaster and TF2 (client engine, patch-2635); weapon 7 with blasts, rocket jumps and pushes outside a run that counts, ENTWIRE_ROCKET 22 (paired server/client QC, two shipped md5 wrappers; no protocol or qcbuild change).
@@ -1225,7 +1226,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   e3d8f8be9d0f37a4438de1e4f2cf5abfa02b4801
+commit   a6111b00647a20dada85a8c0232a25758d2e7682
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1237,8 +1238,8 @@ commit   e3d8f8be9d0f37a4438de1e4f2cf5abfa02b4801
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2634
-patch    2635
+tag      patch-2637
+patch    2641
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

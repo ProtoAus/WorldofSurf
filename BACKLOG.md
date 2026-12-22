@@ -1,5 +1,9 @@
 # BACKLOG.md
 
+## P2637 Canals after shader preparation (22 Dec 2026)
+
+- On the 162.18 s replay a hitch around 137 s survives with no compiles or uploads. Vulkan at 1x: 21 ms in a frame dominated by QC, then 18 ms mostly in opaque drawing. The process took hundreds of major page faults there. The 4x debug pass confirmed Box3D reused the three large collision meshes at this turn. Recheck with ample resident memory and trace page-ins before attributing this to physics or changing the warm-up again. The accelerated OpenGL run also had a separate server spike near the finish.
+
 ## Lex's list after 0.2.3 (21 Dec 2026)
 - P2559: only a trigger_hurt of 100+ on a battle map (Battle_MapKind at spawn) becomes a trigger; smaller ones (greatriver's Jailhurt 10) still do nothing, and so does the -200 heal. Source's pulses (damage/2 at the touch, then every 0.5 s) against 100 health. OnHurtPlayer fires; greatriver's *212 wires OnTrigger, which CTriggerHurt does not have.
 - P2560: my 0.2.3 report that greatriver's ropes and decals were not drawn was wrong (it read the server's census; the client draws all 17 infodecals and 6 rope spans). The real gap was func_monitor: the hl2 plugin's missing-image fallback drew _rt_Camera black (engine patch-2560, client release). cl_monitor.qc renders one camera at 256x256, at most 15 times a second, for the nearest monitor within 1536 in the view's PVS; its picture is a frame late.

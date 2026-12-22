@@ -25,6 +25,10 @@
 
 - The rocket launcher is an inventory item admins can give from the admin panel. Once you have it, pick it in Inventory or type rocket in a lobby.
 
+### P2637 Smoother first trip through bhop_canals
+
+- Vulkan now prepares fading and scrolling textures, glows and lines in water views before you reach them. OpenGL also prepares a prop shader used near the finish.
+
 ### P2636 Santa hat without the flickering line
 
 - The Santa hat is rebuilt so no line flickers along its top or where the red meets the white brim, also when it fades close to the camera. Same hat, a slightly rounder top.
