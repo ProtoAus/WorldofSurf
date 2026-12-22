@@ -4,6 +4,11 @@
 
 - On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open; the other cell's door (Jailtür2) is unchanged. Should Jailtür2 go too?
 
+## P2589 — ray-traced replay reflections (OpenGL, next client)
+
+- Open a local surf_spectra replay. Try `r_christmas 0`, `r_raytrace 2`, `r_raytrace_strength 0.72`. Look down the ramp or along a corridor. The floor should reflect the opening at the end without losing its own texture. Walls should still look solid. Compare with `r_raytrace 0`.
+- Try Record video with the HUD hidden. This reflects static map triangles and baked lighting, not players, moving props or particles. Use `r_raytrace 1` for a cheaper preview; `r_raytrace_strength 1` is the intentionally exaggerated mirror-room setting.
+
 ## P2588 — stage and bonus wheel (next client)
 
 - Hold B (Stage wheel under Menus), flick to a few starts and release. At your usual DPI, is the centre forgiving enough to cancel without slowing down a quick pick? Try scrolling through a long map as well.

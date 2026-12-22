@@ -29,6 +29,11 @@
 
 - On Source maps, the game skips over groups of visibility checks that larger sections of the map have already passed.
 
+### P2589 Ray-traced reflections for replay videos
+
+- On an OpenGL local map or replay, try r_raytrace 1 for polished ramps and floors or 2 for a second bounce. Reflections include static scenery behind the camera. This is expensive, off by default and disabled on remote servers.
+- Adjust r_raytrace_strength from 0 to 1. Try 0.48 for a light sheen or 0.72 for a glossy finish. Above 0.8 even the walls turn into mirrors. Use r_raytrace 0 to switch it off.
+
 ### P2588 Stage and bonus wheel
 
 - Hold B, point at a stage or bonus and release to go there. Main starts the whole map. Scroll for more choices, or return to the centre to cancel.

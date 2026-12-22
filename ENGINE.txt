@@ -1196,7 +1196,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   5ee1769ee34967ad4d1f74e48f6abec6572fb1c3
+commit   53492f9d92a4f3eab4e7292598c2a3c014a19cbf
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1208,9 +1208,10 @@ commit   5ee1769ee34967ad4d1f74e48f6abec6572fb1c3
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2590
+tag      patch-2589
 patch    2590
 # P2590: skip cleared frustum bits during Source traversal (HL2 client plugin). No qcbuild change.
+# P2589 landed after P2590: optional local OpenGL ray-traced reflections for replay footage. Keep patch high-water and qcbuild.
 # P2588: stage and bonus wheel (client and menu QC, key defaults). No engine pin, protocol or qcbuild change.
 # P2587: Vulkan refractive models and their overlays in GL draw order (client engine only). No qcbuild change.
 # P2586: Vulkan terrain and surface index preparation (client engine). No qcbuild change.
