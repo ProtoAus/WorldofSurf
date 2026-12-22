@@ -49,6 +49,15 @@ void(float skel, float upper, float parent, float span, vector goal, vector pole
 	RM_Rotate(skel, upper + 1, upper, crossproduct(fw, lowerup), lowerup);
 };
 
+// Lex 23 Dec (greatriver's start grate: the body stepped down into it): the soles find what the player stands on,
+// the movement mask's player clips (a Source grate is PLAYERCLIP|MONSTERCLIP), not the plain world trace's floor below.
+entity rm_footprobe;
+entity() RM_FootProbe =
+{
+	if (!rm_footprobe) { rm_footprobe = spawn(); rm_footprobe.hitcontentsmaski = CONTENTBITS_POINTSOLID | CONTENTBIT_PLAYERCLIP; }
+	return rm_footprobe;
+};
+
 // The hull rides the uphill corner of a ramp, not the floor under each
 // boot. Cache a short patch of plane per sole; a plant costs one trace,
 // and a swinging boot renews it as it travels. Don't hunt for a floor in air.
@@ -61,7 +70,7 @@ float(entity e, float side, vector sole, float renew, __inout vector normal) RM_
 	if (e.rm_grounded && (renew || d * d > 6 * 6))
 	{
 		// Include a diagonal hull's downhill edge, but not the next storey.
-		traceline(sole + '0 0 16' * e.scale, sole - '0 0 42' * e.scale, MOVE_NOMONSTERS, world);
+		traceline(sole + '0 0 16' * e.scale, sole - '0 0 42' * e.scale, MOVE_NOMONSTERS, RM_FootProbe());
 		normal = '0 0 0';
 		point = sole;
 		if (!trace_startsolid && trace_fraction < 1 && trace_plane_normal_z >= 0.65)

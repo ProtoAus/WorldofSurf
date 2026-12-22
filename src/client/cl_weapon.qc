@@ -31,6 +31,7 @@ float() WP_LocalZoom = { return wp_zoom; };
 // Local equip intent is separate from cloud cosmetics and draw visibility.
 // -1 migrates only a saved, enabled account setup; 0 is an explicit Drop.
 float wp_restoreat, wp_explicitchoice, wp_modelmissing, wp_quietat, wp_lap;
+float() Battle_HandBall;         // cl_battle.qc: the left hand holds a ball (or tosses it)
 int wp_choiceepoch;
 void() WP_CancelKnifeChoice =
 {
@@ -824,6 +825,27 @@ void(vector a, vector b, vector edge, float radius, vector tint, float alpha) St
 	}
 };
 
+// Lex 23 Dec ("hand viewmodels ... hold the ball and bat"): a glove in first person: a fist (s across) round `along` at c,
+// its cuff and sleeve running out along `arm` toward the screen's edge, in the side's colour.
+void(vector c, vector along, vector arm, float s, vector sleeve) Stick_Glove =
+{
+	local vector eye, edge;
+	eye = getproperty(VF_ORIGIN);
+	edge = normalize(crossproduct(along, c - eye)) * s;
+	Stick_Band(c - along * (s * 0.85), c + along * (s * 0.85), edge * 1.2, 1, '0.16 0.15 0.15', 1);
+	Stick_Band(c - along * (s * 0.35) + arm * (s * 0.4), c + along * (s * 0.55) + arm * (s * 0.4), edge * 0.7, 1, '0.27 0.25 0.24', 1);   // knuckles
+	edge = normalize(crossproduct(arm, c - eye)) * s;
+	Stick_Band(c + arm * (s * 0.7), c + arm * (s * 1.9), edge * 0.95, 1.05, '0.85 0.85 0.85', 1);     // cuff
+	Stick_Band(c + arm * (s * 1.9), c + arm * (s * 10), edge, 1.35, sleeve, 1);
+};
+// The sleeves' colour: the side of the player whose view this is.
+vector() Stick_Sleeve =
+{
+	local float s;
+	s = (Spec_Active() && spc_stat > 0) ? spc_stat - 1 : player_localnum;
+	return (btl_on && Battle_TeamOf(s)) ? Battle_Ink(Battle_TeamOf(s)) * 0.8 : '0.42 0.44 0.48';
+};
+
 void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
 {
 	local vector edge, trim, wood, tip;
@@ -1304,6 +1326,14 @@ void(float w, float seq) WP_Stick =
 	WP_StickMotion(age, grip, dir);
 	wp_stickflags = DRAWFLAG_VIEWMODEL;     // P2471: blended surfaces, sprites and zones drew over it
 	Stick_Draw(w, grip, dir, w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6, 1);
+	if (w != FS_WEAPON_ADMINSTICK)
+	{	// Lex 23 Dec: the hands. The right on the grip; the left below it, unless it holds a ball (cl_battle.qc Battle_HandBall)
+		makevectors(getproperty(VF_ANGLES));
+		shaft = normalize(dir);
+		Stick_Glove(grip + shaft * 1.4, shaft, normalize(v_right * (0.45 * side) - v_up - v_forward * 0.35 - shaft * 0.3), 1.55, Stick_Sleeve());
+		if (!Battle_HandBall())
+			Stick_Glove(grip + shaft * 5, shaft, normalize(-v_right * (0.3 * side) - v_up - v_forward * 0.4 - shaft * 0.2), 1.55, Stick_Sleeve());
+	}
 	wp_stickflags = 0;
 	v_forward = savef; v_right = saver; v_up = saveu;
 };

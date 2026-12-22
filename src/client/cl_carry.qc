@@ -255,10 +255,11 @@ vector(entity e, vector grip, vector axis) RM_SwingLag =
 // Both wrists aim at the same rigid handle, not at independent points on
 // the chest. Hand geometry extends down its local -Z beyond the wrist.
 // Place the centre of each glove on the handle, thumbs along the shaft.
+.float rm_ballhold;
 void(entity e) RM_SwingGrip =
 {
-	local vector a, b, grip, right, left, axis, side, up, ra, la, d, pole, reach;
-	local float skel, lance, i, load, hold;
+	local vector a, b, grip, right, left, axis, side, up, ra, la, d, pole, reach, palm;
+	local float skel, lance, i, load, hold, s1, want;
 	skel = e.skeletonindex;
 	lance = (e.rm_held == FS_WEAPON_ADMINSTICK);
 	load = e.rm_swing_load;
@@ -318,6 +319,22 @@ void(entity e) RM_SwingGrip =
 	e.rm_grip = grip;
 	e.rm_point = e.rm_swing_angles + [0, e.angles_y, 0];
 	e.rm_support = TRUE;
+	// Lex 23 Dec ("hold the ball and bat, one in each hand ... a little upwards toss"): with a ball, the left hand leaves
+	// the bat and holds it in front at the belt (cl_battle.qc Battle_BodyFx draws it there), flicking up as it is tossed
+	s1 = Battle_OwnerSlot1(e);
+	want = 0;
+	if (btl_on) if (!lance) if (hold >= 0) if (s1 >= 1 && s1 <= QP_NET_SLOTS) if (Battle_DizzyLeft(s1 - 1) <= 0) if (e.btl_sit < 0.01)
+		if (Battle_BallsOf(s1 - 1) >= 1 || btl_tossage[s1] >= 0) want = 1;
+	e.rm_ballhold = bound(0, e.rm_ballhold + bound(-frametime * 5, want - e.rm_ballhold, frametime * 5), 1);
+	if (e.rm_ballhold > 0.01)
+	{
+		load = Battle_TossLift(btl_tossage[s1]);
+		d = [10 + 2 * load, 9 - 2.5 * load, 3 + 17 * load] * (1 / e.scale);
+		palm = skel_get_boneabs(skel, rm_arm + 2);
+		d = palm + (d - palm) * RM_Ease(e.rm_ballhold);
+		RM_Limb(skel, rm_arm, qp_chest, 11, d, [-0.42, 1, -0.6]);
+		RM_Rotate(skel, rm_arm + 2, rm_arm + 1, '0 0 1', normalize('-1 -0.2 0.3'));
+	}
 };
 
 void(entity e, float pitch) RM_Grip =

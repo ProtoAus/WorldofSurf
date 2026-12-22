@@ -1219,6 +1219,7 @@ void(float failed, float batted) QP_StartDoll =
 		return;
 	}
 	qp_doll.colormap = Battle_Colormap(player_localnum + 1);     // P2529
+	Battle_BodyLight(qp_doll);
 	qp_doll.btl_cmslot = player_localnum + 1;
 	qp_doll.renderflags = QP_SWAPCOLORS;
 	setmodelindex(qp_doll, qp_bodymi ? qp_bodymi : qp_mi);
@@ -2004,6 +2005,7 @@ float() QP_GhostView =
 	if (qp_self.alpha > 0)
 	{
 		qp_self.colormap = Battle_Colormap(player_localnum + 1);     // P2529
+	Battle_BodyLight(qp_self);
 		qp_self.btl_cmslot = player_localnum + 1;
 		qp_self.renderflags = QP_SWAPCOLORS | RF_EXTERNALMODEL;
 		qp_self.rm_riding = FALSE;
@@ -2126,11 +2128,14 @@ void(float liveview) QP_SelfFrame =
 	qp_selfstat = wev;
 	// P2526 (Lex: floating in the air in third person): a Battle/Bomb Surf spectator or knocked-out player is held
 	// where their body was (a spawn above the floor, mid-air): they have no body to show
-	if (btl_on) if (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum)) return;
+	// Lex 23 Dec: knocked out with nobody to watch (alone in Bomb Surf's warm-up), your own crash ragdoll and its camera
+	// still play (they had no spectator camera to take over, so the view stayed first person)
+	if (btl_on) if (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum)) if (Spec_Active() || (!qp_wallat && !qp_doll)) return;
 	ang = getproperty(VF_CL_VIEWANGLES);
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(pmove_org, duck);
 	qp_self.colormap = Battle_Colormap(player_localnum + 1);     // P2529
+	Battle_BodyLight(qp_self);
 	qp_self.btl_cmslot = player_localnum + 1;
 	qp_self.renderflags = RF_EXTERNALMODEL | QP_SWAPCOLORS;
 	RM_Flight(qp_self, !qp_house && getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP);

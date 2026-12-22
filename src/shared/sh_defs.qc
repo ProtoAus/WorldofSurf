@@ -464,6 +464,11 @@ vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_
 #define BOMB_LATCH 3         // on the player it reached, for their lag's grace
 #define BOMB_HAND_FWD 30     // a held bomb: this far in front of the chest
 #define BOMB_HAND_UP 2
+// Lex 23 Dec (footpaws: "flying toward the bomb is death even though I hit it on my screen"): a bomb that reached its
+// victim takes their click up to this much later the faster they closed on it (from 900 u/s, 0.18 s at 1620 more)
+float(float closing) Bomb_LatchGrace = { return bound(0, (closing - 900) / 9000, 0.18); };
+#define BOMB_BOUNCE 0.85         // Lex 23 Dec (Redotix99: "bounce off walls ... more chaotic"): a wall reflects it at this speed
+#define BOMB_BOUNCEHOLD 0.12     // and it holds the new line this long before it homes again (sv_bomb.qc, cl_bomb.qc)
 #define BOMB_SWING0 (STICK_WINDUP - 0.06)                   // a swing meets it from its click + this (sv_bomb.qc, cl_bomb.qc)
 #define BOMB_SWING1 (STICK_WINDUP + STICK_DRIVE + 0.06)     // until this
 #define TAS_CONTACT_ROWS 4

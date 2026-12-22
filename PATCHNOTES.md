@@ -21,6 +21,14 @@
 
 ## next
 
+### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
+
+- Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.
+- The sides are now bright orange and bright blue, each in two colours, and bodies are lit brighter so they are easier to see. The red side is called Orange.
+- Players no longer sink into grates such as the floor in surf_greatriver_xtreme_v4's start.
+- The bomb bounces off walls. Flying at the bomb fast and hitting it just as it reaches you now counts more often, and your screen no longer plays a hit sound for a hit the server will not take.
+- In first person you see your gloves on the bat and holding the ball. Other players hold the bat in one hand and a ball in the other, and you can see the ball tossed up from the hand.
+
 ### P2630 Smaller, faster map pictures
 
 - The map browser's pictures are one set now, stored the way graphics cards keep textures. The game download is about 40 MB smaller and the pictures use about 21 MB of graphics memory instead of about 250 MB.

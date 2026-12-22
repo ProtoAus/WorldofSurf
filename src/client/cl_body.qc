@@ -319,6 +319,7 @@ float() Body_Predraw =
 	// Keep alpha/depth opaque; the fragment shader discards by proximity.
 	self.forceshader = pb_cv_fade ? pb_fadeshader : 0;
 	self.colormap = Battle_Colormap(self.pb_slot);     // P2529: a battle side's colours
+	Battle_BodyLight(self);
 	self.btl_cmslot = self.pb_slot;
 	self.renderflags = (self.renderflags & ~QP_SWAPCOLORS) | (quake ? QP_SWAPCOLORS : 0);
 	if (self.pb_lf & PBL_GLOW)

@@ -122,7 +122,8 @@ void() QP_RemoteEvent =
 	if (!stick && slot == player_localnum + 1) return;
 	if (!stick && btl_on) return;      // P2509: a wall crash; Battle/Bomb Surf keep only bat and blast launches
 	if (stick && getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
-	if (stick && slot == player_localnum + 1 && !btl_on)    // P2467: a battle knockout watches the hitter; the doll is a scene
+	// P2467: a battle knockout watches the hitter, the doll is a scene; Lex 23 Dec: with nobody to watch, your own crash camera
+	if (stick && slot == player_localnum + 1 && (!btl_on || !Battle_AnyoneToWatch()))
 	{
 		// Keep a held view and its key grace intact. Always-first and
 		// crash-camera opt-outs still get the old cosmetic launch.
@@ -194,6 +195,7 @@ float(entity e) QP_RemoteStart =
 		return FALSE;
 	}
 	e.colormap = Battle_Colormap(e.qr_slot);     // P2529
+	Battle_BodyLight(e);
 	e.btl_cmslot = e.qr_slot;
 	e.renderflags = QP_SWAPCOLORS;
 	setmodelindex(e, qp_bodymi ? qp_bodymi : qp_mi);

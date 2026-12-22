@@ -1,11 +1,19 @@
 # lextest.md — things waiting on a human
 
+## P2632 — spectating, colours, bomb bounces, hands (next lobby update)
+
+- Spectate someone in first person while they get dizzy. Does your view spin, and do you hear the birds? Get blown up alone in Bomb Surf: do you see your ragdoll?
+- Are the orange and blue sides bright and easy to tell apart? Are the two colours on each body (body and belt) right, or should they swap? Is the brightness (cl_battle_bodylight 40) too much or too little?
+- Stand on greatriver's start grate in third person. Do your feet rest on it instead of sinking in?
+- Bomb Surf: hit the bomb into a wall. Does it bounce? Fly at the bomb fast and hit it as it reaches you. Does it count when it looks like it should?
+- First person: do the gloves on the bat and ball look right? Third person: bat in one hand, ball in the other, and is the toss visible?
+
 ## P2630 — one set of map pictures (next client release)
 
 - Open Maps (Cards view, Show all) and scroll the whole list. Every card should show its own picture, about as sharp as before. Look closely at a few colourful ones (search kitsune, mesa, fairy): any blocky edges or banding you notice? Search roomservice and zoom: those come from the smaller pages and should look right too.
 - In a tournament (F6), check the map cards still show their pictures.
 
-## P2626 — Battle/Bomb Surf HUD (next lobby update)
+## P2626 — Battle/Bomb Surf HUD (LIVE on the lobbies 22 Dec 19:06 UTC)
 
 - Is the kill feed's size and place right (top left), and are the bat, stick, lance, bomb and skull icons readable? Is the dizzy star or fire flame clear?
 - At a round's end: is the bigger killcam without its caption better, with the final line lit in the feed?
@@ -13,20 +21,20 @@
 - Bomb Surf: with the bomb coming at you, are the closing bars, the small number, the nearer arrow and the edge fade easy to read? Is the arrow too big up close?
 - Do the head pictures clear the head at a distance, and go away on a ragdoll?
 
-## P2624 — bigger baseballs and hits (lobby update; the reverb files need the next client release)
+## P2624 — bigger baseballs and hits (LIVE on the lobbies 22 Dec 19:06 UTC; the reverb files need the next client release)
 
 - Is the ball now easy to see in flight and at rest, the glow subtle enough, and the trail long and visible without being too much?
 - Throw at someone a little off target. Does it knock them when it looks close enough, without feeling like it hit from too far?
 - After the client update: do bat hits, ball hits and fire balls sound bigger, and is the reverb tail too long or too wet? Before it: is the short echo all right?
 
-## P2621 — bat swings (next lobby update)
+## P2621 — bat swings (LIVE on the lobbies 22 Dec 19:06 UTC)
 
 - Swing at a jail button on greatriver from a step or two away with your crosshair on it. Does the bat cross the middle of the screen and press it, even with the wall right beside it? Does aiming at players feel easier, or now too generous?
 - Turn on `hitboxes` and swing. Do the cyan lines fill in a fan with the bat's thickness?
 - Knock someone out, then swing at their ragdoll on the floor. Get dizzy on the floor. Is the bat across your lap, in first person and in third person?
 - Bomb Surf: miss the bomb, then swing again while the small bar under the crosshair runs. The bat should not move until it empties.
 
-## P2619 — Battle Surf quick fixes (next lobby update)
+## P2619 — Battle Surf quick fixes (LIVE on the lobbies 22 Dec 19:06 UTC)
 
 - On greatriver in Battle Surf, both jail cells should be open with no doors.
 - Get knocked out holding mouse1, spectate in first person, and come back next round. The bat should not swing until you click again. Switch spectator cameras to someone holding a knife: it should not play the draw.

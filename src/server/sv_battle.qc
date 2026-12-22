@@ -118,8 +118,9 @@ void() Battle_Latch =
 float() Battle_RoundTime = { return bound(30, cvar(btl_bomb ? "bomb_roundtime" : "battle_roundtime"), 1800); };
 float() Battle_FreezeTime = { return bound(0, cvar("battle_freezetime"), 15); };
 float() Battle_EndTime = { return bound(3, cvar("battle_endtime"), 30); };
-string(float t) Battle_TeamName = { return t == BTL_RED ? "Red" : (t == BTL_BLUE ? "Blue" : "Spectators"); };
-string(float t) Battle_TeamInk = { return t == BTL_RED ? "^1" : (t == BTL_BLUE ? "^4" : "^7"); };
+// Lex 23 Dec: the BTL_RED side is orange now (cl_battledefs.qc Battle_Ink); "red" still picks it
+string(float t) Battle_TeamName = { return t == BTL_RED ? "Orange" : (t == BTL_BLUE ? "Blue" : "Spectators"); };
+string(float t) Battle_TeamInk = { return t == BTL_RED ? "^xf80" : (t == BTL_BLUE ? "^4" : "^7"); };
 
 float(entity p) Battle_Player =
 {
@@ -1330,7 +1331,7 @@ void() Battle_RoundStart =
 	if (btl_bomb) Bomb_RoundStart(w);
 	else Battle_BallsSpawn();
 	Battle_Send(BTL_EV_ROUND, BTL_FREEZE, btl_round, 0, '0 0 0', TRUE);
-	bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g -- ^1Red %g^7 : ^4%g Blue^7\n", btl_round, btl_wins1, btl_wins2));
+	bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g -- ^xf80Orange %g^7 : ^4%g Blue^7\n", btl_round, btl_wins1, btl_wins2));
 };
 
 void() Battle_RoundLive =
@@ -1356,7 +1357,7 @@ void(float w) Battle_RoundEnd =
 	if (w == BTL_RED) btl_wins1 += 1;
 	if (w == BTL_BLUE) btl_wins2 += 1;
 	Battle_Send(BTL_EV_ROUND, BTL_END, btl_round, w, '0 0 0', TRUE);
-	if (w) bprint(PRINT_HIGH, sprintf("^5battle:^7 %s%s wins round %g^7 -- ^1Red %g^7 : ^4%g Blue^7\n",
+	if (w) bprint(PRINT_HIGH, sprintf("^5battle:^7 %s%s wins round %g^7 -- ^xf80Orange %g^7 : ^4%g Blue^7\n",
 	                                  Battle_TeamInk(w), Battle_TeamName(w), btl_round, btl_wins1, btl_wins2));
 	else bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g is a draw\n", btl_round));
 };
@@ -1531,7 +1532,7 @@ void(entity p) Battle_Status =
 {
 	Battle_Count();
 	Battle_Tell(p, sprintf("state %g round %g, %g s left", btl_state, btl_round, max(0, ceil(btl_until - time))));
-	Battle_Tell(p, sprintf("Red %g (%g standing, %g wins), Blue %g (%g standing, %g wins)", btl_n1, btl_a1, btl_wins1, btl_n2, btl_a2, btl_wins2));
+	Battle_Tell(p, sprintf("Orange %g (%g standing, %g wins), Blue %g (%g standing, %g wins)", btl_n1, btl_a1, btl_wins1, btl_n2, btl_a2, btl_wins2));
 	Battle_Tell(p, sprintf("you: team %g out %g knocks %g deaths %g balls %g dizzy %.1f", p.btl_team, p.btl_out,
 	            p.btl_knocks, p.btl_deaths, p.btl_balls, max(0, p.btl_dizzy - time)));
 };
@@ -1625,7 +1626,7 @@ float(entity p, string c, float argc) Battle_Command =
 	a = strtolower(argv(1));
 	if (Battle_Is(c, "team") || Battle_Is(c, "jointeam"))
 	{
-		if (Battle_Is(a, "red") || Battle_Is(a, "1") || Battle_Is(a, "t")) Battle_SetTeam(p, BTL_RED);
+		if (Battle_Is(a, "red") || Battle_Is(a, "orange") || Battle_Is(a, "1") || Battle_Is(a, "t")) Battle_SetTeam(p, BTL_RED);
 		else if (Battle_Is(a, "blue") || Battle_Is(a, "2") || Battle_Is(a, "ct")) Battle_SetTeam(p, BTL_BLUE);
 		else if (Battle_Is(a, "auto")) Battle_SetTeam(p, -1);
 		else if (Battle_Is(a, "spec") || Battle_Is(a, "spectate") || Battle_Is(a, "none")) Battle_SetTeam(p, 0);
@@ -1763,7 +1764,7 @@ float(entity p, string w, string tail) Battle_Say =
 	if (!btl_on) return FALSE;
 	if (Battle_Is(w, "!team") && strlen(tail))
 	{	// as `team`: an unknown side is a usage line, never a move to the spectators
-		if (Battle_Is(tail, "red") || Battle_Is(tail, "1") || Battle_Is(tail, "t")) w = "!red";
+		if (Battle_Is(tail, "red") || Battle_Is(tail, "orange") || Battle_Is(tail, "1") || Battle_Is(tail, "t")) w = "!red";
 		else if (Battle_Is(tail, "blue") || Battle_Is(tail, "2") || Battle_Is(tail, "ct")) w = "!blue";
 		else if (Battle_Is(tail, "auto")) w = "!auto";
 		else if (Battle_Is(tail, "spec") || Battle_Is(tail, "spectate") || Battle_Is(tail, "none")) w = "!spectate";

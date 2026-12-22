@@ -29,6 +29,8 @@ float bomb_until;               // HELD: it explodes on the server; LATCH: it ex
 float bomb_hits, bomb_spd, bomb_hitat, bomb_straight, bomb_pick, bomb_plan, bomb_best, bomb_bestat, bomb_ghost, bomb_waitat;
 vector bomb_off, bomb_blast, bomb_mins, bomb_maxs;
 float bomb_latchat, bomb_sendat, bomb_seeck, bomb_see;
+float bomb_lgrace;              // Bomb_LatchGrace at the latch
+float bomb_bhold;               // after a bounce, no homing until this
 float bomb_boost;               // P2494: this turn is a super hit (on fire, Bomb_Super)
 vector bomb_reachpt;            // P2497: Bomb_Reached's contact point
 vector bomb_wp;                 // the way out of a room: a waypoint it can see the target from, if any
@@ -448,7 +450,7 @@ void(float dt) Bomb_Fly =
 	if (time >= bomb_straight)
 	{
 		if (!bomb_tgt) { if (time >= bomb_free) s *= 0.35; }      // nobody to hunt: it idles (not while it flies on as hit)
-		else
+		else if (time >= bomb_bhold)        // a bounce's line held a moment (not bomb_straight: it gates own swings too)
 		{
 			aim = Stick_Chest(bomb_tgt);
 			d = vlen(aim - o);
@@ -498,7 +500,7 @@ void(float dt) Bomb_Fly =
 	// P2493: a wall ahead within 0.35 s is curved along, harder the nearer, instead of met and slid off.
 	// Not past a target it can see (the floor or wall behind them), on a waypoint (the way there is
 	// open by construction), or while it tunnels.
-	ahead = ((bomb_ghost < time) && !bomb_wpat && (vlen(v) > 1));
+	ahead = ((bomb_ghost < time) && !bomb_wpat && (vlen(v) > 1) && bomb_tgt);     // nobody hunted: it meets the wall and bounces
 	if (time < bomb_straight) if (bomb_tgt == bomb_lock) if (bomb_lock)
 	{	// the straight phase: Bomb_Aimed just found the locked one in line
 		d = vlen(Stick_Chest(bomb_lock) - o);
@@ -552,7 +554,12 @@ void(float dt) Bomb_Fly =
 		o = trace_endpos;
 		if (trace_fraction >= 1) break;
 		n = trace_plane_normal;
-		v = (v - n * (v * n)) * 0.85;
+		if (v * n < 0)
+		{	// a bounce (cl_bomb.qc Bomb_SimAdvance does the same)
+			v = (v - n * (2 * (v * n))) * BOMB_BOUNCE;
+			bomb_bhold = time + BOMB_BOUNCEHOLD;
+			if (cvar("developer") >= 2) print(sprintf("bomb: bounced off %v at %v, %.0f u/s\n", n, o, vlen(v)));
+		}
 		left *= 1 - trace_fraction;
 		if (time < bomb_free) bomb_free = time;
 	}
@@ -599,7 +606,8 @@ void(entity v) Bomb_Latch =
 	bomb_st = BOMB_LATCH;
 	bomb_who = v;
 	bomb_latchat = time;
-	bomb_until = time + bound(0.1, Bomb_Lag(v) + 0.1, 0.75) + BOMB_SWING0;    // their whole round trip, and the windup of a click in time
+	bomb_lgrace = Bomb_LatchGrace(vlen(bomb_e.velocity - v.velocity));
+	bomb_until = time + bound(0.1, Bomb_Lag(v) + 0.1, 0.75) + BOMB_SWING0 + bomb_lgrace;    // their whole round trip, and the windup of a click in time
 	bomb_blast = bomb_e.velocity;
 	bomb_off = bomb_e.origin - v.origin;
 	bomb_e.velocity = '0 0 0';
@@ -710,7 +718,7 @@ void(entity p) Bomb_SwingCheck =
 	p.bomb_tried = TRUE;                // past the rules: a miss from here costs the cooldown
 	if (bomb_st == BOMB_LATCH)
 	{	// on someone: only a click from before its victim could see it land counts, and no rewind
-		if (p.bomb_swingat > bomb_latchat + lag) { Bomb_HBNote(p, HB_SW_LATE, c, w); return; }
+		if (p.bomb_swingat > bomb_latchat + lag + (p == bomb_who ? bomb_lgrace : 0)) { Bomb_HBNote(p, HB_SW_LATE, c, w); return; }
 		if (vlen(w - c) > r) { Bomb_HBNote(p, HB_SW_FAR, c, w); return; }
 	}
 	else if (vlen(w - c) > r)

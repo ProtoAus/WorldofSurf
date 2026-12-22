@@ -24,6 +24,8 @@ vector bomb_spark[BOMB_SPARKS];
 float bomb_boomv, bomb_boomby, bomb_boomheld;  // the last blast's victim and hitter (slot+1), a serve that ran out (BOMB_EV_TIMEOUT)
 float bomb_superat, bomb_superby;   // P2494: the last super hit, by whom (slot+1)
 float bomb_coolat, bomb_cooluntil;  // P2497: your miss's recovery (BOMB_EV_COOL)
+float bomb_latchrx, bomb_lgrace;    // it landed on you (as this client saw), and Bomb_LatchGrace then
+float bomb_pbhold;                  // the shown flight's bounce hold (sv_bomb.qc bomb_bhold)
 .float bomb_boost;                  // P2494: on fire this turn
 // P2497: your own hit, shown the moment the bat meets it (Bomb_PredFrame), the server's path then taken over
 float bomb_lswing, bomb_lclick;
@@ -148,7 +150,11 @@ float(entity b) Bomb_PredOK =
 	age = time - bomb_lclick;
 	if (age < BOMB_SWING0 || bomb_lclick < bomb_cooluntil) return FALSE;
 	if (b.bomb_st == BOMB_HELD) return b.bomb_who == me;
-	if (b.bomb_st == BOMB_LATCH) { if (b.bomb_who != me) return FALSE; }
+	if (b.bomb_st == BOMB_LATCH)
+	{	// shown only if the server will take it (it heard the hit and then the blast): clicked before this much after the landing
+		if (b.bomb_who != me) return FALSE;
+		if (bomb_lclick > bomb_latchrx + 0.05 + bomb_lgrace) return FALSE;
+	}
 	else if (b.bomb_st != BOMB_FLY) return FALSE;
 	if (b.bomb_side) if (Battle_TeamOf(me - 1) != b.bomb_side) return FALSE;
 	if (b.bomb_by == me) if (b.bomb_st == BOMB_FLY) if (b.bomb_vel * (Bomb_Chest(me) - bomb_at) < 0) return FALSE;   // yours, going away
@@ -254,7 +260,7 @@ void(float dt) Bomb_SimAdvance =
 	s = bomb_pspd + btl_bcreep * bomb_psimt;
 	k = btl_bturn ? btl_bturn : 2.6;
 	want = (vlen(v) > 1) ? normalize(v) : '0 0 1';
-	if (bomb_psimt >= bomb_pstraight) if (bomb_ptgt)
+	if (bomb_psimt >= bomb_pstraight) if (bomb_ptgt) if (time >= bomb_pbhold)
 	{
 		aim = Bomb_Chest(bomb_ptgt);
 		if (bomb_okorg)
@@ -266,8 +272,8 @@ void(float dt) Bomb_SimAdvance =
 			k *= 1 + 2 * bound(0, (320 - d) / 240, 1);
 		}
 	}
-	if (vlen(v) > 1)
-	{	// as Bomb_Fly: a wall ahead within 0.35 s is curved along, harder the nearer (short of a followed player)
+	if (vlen(v) > 1) if (bomb_ptgt)
+	{	// as Bomb_Fly: a wall ahead within 0.35 s is curved along, harder the nearer (short of a followed player); hunting nobody it bounces
 		d = vlen(v) * 0.35;
 		if (bomb_ptgt) { aim = Bomb_Chest(bomb_ptgt); if (bomb_okorg) d = min(d, max(0, vlen(aim - o) - 24)); }
 		if (d > 8)
@@ -298,12 +304,11 @@ void(float dt) Bomb_SimAdvance =
 		o = trace_endpos;
 		if (trace_fraction >= 1) break;
 		n = trace_plane_normal;
-		if (v * n < -0.7 * vlen(v))
-		{	// head on: where it goes from here is the server's to say
-			v = '0 0 0';
-			break;
+		if (v * n < 0)
+		{	// a bounce, as Bomb_Fly
+			v = (v - n * (2 * (v * n))) * BOMB_BOUNCE;
+			bomb_pbhold = time + BOMB_BOUNCEHOLD;      // wall time: Bomb_SimReseed restarts the sim clock
 		}
-		v = (v - n * (v * n)) * 0.85;
 		left *= 1 - trace_fraction;
 	}
 	bomb_ppos = o;
@@ -397,9 +402,10 @@ void(entity b, vector was, float washits) Bomb_PredNet =
 
 void(float steer) Bomb_Net =
 {
-	local vector was;
+	local vector was, was_vel;
 	local float st, fly, was_who, was_fire, was_hits;
 	fly = (self.bomb_st == BOMB_FLY);
+	was_vel = self.bomb_vel;
 	was = (fly || bomb_pred) ? Bomb_Pos(self) : self.origin;
 	self.classname = "btl_bomb";
 	was_who = self.bomb_who;
@@ -426,6 +432,11 @@ void(float steer) Bomb_Net =
 	self.bomb_serve = readbyte() * 0.1;
 	self.bomb_rx = time;
 	if (st != BOMB_LATCH || self.bomb_st != BOMB_LATCH || self.bomb_who != was_who) self.bomb_lok = FALSE;     // Bomb_Pos takes its place on the victim
+	if (st == BOMB_LATCH) if (self.bomb_st != BOMB_LATCH || self.bomb_who != was_who) if (self.bomb_who == player_localnum + 1)
+	{	// sv_bomb.qc Bomb_Latch: a click counts up to its round trip + grace after it landed, i.e. this long after seeing it
+		bomb_latchrx = time;
+		bomb_lgrace = Bomb_LatchGrace(vlen(was_vel - pmove_vel));
+	}
 	self.bomb_st = st;
 	self.drawmask = 0;
 	self.bomb_err = '0 0 0';

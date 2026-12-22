@@ -37,6 +37,9 @@ void() Battle_Read =
 
 // The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
 float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
+float btl_tossage[QP_NET_SLOTS + 1];     // Lex 23 Dec: seconds since slot+1's toss left the hand (-1 none); cl_battle.qc Battle_Frame
+// The off hand's lift for a toss this old (0 at rest): up and back down in a quarter second, as the ball leaves it.
+float(float age) Battle_TossLift = { if (age < 0 || age > 0.3) return 0; return sin(3.14159 * age / 0.3); };
 float btl_slnoctl[QP_NET_SLOTS];        // P2535/P2536: dizzy and steered by nothing (held or sliding)
 float btl_slstick[QP_NET_SLOTS];        // P2538: holds the map's stick (*bs)
 float btl_usepress;                     // P2548: share's key (F) in Battle/Bomb Surf: +use for a moment (cl_battle.qc Battle_InputFrame)
@@ -61,6 +64,14 @@ void() Battle_Cache =
 float(float s) Battle_Slot = { return s >= 0 && s < QP_NET_SLOTS; };
 float(float s) Battle_TeamOf = { if (!Battle_Slot(s)) return 0; return btl_slteam[s]; };
 float(float s) Battle_OutOf = { if (!Battle_Slot(s)) return 0; return btl_slout[s]; };
+// Lex 23 Dec: anyone else standing for a knocked-out player to watch (alone, their own crash camera plays instead)
+float() Battle_AnyoneToWatch =
+{
+	local float i;
+	for (i = 0; i < QP_NET_SLOTS; i += 1)
+		if (i != player_localnum) if (btl_slon[i]) if (btl_slteam[i]) if (!btl_slout[i]) return TRUE;
+	return FALSE;
+};
 float(float s) Battle_BallsOf = { if (!Battle_Slot(s)) return 0; return btl_slballs[s]; };
 float(float s) Battle_StickOf = { if (!Battle_Slot(s)) return 0; return btl_slstick[s]; };
 // P2539: *bdz is reliable and can come a round trip after the hit; the ball event (sent unreliably, at once) starts a
@@ -73,7 +84,8 @@ float(float s) Battle_DizzyLeft =
 	return 0;
 };
 float(float s) Battle_NoCtl = { if (!Battle_Slot(s)) return 0; return (btl_slnoctl[s] && btl_sldz[s] > time) || (!(btl_sldz[s] > time) && Battle_DizzyLeft(s) > 0); };
-vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.34 0.28' : (t == BTL_BLUE ? '0.38 0.62 1' : '0.78 0.78 0.78'); };
+// Lex 23 Dec: the sides are bright orange and bright blue (BTL_RED is the orange side; names say Orange)
+vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.56 0.16' : (t == BTL_BLUE ? '0.36 0.64 1' : '0.78 0.78 0.78'); };
 // P2529 (Lex): in Battle/Bomb Surf a body wears its side's colours whatever its owner picked: the DP colormap form
 // the renderer reads past the player slots (pr_csqc.c: top = c >> 4 & 15, bottom = c & 15; Quake's red row 4,
 // blue 13). .btl_cmslot keeps the owner (slot + 1) for what read .colormap as one (the held item, the gait's phase).
@@ -83,7 +95,19 @@ float(float slot1) Battle_Colormap =
 	local float t;
 	t = Battle_TeamOf(slot1 - 1);
 	if (!btl_on || !t) return slot1;
-	return (t == BTL_RED) ? 1024 + 4 * 17 : 1024 + 13 * 17;
+	// Lex 23 Dec (too dark; bright blue and orange, two body colours): top and bottom from different rows,
+	// R_FetchPlayerColour's picks: orange 5 (175 103 35) with yellow 6 (255 243 27), blue 13 (0 0 255) with 2 (139 139 203)
+	return (t == BTL_RED) ? 1024 + 5 * 16 + 6 : 1024 + 13 * 16 + 2;
+};
+// Lex 23 Dec: a light floor for battle bodies (players read too dark): Hexen II's MLS_ADDLIGHT lifts the model's ambient
+// and shade by abslight (gl_alias.c); off outside the modes. cl_battle_bodylight 0 turns it off.
+void(entity e) Battle_BodyLight =
+{
+	e.drawflags = e.drawflags - (e.drawflags & 7);
+	e.abslight = 0;
+	if (!btl_on || cvar("cl_battle_bodylight") <= 0) return;
+	e.drawflags = e.drawflags | 6;      // MLS_ADDLIGHT
+	e.abslight = bound(0, cvar("cl_battle_bodylight"), 128);
 };
 float(entity e) Battle_OwnerSlot1 = { return e.btl_cmslot ? e.btl_cmslot : e.colormap; };
 
