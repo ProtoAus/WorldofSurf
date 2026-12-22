@@ -25,6 +25,10 @@
 
 - Play six seconds of Proto's surf_utopia run on the Anti-Cheat page. Drag along the height graph to see the same moment on the route from above.
 
+### P2605 Faster lighting for moving models
+
+- On maps with many lights, the game checks the wall most likely to block a light first. This reduces pauses when many models come into view together.
+
 ### P2604 Greatriver baseball dispenser
 
 - In Battle Surf, press or hit the grenade switch in jail to drop a baseball. Pick it up below the switch. Once the button resets you can use it again.

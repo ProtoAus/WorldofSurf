@@ -1200,7 +1200,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   04e68afd0542b1065b77ab808c557ef38323bb6c
+commit   787833d3c10421b8d63f09d7e6dd7842e349769f
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1212,8 +1212,9 @@ commit   04e68afd0542b1065b77ab808c557ef38323bb6c
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2601
+tag      patch-2605
 patch    2608
+# P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
 # P2601 after P2606: optional native rope spans and distance shortlist. Keep patch high-water and qcbuild.
 # P2603 after P2604: opt-in local OpenGL diffuse bounce and volumetric haze. Keep patch high-water and qcbuild.
 # P2602: exact Source shader lighting reuse at identical sample points (HL2 client plugin). No qcbuild change.
