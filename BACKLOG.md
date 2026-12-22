@@ -1,5 +1,11 @@
 # BACKLOG.md
 
+## P2639 guns/knife on the click (22 Dec 2026)
+
+- `!line`, `line != ""` and `!= __NULL__` are all true for a BLANK line as well as EOF (qclib OP_NOT_S / OP_EQ_S), so a `while ((l = fgets(f)))` loop stops at the first blank line. P2639 fixed it in cl_weapon.qc's sound-script reader (EOF = empty line with fseek(f) >= fsize(f)): CS:GO knife script sounds had never been found. Same shape, not checked: cl_gamaterial.qc (104/223/272/322, Source surfaceproperties/game_sounds manifests have blank lines), sv_maptier.qc 103, sv_tasshare.qc 69, m_fav.qc 28, m_loading.qc 377, the `!= ""` loops in m_main.qc / sv_tasproject.qc / m_vidrec.qc. Falsifier: a file with a blank line before an entry the reader must find.
+- The knife's server trace (SV_WeaponRay) is not lag compensated, so at ping its predicted hit/miss (drawn bodies) and the server's can differ; the echo's hit bit corrects only the sound. P2501's history would fix it.
+- WPU_Apply still costs ~22-35 us a frame with Legacy arms/sleeve/guns (unprofiled, RTX 2080 S); about a quarter is WPU_Part's per-bone skel_get_boneabs/skel_set_bone loop. A C builtin copying bones through a name map would cut that; not worth a client release on its own.
+
 ## P2643 Canals after prop collision compaction (22 Dec 2026)
 
 - The 137 s turn reused the collision meshes but still compared hundreds of thousands of vertex positions. P2643 cuts that work and the measured page-in burst. The earlier 36 s QC spike didn't recur with little paging, even before this change. If it does recur, trace the client at 1x with page-fault sampling. The separate accelerated OpenGL server spike isn't a shader compile.

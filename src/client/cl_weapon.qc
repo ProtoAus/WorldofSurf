@@ -436,27 +436,30 @@ filestream(float source) WP_WeaponScript =
 };
 
 // P2639: each source's script is read ONCE a map into alias -> first wave (lowercase keys; the first
-// definition wins, as the old per-alias scan's). The scan ran per uncached alias, again after every
-// weapon or model switch: CS:GO's file is 13,373 lines, so a knife's draw and inspect events hitched.
-// A source is read WP_SI_STEP lines a frame from the equip; a lookup before that finishes it at once.
-#define WP_SI_STEP 1500
+// definition wins, as the old per-alias scan's). That scan ran per uncached alias and again after every
+// weapon or model switch, and like it the reader stops only at the end of the file: `!line` is also
+// true for a blank line (OP_NOT_S), which ended the old scan at CS:GO's first blank line, so no CS:GO
+// knife script sound was ever found. The index fills at map load, else WP_SI_STEP lines a frame from a
+// mount or the equip; a lookup before then reads on until its alias is in.
+#define WP_SI_STEP 400
 hashtable wp_sitab[2];
 float wp_sistate[2];                // 0 unread, 1 reading, 2 read
-float wp_sisrc, wp_sidepth, wp_siwave, wp_sifound;
-filestream wp_sifile;
-string wp_sialias, wp_simounts;
+float wp_sidepth[2], wp_siwave[2], wp_sifound[2], wp_silines[2];
+filestream wp_sifile[2];
+string wp_sialias[2];
+string wp_simounts;
 
 void() WP_SoundIndexReset =
 {
 	local float i;
-	if (wp_sistate[wp_sisrc] == 1) fclose(wp_sifile);
 	for (i = 0; i < 2; i += 1)
 	{
+		if (wp_sistate[i] == 1) fclose(wp_sifile[i]);
 		if (wp_sistate[i]) hash_destroytab(wp_sitab[i]);
 		wp_sistate[i] = 0;
+		if (strcmp(wp_sialias[i], "")) strunzone(wp_sialias[i]);
+		wp_sialias[i] = "";
 	}
-	if (strcmp(wp_sialias, "")) strunzone(wp_sialias);
-	wp_sialias = "";
 	wp_scriptalias = wp_scripthits = 0;
 };
 
@@ -471,86 +474,112 @@ void() WP_SoundIndexMounts =
 	wp_simounts = strzone(m);
 };
 
-// Read up to `lines` more lines of `source`. The tokens' meaning is the old scan's: an alias at depth 0,
-// its block's first "wave" value with Source's leading sound characters stripped.
-void(float source, float lines) WP_SoundIndexRead =
+string(string token) WP_SoundWave =
+{
+	while (!strcmp(substring(token, 0, 1), "*") || !strcmp(substring(token, 0, 1), "#") || !strcmp(substring(token, 0, 1), "^") || !strcmp(substring(token, 0, 1), "~") || !strcmp(substring(token, 0, 1), ")"))
+		token = substring(token, 1, -1);
+	return strreplace("\\", "/", token);
+};
+
+// One brace-only line's depth change (no "wave", not at depth 0: no token of it can matter).
+float(string line) WP_SoundBraces =
+{
+	local float at, d;
+	d = 0;
+	for (at = strstrofs(line, "{", 0); at >= 0; at = strstrofs(line, "{", at + 1)) d += 1;
+	for (at = strstrofs(line, "}", 0); at >= 0; at = strstrofs(line, "}", at + 1)) d -= 1;
+	return d;
+};
+
+// Read up to `lines` more lines of `source`, or until `want` (lowercase, "" none) is in its table. The
+// tokens mean what they did to the old scan: an alias at depth 0, its block's first "wave" value with
+// Source's leading sound characters stripped.
+void(float source, float lines, string want) WP_SoundIndexRead =
 {
 	local float i, count, k, comment;
+	local filestream f;
 	local string line, token, got;
 	if (wp_sistate[source] == 2) return;
-	if (wp_sistate[1 - source] == 1) return;        // one file open at a time; the other finishes first
 	if (!wp_sistate[source])
 	{
 		wp_sitab[source] = hash_createtab(1024, EV_STRING);
 		wp_sistate[source] = 2;
-		wp_sifile = WP_WeaponScript(source);
-		if (wp_sifile < 0) return;
-		wp_scriptbytes = fsize(wp_sifile);
-		wp_scripthits = 0;
+		wp_sifile[source] = WP_WeaponScript(source);
+		if (wp_sifile[source] < 0) return;
+		wp_scriptbytes = fsize(wp_sifile[source]);
 		wp_sistate[source] = 1;
-		wp_sisrc = source;
-		wp_sidepth = wp_siwave = wp_sifound = 0;
+		wp_sidepth[source] = wp_siwave[source] = wp_sifound[source] = wp_silines[source] = 0;
 	}
+	f = wp_sifile[source];
 	for (i = 0; i < lines; i = i + 1)
 	{
-		line = fgets(wp_sifile);
-		if (!line || wp_scripthits >= 40000)
+		line = fgets(f);
+		if ((!line && fseek(f) >= fsize(f)) || wp_silines[source] >= 40000)
 		{
-			fclose(wp_sifile);
+			fclose(f);
 			wp_sistate[source] = 2;
+			wp_scripthits = wp_silines[source];
 			return;
 		}
-		wp_scripthits += 1;
+		wp_silines[source] += 1;
 		comment = strstrofs(line, "//", 0);
 		if (comment >= 0) line = substring(line, 0, comment);
+		if (wp_sidepth[source] > 0 && !wp_siwave[source] && strstrofs(line, "wave", 0) < 0)
+		{
+			wp_sidepth[source] = max(0, wp_sidepth[source] + WP_SoundBraces(line));
+			if (!wp_sidepth[source]) wp_sifound[source] = 0;
+			continue;
+		}
 		count = tokenize(line);
 		for (k = 0; k < count; k = k + 1)
 		{
 			token = argv(k);
 			if (strlen(token) > 255) continue; // bounded names/paths, including on older clients
-			if (!strcmp(token, "{")) wp_sidepth += 1;
+			if (!strcmp(token, "{")) wp_sidepth[source] += 1;
 			else if (!strcmp(token, "}"))
 			{
-				wp_sidepth = max(0, wp_sidepth - 1);
-				if (!wp_sidepth) wp_siwave = wp_sifound = 0;
+				wp_sidepth[source] = max(0, wp_sidepth[source] - 1);
+				if (!wp_sidepth[source]) wp_siwave[source] = wp_sifound[source] = 0;
 			}
-			else if (!wp_sidepth)
+			else if (!wp_sidepth[source])
 			{
-				if (strcmp(wp_sialias, "")) strunzone(wp_sialias);
-				wp_sialias = strzone(strtolower(token));
-				wp_siwave = 0;
-				got = hash_get(wp_sitab[source], wp_sialias, "");
-				wp_sifound = (strcmp(got, "") != 0);
+				if (strcmp(wp_sialias[source], "")) strunzone(wp_sialias[source]);
+				wp_sialias[source] = strzone(strtolower(token));
+				wp_siwave[source] = 0;
+				got = hash_get(wp_sitab[source], wp_sialias[source], "");
+				wp_sifound[source] = (strcmp(got, "") != 0);
 			}
-			else if (!wp_sifound)
+			else if (!wp_sifound[source])
 			{
-				if (wp_siwave)
+				if (wp_siwave[source])
 				{
-					while (!strcmp(substring(token, 0, 1), "*") || !strcmp(substring(token, 0, 1), "#") || !strcmp(substring(token, 0, 1), "^") || !strcmp(substring(token, 0, 1), "~") || !strcmp(substring(token, 0, 1), ")"))
-						token = substring(token, 1, -1);
-					if (strcmp(wp_sialias, ""))
+					if (strcmp(wp_sialias[source], ""))
 					{
-						hash_add(wp_sitab[source], wp_sialias, strreplace("\\", "/", token), EV_STRING);
+						hash_add(wp_sitab[source], wp_sialias[source], WP_SoundWave(token), EV_STRING);
 						wp_scriptalias += 1;
+						if (!strcmp(wp_sialias[source], want)) lines = 0;      // after this line
 					}
-					wp_sifound = TRUE;
+					wp_sifound[source] = TRUE;
 				}
-				wp_siwave = !strcmp(token, "wave");
+				wp_siwave[source] = !strcmp(token, "wave");
 			}
 		}
 	}
 };
 
-// WP_Frame, once a frame with a weapon up: keep reading this weapon's source.
+// WP_Frame, once a frame with a weapon up: keep filling this weapon's source, else a chosen CS:GO knife's.
 void() WP_SoundIndexStep =
 {
 	local float source;
 	if (VM_Cvar("cl_weapon_sfx") <= 0) return;
-	source = WP_ScriptSource();
-	if (wp_sistate[source] == 2) return;
 	WP_SoundIndexMounts();
-	if (wp_sistate[1 - source] == 1) WP_SoundIndexRead(1 - source, WP_SI_STEP);
-	else WP_SoundIndexRead(source, WP_SI_STEP);
+	source = WP_ScriptSource();
+	if (wp_sistate[source] == 2)
+	{
+		if (source || KCAT_Knife() <= 0 || cvar("fs_legacy_viewmodels") != 1) return;
+		source = 1;
+	}
+	WP_SoundIndexRead(source, WP_SI_STEP, "");
 };
 
 // CSQC_WorldLoaded: read the scripts during the map load, so a draw reads none.
@@ -558,8 +587,8 @@ void() WP_SoundIndexWarm =
 {
 	if (cvar("cl_weapon_sfx") <= 0) return;
 	WP_SoundIndexMounts();
-	WP_SoundIndexRead(0, 10000000);
-	if (KCAT_LocalKnife() > 0) WP_SoundIndexRead(1, 10000000);
+	WP_SoundIndexRead(0, 100000, "");
+	if (KCAT_LocalKnife() > 0) WP_SoundIndexRead(1, 100000, "");
 };
 
 // Resolve a mounted Source sound-script name; "" when the scripts have none.
@@ -569,10 +598,13 @@ string(string name) WP_SoundPath =
 	local string path, low;
 	source = WP_ScriptSource();
 	WP_SoundIndexMounts();
-	if (wp_sistate[1 - source] == 1) WP_SoundIndexRead(1 - source, 10000000);
-	WP_SoundIndexRead(source, 10000000);
 	low = strtolower(name);
 	path = "";
+	if (wp_sistate[source] != 2)
+	{
+		if (wp_sistate[source]) path = hash_get(wp_sitab[source], low, "");
+		if (!strcmp(path, "")) WP_SoundIndexRead(source, 100000, low);
+	}
 	if (wp_sistate[source]) path = hash_get(wp_sitab[source], low, "");
 	// Content-only CSS packs can have the WAV/model but no legacy sound script
 	// (or a higher-priority game's script). Timing still comes from the MODEL.

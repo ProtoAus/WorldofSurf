@@ -35,7 +35,7 @@
 - On a lobby with some ping (150+), fire the USP, Glock (single and burst), Scout and knife, and toggle the silencer, burst and zoom. Does each shot, flash, recoil and sound come on the click, and only once?
 - Turn on noclip and click straight away: the shot may show and then be taken back. Is that acceptable, or should it not show at all?
 - Slash with the CS:S and a CS:GO knife and watch it settle back to idle; take out a CS:GO USP-S and Scout. Do the moves fade together like CS:S/CS:GO now, with no snap at the end and no little pause each idle loop (the CS:S Glock's was most visible)?
-- Equip a CS:GO knife for the first time on a map, then switch weapons a few times: any hitch left?
+- Equip a CS:GO knife (butterfly, M9) and inspect it: do you hear its own draw and inspect sounds now? Switch weapons a few times: any hitch?
 
 ## P2637 / P2643 — bhop_canals first trip (next client)
 

@@ -49,7 +49,8 @@
 
 - Your USP, Glock (burst too), Scout and knife now shoot, slash, recoil, flash and sound the moment you click, not a round trip later. A shot the server refuses (say, right after you turn on noclip) is taken back. cl_predict_fire 0 turns it off.
 - Weapon animations run on your own frame clock, so they no longer stutter when packets arrive unevenly, and a model's moves fade into each other the way they do in CS:S and CS:GO instead of snapping.
-- Idle animations no longer stop for a frame each time round (the CS:S Glock's did a tenth of the time), and drawing a CS:GO knife or switching weapons no longer stalls while the weapon sound lists are read.
+- Idle animations no longer stop for a frame each time round (the CS:S Glock's did a tenth of the time).
+- CS:GO knives now play their own draw and inspect sounds; the game never found them before. Weapon sound lists are read once per map instead of on every weapon switch.
 
 ### P2638 Change the map from chat
 
