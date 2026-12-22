@@ -584,6 +584,7 @@ void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouc
 };
 void(entity p, entity t, vector at) Stick_TouchThing =
 {
+	if (FS_RunProtected(p.run_t_state, p.run_t_flags)) return;     // P2622: a run that counts presses and breaks nothing by swinging
 	if (cvar("developer") >= 2) print(sprintf("stick: %g touched %s %s at %v\n", num_for_edict(p), t.classname, t.model, at));
 	if (SV_GreatriverBattle())
 	{
