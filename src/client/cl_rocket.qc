@@ -1,6 +1,7 @@
 // The rocket launcher, client half (sv_rocket.qc, sh_rocket.qc). cl_rocket_style picks the look only:
 // 0 Quake (id1 PAK0), 1 the Quake remaster (rerelease pak0: md5 models, its sounds, square particles),
-// 2 Team Fortress 2. Everything is read from the player's own Steam games (engine fs_rocket_mount).
+// 2 Team Fortress 2. Everything is read from the player's own Steam games (engine fs_rocket_mount,
+// fs_rocket_tf2_mount, asked for only when TF2's look is chosen).
 // Your own shots are drawn from your command stream (RL_PreMove) and your own blast's push is predicted
 // on the command the server applies it; other players' rockets come from ENTWIRE_ROCKET.
 #define RL_RING 1024
@@ -14,7 +15,8 @@ float *rl_hb0;
 float *rl_hfire;
 vector *rl_hang;
 float rl_decided;                       // the newest command a fire was decided for
-float rl_mountnext, rl_pfx;
+float rl_mountnext, rl_pfx, rl_pfxtf, rl_tfasked, rl_vmseen, rl_drawat;
+float rl_fx_trailtf, rl_fx_boomtf, rl_fx_boomtfair;
 float rl_fx_trail, rl_fx_boom, rl_fx_trailqr, rl_fx_boomqr;
 float rl_fireat, rl_unechoed, rl_unechoedat, rl_lastevent;
 string rl_vmodel;
@@ -40,14 +42,15 @@ void() RL_Register =
 
 // Quake's particles as FTE's faithful set spells them (partcfgs/faithful.cfg, Quake's r_part.c ramps):
 // the trail is ramp3 rising at 40, the blast 512 of ramp1 that speed up plus 512 of ramp2 that drag.
-// The remaster look draws them as solid squares (its r_squareparticles).
+// The remaster look draws them as solid squares (its r_squareparticles), upright: p_script.c draws an
+// unrotated quad as a diamond (R_AddTexturedParticle), so they start at 45 degrees.
 void(string n, string tex) RL_PartSet =
 {
-	localcmd(strcat("r_part ", n, "trail\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 0\nstep 3\nscale 4\ndie 1.2\ndiesubrand 0.6\n",
+	localcmd(strcat("r_part ", n, "trail\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 45\nstep 3\nscale 4\ndie 1.2\ndiesubrand 0.6\n",
 		"rampmode absolute\nrampindexlist 109 107 6 5 4 3\nspawnorg 3\ngravity -40\n}\n"));
-	localcmd(strcat("r_part ", n, "boom2\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 0\ncount 512\nscale 4\nalphadelta 0\ndie 0.5333\n",
+	localcmd(strcat("r_part ", n, "boom2\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 45\ncount 512\nscale 4\nalphadelta 0\ndie 0.5333\n",
 		"diesubrand 0.2667\nrampmode absolute\nrampindexlist 111 110 109 108 107 106 104 102\nrandomvel 256\ngravity 40\nfriction 1\nspawnorg 16\n}\n"));
-	localcmd(strcat("r_part ", n, "boom\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 0\ncount 512\nscale 4\ndie 0.8\ndiesubrand 0.4\nrandomvel 256\n",
+	localcmd(strcat("r_part ", n, "boom\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 45\ncount 512\nscale 4\ndie 0.8\ndiesubrand 0.4\nrandomvel 256\n",
 		"rampmode absolute\nrampindexlist 111 109 107 105 103 101 99 97\ngravity 40\nfriction -4\nspawnorg 16\nassoc ", n, "boom2\n}\n"));
 };
 
@@ -66,8 +69,53 @@ void() RL_Particles =
 	rl_fx_boomqr = particleeffectnum("wosrl_qrboom");
 };
 
+// Generated offline from TF2's particles/rockettrail.pcf and explosion.pcf (rockettrail, ExplosionCore_Wall,
+// ExplosionCore_MidAir; not tools/pcf.py, which bakes map emitters for cl_emit.qc) and their VMTs and VTF sheets.
+// An approximation of Source's operators: each emitter's own material and blend, colour/alpha/radius ramps sampled
+// at 16 steps, lifetime, count (capped by max_particles), a trail's emission rate as its step, gravity, drag, spin,
+// the first sheet sequence only; scale 4*sqrt(2)*radius (p_script.c draws a diamond of half-diagonal scale/4, so a
+// Source square of that radius, upright at 45 degrees). The children's names are per root (dustup_2 is shared).
+void() RL_TFDefs =
+{
+	localcmd("r_part wosrl_tf_rockettrail\n{\ntexture \"materials/effects/smoke/smokelit.vtf\"\nblend blendalpha\ntype normal\nscalefactor 1\ndie 1.2\ndiesubrand 0.4\nstep 6.67\nrampmode lerp\nramp 249 168 58 0.000 14.14\nramp 215 182 148 0.439 18.27\nramp 195 190 202 0.427 22.39\nramp 195 190 202 0.397 26.52\nramp 195 190 202 0.366 30.64\nramp 195 190 202 0.336 34.77\nramp 195 190 202 0.305 38.89\nramp 195 190 202 0.275 43.02\nramp 195 190 202 0.244 47.14\nramp 195 190 202 0.214 51.27\nramp 195 190 202 0.183 55.39\nramp 195 190 202 0.153 59.52\nramp 195 190 202 0.122 63.64\nramp 195 190 202 0.092 67.77\nramp 195 190 202 0.061 71.89\nramp 195 190 202 0.031 76.02\nramp 195 190 202 0.000 80.14\nscale 14.1425\ngravity -6\nspawnorg 1.2\nrandomvel 10\nrotationstart 0 45\ntexframe 1 0.001 0.002 0.249 0.498\ntexframe 1 0.251 0.002 0.499 0.498\ntexframe 1 0.501 0.002 0.749 0.498\ntexframe 1 0.751 0.002 0.999 0.498\ntexframe 1 0.001 0.502 0.249 0.998\ntexanim loop 3\nassoc wosrl_tf_rockettrail_burst\n}\n");
+	localcmd("r_part wosrl_tf_rockettrail_burst\n{\ntexture \"materials/effects/brightglow_y.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.2\nstep 7.81\nrampmode lerp\nramp 255 198 0 0.000 1.70\nramp 248 189 0 0.402 3.71\nramp 241 180 0 0.625 5.73\nramp 234 172 0 0.581 7.74\nramp 227 163 0 0.536 9.76\nramp 220 154 0 0.491 11.77\nramp 213 145 0 0.447 13.79\nramp 206 136 0 0.402 15.80\nramp 199 128 0 0.357 17.82\nramp 192 119 0 0.313 19.83\nramp 185 110 0 0.268 21.85\nramp 178 101 0 0.223 23.87\nramp 171 92 0 0.179 25.88\nramp 164 83 0 0.134 27.90\nramp 157 75 0 0.089 29.91\nramp 150 66 0 0.045 31.93\nramp 143 57 0 0.000 33.94\nscale 1.6971\ngravity -6\nspawnorg 0.1\nrandomvel 110\nrotationstart 45\nassoc wosrl_tf_rockettrail_fire\n}\n");
+	localcmd("r_part wosrl_tf_rockettrail_fire\n{\ntexture \"materials/effects/brightglow_y.vtf\"\nblend add\ntype normal\nscalefactor 1\ndie 0.2\nstep 7.81\nrampmode lerp\nramp 255 201 0 0.000 84.86\nramp 244 191 0 0.157 64.48\nramp 232 180 0 0.244 55.75\nramp 221 170 0 0.227 49.00\nramp 209 160 0 0.209 43.28\nramp 198 150 0 0.192 38.22\nramp 186 140 0 0.174 33.63\nramp 175 129 0 0.157 29.40\nramp 164 119 0 0.139 25.46\nramp 152 109 0 0.122 21.75\nramp 141 98 0 0.105 18.23\nramp 129 88 0 0.087 14.88\nramp 118 78 0 0.070 11.68\nramp 106 68 0 0.052 8.60\nramp 95 58 0 0.035 5.63\nramp 83 47 0 0.017 2.77\nramp 72 37 0 0.000 0.00\nscale 84.855\ngravity -6\nspawnorg 2\nrandomvel 10\nrotationstart 45 405\n}\n");
+	localcmd("r_part wosrl_tf_explosioncore_wall\n{\ncount 0\nassoc wosrl_tf_explosion_debris001\n}\n");
+	localcmd("r_part wosrl_tf_explosion_debris001\n{\ntexture \"materials/effects/debris/debris_chunk.vtf\"\nblend blendalpha\ntype normal\nscalefactor 1\ndie 1.4\ndiesubrand 0.7\ncount 45\nrampmode lerp\nramp 255 129 0 1.000 15.56\nramp 213 110 4 1.000 15.56\nramp 171 92 9 1.000 15.56\nramp 129 73 13 1.000 15.56\nramp 87 55 18 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 0.833 15.56\nramp 53 40 21 0.625 15.56\nramp 53 40 21 0.417 15.56\nramp 53 40 21 0.208 15.56\nramp 53 40 21 0.000 15.56\nscale 15.5568\ngravity 900\nspawnorg 0\nrandomvel 920\nrotationstart 45 405\ntcoords 0.001 0.0078 0.124 0.9922 1\nassoc wosrl_tf_explosion_dustup\n}\n");
+	localcmd("r_part wosrl_tf_explosion_dustup\n{\ntexture \"materials/effects/softglow_translucent.vtf\"\nblend blendalpha\ntype texturedspark\nscalefactor 1\ndie 0.3\ndiesubrand 0.3\ncount 30\nrampmode lerp\nramp 255 129 0 0.667 25.46\nramp 236 120 2 0.667 70.00\nramp 217 112 3 0.667 74.94\nramp 198 103 5 0.667 78.09\nramp 179 94 7 0.667 80.44\nramp 160 86 8 0.667 82.34\nramp 141 77 10 0.667 83.94\nramp 122 68 12 0.667 85.32\nramp 103 60 14 0.667 86.55\nramp 84 51 15 0.667 87.66\nramp 65 42 17 0.667 88.66\nramp 46 34 19 0.667 89.58\nramp 42 32 19 0.556 90.44\nramp 42 32 19 0.417 91.23\nramp 42 32 19 0.278 91.98\nramp 42 32 19 0.139 92.68\nramp 42 32 19 0.000 93.34\nscale 25.4565\nfriction 3.16\nspawnorg 0\nrandomvel 1220\nrotationstart 45 405\nrotationspeed 212\nassoc wosrl_tf_explosion_dustup_2\n}\n");
+	localcmd("r_part wosrl_tf_explosion_dustup_2\n{\ntexture \"materials/effects/softglow_translucent.vtf\"\nblend blendalpha\ntype texturedspark\nscalefactor 1\ndie 0.6\ndiesubrand 0.6\ncount 4\nrampmode lerp\nramp 255 129 0 0.667 67.88\nramp 236 120 2 0.667 186.65\nramp 217 112 3 0.667 199.85\nramp 198 103 5 0.667 208.24\nramp 179 94 7 0.667 214.51\nramp 160 86 8 0.667 219.57\nramp 141 77 10 0.667 223.83\nramp 122 68 12 0.667 227.53\nramp 103 60 14 0.667 230.81\nramp 84 51 15 0.667 233.75\nramp 65 42 17 0.667 236.43\nramp 46 34 19 0.667 238.89\nramp 42 32 19 0.556 241.16\nramp 42 32 19 0.417 243.28\nramp 42 32 19 0.278 245.27\nramp 42 32 19 0.139 247.14\nramp 42 32 19 0.000 248.91\nscale 67.884\ngravity -550\nfriction 10.7\nspawnorg 0\nrandomvel 920\nrotationstart 45 405\nassoc wosrl_tf_explosion_coreflash\n}\n");
+	localcmd("r_part wosrl_tf_explosion_coreflash\n{\ntexture \"materials/effects/softglow.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.17\ndiesubrand 0.12\ncount 12\nrampmode lerp\nramp 232 86 0 1.000 110.31\nramp 228 83 1 1.000 303.31\nramp 223 80 2 1.000 324.76\nramp 219 78 4 1.000 338.39\nramp 214 75 5 1.000 348.58\nramp 210 73 6 1.000 356.80\nramp 205 70 8 1.000 363.73\nramp 201 68 9 1.000 369.74\nramp 196 65 10 1.000 375.06\nramp 192 63 11 1.000 379.84\nramp 187 60 12 1.000 384.19\nramp 183 58 14 1.000 388.19\nramp 182 57 14 0.833 391.89\nramp 182 57 14 0.625 395.34\nramp 182 57 14 0.417 398.56\nramp 182 57 14 0.208 401.60\nramp 182 57 14 0.000 404.48\nscale 110.311\nspawnorg 0\nrandomvel 1120\nrotationstart 45 405\nrotationspeed 212\nassoc wosrl_tf_explosion_floatieembers\n}\n");
+	localcmd("r_part wosrl_tf_explosion_floatieembers\n{\ntexture \"materials/effects/brightglow_y.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 2.5\ndiesubrand 1\ncount 24\nrampmode lerp\nramp 244 136 8 0.000 6.79\nramp 244 136 8 0.625 6.36\nramp 244 136 8 1.000 5.94\nramp 244 136 8 1.000 5.52\nramp 244 136 8 0.938 5.09\nramp 244 135 8 0.859 4.67\nramp 246 127 6 0.781 4.24\nramp 248 118 5 0.703 3.82\nramp 250 110 4 0.625 3.39\nramp 251 102 3 0.547 2.97\nramp 253 94 1 0.469 2.55\nramp 255 86 0 0.391 2.12\nramp 255 84 0 0.312 1.70\nramp 255 84 0 0.234 1.27\nramp 255 84 0 0.156 0.85\nramp 255 84 0 0.078 0.42\nramp 255 84 0 0.000 0.00\nscale 6.7884\ngravity -128\nfriction 15.32\nspawnorg 0\nrandomvel 2330\nrotationstart 45 405\nassoc wosrl_tf_explosion_smoke_1\n}\n");
+	localcmd("r_part wosrl_tf_explosion_smoke_1\n{\ntexture \"materials/effects/smokelit2/smoke2lit.vtf\"\nblend blendalpha\ntype normal\nscalefactor 1\ndie 2\ndiesubrand 1.4\ncount 8\nrampmode lerp\nramp 104 72 50 0.000 45.26\nramp 99 73 56 0.069 137.94\nramp 95 75 62 0.139 161.11\nramp 90 77 69 0.208 177.27\nramp 86 79 75 0.277 190.08\nramp 82 80 80 0.347 200.86\nramp 82 80 80 0.416 210.27\nramp 82 80 80 0.486 218.66\nramp 82 80 80 0.555 226.28\nramp 82 80 80 0.486 233.28\nramp 82 80 80 0.416 239.76\nramp 82 80 80 0.347 245.82\nramp 82 80 80 0.277 251.52\nramp 82 80 80 0.208 256.90\nramp 82 80 80 0.139 262.01\nramp 82 80 80 0.069 266.88\nramp 82 80 80 0.000 271.54\nscale 45.256\ngravity -550\nfriction 15.32\nspawnorg 0\nrandomvel 2220\nrotationstart 10 80\ntcoords 0.0005 0.0039 0.1245 0.9961 1\nassoc wosrl_tf_explosion_flash_1\n}\n");
+	localcmd("r_part wosrl_tf_explosion_flash_1\n{\ntexture \"materials/effects/brightglow_y.vtf\"\nblend add\ntype normal\nscalefactor 1\ndie 0.1\ncount 1\nrampmode lerp\nramp 238 206 161 0.831 39.60\nramp 239 201 151 0.831 428.01\nramp 240 196 141 0.831 557.48\nramp 241 190 131 0.831 652.39\nramp 242 185 121 0.831 730.11\nramp 243 179 111 0.831 797.11\nramp 244 174 101 0.831 856.66\nramp 244 168 91 0.831 910.64\nramp 245 163 80 0.831 960.28\nramp 246 157 70 0.831 1006.40\nramp 247 152 60 0.779 1049.62\nramp 248 146 50 0.650 1090.37\nramp 249 141 40 0.520 1129.01\nramp 249 135 30 0.390 1165.81\nramp 250 130 20 0.260 1200.99\nramp 251 124 10 0.130 1234.72\nramp 252 119 0 0.000 1267.17\nscale 39.599\nspawnorg 1\nrotationstart 45 405\nassoc wosrl_tf_explosion_flyingembers\n}\n");
+	localcmd("r_part wosrl_tf_explosion_flyingembers\n{\ntexture \"materials/effects/circle2.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.35\ndiesubrand 0.35\ncount 16\nrampmode lerp\nramp 244 162 8 0.000 12.73\nramp 244 162 8 0.089 11.93\nramp 244 162 8 0.179 11.14\nramp 244 162 8 0.268 10.34\nramp 244 162 8 0.357 9.55\nramp 244 160 8 0.446 8.75\nramp 246 147 6 0.536 7.96\nramp 248 135 5 0.625 7.16\nramp 250 123 4 0.714 6.36\nramp 251 111 3 0.703 5.57\nramp 253 99 1 0.670 4.77\nramp 255 86 0 0.614 3.98\nramp 255 84 0 0.500 3.18\nramp 255 84 0 0.375 2.39\nramp 255 84 0 0.250 1.59\nramp 255 84 0 0.125 0.80\nramp 255 84 0 0.000 0.00\nscale 12.7282\ngravity 500\nfriction 6.69\nspawnorg 0\nrandomvel 2200\nrotationstart 45 405\nassoc wosrl_tf_explosion_flashup\n}\n");
+	localcmd("r_part wosrl_tf_explosion_flashup\n{\ntexture \"materials/effects/softglow.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.2\ndiesubrand 0.2\ncount 30\nrampmode lerp\nramp 223 48 0 0.000 50.91\nramp 215 48 0 0.000 139.99\nramp 207 49 0 0.250 149.89\nramp 199 49 0 0.875 156.18\nramp 192 49 0 1.000 160.89\nramp 184 49 0 1.000 164.68\nramp 176 50 0 1.000 167.88\nramp 168 50 0 1.000 170.65\nramp 160 50 0 1.000 173.10\nramp 152 50 0 1.000 175.31\nramp 144 51 0 1.000 177.32\nramp 137 51 0 1.000 179.16\nramp 135 51 0 0.833 180.87\nramp 135 51 0 0.625 182.46\nramp 135 51 0 0.417 183.95\nramp 135 51 0 0.208 185.36\nramp 135 51 0 0.000 186.68\nscale 50.913\nfriction 3.16\nspawnorg 0\nrandomvel 920\nrotationstart 45 405\nrotationspeed 212\n}\n");
+	localcmd("r_part wosrl_tf_explosioncore_midair\n{\ncount 0\nassoc wosrl_tf_ma_explosions_ma_coreflash\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_coreflash\n{\ntexture \"materials/effects/softglow.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.17\ndiesubrand 0.12\ncount 12\nrampmode lerp\nramp 232 86 0 1.000 110.31\nramp 228 83 1 1.000 303.31\nramp 223 80 2 1.000 324.76\nramp 219 78 4 1.000 338.39\nramp 214 75 5 1.000 348.58\nramp 210 73 6 1.000 356.80\nramp 205 70 8 1.000 363.73\nramp 201 68 9 1.000 369.74\nramp 196 65 10 1.000 375.06\nramp 192 63 11 1.000 379.84\nramp 187 60 12 1.000 384.19\nramp 183 58 14 1.000 388.19\nramp 182 57 14 0.833 391.89\nramp 182 57 14 0.625 395.34\nramp 182 57 14 0.417 398.56\nramp 182 57 14 0.208 401.60\nramp 182 57 14 0.000 404.48\nscale 110.311\nspawnorg 0\nrandomvel 1120\nrotationstart 45 405\nrotationspeed 212\nassoc wosrl_tf_ma_explosions_ma_dustup\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_dustup\n{\ntexture \"materials/effects/softglow_translucent.vtf\"\nblend blendalpha\ntype texturedspark\nscalefactor 1\ndie 0.3\ndiesubrand 0.3\ncount 24\nrampmode lerp\nramp 255 129 0 0.667 25.46\nramp 236 120 2 0.667 70.00\nramp 217 112 3 0.667 74.94\nramp 198 103 5 0.667 78.09\nramp 179 94 7 0.667 80.44\nramp 160 86 8 0.667 82.34\nramp 141 77 10 0.667 83.94\nramp 122 68 12 0.667 85.32\nramp 103 60 14 0.667 86.55\nramp 84 51 15 0.667 87.66\nramp 65 42 17 0.667 88.66\nramp 46 34 19 0.667 89.58\nramp 42 32 19 0.556 90.44\nramp 42 32 19 0.417 91.23\nramp 42 32 19 0.278 91.98\nramp 42 32 19 0.139 92.68\nramp 42 32 19 0.000 93.34\nscale 25.4565\nfriction 3.16\nspawnorg 0\nrandomvel 1220\nrotationstart 45 405\nrotationspeed 212\nassoc wosrl_tf_ma_explosion_dustup_2\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosion_dustup_2\n{\ntexture \"materials/effects/softglow_translucent.vtf\"\nblend blendalpha\ntype texturedspark\nscalefactor 1\ndie 0.6\ndiesubrand 0.6\ncount 4\nrampmode lerp\nramp 255 129 0 0.667 67.88\nramp 236 120 2 0.667 186.65\nramp 217 112 3 0.667 199.85\nramp 198 103 5 0.667 208.24\nramp 179 94 7 0.667 214.51\nramp 160 86 8 0.667 219.57\nramp 141 77 10 0.667 223.83\nramp 122 68 12 0.667 227.53\nramp 103 60 14 0.667 230.81\nramp 84 51 15 0.667 233.75\nramp 65 42 17 0.667 236.43\nramp 46 34 19 0.667 238.89\nramp 42 32 19 0.556 241.16\nramp 42 32 19 0.417 243.28\nramp 42 32 19 0.278 245.27\nramp 42 32 19 0.139 247.14\nramp 42 32 19 0.000 248.91\nscale 67.884\ngravity -550\nfriction 10.7\nspawnorg 0\nrandomvel 920\nrotationstart 45 405\nassoc wosrl_tf_ma_explosions_ma_flash_1\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_flash_1\n{\ntexture \"materials/effects/brightglow_y.vtf\"\nblend add\ntype normal\nscalefactor 1\ndie 0.1\ncount 1\nrampmode lerp\nramp 238 206 161 0.831 39.60\nramp 239 201 151 0.831 428.01\nramp 240 196 141 0.831 557.48\nramp 241 190 131 0.831 652.39\nramp 242 185 121 0.831 730.11\nramp 243 179 111 0.831 797.11\nramp 244 174 101 0.831 856.66\nramp 244 168 91 0.831 910.64\nramp 245 163 80 0.831 960.28\nramp 246 157 70 0.831 1006.40\nramp 247 152 60 0.779 1049.62\nramp 248 146 50 0.650 1090.37\nramp 249 141 40 0.520 1129.01\nramp 249 135 30 0.390 1165.81\nramp 250 130 20 0.260 1200.99\nramp 251 124 10 0.130 1234.72\nramp 252 119 0 0.000 1267.17\nscale 39.599\nspawnorg 1\nrotationstart 45 405\nassoc wosrl_tf_ma_explosions_ma_flashup\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_flashup\n{\ntexture \"materials/effects/softglow.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.2\ndiesubrand 0.2\ncount 30\nrampmode lerp\nramp 223 48 0 0.000 50.91\nramp 215 48 0 0.000 139.99\nramp 207 49 0 0.250 149.89\nramp 199 49 0 0.875 156.18\nramp 192 49 0 1.000 160.89\nramp 184 49 0 1.000 164.68\nramp 176 50 0 1.000 167.88\nramp 168 50 0 1.000 170.65\nramp 160 50 0 1.000 173.10\nramp 152 50 0 1.000 175.31\nramp 144 51 0 1.000 177.32\nramp 137 51 0 1.000 179.16\nramp 135 51 0 0.833 180.87\nramp 135 51 0 0.625 182.46\nramp 135 51 0 0.417 183.95\nramp 135 51 0 0.208 185.36\nramp 135 51 0 0.000 186.68\nscale 50.913\nfriction 3.16\nspawnorg 0\nrandomvel 920\nrotationstart 45 405\nrotationspeed 212\nassoc wosrl_tf_ma_explosions_ma_floatieembers\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_floatieembers\n{\ntexture \"materials/effects/brightglow_y.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 2.5\ndiesubrand 1\ncount 24\nrampmode lerp\nramp 244 136 8 0.000 6.79\nramp 244 136 8 0.625 6.36\nramp 244 136 8 1.000 5.94\nramp 244 136 8 1.000 5.52\nramp 244 136 8 0.938 5.09\nramp 244 135 8 0.859 4.67\nramp 246 127 6 0.781 4.24\nramp 248 118 5 0.703 3.82\nramp 250 110 4 0.625 3.39\nramp 251 102 3 0.547 2.97\nramp 253 94 1 0.469 2.55\nramp 255 86 0 0.391 2.12\nramp 255 84 0 0.312 1.70\nramp 255 84 0 0.234 1.27\nramp 255 84 0 0.156 0.85\nramp 255 84 0 0.078 0.42\nramp 255 84 0 0.000 0.00\nscale 6.7884\ngravity -128\nfriction 15.32\nspawnorg 0\nrandomvel 1330\nrotationstart 45 405\nassoc wosrl_tf_ma_explosions_ma_flyingembers\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_flyingembers\n{\ntexture \"materials/effects/circle2.vtf\"\nblend add\ntype texturedspark\nscalefactor 1\ndie 0.35\ndiesubrand 0.35\ncount 16\nrampmode lerp\nramp 244 162 8 0.000 12.73\nramp 244 162 8 0.089 11.93\nramp 244 162 8 0.179 11.14\nramp 244 162 8 0.268 10.34\nramp 244 162 8 0.357 9.55\nramp 244 160 8 0.446 8.75\nramp 246 147 6 0.536 7.96\nramp 248 135 5 0.625 7.16\nramp 250 123 4 0.714 6.36\nramp 251 111 3 0.703 5.57\nramp 253 99 1 0.670 4.77\nramp 255 86 0 0.614 3.98\nramp 255 84 0 0.500 3.18\nramp 255 84 0 0.375 2.39\nramp 255 84 0 0.250 1.59\nramp 255 84 0 0.125 0.80\nramp 255 84 0 0.000 0.00\nscale 12.7282\ngravity 500\nfriction 6.69\nspawnorg 0\nrandomvel 1500\nrotationstart 45 405\nassoc wosrl_tf_ma_explosions_ma_smoke_1\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_smoke_1\n{\ntexture \"materials/effects/smokelit2/smoke2lit.vtf\"\nblend blendalpha\ntype normal\nscalefactor 1\ndie 2\ndiesubrand 1.4\ncount 8\nrampmode lerp\nramp 104 72 50 0.000 45.26\nramp 99 73 56 0.069 137.94\nramp 95 75 62 0.139 161.11\nramp 90 77 69 0.208 177.27\nramp 86 79 75 0.277 190.08\nramp 82 80 80 0.347 200.86\nramp 82 80 80 0.416 210.27\nramp 82 80 80 0.486 218.66\nramp 82 80 80 0.555 226.28\nramp 82 80 80 0.486 233.28\nramp 82 80 80 0.416 239.76\nramp 82 80 80 0.347 245.82\nramp 82 80 80 0.277 251.52\nramp 82 80 80 0.208 256.90\nramp 82 80 80 0.139 262.01\nramp 82 80 80 0.069 266.88\nramp 82 80 80 0.000 271.54\nscale 45.256\ngravity -550\nfriction 15.32\nspawnorg 0\nrandomvel 1220\nrotationstart 10 80\ntcoords 0.0005 0.0039 0.1245 0.9961 1\nassoc wosrl_tf_ma_explosions_ma_debris001\n}\n");
+	localcmd("r_part wosrl_tf_ma_explosions_ma_debris001\n{\ntexture \"materials/effects/debris/debris_chunk.vtf\"\nblend blendalpha\ntype normal\nscalefactor 1\ndie 1.3\ndiesubrand 0.6\ncount 45\nrampmode lerp\nramp 255 129 0 1.000 15.56\nramp 213 110 4 1.000 15.56\nramp 171 92 9 1.000 15.56\nramp 129 73 13 1.000 15.56\nramp 87 55 18 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 1.000 15.56\nramp 53 40 21 0.833 15.56\nramp 53 40 21 0.625 15.56\nramp 53 40 21 0.417 15.56\nramp 53 40 21 0.208 15.56\nramp 53 40 21 0.000 15.56\nscale 15.5568\ngravity 900\nfriction 2.34\nspawnorg 0\nrandomvel 920\nrotationstart 45 405\nrotationspeed 50 500\ntcoords 0.001 0.0078 0.124 0.9922 1\nassoc wosrl_tf_ma_airburst_shockwave\n}\n");
+	localcmd("r_part wosrl_tf_ma_airburst_shockwave\n{\ncount 0\nassoc wosrl_tf_ma_airburst_shockwave_d\n}\n");
+	localcmd("r_part wosrl_tf_ma_airburst_shockwave_d\n{\ncount 0\n}\n");
+};
+
+void() RL_ParticlesTF =
+{
+	if (rl_pfxtf) return;
+	rl_pfxtf = TRUE;
+	RL_TFDefs();
+	rl_fx_trailtf = particleeffectnum("wosrl_tf_rockettrail");
+	rl_fx_boomtf = particleeffectnum("wosrl_tf_explosioncore_wall");
+	rl_fx_boomtfair = particleeffectnum("wosrl_tf_explosioncore_midair");
+};
+
 // A map load's particle reset can drop them (cl_emit.qc's essay): define them again.
-void() RL_WorldLoaded = { rl_pfx = FALSE; };
+void() RL_WorldLoaded = { rl_pfx = rl_pfxtf = FALSE; };
 
 // The look to draw: the asked one when its game is mounted, else any mounted one, -1 none.
 float() RL_Style =
@@ -75,7 +123,7 @@ float() RL_Style =
 	local float want, have;
 	want = cvar("cl_rocket_style");
 	have = cvar("fs_rocket_assets");
-	if (have <= 0) return -1;
+	if (have <= 0) return -1;      // (-1 & 4 is 4)
 	if (want == RL_STYLE_QR && (have & 2)) return RL_STYLE_QR;
 	if (want == RL_STYLE_TF && (have & 4)) return RL_STYLE_TF;
 	if (have & 1) return RL_STYLE_Q1;
@@ -86,26 +134,46 @@ float() RL_Style =
 // Ask the engine for the files once a rocket is in play (no-op on an engine without the command).
 void() RL_Mount =
 {
-	if (!cvar_type("fs_rocket_assets") || cvar("fs_rocket_assets") != 0 || cltime < rl_mountnext) return;
-	rl_mountnext = cltime + 5;
-	localcmd("fs_rocket_mount\n");
+	if (!cvar_type("fs_rocket_assets")) return;
+	if (cvar("fs_rocket_assets") == 0) rl_tfasked = FALSE;     // a searchpath rebuild forgot every session mount
+	if (cvar("fs_rocket_assets") == 0 && cltime >= rl_mountnext)
+	{
+		rl_mountnext = cltime + 5;
+		localcmd("fs_rocket_mount\n");
+	}
+	if (cvar("cl_rocket_style") == RL_STYLE_TF && !rl_tfasked)
+	{	// TF2's packs only for its look (a large pack directory); after the Quake mount in the buffer
+		rl_tfasked = TRUE;
+		localcmd("fs_rocket_tf2_mount\n");
+	}
 };
 
 string(float st) RL_ViewModel =
 {
+	if (st == RL_STYLE_TF) return "models/weapons/v_models/v_rocketlauncher_soldier.mdl";
 	if (st == RL_STYLE_QR) return "models/wos_quake/rl_v_rock2.md5";
 	if (st == RL_STYLE_Q1) return "progs/wos_rl/q1/v_rock2.mdl";
 	return "";
 };
 string(float st) RL_MissileModel =
 {
+	if (st == RL_STYLE_TF) return "models/weapons/w_models/w_rocket.mdl";
 	if (st == RL_STYLE_QR) return "models/wos_quake/rl_missile.md5";
 	if (st == RL_STYLE_Q1) return "progs/wos_rl/q1/missile.mdl";
 	return "";
 };
 string(float st) RL_Sprite = { return (st == RL_STYLE_QR) ? "progs/wos_rl/qr/s_explod.spr" : "progs/wos_rl/q1/s_explod.spr"; };
-string(float st) RL_FireSound = { return (st == RL_STYLE_QR) ? "wos_rl/qr/sgun1.wav" : "wos_rl/q1/sgun1.wav"; };
-string(float st) RL_BoomSound = { return (st == RL_STYLE_QR) ? "wos_rl/qr/r_exp3.wav" : "wos_rl/q1/r_exp3.wav"; };
+// TF2: Weapon_RPG.Single and BaseExplosionEffect.Sound's rndwave (game_sounds_weapons.txt).
+string(float st) RL_FireSound =
+{
+	if (st == RL_STYLE_TF) return "weapons/rocket_shoot.wav";
+	return (st == RL_STYLE_QR) ? "wos_rl/qr/sgun1.wav" : "wos_rl/q1/sgun1.wav";
+};
+string(float st) RL_BoomSound =
+{
+	if (st == RL_STYLE_TF) return sprintf("weapons/explode%g.wav", 1 + floor(random() * 2.999));
+	return (st == RL_STYLE_QR) ? "wos_rl/qr/r_exp3.wav" : "wos_rl/q1/r_exp3.wav";
+};
 
 // Whether this client's own blast moves it (sv_rocket.qc SV_RocketMoves, from what the stats carry).
 float() RL_SelfMoves =
@@ -300,15 +368,32 @@ void(vector pos, float st, float flags) RL_Boom =
 	b.rl_boom = pos;
 	b.rl_t0 = cltime;
 	b.rl_style0 = st;
-	if (st == RL_STYLE_QR) pointparticles(rl_fx_boomqr, pos, '0 0 0', 1);
+	if (st == RL_STYLE_TF)
+	{	// tf_fx_explosions.cpp: ExplosionCore_MidAir on a player or in the air, else _Wall; no sprite, no light
+		RL_ParticlesTF();
+		pointparticles((flags & RK_BOOM_DIRECT) ? rl_fx_boomtfair : rl_fx_boomtf, pos, '0 0 0', 1);
+	}
+	else if (st == RL_STYLE_QR) pointparticles(rl_fx_boomqr, pos, '0 0 0', 1);
 	else pointparticles(rl_fx_boom, pos, '0 0 0', 1);
 	pointsound(pos, RL_BoomSound(st), 1, ATTN_NORM);
 };
 
 void(entity r, vector pos, float st) RL_DrawMissile =
 {
+	local vector mz;
+	local float gone;
 	if (st < 0) return;
-	RL_Particles();
+	gone = vlen(pos - r.rl_start);
+	if (st == RL_STYLE_TF) RL_ParticlesTF();
+	else RL_Particles();
+	if (st == RL_STYLE_TF && r.rl_kind != 5 && r.rl_len > 0)
+	{	// drawn from TF2's muzzle (tf_weaponbase_gun.cpp FireRocket: 23.5 forward, 12 right, 3 down of the eye) on a
+		// straight line to where the real flight ends, as TF2 aims it; the flight and its push stay Quake's
+		vectorvectors(r.rl_dir);
+		mz = v_forward * 15.5 + v_right * 12 + '0 0 3';     // RK_Start is already 8 forward and 6 down
+		if (r.rl_last == r.rl_start) r.rl_last = r.rl_start + mz;
+		pos = pos + mz * (1 - bound(0, gone / r.rl_len, 1));
+	}
 	if (!rl_mis) rl_mis = spawn();
 	setmodel(rl_mis, RL_MissileModel(st));
 	rl_mis.origin = pos;
@@ -320,12 +405,14 @@ void(entity r, vector pos, float st) RL_DrawMissile =
 	rl_mis.effects = 0;
 	rl_mis.alpha = 1;
 	rl_mis.scale = 1;
-	if (rl_mis.modelindex) addentity(rl_mis);
+	// c_tf_projectile_rocket.cpp hides its model for the first 0.2 s (it starts beside the eye)
+	if (rl_mis.modelindex) if (st != RL_STYLE_TF || r.rl_kind == 5 || gone >= 0.2 * RK_SPEED) addentity(rl_mis);
 	if (vlen(pos - r.rl_last) > 0)
-		trailparticles(st == RL_STYLE_QR ? rl_fx_trailqr : rl_fx_trail, r, r.rl_last, pos);
+		trailparticles(st == RL_STYLE_TF ? rl_fx_trailtf : (st == RL_STYLE_QR ? rl_fx_trailqr : rl_fx_trail), r, r.rl_last, pos);
 	r.rl_last = pos;
-	// EF_ROCKET's light, FTE's r_rocketlight_colour; the remaster's lights cast shadows.
-	dynamiclight_add(pos, 200, '2 1 0.25', 0, "", st == RL_STYLE_QR ? 0 : PFLAGS_NOSHADOW);
+	// EF_ROCKET's light, FTE's r_rocketlight_colour; the remaster's lights cast shadows. TF2's rocket has none.
+	if (st != RL_STYLE_TF)
+		dynamiclight_add(pos, 200, '2 1 0.25', 0, "", st == RL_STYLE_QR ? 0 : PFLAGS_NOSHADOW);
 };
 
 void() RL_Draw3D =
@@ -374,7 +461,7 @@ void() RL_Draw3D =
 		nx = findfloat(r, rl_kind, 3);
 		t = cltime - r.rl_t0;
 		if (r.rl_net) t = r.rl_net;             // RL_Demo's held moment
-		if (t > 0.6 || t < 0) { remove(r); continue; }
+		if (t > 0.6 || t < 0 || r.rl_style0 == RL_STYLE_TF) { remove(r); continue; }
 		if (!rl_spr) rl_spr = spawn();
 		setmodel(rl_spr, RL_Sprite(r.rl_style0));
 		rl_spr.origin = r.rl_boom;
@@ -395,7 +482,7 @@ void() RL_Draw3D =
 	for (r = findfloat(world, rl_kind, 4); r; r = nx)
 	{
 		nx = findfloat(r, rl_kind, 4);
-		if (cltime - r.rl_t0 > 0.1 || cltime < r.rl_t0) { remove(r); continue; }
+		if (cltime - r.rl_t0 > 0.1 || cltime < r.rl_t0 || RL_Style() == RL_STYLE_TF) { remove(r); continue; }
 		dynamiclight_add(r.rl_boom, r.rl_len, '1 1 1', 0, "", PFLAGS_NOSHADOW);
 	}
 };
@@ -449,6 +536,8 @@ void() RL_Net =
 		if (self.rl_state == RK_GONE) o.rl_sky = TRUE;
 		return;
 	}
+	if (!was)       // the trail starts where it is first seen
+		self.rl_last = self.rl_start + self.rl_dir * min(self.rl_netage * RK_SPEED, self.rl_len);
 	if (!was && self.rl_state == RK_FLY && self.rl_netage < 0.3)
 	{
 		RL_Flash(self.rl_start + self.rl_dir * 10);
@@ -463,6 +552,41 @@ void() RL_NetRemove =
 	if (self.rl_mate) self.rl_mate.rl_mate = world;
 	self.rl_mate = world;
 	self.rl_kind = 0;
+};
+
+// TF2's v_rocketlauncher_soldier sequence: fire for its own length from a shot, draw after taking it
+// out, else idle looping (WP_Animate's lookup: the name, then "@name").
+void(float t) RL_ViewTF =
+{
+	local float f, age, dur;
+	local string nm;
+	nm = "idle";
+	age = cltime;
+	f = frameforname(rl_vm.modelindex, "fire");
+	if (f < 0) f = frameforname(rl_vm.modelindex, "@fire");
+	if (t >= 0 && t < frameduration(rl_vm.modelindex, f)) { nm = "fire"; age = t; }
+	else if (cltime - rl_drawat < 1.5)
+	{
+		f = frameforname(rl_vm.modelindex, "draw");
+		if (f < 0) f = frameforname(rl_vm.modelindex, "@draw");
+		if (cltime - rl_drawat < frameduration(rl_vm.modelindex, f)) { nm = "draw"; age = cltime - rl_drawat; }
+	}
+	f = frameforname(rl_vm.modelindex, nm);
+	if (f < 0) f = frameforname(rl_vm.modelindex, strcat("@", nm));
+	if (f < 0) f = 0;
+	dur = frameduration(rl_vm.modelindex, f);
+	if (nm == "idle" && dur > 0) age = age - floor(age / dur) * dur;
+	rl_vm.frame = rl_vm.frame2 = f;
+	rl_vm.lerpfrac = 0;
+	rl_vm.frame1time = rl_vm.frame2time = age;
+	rl_vm.origin = rl_vm.angles = '0 0 0';
+	rl_vm.effects = WP_EF_NOGUNBOB;
+	rl_vm.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;    // right-handed, as TF2's default
+	rl_vm.alpha = rl_vm.scale = 1;
+	rl_vm.colormod = '1 1 1';
+	if (vm_capfov) setproperty(VM_FOVPROPERTY, 54);     // TF2's viewmodel_fov
+	wp_kick = 0;
+	if (cvar("r_drawviewmodel") > 0) addentity(rl_vm);
 };
 
 // The first-person launcher (cl_weapon.qc WP_Frame, after its own hide rules). Quake's frames:
@@ -492,7 +616,10 @@ void(float seq) RL_ViewFrame =
 	}
 	setmodel(rl_vm, rl_vmodel);
 	if (!rl_vm.modelindex) return;
+	if (cltime - rl_vmseen > 0.25) rl_drawat = cltime;     // taken out (or the view came back to it)
+	rl_vmseen = cltime;
 	t = cltime - rl_fireat;
+	if (st == RL_STYLE_TF) { RL_ViewTF(t); return; }
 	lerp = (cvar("r_lerpmodels") != 0);
 	f = (t >= 0 && t < 0.6) ? 1 + t * 10 : 0;
 	if (st == RL_STYLE_QR)
@@ -531,7 +658,8 @@ void(float seq) RL_ViewFrame =
 	if (cvar("r_drawviewmodel") > 0) addentity(rl_vm);
 };
 
-// Tests and screenshots (developer 1): `rl_demo missile|boom|clear` holds a rocket or a blast 64-96 units ahead.
+// Tests and screenshots (developer 1): `rl_demo missile [P Y]|boom|boomair|clear` holds a rocket (heading P Y) or a
+// blast 64-96 units ahead (boomair: a direct hit's, TF2's mid-air explosion).
 void(string what) RL_Demo =
 {
 	local entity r, nx;
@@ -547,11 +675,12 @@ void(string what) RL_Demo =
 		r = spawn();
 		r.classname = "rl_demo";
 		r.rl_kind = 5;
-		r.rl_dir = v_forward;
 		r.rl_start = r.rl_last = eye + v_forward * 64;
+		r.rl_dir = v_forward;
+		if (argv(2) != "") { makevectors([stof(argv(2)), stof(argv(3)), 0]); r.rl_dir = v_forward; }    // `missile P Y`: its heading
 		return;
 	}
-	RL_Boom(eye + v_forward * 96, RL_Style(), 0);
+	RL_Boom(eye + v_forward * 96, RL_Style(), what == "boomair" ? RK_BOOM_DIRECT : 0);
 	r = findfloat(world, rl_kind, 3);
 	while (r) { if (r.rl_t0 == cltime) r.rl_net = stof(argv(2)) > 0 ? stof(argv(2)) : 0.12; r = findfloat(r, rl_kind, 3); }
 };
@@ -577,5 +706,7 @@ string() RL_MissingNote =
 	if (cvar("fs_rocket_assets") < 0) return "Rocket launcher: install Quake on Steam (the original or the remaster)";
 	if (cvar("cl_rocket_style") == RL_STYLE_QR && cvar("fs_rocket_assets") > 0 && !((float)((int)cvar("fs_rocket_assets") & 2i)))
 		return "Rocket launcher: the Quake remaster is not installed; showing Quake";
+	if (cvar("cl_rocket_style") == RL_STYLE_TF && rl_tfasked && cvar("fs_rocket_assets") > 0 && !((float)((int)cvar("fs_rocket_assets") & 4i)))
+		return "Rocket launcher: Team Fortress 2 is not installed; showing Quake";
 	return "";
 };

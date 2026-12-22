@@ -221,7 +221,7 @@ string(float id) Unl_Blurb =
 	if (id == WOODEN_STICK) return "Type stick. Swing with either button.";
 	if (id == BASEBALL_BAT) return "Type bat. A short, hard swing.";
 	if (id == JOUSTING_LANCE) return "Type lance. The longest reach there is.";
-	if (id == ROCKET_LAUNCHER) return "Type rocket. Quake's, from your Steam Quake. Rocket jump when no run counts.";
+	if (id == ROCKET_LAUNCHER) return "Type rocket. Quake's, from your own Steam Quake.";
 	if (id == BETA_HOUSE) return strcat(Unl_Source(id), "  /  Bounces in one piece");
 	if (id == CAN_RED) return "Your first can. Hold Paint to spray.";
 	if (id == CAN_RAINBOW) return strcat(Unl_Source(id), "  /  Hold Paint to cycle colours");

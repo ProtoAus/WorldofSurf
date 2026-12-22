@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2644 — rocket launcher, Team Fortress 2 look (with the next client release + lobby csprogs)
+
+- With TF2 installed: `cl_rocket_style 2`, take the launcher. Does it look and sound like TF2's (launcher, its draw and fire animations, the rocket, its smoke trail, the wall and mid-air explosions)? Does anything look wrong or too big next to TF2 itself? Without TF2 it should keep showing Quake.
+
 ## P2640 — Battle/Bomb follow-ups (LIVE on the lobbies 22 Dec 20:06 UTC)
 
 - Stand over a ragdoll, look down at it and swing. Does it fly off?

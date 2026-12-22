@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2644: the rocket launcher's Team Fortress 2 look, cl_rocket_style 2 (client QC only; no engine pin, protocol or qcbuild change).
 # P2643: compact sparse Source prop collision meshes in the client world and prepare fogged main-view Vulkan decals. Client engine only; no qcbuild or protocol change.
 # P2640: third-person dizzy lap pose (the sit branch skipped RM_Grip), swings bat ragdolls on the floor (the view sweep), no splats on windows with sky behind, a late click on a bomb that reached you counts 0.1-0.18 s for anyone (server and client QC; no engine pin, protocol or qcbuild change).
 # P2639: guns and the knife fire on the click (SV_ShootFrame's rules per command, matched to the STAT_WEAPONFRAME serial, taken back when refused), viewmodel clips on cltime with each model's sequence fades/loop periods, sound scripts read once a map, catalogue lookups memoised (client QC only; no engine pin, protocol or qcbuild change).

@@ -21,6 +21,11 @@
 
 ## next
 
+### P2644 Rocket launcher: the Team Fortress 2 look
+
+- cl_rocket_style 2 draws the rocket launcher with Team Fortress 2's launcher, rocket, sounds, smoke trail and explosions, from your own Steam Team Fortress 2. Without it you see Quake's.
+- It only changes the look: rockets still fly, push and rocket jump the Quake way.
+
 ### P2643 Less work at tight turns with large props
 
 - The client no longer copies an entire model for each small piece of its collision mesh. This helps both renderers on maps like bhop_canals. Vulkan also prepares fogged decals before you reach them, even if you skip ahead in a replay.
