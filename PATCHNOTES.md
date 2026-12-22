@@ -21,6 +21,10 @@
 
 ## next
 
+### P2593 Greatriver's jail door in Battle and Bomb Surf
+
+- On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the door of the first jail cell is gone, so that cell is always open. Normal surf on the map is unchanged.
+
 ### P2587 Layered glass on Vulkan
 
 - Overlapping glass and ice models now draw from back to front. Markings on top of the glass stay clear instead of being tinted by the surface underneath.

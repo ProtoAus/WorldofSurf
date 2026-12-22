@@ -15434,9 +15434,22 @@ void() SV_SpawnGenDoor =
 	self.blocked = SV_CoastDoorBlocked;
 };
 
+// P2593 (Lex): greatriver's cell door Jailtür1 is gone in Battle/Bomb Surf. Its ü is one Latin-1 byte in the lump,
+// so the name is matched by its prefix; the submodel is the identity. Its button's outputs then find nothing.
+float(string m) Battle_MapKind;
+float() SV_BattleDropDoor =
+{
+	if (strcmp(mapname, "surf_greatriver_xtreme_v4") || strcmp(self.classname, "func_door") || strcmp(self.model, "*139") ||
+	    strcmp(substring(self.targetname, 0, 5), "Jailt"))
+		return FALSE;
+	if (!Battle_MapKind(mapname)) return FALSE;
+	print(sprintf("battle: %s %s %s removed (P2593)\n", mapname, self.classname, self.model));
+	return TRUE;
+};
+
 void() SV_SpawnDoor =
 {
-	if (!self.model)
+	if (!self.model || SV_BattleDropDoor())
 	{
 		remove(self);
 		return;
