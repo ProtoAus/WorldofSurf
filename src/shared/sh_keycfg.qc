@@ -8,7 +8,7 @@ void() KC_Changed;
 string(string command, optional float bindmap) findkeysforcommandex = #0:findkeysforcommandex;
 #endif
 
-#define KC_N        47
+#define KC_N        48
 
 // FTE names it; #630 in the engine table. checkbuiltin-gated in KC_SetBind.
 void(float keynum, string bindcmd, optional float bindmap, optional float modifier) setkeybind = #0:setkeybind;
@@ -68,6 +68,7 @@ string(float i) KC_Def =
 	if (i == 44) return "slot3|Knife (slot 3)|slot3|||Game|weapon knife";
 	if (i == 45) return "inspect|Inspect weapon|inspect|||Game|weapon look";
 	if (i == 46) return "drop|Drop weapon|drop|||Game|weapon";
+	if (i == 47) return "stagewheel|Stage wheel (hold)|+stagewheel||b|Menus|stage wheel";
 	return "";
 };
 
@@ -75,13 +76,15 @@ string(float i) KC_Def =
 // keeps its id and index (the hint strip and old binds read them) but is listed with the tools.
 // P1796: row 40 (Jump + duck) is listed after Duck. P1862: the workshop (41) and Patch notes (37)
 // windows end the Menus column; the weapon rows (42-46) end Game. Columns are up to 20 lines.
-#define KC_COL1 16
-#define KC_COL2 29
+#define KC_COL1 17
+#define KC_COL2 30
 float(float n) KC_Order =
 {
 	if (n < 6) return n;
 	if (n == 6) return 40;
 	if (n < 14) return n - 1;              // walk, turning, HUD, graphics, keys, player
+	if (n == 14) return 47;                // P2588: stage wheel, after player
+	n--;
 	if (n == 14) return 41;
 	if (n == 15) return 37;
 	if (n < 31) return n - 2;              // saves, the run, report, surf view (14-28)

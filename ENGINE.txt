@@ -1209,7 +1209,8 @@ commit   40aa9f805719f72cde42a8c7ebd5ef110aa7f3b4
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2587
-patch    2587
+patch    2588
+# P2588: stage and bonus wheel (client and menu QC, key defaults). No engine pin, protocol or qcbuild change.
 # P2587: Vulkan refractive models and their overlays in GL draw order (client engine only). No qcbuild change.
 # P2586: Vulkan terrain and surface index preparation (client engine). No qcbuild change.
 # P2585: vk_gpu_profile separates image waits and sorted render queue time (client diagnostics). No qcbuild change.

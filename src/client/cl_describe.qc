@@ -730,6 +730,8 @@ void() Describe_Client =
 	cvar_setdescription("reset", "Go back to the start of your current stage, or the map start after a finish.");
 	cvar_setdescription("goto_spawn", "Teleport back to the map spawn point.");
 	cvar_setdescription("goto", "Teleport to a spot: spawn, start, main, s<N> for stage N, b<N> for bonus N. Example: goto s3.");
+	cvar_setdescription("+stagewheel", "Hold and aim at a stage or bonus. Scroll for more; Esc cancels.");
+	cvar_setdescription("-stagewheel", "Release to go to the highlighted start. Release in the centre to cancel.");
 	cvar_setdescription("startmark", "Set your start mark to where you stand, so goto_start returns here. Optional: <set>, <clear> or <status>.");
 	cvar_setdescription("mom_start_mark_set", "Set your start mark to where you stand, so goto_start returns here. Optional: <set>, <clear> or <status>.");
 	cvar_setdescription("replay", "Watch <name> or <run number>. Space cycles cameras, Enter plays or pauses. Hold right click to look in third person or noclip.");

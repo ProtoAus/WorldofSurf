@@ -25,6 +25,11 @@
 
 - On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the door of the first jail cell is gone, so that cell is always open. Normal surf on the map is unchanged.
 
+### P2588 Stage and bonus wheel
+
+- Hold B, point at a stage or bonus and release to go there. Main starts the whole map. Scroll for more choices, or return to the centre to cancel.
+- Change the key under Menus in Key configuration. If you play with saved binds, look for Stage wheel (hold).
+
 ### P2587 Layered glass on Vulkan
 
 - Overlapping glass and ice models now draw from back to front. Markings on top of the glass stay clear instead of being tinted by the surface underneath.

@@ -166,6 +166,7 @@ void() CSQC_WorldLoaded =
 {
 	Describe_Client();              // P2302: anything registered since CSQC_Init
 	Tour_Clear();
+	sw_open = FALSE;
 	cl_scene_worldonly = FALSE;
 	TASJargon_FlyCancel(FALSE);     // P1449: Jargon's editor camera does not outlive the map (review)
 	TASUI_Close();
@@ -416,6 +417,8 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	Timer_RegisterCvars();
 	SaveLoc_RegisterCvars();
 	WarpOp_RegisterCvars();         // Patch 753: goto_start, goto_spawn, cl_warpop
+	registercommand("+stagewheel");
+	registercommand("-stagewheel");
 	PE_RegisterCvars();             // Patch 1195: prederror reports
 	CR_Init();                      // P1418: a crash report waiting to be offered
 	registercvar("vbsp_lightingorigin", "1");
@@ -1784,8 +1787,12 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		if (chary >= 0) sui_style_key_focus = (chary != 0);
 		if (chary == 0) Timer_ResumeBlur(); // a lost release must not eat the next answer
 		sui_style_focused = (sui_style_mouse_focus && sui_style_key_focus);
-		if (!sui_style_focused) Scores_NativeClose();
-		if (!sui_style_focused) LineGraph_NativeBlur();
+		if (!sui_style_focused)
+		{
+			sw_open = FALSE;
+			Scores_NativeClose();
+			LineGraph_NativeBlur();
+		}
 		sui_tooltip_reset();
 	}
 	/*
@@ -1910,6 +1917,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	if (LineGraph_InputEvent(evtype, scanx, chary, devid))
 		return TRUE;
 
+	if (sw_open)
+		if (SW_Input(evtype, scanx, chary)) return TRUE;
 	if (rec_sb_open || sc_held)
 		if (Scores_InputEvent(evtype, scanx, chary, devid))
 			return TRUE;
@@ -2376,6 +2385,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// notmenu excludes menus/windows, not the main console. Use its effective cursor.
 	if (checkbuiltin(getcursormode))
 		if (getcursormode(TRUE)) navfocus = FALSE;
+	if (!navfocus || cleanview) sw_open = FALSE;
 	Rewind_Frame(navfocus);         // Patch 477: the cursor and the countdown
 
 	MilkSky_Passes();               // P1235: its render targets before clearscene (cl_milk.qc)
@@ -2497,6 +2507,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	}
 	if (hud_external_view) worldonly = CL_SceneWorldOnly();
 	cl_scene_worldonly = worldonly;
+	if (worldonly) sw_open = FALSE;
 	QP_SelfItems();                 // P2294: your crown and aura, in a third-person view
 	if (cvar("cl_ragdoll_clear"))
 	{
@@ -2917,6 +2928,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		  bracket to this editor, so the two cannot clear each other's clicks.
 		*/
 		HUD_EditDraw(scr);
+		SW_Draw(scr);
 		KC_Draw(scr);                   // Patch 762: closes itself if another panel takes the mouse
 		Report_Draw(scr);               // P1391: likewise
 		HUD_EditRoundTest(scr);     // Patch 642's arm; draws only while asked
@@ -3397,6 +3409,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	// this may sit in front of the rest of the chain.
 	if (SaveLoc_Console())
 		return TRUE;
+	if (SW_Command()) return TRUE;
 	if (WarpOp_Console())       // Patch 753: goto_start / goto_spawn
 		return TRUE;
 

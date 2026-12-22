@@ -48,10 +48,11 @@ float(float n) KC_HintRow =
 	if (n == 3) return 12;      // player
 	if (n == 4) return 24;      // noclip
 	if (n == 5) return 23;      // rewind
-	if (n == 6) return 11;      // key config
+	if (n == 6) return 47;      // stage wheel
+	if (n == 7) return 11;      // key config
 	return -1;
 };
-#define KC_HINTS 7
+#define KC_HINTS 8
 
 string(float n) KC_HintLabel =
 {
@@ -61,6 +62,7 @@ string(float n) KC_HintLabel =
 	if (n == 3) return "Player";
 	if (n == 4) return "Noclip";
 	if (n == 5) return "Rewind";
+	if (n == 6) return "Stages";
 	return "Keys";
 };
 

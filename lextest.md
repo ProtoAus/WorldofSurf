@@ -4,6 +4,10 @@
 
 - On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open; the other cell's door (Jailtür2) is unchanged. Should Jailtür2 go too?
 
+## P2588 — stage and bonus wheel (next client)
+
+- Hold B (Stage wheel under Menus), flick to a few starts and release. At your usual DPI, is the centre forgiving enough to cancel without slowing down a quick pick? Try scrolling through a long map as well.
+
 ## P2565/P2567/P2570 — final replay and weapons (next client)
 
 - Try landing the last hit and being knocked out. Check that the replay follows the launch without skipping, including in Bomb Surf. Is the title clear at your normal HUD scale?
