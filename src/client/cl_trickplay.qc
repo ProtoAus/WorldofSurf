@@ -14,9 +14,17 @@ float tl_board, tl_sort, tl_page, tl_pages, tl_players, tl_rows;
 string tl_rowname[6];
 float tl_rank[6], tl_time[6], tl_speed[6], tl_finishes[6];
 
+// Match both edges of a hold. A delayed release must not cancel a switch
+// from watching the leader to watching a personal best, even on the same route.
+float tl_serial;
+void(float mode) TrPlay_Send =
+{
+	localcmd(sprintf("cmd trview %g %.0f %.0f\n", mode, tl_serial, trui_route));
+};
+
 void() TrPlay_Stop =
 {
-	if (tl_watch || tl_hold) localcmd("cmd trview 0\n");
+	if (tl_watch || tl_hold) TrPlay_Send(0);
 	tl_watch = tl_want = tl_hold = tl_pause = 0;
 	TrCam_Clear();
 };
@@ -67,7 +75,7 @@ void(float kind) TrPlay_Missing =
 	tl_count[kind] = tl_duration[kind] = tl_dirty[kind] = 0;
 	if (tl_want == kind) tl_want = 0;
 	if (tl_ghost == kind) tl_ghost = 0;
-	if (tl_line == TL_PB && kind == TL_PB) tl_line = TL_WR;
+	if (tl_line == TL_PB && kind == TL_PB) tl_line = 0;
 };
 
 void() TrPlayback_Event =
@@ -141,12 +149,13 @@ void() TrPlay_Frame =
 {
 	local float i;
 	if (!trui_state) return;
+	if (tl_want && (trui_open || TrickUI_Busy() || rec_wt_on || rw_on || rec_gh_on || Spec_Active() || intermission)) TrPlay_Stop();
 	if (tl_watch || tl_hold)
 	{
 		if (rec_wt_on || rw_on || rec_gh_on || Spec_Active() || intermission || (tl_hold && cltime > tl_hold)) { TrPlay_Stop(); return; }
 		if (tl_watch)
 		{
-			if (cltime >= tl_ping) { localcmd("cmd trview 2\n"); tl_ping = cltime + 3; }
+			if (cltime >= tl_ping) { TrPlay_Send(2); tl_ping = cltime + 3; }
 			if (!tl_pause) tl_pos += 1000 * max(0, cltime - tl_last);
 			tl_last = cltime;
 			if (tl_pos > tl_duration[tl_watch] + 900) TrPlay_Stop();
@@ -164,14 +173,16 @@ void() TrPlay_Frame =
 	}
 	if (tl_want && TrPlay_Has(tl_want) && !tl_dirty[tl_want] && !tl_loading)
 	{
-		tl_hold = cltime + 4; localcmd("cmd trview 1\n");
+		tl_serial = (tl_serial % 999999) + 1;
+		tl_hold = cltime + 4; TrPlay_Send(1);
 	}
 };
 
-void(float id) TrPlay_Ack =
+void(float id, float serial) TrPlay_Ack =
 {
+	if (serial != tl_serial || (!tl_hold && !tl_watch)) return;
 	if (!id) { tl_hold = tl_watch = tl_want = 0; TrCam_Clear(); return; }
-	if (!tl_hold || id != trui_route || !TrPlay_Has(tl_want)) { localcmd("cmd trview 0\n"); return; }
+	if (!tl_hold || id != trui_route || !TrPlay_Has(tl_want) || trui_open || TrickUI_Busy()) { TrPlay_Stop(); return; }
 	tl_watch = tl_want; tl_want = tl_hold = tl_pause = tl_pos = 0;
 	tl_camera = 1; tl_last = cltime; tl_ping = cltime + 3;
 	dprint(sprintf("Trick replay: %g / %s / %.0f ms\n", id, TrPlay_Kind(tl_watch), tl_duration[tl_watch]));

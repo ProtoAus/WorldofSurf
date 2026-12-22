@@ -11,7 +11,7 @@ float(string cmd, float argc) TrUI_LineCommand =
 	if (!trui_state || !TrickUI_Map()) return TRUE;
 	if (!strcmp(cmd, "wos_trview"))
 	{
-		if (argc == 2 && TrickUI_Uint(1, 0, 999999)) TrPlay_Ack(stof(argv(1)));
+		if (argc == 3 && TrickUI_Uint(1, 0, 999999) && TrickUI_Uint(2, 1, 999999)) TrPlay_Ack(stof(argv(1)), stof(argv(2)));
 		return TRUE;
 	}
 	if (!strcmp(cmd, "wos_traction"))
@@ -32,6 +32,7 @@ float(string cmd, float argc) TrUI_LineCommand =
 	{
 		if (argc != 6 || !TrickUI_Uint(2, 0, 2) || !TrickUI_Uint(3, 1, 43) || !TrickUI_Uint(4, 1, 43) || !TrickUI_Uint(5, 0, 256)) return TRUE;
 		if (TrickUI_Busy() || tl_watch) return TRUE;
+		if (tl_want) TrPlay_Stop();
 		tl_sort = stof(argv(2)); tl_page = stof(argv(3)); tl_pages = stof(argv(4)); tl_players = stof(argv(5)); tl_rows = 0;
 		tl_board = trui_open = TRUE; UI_CursorClaim(UIC_TRICKS); sui_reset_actions();
 		return TRUE;

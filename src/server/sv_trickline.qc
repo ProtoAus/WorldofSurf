@@ -269,19 +269,23 @@ void(entity p) TrLine_Release =
 {
 	if (!p.trl_play) return;
 	if (p.rec_wt_hold) SV_WatchRelease(p);
+	stuffcmd(p, sprintf("wos_trview 0 %.0f\n", p.trl_play));
 	p.trl_play = 0;
-	stuffcmd(p, "wos_trview 0\n");
 };
 
 float(string c, float argc) TrLine_Request =
 {
-	local float mode, id;
+	local float mode, id, serial;
 	if (strcmp(c, "trline") && strcmp(c, "trboard") && strcmp(c, "trview")) return FALSE;
 	if (!self.run_inserver || !self.trick_goal || strcmp(self.classname, "player") || !trick_live || argc < 2) return TRUE;
 	id = tr_id[self.trick_goal];
 	mode = stof(argv(1));
 	if (!strcmp(c, "trview"))
 	{
+		if (argc != 4 || stof(argv(3)) != id) return TRUE;
+		serial = stof(argv(2));
+		if (!(serial >= 1 && serial <= 999999 && serial == floor(serial))) return TRUE;
+		if (self.trl_play != serial && self.trl_play) return TRUE;
 		if (!mode) { TrLine_Release(self); return TRUE; }
 		if (self.trl_play) { self.trl_deadline = time + 10; return TRUE; }
 		if (mode != 1) return TRUE; // A late keepalive must not freeze the player again.
@@ -293,8 +297,8 @@ float(string c, float argc) TrLine_Request =
 			self.trick_phase = TR_FAIL; self.trick_nhit = 0;
 			Trick_Hud(self);
 		}
-		self.trl_play = TRUE; self.trl_deadline = time + 10;
-		stuffcmd(self, sprintf("wos_trview %.0f\n", id));
+		self.trl_play = serial; self.trl_deadline = time + 10;
+		stuffcmd(self, sprintf("wos_trview %.0f %.0f\n", id, serial));
 		return TRUE;
 	}
 	if (!strcmp(c, "trboard") && argc == 3)

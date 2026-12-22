@@ -135,6 +135,14 @@ float(strbuf order, float rank, float sort) TrBoard_Index =
 	return sort ? TRB_ROWS - index : index;
 };
 
+// Physical order breaks ties: a runner who reaches the same time later
+// must not move ahead of the incumbent. Don't swap a trimmed row with last.
+void(float *rows, float at, float n) TrBoard_Drop =
+{
+	for (; at + 1 < n; ++at)
+		memcpy(&rows[at * TRB_WORDS], &rows[(at + 1) * TRB_WORDS], TRB_BYTES);
+};
+
 // Admit the challenger only if its best placing beats another row's best
 // placing. This protects the leaders of all three boards, not just time.
 float(float *rows) TrBoard_Trim =
@@ -160,7 +168,7 @@ float(float *rows) TrBoard_Trim =
 		if (best[i] > best[worst]) worst = i;
 	memfree(best);
 	if (worst == TRB_ROWS) return FALSE;
-	memcpy(&rows[worst * TRB_WORDS], &rows[TRB_ROWS * TRB_WORDS], TRB_BYTES);
+	TrBoard_Drop(rows, worst, TRB_ROWS + 1);
 	return TRUE;
 };
 
@@ -194,8 +202,18 @@ void(entity p, float id, float ms, float speed) TrBoard_Finish =
 			r[0] = ms; r[3] = id;
 			++n;
 		}
-		memfill8(&r[13], 0i, 28i);
-		memcpy(&r[13], (void *)name, (int)strlen(name));
+		else if (ms < r[0] && i + 1 < n)
+		{
+			// An improved PB is newest at its new time. Use the spare row.
+			memcpy(&rows[n * TRB_WORDS], r, TRB_BYTES);
+			TrBoard_Drop(rows, i, n + 1);
+			r = &rows[(n - 1) * TRB_WORDS];
+		}
+		if (!r[2] || ms < r[0])
+		{
+			memfill8(&r[13], 0i, 28i);
+			memcpy(&r[13], (void *)name, (int)strlen(name));
+		}
 		r[0] = min(r[0], ms);
 		r[1] = max(r[1], speed);
 		r[2] = min(r[2] + 1, 16777215);

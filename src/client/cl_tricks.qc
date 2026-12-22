@@ -155,6 +155,7 @@ void() TrickUI_ListRecord =
 {
 	if (!TrickUI_Uint(2, 1, 999999) || !TrickUI_Uint(1, 1, stof(argv(2))) ||
 	    !TrickUI_Uint(3, 0, 999999) || !TrickUI_Token(argv(4), TRUE) || TrickUI_Busy() || tl_watch || tl_hold) return;
+	if (tl_want) TrPlay_Stop();
 	trui_page = stof(argv(1)); trui_pages = stof(argv(2)); trui_count = stof(argv(3));
 	if (trui_query != "") strunzone(trui_query);
 	trui_query = strzone(argv(4));
@@ -215,7 +216,7 @@ float(float argc) TrickUI_Command =
 	if (!TrickUI_Map()) return TRUE;
 	if (!strcmp(cmd, "tricks"))
 	{
-		if (tl_watch || tl_hold) TrPlay_Stop();
+		if (tl_watch || tl_hold || tl_want) TrPlay_Stop();
 		if (argc == 2) TrickUI_Request(1, strtolower(argv(1)));
 		else if (trui_open) TrickUI_Close(); else TrickUI_Request(1, "all");
 	}
