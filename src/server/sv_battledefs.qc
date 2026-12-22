@@ -72,3 +72,4 @@ void(entity p) Bomb_Leave;
 void() Bomb_Frame;
 float(entity p, string a) Bomb_Command;
 .float btl_armup;           // Battle_Arm with a button still down: no swing until it comes up (sv_stick.qc SV_StickFrame)
+.float bomb_cool;           // Bomb Surf: a miss's recovery, no swing until then (sv_bomb.qc sets it, sv_stick.qc reads it)

@@ -26,6 +26,15 @@
 - You can swing the bat, stick and lance after your run starts. A swing never moves you, so your time still counts.
 - Players in a timed run still can't be hit. Players whose run is already practice (after a save load, noclip and so on) can be hit like everyone else.
 
+### P2621 Bat swings in Battle Surf and Bomb Surf
+
+- The bat now swings through the middle of the screen and meets what your crosshair is on, instead of passing low under it. The bat is a little thicker, so hits are easier to land.
+- A swing that touches a wall still hits a button or breakable right beside it. Each thing the bat meets in one swing is hit once.
+- Hitboxes show the whole area a swing covers, with the bat's thickness, instead of separate lines.
+- Your bat knocks ragdolls lying on the floor, and so do other players' swings that you see.
+- Dizzy on the floor, you hold the bat across your lap.
+- In Bomb Surf, the bar after a miss really holds your bat: you can't swing until it runs out.
+
 ### P2620 Chat commands without the !
 
 - Type a command on its own without !, / or . in front: r, m, s 2, b 4 or b4, rtv, nominate, spec, resume and the rest. Only a whole line that is exactly a command counts, so ordinary chat like "r u ok" is still said.

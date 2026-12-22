@@ -425,3 +425,55 @@ void() QP_PileStatus =
 	print(sprintf("quake pile: %g frozen, %g settling, %g live splats (mode %g), %g solid (live %g)\n",
 	              frozen, moving, blood, cvar("cl_ragdoll_pileup"), solid, cvar("cl_ragdoll_pileup_live")));
 };
+
+// Lex 23 Dec (people bat the ragdolls on the floor): a shaft from grip along dir (len long) meets a crash scene's or a
+// kept body's hip, chest or head on this screen: that part takes push, once a swing (id). Returns the point, or '0 0 0'.
+// Frozen pile bodies (qpa_solid: static for good, P2279) do not move.
+.float qpa_batid;
+vector qp_bathit;
+float(entity e, string bone, string part, vector grip, vector dir, float len, float r, vector push, float w) QP_BatPart =
+{
+	local float tag, t;
+	local vector at, d;
+	tag = gettagindex(e, bone);
+	if (!tag) return FALSE;
+	at = QP_Tag(e, tag);
+	d = at - grip;
+	t = bound(0, d * dir, len);
+	d -= dir * t;
+	if (vlen(d) > r + Stick_Reach(w, t + STICK_HAND, len + STICK_HAND)) return FALSE;
+	if (!skel_ragupdate(e, sprintf("impulsebody %s %g %g %g", part, push_x, push_y, push_z), 0)) return FALSE;
+	qp_bathit = grip + dir * t;
+	return TRUE;
+};
+vector(vector grip, vector dir, float len, vector push, float w, float id) QP_BatRagdolls =
+{
+	local float i, n, hit;
+	local entity e;
+	local vector f, r, u;
+	if (!cvar("cl_ragdoll_enabled") || !checkbuiltin(skel_ragupdate)) return '0 0 0';
+	f = v_forward; r = v_right; u = v_up;
+	qp_bathit = '0 0 0';
+	for (i = 0; i < QP_REMOTE_MAX + QP_PILE_MAX; i += 1)
+	{
+		e = (i < QP_REMOTE_MAX) ? qp_remote[i] : qp_pile[i - QP_REMOTE_MAX];
+		if (!e || e.qpa_batid == id || e.qpa_solid || !e.skeletonindex) continue;
+		if (e.qr_born > id - 0.02) continue;     // the body this swing knocked out: the server's launch moves it
+		if (vlen(e.origin - grip) > len + 96) continue;
+		n = qp_ragman;
+		hit = QP_BatPart(e, "Hip", n ? "seat" : "pelvis", grip, dir, len, 11, push, w);     // no short circuit in QC
+		if (!hit) hit = QP_BatPart(e, n ? "Spine1" : "Spine2", "chest", grip, dir, len, 11, push, w);
+		if (!hit) hit = QP_BatPart(e, n ? "Neck" : "Head", n ? "helmet" : "head", grip, dir, len, 8, push, w);
+		if (hit)
+		{
+			e.qpa_batid = id;
+			e.qpa_sleeping = e.qpa_napped = FALSE;
+			e.qpa_quiet = 0;
+			e.qpa_calm = cltime;
+			if (cvar("developer") >= 2) print(sprintf("stick: batted a ragdoll at %v push %v\n", qp_bathit, push));
+			break;
+		}
+	}
+	v_forward = f; v_right = r; v_up = u;
+	return qp_bathit;
+};

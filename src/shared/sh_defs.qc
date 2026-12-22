@@ -132,6 +132,14 @@ float(float w) Stick_IsWeapon = { return w == FS_WEAPON_STICK || w == FS_WEAPON_
 // P2457: a bat about two thirds of the robot's height; a shorter long stick.
 float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 160 : (w == FS_WEAPON_BAT ? 58 : 96); };
 #define STICK_HAND 14
+// The shaft's hit thickness t units out from the hands (sv_stick.qc's body tests, cl_hitbox.qc's drawing).
+// Lex 23 Dec (hard to aim): the bat 2.2 at the hands to 4.8 on the barrel (was 1.65 to 3.38), the others ~1.3x.
+float(float w, float t, float len) Stick_Reach =
+{
+	if (w == FS_WEAPON_BAT) return 2.2 + 2.6 * bound(0, (t - 14) / 22, 1);
+	if (w == FS_WEAPON_ADMINSTICK) return 4.4 - 2.2 * bound(0, t / len, 1);
+	return 2.2;
+};
 // The contact window runs from STICK_WINDUP for STICK_DRIVE seconds.
 #define STICK_WINDUP 0.18
 #define STICK_DRIVE 0.14
@@ -183,7 +191,8 @@ vector(float w, float yaw) Stick_Handle =
 // Right click mirrors keys 1 to STICK_KEYS - 1 but has its own shoulder
 // switch: up, across in front, down into the coil, and it finishes on the
 // right shoulder. P2464: the barrel never crosses behind the helmet
-// (tools/stick_curve.py checks the gap).
+// (tools/stick_curve.py checks the gap). Lex 23 Dec: the contact keys lift the hands 4-5 units and the barrel
+// 11-14 degrees, so the shaft crosses the eye's line ~50 units out (the crosshair), not 12 units under it.
 #define STICK_KEYS 11
 vector(float k, float alt, __out vector hand, __out vector body) Stick_Key =
 {
@@ -194,9 +203,9 @@ vector(float k, float alt, __out vector hand, __out vector body) Stick_Key =
 	else if (k == 1) { a = [-55, 206, 0.05]; hand = [3, -12.5, 4]; body = [-30, 0.12, 0]; }
 	else if (k == 2) { a = [-48, 218, 0.1]; hand = [2, -13, 5]; body = [-34, 0.3, 0]; }
 	else if (k == 3) { a = [-28, 240, 0.14]; hand = [8, -8, -1]; body = [-30, 0.6, 0.5]; }
-	else if (k == 4) { a = [-9, 285, STICK_WINDUP]; hand = [12, -5, -3]; body = [-18, 0.75, 1]; }
-	else if (k == 5) { a = [-2, 360, 0.25]; hand = [14, 0, -3]; body = [8, 0.85, 1]; }
-	else if (k == 6) { a = [-8, 435, STICK_WINDUP + STICK_DRIVE]; hand = [12, 6, -2]; body = [32, 0.7, 1]; }
+	else if (k == 4) { a = [-14, 285, STICK_WINDUP]; hand = [12, -5, 1]; body = [-18, 0.75, 1]; }
+	else if (k == 5) { a = [-11, 360, 0.25]; hand = [14, 0, 2]; body = [8, 0.85, 1]; }
+	else if (k == 6) { a = [-14, 435, STICK_WINDUP + STICK_DRIVE]; hand = [12, 6, 1]; body = [32, 0.7, 1]; }
 	else if (k == 7) { a = [-32, 510, 0.4]; hand = [6, 9, 3]; body = [48, 0.45, 0.4]; }
 	else if (k == 8) { a = [-52, 515, 0.47]; hand = [1, 11, 7]; body = [54, 0.25, 0]; }
 	else if (alt && k == 9) { a = [-55, 518, 0.54]; hand = [3, 11, 5]; body = [30, 0.1, 0]; }

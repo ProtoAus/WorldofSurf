@@ -1549,6 +1549,34 @@ void(entity p, float t) Battle_Bot =
 };
 
 // sv_cheats only (tests, practice): in front of a player, facing them.
+// Tests (sv_cheats): stand dist units out from a brush entity's open side, eye at its centre (+ up), facing it.
+void(entity p, string mdl, float dist, float up) Battle_GotoModel =
+{
+	local entity t;
+	local vector c, d, best;
+	local float i, far;
+	if (!cvar("sv_cheats") || !Battle_Alive(p)) return;
+	t = find(world, model, mdl);
+	if (!t) { Battle_Tell(p, sprintf("no entity with model %s", mdl)); return; }
+	c = (t.absmin + t.absmax) * 0.5;
+	far = -1;
+	best = '1 0 0';
+	for (i = 0; i < 4; i += 1)
+	{
+		d = (i == 0) ? '1 0 0' : ((i == 1) ? '-1 0 0' : ((i == 2) ? '0 1 0' : '0 -1 0'));
+		traceline(c + d * (vlen(t.absmax - t.absmin) * 0.5 + 2), c + d * 200, MOVE_NOMONSTERS, t);
+		if (trace_fraction > far) { far = trace_fraction; best = d; }
+	}
+	setorigin(p, c + best * (vlen([t.absmax_x - t.absmin_x, t.absmax_y - t.absmin_y, 0]) * 0.5 + (dist > 0 ? dist : 40)) - p.view_ofs + [0, 0, up]);
+	p.velocity = '0 0 0';
+	p.angles = vectoangles(-best);
+	p.v_angle = p.angles;
+	p.fixangle = TRUE;
+	p.effects = p.effects ^ ZONE_EF_TELEPORT_BIT;
+	SV_TimerWarped(p);
+	Battle_Tell(p, sprintf("at %s %s centre %v from %v", t.classname, mdl, c, best));
+};
+
 void(entity p, entity t, float dist) Battle_Goto =
 {
 	local vector org;
@@ -1708,6 +1736,7 @@ float(entity p, string c, float argc) Battle_Command =
 			if (t) if (Battle_StickHit(t, p, p.origin + '0 0 40', '0 0 300', 300)) Battle_Tell(p, "selfko");
 		}
 		else if (Battle_Is(a, "goto")) Battle_Goto(p, edict_num(stof(argv(2))), stof(argv(3)));
+		else if (Battle_Is(a, "gotomodel")) Battle_GotoModel(p, argv(2), stof(argv(3)), stof(argv(4)));
 		else if (Bomb_Command(p, a)) {}
 		else Battle_Status(p);
 		return TRUE;

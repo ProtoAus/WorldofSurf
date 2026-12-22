@@ -96,9 +96,7 @@ float(vector start, vector dir, float len, vector base, float height, float radi
 	d_z += bound(0, t * dir_z - d_z, height);
 	t = bound(0, d * dir, len);
 	d -= dir * t;
-	reach = 1.65;
-	if (w == FS_WEAPON_BAT) reach += 1.73 * bound(0, (t - 14) / 22, 1);
-	else if (w == FS_WEAPON_ADMINSTICK) reach = 3.4 - 1.75 * (t / len);
+	reach = Stick_Reach(w, t, len);
 	if (d * d > (radius + reach) * (radius + reach)) return STICK_MISS;
 	return t;
 };
@@ -121,9 +119,7 @@ float(vector start, vector dir, float len, vector a, vector b, float radius, flo
 		t = bound(0, bb * u - c, len);
 	}
 	d = start + dir * t - a - e * u;
-	reach = 1.65;
-	if (w == FS_WEAPON_BAT) reach += 1.73 * bound(0, (t - 14) / 22, 1);
-	else if (w == FS_WEAPON_ADMINSTICK) reach = 3.4 - 1.75 * (t / len);
+	reach = Stick_Reach(w, t, len);
 	if (d * d > (radius + reach) * (radius + reach)) return STICK_MISS;
 	return t;
 };
@@ -450,10 +446,71 @@ float(entity p, vector chest, float dt) Stick_Nearby =
 	return travel;
 };
 
-// P2549/P2550 (Lex): a swing's first touch of the world or a breakable, once a swing (not once a sample or a body part):
-// a breakable takes the weapon's damage (bat 50, stick 75, lance 150), and the players near hear the surface's CS:S impact
-// with its chips (STICK_EV_WALL, cl_weapon.qc Stick_WallEvent). The hands through a wall touch nothing.
-.float stick_wtouch;
+// P2549/P2550 (Lex): a swing's touch of the world or a breakable: a breakable takes the weapon's damage (bat 50, stick 75,
+// lance 150), and the players near hear the surface's CS:S impact with its chips (STICK_EV_WALL, cl_weapon.qc
+// Stick_WallEvent). The hands through a wall touch nothing. Lex 23 Dec (a button beside the wall: the BSP "eats" the
+// swing): the world once a swing, then every button and breakable the shaft (with its reach) meets, each once.
+.float stick_wtouch;                // the swing (stick_start) that touched the world
+.float stick_tswing;                // the swing stick_t1..4 belong to
+.entity stick_t1, stick_t2, stick_t3, stick_t4;
+float(entity p, entity t) Stick_Touched =
+{
+	if (p.stick_tswing != p.stick_start) { p.stick_tswing = p.stick_start; p.stick_t1 = p.stick_t2 = p.stick_t3 = p.stick_t4 = world; }
+	if (t == p.stick_t1 || t == p.stick_t2 || t == p.stick_t3 || t == p.stick_t4) return TRUE;
+	if (!p.stick_t1) p.stick_t1 = t;
+	else if (!p.stick_t2) p.stick_t2 = t;
+	else if (!p.stick_t3) p.stick_t3 = t;
+	else p.stick_t4 = t;
+	return FALSE;
+};
+// The map's buttons and breakables, listed once; Stick_Step keeps those near the swinger for its samples.
+#define STICK_THINGS 256
+entity stick_thing[STICK_THINGS];
+float stick_nthings, stick_thingsat;
+#define STICK_NEAR 8
+entity stick_near[STICK_NEAR];
+float stick_nnear;
+void(entity p, vector chest, float reach) Stick_NearThings =
+{
+	local entity e;
+	local float i;
+	local vector c, d;
+	if (!stick_thingsat)
+	{
+		stick_thingsat = time;
+		for (e = nextent(world); e && stick_nthings < STICK_THINGS; e = nextent(e))
+			if (e.vbsp_mv_kind == MVK_BUTTON || e.vbsp_brk) { stick_thing[stick_nthings] = e; stick_nthings += 1; }
+		if (cvar("developer") >= 2) print(sprintf("stick: %g buttons and breakables\n", stick_nthings));
+	}
+	stick_nnear = 0;
+	for (i = 0; i < stick_nthings && stick_nnear < STICK_NEAR; i += 1)
+	{
+		e = stick_thing[i];
+		if (wasfreed(e) || !e.modelindex) continue;
+		c = (e.absmin + e.absmax) * 0.5;
+		d = c - chest;
+		if (vlen(d) > reach + vlen(e.absmax - e.absmin) * 0.5) continue;
+		stick_near[stick_nnear] = e; stick_nnear += 1;
+	}
+};
+// The fraction along a to b where it enters the box, or -1.
+float(vector a, vector b, vector mn, vector mx) Stick_SegBox =
+{
+	local float t0, t1, i, o, d, lo, hi, u, w;
+	t0 = 0; t1 = 1;
+	for (i = 0; i < 3; i += 1)
+	{
+		if (i == 0) { o = a_x; d = b_x - a_x; lo = mn_x; hi = mx_x; }
+		else if (i == 1) { o = a_y; d = b_y - a_y; lo = mn_y; hi = mx_y; }
+		else { o = a_z; d = b_z - a_z; lo = mn_z; hi = mx_z; }
+		if (fabs(d) < 0.0001) { if (o < lo || o > hi) return -1; continue; }
+		u = (lo - o) / d; w = (hi - o) / d;
+		if (u > w) { o = u; u = w; w = o; }
+		t0 = max(t0, u); t1 = min(t1, w);
+		if (t0 > t1) return -1;
+	}
+	return t0;
+};
 float(float w) Stick_BreakDamage = { return (w == FS_WEAPON_ADMINSTICK) ? 150 : ((w == FS_WEAPON_BAT) ? 50 : 75); };
 void(entity p, vector at, vector n) Stick_WallCue =
 {
@@ -481,19 +538,53 @@ void(entity p, vector at, vector n) Stick_WallCue =
 	}
 	msg_entity = oldmsg;
 };
+void(entity p, entity t, vector at) Stick_TouchThing;
 void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouch =
 {
-	local entity t;
-	local vector at, n;
-	if (p.stick_wtouch == p.stick_start) return;
+	local entity t, e;
+	local vector at, n, mn, mx, r;
+	local float i, f, u, reach;
 	if (!Stick_Clear(p, chest, grip)) return;
 	tracebox(grip, '-1 -1 -1', '1 1 1', grip + dir * len, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, p);
-	if (trace_startsolid || trace_allsolid || trace_fraction >= 1) return;
-	p.stick_wtouch = p.stick_start;
+	if (trace_startsolid || trace_allsolid) return;
+	f = trace_fraction;
 	t = trace_ent; at = trace_endpos; n = trace_plane_normal;
-	Stick_WallCue(p, at, n);
+	if (f < 1)
+	{
+		if (!t || t == world)
+		{
+			if (p.stick_wtouch != p.stick_start)
+			{
+				p.stick_wtouch = p.stick_start;
+				Stick_WallCue(p, at, n);
+				if (cvar("developer") >= 2) print(sprintf("stick: %g touched the world at %v\n", num_for_edict(p), at));
+			}
+		}
+		else if (!Stick_Touched(p, t))
+		{
+			Stick_WallCue(p, at, n);
+			Stick_TouchThing(p, t, at);
+		}
+	}
+	// the listed things the shaft's reach meets up to where it stopped (a button set in the wall beside it)
+	reach = Stick_Reach(p.weapon, len, len + STICK_HAND) + 2;
+	r = [reach, reach, reach];
+	len *= max(f, 0.05);
+	for (i = 0; i < stick_nnear; i += 1)
+	{
+		e = stick_near[i];
+		if (e.vbsp_mv_kind != MVK_BUTTON && e.vbsp_brk != 2) continue;
+		mn = e.absmin - r; mx = e.absmax + r;
+		u = Stick_SegBox(grip, grip + dir * len, mn, mx);
+		if (u < 0) continue;
+		if (Stick_Touched(p, e)) continue;
+		Stick_WallCue(p, grip + dir * (len * u), n);
+		Stick_TouchThing(p, e, grip + dir * (len * u));
+	}
+};
+void(entity p, entity t, vector at) Stick_TouchThing =
+{
 	if (cvar("developer") >= 2) print(sprintf("stick: %g touched %s %s at %v\n", num_for_edict(p), t.classname, t.model, at));
-	if (!t || t == world) return;
 	if (SV_GreatriverBattle())
 	{
 		t = SV_ButtonInProp(t, at);
@@ -661,8 +752,10 @@ void(entity p) Stick_Step =
 		// The grip stays within STICK_HAND of its arc centre; STICK_RATE
 		// bounds the shaft's turn in the window (tools/stick_curve.py).
 		travel += vlen(delta) + (vlen(turn) + (end - start) * STICK_RATE) * 0.017454 * (len + STICK_HAND);
-		steps = stick_count ? bound(1, ceil(travel / 3), 128) : -1;
-		if (!stick_count) if (p.stick_wtouch != p.stick_start) steps = bound(1, ceil(travel / 12), 16);     // P2549: the world, nobody near
+		Stick_NearThings(p, chest, len + STICK_HAND + 48);
+		// P2549: the world and the map's things with nobody near, every 4 units of the tip (Lex 23 Dec: 12 units, and
+		// none after a world touch, left gaps a button could sit in)
+		steps = stick_count ? bound(1, ceil(travel / 3), 128) : bound(1, ceil(travel / 4), 48);
 		btl_batnear = Battle_BallsNear(p, chest, len + STICK_HAND + 40);     // P2563: a ball near, sampled every 4 units
 		if (btl_batnear) steps = max(steps, bound(1, ceil(travel / 4), 64));
 		for (i = (p.stick_sample < STICK_WINDUP ? 0 : 1); i <= steps && p.stick_drive; i += 1)
@@ -733,6 +826,7 @@ void(entity p) SV_StickFrame =
 	if (!p.button0 && !p.button3) p.btl_armup = FALSE;
 	if (Battle_StickFrame(p)) return;   // P2467: right click tosses a ball
 	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3) || p.btl_armup) return;     // cl_weapon.qc wp_armup
+	if (btl_bomb) if (time < p.bomb_cool) return;     // Lex 23 Dec: a miss's recovery bar holds the bat (cl_weapon.qc)
 	if (p.stick_view || !Stick_Ready(p)) return;
 	p.vbsp_nextshot = time + STICK_SWING;
 	p.vbsp_weaponmode = FALSE;

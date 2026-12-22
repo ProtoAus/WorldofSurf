@@ -526,6 +526,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	if (e.btl_sit > 0.001)          // P2467: dizzy on the floor (cl_battle.qc)
 	{
 		Battle_SitPose(e, skel, hip);
+		if (Stick_IsWeapon(e.rm_held)) { e.rm_hold = 0; e.rm_bob = '0 0 0'; RM_SwingPose(e, pitch); }     // the bat to the lap (cl_carry.qc)
 		v_forward = fw; v_right = rt; v_up = up;
 		return;
 	}

@@ -203,7 +203,7 @@ vector(entity e) HB_SwingOf =
 
 void() HB_Draw3D =
 {
-	local float i, k, age, me, side;
+	local float i, k, j, f, age, me, side;
 	local entity e, b;
 	local vector c, p, col, u, v, d;
 	if (!hb_on) return;
@@ -237,12 +237,24 @@ void() HB_Draw3D =
 		if (!hb_sat[k] || age > (side ? 1 : 2.5) || age < 0) continue;
 		col = (hb_shit[k] ? '1 0.2 0.15' : '0.2 0.9 1') * (1 - age / 3.5);
 		HB_Line(hb_sg[k], hb_st[k], col);
+		// Lex 23 Dec: the server samples between its frames too, so fill to the swing's previous frame (one line per
+		// frame read as gaps a target could slip through)
+		j = (k + HB_SWEEPS - 1) % HB_SWEEPS;
+		if (hb_sp[j] == hb_sp[k]) if (hb_sat[k] - hb_sat[j] > 0) if (hb_sat[k] - hb_sat[j] < 0.06) if (!hb_shit[j])
+		{
+			for (f = 0.25; f < 0.9; f += 0.25) HB_Line(hb_sg[j] + (hb_sg[k] - hb_sg[j]) * f, hb_st[j] + (hb_st[k] - hb_st[j]) * f, col * 0.55);
+			HB_Line(hb_st[j], hb_st[k], col);
+		}
 		if (side) { if (hb_shit[k]) HB_Box(hb_sa[k] - '2 2 2', hb_sa[k] + '2 2 2', '1 0.1 0.1'); continue; }
 		d = normalize(hb_st[k] - hb_sg[k]);
-		u = normalize(crossproduct(d, '0 0 1'));
+		u = normalize(crossproduct(d, hb_cam - hb_st[k]));
 		if (vlen(u) < 0.5) u = '1 0 0';
 		v = crossproduct(u, d);
-		HB_Circle(hb_st[k], u, v, (hb_sw[k] == FS_WEAPON_BAT) ? 3.38 : 1.65, col, 8);
+		// its thickness as the body tests read it (Stick_Reach): the outline from the hands to the tip, and the tip's ring
+		f = vlen(hb_st[k] - hb_sg[k]);
+		HB_Line(hb_sg[k] + u * Stick_Reach(hb_sw[k], 0, f + STICK_HAND), hb_st[k] + u * Stick_Reach(hb_sw[k], f, f + STICK_HAND), col * 0.7);
+		HB_Line(hb_sg[k] - u * Stick_Reach(hb_sw[k], 0, f + STICK_HAND), hb_st[k] - u * Stick_Reach(hb_sw[k], f, f + STICK_HAND), col * 0.7);
+		HB_Circle(hb_st[k], u, v, Stick_Reach(hb_sw[k], f, f + STICK_HAND), col, 8);
 		if (hb_shit[k]) HB_Box(hb_sa[k] - '2 2 2', hb_sa[k] + '2 2 2', '1 0.1 0.1');
 	}
 	if (btl_on)

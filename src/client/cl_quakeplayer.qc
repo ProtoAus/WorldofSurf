@@ -2152,7 +2152,8 @@ void(float liveview) QP_SelfFrame =
 	}
 	else
 	{
-		Battle_SitBlend(qp_self, player_localnum, pmove_onground);     // P2539: your own body sits dizzy too (third person)
+		// P2539: your own body sits dizzy too (third person); held (MOVETYPE_NONE) it reads off the ground
+		Battle_SitBlend(qp_self, player_localnum, pmove_onground || getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NONE);
 		QP_Pose(qp_self, feet, ang, pmove_onground, duck, FALSE, FALSE);
 		if (hud_external_view) Battle_BodyFx(qp_self, player_localnum);    // its eyes and birds (not round the first-person eye)
 	}

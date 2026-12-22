@@ -485,7 +485,8 @@ void(float kind, float a, float b, vector at) Bomb_Event =
 	if (kind == BOMB_EV_FIZZLE) bomb_pred = bomb_led = FALSE;
 	if (kind == BOMB_EV_COOL)
 	{
-		bomb_coolat = time; bomb_cooluntil = time + b * 0.1;
+		// sent with b tenths left; a swing pressed from (that - your ping) reaches the server as it ends (cl_weapon.qc)
+		bomb_coolat = time; bomb_cooluntil = time + max(0.05, b * 0.1 - Bomb_Ping(player_localnum + 1));
 		if (cvar("developer") >= 2) print(sprintf("bomb: your swing missed, none counts for %.1f s\n", b * 0.1));
 		return;
 	}

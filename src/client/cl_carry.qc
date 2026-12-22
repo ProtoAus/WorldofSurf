@@ -189,6 +189,16 @@ void(entity e, float pitch) RM_SwingPose =
 			load *= 1 - m;
 		}
 	}
+	// Lex 23 Dec: sat dizzy (Battle_SitPose), the bat lies across the lap, hands on it, barrel over the left knee
+	m = RM_Ease(e.btl_sit);
+	if (m > 0)
+	{
+		angle_y -= 360 * floor((angle_y + 180) / 360);
+		angle += ([10, 62, 0] - angle) * m;
+		handle += ([9, -8, -34] - handle) * m;
+		turn *= 1 - m;
+		load *= 1 - m;
+	}
 	e.rm_swing_angles = angle;
 	e.rm_swing_handle = handle;
 	e.rm_swing_turn = turn;
@@ -470,6 +480,16 @@ void(entity e) RM_ShowProp =
 	{
 		// RM_SwingGrip's shaft, barrel lag included, in body axes.
 		f = v_forward * e.rm_shaft_x - v_right * e.rm_shaft_y + v_up * e.rm_shaft_z;
+		if (e != qp_self) if (e.qp_weapon == w) if (e.qp_shotat)
+		if (cltime - e.qp_shotat >= STICK_WINDUP) if (cltime - e.qp_shotat <= STICK_WINDUP + STICK_DRIVE)
+		{	// Lex 23 Dec: another player's swing, as you see it, bats your screen's ragdolls (yours: WP_SwingWorldFrame)
+			tip = normalize(f);
+			x = normalize(crossproduct('0 0 1', tip)) * (e.rm_alt ? -1 : 1);
+			x = normalize(x + [tip_x, tip_y, 0] * 0.32) * 440 + '0 0 260';
+			y = QP_BatRagdolls(pos, tip, Stick_Length(w) - STICK_HAND, x, w, e.qp_shotat + e.pb_slot * 0.001);
+			if (y != '0 0 0') Stick_RagCrack(y, w);
+			makevectors(e.angles);
+		}
 		if (e != qp_self || qp_livecamera_dist)
 		{
 			Stick_Draw(w, pos, f, 1, e.alpha);

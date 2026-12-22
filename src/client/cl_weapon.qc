@@ -30,7 +30,7 @@ float() WP_LocalZoom = { return wp_zoom; };
 
 // Local equip intent is separate from cloud cosmetics and draw visibility.
 // -1 migrates only a saved, enabled account setup; 0 is an explicit Drop.
-float wp_restoreat, wp_explicitchoice, wp_modelmissing, wp_quietat;
+float wp_restoreat, wp_explicitchoice, wp_modelmissing, wp_quietat, wp_lap;
 int wp_choiceepoch;
 void() WP_CancelKnifeChoice =
 {
@@ -945,14 +945,24 @@ void() Stick_SoundInit =
 // the shaft (the harder launch) is louder and brighter.
 // P2553 (Lex: the swinger heard it a round trip late): your predicted swing's touch of the world, by the server's own
 // samples (sv_stick.qc Stick_Sample/Stick_WorldTouch: the shaft at each age, once a swing) on your predicted body.
+// Lex 23 Dec: a batted ragdoll cracks and flashes as a body hit does (Stick_SoundEvent), on this screen only.
+void(vector at, float w) Stick_RagCrack =
+{
+	local float vol;
+	RM_StickHit(at);
+	vol = bound(0, cvar("cl_weapon_sfx"), 1) * 0.8;
+	if (!vol) return;
+	Stick_SoundInit();
+	Stick_Play(at, w == FS_WEAPON_BAT ? stick_crack_bat : (w == FS_WEAPON_ADMINSTICK ? stick_crack_wood : stick_crack_stick), vol, 0.8, 0.95, 1.08);
+};
+
 float wp_wtouchat, wp_wsample, wp_wswing, wp_btouchat;
 void() WP_SwingWorldFrame =
 {
-	local float w, age, i, t, len, a0;
-	local vector chest, look, grip, dir, angle, hand, body;
+	local float w, age, i, t, len, a0, sp;
+	local vector chest, look, grip, dir, angle, hand, body, push, at;
 	if (!wp_swingat) return;
 	if (wp_wswing != wp_swingat) { wp_wswing = wp_swingat; wp_wsample = STICK_WINDUP; }
-	if (wp_wtouchat == wp_swingat) if (wp_btouchat == wp_swingat || !btl_on) return;
 	w = getstatf(STAT_ACTIVEWEAPON);
 	if (!Stick_IsWeapon(w)) return;
 	age = min(cltime - wp_swingat, STICK_WINDUP + STICK_DRIVE);
@@ -971,8 +981,14 @@ void() WP_SwingWorldFrame =
 		grip = chest + v_forward * hand_x - v_right * hand_y + v_up * hand_z;
 		makevectors([angle_x, look_y + angle_y, 0]);
 		dir = v_forward;
+		push = wp_swingalt ? v_right : -v_right;
 		traceline(chest, grip, MOVE_NOMONSTERS, Battle_Probe());
 		if (trace_fraction < 1) return;      // the hands through a wall touch nothing (Stick_Clear)
+		// Lex 23 Dec: your swing bats the ragdolls on your screen (as sv_stick.qc Stick_Sample launches a body)
+		sp = 58 * sqrt(len + STICK_HAND);
+		push = normalize(push + [dir_x, dir_y, 0] * 0.32) * sp + [0, 0, sp * 0.59];
+		at = QP_BatRagdolls(grip, dir, len, push, w, wp_swingat);
+		if (at != '0 0 0') Stick_RagCrack(at, w);
 		if (btl_on) if (wp_btouchat != wp_swingat) if (Battle_PredBatBall(grip, dir, len, age - t)) wp_btouchat = wp_swingat;     // P2563
 		if (wp_wtouchat == wp_swingat) continue;
 		tracebox(grip, '-1 -1 -1', '1 1 1', grip + dir * len, MOVE_NOMONSTERS | 512, Battle_Probe());
@@ -1174,7 +1190,7 @@ void(float age, __inout vector grip, __inout vector dir) WP_StickMotion =
 
 void(float w, float seq) WP_Stick =
 {
-	local float arc, side, lift, turn, load;
+	local float arc, side, lift, turn, load, age, mid;
 	local vector eye, grip, dir, savef, saver, saveu, angle, handle, shaft;
 	if (w != wp_weapon)
 	{	// Lex 23 Dec: a respawn or a new camera (the serial another body's) is not a swing
@@ -1192,7 +1208,13 @@ void(float w, float seq) WP_Stick =
 		wp_shots += 1;
 	}
 	if (cvar("r_drawviewmodel") <= 0) return;
-	angle = Stick_Pose(w, cltime - wp_animat, (wp_echo ? wp_swingalt : (seq & 1)), 0, handle, turn, load);
+	age = cltime - wp_animat;
+	if (cvar("cl_stick_testage") > 0) age = cvar("cl_stick_testage");     // tests: hold the pose at this age
+	angle = Stick_Pose(w, age, (wp_echo ? wp_swingalt : (seq & 1)), 0, handle, turn, load);
+	// Lex 23 Dec: the contact phase passes the barrel through the screen's middle, where the server's arc meets the
+	// crosshair (sh_defs.qc's contact keys), not along the bottom edge
+	mid = bound(0, 1 - fabs(age - (STICK_WINDUP + STICK_DRIVE * 0.5)) / (STICK_DRIVE * 0.5 + 0.06), 1);
+	mid = mid * mid * (3 - 2 * mid);
 	side = VM_Cvar("cl_viewweapon_left") ? -1 : 1;
 	savef = v_forward; saver = v_right; saveu = v_up;
 	if (w == FS_WEAPON_ADMINSTICK)
@@ -1218,10 +1240,19 @@ void(float w, float seq) WP_Stick =
 		makevectors(getproperty(VF_ANGLES));
 		v_right *= side;
 		eye = getproperty(VF_ORIGIN);
-		grip = eye + v_forward * (16 + 0.5 * handle_x) + v_right * (5 - handle_y) + v_up * (0.8 * handle_z - 12.8 + 32 * lift);
+		grip = eye + v_forward * (16 + 0.5 * handle_x) + v_right * (5 - handle_y - 3 * mid) + v_up * (0.8 * handle_z - 12.8 + 32 * lift + 6 * mid);
 		dir = v_forward * shaft_x - v_right * shaft_y + v_up * shaft_z;
 	}
-	WP_StickMotion(cltime - wp_animat, grip, dir);
+	// Lex 23 Dec: dizzy and sat, the bat goes down across the lap (cl_carry.qc RM_SwingPose's third-person pose)
+	wp_lap = bound(0, wp_lap + bound(-frametime * 3.3, ((btl_on && !Spec_Active() && Battle_DizzyLeft(player_localnum) > 0.15) ? 1 : 0) - wp_lap, frametime * 2.6), 1);
+	if (wp_lap > 0)
+	{
+		lift = RM_Ease(wp_lap);
+		makevectors(getproperty(VF_ANGLES));
+		grip += (eye + v_forward * 24 + v_right * 9 - v_up * 15 - grip) * lift;
+		dir = normalize(dir + (normalize(v_forward * 0.5 - v_right - v_up * 0.1) - normalize(dir)) * lift) * vlen(dir);
+	}
+	WP_StickMotion(age, grip, dir);
 	wp_stickflags = DRAWFLAG_VIEWMODEL;     // P2471: blended surfaces, sprites and zones drew over it
 	Stick_Draw(w, grip, dir, w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6, 1);
 	wp_stickflags = 0;
@@ -1851,6 +1882,7 @@ float() WP_Command =
 // body and the whoosh at once; the server's echo arrives a round trip later and is taken as this swing.
 // No echo within WP_SwingWindow: refused (a lease, a hold), and the swing is taken back.
 float wp_pnext, wp_pweapon, wp_armup;
+float bomb_cooluntil;            // cl_bomb.qc
 float() WP_SwingWindow = { return bound(0.15, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001 + 0.25, 1.2); };
 
 // Which tick of the nearest players this screen draws (sv_stick.qc CSEv_sview_s tests the swing there;
@@ -1906,6 +1938,7 @@ void() WP_SwingInputFrame =
 	if (!b0 && !b3) return;
 	if (cltime < wp_pnext || qp_camready) return;     // P2622: a run swings too (sv_stick.qc Stick_Ready)
 	if (btl_on) if (!btl_bomb) if (b3) if (!b0) if (Battle_AltTosses()) return;    // Battle Surf: a right click tosses (P2504)
+	if (btl_bomb) if (time < bomb_cooluntil) return;     // Lex 23 Dec: a miss's recovery bar holds the bat (sv_stick.qc)
 	if (wp_armup) return;
 	if (btl_on) if (Battle_DizzyLeft(player_localnum) > 0 || btl_state == BTL_FREEZE || Battle_OutOf(player_localnum)) return;     // P2539: the server swings none
 	wp_pnext = cltime + STICK_SWING;

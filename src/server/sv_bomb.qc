@@ -46,7 +46,7 @@ float bomb_beeni;
 vector bomb_hp[BOMB_HIST];
 float bomb_ht[BOMB_HIST];
 float bomb_hi, bomb_cvreg, bomb_dbgat;
-.float bomb_swingat, bomb_servedat, bomb_botnext, bomb_cool;
+.float bomb_swingat, bomb_servedat, bomb_botnext;      // bomb_cool: sv_battledefs.qc
 .float bomb_hbwhy, bomb_hbd;     // P2495: a swing's verdict so far (Bomb_HBNote)
 .float bomb_tried;               // P2494: this swing got past the rules (side, spent, cooldown, own)
 .vector bomb_hbc, bomb_hbw;

@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2621 — bat swings (next lobby update)
+
+- Swing at a jail button on greatriver from a step or two away with your crosshair on it. Does the bat cross the middle of the screen and press it, even with the wall right beside it? Does aiming at players feel easier, or now too generous?
+- Turn on `hitboxes` and swing. Do the cyan lines fill in a fan with the bat's thickness?
+- Knock someone out, then swing at their ragdoll on the floor. Get dizzy on the floor. Is the bat across your lap, in first person and in third person?
+- Bomb Surf: miss the bomb, then swing again while the small bar under the crosshair runs. The bat should not move until it empties.
+
 ## P2619 — Battle Surf quick fixes (next lobby update)
 
 - On greatriver in Battle Surf, both jail cells should be open with no doors.
