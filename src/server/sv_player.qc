@@ -2877,13 +2877,19 @@ void(string cmd) SV_ParseClientCommand =
 			w    = substring(msg, 0, sp);
 			tail = substring(msg, sp + 1, strlen(msg) - (sp + 1));
 		}
-		if (trick_live) if (Trick_Chat(w, tail)) return;
-		// FTESurf Patch 1295: "!b3", "/b 3", "/b3" read as "!b 3" (shared/sh_chatcmd.qc)
+		// FTESurf Patch 1295: "!b3", "/b 3", "/b3" read as "!b 3"; P2620: "r", "b 4" too (shared/sh_chatcmd.qc)
 		norm = ChatCmd_Normalize((tail == "") ? w : strcat(w, " ", tail));
 		sp = strstrofs(norm, " ", 0);
 		w = (sp < 0) ? norm : substring(norm, 0, sp);
 		tail = (sp < 0) ? "" : substring(norm, sp + 1, strlen(norm) - (sp + 1));
+		if (trick_live) if (Trick_Chat(w, tail)) return;
 		if (btl_on) if (Battle_Say(self, w, tail)) return;      // P2467: !red !blue !auto !spectate !team
+		// P2620: a current client runs these itself (cl_chat.qc Chat_Console); an older one has the commands but not the chat words.
+		if (tail == "" && (w == "!bat" || w == "!stick" || w == "!lance" || w == "!gun"))
+		{
+			stuffcmd(self, (w == "!gun") ? "weapon_workshop\n" : strcat(substring(w, 1, -1), "\n"));
+			return;
+		}
 
 		if (tail == "" && (w == "!portalgun" || w == "!portalgun2"))
 		{

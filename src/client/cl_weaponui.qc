@@ -727,6 +727,7 @@ float() WPU_Command =
 {
 	local float i, model;
 	local int index, count;
+	if (!strcmp(argv(0), "gun") && !strcmp(argv(1), "")) { if (wpu_open) WPU_Close(); else WPU_Open(); return TRUE; }     // P2620: chat's "gun"
 	if (strcmp(argv(0), "knife_menu") && strcmp(argv(0), "weapon_workshop")) return FALSE;
 	if (!strcmp(argv(1), "kits") || !strcmp(argv(1), "kit"))
 	{
@@ -816,7 +817,7 @@ void() WPU_Register =
 {
 	wpu_skinstate = -1;
 	shaderforname("knife_hidden", "{\nsurfaceparm nodraw\n}\n");
-	registercommand("knife_menu"); registercommand("weapon_workshop");
+	registercommand("knife_menu"); registercommand("weapon_workshop"); registercommand("gun");
 	PK_Register();
 	registercvar("cl_knife_arms", "1", CVAR_ARCHIVE);
 	registercvar("cl_knife_arm_model", "0", CVAR_ARCHIVE);

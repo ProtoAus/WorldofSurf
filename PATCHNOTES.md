@@ -21,6 +21,11 @@
 
 ## next
 
+### P2620 Chat commands without the !
+
+- Type a command on its own without !, / or . in front: r, m, s 2, b 4 or b4, rtv, nominate, spec, resume and the rest. Only a whole line that is exactly a command counts, so ordinary chat like "r u ok" is still said.
+- Type bat, stick or lance in chat to equip that item, and gun to open the weapon workshop.
+
 ### P2619 Battle Surf and Bomb Surf fixes
 
 - On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the second jail cell's door is gone too, so both cells are always open.

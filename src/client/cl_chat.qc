@@ -163,7 +163,10 @@ float(string text) Chat_Console =
 	if (substring(text, 0, 1) == "\"" && substring(text, strlen(text) - 1, 1) == "\"")
 		text = strtrim(substring(text, 1, strlen(text) - 2));
 	if (substring(ChatCmd_Normalize(text), 0, 1) != "!") return FALSE;
-	line = substring(text, 1, strlen(text) - 1);     // the typer's case, for names and arguments
+	line = text;     // the typer's case, for names and arguments
+	sp = str2chr(line, 0);
+	if (sp == '!' || sp == '/' || sp == '.')
+		line = substring(line, 1, strlen(line) - 1);
 	sp = strstrofs(line, " ", 0);
 	w = strtolower((sp < 0) ? line : substring(line, 0, sp));
 	if (w == "" || ChatCmd_ServerWord(w)) return FALSE;

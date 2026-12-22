@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2620: chat commands without a prefix and the bat/stick/lance/gun chat words (server and client QC; no engine pin, protocol or qcbuild change).
 # P2619: Battle/Bomb Surf: second greatriver jail door gone, no swing on respawn or a spectator camera change, an emptied battle lobby starts at 0-0 and reloads, ragdolls cleared each round, no blood/oil/scorch decals on sky (server and client QC; no engine pin, protocol or qcbuild change).
 # P2617: keep map catalogue refreshes out of play (menu QC only; same engine and qcbuild).
 # P2616: shared replay bar and Trick Surf HUD (client QC only, same engine and qcbuild).
