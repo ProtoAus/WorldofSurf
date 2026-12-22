@@ -21,6 +21,10 @@
 
 ## next
 
+### P2580 Smoother first sight of grass on Vulkan
+
+- On maps such as surf_happyhands, Vulkan now prepares grass while the map loads instead of pausing when it first comes into view.
+
 ### P2579 Fewer hitches around moving models
 
 - On maps such as surf_centipedes, lighting a crowd of moving models takes less work. Both Vulkan and OpenGL now skip lighting checks when a solid wall is in the way.
