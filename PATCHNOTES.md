@@ -21,6 +21,10 @@
 
 ## next
 
+### P2610 Smoother first look at glowing surfaces
+
+- Vulkan prepares more glowing surfaces during map loading. This avoids a pause near the start of Centipedes.
+
 ### P2609 See where to go in Trick Surf
 
 - Aim for the gently pulsing gold box. It flashes green when you hit it. Blue previews the following step. Walls hide the translucent boxes and the dotted line, which shows the order rather than a path you have to follow.
