@@ -21,6 +21,10 @@
 
 ## next
 
+### P2598 Faster model lighting on maps with many lights
+
+- On maps like Undergrowth, lighting a group of models takes less work when walls block many lights at once.
+
 ### P2596 Smaller stage wheel
 
 - The stage and bonus wheel is 13% smaller so you can see more of the map. Picking a start takes the same mouse movement as before.
