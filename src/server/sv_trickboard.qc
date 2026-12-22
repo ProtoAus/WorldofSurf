@@ -240,6 +240,14 @@ void(entity p, float id, float ms, float speed) TrBoard_Finish =
 	if (!ok) dprint("Trick Surf: practice board not saved.\n");
 };
 
+float(float *rows, float n) TrBoard_Lead =
+{
+	local float i, ms;
+	ms = rows[0];
+	for (i = 1; i < n; ++i) ms = min(ms, rows[i * TRB_WORDS]);
+	return ms;
+};
+
 void(entity p, float id, float sort, float page) TrBoard_Show =
 {
 	local string root;
@@ -263,7 +271,8 @@ void(entity p, float id, float sort, float page) TrBoard_Show =
 		for (i = (page - 1) * TRB_PAGE; i < min(n, page * TRB_PAGE); ++i)
 		{
 			r = &rows[TrBoard_Index(order, i, sort) * TRB_WORDS];
-			stuffcmd(p, sprintf("wos_trrank %.0f %g %s %.0f %.0f %.0f\n", id, i + 1, (string)&r[13], r[0], r[1], r[2]));
+			stuffcmd(p, sprintf("wos_trrank %.0f %g %s %.0f %.0f %.0f %g\n", id, i + 1, (string)&r[13], r[0], r[1], r[2],
+				TrLine_HasRecord((string)&r[4], id, r[0] == TrBoard_Lead(rows, n))));
 		}
 		buf_del(order);
 	}
@@ -292,7 +301,7 @@ void(entity p, float id, float count) TrBoard_Top =
 		{
 			r = &rows[TrBoard_Index(order, i, 0) * TRB_WORDS];
 			if (!mine && !strcmp((string)&r[4], owner)) mine = i + 1;
-			if (i < count) stuffcmd(p, sprintf("wos_trtop %.0f %g %s %.0f %.0f\n", id, i + 1, (string)&r[13], r[0], r[2]));
+			if (i < count) stuffcmd(p, sprintf("wos_trtop %.0f %g %s %.0f %.0f %g\n", id, i + 1, (string)&r[13], r[0], r[2], TrLine_HasRecord((string)&r[4], id, !i)));
 		}
 		buf_del(order);
 	}

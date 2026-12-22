@@ -73,6 +73,14 @@
 - The bomb bounces off walls. Flying at the bomb fast and hitting it just as it reaches you now counts more often, and your screen no longer plays a hit sound for a hit the server will not take.
 - In first person you see your gloves on the bat and holding the ball. Other players hold the bat in one hand and a ball in the other, and you can see the ball tossed up from the hand.
 
+### P2631 Trick Surf: watch anyone's run, a smoother ghost, a steadier panel
+
+- Hold Tab, right click for the mouse and click a run in the top three or in Recent finishes to watch it in the demo player. The rows in Records work the same way.
+- The ghost and replays follow the run at every tick instead of 25 times a second, on a smooth curve. The body stands, jumps and lands when the runner did. Runs recorded before this update keep their old detail.
+- The start zone no longer flickers against the floor it lies on.
+- Messages under the trick panel wrap instead of being cut off, and the panel no longer jumps or flashes when you press R.
+- Trick tiers have their colours in the trick browser, the Tab overview and the panel, and the browser uses the same few text colours on every row.
+
 ### P2630 Smaller, faster map pictures
 
 - The map browser's pictures are one set now, stored the way graphics cards keep textures. The game download is about 40 MB smaller and the pictures use about 21 MB of graphics memory instead of about 250 MB.

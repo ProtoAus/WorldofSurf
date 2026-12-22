@@ -448,6 +448,8 @@ vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_
 #define TL_EV_LINE 74
 #define TL_WR 1
 #define TL_PB 2
+#define TL_REC 3             // P2631: anyone's run, by code: sort * 1000 + board rank, or TL_FEED + feed serial
+#define TL_FEED 100000
 #define TL_MAX 4096
 #define TL_BYTES ((TL_MAX + 1) * 40)
 #define TL_CHUNK 24

@@ -12,8 +12,9 @@ void() TrickGuide_Register =
 {
 	// Like ZONE_OUTLINE this sorts after the sky but still depth-tests. No
 	// depth writes, additive pass, or dependency on the editor's zone_xray.
+	// P2631: polygonoffset (slope + units) wins over the floor a start brush lies on; it flickered.
 	shaderforname(TRG_MATERIAL,
-		"{\nsort nearest\ncull disable\nprogram defaultfill\n"
+		"{\nsort nearest\ncull disable\npolygonoffset\nprogram defaultfill\n"
 		"{\nmap $whiteimage\nrgbgen vertex\nalphagen vertex\nblendfunc blend\nmaskalpha\n}\n}\n");
 	// P2618: the start's view of the route through walls. DRAWFLAG_NODEPTHTEST too: the zone
 	// editor found the shader keyword alone did not show through (cl_zoneedit_extra.qc).

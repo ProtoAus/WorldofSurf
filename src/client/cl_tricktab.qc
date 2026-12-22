@@ -7,10 +7,12 @@ float trt_routes, trt_done, trt_favs, trt_feedn, trt_askat, trt_seen;
 float trt_tierdone[10], trt_tiertotal[10];
 string trt_feedname[TRT_FEED], trt_feedtitle[TRT_FEED];
 float trt_feedms[TRT_FEED], trt_feedflags[TRT_FEED], trt_feedage[TRT_FEED], trt_feedat;
+float trt_feedid[TRT_FEED], trt_feedkey[TRT_FEED], trt_feedplay[TRT_FEED];
 float trt_curid, trt_curpb, trt_curcount, trt_curspeed;
 float trt_topid, trt_boardn, trt_mine;
 string trt_topname[3];
-float trt_topms[3], trt_topcount[3];
+float trt_topms[3], trt_topcount[3], trt_topplay[3];
+float trt_playid, trt_playcode;     // P2631: the run clicked this frame
 float trt_stepid, trt_stepn;
 string trt_step[TRT_STEPS];
 
@@ -40,11 +42,12 @@ void(string cmd, float argc) TrTab_Command =
 	}
 	if (!strcmp(cmd, "wos_trfeed"))
 	{
-		if (argc != 7 || !TrickUI_Uint(1, 1, TRT_FEED) || !TrickUI_Uint(2, 0, 16777215) || !TrickUI_Uint(3, 0, 3) || !TrickUI_Uint(4, 1, 16777215)
+		if (argc != 10 || !TrickUI_Uint(7, 1, 999999) || !TrickUI_Uint(8, 1, 899999) || !TrickUI_Uint(9, 0, 1) || !TrickUI_Uint(1, 1, TRT_FEED) || !TrickUI_Uint(2, 0, 16777215) || !TrickUI_Uint(3, 0, 3) || !TrickUI_Uint(4, 1, 16777215)
 		    || !TrickUI_Token(argv(5), FALSE) || !TrickUI_Token(argv(6), FALSE)) return;
 		i = stof(argv(1)) - 1;
 		trt_feedname[i] = TrTab_Keep(trt_feedname[i], argv(5)); trt_feedtitle[i] = TrTab_Keep(trt_feedtitle[i], argv(6));
 		trt_feedage[i] = stof(argv(2)); trt_feedflags[i] = stof(argv(3)); trt_feedms[i] = stof(argv(4));
+		trt_feedid[i] = stof(argv(7)); trt_feedkey[i] = stof(argv(8)); trt_feedplay[i] = stof(argv(9));
 		trt_feedat = cltime;
 		return;
 	}
@@ -56,10 +59,10 @@ void(string cmd, float argc) TrTab_Command =
 	}
 	if (!strcmp(cmd, "wos_trtop"))
 	{
-		if (argc != 6 || !TrickUI_Uint(1, 1, 999999) || !TrickUI_Uint(2, 1, 3) || !TrickUI_Token(argv(3), FALSE) || !TrickUI_Uint(4, 1, 16777215) || !TrickUI_Uint(5, 1, 16777215)) return;
+		if (argc != 7 || !TrickUI_Uint(6, 0, 1) || !TrickUI_Uint(1, 1, 999999) || !TrickUI_Uint(2, 1, 3) || !TrickUI_Token(argv(3), FALSE) || !TrickUI_Uint(4, 1, 16777215) || !TrickUI_Uint(5, 1, 16777215)) return;
 		i = stof(argv(2)) - 1;
 		trt_topid = stof(argv(1));
-		trt_topname[i] = TrTab_Keep(trt_topname[i], argv(3)); trt_topms[i] = stof(argv(4)); trt_topcount[i] = stof(argv(5));
+		trt_topname[i] = TrTab_Keep(trt_topname[i], argv(3)); trt_topms[i] = stof(argv(4)); trt_topcount[i] = stof(argv(5)); trt_topplay[i] = stof(argv(6));
 		return;
 	}
 	if (!strcmp(cmd, "wos_trtopn"))
@@ -138,7 +141,7 @@ void(vector p, float w, float rowh, float rows) TrTab_Players =
 			if (trt_pphase == TRUI_RUNNING) col = TRG_GOAL;
 			else if (trt_pphase == TRUI_COMPLETE) col = TRG_HIT;
 			else if (trt_pphase == TRUI_FAILED) col = SUI_THEME_BAD;
-			nt = w - uk_t * 7.9 - w * 0.36;
+			nt = w * 0.64 - uk_t * 10;
 			UK_Text([p_x + w * 0.36, c], uk_t, UK_Fit(strlen(trt_ptitle) ? trt_ptitle : sprintf("#%.0f", trt_pid), nt, uk_t), SUI_THEME_TEXT, 1);
 			s = sprintf("%g/%g", trt_pnext, trt_ptotal);
 			if (trt_pphase == TRUI_READY) s = trt_pnext ? "on start" : "to start";
@@ -178,21 +181,33 @@ float(vector p, float w) TrTab_Progress =
 		n = trt_tiertotal[i];
 		if (!n) continue;
 		at = [p_x + col * (cw + uk_t), y];
-		UK_Text(at, uk_ts, sprintf("T%g", i), SUI_THEME_DIM, 1);
+		UK_Text(at, uk_ts, sprintf("T%g", i), UK_TierColour(i), 1);
 		UK_TextR(at + [cw, 0], uk_ts, sprintf("%g / %g", trt_tierdone[i], n), trt_tierdone[i] >= n ? TRG_HIT : SUI_THEME_TEXT, 1);
 		f = bound(0, trt_tierdone[i] / n, 1);
 		UK_Fill(at + [0, uk_ts * 1.45], [cw, 3], 1.5, SUI_THEME_EDGE_HI, 1);
-		if (f > 0) UK_Fill(at + [0, uk_ts * 1.45], [max(3, cw * f), 3], 1.5, TRG_GOAL, 1);
+		if (f > 0) UK_Fill(at + [0, uk_ts * 1.45], [max(3, cw * f), 3], 1.5, UK_TierColour(i), 1);
 		if (++col >= cols) { col = 0; y += floor(uk_ts * 2.6); }
 	}
 	if (col) y += floor(uk_ts * 2.6);
 	return y - p_y;
 };
 
+// P2631: a run row plays its recording while the board has the mouse. Returns TRUE under the pointer.
+float(string id, vector p, float w, float live, float route, float code) TrTab_Run =
+{
+	local float hot;
+	if (!live || !rec_sb_open) return FALSE;
+	sui_action_element(p - [uk_ts * 0.4, uk_ts * 0.2, 0], [w + uk_ts * 0.8, floor(uk_ts * 1.45)], id, sui_noop);
+	hot = sui_is_hovered(id);
+	if (hot) UK_Fill(p - [uk_ts * 0.4, uk_ts * 0.2, 0], [w + uk_ts * 0.8, floor(uk_ts * 1.45)], uk_ts * 0.3, SUI_THEME_HOVER, 1);
+	if (sui_is_clicked(id)) { trt_playid = route; trt_playcode = code; }
+	return hot;
+};
+
 // The selected route: your record, the lobby's three fastest, and the steps around where you are.
 float(vector p, float w) TrTab_Current =
 {
-	local float y, i, first, last, now;
+	local float y, i, first, last, now, x, hot;
 	local string s;
 	local vector col;
 	y = p_y;
@@ -207,9 +222,16 @@ float(vector p, float w) TrTab_Current =
 	}
 	UK_Text([p_x, y], uk_t, UK_Fit(trui_title, w, uk_t), SUI_THEME_TEXT, 1);
 	y += floor(uk_t * 1.45);
-	s = trui_tier ? sprintf("#%.0f    T%g    %g steps    %s", trui_route, trui_tier, trui_total, TrickUI_Cap(trui_cap)) : "Warm-up";
+	x = 0;
+	if (trui_tier)
+	{
+		s = sprintf("T%g", trui_tier);
+		UK_Text([p_x, y], uk_ts, s, UK_TierColour(trui_tier), 1);
+		x = UK_TextW(s, uk_ts) + uk_ts;
+	}
+	s = trui_tier ? sprintf("%g steps    %s    #%.0f", trui_total, TrickUI_Cap(trui_cap), trui_route) : "Warm-up";
 	if (trui_marked) s = strcat(s, "    your start spot");
-	UK_Text([p_x, y], uk_ts, UK_Fit(s, w, uk_ts), SUI_THEME_DIM, 1);
+	UK_Text([p_x + x, y], uk_ts, UK_Fit(s, w - x, uk_ts), SUI_THEME_DIM, 1);
 	y += floor(uk_ts * 1.9);
 	if (trt_curid == trui_route && trt_curcount)
 		s = sprintf("Your best %s    %.0f u/s    %g %s", Time_MsString((int)trt_curpb), trt_curspeed, trt_curcount, trt_curcount == 1 ? "finish" : "finishes");
@@ -222,6 +244,8 @@ float(vector p, float w) TrTab_Current =
 		{
 			for (i = 0; i < min(3, trt_boardn); ++i)
 			{
+				hot = TrTab_Run(sprintf("trt_top%g", i), [p_x, y], w, trt_topplay[i], trui_route, i + 1);
+				if (hot) UK_TextR([p_x + w - uk_t * 6, y], uk_ts, "Watch", SUI_THEME_ACCENT, 1);
 				UK_Text([p_x, y], uk_ts, sprintf("#%g", i + 1), UK_RankColour(i + 1), 1);
 				UK_Text([p_x + uk_t * 2.2, y], uk_ts, UK_Fit(trt_topname[i], w * 0.55, uk_ts), SUI_THEME_TEXT, 1);
 				UK_TextR([p_x + w, y], uk_ts, Time_MsString((int)trt_topms[i]), SUI_THEME_TEXT, 1);
@@ -254,7 +278,7 @@ float(vector p, float w) TrTab_Current =
 
 float(vector p, float w) TrTab_Feed =
 {
-	local float y, i, age;
+	local float y, i, age, hot;
 	local string s;
 	y = p_y;
 	UK_Text([p_x, y], uk_ts, "RECENT FINISHES HERE", SUI_THEME_MUTED, 1);
@@ -263,10 +287,12 @@ float(vector p, float w) TrTab_Feed =
 	for (i = 0; i < trt_feedn; ++i)
 	{
 		age = trt_feedage[i] + (cltime - trt_feedat);
+		hot = TrTab_Run(sprintf("trt_feed%g", i), [p_x, y], w, trt_feedplay[i], trt_feedid[i], TL_FEED + trt_feedkey[i]);
 		s = Time_MsString((int)trt_feedms[i]);
+		if (hot) s = strcat("Watch  ", s);
 		if (trt_feedflags[i] & 2) s = strcat("#1  ", s);
 		else if (trt_feedflags[i] & 1) s = strcat("PB  ", s);
-		UK_TextR([p_x + w, y], uk_ts, s, (trt_feedflags[i] & 2) ? SUI_THEME_WARN : SUI_THEME_TEXT, 1);
+		UK_TextR([p_x + w, y], uk_ts, s, hot ? SUI_THEME_ACCENT : ((trt_feedflags[i] & 2) ? SUI_THEME_WARN : SUI_THEME_TEXT), 1);
 		UK_Text([p_x, y], uk_ts, UK_Fit(sprintf("%s  %s  %s", TrTab_Age(age), trt_feedname[i], trt_feedtitle[i]), w - UK_TextW(s, uk_ts) - uk_t, uk_ts), SUI_THEME_DIM, 1);
 		y += floor(uk_ts * 1.5);
 	}
@@ -306,6 +332,7 @@ void(vector scr) TrTab_Draw =
 	y = y0 + pad + head;
 	TrTab_Players([x0 + pad, y], lw, rowh, max(1, floor((h - head - foot - pad * 2 - uk_ts * 4.8) / (rowh + 2))));
 	at = [x0 + pad * 2 + lw, y];
+	trt_playcode = 0;
 	at_y += TrTab_Current(at, rw) + gap * 2;
 	at_y += TrTab_Progress(at, rw) + gap;
 	TrTab_Feed(at, rw);
@@ -327,7 +354,7 @@ void(vector scr) TrTab_Draw =
 	}
 	else
 	{
-		s = "Right click to use the mouse    !startpos or a save on the start keeps your spot";
+		s = "Right click for the mouse, then click a run to watch it";
 		UK_TextC([x0 + w * 0.5, y], uk_ts, UK_Fit(s, w - pad * 2, uk_ts), SUI_THEME_MUTED, 0.9);
 	}
 	sui_end();
@@ -337,6 +364,16 @@ void(vector scr) TrTab_Draw =
 	else if (trt_act == 3) { Scores_Close(); localcmd("cmd trrandom\n"); }
 	else if (trt_act == 4) localcmd("cmd troff\n");
 	else if (trt_act == 5) localcmd(trui_marked ? "cmd trstart clear\n" : "cmd trstart set\n");
+	else if (trt_playcode)
+	{
+		Scores_Close();
+		if (trui_state && trt_playid == trui_route) TrPlay_Record(trt_playcode);
+		else
+		{	// another trick's run: pick that trick, then play it (TrickUI_HudRecord)
+			trui_watchid = trt_playid; trui_watchcode = trt_playcode; trui_watchuntil = cltime + 2;
+			localcmd(sprintf("cmd trpick %.0f\n", trt_playid));
+		}
+	}
 };
 
 // Scores_InputEvent's branch while this board is up (it took right-click and Esc already).

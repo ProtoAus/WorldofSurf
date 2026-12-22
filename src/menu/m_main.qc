@@ -1042,16 +1042,6 @@ float(float tier) ui_consent_write =
 	return TRUE;
 };
 
-// A tier's colour on a map row: mint at the easy end through to rose.
-vector(float t) ui_tier_col =
-{
-	if (t <= 2) return SUI_THEME_GOOD;
-	if (t <= 4) return SUI_THEME_INFO;
-	if (t <= 6) return SUI_THEME_ACCENT;
-	if (t <= 8) return SUI_THEME_FOCUS;
-	return SUI_THEME_BAD;
-};
-
 float(string label) ui_chip_w =
 {
 	return stringwidth(label, TRUE, SZ_LABEL) + CHIP_PAD;

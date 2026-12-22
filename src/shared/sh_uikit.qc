@@ -616,6 +616,16 @@ void(vector lp, float w, float h, float radius, vector col, float a) UK_RowBar =
 	sui_roundbox(lp + '0 1 0', [w, h - 2], radius, col, a);
 };
 
+// P2631: a map's or a trick's tier, mint at the easy end through to rose (was the menu's own ui_tier_col).
+vector(float t) UK_TierColour =
+{
+	if (t <= 2) return SUI_THEME_GOOD;
+	if (t <= 4) return SUI_THEME_INFO;
+	if (t <= 6) return SUI_THEME_ACCENT;
+	if (t <= 8) return SUI_THEME_FOCUS;
+	return SUI_THEME_BAD;
+};
+
 vector(float rank) UK_RankColour =
 {
 	if (rank == 1) return SUI_THEME_WARN;

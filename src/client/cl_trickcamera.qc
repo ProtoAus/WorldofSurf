@@ -71,7 +71,7 @@ void(vector feet, vector ang, float duck, vector col, float opacity) TrCam_Silho
 	}
 };
 
-void(vector pos, vector ang, float duck, vector col, float chase) TrCam_Body =
+void(vector pos, vector ang, float duck, vector col, float chase, float grounded) TrCam_Body =
 {
 	local vector feet, eye;
 	local float dist, opacity;
@@ -88,8 +88,8 @@ void(vector pos, vector ang, float duck, vector col, float chase) TrCam_Body =
 		return;
 	}
 	if (!trcam_runner) trcam_runner = spawn();
-	// No recorded ground/contact flags: use the silent airborne pose, not the viewer's flags.
-	QP_Pose(trcam_runner, feet, ang, FALSE, duck, FALSE, FALSE);
+	// P2631: the recording's own ground contact (older lines carry 0: airborne), silent.
+	QP_Pose(trcam_runner, feet, ang, grounded, duck, FALSE, FALSE);
 	trcam_runner.colormod = col;
 	trcam_runner.alpha = opacity;
 	addentity(trcam_runner);

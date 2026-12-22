@@ -4,6 +4,13 @@
 
 - With TF2 installed: `cl_rocket_style 2`, take the launcher. Does it look and sound like TF2's (launcher, its draw and fire animations, the rocket, its smoke trail, the wall and mid-air explosions)? Does anything look wrong or too big next to TF2 itself? Without TF2 it should keep showing Quake.
 
+## P2631 — Trick Surf: runs to watch, ghost, panel (next lobby update)
+
+- Finish a trick, retry with the ghost on (`!tghost pb`). Is the ghost smooth now, and does its body run, jump and land like you did? (Your older recordings stay choppy until you beat them.)
+- Hold Tab, right click, click a run in the top three or Recent finishes. Does it play in the demo bar? Same in Records.
+- Stand near a start whose zone covers the floor and look around: any flicker left? Press R a lot: does the panel hold still, and can you read every message under it?
+- Are the tier colours in the B menu clear, and is anything still an odd colour?
+
 ## P2640 — Battle/Bomb follow-ups (LIVE on the lobbies 22 Dec 20:06 UTC)
 
 - Stand over a ragdoll, look down at it and swing. Does it fly off?

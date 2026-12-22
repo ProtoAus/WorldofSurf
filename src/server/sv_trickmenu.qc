@@ -234,8 +234,9 @@ void(entity p) Trick_Tab =
 	{
 		at = (tr_feednext - 1 - j + TRF_N) % TRF_N;
 		r = tr_feedroute[at];
-		stuffcmd(p, sprintf("wos_trfeed %g %.0f %g %.0f %s %s\n", j + 1, time - tr_feedat[at], tr_feedflags[at], tr_feedms[at],
-			tr_feedname[at], substring(bufstr_get(tr_title, r), 0, 40)));
+		stuffcmd(p, strcat(sprintf("wos_trfeed %g %.0f %g %.0f %s %s", j + 1, time - tr_feedat[at], tr_feedflags[at], tr_feedms[at],
+			tr_feedname[at], substring(bufstr_get(tr_title, r), 0, 40)), sprintf(" %.0f %.0f %g\n", tr_id[r], tr_feedkey[at],
+			TrLine_HasRecord(tr_feedowner[at], tr_id[r], tr_feedflags[at] & 2))));
 	}
 	r = p.trick_goal;
 	if (!r) return;

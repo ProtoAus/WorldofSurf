@@ -28,7 +28,8 @@ float *tr_marks;
 float tr_tiers[10];
 // The lobby's last TRF_N catalogue finishes for the TAB overview, newest at tr_feednext - 1.
 #define TRF_N 8
-string tr_feedname[TRF_N];
+string tr_feedname[TRF_N], tr_feedowner[TRF_N];     // owner never leaves the server: clients ask by serial
+float tr_feedkey[TRF_N], tr_feedserial;
 float tr_feedroute[TRF_N], tr_feedms[TRF_N], tr_feedflags[TRF_N], tr_feedat[TRF_N];
 entity tr_feedwho[TRF_N];
 float tr_feednext, tr_feedcount;
@@ -548,6 +549,9 @@ void(entity p, float r, float ms, float speed, float pb) Trick_Feed =
 	i = tr_feednext;
 	if (strlen(tr_feedname[i])) strunzone(tr_feedname[i]);
 	tr_feedname[i] = strzone(TrLine_Name(p));
+	if (strlen(tr_feedowner[i])) strunzone(tr_feedowner[i]);
+	tr_feedowner[i] = strzone(TrLine_Owner(p));
+	tr_feedserial = (tr_feedserial % 800000) + 1; tr_feedkey[i] = tr_feedserial;
 	tr_feedroute[i] = r; tr_feedms[i] = ms; tr_feedflags[i] = pb ? 1 : 0; tr_feedat[i] = time; tr_feedwho[i] = p;
 	tr_feednext = (i + 1) % TRF_N; tr_feedcount = min(TRF_N, tr_feedcount + 1);
 };

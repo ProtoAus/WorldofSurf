@@ -22,8 +22,9 @@ float(string cmd, float argc) TrUI_LineCommand =
 	if (!TrickUI_Uint(1, trui_route, trui_route)) return TRUE;
 	if (!strcmp(cmd, "wos_trmissing") || !strcmp(cmd, "wos_trnew"))
 	{
-		if (argc != 3 || !TrickUI_Uint(2, 1, 2)) return TRUE;
+		if (argc != 3 || !TrickUI_Uint(2, 1, TL_REC)) return TRUE;
 		kind = stof(argv(2));
+		if (kind == TL_WR) tl_none = !strcmp(cmd, "wos_trmissing");
 		if (!strcmp(cmd, "wos_trmissing")) TrPlay_Missing(kind);
 		else tl_dirty[kind] = TRUE;
 		return TRUE;
@@ -37,11 +38,11 @@ float(string cmd, float argc) TrUI_LineCommand =
 		tl_board = trui_open = TRUE; UI_CursorClaim(UIC_TRICKS); sui_reset_actions();
 		return TRUE;
 	}
-	if (!tl_board || argc != 7 || tl_rows >= 6 || !TrickUI_Uint(2, 1, tl_players) || !TrickUI_Token(argv(3), FALSE) || !TrickUI_Uint(4, 1, 16777215) || !TrickUI_Uint(5, 0, 999999) || !TrickUI_Uint(6, 1, 16777215)) return TRUE;
+	if (!tl_board || argc != 8 || tl_rows >= 6 || !TrickUI_Uint(2, 1, tl_players) || !TrickUI_Token(argv(3), FALSE) || !TrickUI_Uint(4, 1, 16777215) || !TrickUI_Uint(5, 0, 999999) || !TrickUI_Uint(6, 1, 16777215) || !TrickUI_Uint(7, 0, 1)) return TRUE;
 	if (stof(argv(2)) != (tl_page-1)*6 + tl_rows + 1) return TRUE;
 	i = tl_rows; ++tl_rows;
 	if (strlen(tl_rowname[i])) strunzone(tl_rowname[i]);
-	tl_rowname[i] = strzone(argv(3)); tl_rank[i] = stof(argv(2)); tl_time[i] = stof(argv(4)); tl_speed[i] = stof(argv(5)); tl_finishes[i] = stof(argv(6));
+	tl_rowname[i] = strzone(argv(3)); tl_rank[i] = stof(argv(2)); tl_time[i] = stof(argv(4)); tl_speed[i] = stof(argv(5)); tl_finishes[i] = stof(argv(6)); tl_play[i] = stof(argv(7));
 	return TRUE;
 };
 
@@ -76,7 +77,7 @@ void(vector at, float u, float small) TrUI_Controls =
 
 void(vector scr, vector p, vector size, float u, float small) TrUI_Board =
 {
-	local float i, close, page, rows, footer;
+	local float i, close, page, rows, footer, watch, hot;
 	local vector at;
 	local string label;
 	// Fit the last page and empty boards to the data, not six blank rows.
@@ -111,11 +112,22 @@ void(vector scr, vector p, vector size, float u, float small) TrUI_Board =
 		UK_TextC(at + '21 1.65 0'*u, u, "No finishes yet", SUI_THEME_TEXT, 1);
 		UK_TextC(at + '21 3.3 0'*u, small, "Finish this trick to set the first line.", SUI_THEME_DIM, 1);
 	}
+	watch = 0;
 	for (i = 0; i < tl_rows; ++i)
 	{
-		sui_roundbox(at, '42 2.85 0'*u, 0.4*u, tl_rank[i] == 1 ? SUI_THEME_SELECTED : SUI_THEME_WELL, 1);
-		UK_Text(at + '0.7 0.85 0'*u, u, ftos(tl_rank[i]), SUI_THEME_ACCENT, 1);
-		UK_Text(at + '4 0.85 0'*u, u, UK_Fit(tl_rowname[i], 14*u, u), SUI_THEME_TEXT, 1);
+		// P2631: a row with a recording plays it.
+		hot = FALSE;
+		if (tl_play[i])
+		{
+			label = sprintf("tr_row%g", i);
+			sui_action_element(at, '42 2.85 0'*u, label, sui_noop);
+			hot = sui_is_hovered(label);
+			if (sui_is_clicked(label)) watch = tl_sort * 1000 + tl_rank[i];
+		}
+		sui_roundbox(at, '42 2.85 0'*u, 0.4*u, hot ? SUI_THEME_HOVER : (tl_rank[i] == 1 ? SUI_THEME_SELECTED : SUI_THEME_WELL), 1);
+		UK_Text(at + '0.7 0.85 0'*u, u, ftos(tl_rank[i]), UK_RankColour(tl_rank[i]), 1);
+		UK_Text(at + '4 0.85 0'*u, u, UK_Fit(tl_rowname[i], (hot ? 10 : 14)*u, u), SUI_THEME_TEXT, 1);
+		if (hot) UK_TextR(at + '19 0.95 0'*u, small, "Watch", SUI_THEME_ACCENT, 1);
 		UK_TextR(at + '26 0.85 0'*u, u, Time_MsString((int)tl_time[i]), tl_sort == 0 ? SUI_THEME_ACCENT : SUI_THEME_TEXT, 1);
 		UK_TextR(at + '34 0.85 0'*u, u, ftos(tl_speed[i]), tl_sort == 1 ? SUI_THEME_ACCENT : SUI_THEME_TEXT, 1);
 		UK_TextR(at + '41 0.85 0'*u, u, ftos(tl_finishes[i]), tl_sort == 2 ? SUI_THEME_ACCENT : SUI_THEME_TEXT, 1);
@@ -130,8 +142,9 @@ void(vector scr, vector p, vector size, float u, float small) TrUI_Board =
 		at_y += 3*u;
 	}
 	TrUI_Controls(at, u, small);
-	UK_Text(at + '0 3.1 0'*u, small, "#1 is the fastest recording.    PB is your personal best.", SUI_THEME_DIM, 1);
+	UK_Text(at + '0 3.1 0'*u, small, "Click a run to watch it.    #1 is the fastest recording, PB your own best.", SUI_THEME_DIM, 1);
 	sui_end(); Font_Reset();
 	if (close) TrickUI_Close();
+	else if (watch) TrPlay_Record(watch);
 	else if (page) TrUI_Standings(tl_sort, tl_page + page);
 };

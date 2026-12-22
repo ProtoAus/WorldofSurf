@@ -325,7 +325,7 @@ void(vector rp, vector rs, float idx, float real, float er, float hot) Course_Ro
 		x = cr_x[k]; col = COL_DIM; label = "-";
 		if (k == CR_TIER && t > 0)
 		{
-			label = strcat("T", ftos(t)); col = ui_tier_col(t);
+			label = strcat("T", ftos(t)); col = UK_TierColour(t);
 			if (mt && kt && mt != kt) label = sprintf("T%g/%g", mt, kt);
 		}
 		if (k == CR_TYPE && strcmp(layout, "")) label = layout;

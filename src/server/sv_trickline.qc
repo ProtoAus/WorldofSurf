@@ -1,5 +1,6 @@
 // P2612. Separate practice files: header (id, count, ms, name[28]) then
-// 10-float rows (ms, origin xyz, pitch, yaw, duck, step, cut, reserved).
+// 10-float rows (ms, origin xyz, pitch, yaw, duck, step, cut, grounded). P2631: grounded was
+// reserved 0; an older server refuses a line that has it (Recording unavailable), never overwrites.
 // Never parse or submit these as race recordings. Only the server writes poses.
 float *trl_capture[FS_MAXPLAYERS + 1];
 float *trl_out[FS_MAXPLAYERS + 1];
@@ -107,6 +108,43 @@ string(float id) TrLine_Root =
 	return sprintf("data/tricklines-v1/%s/%s/%s/%.0f/", room, mapname, substring(Trick_Digest(), 0, 12), id);
 };
 
+// P2631: a guest's lines are in memory while they are connected; everyone else's are files.
+entity(string owner) TrLine_GuestOf =
+{
+	local entity p;
+	for (p = SV_PlNext(world); p; p = SV_PlNext(p))
+		if (strlen(p.trl_guest)) if (!strcmp(p.trl_guest, owner)) return p;
+	return world;
+};
+
+float(string root, string file) TrLine_OnDisk =
+{
+	local string path;
+	if (!strlen(root)) return FALSE;
+	path = strcat(root, file, ".bin");
+	if (FS_WritePathStatus(path) == 1) return TRUE;
+	if (FS_WritePathStatus(strcat(path, ".prev")) == 1) return TRUE;
+	return strlen(Trick_LegacyPath(path)) > 0;
+};
+
+// Can this board row be watched? `lead`: it holds the fastest time, which best.bin records.
+float(string owner, float id, float lead) TrLine_HasRecord =
+{
+	local float i, base;
+	local entity p;
+	local string root;
+	p = TrLine_GuestOf(owner);
+	if (p)
+	{
+		base = num_for_edict(p) * TRL_RECENT;
+		for (i = base; i < base + TRL_RECENT; ++i)
+			if (trl_recent[i]) if (trl_recent[i][0] == id) return TRUE;
+	}
+	root = TrLine_Root(id);
+	if (TrLine_OnDisk(root, owner)) return TRUE;
+	return lead ? TrLine_OnDisk(root, "best") : FALSE;
+};
+
 #include "sv_trickboard.qc"
 
 string(entity p, float id, float kind) TrLine_Path =
@@ -149,12 +187,57 @@ float(string path, float id, float *data) TrLine_Load =
 	{
 		r = &data[i * 10];
 		if (!(r[0] > last && r[0] == floor(r[0]) && r[0] < 16777215 && fabs(r[1]) <= 131072 && fabs(r[2]) <= 131072 && fabs(r[3]) <= 131072 &&
-		      fabs(r[4]) <= 360 && fabs(r[5]) <= 360 && (r[6] == 0 || r[6] == 1) && r[7] >= step && r[7] == floor(r[7]) && r[7] <= 9999 && (r[8] == 0 || r[8] == 1) && r[9] == 0)) return -1;
+		      fabs(r[4]) <= 360 && fabs(r[5]) <= 360 && (r[6] == 0 || r[6] == 1) && r[7] >= step && r[7] == floor(r[7]) && r[7] <= 9999 && (r[8] == 0 || r[8] == 1) && (r[9] == 0 || r[9] == 1))) return -1;
 		last = r[0]; step = r[7];
 	}
 	if (data[10] != 0 || data[2] != last) return -1;
 	if (recover) if (frename(prev, path) != 0) return -1;
 	return last;
+};
+
+// P2631: the run a TL_REC code names. Its owner's best line, else best.bin when that is this very time.
+float(float id, float code, float *data) TrLine_Record =
+{
+	local float i, n, sort, rank, want, ms;
+	local float *rows;
+	local float *r;
+	local string owner, root;
+	local strbuf order;
+	local entity p;
+	owner = ""; want = 0;
+	if (!(code >= 1 && code < 1000000 && code == floor(code))) return 0;
+	root = TrLine_Root(id);
+	if (!strlen(root)) return 0;
+	if (code > TL_FEED)
+	{
+		for (i = 0; i < TRF_N; ++i)
+		if (tr_feedkey[i] == code - TL_FEED)
+		if (tr_id[tr_feedroute[i]] == id) { owner = tr_feedowner[i]; want = tr_feedms[i]; }
+	}
+	else
+	{
+		sort = floor(code / 1000); rank = code - sort * 1000;
+		if (sort > 2 || rank < 1 || rank > TRB_ROWS) return 0;
+		rows = (float *)memalloc(TRB_ROWS * TRB_BYTES);
+		if (!rows) return 0;
+		n = TrBoard_Load(strcat(root, "board.bin"), id, rows, FALSE);
+		if (n >= rank)
+		{
+			order = TrBoard_Order(rows, n, sort);
+			r = &rows[TrBoard_Index(order, rank - 1, sort) * TRB_WORDS];
+			owner = substring((string)&r[4], 0, 32); want = r[0];     // a copy: rows is freed below
+			buf_del(order);
+		}
+		memfree(rows);
+	}
+	if (!TrBoard_OwnerOK(owner)) return 0;
+	ms = 0;
+	p = TrLine_GuestOf(owner);
+	if (p) ms = TrLine_Guest(p, id, data, FALSE);
+	if (ms <= 0) ms = TrLine_Load(strcat(root, owner, ".bin"), id, data);
+	if (ms > 0) return ms;
+	ms = TrLine_Load(strcat(root, "best.bin"), id, data);
+	return ms == want ? ms : 0;
 };
 
 float(string path, float *data, float *verify, float had) TrLine_Save =
@@ -217,7 +300,7 @@ void(entity p, float ms, float force) TrLine_Sample =
 	{
 		if (!trl_capture[s]) trl_capture[s] = (float *)memalloc(TL_BYTES);
 		if (!trl_capture[s]) { p.trl_n = -1; return; }
-		p.trl_period = 40; p.trl_warp = p.trick_warps;
+		p.trl_period = 10; p.trl_warp = p.trick_warps;      // P2631: every tick at 100 Hz (was 40 ms)
 	}
 	data = trl_capture[s]; cut = (p.trl_warp != p.trick_warps);
 	if (n)
@@ -246,7 +329,7 @@ void(entity p, float ms, float force) TrLine_Sample =
 	r = &data[(n + 1) * 10];
 	r[0] = ms; r[1] = p.origin_x; r[2] = p.origin_y; r[3] = p.origin_z;
 	r[4] = anglemod(p.v_angle_x + 180) - 180; r[5] = anglemod(p.v_angle_y);
-	r[6] = (p.pmove_flags & PMF_DUCKED) != 0; r[7] = p.trick_next; r[8] = cut; r[9] = 0;
+	r[6] = (p.pmove_flags & PMF_DUCKED) != 0; r[7] = p.trick_next; r[8] = cut; r[9] = (p.flags & FL_ONGROUND) != 0;
 };
 
 // One bounded private queue per player. Loading happens on selection or
@@ -260,11 +343,12 @@ void(entity p, float kind, float quiet) TrLine_Queue =
 	if (!trl_out[s]) trl_out[s] = (float *)memalloc(TL_BYTES);
 	if (!trl_out[s]) return;
 	TrLine_Owner(p);
-	if (kind == TL_PB && !strlen(p.trl_bound)) ms = TrLine_Guest(p, id, trl_out[s], FALSE);
+	if (kind == TL_REC) { ms = TrLine_Record(id, quiet, trl_out[s]); quiet = FALSE; }   // `quiet` carries the code
+	else if (kind == TL_PB && !strlen(p.trl_bound)) ms = TrLine_Guest(p, id, trl_out[s], FALSE);
 	else ms = TrLine_Load(TrLine_Path(p, id, kind), id, trl_out[s]);
 	if (ms <= 0)
 	{
-		if (ms < 0 || !quiet) Trick_Tell(p, ms < 0 ? "Recording unavailable." : "No recording yet. Finish this trick to set a line.");
+		if (ms < 0 || !quiet) Trick_Tell(p, ms < 0 ? "Recording unavailable." : (kind == TL_REC ? "That run has no recording left to play." : "No recording yet. Finish this trick to set a line."));
 		stuffcmd(p, sprintf("wos_trmissing %.0f %g\n", id, kind));
 		return;
 	}
@@ -315,7 +399,7 @@ float(string c, float argc) TrLine_Request =
 		return TRUE;
 	}
 	if (strcmp(c, "trline") || argc != 4 || stof(argv(2)) != id) return TRUE;
-	if ((mode == TL_WR || mode == TL_PB) && time >= self.trl_ask)
+	if ((mode == TL_WR || mode == TL_PB || mode == TL_REC) && time >= self.trl_ask)
 	{
 		self.trl_ask = time + 0.25;
 		TrLine_Queue(self, mode, stof(argv(3)));
@@ -352,10 +436,10 @@ void(entity p) TrLine_Pump =
 		WriteLong(MSG_MULTICAST, r[0]);
 		WriteFloat(MSG_MULTICAST, r[1]); WriteFloat(MSG_MULTICAST, r[2]); WriteFloat(MSG_MULTICAST, r[3]);
 		WriteShort(MSG_MULTICAST, rint(r[4] * 64)); WriteShort(MSG_MULTICAST, rint(r[5] * 64));
-		WriteByte(MSG_MULTICAST, r[6] + 2 * r[8]); WriteShort(MSG_MULTICAST, r[7]);
+		WriteByte(MSG_MULTICAST, r[6] + 2 * r[8] + 4 * r[9]); WriteShort(MSG_MULTICAST, r[7]);
 	}
 	multicast('0 0 0', SH_MC_ONE); msg_entity = old;
-	p.trl_send += n; p.trl_outat = time + 0.05;
+	p.trl_send += n; p.trl_outat = time + 0.02;   // P2631: 4x the rows since 10 ms sampling
 	if (p.trl_send > data[1]) p.trl_send = 0;
 };
 
