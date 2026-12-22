@@ -21,6 +21,10 @@
 
 ## next
 
+### P2587 Layered glass on Vulkan
+
+- Overlapping glass and ice models now draw from back to front. Markings on top of the glass stay clear instead of being tinted by the surface underneath.
+
 ### P2586 Faster geometry preparation on Vulkan
 
 - On terrain-heavy maps, Vulkan can now prepare groups of triangle indices together instead of processing them one at a time.
