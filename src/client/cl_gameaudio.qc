@@ -17,7 +17,7 @@ string(vector org, float step) GM_Sound;
 
 // P2567: only the small, fixed set of weapon samples we actually precached. A miss still
 // probes the live search path so a late mount works; don't cache arbitrary map sounds.
-#define GA_WARM_MAX 16
+#define GA_WARM_MAX 40      // P2639: + the other gun shots and each weapon's resolved script sounds
 string ga_warm[GA_WARM_MAX];
 float ga_warmn, ga_warmmount;
 void() GA_ForgetWarm =
@@ -44,6 +44,8 @@ float(string path) GA_Exists =
 
 void(string path) GA_Warm =
 {
+	local float i;
+	for (i = 0; i < ga_warmn; i += 1) if (!strcmp(ga_warm[i], path)) return;
 	if (ga_warmn >= GA_WARM_MAX || !GA_Exists(path)) return;
 	precache_sound(path);
 	ga_warm[ga_warmn] = strzone(path);

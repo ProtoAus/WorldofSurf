@@ -248,6 +248,8 @@ void() CSQC_WorldLoaded =
 	GM_Clear();                   // map-pak VMTs can shadow the same texture name
 	CF_Forget();
 	CF_Warm();
+	WP_WarmSounds();                // P2639
+	WP_SoundIndexWarm();
 	if (cvar("cl_weapon_muzzleflash") > 0) WP_PrepareFlash();
 
 	// Patch 335.  The client-side trigger mirror, out of the same lump and here
@@ -1434,6 +1436,7 @@ void() CSQC_Input_Frame =
 	// command. input_movevalues itself is not reliable at render time.
 	rm_local_side = bound(-1, input_movevalues_y / RUN_MOVE_STD, 1);
 	WP_SwingInputFrame();           // P2500: a swing drawn on the click, with the command that carries it
+	WP_FireInputFrame();            // P2639: and a gun's or the knife's shot
 };
 
 /*

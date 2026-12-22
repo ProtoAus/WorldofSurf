@@ -5,6 +5,13 @@
 - Stand over a ragdoll, look down at it and swing. Does it fly off?
 - Bomb Surf: fly at the bomb and click just as it reaches you. Does what you see (hit or blast) match what you heard?
 
+## P2639 — guns and the knife on the click, smoother viewmodels (next lobby update; local games with the next client release)
+
+- On a lobby with some ping (150+), fire the USP, Glock (single and burst), Scout and knife, and toggle the silencer, burst and zoom. Does each shot, flash, recoil and sound come on the click, and only once?
+- Turn on noclip and click straight away: the shot may show and then be taken back. Is that acceptable, or should it not show at all?
+- Slash with the CS:S and a CS:GO knife and watch it settle back to idle; take out a CS:GO USP-S and Scout. Do the moves fade together like CS:S/CS:GO now, with no snap at the end and no little pause each idle loop (the CS:S Glock's was most visible)?
+- Equip a CS:GO knife for the first time on a map, then switch weapons a few times: any hitch left?
+
 ## P2637 — bhop_canals first trip (next client)
 
 - With fog and 4x MSAA on, run the 2:42.18 replay from the start on Vulkan. Watch for catches around 0:19 and 1:00 as textures fade, then the last turn around 2:17. Compare with OpenGL near the finish. The shader fix doesn't cover all slow frames: note the time and renderer if you still feel one.

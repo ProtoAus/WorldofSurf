@@ -9,6 +9,8 @@ int *wpu_layermap;
 float wpu_drag, wpu_mx, wpu_my, wpu_drop, wpu_tsz, wpu_page, wpu_tab;
 float wpu_glovepainted, wpu_kitmount, wpu_pickopen, wpu_pickpage, wpu_pickmodel;
 int wpu_glovestate;
+float wpu_itemmodel;
+string wpu_seedcvar, wpu_wearcvar;
 vector wpu_pos, wpu_size, wpu_offset, wpu_popup_pos, wpu_popup_size;
 
 void() WPU_SourcePose =
@@ -127,7 +129,7 @@ void() WPU_MigrateClassic =
 
 void() WPU_Apply =
 {
-	local float kind, style, key, isolated, mode, pistol, model;
+	local float kind, style, key, isolated, mode, pistol, model, hands;
 	local int kit;
 	local string pattern, name, data, rules, base, program, scope, previous;
 	local vector kitflags;
@@ -148,15 +150,24 @@ void() WPU_Apply =
 	mode = pistol ? (cvar("cl_wshop_gunfinish") > 0) :
 		(VM_IsMirroring() || wp_weapon != FS_WEAPON_KNIFE) ? 0 : bound(0, floor(cvar("cl_wshop_mode")), 2);
 	kit = PKC_Selected(model);
-	PK_Place(kit, FALSE, cvar(PK_ItemCvar(model, "seed")));
-	PK_State(FALSE, cvar(PK_ItemCvar(model, "wear")), floor(cvar(PK_ItemCvar(model, "seed"))));
+	if (model != wpu_itemmodel || !wpu_seedcvar)
+	{	// P2639: the item's cvar names once per item, not three strcats a frame
+		if (wpu_seedcvar) { strunzone(wpu_seedcvar); strunzone(wpu_wearcvar); }
+		wpu_seedcvar = strzone(PK_ItemCvar(model, "seed"));
+		wpu_wearcvar = strzone(PK_ItemCvar(model, "wear"));
+		wpu_itemmodel = model;
+	}
+	PK_Place(kit, FALSE, cvar(wpu_seedcvar));
+	PK_State(FALSE, cvar(wpu_wearcvar), floor(cvar(wpu_seedcvar)));
 	if ((wp_weapon == FS_WEAPON_KNIFE && kind > 0) || pistol)
 	{
 		WPU_SourcePose();
 		if (VM_Cvar("cl_knife_arms") && cvar("r_drawviewmodel") > 0)     // P1280: hidden with the knife (WP_Frame)
 		{
-			WPU_Part(0, KCAT_Hands());
-			if (KCAT_ActiveLayer() >= (float)KCAT_LAYERS) WPU_Part(1, KCAT_ActiveLayer());
+			hands = KCAT_Hands();
+			WPU_Part(0, hands);
+			hands = KCAT_ActiveLayerFor(hands);     // P2639: each lookup once a frame
+			if (hands >= (float)KCAT_LAYERS) WPU_Part(1, hands);
 		}
 	}
 	else { wp_ent.skeletonindex = 0; wpu_glovepainted = FALSE; }

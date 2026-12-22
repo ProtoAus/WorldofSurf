@@ -93,24 +93,36 @@ float(float base, float count, string choice, float fallback) KCAT_Find =
 		if (!strcmp(KCAT_Get(i, KCAT_MODEL), choice)) return i;
 	return fallback;
 };
+// P2639: the row a choice string names, remembered per choice (WP_Frame and WPU_Apply ask ~20 times a
+// frame; each answer walked the catalog with strcmp).
+string kcat_memostr[4];
+float kcat_memorow[4];
+float(float memo, float base, float count, string choice, float fallback) KCAT_FindMemo =
+{
+	if (kcat_memostr[memo] && !strcmp(kcat_memostr[memo], choice)) return kcat_memorow[memo];
+	if (kcat_memostr[memo]) strunzone(kcat_memostr[memo]);
+	kcat_memostr[memo] = strzone(choice);
+	kcat_memorow[memo] = KCAT_Find(base, count, choice, fallback);
+	return kcat_memorow[memo];
+};
 float() KCAT_LocalKnife =
 {
 	local float legacy;
 	legacy = bound(0, floor(cvar("cl_knife_model")), 2);
 	if (legacy != 1) return legacy;
-	return KCAT_Find(0, kcat_knives, cvar_string("cl_knife_choice"), 1);
+	return KCAT_FindMemo(0, 0, kcat_knives, cvar_string("cl_knife_choice"), 1);
 };
 float() KCAT_LocalHands =
 {
 	if (cvar("cl_knife_arm_model") == 1) return (float)KCAT_ARMS + 1;
-	return KCAT_Find((float)KCAT_ARMS, kcat_hands, cvar_string("cl_knife_arm_choice"), (float)KCAT_ARMS);
+	return KCAT_FindMemo(1, (float)KCAT_ARMS, kcat_hands, cvar_string("cl_knife_arm_choice"), (float)KCAT_ARMS);
 };
 float() KCAT_LocalLayer =
 {
 	local string value;
 	value = cvar_string("cl_knife_sleeve");
 	if (!strcmp(value, "none")) return (float)KCAT_LAYERS + 1;
-	return KCAT_Find((float)KCAT_LAYERS + 2, kcat_layers - 2, value, (float)KCAT_LAYERS);
+	return KCAT_FindMemo(2, (float)KCAT_LAYERS + 2, kcat_layers - 2, value, (float)KCAT_LAYERS);
 };
 float() KCAT_Knife =
 {
@@ -128,16 +140,18 @@ float() KCAT_Layer =
 	return KCAT_LocalLayer();
 };
 
-float() KCAT_ActiveLayer =
+// The sleeve drawn with arms row `hands` (KCAT_Hands, passed in so a caller that has it does not ask again).
+float(float hands) KCAT_ActiveLayerFor =
 {
 	local float row;
-	if (!strcmp(KCAT_Get(KCAT_Hands(), KCAT_COMPLETE), "1")) return -1;
+	if (!strcmp(KCAT_Get(hands, KCAT_COMPLETE), "1")) return -1;
 	row = KCAT_Layer();
 	if (row == (float)KCAT_LAYERS + 1) return -1;
 	if (row == (float)KCAT_LAYERS)
-		return KCAT_Find((float)KCAT_LAYERS + 2, kcat_layers - 2, "models/weapons/v_models/arms/sas/v_sleeve_sas.mdl", -1);
+		return KCAT_FindMemo(3, (float)KCAT_LAYERS + 2, kcat_layers - 2, "models/weapons/v_models/arms/sas/v_sleeve_sas.mdl", -1);
 	return row;
 };
+float() KCAT_ActiveLayer = { return KCAT_ActiveLayerFor(KCAT_Hands()); };
 
 void(float row) KCAT_ApplyChoice =
 {

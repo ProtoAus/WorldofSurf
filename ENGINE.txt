@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2640: third-person dizzy lap pose (the sit branch skipped RM_Grip), swings bat ragdolls on the floor (the view sweep), no splats on windows with sky behind, a late click on a bomb that reached you counts 0.1-0.18 s for anyone (server and client QC; no engine pin, protocol or qcbuild change).
+# P2639: guns and the knife fire on the click (SV_ShootFrame's rules per command, matched to the STAT_WEAPONFRAME serial, taken back when refused), viewmodel clips on cltime with each model's sequence fades/loop periods, sound scripts read once a map, catalogue lookups memoised (client QC only; no engine pin, protocol or qcbuild change).
 # P2637: prepare fogged fades, glows and scene lines in Vulkan and prioritize the late OpenGL prop shader on bhop_canals (client engine and route list; no qcbuild or protocol change). Patch high-water includes P2641.
 # P2634: Christmas floor snow neutralised against the light with the baked sun in it on Strata sun-page maps (GL lightmapped/transition, Vulkan SourceBakedLight; client engine, pin e3d8f8be9 tag patch-2634; no qcbuild or protocol change).
 # P2641: the rocket launcher as an account gift, item 21: surfd account_arms and an rl=1 wire flag, lobby inventory cap 7, Inventory and the unlock card (server/client/menu QC + surfd; no engine pin, protocol or qcbuild change).

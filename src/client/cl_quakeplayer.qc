@@ -110,6 +110,7 @@ float wp_swingat;               // cltime it started, 0 none (cl_bomb.qc / cl_ba
 float wp_swingalt;              // its direction: the right click
 float wp_swingseq;              // the server's swing count (VM_Event / 8) when it was drawn
 float wp_echo, wp_swingbody, wp_swingsound;     // the server's first-person, body and whoosh echoes still to come
+float wp_fpbody, wp_fpbodyat;   // P2639: gun/knife shots your body drew on the click (WP_FireInputFrame), echoes to skip
 float() WP_SwingWindow;         // how long an unconfirmed swing waits for its echo
 float qp_groundtime, qp_fallspeed;
 float qp_bodymi, qp_gunmi, qp_axemi;
@@ -533,6 +534,11 @@ void(entity e, float wire, float weapon) QP_ReadShot =
 	if (e == qp_self) if (wp_swingbody) if (Stick_IsWeapon(weapon)) if (cltime - wp_swingat < WP_SwingWindow())
 	{	// P2500: the echo of the swing drawn on the click keeps its start
 		wp_swingbody = FALSE;
+		return;
+	}
+	if (e == qp_self) if (wp_fpbody > 0) if (!Stick_IsWeapon(weapon)) if (!PG_IsWeapon(weapon))
+	{	// P2639: so does a gun's or the knife's
+		wp_fpbody -= 1;
 		return;
 	}
 	if (e == qp_self) qp_local_shots += 1;

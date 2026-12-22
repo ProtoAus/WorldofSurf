@@ -5,7 +5,7 @@ float(string path) WP_PortalFile;
 void(float seq) RL_ViewFrame;   // cl_rocket.qc
 float wp_portalhands;
 float wp_weapon, wp_sequence, wp_until, wp_animat, wp_ready, wp_shots, wp_duration;
-float wp_eventat, wp_drawing, wp_events, wp_sndnext, wp_callbacks;
+float wp_eventat, wp_drawing, wp_events, wp_callbacks;
 float wp_scriptbytes, wp_scriptalias, wp_scripthits;
 string wp_model, wp_frame, wp_soundlast;
 float wp_motionvalid, wp_motiontime, wp_bobtime, wp_mountnext;
@@ -19,9 +19,22 @@ vector wp_muzzleorg;
 vector wp_facing, wp_motionbody, wp_motionorg, wp_motionang;
 // Existing DPEF_NOGUNBOB: replace Quake weapon-matrix bob for this entity only.
 #define WP_EF_NOGUNBOB 256i
-#define WP_SOUND_CACHE 64
-string wp_sndname[WP_SOUND_CACHE], wp_sndpath[WP_SOUND_CACHE];
 float wp_warmclip, wp_warmevent, wp_warmdone, wp_warmed;
+// P2639: every clip runs on cltime (CSQC's time is the packet-paced server clock), and a clip that is
+// not a shot fades in from the pose on screen, as Source's sequence fades (CS:S/CS:GO fadein 0.2-0.3 s;
+// their shots and draws are STUDIO_SNAP).
+float wp_blendfrom, wp_blendpose, wp_blendat, wp_blendlen, wp_blendloop, wp_blenddur, wp_blendmodel;
+float wp_loop;
+void(float w, float seq, float legacy) WP_FireFrame;
+void() WP_FireClear;
+// P2639's shots drawn on the click (WP_FireInputFrame, at the end of this file)
+#define WP_FQ 8
+float wp_fqn, wp_fqkind[WP_FQ];                                     // decided, not drawn yet
+float wp_fpn, wp_fpat[WP_FQ], wp_fpkind[WP_FQ], wp_fpaux[WP_FQ];    // drawn, not echoed yet
+float wp_fpvm, wp_fplive, wp_fpanimat, wp_fpframew;
+float wp_fpw, wp_fplastshot, wp_fplastalt, wp_fpnext, wp_fpmode;
+float wp_fpshots, wp_fpechoes, wp_fptaken, wp_fpserver;             // weapon_info, test arms
+void() WP_SoundIndexStep;
 
 void(float kind) WP_MountKnifeContent;
 
@@ -88,6 +101,7 @@ void() WP_Register =
 	registercvar("cl_viewweapon_sway", "0.2", CVAR_ARCHIVE);
 	registercvar("cl_weapon_sfx", "1", CVAR_ARCHIVE);
 	registercvar("cl_predict_swing", "1");      // P2500
+	registercvar("cl_predict_fire", "1");       // P2639: guns and the knife
 	registercvar("cl_weapon_muzzleflash", "1", CVAR_ARCHIVE);
 	registercvar("cl_weapon_impacts", "1", CVAR_ARCHIVE);
 	registercvar("cl_knife_model", "0", CVAR_ARCHIVE);
@@ -211,7 +225,118 @@ string(float w) WP_Idle =
 	return "idle";
 };
 
-float(string name, float oneshot) WP_Animate =
+// P2639: per clip of the model on screen, Source's sequence fade-in (0 for a STUDIO_SNAP one) and the seconds a
+// looping clip takes to come round: (frames - 1) / fps, where FTE's frameduration counts frames / fps and held
+// the last pose a frame (CS:S's Glock idle, 10 frames at 30, sat still a tenth of the time). From the MDL's own
+// sequence and anim tables, matched by anim name (a v49 knife's sit in its include model); -1 = not named.
+#define WP_CLIPS 64
+float wp_clipmodel, wp_clipfade[WP_CLIPS], wp_clipperiod[WP_CLIPS];
+string(filestream f, float at) WP_MdlName =
+{
+	local int *b;
+	local int c;
+	local float i;
+	local string name;
+	name = "";
+	b = (int*)memalloc(64i);
+	memfill8((void*)b, 0i, 64i);
+	fseek(f, (int)at);
+	fread(f, (void*)b, 64i);
+	for (i = 0; i < 63; i += 1)
+	{
+		c = (b[(int)floor(i / 4)] >> (((int)i & 3i) * 8i)) & 255i;
+		if (!c) break;
+		name = strcat(name, chr2str((float)c));
+	}
+	memfree((void*)b);
+	return name;
+};
+filestream(string path, __out int *b) WP_MdlOpen =
+{
+	local filestream f;
+	local int length;
+	b = (int*)0;
+	f = fopen(path, FILE_READ);
+	if (f < 0) return f;
+	length = fsize(f);
+	b = (int*)memalloc(344i);
+	if (length < 344i || length > 67108864i || fread(f, (void*)b, 344i) != 344i || b[0i] != 0x54534449i || b[1i] < 44i || b[1i] > 49i)
+	{
+		fclose(f);
+		memfree((void*)b);
+		b = (int*)0;
+		return -1;
+	}
+	return f;
+};
+void() WP_ClipTable =
+{
+	local filestream f;
+	local int *b;
+	local float i, k, seqs, seqat, anims, animat, flags, fade, ai, fps, frames, got;
+	local string name;
+	local hashtable byname;
+	if (wp_clipmodel == wp_ent.modelindex) return;
+	wp_clipmodel = wp_ent.modelindex;
+	for (i = 0; i < WP_CLIPS; i += 1) { wp_clipfade[i] = -1; wp_clipperiod[i] = 0; }
+	f = WP_MdlOpen(wp_model, b);
+	if (f < 0) return;
+	if (b[47i] <= 0i && b[84i] > 0i)
+	{	// numlocalseq 0, numincludemodels: the clips are the first include's
+		i = (float)b[85i];
+		fseek(f, (int)i + 4i);
+		fread(f, (void*)b, 4i);
+		name = strreplace("\\", "/", WP_MdlName(f, i + (float)b[0i]));
+		fclose(f);
+		memfree((void*)b);
+		f = WP_MdlOpen(name, b);
+		if (f < 0) return;
+	}
+	seqs = min((float)b[47i], 256); seqat = (float)b[48i];
+	anims = (float)b[45i]; animat = (float)b[46i];
+	byname = hash_createtab(64, EV_FLOAT);
+	for (k = 0; k < WP_CLIPS; k += 1)
+	{
+		name = frametoname(wp_ent.modelindex, k);
+		if (!strcmp(name, "")) break;
+		got = hash_get(byname, name, 0);
+		if (!got) hash_add(byname, name, k + 1, EV_FLOAT);
+	}
+	for (i = 0; i < seqs; i += 1)
+	{
+		fseek(f, (int)(seqat + i * 212));
+		if (fread(f, (void*)b, 112i) != 112i) break;
+		flags = (float)b[3i];
+		fade = ((float*)b)[26i];
+		fseek(f, (int)(seqat + i * 212 + (float)b[15i]));
+		fread(f, (void*)b, 4i);
+		ai = (float)(b[0i] & 0xffffi);
+		if (ai >= anims) continue;
+		fseek(f, (int)(animat + ai * 100));
+		if (fread(f, (void*)b, 20i) != 20i) continue;
+		fps = ((float*)b)[2i];
+		frames = (float)b[4i];
+		got = hash_get(byname, WP_MdlName(f, animat + ai * 100 + (float)b[1i]), 0);
+		k = got - 1;
+		if (k < 0 || wp_clipfade[k] >= 0) continue;
+		wp_clipfade[k] = (flags & 2) ? 0 : bound(0, fade, 1);
+		if (frames > 1 && fps > 0)
+		if (fabs(frames / fps - frameduration(wp_ent.modelindex, k)) < 0.002) wp_clipperiod[k] = (frames - 1) / fps;
+	}
+	hash_destroytab(byname);
+	fclose(f);
+	memfree((void*)b);
+};
+
+// Pose time `age` seconds into a clip; a looping one comes round every `period`.
+float(float age, float looping, float period) WP_ClipTime =
+{
+	age = max(0, age);
+	if (looping && period > 0) age -= floor(age / period) * period;
+	return age;
+};
+
+float(string name, float oneshot, optional float fade) WP_Animate =
 {
 	local float f, duration;
 	local string candidate;
@@ -242,28 +367,47 @@ float(string name, float oneshot) WP_Animate =
 		print(sprintf("weapon: unavailable animation '%s' in '%s'\n", name, wp_model));
 		return FALSE;
 	}
+	// Fade from the clip on screen, never from another model's (a draw follows a setmodel). The model's own
+	// sequence fade wins over the caller's default; a negative fade is forced (a take-back).
+	WP_ClipTable();
+	if (fade < 0) fade = -fade;
+	else if (f < WP_CLIPS && wp_clipfade[f] >= 0) fade = wp_clipfade[f];
+	wp_blendlen = 0;
+	if (fade > 0 && wp_ready && wp_blendmodel == wp_ent.modelindex)
+	{
+		wp_blendfrom = wp_ent.frame;
+		wp_blendloop = (wp_until <= 0);
+		wp_blenddur = wp_blendloop ? wp_loop : wp_duration;
+		wp_blendpose = WP_ClipTime(cltime - wp_animat, wp_blendloop, wp_blenddur);
+		wp_blendat = cltime;
+		wp_blendlen = fade;
+	}
+	wp_blendmodel = wp_ent.modelindex;
 	wp_ent.frame = f;
 	wp_ent.frame2 = f;
 	wp_ent.lerpfrac = 0;
-	wp_animat = time;
+	wp_animat = cltime;
 	wp_eventat = -0.001;
 	wp_drawing = FALSE;
 	duration = frameduration(wp_ent.modelindex, f);
 	wp_duration = duration;
-	wp_until = oneshot ? time + bound(0.08, duration, 4) : 0;
+	wp_loop = duration;
+	if (!oneshot && f < WP_CLIPS && wp_clipperiod[f] > 0) wp_loop = wp_clipperiod[f];
+	wp_until = oneshot ? cltime + bound(0.08, duration, 8) : 0;      // CS:GO's USP-S attach is 4.83 s
 	if (strcmp(wp_frame, "")) strunzone(wp_frame);
 	wp_frame = strzone(frametoname(wp_ent.modelindex, f));
 	return TRUE;
 };
 
-// Knife aliases come from the active CS:GO package, never by raising its VFS
+// Knife aliases come from the active CS:GO package (source 1), never by raising its VFS
 // priority above CSS's shared models/materials. Caller closes the returned stream.
-filestream() WP_WeaponScript =
+float() WP_ScriptSource = { return (wp_weapon == FS_WEAPON_KNIFE && KCAT_Knife() > 0); };
+filestream(float source) WP_WeaponScript =
 {
 	local float f, h, i, n;
 	local string package;
 	f = -1;
-	if (wp_weapon == FS_WEAPON_KNIFE && KCAT_Knife() > 0)
+	if (source)
 	if (checkbuiltin(GM_SearchPackage))
 	if (checkbuiltin(GM_SearchOpen))
 	{
@@ -291,85 +435,155 @@ filestream() WP_WeaponScript =
 	return f;
 };
 
-// Resolve mounted Source sound-script names. Cache successes AND missing names.
+// P2639: each source's script is read ONCE a map into alias -> first wave (lowercase keys; the first
+// definition wins, as the old per-alias scan's). The scan ran per uncached alias, again after every
+// weapon or model switch: CS:GO's file is 13,373 lines, so a knife's draw and inspect events hitched.
+// A source is read WP_SI_STEP lines a frame from the equip; a lookup before that finishes it at once.
+#define WP_SI_STEP 1500
+hashtable wp_sitab[2];
+float wp_sistate[2];                // 0 unread, 1 reading, 2 read
+float wp_sisrc, wp_sidepth, wp_siwave, wp_sifound;
+filestream wp_sifile;
+string wp_sialias, wp_simounts;
+
+void() WP_SoundIndexReset =
+{
+	local float i;
+	if (wp_sistate[wp_sisrc] == 1) fclose(wp_sifile);
+	for (i = 0; i < 2; i += 1)
+	{
+		if (wp_sistate[i]) hash_destroytab(wp_sitab[i]);
+		wp_sistate[i] = 0;
+	}
+	if (strcmp(wp_sialias, "")) strunzone(wp_sialias);
+	wp_sialias = "";
+	wp_scriptalias = wp_scripthits = 0;
+};
+
+// A searchpath rebuild (mounts) can change either file.
+void() WP_SoundIndexMounts =
+{
+	local string m;
+	m = sprintf("%g %g %g", cvar("fs_css_weapon_assets"), cvar("fs_legacy_viewmodels"), cvar("fs_knife_texture"));
+	if (!strcmp(m, wp_simounts)) return;
+	WP_SoundIndexReset();
+	if (strcmp(wp_simounts, "")) strunzone(wp_simounts);
+	wp_simounts = strzone(m);
+};
+
+// Read up to `lines` more lines of `source`. The tokens' meaning is the old scan's: an alias at depth 0,
+// its block's first "wave" value with Source's leading sound characters stripped.
+void(float source, float lines) WP_SoundIndexRead =
+{
+	local float i, count, k, comment;
+	local string line, token, got;
+	if (wp_sistate[source] == 2) return;
+	if (wp_sistate[1 - source] == 1) return;        // one file open at a time; the other finishes first
+	if (!wp_sistate[source])
+	{
+		wp_sitab[source] = hash_createtab(1024, EV_STRING);
+		wp_sistate[source] = 2;
+		wp_sifile = WP_WeaponScript(source);
+		if (wp_sifile < 0) return;
+		wp_scriptbytes = fsize(wp_sifile);
+		wp_scripthits = 0;
+		wp_sistate[source] = 1;
+		wp_sisrc = source;
+		wp_sidepth = wp_siwave = wp_sifound = 0;
+	}
+	for (i = 0; i < lines; i = i + 1)
+	{
+		line = fgets(wp_sifile);
+		if (!line || wp_scripthits >= 40000)
+		{
+			fclose(wp_sifile);
+			wp_sistate[source] = 2;
+			return;
+		}
+		wp_scripthits += 1;
+		comment = strstrofs(line, "//", 0);
+		if (comment >= 0) line = substring(line, 0, comment);
+		count = tokenize(line);
+		for (k = 0; k < count; k = k + 1)
+		{
+			token = argv(k);
+			if (strlen(token) > 255) continue; // bounded names/paths, including on older clients
+			if (!strcmp(token, "{")) wp_sidepth += 1;
+			else if (!strcmp(token, "}"))
+			{
+				wp_sidepth = max(0, wp_sidepth - 1);
+				if (!wp_sidepth) wp_siwave = wp_sifound = 0;
+			}
+			else if (!wp_sidepth)
+			{
+				if (strcmp(wp_sialias, "")) strunzone(wp_sialias);
+				wp_sialias = strzone(strtolower(token));
+				wp_siwave = 0;
+				got = hash_get(wp_sitab[source], wp_sialias, "");
+				wp_sifound = (strcmp(got, "") != 0);
+			}
+			else if (!wp_sifound)
+			{
+				if (wp_siwave)
+				{
+					while (!strcmp(substring(token, 0, 1), "*") || !strcmp(substring(token, 0, 1), "#") || !strcmp(substring(token, 0, 1), "^") || !strcmp(substring(token, 0, 1), "~") || !strcmp(substring(token, 0, 1), ")"))
+						token = substring(token, 1, -1);
+					if (strcmp(wp_sialias, ""))
+					{
+						hash_add(wp_sitab[source], wp_sialias, strreplace("\\", "/", token), EV_STRING);
+						wp_scriptalias += 1;
+					}
+					wp_sifound = TRUE;
+				}
+				wp_siwave = !strcmp(token, "wave");
+			}
+		}
+	}
+};
+
+// WP_Frame, once a frame with a weapon up: keep reading this weapon's source.
+void() WP_SoundIndexStep =
+{
+	local float source;
+	if (VM_Cvar("cl_weapon_sfx") <= 0) return;
+	source = WP_ScriptSource();
+	if (wp_sistate[source] == 2) return;
+	WP_SoundIndexMounts();
+	if (wp_sistate[1 - source] == 1) WP_SoundIndexRead(1 - source, WP_SI_STEP);
+	else WP_SoundIndexRead(source, WP_SI_STEP);
+};
+
+// CSQC_WorldLoaded: read the scripts during the map load, so a draw reads none.
+void() WP_SoundIndexWarm =
+{
+	if (cvar("cl_weapon_sfx") <= 0) return;
+	WP_SoundIndexMounts();
+	WP_SoundIndexRead(0, 10000000);
+	if (KCAT_LocalKnife() > 0) WP_SoundIndexRead(1, 10000000);
+};
+
+// Resolve a mounted Source sound-script name; "" when the scripts have none.
 string(string name) WP_SoundPath =
 {
-	local float i, count, k, depth, active, wave, p, comment, f;
-	local string line, token, path;
-
-	for (i = 0; i < WP_SOUND_CACHE; i = i + 1)
-		if (!strcmp(wp_sndname[i], name)) return wp_sndpath[i];
+	local float source;
+	local string path, low;
+	source = WP_ScriptSource();
+	WP_SoundIndexMounts();
+	if (wp_sistate[1 - source] == 1) WP_SoundIndexRead(1 - source, 10000000);
+	WP_SoundIndexRead(source, 10000000);
+	low = strtolower(name);
 	path = "";
-	depth = 0;
-	active = wave = FALSE;
-	f = WP_WeaponScript();
-	if (f >= 0)
-	{
-		wp_scriptbytes = fsize(f);
-		wp_scriptalias = -1;
-		wp_scripthits = 0;
-		p = 0;
-		for (i = 0; i < 40000; i = i + 1)
-		{
-			line = fgets(f);
-			if (!line) break;
-			p = p + strlen(line) + 1;
-			comment = strstrofs(line, "//", 0);
-			if (comment >= 0) line = substring(line, 0, comment);
-			count = tokenize(line);
-			for (k = 0; k < count; k = k + 1)
-			{
-				token = argv(k);
-				if (strlen(token) > 255) continue; // bounded names/paths, including on older clients
-				if (!depth && !strcmp(strtolower(token), strtolower(name)))
-				{
-					active = TRUE;
-					wp_scripthits = wp_scripthits + 1;
-					wp_scriptalias = p - strlen(line) - 1;
-				}
-				if (!strcmp(token, "{")) depth = depth + 1;
-				else if (!strcmp(token, "}"))
-				{
-					depth = max(0, depth - 1);
-					if (!depth) active = FALSE;
-				}
-				else if (active)
-				{
-					if (wave)
-					{
-						while (!strcmp(substring(token, 0, 1), "*") || !strcmp(substring(token, 0, 1), "#") || !strcmp(substring(token, 0, 1), "^") || !strcmp(substring(token, 0, 1), "~") || !strcmp(substring(token, 0, 1), ")"))
-							token = substring(token, 1, -1);
-						path = strzone(strreplace("\\", "/", token));
-						break;
-					}
-					wave = !strcmp(token, "wave");
-				}
-			}
-			if (strcmp(path, "")) break;
-		}
-		fclose(f);
-	}
+	if (wp_sistate[source]) path = hash_get(wp_sitab[source], low, "");
 	// Content-only CSS packs can have the WAV/model but no legacy sound script
 	// (or a higher-priority game's script). Timing still comes from the MODEL.
 	if (!strcmp(path, ""))
 	{
-		if (!strcmp(strtolower(name), "weapon_usp.slideback"))
-			path = strzone("weapons/usp/usp_slideback.wav");
-		if (!strcmp(strtolower(name), "weapon_glock.sliderelease"))
-			path = strzone("weapons/glock/glock_sliderelease.wav");
-		if (!strcmp(strtolower(name), "weapon_scout.bolt"))
-			path = strzone("weapons/scout/scout_bolt.wav");
-		if (!strcmp(strtolower(name), "weapon_usp.attachsilencer"))
-			path = strzone("weapons/usp/usp_silencer_on.wav");
-		if (!strcmp(strtolower(name), "weapon_usp.detachsilencer"))
-			path = strzone("weapons/usp/usp_silencer_off.wav");
+		if (!strcmp(low, "weapon_usp.slideback")) path = "weapons/usp/usp_slideback.wav";
+		if (!strcmp(low, "weapon_glock.sliderelease")) path = "weapons/glock/glock_sliderelease.wav";
+		if (!strcmp(low, "weapon_scout.bolt")) path = "weapons/scout/scout_bolt.wav";
+		if (!strcmp(low, "weapon_usp.attachsilencer")) path = "weapons/usp/usp_silencer_on.wav";
+		if (!strcmp(low, "weapon_usp.detachsilencer")) path = "weapons/usp/usp_silencer_off.wav";
 	}
-	i = wp_sndnext;
-	wp_sndnext = (wp_sndnext + 1) % WP_SOUND_CACHE;
-	if (strcmp(wp_sndname[i], "")) strunzone(wp_sndname[i]);
-	if (strcmp(wp_sndpath[i], "")) strunzone(wp_sndpath[i]);
-	wp_sndname[i] = strzone(name);
-	wp_sndpath[i] = path;
 	return path;
 };
 
@@ -399,6 +613,15 @@ float(float roll) WP_InspectChoice =
 	if (roll < w_x + w_y) return 2;
 	if (w_z) return 3;
 	return w_y ? 2 : (w_x ? 1 : 0);
+};
+
+// P2639: the shots CF_WarmSounds leaves out; a first Glock or Scout shot loaded its WAV mid-game.
+void() WP_WarmSounds =
+{
+	if (cvar("cl_weapon_sfx") <= 0) return;
+	GA_Warm("weapons/glock/glock18-1.wav");
+	GA_Warm("weapons/scout/scout_fire-1.wav");
+	GA_Warm("weapons/zoom.wav");
 };
 
 // One inspect event per frame after equip, never play it. Resolve before the animation needs it.
@@ -559,6 +782,7 @@ void(float timestamp, int code, string data) WP_Event =
 	if (code != 5004i || !strcmp(data, "") || VM_Cvar("cl_weapon_sfx") <= 0) return;
 	path = WP_SoundPath(data);
 	if (!strcmp(path, "")) return;
+	GA_Warm(path);      // P2639: its next play skips GA_Exists's fopen
 	if (GA_Emit(path, VM_Cvar("cl_weapon_sfx") * 0.8))
 	{
 		wp_events = wp_events + 1;
@@ -791,7 +1015,7 @@ void(float w, float seq) WP_ReloadGesture =
 	}
 	if (frameforname(wp_ent.modelindex, clip) < 0)
 	if (frameforname(wp_ent.modelindex, strcat("@", clip)) < 0) return;
-	WP_Animate(clip, TRUE);
+	WP_Animate(clip, TRUE, 0.2);
 };
 
 void() WP_OverviewFrame =
@@ -803,6 +1027,7 @@ void() WP_OverviewFrame =
 	wp_restorezoom = FALSE;
 	wp_sequence = VM_Event();
 	vm_pendinginspect = FALSE;
+	WP_FireClear();
 };
 
 // Draw the same tapered, banded staff in the hand and in first person. The
@@ -1367,8 +1592,8 @@ void() WP_Frame =
 	else WP_MountPortal(0);
 	if (!w && PG_IsWeapon(wp_weapon) && wp_ready && isserver())
 	{
-		if (!wp_portalholster) wp_portalholster = WP_Animate("holster", TRUE);
-		if (wp_portalholster && time < wp_until)
+		if (!wp_portalholster) wp_portalholster = WP_Animate("holster", TRUE, 0.2);
+		if (wp_portalholster && cltime < wp_until)
 		{
 			w = wp_weapon;
 			seq = wp_sequence;
@@ -1400,6 +1625,7 @@ void() WP_Frame =
 		wp_zoom = wp_scopepending = 0;
 		if (seq != wp_sequence) wp_echo = 0;     // P2500: an echo while the view weapon is hidden
 		wp_sequence = seq;
+		WP_FireClear();
 		return;
 	}
 	if (Stick_IsWeapon(w)) { WP_Stick(w, seq); return; }
@@ -1424,19 +1650,14 @@ void() WP_Frame =
 		wp_motionvalid = FALSE;
 		wp_kick = wp_kickvel = wp_burstleft = 0;
 		wp_sequence = seq;
+		WP_FireClear();
 		if (getstatf(STAT_FS_MOVETYPE) != MOVETYPE_NONE) return;
 	}
 	if (!wp_ent) wp_ent = spawn();
 	if (w != wp_weapon || strcmp(mdl, wp_model))
 	{
-		// A different package can define the same alias differently. Do not keep stale paths.
-		for (i = 0i; i < WP_SOUND_CACHE; i += 1i)
-		{
-			if (strcmp(wp_sndname[i], "")) strunzone(wp_sndname[i]);
-			if (strcmp(wp_sndpath[i], "")) strunzone(wp_sndpath[i]);
-			wp_sndname[i] = wp_sndpath[i] = "";
-		}
-		wp_sndnext = wp_warmclip = wp_warmevent = wp_warmdone = wp_warmed = 0;
+		// Each package's aliases stay in their own table (WP_SoundIndexRead), across switches.
+		wp_warmclip = wp_warmevent = wp_warmdone = wp_warmed = 0;
 		wp_weapon = w;
 		wp_motionvalid = FALSE;
 		wp_mode = floor(seq / 4) % 2;
@@ -1504,33 +1725,22 @@ void() WP_Frame =
 		return;
 	}
 	// The CS:S mount can finish after the first draw has already started.
-	if (wp_drawing) if (ga_warmmount != cvar("fs_css_weapon_assets")) CF_WarmSounds();
+	if (wp_drawing) if (ga_warmmount != cvar("fs_css_weapon_assets")) { CF_WarmSounds(); WP_WarmSounds(); }
 	WP_KickFrame();
-	if (seq != wp_sequence)
+	WP_SoundIndexStep();
+	if (PG_IsWeapon(w))
 	{
-		wp_sequence = seq;
-		wp_mode = floor(seq / 4) % 2;
-		kind = seq % 4;
-		if (PG_IsWeapon(w))
+		if (seq != wp_sequence)
 		{
+			wp_sequence = seq;
+			wp_mode = floor(seq / 4) % 2;
 			wp_shots += 1;
-			WP_Animate(kind == FS_WEV_ALT ? "fizzle" : "fire1", TRUE);
+			WP_Animate((seq % 4) == FS_WEV_ALT ? "fizzle" : "fire1", TRUE);
 			GA_Emit(strcat(w == FS_WEAPON_PORTALGUN2 ? "ftesurf/pg2/" : "weapons/portalgun/",
 				wp_mode ? "portalgun_shoot_red1.wav" : "portalgun_shoot_blue1.wav"), VM_Cvar("cl_weapon_sfx"));
 		}
-		else if (kind == FS_WEV_MODE)
-		{
-			if (w == FS_WEAPON_USP) WP_Animate(legacy ? (WP_Silenced() ? "attach" : "detach") : (wp_mode ? "add_silencer" : "detach_silencer"), TRUE);
-			else if (w == FS_WEAPON_SCOUT)
-			{
-				wp_zoom = (wp_zoom + 1) % 3;
-				wp_scopepending = 0;
-				GA_Emit("weapons/zoom.wav", VM_Cvar("cl_weapon_sfx") * 0.8);
-			}
-			else print(wp_mode ? "Glock: burst fire\n" : "Glock: single fire\n");
-		}
-		else WP_Shot(w, kind);
 	}
+	else WP_FireFrame(w, seq, legacy);   // the server's events and the ones drawn on the click
 	if (VM_IsMirroring()) wp_zoom = VM_Mode();
 	else if (wp_restorezoom)
 	{
@@ -1553,10 +1763,10 @@ void() WP_Frame =
 	}
 	if (wp_until > 0)
 	if (checkbuiltin(processmodelevents))
-		processmodelevents(wp_ent.modelindex, wp_ent.frame, wp_eventat, time - wp_animat, WP_Event);
-	if (wp_until > 0 && time >= wp_until)
+		processmodelevents(wp_ent.modelindex, wp_ent.frame, wp_eventat, cltime - wp_animat, WP_Event);
+	if (wp_until > 0 && cltime >= wp_until)
 	{
-		wp_ready = WP_Animate(WP_Idle(w), FALSE);
+		wp_ready = WP_Animate(WP_Idle(w), FALSE, 0.2);
 		wp_drawing = FALSE;
 	}
 	if (wp_scopepending > 0 && cltime >= wp_rezoomat)
@@ -1584,7 +1794,7 @@ void() WP_Frame =
 	// but kept while the detach clip unscrews it.
 	wp_hidesilencer = FALSE;
 	if (legacy && w == FS_WEAPON_USP)
-		if (!WP_Silenced() && !(time < wp_until && strstrofs(wp_frame, "detach", 0) >= 0))
+		if (!WP_Silenced() && !(cltime < wp_until && strstrofs(wp_frame, "detach", 0) >= 0))
 			wp_hidesilencer = TRUE;
 	wp_ent.colormod = '1 1 1';
 	wp_ent.alpha = 1;
@@ -1596,11 +1806,22 @@ void() WP_Frame =
 		if (VM_Cvar("cl_viewweapon_left")) wp_ent.renderflags |= RF_XFLIP;
 	}
 	else if (!VM_Cvar("cl_viewweapon_left")) wp_ent.renderflags |= RF_XFLIP;
-	wp_ent.frame1time = max(0, time - wp_animat);
 	// Raw MDL animation flags do not carry the sequence's idle-loop flag.
-	if (wp_until <= 0 && wp_duration > 0)
-		wp_ent.frame1time = wp_ent.frame1time - floor(wp_ent.frame1time / wp_duration) * wp_duration;
+	wp_ent.frame1time = WP_ClipTime(cltime - wp_animat, wp_until <= 0, wp_loop);
+	wp_ent.frame2 = wp_ent.frame;
 	wp_ent.frame2time = wp_ent.frame1time;
+	wp_ent.lerpfrac = 0;
+	if (wp_blendlen > 0)
+	{	// frame2 = the clip faded from, lerpfrac its weight (smoothstep, Source's SimpleSpline)
+		kind = (cltime - wp_blendat) / wp_blendlen;
+		if (kind >= 0 && kind < 1)
+		{
+			wp_ent.frame2 = wp_blendfrom;
+			wp_ent.frame2time = WP_ClipTime(wp_blendpose + cltime - wp_blendat, wp_blendloop, wp_blenddur);
+			wp_ent.lerpfrac = 1 - kind * kind * (3 - 2 * kind);
+		}
+		else wp_blendlen = 0;
+	}
 	WP_WarmInspect();
 	WPU_Apply();
 	if (!WP_IsScoped() && cvar("r_drawviewmodel") > 0)     // P1280: as the engine's own viewmodel (cl_ents.c)
@@ -1617,7 +1838,7 @@ void() WP_Inspect =
 	if (VM_IsMirroring() && !vm_replaying) return;
 	if (wp_ready && WP_LegacyGun(wp_weapon))
 	{
-		if (WP_Animate("lookat01", TRUE)) wp_until = time + bound(0.08, wp_duration, 20);
+		if (WP_Animate("lookat01", TRUE, 0.3)) wp_until = cltime + bound(0.08, wp_duration, 20);
 		return;
 	}
 	if (wp_weapon != FS_WEAPON_KNIFE || !wp_ready || KCAT_Knife() <= 0)
@@ -1644,9 +1865,9 @@ void() WP_Inspect =
 		}
 	}
 	if (frameforname(wp_ent.modelindex, clip) < 0) return;
-	if (WP_Animate(clip, TRUE))
+	if (WP_Animate(clip, TRUE, 0.3))
 	{
-		wp_until = time + bound(0.08, wp_duration, 20);
+		wp_until = cltime + bound(0.08, wp_duration, 20);
 		if (!VM_IsMirroring())
 			if (!strcmp(serverkey("*vmsetup"), "1"))
 				localcmd(sprintf("cmd vm_inspect %g\n", inspectkind));
@@ -1890,17 +2111,19 @@ float() WP_Command =
 				resolved = WP_SoundPath(eventname);
 				print(sprintf("weapon: resolved '%s' present %g\n", resolved, GA_Exists(resolved)));
 			}
-			print(sprintf("weapon: sound-script bytes %g exact-name-offset %g definition-hits %g\n", wp_scriptbytes, wp_scriptalias, wp_scripthits));
+			print(sprintf("weapon: sound-script bytes %g aliases %g lines %g state %g/%g\n", wp_scriptbytes, wp_scriptalias, wp_scripthits, wp_sistate[0], wp_sistate[1]));
 		}
 		print(sprintf("weapon: type %g sequence %g ready %g shots %g model '%s'\n", wp_weapon, wp_sequence, wp_ready, wp_shots, wp_ready ? wp_model : ""));
 		if (wp_ready)
 		{
 			print(sprintf("weapon: frame '%s' duration %g time %g\n", wp_frame, frameduration(wp_ent.modelindex, wp_ent.frame), wp_ent.frame1time));
-			print(sprintf("weapon: pose-time %g age %g bob %g sway %g\n", wp_ent.frame1time, time - wp_animat, VM_Cvar("cl_viewweapon_bob"), VM_Cvar("cl_viewweapon_sway")));
+			print(sprintf("weapon: pose-time %g age %g loop %g blend %g bob %g sway %g\n", wp_ent.frame1time, cltime - wp_animat, wp_loop, wp_ent.lerpfrac, VM_Cvar("cl_viewweapon_bob"), VM_Cvar("cl_viewweapon_sway")));
+			if (wp_ent.frame < WP_CLIPS) print(sprintf("weapon: clip %g sequence fade %g period %g\n", wp_ent.frame, wp_clipfade[wp_ent.frame], wp_clipperiod[wp_ent.frame]));
 		}
 		print(sprintf("weapon: enabled %g sfx %g fov %g event-sounds %g callbacks %g last '%s'\n", VM_Cvar("cl_viewweapon"), VM_Cvar("cl_weapon_sfx"), VM_Cvar("r_viewmodel_fov"), wp_events, wp_callbacks, wp_soundlast));
 		print(sprintf("weapon: motion valid %g offset %v angles %v\n", wp_motionvalid, wp_motionorg, wp_motionang));
 		print(sprintf("weapon: mode %g burst-pending %g kick %g velocity %g render-dt %g\n", wp_mode, wp_burstleft, wp_kick, wp_kickvel, wp_kickdt));
+		print(sprintf("weapon: predicted %g echoed %g taken back %g server-only %g pending %g\n", wp_fpshots, wp_fpechoes, wp_fptaken, wp_fpserver, wp_fpn));
 		print(sprintf("weapon: muzzle attachment %g flashes %g\n", wp_muzzletag, wp_flashes));
 		print(sprintf("weapon: inspect-warm events %g done %g\n", wp_warmed, wp_warmdone));
 		print(sprintf("weapon: draw-starts %g zoom %g scoped %g rezoom %g movetype %g\n", wp_drawstarts, wp_zoom, WP_IsScoped(), wp_scopepending, getstatf(STAT_FS_MOVETYPE)));
@@ -2049,4 +2272,224 @@ void() WP_SwingInputFrame =
 	}
 	else wp_swingsound = 0;
 	if (cvar("developer") >= 2) print(sprintf("stick: predicted swing %g alt %g at %.3f\n", w, b3, cltime));
+};
+
+// P2639: guns and the knife fire on the click, as P2500 swings. WP_FireInputFrame runs sv_entities.qc
+// SV_ShootFrame's rules on each outgoing command (one shot a press, the Glock's burst and the knife while
+// held, the cooldowns, mode toggles, sv_player.qc's 1.05 s draw); WP_FireFrame draws the shot, its sound,
+// recoil and flash at once and matches the server's events (the 5-bit count in STAT_WEAPONFRAME) to it,
+// oldest first. One not echoed within WP_SwingWindow was refused (a hold) and is taken back.
+
+void() WP_FireClear = { wp_fqn = wp_fpn = 0; };
+float() WP_FireRTT = { return bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 1); };
+
+float(float w, float kind) WP_FireDelay =
+{
+	if (kind == FS_WEV_MODE) return w == FS_WEAPON_USP ? 3.108 : 0.3;
+	if (w == FS_WEAPON_KNIFE) return kind == FS_WEV_ALT ? 1.1 : 0.4;
+	if (w == FS_WEAPON_SCOUT) return 1.25;
+	return kind == FS_WEV_BURST ? 0.5 : 0.15;
+};
+
+// The knife's server trace (SV_WeaponRay: eye along the view, 80 reach, the stab 64, players solid)
+// against the bodies as this screen draws them. The echo's hit bit has the last word (WP_FireFrame).
+float(float alternate) WP_KnifeHits =
+{
+	local vector src, dir, lo, hi, f, r, u;
+	local float t0, t1, ta, tb, reach;
+	local entity b;
+	reach = alternate ? 64 : 80;
+	src = pmove_org + [0, 0, getstatf(STAT_VIEWHEIGHT)];
+	f = v_forward; r = v_right; u = v_up;
+	makevectors(getproperty(VF_ANGLES));
+	dir = v_forward;
+	v_forward = f; v_right = r; v_up = u;
+	traceline(src, src + dir * reach, TRUE, world);
+	reach *= trace_fraction;
+	for (b = pb_list; b; b = b.pb_nextbody)
+	{
+		if (!b.pb_n || b.pb_slot == player_localnum + 1) continue;
+		lo = b.origin + PM_HULL_MINS - src;
+		hi = b.origin + PM_HULL_MAXS - src;
+		t0 = 0; t1 = reach;
+		if (fabs(dir_x) < 0.0001) { if (lo_x > 0 || hi_x < 0) continue; }
+		else { ta = lo_x / dir_x; tb = hi_x / dir_x; t0 = max(t0, min(ta, tb)); t1 = min(t1, max(ta, tb)); }
+		if (fabs(dir_y) < 0.0001) { if (lo_y > 0 || hi_y < 0) continue; }
+		else { ta = lo_y / dir_y; tb = hi_y / dir_y; t0 = max(t0, min(ta, tb)); t1 = min(t1, max(ta, tb)); }
+		if (fabs(dir_z) < 0.0001) { if (lo_z > 0 || hi_z < 0) continue; }
+		else { ta = lo_z / dir_z; tb = hi_z / dir_z; t0 = max(t0, min(ta, tb)); t1 = min(t1, max(ta, tb)); }
+		if (t0 <= t1) return TRUE;
+	}
+	return FALSE;
+};
+
+// What a server event shows (WP_Frame's block before P2639), predicted or not.
+void(float w, float kind, float legacy) WP_PlayEvent =
+{
+	if (kind == FS_WEV_MODE)
+	{
+		if (w == FS_WEAPON_USP) WP_Animate(legacy ? (WP_Silenced() ? "attach" : "detach") : (wp_mode ? "add_silencer" : "detach_silencer"), TRUE, 0.2);
+		else if (w == FS_WEAPON_SCOUT)
+		{
+			wp_zoom = (wp_zoom + 1) % 3;
+			wp_scopepending = 0;
+			GA_Emit("weapons/zoom.wav", VM_Cvar("cl_weapon_sfx") * 0.8);
+		}
+		else print(wp_mode ? "Glock: burst fire\n" : "Glock: single fire\n");
+	}
+	else WP_Shot(w, kind);
+};
+
+// A server event nobody drew on the click (prediction off, or the rules disagreed): its cooldown from
+// the press it answers, a round trip back, so the next press is not drawn early.
+void(float w, float kind) WP_FireSync =
+{
+	if (kind != FS_WEV_MODE) wp_fplastshot = TRUE;
+	wp_fpnext = max(wp_fpnext, cltime - WP_FireRTT() + WP_FireDelay(w, kind));
+};
+
+void(float w) WP_FireCancel =
+{
+	local float i, mode;
+	if (cvar("developer") >= 2) print(sprintf("weapon: predicted %g event(s) from %.3f not confirmed, taken back\n", wp_fpn, wp_fpat[0]));
+	wp_fptaken += wp_fpn;
+	mode = floor(wp_sequence / 4) % 2;
+	if (w == FS_WEAPON_SCOUT)
+		for (i = wp_fpn - 1; i >= 0; i -= 1) { wp_zoom = wp_fpaux[i]; wp_scopepending = 0; }    // to the oldest's zoom
+	wp_mode = mode;
+	if (w != FS_WEAPON_KNIFE) wp_fpmode = mode;
+	wp_kick = wp_kickvel = wp_burstleft = wp_flashuntil = 0;
+	if (wp_animat == wp_fpanimat && wp_until > 0) wp_ready = WP_Animate(WP_Idle(w), FALSE, -0.15);
+	wp_fpn = 0;
+	wp_fpnext = cltime;
+	if (wp_fpbody) { if (qp_self) qp_self.qp_shotat = qp_self.qp_burst = 0; wp_fpbody = 0; }
+};
+
+void(float w, float seq, float legacy) WP_FireFrame =
+{
+	local float d, n, i, kind, mode, aux, last;
+	if (wp_fpvm != vm_serial || VM_IsMirroring() || w != wp_fpw || w != wp_fpframew)
+	{
+		WP_FireClear();
+		wp_fpvm = vm_serial;
+		wp_fpframew = w;
+	}
+	wp_fplive = cltime;
+	if (seq != wp_sequence)
+	{
+		d = (floor(seq / 8) - floor(wp_sequence / 8) + 32) % 32;
+		if (!d) d = 1;
+		wp_sequence = seq;
+		kind = seq % 4;
+		mode = floor(seq / 4) % 2;
+		n = min(d, wp_fpn);
+		if (n > 0)
+		{
+			aux = wp_fpaux[n - 1];
+			last = wp_fpkind[n - 1];
+			for (i = n; i < wp_fpn; i += 1)
+			{
+				wp_fpat[i - n] = wp_fpat[i]; wp_fpkind[i - n] = wp_fpkind[i]; wp_fpaux[i - n] = wp_fpaux[i];
+			}
+			wp_fpn -= n;
+			wp_fpechoes += n;
+			if (cvar("developer") >= 2) print(sprintf("weapon: echo of %g predicted event(s) at %.3f, %g left\n", n, cltime, wp_fpn));
+			// The server's trace met a player this screen's missed: WP_Bullet's hit sound, now.
+			if (w == FS_WEAPON_KNIFE) if (n == d) if (mode) if (!aux) if (last != FS_WEV_MODE)
+				GA_Emit(CF_KnifeSound(TRUE, kind == FS_WEV_ALT), VM_Cvar("cl_weapon_sfx") * 0.7);
+		}
+		if (n < d)
+		{
+			wp_fpserver += 1;
+			if (cvar("developer") >= 2) print(sprintf("weapon: server event %g kind %g at %.3f\n", floor(seq / 8), kind, cltime));
+			if (!wp_fpn) wp_mode = mode;
+			WP_PlayEvent(w, kind, legacy);
+			WP_FireSync(w, kind);
+		}
+		if (!wp_fpn && !wp_fqn)
+		{
+			wp_mode = mode;
+			if (w != FS_WEAPON_KNIFE) wp_fpmode = mode;
+		}
+	}
+	for (i = 0; i < wp_fqn && wp_ready; i += 1)
+	{
+		kind = wp_fqkind[i];
+		if (kind == FS_WEV_MODE) { aux = wp_zoom; wp_mode = !wp_mode; }
+		else if (w == FS_WEAPON_KNIFE) { wp_mode = WP_KnifeHits(kind == FS_WEV_ALT); aux = wp_mode; }
+		else aux = wp_zoom;
+		last = wp_animat;
+		WP_PlayEvent(w, kind, legacy);
+		if (wp_animat != last) wp_fpanimat = wp_animat;
+		wp_fpat[wp_fpn] = cltime; wp_fpkind[wp_fpn] = kind; wp_fpaux[wp_fpn] = aux;
+		wp_fpn += 1;
+		wp_fpshots += 1;
+		if (cvar("developer") >= 2) print(sprintf("weapon: predicted %g kind %g mode %g at %.3f\n", w, kind, wp_mode, cltime));
+	}
+	wp_fqn = 0;
+	if (wp_fpn) if (cltime - wp_fpat[0] > WP_SwingWindow()) WP_FireCancel(w);
+};
+
+// CSQC_Input_Frame, once per outgoing command with its final buttons (after WP_SwingInputFrame).
+void() WP_FireInputFrame =
+{
+	local float w, b0, b3, gun, kind, alternate;
+	w = getstatf(STAT_ACTIVEWEAPON);
+	b0 = input_buttons & 1;
+	b3 = (input_buttons & 4) != 0;
+	if (w != wp_fpw)
+	{	// sv_player.qc's switch: buttons held then fire nothing, mode 0, no shot for 1.05 s from the
+		// server's switch, which this stat shows a round trip after the command that asked for it
+		wp_fpw = w;
+		wp_fplastshot = b0; wp_fplastalt = b3;
+		wp_fpmode = 0;
+		wp_fpnext = cltime + 1.05 - WP_FireRTT();
+		WP_FireClear();     // the server restarts the serial: nothing of the last weapon's will echo
+	}
+	if (wp_fpbody) if (cltime - wp_fpbodyat > WP_SwingWindow()) wp_fpbody = 0;
+	if (w != FS_WEAPON_KNIFE && w != FS_WEAPON_USP && w != FS_WEAPON_SCOUT && w != FS_WEAPON_GLOCK) return;
+	if (getstatf(STAT_FS_MOVETYPE) != MOVETYPE_WALK) return;
+	gun = (w != FS_WEAPON_KNIFE);
+	alternate = (b3 && !wp_fplastalt);
+	wp_fplastalt = b3;
+	if (!b0) wp_fplastshot = FALSE;
+	if (cltime < wp_fpnext) return;
+	kind = -1;
+	if (alternate && gun)
+	{
+		wp_fpmode = !wp_fpmode;
+		kind = FS_WEV_MODE;
+	}
+	else if (b0 || (b3 && !gun))
+	{
+		if (!gun || (w == FS_WEAPON_GLOCK && wp_fpmode) || !wp_fplastshot)
+		{
+			wp_fplastshot = TRUE;
+			kind = FS_WEV_FIRE;
+			if (!gun && b3) kind = FS_WEV_ALT;
+			if (w == FS_WEAPON_GLOCK && wp_fpmode) kind = FS_WEV_BURST;
+		}
+	}
+	if (kind < 0) return;
+	wp_fpnext = cltime + WP_FireDelay(w, kind);
+	if (!cvar("cl_predict_fire") || isdemo() || Spec_Active() || VM_IsMirroring()) return;
+	if (cltime - wp_fplive < 0.25 && wp_ready && wp_weapon == w && wp_fpn + wp_fqn < WP_FQ)
+	{
+		wp_fqkind[wp_fqn] = kind;
+		wp_fqn += 1;
+	}
+	// Your body's shot (third person, shadows), as QP_ReadShot reads the server's; its echo skips.
+	// The server sends that echo (STAT_QP_SHOT) only to a client advertising the Quake body.
+	if (kind != FS_WEV_MODE) if (qp_self) if (qp_advertised) if (LT_StatsAreMine()) if (!getstatf(STAT_FS_SPEC))
+	{
+		qp_self.qp_weapon = w;
+		qp_self.rm_reloadat = 0;
+		qp_self.rm_alt = (kind == FS_WEV_ALT);
+		qp_self.qp_mode = gun ? wp_fpmode : 0;
+		if (w == FS_WEAPON_USP && WP_LegacyGun(w)) qp_self.qp_mode = !qp_self.qp_mode;
+		qp_self.qp_shotat = cltime + 0.0001;
+		qp_self.qp_shotcount = qp_self.qp_burst = (kind == FS_WEV_BURST ? 3 : 1);
+		wp_fpbody += 1;
+		wp_fpbodyat = cltime;
+	}
 };

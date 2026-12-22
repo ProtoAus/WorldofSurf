@@ -32,6 +32,12 @@
 - Bomb Surf: a click up to a tenth of a second after the bomb reaches you still counts, a little longer when you fly into it fast.
 - Oil and blood no longer hang in the air on windows with only sky behind them.
 
+### P2639 Guns and the knife fire on the click, smoother weapon animations
+
+- Your USP, Glock (burst too), Scout and knife now shoot, slash, recoil, flash and sound the moment you click, not a round trip later. A shot the server refuses (say, right after you turn on noclip) is taken back. cl_predict_fire 0 turns it off.
+- Weapon animations run on your own frame clock, so they no longer stutter when packets arrive unevenly, and a model's moves fade into each other the way they do in CS:S and CS:GO instead of snapping.
+- Idle animations no longer stop for a frame each time round (the CS:S Glock's did a tenth of the time), and drawing a CS:GO knife or switching weapons no longer stalls while the weapon sound lists are read.
+
 ### P2637 Smoother first trip through bhop_canals
 
 - Vulkan now prepares fading and scrolling textures, glows and lines in water views before you reach them. OpenGL also prepares a prop shader used near the finish.
