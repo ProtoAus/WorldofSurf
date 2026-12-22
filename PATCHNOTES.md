@@ -25,6 +25,11 @@
 
 - Play six seconds of Proto's surf_utopia run on the Anti-Cheat page. Drag along the height graph to see the same moment on the route from above.
 
+### P2607 Ray tracing and LateWarp in Settings
+
+- In Settings > Graphics, choose Ray tracing for this session. On adds reflections. Extra adds bounced light and haze for recording. Both need OpenGL and work only on local maps and replays.
+- Pick LateWarp right below it: Off, 1 (Late look) or 2 (Presenter). Mode 2 uses Late look outside Wayland. A recorded run keeps the mode it started with.
+
 ### P2605 Faster lighting for moving models
 
 - On maps with many lights, the game checks the wall most likely to block a light first. This reduces pauses when many models come into view together.

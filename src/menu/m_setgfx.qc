@@ -39,7 +39,6 @@ string(float row) MSet_GfxHint =
 		if (mode <= 0 || mode >= 1) return "Needs scale below 1x";
 	}
 	if (row == 50 && !MSet_RagValue("r_postprocess", 1)) return "Needs Post-process";
-	if (row == 44) return "Mode changes apply next run";
 	if (row > GFX_LW_FIRST && row <= GFX_LW_LAST)
 	{
 		mode = MSet_RagValue("r_latewarp", 0);
@@ -52,13 +51,57 @@ string(float row) MSet_GfxHint =
 	return "";
 };
 
-// P2465: Reset all, above the rows; the in-game panel's footer has the same (Gfx_ResetAll).
+// 'set' marks even an engine cvar user-created. Check its description and protection instead.
+float() MSet_RayAvailable =
+{
+	local float i, flags;
+	local string cv;
+	if (!checkbuiltin(localcmd_local)) return FALSE;
+	for (i = 0; i < 6; i = i + 1)
+	{
+		cv = Gfx_Field("r_raytrace r_raytrace_strength r_raytrace_grade r_raytrace_gi r_raytrace_volume r_raytrace_samples", i, " ");
+		flags = cvar_type(cv);
+		if (!(flags & MSET_GFX_DESC) || !(flags & MSET_GFX_PRIVATE) || (flags & MSET_READONLY)) return FALSE;
+	}
+	return TRUE;
+};
+
+void(float mode) MSet_RaySet =
+{
+	// These switches reject cvar_set. Use only literal local commands, never a cvar value or bare alias.
+	if (mode == 2)
+		localcmd_local("set r_raytrace 2; set r_raytrace_strength 0.48; set r_raytrace_grade 0.8; ",
+		               "set r_raytrace_gi 1.35; set r_raytrace_volume 0.75; set r_raytrace_samples 16\n");
+	else if (mode == 1)
+		localcmd_local("set r_raytrace 1; set r_raytrace_strength 0.36; set r_raytrace_grade 0; ",
+		               "set r_raytrace_gi 0; set r_raytrace_volume 0; cvarreset r_raytrace_samples\n");
+	else
+		localcmd_local("set r_raytrace 0; cvarreset r_raytrace_strength; cvarreset r_raytrace_grade; ",
+		               "cvarreset r_raytrace_gi; cvarreset r_raytrace_volume; cvarreset r_raytrace_samples\n");
+};
+
+void() MSet_RayRow =
+{
+	local float cy, hit;
+	cy = MSet_FilterRow("Ray tracing", "Local maps and replays only", "raytracing r_raytrace reflections lighting gi haze volume extra fps performance");
+	if (cy < 0) return;
+	if (!Milk_Supported()) { MSet_Info(cy, "", "OpenGL only", COL_DIM); return; }
+	if (!MSet_RayAvailable()) { MSet_Info(cy, "", "Needs newer engine", COL_DIM); return; }
+	sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_r_raytrace",
+		"On adds reflections. Extra adds a second bounce, indirect light and haze.\nHeavy on the GPU. This session only.   r_raytrace   default Off", 2);
+	hit = MSet_Seg("set_r_raytrace", cy, "Off|On|Extra", bound(0, floor(cvar("r_raytrace")), 2));
+	if (hit >= 0) MSet_RaySet(hit);
+};
+
+// P2465: the in-game panel shares Gfx_ResetAll; only Settings owns the movie preset.
 float mset_gfxarm, mset_gfxshow, mset_gfxn, mset_gfxr;
 void() MSet_GfxReset =
 {
-	local float cy, n;
+	local float cy, n, ray;
 	local string hint;
-	n = Gfx_ResetAll(FALSE);
+	ray = 0;
+	if (MSet_RayAvailable()) ray = (cvar("r_raytrace") != 0);
+	n = Gfx_ResetAll(FALSE) + ray;
 	hint = n ? sprintf("%g graphics setting%s differ%s from a fresh install", n, n == 1 ? "" : "s", n == 1 ? "s" : "") :
 		"Every graphics setting is at its default";
 	if (cltime < mset_gfxshow && cltime > mset_gfxshow - 7)
@@ -73,7 +116,8 @@ void() MSet_GfxReset =
 	{
 		if (mset_gfxarm)
 		{
-			mset_gfxn = Gfx_ResetAll(TRUE);
+			if (ray) MSet_RaySet(0);
+			mset_gfxn = Gfx_ResetAll(TRUE) + ray;
 			mset_gfxr = gfx_resetreload;
 			mset_gfxshow = cltime + 6;
 			mset_gfxarm = 0;
@@ -86,9 +130,8 @@ void() MSet_GfxReset =
 };
 
 // P2597 (Lex 22 Dec): the rows that move frame rate or image quality most, then the rest behind
-// More settings. LateWarp, prop and model lighting, Lightmap, Areaportals, Tool brushes, Animated and
-// Grass distance are only in the in-game panel (gfx_menu). Gfx_Def row numbers.
-#define MSET_GFX_MAIN "31 43 32 33 1 2 38 16 8 37 50 41"
+// More settings. Gfx_Def row numbers, plus the local movie preset.
+#define MSET_GFX_MAIN "31 43 32 33 ray 44 1 2 38 16 8 37 50 41"
 #define MSET_GFX_MORE "11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
 
 void(float row, string extra) MSet_GfxRow =
@@ -99,8 +142,13 @@ void(float row, string extra) MSet_GfxRow =
 	cv = Gfx_Field(def, 0, "|");
 	label = Gfx_Field(def, 1, "|");
 	lw = (row >= GFX_LW_FIRST && row <= GFX_LW_LAST);
-	if (lw) label = strcat("LateWarp: ", label);
 	names = Gfx_Field(def, 3, "|");
+	if (row == GFX_LW_FIRST)
+	{
+		label = "LateWarp";
+		names = "Off;1: Late look;2: Presenter";
+	}
+	else if (lw) label = strcat("LateWarp: ", label);
 	hint = Gfx_Field(def, 5, "|");
 	flags = cvar_type(cv);
 	lock = MSet_GfxLock(row, cv, flags);
@@ -113,10 +161,11 @@ void(float row, string extra) MSet_GfxRow =
 	}
 	aliases = strcat(cv, " ", names, " gfx_menu", extra);
 	if (row == 32 || row == 33) aliases = strcat(aliases, " msaa antialiasing aa");
+	if (row == GFX_LW_FIRST) aliases = strcat(aliases, " late warp latency input lag");
 	if (row == 31) aliases = strcat(aliases, " resolution supersampling");
 	if (row == 1 || row == 2) aliases = strcat(aliases, " refraction reflection");
 	if (reload) aliases = strcat(aliases, " reload restart");
-	cy = MSet_FilterRow(label, hint, aliases);
+	cy = MSet_FilterRow(label, (row == GFX_LW_FIRST) ? "Reduces input lag" : hint, aliases);
 	if (cy < 0) return;
 	id = strcat("set_", cv);
 	value = Gfx_DefaultName(row);
@@ -152,9 +201,10 @@ void() MSet_Graphics =
 	}
 	for (i = 0; ; i = i + 1)
 	{
-		row = stof(Gfx_Field(MSET_GFX_MAIN, i, " "));
-		if (!row) break;
-		MSet_GfxRow(row, " performance fps");
+		k = Gfx_Field(MSET_GFX_MAIN, i, " ");
+		if (k == "") break;
+		if (!strcmp(k, "ray")) MSet_RayRow();
+		else MSet_GfxRow(stof(k), " performance fps");
 	}
 	if (!mset_searching)
 	{
@@ -171,6 +221,6 @@ void() MSet_Graphics =
 	}
 	MSet_GfxReset();
 	k = MSet_Key("gfx_menu");
-	MSet_Note(strcat("Every graphics setting, LateWarp and prop lighting included, is in the in-game graphics panel: ",
+	MSet_Note(strcat("For advanced LateWarp and prop lighting settings, ",
 	          (k != "") ? strcat("press ", k, " in a game.") : "type gfx_menu in a game."), COL_DIM);
 };
