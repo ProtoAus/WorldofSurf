@@ -8194,7 +8194,7 @@ void(float group, float f) ui_filter_tip =
 	id = ui_filter_id(group, f);
 	if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
 	if (group == 1 && f == 4 && !ui_all_modes())
-		sui_tooltip_for(id, "Unranked Trick Surf. Type !tricks on the map to see the routes.", 2);
+		sui_tooltip_for(id, "Unranked Trick Surf. On the map, the stage wheel key (B by default) opens the routes and Tab shows your progress.", 2);
 	else if (group == 1 && (f == FS_NMODES || (f == 4 && ui_all_modes())))
 	{
 		if (!ui_all_modes()) sui_tooltip_for(id, "Search all Default modes, including Trick Surf.", 2);
@@ -8723,8 +8723,8 @@ void(vector screensize) screen_create =
 					float ty = compact ? 8 : 5;                 // P1741: the wide row's lines, 90 px high
 					cw = rs_x - nx - (compact ? 8 : 164);
 					float practice = strlen(Trick_Pin(bufstr_get(ms_name, er)));
-					if (practice)
-						sui_text([rp_x + nx, rp_y + (compact ? 32 : 28)], '14 14 0',
+					if (practice)       // P2618: 12 px, the records line's size there (14 is not a loaded size)
+						sui_text([rp_x + nx, rp_y + (compact ? 32 : 28)], '12 12 0',
 							bufstr_get(ms_name, er) == TRICK_JUNGLE ? "Rooftop Launch  |  Fish" :
 							(bufstr_get(ms_name, er) == TRICK_COMPACT ? "Thread the Towers" : "Double Drop"), COL_ACCENT, 1, 0);
 					else if (!ms_race)
@@ -8762,7 +8762,7 @@ void(vector screensize) screen_create =
 					dep = ui_deps_text(real);
 					if (strcmp(dep, "")) sub = strcat(sub, " | needs ", dep);
 					// P1109: why it is untimed -- most are KSF's CS:S maps, whose zones are not public.
-					if (practice) sub = "Trick Surf practice  |  !tricks for objectives";
+					if (practice) sub = "Trick Surf practice  |  stage wheel key (B) picks a trick, Tab shows progress";
 					else if (strcmp(bufstr_get(ms_zoned, er), "1"))
 						sub = strcat(MAP_NOZONE_ESC, (stof(mtier) <= 0 && stof(mktier) > 0) ? "no zones: CS:S map" : "no zones",
 						             "^7 | ", sub);

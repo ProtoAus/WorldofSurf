@@ -196,7 +196,7 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 		if (pop >= 0) det = sprintf("%s%s%g playing", det, (det == "") ? "" : " | ", pop);
 		s = ui_deps_text(real);
 		if (strcmp(s, "")) det = strcat(det, (det == "") ? "" : " | ", "needs ", s);
-		if (strlen(Trick_Pin(name))) { tier = "Practice"; det = "Trick Surf | !tricks"; }
+		if (strlen(Trick_Pin(name))) { tier = "Practice"; det = "Trick Surf | B picks a trick"; }
 		else if (strcmp(bufstr_get(ms_zoned, er), "1"))
 			det = strcat(MAP_NOZONE_ESC, "no zones^7", (det == "") ? "" : " | ", det);
 		if (sui_is_hovered(strcat("cs_row", ftos(idx))))

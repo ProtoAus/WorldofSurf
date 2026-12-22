@@ -4359,6 +4359,7 @@ void(entity e) SV_SaveLocCreate =
 
 	e.rec_sl_index = cnt + 1;
 	SV_SaveLocEvent(e, SLOP_SAVED, id);
+	Trick_SaveMark(e);      // P2618: a save on a trick's start brush is its retry spot
 
 	sprint(e, PRINT_HIGH, sprintf("^7save ^2%g^7 (slot %s)  %s\n",
 	                              cnt + 1, SL_NN(id),

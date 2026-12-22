@@ -21,10 +21,28 @@ float *tr_hits;
 float *tr_results;
 float *tr_previous;
 vector tr_from, tr_aim;
+// P2618: start spots, TRM_N per player slot: gate, id, origin xyz, pitch, yaw, used.
+#define TRM_N 8
+#define TRM_STRIDE 8
+float *tr_marks;
+float tr_tiers[10];
+// The lobby's last TRF_N catalogue finishes for the TAB overview, newest at tr_feednext - 1.
+#define TRF_N 8
+string tr_feedname[TRF_N];
+float tr_feedroute[TRF_N], tr_feedms[TRF_N], tr_feedflags[TRF_N], tr_feedat[TRF_N];
+entity tr_feedwho[TRF_N];
+float tr_feednext, tr_feedcount;
 
+// P2618: the trick HUD shows the note and the console keeps a copy. Nothing goes to chat.
 void(entity p, string text) Trick_Tell =
 {
-	sprint(p, PRINT_CHAT, strcat("^5Trick Surf:^7 ", text, "\n"));
+	sprint(p, PRINT_HIGH, strcat("Trick Surf: ", text, "\n"));
+	stuffcmd(p, sprintf("wos_trnote %S\n", text));
+};
+
+void(entity p, string text) Trick_Log =
+{
+	sprint(p, PRINT_HIGH, strcat("Trick Surf: ", text, "\n"));
 };
 
 string() Trick_Digest =
@@ -91,7 +109,9 @@ float(float fh) Trick_Read =
 	tr_tier = (float *)memalloc((int)(cnt + 2) * sizeof(float));
 	tr_cap = (float *)memalloc((int)(cnt + 2) * sizeof(float));
 	tr_results = (float *)memalloc((int)(cnt + 1) * sizeof(float));
-	if (!tr_brush || !tr_global || !tr_hits || !tr_id || !tr_tier || !tr_cap || !tr_results || !tr_previous) return FALSE;
+	tr_marks = (float *)memalloc((int)((FS_MAXPLAYERS + 1) * TRM_N * TRM_STRIDE) * sizeof(float));
+	if (!tr_brush || !tr_global || !tr_hits || !tr_id || !tr_tier || !tr_cap || !tr_results || !tr_previous || !tr_marks) return FALSE;
+	memfill8((__variant *)tr_marks, 0i, (int)((FS_MAXPLAYERS + 1) * TRM_N * TRM_STRIDE) * sizeof(float));
 	for (i = 1; i <= gates; ++i)
 	{
 		n = 0;
@@ -112,6 +132,7 @@ float(float fh) Trick_Read =
 		bufstr_set(tr_path, i, argv(7)); bufstr_set(tr_pass, i, argv(8));
 		n = Trick_Length(i);
 		if (n < 2 || n > 64 || n != floor(n)) return FALSE;
+		if (tr_tier[i] >= 1 && tr_tier[i] <= 9 && tr_tier[i] == floor(tr_tier[i])) tr_tiers[tr_tier[i]] += 1;
 	}
 	if (fh >= 0) if (strcmp(strtrim(fgets(fh)), "END")) return FALSE;
 	// Training routes stay outside the imported counts, filters and PB files.
@@ -199,12 +220,51 @@ void() Trick_Ready =
 	print(sprintf("Trick Surf: %s on %s (%g routes, %g/%g brushes)\n", trick_live ? "ready" : "refused", mapname, tr_count, tr_bound, trick_n));
 };
 
+// P2618: the keys and panels carry this now; the chat words stay as typed shortcuts.
 void(entity p) Trick_Help =
 {
-	if (tr_count > 1) Trick_Tell(p, sprintf("%g routes from trick.surf. !tricks [search], !trick <id or slug>, !route, !pb, !fav, !r, !trick off.", tr_count));
-	else Trick_Tell(p, "Starter set only. Join Trick Surf for the full catalogue. !route, !r, !trick off.");
-	Trick_Tell(p, "!ttop shows lobby records. !tline, !twatch or !tghost: fastest by default, or add pb / off.");
-	Trick_Tell(p, sprintf("Unranked practice. !trick for %s%s", Trick_Name(tr_drill), !strcmp(mapname, TRICK_JUNGLE) ? ", !fish for Fish (19 steps)." : "."));
+	if (tr_count > 1) Trick_Log(p, sprintf("%g routes from trick.surf. !tricks [search], !trick <id or slug>, !route, !pb, !fav, !r, !trick off.", tr_count));
+	else Trick_Log(p, "Starter set only. Join Trick Surf for the full catalogue. !route, !r, !trick off.");
+	Trick_Log(p, "!ttop shows lobby records. !tline, !twatch or !tghost: fastest by default, or add pb / off.");
+	Trick_Log(p, "!startpos on a trick's start keeps that spot for retries; a save made there does too.");
+	Trick_Log(p, sprintf("Unranked practice. !trick for %s%s", Trick_Name(tr_drill), !strcmp(mapname, TRICK_JUNGLE) ? ", !fish for Fish (19 steps)." : "."));
+	Trick_Tell(p, "Stage wheel key (B): choose a trick.  Reset (R): retry.  Tab: overview.  Chat words are in the console.");
+};
+
+float(float k) Trick_Model = { return stof(substring(tr_brush[k].model, 1, -1)); };
+
+// Distinct catalogue routes this owner has finished on this map, and per tier.
+float tr_donetier[10];
+float(entity p) Trick_Done =
+{
+	local float s, i, n, r;
+	local float *row;
+	for (i = 0; i < 10; ++i) tr_donetier[i] = 0;
+	s = TrStats_Cache(p);
+	if (!s) return 0;
+	n = 0;
+	for (i = 0; i < trst_n[s]; ++i)
+	{
+		row = &trst_data[s][i * TRST_STRIDE];
+		if (row[3] <= 0 || row[0] == TR_DRILL) continue;
+		r = hash_get(tr_ids, sprintf("%.0f", row[0]), 0, EV_FLOAT);
+		if (!r) continue;
+		++n;
+		if (tr_tier[r] >= 1 && tr_tier[r] <= 9) tr_donetier[tr_tier[r]] += 1;
+	}
+	return n;
+};
+
+// Everyone's TAB row: route id, cleared, steps, phase, routes done, title.
+void(entity p) Trick_Publish =
+{
+	local float r;
+	local string v;
+	r = p.trick_goal;
+	p.trick_pubat = time + 2;
+	if (r) v = sprintf("%.0f %g %g %g %g %s", tr_id[r], p.trick_next, Trick_Length(r), p.trick_phase, Trick_Done(p), substring(bufstr_get(tr_title, r), 0, 40));
+	else v = sprintf("0 0 0 0 %g", Trick_Done(p));
+	if (strcmp(infokey(p, "*trk"), v)) forceinfokey(p, "*trk", v);
 };
 
 float(entity p) Trick_Ms =
@@ -215,28 +275,202 @@ float(entity p) Trick_Ms =
 
 void(entity p) Trick_Hud =
 {
-	local float r, n, k, after;
+	local float r, n, k, after, model;
 	local vector c, halfsize, preview, extent;
 	local entity brush;
 	r = p.trick_goal;
+	Trick_Publish(p);
 	if (!r) { stuffcmd(p, "wos_trhud 0 0 0 0 0 0 0 0 0 0 None None 0\n"); return; }
 	n = Trick_Length(r);
 	k = Trick_Gate(r, min(n - 1, p.trick_next)); c = Trick_Center(k);
 	// P2609: one reliable snapshot per transition, no streamed entities or per-frame queries.
 	// These are brush bounds for guidance; only actual engine contacts advance a step.
 	brush = tr_brush[k]; halfsize = (brush.absmax - brush.absmin) * 0.5;
-	preview = extent = '0 0 0';
+	preview = extent = '0 0 0'; model = 0;
 	if (p.trick_next + 1 < n && p.trick_phase <= TR_RUN)
 	{
 		after = Trick_Gate(r, p.trick_next + 1);
 		brush = tr_brush[after]; preview = Trick_Center(after);
 		extent = (brush.absmax - brush.absmin) * 0.5;
+		model = Trick_Model(after);
 	}
+	// P2618: the two inline model numbers let the client draw the brushes' own faces.
 	stuffcmd(p, strcat(sprintf("wos_trhud %.0f %g %g %g %g %.0f %g ",
 		tr_id[r], p.trick_next, n, tr_tier[r], tr_cap[r], Trick_Ms(p), p.trick_phase),
 		sprintf("%.1f %.1f %.1f %s %s %.0f ", c_x, c_y, c_z, bufstr_get(tr_title, r), bufstr_get(tr_label, k), TrStats_Time(p, tr_id[r])),
 		sprintf("%.1f %.1f %.1f ", halfsize_x, halfsize_y, halfsize_z),
-		sprintf("%.1f %.1f %.1f %.1f %.1f %.1f\n", preview_x, preview_y, preview_z, extent_x, extent_y, extent_z)));
+		sprintf("%.1f %.1f %.1f %.1f %.1f %.1f ", preview_x, preview_y, preview_z, extent_x, extent_y, extent_z),
+		sprintf("%.0f %.0f\n", Trick_Model(k), model)));
+};
+
+// P2618: every step's inline model and world centre (VBSP gives each trigger an origin, so the
+// client's faces are model-local), for the start's see-through view. Once per newly picked route.
+void(entity p) Trick_SendRoute =
+{
+	local float r, i, n, k;
+	local vector c;
+	r = p.trick_goal;
+	if (!r || p.trick_routesent == tr_id[r]) return;
+	p.trick_routesent = tr_id[r];
+	n = Trick_Length(r);
+	for (i = 0; i < n; ++i)
+	{
+		k = Trick_Gate(r, i); c = Trick_Center(k);
+		stuffcmd(p, sprintf("wos_trroute %.0f %g %g %.0f %.1f %.1f %.1f\n", tr_id[r], i, n, Trick_Model(k), c_x, c_y, c_z));
+	}
+};
+
+// The step names for TAB's route list, once per pick and only when asked.
+void(entity p) Trick_SendSteps =
+{
+	local float r, i, n;
+	r = p.trick_goal;
+	if (!r || p.trick_stepsfor == tr_id[r]) return;
+	p.trick_stepsfor = tr_id[r];
+	n = Trick_Length(r);
+	for (i = 0; i < n; ++i)
+		stuffcmd(p, sprintf("wos_trstep %.0f %g %s\n", tr_id[r], i + 1, bufstr_get(tr_label, Trick_Gate(r, i))));
+};
+
+// QC has no short-circuit, so callers keep trace inputs valid. Touching: inside, or within 2 units above.
+float(entity p, entity t, vector at) Trick_Touching =
+{
+	local int mask;
+	local entity saved;
+	local float ok;
+	if (!t) return FALSE;
+	mask = p.hitcontentsmaski; saved = other;
+	other = t; p.hitcontentsmaski = -1i;
+	tracebox(at, p.mins, p.maxs, at - '0 0 2', MOVE_OTHERONLY, p);
+	ok = (trace_startsolid || trace_fraction < 1);
+	p.hitcontentsmaski = mask; other = saved;
+	return ok;
+};
+
+float *(entity p, float i) Trick_Mark =
+{
+	local float slot;
+	slot = num_for_edict(p);
+	if (!tr_marks || slot < 1 || slot > FS_MAXPLAYERS || i < 0 || i >= TRM_N) return 0;
+	return &tr_marks[(slot * TRM_N + i) * TRM_STRIDE];
+};
+
+// The mark for this route's start brush; one saved for this very route wins.
+float(entity p, float r) Trick_MarkFind =
+{
+	local float i, k, best;
+	local float *m;
+	k = Trick_Gate(r, 0); best = -1;
+	for (i = 0; i < TRM_N; ++i)
+	{
+		m = Trick_Mark(p, i);
+		if (!m) return -1;
+		if (!m[7] || m[0] != k) continue;
+		if (m[1] == tr_id[r]) return i;
+		if (best < 0) best = i;
+	}
+	return best;
+};
+
+void(entity p) Trick_MarkForget =
+{
+	local float i;
+	local float *m;
+	for (i = 0; i < TRM_N; ++i)
+	{
+		m = Trick_Mark(p, i);
+		if (m) memfill8((__variant *)m, 0i, (int)(TRM_STRIDE * 4));
+	}
+	p.trick_markring = 0;
+};
+
+// Only on the selected route's own start brush, standing clear, at normal movement.
+float(entity p, float quiet) Trick_MarkSet =
+{
+	local float r, k, i, at;
+	local float *m;
+	r = p.trick_goal;
+	if (!r)
+	{
+		if (!quiet) Trick_Tell(p, "Choose a trick first, then stand on its start to save the spot.");
+		return FALSE;
+	}
+	k = Trick_Gate(r, 0);
+	if (p.movetype != MOVETYPE_WALK || p.health <= 0 || p.rec_wt_hold || p.rec_gh_on || p.rec_sl_hold || p.run_pmhold)
+	{
+		if (!quiet) Trick_Tell(p, "Return to normal movement to save a start spot.");
+		return FALSE;
+	}
+	if (!Trick_Touching(p, tr_brush[k], p.origin))
+	{
+		if (!quiet) Trick_Tell(p, sprintf("Stand on the start (%s) to save the spot.", Trick_Label(k)));
+		return FALSE;
+	}
+	tracebox(p.origin, p.mins, p.maxs, p.origin, MOVE_NOMONSTERS, p);
+	if (trace_startsolid || trace_allsolid)
+	{
+		if (!quiet) Trick_Tell(p, "Need standing room here.");
+		return FALSE;
+	}
+	at = -1;
+	for (i = 0; i < TRM_N; ++i)
+	{
+		m = Trick_Mark(p, i);
+		if (!m) return FALSE;
+		if (m[7] && m[0] == k) { at = i; break; }
+		if (at < 0 && !m[7]) at = i;
+	}
+	if (at < 0) { at = p.trick_markring; p.trick_markring = (p.trick_markring + 1) % TRM_N; }
+	m = Trick_Mark(p, at);
+	m[0] = k; m[1] = tr_id[r];
+	m[2] = p.origin_x; m[3] = p.origin_y; m[4] = p.origin_z;
+	m[5] = p.v_angle_x; m[6] = p.v_angle_y; m[7] = 1;
+	Trick_Tell(p, sprintf("Start spot saved on %s. Retry returns here.", Trick_Label(k)));
+	stuffcmd(p, "wos_trmark 1\n");
+	return TRUE;
+};
+
+void(entity p, string action) Trick_MarkCommand =
+{
+	local float i, n, r;
+	local float *m;
+	r = p.trick_goal;
+	if (!strlen(action) || !strcmp(action, "set")) { Trick_MarkSet(p, FALSE); return; }
+	if (!strcmp(action, "clear"))
+	{
+		i = r ? Trick_MarkFind(p, r) : -1;
+		if (i >= 0)
+		{
+			m = Trick_Mark(p, i);
+			memfill8((__variant *)m, 0i, (int)(TRM_STRIDE * 4));
+			Trick_Tell(p, "Start spot cleared. Retry uses the automatic spot.");
+		}
+		else Trick_Tell(p, "No saved start spot for this trick.");
+		stuffcmd(p, "wos_trmark 0\n");
+		return;
+	}
+	if (!strcmp(action, "status"))
+	{
+		n = 0;
+		for (i = 0; i < TRM_N; ++i)
+		{
+			m = Trick_Mark(p, i);
+			if (!m) break;
+			if (!m[7]) continue;
+			++n;
+			Trick_Log(p, sprintf("start spot on %s at %v", Trick_Label(m[0]), [m[2], m[3], m[4]]));
+		}
+		Trick_Tell(p, n ? sprintf("%g saved start %s (listed in the console).", n, n == 1 ? "spot" : "spots") : "No saved start spots on this map.");
+		return;
+	}
+	Trick_Tell(p, "!startpos [set|clear|status]");
+};
+
+// A save made on the start before leaving it keeps that spot for retries.
+void(entity p) Trick_SaveMark =
+{
+	if (!trick_live || !p.trick_goal || p.trick_exit || p.trick_phase != TR_WAIT || p.rec_sl_hold) return;
+	if (Trick_Touching(p, tr_brush[Trick_Gate(p.trick_goal, 0)], p.origin)) Trick_MarkSet(p, TRUE);
 };
 
 #include "sv_trickline.qc"
@@ -251,12 +485,14 @@ void(entity p) Trick_Reset =
 		Trick_Hud(p);
 	}
 	p.trick_goal = p.trick_phase = p.trick_nhit = p.trick_retry = 0;
+	p.trick_routesent = 0;          // the client drops its copy with the HUD (TrickUI_Clear)
+	Trick_Publish(p);
 };
 
 void(entity p, string reason) Trick_Stop =
 {
 	p.trick_phase = TR_FAIL; p.trick_nhit = 0;
-	Trick_Tell(p, strcat(reason, "  !r to retry."));
+	Trick_Tell(p, reason);
 	Trick_Hud(p);
 };
 
@@ -292,14 +528,40 @@ void(entity p, entity t) Trick_Touch =
 	++p.trick_nhit;
 };
 
+// P2618: before the launch a save-lock, noclip, death or teleport only re-arms the start.
+// The cleared contact history lets a body already on the start enter it again.
+void(entity p) Trick_Rearm =
+{
+	local float slot;
+	slot = num_for_edict(p);
+	if (slot < 1 || slot > FS_MAXPLAYERS) return;
+	p.trick_warps = p.btl_warps;
+	p.trick_nhit = p.trick_launch = 0;
+	p.trick_lasttick = -1; p.trick_serial = 1;
+	memfill8((__variant *)&tr_previous[slot * (trick_n + 1)], 0i, (int)(trick_n + 1) * sizeof(float));
+	if (p.trick_next) { p.trick_next = 0; Trick_Hud(p); }
+};
+
+void(entity p, float r, float ms, float speed, float pb) Trick_Feed =
+{
+	local float i;
+	i = tr_feednext;
+	if (strlen(tr_feedname[i])) strunzone(tr_feedname[i]);
+	tr_feedname[i] = strzone(TrLine_Name(p));
+	tr_feedroute[i] = r; tr_feedms[i] = ms; tr_feedflags[i] = pb ? 1 : 0; tr_feedat[i] = time; tr_feedwho[i] = p;
+	tr_feednext = (i + 1) % TRF_N; tr_feedcount = min(TRF_N, tr_feedcount + 1);
+};
+
 void(entity p) Trick_Command =
 {
 	local float r, i, k, expected, first, active, wrong, entered, n, slot, ms, speed, best, now;
 	local vector v;
 	r = p.trick_goal;
+	if (time >= p.trick_pubat) Trick_Publish(p);
 	if (!r || p.trick_phase >= TR_FAIL || p.trl_play) return;
 	if (p.movetype != MOVETYPE_WALK || p.health <= 0 || p.run_pmhold || p.rec_sl_hold || p.rec_wt_hold || p.rec_gh_on || p.btl_warps != p.trick_warps)
 	{
+		if (!p.trick_exit && p.trick_phase == TR_WAIT) { Trick_Rearm(p); return; }
 		Trick_Stop(p, "Attempt interrupted."); return;
 	}
 	if (p.run_movetickrate && p.trick_lasttick == p.run_movetick) return;
@@ -347,7 +609,7 @@ void(entity p) Trick_Command =
 	if (p.trick_next < n)
 	{
 		if (p.trick_exit) TrLine_Sample(p, Trick_Ms(p), TRUE);
-		Trick_Tell(p, sprintf("%s %g/%g  Next: %s", Trick_Name(r), p.trick_next, n, Trick_Label(Trick_Gate(r, p.trick_next))));
+		Trick_Log(p, sprintf("%s %g/%g  Next: %s", Trick_Name(r), p.trick_next, n, Trick_Label(Trick_Gate(r, p.trick_next))));
 		Trick_Hud(p); return;
 	}
 	ms = Trick_Ms(p);
@@ -357,9 +619,10 @@ void(entity p) Trick_Command =
 	{
 		best = TrStats_Time(p, tr_id[r]);
 		TrStats_Finish(p, tr_id[r], ms, speed);
-		Trick_Tell(p, sprintf("%s complete! %.3fs, %.0f u/s%s.  !r to retry.", Trick_Name(r), ms * 0.001, speed, (!best || ms < best) ? "  Personal best" : ""));
+		Trick_Feed(p, r, ms, speed, !best || ms < best);
+		Trick_Tell(p, sprintf("%s complete! %.3fs, %.0f u/s.%s", Trick_Name(r), ms * 0.001, speed, (!best || ms < best) ? "  Personal best!" : ""));
 	}
-	else Trick_Tell(p, sprintf("%s practice complete! %g/%g in %.3fs.  !r to retry.", Trick_Name(r), n, n, ms * 0.001));
+	else Trick_Tell(p, sprintf("%s warm-up complete! %g/%g in %.3fs.", Trick_Name(r), n, n, ms * 0.001));
 	Trick_Hud(p);
 	TrLine_Finish(p, ms, speed);
 };

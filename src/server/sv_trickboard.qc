@@ -67,7 +67,11 @@ float(string path, float id, float *rows, float recover) TrBoard_Load =
 	if (status) return -1;
 	prev = strcat(path, ".prev");
 	status = FS_WritePathStatus(prev);
-	if (!status) return 0;
+	if (!status)
+	{
+		prev = Trick_LegacyPath(path);  // P2618, as TrLine_Load
+		return strlen(prev) ? max(0, TrBoard_Read(prev, id, rows)) : 0;
+	}
 	if (status != 1) return -1;
 	n = TrBoard_Read(prev, id, rows);
 	if (n > 0 && recover)
@@ -199,7 +203,7 @@ void(entity p, float id, float ms, float speed) TrBoard_Finish =
 	ok = (n >= 0);
 	if (ok)
 	{
-		existing = (n > 0);
+		existing = (FS_WritePathStatus(path) == 1);
 		for (i = 0; i < n; ++i)
 			if (!strcmp((string)&rows[i * TRB_WORDS + 4], owner)) break;
 		r = &rows[i * TRB_WORDS];
@@ -263,5 +267,35 @@ void(entity p, float id, float sort, float page) TrBoard_Show =
 		}
 		buf_del(order);
 	}
+	if (rows) memfree(rows);
+};
+
+// P2618: TAB's three fastest and this player's own place, from the same verified table.
+void(entity p, float id, float count) TrBoard_Top =
+{
+	local string root, owner;
+	local float i, n, mine;
+	local float *rows;
+	local float *r;
+	local strbuf order;
+	if (!TrStats_Id(id)) return;
+	root = TrLine_Root(id);
+	rows = (float *)memalloc(TRB_ROWS * TRB_BYTES);
+	n = mine = 0;
+	if (rows && strlen(root) && FS_StreamFiles() && checkbuiltin(digest_ptr))
+		n = max(0, TrBoard_Load(strcat(root, "board.bin"), id, rows, FALSE));
+	if (n)
+	{
+		owner = TrLine_Owner(p);
+		order = TrBoard_Order(rows, n, 0);
+		for (i = 0; i < n; ++i)
+		{
+			r = &rows[TrBoard_Index(order, i, 0) * TRB_WORDS];
+			if (!mine && !strcmp((string)&r[4], owner)) mine = i + 1;
+			if (i < count) stuffcmd(p, sprintf("wos_trtop %.0f %g %s %.0f %.0f\n", id, i + 1, (string)&r[13], r[0], r[2]));
+		}
+		buf_del(order);
+	}
+	stuffcmd(p, sprintf("wos_trtopn %.0f %g %g\n", id, n, mine));
 	if (rows) memfree(rows);
 };

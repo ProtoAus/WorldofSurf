@@ -5,6 +5,7 @@
 # P2621: bat/stick swings meet the crosshair line, touch the world once and each button/breakable once (buttons beside walls), sample every 4 units, a thicker shaft (shared Stick_Reach), a hitbox fan between frames, bat ragdolls, lap pose when dizzy, Bomb Surf miss recovery blocks swings (server and client QC; no engine pin, protocol or qcbuild change).
 # P2620: chat commands without a prefix and the bat/stick/lance/gun chat words (server and client QC; no engine pin, protocol or qcbuild change).
 # P2619: Battle/Bomb Surf: second greatriver jail door gone, no swing on respawn or a spectator camera change, an emptied battle lobby starts at 0-0 and reloads, ragdolls cleared each round, no blood/oil/scorch decals on sky (server and client QC; no engine pin, protocol or qcbuild change).
+# P2618: Trick Surf brush-shaped zones, see-through route on the start, start spots, Tab overview, HUD notes, one lobby room, 100 Hz map rules (server/client/menu QC + cfg/maps; no engine pin, protocol or qcbuild change).
 # P2617: keep map catalogue refreshes out of play (menu QC only; same engine and qcbuild).
 # P2616: shared replay bar and Trick Surf HUD (client QC only, same engine and qcbuild).
 # P2615: faster demo overlay and jump to play/pause (client QC only, same engine and qcbuild).

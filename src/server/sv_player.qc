@@ -469,6 +469,7 @@ void() ClientDisconnect =
 {
 	TrLine_Free(self);
 	TrStats_Forget(self);
+	Trick_MarkForget(self);
 	ZoneWire_Disconnect(self);
 	Battle_Disconnect(self);            // P2467: a ball in the air falls
 	PG_Leave(self);                     // P2466: the own pair and every share either way
@@ -610,6 +611,7 @@ void() SpectatorDisconnect =
 {
 	TrLine_Free(self);
 	TrStats_Forget(self);
+	Trick_MarkForget(self);
 	ZoneWire_Disconnect(self);
 	SV_TASShareCancel(self);
 	SV_SourcePhaseClear(self);

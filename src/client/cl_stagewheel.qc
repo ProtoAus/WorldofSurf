@@ -63,6 +63,12 @@ float() SW_Command =
 	if (argv(0) != "+stagewheel" && argv(0) != "-stagewheel") return FALSE;
 	// Like +sl_hold, pair by the engine's key number. A bind written in Settings
 	// is not cmdlevel_local, even when it was the player's own key press.
+	// P2618: a Trick Surf map has no stages; its key opens the trick browser instead.
+	if (strlen(serverkey("fs_tricks")) && !strncmp(serverkey("map"), "surf_trick_", 11))
+	{
+		if (argv(0) == "+stagewheel") localcmd("tricks\n");
+		return TRUE;
+	}
 	if (argv(0) == "+stagewheel")
 	{
 		if (sw_open) return TRUE;

@@ -90,12 +90,27 @@ float(entity p, entity t, vector at) Trick_CheckStart =
 
 float(entity p, float r) Trick_Place =
 {
-	local float k, next, i, j, found;
+	local float k, next, i, j, found, mi, own, marked;
 	local vector center, size, dest, ang, off, delta;
 	local entity t;
+	local float *m;
 	k = Trick_Gate(r, 0); t = tr_brush[k];
-	next = k; found = FALSE; dest = '0 0 0';
-	if (r == tr_drill || tr_id[r] == 16243)
+	next = k; found = own = marked = FALSE; dest = ang = '0 0 0';
+	// P2618: a spot saved on this start (!startpos, or a save made there) beats the automatic one.
+	mi = Trick_MarkFind(p, r);
+	if (mi >= 0)
+	{
+		m = Trick_Mark(p, mi);
+		dest = [m[2], m[3], m[4]];
+		tracebox(dest, p.mins, p.maxs, dest, MOVE_NOMONSTERS, p);
+		if (!trace_startsolid && !trace_allsolid && Trick_Touching(p, t, dest))
+		{
+			found = marked = TRUE;
+			if (m[1] == tr_id[r]) { own = TRUE; ang = [m[5], m[6], 0]; }
+		}
+	}
+	if (marked) {}
+	else if (r == tr_drill || tr_id[r] == 16243)
 	{
 		dest = tr_from; ang = tr_aim;
 		tracebox(dest, p.mins, p.maxs, dest, MOVE_NOMONSTERS, p);
@@ -119,6 +134,9 @@ float(entity p, float r) Trick_Place =
 			}
 		}
 		if (!found) return FALSE;
+	}
+	if (!own && (marked || (r != tr_drill && tr_id[r] != 16243)))
+	{
 		for (i = 1; i < Trick_Length(r); ++i)
 		{
 			next = Trick_Gate(r, i);
@@ -154,19 +172,21 @@ void(float r) Trick_Pick =
 	self.trick_next = self.trick_exit = self.trick_nhit = self.trick_launch = 0;
 	self.trick_phase = TR_WAIT;
 	self.trick_lasttick = -1; self.trick_warps = self.btl_warps;
-	self.trick_serial = 1;
+	self.trick_serial = 1; self.trick_stepsfor = 0;
 	memfill8((__variant *)&tr_previous[slot * (trick_n + 1)], 0i, (int)(trick_n + 1) * sizeof(float));
 	start = Trick_Gate(r, 0); cap = tr_cap[r];
 	note = cap >= 0 ? sprintf("  |  cap %g u/s", cap) : "";
-	Trick_Tell(self, sprintf("%s practice: start on %s", Trick_Name(r), Trick_Label(start)));
-	if (r != tr_drill) Trick_Tell(self, sprintf("#%.0f  T%g by %s  |  %g steps%s  |  !route", tr_id[r], tr_tier[r], bufstr_get(tr_author, r), Trick_Length(r), note));
+	Trick_Log(self, sprintf("%s practice: start on %s", Trick_Name(r), Trick_Label(start)));
+	if (r != tr_drill) Trick_Log(self, sprintf("#%.0f  T%g by %s  |  %g steps%s", tr_id[r], tr_tier[r], bufstr_get(tr_author, r), Trick_Length(r), note));
 	if (!found) Trick_Tell(self, "No clear start found. Approach the marked surface to begin.");
+	Trick_SendRoute(self);
+	stuffcmd(self, sprintf("wos_trmark %g\n", Trick_MarkFind(self, r) >= 0));
 	Trick_Hud(self); // The client requests the line once it has applied this HUD.
 };
 
 void() Trick_Off =
 {
-	Trick_Reset(self); Trick_Tell(self, "Free surf.");
+	Trick_Reset(self); Trick_Tell(self, "Free surf. Stage wheel key (B) or !tricks to choose again.");
 };
 
 void(float r) Trick_Favourite =
@@ -186,8 +206,42 @@ void(float first) Trick_Route =
 	n = Trick_Length(r);
 	if (!(first >= 1 && first <= n)) first = min(self.trick_next + 1, n);
 	for (i = floor(first) - 1; i < min(n, first + 5); ++i)
-		Trick_Tell(self, sprintf("%s%g/%g  %s", i == self.trick_next ? "> " : "", i + 1, n, Trick_Label(Trick_Gate(r, i))));
-	if (i < n) Trick_Tell(self, sprintf("!route %g for more", i + 1));
+		Trick_Log(self, sprintf("%s%g/%g  %s", i == self.trick_next ? "> " : "", i + 1, n, Trick_Label(Trick_Gate(r, i))));
+	if (i < n) Trick_Log(self, sprintf("!route %g for more", i + 1));
+	Trick_Tell(self, sprintf("Steps %g-%g are in the console. Hold Tab for the whole route.", floor(first), i));
+};
+
+// P2618: TAB's overview. Progress per tier, the current route's standing, the lobby's last finishes.
+void(entity p) Trick_Tab =
+{
+	local float done, i, j, at, r, favs, s;
+	local string tiers;
+	local float *row;
+	if (time < p.trick_tabat) return;
+	p.trick_tabat = time + 0.9;
+	done = Trick_Done(p);
+	favs = 0; s = TrStats_Cache(p);
+	if (s)
+	for (i = 0; i < trst_n[s]; ++i)
+	{
+		row = &trst_data[s][i * TRST_STRIDE];
+		if (row[4]) ++favs;
+	}
+	tiers = "";
+	for (i = 1; i <= 9; ++i) tiers = strcat(tiers, sprintf(" %g %g", tr_donetier[i], tr_tiers[i]));
+	stuffcmd(p, sprintf("wos_trsum %g %g %g %g%s\n", tr_count, done, favs, tr_feedcount, tiers));
+	for (j = 0; j < tr_feedcount; ++j)
+	{
+		at = (tr_feednext - 1 - j + TRF_N) % TRF_N;
+		r = tr_feedroute[at];
+		stuffcmd(p, sprintf("wos_trfeed %g %.0f %g %.0f %s %s\n", j + 1, time - tr_feedat[at], tr_feedflags[at], tr_feedms[at],
+			tr_feedname[at], substring(bufstr_get(tr_title, r), 0, 40)));
+	}
+	r = p.trick_goal;
+	if (!r) return;
+	stuffcmd(p, sprintf("wos_trcur %.0f %.0f %g %.0f\n", tr_id[r], TrStats_Time(p, tr_id[r]), TrStats_Count(p, tr_id[r]), TrStats_Speed(p, tr_id[r])));
+	if (r != tr_drill) TrBoard_Top(p, tr_id[r], 3);
+	Trick_SendSteps(p);
 };
 
 float(string c, float argc) Trick_Request =
@@ -198,6 +252,11 @@ float(string c, float argc) Trick_Request =
 	if (!strcmp(c, "trfav") && argc == 2) { Trick_Favourite(Trick_Find(argv(1))); return TRUE; }
 	if (!strcmp(c, "trretry") && argc == 1) { Trick_Pick(self.trick_goal); return TRUE; }
 	if (!strcmp(c, "troff") && argc == 1) { Trick_Off(); return TRUE; }
+	if (!strcmp(c, "trtab") && argc == 1) { Trick_Tab(self); return TRUE; }
+	if (!strcmp(c, "trrandom") && argc == 1) { Trick_Pick(tr_count ? min(tr_count, 1 + floor(random() * tr_count)) : tr_drill); return TRUE; }
+	if (!strcmp(c, "trstart") && argc == 2) { Trick_MarkCommand(self, strcmp(argv(1), "clear") ? "set" : "clear"); return TRUE; }
+	// P2618: the race commands' names on a trick map act on this route's start brush.
+	if (!strcmp(c, "startmark") || !strcmp(c, "mom_start_mark_set")) { Trick_MarkCommand(self, argv(1)); return TRUE; }
 	return FALSE;
 };
 
@@ -217,6 +276,13 @@ float(string w, string tail) Trick_Chat =
 		return TRUE;
 	}
 	if (!strcmp(w, "!r") && r && !strlen(tail)) { Trick_Pick(r); return TRUE; }
+	if (!strcmp(w, "!startpos") || !strcmp(w, "!startmark") || !strcmp(w, "!setstart"))
+	{
+		if (time < self.trick_queryat) return TRUE;
+		self.trick_queryat = time + 0.25;
+		Trick_MarkCommand(self, strtrim(tail));
+		return TRUE;
+	}
 	if (!strcmp(w, "!tricks"))
 	{
 		q = strreplace(" ", "-", strtrim(tail));

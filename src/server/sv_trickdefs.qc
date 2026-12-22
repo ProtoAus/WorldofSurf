@@ -5,6 +5,7 @@ float trick_n, trick_live;
 .float trick_start, trick_exit, trick_launch, trick_phase;
 .float trick_pageat, trick_favat, trick_queryat, trick_serial;
 .float trick_nhit, trick_started, trick_lasttick;
+.float trick_markring, trick_tabat, trick_stepsfor, trick_pubat, trick_routesent;   // P2618
 void(entity t) Trick_Bind;
 void() Trick_Ready;
 void(entity p, entity t) Trick_Touch;
@@ -14,3 +15,5 @@ void(entity p) TrStats_Forget;
 void(entity p) TrLine_Free;
 void(entity p) TrLine_Pump;
 void(entity p) Trick_Reset;
+void(entity p) Trick_SaveMark;    // P2618: sv_saveloc.qc, a save on the start brush
+void(entity p) Trick_MarkForget;

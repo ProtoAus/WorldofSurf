@@ -2858,7 +2858,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		SaveLoc_Draw(scr);
 		Vote_Draw(scr);                 // Patch 372: over saveloc and the chatbox
 		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
-		if (trui_state && notmenu && !cleanview && !worldonly && !hud_external_view) TrickUI_Hud(scr);
+		if ((trui_state || trui_note != "" || TrickUI_Live()) && notmenu && !cleanview && !worldonly && !hud_external_view) TrickUI_Hud(scr);   // P2618: also the idle card
 		Battle_Hud(scr);                // P2467
 		HB_Hud(scr);                    // P2495
 		Share_Draw(scr);                // Patch 777

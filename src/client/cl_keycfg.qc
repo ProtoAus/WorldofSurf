@@ -62,7 +62,7 @@ string(float n) KC_HintLabel =
 	if (n == 3) return "Player";
 	if (n == 4) return "Noclip";
 	if (n == 5) return "Rewind";
-	if (n == 6) return "Stages";
+	if (n == 6) return (strlen(serverkey("fs_tricks")) && !strncmp(serverkey("map"), "surf_trick_", 11)) ? "Tricks" : "Stages";   // P2618
 	return "Keys";
 };
 

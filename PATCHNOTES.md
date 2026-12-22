@@ -58,6 +58,15 @@
 - Ragdolls and their marks are cleared at the start of every round.
 - Blood, oil and scorch marks no longer appear on the sky.
 
+### P2618 Trick Surf: real zone shapes, 100 tick, start spots and a Tab overview
+
+- Trick zones follow each trigger's real shape, ramps and beams included, instead of a big box. On the start, the rest of the route shows through walls and pulses in order, with step numbers.
+- Trick Surf maps run at 100 tick, like the trick.surf servers.
+- Type !startpos on a trick's start, or make a save there, and Retry puts you back on that spot. A save-lock load or teleport before you leave the start restarts the attempt instead of failing it.
+- Hold Tab for a Trick Surf overview: everyone's current trick, your progress per tier, the lobby's fastest times and steps for your trick, and recent finishes.
+- Trick Surf messages appear under the trick panel instead of in chat. The stage wheel key (B) opens the trick list, which gains a Random button. Chat commands still work.
+- Records and progress are shared by every lobby running the map. The trick names on the map cards use the menu's own font size.
+
 ## 0.2.5 2026-12-22
 
 ### P2617 Map list refreshes wait for the menu

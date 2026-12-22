@@ -5,10 +5,20 @@
 #define TRUI_RUNNING 2
 #define TRUI_FAILED 3
 #define TRUI_COMPLETE 4
+#define TRG_GOAL '1 0.74 0.12'
+#define TRG_LATER '0.26 0.79 1'
+#define TRG_HIT '0.22 1 0.47'
 float trui_state, trui_done, trui_total, trui_tier, trui_cap, trui_elapsed, trui_stamp, trui_pb;
 vector trui_goal, trui_half, trui_preview, trui_previewhalf;
 vector trui_hit, trui_hithalf;
 float trui_hituntil, trui_route;
+float trui_goalmodel, trui_prevmodel, trui_hitmodel;   // P2618: inline model numbers, 0 = box only
+float trui_routeid, trui_marked;
+#define TRUI_STEPS 64
+float trui_rn, trui_rmodel[TRUI_STEPS];               // the picked route's inline models and centres
+vector trui_rcentre[TRUI_STEPS];
+string trui_note;                                     // P2618: the server's last Trick Surf message
+float trui_noteat;
 string trui_title, trui_target;
 float trui_open, trui_page, trui_pages, trui_count, trui_rows, trui_selected, trui_keys;
 string trui_query;
@@ -30,12 +40,28 @@ void() TrickUI_Init =
 	registercommand("wos_traction"); registercommand("wos_trmissing"); registercommand("wos_trnew");
 	registercommand("wos_trboard"); registercommand("wos_trrank"); registercommand("wos_trview");
 	registercommand("trcam"); registercommand("trpause"); registercommand("trstop");
+	registercommand("wos_trnote"); registercommand("wos_trroute"); registercommand("wos_trmark");
+	registercommand("wos_trsum"); registercommand("wos_trfeed"); registercommand("wos_trcur");
+	registercommand("wos_trtop"); registercommand("wos_trtopn"); registercommand("wos_trstep");
 	registercvar("cl_trickguide", "2", CVAR_ARCHIVE);
 };
 
 float() TrickUI_Map =
 {
 	return !strncmp(serverkey("map"), "surf_trick_", 11);
+};
+
+float() TrickUI_Live = { return TrickUI_Map() && strlen(serverkey("fs_tricks")); };
+
+// P2618: the first key bound to a command, for hints, or `fallback` when none is.
+string(string cmd, string fallback) TrickUI_Key =
+{
+	local string k;
+	local float sp;
+	k = findkeysforcommandex(cmd);
+	sp = strstrofs(k, " ", 0);
+	if (sp > 0) k = substring(k, 0, sp);
+	return strlen(k) ? strtoupper(k) : fallback;
 };
 
 void() TrickUI_Close =
@@ -50,7 +76,10 @@ void() TrickUI_Clear =
 {
 	TrickUI_Close();
 	TrPlay_Reset();
-	trui_state = trui_keys = trui_hituntil = 0;
+	trui_state = trui_keys = trui_hituntil = trui_routeid = trui_marked = trui_noteat = 0;
+	trui_goalmodel = trui_prevmodel = trui_hitmodel = trui_rn = 0;
+	if (strlen(trui_note)) strunzone(trui_note);
+	trui_note = "";
 };
 
 float() TrickUI_Busy =
@@ -116,20 +145,23 @@ void(float argc) TrickUI_HudRecord =
 		if (!VM_NumberToken(argv(i))) return;
 		if (fabs(stof(argv(i))) > 131072) return;
 	}
-	for (i = 14; i < argc; ++i)
+	for (i = 14; i < min(argc, 23); ++i)
 	{
 		if (!VM_NumberToken(argv(i)) || fabs(stof(argv(i))) > 131072) return;
 		if ((i < 17 || i > 19) && stof(argv(i)) < 0) return;
 	}
+	if (argc == 25) if (!TrickUI_Uint(23, 0, 9999) || !TrickUI_Uint(24, 0, 9999)) return;
 	done = stof(argv(2)); route = stof(argv(1));
 	if (!done || route != trui_route || !trui_state || stof(argv(7)) == TRUI_FAILED) trui_hituntil = 0;
 	else if (done == trui_done + 1)
 	{
-		trui_hit = trui_goal; trui_hithalf = trui_half;
+		trui_hit = trui_goal; trui_hithalf = trui_half; trui_hitmodel = trui_goalmodel;
 		trui_hituntil = cltime + 1.15;
 	}
 	trui_half = trui_previewhalf = '0 0 0';
-	if (argc == 23)
+	trui_goalmodel = trui_prevmodel = 0;
+	if (argc == 25) { trui_goalmodel = stof(argv(23)); trui_prevmodel = stof(argv(24)); }
+	if (argc >= 23)
 	{
 		trui_half = [stof(argv(14)), stof(argv(15)), stof(argv(16))];
 		trui_preview = [stof(argv(17)), stof(argv(18)), stof(argv(19))];
@@ -198,6 +230,51 @@ void(float page, string query) TrickUI_Request =
 
 #include "cl_trickboard.qc"
 
+// P2618: a note the HUD shows for a few seconds (the console has the server's own copy).
+float(string s) TrickUI_NoteOK =
+{
+	local float i, c;
+	if (!strlen(s) || strlen(s) > 200) return FALSE;
+	for (i = 0; i < strlen(s); ++i)
+	{
+		c = str2chr(s, i);
+		if (c < 32 || c > 126) return FALSE;
+	}
+	return TRUE;
+};
+
+void(string text) TrickUI_Note =
+{
+	if (strlen(trui_note)) strunzone(trui_note);
+	trui_note = strzone(text); trui_noteat = cltime;
+};
+
+#include "cl_tricktab.qc"
+
+float(string cmd, float argc) TrickUI_Extra =
+{
+	local float i, ok;
+	if (strcmp(cmd, "wos_trnote") && strcmp(cmd, "wos_trroute") && strcmp(cmd, "wos_trmark") && !TrTab_Owns(cmd)) return FALSE;
+	if (!TrickUI_Map()) return TRUE;
+	if (!strcmp(cmd, "wos_trnote")) { if (argc == 2 && TrickUI_NoteOK(argv(1))) TrickUI_Note(argv(1)); return TRUE; }
+	if (!strcmp(cmd, "wos_trmark")) { if (argc == 2 && TrickUI_Uint(1, 0, 1)) trui_marked = stof(argv(1)); return TRUE; }
+	if (!strcmp(cmd, "wos_trroute"))
+	{
+		if (argc != 8 || !TrickUI_Uint(1, 1, 999999) || !TrickUI_Uint(3, 2, TRUI_STEPS) || !TrickUI_Uint(2, 0, stof(argv(3)) - 1) || !TrickUI_Uint(4, 0, 9999)) return TRUE;
+		ok = TRUE;
+		for (i = 5; i <= 7; ++i) if (!VM_NumberToken(argv(i)) || fabs(stof(argv(i))) > 131072) ok = FALSE;
+		if (!ok) return TRUE;
+		i = stof(argv(2));
+		if (!i) { trui_routeid = stof(argv(1)); trui_rn = 0; }
+		if (trui_routeid != stof(argv(1)) || i != trui_rn) return TRUE;
+		trui_rmodel[i] = stof(argv(4)); trui_rcentre[i] = [stof(argv(5)), stof(argv(6)), stof(argv(7))];
+		trui_rn = i + 1;
+		return TRUE;
+	}
+	TrTab_Command(cmd, argc);
+	return TRUE;
+};
+
 float(float argc) TrickUI_Command =
 {
 	local string cmd;
@@ -213,6 +290,7 @@ float(float argc) TrickUI_Command =
 		return TRUE;
 	}
 	if (TrUI_LineCommand(cmd, argc)) return TRUE;
+	if (TrickUI_Extra(cmd, argc)) return TRUE;
 	if (strcmp(cmd, "tricks") && strcmp(cmd, "wos_trhud") && strcmp(cmd, "wos_trlist") && strcmp(cmd, "wos_trrow")) return FALSE;
 	if (!TrickUI_Map()) return TRUE;
 	if (!strcmp(cmd, "tricks"))
@@ -221,7 +299,7 @@ float(float argc) TrickUI_Command =
 		if (argc == 2) TrickUI_Request(1, strtolower(argv(1)));
 		else if (trui_open) TrickUI_Close(); else TrickUI_Request(1, "all");
 	}
-	else if (!strcmp(cmd, "wos_trhud") && (argc == 14 || argc == 23)) TrickUI_HudRecord(argc);
+	else if (!strcmp(cmd, "wos_trhud") && (argc == 14 || argc == 23 || argc == 25)) TrickUI_HudRecord(argc);
 	else if (!strcmp(cmd, "wos_trlist") && argc == 5) TrickUI_ListRecord();
 	else if (!strcmp(cmd, "wos_trrow") && argc == 9) TrickUI_RowRecord();
 	return TRUE;
@@ -335,13 +413,13 @@ float(float ev, float key, float ch, float dev) TrickUI_Input =
 void(vector scr) TrickUI_Browser =
 {
 	local vector p, at, size;
-	local float u, small, i, next, active, row, fav, page, filter, close, retry, off, guide;
+	local float u, small, i, next, active, row, fav, page, filter, close, retry, off, guide, random;
 	local string id, label;
 	if (!trui_open) return;
 	if (TrickUI_Busy()) { TrickUI_Close(); return; }
 	Font_Set(ui_font_ui);
 	u = min(bound(17, 9 * ui_cv_scale, 24), scr_x / 46, scr_y / 37);
-	small = Font_Px(0.82 * u);
+	small = Font_Px(max(0.75 * u, 11));     // P2618: UK_Scale's small size, a rung under the names
 	size = [44, 35, 0] * u;
 	p = (scr - size) * 0.5;
 	if (tl_board) { TrUI_Board(scr, p, size, u, small); return; }
@@ -351,8 +429,10 @@ void(vector scr) TrickUI_Browser =
 	UK_Text(p + '1 0.8 0' * u, u * 1.3, "Trick Surf", SUI_THEME_TEXT, 1);
 	label = sprintf("%g %s   /   Page %g of %g", trui_count, trui_count == 1 ? "trick" : "tricks", trui_page, trui_pages);
 	if (strcmp(trui_query, "all")) label = strcat(trui_query, "   /   ", label);
-	UK_TextR(p + '39.7 1.1 0' * u, small, UK_Fit(label, 27 * u, small), SUI_THEME_DIM, 1);
-	close = Gfx_Chip("trui_close", p + '41 0.5 0' * u, '2 2 0' * u, u, "X", u, FALSE, TRUE);
+	UK_TextR(p + '39.7 1.1 0' * u, small, UK_Fit(label, 21.5 * u, small), SUI_THEME_DIM, 1);
+	// P2618: chip labels at the snapped size (Gfx_Chip draws its label size as given).
+	random = Gfx_Chip("trui_random", p + '9.6 0.55 0' * u, '6.6 2 0' * u, 0.5 * u, "Random", small, FALSE, TRUE);
+	close = Gfx_Chip("trui_close", p + '41 0.5 0' * u, '2 2 0' * u, u, "X", Font_Px(u), FALSE, TRUE);
 	at = p + '1 3 0' * u;
 	UK_SegWell(at, '42 2 0' * u);
 	next = TrickUI_NextFilter();
@@ -401,12 +481,13 @@ void(vector scr) TrickUI_Browser =
 		cvar_set("cl_trickguide", guide == 2 ? "1" : (guide ? "0" : "2"));
 	retry = Gfx_Chip("trui_retry", at + '24 0 0' * u, '8.5 2.2 0' * u, 0.5 * u, "Retry (R)", small, FALSE, trui_state);
 	off = Gfx_Chip("trui_off", at + '33 0 0' * u, '9 2.2 0' * u, 0.5 * u, "Stop (O)", small, FALSE, trui_state);
-	label = "1-6: pick    Arrows: row / page    F: favourite    Esc: close    !tricks <search>";
+	label = sprintf("1-6: pick    Arrows: row / page    F: favourite    Esc: close    %s opens this    !tricks <word> searches", TrickUI_Key("+stagewheel", "B"));
 	TrUI_Controls(p + '1 29.9 0' * u, u, small);
 	UK_Text(p + '1 33 0' * u, small, UK_Fit(label, 42 * u, small), SUI_THEME_MUTED, 1);
 	sui_end();
 	Font_Reset();
 	if (close) TrickUI_Close();
+	else if (random) { localcmd("cmd trrandom\n"); TrickUI_Close(); }
 	else if (retry || off) TrickUI_End(retry);
 	else if (filter >= 0) TrickUI_Request(1, TrickUI_Filter(filter));
 	else if (page) TrickUI_Page(page);
@@ -434,15 +515,48 @@ void(vector at, float w, float u, vector col) TrickUI_Progress =
 	}
 };
 
+// P2618: the server's last note under the panel, fading after six seconds.
+void(vector at, float w, float u, float small) TrickUI_NoteStrip =
+{
+	local float a, h;
+	a = bound(0, 6.5 - (cltime - trui_noteat), 1);
+	if (a <= 0 || !strlen(trui_note)) return;
+	h = floor(small * 2.1);
+	sui_style_panel(at, [w, h], u * 0.45, 0.9 * a);
+	UK_Text([at_x + floor(u * 0.6), at_y + floor((h - small) * 0.5)], small, UK_Fit(trui_note, w - u * 1.2, small), SUI_THEME_TEXT, a);
+};
+
+// No trick chosen on a live Trick Surf map: how to start, with the keys as bound.
+void(vector scr, float u, float small) TrickUI_Idle =
+{
+	local vector p;
+	local float w, h, x;
+	w = 22 * u; h = floor(4.6 * u);
+	p = [floor(scr_x - 24.8 * u), floor(scr_y * 0.22), 0];
+	sui_style_panel(p, [w + 1.8*u, h], u*0.65, 0.9);
+	UK_Text(p + [0.9*u, 0.7*u], u, "Trick Surf", SUI_THEME_TEXT, 1);
+	UK_TextR(p + [w + 0.9*u, 0.8*u], small, sprintf("%g tricks", stof(serverkey("fs_tricks"))), SUI_THEME_DIM, 1);
+	x = p_x + w + 0.9*u;
+	x = UK_Hint(x, p_y + 2.6*u, small, "Tab", "Overview");
+	UK_Hint(x, p_y + 2.6*u, small, TrickUI_Key("+stagewheel", "B"), "Choose a trick");
+	TrickUI_NoteStrip(p + [0, h + 0.4*u], w + 1.8*u, u, small);
+};
+
 void(vector scr) TrickUI_Hud =
 {
 	local vector p, col, d, ang, at;
 	local string label, bearing, info;
-	local float u, ms, small, yaw, w, h, active, line, space;
-	if (!trui_state || trui_open || UI_CursorHeld() || Spec_Active() || rec_wt_on) return;
+	local float u, ms, small, yaw, w, h, active, line, space, x;
+	if (trui_open || UI_CursorHeld() || Spec_Active() || rec_wt_on) return;
 	Font_Set(ui_font_ui);
 	u = Font_Px(min(bound(16, ui_cv_scale * 10, 26), scr_y / 34, scr_x / 53));
 	small = Font_Px(u * 0.84);
+	if (!trui_state)
+	{
+		if (TrickUI_Live()) TrickUI_Idle(scr, u, small);
+		Font_Reset();
+		return;
+	}
 	active = (trui_state <= TRUI_RUNNING);
 	col = active ? TRG_GOAL : (trui_state == TRUI_COMPLETE ? TRG_HIT : SUI_THEME_BAD);
 	if (TrickGuide_Mode() && trui_state != TRUI_FAILED) TrickGuide_Draw(scr, u);
@@ -469,7 +583,7 @@ void(vector scr) TrickUI_Hud =
 	UK_Text(at, 1.13*u, UK_Fit(label, w - space - 0.6*u, 1.13*u), col, 1);
 	UK_TextR(at + [w, 0.1*u], u, info, SUI_THEME_TEXT, 1);
 	at_y += 1.56*u;
-	label = "!r  Retry      !tricks  Choose trick";
+	label = "";
 	if (active)
 	{
 		d = trui_goal - getproperty(VF_ORIGIN);
@@ -479,9 +593,15 @@ void(vector scr) TrickUI_Hud =
 		label = sprintf("%s  %.0f u", bearing, vlen(d));
 		if (fabs(d_z) >= 2) label = strcat(label, sprintf("     %s %.0f u", d_z > 0 ? "Up" : "Down", fabs(d_z)));
 	}
-	UK_Text(at, small, label, SUI_THEME_TEXT, 1);
+	if (strlen(label)) UK_Text(at, small, label, SUI_THEME_TEXT, 1);
+	else
+	{	// P2618: the keys as bound, not chat words
+		x = UK_Hint(at_x + w, at_y, small, "Tab", "Overview");
+		x = UK_Hint(x, at_y, small, TrickUI_Key("+stagewheel", "B"), "Tricks");
+		UK_Hint(x, at_y, small, TrickUI_Key("reset", "R"), "Retry");
+	}
 	at_y += 1.36*u;
-	UK_Text(at, small, TrickUI_Cap(trui_cap), SUI_THEME_DIM, 1);
+	UK_Text(at, small, trui_marked ? strcat(TrickUI_Cap(trui_cap), "    Your start spot") : TrickUI_Cap(trui_cap), SUI_THEME_DIM, 1);
 	UK_TextR(at + [w, 0], small, trui_tier ? TrickUI_Best(trui_pb) : "Warm-up", SUI_THEME_DIM, 1);
 	if (line)
 	{
@@ -499,5 +619,6 @@ void(vector scr) TrickUI_Hud =
 		UK_Text(at, small, UK_Fit(label, w - space - 0.6*u, small), TrPlay_Has(tl_line) ? TrPlay_Colour(tl_line) : SUI_THEME_DIM, 1);
 		UK_TextR(at + [w, 0], small, info, tl_ghost ? TrPlay_Colour(tl_ghost) : SUI_THEME_TEXT, 1);
 	}
+	TrickUI_NoteStrip(p + [0, h + 0.4*u], w + 1.8*u, u, small);
 	Font_Reset();
 };

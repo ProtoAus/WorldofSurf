@@ -96,13 +96,14 @@ string(entity p) TrLine_Name =
 
 string(float id) TrLine_Root =
 {
-	local float port;
 	local string room;
 	if (!trick_live || !TrStats_Id(id) || !FS_StreamFiles() || !checkbuiltin(digest_ptr)) return "";
-	room = "local";
-	port = cvar("sv_port");
-	if (port >= 1 && port <= 65535 && port == floor(port)) room = sprintf("p%.0f", port);
-	else if (Lobby_Active()) return "";
+	room = Trick_Room();
+	if (!strlen(room))
+	{
+		if (Lobby_Active()) return "";
+		room = "local";
+	}
 	return sprintf("data/tricklines-v1/%s/%s/%s/%.0f/", room, mapname, substring(Trick_Digest(), 0, 12), id);
 };
 
@@ -129,7 +130,12 @@ float(string path, float id, float *data) TrLine_Load =
 	if (!status)
 	{
 		prev = strcat(path, ".prev"); status = FS_WritePathStatus(prev);
-		if (!status) return 0;
+		if (!status)
+		{
+			// P2618: a port's older copy, read in place; damage there is no reason to refuse the room.
+			prev = Trick_LegacyPath(path);
+			return strlen(prev) ? max(0, TrLine_Load(prev, id, data)) : 0;
+		}
 		recover = TRUE;
 	}
 	if (status != 1) return -1;
@@ -357,7 +363,7 @@ void(entity p, float ms, float speed) TrLine_Finish =
 {
 	local float *data;
 	local float *check;
-	local float id, kind, old, installed, personal, failed;
+	local float id, kind, old, installed, personal, failed, i;
 	local string path, name;
 	local entity otherplayer;
 	id = tr_id[p.trick_goal];
@@ -383,14 +389,20 @@ void(entity p, float ms, float speed) TrLine_Finish =
 		if (old > 0 && ms >= old) continue;
 		// QC evaluates both sides of ||. A refused primary must never rotate.
 		if (old < 0) { failed = TRUE; continue; }
-		if (!TrLine_Save(path, data, check, old)) { failed = TRUE; continue; }
+		// The file itself, not `old`: a recovered or older per-port copy says nothing about this path.
+		if (!TrLine_Save(path, data, check, FS_WritePathStatus(path) == 1)) { failed = TRUE; continue; }
 		if (kind == TL_WR) installed = TRUE;
 		else personal = TRUE;
 	}
 	memfree(check);
 	if (failed) Trick_Tell(p, "Could not save a recording. Previous line preserved.");
-	if (installed) Trick_Tell(p, "New fastest line! !twatch to replay, !tghost to race, !ttop for standings.");
-	else if (personal) Trick_Tell(p, "Personal line saved. !twatch pb to replay.");
+	if (installed)
+	{
+		Trick_Tell(p, "New lobby record! Watch it or race its ghost from the trick browser.");
+		i = (tr_feednext - 1 + TRF_N) % TRF_N;
+		if (tr_feedwho[i] == p) tr_feedflags[i] = tr_feedflags[i] | 2;
+	}
+	else if (personal) Trick_Tell(p, "Personal line saved. Watch PB replays it.");
 	for (otherplayer = SV_PlNext(world); otherplayer; otherplayer = SV_PlNext(otherplayer))
 	if (otherplayer.trick_goal == p.trick_goal && otherplayer.run_inserver)
 	{

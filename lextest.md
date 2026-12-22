@@ -20,6 +20,14 @@
 - Leave an empty Battle Surf lobby and come back a minute later. It should show 0 - 0 on a freshly loaded map.
 - Knock someone into the sky or a skybox wall. There should be no blood or oil on the sky, and last round's ragdolls should be gone when the next round starts.
 
+## P2618 — Trick Surf shapes, start spots, Tab overview
+
+- On Christmas Jungle pick #11843 (The Armadillo): from its start the curved Black Ramp should show through the snow in gold, step 3 in blue with its number. Are the shapes right on ramps and beams, and is the see-through view helpful rather than busy on a long route like Fish?
+- Does 100 tick feel right on all three trick maps (boosters, launch caps)?
+- Stand on a start, `!startpos`, walk off, press R: back on your spot? A save on the start does the same; a save-lock load there no longer fails the attempt.
+- Hold Tab: is the overview what you wanted (players, your tiers, top three, steps, recent finishes)? Are any chat words still needed day to day?
+- After the next client release: the map cards' trick names (Double Drop, Thread the Towers, Rooftop Launch | Fish) at the menu's normal small size.
+
 ## P2616 — Trick Surf HUD and replay bar
 
 - Pick a trick with a recording. Can you spot the next gate while surfing without the route card getting in the way? In `!ttop`, choose **Watch #1**, pause with Jump, drag to a turn, switch camera and slow it down. Check the size at your usual HUD scale. Does Escape give you control back?

@@ -4110,6 +4110,10 @@ void(float x, float y, float w, float maxh, float tsz) Scores_RoomFloat =
 	}
 };
 
+float() TrTab_On;                       // P2618: cl_tricktab.qc, compiled after this file
+void(vector scr) TrTab_Draw;
+float(float evtype, float scanx, float chary, float devid) TrTab_Input;
+
 void(vector scr) Scores_Draw =
 {
 	local vector p, sz, rp, rs, lp;
@@ -4121,6 +4125,7 @@ void(vector scr) Scores_Draw =
 	if (!rec_sb_open && !sc_held)
 		return;
 	if (btl_on) { Battle_Board(scr); return; }     // P2467: the battle board instead of the leaderboard
+	if (TrTab_On()) { TrTab_Draw(scr); return; }   // P2618: Trick Surf's overview
 
 	Scores_Refresh();
 
@@ -4722,6 +4727,7 @@ float(float evtype, float scanx, float chary, float devid) Scores_InputEvent =
 		return TRUE;
 	}
 	if (btl_on) return Battle_BoardInput(evtype, scanx, chary, devid);  // P2467
+	if (TrTab_On()) return TrTab_Input(evtype, scanx, chary, devid);     // P2618
 
 	// Other keys still belong to an active search field before board navigation.
 	if (rec_sb_open)

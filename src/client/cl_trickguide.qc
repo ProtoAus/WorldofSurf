@@ -1,10 +1,10 @@
 // P2609. World pass for geometry, HUD for text and offscreen turns only.
-// Boxes describe bounds, not brush collision or a recorded trajectory.
-#define TRG_GOAL '1 0.74 0.12'
-#define TRG_LATER '0.26 0.79 1'
-#define TRG_HIT '0.22 1 0.47'
+// P2618: the brushes' own faces from the BSP (getsurface*), a box only when those are missing.
 #define TRG_MATERIAL "ftesurf_trick_glass"
+#define TRG_XRAY "ftesurf_trick_xray"
 vector trg_eye;
+string trg_mat;
+float trg_flags, trg_open;
 
 float() TrickGuide_Mode = { return bound(0, floor(cvar("cl_trickguide")), 2); };
 
@@ -15,6 +15,19 @@ void() TrickGuide_Register =
 	shaderforname(TRG_MATERIAL,
 		"{\nsort nearest\ncull disable\nprogram defaultfill\n"
 		"{\nmap $whiteimage\nrgbgen vertex\nalphagen vertex\nblendfunc blend\nmaskalpha\n}\n}\n");
+	// P2618: the start's view of the route through walls. DRAWFLAG_NODEPTHTEST too: the zone
+	// editor found the shader keyword alone did not show through (cl_zoneedit_extra.qc).
+	shaderforname(TRG_XRAY,
+		"{\nsort nearest\ncull disable\nprogram defaultfill\n"
+		"{\nmap $whiteimage\nrgbgen vertex\nalphagen vertex\nblendfunc blend\nmaskalpha\nnodepthtest\n}\n}\n");
+};
+
+// One R_BeginPolygon per material run: R_EndPolygon keeps the shader for the next polygon.
+void(string mat, float flags) TrickGuide_Use =
+{
+	if (trg_open && !strcmp(trg_mat, mat) && trg_flags == flags) return;
+	R_BeginPolygon(mat, flags);
+	trg_mat = mat; trg_flags = flags; trg_open = TRUE;
 };
 
 // Taper by eye distance. A nearby edge stays thin even when the far end
@@ -27,7 +40,7 @@ void(vector a, vector b, vector col, float alpha) TrickGuide_Edge =
 	side = normalize(side);
 	x = side * bound(0.06, vlen(a - trg_eye) * 0.00155, 12);
 	y = side * bound(0.06, vlen(b - trg_eye) * 0.00155, 12);
-	R_BeginPolygon(TRG_MATERIAL, DRAWFLAG_TWOSIDED);
+	if (!trg_open) TrickGuide_Use(TRG_MATERIAL, DRAWFLAG_TWOSIDED);
 	R_PolygonVertex(a - x, '0 0 0', col, alpha);
 	R_PolygonVertex(a + x, '0 0 0', col, alpha);
 	R_PolygonVertex(b + y, '0 0 0', col, alpha);
@@ -48,7 +61,6 @@ void(vector a, vector u, vector v, vector col, float alpha) TrickGuide_Face =
 		else if (i == 1) b = a + v;
 		else if (i == 2) b = a - u;
 		else b = a - v;
-		R_BeginPolygon(TRG_MATERIAL, DRAWFLAG_TWOSIDED);
 		R_PolygonVertex(a, '0 0 0', col, alpha);
 		R_PolygonVertex(b, '0 0 0', col, alpha);
 		R_PolygonVertex(centre, '0 0 0', col, alpha * 0.28);
@@ -63,6 +75,7 @@ void(vector centre, vector size, vector col, float edge, float tint) TrickGuide_
 	if (!size || edge <= 0) return;
 	lo = centre - size; hi = centre + size;
 	x = [size_x * 2, 0, 0]; y = [0, size_y * 2, 0]; z = [0, 0, size_z * 2];
+	TrickGuide_Use(TRG_MATERIAL, DRAWFLAG_TWOSIDED);
 	// Only tint entry faces: no stacked front/back alpha or full-screen wash inside.
 	if (trg_eye_x < lo_x) TrickGuide_Face(lo, y, z, col, tint);
 	else if (trg_eye_x > hi_x) TrickGuide_Face(lo + x, y, z, col, tint);
@@ -77,6 +90,199 @@ void(vector centre, vector size, vector col, float edge, float tint) TrickGuide_
 	TrickGuide_Edge(c + z, d + z, col, edge); TrickGuide_Edge(d + z, a + z, col, edge);
 	TrickGuide_Edge(a, a + z, col, edge); TrickGuide_Edge(b, b + z, col, edge);
 	TrickGuide_Edge(c, c + z, col, edge); TrickGuide_Edge(d, d + z, col, edge);
+};
+
+// P2618: each inline model's faces read once into a slot. Face: first point, count, normal.
+// An edge two faces share within ~20 degrees is a split or a curve's facet seam: not drawn, so a
+// curved ramp shows its rims, not every facet.
+#define TRG_SLOTS 72
+#define TRG_FACES 96
+#define TRG_POINTS 512
+#define TRG_EDGES 256
+#define TRG_POFS (TRG_FACES * 5)
+#define TRG_EOFS (TRG_POFS + TRG_POINTS * 3)
+#define TRG_FLOATS (TRG_EOFS + TRG_EDGES * 10)
+float trg_model[TRG_SLOTS], trg_nf[TRG_SLOTS], trg_ne[TRG_SLOTS], trg_seen[TRG_SLOTS];
+vector trg_lo[TRG_SLOTS], trg_hi[TRG_SLOTS];
+float *trg_geo[TRG_SLOTS];
+entity trg_probe;
+
+vector(float *g, float i) TrickGuide_Point = { return [g[TRG_POFS + i * 3], g[TRG_POFS + i * 3 + 1], g[TRG_POFS + i * 3 + 2]]; };
+
+void(float slot) TrickGuide_Edges =
+{
+	local float k, j, i, n, ne, found;
+	local float *g;
+	local float *f;
+	local float *e;
+	local vector a, b, ea, eb;
+	g = trg_geo[slot]; ne = 0;
+	for (k = 0; k < trg_nf[slot]; ++k)
+	{
+		f = &g[k * 5]; n = f[1];
+		for (j = 0; j < n; ++j)
+		{
+			a = TrickGuide_Point(g, f[0] + j); b = TrickGuide_Point(g, f[0] + (j + 1) % n);
+			if (vlen(b - a) < 0.5) continue;
+			found = -1;
+			for (i = 0; i < ne; ++i)
+			{
+				e = &g[TRG_EOFS + i * 10];
+				ea = [e[0], e[1], e[2]]; eb = [e[3], e[4], e[5]];
+				if (vlen(ea - b) < 0.25) if (vlen(eb - a) < 0.25) { found = i; break; }
+				if (vlen(ea - a) < 0.25) if (vlen(eb - b) < 0.25) { found = i; break; }
+			}
+			if (found >= 0)
+			{
+				e = &g[TRG_EOFS + found * 10];
+				if (e[6] * f[2] + e[7] * f[3] + e[8] * f[4] > 0.94) e[9] = 0;
+				continue;
+			}
+			if (ne >= TRG_EDGES) continue;
+			e = &g[TRG_EOFS + ne * 10];
+			e[0] = a_x; e[1] = a_y; e[2] = a_z; e[3] = b_x; e[4] = b_y; e[5] = b_z;
+			e[6] = f[2]; e[7] = f[3]; e[8] = f[4]; e[9] = 1;
+			++ne;
+		}
+	}
+	trg_ne[slot] = ne;
+};
+
+// The slot of inline model `*model`, or -1 to fall back to the server's box.
+float(float model) TrickGuide_Geo =
+{
+	local float i, s, n, j, np, nf, slot, oldest;
+	local float *g;
+	local float *f;
+	local vector a, lo, hi, nrm;
+	if (model < 1 || model > 9999 || model != floor(model)) return -1;
+	slot = -1; oldest = -1;
+	for (i = 0; i < TRG_SLOTS; ++i)
+	{
+		if (trg_model[i] == model)
+		{
+			trg_seen[i] = cltime;
+			return trg_nf[i] >= 4 ? i : -1;
+		}
+		if (!trg_model[i]) { if (slot < 0) slot = i; }
+		else if (trg_seen[i] < cltime)
+		{
+			if (oldest < 0) oldest = i;
+			else if (trg_seen[i] < trg_seen[oldest]) oldest = i;
+		}
+	}
+	if (slot < 0) slot = oldest;
+	if (slot < 0) return -1;            // every slot drawn this frame: the rest wait a frame
+	if (!trg_geo[slot]) trg_geo[slot] = (float *)memalloc(TRG_FLOATS * 4);
+	g = trg_geo[slot];
+	trg_model[slot] = model; trg_seen[slot] = cltime; trg_nf[slot] = trg_ne[slot] = 0;
+	if (!g) return -1;
+	if (!trg_probe) trg_probe = spawn();
+	setmodel(trg_probe, sprintf("*%g", model));
+	if (!trg_probe.modelindex) return -1;
+	nf = np = 0; lo = '131072 131072 131072'; hi = -lo;
+	for (s = 0; s < 4096; ++s)
+	{
+		if (nf >= TRG_FACES) break;
+		n = getsurfacenumpoints(trg_probe, s);
+		if (n <= 0) break;
+		if (n < 3 || np + n > TRG_POINTS) continue;
+		f = &g[nf * 5];
+		nrm = getsurfacenormal(trg_probe, s);
+		f[0] = np; f[1] = n; f[2] = nrm_x; f[3] = nrm_y; f[4] = nrm_z;
+		for (j = 0; j < n; ++j)
+		{
+			a = getsurfacepoint(trg_probe, s, j);
+			g[TRG_POFS + (np + j) * 3] = a_x; g[TRG_POFS + (np + j) * 3 + 1] = a_y; g[TRG_POFS + (np + j) * 3 + 2] = a_z;
+			lo_x = min(lo_x, a_x); lo_y = min(lo_y, a_y); lo_z = min(lo_z, a_z);
+			hi_x = max(hi_x, a_x); hi_y = max(hi_y, a_y); hi_z = max(hi_z, a_z);
+		}
+		np += n; ++nf;
+	}
+	setmodel(trg_probe, "");
+	trg_nf[slot] = nf; trg_lo[slot] = lo; trg_hi[slot] = hi;
+	if (nf < 4) return -1;
+	TrickGuide_Edges(slot);
+	return slot;
+};
+
+// Entry faces tinted rim to centre, as the box was; the outline is every real corner edge.
+void(float slot, vector shift, vector col, float edge, float tint) TrickGuide_Shape =
+{
+	local float k, j, n;
+	local float *g;
+	local float *f;
+	local vector a, c;
+	g = trg_geo[slot];
+	if (tint > 0)
+	for (k = 0; k < trg_nf[slot]; ++k)
+	{
+		f = &g[k * 5]; n = f[1];
+		a = TrickGuide_Point(g, f[0]) + shift;
+		if ([f[2], f[3], f[4]] * (trg_eye - a) <= 0) continue;
+		c = '0 0 0';
+		for (j = 0; j < n; ++j) c += TrickGuide_Point(g, f[0] + j);
+		R_PolygonVertex(c * (1 / n) + shift, '0 0 0', col, tint * 0.28);
+		for (j = 0; j <= n; ++j) R_PolygonVertex(TrickGuide_Point(g, f[0] + j % n) + shift, '0 0 0', col, tint);
+		R_EndPolygon();
+	}
+	if (edge <= 0) return;
+	f = &g[TRG_EOFS];
+	for (k = 0; k < trg_ne[slot]; ++k)
+		if (f[k * 10 + 9])
+			TrickGuide_Edge([f[k*10], f[k*10+1], f[k*10+2]] + shift, [f[k*10+3], f[k*10+4], f[k*10+5]] + shift, col, edge);
+};
+
+// The server's centre places the shape: a trigger with an origin key moves its faces.
+void(float model, vector centre, vector size, vector col, float edge, float tint) TrickGuide_Brush =
+{
+	local float slot;
+	local vector shift;
+	if (!size || edge <= 0) return;
+	TrickGuide_Use(TRG_MATERIAL, DRAWFLAG_TWOSIDED);
+	slot = TrickGuide_Geo(model);
+	if (slot < 0) { TrickGuide_Box(centre, size, col, edge, tint); return; }
+	shift = centre - (trg_lo[slot] + trg_hi[slot]) * 0.5;
+	if (vlen(shift) < 1) shift = '0 0 0';
+	TrickGuide_Shape(slot, shift, col, edge, tint);
+};
+
+// P2618: on the start, the rest of the route through walls, breathing one step after another.
+// Walking to the start, the start itself. A brush the route repeats is drawn once.
+float() TrickGuide_XrayOn =
+{
+	return trui_state == TRUI_READY && trui_done <= 1 && trui_routeid == trui_route && trui_rn == trui_total && trui_rn >= 2;
+};
+
+float(float i) TrickGuide_RouteRepeat =
+{
+	local float j;
+	for (j = trui_done ? 1 : 0; j < i; ++j)
+		if (trui_rmodel[j] == trui_rmodel[i]) return TRUE;
+	return FALSE;
+};
+
+// The world shift of slot's faces for route step i: its centre less the faces' own.
+vector(float slot, float i) TrickGuide_RouteShift = { return trui_rcentre[i] - (trg_lo[slot] + trg_hi[slot]) * 0.5; };
+
+void() TrickGuide_Xray =
+{
+	local float i, n, slot, first, last, wave, fade;
+	if (!TrickGuide_XrayOn()) return;
+	n = trui_rn;
+	first = trui_done ? 1 : 0; last = trui_done ? n - 1 : 0;
+	trg_open = FALSE;
+	TrickGuide_Use(TRG_XRAY, DRAWFLAG_TWOSIDED | DRAWFLAG_NODEPTHTEST);
+	for (i = first; i <= last; ++i)
+	{
+		if (TrickGuide_RouteRepeat(i)) continue;
+		slot = TrickGuide_Geo(trui_rmodel[i]);
+		if (slot < 0) continue;
+		wave = 0.5 + 0.5 * sin(cltime * 2.41661 - (i - first) * 0.7);
+		fade = bound(0.35, 1 - (i - first) * 0.08, 1);
+		TrickGuide_Shape(slot, TrickGuide_RouteShift(slot, i), i == first ? TRG_GOAL : TRG_LATER, (0.22 + 0.4 * wave) * fade, (0.025 + 0.05 * wave) * fade);
+	}
+	trg_open = FALSE;
 };
 
 float() TrickGuide_Preview =
@@ -123,11 +329,12 @@ void() TrickGuide_World =
 	local vector delta, a;
 	if (trui_open || UI_CursorHeld() || Spec_Active() || rec_wt_on || trui_state == TRUI_FAILED || !TrickGuide_Mode()) return;
 	trg_eye = getproperty(VF_ORIGIN);
+	trg_open = FALSE;
 	fade = bound(0, (trui_hituntil - cltime) * 1.8, 1);
-	if (fade > 0) TrickGuide_Box(trui_hit, trui_hithalf, TRG_HIT, 0.78 * fade, 0.16 * fade);
+	if (fade > 0) TrickGuide_Brush(trui_hitmodel, trui_hit, trui_hithalf, TRG_HIT, 0.78 * fade, 0.16 * fade);
 	if (trui_state == TRUI_COMPLETE) return;
 	if (TrickGuide_Mode() == 2 && TrPlay_Has(tl_line)) TrPlay_Line();
-	if (TrickGuide_Preview()) TrickGuide_Box(trui_preview, trui_previewhalf, TRG_LATER, 0.48, 0.065);
+	if (TrickGuide_Preview()) TrickGuide_Brush(trui_prevmodel, trui_preview, trui_previewhalf, TRG_LATER, 0.48, 0.065);
 	if (TrickGuide_Preview() && tl_line && !TrPlay_Has(tl_line))
 	{
 		delta = trui_preview - trui_goal;
@@ -141,7 +348,9 @@ void() TrickGuide_World =
 	}
 	// A gentle 2.6 second breath on the required step only. Never move its bounds.
 	pulse = 0.5 + 0.5 * sin(cltime * 2.41661);
-	TrickGuide_Box(trui_goal, trui_half, TRG_GOAL, 0.64 + 0.21 * pulse, 0.11 + 0.09 * pulse);
+	TrickGuide_Brush(trui_goalmodel, trui_goal, trui_half, TRG_GOAL, 0.64 + 0.21 * pulse, 0.11 + 0.09 * pulse);
+	TrickGuide_Xray();
+	trg_open = FALSE;
 };
 
 void(vector at, string text, vector col, float u) TrickGuide_Tag =
@@ -162,6 +371,25 @@ float(vector point) TrickGuide_Clear =
 	return !trace_startsolid && trace_fraction >= 1;
 };
 
+// P2618: the see-through steps' numbers on the start, after the next one (it has its own tag).
+void(vector scr, float u) TrickGuide_XrayTags =
+{
+	local float i, n, shown;
+	local vector c, a;
+	if (!TrickGuide_XrayOn() || !trui_done) return;
+	n = trui_rn; shown = 0;
+	for (i = 2; i < n && shown < 8; ++i)
+	{
+		if (TrickGuide_RouteRepeat(i)) continue;
+		c = trui_rcentre[i];
+		if ((c - trg_eye) * v_forward < 8) continue;
+		a = project(c); a_z = 0;
+		if (a_x < 2*u || a_x > scr_x - 2*u || a_y < 2*u || a_y > scr_y - 2*u) continue;
+		TrickGuide_Tag(a, ftos(i + 1), TRG_LATER, u * 0.8);
+		++shown;
+	}
+};
+
 void(vector scr, float u) TrickGuide_Draw =
 {
 	local vector a, b, d, perp, middle, edge, tip;
@@ -170,6 +398,7 @@ void(vector scr, float u) TrickGuide_Draw =
 	trg_eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
 	middle = [scr_x * 0.5, scr_y * 0.5, 0];
+	TrickGuide_XrayTags(scr, u);
 	if (cltime < trui_hituntil)
 		TrickGuide_Tag(middle - [0, 4.8 * u], sprintf("Cleared %.0f / %.0f", trui_done, trui_total), TRG_HIT, u);
 	if (trui_state == TRUI_COMPLETE) return;

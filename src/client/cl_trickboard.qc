@@ -91,7 +91,7 @@ void(vector scr, vector p, vector size, float u, float small) TrUI_Board =
 	label = sprintf("%g %s", tl_players, tl_players == 1 ? "player" : "players");
 	if (tl_pages > 1) label = strcat(label, sprintf("   /   %g of %g", tl_page, tl_pages));
 	UK_TextR(p + '40 1 0'*u, small, label, SUI_THEME_DIM, 1);
-	close = Gfx_Chip("tr_bclose", p + '41 0.5 0'*u, '2 2 0'*u, u, "X", u, FALSE, TRUE);
+	close = Gfx_Chip("tr_bclose", p + '41 0.5 0'*u, '2 2 0'*u, u, "X", Font_Px(u), FALSE, TRUE);
 	at = p + '1 3.9 0'*u;
 	UK_SegWell(at, '42 2.2 0'*u);
 	for (i = 0; i < 3; ++i)

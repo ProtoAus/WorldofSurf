@@ -30,6 +30,32 @@ void(entity p) TrStats_Forget =
 
 float(float id) TrStats_Id = { return (id > 0 && id < 999999 && id == floor(id)); };
 
+// P2618: all lobbies on a host share one room, so a map's board and progress don't depend on
+// which lobby the directory put it on. A dedicated non-lobby keeps its port's room.
+string() Trick_Room =
+{
+	local float port;
+	port = cvar("sv_port");
+	if (!(port >= 1 && port <= 65535 && port == floor(port))) return "";
+	if (Lobby_Active()) return "lobby";
+	return sprintf("p%.0f", port);
+};
+
+// A lobby-room path's older per-port copy (this port first, then 27510..27620), read in place.
+string(string path) Trick_LegacyPath =
+{
+	local float i, port;
+	local string old;
+	if (strstrofs(path, "/lobby/", 0) < 0) return "";
+	for (i = -1; i <= 11; ++i)
+	{
+		port = i < 0 ? cvar("sv_port") : 27510 + 10 * i;
+		old = strreplace("/lobby/", sprintf("/p%.0f/", port), path);
+		if (FS_WritePathStatus(old) == 1) return old;
+	}
+	return "";
+};
+
 // Also used to read back the staged bytes before touching the previous save.
 float(string path, float *rows, int capacity, string expected) TrStats_Read =
 {
@@ -99,8 +125,8 @@ void(entity p, float s) TrStats_Error =
 
 float(entity p) TrStats_Cache =
 {
-	local float s, i, port;
-	local string owner, path;
+	local float s, i;
+	local string owner, path, room, load;
 	s = p.trst_cache;
 	// The binding is surfd's verified account/install link generation, not
 	// userinfo. A late proof or relink must never import anonymous progress.
@@ -140,17 +166,24 @@ float(entity p) TrStats_Cache =
 	if (!strlen(owner)) return s;
 	trst_owner[s] = strzone(owner);
 	if (!PlayStats_MapValid(mapname)) return s;
-	port = cvar("sv_port");
+	room = Trick_Room();
 	if (!strcmp(owner, "local")) path = sprintf("data/trickstats-v1/local/%s.bin", mapname);
-	else if (port >= 1 && port <= 65535 && port == floor(port))
-		path = sprintf("data/trickstats-v1/p%.0f/%s/%s.bin", port, owner, mapname);
+	else if (strlen(room)) path = sprintf("data/trickstats-v1/%s/%s/%s.bin", room, owner, mapname);
 	else return s;
 	trst_path[s] = strzone(path);
-	if (!TrStats_Load(s, trst_path[s]))
+	load = path;
+	if (!FS_WritePathStatus(path)) if (!FS_WritePathStatus(strcat(path, ".prev")))
+	{
+		load = Trick_LegacyPath(path);
+		if (!strlen(load)) load = path;
+	}
+	if (!TrStats_Load(s, load))
 	{
 		hash_destroytab(trst_index[s]);
 		trst_index[s] = hash_createtab(2048, EV_FLOAT);
-		TrStats_Error(p, s);
+		trst_n[s] = 0;
+		// Damage in an older port's copy starts the room empty; only the room's own file blocks saving.
+		if (!strcmp(load, path)) TrStats_Error(p, s);
 	}
 	return s;
 };
