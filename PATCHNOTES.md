@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.5 2026-12-22
+
 ### P2617 Map list refreshes wait for the menu
 
 - A new map list could briefly freeze the game during a run. The browser now waits until you open the menu or disconnect to refresh its catalogues. It keeps your selected map if it's still listed.
