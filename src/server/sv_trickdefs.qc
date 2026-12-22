@@ -11,4 +11,6 @@ void(entity p, entity t) Trick_Touch;
 void(entity p) Trick_Help;
 void(entity p) Trick_Command;
 void(entity p) TrStats_Forget;
+void(entity p) TrLine_Free;
+void(entity p) TrLine_Pump;
 void(entity p) Trick_Reset;

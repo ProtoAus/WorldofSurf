@@ -43,6 +43,6 @@ float(string w) ChatCmd_ServerWord =
 	if (w == "" || strstrofs(w, " ", 0) >= 0) return FALSE;
 	return strstrofs(" m s b r ready unready play watch spec time hide show resume discard portalgun portalgun2"
 	                 " rtv extend nominate timeleft nextmap startpos startmark setstart drop ", strcat(" ", w, " "), 0) >= 0
-	       || (strlen(serverkey("fs_tricks")) && strstrofs(" tricks trick trickhelp route fav random fish pb ", strcat(" ", w, " "), 0) >= 0)
+	       || (strlen(serverkey("fs_tricks")) && strstrofs(" tricks trick trickhelp route fav random fish pb tline tghost twatch ttop ", strcat(" ", w, " "), 0) >= 0)
 	       || (strstrofs(" red blue auto team teams spectate ", strcat(" ", w, " "), 0) >= 0 && strlen(serverkey("battle")));     // P2467: Battle_Say's, on a battle map
 };

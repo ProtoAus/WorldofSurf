@@ -317,6 +317,7 @@ void() TASProject_Event;
 
 void(float rich) Stick_SoundEvent;
 void() Stick_WallEvent;             // P2550, cl_weapon.qc
+void() TrPlayback_Event;
 void() CSQC_Parse_Event =
 {
 	local float t, from, cnt;
@@ -324,6 +325,7 @@ void() CSQC_Parse_Event =
 	local float size, alpha;
 
 	t = readbyte();
+	if (t == TL_EV_LINE) { TrPlayback_Event(); return; }
 	if (t == ZW_EV_PREVIEW) { ZoneWire_Receive(); return; }
 	if (t == QP_EV_CRASH) { QP_RemoteEvent(); return; }
 	if (t == STICK_EV_SOUND) { Stick_SoundEvent(FALSE); return; }

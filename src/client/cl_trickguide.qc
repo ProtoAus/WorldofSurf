@@ -84,6 +84,39 @@ float() TrickGuide_Preview =
 	return TrickGuide_Mode() == 2 && trui_previewhalf != '0 0 0' && trui_preview != trui_goal;
 };
 
+// The current leg and its approach, not a chord from the player to a target.
+// Keep the mesh budget independent of route length. Don't bridge a teleport.
+void() TrPlay_Line =
+{
+	local float i, n, kind, step, best, start, end, index, dist;
+	local float *r;
+	local vector a, b, col;
+	kind = tl_line; n = tl_count[kind]; col = TrPlay_Colour(kind);
+	step = max(1, trui_done);
+	index = TrPlay_Index(kind, TrPlay_Clock());
+	// Constrain the clock estimate to the player's leg, then follow the nearest sampled point.
+	while (index > 0 && tl_data[kind][index*10+7] > step) --index;
+	while (index < n-1 && tl_data[kind][index*10+7] < step) ++index;
+	start = max(0, index - 80); end = min(n - 1, index + 80); best = 999999;
+	for (i = start; i <= end; ++i)
+	{
+		r = &tl_data[kind][i * 10];
+		if (r[7] != step) continue;
+		dist = vlen([r[1], r[2], r[3]] - trg_eye);
+		if (dist < best) { best = dist; index = i; }
+	}
+	start = max(0, index - 10); end = min(n - 1, index + 160);
+	a = '0 0 0';
+	for (i = start; i <= end; ++i)
+	{
+		r = &tl_data[kind][i * 10];
+		if (r[7] > step + 1) break;
+		b = QP_Feet([r[1], r[2], r[3]], r[6]) + '0 0 5';
+		if (i != start && !r[8]) TrickGuide_Edge(a, b, col, bound(0.16, (end-i+1)*0.065, i <= index ? 0.32 : 0.92));
+		a = b;
+	}
+};
+
 void() TrickGuide_World =
 {
 	local float fade, pulse, i, n;
@@ -93,9 +126,10 @@ void() TrickGuide_World =
 	fade = bound(0, (trui_hituntil - cltime) * 1.8, 1);
 	if (fade > 0) TrickGuide_Box(trui_hit, trui_hithalf, TRG_HIT, 0.78 * fade, 0.16 * fade);
 	if (trui_state == TRUI_COMPLETE) return;
-	if (TrickGuide_Preview())
+	if (TrickGuide_Mode() == 2 && TrPlay_Has(tl_line)) TrPlay_Line();
+	if (TrickGuide_Preview()) TrickGuide_Box(trui_preview, trui_previewhalf, TRG_LATER, 0.48, 0.065);
+	if (TrickGuide_Preview() && tl_line && !TrPlay_Has(tl_line))
 	{
-		TrickGuide_Box(trui_preview, trui_previewhalf, TRG_LATER, 0.48, 0.065);
 		delta = trui_preview - trui_goal;
 		n = bound(4, ceil(vlen(delta) / 85), 32);
 		delta = delta * (1 / n);

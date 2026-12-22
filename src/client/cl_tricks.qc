@@ -16,6 +16,8 @@ float trui_id[TRUI_ROWS], trui_fav[TRUI_ROWS];
 string trui_name[TRUI_ROWS], trui_detail[TRUI_ROWS], trui_best[TRUI_ROWS];
 
 void() TrickGuide_Register;
+void() TrPlay_Reset;
+void(float id, float done) TrPlay_Select;
 void() TrickUI_Init =
 {
 	TrickGuide_Register();
@@ -24,6 +26,9 @@ void() TrickUI_Init =
 	registercommand("wos_trlist");
 	registercommand("wos_trrow");
 	registercommand("tricks");
+	registercommand("wos_traction"); registercommand("wos_trmissing"); registercommand("wos_trnew");
+	registercommand("wos_trboard"); registercommand("wos_trrank"); registercommand("wos_trview");
+	registercommand("trcam"); registercommand("trpause"); registercommand("trstop");
 	registercvar("cl_trickguide", "2", CVAR_ARCHIVE);
 };
 
@@ -43,6 +48,7 @@ void() TrickUI_Close =
 void() TrickUI_Clear =
 {
 	TrickUI_Close();
+	TrPlay_Reset();
 	trui_state = trui_keys = trui_hituntil = 0;
 };
 
@@ -100,7 +106,7 @@ void(float argc) TrickUI_HudRecord =
 {
 	local float i, done, route;
 	if (!TrickUI_Uint(7, 0, TRUI_COMPLETE)) return;
-	if (!stof(argv(7))) { trui_state = trui_hituntil = 0; return; }
+	if (!stof(argv(7))) { TrickUI_Clear(); return; }
 	if (!TrickUI_Uint(1, 1, 999999) || !TrickUI_Uint(3, 1, 9999) || !TrickUI_Uint(2, 0, stof(argv(3))) ||
 	    !TrickUI_Uint(4, 0, 99) || !TrickUI_CapOK(5) || !TrickUI_Uint(6, 0, 16777215) ||
 	    !TrickUI_Uint(13, 0, 16777215) || !TrickUI_Token(argv(11), FALSE) || !TrickUI_Token(argv(12), FALSE)) return;
@@ -128,6 +134,7 @@ void(float argc) TrickUI_HudRecord =
 		trui_preview = [stof(argv(17)), stof(argv(18)), stof(argv(19))];
 		trui_previewhalf = [stof(argv(20)), stof(argv(21)), stof(argv(22))];
 	}
+	TrPlay_Select(route, done);
 	trui_route = route; trui_done = done; trui_total = stof(argv(3)); trui_tier = stof(argv(4));
 	trui_cap = stof(argv(5)); trui_elapsed = stof(argv(6)); trui_stamp = time;
 	trui_state = stof(argv(7)); trui_pb = stof(argv(13));
@@ -142,14 +149,17 @@ void(float argc) TrickUI_HudRecord =
 		PE_ExpectAt(cltime, servercommandframe - 2, "the server placed the player at a trick start");
 };
 
+#include "cl_trickplay.qc"
+
 void() TrickUI_ListRecord =
 {
 	if (!TrickUI_Uint(2, 1, 999999) || !TrickUI_Uint(1, 1, stof(argv(2))) ||
-	    !TrickUI_Uint(3, 0, 999999) || !TrickUI_Token(argv(4), TRUE) || TrickUI_Busy()) return;
+	    !TrickUI_Uint(3, 0, 999999) || !TrickUI_Token(argv(4), TRUE) || TrickUI_Busy() || tl_watch || tl_hold) return;
 	trui_page = stof(argv(1)); trui_pages = stof(argv(2)); trui_count = stof(argv(3));
 	if (trui_query != "") strunzone(trui_query);
 	trui_query = strzone(argv(4));
 	trui_rows = trui_selected = 0;
+	tl_board = FALSE;
 	trui_open = TRUE;
 	sui_reset_actions();
 	UI_CursorClaim(UIC_TRICKS);
@@ -184,14 +194,28 @@ void(float page, string query) TrickUI_Request =
 	localcmd(sprintf("cmd trlist %.0f %s\n", page, query));
 };
 
+#include "cl_trickboard.qc"
+
 float(float argc) TrickUI_Command =
 {
 	local string cmd;
 	cmd = argv(0);
+	if (!strcmp(cmd, "trcam") || !strcmp(cmd, "trpause") || !strcmp(cmd, "trstop"))
+	{
+		if (tl_watch)
+		{
+			if (!strcmp(cmd, "trcam")) { tl_camera = 3 - tl_camera; TrCam_Clear(); }
+			else if (!strcmp(cmd, "trpause")) tl_pause = !tl_pause;
+			else TrPlay_Stop();
+		}
+		return TRUE;
+	}
+	if (TrUI_LineCommand(cmd, argc)) return TRUE;
 	if (strcmp(cmd, "tricks") && strcmp(cmd, "wos_trhud") && strcmp(cmd, "wos_trlist") && strcmp(cmd, "wos_trrow")) return FALSE;
 	if (!TrickUI_Map()) return TRUE;
 	if (!strcmp(cmd, "tricks"))
 	{
+		if (tl_watch || tl_hold) TrPlay_Stop();
 		if (argc == 2) TrickUI_Request(1, strtolower(argv(1)));
 		else if (trui_open) TrickUI_Close(); else TrickUI_Request(1, "all");
 	}
@@ -223,6 +247,7 @@ void(float row, float fav) TrickUI_Pick =
 
 void(float delta) TrickUI_Page =
 {
+	if (tl_board) { if (tl_page + delta <= tl_pages) TrUI_Standings(tl_sort, tl_page + delta); return; }
 	if (trui_page + delta >= 1 && trui_page + delta <= trui_pages) TrickUI_Request(trui_page + delta, trui_query);
 };
 
@@ -262,6 +287,7 @@ float(float key) TrickUI_KeyBit =
 float(float ev, float key, float ch, float dev) TrickUI_Input =
 {
 	local float bit;
+	if (TrPlay_Key(ev, key)) return TRUE;
 	if (!trui_open && !trui_keys) return FALSE;
 	bit = TrickUI_KeyBit(key);
 	// Retain paired releases and repeats after a pick closes the browser.
@@ -290,6 +316,8 @@ float(float ev, float key, float ch, float dev) TrickUI_Input =
 	if (!bit || chat_rep) return FALSE;
 	trui_keys = trui_keys | bit;
 	if (key == K_ESCAPE) TrickUI_Close();
+	else if (tl_board && key == K_TAB) TrUI_Standings(tl_sort == 2 ? 0 : tl_sort + 1, 1);
+	else if (tl_board && key != K_LEFTARROW && key != K_RIGHTARROW) return TRUE;
 	else if (key == K_TAB) TrickUI_Request(1, TrickUI_Filter(TrickUI_NextFilter()));
 	else if (key == K_LEFTARROW || key == K_RIGHTARROW) TrickUI_Page(key == K_LEFTARROW ? -1 : 1);
 	else if (key == K_UPARROW || key == K_DOWNARROW)
@@ -310,10 +338,11 @@ void(vector scr) TrickUI_Browser =
 	if (!trui_open) return;
 	if (TrickUI_Busy()) { TrickUI_Close(); return; }
 	Font_Set(ui_font_ui);
-	u = min(bound(17, 9 * ui_cv_scale, 24), scr_x / 46, scr_y / 34);
+	u = min(bound(17, 9 * ui_cv_scale, 24), scr_x / 46, scr_y / 37);
 	small = Font_Px(0.82 * u);
-	size = [44, 32, 0] * u;
+	size = [44, 35, 0] * u;
 	p = (scr - size) * 0.5;
+	if (tl_board) { TrUI_Board(scr, p, size, u, small); return; }
 	row = filter = -1; fav = page = retry = off = 0;
 	sui_begin(scr_x, scr_y);
 	sui_style_panel(p, size, 0.75 * u, 0.98);
@@ -367,7 +396,8 @@ void(vector scr) TrickUI_Browser =
 	retry = Gfx_Chip("trui_retry", at + '24 0 0' * u, '8.5 2.2 0' * u, 0.5 * u, "Retry (R)", small, FALSE, trui_state);
 	off = Gfx_Chip("trui_off", at + '33 0 0' * u, '9 2.2 0' * u, 0.5 * u, "Stop (O)", small, FALSE, trui_state);
 	label = "1-6: pick    Arrows: row / page    F: favourite    Esc: close    !tricks <search>";
-	UK_Text(p + '1 30 0' * u, small, UK_Fit(label, 42 * u, small), SUI_THEME_MUTED, 1);
+	TrUI_Controls(p, u, small);
+	UK_Text(p + '1 33 0' * u, small, UK_Fit(label, 42 * u, small), SUI_THEME_MUTED, 1);
 	sui_end();
 	Font_Reset();
 	if (close) TrickUI_Close();
@@ -417,5 +447,14 @@ void(vector scr) TrickUI_Hud =
 		label = sprintf("%s  %.0f u     %s %.0f u", bearing, vlen(d), d_z > 0 ? "Up" : "Down", fabs(d_z));
 	}
 	UK_Text(p + '0.6 5 0' * u, small, label, col, 1);
+	if (TrPlay_Has(tl_line) || tl_loading || tl_ghost)
+	{
+		drawfill(p + '0 6.7 0'*u, '23 1.6 0'*u, SUI_THEME_WELL, 0.86, 0);
+		label = "Loading recording...";
+		if (TrPlay_Has(tl_line)) label = sprintf("%s  %s  %s", TrPlay_Kind(tl_line), tl_names[tl_line], Time_MsString((int)tl_duration[tl_line]));
+		else if (!tl_loading) label = "Line off";
+		if (tl_ghost) label = strcat(label, tl_ghost == TL_WR ? "  /  #1 ghost" : "  /  PB ghost");
+		UK_Text(p + '0.6 7 0'*u, small, UK_Fit(label, 22*u, small), TrPlay_Colour(tl_line), 1);
+	}
 	Font_Reset();
 };

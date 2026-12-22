@@ -467,6 +467,7 @@ void() ClientConnect =
 void(entity e) SV_TASToolsDisconnect;   // P1449: sv_tasautosurf.qc
 void() ClientDisconnect =
 {
+	TrLine_Free(self);
 	TrStats_Forget(self);
 	ZoneWire_Disconnect(self);
 	Battle_Disconnect(self);            // P2467: a ball in the air falls
@@ -607,6 +608,7 @@ void() SetChangeParms = { };
 // entity stood orphaned until the map changed, one per cycle.
 void() SpectatorDisconnect =
 {
+	TrLine_Free(self);
 	TrStats_Forget(self);
 	ZoneWire_Disconnect(self);
 	SV_TASShareCancel(self);
@@ -633,7 +635,7 @@ void() SV_PreThinkCommand =
 
 	if (self.movetype == MOVETYPE_NOCLIP)   // P1643 review 4: per command, before a save op below can run
 		self.run_t_placed = TRUE;
-	if (trick_live) Trick_Command(self);
+	if (trick_live) { TrLine_Pump(self); Trick_Command(self); }
 	PG_Crossed(self);               // P1929: the same, for the move before this command
 	// P1694: this command's controller count, above every early return and before a save op below can run
 	// review 4: a replay or rewind watch pins the body too; review 5: run_t_freeze, not run_t_frzon (cleared a packet late)

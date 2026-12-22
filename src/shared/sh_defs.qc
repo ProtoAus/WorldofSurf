@@ -421,6 +421,13 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define BTL_CONTACT 0.25
 vector(float age) Battle_Toss = { return [20, -3, BTL_TOSS_VZ * age - 0.5 * BTL_TOSS_G * age * age]; };
 // P2486 Bomb Surf (sv_bomb.qc, cl_bomb.qc)
+// P2612: private, reliable practice route samples for a single trick.
+#define TL_EV_LINE 74
+#define TL_WR 1
+#define TL_PB 2
+#define TL_MAX 4096
+#define TL_BYTES ((TL_MAX + 1) * 40)
+#define TL_CHUNK 24
 #define BTL_EV_BOMB 73       // kind (BOMB_EV_*), player, other, position
 #define BOMB_EV_SERVE 1      // the server
 #define BOMB_EV_HIT 2        // the hitter, hits since the serve

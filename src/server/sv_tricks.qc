@@ -203,6 +203,7 @@ void(entity p) Trick_Help =
 {
 	if (tr_count > 1) Trick_Tell(p, sprintf("%g routes from trick.surf. !tricks [search], !trick <id or slug>, !route, !pb, !fav, !r, !trick off.", tr_count));
 	else Trick_Tell(p, "Starter set only. Join Trick Surf for the full catalogue. !route, !r, !trick off.");
+	Trick_Tell(p, "!ttop shows lobby records. !tline, !twatch or !tghost: fastest by default, or add pb / off.");
 	Trick_Tell(p, sprintf("Unranked practice. !trick for %s%s", Trick_Name(tr_drill), !strcmp(mapname, TRICK_JUNGLE) ? ", !fish for Fish (19 steps)." : "."));
 };
 
@@ -238,8 +239,12 @@ void(entity p) Trick_Hud =
 		sprintf("%.1f %.1f %.1f %.1f %.1f %.1f\n", preview_x, preview_y, preview_z, extent_x, extent_y, extent_z)));
 };
 
+#include "sv_trickline.qc"
+
 void(entity p) Trick_Reset =
 {
+	if (p.trl_play && p.rec_wt_hold) SV_WatchRelease(p);
+	p.trl_send = p.trl_play = p.trl_n = 0;
 	if (p.trick_goal && trick_live)
 	{
 		p.trick_goal = 0;
@@ -292,7 +297,7 @@ void(entity p) Trick_Command =
 	local float r, i, k, expected, first, active, wrong, entered, n, slot, ms, speed, best, now;
 	local vector v;
 	r = p.trick_goal;
-	if (!r || p.trick_phase >= TR_FAIL) return;
+	if (!r || p.trick_phase >= TR_FAIL || p.trl_play) return;
 	if (p.movetype != MOVETYPE_WALK || p.health <= 0 || p.run_pmhold || p.rec_sl_hold || p.rec_wt_hold || p.rec_gh_on || p.btl_warps != p.trick_warps)
 	{
 		Trick_Stop(p, "Attempt interrupted."); return;
@@ -327,6 +332,7 @@ void(entity p) Trick_Command =
 				Trick_Stop(p, sprintf("Launch %.1f exceeds %g u/s.", p.trick_launch, tr_cap[r])); return;
 			}
 			p.trick_start = p.trick_started; p.trick_exit = TRUE; p.trick_phase = TR_RUN;
+			TrLine_Sample(p, 0, TRUE);
 			if (!entered && !wrong) Trick_Hud(p);
 		}
 	}
@@ -334,12 +340,13 @@ void(entity p) Trick_Command =
 	{
 		Trick_Stop(p, sprintf("Touched %s. Expected %s.", Trick_Label(wrong), Trick_Label(expected))); return;
 	}
-	if (!entered) return;
+	if (!entered) { if (p.trick_exit) TrLine_Sample(p, Trick_Ms(p), FALSE); return; }
 	if (!p.trick_next) { p.trick_started = now; p.trick_launch = speed; }
 	++p.trick_next;
 	n = Trick_Length(r);
 	if (p.trick_next < n)
 	{
+		if (p.trick_exit) TrLine_Sample(p, Trick_Ms(p), TRUE);
 		Trick_Tell(p, sprintf("%s %g/%g  Next: %s", Trick_Name(r), p.trick_next, n, Trick_Label(Trick_Gate(r, p.trick_next))));
 		Trick_Hud(p); return;
 	}
@@ -352,6 +359,7 @@ void(entity p) Trick_Command =
 		TrStats_Finish(p, tr_id[r], ms, speed);
 		Trick_Tell(p, sprintf("%s complete! %.3fs, %.0f u/s%s.  !r to retry.", Trick_Name(r), ms * 0.001, speed, (!best || ms < best) ? "  Personal best" : ""));
 	}
-	else Trick_Tell(p, sprintf("%s practice complete! %g/%g.  !r to retry.", Trick_Name(r), n, n));
+	else Trick_Tell(p, sprintf("%s practice complete! %g/%g in %.3fs.  !r to retry.", Trick_Name(r), n, n, ms * 0.001));
 	Trick_Hud(p);
+	TrLine_Finish(p, ms, speed);
 };

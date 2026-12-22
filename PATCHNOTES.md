@@ -21,6 +21,12 @@
 
 ## next
 
+### P2612 Follow the fastest Trick Surf run
+
+- The first recorded finish replaces the dotted guide with the actual path through the trick. Beat the time to put your line on display for everyone practising it in that lobby.
+- Open !tricks to race a ghost or watch the fastest run or your personal best. Press C to switch cameras, Space to pause, Left or Right to seek and Esc to return.
+- Use !ttop for lobby records by fastest time, highest exit speed or most finishes. Warm-up recordings are separate from catalogue progress.
+
 ### P2610 Smoother first look at glowing surfaces
 
 - Vulkan prepares more glowing surfaces during map loading. This avoids a pause near the start of Centipedes.

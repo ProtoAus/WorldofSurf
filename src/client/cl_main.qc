@@ -998,7 +998,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	print("FTESurf CSQC loaded\n");
 };
 
-void() CSQC_Shutdown = { Xmas_Shutdown(); SurfSfx_Reset(); Stick_Shutdown(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
+void() CSQC_Shutdown = { TrickUI_Clear(); Xmas_Shutdown(); SurfSfx_Reset(); Stick_Shutdown(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
 
 /*
   Forced view angles from the server -- svc_setangle, its relative form, and
@@ -1346,6 +1346,11 @@ void() CSQC_Input_Frame =
 	  input_movevalues_x and would otherwise latch its release off a key that is
 	  not being sent.
 	*/
+	if (tl_watch || tl_hold)
+	{
+		input_movevalues = '0 0 0'; input_buttons = 0; input_impulse = 0;
+		return;
+	}
 	if (rec_wt_open)
 	{
 		// Free flight reads the local command, never the recorded runner's.
@@ -2381,6 +2386,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	{
 		if (!TrickUI_Map()) TrickUI_Clear();
 		else if (trui_open && (!notmenu || cleanview)) TrickUI_Close();
+		else TrPlay_Frame();
 	}
 	speedview = (VRec_SpeedOnly() && !runpaint_on);
 	// Patch 475: the live line's sampler.  Before clearscene with the other
@@ -2497,9 +2503,10 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// P2298: a spectator (a tournament's knocked-out players) has no body of its own to draw or follow.
 	liveview = ((!worldonly || qp_camready) && !jargonview && !spc_hud && !rec_wt_on && !rw_on && !rec_gh_on && !Spec_NativeSpectator());
 	rm_links = rm_lit = 0;    // Collect this view's broken joints only. Local body first.
+	if (tl_watch) liveview = FALSE;
 	QP_SelfFrame(liveview);
 	if (rec_wt_on && wt_cam_mode && !worldonly) Watch_DrawRunner();
-	hud_external_view = qp_camready;
+	hud_external_view = (qp_camready || tl_watch);
 	qp_livecamera_dist = 0;
 	// The ghost also calls QP_ApplyLiveView. It must never inherit the orbit.
 	qp_liveplayer = (liveview && !worldonly && !hud_external_view && !intermission && !Spec_Active());
@@ -2669,6 +2676,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	pg_keepnear = (!worldonly && !hud_external_view && notmenu && !cleanview) ? PG_BeginNearView() : 0;
 	QP_ReportCrashView();
 	CL_SpeedBlurFrame(liveview, !worldonly && !hud_external_view && !jargonview);    // P2276
+	if (trui_state && (tl_watch || tl_ghost)) TrPlay_View();
 	Stick_SoundFrame();             // P2488: after every camera setter (TASOptViz_Cam, Tour_ChampCam): the listener is this view
 	renderscene();
 	if (!worldonly) Inv_GlowPass(TRUE); // reconstruct with the scene's actual projection
@@ -2737,7 +2745,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		*/
 		NM_Frame();
 
-		HUD_Draw(scr);
+		// Trick replays have poses, not the live player's speed and jump stats.
+		if (!tl_watch) HUD_Draw(scr);
 		MPad_Draw(scr);                 // Patch 390: after HUD_Draw's clock; both of its paths
 		TASSearch_Draw(scr);            // P1449: the search panel (cl_tasoptui.qc), live: not in the HUD cache
 		RouteEdit_DrawHint(scr);        // P1449: the route drag editor's line (cl_tasoptviz.qc)
@@ -2939,7 +2948,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		*/
 		HUD_EditDraw(scr);
 		SW_Draw(scr);
-		TrickUI_Browser(scr);
+		if (tl_watch) TrPlay_Hud(scr);
+		else TrickUI_Browser(scr);
 		KC_Draw(scr);                   // Patch 762: closes itself if another panel takes the mouse
 		Report_Draw(scr);               // P1391: likewise
 		HUD_EditRoundTest(scr);     // Patch 642's arm; draws only while asked

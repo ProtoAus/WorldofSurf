@@ -1,0 +1,263 @@
+// P2612. One complete WR and one personal recording for the chosen trick.
+// A separate receive slot keeps a partial replacement off screen.
+#include "cl_trickcamera.qc"
+float *tl_data[3];
+float tl_count[3], tl_duration[3], tl_dirty[3];
+string tl_names[3];
+float *tl_in;
+float tl_received, tl_length, tl_source, tl_loading, tl_timeout, tl_requestat;
+string tl_in_name;
+float tl_line, tl_ghost, tl_watch, tl_want, tl_camera, tl_pause, tl_pos, tl_last, tl_ping;
+float tl_hold, tl_heldkey, tl_duck;
+vector tl_point, tl_angle;
+float tl_board, tl_sort, tl_page, tl_pages, tl_players, tl_rows;
+string tl_rowname[6];
+float tl_rank[6], tl_time[6], tl_speed[6], tl_finishes[6];
+
+void() TrPlay_Stop =
+{
+	if (tl_watch || tl_hold) localcmd("cmd trview 0\n");
+	tl_watch = tl_want = tl_hold = tl_pause = 0;
+	TrCam_Clear();
+};
+
+void() TrPlay_Reset =
+{
+	local float i;
+	TrPlay_Stop();
+	for (i = TL_WR; i <= TL_PB; ++i)
+	{
+		if (tl_data[i]) memfree(tl_data[i]);
+		tl_data[i] = 0; tl_count[i] = tl_dirty[i] = tl_duration[i] = 0;
+		if (strlen(tl_names[i])) strunzone(tl_names[i]);
+		tl_names[i] = "";
+	}
+	if (tl_in) memfree(tl_in);
+	tl_in = 0;
+	if (strlen(tl_in_name)) strunzone(tl_in_name);
+	tl_in_name = "";
+	tl_received = tl_loading = tl_source = tl_ghost = tl_board = tl_requestat = 0;
+	tl_line = TL_WR;
+};
+
+void(float id, float done) TrPlay_Select =
+{
+	if (!trui_state || trui_route != id) TrPlay_Reset();
+	if (done) return;
+	TrPlay_Stop();
+	tl_board = tl_received = tl_source = 0;
+	if (tl_loading == TL_PB && (tl_line == TL_PB || tl_ghost == TL_PB)) tl_dirty[TL_PB] = TRUE;
+	// FTE can parse events before running stufftext from the same packet.
+	// Pull only once the route and step count are installed on this client.
+	tl_loading = 0; tl_dirty[TL_WR] = TRUE;
+	tl_requestat = max(tl_requestat, cltime + 0.29);
+};
+
+float(float kind) TrPlay_Has = { return kind > 0 && tl_count[kind] > 1; };
+string(float kind) TrPlay_Kind = { return kind == TL_PB ? "PB" : "Fastest"; };
+vector(float kind) TrPlay_Colour = { return kind == TL_PB ? '0.92 0.48 1' : '0.13 0.98 0.83'; };
+
+void(float kind) TrPlay_Missing =
+{
+	if (tl_loading == kind) tl_loading = tl_received = tl_source = 0;
+	if (tl_watch == kind) TrPlay_Stop();
+	if (tl_data[kind]) memfree(tl_data[kind]);
+	if (strlen(tl_names[kind])) strunzone(tl_names[kind]);
+	tl_names[kind] = ""; tl_data[kind] = 0;
+	tl_count[kind] = tl_duration[kind] = tl_dirty[kind] = 0;
+	if (tl_want == kind) tl_want = 0;
+	if (tl_ghost == kind) tl_ghost = 0;
+	if (tl_line == TL_PB && kind == TL_PB) tl_line = TL_WR;
+};
+
+void() TrPlayback_Event =
+{
+	local float id, kind, total, start, count, i, good, ms, pitch, yaw, flags, step;
+	local float *r;
+	local vector pos;
+	local string name;
+	id = readlong(); kind = readbyte(); total = readshort(); start = readshort(); count = readbyte();
+	good = (trui_state && id == trui_route && (kind == TL_WR || kind == TL_PB) && total >= 2 && total <= TL_MAX && start >= 1 && count >= 1 && count <= TL_CHUNK && start + count <= total + 1);
+	if (start == 1)
+	{
+		name = readstring();
+		if (!TrickUI_Token(name, FALSE) || strlen(name) > 24) good = FALSE;
+		if (good)
+		{
+			if (strlen(tl_in_name)) strunzone(tl_in_name);
+			tl_in_name = strzone(name);
+			if (!tl_in) tl_in = (float *)memalloc(TL_BYTES);
+			tl_received = 0; tl_length = total; tl_source = kind;
+		}
+	}
+	if (!tl_in || tl_source != kind || tl_length != total || tl_received + 1 != start) good = FALSE;
+	// Always consume the entire packet even after a switch or a rejected row.
+	for (i = 0; i < count; ++i)
+	{
+		ms = readlong(); pos_x = readfloat(); pos_y = readfloat(); pos_z = readfloat();
+		pitch = readshort() / 64; yaw = readshort() / 64; flags = readbyte(); step = readshort();
+		if (!good) continue;
+		if (!(ms >= 0 && ms <= 16777215 && fabs(pos_x) <= 131072 && fabs(pos_y) <= 131072 && fabs(pos_z) <= 131072 && flags <= 3 && step >= 1 && step <= trui_total)) good = FALSE;
+		if (tl_received)
+		{
+			if (tl_in[(tl_received - 1)*10] >= ms || tl_in[(tl_received - 1)*10 + 7] > step) good = FALSE;
+		}
+		else if (ms != 0) good = FALSE;
+		if (!good) continue;
+		r = &tl_in[tl_received * 10];
+		r[0] = ms; r[1] = pos_x; r[2] = pos_y; r[3] = pos_z; r[4] = pitch; r[5] = yaw;
+		r[6] = flags & 1; r[7] = step; r[8] = flags & 2;
+		++tl_received;
+	}
+	if (!good) return;
+	tl_loading = kind; tl_timeout = cltime + 8;
+	if (tl_received != total) return;
+	if (tl_in[(total-1)*10+7] != trui_total) { TrPlay_Missing(kind); return; }
+	if (tl_data[kind]) memfree(tl_data[kind]);
+	if (strlen(tl_names[kind])) strunzone(tl_names[kind]);
+	tl_names[kind] = tl_in_name; tl_in_name = "";
+	tl_data[kind] = tl_in; tl_in = 0;
+	tl_count[kind] = total; tl_duration[kind] = tl_data[kind][(total-1)*10];
+	tl_loading = tl_received = tl_source = 0;
+	dprint(sprintf("Trick line: %.0f %s %g poses %.0f ms\n", id, TrPlay_Kind(kind), total, tl_duration[kind]));
+};
+
+void(float action, float kind) TrPlay_Action =
+{
+	if (!trui_state) return;
+	TrickUI_Close();
+	if (action == 1) tl_line = kind;
+	else if (action == 2) { tl_ghost = kind; if (!kind) TrCam_Clear(); }
+	else
+	{
+		TrPlay_Stop();
+		if (!kind || TrickUI_Busy() || rec_wt_on || rec_gh_on || rw_on || Spec_Active()) return;
+		tl_want = kind;
+	}
+	if (kind && !TrPlay_Has(kind) && tl_loading != kind) tl_dirty[kind] = TRUE;
+};
+
+void() TrPlay_Frame =
+{
+	local float i;
+	if (!trui_state) return;
+	if (tl_watch || tl_hold)
+	{
+		if (rec_wt_on || rw_on || rec_gh_on || Spec_Active() || intermission || (tl_hold && cltime > tl_hold)) { TrPlay_Stop(); return; }
+		if (tl_watch)
+		{
+			if (cltime >= tl_ping) { localcmd("cmd trview 2\n"); tl_ping = cltime + 3; }
+			if (!tl_pause) tl_pos += 1000 * max(0, cltime - tl_last);
+			tl_last = cltime;
+			if (tl_pos > tl_duration[tl_watch] + 900) TrPlay_Stop();
+		}
+		return;
+	}
+	if (tl_loading && cltime > tl_timeout) TrPlay_Missing(tl_loading);
+	if (!tl_loading && cltime >= tl_requestat)
+	for (i = TL_WR; i <= TL_PB; ++i)
+	if (tl_dirty[i])
+	{
+		tl_dirty[i] = FALSE; tl_loading = i; tl_timeout = cltime + 8;
+		tl_requestat = cltime + 0.4;
+		localcmd(sprintf("cmd trline %g %.0f %g\n", i, trui_route, i == TL_WR && !tl_want && !tl_ghost)); return;
+	}
+	if (tl_want && TrPlay_Has(tl_want) && !tl_dirty[tl_want] && !tl_loading)
+	{
+		tl_hold = cltime + 4; localcmd("cmd trview 1\n");
+	}
+};
+
+void(float id) TrPlay_Ack =
+{
+	if (!id) { tl_hold = tl_watch = tl_want = 0; TrCam_Clear(); return; }
+	if (!tl_hold || id != trui_route || !TrPlay_Has(tl_want)) { localcmd("cmd trview 0\n"); return; }
+	tl_watch = tl_want; tl_want = tl_hold = tl_pause = tl_pos = 0;
+	tl_camera = 1; tl_last = cltime; tl_ping = cltime + 3;
+	dprint(sprintf("Trick replay: %g / %s / %.0f ms\n", id, TrPlay_Kind(tl_watch), tl_duration[tl_watch]));
+};
+
+float(float ev, float key) TrPlay_Key =
+{
+	if (ev == IE_KEYUP && key == tl_heldkey && key) { tl_heldkey = 0; return TRUE; }
+	if (!tl_watch || chat_typing || ev != IE_KEYDOWN) return FALSE;
+	if (key != K_ESCAPE && key != K_SPACE && key != 'c' && key != K_LEFTARROW && key != K_RIGHTARROW) return FALSE;
+	if (key == tl_heldkey) return TRUE;
+	tl_heldkey = key;
+	if (key == K_ESCAPE) TrPlay_Stop();
+	else if (key == K_SPACE) tl_pause = !tl_pause;
+	else if (key == 'c') { tl_camera = 3 - tl_camera; TrCam_Clear(); }
+	else tl_pos = bound(0, tl_pos + (key == K_LEFTARROW ? -1000 : 1000), tl_duration[tl_watch]);
+	return TRUE;
+};
+
+// Last pose at or before ms. Cuts hold the preceding pose, never fly across a teleport.
+float(float kind, float ms) TrPlay_Index =
+{
+	local float lo, hi, mid;
+	lo = 0; hi = tl_count[kind] - 1;
+	while (lo < hi)
+	{
+		mid = ceil((lo + hi) * 0.5);
+		if (tl_data[kind][mid * 10] > ms) hi = mid - 1;
+		else lo = mid;
+	}
+	return lo;
+};
+
+void(float kind, float ms) TrPlay_Pose =
+{
+	local float i, f;
+	local float *a;
+	local float *b;
+	i = TrPlay_Index(kind, ms);
+	a = &tl_data[kind][i * 10]; b = &tl_data[kind][min(i+1, tl_count[kind]-1) * 10];
+	f = 0;
+	if (!b[8] && b[0] > a[0]) f = bound(0, (ms - a[0]) / (b[0] - a[0]), 1);
+	tl_point = [a[1], a[2], a[3]] * (1-f) + [b[1], b[2], b[3]] * f;
+	tl_angle = [a[4] + (b[4] - a[4]) * f, a[5] + (anglemod(b[5] - a[5] + 180) - 180) * f, 0];
+	tl_duck = a[6];
+};
+
+float() TrPlay_Clock =
+{
+	if (trui_state == TRUI_RUNNING) return trui_elapsed + 1000 * max(0, time - trui_stamp);
+	return 0;
+};
+
+void() TrPlay_View =
+{
+	local float ms;
+	if (tl_watch)
+	{
+		TrPlay_Pose(tl_watch, tl_pos);
+		TrCam_View(tl_camera, tl_point, tl_angle, tl_duck);
+		PVS_Publish(getproperty(VF_ORIGIN));
+		if (tl_camera == 2) TrCam_Body(tl_point, tl_angle, tl_duck, TrPlay_Colour(tl_watch), TRUE);
+	}
+	else if (TrPlay_Has(tl_ghost) && trui_state <= TRUI_RUNNING && !hud_external_view && !trui_open && !Spec_Active())
+	{
+		ms = TrPlay_Clock();
+		if (ms > tl_duration[tl_ghost] + 1000) return;
+		TrPlay_Pose(tl_ghost, ms);
+		TrCam_Body(tl_point, tl_angle, tl_duck, TrPlay_Colour(tl_ghost), FALSE);
+	}
+};
+
+void(vector scr) TrPlay_Hud =
+{
+	local float u, ms;
+	local vector p, col;
+	local string title;
+	Font_Set(ui_font_ui);
+	u = min(20, scr_x / 49, scr_y / 24);
+	col = TrPlay_Colour(tl_watch); ms = min(tl_pos, tl_duration[tl_watch]);
+	p = [scr_x*0.5 - 21*u, scr_y - 6*u, 0];
+	drawfill(p, '42 4.4 0' * u, SUI_THEME_WELL, 0.94, 0);
+	title = sprintf("%s  /  %s  /  %s", TrPlay_Kind(tl_watch), tl_names[tl_watch], tl_camera == 1 ? "First person" : "Chase");
+	UK_Text(p + '0.7 0.55 0' * u, u, UK_Fit(title, 27*u, u), col, 1);
+	UK_TextR(p + '41 0.55 0' * u, u, strcat(Time_MsString((int)ms), " / ", Time_MsString((int)tl_duration[tl_watch])), SUI_THEME_TEXT, 1);
+	drawfill(p + '0 2 0' * u, [42*u*ms/tl_duration[tl_watch], 0.16*u], col, 1, 0);
+	UK_Text(p + '0.7 2.9 0' * u, u*0.86, strcat(tl_pause ? "Space: resume" : "Space: pause", "    C: camera    Left/Right: seek    Esc: return"), SUI_THEME_DIM, 1);
+	Font_Reset();
+};

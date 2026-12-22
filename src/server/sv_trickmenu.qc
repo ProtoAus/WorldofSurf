@@ -139,6 +139,7 @@ void(float r) Trick_Pick =
 	local float found, slot, start, cap;
 	local string note;
 	if (time < self.trick_retry || SV_MsBusy(self)) return;
+	if (self.trl_play) TrLine_Release(self);
 	if (!r) { Trick_Tell(self, "No matching trick. Try !tricks <search>."); return; }
 	slot = num_for_edict(self);
 	if (slot < 1 || slot > FS_MAXPLAYERS || !self.run_inserver || self.movetype != MOVETYPE_WALK || self.health <= 0 || self.run_pmhold || self.rec_wt_hold || self.rec_gh_on)
@@ -149,6 +150,7 @@ void(float r) Trick_Pick =
 	self.trick_goal = 0;
 	found = Trick_Place(self, r);
 	self.trick_goal = r;
+	self.trl_n = self.trl_send = 0;
 	self.trick_next = self.trick_exit = self.trick_nhit = self.trick_launch = 0;
 	self.trick_phase = TR_WAIT;
 	self.trick_lasttick = -1; self.trick_warps = self.btl_warps;
@@ -159,7 +161,7 @@ void(float r) Trick_Pick =
 	Trick_Tell(self, sprintf("%s practice: start on %s", Trick_Name(r), Trick_Label(start)));
 	if (r != tr_drill) Trick_Tell(self, sprintf("#%.0f  T%g by %s  |  %g steps%s  |  !route", tr_id[r], tr_tier[r], bufstr_get(tr_author, r), Trick_Length(r), note));
 	if (!found) Trick_Tell(self, "No clear start found. Approach the marked surface to begin.");
-	Trick_Hud(self);
+	Trick_Hud(self); // The client requests the line once it has applied this HUD.
 };
 
 void() Trick_Off =
@@ -190,6 +192,7 @@ void(float first) Trick_Route =
 
 float(string c, float argc) Trick_Request =
 {
+	if (TrLine_Request(c, argc)) return TRUE;
 	if (!strcmp(c, "trlist") && argc == 3) { Trick_List(stof(argv(1)), argv(2)); return TRUE; }
 	if (!strcmp(c, "trpick") && argc == 2) { Trick_Pick(Trick_Find(argv(1))); return TRUE; }
 	if (!strcmp(c, "trfav") && argc == 2) { Trick_Favourite(Trick_Find(argv(1))); return TRUE; }
@@ -204,6 +207,15 @@ float(string w, string tail) Trick_Chat =
 	local string q;
 	if (!trick_live) return FALSE;
 	r = self.trick_goal;
+	if (!strcmp(w, "!ttop") || !strcmp(w, "!twatch") || !strcmp(w, "!tghost") || !strcmp(w, "!tline"))
+	{
+		if (!r) { Trick_Tell(self, "Choose a trick first with !tricks."); return TRUE; }
+		if (time < self.trick_queryat) return TRUE;
+		self.trick_queryat = time + 0.25;
+		if (!strcmp(w, "!ttop")) TrBoard_Show(self, tr_id[r], !strcmp(tail, "speed") ? 1 : (!strcmp(tail, "count") ? 2 : 0), 1);
+		else stuffcmd(self, sprintf("wos_traction %g %g\n", !strcmp(w, "!tline") ? 1 : (!strcmp(w, "!tghost") ? 2 : 3), !strcmp(tail, "off") ? 0 : (!strcmp(tail, "pb") ? 2 : 1)));
+		return TRUE;
+	}
 	if (!strcmp(w, "!r") && r && !strlen(tail)) { Trick_Pick(r); return TRUE; }
 	if (!strcmp(w, "!tricks"))
 	{
