@@ -717,6 +717,7 @@ void() worldspawn =
 	// tallies before anything counts into them -- and re-arms the report.
 	// Both matter across a map change: these are globals and they persist.
 	SV_EntityReset();
+	Trick_Map();           // before the first named trigger_multiple spawns
 
 	/*
 	  BUILD 34 -- why every prop in the game had a bounding box of nothing.

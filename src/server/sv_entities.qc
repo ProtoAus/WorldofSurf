@@ -9619,7 +9619,12 @@ void() trigger_teleport_touch =
 	  zone is caught one tick later by SV_TimerTryArm instead.
 	*/
 	if (cvar("run_teleport_warp"))
+	{
 		SV_TimerWarped(other);
+		// The route can include an authored teleporter. Don't forgive an
+		// unrelated placement made before it on the same command.
+		if (trick_live && other.trick_goal) other.trick_warps += 1;
+	}
 
 	// A teleport into a fall must not spend its first tick believing it is
 	// standing; Source clears the ground entity before moving you.
@@ -15799,6 +15804,12 @@ void() trigger_multiple_touch =
 	if (self.vbsp_once_done & bit)
 		return;
 
+	if (self.trick_bits && trick_live)
+	{
+		Trick_Touch(other, self);
+		if (!self.vbsp_io_out) return;
+	}
+
 	// Patch 786: where this trigger can still act on you (SV_TrigStamp): every
 	// effect it has is an output.
 	if (self.vbsp_io_out)
@@ -16020,7 +16031,9 @@ void() trigger_multiple =
 	  .vbsp_io_raw is complete by now: ED_ParseEdict reads ALL of an entity's
 	  keyvalues before ED_LoadFromFile calls its spawn function.
 	*/
-	if (self.vbsp_io_raw == "")
+	// P2592: only exact, pinned route brushes have a second consumer.
+	if (trick_n) Trick_Bind(self);
+	if (self.vbsp_io_raw == "" && !self.trick_bits)
 	{
 		self.model = "";
 		self.modelindex = 0;

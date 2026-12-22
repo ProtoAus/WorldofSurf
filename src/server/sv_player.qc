@@ -333,6 +333,7 @@ void() PutClientInServer =
 	// Claim the timer's ring/split row, clear any run, and drop the recorder.
 	// A respawn is a teleport as far as a timed run is concerned.
 	SV_TimerSpawn(self);
+	self.trick_goal = self.trick_retry = 0;
 	self.run_t_prerest = TRUE;      // P1643: the server's placement, at rest
 	self.run_t_placed = FALSE;
 
@@ -630,6 +631,7 @@ void() SV_PreThinkCommand =
 
 	if (self.movetype == MOVETYPE_NOCLIP)   // P1643 review 4: per command, before a save op below can run
 		self.run_t_placed = TRUE;
+	if (trick_live) Trick_Command(self);
 	PG_Crossed(self);               // P1929: the same, for the move before this command
 	// P1694: this command's controller count, above every early return and before a save op below can run
 	// review 4: a replay or rewind watch pins the body too; review 5: run_t_freeze, not run_t_frzon (cleared a packet late)
@@ -1329,6 +1331,8 @@ void(vector org, float haveang, vector ang) SV_SetPosSelf =
 	}
 	SV_RewindWarped(self, was);     // Patch 477: last, it tokenizes
 };
+
+#include "sv_tricks.qc"         // after SV_SetPosSelf, for practice restarts
 
 // P1404: a rig replay's start (sv_prederr.qc pe_state), PlayerPreThink before the move, sv_cheats only:
 // setpos's placement (releases, taint, carrier, timer warp), then the recorded velocity, no jump edge.
@@ -2866,6 +2870,7 @@ void(string cmd) SV_ParseClientCommand =
 			w    = substring(msg, 0, sp);
 			tail = substring(msg, sp + 1, strlen(msg) - (sp + 1));
 		}
+		if (trick_live) if (Trick_Chat(w, tail)) return;
 		// FTESurf Patch 1295: "!b3", "/b 3", "/b3" read as "!b 3" (shared/sh_chatcmd.qc)
 		norm = ChatCmd_Normalize((tail == "") ? w : strcat(w, " ", tail));
 		sp = strstrofs(norm, " ", 0);
@@ -2967,7 +2972,11 @@ void(string cmd) SV_ParseClientCommand =
 	if (c == "zone_restart") { was = self.origin; SV_ZoneChatCommand("!m", 0); SV_RewindWarped(self, was); return; }
 	// Patch 845: refused, as `!m` is, while a paused run is being restored.
 	if (c == "zone_spawn") { if (!SV_MsBusy(self)) SV_SpawnGoto(); return; }
-	if (c == "zone_reset")   { was = self.origin; SV_ZoneChatCommand("!r", 0); SV_RewindWarped(self, was); return; }
+	if (c == "zone_reset")
+	{
+		if (trick_live) if (Trick_Chat("!r", "")) return;
+		was = self.origin; SV_ZoneChatCommand("!r", 0); SV_RewindWarped(self, was); return;
+	}
 	// Patch 1051: goto_start's rule on this player's own leg, for a client that cannot predict it (spectating,
 	// replays): `!r` where the leg is its track's start (startmark, save in the box), else that track's start.
 	if (c == "zone_start")

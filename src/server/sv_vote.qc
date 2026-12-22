@@ -246,6 +246,7 @@ string(float i) Vote_Label =
 		return (i == 0) ? "Yes" : "No";
 	if (i + 1 == vote_optx)
 		return sprintf("Extend +%g min", Vote_Step() / 60);
+	if (strlen(Trick_Pin(vote_opt[i]))) return strcat("Trick Surf: ", vote_opt[i]);
 	k = Battle_MapKind(vote_opt[i]);         // P2467/P2486: the option changes the mode
 	if (k != (btl_on ? (btl_bomb ? 2 : 1) : 0))
 		return strcat((k == 2) ? "Bomb Surf: " : (k ? "Battle Surf: " : "Surf: "), vote_opt[i]);

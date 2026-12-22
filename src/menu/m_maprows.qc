@@ -196,7 +196,8 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 		if (pop >= 0) det = sprintf("%s%s%g playing", det, (det == "") ? "" : " | ", pop);
 		s = ui_deps_text(real);
 		if (strcmp(s, "")) det = strcat(det, (det == "") ? "" : " | ", "needs ", s);
-		if (strcmp(bufstr_get(ms_zoned, er), "1"))
+		if (strlen(Trick_Pin(name))) { tier = "Practice"; det = "Trick Surf | !tricks"; }
+		else if (strcmp(bufstr_get(ms_zoned, er), "1"))
 			det = strcat(MAP_NOZONE_ESC, "no zones^7", (det == "") ? "" : " | ", det);
 		if (sui_is_hovered(strcat("cs_row", ftos(idx))))
 		{
@@ -232,7 +233,7 @@ void(vector rp, vector rs, float idx, float real, float er, float on, float hot)
 	if (neww)
 		sui_text([x + stringwidth(name, TRUE, MROW_SZ) + 6, ts], MROW_SM, strcat(SUI_ESC_GOOD, "NEW"), COL_TEXT, 1, 0);
 	if (!gs)
-	if (strcmp(bufstr_get(ms_zoned, er), "1"))
+	if (!strlen(Trick_Pin(name)) && strcmp(bufstr_get(ms_zoned, er), "1"))
 		name = strcat(MAP_NOZONE_ESC, name);
 	sui_text([x, ty], MROW_SZ, name, gx ? COL_DIM : ((on || hot) ? COL_ACCENT : COL_TEXT), a, 0);
 	if (rs_x < 560)

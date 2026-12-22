@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2592: Trick Surf practice (server and menu QC only; no engine pin, protocol or qcbuild change).
 # P2593: surf_greatriver_xtreme_v4's first jail cell door (func_door *139) is removed in Battle/Bomb Surf (server QC only; no engine pin, protocol or qcbuild change).
 # P2566: avoid revisiting sprites and light glows already outside this view's PVS (client QC only; no engine pin, protocol or qcbuild change).
 # P2500: bat, stick and lance swings drawn on the click (cl_predict_swing), the server's echo taken as that swing (client QC only; no engine pin, protocol or qcbuild change).

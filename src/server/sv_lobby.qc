@@ -1368,6 +1368,7 @@ void(entity p) Lobby_AnnJoin =
 	p.lobby_ann_at = time;
 	if (t != CLIENTTYPE_REAL)
 		return;
+	if (trick_live) Trick_Help(p);
 	if (strstrofs(infokey(p, "ip"), "LoopBack", 0) >= 0)
 		return;                                 // the listen host is not welcomed to its own game
 	host = Lobby_Clean(cvar_string("hostname"));

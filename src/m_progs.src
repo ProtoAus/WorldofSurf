@@ -6,6 +6,7 @@ shared/sh_gameaudio.qc
 shared/sh_time.qc
 shared/sh_chatroom.qc       // public room location prefix for m_chat.qc
 shared/sh_mapauthor.qc
+shared/sh_tricks.qc
 shared/sh_boardstyle.qc
 shared/sh_font.qc
 shared/sh_nativeui.qc

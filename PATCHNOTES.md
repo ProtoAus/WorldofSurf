@@ -29,6 +29,11 @@
 
 - On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the door of the first jail cell is gone, so that cell is always open. Normal surf on the map is unchanged.
 
+### P2592 Trick Surf practice
+
+- Choose Trick Surf under Maps for Christmas Jungle, Appreciation and Compact. Follow the next objective in chat instead of racing to the finish. Practice does not award leaderboard times.
+- Type !trick to start, !r to retry or !trick off to free surf. On Christmas Jungle, !fish starts a longer 19-step route. Use !tricks for the controls.
+
 ### P2590 Less work checking the edges of the view
 
 - On Source maps, the game skips over groups of visibility checks that larger sections of the map have already passed.

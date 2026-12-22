@@ -20,6 +20,8 @@ server/sv_plchain.qc        // P1406: StartFrame's player chain, before every wa
 server/sv_bank.qc
 server/sv_tpldefs.qc        // P1425: before sv_entities.qc (CheckSpawn, ED_ParseUnknownEpair)
 server/sv_gsdefs.qc         // P1655: GS_Map and the GoldSrc hook names, before sv_entities.qc
+shared/sh_tricks.qc
+server/sv_trickdefs.qc     // P2592: Trick Surf gate contacts
 server/sv_entities.qc
 server/sv_goldsrc.qc        // P1655: GoldSrc (BSP v30) entities; after sv_entities.qc, whose spawns and touches it reuses
 server/sv_template.qc       // P1425: point_template / env_entity_maker

@@ -1317,7 +1317,7 @@ string(float slot) ui_srcf_label =
   Each chip is one bit of ms_modes, so any set of them can be lit at once, and
   the strip still fits beside the tier chips at 1280 wide (~925 px of 1216).
 */
-#define FS_NMODES   4          // Surf, Bhop, Ahop, Climb/KZ
+#define FS_NMODES   5          // Surf, Bhop, Ahop, Climb/KZ, Trick Surf
 
 // GamemodeCategory, gamemode.enum.ts.  Read through ui_mode_cat and ui_name_cat.
 #define GC_SURF   1
@@ -1335,6 +1335,7 @@ string(float slot) ui_srcf_label =
   never returns it; only ui_cat_load files a map under it.
 */
 #define GC_OTHER  9
+#define GC_TRICK 10           // P2592: curated Source practice, no race board
 
 // The specific mode, for the per-row detail line.  4 (CLIMB_MOM) and 13
 // (DEFRAG_VTG) have no maps in this library but are named anyway: a row that
@@ -1389,6 +1390,7 @@ float(float slot) ui_mode_id =
 	if (slot == 0) return GC_SURF;
 	if (slot == 1) return GC_BHOP;
 	if (slot == 2) return GC_AHOP;
+	if (slot == 4) return GC_TRICK;
 	return GC_CLIMB;
 };
 
@@ -1397,6 +1399,7 @@ string(float slot) ui_mode_label =
 	if (slot == 0) return "Surf";
 	if (slot == 1) return "Bhop";
 	if (slot == 2) return "Ahop";
+	if (slot == 4) return "Trick Surf";
 	return "Climb/KZ";
 };
 
@@ -1404,20 +1407,20 @@ string(float slot) ui_mode_label =
   One category's bit in ms_modes: 1 << (category - 1), so GC_SURF is 1, GC_BHOP
   2, GC_CLIMB 4, and so on to GC_OTHER at 256.  From 1 rather than from the
   category itself so the saved numbers stay short enough to read in ftesurf.cfg
-  and to type at the console: surf and bhop is 3, everything is 511.
+  and to type at the console: surf and bhop is 3, everything is 1023.
 
   0 for anything that is not a category, so a stray value is listed under no
   chip rather than shifting by a negative count.
 */
 float(float cat) ui_cat_bit =
 {
-	if (cat < 1 || cat > GC_OTHER)
+	if (cat < 1 || cat > GC_TRICK)
 		return 0;
 	return (int)1 << (int)(cat - 1);
 };
 
 #define FS_MODES_DEFAULT  1
-#define UI_MODES_ALL      511   // P2468: every category bit, GC_SURF..GC_OTHER
+#define UI_MODES_ALL      1023  // every category bit, GC_SURF..GC_TRICK
 
 // P2468: GoldSrc 250fps, CS 1.6 and Default's GoldSrc library offer an All chip, and start on it.
 float() ui_all_modes = { return ms_race == 1 || ms_race == 3 || (!ms_race && ms_srcf == SRC_BIT_GS); };
@@ -1436,7 +1439,7 @@ float() ui_filter_modes =
 {
 	if (!ui_search_modes()) return ui_modes_eff();
 	if (ms_search_mode) return ms_search_mode;
-	return ui_cat_bit(GC_SURF) | ui_cat_bit(GC_BHOP) | ui_cat_bit(GC_CLIMB);
+	return ui_cat_bit(GC_SURF) | ui_cat_bit(GC_BHOP) | ui_cat_bit(GC_CLIMB) | ui_cat_bit(GC_TRICK);
 };
 
 float() ui_showall_eff = { return ms_race ? !ms_race_hide_incomplete : ms_showall; };
@@ -1937,7 +1940,8 @@ void() ui_cat_load =
 	{
 		nm = strtolower(bufstr_get(ms_name, i));
 		c = ui_mode_cat(stof(bufstr_get(ms_modev, i)));
-		if (substring(nm, 0, 5) == "ahop_" || c == GC_AHOP || bufstr_get(ms_dl_ahop, i) == "1")
+		if (strlen(Trick_Pin(nm))) c = GC_TRICK;
+		else if (substring(nm, 0, 5) == "ahop_" || c == GC_AHOP || bufstr_get(ms_dl_ahop, i) == "1")
 			c = GC_AHOP;
 		else if (substring(nm, 0, 5) == "bhop_")
 			c = GC_BHOP;
@@ -3296,7 +3300,20 @@ void() ui_load_maps =
 		  cvar has always meant.  Dropped in this compaction, so ms_count -- the M
 		  in "(N of M)" -- counts only maps that can be listed.
 		*/
-		if (!(mask & (SRC_BIT_MOM | SRC_BIT_CSS)))
+		// P2592: lobby downloads also work offline before the next maplist
+		// fetch. Limit this exception to the exact three practice builds;
+		// a wrong-size local file goes through the normal re-get path.
+		string course = strtolower(bufstr_get(ms_name, i));
+		float practice = FALSE;
+		if (strlen(Trick_Pin(course)))
+		if (ui_dl_kb_ready())
+		{
+			float kb = mapfilekb(course);
+			if (!strcmp(course, TRICK_JUNGLE)) practice = (kb == 37009);
+			if (!strcmp(course, TRICK_COMPACT)) practice = (kb == 44441);
+			if (!strcmp(course, TRICK_APPRECIATION)) practice = (kb == 35047);
+		}
+		if (!practice && !(mask & (SRC_BIT_MOM | SRC_BIT_CSS)))
 			if (!(showasset && (mask & SRC_BIT_ASSET)))
 			{
 				unlisted++;
@@ -3549,6 +3566,7 @@ void() ui_refilter =
 		if (ms_race && (!ui_race_keep(i) || bufstr_get(ms_race_enabled, i) == "0"))
 			continue;
 		float cat = stof(bufstr_get(ms_catv, i));
+		if (ms_race && cat == GC_TRICK) continue;
 		// Keep Ahop eligibility independent of the default ruleset.
 		if (!ms_race && cat == GC_AHOP && ui_coast(i)) cat = GC_BHOP;
 		if (!gs && ms_race == 1) cat = GC_BHOP;
@@ -3611,7 +3629,7 @@ void() ui_refilter =
 		// none). A search still finds them.
 		if (q == "" && !(cr_table && cr_filter))
 		if (!ui_showall_eff())
-		if (!gs)                    // GoldSrc packages have neither zones nor a picture
+		if (!gs && cat != GC_TRICK) // practice objectives aren't race zones
 		// Coast should not disappear when switching from Ahop to Bhop
 		// on a fresh install whose thumbnail is still missing.
 		if (bufstr_get(ms_zoned, ui_eff(i)) != "1" || (stof(bufstr_get(ms_dataq, i)) >= DQ_TIER && !(cat == GC_BHOP && ui_coast(i))))
@@ -4086,7 +4104,7 @@ void() ui_maplist_changed =
 float(float m) ui_modes_sane =
 {
 	// Keep the existing Surf/Bhop values; combined legacy masks still migrate to Surf.
-	if (m == 2 || m == 32 || m == 4 || m == UI_MODES_ALL) return m;
+	if (m == 2 || m == 32 || m == 4 || m == ui_cat_bit(GC_TRICK) || m == UI_MODES_ALL) return m;
 	return FS_MODES_DEFAULT;
 };
 
@@ -4109,7 +4127,11 @@ void(float mask) ui_modes_set =
 {
 	mask = ui_modes_sane(mask);
 	if (mask == ui_cat_bit(GC_AHOP)) ui_race_set(2);
-	else if (ms_race == 2) ui_race_set(0);
+	else if (ms_race == 2 || mask == ui_cat_bit(GC_TRICK)) ui_race_set(0);
+	if (mask == ui_cat_bit(GC_TRICK))
+	{
+		ms_srcf = ms_tier = ms_type = 0;    // no tiers, race layout, or GoldSrc builds
+	}
 	if (ms_race) ms_mode_for_race[ms_race] = mask;
 	else if (ms_srcf == SRC_BIT_GS) ms_mode_goldsrc = mask;
 	else if (ui_search_modes()) ms_search_mode = mask;
@@ -5674,6 +5696,16 @@ void() ui_bootcheck_tick =
 	{
 		print(sprintf("bootcheck: Climb/KZ only (modes %g) -- %g of %g maps\n", ms_modes, ms_viewcount, ms_count));
 		localcmd("screenshot ui_menu_mode\n");
+	}
+	else if (ui_bootframe == 176)
+	{
+		ms_modes = ui_cat_bit(ui_mode_id(4));
+		ms_showall = FALSE;
+		ui_refilter();
+		print(sprintf("bootcheck: Trick Surf only (modes %g) -- %g of %g maps\n", ms_modes, ms_viewcount, ms_count));
+		ms_showall = TRUE;
+		ms_modes = ui_cat_bit(ui_mode_id(3));
+		ui_refilter();
 	}
 	/*
 	  THE FIVE-LOBBY ROW, REPORTED AS A NUMBER RATHER THAN AS A READING OF A
@@ -8125,7 +8157,11 @@ float(string id, vector pos, float h, string label, float on, float live) ui_map
 string(float group, float f) ui_filter_label =
 {
 	if (group == 0) return f == 0 ? "Any" : ftos(f);
-	if (group == 1) return f == FS_NMODES ? "All" : ui_mode_label(f);
+	if (group == 1)
+	{
+		if (f == FS_NMODES || (f == 4 && ui_all_modes())) return "All";
+		return ui_mode_label(f);
+	}
 	if (group == 2) return ui_srcf_label(f);
 	if (group == 3) return f == 2 ? "Installed" : (f ? "Favourites" : "Show all");
 	return f == 0 ? "Tier" : (f == 1 ? "Incomplete first" : "Completed first");
@@ -8157,9 +8193,11 @@ void(float group, float f) ui_filter_tip =
 	local string id;
 	id = ui_filter_id(group, f);
 	if (group == 0) sui_tooltip_for(id, f == 0 ? "Every tier, including untiered maps." : sprintf("MOM or CS:S tier %g.", f), 2);
-	if (group == 1 && f == FS_NMODES)
+	if (group == 1 && f == 4 && !ui_all_modes())
+		sui_tooltip_for(id, "Unranked Trick Surf. Type !tricks on the map to see the routes.", 2);
+	else if (group == 1 && (f == FS_NMODES || (f == 4 && ui_all_modes())))
 	{
-		if (!ui_all_modes()) sui_tooltip_for(id, "Search all Default modes: Surf, Bhop and Climb/KZ.", 2);
+		if (!ui_all_modes()) sui_tooltip_for(id, "Search all Default modes, including Trick Surf.", 2);
 		else if (ms_race == 1) sui_tooltip_for(id, "Every 250fps map: Source Bhop and every GoldSrc map (Half-Life, AG and CS 1.6).", 2);
 		else if (ms_race == 3) sui_tooltip_for(id, "Every CS 1.6 map: Source Surf and every GoldSrc map (Half-Life, AG and CS 1.6).", 2);
 		else sui_tooltip_for(id, "Every GoldSrc map: Half-Life, AG and CS 1.6.", 2);
@@ -8198,7 +8236,7 @@ float(float width, float y, float shortpanel) ui_map_filters =
 		if (group == 0 && x > 16) { x = 16; y += pitch; }
 		n = 3;
 		if (group == 0) { heading = "Tier"; n = 11; }
-		else if (group == 1) { heading = "Mode"; n = FS_NMODES + (ui_search_modes() || ui_all_modes()); }
+		else if (group == 1) { heading = "Mode"; n = FS_NMODES + ui_search_modes(); }
 		else if (group == 2) { heading = "Library"; n = SRCF_NCHIPS + (Mgs_Count() > 0 || Mgs_CanImport()); }
 		else if (group == 3) heading = "Extra";
 		else if (group == 4) heading = "Sort";
@@ -8246,11 +8284,11 @@ float(float width, float y, float shortpanel) ui_map_filters =
 			for (f = 0; f < FS_NMODES; f += 1)
 				if (ui_filter_modes() == ui_cat_bit(ui_mode_id(f))) on = f;
 			if (ui_search_modes() && !ms_search_mode) on = FS_NMODES;
-			if (ui_all_modes() && ui_filter_modes() == UI_MODES_ALL) on = FS_NMODES;
+			if (ui_all_modes() && ui_filter_modes() == UI_MODES_ALL) on = 4;
 			got = ui_selector("cs_mode", [x, y], [sw, fh], labels, n, on, pad);
 			if (got >= 0 && !ui_join_busy())
 			{
-				if (got == FS_NMODES && ui_all_modes()) ui_modes_set(UI_MODES_ALL);
+				if (got == 4 && ui_all_modes()) ui_modes_set(UI_MODES_ALL);
 				else if (got == FS_NMODES) ms_search_mode = 0;
 				else ui_modes_set(ui_cat_bit(ui_mode_id(got)));
 			}
@@ -8684,14 +8722,19 @@ void(vector screensize) screen_create =
 					Fav_Button(tp + [(compact ? 128 : 160) - 26, 4], 22, strcat("cs_fav", ftos(idx)), bufstr_get(ms_name, real));
 					float ty = compact ? 8 : 5;                 // P1741: the wide row's lines, 90 px high
 					cw = rs_x - nx - (compact ? 8 : 164);
-					if (!ms_race)
+					float practice = strlen(Trick_Pin(bufstr_get(ms_name, er)));
+					if (practice)
+						sui_text([rp_x + nx, rp_y + (compact ? 32 : 28)], '14 14 0',
+							bufstr_get(ms_name, er) == TRICK_JUNGLE ? "Rooftop Launch  |  Fish" :
+							(bufstr_get(ms_name, er) == TRICK_COMPACT ? "Thread the Towers" : "Double Drop"), COL_ACCENT, 1, 0);
+					else if (!ms_race)
 						MCard_Draw([rp_x + nx, rp_y + (compact ? 32 : 28)], cw, compact, bufstr_get(ms_name, er), rid);
 					// Offer the icon tip after the card-wide records tip so the icon wins on hover.
 					float iw = ui_dep_icons(rp + [0, ty], rs_x - (compact ? 8 : 164), real);
 					float cwn = cw - iw;                       // the name line leaves the icons their room
 					neww = !strcmp(bufstr_get(ms_new, real), "1") ? stringwidth("NEW", TRUE, namesize) + 4 : 0;
 					mnmf = ui_fit_text(bufstr_get(ms_name, real), cwn - neww, namesize);
-					if (strcmp(bufstr_get(ms_zoned, er), "1")) mnmf = strcat(MAP_NOZONE_ESC, mnmf);
+					if (!practice && strcmp(bufstr_get(ms_zoned, er), "1")) mnmf = strcat(MAP_NOZONE_ESC, mnmf);
 					sui_text([rp_x + nx, rp_y + ty], namesize, mnmf, (on || hot) ? COL_ACCENT : COL_TEXT, 1, 0);
 					// NEW still means a sweep saw this name appear, not a recent release.
 					if (neww)
@@ -8719,7 +8762,8 @@ void(vector screensize) screen_create =
 					dep = ui_deps_text(real);
 					if (strcmp(dep, "")) sub = strcat(sub, " | needs ", dep);
 					// P1109: why it is untimed -- most are KSF's CS:S maps, whose zones are not public.
-					if (strcmp(bufstr_get(ms_zoned, er), "1"))
+					if (practice) sub = "Trick Surf practice  |  !tricks for objectives";
+					else if (strcmp(bufstr_get(ms_zoned, er), "1"))
 						sub = strcat(MAP_NOZONE_ESC, (stof(mtier) <= 0 && stof(mktier) > 0) ? "no zones: CS:S map" : "no zones",
 						             "^7 | ", sub);
 					sui_text([rp_x + nx, rp_y + (compact ? 50 : 43)], '12 12 0', ui_fit_text(sub, cw, '12 12 0'), COL_DIM, 1, 0);

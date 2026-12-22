@@ -9,6 +9,10 @@
 - Open a local surf_spectra replay. Try `r_christmas 0`, `r_raytrace 2`, `r_raytrace_strength 0.72`. Look down the ramp or along a corridor. The floor should reflect the opening at the end without losing its own texture. Walls should still look solid. Compare with `r_raytrace 0`.
 - Try Record video with the HUD hidden. This reflects static map triangles and baked lighting, not players, moving props or particles. Use `r_raytrace 1` for a cheaper preview; `r_raytrace_strength 1` is the intentionally exaggerated mirror-room setting.
 
+## P2592 — Trick Surf practice
+
+- On Christmas Jungle, type `!fish` and surf through the west teleporter and back through the east gap. Does each contact count exactly once, including E Under High Platform and the second E Brown Ramp 4? Verify the full line with real movement; the automated launch only plays the first two contacts.
+
 ## P2588 — stage and bonus wheel (next client)
 
 - Hold B (Stage wheel under Menus), flick to a few starts and release. At your usual DPI, is the centre forgiving enough to cancel without slowing down a quick pick? Try scrolling through a long map as well.

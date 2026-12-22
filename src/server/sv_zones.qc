@@ -474,6 +474,7 @@ void() SV_ZoneLoad =
 	// this is the first point at which the map is known and its entities
 	// exist.
 	SV_TimerMapInit();
+	if (trick_n) Trick_Ready();
 };
 
 /*
