@@ -21,6 +21,10 @@
 
 ## next
 
+### P2586 Faster geometry preparation on Vulkan
+
+- On terrain-heavy maps, Vulkan can now prepare groups of triangle indices together instead of processing them one at a time.
+
 ### P2584 Less CPU work on maps with water and 3D skies
 
 - The game now reuses visibility checks when switching between the main view, sky and water. This improves frame rates on maps such as surf_undergrowth.
