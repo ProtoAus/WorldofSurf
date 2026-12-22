@@ -4,10 +4,10 @@
 
 - On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open; the other cell's door (Jailtür2) is unchanged. Should Jailtür2 go too?
 
-## P2589 — ray-traced replay reflections (OpenGL, next client)
+## P2595 / P2589 — local replay lighting (OpenGL, next client)
 
-- Open a local surf_spectra replay. Try `r_christmas 0`, `r_raytrace 2`, `r_raytrace_strength 0.72`. Look down the ramp or along a corridor. The floor should reflect the opening at the end without losing its own texture. Walls should still look solid. Compare with `r_raytrace 0`.
-- Try Record video with the HUD hidden. This reflects static map triangles and baked lighting, not players, moving props or particles. Use `r_raytrace 1` for a cheaper preview; `r_raytrace_strength 1` is the intentionally exaggerated mirror-room setting.
+- Open a local surf_spectra replay. Try `r_christmas 0`, `r_raytrace 2`, `r_raytrace_strength 0.48`, and `r_raytrace_grade 0.8` (optional, 0 for neutral). Does the floor keep its cracks and still catch the light at a low angle? Check corners and ramps in motion. Compare with `r_raytrace 0`.
+- Try Record video with the HUD hidden. `r_raytrace_bump 0`, `r_raytrace_contact 0` and `r_raytrace_lamps 0` separately disable the added normal response, contact shadows and local lamp effects. `r_raytrace 1` limits reflections to one bounce. Only static map triangles are traced, not moving models. `r_raytrace_strength 1` intentionally turns the room into mirrors.
 
 ## P2592 — Trick Surf practice
 

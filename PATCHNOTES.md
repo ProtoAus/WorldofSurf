@@ -29,6 +29,11 @@
 
 - The stage and bonus wheel is 13% smaller so you can see more of the map. Picking a start takes the same mouse movement as before.
 
+### P2595 More natural lighting in ray-traced replays
+
+- OpenGL movie reflections now follow surface detail, light direction and fog. Nearby lamps can catch a ramp, while stone keeps its texture. Short rays add contact shadows where surfaces meet.
+- Try r_raytrace 2 with r_raytrace_strength 0.42. Add r_raytrace_grade 0.8 for a richer movie look, or keep it at 0 for the map's colours. These settings are for local maps and replay footage, not live servers.
+
 ### P2594 Less work outside Battle Surf
 
 - The game no longer checks every player for Battle Surf's dizzy sound each frame when the mode is off and no sounds are finishing.
@@ -53,7 +58,7 @@
 ### P2589 Ray-traced reflections for replay videos
 
 - On an OpenGL local map or replay, try r_raytrace 1 for polished ramps and floors or 2 for a second bounce. Reflections include static scenery behind the camera. This is expensive, off by default and disabled on remote servers.
-- Adjust r_raytrace_strength from 0 to 1. Try 0.48 for a light sheen or 0.72 for a glossy finish. Above 0.8 even the walls turn into mirrors. Use r_raytrace 0 to switch it off.
+- Adjust r_raytrace_strength from 0 to 1. Above 0.8 even the walls turn into mirrors. Use r_raytrace 0 to switch it off.
 
 ### P2588 Stage and bonus wheel
 
