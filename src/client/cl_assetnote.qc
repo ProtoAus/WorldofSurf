@@ -300,6 +300,12 @@ void() AN_Weapons =
 			AN_Knife(row, "watched player's ");
 	}
 	w = getstatf(STAT_ACTIVEWEAPON);
+	if (w == FS_WEAPON_ROCKET && LT_StatsAreMine())
+	{
+		s = RL_MissingNote();      // P2635: "" when its look is drawn
+		AN_Add("rocket launcher", (cvar("cl_rocket_style") == 2) ? "Team Fortress 2" : ((cvar("cl_rocket_style") == 1) ? AN_QUAKE : "Quake"), "",
+		       !strcmp(s, "") ? AN_OK : (RL_Engine() ? AN_NOGAME : AN_FAILED), "", substring(s, 17, -1));
+	}
 	if (PG_IsWeapon(w) && LT_StatsAreMine())
 	{
 		s = WP_PortalRoot(w);
@@ -455,6 +461,11 @@ void() AN_SpawnCheck =
 	first = an_n;
 	if (an_sp_bodynow) AN_Body();
 	s = "";
+	if (an_sp_w == FS_WEAPON_ROCKET)
+	{
+		if (RL_Engine()) if (!cvar("fs_rocket_assets")) if (an_sp_tries < 6) { an_sp_at = cltime + 1; an_sp_tries++; an_next = 0; return; }
+		s = RL_MissingNote();
+	}
 	for (i = 0; i < an_n; i++)
 	{
 		st = an_state[i];
@@ -494,7 +505,7 @@ void(vector scr) AN_SpawnDraw =
 
 	w = 0;
 	if (LT_StatsAreMine() && !isdemo() && cvar("cl_viewweapon") > 0) w = getstatf(STAT_ACTIVEWEAPON);
-	if (w != FS_WEAPON_KNIFE && w != FS_WEAPON_USP && w != FS_WEAPON_SCOUT && w != FS_WEAPON_GLOCK) w = 0;
+	if (w != FS_WEAPON_KNIFE && w != FS_WEAPON_USP && w != FS_WEAPON_SCOUT && w != FS_WEAPON_GLOCK && w != FS_WEAPON_ROCKET) w = 0;
 	if (w != an_sp_w) { an_sp_w = w; an_sp_tries = 0; an_sp_at = w ? cltime + 1.5 : 0; }
 	body = cvar("cl_ragdoll_player") * 4 + (qp_checked != 0) * 2 + (qp_house != 0);
 	if (body != an_sp_body) { an_sp_body = body; an_sp_bodynow = TRUE; an_sp_tries = 0; an_sp_at = cltime + 1.5; }

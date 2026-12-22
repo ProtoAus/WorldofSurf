@@ -115,12 +115,18 @@ void() RL_ParticlesTF =
 };
 
 // A map load's particle reset can drop them (cl_emit.qc's essay): define them again.
-void() RL_WorldLoaded = { rl_pfx = rl_pfxtf = FALSE; };
+float rl_warmed;                        // RL_Warm's look + 1 on this map
+void() RL_WorldLoaded = { rl_pfx = rl_pfxtf = rl_warmed = FALSE; };
+
+// Whether this client's engine has the mounts. The type flag (8, an engine cvar), not a nonzero type: cvar() on an
+// engine without it creates the name, and every later test would then ask that engine to mount.
+float() RL_Engine = { return ((cvar_type("fs_rocket_assets") & 8) != 0); };
 
 // The look to draw: the asked one when its game is mounted, else any mounted one, -1 none.
 float() RL_Style =
 {
 	local float want, have;
+	if (!RL_Engine()) return -1;
 	want = cvar("cl_rocket_style");
 	have = cvar("fs_rocket_assets");
 	if (have <= 0) return -1;      // (-1 & 4 is 4)
@@ -134,7 +140,7 @@ float() RL_Style =
 // Ask the engine for the files once a rocket is in play (no-op on an engine without the command).
 void() RL_Mount =
 {
-	if (!cvar_type("fs_rocket_assets")) return;
+	if (!RL_Engine()) return;
 	if (cvar("fs_rocket_assets") == 0) rl_tfasked = FALSE;     // a searchpath rebuild forgot every session mount
 	if (cvar("fs_rocket_assets") == 0 && cltime >= rl_mountnext)
 	{
@@ -415,12 +421,24 @@ void(entity r, vector pos, float st) RL_DrawMissile =
 		dynamiclight_add(pos, 200, '2 1 0.25', 0, "", st == RL_STYLE_QR ? 0 : PFLAGS_NOSHADOW);
 };
 
+// Load a look's rocket, blast sprite and sounds when it can first be drawn, not at the first shot: their pictures
+// upload on a worker, and the first blast of a map drew the sprite as the missing-texture checker.
+void(float st) RL_Warm =
+{
+	rl_warmed = st + 1;
+	precache_model(RL_MissileModel(st));
+	if (st != RL_STYLE_TF) precache_model(RL_Sprite(st));
+	precache_sound(RL_FireSound(st));
+	precache_sound(RL_BoomSound(st));
+};
+
 void() RL_Draw3D =
 {
 	local entity r, nx;
 	local float st, age, t, myslot;
 	local vector pos;
 	st = RL_Style();
+	if (st >= 0 && st + 1 != rl_warmed) RL_Warm(st);
 	myslot = player_localnum + 1;
 	for (r = findfloat(world, rl_kind, 1); r; r = nx)
 	{	// own predicted rockets, on this client's clock from the press
@@ -702,7 +720,7 @@ float() RL_Command =
 string() RL_MissingNote =
 {
 	if (getstatf(STAT_ACTIVEWEAPON) != FS_WEAPON_ROCKET) return "";
-	if (!cvar_type("fs_rocket_assets")) return "Rocket launcher: this client cannot mount it -- update the game";
+	if (!RL_Engine()) return "Rocket launcher: this client cannot mount it -- update the game";
 	if (cvar("fs_rocket_assets") < 0) return "Rocket launcher: install Quake on Steam (the original or the remaster)";
 	if (cvar("cl_rocket_style") == RL_STYLE_QR && cvar("fs_rocket_assets") > 0 && !((float)((int)cvar("fs_rocket_assets") & 2i)))
 		return "Rocket launcher: the Quake remaster is not installed; showing Quake";

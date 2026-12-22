@@ -30,7 +30,7 @@ float(string t) ChatCmd_Bare =
 		// Only stages and bonuses are numbered: "m8" and "r8" are said, not a warp out of a run.
 		if (i == strlen(w)) return (tail == "" && strlen(w) == 1) || ((ch0 == 's' || ch0 == 'b') && digits && (strlen(w) == 1 || tail == ""));
 	}
-	if (strstrofs(" bat stick lance gun ", strcat(" ", w, " "), 0) >= 0) return tail == "";
+	if (strstrofs(" bat stick lance rocket gun ", strcat(" ", w, " "), 0) >= 0) return tail == "";
 	if (!ChatCmd_ServerWord(w)) return FALSE;
 	if (w == "nominate" || w == "spec") return TRUE;     // not "time": "time flies" is said; "!time name" still looks up
 	// P2638: "map" and "maps" open the map menu. "maps lux" searches, "maps are cool" and "map pls" are

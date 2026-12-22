@@ -2901,7 +2901,7 @@ void(string cmd) SV_ParseClientCommand =
 		if (trick_live) if (Trick_Chat(w, tail)) return;
 		if (btl_on) if (Battle_Say(self, w, tail)) return;      // P2467: !red !blue !auto !spectate !team
 		// P2620: a current client runs these itself (cl_chat.qc Chat_Console); an older one has the commands but not the chat words.
-		if (tail == "" && (w == "!bat" || w == "!stick" || w == "!lance" || w == "!gun"))
+		if (tail == "" && (w == "!bat" || w == "!stick" || w == "!lance" || w == "!rocket" || w == "!gun"))
 		{
 			stuffcmd(self, (w == "!gun") ? "weapon_workshop\n" : strcat(substring(w, 1, -1), "\n"));
 			return;
