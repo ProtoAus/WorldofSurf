@@ -27,6 +27,10 @@
 - Open !tricks to race a ghost or watch the fastest run or your personal best. Press C to switch cameras, Space to pause, Left or Right to seek and Esc to return.
 - Use !ttop for lobby records by fastest time, highest exit speed or most finishes. Warm-up recordings are separate from catalogue progress.
 
+### P2611 Vulkan frame waits on NVIDIA Wayland
+
+- With VSync off, Vulkan no longer rebuilds its display buffers just because a frame is still being drawn when it checks for the next one.
+
 ### P2610 Smoother first look at glowing surfaces
 
 - Vulkan prepares more glowing surfaces during map loading. This avoids a pause near the start of Centipedes.
