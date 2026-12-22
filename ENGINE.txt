@@ -1212,7 +1212,7 @@ commit   59b3af134cc14479f164e006aa38ee1573f2e6c4
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2603
-patch    2604
+patch    2606
 # P2603 after P2604: opt-in local OpenGL diffuse bounce and volumetric haze. Keep patch high-water and qcbuild.
 # P2602: exact Source shader lighting reuse at identical sample points (HL2 client plugin). No qcbuild change.
 # P2597 landed after P2598: simpler Settings, a General section (menu QC only; no engine pin, protocol or qcbuild change).

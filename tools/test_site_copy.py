@@ -2,6 +2,7 @@
 """Public-site copy/structure checks. --revision checks a Git predecessor control."""
 import argparse
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -96,6 +97,22 @@ class CopyTests(unittest.TestCase):
             with self.subTest(fact=fact):
                 self.assertIn(fact, words)
         self.assertNotIn("checked before it counts", words)
+
+    def test_anti_example_matches_public_recording(self):
+        # A different homepage run must not silently retire the example or its claim.
+        page = source(ANTI)
+        self.assertIn('src="shot-rise.webp"', page)
+        self.assertIn('hero-run.json', page)
+        run = json.loads(source('src/release/site/hero-run.json'))
+        self.assertEqual((run['map'], run['name'], run['rid']), ('surf_utopia', 'Proto', 62))
+        self.assertIn('board/#m=' + run['map'], page)
+        a, b = run['t'].index(45.6), run['t'].index(48)
+        self.assertLess(run['t'].index(45), a)
+        self.assertGreater(run['t'].index(51), b)
+        gain = run['z'][b] - run['z'][a]
+        loss = round(100 * (1 - run['s'][b] / run['s'][a]))
+        self.assertIn(f'{gain:,} units', page)
+        self.assertIn(f'{loss}%', page)
 
     def test_direct_platform_downloads_and_receipt(self):
         doc = source(HOME)

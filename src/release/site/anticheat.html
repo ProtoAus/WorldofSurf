@@ -25,7 +25,80 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="site.css?v=p1820">
-<script src="site.js" defer></script>
+<style>
+.checks section:not([hidden]) {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center;
+  gap: clamp(28px, 5vw, 64px); padding: 34px 0;
+}
+.checks section + section, .report { border-top: 1px solid var(--line); }
+.checks .intro { margin: 14px 0; }
+.checks h1 { font-size: clamp(34px, 4.1vw, 48px); line-height: 1.1; }
+.checks h2 { font-size: clamp(22px, 2.2vw, 26px); line-height: 1.25; text-wrap: balance; }
+.checks p { color: #bcbcc2; line-height: 1.55; }
+.checks p + p, .checks h2 + p { margin-top: 12px; }
+.checks .topic {
+  margin-bottom: 12px; color: var(--accent); font: 600 13px var(--mono);
+  letter-spacing: .1em; text-transform: uppercase;
+}
+.checks .lead { margin: 20px 0 14px; color: var(--text); font-size: 21px; line-height: 1.4; }
+.checks figure { margin: 0; }
+.checks figcaption, #scale { color: var(--text-2); font-size: 14px; }
+
+/* The pointers line up with the centre 690 x 440 of the original 690 x 860 shot. */
+.shot-frame { position: relative; aspect-ratio: 690 / 440; border-radius: 10px; overflow: hidden; }
+.shot-frame img { width: 100%; height: 100%; object-fit: cover; }
+.shot-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.shot-frame path { fill: none; stroke: white; stroke-width: 2; }
+.shot-frame rect { fill: #080c12; fill-opacity: .9; }
+.shot-frame text { fill: white; font: 600 26px var(--mono); }
+.zones figcaption { margin-top: 8px; }
+.zones b { color: var(--text); font: 14px var(--mono); }
+
+.trace { grid-area: 1 / 1; }
+.trace figcaption, #scale { display: flex; justify-content: space-between; }
+.trace figcaption span:nth-child(2) { text-align: center; }
+.trace figcaption span:last-child { text-align: right; }
+.trace b { display: block; color: var(--text); font: 500 clamp(16px, 5vw, 22px)/1.4 var(--mono); }
+@media (max-width: 380px) { .trace figcaption { font-size: 12px; } }
+.plot {
+  position: relative; height: 132px; margin: 12px 0 6px; color: var(--accent);
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 25%;
+  border-bottom: 1px solid var(--line);
+}
+.plot svg { width: 100%; height: 100%; display: block; }
+.cursor { position: absolute; inset: 0 auto 0 var(--x); width: 1px; background: #fff9; }
+.cursor::before {
+  position: absolute; content: ''; top: var(--y); transform: translate(-50%, -50%);
+  width: 10px; height: 10px; border: 2px solid #061827; border-radius: 50%; background: white;
+}
+/* Keep native range keys and touch. Allow half a thumb beyond either end. */
+.plot input {
+  position: absolute; top: 0; left: -10px; width: calc(100% + 20px); height: 100%; margin: 0;
+  appearance: none; opacity: 0; cursor: ew-resize;
+}
+.plot input::-webkit-slider-thumb { appearance: none; width: 20px; height: 100%; }
+.plot input::-moz-range-thumb { width: 20px; height: 100%; border: none; }
+.plot:focus-within { outline: 2px solid var(--accent); outline-offset: 5px; }
+#scale { font-size: 13px; }
+
+.checks .review:not([hidden]) { align-items: start; }
+.verified {
+  display: inline-block; vertical-align: .15em; background: var(--accent); color: #041018;
+  font: bold .57em/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em;
+  border-radius: 2px; padding: 1px 5px;
+}
+.report { padding: 24px 0 30px; font-size: 16px; }
+@media (max-width: 800px) {
+  .nav-in { height: auto; flex-wrap: wrap; gap: 2px 14px; padding-block: 7px 3px; }
+  .brand { margin-right: auto; }
+  .links { order: 1; flex-basis: 100%; gap: 8px; justify-content: space-between; }
+  .checks { max-width: 600px; font-size: 16px; }
+  .checks section:not([hidden]) { grid-template-columns: 1fr; gap: 22px; padding: 26px 0; }
+  .checks .intro { margin: 0; }
+  .checks .lead { font-size: 19px; margin-top: 14px; }
+  .trace { grid-area: auto; }
+}
+</style>
 </head>
 <body>
 
@@ -47,44 +120,131 @@
 </header>
 <!-- /sitenav -->
 
-<main class="compact article">
+<main class="wrap checks">
+  <section class="intro">
+    <div>
+      <p class="topic">Anti-cheat</p>
+      <h1>How we check a run</h1>
+      <p class="lead">If you barely catch the edge of a ramp, the server has to make that landing too.</p>
+      <p>On ranked runs, the game records your movement inputs and view angles. The server re-simulates the run on the same map build with the same physics settings.</p>
+      <p>It compares your position and velocity with the recording and checks your finish time against the map&rsquo;s timing zones.</p>
+    </div>
+    <figure class="zones">
+      <div class="shot-frame">
+        <img src="shot-rise.webp" width="690" height="860" alt="The clock starts when you leave the green box and stops when you enter the red one.">
+        <svg viewBox="0 0 690 440" aria-hidden="true">
+          <path d="M140 159 L200 105 H275 M178 226 L243 266 H329"/>
+          <rect x="274" y="82" width="252" height="46" rx="4"/>
+          <text x="290" y="113">Leave to start</text>
+          <rect x="328" y="243" width="267" height="46" rx="4"/>
+          <text x="344" y="274">Enter to finish</text>
+        </svg>
+      </div>
+      <figcaption>Timing zones on <b>surf_rise</b></figcaption>
+    </figure>
+  </section>
 
-<section>
-  <div class="wrap">
-    <h1>Anti-cheat</h1>
-    <p class="lede">Ranked runs are recorded and replayed on the server to verify movement and finish times.</p>
-  </div>
-</section>
+  <section class="example" hidden>
+    <div>
+      <h2>Six seconds on surf_utopia</h2>
+      <p>Drag the dot to 48 seconds. In less than three seconds, Proto climbs 1,945 units while horizontal speed drops by 24%. The server has to reproduce both.</p>
+      <p><a href="board/#m=surf_utopia">Watch ranked runs on this map &rarr;</a></p>
+    </div>
+    <figure class="trace">
+      <figcaption>
+        <span>Run time <b id="clock"></b></span>
+        <span>Height change <b id="climb"></b></span>
+        <span>Horizontal speed <b id="speed"></b></span>
+      </figcaption>
+      <div class="plot">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="wash" x2="0" y2="1">
+              <stop stop-color="currentColor" stop-opacity=".24"/>
+              <stop offset="1" stop-color="currentColor" stop-opacity=".02"/>
+            </linearGradient>
+          </defs>
+          <path id="area" fill="url(#wash)"/>
+          <path id="height" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <span class="cursor" aria-hidden="true"></span>
+        <input type="range" min="0" aria-label="Explore Proto’s run from 45 to 51 seconds" aria-describedby="scale">
+      </div>
+      <div id="scale"><span>45 s</span> Height relative to 45.60 s <span>51 s</span></div>
+    </figure>
+  </section>
 
-<section>
-  <div class="wrap">
-    <h2>Run verification</h2>
-    <ol class="verification">
-      <li><b>Recording.</b> During a run, the game records movement inputs, view angles, position and velocity. The recording also identifies the map build, timing zones and physics settings.</li>
-      <li><b>Physics replay.</b> A server re-simulates the recorded inputs using the same movement physics. It checks that the movement can be reproduced and that the finish time matches the map&rsquo;s timing zones.</li>
-      <li><b>Leaderboard result.</b> The Verified badge marks a replay pass or developer approval after review. Runs can appear on the ranked board before they have this badge.</li>
-    </ol>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <h2>Boards and review</h2>
-    <p>Ranked runs use enforced movement settings. Community times and imported Momentum Mod and KSF records are listed separately.</p>
-    <p>Recorded inputs are also analysed for signs of automation. The developer can review flagged or disputed runs and remove them from the board.</p>
-    <p>Ranked replays can be watched in game or on the <a href="board/">web leaderboard</a>.</p>
-    <p>Verification covers recorded movement and timing. A passing replay alone does not prove the absence of input assistance.</p>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <h2>Report a problem</h2>
-    <p>Send suspected cheats or security bugs privately to the developer on <a href="https://discord.com/channels/471331861839216643/1327302504823787541">Discord</a>.</p>
-  </div>
-</section>
-
+  <section class="review">
+    <div>
+      <h2>Could a script pass that check?</h2>
+      <p>Yes. A script can obey the game&rsquo;s physics. A replay alone can&rsquo;t rule out input assistance.</p>
+      <p>We also look for signs of automation in how players turn and strafe. Flagged runs go to the developer for review.</p>
+    </div>
+    <div>
+      <h2>What does <span class="verified">Verified</span> mean?</h2>
+      <p>A run earns the Verified badge by passing the replay check or getting developer approval after review.</p>
+      <p>Runs can appear on the <a href="board/">leaderboard</a> before they have this badge. Community times and imports from Momentum Mod and KSF are listed separately.</p>
+    </div>
+  </section>
+  <p class="report">Suspicious run or security bug? <a href="https://discord.com/channels/471331861839216643/1327302504823787541">Message the developer privately on Discord</a>.</p>
 </main>
+
+<script>
+// An excerpt of the homepage recording, not a live verification result.
+(function () {
+  'use strict';
+  const example = document.querySelector('.example');
+  const plot = example.querySelector('.plot');
+  const slider = plot.querySelector('input');
+  const clock = document.getElementById('clock');
+  const climb = document.getElementById('climb');
+  const speed = document.getElementById('speed');
+
+  function draw(run) {
+    // Only show the example with the recording described in the text.
+    if (run.map !== 'surf_utopia' || run.rid !== 62) return;
+    const start = run.t.indexOf(45), end = run.t.indexOf(51);
+    if (start < 0 || end <= start) return;
+    const times = run.t.slice(start, end + 1);
+    const heights = run.z.slice(start, end + 1);
+    const speeds = run.s.slice(start, end + 1);
+    const dip = times.indexOf(45.6), peak = times.indexOf(48);
+    if (heights[peak] - heights[dip] !== 1945 || speeds[dip] !== 3539 || speeds[peak] !== 2685) return;
+
+    const low = Math.min(...heights), high = Math.max(...heights);
+    const x = i => 100 * (times[i] - 45) / 6;
+    const y = i => 94 - 88 * (heights[i] - low) / (high - low);
+    const path = times.map((_, i) => `${x(i).toFixed(2)},${y(i).toFixed(2)}`).join(' ');
+    document.getElementById('height').setAttribute('d', 'M' + path);
+    document.getElementById('area').setAttribute('d', `M${path} V100 H0 Z`);
+
+    function seek() {
+      const i = slider.valueAsNumber;
+      plot.style.setProperty('--x', x(i) + '%');
+      plot.style.setProperty('--y', y(i) + '%');
+      const time = times[i].toFixed(2);
+      const gain = heights[i] - heights[dip];
+      clock.textContent = time + ' s';
+      climb.textContent = gain.toLocaleString('en-US', { signDisplay: 'exceptZero' }) + ' u';
+      speed.textContent = speeds[i].toLocaleString('en-US') + ' u/s';
+      slider.setAttribute('aria-valuetext', `${time} seconds, ${gain} units of height change ` +
+        `since 45.60 seconds, ${speeds[i]} units per second horizontally`);
+    }
+    slider.max = times.length - 1;
+    slider.value = dip;
+    slider.addEventListener('input', seek);
+    seek();
+    example.hidden = false;
+  }
+
+  if (window.fetch) {
+    fetch('hero-run.json', { credentials: 'omit' })
+      .then(response => response.ok ? response.json() : null)
+      .then(run => { if (run) draw(run); })
+      .catch(() => { /* The page still explains verification without the recording. */ });
+  }
+})();
+</script>
 
 <footer>
   <div class="wrap">

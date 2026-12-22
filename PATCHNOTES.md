@@ -21,6 +21,10 @@
 
 ## next
 
+### P2606 How we check a run
+
+- The Anti-Cheat page shows the timing zones on surf_rise. Drag along six seconds of a real surf_utopia run to see how speed changes with height.
+
 ### P2604 Greatriver baseball dispenser
 
 - In Battle Surf, press or hit the grenade switch in jail to drop a baseball. Pick it up below the switch. Once the button resets you can use it again.
