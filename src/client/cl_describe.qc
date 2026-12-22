@@ -509,6 +509,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_tour_champcam_spin", "How fast the champion camera circles the winner, in degrees a second: in third-person spectate until SPACE changes the view, as a server spectator until you move the mouse. 0 holds still.");
 	cvar_setdescription("hud_battle_spin", "Battle Surf: knocked out, your camera circles the player you watch at this many degrees a second. 0 holds still; changing the camera mode stops it.");
 	cvar_setdescription("hud_battle_inset", "Battle Surf: at the end of a round, the last knockout in a small camera on the right. 0 off, 1 on.");
+	cvar_setdescription("cl_battle_bodylight", "Battle and Bomb Surf: extra light on every player so dark spots do not hide them, 0 to 128. 0 is the map's own light.");
 	cvar_setdescription("hud_profile", "Which HUD set the hud_* toggles hold: surf, or battle in Battle/Bomb Surf (its own set, map info and chat only at first). Switched for you; hud_btl_* and hud_surf_* keep the other.");
 	cvar_setdescription("hud_hitboxes", "1 draws what the bat and the bomb test against: players' boxes and the bat's body capsules, each bat swing as the server swept it (and a hit's point), the baseball and bomb boxes, where the bomb reaches a player, your bomb reach, and your last swing at the bomb's verdict. The command hitboxes toggles it.");
 	cvar_setdescription("hud_bomb_aura", "Bomb Surf: a glow round the bomb in the colour of the side it hunts, seen through walls. 0 shows the old ring instead.");

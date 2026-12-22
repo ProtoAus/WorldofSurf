@@ -431,6 +431,7 @@ void() QP_PileStatus =
 // Frozen pile bodies (qpa_solid: static for good, P2279) do not move.
 .float qpa_batid;
 vector qp_bathit;
+float qp_batslack;          // the view sweep's extra radius (QP_BatRagdolls)
 float(entity e, string bone, string part, vector grip, vector dir, float len, float r, vector push, float w) QP_BatPart =
 {
 	local float tag, t;
@@ -441,12 +442,12 @@ float(entity e, string bone, string part, vector grip, vector dir, float len, fl
 	d = at - grip;
 	t = bound(0, d * dir, len);
 	d -= dir * t;
-	if (vlen(d) > r + Stick_Reach(w, t + STICK_HAND, len + STICK_HAND)) return FALSE;
+	if (vlen(d) > r + qp_batslack + Stick_Reach(w, t + STICK_HAND, len + STICK_HAND)) return FALSE;
 	if (!skel_ragupdate(e, sprintf("impulsebody %s %g %g %g", part, push_x, push_y, push_z), 0)) return FALSE;
 	qp_bathit = grip + dir * t;
 	return TRUE;
 };
-vector(vector grip, vector dir, float len, vector push, float w, float id) QP_BatRagdolls =
+vector(vector grip, vector dir, float len, vector push, float w, float id) QP_BatShaft =
 {
 	local float i, n, hit;
 	local entity e;
@@ -476,4 +477,23 @@ vector(vector grip, vector dir, float len, vector push, float w, float id) QP_Ba
 	}
 	v_forward = f; v_right = r; v_up = u;
 	return qp_bathit;
+};
+
+// The shaft itself, or (a standing player's bat ends ~18 units over a body on the floor, however far down they look) what
+// the view sweeps: from the eye at the view's pitch, the way the shaft points, as far as the bat and an arm reach.
+vector(vector grip, vector dir, float len, vector push, float w, float id, vector eye, float pitch) QP_BatRagdolls =
+{
+	local vector at, f, r, u, d;
+	at = QP_BatShaft(grip, dir, len, push, w, id);
+	if (at != '0 0 0' || pitch < 12) return at;
+	f = v_forward; r = v_right; u = v_up;
+	makevectors([min(pitch, 85), vectoyaw([dir_x, dir_y, 0]), 0]);
+	d = v_forward;
+	v_forward = f; v_right = r; v_up = u;
+	len = Stick_Length(w) + 26;
+	traceline(eye, eye + d * len, MOVE_NOMONSTERS, world);
+	qp_batslack = 6;
+	at = QP_BatShaft(eye, d, len * trace_fraction, push, w, id);
+	qp_batslack = 0;
+	return at;
 };

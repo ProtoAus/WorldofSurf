@@ -906,7 +906,8 @@ void(vector point, vector plane, vector velocity, float force) QP_Blood =
 	mode = floor(cvar("cl_ragdoll_blood"));
 	if (mode < 1 || !cvar("vbsp_decals") || !qp_blood_count) return;
 	traceline(point + plane * 4, point - plane * 8, MOVE_NOMONSTERS, world);
-	if (Decal_TraceSky()) return;
+	if (cvar("developer") >= 2) print(sprintf("blood: at %v on '%s' flags %g frac %g ent %g, 32 behind: %g\n", point, trace_surfacename, (float)trace_surfaceflags, trace_fraction, num_for_edict(trace_ent), pointcontents(point - plane * 32)));
+	if (Decal_TraceSky() || Decal_TraceSkyGlass(plane)) return;
 	tangent = velocity - plane * (velocity * plane);
 	speed = vlen(tangent);
 	side = normalize(crossproduct(plane, fabs(plane_z) > 0.95 ? '1 0 0' : '0 0 1'));

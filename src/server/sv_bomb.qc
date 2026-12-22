@@ -52,6 +52,7 @@ float bomb_hi, bomb_cvreg, bomb_dbgat;
 .float bomb_hbwhy, bomb_hbd;     // P2495: a swing's verdict so far (Bomb_HBNote)
 .float bomb_tried;               // P2494: this swing got past the rules (side, spent, cooldown, own)
 .vector bomb_hbc, bomb_hbw;
+vector bomb_thome;                  // bombpitch: where the first one was
 
 void() Bomb_Cvars =
 {
@@ -607,6 +608,8 @@ void(entity v) Bomb_Latch =
 	bomb_who = v;
 	bomb_latchat = time;
 	bomb_lgrace = Bomb_LatchGrace(vlen(bomb_e.velocity - v.velocity));
+	if (cvar("developer") >= 2) print(sprintf("bomb: reached %s closing %.0f, a click counts %.3f after it (lag %.3f, grace %.3f)\n", v.netname, vlen(bomb_e.velocity - v.velocity),
+	                                          min(BOMB_REWIND, Bomb_Lag(v) + 0.05) + bomb_lgrace, Bomb_Lag(v), bomb_lgrace));
 	bomb_until = time + bound(0.1, Bomb_Lag(v) + 0.1, 0.75) + BOMB_SWING0 + bomb_lgrace;    // their whole round trip, and the windup of a click in time
 	bomb_blast = bomb_e.velocity;
 	bomb_off = bomb_e.origin - v.origin;
@@ -820,6 +823,8 @@ void(entity p) Bomb_Leave =
 // sv_cheats tests: `battle bomb` (state), `battle bombto <ent>` (serve it), `battle bombhit` (as a swing in reach)
 float(entity p, string a) Bomb_Command =
 {
+	local float i, best;
+	local vector o, dir;
 	if (Battle_Is(a, "bomb"))
 	{
 		Battle_Tell(p, sprintf("bomb: state %g who %g by %g target %g side %g hits %g", bomb_st, num_for_edict(bomb_who),
@@ -832,6 +837,38 @@ float(entity p, string a) Bomb_Command =
 	{
 		if (btl_bomb) if (stof(argv(2)) >= 1) if (stof(argv(2)) <= QP_NET_SLOTS) if (Battle_Alive(edict_num(stof(argv(2)))))
 			Bomb_Serve(edict_num(stof(argv(2))));
+		return TRUE;
+	}
+	if (Battle_Is(a, "bombpitch"))
+	{	// tests: from where this was first used, the clearest way: the bomb at you from argv(2) units at argv(3) u/s, you
+		// thrown at it at argv(4); argv(5) labels the line (tools: cl_bomb.qc bomb_test_swing clicks at a set lead)
+		if (!btl_bomb || !Battle_Alive(p)) { print("bomb pitch: not now\n"); return TRUE; }
+		if (bomb_thome == '0 0 0') bomb_thome = p.origin;
+		setorigin(p, bomb_thome);
+		o = Stick_Chest(p); best = -1; dir = '1 0 0';
+		for (i = 0; i < 360; i += 15)
+		{
+			makevectors([0, i, 0]);
+			tracebox(o, BOMB_MINS, BOMB_MAXS, o + v_forward * 1100, MOVE_NOMONSTERS, p);
+			if (trace_fraction > best) { best = trace_fraction; dir = v_forward; }
+		}
+		i = min(stof(argv(2)), best * 1100 - 24);
+		if (!bomb_e) Bomb_Make(o + dir * i);
+		setorigin(bomb_e, o + dir * i);
+		bomb_e.velocity = dir * -stof(argv(3));
+		bomb_st = BOMB_FLY; bomb_who = bomb_by = world; bomb_side = bomb_hits = bomb_boost = 0;
+		bomb_spd = stof(argv(3)); bomb_hitat = time - 2; bomb_straight = bomb_seeat = bomb_bestat = time;
+		bomb_tgt = bomb_lock = p; bomb_lockwarps = p.btl_warps; bomb_free = bomb_plan = bomb_ghost = bomb_wpat = bomb_seeck = bomb_aheadat = 0;
+		bomb_best = 999999; bomb_pick = time + 0.15; bomb_acc = '0 0 0'; bomb_aheadf = 1;
+		Bomb_HistReset();
+		p.bomb_swingat = p.bomb_cool = 0; p.vbsp_nextshot = time;
+		p.angles = p.v_angle = [0, vectoyaw(dir), 0]; p.fixangle = TRUE;
+		p.velocity = dir * stof(argv(4)) + '0 0 90';
+		p.flags = p.flags - (p.flags & FL_ONGROUND);
+		p.effects = p.effects ^ ZONE_EF_TELEPORT_BIT;
+		SV_TimerWarped(p);
+		Bomb_Dirty();
+		print(sprintf("bomb pitch: label %s from %.0f at %g, thrown at %g\n", argv(5), i, stof(argv(3)), stof(argv(4))));
 		return TRUE;
 	}
 	if (Battle_Is(a, "bombgoto"))

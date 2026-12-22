@@ -213,6 +213,18 @@ float() Decal_TraceSky =
 	return (pointcontents(trace_endpos - trace_plane_normal * 2) == CONTENT_SKY || pointcontents(trace_endpos + trace_plane_normal * 2) == CONTENT_SKY);
 };
 
+// ... or on a pane with only sky behind it, where a splat hangs in the air (greatriver's windows, glass/combinegl).
+// Re-traces, so call it last. n: the face's normal.
+float(vector n) Decal_TraceSkyGlass =
+{
+	local vector p;
+	local entity pane;
+	if (trace_fraction >= 1 || strncasecmp(trace_surfacename, "glass/", 6)) return FALSE;
+	p = trace_endpos; pane = trace_ent;
+	traceline(p - n * 24, p - n * 8192, MOVE_NOMONSTERS, pane);
+	return (trace_fraction >= 1 || Decal_TraceSky());
+};
+
 void(vector org, string tex, float size) Decal_Place =
 {
 	local vector dir, n, hit, s, t, t0, t1, t2;

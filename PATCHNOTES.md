@@ -25,6 +25,13 @@
 
 - The rocket launcher is an inventory item admins can give from the admin panel. Once you have it, pick it in Inventory or type rocket in a lobby.
 
+### P2640 Battle Surf and Bomb Surf follow-ups
+
+- Dizzy on the floor, other players now really hold the bat across their lap. Before, it floated upright over their head.
+- Look down and swing to bat a ragdoll lying on the floor.
+- Bomb Surf: a click up to a tenth of a second after the bomb reaches you still counts, a little longer when you fly into it fast.
+- Oil and blood no longer hang in the air on windows with only sky behind them.
+
 ### P2637 Smoother first trip through bhop_canals
 
 - Vulkan now prepares fading and scrolling textures, glows and lines in water views before you reach them. OpenGL also prepares a prop shader used near the finish.

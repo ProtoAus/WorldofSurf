@@ -436,6 +436,7 @@ void(float steer) Bomb_Net =
 	{	// sv_bomb.qc Bomb_Latch: a click counts up to its round trip + grace after it landed, i.e. this long after seeing it
 		bomb_latchrx = time;
 		bomb_lgrace = Bomb_LatchGrace(vlen(was_vel - pmove_vel));
+		if (cvar("developer") >= 2) print(sprintf("bomb: it reached you closing %.0f, a click shows up to %.3f from here\n", vlen(was_vel - pmove_vel), 0.05 + bomb_lgrace));
 	}
 	self.bomb_st = st;
 	self.drawmask = 0;
@@ -1091,14 +1092,14 @@ float(vector scr, float sc) Bomb_Hud =
 
 // Tests (sv_cheats only; bomb_test_swing = the click's lead in seconds): an ideal player who clicks when the bomb
 // as drawn here will reach its chest in that long, facing it, and serves at once -- hit rates by ping (rig p*.cfg).
-float bomb_tclick;
+float bomb_tclick, bomb_tlatch;
 void() Bomb_TestInput =
 {
 	local float lead, d, v, me;
 	local vector c, a, ang;
 	local entity b;
 	lead = cvar("bomb_test_swing");
-	if (lead <= 0 || !btl_bomb || strtolower(serverkey("*cheats")) != "on") return;     // the server says "ON"
+	if (!lead || !btl_bomb || strtolower(serverkey("*cheats")) != "on") return;     // the server says "ON"
 	b = find(world, classname, "btl_bomb");
 	if (!b) return;
 	me = player_localnum + 1;
@@ -1107,13 +1108,21 @@ void() Bomb_TestInput =
 	a = Bomb_Pos(b);
 	if (b.bomb_st == BOMB_HELD)
 	{
-		if (b.bomb_who != me || btl_state == BTL_FREEZE || b.bomb_left - (time - b.bomb_rx) > b.bomb_serve - 0.3) return;
+		if (cvar("bomb_test_noserve") || b.bomb_who != me || btl_state == BTL_FREEZE || b.bomb_left - (time - b.bomb_rx) > b.bomb_serve - 0.3) return;
+	}
+	else if (b.bomb_st == BOMB_LATCH && lead < 0)
+	{	// a click this long after this client saw it reach you
+		if (b.bomb_who != me) return;
+		if (!bomb_tlatch) bomb_tlatch = time;
+		if (time - bomb_tlatch < 0 - lead) return;
 	}
 	else if (b.bomb_st == BOMB_FLY)
 	{
+		bomb_tlatch = 0;
+		if (lead < 0) return;
 		if (b.bomb_side) if (Battle_TeamOf(me - 1) != b.bomb_side) return;
-		v = vlen(b.bomb_vel);
-		if (v < 50 || b.bomb_vel * (c - a) <= 0) return;      // not coming this way
+		v = vlen(b.bomb_vel - pmove_vel);     // as they close (bombpitch throws the player at it)
+		if (v < 50 || (b.bomb_vel - pmove_vel) * (c - a) <= 0) return;      // not coming this way
 		d = vlen(a - c);
 		if ((d - 25) / v > lead) return;
 		ang = vectoangles(a - c);       // it turns to face the bomb, as a player would: the view, so both sides aim alike

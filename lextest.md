@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2640 — Battle/Bomb follow-ups (next lobby update)
+
+- Stand over a ragdoll, look down at it and swing. Does it fly off?
+- Bomb Surf: fly at the bomb and click just as it reaches you. Does what you see (hit or blast) match what you heard?
+
 ## P2637 — bhop_canals first trip (next client)
 
 - With fog and 4x MSAA on, run the 2:42.18 replay from the start on Vulkan. Watch for catches around 0:19 and 1:00 as textures fade, then the last turn around 2:17. Compare with OpenGL near the finish. The shader fix doesn't cover all slow frames: note the time and renderer if you still feel one.
@@ -22,11 +27,10 @@
 
 - Christmas mode, third person on a bright map, wearing the Santa hat: move and turn so the hat crosses the light. Is the flickering line at the top gone, and along the brim? Pull the camera in until the hat fades: any lines through it? Does it still look like the same hat?
 
-## P2632 — spectating, colours, bomb bounces, hands (next lobby update)
+## P2632 — spectating, colours, bomb bounces, hands (LIVE on the lobbies 22 Dec 19:24 UTC)
 
 - Spectate someone in first person while they get dizzy. Does your view spin, and do you hear the birds? Get blown up alone in Bomb Surf: do you see your ragdoll?
 - Are the orange and blue sides bright and easy to tell apart? Are the two colours on each body (body and belt) right, or should they swap? Is the brightness (cl_battle_bodylight 40) too much or too little?
-- Stand on greatriver's start grate in third person. Do your feet rest on it instead of sinking in?
 - Bomb Surf: hit the bomb into a wall. Does it bounce? Fly at the bomb fast and hit it as it reaches you. Does it count when it looks like it should?
 - First person: do the gloves on the bat and ball look right? Third person: bat in one hand, ball in the other, and is the toss visible?
 

@@ -52,6 +52,8 @@ void() Battle_Init =
 	registercvar("hud_battle_inset", "1", CVAR_ARCHIVE);   // the round's last knockout in a small camera
 	registercvar("hud_battle_inset_aa", "2", CVAR_ARCHIVE);    // P2510: its smoothing, drawn 2x and shrunk (1 off)
 	registercommand("battle_teams");
+	registercommand("battle_ragtest");
+	registercommand("battle_skytest");
 	registercvar("battle_test_whack", "0");     // P2498 tests: Battle_TestInput
 	registercvar("battle_test_whack_ofs", "0");     // P2545 tests: that many seconds off the sweet spot
 	registercvar("cl_baseball_style", "0", CVAR_ARCHIVE);   // P2507: 0 a 3D ball, 1 a flat cartoon one
@@ -77,6 +79,30 @@ void() Battle_Init =
 
 float(float argc) Battle_ConsoleCommand =
 {
+	local float i;
+	local vector at;
+	if (!strcmp(argv(0), "battle_ragtest"))
+	{	// tests: stand over the nearest crash ragdoll's hip, looking down at it (the server wants sv_cheats)
+		for (i = 0; i < QP_REMOTE_MAX; i += 1)
+			if (qp_remote[i]) if (qp_remote[i].skeletonindex)
+			{
+				at = QP_Tag(qp_remote[i], gettagindex(qp_remote[i], "Hip"));
+				print(sprintf("battle: ragdoll of slot %g hip at %v\n", qp_remote[i].qr_slot, at));
+				localcmd(sprintf("cmd battle fallme 1 0 %g %g %g 180 %g\n", at_x + 38, at_y, at_z + 30, argc > 1 ? stof(argv(1)) : 58));
+				return TRUE;
+			}
+		print("battle: no ragdoll\n");
+		return TRUE;
+	}
+	if (!strcmp(argv(0), "battle_skytest"))
+	{	// tests: would a splat land where you look, and on what
+		at = getproperty(VF_ORIGIN);
+		makevectors(getproperty(VF_CL_VIEWANGLES));
+		traceline(at, at + v_forward * 8192, MOVE_NOMONSTERS, world);
+		i = Decal_TraceSky();
+		print(sprintf("battle: skytest '%s' at %v sky %g glass %g\n", trace_surfacename, trace_endpos, i, Decal_TraceSkyGlass(trace_plane_normal)));
+		return TRUE;
+	}
 	if (strcmp(argv(0), "battle_teams")) return FALSE;
 	btl_pick = btl_on;
 	btl_pickshut = FALSE;

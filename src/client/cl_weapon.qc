@@ -1032,7 +1032,7 @@ void(vector at, float w) Stick_RagCrack =
 float wp_wtouchat, wp_wsample, wp_wswing, wp_btouchat;
 void() WP_SwingWorldFrame =
 {
-	local float w, age, i, t, len, a0, sp;
+	local float w, age, i, t, len, a0, sp, pit;
 	local vector chest, look, grip, dir, angle, hand, body, push, at;
 	if (!wp_swingat) return;
 	if (wp_wswing != wp_swingat) { wp_wswing = wp_swingat; wp_wsample = STICK_WINDUP; }
@@ -1042,6 +1042,7 @@ void() WP_SwingWorldFrame =
 	if (age <= wp_wsample) return;
 	chest = Battle_Chest(pmove_org, Battle_MeDucked());
 	look = getproperty(VF_CL_VIEWANGLES);
+	pit = look_x - 360 * floor((look_x + 180) / 360);
 	look_x = Stick_Pitch(look_x);
 	len = Stick_Length(w) - STICK_HAND;
 	a0 = wp_wsample;
@@ -1060,7 +1061,7 @@ void() WP_SwingWorldFrame =
 		// Lex 23 Dec: your swing bats the ragdolls on your screen (as sv_stick.qc Stick_Sample launches a body)
 		sp = 58 * sqrt(len + STICK_HAND);
 		push = normalize(push + [dir_x, dir_y, 0] * 0.32) * sp + [0, 0, sp * 0.59];
-		at = QP_BatRagdolls(grip, dir, len, push, w, wp_swingat);
+		at = QP_BatRagdolls(grip, dir, len, push, w, wp_swingat, chest + [0, 0, 9], pit);
 		if (at != '0 0 0') Stick_RagCrack(at, w);
 		if (btl_on) if (wp_btouchat != wp_swingat) if (Battle_PredBatBall(grip, dir, len, age - t)) wp_btouchat = wp_swingat;     // P2563
 		if (wp_wtouchat == wp_swingat) continue;

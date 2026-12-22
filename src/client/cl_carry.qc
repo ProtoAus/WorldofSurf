@@ -503,7 +503,7 @@ void(entity e) RM_ShowProp =
 			tip = normalize(f);
 			x = normalize(crossproduct('0 0 1', tip)) * (e.rm_alt ? -1 : 1);
 			x = normalize(x + [tip_x, tip_y, 0] * 0.32) * 440 + '0 0 260';
-			y = QP_BatRagdolls(pos, tip, Stick_Length(w) - STICK_HAND, x, w, e.qp_shotat + e.pb_slot * 0.001);
+			y = QP_BatRagdolls(pos, tip, Stick_Length(w) - STICK_HAND, x, w, e.qp_shotat + e.pb_slot * 0.001, e.pb_rorg + [0, 0, e.pb_reye], e.pb_rang_x);
 			if (y != '0 0 0') Stick_RagCrack(y, w);
 			makevectors(e.angles);
 		}
