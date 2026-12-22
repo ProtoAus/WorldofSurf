@@ -60,6 +60,8 @@ float  rpo_state, rpo_req, rpo_nextreq, rpo_closeat, rpo_sentat, rpo_openat, rpo
 string rpo_status;
 float  rpo_statusat, rpo_statusbad;
 vector rpo_ms;
+float rpo_drag;                 // P2625: the title bar is held
+vector rpo_pos, rpo_grip, rpo_dragoff;   // panel corner and title-bar size at the last draw; mouse minus corner at the grab
 float  rpo_blink;
 float  rpo_fps;                      // a running average of the real frame rate, kept while closed too
 float  rpo_kd[RP_KN];
@@ -174,6 +176,8 @@ void() Report_RegisterCvars =
 // player who unbinds F3 afterwards keeps it unbound.
 void() Report_Init =
 {
+	registercvar("hud_report_x", "-1", CVAR_ARCHIVE);     // P2625: the panel's corner as a screen fraction; -1 centred
+	registercvar("hud_report_y", "-1", CVAR_ARCHIVE);
 	if (cvar("_report_f3"))
 		return;
 	if (getkeybind(K_F3) == "")
@@ -265,6 +269,7 @@ void() Report_Close =
 	if (!rpo_open)
 		return;
 	rpo_open = 0;
+	rpo_drag = FALSE;
 	rpo_closeat = 0;
 	for (i = 0; i < RP_KN; i = i + 1)
 		rpo_kd[i] = 0;
@@ -673,7 +678,10 @@ float(float evtype, float scanx, float chary, float devid) Report_InputEvent =
 	if (evtype == IE_KEYUP)
 	{
 		if (scanx == K_MOUSE1)
+		{
+			rpo_drag = FALSE;
 			sui_input_event(evtype, scanx, chary, devid);
+		}
 		return Rp_Took(scanx, FALSE);
 	}
 	if (evtype != IE_KEYDOWN)
@@ -688,6 +696,11 @@ float(float evtype, float scanx, float chary, float devid) Report_InputEvent =
 		return TRUE;                    // a held key's repeat (editing keys and text repeat as typing)
 	if (scanx == K_MOUSE1)
 	{
+		if (rpo_ms_x >= rpo_pos_x && rpo_ms_y >= rpo_pos_y && rpo_ms_x < rpo_pos_x + rpo_grip_x && rpo_ms_y < rpo_pos_y + rpo_grip_y)
+		{
+			rpo_drag = TRUE;
+			rpo_dragoff = [rpo_ms_x, rpo_ms_y, 0] - rpo_pos;
+		}
 		sui_input_event(evtype, scanx, chary, devid);
 		return TRUE;
 	}
@@ -1175,6 +1188,18 @@ void(vector scr) Report_Draw =
 	panw = pad * 3 + colw + rw;
 	panh = 270 * sc;
 	p = [floor((scr_x - panw) * 0.5), floor((scr_y - panh) * 0.5), 0];
+	// P2625: dragged by the title bar (Report_InputEvent); kept on screen at any size.
+	if (cvar("hud_report_x") >= 0) p = [cvar("hud_report_x") * scr_x, cvar("hud_report_y") * scr_y, 0];
+	if (rpo_drag) p = [rpo_ms_x, rpo_ms_y, 0] - rpo_dragoff;
+	p_x = floor(bound(0, p_x, max(0, scr_x - panw)));
+	p_y = floor(bound(0, p_y, max(0, scr_y - panh)));
+	if (rpo_drag)
+	{
+		cvar_set("hud_report_x", ftos(p_x / scr_x));
+		cvar_set("hud_report_y", ftos(p_y / scr_y));
+	}
+	rpo_pos = p;
+	rpo_grip = [panw - pad - 76 * sc, 18 * sc, 0];     // left of the Discard button
 	glyph = sui_native_text_size(7 * sc);
 	discard = send = netstart = FALSE;
 
@@ -1284,6 +1309,17 @@ float() Report_Console =
 	if (argv(0) != "report")
 		return FALSE;
 	a = argv(1);
+	if (a == "resetpos") { cvar_set("hud_report_x", "-1"); cvar_set("hud_report_y", "-1"); return TRUE; }     // P2625
+	if (a == "pos") { print(sprintf("report: corner %v grip %v drag %g\n", rpo_pos, rpo_grip, rpo_drag)); return TRUE; }
+	if (a == "inject")     // harness: report inject abs <x> <y> | down | up, through the whole input chain
+	{
+		if (!checkbuiltin(cmdlevel_local)) return TRUE;
+		if (!cmdlevel_local()) return TRUE;
+		if (argv(2) == "abs") CL_InputEvent(IE_MOUSEABS, stof(argv(3)), stof(argv(4)), 0);
+		if (argv(2) == "down") CL_InputEvent(IE_KEYDOWN, K_MOUSE1, 0, 0);
+		if (argv(2) == "up") CL_InputEvent(IE_KEYUP, K_MOUSE1, 0, 0);
+		return TRUE;
+	}
 	if (a == "net")
 	{
 		// Server-stuffed commands must not start, send or discard a capture.

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2625 Move the F3 report window
+
+- Drag the F3 report window by its title bar to see the game behind it. It opens where you left it; type report resetpos in the console to centre it again.
+
 ### P2624 Bigger baseballs and bigger hits
 
 - Baseballs are a fifth bigger again, with a soft white glow. A ball also knocks a player it passes a little further away, so they are easier to see and to hit people with.

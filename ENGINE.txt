@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2625: the F3 report panel drags by its title bar (client QC only; no engine pin, protocol or qcbuild change).
 # P2624: Battle Surf baseballs a fifth bigger (box 3.6, drawn 3.74), their knock on a body radius 5.6, a longer trail from 200 u/s, a white glow; hits with a reverb tail (new ragman/*_big.wav, echo fallback without them); a runner hears its own swing cues (server and client QC + 6 wavs for the client release; no engine pin, protocol or qcbuild change).
 # P2623: the map list keeps its scroll across a finished download or catalogue refresh (menu QC only; no engine pin, protocol or qcbuild change).
 # P2622: stick swings during a timed run; only a run that counts protects its player from hits (server and client QC; no engine pin, protocol or qcbuild change).
