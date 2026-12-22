@@ -25,6 +25,10 @@
 
 - On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the door of the first jail cell is gone, so that cell is always open. Normal surf on the map is unchanged.
 
+### P2590 Less work checking the edges of the view
+
+- On Source maps, the game skips over groups of visibility checks that larger sections of the map have already passed.
+
 ### P2588 Stage and bonus wheel
 
 - Hold B, point at a stage or bonus and release to go there. Main starts the whole map. Scroll for more choices, or return to the centre to cancel.
