@@ -574,6 +574,7 @@ void() Describe_Client =
 	cvar_setdescription("vbsp_sun_depth", "Hide the sun behind map geometry. 0 off, 1 on.");
 	cvar_setdescription("vbsp_ropes", "Draw ropes and cables on maps that have them. 0 off, 1 on.");
 	cvar_setdescription("vbsp_ropes_dist", "How far away, in units, ropes are still drawn.");
+	cvar_setdescription("vbsp_ropes_native", "Skip distant rope groups and build nearby ropes in the engine when available. 0 checks all spans in script.");
 	cvar_setdescription("rec_savelock", "Number keys control the saved positions menu while it is open. 0 off, 1 on.");
 	cvar_setdescription("hud_saveloc_x", "Horizontal position of the saved positions list. From 0 (left) to 1 (right).");
 	cvar_setdescription("hud_saveloc_y", "Vertical position of the saved positions list. From 0 (top) to 1 (bottom).");

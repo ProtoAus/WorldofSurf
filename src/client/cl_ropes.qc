@@ -23,10 +23,12 @@
 .float  rope_sag, rope_rad, rope_w, rope_n, rope_tex;   // rope_tex: V per segment
 .string rope_mat;
 .vector rope_col;
-.entity rope_next;
+.entity rope_next, rope_near;
 
 float  ropes_n;
-entity ropes_head;
+entity ropes_head, ropes_near;
+vector ropes_eye;
+float  ropes_limit;
 
 string(string m) Rope_Shader =
 {
@@ -56,6 +58,8 @@ void() Ropes_LoadForMap =
 	local entity e;
 	local string rec;
 
+	ropes_near = world;
+	ropes_limit = 0;
 	while (ropes_head)
 	{
 		e = ropes_head;
@@ -165,9 +169,39 @@ void() Ropes_LoadForMap =
 		dprint(sprintf("ropes: %g span(s)\n", ropes_n));
 };
 
+// P2601: the spans are static. A span outside the padded distance cannot
+// enter range until we move more than 512 units. Keep the full draw order
+// and recheck distance, cone, PVS and point stride from the current eye.
+void(vector eye, float maxd) Ropes_Near =
+{
+	local entity e, tail;
+
+	if (ropes_limit == maxd && vlen(eye - ropes_eye) <= 512)
+		return;
+	ropes_eye = eye;
+	ropes_limit = maxd;
+	ropes_near = tail = world;
+	for (e = ropes_head; e; e = e.rope_next)
+	{
+		if (vlen(e.rope_mid - eye) > maxd + e.rope_rad + 513)
+			continue;
+		if (tail)
+			tail.rope_near = e;
+		else
+			ropes_near = e;
+		tail = e;
+	}
+	if (tail)
+		tail.rope_near = world;
+};
+
+// Same fans as the loop below, one call per span after the usual culls.
+float(vector eye, vector start, vector delta, vector shape, vector rgb, float count, float stride) R_RopeSpan = #0:R_RopeSpan;
+
 void() Ropes_Draw =
 {
 	local entity e;
+	local float fast, nearby;
 	local vector eye, fwd, d, a, b, sa, sb, t;
 	local float k, n, f, maxd, v0, hw, sag, dl, step, kp;
 	local vector p0, dp;
@@ -178,7 +212,12 @@ void() Ropes_Draw =
 	makevectors(getproperty(VF_ANGLES));
 	fwd = v_forward;
 	maxd = cvar("vbsp_ropes_dist");
-	for (e = ropes_head; e; e = e.rope_next)
+	fast = cvar("vbsp_ropes_native");
+	nearby = (fast && maxd > 0 && ropes_n > 24);
+	if (nearby)
+		Ropes_Near(eye, maxd);
+	fast = (fast && checkbuiltin(R_RopeSpan));
+	for (e = nearby ? ropes_near : ropes_head; e; e = nearby ? e.rope_near : e.rope_next)
 	{
 		d = e.rope_mid - eye;
 		dl = vlen(d);
@@ -194,13 +233,16 @@ void() Ropes_Draw =
 		dp = e.rope_dp;
 		sag = e.rope_sag * 4;
 		hw = e.rope_w * 0.5;
+		R_BeginPolygon(e.rope_mat, 0);
+		if (fast)
+			if (R_RopeSpan(eye, p0, dp, [sag, hw, e.rope_tex], e.rope_col, n, step))
+				continue;
 		// One side vector per point, shared by the two segments that meet there;
 		// the tangent at a point is the parabola's derivative.
 		b = p0;
 		t = dp - '0 0 1' * sag;
 		sb = normalize(crossproduct(t, eye - b)) * hw;
 		v0 = 0;
-		R_BeginPolygon(e.rope_mat, 0);
 		kp = 0;
 		for (k = step; kp < n; k = k + step)
 		{
@@ -227,5 +269,6 @@ void() Ropes_RegisterCvars =
 	registercvar("vbsp_sun", "1");
 	registercvar("vbsp_sun_depth", "1");	// P1918: the sun's quads depth-tested past the map (cl_sun.qc Sun_Quad)
 	registercvar("vbsp_ropes", "1");
+	registercvar("vbsp_ropes_native", "1");
 	registercvar("vbsp_ropes_dist", "4096");
 };

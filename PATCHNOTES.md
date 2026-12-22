@@ -38,6 +38,10 @@
 
 - On maps like Canals, the game can reuse model lighting at the same spot instead of checking the same lights again.
 
+### P2601 Less work drawing ropes
+
+- On maps like Canals, the game skips distant cables sooner and builds each visible span in one go, keeping the same curves and detail.
+
 ### P2599 Greatriver buttons in Battle and Bomb Surf
 
 - Press switches with F or a swing, or hit them with a baseball in Battle Surf. The jail doors still need their switches. The bridge still needs the buttons in order, and you can run the sequence again after it resets.
