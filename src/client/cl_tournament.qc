@@ -23,8 +23,7 @@ float tour_received, tour_stage_at, tour_create_at, tour_entered, tour_next_acti
 string tour_id, tour_phase, tour_host, tour_me, tour_turn, tour_kind, tour_map, tour_reserve, tour_note;
 string tour_header;
 strbuf tour_players, tour_maps, tour_stage_players, tour_stage_maps;
-float tour_page[TOUR_MAPS], tour_cell[TOUR_MAPS];
-string tour_mapname[TOUR_MAPS], tour_pic[TOUR_MAPS];
+string tour_mapname[TOUR_MAPS];
 float tour_hdcell[TOUR_MAPS];   // P2298: the 160x90 cell of gfx/mapthumbs/hd<N> (mapmeta's 14th/15th fields)
 string tour_hdpic[TOUR_MAPS];
 var filestream tour_meta = -1;
@@ -116,8 +115,8 @@ void() Tour_Clear =
 	tour_meta = -1;
 	for (i = 0; i < TOUR_MAPS; i += 1)
 	{
-		tour_page[i] = tour_cell[i] = -1;
-		tour_pic[i] = tour_mapname[i] = "";
+		tour_hdcell[i] = -1;
+		tour_hdpic[i] = tour_mapname[i] = "";
 	}
 };
 
@@ -359,8 +358,8 @@ float(float argc, string line) Tour_Command =
 		for (i = 0; i < tour_nm; i += 1)
 		{
 			tour_mapord[i] = (tokenize(bufstr_get(tour_maps, i)) == 5) ? bound(0, stof(argv(4)), TOUR_MAPS) : 0;
-			tour_mapname[i] = uri_unescape(argv(1)); tour_pic[i] = tour_hdpic[i] = "";
-			tour_page[i] = tour_cell[i] = -1;
+			tour_mapname[i] = uri_unescape(argv(1)); tour_hdpic[i] = "";
+			tour_hdcell[i] = -1;
 		}
 		if (tour_meta >= 0) fclose(tour_meta);
 		tour_meta = fopen("data/mapmeta.txt", FILE_READ); tour_meta_rows = 0;
@@ -372,7 +371,7 @@ float(float argc, string line) Tour_Command =
 // Called outside draw: bounded atlas lookup/precache, never an asset load in a button renderer.
 void() Tour_Frame =
 {
-	local float n, i, page, cell, nf, hdp, hdc;
+	local float n, i, nf, hdp, hdc;
 	local string ln, who;
 	if (tour_countseen && !tour_goshown && Tour_PlayPhase() == "live")
 	{
@@ -446,22 +445,16 @@ void() Tour_Frame =
 		if (ln == __NULL__) { fclose(tour_meta); tour_meta = -1; return; }
 		if (tour_meta_rows > 12000) { fclose(tour_meta); tour_meta = -1; return; }
 		nf = tokenize(ln);
-		if (nf < 8) continue;
+		if (nf < 15) continue;
 		if (argv(0) != "meta") continue;
-		page = MilkSky_Index(argv(6)); cell = MilkSky_Index(argv(7));
-		if (page < 0 || page > 128 || cell < 0 || cell >= 448) continue;
-		hdp = hdc = -1;
-		if (nf >= 15 && argv(13) != "-" && argv(14) != "-")
-		{
-			hdp = stof(argv(13)); hdc = stof(argv(14));
-			if (hdp < 0 || hdp > 64 || hdp != floor(hdp) || hdc < 0 || hdc >= 252 || hdc != floor(hdc)) hdp = hdc = -1;
-		}
+		// P2630: the 160x90 cell only; the 128x72 atlas (columns 6/7) is not shipped any more.
+		hdp = MilkSky_Index(argv(13)); hdc = MilkSky_Index(argv(14));
+		if (hdp < 0 || hdp >= 64 || hdc < 0 || hdc >= 252) continue;
 		for (i = 0; i < tour_nm; i += 1)
 		if (!strcmp(argv(1), tour_mapname[i]))
 		{
-			tour_page[i] = page; tour_cell[i] = cell;
-			tour_pic[i] = precache_pic(strcat("gfx/mapthumbs/atlas", ftos(page)));
-			if (hdp >= 0) { tour_hdcell[i] = hdc; tour_hdpic[i] = precache_pic(strcat("gfx/mapthumbs/hd", ftos(hdp))); }
+			tour_hdcell[i] = hdc;
+			tour_hdpic[i] = precache_pic(strcat("gfx/mapthumbs/hd", ftos(hdp)));
 		}
 	}
 };
@@ -575,21 +568,24 @@ float(string id, vector pos, vector size, string label, float style, float enabl
 	return UK_ButtonEx(id, pos, size, label, 16, style, enabled, FALSE);    // P1900: the kit's action box
 };
 
-// The cached atlas cell, or the map's name as a title card. P2298: the 160x90 HD cell where the install has its page
-// (1920x2016, 12 cells of 160x96 a row), not the 128x72 one.
+// The cached atlas cell, or the map's name as a title card. P2298: the 160x90 HD cell (12 cells of 160x96 a row).
+// P2630: a page (hd<N>.dds, or a pre-P2630 install's hd<N>.jpg) is 1920 wide and only as tall as its used rows.
 void(vector pos, vector size, float i) Tour_Thumb =
 {
 	local float cell;
-	local vector uv;
-	if (i >= 0 && tour_hdpic[i] != "" && drawgetimagesize(tour_hdpic[i]) == '1920 2016 0')
+	local vector uv, px;
+	px = '0 0 0';
+	cell = -1;
+	if (i >= 0)
+	if (tour_hdpic[i] != "")
 	{
-		cell = tour_hdcell[i]; uv = [(cell % 12) * 160 / 1920, floor(cell / 12) * 96 / 2016];
-		sui_subpic(pos, size, tour_hdpic[i], uv, [160 / 1920, 90 / 2016], '1 1 1', 1, 0);
+		px = drawgetimagesize(tour_hdpic[i]);
+		cell = tour_hdcell[i];
 	}
-	else if (i >= 0 && tour_pic[i] != "" && iscachedpic(tour_pic[i]))
+	if (px_x == 1920 && cell >= 0 && floor(cell / 12) * 96 + 90 <= px_y)
 	{
-		cell = tour_cell[i]; uv = [(cell % 16) * 128 / 2048, floor(cell / 16) * 72 / 2048];
-		sui_subpic(pos, size, tour_pic[i], uv, '0.0625 0.03515625 0', '1 1 1', 1, 0);
+		uv = [(cell % 12) * 160 / 1920, floor(cell / 12) * 96 / px_y];
+		sui_subpic(pos, size, tour_hdpic[i], uv, [160 / 1920, 90 / px_y], '1 1 1', 1, 0);
 	}
 	else
 	{

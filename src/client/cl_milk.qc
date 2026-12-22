@@ -8,6 +8,7 @@ var filestream ms_thumb_file = -1;
 var float ms_thumb_page = -1;
 var float ms_thumb_cell = -1;
 string ms_thumb_map;
+float ms_thumb_ph[64];          // P2630: the table's "# hdds P bytes height key" heights; 0 = a 2016-tall JPEG page
 
 void() MilkSky_Pack =
 {
@@ -29,6 +30,7 @@ void() MilkSky_ThumbnailClose =
 void() MilkSky_Thumbnail =
 {
 	local string want;
+	local float i;
 	MilkSky_ThumbnailClose();
 	ms_thumb_rows = ms_thumb_peak = 0;
 	ms_thumb_next = gettime(0) + 5;
@@ -40,6 +42,8 @@ void() MilkSky_Thumbnail =
 	}
 	strunzone(ms_thumb_map);
 	ms_thumb_map = want;
+	for (i = 0; i < 64; i += 1)
+		ms_thumb_ph[i] = 0;
 	if (want != "")
 		ms_thumb_file = fopen("data/mapmeta.txt", FILE_READ);
 	if (ms_thumb_file < 0)
@@ -95,12 +99,19 @@ void(float now) MilkSky_Metadata =
 		ms_thumb_rows += 1;
 		ms_thumb_peak = max(ms_thumb_peak, i + 1);
 		n = tokenize(ln);
+		if (n == 6 && argv(0) == "#" && argv(1) == "hdds")
+		{
+			page = MilkSky_Index(argv(2));
+			if (page >= 0 && page < 64)
+				ms_thumb_ph[page] = MilkSky_Index(argv(4));
+			continue;
+		}
 		if (n < 8) continue;
 		if (argv(0) != "meta") continue;
 		if (strcmp(argv(1), ms_thumb_map)) continue;
-		page = MilkSky_Index(argv(6));
-		cell = MilkSky_Index(argv(7));
-		if (page < 0 || cell < 0 || cell >= 448)
+		page = MilkSky_Index(argv(13));         // P2630: the 160x90 cell, gfx/mapthumbs/hd<page>
+		cell = MilkSky_Index(argv(14));
+		if (page < 0 || page >= 64 || cell < 0 || cell >= 252)
 			page = cell = -1;
 		MilkSky_ThumbnailDone(page, cell, now);
 		return;
@@ -120,19 +131,23 @@ void(float now) MilkSky_Palette =
 {
 	local string pic;
 	local vector sp;
-	local float col, row;
+	local float col, row, ph;
 	if (now < ms_palette_next) return;
 	ms_palette_next = now + 1;
 	setproperty(VF_RT_DESTCOLOUR, "ms_palette", MILK_FMT_RGBA8, '32 18 0');
 	drawfill('0 0 0', '32 18 0', '0.42 0.44 0.46', 1);
 	if (ms_thumb_page >= 0)
 	{
-		pic = strcat("gfx/mapthumbs/atlas", ftos(ms_thumb_page));
-		col = ms_thumb_cell - floor(ms_thumb_cell / 16) * 16;
-		row = floor(ms_thumb_cell / 16);
-		sp = [(col * 128 + 0.5) / 2048, (row * 72 + 0.5) / 2048];
+		ph = ms_thumb_ph[ms_thumb_page];
+		if (ph <= 0)
+			ph = 2016;
+		pic = strcat("gfx/mapthumbs/hd", ftos(ms_thumb_page));
+		col = ms_thumb_cell - floor(ms_thumb_cell / 12) * 12;
+		row = floor(ms_thumb_cell / 12);
+		sp = [(col * 160 + 0.5) / 1920, (row * 96 + 0.5) / ph];
 		// Like ui_bgatlas: absent/pending drawsubpic is a no-op, not error art.
-		drawsubpic('0 0 0', '32 18 0', pic, sp, '0.06201171875 0.03466796875 0', '1 1 1', 1);
+		if (row * 96 + 90 <= ph)
+			drawsubpic('0 0 0', '32 18 0', pic, sp, [159 / 1920, 89 / ph], '1 1 1', 1);
 	}
 	setproperty(VF_RT_DESTCOLOUR, "");
 };

@@ -21,6 +21,11 @@
 
 ## next
 
+### P2630 Smaller, faster map pictures
+
+- The map browser's pictures are one set now, stored the way graphics cards keep textures. The game download is about 40 MB smaller and the pictures use about 21 MB of graphics memory instead of about 250 MB.
+- They no longer need decoding, so the Maps screen has every picture ready almost as soon as the menu opens.
+
 ### P2629 Story chapter 1 shows its real reward
 
 - Story's first chapter showed the red spray can, which everyone already has. It now shows the wooden stick and baseball bat it actually gives with your first medal. The other chapters' spray cans were already right.

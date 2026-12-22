@@ -306,7 +306,7 @@ class Meta:
         self.status = None    # MapStatus, for the report and the merge rule
         self.ktier = None     # KSF's tier whatever column 2 says; column 11
         self.author = None    # [names]; column 12, author_token()
-        self.hpage = None     # P1178: the 160x90 atlas (gfx/mapthumbs/hd<N>.jpg); 13/14
+        self.hpage = None     # P1178: the 160x90 atlas (gfx/mapthumbs/hd<N>.dds since P2630); 13/14
         self.hcell = None
 
     def field(self, v):
@@ -1108,9 +1108,9 @@ def write(metas, out, momentum=None):
         f.write("# meta <name> <tier> <linear> <stages> <bonuses> <page> <cell> "
                 "<thumbuuid> <mode> <tsrc> <ktier> <author> <hpage> <hcell>\n")
         f.write("# author: letters/digits as they are, '_' a space, '.hh' any other "
-                "UTF-8 byte; hpage/hcell: gfx/mapthumbs/hd<N>.jpg (160x90)\n")
-        f.write("# '-' means unknown, and is not the same as 0.  page/cell are "
-                "filled in by mapthumbs.py.\n")
+                "UTF-8 byte; hpage/hcell: gfx/mapthumbs/hd<N>.dds (160x90)\n")
+        f.write("# '-' means unknown, and is not the same as 0.  page/cell: the old "
+                "128x72 atlas, frozen for menus up to 0.2.5 (P2630).\n")
         f.write("# tsrc: rank = a ranked leaderboard tier; sugg = a SUBMITTER'S "
                 "SUGGESTION, from a map\n")
         f.write("#       still in the Unlisted/Beta sections, and an estimate "

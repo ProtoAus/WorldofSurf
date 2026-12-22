@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2630: one map thumbnail set, BC1 DDS pages gfx/mapthumbs/hd<N>.dds; the 128x72 PNG atlas and hd<N>.jpg no longer ship or load (menu + client QC, tools/mapthumbs.py, release ship set; client release + regenerated data, no engine pin, protocol or qcbuild change).
 # P2629: Story chapter 1 shows the stick and bat it grants, not the Red can (menu QC only; no engine pin, protocol or qcbuild change).
 # P2628: profile records Main + bonuses switch (client and menu QC, surfd legs=main; no engine pin, protocol or qcbuild change).
 # P2627: a knife, gun or body taken out without its model says so top left (client QC only; no engine pin, protocol or qcbuild change).

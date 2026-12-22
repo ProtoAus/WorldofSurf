@@ -39,11 +39,11 @@ THE TWO THINGS BACKLOG SAID WOULD BE HARD, and how each is handled:
 AND A THIRD: AN EXTENSIONLESS LITERAL IS A PREFIX, NOT A FILE NAME.  17 of the 18
 misses this tool reported on its first run were one false positive -- the engine
 resolves `precache_pic("gfx/thumbnails/speaking_off")` by trying extensions, and a
-`strcat("gfx/mapthumbs/atlas", ftos(page))` prefix is completed by the page number.
+`strcat("gfx/mapthumbs/hd", ftos(page))` prefix is completed by the page number.
 So a literal with no extension is judged by whether ANY shipped file starts with it,
 which is directory-anchored because the literal carries its directory.  That is
-deliberately looser than an exact match: `gfx/mapthumbs/at` would be satisfied by
-`atlas0.png`.  The looseness is the price of not reporting 17 correct paths, and it
+deliberately looser than an exact match: `gfx/mapthumbs/h` would be satisfied by
+`hd0.dds`.  The looseness is the price of not reporting 17 correct paths, and it
 only applies where the mod itself wrote no extension.
 
 AND A FOURTH, found while writing it: THE BUILTIN DECIDES WHETHER A PATH IS A LOAD.

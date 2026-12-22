@@ -100,18 +100,28 @@ python tools/mapthumbs.py --gamedir "$Task/export-game" --images "$Task/archive"
   --coverage "$Task/archive/coverage.json" --cell-width 512 --report
 ```
 
-The current game/milk atlas contract remains **128x72**. 256/512px output is an
-explicit offline layout, labelled `game_compatible: false` in layout.json; do not
-deploy it over the game's atlas/table. Larger cells choose an adequately sized
-source instead of upscaling the medium derivative. `--fallback-images` can supply
-an existing picture directory for maps outside the Momentum archive.
+The game's one set (P2630) is `gfx/mapthumbs/hd<N>.dds`: 160x90 cells, 12 x 21 on a
+96 px pitch, BC1, each page only as tall as its used rows, mapmeta columns 13/14.
+The 128x72 PNG atlas (columns 6/7) is retired: its columns stay frozen in the table
+for menus up to 0.2.5, nothing writes or ships its pages. Page lines in the table
+(`# hdds <page> <bytes> <height> <key>`, `# hd <page> <jpeg bytes>`) come from the
+pages' DDS headers (`mapthumbs.page_lines`); see the tool's PAGE IDENTITY. BC1 needs
+`pip install quicktex==0.3.1`; `--format bc7` (etcpak) doubles the bytes.
+
+256/512px output is an explicit offline layout (PNG pages, `game_compatible: false`
+in layout.json); do not deploy it over the game's atlas/table. Larger cells choose
+an adequately sized source instead of upscaling the medium derivative.
+`--fallback-images` can supply an existing picture directory for maps outside the
+Momentum archive.
 
 `--fill-missing` appends new pages, leaves existing cells/pages fixed, and never
-removes old pages. `--start-page N` must exceed referenced pages; a deployer must
-also account for physical existing pages. Stage against a snapshot of each
-install's metadata, verify that only missing coordinates changed, publish the
-new pages first, then replace the metadata only if its input hash is unchanged.
-Do not edit player data or re-pack a live install in place.
+removes old pages. A full build re-lays every cell and drops the legacy `# hd`
+identities: a release step, published with its table. `--convert` re-encodes a
+legacy hd<N>.jpg layout as DDS and keeps every cell (cells whose source still
+matches are drawn again from it). Stage against a snapshot of each install's
+metadata, verify that only missing coordinates changed, publish the new pages
+first, then replace the metadata only if its input hash is unchanged. Do not edit
+player data or re-pack a live install in place.
 
 ## R2 and the selector
 
@@ -127,7 +137,7 @@ The initial completed set has 4,497 JPEG objects. New larger offline derivatives
 must NOT overwrite the default bounded runtime backdrops.
 
 On a native engine with `drawgetimagesize_async`, selection starts a nonblocking
-image load and draws the existing atlas until dimensions are valid. No error
+image load and draws the existing atlas cell until dimensions are valid. No error
 texture is drawn for pending/failed images. Local large/XL files still work;
 a bundled medium does not suppress the online backdrop. Old native engines and
 offline users retain the local/atlas path. The async builtin preserves complete

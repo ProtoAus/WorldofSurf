@@ -1,28 +1,31 @@
 #!/usr/bin/env python3
 """
-mapthumbs.py -- pack every map's screenshot into a few atlas pages the menu can
-draw from, and write each map's page/cell back into data/mapmeta.txt.
+mapthumbs.py -- pack every map's picture into the atlas pages the menu draws its
+map thumbnails from, and write each map's page/cell into data/mapmeta.txt.
 
-WHY AN ATLAS, and not just one texture per map.
+ONE SET, GPU-COMPRESSED (P2630).  gfx/mapthumbs/hd<N>.dds: 160x90 cells, 12 x 21 on
+a 96 px pitch (the 6 rows under a cell repeat its bottom row, so filtering never
+reaches the next map), BC1, no mipmaps (2D pics load with IF_NOMIPMAP), 1920 wide
+and only as tall as its used rows.  Cells are mapmeta columns 13/14.  BC1 is 4 bits
+a pixel on disk and in VRAM alike: the old pair -- 11 x 2048^2 PNG pages of 128x72
+cells (columns 6/7) plus 17 x 1920x2016 JPEGs -- was 53 MB of the 0.2.5 archive and
+~450 MB of textures once the menu had loaded them.  Measured on 462 real pictures
+(160x90 cells): BC1 37.6 dB / SSIM .981 from the source, JPEG q92 40.2 / .981,
+BC7 46 / .998 at twice the bytes (`--format bc7`).  The encoder is quicktex's
+(rgbcx port, level 18, four-colour blocks only: a three-colour block's index 3 is
+transparent black); Pillow's and etcpak's BC1 measured 33 dB.
 
-Momentum's cached screenshots are 480x270 (`-small`) and 1920x1080 (`-large`).
-There are ~1400 of the small ones on this install.  Three things rule out drawing
-them directly in the map list:
+Columns 6/7 stay in the table untouched: menus up to 0.2.5 read them.
 
-  1. MenuQC has no `freepic` declared (it is builtin #453 in the menu VM,
-     pr_menu.c:2746, but absent from defs/m_defs.qc), so a naive per-row
-     `drawpic` cache has no eviction and grows without bound.  1400 pics at
-     480x270 RGBA is ~725 MB of VRAM.
-  2. `drawpic` loads through Shader_Default2D, which sets IF_NOMIPMAP
-     (gl_shader.c:7452-7464).  A 480x270 source scaled into an 84 px row has no
-     mip to sample and shimmers as the list scrolls.  Baking near the display size
-     is the fix, and it has to happen somewhere -- there is no QC resize builtin.
-  3. Scrolling a 2000-row list would fault in a new texture per row per frame.
-
-So: box-downscale once, offline, to CELL_W x CELL_H, and pack COLS x ROWS of them
-into each PAGE x PAGE atlas.  The menu then holds a bounded handful of textures and
-draws each row with one `drawsubpic`.  At 128x72 in a 2048x2048 page that is 448
-maps per page -- three pages for the whole library, ~50 MB, paid once at load.
+PAGE IDENTITY.  A table names a page's layout; the menu draws a page only when the
+table it reads agrees with the file.  Each page's DDS header carries, in dwReserved1,
+'WOSM', 1, a layout key (24 bits of the sha256 of its "cell name" rows) and the byte
+size of the legacy hd<N>.jpg of the same layout (0 for none).  page_lines() turns
+the pages on disk into the table's header lines:
+    # hdds <page> <bytes> <height> <key>     every DDS page
+    # hd <page> <jpeg bytes>                 a page converted from that JPEG (--convert)
+`# hd` is what menus up to 0.2.5 check their JPEG against, and what lets a newer menu
+trust a table that predates `# hdds` (the Pi's, until it is republished).
 
 SOURCE PRECEDENCE, per map:
 
@@ -32,44 +35,29 @@ SOURCE PRECEDENCE, per map:
     gfx/mapshots/ksf/<map>.jpg          KSF's picture, fetched by tools/ksfshots.py
     ftesurf/screenshots/<map>.<ext>     your own F5 grabs
 
-The third exists because Momentum only caches an image once its own UI has shown you
-that map, which left 751 of 2172 maps with a thumbnail id but no file.  mapfetch.py
-GETs those from the URL the cache record already carries; see its docstring.
-
-The fourth is keyed by NAME, not uuid, so it is how a KSF-only map (a `ksf` row in
-mapmeta.txt, with no uuid) gets a picture at all.
-
-The fifth exists because CS:S-only maps are in neither of Momentum's caches -- the
-library has 1084 loose BSPs in cstrike/maps that Momentum has never indexed.  Take a
-screenshot in-game, name it after the map, re-run this, and it gets a thumbnail like
-everything else.
-
-Anything with no source at all keeps `-` for page/cell and the menu draws its
-placeholder.  That is deliberate: a wrong picture is worse than an obvious absence.
-
-THE HD ATLAS (P1178).  The Maps list draws its pictures at 160x90 since P1111, so a
-128x72 cell is magnified and soft.  `--hd` packs 160x90 cells into
-gfx/mapthumbs/hd<N>.jpg (1920x2016, 12 x 21 cells on a 96 px pitch: whole 16 px JPEG
-blocks, the last 6 rows repeat the picture's bottom row so nothing bleeds) and writes
-their page/cell to mapmeta columns 13/14.  New names and new columns, so a menu that
-predates them keeps drawing the 128x72 pages it shipped with from columns 6/7, which
-this mode never touches.  A row with an old cell whose source has gone takes that
-cell, scaled up: no row loses its picture.
+then the row's existing cell (a DDS or legacy JPEG page, else its old 128x72 cell,
+scaled).  Anything with no picture keeps `-` and the menu draws its placeholder.
 
 Usage:
-    python mapthumbs.py --hd            # rebuild the 160x90 atlas (columns 13/14)
-    python mapthumbs.py --hd --fill-missing   # cells for rows that have none, new pages
-    python mapthumbs.py                 # rebuild the old 128x72 atlases and patch mapmeta.txt
-    python mapthumbs.py --report        # also say what resolved and what did not
-    python mapthumbs.py --limit 50      # small run, for checking the packing
-    python mapthumbs.py --gamedir DIR   # another tree's mapmeta, atlases and pictures
+    python mapthumbs.py --fill-missing   # cells for rows with none, on NEW pages (a release step)
+    python mapthumbs.py                  # re-lay every page: also a release step, and the
+                                         # shipped pages and the published table must agree
+    python mapthumbs.py --convert        # the hd<N>.jpg layout as hd<N>.dds, every cell kept
+    python mapthumbs.py --cell-width 512 # OFFLINE export layout (PNG + layout.json), never the game's
+    --gamedir DIR, --meta, --atlasdir, --images, --report as before; --hd is accepted and ignored.
+
+Needs Pillow and numpy, and for the pages `pip install quicktex==0.3.1` (BC1) or
+`pip install etcpak==0.9.15` (BC7).
 """
 
 import argparse
 import glob
+import hashlib
+import io
 import json
 import os
 import re
+import struct
 import sys
 
 try:
@@ -106,12 +94,15 @@ C_NAME, C_PAGE, C_CELL, C_THUMB = 1, 6, 7, 8
 C_HPAGE, C_HCELL = 13, 14
 NCOLS = 15
 
-# P1178: the menu's HD_* constants (m_main.qc) say the same.
+# The menu's HD_* constants (m_main.qc) say the same.
 HD_W, HD_H, HD_PITCH = 160, 90, 96
 HD_COLS, HD_ROWS = 12, 21
-HD_PAGE_W, HD_PAGE_H = HD_COLS * HD_W, HD_ROWS * HD_PITCH     # 1920 x 2016
+HD_PAGE_W, HD_PAGE_H = HD_COLS * HD_W, HD_ROWS * HD_PITCH     # 1920 x 2016, the most a page is
 HD_PER_PAGE = HD_COLS * HD_ROWS                                 # 252
-HD_QUALITY = 92
+HD_BG = (18, 18, 22)
+HD_FORMATS = ("bc1", "bc7")
+HD_PAGE = re.compile(r"hd([0-9]{1,2})\.(dds|jpg)")
+DDS_TAG = 0x4D534F57                                            # 'WOSM' in dwReserved1[0]
 
 
 def read_meta(path):
@@ -184,102 +175,318 @@ def load_hd(path):
     return fit_169(im.convert("RGB")).resize((HD_W, HD_H), Image.LANCZOS)
 
 
-def old_cell(atlasdir, page, cell):
-    """A row's 128x72 cell from the old atlas, scaled to 160x90, or None."""
-    p = os.path.join(atlasdir, "atlas%d.png" % page)
+def bc_encode(img, fmt):
+    """An RGB page as BC1 or BC7 blocks (width and height multiples of 4)."""
+    w, h = img.size
+    rgba = img.convert("RGBA").tobytes()
+    if fmt == "bc1":
+        try:
+            import quicktex
+            import quicktex.s3tc.bc1 as bc1
+        except ImportError:
+            raise SystemExit("BC1 pages need quicktex:  python -m pip install quicktex==0.3.1")
+        enc = bc1.BC1Encoder(18, bc1.BC1Encoder.ColorMode.FourColor)
+        return enc.encode(quicktex.RawTexture.frombytes(rgba, w, h)).tobytes()
     try:
-        with Image.open(p) as im:
-            x, y = (cell % 16) * 128, (cell // 16) * 72
-            return im.convert("RGB").crop((x, y, x + 128, y + 72)).resize((HD_W, HD_H), Image.LANCZOS)
-    except (OSError, ValueError):
+        import etcpak
+    except ImportError:
+        raise SystemExit("BC7 pages need etcpak:  python -m pip install etcpak==0.9.15")
+    prm = etcpak.BC7CompressBlockParams()
+    prm.init_perceptual_weights()
+    prm.m_uber_level = 4
+    return etcpak.compress_bc7(rgba, w, h, prm)
+
+
+def dds_bytes(blocks, w, h, fmt, key, legacy):
+    """The DDS FTE's Image_ReadDDSFile takes: one level, LINEARSIZE = its bytes (FTE refuses
+    anything else; Pillow's writer puts a pitch there).  dwReserved1: the page identity."""
+    size = (w // 4) * (h // 4) * (8 if fmt == "bc1" else 16)
+    if len(blocks) != size:
+        raise ValueError("%s blocks: %d bytes for %dx%d" % (fmt, len(blocks), w, h))
+    fourcc = b"DXT1" if fmt == "bc1" else b"DX10"
+    reserved = struct.pack("<4I", DDS_TAG, 1, key, legacy) + bytes(28)
+    head = (b"DDS " + struct.pack("<7I", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000, h, w, size, 0, 0)
+            + reserved + struct.pack("<2I", 32, 0x4) + fourcc + bytes(20)
+            + struct.pack("<5I", 0x1000, 0, 0, 0, 0))
+    if fmt == "bc7":
+        head += struct.pack("<5I", 98, 3, 0, 1, 0)        # BC7_UNORM, TEXTURE2D, one layer
+    return head + blocks
+
+
+def read_page(path):
+    """{width, height, fmt, key, legacy, bytes} of a DDS page this tool wrote, else None."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(148)
+        n = os.path.getsize(path)
+    except OSError:
+        return None
+    if len(head) < 128 or head[:4] != b"DDS " or struct.unpack_from("<I", head, 4)[0] != 124:
+        return None
+    h, w, size = struct.unpack_from("<3I", head, 12)
+    tag, ver, key, legacy = struct.unpack_from("<4I", head, 32)
+    fourcc = head[84:88]
+    fmt = "bc1" if fourcc == b"DXT1" else "bc7" if fourcc == b"DX10" and struct.unpack_from("<I", head, 128)[0] == 98 else None
+    if tag != DDS_TAG or ver != 1 or fmt is None:
+        return None
+    if n != (128 if fmt == "bc1" else 148) + size or size != (w // 4) * (h // 4) * (8 if fmt == "bc1" else 16):
+        return None
+    return dict(width=w, height=h, fmt=fmt, key=key, legacy=legacy, bytes=n)
+
+
+def disk_pages(atlasdir, ext):
+    """{page: path} of hd<N>.<ext> in atlasdir."""
+    out = {}
+    for p in glob.glob(os.path.join(glob.escape(atlasdir), "hd*." + ext)):
+        m = HD_PAGE.fullmatch(os.path.basename(p))
+        if m and m.group(2) == ext:
+            out[int(m.group(1))] = p
+    return out
+
+
+def page_lines(atlasdir):
+    """The table's page lines for the DDS pages on disk (see PAGE IDENTITY); a page this tool
+    did not write is an error, not a page left out."""
+    out = []
+    for page, path in sorted(disk_pages(atlasdir, "dds").items()):
+        info = read_page(path)
+        if info is None:
+            raise ValueError("%s is not a page mapthumbs.py wrote" % path)
+        if info["legacy"]:
+            out.append("# hd %d %d" % (page, info["legacy"]))
+        out.append("# hdds %d %d %d %d" % (page, info["bytes"], info["height"], info["key"]))
+    return out
+
+
+def layout_key(cells):
+    """24 bits naming which map sits in which cell of a page: [(cell, name)]."""
+    text = "".join("%d %s\n" % (c, n.lower()) for c, n in sorted(cells))
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:3], "big")
+
+
+def read_table(path):
+    """(lines, rows): every line in order, meta rows as token lists padded to NCOLS (shared
+    with `lines`, so a cell set on a row is written back in place)."""
+    lines, rows = [], []
+    with open(path, "r", encoding="utf-8") as f:
+        for raw in f:
+            s = raw.rstrip("\n")
+            if s.startswith("meta "):
+                t = s.split()
+                t.extend(["-"] * (NCOLS - len(t)))
+                rows.append(t)
+                lines.append(t)
+            else:
+                lines.append(s)
+    return lines, rows
+
+
+def write_table(path, lines, atlasdir):
+    """The table with its page lines rebuilt from the pages on disk, where the old ones were
+    (else after the magic and stamp lines); `# atlas` lines go: no 128x72 page ships."""
+    pl = page_lines(atlasdir)
+    out, placed = [], False
+    for ln in lines:
+        if isinstance(ln, list):
+            out.append(" ".join(ln))
+        elif ln.startswith(("# atlas ", "# hd ", "# hdds ")):
+            if not placed:
+                out += pl
+                placed = True
+        else:
+            out.append(ln)
+    if not placed:
+        at = next((i + 1 for i, ln in enumerate(out) if ln.startswith("# stamp ")),
+                  1 if out and out[0].startswith("FTESURF-") else 0)
+        out[at:at] = pl
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+    os.replace(path + ".tmp", path)
+
+
+class Prior:
+    """A row's picture as the pages on disk hold it: its DDS or legacy JPEG cell, else its
+    128x72 cell scaled up.  Pages decode once."""
+
+    def __init__(self, atlasdir):
+        self.atlasdir, self.cache = atlasdir, {}
+
+    def page(self, name):
+        if name not in self.cache:
+            try:
+                with Image.open(os.path.join(self.atlasdir, name)) as im:
+                    self.cache[name] = im.convert("RGB")
+            except (OSError, ValueError):
+                self.cache[name] = None
+        return self.cache[name]
+
+    def cell(self, r):
+        if r[C_HPAGE].isdigit() and r[C_HCELL].isdigit() and int(r[C_HCELL]) < HD_PER_PAGE:
+            c = int(r[C_HCELL])
+            x, y = (c % HD_COLS) * HD_W, (c // HD_COLS) * HD_PITCH
+            for ext in ("dds", "jpg"):
+                im = self.page("hd%s.%s" % (r[C_HPAGE], ext))
+                if im is not None and im.size[1] >= y + HD_H:
+                    return im.crop((x, y, x + HD_W, y + HD_H))
+        if r[C_PAGE].isdigit() and r[C_CELL].isdigit():
+            im = self.page("atlas%s.png" % r[C_PAGE])
+            if im is not None:
+                c = int(r[C_CELL])
+                x, y = (c % 16) * 128, (c // 16) * 72
+                return im.crop((x, y, x + 128, y + 72)).resize((HD_W, HD_H), Image.LANCZOS)
         return None
 
 
-def build_hd(momentum, meta_path, atlasdir, fill_missing=False, report=False):
-    """The 160x90 atlas; returns (cells written, pages written)."""
-    head, rows = read_meta(meta_path)
-    for r in rows:
-        r.extend(["-"] * (NCOLS - len(r)))
+def paste_cell(canvas, cell, c):
+    x, y = (c % HD_COLS) * HD_W, (c // HD_COLS) * HD_PITCH
+    canvas.paste(cell, (x, y))
+    edge = cell.crop((0, HD_H - 1, HD_W, HD_H))
+    for k in range(HD_H, HD_PITCH):
+        canvas.paste(edge, (x, y + k))
+
+
+def psnr(a, b):
+    import numpy as np
+    d = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
+    m = float((d * d).mean())
+    return 99.0 if m == 0 else 10 * np.log10(255 * 255 / m)
+
+
+def encode_pages(atlasdir, pages, fmt, report=False):
+    """pages: {page: (RGB canvas, [(cell, name)], legacy jpeg bytes)}.  Every page is encoded,
+    decoded back and checked (opaque, no cell lost) before any replaces a file."""
+    made = []
+    try:
+        for p in sorted(pages):
+            canvas, cells, legacy = pages[p]
+            rows = max(c for c, _ in cells) // HD_COLS + 1
+            img = canvas.crop((0, 0, HD_PAGE_W, rows * HD_PITCH))
+            data = dds_bytes(bc_encode(img, fmt), img.size[0], img.size[1], fmt, layout_key(cells), legacy)
+            with Image.open(io.BytesIO(data)) as back:
+                back.load()
+                # bc7enc's mode 6 keeps alpha in 7 bits and a p-bit: 254 where the p-bit went to colour.
+                if back.mode == "RGBA" and back.getchannel("A").getextrema()[0] < (255 if fmt == "bc1" else 254):
+                    raise ValueError("page %d decodes with transparent texels" % p)
+                q = psnr(back.convert("RGB"), img)
+            if q < 25:
+                raise ValueError("page %d decodes at %.1f dB" % (p, q))
+            out = os.path.join(atlasdir, "hd%d.dds" % p)
+            with open(out + ".new", "wb") as f:
+                f.write(data)
+            made.append(p)
+            if report:
+                print("  hd%d.dds: %d cells, %dx%d %s, %d bytes, %.2f dB" % (p, len(cells), img.size[0], img.size[1],
+                                                                            fmt.upper(), len(data), q))
+    except BaseException:
+        for p in made:
+            os.remove(os.path.join(atlasdir, "hd%d.dds.new" % p))
+        raise
+    for p in made:
+        out = os.path.join(atlasdir, "hd%d.dds" % p)
+        os.replace(out + ".new", out)
+        print("  wrote %s (%d bytes)" % (out, os.path.getsize(out)))
+    return made
+
+
+def build_hd(momentum, meta_path, atlasdir, fill_missing=False, report=False, fmt="bc1"):
+    """The DDS pages; returns (cells written, pages written).  A full build re-lays every
+    cell (legacy `# hd` identities go); --fill-missing packs rows with no cell onto pages past
+    every page on disk or in the table."""
+    lines, rows = read_table(meta_path)
     os.makedirs(atlasdir, exist_ok=True)
     have = [int(r[C_HPAGE]) for r in rows if r[C_HPAGE].isdigit() and r[C_HCELL].isdigit()]
-    for p in glob.glob(os.path.join(atlasdir, "hd*.jpg")):
-        n = os.path.basename(p)[2:-4]
-        if n.isdigit():
-            have.append(int(n))
+    have += list(disk_pages(atlasdir, "dds")) + list(disk_pages(atlasdir, "jpg"))
     first_page = (max(have) + 1 if have else 0) if fill_missing else 0
+    prior = Prior(atlasdir)
     todo, fallback, none = [], 0, 0
     for r in rows:
         if fill_missing and r[C_HPAGE].isdigit() and r[C_HCELL].isdigit():
             continue
         src = source_for(r[C_NAME], r[C_THUMB], momentum)
-        if src is None and r[C_PAGE].isdigit() and r[C_CELL].isdigit():
-            src = ("old", int(r[C_PAGE]), int(r[C_CELL]))
-            fallback += 1
+        if src is None:
+            src = prior.cell(r)
+            fallback += src is not None
         if src is None:
             r[C_HPAGE] = r[C_HCELL] = "-"
             none += 1
             continue
         todo.append((r, src))
-    print("  hd: %d rows to pack (%d from an old cell, no source left), %d with no picture"
+    print("  hd: %d rows to pack (%d from an existing cell, no source left), %d with no picture"
           % (len(todo), fallback, none))
     if fill_missing and not todo:
         print("  hd: no row is missing a cell; pages and table unchanged")
         return 0, 0
-    written = failed = slot = 0
-    page_img, page_no, pages = None, -1, 0
-    made = []           # page numbers saved as hd<N>.jpg.new, renamed only once all decoded
-
-    def flush():
-        out = os.path.join(atlasdir, "hd%d.jpg" % page_no)
-        page_img.save(out + ".new", "JPEG", quality=HD_QUALITY, subsampling=0, optimize=True)
-        made.append(page_no)
-
+    pages, failed, slot = {}, 0, 0
     for r, src in todo:
-        cell = old_cell(atlasdir, src[1], src[2]) if isinstance(src, tuple) else load_hd(src)
+        cell = src if isinstance(src, Image.Image) else load_hd(src)
         if cell is None:
             r[C_HPAGE] = r[C_HCELL] = "-"
             failed += 1
             continue
         p, c = first_page + slot // HD_PER_PAGE, slot % HD_PER_PAGE
-        if p != page_no:
-            if page_img is not None:
-                flush()
-            page_img = Image.new("RGB", (HD_PAGE_W, HD_PAGE_H), (18, 18, 22))
-            page_no, pages = p, pages + 1
-        x, y = (c % HD_COLS) * HD_W, (c // HD_COLS) * HD_PITCH
-        page_img.paste(cell, (x, y))
-        edge = cell.crop((0, HD_H - 1, HD_W, HD_H))
-        for k in range(HD_H, HD_PITCH):
-            page_img.paste(edge, (x, y + k))
+        if p not in pages:
+            pages[p] = (Image.new("RGB", (HD_PAGE_W, HD_PAGE_H), HD_BG), [], 0)
+        paste_cell(pages[p][0], cell, c)
+        pages[p][1].append((c, r[C_NAME]))
         r[C_HPAGE], r[C_HCELL] = str(p), str(c)
         slot += 1
-        written += 1
-    if page_img is not None:
-        flush()
     if failed:
-        for p in made:
-            os.remove(os.path.join(atlasdir, "hd%d.jpg.new" % p))
         raise RuntimeError('%d image decodes failed; pages and metadata not replaced' % failed)
-    for p in made:
-        out = os.path.join(atlasdir, "hd%d.jpg" % p)
-        os.replace(out + ".new", out)
-        print("  wrote %s (%d bytes)" % (out, os.path.getsize(out)))
+    made = encode_pages(atlasdir, pages, fmt, report)
     if not fill_missing:
-        for extra in range(page_no + 1, page_no + 32):
-            stale = os.path.join(atlasdir, "hd%d.jpg" % extra)
-            if os.path.exists(stale):
-                os.remove(stale)
-                print("  removed stale %s" % stale)
-    with open(meta_path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-        for h in head:
-            f.write(h + "\n")
-        for r in rows:
-            f.write(" ".join(r) + "\n")
-    os.replace(meta_path + ".tmp", meta_path)
+        for p, path in disk_pages(atlasdir, "dds").items():
+            if p not in made:
+                os.remove(path)
+                print("  removed stale %s" % path)
+    write_table(meta_path, lines, atlasdir)
     if report:
-        print("\n  hd: %d cells over %d page(s), %d per page, %dx%d on a %d pitch"
-              % (written, pages, HD_PER_PAGE, HD_W, HD_H, HD_PITCH))
-    return written, pages
+        print("\n  hd: %d cells over %d page(s), %dx%d on a %d pitch" % (slot, len(made), HD_W, HD_H, HD_PITCH))
+    return slot, len(made)
+
+
+def convert_hd(momentum, meta_path, atlasdir, fmt="bc1", report=False, min_db=30.0):
+    """The legacy hd<N>.jpg layout as hd<N>.dds: every row keeps its cell.  A cell is drawn
+    again from its source when that source is the picture already there (>= min_db against
+    the JPEG cell), else the JPEG cell is kept.  Returns (cells, pages, cells from source)."""
+    lines, rows = read_table(meta_path)
+    bypage = {}
+    for r in rows:
+        if r[C_HPAGE].isdigit() and r[C_HCELL].isdigit():
+            c = int(r[C_HCELL])
+            if c >= HD_PER_PAGE:
+                raise ValueError("%s: cell %d is not on a page" % (r[C_NAME], c))
+            bypage.setdefault(int(r[C_HPAGE]), []).append((c, r))
+    jpgs = disk_pages(atlasdir, "jpg")
+    missing = sorted(set(bypage) - set(jpgs))
+    if missing:
+        raise ValueError("no legacy page for %s" % ", ".join("hd%d.jpg" % p for p in missing))
+    pages, fresh, worst = {}, 0, []
+    for p, entries in sorted(bypage.items()):
+        with Image.open(jpgs[p]) as im:
+            legacy = im.convert("RGB")
+        if legacy.size != (HD_PAGE_W, HD_PAGE_H):
+            raise ValueError("%s is %dx%d" % (jpgs[p], legacy.size[0], legacy.size[1]))
+        canvas = legacy.copy()
+        for c, r in entries:
+            x, y = (c % HD_COLS) * HD_W, (c // HD_COLS) * HD_PITCH
+            old = legacy.crop((x, y, x + HD_W, y + HD_H))
+            src = source_for(r[C_NAME], r[C_THUMB], momentum)
+            cell = load_hd(src) if src else None
+            if cell is not None:
+                q = psnr(cell, old)
+                worst.append(q)
+                if q >= min_db:
+                    paste_cell(canvas, cell, c)
+                    fresh += 1
+        pages[p] = (canvas, [(c, r[C_NAME]) for c, r in entries], os.path.getsize(jpgs[p]))
+    made = encode_pages(atlasdir, pages, fmt, report)
+    write_table(meta_path, lines, atlasdir)
+    if report and worst:
+        worst.sort()
+        print("  convert: %d of %d cells drawn again from their source; source vs JPEG cell: "
+              "%d under %.0f dB, median %.1f dB" % (fresh, sum(len(e) for e in bypage.values()),
+                                                   sum(q < min_db for q in worst), min_db, worst[len(worst) // 2]))
+    return sum(len(e) for e in bypage.values()), len(made), fresh
 
 
 def load_cell(path):
@@ -404,7 +611,7 @@ def build(momentum, meta_path, atlasdir, limit=0, report=False, fill_missing=Fal
         print("\n  %d cells over %d page(s), %d decode failures"
               % (written, npages, failed))
         print("  cell %dx%d, page %d, %d per page" % (CELL_W, CELL_H, PAGE, PER_PAGE))
-        print("  menu draws these as gfx/mapthumbs/atlas<N>")
+        print("  an offline export: no game build reads these pages")
     return written, npages
 
 
@@ -416,25 +623,24 @@ def main():
                          "and gfx/mapshots/, and it holds the two below by default")
     ap.add_argument("--meta", help="mapmeta.txt to patch (<gamedir>/data/mapmeta.txt)")
     ap.add_argument("--atlasdir", help="atlas output (<gamedir>/gfx/mapthumbs)")
-    ap.add_argument("--limit", type=int, default=0, help="only pack the first N maps")
     ap.add_argument("--report", action="store_true")
-    ap.add_argument("--images", help="XL/derivative source directory from mapmedia.py")
+    ap.add_argument("--images", help="picture directory (<uuid>-small.jpg ...), default <gamedir>/gfx/mapshots")
     ap.add_argument("--fallback-images", help="additional existing picture directory")
     ap.add_argument("--coverage", help="mapmedia coverage.json (deleted-thumbnail alternatives)")
     ap.add_argument("--fill-missing", action="store_true",
-                    help="append new pages without shifting existing thumbnail cells")
-    ap.add_argument("--start-page", type=int, help="first new page for fill-missing; must exceed existing pages")
-    ap.add_argument("--cell-width", type=int, choices=(128,256,512), default=128,
-                    help="128 is the game atlas contract; larger values are offline export layouts")
-    ap.add_argument("--hd", action="store_true",
-                    help="the 160x90 atlas (gfx/mapthumbs/hd<N>.jpg, mapmeta columns 13/14)")
+                    help="cells for rows that have none, on new pages; existing cells and pages untouched")
+    ap.add_argument("--convert", action="store_true",
+                    help="the legacy hd<N>.jpg layout as hd<N>.dds, every cell kept")
+    ap.add_argument("--format", choices=HD_FORMATS, default="bc1", help="page encoding (default bc1)")
+    ap.add_argument("--hd", action="store_true", help=argparse.SUPPRESS)    # the only game set now
+    ap.add_argument("--cell-width", type=int, choices=(256, 512),
+                    help="an OFFLINE export layout (PNG pages, layout.json); never the game's")
+    ap.add_argument("--limit", type=int, default=0, help="offline export: only pack the first N maps")
+    ap.add_argument("--start-page", type=int, help="offline export: first new page")
     a = ap.parse_args()
 
     global SHOTS, FETCHED, KSFSHOTS, FALLBACK_IMAGES, THUMB_IDS
     global CELL_W, CELL_H, COLS, ROWS, PER_PAGE
-    CELL_W, CELL_H = a.cell_width, a.cell_width * 9 // 16
-    COLS, ROWS = PAGE // CELL_W, PAGE // CELL_H
-    PER_PAGE = COLS * ROWS
     FALLBACK_IMAGES = a.fallback_images
     if a.coverage:
         with open(a.coverage, encoding='utf-8') as f: coverage = json.load(f)
@@ -452,19 +658,30 @@ def main():
         raise SystemExit("%s not found -- run mapmeta.py first" % meta)
 
     print("packing from %s" % os.path.join(a.momentum, "_cache", "images"))
-    if a.hd:
-        if a.cell_width != 128 or a.start_page is not None or a.limit:
-            ap.error("--hd takes no --cell-width, --start-page or --limit")
-        CELL_W, CELL_H = HD_W, HD_H     # source_for: the smallest image this size or larger
-        n, pages = build_hd(a.momentum, meta, atlasdir, a.fill_missing, a.report)
-        print("\npacked %d hd thumbnails, patched %s" % (n, meta))
+    if a.cell_width:
+        if a.fill_missing or a.convert:
+            ap.error("an offline export takes no --fill-missing or --convert")
+        CELL_W, CELL_H = a.cell_width, a.cell_width * 9 // 16
+        COLS, ROWS = PAGE // CELL_W, PAGE // CELL_H
+        PER_PAGE = COLS * ROWS
+        n, pages = build(a.momentum, meta, atlasdir, a.limit, a.report, False, a.start_page)
+        with open(os.path.join(atlasdir, 'layout.json'), 'w', encoding='utf-8') as f:
+            json.dump(dict(cell_width=CELL_W, cell_height=CELL_H, page=PAGE, columns=COLS,
+                           per_page=PER_PAGE, pages=pages, game_compatible=False), f, indent=2)
+        print("\npacked %d thumbnails, patched %s" % (n, meta))
         return
-    if a.fill_missing and CELL_W != 128: ap.error('fill-missing preserves the game 128px atlas contract')
-    n, pages = build(a.momentum, meta, atlasdir, a.limit, a.report, a.fill_missing, a.start_page)
-    with open(os.path.join(atlasdir, 'layout.json'), 'w', encoding='utf-8') as f:
-        json.dump(dict(cell_width=CELL_W, cell_height=CELL_H, page=PAGE, columns=COLS,
-                       per_page=PER_PAGE, pages=pages, game_compatible=(CELL_W == 128)), f, indent=2)
-    print("\npacked %d thumbnails, patched %s" % (n, meta))
+    if a.limit or a.start_page is not None:
+        ap.error("--limit and --start-page are for an offline export (--cell-width)")
+    CELL_W, CELL_H = HD_W, HD_H     # source_for: the smallest image this size or larger
+    if a.convert:
+        if a.fill_missing:
+            ap.error("--convert keeps every cell; run --fill-missing after it")
+        n, pages, fresh = convert_hd(a.momentum, meta, atlasdir, a.format, a.report)
+        print("\nconverted %d cells on %d page(s), %d drawn again from their source; patched %s"
+              % (n, pages, fresh, meta))
+        return
+    n, pages = build_hd(a.momentum, meta, atlasdir, a.fill_missing, a.report, a.format)
+    print("\npacked %d thumbnails on %d page(s), patched %s" % (n, pages, meta))
 
 
 if __name__ == "__main__":

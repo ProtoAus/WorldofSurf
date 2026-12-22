@@ -18,6 +18,19 @@ def picture():
     return f.getvalue()
 
 
+def flat_bc1(img, fmt):
+    """A stand-in BC1 encoder for tests without quicktex: each 4x4 block its mean colour."""
+    import numpy as np
+    a = np.asarray(img.convert('RGB'), dtype=np.float64)
+    h, w, _ = a.shape
+    m = a.reshape(h // 4, 4, w // 4, 4, 3).mean(axis=(1, 3))
+    c = ((np.round(m[..., 0] * 31 / 255).astype(np.uint16) << 11) | (np.round(m[..., 1] * 63 / 255).astype(np.uint16) << 5)
+         | np.round(m[..., 2] * 31 / 255).astype(np.uint16))
+    out = np.zeros((h // 4, w // 4, 4), np.uint16)
+    out[..., 0] = out[..., 1] = c
+    return out.astype('<u2').tobytes()
+
+
 class Media(unittest.TestCase):
     def test_derivatives_keep_dimensions_and_limit(self):
         b = m.backdrop(picture(), 1920, 131072)
@@ -239,7 +252,7 @@ class P1178(unittest.TestCase):
     def test_hd_atlas_packs_every_row_and_never_touches_old_cells(self):
         import mapthumbs as t
         other = 'aaaaaaaa-abcd-1234-abcd-123456789abc'
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, patch.object(t, 'bc_encode', flat_bc1):
             root = Path(d); images = root / 'images'; images.mkdir(); atlas = root / 'atlas'; atlas.mkdir()
             Image.new('RGB', (480, 270), (200, 10, 10)).save(images / (other + '-small.jpg'))
             page = Image.new('RGB', (2048, 2048), (0, 0, 0))
@@ -248,65 +261,77 @@ class P1178(unittest.TestCase):
             rows = ['meta surf_gone 1 1 1 0 0 5 ' + U + ' 1 rank -',
                     'meta surf_red 1 1 1 0 - - ' + other + ' 1 rank - Maker',
                     'meta surf_none 1 1 1 0 - - - 1 rank -']
-            meta = root / 'mapmeta.txt'; meta.write_text('FTESURF-MAPMETA 1\n' + '\n'.join(rows) + '\n')
-            with patch.object(t, 'FETCHED', str(images)), patch.object(t, 'KSFSHOTS', str(images / 'ksf')), \
-                    patch.object(t, 'SHOTS', str(root)):
+            meta = root / 'mapmeta.txt'
+            meta.write_text('FTESURF-MAPMETA 1\n# stamp 20261201000000\n# atlas 0 9\n' + '\n'.join(rows) + '\n# end 3\n')
+            env = (patch.object(t, 'FETCHED', str(images)), patch.object(t, 'KSFSHOTS', str(images / 'ksf')),
+                   patch.object(t, 'SHOTS', str(root)))
+            with env[0], env[1], env[2]:
                 self.assertEqual(t.build_hd('absent', str(meta), str(atlas)), (2, 1))
-            got = [l.split() for l in meta.read_text().splitlines()[1:]]
+            lines = meta.read_text().splitlines()
+            got = [l.split() for l in lines if l.startswith('meta ')]
             self.assertEqual([r[6:8] for r in got], [['0', '5'], ['-', '-'], ['-', '-']])
             self.assertEqual([r[13:15] for r in got], [['0', '0'], ['0', '1'], ['-', '-']])
             self.assertEqual(got[1][12], 'Maker')
-            with Image.open(atlas / 'hd0.jpg') as im:
-                self.assertEqual(im.size, (1920, 2016))
+            self.assertEqual(lines[-1], '# end 3')                           # order kept, `# end` last
+            self.assertNotIn('# atlas 0 9', lines)
+            info = t.read_page(str(atlas / 'hd0.dds'))
+            self.assertEqual((info['width'], info['height'], info['fmt'], info['legacy']), (1920, 96, 'bc1', 0))
+            self.assertEqual(info['key'], t.layout_key([(0, 'surf_gone'), (1, 'surf_red')]))
+            self.assertIn('# hdds 0 %d 96 %d' % (info['bytes'], info['key']), lines)
+            self.assertFalse((atlas / 'hd0.jpg').exists())
+            with Image.open(atlas / 'hd0.dds') as im:
                 im = im.convert('RGB')
                 self.assertGreater(im.getpixel((80, 45))[1], 150)           # the old green cell, scaled
                 self.assertGreater(im.getpixel((240, 45))[0], 150)          # the red source
                 self.assertEqual(im.getpixel((240, 93)), im.getpixel((240, 89)))   # padding repeats the edge
-            self.assertEqual((atlas / 'atlas0.png').stat().st_size > 0, True)
-            # fill-missing: a new row goes on a NEW page, existing cells stay put.
-            meta.write_text(meta.read_text() + 'meta surf_new 1 1 1 0 - - ' + other + ' 1 rank -\n')
-            with patch.object(t, 'FETCHED', str(images)), patch.object(t, 'KSFSHOTS', str(images / 'ksf')), \
-                    patch.object(t, 'SHOTS', str(root)):
+            # fill-missing: a new row goes on a NEW page, existing cells and pages stay put.
+            first = (atlas / 'hd0.dds').read_bytes()
+            meta.write_text(meta.read_text().replace('# end 3', 'meta surf_new 1 1 1 0 - - ' + other + ' 1 rank -\n# end 4'))
+            with env[0], env[1], env[2]:
                 self.assertEqual(t.build_hd('absent', str(meta), str(atlas), fill_missing=True), (1, 1))
-            got = [l.split() for l in meta.read_text().splitlines()[1:]]
+            got = [l.split() for l in meta.read_text().splitlines() if l.startswith('meta ')]
             self.assertEqual([r[13:15] for r in got], [['0', '0'], ['0', '1'], ['-', '-'], ['1', '0']])
-            # A page on disk that the table no longer names is never written into.
+            self.assertEqual((atlas / 'hd0.dds').read_bytes(), first)
+            # A page on disk that the table no longer names is never written into, nor a legacy JPEG's number.
             (atlas / 'hd2.jpg').write_bytes(b'shipped page')
-            meta.write_text(meta.read_text() + 'meta surf_new2 1 1 1 0 - - ' + other + ' 1 rank -\n')
-            with patch.object(t, 'FETCHED', str(images)), patch.object(t, 'KSFSHOTS', str(images / 'ksf')), \
-                    patch.object(t, 'SHOTS', str(root)):
+            meta.write_text(meta.read_text().replace('# end 4', 'meta surf_new2 1 1 1 0 - - ' + other + ' 1 rank -\n# end 5'))
+            with env[0], env[1], env[2]:
                 self.assertEqual(t.build_hd('absent', str(meta), str(atlas), fill_missing=True), (1, 1))
             self.assertEqual((atlas / 'hd2.jpg').read_bytes(), b'shipped page')
-            self.assertEqual(meta.read_text().splitlines()[-1].split()[13:15], ['3', '0'])
+            self.assertEqual([l for l in meta.read_text().splitlines() if l.startswith('meta ')][-1].split()[13:15], ['3', '0'])
             # A failed decode leaves the pages and the table as they were.
             before = meta.read_text()
             buf = io.BytesIO(); Image.effect_noise((480, 270), 80).convert('RGB').save(buf, 'JPEG')
             (images / ('bbbbbbbb-abcd-1234-abcd-123456789abc-small.jpg')).write_bytes(buf.getvalue()[:len(buf.getvalue()) // 2])  # header intact, scan cut
             meta.write_text(before + 'meta surf_bad 1 1 1 0 - - bbbbbbbb-abcd-1234-abcd-123456789abc 1 rank -\n')
-            pages = sorted(p.name for p in atlas.iterdir())
-            with patch.object(t, 'FETCHED', str(images)), patch.object(t, 'KSFSHOTS', str(images / 'ksf')), \
-                    patch.object(t, 'SHOTS', str(root)):
+            pages = {p.name: p.read_bytes() for p in atlas.iterdir()}
+            with env[0], env[1], env[2]:
                 with self.assertRaises(RuntimeError):
                     t.build_hd('absent', str(meta), str(atlas))
-            self.assertEqual(sorted(p.name for p in atlas.iterdir()), pages)
+            self.assertEqual({p.name: p.read_bytes() for p in atlas.iterdir()}, pages)
 
     def test_refresh_lists_hd_pages_and_gates_their_loss(self):
         import mapmedia_refresh as r
+        import mapthumbs as th
         with tempfile.TemporaryDirectory() as d:
             g = Path(d); (g / 'gfx' / 'mapthumbs').mkdir(parents=True)
+            img = Image.new('RGB', (1920, 96), (9, 9, 9))
+            page = th.dds_bytes(flat_bc1(img, 'bc1'), 1920, 96, 'bc1', 77, 1234)
+            (g / 'gfx' / 'mapthumbs' / 'hd0.dds').write_bytes(page)
             (g / 'gfx' / 'mapthumbs' / 'hd0.jpg').write_bytes(b'x' * 7)
             (g / 'gfx' / 'mapthumbs' / 'atlas0.png').write_bytes(b'y' * 3)
             t = g / 'mapmeta.txt'
-            t.write_text('FTESURF-MAPMETA 1\n# hd 0 1\nmeta surf_a 1 1 1 0 0 0 - 1 rank - - 0 0\n')
+            t.write_text('FTESURF-MAPMETA 1\n# hd 0 1\n# hdds 0 1 1 1\n# atlas 0 3\nmeta surf_a 1 1 1 0 0 0 - 1 rank - - 0 0\n')
             r.stamp(str(t), str(g), ('', []), True)
             lines = t.read_text().splitlines()
-            self.assertIn('# hd 0 7', lines)
-            self.assertIn('# atlas 0 3', lines)
-            self.assertEqual(sum(l.startswith('# hd ') for l in lines), 1)
+            self.assertIn('# hd 0 1234', lines)                 # the legacy JPEG identity from the DDS header
+            self.assertIn('# hdds 0 %d 96 77' % len(page), lines)
+            self.assertFalse(any(l.startswith('# atlas ') for l in lines))
+            self.assertEqual(sum(l.startswith('# hd') for l in lines), 2)
+            self.assertEqual(r.media_files(str(g))[2:], ['gfx/mapthumbs/hd0.dds'])
             old = {('meta', 'surf_%d' % i): ('1', '-', '-', '0') for i in range(40)}
             new = {k: ('1', '-', '-', '-') for k in old}
             self.assertEqual(len(r.losses(old, new)[3]), 40)
-            self.assertIn('gfx/mapthumbs/hd0.jpg', r.media_files(str(g)))
             # 30 old cells lost of 30 is over the gate even with 100 hd cells kept.
             old = {('meta', 'surf_%d' % i): ('1', '0' if i < 30 else '-', '0', '0') for i in range(100)}
             new = {k: ('1', '-', '-', '0') for k in old}
@@ -316,6 +341,92 @@ class P1178(unittest.TestCase):
                                                       % (n, v[1], v[2], v[3]) for (_, n), v in d.items()))
             write(live, old); write(cand, new)
             self.assertFalse(r.gate('mapmeta', str(live), str(cand), str(state), False))
+
+
+class P2630(unittest.TestCase):
+    """One thumbnail set: BC1 DDS pages the engine's Image_ReadDDSFile takes, identified to the tables."""
+
+    def test_dds_header_is_one_fte_reads(self):
+        import mapthumbs as t
+        import struct
+        data = t.dds_bytes(bytes(480 * 24 * 8), 1920, 96, 'bc1', 0xABCDEF, 51215)
+        self.assertEqual(len(data), 128 + 480 * 24 * 8)
+        size, flags, h, w, lin, depth, mips = struct.unpack_from('<7I', data, 4)
+        self.assertEqual((size, h, w, lin, mips), (124, 96, 1920, 480 * 24 * 8, 0))
+        self.assertTrue(flags & 0x80000)                       # LINEARSIZE, checked by FTE against the top level
+        self.assertEqual(data[84:88], b'DXT1')
+        self.assertEqual(t.read_page.__name__, 'read_page')
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, 'hd3.dds'); p.write_bytes(data)
+            self.assertEqual(t.read_page(str(p)), dict(width=1920, height=96, fmt='bc1', key=0xABCDEF,
+                                                       legacy=51215, bytes=len(data)))
+            p.write_bytes(data[:32] + b'NVTT' + data[36:])      # not one of ours: refused, never listed
+            self.assertIsNone(t.read_page(str(p)))
+            with self.assertRaises(ValueError):
+                t.page_lines(d)
+            p.write_bytes(data[:-8])
+            self.assertIsNone(t.read_page(str(p)))
+            b7 = t.dds_bytes(bytes(480 * 24 * 16), 1920, 96, 'bc7', 5, 0)
+            p.write_bytes(b7)
+            self.assertEqual(t.read_page(str(p))['fmt'], 'bc7')
+            self.assertEqual(t.page_lines(d), ['# hdds 3 %d 96 5' % len(b7)])
+
+    def test_convert_keeps_every_cell_and_the_legacy_identity(self):
+        import mapthumbs as t
+        other = 'aaaaaaaa-abcd-1234-abcd-123456789abc'
+        with tempfile.TemporaryDirectory() as d, patch.object(t, 'bc_encode', flat_bc1):
+            root = Path(d); images = root / 'images'; images.mkdir(); atlas = root / 'atlas'; atlas.mkdir()
+            # Page 0: cell 0 a source that matches its JPEG cell (redrawn), cell 13 one that does not (kept).
+            legacy = Image.new('RGB', (1920, 2016), (18, 18, 22))
+            legacy.paste(Image.new('RGB', (160, 90), (200, 10, 10)), (0, 0))
+            legacy.paste(Image.new('RGB', (160, 90), (10, 10, 200)), (160, 96))
+            legacy.save(atlas / 'hd0.jpg', quality=92, subsampling=0)
+            Image.new('RGB', (1920, 2016), (30, 200, 30)).save(atlas / 'hd5.jpg', quality=92)
+            Image.new('RGB', (480, 270), (205, 12, 12)).save(images / (U + '-small.jpg'))
+            Image.new('RGB', (480, 270), (250, 250, 250)).save(images / (other + '-small.jpg'))
+            meta = root / 'mapmeta.txt'
+            text = ('FTESURF-MAPMETA 1\n# stamp 20261119184314\n# atlas 0 5\n# hd 0 %d\n# hd 5 %d\n# hd 9 77\n'
+                    '# written by tools/mapmeta.py\n'
+                    'meta surf_a 1 1 1 0 0 0 %s 1 rank - - 0 0\n'
+                    'meta surf_b 1 1 1 0 0 1 %s 1 rank - - 0 13\n'
+                    'meta surf_c 1 1 1 0 0 2 - 1 rank - - 5 251\n'
+                    'meta surf_d 1 1 1 0 - - - 1 rank - - - -\n# end 4\n'
+                    % ((atlas / 'hd0.jpg').stat().st_size, (atlas / 'hd5.jpg').stat().st_size, U, other))
+            meta.write_text(text)
+            with patch.object(t, 'FETCHED', str(images)), patch.object(t, 'KSFSHOTS', str(images / 'ksf')), \
+                    patch.object(t, 'SHOTS', str(root)):
+                self.assertEqual(t.convert_hd('absent', str(meta), str(atlas)), (3, 2, 1))
+            after = meta.read_text().splitlines()
+            rows = [l for l in text.splitlines() if l.startswith(('meta ', '# end', '# stamp', '# written'))]
+            self.assertEqual([l for l in after if l.startswith(('meta ', '# end', '# stamp', '# written'))], rows)
+            p0, p5 = t.read_page(str(atlas / 'hd0.dds')), t.read_page(str(atlas / 'hd5.dds'))
+            self.assertEqual((p0['height'], p5['height']), (192, 2016))
+            self.assertEqual(p0['legacy'], (atlas / 'hd0.jpg').stat().st_size)
+            self.assertEqual(p0['key'], t.layout_key([(0, 'surf_a'), (13, 'surf_b')]))
+            self.assertIn('# hd 0 %d' % p0['legacy'], after)
+            self.assertIn('# hdds 5 %d 2016 %d' % (p5['bytes'], p5['key']), after)
+            self.assertFalse(any(l.startswith(('# atlas', '# hd 9')) for l in after))
+            self.assertEqual(after[2], '# hd 0 %d' % p0['legacy'])     # where the old page lines were
+            with Image.open(atlas / 'hd0.dds') as im:
+                im = im.convert('RGB')
+                self.assertGreater(im.getpixel((80, 45))[0], 190)       # redrawn from its source
+                self.assertLess(im.getpixel((240, 141))[0], 60)         # the mismatching source left out
+                self.assertGreater(im.getpixel((240, 141))[2], 150)
+            # A row on a page with no legacy JPEG is refused, nothing written.
+            meta.write_text(text.replace('5 251', '7 0'))
+            before = {p.name: p.read_bytes() for p in atlas.iterdir()}
+            with self.assertRaises(ValueError):
+                t.convert_hd('absent', str(meta), str(atlas))
+            self.assertEqual({p.name: p.read_bytes() for p in atlas.iterdir()}, before)
+
+    @unittest.skipUnless(__import__('importlib').util.find_spec('quicktex'), 'quicktex is not installed')
+    def test_real_bc1_is_opaque_and_close(self):
+        import mapthumbs as t
+        im = Image.effect_noise((160, 96), 40).convert('RGB').resize((1920, 96))
+        data = t.dds_bytes(t.bc_encode(im, 'bc1'), 1920, 96, 'bc1', 1, 0)
+        with Image.open(io.BytesIO(data)) as back:
+            self.assertEqual(back.getchannel('A').getextrema()[0], 255)
+            self.assertGreater(t.psnr(back.convert('RGB'), im), 30)
 
 
 if __name__ == '__main__': unittest.main()

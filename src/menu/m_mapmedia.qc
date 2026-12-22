@@ -27,10 +27,13 @@ float mmm_deps_due, mmm_pending_len;
 string mmm_pending;
 float mmm_fresh;                // a table was taken: the map list reloads once the menu is open
 float mmm_urls, mmm_urlsok;     // strbuf, rebuilt by every ui_meta_load
-float mmm_pagesz[MMM_MAXPAGES]; // the chosen table's "# atlas P bytes"; 0 = not listed
-float mmm_pagehave[MMM_MAXPAGES];
-float mmm_hdsz[MMM_MAXPAGES];   // P1178: "# hd P bytes", gfx/mapthumbs/hd<P>.jpg
-float mmm_hdhave[MMM_MAXPAGES];
+// P2630: the thumbnail pages, gfx/mapthumbs/hd<P>.dds (tools/mapthumbs.py PAGE IDENTITY).
+float mmm_hdhave[MMM_MAXPAGES]; // 1 drawable; -1 a DDS page is there but not this table's layout
+float mmm_hdh[MMM_MAXPAGES];    // its height in texels
+// data/mapmeta.txt's "# hd P jpegbytes" / "# hdds P bytes height key" (the pages it shipped with),
+// and the chosen table's "# hd" / "# hdds" key (-1: no such line)
+float mmm_shd[MMM_MAXPAGES], mmm_sbytes[MMM_MAXPAGES], mmm_sh[MMM_MAXPAGES], mmm_skey[MMM_MAXPAGES];
+float mmm_chd[MMM_MAXPAGES], mmm_ckey[MMM_MAXPAGES];
 float ms_consent;               // m_main.qc's: the terms version on disk
 // P1116: the reply being checked, a slice a frame (Mmm_Step); its table is written in one frame
 float mmm_job;                  // 0, or the kind being read
@@ -87,42 +90,78 @@ string() Mmm_DepsPath =
 	return "data/mapdeps.txt";
 };
 
+// One table's page lines (the first 120 lines) into the shipped or the chosen arrays.
+void(string path, float shipped) Mmm_PageLines =
+{
+	local filestream fh;
+	local string ln;
+	local float i, n, p;
+	fh = fopen(path, FILE_READ);
+	if (fh < 0)
+		return;
+	for (i = 0; i < 120; i = i + 1)
+	{
+		ln = fgets(fh);
+		if (ln == "")
+			break;
+		if (substring(ln, 0, 2) != "# ")
+			continue;
+		n = tokenize(ln);
+		p = stof(argv(2));
+		if (n < 4 || p < 0 || p >= MMM_MAXPAGES || p != floor(p))
+			continue;
+		if (n == 4 && argv(1) == "hd")
+		{
+			if (shipped)
+				mmm_shd[p] = stof(argv(3));
+			else
+				mmm_chd[p] = stof(argv(3));
+		}
+		else if (n == 6 && argv(1) == "hdds")
+		{
+			if (shipped)
+			{
+				mmm_sbytes[p] = stof(argv(3));
+				mmm_sh[p] = stof(argv(4));
+				mmm_skey[p] = stof(argv(5));
+			}
+			else
+				mmm_ckey[p] = stof(argv(5));
+		}
+	}
+	fclose(fh);
+};
+
 /*
-  Which atlas pages this install can draw: present, and the size the chosen table
-  lists for it (a page regenerated since is another page).  Called by ui_meta_load
-  with the table it is about to read.
+  P2630: which thumbnail pages this install can draw with the table ui_meta_load is about to read.
+  data/mapmeta.txt ships with the pages and gives each one's bytes, height and layout key; the
+  chosen table must name the same layout: the same key, or, with no "# hdds" line (the Pi's table
+  until it is republished), the same "# hd" JPEG identity.  A legacy hd<P>.jpg (an install from
+  before P2630) is drawn at the chosen "# hd" size where no hd<P>.dds is.  The 128x72 atlas<P>.png
+  pages are never read: every row with one of their cells has an hd cell.
 */
 void(string path) Mmm_Pages =
 {
-	local filestream fh;
 	local searchhandle sh;
-	local string ln, nm;
-	local float i, n, p;
+	local string nm;
+	local float i, n, p, ok;
 	for (i = 0; i < MMM_MAXPAGES; i = i + 1)
-		mmm_pagesz[i] = mmm_pagehave[i] = mmm_hdsz[i] = mmm_hdhave[i] = 0;
-	fh = fopen(path, FILE_READ);
-	if (fh >= 0)
 	{
-		for (i = 0; i < 120; i = i + 1)
-		{
-			ln = fgets(fh);
-			if (ln == "")
-				break;
-			if (substring(ln, 0, 2) != "# ")
-				continue;
-			n = tokenize(ln);
-			p = stof(argv(2));
-			if (n != 4 || p < 0 || p >= MMM_MAXPAGES || p != floor(p))
-				continue;
-			if (argv(1) == "atlas")
-				mmm_pagesz[p] = stof(argv(3));
-			else if (argv(1) == "hd")
-				mmm_hdsz[p] = stof(argv(3));
-		}
-		fclose(fh);
+		mmm_hdhave[i] = mmm_hdh[i] = mmm_shd[i] = mmm_sbytes[i] = mmm_sh[i] = mmm_chd[i] = 0;
+		mmm_skey[i] = mmm_ckey[i] = -1;
 	}
-	// P1178: an hd page is drawn only at the size the table lists (none listed, none drawn).
-	sh = search_begin("gfx/mapthumbs/hd*.jpg", TRUE, TRUE);
+	Mmm_PageLines("data/mapmeta.txt", TRUE);
+	if (strcmp(path, "data/mapmeta.txt"))
+		Mmm_PageLines(path, FALSE);
+	else
+		for (i = 0; i < MMM_MAXPAGES; i = i + 1)
+		{
+			mmm_chd[i] = mmm_shd[i];
+			mmm_ckey[i] = mmm_skey[i];
+		}
+	if (!checkbuiltin(search_getfilesize))
+		return;
+	sh = search_begin("gfx/mapthumbs/hd*.dds", TRUE, TRUE);
 	if (sh >= 0)
 	{
 		n = search_getsize(sh);
@@ -130,49 +169,56 @@ void(string path) Mmm_Pages =
 		{
 			nm = strtolower(search_getfilename(sh, i));
 			p = stof(substring(nm, strlen("gfx/mapthumbs/hd"), -1));
-			if (p < 0 || p >= MMM_MAXPAGES || nm != strcat("gfx/mapthumbs/hd", ftos(p), ".jpg"))
+			if (p < 0 || p >= MMM_MAXPAGES || nm != strcat("gfx/mapthumbs/hd", ftos(p), ".dds"))
 				continue;
-			if (mmm_hdsz[p] > 0)
-			if (checkbuiltin(search_getfilesize))
-			if (search_getfilesize(sh, i) == mmm_hdsz[p])
-				mmm_hdhave[p] = 1;
+			ok = (mmm_sbytes[p] > 0 && search_getfilesize(sh, i) == mmm_sbytes[p] && mmm_skey[p] >= 0);
+			if (ok)
+			{
+				if (mmm_ckey[p] >= 0)
+					ok = (mmm_ckey[p] == mmm_skey[p]);
+				else
+					ok = (mmm_chd[p] > 0 && mmm_chd[p] == mmm_shd[p]);
+			}
+			mmm_hdhave[p] = ok ? 1 : -1;
+			mmm_hdh[p] = mmm_sh[p];
 		}
 		search_end(sh);
 	}
-	sh = search_begin("gfx/mapthumbs/atlas*.png", TRUE, TRUE);
+	sh = search_begin("gfx/mapthumbs/hd*.jpg", TRUE, TRUE);
 	if (sh < 0)
 		return;
 	n = search_getsize(sh);
 	for (i = 0; i < n; i = i + 1)
 	{
 		nm = strtolower(search_getfilename(sh, i));
-		p = stof(substring(nm, strlen("gfx/mapthumbs/atlas"), -1));
-		if (p < 0 || p >= MMM_MAXPAGES || nm != strcat("gfx/mapthumbs/atlas", ftos(p), ".png"))
+		p = stof(substring(nm, strlen("gfx/mapthumbs/hd"), -1));
+		if (p < 0 || p >= MMM_MAXPAGES || nm != strcat("gfx/mapthumbs/hd", ftos(p), ".jpg"))
 			continue;
-		mmm_pagehave[p] = 1;
-		if (mmm_pagesz[p] > 0)
-		if (checkbuiltin(search_getfilesize))
-		if (search_getfilesize(sh, i) != mmm_pagesz[p])
-			mmm_pagehave[p] = 0;
+		if (!mmm_hdhave[p] && mmm_chd[p] > 0 && search_getfilesize(sh, i) == mmm_chd[p])
+		{
+			mmm_hdhave[p] = 1;
+			mmm_hdh[p] = 2016;
+		}
 	}
 	search_end(sh);
-};
-
-float(float page) Mmm_PageOK =
-{
-	if (page < 0 || page >= MMM_MAXPAGES || page != floor(page))
-		return FALSE;
-	return mmm_pagehave[page];
 };
 
 float(float page) Mmm_HdOK =
 {
 	if (page < 0 || page >= MMM_MAXPAGES || page != floor(page))
 		return FALSE;
-	return mmm_hdhave[page];
+	return mmm_hdhave[page] > 0;
 };
 
-// A row's picture from the Pi when no local atlas has it: its virtual page, or -1.
+// A drawable page's height in texels (its UVs are over this, not the full 2016).
+float(float page) Mmm_HdHeight =
+{
+	if (!Mmm_HdOK(page))
+		return 0;
+	return mmm_hdh[page];
+};
+
+// A row's picture from the Pi when no local page has it: its virtual page, or -1.
 float(string uuid) Mmm_UrlPage =
 {
 	if (strlen(uuid) != 36 || !Mdl_Made(uuid, "0123456789abcdef-", 36))
@@ -352,9 +398,12 @@ void(string ln) Mmm_MetaLine =
 			bufstr_add(mmm_keep, strcat("# stamp ", argv(2)), TRUE);
 		mmm_st = TRUE;
 	}
-	else if (n == 4 && argv(0) == "#" && (argv(1) == "atlas" || argv(1) == "hd")
+	else if (n == 4 && argv(0) == "#" && argv(1) == "hd"
 	         && Mdl_Made(argv(2), MDL_DIGITS, 2) && Mdl_Made(argv(3), MDL_DIGITS, 10))
-		bufstr_add(mmm_keep, strcat("# ", argv(1), " ", argv(2), " ", argv(3)), TRUE);
+		bufstr_add(mmm_keep, strcat("# hd ", argv(2), " ", argv(3)), TRUE);
+	else if (n == 6 && argv(0) == "#" && argv(1) == "hdds" && Mdl_Made(argv(2), MDL_DIGITS, 2)
+	         && Mdl_Made(argv(3), MDL_DIGITS, 10) && Mdl_Made(argv(4), MDL_DIGITS, 4) && Mdl_Made(argv(5), MDL_DIGITS, 8))
+		bufstr_add(mmm_keep, strcat("# hdds ", argv(2), " ", argv(3), " ", strcat(argv(4), " ", argv(5))), TRUE);
 	else if (n >= 10 && n <= 16 && argv(0) == "meta" && Mdl_Made(argv(1), MDL_NAMECH, 64))
 	{
 		ok = TRUE;

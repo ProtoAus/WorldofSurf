@@ -50,9 +50,12 @@ render names it this version in the page's `patchnotes.json` (P876).
 
 Map media next (P1098): `python tools/mapmedia_refresh.py --atlas --export <release worktree>`
 packs thumbnails fetched since the last release into a new atlas page and copies
-`data/mapmeta.txt`, `data/mapdeps.txt` and `gfx/mapthumbs/` into the worktree, which the
+`data/mapmeta.txt`, `data/mapdeps.txt` and `gfx/mapthumbs/hd*.dds` into the worktree, which the
 ship set reads them from. Exit 2 means a table was refused: read the names it lost,
-and `--accept` only if they are right.
+and `--accept` only if they are right. P2630: the pages are BC1 DDS and the table's
+`# hdds` lines must describe exactly the shipped files (the menu draws no page it does not
+describe); the 128x72 `*.png` and `hd*.jpg` pages no longer ship, and the first release
+after 0.2.5 cannot seed its pages from 0.2.5's archive (see AGENT_NOTES P2630).
 
 Three more generated tables ship and the Gates step refuses without them: `scripts/matcolours.txt`
 (P1548, `tools/matcolours.py`), `scripts/unshipped.txt` (P1560,

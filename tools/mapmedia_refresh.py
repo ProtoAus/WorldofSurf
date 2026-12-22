@@ -32,8 +32,9 @@ menu and fs_automount prefer the newer of a shipped and a fetched copy (P1099).
 STEPS: view -> mapfetch (missing small thumbnails into gfx/mapshots) -> mapmeta
 (keeps atlas cells) -> mapdeps for BSPs new or changed since the last run, or all
 of them when an add-on game changed -> copy to the second install.  --atlas also
-packs new thumbnails into a NEW atlas page: a release step, because a page a
-release has shipped must never change.  --export DIR copies the media into a
+packs new thumbnails into a NEW atlas page (gfx/mapthumbs/hd<N>.dds, P2630; the
+python running this needs quicktex, see mapthumbs.py): a release step, because a
+page a release has shipped must never change.  --export DIR copies the media into a
 release worktree, which otherwise carries the previous release's forward.
 
 Exit: 0 done, 2 a table not installed (refused, or a game mapdeps reads is missing
@@ -220,37 +221,31 @@ def gate(label, live, cand, state, accept):
 
 
 def read_stamped(path):
-    """(stamp, lines without stamp/atlas/end lines); ("", []) for no file."""
+    """(stamp, lines without stamp/page/end lines); ("", []) for no file."""
     if not os.path.exists(path):
         return "", []
     st, body = "", []
     for l in open(path, encoding="utf-8", errors="replace").read().splitlines():
         if l.startswith("# stamp "):
             st = l[8:].strip()
-        elif not l.startswith(("# atlas ", "# hd ", "# end ")):
+        elif not l.startswith(("# atlas ", "# hd ", "# hdds ", "# end ")):
             body.append(l)
     return st, body
 
 
 def stamp(path, gamedir, prev, atlas):
     """`# stamp` after the header line, kept from `prev` (read_stamped's answer for
-    the table it replaces) when the content is the same, and for mapmeta
-    `# atlas <page> <bytes>` and `# hd <page> <bytes>` (P1178): the menu trusts a
-    page's cells only at the size listed (P1099)."""
+    the table it replaces) when the content is the same, and for mapmeta the page
+    lines of the gfx/mapthumbs/hd<N>.dds pages on disk (mapthumbs.page_lines, P2630):
+    the menu trusts a page's cells only when the table names its layout (P1099)."""
     _, body = read_stamped(path)
     pst, pbody = prev
     # Order-blind: mapthumbs puts the variant lines above the rows and mapmeta.py below.
     st = pst if sorted(pbody) == sorted(body) and len(pst) == 14 else time.strftime("%Y%m%d%H%M%S", time.gmtime())
     add = ["# stamp " + st]
     if atlas:
-        for p in sorted(glob.glob(os.path.join(gamedir, "gfx", "mapthumbs", "atlas*.png"))):
-            n = os.path.basename(p)[5:-4]
-            if n.isdigit():
-                add.append("# atlas %s %d" % (n, os.path.getsize(p)))
-        for p in sorted(glob.glob(os.path.join(gamedir, "gfx", "mapthumbs", "hd*.jpg"))):
-            n = os.path.basename(p)[2:-4]
-            if n.isdigit():
-                add.append("# hd %s %d" % (n, os.path.getsize(p)))
+        import mapthumbs
+        add += mapthumbs.page_lines(os.path.join(gamedir, "gfx", "mapthumbs"))
     at = 1 if body and body[0].startswith("FTESURF-") else 0
     # `# end N`, last: a download cut short still answers 200, and the menu refuses a
     # table whose meta/dep line count is not this (P1099 review 1).
@@ -333,11 +328,10 @@ def build_mapdeps(live, cand, state_path):
 
 # --------------------------------------------------------------------- copies --
 def media_files(gamedir):
+    import mapthumbs
     files = list(MEDIA)
-    files += ["gfx/mapthumbs/" + os.path.basename(p)
-              for p in sorted(glob.glob(os.path.join(gamedir, "gfx", "mapthumbs", "atlas*.png")))]
-    files += ["gfx/mapthumbs/" + os.path.basename(p)       # P1178 review 1
-              for p in sorted(glob.glob(os.path.join(gamedir, "gfx", "mapthumbs", "hd*.jpg")))]
+    files += ["gfx/mapthumbs/hd%d.dds" % p       # P2630: the one set; no .png/.jpg page ships
+              for p in sorted(mapthumbs.disk_pages(os.path.join(gamedir, "gfx", "mapthumbs"), "dds"))]
     return files
 
 
@@ -425,17 +419,17 @@ def refresh(a, g, state, view):
             os.remove(dtmp)
 
     if a.atlas and meta_ok:
-        # P1178: new pictures get hd cells on new hd pages; the 128x72 pages are frozen.
-        # fill-missing starts past the highest hd page, never into one a release shipped.
+        # P1178/P2630: new pictures get cells on new pages; fill-missing starts past the
+        # highest page, never into one a release shipped.
         cmd = [sys.executable, "-I", os.path.join(TOOLS, "mapthumbs.py"), "--momentum", view,
-               "--gamedir", g, "--hd", "--fill-missing"]
+               "--gamedir", g, "--fill-missing"]
         before = read_stamped(meta)
-        had = set(glob.glob(os.path.join(g, "gfx", "mapthumbs", "hd*.jpg")))
+        had = set(glob.glob(os.path.join(g, "gfx", "mapthumbs", "hd*.dds")))
         r = subprocess.run(cmd, capture_output=True, text=True)
         say("  atlas: " + (r.stdout.strip().splitlines() or ["?"])[-1])
         if r.returncode != 0:
-            # It saves the page before it raises; no row points into it (review 2).
-            for p in set(glob.glob(os.path.join(g, "gfx", "mapthumbs", "hd*.jpg"))) - had:
+            # Pages are renamed into place only once all are written; this is the backstop.
+            for p in set(glob.glob(os.path.join(g, "gfx", "mapthumbs", "hd*.dds"))) - had:
                 os.remove(p)
                 say("  atlas: removed %s, written by the failed run" % p)
             raise SystemExit("mapthumbs failed: %s" % (r.stderr or r.stdout)[-400:])

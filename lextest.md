@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2630 — one set of map pictures (next client release)
+
+- Open Maps (Cards view, Show all) and scroll the whole list. Every card should show its own picture, about as sharp as before. Look closely at a few colourful ones (search kitsune, mesa, fairy): any blocky edges or banding you notice? Search roomservice and zoom: those come from the smaller pages and should look right too.
+- In a tournament (F6), check the map cards still show their pictures.
+
 ## P2626 — Battle/Bomb Surf HUD (next lobby update)
 
 - Is the kill feed's size and place right (top left), and are the bat, stick, lance, bomb and skull icons readable? Is the dizzy star or fire flame clear?

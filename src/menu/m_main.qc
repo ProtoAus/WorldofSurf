@@ -666,14 +666,9 @@ float  ms_bgfor;                // ms_selected the background was loaded for
 // thumbnail either, and then the screen gets the flat backdrop and nothing else.
 float  ms_bgpage, ms_bgcell;
 
-// mapmeta.txt column layout, and the atlas geometry tools/mapthumbs.py packs to.
-// These two must agree with the tool; they are stated in its module docstring.
-#define THUMB_W     128
-#define THUMB_H     72
-#define ATLAS_PX    2048
-#define THUMB_COLS  16          // ATLAS_PX / THUMB_W
-// P1178: the 160x90 atlas, gfx/mapthumbs/hd<N>.jpg (mapthumbs.py --hd says the same).
-// ms_meta stores its page as HD_VPAGE + N, so every caller hands it to ui_thumb as is.
+// The thumbnail pages tools/mapthumbs.py packs, gfx/mapthumbs/hd<N>.dds (P2630; .jpg before).
+// ms_meta stores its page as HD_VPAGE + N, so every caller hands it to ui_thumb as is.  A page is
+// only as tall as its used rows: UVs are over Mmm_HdHeight, HD_PAGE_H is the most it can be.
 #define HD_VPAGE    500
 #define HD_W        160
 #define HD_H        90
@@ -1659,7 +1654,7 @@ void() ui_meta_load =
 	local filestream fh;
 	local hashtable byname;
 	local string ln, key;
-	local float i, n, row, hit, maxpage, maxhd, vp;
+	local float i, n, row, hit, maxhd, vp, hp, hc, pages;
 	local string pth, pg, cl, editpic, ksf;
 
 	if (ms_tierv >= 0) buf_del(ms_tierv);
@@ -1699,7 +1694,7 @@ void() ui_meta_load =
 		         HASH_REPLACE | EV_FLOAT);
 
 	hit = 0;
-	maxpage = maxhd = -1;
+	maxhd = -1;
 	while ((ln = fgets(fh)) != "")
 	{
 		n = tokenize(ln);
@@ -1757,20 +1752,21 @@ void() ui_meta_load =
 		// strcat for the tail: a builtin takes 8 parameters, and sprintf drops a 9th.
 		// P1099: a cell on a page this install lacks (or has another build of) is the
 		// row's own small JPEG from the Pi instead, on a virtual page.
-		pg = argv(6);
-		cl = argv(7);
-		if (pg != "-")
-		if (!Mmm_PageOK(stof(pg)))
-			pg = "-";
-		// P1178: the 160x90 cell instead, where this install has its page at the listed size
-		// and the cell is a whole number on it (a net table's field is any [A-Za-z0-9_.-]).
+		// P2630: the 160x90 cell (columns 13/14) on a page Mmm_Pages trusts, a whole number inside
+		// the page's height (a net table's field is any [A-Za-z0-9_.-]).  Columns 6/7 are not read.
+		pg = cl = "-";
 		if (n >= 15)
 		if (strcmp(argv(13), "-") && strcmp(argv(14), "-"))
-		if (Mmm_HdOK(stof(argv(13))))
-		if (stof(argv(14)) == floor(stof(argv(14))) && stof(argv(14)) >= 0 && stof(argv(14)) < HD_COLS * HD_ROWS)
 		{
-			pg = ftos(HD_VPAGE + stof(argv(13)));
-			cl = argv(14);
+			hp = stof(argv(13));
+			hc = stof(argv(14));
+			if (Mmm_HdOK(hp))
+			if (hc == floor(hc) && hc >= 0 && hc < HD_COLS * HD_ROWS)
+			if (floor(hc / HD_COLS) * HD_PITCH + HD_H <= Mmm_HdHeight(hp))
+			{
+				pg = ftos(HD_VPAGE + hp);
+				cl = ftos(hc);
+			}
 		}
 		// Decode the byline once, not per keypress. A bonus count alone says
 		// nothing about the main track. KSF can flag stages without a count.
@@ -1802,15 +1798,8 @@ void() ui_meta_load =
 		                                (n >= 12) ? argv(11) : "-", " ", editpic));
 
 		if (pg != "-")
-		{
-			if (stof(pg) < HD_VPAGE)
-			{
-				if (stof(pg) > maxpage)
-					maxpage = stof(pg);
-			}
-			else if (stof(pg) < MMM_VPAGE)
-				maxhd = max(maxhd, stof(pg) - HD_VPAGE);
-		}
+		if (stof(pg) >= HD_VPAGE && stof(pg) < MMM_VPAGE)
+			maxhd = max(maxhd, stof(pg) - HD_VPAGE);
 
 		hit = hit + 1;
 	}
@@ -1863,17 +1852,16 @@ void() ui_meta_load =
 		}
 
 	/*
-	  Start the atlas loads NOW rather than on first draw.
+	  Start the page loads NOW rather than on first draw.
 
 	  Texture loads are asynchronous, and a page is only requested when a row
 	  that lives on it first scrolls into view -- so opening the list showed
 	  black where the thumbnails go until each page arrived.  Kicking all of them
 	  off at load time hides the whole latency behind the menu opening, and the
-	  cost is bounded and known: one page per 448 maps.
+	  cost is bounded and known: one page per 252 maps, 1.9 MB of BC1 (P2630).
 
-	  Only the pages some MOUNTED map actually references are touched, which is
-	  why maxpage is tracked in the loop above rather than assumed -- mapmeta.txt
-	  describes 2194 maps and most installs have far fewer.
+	  Only pages up to the highest some MOUNTED map references are touched, which
+	  is why maxhd is tracked in the loop above rather than assumed.
 	*/
 	// Lex 21 Nov: a CSS/KSF/fix build with no picture of its own shows its Momentum build's (ms_varof is the base
 	// row since ui_dl_load, Patch 652). 388 of 394 qualified _css builds had no mapmeta row at all.
@@ -1900,23 +1888,20 @@ void() ui_meta_load =
 			bufstr_set(ms_meta, i, sprintf("- - - %s %s %s - -", mvp, mvc, mvu));
 	}
 
-	for (i = 0; i <= maxpage; i = i + 1)
-		precache_pic(strcat("gfx/mapthumbs/atlas", ftos(i)));
+	pages = 0;
 	for (i = 0; i <= maxhd; i = i + 1)
-		precache_pic(strcat("gfx/mapthumbs/hd", ftos(i)));
+		if (Mmm_HdOK(i))
+		{
+			precache_pic(strcat("gfx/mapthumbs/hd", ftos(i)));
+			pages = pages + 1;
+		}
 
-	print(sprintf("WOS: %s matched %g of %g maps, %g thumbnail page(s) + %g hd"
+	print(sprintf("WOS: %s matched %g of %g maps, %g thumbnail page(s)"
 	              ", %g picture(s) from the Pi, %g tier(s) from the CS:S roster\n",
-	              pth, hit, ms_count, maxpage + 1, maxhd + 1, Mmm_UrlCount(), fb));
-
-	/*
-	  One probe against a file we know we wrote, so that a later "no backdrop"
-	  cannot be blamed on the wrong thing.  ui_map_backdrop chooses its image by
-	  asking fopen which files exist; this says whether fopen can answer at all.
-	*/
-	if (!ui_file_exists("gfx/mapthumbs/atlas0.png"))
-		print("^3WOS: gfx/mapthumbs/atlas0.png not readable -- run "
-		      "tools\\mapthumbs.py, and expect no thumbnails or backdrops.\n");
+	              pth, hit, ms_count, pages, Mmm_UrlCount(), fb));
+	if (!Mmm_HdOK(0))
+		print("^3WOS: gfx/mapthumbs/hd0 is not a page data/mapmeta.txt describes -- "
+		      "tools/mapthumbs.py; map pictures come from the Pi instead.\n");
 };
 
 /*
@@ -2528,16 +2513,14 @@ string(float row) ui_deps_text =
 };
 
 /*
-  One atlas cell, or a placeholder.
+  One thumbnail cell, or a placeholder.
 
-  page/cell are "-" for the ~750 maps with a thumbnail id whose JPEG was never
-  cached locally, and for every CS:S-only map.  Those draw as a flat block rather
-  than as some other map's picture.
+  page/cell are "-" for a map with no picture anywhere.  Those draw as a flat
+  block rather than as some other map's picture.
 */
 void(vector pos, vector size, float page, float cell) ui_thumb =
 {
-	local vector sp, ss;
-	local float col, row;
+	local float col, row, ph;
 
 	if (page < 0 || cell < 0)
 	{
@@ -2551,25 +2534,18 @@ void(vector pos, vector size, float page, float cell) ui_thumb =
 		sui_subpic(pos, size, Mmm_UrlFor(page), '0 0 0', '1 1 0', '1 1 1', 1, 0);
 		return;
 	}
-	if (page >= HD_VPAGE)
+	ph = Mmm_HdHeight(page - HD_VPAGE);
+	if (page < HD_VPAGE || ph <= 0)
 	{
-		col = cell - floor(cell / HD_COLS) * HD_COLS;
-		row = floor(cell / HD_COLS);
-		sui_subpic(pos, size, strcat("gfx/mapthumbs/hd", ftos(page - HD_VPAGE)),
-		           [col * HD_W / HD_PAGE_W, row * HD_PITCH / HD_PAGE_H, 0],
-		           [HD_W / HD_PAGE_W, HD_H / HD_PAGE_H, 0], '1 1 1', 1, 0);
+		sui_fill(pos, size, '0.05 0.05 0.07', 1, 0);
 		return;
 	}
-
-	col = cell - floor(cell / THUMB_COLS) * THUMB_COLS;
-	row = floor(cell / THUMB_COLS);
-
+	col = cell - floor(cell / HD_COLS) * HD_COLS;
+	row = floor(cell / HD_COLS);
 	// Normalised texture coordinates -- see the note on sui_subpic.
-	sp = [col * THUMB_W / ATLAS_PX, row * THUMB_H / ATLAS_PX, 0];
-	ss = [THUMB_W / ATLAS_PX, THUMB_H / ATLAS_PX, 0];
-
-	sui_subpic(pos, size, strcat("gfx/mapthumbs/atlas", ftos(page)),
-	           sp, ss, '1 1 1', 1, 0);
+	sui_subpic(pos, size, strcat("gfx/mapthumbs/hd", ftos(page - HD_VPAGE)),
+	           [col * HD_W / HD_PAGE_W, row * HD_PITCH / ph, 0],
+	           [HD_W / HD_PAGE_W, HD_H / ph, 0], '1 1 1', 1, 0);
 };
 
 // P1265: the loading screen's map card (m_loading.qc LS_Card): the row's thumbnail cell and the
@@ -6030,11 +6006,11 @@ string(string uuid, float scrw) ui_bgpick =
   gfx/mapshots is 269 MB at 1280x720 and 876 MB at 1920x1080 against a 33 MB
   installer, which is why no release has ever carried one and why this screen
   had nothing to draw for anybody who does not also own Momentum.  gfx/mapthumbs
-  DOES ship -- six 2048x2048 atlases, 28 MB, one 128x72 cell per map -- and the
+  DOES ship -- one 160x90 cell per map, 22 MB of BC1 pages since P2630 -- and the
   rows beside this already draw from it.  So the picture was distributed all
-  along, at 1/225th of the pixels.
+  along, at a small fraction of the pixels.
 
-  128x72 to 1920x1080 is a 15x upscale and bilinear at 15x does not read as a
+  160x90 to 1920x1080 is a 12x upscale and bilinear at 12x does not read as a
   photograph, it reads as a grid of soft squares.  A gaussian on top removes the
   frequency that grid lives at, and what is left reads as a deliberately
   defocused still rather than as a broken texture.  Zero distributed bytes.
@@ -6055,37 +6031,33 @@ string(string uuid, float scrw) ui_bgpick =
 void(vector screensize, float page, float cell) ui_bgatlas =
 {
 	local vector sp, ss, base, sz;
-	local float col, row, d, i, gx, gy, w, acc, scale, texw;
+	local float col, row, d, i, gx, gy, w, acc, scale, texw, ph;
 	local string pic;
 
-	if (page < 0 || cell < 0)
+	if (page < 0 || cell < 0 || page < HD_VPAGE)
 		return;
-
-	col = cell - floor(cell / THUMB_COLS) * THUMB_COLS;
-	row = floor(cell / THUMB_COLS);
-
-	// HALF A TEXEL IN FROM EVERY EDGE.  At this magnification bilinear reaches
-	// into the neighbouring cell, and an atlas neighbour is a different map --
-	// so without the inset a thin band of some unrelated surf map runs down the
-	// side of the screen.
-	sp = [(col * THUMB_W + 0.5) / ATLAS_PX, (row * THUMB_H + 0.5) / ATLAS_PX, 0];
-	ss = [(THUMB_W - 1) / ATLAS_PX, (THUMB_H - 1) / ATLAS_PX, 0];
-	pic = strcat("gfx/mapthumbs/atlas", ftos(page));
-	texw = THUMB_W;
-	if (page >= HD_VPAGE && page < MMM_VPAGE)
-	{
-		col = cell - floor(cell / HD_COLS) * HD_COLS;
-		row = floor(cell / HD_COLS);
-		sp = [(col * HD_W + 0.5) / HD_PAGE_W, (row * HD_PITCH + 0.5) / HD_PAGE_H, 0];
-		ss = [(HD_W - 1) / HD_PAGE_W, (HD_H - 1) / HD_PAGE_H, 0];
-		pic = strcat("gfx/mapthumbs/hd", ftos(page - HD_VPAGE));
-		texw = HD_W;
-	}
+	texw = HD_W;
 	if (page >= MMM_VPAGE)
 	{
 		sp = '0 0 0';
 		ss = '1 1 0';
 		pic = Mmm_UrlFor(page);
+		texw = 128;             // the blur these have always had
+	}
+	else
+	{
+		ph = Mmm_HdHeight(page - HD_VPAGE);
+		if (ph <= 0)
+			return;
+		col = cell - floor(cell / HD_COLS) * HD_COLS;
+		row = floor(cell / HD_COLS);
+		// HALF A TEXEL IN FROM EVERY EDGE.  At this magnification bilinear reaches
+		// into the neighbouring cell, and an atlas neighbour is a different map --
+		// so without the inset a thin band of some unrelated surf map runs down the
+		// side of the screen.
+		sp = [(col * HD_W + 0.5) / HD_PAGE_W, (row * HD_PITCH + 0.5) / ph, 0];
+		ss = [(HD_W - 1) / HD_PAGE_W, (HD_H - 1) / ph, 0];
+		pic = strcat("gfx/mapthumbs/hd", ftos(page - HD_VPAGE));
 	}
 
 	// Cover, not fit -- the same rule and the same reason as the full-size path

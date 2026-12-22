@@ -228,8 +228,8 @@ if ($BuildEngine -or $Bump) { $Build = $true }
 #  NOT derived from `git ls-files`.  git's allowlist is an allowlist for
 #  SOURCE: every build output here is deliberately gitignored, so a git-derived
 #  archive would be missing ftesurf64.exe, all three .dat, particles\ (7 files),
-#  gfx\crosshairs\ (5, precached by name in the QC), gfx\mapthumbs\ (6 atlases,
-#  29.3 MB) and data\map*.txt -- it would boot with no crosshairs, no map
+#  gfx\crosshairs\ (5, precached by name in the QC), gfx\mapthumbs\ (16 BC1
+#  pages, 22 MB since P2630) and data\map*.txt -- it would boot with no crosshairs, no map
 #  thumbnails and no fs_automount dependency list -- while ADDING 624
 #  cfg\test\ fixtures, src\, tools\ and surfd\.
 #
@@ -460,8 +460,9 @@ $ShipGlobs = @(
     @{ Path = 'ftesurf/scripts';        Filter = '*' }
     # Keep the three font faces and both OFL notices, never install backup copies.
     @{ Path = 'ftesurf/gfx/fonts';      Filter = '*'; Deny = @('*.prev') }
-    @{ Path = 'ftesurf/gfx/mapthumbs';  Filter = '*.png' }
-    @{ Path = 'ftesurf/gfx/mapthumbs';  Filter = 'hd*.jpg' }   # P1178: the 160x90 atlas
+    # P2630: the one thumbnail set, BC1 pages (tools/mapthumbs.py). The 128x72 *.png and hd*.jpg
+    # pages no longer ship; data/mapmeta.txt's "# hdds" lines describe exactly these files.
+    @{ Path = 'ftesurf/gfx/mapthumbs';  Filter = 'hd*.dds' }
     @{ Path = 'ftesurf/gfx/crosshairs'; Filter = '*.png' }
     # Linux menu/taskbar icons: ftesurf.sh installs the hicolor set, the X11 engine reads the 256.
     # Under gfx/ for the update allowlist (P1293): installed launchers refuse a feed naming ftesurf/icon.png.
