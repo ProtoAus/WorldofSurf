@@ -11606,7 +11606,7 @@ acceptance. Report the door/route and whether standing or ducked if it feels wro
 ## P2622 swing during a run (22 Dec 2026)
 
 - On a lobby with the bat: start a run (leave the start) and click: the bat swings and your time keeps running.
-- With a friend: they start a run, you swing at them: no hit, no ragdoll for them. They load a save (run turns practice) or noclip, you swing again: they are hit.
+- With a friend: they start a run, you swing at them: no hit. They fly out of the start with noclip and let go (practice), you swing again: they are hit. (Both seen by a rig 22 Dec; this is for how it looks.)
 
 ## P2629 Story chapter 1 reward (22 Dec 2026)
 

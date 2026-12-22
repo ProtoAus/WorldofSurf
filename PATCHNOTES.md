@@ -101,7 +101,7 @@
 ### P2622 Swing your bat during a run
 
 - You can swing the bat, stick and lance after your run starts. A swing never moves you, so your time still counts.
-- Players in a timed run still can't be hit. Players whose run is already practice (after a save load, noclip and so on) can be hit like everyone else.
+- Players in a timed run that counts still can't be hit, segmented runs included. Players in a practice run, such as one started out of noclip, can be hit like everyone else.
 
 ### P2621 Bat swings in Battle Surf and Bomb Surf
 
