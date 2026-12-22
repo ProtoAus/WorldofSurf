@@ -25,6 +25,11 @@
 
 Step through nearby saves without waiting for a reply at each one. After loading a save, rewind and press S to keep a point on the trail. If the server no longer has that part of the run, the HUD labels it as untimed practice. Points the server still has can keep their time.
 
+### P2613 Faster map joins
+
+- OpenGL prepares several shaders at once on supported drivers. This helps most on the first visit to a map or after a driver update.
+- Maps with lots of objects take less time to join on both OpenGL and Vulkan. The game asks for the next batch of map data sooner, without changing how often it sends movement during play.
+
 ### P2612 Follow the fastest Trick Surf run
 
 - The first recorded finish replaces the dotted guide with the actual path through the trick. Beat the time to put your line on display for everyone practising it in that lobby.

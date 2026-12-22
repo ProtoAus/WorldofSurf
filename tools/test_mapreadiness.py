@@ -49,6 +49,10 @@ typedef uintptr_t quintptr_t;
 /* selected engine bound macro inserted here */
 #define ca_active 1
 #define QR_OPENGL 1
+#define GLQUAKE 1
+#define countof(a) (sizeof(a)/sizeof((a)[0]))
+static struct { qboolean arb_parallel_shader_compile; } gl_config;
+void GLBE_CaptureTargets_Info(void){}
 #define MLS_NOTLOADED 0
 #define MLS_LOADING 1
 #define MLS_LOADED 2
@@ -111,10 +115,10 @@ static int glslwarm_hash,glslwarm_mem=1;
 static double now;
 static int compile_calls,save_calls,pump_calls,complete_job,fail_compile;
 static double charge=.01;
-static int starts,finishes,ticks,built;
+static int starts,finishes,ticks,built,linking,peak,fail_link;
 static const char *phase;
 static void SCR_ShaderPrep(const char *label,int n,double dt){
- assert(!locked);
+ assert(!locked && !linking);
  if (!strcmp(label,"start")){assert(starts==finishes && n==0 && dt==0);starts++;ticks=built=0;}
  else {assert(starts==finishes+1 && dt>=.25 && n>=built);ticks++;built=n;}
  phase=label;
@@ -134,8 +138,17 @@ static void Sys_KeepAlive(void) {}
 static void *Hash_Get(void *h,const char *s) {(void)h;return strcmp(s,"known")?NULL:&history;}
 static void GLSLWarm_Load(void) {}
 static void GLSLWarm_Save(void) {save_calls++;}
-static void *Shader_LoadPermutation(program_t *p,unsigned n) {
- (void)p; compile_calls++;now+=charge;return fail_compile?NULL:(void *)(uintptr_t)(n+100);
+static void *Shader_BeginPermutation(program_t *p,unsigned n) {
+ assert(!p->permu[n]); compile_calls++;now+=charge;
+ if(fail_compile)return NULL;
+ if(++linking>peak)peak=linking;
+ return (void *)(uintptr_t)(n+100);
+}
+static void *Shader_FinishPermutation(program_t *p,void *v) {
+ if(!v)return NULL;
+ assert(linking>0 && !p->permu[(uintptr_t)v-100]);linking--;
+ if(fail_link){fail_link--;return NULL;}
+ return v;
 }
 static int COM_DoWork(int group,int lock) {
  (void)group;(void)lock;pump_calls++;
@@ -266,7 +279,32 @@ int main(void) {
   texnums_t tex={0};s.defaulttextures=&tex;prop_shader=&s; p.permu[1]=NULL;
   GLSLWarm_PredictEntity(&ent,PLUGMAPREADY_VC);
   CHECK(mapready.propcompiled==1 && !ticks && starts==finishes);}
- puts("PASS readiness acting controls: dedup/masking, completion, timeout, fallback, failed/unrequested resources, renderer modes, late work/reset, whole small programs, fog variants, warm-up progress and prop exclusion");
+ // Parallel links stay private through validation. A priority failure may be retried.
+ CHECK(peak==1 && !linking);
+ {model_t world={MLS_LOADED,0,"maps/test.bsp"};
+  gl_config.arb_parallel_shader_compile=1;charge=.001;cl.worldmodel=&world;
+  route_file="fixture\n1 known\n2 known\n1 known\n";
+  s.defaulttextures=NULL;p.permu[1]=p.permu[2]=NULL;fail_link=1;compile_calls=0;
+  GLSLWarm_MapActive();
+  CHECK(peak==2 && !linking && mapready.routecompiled==1 && mapready.priorityfailed==1);
+  CHECK(mapready.compiled==1 && mapready.available==1 && compile_calls==3);
+  route_file=NULL;glslwarm_mem=0;cl.worldmodel=NULL;
+  p.supportedpermutations=15;p.permu[1]=NULL;
+  texnums_t tex={.bump=1};s.defaulttextures=&tex;compile_calls=0;fail_link=1;
+  GLSLWarm_MapActive();
+  CHECK(!linking && mapready.predfailed==2 && compile_calls==1 && p.permu[1]==p.permu[0]);
+  p.permu[1]=NULL;compile_calls=0;GLSLWarm_MapActive();
+  CHECK(!linking && mapready.predcompiled==1 && mapready.predavailable==1 && compile_calls==1);
+  // A deadline stops submission, not completion. Also exercise a full batch plus a tail.
+  tex.bump=0;p.supportedpermutations=15;glslwarm_mem=1;history.bits[0]=0xfffe;
+  memset(p.permu+1,0,15*sizeof(p.permu[0]));peak=compile_calls=0;r_mapready_budget.value=.0025f;
+  GLSLWarm_MapActive();
+  CHECK(!linking && peak==3 && compile_calls==3 && mapready.compiled==3 && mapready.pending==12);
+  CHECK(mapready.budgethit && p.permu[3] && !p.permu[4]);
+  r_mapready_budget.value=2;compile_calls=0;GLSLWarm_MapActive();
+  CHECK(!linking && peak==8 && compile_calls==12 && mapready.compiled==12 && mapready.available==3);
+  CHECK(!mapready.pending && !mapready.failed && p.permu[15]);}
+ puts("PASS readiness acting controls: dedup/masking, completion, timeout, fallback, failed/unrequested resources, renderer modes, late work/reset, whole small programs, fog variants, warm-up progress, prop exclusion, parallel batches, deadline drain and retry");
  printf("checks %i\n",checks);return 0;
 }
 '''
