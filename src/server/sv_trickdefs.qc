@@ -1,10 +1,14 @@
-// P2592: forward declarations for the Source entity, lobby and player hooks.
+// P2600. Catalogue indices are map-local, stable IDs are for UI and scores.
 float trick_n, trick_live;
-.int trick_bits;                 // on the trigger only
-.int trick_now, trick_prev;      // on the player only
+.float trick_gate;              // trigger_multiple: 1-based brush index
 .float trick_goal, trick_next, trick_warps, trick_retry;
+.float trick_start, trick_exit, trick_launch, trick_phase;
+.float trick_pageat, trick_favat, trick_queryat, trick_serial;
+.float trick_nhit, trick_started, trick_lasttick;
 void(entity t) Trick_Bind;
 void() Trick_Ready;
 void(entity p, entity t) Trick_Touch;
 void(entity p) Trick_Help;
 void(entity p) Trick_Command;
+void(entity p) TrStats_Forget;
+void(entity p) Trick_Reset;

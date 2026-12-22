@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2604: Greatriver's grenade switch drops a baseball in Battle Surf (server QC only; no engine pin, protocol or qcbuild change).
+# P2600: Trick Surf practice catalogues, HUD and personal progress (server/client QC; no engine pin, network protocol or qcbuild change).
 # P2599: Greatriver battle buttons accept use, swings and baseballs without skipping locks (server QC only; no engine pin, protocol or qcbuild change).
 # P2592: Trick Surf practice (server and menu QC only; no engine pin, protocol or qcbuild change).
 # P2593: surf_greatriver_xtreme_v4's first jail cell door (func_door *139) is removed in Battle/Bomb Surf (server QC only; no engine pin, protocol or qcbuild change).

@@ -333,7 +333,7 @@ void() PutClientInServer =
 	// Claim the timer's ring/split row, clear any run, and drop the recorder.
 	// A respawn is a teleport as far as a timed run is concerned.
 	SV_TimerSpawn(self);
-	self.trick_goal = self.trick_retry = 0;
+	if (trick_live) Trick_Reset(self);
 	self.run_t_prerest = TRUE;      // P1643: the server's placement, at rest
 	self.run_t_placed = FALSE;
 
@@ -467,6 +467,7 @@ void() ClientConnect =
 void(entity e) SV_TASToolsDisconnect;   // P1449: sv_tasautosurf.qc
 void() ClientDisconnect =
 {
+	TrStats_Forget(self);
 	ZoneWire_Disconnect(self);
 	Battle_Disconnect(self);            // P2467: a ball in the air falls
 	PG_Leave(self);                     // P2466: the own pair and every share either way
@@ -606,6 +607,7 @@ void() SetChangeParms = { };
 // entity stood orphaned until the map changed, one per cycle.
 void() SpectatorDisconnect =
 {
+	TrStats_Forget(self);
 	ZoneWire_Disconnect(self);
 	SV_TASShareCancel(self);
 	SV_SourcePhaseClear(self);
@@ -1332,7 +1334,9 @@ void(vector org, float haveang, vector ang) SV_SetPosSelf =
 	SV_RewindWarped(self, was);     // Patch 477: last, it tokenizes
 };
 
+#include "sv_trickstats.qc"
 #include "sv_tricks.qc"         // after SV_SetPosSelf, for practice restarts
+#include "sv_trickmenu.qc"
 
 // P1404: a rig replay's start (sv_prederr.qc pe_state), PlayerPreThink before the move, sv_cheats only:
 // setpos's placement (releases, taint, carrier, timer warp), then the recorded velocity, no jump edge.
@@ -1956,6 +1960,7 @@ void(string cmd) SV_ParseClientCommand =
 	}
 	cmdargc = tokenize(cmd);
 	c = argv(0);
+	if (trick_live) if (Trick_Request(c, cmdargc)) return;
 	if (btl_on) if (Battle_Command(self, c, cmdargc)) return;     // P2467: teams, watching, and what the mode refuses
 	if (c == "tour") { Tour_Command(self, cmdargc); return; }
 	if (c == "ready" || c == "unready")

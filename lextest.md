@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2600 — Trick Surf feel and route guidance
+
+- In #10 try `!tricks fish`, pick Fish, read `!route 12` and check the return through the gap. Favourite it. Does the marker help through the teleporter? Does `!r` get you back on the roof?
+- On Compact try `!trick 14039` and hold forward. Check `!pb`, `!tricks mine`, and favourites after reconnecting with the same account. Report map, ID and step if a start, contact or direction feels wrong.
+
 ## P2604 — Greatriver baseball dispenser (server only)
 
 - In Battle Surf, press or hit the jail grenade switch. A baseball should drop from the chute and bounce down to the floor. Check the pickup feels reachable with the bat and room in your inventory. Try again after about eight seconds. Bomb Surf has no baseball drops.

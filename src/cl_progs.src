@@ -408,4 +408,5 @@ client/cl_battle.qc         // P2467: Battle Surf HUD, board, balls, dizzy bodie
 client/cl_hitbox.qc         // P2495: hitboxes (hitboxes / hud_hitboxes); after cl_battle (Battle_BallPos), before cl_main
 client/cl_describe.qc      // P2302: console descriptions of the client cvars and commands (CSQC_Init calls it)
 client/cl_stagewheel.qc
+client/cl_tricks.qc         // P2600: after cl_gfx (chips) and cl_spectate; before cl_main hooks
 client/cl_main.qc

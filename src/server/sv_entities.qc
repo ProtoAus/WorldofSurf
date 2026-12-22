@@ -15825,7 +15825,7 @@ void() trigger_multiple_touch =
 	if (self.vbsp_once_done & bit)
 		return;
 
-	if (self.trick_bits && trick_live)
+	if (self.trick_gate && trick_live)
 	{
 		Trick_Touch(other, self);
 		if (!self.vbsp_io_out) return;
@@ -16052,9 +16052,9 @@ void() trigger_multiple =
 	  .vbsp_io_raw is complete by now: ED_ParseEdict reads ALL of an entity's
 	  keyvalues before ED_LoadFromFile calls its spawn function.
 	*/
-	// P2592: only exact, pinned route brushes have a second consumer.
+	// P2600: only exact, pinned catalogue brushes have a second consumer.
 	if (trick_n) Trick_Bind(self);
-	if (self.vbsp_io_raw == "" && !self.trick_bits)
+	if (self.vbsp_io_raw == "" && !self.trick_gate)
 	{
 		self.model = "";
 		self.modelindex = 0;

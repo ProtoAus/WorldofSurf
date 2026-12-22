@@ -42,6 +42,11 @@
 
 - On maps like Canals, the game skips distant cables sooner and builds each visible span in one go, keeping the same curves and detail.
 
+### P2600 Trick Surf routes and personal bests
+
+- In Trick Surf, type !tricks to browse Christmas Jungle, Appreciation or Compact on the current map. Search with !tricks fish or filter by tier, unfinished routes and favourites.
+- Select a trick to go to its start. Follow the marker and step counter, use !route for the sequence and !r to retry. Your times, speeds and finishes are practice records, not race times.
+
 ### P2599 Greatriver buttons in Battle and Bomb Surf
 
 - Press switches with F or a swing, or hit them with a baseball in Battle Surf. The jail doors still need their switches. The bridge still needs the buttons in order, and you can run the sequence again after it resets.

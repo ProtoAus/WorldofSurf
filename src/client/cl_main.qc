@@ -166,6 +166,7 @@ void() CSQC_WorldLoaded =
 {
 	Describe_Client();              // P2302: anything registered since CSQC_Init
 	Tour_Clear();
+	TrickUI_Clear();
 	sw_open = FALSE;
 	cl_scene_worldonly = FALSE;
 	TASJargon_FlyCancel(FALSE);     // P1449: Jargon's editor camera does not outlive the map (review)
@@ -403,6 +404,7 @@ void() TimeScale_ThreadRelease =
 void(float apilevel, string enginename, float engineversion) CSQC_Init =
 {
 	Tour_Init();
+	TrickUI_Init();
 	Battle_Init();                  // P2467
 	HB_Init();                      // P2495
 	SaveEvent_Init();
@@ -1831,6 +1833,7 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	if (evtype == IE_KEYDOWN)
 		if (TASTimeline_RecipeInput(evtype, scanx, chary)) return TRUE;
 	if (TASOptUI_FieldInput(evtype, scanx, chary)) return TRUE;     // the Jargon panel's X Y Z fields
+	if (TrickUI_Input(evtype, scanx, chary, devid)) return TRUE;
 	if (Chat_InputEvent(evtype, scanx, chary, devid))
 		return TRUE;
 
@@ -2374,6 +2377,11 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	RunPaint_Frame(paintdt);
 	VRec_Frame(notmenu);            // P1747: after the replay's clock
 	cleanview = (VRec_Clean() || runpaint_on);
+	if (trui_open || trui_state)
+	{
+		if (!TrickUI_Map()) TrickUI_Clear();
+		else if (trui_open && (!notmenu || cleanview)) TrickUI_Close();
+	}
 	speedview = (VRec_SpeedOnly() && !runpaint_on);
 	// Patch 475: the live line's sampler.  Before clearscene with the other
 	// readers, and it takes at most one sample per command frame.
@@ -2651,6 +2659,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	{
 		if (!hud_external_view && wp_kick != 0) setproperty(VF_ANGLES, wp_baseview + [wp_kick, 0, 0]);
 		RM_Draw();
+		if (trui_state && notmenu && !cleanview && !hud_external_view) TrickUI_Marker();
 		Battle_Draw3D();            // P2467: the baseballs
 		HB_Draw3D();                // P2495: hitboxes
 		CF_Draw();
@@ -2840,6 +2849,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		SaveLoc_Draw(scr);
 		Vote_Draw(scr);                 // Patch 372: over saveloc and the chatbox
 		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
+		if (trui_state && !worldonly && !hud_external_view) TrickUI_Hud(scr);
 		Battle_Hud(scr);                // P2467
 		HB_Hud(scr);                    // P2495
 		Share_Draw(scr);                // Patch 777
@@ -2929,6 +2939,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		*/
 		HUD_EditDraw(scr);
 		SW_Draw(scr);
+		TrickUI_Browser(scr);
 		KC_Draw(scr);                   // Patch 762: closes itself if another panel takes the mouse
 		Report_Draw(scr);               // P1391: likewise
 		HUD_EditRoundTest(scr);     // Patch 642's arm; draws only while asked
@@ -2944,6 +2955,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	}
 	else
 	{
+		trui_keys = 0;                  // menu may swallow the release
 		Unl_Hide();                     // P2287: not drawn, so not holding the mouse or keys either
 		// The menu and the console eat key events, so a key held while one of
 		// them is up never sends us its release.  Nothing is being drawn from
@@ -2978,6 +2990,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	// next thing to run is very likely a command.  Nothing real is nested here.
 	cl_input_real = FALSE;
 	cmdargc = tokenize(cmd);
+	if (TrickUI_Command(cmdargc)) return TRUE;
 	if (!strcmp(argv(0), "lightingorigin_info")) { LO_Info(); return TRUE; }
 	if (Xmas_ConsoleCommand(cmd)) return TRUE;  // P2287
 	if (VRec_ConsoleCommand()) return TRUE;     // P1747
