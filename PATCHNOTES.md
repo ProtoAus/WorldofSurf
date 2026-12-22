@@ -21,6 +21,10 @@
 
 ## next
 
+### P2623 The map list stays where you scrolled
+
+- When a map finishes downloading, or the map catalogue refreshes in the background, the map list keeps its scroll position instead of jumping back to the top.
+
 ### P2622 Swing your bat during a run
 
 - You can swing the bat, stick and lance after your run starts. A swing never moves you, so your time still counts.

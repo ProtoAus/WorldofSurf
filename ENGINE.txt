@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2623: the map list keeps its scroll across a finished download or catalogue refresh (menu QC only; no engine pin, protocol or qcbuild change).
 # P2622: stick swings during a timed run; only a run that counts protects its player from hits (server and client QC; no engine pin, protocol or qcbuild change).
 # P2621: bat/stick swings meet the crosshair line, touch the world once and each button/breakable once (buttons beside walls), sample every 4 units, a thicker shaft (shared Stick_Reach), a hitbox fan between frames, bat ragdolls, lap pose when dizzy, Bomb Surf miss recovery blocks swings (server and client QC; no engine pin, protocol or qcbuild change).
 # P2620: chat commands without a prefix and the bat/stick/lance/gun chat words (server and client QC; no engine pin, protocol or qcbuild change).

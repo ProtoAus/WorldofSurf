@@ -4073,14 +4073,20 @@ void() ui_maplist_changed =
 {
 	local string keep;
 	local float i;
+	local vector scroll;
 
 	if (ms_name < 0 || !ms_count)
 		return;                     // never loaded: the next open reads the new file
 	keep = "";
 	if (ms_selected >= 0 && ms_selected < ms_count)
 		keep = strzone(bufstr_get(ms_name, ms_selected));
+	// P2623: a finished download or catalogue refresh leaves the list where it was (ui_refilter scrolls to the
+	// top); a held click must not land on the row that moves under it (as P1740's refilter).
+	if (cr_table) Course_CancelRow();
+	scroll = ms_scroll;
 	ui_load_maps();
 	ui_refilter();
+	ms_scroll = scroll;
 	// Each lobby's cached row was an index into the old list.
 	for (i = 0; i < Lob_Count(); i = i + 1)
 		Lob_SetRow(i, -2);
@@ -7386,10 +7392,7 @@ void() Dl_Tick =
 {
 	if (dl_reload && menu_active)
 	{
-		vector keepscroll = ms_scroll;
-		ui_maplist_changed();       // keeps the picked map; the lobbies' row caches were indexes into the old list
-		if (dl_reload == 2)
-			ms_scroll = keepscroll; // as below: a GoldSrc row keeps its place
+		ui_maplist_changed();       // keeps the picked map and the scroll; the lobbies' row caches were indexes into the old list
 		dl_reload = 0;
 	}
 	if (dl_state == DL_OK || dl_state == DL_FAIL)
@@ -7437,18 +7440,13 @@ void() Dl_Tick =
 		dl_until = time + DL_HOLD;
 		if (dl_state == DL_OK)
 		{
-			vector keep = ms_scroll;
 			ui_st_result(sprintf("Installed %s", dl_name), 1);
 			// It is on the disk now, so it is no longer a downloadable row. Not mid-game (P1670: a local game's download
 			// lands in play): the reload waits for the menu, as the catalogues' does (Mgs_Ask).
 			if (!menu_active)
 				dl_reload = (gsi > 0) ? 2 : 1;
 			else
-			{
 				ui_maplist_changed();
-				if (gsi > 0)
-					ms_scroll = keep;   // a GoldSrc row keeps its place in the list: stay on it
-			}
 		}
 		else
 			ui_st_result(sprintf("Download of %s failed", dl_name), -1);
@@ -9936,6 +9934,12 @@ float(string cmd) m_consolecommand =
 	}
 	if (argv(0) == "ui_maplist")
 	{
+		if (argv(1) == "scroll")     // P2623 harness handle: set (optional) and print the list's scroll
+		{
+			if (argv(2) != "") ms_scroll_y = stof(argv(2));
+			print(sprintf("maplist: scroll %g of %g rows\n", ms_scroll_y, ms_count));
+			return TRUE;
+		}
 		ui_maplist_print(argv(1));
 		return TRUE;
 	}
