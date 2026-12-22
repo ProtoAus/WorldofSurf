@@ -472,6 +472,7 @@ void() ClientDisconnect =
 	Trick_MarkForget(self);
 	ZoneWire_Disconnect(self);
 	Battle_Disconnect(self);            // P2467: a ball in the air falls
+	SV_RocketDisconnect(self);
 	PG_Leave(self);                     // P2466: the own pair and every share either way
 	SV_TASToolsDisconnect(self);        // P1449 review: a demo's file handle, a search, an autosurf
 	SV_TASContactSpansFree(self);
@@ -721,6 +722,7 @@ void() SV_PreThinkCommand =
 		SV_TriggerEndEdge(self);
 	SV_PcTick(self);                    // P1211: delayed rows in command time, after the edges that schedule them
 	SV_VsVelPost(self);                 // P1205: an OnEndTouch write, before this command's move (review 1)
+	SV_RocketCommand(self);             // blasts and fires on this command's clock (cl_rocket.qc RL_PreMove mirrors it)
 
 	/*
 	  The pre-move ground state, for OnLand (SV_TriggerIOTouch) and for the edge
@@ -2045,7 +2047,8 @@ void(string cmd) SV_ParseClientCommand =
 	}
 	if (!strcmp(c, "weapon") || !strcmp(c, "give") || !strcmp(c, "knife") ||
 	    !strcmp(c, "usp") || !strcmp(c, "scout") || !strcmp(c, "glock") ||
-	    !strcmp(c, "stick") || !strcmp(c, "longstick") || !strcmp(c, "bat") || !strcmp(c, "adminstick") || !strcmp(c, "lance"))
+	    !strcmp(c, "stick") || !strcmp(c, "longstick") || !strcmp(c, "bat") || !strcmp(c, "adminstick") || !strcmp(c, "lance") ||
+	    !strcmp(c, "rocket") || !strcmp(c, "rl"))
 	{
 		weaponarg = strtolower(argv(1));
 		if (strcmp(c, "weapon") && strcmp(c, "give"))
@@ -2063,9 +2066,18 @@ void(string cmd) SV_ParseClientCommand =
 		if (!strcmp(weaponarg, "usp")) go = FS_WEAPON_USP;
 		if (!strcmp(weaponarg, "scout")) go = FS_WEAPON_SCOUT;
 		if (!strcmp(weaponarg, "glock")) go = FS_WEAPON_GLOCK;
+		if (!strcmp(weaponarg, "rocket") || !strcmp(weaponarg, "rl") || !strcmp(weaponarg, "rocketlauncher")) go = FS_WEAPON_ROCKET;
 		if (cmdargc == 2 && (go == FS_WEAPON_KNIFE || go == FS_WEAPON_USP ||
-		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK || Stick_IsWeapon(go)))
+		    go == FS_WEAPON_SCOUT || go == FS_WEAPON_GLOCK || Stick_IsWeapon(go) || go == FS_WEAPON_ROCKET))
 		{
+			if (go == FS_WEAPON_ROCKET)
+			if (!SV_RocketOwned(self))
+			{
+				sprint(self, PRINT_HIGH, btl_on ? "Rocket launcher: not in Battle Surf.\n" : (Lobby_Active() ?
+				       "Rocket launcher: link your account and receive it as a gift. Allow a moment for inventory sync.\n" :
+				       "Rocket launcher: not authorized on this server.\n"));
+				return;
+			}
 			if (Stick_IsWeapon(go))
 			if (!SV_StickOwned(self, go))
 			{
@@ -2092,12 +2104,13 @@ void(string cmd) SV_ParseClientCommand =
 			// ONLY the player's explicit give command opts into presentation.
 			if (strcmp(c, "weapon")) stuffcmd(self, "cl_viewweapon 1\n");
 			if (Stick_IsWeapon(go)) sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (%s, left/right swing)\n", go, go == FS_WEAPON_STICK ? "long stick" : (go == FS_WEAPON_BAT ? "baseball bat" : "jousting lance")));
+			else if (go == FS_WEAPON_ROCKET) sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (rocket launcher; a blast moves no one in a timed run)\n", go));
 			else sprint(self, PRINT_HIGH, sprintf("weapon: selected %g (map targets only; existing damage policy)\n", go));
 			return;
 		}
 		if (!strcmp(c, "weapon"))
 		{
-			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | bat | stick | lance\n");
+			sprint(self, PRINT_HIGH, "weapon: knife | usp | scout | glock | bat | stick | lance | rocket\n");
 			return;
 		}
 		// Unknown give syntax follows the pre-existing command path unchanged.

@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2635 — Quake's rocket launcher (next client release + lobby QC)
+
+- Host a local game, type `rocket` and look at it next to Quake (Steam Quake installed): view model and its firing frames, the rocket in flight with its trail and light, the explosion sprite, particles and the orange flash on the walls, both sounds. Then `cl_rocket_style 1` for the remaster's models, sounds and square particles. Anything that looks or sounds off from Quake?
+- Rocket jump (look down, jump, fire) on flat ground and off a wall at your usual ping on a lobby once it is there: does your own jump feel instant, with no snap back? Blast a friend standing still: are they thrown the way Quake throws them?
+- Walk out of a start into a clean run and fire at your feet: nothing should move you. Rocket jump out of the start box: the run should read practice.
+
 ## P2636 — Santa hat edge (next client)
 
 - Christmas mode, third person on a bright map, wearing the Santa hat: move and turn so the hat crosses the light. Is the flickering line at the top gone, and along the brim? Pull the camera in until the hat fades: any lines through it? Does it still look like the same hat?

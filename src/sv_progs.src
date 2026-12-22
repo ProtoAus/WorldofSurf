@@ -15,6 +15,7 @@ shared/sh_viewmodel.qc
 shared/sh_json.qc
 shared/sh_zones.qc
 shared/sh_portal.qc
+shared/sh_rocket.qc         // the rocket launcher's Quake numbers, shared with cl_rocket.qc's prediction
 
 server/sv_plchain.qc        // P1406: StartFrame's player chain, before every walker
 server/sv_bank.qc
@@ -92,6 +93,7 @@ server/sv_matreport.qc      // P1382: after sv_prederr.qc (SV_PeSafe)
 server/sv_tournament.qc       // opt-in 2D tournament alpha, keyed persistence and live timing
 server/sv_portalgun.qc
 server/sv_lobbymode.qc        // lobby picker: verified inventory and tournament policy
+server/sv_rocket.qc         // the rocket launcher; before sv_player.qc (PreThink, the weapon command)
 server/sv_player.qc
 server/sv_practicereturn.qc
 server/sv_maptier.qc

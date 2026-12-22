@@ -12,7 +12,7 @@ import updatefeed
 ROOT = Path(__file__).resolve().parents[1]
 GAME = {
     "ftesurf/cfg/quake_player.cfg",
-    *(f"ftesurf/models/wos_quake/{name}.md5" for name in ("avatar", "crash", "gun", "axe")),
+    *(f"ftesurf/models/wos_quake/{name}.md5" for name in ("avatar", "crash", "gun", "axe", "rl_v_rock2", "rl_missile")),
     *(f"ftesurf/scripts/wos_quake/{name}.doll" for name in ("player", "gun", "axe")),
 }
 NOTICE = "notices/box3d.txt"

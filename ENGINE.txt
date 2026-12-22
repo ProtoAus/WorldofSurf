@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2635: Quake's rocket launcher: fs_rocket_mount/fs_rocket_tf2_mount mount it from the player's Steam Quake, remaster and TF2 (client engine, patch-2635); weapon 7 with blasts, rocket jumps and pushes outside a run that counts, ENTWIRE_ROCKET 22 (paired server/client QC, two shipped md5 wrappers; no protocol or qcbuild change).
 # P2636: the Santa hat swept as one surface (tools/santa_hat.py: rings square to its bent path, the cone on from the brim's top ring, no inner caps); santa.iqm regenerated, santa.png unchanged (game asset for the client release; no engine pin, protocol or qcbuild change).
 # P2632: Battle/Bomb Surf: spectators get the watched dizzy camera/birds, a lone knockout its own crash camera, orange/blue two-tone sides + an MLS_ADDLIGHT floor (Orange names), feet stand on grates/clips, the bomb bounces off walls and a fast closer gets latch grace (client agrees), first-person gloves and a third-person ball hand with a toss (server and client QC; no engine pin, protocol or qcbuild change).
 # P2630: one map thumbnail set, BC1 DDS pages gfx/mapthumbs/hd<N>.dds; the 128x72 PNG atlas and hd<N>.jpg no longer ship or load (menu + client QC, tools/mapthumbs.py, release ship set; client release + regenerated data, no engine pin, protocol or qcbuild change).
@@ -1222,7 +1223,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   4e2911e1d7201efb78238a51682a11e9eb799c50
+commit   9f6996e66dc5022b34693a6459a59bcf14226e52
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1234,8 +1235,8 @@ commit   4e2911e1d7201efb78238a51682a11e9eb799c50
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2613
-patch    2617
+tag      patch-2635
+patch    2635
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

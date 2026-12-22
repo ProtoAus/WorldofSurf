@@ -255,6 +255,8 @@ $QuakePayload = @(
     'ftesurf/models/wos_quake/crash.md5'
     'ftesurf/models/wos_quake/gun.md5'
     'ftesurf/models/wos_quake/axe.md5'
+    'ftesurf/models/wos_quake/rl_v_rock2.md5'   # the rocket launcher's remaster look (cl_rocket.qc)
+    'ftesurf/models/wos_quake/rl_missile.md5'
     'ftesurf/scripts/wos_quake/player.doll'
     'ftesurf/scripts/wos_quake/gun.doll'
     'ftesurf/scripts/wos_quake/axe.doll'
@@ -354,6 +356,8 @@ $ShipGameFiles = @(
     'ftesurf/models/wos_quake/crash.md5'
     'ftesurf/models/wos_quake/gun.md5'
     'ftesurf/models/wos_quake/axe.md5'
+    'ftesurf/models/wos_quake/rl_v_rock2.md5'   # the rocket launcher's remaster look (cl_rocket.qc)
+    'ftesurf/models/wos_quake/rl_missile.md5'
     'ftesurf/scripts/wos_quake/player.doll'
     'ftesurf/scripts/wos_quake/gun.doll'
     'ftesurf/scripts/wos_quake/axe.doll'

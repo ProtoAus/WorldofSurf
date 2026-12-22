@@ -57,6 +57,7 @@
 #define ENTWIRE_BOMB 19       // P2486: the Bomb Surf bomb (sv_bomb.qc Bomb_Send, cl_bomb.qc Bomb_Net)
 #define ENTWIRE_BOMB2 20      // P2493: ENTWIRE_BOMB plus its steering after the velocity (P2486 recordings keep 19)
 #define ENTWIRE_BTLSTICK 21   // P2538: a Battle Surf stick to pick up (sv_battle.qc Battle_StickSend, cl_battle.qc)
+#define ENTWIRE_ROCKET 22     // a rocket in the air or its blast (sv_rocket.qc SV_RocketSend, cl_rocket.qc RL_Net)
 #define WT_SET_MSG 1            // P1438: which of ENTWIRE_WTEXT's optional fields follow
 #define WT_SET_COL 2
 #define WT_SET_SIZE 4

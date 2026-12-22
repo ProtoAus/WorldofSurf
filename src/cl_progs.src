@@ -22,6 +22,7 @@ shared/sh_zones.qc
 shared/sh_zonefile.qc
 shared/sh_mapsettings.qc
 shared/sh_portal.qc
+shared/sh_rocket.qc         // the rocket launcher's Quake numbers, shared with sv_rocket.qc
 shared/sh_strafe.qc
 // Patch 378: sampled-motion interpolation, one speller for cl_watch.qc and the
 // body stream.  Pure functions; anywhere before cl_watch.qc would do.
@@ -401,6 +402,7 @@ client/cl_tourfx.qc         // the tournament's cards, results board and race st
 client/cl_gallery.qc        // P1900: hud_gallery, every button/chip/tab drawn by its own code
 // P2287: Christmas mode; after the zones, bodies and Quake files it reads, before cl_main.qc (calls it).
 client/cl_xmas.qc
+client/cl_rocket.qc         // the rocket launcher; after cl_warpop/cl_triggers/cl_decals/cl_prederr/cl_weapon (what it reads), before cl_assetnote and cl_main
 client/cl_assetnote.qc      // P2282: after cl_scores/cl_weapon/cl_body/cl_gfx (what it reads), before cl_main (draw)
 client/cl_unlock.qc         // P2287: after everything it reads (Inv_*, UI_Cursor*, Spec_Active), before cl_main (hooks)
 client/cl_bomb.qc           // P2486: Bomb Surf's bomb and HUD; before cl_battle.qc, which calls it

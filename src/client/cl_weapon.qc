@@ -2,6 +2,7 @@
 entity wp_ent;
 void() WPU_Apply; // cl_weaponui.qc, before the model is submitted
 float(string path) WP_PortalFile;
+void(float seq) RL_ViewFrame;   // cl_rocket.qc
 float wp_portalhands;
 float wp_weapon, wp_sequence, wp_until, wp_animat, wp_ready, wp_shots, wp_duration;
 float wp_eventat, wp_drawing, wp_events, wp_sndnext, wp_callbacks;
@@ -163,7 +164,7 @@ float() CSQC_WeaponMouse =
 	if (PG_IsWeapon(w)) return mt == MOVETYPE_WALK;
 	if (mt != MOVETYPE_WALK && mt != MOVETYPE_NOCLIP) return FALSE;
 	return cvar("cl_viewweapon") > 0 &&
-	       (w == FS_WEAPON_KNIFE || w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT || w == FS_WEAPON_GLOCK || Stick_IsWeapon(w));
+	       (w == FS_WEAPON_KNIFE || w == FS_WEAPON_USP || w == FS_WEAPON_SCOUT || w == FS_WEAPON_GLOCK || Stick_IsWeapon(w) || w == FS_WEAPON_ROCKET);
 };
 
 // The CS:GO USP-S, SSG 08 or Glock-18 (P2282's TAB note checks it too).
@@ -187,6 +188,7 @@ string(float w) WP_Model =
 	}
 	if (WP_LegacyGun(w))
 		return WP_LegacyModel(w);
+	if (w == FS_WEAPON_ROCKET) return "rocket";    // drawn by RL_ViewFrame, never loaded here
 	if (w == FS_WEAPON_USP) return "models/weapons/v_pist_usp.mdl";
 	if (w == FS_WEAPON_SCOUT) return "models/weapons/v_snip_scout.mdl";
 	if (w == FS_WEAPON_GLOCK)
@@ -1400,6 +1402,7 @@ void() WP_Frame =
 		return;
 	}
 	if (Stick_IsWeapon(w)) { WP_Stick(w, seq); return; }
+	if (w == FS_WEAPON_ROCKET) { RL_ViewFrame(seq); return; }
 	if (cvar("fs_legacy_viewmodels") != wp_legacy_seen)
 	{
 		if (wp_legacy_seen == 1) wp_legacy_next = 0;	// a searchpath rebuild closed the pack: ask again now

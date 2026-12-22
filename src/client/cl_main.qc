@@ -186,6 +186,7 @@ void() CSQC_WorldLoaded =
 	Rewind_Reset();                 // Patch 477: and the rewind on top of it
 	if (runpaint_on) Watch_Stop();
 	Paint_WorldLoaded();            // Patch 772: the engine dropped the decals with the map
+	RL_WorldLoaded();
 	ZoneWire_Reset();
 	Share_WorldLoaded();            // Patch 777: the server's links went with it
 	PTrail_Reset();                 // ...and no trail line spans the load
@@ -482,6 +483,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	registercommand("surfsfx_info");
 	MA_Register();                 // opt-in local altitude tone and A/D drums
 	WP_Register();                 // mounted viewmodels, no bind overrides
+	RL_Register();                 // the rocket launcher (cl_rocket.qc)
 	WPU_Register();
 	VM_Register();
 	MapMsg_Init();                  // Patch 870, map text and screen effects
@@ -2668,6 +2670,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		RM_Draw();
 		if (trui_state && notmenu && !cleanview && !hud_external_view) TrickGuide_World();
 		Battle_Draw3D();            // P2467: the baseballs
+		RL_Draw3D();                // rockets, their blasts and lights
 		HB_Draw3D();                // P2495: hitboxes
 		CF_Draw();
 		Inv_GlowPre();              // P1230: keeps this view's depth for the aura's pass
@@ -3045,6 +3048,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (MA_Command()) return TRUE;
 	if (VM_ConsoleCommand()) return TRUE;
 	if (WP_Command()) return TRUE;
+	if (RL_Command()) return TRUE;
 	if (Timer_ResumeCommand()) return TRUE;     // P1004
 	if (Sp_Command()) return TRUE;              // P1387
 	if (!strcmp(argv(0), "ent_fire"))

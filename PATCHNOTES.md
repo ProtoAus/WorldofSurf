@@ -25,6 +25,12 @@
 
 - The Santa hat is rebuilt so no line flickers along its top or where the red meets the white brim, also when it fades close to the camera. Same hat, a slightly rounder top.
 
+### P2635 Quake's rocket launcher
+
+- New: Quake's rocket launcher, drawn from your own Steam Quake: the real model, firing sound, rocket, trail, explosion sprite, particles and lights. Type rocket to hold it once you have it.
+- cl_rocket_style 1 shows the Quake remaster's models, sounds and square particles instead (when the remaster is installed). It only changes the look; every style plays the same.
+- Rocket jump and blast other players, Quake's way. A blast never moves anyone in a timed run that counts, including you. Outside a run or in a practice run it does, and a run started off a blast is a practice run.
+
 ### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
 
 - Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.

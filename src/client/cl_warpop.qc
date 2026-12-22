@@ -1966,6 +1966,7 @@ void(float op, float i) WarpOp_Apply =
 };
 
 void(float ack) PE_AckSnap;             // P1403, cl_prederr.qc
+void(float seq, float seconds, float offset) RL_PreMove;     // cl_rocket.qc
 float pe_pm_seq, pe_pm_off;             // P1403: the last replayed command and piece, for the chain start
 
 // Every replay of every unacknowledged command.
@@ -2082,6 +2083,7 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 		predinput_apply = predinput_apply | WOP_BODY;   // origin and ground stay as the engine preloaded them
 		predinput_velocity = tg_pm_vel;
 	}
+	RL_PreMove(seq, seconds, offset);   // an own rocket's fire and blast, after the delayed rows as sv_player.qc runs them
 	// The client engine must take the flag, and the server's engine apply gravity per command
 	// (review: a P1211 csprogs ahead of the lobby engine, or after its rollback).
 	if (tg_pm_gravon && predinput_version >= 1211 && tg_grav_srv)

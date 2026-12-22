@@ -464,8 +464,11 @@ void() Body_TrigSeed =
 void(entity wire) PG_Remove;
 void(entity wire) PG_Net;
 
+void() RL_Net;                          // cl_rocket.qc
+void() RL_NetRemove;
 void() CSQC_Ent_Remove =
 {
+	if (self.classname == "rl_net") RL_NetRemove();
 	if (self.classname == "portalgun_wire") PG_Remove(self);
 	if (self.pb_portalwire)
 	{
@@ -1033,6 +1036,8 @@ void(float isnew) CSQC_Ent_Update =
 			Battle_BallNet();               // P2467
 		else if (f == ENTWIRE_BTLSTICK)
 			Battle_StickNet();              // P2538
+		else if (f == ENTWIRE_ROCKET)
+			RL_Net();
 		else if (f == ENTWIRE_BOMB || f == ENTWIRE_BOMB2)
 			Bomb_Net(f == ENTWIRE_BOMB2);   // P2486, P2493
 		else if (f == ENTWIRE_PORTALSTATE)

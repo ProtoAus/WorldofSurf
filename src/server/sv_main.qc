@@ -305,6 +305,7 @@ void() StartFrame =
 		SV_PlStrayScan();            // P1406: after SV_LateSpawnAll
 	}
 	SV_PlChainBuild();              // P1406: after SV_LateSpawnAll, the last spawner of a "player"
+	SV_RocketFrame();               // a rocket whose shooter sent no command lands on this clock
 	if (vbsp_sp_nextt)
 	if (time >= vbsp_sp_nextt)
 		SV_SpFrame();               // Patch 860: decorative movers, no edict of their own
