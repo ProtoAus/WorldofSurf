@@ -1,5 +1,5 @@
 // A query filters the actual controls, not a separate list of links. Closing it
-// returns to the same category (including the selected Ragdoll tab).
+// returns to the same category.
 string mset_query, mset_terms[16];
 float mset_cursor, mset_searching, mset_group, mset_heading, mset_open;
 void() MSet_KeysCancel;
@@ -55,12 +55,11 @@ float(string label, string hint, string aliases) MSet_Match =
 	local float i;
 	if (!mset_searching) return TRUE;
 	text = strtolower(strcat(MSet_Name(mset_group), " ", label, " ", aliases, " ", hint));
-	if (mset_group == MSET_CHRISTMAS) text = strcat(text, " xmas winter holidays");
 	if (mset_group == MSET_GFX) text = strcat(text, " gfx video");
-	if (mset_group == MSET_SPEED)
+	if (mset_group == MSET_GENERAL)
 	{
-		if (aliases == "cl_maxfps") text = strcat(text, " graphics fps_max");
-		if (strstrofs(aliases, "vid_vsync") >= 0) text = strcat(text, " graphics");
+		if (aliases == "cl_maxfps") text = strcat(text, " graphics fps_max performance");
+		if (strstrofs(aliases, "vid_vsync") >= 0) text = strcat(text, " graphics performance");
 	}
 	if (mset_group == MSET_KEYS) text = strcat(text, " binds keybinds keyboard controls");
 	if (mset_group == MSET_CONTROLS) text = strcat(text, " mouse and keyboard");

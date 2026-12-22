@@ -25,6 +25,14 @@
 
 - On maps like Undergrowth, lighting a group of models takes less work when walls block many lights at once.
 
+### P2597 Simpler Settings
+
+- Settings opens on a new General page with what most players change: mouse sensitivity, turn speeds, volume, surf sounds, FPS limit, VSync, shader warm-up, Christmas, the in-game sky, player model, body limit and crashes.
+- Settings now has six sections. The Christmas, Menu scene, Performance, In-game sky and Ragdoll pages are gone. Your saved choices on them are kept.
+- Audio has one Surf sounds slider for the ramp slide, air rush and strafe wind. 100% is the usual mix.
+- Christmas is one choice: Off, On, or On with deep snow patches at the starts (from the next map load).
+- Graphics lists the settings that change frame rate and picture quality most. More settings shows the rest. LateWarp, prop lighting and a few map options are in the in-game graphics panel (X).
+
 ### P2596 Smaller stage wheel
 
 - The stage and bonus wheel is 13% smaller so you can see more of the map. Picking a start takes the same mouse movement as before.

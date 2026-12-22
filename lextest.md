@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2597 — simpler Settings, General first (next client; menu only)
+
+- Open Settings: it starts on General (13 rows, no scrolling at 1080p). Is anything you change often missing, or anything there you'd move out? Rows are one-line edits in src/menu/m_settings.qc MSet_General.
+- Graphics shows 12 main rows; More settings shows 20 more (lists MSET_GFX_MAIN / MSET_GFX_MORE in m_setgfx.qc). Christmas: On + snow patches needs a map reload for the deep snow.
+- Not in Settings any more (console or the X panel still have them): menu 3D scene and its quality, menu width, ragdoll effects and physics pages, crash camera options, snow fine-tuning, wind/slide sound choices and stereo.
+
 ## P2593 — greatriver's first jail door gone in Battle/Bomb Surf (LIVE on the lobbies 22 Dec 02:10 UTC; client unchanged)
 
 - On lobby 11 or 12 (surf_greatriver_xtreme_v4), the cell door you reported (Jailtür1) should be gone and that cell open; the other cell's door (Jailtür2) is unchanged. Should Jailtür2 go too?
