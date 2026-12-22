@@ -21,6 +21,10 @@
 
 ## next
 
+### P2583 Mist and overlapping glass on Vulkan
+
+- The mist at the foot of the waterfalls on surf_fairy is visible again. Overlapping glass panes now show the same layers as OpenGL instead of cutting each other off.
+
 ### P2580 Smoother first sight of grass on Vulkan
 
 - On maps such as surf_happyhands, Vulkan now prepares grass while the map loads instead of pausing when it first comes into view.

@@ -1195,7 +1195,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   8b897f30038d80fc6f649561d365d4fdd1a4cd0b
+commit   6abac413b6499eb799e6b99422f51269c2155926
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1207,8 +1207,9 @@ commit   8b897f30038d80fc6f649561d365d4fdd1a4cd0b
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2580
-patch    2580
+tag      patch-2583
+patch    2583
+# P2583: Vulkan flat screen refractions no longer hide later layers (client engine only). No qcbuild change.
 # P2580: Vulkan prepares the current map's grass with the props (client engine and HL2 plugin). No qcbuild change.
 # P2579: faster blocked model-light tests (HL2 client plugin). No qcbuild change.
 # P2578: Vulkan culls linked-door views to the opening (client engine). No qcbuild change.
