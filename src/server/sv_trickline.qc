@@ -170,7 +170,7 @@ float(string path, float *data, float *verify, float had) TrLine_Save =
 	if (ok && had && FS_WritePathStatus(prev) == 1)
 	{
 		ok = (TrLine_Load(prev, data[0], verify) > 0);
-		if (ok) ok = (fremove(prev) == 0);
+		if (ok) ok = TrBoard_RemovePrevious(prev);
 	}
 	if (FS_WritePathStatus(prev) || FS_WritePathStatus(path) != (had ? 1 : 0)) ok = FALSE;
 	if (ok && had) ok = (frename(path, prev) == 0);

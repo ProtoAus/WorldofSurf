@@ -75,6 +75,14 @@ float(string path, float id, float *rows, float recover) TrBoard_Load =
 	return n;
 };
 
+// Unix dedicated Sys_remove returns unlink's raw int, unlike the client.
+// Check the actual write namespace after removing a validated predecessor.
+float(string path) TrBoard_RemovePrevious =
+{
+	fremove(path);
+	return FS_WritePathStatus(path) == 0;
+};
+
 float(string path, float *rows, float n, float existing) TrBoard_Save =
 {
 	local string tmp, prev, hash;
@@ -100,7 +108,7 @@ float(string path, float *rows, float n, float existing) TrBoard_Save =
 	if (ok) ok = (TrStats_Read(tmp, check, bytes, hash) * TRST_ROW_BYTES == (float)bytes);
 	if (ok && backup) ok = (TrBoard_Read(prev, rows[3], check) > 0);
 	if (check) memfree(check);
-	if (ok && backup) ok = (fremove(prev) == 0);
+	if (ok && backup) ok = TrBoard_RemovePrevious(prev);
 	if (ok && existing) ok = (frename(path, prev) == 0);
 	if (ok)
 	{
