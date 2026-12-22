@@ -487,8 +487,19 @@ void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouc
 	t = trace_ent; at = trace_endpos; n = trace_plane_normal;
 	Stick_WallCue(p, at, n);
 	if (cvar("developer") >= 2) print(sprintf("stick: %g touched %s %s at %v\n", num_for_edict(p), t.classname, t.model, at));
-	// P2562: on a battle map a swing presses a damage-activated button too (greatriver's jail: OnDamaged opens the cells)
-	if (t) if (t != world) if (t.vbsp_brk == 2 || (btl_on && t.vbsp_mv_kind == MVK_BUTTON)) SV_EntityDamage(t, p, Stick_BreakDamage(p.weapon));
+	if (!t || t == world) return;
+	if (SV_GreatriverBattle())
+	{
+		t = SV_ButtonInProp(t, at);
+		if (t.vbsp_mv_kind == MVK_BUTTON)
+		{
+			// P2599: same press as F or a baseball. The damage path fires
+			// OnDamaged before checking the lock and skips use-only buttons.
+			if (vbsp_io_on && t.vbsp_io_out) SV_ButtonUse(t, p);
+			return;
+		}
+	}
+	if (t.vbsp_brk == 2 || (btl_on && t.vbsp_mv_kind == MVK_BUTTON)) SV_EntityDamage(t, p, Stick_BreakDamage(p.weapon));
 };
 
 float() HB_Any;                    // P2495, below

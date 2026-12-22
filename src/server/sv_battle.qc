@@ -451,8 +451,15 @@ void(entity p) Battle_TossUp =
 void(entity t, entity b) Battle_BallButton =
 {
 	local entity by;
-	if (b.btl_btn == t || GS_Map() || !vbsp_io_on || !b.btl_bowner) return;     // a disowned ball presses nothing
+	local float greatriver;
+	if (GS_Map() || !vbsp_io_on || !b.btl_bowner) return;     // a disowned ball presses nothing
+	greatriver = SV_GreatriverBattle();
+	if (greatriver) t = SV_ButtonInProp(t, b.origin);
+	if (b.btl_btn == t) return;
 	b.btl_btn = t;
+	// P2599: no success cue for a locked or cooling-down switch.
+	if (greatriver && t.vbsp_mv_kind == MVK_BUTTON)
+		if (t.vbsp_mv_locked || t.vbsp_mv_state != TS_AT_BOTTOM) return;
 	by = b.btl_bowner;
 	if (t.vbsp_mv_kind == MVK_BUTTON)
 		SV_ButtonUse(t, by);

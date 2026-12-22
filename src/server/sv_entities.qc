@@ -7626,10 +7626,30 @@ void(entity p) SV_TriggerJumpEdge =
 
 .float vbsp_lastuse;
 
+// P2599: Greatriver's battle buttons all have OnPressed, including the ones
+// marked damage-only or touch-only. Leave normal surf and other maps alone.
+float() SV_GreatriverBattle =
+{
+	return Battle_BreaksOn() && !strcmp(mapname, "surf_greatriver_xtreme_v4");
+};
+
+// P2562: the duct's prop hull can be the first thing hit at a jail switch.
+// Only a hit on an unwired prop gets this fallback, never a wall or door.
+entity(entity t, vector at) SV_ButtonInProp =
+{
+	local entity e;
+	if (t.vbsp_io_out || substring(t.classname, 0, 5) != "prop_") return t;
+	for (e = findradius(at, 24); e; e = e.chain)
+		if (e.classname == "func_button") if (e.vbsp_io_out) return e;
+	return t;
+};
+
 void(entity pl) SV_UseFrame =
 {
 	local vector src;
-	local entity t, e;
+	local entity t;
+	local int mask;
+	local float greatriver;
 
 	if (!pl.button5)
 	{
@@ -7650,20 +7670,19 @@ void(entity pl) SV_UseFrame =
 
 	makevectors(pl.v_angle);
 	src = pl.origin + pl.view_ofs;
+	greatriver = SV_GreatriverBattle();
+	// The bridge sequence and several other buttons are grate brushes: use
+	// the swing's contents mask for this trace, not the ordinary eye ray.
+	mask = pl.hitcontentsmaski;
+	if (greatriver) pl.hitcontentsmaski = CONTENTBITS_POINTSOLID | CONTENTBIT_MONSTERCLIP;
 	traceline(src, src + v_forward * PM_USE_RANGE, FALSE, pl);
+	pl.hitcontentsmaski = mask;
 
 	t = trace_ent;
 	if (cvar("developer") >= 2) dprint(sprintf("use: %s's +use hit %s %s at %v\n", pl.netname, t.classname, t.model, trace_endpos));
-	if (t) if (t != world) if (!t.vbsp_io_out) if (substring(t.classname, 0, 5) == "prop_") if (Battle_BreaksOn())
-	{	// P2562 (Lex: share presses greatriver's jail buttons): one a prop encloses (its vent duct's hull swallows the
-		// button; CS:S players shoot it through) answers a use that reaches the prop, on a battle map
-		for (e = findradius(trace_endpos, 24); e; e = e.chain)
-			if (e.classname == "func_button") if (e.vbsp_io_out) break;
-		if (e) t = e;
-		if (e) if (cvar("developer") >= 2) dprint(sprintf("use: through %s to %s %s\n", trace_ent.model, t.classname, t.model));
-	}
 	if (!t || t == world)
 		return;
+	if (Battle_BreaksOn()) t = SV_ButtonInProp(t, trace_endpos);
 	if (!t.vbsp_io_out)
 		return;						// nothing wired to it; not a button
 
@@ -7734,7 +7753,7 @@ void(entity pl) SV_UseFrame =
 	}
 	if (t.vbsp_mv_kind == MVK_BUTTON)
 	{
-		if (!(t.spawnflags & SF_BUTTON_USE))
+		if (!(t.spawnflags & SF_BUTTON_USE) && !greatriver)
 			return;					// buttons.cpp:422-429 SetUse(NULL) without it
 		SV_ButtonUse(t, pl);
 		return;
@@ -14713,8 +14732,10 @@ void() SV_ButtonReturn;
 void() SV_ButtonAtTop =
 {
 	// TriggerAndWait, buttons.cpp:693-732.  Re-tests the lock, because a Lock
-	// can arrive while the button is on its way in.
-	if (self.vbsp_mv_locked)
+	// can arrive while the button is on its way in. Greatriver's final
+	// press locks itself and the preceding buttons. Let their timers run
+	// while locked or the next sequence finds them stuck TS_GOING_UP.
+	if (self.vbsp_mv_locked) if (!SV_GreatriverBattle())
 		return;
 
 	self.vbsp_mv_state = TS_AT_TOP;
@@ -14727,7 +14748,7 @@ void() SV_ButtonAtTop =
 		SV_MoverArm(self, SV_ButtonReturn, self.vbsp_mv_wait);
 
 	// After the re-arm, as Source does.  392 OnIn outputs across 38 maps.
-	SV_FireOutput(self, "OnIn", self.vbsp_mv_act);
+	if (!self.vbsp_mv_locked) SV_FireOutput(self, "OnIn", self.vbsp_mv_act);
 };
 
 void() SV_ButtonHome =

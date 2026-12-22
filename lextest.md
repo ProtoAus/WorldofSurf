@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2599 — Greatriver buttons (server only)
+
+- Battle or Bomb Surf: try F and the bat from your usual jail spots. The first cell stays open; the other door and exit ignore direct hits. Press the vent switches for the remaining cell and the exit. Do the hits feel right from the surf line?
+- Battle Surf: try the stick and a thrown baseball too. Try the final bridge switch first (nothing), then 1, 2, 3 and the final switch. After the cooldown try a second round. No new weapons or pickups.
+
 ## P2597 — simpler Settings, General first (next client; menu only)
 
 - Open Settings: it starts on General (13 rows, no scrolling at 1080p). Is anything you change often missing, or anything there you'd move out? Rows are one-line edits in src/menu/m_settings.qc MSet_General.

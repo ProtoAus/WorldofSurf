@@ -21,6 +21,10 @@
 
 ## next
 
+### P2599 Greatriver buttons in Battle and Bomb Surf
+
+- Press switches with F or a swing, or hit them with a baseball in Battle Surf. The jail doors still need their switches. The bridge still needs the buttons in order, and you can run the sequence again after it resets.
+
 ### P2598 Faster model lighting on maps with many lights
 
 - On maps like Undergrowth, lighting a group of models takes less work when walls block many lights at once.
