@@ -26,6 +26,14 @@
 - Taking out a knife or gun whose game isn't installed or loaded now shows a red line at the top left for a few seconds, naming the game it needs. Choosing the Quake body without Quake on Steam says so too.
 - Hold TAB for the full list as before. hud_assets 0 turns both off.
 
+### P2626 Battle Surf and Bomb Surf HUD
+
+- Knockouts are listed in the top left, a size smaller, Counter-Strike style: who, the weapon (bat, stick, lance, bomb or a fall), a star if they were dizzy and a flame for a fire ball or fire bomb.
+- The final knockout camera lost its title bar and caption for a bigger picture. Its line in the knockout list lights up instead.
+- Battle Surf and Bomb Surf have their own HUD: only the map info, chat and crosshair at first. Anything you turn on there stays on there, and your normal surf HUD comes back when you leave.
+- Bomb Surf: the incoming bomb shows as two bars closing in from the sides with its distance underneath, instead of text. The arrow to the bomb sits closer to the crosshair and grows as it nears. The screen edges fade red instead of a hard red line.
+- The picture over other players' heads sits a little higher and goes away while they are a ragdoll.
+
 ### P2625 Move the F3 report window
 
 - Drag the F3 report window by its title bar to see the game behind it. It opens where you left it; type report resetpos in the console to centre it again.

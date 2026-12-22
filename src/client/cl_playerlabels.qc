@@ -20,6 +20,16 @@ void() PlayerLabels_Register =
 	tag_has_pvs = checkextension("FTE_QC_CHECKPVS");
 };
 
+// A crash scene (ragdoll) of this player is on screen, or Battle/Bomb Surf has them knocked out.
+float(float slot1) PlayerLabels_Ragdoll =
+{
+	local float i;
+	if (btl_on) if (Battle_OutOf(slot1 - 1)) return TRUE;
+	for (i = 0; i < QP_REMOTE_MAX; i += 1)
+		if (qp_remote[i]) if (qp_remote[i].qr_slot == slot1) if (qp_remote[i].qr_pose) return TRUE;
+	return FALSE;
+};
+
 void(vector scr) PlayerLabels_Draw =
 {
 	local entity b;
@@ -51,6 +61,7 @@ void(vector scr) PlayerLabels_Draw =
 		slot = b.pb_slot - 1;
 		if (!b.pb_n || slot < 0 || slot == player_localnum || b.pb_slot == spc_hideslot || pb_hideothers) continue;
 		if (cltime - b.pb_rxt > 1 || getplayerkeyvalue(slot, "name") == "") continue;
+		if (PlayerLabels_Ragdoll(b.pb_slot)) continue;      // Lex 23 Dec: not over a ragdoll (or a knocked-out player)
 		tag_fresh = tag_fresh + 1;
 		head = b.pb_rorg + [0, 0, b.pb_reye + 16];
 		// Compare consecutive frames, not total travel since the half-second
@@ -62,6 +73,9 @@ void(vector scr) PlayerLabels_Draw =
 		dist = vlen(v);
 		if (dist < 24 || dist > far || v * forward <= 8) continue;
 		screen = project(head);
+		// Lex 23 Dec (touching the head, more so far away): the picture's own height plus a little above that point,
+		// so the gap stays on screen as the body shrinks with distance
+		screen_y -= icon * 0.6 + tsz * 0.4;
 		// project() depth is renderer/projection-dependent (including reverse-Z).
 		// The forward dot above, not the depth sign, proves front/near admission.
 		if (screen_x < icon || screen_x > scr_x - icon || screen_y < icon || screen_y > scr_y - icon) continue;

@@ -623,6 +623,7 @@ void(entity v, entity by) Bomb_Boom =
 	bomb_who = world;
 	Pose_SendCrash(v, v.origin + [0, 0, v.mins_z], '0 0 0', push, vlen(push), TRUE);
 	Battle_Send(BTL_EV_BOMB, (!by && !orphan) ? BOMB_EV_TIMEOUT : BOMB_EV_BOOM, num_for_edict(v), by ? num_for_edict(by) : 0, at, TRUE);
+	btl_kohow = BTL_KO_BOMB | (bomb_boost ? BTL_KO_FIRE : 0);
 	Battle_Knock(by ? by : v, v, at);
 	print(sprintf("bomb: %s blew up (%s)\n", v.netname, by ? by.netname : (orphan ? "its hitter left" : "serve ran out")));
 	if (btl_state == BTL_LIVE)

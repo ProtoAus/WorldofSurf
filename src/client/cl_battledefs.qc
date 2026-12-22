@@ -102,3 +102,11 @@ void(float t) HB_Event;         // P2495 cl_hitbox.qc
 void(float ev) Battle_Event;
 void(vector scr) Battle_Board;
 float(float evtype, float scanx, float chary, float devid) Battle_BoardInput;
+// Lex 23 Dec: a knockout's how, BTL_EV_KO's third byte (sv_battledefs.qc): the weapon, then flags
+#define BTL_KO_BAT 1
+#define BTL_KO_STICK 2
+#define BTL_KO_LANCE 3
+#define BTL_KO_BOMB 4
+#define BTL_KO_HAZARD 5
+#define BTL_KO_DIZZY 8
+#define BTL_KO_FIRE 16

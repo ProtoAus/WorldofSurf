@@ -538,6 +538,7 @@ void(entity b, entity hit, vector a, vector v) Battle_BallHitBody =
 {
 	if (Battle_Dizzy(hit, b.btl_bowner, v))
 	{
+		hit.btl_dzfire = (b.btl_parry > 0);      // the feed's fire mark if this dizzy ends in a knockout
 		if (b.btl_bowner) { b.btl_bowner.btl_bhits += 1; Battle_Pub(b.btl_bowner); }      // P2523: the board's ball knocks
 		Battle_Send(BTL_EV_BALL, BTL_BALL_DIZZY, b.btl_bowner ? num_for_edict(b.btl_bowner) : 0, num_for_edict(hit), a, FALSE);
 		Stick_Cue(b.btl_bowner ? b.btl_bowner : hit, hit, a);
@@ -1136,6 +1137,7 @@ float(entity v, entity by, vector dir) Battle_Dizzy =
 		Battle_Hold(v);
 	v.btl_dizzy = time + bound(0.5, cvar("battle_dizzy"), 10);
 	v.btl_dizzyat = time;
+	v.btl_dzfire = FALSE;
 	v.btl_fallt = 0;
 	if (cvar("developer") >= 2) print(sprintf("battle: %s dizzy at %v, %s, moving %v\n", v.netname, v.origin, (v.flags & FL_ONGROUND) ? "standing" : "in the air", v.velocity));
 	Battle_Pub(v);
@@ -1393,10 +1395,14 @@ void(entity p, entity t, float dmg) Battle_Hurt =
 	if (cvar("developer") >= 2) print(sprintf("battle: %s hurt %g by %s (%g so far)\n", p.netname, dmg * 0.5, t.model, p.btl_hurtsum));
 	if (p.btl_hurtsum < 100) return;
 	p.btl_hurtsum = 0;
+	btl_kohow = BTL_KO_HAZARD;
 	Battle_Knock(p, p, p.origin);
 };
 void(entity a, entity v, vector at) Battle_Knock =
 {
+	local float dz;
+	// Lex 23 Dec: the feed's weapon (btl_kohow, set by the caller) and whether they were dizzy, by a fire ball
+	dz = (v.btl_dizzy > time) ? BTL_KO_DIZZY | (v.btl_dzfire ? BTL_KO_FIRE : 0) : 0;
 	Battle_DropToss(v);
 	Battle_StickDrop(v);           // P2538: where they fell
 	v.btl_dizzy = 0;
@@ -1409,7 +1415,8 @@ void(entity a, entity v, vector at) Battle_Knock =
 	forceinfokey(v, "*batcam", "1");    // viewers hold this crash ragdoll until the respawn clears it
 	Battle_Pub(a);
 	Battle_Pub(v);
-	Battle_Send(BTL_EV_KO, num_for_edict(a), num_for_edict(v), 0, at, TRUE);
+	Battle_Send(BTL_EV_KO, num_for_edict(a), num_for_edict(v), btl_kohow | dz, at, TRUE);
+	btl_kohow = 0;
 	print(sprintf("battle: %s knocked out %s\n", a.netname, v.netname));
 };
 
@@ -1429,6 +1436,7 @@ float(entity p, entity v, vector at, vector push, float speed) Battle_StickHit =
 	if (btl_state != BTL_LIVE && btl_state != BTL_WAIT) return FALSE;     // after the round: a cosmetic crash only
 	Stick_Cue(p, v, at);
 	Pose_SendCrash(v, v.origin + [0, 0, v.mins_z], '0 0 0', push, speed, TRUE);
+	btl_kohow = (p.weapon == FS_WEAPON_ADMINSTICK) ? BTL_KO_LANCE : ((p.weapon == FS_WEAPON_STICK) ? BTL_KO_STICK : BTL_KO_BAT);
 	Battle_Knock(p, v, at);
 	return TRUE;
 };

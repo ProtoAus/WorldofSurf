@@ -943,10 +943,11 @@ void(vector scr, float sc) Bomb_Marker =
 	dir = [d * v_right, -(d * v_up)];
 	if (vlen(dir) < 0.001) dir = '0 1 0';
 	dir = normalize(dir);
-	rx = scr_x * 0.44; ry = scr_y * 0.42;
+	// Lex 23 Dec (Redotix99): nearer the crosshair, and bigger the closer it is
+	rx = scr_y * 0.2; ry = scr_y * 0.17;
 	s = 1 / sqrt((dir_x * dir_x) / (rx * rx) + (dir_y * dir_y) / (ry * ry));      // on the ellipse
 	c = [scr_x * 0.5, scr_y * 0.5] + dir * s;
-	sz = (mine ? 17 + 4 * sin(cltime * 14) : 12) * sc;
+	sz = (mine ? 17 + 4 * sin(cltime * 14) : 12) * sc * (0.8 + 1.2 * (1 - bound(0, dist / 2000, 1)));
 	a1 = c + dir * sz;
 	a2 = c - dir * sz * 0.6 + [-dir_y, dir_x] * sz * 0.75;
 	a3 = c - dir * sz * 0.6 - [-dir_y, dir_x] * sz * 0.75;
@@ -958,13 +959,46 @@ void(vector scr, float sc) Bomb_Marker =
 };
 
 // TRUE when it drew a card in the middle (Battle_HudBody drops its hint line under it).
+// Lex 23 Dec: the screen's edges fading in from red, not a hard line (8 gradient quads, nothing per pixel)
+void(vector scr, vector col, float a) Bomb_EdgeFade =
+{
+	local float d, i;
+	local vector p0, p1, p2, p3;
+	d = scr_y * 0.14;
+	for (i = 0; i < 4; i += 1)
+	{
+		if (i == 0) { p0 = '0 0 0'; p1 = [scr_x, 0]; p2 = [scr_x - d, d]; p3 = [d, d]; }
+		else if (i == 1) { p0 = [0, scr_y]; p1 = [scr_x, scr_y]; p2 = [scr_x - d, scr_y - d]; p3 = [d, scr_y - d]; }
+		else if (i == 2) { p0 = '0 0 0'; p1 = [0, scr_y]; p2 = [d, scr_y - d]; p3 = [d, d]; }
+		else { p0 = [scr_x, 0]; p1 = [scr_x, scr_y]; p2 = [scr_x - d, scr_y - d]; p3 = [scr_x - d, d]; }
+		R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
+		R_PolygonVertex(p0, '0 0 0', col, a); R_PolygonVertex(p1, '0 0 0', col, a);
+		R_PolygonVertex(p2, '0 0 0', col, 0); R_PolygonVertex(p3, '0 0 0', col, 0);
+		R_EndPolygon();
+	}
+};
+
 float(vector scr, float sc) Bomb_Hud =
 {
 	local entity b;
-	local float px, big, left, me, a, t, w;
+	local float px, big, left, me, a, t, w, k, y;
 	local vector c, ink;
 	local string s;
 	b = bomb_cur;
+	if (cvar("bomb_test_incoming") > 0)
+	{	// tests: the incoming bar and edge fade as drawn for a bomb this far away
+		t = cvar("bomb_test_incoming"); k = 1 - bound(0, t / 1500, 1);
+		Bomb_EdgeFade(scr, '1 0.28 0.2', 0.25 + 0.35 * k);
+		w = floor(min(scr_x * 0.36, 520 * sc) * 0.5); y = scr_y * 0.4;
+		drawfill([scr_x * 0.5 - w, y], [w * 2, 4 * sc], '0 0 0', 0.45, 0);
+		drawfill([scr_x * 0.5 - w, y], [w * k, 4 * sc], '1 0.28 0.2', 0.95, 0);
+		drawfill([scr_x * 0.5 + w - w * k, y], [w * k, 4 * sc], '1 0.28 0.2', 0.95, 0);
+		drawfill([scr_x * 0.5 - sc, y - 3 * sc], [2 * sc, 10 * sc], '1 1 1', 0.8, 0);
+		Font_Set(ui_font_mono);
+		HUD_TextC([scr_x * 0.5, y + 8 * sc], sprintf("%.0f", t), Font_Px(11 * sc), '1 1 1', 0.9);
+		Font_Set(ui_font_ui);
+		return TRUE;
+	}
 	if (!btl_bomb || !b) return FALSE;
 	me = player_localnum + 1;
 	px = Font_Px(15 * sc);
@@ -1023,18 +1057,22 @@ float(vector scr, float sc) Bomb_Hud =
 		drawfill([scr_x * 0.5 - w * 0.5, scr_y * 0.5 + 18 * sc], [w * t, 3 * sc], '1 0.6 0.3', 0.9, 0);
 	}
 	if (b.bomb_st == BOMB_FLY && b.bomb_tgt == me)
-	{
+	{	// Lex 23 Dec: a bar closing in from both sides as it comes (they meet when it reaches you), its distance in
+		// small Google Sans Code under it, and a soft red fade round the screen's edges instead of a hard line
 		t = vlen(bomb_at - Bomb_Chest(me));
-		a = 0.55 + 0.45 * sin(cltime * (8 + 30 * max(0, 1 - t / 1500)));
-		w = 6 * sc;
-		drawfill('0 0 0', [scr_x, w], '1 0.15 0.1', a * 0.5, 0);
-		drawfill([0, scr_y - w], [scr_x, w], '1 0.15 0.1', a * 0.5, 0);
-		drawfill('0 0 0', [w, scr_y], '1 0.15 0.1', a * 0.5, 0);
-		drawfill([scr_x - w, 0], [w, scr_y], '1 0.15 0.1', a * 0.5, 0);
-		Font_Set(ui_font_display);
-		TFx_Text(c, b.bomb_boost ? "FIRE BOMB INCOMING" : "BOMB INCOMING", big * 0.7, b.bomb_boost ? '1 0.55 0.1' : '1 0.35 0.28', a, big * 0.7);
+		k = 1 - bound(0, t / 1500, 1);
+		a = 0.55 + 0.45 * sin(cltime * (8 + 30 * k));
+		ink = b.bomb_boost ? '1 0.55 0.1' : '1 0.28 0.2';
+		Bomb_EdgeFade(scr, ink, (0.25 + 0.35 * k) * a);
+		w = floor(min(scr_x * 0.36, 520 * sc) * 0.5);
+		y = c_y;
+		drawfill([scr_x * 0.5 - w, y], [w * 2, 4 * sc], '0 0 0', 0.45, 0);
+		drawfill([scr_x * 0.5 - w, y], [w * k, 4 * sc], ink, 0.95, 0);
+		drawfill([scr_x * 0.5 + w - w * k, y], [w * k, 4 * sc], ink, 0.95, 0);
+		drawfill([scr_x * 0.5 - sc, y - 3 * sc], [2 * sc, 10 * sc], '1 1 1', 0.8, 0);     // where they meet
+		Font_Set(ui_font_mono);
+		HUD_TextC([scr_x * 0.5, y + 8 * sc], sprintf("%.0f", t), Font_Px(11 * sc), '1 1 1', 0.9);
 		Font_Set(ui_font_ui);
-		HUD_TextC(c + [0, big * 0.55], sprintf("%.0f away  ·  swing just before it reaches you", t), px * 0.85, '1 1 1', 0.9);
 		return TRUE;
 	}
 	return FALSE;

@@ -10,7 +10,7 @@
 #ifndef DRAWFLAG_VIEWMODEL
 #define DRAWFLAG_VIEWMODEL 0x4000   // P2471: drawn last in the gun's depth range; older engines ignore it
 #endif
-float btl_feedat[BTL_FEED], btl_feeda[BTL_FEED], btl_feedv[BTL_FEED];
+float btl_feedat[BTL_FEED], btl_feeda[BTL_FEED], btl_feedv[BTL_FEED], btl_feedc[BTL_FEED];
 float btl_feednext;
 float btl_kov, btl_koa, btl_koat, btl_koyaw;   // the round's last knockout: victim and attacker slot+1, when
 vector btl_kopos;
@@ -47,6 +47,7 @@ void() Battle_Init =
 {
 	local float h;
 	registercvar("hud_battle_spin", "12", CVAR_ARCHIVE);   // the knocked-out camera's orbit, degrees a second
+	registercvar("hud_profile", "surf", CVAR_ARCHIVE);     // Battle_HudProfile
 	registercvar("hud_battle_inset", "1", CVAR_ARCHIVE);   // the round's last knockout in a small camera
 	registercvar("hud_battle_inset_aa", "2", CVAR_ARCHIVE);    // P2510: its smoothing, drawn 2x and shrunk (1 off)
 	registercommand("battle_teams");
@@ -102,7 +103,7 @@ void(float ev) Battle_Event =
 	{
 		i = btl_feednext;
 		btl_feednext = (btl_feednext + 1) % BTL_FEED;
-		btl_feedat[i] = cltime; btl_feeda[i] = a; btl_feedv[i] = b;
+		btl_feedat[i] = cltime; btl_feeda[i] = a; btl_feedv[i] = b; btl_feedc[i] = c;
 		btl_kov = b; btl_koa = a; btl_koat = cltime; btl_kopos = at;
 		btl_koyaw = random() * 360;
 		if (b == player_localnum + 1) { btl_mykoat = cltime; btl_mykoby = a; btl_mykohow = (bomb_boomv != b) ? 0 : (bomb_boomheld ? 1 : ((bomb_boomby == b) ? 2 : 0)); }
@@ -1192,11 +1193,43 @@ void() Battle_Birds =
 };
 
 // ---- the frame ----------------------------------------------------------------------------------------
+// Lex 23 Dec: Battle/Bomb Surf has its own HUD profile: map info, chat and the crosshair; the run helpers off.
+// What you turn on there stays on there (hud_btl_*), and your surf HUD (hud_surf_*) comes back when you leave.
+// hud_profile says which set the hud_* toggles hold, so a quit mid-battle restores on the next surf server.
+#define BTL_HUDN 19
+string(float i) Battle_HudCvar =
+{
+	if (i < 6) return (i == 0) ? "timer" : (i == 1 ? "splits" : (i == 2 ? "seq" : (i == 3 ? "strafe" : (i == 4 ? "trainer" : "board"))));
+	if (i < 12) return (i == 6) ? "boarding" : (i == 7 ? "speed" : (i == 8 ? "banner" : (i == 9 ? "linegraph" : (i == 10 ? "compare" : "mouse"))));
+	return (i == 12) ? "players" : (i == 13 ? "keys" : (i == 14 ? "debug" : (i == 15 ? "specby" : (i == 16 ? "keyhint" : (i == 17 ? "net" : "results")))));
+};
+void() Battle_HudProfile =
+{
+	local float i;
+	local string want, c, keep, put;
+	want = btl_on ? "battle" : "surf";
+	if (!strcmp(cvar_string("hud_profile"), want)) return;
+	for (i = 0; i < BTL_HUDN; i += 1)
+	{
+		c = strcat("hud_", Battle_HudCvar(i));
+		if (!cvar_type(c)) continue;
+		keep = strcat(btl_on ? "hud_surf_" : "hud_btl_", Battle_HudCvar(i));     // where the set we leave goes
+		put = strcat(btl_on ? "hud_btl_" : "hud_surf_", Battle_HudCvar(i));      // the set we take
+		if (!cvar_type(keep)) registercvar(keep, "", CVAR_ARCHIVE);
+		if (!cvar_type(put)) registercvar(put, btl_on ? "0" : "", CVAR_ARCHIVE);
+		cvar_set(keep, cvar_string(c));
+		if (strlen(cvar_string(put))) cvar_set(c, cvar_string(put));
+	}
+	cvar_set("hud_profile", want);
+	if (cvar("developer") >= 2) print(sprintf("battle: HUD profile %s\n", want));
+};
+
 void() Battle_Frame =
 {
 	local entity b;
 	local float i;
 	Battle_Read();
+	Battle_HudProfile();
 	Battle_Birds();
 	if (!btl_capsent)
 	{	// the server sends battle events only to a reader that says so
@@ -1487,8 +1520,8 @@ void(vector scr) Battle_Inset =
 	if (getproperty(VF_RT_COVERAGE) < 0) return;
 	if (isdemo()) if (cvar("capturedemowidth")) if (cvar("capturedemoheight")) return;
 	w = floor(scr_x * 0.27);
-	s = [w, floor(w * 9 / 16)];
-	p = [scr_x - w - floor(scr_x * 0.025), floor(scr_y * 0.56)];
+	s = [w, floor(w * 0.64)];       // Lex 23 Dec: the caption bar's height (9/16 + ~8%) given to the picture
+	p = [scr_x - w - floor(scr_x * 0.025), floor(scr_y * 0.56 + w * 9 / 16 - s_y)];
 	btl_insetp = p;
 	btl_insets = s;
 	if (cltime < btl_insetnext && cltime > btl_insetnext - 1) return;   // the target keeps the last frame
@@ -1755,33 +1788,127 @@ void(vector scr, float sc) Battle_Centre =
 	Font_Set(ui_font_ui);
 };
 
+// Lex 23 Dec: the feed in the top left, CS-style: attacker, the weapon's icon, a dizzy and a fire mark, victim; a size
+// smaller. The final knockout's line is lit while the killcam inset plays (it replaced the inset's caption).
+void(vector a, vector b, vector c, vector d, vector col, float al) Battle_Poly2 =
+{
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
+	R_PolygonVertex(a, '0 0 0', col, al); R_PolygonVertex(b, '0 0 0', col, al);
+	R_PolygonVertex(c, '0 0 0', col, al); R_PolygonVertex(d, '0 0 0', col, al);
+	R_EndPolygon();
+};
+// A shaft from x0 to x1 at height y, tapering from w0 to w1 tall.
+void(float x0, float x1, float y, float w0, float w1, vector col, float a) Battle_Bar2 =
+{
+	Battle_Poly2([x0, y - w0 * 0.5], [x1, y - w1 * 0.5], [x1, y + w1 * 0.5], [x0, y + w0 * 0.5], col, a);
+};
+void(vector c, float r, float n, float r2, float rot, vector col, float a) Battle_Star2 =
+{
+	local float i, t0, t1, tm;
+	for (i = 0; i < n; i += 1)
+	{
+		t0 = rot + i * 6.283185 / n; t1 = t0 + 6.283185 / n; tm = (t0 + t1) * 0.5;
+		R_BeginPolygon("", DRAWFLAG_TWOSIDED, TRUE);
+		R_PolygonVertex(c, '0 0 0', col, a);
+		R_PolygonVertex(c + [cos(t0), sin(t0)] * r2, '0 0 0', col, a);
+		R_PolygonVertex(c + [cos(tm), sin(tm)] * r, '0 0 0', col, a);
+		R_PolygonVertex(c + [cos(t1), sin(t1)] * r2, '0 0 0', col, a);
+		R_EndPolygon();
+	}
+};
+void(vector c, float s, float a) Battle_Skull;
+void(vector p, vector sz, vector col, float a, float t) Battle_Frame2 =
+{
+	drawfill(p, [sz_x, t], col, a, 0); drawfill(p + [0, sz_y - t], [sz_x, t], col, a, 0);
+	drawfill(p + [0, t], [t, sz_y - t * 2], col, a, 0); drawfill(p + [sz_x - t, t], [t, sz_y - t * 2], col, a, 0);
+};
+// The weapon's icon centred on c, s high; returns its width.
+float(vector c, float s, float how, float a) Battle_FeedIcon =
+{
+	local float w, x;
+	w = (how == BTL_KO_LANCE) ? s * 3 : ((how == BTL_KO_STICK) ? s * 2.6 : ((how == BTL_KO_BAT) ? s * 2.3 : s));
+	x = c_x - w * 0.5;
+	if (how == BTL_KO_BAT)
+	{	// knob, black grip, red tape, ash barrel
+		Battle_Bar2(x, x + w * 0.06, c_y, s * 0.3, s * 0.3, '0.97 0.71 0.42', a);
+		Battle_Bar2(x + w * 0.06, x + w * 0.36, c_y, s * 0.17, s * 0.19, '0.15 0.1 0.08', a);
+		Battle_Bar2(x + w * 0.36, x + w * 0.41, c_y, s * 0.2, s * 0.21, '0.86 0.09 0.04', a);
+		Battle_Bar2(x + w * 0.41, x + w * 0.97, c_y, s * 0.21, s * 0.42, '0.97 0.71 0.42', a);
+		Battle_Bar2(x + w * 0.97, x + w, c_y, s * 0.42, s * 0.36, '0.7 0.5 0.3', a);
+	}
+	else if (how == BTL_KO_STICK)
+	{
+		Battle_Bar2(x, x + w * 0.2, c_y, s * 0.16, s * 0.16, '0.19 0.11 0.07', a);
+		Battle_Bar2(x + w * 0.2, x + w, c_y, s * 0.13, s * 0.11, '0.64 0.36 0.15', a);
+	}
+	else if (how == BTL_KO_LANCE)
+	{
+		Battle_Bar2(x, x + w * 0.12, c_y, s * 0.18, s * 0.18, '0.21 0.1 0.06', a);
+		Battle_Bar2(x + w * 0.12, x + w * 0.16, c_y, s * 0.55, s * 0.55, '1 0.76 0.12', a);
+		Battle_Bar2(x + w * 0.16, x + w * 0.93, c_y, s * 0.15, s * 0.1, '0.5 0.15 0.09', a);
+		Battle_Bar2(x + w * 0.93, x + w, c_y, s * 0.16, s * 0.12, '1 0.76 0.12', a);
+	}
+	else if (how == BTL_KO_BOMB)
+	{
+		Battle_Star2(c + [0, s * 0.08], s * 0.4, 10, s * 0.4, 0, '0.12 0.12 0.14', a);
+		Battle_Bar2(c_x + s * 0.15, c_x + s * 0.38, c_y - s * 0.32, s * 0.08, s * 0.08, '0.55 0.45 0.3', a);
+		Battle_Star2(c + [s * 0.42, -s * 0.36], s * 0.16, 5, s * 0.06, cltime * 6, '1 0.7 0.2', a);
+	}
+	else Battle_Skull(c, s * 0.95, a);
+	return w;
+};
 void(vector scr, float sc) Battle_Feed =
 {
-	local float i, j, px, y, age, a, w;
-	local string sa, sv, line, mid;
-	px = Font_Px(13 * sc);
-	y = max(scr_y * 0.2, 120 * sc);     // under the map info and the sides' pips
+	local float i, j, px, y, age, a, w, x, s, how, mine, final, wa, wv, wi;
+	local string sa, sv;
+	local vector col;
+	Font_Set(ui_font_ui);
+	px = Font_Px(11.5 * sc);
+	s = px * 1.05;      // icon height
+	y = 10 * sc;
 	for (j = 0; j < BTL_FEED; j += 1)
 	{
 		i = (btl_feednext + BTL_FEED - 1 - j) % BTL_FEED;
 		age = cltime - btl_feedat[i];
-		if (!btl_feedat[i] || age > 7) continue;
-		a = bound(0, (7 - age) / 0.5, 1);
-		sa = Chat_Fit(Battle_Name(btl_feeda[i]), 160 * sc, px);
-		sv = Chat_Fit(Battle_Name(btl_feedv[i]), 160 * sc, px);
-		mid = btl_bomb ? "  bombed  " : "  knocked out  ";
-		if (btl_bomb) if (btl_feeda[i] == btl_feedv[i]) { mid = "  blew up"; sv = ""; }      // P2486: its own bomb
-		line = strcat(sa, mid, sv);
-		w = stringwidth(line, TRUE, [px, px]) + px;
-		_sui_round_draw([scr_x - w - 14 * sc - px * 0.5, y - px * 0.3], [w + px * 0.4, px * 1.6], px * 0.4, '0 0 0',
-		                (btl_feedv[i] == player_localnum + 1 || btl_feeda[i] == player_localnum + 1) ? 0.7 * a : 0.45 * a);
-		w = scr_x - 14 * sc - px * 0.3;
-		HUD_TextR([w, y], sv, px, Battle_Ink(Battle_TeamOf(btl_feedv[i] - 1)), a);
-		w -= stringwidth(sv, TRUE, [px, px]);
-		HUD_TextR([w, y], mid, px, '0.75 0.75 0.75', a);
-		w -= stringwidth(mid, TRUE, [px, px]);
-		HUD_TextR([w, y], sa, px, Battle_Ink(Battle_TeamOf(btl_feeda[i] - 1)), a);
-		y += px * 1.9;
+		final = (btl_insets_x > 0 && btl_feeda[i] == btl_koa && btl_feedv[i] == btl_kov && btl_feedat[i] == btl_koat);
+		if (!btl_feedat[i] || (age > 7 && !final)) continue;
+		a = final ? 1 : bound(0, (7 - age) / 0.5, 1);
+		how = btl_feedc[i] & 7;
+		if (!how) how = btl_bomb ? BTL_KO_BOMB : BTL_KO_BAT;      // a server before the weapon byte
+		sa = Chat_Fit(Battle_Name(btl_feeda[i]), 150 * sc, px);
+		sv = Chat_Fit(Battle_Name(btl_feedv[i]), 150 * sc, px);
+		if (btl_feeda[i] == btl_feedv[i]) sa = "";       // their own bomb, a fall, a hazard
+		wa = (sa != "") ? stringwidth(sa, TRUE, [px, px]) + px * 0.5 : 0;
+		wv = stringwidth(sv, TRUE, [px, px]);
+		wi = (how == BTL_KO_LANCE) ? s * 3 : ((how == BTL_KO_STICK) ? s * 2.6 : ((how == BTL_KO_BAT) ? s * 2.3 : s));
+		if (btl_feedc[i] & BTL_KO_DIZZY) wi += s * 1.1;
+		if (btl_feedc[i] & BTL_KO_FIRE) wi += s * 1.0;
+		w = wa + wi + px * 0.5 + wv;
+		mine = (btl_feedv[i] == player_localnum + 1 || btl_feeda[i] == player_localnum + 1);
+		x = 12 * sc;
+		_sui_round_draw([x, y - px * 0.35], [w + px, px * 1.7], px * 0.4, final ? '0.35 0.25 0.05' : '0 0 0', (final ? 0.85 : (mine ? 0.65 : 0.42)) * a);
+		if (final) Battle_Frame2([x, y - px * 0.35], [w + px, px * 1.7], '1 0.85 0.4', a * 0.95, max(1, floor(sc * 1.5)));
+		else if (mine) Battle_Frame2([x, y - px * 0.35], [w + px, px * 1.7], '0.9 0.9 0.9', a * 0.45, max(1, floor(sc)));
+		x += px * 0.5;
+		if (sa != "") { HUD_TextDraw([x, y], sa, px, Battle_Ink(Battle_TeamOf(btl_feeda[i] - 1)), a); x += wa; }
+		col = [x, y + px * 0.5];
+		x += Battle_FeedIcon(col + [((how == BTL_KO_LANCE) ? s * 3 : ((how == BTL_KO_STICK) ? s * 2.6 : ((how == BTL_KO_BAT) ? s * 2.3 : s))) * 0.5, 0], s, how, a);
+		if (btl_feedc[i] & BTL_KO_DIZZY)
+		{	// dizzy: a spinning yellow star
+			x += s * 0.2;
+			Battle_Star2([x + s * 0.45, y + px * 0.5], s * 0.45, 5, s * 0.2, cltime * 3, '1 0.88 0.25', a);
+			x += s * 0.9;
+		}
+		if (btl_feedc[i] & BTL_KO_FIRE)
+		{	// a fire ball (or a super bomb): a flame
+			x += s * 0.1;
+			Battle_Poly2([x + s * 0.45, y + px * 0.5 - s * 0.55], [x + s * 0.8, y + px * 0.5 + s * 0.1], [x + s * 0.45, y + px * 0.5 + s * 0.45], [x + s * 0.1, y + px * 0.5 + s * 0.1], '1 0.45 0.08', a);
+			Battle_Poly2([x + s * 0.45, y + px * 0.5 - s * 0.15], [x + s * 0.62, y + px * 0.5 + s * 0.15], [x + s * 0.45, y + px * 0.5 + s * 0.38], [x + s * 0.28, y + px * 0.5 + s * 0.15], '1 0.9 0.3', a);
+			x += s * 0.9;
+		}
+		x += px * 0.5;
+		HUD_TextDraw([x, y], sv, px, Battle_Ink(Battle_TeamOf(btl_feedv[i] - 1)), a);
+		y += px * 2;
 	}
 };
 
@@ -1884,13 +2011,12 @@ void(vector scr) Battle_Hud =
 
 void(vector scr) Battle_HudBody =
 {
-	local float sc, px, n, t, y, dz, card, size, width;
-	local string title;
+	local float sc, px, n, t, y, dz, card;
 	if (!btl_on) return;
 	sc = bound(1, ui_cv_scale, 2);
 	Font_Set(ui_font_ui);
 	Battle_TopBar(scr, sc);
-	if (!btl_insets_x) Battle_Feed(scr, sc);
+	Battle_Feed(scr, sc);           // Lex 23 Dec: also over the killcam, its line lit (the inset's caption is gone)
 	// The translucent round banner can cross the caption on short screens. Paint the inset over it.
 	if (!rec_sb_open && !sc_held) Battle_Centre(scr, sc);
 	Font_Set(ui_font_ui);
@@ -1904,20 +2030,9 @@ void(vector scr) Battle_HudBody =
 			shaderforname(Inv_N("ftesurf/btlinset"), "{\nprogram default2d\n{\nmap $rt:btl/inset\nrgbgen vertex\nalphagen vertex\n}\n}\n");
 		}
 		drawpic(btl_insetp, Inv_N("ftesurf/btlinset"), btl_insets, '1 1 1', 1, 0);
-		drawfill(btl_insetp - [2, px * 1.6 + 2], [btl_insets_x + 4, 2], '1 0.85 0.4', 0.9, 0);
-		drawfill(btl_insetp + [-2, btl_insets_y], [btl_insets_x + 4, 2], '1 0.85 0.4', 0.9, 0);
-		drawfill(btl_insetp - [2, px * 1.6], [2, btl_insets_y + px * 1.6], '1 0.85 0.4', 0.9, 0);
-		drawfill(btl_insetp + [btl_insets_x, -px * 1.6], [2, btl_insets_y + px * 1.6], '1 0.85 0.4', 0.9, 0);
-		drawfill(btl_insetp - [0, px * 1.6], [btl_insets_x, px * 1.6], '0.045 0.055 0.075', 1, 0);
-		title = strcat(btl_bomb ? "FINAL BLAST" : "FINAL KNOCKOUT", btl_insetrp ? "  -  REPLAY" : "");
-		size = Font_Px(px * 0.85);
-		width = stringwidth(title, TRUE, [size, size]);
-		if (width > btl_insets_x - px * 0.8) size = floor(size * (btl_insets_x - px * 0.8) / width);
-		HUD_TextDraw(btl_insetp + [px * 0.4, -px * 0.8 - size * 0.6], title, size, '1 0.85 0.4', 1);
-		drawfill(btl_insetp + [0, btl_insets_y - px * 1.5], [btl_insets_x, px * 1.5], '0 0 0', 0.55, 0);
-		HUD_TextC(btl_insetp + [btl_insets_x * 0.5, btl_insets_y - px * 1.35],
-		          Chat_Fit((btl_bomb && btl_koa == btl_kov) ? strcat(Battle_Name(btl_kov), " blew up") : strcat(Battle_Name(btl_koa), "  >  ", Battle_Name(btl_kov)),
-		                   btl_insets_x - px, Font_Px(px * 0.8)), px * 0.8, '1 1 1', 1);
+		// Lex 23 Dec: no caption bar or words, more picture; the gold frame and a clear strip along the bottom
+		Battle_Frame2(btl_insetp - '2 2 0', btl_insets + '4 4 0', '1 0.85 0.4', 0.9, 2);
+		drawfill(btl_insetp + [0, btl_insets_y - px * 1.5], [btl_insets_x, px * 1.5], '0 0 0', 0.35, 0);
 	}
 	card = (!rec_sb_open && !sc_held && !btl_pick) ? Bomb_Hud(scr, sc) : FALSE;
 	y = scr_y * 0.68;

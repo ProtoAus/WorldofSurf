@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2627: a knife, gun or body taken out without its model says so top left (client QC only; no engine pin, protocol or qcbuild change).
+# P2626: Battle/Bomb Surf HUD: kill feed top left with weapon icons and dizzy/fire marks (BTL_EV_KO third byte), killcam without its caption, a battle HUD profile (hud_profile, hud_btl_*/hud_surf_*), Bomb Surf incoming bar + distance, a nearer growing arrow, an edge fade, head avatars higher and gone on ragdolls (server and client QC; no engine pin, protocol or qcbuild change).
 # P2625: the F3 report panel drags by its title bar (client QC only; no engine pin, protocol or qcbuild change).
 # P2624: Battle Surf baseballs a fifth bigger (box 3.6, drawn 3.74), their knock on a body radius 5.6, a longer trail from 200 u/s, a white glow; hits with a reverb tail (new ragman/*_big.wav, echo fallback without them); a runner hears its own swing cues (server and client QC + 6 wavs for the client release; no engine pin, protocol or qcbuild change).
 # P2623: the map list keeps its scroll across a finished download or catalogue refresh (menu QC only; no engine pin, protocol or qcbuild change).

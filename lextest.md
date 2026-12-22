@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2626 — Battle/Bomb Surf HUD (next lobby update)
+
+- Is the kill feed's size and place right (top left), and are the bat, stick, lance, bomb and skull icons readable? Is the dizzy star or fire flame clear?
+- At a round's end: is the bigger killcam without its caption better, with the final line lit in the feed?
+- Join Battle Surf: only map info, chat and the crosshair should show. Turn something on, leave for a surf lobby (your old HUD back?) and come back (still on?).
+- Bomb Surf: with the bomb coming at you, are the closing bars, the small number, the nearer arrow and the edge fade easy to read? Is the arrow too big up close?
+- Do the head pictures clear the head at a distance, and go away on a ragdoll?
+
 ## P2624 — bigger baseballs and hits (lobby update; the reverb files need the next client release)
 
 - Is the ball now easy to see in flight and at rest, the glow subtle enough, and the trail long and visible without being too much?

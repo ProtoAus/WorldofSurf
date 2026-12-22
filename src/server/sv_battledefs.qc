@@ -73,3 +73,13 @@ void() Bomb_Frame;
 float(entity p, string a) Bomb_Command;
 .float btl_armup;           // Battle_Arm with a button still down: no swing until it comes up (sv_stick.qc SV_StickFrame)
 .float bomb_cool;           // Bomb Surf: a miss's recovery, no swing until then (sv_bomb.qc sets it, sv_stick.qc reads it)
+// Lex 23 Dec: a knockout's how, BTL_EV_KO's third byte (cl_battledefs.qc): the weapon, then flags
+#define BTL_KO_BAT 1
+#define BTL_KO_STICK 2
+#define BTL_KO_LANCE 3
+#define BTL_KO_BOMB 4
+#define BTL_KO_HAZARD 5
+#define BTL_KO_DIZZY 8
+#define BTL_KO_FIRE 16
+float btl_kohow;
+.float btl_dzfire;          // this dizzy came from a burning (parried) ball
