@@ -134,8 +134,16 @@ float(float w) Stick_Length = { return w == FS_WEAPON_ADMINSTICK ? 160 : (w == F
 #define STICK_HAND 14
 // The shaft's hit thickness t units out from the hands (sv_stick.qc's body tests, cl_hitbox.qc's drawing).
 // Lex 23 Dec (hard to aim): the bat 2.2 at the hands to 4.8 on the barrel (was 1.65 to 3.38), the others ~1.3x.
+// Battle Surf baseballs (Lex 23 Dec: a fifth bigger again, and their knock on a body half as big again as that):
+// the collision box's half size, the drawn radius and the radius a flight knocks a body within (w 0 below).
+#define BTL_BALL_R 3.6
+#define BTL_BALL_MINS '-3.6 -3.6 -3.6'
+#define BTL_BALL_MAXS '3.6 3.6 3.6'
+#define BTL_BALL_DRAW 3.74
+#define BTL_BALL_HITR 5.6
 float(float w, float t, float len) Stick_Reach =
 {
+	if (!w) return BTL_BALL_HITR;
 	if (w == FS_WEAPON_BAT) return 2.2 + 2.6 * bound(0, (t - 14) / 22, 1);
 	if (w == FS_WEAPON_ADMINSTICK) return 4.4 - 2.2 * bound(0, t / len, 1);
 	return 2.2;

@@ -337,6 +337,13 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/stick_grab.wav'
     # P2563: a parried ball catching fire (tools/battle_sounds.py)
     'ftesurf/sound/ragman/ball_fire.wav'
+    # Lex 23 Dec: the hits with a reverb tail (tools/battle_reverb.py)
+    'ftesurf/sound/ragman/crack_bat_big.wav'
+    'ftesurf/sound/ragman/crack_wood_big.wav'
+    'ftesurf/sound/ragman/crack_stick_big.wav'
+    'ftesurf/sound/ragman/homerun_big.wav'
+    'ftesurf/sound/ragman/impact2_big.wav'
+    'ftesurf/sound/ragman/ball_fire_big.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'

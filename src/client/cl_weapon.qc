@@ -914,11 +914,47 @@ void(vector pos, string samp, float vol, float atten, float pitch, float length)
 };
 
 // Each frame, once the main view's camera is final (cl_main.qc, before renderscene).
+// Lex 23 Dec ("reverb on the hit ... make it sound bigger"): the hits with a stadium tail, <name>_big.wav from
+// tools/battle_reverb.py. A release without them (lobby csprogs ahead of it): the dry hit and three fading echoes.
+#define STICK_TAPS 9
+vector stick_tappos[STICK_TAPS];
+float stick_tapat[STICK_TAPS], stick_tapvol[STICK_TAPS], stick_tapn;
+string stick_tapsnd[STICK_TAPS];
+string stick_bigs;      // the _big files this install has, space separated (Stick_SoundInit)
+string(string dry) Stick_Big =
+{
+	local string big;
+	big = strcat(substring(dry, 0, strlen(dry) - 4), "_big.wav");
+	return (strstrofs(stick_bigs, strcat(" ", big, " ")) >= 0) ? big : "";
+};
+void(vector pos, string dry, float vol, float atten, float pitch, float length) Stick_HitSound =
+{
+	local string big;
+	local float i, k;
+	big = Stick_Big(dry);
+	if (big != "") { Stick_Play(pos, big, vol, atten, pitch, length + 1.6); return; }
+	Stick_Play(pos, dry, vol, atten, pitch, length);
+	for (i = 0; i < 3; i += 1)
+	{
+		k = stick_tapn; stick_tapn = (stick_tapn + 1) % STICK_TAPS;
+		if (stick_tapsnd[k] != "") strunzone(stick_tapsnd[k]);
+		stick_tapsnd[k] = strzone(dry);
+		stick_tappos[k] = pos;
+		stick_tapat[k] = cltime + (i == 0 ? 0.075 : (i == 1 ? 0.16 : 0.27));
+		stick_tapvol[k] = vol * (i == 0 ? 0.32 : (i == 1 ? 0.2 : 0.11));
+	}
+};
 void() Stick_SoundFrame =
 {
 	local float i;
 	for (i = 0; i < STICK_EMITTERS; i += 1)
 		if (stick_emit[i]) if (stick_emit[i].stick_until > cltime) Stick_Doppler(stick_emit[i]);
+	for (i = 0; i < STICK_TAPS; i += 1)
+		if (stick_tapat[i]) if (cltime >= stick_tapat[i])
+		{
+			if (cltime - stick_tapat[i] < 0.5) pointsound(stick_tappos[i], stick_tapsnd[i], stick_tapvol[i], 0.5);
+			stick_tapat[i] = 0;
+		}
 };
 
 // _bat2 is session userinfo an older csprogs never clears; it must not outlive this
@@ -931,12 +967,25 @@ void() Stick_Shutdown =
 
 void() Stick_SoundInit =
 {
+	local float h, n;
+	local string s;
 	if (stick_sndready) return;
 	stick_sndready = TRUE;
 	stick_crack_bat = Stick_SoundFile("ragman/crack_bat.wav");
 	stick_crack_wood = Stick_SoundFile("ragman/crack_wood.wav");
 	stick_crack_stick = Stick_SoundFile("ragman/crack_stick.wav");     // P2492
 	precache_sound("ragman/swing.wav");
+	stick_bigs = " ";
+	for (h = 0; h < 6; h += 1)
+	{
+		s = (h == 0) ? "crack_bat" : (h == 1 ? "crack_wood" : (h == 2 ? "crack_stick" : (h == 3 ? "homerun" : (h == 4 ? "impact2" : "ball_fire"))));
+		s = strcat("ragman/", s, "_big.wav");
+		n = search_begin(strcat("sound/", s), TRUE, TRUE);
+		if (n < 0) continue;
+		if (search_getsize(n) > 0) { precache_sound(s); stick_bigs = strcat(stick_bigs, s, " "); }
+		search_end(n);
+	}
+	stick_bigs = strzone(stick_bigs);
 };
 
 // Both sounds are server events, not viewmodel effects. A hidden gun, freecam
@@ -953,7 +1002,7 @@ void(vector at, float w) Stick_RagCrack =
 	vol = bound(0, cvar("cl_weapon_sfx"), 1) * 0.8;
 	if (!vol) return;
 	Stick_SoundInit();
-	Stick_Play(at, w == FS_WEAPON_BAT ? stick_crack_bat : (w == FS_WEAPON_ADMINSTICK ? stick_crack_wood : stick_crack_stick), vol, 0.8, 0.95, 1.08);
+	Stick_HitSound(at, w == FS_WEAPON_BAT ? stick_crack_bat : (w == FS_WEAPON_ADMINSTICK ? stick_crack_wood : stick_crack_stick), vol, 0.8, 0.95, 1.08);
 };
 
 float wp_wtouchat, wp_wsample, wp_wswing, wp_btouchat;
@@ -1025,7 +1074,7 @@ void(float rich) Stick_SoundEvent =
 	w = along = 0;
 	if (rich) { w = readbyte(); along = readbyte(); }
 	if (owner < 1 || owner > QP_NET_SLOTS || victim > QP_NET_SLOTS) return;
-	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) return;
+	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) if (owner != player_localnum + 1) if (victim != player_localnum + 1) return;     // P2622: the server sends a runner its own
 	if (owner == player_localnum + 1) if (victim == owner) if (time - btl_predhitat < 1.5) { btl_predhitat = 0; return; }   // P2497: already cracked when it was shown
 	// Only a confirmed contact produces a flash, even with sounds muted.
 	if (victim) RM_StickHit(pos);
@@ -1052,7 +1101,7 @@ void(float rich) Stick_SoundEvent =
 		samp = w == FS_WEAPON_BAT ? stick_crack_bat : (w == FS_WEAPON_ADMINSTICK ? stick_crack_wood : stick_crack_stick);
 		pitch = (0.9 + 0.12 * s) * (w == FS_WEAPON_ADMINSTICK ? 0.8 : 1);
 		volume = volume * (0.62 + 0.38 * s);
-		Stick_Play(pos, samp, volume, 0.8, pitch, !strcmp(samp, "ragman/crack_wood.wav") ? 0.46 : (!strcmp(samp, "ragman/crack_stick.wav") ? 0.42 : 1.08));    // bat 1.05 s, homerun.wav 1.08
+		Stick_HitSound(pos, samp, volume, 0.8, pitch, !strcmp(samp, "ragman/crack_wood.wav") ? 0.46 : (!strcmp(samp, "ragman/crack_stick.wav") ? 0.42 : 1.08));    // bat 1.05 s, homerun.wav 1.08
 	}
 	else
 	{

@@ -123,10 +123,10 @@ void(float ev) Battle_Event =
 	if (ev == BTL_EV_BALL)
 	{
 		if (a == BTL_BALL_DIZZY || a == BTL_BALL_FALL) if (c > 0 && c <= QP_NET_SLOTS) if (!(btl_sldz[c - 1] > time)) btl_pdz[c - 1] = time + BTL_DIZZY_GUESS;     // P2539
-		if (a == BTL_BALL_DIZZY) pointsound(at, "ragman/impact2.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.8);
+		if (a == BTL_BALL_DIZZY) { Stick_SoundInit(); Stick_HitSound(at, "ragman/impact2.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.8, 1, 0.56); }
 		if (a == BTL_BALL_BUTTON) pointsound(at, "ragman/spark1.wav", bound(0, cvar("cl_weapon_sfx"), 1) * 0.8, 1);
 		if (a == BTL_BALL_PARRY) if (b != player_localnum + 1 || time - btl_predfireat > 1.5)     // P2563: yours shown at the swing
-			pointsound(at, "ragman/ball_fire.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.7);
+			{ Stick_SoundInit(); Stick_HitSound(at, "ragman/ball_fire.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.7, 1, 0.6); }
 		if (a == BTL_BALL_IMPACT)
 		{	// P2550 (Lex): the surface's CS:S impact, as a bullet's (cl_contactfx.qc), no hole
 			n = Stick_NormalFrom(b, c);
@@ -251,7 +251,7 @@ vector(vector o, vector v, float t) Battle_BallRun =
 		left = 1;
 		for (j = 0; j < 3; j += 1)
 		{
-			tracebox(o, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, Battle_Probe());
+			tracebox(o, BTL_BALL_MINS, BTL_BALL_MAXS, e, MOVE_NOMONSTERS, Battle_Probe());
 			if (trace_startsolid) traceline(o, e, MOVE_NOMONSTERS, Battle_Probe());     // grazing at the start: the point's path
 			if (trace_startsolid) { o = e; break; }
 			o = trace_endpos;
@@ -270,7 +270,7 @@ vector(vector o, vector v, float t) Battle_BallRun =
 // P2563 (Lex: hit back the balls thrown at you, and balls on the ground): your predicted swing's shaft (cl_weapon.qc
 // WP_SwingWorldFrame) against the balls as drawn; the crack and flash at once, the server's echo skipped (btl_predhitat).
 // The server judges it on the ball where you saw it (sv_battle.qc Battle_BatBalls).
-#define BTL_BAT_R_CL 12
+#define BTL_BAT_R_CL 14
 float(vector grip, vector dir, float len, float back) Battle_PredBatBall =
 {
 	local entity b;
@@ -307,12 +307,13 @@ float(vector grip, vector dir, float len, float back) Battle_PredBatBall =
 		samp = (w == FS_WEAPON_BAT) ? "ragman/crack_bat.wav" : ((w == FS_WEAPON_ADMINSTICK) ? "ragman/crack_wood.wav" : "ragman/crack_stick.wav");
 		btl_predhitat = time;
 		RM_StickHit(at);
-		pointsound(at, samp, bound(0, cvar("cl_weapon_sfx"), 1), 0.8);
+		Stick_SoundInit();
+		Stick_HitSound(at, samp, bound(0, cvar("cl_weapon_sfx"), 1), 0.8, 1, 1.05);
 		parry = (b.btl_bst == 2 && b.btl_bhot && b.btl_bown != player_localnum + 1);
 		if (parry)
 		{
 			btl_predfireat = time;
-			pointsound(at, "ragman/ball_fire.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.7);
+			Stick_HitSound(at, "ragman/ball_fire.wav", bound(0, cvar("cl_weapon_sfx"), 1), 0.7, 1, 0.6);
 		}
 		// its new flight shown now, as your whack's (btl_pw, P2498), by the server's rule (sv_battle.qc Battle_BatBall)
 		if (b.btl_bst == 3 || at_z < chest_z - 24) { makevectors([0, look_y, 0]); out = normalize(v_forward + '0 0 0.45'); spd = 1000; }
@@ -379,7 +380,7 @@ void(vector o, vector v, float t0, float t1) Battle_BallBounces =
 		left = 1;
 		for (j = 0; j < 3; j += 1)
 		{
-			tracebox(o, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, Battle_Probe());
+			tracebox(o, BTL_BALL_MINS, BTL_BALL_MAXS, e, MOVE_NOMONSTERS, Battle_Probe());
 			if (trace_startsolid) traceline(o, e, MOVE_NOMONSTERS, Battle_Probe());
 			if (trace_startsolid) { o = e; break; }
 			o = trace_endpos;
@@ -488,7 +489,7 @@ void() Battle_LocalTossStep =
 	p = Battle_LocalToss(age);
 	if (btl_ldprevok) if (vlen(p - btl_ldprev) < 256)
 	{
-		tracebox(btl_ldprev, '-3 -3 -3', '3 3 3', p, MOVE_NOMONSTERS, Battle_Probe());
+		tracebox(btl_ldprev, BTL_BALL_MINS, BTL_BALL_MAXS, p, MOVE_NOMONSTERS, Battle_Probe());
 		if (!trace_startsolid) if (trace_fraction < 1) { Battle_LocalDrop(trace_endpos, age); return; }
 	}
 	btl_ldprev = p;
@@ -703,26 +704,27 @@ void(vector c, float r, float spin, float a, float fp = FALSE) Battle_DrawBall =
 	local float fl;
 	fl = DRAWFLAG_TWOSIDED | (fp ? DRAWFLAG_VIEWMODEL : 0);
 	if (!fp) if (btl_cballn < BTL_RFL) { btl_cball[btl_cballn] = c; btl_cballn += 1; }     // P2514: for the replay
-	r *= 1.2;       // P2524 (Lex): a fifth bigger, to be seen
+	r *= 1.44;      // P2524 (Lex): a fifth bigger, to be seen; and again 23 Dec (BTL_BALL_DRAW)
+	if (!fp) Bomb_Glow(c, r * 2.6, '0.2 0.2 0.2');     // Lex 23 Dec: a subtle white glow
 	if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, spin, a, fl);
 	else Battle_DrawBall3D(c, r, spin, a, fl);
 };
 
-// P2524 (Lex): a faint short streak behind a fast ball, its own width at the ball tapering to nothing, fading in
-// from 500 u/s; blended (it is see-through), camera-facing, both windings.
+// P2524 (Lex): a streak behind a moving ball, its own width at the ball tapering to nothing; blended (it is see-through),
+// camera-facing, both windings. Lex 23 Dec (more visible, longer, sooner): from 200 u/s, 0.6 at 700, 0.09 s of flight.
 void(vector c, vector v) Battle_DrawTrail =
 {
 	local float spd, a, len;
 	local vector dir, side, tail, cr;
 	spd = vlen(v);
-	a = bound(0, (spd - 500) / 700, 1) * 0.35;
+	a = bound(0, (spd - 200) / 500, 1) * 0.6;
 	if (a <= 0.01) return;
 	dir = v * (1 / spd);
-	len = min(spd * 0.05, 80);
+	len = min(spd * 0.09, 160);
 	tail = c - dir * len;
 	side = crossproduct(dir, c - getproperty(VF_ORIGIN));
 	if (vlen(side) < 0.001) return;
-	side = normalize(side) * 2.6;      // the ball's radius (its 3.1 drawn, less the taper's start)
+	side = normalize(side) * (BTL_BALL_DRAW - 0.4);      // the ball's radius, less the taper's start
 	cr = '1 0.97 0.9';
 	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
 	R_PolygonVertex(c - side, '0 0 0', cr, a); R_PolygonVertex(c + side, '0 0 0', cr, a);
@@ -837,11 +839,14 @@ void(entity b, vector c) Battle_DrawRestBall =
 			setmodel(b, btl_ballmdl);
 			b.angles = [0, (b.origin_x * 7 + b.origin_y * 13) % 360, 25];     // a seam that differs ball to ball
 			b.effects = EF_FULLBRIGHT | EF_NOSHADOW;                            // P2524: near fullbright
+			b.scale = BTL_BALL_DRAW / 3.12;                                     // tools/baseball_model.py's 3.12
 		}
+		if (dist < 800) Bomb_Glow(c, BTL_BALL_DRAW * 2.4, '0.14 0.14 0.14');
 		addentity(b);
 		return;
 	}
-	r = 2.6 * 1.2;
+	r = BTL_BALL_DRAW;
+	if (dist < 800) Bomb_Glow(c, r * 2.4, '0.14 0.14 0.14');     // Lex 23 Dec: a subtle white glow, near ones only (95 on greatriver)
 	if (dist < 450)
 	{
 		if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, 0, 1, DRAWFLAG_TWOSIDED);

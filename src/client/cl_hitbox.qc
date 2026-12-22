@@ -259,7 +259,7 @@ void() HB_Draw3D =
 	}
 	if (btl_on)
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
-		if (b.btl_bst) { p = Battle_BallPos(b); HB_Box(p - '3 3 3', p + '3 3 3', '1 1 0.6'); }
+		if (b.btl_bst) { p = Battle_BallPos(b); HB_Box(p + BTL_BALL_MINS, p + BTL_BALL_MAXS, '1 1 0.6'); }
 	if (btl_bomb) if (bomb_cur)
 	{
 		HB_Box(bomb_at - '7 7 7', bomb_at + '7 7 7', '1 0.55 0.1');

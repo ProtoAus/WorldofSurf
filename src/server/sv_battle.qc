@@ -381,7 +381,7 @@ entity(entity owner, float st, vector org, vector vel) Battle_BallNew =
 	b.solid = SOLID_NOT;
 	b.movetype = MOVETYPE_NONE;
 	b.hitcontentsmaski = BTL_BALLMASK;      // P2527: grates (CONTENTBIT_MONSTERCLIP) stop it, players' clips do not
-	setsize(b, '-3 -3 -3', '3 3 3');
+	setsize(b, BTL_BALL_MINS, BTL_BALL_MAXS);
 	setorigin(b, org);
 	b.velocity = vel;
 	b.btl_bowner = owner;
@@ -597,7 +597,7 @@ void(entity b, float dt) Battle_BallFly =
 	{
 		e = a + v * left;
 		// P2498: the world first, then bodies only short of it (no hits through a wall)
-		tracebox(a, '-3 -3 -3', '3 3 3', e, MOVE_NOMONSTERS, b);
+		tracebox(a, BTL_BALL_MINS, BTL_BALL_MAXS, e, MOVE_NOMONSTERS, b);
 		if (trace_startsolid || trace_allsolid)
 		{
 			rest = TRUE;
@@ -671,7 +671,7 @@ void(entity b, float dt) Battle_BallFly =
 // P2563 (Lex: hit back the balls thrown at you, and balls on the ground; a parry sets the ball alight and sends it 20%
 // faster each time). A swing's shaft samples (Stick_Sample) test every ball near: one in flight where the swinger saw it
 // (its flight rewound by their view age, Stick_ViewAge, as P2544 rewinds a ball's targets), one at rest where it lies.
-#define BTL_BAT_R 12            // the ball's 3, the shaft's ~3 and slack
+#define BTL_BAT_R 14            // the ball's 3.6, the shaft's ~4.8 and slack
 #define BTL_PARRY_GAIN 1.2
 #define BTL_BALL_MAXSPEED 6000  // 10 parries from a full whack; its trace steps 90 units a tick there
 vector(entity b, float t) Battle_BallAt =
@@ -835,7 +835,7 @@ void(entity b) Battle_BallThink =
 		np = Battle_TossPos(o, age);
 		// P2513: a missed toss falls past the feet by 0.7 s: it meets the floor (or a wall) there and drops,
 		// instead of going on into it and being let go inside or under the map
-		if (vlen(np - b.origin) < 256) tracebox(b.origin, '-3 -3 -3', '3 3 3', np, MOVE_NOMONSTERS, b);
+		if (vlen(np - b.origin) < 256) tracebox(b.origin, BTL_BALL_MINS, BTL_BALL_MAXS, np, MOVE_NOMONSTERS, b);
 		else trace_fraction = 1;        // a teleport carried it
 		if (!trace_startsolid) if (trace_fraction < 1)
 		{
@@ -912,8 +912,8 @@ float() Battle_SpotsSpawn =
 	{
 		o = btl_spot[i];
 		if (btl_spotstick[i]) { Battle_StickNew(o, FALSE); ns += 1; continue; }
-		tracebox(o + '0 0 8', '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));
-		if (trace_startsolid) tracebox(o + '0 0 24', '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));     // in a rack
+		tracebox(o + '0 0 8', BTL_BALL_MINS, BTL_BALL_MAXS, o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));
+		if (trace_startsolid) tracebox(o + '0 0 24', BTL_BALL_MINS, BTL_BALL_MAXS, o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));     // in a rack
 		if (trace_startsolid || trace_fraction == 1) continue;
 		if (Battle_BallNew(world, BTL_B_REST, trace_endpos, '0 0 0')) nb += 1;
 	}
@@ -944,7 +944,7 @@ void() Battle_BallsSpawn =
 		btl_ncand -= 1;
 		btl_cand[i] = btl_cand[btl_ncand];
 		o = e.origin + '0 0 8';
-		tracebox(o, '-3 -3 -3', '3 3 3', o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));     // P2537: grates too
+		tracebox(o, BTL_BALL_MINS, BTL_BALL_MAXS, o - '0 0 512', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK));     // P2537: grates too
 		if (trace_startsolid || trace_fraction == 1) continue;
 		Battle_BallNew(world, BTL_B_REST, trace_endpos, '0 0 0');
 	}
@@ -1022,7 +1022,7 @@ float(entity to, float flags) Battle_StickSend =
 void(vector at, float dropped) Battle_StickNew =
 {
 	local entity s;
-	tracebox(at + '0 0 8', '-3 -3 -3', '3 3 3', at - (dropped ? '0 0 2048' : '0 0 512'), MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK | CONTENTBIT_PLAYERCLIP));
+	tracebox(at + '0 0 8', BTL_BALL_MINS, BTL_BALL_MAXS, at - (dropped ? '0 0 2048' : '0 0 512'), MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK | CONTENTBIT_PLAYERCLIP));
 	if (!trace_startsolid) if (trace_fraction < 1) at = trace_endpos + '0 0 30';
 	s = spawn();
 	s.classname = "btl_stickp";

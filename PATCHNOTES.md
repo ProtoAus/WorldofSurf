@@ -21,6 +21,12 @@
 
 ## next
 
+### P2624 Bigger baseballs and bigger hits
+
+- Baseballs are a fifth bigger again, with a soft white glow. A ball also knocks a player it passes a little further away, so they are easier to see and to hit people with.
+- A ball's trail starts at lower speed, is brighter and stretches further behind it.
+- Bat hits on players, balls hitting players and fire balls ring out with a big reverb tail. Until your game updates, you hear the old hit with a short echo.
+
 ### P2623 The map list stays where you scrolled
 
 - When a map finishes downloading, or the map catalogue refreshes in the background, the map list keeps its scroll position instead of jumping back to the top.

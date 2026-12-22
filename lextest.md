@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2624 — bigger baseballs and hits (lobby update; the reverb files need the next client release)
+
+- Is the ball now easy to see in flight and at rest, the glow subtle enough, and the trail long and visible without being too much?
+- Throw at someone a little off target. Does it knock them when it looks close enough, without feeling like it hit from too far?
+- After the client update: do bat hits, ball hits and fire balls sound bigger, and is the reverb tail too long or too wet? Before it: is the short echo all right?
+
 ## P2621 — bat swings (next lobby update)
 
 - Swing at a jail button on greatriver from a step or two away with your crosshair on it. Does the bat cross the middle of the screen and press it, even with the wall right beside it? Does aiming at players feel easier, or now too generous?
