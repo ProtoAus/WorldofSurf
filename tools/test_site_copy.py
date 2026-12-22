@@ -124,15 +124,24 @@ class CopyTests(unittest.TestCase):
     def test_direct_platform_downloads_and_receipt(self):
         doc = source(HOME)
         page = Content(doc)
-        # P852: the buttons are the launchers; the archives are the "Full package" links.
-        for platform, save in (('', 'WOS-Launcher.exe'), ('LINUX_', 'WOS-Launcher')):
+        # P2558: the buttons install the standalone launcher. The signed feed's
+        # launchers stay available as separate links with their original names.
+        self.assertIn('Old launcher:', page.words)
+        standalone = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.10'
+        for platform, suffix, ext in (('', '.exe', '.exe'), ('LINUX_', '-linux-x86_64', '')):
             with self.subTest(platform=platform or 'WINDOWS'):
                 buttons = [attrs for tag, attrs in page.attrs
-                           if tag == 'a' and attrs.get('href') == f'@@{platform}LAUNCHER_URL@@']
+                           if tag == 'a' and attrs.get('href') == standalone + suffix]
                 self.assertEqual(len(buttons), 1)
-                self.assertEqual(buttons[0]['download'], save)
-                self.assertIn(f'@@{platform}LAUNCHER_SHA256@@', buttons[0]['title'])
-                self.assertIn('btn', buttons[0]['class'].split())
+                self.assertEqual(buttons[0]['download'], 'WOS-Launcher-0.1.10' + ext)
+                self.assertRegex(buttons[0]['title'], r'SHA-256: [0-9a-fA-F]{64}$')
+                self.assertIn('btn', buttons[0].get('class', '').split())
+                old = [attrs for tag, attrs in page.attrs
+                       if tag == 'a' and attrs.get('href') == f'@@{platform}LAUNCHER_URL@@']
+                self.assertEqual(len(old), 1)
+                self.assertEqual(old[0]['download'], 'WOS-Launcher' + ext)
+                self.assertIn(f'@@{platform}LAUNCHER_SHA256@@', old[0]['title'])
+                self.assertNotIn('btn', old[0].get('class', '').split())
                 full = [attrs for tag, attrs in page.attrs
                         if tag == 'a' and attrs.get('href') == f'@@{platform}URL@@']
                 self.assertEqual(len(full), 1)
