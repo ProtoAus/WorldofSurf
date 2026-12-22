@@ -372,11 +372,9 @@ causes below are the reports' evidence, not yet reproduced unless said.
   areas from earlier frames' colour, depth and camera. r_latewarp has mode 2 (display rate), r_latewarp_pos (movement) and
   overscan, which Frame Warp does not document; it has no history-based in-paint (the weapon edge above cannot use one:
   no frame ever sees behind a held weapon).
-- VULKAN (for the Vulkan lane): vk_init.c VK_TAA_Pass sets e_taaparams.y = 0.3333, but Vulkan's viewmodel sits in window
-  depth [0.33, 0.667) (VK_SetupViewPortProjection scales the depth row by 0.333 with no shift; ftetransform maps z as
-  (z+w)/2), so Vulkan r_taa reprojects the whole weapon as near world, as GL did before P2278. One line: take
-  R_ViewmodelDepthLimit(r_refdef.m_projection_view) in VK_TAA_SetupView (after the 0.333 scale; render.h) and use it.
-  shaders/vulkan/latewarp.glsl's VIEWMODEL_DEPTH 1/3 is wrong for the same reason (Vulkan has no r_latewarp yet).
+- P2591 fixed Vulkan r_taa: VK_TAA_SetupView now uses R_ViewmodelDepthLimit after the depth squeeze, as on GL.
+  When bringing up r_latewarp on Vulkan, do not use shaders/vulkan/latewarp.glsl's VIEWMODEL_DEPTH 1/3:
+  the viewmodel sits at window depth [0.33, 0.667), not [0, 1/3). Use that view's projection too.
 - gl_mindist can be set up to 4: from ~2.7 a ceiling 8 units above the eye reads as viewmodel (held by r_latewarp, no
   TAA motion). The default 2 is clear.
 

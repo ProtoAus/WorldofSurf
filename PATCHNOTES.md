@@ -38,6 +38,10 @@
 - Choose Trick Surf under Maps for Christmas Jungle, Appreciation and Compact. Follow the next objective in chat instead of racing to the finish. Practice does not award leaderboard times.
 - Type !trick to start, !r to retry or !trick off to free surf. On Christmas Jungle, !fish starts a longer 19-step route. Use !tricks for the controls.
 
+### P2591 Steadier weapons with temporal anti-aliasing on Vulkan
+
+- When you turn, temporal anti-aliasing now keeps your hands and weapon with the camera instead of dragging their previous image across the screen with the scenery.
+
 ### P2590 Less work checking the edges of the view
 
 - On Source maps, the game skips over groups of visibility checks that larger sections of the map have already passed.
