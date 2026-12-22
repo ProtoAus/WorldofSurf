@@ -2868,6 +2868,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 			// Reads two cvars the hl2 plugin writes at map load, and self-limits to
 			// the first twenty seconds of a map -- see the essay above it.
 			Gfx_DrawMissing(scr);
+			AN_SpawnDraw(scr);          // P2627: the weapon or body you took out has no model
 		}
 		HC_End(1);
 

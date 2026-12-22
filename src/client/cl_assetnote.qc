@@ -437,6 +437,78 @@ void(vector scr) Gfx_DrawMissing =
 	AN_DrawRow(scr, 0, min(1, (20 - age) / 3));
 };
 
+// P2627: taking out a knife or gun, or the game picking your body, whose model is missing says so in red, top
+// left, for 8 s without TAB. One check per change, repeated while its game's mount is still pending (up to 6 s).
+float an_sp_w, an_sp_body, an_sp_at, an_sp_until, an_sp_tries, an_sp_bodynow, an_sp_shownat;
+string an_sp_row;
+
+void() AN_SpawnCheck =
+{
+	local float i, st, first;
+	local string s, game;
+
+	AN_Clear();
+	if (an_sp_w == FS_WEAPON_KNIFE) AN_Knife(KCAT_LocalKnife(), "");
+	if (an_sp_w == FS_WEAPON_USP) AN_Gun(FS_WEAPON_USP, "USP", "USP-S");
+	if (an_sp_w == FS_WEAPON_SCOUT) AN_Gun(FS_WEAPON_SCOUT, "Scout", "SSG 08");
+	if (an_sp_w == FS_WEAPON_GLOCK) AN_Gun(FS_WEAPON_GLOCK, "Glock-18", "Glock-18 (CS:GO)");
+	first = an_n;
+	if (an_sp_bodynow) AN_Body();
+	s = "";
+	for (i = 0; i < an_n; i++)
+	{
+		st = an_state[i];
+		if (i >= first && strncmp(an_what[i], "your player body", 16)) continue;     // only your own body
+		if (st == AN_PENDING && an_sp_tries < 6) { an_sp_at = cltime + 1; an_sp_tries++; an_next = 0; return; }
+		if (st < AN_NOGAME || st > AN_FAILED || s != "") continue;
+		game = an_what[i];
+		if (!strncmp(game, "your ", 5)) game = substring(game, 5, -1);
+		if (st == AN_FAILED) s = sprintf("Your %s did not load (%s)", game, AN_Label(i, 1));
+		else s = sprintf("Your %s needs %s, which is %s", game, an_game[i], (st == AN_NOGAME) ? "not installed" : "not loaded");
+		game = an_note[i];
+		if (strstrofs(game, ";", 0) > 0) game = substring(game, 0, strstrofs(game, ";", 0));
+		if (strcmp(game, "") && strcmp(game, "not drawn")) s = strcat(s, ": ", game);
+	}
+	// Quake chosen and its rig absent: QP_Refresh falls back to Ragdoll Man, which AN_Body lists as loaded.
+	if (s == "" && an_sp_bodynow && qp_checked == 1 && qp_ragman && !qp_house)
+		s = sprintf("Your Quake player body needs %s from Steam: Ragdoll Man shown", AN_QUAKE);
+	an_sp_at = 0;
+	an_sp_bodynow = FALSE;
+	an_next = 0;                // TAB's list rebuilds from its own refresh
+	if (s == "") return;
+	if (an_sp_row != "")
+	{
+		if (!strcmp(an_sp_row, s) && cltime - an_sp_shownat < 60) return;
+		strunzone(an_sp_row);
+	}
+	an_sp_row = strzone(s);
+	an_sp_shownat = cltime;
+	an_sp_until = cltime + 8;
+	print(sprintf("^1%s^7\n", s));
+};
+
+void(vector scr) AN_SpawnDraw =
+{
+	local float w, body, sz, a;
+	local vector pos;
+
+	w = 0;
+	if (LT_StatsAreMine() && !isdemo() && cvar("cl_viewweapon") > 0) w = getstatf(STAT_ACTIVEWEAPON);
+	if (w != FS_WEAPON_KNIFE && w != FS_WEAPON_USP && w != FS_WEAPON_SCOUT && w != FS_WEAPON_GLOCK) w = 0;
+	if (w != an_sp_w) { an_sp_w = w; an_sp_tries = 0; an_sp_at = w ? cltime + 1.5 : 0; }
+	body = cvar("cl_ragdoll_player") * 4 + (qp_checked != 0) * 2 + (qp_house != 0);
+	if (body != an_sp_body) { an_sp_body = body; an_sp_bodynow = TRUE; an_sp_tries = 0; an_sp_at = cltime + 1.5; }
+	if (an_sp_at && cltime >= an_sp_at) AN_SpawnCheck();
+	if (cltime >= an_sp_until || an_sp_row == "" || rec_sb_open || sc_held || !cvar("hud_assets")) return;
+	a = min(1, (an_sp_until - cltime) / 1.5);
+	Font_Set(ui_font_ui);
+	sz = Font_Px(max(12, 11 * ui_cv_scale));
+	pos = [ceil(sz * 0.65), ceil(sz * 0.65)];
+	HUD_Text(pos + '1 1 0', an_sp_row, sz, '0 0 0', a * 0.85);
+	HUD_Text(pos, an_sp_row, sz, '1 0.36 0.3', a);
+	Font_Reset();
+};
+
 void(vector scr) AN_Draw =
 {
 	local float lvl;

@@ -21,6 +21,11 @@
 
 ## next
 
+### P2627 A warning when your weapon or player model is missing
+
+- Taking out a knife or gun whose game isn't installed or loaded now shows a red line at the top left for a few seconds, naming the game it needs. Choosing the Quake body without Quake on Steam says so too.
+- Hold TAB for the full list as before. hud_assets 0 turns both off.
+
 ### P2625 Move the F3 report window
 
 - Drag the F3 report window by its title bar to see the game behind it. It opens where you left it; type report resetpos in the console to centre it again.
