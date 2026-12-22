@@ -26,12 +26,13 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="site.css?v=p1820">
 <style>
-.checks section:not([hidden]) {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center;
+.checks section {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
   gap: clamp(28px, 5vw, 64px); padding: 34px 0;
 }
 .checks section + section, .report { border-top: 1px solid var(--line); }
-.checks .intro { margin: 14px 0; }
+.checks .intro { align-items: center; margin: 12px 0; }
+.intro:has(.example[hidden]) { display: block; max-width: 720px; }
 .checks h1 { font-size: clamp(34px, 4.1vw, 48px); line-height: 1.1; }
 .checks h2 { font-size: clamp(22px, 2.2vw, 26px); line-height: 1.25; text-wrap: balance; }
 .checks p { color: #bcbcc2; line-height: 1.55; }
@@ -40,28 +41,32 @@
   margin-bottom: 12px; color: var(--accent); font: 600 13px var(--mono);
   letter-spacing: .1em; text-transform: uppercase;
 }
-.checks .lead { margin: 20px 0 14px; color: var(--text); font-size: 21px; line-height: 1.4; }
+.checks .lead { margin: 20px 0 14px; color: var(--text); font-size: 21px; line-height: 1.4; text-wrap: balance; }
 .checks figure { margin: 0; }
-.checks figcaption, #scale { color: var(--text-2); font-size: 14px; }
-
-/* The pointers line up with the centre 690 x 440 of the original 690 x 860 shot. */
-.shot-frame { position: relative; aspect-ratio: 690 / 440; border-radius: 10px; overflow: hidden; }
-.shot-frame img { width: 100%; height: 100%; object-fit: cover; }
-.shot-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.shot-frame path { fill: none; stroke: white; stroke-width: 2; }
-.shot-frame rect { fill: #080c12; fill-opacity: .9; }
-.shot-frame text { fill: white; font: 600 26px var(--mono); }
-.zones figcaption { margin-top: 8px; }
-.zones b { color: var(--text); font: 14px var(--mono); }
-
-.trace { grid-area: 1 / 1; }
-.trace figcaption, #scale { display: flex; justify-content: space-between; }
-.trace figcaption span:nth-child(2) { text-align: center; }
-.trace figcaption span:last-child { text-align: right; }
-.trace b { display: block; color: var(--text); font: 500 clamp(16px, 5vw, 22px)/1.4 var(--mono); }
-@media (max-width: 380px) { .trace figcaption { font-size: 12px; } }
+.example figcaption, .readings, #scale { display: flex; justify-content: space-between; align-items: center; }
+.example figcaption { font-weight: 600; }
+.example button {
+  cursor: pointer; border: 1px solid var(--accent); border-radius: 22px;
+  background: transparent; color: var(--accent); font: 600 14px var(--sans); padding: 8px 15px;
+}
+.example button:hover { background: var(--accent); color: #000; }
+.example button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+.overhead {
+  position: relative; margin: 14px 0; color: var(--accent); border-radius: 8px;
+  background: linear-gradient(#85caff11 1px, transparent 1px),
+    linear-gradient(90deg, #85caff11 1px, transparent 1px), #081119;
+  background-size: 32px 32px;
+}
+.overhead span { position: absolute; top: 10px; left: 14px; color: #b5c5d4; font-size: 13px; }
+.overhead svg { display: block; width: 100%; }
+.overhead path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.readings { color: var(--text-2); font-size: 14px; }
+.readings span:nth-child(2) { text-align: center; }
+.readings span:last-child { text-align: right; }
+.readings b { display: block; color: var(--text); font: 500 clamp(16px, 5vw, 22px)/1.4 var(--mono); }
+@media (max-width: 380px) { .readings { font-size: 12px; } }
 .plot {
-  position: relative; height: 132px; margin: 12px 0 6px; color: var(--accent);
+  position: relative; height: 90px; margin: 12px 0 6px; color: var(--accent);
   background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 25%;
   border-bottom: 1px solid var(--line);
 }
@@ -79,9 +84,8 @@
 .plot input::-webkit-slider-thumb { appearance: none; width: 20px; height: 100%; }
 .plot input::-moz-range-thumb { width: 20px; height: 100%; border: none; }
 .plot:focus-within { outline: 2px solid var(--accent); outline-offset: 5px; }
-#scale { font-size: 13px; }
+#scale { font-size: 13px; color: var(--text-2); }
 
-.checks .review:not([hidden]) { align-items: start; }
 .verified {
   display: inline-block; vertical-align: .15em; background: var(--accent); color: #041018;
   font: bold .57em/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em;
@@ -93,10 +97,9 @@
   .brand { margin-right: auto; }
   .links { order: 1; flex-basis: 100%; gap: 8px; justify-content: space-between; }
   .checks { max-width: 600px; font-size: 16px; }
-  .checks section:not([hidden]) { grid-template-columns: 1fr; gap: 22px; padding: 26px 0; }
+  .checks section { grid-template-columns: 1fr; gap: 22px; padding: 26px 0; }
   .checks .intro { margin: 0; }
   .checks .lead { font-size: 19px; margin-top: 14px; }
-  .trace { grid-area: auto; }
 }
 </style>
 </head>
@@ -125,37 +128,32 @@
     <div>
       <p class="topic">Anti-cheat</p>
       <h1>How we check a run</h1>
-      <p class="lead">If you barely catch the edge of a ramp, the server has to make that landing too.</p>
-      <p>On ranked runs, the game records your movement inputs and view angles. The server re-simulates the run on the same map build with the same physics settings.</p>
-      <p>It compares your position and velocity with the recording and checks your finish time against the map&rsquo;s timing zones.</p>
+      <p class="lead">The server replays your key presses and turns to see if they produce the same path, speed and finish time.</p>
+      <p>A ranked replay stores your movement inputs and view angles separately from your position and velocity.</p>
+      <p>The server re-simulates the run using those inputs, the same map build, physics settings and timing zones. Then it compares the result with the recording.</p>
+      <p id="example-note" hidden>Watch the turn on <a href="board/#m=surf_utopia">surf_utopia</a>. From 45.60 to 48 seconds, Proto climbs 1,945 units while horizontal speed drops by 24%.</p>
     </div>
-    <figure class="zones">
-      <div class="shot-frame">
-        <img src="shot-rise.webp" width="690" height="860" alt="The clock starts when you leave the green box and stops when you enter the red one.">
-        <svg viewBox="0 0 690 440" aria-hidden="true">
-          <path d="M140 159 L200 105 H275 M178 226 L243 266 H329"/>
-          <rect x="274" y="82" width="252" height="46" rx="4"/>
-          <text x="290" y="113">Leave to start</text>
-          <rect x="328" y="243" width="267" height="46" rx="4"/>
-          <text x="344" y="274">Enter to finish</text>
+    <figure class="example" hidden>
+      <figcaption>
+        <span>Proto &middot; surf_utopia</span>
+        <button type="button" id="play">Play 6 seconds</button>
+      </figcaption>
+      <div class="overhead">
+        <span>Path from above</span>
+        <svg viewBox="0 0 500 215" fill="none" aria-hidden="true">
+          <path id="route" stroke="#507589" stroke-width="2"/>
+          <path id="travelled" stroke="currentColor" stroke-width="3"/>
+          <g id="surfer">
+            <circle r="12" fill="currentColor" fill-opacity=".25"/>
+            <circle r="6" fill="white" stroke="#0c3851" stroke-width="2"/>
+          </g>
         </svg>
       </div>
-      <figcaption>Timing zones on <b>surf_rise</b></figcaption>
-    </figure>
-  </section>
-
-  <section class="example" hidden>
-    <div>
-      <h2>Six seconds on surf_utopia</h2>
-      <p>Drag the dot to 48 seconds. In less than three seconds, Proto climbs 1,945 units while horizontal speed drops by 24%. The server has to reproduce both.</p>
-      <p><a href="board/#m=surf_utopia">Watch ranked runs on this map &rarr;</a></p>
-    </div>
-    <figure class="trace">
-      <figcaption>
+      <div class="readings">
         <span>Run time <b id="clock"></b></span>
         <span>Height change <b id="climb"></b></span>
         <span>Horizontal speed <b id="speed"></b></span>
-      </figcaption>
+      </div>
       <div class="plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <defs>
@@ -199,6 +197,9 @@
   const clock = document.getElementById('clock');
   const climb = document.getElementById('climb');
   const speed = document.getElementById('speed');
+  const surfer = document.getElementById('surfer');
+  const travelled = document.getElementById('travelled');
+  const play = document.getElementById('play');
 
   function draw(run) {
     // Only show the example with the recording described in the text.
@@ -211,6 +212,18 @@
     const dip = times.indexOf(45.6), peak = times.indexOf(48);
     if (heights[peak] - heights[dip] !== 1945 || speeds[dip] !== 3539 || speeds[peak] !== 2685) return;
 
+    // Preserve distances in the overhead view. The height chart uses time instead.
+    const east = run.x.slice(start, end + 1), north = run.y.slice(start, end + 1);
+    const left = Math.min(...east), right = Math.max(...east);
+    const top = Math.max(...north), bottom = Math.min(...north);
+    const scale = Math.min(460 / (right - left), 175 / (top - bottom));
+    const route = times.map((_, i) => {
+      const x = 250 + (east[i] - (left + right) / 2) * scale;
+      const y = 107.5 - (north[i] - (top + bottom) / 2) * scale;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    });
+    document.getElementById('route').setAttribute('d', 'M' + route.join(' '));
+
     const low = Math.min(...heights), high = Math.max(...heights);
     const x = i => 100 * (times[i] - 45) / 6;
     const y = i => 94 - 88 * (heights[i] - low) / (high - low);
@@ -220,6 +233,8 @@
 
     function seek() {
       const i = slider.valueAsNumber;
+      travelled.setAttribute('d', 'M' + route.slice(0, i + 1).join(' '));
+      surfer.setAttribute('transform', `translate(${route[i]})`);
       plot.style.setProperty('--x', x(i) + '%');
       plot.style.setProperty('--y', y(i) + '%');
       const time = times[i].toFixed(2);
@@ -230,10 +245,34 @@
       slider.setAttribute('aria-valuetext', `${time} seconds, ${gain} units of height change ` +
         `since 45.60 seconds, ${speeds[i]} units per second horizontally`);
     }
-    slider.max = times.length - 1;
-    slider.value = dip;
-    slider.addEventListener('input', seek);
+
+    // Playback and manual scrubbing use the same sample in both views.
+    const last = times.length - 1;
+    let frame = null, resumeAt = 0;
+    function pause() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      resumeAt = slider.valueAsNumber === last ? 0 : slider.valueAsNumber;
+      play.textContent = resumeAt ? 'Resume' : 'Play 6 seconds';
+    }
+    play.addEventListener('click', () => {
+      if (frame !== null) { pause(); return; }
+      const began = performance.now();
+      play.textContent = 'Pause';
+      function tick(now) {
+        const elapsed = Math.max(0, now - began);
+        const i = Math.min(last, resumeAt + Math.round(last * elapsed / 6000));
+        if (i !== slider.valueAsNumber) { slider.value = i; seek(); }
+        if (i < last) frame = requestAnimationFrame(tick);
+        else pause();
+      }
+      tick(began);
+    });
+    slider.max = last;
+    slider.value = peak;
+    slider.addEventListener('input', () => { pause(); seek(); });
     seek();
+    document.getElementById('example-note').hidden = false;
     example.hidden = false;
   }
 

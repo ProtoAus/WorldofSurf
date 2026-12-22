@@ -21,9 +21,9 @@
 
 ## next
 
-### P2606 How we check a run
+### P2608 Follow a recorded run
 
-- The Anti-Cheat page shows the timing zones on surf_rise. Drag along six seconds of a real surf_utopia run to see how speed changes with height.
+- Play six seconds of Proto's surf_utopia run on the Anti-Cheat page. Drag along the height graph to see the same moment on the route from above.
 
 ### P2604 Greatriver baseball dispenser
 

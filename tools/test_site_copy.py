@@ -101,14 +101,21 @@ class CopyTests(unittest.TestCase):
     def test_anti_example_matches_public_recording(self):
         # A different homepage run must not silently retire the example or its claim.
         page = source(ANTI)
-        self.assertIn('src="shot-rise.webp"', page)
+        self.assertNotIn('shot-rise.webp', page)
+        self.assertIn('Path from above', page)
         self.assertIn('hero-run.json', page)
         run = json.loads(source('src/release/site/hero-run.json'))
         self.assertEqual((run['map'], run['name'], run['rid']), ('surf_utopia', 'Proto', 62))
         self.assertIn('board/#m=' + run['map'], page)
         a, b = run['t'].index(45.6), run['t'].index(48)
-        self.assertLess(run['t'].index(45), a)
-        self.assertGreater(run['t'].index(51), b)
+        start, end = run['t'].index(45), run['t'].index(51)
+        self.assertLess(start, a)
+        self.assertGreater(end, b)
+        # Both views advance by one recorded sample per slider step.
+        for key in ('x', 'y', 'z', 's'):
+            self.assertEqual(len(run[key]), len(run['t']))
+        for i in range(start, end + 1):
+            self.assertAlmostEqual(run['t'][i], 45 + 6 * (i - start) / (end - start))
         gain = run['z'][b] - run['z'][a]
         loss = round(100 * (1 - run['s'][b] / run['s'][a]))
         self.assertIn(f'{gain:,} units', page)
