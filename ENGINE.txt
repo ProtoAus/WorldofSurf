@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2636: the Santa hat swept as one surface (tools/santa_hat.py: rings square to its bent path, the cone on from the brim's top ring, no inner caps); santa.iqm regenerated, santa.png unchanged (game asset for the client release; no engine pin, protocol or qcbuild change).
 # P2632: Battle/Bomb Surf: spectators get the watched dizzy camera/birds, a lone knockout its own crash camera, orange/blue two-tone sides + an MLS_ADDLIGHT floor (Orange names), feet stand on grates/clips, the bomb bounces off walls and a fast closer gets latch grace (client agrees), first-person gloves and a third-person ball hand with a toss (server and client QC; no engine pin, protocol or qcbuild change).
 # P2630: one map thumbnail set, BC1 DDS pages gfx/mapthumbs/hd<N>.dds; the 128x72 PNG atlas and hd<N>.jpg no longer ship or load (menu + client QC, tools/mapthumbs.py, release ship set; client release + regenerated data, no engine pin, protocol or qcbuild change).
 # P2629: Story chapter 1 shows the stick and bat it grants, not the Red can (menu QC only; no engine pin, protocol or qcbuild change).

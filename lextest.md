@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2636 — Santa hat edge (next client)
+
+- Christmas mode, third person on a bright map, wearing the Santa hat: move and turn so the hat crosses the light. Is the flickering line at the top gone, and along the brim? Pull the camera in until the hat fades: any lines through it? Does it still look like the same hat?
+
 ## P2632 — spectating, colours, bomb bounces, hands (next lobby update)
 
 - Spectate someone in first person while they get dizzy. Does your view spin, and do you hear the birds? Get blown up alone in Bomb Surf: do you see your ragdoll?

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2636 Santa hat without the flickering line
+
+- The Santa hat is rebuilt so no line flickers along its top or where the red meets the white brim, also when it fades close to the camera. Same hat, a slightly rounder top.
+
 ### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
 
 - Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.
