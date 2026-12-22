@@ -10,6 +10,10 @@ Choose **Trick Surf** and join a lobby running Christmas Jungle, Appreciation or
 - `!fav` toggles the current route (`!fav 14039` also works); `!pb` reports finishes, fastest time and best horizontal exit speed. Warm-ups have their own recordings but do not count towards catalogue progress. Progress is shared by every lobby on the host for a verified account (P2618; before that it was per lobby port, and an older port's file is still read until the shared one exists), or local to the listen server. Guests get session progress. A damaged save isn't treated as a blank file to overwrite.
 - Messages appear in a strip under the trick panel for a few seconds, with a copy in the console. None go to chat.
 
+## Changing the map (P2638)
+
+`!maps`, `!map`, `.map`, `/map` or plain `map` / `maps` opens a menu on the left in any mode, starting with this map's own kind (here: the Trick Surf maps). `maps surf`, `bhop`, `ahop`, `trick`, `all`, `t1`-`t10` or part of a name filter it; a full name picks it. Alone the map changes in 3 seconds; with others it is a 15 second vote. Lobbies that run a single map (Battle Surf, Bomb Surf) refuse. Code: `sv_mapmenu.qc`, `cl_mapmenu.qc`; the vote is `VOTE_MAP` in `sv_vote.qc`.
+
 ## Tab overview (P2618)
 
 Holding **Tab** on a Trick Surf map shows the Trick Surf overview instead of the race leaderboard; right click for the mouse.

@@ -408,6 +408,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 {
 	Tour_Init();
 	TrickUI_Init();
+	MapMenu_Init();                 // P2638
 	Battle_Init();                  // P2467
 	HB_Init();                      // P2495
 	SaveEvent_Init();
@@ -1945,6 +1946,9 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		if (!strcmp(getkeybind(scanx), "+showscores"))
 			return FALSE;
 		if (evtype == IE_KEYDOWN)
+		if (MapMenu_Key(scanx))         // P2638: shut while a vote's box is up
+			return TRUE;
+		if (evtype == IE_KEYDOWN)
 		if (Vote_Key(scanx))
 			return TRUE;
 		if (evtype == IE_KEYDOWN)
@@ -2023,6 +2027,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		// ESC puts the inspector overlay away; its toggle is the ent_cursor bind
 		// (Patch 809).  After the card, which keeps ESC while one is up.
 		if (Ev_PassiveKey(scanx))
+			return TRUE;
+		if (MapMenu_Key(scanx))         // P2638: the same place and digits as the vote box, never both
 			return TRUE;
 		if (Vote_Key(scanx))            // Patch 372: drawn over the save-lock menu, so asked first
 			return TRUE;
@@ -2863,6 +2869,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		if (!Tour_CentreBusy(scr)) MapMsg_Draw(scr); // Patch 870: game_text and env_hudhint; P1672: not under the tournament's
 		SaveLoc_Draw(scr);
 		Vote_Draw(scr);                 // Patch 372: over saveloc and the chatbox
+		MapMenu_Draw(scr);              // P2638
 		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
 		if ((trui_state || trui_note != "" || TrickUI_Live()) && notmenu && !cleanview && !worldonly && !hud_external_view) TrickUI_Hud(scr);   // P2618: also the idle card
 		Battle_Hud(scr);                // P2467
@@ -3011,6 +3018,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	cl_input_real = FALSE;
 	cmdargc = tokenize(cmd);
 	if (TrickUI_Command(cmdargc)) return TRUE;
+	if (MapMenu_Command(cmdargc)) return TRUE;
 	if (!strcmp(argv(0), "lightingorigin_info")) { LO_Info(); return TRUE; }
 	if (Xmas_ConsoleCommand(cmd)) return TRUE;  // P2287
 	if (VRec_ConsoleCommand()) return TRUE;     // P1747

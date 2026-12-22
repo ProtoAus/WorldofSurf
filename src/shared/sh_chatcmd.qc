@@ -33,6 +33,12 @@ float(string t) ChatCmd_Bare =
 	if (strstrofs(" bat stick lance gun ", strcat(" ", w, " "), 0) >= 0) return tail == "";
 	if (!ChatCmd_ServerWord(w)) return FALSE;
 	if (w == "nominate" || w == "spec") return TRUE;     // not "time": "time flies" is said; "!time name" still looks up
+	// P2638: "map" and "maps" open the map menu. "maps lux" searches, "maps are cool" and "map pls" are
+	// chat: one word after "maps"; after "map" it must be a filter or look like a map's name.
+	if ((w == "maps" || w == "map") && strstrofs(tail, " ", 0) >= 0) return FALSE;
+	if (w == "maps") return TRUE;
+	if (w == "map")
+		return tail == "" || strstrofs(tail, "_", 0) >= 0 || strstrofs(" surf bhop ahop trick tricks all t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 ", strcat(" ", tail, " "), 0) >= 0;
 	if (w == "setstart") return tail == "" || tail == "set" || tail == "clear" || tail == "status";
 	if (w == "trick" && tail == "off") return TRUE;
 	if (w == "tricks" || w == "route") return digits;
@@ -82,7 +88,7 @@ float(string w) ChatCmd_ServerWord =
 {
 	if (w == "" || strstrofs(w, " ", 0) >= 0) return FALSE;
 	return strstrofs(" m s b r ready unready play watch spec time hide show resume discard portalgun portalgun2"
-	                 " rtv extend nominate timeleft nextmap startpos startmark setstart drop ", strcat(" ", w, " "), 0) >= 0
+	                 " rtv extend nominate map maps timeleft nextmap startpos startmark setstart drop ", strcat(" ", w, " "), 0) >= 0
 	       || (strlen(serverkey("fs_tricks")) && strstrofs(" tricks trick trickhelp route fav random fish pb tline tghost twatch ttop ", strcat(" ", w, " "), 0) >= 0)
 	       || (strstrofs(" red blue auto team teams spectate ", strcat(" ", w, " "), 0) >= 0 && strlen(serverkey("battle")));     // P2467: Battle_Say's, on a battle map
 };

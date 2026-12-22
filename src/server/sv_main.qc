@@ -382,6 +382,7 @@ void() StartFrame =
 	*/
 	Lobby_Cycle();
 	Vote_Frame();                   // Patch 372: reads the deadline just set; publishes last
+	Maps_Frame();                   // P2638: !maps' list, a slice a frame while it is built
 	LobbyMode_Tick();               // P1903: a warned switch; after Vote_Frame, so a vote this frame opened cancels it
 	sv_plok = sv_acok = FALSE;
 };

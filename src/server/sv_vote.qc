@@ -40,6 +40,7 @@ float  vote_id, vote_end, vote_n, vote_optx, vote_cool, vote_extn, vote_rtvgo;
 float  vote_nomseqn, vote_pubat, vote_dirty;
 string vote_opt[VOTE_MAX];      // zoned map names; the Extend row has none
 float  vote_cnt[VOTE_MAX];
+string vote_mapwant;            // P2638: VOTE_MAP's map (zoned)
 
 float vote_cvreg;
 void() Vote_Cvars =
@@ -244,6 +245,8 @@ string(float i) Vote_Label =
 	local float k;
 	if (lobby_vt_kind == VOTE_EXTEND)
 		return (i == 0) ? "Yes" : "No";
+	if (lobby_vt_kind == VOTE_MAP)
+		return strcat(i ? "Stay on " : "Change to ", i ? mapname : vote_mapwant);
 	if (i + 1 == vote_optx)
 		return sprintf("Extend +%g min", Vote_Step() / 60);
 	if (strlen(Trick_Pin(vote_opt[i]))) return strcat("Trick Surf: ", vote_opt[i]);
@@ -339,21 +342,23 @@ void(string m) Vote_Decide =
 	vote_dirty = TRUE;
 };
 
-void() Vote_Force =
+// P2638: `secs` of notice: ten after !rtv, five after a !maps vote, three for a player alone.
+void(float secs) Vote_ForceIn =
 {
 	local string nxt;
 
-	lobby_vt_force = time + 10;
+	lobby_vt_force = time + secs;
 	Vote_RtvClear();
 	vote_dirty = TRUE;
 	nxt = Lobby_NextMap();
 	if (time - lobby_cyc_runseen < 2)
-		bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in ten seconds -- runs still going are "
-		       "paused; !resume on %s continues them\n", nxt, mapname));
+		bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in %g seconds -- runs still going are "
+		       "paused; !resume on %s continues them\n", nxt, secs, mapname));
 	else
-		bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in ten seconds\n", nxt));
+		bprint(PRINT_CHAT, sprintf("^3lobby:^7 %s in %g seconds\n", nxt, secs));
 	print(sprintf("vote: forced change to %s\n", nxt));
 };
+void() Vote_Force = { Vote_ForceIn(10); };
 
 /*
   An extension moves the deadline and widens Lobby_Cycle's pull-in cap by the
@@ -387,9 +392,9 @@ void(float kind, entity caller) Vote_Open =
 	local string ln;
 
 	Vote_ClearOpts();
-	t = Vote_Time();
+	t = (kind == VOTE_MAP) ? 15 : Vote_Time();
 	n = 2;
-	if (kind != VOTE_EXTEND)
+	if (kind != VOTE_EXTEND && kind != VOTE_MAP)
 	{
 		n = Vote_BuildMaps(bound(1, cvar("lobby_vote_maps"), VOTE_MAX - 1));
 		if (kind == VOTE_EMAP)
@@ -444,6 +449,9 @@ void(float kind, entity caller) Vote_Open =
 	if (kind == VOTE_EXTEND)
 		bprint(PRINT_CHAT, sprintf("^5vote:^7 %s asks for %g more minutes on %s -- "
 		       "1 yes, 2 no (%g s)\n", Lobby_ChatName(caller), Vote_Step() / 60, mapname, t));
+	else if (kind == VOTE_MAP)
+		bprint(PRINT_CHAT, sprintf("^5vote:^7 %s wants %s -- 1 change, 2 stay (%g s)\n",
+		       Lobby_ChatName(caller), vote_mapwant, t));
 	else if (kind == VOTE_RTV)
 		bprint(PRINT_CHAT, sprintf("^5vote:^7 rock the vote passed -- pick the next map, "
 		       "keys 1-%g (%g s)\n", n, t));
@@ -485,6 +493,18 @@ void() Vote_Close =
 			Vote_Extend(res);
 		else
 			bprint(PRINT_CHAT, sprintf("^5vote:^7 no extension (%s)\n", res));
+	}
+	else if (k == VOTE_MAP)
+	{
+		res = sprintf("%g to change, %g to stay", vote_cnt[0], vote_cnt[1]);
+		if (vote_cnt[0] > vote_cnt[1])
+		{
+			bprint(PRINT_CHAT, sprintf("^5vote:^7 %s it is (%s)\n", vote_mapwant, res));
+			Vote_Decide(vote_mapwant);
+			Vote_ForceIn(5);
+		}
+		else
+			bprint(PRINT_CHAT, sprintf("^5vote:^7 staying on %s (%s)\n", mapname, res));
 	}
 	else if (best && best == vote_optx)
 		Vote_Extend(sprintf("%g of %g votes", bestc, total));
@@ -646,7 +666,7 @@ void() Vote_Frame =
 	{
 		c = Vote_Tally();
 		// Map picks can change until the displayed deadline, even for the last voter.
-		if (time >= vote_end || live < 1 || (lobby_vt_kind == VOTE_EXTEND && c >= live))
+		if (time >= vote_end || live < 1 || ((lobby_vt_kind == VOTE_EXTEND || lobby_vt_kind == VOTE_MAP) && c >= live))
 			Vote_Close();
 	}
 

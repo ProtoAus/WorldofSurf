@@ -1066,6 +1066,7 @@ float(float seq) FS_SaveOpTag = { return seq - 16000000 * floor(seq / 16000000) 
 #define VOTE_EMAP       1       // the end-of-map vote: maps, plus Extend while it may
 #define VOTE_EXTEND     2       // !extend: Yes / No
 #define VOTE_RTV        3       // after !rtv: maps only, and the change comes at once
+#define VOTE_MAP        4       // P2638: !maps' pick with others here: Change to X / Stay, 15 s
 
 /*
   WR_STORED IS NOT A ROUNDING OF WR_FAILED, and the difference is the whole

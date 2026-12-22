@@ -91,14 +91,14 @@ float() Vote_Capturing =
 // until the player explicitly asks to change their vote.
 float() Vote_CanChange =
 {
-	return vt_pick && !vt_rearm && (vt_kind == VOTE_RTV || vt_kind == VOTE_EMAP) && Vote_Ready();
+	return vt_pick && !vt_rearm && (vt_kind == VOTE_RTV || vt_kind == VOTE_EMAP || vt_kind == VOTE_MAP) && Vote_Ready();
 };
 
 string() Vote_Title =
 {
 	if (vt_kind == VOTE_EXTEND)
 		return "Vote: extend this map?";
-	if (vt_kind == VOTE_RTV)
+	if (vt_kind == VOTE_RTV || vt_kind == VOTE_MAP)
 		return "Vote: change map";
 	return "Vote: next map";
 };

@@ -497,6 +497,7 @@ void() ClientDisconnect =
 	// timer's teardown is the part that must not be skipped if this throws.
 	Lobby_ClientDisconnect(self);
 	Vote_ClientDisconnect(self);
+	Maps_Forget(self);
 	Share_Disconnect(self);             // Patch 777: links, offers and streams to or from this slot
 	Look_SVFlush(self);                 // P1616: while *ahash still names the account
 	Tour_Disconnected(self);
@@ -2977,6 +2978,8 @@ void(string cmd) SV_ParseClientCommand =
 		// Patch 372: !rtv !extend !nominate !timeleft !nextmap (sv_vote.qc).
 		if (Vote_Say(self, w, tail, 2, cmdargc))
 			return;
+		if (Maps_Say(self, w, tail))            // P2638: !maps, !map
+			return;
 	}
 
 	/*
@@ -3024,6 +3027,8 @@ void(string cmd) SV_ParseClientCommand =
 	if (c == "ms_discard")   { SV_MsDiscardCmd(self); return; }
 
 	// Patch 372: vote_cast (the vote box) and the chat commands' twins.
+	if (Maps_Command(self, c, cmdargc))
+		return;
 	if (Vote_Command(self, c, cmdargc))
 		return;
 

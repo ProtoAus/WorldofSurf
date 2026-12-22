@@ -47,6 +47,11 @@
 - Weapon animations run on your own frame clock, so they no longer stutter when packets arrive unevenly, and a model's moves fade into each other the way they do in CS:S and CS:GO instead of snapping.
 - Idle animations no longer stop for a frame each time round (the CS:S Glock's did a tenth of the time), and drawing a CS:GO knife or switching weapons no longer stalls while the weapon sound lists are read.
 
+### P2638 Change the map from chat
+
+- Type !maps, !map, .map, /map or just map for a list of maps on the left. Press 1-7 to pick, 8 and 9 for more, 0 to close. On your own the map changes in 3 seconds. With others there, everyone gets a 15 second vote.
+- It starts with maps of the kind you are on. Try maps surf, maps bhop, maps trick, maps t3, maps all or part of a name, like maps kitsune. A full name, like map surf_kitsune, picks it straight away.
+
 ### P2637 Smoother first trip through bhop_canals
 
 - Vulkan now prepares fading and scrolling textures, glows and lines in water views before you reach them. OpenGL also prepares a prop shader used near the finish.

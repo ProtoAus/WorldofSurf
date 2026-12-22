@@ -4,6 +4,11 @@
 
 - With TF2 installed: `cl_rocket_style 2`, take the launcher. Does it look and sound like TF2's (launcher, its draw and fire animations, the rocket, its smoke trail, the wall and mid-air explosions)? Does anything look wrong or too big next to TF2 itself? Without TF2 it should keep showing Quake.
 
+## P2638 — !maps (next lobby update)
+
+- On lobby #10, alone, type `map` and press a number. Does it change after about 3 seconds? Try `maps t3`, `maps bhop` and part of a name.
+- With a friend there: does the friend get the 15 second box, and do the number keys vote for both of you without loading a save? Tie: it should stay.
+
 ## P2631 — Trick Surf: runs to watch, ghost, panel (next lobby update)
 
 - Finish a trick, retry with the ghost on (`!tghost pb`). Is the ghost smooth now, and does its body run, jump and land like you did? (Your older recordings stay choppy until you beat them.)
