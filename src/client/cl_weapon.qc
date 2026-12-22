@@ -31,7 +31,7 @@ void() WP_FireClear;
 #define WP_FQ 8
 float wp_fqn, wp_fqkind[WP_FQ];                                     // decided, not drawn yet
 float wp_fpn, wp_fpat[WP_FQ], wp_fpkind[WP_FQ], wp_fpaux[WP_FQ];    // drawn, not echoed yet
-float wp_fpvm, wp_fplive, wp_fpanimat, wp_fpframew;
+float wp_fpvm, wp_fplive, wp_fpanimat, wp_fpframew;     // wp_fplive: clientcommandframe when WP_FireFrame last ran
 float wp_fpw, wp_fplastshot, wp_fplastalt, wp_fpnext, wp_fpmode;
 float wp_fpshots, wp_fpechoes, wp_fptaken, wp_fpserver;             // weapon_info, test arms
 void() WP_SoundIndexStep;
@@ -2406,7 +2406,7 @@ void(float w, float seq, float legacy) WP_FireFrame =
 		wp_fpvm = vm_serial;
 		wp_fpframew = w;
 	}
-	wp_fplive = cltime;
+	wp_fplive = clientcommandframe;
 	if (seq != wp_sequence)
 	{
 		d = (floor(seq / 8) - floor(wp_sequence / 8) + 32) % 32;
@@ -2505,7 +2505,9 @@ void() WP_FireInputFrame =
 	if (kind < 0) return;
 	wp_fpnext = cltime + WP_FireDelay(w, kind);
 	if (!cvar("cl_predict_fire") || isdemo() || Spec_Active() || VM_IsMirroring()) return;
-	if (cltime - wp_fplive < 0.25 && wp_ready && wp_weapon == w && wp_fpn + wp_fqn < WP_FQ)
+	// WP_FireFrame ran for the last command or two, whatever the frame rate (a 0.25 s cltime test lost a 10 fps
+	// client's shots whenever one of its frames ran long)
+	if (clientcommandframe - wp_fplive <= 2 && wp_ready && wp_weapon == w && wp_fpn + wp_fqn < WP_FQ)
 	{
 		wp_fqkind[wp_fqn] = kind;
 		wp_fqn += 1;
