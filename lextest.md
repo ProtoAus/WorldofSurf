@@ -4,6 +4,11 @@
 
 - With TF2 installed: `cl_rocket_style 2`, take the launcher. Does it look and sound like TF2's (launcher, its draw and fire animations, the rocket, its smoke trail, the wall and mid-air explosions)? Does anything look wrong or too big next to TF2 itself? Without TF2 it should keep showing Quake.
 
+## P2642 — missing floors (next client release)
+
+- Christmas Jungle, your saves 8 and 10: is the snowy floor there? Save 9 faces a wall whose own texture is plain white neon, so it stays white; does CS:S show it differently? Any other surface still missing there?
+- surf_presmon_fix and surf_antagonist2 had the most hidden ground: does anything look wrong now that it shows?
+
 ## P2638 — !maps (next lobby update)
 
 - On lobby #10, alone, type `map` and press a number. Does it change after about 3 seconds? Try `maps t3`, `maps bhop` and part of a name.

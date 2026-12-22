@@ -30,6 +30,10 @@
 
 - The client no longer copies an entire model for each small piece of its collision mesh. This helps both renderers on maps like bhop_canals. Vulkan also prepares fogged decals before you reach them, even if you skip ahead in a replay.
 
+### P2642 Missing floors on Christmas Jungle and other maps
+
+- Some flat ground, like the snowy floors on surf_trick_xmasjungle_b16_v4, was never drawn and you could see the sky through it. It shows now. At least 12 other maps had pieces like this, surf_presmon_fix and surf_antagonist2 the most.
+
 ### P2641 Rocket launcher as a gift
 
 - The rocket launcher is an inventory item admins can give from the admin panel. Once you have it, pick it in Inventory or type rocket in a lobby.
