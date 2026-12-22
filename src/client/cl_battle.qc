@@ -41,6 +41,7 @@ string btl_catchsnd, btl_grabsnd, btl_ballmdl;
 vector btl_eye, btl_eyef, btl_eyer, btl_eyeu;
 entity btl_birdent[QP_NET_SLOTS];
 float btl_birdend[QP_NET_SLOTS];
+float btl_birdlive;             // P2594: a slot still needs follow, cut or expiry after Battle ends
 
 void() Battle_Init =
 {
@@ -1138,11 +1139,19 @@ void(entity e, float slot0) Battle_BodyFx =
 // unplaced; cut if the dizzy ends early (a knockout, the round). Silent on an install without the wav.
 void() Battle_Birds =
 {
-	local float s, dz, t;
+	local float s, dz, t, audible, left;
 	local entity e, b;
+	audible = (btl_on && btl_birdsnd != "");
+	if (!audible && !btl_birdlive) return;
+	btl_birdlive = FALSE;
 	for (s = 0; s < QP_NET_SLOTS; s += 1)
 	{
-		dz = (btl_on && btl_birdsnd != "" && !Battle_OutOf(s) && Battle_DizzyLeft(s) > 0) ? time + Battle_DizzyLeft(s) : 0;
+		dz = 0;
+		if (audible) if (!Battle_OutOf(s))
+		{
+			left = Battle_DizzyLeft(s);
+			if (left > 0) dz = time + left;
+		}
 		e = btl_birdent[s];
 		if (dz > time && btl_birdend[s] > time && fabs(dz - btl_birdend[s]) < 0.75) btl_birdend[s] = dz;     // P2539: *bdz after the early word
 		if (dz > time && dz != btl_birdend[s])
@@ -1168,6 +1177,7 @@ void() Battle_Birds =
 			continue;
 		}
 		if (time > btl_birdend[s] + 0.5) { btl_birdend[s] = 0; continue; }
+		btl_birdlive = TRUE;
 		if (s != player_localnum) { b = Body_Find(s); if (b) setorigin(e, b.origin + '0 0 12'); }
 	}
 };

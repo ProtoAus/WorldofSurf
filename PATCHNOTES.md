@@ -21,6 +21,10 @@
 
 ## next
 
+### P2594 Less work outside Battle Surf
+
+- The game no longer checks every player for Battle Surf's dizzy sound each frame when the mode is off and no sounds are finishing.
+
 ### P2593 Greatriver's jail door in Battle and Bomb Surf
 
 - On surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf, the door of the first jail cell is gone, so that cell is always open. Normal surf on the map is unchanged.

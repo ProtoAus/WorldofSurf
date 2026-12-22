@@ -1209,7 +1209,8 @@ commit   53492f9d92a4f3eab4e7292598c2a3c014a19cbf
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2589
-patch    2590
+patch    2594
+# P2594: skip idle Battle sound checks (client QC only, no engine pin, protocol or qcbuild change).
 # P2590: skip cleared frustum bits during Source traversal (HL2 client plugin). No qcbuild change.
 # P2589 landed after P2590: optional local OpenGL ray-traced reflections for replay footage. Keep patch high-water and qcbuild.
 # P2588: stage and bonus wheel (client and menu QC, key defaults). No engine pin, protocol or qcbuild change.
