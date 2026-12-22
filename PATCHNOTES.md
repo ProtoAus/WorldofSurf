@@ -21,6 +21,10 @@
 
 ## next
 
+### P2584 Less CPU work on maps with water and 3D skies
+
+- The game now reuses visibility checks when switching between the main view, sky and water. This improves frame rates on maps such as surf_undergrowth.
+
 ### P2583 Mist and overlapping glass on Vulkan
 
 - The mist at the foot of the waterfalls on surf_fairy is visible again. Overlapping glass panes now show the same layers as OpenGL instead of cutting each other off.
