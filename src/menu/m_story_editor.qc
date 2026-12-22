@@ -611,7 +611,7 @@ void(float w) Ste_GateForm =
 	if (reward)
 	{
 		Unl_Icon(reward, '0 166 0', 44, Unl_Tint(reward, 0));
-		line = reward == CAN_RED ? "Starter item" : reward == 13 ? "First Events medal" : "Chapter reward";
+		line = reward == BASEBALL_BAT ? "First Story medal, with the wooden stick" : reward == 13 ? "First Events medal" : "Chapter reward";
 		Ste_Line('56 166 0', w - 56, line, COL_DIM);
 		Ste_Line('56 189 0', w - 56, Unl_Name(reward), COL_TEXT);
 	}

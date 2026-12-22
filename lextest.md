@@ -11568,3 +11568,7 @@ acceptance. Report the door/route and whether standing or ducked if it feels wro
 
 - On a lobby with the bat: start a run (leave the start) and click: the bat swings and your time keeps running.
 - With a friend: they start a run, you swing at them: no hit, no ragdoll for them. They load a save (run turns practice) or noclip, you swing again: they are hit.
+
+## P2629 Story chapter 1 reward (22 Dec 2026)
+
+- Open STORY: chapter 1's row shows a bat icon and "Stick and bat on first medal" (it showed the red can). Chapters 2-9 still show their cans.

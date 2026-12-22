@@ -21,6 +21,10 @@
 
 ## next
 
+### P2629 Story chapter 1 shows its real reward
+
+- Story's first chapter showed the red spray can, which everyone already has. It now shows the wooden stick and baseball bat it actually gives with your first medal. The other chapters' spray cans were already right.
+
 ### P2628 Profiles show main and bonus times first
 
 - A player's profile now lists only main and bonus completions by default. Flip the switch above the list to With stages to see every stage time too; your choice is remembered.

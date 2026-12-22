@@ -1229,6 +1229,7 @@ void(vector pos, float w) Sty_Hero =
 // Same fixed milestones as inventory.chapter_rewards. Red is the starter can.
 float(float L, float j) Sty_Reward =
 {
+	if (!strcmp(sty_lid[L], "story") && !j) return BASEBALL_BAT;     // P2629: surfd inventory.py STORY[1] is stick + bat, not Red (everyone's)
 	if (!strcmp(sty_lid[L], "story") && CAN_RED + j <= CAN_RAINBOW) return CAN_RED + j;
 	if (!strcmp(sty_lid[L], "events") && j < 4) return 13 + j;
 	return 0;
@@ -1272,6 +1273,7 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 		if (title != "") title = strcat(title, "  /  ");
 		if (reward == BETA_HOUSE) title = strcat(title, Unl_Name(reward));
 		else if (reward == 13) title = strcat(title, "Mint on first medal");
+		else if (reward == BASEBALL_BAT) title = strcat(title, "Stick and bat on first medal");
 		else title = strcat(title, Unl_ColourName(reward));
 	}
 	if (rightedge > rp_x + m + 48)
