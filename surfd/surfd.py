@@ -7582,7 +7582,7 @@ def _story_calc(db, lists, now):
         for c in L["chapters"]:
             bars.append(0 if not bars else c["unlock"] if c["unlock"] is not None
                         else -(-avail * L["pct"] // 100))
-            need.append([])             # P2647: the levels a chapter's spray can asks a medal on
+            need.append([])             # P2647: the levels a chapter's reward asks a medal on
             for lv in c["levels"]:
                 timed = bool(lv["map"]) and lv["map"] in zoned
                 if timed and lv.get("course") == "zones":

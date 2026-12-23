@@ -58,9 +58,9 @@ are counts against the authored slots, not new target quotas.
   always open. **Automatic** (blank) uses the ladder percentage of earlier
   available trophies, rounded up. A manual zero is not automatic. The item shown
   is a preview of the existing reward schedule, not a way to assign inventory.
-  A spray can asks for a medal on every listed level its chapter offers (P2647),
-  so adding a map raises the bar for players who do not have the can yet; an
-  earned can is kept. Beta House comes when its chapter opens.
+  A spray can or Beta House asks for a medal on every listed level its chapter
+  offers (P2647), so adding a map raises the bar for players who do not have it
+  yet; an earned one is kept.
 - **Bulk rules** changes one medal on every listed map of this chapter, leaving
   hidden maps and the unlock alone. Blank clears the medal; `soon` reserves it
   without awarding it. **Map** edits just the selected course.

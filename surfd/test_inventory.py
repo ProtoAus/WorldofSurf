@@ -577,10 +577,10 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(rewards('story', [(0, 1, 9)], 2, [[0], []]), gear)
         self.assertEqual(rewards('events', [(0, 3, 9)], 1, [[0, 1]]), [])
         self.assertEqual(rewards('events', [(0, 3, 9), (1, 3, 9)], 1, [[0, 1]]), [13])
-        # Beta House is a model, not a can: chapter 8 opening still brings it, with none of its levels played.
-        eight = [[n] for n in range(8)]
-        self.assertIn(I.HOUSE, rewards('story', [(0, 4, 9)], 8, eight))
-        self.assertNotIn(I.HOUSE, rewards('story', [(7, 1, 9)], 7, eight))
+        # Beta House, a model, goes by the same rule: chapter 8 open is not enough, a medal on each level is.
+        eight = [[n] for n in range(7)] + [[7, 8]]
+        self.assertNotIn(I.HOUSE, rewards('story', [(0, 4, 9), (7, 1, 9)], 8, eight))
+        self.assertIn(I.HOUSE, rewards('story', [(7, 1, 9), (8, 1, 9)], 1, eight))
 
     def test_p2647_a_can_already_held_is_kept(self):
         sid = IDS[0]
