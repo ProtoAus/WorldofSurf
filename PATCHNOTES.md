@@ -28,6 +28,9 @@
 - A link in the console only types a command for you when the game itself made that link. Links from servers and other players no longer do.
 - Servers can only send you game files such as maps, models, sounds and textures, and only you can switch graphics presets or change private settings.
 - Our lobbies cope better with broken or oversized messages, so one bad connection no longer slows down or stops a lobby for everyone.
+- A server can no longer start a map on your own PC, delete your saved games or run the game's debugging tools.
+- Fixed two cases where the game could stop responding for good while it waited for files to load.
+- Linux: a folder with * or ? in its name no longer stops the game from starting, and saved games can't have those characters in their names.
 
 ## 0.2.6 2026-12-23
 
