@@ -60,9 +60,14 @@ $tplPath = Join-Path $PSScriptRoot 'page.template.html'
 $winKeys = @('VERSION', 'FILENAME', 'URL', 'LAUNCHER_URL', 'LAUNCHER_SHA256', 'SIZE_HUMAN', 'SIZE_BYTES', 'SHA256', 'DATE', 'QCBUILD', 'ENGINEPATCH')
 $lxKeys  = @('LINUX_URL', 'LINUX_LAUNCHER_URL', 'LINUX_LAUNCHER_SHA256', 'LINUX_FILENAME', 'LINUX_SIZE_HUMAN', 'LINUX_SIZE_BYTES', 'LINUX_SHA256', 'LINUX_GLIBC', 'LINUX_ENGINE')
 $tpl = Split-PageBlocks ([System.IO.File]::ReadAllText($tplPath))
-Check 'template: Linux launcher button, archive and old-launcher blocks only (P2558)' {
-    $tpl.Pairs -eq 3 -and -not $tpl.Outside.Contains('@@LINUX_LAUNCHER_URL@@') -and
+Check 'template: Linux launcher button, RTX setup, archive and old-launcher blocks only' {
+    $tpl.Pairs -eq 4 -and -not $tpl.Outside.Contains('@@LINUX_LAUNCHER_URL@@') -and
     -not $tpl.Outside.Contains('@@LINUX_URL@@')
+}
+Check 'template: Windows RTX setup is always available; Linux setup only with Linux downloads' {
+    $linuxSetup = 'href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#native-linux-setup"'
+    $tpl.Outside.Contains('href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#guided-setup-windows-x64"') -and
+    $tpl.Inside.Contains($linuxSetup) -and -not $tpl.Outside.Contains($linuxSetup)
 }
 Check 'template: launcher installs into its own folder; Windows-only page has no Linux shell instructions' {
     $tpl.Outside.Contains('The launcher installs the game into its own folder') -and -not $tpl.Outside.Contains('chmod')
