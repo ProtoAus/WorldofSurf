@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.6 2026-12-23
+
 ### P2662 Bomb Surf: look at the bomb to hit it
 
 - A swing only connects if you are facing the bomb when you click, anywhere in the half circle it comes from. Swinging while looking away used to work.
