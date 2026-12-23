@@ -1,4 +1,6 @@
 # The engine build this QuakeC requires.
+# P2662: Bomb Surf: a swing counts only if the click looked into the half circle the bomb comes from (Bomb_InFront, stick_wlook) (paired server/client QC; no engine pin, protocol or qcbuild change).
+# P2661: third-person swings tip as a whole with the view (Stick_Tip), the shoulder rest rides the chest, queued presses leave with the drawn swing, dropped sticks stay reachable (Battle_StickLands) (paired server/client QC; no engine pin, protocol or qcbuild change).
 # P2660: Bomb Surf's swing window shrinks with each hit (Bomb_Timing), judged at the moment the clicker saw: ENTWIRE_BOMB3 23 adds the server's time, the landing and the reader's delay; sview's slot 0 carries the click's moment (paired server/client QC; no engine pin, protocol or qcbuild change).
 # P2659: bat, stick and lance: first-person swings with their own keys (Stick_ViewKey), one swing a press on the command clock (Stick_Press, wp_used), HB_EV_STEP 75 hitbox slabs, prop_physics knocked by a swing (sv_props.qc; not on ranked lobbies) (server, client and menu QC; no engine pin, protocol or qcbuild change).
 # P2658: OpenGL's full water mirror keeps the outer view's areas, so the sea reflects the coast and the sky everywhere (client engine only).
@@ -1263,7 +1265,7 @@ commit   34639ffc0bda4f5cc5899ee4dc368c37e57628c4
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2658
-patch    2660
+patch    2662
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

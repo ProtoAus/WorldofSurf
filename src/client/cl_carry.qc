@@ -153,14 +153,27 @@ float(float t, float peak) RM_Pulse =
 
 // Called before the seat and spine solve; both arms use that same sample
 // after the shoulders have moved. No carry-over from another held prop.
-.float rm_rest;          // how far the bat lies on the shoulder, one-handed
+.float rm_rest, rm_restl;     // how far the bat lies on the right and the left shoulder, one-handed
+.float rm_restpitch;          // the look's pitch then
+// Lex 23 Dec ("the bat clips into the chest ... when you lean up and down"): that rest is held in the chest's own axes
+// (RM_SwingGrip), over the arm's ball and beside the helmet. The hand from the spine's joint (36 up, 45 is a grip key's
+// zero); the barrel rolls outward and up as the helmet tips back onto it. Measured on tools/ragman.py's shapes.
+#define RM_REST_HAND '9.5 -9.5 13'
+vector(float pitch) RM_RestAngles =
+{
+	local float n;
+	n = bound(-85, pitch - 360 * floor((pitch + 180) / 360), 85) * 0.54;       // the neck's share (cl_stride.qc RM_LivePose)
+	return [-40 + 0.3 * min(0, n + 20), bound(176, 184 - 0.4 * n, 192), 0];
+};
 .float rm_ballhold;
 void(entity e, float pitch) RM_SwingPose =
 {
 	local float age, turn, load, m, cross;
-	local vector angle, handle;
+	local vector angle, handle, rest;
 	age = 0;
 	if (e.qp_weapon == e.rm_held && e.qp_shotat) age = cltime - e.qp_shotat;
+	m = cvar("cl_stick_testage");
+	if (m) { age = fabs(m); e.rm_alt = (m < 0); }     // tests: every body held at this age, a right click's below 0
 	angle = Stick_Pose(e.rm_held, age, e.rm_alt, pitch, handle, turn, load);
 	e.rm_swing_free = 1;
 	if (age > 0 && age < STICK_SWING) e.rm_swing_free = max(RM_Ease(1 - age / 0.04), RM_Ease((age - 0.5) / 0.2));
@@ -172,11 +185,13 @@ void(entity e, float pitch) RM_SwingPose =
 	m = (e.rm_held == FS_WEAPON_ADMINSTICK) ? 0 : max(RM_Ease(e.rm_ballhold), max(0, e.rm_hold));
 	if (age > 0 && age < STICK_SWING) m *= max(RM_Ease(1 - age / 0.09), RM_Ease((age - 0.5) / 0.22));
 	e.rm_rest = m;
+	e.rm_restl = 0;
+	e.rm_restpitch = pitch;
 	if (m > 0)
 	{
 		angle_y -= 360 * floor(angle_y / 360);
-		angle += ([-41, 166, 0] - angle) * m;
-		handle += ([9, -10.5, -3] - handle) * m;
+		angle += (RM_RestAngles(pitch) - angle) * m;
+		handle += (RM_REST_HAND - '0 0 9' - handle) * m;
 		load *= 1 - m;
 	}
 	m = max(0, -e.rm_hold);
@@ -196,9 +211,15 @@ void(entity e, float pitch) RM_SwingPose =
 			// in front of the helmet (the same path as the shoulder switch).
 			cross = sin(3.141593 * m) * bound(0, (12 - handle_y) / 24, 1);
 			angle_y -= 360 * floor(angle_y / 360);
-			angle += ([-41, 194, 0] - angle) * m;
+			e.rm_restl = m;
+			e.rm_rest *= 1 - m;
+			rest = RM_RestAngles(pitch);
+			rest_y = 360 - rest_y;
+			angle += (rest - angle) * m;
 			angle_x += (-84 - angle_x) * cross;
-			handle += ([9, 10.5, -3] - handle) * m + [9 * cross, 0, 0];
+			rest = RM_REST_HAND - '0 0 9';
+			rest_y = 0 - rest_y;
+			handle += (rest - handle) * m + [9 * cross, 0, 0];
 			turn += (24 - turn) * m;
 			load *= 1 - m;
 		}
@@ -265,7 +286,7 @@ vector(entity e, vector grip, vector axis) RM_SwingLag =
 	// Against the neck it hardly moves: the shoulder carries it
 	dir = WP_Soft((e.rm_lagtip - tip) * 0.0333, 0.42);
 	e.rm_lagshown = [dir * f, dir * l, dir * u];
-	dir = normalize(aim + dir * (1 - 0.65 * e.rm_rest));
+	dir = normalize(aim + dir * (1 - 0.9 * (e.rm_rest + e.rm_restl)));
 	return [dir * f, dir * l, dir * u];
 };
 
@@ -275,7 +296,7 @@ vector(entity e, vector grip, vector axis) RM_SwingLag =
 .vector rm_ballpos;
 void(entity e) RM_SwingGrip =
 {
-	local vector a, b, grip, right, left, axis, side, up, ra, la, d, pole, reach, palm;
+	local vector a, b, grip, right, left, axis, side, up, ra, la, d, pole, reach, palm, rest, lie;
 	local float skel, lance, i, load, hold, s1, want;
 	skel = e.skeletonindex;
 	lance = (e.rm_held == FS_WEAPON_ADMINSTICK);
@@ -291,7 +312,25 @@ void(entity e) RM_SwingGrip =
 	grip_z -= 17;
 	grip = grip * (1 / e.scale);
 	grip_z += (e.qp_ducked ? 62 * qp_rmduck : 62 * qp_rmstand) / e.scale - 24;     // P2500: the duck hull (was 45 * the duck ratio, 12 units low)
-	grip += e.rm_bob;
+	grip += e.rm_bob * (1 - e.rm_rest - e.rm_restl);
+	for (i = 1; i >= -1; i -= 2)
+	{	// the rest leans, turns and rolls with the chest: from where RM_SwingPose put it in the look's axes to where the
+		// spine carries it (i: 1 the right shoulder, -1 the left)
+		load = (i > 0) ? e.rm_rest : e.rm_restl;
+		if (load <= 0) continue;
+		rest = RM_REST_HAND - '0 0 26';
+		rest_y *= i;
+		rest = rest * (1 / e.scale);
+		rest_z += (e.qp_ducked ? 62 * qp_rmduck : 62 * qp_rmstand) / e.scale - 24;
+		makevectors(RM_RestAngles(e.rm_restpitch));
+		lie = [v_forward_x, v_forward_y * i, v_forward_z];
+		d = skel_get_boneabs(skel, qp_spine);
+		ra = RM_REST_HAND;
+		ra_y *= i;
+		grip += (d + v_forward * ra_x - v_right * ra_y + v_up * ra_z - rest) * load;
+		axis = normalize(axis + (v_forward * lie_x - v_right * lie_y + v_up * lie_z - lie) * load);
+	}
+	load = e.rm_swing_load;
 	axis = RM_SwingLag(e, grip, axis);
 	side = normalize(side - axis * (side * axis));
 	up = crossproduct(axis, side);
@@ -306,7 +345,7 @@ void(entity e) RM_SwingGrip =
 	// rather than stretching a link or letting the outside glove slip. A
 	// glove going to the ramp (rm_hold) lets go of the reach gradually.
 	reach_x = 21.85 + 40 * max(0, -hold);
-	reach_y = 21.85 + 40 * max(0, hold);
+	reach_y = 21.85 + 40 * max(max(0, hold), RM_Ease(e.rm_ballhold));     // a glove with a ball is off the bat
 	for (i = 0; i < 3; i += 1)
 	{
 		d = grip + right - a;
@@ -315,7 +354,7 @@ void(entity e) RM_SwingGrip =
 		if (d * d > reach_y * reach_y) grip += normalize(d) * reach_y - d;
 		else break;
 	}
-	pole = [-0.42, -1 + 0.35 * e.rm_rest, (lance ? -1 : -0.65 + 0.75 * load - 1.1 * e.rm_rest)];
+	pole = [-0.42, -1 + 0.1 * e.rm_rest, (lance ? -1 : -0.65 + 0.75 * load - 0.7 * e.rm_rest)];
 	// The glove that keeps the stick goes first; the drawn shaft follows it.
 	if (hold < 0)
 	{
@@ -347,10 +386,10 @@ void(entity e) RM_SwingGrip =
 	e.rm_ballhold = bound(0, e.rm_ballhold + bound(-frametime * 5, want - e.rm_ballhold, frametime * 5), 1);
 	if (e.rm_ballhold > 0.01)
 	{
-		load = Battle_HandLift(Battle_HandAge(s1));
+		load = Battle_HandWay(s1);
 		d = '12 8.5 10.5';
 		if (load > 0) d += ('15 5 23' - d) * load;
-		else d += ('-1.5 12.5 -9' - d) * -load;
+		else d += ('-1.5 12.5 -9' - d) * -load + '5 3 0' * btl_handbow;
 		i = 1 - fabs(load);
 		d += [3.2 * e.rm_armswing * i, 0, 0] + e.rm_bob * 0.8 + e.rm_lagshown * (9 * i);
 		if (e.rm_ballhold < 0.1 || cvar("battle_test_hand")) e.rm_ballpos = d;

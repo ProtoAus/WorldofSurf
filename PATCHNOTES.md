@@ -21,6 +21,19 @@
 
 ## next
 
+### P2662 Bomb Surf: look at the bomb to hit it
+
+- A swing only connects if you are facing the bomb when you click, anywhere in the half circle it comes from. Swinging while looking away used to work.
+- It goes by where the bomb was on your own screen, at any ping. The hitbox display says "behind you at the click" when that was the reason.
+
+### P2661 Better third-person swings, and sticks you can always pick up
+
+- Looking up or down, the bat, stick and lance now swing round a full tilted circle in third person. Before, they only waved about in a small cone. What they hit follows the new swing.
+- The batting stance holds the bat a little lower. Resting on the shoulder with a ball in the other hand, the bat no longer cuts through the chest or head, however you lean.
+- Clicking again during a swing no longer plays the next swing's sound twice or cuts it short in third person.
+- Picking up a baseball: your hand dips and scoops it up from below. A ball you throw up glows only once it is hit, or has dropped too low to hit.
+- The light on the sticks around the map shines up from the floor. A stick dropped over a pit goes back to where its holder last stood, so someone else can take it.
+
 ### P2660 Bomb Surf: the timing gets tighter with every hit
 
 - Every hit since the serve shortens the time in which a swing counts. At first it is about half a second, down to a tenth of a second from the tenth hit on. A fireball halves whatever is left.

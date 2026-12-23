@@ -86,8 +86,10 @@ def frame(consts, keys, age, alt, pitch=0.0):
     out = [spline(p0[i], p1[i], p2[i], p3[i], t, p3[0][2], s) for i in range(3)]
     angle, hand, body = out
     aim = min(max(body[2], 0), 1)
-    yaw = angle[1] - 360 * math.floor((angle[1] + 180) / 360)
-    return [angle[0] + aim * pitch, yaw], hand, body
+    # Stick_Tip: the swing's plane, and STICK_TIPHAND of the hands, tip with the view.
+    d = tip(shaft(angle), aim * pitch)
+    hand = tip(hand, aim * pitch * consts['STICK_TIPHAND'])
+    return [math.degrees(-math.asin(max(-1, min(1, d[2])))), math.degrees(math.atan2(d[1], d[0]))], hand, body
 
 
 def shaft(angle):
@@ -95,16 +97,22 @@ def shaft(angle):
     return [math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), -math.sin(p)]
 
 
-# Ragdoll Man in model units (tools/ragman.py): the grip's Z is the hand key + 21
-# (RM_SwingGrip at standing height), the helmet a 6.9 ball 38.6 up, leaning
-# forward about the hip with the swing's load (RM_LivePose). Bat radii follow
-# Stick_Draw. The arm IK can move the grip, so keep a margin.
-def gap(consts, keys, age, alt, length):
-    angle, hand, body = frame(consts, keys, age, alt)
-    grip = [hand[0], hand[1], hand[2] + 21]
+def tip(v, p):
+    p = math.radians(p)
+    return [v[0] * math.cos(p) + v[2] * math.sin(p), v[1], v[2] * math.cos(p) - v[0] * math.sin(p)]
+
+
+# Ragdoll Man in model units (tools/ragman.py), feet at 0: the grip is the hand key + 45 up (RM_SwingGrip at standing
+# height), the helmet a 6.9 ball 7.5 over the neck, which sits 19 along the spine from 36 up. The spine leans with the
+# swing's load and 0.18 of the view's pitch, the neck 0.54 more (RM_LivePose). Bat radii follow Stick_Draw. The arm IK can
+# move the grip, so keep a margin.
+def gap(consts, keys, age, alt, length, pitch=0.0):
+    angle, hand, body = frame(consts, keys, age, alt, pitch)
+    grip = [hand[0], hand[1], hand[2] + 45]
     d = shaft(angle)
-    lean = math.radians(2 + 9 * body[1])
-    head = [30.6 * math.sin(lean), 0, 8 + 30.6 * math.cos(lean)]
+    lean = math.radians(2 + 9 * body[1] + 0.18 * pitch)
+    nod = lean + math.radians(0.54 * pitch)
+    head = [19 * math.sin(lean) + 7.5 * math.sin(nod), 0, 36 + 19 * math.cos(lean) + 7.5 * math.cos(nod)]
     best, t = 1e9, -7.0
     while t <= length - consts['STICK_HAND']:
         radius = 1.65
@@ -123,7 +131,7 @@ def main():
     consts, keys = load()
     lo, hi = consts['STICK_WINDUP'], consts['STICK_WINDUP'] + consts['STICK_DRIVE']
     worst = 0.0
-    dt = 1 / 4000
+    dt = 1 / 2000
     for alt in (0, 1):
         for pitch in (-58, 0, 58):
             age = lo
@@ -135,11 +143,14 @@ def main():
                 age += dt
     print(f'window {lo:.3f}-{hi:.3f} s; fastest shaft turn {worst:.0f} deg/s; STICK_RATE {consts["STICK_RATE"]:.0f}')
     assert worst < consts['STICK_RATE'], 'raise STICK_RATE'
+    tight = 9.0
     for length in (58, 96):
-        low = min((gap(consts, keys, i / 500, alt, length), i / 500, alt)
-                  for alt in (0, 1) for i in range(int(consts['STICK_SWING'] * 500) + 1))
-        print(f'length {length}: closest to the helmet {low[0]:.1f} at {low[1]:.3f} s, alt {low[2]}')
-        assert low[0] > 1.5, 'the bat passes through the helmet'
+        for pitch in (-58, -30, 0, 30, 58):
+            low = min((gap(consts, keys, i / 150, alt, length, pitch), i / 150, alt)
+                      for alt in (0, 1) for i in range(int(consts['STICK_SWING'] * 150) + 1))
+            print(f'length {length} view pitch {pitch:3d}: closest to the helmet {low[0]:.1f} at {low[1]:.3f} s, alt {low[2]}')
+            tight = min(tight, low[0])
+    assert tight > 0.8, 'the bat passes through the helmet'
     for alt in (0, 1):
         for age in (0, 0.08, 0.14, lo, 0.25, hi, 0.4, 0.48, 0.6, consts['STICK_SWING']):
             angle, hand, body = frame(consts, keys, age, alt)

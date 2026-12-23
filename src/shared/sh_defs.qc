@@ -195,7 +195,7 @@ vector(float w, float yaw) Stick_Handle =
 // back, like a batter waiting for the pitch. Key k returns [pitch (negative
 // is up), yaw left of the look (unwrapped), time]; hand is the grip from the
 // chest (forward, left, up); body is [chest turn, load, share of the view
-// pitch]. Coil, launch with the barrel lagging, a flat contact arc (keys 4-6,
+// pitch: Stick_Tip]. Coil, launch with the barrel lagging, a flat contact arc (keys 4-6,
 // the server's window), follow-through over the left shoulder, then the bat
 // stands up and crosses in front of the face back to the right shoulder.
 // Right click mirrors keys 1 to STICK_KEYS - 1 but has its own shoulder
@@ -207,21 +207,21 @@ vector(float w, float yaw) Stick_Handle =
 vector(float k, float alt, __out vector hand, __out vector body) Stick_Key =
 {
 	local vector a;
-	if (k <= 0 || k >= STICK_KEYS) { a = [-58, 200, 0]; hand = [5, -12, 3]; body = [-24, 0, 0]; }
-	else if (alt && k == 1) { a = [-86, 175, 0.05]; hand = [12, 7, 6]; body = [20, 0.1, 0]; }
-	else if (alt && k == 2) { a = [-84, 200, 0.1]; hand = [12, -8, 5]; body = [-10, 0.3, 0.2]; }
-	else if (k == 1) { a = [-55, 206, 0.05]; hand = [3, -12.5, 4]; body = [-30, 0.12, 0]; }
-	else if (k == 2) { a = [-48, 218, 0.1]; hand = [2, -13, 5]; body = [-34, 0.3, 0]; }
-	else if (k == 3) { a = [-28, 240, 0.14]; hand = [8, -8, -1]; body = [-30, 0.6, 0.5]; }
+	if (k <= 0 || k >= STICK_KEYS) { a = [-54, 200, 0]; hand = [5, -12, 0]; body = [-24, 0, 0]; }
+	else if (alt && k == 1) { a = [-86, 175, 0.05]; hand = [12, 7, 5]; body = [20, 0.1, 0.4]; }
+	else if (alt && k == 2) { a = [-84, 200, 0.1]; hand = [12, -8, 5]; body = [-10, 0.3, 0.5]; }
+	else if (k == 1) { a = [-52, 206, 0.05]; hand = [3, -12.5, 2]; body = [-30, 0.12, 0]; }
+	else if (k == 2) { a = [-47, 218, 0.1]; hand = [2, -13, 3.5]; body = [-34, 0.3, 0.2]; }
+	else if (k == 3) { a = [-28, 240, 0.14]; hand = [8, -8, -1]; body = [-30, 0.6, 0.7]; }
 	else if (k == 4) { a = [-14, 285, STICK_WINDUP]; hand = [12, -5, 1]; body = [-18, 0.75, 1]; }
 	else if (k == 5) { a = [-11, 360, 0.25]; hand = [14, 0, 2]; body = [8, 0.85, 1]; }
 	else if (k == 6) { a = [-14, 435, STICK_WINDUP + STICK_DRIVE]; hand = [12, 6, 1]; body = [32, 0.7, 1]; }
-	else if (k == 7) { a = [-32, 510, 0.4]; hand = [6, 9, 3]; body = [48, 0.45, 0.4]; }
-	else if (k == 8) { a = [-52, 515, 0.47]; hand = [1, 11, 7]; body = [54, 0.25, 0]; }
-	else if (alt && k == 9) { a = [-55, 518, 0.54]; hand = [3, 11, 5]; body = [30, 0.1, 0]; }
-	else if (alt) { a = [-57, 519, 0.62]; hand = [4, 11.5, 4]; body = [26, 0.05, 0]; }
-	else if (k == 9) { a = [-86, 540, 0.54]; hand = [11, 8, 7]; body = [40, 0.15, 0]; }
-	else { a = [-85, 600, 0.62]; hand = [14, -6, 6]; body = [0, 0.1, 0]; }
+	else if (k == 7) { a = [-32, 510, 0.4]; hand = [6, 9, 3]; body = [48, 0.45, 0.7]; }
+	else if (k == 8) { a = [-52, 515, 0.47]; hand = [1, 11, 7]; body = [54, 0.25, 0.35]; }
+	else if (alt && k == 9) { a = [-53, 518, 0.54]; hand = [3, 11, 4]; body = [30, 0.1, 0.1]; }
+	else if (alt) { a = [-54, 519, 0.62]; hand = [4, 11.5, 1.5]; body = [26, 0.05, 0]; }
+	else if (k == 9) { a = [-86, 540, 0.54]; hand = [11, 8, 7]; body = [40, 0.15, 0.4]; }
+	else { a = [-85, 600, 0.62]; hand = [14, -6, 5]; body = [0, 0.1, 0.3]; }
 	if (k >= STICK_KEYS) a_z = STICK_SWING;
 	if (alt && k > 0 && k < STICK_KEYS) { a_y = 720 - a_y; hand_y = -hand_y; body_x = -body_x; }
 	if ((alt && k <= 0) || (!alt && k >= STICK_KEYS)) a_y += 360;
@@ -241,19 +241,38 @@ vector(vector a, vector b, vector c, vector d, vector t, float td, float s) Stic
 	s3 = s2 * s;
 	return b * (2 * s3 - 3 * s2 + 1) + m1 * (s3 - 2 * s2 + s) + c * (3 * s2 - 2 * s3) + m2 * (s3 - s2);
 };
+// Lex 23 Dec ("only covers like a fraction of a circle"): the plane of the swing tips with the view, about the axis
+// through the shoulders. The view's pitch was added to the shaft's own at every yaw: a narrow cone looking up or down.
+// p degrees down turns the shaft a ([pitch, yaw]; the roll comes back in a_z) and STICK_TIPHAND * share of it the grip.
+#define STICK_TIPHAND 0.85
+vector(vector a, float p, float share, __inout vector hand) Stick_Tip =
+{
+	local float c, s, x, z, sp, cp, sy;
+	local vector n;
+	p *= 0.0174533;
+	a *= 0.0174533;
+	c = cos(p); s = sin(p);
+	sp = sin(a_x); cp = cos(a_x); sy = sin(a_y);
+	x = cp * cos(a_y);
+	n = [x * c - sp * s, cp * sy, 0 - sp * c - x * s];
+	z = atan2(sy * s, cp * c - sp * cos(a_y) * s);
+	c = cos(p * STICK_TIPHAND * share); s = sin(p * STICK_TIPHAND * share);
+	hand = [hand_x * c + hand_z * s, hand_y, hand_z * c - hand_x * s];
+	return [0 - atan2(n_z, sqrt(n_x * n_x + n_y * n_y)), atan2(n_y, n_x), z] * 57.29578;
+};
 // One clock for the hand, the first-person view and the server's contact
-// sweep: [pitch, yaw] relative to the look, the grip and [turn, load, aim].
-// pitch is the view pitch; only the contact window follows it.
+// sweep: [pitch, yaw, roll] relative to the look, the grip and [turn, load, aim].
+// pitch is the view pitch; aim is the share of it the swing's plane tips by.
 vector(float w, float age, float alt, float pitch, __out vector hand, __out vector body) Stick_Frame =
 {
 	local vector a0, a1, a2, a3, h0, h1, h2, h3, b0, b1, b2, b3, angle;
 	local float k, s;
 	if (w == FS_WEAPON_ADMINSTICK)
 	{
-		angle = [Stick_Pitch(pitch), Stick_Yaw(age, alt), 0];
+		angle = [0, Stick_Yaw(age, alt), 0];
 		hand = Stick_Handle(w, angle_y);
 		body = '0 0 1';
-		return angle;
+		return Stick_Tip(angle, Stick_Pitch(pitch), 1, hand);
 	}
 	age = bound(0, age, STICK_SWING);
 	for (k = 0; k < STICK_KEYS - 1; k += 1)
@@ -272,8 +291,8 @@ vector(float w, float age, float alt, float pitch, __out vector hand, __out vect
 	body = Stick_Spline(b0, b1, b2, b3, [a0_z, a1_z, a2_z], a3_z, s);
 	angle = Stick_Spline(a0, a1, a2, a3, [a0_z, a1_z, a2_z], a3_z, s);
 	body_z = bound(0, body_z, 1);
-	angle_y -= 360 * floor((angle_y + 180) / 360);
-	return [angle_x + body_z * Stick_Pitch(pitch), angle_y, 0];
+	angle_z = 0;
+	return Stick_Tip(angle, body_z * Stick_Pitch(pitch), 1, hand);
 };
 #define PG_MODEL_ROOT "models/weapons/v_portalgun"
 #define PG2_MODEL_ROOT "models/ftesurf/pg2/v_portalgun"
@@ -481,6 +500,18 @@ float(float closing) Bomb_LatchGrace = { return 0.1 + bound(0, (closing - 900) /
 // perfectly"; a fireball "halfs the timing"): when a click meets a bomb, in seconds before it reaches the swinger as they
 // see it: [earliest, latest, the swing's age it first meets one]. No hits: 0.38 before to 0.05 + grace after; ten: 0.3 to
 // 0.2 before, the bat's own crossing. Both sides ask this (sv_bomb.qc Bomb_SwingAt, cl_bomb.qc Bomb_PredOK and the bar).
+// Lex 23 Dec ("looking in the half circle of the direction at the start of the hit"): a look at the click has the bomb, d
+// from the chest, in its front half by more than m units: by its yaw, or in space (looking up at one overhead). Inside
+// BOMB_FACENEAR of you its way in counts: where it was before (sv_bomb.qc Bomb_FaceWay, cl_bomb.qc bomb_fardir).
+#define BOMB_FACENEAR 60
+float(vector d, vector look, float m) Bomb_InFront =
+{
+	local float a;
+	if (d_x * d_x + d_y * d_y < 24 * 24) return TRUE;       // over or under you
+	look *= 0.0174533;
+	a = d_x * cos(look_y) + d_y * sin(look_y);
+	return a > m || a * cos(look_x) - d_z * sin(look_x) > m;
+};
 vector(float hits, float fire, float grace) Bomb_Timing =
 {
 	local float k, e, l, m;

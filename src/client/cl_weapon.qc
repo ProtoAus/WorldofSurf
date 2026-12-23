@@ -1571,11 +1571,12 @@ vector(float age, float alt, __out vector handle, __out float turn, __out float 
 vector(float w, float age, float alt, float pitch, __out vector handle, __out float turn, __out float load) Stick_Pose =
 {
 	local vector angle, body;
+	local float m;
 	if (w == FS_WEAPON_ADMINSTICK)
-	{
+	{	// the hands tip with the swing, not at rest
 		angle = Stick_LancePose(age, alt, handle, turn, load);
-		angle_x = max(-76, angle_x + Stick_Pitch(pitch));
-		return angle;
+		m = min(RM_Ease(age / STICK_WINDUP), RM_Ease((STICK_SWING - age) / (STICK_SWING - STICK_WINDUP - STICK_DRIVE)));
+		return Stick_Tip(angle, Stick_Pitch(pitch), m, handle);
 	}
 	angle = Stick_Frame(w, age, alt, pitch, handle, body);
 	turn = body_x;
@@ -1801,9 +1802,10 @@ void(float w, float age, float alt, float left, float pitch) Stick_ViewTrail =
 
 float wp_pnext, wp_pweapon, wp_used;     // wp_used: sv_battledefs.qc stick_used
 float wp_held, wp_heldat;       // the attack buttons down, and since when
+float wp_inseq;                 // the server's swing count the last command saw (WP_SwingInputFrame)
 void(float w, float seq) WP_Stick =
 {
-	local float lift, load, age, alt, left, pitch, ping;
+	local float lift, load, age, alt, left, pitch;
 	local vector eye, grip, dir, savef, saver, saveu, ang, shaft, g, c, fw, h;
 	if (w != wp_weapon)
 	{	// Lex 23 Dec: a respawn or a new camera (the serial another body's) is not a swing
@@ -1815,16 +1817,7 @@ void(float w, float seq) WP_Stick =
 	if (seq != wp_sequence)
 	{
 		wp_sequence = seq;
-		if (!(wp_echo && cltime - wp_swingat < WP_SwingWindow()))
-		{	// P2500: else the echo of the swing drawn on the click
-			wp_animat = cltime;
-			if (!VM_IsMirroring()) if (cvar("cl_predict_swing"))
-			{	// the server took a press this side was still holding back: that press is spent, not a second swing
-				ping = stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001;
-				if (wp_heldat <= cltime - ping) wp_used = wp_used | wp_held;
-				wp_pnext = max(wp_pnext, cltime - ping + STICK_SWING - 0.03);
-			}
-		}
+		if (!(wp_echo && cltime - wp_swingat < WP_SwingWindow())) wp_animat = cltime;     // P2500: else the echo of the swing drawn on the click
 		if (cvar("developer") >= 2) print(sprintf("stick: view swing seq %g echo %g\n", seq, wp_echo));
 		wp_echo = 0;
 		wp_shots += 1;
@@ -2545,11 +2538,22 @@ void() WP_SwingCancel =
 // CSQC_Input_Frame, once per outgoing command with its final buttons.
 void() WP_SwingInputFrame =
 {
-	local float w, held, fresh, alt, vol;
+	local float w, held, fresh, alt, vol, seq, ping;
 	w = getstatf(STAT_ACTIVEWEAPON);
 	held = input_buttons & (1 | 4);
 	if (held != wp_held) { wp_held = held; wp_heldat = cltime; }
 	wp_used = wp_used & held;
+	seq = floor(VM_Event() / 8);
+	if (seq != wp_inseq) if (w == wp_pweapon) if (!Spec_Active()) if (cvar("cl_predict_swing"))
+	if (!(wp_swingat && seq == (wp_swingseq + 1) % 32 && cltime - wp_swingat < WP_SwingWindow()))
+	{	// a server swing this side did not draw took the press: spent, not a second swing. Here for every view: in third
+		// person nothing did it, and the swing and its whoosh played twice (Lex 23 Dec)
+		ping = stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001;
+		if (wp_heldat <= cltime - ping) wp_used = wp_used | held;
+		wp_pnext = max(wp_pnext, cltime - ping + STICK_SWING - 0.03);
+		if (cvar("developer") >= 2) print(sprintf("stick: swing %g was not drawn here\n", seq));
+	}
+	wp_inseq = seq;
 	if (w != wp_pweapon) { wp_pweapon = w; wp_pnext = max(wp_pnext, cltime + 0.2); }    // sv_player.qc's draw delay
 	// Lex 23 Dec: one swing a press (sv_stick.qc Stick_Press keeps the same latch). A button down with no bat up, or
 	// while the server swings none (a respawn's arming, the freeze, dizzy), is spent: it swings once pressed again.
@@ -2560,8 +2564,14 @@ void() WP_SwingInputFrame =
 	fresh = held - wp_used;
 	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active() || !fresh) return;
 	if (btl_on) if (!btl_bomb) if (fresh == 4) if (Battle_AltTosses()) { wp_used = held; return; }    // Battle Surf: a right click tosses (P2504)
-	if (cltime < wp_pnext || qp_camready) return;     // P2622: a run swings too (sv_stick.qc Stick_Ready)
-	if (btl_bomb) if (time < bomb_cooluntil) return;     // Lex 23 Dec: a miss's recovery bar holds the bat (sv_stick.qc)
+	if (cltime < wp_pnext || (btl_bomb && time < bomb_cooluntil))     // a miss's recovery bar holds the bat too (sv_stick.qc)
+	{	// Lex 23 Dec: a press queued behind a swing leaves with the command its own is drawn on. Sent at once, the server
+		// swung ~30 ms before this side did. A right click that is a toss is not held back.
+		if (btl_on) if (!btl_bomb) if (Battle_BallsShown() > 0) fresh = fresh & 1;
+		input_buttons = input_buttons - (input_buttons & fresh);
+		return;
+	}
+	if (qp_camready) return;     // P2622: a run swings too (sv_stick.qc Stick_Ready)
 	wp_used = held;
 	alt = !(fresh & 1);
 	wp_pnext = cltime + STICK_SWING;
@@ -2569,7 +2579,8 @@ void() WP_SwingInputFrame =
 	if (!cvar("cl_predict_swing")) return;
 	wp_swingat = cltime;
 	wp_swingalt = alt;
-	wp_swingseq = floor(VM_Event() / 8);
+	wp_swinglook = input_angles;
+	wp_swingseq = seq;
 	wp_echo = wp_swingbody = wp_swingsound = 1;
 	wp_animat = cltime;
 	if (qp_self)

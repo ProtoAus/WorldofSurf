@@ -699,7 +699,13 @@ void(entity v, entity by) Bomb_Boom =
 	if (!by) if (nx) if (v.btl_out) Battle_Spectate(v, nx);    // watch where it went
 };
 
-void(entity p) Bomb_Swung = { p.bomb_swingat = time; p.bomb_hbwhy = p.bomb_tried = p.bomb_ckage = 0; };
+.vector bomb_look;               // Lex 23 Dec: the look the swing was clicked with
+void(entity p) Bomb_Swung =
+{
+	p.bomb_swingat = time;
+	p.bomb_hbwhy = p.bomb_tried = p.bomb_ckage = 0;
+	p.bomb_look = p.stick_wlook;
+};
 
 // A swing in its contact phase meets the bomb in front within reach: where it is, or where the
 // swinger saw it. A held bomb: the server's own swing. A swing that ends without meeting a bomb
@@ -733,6 +739,21 @@ void(entity p) Bomb_HBSend =
 	p.bomb_hbwhy = 0;
 };
 
+// The bomb from p's chest as their screen drew it at the click; one already near, from further back on its way in.
+vector(entity p, float off, float onme) Bomb_FaceWay =
+{
+	local float s, k;
+	local vector d;
+	s = max(p.bomb_swingat - off, bomb_hitat);
+	d = '0 0 0';
+	for (k = 0; k < 25; k += 1)
+	{
+		d = Bomb_At(min(s, time)) - Bomb_ChestThen(p, onme ? s : p.bomb_swingat);
+		if (vlen(d) >= BOMB_FACENEAR || s - 0.01 < bomb_hitat) break;
+		s -= 0.01;
+	}
+	return d;
+};
 // Does the bat meet it `a` seconds into p's swing, `off` behind the server? As they saw it: the bomb at that moment and, if
 // it hunts them, their chest at that moment too (the client draws it closing on them so). TRUE: hit.
 float(entity p, float a, float off, vector tm) Bomb_SwingAt =
@@ -758,10 +779,11 @@ float(entity p, float a, float off, vector tm) Bomb_SwingAt =
 	if (landed) if (p.bomb_swingat - off + tm_y > bomb_latchat) { Bomb_HBNote(p, HB_SW_LATE, c, w); return FALSE; }
 	d = w - c;
 	if (vlen(d) > r) { Bomb_HBNote(p, HB_SW_FAR, c, w); return FALSE; }
-	if (bomb_st != BOMB_LATCH || p != bomb_who)     // one on you: any way you face
+	// Lex 23 Dec ("you can look away and swing"): it was in front of you at the click, whoever it hunts or sits on, as
+	// your screen drew it then
+	if (!Bomb_InFront(Bomb_FaceWay(p, off, onme), p.bomb_look, 0)) { Bomb_HBNote(p, HB_SW_BEHIND, c, w); return FALSE; }
+	if (bomb_st != BOMB_LATCH || p != bomb_who)
 	{
-		makevectors([0, p.v_angle_y, 0]);
-		if (d_x * d_x + d_y * d_y > 24 * 24) if (d * v_forward < 0) { Bomb_HBNote(p, HB_SW_BEHIND, c, w); return FALSE; }     // behind you
 		traceline(c, w, MOVE_NOMONSTERS, p);
 		if (trace_fraction < 1) { Bomb_HBNote(p, HB_SW_WALL, c, w); return FALSE; }     // through a wall
 	}
@@ -855,6 +877,15 @@ void(entity b) Bomb_Bot =
 		b.v_angle_x = -b.v_angle_x;
 		b.angles_y = b.v_angle_y;
 	}
+	// a bot faces it too: the target, turned no further than 80 degrees off the bomb
+	if (bomb_st != BOMB_HELD)
+	{
+		d = vectoyaw(bomb_e.origin - Stick_Chest(b));
+		bd = b.v_angle_y - d;
+		bd -= 360 * floor((bd + 180) / 360);
+		b.v_angle_y = b.angles_y = d + bound(-80, bd, 80);
+	}
+	b.stick_wlook = b.v_angle;
 	b.stick_want = 1;
 	b.stick_wantat = time;
 	SV_StickFrame(b);

@@ -457,6 +457,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	local float melee, belt, plant, hold;
 	fw = v_forward; rt = v_right; up = v_up;
 	skel = e.skeletonindex;
+	if (cvar("cl_stick_testpitch")) pitch = cvar("cl_stick_testpitch");     // tests, with cl_stick_testage
 	plane = RM_Ramp(e, dt);
 	if (e.rm_carve) grounded = FALSE;
 	// Time-based reversible transition, independent of step phase and FPS.

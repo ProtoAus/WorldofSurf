@@ -108,6 +108,7 @@ float qp_camready, qp_grounded, qp_groundfalls, qp_cracks, qp_drops;
 // P2500: the local swing drawn on the click (cl_weapon.qc WP_SwingInputFrame), ahead of the server's echo.
 float wp_swingat;               // cltime it started, 0 none (cl_bomb.qc / cl_battle.qc may read it)
 float wp_swingalt;              // its direction: the right click
+vector wp_swinglook;            // the look it was clicked with (cl_bomb.qc)
 float wp_swingseq;              // the server's swing count (VM_Event / 8) when it was drawn
 float wp_echo, wp_swingbody, wp_swingsound;     // the server's first-person, body and whoosh echoes still to come
 float wp_fpbody, wp_fpbodyat;   // P2639: gun/knife shots your body drew on the click (WP_FireInputFrame), echoes to skip

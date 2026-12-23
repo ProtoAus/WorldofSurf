@@ -693,6 +693,8 @@ void(entity p) Stick_Press =
 	if (p.run_movetick < p.stick_ntick) if (p.stick_ntick - p.run_movetick < 200) return;     // farther: a load moved the clock
 	p.stick_want = (fresh & 1) ? 1 : 4;
 	p.stick_wantat = time;
+	p.stick_wtick = p.run_movetick;
+	p.stick_wlook = p.v_angle;
 };
 
 vector(entity p) Stick_Chest = { return p.origin + [0, 0, p.maxs_z - 17]; };
@@ -889,10 +891,12 @@ void(entity p) SV_StickFrame =
 	if (time - p.stick_wantat > 0.25) if (!p.button0 && !p.button3) { p.stick_want = 0; return; }
 	if (time < p.vbsp_nextshot) return;
 	if (btl_bomb) if (time < p.bomb_cool) return;     // Lex 23 Dec: a miss's recovery bar holds the bat (cl_weapon.qc)
-	// The next press may swing STICK_SWING of the player's own commands on, less two frames' slack (Stick_Press). By
-	// arrival only the contact phase must be over: jitter bunches packets, and time refused clicks the client had drawn.
+	// The next press may swing STICK_SWING of the player's own commands on from this one's, less two frames' slack
+	// (Stick_Press; the client keeps a queued press back until its swing is drawn, WP_SwingInputFrame). By arrival only
+	// the contact phase must be over: jitter bunches packets, and time refused clicks the client had drawn.
 	p.vbsp_nextshot = time + STICK_WINDUP + STICK_DRIVE + 0.04;
-	p.stick_ntick = p.run_movetick + (STICK_SWING - 0.03) / bound(0.005, cvar("pm_ticrate"), 0.05);
+	p.stick_ntick = ((p.run_movetick >= p.stick_wtick && p.run_movetick - p.stick_wtick < 32) ? p.stick_wtick : p.run_movetick)
+	                + (STICK_SWING - 0.03) / bound(0.005, cvar("pm_ticrate"), 0.05);
 	p.vbsp_weaponmode = FALSE;
 	p.vbsp_shots += 1;
 	stick_active_until = time + STICK_SWING;

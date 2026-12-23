@@ -5,6 +5,7 @@ float btl_roundtime, btl_freezetime, btl_endtime;
 float btl_bomb;                 // P2486: the map plays Bomb Surf
 float btl_reach;                // P2495: the server's bomb_reach (hitboxes)
 float btl_bgain, btl_bcreep, btl_bturn, btl_bcone, btl_bmax;    // P2497: its bomb_gain creep turn cone maxspeed (the shown hit)
+float() Battle_BallsShown;
 float() Battle_AltTosses;       // P2504: cl_battle.qc; WP_SwingInputFrame asks it
 float btl_predfireat;           // P2563: when this client showed its own parry (the server's BTL_BALL_PARRY is skipped)
 float btl_predhitat;            // P2497: when this client showed its own hit before the server said it (cl_weapon.qc skips the echo)
@@ -64,10 +65,44 @@ float(float t) Battle_HandLift =
 	if (t < 0.48) return -1;
 	return Battle_Ease((t - 0.48) / (BTL_HAND_TIME - 0.48)) - 1;
 };
-// Slot+1's hand shows a ball: one to hold, and not between letting go and the hip.
+// Lex 23 Dec ("your hand should go down and up from the bottom ... so it looks like you pick it up"): seconds since
+// slot+1 picked a ball up, -1 when done or mid-toss. The hand goes down (off the bat, if it was there) and comes up with it.
+#define BTL_PICK_DOWN 0.2
+#define BTL_PICK_TIME 0.64
+float btl_pickat[QP_NET_SLOTS + 1], btl_pickn[QP_NET_SLOTS + 1], btl_pickhad[QP_NET_SLOTS + 1];     // when; the balls last frame; and before it
+float(float slot1) Battle_PickAge =
+{
+	local float age;
+	if (cvar("battle_test_hand") < 0) return 0 - cvar("battle_test_hand");     // tests: hold the hand at this age
+	if (!btl_pickat[slot1] || Battle_HandAge(slot1) >= 0) return -1;
+	age = cltime - btl_pickat[slot1];
+	return (age < 0 || age >= BTL_PICK_TIME) ? -1 : age;
+};
+// Battle_HandLift with the pickup's dip; bow: how far out of the straight way from the hip the hand swings, 0 to 1.
+float btl_handbow;
+float(float slot1) Battle_HandWay =
+{
+	local float t, k;
+	btl_handbow = 0;
+	t = Battle_PickAge(slot1);
+	if (t >= 0)
+	{
+		if (t < BTL_PICK_DOWN) return 0 - Battle_Ease(t / BTL_PICK_DOWN);
+		k = Battle_Ease((t - BTL_PICK_DOWN) / (BTL_PICK_TIME - BTL_PICK_DOWN));
+		btl_handbow = sin(3.141593 * k);
+		return k - 1;
+	}
+	t = Battle_HandAge(slot1);
+	k = Battle_HandLift(t);
+	if (t > 0.48) btl_handbow = sin(-3.141593 * k);
+	return k;
+};
+// Slot+1's hand shows a ball: one to hold, and not between letting go and the hip, nor on its way down to the first.
 float(float slot1) Battle_HandHas =
 {
 	local float age;
+	age = Battle_PickAge(slot1);
+	if (age >= 0) if (!btl_pickhad[slot1] || cvar("battle_test_hand") < 0) return age >= BTL_PICK_DOWN;
 	age = Battle_HandAge(slot1);
 	return (age < 0 || age >= BTL_HAND_GRAB);
 };

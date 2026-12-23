@@ -26,6 +26,7 @@
 .float btl_bstate;              // 1 tossed (in the owner's frame), 2 flying, 3 at rest
 .float btl_bt0, btl_hot, btl_bpick, btl_bsendat;
 .entity btl_bowner, btl_btn;
+.float btl_footat;               // when btl_stickfoot is next looked at
 .float btl_sdrop;               // P2538: a stick a knockout dropped (classname "btl_stickp")
 .float btl_blag;                // P2544: a whacked ball's thrower's view lag: its targets are tested that far back
 .float btl_btick, btl_swtick;   // P2545: the toss's and the swing's run_movetick (the client's command clock)
@@ -1050,12 +1051,48 @@ void() Battle_SticksClear =
 };
 
 void(entity p) Battle_Arm;
-// A holder knocked out, leaving or changing side lets it go where they are.
+// Lex 23 Dec ("ensure ... someone else can actually pick it up"): a stick let go here would come to rest where a player can
+// stand to take it: over a floor, and no teleport or lethal hurt between here and there.
+float(vector at) Battle_StickLands =
+{
+	local entity t, was;
+	local vector end;
+	local float k, hit;
+	tracebox(at + '0 0 8', BTL_BALL_MINS, BTL_BALL_MAXS, at - '0 0 2048', MOVE_NOMONSTERS, Battle_SProbe(BTL_BALLMASK | CONTENTBIT_PLAYERCLIP));
+	if (trace_startsolid) end = at;
+	else if (trace_fraction == 1) return FALSE;
+	else end = trace_endpos;
+	Battle_SProbe(-1);
+	was = other;
+	hit = FALSE;
+	for (k = 0; k < 2 && !hit; k += 1)
+		for (t = find(world, classname, k ? "trigger_hurt" : "trigger_teleport"); t; t = find(t, classname, k ? "trigger_hurt" : "trigger_teleport"))
+		{
+			if (t.solid == SOLID_NOT || SV_Key2(t.StartDisabled, t.startdisabled)) continue;     // off: both ways a map does it
+			if (k) if (t.damage < 100) continue;
+			if (t.absmin_x > at_x + 16 || t.absmax_x < at_x - 16 || t.absmin_y > at_y + 16 || t.absmax_y < at_y - 16) continue;
+			if (t.absmin_z > at_z + 32 || t.absmax_z < end_z) continue;
+			other = t;
+			tracebox(at, '-16 -16 0', '16 16 32', [at_x, at_y, min(at_z, end_z + 2)], MOVE_TRIGGERS | MOVE_OTHERONLY, btl_sprobe);
+			if (trace_startsolid || trace_allsolid || trace_fraction < 1) { hit = TRUE; break; }
+		}
+	other = was;
+	return !hit;
+};
+
+// A holder knocked out, leaving or changing side lets it go where they are; over a pit, where they last stood.
 void(entity p) Battle_StickDrop =
 {
+	local vector at;
 	if (!p.btl_stick) return;
 	p.btl_stick = FALSE;
-	Battle_StickNew(p.origin, TRUE);
+	at = p.origin;
+	if (!Battle_StickLands(at))
+	{
+		if (cvar("developer") >= 2) print(sprintf("battle: a stick let go at %v would be lost, back to %v\n", at, p.btl_stickfoot));
+		at = p.btl_stickfoot;
+	}
+	Battle_StickNew(at, TRUE);
 };
 
 void(entity p, entity s) Battle_TakeStick =
@@ -1070,6 +1107,7 @@ void(entity p, entity s) Battle_TakeStick =
 		Battle_BallNew(world, BTL_B_FLY, p.origin + '0 0 8', v_forward * 110 + p.velocity * 0.5 + '0 0 140');
 	}
 	p.btl_stick = TRUE;
+	p.btl_stickfoot = s.origin;
 	Battle_Arm(p);
 	Battle_Pub(p);
 	if (cvar("developer") >= 2) print(sprintf("battle: %s took the stick at %v, dropped %g balls\n", p.netname, s.origin, n));
@@ -1083,6 +1121,15 @@ void() Battle_SticksFrame =
 	local float i;
 	local vector d;
 	if (btl_state != BTL_LIVE && btl_state != BTL_WAIT) return;
+	for (i = 0; i < btl_pln; i += 1)
+	{
+		p = btl_pl[i];
+		if (p.btl_stick) if (time >= p.btl_footat) if (p.flags & FL_ONGROUND) if (Battle_Alive(p))
+		{
+			p.btl_footat = time + 0.25;
+			if (Battle_StickLands(p.origin)) p.btl_stickfoot = p.origin;
+		}
+	}
 	for (s = find(world, classname, "btl_stickp"); s; s = ns)
 	{
 		ns = find(s, classname, "btl_stickp");
@@ -1596,12 +1643,12 @@ void(entity p, entity t, float dist) Battle_Goto =
 	local vector org;
 	if (!cvar("sv_cheats")) { Battle_Tell(p, "battle goto needs sv_cheats"); return; }
 	if (!Battle_Player(t) || t == p || !Battle_Alive(p)) return;
-	makevectors([0, t.v_angle_y, 0]);
+	makevectors([0, t.v_angle_y + stof(argv(5)), 0]);       // [slot, distance, a test's look down, how far round them]
 	org = t.origin + v_forward * (dist > 0 ? dist : 44);
 	setorigin(p, org);
 	p.velocity = '0 0 0';
 	p.angles = vectoangles(t.origin - org);
-	p.angles_x = stof(argv(4));         // a test's look down (the caller's argv)
+	p.angles_x = stof(argv(4));
 	p.v_angle = p.angles;
 	p.fixangle = TRUE;
 	p.effects = p.effects ^ ZONE_EF_TELEPORT_BIT;

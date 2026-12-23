@@ -1,5 +1,17 @@
 # lextest.md — things waiting on a human
 
+## P2662 — Bomb Surf: look at the bomb
+
+- Swing with the bomb behind you: it should miss, also when it is hunting you. Is a half circle right, or should you have to look closer to it?
+
+## P2661 — third-person swings, shoulder rest, ball hand, sticks
+
+- Third person, look up and down and swing the bat, stick and lance: does it read as a normal swing, tilted?
+- Is the standing pose low enough now? First person's resting bat is where it was; say if that should come down too.
+- With a ball in hand, look up and down and surf both ramp sides: does the bat stay on the shoulder without cutting into the body?
+- Pick up a ball in first person: is the dip and scoop the right speed (0.64 s)?
+- Is the light under the map's sticks bright enough from far away? Drop a stick by getting knocked out over water: it should wait where you last stood.
+
 ## P2660 — Bomb Surf's shrinking window
 
 - Rally the bomb past ten hits. Is the window at ten right (click 0.2-0.3 s before it reaches you), or should "perfect" be tighter or looser still? A fireball halves it.

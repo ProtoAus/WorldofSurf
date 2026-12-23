@@ -377,7 +377,7 @@ string(float why) HB_Why =
 {
 	if (why == HB_SW_HIT) return "HIT";
 	if (why == HB_SW_FAR) return "out of reach";
-	if (why == HB_SW_BEHIND) return "behind you";
+	if (why == HB_SW_BEHIND) return "behind you at the click";
 	if (why == HB_SW_WALL) return "a wall between";
 	if (why == HB_SW_SIDE) return "not your side's to hit";
 	if (why == HB_SW_COOL) return "in the cooldown after a miss";

@@ -938,15 +938,18 @@ string() Battle_BeamShader =
 	return Inv_N("ftesurf/btl_beam");
 };
 
-// Lex's fake spotlight on a stick: a soft additive cone from up to 170 units above down to a pool on the floor, and a
-// light (no shadows). Both windings (Vulkan culls a two-sided polygon wound away).
+// Lex's fake spotlight on a stick, from the floor up (Lex 23 Dec: "shining upwards"): a bright spot on the floor under it, a
+// soft additive cone that widens and fades to nothing up to 130 units over it, and a light below it (no shadows). Both windings (Vulkan culls a two-sided polygon wound away).
 void(vector c) Battle_Spotlight =
 {
 	local vector top, base, col, t0, t1, b0, b1;
-	local float k, w, a0, a1;
+	local float k, w, a0, a1, fade, wide;
 	local string sh;
-	traceline(c, c + '0 0 170', MOVE_NOMONSTERS, world);
+	traceline(c, c + '0 0 130', MOVE_NOMONSTERS, world);
 	top = trace_endpos - '0 0 2';
+	k = bound(0, (top_z + 2 - c_z) / 130, 1);
+	wide = 26 + 16 * k;             // the cone's width where a ceiling cuts it, and what is left of its light there
+	fade = 0.16 * (1 - k);
 	traceline(c, c - '0 0 64', MOVE_NOMONSTERS, world);
 	base = trace_endpos + '0 0 0.6';
 	sh = Battle_BeamShader();
@@ -954,28 +957,28 @@ void(vector c) Battle_Spotlight =
 	for (k = 0; k < 12; k += 1)
 	{
 		a0 = k * 0.523599; a1 = a0 + 0.523599;
-		t0 = top + [cos(a0), sin(a0), 0] * 3; t1 = top + [cos(a1), sin(a1), 0] * 3;
-		b0 = base + [cos(a0), sin(a0), 0] * 30; b1 = base + [cos(a1), sin(a1), 0] * 30;
+		t0 = top + [cos(a0), sin(a0), 0] * wide; t1 = top + [cos(a1), sin(a1), 0] * wide;
+		b0 = base + [cos(a0), sin(a0), 0] * 9; b1 = base + [cos(a1), sin(a1), 0] * 9;
 		for (w = 0; w < 2; w += 1)
 		{
 			R_BeginPolygon(sh, DRAWFLAG_TWOSIDED);
-			if (w) { R_PolygonVertex(t0, '0 0 0', col, 0.13); R_PolygonVertex(t1, '0 0 0', col, 0.13); R_PolygonVertex(b1, '0 0 0', col, 0.03); R_PolygonVertex(b0, '0 0 0', col, 0.03); }
-			else { R_PolygonVertex(b0, '0 0 0', col, 0.03); R_PolygonVertex(b1, '0 0 0', col, 0.03); R_PolygonVertex(t1, '0 0 0', col, 0.13); R_PolygonVertex(t0, '0 0 0', col, 0.13); }
+			if (w) { R_PolygonVertex(t0, '0 0 0', col, fade); R_PolygonVertex(t1, '0 0 0', col, fade); R_PolygonVertex(b1, '0 0 0', col, 0.17); R_PolygonVertex(b0, '0 0 0', col, 0.17); }
+			else { R_PolygonVertex(b0, '0 0 0', col, 0.17); R_PolygonVertex(b1, '0 0 0', col, 0.17); R_PolygonVertex(t1, '0 0 0', col, fade); R_PolygonVertex(t0, '0 0 0', col, fade); }
 			R_EndPolygon();
 		}
 	}
 	for (w = 0; w < 2; w += 1)
-	{	// the pool: a fan from its bright middle
+	{	// the lamp's spot: a fan from its bright middle
 		R_BeginPolygon(sh, DRAWFLAG_TWOSIDED);
-		R_PolygonVertex(base, '0 0 0', col, 0.3);
+		R_PolygonVertex(base, '0 0 0', col, 0.6);
 		for (k = 0; k <= 16; k += 1)
 		{
 			a0 = (w ? 16 - k : k) * 0.392699;
-			R_PolygonVertex(base + [cos(a0), sin(a0), 0] * 34, '0 0 0', col, 0);
+			R_PolygonVertex(base + [cos(a0), sin(a0), 0] * 22, '0 0 0', col, 0);
 		}
 		R_EndPolygon();
 	}
-	dynamiclight_add(c + '0 0 30', 150, col * 1.2, 0, "", PFLAGS_NOSHADOW);
+	dynamiclight_add(base + '0 0 10', 150, col * 1.2, 0, "", PFLAGS_NOSHADOW);
 };
 
 // A stick to pick up: floating, bobbing and turning slowly over its spot (Lex), lying a little tilted.
@@ -1013,12 +1016,21 @@ vector btl_hview;
 float btl_hviewat;
 void(float left) Battle_HandPose =
 {
-	local float k, dt;
+	local float k, t, dt;
 	local vector p, f, r, u;
-	k = Battle_HandLift(Battle_HandAge(player_localnum + 1));
+	k = Battle_HandWay(player_localnum + 1);
 	p = '18 -9.5 -10.6';
 	if (k > 0) p += ('19.5 -7.5 -4.4' - p) * k;
 	else p += ('11 -12 -27' - p) * -k;
+	t = Battle_PickAge(player_localnum + 1);
+	if (t >= BTL_PICK_DOWN)
+	{	// a scoop: from under the middle of the screen out to the left, a little over where it is held, and settled
+		t = (t - BTL_PICK_DOWN) / (BTL_PICK_TIME - BTL_PICK_DOWN);
+		k = 1 - (1 - t) * (1 - t);
+		p = '13 -2 -22' * ((1 - k) * (1 - k)) + '23 -17 -15' * (2 * k * (1 - k)) + '18 -9.5 -10.6' * (k * k)
+		    + [0, 0, 3 * sin(3.141593 * bound(0, (t - 0.3) / 0.7, 1))];
+	}
+	else if (t >= 0) p = '18 -9.5 -10.6' + '-5 7.5 -11.4' * -k;
 	dt = cltime - btl_hviewat;
 	btl_hviewat = cltime;
 	if (dt < 0 || dt > 0.25 || cvar("battle_test_hand")) btl_hview = p;
@@ -1038,7 +1050,8 @@ vector() Battle_PalmBall =
 	u = v_up;
 	return btl_hc + u * (qp_ragman ? 2.7 : 2.3) + v_forward * 0.5;
 };
-// A toss: out of the hand that threw it (yours in first person, a body's palm otherwise) onto its path.
+// A toss: out of the hand that threw it (yours in first person, a body's palm otherwise) onto its path. No glow (Lex
+// 23 Dec) until it is hit, let go, or has fallen past the bat.
 void(vector at, float slot1, float age) Battle_DrawToss =
 {
 	local float k, mine;
@@ -1053,7 +1066,8 @@ void(vector at, float slot1, float age) Battle_DrawToss =
 		else k = 1;
 	}
 	if (k < 1) at = from + (at - from) * k;
-	Battle_DrawBall(at, mine ? 1.25 + 1.35 * k : 2.6, age * 900, 1, mine && k < 0.5, TRUE);
+	from = Battle_Toss(age);
+	Battle_DrawBall(at, mine ? 1.25 + 1.35 * k : 2.6, age * 900, 1, mine && k < 0.5, from_z < BTL_SWEET - BTL_WINDOW && age > 0.3);
 };
 
 void() Battle_Draw3D =
@@ -1348,7 +1362,7 @@ void() Battle_HudProfile =
 void() Battle_Frame =
 {
 	local entity b;
-	local float i;
+	local float i, n;
 	Battle_Read();
 	Battle_HudProfile();
 	Battle_Birds();
@@ -1368,6 +1382,12 @@ void() Battle_Frame =
 	if (btl_ltoss) btl_tossage[player_localnum + 1] = time - btl_ltoss;
 	for (i = 1; i <= QP_NET_SLOTS; i += 1)
 		if (btl_tossage[i] >= 0) if (fabs(time - btl_tossage[i] - btl_handat[i]) > 0.25) btl_handat[i] = time - btl_tossage[i];
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		n = (i == player_localnum + 1) ? Battle_BallsShown() : Battle_BallsOf(i - 1);
+		if (n > btl_pickn[i]) { btl_pickat[i] = cltime; btl_pickhad[i] = btl_pickn[i]; }
+		btl_pickn[i] = n;
+	}
 	if (btl_ltoss || btl_ld) btl_tossup[player_localnum + 1] = TRUE;     // P2498: yours, from your click (P2513: or let go, the server's not yet)
 	i = Battle_TeamOf(player_localnum);
 	if (!i && !btl_pick && !btl_pickshut) { btl_pick = TRUE; btl_pickteam = 0; }

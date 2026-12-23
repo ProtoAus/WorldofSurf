@@ -30,6 +30,7 @@ float bomb_pbhold;                  // the shown flight's bounce hold (sv_bomb.q
 .float bomb_boost;                  // P2494: on fire this turn
 // P2497: your own hit, shown the moment the bat meets it (Bomb_PredFrame), the server's path then taken over
 float bomb_lswing, bomb_lclick, bomb_lseen;
+vector bomb_ldir, bomb_fardir;  // Lex 23 Dec: the bomb from your chest at the click, and when it was last BOMB_FACENEAR away (Bomb_InFront)
 float bomb_seensw;              // the swing last looked at (its cltime)
 float bomb_pred, bomb_predat, bomb_predhits, bomb_predserve;
 float bomb_led, bomb_ledhits, bomb_ledat, bomb_ledlead;    // after the server's own: its flight run on ahead by your round trip (Bomb_SimReseed)
@@ -48,6 +49,7 @@ string bomb_polysh;             // P2530: the shader Bomb_Quad/Bomb_Wing draw wi
 void() Bomb_Init =
 {
 	registercvar("bomb_test_swing", "0");      // P2497 tests: see Bomb_TestInput
+	registercvar("bomb_test_turn", "0");       // tests: that player clicks looking this many degrees off the bomb
 	registercvar("hud_bomb_aura", "1", CVAR_ARCHIVE);     // P2530: the glow round the bomb, seen through walls
 	precache_sound("ftesurf/board_bell.wav");
 	precache_sound("ragman/impact1.wav");
@@ -215,13 +217,15 @@ void() Bomb_InputFrame =
 	if (!btl_bomb || Battle_OutOf(me - 1) || !Battle_TeamOf(me - 1) || btl_state == BTL_FREEZE) return;
 	bomb_lswing = bomb_lclick = time - (cltime - wp_swingat);   // P2504: the predicted swing's own click (WP_SwingInputFrame)
 	bomb_lseen = Bomb_Seen() - (cltime - wp_swingat);           // as the click's sview event said it
+	bomb_ldir = bomb_at - Bomb_Chest(me);
+	if (vlen(bomb_ldir) < BOMB_FACENEAR) bomb_ldir = bomb_fardir;
 };
 
 // What the server will count, as far as this client can see it (super hits are left to the server).
 float(entity b) Bomb_PredOK =
 {
 	local float me, age, r;
-	local vector c, d, ang, tm;
+	local vector c, d, tm;
 	me = player_localnum + 1;
 	age = cltime - bomb_seensw;     // not `time`: that shakes with the packets
 	if (age < BOMB_SWING0 || bomb_lclick < bomb_cooluntil) return FALSE;
@@ -244,10 +248,8 @@ float(entity b) Bomb_PredOK =
 	r = btl_reach ? btl_reach : 100;
 	d = bomb_at - c;
 	if (vlen(d) > r) return FALSE;
+	if (!Bomb_InFront(bomb_ldir, wp_swinglook, 4 + 0.04 * vlen(bomb_ldir))) return FALSE;     // a little inside the server's half circle
 	if (b.bomb_st == BOMB_LATCH) return TRUE;
-	ang = getproperty(VF_CL_VIEWANGLES);
-	makevectors([0, ang_y, 0]);
-	if (d_x * d_x + d_y * d_y > 24 * 24) if (d * v_forward < 0) return FALSE;
 	traceline(c, bomb_at, MOVE_NOMONSTERS, world);
 	return trace_fraction >= 1;
 };
@@ -624,6 +626,7 @@ void() Bomb_Frame =
 {
 	local entity b;
 	local float gap, k;
+	local vector from;
 	bomb_cur = world;
 	if (!btl_on || !btl_bomb) return;
 	Bomb_MeRecord();
@@ -634,6 +637,9 @@ void() Bomb_Frame =
 	bomb_at = Bomb_Pos(b);
 	if (b.bomb_st != BOMB_FLY || b.bomb_tgt != player_localnum + 1 || b.bomb_hits != bomb_washits || bomb_pred || bomb_led) bomb_touchat = 0;
 	else if (!bomb_touchat) { k = Bomb_Arrives(b, bomb_at); if (k <= 0) bomb_touchat = Bomb_Seen() + k; }
+	from = bomb_at - Bomb_Chest(player_localnum + 1);
+	if (b.bomb_hits != bomb_washits || vlen(from) >= BOMB_FACENEAR) bomb_fardir = from;
+	if (b.bomb_hits != bomb_washits) bomb_ldir = from;      // a swing clicked before this flight faces its start (sv_bomb.qc Bomb_FaceWay)
 	Bomb_PredFrame(b);                  // P2497: your hit, shown now
 	bomb_at = Bomb_Pos(b);
 	if (b.bomb_st != bomb_wasst || b.bomb_hits != bomb_washits)
@@ -1240,6 +1246,7 @@ void() Bomb_TestInput =
 		if (Bomb_Arrives(b, a) > lead) return;
 		ang = vectoangles(a - c);       // it turns to face the bomb, as a player would: the view, so both sides aim alike
 		ang_x = -ang_x;
+		ang_y += cvar("bomb_test_turn");
 		setproperty(VF_CL_VIEWANGLES, ang);
 		input_angles = ang;
 	}

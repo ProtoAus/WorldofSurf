@@ -14,6 +14,7 @@ float btl_state, btl_until, btl_round;
 .float btl_noctl;               // P2535/P2536: dizzy and steered by nothing (held or sliding), published in *bdz
 .float btl_tellat;              // the next refusal said (a client can send several a packet)
 .float btl_stick;               // P2538: holds the map's stick (in place of the bat and the balls)
+.vector btl_stickfoot;          // Lex 23 Dec: where its holder last stood (the spot it was taken from at first)
 
 // P2537/P2538 (Lex): the map's CS:S weapons (sv_entities.qc SV_OnEntityNoSpawnFunction), each a ball to pick up in
 // Battle Surf, an AWP's a stick. Kept per map (SV_EntityReset).
@@ -73,6 +74,8 @@ void() Bomb_Frame;
 float(entity p, string a) Bomb_Command;
 .float stick_used;           // attack buttons (1, 4) whose press has had its swing or toss, or was held when armed: they swing again once up
 .float stick_want, stick_wantat, stick_ntick;     // the press waiting to swing, when it came, the command tick the next may (sv_stick.qc Stick_Press)
+.float stick_wtick;          // the press's own command tick
+.vector stick_wlook;         // and the look it was made with
 void(entity p) Stick_Press;
 void() PP_Frame;                 // sv_props.qc
 void(entity p, float b) Stick_Spend = { p.stick_used = p.stick_used | b; p.stick_want = 0; };     // Stick_Press drops the bits of buttons that are up
