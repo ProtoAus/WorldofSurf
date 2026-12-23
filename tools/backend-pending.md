@@ -1,10 +1,14 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 22 Dec 2026: PENDING — P2641 rocket launcher gift, item 21 (Claude Code, root FTESurf-worktrees/feat-1223-cc/rocket)
+## 22 Dec 2026: LIVE 23 Dec 02:26:30 UTC — P2641 rocket launcher gift, item 21 (generation 47d1fbe7; Claude Code, kit FTESurf-private/worktrees/backend1223-cc)
+
+OPEN at 0 players in 13.5 s, audit PASS. `account_arms` exists and is empty: nobody has been given the launcher yet (Admin > Accounts > Give). On the live database, every linked account's inventory reply without `rl=1` is byte-identical to a61387db's. a61387db stays OPEN as the rollback target and was rehearsed on a migrated copy; rollback is code only and keeps `account_arms`. Was pending:
 
 `surfd/inventory.py`, `surfd/social.py`, `surfd/surfd.py` (3-way merge into the live runtime's files). New item 21 Rocket launcher, a prop (Admin > Accounts gets Give/Revoke for it from the catalogue). Startup runs `inventory.ensure_arms_schema` once, in its own transaction: it creates the additive `account_arms` table (CHECK item=21); no other table changes, no copy. 21 goes only to a reader that asks with both `gear=1` and `rl=1` (the poll, inventory and menu presence forms; public profiles always, their readers skip ids they lack); the menu's gift list drops it without `rl=1`; equip refuses it (the player types `rocket`). Old lobbies and menus get exactly what they got before, so the generation, the lobby progs and the client release can go in any order (a P2641 lobby against the old service: the launcher stays admin-only there). Rollback: the old service ignores `account_arms`; keep the table. Check: `cd surfd && python3 -m unittest test_inventory` (36) and `python3 -m unittest test_social` (93).
 
-## 22 Dec 2026: PENDING — P2628 profile rows `legs=main` (Claude Code, root FTESurf-worktrees/feat-1223-cc)
+## 22 Dec 2026: LIVE 23 Dec 02:26:30 UTC — P2628 profile rows `legs=main` (generation 47d1fbe7; Claude Code, kit FTESurf-private/worktrees/backend1223-cc)
+
+Checked from outside: `legs=main` echoes `rows_legs` "main" and returns exactly the unfiltered list minus its stage rows (359 of 1,460 on one profile); without it the rows are as before, plus the empty `rows_legs` key; a bad value is a 400. Was pending:
 
 `surfd/surfd.py` only (the /api/board?player= branch): `legs=main` keeps track rows with leg 0 (main and bonuses), anything else but "" is a 400, and the reply echoes `rows_legs`. Not urgent: a client without the echo filters the rows itself and stops at the first stage row (surfd sorts stages last), so profiles are right before and after the swap. Test: `surfd/test_profile_filters.py` (class Legs).
 
