@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2650 — ray tracing in lobbies (next client release)
+
+- On any lobby with OpenGL: Settings > Graphics > Ray tracing On, then Extra. Do the ramps and floors reflect, and is it clear enough that it is made for recording?
+
 ## P2649 — a redder Red team (LIVE on the lobbies 23 Dec 03:02 UTC)
 
 - Battle or Bomb Surf: is Red reddish enough on players, names and the scoreboard, still bright, and easy to tell from Blue at a distance? Redder or more orange?

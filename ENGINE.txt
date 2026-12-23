@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2650: r_raytrace no longer needs a loopback game or a demo: any server (OpenGL client engine + the menu's text; no protocol or qcbuild change). Patch high-water includes P2651.
 # P2649: Battle/Bomb Surf: the Red side is a reddish orange: a .colormod tint over the orange colormap rows (Battle_BodyLight), Battle_Ink and the chat ink (server and client QC; no engine pin, protocol or qcbuild change).
 # P2647: a Story/Events chapter's spray can or Beta House asks a medal on every level the chapter offers (surfd inventory.chapter_rewards + the ladder's "need"; menu count, inventory wording; no wire, engine pin, protocol or qcbuild change).
 # P2646: Battle/Bomb Surf: the BTL_RED side is named Red again on every screen and chat line, its orange colours unchanged (server and client QC; no engine pin, protocol or qcbuild change).
@@ -1238,7 +1239,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   6a513c24fc57834180714e9c80d05a56a520ec63
+commit   764b1dc4891f67ffd2d75066d1dda42259a7c096
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1250,8 +1251,8 @@ commit   6a513c24fc57834180714e9c80d05a56a520ec63
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2633
-patch    2643
+tag      patch-2650
+patch    2651
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

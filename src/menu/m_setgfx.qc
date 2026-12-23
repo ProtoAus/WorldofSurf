@@ -83,12 +83,12 @@ void(float mode) MSet_RaySet =
 void() MSet_RayRow =
 {
 	local float cy, hit;
-	cy = MSet_FilterRow("Ray tracing", "Local maps and replays only", "raytracing r_raytrace reflections lighting gi haze volume extra fps performance");
+	cy = MSet_FilterRow("Ray tracing", "Very heavy, made for recording", "raytracing r_raytrace reflections lighting gi haze volume extra fps performance");
 	if (cy < 0) return;
 	if (!Milk_Supported()) { MSet_Info(cy, "", "OpenGL only", COL_DIM); return; }
 	if (!MSet_RayAvailable()) { MSet_Info(cy, "", "Needs newer engine", COL_DIM); return; }
 	sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_r_raytrace",
-		"On adds reflections. Extra adds a second bounce, indirect light and haze.\nHeavy on the GPU. This session only.   r_raytrace   default Off", 2);
+		"On adds reflections. Extra adds a second bounce, indirect light and haze.\nFew maps stay playable with it on. This session only.   r_raytrace   default Off", 2);
 	hit = MSet_Seg("set_r_raytrace", cy, "Off|On|Extra", bound(0, floor(cvar("r_raytrace")), 2));
 	if (hit >= 0) MSet_RaySet(hit);
 };

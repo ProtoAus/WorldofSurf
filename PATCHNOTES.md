@@ -21,6 +21,11 @@
 
 ## next
 
+### P2650 Ray tracing works in lobbies
+
+- Settings > Graphics > Ray tracing now works in every lobby and in replays you watch from one. It used to do nothing there and didn't say so.
+- It still needs OpenGL and is very heavy: made for recording, not for playing. It starts Off each time you start the game.
+
 ### P2649 Battle Surf and Bomb Surf: a redder Red team
 
 - The Red team is now a bright reddish orange instead of plain orange: its players, name, scores and chat lines.
