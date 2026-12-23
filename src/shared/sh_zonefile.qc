@@ -202,6 +202,8 @@ float(string path) ZoneFile_Drop =
 {
 	local float f;
 	if (!checkbuiltin(frename)) return FALSE;
+	// Zone names are lower case: a map file with capitals asked for another name, and Windows would move this one
+	if (strcmp(path, strtolower(path))) return FALSE;
 	f = fopen(path, FILE_READ);
 	if (f < 0) return FALSE;
 	fclose(f);
