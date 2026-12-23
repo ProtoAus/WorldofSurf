@@ -14,9 +14,11 @@ string(float row, string cv, float flags) MSet_GfxLock =
 	if (row >= GFX_LW_FIRST && row <= GFX_LW_LAST)
 	{
 		if (!checkbuiltin(latewarp_option) || !checkbuiltin(latewarp_target)) return "Needs newer engine";
-		if (!Milk_Supported()) return "OpenGL only";
+		if (!Gfx_LateWarpRuns()) return "OpenGL only";
 	}
 	else if (flags & MSET_GFX_PRIVATE) return "Locked";
+	if (row == 51 || row == 52)
+	if (Milk_Supported()) return "Vulkan only";
 	if (row == 40 || row == 41 || row == 42)
 	if (!Milk_Supported()) return "OpenGL only";
 	return "";
@@ -39,6 +41,7 @@ string(float row) MSet_GfxHint =
 		if (mode <= 0 || mode >= 1) return "Needs scale below 1x";
 	}
 	if (row == 50 && !MSet_RagValue("r_postprocess", 1)) return "Needs Post-process";
+	if (row == 51 && cvar("vid_multisample") > 1) return "Needs MSAA off";
 	if (row > GFX_LW_FIRST && row <= GFX_LW_LAST)
 	{
 		mode = MSet_RagValue("r_latewarp", 0);
@@ -131,8 +134,8 @@ void() MSet_GfxReset =
 
 // P2597 (Lex 22 Dec): the rows that move frame rate or image quality most, then the rest behind
 // More settings. Gfx_Def row numbers, plus the local movie preset.
-#define MSET_GFX_MAIN "31 43 32 33 ray 44 1 2 38 16 8 37 50 41"
-#define MSET_GFX_MORE "11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
+#define MSET_GFX_MAIN "31 43 32 33 ray 44 52 1 2 38 16 8 37 50 41"
+#define MSET_GFX_MORE "51 11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
 
 void(float row, string extra) MSet_GfxRow =
 {
@@ -162,6 +165,7 @@ void(float row, string extra) MSet_GfxRow =
 	aliases = strcat(cv, " ", names, " gfx_menu", extra);
 	if (row == 32 || row == 33) aliases = strcat(aliases, " msaa antialiasing aa");
 	if (row == GFX_LW_FIRST) aliases = strcat(aliases, " late warp latency input lag");
+	if (row == 52) aliases = strcat(aliases, " latency input lag low");
 	if (row == 31) aliases = strcat(aliases, " resolution supersampling");
 	if (row == 1 || row == 2) aliases = strcat(aliases, " refraction reflection");
 	if (reload) aliases = strcat(aliases, " reload restart");

@@ -14,6 +14,15 @@
 - Third person: does the bat rest on the shoulder by the neck, with the elbow low?
 - On xdre4m hit the vending turtle (setpos 412 -1004 1535 47 180 0): it should fly, tumble, settle, and be back next round.
 
+## P2654-P2658 — Vulkan extras and water (WOS-Client/p2658-try.sh; next client release)
+
+- `./p2658-try.sh +map ahop_coast` (Vulkan). X > LateWarp: does Mode "Late look" feel the same as on OpenGL? Anything odd on loading screens, in menus or when you finish a run?
+- With no FPS cap, does Vulkan feel quicker than before? `sys_framepacing_uncapped 0` is the old way. Is NVIDIA Reflex any better than that?
+- X > Performance: Anti-aliasing Off, then DLSS. Which mode looks best? Expect lower FPS on light maps; look for smearing on moving players and props.
+- Water: compare Screen-space with Full reflect. Is anything wrong besides reflections fading at the screen's edges?
+- `./p2658-try.sh --gl +map ahop_coast`: Full reflect shows sky and coast in the sea all along the route.
+- Windows (needs a Windows PC with an NVIDIA card): none of this has been run there yet.
+
 ## P2653 — Battle/Bomb Surf speed with a full lobby
 
 - Join Battle Surf with several others: is it smoother than before? Do held and thrown balls look right (stitching, size, glow, spin)?

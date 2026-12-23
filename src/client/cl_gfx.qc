@@ -208,7 +208,7 @@ string(float row) Gfx_Inert =
 	{
 		if (!checkbuiltin(latewarp_target) || (!checkbuiltin(latewarp_option) && (row > 45 || !checkbuiltin(latewarp_set))))
 			return "Needs a newer engine";
-		if (!Milk_Supported()) return "OpenGL only";
+		if (!Gfx_LateWarpRuns()) return "OpenGL only";
 		if (row == 44 && (getstati(STAT_FS_TIMERFLAGS) & TF_RECORDING))
 		if (cvar("r_latewarp") != cvar("r_latewarp_runmode")) return "Applies next run";
 		if (row == 49 && !cvar("r_latewarp")) return "Enable LateWarp first";
@@ -220,6 +220,10 @@ string(float row) Gfx_Inert =
 			if (row == 46 && latewarp_target() > 0) return "Adaptive pacing";
 		}
 	}
+	if ((row == 51 || row == 52) && Milk_Supported())
+		return "Vulkan only";
+	if (row == 51 && cvar("vid_multisample") > 1)
+		return "needs MSAA off";
 	if (row == 41 && !Milk_Supported())
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
@@ -725,7 +729,7 @@ void(vector scr) Gfx_Draw =
 		gfx_drop = 0;
 	if (ui_gfx_page == GFX_LW_TAB)
 	{
-		at = x0 + [0, rh * 6 + pad * 0.5, 0];
+		at = x0 + [0, rh * Gfx_TabCount(GFX_LW_TAB) + pad * 0.5, 0];
 		val = "Late look reads the mouse just before each frame goes out.";
 		if (cvar("r_latewarp") == 2)
 		{
@@ -738,7 +742,11 @@ void(vector scr) Gfx_Draw =
 				else if (cvar("r_latewarp_cap") < 0) val = "No Adaptive Sync rate detected. Automatic cap is inactive.";
 			}
 		}
-		if (!Milk_Supported()) val = "LateWarp requires OpenGL.";
+		if (!Milk_Supported())
+		{
+			if (!Gfx_LateWarpRuns()) val = "LateWarp requires OpenGL.";
+			else if (cvar("r_latewarp") == 2) val = "Presenter needs OpenGL. Vulkan uses Late look.";
+		}
 		sui_text(at, [hint, hint], val, SUI_THEME_ACCENT, 1, 0);
 		sui_text(at + [0, hint * 1.5, 0], [hint, hint], "Try Overscan if the edges stretch during quick turns.", SUI_THEME_MUTED, 1, 0);
 	}

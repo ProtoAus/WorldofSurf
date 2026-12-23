@@ -39,6 +39,32 @@
 - The hitbox display draws the whole swing with no gaps. The two jail doors on xdre4m are gone, as on xtreme_v4.
 - Settings > Controls is gone: everything on it is in General.
 
+### P2658 OpenGL's full water reflections show the sky again
+
+- With Water set to Full reflect on OpenGL, the sea could reflect black and lose the coast, depending on where you stood. It now matches Vulkan.
+
+### P2657 LateWarp works on Vulkan
+
+- Settings > Graphics > LateWarp now has its Late look mode on Vulkan too: the finished picture is turned to your newest mouse movement just before it is shown.
+- The Presenter mode still needs OpenGL; on Vulkan it acts as Late look.
+
+### P2656 Less input lag on Vulkan, and NVIDIA Reflex
+
+- With no FPS cap, Vulkan no longer lets finished frames pile up behind the graphics card. In a test limited by the card, a mouse movement reached the screen 1 to 3 ms sooner at the same FPS.
+- New: NVIDIA Reflex on Vulkan (Settings > Graphics > LateWarp), off by default, for NVIDIA cards. In our test it was about as quick as the new limit, so try both.
+
+### P2655 DLSS on Vulkan, if you bring your own files
+
+- A tech demo for NVIDIA RTX cards on Vulkan: DLSS and DLAA, in Settings > Graphics > Performance. The game doesn't include NVIDIA's files; you put your own in a folder named dlss beside the game.
+- It helps only when the graphics card is what limits your FPS. In a light view on an RTX 2080 SUPER it lowered the FPS.
+- It needs anti-aliasing (MSAA) off. If it can't run, the console says why.
+
+### P2654 Much better screen-space water
+
+- Settings > Graphics > Water > Screen-space now reflects the sky, cliffs and shoreline nearly like Full reflect. It used to turn most open water flat and dark.
+- It can only reflect what is on your screen; anything else fades to the map's own sky colours.
+- In our test view Full reflect was still a little faster, so try both.
+
 ### P2653 Battle Surf and Bomb Surf run much faster with a full lobby
 
 - With 24 players the game draws a frame in about half the time it did. Every baseball held, thrown or hit was rebuilt from scratch each frame; they now use the same model as the ones lying on the ground, with proper stitching.

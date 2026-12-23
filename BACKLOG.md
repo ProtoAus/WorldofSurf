@@ -371,6 +371,14 @@ causes below are the reports' evidence, not yet reproduced unless said.
   use the Vulkan lane's wsi-smoke.py (nested labwc). Vulkan's `screenshot` there returns the same frame each time: use
   the compositor captures (--capture-marker, grim).
 
+## P2654-P2658 Vulkan extras and water -- what they leave (23 Dec 2026)
+- Not run on Windows: DLSS (its companion library too), Reflex, the queue limit and LateWarp on Vulkan only compile there.
+- LateWarp on Vulkan: no recorded run checked, loading screens and menus not looked at, no validation layers on this PC.
+- vk_dlss: motion vectors follow the camera only, so moving players and props can smear. At a light 1080p view on an
+  RTX 2080 SUPER it costs more than it saves (1.33 ms a frame off, 3.15 Quality, 3.78 Performance).
+- hl2_water 5 still costs more graphics card time than the full mirror at one ahop_coast view (Vulkan 1.22 against 1.01 ms,
+  OpenGL 1.75 against 0.70). Not measured on a map whose mirror is expensive. A half-size reflection pass is the next step.
+
 ## P2278 r_latewarp weapon hold and r_taa with r_latewarp 1 -- what it leaves (12 Dec 2026)
 - R_SetupGL's viewmodel depth bias (gl_rmain.c "bias the viewmodel depth range") is a constant CLIP-space shift, so the
   viewmodel sits in window depth [0, ~0.667), not the [0, 1/3] its comment says, and world nearer than ~3 x gl_mindist
@@ -388,8 +396,7 @@ causes below are the reports' evidence, not yet reproduced unless said.
   overscan, which Frame Warp does not document; it has no history-based in-paint (the weapon edge above cannot use one:
   no frame ever sees behind a held weapon).
 - P2591 fixed Vulkan r_taa: VK_TAA_SetupView now uses R_ViewmodelDepthLimit after the depth squeeze, as on GL.
-  When bringing up r_latewarp on Vulkan, do not use shaders/vulkan/latewarp.glsl's VIEWMODEL_DEPTH 1/3:
-  the viewmodel sits at window depth [0.33, 0.667), not [0, 1/3). Use that view's projection too.
+  P2657 brought r_latewarp 1 to Vulkan with that limit.
 - gl_mindist can be set up to 4: from ~2.7 a ceiling 8 units above the eye reads as viewmodel (held by r_latewarp, no
   TAA motion). The default 2 is clear.
 
