@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.7 2026-12-23
+
 ### P2663 Security update
 
 - The game now checks everything a server, a map or another player sends it much more strictly. Several ways a harmful server could have crashed your game, changed your settings or run commands in it are closed. Please update.
