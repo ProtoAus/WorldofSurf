@@ -21,6 +21,10 @@
 
 ## next
 
+### P2649 Battle Surf and Bomb Surf: a redder Red team
+
+- The Red team is now a bright reddish orange instead of plain orange: its players, name, scores and chat lines.
+
 ### P2647 Spray cans are earned by finishing a chapter
 
 - A Story or Events chapter's spray can now comes from a medal on every level of that chapter; bronze is enough. It used to come as soon as the chapter opened.
@@ -29,7 +33,7 @@
 
 ### P2646 Battle Surf and Bomb Surf: Red and Blue again
 
-- The two teams are called Red and Blue everywhere again. The bright orange and blue players stay as they are.
+- The two teams are called Red and Blue everywhere again.
 
 ### P2645 Smoother skin changes for CS:GO knives and gloves
 
@@ -96,7 +100,7 @@
 ### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
 
 - Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.
-- The sides are now bright orange and bright blue, each in two colours, and bodies are lit brighter so they are easier to see.
+- The sides now wear brighter colours, two on each body, and bodies are lit brighter so they are easier to see.
 - Players no longer sink into grates such as the floor in surf_greatriver_xtreme_v4's start.
 - The bomb bounces off walls. Flying at the bomb fast and hitting it just as it reaches you now counts more often, and your screen no longer plays a hit sound for a hit the server will not take.
 - In first person you see your gloves on the bat and holding the ball. Other players hold the bat in one hand and a ball in the other, and you can see the ball tossed up from the hand.

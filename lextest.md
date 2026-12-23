@@ -1,8 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2649 — a redder Red team (next lobby update)
+
+- Battle or Bomb Surf: is Red reddish enough on players, names and the scoreboard, still bright, and easy to tell from Blue at a distance? Redder or more orange?
+
 ## P2646 — Battle/Bomb Surf teams are Red and Blue again (LIVE on the lobbies 23 Dec 02:30 UTC)
 
-- The names are Red and Blue everywhere, but the Red team still wears bright orange, as your list asked. Good, or should the bodies and the text colour go red too?
+- The names are Red and Blue everywhere: team menu, scoreboard, win banner, chat.
 
 ## P2645 — CS:GO skin changes without a stall (next lobby update; local games with the next client release)
 

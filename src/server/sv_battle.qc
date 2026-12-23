@@ -118,9 +118,9 @@ void() Battle_Latch =
 float() Battle_RoundTime = { return bound(30, cvar(btl_bomb ? "bomb_roundtime" : "battle_roundtime"), 1800); };
 float() Battle_FreezeTime = { return bound(0, cvar("battle_freezetime"), 15); };
 float() Battle_EndTime = { return bound(3, cvar("battle_endtime"), 30); };
-// Lex 23 Dec: the BTL_RED side wears orange (cl_battledefs.qc Battle_Ink); P2646 (Lex): it is still called Red
+// Lex 23 Dec: the BTL_RED side is a reddish orange (cl_battledefs.qc Battle_Ink, P2649) called Red (P2646)
 string(float t) Battle_TeamName = { return t == BTL_RED ? "Red" : (t == BTL_BLUE ? "Blue" : "Spectators"); };
-string(float t) Battle_TeamInk = { return t == BTL_RED ? "^xf80" : (t == BTL_BLUE ? "^4" : "^7"); };
+string(float t) Battle_TeamInk = { return t == BTL_RED ? "^xf63" : (t == BTL_BLUE ? "^4" : "^7"); };
 
 float(entity p) Battle_Player =
 {
@@ -1331,7 +1331,7 @@ void() Battle_RoundStart =
 	if (btl_bomb) Bomb_RoundStart(w);
 	else Battle_BallsSpawn();
 	Battle_Send(BTL_EV_ROUND, BTL_FREEZE, btl_round, 0, '0 0 0', TRUE);
-	bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g -- ^xf80Red %g^7 : ^4%g Blue^7\n", btl_round, btl_wins1, btl_wins2));
+	bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g -- ^xf63Red %g^7 : ^4%g Blue^7\n", btl_round, btl_wins1, btl_wins2));
 };
 
 void() Battle_RoundLive =
@@ -1357,7 +1357,7 @@ void(float w) Battle_RoundEnd =
 	if (w == BTL_RED) btl_wins1 += 1;
 	if (w == BTL_BLUE) btl_wins2 += 1;
 	Battle_Send(BTL_EV_ROUND, BTL_END, btl_round, w, '0 0 0', TRUE);
-	if (w) bprint(PRINT_HIGH, sprintf("^5battle:^7 %s%s wins round %g^7 -- ^xf80Red %g^7 : ^4%g Blue^7\n",
+	if (w) bprint(PRINT_HIGH, sprintf("^5battle:^7 %s%s wins round %g^7 -- ^xf63Red %g^7 : ^4%g Blue^7\n",
 	                                  Battle_TeamInk(w), Battle_TeamName(w), btl_round, btl_wins1, btl_wins2));
 	else bprint(PRINT_HIGH, sprintf("^5battle:^7 round %g is a draw\n", btl_round));
 };

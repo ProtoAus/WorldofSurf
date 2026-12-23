@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2649: Battle/Bomb Surf: the Red side is a reddish orange: a .colormod tint over the orange colormap rows (Battle_BodyLight), Battle_Ink and the chat ink (server and client QC; no engine pin, protocol or qcbuild change).
 # P2647: a Story/Events chapter's spray can asks a medal on every level the chapter offers (surfd inventory.chapter_rewards + the ladder's "need"; menu count, inventory wording; no wire, engine pin, protocol or qcbuild change).
 # P2646: Battle/Bomb Surf: the BTL_RED side is named Red again on every screen and chat line, its orange colours unchanged (server and client QC; no engine pin, protocol or qcbuild change).
 # P2645: paint-kit texture existence (PK_Has) answered from a per-path table until a mount changes; skin switches and knife re-equips no longer fopen ~17 textures each (client QC only; no engine pin, protocol or qcbuild change).

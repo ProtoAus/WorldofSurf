@@ -2070,7 +2070,7 @@ void() RM_Legs =
 	}
 	if (!rm_legs) return;
 	rm_legs.renderflags = RF_FIRSTPERSON | RF_FPFADE | RF_NOSHADOW | QP_SWAPCOLORS;
-	rm_legs.colormap = qp_self.colormap;
+	rm_legs.colormap = qp_self.colormap; rm_legs.colormod = qp_self.colormod;     // P2649: Red's tint
 	rm_legs.skin = qp_self.skin;
 	rm_legs.scale = qp_self.scale;
 	rm_legs.angles = qp_self.angles;

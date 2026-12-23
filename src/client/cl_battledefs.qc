@@ -84,12 +84,15 @@ float(float s) Battle_DizzyLeft =
 	return 0;
 };
 float(float s) Battle_NoCtl = { if (!Battle_Slot(s)) return 0; return (btl_slnoctl[s] && btl_sldz[s] > time) || (!(btl_sldz[s] > time) && Battle_DizzyLeft(s) > 0); };
-// Lex 23 Dec: the sides are bright orange and bright blue (BTL_RED wears the orange; P2646: its name stays Red)
-vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.56 0.16' : (t == BTL_BLUE ? '0.36 0.64 1' : '0.78 0.78 0.78'); };
+// Lex 23 Dec: bright sides, not Quake's dark red (P2649: Red is a reddish orange, between P2529's red and P2632's orange)
+vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.4 0.2' : (t == BTL_BLUE ? '0.36 0.64 1' : '0.78 0.78 0.78'); };
 // P2529 (Lex): in Battle/Bomb Surf a body wears its side's colours whatever its owner picked: the DP colormap form
 // the renderer reads past the player slots (pr_csqc.c: top = c >> 4 & 15, bottom = c & 15; Quake's red row 4,
 // blue 13). .btl_cmslot keeps the owner (slot + 1) for what read .colormap as one (the held item, the gait's phase).
 .float btl_cmslot;
+#define BTL_REDMAP 1110               // 1024 + 5 * 16 + 6
+// P2649 (Lex: "slightly redish"): the palette's reds stop at 127 0 0, so the orange rows are warmed by .colormod instead
+#define BTL_REDTINT '1.15 0.66 0.7'
 float(float slot1) Battle_Colormap =
 {
 	local float t;
@@ -97,12 +100,15 @@ float(float slot1) Battle_Colormap =
 	if (!btl_on || !t) return slot1;
 	// Lex 23 Dec (too dark; bright blue and orange, two body colours): top and bottom from different rows,
 	// R_FetchPlayerColour's picks: orange 5 (175 103 35) with yellow 6 (255 243 27), blue 13 (0 0 255) with 2 (139 139 203)
-	return (t == BTL_RED) ? 1024 + 5 * 16 + 6 : 1024 + 13 * 16 + 2;
+	return (t == BTL_RED) ? BTL_REDMAP : 1024 + 13 * 16 + 2;
 };
 // Lex 23 Dec: a light floor for battle bodies (players read too dark): Hexen II's MLS_ADDLIGHT lifts the model's ambient
 // and shade by abslight (gl_alias.c); off outside the modes. cl_battle_bodylight 0 turns it off.
+// P2649: and Red's tint, by the .colormap set just before; taken off again when the entity changes side or leaves the mode.
 void(entity e) Battle_BodyLight =
 {
+	if (e.colormap == BTL_REDMAP) e.colormod = BTL_REDTINT;
+	else if (e.colormod == BTL_REDTINT) e.colormod = '0 0 0';
 	e.drawflags = e.drawflags - (e.drawflags & 7);
 	e.abslight = 0;
 	if (!btl_on || cvar("cl_battle_bodylight") <= 0) return;
