@@ -1825,12 +1825,12 @@ void(vector scr, float sc) Battle_Centre =
 		a = bound(0, (3.4 - t) / 0.6, 1) * min(1, t * 6);
 		if (a > 0)
 		{
-			if (btl_evwin) { line = sprintf("%s WINS", (btl_evwin == BTL_RED) ? "ORANGE" : "BLUE"); col = Battle_Ink(btl_evwin); }
+			if (btl_evwin) { line = sprintf("%s WINS", (btl_evwin == BTL_RED) ? "RED" : "BLUE"); col = Battle_Ink(btl_evwin); }
 			else { line = "DRAW"; col = '0.9 0.9 0.9'; }
 			k = TFx_OutBack(t / 0.3);
 			TFx_Band(c_x, c_y, scr_x, big * 1.5, col * 0.35, a * 0.7);
 			TFx_Text(c, line, big * (0.6 + 0.4 * k), col, a, big);
-			sub = sprintf("Orange %g  :  %g Blue", btl_wins1, btl_wins2);
+			sub = sprintf("Red %g  :  %g Blue", btl_wins1, btl_wins2);
 			TFx_Text(c + [0, big * 0.95], sub, big * 0.38, '1 1 1', a, big * 0.38);
 		}
 	}
@@ -1985,7 +1985,7 @@ void(vector scr, float sc) Battle_Picker =
 		HUD_TextC([x + 12 * sc + (i + 0.5) * cw - 4 * sc, y + 46 * sc], ftos(i + 1), big, '1 1 1', 1);
 		Font_Set(ui_font_ui);
 		px = Font_Px(13 * sc);
-		if (i == 0) s = sprintf("ORANGE (%g)", Battle_Count(BTL_RED));
+		if (i == 0) s = sprintf("RED (%g)", Battle_Count(BTL_RED));
 		else if (i == 1) s = sprintf("BLUE (%g)", Battle_Count(BTL_BLUE));
 		else if (i == 2) s = "AUTO";
 		else s = "SPECTATE";
@@ -2226,7 +2226,7 @@ void(vector p, float w, float t, float sc, float rowh) Battle_BoardTeam =
 	sui_roundbox(p, [w, rowh - 2], 5 * sc, ink * 0.3, 0.95);
 	sui_fill(p, [4 * sc, rowh - 2], ink, 1, 0);
 	big = Battle_Px(ui_font_display, 20 * sc);
-	s = (t == BTL_RED) ? "ORANGE" : "BLUE";
+	s = (t == BTL_RED) ? "RED" : "BLUE";
 	sui_text(p + [12 * sc, (rowh - 2 - big) * 0.5], [big, big], s, '1 1 1', 1, 0);
 	x = p_x + 12 * sc + stringwidth(s, TRUE, [big, big]) + 12 * sc;
 	px = Battle_Px(ui_font_ui, 15 * sc);
@@ -2386,7 +2386,7 @@ void(vector scr) Battle_Board =
 	bx = x0 + w - pad - bw * 4 - 15 * sc;
 	sui_text([x0 + pad, y - px * 0.5], [px, px], Chat_Fit(strcat("Spectators: ", strlen(specs) ? specs : "none"), bx - x0 - pad * 2, px),
 	         SUI_THEME_MUTED, 1, 0);
-	if (Profile_Chip("btl_jred", [bx, y - px], [bw, px * 2], "Join Orange", px, Battle_TeamOf(player_localnum) == BTL_RED))
+	if (Profile_Chip("btl_jred", [bx, y - px], [bw, px * 2], "Join Red", px, Battle_TeamOf(player_localnum) == BTL_RED))
 		if (rec_sb_open) localcmd("cmd team red\n");
 	bx += bw + 5 * sc;
 	if (Profile_Chip("btl_jblue", [bx, y - px], [bw, px * 2], "Join Blue", px, Battle_TeamOf(player_localnum) == BTL_BLUE))

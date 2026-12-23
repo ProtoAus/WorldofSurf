@@ -21,6 +21,10 @@
 
 ## next
 
+### P2646 Battle Surf and Bomb Surf: Red and Blue again
+
+- The two teams are called Red and Blue everywhere again. The bright orange and blue players stay as they are.
+
 ### P2645 Smoother skin changes for CS:GO knives and gloves
 
 - Changing a CS:GO knife or glove finish, switching back to one you used before, or taking the knife out again no longer stalls for a moment; the game remembers which finish textures it already found.
@@ -86,7 +90,7 @@
 ### P2632 Battle Surf and Bomb Surf: spectating, colours, bomb bounces and hands
 
 - Watching someone in first person, you now see and hear their dizzy spin and birds. Blown up alone in Bomb Surf, you watch your own ragdoll instead of staying in first person.
-- The sides are now bright orange and bright blue, each in two colours, and bodies are lit brighter so they are easier to see. The red side is called Orange.
+- The sides are now bright orange and bright blue, each in two colours, and bodies are lit brighter so they are easier to see.
 - Players no longer sink into grates such as the floor in surf_greatriver_xtreme_v4's start.
 - The bomb bounces off walls. Flying at the bomb fast and hitting it just as it reaches you now counts more often, and your screen no longer plays a hit sound for a hit the server will not take.
 - In first person you see your gloves on the bat and holding the ball. Other players hold the bat in one hand and a ball in the other, and you can see the ball tossed up from the hand.

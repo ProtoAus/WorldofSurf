@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2646 — Battle/Bomb Surf teams are Red and Blue again (next lobby update)
+
+- The names are Red and Blue everywhere, but the Red team still wears bright orange, as your list asked. Good, or should the bodies and the text colour go red too?
+
 ## P2645 — CS:GO skin changes without a stall (next lobby update; local games with the next client release)
 
 - With a CS:GO knife and gloves, change the knife finish and the glove finish a few times in the workshop, go back to one you had, and switch knife -> pistol -> knife. Any visible hitch left (the very first use of a finish can still take a moment)?

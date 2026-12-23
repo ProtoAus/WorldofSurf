@@ -84,7 +84,7 @@ float(float s) Battle_DizzyLeft =
 	return 0;
 };
 float(float s) Battle_NoCtl = { if (!Battle_Slot(s)) return 0; return (btl_slnoctl[s] && btl_sldz[s] > time) || (!(btl_sldz[s] > time) && Battle_DizzyLeft(s) > 0); };
-// Lex 23 Dec: the sides are bright orange and bright blue (BTL_RED is the orange side; names say Orange)
+// Lex 23 Dec: the sides are bright orange and bright blue (BTL_RED wears the orange; P2646: its name stays Red)
 vector(float t) Battle_Ink = { return t == BTL_RED ? '1 0.56 0.16' : (t == BTL_BLUE ? '0.36 0.64 1' : '0.78 0.78 0.78'); };
 // P2529 (Lex): in Battle/Bomb Surf a body wears its side's colours whatever its owner picked: the DP colormap form
 // the renderer reads past the player slots (pr_csqc.c: top = c >> 4 & 15, bottom = c & 15; Quake's red row 4,
