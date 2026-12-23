@@ -1,8 +1,9 @@
 # lextest.md — things waiting on a human
 
-## P2651 — xdre4m in Battle Surf and Bomb Surf (next lobby update; server only)
+## P2651 — xdre4m in Battle Surf and Bomb Surf (LIVE on the lobbies 23 Dec 03:23 UTC)
 
 - On Battle Surf #1 or Bomb Surf #1: `!nextmap` names the other greatriver, `!rtv` alone changes to it after 10 seconds, `!nominate xdre4m` counts, and with an hour up the vote opens 3 minutes before the end.
+- xdre4m's sunlit snow floors draw as plain white here. Is that how you know it from CS:S, or too bright?
 - On xdre4m: do the two sides start in fair places, and do its jail doors, switches and grenade switches feel right with F, the bat and a baseball?
 
 ## P2650 — ray tracing in lobbies (next client release)
