@@ -1,6 +1,6 @@
 # lextest.md — things waiting on a human
 
-## P2649 — a redder Red team (next lobby update)
+## P2649 — a redder Red team (LIVE on the lobbies 23 Dec 03:02 UTC)
 
 - Battle or Bomb Surf: is Red reddish enough on players, names and the scoreboard, still bright, and easy to tell from Blue at a distance? Redder or more orange?
 
