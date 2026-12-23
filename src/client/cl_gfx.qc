@@ -546,6 +546,33 @@ float(string id, vector pos, vector sz, float rad, string label, float tsz, floa
 	return live && sui_is_clicked(id);
 };
 
+// P2675: draw here, act on the original press in Gfx_Input (like LateWarp).
+void(vector pos, float tsz, float bh, float sc) Gfx_RendererRow =
+{
+	local float active, pending, pick, live;
+	local vector colour;
+	local string note;
+	active = video_renderer(0);
+	pending = video_renderer(-1);
+	pick = pending > 0 ? pending : active;
+	live = pending >= 0;
+	sui_text(pos + [0, (bh - tsz) * 0.5, 0], [tsz, tsz], "Renderer", SUI_THEME_TEXT, 1, 0);
+	pos_x += 9 * tsz;
+	Gfx_Chip("gfx_renderer_gl", pos, [tsz * 6, bh], tsz * 0.5, "OpenGL", tsz, pick == GFX_GL, live);
+	sui_tooltip_for("gfx_renderer_gl", "OpenGL (vid_renderer gl). Restart video to switch.", sc);
+	pos_x += 6.25 * tsz;
+	Gfx_Chip("gfx_renderer_vk", pos, [tsz * 6, bh], tsz * 0.5, "Vulkan", tsz, pick == GFX_VK, live);
+	sui_tooltip_for("gfx_renderer_vk", "Vulkan (vid_renderer vk). Required for DLSS. Restart video to switch.", sc);
+	pos_x += 6.75 * tsz;
+	Gfx_Chip("gfx_vid_restart", pos, [tsz * 9, bh], tsz * 0.5, "Restart video", tsz, pending > 0 && pending != active, TRUE);
+	sui_tooltip_for("gfx_vid_restart", GFX_RESTART_TIP, sc);
+	pos_x += 9.5 * tsz;
+	colour = SUI_THEME_MUTED;
+	if (pending && pending != active) colour = SUI_THEME_FOCUS;
+	note = pending < 0 ? "Vulkan forced" : Gfx_RendererHint(active, pending);
+	sui_text(pos + [0, bh * 0.5 - tsz * 0.36, 0], [tsz * 0.72, tsz * 0.72], note, colour, 1, 0);
+};
+
 void(vector scr) Gfx_Draw =
 {
 	local float sc, tsz, ttl, hint, pad, rh, bh, bw, tw, lw, vw, n, i, k, row, idx, cnt, maxrows, th, fh, gap, pw;
@@ -567,7 +594,7 @@ void(vector scr) Gfx_Draw =
 
 	maxrows = 0;
 	for (i = 0; i < GFX_TABS; i = i + 1)
-		maxrows = max(maxrows, Gfx_TabCount(i));
+		maxrows = max(maxrows, Gfx_TabCount(i) + (i == 0 && checkbuiltin(video_renderer)));
 
 	Font_Set(ui_font_ui);
 	sc = max(0.5, ui_cv_scale);
@@ -628,6 +655,11 @@ void(vector scr) Gfx_Draw =
 
 	// The tab's settings: label, < value >, where the value sits fastest -> fullest, and why it may do nothing.
 	x0 = pos + [pad * 2 + tw, th, 0];
+	if (ui_gfx_page == 0 && checkbuiltin(video_renderer))
+	{
+		Gfx_RendererRow(x0 + [0, (rh - bh) * 0.5, 0], tsz, bh, sc);
+		x0_y += rh;
+	}
 	rows = Gfx_TabRows(ui_gfx_page);
 	dropseen = FALSE;
 	k = 0;
@@ -922,6 +954,12 @@ float(float evtype, float scanx, float chary, float devid) Gfx_Input =
 			_sui_mouse_move(_cursor_position, FALSE);
 			if (scanx == K_MOUSE1 && _hover_action_count > 0)
 			{
+				if (ui_gfx_page == 0 && checkbuiltin(video_renderer))
+				{
+					if (_hover_actions[0] == "gfx_renderer_gl") { video_renderer(GFX_GL); return TRUE; }
+					if (_hover_actions[0] == "gfx_renderer_vk") { video_renderer(GFX_VK); return TRUE; }
+					if (_hover_actions[0] == "gfx_vid_restart") { video_renderer(GFX_RESTART); return TRUE; }
+				}
 				if (Gfx_LateWarpPress(_hover_actions[0])) return TRUE;
 				// P2465: the first press arms Reset all, a second within 3 s applies it.
 				if (_hover_actions[0] == "gfx_reset" && gfx_resetdiff)

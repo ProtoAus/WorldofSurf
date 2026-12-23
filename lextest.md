@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2675 — renderer switch on Windows
+
+- Try Settings > Graphics and `hud_gfx` > Performance in an offline map. Pick the other renderer, check that the active hint stays put until Restart video, then switch back. Check that input returns and the map and HUD draw normally. A cold restart can take several seconds.
+
 ## P2674 — Vulkan hardware rays (Linux and Windows)
 
 - On a Vulkan device with `r_raytrace_vk 1`, try Settings > Graphics > Ray tracing > One bounce. Pan past shiny surfaces and look across shallow water. Compare Off and Two bounces while moving. Do reflections stay attached off screen? Watch for bright seams, dark outlines and shimmer on the bottom. Try both screen water and a full mirror.

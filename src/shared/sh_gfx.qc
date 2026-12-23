@@ -4,6 +4,24 @@ float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on thi
 
 float(float option, float value) latewarp_option = #0:latewarp_option; // P2375: all six local settings
 float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptive cap
+// P2675: keep renderer changes separate from the graphics preset/reset rows.
+// Query 0 = actual backend, -1 = pending choice (-1 when forced by launcher).
+// Actions 1/2 latch gl/vk. Only action 3 queues vid_restart.
+float(float action) video_renderer = #0:video_renderer;
+#define GFX_GL 1
+#define GFX_VK 2
+#define GFX_RESTART 3
+#define GFX_RESTART_TIP "Restart video now (vid_restart). Applies the renderer and other pending video settings. The screen may go black briefly."
+
+string(float active, float pending) Gfx_RendererHint =
+{
+	local string name;
+	if (pending < 0) return "WOS_VULKAN=1 forces Vulkan";
+	name = active == GFX_GL ? "OpenGL" : (active == GFX_VK ? "Vulkan" : "Other");
+	if (pending && pending != active) return strcat(name, " until restart");
+	return strcat(name, " active");
+};
+
 #define GFX_LW_TAB   6
 #define GFX_LW_FIRST 44
 #define GFX_LW_LAST  49

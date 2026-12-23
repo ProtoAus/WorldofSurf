@@ -21,6 +21,11 @@
 
 ## next
 
+### P2675 Switch between OpenGL and Vulkan
+
+- Pick OpenGL or Vulkan in Settings > Graphics or hud_gfx > Performance. Click Restart video next to it to apply the change. The label shows which renderer is running.
+- The download page now links to optional NVIDIA DLSS and DLAA setup for Windows and Linux.
+
 ### P2674 Hardware ray tracing on Vulkan
 - On supported GPUs, open Settings > Graphics > Ray tracing to try One bounce or Two bounces. Reflective surfaces and water can now show parts of the map outside your view.
 - Rays trace the static map, not players or moving objects. The setting starts off each session.

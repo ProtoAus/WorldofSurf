@@ -181,7 +181,7 @@ void() MSet_DLSSFiles =
 	x = mset_cx;
 	pick = 0;
 	if (MT_Button("set_dlss_guide", [x, cy], [w, MSET_CH], compact ? "Guide" : "Setup guide", 3)) pick = 1;
-	tip = "Open the guide on GitHub. Windows setup can build the companion and check both downloads. Neither NVIDIA runtime includes the companion.";
+	tip = "Open the Linux and Windows setup guide on GitHub. The helpers build the companion and check downloads. Neither NVIDIA runtime includes the companion.";
 	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_guide", tip, 2);
 	x = x + w + 6;
 	if (MT_Button("set_dlss_sr", [x, cy], [w, MSET_CH], mset_dlss_armed == 2 ? "Confirm" : (compact ? "SR" : "SR runtime"))) pick = 2;
@@ -277,11 +277,39 @@ void(float row, string extra) MSet_GfxRow =
 	else localcmd(sprintf("seta %s %s\n", cv, value));
 };
 
+void() MSet_Renderer =
+{
+	local float cy, w, x, active, pending, pick, restart;
+	if (!checkbuiltin(video_renderer)) return;
+	active = video_renderer(0);
+	pending = video_renderer(-1);
+	cy = MSet_FilterRow("Renderer", Gfx_RendererHint(active, pending), "opengl vulkan gl vk video restart vid_renderer vid_restart");
+	if (cy < 0) return;
+	pick = pending > 0 ? pending : active;
+	x = mset_cx;
+	restart = min(140, floor(mset_cw * 0.40));
+	w = min(106, floor((mset_cw - restart - 12) * 0.5));
+	if (pending < 0)
+		MSet_Info(cy, "", "Vulkan forced", COL_DIM);
+	else
+	{
+		UK_SegWell([x, cy], [2 * w, MSET_CH]);
+		if (UK_Seg("set_renderer_gl", [x, cy], [w, MSET_CH], "OpenGL", 16, pick == GFX_GL)) video_renderer(GFX_GL);
+		if (UK_Seg("set_renderer_vk", [x + w, cy], [w, MSET_CH], "Vulkan", 16, pick == GFX_VK)) video_renderer(GFX_VK);
+		sui_tooltip_at([x, cy], [2 * w, MSET_CH], "set_renderer", "Pick OpenGL or Vulkan (vid_renderer), then restart video to switch. DLSS requires Vulkan.", 2);
+	}
+	x += 2 * w + 12;
+	if (MT_Button("set_vid_restart", [x, cy], [restart, MSET_CH], restart >= 120 ? "Restart video" : "Restart", (pending > 0 && pending != active) ? 3 : 0))
+		video_renderer(GFX_RESTART);
+	sui_tooltip_at([x, cy], [restart, MSET_CH], "set_vid_restart", GFX_RESTART_TIP, 2);
+};
+
 void() MSet_Graphics =
 {
 	local float i, row, cy, hit;
 	local string k;
 
+	MSet_Renderer();
 	// P2440 added both MENU latewarp_option and real water checks. Earlier
 	// MENU engines answer checkextension by name alone, even on Vulkan.
 	ui_gfx_waterbudget = ui_gfx_waterscreen = FALSE;
