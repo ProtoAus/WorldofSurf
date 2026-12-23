@@ -1,6 +1,6 @@
 # lextest.md — things waiting on a human
 
-## P2646 — Battle/Bomb Surf teams are Red and Blue again (next lobby update)
+## P2646 — Battle/Bomb Surf teams are Red and Blue again (LIVE on the lobbies 23 Dec 02:30 UTC)
 
 - The names are Red and Blue everywhere, but the Red team still wears bright orange, as your list asked. Good, or should the bodies and the text colour go red too?
 
