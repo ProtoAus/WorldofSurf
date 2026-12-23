@@ -41,6 +41,10 @@ void() Describe_Menu =
 	cvar_setdescription("ui_updates", "Open the updates window.");
 	cvar_setdescription("ui_journal", "Open the journal window. Optional page: <notes|updates|journal|terms>.");
 	cvar_setdescription("ui_mapupload", "Open or close the map upload window.");
+	cvar_setdescription("ui_review", "Admins: open the Review tab (needs ui_review_token). ui_review status prints its state.");
+	cvar_setdescription("ui_review_id", "Set by the game; leave it alone. The review copy a local game opens.");
+	cvar_setdescription("ui_review_map", "Set by the game; leave it alone. The map that review copy is for.");
+	cvar_setdescription("ui_review_start", "Set by the game; leave it alone. When that review was asked for.");
 	cvar_setdescription("ui_vidrec", "Open the video recording window.");
 	cvar_setdescription("ui_story", "Open the story window.");
 	cvar_setdescription("ui_update_probe", "Debug: report update window state.");

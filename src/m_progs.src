@@ -76,3 +76,4 @@ menu/m_mapupload.qc         // P1746: F8 map upload (after m_main, m_tournament,
 menu/m_vidrec.qc            // P1747: the Record window
 menu/m_gallery.qc           // P1900: ui_gallery, every menu button/chip/tab drawn by its own code
 menu/m_unlock.qc            // P2287: after cl_profile.qc and m_home.qc (pf_*, MH_Me)
+menu/m_review.qc            // P2398: the Review tab (after m_board.qc's json/itos names and m_main's ui_* helpers)

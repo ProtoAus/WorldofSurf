@@ -1306,6 +1306,7 @@ float(float reqid, float code, string body) Mgs_Reply;        // m_goldsrc.qc, P
 
 float(float reqid, float code, string body) MT_Reply;
 float(float reqid, float code, string body) MUp_Reply;         // m_mapupload.qc, P1746
+float(float reqid, float code, string body) MRv_Reply;         // m_review.qc, P2398
 
 void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
 {
@@ -1356,6 +1357,8 @@ void(float reqid, float responsecode, string resourcebody) URI_Get_Callback =
 	if (Mgs_Reply(reqid, responsecode, resourcebody))
 		return;
 	if (MUp_Reply(reqid, responsecode, resourcebody))
+		return;
+	if (MRv_Reply(reqid, responsecode, resourcebody))
 		return;
 
 	if (reqid != lb_req)

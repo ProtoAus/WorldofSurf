@@ -317,20 +317,32 @@ void(vector canvas) MH_Celebrate =
 	MH_Rocket([left + w + 32, 24], age - 0.8, '0.56 0.83 1');
 };
 
-string(float slot, float n) MH_TabLabel =
+// A tab's place in the bar -> what it is: 0-3 Lobbies..Event, 4 Settings, 5 Quit, 6 Tournament, 7 Review
+// (P2398, only with a game review token), -1 Disconnect. Order: 0-3, [6], [7], 4, 5.
+float(float j, float tour, float review) MH_TabAt =
 {
-	if (slot < 0) return "DISCONNECT";
-	if (slot == 0) return "LOBBIES";
-	if (slot == 1) return "MAPS";
-	if (slot == 2) return "STORY";
-	if (slot == 3) return "EVENT";
-	if (n == 7 && slot == 4) return "TOURNAMENT";
-	return slot == n - 1 ? "QUIT" : "SETTINGS";
+	if (j < 4) return j < 0 ? -1 : j;
+	j = j - 4;
+	if (tour) { if (!j) return 6; j = j - 1; }
+	if (review) { if (!j) return 7; j = j - 1; }
+	return 4 + j;
+};
+
+string(float i) MH_TabLabel =
+{
+	if (i < 0) return "DISCONNECT";
+	if (i == 0) return "LOBBIES";
+	if (i == 1) return "MAPS";
+	if (i == 2) return "STORY";
+	if (i == 3) return "EVENT";
+	if (i == 6) return "TOURNAMENT";
+	if (i == 7) return "REVIEW";
+	return i == 5 ? "QUIT" : "SETTINGS";
 };
 
 void(vector screensize) MH_Tabs =
 {
-	local float x, w, total, i, j, first, n, gap, target, on;
+	local float x, w, total, i, j, first, n, gap, target, on, tour;
 	local string id, label;
 	local vector pos, textsize, colour;
 	pos = MH_ShellOrigin(screensize);
@@ -341,17 +353,18 @@ void(vector screensize) MH_Tabs =
 	Font_Set(ui_font_display);
 	// Slot -1 is the connected-only action. Keep existing tab indices and targets.
 	first = (!strcmp(serverkey("constate"), "active") && !isdemo()) ? -1 : 0;
-	n = MT_TabVisible() ? 7 : 6;
+	tour = MT_TabVisible();
+	n = 6 + tour + mrv_have;
 	total = 0;
 	for (j = first; j < n; j = j + 1)
-		total = total + stringwidth(MH_TabLabel(j, n), TRUE, textsize);
+		total = total + stringwidth(MH_TabLabel(MH_TabAt(j, tour, mrv_have)), TRUE, textsize);
 	if (total + 12 * (n - first - 1) + 8 > screensize_x)
 	{
 		textsize = '16 16 0';
 		Font_Set(ui_font_dispsm);
 		total = 0;
 		for (j = first; j < n; j = j + 1)
-			total = total + stringwidth(MH_TabLabel(j, n), TRUE, textsize);
+			total = total + stringwidth(MH_TabLabel(MH_TabAt(j, tour, mrv_have)), TRUE, textsize);
 	}
 	gap = bound(12, floor((screensize_x - total - 8) / (n - first - 1)), 28);
 	total = total + gap * (n - first - 1);
@@ -359,9 +372,9 @@ void(vector screensize) MH_Tabs =
 	sui_push_frame(pos, mh_header_size);
 	for (j = first; j < n; j = j + 1)
 	{
-		i = (n == 7 && j == 4) ? 6 : ((n == 7 && j > 4) ? j - 1 : j);
-		label = MH_TabLabel(j, n);
-		target = (i == 6) ? SCREEN_TOURNAMENT : ((i == 0) ? SCREEN_MAIN : ((i == 1) ? SCREEN_CREATE : ((i <= 3) ? SCREEN_STORY : SCREEN_SETTINGS)));
+		i = MH_TabAt(j, tour, mrv_have);
+		label = MH_TabLabel(i);
+		target = (i == 7) ? SCREEN_REVIEW : ((i == 6) ? SCREEN_TOURNAMENT : ((i == 0) ? SCREEN_MAIN : ((i == 1) ? SCREEN_CREATE : ((i <= 3) ? SCREEN_STORY : SCREEN_SETTINGS))));
 		on = (menu_screen == target);
 		if (i == 4 && menu_screen == SCREEN_VISUALS) on = TRUE;
 		if (i == 0 && menu_screen == SCREEN_STATS) on = TRUE;       // P1084: opened from the Lobbies home
@@ -380,6 +393,7 @@ void(vector screensize) MH_Tabs =
 		else if (i == 1) { menu_screen = target; ui_create_open(); }
 		else if (i == 2 || i == 3) { Sty_Open(); sty_tab = i - 2; }
 		else if (i == 5) { if (!ui_synth()) localcmd_local("quit\n"); }
+		else if (i == 7) MRv_Open();
 		else menu_screen = target;
 	}
 	Font_Set(ui_font_ui);

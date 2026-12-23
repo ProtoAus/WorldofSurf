@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2682: a renderer switch forgets the last renderer's answer before the map's effects are rebuilt (client QC only; no engine pin, protocol or qcbuild change).
+# P2398: the admin's Review tab (m_review.qc, uri_review and ui_review_token), and two quit crashes (client engine, client and menu QC; the tab stays hidden on older engines; no protocol or qcbuild change).
 # P2681: Vulkan prepares fogged prop fades at load, and the dither setting no longer rebuilds world shaders (client engine; no protocol or qcbuild change).
 # P2680: stronger mid-distance grain in the Christmas snow (client engine, HL2 plugin and GL patch shader; no protocol or qcbuild change).
 # P2679: Christmas snow is generated on every map; baked masks, per-map props, mist and weather retired (client QC and packaging; no engine pin, protocol or qcbuild change).

@@ -261,6 +261,13 @@ void() MC_Send =
 	local string t;
 	if (!MC_Active() || mc_wire || !strlen(mc_draft)) return;
 	mc_draft = UI_Emojify(mc_draft);
+	if (UI_HasReviewToken(mc_draft))
+	{	// P2398: never sent
+		MC_Keep(mc_note, "That holds a game review token: not sent.");
+		MC_Keep(mc_draft, "");
+		mc_cursor = 0;
+		return;
+	}
 	if (strlen(mc_draft) > 320)
 	{
 		MC_Keep(mc_note, "Use 1-160 characters on one line.");

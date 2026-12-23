@@ -2181,6 +2181,11 @@ float(float evtype, float scanx, float chary, float devid) Chat_InputEvent =
 	if (scanx == K_ENTER || scanx == K_KP_ENTER)
 	{
 		chat_buf = UI_Emojify(chat_buf);    // shortcodes not closed by typing (chat_say, paste)
+		if (UI_HasReviewToken(chat_buf))
+		{	// P2398: never said, never kept in the sent lines
+			print("^3chat: that holds a game review token: not sent\n");
+			chat_buf = "";
+		}
 		if (strtrim(chat_buf) != "")
 		{
 			// a private line never comes back to go public

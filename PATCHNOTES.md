@@ -91,6 +91,11 @@
 - Water traces what you see in it and through it. If a ray misses, the usual water effect fills the gap. Rays see the fixed map, not players or moving props.
 - On OpenGL 4.3 or newer, try r_raytrace_temporal 1 to reuse recent rays on steady surfaces. Try 2 for more reuse, or 0 for full quality (the default). Fast turns and changes in the water need more fresh rays.
 
+### P2398 Quitting no longer crashes on Linux; admins review runs in game
+
+- Fixed a crash that could happen just as the game closed, most often on Linux.
+- Admins: a Review tab lists the runs waiting for review, opens each one on its map at the moment to look at, and sends Approve or Reject after a confirm. It needs a game review token from the website.
+
 ## 0.2.7 2026-12-23
 
 ### P2663 Security update

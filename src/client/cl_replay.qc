@@ -433,6 +433,7 @@ float() Rec_ConsentRead =
   switch beside it -- the way `rec_hid` is the journal's.
 */
 #define CVAR_TYPEFLAG_EXISTS 1   // pr_common.h:225
+#define CVAR_TYPEFLAG_PRIVATE 4  // a server or its game code cannot set it
 #define CVAR_TYPEFLAG_ENGINE 8   // not user-created
 #define CVAR_TYPEFLAG_HASDESCRIPTION 16
 #define CVAR_TYPEFLAG_READONLY 32 // CVAR_NOSET

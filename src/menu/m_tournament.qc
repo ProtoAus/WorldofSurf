@@ -2180,6 +2180,7 @@ void() MT_ChatSend =
 	local float n;
 	text = strtrim(mt_chatdraft);
 	if (text == "" || text == "-" || mt_id == "" || mt_started) return;
+	if (UI_HasReviewToken(text)) { mt_chatdraft = ""; mt_chatcursor = 0; return; }      // P2398: never sent
 	// 180 bytes keep the escaped payload well inside the 2048-byte request.
 	n = min(strlen(text), 180);
 	if (n < strlen(text))

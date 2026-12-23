@@ -780,3 +780,21 @@ void() sui_tooltip_finish =
 	drawfont = font;
 	ui_font_cur = cur;
 };
+
+// P2398: a game review token (wosr1_ + 43 url-safe characters) pasted into a chat line is never sent.
+float(string s) UI_HasReviewToken =
+{
+	local float i, k, c;
+	for (i = strstrofs(s, "wosr1_"); i >= 0; i = strstrofs(s, "wosr1_", i + 1))
+	{
+		for (k = 0; k < 43; k++)
+		{
+			c = str2chr(s, i + 6 + k);
+			if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95))
+				break;
+		}
+		if (k == 43)
+			return TRUE;
+	}
+	return FALSE;
+};

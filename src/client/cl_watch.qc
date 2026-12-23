@@ -714,6 +714,9 @@ string() Watch_SourceName =
 // Replay chrome owns three zoned strings, not frame-temp pointers. Header
 // data is immutable between Watch_Free and the next accepted Watch_Scan.
 string wt_chrome_title, wt_chrome_duration, wt_chrome_paused;
+// P2398: set only for a review copy (Watch_ReviewPending); a board replay never has them.
+float wt_review, wt_review_mark, wt_review_at;
+string wt_review_label;
 float wt_chrome_cut, wt_chrome_seg, wt_chrome_start, wt_chrome_end;
 float wt_chrome_ticks;
 float wt_turn_line, wt_turn_key, wt_turn_rate, wt_turn_view;
@@ -731,6 +734,8 @@ void() RunPaint_Begin;
 
 void() Watch_Free =
 {
+	wt_review = wt_review_mark = wt_review_at = 0;
+	wt_review_label = "";
 	runpaint_on = FALSE;
 	wt_cam_mode = wt_cam_look = wt_cam_buttons = wt_cam_dt = 0;
 	wt_cam_move = '0 0 0';
@@ -6312,7 +6317,7 @@ float(string path, string ksfmap, float ksfbonus, string ksfstyle, float paint) 
 	rec_wt_loadms = (gettime(1) - rec_wt_loadms) * 1000;
 	print(sprintf("replay: opened in %.0f ms\n", rec_wt_loadms));
 
-	if (!rec_wt_v4)
+	if (!rec_wt_v4 && strstrofs(rec_wt_path, "data/review/review-") != 0)    // a review copy is reduced on purpose
 		print("^3replay: this recording is FTESURF-REC 3 -- no ramp contact and no "
 		      "pre-clip velocity, so the strafe bar, the board panel and the "
 		      "segment column stay off.  Runs recorded from build 24 carry them.\n");
@@ -6655,6 +6660,8 @@ void() Watch_ChromeText =
 	}
 	if (strcmp(rec_wt_source, "ksf") == 0)
 		title = strcat(sprintf("CS:S %s   ", rec_wt_ksfstyle), title);
+	if (wt_review)
+		title = wt_review_mark ? sprintf("Review  %s  %.3f s", wt_review_label, wt_review_at) : "Review  /  no marker";
 	wt_chrome_title = strzone(title);
 	wt_chrome_duration = strzone(duration);
 };
@@ -6827,6 +6834,11 @@ void(vector scr) Watch_Chrome =
 	  kind of object.  Clamped a knob's width inside either end so it is still
 	  wholly on the bar at t0 and t1 rather than half outside the panel.
 	*/
+	if (wt_review_mark && rec_wt_vt1 > rec_wt_vt0 && wt_review_at >= rec_wt_vt0 && wt_review_at <= rec_wt_vt1)
+	{
+		xa = bw * (wt_review_at - rec_wt_vt0) / (rec_wt_vt1 - rec_wt_vt0);
+		sui_fill([p_x + pad + xa - 1, y - 2], [3, small + 8], SUI_THEME_WARN, 1, 0);
+	}
 	PlayBar_Sliders(sp, Watch_ScrubTo, rec_wt_slider, rec_wt_rate, Watch_SetSpeed);
 
 	// --- the hint ---------------------------------------------------------
@@ -6935,6 +6947,21 @@ void(vector scr) Watch_Chrome =
 			cvar_set("hud_watch_info", cvar("hud_watch_info") ? "0" : "1");
 		x += xb + gap;
 		bw -= xb + gap;
+	}
+	if (wt_review_mark && rec_wt_winseg < 0)
+	{
+		xb = UK_TextW("Jump to marker", tiny) + pad;
+		if (xb < bw)
+		{
+			if (UK_Chip("wt_review", [x, y - 2], [xb, tiny + 4], "Jump to marker", tiny, FALSE))
+			{
+				Watch_NavClear();
+				rec_wt_paused = TRUE;
+				Watch_Seek(wt_review_at);
+			}
+			x += xb + gap;
+			bw -= xb + gap;
+		}
 	}
 	if (!strcmp(rec_wt_source, "ksf"))
 	{
@@ -7363,6 +7390,71 @@ void(float step) Watch_VideoStep =
 	rec_wt_subframe = delta - (rec_wt_time - before);
 };
 
+// P2398: the menu's Review tab (m_review.qc) names one downloaded review copy, its map and its sha256, then starts that
+// map locally; this opens the copy once the world is up and pauses at its marker. Only in a local game, only
+// data/review/review-<digits>.rec with that digest, and only within 120 s of the request.
+float wt_review_checked;
+string(float fh, int quota) Watch_HashStep = #0:file_sha256_step;
+
+// The file's sha256 (lowercase hex), "!" when it cannot be read. FILE_READSTREAM is 10 (sh_streamfile.qc's name).
+string(string path) Watch_FileSha =
+{
+	local filestream fh;
+	local float k;
+	local string h;
+	fh = fopen(path, 10);
+	if (fh < 0) return "!";
+	h = "";
+	for (k = 0; k < 4096 && !strcmp(h, ""); k++)       // 256 MB at 64 KB a step
+		h = Watch_HashStep(fh, 65536i);
+	fclose(fh);
+	return strcmp(h, "") ? h : "!";
+};
+
+void() Watch_ReviewPending =
+{
+	local string id, level, path, want;
+	local float i, c, age, ok;
+	id = cvar_string("ui_review_id");
+	// Only an engine that takes these from the player's own menu alone (P2398); the menu empties the id at its next start.
+	if (!strcmp(id, "") || !(cvar_type("ui_review_id") & CVAR_TYPEFLAG_PRIVATE)) { wt_review_checked = TRUE; return; }
+	level = cvar_string("ui_review_map");
+	want = cvar_string("ui_review_sha");
+	age = gettime(0) - cvar("ui_review_start");
+	if (age >= 0 && age < 120 && isserver() && !isdemo())
+	if (!strcmp(serverkey("map"), "") || cl_worldloading || cltime < 0.25)
+		return;                     // still loading: ask again next frame
+	wt_review_checked = TRUE;
+	if (!isserver() || isdemo() || age < 0 || age >= 120 || strcmp(serverkey("map"), level) || strlen(id) > 18) return;
+	for (i = 0; i < strlen(id); i++)
+	{
+		c = str2chr(id, i);
+		if (c < 48 || c > 57) return;
+	}
+	// data/ itself, never a package's review/ (QC_FixFileName's fallback), and only the bytes the menu checked
+	path = strcat("data/review/review-", id, ".rec");
+	if (strlen(want) != 64 || strcmp(Watch_FileSha(path), want))
+	{ print("review: the copy on disk is not the one the Review tab downloaded: not opened\n"); return; }
+	rec_wt_noview = TRUE;
+	ok = Watch_Open(path);
+	rec_wt_noview = FALSE;
+	if (!ok) return;
+	if (strcmp(rec_wt_map, level) || tokenize(bufstr_get(rec_wt_rec, 1)) != 4 || strcmp(argv(0), "review") || strcmp(argv(1), id))
+	{ print("review: wrong recording or map\n"); Watch_Stop(); return; }
+	wt_review = TRUE;
+	wt_review_label = "";
+	if (!strcmp(argv(2), "state")) wt_review_label = "Position / speed";
+	if (!strcmp(argv(2), "snapshot")) wt_review_label = "Resume";
+	if (!strcmp(argv(2), "physents")) wt_review_label = "Collision objects";
+	if (!strcmp(argv(2), "finish")) wt_review_label = "Finish";
+	wt_review_at = stof(argv(3));
+	wt_review_mark = (strcmp(wt_review_label, "") && strcmp(argv(3), "-") && wt_review_at >= rec_wt_t0 && wt_review_at <= rec_wt_t1);
+	Watch_ChromeTextClear();
+	rec_wt_paused = TRUE;
+	if (wt_review_mark) Watch_Seek(wt_review_at);
+	print(sprintf("review: recorded route only; paused at %.4f s (%s)\n", rec_wt_time, wt_review_mark ? wt_review_label : "no marker"));
+};
+
 void(float navfocus) Watch_Frame =
 {
 	local float dt, i, dtcl, was;
@@ -7370,6 +7462,7 @@ void(float navfocus) Watch_Frame =
 	local string s;
 
 	rec_wt_on = FALSE;
+	if (!wt_review_checked) Watch_ReviewPending();
 	if (!rec_wt_open)
 		return;
 	if (SaveEvent_Seq() != rec_wt_slseq)
@@ -7495,7 +7588,7 @@ void(float navfocus) Watch_Frame =
 		  nothing and removes a loop that would otherwise be possible.
 		*/
 		if (rec_wt_idn > 0)
-		if (cvar("hud_watch_skipidle"))
+		if (!wt_review && cvar("hud_watch_skipidle"))
 		for (i = 0; i < rec_wt_idn; i = i + 1)
 		{
 			if (rec_wt_time < rec_wt_idt0[i])
@@ -7514,7 +7607,7 @@ void(float navfocus) Watch_Frame =
 		// not at the cut's end, which the window-end check below owns.
 		if (rec_wt_ftn > 0)
 		if (rec_wt_time < rec_wt_vt1)
-		if (cvar("hud_watch_skipfail"))
+		if (!wt_review && cvar("hud_watch_skipfail"))
 		for (i = 0; i < rec_wt_ftn; i = i + 1)
 		{
 			if (rec_wt_time < rec_wt_ft0[i])

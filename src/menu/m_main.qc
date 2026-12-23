@@ -159,6 +159,16 @@ float(string verb, string arg) MUp_Command;
 float() MUp_Busy;
 void() MUp_PollRequest;     // P1799: the zone editor's Map upload tab
 #define SCREEN_VIDREC 15        // P1747: record the open replay as a video (m_vidrec.qc)
+#define SCREEN_REVIEW 16        // P2398: the admin's Review tab (m_review.qc), only with a game review token
+float mrv_have;                 // m_review.qc: the engine holds a game review token (MRv_Have)
+float mrv_opening;              // m_review.qc is starting the map of a review copy
+float() MRv_Have;
+void() MRv_Arm;
+void() MRv_Init;
+void() MRv_Open;
+void(vector sz) MRv_Draw;
+float(float evtype, float scanx) MRv_Input;
+float() MRv_Command;
 void(vector screensize) MVR_Draw;
 void() MVR_Frame;
 void() MVR_Open;
@@ -4296,6 +4306,8 @@ void(string mapname) ui_playlocal_now =
 	// P815: this game reads the curated copy Mzd_Play just refreshed (sv_zones.qc).
 	localcmd_local("set sv_zones_curated 1\n");
 	ui_demo_depart();
+	if (!mrv_opening && strcmp(cvar_string("ui_review_id"), ""))
+		localcmd_local("set ui_review_id \"\"\n");       // P2398: this start is not a review's
 	localcmd_local(sprintf("map %S\n", mapname));
 
 	ui_playlocal_close();
@@ -9075,6 +9087,8 @@ void() m_init =
 	ui_dl_migrate_url();
 
 	registercommand("ui_updates");
+	registercommand("ui_review");       // P2398
+	MRv_Init();
 	registercommand("ui_journal");
 	registercommand("hud_ragdoll");
 	registercommand("ui_mapupload");    // P1746: F8
@@ -9380,7 +9394,7 @@ void(vector screensize) m_draw =
 	if (menu_screen == SCREEN_CREATE) ui_map_backdrop(fullsize);
 	shell = (menu_screen == SCREEN_MAIN || menu_screen == SCREEN_CREATE || menu_screen == SCREEN_STORY
 	         || menu_screen == SCREEN_VISUALS || menu_screen == SCREEN_MUSIC || menu_screen == SCREEN_CHAT || menu_screen == SCREEN_SETTINGS
-	         || menu_screen == SCREEN_STATS || menu_screen == SCREEN_TOURNAMENT);
+	         || menu_screen == SCREEN_STATS || menu_screen == SCREEN_TOURNAMENT || menu_screen == SCREEN_REVIEW);
 	if (shell)
 	{
 		shellsize = MH_ShellSize(screensize);
@@ -9438,6 +9452,8 @@ void(vector screensize) m_draw =
 	}
 	else if (menu_screen == SCREEN_TOURNAMENT)
 		MT_Draw(MH_ContentSize(screensize));
+	else if (menu_screen == SCREEN_REVIEW)
+		MRv_Draw(screensize);           // no sidebar on this screen (not a ui_browser_screen)
 	else if (menu_screen == SCREEN_CHAT)
 		MC_Draw(screensize);
 	else if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS)
@@ -9500,6 +9516,9 @@ void() m_open =
 	menu_active = TRUE;
 	sui_keys_forget();      // Patch 655: a modifier let go while the game had the keys
 	MM_Open();
+	MRv_Have();             // P2398: the Review tab shows while a token is set
+	if (menu_screen == SCREEN_REVIEW && !mrv_have) menu_screen = SCREEN_MAIN;
+	if (menu_screen == SCREEN_REVIEW) MRv_Arm();
 
 	// The list is always open now (there is no ms_open any more), so all this
 	// has to do is make sure there is something in it -- and, since build 57,
@@ -9586,6 +9605,9 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 		Profile_Unfocus();
 	if (menu_screen == SCREEN_MAPUPLOAD)
 	if (MUp_Input(evtype, scanx))
+		return TRUE;
+	if (menu_screen == SCREEN_REVIEW)
+	if (MRv_Input(evtype, scanx))
 		return TRUE;
 	if (menu_screen == SCREEN_VIDREC)
 	if (MVR_Input(evtype, scanx))
@@ -9803,7 +9825,8 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 				return TRUE;
 			}
 			if (MT_Esc()) return TRUE;   // a tournament dialog closes first
-			if (menu_screen == SCREEN_VISUALS || menu_screen == SCREEN_MUSIC || menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_TOURNAMENT)
+			if (menu_screen == SCREEN_VISUALS || menu_screen == SCREEN_MUSIC || menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_TOURNAMENT
+			 || (menu_screen == SCREEN_REVIEW && clientstate() != 2))
 				menu_screen = SCREEN_MAIN;
 			else if (clientstate() == 2)
 				m_close();          // in a game: ESC returns to it
@@ -9821,6 +9844,8 @@ float(string cmd) m_consolecommand =
 {
 	tokenize(cmd);
 	if (Unl_MenuConsole(cmd))           // P2287: ui_unlock_test
+		return TRUE;
+	if (MRv_Command())                  // P2398: ui_review
 		return TRUE;
 	if (!strcmp(argv(0), "ui_chat"))
 	{

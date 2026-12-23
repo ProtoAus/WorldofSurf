@@ -4,6 +4,12 @@
 
 - With Christmas on, load surf_frost (or surf_christmas) and stand outside, then walk under a roof. Snow should fall outside, stop at the roof, and look the same as on any other map. Snowmen, trees and gifts should be at the start and stage zones only. Change the renderer once in Settings and check the snow comes back.
 
+## P2398 — Review tab
+
+- On the website, Admin > Review > Game review token: make one. In the game console type `ui_review_token`, a space, and paste it. REVIEW appears in the top bar. Does the list match the website's?
+- Download a run on a map you have, Open at marker: does it pause at the moment the reason names? Then Esc, Approve or Reject, Confirm, and check the website shows the decision.
+- Quit the game a few times from the menu and from a map: no crash report on the next start.
+
 ## P2678 + P2680 — Christmas snow in motion
 
 P2680 filled in the soft band between near and far. On a snowy start, look down, tilt slowly toward the horizon and then move quickly across the floor. Does the finer grain stay put without a line of blur or crawling glitter? Compare `r_xmas_snowpatch 0` with deep snow enabled before map load. Check both renderers if possible. Still images and a shader fade sweep passed on Linux; motion and Windows visuals are pending.
@@ -37,7 +43,7 @@ P2680 filled in the soft band between near and far. On a snowy start, look down,
 
 ## P2662 — Bomb Surf: look at the bomb
 
-- Swing with the bomb behind you: it should miss, also when it is hunting you. Is a half circle right, or should you have to look closer to it?
+- Swing with the bomb behind you: it should miss, also when it is hunting you. (Half circle: Lex, 23 Dec, yes.)
 
 ## P2661 — third-person swings, shoulder rest, ball hand, sticks
 
