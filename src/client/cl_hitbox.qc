@@ -5,7 +5,7 @@
   rebuilt from each server frame's own inputs (HB_EV_STEP); a hit's shaft and point (red, HB_EV_SWEEP).
   Baseballs and the bomb: their boxes (sv_battle.qc 3, sv_bomb.qc 7); while the bomb flies, the box it reaches
   a hunted player in (body + 9, red) and your swing reach (green). The last swing at the bomb's verdict
-  (HB_EV_SWING): where the server judged it and why.
+  (HB_EV_SWING): the line the server judged, with details in the developer console.
 */
 #define HB_SWEEPS 256
 float hb_on, hb_sent, hb_sentok;
@@ -15,7 +15,7 @@ vector hb_sg[HB_SWEEPS], hb_st[HB_SWEEPS], hb_sa[HB_SWEEPS], hb_sn[HB_SWEEPS];
 float hb_sat[HB_SWEEPS], hb_shit[HB_SWEEPS], hb_sw[HB_SWEEPS], hb_sp[HB_SWEEPS], hb_si;
 float hb_sl[HB_SWEEPS];                 // the sample before it in its swing, or -1
 float hb_pi[QP_NET_SLOTS + 1], hb_pshot[QP_NET_SLOTS + 1], hb_pt[QP_NET_SLOTS + 1];     // by swinger: last sample, its swing, its age
-float hb_vwhy, hb_vd, hb_vreach, hb_vat;
+float hb_vwhy, hb_vat;
 vector hb_vc, hb_vw;
 
 void() HB_Init =
@@ -123,6 +123,7 @@ void(float t) HB_Event =
 		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_sa[i] = v;
 		return;
 	}
+	local float hb_vd, hb_vreach;
 	hb_vwhy = readbyte();
 	hb_vd = readshort();
 	hb_vreach = readshort();
@@ -371,47 +372,4 @@ void() HB_Draw3D =
 	}
 	if (hb_vat && time - hb_vat < 3)
 		HB_Line(hb_vc, hb_vw, (hb_vwhy == HB_SW_HIT) ? '0.3 1 0.4' : '1 0.6 0.35');
-};
-
-string(float why) HB_Why =
-{
-	if (why == HB_SW_HIT) return "HIT";
-	if (why == HB_SW_FAR) return "out of reach";
-	if (why == HB_SW_BEHIND) return "behind you at the click";
-	if (why == HB_SW_WALL) return "a wall between";
-	if (why == HB_SW_SIDE) return "not your side's to hit";
-	if (why == HB_SW_COOL) return "in the cooldown after a miss";
-	if (why == HB_SW_LATE) return "clicked after it landed";
-	if (why == HB_SW_OWN) return "the swing that sent it";
-	if (why == HB_SW_USED) return "its super hit is spent this turn";
-	return "?";
-};
-
-// One legend line above the bottom hints, and the last swing at the bomb's verdict over it.
-void(vector scr) HB_Hud =
-{
-	local float px, y, sc, x, w;
-	local string s;
-	if (!hb_on) return;
-	sc = bound(1, ui_cv_scale, 2);
-	Font_Set(ui_font_ui);
-	px = Font_Px(12 * sc);
-	y = scr_y - px * 6.5;
-	s = "HITBOXES   box   bat capsules   bat sweep (hit)   bomb / ball   reached in   your reach";     // the pieces below, measured
-	w = stringwidth(s, TRUE, [px, px]);
-	x = (scr_x - w) * 0.5;
-	drawfill([x - px * 0.5, y - px * 0.3], [w + px, px * 1.6], '0 0 0', 0.55, 0);
-	HUD_Text([x, y], "HITBOXES  ", px, '1 1 1', 1); x += stringwidth("HITBOXES  ", TRUE, [px, px]);
-	HUD_Text([x, y], " box  ", px, '0.9 0.9 0.9', 1); x += stringwidth(" box  ", TRUE, [px, px]);
-	HUD_Text([x, y], " bat capsules  ", px, '1 0.85 0.2', 1); x += stringwidth(" bat capsules  ", TRUE, [px, px]);
-	HUD_Text([x, y], " bat sweep ", px, '0.2 0.9 1', 1); x += stringwidth(" bat sweep ", TRUE, [px, px]);
-	HUD_Text([x, y], "(hit)  ", px, '1 0.25 0.2', 1); x += stringwidth("(hit)  ", TRUE, [px, px]);
-	HUD_Text([x, y], " bomb ", px, '1 0.55 0.1', 1); x += stringwidth(" bomb ", TRUE, [px, px]);
-	HUD_Text([x, y], "/ ball  ", px, '1 1 0.6', 1); x += stringwidth("/ ball  ", TRUE, [px, px]);
-	HUD_Text([x, y], " reached in  ", px, '1 0.15 0.1', 1); x += stringwidth(" reached in  ", TRUE, [px, px]);
-	HUD_Text([x, y], " your reach", px, '0.3 1 0.4', 1);
-	if (hb_vat && time - hb_vat < 6)
-		HUD_TextC([scr_x * 0.5, y - px * 1.7], sprintf("last swing at the bomb: %s, %g away (reach %g)", HB_Why(hb_vwhy), hb_vd, hb_vreach),
-		          px, (hb_vwhy == HB_SW_HIT) ? '0.3 1 0.4' : '1 0.6 0.35', 1);
-	Font_Reset();
 };

@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2665 — Battle and Bomb Surf in third person
+
+- Does the crouched ball sit at a comfortable height? On Greatriver, watch a friend ride both steep banks and turn across a 45-degree slope. Do the feet look planted during the turn?
+
 ## P2679 — snow on the old winter maps
 
 - With Christmas on, load surf_frost (or surf_christmas) and stand outside, then walk under a roof. Snow should fall outside, stop at the roof, and look the same as on any other map. Snowmen, trees and gifts should be at the start and stage zones only. Change the renderer once in Settings and check the snow comes back.

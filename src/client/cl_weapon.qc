@@ -1120,12 +1120,17 @@ void(vector a, vector b, vector edge, float radius, vector tint, float alpha) St
 {
 	local float i, x, y;
 	local vector colour;
+	local string shader;
+	// The empty polygon shader is fill_trans, even at full alpha. Give a solid world bat
+	// depth like its owner before the window blends. Leave the aura mask, fades and FP alone.
+	shader = wp_stickshader;
+	if (!strlen(shader) && !wp_stickflags && alpha >= 1) shader = "fill_opaque";
 	for (i = 0; i < 3; i += 1)
 	{
 		x = i == 0 ? -1 : (i == 1 ? -0.55 : 0.45);
 		y = i == 0 ? -0.55 : (i == 1 ? 0.45 : 1);
 		colour = tint * (i == 0 ? 0.48 : (i == 1 ? 1 : 0.72));
-		R_BeginPolygon(wp_stickshader, DRAWFLAG_TWOSIDED | wp_stickflags);	// P2522: the aura's mask in Inv_GlowPass
+		R_BeginPolygon(shader, DRAWFLAG_TWOSIDED | wp_stickflags);
 		R_PolygonVertex(a + edge * x, '0 0 0', colour, alpha);
 		R_PolygonVertex(a + edge * y, '0 0 0', colour, alpha);
 		R_PolygonVertex(b + edge * (radius * y), '0 0 0', colour, alpha);

@@ -2867,7 +2867,6 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Tour_Hud(scr);                  // P1649: banner, standings and announcements while a match exists
 		if ((trui_state || trui_note != "" || TrickUI_Live()) && notmenu && !cleanview && !worldonly && !hud_external_view) TrickUI_Hud(scr);   // P2618: also the idle card
 		Battle_Hud(scr);                // P2467
-		HB_Hud(scr);                    // P2495
 		Share_Draw(scr);                // Patch 777
 		if (HC_Begin(1))                // Patch 871: hud_fps's second layer
 		{

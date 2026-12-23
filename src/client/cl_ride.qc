@@ -3,6 +3,7 @@
 float(float t) RM_Ease;
 void(float skel, float upper, float parent, float span, vector goal, vector pole) RM_Limb;
 void(float skel, float bone, float parent, vector fw, vector up) RM_Rotate;
+entity() RM_FootProbe;
 
 // Local movement already supplies a normal. Remote pose cells only carry
 // the contact bit: look down from the foot of the hull to find the plane.
@@ -10,7 +11,7 @@ void(float skel, float bone, float parent, vector fw, vector up) RM_Rotate;
 vector(entity e, float dt) RM_Ramp =
 {
 	local vector feet, n, dir;
-	local float riding, gap, extent, changing, hold;
+	local float riding, gap, extent, changing, hold, sweep;
 	riding = FALSE;
 	e.rm_brace = e.rm_contact_drop = 0;
 	if (e.rm_tail || (!e.rm_riding && !e.rm_carve)) return '0 0 0';
@@ -29,14 +30,23 @@ vector(entity e, float dt) RM_Ramp =
 			if (e == qp_self && e.rm_riding)
 				dir = normalize([getstatf(STAT_FS_RAMPNORM), getstatf(STAT_FS_RAMPNORM + 1), getstatf(STAT_FS_RAMPNORM + 2)]);
 			else if (e.rm_supported) dir = e.rm_plane;
-			traceline(feet + '0 0 3', feet - dir * 76, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, world);     // P2540: prop ramps too
+			// First remote sample: a ray down the centre can miss an 84 degree face by
+			// over 200 units. Sweep just inside the hull rim, then use the normal as usual.
+			sweep = (dir_z == 1);
+			if (sweep)
+				tracebox(feet + '0 0 8', '-15 -15 0', '15 15 1', feet - '0 0 76', MOVE_NOMONSTERS | 512, RM_FootProbe());
+			else
+				traceline(feet + '0 0 3', feet - dir * 76, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, RM_FootProbe());
 			n = trace_plane_normal;
-			if (trace_startsolid || trace_fraction == 1 || n_z < 0.12 || n_z > 0.708 || ((e == qp_self || !e.rm_riding) && dir * n < 0.95))
+			// Match pm_source.c PMSRC_MIN_RAMP_NZ, still requiring a real slide above.
+			if (trace_startsolid || trace_fraction == 1 || n_z < 0.1 || n_z > 0.708 || ((e == qp_self || !e.rm_riding) && dir * n < 0.95))
 				e.rm_supported = FALSE;
 			else
 			{
 				e.rm_supported = TRUE;
 				e.rm_contact = trace_endpos;
+				// A box trace ends at its origin, not at the corner touching the plane.
+				if (sweep) e.rm_contact -= n * (15 * (fabs(n_x) + fabs(n_y)));
 				e.rm_plane = n;
 			}
 		}

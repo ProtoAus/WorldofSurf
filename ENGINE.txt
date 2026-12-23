@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2665: Battle/Bomb Surf: crouch the ball hand, find steep faces at the hull rim, draw solid bats before glass, solo bomb crash camera independent of wall crashes and hitboxes without the legend (client QC only; no engine pin, protocol or qcbuild change).
 # P2684: Bomb Surf's rumble sound ships again, and the ship guard checks sound names (release list and tools only; no engine pin, protocol or qcbuild change).
 # P2683: the 0.2.8 engine: P2398 on P2681 (client engine; no protocol or qcbuild change).
 # P2682: a renderer switch forgets the last renderer's answer before the map's effects are rebuilt (client QC only; no engine pin, protocol or qcbuild change).

@@ -390,6 +390,9 @@ void(entity e) RM_SwingGrip =
 		d = '12 8.5 10.5';
 		if (load > 0) d += ('15 5 23' - d) * load;
 		else d += ('-1.5 12.5 -9' - d) * -load + '5 3 0' * btl_handbow;
+		// These targets are relative to the hull, not the skeleton. Follow the crouch
+		// before smoothing the hand, including the wind-up and the reach for a ball.
+		d_z -= 9.6 * RM_Ease(e.rm_duck);
 		i = 1 - fabs(load);
 		d += [3.2 * e.rm_armswing * i, 0, 0] + e.rm_bob * 0.8 + e.rm_lagshown * (9 * i);
 		if (e.rm_ballhold < 0.1 || cvar("battle_test_hand")) e.rm_ballpos = d;

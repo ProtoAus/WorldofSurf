@@ -128,7 +128,7 @@ void() QP_RemoteEvent =
 		// Keep a held view and its key grace intact. Always-first and
 		// crash-camera opt-outs still get the old cosmetic launch.
 		if (qp_doll || qp_wallat) return;
-		if (qp_self && !qp_self.rm_tail && QP_CrashWanted() && QP_Chase())
+		if (qp_self && !qp_self.rm_tail && QP_LaunchWanted() && QP_Chase())
 		{
 			QP_QueueCrash(org, normal, vel, loss, cltime + QP_NET_LIFE);
 			return;

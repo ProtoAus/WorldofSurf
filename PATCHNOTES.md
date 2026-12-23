@@ -25,6 +25,13 @@
 
 - Bomb Surf explosions have their long rumble again, and a super hit its whoosh. New installs of 0.2.8 were missing that sound; updated games kept it.
 
+### P2665 Battle and Bomb Surf: third-person poses and solo knockouts
+
+- The ball hand drops when you crouch. On steep surf ramps the player reaches out and plants a boot instead of standing upright.
+- Looking through the spawn window, the other team's bats now sit behind the glass with their owners.
+- Alone in Bomb Surf, you see yourself get blown up even with wall crashes off. The camera gives you control back on respawn.
+- The hitboxes command still draws the shapes, without the text across the screen.
+
 ## 0.2.8 2026-12-24
 
 ### P2682 Dust after switching to OpenGL

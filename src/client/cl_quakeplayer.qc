@@ -806,6 +806,11 @@ float() QP_Chase =
 	return quake_player_chase();
 };
 
+// A solo Bomb Surf knockout is a launch, not an opt-in wall crash. QP_Chase
+// still honours always-first-person, and another standing player gets spectated.
+float() QP_LaunchWanted = { return (btl_bomb || QP_CrashWanted()); };
+.float qp_sawko;
+
 // P2443: the arm rotates around the eye, but frame the torso, not the
 // empty space above the head. Use the actual clipped eye in either room.
 vector(vector eye, vector cam) QP_FreecamLook =
@@ -2097,11 +2102,15 @@ void(float liveview) QP_SelfFrame =
 	chase = QP_Chase();
 	if (qp_doll)
 	{
+		// The launch can precede reliable *bko. Once seen, release even a held
+		// camera on respawn, not on the next keypress of the new life.
+		if (qp_doll.qr_batted && btl_bomb && Battle_OutOf(player_localnum)) qp_doll.qp_sawko = TRUE;
 		if (!liveview || !chase || !cvar("cl_ragdoll_enabled") || intermission ||
+		    (qp_doll.qp_sawko && !Battle_OutOf(player_localnum)) ||
 		    (qp_doll.qr_batted && (!cvar("cl_ragdoll_remote_crashes") || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING)) ||
-		    (qp_doll.qp_failed ? cvar("cl_ragdoll_fail") < 1 : !QP_CrashWanted()))
+		    (qp_doll.qp_failed ? cvar("cl_ragdoll_fail") < 1 : (qp_doll.qr_batted ? !QP_LaunchWanted() : !QP_CrashWanted())))
 			QP_FreeDoll("view exit", TRUE);
-		else if (cltime >= qp_dolluntil && (!cvar("hud_crash_hold") || (qp_doll.qr_batted && !qp_camready)))
+		else if (cltime >= qp_dolluntil && (!cvar("hud_crash_hold") || (qp_doll.qr_batted && (!qp_camready || (btl_bomb && !qp_doll.qp_sawko)))))
 			QP_FreeDoll("joke complete", TRUE);   // Never hold a blocked cut the player cannot dismiss.
 	}
 	if ((qp_doll || qp_wallat) && qp_saveseq != SaveEvent_Seq())
@@ -2179,7 +2188,7 @@ void(float liveview) QP_SelfFrame =
 		if (qp_wallnormal == '0 0 0')
 		{
 			if (chase && cltime < qp_walluntil && getstatf(STAT_FS_TIMERSTATE) != TS_RUNNING &&
-			    cvar("cl_ragdoll_remote_crashes") && QP_CrashWanted())
+			    cvar("cl_ragdoll_remote_crashes") && QP_LaunchWanted())
 			{
 				qp_wallpoint_ok = FALSE;
 				QP_StartDoll(FALSE, TRUE);
