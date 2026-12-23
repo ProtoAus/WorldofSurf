@@ -7,6 +7,10 @@
 - The knife's server trace (SV_WeaponRay) is not lag compensated, so at ping its predicted hit/miss (drawn bodies) and the server's can differ; the echo's hit bit corrects only the sound. P2501's history would fix it.
 - WPU_Apply still costs ~22-35 us a frame with Legacy arms/sleeve/guns (unprofiled, RTX 2080 S); about a quarter is WPU_Part's per-bone skel_get_boneabs/skel_set_bone loop. A C builtin copying bones through a name map would cut that; not worth a client release on its own.
 
+## P2648 Vulkan display waits while surfing (23 Dec 2026)
+
+- Separate from the first-use builds: intermittent long waits for a swapchain image in the nested NVIDIA Wayland rig. On surf_undergrowth, vk_gpu_profile recorded the time inside vkAcquireNextImageKHR, not in the fence wait, and the independent 100 ms sampler also stalled. Recheck on the actual desktop before changing the swapchain policy. Include a normal scheduling control, system pressure and presentation timing, with no concurrent builds or other games. One smooth run with vk_acquire_refill 2 doesn't establish a fix: the default also ran the whole route under 9 ms per frame on a repeat. On surf_happyhands under normal scheduling, a 415.52 ms frame included 412.36 ms waiting for the image (producer: 414.21 ms inside acquire, 0.034 ms presenting, consumer fence: 0.010 ms). Also check the separate occasional slow QC UpdateView frames on surf_affliction.
+
 ## P2643 Canals after prop collision compaction (22 Dec 2026)
 
 - The 137 s turn reused the collision meshes but still compared hundreds of thousands of vertex positions. P2643 cuts that work and the measured page-in burst. The earlier 36 s QC spike didn't recur with little paging, even before this change. If it does recur, trace the client at 1x with page-fault sampling. The separate accelerated OpenGL server spike isn't a shader compile.

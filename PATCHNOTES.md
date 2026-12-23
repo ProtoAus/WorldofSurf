@@ -37,6 +37,10 @@
 
 - The Red team is now a bright reddish orange instead of plain orange: its players, name, scores and chat lines.
 
+### P2648 Fewer Vulkan hitches during surf runs
+
+- Vulkan prepares more effects during loading instead of stopping to build them on your first pass. This covers sun glows in water, fire and smoke, animated signs, wireframe surfaces and player models near the finish.
+
 ### P2647 Spray cans and Beta House are earned by finishing a chapter
 
 - A chapter's spray can, and Beta House in Story chapter 8, now comes from a medal on every level of that chapter; bronze is enough. It used to come as soon as the chapter opened.

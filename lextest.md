@@ -14,6 +14,10 @@
 
 - Battle or Bomb Surf: is Red reddish enough on players, names and the scoreboard, still bright, and easy to tell from Blue at a distance? Redder or more orange?
 
+## P2648 — first trip through smoke and water (next client)
+
+- Use Vulkan with water and 4x MSAA. On surf_happyhands check the fire and its reflection near the start and the animated sign near the end. Look for smoke as well as flames. On surf_hallow and surf_tendies turn towards the sun over water. Finish surf_olivia and surf_anomaly. Note any hitch, the map, the time on the run and whether it comes back on the next attempt.
+
 ## P2646 — Battle/Bomb Surf teams are Red and Blue again (LIVE on the lobbies 23 Dec 02:30 UTC)
 
 - The names are Red and Blue everywhere: team menu, scoreboard, win banner, chat.

@@ -4735,6 +4735,18 @@ void() Emit_LoadForMap =
 		print(sprintf("emit: %g template particle systems drawn per copy%s\n", tple_skip,
 		              tple_over ? sprintf(", %g past %g not drawn", tple_over, TPLE_MAX) : ""));
 
+	// P2648: let Vulkan's map warm-up see the actual smoke programs. The
+	// atlas checks and r_part definitions still belong to Emit_FlameStep;
+	// shaderforname there reuses these or restores them after a restart.
+	if (em_smwant && Emit_VkPrograms())
+		for (fcls = 0; fcls < 4; fcls = fcls + 1)
+			if (em_smwant & pow(2, fcls))
+			{
+				Emit_SmokeShader(fcls, 0);
+				if (fcls == 3)
+					Emit_SmokeShader(fcls, 1);
+			}
+
 	// The shared effect set.  The build 51b essay above says why it is exec'd
 	// from here and not from cfg/default.cfg.
 	localcmd("exec particles/ftesurf.cfg\n");

@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2648 after P2650/P2651: prepare Vulkan effects before surfing; paired CSQC registers smoke shaders at map load. Pin includes P2650; keep patch high-water 2651, protocol and qcbuild.
 # P2651: surf_greatriver_xdre4m on the Battle and Bomb Surf lobbies: a two-map hourly rotation (cfg/lobby/lobby11.cfg, lobby12.cfg), the greatriver switch and dispenser rules on it, !maps limited to maps that play the mode there (server QC + lobby cfgs; no engine pin, protocol or qcbuild change).
 # P2650: r_raytrace no longer needs a loopback game or a demo: any server (OpenGL client engine + the menu's text; no protocol or qcbuild change). Patch high-water includes P2651.
 # P2649: Battle/Bomb Surf: the Red side is a reddish orange: a .colormod tint over the orange colormap rows (Battle_BodyLight), Battle_Ink and the chat ink (server and client QC; no engine pin, protocol or qcbuild change).
@@ -1240,7 +1241,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   764b1dc4891f67ffd2d75066d1dda42259a7c096
+commit   7ec22e29f07a84f54c3e7d2a878bc5d8a1f9932a
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1252,7 +1253,7 @@ commit   764b1dc4891f67ffd2d75066d1dda42259a7c096
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2650
+tag      patch-2648
 patch    2651
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
