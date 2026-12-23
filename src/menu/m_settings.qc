@@ -88,7 +88,7 @@ string(string opts, float i) MSet_Opt =
 };
 
 // One row: its well, label and hint. Returns the y its control is drawn at.
-float(string label, string hint) MSet_Row =
+float(string label, string hint, vector colour) MSet_ColouredRow =
 {
 	local float y, cy, tw;
 	if (mset_heading)
@@ -104,11 +104,13 @@ float(string label, string hint) MSet_Row =
 	if (y + mset_rh < mset_scroll_y || y >= mset_scroll_y + mset_view_y) return -1;
 	sui_roundbox([0, y], [mset_w, mset_rh], 8, SUI_THEME_WELL, 0.9);
 	tw = mset_stacked ? mset_w - 28 : mset_lw - 28;
-	sui_text([14, y + 10], SZ_LABEL, ui_fit_text(label, tw, SZ_LABEL), COL_TEXT, 1, 0);
+	sui_text([14, y + 10], SZ_LABEL, ui_fit_text(label, tw, SZ_LABEL), colour, 1, 0);
 	sui_text([14, y + 31], '12 12 0', ui_fit_text(hint, tw, '12 12 0'), COL_DIM, 1, 0);
 	cy = mset_stacked ? y + 48 : y + floor((mset_rh - MSET_CH) * 0.5);
 	return cy;
 };
+
+float(string label, string hint) MSet_Row = { return MSet_ColouredRow(label, hint, COL_TEXT); };
 
 // Negative y means no widget: filtered out or outside the scroll window.
 float(string label, string hint, string aliases) MSet_FilterRow =

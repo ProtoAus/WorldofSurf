@@ -7,7 +7,7 @@ float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptiv
 #define GFX_LW_TAB   6
 #define GFX_LW_FIRST 44
 #define GFX_LW_LAST  49
-#define GFX_ROWS     52         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_ROWS     53         // highest row index; append to keep `gfx_menu cycle N` stable
 
 /*
   ONE LINE PER SETTING.
@@ -73,6 +73,31 @@ float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptiv
   the plugin's `hl2_novis` C variable registers the console name `r_novis`, so
   there is no hl2_ cvar there to expose).
 */
+vector(float row) Gfx_LabelColour =
+{
+	if (row == 51 || row == 52 || row == 53) return '0.55 0.91 0.31'; // NVIDIA
+	if (row == 43) return '1 0.42 0.42'; // AMD
+	return SUI_THEME_TEXT;
+};
+
+// Only the renderer knows whether the requested mode actually started.
+string(float row) Gfx_DLSSStatus =
+{
+	local string cv;
+	if (row == 51) cv = "vk_dlss_status";
+	else if (row == 53) cv = "vk_dlss_nr_status";
+	else return "";
+	// Show a missing file or unsupported platform before asking anyone to change their AA.
+	if (cvar_type(cv) & 32) // CVAR_TYPEFLAG_READONLY
+	{
+		cv = cvar_string(cv);
+		if (cv != "" && cv != "Ready" && cv != "Active" && cv != "Turn off MSAA") return cv;
+	}
+	else cv = "";
+	if (cvar("vid_multisample") > 1) return "Set Anti-aliasing to Off";
+	return cv;
+};
+
 // P2284: since that engine OpenGL defaults to full water and glass too (r_source_fullfx_active); before it, Vulkan beta only.
 string() Gfx_WaterNote =
 {
@@ -335,7 +360,8 @@ string(float row) Gfx_Def =
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
 	if (row == 44) return "r_latewarp|Mode|0 1 2|Off;Late look;Presenter||Late look reads the mouse just before each swap. Presenter also follows movement between frames on Wayland with OpenGL. Everywhere else it is Late look. A recorded run keeps its starting mode.";
-	if (row == 51) return "vk_dlss|DLSS|0 2 1 3 4 5|Off;DLAA;Quality;Balanced;Performance;Ultra||NVIDIA DLSS on Vulkan, with your own DLSS files in the game's dlss folder. Needs an RTX card and MSAA off. DLAA keeps full size and only smooths edges.";
+	if (row == 51) return "vk_dlss|DLSS SR|0 2 1 3 4 5|Off;DLAA;Quality;Balanced;Performance;Ultra||NVIDIA Super Resolution upscales. DLAA smooths edges at full size. Needs RTX, Vulkan and MSAA off. Put the companion and SR runtime in dlss next to the game executable. Restart the game.";
+	if (row == 53) return "vk_dlss_nr|DLSS 5 NR|0 1 2 3|Off;Subtle;Medium;Full||NVIDIA Neural Rendering, with or without SR. Needs Windows Vulkan, compatible RTX and Anti-aliasing Off. Put fte-ngx-sr.dll (companion) and nvngx_dlssnr.dll (NR runtime) in dlss next to the game executable. Restart the game.";
 	if (row == 52) return "vk_reflex|NVIDIA Reflex|0 1 2|Off;On;On + Boost||Holds each frame back until the graphics card is ready for it, so your mouse is read later. Vulkan on NVIDIA cards. Boost also keeps the card's clock up.";
 	if (row == 45)
 	{
@@ -361,7 +387,7 @@ string(float row) Gfx_Def =
 	if (row == 49) return "r_latewarp_viewmodel|Viewmodel|0 1|Turn with scene;Hold steady||Hold the first-person model in place while the world moves. Applies to both Late look and Presenter.";
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
 	// P2365: engine r_upscale (OpenGL; Vulkan since P2371); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
-	if (row == 43) return "r_upscale|Upscaler|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
+	if (row == 43) return "r_upscale|Upscaler (FSR)|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
 
 	return "";
 };
@@ -397,6 +423,20 @@ string(string s, float n, string sep) Gfx_Field =
 	if (e < 0)
 		return substring(s, start, -1);
 	return substring(s, start, e - start);
+};
+
+#ifdef MENU
+string(string command, optional float bindmap) findkeysforcommandex = #0:findkeysforcommandex;
+#endif
+
+string() Gfx_DLSSCompareHint =
+{
+	local string k;
+	k = "";
+	if (checkbuiltin(findkeysforcommandex))
+		k = Gfx_Field(findkeysforcommandex("+dlss_compare"), 0, " ");
+	if (k == "") return "Set Compare DLSS NR in Key bindings";
+	return strcat("Hold ", strtoupper(k), " to compare without NR");
 };
 
 #ifdef CSQC
@@ -470,7 +510,7 @@ float() Gfx_Cheats =
 
 string(float tab) Gfx_TabRows =
 {
-	if (tab == 0) return "31 43 51 32 33 16 37 50 41 34 35";
+	if (tab == 0) return "31 43 51 53 32 33 16 37 50 41 34 35";
 	if (tab == GFX_LW_TAB) return "44 49 45 46 47 48 52";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";

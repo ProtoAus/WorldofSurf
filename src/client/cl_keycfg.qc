@@ -98,7 +98,7 @@ vector kc_hl_scr;
 #define KC_KB_U     24          // a key unit, in panel units
 #define KC_KB_UH    6.25        // the drawing's height in key units (26.5 wide)
 #define KC_KB_PW    652         // the tab's panel: 8 + 26.5 * 24 + 8
-#define KC_KB_PH    420
+#define KC_KB_PH    430
 #define KC_KB_COLW  130         // three action columns, then the info column
 #define KC_KB_LABW  64
 #define KC_KB_INFW  210
@@ -1287,7 +1287,7 @@ void(float i, vector pos, float labw, float chipw, float rh, float sc) KC_Row =
 	local string id;
 
 	glyph = sui_native_text_size(8 * sc);
-	sui_native_text([pos_x, pos_y + (rh - glyph_y) * 0.5, 0], KC_F(i, 1), 8 * sc,
+	sui_native_text([pos_x, pos_y + (rh - glyph_y) * 0.5, 0], i == 48 ? "NR compare (hold)" : KC_F(i, 1), 8 * sc,
 	                (kc_cap_i == i) ? SUI_THEME_TEXT : SUI_THEME_DIM, 1);
 	x = pos_x + labw;
 	KC_Chip(i, 0, [x, pos_y + sc, 0], [chipw, rh - 2 * sc, 0], sc);
@@ -1934,7 +1934,7 @@ void(vector scr) KC_DrawKeys =
 		y = y + rh;
 	}
 
-	o = [p_x + pad, top + 206 * sc, 0];   // below the 18-row action columns (P1862)
+	o = [p_x + pad, top + 216 * sc, 0];   // below 19 rows and two headings
 	for (i = 0; i < kc_kb_n; i = i + 1)
 		KC_Cap(i, o, u, sc);
 	y = o_y + KC_KB_UH * u + 4 * sc;
@@ -2013,7 +2013,7 @@ void(vector scr) KC_Draw =
 
 	sc = ui_cv_scale;
 	if (sc <= 0) sc = 2;
-	fit = min(scr_x * 0.96 / 568, scr_y * 0.96 / 323);   // P1400: three columns (568 wide); panh at sc 1 (P1862: 20 lines)
+	fit = min(scr_x * 0.96 / 568, scr_y * 0.96 / 336);   // three columns (568 wide); panh at sc 1 (21 lines)
 	if (sc > fit)
 		sc = max(1, floor(fit * 2) / 2);
 
@@ -2024,7 +2024,7 @@ void(vector scr) KC_Draw =
 	colw  = labw + 2 * chipw + 6 * sc + 12 * sc;
 	gap   = 12 * sc;
 	panw  = pad * 2 + colw * 3 + gap * 2;
-	panh  = 6 * sc + 18 * sc + 20 * rh + 4 * sc + rh + 2 * sc + 4 * sc + 10 * sc + 6 * sc;
+	panh  = 6 * sc + 18 * sc + 21 * rh + 4 * sc + rh + 2 * sc + 4 * sc + 10 * sc + 6 * sc;
 	p = [floor((scr_x - panw) * 0.5), floor((scr_y - panh) * 0.5), 0];
 
 	sui_begin(scr_x, scr_y);
@@ -2054,7 +2054,7 @@ void(vector scr) KC_Draw =
 	y = y + rh;
 	KC_Slider(2, [c1_x, y, 0], labw, colw, rh, sc);
 
-	y = y0 + 20 * rh + 4 * sc;
+	y = y0 + 21 * rh + 4 * sc;
 	sui_fill([p_x + pad, y - 2 * sc, 0], [panw - pad * 2, 1, 0], SUI_THEME_EDGE_HI, 0.7, 0);
 	bw = 64 * sc;
 	if (KC_Button("kc_reset", [p_x + pad, y, 0], [bw, rh, 0],

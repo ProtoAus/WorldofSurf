@@ -21,6 +21,23 @@
 
 ## next
 
+### P2672 Compare DLSS Neural Rendering
+
+- Assign Compare DLSS NR (hold) in Key bindings. Hold it to see the picture without Neural Rendering and release to switch back. Upscaling stays the same. The Windows setup helper checks downloads and builds the companion.
+
+### P2671 DLSS 5 Neural Rendering: keep bright highlights
+
+- Neural Rendering now accounts for camera jitter and preserves highlights for bloom. Changing upscaling quality at the same screen size keeps it running. Rebuild the companion for NR. Older companions still work for SR.
+
+### P2670 Get DLSS files from Graphics
+
+- Settings > Graphics links to the setup guide and NVIDIA downloads. Confirm the size before opening a download in your browser. The game does not install anything for you.
+
+### P2668 Optional DLSS 5 Neural Rendering on Vulkan
+
+- Try Subtle, Medium or Full in Settings > Graphics. It starts off and works independently of upscaling. Experimental: needs compatible Windows RTX hardware, the updated companion, your own NVIDIA runtime and Anti-aliasing Off.
+- DLSS and Reflex are green, AMD FSR is red. Both DLSS settings show whether the effect is ready, active or missing something.
+
 ### P2664 Ray tracing follows the material in OpenGL
 - A traced reflection replaces the baked one instead of sitting on top. Matte walls and ramps no longer turn into mirrors.
 - Water-heavy views can run faster at the same settings. For more speed, choose Fast. It keeps full-resolution reflections and refraction but skips contact shadows and lamp highlights.

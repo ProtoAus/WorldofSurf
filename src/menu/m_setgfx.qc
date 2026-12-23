@@ -17,7 +17,7 @@ string(float row, string cv, float flags) MSet_GfxLock =
 		if (!Gfx_LateWarpRuns()) return "OpenGL only";
 	}
 	else if (flags & MSET_GFX_PRIVATE) return "Locked";
-	if (row == 51 || row == 52)
+	if (row == 51 || row == 52 || row == 53)
 	if (Milk_Supported()) return "Vulkan only";
 	if (row == 40 || row == 41 || row == 42)
 	if (!Milk_Supported()) return "OpenGL only";
@@ -41,7 +41,10 @@ string(float row) MSet_GfxHint =
 		if (mode <= 0 || mode >= 1) return "Needs scale below 1x";
 	}
 	if (row == 50 && !MSet_RagValue("r_postprocess", 1)) return "Needs Post-process";
-	if (row == 51 && cvar("vid_multisample") > 1) return "Needs MSAA off";
+	if (row == 51 || row == 53)
+	{
+		return Gfx_DLSSStatus(row);
+	}
 	if (row > GFX_LW_FIRST && row <= GFX_LW_LAST)
 	{
 		mode = MSet_RagValue("r_latewarp", 0);
@@ -141,10 +144,53 @@ void() MSet_GfxReset =
 	else if (n) MSet_PillAt(mset_cx + 188, cy, sprintf("%g CHANGED", n), COL_DIM);
 };
 
+// P2670: the engine owns the three destinations. No URL or command comes from a cvar.
+float(float which) sys_dlss_link = #0:sys_dlss_link;
+float mset_dlss_armed, mset_dlss_until, mset_dlss_error;
+void() MSet_DLSSFiles =
+{
+	local float cy, w, x, pick, compact;
+	local string hint, tip;
+	hint = "First time? Start with Setup guide";
+	if (!MSet_Match("Get DLSS files", hint, "nvidia setup guide download install runtime github windows linux sr nr dll")) return;
+	if (cltime >= mset_dlss_until || cltime < mset_dlss_until - 5) mset_dlss_armed = 0;
+	if (mset_dlss_armed == 2) hint = "Download SR (about 57 MiB)?";
+	else if (mset_dlss_armed == 3) hint = "Download Windows NR (351 MiB)?";
+	else if (cltime < mset_dlss_error && cltime >= mset_dlss_error - 5) hint = "Browser unavailable. See console.";
+	cy = MSet_ColouredRow("Get DLSS files", hint, Gfx_LabelColour(51));
+	if (cy < 0) return;
+	if (!checkbuiltin(sys_dlss_link)) { MSet_Info(cy, "", "Needs newer engine", COL_DIM); return; }
+	w = min(144, floor((mset_cw - 12) / 3));
+	compact = (w < 112);
+	x = mset_cx;
+	pick = 0;
+	if (MT_Button("set_dlss_guide", [x, cy], [w, MSET_CH], compact ? "Guide" : "Setup guide", 3)) pick = 1;
+	tip = "Open the guide on GitHub. Windows setup can build the companion and check both downloads. Neither NVIDIA runtime includes the companion.";
+	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_guide", tip, 2);
+	x = x + w + 6;
+	if (MT_Button("set_dlss_sr", [x, cy], [w, MSET_CH], mset_dlss_armed == 2 ? "Confirm" : (compact ? "SR" : "SR runtime"))) pick = 2;
+	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_sr", "NVIDIA GitHub: Super Resolution / DLAA for this platform (about 57 MiB). Click twice to download in your browser. See Setup guide for the companion.", 2);
+	x = x + w + 6;
+	if (MT_Button("set_dlss_nr", [x, cy], [w, MSET_CH], mset_dlss_armed == 3 ? "Confirm" : (compact ? "NR" : "NR (Windows)"))) pick = 3;
+	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_nr", "NVIDIA RTX Remix: Windows Neural Rendering archive (351 MiB). Click twice to download in your browser. Extract lib/Windows_x86_64/rel/nvngx_dlssnr.dll. See Setup guide for the companion.", 2);
+	if (!pick) return;
+	mset_dlss_error = 0;
+	if (pick == 1 || pick == mset_dlss_armed)
+	{
+		mset_dlss_armed = 0;
+		if (!sys_dlss_link(pick)) mset_dlss_error = cltime + 5;
+	}
+	else
+	{
+		mset_dlss_armed = pick;
+		mset_dlss_until = cltime + 5;
+	}
+};
+
 // P2597 (Lex 22 Dec): the rows that move frame rate or image quality most, then the rest behind
 // More settings. Gfx_Def row numbers, plus the local movie preset.
-#define MSET_GFX_MAIN "31 43 32 33 ray 44 52 1 2 38 16 8 37 50 41"
-#define MSET_GFX_MORE "51 11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
+#define MSET_GFX_MAIN "31 43 32 51 53 files 33 ray 44 52 1 2 38 16 8 37 50 41"
+#define MSET_GFX_MORE "11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
 
 void(float row, string extra) MSet_GfxRow =
 {
@@ -166,19 +212,35 @@ void(float row, string extra) MSet_GfxRow =
 	lock = MSet_GfxLock(row, cv, flags);
 	reload = Gfx_DefNeedsReload(def);
 	if (reload) hint = strcat("Fresh map load or rebuild. ", hint);
-	if (lock == "")
+	why = (lock == "") ? MSet_GfxHint(row) : "";
+	if (why != "") hint = strcat(why, ". ", hint);
+	if (row == 51 || row == 53)
 	{
-		why = MSet_GfxHint(row);
-		if (why != "") hint = strcat(why, ". ", hint);
+		if (!strcmp(why, "Missing dlss/fte-ngx-sr.dll") || !strcmp(why, "Missing dlss/fte-ngx-sr.so")) why = "Missing companion: see Setup guide";
+		else if (!strcmp(why, "Update fte-ngx-sr.dll for NR")) why = "Update companion: see Setup guide";
+		else if (!strcmp(why, "Missing nvngx_dlss.dll")) why = "Missing SR runtime: Get DLSS files";
+		else if (!strcmp(why, "Missing nvngx_dlssnr.dll")) why = "Missing NR runtime: Get DLSS files";
+		if (row == 53)
+		{
+			value = Gfx_DLSSCompareHint();
+			hint = strcat(value, ". SR stays unchanged.\n", hint);
+			if (!strcmp(why, "Ready") || !strcmp(why, "Active")) why = strcat(why, " - ", value);
+		}
 	}
 	aliases = strcat(cv, " ", names, " gfx_menu", extra);
 	if (row == 32 || row == 33) aliases = strcat(aliases, " msaa antialiasing aa");
 	if (row == GFX_LW_FIRST) aliases = strcat(aliases, " late warp latency input lag");
+	if (row == 51 || row == 53) aliases = strcat(aliases, " ", why);
+	if (row == 53) aliases = strcat(aliases, " compare dlss nr hold +dlss_compare key bindings");
 	if (row == 52) aliases = strcat(aliases, " latency input lag low");
 	if (row == 31) aliases = strcat(aliases, " resolution supersampling");
 	if (row == 1 || row == 2) aliases = strcat(aliases, " refraction reflection");
 	if (reload) aliases = strcat(aliases, " reload restart");
-	cy = MSet_FilterRow(label, (row == GFX_LW_FIRST) ? "Reduces input lag" : hint, aliases);
+	// Keep installation instructions searchable and in the tooltip. The short live status fits the row.
+	if (row == GFX_LW_FIRST) why = "Reduces input lag";
+	else if (why == "" || (row != 51 && row != 53)) why = hint;
+	if (!MSet_Match(label, (row == GFX_LW_FIRST) ? why : hint, aliases)) return;
+	cy = MSet_ColouredRow(label, why, Gfx_LabelColour(row));
 	if (cy < 0) return;
 	id = strcat("set_", cv);
 	value = Gfx_DefaultName(row);
@@ -217,6 +279,7 @@ void() MSet_Graphics =
 		k = Gfx_Field(MSET_GFX_MAIN, i, " ");
 		if (k == "") break;
 		if (!strcmp(k, "ray")) MSet_RayRow();
+		else if (k == "files") MSet_DLSSFiles();
 		else MSet_GfxRow(stof(k), " performance fps");
 	}
 	if (!mset_searching)

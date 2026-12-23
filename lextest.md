@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2668, P2670, P2671, P2672 — optional DLSS on Windows Vulkan
+
+- In Settings > Graphics, open Setup guide. Check that each runtime link asks for confirmation first and opens the correct vendor file in the browser. Run the engine tree's `tools/dlss/setup-windows.cmd` with a disposable local game copy and VS 2022 Build Tools. Cancel once, then try setup. Confirm it leaves unrelated files untouched, including on a second run.
+- With the ABI 4 companion and a supported RTX card, turn Anti-aliasing Off. In a map check `vk_dlss_nr_status` says Active, not just Ready. Try a bright map with bloom and a dark one with auto-exposure. Look for ghosting around moving players and steps, shimmering ramp edges and HUD changes. Measure frame times with the effect Off versus On, not while holding Compare.
+- Assign Compare DLSS NR (hold) in Key bindings. Does holding it show the original scene and releasing it immediately restore NR? Try native, TAA, DLSS Quality and DLAA. In a disposable profile with both runtimes run `exec cfg/test/p2671dlss.cfg` in a map for screenshots. Full should work on a real supported card, unlike the deliberate failure on the test double.
+- With the game closed, take out only the NR runtime and restart. SR should still work and NR should name the missing runtime. Also check the SR-only companion, then the NR companion without the SR runtime.
+
 ## P2664 — optional temporal rays (OpenGL 4.3+)
 
 - With Ray tracing on Fast, try `r_raytrace_temporal 1` then `2` while surfing over water and past shiny terrain. Look for blocks or trails on moving ripples and newly exposed edges. Compare with `0` (full tracing). Test a replay seek and a sharp turn with TAA both on and off.

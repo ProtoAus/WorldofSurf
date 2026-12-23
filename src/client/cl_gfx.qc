@@ -220,10 +220,8 @@ string(float row) Gfx_Inert =
 			if (row == 46 && latewarp_target() > 0) return "Adaptive pacing";
 		}
 	}
-	if ((row == 51 || row == 52) && Milk_Supported())
+	if ((row == 51 || row == 52 || row == 53) && Milk_Supported())
 		return "Vulkan only";
-	if (row == 51 && cvar("vid_multisample") > 1)
-		return "needs MSAA off";
 	if (row == 41 && !Milk_Supported())
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
@@ -457,6 +455,7 @@ string(float row) Gfx_Tip =
 		v = Gfx_Field(vals, i, " ");
 	}
 	s = sprintf("%s\n\nConsole:  %s %s\nValues:  %s", Gfx_Field(def, 5, "|"), cv, cvar_string(cv), s);
+	if (row == 53) s = strcat(Gfx_DLSSCompareHint(), ". SR stays unchanged.\n", s);
 	if (Gfx_NeedsReload(row))
 		s = strcat(s, "\n* Applies after Reload map (a fresh map load if it still does not show).");
 	v = Gfx_DefaultName(row);
@@ -465,6 +464,11 @@ string(float row) Gfx_Tip =
 	why = Gfx_Inert(row);
 	if (why != "")
 		s = strcat(s, "\nNot active here: ", why, ".");
+	else
+	{
+		v = Gfx_DLSSStatus(row);
+		if (v != "") s = strcat(v, "\n", s);
+	}
 	return s;
 };
 
@@ -645,7 +649,7 @@ void(vector scr) Gfx_Draw =
 		why = Gfx_Inert(row);
 		a = (why != "") ? 0.55 : 1;
 		label = Gfx_Label(row);
-		sui_text(at + [0, (rh - tsz) * 0.5, 0], [tsz, tsz], label, SUI_THEME_TEXT, a, 0);
+		sui_text(at + [0, (rh - tsz) * 0.5, 0], [tsz, tsz], label, Gfx_LabelColour(row), a, 0);
 		if (Gfx_NeedsReload(row))
 			sui_text(at + [stringwidth(label, TRUE, [tsz, tsz]) + tsz * 0.3, (rh - tsz) * 0.5, 0], [tsz, tsz], "*",
 			         SUI_THEME_FOCUS, a, 0);
@@ -704,6 +708,9 @@ void(vector scr) Gfx_Draw =
 		at_x = dv_x + vw + gap + bw + tsz;
 		if (why != "")
 			sui_text([at_x, at_y + (bh - hint) * 0.5], [hint, hint], why, SUI_THEME_MUTED, 1, 0);
+		else if ((val = Gfx_DLSSStatus(row)) != "")
+			sui_text([at_x, at_y + (bh - hint) * 0.5], [hint, hint],
+			         UK_Fit(val, pos_x + size_x - pad - at_x, hint), SUI_THEME_DIM, 1, 0);
 		else if (idx >= 0 && row != 38 && row != 40)
 		{
 			pw = ceil(tsz * 0.6);
