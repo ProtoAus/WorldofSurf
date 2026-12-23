@@ -1,4 +1,6 @@
 # The engine build this QuakeC requires.
+# P2653: Battle/Bomb Surf frame cost: held, thrown and hit baseballs are baseball.iqm through addentity (Battle_BallModel), Bomb_Glow is one fan, Bomb_GlowPass is skipped off screen and takes a depth texture only when the main view has one (fbo_gameview rebuilt twice a frame otherwise) (client QC only; no engine pin, protocol or qcbuild change).
+# P2652: the robot's own arms (ragman.iqm, every other bone zeroed) hold the stick, bat, lance and ball in first person, in the viewed player's colormap and paint (client QC only; no engine pin, protocol or qcbuild change).
 # P2648 after P2650/P2651: prepare Vulkan effects before surfing; paired CSQC registers smoke shaders at map load. Pin includes P2650; keep patch high-water 2651, protocol and qcbuild.
 # P2651: surf_greatriver_xdre4m on the Battle and Bomb Surf lobbies: a two-map hourly rotation (cfg/lobby/lobby11.cfg, lobby12.cfg), the greatriver switch and dispenser rules on it, !maps limited to maps that play the mode there (server QC + lobby cfgs; no engine pin, protocol or qcbuild change).
 # P2650: r_raytrace no longer needs a loopback game or a demo: any server (OpenGL client engine + the menu's text; no protocol or qcbuild change). Patch high-water includes P2651.

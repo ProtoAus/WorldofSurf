@@ -1105,6 +1105,86 @@ vector() Stick_Sleeve =
 	return (btl_on && Battle_TeamOf(s)) ? Battle_Ink(Battle_TeamOf(s)) * 0.8 : '0.42 0.44 0.48';
 };
 
+// P2652 (Lex: "not as chunky as the robots arms and hands"; "follow the colour of your body?"): the robot's own arm holds
+// the bat or the ball in first person: its model with every other bone at zero size (each vertex hangs on one bone, no
+// triangle joins two), in the viewed player's colours and paint. World vectors, under the view's
+// makevectors. c: the fist's middle; fw: along what it grips; h: from the fist to the wrist; root: where the shoulder would be.
+#define FPARM_SCALE 0.72      // the bat is drawn at 0.6
+entity fp_arm[4];
+vector(vector d) Stick_ViewVec = { return [d * v_forward, -(d * v_right), d * v_up]; };
+void(entity e, float bone, vector org, vector fw, vector up) Stick_ArmBone =
+{
+	local vector rt;
+	rt = normalize(crossproduct(fw, up));
+	fw = crossproduct(up, rt);
+	skel_set_bone(e.skeletonindex, bone, Stick_ViewVec(org - getproperty(VF_ORIGIN)) * (1 / FPARM_SCALE), Stick_ViewVec(fw), Stick_ViewVec(rt), Stick_ViewVec(up));
+};
+// Part k (0 the arm, 1 the hand: its white glove takes no side's tint) of the right (0) or left (1) arm.
+entity(float k, float left, float slot) Stick_ArmPart =
+{
+	local entity e;
+	local float i, n;
+	k = k * 2 + left;
+	e = fp_arm[k];
+	if (e) if (e.modelindex != qp_mi)
+	{
+		if (e.skeletonindex) skel_delete(e.skeletonindex);
+		remove(e);
+		e = fp_arm[k] = world;
+	}
+	if (!e)
+	{
+		e = fp_arm[k] = spawn();
+		setmodelindex(e, qp_mi);
+		e.skeletonindex = skel_create(qp_mi, 1);
+		n = skel_get_numbones(e.skeletonindex);
+		for (i = 1; i <= n; i += 1) skel_set_bone(e.skeletonindex, i, '0 0 0', '0 0 0', '0 0 0', '0 0 0');
+		e.scale = FPARM_SCALE;
+		e.origin = e.angles = '0 0 0';
+		e.effects = WP_EF_NOGUNBOB;
+		e.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW | QP_SWAPCOLORS;
+	}
+	e.colormap = Battle_Colormap(slot);
+	Battle_BodyLight(e);
+	if (k >= 2) e.colormod = '0 0 0';
+	e.skin = RM_Paint(slot);
+	return e;
+};
+float(float left, vector c, vector fw, vector h, vector root) Stick_RobotArm =
+{
+	local entity arm, hand;
+	local float i, slot;
+	local vector wrist, elbow, d, u;
+	if (!qp_ragman || !rm_articulated || !qp_mi) return FALSE;
+	left = left ? 1 : 0;
+	slot = (Spec_Active() && spc_stat > 0) ? spc_stat : player_localnum + 1;
+	arm = Stick_ArmPart(0, left, slot);
+	hand = Stick_ArmPart(1, left, slot);
+	if (!arm.skeletonindex || !hand.skeletonindex) return FALSE;
+	fw = normalize(fw);
+	h = normalize(h - fw * (fw * h));
+	wrist = c + h * (2.4 * FPARM_SCALE);
+	d = normalize(root - v_up * 5 - wrist);
+	elbow = wrist + d * (11 * FPARM_SCALE);
+	u = normalize(root - elbow);
+	i = rm_arm + (left ? 0 : 3);
+	Stick_ArmBone(arm, i, elbow + u * (11 * FPARM_SCALE), fw, u);
+	Stick_ArmBone(arm, i + 1, elbow, fw, d);
+	Stick_ArmBone(hand, i + 2, wrist, fw, h);
+	if (vm_capfov) setproperty(VM_FOVPROPERTY, cvar("fov"));     // at the world's field of view, as the bat's polygons are
+	addentity(arm);
+	addentity(hand);
+	return TRUE;
+};
+// A hand: the robot's arm, or the drawn glove for another player model.
+void(float left, vector c, vector fw, vector h) Stick_Hand =
+{
+	local vector root;
+	makevectors(getproperty(VF_ANGLES));     // a drawn ball leaves its spin's axes in v_forward
+	root = getproperty(VF_ORIGIN) + v_right * (left ? -10 : 10) - v_up * 17 - v_forward * 3;
+	if (!Stick_RobotArm(left, c, fw, h, root)) Stick_Glove(c, fw, h, 1.55, Stick_Sleeve());
+};
+
 void(float w, vector grip, vector dir, float scale, float alpha) Stick_Draw =
 {
 	local vector edge, trim, wood, tip;
@@ -1590,9 +1670,9 @@ void(float w, float seq) WP_Stick =
 	{	// Lex 23 Dec: the hands. The right on the grip; the left below it, unless it holds a ball (cl_battle.qc Battle_HandBall)
 		makevectors(getproperty(VF_ANGLES));
 		shaft = normalize(dir);
-		Stick_Glove(grip + shaft * 1.4, shaft, normalize(v_right * (0.45 * side) - v_up - v_forward * 0.35 - shaft * 0.3), 1.55, Stick_Sleeve());
+		Stick_Hand(side < 0, grip + shaft * 2.4, shaft, normalize(v_right * (0.45 * side) - v_up - v_forward * 0.35 - shaft * 0.3));
 		if (!Battle_HandBall())
-			Stick_Glove(grip + shaft * 5, shaft, normalize(-v_right * (0.3 * side) - v_up - v_forward * 0.4 - shaft * 0.2), 1.55, Stick_Sleeve());
+			Stick_Hand(side > 0, grip - shaft * 2.4, shaft, normalize(-v_right * (0.3 * side) - v_up - v_forward * 0.4 - shaft * 0.2));
 	}
 	wp_stickflags = 0;
 	v_forward = savef; v_right = saver; v_up = saveu;

@@ -1,5 +1,14 @@
 # lextest.md — things waiting on a human
 
+## P2653 — Battle/Bomb Surf speed with a full lobby
+
+- Join Battle Surf with several others: is it smoother than before? Do held and thrown balls look right (stitching, size, glow, spin)?
+- In Bomb Surf, is the once-a-second hitch gone while the bomb is on your screen?
+
+## P2652 — the robot's own hands in first person
+
+- Are the hands and arms chunky enough, and the right size for the bat? Try a swing, a ball toss, both sides, and a normal surf lobby with your own colours.
+
 ## P2651 — xdre4m in Battle Surf and Bomb Surf (LIVE on the lobbies 23 Dec 03:23 UTC)
 
 - On Battle Surf #1 or Bomb Surf #1: `!nextmap` names the other greatriver, `!rtv` alone changes to it after 10 seconds, `!nominate xdre4m` counts, and with an hour up the vote opens 3 minutes before the end.

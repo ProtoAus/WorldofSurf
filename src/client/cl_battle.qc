@@ -727,6 +727,37 @@ void(vector c, float r, float spin, float a, float fl) Battle_DrawBallFlat =
 	}
 };
 
+// P2653: held, thrown and hit balls are the resting ball's model too (one call; the polygon ball rebuilt for 24 held ones
+// was 3.7 ms a frame). FALSE without the model or in the cartoon look. fp: in your hand, placed as the arm is (Stick_ViewVec).
+entity btl_ballent;
+float(vector c, float r, float spin, float fp) Battle_BallModel =
+{
+	local entity e;
+	if (btl_ballmdl == "") return FALSE;
+	if (cvar("cl_baseball_style") == 1) return FALSE;
+	e = btl_ballent;
+	if (!e)
+	{
+		e = btl_ballent = spawn();
+		setmodel(e, btl_ballmdl);
+	}
+	e.scale = r / 3.12;      // tools/baseball_model.py's 3.12
+	e.angles = [35, spin % 360, (spin * 0.5) % 360];
+	e.effects = EF_FULLBRIGHT | EF_NOSHADOW;
+	e.renderflags = 0;
+	if (fp)
+	{
+		makevectors(getproperty(VF_ANGLES));
+		c = Stick_ViewVec(c - getproperty(VF_ORIGIN));
+		e.effects |= WP_EF_NOGUNBOB;
+		e.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
+		if (vm_capfov) setproperty(VM_FOVPROPERTY, cvar("fov"));
+	}
+	setorigin(e, c);
+	addentity(e);
+	return TRUE;
+};
+
 void(vector c, float r, float spin, float a, float fp = FALSE) Battle_DrawBall =
 {
 	local float fl;
@@ -734,6 +765,7 @@ void(vector c, float r, float spin, float a, float fp = FALSE) Battle_DrawBall =
 	if (!fp) if (btl_cballn < BTL_RFL) { btl_cball[btl_cballn] = c; btl_cballn += 1; }     // P2514: for the replay
 	r *= 1.44;      // P2524 (Lex): a fifth bigger, to be seen; and again 23 Dec (BTL_BALL_DRAW)
 	if (!fp) Bomb_Glow(c, r * 2.6, '0.2 0.2 0.2');     // Lex 23 Dec: a subtle white glow
+	if (a >= 1) if (Battle_BallModel(c, r, spin, fp)) return;
 	if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, spin, a, fl);
 	else Battle_DrawBall3D(c, r, spin, a, fl);
 };
@@ -1022,10 +1054,13 @@ void() Battle_Draw3D =
 	f = v_forward; r = v_right; u = v_up;
 	// Lex 23 Dec: the left glove holds it, and flicks up as a toss leaves it (cl_weapon.qc Stick_Glove)
 	k = Battle_TossLift(btl_ltoss ? time - btl_ltoss : -1);
+	if (cvar("cl_viewweapon_left")) r = r * -1;     // P2652: the bat is in the left hand
 	o = o + f * 18 - r * 9 - u * (8.5 - 4.5 * k);
 	if (Battle_BallsShown() >= 1 && !btl_tossup[n + 1]) Battle_DrawBall(o, 1.25, 0, 1, TRUE);
 	wp_stickflags = DRAWFLAG_VIEWMODEL;
-	Stick_Glove(o - u * 1.3 + r * 0.3, normalize(r + f * 0.3), normalize(-u - r * 0.25 - f * 0.45), 1.5, Stick_Sleeve());
+	ang = normalize(-u - r * 0.25 - f * 0.45);
+	if (qp_ragman) o += ang * 1.4;     // P2652: the robot's fist is deeper than the glove: the ball sits in it
+	Stick_Hand(!cvar("cl_viewweapon_left"), o + ang * 1.3, r + f * 0.3, ang);
 	wp_stickflags = 0;
 };
 

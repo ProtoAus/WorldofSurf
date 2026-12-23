@@ -21,6 +21,17 @@
 
 ## next
 
+### P2653 Battle Surf and Bomb Surf run much faster with a full lobby
+
+- With 24 players the game draws a frame in about half the time it did. Every baseball held, thrown or hit was rebuilt from scratch each frame; they now use the same model as the ones lying on the ground, with proper stitching.
+- Bomb Surf no longer hitches about once a second while the bomb is glowing (seen on NVIDIA cards in OpenGL), and skips the glow while the bomb is off your screen.
+- The glow round the bomb's wings now flaps with them.
+
+### P2652 The robot's own hands hold your bat and ball
+
+- In first person your bat, stick and ball are held by the robot's own chunky arms and hands, in your body's colours and paint. In Battle Surf and Bomb Surf they wear your side's colours.
+- With the weapon on the left, the ball is now in your right hand.
+
 ### P2651 Battle Surf and Bomb Surf: a second map, votes and !maps
 
 - surf_greatriver_xdre4m joins surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf. Each plays for an hour, then the lobby changes over.

@@ -613,20 +613,17 @@ void(vector c, float r, vector col, float add) Bomb_Sphere =
 void(vector c, float r, vector col) Bomb_Glow =
 {
 	if (bomb_polysh != "") return;    // P2530: no light in the aura's silhouette
-	local vector rt, up, p0, p1;
-	local float i, fl;
+	local vector rt, up;
+	local float i, w;
 	makevectors(getproperty(VF_ANGLES));
+	if ((c - getproperty(VF_ORIGIN)) * v_forward < -r) return;
 	rt = v_right * r; up = v_up * r;
-	fl = DRAWFLAG_TWOSIDED | DRAWFLAG_ADD | bomb_dfl;
-	for (i = 0; i < 12; i += 1)
-	{	// one winding, towards the eye (Bomb_Quad)
-		p0 = c + rt * cos(i * 0.5236) + up * sin(i * 0.5236);
-		p1 = c + rt * cos((i + 1) * 0.5236) + up * sin((i + 1) * 0.5236);
-		R_BeginPolygon("", fl);
-		if (Bomb_Facing(c, p0, p1)) { R_PolygonVertex(c, '0 0 0', col, 1); R_PolygonVertex(p0, '0 0 0', '0 0 0', 1); R_PolygonVertex(p1, '0 0 0', '0 0 0', 1); }
-		else { R_PolygonVertex(p1, '0 0 0', '0 0 0', 1); R_PolygonVertex(p0, '0 0 0', '0 0 0', 1); R_PolygonVertex(c, '0 0 0', col, 1); }
-		R_EndPolygon();
-	}
+	// P2653: one fan (it was 12 polygons), in the winding that faces the eye (Bomb_Quad)
+	w = Bomb_Facing(c, c + rt, c + rt * 0.866 + up * 0.5) ? 0.5236 : -0.5236;
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED | DRAWFLAG_ADD | bomb_dfl);
+	R_PolygonVertex(c, '0 0 0', col, 1);
+	for (i = 0; i <= 12; i += 1) R_PolygonVertex(c + rt * cos(i * w) + up * sin(i * w), '0 0 0', '0 0 0', 1);
+	R_EndPolygon();
 };
 
 void(vector a, vector b, float w, vector col) Bomb_Streak =
@@ -792,6 +789,7 @@ void(vector c, vector fw, vector up, float sc) Bomb_Fire =
 	Bomb_Glow(c - fw * (4 * sc), (24 + 4 * sin(cltime * 23)) * sc, '0.8 0.35 0.05');
 };
 
+float bomb_flap;      // P2653: this frame's wing beat, for the glow's wings
 // Battle_Draw3D's, before renderscene. A bomb in your hands is drawn small in the view, as the bat is.
 void() Bomb_Draw3D =
 {
@@ -825,6 +823,7 @@ void() Bomb_Draw3D =
 	k = max(0, 1 - (time - bomb_flash) / 0.15);
 	flap = sin(cltime * (14 + min(b.bomb_spd, 3000) / 110)) * 0.75;
 	if (b.bomb_st == BOMB_LATCH) flap = sin(cltime * 40) * 0.9;
+	bomb_flap = flap;
 	if (k > 0) dynamiclight_add(c, 110 + 230 * k, ink * (0.4 + 1.4 * k), 0, "", PFLAGS_NOSHADOW);
 	if (b.bomb_boost) dynamiclight_add(c, 190 + 30 * sin(cltime * 29), '1.6 0.7 0.15', 0, "", PFLAGS_NOSHADOW);     // P2494
 	if (Bomb_InView(b))
@@ -839,6 +838,18 @@ void() Bomb_Draw3D =
 	}
 	Bomb_Model(c, fw, rt, up, 1, ink, k, flap, !b.bomb_ghost || (floor(cltime * 16) % 2));    // through a wall: it flickers
 	if (b.bomb_boost) Bomb_Fire(c, fw, up, 1);
+};
+
+// P2653: as the main view (gl_rmain.c's fbdepth). GL rebuilds the framebuffer both views share whenever the depth kind changes:
+// twice a frame here, and NVIDIA's driver stalled 10-14 ms once a second over it. Vulkan keeps the texture it was checked with.
+float() Bomb_GlowDepthTex =
+{
+	if (Emit_RunningVk()) return TRUE;
+	if (cvar("r_scenedepth")) return TRUE;
+	if (cvar("r_latewarp")) return TRUE;
+	if (cvar("r_taa")) return TRUE;
+	if (cvar("r_speedblur")) return TRUE;
+	return cvar("r_raytrace");
 };
 
 // P2530 (Lex: like the Ice aura, round the model, seen through walls): Inv_GlowPass's pass with its own targets ("b"),
@@ -869,6 +880,12 @@ void() Bomb_GlowPass =
 	fov = getproperty(VF_FOV);
 	org = getproperty(VF_ORIGIN);
 	ang = getproperty(VF_ANGLES);
+	// P2653: off the screen (its wings, the blur's reach and a little over allowed for): no pass
+	makevectors(ang);
+	ds = (bomb_at - org) * v_forward;
+	if (ds < -24) return;
+	ds = max(ds, 0) * 1.1;
+	if (fabs((bomb_at - org) * v_right) > ds * tan(fov_x * 0.00872665) + 40 || fabs((bomb_at - org) * v_up) > ds * tan(fov_y * 0.00872665) + 40) return;
 	mind = getproperty(VF_MINDIST);
 	maxd = getproperty(VF_MAXDIST);
 	persp = getproperty(VF_PERSPECTIVE);
@@ -889,13 +906,13 @@ void() Bomb_GlowPass =
 	setproperty(VF_MAXDIST, maxd);
 	setproperty(VF_PERSPECTIVE, persp);
 	setproperty(VF_DRAWWORLD, 0);
-	setproperty(VF_RT_DEPTH, Inv_RT("b", "depth"), 4, ms);
+	if (Bomb_GlowDepthTex()) setproperty(VF_RT_DEPTH, Inv_RT("b", "depth"), 4, ms);
 	fw = (vlen(bomb_fw) > 0.5) ? bomb_fw : '1 0 0';
 	rt = crossproduct(fw, '0 0 1');
 	rt = (vlen(rt) < 0.01) ? '0 1 0' : normalize(rt);
 	up = crossproduct(rt, fw);
 	bomb_polysh = Inv_N("ftesurf/aura_mask");
-	Bomb_Model(bomb_at, fw, rt, up, 1, '1 1 1', 0, 0, TRUE);
+	Bomb_Model(bomb_at, fw, rt, up, 1, '1 1 1', 0, bomb_flap, TRUE);
 	bomb_polysh = "";
 	renderscene();
 	setproperty(VF_RT_DEPTH, "");
