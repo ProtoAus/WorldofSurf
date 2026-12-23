@@ -95,10 +95,26 @@ void(float mode) MSet_RaySet =
 void() MSet_RayRow =
 {
 	local float cy, hit, mode;
-	cy = MSet_FilterRow("Ray tracing", "Fast traces reflections and water only", "raytracing r_raytrace reflections refraction water lighting gi haze volume fast extra fps performance");
+	cy = MSet_FilterRow("Ray tracing", Milk_Supported() ? "Fast traces reflections and water only" : "Hardware reflections and water",
+		"raytracing r_raytrace reflections refraction water lighting gi haze volume fast extra fps performance hardware vulkan rtx bounce");
 	if (cy < 0) return;
-	if (!Milk_Supported()) { MSet_Info(cy, "", "OpenGL only", COL_DIM); return; }
 	if (!MSet_RayAvailable()) { MSet_Info(cy, "", "Needs newer engine", COL_DIM); return; }
+	if (!Milk_Supported())
+	{
+		if (!(cvar_type("r_raytrace_vk") & MSET_READONLY) || cvar("r_raytrace_vk") != 1)
+		{
+			MSet_Info(cy, "", "Needs Vulkan ray queries", COL_DIM);
+			return;
+		}
+		sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_r_raytrace",
+			"Vulkan hardware rays for reflections and water. Two bounces can reflect a second surface.\nStatic map only. This session only.   r_raytrace   default Off", 2);
+		mode = bound(0, floor(cvar("r_raytrace")), 2);
+		hit = MSet_Seg("set_r_raytrace", cy, "Off|One bounce|Two bounces", mode);
+		if (hit == 0) localcmd_local("set r_raytrace 0\n");
+		else if (hit == 1) localcmd_local("set r_raytrace 1; cvarreset r_raytrace_strength\n");
+		else if (hit == 2) localcmd_local("set r_raytrace 2; cvarreset r_raytrace_strength\n");
+		return;
+	}
 	sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_r_raytrace",
 		"Fast traces reflections and refraction. On adds contact shadows and lamp highlights.\nExtra adds a bounce, indirect light and haze. This session only.   r_raytrace   default Off", 2);
 	mode = bound(0, floor(cvar("r_raytrace")), 2);

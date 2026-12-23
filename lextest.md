@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2674 — Vulkan hardware rays (Linux and Windows)
+
+- On a Vulkan device with `r_raytrace_vk 1`, try Settings > Graphics > Ray tracing > One bounce. Pan past shiny surfaces and look across shallow water. Compare Off and Two bounces while moving. Do reflections stay attached off screen? Watch for bright seams, dark outlines and shimmer on the bottom. Try both screen water and a full mirror.
+- `r_raytrace_vk_debug 1` marks hits before tint and masking: red for reflections, green for transmission. Set it back to 0. The scene is static; players and props are not in the ray geometry. Check that Off restores the usual image and a video restart on an unsupported device leaves the row disabled.
+
 ## P2668, P2670, P2671, P2672 — optional DLSS on Windows Vulkan
 
 - In Settings > Graphics, open Setup guide. Check that each runtime link asks for confirmation first and opens the correct vendor file in the browser. Run the engine tree's `tools/dlss/setup-windows.cmd` with a disposable local game copy and VS 2022 Build Tools. Cancel once, then try setup. Confirm it leaves unrelated files untouched, including on a second run.

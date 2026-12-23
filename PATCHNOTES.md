@@ -21,6 +21,10 @@
 
 ## next
 
+### P2674 Hardware ray tracing on Vulkan
+- On supported GPUs, open Settings > Graphics > Ray tracing to try One bounce or Two bounces. Reflective surfaces and water can now show parts of the map outside your view.
+- Rays trace the static map, not players or moving objects. The setting starts off each session.
+
 ### P2672 Compare DLSS Neural Rendering
 
 - Assign Compare DLSS NR (hold) in Key bindings. Hold it to see the picture without Neural Rendering and release to switch back. Upscaling stays the same. The Windows setup helper checks downloads and builds the companion.
