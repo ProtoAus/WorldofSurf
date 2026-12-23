@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P2667 — game fixes (requires the matching engine, plugin and QC)
+
+- Trick Surf: start at 0, first ramp or booster 1 in the route, guide, HUD and replay. Test a ramp with its named spine/top, a quick same-ramp double touch and a deliberate late one. A different ramp must still fail. Report map, route and exact contact name for an unrecognised pair.
+- In Customize, swap bare head / dunce cap. The feet and shoulders should not zoom, the point should fit and the round brim should match the icon. Check both the robot and Quake player.
+- Locally on surf_beginner with Steam Quake and TF2, exec cfg/test/p2667launcher.cfg. Check the centred Original, moving bob (also try cl_viewweapon_bob 0), third-person grip, recoil and one launcher sound without a pistol. Watch another player shoot towards and away from you. Check smoke order, round Quake sparks and wall lighting. Compare r_model_nearest 0/1 with vid_reload.
+- Bomb Surf: play a fast rally with two high-ping players. Check facing, bar and confirmed crack, then let one swing miss. Try changing GL to Vulkan and back while targeted; no black mask or white bomb should replace the view. Knock someone across a ramp and check the inset floor as the camera follows. Report renderer, map and combo if any of these recur.
+- Once the paired service, lobby and page run together, open the homepage, move from the menu to a lobby, and check one count, not two. Try a guest in a lobby. History starts when sampling starts; gaps are not zeroes.
+
 ## P2665 — Battle and Bomb Surf in third person
 
 - Does the crouched ball sit at a comfortable height? On Greatriver, watch a friend ride both steep banks and turn across a 45-degree slope. Do the feet look planted during the turn?

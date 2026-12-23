@@ -192,6 +192,7 @@ void() MilkSky_WorldLoaded =
 
 void() CF_Lost;
 void() WP_Lost;
+void() RL_WorldLoaded;
 void() WPU_Lost;
 void() TOV_Lost;
 void(string rendererdescription) CSQC_RendererRestarted =
@@ -220,6 +221,7 @@ void(string rendererdescription) CSQC_RendererRestarted =
 	// P2515: materials, effects and handles that were made once and then drawn by a freed name
 	RM_Lost(); RM_LegsLost(); RampWear_Register(); Emit_Lost(); CF_Lost(); TOV_Lost();
 	Portal_Lost(); PG_Lost(); WP_Lost(); WPU_Lost(); Body_FadeLost();
+	RL_WorldLoaded();               // re-register disc and smoke materials on the next rocket
 	localcmd("exec particles/ftesurf_avatar.cfg\n");      // CSQC_WorldLoaded's 60 effects; only Emit_Lost's 38 came back
 };
 

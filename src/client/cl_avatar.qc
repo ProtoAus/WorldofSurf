@@ -761,7 +761,9 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	// P2294: your Quake avatar while Quake models are on (your Body and Belt on its ramps), standing idle.
 	quake = (qp_mi != 0 && !Inv_House(player_localnum));
 	org = feet;
-	mid = 31;
+	// Reserve headroom per rig, not per hat: equipping must not move or resize the body.
+	// The stock tip is at 89.3, but its feet project closer to the camera than the tip.
+	mid = 41.5;
 	if (av_prev.skeletonindex && (!quake || !qp_ragman || av_prev.modelindex != qp_mi))
 	{
 		skel_delete(av_prev.skeletonindex);
@@ -785,7 +787,7 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 			if (skel_build(av_prev.skeletonindex, av_prev, qp_mi, 0, 0, 0)) RM_Breathe(av_prev, 1);
 		}
 		org = feet + [0, 0, 24 * av_prev.scale];
-		mid = qp_ragman ? 34 : 28 * av_prev.scale;
+		mid = qp_ragman ? 39 : 32 * av_prev.scale;
 	}
 	else if (av_prev.renderflags & QP_SWAPCOLORS)
 	{
@@ -797,8 +799,6 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	}
 	setorigin(av_prev, org);
 
-	// The pyramid extends well above the crown. Leave headroom in the same card.
-	if (kit_z == DUNCE_CAP) mid += quake ? 6 : 12;
 	cam  = feet + [120, -120, 44 + mid - 31];
 	/*
 	  THE PITCH IS NEGATED, AND THAT IS WHY THE BODY SAT LOW IN THE FRAME.
@@ -862,7 +862,7 @@ void(vector rpos, vector rsz, vector kit, float santa) Av_Preview =
 	  cl_defs.qc:714 says as much on VF_FOV's own declaration: "consider using
 	  afov instead".
 	*/
-	setproperty(VF_AFOV, kit_z == DUNCE_CAP ? 37 : 31);
+	setproperty(VF_AFOV, quake ? 31 : 33.5);
 	addentity(av_prev);
 	Inv_GlowReset();
 	if (quake) QP_ItemsKit(av_prev, kit, santa, TRUE, TRUE);   // P2294: the head's Santa hat or crown, the aura

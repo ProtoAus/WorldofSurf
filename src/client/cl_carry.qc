@@ -3,7 +3,9 @@
 entity rm_prop;
 #define RM_BUILTIN 7
 #define RM_USP_CAN 8
-#define RM_PROPS 9
+#define RM_ROCKET 9          // four slots, indexed by the viewer's resolved style
+#define RM_PROPS 13
+float() RL_HeldModel;        // cl_rocket.qc, after the other mounted models
 float rm_models[RM_PROPS], rm_retry[RM_PROPS], rm_mountasked, rm_mountstate;
 void() RM_ClearProps =
 {
@@ -19,8 +21,16 @@ float(float id, string root, float pack, string request) RM_WorldModel =
 	local string mdl;
 	if (rm_models[id]) return rm_models[id];
 	if (cltime < rm_retry[id]) return 0;
-	if (id != RM_BUILTIN)
-	if (!WP_PortalAssets(root))
+	if (id >= RM_ROCKET)
+	{
+		// RL_Mount handles its own Steam packs. Quake MDLs have no sidecars.
+		if (id < RM_ROCKET + 2 ? !WP_PortalFile(strcat(root, ".mdl")) : !WP_PortalAssets(root))
+		{
+			rm_retry[id] = cltime + 5;
+			return 0;
+		}
+	}
+	else if (id != RM_BUILTIN && !WP_PortalAssets(root))
 	{
 		// A missing model index is sticky. Probe the complete mesh first,
 		// and share a single mount request per installed game, not per body.
@@ -53,6 +63,7 @@ float(float w, float legacy, float silenced) RM_PropModel =
 		rm_mountstate = state;
 		for (i = 0; i < RM_PROPS; i += 1) rm_retry[i] = 0;
 	}
+	if (w == FS_WEAPON_ROCKET) return RL_HeldModel();
 	if (w == FS_WEAPON_GLOCK) return RM_WorldModel(0, "models/ftesurf/css/w_pist_glock18", 4, "fs_css_weapon_mount\n");
 	if (w == FS_WEAPON_USP)
 	{
@@ -414,7 +425,7 @@ void(entity e, float pitch) RM_Grip =
 	if (Stick_IsWeapon(w)) { RM_SwingGrip(e); return; }
 	recoil = reload = swing = yaw = cycle = assist = thread = turn = 0;
 	skel = e.skeletonindex;
-	scout = (w == FS_WEAPON_SCOUT);
+	scout = (w == FS_WEAPON_SCOUT || w == FS_WEAPON_ROCKET);
 	two = (PG_IsWeapon(w) || scout);
 	support = '0 0 0';
 	a = skel_get_boneabs(skel, rm_arm + 3);
@@ -592,7 +603,18 @@ void(entity e) RM_ShowProp =
 	x = l; y = -f; z = u;
 	offset = '-1.5 0 0';
 	rm_prop.colormod = '1 1 1';
-	if (w == FS_WEAPON_SCOUT) offset = '-0.5 0 0';
+	if (w == FS_WEAPON_ROCKET)
+	{
+		// TF2's weapon_bone carries the tube along +Z, the handle down -Y.
+		// Quake's g_rock2 points along +X 32 units above its pickup origin.
+		if (e.rm_propmi == rm_models[RM_ROCKET + 2] || e.rm_propmi == rm_models[RM_ROCKET + 3])
+		{
+			x = l; y = u; z = f;
+			offset = e.rm_propmi == rm_models[RM_ROCKET + 2] ? '12 0 2' : '1 0 2';
+		}
+		else { x = f; y = l; z = u; offset = '10 0 -28'; }
+	}
+	else if (w == FS_WEAPON_SCOUT) offset = '-0.5 0 0';
 	else if (w == FS_WEAPON_KNIFE)
 	{
 		// The blade runs diagonally across the bind pose, not along Z.

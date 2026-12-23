@@ -3133,6 +3133,7 @@ def heartbeat():
                     (mapname.lower(), course, now, node))
             if players > 0:
                 _lobby_touch(db, node)
+            social.sample_online(db, now, LOBBY_TTL)
     except sqlite3.Error as exc:
         if db_locked(exc):
             log.warning("heartbeat from %s deferred: %s", src, exc)
@@ -8421,6 +8422,27 @@ def _web_maps_current(now):
     if not _within(at, now, WEB_MAPS_TTL):
         _web_maps_kick(now)
     return body
+
+
+@app.get("/board/api/online")
+def web_online():
+    now = int(time.time())
+    if not rate_ok(rate_key(), now, WEB_RATE_MAX, "web"):
+        return fail(429, "rate limited")
+    try:
+        db = get_db()
+        with db:
+            db.execute("BEGIN")
+            count = social.online_count(db, now, LOBBY_TTL)
+            samples = [tuple(row) for row in db.execute(
+                "SELECT at,players FROM online_samples WHERE at>? AND at<=? ORDER BY at",
+                (now - social.ONLINE_WINDOW, now))]
+    except sqlite3.Error:
+        log.exception("online chart unavailable")
+        return fail(503, "storage error")
+    resp = jsonify(t=now, players=count, samples=samples, interval=social.ONLINE_INTERVAL)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/board/api/maps")

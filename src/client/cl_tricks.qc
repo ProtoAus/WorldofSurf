@@ -192,7 +192,7 @@ void(float argc) TrickUI_HudRecord =
 		trui_previewhalf = [stof(argv(20)), stof(argv(21)), stof(argv(22))];
 	}
 	TrPlay_Select(route, done);
-	dprint(sprintf("trick hud: route %.0f step %g state %g\n", route, done, state));
+	dprint(sprintf("trick hud: route %.0f step %g state %g\n", route, max(0, done - 1), state));
 	trui_route = route; trui_done = done; trui_total = stof(argv(3)); trui_tier = stof(argv(4));
 	trui_cap = stof(argv(5)); trui_elapsed = stof(argv(6));
 	trui_state = state; trui_pb = stof(argv(13));
@@ -240,6 +240,11 @@ void() TrickUI_ListRecord =
 	UI_CursorClaim(UIC_TRICKS);
 };
 
+string(float total) TrickUI_Steps =
+{
+	return total == 2 ? "1 step" : sprintf("%g steps", total - 1);
+};
+
 void() TrickUI_RowRecord =
 {
 	local float i;
@@ -255,7 +260,7 @@ void() TrickUI_RowRecord =
 	{
 		strunzone(trui_name[i]); strunzone(trui_detail[i]); strunzone(trui_best[i]); strunzone(trui_by[i]);
 	}
-	detail = sprintf("%.0f steps    %s    #%s", stof(argv(3)), TrickUI_Cap(stof(argv(4))), argv(1));
+	detail = sprintf("%s    %s    #%s", TrickUI_Steps(stof(argv(3))), TrickUI_Cap(stof(argv(4))), argv(1));
 	trui_rowtier[i] = stof(argv(2)); trui_haspb[i] = stof(argv(5)) > 0;
 	trui_by[i] = strzone(strcat("by ", strreplace("_", " ", argv(8))));
 	trui_name[i] = strzone(strreplace("_", " ", argv(7)));
@@ -542,24 +547,26 @@ void(vector scr) TrickUI_Browser =
 	else if (row >= 0) TrickUI_Pick(row, fav);
 };
 
-// Short routes get one segment per gate. Never draw thousands of bars on a long route.
+// Wire counts include the start (step 0); only the contacts after it fill the bar.
 void(vector at, float w, float u, vector col) TrickUI_Progress =
 {
-	local float i, n, gap, size, h;
+	local float i, n, gap, size, h, done;
 	local vector fill;
-	h = max(3, floor(u * 0.23)); gap = max(2, floor(u * 0.18)); n = trui_total;
+	h = max(3, floor(u * 0.23)); gap = max(2, floor(u * 0.18)); n = trui_total - 1;
+	if (n < 1) return;
+	done = max(0, trui_done - 1);
 	if (n > 24)
 	{
 		UK_Fill(at, [w, h], h * 0.5, SUI_THEME_EDGE_HI, 1);
-		if (trui_done) UK_Fill(at, [w * trui_done / n, h], h * 0.5, col, 1);
+		if (done) UK_Fill(at, [w * done / n, h], h * 0.5, col, 1);
 		return;
 	}
 	size = (w + gap) / n;
 	for (i = 0; i < n; ++i)
 	{
-		fill = i < trui_done ? TRG_HIT : SUI_THEME_EDGE_HI;
-		if (i == trui_done) fill = col;
-		UK_Fill(at + [i*size, 0], [size - gap, h], h * 0.5, fill, i == trui_done ? 1 : 0.78);
+		fill = i < done ? TRG_HIT : SUI_THEME_EDGE_HI;
+		if (trui_done && i == done) fill = col;
+		UK_Fill(at + [i*size, 0], [size - gap, h], h * 0.5, fill, (trui_done && i == done) ? 1 : 0.78);
 	}
 };
 
@@ -668,8 +675,8 @@ void(vector scr) TrickUI_Hud =
 	TrickUI_Progress(at + [0, 1.65*u], w, u, col);
 	at_y += 2.38*u;
 	label = trui_state == TRUI_COMPLETE ? "Complete" : "Attempt failed";
-	if (active) label = strcat(trui_done ? "Next: " : "Start: ", trui_target);
-	info = sprintf("%g / %g", trui_done, trui_total);
+	if (active) label = sprintf("%s %g: %s", trui_done ? "Next" : "Start", trui_done, trui_target);
+	info = sprintf("%g / %g", max(0, trui_done - 1), trui_total - 1);
 	space = UK_TextW(info, u);
 	sz = TrickUI_FitSize(label, w - space - 0.6*u, 1.13*u, small);
 	UK_Text(at + [0, floor((Font_Px(1.13*u) - sz) * 0.5)], sz, UK_Fit(label, w - space - 0.6*u, sz), col, 1);

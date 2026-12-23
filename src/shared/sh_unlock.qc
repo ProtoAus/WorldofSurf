@@ -465,15 +465,15 @@ void(float id, vector at, float cell, vector col) Unl_Icon =
 	}
 	if (id == DUNCE_CAP)
 	{
-		for (j = 0; j < 2; j += 1)
+		// A fan along the visible half of the rim, shaded across the paper.
+		R_BeginPolygon("", 1024, TRUE);
+		sui_inventory_vertex(at + [0.5, 0.07] * cell, col);
+		for (j = 0; j <= 12; j += 1)
 		{
-			R_BeginPolygon("", 1024, TRUE);
-			sui_inventory_vertex(at + [0.5, 0.07] * cell, col);
-			sui_inventory_vertex(at + [j ? 0.83 : 0.17, 0.69] * cell, col);
-			sui_inventory_vertex(at + [0.55, 0.79] * cell, col);
-			R_EndPolygon();
-			col = col * 0.68;
+			x = (j / 12) * 3.14159265;
+			sui_inventory_vertex(at + [0.5 - 0.33 * cos(x), 0.69 + 0.1 * sin(x)] * cell, col * (0.86 + 0.14 * cos(x)));
 		}
+		R_EndPolygon();
 		return;
 	}
 	if (id == 3)

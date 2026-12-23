@@ -363,7 +363,7 @@ void(vector scr) TrPlay_Hud =
 	PlayBar_Sliders(fraction, TrPlay_Scrub, tl_slider, tl_rate, TrPlay_Speed);
 	p = playbar.pos; u = playbar.tiny; w = playbar.w - playbar.pad * 2;
 	p_x += playbar.pad; p_y += playbar.h - playbar.pad - u - 2;
-	label = sprintf("%s   /   Step %g of %g", TrPlay_Kind(tl_watch), step, trui_total);
+	label = sprintf("%s   /   Step %g of %g", TrPlay_Kind(tl_watch), step - 1, trui_total - 1);
 	UK_TextR(p + [w, 0], u, label, TrPlay_Colour(tl_watch), 1);
 	w -= UK_TextW(label, u) + playbar.pad;
 	hint = "Space / Jump: play/pause   Arrows: 1s   Strafe: scrub   Esc: close";

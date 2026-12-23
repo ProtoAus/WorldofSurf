@@ -143,7 +143,7 @@ void(vector p, float w, float rowh, float rows) TrTab_Players =
 			else if (trt_pphase == TRUI_FAILED) col = SUI_THEME_BAD;
 			nt = w * 0.64 - uk_t * 10;
 			UK_Text([p_x + w * 0.36, c], uk_t, UK_Fit(strlen(trt_ptitle) ? trt_ptitle : sprintf("#%.0f", trt_pid), nt, uk_t), SUI_THEME_TEXT, 1);
-			s = sprintf("%g/%g", trt_pnext, trt_ptotal);
+			s = sprintf("%g/%g", trt_pnext - 1, trt_ptotal - 1);
 			if (trt_pphase == TRUI_READY) s = trt_pnext ? "on start" : "to start";
 			if (trt_pphase == TRUI_COMPLETE) s = "done";
 			if (trt_pphase == TRUI_FAILED) s = "failed";
@@ -229,7 +229,7 @@ float(vector p, float w) TrTab_Current =
 		UK_Text([p_x, y], uk_ts, s, UK_TierColour(trui_tier), 1);
 		x = UK_TextW(s, uk_ts) + uk_ts;
 	}
-	s = trui_tier ? sprintf("%g steps    %s    #%.0f", trui_total, TrickUI_Cap(trui_cap), trui_route) : "Warm-up";
+	s = trui_tier ? sprintf("%s    %s    #%.0f", TrickUI_Steps(trui_total), TrickUI_Cap(trui_cap), trui_route) : "Warm-up";
 	if (trui_marked) s = strcat(s, "    your start spot");
 	UK_Text([p_x + x, y], uk_ts, UK_Fit(s, w - x, uk_ts), SUI_THEME_DIM, 1);
 	y += floor(uk_ts * 1.9);
@@ -267,7 +267,7 @@ float(vector p, float w) TrTab_Current =
 			col = SUI_THEME_DIM;
 			if (i < trui_done) col = TRG_HIT;
 			if (i == trui_done && trui_state <= TRUI_RUNNING) col = TRG_GOAL;
-			UK_TextR([p_x + uk_t * 1.6, y], uk_ts, ftos(i + 1), col, 1);
+			UK_TextR([p_x + uk_t * 1.6, y], uk_ts, ftos(i), col, 1);
 			UK_Text([p_x + uk_t * 2.2, y], uk_ts, UK_Fit(trt_step[i], w - uk_t * 2.2, uk_ts), i == trui_done ? SUI_THEME_TEXT : SUI_THEME_DIM, 1);
 			y += floor(uk_ts * 1.45);
 		}

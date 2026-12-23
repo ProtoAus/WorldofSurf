@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import logging
 from pathlib import Path
 import re
 import secrets
@@ -78,6 +79,8 @@ CREATE TABLE IF NOT EXISTS social_online_sharing (
 
 def online_schema(db):
     db.execute(ONLINE_SQL)
+    db.execute("CREATE TABLE IF NOT EXISTS online_samples (at INTEGER PRIMARY KEY, players INTEGER NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS online_guests (node TEXT PRIMARY KEY, seen INTEGER NOT NULL, players INTEGER NOT NULL)")
 
 
 def menu_target(op, who):
@@ -221,6 +224,49 @@ def presence(db, sid, now, lobby_ttl):
     activity = sample[2] if sample and sample[0] == row["seen"] and sample[1] == row["map"] else ""
     return {"online": 1, "menu_online": 0, "addr": row["addr"], "server": row["name"], "map": row["map"],
             "activity": activity}
+
+
+ONLINE_INTERVAL = 300
+ONLINE_WINDOW = 86400
+
+
+def online_count(db, now, lobby_ttl):
+    # Online Players without viewer filters or pagination. UNION folds installs
+    # and overlapping menu/lobby leases before counting; no names or locations.
+    return db.execute("""
+        WITH live AS (
+            SELECT s.steamid FROM social_sessions s JOIN lobbies l ON l.node=s.node
+            JOIN keylinks k ON k.pub=s.pub AND k.steamid=s.steamid
+            WHERE s.seen>? AND s.seen<=? AND s.issued>? AND s.issued<=?
+              AND l.last_seen>? AND l.last_seen<=?
+            UNION
+            SELECT m.steamid FROM social_menu_presence m
+            JOIN keylinks k ON k.pub=m.pub AND k.steamid=m.steamid
+            WHERE m.seen>? AND m.seen<=?
+        )
+        SELECT COUNT(*) + (SELECT COALESCE(SUM(g.players), 0) FROM online_guests g
+                           JOIN lobbies l ON g.node=l.node
+                           WHERE g.seen>? AND g.seen<=? AND l.last_seen>? AND l.last_seen<=?)
+        FROM live JOIN accounts USING(steamid) WHERE banned_at=0
+    """, (now - PRESENCE_TTL, now, now - SESSION_TTL, now, now - lobby_ttl, now,
+          now - MENU_PRESENCE_TTL, now, now - PRESENCE_TTL, now, now - lobby_ttl, now)).fetchone()[0]
+
+
+def sample_online(db, now, lobby_ttl):
+    # Both heartbeat writers hold BEGIN IMMEDIATE. Record the first observation
+    # per interval across workers, never backfill downtime or sample on page views.
+    try:
+        start = now - now % ONLINE_INTERVAL
+        if db.execute("SELECT 1 FROM online_samples WHERE at>=? AND at<? LIMIT 1",
+                      (start, start + ONLINE_INTERVAL)).fetchone():
+            return
+        count = online_count(db, now, lobby_ttl)
+        db.execute("INSERT INTO online_samples VALUES(?,?)", (now, count))
+        db.execute("DELETE FROM online_samples WHERE at<=?", (now - ONLINE_WINDOW,))
+    except sqlite3.Error:
+        if not db.in_transaction:  # SQLite may already have rolled back the heartbeat.
+            raise
+        logging.getLogger("surfd").exception("online sample unavailable")
 
 
 def online_players(db, sid, now, lobby_ttl, page):
@@ -811,6 +857,7 @@ def register(app, d):
                         " challenge_until=excluded.challenge_until"
                         " WHERE excluded.challenge_until>social_menu_presence.challenge_until",
                         (pub, sid, now, int(expires)))
+                    sample_online(db, now, d.lobby_ttl)
                     # P2287: signing in at the main menu earns the season's Santa hat.
                     # A failed grant rolls back alone; presence still answers.
                     db.execute("SAVEPOINT menu_christmas")
@@ -879,6 +926,12 @@ def register(app, d):
             roster = json.loads(request.form.get("roster", ""))
             if not isinstance(roster, list) or len(roster) > 64:
                 raise ValueError()
+            # Lobby_PlayerCount includes bots. Only the lobby knows how many
+            # authenticated, unlinked humans are outside this exact snapshot.
+            guests = request.form.get("guests", "0")
+            if not re.fullmatch(r"[0-9]{1,2}", guests) or int(guests) + len(roster) > 64:
+                raise ValueError()
+            guests = int(guests)
             seen = set()
             for r in roster:
                 if not isinstance(r, dict) or not TOKEN.fullmatch(r.get("token", "")):
@@ -926,7 +979,10 @@ def register(app, d):
                 purge(db, now)
                 db.execute("DELETE FROM social_sessions WHERE issued<?", (now - SESSION_TTL,))
                 db.execute("DELETE FROM social_menu_presence WHERE seen<=?", (now - MENU_PRESENCE_TTL,))
-                # Full-node snapshot. Tokens of disconnected slots cannot keep presence alive.
+                # Full-node snapshot. Retire both disconnected slots and old guest totals.
+                db.execute("DELETE FROM online_guests WHERE node=? OR seen<=?", (node, now - PRESENCE_TTL))
+                if guests and location:
+                    db.execute("INSERT INTO online_guests VALUES (?,?,?)", (node, now, guests))
                 db.execute("UPDATE social_sessions SET seen=0 WHERE node=?", (node,))
                 for r in roster:
                     s = session(db, r["token"], node, now)

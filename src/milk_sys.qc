@@ -122,6 +122,8 @@ float() Milk_Supported =
 	if (now >= milk_supported_at && now < milk_supported_at + 1)
 		return milk_supported;
 	milk_supported_at = now;
+	// As Emit_RunningVk: --vulkan can leave vid_renderer at the OpenGL default.
+	if (checkextension("FTESURF_VK_SNOW2")) { milk_supported = FALSE; return FALSE; }
 	r = strtolower(cvar_string("vid_renderer"));
 	milk_supported = (r == "" || substring(r, 0, 2) == "gl" || substring(r, 0, 6) == "opengl");
 	return milk_supported;
@@ -339,7 +341,13 @@ void(vector size) Milk_Configure =
 };
 
 // A renderer restart destroys every target; the next frame rebuilds them.
-void() Milk_Invalidate = { milk_ready = FALSE; milk_rtsize = '0 0 0'; };
+void() Milk_Invalidate =
+{
+	// Drop both one-second caches on restart: the first frame chooses materials for the whole generation.
+	milk_supported_at = rt2d_supported_at = -10;
+	milk_ready = FALSE;
+	milk_rtsize = '0 0 0';
+};
 
 void() Milk_Audio =
 {

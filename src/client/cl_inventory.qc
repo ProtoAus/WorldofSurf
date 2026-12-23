@@ -546,14 +546,14 @@ void(float main) Inv_GlowPass =
 };
 #pragma warning enable F333
 
-// Four flat paper faces, sharing the same head frame and crash physics as the crown.
+// Paper cone, sharing the same head frame and crash physics as the crown.
 // P2507 (Lex: inside out, and drawn over the bat): the default polygon shader blends and writes no depth, so
 // the far faces showed through the near ones and it sorted over solid models; an opaque one, both sides.
 float inv_duncesh;
 void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv_DunceAt =
 {
-	local float i;
-	local vector edge, a, b, tip, col;
+	local float i, t;
+	local vector left, edge, a, b, tip, col, ca, cb;
 	local string sh;
 	if (inv_duncesh != inv_gen + 1)
 	{	// made again after a renderer restart (Inv_N)
@@ -562,19 +562,24 @@ void(vector base, vector up, vector fwd, float rad, float tall, float alpha) Inv
 	}
 	sh = (alpha < 1) ? "" : Inv_N("ftesurf/dunce_cap");     // fading with its body: the blended one
 	Inv_AuraPoly(1, base, up, fwd, rad, tall, DUNCE_CAP);
-	edge = (fwd + crossproduct(up, fwd)) * (rad * 0.88);
+	left = crossproduct(up, fwd);
 	tip = base + up * (tall * 1.95);
-	for (i = 0; i < 4; i += 1)
+	col = Unl_Tint(DUNCE_CAP, 0);
+	a = base + fwd * rad;
+	ca = col * (0.86 + 0.14 * fwd_x);
+	for (i = 1; i <= 32; i += 1)
 	{
-		a = base + edge;
-		edge = crossproduct(up, edge);
-		b = base + edge;
-		col = Unl_Tint(DUNCE_CAP, 0) * ((i % 2) ? 1 : 0.72);
+		t = (i / 32) * 6.2831853;
+		edge = fwd * cos(t) + left * sin(t);
+		b = base + edge * rad;
+		cb = col * (0.86 + 0.14 * edge_x);
 		R_BeginPolygon(inv_polymask ? inv_polyname : sh, DRAWFLAG_TWOSIDED);
-		R_PolygonVertex(a, '0 0 0', col, alpha);
-		R_PolygonVertex(b, '0 0 0', col, alpha);
+		R_PolygonVertex(a, '0 0 0', ca, alpha);
+		R_PolygonVertex(b, '0 0 0', cb, alpha);
 		R_PolygonVertex(tip, '0 0 0', col, alpha);
 		R_EndPolygon();
+		a = b;
+		ca = cb;
 	}
 };
 

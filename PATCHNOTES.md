@@ -25,6 +25,14 @@
 
 - Bomb Surf explosions have their long rumble again, and a super hit its whoosh. New installs of 0.2.8 were missing that sound; updated games kept it.
 
+### P2667 Trick Surf, rocket launchers, Bomb Surf and the player chart
+
+- Trick Surf starts at 0. The first ramp or booster is 1. Brushing the matching ramp top or spine, or touching the same ramp again in under half a second, no longer ends a run unless the route explicitly rules it out.
+- Try cl_rocket_style 3 for The Original, the centred launcher from your Team Fortress 2 install. Launchers use the same bob as other weapons. The robot holds and fires one instead of cheering, with no extra pistol shot.
+- Quake rocket particles are round, smoke draws back to front and model skins default to point sampling. Equipping the round dunce cap no longer shrinks your preview.
+- Bomb Surf lines the timing bar up with the incoming bomb and waits for a confirmed hit before it plays the crack. The knockout camera follows the ragdoll around obstacles. Switching renderers refreshes the glow effects.
+- The homepage shows a live player count and a 24-hour chart. It counts linked players in the main menu and lobbies once each, plus guests in updated lobbies.
+
 ### P2665 Battle and Bomb Surf: third-person poses and solo knockouts
 
 - The ball hand drops when you crouch. On steep surf ramps the player reaches out and plants a boot instead of standing upright.

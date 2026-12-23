@@ -380,6 +380,18 @@ details ul { padding-left: 20px; margin: 0; }
   .landing .flurries, .landing .salute { display: none; }
 }
 
+#online {
+  margin: 18px auto 0; width: min(100%, 580px); padding: 10px 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: rgba(14, 14, 18, .9);
+  color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#online figcaption { text-align: left; color: var(--text); }
+#online strong { color: var(--accent); font-size: 16px; }
+#online figcaption span { float: right; color: var(--text-2); }
+#online svg { display: block; width: 100%; height: 72px; margin: 4px 0; fill: var(--accent); }
+#online path { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#online div { display: flex; justify-content: space-between; }
+
 /* ---- patch notes (P876): site.js fills them from patchnotes.json ------------------ */
 .notes {
   display: flex; flex-direction: column; text-align: left;

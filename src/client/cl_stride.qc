@@ -596,7 +596,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 	chest = bound(-62, twist * (e.rm_held ? 0.68 : 0.42), 62);
 	// Bring the support shoulder forward instead of reaching across a
 	// square chest. The neck below counter-turns; feet keep their heading.
-	if (e.rm_held == FS_WEAPON_SCOUT) chest = 0.9 * twist - 35;
+	if (e.rm_held == FS_WEAPON_SCOUT || e.rm_held == FS_WEAPON_ROCKET) chest = 0.9 * twist - 35;
 	else if (PG_IsWeapon(e.rm_held)) chest = 0.8 * twist - 23;
 	if (melee) chest = twist + e.rm_swing_turn;
 	if (twist || chest || belt)
@@ -638,7 +638,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		RM_BalanceArm(e, rm_arm, 1);
 		RM_BalanceArm(e, rm_arm + 3, -1);
 	}
-	if (!e.rm_held && e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
+	if (!e.rm_held && e.qp_weapon != FS_WEAPON_ROCKET && e.qp_shotat && cltime < e.qp_shotat + QP_FIRETIME)
 	{
 		cheer = sin(max(0, cltime - e.qp_shotat) * (3.141593 / QP_FIRETIME));
 		e.frame = e.frame2 = RM_CHEER;

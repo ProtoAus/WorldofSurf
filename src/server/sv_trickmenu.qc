@@ -176,8 +176,9 @@ void(float r) Trick_Pick =
 	memfill8((__variant *)&tr_previous[slot * (trick_n + 1)], 0i, (int)(trick_n + 1) * sizeof(float));
 	start = Trick_Gate(r, 0); cap = tr_cap[r];
 	note = cap >= 0 ? sprintf("  |  cap %g u/s", cap) : "";
-	Trick_Log(self, sprintf("%s practice: start on %s", Trick_Name(r), Trick_Label(start)));
-	if (r != tr_drill) Trick_Log(self, sprintf("#%.0f  T%g by %s  |  %g steps%s", tr_id[r], tr_tier[r], bufstr_get(tr_author, r), Trick_Length(r), note));
+	Trick_Log(self, sprintf("%s practice: start 0 on %s", Trick_Name(r), Trick_Label(start)));
+	if (r != tr_drill) Trick_Log(self, sprintf("#%.0f  T%g by %s  |  %g step%s%s", tr_id[r], tr_tier[r], bufstr_get(tr_author, r),
+		Trick_Length(r) - 1, Trick_Length(r) == 2 ? "" : "s", note));
 	if (!found) Trick_Tell(self, "No clear start found. Approach the marked surface to begin.");
 	Trick_SendRoute(self);
 	stuffcmd(self, sprintf("wos_trmark %g\n", Trick_MarkFind(self, r) >= 0));
@@ -204,11 +205,12 @@ void(float first) Trick_Route =
 	r = self.trick_goal;
 	if (!r) { Trick_Help(self); return; }
 	n = Trick_Length(r);
-	if (!(first >= 1 && first <= n)) first = min(self.trick_next + 1, n);
-	for (i = floor(first) - 1; i < min(n, first + 5); ++i)
-		Trick_Log(self, sprintf("%s%g/%g  %s", i == self.trick_next ? "> " : "", i + 1, n, Trick_Label(Trick_Gate(r, i))));
-	if (i < n) Trick_Log(self, sprintf("!route %g for more", i + 1));
-	Trick_Tell(self, sprintf("Steps %g-%g are in the console. Hold Tab for the whole route.", floor(first), i));
+	if (!(first >= 0 && first < n)) first = min(self.trick_next, n - 1);
+	first = floor(first);
+	for (i = first; i < min(n, first + 6); ++i)
+		Trick_Log(self, sprintf("%s%g/%g  %s", i == self.trick_next ? "> " : "", i, n - 1, Trick_Label(Trick_Gate(r, i))));
+	if (i < n) Trick_Log(self, sprintf("!route %g for more", i));
+	Trick_Tell(self, sprintf("Steps %g-%g are in the console. Hold Tab for the whole route.", first, i - 1));
 };
 
 // P2618: TAB's overview. Progress per tier, the current route's standing, the lobby's last finishes.
@@ -303,7 +305,7 @@ float(string w, string tail) Trick_Chat =
 	{
 		if (time < self.trick_queryat) return TRUE;
 		self.trick_queryat = time + 0.35;
-		if (!strcmp(w, "!route")) Trick_Route(stof(tail));
+		if (!strcmp(w, "!route")) Trick_Route(strlen(tail) ? stof(tail) : -1);
 		else if (!strcmp(w, "!fav")) Trick_Favourite(strlen(tail) ? Trick_Find(tail) : r);
 		else if (!strcmp(w, "!random")) Trick_Pick(tr_count ? min(tr_count, 1 + floor(random() * tr_count)) : tr_drill);
 		else if (!strcmp(w, "!trickhelp") || !r || r == tr_drill) Trick_Help(self);

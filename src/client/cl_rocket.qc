@@ -1,6 +1,6 @@
 // The rocket launcher, client half (sv_rocket.qc, sh_rocket.qc). cl_rocket_style picks the look only:
-// 0 Quake (id1 PAK0), 1 the Quake remaster (rerelease pak0: md5 models, its sounds, square particles),
-// 2 Team Fortress 2. Everything is read from the player's own Steam games (engine fs_rocket_mount,
+// 0 Quake (id1 PAK0), 1 the Quake remaster (rerelease pak0: md5 models and sounds),
+// 2 Team Fortress 2, 3 TF2's The Original. Read from the player's Steam games (engine fs_rocket_mount,
 // fs_rocket_tf2_mount, asked for only when TF2's look is chosen).
 // Your own shots are drawn from your command stream (RL_PreMove) and your own blast's push is predicted
 // on the command the server applies it; other players' rockets come from ENTWIRE_ROCKET.
@@ -8,6 +8,9 @@
 #define RL_STYLE_Q1 0
 #define RL_STYLE_QR 1
 #define RL_STYLE_TF 2
+#define RL_STYLE_ORIGINAL 3
+#define RL_ORIGINAL_ROOT "models/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher"
+float(float st) RL_IsTF = { return st == RL_STYLE_TF || st == RL_STYLE_ORIGINAL; };
 // Per command: its sequence, msec, attack, a predicted fire, angles. One declarator a line (float *a, *b is a float**).
 float *rl_hseq;
 float *rl_hms;
@@ -17,7 +20,7 @@ vector *rl_hang;
 float rl_decided;                       // the newest command a fire was decided for
 float rl_mountnext, rl_pfx, rl_pfxtf, rl_tfasked, rl_vmseen, rl_drawat;
 float rl_fx_trailtf, rl_fx_boomtf, rl_fx_boomtfair;
-float rl_fx_trail, rl_fx_boom, rl_fx_trailqr, rl_fx_boomqr;
+float rl_fx_trail, rl_fx_boom;
 float rl_fireat, rl_unechoed, rl_unechoedat, rl_lastevent;
 string rl_vmodel;
 entity rl_vm, rl_mis, rl_spr, rl_tracer;
@@ -29,7 +32,7 @@ entity rl_vm, rl_mis, rl_spr, rl_tracer;
 
 void() RL_Register =
 {
-	registercvar("cl_rocket_style", "0", CVAR_ARCHIVE);     // 0 Quake, 1 Quake remaster, 2 Team Fortress 2
+	registercvar("cl_rocket_style", "0", CVAR_ARCHIVE);
 	registercvar("cl_rocket_predict", "1");
 	registercommand("rocket"); registercommand("rl"); registercommand("rl_demo");
 	rl_hseq = (float*)memalloc(RL_RING * 4);
@@ -42,8 +45,7 @@ void() RL_Register =
 
 // Quake's particles as FTE's faithful set spells them (partcfgs/faithful.cfg, Quake's r_part.c ramps):
 // the trail is ramp3 rising at 40, the blast 512 of ramp1 that speed up plus 512 of ramp2 that drag.
-// The remaster look draws them as solid squares (its r_squareparticles), upright: p_script.c draws an
-// unrotated quad as a diamond (R_AddTexturedParticle), so they start at 45 degrees.
+// Both Quake styles use the engine's round, alpha-masked classicparticle.
 void(string n, string tex) RL_PartSet =
 {
 	localcmd(strcat("r_part ", n, "trail\n{\ntexture ", tex, "\ntcoords 0 0 16 16 32\nrotationstart 45\nstep 3\nscale 4\ndie 1.2\ndiesubrand 0.6\n",
@@ -58,15 +60,11 @@ void() RL_Particles =
 {
 	if (rl_pfx) return;
 	rl_pfx = TRUE;
-	// p_classic.c's own shader on its own generated dots (renderer.c: a circle, or a square, in the top quarter).
+	// renderer.c puts the disc in the top-left quadrant.
 	shaderforname("wosrl_dot", "{\nprogram defaultsprite\nnomipmaps\nsurfaceparm nodlight\n{\nclampmap classicparticle\nrgbgen vertex\nalphagen vertex\nblendfunc blend\n}\n}\n");
-	shaderforname("wosrl_square", "{\nprogram defaultsprite\nnomipmaps\nsurfaceparm nodlight\n{\nclampmap classicparticle_square\nrgbgen vertex\nalphagen vertex\nblendfunc blend\n}\n}\n");
 	RL_PartSet("wosrl_q1", "wosrl_dot");
-	RL_PartSet("wosrl_qr", "wosrl_square");
 	rl_fx_trail = particleeffectnum("wosrl_q1trail");
 	rl_fx_boom = particleeffectnum("wosrl_q1boom");
-	rl_fx_trailqr = particleeffectnum("wosrl_qrtrail");
-	rl_fx_boomqr = particleeffectnum("wosrl_qrboom");
 };
 
 // Generated offline from TF2's particles/rockettrail.pcf and explosion.pcf (rockettrail, ExplosionCore_Wall,
@@ -131,7 +129,7 @@ float() RL_Style =
 	have = cvar("fs_rocket_assets");
 	if (have <= 0) return -1;      // (-1 & 4 is 4)
 	if (want == RL_STYLE_QR && (have & 2)) return RL_STYLE_QR;
-	if (want == RL_STYLE_TF && (have & 4)) return RL_STYLE_TF;
+	if (RL_IsTF(want) && (have & 4)) return want;
 	if (have & 1) return RL_STYLE_Q1;
 	if (have & 2) return RL_STYLE_QR;
 	return RL_STYLE_TF;
@@ -147,15 +145,29 @@ void() RL_Mount =
 		rl_mountnext = cltime + 5;
 		localcmd("fs_rocket_mount\n");
 	}
-	if (cvar("cl_rocket_style") == RL_STYLE_TF && !rl_tfasked)
+	if (RL_IsTF(cvar("cl_rocket_style")) && !rl_tfasked)
 	{	// TF2's packs only for its look (a large pack directory); after the Quake mount in the buffer
 		rl_tfasked = TRUE;
 		localcmd("fs_rocket_tf2_mount\n");
 	}
 };
 
+// Third person needs the pickup/world mesh, not the first-person arms. The
+// remaster also includes g_rock2.mdl; its gun.md5 is a detached player part.
+float() RL_HeldModel =
+{
+	local float st;
+	RL_Mount();
+	st = RL_Style();
+	if (st < 0) return 0;
+	if (st == RL_STYLE_ORIGINAL) return RM_WorldModel(RM_ROCKET + st, RL_ORIGINAL_ROOT, 0, "");
+	if (st == RL_STYLE_TF) return RM_WorldModel(RM_ROCKET + st, "models/weapons/w_models/w_rocketlauncher", 0, "");
+	return RM_WorldModel(RM_ROCKET + st, st == RL_STYLE_QR ? "progs/wos_rl/qr/g_rock2" : "progs/wos_rl/q1/g_rock2", 0, "");
+};
+
 string(float st) RL_ViewModel =
 {
+	if (st == RL_STYLE_ORIGINAL) return strcat(RL_ORIGINAL_ROOT, ".mdl");
 	if (st == RL_STYLE_TF) return "models/weapons/v_models/v_rocketlauncher_soldier.mdl";
 	if (st == RL_STYLE_QR) return "models/wos_quake/rl_v_rock2.md5";
 	if (st == RL_STYLE_Q1) return "progs/wos_rl/q1/v_rock2.mdl";
@@ -163,7 +175,7 @@ string(float st) RL_ViewModel =
 };
 string(float st) RL_MissileModel =
 {
-	if (st == RL_STYLE_TF) return "models/weapons/w_models/w_rocket.mdl";
+	if (RL_IsTF(st)) return "models/weapons/w_models/w_rocket.mdl";
 	if (st == RL_STYLE_QR) return "models/wos_quake/rl_missile.md5";
 	if (st == RL_STYLE_Q1) return "progs/wos_rl/q1/missile.mdl";
 	return "";
@@ -172,11 +184,13 @@ string(float st) RL_Sprite = { return (st == RL_STYLE_QR) ? "progs/wos_rl/qr/s_e
 // TF2: Weapon_RPG.Single and BaseExplosionEffect.Sound's rndwave (game_sounds_weapons.txt).
 string(float st) RL_FireSound =
 {
+	if (st == RL_STYLE_ORIGINAL) return "weapons/quake_rpg_fire_remastered.wav";
 	if (st == RL_STYLE_TF) return "weapons/rocket_shoot.wav";
 	return (st == RL_STYLE_QR) ? "wos_rl/qr/sgun1.wav" : "wos_rl/q1/sgun1.wav";
 };
 string(float st) RL_BoomSound =
 {
+	if (st == RL_STYLE_ORIGINAL) return "weapons/quake_explosion_remastered.wav";
 	if (st == RL_STYLE_TF) return sprintf("weapons/explode%g.wav", 1 + floor(random() * 2.999));
 	return (st == RL_STYLE_QR) ? "wos_rl/qr/r_exp3.wav" : "wos_rl/q1/r_exp3.wav";
 };
@@ -374,12 +388,11 @@ void(vector pos, float st, float flags) RL_Boom =
 	b.rl_boom = pos;
 	b.rl_t0 = cltime;
 	b.rl_style0 = st;
-	if (st == RL_STYLE_TF)
+	if (RL_IsTF(st))
 	{	// tf_fx_explosions.cpp: ExplosionCore_MidAir on a player or in the air, else _Wall; no sprite, no light
 		RL_ParticlesTF();
 		pointparticles((flags & RK_BOOM_DIRECT) ? rl_fx_boomtfair : rl_fx_boomtf, pos, '0 0 0', 1);
 	}
-	else if (st == RL_STYLE_QR) pointparticles(rl_fx_boomqr, pos, '0 0 0', 1);
 	else pointparticles(rl_fx_boom, pos, '0 0 0', 1);
 	pointsound(pos, RL_BoomSound(st), 1, ATTN_NORM);
 };
@@ -390,13 +403,13 @@ void(entity r, vector pos, float st) RL_DrawMissile =
 	local float gone;
 	if (st < 0) return;
 	gone = vlen(pos - r.rl_start);
-	if (st == RL_STYLE_TF) RL_ParticlesTF();
+	if (RL_IsTF(st)) RL_ParticlesTF();
 	else RL_Particles();
-	if (st == RL_STYLE_TF && r.rl_kind != 5 && r.rl_len > 0)
+	if (RL_IsTF(st) && r.rl_kind != 5 && r.rl_len > 0)
 	{	// drawn from TF2's muzzle (tf_weaponbase_gun.cpp FireRocket: 23.5 forward, 12 right, 3 down of the eye) on a
 		// straight line to where the real flight ends, as TF2 aims it; the flight and its push stay Quake's
 		vectorvectors(r.rl_dir);
-		mz = v_forward * 15.5 + v_right * 12 + '0 0 3';     // RK_Start is already 8 forward and 6 down
+		mz = v_forward * 15.5 + v_right * (st == RL_STYLE_ORIGINAL ? 0 : 12) + '0 0 3';     // RK_Start is already 8 forward and 6 down
 		if (r.rl_last == r.rl_start) r.rl_last = r.rl_start + mz;
 		pos = pos + mz * (1 - bound(0, gone / r.rl_len, 1));
 	}
@@ -412,12 +425,12 @@ void(entity r, vector pos, float st) RL_DrawMissile =
 	rl_mis.alpha = 1;
 	rl_mis.scale = 1;
 	// c_tf_projectile_rocket.cpp hides its model for the first 0.2 s (it starts beside the eye)
-	if (rl_mis.modelindex) if (st != RL_STYLE_TF || r.rl_kind == 5 || gone >= 0.2 * RK_SPEED) addentity(rl_mis);
+	if (rl_mis.modelindex) if (!RL_IsTF(st) || r.rl_kind == 5 || gone >= 0.2 * RK_SPEED) addentity(rl_mis);
 	if (vlen(pos - r.rl_last) > 0)
-		trailparticles(st == RL_STYLE_TF ? rl_fx_trailtf : (st == RL_STYLE_QR ? rl_fx_trailqr : rl_fx_trail), r, r.rl_last, pos);
+		trailparticles(RL_IsTF(st) ? rl_fx_trailtf : rl_fx_trail, r, r.rl_last, pos);
 	r.rl_last = pos;
 	// EF_ROCKET's light, FTE's r_rocketlight_colour; the remaster's lights cast shadows. TF2's rocket has none.
-	if (st != RL_STYLE_TF)
+	if (!RL_IsTF(st))
 		dynamiclight_add(pos, 200, '2 1 0.25', 0, "", st == RL_STYLE_QR ? 0 : PFLAGS_NOSHADOW);
 };
 
@@ -427,7 +440,7 @@ void(float st) RL_Warm =
 {
 	rl_warmed = st + 1;
 	precache_model(RL_MissileModel(st));
-	if (st != RL_STYLE_TF) precache_model(RL_Sprite(st));
+	if (!RL_IsTF(st)) precache_model(RL_Sprite(st));
 	precache_sound(RL_FireSound(st));
 	precache_sound(RL_BoomSound(st));
 };
@@ -455,6 +468,8 @@ void() RL_Draw3D =
 		{
 			r.rl_done = TRUE;
 			if (!r.rl_sky) if (!(r.rl_mate && r.rl_mate.rl_state == RK_BOOM && (r.rl_mate.rl_bflags & RK_BOOM_DIRECT)))
+				// Quake backs the effect and its light up 8 along the flight,
+				// not the wall normal. The server sends the same backed-up point.
 				RL_Boom(r.rl_start + r.rl_dir * (r.rl_len - 8), st, 0);
 			continue;
 		}
@@ -479,7 +494,7 @@ void() RL_Draw3D =
 		nx = findfloat(r, rl_kind, 3);
 		t = cltime - r.rl_t0;
 		if (r.rl_net) t = r.rl_net;             // RL_Demo's held moment
-		if (t > 0.6 || t < 0 || r.rl_style0 == RL_STYLE_TF) { remove(r); continue; }
+		if (t > 0.6 || t < 0 || RL_IsTF(r.rl_style0)) { remove(r); continue; }
 		if (!rl_spr) rl_spr = spawn();
 		setmodel(rl_spr, RL_Sprite(r.rl_style0));
 		rl_spr.origin = r.rl_boom;
@@ -500,7 +515,7 @@ void() RL_Draw3D =
 	for (r = findfloat(world, rl_kind, 4); r; r = nx)
 	{
 		nx = findfloat(r, rl_kind, 4);
-		if (cltime - r.rl_t0 > 0.1 || cltime < r.rl_t0 || RL_Style() == RL_STYLE_TF) { remove(r); continue; }
+		if (cltime - r.rl_t0 > 0.1 || cltime < r.rl_t0 || RL_IsTF(st)) { remove(r); continue; }
 		dynamiclight_add(r.rl_boom, r.rl_len, '1 1 1', 0, "", PFLAGS_NOSHADOW);
 	}
 };
@@ -597,7 +612,7 @@ void(float t) RL_ViewTF =
 	rl_vm.frame = rl_vm.frame2 = f;
 	rl_vm.lerpfrac = 0;
 	rl_vm.frame1time = rl_vm.frame2time = age;
-	rl_vm.origin = rl_vm.angles = '0 0 0';
+	WP_Motion(rl_vm);
 	rl_vm.effects = WP_EF_NOGUNBOB;
 	rl_vm.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;    // right-handed, as TF2's default
 	rl_vm.alpha = rl_vm.scale = 1;
@@ -607,11 +622,35 @@ void(float t) RL_ViewTF =
 	if (cvar("r_drawviewmodel") > 0) addentity(rl_vm);
 };
 
+// The Original is a single rigid weapon_bone, not a v_model with arms or
+// a fire sequence. Centre the +Z barrel and recoil along its own axis.
+void(float t) RL_ViewOriginal =
+{
+	local vector oldf, oldr, oldu, barrel;
+	local float kick;
+	oldf = v_forward; oldr = v_right; oldu = v_up;
+	WP_Motion(rl_vm);
+	kick = t >= 0 ? RM_Pulse(t / 0.34, 0.12) : 0;
+	rl_vm.frame = rl_vm.frame2 = rl_vm.frame1time = rl_vm.frame2time = rl_vm.lerpfrac = 0;
+	rl_vm.origin += [14 - 3 * kick, 0, -12 + 0.4 * kick];
+	makevectors(rl_vm.angles - [3 * kick, 0, 0]);
+	barrel = v_forward;
+	v_forward = -v_right; v_right = -v_up; v_up = barrel;
+	rl_vm.effects = WP_EF_NOGUNBOB;
+	rl_vm.renderflags = RF_USEAXIS | RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
+	rl_vm.alpha = rl_vm.scale = 1;
+	rl_vm.colormod = '1 1 1';
+	if (vm_capfov) setproperty(VM_FOVPROPERTY, 54);
+	wp_kick = 0;
+	if (cvar("r_drawviewmodel") > 0) addentity(rl_vm);
+	v_forward = oldf; v_right = oldr; v_up = oldu;
+};
+
 // The first-person launcher (cl_weapon.qc WP_Frame, after its own hide rules). Quake's frames:
 // player_rocket1..6 put weaponframe 1..6 on 0.1 s each from the shot, then 0.
 void(float seq) RL_ViewFrame =
 {
-	local float st, t, f, cyc, bob, sp, lerp;
+	local float st, t, f, lerp;
 	local string mdl;
 	st = RL_Style();
 	RL_Mount();
@@ -638,6 +677,7 @@ void(float seq) RL_ViewFrame =
 	rl_vmseen = cltime;
 	t = cltime - rl_fireat;
 	if (st == RL_STYLE_TF) { RL_ViewTF(t); return; }
+	if (st == RL_STYLE_ORIGINAL) { RL_ViewOriginal(t); return; }
 	lerp = (cvar("r_lerpmodels") != 0);
 	f = (t >= 0 && t < 0.6) ? 1 + t * 10 : 0;
 	if (st == RL_STYLE_QR)
@@ -654,18 +694,10 @@ void(float seq) RL_ViewFrame =
 		if (f < 1) rl_vm.frame2 = 0;
 		rl_vm.frame1time = rl_vm.frame2time = 0;
 	}
-	// V_CalcBob (cl_bob 0.02, cl_bobcycle 0.6, cl_bobup 0.5), scaled by cl_viewweapon_bob (0.2 is Quake's),
-	// and V_CalcRefdef's gun: forward bob * 0.4, up bob, and 2 up for viewsize 100.
-	cyc = cltime - floor(cltime / 0.6) * 0.6;
-	cyc = cyc / 0.6;
-	if (cyc < 0.5) cyc = M_PI * cyc / 0.5;
-	else cyc = M_PI + M_PI * (cyc - 0.5) / 0.5;
-	sp = vlen([pmove_vel_x, pmove_vel_y, 0]);
-	bob = sp * 0.02;
-	bob = bob * 0.3 + bob * 0.7 * sin(cyc);
-	bob = bound(-7, bob, 4) * bound(0, VM_Cvar("cl_viewweapon_bob"), 1) / 0.2;
-	rl_vm.origin = [bob * 0.4, 0, bob + 2];
-	rl_vm.angles = '0 0 0';
+	// Share the walking phase, bounded surf speed, mirrored velocity and
+	// bob/sway controls with the other weapons. Keep Quake's viewsize lift.
+	WP_Motion(rl_vm);
+	rl_vm.origin_z += 2;
 	rl_vm.effects = WP_EF_NOGUNBOB;
 	rl_vm.renderflags = RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
 	rl_vm.alpha = 1;
@@ -724,7 +756,7 @@ string() RL_MissingNote =
 	if (cvar("fs_rocket_assets") < 0) return "Rocket launcher: install Quake on Steam (the original or the remaster)";
 	if (cvar("cl_rocket_style") == RL_STYLE_QR && cvar("fs_rocket_assets") > 0 && !((float)((int)cvar("fs_rocket_assets") & 2i)))
 		return "Rocket launcher: the Quake remaster is not installed; showing Quake";
-	if (cvar("cl_rocket_style") == RL_STYLE_TF && rl_tfasked && cvar("fs_rocket_assets") > 0 && !((float)((int)cvar("fs_rocket_assets") & 4i)))
+	if (RL_IsTF(cvar("cl_rocket_style")) && rl_tfasked && cvar("fs_rocket_assets") > 0 && !((float)((int)cvar("fs_rocket_assets") & 4i)))
 		return "Rocket launcher: Team Fortress 2 is not installed; showing Quake";
 	return "";
 };

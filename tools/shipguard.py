@@ -257,6 +257,8 @@ DENY_EXACT = {
                      "(\"particles/sec\").",
     "models/weapons/v_models/v_rocketlauncher_soldier.mdl": "P2644: TF2's rocket launcher look (RL_ViewModel), from the "
                                        "player's own Team Fortress 2 (fs_rocket_tf2_mount). Not ours to redistribute.",
+    "models/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher": "P2667: The Original's mesh root; mounted from the player's TF2 install only.",
+    "models/weapons/w_models/w_rocketlauncher": "P2667: third-person launcher mesh root; mounted from the player's TF2 install only.",
     "models/weapons/w_models/w_rocket.mdl": "P2644: TF2's rocket (RL_MissileModel), mounted the same way.",
     "sound/weapons/explode3.wav": "P1435: HL2's explosion sound from the player's mounted Source "
                                   "content; Explode_Have probes it first. Not ours to redistribute.",

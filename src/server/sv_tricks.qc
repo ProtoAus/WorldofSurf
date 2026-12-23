@@ -228,7 +228,7 @@ void(entity p) Trick_Help =
 	else Trick_Log(p, "Starter set only. Join Trick Surf for the full catalogue. !route, !r, !trick off.");
 	Trick_Log(p, "!ttop shows lobby records. !tline, !twatch or !tghost: fastest by default, or add pb / off.");
 	Trick_Log(p, "!startpos on a trick's start keeps that spot for retries; a save made there does too.");
-	Trick_Log(p, sprintf("Unranked practice. !trick for %s%s", Trick_Name(tr_drill), !strcmp(mapname, TRICK_JUNGLE) ? ", !fish for Fish (19 steps)." : "."));
+	Trick_Log(p, sprintf("Unranked practice. !trick for %s%s", Trick_Name(tr_drill), !strcmp(mapname, TRICK_JUNGLE) ? ", !fish for Fish (18 steps)." : "."));
 	Trick_Tell(p, "Stage wheel key (B): choose a trick.  Reset (R): retry.  Tab: overview.  Chat words are in the console.");
 };
 
@@ -497,10 +497,31 @@ void(entity p, string reason) Trick_Stop =
 	Trick_Hud(p);
 };
 
-float(float r, float step, float k) Trick_Permitted =
+// Pack labels: Spawn_Front_Ramp, SW_Yellow_Ramp_6, SW_Yellow_Ramp_7_Spine.
+// Match a ramp itself, not its spine or an unrelated gap under it.
+float(float k) Trick_IsRamp =
 {
-	local string exceptions, key;
-	local float at;
+	local string label;
+	local float at, i, c;
+	label = strtolower(bufstr_get(tr_label, k));
+	if (strstrofs(label, "under_", 0) == 0) return FALSE;
+	at = strstrofs(strcat("_", label), "_ramp", 0);
+	if (at < 0) return FALSE;
+	i = at + 4;
+	if (i == strlen(label)) return TRUE;
+	if (str2chr(label, i) != '_' || i + 1 >= strlen(label)) return FALSE;
+	for (++i; i < strlen(label); ++i)
+	{
+		c = str2chr(label, i);
+		if (c < '0' || c > '9') return FALSE;
+	}
+	return TRUE;
+};
+
+float(entity p, float r, float step, float k, float stamp) Trick_Permitted =
+{
+	local string exceptions, key, ramp, label;
+	local float at, elapsed;
 	if (r == tr_drill) return TRUE;
 	exceptions = bufstr_get(tr_pass, r);
 	if (strlen(exceptions) > 1)
@@ -509,7 +530,18 @@ float(float r, float step, float k) Trick_Permitted =
 		at = strstrofs(exceptions, key, 0);
 		if (at >= 0) return str2chr(exceptions, at + 6) == '1';
 	}
-	return tr_global[k];
+	if (tr_global[k]) return TRUE;
+	// A scoped denial wins. Only the immediately preceding required ramp can forgive a graze.
+	if (step <= 1 || !p.trick_ramp) return FALSE;
+	if (k == p.trick_ramp)
+	{
+		elapsed = stamp - p.trick_rampat;
+		if (p.run_movetickrate > 0) elapsed *= p.run_movetickrate;
+		return elapsed >= 0 && elapsed < 0.5;
+	}
+	ramp = strtolower(bufstr_get(tr_label, p.trick_ramp));
+	label = strtolower(bufstr_get(tr_label, k));
+	return !strcmp(label, strcat(ramp, "_spine")) || !strcmp(label, strcat(ramp, "_top"));
 };
 
 // Entry dedup is per player and brush, not scoped to one shared trigger wait.
@@ -558,7 +590,7 @@ void(entity p, float r, float ms, float speed, float pb) Trick_Feed =
 
 void(entity p) Trick_Command =
 {
-	local float r, i, k, expected, first, active, wrong, entered, n, slot, ms, speed, best, now;
+	local float r, i, k, expected, first, active, wrong, entered, n, slot, ms, speed, best, now, stamp;
 	local vector v;
 	r = p.trick_goal;
 	if (time >= p.trick_pubat) Trick_Publish(p);
@@ -575,6 +607,7 @@ void(entity p) Trick_Command =
 	active = entered = wrong = 0;
 	first = Trick_Gate(r, 0); expected = Trick_Gate(r, p.trick_next);
 	v = p.velocity; v_z = 0; speed = vlen(v); now = SV_ClockSec(p);
+	stamp = p.run_movetickrate > 0 ? p.run_movetick : now;
 	++p.trick_serial;
 	for (i = 0; i < p.trick_nhit; ++i)
 	{
@@ -583,8 +616,9 @@ void(entity p) Trick_Command =
 		if (tr_previous[slot * (trick_n + 1) + k] != p.trick_serial - 1)
 		{
 			if (k == expected) entered = TRUE;
-			else if (p.trick_next && !Trick_Permitted(r, p.trick_next, k)) wrong = k;
+			else if (p.trick_next && !Trick_Permitted(p, r, p.trick_next, k, stamp)) wrong = k;
 		}
+		if (k == p.trick_ramp) p.trick_rampat = stamp;
 		tr_previous[slot * (trick_n + 1) + k] = p.trick_serial;
 	}
 	p.trick_nhit = 0;
@@ -608,12 +642,14 @@ void(entity p) Trick_Command =
 	}
 	if (!entered) { if (p.trick_exit) TrLine_Sample(p, Trick_Ms(p), FALSE); return; }
 	if (!p.trick_next) { p.trick_started = now; p.trick_launch = speed; }
+	p.trick_ramp = 0;
+	if (p.trick_next && Trick_IsRamp(expected)) { p.trick_ramp = expected; p.trick_rampat = stamp; }
 	++p.trick_next;
 	n = Trick_Length(r);
 	if (p.trick_next < n)
 	{
 		if (p.trick_exit) TrLine_Sample(p, Trick_Ms(p), TRUE);
-		Trick_Log(p, sprintf("%s %g/%g  Next: %s", Trick_Name(r), p.trick_next, n, Trick_Label(Trick_Gate(r, p.trick_next))));
+		Trick_Log(p, sprintf("%s %g/%g  Next %g: %s", Trick_Name(r), p.trick_next - 1, n - 1, p.trick_next, Trick_Label(Trick_Gate(r, p.trick_next))));
 		Trick_Hud(p); return;
 	}
 	ms = Trick_Ms(p);
@@ -626,7 +662,7 @@ void(entity p) Trick_Command =
 		Trick_Feed(p, r, ms, speed, !best || ms < best);
 		Trick_Tell(p, sprintf("%s complete! %.3fs, %.0f u/s.%s", Trick_Name(r), ms * 0.001, speed, (!best || ms < best) ? "  Personal best!" : ""));
 	}
-	else Trick_Tell(p, sprintf("%s warm-up complete! %g/%g in %.3fs.", Trick_Name(r), n, n, ms * 0.001));
+	else Trick_Tell(p, sprintf("%s warm-up complete! %g/%g in %.3fs.", Trick_Name(r), n - 1, n - 1, ms * 0.001));
 	Trick_Hud(p);
 	TrLine_Finish(p, ms, speed);
 };

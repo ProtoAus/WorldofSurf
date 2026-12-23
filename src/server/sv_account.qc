@@ -935,6 +935,18 @@ void(entity e) Account_NameTell =
 	       "Steam and it follows\n");
 };
 
+// The account service answered "not linked". Do not count a connecting
+// (unknown) slot, a bot or an already-rostered player as a separate guest.
+float() Account_LobbyGuests =
+{
+	local entity e;
+	local float guests;
+	guests = 0;
+	for (e = SV_PlNext(world); e; e = SV_PlNext(e))
+		if (clienttype(e) == CLIENTTYPE_REAL && e.acct_state == ACCT_NONE && !e.social_here) ++guests;
+	return guests;
+};
+
 void(entity who, float linked, float banned, string nm, float named) Account_Is =
 {
 	who.acct_state = ACCT_NONE;

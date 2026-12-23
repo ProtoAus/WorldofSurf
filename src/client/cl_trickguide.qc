@@ -386,7 +386,7 @@ void(vector scr, float u) TrickGuide_XrayTags =
 		if ((c - trg_eye) * v_forward < 8) continue;
 		a = project(c); a_z = 0;
 		if (a_x < 2*u || a_x > scr_x - 2*u || a_y < 2*u || a_y > scr_y - 2*u) continue;
-		TrickGuide_Tag(a, ftos(i + 1), TRG_LATER, u * 0.8);
+		TrickGuide_Tag(a, ftos(i), TRG_LATER, u * 0.8);
 		++shown;
 	}
 };
@@ -401,9 +401,9 @@ void(vector scr, float u) TrickGuide_Draw =
 	middle = [scr_x * 0.5, scr_y * 0.5, 0];
 	TrickGuide_XrayTags(scr, u);
 	if (cltime < trui_hituntil)
-		TrickGuide_Tag(middle - [0, 4.8 * u], sprintf("Cleared %.0f / %.0f", trui_done, trui_total), TRG_HIT, u);
+		TrickGuide_Tag(middle - [0, 4.8 * u], sprintf("Cleared %.0f / %.0f", trui_done - 1, trui_total - 1), TRG_HIT, u);
 	if (trui_state == TRUI_COMPLETE) return;
-	step = trui_done + 1;
+	step = trui_done;
 	a = middle; visible = FALSE;
 	d = trui_goal - trg_eye;
 	if (d * v_forward >= 8)
@@ -417,7 +417,7 @@ void(vector scr, float u) TrickGuide_Draw =
 		if (b_x > 4*u && b_x < scr_x - 4*u && b_y > 3*u && b_y < scr_y - 2*u && (!visible || vlen(b - a) > 9*u))
 			if (TrickGuide_Clear(trui_preview)) TrickGuide_Tag(b - [0, 1.5*u], sprintf("Then %.0f", step + 1), TRG_LATER, u * 0.88);
 	}
-	text = sprintf("%s %.0f", step == trui_total ? "Finish" : (step == 1 ? "Start" : "Next"), step);
+	text = sprintf("%s %.0f", step == trui_total - 1 ? "Finish" : (step == 0 ? "Start" : "Next"), step);
 	if (visible)
 	{
 		if (TrickGuide_Clear(trui_goal))

@@ -303,7 +303,7 @@ void() AN_Weapons =
 	if (w == FS_WEAPON_ROCKET && LT_StatsAreMine())
 	{
 		s = RL_MissingNote();      // P2635: "" when its look is drawn
-		AN_Add("rocket launcher", (cvar("cl_rocket_style") == 2) ? "Team Fortress 2" : ((cvar("cl_rocket_style") == 1) ? AN_QUAKE : "Quake"), "",
+		AN_Add("rocket launcher", RL_IsTF(cvar("cl_rocket_style")) ? "Team Fortress 2" : ((cvar("cl_rocket_style") == 1) ? AN_QUAKE : "Quake"), "",
 		       !strcmp(s, "") ? AN_OK : (RL_Engine() ? AN_NOGAME : AN_FAILED), "", substring(s, 17, -1));
 	}
 	if (PG_IsWeapon(w) && LT_StatsAreMine())

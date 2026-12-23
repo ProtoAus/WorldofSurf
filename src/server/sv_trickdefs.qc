@@ -5,6 +5,7 @@ float trick_n, trick_live;
 .float trick_start, trick_exit, trick_launch, trick_phase;
 .float trick_pageat, trick_favat, trick_queryat, trick_serial;
 .float trick_nhit, trick_started, trick_lasttick;
+.float trick_ramp, trick_rampat;    // last required ramp and its latest contact tick (or seconds)
 .float trick_markring, trick_tabat, trick_stepsfor, trick_pubat, trick_routesent;   // P2618
 void(entity t) Trick_Bind;
 void() Trick_Ready;

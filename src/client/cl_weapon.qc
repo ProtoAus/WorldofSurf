@@ -949,7 +949,7 @@ vector() WP_Turn =
 };
 
 // Public Source SDK bob/facing-lag maths, confined to the render-only model.
-void() WP_Motion =
+void(entity modelent) WP_Motion =
 {
 	local float dt, speed, vbob, lbob, sway;
 	local vector fwd, right, up, ofwd, oright, oup, lag, body, vel, turn;
@@ -994,8 +994,8 @@ void() WP_Motion =
 	}
 	wp_motiontime = cltime;
 	wp_motionbody = body;
-	wp_ent.origin = wp_motionorg;
-	wp_ent.angles = wp_motionang;
+	modelent.origin = wp_motionorg;
+	modelent.angles = wp_motionang;
 };
 
 float() WP_IsScoped =
@@ -1492,7 +1492,10 @@ void(float rich) Stick_SoundEvent =
 	if (rich) { w = readbyte(); along = readbyte(); }
 	if (owner < 1 || owner > QP_NET_SLOTS || victim > QP_NET_SLOTS) return;
 	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING) if (owner != player_localnum + 1) if (victim != player_localnum + 1) return;     // P2622: the server sends a runner its own
-	if (owner == player_localnum + 1) if (victim == owner) if (time - btl_predhitat < 1.5) { btl_predhitat = 0; return; }   // P2497: already cracked when it was shown
+	// Only the baseball predicts a crack. Never suppress a server-confirmed
+	// bomb hit, even if a previous mode left a recent predicted timestamp.
+	if (!btl_bomb && btl_predhitat && owner == player_localnum + 1 && victim == owner)
+	if (time >= btl_predhitat && time - btl_predhitat < 1.5) { btl_predhitat = 0; return; }
 	// Only a confirmed contact produces a flash, even with sounds muted.
 	if (victim) RM_StickHit(pos);
 	if (owner != player_localnum + 1 && !cvar("sfx_lobby")) return;
@@ -2091,7 +2094,7 @@ void() WP_Frame =
 	wp_ent.angles = '0 0 0';
 	wp_ent.effects = WP_EF_NOGUNBOB;
 	if (PG_IsWeapon(w)) wp_ent.effects |= EF_FULLBRIGHT;
-	WP_Motion();
+	WP_Motion(wp_ent);
 	if (PG_IsWeapon(w))
 	{
 		if (!strcmp(wp_model, PG_FALLBACK_MODEL)) wp_ent.origin += '16 -6 -8';

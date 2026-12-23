@@ -64,6 +64,7 @@ string(float slot1) Bomb_Name = { return (slot1 < 1) ? "" : getplayerkeyvalue(sl
 // hull (as QP_Refresh reads it); yours predicted. bomb_okorg FALSE with no body to read.
 // Lex 23 Dec: the bomb's clock. Each state says when the server sent it; the bomb is drawn at one smoothed delay behind
 // those, not from when a packet happened to land (jitter shook it back and forth). Bomb_Seen: the moment drawn now.
+float bomb_arrival;             // this frame's time to contact, shared by the bar and local prediction
 float bomb_touchat;             // the drawn bomb first met your hull (Bomb_Seen's clock), 0 not yet
 float bomb_clk, bomb_clkat, bomb_off;           // server time - cltime; its last sample; the server's word on your swings' delay
 .float bomb_stamp, bomb_dmin, bomb_landed;      // sent at (0: an old recording's), how far back it may be drawn, when it landed
@@ -107,49 +108,76 @@ vector(float slot1) Bomb_Chest =
 // Your chest where the server had it at the moment the bomb is drawn at. You are ahead of the bomb by your whole round trip,
 // so a bomb closing on a moving player was drawn that far off them until it had landed.
 #define BOMB_ME 112
-vector bomb_mep[BOMB_ME];
+vector bomb_mep[BOMB_ME], bomb_mev[BOMB_ME];
 float bomb_met[BOMB_ME], bomb_mei;
 void() Bomb_MeRecord =
 {
 	if (cltime - bomb_met[bomb_mei] < 0.008 && cltime >= bomb_met[bomb_mei]) return;
 	bomb_mei = (bomb_mei + 1) % BOMB_ME;
 	bomb_mep[bomb_mei] = Bomb_Chest(player_localnum + 1);
+	bomb_mev[bomb_mei] = pmove_vel;
 	bomb_met[bomb_mei] = cltime;
 };
-vector() Bomb_MeThen =
+vector(__out vector vel) Bomb_MeThen =
 {
-	local float i, k, j, t;
+	local float i, k, j, t, f;
+	vel = pmove_vel;
 	t = cltime - (bomb_off ? bomb_off : bound(0, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001, 0.6) + 0.05);
 	for (i = 0; i < BOMB_ME; i += 1)
 	{
 		k = (bomb_mei + BOMB_ME - i) % BOMB_ME;
 		if (bomb_met[k] > t || !bomb_met[k]) continue;
-		if (!i) return bomb_mep[k];
+		if (!i) { vel = bomb_mev[k]; return bomb_mep[k]; }
 		j = (k + 1) % BOMB_ME;
-		return bomb_mep[k] + (bomb_mep[j] - bomb_mep[k]) * bound(0, (t - bomb_met[k]) / max(0.001, bomb_met[j] - bomb_met[k]), 1);
+		f = bound(0, (t - bomb_met[k]) / max(0.001, bomb_met[j] - bomb_met[k]), 1);
+		vel = bomb_mev[k] + (bomb_mev[j] - bomb_mev[k]) * f;
+		return bomb_mep[k] + (bomb_mep[j] - bomb_mep[k]) * f;
 	}
 	return Bomb_Chest(player_localnum + 1);
 };
 // So one that hunts you is drawn beside you as it was beside you then, eased in as it closes.
 vector(entity b, vector at) Bomb_ToMe =
 {
-	local vector then, d;
+	local vector then, d, vel;
 	if (!b.bomb_stamp || b.bomb_tgt != player_localnum + 1 || Spec_Active()) return at;
-	then = Bomb_MeThen();
+	then = Bomb_MeThen(vel);
 	d = Bomb_Chest(player_localnum + 1) - then;
 	if (vlen(d) > 2500) return at;
 	return at + d * RM_Ease((1900 - vlen(at - then)) / 1300);
 };
+// On the click clock, before visual correction or the easing towards the predicted player.
+vector(entity b, float dt) Bomb_Flight =
+{
+	local vector c;
+	c = b.origin + b.bomb_vel * dt + b.bomb_acc * (0.5 * dt * dt);
+	if (dt > 0.02) if (!b.bomb_ghost) { traceline(b.origin, c, MOVE_NOMONSTERS, world); c = trace_endpos; }
+	return c;
+};
+
 // Seconds until it lands on you (sv_bomb.qc Bomb_Reached: your hull and 9 round it), on the same clock, below 0 once it
 // is inside; 99 if it is not coming.
 float(entity b, vector at) Bomb_Arrives =
 {
-	local vector d, n;
-	local float v, h, e;
-	h = (Bomb_Chest(player_localnum + 1) - QP_Feet(pmove_org, (getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0)) * '0 0 1' + 17;
-	d = Bomb_Chest(player_localnum + 1) + [0, 0, 17 - h * 0.5] - at;
+	local vector d, n, c, then, vel, rel;
+	local float v, h, e, dt;
+	c = Bomb_Chest(player_localnum + 1);
+	h = (c - QP_Feet(pmove_org, (getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0)) * '0 0 1' + 17;
+	rel = b.bomb_vel - pmove_vel;
+	if (b.bomb_stamp && b.bomb_tgt == player_localnum + 1)
+	{	// At 3200 u/s a cosmetic 160-unit correction costs the whole late-combo super window.
+		// Compare the flight and our motion at the same instant, not today's velocity a round trip later.
+		then = Bomb_MeThen(vel);
+		if (vlen(c - then) <= 2500)
+		{
+			dt = Bomb_Ahead(b);
+			at = Bomb_Flight(b, dt);
+			c = then;
+			rel = b.bomb_vel + b.bomb_acc * dt - vel;
+		}
+	}
+	d = c + [0, 0, 17 - h * 0.5] - at;
 	n = normalize(d);
-	v = (b.bomb_vel - pmove_vel) * n;
+	v = rel * n;
 	if (v < 50) return 99;
 	e = min(25 / max(0.01, fabs(n_x)), 25 / max(0.01, fabs(n_y)), (h * 0.5 + 9) / max(0.01, fabs(n_z)));
 	return (vlen(d) - e) / v;
@@ -187,8 +215,7 @@ vector(entity b) Bomb_Pos =
 	if (b.bomb_st == BOMB_FLY)
 	{	// run on from the last state (20 Hz) along its curve (P2493), not through a wall
 		dt = Bomb_Ahead(b);
-		c = b.origin + b.bomb_vel * dt + b.bomb_acc * (0.5 * dt * dt);
-		if (dt > 0.02) if (!b.bomb_ghost) { traceline(b.origin, c, MOVE_NOMONSTERS, world); c = trace_endpos; }
+		c = Bomb_Flight(b, dt);
 		return Bomb_ToMe(b, c + b.bomb_err * pow(0.5, (time - b.bomb_errat) / max(0.03, b.bomb_errhl)));
 	}
 	return b.origin;
@@ -197,7 +224,7 @@ vector(entity b) Bomb_Pos =
 // ---- P2497: your hit, shown when the bat meets it ---------------------------------------------------------
 // The server judges a swing where its swinger saw the bomb (Bomb_SwingCheck: their round trip back), so this
 // client can call its own first, by the same rules: a click (Bomb_InputFrame), then in the contact phase the
-// bomb as drawn in reach, in front, in sight -> the crack and a flight off the bat now. The server's hit takes
+// bomb as drawn in reach, in front, in sight -> a flight off the bat now. The server's hit takes
 // over (Bomb_PredNet, a round trip ahead at first, eased); if it never comes, the drawn bomb goes back.
 float(float slot1) Bomb_Ping = { return bound(0, stof(getplayerkeyvalue(slot1 - 1, "ping")) * 0.001, 0.6); };
 
@@ -254,7 +281,7 @@ float(entity b) Bomb_PredOK =
 	return trace_fraction >= 1;
 };
 
-// The crack, as Stick_SoundEvent plays a bat's hit (it skips the server's echo of this one: btl_predhitat).
+// Battle_InputFrame only: a predicted baseball whack (Stick_SoundEvent skips its echo).
 void(vector pos) Bomb_PredCrack =
 {
 	local float vol;
@@ -323,7 +350,7 @@ void(entity b) Bomb_PredHit =
 	bomb_ptgt = Bomb_PredAimed(bomb_at, v_forward, (btl_state == BTL_WAIT) ? 0 : 3 - Battle_TeamOf(me - 1), me);
 	bomb_lclick = 0;
 	bomb_beepat = 0;
-	Bomb_PredCrack(bomb_at);
+	// Only Stick_Cue from the server confirms a bomb hit. Leave its crack and flash to Stick_SoundEvent.
 	if (cvar("developer") >= 2) print(sprintf("bomb: shown hit at %.0f, speed %.0f, %.3f after the click, follows %g, aim %v\n", vlen(bomb_at - Bomb_Chest(me)), bomb_pspd, time - bomb_lswing, bomb_ptgt, ang));
 };
 
@@ -635,8 +662,9 @@ void() Bomb_Frame =
 	if (!b.bomb_st) return;
 	bomb_cur = b;
 	bomb_at = Bomb_Pos(b);
+	if (b.bomb_st == BOMB_FLY && b.bomb_tgt == player_localnum + 1) bomb_arrival = Bomb_Arrives(b, bomb_at);
 	if (b.bomb_st != BOMB_FLY || b.bomb_tgt != player_localnum + 1 || b.bomb_hits != bomb_washits || bomb_pred || bomb_led) bomb_touchat = 0;
-	else if (!bomb_touchat) { k = Bomb_Arrives(b, bomb_at); if (k <= 0) bomb_touchat = Bomb_Seen() + k; }
+	else if (!bomb_touchat && bomb_arrival <= 0) bomb_touchat = Bomb_Seen() + bomb_arrival;
 	from = bomb_at - Bomb_Chest(player_localnum + 1);
 	if (b.bomb_hits != bomb_washits || vlen(from) >= BOMB_FACENEAR) bomb_fardir = from;
 	if (b.bomb_hits != bomb_washits) bomb_ldir = from;      // a swing clicked before this flight faces its start (sv_bomb.qc Bomb_FaceWay)
@@ -968,6 +996,7 @@ void() Bomb_GlowPass =
 	if (!btl_bomb || !b || !cvar("hud_bomb_aura") || inv_glowok <= 0) return;
 	if (b.bomb_st != BOMB_FLY && b.bomb_st != BOMB_LATCH && b.bomb_st != BOMB_HELD) return;
 	if (Bomb_InView(b)) return;     // in the hands you see from
+	if (Emit_RunningVk()) if (!checkextension("FTESURF_RENDERTARGETS_3D")) return;   // never render the white mask onto the screen
 	if (getproperty(VF_RT_COVERAGE) < 0 || (isdemo() && cvar("capturedemowidth") && cvar("capturedemoheight"))) return;
 	vmin = getproperty(VF_MIN);
 	vsz = getproperty(VF_SIZE);
@@ -1187,7 +1216,7 @@ float(vector scr, float sc) Bomb_Hud =
 		// small Google Sans Code under it, and a soft red fade round the screen's edges instead of a hard line. It runs on
 		// time now, the last 1.1 s; the pale stretch is when a click counts (Bomb_Timing), narrower with every hit
 		t = vlen(bomb_at - Bomb_Chest(me));
-		left = max(0, Bomb_Arrives(b, bomb_at));
+		left = max(0, bomb_arrival);
 		k = 1 - bound(0, left / BOMB_BARTIME, 1);
 		tm = Bomb_Timing(b.bomb_hits, b.bomb_boost, 0);
 		a = 0.55 + 0.45 * sin(cltime * (8 + 30 * k));

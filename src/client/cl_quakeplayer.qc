@@ -576,7 +576,8 @@ void(entity e, vector look) QP_SpatialShot =
 {
 	local float volume;
 	local string sample;
-	if (Stick_IsWeapon(e.qp_weapon)) return;
+	// RL_FireFX / RL_Net already play the predicted or remote launch.
+	if (Stick_IsWeapon(e.qp_weapon) || e.qp_weapon == FS_WEAPON_ROCKET) return;
 	volume = bound(0, cvar("cl_ragdoll_sfx"), 1) * bound(0, cvar("cl_weapon_sfx"), 1);
 	// Missing cosmetic props mustn't suppress a real contact. Only the
 	// muzzle flash needs a matching model (checked by RM_ShowProp).
@@ -780,7 +781,7 @@ void(entity e, vector feet, vector look, float grounded, float ducked, float res
 	{
 		fire = QP_SHOT;
 		if (e.qp_weapon == FS_WEAPON_KNIFE || Stick_IsWeapon(e.qp_weapon)) fire = QP_AXE;
-		if (e.qp_weapon == FS_WEAPON_SCOUT || PG_IsWeapon(e.qp_weapon)) fire = QP_ROCKET;
+		if (e.qp_weapon == FS_WEAPON_SCOUT || e.qp_weapon == FS_WEAPON_ROCKET || PG_IsWeapon(e.qp_weapon)) fire = QP_ROCKET;
 		f = min(5, shotage * 24);
 		e.frame = fire + floor(f);
 		e.frame2 = fire + min(5, floor(f) + 1);

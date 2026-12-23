@@ -761,6 +761,7 @@ void() Describe_Client =
 	cvar_setdescription("cl_viewweapon", "Show a weapon model in your view. 0 off, 1 on.");
 	cvar_setdescription("cl_weapon_mouse", "Use the mouse wheel to change weapons. 0 off, 1 on.");
 	cvar_setdescription("cl_viewweapon_left", "Hold the weapon on the left side. 0 right, 1 left.");
+	cvar_setdescription("cl_rocket_style", "Rocket launcher: 0 Quake, 1 Quake remaster, 2 TF2, 3 TF2 The Original (centred). Uses your installed Steam games; only changes presentation.");
 	cvar_setdescription("cl_viewweapon_bob", "How much the weapon bobs as you move. 0 none, higher is more.");
 	cvar_setdescription("cl_viewweapon_sway", "How much the weapon sways as you turn. 0 none, higher is more.");
 	cvar_setdescription("cl_weapon_sfx", "Play weapon sounds. 0 off, 1 on.");

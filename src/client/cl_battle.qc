@@ -1670,7 +1670,7 @@ void(vector scr) Battle_Inset =
 	p = [scr_x - w - floor(scr_x * 0.025), floor(scr_y * 0.56 + w * 9 / 16 - s_y)];
 	btl_insetp = p;
 	btl_insets = s;
-	if (cltime < btl_insetnext && cltime > btl_insetnext - 1) return;   // the target keeps the last frame
+	if (btl_insetgen == inv_gen && cltime < btl_insetnext && cltime > btl_insetnext - 1) return;   // the target keeps the last frame
 	btl_insetnext = cltime + 1 / 60 - 0.002;
 	play = btl_koat - BTL_REPLAY + t;
 	Battle_RecAt(play);
@@ -1694,7 +1694,11 @@ void(vector scr) Battle_Inset =
 	else
 	{
 		k = Battle_KOScene(btl_kov);
-		if (k) piv = qp_remote[k - 1].origin + '0 0 6';
+		if (k)
+		{
+			e = qp_remote[k - 1];
+			piv = (e.qpa_tag ? QP_Tag(e, e.qpa_tag) : e.origin) + '0 0 6';
+		}
 	}
 	if (btl_insetfor != btl_evat)
 	{	// a new round's inset: the camera starts where it is meant to be
@@ -1724,16 +1728,20 @@ void(vector scr) Battle_Inset =
 		}
 		btl_insetyaw0 = yw + (BTL_REPLAY - t) * 24;
 	}
-	btl_insetpiv += (piv - btl_insetpiv) * (1 - pow(0.5, dt / 0.08));
+	// Follow from the victim's side of a ramp or wall. The eased pivot can cut straight through a corner.
+	cam = btl_insetpiv + (piv - btl_insetpiv) * (1 - pow(0.5, dt / 0.08));
+	tracebox(piv, '-3 -3 -3', '3 3 3', cam, MOVE_NOMONSTERS, world);
+	if (trace_startsolid || trace_allsolid)
+		tracebox(piv + '0 0 12', '-3 -3 -3', '3 3 3', cam, MOVE_NOMONSTERS, world);
+	if (!trace_startsolid && !trace_allsolid) btl_insetpiv = trace_endpos;
 	btl_insetyaw += (anglemod(yw - btl_insetyaw + 180) - 180) * (1 - pow(0.5, dt / 0.1));
-	makevectors([25, btl_insetyaw, 0]);
-	traceline(btl_insetpiv, btl_insetpiv - v_forward * btl_insetfar, MOVE_NOMONSTERS, world);
-	want = vlen(trace_endpos - btl_insetpiv) * 0.92;
-	if (!btl_insetdist) btl_insetdist = want;
-	btl_insetdist += (want - btl_insetdist) * (1 - pow(0.5, dt / ((want < btl_insetdist) ? 0.03 : 0.25)));   // in fast past a wall, out slowly
+	aim = [25, btl_insetyaw, 0];
+	makevectors(aim);
+	// An easing boom must never leave this frame's swept room, even for one frame of a fast launch.
+	want = min(btl_insetfar * 0.92, QP_CamRoom(btl_insetpiv, -v_forward, btl_insetfar));
+	if (!btl_insetdist || want < btl_insetdist) btl_insetdist = want;
+	else btl_insetdist += (want - btl_insetdist) * (1 - pow(0.5, dt / 0.25));
 	cam = btl_insetpiv - v_forward * btl_insetdist;
-	aim = vectoangles(btl_insetpiv - cam);
-	aim_x = -aim_x;
 	vmin = getproperty(VF_MIN); vsz = getproperty(VF_SIZE); fov = getproperty(VF_FOV);
 	org = getproperty(VF_ORIGIN); ang = getproperty(VF_ANGLES);
 	mind = getproperty(VF_MINDIST); maxd = getproperty(VF_MAXDIST); persp = getproperty(VF_PERSPECTIVE);

@@ -270,7 +270,7 @@ class Friends(unittest.TestCase):
         self.client = S.app.test_client()
         self.db = S.connect()
         self.addCleanup(self.db.close)
-        for table in ("account_viewmodels", "social_online_sharing", "tournament_nodes", "tournament_reservations", "social_menu_messages", "social_menu_presence", "social_messages", "social_friends", "social_sessions", "keylinks", "accounts", "lobbies"):
+        for table in ("online_guests", "online_samples", "account_viewmodels", "social_online_sharing", "tournament_nodes", "tournament_reservations", "social_menu_messages", "social_menu_presence", "social_messages", "social_friends", "social_sessions", "keylinks", "accounts", "lobbies"):
             self.db.execute("DELETE FROM " + table)
         for sid, name in zip(IDS, ("Alice", "Bob", "Third")):
             self.db.execute("INSERT INTO accounts(steamid,name,created_at) VALUES(?,?,?)", (sid, name, self.now))
@@ -1108,6 +1108,95 @@ class Friends(unittest.TestCase):
 
     def names(self, i=0):
         return [x["name"] for x in self.online(i)["players"]]
+
+    def chart(self, players, samples):
+        r = self.client.get("/board/api/online")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["Cache-Control"], "no-store")
+        self.assertEqual(r.get_json(), {"t": self.now, "players": players,
+                                        "interval": 300, "samples": samples})
+
+    def test_online_chart_combines_leases_and_rechecks_identity(self):
+        initial = [[self.now, 0]]  # two directory heartbeats alone are not two accounts
+        self.chart(0, initial)
+        self.poll(indices=(0, 1, 3))  # two installs for the same account
+        self.chart(2, initial)
+        for i in (0, 2):
+            self.assertEqual(self.menu_read(self.menu_form(i, op="presence"))["ok"], 1)
+        self.chart(3, initial)
+        self.db.execute("UPDATE accounts SET banned_at=? WHERE steamid=?", (self.now, IDS[1]))
+        self.db.execute("DELETE FROM keylinks WHERE steamid=?", (IDS[2],))
+        self.db.commit()
+        self.chart(1, initial)
+        self.poll(indices=())
+        self.chart(1, initial)  # signed menu lease survives the lobby disconnect
+        self.now += F.MENU_PRESENCE_TTL
+        self.chart(0, initial)
+
+    def test_online_chart_guest_snapshot_is_aggregate_and_short_lived(self):
+        initial = [[self.now, 0]]
+        roster = json.dumps([dict(token=self.tokens[0])])
+        self.assertEqual(self.post('/api/social/poll', roster=roster, guests='2').status_code, 200)
+        self.assertEqual(self.menu_read(self.menu_form(0, op='presence'))['ok'], 1)
+        self.chart(3, initial)  # one linked account (in both) + two guest slots
+        for n in ('-1', '64', '2.5', 'xx'):
+            self.assertEqual(self.post('/api/social/poll', roster=roster, guests=n).status_code, 400)
+        self.chart(3, initial)
+        self.poll(indices=())  # a legacy or empty snapshot also retires the guests
+        self.chart(1, initial)
+        self.assertEqual(self.post('/api/social/poll', roster='[]', guests='1').status_code, 200)
+        self.chart(2, initial)
+        self.now += F.PRESENCE_TTL
+        self.chart(1, initial)
+
+    def test_online_chart_lobby_freshness(self):
+        initial = [[self.now, 0]]
+        self.poll()
+        self.chart(3, initial)
+        self.db.execute("UPDATE lobbies SET last_seen=?", (self.now - S.LOBBY_TTL,))
+        self.db.commit()
+        self.chart(0, initial)
+        self.heartbeat("p27510", 27510, "surf_test")
+        self.db.execute("UPDATE social_sessions SET issued=? WHERE steamid=?", (self.now - F.SESSION_TTL, IDS[0]))
+        self.db.execute("UPDATE social_sessions SET seen=? WHERE steamid=?", (self.now + 1, IDS[1]))
+        self.db.commit()
+        self.chart(1, initial)
+        self.now += F.PRESENCE_TTL + 1
+        self.chart(0, initial)
+
+    def test_online_chart_failure_is_not_zero_or_a_failed_heartbeat(self):
+        self.now += 300
+        self.db.execute("DROP TABLE online_samples")
+        try:
+            with self.assertLogs("surfd", level="ERROR"):
+                self.heartbeat("p27510", 27510, "surf_updated")
+                self.assertEqual(self.menu_read(self.menu_form(op="presence"))["ok"], 1)
+                self.assertEqual(self.client.get("/board/api/online").status_code, 503)
+            self.assertEqual(self.db.execute("SELECT map FROM lobbies WHERE node='p27510'").fetchone()[0],
+                             "surf_updated")
+        finally:
+            S.migrate()
+        self.chart(1, [])
+
+    def test_online_chart_sampling_without_page_views_and_retention(self):
+        start = self.now
+        self.now += 300
+        self.assertEqual(self.menu_read(self.menu_form(op="presence"))["ok"], 1)
+        self.heartbeat("p27510", 27510, "surf_test")
+        self.poll()
+        self.now += 600
+        self.chart(0, [[start, 0], [start + 300, 1]])  # GET does not fill gaps
+        self.heartbeat("p27510", 27510, "surf_test")
+        self.poll()
+        self.now += 300
+        self.poll()
+        self.heartbeat("p27510", 27510, "surf_test")
+        S.migrate()
+        self.chart(3, [[start, 0], [start + 300, 1], [start + 900, 0], [start + 1200, 3]])
+        self.now = start + 86400 + 900
+        self.heartbeat("p27510", 27510, "surf_test")
+        self.chart(0, [[start + 1200, 3], [self.now, 0]])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM online_samples").fetchone()[0], 2)
 
     def test_online_lists_everyone_and_menu_falls_back_after_game(self):
         self.assertEqual(self.online()["players"], [])  # linked, but not at a menu or in a lobby

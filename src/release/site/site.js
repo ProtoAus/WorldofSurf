@@ -1,4 +1,4 @@
-// The site's one script: the hero's run line, the patch notes, the copy buttons, the fade-ups.
+// The site's one script: the hero's run line, player chart, patch notes, the copy buttons, the fade-ups.
 // Fixed in every release -- release.ps1 substitutes nothing here, and the copy
 // buttons read their text out of the DOM.
 (function () {
@@ -49,6 +49,54 @@
         io.observe(b);
       }
     });
+  }
+
+  // ---- online: one observation per five minutes, not a line through missing intervals ----
+  var online = document.getElementById('online');
+  function drawOnline(d) {
+    if (!Number.isInteger(d.players) || d.players < 0 || !Number.isInteger(d.t) ||
+        !(d.interval > 0) || !Array.isArray(d.samples)) { throw Error('Invalid online count'); }
+    var svg = online.querySelector('svg'), points = d.samples.concat([[d.t, d.players]]);
+    var peak = Math.max.apply(null, points.map(function (p) { return p[1]; }));
+    var path = '', previous;
+    function shape(tag) { return document.createElementNS(svg.namespaceURI, tag); }
+    svg.textContent = '';
+    points.forEach(function (p, i) {
+      var x = 4 + 572 * (1 - (d.t - p[0]) / 86400), y = 76 - 72 * p[1] / (peak || 1);
+      var bucket = Math.floor(p[0] / d.interval);
+      path += (i && bucket <= previous + 1 ? 'L' : 'M') + x + ' ' + y;
+      previous = bucket;
+      var dot = shape('circle'), title = shape('title');
+      dot.setAttribute('cx', x);
+      dot.setAttribute('cy', y);
+      dot.setAttribute('r', i === points.length - 1 ? 4 : 1.8);
+      title.textContent = new Date(p[0] * 1000).toLocaleTimeString() + ' · ' + p[1] + ' online';
+      dot.appendChild(title);
+      svg.appendChild(dot);
+    });
+    var line = shape('path');
+    line.setAttribute('d', path);
+    svg.insertBefore(line, svg.firstChild);
+    online.querySelector('strong').textContent = d.players;
+    online.querySelector('figcaption span').textContent = '24h sampled peak: ' + peak;
+    online.hidden = false;
+  }
+  if (online && window.fetch && window.AbortController) {
+    var pending;
+    function refreshOnline() {
+      if (pending) { pending.abort(); }
+      if (document.hidden) { online.hidden = true; return; }
+      var request = pending = new AbortController();
+      var timeout = setTimeout(function () { request.abort(); }, 8000);
+      fetch('board/api/online', { credentials: 'omit', cache: 'no-store', signal: request.signal })
+        .then(function (r) { if (!r.ok) { throw Error(); } return r.json(); })
+        .then(function (d) { if (pending === request && !document.hidden) { drawOnline(d); } })
+        .catch(function () { if (pending === request) { online.hidden = true; } })
+        .finally(function () { clearTimeout(timeout); });
+    }
+    refreshOnline();
+    document.addEventListener('visibilitychange', refreshOnline);
+    setInterval(refreshOnline, 30000);
   }
 
   // ---- patch notes (P876): PATCHNOTES.md as release.ps1 rendered it, newest first ----
