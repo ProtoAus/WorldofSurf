@@ -98,7 +98,7 @@ void() OT_Fixture = {
     local float r;
 '''+ '\n'.join(checks) +r'''
     if (!ot_fail) print(sprintf("ONLINE_MENU_PASS %g/%g\n",ot_checks,ot_checks));
-    localcmd("quit\n");
+    localcmd_local("quit\n");
 };
 ''')
 with (rig/'compile.log').open('w') as log:

@@ -379,7 +379,7 @@ void(vector screensize) MH_Tabs =
 		if (i < 0) { if (!ui_synth()) localcmd("disconnect\n"); }
 		else if (i == 1) { menu_screen = target; ui_create_open(); }
 		else if (i == 2 || i == 3) { Sty_Open(); sty_tab = i - 2; }
-		else if (i == 5) { if (!ui_synth()) localcmd("quit\n"); }
+		else if (i == 5) { if (!ui_synth()) localcmd_local("quit\n"); }
 		else menu_screen = target;
 	}
 	Font_Set(ui_font_ui);

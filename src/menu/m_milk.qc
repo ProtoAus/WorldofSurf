@@ -1428,7 +1428,7 @@ void(float x, float y, float pitch) MM_MainItems =
 	if (MM_Item(2, "mm_vis", [x, y + pitch * 2], "VISUALS", 0, 6))
 		menu_screen = SCREEN_VISUALS;
 	if (MM_Item(4, "mm_quit", [x, y + pitch * 3], "QUIT", 0, -4))
-		localcmd("quit\n");
+		localcmd_local("quit\n");
 	// P796: journal uploads moved to the first boot's terms box and the F2 panel.
 };
 
@@ -1784,7 +1784,7 @@ void() MM_BootTick =
 			print(sprintf("milk_bootcheck: perf q%g off %g fps (%g ms)\n", milk_quality,
 			              mm_bc_frames / w, w * 1000 / max(mm_bc_frames, 1)));
 			cvar_set("milk_menu", "1");
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			mm_bc_step = 6;
 		}
 		return;
@@ -1822,7 +1822,7 @@ void() MM_BootTick =
 		else if (mm_bc_step == 5 && t > 11)
 		{
 			ms_consent = mm_bc_consent;
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			mm_bc_step = 6;
 		}
 		return;
@@ -1847,7 +1847,7 @@ void() MM_BootTick =
 				if (t > mm_bc_w0 + 0.5)
 				{
 					ms_consent = mm_bc_consent;
-					localcmd("quit\n");
+					localcmd_local("quit\n");
 					mm_bc_step = -1;
 				}
 			}
@@ -1887,7 +1887,7 @@ void() MM_BootTick =
 		else if (mm_bc_step == 8 && t > 9)
 		{
 			ms_consent = mm_bc_consent;
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			mm_bc_step = 9;
 		}
 		return;
@@ -1913,7 +1913,7 @@ void() MM_BootTick =
 		{
 			// The image list says whether the vessel's films really loaded.
 			ms_consent = mm_bc_consent;
-			localcmd("r_imagelist\nquit\n");
+			localcmd_local("r_imagelist\nquit\n");
 			mm_bc_step = 7;
 		}
 		return;
@@ -1979,7 +1979,7 @@ void() MM_BootTick =
 		{
 			cvar_set("milk_fakemouse", "");
 			ms_consent = mm_bc_consent;
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			mm_bc_step = 8;
 		}
 		return;
@@ -2004,7 +2004,7 @@ void() MM_BootTick =
 		else if (mm_bc_step == 3 && t > 15)
 		{
 			print(sprintf("milk_bootcheck: C simtime %g ticks %g\n", milk_simtime, milk_ticks));
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			mm_bc_step = 4;
 		}
 		return;
@@ -2063,6 +2063,6 @@ void() MM_BootTick =
 	{
 		mm_bc_step = 8;
 		if (cvar("milk_bootcheck") == 1)
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 	}
 };

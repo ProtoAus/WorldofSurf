@@ -217,7 +217,7 @@ void() TQ_MenuFixture = {
 '''+'\n'.join(statements)+r'''
     if (!tq_failed) print(sprintf("TQ_MENU_RESULT PASS %g/%g\n",tq_checks,tq_checks));
     else print(sprintf("TQ_MENU_RESULT FAIL %g/%g\n",tq_failed,tq_checks));
-    localcmd("quit\n");
+    localcmd_local("quit\n");
 };
 '''
 

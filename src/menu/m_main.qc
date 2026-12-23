@@ -4267,23 +4267,36 @@ void() ui_demo_depart =
 	else cvar_set("ui_recent_demo", "");
 };
 
+// localcmd_local runs as the player, so a file's name may not bring a command or a cvar with it.
+float(string s) ui_mapname_plain =
+{
+	return strstrofs(s, "\"") < 0 && strstrofs(s, "$") < 0 && strstrofs(s, ";") < 0 && strstrofs(s, "\\") < 0
+	    && strstrofs(s, "\n") < 0 && strstrofs(s, "\r") < 0;
+};
+
 void(string mapname) ui_playlocal_now =
 {
 	if (ui_dl_holds(mapname))
 		return;
+	if (!ui_mapname_plain(mapname))
+	{
+		print("^3This map's file name has a character the game can't start.^7\n");
+		return;
+	}
 	// The name field went in build 57 (Lex).  This is a private, unlisted
 	// practice game, so a name had nowhere to be read.  Still SET rather than
 	// left alone, because the engine's own default is "unnamed".
 	cvar_set("hostname", "World of Surf");
 
-	localcmd("sv_public 0\n");
-	localcmd("deathmatch 1\n");
-	localcmd("maxclients 2\n");
-	localcmd("coop 0\n");
+	// All at the player's level: the engine starts a game for nobody else (P2663), and each level has its own queue.
+	localcmd_local("sv_public 0\n");
+	localcmd_local("deathmatch 1\n");
+	localcmd_local("maxclients 2\n");
+	localcmd_local("coop 0\n");
 	// P815: this game reads the curated copy Mzd_Play just refreshed (sv_zones.qc).
-	localcmd("set sv_zones_curated 1\n");
+	localcmd_local("set sv_zones_curated 1\n");
 	ui_demo_depart();
-	localcmd(sprintf("map %S\n", mapname));
+	localcmd_local(sprintf("map %S\n", mapname));
 
 	ui_playlocal_close();
 };
@@ -5744,7 +5757,7 @@ void() ui_bootcheck_tick =
 
 		if (cvar("ui_bootcheck") < 3)
 		{
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			return;
 		}
 
@@ -5765,7 +5778,7 @@ void() ui_bootcheck_tick =
 		if (ms_selected < 0)
 		{
 			print(sprintf("^1bootcheck: %s not in the map list\n", want));
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 			return;
 		}
 
@@ -5879,7 +5892,7 @@ void() ui_bootcheck_tick =
 	else if (ui_bootframe == 1185)
 		localcmd("screenshot ui_menu_overlay\n");
 	else if (ui_bootframe > 1200)
-		localcmd("quit\n");
+		localcmd_local("quit\n");
 };
 
 // ---------------------------------------------------------------------------
@@ -6667,7 +6680,7 @@ void(vector screensize) screen_terms =
 			menu_screen = SCREEN_JOURNAL;
 	}
 	else if (ui_button("tm_exit", [p_x + TM_PAD, by], [72, 30], "Quit"))
-		localcmd("quit\n");
+		localcmd_local("quit\n");
 	if (ui_button("tm_more", [p_x + TM_PAD + 84, by], [120, 30], ui_tm_full ? "Summary" : "Full details"))
 		ui_tm_full = !ui_tm_full;
 	// Last, so an answer stays the keyboard's default element, not the box.
@@ -9156,7 +9169,7 @@ void() m_init =
 		ui_maplist_print("surf_kitsune");
 
 		if (cvar("ui_bootcheck") < 2)
-			localcmd("quit\n");
+			localcmd_local("quit\n");
 		else
 			m_open();
 	}

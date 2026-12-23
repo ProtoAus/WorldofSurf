@@ -132,7 +132,7 @@ void() CT_Frame = {
     } else if (ct_frame == 19) {
         CT_Check(!mmm_job && !mgs_job && mgs_done && mmm_deps_due, "finished both jobs");
         if (!ct_failed) print("CAT_PASS\n");
-        localcmd("quit\n");
+        localcmd_local("quit\n");
     }
 };
 '''
