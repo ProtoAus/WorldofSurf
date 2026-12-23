@@ -25,11 +25,11 @@
 
 - The Red team is now a bright reddish orange instead of plain orange: its players, name, scores and chat lines.
 
-### P2647 Spray cans are earned by finishing a chapter
+### P2647 Spray cans and Beta House are earned by finishing a chapter
 
-- A Story or Events chapter's spray can now comes from a medal on every level of that chapter; bronze is enough. It used to come as soon as the chapter opened.
-- Cans you already have stay yours. The stick, the bat and Beta House are earned as before.
-- The Story page shows how many of a chapter's levels you have a medal on, next to its can.
+- A chapter's spray can, and Beta House in Story chapter 8, now comes from a medal on every level of that chapter; bronze is enough. It used to come as soon as the chapter opened.
+- What you already have stays yours. The stick and the bat still come with your first Story medal.
+- The Story page shows how many of a chapter's levels you have a medal on, next to its reward.
 
 ### P2646 Battle Surf and Bomb Surf: Red and Blue again
 

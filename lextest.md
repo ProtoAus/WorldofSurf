@@ -11658,5 +11658,5 @@ acceptance. Report the door/route and whether standing or ducked if it feels wro
 
 ## P2647 spray cans by finished chapter (23 Dec 2026, needs the client release for the menu text)
 
-- STORY: chapters 2-9 read like "Tier 2  /  Green can: medals on 3 of 5"; chapter 1 still "Stick and bat on first medal", chapter 8 "Beta House".
+- STORY: chapters 2-9 read like "Tier 2  /  Green can: medals on 3 of 5"; chapter 1 still "Stick and bat on first medal", chapter 8 "Beta House: medals on 0 of 5".
 - Inventory: hover a can you do not have: "Finish Story chapter 3".

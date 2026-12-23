@@ -1228,7 +1228,7 @@ void(vector pos, float w) Sty_Hero =
 };
 
 // Same fixed milestones as inventory.chapter_rewards. Red is the starter can.
-// A can needs a medal on every level its chapter offers (P2647); Beta House, the chapter open.
+// A can or Beta House needs a medal on every level its chapter offers (P2647).
 float(float L, float j) Sty_Reward =
 {
 	if (!strcmp(sty_lid[L], "story") && !j) return BASEBALL_BAT;     // P2629: surfd inventory.py STORY[1] is stick + bat, not Red (everyone's)
@@ -1280,9 +1280,13 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 		Unl_Icon(reward, [rp_x + m + 12, rp_y + 12], 36, Unl_Tint(reward, 0));
 		m += 34;
 		if (title != "") title = strcat(title, "  /  ");
-		if (reward == BETA_HOUSE) title = strcat(title, Unl_Name(reward));
-		else if (reward == BASEBALL_BAT) title = strcat(title, "Stick and bat on first medal");
-		else title = strcat(title, Unl_ColourName(reward), sprintf(" can: medals on %g of %g", done, need));
+		if (reward == BASEBALL_BAT) title = strcat(title, "Stick and bat on first medal");
+		else
+		{
+			if (reward == BETA_HOUSE) title = strcat(title, Unl_Name(reward));
+			else title = strcat(title, Unl_ColourName(reward), " can");
+			if (need) title = strcat(title, sprintf(": medals on %g of %g", done, need));
+		}
 	}
 	if (rightedge > rp_x + m + 48)
 		sui_text([rp_x + 20 + m, rp_y + 25], SZ_LABEL, ui_fit_text(title, rightedge - rp_x - m - 28, SZ_LABEL), COL_DIM, 1, 0);
