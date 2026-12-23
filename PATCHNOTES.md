@@ -21,6 +21,13 @@
 
 ## next
 
+### P2651 Battle Surf and Bomb Surf: a second map, votes and !maps
+
+- surf_greatriver_xdre4m joins surf_greatriver_xtreme_v4 in Battle Surf and Bomb Surf. Each plays for an hour, then the lobby changes over.
+- !rtv, !nominate, !nextmap and !timeleft work there like in the other lobbies, and the vote three minutes before the end can add another hour.
+- On xdre4m, F, swings and baseballs press the jail switches, and its grenade switches drop baseballs in Battle Surf.
+- !maps in these lobbies lists only the maps that play the mode.
+
 ### P2650 Ray tracing works in lobbies
 
 - Settings > Graphics > Ray tracing now works in every lobby and in replays you watch from one. It used to do nothing there and didn't say so.

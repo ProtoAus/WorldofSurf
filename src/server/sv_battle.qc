@@ -400,7 +400,7 @@ entity(entity owner, float st, vector org, vector vel) Battle_BallNew =
 void(entity maker) Battle_DispenseBall =
 {
 	if (!btl_on || btl_bomb || !maker || btl_nballs >= BTL_BALLS_CAP) return;
-	if (strcmp(maker.targetname, "deagle1") || strcmp(maker.tpl_maker, "temp1")) return;
+	if (strncmp(maker.targetname, "deagle", 6) || strncmp(maker.tpl_maker, "temp", 4)) return;    // P2651: xdre4m has six
 	Battle_BallNew(world, BTL_B_FLY, maker.origin, '0 0 0');
 };
 

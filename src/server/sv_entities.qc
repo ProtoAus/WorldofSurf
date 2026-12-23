@@ -7628,10 +7628,9 @@ void(entity p) SV_TriggerJumpEdge =
 
 // P2599: Greatriver's battle buttons all have OnPressed, including the ones
 // marked damage-only or touch-only. Leave normal surf and other maps alone.
-float() SV_GreatriverBattle =
-{
-	return Battle_BreaksOn() && !strcmp(mapname, "surf_greatriver_xtreme_v4");
-};
+// P2651: surf_greatriver_xdre4m is the same map's older sister, with the same jail, switches and grenade makers.
+float() SV_GreatriverMap = { return !strcmp(mapname, "surf_greatriver_xtreme_v4") || !strcmp(mapname, "surf_greatriver_xdre4m"); };
+float() SV_GreatriverBattle = { return Battle_BreaksOn() && SV_GreatriverMap(); };
 
 // P2562: the duct's prop hull can be the first thing hit at a jail switch.
 // Only a hit on an unwired prop gets this fallback, never a wall or door.
@@ -17062,9 +17061,10 @@ void() SV_OnEntityNoSpawnFunction =
 		return;
 	}
 	// P2604: keep Greatriver's named grenade for temp1, not the round's
-	// static pickups. Only the maker's copy dispenses a baseball.
+	// static pickups. Only the maker's copy dispenses a baseball. P2651: xdre4m
+	// has six, weapon and weapon2 to weapon6 for temp1 to temp6.
 	if (!strcmp(cn, "weapon_hegrenade"))
-	if (!strcmp(mapname, "surf_greatriver_xtreme_v4") && !strcmp(self.targetname, "weapon"))
+	if (SV_GreatriverMap() && !strncmp(self.targetname, "weapon", 6))
 	{
 		if (tpl_built)
 		{

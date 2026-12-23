@@ -49,6 +49,9 @@ float(string m, float mode) Maps_Kind =
 	return MM_OTHER;
 };
 
+// P2651: the Battle Surf and Bomb Surf lobbies keep to their mode: only the maps that play it, there.
+float(string m) Maps_Battle = { return !Lobby_Active() || !cvar("sv_battle") || Battle_MapPlays(m); };
+
 void() Maps_Build =
 {
 	local float i, v;
@@ -95,6 +98,7 @@ void() Maps_Build =
 		if (!v) v = Maps_Kind(m, 0);
 		if (v % 10 == MM_OTHER) if (v < 10) continue;   // no row and no known prefix: a test or game map
 		if (!strcmp(substring(m, -3, 3), "_gs")) continue; // GoldSrc builds run in their own lobbies' mode
+		if (!Maps_Battle(m)) continue;
 		hash_add(mm_have, m, 1, EV_FLOAT);
 		bufstr_add(mm_list, sprintf("%02.0f%g %s", v >= 10 ? floor(v / 10) : 99, v % 10, m), TRUE);
 		++mm_count;
@@ -182,6 +186,13 @@ void(entity p, float page, string filter) Maps_Ask =
 	p.mm_ask = strzone(strlen(filter) ? filter : "here"); p.mm_askpage = max(1, page);
 };
 
+// A whole name typed: the pick, or the menu searching for it. A battle lobby says why it won't.
+void(entity p, string m) Maps_Full =
+{
+	if (Maps_Have(m) || (!Maps_Battle(m) && Vote_MapFind(m) == "")) Maps_Go(p, m);
+	else stuffcmd(p, sprintf("map_menu open %s\n", m));      // the client asks back with a page
+};
+
 void() Maps_Frame =
 {
 	local entity p;
@@ -192,8 +203,7 @@ void() Maps_Frame =
 	if (strlen(p.mm_ask))
 	{
 		if (p.mm_askpage) Maps_Send(p, p.mm_askpage, p.mm_ask);
-		else if (Maps_Have(p.mm_ask)) Maps_Go(p, p.mm_ask);
-		else stuffcmd(p, sprintf("map_menu open %s\n", p.mm_ask));
+		else Maps_Full(p, p.mm_ask);
 		strunzone(p.mm_ask); p.mm_ask = "";
 	}
 };
@@ -212,7 +222,12 @@ void(entity p, string m) Maps_Go =
 	if (time < p.vote_cmdat) return;
 	p.vote_cmdat = time + 1;
 	if (mm_state != MM_READY || !Lobby_MapNameOK(m)) return;
-	if (!Maps_Have(m)) { Vote_Tell(p, "that map is not installed here"); return; }
+	if (!Maps_Have(m))
+	{
+		Vote_Tell(p, Maps_Battle(m) ? "that map is not installed here" : sprintf("%s doesn't play %s -- !maps lists the maps that do", m,
+			cvar("sv_battle") == 2 ? "Bomb Surf" : "Battle Surf"));
+		return;
+	}
 	if (!strcasecmp(m, mapname)) { Vote_Tell(p, sprintf("you are on %s already", mapname)); return; }
 	if (Tour_Owns()) { Vote_Tell(p, "maps are the tournament's until it ends"); return; }
 	Vote_Cvars();
@@ -264,7 +279,8 @@ float(entity p, string w, string tail) Maps_Say =
 			p.mm_ask = strzone(tail); p.mm_askpage = 0;    // Maps_Frame picks it when the list is in
 			return TRUE;
 		}
-		if (Maps_Have(tail)) { Maps_Go(p, tail); return TRUE; }
+		Maps_Full(p, tail);
+		return TRUE;
 	}
 	stuffcmd(p, sprintf("map_menu open %s\n", tail));      // the client asks back with a page
 	return TRUE;

@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2651 — xdre4m in Battle Surf and Bomb Surf (next lobby update; server only)
+
+- On Battle Surf #1 or Bomb Surf #1: `!nextmap` names the other greatriver, `!rtv` alone changes to it after 10 seconds, `!nominate xdre4m` counts, and with an hour up the vote opens 3 minutes before the end.
+- On xdre4m: do the two sides start in fair places, and do its jail doors, switches and grenade switches feel right with F, the bat and a baseball?
+
 ## P2650 — ray tracing in lobbies (next client release)
 
 - On any lobby with OpenGL: Settings > Graphics > Ray tracing On, then Extra. Do the ramps and floors reflect, and is it clear enough that it is made for recording?
