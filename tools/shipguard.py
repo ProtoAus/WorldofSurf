@@ -255,6 +255,9 @@ DENY_EXACT = {
                                  "not ours to redistribute.",
     "particles/sec": "Not a path: the unit in cl_emit.qc's env_spark budget line "
                      "(\"particles/sec\").",
+    "models/weapons/v_models/v_rocketlauncher_soldier.mdl": "P2644: TF2's rocket launcher look (RL_ViewModel), from the "
+                                       "player's own Team Fortress 2 (fs_rocket_tf2_mount). Not ours to redistribute.",
+    "models/weapons/w_models/w_rocket.mdl": "P2644: TF2's rocket (RL_MissileModel), mounted the same way.",
     "sound/weapons/explode3.wav": "P1435: HL2's explosion sound from the player's mounted Source "
                                   "content; Explode_Have probes it first. Not ours to redistribute.",
     "sound/weapons/debris1.wav": "P1435: CS:S's fallback explosion sound from the player's mounted "
