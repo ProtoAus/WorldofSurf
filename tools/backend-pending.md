@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 23 Dec 2026: PENDING — P2647 a chapter's spray can for a medal on every level of it (generation 6ca9769c STAGED CLOSED; Claude Code, kit FTESurf-private/worktrees/backend1223b-cc)
+
+`surfd/inventory.py` (`chapter_rewards`) and `surfd/surfd.py` (`_story_calc` adds `need` per chapter), 98b03da7 merged onto the live generation 47d1fbe7's own files. No schema, table, wire, reader or route change: `need` is not served. Any medal on every level the chapter offers earns its can, whatever the trophy gate says; a level without a map, without timing zones or without a decidable challenge is not asked for. Cans already granted stay; stick, bat and Beta House are earned as before. Note: Events 4 offers only one such level today, so that one medal earns its can until more of its maps are named and zoned. Until the swap the live service still gives a can when its chapter opens. Waits for Lex's Root install of the drop-in, then activation at 0 players. Rollback: code only, to 47d1fbe7; cans granted meanwhile stay. Check: `cd surfd && python3 -m unittest test_inventory` (38) and `python3 -m unittest test_story` (59).
+
 ## 22 Dec 2026: LIVE 23 Dec 02:26:30 UTC — P2641 rocket launcher gift, item 21 (generation 47d1fbe7; Claude Code, kit FTESurf-private/worktrees/backend1223-cc)
 
 OPEN at 0 players in 13.5 s, audit PASS. `account_arms` exists and is empty: nobody has been given the launcher yet (Admin > Accounts > Give). On the live database, every linked account's inventory reply without `rl=1` is byte-identical to a61387db's. a61387db stays OPEN as the rollback target and was rehearsed on a migrated copy; rollback is code only and keeps `account_arms`. Was pending:
