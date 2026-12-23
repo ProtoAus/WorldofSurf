@@ -559,6 +559,7 @@ void(entity e, float pitch, float grounded, float dt, float travel) RM_LivePose 
 		// The hands ride the step: down at each footfall (twice the hip's
 		// dip), across with the hips and into a landing.
 		e.rm_bob = [0, 0.9 * shift * (1 - air), -(1.2 + 1.3 * run) * swing * swing * (1 - air) - 3.5 * land * (1 - low)] * e.rm_swing_free;
+		e.rm_armswing = -swing * (1 - air) * (0.75 + 0.65 * run);
 	}
 	else e.rm_hold = 0;
 	hip_z -= 1.4 * e.rm_bat_stance;

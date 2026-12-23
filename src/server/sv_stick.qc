@@ -327,14 +327,15 @@ float(entity e, float tick) Stick_HistAt =
 void(string s) CSEv_sview_s =
 {
 	local float n, i, slot, tick, k;
-	n = min(STICK_VIEWS, floor(tokenize(s) / 2));
+	n = min(STICK_VIEWS + 1, floor(tokenize(s) / 2));
 	k = (num_for_edict(self) - 1) * STICK_VIEWS;
 	if (k < 0 || k >= QP_NET_SLOTS * STICK_VIEWS) return;
 	self.stick_vn = 0;
 	for (i = 0; i < n; i += 1)
 	{
 		slot = stof(argv(i * 2)); tick = stof(argv(i * 2 + 1));
-		if (slot < 1 || slot > QP_NET_SLOTS || slot != floor(slot) || !(tick >= 0 && tick < 65536)) continue;
+		if (!i && !slot) { self.bomb_seen = tick; self.bomb_seenat = time; if (cvar("developer") >= 2) print(sprintf("bomb: %s clicked at %.3f of it, heard %.3f\n", self.netname, tick, time)); continue; }      // Bomb Surf (sv_bomb.qc Bomb_Off)
+		if (slot < 1 || slot > QP_NET_SLOTS || slot != floor(slot) || !(tick >= 0 && tick < 65536) || self.stick_vn >= STICK_VIEWS) continue;
 		stick_vs[k + self.stick_vn] = slot;
 		stick_vt[k + self.stick_vn] = tick;
 		self.stick_vn += 1;
@@ -467,7 +468,7 @@ float(entity p, entity t) Stick_Touched =
 #define STICK_THINGS 256
 entity stick_thing[STICK_THINGS];
 float stick_nthings, stick_thingsat;
-#define STICK_NEAR 8
+#define STICK_NEAR 16
 entity stick_near[STICK_NEAR];
 float stick_nnear;
 void(entity p, vector chest, float reach) Stick_NearThings =
@@ -475,19 +476,23 @@ void(entity p, vector chest, float reach) Stick_NearThings =
 	local entity e;
 	local float i;
 	local vector c, d;
-	if (!stick_thingsat)
+	if (!stick_thingsat || time < stick_thingsat)       // or another map's
 	{
 		stick_thingsat = time;
+		stick_nthings = 0;
 		for (e = nextent(world); e && stick_nthings < STICK_THINGS; e = nextent(e))
 			if (e.vbsp_mv_kind == MVK_BUTTON || e.vbsp_brk) { stick_thing[stick_nthings] = e; stick_nthings += 1; }
-		if (cvar("developer") >= 2) print(sprintf("stick: %g buttons and breakables\n", stick_nthings));
+		if (PP_On())        // the props after, so many of them never crowd out a button
+			for (e = nextent(world); e && stick_nthings < STICK_THINGS; e = nextent(e))
+				if (e.vbsp_mv_kind != MVK_BUTTON && !e.vbsp_brk) if (PP_Is(e)) { stick_thing[stick_nthings] = e; stick_nthings += 1; }
+		if (cvar("developer") >= 2) print(sprintf("stick: %g buttons, breakables and props\n", stick_nthings));
 	}
 	stick_nnear = 0;
 	for (i = 0; i < stick_nthings && stick_nnear < STICK_NEAR; i += 1)
 	{
 		e = stick_thing[i];
 		if (wasfreed(e) || !e.modelindex) continue;
-		c = (e.absmin + e.absmax) * 0.5;
+		c = e.pp_state ? e.pp_x : (e.absmin + e.absmax) * 0.5;
 		d = c - chest;
 		if (vlen(d) > reach + vlen(e.absmax - e.absmin) * 0.5) continue;
 		stick_near[stick_nnear] = e; stick_nnear += 1;
@@ -528,7 +533,7 @@ void(entity p, vector at, vector n) Stick_WallCue =
 		if (to != p) if (!checkpvs(to.origin + to.view_ofs, p)) continue;
 		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
 		WriteByte(MSG_MULTICAST, STICK_EV_WALL);
-		WriteByte(MSG_MULTICAST, num_for_edict(p));
+		WriteByte(MSG_MULTICAST, (p.classname == "player") ? num_for_edict(p) : 0);     // 0: a knocked prop's landing (sv_props.qc)
 		WriteByte(MSG_MULTICAST, p.weapon);
 		WriteFloat(MSG_MULTICAST, at_x); WriteFloat(MSG_MULTICAST, at_y); WriteFloat(MSG_MULTICAST, at_z);
 		WriteByte(MSG_MULTICAST, Stick_NormalZ(n));
@@ -542,8 +547,8 @@ void(entity p, entity t, vector at) Stick_TouchThing;
 void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouch =
 {
 	local entity t, e;
-	local vector at, n, mn, mx, r;
-	local float i, f, u, reach;
+	local vector at, n, mn, mx, r, a;
+	local float i, f, u, reach, props;
 	if (!Stick_Clear(p, chest, grip)) return;
 	tracebox(grip, '-1 -1 -1', '1 1 1', grip + dir * len, MOVE_NOMONSTERS | 512 /* MOVE_HITPROPS */, p);
 	if (trace_startsolid || trace_allsolid) return;
@@ -560,7 +565,7 @@ void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouc
 				if (cvar("developer") >= 2) print(sprintf("stick: %g touched the world at %v\n", num_for_edict(p), at));
 			}
 		}
-		else if (!Stick_Touched(p, t))
+		else if (!PP_On() || !PP_Is(t)) if (!Stick_Touched(p, t))      // a prop: with the listed things below
 		{
 			Stick_WallCue(p, at, n);
 			Stick_TouchThing(p, t, at);
@@ -570,9 +575,24 @@ void(entity p, vector chest, vector grip, vector dir, float len) Stick_WorldTouc
 	reach = Stick_Reach(p.weapon, len, len + STICK_HAND) + 2;
 	r = [reach, reach, reach];
 	len *= max(f, 0.05);
+	props = (PP_On() && !FS_RunProtected(p.run_t_state, p.run_t_flags));
 	for (i = 0; i < stick_nnear; i += 1)
 	{
 		e = stick_near[i];
+		if (props) if (PP_Is(e))
+		{	// Lex 23 Dec: knocked the way the shaft moves, as a body is (Stick_Sample), harder the farther out
+			PP_Frame3(e);
+			a = PP_Local(e, grip - e.pp_x);
+			u = Stick_SegBox(a, a + PP_Local(e, dir * len), -e.pp_half - r, e.pp_half + r);
+			if (u < 0) continue;
+			if (Stick_Touched(p, e)) continue;
+			at = grip + dir * (len * u);
+			n = normalize(crossproduct(dir, '0 0 1')) * (p.stick_alt ? 1 : -1);        // the shaft's way (right on a right click)
+			Stick_WallCue(p, at, -n);
+			u = 58 * sqrt(len * u + STICK_HAND);
+			PP_Hit(e, at, normalize(n + [dir_x, dir_y, 0] * 0.32) * u + [0, 0, u * 0.59]);
+			continue;
+		}
 		if (e.vbsp_mv_kind != MVK_BUTTON && e.vbsp_brk != 2) continue;
 		mn = e.absmin - r; mx = e.absmax + r;
 		u = Stick_SegBox(grip, grip + dir * len, mn, mx);
@@ -661,9 +681,23 @@ void(entity p, vector chest, vector look, float age, float f) Stick_Sample =
 		num_for_edict(p), num_for_edict(victim), age, angle_y, best, speed, push));
 };
 
+// Battle_CommandFrame's, per command: a new press asks for a swing, now or when its cooldown (on the command clock) ends.
+void(entity p) Stick_Press =
+{
+	local float held, fresh;
+	held = (p.button0 ? 1 : 0) + (p.button3 ? 4 : 0);
+	p.stick_used = p.stick_used & held;
+	if (!Stick_IsWeapon(p.weapon) || (btl_on && p.btl_dizzy > time)) { p.stick_used = held; p.stick_want = 0; return; }
+	fresh = held - p.stick_used;
+	if (!fresh || p.stick_want) return;
+	if (p.run_movetick < p.stick_ntick) if (p.stick_ntick - p.run_movetick < 200) return;     // farther: a load moved the clock
+	p.stick_want = (fresh & 1) ? 1 : 4;
+	p.stick_wantat = time;
+};
+
 vector(entity p) Stick_Chest = { return p.origin + [0, 0, p.maxs_z - 17]; };
 
-// P2495 hitboxes: the server's own sweep, for players who asked (userinfo _hitboxes 1, cl_hitbox.qc).
+// P2495 hitboxes: the server's own sweep, for players who asked (userinfo _hitboxes, cl_hitbox.qc).
 float hb_any, hb_anyat;
 .float hb_wants;
 float() HB_Any =
@@ -678,7 +712,7 @@ float() HB_Any =
 		p = edict_num(i);
 		if (!p) continue;               // past the last entity on a small local game
 		p.hb_wants = FALSE;
-		if (clienttype(p) == CLIENTTYPE_REAL) p.hb_wants = !strcmp(infokey(p, "_hitboxes"), "1");
+		if (clienttype(p) == CLIENTTYPE_REAL) p.hb_wants = stof(infokey(p, "_hitboxes"));
 		if (p.hb_wants) hb_any = TRUE;
 	}
 	return hb_any;
@@ -712,15 +746,36 @@ void(entity p, vector grip, vector tip, float hit, vector at) HB_Sweep =
 	msg_entity = oldmsg;
 };
 
-// The shaft at a swing's age, worked out as Stick_Sample does.
-void(entity p, vector chest, vector look, float age) HB_SweepAt =
+// Lex 23 Dec ("the hitboxes display shows massive gaps"): the frame's inputs, not one line of it. The client works
+// Stick_Sample's own shafts out of them, from t0 to t1 (steps of them), so its drawing is the volume tested.
+void(entity p, vector chest, vector delta, vector look, vector turn, vector span, float steps) HB_Step =
 {
-	local vector grip, angle, body;
-	angle = Stick_Frame(p.weapon, age, p.stick_alt, look_x, grip, body);
-	makevectors([0, look_y, 0]);
-	grip = chest + v_forward * grip_x - v_right * grip_y + v_up * grip_z;
-	makevectors([angle_x, look_y + angle_y, 0]);
-	HB_Sweep(p, grip, grip + v_forward * (Stick_Length(p.weapon) - STICK_HAND), FALSE, grip);
+	local entity to, oldmsg;
+	local float i;
+	local vector d;
+	oldmsg = msg_entity;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+	{
+		to = edict_num(i);
+		if (!HB_Wants(to)) continue;
+		if (to.hb_wants < 2) continue;
+		d = to.origin - chest;
+		if (to != p) if (d * d > 1500 * 1500) continue;
+		WriteByte(MSG_MULTICAST, SVC_CGAMEPACKET);
+		WriteByte(MSG_MULTICAST, HB_EV_STEP);
+		WriteByte(MSG_MULTICAST, num_for_edict(p));
+		WriteByte(MSG_MULTICAST, p.weapon + (p.stick_alt ? 128 : 0));
+		WriteByte(MSG_MULTICAST, p.vbsp_shots % 256);
+		WriteByte(MSG_MULTICAST, steps);
+		WriteFloat(MSG_MULTICAST, chest_x); WriteFloat(MSG_MULTICAST, chest_y); WriteFloat(MSG_MULTICAST, chest_z);
+		WriteFloat(MSG_MULTICAST, delta_x); WriteFloat(MSG_MULTICAST, delta_y); WriteFloat(MSG_MULTICAST, delta_z);
+		WriteFloat(MSG_MULTICAST, look_x); WriteFloat(MSG_MULTICAST, look_y);
+		WriteFloat(MSG_MULTICAST, turn_x); WriteFloat(MSG_MULTICAST, turn_y);
+		WriteFloat(MSG_MULTICAST, span_x); WriteFloat(MSG_MULTICAST, span_y);
+		msg_entity = to;
+		multicast(chest, 9);     // MULTICAST_ONE_NOSPECS
+	}
+	msg_entity = oldmsg;
 };
 
 // Resample the drive in order, even if the server ran several ticks between
@@ -764,11 +819,13 @@ void(entity p) Stick_Step =
 			t = start + (end - start) * (i / steps);
 			f = (t - p.stick_sample) / (age - p.stick_sample);
 			Stick_Sample(p, p.stick_prev + delta * f, p.stick_look + turn * f, t, f);
+			end = p.stick_drive ? end : t;       // a hit ends it here (HB_Step)
 		}
-		if (p.stick_drive) if (HB_Any())
-		{	// P2495: every frame of the contact phase, targets near or not, where the last sample was (a hit sent its own)
-			f = (end - p.stick_sample) / (age - p.stick_sample);
-			HB_SweepAt(p, p.stick_prev + delta * f, p.stick_look + turn * f, end);
+		if (HB_Any())
+		{	// P2495: every frame of the contact phase, targets near or not: the body and look at its first and last sample
+			f = (start - p.stick_sample) / (age - p.stick_sample);
+			t = (end - start) / (age - p.stick_sample);
+			HB_Step(p, p.stick_prev + delta * f, delta * t, p.stick_look + turn * f, turn * t, [start, end, 0], min(i - 1, steps));
 		}
 		if (age >= STICK_WINDUP + STICK_DRIVE) p.stick_drive = 0;
 	}
@@ -817,6 +874,8 @@ void() Stick_Advance =
 	}
 };
 
+// Lex 23 Dec: one swing a press (held, the client's repeats and the server's drifted apart: a second whoosh, a swing
+// restarted early). cl_weapon.qc WP_SwingInputFrame keeps the same latch: a press counts until its button comes up.
 void(entity p) SV_StickFrame =
 {
 	if (!Stick_Allowed(p))
@@ -824,17 +883,22 @@ void(entity p) SV_StickFrame =
 		p.stick_drive = p.weapon = p.weaponframe = p.vbsp_weaponmode = 0;
 		return;
 	}
-	if (!p.button0 && !p.button3) p.btl_armup = FALSE;
 	if (Battle_StickFrame(p)) return;   // P2467: right click tosses a ball
-	if (time < p.vbsp_nextshot || (!p.button0 && !p.button3) || p.btl_armup) return;     // cl_weapon.qc wp_armup
+	if (!p.stick_want) return;
+	if (p.stick_view || !Stick_Ready(p)) { if (!p.button0 && !p.button3) p.stick_want = 0; return; }
+	if (time - p.stick_wantat > 0.25) if (!p.button0 && !p.button3) { p.stick_want = 0; return; }
+	if (time < p.vbsp_nextshot) return;
 	if (btl_bomb) if (time < p.bomb_cool) return;     // Lex 23 Dec: a miss's recovery bar holds the bat (cl_weapon.qc)
-	if (p.stick_view || !Stick_Ready(p)) return;
-	p.vbsp_nextshot = time + STICK_SWING;
+	// The next press may swing STICK_SWING of the player's own commands on, less two frames' slack (Stick_Press). By
+	// arrival only the contact phase must be over: jitter bunches packets, and time refused clicks the client had drawn.
+	p.vbsp_nextshot = time + STICK_WINDUP + STICK_DRIVE + 0.04;
+	p.stick_ntick = p.run_movetick + (STICK_SWING - 0.03) / bound(0.005, cvar("pm_ticrate"), 0.05);
 	p.vbsp_weaponmode = FALSE;
 	p.vbsp_shots += 1;
 	stick_active_until = time + STICK_SWING;
 	p.stick_drive = p.weapon;
-	p.stick_alt = p.button3;
+	p.stick_alt = (p.stick_want == 4);
+	Stick_Spend(p, 1 | 4);
 	if (btl_on) Battle_Swung(p);       // P2467: a swing at a tossed ball
 	p.stick_start = time;
 	p.stick_warps = p.btl_warps;

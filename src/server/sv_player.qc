@@ -1048,6 +1048,7 @@ float(entity p, float w) SV_StickOwned =
 	return (p.inv_stick_until > time);
 };
 
+#include "sv_props.qc"          // the props a swing knocks about
 #include "sv_stick.qc"
 #include "sv_battle.qc"         // P2467: Battle Surf, after the swing it shares
 #include "sv_bomb.qc"           // P2486: Bomb Surf, on Battle Surf's rounds

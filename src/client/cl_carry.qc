@@ -153,6 +153,8 @@ float(float t, float peak) RM_Pulse =
 
 // Called before the seat and spine solve; both arms use that same sample
 // after the shoulders have moved. No carry-over from another held prop.
+.float rm_rest;          // how far the bat lies on the shoulder, one-handed
+.float rm_ballhold;
 void(entity e, float pitch) RM_SwingPose =
 {
 	local float age, turn, load, m, cross;
@@ -165,6 +167,18 @@ void(entity e, float pitch) RM_SwingPose =
 	// P2464: with the right glove on the ramp, carry it on the left shoulder
 	// until the swing leaves and from its follow-through. The contact window
 	// keeps the shared pose that the server sweeps.
+	// Lex 23 Dec ("rest the bat more on his neck area, with his elbow slightly lower"): with the other hand on a ball or
+	// a ramp the shaft lies over the shoulder against the neck, its weight on the body, the elbow down (RM_SwingGrip)
+	m = (e.rm_held == FS_WEAPON_ADMINSTICK) ? 0 : max(RM_Ease(e.rm_ballhold), max(0, e.rm_hold));
+	if (age > 0 && age < STICK_SWING) m *= max(RM_Ease(1 - age / 0.09), RM_Ease((age - 0.5) / 0.22));
+	e.rm_rest = m;
+	if (m > 0)
+	{
+		angle_y -= 360 * floor(angle_y / 360);
+		angle += ([-41, 166, 0] - angle) * m;
+		handle += ([9, -10.5, -3] - handle) * m;
+		load *= 1 - m;
+	}
 	m = max(0, -e.rm_hold);
 	if (age > 0 && age < STICK_SWING) m *= max(RM_Ease(1 - age / 0.05), RM_Ease((age - 0.47) / 0.25));
 	if (m > 0)
@@ -182,9 +196,9 @@ void(entity e, float pitch) RM_SwingPose =
 			// in front of the helmet (the same path as the shoulder switch).
 			cross = sin(3.141593 * m) * bound(0, (12 - handle_y) / 24, 1);
 			angle_y -= 360 * floor(angle_y / 360);
-			angle += ([-58, 160, 0] - angle) * m;
+			angle += ([-41, 194, 0] - angle) * m;
 			angle_x += (-84 - angle_x) * cross;
-			handle += ([5, 12, 3] - handle) * m + [9 * cross, 0, 0];
+			handle += ([9, 10.5, -3] - handle) * m + [9 * cross, 0, 0];
 			turn += (24 - turn) * m;
 			load *= 1 - m;
 		}
@@ -205,11 +219,11 @@ void(entity e, float pitch) RM_SwingPose =
 	e.rm_swing_load = load;
 };
 
-// P2464: the barrel's weight. A damped spring (3 Hz) on a point 30 units up
-// the shaft, kept relative to the body so speed costs nothing but a change
-// of speed (a jump, a landing, a stop) swings it, as does turning and the
-// step bounce. Returns the shaft in body axes, at most 14 degrees off.
-.vector rm_lagtip, rm_lagvel, rm_lagorg, rm_lagbody, rm_shaft;
+// P2464: the barrel's weight. A damped spring on a point 30 units up the shaft, kept relative to the body so speed costs
+// nothing but a change of speed (a jump, a landing, a stop) swings it, as does turning and the step bounce. Returns the
+// shaft in body axes. Lex 23 Dec (it flickered past 3000 units a second): 64 units a frame is a fast body at 50 fps, not a
+// teleport; a body's own speed is read, not its drawn steps'; stiffer (4.2 Hz), and eased toward its limit (WP_Soft).
+.vector rm_lagtip, rm_lagvel, rm_lagorg, rm_lagbody, rm_lagshown, rm_shaft;
 .float rm_lagat;
 vector(entity e, vector grip, vector axis) RM_SwingLag =
 {
@@ -222,40 +236,43 @@ vector(entity e, vector grip, vector axis) RM_SwingLag =
 	aim = f * axis_x + l * axis_y + u * axis_z;
 	base = (f * grip_x + l * grip_y + u * grip_z) * e.scale;
 	tip = base + aim * 30;
-	if (dt <= 0 || dt > 0.1 || vlen(e.origin - e.rm_lagorg) > 64 || vlen(e.rm_lagtip - tip) > 24)
+	if (e == qp_self) vel = pmove_vel;
+	else if (e.pb_rfl & PC_SPEC) vel = e.pb_rvel;
+	else vel = (dt > 0.001) ? e.rm_lagbody + ((e.origin - e.rm_lagorg) * (1 / dt) - e.rm_lagbody) * min(1, dt / 0.06) : e.rm_lagbody;
+	if (dt <= 0 || dt > 0.1 || vlen(e.origin - e.rm_lagorg) > 64 + vlen(vel) * dt * 2)
 	{
 		e.rm_lagtip = tip;
-		e.rm_lagvel = e.rm_lagbody = '0 0 0';
+		e.rm_lagvel = '0 0 0';
+		e.rm_lagbody = vel;
 	}
 	else
 	{
-		// Smooth the body's speed first: a remote body's interpolated
-		// origin steps between packets.
-		vel = e.rm_lagbody + ((e.origin - e.rm_lagorg) / dt - e.rm_lagbody) * (1 - pow(2.7182818, -dt / 0.05));
-		dir = e.rm_lagbody - vel;
-		if (vlen(dir) > 120) dir = normalize(dir) * 120;
-		e.rm_lagbody = vel;
-		e.rm_lagvel += dir;
+		e.rm_lagvel -= WP_Push(vel, e.rm_lagbody, 0.05) * dt;
+		e.rm_lagbody += (vel - e.rm_lagbody) * (1 - pow(2.7182818, -dt / 0.05));
+		dir = e.rm_lagtip - tip;
+		if (vlen(dir) > 45) e.rm_lagtip = tip + normalize(dir) * 45;
 		// Semi-implicit steps short enough to stay stable at 10 fps.
-		for (step = ceil(dt / 0.02); step > 0; step -= 1)
+		for (step = ceil(dt / 0.01); step > 0; step -= 1)
 		{
-			e.rm_lagvel += ((tip - e.rm_lagtip) * 361 - e.rm_lagvel * 12) * (dt / ceil(dt / 0.02));
-			e.rm_lagtip += e.rm_lagvel * (dt / ceil(dt / 0.02));
+			e.rm_lagvel += ((tip - e.rm_lagtip) * 700 - e.rm_lagvel * 21) * (dt / ceil(dt / 0.01));
+			e.rm_lagtip += e.rm_lagvel * (dt / ceil(dt / 0.01));
 		}
 		e.rm_lagtip = tip + (e.rm_lagtip - tip) * free;
 		e.rm_lagvel *= free;
 	}
 	e.rm_lagat = cltime;
 	e.rm_lagorg = e.origin;
-	dir = normalize(e.rm_lagtip - base);
-	if (dir * aim < 0.97) dir = aim * 0.97 + normalize(dir - aim * (dir * aim)) * 0.2425;
+	// Against the neck it hardly moves: the shoulder carries it
+	dir = WP_Soft((e.rm_lagtip - tip) * 0.0333, 0.42);
+	e.rm_lagshown = [dir * f, dir * l, dir * u];
+	dir = normalize(aim + dir * (1 - 0.65 * e.rm_rest));
 	return [dir * f, dir * l, dir * u];
 };
 
 // Both wrists aim at the same rigid handle, not at independent points on
 // the chest. Hand geometry extends down its local -Z beyond the wrist.
 // Place the centre of each glove on the handle, thumbs along the shaft.
-.float rm_ballhold;
+.vector rm_ballpos;
 void(entity e) RM_SwingGrip =
 {
 	local vector a, b, grip, right, left, axis, side, up, ra, la, d, pole, reach, palm;
@@ -298,11 +315,11 @@ void(entity e) RM_SwingGrip =
 		if (d * d > reach_y * reach_y) grip += normalize(d) * reach_y - d;
 		else break;
 	}
-	pole = [-0.42, -1, (lance ? -1 : -0.65 + 0.75 * load)];
+	pole = [-0.42, -1 + 0.35 * e.rm_rest, (lance ? -1 : -0.65 + 0.75 * load - 1.1 * e.rm_rest)];
 	// The glove that keeps the stick goes first; the drawn shaft follows it.
 	if (hold < 0)
 	{
-		RM_Limb(skel, rm_arm, qp_chest, 11, grip + left, [-0.42, 1, (lance ? -1 : -0.6)]);
+		RM_Limb(skel, rm_arm, qp_chest, 11, grip + left, [-0.42, 1, (lance ? -1 : -0.6 + 1.1 * hold)]);
 		RM_Rotate(skel, rm_arm + 2, rm_arm + 1, axis, la);
 		grip = skel_get_boneabs(skel, rm_arm + 2) - left;
 		RM_Limb(skel, rm_arm + 3, qp_chest, 11, grip + right, pole);
@@ -320,16 +337,25 @@ void(entity e) RM_SwingGrip =
 	e.rm_point = e.rm_swing_angles + [0, e.angles_y, 0];
 	e.rm_support = TRUE;
 	// Lex 23 Dec ("hold the ball and bat, one in each hand ... a little upwards toss"): with a ball, the left hand leaves
-	// the bat and holds it in front at the belt (cl_battle.qc Battle_BodyFx draws it there), flicking up as it is tossed
+	// the bat and holds it out in front of the chest (cl_battle.qc Battle_BodyFx draws it there); Battle_HandLift throws it
+	// up and fetches the next from the hip. It swings against the legs and sways with the bat's spring ("very stationary
+	// robot like").
 	s1 = Battle_OwnerSlot1(e);
 	want = 0;
 	if (btl_on) if (!lance) if (hold >= 0) if (s1 >= 1 && s1 <= QP_NET_SLOTS) if (Battle_DizzyLeft(s1 - 1) <= 0) if (e.btl_sit < 0.01)
-		if (Battle_BallsOf(s1 - 1) >= 1 || btl_tossage[s1] >= 0) want = 1;
+		if (Battle_BallsOf(s1 - 1) >= 1 || (Battle_HandAge(s1) >= 0 && Battle_HandAge(s1) < 0.4)) want = 1;
 	e.rm_ballhold = bound(0, e.rm_ballhold + bound(-frametime * 5, want - e.rm_ballhold, frametime * 5), 1);
 	if (e.rm_ballhold > 0.01)
 	{
-		load = Battle_TossLift(btl_tossage[s1]);
-		d = [10 + 2 * load, 9 - 2.5 * load, 3 + 17 * load] * (1 / e.scale);
+		load = Battle_HandLift(Battle_HandAge(s1));
+		d = '12 8.5 10.5';
+		if (load > 0) d += ('15 5 23' - d) * load;
+		else d += ('-1.5 12.5 -9' - d) * -load;
+		i = 1 - fabs(load);
+		d += [3.2 * e.rm_armswing * i, 0, 0] + e.rm_bob * 0.8 + e.rm_lagshown * (9 * i);
+		if (e.rm_ballhold < 0.1 || cvar("battle_test_hand")) e.rm_ballpos = d;
+		else e.rm_ballpos += (d - e.rm_ballpos) * (1 - pow(2.7182818, -frametime * 26));
+		d = e.rm_ballpos * (1 / e.scale);
 		palm = skel_get_boneabs(skel, rm_arm + 2);
 		d = palm + (d - palm) * RM_Ease(e.rm_ballhold);
 		RM_Limb(skel, rm_arm, qp_chest, 11, d, [-0.42, 1, -0.6]);

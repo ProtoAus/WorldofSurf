@@ -55,6 +55,7 @@ void() Battle_Init =
 	registercommand("battle_ragtest");
 	registercommand("battle_skytest");
 	registercvar("battle_test_whack", "0");     // P2498 tests: Battle_TestInput
+	registercvar("battle_test_hand", "0");      // tests: Battle_HandAge
 	registercvar("battle_test_whack_ofs", "0");     // P2545 tests: that many seconds off the sweet spot
 	registercvar("cl_baseball_style", "0", CVAR_ARCHIVE);   // P2507: 0 a 3D ball, 1 a flat cartoon one
 	precache_sound("ftesurf/board_bell.wav");
@@ -758,13 +759,14 @@ float(vector c, float r, float spin, float fp) Battle_BallModel =
 	return TRUE;
 };
 
-void(vector c, float r, float spin, float a, float fp = FALSE) Battle_DrawBall =
+// glow: a ball in the air (tossed, hit, dropped); one in a hand or at rest has none (Lex 23 Dec)
+void(vector c, float r, float spin, float a, float fp, float glow) Battle_DrawBall =
 {
 	local float fl;
 	fl = DRAWFLAG_TWOSIDED | (fp ? DRAWFLAG_VIEWMODEL : 0);
 	if (!fp) if (btl_cballn < BTL_RFL) { btl_cball[btl_cballn] = c; btl_cballn += 1; }     // P2514: for the replay
 	r *= 1.44;      // P2524 (Lex): a fifth bigger, to be seen; and again 23 Dec (BTL_BALL_DRAW)
-	if (!fp) Bomb_Glow(c, r * 2.6, '0.2 0.2 0.2');     // Lex 23 Dec: a subtle white glow
+	if (glow) Bomb_Glow(c, r * 2.6, '0.2 0.2 0.2');     // Lex 23 Dec: a subtle white glow
 	if (a >= 1) if (Battle_BallModel(c, r, spin, fp)) return;
 	if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, spin, a, fl);
 	else Battle_DrawBall3D(c, r, spin, a, fl);
@@ -901,12 +903,10 @@ void(entity b, vector c) Battle_DrawRestBall =
 			b.effects = EF_FULLBRIGHT | EF_NOSHADOW;                            // P2524: near fullbright
 			b.scale = BTL_BALL_DRAW / 3.12;                                     // tools/baseball_model.py's 3.12
 		}
-		if (dist < 800) Bomb_Glow(c, BTL_BALL_DRAW * 2.4, '0.14 0.14 0.14');
 		addentity(b);
 		return;
 	}
 	r = BTL_BALL_DRAW;
-	if (dist < 800) Bomb_Glow(c, r * 2.4, '0.14 0.14 0.14');     // Lex 23 Dec: a subtle white glow, near ones only (95 on greatriver)
 	if (dist < 450)
 	{
 		if (cvar("cl_baseball_style") == 1) Battle_DrawBallFlat(c, r, 0, 1, DRAWFLAG_TWOSIDED);
@@ -997,19 +997,70 @@ void(entity s) Battle_DrawStickP =
 // Lex 23 Dec: your left hand holds a ball in first person (a ball shown, or the toss that just left it); else on the bat.
 float() Battle_HandBall =
 {
-	local float n;
+	local float n, k;
 	n = player_localnum;
 	if (!btl_on || Spec_Active() || hud_external_view || !Battle_TeamOf(n) || Battle_OutOf(n) || Battle_DizzyLeft(n) > 0) return FALSE;
 	if (!cvar("cl_viewweapon") || !Stick_IsWeapon(getstatf(STAT_ACTIVEWEAPON)) || getstatf(STAT_ACTIVEWEAPON) == FS_WEAPON_ADMINSTICK) return FALSE;
-	if (btl_ltoss) if (time - btl_ltoss < 0.3) return TRUE;
-	return (Battle_BallsShown() >= 1 && !btl_tossup[n + 1]);
+	if (Battle_BallsShown() >= 1) return TRUE;
+	k = Battle_HandAge(n + 1);              // the last one's toss: back to the bat from the hip
+	return (k >= 0 && k < 0.4);
+};
+
+// The first-person ball hand (cl_weapon.qc WP_Stick draws it): btl_hc its middle, btl_hfw along the fingers, btl_hh to the
+// wrist. At the lower left, up as a toss leaves it, down off the screen to the hip and back with the next ball. Smoothed
+// over a toss that starts before the last one's hand is home.
+vector btl_hview;
+float btl_hviewat;
+void(float left) Battle_HandPose =
+{
+	local float k, dt;
+	local vector p, f, r, u;
+	k = Battle_HandLift(Battle_HandAge(player_localnum + 1));
+	p = '18 -9.5 -10.6';
+	if (k > 0) p += ('19.5 -7.5 -4.4' - p) * k;
+	else p += ('11 -12 -27' - p) * -k;
+	dt = cltime - btl_hviewat;
+	btl_hviewat = cltime;
+	if (dt < 0 || dt > 0.25 || cvar("battle_test_hand")) btl_hview = p;
+	else btl_hview += (p - btl_hview) * (1 - pow(2.7182818, -dt * 32));
+	p = btl_hview + [wp_hsway_x, wp_hsway_y, -wp_hsway_z];
+	makevectors(getproperty(VF_ANGLES));
+	f = v_forward; r = left ? -v_right : v_right; u = v_up;     // P2652: the bat is in the left hand
+	btl_hc = getproperty(VF_ORIGIN) + f * p_x + r * p_y + u * p_z;
+	btl_hfw = normalize(r + f * 0.3);
+	btl_hh = normalize(-u - r * 0.25 - f * 0.45);
+};
+// On the palm, not in it (Lex 23 Dec): a ball's radius and a fist's over the fist's middle.
+vector() Battle_PalmBall =
+{
+	local vector u;
+	makevectors(getproperty(VF_ANGLES));
+	u = v_up;
+	return btl_hc + u * (qp_ragman ? 2.7 : 2.3) + v_forward * 0.5;
+};
+// A toss: out of the hand that threw it (yours in first person, a body's palm otherwise) onto its path.
+void(vector at, float slot1, float age) Battle_DrawToss =
+{
+	local float k, mine;
+	local vector from;
+	from = at;
+	k = Battle_Ease(age / BTL_HAND_LEAVE);
+	mine = (slot1 == player_localnum + 1 && !hud_external_view && !Spec_Active());
+	if (k < 1)
+	{
+		if (mine && wp_lhand > 0.5 && btl_hviewat == cltime) from = Battle_PalmBall();
+		else if (!mine && btl_handwt[slot1] == cltime) from = btl_handw[slot1];
+		else k = 1;
+	}
+	if (k < 1) at = from + (at - from) * k;
+	Battle_DrawBall(at, mine ? 1.25 + 1.35 * k : 2.6, age * 900, 1, mine && k < 0.5, TRUE);
 };
 
 void() Battle_Draw3D =
 {
 	local entity b;
-	local vector o, f, r, u, ang;
-	local float spin, n, bsd, k;
+	local vector o;
+	local float spin, bsd;
 	if (!btl_on) return;
 	Bomb_Draw3D();
 	btl_eye = getproperty(VF_ORIGIN);
@@ -1030,7 +1081,8 @@ void() Battle_Draw3D =
 		if (b.btl_bown == player_localnum + 1) if (b.btl_bst == 1 || (b.btl_bst == 2 && btl_pw)) if (btl_ltoss || btl_pw || btl_ld) continue;   // P2498: yours is drawn from your clicks
 		spin = (b.btl_bst == 3) ? 0 : (time - b.btl_brx + b.btl_bage) * 900;
 		o = Battle_BallPos(b);
-		Battle_DrawBall(o, 2.6, spin, 1);
+		if (b.btl_bst == 1) Battle_DrawToss(o, b.btl_bown, time - b.btl_brx + b.btl_bage);
+		else Battle_DrawBall(o, 2.6, spin, 1, FALSE, TRUE);
 		if (b.btl_bst == 2) Battle_DrawTrail(o, b.btl_bvel - '0 0 640' * (bound(0, time - b.btl_brx, 0.25) + b.btl_blead));   // P2524
 		if (b.btl_bst == 2) if (b.btl_bfire > 0) Battle_DrawFire(o, b.btl_bvel - '0 0 640' * (bound(0, time - b.btl_brx, 0.25) + b.btl_blead), b.btl_bfire);     // P2563
 		if (b.btl_bst == 2) if (b.btl_blead > 0) if (b.btl_bown == player_localnum + 1)
@@ -1041,27 +1093,13 @@ void() Battle_Draw3D =
 		}
 	}
 	Battle_LocalTossStep();
-	if (btl_ltoss) Battle_DrawBall(Battle_LocalToss(time - btl_ltoss), 2.6, (time - btl_ltoss) * 900, 1);
-	if (btl_ld) Battle_DrawBall(Battle_LdPos(), 2.6, (time - btl_ldat) * 900, 1);
-	if (btl_pw) { o = Battle_PwPos(); Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1); Battle_DrawTrail(o, btl_pwvel - '0 0 640' * (time - btl_pwat)); }
+	if (btl_ltoss) Battle_DrawToss(Battle_LocalToss(time - btl_ltoss), player_localnum + 1, time - btl_ltoss);
+	if (btl_ld) Battle_DrawBall(Battle_LdPos(), 2.6, (time - btl_ldat) * 900, 1, FALSE, TRUE);
+	if (btl_pw) { o = Battle_PwPos(); Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1, FALSE, TRUE); Battle_DrawTrail(o, btl_pwvel - '0 0 640' * (time - btl_pwat)); }
 	if (btl_pw) if (btl_pwfire > 0) Battle_DrawFire(Battle_PwPos(), btl_pwvel - '0 0 640' * (time - btl_pwat), btl_pwfire);     // P2563
 	if (btl_pw) { Battle_BallBounces(btl_pwfrom, btl_pwvel, btl_pwsndt, time - btl_pwat); btl_pwsndt = time - btl_pwat; }     // P2553: your shown whack's
-	if (!Battle_HandBall()) return;
-	n = player_localnum;
-	o = getproperty(VF_ORIGIN);
-	ang = getproperty(VF_ANGLES);
-	makevectors(ang);
-	f = v_forward; r = v_right; u = v_up;
-	// Lex 23 Dec: the left glove holds it, and flicks up as a toss leaves it (cl_weapon.qc Stick_Glove)
-	k = Battle_TossLift(btl_ltoss ? time - btl_ltoss : -1);
-	if (cvar("cl_viewweapon_left")) r = r * -1;     // P2652: the bat is in the left hand
-	o = o + f * 18 - r * 9 - u * (8.5 - 4.5 * k);
-	if (Battle_BallsShown() >= 1 && !btl_tossup[n + 1]) Battle_DrawBall(o, 1.25, 0, 1, TRUE);
-	wp_stickflags = DRAWFLAG_VIEWMODEL;
-	ang = normalize(-u - r * 0.25 - f * 0.45);
-	if (qp_ragman) o += ang * 1.4;     // P2652: the robot's fist is deeper than the glove: the ball sits in it
-	Stick_Hand(!cvar("cl_viewweapon_left"), o + ang * 1.3, r + f * 0.3, ang);
-	wp_stickflags = 0;
+	if (!Battle_HandBall() || Battle_BallsShown() < 1 || !Battle_HandHas(player_localnum + 1) || wp_lhand < 0.5) return;
+	Battle_DrawBall(Battle_PalmBall(), 1.25, 0, 1, TRUE, FALSE);
 };
 
 // ---- dizzy bodies -----------------------------------------------------------------------------------
@@ -1218,9 +1256,11 @@ void(entity e, float slot0) Battle_BodyFx =
 			Battle_DrawBird(p, tang, up, sin(cltime * 22 + i * 1.7), col);
 		}
 	}
-	if (!qp_ragman || !e.skeletonindex || dz > 0 || Battle_BallsOf(slot0) < 1 || btl_tossup[slot0 + 1]) return;
-	p = QP_Tag(e, rm_arm + 2);
-	Battle_DrawBall(p + v_forward * 1.5 - v_up * 1.2, 2.6, 0, 1);
+	if (!qp_ragman || !e.skeletonindex || dz > 0) return;
+	p = QP_Tag(e, rm_arm + 2) + [0, 0, 5.2 * e.scale];       // on the palm: the fist's half height and the ball's
+	btl_handw[slot0 + 1] = p;
+	btl_handwt[slot0 + 1] = cltime;
+	if (Battle_BallsOf(slot0) >= 1) if (Battle_HandHas(slot0 + 1)) Battle_DrawBall(p, 2.6, 0, 1, FALSE, FALSE);
 };
 
 // P2533 (Lex): the circling birds twerp for the dizzy's 3 s (tools/battle_sounds.py), placed on each dizzy body, yours
@@ -1326,6 +1366,8 @@ void() Battle_Frame =
 	for (b = find(world, classname, "btl_ball"); b; b = find(b, classname, "btl_ball"))
 		if (b.btl_bst == 1 && b.btl_bown > 0 && b.btl_bown <= QP_NET_SLOTS) { btl_tossup[b.btl_bown] = TRUE; btl_tossage[b.btl_bown] = time - b.btl_brx + b.btl_bage; }
 	if (btl_ltoss) btl_tossage[player_localnum + 1] = time - btl_ltoss;
+	for (i = 1; i <= QP_NET_SLOTS; i += 1)
+		if (btl_tossage[i] >= 0) if (fabs(time - btl_tossage[i] - btl_handat[i]) > 0.25) btl_handat[i] = time - btl_tossage[i];
 	if (btl_ltoss || btl_ld) btl_tossup[player_localnum + 1] = TRUE;     // P2498: yours, from your click (P2513: or let go, the server's not yet)
 	i = Battle_TeamOf(player_localnum);
 	if (!i && !btl_pick && !btl_pickshut) { btl_pick = TRUE; btl_pickteam = 0; }
@@ -1571,7 +1613,7 @@ void(float t) Battle_RecDraw =
 		for (j = 0; j < BTL_RFB; j += 1) if (btl_rbslot[btl_rpa * BTL_RFB + j])
 			print(sprintf("battle: replay body slot %g at %v\n", btl_rbslot[btl_rpa * BTL_RFB + j], btl_rborg[btl_rpa * BTL_RFB + j]));
 	}
-	for (i = 0; i < btl_rln[btl_rpa]; i += 1) Battle_DrawBall(btl_rlpos[btl_rpa * BTL_RFL + i], 2.6, t * 900, 1);
+	for (i = 0; i < btl_rln[btl_rpa]; i += 1) Battle_DrawBall(btl_rlpos[btl_rpa * BTL_RFL + i], 2.6, t * 900, 1, FALSE, TRUE);
 	if (btl_rbombon[btl_rpa])
 	{
 		o = btl_rbomb[btl_rpa];
@@ -1772,7 +1814,7 @@ void(vector scr, float sc) Battle_TopBar =
 	h = ceil(32 * sc); y = ceil(6 * sc); gap = ceil(3 * sc);
 	x0 = floor(scr_x * 0.5);
 	left = Battle_RoundLeft();
-	if (btl_state == BTL_WAIT) s = "WARM-UP";
+	if (btl_state == BTL_WAIT) s = "-:--";          // Lex 23 Dec: no warm-up words
 	else if (btl_state == BTL_END) s = "ROUND OVER";
 	else s = Time_Clock(ceil(left));
 	w = max(ceil(78 * sc), ceil(stringwidth(s, TRUE, [px, px]) + px * 1.4));     // the words fit their box
@@ -2095,7 +2137,7 @@ void(vector scr) Battle_Hud =
 
 void(vector scr) Battle_HudBody =
 {
-	local float sc, px, n, t, y, dz, card;
+	local float sc, px, n, t, dz, card;
 	if (!btl_on) return;
 	sc = bound(1, ui_cv_scale, 2);
 	Font_Set(ui_font_ui);
@@ -2119,17 +2161,13 @@ void(vector scr) Battle_HudBody =
 		drawfill(btl_insetp + [0, btl_insets_y - px * 1.5], [btl_insets_x, px * 1.5], '0 0 0', 0.35, 0);
 	}
 	card = (!rec_sb_open && !sc_held && !btl_pick) ? Bomb_Hud(scr, sc) : FALSE;
-	y = scr_y * 0.68;
 	if (btl_pick && !rec_sb_open && !sc_held)
 	{
 		Battle_Picker(scr, sc);
 		return;
 	}
 	if (!Battle_TeamOf(n))
-	{
-		HUD_TextC([scr_x * 0.5, y], "Spectating  ·  !team to join a side", px, '0.85 0.85 0.85', 1);
 		return;
-	}
 	if (Battle_OutOf(n))
 	{
 		if (btl_mykoat && cltime - btl_mykoat < 2.5 && btl_state != BTL_END)     // the round's banner says it otherwise
@@ -2144,7 +2182,6 @@ void(vector scr) Battle_HudBody =
 			}
 			else if (btl_mykoby) HUD_TextC([scr_x * 0.5, scr_y * 0.42 + 44 * sc], strcat("by ", Battle_Name(btl_mykoby)), px, '1 1 1', 1);
 		}
-		if (spc_stat <= 0) HUD_TextC([scr_x * 0.5, y], "Out until the next round", px, '1 1 1', 1);   // watching: Spec_Draw says whom
 		return;
 	}
 	if (!btl_bomb) Battle_BallsHud(scr, sc);     // P2537
@@ -2158,8 +2195,7 @@ void(vector scr) Battle_HudBody =
 		return;
 	}
 	if (card) return;
-	// P2523 (Lex): no control hints, the controls are plain; only why nothing is happening yet
-	if (btl_state == BTL_WAIT) HUD_TextC([scr_x * 0.5, y], "Warm-up: the round starts once both sides have a player", px * 0.85, '0.85 0.85 0.85', 1);
+	// P2523 (Lex): no control hints, the controls are plain. 23 Dec: nor any warm-up, out or spectating line
 };
 
 float(float evtype, float scanx, float chary, float devid) Battle_InputEvent =

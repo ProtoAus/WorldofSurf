@@ -1,5 +1,19 @@
 # lextest.md — things waiting on a human
 
+## P2660 — Bomb Surf's shrinking window
+
+- Rally the bomb past ten hits. Is the window at ten right (click 0.2-0.3 s before it reaches you), or should "perfect" be tighter or looser still? A fireball halves it.
+- Does the pale stretch on the incoming bar help you time it, or is it in the way?
+- Someone with 300+ ping: does a hit they see always count? A rig at 350 ms with 100 ms of jitter got the same window as 20 ms.
+
+## P2659 — bat, stick, lance and ball
+
+- First person: is the swing wide and low enough? Left click goes right to left, right click left to right. The stick and the lance swing the same way.
+- Flick hard while surfing fast, in first and third person: does the spring feel right, and is the flicker above 3000 gone?
+- Throw balls up in first and third person: the follow-through, the hand going down for the next one, the ball on the hand.
+- Third person: does the bat rest on the shoulder by the neck, with the elbow low?
+- On xdre4m hit the vending turtle (setpos 412 -1004 1535 47 180 0): it should fly, tumble, settle, and be back next round.
+
 ## P2653 — Battle/Bomb Surf speed with a full lobby
 
 - Join Battle Surf with several others: is it smoother than before? Do held and thrown balls look right (stitching, size, glow, spin)?

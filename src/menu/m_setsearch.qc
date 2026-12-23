@@ -58,11 +58,11 @@ float(string label, string hint, string aliases) MSet_Match =
 	if (mset_group == MSET_GFX) text = strcat(text, " gfx video");
 	if (mset_group == MSET_GENERAL)
 	{
+		if (aliases == "mouse speed" || strstrofs(aliases, "yawspeed") >= 0) text = strcat(text, " controls keyboard");
 		if (aliases == "cl_maxfps") text = strcat(text, " graphics fps_max performance");
 		if (strstrofs(aliases, "vid_vsync") >= 0) text = strcat(text, " graphics performance");
 	}
 	if (mset_group == MSET_KEYS) text = strcat(text, " binds keybinds keyboard controls");
-	if (mset_group == MSET_CONTROLS) text = strcat(text, " mouse and keyboard");
 	if (mset_group == MSET_AUDIO) text = strcat(text, " sound");
 	for (i = 0; i < mset_searching; i = i + 1)
 		if (strstrofs(text, mset_terms[i]) < 0) return FALSE;

@@ -3,16 +3,15 @@
 // theirs, unchanged (cvar_set, MM_Seta, localcmd, localcmd_local). SCREEN_VISUALS still
 // opens here, on the section mm_vispage names (milk_bootcheck sets both).
 
-// P2597 (Lex 22 Dec): six sections, General first. General repeats the settings most players change;
+// P2597 (Lex 22 Dec): five sections, General first. General repeats the settings most players change;
 // Christmas, Menu scene, Performance, In-game sky and Ragdoll are gone (their cvars and the in-game
-// panels remain). Numbers are rail order.
+// panels remain). Lex 23 Dec: Controls too, its rows are on General. Numbers are rail order.
 #define MSET_GENERAL    0
 #define MSET_GFX        1
 #define MSET_AUDIO      2
-#define MSET_CONTROLS   3
-#define MSET_KEYS       4
-#define MSET_ONLINE     5
-#define MSET_COUNT      6
+#define MSET_KEYS       3
+#define MSET_ONLINE     4
+#define MSET_COUNT      5
 #define MSET_READONLY   32      // CVAR_TYPEFLAG_READONLY
 #define MSET_CH         32      // control height
 #define MSET_GAP        8       // between rows
@@ -28,7 +27,6 @@ vector mset_scroll, mset_content, mset_panesize, mset_view;
 string(float s) MSet_Name =
 {
 	if (s == MSET_GENERAL) return "General";
-	if (s == MSET_CONTROLS) return "Controls";
 	if (s == MSET_KEYS) return "Key bindings";
 	if (s == MSET_GFX) return "Graphics";
 	if (s == MSET_AUDIO) return "Audio";
@@ -38,7 +36,6 @@ string(float s) MSet_Name =
 string(float s) MSet_Sub =
 {
 	if (s == MSET_GENERAL) return "The usual settings";
-	if (s == MSET_CONTROLS) return "Mouse, turning and HUD";
 	if (s == MSET_KEYS) return "Keyboard and mouse";
 	if (s == MSET_GFX) return "Frame rate and quality";
 	if (s == MSET_AUDIO) return "Volume and surf sounds";
@@ -48,7 +45,6 @@ string(float s) MSet_Sub =
 string(float s) MSet_Blurb =
 {
 	if (s == MSET_GENERAL) return "The settings most players change. The other sections have the rest.";
-	if (s == MSET_CONTROLS) return "For individual keys, choose Key bindings.";
 	if (s == MSET_KEYS) return "Click a key to change it, + to add, right-click to clear. Esc cancels.";
 	if (s == MSET_GFX) return "Hover a setting for details. Some changes need a fresh map load.";
 	if (s == MSET_AUDIO) return "Changes apply at once.";
@@ -59,7 +55,6 @@ string(float s) MSet_Blurb =
 string(float s) MSet_Word =
 {
 	if (s == MSET_GENERAL) return "general";
-	if (s == MSET_CONTROLS) return "controls";
 	if (s == MSET_KEYS) return "keys";
 	if (s == MSET_GFX) return "graphics";
 	if (s == MSET_AUDIO) return "audio";
@@ -477,10 +472,12 @@ void() MSet_WarmRow =
 
 void() MSet_General =
 {
+	local float cy, v, r, hit;
+	local string k;
+	MSet_SensRow();
+	MSet_TurnRows();
 	if (!mset_searching)
 	{
-		MSet_SensRow();
-		MSet_TurnRows();
 		MSet_VolumeRow();
 		MSet_SurfSfxRow();
 	}
@@ -492,14 +489,6 @@ void() MSet_General =
 	MSet_ModelRow();
 	MSet_RagSlider("cl_ragdoll_max", "Body limit", "Crash bodies kept at once; lower is faster", '1 16 1', 5, "%g");
 	MSet_RagChoice("cl_ragdoll_crash", "Crashes", "Tumble when you hit a wall on surf maps", 1, "Off|On");
-};
-
-void() MSet_Controls =
-{
-	local float cy, v, r, hit;
-	local string k;
-	MSet_SensRow();
-	MSet_TurnRows();
 	cy = MSet_FilterRow("HUD layout", "Move, resize and switch HUD parts", "hud_edit");
 	k = MSet_Key("hud_edit");
 	MSet_Info(cy, k, (k != "") ? "in a game" : "hud_edit in a game (no key bound)", COL_DIM);
@@ -636,7 +625,6 @@ void(vector pos, vector size) MSet_Pane =
 		if (!mset_searching && mset_group != mset_sec) continue;
 		mset_heading = mset_searching;
 		if (mset_group == MSET_GENERAL) MSet_General();
-		else if (mset_group == MSET_CONTROLS) MSet_Controls();
 		else if (mset_group == MSET_KEYS) MSet_Keys();
 		else if (mset_group == MSET_GFX) MSet_Graphics();
 		else if (mset_group == MSET_AUDIO) MSet_Audio();
@@ -688,13 +676,13 @@ void() MSet_Probe =
 // hud_ragdoll [page]: the ragdoll rows are on General now.
 void(string page) MSet_OpenRagdoll = { MSet_Open(MSET_GENERAL); };
 
-// ui_settings [general|graphics|audio|controls|keys|online|probe]; the removed sections' words open General.
+// ui_settings [general|graphics|audio|keys|online|probe]; the removed sections' words open General.
 void(string arg) MSet_Command =
 {
 	local float i;
 	if (arg == "probe") { MSet_Probe(); return; }
 	if (menu_screen != SCREEN_SETTINGS) MSet_Open(mset_sec);
-	if (!strcmp(arg, "christmas") || !strcmp(arg, "scene") || !strcmp(arg, "speed") || !strcmp(arg, "sky") || !strcmp(arg, "ragdoll"))
+	if (!strcmp(arg, "christmas") || !strcmp(arg, "scene") || !strcmp(arg, "speed") || !strcmp(arg, "sky") || !strcmp(arg, "ragdoll") || !strcmp(arg, "controls"))
 		MSet_Open(MSET_GENERAL);
 	for (i = 0; i < MSET_COUNT; i = i + 1)
 		if (!strcmp(arg, MSet_Word(i))) MSet_Open(i);

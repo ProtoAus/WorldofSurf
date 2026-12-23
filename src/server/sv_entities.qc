@@ -15464,7 +15464,13 @@ void() SV_SpawnGenDoor =
 float(string m) Battle_MapKind;
 float() SV_BattleDropDoor =
 {
-	if (strcmp(mapname, "surf_greatriver_xtreme_v4") || strcmp(self.classname, "func_door") ||
+	if (strcmp(self.classname, "func_door")) return FALSE;
+	if (!strcmp(mapname, "surf_greatriver_xdre4m"))
+	{	// Lex 23 Dec: Jailbreak (*9), Jailbreakb4 (*10)
+		if ((strcmp(self.model, "*9") && strcmp(self.model, "*10")) || strcmp(substring(self.targetname, 0, 9), "Jailbreak"))
+			return FALSE;
+	}
+	else if (strcmp(mapname, "surf_greatriver_xtreme_v4") ||
 	    (strcmp(self.model, "*139") && strcmp(self.model, "*8")) || strcmp(substring(self.targetname, 0, 5), "Jailt"))
 		return FALSE;       // P2593 Jailtuer1 (*139); Lex 23 Dec: Jailtuer2 (*8) too
 	if (!Battle_MapKind(mapname)) return FALSE;

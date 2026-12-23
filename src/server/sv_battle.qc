@@ -993,6 +993,7 @@ void() Battle_BreaksMend =
 {
 	local entity e;
 	local float n;
+	PP_HomeAll();
 	n = 0;
 	for (e = nextent(world); e; e = nextent(e))
 		if (e.btl_broke)
@@ -1208,6 +1209,7 @@ void(entity p) Battle_CommandFrame =
 	if (p.button0) if (!p.btl_lb0) p.btl_e0tick = p.run_movetick;
 	if (p.button3) if (!p.btl_lb3) p.btl_e3tick = p.run_movetick;
 	p.btl_lb0 = p.button0; p.btl_lb3 = p.button3;
+	Stick_Press(p);
 	if (!btl_on || !Battle_Player(p) || !Battle_Alive(p)) { p.btl_lastjump = p.button2; p.btl_airvz = 0; return; }
 	// P2547 (latency audit): a jump while dizzy and unsteered (a slide; the usercmd's jump bit is not QC's to clear) is
 	// put back on the floor: the client sends none (Battle_InputFrame), so this is a key sent before it knew, or a
@@ -1294,7 +1296,8 @@ void(entity p) Battle_Arm =
 	p.weapon = p.btl_stick ? FS_WEAPON_STICK : FS_WEAPON_BAT;     // P2538
 	p.weaponframe = p.stick_drive = 0;
 	p.vbsp_nextshot = max(p.vbsp_nextshot, time + 0.2);
-	p.btl_armup = TRUE;             // Lex 23 Dec (a bat swung at every respawn): a button held from before swings nothing
+	p.stick_used = 1 | 4;           // Lex 23 Dec (a bat swung at every respawn): a button held from before swings nothing
+	p.stick_want = 0;
 	if (!p.btl_vw)
 	{	// the bat is the mode: show it (the give command's presentation opt-in)
 		p.btl_vw = TRUE;
@@ -1450,13 +1453,15 @@ float(entity p) Battle_StickFrame =
 	if (!btl_on) return FALSE;
 	edge = (p.button3 && !p.btl_lastalt);
 	p.btl_lastalt = p.button3;
-	if (p.btl_dizzy > time) return (p.button0 || p.button3);     // P2511: dizzy (held or flying on): no swing, no toss
+	if (p.btl_dizzy > time) return TRUE;     // P2511: dizzy (held or flying on): no swing, no toss
 	if (edge && p.btl_balls > 0 && !p.btl_toss && !p.stick_view && Stick_Playing(p) && !p.btl_hold)
 	{
 		Battle_TossUp(p);
+		Stick_Spend(p, 4);
 		return TRUE;
 	}
-	return (p.btl_toss && p.button3 && !p.button0);
+	if (p.btl_toss) if (p.stick_want == 4) { Stick_Spend(p, 4); return TRUE; }
+	return FALSE;
 };
 
 // After SV_StickFrame starts a swing: one with a ball up is a forehand that meets it.

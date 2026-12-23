@@ -153,6 +153,7 @@ float rm_local_side, rm_fly_alpha;
 // rm_swing_free (1 at rest) fades it and the barrel lag out of a swing.
 .float rm_hold, rm_swing_free;
 .vector rm_bob;
+.float rm_armswing;     // the free arm's walk swing, against the leg on its side (cl_stride.qc)
 .float rm_keys_known, rm_side, rm_air, rm_bank, rm_circle, rm_reverse, rm_rise, rm_land, rm_weight, rm_grounded;
 .vector rm_probe_l, rm_probe_r, rm_ground_l, rm_ground_r, rm_normal_l, rm_normal_r;
 .float qr_slot;    // P2294: a crash scene's player slot + 1 (declared here: the local doll has one too)

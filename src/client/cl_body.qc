@@ -1038,8 +1038,8 @@ void(float isnew) CSQC_Ent_Update =
 			Battle_StickNet();              // P2538
 		else if (f == ENTWIRE_ROCKET)
 			RL_Net();
-		else if (f == ENTWIRE_BOMB || f == ENTWIRE_BOMB2)
-			Bomb_Net(f == ENTWIRE_BOMB2);   // P2486, P2493
+		else if (f == ENTWIRE_BOMB || f == ENTWIRE_BOMB2 || f == ENTWIRE_BOMB3)
+			Bomb_Net((f == ENTWIRE_BOMB) ? 0 : ((f == ENTWIRE_BOMB3) ? 2 : 1));   // P2486, P2493
 		else if (f == ENTWIRE_PORTALSTATE)
 		{
 			self.pb_portalwire = TRUE;

@@ -71,7 +71,12 @@ void(entity p) Bomb_Swung;
 void(entity p) Bomb_Leave;
 void() Bomb_Frame;
 float(entity p, string a) Bomb_Command;
-.float btl_armup;           // Battle_Arm with a button still down: no swing until it comes up (sv_stick.qc SV_StickFrame)
+.float stick_used;           // attack buttons (1, 4) whose press has had its swing or toss, or was held when armed: they swing again once up
+.float stick_want, stick_wantat, stick_ntick;     // the press waiting to swing, when it came, the command tick the next may (sv_stick.qc Stick_Press)
+void(entity p) Stick_Press;
+void() PP_Frame;                 // sv_props.qc
+void(entity p, float b) Stick_Spend = { p.stick_used = p.stick_used | b; p.stick_want = 0; };     // Stick_Press drops the bits of buttons that are up
+.float bomb_seen, bomb_seenat;    // the moment of the bomb's flight a click was made at, by the clicker's screen (sv_stick.qc CSEv_sview_s)
 .float bomb_cool;           // Bomb Surf: a miss's recovery, no swing until then (sv_bomb.qc sets it, sv_stick.qc reads it)
 // Lex 23 Dec: a knockout's how, BTL_EV_KO's third byte (cl_battledefs.qc): the weapon, then flags
 #define BTL_KO_BAT 1

@@ -55,6 +55,7 @@
 #define ENTWIRE_PORTALGUN 17  // per-recipient traversal + linked appearance without the partner transform
 #define ENTWIRE_BALL 18       // P2467: a Battle Surf baseball (sv_battle.qc Battle_BallSend, cl_battle.qc)
 #define ENTWIRE_BOMB 19       // P2486: the Bomb Surf bomb (sv_bomb.qc Bomb_Send, cl_bomb.qc Bomb_Net)
+#define ENTWIRE_BOMB3 23      // ENTWIRE_BOMB2, then: the server's time, when it landed, the reader's own delay (Bomb_Send)
 #define ENTWIRE_BOMB2 20      // P2493: ENTWIRE_BOMB plus its steering after the velocity (P2486 recordings keep 19)
 #define ENTWIRE_BTLSTICK 21   // P2538: a Battle Surf stick to pick up (sv_battle.qc Battle_StickSend, cl_battle.qc)
 #define ENTWIRE_ROCKET 22     // a rocket in the air or its blast (sv_rocket.qc SV_RocketSend, cl_rocket.qc RL_Net)
@@ -397,7 +398,8 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 #define TAS_EV_UPLIST 61     // P1696: a TAS run this game finished, for the Upload tab (SV_TASUpList, cl_tasupload.qc)
 #define TAS_EV_UPNEW 62      // P1712: the run SV_TASUpNote just noted, for the upload offer (cl_tasupload.qc TASUp_NewEvent)
 #define STICK_EV_SOUND 65    // _bat=1: attacker, target (0 = whoosh), position
-#define HB_EV_SWEEP 67       // P2495 _hitboxes=1: swinger, weapon, hit, grip, tip, hit point (sv_stick.qc HB_Sweep, cl_hitbox.qc)
+#define HB_EV_SWEEP 67       // P2495 _hitboxes: a hit's swinger, weapon, hit, grip, tip, hit point (sv_stick.qc HB_Sweep, cl_hitbox.qc)
+#define HB_EV_STEP 75 // _hitboxes=2: a frame of a swing as Stick_Step ran it (sv_stick.qc HB_Step)
 #define HB_EV_SWING 68       // P2495 _hitboxes=1: a swing at the bomb: verdict (HB_SW_*), closest distance, reach, chest, bomb point
 #define HB_SW_HIT 1
 #define HB_SW_FAR 2
@@ -475,6 +477,19 @@ float(float closing) Bomb_LatchGrace = { return 0.1 + bound(0, (closing - 900) /
 #define BOMB_BOUNCEHOLD 0.12     // and it holds the new line this long before it homes again (sv_bomb.qc, cl_bomb.qc)
 #define BOMB_SWING0 (STICK_WINDUP - 0.06)                   // a swing meets it from its click + this (sv_bomb.qc, cl_bomb.qc)
 #define BOMB_SWING1 (STICK_WINDUP + STICK_DRIVE + 0.06)     // until this
+// Lex 23 Dec ("the timing for the swings to get tighter and tighter for every hit, until like 10 when you have to time it
+// perfectly"; a fireball "halfs the timing"): when a click meets a bomb, in seconds before it reaches the swinger as they
+// see it: [earliest, latest, the swing's age it first meets one]. No hits: 0.38 before to 0.05 + grace after; ten: 0.3 to
+// 0.2 before, the bat's own crossing. Both sides ask this (sv_bomb.qc Bomb_SwingAt, cl_bomb.qc Bomb_PredOK and the bar).
+vector(float hits, float fire, float grace) Bomb_Timing =
+{
+	local float k, e, l, m;
+	k = 1 - bound(0, hits, 10) * 0.1;
+	e = 0.3 + 0.08 * k;
+	l = 0.2 - (0.25 + grace) * k;
+	if (fire) { m = (e + l) * 0.5; e = m + (e - m) * 0.5; l = m + (l - m) * 0.5; }
+	return [e, l, max(BOMB_SWING0, l)];
+};
 #define TAS_CONTACT_ROWS 4
 #define TAS_CONTACT_MAX 4096
 #define TAS_PAGE_ROWS 8

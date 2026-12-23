@@ -1,18 +1,20 @@
 /*
   P2495 hitboxes: `hitboxes` (or hud_hitboxes 1) draws what the server's bat and bomb tests use, in the world,
   depth-tested, on any map. Players: the movement box (white) and the bat's body capsules (yellow, as
-  sv_stick.qc Stick_Body builds them from the hull). The bat: each server frame of a swing's contact phase as
-  the server swept it (cyan, its reach at the tip), a hit's point (red) -- HB_EV_SWEEP, sent to askers only.
+  sv_stick.qc Stick_Body builds them from the hull). The bat: the volume a swing's contact phase swept (cyan),
+  rebuilt from each server frame's own inputs (HB_EV_STEP); a hit's shaft and point (red, HB_EV_SWEEP).
   Baseballs and the bomb: their boxes (sv_battle.qc 3, sv_bomb.qc 7); while the bomb flies, the box it reaches
   a hunted player in (body + 9, red) and your swing reach (green). The last swing at the bomb's verdict
   (HB_EV_SWING): where the server judged it and why.
 */
-#define HB_SWEEPS 96
+#define HB_SWEEPS 256
 float hb_on, hb_sent, hb_sentok;
 vector hb_mn, hb_mx;
 vector hb_cam;
-vector hb_sg[HB_SWEEPS], hb_st[HB_SWEEPS], hb_sa[HB_SWEEPS];
+vector hb_sg[HB_SWEEPS], hb_st[HB_SWEEPS], hb_sa[HB_SWEEPS], hb_sn[HB_SWEEPS];
 float hb_sat[HB_SWEEPS], hb_shit[HB_SWEEPS], hb_sw[HB_SWEEPS], hb_sp[HB_SWEEPS], hb_si;
+float hb_sl[HB_SWEEPS];                 // the sample before it in its swing, or -1
+float hb_pi[QP_NET_SLOTS + 1], hb_pshot[QP_NET_SLOTS + 1], hb_pt[QP_NET_SLOTS + 1];     // by swinger: last sample, its swing, its age
 float hb_vwhy, hb_vd, hb_vreach, hb_vat;
 vector hb_vc, hb_vw;
 
@@ -39,25 +41,86 @@ void() HB_Frame =
 	if (hb_sentok) if (on == hb_sent) return;
 	hb_sentok = TRUE;
 	hb_sent = on;
-	if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_hitboxes", on ? "1" : "0");
-	else localcmd(sprintf("setinfo _hitboxes %g\n", on));
+	if (checkbuiltin(setlocaluserinfo)) setlocaluserinfo(0, "_hitboxes", on ? "2" : "0");
+	else localcmd(sprintf("setinfo _hitboxes %g\n", on * 2));
+};
+
+float(float p, float w, float hit, vector grip, vector tip, float prior) HB_Keep =
+{
+	local float i;
+	local vector n;
+	i = hb_si;
+	hb_si = (hb_si + 1) % HB_SWEEPS;
+	// the slab's face, kept a sample so the next slab starts on this one's edge
+	n = '0 0 1';
+	if (prior >= 0)
+	{
+		n = normalize(crossproduct(normalize(tip - grip), tip - hb_st[prior]));
+		if (vlen(n) < 0.5) n = (hb_sl[prior] >= 0) ? hb_sn[prior] : '0 0 1';
+		else if (hb_sl[prior] >= 0) if (n * hb_sn[prior] < 0) n = -n;
+	}
+	hb_sn[i] = n;
+	hb_sp[i] = p;
+	hb_sw[i] = w;
+	hb_shit[i] = hit;
+	hb_sg[i] = grip;
+	hb_st[i] = tip;
+	hb_sl[i] = prior;
+	hb_sat[i] = time;
+	return i;
+};
+
+// Lex 23 Dec ("massive gaps"): a server frame of a swing. Stick_Sample's shafts between its first and last age are
+// worked out here from the same inputs and joined to the swing's last one, over a lost packet too.
+void() HB_StepEvent =
+{
+	local float p, w, alt, shot, steps, i, n, f, prior;
+	local vector chest, delta, look, turn, span, grip, angle, body;
+	p = readbyte();
+	w = readbyte();
+	alt = (w >= 128);
+	w = w & 127;
+	shot = readbyte();
+	steps = readbyte();
+	chest_x = readfloat(); chest_y = readfloat(); chest_z = readfloat();
+	delta_x = readfloat(); delta_y = readfloat(); delta_z = readfloat();
+	look_x = readfloat(); look_y = readfloat(); look_z = 0;
+	turn_x = readfloat(); turn_y = readfloat(); turn_z = 0;
+	span_x = readfloat(); span_y = readfloat(); span_z = 0;
+	if (!Stick_IsWeapon(w) || p < 1 || p > QP_NET_SLOTS) return;
+	prior = -1;
+	if (hb_pshot[p] == shot) if (hb_pt[p] <= span_x + 0.001) prior = hb_pi[p];
+	if (prior >= 0) if (hb_sp[prior] != p || time - hb_sat[prior] > 0.5) prior = -1;
+	n = bound(1, ceil(steps / 3), 6);
+	for (i = (prior >= 0 && span_x - hb_pt[p] < 0.001) ? 1 : 0; i <= n; i += 1)
+	{
+		f = i / n;
+		angle = Stick_Frame(w, span_x + (span_y - span_x) * f, alt, look_x + turn_x * f, grip, body);
+		makevectors([0, look_y + turn_y * f, 0]);
+		grip = chest + delta * f + v_forward * grip_x - v_right * grip_y + v_up * grip_z;
+		makevectors([angle_x, look_y + turn_y * f + angle_y, 0]);
+		prior = HB_Keep(p, w, FALSE, grip, grip + v_forward * (Stick_Length(w) - STICK_HAND), prior);
+	}
+	hb_pi[p] = prior;
+	hb_pshot[p] = shot;
+	hb_pt[p] = span_y;
+	if (cvar("developer") >= 2) print(sprintf("hitboxes: swing %g of %g from %.3f to %.3f, %g steps, joined %g\n", shot, p, span_x, span_y, steps, hb_sl[prior] >= 0));
 };
 
 void(float t) HB_Event =
 {
-	local float i;
-	local vector v;
+	local float p, w, hit, i;
+	local vector g, v;
+	if (t == HB_EV_STEP) { HB_StepEvent(); return; }
 	if (t == HB_EV_SWEEP)
 	{
-		i = hb_si;
-		hb_si = (hb_si + 1) % HB_SWEEPS;
-		hb_sp[i] = readbyte();          // the swinger, entnum
-		hb_sw[i] = readbyte();
-		hb_shit[i] = readbyte();
-		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_sg[i] = v;
-		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_st[i] = v;
+		p = readbyte();                 // the swinger, entnum
+		w = readbyte();
+		hit = readbyte();
+		g_x = readfloat(); g_y = readfloat(); g_z = readfloat();
+		v_x = readfloat(); v_y = readfloat(); v_z = readfloat();
+		i = HB_Keep(p, w, hit, g, v, -1);
 		v_x = readfloat(); v_y = readfloat(); v_z = readfloat(); hb_sa[i] = v;
-		hb_sat[i] = time;
 		return;
 	}
 	hb_vwhy = readbyte();
@@ -83,6 +146,18 @@ void(vector a, vector b, vector col) HB_Line =
 	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
 	R_PolygonVertex(b - h, '0 0 0', col, 1); R_PolygonVertex(b + h, '0 0 0', col, 1);
 	R_PolygonVertex(a + h, '0 0 0', col, 1); R_PolygonVertex(a - h, '0 0 0', col, 1);
+	R_EndPolygon();
+};
+
+void(vector a, vector b, vector c, vector d, vector col, float alpha) HB_Face =
+{
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(a, '0 0 0', col, alpha); R_PolygonVertex(b, '0 0 0', col, alpha);
+	R_PolygonVertex(c, '0 0 0', col, alpha); R_PolygonVertex(d, '0 0 0', col, alpha);
+	R_EndPolygon();
+	R_BeginPolygon("", DRAWFLAG_TWOSIDED);
+	R_PolygonVertex(d, '0 0 0', col, alpha); R_PolygonVertex(c, '0 0 0', col, alpha);
+	R_PolygonVertex(b, '0 0 0', col, alpha); R_PolygonVertex(a, '0 0 0', col, alpha);
 	R_EndPolygon();
 };
 
@@ -203,7 +278,7 @@ vector(entity e) HB_SwingOf =
 
 void() HB_Draw3D =
 {
-	local float i, k, j, f, age, me, side;
+	local float i, k, j, f, age, me, side, near, far;
 	local entity e, b;
 	local vector c, p, col, u, v, d;
 	if (!hb_on) return;
@@ -230,28 +305,39 @@ void() HB_Draw3D =
 		          HB_PoseOf(e, e.pb_rang_x), e.rm_plane, HB_SwingOf(e));
 	}
 	for (k = 0; k < HB_SWEEPS; k += 1)
-	{	// the server's sweeps, fading over 2.5 s (yours in first person 1 s and no rings: it is all round the camera);
-		// the bat is 1.65 thick at the hands, 3.38 at the tip
+	{	// the server's sweeps, fading over 2.5 s (yours in first person 1 s: it is all round the camera)
 		age = time - hb_sat[k];
 		side = (hb_sp[k] == me + 1 && !hud_external_view && !Spec_Active());
 		if (!hb_sat[k] || age > (side ? 1 : 2.5) || age < 0) continue;
 		col = (hb_shit[k] ? '1 0.2 0.15' : '0.2 0.9 1') * (1 - age / 3.5);
-		HB_Line(hb_sg[k], hb_st[k], col);
-		// Lex 23 Dec: the server samples between its frames too, so fill to the swing's previous frame (one line per
-		// frame read as gaps a target could slip through)
-		j = (k + HB_SWEEPS - 1) % HB_SWEEPS;
-		if (hb_sp[j] == hb_sp[k]) if (hb_sat[k] - hb_sat[j] > 0) if (hb_sat[k] - hb_sat[j] < 0.06) if (!hb_shit[j])
-		{
-			for (f = 0.25; f < 0.9; f += 0.25) HB_Line(hb_sg[j] + (hb_sg[k] - hb_sg[j]) * f, hb_st[j] + (hb_st[k] - hb_st[j]) * f, col * 0.55);
-			HB_Line(hb_st[j], hb_st[k], col);
+		f = vlen(hb_st[k] - hb_sg[k]);
+		if (!hb_shit[k])
+		{	// the slab between this shaft and the one before it, as thick as the body tests read it (Stick_Reach)
+			j = hb_sl[k];
+			if (j < 0) { HB_Line(hb_sg[k], hb_st[k], col); continue; }
+			if (hb_sp[j] != hb_sp[k] || hb_sat[k] - hb_sat[j] > 0.5 || hb_sat[k] < hb_sat[j]) continue;       // the ring lapped it
+			near = Stick_Reach(hb_sw[k], 0, f + STICK_HAND);
+			far = Stick_Reach(hb_sw[k], f, f + STICK_HAND);
+			u = hb_sn[k];
+			v = (hb_sl[j] >= 0) ? hb_sn[j] : u;
+			d = hb_st[k] + normalize(hb_st[k] - hb_sg[k]) * (far * 0.5);
+			p = hb_st[j] + normalize(hb_st[j] - hb_sg[j]) * (far * 0.5);
+			age = 0.3 * (1 - age / (side ? 1 : 2.5));
+			HB_Face(hb_sg[j] + v * near, p + v * far, d + u * far, hb_sg[k] + u * near, col, age);
+			HB_Face(hb_sg[j] - v * near, p - v * far, d - u * far, hb_sg[k] - u * near, col, age);
+			HB_Line(p + v * far, d + u * far, col);
+			HB_Line(p - v * far, d - u * far, col);
+			HB_Line(hb_sg[j], hb_sg[k], col * 0.7);
+			if (hb_pi[hb_sp[k]] == k) HB_Line(hb_sg[k], hb_st[k], col);         // where it stopped
+			continue;
 		}
+		HB_Line(hb_sg[k], hb_st[k], col);
 		if (side) { if (hb_shit[k]) HB_Box(hb_sa[k] - '2 2 2', hb_sa[k] + '2 2 2', '1 0.1 0.1'); continue; }
 		d = normalize(hb_st[k] - hb_sg[k]);
 		u = normalize(crossproduct(d, hb_cam - hb_st[k]));
 		if (vlen(u) < 0.5) u = '1 0 0';
 		v = crossproduct(u, d);
 		// its thickness as the body tests read it (Stick_Reach): the outline from the hands to the tip, and the tip's ring
-		f = vlen(hb_st[k] - hb_sg[k]);
 		HB_Line(hb_sg[k] + u * Stick_Reach(hb_sw[k], 0, f + STICK_HAND), hb_st[k] + u * Stick_Reach(hb_sw[k], f, f + STICK_HAND), col * 0.7);
 		HB_Line(hb_sg[k] - u * Stick_Reach(hb_sw[k], 0, f + STICK_HAND), hb_st[k] - u * Stick_Reach(hb_sw[k], f, f + STICK_HAND), col * 0.7);
 		HB_Circle(hb_st[k], u, v, Stick_Reach(hb_sw[k], f, f + STICK_HAND), col, 8);

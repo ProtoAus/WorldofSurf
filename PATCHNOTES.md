@@ -21,6 +21,24 @@
 
 ## next
 
+### P2660 Bomb Surf: the timing gets tighter with every hit
+
+- Every hit since the serve shortens the time in which a swing counts. At first it is about half a second, down to a tenth of a second from the tenth hit on. A fireball halves whatever is left.
+- The pale stretch on the incoming bar shows when to click. The bar now fills by time left instead of distance.
+- Swings are judged by where the bomb was on your screen when you clicked, so 350 ping with jitter gets the same timing as 20 ping.
+- The bomb no longer shakes back and forth on a jittery connection, and one coming at you while you move is drawn where it will hit you.
+- The warm-up, "out until next round" and spectating lines in the middle of the screen are gone, in Battle Surf too.
+
+### P2659 New bat, stick and ball animations, and one swing per press
+
+- In first person the bat, stick and lance swing right across the screen, lower and in line with their hitboxes. Weapons sway further on a quick flick, spring back faster and no longer shake above 3000 speed.
+- Throwing up a ball follows through, then your hand reaches down for the next one. The ball sits on your hand, and held higher it moves as you walk. A bat held in one hand rests on the shoulder.
+- One swing for each press. Holding attack used to swing again and again, sometimes with a second sound or a swing that started over.
+- The bat, stick and lance knock over loose props, like the turtle on surf_greatriver_xdre4m, in Battle Surf, Bomb Surf and local games. They are back for the next round.
+- Baseballs glow only once they are thrown up or hit.
+- The hitbox display draws the whole swing with no gaps. The two jail doors on xdre4m are gone, as on xtreme_v4.
+- Settings > Controls is gone: everything on it is in General.
+
 ### P2653 Battle Surf and Bomb Surf run much faster with a full lobby
 
 - With 24 players the game draws a frame in about half the time it did. Every baseball held, thrown or hit was rebuilt from scratch each frame; they now use the same model as the ones lying on the ground, with proper stitching.

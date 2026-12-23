@@ -16,7 +16,7 @@ entity wp_flashent;
 #define WP_FLASH_TIME 0.04
 float wp_flashuntil, wp_flashroll, wp_flashes, wp_muzzletag, wp_flashshot, wp_flashretry;
 vector wp_muzzleorg;
-vector wp_facing, wp_motionbody, wp_motionorg, wp_motionang;
+vector wp_motionbody, wp_motionorg, wp_motionang;
 // Existing DPEF_NOGUNBOB: replace Quake weapon-matrix bob for this entity only.
 #define WP_EF_NOGUNBOB 256i
 float wp_warmclip, wp_warmevent, wp_warmdone, wp_warmed;
@@ -45,7 +45,11 @@ float() WP_LocalZoom = { return wp_zoom; };
 // Local equip intent is separate from cloud cosmetics and draw visibility.
 // -1 migrates only a saved, enabled account setup; 0 is an explicit Drop.
 float wp_restoreat, wp_explicitchoice, wp_modelmissing, wp_quietat, wp_lap;
+float() Bomb_Seen;               // cl_bomb.qc: the server time the bomb is drawn at
 float() Battle_HandBall;         // cl_battle.qc: the left hand holds a ball (or tosses it)
+void(float left) Battle_HandPose;
+vector btl_hc, btl_hfw, btl_hh;     // its hand: middle, along the fingers, to the wrist
+float wp_lhand;                 // how far the left hand is off the bat and with the ball, 0 to 1
 int wp_choiceepoch;
 void() WP_CancelKnifeChoice =
 {
@@ -896,11 +900,59 @@ void(float w, float kind) WP_Shot =
 	}
 };
 
+// Lex 23 Dec ("raise the cap ... more spring resistance"; "keep hitting a visual cap"): what a lag shows. It eases toward
+// top and never stops against it.
+vector(vector v, float top) WP_Soft =
+{
+	local float l, k;
+	l = vlen(v) / top;
+	if (l < 0.001) return v;
+	k = pow(2.7182818, -2 * l);
+	return v * ((1 - k) / (1 + k) / l);
+};
+// The push of a change of speed (v against its smoothed copy, tau seconds behind), units/s2. Soft-limited as a rate, so
+// it is the same at any fps and a 3000 u/s ramp turn or a snapshot's jitter cannot throw the barrel about.
+vector(vector v, vector smooth, float tau) WP_Push =
+{
+	local vector a;
+	a = (v - smooth) * (1 / tau);
+	return a * (2500 / (2500 + vlen(a)));
+};
+// A held item's lag behind the view in view axes (forward, right, up), radians: a spring k with damping c on where it
+// points in the world. turn: this frame's view turn, push: a speed change's (WP_Push, view axes).
+vector wp_lag, wp_lagvel;
+void(float dt, vector turn, vector push, float k, float c) WP_Spring =
+{
+	local float n, i, h;
+	n = max(1, ceil(dt / 0.006));
+	h = dt / n;
+	for (i = 0; i < n; i += 1)
+	{
+		wp_lag += turn * (1 / n);
+		wp_lagvel -= (wp_lag * k + wp_lagvel * c + push * 0.0333) * h;
+		wp_lag += wp_lagvel * h;
+	}
+	if (vlen(wp_lag) > 1.5) wp_lag = normalize(wp_lag) * 1.5;
+};
+// This frame's view turn as WP_Spring takes it; a snap past 100 degrees (a teleport) is none.
+vector wp_turnang;
+vector() WP_Turn =
+{
+	local vector now, d;
+	now = getproperty(VF_ANGLES);
+	d = now - wp_turnang;
+	wp_turnang = now;
+	d_x -= 360 * floor((d_x + 180) / 360);
+	d_y -= 360 * floor((d_y + 180) / 360);
+	if (fabs(d_x) > 100 || fabs(d_y) > 100) return '0 0 0';
+	return [0, d_y * cos(now_x * 0.0174533), d_x] * 0.0174533;
+};
+
 // Public Source SDK bob/facing-lag maths, confined to the render-only model.
 void() WP_Motion =
 {
-	local float dt, speed, vbob, lbob, alpha, amount;
-	local vector fwd, right, up, ofwd, oright, oup, delta, lag, body, vel;
+	local float dt, speed, vbob, lbob, sway;
+	local vector fwd, right, up, ofwd, oright, oup, lag, body, vel, turn;
 	ofwd = v_forward; oright = v_right; oup = v_up;
 	makevectors(getproperty(VF_ANGLES));
 	fwd = v_forward; right = v_right; up = v_up;
@@ -913,10 +965,11 @@ void() WP_Motion =
 		if (spc_hkok) vel = spc_hvel;
 	}
 	dt = cltime - wp_motiontime;
-	if (!wp_motionvalid || dt < 0 || dt > 0.1 || vlen(body - wp_motionbody) > 128)
+	if (!wp_motionvalid || dt < 0 || dt > 0.1 || vlen(body - wp_motionbody) > 128 + vlen(vel) * dt * 2)
 	{
 		wp_motionvalid = TRUE;
-		wp_facing = fwd;
+		WP_Turn();
+		wp_lag = wp_lagvel = '0 0 0';
 		wp_bobtime = 0;
 		wp_motionorg = '0 0 0'; wp_motionang = '0 0 0';
 	}
@@ -927,20 +980,17 @@ void() WP_Motion =
 		wp_bobtime = wp_bobtime - floor(wp_bobtime / 0.9) * 0.9;
 		vbob = speed * 0.005 * bound(0, VM_Cvar("cl_viewweapon_bob"), 1) * (0.3 + 0.7 * sin(wp_bobtime * 6.2831853 / 0.45));
 		lbob = speed * 0.005 * bound(0, VM_Cvar("cl_viewweapon_bob"), 1) * (0.3 + 0.7 * sin(wp_bobtime * 6.2831853 / 0.9));
-		delta = fwd - wp_facing;
-		amount = 5;
-		if (vlen(delta) > 1.5) amount = amount * vlen(delta) / 1.5;
-		alpha = 1 - pow(2.7182818, -amount * dt);
-		wp_facing = normalize(wp_facing + delta * alpha);
-		lag = (fwd - wp_facing) * -5;
-		if (vlen(lag) > 3) lag = normalize(lag) * 3;
-		lag = lag * bound(0, VM_Cvar("cl_viewweapon_sway"), 1);
-		wp_motionorg = [lag * fwd, -(lag * right), lag * up];
+		// Lex 23 Dec: a spring in place of the SDK's follow, whose 3-unit stop any turn past 170 degrees a second stood on
+		turn = WP_Turn();
+		WP_Spring(dt, turn, '0 0 0', 190, 17);
+		sway = bound(0, VM_Cvar("cl_viewweapon_sway"), 1);
+		lag = WP_Soft(wp_lag, 0.95) * sway;
+		wp_motionorg = [0, -lag_y * 8, lag_z * 8];
 		wp_motionorg_x = wp_motionorg_x + vbob * 0.1 + vbob * 0.1 * fwd_z;
 		wp_motionorg_y = wp_motionorg_y - lbob * 0.8 - vbob * 0.1 * right_z;
 		wp_motionorg_z = wp_motionorg_z + vbob * 0.1 * up_z;
 		// Alias pitch is inverted by the engine's r_meshpitch.
-		wp_motionang = [vbob * 0.4, -lbob * 0.3, vbob * 0.5];
+		wp_motionang = [vbob * 0.4 + lag_z * 16, -lbob * 0.3 - lag_y * 16, vbob * 0.5 + lag_y * 22];
 	}
 	wp_motiontime = cltime;
 	wp_motionbody = body;
@@ -1533,16 +1583,140 @@ vector(float w, float age, float alt, float pitch, __out vector handle, __out fl
 	return angle;
 };
 
-// P2464: weight in the hands, as RM_SwingLag gives the third-person stick: a
-// step bounce on the grip and a barrel that lags the view and any change of
-// speed (a jump, a landing, a stop). Scaled by cl_viewweapon_bob and _sway,
-// 1x at their 0.2 default; both ease out of the swing itself.
-vector wp_sticktip, wp_sticktipvel, wp_stickvel, wp_stickeye;
+// Lex 23 Dec ("across the screen ... a big wide swing"; "a weird wrist movement"): the first-person swing has its own keys,
+// in view axes. [yaw right of the view (unwrapped), pitch up, time] of the shaft and grip = forward, right, up of the eye.
+// The barrel loads off the right edge, crosses the whole view, leaves past the left edge, and comes back round below it to
+// the shoulder. A right click goes under to the left first and swings back across. Keys 4-6 are the server's contact
+// window, where Stick_ViewPose aims the shaft itself. set: 0 bat and long stick, 1 lance.
+#define SV_KEYS 11
+#define SV_KEY(y, p, t, f, r, u) { a = [y, p, t]; grip = [f, r, u]; }
+vector(float set, float alt, float k, __out vector grip) Stick_ViewKey =
+{
+	local vector a;
+	k = bound(0, k, SV_KEYS);
+	if (set)
+	{
+		if (k == 0) SV_KEY(4, 12, 0, 11.2, 6.7, -8.4)
+		else if (k == 11) SV_KEY(4, 12, STICK_SWING, 11.2, 6.7, -8.4)
+		else if (alt)
+		{
+			if (k == 1) SV_KEY(-4, 13, 0.05, 11, 3, -9)
+			else if (k == 2) SV_KEY(-30, 11, 0.1, 11, -5, -9)
+			else if (k == 3) SV_KEY(-57, 9, 0.145, 11, -7, -8.6)
+			else if (k == 4) SV_KEY(-61, 8, 0.18, 11.5, -4, -8.2)
+			else if (k == 5) SV_KEY(0, 10, 0.25, 12.5, 6, -8.4)
+			else if (k == 6) SV_KEY(61, 8, 0.32, 10.5, 13, -8.6)
+			else if (k == 7) SV_KEY(88, 9, 0.385, 10.5, 15, -9)
+			else if (k == 8) SV_KEY(86, 13, 0.46, 11, 14.5, -9.5)
+			else if (k == 9) SV_KEY(56, 15, 0.55, 11.4, 11.5, -9.2)
+			else SV_KEY(22, 13, 0.64, 11.3, 8, -8.6)
+		}
+		else if (k == 1) SV_KEY(12, 14, 0.05, 11, 8.5, -8.6)
+		else if (k == 2) SV_KEY(38, 12, 0.1, 11, 10.5, -8.8)
+		else if (k == 3) SV_KEY(58, 9, 0.145, 11.3, 8, -8.6)
+		else if (k == 4) SV_KEY(61, 8, 0.18, 11.5, 4, -8.2)
+		else if (k == 5) SV_KEY(0, 10, 0.25, 12.5, -6, -8.4)
+		else if (k == 6) SV_KEY(-61, 8, 0.32, 10.5, -13, -8.6)
+		else if (k == 7) SV_KEY(-88, 9, 0.385, 10.5, -14.5, -9)
+		else if (k == 8) SV_KEY(-82, 12, 0.46, 11, -11, -10)
+		else if (k == 9) SV_KEY(-48, 14, 0.55, 11.4, -3, -9.6)
+		else SV_KEY(-14, 13, 0.64, 11.3, 4, -8.8)
+		return a;
+	}
+	if (k == 0) SV_KEY(102, 50, 0, 18.5, 17, -10.4)
+	else if (k == 11) SV_KEY(alt ? 462 : -258, 50, STICK_SWING, 18.5, 17, -10.4)
+	else if (alt)
+	{
+		if (k == 1) SV_KEY(140, 46, 0.05, 16.5, 12, -13.5)
+		else if (k == 2) SV_KEY(205, 26, 0.095, 13, 0, -17)
+		else if (k == 3) SV_KEY(256, 24, 0.145, 15, -11, -9)
+		else if (k == 4) SV_KEY(288, 15, 0.18, 15, -4, -7.8)
+		else if (k == 5) SV_KEY(360, 20, 0.25, 15, 8.5, -8)
+		else if (k == 6) SV_KEY(432, 15, 0.32, 14, 15, -8.3)
+		else if (k == 7) SV_KEY(474, 34, 0.38, 16.5, 16, -8.8)
+		else if (k == 8) SV_KEY(482, 45, 0.45, 18, 17.5, -9.8)
+		else if (k == 9) SV_KEY(474, 50, 0.54, 18.6, 17.6, -10.3)
+		else SV_KEY(465, 51, 0.63, 18.6, 17.2, -10.5)
+	}
+	else if (k == 1) SV_KEY(110, 57, 0.055, 17.5, 17.5, -9)
+	else if (k == 2) SV_KEY(121, 46, 0.11, 16, 15.5, -8)
+	else if (k == 3) SV_KEY(104, 25, 0.15, 15.3, 10, -7.8)
+	else if (k == 4) SV_KEY(72, 15, 0.18, 15, 4, -7.8)
+	else if (k == 5) SV_KEY(0, 20, 0.25, 15, -8.5, -8)
+	else if (k == 6) SV_KEY(-72, 15, 0.32, 14, -15, -8.3)
+	else if (k == 7) SV_KEY(-114, 35, 0.38, 16.5, -14.5, -8.6)
+	else if (k == 8) SV_KEY(-122, 44, 0.45, 17.5, -13.5, -10)
+	else if (k == 9) SV_KEY(-186, 26, 0.54, 13.5, 1, -17)
+	else SV_KEY(-240, 43, 0.625, 17, 14, -12.5)
+	return a;
+};
+float(float w) Stick_ViewScale = { return w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6; };
+
+// Where the server's shaft ends (Stick_Sample's chest, 19 under the eye), in view axes: forward, right, up of the eye.
+vector(float w, float age, float alt, float pitch) Stick_ViewTip =
+{
+	local vector angle, hand, body, tip;
+	angle = Stick_Frame(w, age, alt, pitch, hand, body);
+	makevectors([angle_x, angle_y, 0]);
+	tip = hand + v_forward * (Stick_Length(w) - STICK_HAND) - [0, 0, qp_centered ? 9 : 19];
+	makevectors([pitch, 0, 0]);
+	return [tip * v_forward, tip * v_right, tip * v_up];
+};
+
+// The drawn shaft in view axes, grip out. In the contact window its end lies on the eye's line to the server's end of the
+// shaft, so what the barrel crosses on the screen is what it hits. left: held in the left hand (mirrored, the swing not).
+vector(float w, float age, float alt, float left, float pitch, __out vector grip) Stick_ViewPose =
+{
+	local float k, s, m, set, side, l;
+	local vector a0, a1, a2, a3, g0, g1, g2, g3, a, ray, d;
+	set = (w == FS_WEAPON_ADMINSTICK);
+	side = left ? !alt : alt;
+	age = (age >= STICK_SWING) ? 0 : max(0, age);
+	for (k = 0; k < SV_KEYS - 1; k += 1)
+	{
+		a2 = Stick_ViewKey(set, side, k + 1, g2);
+		if (age <= a2_z) break;
+	}
+	a1 = Stick_ViewKey(set, side, k, g1);
+	a2 = Stick_ViewKey(set, side, k + 1, g2);
+	if (k > 0) a0 = Stick_ViewKey(set, side, k - 1, g0);
+	else { a0 = a2; g0 = g2; a0_z = 2 * a1_z - a2_z; }
+	if (k < SV_KEYS - 1) a3 = Stick_ViewKey(set, side, k + 2, g3);
+	else { a3 = a1; g3 = g1; a3_z = 2 * a2_z - a1_z; }
+	s = (age - a1_z) / (a2_z - a1_z);
+	grip = Stick_Spline(g0, g1, g2, g3, [a0_z, a1_z, a2_z], a3_z, s);
+	a = Stick_Spline(a0, a1, a2, a3, [a0_z, a1_z, a2_z], a3_z, s);
+	m = min(RM_Ease((age - 0.13) / (STICK_WINDUP - 0.13)), RM_Ease((0.385 - age) / (0.385 - STICK_WINDUP - STICK_DRIVE)));
+	if (m > 0)
+	{
+		ray = Stick_ViewTip(w, age, alt, pitch);
+		if (left) ray_y = -ray_y;
+		ray = normalize(ray);
+		l = (Stick_Length(w) - STICK_HAND) * Stick_ViewScale(w);
+		s = ray * grip;
+		d = normalize(ray * (s + sqrt(max(0, s * s - grip * grip + l * l))) - grip);
+		s = atan2(d_y, d_x) * 57.29578 - a_x;
+		s -= 360 * floor((s + 180) / 360);
+		a_x += s * m;
+		a_y += (atan2(d_z, sqrt(d_x * d_x + d_y * d_y)) * 57.29578 - a_y) * m;
+	}
+	a_x *= 0.0174533;
+	a_y *= 0.0174533;
+	d = [cos(a_y) * cos(a_x), cos(a_y) * sin(a_x), sin(a_y)];
+	if (left) { d_y = -d_y; grip_y = -grip_y; }
+	return d;
+};
+
+// P2464: weight in the hands, as RM_SwingLag gives the third-person stick: a step bounce on the grip and a barrel that lags
+// the view and any change of speed (a jump, a landing, a stop). Scaled by cl_viewweapon_bob and _sway, 1x at their 0.2
+// default; the bounce eases out of the swing itself. Lex 23 Dec (it hit its stop on a flick and flickered past 3000 u/s):
+// the lag is WP_Spring's; it was a point in the world that snapped back at 24 units, or 64 travelled in a frame.
+vector wp_stickvel, wp_stickeye, wp_hsway;       // wp_hsway: this frame's bounce and lag for the ball's hand, view axes
 float wp_stickat, wp_stickphase, wp_stickground;
 void(float age, __inout vector grip, __inout vector dir) WP_StickMotion =
 {
 	local float dt, speed, bob, sway, free, step, lift;
-	local vector vel, eye, base, aim, tip, kick, lag;
+	local vector vel, eye, push, turn, shown;
 	eye = getproperty(VF_ORIGIN);
 	vel = pmove_vel;
 	step = pmove_onground;
@@ -1558,15 +1732,17 @@ void(float age, __inout vector grip, __inout vector dir) WP_StickMotion =
 	if (age > 0 && age < STICK_SWING) free = max(RM_Ease(1 - age / 0.04), RM_Ease((age - 0.5) / 0.2));
 	bob = bound(0, VM_Cvar("cl_viewweapon_bob") / 0.2, 2) * free;
 	sway = bound(0, VM_Cvar("cl_viewweapon_sway") / 0.2, 2);
-	base = grip - eye;
-	aim = normalize(dir);
-	tip = base + aim * 30;
-	if (dt <= 0 || dt > 0.1 || vlen(eye - wp_stickeye) > 64 || vlen(wp_sticktip - tip) > 24)
+	turn = WP_Turn();
+	makevectors(getproperty(VF_ANGLES));
+	wp_hsway = '0 0 0';
+	if (dt <= 0 || dt > 0.1 || vlen(eye - wp_stickeye) > 64 + vlen(vel) * dt * 2)
 	{
-		wp_sticktip = tip;
-		wp_sticktipvel = '0 0 0';
-		wp_stickvel = vel;
-		wp_stickground = step;
+		if (dt)
+		{
+			wp_lag = wp_lagvel = '0 0 0';
+			wp_stickvel = vel;
+			wp_stickground = step;
+		}
 	}
 	else
 	{
@@ -1576,33 +1752,59 @@ void(float age, __inout vector grip, __inout vector dir) WP_StickMotion =
 		wp_stickphase -= floor(wp_stickphase / 0.9) * 0.9;
 		wp_stickground += bound(-dt * 8, step - wp_stickground, dt * 8);
 		lift = 1.3 * speed / 320 * wp_stickground * bob;
-		makevectors(getproperty(VF_ANGLES));
-		base += v_up * (lift * 0.5 * (cos(wp_stickphase * 6.2831853 / 0.45) - 1)) + v_right * (lift * 0.5 * sin(wp_stickphase * 6.2831853 / 0.9));
-		tip = base + aim * 30;
-		kick = wp_stickvel;
+		wp_hsway = [0, lift * 0.5 * sin(wp_stickphase * 6.2831853 / 0.9), lift * 0.5 * (cos(wp_stickphase * 6.2831853 / 0.45) - 1)];
+		grip += v_up * wp_hsway_z + v_right * wp_hsway_y;
+		push = WP_Push(vel, wp_stickvel, 0.04);
 		wp_stickvel += (vel - wp_stickvel) * (1 - pow(2.7182818, -dt / 0.04));
-		kick -= wp_stickvel;
-		if (vlen(kick) > 120) kick = normalize(kick) * 120;
-		wp_sticktipvel += kick;
-		for (speed = ceil(dt / 0.02); speed > 0; speed -= 1)
-		{
-			wp_sticktipvel += ((tip - wp_sticktip) * 576 - wp_sticktipvel * 15.4) * (dt / ceil(dt / 0.02));
-			wp_sticktip += wp_sticktipvel * (dt / ceil(dt / 0.02));
-		}
-		wp_sticktip = tip + (wp_sticktip - tip) * free;
-		wp_sticktipvel *= free;
+		WP_Spring(dt, turn, [push * v_forward, push * v_right, push * v_up], 1000, 24);
 	}
 	wp_stickeye = eye;
-	lag = normalize(wp_sticktip - base);
-	if (lag * aim < 0.985) lag = aim * 0.985 + normalize(lag - aim * (lag * aim)) * 0.1736;
-	grip = eye + base;
-	dir = normalize(aim + (lag - aim) * sway) * vlen(dir);
+	// A swing owns the barrel (its contact window is the hitbox's): the lag sits the drive out and is back for the recovery
+	shown = WP_Soft(wp_lag, 0.5) * (sway * free);
+	wp_hsway += shown * 7;
+	grip += v_forward * (shown_x * 4) + v_right * (shown_y * 7) + v_up * (shown_z * 7);
+	dir = normalize(normalize(dir) + v_forward * shown_x + v_right * shown_y + v_up * shown_z) * vlen(dir);
 };
 
+// The barrel's path over the last few hundredths of a contact phase, thin and fading: at 60 fps the crossing is eight frames.
+void(float w, float age, float alt, float left, float pitch) Stick_ViewTrail =
+{
+	local float i, t, l, alpha;
+	local vector eye, f, r, u, g, d, a0, a1, b0, b1;
+	if (age < STICK_WINDUP || age > 0.4) return;
+	eye = getproperty(VF_ORIGIN);
+	f = v_forward; r = v_right; u = v_up;
+	l = (Stick_Length(w) - STICK_HAND) * Stick_ViewScale(w);
+	a0 = b0 = '0 0 0';
+	for (i = 0; i <= 7; i += 1)
+	{
+		t = age - i * 0.008;
+		if (t < STICK_WINDUP - 0.02) break;
+		d = Stick_ViewPose(w, t, alt, left, pitch, g);
+		a1 = eye + f * (g_x + d_x * l * 0.45) + r * (g_y + d_y * l * 0.45) + u * (g_z + d_z * l * 0.45);
+		b1 = eye + f * (g_x + d_x * l) + r * (g_y + d_y * l) + u * (g_z + d_z * l);
+		if (i)
+		{
+			alpha = 0.2 * (1 - i / 8) * RM_Ease((0.4 - age) / 0.08);
+			R_BeginPolygon("", DRAWFLAG_TWOSIDED | wp_stickflags);
+			R_PolygonVertex(a0, '0 0 0', '1 0.96 0.88', 0); R_PolygonVertex(b0, '0 0 0', '1 0.96 0.88', alpha);
+			R_PolygonVertex(b1, '0 0 0', '1 0.96 0.88', alpha * 0.85); R_PolygonVertex(a1, '0 0 0', '1 0.96 0.88', 0);
+			R_EndPolygon();
+			R_BeginPolygon("", DRAWFLAG_TWOSIDED | wp_stickflags);
+			R_PolygonVertex(a1, '0 0 0', '1 0.96 0.88', 0); R_PolygonVertex(b1, '0 0 0', '1 0.96 0.88', alpha * 0.85);
+			R_PolygonVertex(b0, '0 0 0', '1 0.96 0.88', alpha); R_PolygonVertex(a0, '0 0 0', '1 0.96 0.88', 0);
+			R_EndPolygon();
+		}
+		a0 = a1; b0 = b1;
+	}
+};
+
+float wp_pnext, wp_pweapon, wp_used;     // wp_used: sv_battledefs.qc stick_used
+float wp_held, wp_heldat;       // the attack buttons down, and since when
 void(float w, float seq) WP_Stick =
 {
-	local float arc, side, lift, turn, load, age, mid;
-	local vector eye, grip, dir, savef, saver, saveu, angle, handle, shaft;
+	local float lift, load, age, alt, left, pitch, ping;
+	local vector eye, grip, dir, savef, saver, saveu, ang, shaft, g, c, fw, h;
 	if (w != wp_weapon)
 	{	// Lex 23 Dec: a respawn or a new camera (the serial another body's) is not a swing
 		WP_OverviewFrame();
@@ -1613,7 +1815,16 @@ void(float w, float seq) WP_Stick =
 	if (seq != wp_sequence)
 	{
 		wp_sequence = seq;
-		if (!(wp_echo && cltime - wp_swingat < WP_SwingWindow())) wp_animat = cltime;     // P2500: else the echo of the swing drawn on the click
+		if (!(wp_echo && cltime - wp_swingat < WP_SwingWindow()))
+		{	// P2500: else the echo of the swing drawn on the click
+			wp_animat = cltime;
+			if (!VM_IsMirroring()) if (cvar("cl_predict_swing"))
+			{	// the server took a press this side was still holding back: that press is spent, not a second swing
+				ping = stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001;
+				if (wp_heldat <= cltime - ping) wp_used = wp_used | wp_held;
+				wp_pnext = max(wp_pnext, cltime - ping + STICK_SWING - 0.03);
+			}
+		}
 		if (cvar("developer") >= 2) print(sprintf("stick: view swing seq %g echo %g\n", seq, wp_echo));
 		wp_echo = 0;
 		wp_shots += 1;
@@ -1621,39 +1832,16 @@ void(float w, float seq) WP_Stick =
 	if (cvar("r_drawviewmodel") <= 0) return;
 	age = cltime - wp_animat;
 	if (cvar("cl_stick_testage") > 0) age = cvar("cl_stick_testage");     // tests: hold the pose at this age
-	angle = Stick_Pose(w, age, (wp_echo ? wp_swingalt : (seq & 1)), 0, handle, turn, load);
-	// Lex 23 Dec: the contact phase passes the barrel through the screen's middle, where the server's arc meets the
-	// crosshair (sh_defs.qc's contact keys), not along the bottom edge
-	mid = bound(0, 1 - fabs(age - (STICK_WINDUP + STICK_DRIVE * 0.5)) / (STICK_DRIVE * 0.5 + 0.06), 1);
-	mid = mid * mid * (3 - 2 * mid);
-	side = VM_Cvar("cl_viewweapon_left") ? -1 : 1;
+	alt = wp_echo ? wp_swingalt : (seq & 1);
+	left = VM_Cvar("cl_viewweapon_left") ? 1 : 0;
 	savef = v_forward; saver = v_right; saveu = v_up;
-	if (w == FS_WEAPON_ADMINSTICK)
-	{
-		arc = angle_y / STICK_ANGLE;
-		lift = 0.19 - 0.005 * angle_x;
-		makevectors(getproperty(VF_ANGLES));
-		eye = getproperty(VF_ORIGIN);
-		grip = eye + v_forward * (7 + 0.42 * handle_x) + v_right * (side * 5 - 0.43 * handle_y) - v_up * (7 - handle_z * 0.28);
-		dir = normalize(v_forward + v_right * (side * 0.14 - arc * 1.5 + angle_x * 0.014) + v_up * (lift - fabs(arc) * 0.16));
-	}
-	else
-	{
-		// The hand's pose seen from the eye: grip low on the shoulder side,
-		// barrel leaning out past the ear, never back into the lens. While
-		// the raised bat crosses in front of the face, the hands pass above it.
-		makevectors(angle);
-		shaft = v_forward;
-		lift = bound(0, 1.5 - fabs(handle_y) / 6, 1) * bound(0, (shaft_z - 0.4) / 0.4, 1);
-		shaft_x = max(shaft_x, -0.15);
-		shaft_y += 0.6 * bound(-1, handle_y / 8, 1) * max(0, shaft_z);
-		shaft = normalize(shaft);
-		makevectors(getproperty(VF_ANGLES));
-		v_right *= side;
-		eye = getproperty(VF_ORIGIN);
-		grip = eye + v_forward * (16 + 0.5 * handle_x) + v_right * (5 - handle_y - 3 * mid) + v_up * (0.8 * handle_z - 12.8 + 32 * lift + 6 * mid);
-		dir = v_forward * shaft_x - v_right * shaft_y + v_up * shaft_z;
-	}
+	eye = getproperty(VF_ORIGIN);
+	ang = getproperty(VF_ANGLES);
+	pitch = ang_x - 360 * floor((ang_x + 180) / 360);
+	shaft = Stick_ViewPose(w, age, alt, left, pitch, g);
+	makevectors(ang);
+	grip = eye + v_forward * g_x + v_right * g_y + v_up * g_z;
+	dir = v_forward * shaft_x + v_right * shaft_y + v_up * shaft_z;
 	// Lex 23 Dec: dizzy and sat, the bat goes down across the lap (cl_carry.qc RM_SwingPose's third-person pose)
 	wp_lap = bound(0, wp_lap + bound(-frametime * 3.3, ((btl_on && !Spec_Active() && Battle_DizzyLeft(player_localnum) > 0.15) ? 1 : 0) - wp_lap, frametime * 2.6), 1);
 	if (wp_lap > 0)
@@ -1665,15 +1853,30 @@ void(float w, float seq) WP_Stick =
 	}
 	WP_StickMotion(age, grip, dir);
 	wp_stickflags = DRAWFLAG_VIEWMODEL;     // P2471: blended surfaces, sprites and zones drew over it
-	Stick_Draw(w, grip, dir, w == FS_WEAPON_ADMINSTICK ? 0.68 : 0.6, 1);
-	if (w != FS_WEAPON_ADMINSTICK)
-	{	// Lex 23 Dec: the hands. The right on the grip; the left below it, unless it holds a ball (cl_battle.qc Battle_HandBall)
-		makevectors(getproperty(VF_ANGLES));
-		shaft = normalize(dir);
-		Stick_Hand(side < 0, grip + shaft * 2.4, shaft, normalize(v_right * (0.45 * side) - v_up - v_forward * 0.35 - shaft * 0.3));
-		if (!Battle_HandBall())
-			Stick_Hand(side > 0, grip - shaft * 2.4, shaft, normalize(-v_right * (0.3 * side) - v_up - v_forward * 0.4 - shaft * 0.2));
+	makevectors(ang);
+	Stick_Draw(w, grip, dir, Stick_ViewScale(w), 1);
+	makevectors(ang);
+	Stick_ViewTrail(w, age, alt, left, pitch);      // after it: the trail writes depth and hid half the barrel
+	// Lex 23 Dec: the hands. The right on the grip; the left below it, or with a ball (cl_battle.qc Battle_HandPose),
+	// and its way from one to the other
+	makevectors(ang);
+	shaft = normalize(dir);
+	load = (w == FS_WEAPON_ADMINSTICK);
+	Stick_Hand(left, grip + shaft * (load ? 1.6 : 2.4), shaft, normalize(v_right * (left ? -0.45 : 0.45) - v_up - v_forward * 0.35 - shaft * 0.3));
+	makevectors(ang);
+	c = grip - shaft * (load ? 3.6 : 2.4);
+	fw = shaft;
+	h = normalize(v_right * (left ? 0.3 : -0.3) - v_up - v_forward * 0.4 - shaft * 0.2);
+	wp_lhand = bound(0, wp_lhand + bound(-frametime * 5, (Battle_HandBall() ? 1 : 0) - wp_lhand, frametime * 5), 1);
+	if (wp_lhand > 0)
+	{
+		Battle_HandPose(left);
+		lift = RM_Ease(wp_lhand);
+		c += (btl_hc - c) * lift;
+		fw = normalize(fw + (btl_hfw - fw) * lift);
+		h = normalize(h + (btl_hh - h) * lift);
 	}
+	Stick_Hand(!left, c, fw, h);
 	wp_stickflags = 0;
 	v_forward = savef; v_right = saver; v_up = saveu;
 };
@@ -2299,9 +2502,8 @@ float() WP_Command =
 // cooldown allows (sv_stick.qc SV_StickFrame), so the same rules here start the first-person bat, the
 // body and the whoosh at once; the server's echo arrives a round trip later and is taken as this swing.
 // No echo within WP_SwingWindow: refused (a lease, a hold), and the swing is taken back.
-float wp_pnext, wp_pweapon, wp_armup;
 float bomb_cooluntil;            // cl_bomb.qc
-float() WP_SwingWindow = { return bound(0.15, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001 + 0.25, 1.2); };
+float() WP_SwingWindow = { return bound(0.15, stof(getplayerkeyvalue(player_localnum, "ping")) * 0.001 + 0.4, 1.3); };     // Lex 23 Dec: +0.25 took back swings a jittery line echoed late, and the echo swung again
 
 // Which tick of the nearest players this screen draws (sv_stick.qc CSEv_sview_s tests the swing there;
 // one left out gets the server's estimate). Reach: the bat's, and the ground a surfer covers in the swing.
@@ -2311,10 +2513,11 @@ void(vector org) WP_SwingReport =
 	local entity b, best;
 	local float n, d, bd, reach;
 	local string s;
-	if (pb_tick <= 0) return;
+	if (pb_tick <= 0 && !btl_bomb) return;
 	reach = 300 + vlen(pmove_vel) * 0.7;
 	s = "";
-	for (n = 0; n < 8; n += 1)
+	if (btl_bomb) s = sprintf(" 0 %.3f", Bomb_Seen());      // first: the bomb's moment on this screen (sv_bomb.qc Bomb_Off)
+	for (n = 0; n < 8 && pb_tick > 0; n += 1)
 	{
 		best = world;
 		bd = reach;
@@ -2328,7 +2531,7 @@ void(vector org) WP_SwingReport =
 		best.wp_reported = cltime;
 		s = strcat(s, sprintf(" %g %.2f", best.pb_slot, (best.pb_reval / pb_tick) % 65536));
 	}
-	if (n) sendevent("sview", "s", s);
+	if (s != "") sendevent("sview", "s", s);
 };
 
 void() WP_SwingCancel =
@@ -2342,35 +2545,37 @@ void() WP_SwingCancel =
 // CSQC_Input_Frame, once per outgoing command with its final buttons.
 void() WP_SwingInputFrame =
 {
-	local float w, b0, b3, vol;
+	local float w, held, fresh, alt, vol;
 	w = getstatf(STAT_ACTIVEWEAPON);
-	b0 = input_buttons & 1;
-	b3 = (input_buttons & 4) != 0;
+	held = input_buttons & (1 | 4);
+	if (held != wp_held) { wp_held = held; wp_heldat = cltime; }
+	wp_used = wp_used & held;
 	if (w != wp_pweapon) { wp_pweapon = w; wp_pnext = max(wp_pnext, cltime + 0.2); }    // sv_player.qc's draw delay
-	// sv_battle.qc Battle_Arm's btl_armup: armed (a respawn) with a button down swings nothing until it comes up.
-	// Out, the stats can be the watched player's (their bat), so take out, watching and the freeze as unarmed.
-	if (btl_on) if (Spec_Active() || Battle_OutOf(player_localnum) || btl_state == BTL_FREEZE || !Stick_IsWeapon(w)) wp_armup = TRUE;
-	if (!b0 && !b3) wp_armup = FALSE;
+	// Lex 23 Dec: one swing a press (sv_stick.qc Stick_Press keeps the same latch). A button down with no bat up, or
+	// while the server swings none (a respawn's arming, the freeze, dizzy), is spent: it swings once pressed again.
+	// Out, the stats can be the watched player's (their bat), so take out and watching as unarmed.
+	if (!Stick_IsWeapon(w) || Spec_Active()) wp_used = held;
+	if (btl_on) if (Battle_OutOf(player_localnum) || btl_state == BTL_FREEZE || Battle_DizzyLeft(player_localnum) > 0) wp_used = held;     // P2539
 	if (wp_echo) if (floor(VM_Event() / 8) == wp_swingseq) if (cltime - wp_swingat > WP_SwingWindow()) WP_SwingCancel();
-	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active()) return;
-	if (!b0 && !b3) return;
+	fresh = held - wp_used;
+	if (!Stick_IsWeapon(w) || isdemo() || Spec_Active() || !fresh) return;
+	if (btl_on) if (!btl_bomb) if (fresh == 4) if (Battle_AltTosses()) { wp_used = held; return; }    // Battle Surf: a right click tosses (P2504)
 	if (cltime < wp_pnext || qp_camready) return;     // P2622: a run swings too (sv_stick.qc Stick_Ready)
-	if (btl_on) if (!btl_bomb) if (b3) if (!b0) if (Battle_AltTosses()) return;    // Battle Surf: a right click tosses (P2504)
 	if (btl_bomb) if (time < bomb_cooluntil) return;     // Lex 23 Dec: a miss's recovery bar holds the bat (sv_stick.qc)
-	if (wp_armup) return;
-	if (btl_on) if (Battle_DizzyLeft(player_localnum) > 0 || btl_state == BTL_FREEZE || Battle_OutOf(player_localnum)) return;     // P2539: the server swings none
+	wp_used = held;
+	alt = !(fresh & 1);
 	wp_pnext = cltime + STICK_SWING;
 	WP_SwingReport(pmove_org);    // lag compensation, also with cl_predict_swing 0
 	if (!cvar("cl_predict_swing")) return;
 	wp_swingat = cltime;
-	wp_swingalt = b3;
+	wp_swingalt = alt;
 	wp_swingseq = floor(VM_Event() / 8);
 	wp_echo = wp_swingbody = wp_swingsound = 1;
 	wp_animat = cltime;
 	if (qp_self)
 	{
 		qp_self.qp_weapon = w;
-		qp_self.rm_alt = b3;
+		qp_self.rm_alt = alt;
 		qp_self.qp_mode = qp_self.rm_reloadat = 0;
 		qp_self.qp_shotat = cltime + 0.0001;
 		qp_self.qp_shotcount = qp_self.qp_burst = 1;
@@ -2383,7 +2588,7 @@ void() WP_SwingInputFrame =
 		           w == FS_WEAPON_BAT ? 1.08 : (w == FS_WEAPON_ADMINSTICK ? 0.86 : 1), 0.38);
 	}
 	else wp_swingsound = 0;
-	if (cvar("developer") >= 2) print(sprintf("stick: predicted swing %g alt %g at %.3f\n", w, b3, cltime));
+	if (cvar("developer") >= 2) print(sprintf("stick: predicted swing %g alt %g at %.3f\n", w, alt, cltime));
 };
 
 // P2639: guns and the knife fire on the click, as P2500 swings. WP_FireInputFrame runs sv_entities.qc

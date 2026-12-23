@@ -38,8 +38,41 @@ void() Battle_Read =
 // The slots' battle keys, read once a frame by Battle_Cache (cl_battle.qc Battle_Frame); 0 off a battle map.
 float btl_slon[QP_NET_SLOTS], btl_slteam[QP_NET_SLOTS], btl_slout[QP_NET_SLOTS], btl_sldz[QP_NET_SLOTS], btl_slballs[QP_NET_SLOTS];
 float btl_tossage[QP_NET_SLOTS + 1];     // Lex 23 Dec: seconds since slot+1's toss left the hand (-1 none); cl_battle.qc Battle_Frame
-// The off hand's lift for a toss this old (0 at rest): up and back down in a quarter second, as the ball leaves it.
-float(float age) Battle_TossLift = { if (age < 0 || age > 0.3) return 0; return sin(3.14159 * age / 0.3); };
+// Lex 23 Dec ("just a up and down"; "he doesn't grab a new one from below"): the ball hand after a toss, both views' one
+// clock. A small dip, up with the ball, a moment's follow-through, down to the hip for the next, and up with it. Returns
+// 1 at the top of the lift, 0 at rest and -1 at the hip.
+#define BTL_HAND_GRAB 0.46              // the new ball is in the hand
+#define BTL_HAND_TIME 0.84
+#define BTL_HAND_LEAVE 0.17             // a tossed ball is on its own path; before that it is on its way out of the palm
+float btl_handat[QP_NET_SLOTS + 1];     // when slot+1's last toss left (time); outlives the toss (a whacked one ends early)
+float(float t) Battle_Ease = { t = bound(0, t, 1); return t * t * (3 - 2 * t); };
+float(float slot1) Battle_HandAge =
+{
+	local float age;
+	if (cvar("battle_test_hand") > 0) return cvar("battle_test_hand");     // tests: hold the hand at this age
+	if (!btl_handat[slot1]) return -1;
+	age = time - btl_handat[slot1];
+	return (age < 0 || age >= BTL_HAND_TIME) ? -1 : age;
+};
+float(float t) Battle_HandLift =
+{
+	if (t < 0 || t >= BTL_HAND_TIME) return 0;
+	if (t < 0.035) return -0.1 * Battle_Ease(t / 0.035);
+	if (t < 0.13) return -0.1 + 1.1 * Battle_Ease((t - 0.035) / 0.095);
+	if (t < 0.18) return 1;
+	if (t < 0.4) return 1 - 2 * Battle_Ease((t - 0.18) / 0.22);
+	if (t < 0.48) return -1;
+	return Battle_Ease((t - 0.48) / (BTL_HAND_TIME - 0.48)) - 1;
+};
+// Slot+1's hand shows a ball: one to hold, and not between letting go and the hip.
+float(float slot1) Battle_HandHas =
+{
+	local float age;
+	age = Battle_HandAge(slot1);
+	return (age < 0 || age >= BTL_HAND_GRAB);
+};
+vector btl_handw[QP_NET_SLOTS + 1];     // where slot+1's third-person hand holds one this frame (world), and when it was set
+float btl_handwt[QP_NET_SLOTS + 1];
 float btl_slnoctl[QP_NET_SLOTS];        // P2535/P2536: dizzy and steered by nothing (held or sliding)
 float btl_slstick[QP_NET_SLOTS];        // P2538: holds the map's stick (*bs)
 float btl_usepress;                     // P2548: share's key (F) in Battle/Bomb Surf: +use for a moment (cl_battle.qc Battle_InputFrame)
@@ -127,7 +160,7 @@ vector(vector org, float duck) Battle_Chest;     // P2553: cl_weapon.qc's predic
 float(vector grip, vector dir, float len, float back) Battle_PredBatBall;     // P2563: and its ball touch
 float() Battle_MeDucked;
 entity() Battle_Probe;
-void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: ENTWIRE_BOMB2 (P2493)
+void(float steer) Bomb_Net;     // P2486 cl_bomb.qc; steer: 1 ENTWIRE_BOMB2 (P2493), 2 ENTWIRE_BOMB3
 void(float t) HB_Event;         // P2495 cl_hitbox.qc
 void(float ev) Battle_Event;
 void(vector scr) Battle_Board;
