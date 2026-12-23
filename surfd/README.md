@@ -1249,6 +1249,35 @@ time (`_tier_maps` is both). 400 `bad tier`. `&on=<map>` answers `{"v","t",
 stages, then the bonuses; a second build shows its map's imported rows, as
 its board does. 400 `bad map`. `ct` is read first where both are given.
 
+### Momentum import request limits
+
+`momwatch` shares a rolling budget of **10 attempts per 15 minutes**. It gives a
+queued profile import one request first, then serves explicit board Fetch and
+stale or missing boards for occupied lobbies or web views from the last 24 hours.
+No demand means no routine leaderboard traffic: there is no idle rotation.
+Existing cron flags still parse: `--backfill` is ignored and `--depth -1` means
+one page for routine boards. Reading a cached board never calls Momentum.
+
+For linked accounts, the first profile import resumes through history up to the
+existing 200-page ceiling. Subsequent automatic checks of a completed (or
+capped) profile wait a week and read only its newest page (up to 100 public
+PBs). This is not a change feed: a player with more than 100 newer PBs between
+checks may need to press **Fetch** for a full, bounded rescan. Only new or
+improved PBs on supported boards are written. The log reports how many PBs
+came back and how many were actually new or improved. The profile import's
+additive `scan_mode` column is pre-applied via the guarded DB hand step in
+production; `momprofile.migrate_scan_mode` is idempotent for local instances.
+
+`momwatch`, `mapwatch` and `mapnew` share an API lock and cooldown under
+`$SURFD_HOME/data/.momentum-api.json{,.lock}`. Keep the files shared across
+backend generations and do not remove the lock/state to bypass a pause. HTTP
+429 or 503 pauses all three collectors for at least an hour, increasing the
+wait for repeated refusals and respecting a longer `Retry-After`. Cached reads,
+KSF requests and Momentum CDN transfers use separate paths. Deploy the five
+runtime files (`momwatch.py`, `momfetch.py`, `momprofile.py`, `mapwatch.py`,
+`mapnew.py`) together. On the Pi, use the held `mapwatch` baseline plus its
+reviewed transport patch; do not pick up unrelated map admission changes.
+
 ### Evidence marks and the Linux tag (P1699, P1879)
 
 A WOS top-10 main or bonus row on a ranked or combined board carries one evidence key when the receipt reader has

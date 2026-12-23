@@ -153,6 +153,8 @@ import urllib.request
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if not os.path.isfile(os.path.join(HERE, "momfetch.py")):
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
 sys.path.insert(0, HERE)
 
 # Importing surfd logs "surfd ready", which reads as a restart on every tick
@@ -166,6 +168,7 @@ import surfd as S       # noqa: E402
 import zonefit          # noqa: E402
 import mapmanifest      # noqa: E402
 import tascontent       # noqa: E402
+import momfetch         # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -258,6 +261,10 @@ class Refused(Exception):
 
 class Held(Refused):
     """P1600: a host held back by an earlier refusal -- never itself a reason to hold it again."""
+
+
+class ApiPaused(Refused):
+    """Shared API cooldown, not a strike against a map or zone."""
 
 
 class Stalled(Refused):
@@ -435,11 +442,22 @@ class Pacer:
     def text(self, url):
         if self.made:
             time.sleep(self.delay)
+        if not url.startswith(MOM_API + "/"):
+            return self._text(url)
+        try:
+            return momfetch.api_exchange(S.DATA_DIR, lambda: self._text(url))
+        except (momfetch.ApiDeferred, momfetch.Refused) as e:
+            raise ApiPaused(str(e)) from e
+
+    def _text(self, url):
         self.made += 1
         body, t0 = [], time.time()
         try:
             with opened(url) as r:
                 if r.status != 200:
+                    if url.startswith(MOM_API + "/") and r.status in momfetch.THROTTLED:
+                        raise momfetch.Refused("HTTP %s" % r.status, r.status,
+                                              getattr(r, "headers", {}).get("Retry-After"))
                     raise Refused("HTTP %s" % r.status, r.status or 0)
                 # read1: one recv at a time, so the cap and the clock are both
                 # looked at; read(n) waits for all n from a host dripping bytes.
@@ -453,6 +471,9 @@ class Pacer:
                     if time.time() - t0 > API_SECONDS:
                         raise Refused("a reply slower than %d s" % API_SECONDS)
         except urllib.error.HTTPError as e:
+            if url.startswith(MOM_API + "/") and e.code in momfetch.THROTTLED:
+                raise momfetch.Refused("HTTP %d" % e.code, e.code,
+                                      e.headers.get("Retry-After") if e.headers else None) from e
             raise Refused("HTTP %d" % e.code, e.code)
         except urllib.error.URLError as e:
             raise Refused(str(e.reason))
@@ -3030,13 +3051,14 @@ def run(a):
 
     def refused(host, key, e):
         """A refusal while asking for `key`: the host is done for this run."""
-        if own_fault(e.code):
-            again(key, str(e))
-        else:
-            back[key] = now
+        if not isinstance(e, ApiPaused):
+            if own_fault(e.code):
+                again(key, str(e))
+            else:
+                back[key] = now
+            host_hold(host, e)
         dead[host] = str(e)
         print("  %s refused (%s): nothing more is asked of it this run" % (host, e))
-        host_hold(host, e)
 
     def take(host, key, fetch):
         """One download under every budget.  -> its ("ok", sha1, bytes), or

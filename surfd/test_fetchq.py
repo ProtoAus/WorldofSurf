@@ -295,10 +295,10 @@ class Fetch(unittest.TestCase):
             rows = [{"rank": i + 1} for i in range(120 if key == '9_g1_t01' else 100)]
             Path(boards, key + '.json').write_text(json.dumps(dict(rows=rows, total=len(rows) if key == '9_g1_t01' else 900)))
             return 0
-        with patch.object(W.subprocess, 'call', side_effect=call), patch.object(W, 'has_extras', return_value=True), \
+        with patch.object(W.subprocess, 'call', side_effect=call), \
              patch.object(W.momfetch, 'load_board', side_effect=lambda p: json.loads(Path(p).read_text())
                           if Path(p).exists() else None):
-            self.assertEqual(W.topup_step(a), (True, 0))
+            self.assertEqual(W.topup_step(a, 10), (4, 0))
         self.assertEqual([c[c.index('--board') + 1] for c in cmds], ['9_g1_t01', '9_g1_t12'])
         self.assertEqual([c[c.index('--depth') + 1] for c in cmds], ['100', '200'])
         self.assertEqual([c[c.index('--max') + 1] for c in cmds],
@@ -313,15 +313,18 @@ class Fetch(unittest.TestCase):
         F.mom_enqueue(self.db, ('surf_fq', 3, 0), int(time.time()) - 5, self.tracks)   # queued earlier
         self.db.execute("UPDATE momtopup SET updated=0 WHERE leg=2")
         self.db.commit()
-        with patch.object(W.subprocess, 'call', side_effect=lambda cmd: cmds.append(cmd) or 3), \
-             patch.object(W, 'has_extras', return_value=True):
-            self.assertEqual(W.topup_step(a), (True, 3))
+        with patch.object(W.subprocess, 'call', return_value=W.momfetch.DEFERRED_RC):
+            self.assertEqual(W.topup_step(a, 10), (3, W.momfetch.DEFERRED_RC))
+        self.assertFalse(W.resting(a.boards))
+        self.assertEqual(self.db.execute("SELECT strikes FROM momtopup WHERE leg=2").fetchone()[0], 0)
+        with patch.object(W.subprocess, 'call', side_effect=lambda cmd: cmds.append(cmd) or 3):
+            self.assertEqual(W.topup_step(a, 10), (3, 3))
         self.assertNotIn('--refresh', cmds[0])
         self.assertTrue(W.resting(a.boards))
         self.assertEqual(self.db.execute("SELECT state FROM momtopup WHERE leg=2").fetchone()[0], 'partial')
         self.assertEqual(F.mom_pending(self.db)[0][:3], ('surf_fq', 3, 0))      # the refused one went back
         with patch.object(W.subprocess, 'call', side_effect=AssertionError('rested')):
-            self.assertEqual(W.topup_step(a), (False, 0))
+            self.assertEqual(W.topup_step(a, 10), (0, 0))
 
     def test_momwatch_second_job_given_one_request_is_not_done(self):
         boards = Path(T.HOME) / 'momboards-fq-slot2'
@@ -337,8 +340,8 @@ class Fetch(unittest.TestCase):
         F.mom_enqueue(self.db, ('surf_fq', 0, 2), 101, self.tracks)
         self.db.execute("UPDATE momtopup SET target=200")
         self.db.commit()
-        with patch.object(W.subprocess, 'call', return_value=0), patch.object(W, 'has_extras', return_value=True):
-            W.topup_step(a)
+        with patch.object(W.subprocess, 'call', return_value=0):
+            W.topup_step(a, 10)
         self.assertEqual(self.db.execute("SELECT state FROM momtopup WHERE leg=0").fetchone()[0], 'done')
         # Job 2 had one request, page 1 only: it gained nothing deeper and was never asked to.
         self.assertEqual(self.db.execute("SELECT state FROM momtopup WHERE leg=2").fetchone()[0], 'partial')
@@ -351,8 +354,8 @@ class Fetch(unittest.TestCase):
         for _ in range(F.STRIKES):
             for f in boards.glob('*'):
                 f.unlink()                   # the rest file too: each try is a new tick
-            with patch.object(W.subprocess, 'call', return_value=3), patch.object(W, 'has_extras', return_value=True):
-                W.topup_step(a)
+            with patch.object(W.subprocess, 'call', return_value=3):
+                W.topup_step(a, 10)
         self.assertEqual(self.db.execute("SELECT state, strikes FROM momtopup").fetchone()[:], ('unsupported', 3))
 
     def test_ksf_half_of_a_port_uses_ksfs_name(self):
@@ -405,8 +408,8 @@ class Fetch(unittest.TestCase):
         self.db.execute("UPDATE momtopup SET target=248 WHERE leg=0")
         self.db.execute("UPDATE momtopup SET target=200 WHERE leg=2")
         self.db.commit()
-        with patch.object(W.subprocess, 'call', return_value=0), patch.object(W, 'has_extras', return_value=True):
-            W.topup_step(a)
+        with patch.object(W.subprocess, 'call', return_value=0):
+            W.topup_step(a, 10)
         st = dict(((r[0], r[1]) for r in self.db.execute("SELECT leg, state FROM momtopup")))
         self.assertEqual(st, {0: 'exhausted', 2: 'done'})
 
@@ -454,21 +457,21 @@ class Fetch(unittest.TestCase):
         self.db.execute("DELETE FROM lobbies")
         self.db.commit()
         F.mom_enqueue(self.db, ('surf_fq', 3, 0), 100, self.tracks)
-        # A lobby on the map: a refused fetch must not cost the live maps their turn.
+        # A lobby on the map: a refused explicit fetch must not lead to another API phase.
         self.db.execute("INSERT INTO lobbies(node,map,players,maxplayers,addr,name,last_seen)"
                         " VALUES ('fqnode','surf_fq',1,8,'a','n',?)", (int(time.time()),))
         self.db.commit()
         cmds = []
         argv = ['momwatch.py', '--tracks', self.tracks, '--boards', str(boards), '--go', '--delay', '0']
         try:
-            with patch.object(W.sys, 'argv', argv), patch.object(W, 'has_extras', return_value=True), \
+            with patch.object(W.sys, 'argv', argv), \
                  patch.object(W.subprocess, 'call', side_effect=lambda cmd: cmds.append(cmd) or (3 if '--board' in cmd else 0)):
                 self.assertEqual(W.main(), 3)
         finally:
             self.db.execute("DELETE FROM lobbies")
             self.db.commit()
         self.assertEqual([c[c.index('--board') + 1] for c in cmds if '--board' in c], ['9_g1_t23'])
-        self.assertTrue(any('--map' in c and 'surf_fq' in c for c in cmds))
+        self.assertEqual(len(cmds), 1)
 
 
 def KT_enqueue(db, key):

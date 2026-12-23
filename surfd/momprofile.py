@@ -1,8 +1,9 @@
 """Paced, resumable walks of one player's Momentum personal bests (P1117).
 
-Queued when a Steam account signs in (accounts.link_return) and daily for every
-account (steamsync); momwatch spends a share of its --backfill on them, so no
-tick asks more than before.  Both routes are unauthenticated (probed 29 Oct):
+Steam sign-in and steamsync queue linked accounts. The first scan walks the
+profile with a persisted cursor and a hard page ceiling. Later automatic scans
+check page one only; profile Fetch can still request a full walk. momwatch
+shares its existing API budget. Both routes are public (probed 29 Oct):
 
     GET /v1/users?steamID=<sid64>                       Momentum's user id
     GET /v1/runs?userID=<id>&isPB=true&take=100&skip=N  newest first, totalCount
@@ -26,7 +27,15 @@ CREATE TABLE IF NOT EXISTS momprofiles (
 );
 """
 TTL = 86400
+COMPLETE_TTL = 7 * 86400
 FORCE_TTL = 3600
+# Stored policy: an active HEAD is automatic; MANUAL_FULL means the history
+# was already walked, but this job explicitly asked to walk it again.
+INITIAL_FULL, HEAD, MANUAL_FULL = 0, 1, 2
+SCAN_MODE_DDL = ("ALTER TABLE momprofiles ADD COLUMN scan_mode INTEGER NOT NULL DEFAULT 0"
+                 " CHECK (scan_mode IN (0, 1, 2))")
+SCAN_MODE_SEED = ("UPDATE momprofiles SET scan_mode = 1"
+                  " WHERE state IN ('complete','limited') AND momid > 0 AND pages > 0")
 MAX_ACTIVE = 32             # signed-in accounts' walks...
 MAX_VIEWED = 8              # ...and, apart (P1448), other profiles' Fetch walks
 STARVE = 3600               # one of those unasked for this long ranks with the accounts
@@ -46,9 +55,37 @@ def status(db, player):
             if r else {"state": "idle"})
 
 
+def _has_scan_mode(db):
+    return any(col[1] == "scan_mode" for col in db.execute("PRAGMA table_info(momprofiles)"))
+
+
+def _add_scan_mode_locked(db):
+    if _has_scan_mode(db):
+        return False
+    db.execute(SCAN_MODE_DDL)
+    # Do not rewalk old conclusively finished imports after this upgrade. The
+    # existing cap is terminal too; keep what it already filed.
+    db.execute(SCAN_MODE_SEED)
+    return True
+
+
+def migrate_scan_mode(db):
+    """Add and seed once, atomically. The guard applies this before live staging.
+
+    A caller already in a transaction (enqueue) holds the write lock and owns
+    the commit. Otherwise serialize two first writers around the recheck.
+    """
+    if db.in_transaction:
+        return _add_scan_mode_locked(db)
+    if _has_scan_mode(db):
+        return False
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        return _add_scan_mode_locked(db)
+
+
 def enqueue(db, player, now, force=False):
-    """ksfprofile.enqueue's rules: a SteamID64, one live walk, none within TTL
-    (FORCE_TTL for a Fetch press, P1448)."""
+    """Queue initial history or a head check; explicit Fetch requests history."""
     if (len(player) != 17 or not player.isascii() or not player.isdigit()
             or int(player) >> 32 != 0x01100001):
         return {"state": "ineligible"}
@@ -57,9 +94,19 @@ def enqueue(db, player, now, force=False):
         db.execute("PRAGMA busy_timeout=50")
         with db:
             db.execute("BEGIN IMMEDIATE")
-            old = db.execute("SELECT state, updated FROM momprofiles WHERE player = ?",
-                             (player,)).fetchone()
-            if old and (old[0] in ACTIVE or now - old[1] < (FORCE_TTL if force else TTL)):
+            migrate_scan_mode(db)
+            old = db.execute("SELECT state, updated, scan_mode, cursor, pages, filed, momid"
+                             " FROM momprofiles WHERE player = ?", (player,)).fetchone()
+            if old and old[0] in ACTIVE:
+                if force and old[2] == HEAD:
+                    # An explicit press while a head check is queued should
+                    # get history, without creating another job or queue slot.
+                    db.execute("UPDATE momprofiles SET scan_mode = ? WHERE player = ?",
+                               (MANUAL_FULL, player))
+                return status(db, player)
+            ttl = FORCE_TTL if force else (COMPLETE_TTL if old and old[0] in
+                                          ("complete", "limited", "unknown") else TTL)
+            if old and now - old[1] < ttl:
                 return status(db, player)
             mine = db.execute(ACCOUNT % "?", (player,)).fetchone() is not None
             n = db.execute("SELECT COUNT(*) FROM momprofiles p WHERE state IN (?, ?) AND %sEXISTS (%s)"
@@ -68,11 +115,22 @@ def enqueue(db, player, now, force=False):
                 return {"state": "busy"}
             mid = db.execute("SELECT momid FROM momusers WHERE steamid = ?",
                              (player,)).fetchone()
-            db.execute("INSERT INTO momprofiles (player, momid, cursor, state, asked, updated)"
-                       " VALUES (?, ?, 0, 'queued', ?, ?) ON CONFLICT (player) DO UPDATE SET"
-                       " momid = excluded.momid, cursor = 0, state = 'queued',"
+            momid = mid[0] if mid else 0
+            known = old and momid and momid == old[6] and old[2] != INITIAL_FULL
+            mode = (MANUAL_FULL if force else HEAD) if known else INITIAL_FULL
+            # A retry of the same full walk should keep its place. A head check
+            # always starts at zero, and a changed account id gets a fresh start.
+            continuing = (old and old[0] == "refused" and momid and momid == old[6]
+                          and mode == old[2] and mode != HEAD)
+            cursor, pages, filed = old[3:6] if continuing else (0, 0, 0)
+            db.execute("INSERT INTO momprofiles (player, momid, cursor, state, asked, updated,"
+                       " pages, filed, scan_mode) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)"
+                       " ON CONFLICT (player) DO UPDATE SET"
+                       " momid = excluded.momid, cursor = excluded.cursor, state = 'queued',"
                        " asked = excluded.asked, updated = excluded.updated,"
-                       " pages = 0, filed = 0, strikes = 0", (player, mid[0] if mid else 0, now, now))
+                       " pages = excluded.pages, filed = excluded.filed,"
+                       " strikes = 0, scan_mode = excluded.scan_mode",
+                       (player, momid, cursor, now, now, pages, filed, mode))
         return status(db, player)
     except sqlite3.OperationalError as e:
         if "locked" not in str(e).lower() and "busy" not in str(e).lower():
@@ -122,32 +180,38 @@ def rows_of(data, player, alias, tracked, now, momid):
     return out
 
 
-def step(db, tracked, budget, get, delay=1.5, now=None):
+def step(db, tracked, budget, get, delay=1.5, now=None, deferred=()):
     """Round-robin the queued walks, one request each in turn, at most `budget`.
     `tracked` is {(mapid, gamemode, trackType, trackNum): map}.  -> requests made.
     The caller's refusal handling applies: whatever `get` raises stops the walk
     with its cursor where the last answered page left it."""
     import momboards
+    if budget <= 0:
+        return 0
+    migrate_scan_mode(db)
     now = int(time.time()) if now is None else now
     spent = 0
     while spent < budget:
-        work = db.execute("SELECT player, momid, cursor, asked, pages FROM momprofiles p"
+        work = db.execute("SELECT player, momid, cursor, asked, pages, scan_mode FROM momprofiles p"
                           " WHERE state IN (?, ?) ORDER BY NOT EXISTS (%s) AND updated > ?,"
                           " updated, asked, player LIMIT 3" % (ACCOUNT % "p.player"),
                           ACTIVE + (now - STARVE,)).fetchall()
         if not work:
             break
-        for player, momid, cursor, asked, pages in work:
+        for player, momid, cursor, asked, pages, mode in work:
             if spent >= budget:
                 break
             time.sleep(delay)
             spent += 1
-            where = (" WHERE player = ? AND cursor = ? AND asked = ? AND state IN (?, ?)",
-                     (player, cursor, asked) + ACTIVE)
+            where = (" WHERE player = ? AND cursor = ? AND asked = ? AND scan_mode = ?"
+                     " AND state IN (?, ?)", (player, cursor, asked, mode) + ACTIVE)
             url = ("%s/users?steamID=%s" % (API, player) if not momid else
-                   "%s/runs?userID=%d&isPB=true&take=%d&skip=%d" % (API, momid, TAKE, cursor))
+                   "%s/runs?userID=%d&isPB=true&take=%d&skip=%d"
+                   % (API, momid, TAKE, 0 if mode == HEAD else cursor))
             try:
                 body = get(url)
+            except deferred:
+                raise  # shared host cooldown/budget says nothing about this profile
             except Exception:
                 # P1117 review 2: a refused walk gives up its turn, and after STRIKES
                 # in a row ends; the caller rests the walks and goes on.
@@ -181,13 +245,17 @@ def step(db, tracked, budget, get, delay=1.5, now=None):
                 rows = rows_of(doc["data"], player, named[0] if named else "?", tracked, now,
                                momid)
                 filed = momboards.flush(db, rows)
-                nxt = cursor + len(doc["data"])
-                state = ("complete" if len(doc["data"]) < TAKE or nxt >= doc["totalCount"]
-                         else "limited" if pages + 1 >= MAX_PAGES else "partial")
+                nxt = (0 if mode == HEAD else cursor) + len(doc["data"])
+                state = ("complete" if mode == HEAD or len(doc["data"]) < TAKE
+                         or nxt >= doc["totalCount"] else "limited" if pages + 1 >= MAX_PAGES
+                         else "partial")
+                next_mode = mode if state == "partial" else HEAD
                 with db:
                     db.execute("UPDATE momprofiles SET cursor = ?, state = ?, updated = ?,"
-                               " pages = pages + 1, filed = filed + ?, strikes = 0" + where[0],
-                               (nxt, state, now, filed) + where[1])
+                               " pages = pages + 1, filed = filed + ?, strikes = 0, scan_mode = ?"
+                               + where[0], (nxt, state, now, filed, next_mode) + where[1])
+                print("Momentum profile %s: page %d, %d PB(s) received, %d new/improved filed"
+                      % ("recent" if mode == HEAD else "history", pages + 1, len(doc["data"]), filed))
             except (ValueError, TypeError, OverflowError):
                 # Not a refusal: a reply this walk cannot read ends it, and steamsync
                 # queues it again after TTL.

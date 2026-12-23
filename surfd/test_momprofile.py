@@ -105,9 +105,9 @@ def case_enqueue():
     c.execute("UPDATE momprofiles SET state='complete', cursor=5, updated=? WHERE player=?", (NOW, A))
     c.commit()
     check("...a walk finished within TTL is not queued again",
-          (P.enqueue(c, A, NOW + P.TTL - 1)["state"]), "complete")
-    check("...and after TTL it is, from the first page",
-          (P.enqueue(c, A, NOW + P.TTL)["state"],
+          (P.enqueue(c, A, NOW + P.COMPLETE_TTL - 1)["state"]), "complete")
+    check("...and after the completed-walk interval it is, from the first page",
+          (P.enqueue(c, A, NOW + P.COMPLETE_TTL)["state"],
            c.execute("SELECT cursor FROM momprofiles WHERE player=?", (A,)).fetchone()[0]),
           ("queued", 0))
     for i in range(P.MAX_ACTIVE):
@@ -272,7 +272,8 @@ def case_steamsync_requeue():
     c.execute("UPDATE momprofiles SET state='limited', updated=?", (NOW,))
     c.execute("UPDATE ksfprofiles SET state='limited', updated=?", (NOW,))
     c.commit()
-    check("P1117r3: a walk that stopped short waits only the day", steamsync.requeue(c, NOW + 86400, True), 2)
+    check("at the cap, only KSF requeues tomorrow; Momentum waits for a weekly head check",
+          steamsync.requeue(c, NOW + 86400, True), 1)
     c.execute("UPDATE momprofiles SET state='complete', updated=0")
     for i in range(P.MAX_ACTIVE):
         # P1448: accounts' walks have their own pool, so it is accounts that fill it.
@@ -294,7 +295,7 @@ def case_p1117r2_requeue_order():
     old, recent = "76561198000000302", "76561198000000301"     # SteamID order would favour `recent`
     for sid in (old, recent):
         c.execute("INSERT INTO accounts (steamid, name, created_at, seen_at) VALUES (?, 'x', 1, ?)", (sid, NOW))
-    for sid, upd in ((old, NOW - 5 * 86400), (recent, NOW - 2 * 86400)):
+    for sid, upd in ((old, NOW - 9 * 86400), (recent, NOW - 8 * 86400)):
         c.execute("INSERT INTO momprofiles (player, momid, cursor, state, asked, updated)"
                   " VALUES (?, 0, 0, 'limited', 1, ?)", (sid, upd))
         c.execute("INSERT INTO ksfprofiles (player, mode, cursor, state, asked, updated)"
@@ -406,13 +407,11 @@ def case_momwatch_budget():
     calls = []
     argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--delay", "0",
             "--depth", "-1", "--backfill", "15", "--go"]
-    with patch.object(MW.momfetch, "get", fake), patch.object(MW.subprocess, "call",
+    with patch.object(MW.momfetch, "_timed_get", fake), patch.object(MW.subprocess, "call",
                                                               lambda cmd: calls.append(cmd) or 0), \
             patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
         MW.main()
-    back = [cmd[cmd.index("--max") + 1] for cmd in calls if "--rewalk" in cmd]
-    check("momwatch: a queued walk gets PROFILE_MAX requests of EXTRA_MAX, the backfill the rest",
-          (len(fake.asked), back), (MW.PROFILE_MAX, [str(MW.EXTRA_MAX - MW.PROFILE_MAX)]))
+    check("momwatch: a queued walk gets one request, no bulk backfill", (len(fake.asked), calls), (1, []))
     c = S.connect()
     check("...and its rows land on the board, never a surf map's bhop board", [tuple(r)[:4] for r in momrows(c, A)],
           [("surf_utopia", 0, 1, 5500)])
@@ -437,17 +436,15 @@ def case_p1142_small_budgets():
         f.write('# map\\tmapid\\ttier\\tgamemode\\ttrackType\\ttrackNum\n'.replace('\\t', '\t'))
         for tt in (0, 1, 2):
             f.write('surf_utopia\t20\t1\t1\t%d\t1\n' % tt)
-    stale = ['20_g1_t01', '20_g1_t11', '20_g1_t21']
     for budget in (1, 2, 3):
         c = db()
         c.execute('INSERT INTO momusers (steamid, momid) VALUES (?, 177)', (A,))
         c.commit(); P.enqueue(c, A, NOW); c.close()
         fake, calls = FakeMomentum({}, {177: []}), []
         argv = ['momwatch.py', '--tracks', tsv, '--boards', boards, '--delay', '0',
-                '--depth', '-1', '--backfill', str(budget), '--go']
-        with patch.object(MW.momfetch, 'get', fake), \
-                patch.object(MW, 'stalest_boards', lambda *a: stale[:a[3]]), \
-                patch.object(MW, 'live_maps', lambda c: []), \
+                '--depth', '-1', '--max', str(budget), '--go']
+        with patch.object(MW.momfetch, '_timed_get', fake), \
+                patch.object(MW, 'live_maps', lambda c: [('surf_utopia', 2, 1)]), \
                 patch.object(MW, 'wanted_maps', lambda *a: []), \
                 patch.object(MW.subprocess, 'call', lambda cmd: calls.append(cmd) or 0), \
                 patch.object(sys, 'argv', argv), contextlib.redirect_stdout(io.StringIO()):
@@ -459,6 +456,73 @@ def case_p1142_small_budgets():
         c.close()
 
 
+def case_weekly_head_then_manual_history():
+    c = db()
+    c.execute("INSERT INTO momusers (steamid, momid) VALUES (?, 177)", (A,))
+    c.commit()
+    P.enqueue(c, A, NOW)
+    runs = [pb(20, 1, 0, 1, 10), pb(999, 1, 0, 1, 10), pb(20, 1, 1, 1, 4)]
+    fake = FakeMomentum({}, {177: runs})
+    with patch.object(P, "TAKE", 2):
+        P.step(c, TRACKED, 1, fake, delay=0, now=NOW)
+        check("first walk persists its cursor", (P.status(c, A)["state"], P.status(c, A)["next"]),
+              ("partial", 2))
+        P.step(c, TRACKED, 5, fake, delay=0, now=NOW + 1)
+        check("first walk resumes after the cached page and imports older PBs",
+              ([s.split("skip=")[-1] for s in fake.asked], [r[3] for r in momrows(c, A)]),
+              (["0", "2"], [10000, 4000]))
+        later = NOW + P.COMPLETE_TTL + 1
+        check("automatic queue leaves a completed player alone until next week",
+              P.enqueue(c, A, later - 1)["state"], "complete")
+        P.enqueue(c, A, later)
+        fake.asked.clear()
+        runs[0] = pb(20, 1, 0, 1, 9)
+        P.step(c, TRACKED, 5, fake, delay=0, now=later)
+        check("automatic renew reads page one once and files only the improvement",
+              ([s.split("skip=")[-1] for s in fake.asked], [r[3] for r in momrows(c, A)],
+               P.status(c, A)["state"], P.status(c, A)["filed"]), (["0"], [9000, 4000], "complete", 1))
+        later += P.COMPLETE_TTL
+        P.enqueue(c, A, later)
+        fake.asked.clear()
+        P.step(c, TRACKED, 5, fake, delay=0, now=later)
+        check("an unchanged profile head files nothing, does not ask the tail",
+              (len(fake.asked), P.status(c, A)["filed"]), (1, 0))
+        later += P.COMPLETE_TTL
+        P.enqueue(c, A, later)
+        P.enqueue(c, A, later, force=True)
+        fake.asked.clear()
+        P.step(c, TRACKED, 5, fake, delay=0, now=later)
+        check("explicit Fetch upgrades the pending head check to a full walk",
+              ([s.split("skip=")[-1] for s in fake.asked], P.status(c, A)["state"]),
+              (["0", "2"], "complete"))
+    c.close()
+
+
+def case_refused_initial_resumes():
+    c = db()
+    c.execute("INSERT INTO momusers (steamid, momid) VALUES (?, 177)", (A,))
+    c.commit()
+    P.enqueue(c, A, NOW)
+    fake = FakeMomentum({}, {177: [pb(20, 1, 0, 1, 9)] * 3})
+    with patch.object(P, "TAKE", 2):
+        P.step(c, TRACKED, 1, fake, delay=0, now=NOW)
+        fake.fail = RuntimeError("fixture refusal")
+        for count in range(P.STRIKES):
+            try:
+                P.step(c, TRACKED, 1, fake, delay=0, now=NOW + count)
+            except RuntimeError:
+                pass
+        retry = NOW + P.TTL + P.STRIKES
+        P.enqueue(c, A, retry)
+        fake.fail = None
+        fake.asked.clear()
+        P.step(c, TRACKED, 5, fake, delay=0, now=retry)
+    check("refused initial history resumes, it does not churn page one",
+          ([s.split("skip=")[-1] for s in fake.asked], P.status(c, A)["state"]),
+          (["2"], "complete"))
+    c.close()
+
+
 def profile_404():
     def nosuch(url):
         raise MW.momfetch.NoSuchBoard("HTTP 404")
@@ -468,7 +532,8 @@ def profile_404():
 
 def main():
     try:
-        for case in (case_enqueue, case_walk, case_round_robin_refusal_and_shape, case_p1117r1_hostile_rows,
+        for case in (case_enqueue, case_walk, case_weekly_head_then_manual_history,
+                     case_refused_initial_resumes, case_round_robin_refusal_and_shape, case_p1117r1_hostile_rows,
                      case_p1117r2_strikes, case_p1117r2_requeue_order,
                      case_p1117r3_recent_accounts_only, case_p1117r3_requeue_survives_an_error,
                      case_p1117r3_old_table_gains_strikes, case_p1117r3_lookup_resets_strikes,

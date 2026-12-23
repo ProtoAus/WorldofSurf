@@ -693,13 +693,15 @@ def case_lock_and_budget():
 
 
 def main():
+    from unittest.mock import patch
     for case in (case_installs_as_mapwatch, case_left_alone, case_files_wait, case_hosts_held, case_ksf,
                  case_zones_looks, case_mapwatch_cannot_read, case_port_row, case_owed_rows, case_held_ahop, case_round2,
                  case_round2_hosts, case_round3,
                  case_tier_refusals, case_ksf_rules, case_ksf_archive_refused, case_cdn_refusal_others_go,
                  case_ksf_bytes, case_publish_raises, case_mapwatch_hosts, case_lock_and_budget):
         print("\n%s:" % case.__name__)
-        case()
+        with patch.object(W.momfetch, "api_exchange", T.legacy_exchange):
+            case()
     print()
     check("no url was asked that the lists did not give", T.UNEXPECTED, [])
     check("no reply was read without a size", T.UNBOUNDED, [])

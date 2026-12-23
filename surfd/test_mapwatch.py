@@ -4629,7 +4629,18 @@ def case_mapscan():
            ros["surf_tier"]), ([], ("surf", "k", "-", "-", "-")))
 
 
+def legacy_exchange(data, exchange):
+    """Exercise the older collector policies independently of the shared network gate.
+    test_momrate.py exercises the real gate and throttling with both map runners.
+    """
+    try:
+        return exchange()
+    except W.momfetch.Refused as e:
+        raise W.Refused(str(e), e.code) from e
+
+
 def main():
+    from unittest.mock import patch
     for case in (case_plan_and_install, case_scoped_admission, case_scoped_input_guards,
                  case_bad_files, case_strike_gap, case_list_cadence, case_host_hold, case_recheck_gap,
                  case_native_modes, case_held_ahop,
@@ -4644,7 +4655,8 @@ def main():
                  case_p1253_purge_resume,
                  case_p1117r1_tracks_guards):
         print("\n%s:" % case.__name__)
-        case()
+        with patch.object(W.momfetch, "api_exchange", legacy_exchange):
+            case()
     print()
     check("no reply was read without a size, in any case above", UNBOUNDED, [])
     check("no url was asked that the lists did not give, whole and unaltered", UNEXPECTED, [])

@@ -223,22 +223,6 @@ def stale_home(tag):
     return tsv, boards, now
 
 
-def case_stalest_boards():
-    tsv, boards, now = stale_home("stale")
-    cat = MF.read_tracks(tsv)
-    cut = now - 86400
-    check("rotation: whole maps, the map with the oldest board first, stalest board first",
-          MW.stalest_boards(cat, boards, cut, 8),
-          ["2_g1_t01", "2_g1_t21", "1_g1_t01", "1_g1_t12", "1_g1_t11"])
-    check("...a map that does not fit whole waits for the next tick",
-          MW.stalest_boards(cat, boards, cut, 3), ["2_g1_t01", "2_g1_t21"])
-    check("...a map bigger than the share goes a share at a time",
-          MW.stalest_boards(cat, boards, cut, 1), ["2_g1_t01"])
-    os.remove(os.path.join(boards, "2_g1_t01.json"))
-    check("...a board never fetched is the backfill's, and fresh ones are not asked",
-          MW.stalest_boards(cat, boards, cut, 8), ["2_g1_t21", "1_g1_t01", "1_g1_t12", "1_g1_t11"])
-
-
 def run_tick(argv, call):
     with patch.object(MW.subprocess, "call", call), patch.object(sys, "argv", argv), \
             contextlib.redirect_stdout(io.StringIO()):
@@ -249,109 +233,98 @@ def opt(cmd, name):
     return [cmd[i + 1] for i, c in enumerate(cmd) if c == name]
 
 
-def case_tick_budget():
-    tsv, boards, now = stale_home("tick")
+def case_demand_only():
+    tsv, boards, now = stale_home("demand")
     S.migrate()
+    now = int(now)
+    db = S.connect()
+    try:
+        with db:
+            db.executemany("INSERT INTO lobbies (node, map, players, maxplayers, addr, name, last_seen)"
+                           " VALUES (?, ?, ?, 12, '', '', ?)",
+                           [("empty", "surf_a", 0, now), ("expired", "surf_b", 5, now - 600)])
+            db.execute("INSERT INTO mapwant(map, asked, first, last) VALUES ('surf_a', 99, ?, ?)",
+                       (now - 90000, now - 90000))
+        calls = []
+        call = lambda cmd: calls.append(cmd) or 0
+        argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--stale", "24",
+                "--max", "40", "--delay", "0", "--depth", "-1", "--want", "25",
+                "--backfill", "15", "--index", "--go"]
+        rc = run_tick(argv, call)
+        check("no background work from empty lobbies, stale heartbeats, expired views or legacy --backfill",
+              (rc, calls), (0, []))
+        with db:
+            db.execute("INSERT INTO mapwant(map, asked, first, last) VALUES ('surf_b', 1, ?, ?)", (now, now))
+        rc = run_tick(argv, call)
+        check("a recent view asks only that map's stale board keys",
+              (rc, len(calls), opt(calls[0], "--refresh-board"), opt(calls[0], "--api-state")),
+              (0, 2, ["2_g1_t01", "2_g1_t21"], [S.DATA_DIR]))
+        with db:
+            db.execute("UPDATE lobbies SET players=2 WHERE node='empty'")
+        calls[:] = []
+        rc = run_tick(argv, call)
+        check("occupied lobbies outrank recent web demand, neither implies rotation",
+              (rc, len(calls), opt(calls[0], "--board")),
+              (0, 2, ["1_g1_t01", "1_g1_t11", "1_g1_t12", "2_g1_t01", "2_g1_t21"]))
+    finally:
+        with db:
+            db.execute("DELETE FROM lobbies WHERE node IN ('empty','expired')")
+            db.execute("DELETE FROM mapwant WHERE map IN ('surf_a','surf_b')")
+        db.close()
+
+
+def case_stale_sibling():
+    tsv, boards, now = stale_home("sibling")
+    S.migrate()
+    write_board(boards, 2, 1, 2, 1, range(1, 11), 10, mtime=now)
     calls = []
-    argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--stale", "24",
-            "--max", "40", "--delay", "0", "--depth", "-1", "--want", "25",
-            "--backfill", "15", "--go"]
-    rc = run_tick(argv, lambda cmd: calls.append(cmd) or 0)
-    check("an idle tick runs the rotation, then the backfill", (rc, len(calls)), (0, 2))
-    if len(calls) == 2:
-        rot, back = calls
-        check("the rotation re-asks page 1 of the stalest whole map that fits ROTATE",
-              (opt(rot, "--board"), "--refresh" in rot, opt(rot, "--depth")),
-              (["2_g1_t01", "2_g1_t21"], True, ["0"]))
-        check("...and the extras share EXTRA_MAX of --backfill: 2 + 4, never 15",
-              (opt(rot, "--max"), opt(back, "--max")), (["2"], [str(MW.EXTRA_MAX - 2)]))
-        check("the backfill re-walks holed boards", "--rewalk" in back, True)
-    # P1117 review 2: a refused rotation rests the extras and moves its boards to the
-    # back; the backfill and the index still run.
-    calls[:] = []
-    argv_i = argv + ["--index"]
-    rc = run_tick(argv_i, lambda cmd: calls.append(cmd) or (1 if "--board" in cmd else 0))
-    check("P1117r2: a refused rotation still runs a plain backfill and the index",
-          (rc, [("--board" in c, "--rewalk" in c, "momboards.py" in c[1]) for c in calls]),
-          (1, [(True, False, False), (False, False, False), (False, False, True)]))
-    asked = MW.rotation_state(boards)
-    check("...and its boards go to the back of the rotation, their files left as fetched (P1117r3)",
-          (sorted(k for k in asked if asked[k] > time.time() - 60),
-           all(os.path.getmtime(os.path.join(boards, k + ".json")) < now - 86400
-               for k in ("2_g1_t01", "2_g1_t21")),
-           MW.stalest_boards(MF.read_tracks(tsv), boards, time.time() - 86400, 3)),
-          (["2_g1_t01", "2_g1_t21"], True, ["1_g1_t01", "1_g1_t12", "1_g1_t11"]))
-    os.remove(os.path.join(boards, MW.ROTATION))
+    argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--delay", "0", "--depth", "-1",
+            "--max", "40", "--backfill", "15", "--index", "--go"]
+    # The child performs a real fetch plan with a fake transport below.
+    by_id = {v["id"]: name for name, v in MF.read_tracks(tsv).items()}
+    def defer(cmd):
+        calls.append(cmd)
+        return 0 if "momboards.py" in cmd[1] else MF.DEFERRED_RC
+    with patch.object(MW, "live_maps", return_value=[(by_id[2].lower(), 5, now)]):
+        rc = run_tick(argv, defer)
+    live = calls[0]
+    check("stale sibling: only the stale key, no blanket refresh or next phase on deferral",
+          (rc, opt(live, "--board"), opt(live, "--refresh-board"), "--refresh" in live,
+           opt(live, "--depth"), len(calls), "momboards.py" in calls[-1][1]),
+          (0, ["2_g1_t01"], ["2_g1_t01"], False, ["0"], 2, True))
+    args = live[2:]
+    i = args.index("--api-state")
     fake = FakeMomentum()
-    if calls:
-        fetch(fake, calls[0][2:])
-    check("run for real, the rotation asks exactly those two first pages",
-          sorted(fake.asked), [(2, 0, 1, 0), (2, 2, 1, 0)])
-    calls[:] = []
-    rc = run_tick(argv, lambda cmd: calls.append(cmd) or 0)
-    check("P1117r1: after a refusal the next tick rests: no rotation, a plain backfill",
-          (rc, len(calls), calls and "--board" in calls[0], calls and "--rewalk" in calls[0]),
-          (0, 1, False, False))
-    later = int(time.time()) + MW.QUIET + 1
-    with patch.object(MW.time, "time", return_value=later):
-        calls[:] = []
-        run_tick(argv, lambda cmd: calls.append(cmd) or 0)
-    check("...and after QUIET the extras are back", len(calls), 2)
-    with patch.object(MW.time, "time", return_value=later + 2 * MW.QUIET):
-        calls[:] = []
-        rc = run_tick(argv_i, lambda cmd: calls.append(cmd) or
-                      (1 if "--board" not in cmd and "momboards.py" not in cmd[1] else 0))
-    check("P1117r2: a refused backfill still runs the index, and the tick says so",
-          (rc, "momboards.py" in calls[-1][1]), (1, True))
+    fetch(fake, args[:i] + args[i + 2:] + ["--board", "2_g1_t21", "--max", "2"])
+    check("even if listed, the fresh board does not re-fetch page one with its sibling",
+          fake.asked, [(2, 0, 1, 0)])
 
 
-def case_player_walk_refused_carries_on():
-    tsv, boards, now = stale_home("walk")
+def case_mixed_tick_cap():
+    tsv, boards = home("mixed-budget")
     S.migrate()
-    calls = []
-    argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--delay", "0", "--depth", "-1",
-            "--backfill", "15", "--index", "--go"]
-
-    def refused(*a, **k):
-        raise MW.momfetch.Refused("HTTP 429")
-    with patch.object(MW.momprofile, "step", refused):
-        rc = run_tick(argv, lambda cmd: calls.append(cmd) or 0)
-    check("P1117r1: a refused player walk rests the extras, the backfill and the index still run",
-          (rc, [("--rewalk" in c, "momboards.py" in c[1]) for c in calls[1:]], bool(MW.resting(boards))),
-          (0, [(False, False), (False, True)], True))
-
-
-def case_p1117r2_walk_errors_carry_on():
-    import http.client
-    tsv, boards, now = stale_home("walkerr")
-    S.migrate()
-    calls = []
-    argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--delay", "0", "--depth", "-1",
-            "--backfill", "15", "--index", "--go"]
-
-    def broken(*a, **k):
-        raise http.client.IncompleteRead(b"part", 10)
-    with patch.object(MW.momprofile, "step", broken):
-        rc = run_tick(argv, lambda cmd: calls.append(cmd) or 0)
-    check("P1117r2: any error in the player walks rests them; backfill and index run",
-          (rc, ["momboards.py" in c[1] for c in calls[1:]], bool(MW.resting(boards))),
-          (0, [False, True], True))
-
-
-def case_p1117r2_old_momfetch():
-    tsv, boards, now = stale_home("oldfetch")
-    S.migrate()
-    calls, out = [], io.StringIO()
-    argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--delay", "0", "--depth", "-1",
-            "--backfill", "15", "--go"]
-    with patch.object(MW, "has_extras", lambda path: False), \
-            patch.object(MW.subprocess, "call", lambda cmd: calls.append(cmd) or 0), \
-            patch.object(sys, "argv", argv), contextlib.redirect_stdout(out):
-        rc = MW.main()
-    check("P1117r2: an older momfetch gets no --board and no --rewalk, and it is said",
-          (rc, [("--board" in c, "--rewalk" in c) for c in calls], "predates P1117" in out.getvalue()),
-          (0, [(False, False)], True))
-    check("...and the shipped one is recognised", MW.has_extras(MW._momfetch_path()), True)
+    db = S.connect()
+    player = "76561197960265742"
+    with db:
+        db.execute("INSERT INTO momprofiles(player,momid,cursor,state,asked,updated)"
+                   " VALUES (?, 0, 0, 'queued', 1, 1)", (player,))
+    try:
+        calls = []
+        argv = ["momwatch.py", "--tracks", tsv, "--boards", boards, "--max", "40",
+                "--backfill", "15", "--depth", "-1", "--go"]
+        live = [(name, 5, 1800000000) for name in CAT]
+        phases = []
+        with patch.object(MW, "live_maps", return_value=live), \
+                patch.object(MW, "topup_step", side_effect=lambda *a: phases.append("fetch") or (4, 0)) as top, \
+                patch.object(MW.momprofile, "step", side_effect=lambda *a, **k: phases.append("pb") or 1) as profile:
+            rc = run_tick(argv, lambda cmd: phases.append("live") or calls.append(cmd) or 0)
+        check("profile runs first and the legacy flags still offer 10 slots across all work",
+              (rc, phases, top.call_args.args[1], [opt(cmd, "--max") for cmd in calls],
+               profile.call_args.args[2]), (0, ["pb", "fetch", "live"], 9, [["5"]], 1))
+    finally:
+        with db:
+            db.execute("DELETE FROM momprofiles WHERE player=?", (player,))
+        db.close()
 
 
 class Chunked(object):
@@ -825,8 +798,8 @@ def case_404s():
 def main():
     try:
         for case in (case_tail_past_the_deepest_rank, case_rewalk, case_board_selector,
-                     case_stalest_boards, case_tick_budget, case_player_walk_refused_carries_on,
-                     case_404s, case_p1117r2_walk_errors_carry_on, case_p1117r2_old_momfetch,
+                     case_demand_only, case_stale_sibling, case_mixed_tick_cap,
+                     case_404s,
                      case_p1117r2_momfetch_replies, case_p1117r4_momfetch_bounds,
                      case_p1117r5_momfetch, case_p1117r6_momfetch):
             print("\n%s:" % case.__name__)

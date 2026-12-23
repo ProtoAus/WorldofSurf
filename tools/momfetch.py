@@ -82,6 +82,8 @@ each played map's board back to one page of rows on every tick.
 import argparse
 import calendar
 import collections
+import datetime
+import email.utils
 import http.client
 import io
 import json
@@ -131,9 +133,138 @@ class Refused(Exception):
     """The host said no TO US.  Reported, never retried, stops the sweep.
     `code` is the HTTP status, 0 for no answer, -1 for a reply refused here."""
 
-    def __init__(self, msg, code=0):
+    def __init__(self, msg, code=0, retry_after=None):
         Exception.__init__(self, msg)
         self.code = code
+        self.retry_after = retry_after
+
+
+API_SPACING = 1.5
+BOARD_WINDOW = 15 * 60
+BOARD_LIMIT = 10
+API_HOLD = 3600
+API_HOLD_MAX = 24 * 3600
+THROTTLED = (429, 503)
+DEFERRED_RC = 75
+
+
+class ApiDeferred(Exception):
+    """No exchange admitted; do not penalize individual maps, boards or profiles."""
+
+
+def retry_at(header, now):
+    """Retry-After can be delta seconds or an HTTP date."""
+    value = str(header or "").strip()
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return now + int(value)
+    try:
+        dt = email.utils.parsedate_to_datetime(value)
+        return (dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)).timestamp()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return now
+
+
+def api_exchange(data, exchange=None, *, boards=False):
+    """Lock one bounded exchange, recording 429/503 before the next worker can start.
+
+    Without an exchange, report the available board budget. State is outside
+    the frozen runtime so cron, child processes and new generations share it.
+    """
+    if data is None:
+        return exchange() if exchange is not None else BOARD_LIMIT
+    try:
+        import fcntl
+    except ImportError as e:
+        raise ApiDeferred("Momentum API state needs flock") from e
+
+    path = os.path.join(data, ".momentum-api.json")
+    try:
+        os.makedirs(data, exist_ok=True)
+        lock = open(path + ".lock", "a")
+    except OSError as e:
+        raise ApiDeferred("Momentum API state unavailable: %s" % e) from e
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                with open(path, "rb") as fh:
+                    raw = fh.read()
+            except FileNotFoundError:
+                raw = None
+        except OSError as e:
+            raise ApiDeferred("Momentum API state unavailable: %s" % e) from e
+        bad = None
+        try:
+            state = {} if raw is None else json.loads(raw.decode("utf-8"))    # bad UTF-8 is bad contents (ValueError)
+            until, last, strikes = (state.get(k, 0) for k in ("until", "last", "strikes"))
+            starts = state.get("boards", [])
+            if not (isinstance(starts, list) and len(starts) <= BOARD_LIMIT
+                    and type(strikes) is int and 0 <= strikes <= 6
+                    and all(type(t) in (float, int) and 0 <= t <= 253402300799
+                            for t in [until, last, *starts])):
+                raise ValueError("invalid timestamps or counters")
+        except (ValueError, AttributeError, OverflowError, RecursionError) as e:
+            bad = e
+
+        def save():
+            try:
+                write_board(path, state)
+            except OSError as e:
+                raise ApiDeferred("Momentum API state cannot be saved: %s" % e) from e
+
+        now = time.time()
+        # P2213: every wait is bounded by API_HOLD_MAX.  Untrustworthy contents become the longest
+        # pause, recorded, so the gate reopens after a day, not never (a file that cannot be read
+        # or written still admits nothing); a stamp more than a day ahead is pulled back to a day
+        # ahead (a board slot stamped there frees BOARD_WINDOW later).
+        if bad is not None:
+            state = {"until": now + API_HOLD_MAX, "last": now, "boards": [], "strikes": 0}
+            save()
+            raise ApiDeferred("Momentum API state was unreadable (%s); reset, paused until %s UTC" % (
+                bad, time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(now + API_HOLD_MAX))))
+        cap = now + API_HOLD_MAX
+        if max([until, last, *starts]) > cap:
+            until, last, starts = min(until, cap), min(last, cap), [min(t, cap) for t in starts]
+            state.update(until=until, last=last, boards=starts)
+            save()
+        if now < until:
+            raise ApiDeferred("Momentum API on cooldown until %s UTC" %
+                              time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(until)))
+        starts = [t for t in starts if now - t < BOARD_WINDOW]
+        remaining = BOARD_LIMIT - len(starts)
+        if exchange is None:
+            return remaining
+        if boards and not remaining:
+            raise ApiDeferred("Momentum board budget spent for this 15-minute window")
+        if last > now:
+            raise ApiDeferred("Momentum API clock moved backwards")
+        if now - last < API_SPACING:
+            time.sleep(API_SPACING - (now - last))
+        now = time.time()
+        if boards:
+            starts.append(now)
+        # If killed mid-exchange, or the disk fails while saving a refusal, the
+        # next process must not interpret the unknown outcome as permission.
+        state.update(last=now, boards=starts, until=now + API_HOLD)
+        save()
+        try:
+            result = exchange()
+        except Exception as e:
+            if isinstance(e, (urllib.error.HTTPError, Refused)) and e.code in THROTTLED:
+                header = (e.headers.get("Retry-After") if e.headers else None
+                          ) if isinstance(e, urllib.error.HTTPError) else e.retry_after
+                now = time.time()
+                # P2213: a Retry-After past API_HOLD_MAX is held to it.
+                state.update(until=max(now + min(API_HOLD << strikes, API_HOLD_MAX),
+                                       min(retry_at(header, now), now + API_HOLD_MAX)),
+                             strikes=min(strikes + 1, 6))
+            else:
+                state["until"] = 0
+            save()
+            raise
+        state.update(until=0, strikes=0)
+        save()
+        return result
 
 
 # A refusal about the host, not one board: a re-walk keeps its cursor through these.
@@ -248,7 +379,11 @@ class Handshake(object):
         return s
 
 
-def get(url):
+def get(url, api_state=None):
+    return api_exchange(api_state, lambda: _timed_get(url), boards=True)
+
+
+def _timed_get(url):
     dl = Deadline(DEADLINE)
     try:
         with dl:
@@ -269,12 +404,13 @@ def _get(url, dl):
     try:
         with urllib.request.build_opener(*dl.handlers()).open(req, timeout=TIMEOUT) as r:
             if r.status < 200 or r.status >= 300:
-                raise Refused("HTTP %d" % r.status, r.status)
+                raise Refused("HTTP %d" % r.status, r.status, r.headers.get("Retry-After"))
             return read_reply(r)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise NoSuchBoard("HTTP 404")
-        raise Refused("HTTP %d" % e.code, e.code)
+        raise Refused("HTTP %d" % e.code, e.code,
+                      e.headers.get("Retry-After") if e.headers else None)
     except urllib.error.URLError as e:
         raise Refused(str(e.reason))
     # P1117 review 2: a body cut short or a read timing out is no answer, not a crash.
@@ -570,6 +706,9 @@ def main():
                     help="limit to these (1 surf, 2 bhop, 3 bhop-hl1); default all offered")
     ap.add_argument("--main-only", action="store_true", help="skip stages and bonuses")
     ap.add_argument("--refresh", action="store_true", help="re-ask for cached boards")
+    ap.add_argument("--refresh-board", action="append", default=[],
+                    help="re-ask page one of this selected board only")
+    ap.add_argument("--api-state", help="shared surfd data directory for Momentum API limits")
     ap.add_argument("--map", action="append", default=[], help="only these map names")
     ap.add_argument("--board", action="append", default=[],
                     help="only these boards, by cache key (e.g. 1007_g1_t01)")
@@ -583,6 +722,8 @@ def main():
     want_gm = set(a.gamemode) or set(IMPORT_MODES)
     only = {m.lower() for m in a.map}
     picked = set(a.board)
+    order = {key: i for i, key in enumerate(a.board)}
+    refresh = set(a.refresh_board)
 
     if a.tracks:
         cat = read_tracks(a.tracks)
@@ -623,7 +764,9 @@ def main():
     walking, holes = {}, []     # path -> re-walk cursor; re-walk candidates
     rw = rewalk_state(a.out)
     for (name, mid, gm, tt, tn) in jobs:
-        path = os.path.join(a.out, board_key(mid, gm, tt, tn) + ".json")
+        key = board_key(mid, gm, tt, tn)
+        renew = a.refresh or key in refresh
+        path = os.path.join(a.out, key + ".json")
         cur = load_board(path)
         if cur is None:
             todo.append((0, name, mid, gm, tt, tn))
@@ -634,7 +777,7 @@ def main():
         if cur.get("absent"):
             # A 404 is cached so a resume does not ask again; only --refresh
             # reopens the question of whether the board has since appeared.
-            if a.refresh:
+            if renew:
                 todo.append((0, name, mid, gm, tt, tn))
             continue
         total = cur.get("total")
@@ -651,7 +794,7 @@ def main():
         # P1117 review 4: no more of a board planned than a run may ask (--max).
         lo = max(have, deepest(cur["rows"]))
         skips = set(range(lo, min(want, lo + a.max * take), take))
-        if a.refresh:
+        if renew:
             skips.add(0)
         for s in sorted(skips):
             todo.append((s, name, mid, gm, tt, tn))
@@ -683,7 +826,7 @@ def main():
     print("times wanted      %d  (--depth %d)" % (wanted, a.depth))
     print("pages to ask for  %d  (cap %d)" % (len(todo), a.max))
     # SORTED BY DEPTH so the corpus deepens evenly; the docstring says why.
-    todo.sort(key=lambda j: (j[0], j[1]))
+    todo.sort(key=lambda j: (j[0], order.get(board_key(*j[2:]), len(order)), j[1]))
     todo = todo[:a.max]
     if not a.go:
         print("\nat %.1fs each that is %.1f hour(s).  DRY RUN -- pass --go."
@@ -692,7 +835,7 @@ def main():
 
     asked = empty = rows = 0
     gone = streak = 0
-    refused = None
+    refused, deferred = None, False
     t0 = time.time()
     got = short = 0
     for i, (skip, name, mid, gm, tt, tn) in enumerate(todo):
@@ -701,7 +844,10 @@ def main():
         url = ("%s/maps/%d/leaderboard?gamemode=%d&trackType=%d&trackNum=%d"
                "&style=0&take=%d&skip=%d" % (API, mid, gm, tt, tn, take, skip))
         try:
-            body = get(url)
+            body = get(url, a.api_state) if a.api_state else get(url)
+        except ApiDeferred as e:
+            refused, deferred = str(e), True
+            break
         except NoSuchBoard:
             asked += 1
             gone += 1
@@ -739,6 +885,9 @@ def main():
             continue
         except Refused as e:
             refused = "%s (%s g%d t%d%d): %s" % (name, mid, gm, tt, tn, e)
+            if a.api_state and e.code in THROTTLED:
+                deferred = True
+                break
             # P1117 review 3: the board's own refusal ends its re-walk; the host's keeps it.
             p = os.path.join(a.out, board_key(mid, gm, tt, tn) + ".json")
             if walking.get(p) == skip:
@@ -832,7 +981,7 @@ def main():
     if refused:
         print("\nREFUSED and stopped, nothing retried: %s" % refused)
         print("Everything already written is cached; re-running resumes here.")
-        return 1
+        return DEFERRED_RC if deferred else 1
     return 0
 
 

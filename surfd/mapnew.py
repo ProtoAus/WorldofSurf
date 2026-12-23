@@ -324,6 +324,9 @@ def tick(a, me, mp):
 
     def refused(host, e, key=None):
         """The host is done for the run; held when the refusal is its; the file waits."""
+        if isinstance(e, W.ApiPaused):
+            dead[host] = str(e)
+            return              # shared cooldown already set; do not park this file
         code = getattr(e, "code", 0) or 0
         if key is None or (code and code not in FILE_STATUS):
             hold(host, str(e))
