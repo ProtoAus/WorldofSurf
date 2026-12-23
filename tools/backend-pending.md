@@ -1,5 +1,9 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 23 Dec 2026: NOTHING TO DEPLOY — P2212 source is on main (live since 6 Dec)
+
+`surfd/surfd.py` (`board_player`, the `/api/board` rows, `submit_run`'s blank name) with `surfd/test_boardids.py`. A generation built from main no longer drops it, but main's `surfd.py` still differs from the live one elsewhere: keep starting from the live files.
+
 ## 23 Dec 2026: NOTHING TO DEPLOY — P2208, P2209 and P2213 source is on main (live since 6 Dec)
 
 `surfd/momwatch.py`, `surfd/momprofile.py`, `surfd/mapnew.py` and `tools/momfetch.py` are now the live runtime's own bytes; until today main still had the versions without the shared request budget. `surfd/mapwatch.py` is main's copy plus P2208's hunks, NOT the live one: the server keeps its held `mapwatch.py`, so a generation still starts from the live files. `momprofiles.scan_mode` already exists on the live database.

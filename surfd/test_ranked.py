@@ -540,9 +540,9 @@ linked(m, PUB1, SID)
 submit(m, GUID1, 5000, PUB1, name="  ")
 submit(m, GUID2, 5001, None, name="  ")
 check("a lobby name that cleans to nothing: an account's row is under its Steam name "
-      "(Patch 638), an install's under its guid",
+      "(Patch 638), an install's under 'player', never its guid (P2212)",
       rows(m, "SELECT tier, name FROM runs ORDER BY tier"),
-      [("community", GUID2), ("ranked", "Lex")])
+      [("community", "player"), ("ranked", "Lex")])
 for i in range(m.accounts.INSTALLS_MAX + 6):
     submit(m, "%032x" % (i + 1), 4000 + i, PUB1, runid="cap%d" % i)
 check("an account's ledger of installs stops at its cap, and the runs still land",
@@ -1639,7 +1639,7 @@ else:
           "mark, and the row says so; one Steam knew nothing of has none",
           ([anon.get("/board/avatar/" + x).status_code for x in (hi1, hi2, hi3)],
            [anon.get("/api/board?avatar=" + A.who_of(x)).status_code for x in (IM1, IM2, IM3)],
-           game_av(IM1), game_av(IM3), game_av("an old name")),
+           game_av(IM1), game_av(IM3), game_av("")),   # P2212: a non-SteamID id reaches the game as ""
           ([200, 200, 404], [200, 200, 404], 1, None, None))
     check("an account's SteamID on an imported row is the account's: the picture is the "
           "account's own",

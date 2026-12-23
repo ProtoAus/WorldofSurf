@@ -5074,8 +5074,8 @@ def submit_run():
         if acct_why:
             tier = TIER_COMMUNITY
 
-    # Never the guid beside an account's id: a name that cleans to nothing.
-    name = clean_text(request.form.get("name")) or (install if player == install else "player")
+    # Never a guid as a name (P2212): a name that cleans to nothing is "player", whoever's run it is.
+    name = clean_text(request.form.get("name")) or "player"
     # An account's rows are under its Steam name (Patch 638), whatever the
     # lobby called the player in the seconds before it had heard who it was.
     if player != install:
@@ -5841,6 +5841,12 @@ def board():
         for row in rows:
             if row["player"] in pics:
                 row["av"] = 1
+            # P2212 (board_player): after `av`, which is keyed on the stored id; a name that is the id goes too.
+            shown = board_player(row["player"])
+            if shown != row["player"]:
+                if (row["name"] or "").lower() == row["player"].lower():
+                    row["name"] = "player"
+                row["player"] = shown
     except sqlite3.Error as exc:
         # Same contract as lobbies.json: the client must always get parseable
         # JSON with a rows array, so a storage fault reads as an empty board
@@ -8868,6 +8874,20 @@ def web_ext(tier, player):
     if tier in TIERS_IMPORTED and player and player.isdigit():
         return player
     return None
+
+
+def board_player(player):
+    """P2212: the `player` a game board row may carry.  A SteamID64 is public, and the game keys a
+    row's picture, profile link and own-row mark on its digest; an install's guid is a credential
+    (see web_handle), so that row carries "" (FS_GuidId("") is "").  With ranked-means-linked on
+    an install is only ever a guid, so all but a SteamID64 is withheld; off (old fixtures), any
+    string can be an install and only a guid-shaped one is recognisable."""
+    player = player or ""
+    if player.isdigit() and len(player) == 17:
+        return player
+    if RANKED_LINKED or accounts.install_ok(player, True):
+        return ""
+    return player
 
 
 def _catalogue_tiers():
