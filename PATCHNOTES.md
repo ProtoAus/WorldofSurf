@@ -21,6 +21,14 @@
 
 ## next
 
+### P2663 Security update
+
+- The game now checks everything a server, a map or another player sends it much more strictly. Several ways a harmful server could have crashed your game, changed your settings or run commands in it are closed. Please update.
+- Quake II and Quake III servers are off unless you turn them on: type cl_q2q3_enable 1 in the console.
+- A link in the console only types a command for you when the game itself made that link. Links from servers and other players no longer do.
+- Servers can only send you game files such as maps, models, sounds and textures, and only you can switch graphics presets or change private settings.
+- Our lobbies cope better with broken or oversized messages, so one bad connection no longer slows down or stops a lobby for everyone.
+
 ## 0.2.6 2026-12-23
 
 ### P2662 Bomb Surf: look at the bomb to hit it
