@@ -11651,3 +11651,8 @@ acceptance. Report the door/route and whether standing or ducked if it feels wro
 ## P2629 Story chapter 1 reward (22 Dec 2026)
 
 - Open STORY: chapter 1's row shows a bat icon and "Stick and bat on first medal" (it showed the red can). Chapters 2-9 still show their cans.
+
+## P2647 spray cans by finished chapter (23 Dec 2026, needs the client release for the menu text)
+
+- STORY: chapters 2-9 read like "Tier 2  /  Green can: medals on 3 of 5"; chapter 1 still "Stick and bat on first medal", chapter 8 "Beta House".
+- Inventory: hover a can you do not have: "Finish Story chapter 3".

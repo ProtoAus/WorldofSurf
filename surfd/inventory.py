@@ -176,10 +176,16 @@ def chapter_rewards(calc, sid):
         progress = ladder['mine'].get(sid)
         if not awards or not progress or not progress['t']:
             continue
+        medals = {i for i, points, _ in progress['lv'] if points}
         for chapter, items in awards.items():
-            # Story and Event 1 require a medal, not just an always-open first chapter.
-            # A missing/untimed catalogue can collapse calculated bars to zero.
-            if chapter <= progress['open'] and (chapter == 1 or ladder['bars'][chapter - 1] > 0):
+            if CATALOG[items[0]][1] == 'spray':
+                # P2647 (Lex, 23 Dec 2026): any medal on every level the chapter offers, open or not.
+                # No list: a missing/untimed catalogue offers nothing, so it grants nothing.
+                need = ladder['need'][chapter - 1] if chapter <= len(ladder['need']) else ()
+                if need and medals.issuperset(need):
+                    yield from items
+            # Stick and bat: the first Story medal. Beta House: its chapter open, on a real bar.
+            elif chapter <= progress['open'] and (chapter == 1 or ladder['bars'][chapter - 1] > 0):
                 yield from items
 
 

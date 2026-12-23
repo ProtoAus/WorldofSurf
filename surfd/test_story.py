@@ -450,14 +450,29 @@ class Story(unittest.TestCase):
         self.run_row('surf_two', C, 60000)
         self.assertEqual(self.mine(A)[:2], (4, 2))
         calc = S.story_reward_ladder(self.now)
-        self.assertIn(5, list(S.inventory.chapter_rewards(calc, A)))
-        self.assertIn(S.inventory.STICK, list(S.inventory.chapter_rewards(calc, A)))
-        self.assertEqual(list(S.inventory.chapter_rewards(calc, B)), [S.inventory.STICK, S.inventory.BAT, 13])
+        # surf_dark (no zones) and the reserved slot offer nothing, so no can waits on them.
+        self.assertEqual([L['need'] for L in calc['lists']], [[[0, 1], [4, 5]], [[0, 1]]])
+        self.assertEqual(list(S.inventory.chapter_rewards(calc, A)), [S.inventory.STICK, S.inventory.BAT])
+        self.assertEqual(list(S.inventory.chapter_rewards(calc, B)), [S.inventory.STICK, S.inventory.BAT])
         self.assertEqual(list(S.inventory.chapter_rewards(calc, C)), [])
         with patch.object(S, '_story_kick') as kick:
             S._story['seq'] += 1
             self.assertEqual(S.story_reward_ladder(self.now), {})
             kick.assert_called_once()
+
+    def test_p2647_the_second_chapters_can_needs_both_its_levels(self):
+        def rewards(who):
+            self.mine(who)
+            return list(S.inventory.chapter_rewards(S._story['calc'], who))
+
+        self.run_row('surf_two', A, 61000)          # gold in chapter 1
+        self.run_row('surf_one', A, 0, leg=2)       # bronze: chapter 2 is open
+        self.run_row('surf_two', A, 90000, track=2)
+        self.assertNotIn(5, rewards(A))             # one of chapter 2's two levels
+        self.run_row('surf_three', A, 90000)
+        S._story['at'] = S._story['calc'] = None
+        self.assertIn(5, rewards(A))                # bronze on each
+        self.assertNotIn(5, rewards(B))
 
     def test_medals_from_wos_rows_only(self):
         self.run_row("surf_two", A, 61000)                       # under 1:01.5: gold

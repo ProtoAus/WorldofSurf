@@ -36,7 +36,7 @@ import surfd as S  # noqa: E402
 zoned = set()
 for ln in a.mapdl.read_text(errors="replace").splitlines():
     w = ln.split()
-    if len(w) == 13 and w[0] == "dl" and w[11] == "1":
+    if len(w) >= 13 and w[0] == "dl" and w[11] == "1":
         zoned.add(w[1].lower())
 S.map_index = lambda now=None: ({m: m for m in zoned}, zoned)
 S.avatars = lambda now, db=None: {"game": {}, "who": {}, "site": {}, "handle": {}, "at": now}

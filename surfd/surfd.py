@@ -7578,10 +7578,11 @@ def _story_calc(db, lists, now):
     out = []
     courses = {}
     for L in lists:
-        levels, bars, avail = [], [], 0
+        levels, bars, avail, need = [], [], 0, []
         for c in L["chapters"]:
             bars.append(0 if not bars else c["unlock"] if c["unlock"] is not None
                         else -(-avail * L["pct"] // 100))
+            need.append([])             # P2647: the levels a chapter's spray can asks a medal on
             for lv in c["levels"]:
                 timed = bool(lv["map"]) and lv["map"] in zoned
                 if timed and lv.get("course") == "zones":
@@ -7593,6 +7594,8 @@ def _story_calc(db, lists, now):
                 # A dated level counts toward the bars only while it is open.
                 if timed and live and _story_open(lv["win"], now):
                     avail += max(STORY_POINTS[ch["m"]] for ch in live)
+                    if not lv.get("unlisted"):
+                        need[-1].append(len(levels))
                 levels.append(dict(lv, chap=len(bars) - 1, timed=timed,
                                    name=bsp.get(lv["map"], lv["map"])))
         mine = {}
@@ -7663,7 +7666,7 @@ def _story_calc(db, lists, now):
             for i, p, _ in e["lv"]:
                 for v in range(p):
                     hold[i][v] += 1
-        out.append({"id": L["id"], "title": L["title"], "pct": L["pct"], "bars": bars,
+        out.append({"id": L["id"], "title": L["title"], "pct": L["pct"], "bars": bars, "need": need,
                     "titles": [c["title"] for c in L["chapters"]], "levels": levels,
                     "hold": hold, "mine": mine})
     handles = {web_handle(w): w for w in people}

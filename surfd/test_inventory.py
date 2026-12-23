@@ -287,7 +287,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_stick_old_menu_grants_without_unknown_card(self):
         sid = IDS[0]
-        calc = dict(lists=[dict(id='story', mine={sid: dict(t=1, open=1)}, bars=[0])])
+        calc = dict(lists=[dict(id='story', mine={sid: dict(t=1, open=1, lv=[(0, 1, 9)])}, bars=[0], need=[[0]])])
         with patch.object(S, '_story_conf', return_value=([{}], 'legacy')), \
                 patch.dict(S._story, calc_rev='legacy', at=self.now, seq=1, calc=dict(calc, seq=1, at=self.now)):
             reply = self.signin()
@@ -300,7 +300,7 @@ class InventoryTests(unittest.TestCase):
     def test_wooden_stick_earned_or_gifted_never_worn(self):
         sid, other = IDS[:2]
         def calc(points):
-            return dict(lists=[dict(id='story', mine={sid: dict(t=points, open=1)}, bars=[0])])
+            return dict(lists=[dict(id='story', mine={sid: dict(t=points, open=1, lv=[(0, points, 9)])}, bars=[0], need=[[0]])])
 
         def owned(version):
             return [row['id'] for row in I.for_wire(I.snapshot(self.db, sid), version)['items']]
@@ -357,7 +357,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(ids(I.for_wire(I.snapshot(self.db, sid), 5, True))[-1], I.BAT)
             # A revoke before the medal stops the automatic bat; the stick still comes.
             I.administer(self.db, other, 'revoke', I.BAT)
-            calc = dict(lists=[dict(id='story', mine={other: dict(t=1, open=1)}, bars=[0])])
+            calc = dict(lists=[dict(id='story', mine={other: dict(t=1, open=1, lv=[(0, 1, 9)])}, bars=[0], need=[[0]])])
             self.assertEqual(I.grant_progress(self.db, other, calc), [I.STICK])
             self.assertEqual(I.grant_progress(self.db, other, calc), [])
             self.assertNotIn(I.BAT, ids(I.snapshot(self.db, other)))
@@ -373,13 +373,13 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn(I.BAT, ids(got.get_json()))
 
     def test_p2485_menu_hears_of_the_bat_only_when_it_asks(self):
-        calc = dict(lists=[dict(id='story', mine={IDS[0]: dict(t=1, open=1)}, bars=[0])])
+        calc = dict(lists=[dict(id='story', mine={IDS[0]: dict(t=1, open=1, lv=[(0, 1, 9)])}, bars=[0], need=[[0]])])
         with patch.object(S, '_story_conf', return_value=([{}], 'g')), \
                 patch.dict(S._story, calc_rev='g', at=self.now, seq=1, calc=dict(calc, seq=1, at=self.now)):
             signed = self.menu_form(0, 'presence')
             signed.update(inventory_version='5', gear='1')
             self.assertEqual(self.menu_read(signed)['granted'], [I.STICK, I.BAT])
-        calc = dict(lists=[dict(id='story', mine={IDS[1]: dict(t=1, open=1)}, bars=[0])])
+        calc = dict(lists=[dict(id='story', mine={IDS[1]: dict(t=1, open=1, lv=[(0, 1, 9)])}, bars=[0], need=[[0]])])
         with patch.object(S, '_story_conf', return_value=([{}], 'h')), \
                 patch.dict(S._story, calc_rev='h', at=self.now, seq=1, calc=dict(calc, seq=1, at=self.now)):
             signed = self.menu_form(1, 'presence')
@@ -494,7 +494,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.rewards(item='11', on='1', revision=str(start['revision'])).status_code, 400)
         sid = IDS[0]
         def ladder(name, chapter):
-            return dict(id=name, mine={sid: {'open': chapter, 't': 12}}, bars=list(range(9)))
+            return dict(id=name, mine={sid: {'open': chapter, 't': 12, 'lv': [(n, 1, 9) for n in range(chapter)]}},
+                        bars=list(range(9)), need=[[n] for n in range(9)])
 
         with self.db:
             for chapter in range(1, 10):
@@ -524,8 +525,8 @@ class InventoryTests(unittest.TestCase):
 
     def test_signed_presence_backfills_once_and_poll_updates_old_owners(self):
         def story(chapter):
-            return dict(lists=[dict(id='story', mine={IDS[0]: dict(t=12, open=chapter)},
-                                    bars=list(range(9)))])
+            return dict(lists=[dict(id='story', bars=list(range(9)), need=[[n] for n in range(9)],
+                                    mine={IDS[0]: dict(t=12, open=chapter, lv=[(n, 1, 9) for n in range(chapter)])})])
         # Real signed routes consult the server's cached ladder. Even a legacy
         # lobby may claim on presence, but only v3 should see the new rows.
         with patch.object(S, '_story_conf', return_value=([{}], 'test')), \
@@ -554,9 +555,43 @@ class InventoryTests(unittest.TestCase):
         for name, trophies, bars, expected in [('story', 0, [0, 1], []), ('story', 2, [0, 0], [I.STICK, I.BAT]),
                                                ('events', 0, [0], []), ('events', 1, [0], [13]),
                                                ('custom', 20, [0, 1], [])]:
-            calc = {'lists': [dict(id=name, mine={IDS[0]: {'open': len(bars), 't': trophies}}, bars=bars)]}
+            calc = {'lists': [dict(id=name, bars=bars, need=[[0]] + [[]] * (len(bars) - 1),
+                                   mine={IDS[0]: {'open': len(bars), 't': trophies, 'lv': [(0, trophies, 9)]}})]}
             self.assertEqual(list(I.chapter_rewards(calc, IDS[0])), expected)
             self.assertEqual(list(I.chapter_rewards(calc, IDS[1])), [])
+
+    def test_p2647_can_needs_a_medal_on_every_level_of_its_chapter(self):
+        sid = IDS[0]
+        def rewards(name, lv, opened, need, bars=None):
+            points = sum(p for _, p, _ in lv)
+            return list(I.chapter_rewards({'lists': [dict(id=name, need=need, bars=bars or list(range(len(need))),
+                                                          mine={sid: dict(t=points, open=opened, lv=lv)})]}, sid))
+        gear, need = [I.STICK, I.BAT], [[0], [1, 2, 3]]
+        # Open and full of trophies, one level only finished without a medal (0) or not at all: no can.
+        self.assertEqual(rewards('story', [(0, 3, 9), (1, 3, 9), (2, 3, 9)], 2, need), gear)
+        self.assertEqual(rewards('story', [(0, 3, 9), (1, 3, 9), (2, 3, 9), (3, 0, 9)], 2, need), gear)
+        # Bronze on each is enough, whatever the chapter's trophy gate says.
+        for opened in (1, 2):
+            self.assertEqual(rewards('story', [(1, 1, 9), (2, 1, 9), (3, 1, 9)], opened, need), gear + [5])
+        # Nothing offered, or a ladder shorter than the rewards: nothing granted.
+        self.assertEqual(rewards('story', [(0, 1, 9)], 2, [[0], []]), gear)
+        self.assertEqual(rewards('events', [(0, 3, 9)], 1, [[0, 1]]), [])
+        self.assertEqual(rewards('events', [(0, 3, 9), (1, 3, 9)], 1, [[0, 1]]), [13])
+        # Beta House is a model, not a can: chapter 8 opening still brings it, with none of its levels played.
+        eight = [[n] for n in range(8)]
+        self.assertIn(I.HOUSE, rewards('story', [(0, 4, 9)], 8, eight))
+        self.assertNotIn(I.HOUSE, rewards('story', [(7, 1, 9)], 7, eight))
+
+    def test_p2647_a_can_already_held_is_kept(self):
+        sid = IDS[0]
+        def calc(lv):
+            return dict(lists=[dict(id='story', bars=[0, 1], need=[[0], [1, 2]],
+                                    mine={sid: dict(t=9, open=2, lv=lv)})])
+        with self.db:
+            I.ensure(self.db, sid)
+            self.assertIn(5, I.grant_progress(self.db, sid, calc([(1, 1, 9), (2, 1, 9)])))
+            self.assertEqual(I.grant_progress(self.db, sid, calc([(1, 1, 9)])), [])
+            self.assertIn(5, [r['id'] for r in I.snapshot(self.db, sid)['items']])
 
     def test_christmas_needs_active_trusted_game_presence_not_inventory_reads(self):
         self.assertEqual([r["id"] for r in self.kit().get_json()["items"]], [1, 2])

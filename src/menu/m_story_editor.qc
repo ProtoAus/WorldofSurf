@@ -601,7 +601,7 @@ void(float w) Ste_GateForm =
 			Ste_Line('0 105 0', w, sprintf("Auto: %g%% of %g earlier trophies = %g", pct, available, target), COL_DIM);
 			if (strlen(ste_unlock)) target = stof(ste_unlock);
 			if (target > available) Ste_Line('0 130 0', w, "Above all currently offered earlier trophies.", SUI_THEME_WARN);
-			else if (!target) Ste_Line('0 130 0', w, "Zero gates do not grant chapter rewards.", SUI_THEME_WARN);
+			else if (!target && Sty_Reward(ste_L, ste_group) == BETA_HOUSE) Ste_Line('0 130 0', w, "A zero gate does not grant Beta House.", SUI_THEME_WARN);
 			else Ste_Line('0 130 0', w, sprintf("Proposed gate: %g trophies", target), COL_PLAY);
 		}
 		else Ste_Line('0 105 0', w, "Ladder changed. Refresh for an estimate.", SUI_THEME_WARN);
@@ -611,7 +611,7 @@ void(float w) Ste_GateForm =
 	if (reward)
 	{
 		Unl_Icon(reward, '0 166 0', 44, Unl_Tint(reward, 0));
-		line = reward == BASEBALL_BAT ? "First Story medal, with the wooden stick" : reward == 13 ? "First Events medal" : "Chapter reward";
+		line = reward == BASEBALL_BAT ? "First Story medal, with the wooden stick" : reward == BETA_HOUSE ? "When this chapter opens" : "A medal on every level here";
 		Ste_Line('56 166 0', w - 56, line, COL_DIM);
 		Ste_Line('56 189 0', w - 56, Unl_Name(reward), COL_TEXT);
 	}

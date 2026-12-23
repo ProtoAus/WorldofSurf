@@ -375,11 +375,12 @@ void(string body) Sty_ParseList =
 			win = json_find_object_child(lv, "in");
 			dated = json_get_length(win);
 			bufstr_set(sty_lvinfo[L], k, strcat(info, sprintf("%g %g %g ", kb, ks, kg),
-			           sprintf("%g %d %d %g %g %g", dated == 2,
+			           sprintf("%g %d %d %g %g %g %g", dated == 2,
 			                   json_get_float(json_get_child_at_index(win, 0)),
 			                   json_get_float(json_get_child_at_index(win, 1)),
 			                   !strcmp(json_get_string(json_find_object_child(lv, "mode")), "maxfog"),
-				           kp, json_get_float(json_get_child_at_index(hold, 3)))));
+				           kp, json_get_float(json_get_child_at_index(hold, 3)),
+				           json_get_float(json_find_object_child(lv, "unlisted")))));
 		}
 		// Chapters after the last level still get their header row.
 		while (chap < sty_nch[L] - 1)
@@ -1227,6 +1228,7 @@ void(vector pos, float w) Sty_Hero =
 };
 
 // Same fixed milestones as inventory.chapter_rewards. Red is the starter can.
+// A can needs a medal on every level its chapter offers (P2647); Beta House, the chapter open.
 float(float L, float j) Sty_Reward =
 {
 	if (!strcmp(sty_lid[L], "story") && !j) return BASEBALL_BAT;     // P2629: surfd inventory.py STORY[1] is stick + bat, not Red (everyone's)
@@ -1237,22 +1239,29 @@ float(float L, float j) Sty_Reward =
 
 void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 {
-	local float bar, got, off, i, locked, m, p, reward, rightedge;
+	local float bar, got, off, i, locked, m, p, reward, rightedge, need, done, asks;
 	local string title, meta;
 
 	bar = stof(bufstr_get(sty_chbar[L], j));
 	locked = (j >= Sty_OpenChapter(L));
-	got = off = 0;
+	got = off = need = done = 0;
 	for (i = 0; i < sty_nlv[L]; i = i + 1)
 	{
 		if (tokenize(bufstr_get(sty_lvinfo[L], i)) < 9) continue;
 		if (stof(argv(1)) != j) continue;
 		if (stof(argv(2)) != 1) continue;       // untimed: nothing to offer yet
+		asks = !stof(argv(15));
+		if (stof(argv(9)))                      // dated: only while it is open
+		if (time - sty_lrecv < stof(argv(10)) || time - sty_lrecv >= stof(argv(11))) asks = FALSE;
 		p = 0;
 		for (m = 0; m < 4; m = m + 1)
 			if (Sty_K(L, i, m) == 0) p = m + 1;
 		off = off + p;
-		got = got + Sty_Medal(L, i);
+		m = Sty_Medal(L, i);
+		got = got + m;
+		if (!asks || !p) continue;
+		need = need + 1;
+		if (m > 0) done = done + 1;
 	}
 	title = bufstr_get(sty_chtitle[L], j);
 	Font_Set(ui_font_display);
@@ -1272,9 +1281,8 @@ void(vector rp, vector rs, float L, float j, float hot) Sty_ChapterRow =
 		m += 34;
 		if (title != "") title = strcat(title, "  /  ");
 		if (reward == BETA_HOUSE) title = strcat(title, Unl_Name(reward));
-		else if (reward == 13) title = strcat(title, "Mint on first medal");
 		else if (reward == BASEBALL_BAT) title = strcat(title, "Stick and bat on first medal");
-		else title = strcat(title, Unl_ColourName(reward));
+		else title = strcat(title, Unl_ColourName(reward), sprintf(" can: medals on %g of %g", done, need));
 	}
 	if (rightedge > rp_x + m + 48)
 		sui_text([rp_x + 20 + m, rp_y + 25], SZ_LABEL, ui_fit_text(title, rightedge - rp_x - m - 28, SZ_LABEL), COL_DIM, 1, 0);

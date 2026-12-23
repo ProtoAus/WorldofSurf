@@ -169,9 +169,9 @@ string(float id) Unl_Source =
 	if (id == WOODEN_STICK || id == BASEBALL_BAT) return "Earn a Story medal or receive a gift";
 	if (id == JOUSTING_LANCE || id == ROCKET_LAUNCHER) return "Received as a gift";
 	if (id == CAN_RED) return "Starter can";
-	if (id == 13) return "Earn a medal in Events";
-	if (id > 13) return sprintf("Events chapter %g", id - 12);
-	return sprintf("Story chapter %g", id - CAN_RED + 1);
+	if (id == BETA_HOUSE) return sprintf("Open Story chapter %g", id - CAN_RED + 1);
+	if (id >= 13) return sprintf("Finish Events chapter %g", id - 12);   // P2647: a medal on every level
+	return sprintf("Finish Story chapter %g", id - CAN_RED + 1);
 };
 
 vector(float hue) Unl_Spectrum =

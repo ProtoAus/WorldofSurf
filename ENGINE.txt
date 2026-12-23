@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2647: a Story/Events chapter's spray can asks a medal on every level the chapter offers (surfd inventory.chapter_rewards + the ladder's "need"; menu count, inventory wording; no wire, engine pin, protocol or qcbuild change).
 # P2646: Battle/Bomb Surf: the BTL_RED side is named Red again on every screen and chat line, its orange colours unchanged (server and client QC; no engine pin, protocol or qcbuild change).
 # P2645: paint-kit texture existence (PK_Has) answered from a per-path table until a mount changes; skin switches and knife re-equips no longer fopen ~17 textures each (client QC only; no engine pin, protocol or qcbuild change).
 # P2633: Christmas floor snow at 4x the resolution (quarter-cell octaves in the drifts and grain, GL and Vulkan) and the same close detail in the deep snow (game glsl/ftesurf_snowpatch2.glsl + its Vulkan program, precise hash); client engine, pin 6a513c24f tag patch-2633 (contains P2642/P2643); no qcbuild or protocol change.
