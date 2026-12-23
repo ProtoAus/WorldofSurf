@@ -60,9 +60,9 @@ float() MSet_RayAvailable =
 	local float i, flags;
 	local string cv;
 	if (!checkbuiltin(localcmd_local)) return FALSE;
-	for (i = 0; i < 6; i = i + 1)
+	for (i = 0; i < 8; i = i + 1)
 	{
-		cv = Gfx_Field("r_raytrace r_raytrace_strength r_raytrace_grade r_raytrace_gi r_raytrace_volume r_raytrace_samples", i, " ");
+		cv = Gfx_Field("r_raytrace r_raytrace_strength r_raytrace_grade r_raytrace_gi r_raytrace_volume r_raytrace_samples r_raytrace_contact r_raytrace_lamps", i, " ");
 		flags = cvar_type(cv);
 		if (!(flags & MSET_GFX_DESC) || !(flags & MSET_GFX_PRIVATE) || (flags & MSET_READONLY)) return FALSE;
 	}
@@ -72,11 +72,17 @@ float() MSet_RayAvailable =
 void(float mode) MSet_RaySet =
 {
 	// These switches reject cvar_set. Use only literal local commands, never a cvar value or bare alias.
-	if (mode == 2)
-		localcmd_local("set r_raytrace 2; set r_raytrace_strength 0.48; set r_raytrace_grade 0.8; ",
+	// Fast and On both trace the material at full resolution. Fast omits
+	// the separate lighting pass. Restore it on leaving Fast, even for Off.
+	if (mode == 1)
+		localcmd_local("set r_raytrace_contact 0; set r_raytrace_lamps 0\n");
+	else
+		localcmd_local("cvarreset r_raytrace_contact; cvarreset r_raytrace_lamps\n");
+	if (mode == 3)
+		localcmd_local("set r_raytrace 2; cvarreset r_raytrace_strength; set r_raytrace_grade 0.8; ",
 		               "set r_raytrace_gi 1.35; set r_raytrace_volume 0.75; set r_raytrace_samples 16\n");
-	else if (mode == 1)
-		localcmd_local("set r_raytrace 1; set r_raytrace_strength 0.36; set r_raytrace_grade 0; ",
+	else if (mode == 1 || mode == 2)
+		localcmd_local("set r_raytrace 1; cvarreset r_raytrace_strength; set r_raytrace_grade 0; ",
 		               "set r_raytrace_gi 0; set r_raytrace_volume 0; cvarreset r_raytrace_samples\n");
 	else
 		localcmd_local("set r_raytrace 0; cvarreset r_raytrace_strength; cvarreset r_raytrace_grade; ",
@@ -85,14 +91,17 @@ void(float mode) MSet_RaySet =
 
 void() MSet_RayRow =
 {
-	local float cy, hit;
-	cy = MSet_FilterRow("Ray tracing", "Very heavy, made for recording", "raytracing r_raytrace reflections lighting gi haze volume extra fps performance");
+	local float cy, hit, mode;
+	cy = MSet_FilterRow("Ray tracing", "Fast traces reflections and water only", "raytracing r_raytrace reflections refraction water lighting gi haze volume fast extra fps performance");
 	if (cy < 0) return;
 	if (!Milk_Supported()) { MSet_Info(cy, "", "OpenGL only", COL_DIM); return; }
 	if (!MSet_RayAvailable()) { MSet_Info(cy, "", "Needs newer engine", COL_DIM); return; }
 	sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_r_raytrace",
-		"On adds reflections. Extra adds a second bounce, indirect light and haze.\nFew maps stay playable with it on. This session only.   r_raytrace   default Off", 2);
-	hit = MSet_Seg("set_r_raytrace", cy, "Off|On|Extra", bound(0, floor(cvar("r_raytrace")), 2));
+		"Fast traces reflections and refraction. On adds contact shadows and lamp highlights.\nExtra adds a bounce, indirect light and haze. This session only.   r_raytrace   default Off", 2);
+	mode = bound(0, floor(cvar("r_raytrace")), 2);
+	if (mode == 2) mode = 3;
+	else if (mode == 1 && (cvar("r_raytrace_contact") > 0 || cvar("r_raytrace_lamps") > 0)) mode = 2;
+	hit = MSet_Seg("set_r_raytrace", cy, "Off|Fast|On|Extra", mode);
 	if (hit >= 0) MSet_RaySet(hit);
 };
 

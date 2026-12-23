@@ -21,6 +21,12 @@
 
 ## next
 
+### P2664 Ray tracing follows the material in OpenGL
+- A traced reflection replaces the baked one instead of sitting on top. Matte walls and ramps no longer turn into mirrors.
+- Water-heavy views can run faster at the same settings. For more speed, choose Fast. It keeps full-resolution reflections and refraction but skips contact shadows and lamp highlights.
+- Water traces what you see in it and through it. If a ray misses, the usual water effect fills the gap. Rays see the fixed map, not players or moving props.
+- On OpenGL 4.3 or newer, try r_raytrace_temporal 1 to reuse recent rays on steady surfaces. Try 2 for more reuse, or 0 for full quality (the default). Fast turns and changes in the water need more fresh rays.
+
 ## 0.2.7 2026-12-23
 
 ### P2663 Security update

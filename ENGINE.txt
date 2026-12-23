@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2664: OpenGL rays replace material reflections and trace water transmission; packed tree, Fast preset and opt-in temporal sampling (client engine, hl2 plugin, menu; no protocol or qcbuild change).
 # P2663: security update: network, map and command input is checked on both sides; downloads limited to data files, cl_q2q3_enable (client and server engine, client, menu and server QC, paired; no protocol or qcbuild change).
 # P2662: Bomb Surf: a swing counts only if the click looked into the half circle the bomb comes from (Bomb_InFront, stick_wlook) (paired server/client QC; no engine pin, protocol or qcbuild change).
 # P2661: third-person swings tip as a whole with the view (Stick_Tip), the shoulder rest rides the chest, queued presses leave with the drawn swing, dropped sticks stay reachable (Battle_StickLands) (paired server/client QC; no engine pin, protocol or qcbuild change).
@@ -1253,7 +1254,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   e868c6a3fcf3c6934bfa9d406adeb4033de08169
+commit   193d3ecd92bf155b91ad12d15ff27e6a30e7890a
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1265,8 +1266,8 @@ commit   e868c6a3fcf3c6934bfa9d406adeb4033de08169
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2663
-patch    2663
+tag      patch-2664
+patch    2664
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2664 — optional temporal rays (OpenGL 4.3+)
+
+- With Ray tracing on Fast, try `r_raytrace_temporal 1` then `2` while surfing over water and past shiny terrain. Look for blocks or trails on moving ripples and newly exposed edges. Compare with `0` (full tracing). Test a replay seek and a sharp turn with TAA both on and off.
+- Fast translation (over `r_raytrace_motion 8` world units per frame) uses full tracing. Compare with `r_raytrace_motion 0` to disable just that cutoff. Do not time debug mode, which still writes the history to show rays.
+- `r_raytrace_temporal_debug 1` tints reused rays green, fresh red, before the material's own tint. Return it to `0`. If movement smears, try `r_raytrace_cone 0.15` (default 0.35 degrees) or `r_raytrace_history 0` (default 0.35, blend weight on refresh only). Which setting looks best while moving?
+
 ## P2662 — Bomb Surf: look at the bomb
 
 - Swing with the bomb behind you: it should miss, also when it is hunting you. Is a half circle right, or should you have to look closer to it?
