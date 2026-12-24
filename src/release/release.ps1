@@ -722,9 +722,9 @@ if ($WindowsBootstrapRun -and -not $SetupSite) {
 $unsignedBootstrap = $null
 if ($UnsignedWindowsBootstrap -and -not $SetupSite) {
     try { $unsignedBootstrap = Use-UnsignedBootstrap $frozenWinBootstrap $UnsignedWindowsBootstrap } catch { Fail $_.Exception.Message }
-    # The feed then names this launcher, so the page may no longer call the release's launcher the old one.
-    if ([IO.File]::ReadAllText((Join-Path $RelDir 'page.template.html')).Contains('Old launcher:')) {
-        Fail 'page.template.html still offers the release launcher as "Old launcher"; give the buttons the release tokens first (branch launcher-page-0111, see README.md)'
+    # The feed then names this launcher, so the page's button must be the release's launcher, not "Old launcher".
+    if (-not [IO.File]::ReadAllText((Join-Path $RelDir 'page.template.html')).Contains('class="btn" href="@@LAUNCHER_URL@@"')) {
+        Fail 'page.template.html still links the release launcher as "Old launcher"; give the buttons the release tokens first (branch launcher-page-0111, see README.md)'
     }
     Good "Windows launcher: $($unsignedBootstrap.provenance.builder)"
 }

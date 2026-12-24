@@ -115,7 +115,8 @@ Launcher 0.1.11 for existing installs (Lex, 24 Dec 2026): it may go out unsigned
 and the launcher it replaces is unsigned too. For the next release:
 
 1. Cherry-pick the page commit from branch `launcher-page-0111`: the buttons take the release's launcher tokens again
-   and "Old launcher" goes. `release.ps1` refuses the option below while the page still has that line.
+   and "Old launcher" links fixed copies of the launchers before it (`ftesurf/launcher/WOS-Launcher-old-*` on R2, saved
+   as WOS-Launcher-old[.exe], a name installed games never replace). `release.ps1` refuses the option below until then.
 2. Use one clean Quakers-Launcher checkout at `1d3c203d254112f13c742a25d8bf10a2a5f5b709` (tag `wos-launcher-0.1.11`)
    as `-LauncherRoot`, and drop `-WindowsLauncherRoot` and `-ReuseWindowsBootstrap`.
 3. Pass `-UnsignedWindowsBootstrap <WOS-Launcher-0.1.11.exe>`, fetched from
