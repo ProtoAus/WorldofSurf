@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2705 — ball player model (tested here on hidden screens, both renderers)
+
+- Settings, General, Player model, Ball. Watch a demo of a good and a bad board in third person: is the angle between the arrow and the ramp clear enough for the video?
+- First person, surfing: does the arrow at the bottom help, or is it in the way? Size and place are in cl_ballplayer.qc Ball_ViewArrow.
+- Is the ball's size right, and the camera's distance (chase_back live, spec_dist in demos)?
+
 ## P2700, P2696 — LateWarp on Vulkan (Linux with Wayland; tested here on hidden screens only)
 
 - Settings, Graphics, LateWarp, Mode: Presenter, with `cl_maxfps 90` on your real monitor. Does turning feel smooth? Does anything smear or tear at the edges or round the knife while you surf past things?

@@ -5998,8 +5998,13 @@ void() Watch_DrawRunner =
 		wt_cam_seek = -1;
 		return;
 	}
-	if (!qp_replay) qp_replay = spawn();
 	feet = QP_Feet(rec_wt_org, rec_wt_ducked);
+	if (ball_on)
+	{
+		Ball_Add(feet, rec_wt_ducked, rec_wt_vel, 0, 0);
+		return;
+	}
+	if (!qp_replay) qp_replay = spawn();
 	if (qp_mi)
 	{
 		if (wt_cam_seek != rec_wt_seekid || !rec_wt_paused || !qp_replay.modelindex)
@@ -8251,6 +8256,19 @@ float(string cmd) Watch_ConsoleCommand =
 	}
 	if (a == "pause")  { rec_wt_paused = TRUE;  return TRUE; }
 	if (a == "play")   { rec_wt_paused = FALSE; return TRUE; }
+	if (a == "camera")
+	{	// P2705: first, third or free; with no name the next one, as the bar's button
+		p = argv(2);
+		if (!rec_wt_open || (p != "" && p != "first" && p != "third" && p != "free"))
+		{
+			print("replay: camera [first|third|free], while a replay is open\n");
+			return TRUE;
+		}
+		b = (p == "first") ? WT_CAM_EYES : ((p == "third") ? WT_CAM_ORBIT : WT_CAM_FREE);
+		if (p == "") Watch_CycleCamera();
+		else while (wt_cam_mode != b) Watch_CycleCamera();
+		return TRUE;
+	}
 	if (a == "seek")
 	{
 		if (!rec_wt_open)

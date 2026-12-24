@@ -194,6 +194,7 @@ vector(vector v) Body_Q32 =
 float(float slot) QP_RemoteHidesBody;
 float(entity modelent, entity body, float slot) PG_SplitBody;
 void(entity b) QP_BodyWatch;    // cl_quakecrash.qc (P2294)
+void(entity b, vector feet, float ducked) Ball_Body;    // cl_ballplayer.qc (P2705)
 // P2541: a remote body's pose costs ~30 us of QC a frame (31 bots behind the camera, VK 1080p), seen or not.
 // Off-screen bodies pose at 20 Hz, ones under 100 px tall at 60/30/15 Hz by height, unseen (outside the PVS) at 4 Hz;
 // at least 30 Hz within 1500 u in a live Battle round; every frame through a scope (WP_ScopeView zooms after the bodies
@@ -344,6 +345,11 @@ float() Body_Predraw =
 	}
 	else
 		self.pb_trailok = FALSE;
+	if (ball_on)
+	{
+		if (cltime == self.pb_pvst) Ball_Body(self, QP_Feet(self.pb_rorg, duck == 1), duck == 1);
+		return PREDRAW_NEXT;
+	}
 	if (quake)
 	{
 		self.forceshader = 0; // use the model material and the owner's existing colormap

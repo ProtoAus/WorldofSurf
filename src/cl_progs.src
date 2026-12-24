@@ -270,6 +270,7 @@ client/cl_players.qc
 // and cl_hud.qc; before cl_scores.qc (the room-list click calls Spec_Request)
 // and cl_main.qc.  What the earlier files read (spc_*) is declared in cl_keys.qc.
 client/cl_spectate.qc
+client/cl_ballplayer.qc     // P2705: the tutorial ball; after cl_body/cl_rewind/cl_spectate, whose state it reads
 // AFTER cl_watch.qc, because clicking a row hands the file straight to
 // Watch_Open, and after cl_timer.qc because every time on it is formatted at
 // Timer_Tick's rate.  Stage 2 of build 24.

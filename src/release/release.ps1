@@ -426,6 +426,12 @@ $ShipGameFiles = @(
     # P2537: Battle Surf's baseball at rest (tools/baseball_model.py)
     'ftesurf/models/ftesurf/baseball.iqm'
     'ftesurf/models/ftesurf/baseball.png'
+    # P2705: the ball player model and its velocity arrow (tools/ball_model.py)
+    'ftesurf/models/ftesurf/ball.iqm'
+    'ftesurf/models/ftesurf/ball.png'
+    'ftesurf/models/ftesurf/ball_arrow.iqm'
+    'ftesurf/models/ftesurf/ball_arrow_tail.iqm'
+    'ftesurf/models/ftesurf/ball_arrow.png'
     # P2677: the twelve voice PNGs live beside the launcher icons. Do not ship arbitrary
     # artwork, missing inputs or any dark/light source directories from the old location.
     'ftesurf/gfx/icons/audio_volume_high_danger.png'

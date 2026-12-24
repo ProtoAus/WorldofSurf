@@ -96,6 +96,11 @@ void() Joke_StickCrash;
 float() QP_CrashWanted;             // cl_joke.qc: the joke text or the plain ragdoll wants wall crashes
 void() QP_WarmFree;
 float qp_warmstage, qp_warmdrawn;   // P2294 warm-up (QP_WarmFrame / QP_WarmDraw)
+float ball_on;                      // P2705: every player is drawn as the tutorial ball (cl_ballplayer.qc)
+void() Ball_Refresh;
+vector() Ball_LiveVel;
+void(vector feet, float ducked) Ball_Self;
+void(vector feet, float ducked, vector vel, float flags, float slot) Ball_Add;
 float qf_ok, qf_snapt, qf_failat;   // P2294 fail body (QP_FailTrack)
 entity(float slot, vector org, vector normal, vector vel, float yaw, float loss) QP_SceneSpawn;
 #ifndef VF_RT_COVERAGE
@@ -181,6 +186,7 @@ void() QP_Register =
 	registercvar("cl_ragdoll_arcs", "0.5", CVAR_ARCHIVE);
 	registercvar("cl_ragdoll_lod", "1", CVAR_ARCHIVE);     // P2541
 	registercvar("cl_ragdoll_gear", "1", CVAR_ARCHIVE);
+	registercvar("cl_ball_arrow", "1", CVAR_ARCHIVE);        // P2705
 	registercvar("cl_legs", "1", CVAR_ARCHIVE);
 	registercvar("cl_ragdoll_oil_thickness", "0.75", CVAR_ARCHIVE);
 	registercvar("hud_crash_skip", "1", CVAR_ARCHIVE);        // any key or click leaves the crash camera
@@ -379,7 +385,9 @@ void() QP_Refresh =
 	// Legacy Stock (0) is no longer a base model. Keep the rig loaded for
 	// everyone else when this account wears the inventory-only house.
 	want = (cvar("cl_ragdoll_player") == 1) ? 1 : 2;
-	house = Inv_House(player_localnum);
+	qp_centered = FS_MovementProfileGoldSrc(serverkey("*movementprofile"));
+	Ball_Refresh();
+	house = ball_on ? 0 : Inv_House(player_localnum);
 	if (qp_house != house)
 	{
 		QP_FreeDoll("model change", FALSE);
@@ -410,7 +418,6 @@ void() QP_Refresh =
 		}
 		qp_mount_retry = (want == 1 && !mounted) ? cltime + 1 : 0;
 	}
-	qp_centered = FS_MovementProfileGoldSrc(serverkey("*movementprofile"));
 	if (qp_ragman)
 	{
 		// Read the hull once per view, not once per player. Visor centre is 62 above the soles.
@@ -448,7 +455,7 @@ void() QP_Refresh =
 		                   : "setinfo _bat 1\nsetinfo _bat2 1\nsetinfo _qmd5 0\nsetinfo _qmd5v2 0\nsetinfo _qall 0\n");
 	}
 	if (qp_mi) QP_WarmBlood();
-	want = (want && cvar("cl_ragdoll_remote_crashes")) ? 1 : 0;
+	want = (want && !ball_on && cvar("cl_ragdoll_remote_crashes")) ? 1 : 0;
 	if (want != qp_remote_advertised)
 	{
 		qp_remote_advertised = want;
@@ -839,7 +846,7 @@ float() QP_ApplyLiveView =
 	// P2416: this separate sweep used to bypass the engine chase cvars.
 	// Keep the lift world vertical, even when looking straight down. Sweep
 	// the combined offset so a shoulder view can't pass through corners.
-	back = bound(0, cvar("chase_back"), 256);
+	back = bound(0, cvar("chase_back"), 256) * (ball_on ? 1.75 : 1);     // P2705: room for the ball and its arrow
 	right = bound(-96, cvar("chase_right"), 96);
 	up = bound(-96, cvar("chase_up") - cvar("chase_down"), 96);
 	if (qp_freecam)
@@ -1646,7 +1653,7 @@ entity qp_selfaura;
 void() QP_SelfItems =
 {
 	local vector kit;
-	if (qp_house) return;
+	if (qp_house || ball_on) return;
 	if (!qp_mi || !qp_self || qp_doll || !hud_external_view || qp_self.rm_tail || rec_gh_on) return;
 	if (btl_on && (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum))) return;     // P2699: no body, no items
 	kit = Inv_Public(player_localnum);
@@ -2019,7 +2026,7 @@ void(entity e, float flying) RM_Flight =
 float() QP_GhostView =
 {
 	local vector eye, look;
-	if (qp_house || !qp_ragman || !qp_self || !rm_articulated || !rm_fly_alpha) return FALSE;
+	if (qp_house || ball_on || !qp_ragman || !qp_self || !rm_articulated || !rm_fly_alpha) return FALSE;
 	if (!RM_GhostMesh()) return FALSE;
 	eye = getproperty(VF_ORIGIN);
 	look = getproperty(VF_ANGLES);
@@ -2049,6 +2056,13 @@ float() QP_GhostView =
 float(vector feet, float yaw, float ghost) QP_DrawGhost =
 {
 	local float duck;
+	if (ball_on)
+	{
+		if (!ghost && cvar("ghost_alpha") <= 0) return TRUE;
+		duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
+		Ball_Add(QP_Feet(feet, duck), duck, ghost ? Ball_LiveVel() : '0 0 0', 0, 0);
+		return TRUE;
+	}
 	if (!qp_mi || qp_house) return FALSE;
 	if (!qp_ghost) qp_ghost = spawn();
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
@@ -2171,6 +2185,11 @@ void(float liveview) QP_SelfFrame =
 	ang = getproperty(VF_CL_VIEWANGLES);
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(pmove_org, duck);
+	if (ball_on)
+	{
+		Ball_Self(feet, duck);
+		return;
+	}
 	qp_self.colormap = Battle_Colormap(player_localnum + 1);     // P2529
 	Battle_BodyLight(qp_self);
 	qp_self.btl_cmslot = player_localnum + 1;

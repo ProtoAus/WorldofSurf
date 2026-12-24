@@ -488,7 +488,8 @@ void() Describe_Client =
 	cvar_setdescription("vbsp_proximity", "How map objects fade as you get close. 0 not faded, 1 fade, 2 drawn without fade.");
 	cvar_setdescription("vbsp_proximity_debug", "Debug: show proximity fade information.");
 	cvar_setdescription("trail_status", "Print the state of player trails.");
-	cvar_setdescription("cl_ragdoll_player", "Base model: 1 mounted Quake, otherwise Ragdoll Man. Finish Story chapter 8 to equip Beta House in Inventory.");
+	cvar_setdescription("cl_ragdoll_player", "Base model: 1 mounted Quake, 2 Ragdoll Man, 3 a ball with an arrow along the velocity, for every player you see. Finish Story chapter 8 to equip Beta House in Inventory.");
+	cvar_setdescription("cl_ball_arrow", "With the ball player model: the velocity arrow in first person too. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_skin", "Legacy setting. Ragdoll Man now assigns chest paint per player automatically.");
 	cvar_setdescription("cl_ragdoll_pileup", "Keep crash bodies, dropped weapons and blood until the map changes. 0 off, 1 on.");
 	cvar_setdescription("cl_ragdoll_pileup_live", "How many of the newest crash piles a new crash can still push around. Older piles stay put.");

@@ -2607,6 +2607,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		WP_ScopeView();            // camera-only zoom, never input/shot direction
 	}
 
+	if (!worldonly && !jargonview) Ball_ViewArrow(liveview);     // P2705
+
 	// Zones go in BEFORE renderscene: R_BeginPolygon queues into the scene,
 	// and the default shader is depth-tested, so this is what makes a zone
 	// behind a wall correctly disappear behind it.
