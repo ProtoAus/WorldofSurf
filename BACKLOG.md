@@ -5,6 +5,8 @@
 - surf_utopia's start hall: Vulkan shows a warm round light patch on the left wall and lighter upper walls, OpenGL shows
   neither. The same in 0.2.7 and 0.2.8 (software-rendered release pictures, same spot, default settings). Find which one
   matches Source, then the cause.
+- `surfd/tournaments.py` adds columns to an old `tournament_nodes` table without tolerating the lost race (surfd.py's own steps do).
+  `test_board.py`'s two-thread migration check then fails now and then (0.2.8 too). Only databases older than the live one are affected.
 
 ## P2679 — retired winter media still in the repo (24 Dec 2026)
 
