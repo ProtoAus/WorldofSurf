@@ -41,8 +41,10 @@ typedef float vec3_t[3];
 #define DotProduct(a,b) ((a)[0]*(b)[0]+(a)[1]*(b)[1]+(a)[2]*(b)[2])
 #define VectorLength(a) sqrtf(DotProduct(a,a))
 #define VectorScale(a,b,c) ((c)[0]=(a)[0]*(b),(c)[1]=(a)[1]*(b),(c)[2]=(a)[2]*(b))
-static struct {int pm_type,onground,ducked;float waterjumptime,surfacefriction;vec3_t velocity;struct{float forwardmove,sidemove,upmove;}cmd;} pmove;
-static struct {float maxairspeed,friction,stopspeed,duckspeed;} movevars;
+typedef int qboolean;
+#define BUTTON_DUCK 2
+static struct {int pm_type,onground,ducked;float waterjumptime,surfacefriction;vec3_t velocity;struct{float forwardmove,sidemove,upmove;int buttons;}cmd;} pmove;
+static struct {float maxairspeed,friction,stopspeed,duckspeed;int sourceversion;} movevars;
 static float pms_frametime,pms_forwardmove,pms_sidemove,pms_upmove,pms_maxspeed,fixture_maxspeed;
 static vec3_t pms_forward,pms_right;
 static float PMSrc_EffectiveMaxSpeed(void){return fixture_maxspeed;}
@@ -58,7 +60,10 @@ static double Actual(const sv_tas_guide_t *g,unsigned short yaw){
  fixture_maxspeed=g->maxspeed;movevars.duckspeed=g->duckspeed;
  pms_forward[0]=cosf(r);pms_forward[1]=sinf(r);pms_forward[2]=0;
  pms_right[0]=sinf(r);pms_right[1]=-cosf(r);pms_right[2]=0;
- ActualParameters();PMSrc_HandleDuckingSpeedCrop();wish=PMSrc_WishDir(dir);
+ movevars.sourceversion=g->sourceversion;pmove.cmd.buttons=g->ducked?BUTTON_DUCK:0;
+ ActualParameters();PMSrc_HandleDuckingSpeedCrop();
+ if(PMSrc_CropAirDuck())PMSrc_CropDuckMove();
+ wish=PMSrc_WishDir(dir);
  pmove.velocity[0]=g->vx;pmove.velocity[1]=g->vy;pmove.velocity[2]=0;
  pmove.onground=g->ground;pmove.surfacefriction=g->surface;
  movevars.maxairspeed=g->aircap;movevars.friction=g->friction;movevars.stopspeed=g->stopspeed;
@@ -91,12 +96,17 @@ int main(void){
  CancelLifecycle();
  Check(SV_TASStrafeYaw(800,0,250,150,.015f,1,30,1,&a),"legacy selector control acts");
  Check(SV_TASStrafeUnclipped(800,0,0,562.5f,3500,3500),"existing cap guard control acts");
- for(k=0;k<128;++k)for(side=-1;side<=1;side+=2){
+ Check(SV_TASAirSurface(23,1,0,2,141,.25f)==1,"historical friction uses vertical speed");
+ Check(SV_TASAirSurface(24,1,0,2,141,.25f)==.25f,"steady duck carries air friction");
+ Check(SV_TASAirSurface(24,0,0,0,139,1)==1,"standing carries air friction");
+ Check(!SV_TASAirSurface(24,0,0,2,20,1)&&!SV_TASAirSurface(24,1,0,0,20,1)&&
+       !SV_TASAirSurface(24,0,1,0,20,1),"posture transition holds preset");
+ for(k=0;k<256;++k)for(side=-1;side<=1;side+=2){
   float speed=speeds[k%4],bearing=(float)(k*.719731);double best=-1,chosen,tol;
   g.vx=speed*cosf(bearing);g.vy=speed*sinf(bearing);g.forward=(k&4)?450:0;g.side=side*450;
   g.maxspeed=(k&64)?600:250;g.ground=(k&8)!=0;g.ducked=(k&16)!=0;g.accel=g.ground?10:((k&32)?1:150);
   g.dt=(k&2)?.01f:.015f;g.surface=(k&1)?.25f:1;g.aircap=30;g.friction=4;g.stopspeed=100;g.amount=1;
-  g.duckspeed=(k&32)?.5f:0;
+  g.duckspeed=(k&32)?.5f:0;g.sourceversion=(k&128)?24:23;
   Check(SV_TASGuideYaw(&g,&yaw),"supported guide state");
   for(i=0;i<65536;++i){
    double r=i*(6.2831853071795864769/65536.0);
@@ -108,6 +118,12 @@ int main(void){
   if(best-chosen>tol)fprintf(stderr,"case%d side%d gap%g tolerance%g\n",k,side,best-chosen,tol);
   Check(best-chosen<=tol,"1x reaches actual capped acceleration objective with selected keys");
  }
+ /* Partial strafe: 56.25 vs 19.125 u/s, on opposite sides of the 30 cap. */
+ g.vx=800;g.vy=0;g.forward=0;g.side=100;g.ground=0;g.ducked=1;g.accel=150;g.dt=.015f;
+ g.maxspeed=250;g.surface=.25f;g.duckspeed=.34f;g.sourceversion=23;
+ Check(SV_TASGuideYaw(&g,&a),"uncropped guide acts");g.sourceversion=24;
+ Check(SV_TASGuideYaw(&g,&b)&&Actual(&g,b)>Actual(&g,a)+100,"cropped optimum beats old guide");
+ Check(fabs(SV_TASGuideScore(&g,b)-Actual(&g,b))<.2,"guide score matches mover");
  g.vx=1000;g.vy=0;g.forward=450;g.side=450;g.ground=0;g.ducked=0;g.accel=150;g.dt=.015f;g.amount=.8f;
  g.maxspeed=250;g.surface=1;g.duckspeed=0;
  Check(SV_TASGuideYaw(&g,&a),"combined-key reference acts");g.amount=1.2f;
@@ -162,7 +178,8 @@ def main():
     start = mover.index('\tpms_forwardmove = pmove.cmd.forwardmove;', mover.index('static void PMSrc_Tick ('))
     end = mover.index('\t/* --- ReduceTimers', start)
     code += '\nstatic void ActualParameters(void) {\n'+mover[start:end]+'}\n'
-    for signature in ['static void PMSrc_HandleDuckingSpeedCrop (', 'static float PMSrc_WishDir (',
+    for signature in ['static void PMSrc_CropDuckMove (', 'static void PMSrc_HandleDuckingSpeedCrop (',
+                      'static qboolean PMSrc_CropAirDuck (', 'static float PMSrc_WishDir (',
                       'static void PMSrc_Friction (', 'static void PMSrc_Accelerate (', 'static void PMSrc_AirAccelerate (']:
         code += '\n'+extract(mover, signature)
     src = args.out/'controller.c'

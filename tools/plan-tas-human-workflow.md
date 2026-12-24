@@ -175,9 +175,10 @@ Labels/numbers are a mockup, not current game commands or measured values.
   `airaccelerate`. Native source be4e3072: `PMSrc_HandleDuckingSpeedCrop` crops
   inputs only for `ducked && onground`; `PMSrc_AirMove` passes the ordinary
   `movevars.airaccelerate`, and `PMSrc_AirAccelerate` has no crouch multiplier.
-  Airborne crouch therefore does NOT receive that ground-only crop. Existing
-  source tests explicitly cover the difference. This source finding is not a
-  new measured guarantee that crouch never affects a surf trajectory.
+  That ground-only rule applies through mover 23. Mover 24 also crops airborne
+  crouch after the input clamp and carries friction in steady dry flight. Its
+  guide uses both; changes of airborne posture can reclassify contact, so the
+  planner retains the preset rather than promising an optimum on those edges.
 - Compute references from effective state/rules, key mask, wishspeed, friction,
   clock and contact, not a guessed blanket duck penalty. Ground crouch needs the
   real cropped inputs; air crouch must not accidentally use the ground model.
