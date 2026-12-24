@@ -10,7 +10,7 @@
 entity ball_ent, ball_arrowent, ball_arrowtail;
 float ball_tried;
 // Radius = half the hull's height. A standing hull and this ball then touch the floor together, and a 40 to 60 degree
-// ramp within 3 u of each other; a duck in the air moves neither centre.
+// ramp within a few units of each other (3 on ramps square to the map, 3.6 on a diagonal 53 degree one); a duck in the air moves neither centre.
 float ball_stand, ball_duck;
 .vector ball_prev, ball_vel;
 .float ball_prevt;
