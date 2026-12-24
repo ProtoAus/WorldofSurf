@@ -1178,6 +1178,15 @@ class Friends(unittest.TestCase):
             S.migrate()
         self.chart(1, [])
 
+    def test_online_chart_counts_at_the_lock_not_at_the_request(self):
+        first = [[self.now, 0]]
+        self.now += 310
+        self.poll()
+        late = [self.now - 2]  # the heartbeat began, then waited for these lobbies' writes
+        with patch.object(S.time, "time", lambda: late.pop() if late else self.now):
+            self.heartbeat("p27510", 27510, "surf_test")
+        self.chart(3, first + [[self.now, 3]])
+
     def test_online_chart_sampling_without_page_views_and_retention(self):
         start = self.now
         self.now += 300

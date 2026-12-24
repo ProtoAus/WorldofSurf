@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import time
 from flask import Response, request
 import accounts
 import viewmodel
@@ -252,9 +253,12 @@ def online_count(db, now, lobby_ttl):
           now - MENU_PRESENCE_TTL, now, now - PRESENCE_TTL, now, now - lobby_ttl, now)).fetchone()[0]
 
 
-def sample_online(db, now, lobby_ttl):
+def sample_online(db, lobby_ttl):
     # Both heartbeat writers hold BEGIN IMMEDIATE. Record the first observation
     # per interval across workers, never backfill downtime or sample on page views.
+    # The clock is read under the lock: a request that waited for it would leave out
+    # everyone seen since it began, a false dip to zero.
+    now = int(time.time())
     try:
         start = now - now % ONLINE_INTERVAL
         if db.execute("SELECT 1 FROM online_samples WHERE at>=? AND at<? LIMIT 1",
@@ -857,7 +861,7 @@ def register(app, d):
                         " challenge_until=excluded.challenge_until"
                         " WHERE excluded.challenge_until>social_menu_presence.challenge_until",
                         (pub, sid, now, int(expires)))
-                    sample_online(db, now, d.lobby_ttl)
+                    sample_online(db, d.lobby_ttl)
                     # P2287: signing in at the main menu earns the season's Santa hat.
                     # A failed grant rolls back alone; presence still answers.
                     db.execute("SAVEPOINT menu_christmas")

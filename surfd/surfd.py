@@ -3133,7 +3133,7 @@ def heartbeat():
                     (mapname.lower(), course, now, node))
             if players > 0:
                 _lobby_touch(db, node)
-            social.sample_online(db, now, LOBBY_TTL)
+            social.sample_online(db, LOBBY_TTL)
     except sqlite3.Error as exc:
         if db_locked(exc):
             log.warning("heartbeat from %s deferred: %s", src, exc)
