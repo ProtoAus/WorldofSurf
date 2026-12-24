@@ -11,7 +11,6 @@ import updatefeed
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = {
-    "ftesurf/cfg/quake_player.cfg",
     *(f"ftesurf/models/wos_quake/{name}.md5" for name in ("avatar", "crash", "gun", "axe", "rl_v_rock2", "rl_missile")),
     *(f"ftesurf/scripts/wos_quake/{name}.doll" for name in ("player", "gun", "axe")),
 }
@@ -30,13 +29,14 @@ class QuakePayloadTest(unittest.TestCase):
 
     def test_authored_files_are_staged(self):
         explicit = set(shipguard.ps_strings(shipguard.ps_array(RELEASE, "ShipGameFiles")))
-        cfg = "ftesurf/cfg/quake_player.cfg"
-        self.assertEqual({p for p in explicit if "/wos_quake/" in p}, GAME - {cfg})
-        self.assertTrue(any(
-            g["path"] == "ftesurf/cfg" and shipguard.win_filter("quake_player.cfg", g.get("filter"))
-            and not any(shipguard.win_filter("quake_player.cfg", deny) for deny in g["deny"])
-            for g in shipguard.ps_globs(shipguard.ps_array(RELEASE, "ShipGlobs"))
-        ))
+        self.assertEqual({p for p in explicit if "/wos_quake/" in p}, GAME)
+        for name in ("quake_player.cfg", "ksfplayback.cfg"):
+            self.assertNotIn("ftesurf/cfg/" + name, explicit)
+            self.assertFalse(any(
+                g["path"] == "ftesurf/cfg" and shipguard.win_filter(name, g.get("filter"))
+                and not any(shipguard.win_filter(name, deny) for deny in g["deny"])
+                for g in shipguard.ps_globs(shipguard.ps_array(RELEASE, "ShipGlobs"))
+            ))
         for path in GAME:
             self.assertTrue((ROOT / path).is_file(), path)
         self.assertEqual(

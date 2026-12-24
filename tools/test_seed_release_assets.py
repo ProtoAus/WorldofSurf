@@ -25,7 +25,7 @@ class SeedAssetsTest(unittest.TestCase):
         (self.root / '.gitignore').write_text('/ftesurf/*\n')
         release = self.root / 'src/release/release.ps1'
         release.parent.mkdir(parents=True)
-        release.write_text("$ShipGameFiles = @('ftesurf/data/mapparticles.txt')\n"
+        release.write_text("$ShipGameFiles = @('ftesurf/data/mapparticles.txt', 'ftesurf/gfx/icons/speaking_off.png')\n"
                            "$ShipGlobs = @(\n"
                            "@{ Path = 'ftesurf/particles'; Filter = '*'; Deny = @('export.cfg') }\n"
                            "@{ Path = 'ftesurf/cfg'; Filter = '*' }\n"
@@ -77,6 +77,24 @@ class SeedAssetsTest(unittest.TestCase):
         self.assertFalse((self.root / 'ftesurf/cfg').exists())
         self.assertFalse(self.git('status', '--porcelain'))
         self.assertIn('Staged 0 ignored assets', self.restore())
+
+    def test_voice_icon_predecessor_moves_only_the_exact_file(self):
+        self.make_archive([('ftesurf/gfx/thumbnails/speaking_off.png', b'voice'),
+                           ('ftesurf/gfx/thumbnails/unknown.png', b'ignore'),
+                           ('ftesurf/gfx/thumbnails/dark/speaking_off.png', b'source')])
+        self.assertIn('Staged 3 ignored assets', self.restore())
+        gfx = self.root / 'ftesurf/gfx'
+        self.assertEqual((gfx / 'icons/speaking_off.png').read_bytes(), b'voice')
+        self.assertEqual(len(list(gfx.rglob('*.png'))), 1)
+        self.assertFalse((gfx / 'thumbnails').exists())
+        self.assertIn('Staged 0 ignored assets', self.restore())
+
+    def test_new_icon_and_old_alias_cannot_collide(self):
+        self.make_archive([('ftesurf/gfx/thumbnails/speaking_off.png', b'voice'),
+                           ('ftesurf/gfx/icons/speaking_off.png', b'other')])
+        with self.assertRaisesRegex(ValueError, 'duplicate asset'):
+            self.restore()
+        self.assertFalse(self.dest.exists())
 
     def test_wrong_receipt_and_archive_refuse(self):
         self.make_archive()

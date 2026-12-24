@@ -89,6 +89,13 @@ def seed(root, receipt, trusted_sha, archive):
                 name = part.as_posix()
                 if ('FTESurf/' + name != entry.name or '..' in part.parts or '\\' in name):
                     raise ValueError(f'non-canonical archive path: {entry.name}')
+                # P2677: only remap former top-level voice PNGs explicitly named by
+                # today's package. Validate collisions on the final name, not the alias.
+                if (part.parent == PurePosixPath('ftesurf/gfx/thumbnails') and part.suffix == '.png'):
+                    part = PurePosixPath('ftesurf/gfx/icons') / part.name
+                    name = part.as_posix()
+                    if name not in exact:
+                        continue
                 if not allowed(part, exact, globs) or name.casefold() in tracked:
                     continue
                 if not entry.isfile() or not updatefeed.managed(name) or name.casefold() in seen:

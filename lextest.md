@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2677 — fresh player package
+
+- With the Quake remaster installed, select the mounted avatar in Settings. Check it appears after a restart, then switch back to Ragman. No `quake_player.cfg` should be needed. The KSF sample aliases are gone, not replay playback.
+- Download the same map's ramp wear twice on Windows. Both installs should leave one valid `.net.txt` in `data/gfx/rampwear`, no `.pending.txt` or `.net.txt.prev`, and the same marks on the ramp.
+
 ## P2675 — renderer switch on Windows
 
 - Try Settings > Graphics and `hud_gfx` > Performance in an offline map. Pick the other renderer, check that the active hint stays put until Restart video, then switch back. Check that input returns and the map and HUD draw normally. A cold restart can take several seconds.

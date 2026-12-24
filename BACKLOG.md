@@ -1,5 +1,10 @@
 # BACKLOG.md
 
+## P2677 — optional weather and legacy player files (24 Dec 2026)
+
+- `src/client/cl_weather.qc:Weather_Load` expects `gfx/weather/<map>.roof` before it can set up the authored sky/ice. Neither 0.2.7 archive has any `.roof` files despite the release glob. Confirm whether to restore this optional effect or retire it. Falsifier: use a fresh install, enable `r_weather` on an allowed map such as `surf_frost`, then compare the missing-roof message against a known matching bake. This is separate from rolling snow and winter props.
+- The signed updater does not prune obsolete files. Old map thumbnail PNG/JPG pages and previous `.pending.txt` ramp downloads may remain after updates. Do not sweep user installs by extension. Test any future cleanup against a current DDS-only install, an old mixed install, a modified file and a broken download.
+
 ## P2639 guns/knife on the click (22 Dec 2026)
 
 - P2645 (GPU audit of the hands, 22 Dec): a CS:GO kit's FIRST use still costs one 26-39 ms frame (2-4 shader compiles in setcustomskin/shaderforname, then texture uploads), and first equips of the butterfly/USP-S/SSG 08 85-107 ms (model + textures + 3-6 compiles). Prewarming the knife_finish/glove_catalog/weapon_catalog permutations of the selected kits at map load would move them into the load screen. r_budget shows "gpu n/a" under Vulkan here (NVIDIA 620.85): no Vulkan GPU figures.

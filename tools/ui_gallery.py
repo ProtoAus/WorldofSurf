@@ -237,7 +237,7 @@ def run(a):
                 if (a.library / 'data' / name).is_file():
                     shutil.copy2(a.library / 'data' / name, game / 'data' / name)
             copy_tree(a.library / 'gfx/mapthumbs', game / 'gfx/mapthumbs')
-            copy_tree(a.library / 'gfx/thumbnails', game / 'gfx/thumbnails')
+            copy_tree(a.library / 'gfx/icons', game / 'gfx/icons')
             for name in BSPS:
                 if (a.library / f'maps/{name}.bsp').is_file():
                     shutil.copy2(a.library / f'maps/{name}.bsp', game / f'maps/{name}.bsp')

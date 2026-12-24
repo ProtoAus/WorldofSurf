@@ -21,6 +21,11 @@
 
 ## next
 
+### P2677 Cleaner game folders
+
+- New installs group voice icons with the other icons and omit two helper configs. You can still select the mounted Quake avatar in Settings and play KSF replays. Your own configs are untouched.
+- New ramp wear downloads no longer keep a second copy of the ramp geometry. Smaller images keep the same detail.
+
 ### P2676 Crouched surf lines and replay downloads
 
 - Steering into a ramp while crouched no longer pushes you as far up the face. Air steering now follows Momentum more closely when you press or release crouch and near the top of a flight.

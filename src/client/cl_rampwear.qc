@@ -236,18 +236,46 @@ float(float reqid, float responsecode, string body) RampWear_Reply =
 	fputs(fh, body); fclose(fh);
 	if (!RampWear_Valid(pending, rw_reqmap))
 	{
+		fremove(pending);
 		print("rampwear: invalid/truncated geometry; existing data kept\n"); return TRUE;
 	}
-	fh = fopen(pending, FILE_READ); tokenize(fgets(fh)); fclose(fh);
-	if (strcmp(argv(1), "2")) { print("rampwear: download needs a content-addressed v2 atlas\n"); return TRUE; }
+	fh = fopen(pending, FILE_READ);
+	if (fh < 0) { print("rampwear: cannot read staged geometry\n"); return TRUE; }
+	tokenize(fgets(fh)); fclose(fh);
+	if (strcmp(argv(1), "2"))
+	{
+		fremove(pending);
+		print("rampwear: download needs a content-addressed v2 atlas\n"); return TRUE;
+	}
 	if (rw_hash != "") strunzone(rw_hash);
 	if (rw_encodedhash != "") strunzone(rw_encodedhash);
 	rw_hash = strzone(argv(5)); rw_encodedhash = strzone(argv(6));
 	rw_width = stof(argv(7)); rw_height = stof(argv(8));
 	destination = sprintf("data/gfx/rampwear/%s.net.txt", rw_reqmap);
-	fh = fopen(destination, FILE_WRITE);
-	if (fh < 0) { print("rampwear: cannot install geometry cache\n"); return TRUE; }
-	fputs(fh, body); fclose(fh);
+	// P2677: publish the validated file itself instead of storing a second copy.
+	// Windows cannot rename over an existing file; keep the previous cache until
+	// the replacement has been validated, then restore it on a failed rename.
+	if (frename(pending, destination) != 0)
+	{
+		local string backup;
+		backup = strcat(destination, ".prev");
+		// QC does not short-circuit. Check for an existing backup before renaming.
+		if (!RampWear_Exists(destination) || RampWear_Exists(backup))
+		{
+			print("rampwear: cannot replace geometry cache; existing data kept\n"); return TRUE;
+		}
+		if (frename(destination, backup) != 0)
+		{
+			print("rampwear: cannot replace geometry cache; existing data kept\n"); return TRUE;
+		}
+		if (frename(pending, destination) != 0)
+		{
+			if (frename(backup, destination) != 0) print("rampwear: old geometry kept in .net.txt.prev\n");
+			else print("rampwear: cannot install geometry cache; old geometry restored\n");
+			return TRUE;
+		}
+		if (fremove(backup) != 0) print("rampwear: could not remove geometry backup\n");
+	}
 	rw_getatlas = TRUE; rw_req = Online_NextReq(); rw_at = gettime(0);
 	if (!uri_get(strcat(RW_BASE, rw_reqmap, ".", rw_hash, ".png.b64"), rw_req))
 	{

@@ -26,6 +26,12 @@ python3 -B tools/seed_release_assets.py --receipt /path/to/predecessor.prepared.
 This helper uses the normal ship set and updater policy, copies only ignored
 inputs missing in the selected checkout, and refuses differing existing assets.
 It never copies the previous executables, QC VMs or checked-in configs/shaders.
+P2677: when seeding from 0.2.7 or older, the twelve named voice PNGs move
+from `gfx/thumbnails` to `gfx/icons`. No other files are moved. Package this
+change with the P2677 engine or newer: earlier clients still execute
+`quake_player.cfg` when selecting the mounted avatar. Both it and the developer
+KSF sample aliases stay in source, not in new player packages. Do not delete
+files from older installs that still use them.
 It reads no live install, downloads nothing, and prints a SHA-256 list of newly
 staged assets. It is safe to rerun on unchanged inputs. Starting with these
 bytes does **not** certify that old map media or generated tables are current;

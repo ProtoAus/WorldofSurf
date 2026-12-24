@@ -147,7 +147,9 @@ class ShipGuardTests(unittest.TestCase):
 
     def test_curated_zone_cache_is_narrow_and_runtime_only(self):
         hits = [row for row in self.rows if row[0] == 'maps/zones/curated/']
-        self.assertEqual(len(hits), 5, hits)  # menu/server plus the three client cache readers
+        # Menu store and 404 drop, one server and three client cache references.
+        self.assertCountEqual([Path(row[3]).name for row in hits],
+                              ['m_zonedl.qc'] * 2 + ['sv_zones.qc'] + ['cl_zones.qc'] * 3)
         for literal, verdict, reason, path, line in hits:
             self.assertEqual(verdict, 'DENIED', (path, line, reason))
             self.assertIn('runtime zone cache', reason)
@@ -161,7 +163,7 @@ class ShipGuardTests(unittest.TestCase):
         with patch.dict(shipguard.DENY_PREFIX, clear=False):
             del shipguard.DENY_PREFIX['maps/zones/curated/']
             self.assertEqual(len([row for row in scan(self.files, self.dirs)
-                                  if row[0] == 'maps/zones/curated/' and row[1] == 'MISS']), 5)
+                                  if row[0] == 'maps/zones/curated/' and row[1] == 'MISS']), len(hits))
 
     def test_fopen_read_remains_a_load(self):
         self.assertEqual(shipguard.classify('data/mapdl.txt', 'fopen', set(), set(), ', FILE_READ);')[0], 'MISS')
@@ -180,8 +182,27 @@ class ShipGuardTests(unittest.TestCase):
                 self.assertTrue(flips, 'no acted source reader for ' + literal)
                 self.assertTrue(any(verdict == 'MISS' for row, verdict in flips), flips)
 
+    def test_voice_icons_in_icons_only(self):
+        names = {'audio_volume_high_danger', 'audio_volume_high_warning', 'muted', 'overhead',
+                 'overhead_muted', 'speaking', 'speaking_low', 'speaking_med', 'speaking_off',
+                 'speaking_off_dark', 'talking', 'talking_off'}
+        for name in names:
+            literal = 'gfx/icons/' + name
+            file = literal + '.png'
+            self.assertIn(file, self.files)
+            self.assertTrue((Path(shipguard.ROOT) / 'ftesurf' / file).is_file(), file)
+            # Match the complete filename: an extensionless prefix can also match
+            # speaking_off_dark.png after speaking_off.png has gone missing.
+            self.assertEqual(shipguard.classify(file, 'drawpic', self.files, self.dirs)[0], 'SHIPPED')
+            hidden = self.files - {file, 'ftesurf/' + file}
+            self.assertEqual(shipguard.classify(file, 'drawpic', hidden, self.dirs)[0], 'MISS')
+        self.assertFalse(any(path.startswith('gfx/thumbnails/') for path in self.files))
+        self.assertIn('cfg/default.cfg', self.files)
+        for retired in ('cfg/quake_player.cfg', 'cfg/ksfplayback.cfg'):
+            self.assertNotIn(retired, self.files)
+
     def test_historical_glob_omissions_are_caught(self):
-        for directory, literal in (('ftesurf/gfx/thumbnails', 'gfx/thumbnails/speaking_off'),
+        for directory, literal in (('ftesurf/gfx/icons', 'gfx/icons/worldofsurf-256'),
                                    ('ftesurf/maps/zones/local', 'maps/zones/local/')):
             with self.subTest(directory=directory):
                 index = next(i for i, entry in enumerate(self.globs) if entry['path'] == directory)
@@ -191,8 +212,8 @@ class ShipGuardTests(unittest.TestCase):
                 self.assertEqual(shipguard.classify(literal, 'drawpic', hidden, hdirs)[0], 'MISS')
                 output = io.StringIO()
                 with contextlib.ExitStack() as stack:
-                    # The current roster no longer names the old voice icons.
-                    # Keep their actual historical load as an explicit fixture.
+                    # The launcher icons are loaded outside QC. Exercise their glob
+                    # explicitly, just as we do for literals no longer in the roster.
                     if not any(row[0] == literal and row[1] == 'SHIPPED' for row in self.rows):
                         fixture = self.root / ('historical-' + str(index) + '.qc')
                         fixture.write_text('void() Fixture = { drawpic("' + literal + '"); };\n')
@@ -236,7 +257,9 @@ class ShipGuardTests(unittest.TestCase):
     def test_stage_and_archive_tripwire_refuses_runtime_files(self):
         release = Path(shipguard.RELEASE).read_text(encoding='utf-8-sig')
         patterns = shipguard.ps_strings(shipguard.ps_array(release, 'DenyPatterns'))
-        for path in ('ftesurf/data/mapdl.net.txt', 'ftesurf/data/mapdl.net.tmp',
+        for path in ('ftesurf/cfg/ksfplayback.cfg', 'ftesurf/cfg/quake_player.cfg',
+                     'ftesurf/gfx/thumbnails/speaking_off.png',
+                     'ftesurf/data/mapdl.net.txt', 'ftesurf/data/mapdl.net.tmp',
                      'ftesurf/data/mapmeta.net.txt', 'ftesurf/data/mapdeps.net.txt',
                      'ftesurf/data/mapmedia.tmp', 'ftesurf/data/mapbuild.txt', 'ftesurf/maps/settings/local/surf_fixture.cfg',
                      'ftesurf/data/maps/settings/local/surf_fixture.cfg'):

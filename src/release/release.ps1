@@ -250,7 +250,6 @@ $ShipRootFiles = @(
     'LICENSE'                # GPLv2. Required alongside a redistributed binary.
 )
 $QuakePayload = @(
-    'ftesurf/cfg/quake_player.cfg'
     'ftesurf/models/wos_quake/avatar.md5'
     'ftesurf/models/wos_quake/crash.md5'
     'ftesurf/models/wos_quake/gun.md5'
@@ -351,7 +350,7 @@ $ShipGameFiles = @(
     'ftesurf/scripts/ragman_bat.doll'
     'ftesurf/scripts/ragman_stick.doll'
     'ftesurf/scripts/ragman_lance.doll'
-    # P2251: authored descriptors and rigs only; cfg/quake_player.cfg is covered by $ShipGlobs.
+    # P2251: authored descriptors and rigs only. P2677: the local engine command selects the avatar.
     'ftesurf/models/wos_quake/avatar.md5'
     'ftesurf/models/wos_quake/crash.md5'
     'ftesurf/models/wos_quake/gun.md5'
@@ -422,6 +421,20 @@ $ShipGameFiles = @(
     # P2537: Battle Surf's baseball at rest (tools/baseball_model.py)
     'ftesurf/models/ftesurf/baseball.iqm'
     'ftesurf/models/ftesurf/baseball.png'
+    # P2677: the twelve voice PNGs live beside the launcher icons. Do not ship arbitrary
+    # artwork, missing inputs or any dark/light source directories from the old location.
+    'ftesurf/gfx/icons/audio_volume_high_danger.png'
+    'ftesurf/gfx/icons/audio_volume_high_warning.png'
+    'ftesurf/gfx/icons/muted.png'
+    'ftesurf/gfx/icons/overhead.png'
+    'ftesurf/gfx/icons/overhead_muted.png'
+    'ftesurf/gfx/icons/speaking.png'
+    'ftesurf/gfx/icons/speaking_low.png'
+    'ftesurf/gfx/icons/speaking_med.png'
+    'ftesurf/gfx/icons/speaking_off.png'
+    'ftesurf/gfx/icons/speaking_off_dark.png'
+    'ftesurf/gfx/icons/talking.png'
+    'ftesurf/gfx/icons/talking_off.png'
     # P1286: the snow event's flake field (tools/snowflakes.py); the models glob does not recurse.
     'ftesurf/models/christmas/flakes.iqm'
     # Normal snow has its own namespace; the models glob does not recurse.
@@ -434,7 +447,10 @@ $ShipGlobs = @(
     # and is excluded by not recursing.  build*.cfg are per-build test scripts and
     # fs_*.cfg are dev tools; lobby_local.cfg holds SURFD_KEY on the Pi and must
     # never appear here even by accident.
-    @{ Path = 'ftesurf/cfg';            Filter = '*.cfg'; Deny = @('build*.cfg', 'fs_*.cfg', 'lobby_local.cfg') }
+    # P2677: KSF sample aliases need developer clips. Older Quake builds needed a cfg;
+    # ship this change only with the engine that handles the local quake command itself.
+    @{ Path = 'ftesurf/cfg';            Filter = '*.cfg'; Deny = @('build*.cfg', 'fs_*.cfg', 'lobby_local.cfg',
+        'ksfplayback.cfg', 'quake_player.cfg') }
     # P330: the per-map layer lives in cfg\maps\ now (313 map_*.cfg rulesets, P1631 speed caps included, plus
     # the render_*.cfg client layer and its render_default.cfg baseline).  It is
     # shipping content -- SV_LoadMapRuleset and CSQC_WorldLoaded both read it at
@@ -475,19 +491,6 @@ $ShipGlobs = @(
     # skybox_milk script shader -- R_SetSky only takes that branch when an image
     # of the name loads.  scripts/milk.shader's header has the whole chain.
     @{ Path = 'ftesurf/gfx/env';        Filter = 'milk.png' }
-    # THE VOICE ICONS, and they have never shipped either -- same root cause as
-    # the zone library below and the same as gfx/mapshots: art referenced by
-    # NAME from code that no ship-set line carried.  cl_players.qc:403 draws one
-    # per row with drawpic, and drawpic substitutes no_texture on a miss and
-    # draws it (pr_menu.c:622-632, measured this session), so every shipped
-    # install has an 18x18 error texture beside every player's name -- always,
-    # because `speaking_off` is the IDLE state and not an event.
-    #
-    # 12 files, 31.5 KB.  Non-recursive by construction, which matters more here
-    # than elsewhere: dark\ and light\ beside them are the SOURCE art -- svg,
-    # Converted_32x32\, and a gemini.ps1 -- and none of that belongs in a
-    # player's install.  The *.png filter is the second line of that defence.
-    @{ Path = 'ftesurf/gfx/thumbnails'; Filter = '*.png' }
     # THE ZONE LIBRARY, WHICH HAD NEVER SHIPPED.  Every release through 0.1.16
     # carries zero zone files -- checked, not assumed: `find release/stage-* -path
     # '*zones*' -name '*.json'` is 0 in all 20 stages.  So a player's install
@@ -556,6 +559,8 @@ $DenyPatterns = @(
     '^ftesurf/data/glslwarm\.'          # P1277: this PC's shader warm list, its .bak and temp files
     '^ftesurf/(data/)?maps/settings/local/' # player-authored local editor overrides
     '^ftesurf/ftesurf\.cfg$'           # NOT particles/ftesurf.cfg -- see above
+    '^ftesurf/cfg/(ksfplayback|quake_player)\.cfg$'
+    '^ftesurf/gfx/thumbnails/'
     '(^|/)lobby_local\.cfg$'           # SURFD_KEY
     '(^|/)installed\.lst$'
     '(^|/)conhistory\.txt$'
@@ -609,6 +614,8 @@ $LinuxDeny = @(
 # plugin (without it img_vtf.c refuses most of Momentum's textures).
 $LinuxExeMustHave   = @('libgnutls.so.30', 'gnutls_certificate_allocate_credentials', 'libEGL.so.1', 'libGLESv2.so.2', 'libXrandr.so.2', 'libXxf86vm.so.1', 'libXxf86dga.so.1')
 $LinuxPluginMustNot = @('needs a build with zstd')
+# Both shipped clients must be able to select the avatar without the retired helper.
+$AvatarCommand = "fs_load quake-player`nseta cl_ragdoll_player 1`n"
 
 function Invoke-Wsl ([string[]]$argv, [string]$what) {
     $r = if ($HostIsWindows) { Invoke-WslRaw $LinuxDistro $argv } else { Invoke-NativeRaw $argv }
@@ -1025,6 +1032,8 @@ $imgLocal = Join-Path $SurfDir 'fteplug_ui_imgui_x64.dll'
 $exeBuilt = Join-Path $EngineRel 'fteqw64.exe'
 $dllBuilt = Join-Path $EngineRel 'fteplug_hl2_x64.dll'
 $imgBuilt = Join-Path $EngineRel 'fteplug_ui_imgui_x64.dll'
+$avatarErrors = @(Test-ByteStrings $exeLocal -MustHave @($AvatarCommand) -MustNot @('exec quake_player.cfg'))
+if ($avatarErrors.Count) { Fail "Rebuild the Windows client with P2677 before dropping the avatar config: $($avatarErrors -join '; ')" }
 $hExeLocal = (Get-FileHash -LiteralPath $exeLocal -Algorithm SHA256).Hash
 $hDllLocal = (Get-FileHash -LiteralPath $dllLocal -Algorithm SHA256).Hash
 $hImgLocal = (Get-FileHash -LiteralPath $imgLocal -Algorithm SHA256).Hash
@@ -1138,7 +1147,7 @@ if ($Linux) {
     }
 
     foreach ($f in @($lxExe, $lxPlug)) { if (-not (Test-ElfX64 $f)) { $lxHard += "$(Split-Path -Leaf $f) is not an x86-64 ELF file" } }
-    $lxHard += @(Test-ByteStrings $lxExe -MustHave $LinuxExeMustHave)
+    $lxHard += @(Test-ByteStrings $lxExe -MustHave ($LinuxExeMustHave + $AvatarCommand) -MustNot @('exec quake_player.cfg'))
     $lxHard += @(Test-ByteStrings $lxPlug -MustNot $LinuxPluginMustNot)
     $hLxExe   = (Get-FileHash -LiteralPath $lxExe -Algorithm SHA256).Hash
     $hLxPlug  = (Get-FileHash -LiteralPath $lxPlug -Algorithm SHA256).Hash

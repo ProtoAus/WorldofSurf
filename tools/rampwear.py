@@ -26,6 +26,7 @@ import base64
 import collections
 import glob
 import hashlib
+import io
 import json
 from pathlib import Path
 import lzma
@@ -534,6 +535,19 @@ def pack(charts, maxw):
     return pos, maxw, 1 << max(0, (y + shelf - 1).bit_length())
 
 
+def encode_atlas(img):
+    # All four channels carry data, including travel direction in alpha. Choose
+    # the smaller lossless encoding before naming or hashing any v2 payload.
+    from PIL import Image
+    image = Image.fromarray(img)
+    if image.mode != 'RGBA':
+        raise ValueError('ramp atlas must have four byte channels')
+    raw, optimized = io.BytesIO(), io.BytesIO()
+    image.save(raw, 'PNG')
+    image.save(optimized, 'PNG', optimize=True)
+    return min(raw.getvalue(), optimized.getvalue(), key=len)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--map', required=True)
@@ -654,18 +668,18 @@ def main():
     if a.dry:
         print('dry run: nothing written')
         return
-    from PIL import Image
     ddir = tdir = os.path.join(a.gamedir, 'gfx', 'rampwear')    # P1293: a launcher-managed path
     os.makedirs(ddir, exist_ok=True)
     png_path = Path(tdir) / (a.map + '.png')
-    Image.fromarray(img, 'RGBA').save(png_path)
-    atlas = hashlib.sha256(png_path.read_bytes()).hexdigest()
+    png = encode_atlas(img)
+    png_path.write_bytes(png)
+    atlas = hashlib.sha256(png).hexdigest()
     # ASCII transport lets existing uri_get + bounded binary fwrite cache large
     # PNGs without changing FTE's global remote-picture download security limit.
-    encoded = base64.b64encode(png_path.read_bytes())
+    encoded = base64.b64encode(png)
     encoded_sha = hashlib.sha256(encoded).hexdigest()
     hashed = Path(tdir) / (a.map + '.' + atlas + '.png')
-    hashed.write_bytes(png_path.read_bytes())
+    hashed.write_bytes(png)
     Path(str(hashed) + '.b64').write_bytes(encoded)
     nt = sum(len(c.tris) for c in used + plain)
     lines.insert(0, 'rampwear 2 %s %d %d %s %s %d %d' % (a.map, len(used) + len(plain), nt, atlas, encoded_sha, W, H))

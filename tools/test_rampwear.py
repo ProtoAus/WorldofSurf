@@ -2,6 +2,7 @@
 """Small offline ramp-wear falsifiers. No engine, replay writes or player data."""
 import math
 import hashlib
+import io
 from pathlib import Path
 import unittest
 
@@ -88,6 +89,23 @@ class RampWearTests(unittest.TestCase):
                     source = multiplier * (0.5 if use_v2 else 1.0)
                     self.assertAlmostEqual(source * (2 if use_v2 else 1), multiplier)
                     self.assertNotEqual(multiplier * 2, multiplier, 'mismatched ABI control must visibly differ')
+
+    def test_lossless_atlas_keeps_all_channels_and_never_grows(self):
+        from PIL import Image
+        rng = np.random.default_rng(2677)
+        smooth = np.zeros((128, 256, 4), dtype=np.uint8)
+        smooth[:, :, 3] = np.arange(256, dtype=np.uint8)
+        smooth[:, :, 2] = 127
+        for source in [smooth, rng.integers(0, 256, size=smooth.shape, dtype=np.uint8)]:
+            old = io.BytesIO()
+            Image.fromarray(source).save(old, 'PNG')
+            data = rw.encode_atlas(source)
+            self.assertLessEqual(len(data), len(old.getvalue()))
+            self.assertEqual(data, rw.encode_atlas(source))
+            with Image.open(io.BytesIO(data)) as image:
+                np.testing.assert_array_equal(np.asarray(image), source)
+        with self.assertRaises(ValueError):
+            rw.encode_atlas(smooth[:, :, :3])
 
     def test_boarding_strength_control(self):
         self.assertEqual(rw.board_strength(0), 0)
