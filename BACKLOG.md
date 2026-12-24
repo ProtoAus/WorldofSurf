@@ -1,5 +1,12 @@
 # BACKLOG.md
 
+## P2697 — FSR 3.1 and FSR 4 follow-ups (25 Dec 2026)
+
+- Players, knives, props and movers have no motion vectors, for FSR 3.1/4 and DLSS alike: only the camera's motion is known, so they can smear. Needs last frame's transforms (and bones) in the Vulkan model path.
+- No reactive mask: falling snow, sparks and glass effects fade out under FSR 3.1. Marking the pixels transparent passes touch would keep them.
+- FSR 3.1 has only run on an RTX 2080 SUPER, and AMD's FSR 4 model on nothing here. lextest.md says what to ask a Radeon owner.
+- The Windows game refuses to start ("Linked updater metadata") under Wine 11 when a folder in its path is a mount point, such as a separate /home seen as Z:. Seen in a test prefix; Proton was not tried. A drive letter straight to the folder works.
+
 ## 0.2.8 release follow-ups (24 Dec 2026)
 
 - surf_utopia's start hall: Vulkan shows a warm round light patch on the left wall and lighter upper walls, OpenGL shows

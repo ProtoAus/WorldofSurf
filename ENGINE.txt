@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2697: AMD FSR 3.1 on Vulkan and FSR 4 through AMD's DLLs, vk_fsr_status and vk_fsr4_status (client engine; the QC works on older engines; no protocol or qcbuild change).
 # P2695: X11 under Steam on a Wayland desktop, room for an on-screen keyboard, in_steamdesktop (client engine; the QC works on older engines; no protocol or qcbuild change).
 # P2694: the 0.2.10 engine: P2693 merged with P2692, and in_evdev.c builds with GCC 10 (client engine; no protocol or qcbuild change).
 # P2693: NVIDIA Smooth Motion as a setting on Linux Vulkan (engine cvars vk_smooth_motion and _status, menu and client QC; no protocol or qcbuild change).
@@ -1280,7 +1281,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   7f291c90cc01de8a0208c3b891a12479a63b91bf
+commit   6618d9b466da6f77f739e9a2e5d36e7ffe089ad9
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1292,8 +1293,8 @@ commit   7f291c90cc01de8a0208c3b891a12479a63b91bf
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2695
-patch    2695
+tag      patch-2697
+patch    2697
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

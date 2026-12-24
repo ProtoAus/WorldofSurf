@@ -4,12 +4,7 @@ float ui_gfx_waterscreen;       // Patch 1020: hl2_water 5 (screen-space) on thi
 
 float(float option, float value) latewarp_option = #0:latewarp_option; // P2375: all six local settings
 float() latewarp_target = #0:latewarp_target; // -1: no presenter, 0: no adaptive cap
-// P2675: keep renderer changes separate from the graphics preset/reset rows.
-// Query 0 = actual backend, -1 = pending choice (-1 when forced by launcher).
-// Actions 1/2 latch gl/vk. Only action 3 queues vid_restart.
-float(float action) video_renderer = #0:video_renderer;
-#define GFX_GL 1
-#define GFX_VK 2
+// video_renderer, GFX_GL and GFX_VK: milk_sys.qc.
 #define GFX_RESTART 3
 #define GFX_RESTART_TIP "Restart video now (vid_restart). Applies the renderer and other pending video settings. The screen may go black briefly."
 
@@ -105,12 +100,29 @@ float() Gfx_SmoothPending =
 	return Gfx_SmoothHere() && !strncmp(cvar_string("vk_smooth_motion_status"), "Restart", 7);
 };
 
+// FSR 1 and bilinear only stretch a smaller scene; FSR 3.1 and 4 (P2697, Vulkan) also smooth edges at full size.
+float() Gfx_UpscaleRuns =
+{
+	local float scale;
+	scale = cvar("r_renderscale");
+	if (scale > 0 && scale < 1) return TRUE;
+	return scale == 1 && cvar("r_upscale") >= 3 && !Milk_Supported() && (cvar_type("vk_fsr_status") & 32);
+};
+
 // Only the renderer knows whether the requested mode actually started.
 string(float row) Gfx_DLSSStatus =
 {
 	local string cv;
 	if (row == 54) return Gfx_SmoothHere() ? cvar_string("vk_smooth_motion_status") : "";
-	if (row == 51) cv = "vk_dlss_status";
+	if (row == 43)
+	{
+		if (Milk_Supported() || cvar("r_upscale") < 3 || !(cvar_type("vk_fsr_status") & 32)) return "";
+		// Its files first, then what runs.
+		cv = cvar_string("vk_fsr4_status");
+		if (cvar("r_upscale") >= 4 && cv != "" && cv != "Ready") return cv;
+		cv = "vk_fsr_status";
+	}
+	else if (row == 51) cv = "vk_dlss_status";
 	else if (row == 53) cv = "vk_dlss_nr_status";
 	else return "";
 	// Show a missing file or unsupported platform before asking anyone to change their AA.
@@ -414,7 +426,17 @@ string(float row) Gfx_Def =
 	if (row == 49) return "r_latewarp_viewmodel|Viewmodel|0 1|Turn with scene;Hold steady||Hold the first-person model in place while the world moves. Applies to both Late look and Presenter.";
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
 	// P2365: engine r_upscale (OpenGL; Vulkan since P2371); r_upscale_sharpen sets RCAS's strength. Live, the next frame.
-	if (row == 43) return "r_upscale|Upscaler (FSR)|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier.";
+	// P2697: FSR 3.1 and 4 on a Vulkan engine that has them; 4 only where vk_fsr4_status says the PC could run it.
+	if (row == 43 && !Milk_Supported() && (cvar_type("vk_fsr_status") & 32))
+	{
+		local string fsr;
+		fsr = "FSR 3.1 rebuilds detail from earlier frames and smooths edges, also at render scale 1x. Moving players can smear. It needs Anti-aliasing Off and costs more frame rate than FSR 1, which only sharpens the current frame. r_upscale_sharpen (0 to 1) sets the sharpening.";
+		if (cvar_string("vk_fsr4_status") == "")
+			return strcat("r_upscale|Upscaler (FSR)|0 1 3|Bilinear;FSR 1;FSR 3.1||", fsr);
+		return strcat("r_upscale|Upscaler (FSR)|0 1 3 4|Bilinear;FSR 1;FSR 3.1;FSR 4||", fsr,
+			" FSR 4 is AMD's machine learning version for newer Radeon cards: put amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll in a folder named fsr next to the game executable, then restart the game.");
+	}
+	if (row == 43) return "r_upscale|Upscaler (FSR)|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier. FSR 3.1 needs Vulkan.";
 
 	return "";
 };

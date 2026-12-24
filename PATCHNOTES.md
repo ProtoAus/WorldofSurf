@@ -21,6 +21,12 @@
 
 ## next
 
+### P2697 AMD FSR 3.1 and FSR 4 on Vulkan
+- Settings, Graphics, Upscaler has FSR 3.1 on Vulkan, for NVIDIA, AMD and Intel cards. It builds each picture from several frames, so a lower Render scale keeps more detail than with FSR 1. Set Anti-aliasing to Off to use it.
+- At Render scale 1x FSR 3.1 is an anti-aliasing mode. Choose it for the picture, not for speed: it asks more of the graphics card than FSR 1 and usually lowers the frame rate a little. FSR 1 stays the default.
+- Radeon cards on Windows also get FSR 4, AMD's machine learning version. It needs two files from AMD in a folder named fsr next to the game; the setting says which and whether they were found. Experimental.
+- OpenGL: the main menu's Graphics page has ray tracing and the other OpenGL options again. In 0.2.10 it took OpenGL for Vulkan, though the panel in a map was right.
+
 ### P2695 Steam Deck: Desktop Mode controls and keyboard
 - Started from Steam in Desktop Mode, the sticks, D-pad and buttons are now separate controls. Steam used to send its desktop keys instead, with the left stick and the D-pad both as arrow keys.
 - In Desktop Mode, Steam's keyboard no longer opens behind the game: while you type or bind a key the game leaves full screen, then goes back.

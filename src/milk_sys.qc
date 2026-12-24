@@ -107,6 +107,13 @@ void() milk_nosprites = {};
 var void() milk_sprites = milk_nosprites;
 var void() milk_packextra = milk_nosprites;     // fills w_user[12..15] before the upload
 
+// P2675: keep renderer changes separate from the graphics preset/reset rows.
+// Query 0 = actual backend, -1 = pending choice (-1 when forced by launcher).
+// Actions 1/2 latch gl/vk. Only action 3 queues vid_restart.
+float(float action) video_renderer = #0:video_renderer;
+#define GFX_GL 1
+#define GFX_VK 2
+
 // OpenGL: the callers that build inline GLSL programs or render 3D views into targets. 2D render targets alone
 // (the menu visualizer, HUD cache, line graph) use RT2D_Supported below.
 // "" is the default and resolves to GL (renderer.c's priority order).
@@ -122,6 +129,10 @@ float() Milk_Supported =
 	if (now >= milk_supported_at && now < milk_supported_at + 1)
 		return milk_supported;
 	milk_supported_at = now;
+#ifdef MENU
+	// P2697: menu engines answer checkextension by name alone, so the line below always said Vulkan.
+	if (checkbuiltin(video_renderer)) { milk_supported = (video_renderer(0) == GFX_GL); return milk_supported; }
+#endif
 	// As Emit_RunningVk: --vulkan can leave vid_renderer at the OpenGL default.
 	if (checkextension("FTESURF_VK_SNOW2")) { milk_supported = FALSE; return FALSE; }
 	r = strtolower(cvar_string("vid_renderer"));

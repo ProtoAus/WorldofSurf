@@ -42,8 +42,8 @@ string(float row) MSet_GfxHint =
 	if (!MSet_RagValue("r_shadows_active", MSet_RagValue("r_shadows", 0) == 2)) return "Needs shadow maps";
 	if (row == 43)
 	{
-		mode = MSet_RagValue("r_renderscale", 1);
-		if (mode <= 0 || mode >= 1) return "Needs scale below 1x";
+		if (!Gfx_UpscaleRuns()) return "Needs scale below 1x";
+		return Gfx_DLSSStatus(row);
 	}
 	if (row == 50 && !MSet_RagValue("r_postprocess", 1)) return "Needs Post-process";
 	if (row == 51 || row == 53 || row == 54)
@@ -262,7 +262,7 @@ void(float row, string extra) MSet_GfxRow =
 	if (reload) aliases = strcat(aliases, " reload restart");
 	// Keep installation instructions searchable and in the tooltip. The short live status fits the row.
 	if (row == GFX_LW_FIRST) why = "Reduces input lag";
-	else if (why == "" || (row != 51 && row != 53 && row != 54)) why = hint;
+	else if (why == "" || (row != 43 && row != 51 && row != 53 && row != 54)) why = hint;
 	if (!MSet_Match(label, (row == GFX_LW_FIRST) ? why : hint, aliases)) return;
 	cy = MSet_ColouredRow(label, why, Gfx_LabelColour(row));
 	if (cy < 0) return;

@@ -232,7 +232,7 @@ string(float row) Gfx_Inert =
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
 		return "OpenGL only";       // the Vulkan vmt/detail copy (r_vmtvulkan.h) keeps the map's distance
-	if (row == 43 && !(cvar("r_renderscale") > 0 && cvar("r_renderscale") < 1))
+	if (row == 43 && !Gfx_UpscaleRuns())
 		return "needs scale below 1x";
 	if (row == 39 || row == 40)
 	{
