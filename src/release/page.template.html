@@ -61,17 +61,14 @@
         <h1 class="hero-brand"><img src="worldofsurf-wordmark.svg" width="720" height="320" alt="World of Surf"><span
           class="beta" title="@@VERSION@@ &middot; @@DATE@@ &middot; QuakeC build @@QCBUILD@@ &middot; engine patch @@ENGINEPATCH@@"><span>B</span><span>E</span><span>T</span><span>A</span></span></h1>
         <!-- The launcher installs the game into its own folder (or one the player picks) and updates it.
-             P2558: the buttons are WOS-Launcher 0.1.11 until a release names it in the signed feed's
-             "launcher" entry (then give the buttons the release's launcher tokens again and drop
-             "Old launcher"). R2 saves 0.1.11 as WOS-Launcher-0.1.11(.exe): the engine refreshes a
-             WOS-Launcher(.exe) whose bytes differ from the feed's; 0.1.11 puts that name, which the engine's
-             update handoff runs (qkupdate.c QKU_Restart_f), in the install itself. The release's launchers
-             keep R2's WOS-Launcher(.exe) name. `download` alone is ignored cross-origin. -->
+             R2 serves it with Content-Disposition naming it WOS-Launcher(.exe), the name the
+             engine's update handoff runs (qkupdate.c QKU_Restart_f); `download` alone is ignored
+             cross-origin. P2686: 0.1.11 and later are the release's own launcher again. -->
         <div class="cta">
-          <a class="btn" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11.exe" download="WOS-Launcher-0.1.11.exe" title="Installs and updates World of Surf &middot; NVIDIA setup not tested on Windows yet &middot; launcher 0.1.11 &middot; SHA-256: b7d112cbf234a1010246cfb012cf2e328ae2f27d80d52f22ecad23f3765878f0">Download for Windows
+          <a class="btn" href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe" title="Installs and updates World of Surf &middot; NVIDIA setup not tested on Windows yet &middot; SHA-256: @@LAUNCHER_SHA256@@">Download for Windows
             <small>x64 &middot; launcher</small></a>
           <!--LINUX-BEGIN-->
-          <a class="btn alt" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11-linux-x86_64" download="WOS-Launcher-0.1.11" title="glibc 2.30+ &middot; launcher 0.1.11 &middot; SHA-256: ce1f88380a61b21956da04d10ebbe8c0cfd19db0d41e359e12fcc89eb8c1b866">Download for Linux
+          <a class="btn alt" href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher" title="glibc @@LINUX_GLIBC@@+ &middot; engine patch @@LINUX_ENGINE@@ &middot; SHA-256: @@LINUX_LAUNCHER_SHA256@@">Download for Linux
             <small>x86_64 &middot; launcher &middot; beta, unranked</small></a>
           <!--LINUX-END-->
         </div>
@@ -81,10 +78,12 @@
           &middot; <a href="@@LINUX_URL@@" download="@@LINUX_FILENAME@@" title="@@LINUX_SIZE_BYTES@@ bytes &middot; SHA-256: @@LINUX_SHA256@@">Linux</a> (@@LINUX_SIZE_HUMAN@@)
           <!--LINUX-END-->
         </p>
+        <!-- P2686: the launchers before 0.1.11, a way back if the new one fails. Saved as WOS-Launcher-old(.exe): the game
+             replaces only a WOS-Launcher(.exe) or ftesurf-launcher(.exe) with the feed's (qkupdate.c qku_launchernames). -->
         <p class="launch-note">Old launcher:
-          <a href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe" title="The release's launcher &middot; SHA-256: @@LAUNCHER_SHA256@@">Windows</a>
+          <a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-old-0.1.6.exe" download="WOS-Launcher-old.exe" title="If the new launcher does not work for you &middot; launcher 0.1.6 &middot; SHA-256: c8ce46f06b53ed9f5cbb35e55948b52e17dbcf01b84e6668e8325a0df46f83ff">Windows</a>
           <!--LINUX-BEGIN-->
-          &middot; <a href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher" title="Tested in WSL only &middot; glibc @@LINUX_GLIBC@@+ &middot; engine patch @@LINUX_ENGINE@@ &middot; SHA-256: @@LINUX_LAUNCHER_SHA256@@">Linux</a>
+          &middot; <a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-old-0.1.7-linux-x86_64" download="WOS-Launcher-old" title="If the new launcher does not work for you &middot; launcher 0.1.7 &middot; SHA-256: 7add78133cd4fd0ff1d716191c96ec70f4e81d9b1af553fed51401969c1b3bb9">Linux</a>
           <!--LINUX-END-->
         </p>
         <p class="launch-note"><strong class="nvidia">Optional NVIDIA RTX enhancements</strong><br>

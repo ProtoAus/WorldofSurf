@@ -124,24 +124,24 @@ class CopyTests(unittest.TestCase):
     def test_direct_platform_downloads_and_receipt(self):
         doc = source(HOME)
         page = Content(doc)
-        # P2558: the buttons install the standalone launcher. The signed feed's
-        # launchers stay available as separate links with their original names.
+        # P2686: the release's launcher is the one download button per platform again (P852). The launchers before
+        # 0.1.11 stay linked under a name the game never replaces.
         self.assertIn('Old launcher:', page.words)
-        standalone = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11'
-        for platform, suffix, ext in (('', '.exe', '.exe'), ('LINUX_', '-linux-x86_64', '')):
+        old = {a['href']: a for tag, a in page.attrs if tag == 'a' and '/ftesurf/launcher/' in a.get('href', '')}
+        self.assertEqual({href.rsplit('/', 1)[1]: a['download'] for href, a in old.items()},
+                         {'WOS-Launcher-old-0.1.6.exe': 'WOS-Launcher-old.exe',
+                          'WOS-Launcher-old-0.1.7-linux-x86_64': 'WOS-Launcher-old'})
+        for a in old.values():
+            self.assertRegex(a['title'], r'SHA-256: [0-9a-f]{64}$')
+            self.assertNotIn('btn', a.get('class', '').split())
+        for platform, ext in (('', '.exe'), ('LINUX_', '')):
             with self.subTest(platform=platform or 'WINDOWS'):
                 buttons = [attrs for tag, attrs in page.attrs
-                           if tag == 'a' and attrs.get('href') == standalone + suffix]
+                           if tag == 'a' and attrs.get('href') == f'@@{platform}LAUNCHER_URL@@']
                 self.assertEqual(len(buttons), 1)
-                self.assertEqual(buttons[0]['download'], 'WOS-Launcher-0.1.11' + ext)
-                self.assertRegex(buttons[0]['title'], r'SHA-256: [0-9a-fA-F]{64}$')
+                self.assertEqual(buttons[0]['download'], 'WOS-Launcher' + ext)
+                self.assertIn(f'@@{platform}LAUNCHER_SHA256@@', buttons[0]['title'])
                 self.assertIn('btn', buttons[0].get('class', '').split())
-                old = [attrs for tag, attrs in page.attrs
-                       if tag == 'a' and attrs.get('href') == f'@@{platform}LAUNCHER_URL@@']
-                self.assertEqual(len(old), 1)
-                self.assertEqual(old[0]['download'], 'WOS-Launcher' + ext)
-                self.assertIn(f'@@{platform}LAUNCHER_SHA256@@', old[0]['title'])
-                self.assertNotIn('btn', old[0].get('class', '').split())
                 full = [attrs for tag, attrs in page.attrs
                         if tag == 'a' and attrs.get('href') == f'@@{platform}URL@@']
                 self.assertEqual(len(full), 1)
@@ -149,7 +149,7 @@ class CopyTests(unittest.TestCase):
                 self.assertIn(f'@@{platform}SHA256@@', full[0]['title'])
                 self.assertIn(f'@@{platform}SIZE_BYTES@@', full[0]['title'])
                 self.assertNotIn('btn', full[0].get('class', '').split())
-        for value in ('id="download"', 'Full package', 'beta, unranked', 'Tested in WSL only', 'href="version.json"',
+        for value in ('id="download"', 'Full package', 'beta, unranked', 'href="version.json"',
                       'href="LICENSE.txt"', 'QuakeC build @@QCBUILD@@', 'patch @@ENGINEPATCH@@', 'href="zoning.html"'):
             with self.subTest(value=value):
                 self.assertIn(value, doc)

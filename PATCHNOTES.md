@@ -54,6 +54,13 @@
 - Playing offline no longer asks for a name. Lobbies still do.
 - Settings says when your graphics card or its driver cannot do Vulkan ray tracing. AMD and Intel cards that have it can use it too, not only NVIDIA.
 
+### P2686 New launcher for everyone
+
+- The game now updates your launcher to version 0.1.11. It lets you pick the install folder, shows your version and the latest one, and no longer gives up on slow connections with "Update service unavailable".
+- Press D on the launcher's Play screen to set up NVIDIA DLSS on an RTX card. This is not tested on Windows yet; Play without DLSS puts OpenGL back.
+- On Linux the launcher no longer crashes when its terminal fills up while the game runs.
+- If the new launcher does not work for you, the download page still has the old one.
+
 ## 0.2.9 2026-12-24
 
 ### P2684 Bomb rumble back

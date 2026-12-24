@@ -72,11 +72,11 @@ Check 'template: Windows RTX setup is always available; Linux setup only with Li
 Check 'template: launcher installs into its own folder; Windows-only page has no Linux shell instructions' {
     $tpl.Outside.Contains('The launcher installs the game into its own folder') -and -not $tpl.Outside.Contains('chmod')
 }
-Check 'template: launcher 0.1.11 is the buttons (P2558), the release launchers the old-launcher line, the archives the full package (P852)' {
-    $tpl.Kept.Contains('class="btn" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-') -and
-    $tpl.Kept.Contains('class="btn alt" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-') -and
-    $tpl.Kept.Contains('Old launcher:') -and $tpl.Outside.Contains('<a href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe"') -and
-    $tpl.Inside.Contains('<a href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher"') -and
+Check 'template: the release launchers are the buttons, fixed older ones the old-launcher line (P2686), the archives the full package (P852)' {
+    $tpl.Outside.Contains('class="btn" href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe"') -and
+    $tpl.Inside.Contains('class="btn alt" href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher"') -and
+    $tpl.Outside.Contains('<a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-old-0.1.6.exe" download="WOS-Launcher-old.exe"') -and
+    $tpl.Inside.Contains('<a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-old-0.1.7-linux-x86_64" download="WOS-Launcher-old"') -and
     $tpl.Kept.Contains('Full package:') -and $tpl.Kept.Contains('<a href="@@URL@@"') -and
     -not $tpl.Kept.Contains('ftesurf.bat') -and -not $tpl.Outside.Contains('@@LINUX_LAUNCHER_URL@@')
 }
