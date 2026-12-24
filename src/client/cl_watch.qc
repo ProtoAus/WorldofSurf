@@ -972,6 +972,30 @@ float(string path, float buf) Watch_OwnViewLoad =
 	return Watch_BufLoadMax(path, buf, FS_VIEWMAX + 3);
 };
 
+// A viewing copy carries a one-way association only. Never splice the public
+// value into a path. The candidate must be a local staged or cached basename,
+// and still pass the nonce syntax, map, schema and completion checks below.
+string(string key, string prefix, string suffix) Watch_OwnViewMatch =
+{
+	local float h, i, n;
+	local string name, id;
+	if (strlen(key) != 64) return "";
+	h = search_begin(strcat(prefix, "*", suffix), FS_NAMESORT, TRUE);
+	if (h < 0) return "";
+	n = min(search_getsize(h), 4096);
+	for (i = 0; i < n; i++)
+	{
+		name = search_getfilename(h, i);
+		if (strlen(name) != strlen(prefix) + 32 + strlen(suffix)) continue;
+		id = substring(name, strlen(prefix), 32);
+		if (strcmp(strtolower(digest_hex("SHA256", strcat("WOS-view-v1:", id))), key)) continue;
+		search_end(h);
+		return id;
+	}
+	search_end(h);
+	return "";
+};
+
 float(string path, float recbuf) Watch_OnlineOwnView =
 {
 	local float i, c, buf, trimmed, fh, search, exists, good;
@@ -982,7 +1006,15 @@ float(string path, float recbuf) Watch_OnlineOwnView =
 	// A full-run staged view must not be mistaken for a rebased stage slice.
 	if (strcmp(Watch_BufValue(recbuf, "leg"), "0"))
 		return 0;
-	nonce = strzone(Watch_BufValue(recbuf, "nonce"));
+	nonce = Watch_BufValue(recbuf, "nonce");
+	if (!strlen(nonce))
+	{
+		cache = strzone(Watch_BufValue(recbuf, "viewkey"));
+		nonce = Watch_OwnViewMatch(cache, "data/staged/", ".view");
+		if (!strlen(nonce)) nonce = Watch_OwnViewMatch(cache, "data/online/own_", ".ownview");
+		strunzone(cache);
+	}
+	nonce = strzone(nonce);
 	good = (strlen(nonce) == 32);
 	for (i = 0; i < strlen(nonce); i++)
 	{
@@ -2652,6 +2684,7 @@ void() Watch_Scan =
 	if (!wt_trn) wt_trn = memalloc(sizeof(wt_trn_t));
 	wt_trn_moves = wt_trn_aa = wt_trn_speed = wt_trn_cap = 0;
 	rec_wt_physmode = -1;
+	rec_wt_srcver = 0;
 	rec_wt_movekeys = FALSE;
 	mrate           = 0;
 	ver            = 0;
@@ -2736,6 +2769,8 @@ void() Watch_Scan =
 			if (vp >= 0) wt_trn_cap = stof(substring(s, vp + 13, 24));
 			vp = strstrofs(s, " physmode=");
 			if (vp >= 0) rec_wt_physmode = stof(substring(s, vp + 10, 8));
+			vp = strstrofs(s, " pmsrcver=");
+			if (vp >= 0) rec_wt_srcver = stof(substring(s, vp + 10, 8));
 			// The file's own eye heights (sv_user.c:111 pins both by name).
 			vp = strstrofs(s, " viewheight=");
 			vq = strstrofs(s, " duckviewheight=");

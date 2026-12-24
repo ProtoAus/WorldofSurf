@@ -291,7 +291,8 @@ write. Never imports surfd (its connect() migrates). A held upload reaches the b
 
 Install / upgrade (proto, no root; D=/srv/nvme/ftesurf-ops/tasindex, C=<commit>):
 
-    mkdir -p $D/$C && git -C <clean checkout> show $C:surfd/tasindex.py > $D/$C/tasindex.py
+    mkdir "$D/$C" && git -C <clean checkout> archive -o "$D/$C/source.tar" "$C:surfd" tasindex.py recpublic.py && tar -xf "$D/$C/source.tar" -C "$D/$C"
+    /usr/bin/python3.11 -I -B "$D/$C/tasindex.py" --help
     /usr/bin/python3.11 -I -B $D/$C/tasindex.py --store /srv/nvme/ftesurf-ops/tasupd-state/tasup.sqlite3 --db /srv/nvme/surfd/data/surfd.db --dry-run
     git -C <checkout> show $C:surfd/ftesurf-tasindex.service | sed "s/@COMMIT@/$C/" > ~/.config/systemd/user/ftesurf-tasindex.service
     git -C <checkout> show $C:surfd/ftesurf-tasindex.timer > ~/.config/systemd/user/ftesurf-tasindex.timer
@@ -351,8 +352,11 @@ LIVE 19 Dec 2026 11:20:19 UTC: release dir 82fb2c1d431cadfff7ac372f079fe8af5d54e
      ActiveState ftesurf-tasindex.service` prints `LoadState=loaded` and `ActiveState=inactive` or `failed`: a running
      pass of this oneshot unit is `activating`, the version before P2461 takes no lock, and a unit name it cannot find
      also reads inactive.
-  2. Install the P2461 release dir and repoint the unit: the install block above without its `enable --now`
-     (daemon-reload only).
+  2. Install a fresh release dir and repoint the unit: the install block above without its `enable --now`
+     (daemon-reload only). P2676 needs both scripts from the same commit. Keep `-I`; the indexer resolves
+     `recpublic.py` relative to its own script. Stop on any failed command. Before switching the download
+     policy, rehearse `--recheck --dry-run` on a private snapshot with this exact pair: copies already in
+     place are not automatically revalidated. Do not switch while any existing copy fails projection.
   3. Run the dry-run command with `--recheck` added, then again without `--dry-run`, as the unit runs it
      (`/usr/bin/python3.11 -I -B`). It reads every copy of ours a replays row names (any board, kept ones too), marks
      the ones plays_as_checked refuses (`recheck refused` lines), sweeps the unnamed ones (none made before P2461 was

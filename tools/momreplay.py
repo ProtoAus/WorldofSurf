@@ -36,7 +36,7 @@ inserts one byte at 0xC2, so the JSON length sits at 0xC2 (v1) or 0xC3 (v2).
     frame   = bit unknown (rare), bit [ubv n, n x {varint ent, varint slot, varint serial}],
               ubv n, n x ubv slot, one record per slot, trailer, byte alignment
     record  = ubv n, n x {prop index (C0 bits), element index}, then n values
-    element = m_hViewModel 2 bits; m_hMyWeapons and zone vectors ubv, where a
+    element = m_hViewModel 2 bits; m_hMyWeapons, m_iReserveAmmo and zone vectors ubv, where a
               zone vector's element 0 is its length (3 or 7 bits)
     trailer = bit [ubv n, n x ubv removed], bit [msg TempEntities], bit [msg Sounds],
               bit [ubv n, n x msg], bit [ubv n, n x msg]
@@ -220,6 +220,7 @@ PLAYER = {
     "m_flGroundPositionZ": F32, "m_nPhysicalButtons": S(32), "m_afButtonDisabled": S(32),
     "m_afButtonForced": S(32), "m_nButtonsToggled": S(32), "m_iLandTick": TK, "m_iJumpTick": TK,
     "m_iEarlyJumpTiming": S(32), "m_hMyWeapons": EH, "m_hActiveWeapon": EH, "m_hPrimaryTimer": EH,
+    "m_iReserveAmmo": U(32),  # MMTV v2: ten 32-bit entries in the player creation record
     "m_dropTeleportState": U(4), "wishVel": VEC(F32, 2), "wishVel[2]": F32, "moveStatus": U(8),
     "acceleration": F32, "maxspeed": F32, "friction": F32, "hasteEndTick": TK,
     "damageBoostEndTick": TK, "slickEndTick": TK, "flightEndTick": TK, "defragTimerEndTick": TK,
@@ -261,7 +262,7 @@ CLASS_SPECS = {
     "CMomDFBFGRocket": PROJECTILE, "CMomDFGrenade": PROJECTILE,
 }
 ARRAY_BITS = {("CMomentumPlayer", "m_hViewModel"): 2}
-ARRAY_UBV = {("CMomentumPlayer", "m_hMyWeapons")}
+ARRAY_UBV = {("CMomentumPlayer", "m_hMyWeapons"), ("CMomentumPlayer", "m_iReserveAmmo")}
 UTLVEC_LEN = {("CMomentumZoneRegion", "m_trackIds"): 3, ("CMomentumZoneRegion", "m_renderMode"): 3,
               ("CMomentumZoneRegion", "m_bCanSwitchPrimaryTimer"): 3,
               ("CMomentumZoneRegion", "m_renderPoints"): 7}

@@ -111,6 +111,7 @@ float  rec_wt_track;
 float  rec_wt_seg;
 float  rec_wt_segs;
 float  rec_wt_tickrate;          // the .rec's own `tickrate` header key
+float  rec_wt_srcver;            // Source mover pinned by the replay; 0 for older files
 
 /*
   .rec v4 -- what closed build 23's refusal.

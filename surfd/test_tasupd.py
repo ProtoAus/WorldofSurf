@@ -375,16 +375,39 @@ class Service(unittest.TestCase):
         """Lex, 7 Dec: run tags are admin-only. The download is recpublic's copy; the stored file stays as uploaded."""
         c, _ = self.sign_in(ALICE)
         tags = ('clock sampled\nflags 4195072\ninprof platform 14 0 0 0 -1\ninguard 1 8 1 1 2\nplat 1')
-        body = rec(extra=tags).replace(b'\nend ', b'\nprof platform\nplat 1\npad 1\noldgame 1\nclockend sampled\nend ')
+        body = rec(extra=tags).replace(b'begin\n', b'begin\nseed private\nin 1 2 3 4 5 6 7 8 9 10\n')
+        body = body.replace(b'\nend ', b'\nprof platform\nplat 1\npad 1\noldgame 1\nclockend sampled\nend ')
         j = self.upload(c, body).get_json()
         self.assertEqual((j['ok'], j['state']), (1, 'shown'), j)
-        got = self.app.test_client().get('/tasup/run/%d.rec' % j['id']).get_data()
+        anon = self.app.test_client()
+        url = '/tasup/run/%d.rec' % j['id']
+        with anon.get(url) as resp:
+            got = resp.get_data()
+            self.assertEqual(resp.content_length, len(got))
+            tag = resp.headers['ETag']
+        with anon.get(url, headers={'If-None-Match': tag}) as again:
+            self.assertEqual((again.status_code, again.get_data()), (304, b''))
         words = {ln.split()[0] for ln in got.decode().splitlines() if ln.split()}
-        self.assertEqual(words & {'plat', 'pad', 'oldgame', 'inprof', 'inguard', 'prof', 'clockend'}, set())
+        self.assertEqual(words & {'plat', 'pad', 'oldgame', 'inprof', 'inguard', 'prof', 'clockend', 'seed', 'in'}, set())
         self.assertIn(b'\nclock counted\nflags 4194560\n', got)        # TAS|CHEAT kept, NOJOURNAL left out
         self.assertEqual(got, svc.recpublic.public_bytes(body, True))
         stored = list((self.store.parent / 'recs').rglob('*.rec'))
         self.assertEqual([p.read_bytes() for p in stored], [body])
+
+    def test_download_accepts_extra_columns_without_publishing_them(self):
+        c, _ = self.sign_in(ALICE)
+        original = rec()
+        raw = b''.join((b'begin ignored\n' if line == b'begin\n' else
+                        b' '.join(line.split()[:14]) + b' 987\n' if line[:1].isdigit() or line.startswith(b'-') else line)
+                       for line in original.splitlines(True))
+        uploaded = self.upload(c, raw).get_json()
+        self.assertEqual(uploaded['state'], 'shown', uploaded)
+        with self.app.test_client().get('/tasup/run/%d.rec' % uploaded['id']) as resp:
+            display = resp.get_data()
+        poses = [line for line in display.splitlines() if line[:1].isdigit() or line.startswith(b'-')]
+        self.assertEqual(len(poses), len(fx.simulate()[0]))
+        self.assertTrue(all(len(row.split()) == 14 for row in poses))
+        self.assertIn(b'moves keys\nbegin\n', display)
 
     def test_clean_run_is_shown(self):
         c, _ = self.sign_in(ALICE)
@@ -398,7 +421,8 @@ class Service(unittest.TestCase):
         self.assertEqual(board['runs'][0]['tool'], 'bot v1')
         self.assertAlmostEqual(board['runs'][0]['time'], round(fx.simulate()[1] * 0.015, 3))
         anon = self.app.test_client()
-        self.assertEqual(anon.get('/tasup/run/%d.rec' % j['id']).get_data(), body)
+        self.assertEqual(anon.get('/tasup/run/%d.rec' % j['id']).get_data(),
+                         body.replace(b'begin\n', b'moves keys\nbegin\n'))
         page = anon.get('/tasup/board?map=synth&track=0').get_data(as_text=True)
         self.assertIn('Alice &lt;b&gt;', page)
         self.assertNotIn('Alice <b>', page)

@@ -1091,6 +1091,7 @@ def board_section(pw_hash, pw):
                                + "begin\n")
             body = body.replace("end 2 3 1 1\n", "".join(ln + "\n" for ln in tail) + "end 2 3 1 1\n")
             body = body.replace("movetickrate 0.01\n", "movetickrate %s\n" % mtr)
+            body = body.replace("begin\n", "begin\nseed private\nin 1 2 3 4 5 6 7 8 9 10\n")
             with open(path, "w", newline="\n") as fh:
                 fh.write(body)
             files[player] = path
@@ -1200,8 +1201,11 @@ def board_section(pw_hash, pw):
     check("public /api/replay: header flags and clock as an untagged run's",
           {p: [ln.rstrip() for ln in got[p].get_data(as_text=True).splitlines() if ln.split()[:1] in (["flags"], ["clock"])]
            for p in ("lin", "map")}, {"lin": ["flags 0", "clock counted"], "map": ["flags 0"]})
-    check("public /api/replay: an untagged run's copy is its file, byte for byte",
-          (got["plain"].status_code, got["plain"].get_data() == raw["plain"]), (200, True))
+    check("public /api/replay: even an untagged run loses its trace origin and non-viewer pins",
+          (got["plain"].status_code, got["plain"].get_data()),
+          (200, raw["plain"].replace(b"instart 100 100\npmpin trisoup=1 rotboxes=1 portalcsg=1\n", b"")
+                            .replace(b"begin\n", b"moves keys\nbegin\n")
+                            .replace(b"seed private\nin 1 2 3 4 5 6 7 8 9 10\n", b"")))
     check("public /api/replay: Content-Length is the copy's", all(
         int(r.headers.get("Content-Length", -1)) == len(r.get_data()) for r in got.values()), True)
     check("public /api/replay: an attachment named by its leaf",

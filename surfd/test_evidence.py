@@ -214,13 +214,14 @@ def case_index_and_serve():
           (b["rep"], b.get("run")), (0, eid))
     check("E1 control: that id is a real row", eid > 0, True)
     st, data = fetch(m, eid)
-    check("E1 /api/replay/<run> is 200 and byte-exact",
-          (st, data == body.encode()), (200, True))
+    display = body.split("inend ")[0].replace('begin\n', 'moves keys\nbegin\n').encode() + b"end 8262 8519 256 0\n"
+    check("E1 /api/replay/<run> is 200 with the stage and abandon records but not the trace tail",
+          (st, data == display), (200, True))
     check("E1 a second pass indexes nothing more", m.index_evidence(conn)["indexed"], 0)
     os.unlink(src)                                  # the lobby's SV_EvidenceSweep
     st, data = fetch(m, eid)
     check("E2 after the lobby sweeps its copy the replay still serves",
-          (st, data == body.encode()), (200, True))
+          (st, data == display), (200, True))
     check("E2 ...and the stage row still names it", by_player(m, 2)["kap"].get("run"), eid)
 
 

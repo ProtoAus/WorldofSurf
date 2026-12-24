@@ -20,7 +20,8 @@ What a .mtv cannot give and how it is filled (tools/momreplay.py decodes the res
   * ducking mid-transition and the duck timer: not recorded.  `ducked` is FL_DUCKING; a view
     height between the stand and duck eyes marks the tick `transit` and grading lists it apart.
   * surface friction: Source's m_surfaceFriction is 0.25 after a tick that ended airborne and
-    rising (CategorizePosition before FinishGravity), else 1 -- derived from t-1.
+    rising at most 140 u/s (CategorizePosition before FinishGravity), else 1. The estimate
+    assumes ordinary gravity, not a trigger, water or a forced velocity change.
   * pairs the demo itself does not integrate (a tick with no move or two, a teleport): origin
     step against velocity, flagged `skip` and left out of the totals.
 
@@ -139,7 +140,7 @@ def make(args):
             a, b = T[i - 1], T[i]
             onground = int(a.flags) & FL_ONGROUND
             ducked = _ducked(a)
-            sf = 0.25 if (not onground and a.vz + 0.5 * grav * dt > 0) else 1.0
+            sf = 0.25 if not onground and 0 < a.vz + 0.5 * grav * dt <= 140 else 1.0
             ob = int(a.buttons or 0)
             old = (1 if ob & IN_JUMP else 0) | (2 if ob & IN_DUCK else 0)
             fwd, side, ours = command(b, a)
@@ -182,11 +183,9 @@ def grade(args):
         return max(c, key=c.get) if c else dflt
     stand = mode_of([t.view_z for t in T if t.view_z is not None and not _ducked(t)], 64.0)
     duck = mode_of([t.view_z for t in T if t.view_z is not None and _ducked(t)], stand)
-    lo_run, hi_run = None, None
-    for t in T:
-        if t.timer_state == 2:
-            lo_run = t.tick if lo_run is None else lo_run
-            hi_run = t.tick
+    # The pre-roll can contain state 2 from a previous attempt. Use the
+    # final start/stop pair when available, with stop exclusive.
+    window = momreplay.run_window(rep["events"])
     by = {t.tick: t for t in T}
     rows = []
     for tick, r in sorted(out.items()):
@@ -213,7 +212,7 @@ def grade(args):
         sp_a = math.hypot(a.vx, a.vy)
         rows.append({
             "tick": tick, "kind": kind, "contact": r["contact"],
-            "skip": ",".join(skip), "inrun": lo_run is not None and lo_run <= tick <= hi_run,
+            "skip": ",".join(skip), "inrun": b.timer_state == 2 and (window is None or window[0] <= tick < window[1]),
             "dv": math.sqrt(sum(x * x for x in dv)), "dvxy": math.hypot(dv[0], dv[1]), "dvz": dv[2],
             "do": math.sqrt(sum(x * x for x in do)),
             "sp_before": sp_a, "sp_mom": sp_m, "sp_ours": sp_o,

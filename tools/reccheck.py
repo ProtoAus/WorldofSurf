@@ -799,9 +799,9 @@ def prove_input_cadence(lines, head):
         return None, "unsupported actual divisor"
     pin = pairs(head["pmpin"].split())
     # P2150: mover 19 changes only scaled static props' collision, not the input clock.
-    # Movers 20 through 23 change door clearance, not the input clock.
-    if pin.get("physmode") != 1 or pin.get("pmsrcver") not in (17, 18, 19, 20, 21, 22, 23):
-        return None, "requires supported Source pin version 17, 18, 19, 20, 21, 22 or 23"
+    # Movers 20 through 23 change door clearance, 24 changes Surf air movement, not the input clock.
+    if pin.get("physmode") != 1 or pin.get("pmsrcver") not in (17, 18, 19, 20, 21, 22, 23, 24):
+        return None, "requires supported Source pin version 17, 18, 19, 20, 21, 22, 23 or 24"
     if pin.get("ticrate") != rate:
         raise ValueError("pmpin ticrate differs from actual divisor")
     bootstrap = head["instart"].split()

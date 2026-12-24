@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -64,7 +65,7 @@ class TasIndex(unittest.TestCase):
             return cur.lastrowid
 
     def rec(self, mapname, ticks, extra=''):
-        return ('FTESURF-REC 5\nmap %s\ntrack 0\ntickrate 0.015\nforeign test\nmoves recorded\nbegin\n'
+        return ('FTESURF-REC 5\nmap %s\ntrack 0\ntickrate 0.015\nforeign test\nmoves keys\nbegin\n'
                 '%d 0 0 0 0 0 0 0 0 0 0 0 0 0%s\n' % (mapname, ticks, extra)).encode()
 
     def fetch(self, rep):
@@ -151,6 +152,23 @@ class TasIndex(unittest.TestCase):
         with sqlite3.connect(self.db) as c:
             return sorted(c.execute("SELECT map, track, tier, player, node, runid, millis, replay_id FROM runs"
                                     " WHERE style = 'tas'"))
+
+    def test_isolated_service_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / 'release'
+            release.mkdir()
+            for module in (T, R):
+                shutil.copyfile(module.__file__, release / Path(module.__file__).name)
+            (Path(tmp) / 'recpublic.py').write_text('raise AssertionError("wrong helper")')
+            body = self.rec('surf_x', 321)
+            self.upload(LEX, 'surf_x', 0, 321, body=body)
+            result = subprocess.run([sys.executable, '-I', '-B', str(release / 'tasindex.py'),
+                                     '--store', str(self.store), '--db', str(self.db), '--dry-run',
+                                     '--tasup-dir', str(S.TASUP_DIR)], cwd=tmp, text=True,
+                                    env=dict(os.environ, PYTHONPATH=tmp), capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('surf_x', result.stdout)
+            self.assertEqual(self.tasreps(), [])
 
     def test_constants_match_their_owners(self):
         self.assertEqual((T.TF_TAS, T.TIER, T.STYLE, T.MAX_TRACK), (S.TF_TAS, S.TIER_COMMUNITY, S.STYLE_TAS, U.MAX_TRACK))
@@ -487,12 +505,15 @@ class TasIndex(unittest.TestCase):
         self.assertEqual(self.sync()['kept_lobby'], 1)
         self.assertEqual(self.row(LEX, 'surf_y'), before)
 
-    def test_a_rewrite_past_line_max_is_why_header_lines_are_short(self):
+    def test_an_oversize_rate_is_not_expanded_or_accepted(self):
         head = b'FTESURF-REC 5\nmap surf_y\ntickrate 0.015' + b'0' * 4078    # `movetickrate ` + this token: 4096
         body = head + b'\nmovetickrate 0\nbegin\n600\n'
         self.assertLessEqual(max(map(len, body.split(b'\n'))), T.LINE_MAX)
-        self.assertEqual((T.game_finds_begin(body), T.game_finds_begin(R.public_bytes(body, True)),
-                          T.served_finds_begin(body)), (True, False, False))
+        # recpublic now drops the oversized numeric token before the clock rewrite.
+        public = R.public_bytes(body, True)
+        self.assertNotIn(b'\ntickrate ', public)
+        self.assertEqual((T.game_finds_begin(body), T.game_finds_begin(public),
+                          T.served_finds_begin(body)), (True, True, False))
 
     def test_a_blocked_faster_upload_leaves_the_one_standing(self):
         self.recorded(LEX, 'surf_y', 0, 650)
@@ -520,6 +541,32 @@ class TasIndex(unittest.TestCase):
                 self.assertTrue(T.served_finds_begin(data) and T.plays_as_checked(data), p.name)
                 self.assertTrue(T.game_finds_begin(R.public_bytes(data, True)), p.name)
         self.assertGreater(longest, 1024)                     # p492voy.rec's pmpin line: 1032
+
+    def test_finish_projection_preserves_integral_counter_and_position(self):
+        for suffix in (b' 0.0 0 0', b' 0 malformed', b' 1' * 18):
+            raw = self.rec('surf_x', 321) + b'end 321' + suffix + b'\n'
+            self.assertTrue(T.plays_as_checked(raw))
+            self.assertEqual(R.public_bytes(raw, True).splitlines()[-1].split()[:2], [b'end', b'321'])
+        from unittest.mock import patch
+        with patch.object(T.recpublic, 'pieces', return_value=iter(R.public_bytes(raw, True).splitlines(True)[:-1])):
+            self.assertFalse(T.plays_as_checked(raw))
+
+    def test_projected_upload_keeps_accepted_pose_prefixes(self):
+        for n in (15, 16, 18):
+            raw = self.rec('surf_x', 321, ' 7' * (n-14)).replace(b'begin\n', b'begin suffix\n')
+            self.assertTrue(T.plays_as_checked(raw))
+            shown = R.public_bytes(raw, True)
+            self.assertTrue(T.game_finds_begin(shown))
+            self.assertNotIn(b'suffix', shown)
+            self.assertEqual(len(shown.splitlines()[-1].split()), 14 if n < 17 else 17)
+        self.upload(LEX, 'surf_x', 0, 321, body=raw)
+        self.sync()
+        rep = self.row(LEX,'surf_x')['replay_id']
+        self.assertEqual(self.fetch(rep), (200, shown))
+        # Another pass keeps the old stored bytes; projection happens on the read.
+        self.sync()
+        self.assertEqual(self.fetch(rep), (200, shown))
+        self.assertEqual(self.tasreps()[0][-1], hashlib.sha256(raw).hexdigest())
 
     def test_the_game_plays_the_samples_tasupd_checked(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))

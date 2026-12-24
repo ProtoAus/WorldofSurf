@@ -5069,20 +5069,19 @@ surf_tensor2: a toggle worth under ~20% needs alternated repeats; `r_blendsort 0
 
 Read against Momentum's last public source (momentum-mod/game develop a299840b,
 mom_gamemovement.cpp and its fork of gamemovement.cpp) and Valve's SDK 2013. Each changes
-physics, so each wants a mover version and ground truth first; none is measured against
-Momentum yet.
+physics, so each wants a mover version and ground truth first. P2676 measured the air
+crop and friction timing against Momentum surf recordings; the other modes remain open.
 - Start-of-tick ground check. Momentum's PlayerMove (fork gamemovement.cpp:4549-4561,
   `sv_optimizedmovement 1`) re-categorizes at the top of a tick only when game code moved
   the player since the last move (player_command.cpp:143-146); otherwise it only drops the
   ground above vz 250. PMSrc_Tick always calls PMSrc_CategorizePosition there, after the
-  previous tick's FinishGravity. So surfacefriction (which scales AirAccelerate) is
-  re-decided from vz minus half a tick of gravity: on the tick where 0 < vz < 6 at the end
-  of a move, Momentum air-accelerates at 0.25 and we at 1. A landing can also be taken a
-  tick early, with the slope fix's velocity adopted at the top of the tick.
-- Duck speed crop. Momentum (mom_gamemovement.cpp:683-703) crops the move values by 0.34
-  while duck is held, ducking or ducked, on the ground or in the air; PMSrc_HandleDuckingSpeedCrop
-  only when fully ducked AND on the ground (Valve's base). On the ground it changes speed
-  during the 0.4 s duck; in the air the 30 u/s cap hides it.
+  previous tick's FinishGravity. Surf mover 24 carries the previous dry-air friction
+  classification across this probe. A landing can still be taken a tick early: test
+  ledge exits against the teleport/load cases that need the probe before changing it.
+- Ground duck transition. Momentum (mom_gamemovement.cpp:683-703) also crops movement
+  during the 0.4 s duck. Our ground rule still requires a fully ducked player. The 30 u/s
+  cap does NOT hide the air crop against a negative velocity projection; fixed for Surf
+  in mover 24, including airborne press and release. Obtain separate CS:S evidence.
 - Duck re-pressed during an unduck: Momentum's DoDuck inverts the remaining time
   (:935-941); ours follows Valve (FinishDuck returns early while still ducked, `ducking`
   stays set). Eye-height timing only.

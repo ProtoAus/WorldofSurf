@@ -1,5 +1,21 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## P2676 — pending: Surf 24 and replay viewing copies
+
+Coordinate the matching client, recording readers (`tools/reccheck.py`) and native
+verifier before changing lobbies. Rehearse old and new recordings on the target
+machines first. Old clients cannot play on mover 24. Allow runs to finish on the
+previous version: exact saves require their original mover. Preserve the original
+files and binaries; do not relabel or convert old saves.
+
+The board, TAS downloads and indexer share `surfd/recpublic.py`. Ship it with
+`tasupd.py` and `tasindex.py` from the same commit. Follow `tools/tas-uploads.md`
+for isolated Python packaging and an offline recheck of existing copies before
+switching. Verify temporary spool space, conditional requests, response lengths,
+normal and slow playback, and local camera recovery. Refresh download caches;
+previous downloads cannot be recalled. The viewing copy is not a verification
+input. Check the current live generation separately; do not replace it wholesale.
+
 ## 23 Dec 2026: NOTHING TO DEPLOY — P2212 source is on main (live since 6 Dec)
 
 `surfd/surfd.py` (`board_player`, the `/api/board` rows, `submit_run`'s blank name) with `surfd/test_boardids.py`. A generation built from main no longer drops it, but main's `surfd.py` still differs from the live one elsewhere: keep starting from the live files.

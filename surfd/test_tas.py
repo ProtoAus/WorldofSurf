@@ -61,7 +61,7 @@ class TasBoards(unittest.TestCase):
         self.assertGreater(rid, 0)
         native = self.c.get('/api/replay/%d' % rid)
         self.assertEqual(native.status_code, 200)
-        self.assertEqual(native.get_data(), text.encode())
+        self.assertEqual(native.get_data(), text.split('end ')[0].replace('begin\n', 'moves keys\nbegin\n').encode() + b'end 3000 0 0 0\n')
         native.close()
         fixture.add_review(m, rid, 'approve')
         fixture.add_verdict(m, rid, 'pass', 1900000000)

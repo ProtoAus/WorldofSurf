@@ -25,6 +25,19 @@ typedef struct {extvars_t *xv;} wedict_t;
 typedef struct {int unused;} pubprogfuncs_t;
 typedef struct {pubprogfuncs_t *progs;struct {int *self;float *v_forward,*v_right,*v_up;} g;} world_t;
 static struct {int physicsmode,sourceversion;float standheight;} movevars;
+#define PMPROFILE_NONE 0
+static int sv_profilekind;
+static char pms_appliedmode[32];
+static int sv_surf24, battle;
+static struct {const char *name;} svs={"surf_test"};
+static const char *battlemaps="", *bombmaps="", *lobby="";
+#define MAX_QPATH 128
+#define SV_BareMapName(s,n,z) snprintf(n,z,"%s",s)
+#define Q_strncasecmp strncmp
+#define Cvar_VariableValue(k) battle
+static const char *Cvar_VariableString(const char *k){
+ return !strcmp(k,"lobby_battle_maps")?battlemaps:!strcmp(k,"lobby_bomb_maps")?bombmaps:lobby;
+}
 static struct {vec3_t player_mins,player_maxs,portaloffset,angles,velocity,gravitydir,safeorigin;float viewheight;world_t *world;physent_t physents[2];int safeorigin_known,gunportalcrossings,numphysent;} pmove;
 static struct {struct {struct {int farfixbrushes,scaledprops;} *worldmodel;} world;int linkeddoors,rolleddoors;} sv;
 static int pm_portalqc;
@@ -154,7 +167,19 @@ int main(void){
  pin[0]=22;assert(SV_PMSrcVer(pin)==18);checks++;
  Scan("{\"classname\" \"linked_portal_door\"}");assert(SV_PMSrcVer(pin)==22);checks++;
  pin[0]=23;assert(SV_PMSrcVer(pin)==23);checks++;
- pin[0]=24;assert(SV_PMSrcVer(pin)!=24);checks++;
+ strcpy(pms_appliedmode,"surf");sv_surf24=SV_OrdinarySurf();
+ assert(SV_SourceVersion()==24 && SV_PMSrcVer(pin)==23);checks++;
+ Scan("");assert(SV_SourceVersion()==24 && SV_PMSrcVer(pin)==18);checks++;
+ pin[0]=18;assert(SV_PMSrcVer(pin)==18);checks++;
+ battle=1;assert(SV_SourceVersion()==24 && !SV_OrdinarySurf());checks++;
+ lobby="surf_test2";assert(SV_OrdinarySurf());checks++;
+ battle=0;battlemaps="other surf_test";assert(!SV_OrdinarySurf());checks++;
+ battlemaps="";bombmaps="surf_test more";assert(!SV_OrdinarySurf());checks++;
+ bombmaps="";svs.name="surf_trick_compact_b04";assert(!SV_OrdinarySurf());checks++;
+ svs.name="surf_test";sv_profilekind=1;sv_surf24=SV_OrdinarySurf();assert(SV_SourceVersion()==18);checks++;
+ sv_profilekind=PMPROFILE_NONE;strcpy(pms_appliedmode,"bhop");sv_surf24=SV_OrdinarySurf();
+ pin[0]=24;assert(SV_SourceVersion()==18 && SV_PMSrcVer(pin)==24);checks++;
+ pin[0]=25;assert(SV_PMSrcVer(pin)!=25);checks++;
  // At the jamb, looking slightly into the side wall: no bypass of a
  // lateral obstruction, and no change to an old recording or a flat door.
  for(int v=21;v<=22;v++)for(int roll=0;roll<2;roll++)for(sidetest=1;sidetest<=2;sidetest++){
@@ -219,8 +244,10 @@ def main():
         code += function(math, signature)
     code += DOOR + CONTACT_STUBS
     phys = (e/'server/sv_phys.c').read_text()
-    code += function(phys, 'int SV_SourceVersion(void)')
     code += '#define Q_strcasecmp strcmp\nchar qcc_token[1024];\n'
+    code += function(phys, 'static qboolean SV_SurfModeListed(')
+    code += function(phys, 'static qboolean SV_OrdinarySurf(')
+    code += function(phys, 'int SV_SourceVersion(void)')
     code += next(line+'\n' for line in (e/'qclib/cmdlib.h').read_text().splitlines() if line.startswith('#define qcc_iswhite('))
     code += function((e/'qclib/qcc_cmdlib.c').read_text(), 'char *QCC_COM_Parse (const char *data)')
     code += function(phys, 'static void SV_ScanLinkedDoors(')

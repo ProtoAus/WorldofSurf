@@ -5,11 +5,11 @@ On a real lobby recording (ftesurf/cfg/test/p492voy.rec, v9): a tagged and an un
 records sv_timer.qc writes for them, give byte-identical public copies with no tag record; the readers that take
 downloaded files read the stored file and both copies alike -- recplot (the site's run page and 3D viewer),
 tools/onlinecache.py (the game's Online_RecName and Watch_StageWindow, modelled) and tools/tasplaus.py (tasupd's
-checker, runcompare.py's reader).  P2292: `in`/`fzin` move values are normalised to the client range (+-450) on
-our own recordings.
+checker, runcompare.py's reader). Check display fields, not the evidence counters.
 
     python3 -E -s surfd/test_recpublic.py
 """
+import hashlib
 import io
 import os
 import sys
@@ -66,7 +66,7 @@ def readers(data, rep=4242):
         p = recplot.parse(path)
         t = recplot.track(path, ("map", "track", "leg", "startseg", "tickrate", "movetickrate", "momdemo"))
         run = tasplaus.read(path)
-        return {"plot": (p["n"], p["t"], p["x"], p["y"], p["z"], p["spd"], p["marks"], p["splits"], p["end"],
+        return {"plot": (p["n"], p["t"], p["x"], p["y"], p["z"], p["spd"], p["marks"], p["splits"], p["end"][:4],
                          p["stats"]),
                 "track": t.get("rec"), "name": onlinecache.rec_name(path, rep), "windows": onlinecache.windows(path),
                 "tasplaus": (len(run.samples), run.end, tasplaus.check(run)["verdict"])}
@@ -108,13 +108,19 @@ def main():
     check("control: the sampled variant's stored header says movetickrate 0 and no clk",
           ([ln for ln in tagged.split(b"\n") if ln.startswith(b"movetickrate")],
            any(ln.startswith(b"clk ") for ln in tagged.split(b"\n"))), ([b"movetickrate 0"], False))
-    kept = [ln for ln in src.split(b"\n") if ln.split()[:1] not in ([b"mc"], [b"startlag"])]
-    check("control: the stored fixture has mc records", len(kept) < len(src.split(b"\n")), True)
-    check("the stored fixture's copy differs from it only in its flags (NONCE|NOJOURNAL|HAVEPB -> 0) and its"
-          " dropped mc/startlag records",
-          [(a, b) for a, b in zip(kept, recpublic.public_bytes(src, True).split(b"\n")) if a != b]
-          + [len(kept) - len(recpublic.public_bytes(src, True).split(b"\n"))],
-          [(b"flags 131588    ", b"flags 0         "), 0])
+
+    def poses(data):
+        return [line.split() for line in data.splitlines() if line[:1] and line[:1] in b"-0123456789"]
+
+    before, after = poses(src), poses(pt)
+    check("control: real commands, seeds and non-digital sample moves", (src.count(b"\nin ") > 1000,
+          b"\nseed " in src, any(abs(float(v)) > 1 for row in before for v in row[11:14])), (True, True, True))
+    check("all pose times, positions, angles, flags, keys and normals survive in order",
+          [r[:11] + r[14:] for r in before] == [r[:11] + r[14:] for r in after], True)
+    check("every sample direction becomes a sign", [r[11:14] for r in after] == [
+          [str((float(v) > 0) - (float(v) < 0)).encode() for v in r[11:14]] for r in before], True)
+    check("real recording: no command or seed rows", {ln.split()[0] for ln in pt.splitlines() if ln.split()}
+          & set(b"in fzin inend instart pe pm seed zseed nonce".split()), set())
     check("an import keeps its clock (a KSF/Momentum demo's sampled clock is not a tag)",
           [ln for ln in recpublic.public_bytes(tagged, False).split(b"\n")
            if ln.split()[:1] in ([b"clock"], [b"movetickrate"])], [b"movetickrate 0", b"clock sampled"])
@@ -122,34 +128,42 @@ def main():
     check("a stage slice keeps its clock (sampled for viewing seconds too); an unpadded flags stays unpadded;"
           " `begin ` ends the header", recpublic.public_bytes(slice_ + b"flags 512\n", True),
           b"FTESURF-REC 5\nmap m\ntrack 0\nstartseg 1\nleg 2\ntickrate 0.015\nmovetickrate 0.015\nclock sampled\n"
-          b"flags 0\nbegin \nflags 512\n")
+          b"flags 0\nmoves keys\nbegin \n")
     check("size() is the copy's length, read from a file object", recpublic.size(io.BytesIO(tagged), True), len(pt))
     crlf = tagged.replace(b"\n", b"\r\n")
     check("CRLF lines keep their terminator", recpublic.public_bytes(crlf, True), pu.replace(b"\n", b"\r\n"))
+    check("an invalid pose width, unknown warp or disguised command cannot pass as a display record",
+          recpublic.public_bytes(b"begin\n1 2 3 4 5 6 7 8 9 10 11 12 13\nwarp 1 2 future 1 2 3 4 5 6\n"
+                                 b"  in 1 2 3 4 5 6\n\tfzin 1 2 3 4 5 6\n", True), b"moves keys\nbegin\n")
     check("a header flags value that is not a number is left out",
-          recpublic.public_bytes(b"FTESURF-REC 9\nflags 12x\nbegin\nend 1 0\n", True), b"FTESURF-REC 9\nbegin\nend 1 0\n")
-    check("a `flags` record after begin is not touched (only the header has one)",
-          recpublic.public_bytes(b"begin\nflags 512\n", True), b"begin\nflags 512\n")
-    # P2292: `in`/`fzin` move values are normalised to the client range on our own recordings; a row in it is kept.
-    inrec = (b"FTESURF-REC 14\nflags 0         \nbegin\nin 1 2 0.000000001 450 -450 0 1.5 2 3 1 0\n"
-             b"in 1 3 0 450 -2325 451.5 1 2 3 1 8\nfzin 1 4 0  -1067   10 9e9 0 0 0 0 0\r\n"
-             b"in 1 5 0 nan -inf 7\ninend 5 0\n0.1 1 2 3 4 5 6 7 8 1 0\n")
-    check("in/fzin move values are normalised to +-450, every other byte as it was (spacing, CRLF, other columns)",
-          recpublic.public_bytes(inrec, True),
-          b"FTESURF-REC 14\nflags 0         \nbegin\nin 1 2 0.000000001 450 -450 0 1.5 2 3 1 0\n"
-          b"in 1 3 0 450 -450 450 1 2 3 1 8\nfzin 1 4 0  -450   10 450 0 0 0 0 0\r\nin 1 5 0 nan -450 7\n"
-          b"inend 5 0\n0.1 1 2 3 4 5 6 7 8 1 0\n")
-    check("...an import's rows are not touched", recpublic.public_bytes(inrec, False), inrec)
-    honest = b"\n".join(ln for ln in src.split(b"\n") if ln.split()[:1] in ([b"in"], [b"fzin"]))
-    check("control: the stored fixture has in rows, all within 450",
-          (honest.count(b"\n") > 1000, max(abs(float(t)) for ln in honest.split(b"\n") for t in ln.split()[4:7])
-           <= 450), (True, True))
-    check("...so its rows are byte-identical in the copy", recpublic.public_bytes(honest + b"\n", True), honest + b"\n")
-    over = b"begin\nin 1 2 0 999 " + b"7 " * 3000 + b"\nin " + b"1" * 5000 + b" 2 3 999 0 0 0\nend 1 0\n"
-    out = recpublic.public_bytes(over, True)
-    check("a long in row is clamped from its first piece; one whose move values do not end in it is left out",
-          (out.startswith(b"begin\nin 1 2 0 450 7 7 "), out.endswith(b"7 \nend 1 0\n"), b"999" in out,
-           recpublic.size(io.BytesIO(over), True) == len(out)), (True, True, False, True))
+          recpublic.public_bytes(b"FTESURF-REC 9\nflags 12x\nbegin\nend 1 0\n", True), b"FTESURF-REC 9\nmoves keys\nbegin\nend 1 0\n")
+    check("no flags after begin", recpublic.public_bytes(b"begin\nflags 512\n", True), b"moves keys\nbegin\n")
+    hdr = (b"FTESURF-REC 14\nmap surf_example\nmapcrc 42ab\nowner ^3A  B\nrunid r-1\nflags 0\n"
+           b"pmpin pmsrcver=24 gravity=800 airaccelerate=150 maxspeed=320 maxairspeed=30 physmode=2 viewheight=64 duckviewheight=47")
+    pose = b"-0.001 1 2 3 4 5 6 7 8 17 9 450 -2e2 -0.0 0.1 -0.2 0.3"
+    events = (b"board 0.1 1 2 3 4 5 6 7\ncp 1 2\nstage 1 3\nrestart 1 4\nstagestart 1 5\nstagepost 1 2 3\n"
+              b"stagepost 2 3\nresume 3 6\nretry 7\ntakeover 7 A  B\nghost 1 8\nsplit 1 9\nabandon 9\n")
+    private = b"".join(k + b" 123456 secret\n" for k in
+                       b"in fzin seed zseed pm pe cseq savejoin cmdseq tickinput anglecause hold pause session "
+                       b"inend instart nonce startjit viewclock parkclock future".split())
+    data = (hdr + b" future=secret gravity=nan\n" + private + b"begin\n" + private + pose + b"\n" + events
+            + b"ride 123 456 arm 0 0 1\nwarp 123 456 8 tele 1 2 3 4 5 6 1\nwarp 123 456 lift 1 2 3 4 5 6\n"
+            b"portal 123 456 1 1 2 3 4 5 6\nspec 0 2 123 0.02 1 2 3 4 5 6 1 9 leave\nend 9 1 1 1 123456 2 3 4 5 6")
+    expected = (hdr + b"\nmoves keys\nbegin\n" + pose.replace(b"450 -2e2 -0.0", b"1 -1 0") + b"\n" + events
+                + b"ride 0 0 arm 0 0 1\nwarp 0 0 0 tele 1 2 3 4 5 6 1\nwarp 0 0 lift 1 2 3 4 5 6\n"
+                b"portal 0 0 1 1 2 3 4 5 6\nspec 0 2 0 0 1 2 3 4 5 6 1 9 leave\nend 9 1 1 1")
+    check("native display grammar, including stage/retry, HUD, eye heights and event positions",
+          recpublic.public_bytes(data, True), expected)
+    check("imports keep their own grammar and moves", recpublic.public_bytes(data, False), data)
+    bad = (b"owner bad\rin secret\nflags 7 extra\n flags 512\nclock sampled secret\nmap bad\x00name\nbegin\n" + pose + b" secret\n"
+           + pose.replace(b"450", b"nan") + b"\n" + pose.replace(b"450", b"1e500") + b"\n"
+           b"stage 1 2 secret\nride 1\nend 1 secret\nretry 2\n")
+    with open(os.path.join(os.path.dirname(FIXTURE), "p545graphgap.rec"), "rb") as fh:
+        gap = fh.read()
+    check("the graph fixture keeps its retry break, not the extra field",
+          recpublic.public_bytes(gap, True), gap.replace(b"retry 5 1", b"retry 5").replace(b'begin\n', b'moves keys\nbegin\n'))
+    check("preserve valid pose, finish and retry prefixes, not arbitrary suffixes", recpublic.public_bytes(bad, True),
+          b"moves keys\nbegin\n" + pose.replace(b"450 -2e2 -0.0", b"1 -1 0") + b"\nend 1\nretry 2\n")
     hd = {"tickrate": "0.01", "leg": "0"}
     check("head_value: flags masked, plat/prof/inprof left out, own sampled clock counted, an import's or a stage"
           " slice's kept, movetickrate 0 as the tickrate",
@@ -167,11 +181,36 @@ def main():
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     out = recpublic.public_bytes(longrec, True)
-    check("an 8 MB line is judged from its first PREFIX bytes: a dropped one goes, a body one passes whole, a long"
-          " header flags line goes; memory stays bounded", (got == len(out), out[:30], out.endswith(b"7 \nend 1 0\n"),
-          len(out) == len(b"FTESURF-REC 9\nbegin\nin \nend 1 0\n") + 8000000, peak < (1 << 20)),
-          (True, b"FTESURF-REC 9\nbegin\nin 7 7 7 7", True, True, True))
-    check("chunks() joins pieces to CHUNK-sized writes, the same bytes",
+    check("overlong lines discarded in full with bounded memory", (got == len(out), out, peak < (1 << 20)),
+          (True, b"FTESURF-REC 9\nmoves keys\nbegin\nend 1 0\n", True))
+    # A slowed packet changes carry halfway through a stretch. Only its three
+    # first poses use the modal value; the following two and their boards move.
+    ident = b'0123456789abcdef' * 2
+    check('only the opaque local camera association is projected',
+          recpublic.public_bytes(b'nonce ' + ident + b'\nviewkey bogus\nnonce ../bad\nbegin\n', True),
+          b'viewkey ' + hashlib.sha256(b'WOS-view-v1:' + ident).hexdigest().encode() + b'\nmoves keys\nbegin\n')
+    check('imported display capabilities survive without arbitrary suffixes',
+          recpublic.public_bytes(b'foreign ksf private\nksfdemo 2 93 615 FW secret\nksfground 0\n'
+                                 b'momdemo private\nmomquality 1 2 suffix\ndemodata 0\nbegin\nend 42 1.0 0.0 0 secret\n', True),
+          b'foreign ksf\nksfdemo 2 93 615 FW\nksfground 0\nmomdemo 1\nmomquality 1 2\ndemodata 0\n'
+          b'moves keys\nbegin\nend 42 1 0 0\n')
+    hdr = b'FTESURF-REC 14\ntickrate 0.015\nflags 4194304\nmoves recorded\nbegin\n'
+    def row(t, c):
+        return (b'board %s 1 0 0 1 100 10 0\n%s 1 2 3 4 5 6 7 8 0 0 300 -50 0\nin 0 2 %s 0 0 0 0 0 0 4 0\n'
+                % (t, t, c))
+    timed = b''.join(row(t, c) for t, c in [(b'0.0000', b'0'), (b'0.0150', b'0'), (b'0.0300', b'0'),
+                                            (b'0.0500', b'.005'), (b'0.0650', b'.005')])
+    sample = hdr + timed + b'retry 5\n' + row(b'0.0700', b'.010') + b'end 6\n'
+    display = recpublic.public_bytes(sample, True)
+    check('TAS times and boards change together; no commands or carry published',
+          [ln.split()[1] for ln in display.splitlines() if ln.startswith(b'board ')],
+          [b'0.0000', b'0.0150', b'0.0300', b'0.0450', b'0.0600', b'0.0700'])
+    check('corrected pose; one audio marker; idempotent public copy',
+          (b'\n0.0450 1 ' in display, b'\nin ' not in display, display.count(b'moves keys'),
+           b'moves recorded' not in display, recpublic.public_bytes(display, True)==display),
+          (True, True, 1, True, True))
+    check('non-TAS times unchanged', b'\n0.0500 ' in recpublic.public_bytes(sample.replace(b'4194304', b'0'), True), True)
+    check('chunks() joins pieces to CHUNK-sized writes, the same bytes',
           (b"".join(recpublic.chunks(io.BytesIO(tagged), True)) == pt,
            max(len(c) for c in recpublic.chunks(io.BytesIO(longrec), True)) <= recpublic.CHUNK + recpublic.PREFIX),
           (True, True))

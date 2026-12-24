@@ -608,7 +608,7 @@ print("\n--- 13. the download route serves the row, and only the row -------")
 # the only genuinely dangerous thing in this feature.
 
 m = fresh()
-BODY = "FTESURF-REC 4\nmap surf_test\nowner Alice\n" + ("x 1 2 3\n" * 400)
+BODY = "FTESURF-REC 4\nmap surf_test\nowner Alice\nbegin\n" + ("0 1 2 3 4 5 6 7 8 9 0 1 -1 0\n" * 400)
 
 # The whole journey a player takes: finish -> board row -> click -> bytes.
 got = submit(m, ticks=4108, rec=leaf(4108))
@@ -621,8 +621,9 @@ check("the board row carries the same handle", b["rows"][0]["rep"], rid)
 
 st, data = fetch(m, rid)
 check("fetching it returns 200", st, 200)
-check("...with the file's exact bytes", data.decode("utf-8"), BODY)
-check("...and the byte count agrees with the disk", len(data), len(BODY))
+display = BODY.replace('begin\n', 'moves keys\nbegin\n')
+check("...with the digital direction marker", data.decode("utf-8"), display)
+check("...and the byte count agrees with the projection", len(data), len(display.encode()))
 
 # P1592: a history leaf as lobbies post it since e26b5768 (`-<32 hex>`, here a 12-char slug)
 # goes through the route and binds a replay; MAX_FIELD_LEN 64 cut it.
@@ -803,7 +804,7 @@ m = fresh()
 TASF = m.TF_TAS | m.TF_CHEAT | m.TF_PRACTICE
 TLEAF = leaf(1599, tag="tas")
 TBODY = ("FTESURF-REC 5\nmap surf_test\ntrack 4\nflags %d\ntickrate 0.015\nbegin\n" % TASF
-         + ("x 1 2 3\n" * 50) + "end 1599\n")
+         + ("0 1 2 3 4 5 6 7 8 9 0 1 -1 0\n" * 50) + "end 1599\n")
 put_rec(m, "surf_test", 4, 0, TLEAF, TBODY)
 got = submit(m, track=4, ticks=1599, flags=TASF, rec=TLEAF)
 check("the TAS finish is stored", isinstance(got, dict) and got.get("stored"), True)
@@ -815,7 +816,8 @@ b = board(m, track=4, tier="community", style="tas")
 check("the TAS board row carries the handle",
       [r["rep"] for r in b["rows"]] if isinstance(b, dict) else b, [rep and rep["id"]])
 st, data = fetch(m, rep and rep["id"])
-check("the route serves its exact bytes", (st, data.decode("utf-8")), (200, TBODY))
+check("the route serves its viewing copy", (st, data.decode("utf-8")),
+      (200, TBODY.replace('begin\n', 'moves keys\nbegin\n')))
 import admin as _admin
 import sweep as _sweep
 conn = m.connect()

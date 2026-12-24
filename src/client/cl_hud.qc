@@ -4529,6 +4529,7 @@ void(vector scr, float speed, float onground, vector gnorm, vector wishdir,
      vector vel, float dt) HUD_DrawStrafe =
 {
 	local float tick, airaccel, accel, maxspeed, aircap, gravity, fric, wishspeed;
+	local float surfair, classify_z;
 	local float ssz;                // build 65: hud_strafe_size, in Google Sans Code
 	local float ghold;              // build 65: the bhop-landing dwell gate
 	local float gfric, stopspeed, vf, best, havebest;
@@ -4579,17 +4580,10 @@ void(vector scr, float speed, float onground, vector gnorm, vector wishdir,
 	  bound is not decoration -- above 140 Source stops tracing for ground at
 	  all, so the quarter never applies, and a jump leaves at 268 u/s.
 
-	  AND AT CS:S SETTINGS IT CHANGES NOTHING, which is worth writing down
-	  rather than discovering twice.  accelspeed is clamped to addspeed, and
-	  addspeed can never exceed the 30 u/s air cap:
-
-	      accelspeed = 150 * 250 * 0.015 * 0.25 = 140.6   vs  addspeed <= 30
-
-	  so the cap binds at either friction and the gain is 30 both ways.  The
-	  crossover is sv_airaccelerate 32 (30 / (0.25 * 250 * 0.015)); below that
-	  the quarter starts to bind and this line starts to matter.  It is here
-	  because the model should be the engine's, not because the bar was lying --
-	  pm_selftest pins both halves of exactly that statement.
+	  Against the current velocity, the projection can be negative: 30 caps
+	  the final projection, not the acceleration needed to get there. Surf 24
+	  keeps the previous tick's classification, before its final half-gravity.
+	  The HUD estimates that phase for ordinary flight, not trigger impulses.
 	*/
 	/*
 	===========================================================================
@@ -4651,8 +4645,12 @@ void(vector scr, float speed, float onground, vector gnorm, vector wishdir,
 	if (cltime - ui_gnd_since < ghold)
 		onground = FALSE;
 
+	surfair = (rec_wt_on ? rec_wt_srcver : serverkeyfloat("pm_sourceversion")) >= 24;
+	classify_z = vel_z;
+	if (surfair)
+		classify_z += 0.5 * gravity * tick;
 	fric = 1;
-	if (!onground && vel_z > 0 && vel_z <= PM_NONJUMP_VEL)
+	if (!onground && classify_z > 0 && classify_z <= PM_NONJUMP_VEL)
 		fric = 0.25;
 
 	/*
@@ -4692,29 +4690,10 @@ void(vector scr, float speed, float onground, vector gnorm, vector wishdir,
 	// and not a glyph, and "make the numbers bigger" is not "make the bar wider".
 	ssz = HUD_Size("hud_strafe_size", 10 * ui_cv_scale);
 
-	/*
-	  CROUCHING crops the wishspeed -- ON THE GROUND ONLY, which is what this
-	  was missing.  PMSrc_HandleDuckingSpeedCrop is
-	  `if (pmove.ducked && pmove.onground)`; in the air the crop does not happen
-	  and a crouched airborne player still has the full 250 to spend.
-
-	  Same story as the friction above, and the same conclusion: at CS:S
-	  settings it changes no displayed number.  Strafe_AirGain is
-	  min(150*ws*0.015, 30) and that is 30 for ws = 85 as much as for ws = 250,
-	  and Strafe_PlaneBest's `rate` argument only ever competes with a value
-	  bounded by the same 30.  What the crop really drives is the GROUND gain
-	  (5 * 0.015 * ws, so 6.4 crouched against 18.8 standing) -- and on the
-	  ground it was already being applied, correctly.
-
-	  So: crouching does not change surf air-acceleration, here or in Source.
-	  What it does change is the HULL, and therefore which part of the ramp
-	  clips you -- and that arrives through HUD_RampNormal, which reports the
-	  plane the engine really used, so it has always been accounted for.
-	*/
+	// Surf 24 crops crouched input in flight too. Older recordings still
+	// use the ground-only crop, even when watched on a new server.
 	wishspeed = maxspeed;
-	// The duck STATE, which during a replay is the .rec's flags bit 2 rather
-	// than the frozen player's -- see the override block in cl_keys.qc.
-	if (onground)
+	if (onground || surfair)
 	if (rec_wt_on ? rec_wt_ducked : (getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED))
 		wishspeed = maxspeed * serverkeyfloat("pm_duckspeed");
 	if (wishspeed <= 0)

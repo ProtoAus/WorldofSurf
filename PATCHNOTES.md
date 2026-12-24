@@ -21,6 +21,12 @@
 
 ## next
 
+### P2676 Crouched surf lines and replay downloads
+
+- Steering into a ramp while crouched no longer pushes you as far up the face. Air steering now follows Momentum more closely when you press or release crouch and near the top of a flight.
+- Update before joining a server with the new movement. You can still watch old runs, but exact saves need the movement version they were made on. Your save files are kept.
+- Board and TAS downloads are viewing copies. You can still watch the line and see steering directions, but not how far someone pushed an analog stick.
+
 ### P2675 Switch between OpenGL and Vulkan
 
 - Pick OpenGL or Vulkan in Settings > Graphics or hud_gfx > Performance. Click Restart video next to it to apply the change. The label shows which renderer is running.

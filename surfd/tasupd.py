@@ -26,6 +26,7 @@ refused as its player's (P1798); another upload's motion is held.
 """
 import argparse
 import bisect
+import functools
 import hashlib
 import hmac
 import html
@@ -38,6 +39,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -1064,11 +1066,29 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         # 8 MiB a file on the lobbies' uplink: budgeted in bytes, not requests.
         if limited('recbytes', REC_PEER_BYTES, n=r['size']) or limited('recbytes', REC_ALL_BYTES, who='everyone', n=r['size']):
             return refuse('Too many downloads; try again in a minute.', 429)
-        # recpublic's copy: the stored file (content-addressed by its sha) stays as uploaded; `tasupd.py file` names it
-        try: body = recpublic.public_bytes(rec_path(store, r['sha']).read_bytes(), True)
-        except OSError: return refuse('That file is missing.', 404)
-        resp = Response(body, mimetype='text/plain')
-        resp.headers['Content-Disposition'] = 'attachment; filename="tas-%d-%s.rec"' % (r['id'], r['map'])
+        # Content-addressed uploads are immutable. Bind the validator to the filter too,
+        # without publishing the stored hash. Like /api/replay, size and send the same spool.
+        etag = mac('replay', recpublic.VERSION, r['sha'])
+        spool = None
+        try:
+            with rec_path(store, r['sha']).open('rb') as fh:
+                if not request.if_none_match.contains_weak(etag):
+                    spool = tempfile.SpooledTemporaryFile(max_size=recpublic.CHUNK)
+                    for chunk in recpublic.chunks(fh, True):
+                        spool.write(chunk)
+        except OSError:
+            if spool is not None: spool.close()
+            return refuse('That file is missing.', 404)
+        if spool is None:
+            resp = Response(status=304)
+        else:
+            length = spool.tell()
+            spool.seek(0)
+            resp = Response(iter(functools.partial(spool.read, recpublic.CHUNK), b''), mimetype='text/plain')
+            resp.call_on_close(spool.close)
+            resp.content_length = length
+            resp.headers['Content-Disposition'] = 'attachment; filename="tas-%d-%s.rec"' % (r['id'], r['map'])
+        resp.set_etag(etag)
         return resp
 
     def return_to(state): return '%s%s/steam/return?s=%s' % (origin, base, state)

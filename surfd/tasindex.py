@@ -32,12 +32,21 @@ roll back with this version's --withdraw first (an older tasindex does not recog
 import argparse
 import fcntl
 import hashlib
+import importlib.util
+import io
 import os
 import re
 import sqlite3
 import stat
 import sys
 import time
+
+# The timer runs python -I: import only the matched helper in this immutable
+# release, not a module from site-packages, PYTHONPATH or the working directory.
+_view = importlib.util.spec_from_file_location(
+    'recpublic', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'recpublic.py'))
+recpublic = importlib.util.module_from_spec(_view)
+_view.loader.exec_module(recpublic)
 
 TF_TAS = 4194304            # surfd.TF_TAS
 TIER, STYLE = 'community', 'tas'   # surfd.TIER_COMMUNITY, STYLE_TAS: the TAS board's only tier
@@ -163,9 +172,8 @@ def game_finds_begin(data):
 
 
 def served_finds_begin(data):
-    """game_finds_begin on the file and on recpublic's public copy of it (what /api/replay serves): with every header
-    line up to `begin` at most SHORT bytes, the copy's scan reads the same lines less whole dropped ones, so a long
-    line cannot make the two scans disagree (P2461 review 3: a 4 KB `plat` line split to a `begin` only in the file)."""
+    """Bound the raw header first. plays_as_checked separately checks the actual
+    viewing header (which can now gain a digital direction declaration)."""
     if not game_finds_begin(data):
         return False
     for line in data.split(b'\n', HEAD_MAX)[:HEAD_MAX]:
@@ -200,14 +208,36 @@ def plays_as_checked(data):
             return False
     lines = data.split(b'\n')
     at = next(i for i, line in enumerate(lines) if line.split()[:1] == [b'begin'])
+    # Check the actual projection. A future column may disappear; a checked
+    # pose must not. TAS presentation time can differ and moves become signs.
+    shown = recpublic.pieces(io.BytesIO(data), True)
+    header = bytearray()
+    for i, line in enumerate(shown):
+        if i >= HEAD_MAX or len(line.rstrip(b'\n')) > LINE_MAX:
+            return False
+        header.extend(line)
+        if line.split()[:1] == [b'begin']:
+            break
+    if not game_finds_begin(bytes(header)):
+        return False
+    poses = (ln.split() for ln in shown if ln[:1].isdigit() or ln.startswith((b'-', b'end ')))
     for line in lines[at + 1:]:
         if len(line) > LINE_MAX:
             return False
         first = line.replace(b'\r', b'')[:1]
         tok = line.decode('utf-8', 'replace').split()
-        if (first == b'-' or first.isdigit()) != (bool(tok) and _checked_sample(tok)):
+        if tok[:1] == ['end']:
+            if next(poses, [])[:2] != line.split()[:2]:
+                return False
+            continue
+        sample = first == b'-' or first.isdigit()
+        if sample != (bool(tok) and _checked_sample(tok)):
             return False
-    return True
+        if sample:
+            out = next(poses, [])
+            if len(out) < SAMPLE_COLS or out[1:11] != line.split()[1:11]:
+                return False
+    return next(poses, None) is None
 
 
 class NotNamed:
