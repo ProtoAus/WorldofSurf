@@ -416,6 +416,21 @@ void(entity e) RM_SwingGrip =
 	}
 };
 
+// P2698: a launcher's two handles, measured on its mesh, in its own forward/left/up: the middle of the rear grip,
+// the middle of the front one. seat: the rear one from the aiming shoulder pair's midpoint.
+vector rl_rear, rl_fore, rl_seat;
+float(float mi) RM_Launcher =
+{
+	if (mi && mi == rm_models[RM_ROCKET + 2]) { rl_rear = '-2.2 0 -5.6'; rl_fore = '9 0 -4.5'; }         // TF2
+	else if (mi && mi == rm_models[RM_ROCKET + 3]) { rl_rear = '-2.2 0 -5'; rl_fore = '9 0 -4'; }        // The Original
+	else { rl_rear = '-10.8 -0.3 28.6'; rl_fore = '9.5 -0.2 28'; rl_seat = '8.3 -5.7 -3'; return 55; }   // g_rock2
+	rl_seat = '8.3 -9.6 -2.5';      // the tube on the right shoulder, beside the head
+	return 40;
+};
+// The glove is a 6-unit box: its middle from the wrist, right (fingers down the aim) and left (reaching along it).
+#define RM_GLOVE_R '0.7 0 -2'
+#define RM_GLOVE_L '2 0 0.7'
+
 void(entity e, float pitch) RM_Grip =
 {
 	local float w, skel, age, duration, recoil, reload, swing, yaw, two, cycle, assist, hand;
@@ -500,7 +515,15 @@ void(entity e, float pitch) RM_Grip =
 		// Measure from the shoulder midpoint so the prop stays close to the
 		// bib while the elbows move. The Scout's fore-end begins just past
 		// 12 in model space. The palm extends another 2–5 beyond the wrist.
-		if (scout)
+		if (w == FS_WEAPON_ROCKET)
+		{	// each glove round its handle
+			RM_Launcher(e.rm_propmi);
+			grip = rl_seat - RM_GLOVE_R;
+			grip = centre + f * (grip_x - recoil - 2 * reload) + side * grip_y + u * grip_z;
+			support = rl_fore - rl_rear + RM_GLOVE_R - RM_GLOVE_L;
+			support = f * support_x + side * support_y + u * support_z;
+		}
+		else if (scout)
 		{
 			// Butt is 10.5 behind the wrist. Seat it in the pocket just
 			// inside the right shoulder, clear of the visor at steep pitch.
@@ -607,12 +630,9 @@ void(entity e) RM_ShowProp =
 	{
 		// TF2's weapon_bone carries the tube along +Z, the handle down -Y.
 		// Quake's g_rock2 points along +X 32 units above its pickup origin.
-		if (e.rm_propmi == rm_models[RM_ROCKET + 2] || e.rm_propmi == rm_models[RM_ROCKET + 3])
-		{
-			x = l; y = u; z = f;
-			offset = e.rm_propmi == rm_models[RM_ROCKET + 2] ? '12 0 2' : '1 0 2';
-		}
-		else { x = f; y = l; z = u; offset = '10 0 -28'; }
+		if (RM_Launcher(e.rm_propmi) == 40) { x = l; y = u; z = f; }
+		else { x = f; y = l; z = u; }
+		offset = RM_GLOVE_R - rl_rear;
 	}
 	else if (w == FS_WEAPON_SCOUT) offset = '-0.5 0 0';
 	else if (w == FS_WEAPON_KNIFE)

@@ -33,6 +33,7 @@ void(entity e, vector travel, float dt) RM_Drift;
 float(float w) WP_LegacyGun;
 void(entity e, float visible) RM_Equip;
 void(entity e, float pitch) RM_Grip;
+float(float mi) RM_Launcher;      // cl_carry.qc: its handles; returns the chest's turn
 float(float slot) QP_RemoteHidesBody;
 .float qr_batted; // an authoritative stick launch, not a fail echo or a wall crash
 void(entity e) RM_ShowProp;

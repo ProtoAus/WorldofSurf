@@ -622,6 +622,9 @@ void(float t) RL_ViewTF =
 	if (cvar("r_drawviewmodel") > 0) addentity(rl_vm);
 };
 
+#define RL_ORIGINAL_SIZE 0.62           // Lex 25 Dec: it filled the lower middle of the screen at full size
+#define RL_ORIGINAL_AT_x 18
+#define RL_ORIGINAL_AT_z -11
 // The Original is a single rigid weapon_bone, not a v_model with arms or
 // a fire sequence. Centre the +Z barrel and recoil along its own axis.
 void(float t) RL_ViewOriginal =
@@ -632,10 +635,10 @@ void(float t) RL_ViewOriginal =
 	WP_Motion(rl_vm);
 	kick = t >= 0 ? RM_Pulse(t / 0.34, 0.12) : 0;
 	rl_vm.frame = rl_vm.frame2 = rl_vm.frame1time = rl_vm.frame2time = rl_vm.lerpfrac = 0;
-	rl_vm.origin += [14 - 3 * kick, 0, -12 + 0.4 * kick];
+	rl_vm.origin += [RL_ORIGINAL_AT_x - 3 * kick, 0, RL_ORIGINAL_AT_z + 0.4 * kick];
 	makevectors(rl_vm.angles - [3 * kick, 0, 0]);
 	barrel = v_forward;
-	v_forward = -v_right; v_right = -v_up; v_up = barrel;
+	v_forward = -v_right * RL_ORIGINAL_SIZE; v_right = -v_up * RL_ORIGINAL_SIZE; v_up = barrel * RL_ORIGINAL_SIZE;
 	rl_vm.effects = WP_EF_NOGUNBOB;
 	rl_vm.renderflags = RF_USEAXIS | RF_VIEWMODEL | RF_DEPTHHACK | RF_NOSHADOW;
 	rl_vm.alpha = rl_vm.scale = 1;
@@ -680,20 +683,11 @@ void(float seq) RL_ViewFrame =
 	if (st == RL_STYLE_ORIGINAL) { RL_ViewOriginal(t); return; }
 	lerp = (cvar("r_lerpmodels") != 0);
 	f = (t >= 0 && t < 0.6) ? 1 + t * 10 : 0;
-	if (st == RL_STYLE_QR)
-	{	// one md5anim of the same 7 poses at its 24 fps
-		rl_vm.frame = rl_vm.frame2 = 0;
-		rl_vm.lerpfrac = 0;
-		rl_vm.frame1time = rl_vm.frame2time = (lerp ? min(f, 6) : floor(f)) / 24;
-	}
-	else
-	{
-		rl_vm.frame = floor(f);
-		rl_vm.frame2 = (f >= 2) ? floor(f) - 1 : 0;
-		rl_vm.lerpfrac = (lerp && f >= 1) ? 1 - (f - floor(f)) : 0;
-		if (f < 1) rl_vm.frame2 = 0;
-		rl_vm.frame1time = rl_vm.frame2time = 0;
-	}
+	// Both have the same 7 poses, a frame each (rl_v_rock2.md5's `frames` splits the md5anim: P2698, was time in frame 0).
+	rl_vm.frame = floor(f);
+	rl_vm.frame2 = (f >= 2) ? floor(f) - 1 : 0;
+	rl_vm.lerpfrac = (lerp && f >= 1) ? 1 - (f - floor(f)) : 0;
+	rl_vm.frame1time = rl_vm.frame2time = 0;
 	// Share the walking phase, bounded surf speed, mirrored velocity and
 	// bob/sway controls with the other weapons. Keep Quake's viewsize lift.
 	WP_Motion(rl_vm);
@@ -709,7 +703,7 @@ void(float seq) RL_ViewFrame =
 };
 
 // Tests and screenshots (developer 1): `rl_demo missile [P Y]|boom|boomair|clear` holds a rocket (heading P Y) or a
-// blast 64-96 units ahead (boomair: a direct hit's, TF2's mid-air explosion).
+// blast 64-96 units ahead (boomair: a direct hit's, TF2's mid-air explosion); `orbit P Y` turns the third-person camera.
 void(string what) RL_Demo =
 {
 	local entity r, nx;
@@ -718,6 +712,7 @@ void(string what) RL_Demo =
 	for (r = findfloat(world, rl_kind, 3); r; r = findfloat(r, rl_kind, 3)) r.rl_net = 0;
 	if (what == "clear") return;
 	if (what == "look") { setproperty(VF_CL_VIEWANGLES, [stof(argv(2)), stof(argv(3)), 0]); return; }
+	if (what == "orbit") { qp_freecam = TRUE; qp_freeangles = [stof(argv(2)), stof(argv(3)), 0]; return; }     // thirdperson: the body from any side
 	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES));
 	if (what == "missile")

@@ -6,6 +6,14 @@
 - Your Huntsman on Vulkan: does the finish look as it does on OpenGL? Try the gloves and guns too.
 - An AMD or Intel card on Vulkan: do the skins show there?
 
+## P2698, P2699 — rocket launchers and Bomb Surf alone (client only; needs the matching engine)
+
+- Third person with each of the four launchers: walk, crouch, look up and down, fire. Are both hands on the handles? Does it look right on another player?
+- The Original in first person: is it small enough now, or still too big? (cl_rocket.qc RL_ORIGINAL_SIZE, 0.62)
+- Quake remaster in first person: does firing look like the remaster's own?
+- Quake and remaster explosions: sharp pixels. TF2's launchers: smooth.
+- Bomb Surf alone: let the bomb blow, press keys, click, restart. You must stay down until the next bomb. Alone that takes 3 seconds (the server's battle_warmko): is it long enough?
+
 ## P2697 — FSR 3.1 and FSR 4 (Vulkan)
 
 - Settings > Graphics: Renderer Vulkan, Anti-aliasing Off, Upscaler FSR 3.1, Render scale 0.67x, then 1x. Play a map you know at your normal frame rate. Are edges calmer than with FSR 1 without the picture feeling soft or late? Watch other players, the knife, falling snow and thin rails for trails.

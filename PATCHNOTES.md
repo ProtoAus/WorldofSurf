@@ -29,6 +29,19 @@
 - Ramp wear no longer flickers or loses whole patches as you look around, on OpenGL and Vulkan. It was worst far from the middle of a big map.
 - Portal gun portals no longer flicker into the wall or ramp they are on. Vulkan had it worst.
 
+### P2699 Bomb Surf: blown up means out
+- When the bomb blows you up you are out until the next round starts. The game no longer tells you to press a key to get up, and no key, restart or load brings the view back early.
+- You keep looking at your own body, and can turn the camera, when there is nobody left to watch. That is also so when you play alone.
+- The bat no longer hangs in the air, or in your hands, while you are out.
+- If Vulkan can't start on your PC and the game falls back to OpenGL, Bomb Surf no longer turns the screen black.
+
+### P2698 Rocket launchers: hands, animation, size and sharp pixels
+- Third person: the robot now holds all the launchers by their two handles. TF2's two rest on the right shoulder, Quake's is held like a rifle.
+- The Quake remaster's launcher now kicks back when you fire it in first person.
+- TF2's launchers and rocket are smooth again, instead of having the square pixels of the Quake ones.
+- The explosions of the Quake and Quake remaster launchers now have sharp pixels, like their launchers.
+- The Original is about a third smaller on the screen.
+
 ### P2697 AMD FSR 3.1 and FSR 4 on Vulkan
 - Settings, Graphics, Upscaler has FSR 3.1 on Vulkan, for NVIDIA, AMD and Intel cards. It builds each picture from several frames, so a lower Render scale keeps more detail than with FSR 1. Set Anti-aliasing to Off to use it.
 - At Render scale 1x FSR 3.1 is an anti-aliasing mode. Choose it for the picture, not for speed: it asks more of the graphics card than FSR 1 and usually lowers the frame rate a little. FSR 1 stays the default.
