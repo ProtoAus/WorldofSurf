@@ -21,6 +21,11 @@
 
 ## next
 
+### P2695 Steam Deck: Desktop Mode controls and keyboard
+- Started from Steam in Desktop Mode, the sticks, D-pad and buttons are now separate controls. Steam used to send its desktop keys instead, with the left stick and the D-pad both as arrow keys.
+- In Desktop Mode, Steam's keyboard no longer opens behind the game: while you type or bind a key the game leaves full screen, then goes back.
+- Started without Steam, Settings, Controller tells you to hold the Deck's Menu button, which switches the controls from keys to a controller.
+
 ## 0.2.10 2026-12-24
 
 ### P2693 NVIDIA Smooth Motion on Linux

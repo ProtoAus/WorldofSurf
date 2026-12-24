@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2695 — Steam Deck, second round (needs a Deck; tested here with simulated pads on KDE, without Steam itself)
+
+- First the version, top left of the main menu. Before 0.2.10 the Linux game reads no controller. A copy started from Steam does not update itself until updates are switched on (F2 in the menu).
+- Desktop Mode, started from Steam: is D-pad up something else than stick up? Bind D-pad up to Go to spawn in Settings, Controller.
+- Desktop Mode: press a text field, then Steam + X. Is the keyboard in front of the game, and is the game full screen again when you leave the field? The same while binding a key.
+- Game Mode: do the buttons work? If not, send ~/.local/share/Steam/logs/controller.txt and the game's console after `in_deviceids`.
+
 ## P2688 to P2692 — controllers and SteamOS (needs a Steam Deck, and any real pad on Linux; tested here with simulated pads and gamescope)
 
 - Game Mode: add the game to Steam (Desktop Mode, right-click WOS-Launcher or ftesurf.sh, Add to Steam), layout "Gamepad with Mouse Trackpad". Do sticks and buttons work, once each and not twice? Is the picture full screen and sharp?

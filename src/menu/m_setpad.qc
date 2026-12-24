@@ -62,7 +62,7 @@ void() MSet_Pad =
 			MSet_RagSet(cv, hit);
 			if (cv == "in_xinput") localcmd("in_restart\n");
 		}
-		label = pad_layout ? strcat(MSet_Opt("|Controller|Xbox|PlayStation|Nintendo|Controller", pad_layout), " buttons") : "Press a button on it";
+		label = pad_layout ? strcat(MSet_Opt("|Controller|Xbox|PlayStation|Nintendo|Controller", pad_layout), " buttons") : cvar("in_steamdesktop") ? "Hold the Deck's Menu button" : "Press a button on it";
 		if (mset_cw >= 330) sui_text([mset_cx + 150, cy + 8], SZ_LABEL, ui_fit_text(label, mset_cw - 160, SZ_LABEL), pad_layout ? SUI_THEME_GOOD : COL_DIM, 1, 0);
 	}
 	MSet_PadSpeed("joyyawsensitivity", "Turn speed", "Right stick, degrees a second", 1080);

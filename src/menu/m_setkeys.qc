@@ -101,7 +101,10 @@ float(float evtype, float scan, float ch) MSet_Input =
 		{	// a click cancels; any other key of the wrong kind says so
 			if (scan == K_MOUSE1) return TRUE;
 			mset_key_result = i;
-			KC_Say(pad ? "Buttons are in Settings, Controller" : "That is a key, not a button");
+			if (!pad && cvar("in_steamdesktop"))    // P2695: Steam's desktop layout: the stick and the D-pad are both the arrow keys
+				KC_Say("Hold the Deck's Menu button");
+			else
+				KC_Say(pad ? "Buttons are in Settings, Controller" : "That is a key, not a button");
 			return TRUE;
 		}
 		if (scan == K_MOUSE1 && !sui_is_hovered(MSet_KeyId(i, slot, FALSE))) return TRUE;
@@ -137,6 +140,8 @@ void(float i, float y, float pad) MSet_KeySlots =
 	local float s, n, count, first, w, x, waiting, kept, next;
 	local string id, k, text;
 
+	// P2695: an on-screen keyboard needs room to give us the key
+	if (mset_key_capture == i + 1 && !mset_key_pad && checkbuiltin(textfield_active)) textfield_active('0 0 0', '0 0 0');
 	count = 0;
 	for (s = 0; s < kc_cnt[i]; s = s + 1)
 		if (Pad_Name(Gfx_Field(kc_keys[i], s, " ")) == pad) count = count + 1;
