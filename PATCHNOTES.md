@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.8 2026-12-24
+
 ### P2682 Dust after switching to OpenGL
 
 - Switching from Vulkan to OpenGL during a game no longer turns a map's fine dust into big glowing green dots.
