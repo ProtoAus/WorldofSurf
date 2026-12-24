@@ -220,8 +220,14 @@ string(float row) Gfx_Inert =
 			if (row == 46 && latewarp_target() > 0) return "Adaptive pacing";
 		}
 	}
-	if ((row == 51 || row == 52 || row == 53) && Milk_Supported())
+	if (row >= 51 && row <= 54 && Milk_Supported())
 		return "Vulkan only";
+	if (row == 54)
+	{
+		local string smooth;
+		smooth = Gfx_DLSSStatus(row);
+		if (!strncmp(smooth, "Needs", 5) || !strncmp(smooth, "On by", 5)) return smooth;
+	}
 	if (row == 41 && !Milk_Supported())
 		return "OpenGL only";
 	if (row == 42 && !Milk_Supported())
@@ -564,7 +570,7 @@ void(vector pos, float tsz, float bh, float sc) Gfx_RendererRow =
 	Gfx_Chip("gfx_renderer_vk", pos, [tsz * 6, bh], tsz * 0.5, "Vulkan", tsz, pick == GFX_VK, live);
 	sui_tooltip_for("gfx_renderer_vk", "Vulkan (vid_renderer vk). Required for DLSS. Restart video to switch.", sc);
 	pos_x += 6.75 * tsz;
-	Gfx_Chip("gfx_vid_restart", pos, [tsz * 9, bh], tsz * 0.5, "Restart video", tsz, pending > 0 && pending != active, TRUE);
+	Gfx_Chip("gfx_vid_restart", pos, [tsz * 9, bh], tsz * 0.5, "Restart video", tsz, (pending > 0 && pending != active) || Gfx_SmoothPending(), TRUE);
 	sui_tooltip_for("gfx_vid_restart", GFX_RESTART_TIP, sc);
 	pos_x += 9.5 * tsz;
 	colour = SUI_THEME_MUTED;
@@ -788,6 +794,12 @@ void(vector scr) Gfx_Draw =
 		}
 		sui_text(at, [hint, hint], val, SUI_THEME_ACCENT, 1, 0);
 		sui_text(at + [0, hint * 1.5, 0], [hint, hint], "Try Overscan if the edges stretch during quick turns.", SUI_THEME_MUTED, 1, 0);
+		// P2693: Smooth Motion's restart, where the setting is (the renderer row's own button is on another tab).
+		if (Gfx_SmoothPending() && checkbuiltin(video_renderer))
+		{
+			Gfx_Chip("gfx_vid_restart", at + [0, hint * 3.4, 0], [tsz * 9, bh, 0], tsz * 0.5, "Restart video", tsz, TRUE, TRUE);
+			sui_tooltip_for("gfx_vid_restart", GFX_RESTART_TIP, sc);
+		}
 	}
 
 	// Footer: what * means, the cfg_save_auto trap, Reload map and Close.
@@ -958,8 +970,8 @@ float(float evtype, float scanx, float chary, float devid) Gfx_Input =
 				{
 					if (_hover_actions[0] == "gfx_renderer_gl") { video_renderer(GFX_GL); return TRUE; }
 					if (_hover_actions[0] == "gfx_renderer_vk") { video_renderer(GFX_VK); return TRUE; }
-					if (_hover_actions[0] == "gfx_vid_restart") { video_renderer(GFX_RESTART); return TRUE; }
 				}
+				if (_hover_actions[0] == "gfx_vid_restart") { video_renderer(GFX_RESTART); return TRUE; }
 				if (Gfx_LateWarpPress(_hover_actions[0])) return TRUE;
 				// P2465: the first press arms Reset all, a second within 3 s applies it.
 				if (_hover_actions[0] == "gfx_reset" && gfx_resetdiff)

@@ -25,7 +25,7 @@ string(float active, float pending) Gfx_RendererHint =
 #define GFX_LW_TAB   6
 #define GFX_LW_FIRST 44
 #define GFX_LW_LAST  49
-#define GFX_ROWS     53         // highest row index; append to keep `gfx_menu cycle N` stable
+#define GFX_ROWS     54         // highest row index; append to keep `gfx_menu cycle N` stable
 
 /*
   ONE LINE PER SETTING.
@@ -93,15 +93,23 @@ string(float active, float pending) Gfx_RendererHint =
 */
 vector(float row) Gfx_LabelColour =
 {
-	if (row == 51 || row == 52 || row == 53) return '0.55 0.91 0.31'; // NVIDIA
+	if (row >= 51 && row <= 54) return '0.55 0.91 0.31'; // NVIDIA
 	if (row == 43) return '1 0.42 0.42'; // AMD
 	return SUI_THEME_TEXT;
+};
+
+// P2693: NVIDIA Smooth Motion. Only a Linux engine has it (Windows: the NVIDIA app), and a change waits for a video restart.
+float() Gfx_SmoothHere = { return cvar_type("vk_smooth_motion_status") & 32; };         // CVAR_TYPEFLAG_READONLY
+float() Gfx_SmoothPending =
+{
+	return Gfx_SmoothHere() && !strncmp(cvar_string("vk_smooth_motion_status"), "Restart", 7);
 };
 
 // Only the renderer knows whether the requested mode actually started.
 string(float row) Gfx_DLSSStatus =
 {
 	local string cv;
+	if (row == 54) return Gfx_SmoothHere() ? cvar_string("vk_smooth_motion_status") : "";
 	if (row == 51) cv = "vk_dlss_status";
 	else if (row == 53) cv = "vk_dlss_nr_status";
 	else return "";
@@ -381,6 +389,7 @@ string(float row) Gfx_Def =
 	if (row == 51) return "vk_dlss|DLSS SR|0 2 1 3 4 5|Off;DLAA;Quality;Balanced;Performance;Ultra||NVIDIA Super Resolution upscales. DLAA smooths edges at full size. Needs RTX, Vulkan and MSAA off. Put the companion and SR runtime in dlss next to the game executable. Restart the game.";
 	if (row == 53) return "vk_dlss_nr|DLSS 5 NR|0 1 2 3|Off;Subtle;Medium;Full||NVIDIA Neural Rendering, with or without SR. Needs Windows Vulkan, compatible RTX and Anti-aliasing Off. Put fte-ngx-sr.dll (companion) and nvngx_dlssnr.dll (NR runtime) in dlss next to the game executable. Restart the game.";
 	if (row == 52) return "vk_reflex|NVIDIA Reflex|0 1 2|Off;On;On + Boost||Holds each frame back until the graphics card is ready for it, so your mouse is read later. Vulkan on NVIDIA cards. Boost also keeps the card's clock up.";
+	if (row == 54) return "vk_smooth_motion|Smooth Motion|0 1|Off;On||NVIDIA frame generation: your card shows a generated frame between every two real ones, so motion looks smoother. It adds a little input lag, and the fps counter still shows the real frames. Vulkan with an RTX 40 series card or newer.";
 	if (row == 45)
 	{
 		local float cap;
@@ -529,7 +538,7 @@ float() Gfx_Cheats =
 string(float tab) Gfx_TabRows =
 {
 	if (tab == 0) return "31 43 51 53 32 33 16 37 50 41 34 35";
-	if (tab == GFX_LW_TAB) return "44 49 45 46 47 48 52";
+	if (tab == GFX_LW_TAB) return Gfx_SmoothHere() ? "44 49 45 46 47 48 52 54" : "44 49 45 46 47 48 52";
 	if (tab == 1) return "1 2 3 5 6";
 	if (tab == 2) return "8 9 7 10";
 	if (tab == 3) return "11 27 29 28 36 15";

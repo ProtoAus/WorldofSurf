@@ -21,6 +21,10 @@
 
 ## next
 
+### P2693 NVIDIA Smooth Motion on Linux
+- Settings, Graphics has Smooth Motion: on an RTX 40 or newer with Vulkan, the driver shows a generated frame between every two real ones. Off by default, as it adds a little input lag. Windows has the same switch in the NVIDIA app.
+- Linux, RTX 50: the DLSS setup guide has one command that sets up the Windows game under Proton for DLSS 5 Neural Rendering. Experimental.
+
 ### P2692 Controller rumble
 - Controllers rumble on ramps, stronger the faster you go, and buzz lightly when you turn too sharply in an air strafe.
 - Settings, Controller, Rumble sets the strength or turns it off. It works with the surf sounds muted too.

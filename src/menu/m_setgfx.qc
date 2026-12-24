@@ -17,8 +17,13 @@ string(float row, string cv, float flags) MSet_GfxLock =
 		if (!Gfx_LateWarpRuns()) return "OpenGL only";
 	}
 	else if (flags & MSET_GFX_PRIVATE) return "Locked";
-	if (row == 51 || row == 52 || row == 53)
+	if (row >= 51 && row <= 54)
 	if (Milk_Supported()) return "Vulkan only";
+	if (row == 54)
+	{
+		cv = Gfx_DLSSStatus(row);
+		if (!strncmp(cv, "Needs", 5) || !strncmp(cv, "On by", 5)) return cv;
+	}
 	if (row == 40 || row == 41 || row == 42)
 	if (!Milk_Supported()) return "OpenGL only";
 	return "";
@@ -41,7 +46,7 @@ string(float row) MSet_GfxHint =
 		if (mode <= 0 || mode >= 1) return "Needs scale below 1x";
 	}
 	if (row == 50 && !MSet_RagValue("r_postprocess", 1)) return "Needs Post-process";
-	if (row == 51 || row == 53)
+	if (row == 51 || row == 53 || row == 54)
 	{
 		return Gfx_DLSSStatus(row);
 	}
@@ -205,13 +210,14 @@ void() MSet_DLSSFiles =
 
 // P2597 (Lex 22 Dec): the rows that move frame rate or image quality most, then the rest behind
 // More settings. Gfx_Def row numbers, plus the local movie preset.
-#define MSET_GFX_MAIN "31 43 32 51 53 files 33 ray 44 52 1 2 38 16 8 37 50 41"
+#define MSET_GFX_MAIN "31 43 32 51 53 files 33 ray 44 52 54 1 2 38 16 8 37 50 41"
 #define MSET_GFX_MORE "11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
 
 void(float row, string extra) MSet_GfxRow =
 {
 	local float flags, cy, cur, hit, reload, lw;
 	local string def, cv, label, hint, aliases, names, vals, id, lock, why, value;
+	if (row == 54 && !Gfx_SmoothHere()) return;
 	def = Gfx_Def(row);
 	cv = Gfx_Field(def, 0, "|");
 	label = Gfx_Field(def, 1, "|");
@@ -236,6 +242,7 @@ void(float row, string extra) MSet_GfxRow =
 		else if (!strcmp(why, "Update fte-ngx-sr.dll for NR")) why = "Update companion: see Setup guide";
 		else if (!strcmp(why, "Missing nvngx_dlss.dll")) why = "Missing SR runtime: Get DLSS files";
 		else if (!strcmp(why, "Missing nvngx_dlssnr.dll")) why = "Missing NR runtime: Get DLSS files";
+		else if (!strcmp(why, "Needs Windows Vulkan")) why = "Linux: through Proton, see Setup guide";
 		if (row == 53)
 		{
 			value = Gfx_DLSSCompareHint();
@@ -249,12 +256,13 @@ void(float row, string extra) MSet_GfxRow =
 	if (row == 51 || row == 53) aliases = strcat(aliases, " ", why);
 	if (row == 53) aliases = strcat(aliases, " compare dlss nr hold +dlss_compare key bindings");
 	if (row == 52) aliases = strcat(aliases, " latency input lag low");
+	if (row == 54) aliases = strcat(aliases, " nvidia frame generation framegen frame gen fg interpolation smoother");
 	if (row == 31) aliases = strcat(aliases, " resolution supersampling");
 	if (row == 1 || row == 2) aliases = strcat(aliases, " refraction reflection");
 	if (reload) aliases = strcat(aliases, " reload restart");
 	// Keep installation instructions searchable and in the tooltip. The short live status fits the row.
 	if (row == GFX_LW_FIRST) why = "Reduces input lag";
-	else if (why == "" || (row != 51 && row != 53)) why = hint;
+	else if (why == "" || (row != 51 && row != 53 && row != 54)) why = hint;
 	if (!MSet_Match(label, (row == GFX_LW_FIRST) ? why : hint, aliases)) return;
 	cy = MSet_ColouredRow(label, why, Gfx_LabelColour(row));
 	if (cy < 0) return;
@@ -269,8 +277,15 @@ void(float row, string extra) MSet_GfxRow =
 	}
 	vals = Gfx_Field(def, 2, "|");
 	cur = Gfx_Nearest(vals, MSet_RagValue(cv, 1));
+	// P2693: the restart it waits for is one press away, on the same row.
+	if (row == 54 && Gfx_SmoothPending() && checkbuiltin(video_renderer)) names = strcat(names, ";Restart video");
 	hit = MSet_Seg(id, cy, strreplace(";", "|", names), cur);
 	if (hit < 0) return;
+	if (row == 54 && hit == 2)
+	{
+		video_renderer(GFX_RESTART);
+		return;
+	}
 	value = Gfx_Field(vals, hit, " ");
 	if (value == "") return;
 	if (lw) latewarp_option(row - GFX_LW_FIRST, stof(value));
