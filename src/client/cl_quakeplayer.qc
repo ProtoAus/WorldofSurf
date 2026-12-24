@@ -1289,6 +1289,15 @@ void(float failed, float batted) QP_StartDoll =
 	}
 };
 
+// P2699 (Lex: "no, you're supposed to be out"): knocked out of Battle or Bomb Surf there is no getting up; the crash
+// camera holds until the respawn. The bomb's launch can come before the knockout's *bko.
+float() QP_Out =
+{
+	if (!btl_on) return FALSE;
+	if (Battle_OutOf(player_localnum)) return TRUE;
+	return (btl_bomb && qp_doll && qp_doll.qr_batted && !qp_doll.qp_sawko);
+};
+
 void() Joke_CutCrash;
 void() QP_CutCrash =
 {
@@ -1297,6 +1306,9 @@ void() QP_CutCrash =
 	QP_FreeDoll("camera dismissed", TRUE);
 	Joke_CutCrash();
 };
+
+// A key's cut (skip, firstperson, restart, a load): not while out.
+void() QP_KeyCut = { if (!QP_Out()) QP_CutCrash(); };
 
 float(float a) QP_SignedAngle = { return a - 360 * floor((a + 180) / 360); };
 
@@ -1310,7 +1322,7 @@ float(float dx, float dy) QP_OrbitMouse =
 {
 	local float sens;
 	if (!qp_camready || !qp_doll || cvar("cl_surf_camera") == 2) return FALSE;
-	if (cltime >= qp_dolluntil && !cvar("hud_crash_hold")) return FALSE;   // P2322: held, the mouse still orbits
+	if (cltime >= qp_dolluntil && !cvar("hud_crash_hold") && !QP_Out()) return FALSE;   // P2322: held, the mouse still orbits
 	sens = cvar("sensitivity");
 	QP_Orbit(-dx * cvar("m_yaw") * sens, dy * cvar("m_pitch") * sens);
 	return TRUE; // orbit only; don't turn the live player with this mouse motion
@@ -1636,6 +1648,7 @@ void() QP_SelfItems =
 	local vector kit;
 	if (qp_house) return;
 	if (!qp_mi || !qp_self || qp_doll || !hud_external_view || qp_self.rm_tail || rec_gh_on) return;
+	if (btl_on && (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum))) return;     // P2699: no body, no items
 	kit = Inv_Public(player_localnum);
 	QP_ItemsKit(qp_self, kit, 0, FALSE, !Hats_Off(player_localnum) && !Xmas_HatOn(player_localnum));
 	if (!kit_y) return;
@@ -2106,19 +2119,19 @@ void(float liveview) QP_SelfFrame =
 	{
 		// The launch can precede reliable *bko. Once seen, release even a held
 		// camera on respawn, not on the next keypress of the new life.
-		if (qp_doll.qr_batted && btl_bomb && Battle_OutOf(player_localnum)) qp_doll.qp_sawko = TRUE;
+		if (qp_doll.qr_batted && btl_on && Battle_OutOf(player_localnum)) qp_doll.qp_sawko = TRUE;
 		if (!liveview || !chase || !cvar("cl_ragdoll_enabled") || intermission ||
 		    (qp_doll.qp_sawko && !Battle_OutOf(player_localnum)) ||
 		    (qp_doll.qr_batted && (!cvar("cl_ragdoll_remote_crashes") || getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING)) ||
 		    (qp_doll.qp_failed ? cvar("cl_ragdoll_fail") < 1 : (qp_doll.qr_batted ? !QP_LaunchWanted() : !QP_CrashWanted())))
 			QP_FreeDoll("view exit", TRUE);
-		else if (cltime >= qp_dolluntil && (!cvar("hud_crash_hold") || (qp_doll.qr_batted && (!qp_camready || (btl_bomb && !qp_doll.qp_sawko)))))
+		else if (cltime >= qp_dolluntil && !(qp_doll.qp_sawko && qp_camready) && (!cvar("hud_crash_hold") || (qp_doll.qr_batted && (!qp_camready || (btl_bomb && !qp_doll.qp_sawko)))))
 			QP_FreeDoll("joke complete", TRUE);   // Never hold a blocked cut the player cannot dismiss.
 	}
 	if ((qp_doll || qp_wallat) && qp_saveseq != SaveEvent_Seq())
 	{
 		qp_saveseq = SaveEvent_Seq();
-		if (FS_SlopOp(SaveEvent_Slop()) == SLOP_LOADED) QP_CutCrash();
+		if (FS_SlopOp(SaveEvent_Slop()) == SLOP_LOADED) QP_KeyCut();
 	}
 	wev = getstatf(STAT_QP_SHOT);
 	if (!liveview || !qp_self || intermission)
@@ -2150,7 +2163,11 @@ void(float liveview) QP_SelfFrame =
 	// where their body was (a spawn above the floor, mid-air): they have no body to show
 	// Lex 23 Dec: knocked out with nobody to watch (alone in Bomb Surf's warm-up), your own crash ragdoll and its camera
 	// still play (they had no spectator camera to take over, so the view stayed first person)
-	if (btl_on) if (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum)) if (Spec_Active() || (!qp_wallat && !qp_doll)) return;
+	if (btl_on) if (!Battle_TeamOf(player_localnum) || Battle_OutOf(player_localnum)) if (Spec_Active() || (!qp_wallat && !qp_doll))
+	{
+		qp_self.rm_held = 0;        // P2699: nor a bat
+		return;
+	}
 	ang = getproperty(VF_CL_VIEWANGLES);
 	duck = getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED;
 	feet = QP_Feet(pmove_org, duck);

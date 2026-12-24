@@ -507,6 +507,7 @@ void(float scanx) Joke_SkipKey =
 {
 	local float since;
 	if (!cvar("hud_crash_skip") && !cvar("hud_crash_hold")) return;   // P2322: a held camera always leaves on a key
+	if (QP_Out()) return;       // P2699
 	if (qp_doll && qp_camready) since = cltime - qp_dollborn;
 	else if (jk_c_kind && cltime - jk_c_t0 < (jk_c_kind == 2 ? JK_DIED_T : JK_WASTED_T)) since = cltime - jk_c_t0;
 	else return;
@@ -654,7 +655,7 @@ void(vector scr) Joke_Draw =
 		Joke_DrawGhey(scr);
 		Font_Reset();
 	}
-	if (!qp_camready || !qp_doll.qr_batted || cltime - qp_dollborn < JK_SKIP_GRACE) return;
+	if (!qp_camready || !qp_doll.qr_batted || cltime - qp_dollborn < JK_SKIP_GRACE || QP_Out()) return;
 	if (!cvar("hud_crash_hold") && !cvar("hud_crash_skip")) return;
 	hint = "Press any key to get up";
 	Font_Set(ui_font_ui);

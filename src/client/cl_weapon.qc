@@ -1930,7 +1930,7 @@ void() WP_Frame =
 	legacy = WP_LegacyGun(w);
 	if (w == FS_WEAPON_USP || w == FS_WEAPON_GLOCK) wp_lastpistol = w;
 	if ((!Stick_IsWeapon(w) && !strcmp(mdl, "")) || (!PG_IsWeapon(w) && VM_Cvar("cl_viewweapon") <= 0) ||
-	    (!VM_IsMirroring() && (!LT_StatsAreMine() || getstatf(STAT_FS_SPEC))) ||
+	    (!VM_IsMirroring() && (!LT_StatsAreMine() || getstatf(STAT_FS_SPEC) || (btl_on && Battle_OutOf(player_localnum)))) ||     // P2699: out, no bat
 	    rec_gh_on || rec_wt_on || rw_on)
 	{
 		wp_weapon = wp_portalholster = 0;

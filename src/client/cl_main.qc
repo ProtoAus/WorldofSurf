@@ -3033,7 +3033,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (HB_ConsoleCommand(cmdargc)) return TRUE;        // P2495
 	if (RampWear_Command(cmdargc)) return TRUE;
 	if (Joke_Command(cmdargc)) return TRUE;
-	if (!strcmp(argv(0), "firstperson")) { qp_freecam = FALSE; QP_CutCrash(); return TRUE; }
+	if (!strcmp(argv(0), "firstperson")) { qp_freecam = FALSE; QP_KeyCut(); return TRUE; }
 	if (!strcmp(argv(0), "freecam"))
 	{
 		if (!checkbuiltin(cmdlevel_local)) return TRUE;
@@ -3055,7 +3055,7 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (GA_Command()) return TRUE;
 	if (argv(0) == "surfsfx_info") { SurfSfx_Info(); return TRUE; }
 	if (!strcmp(argv(0), "reset") || !strcmp(argv(0), "restart") || !strcmp(argv(0), "sl_load"))
-		QP_CutCrash();
+		QP_KeyCut();
 	if (!strcmp(argv(0), "noclip_step"))
 	{
 		if (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NOCLIP)

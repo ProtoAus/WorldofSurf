@@ -405,7 +405,7 @@ float(float op, vector org, vector vel, vector ang, float duck) WarpOp_Queue =
 	wop_slot = i;
 	if (op == WOP_RESET || op == WOP_SPAWN || op == WOP_LOAD || op == WOP_LOADNOW ||
 	    (op >= WOP_NEXT && op <= WOP_TOP))
-		QP_CutCrash();
+		QP_KeyCut();
 	return TRUE;
 };
 

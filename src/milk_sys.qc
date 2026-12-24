@@ -135,6 +135,9 @@ float() Milk_Supported =
 #endif
 	// As Emit_RunningVk: --vulkan can leave vid_renderer at the OpenGL default.
 	if (checkextension("FTESURF_VK_SNOW2")) { milk_supported = FALSE; return FALSE; }
+	// P2699: nor is it OpenGL's when Vulkan would not start and the engine fell back: vid_renderer still says vk, and Bomb
+	// Surf's aura then covered the view with its mask. PORTAL_SHARE_OWN only dates the engine: newer than VK_SNOW2.
+	if (checkextension("FTESURF_PORTAL_SHARE_OWN") && checkextension("FTESURF_RENDERTARGETS_2D")) { milk_supported = TRUE; return TRUE; }
 	r = strtolower(cvar_string("vid_renderer"));
 	milk_supported = (r == "" || substring(r, 0, 2) == "gl" || substring(r, 0, 6) == "opengl");
 	return milk_supported;

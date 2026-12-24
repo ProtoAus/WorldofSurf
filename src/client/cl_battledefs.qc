@@ -136,6 +136,7 @@ float(float s) Battle_OutOf = { if (!Battle_Slot(s)) return 0; return btl_slout[
 float() Battle_AnyoneToWatch =
 {
 	local float i;
+	if (serverkeyfloat("fs_spec") != 1) return FALSE;     // P2699: no spectating here (a local game with bots)
 	for (i = 0; i < QP_NET_SLOTS; i += 1)
 		if (i != player_localnum) if (btl_slon[i]) if (btl_slteam[i]) if (!btl_slout[i]) return TRUE;
 	return FALSE;
