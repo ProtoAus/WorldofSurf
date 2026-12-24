@@ -127,13 +127,13 @@ class CopyTests(unittest.TestCase):
         # P2558: the buttons install the standalone launcher. The signed feed's
         # launchers stay available as separate links with their original names.
         self.assertIn('Old launcher:', page.words)
-        standalone = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.10'
+        standalone = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11'
         for platform, suffix, ext in (('', '.exe', '.exe'), ('LINUX_', '-linux-x86_64', '')):
             with self.subTest(platform=platform or 'WINDOWS'):
                 buttons = [attrs for tag, attrs in page.attrs
                            if tag == 'a' and attrs.get('href') == standalone + suffix]
                 self.assertEqual(len(buttons), 1)
-                self.assertEqual(buttons[0]['download'], 'WOS-Launcher-0.1.10' + ext)
+                self.assertEqual(buttons[0]['download'], 'WOS-Launcher-0.1.11' + ext)
                 self.assertRegex(buttons[0]['title'], r'SHA-256: [0-9a-fA-F]{64}$')
                 self.assertIn('btn', buttons[0].get('class', '').split())
                 old = [attrs for tag, attrs in page.attrs

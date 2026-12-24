@@ -61,17 +61,17 @@
         <h1 class="hero-brand"><img src="worldofsurf-wordmark.svg" width="720" height="320" alt="World of Surf"><span
           class="beta" title="@@VERSION@@ &middot; @@DATE@@ &middot; QuakeC build @@QCBUILD@@ &middot; engine patch @@ENGINEPATCH@@"><span>B</span><span>E</span><span>T</span><span>A</span></span></h1>
         <!-- The launcher installs the game into its own folder (or one the player picks) and updates it.
-             P2558: the buttons are WOS-Launcher 0.1.10 until a release names it in the signed feed's
+             P2558: the buttons are WOS-Launcher 0.1.11 until a release names it in the signed feed's
              "launcher" entry (then give the buttons the release's launcher tokens again and drop
-             "Old launcher"). R2 saves 0.1.10 as WOS-Launcher-0.1.10(.exe): the engine refreshes a
-             WOS-Launcher(.exe) whose bytes differ from the feed's; 0.1.10 puts that name, which the engine's
+             "Old launcher"). R2 saves 0.1.11 as WOS-Launcher-0.1.11(.exe): the engine refreshes a
+             WOS-Launcher(.exe) whose bytes differ from the feed's; 0.1.11 puts that name, which the engine's
              update handoff runs (qkupdate.c QKU_Restart_f), in the install itself. The release's launchers
              keep R2's WOS-Launcher(.exe) name. `download` alone is ignored cross-origin. -->
         <div class="cta">
-          <a class="btn" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.10.exe" download="WOS-Launcher-0.1.10.exe" title="Installs and updates World of Surf &middot; launcher 0.1.10 &middot; SHA-256: 80af1f7dff7fad0558021ccdfdff601bf228edd04d8996cb34801c5982ea9c04">Download for Windows
+          <a class="btn" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11.exe" download="WOS-Launcher-0.1.11.exe" title="Installs and updates World of Surf &middot; NVIDIA setup not tested on Windows yet &middot; launcher 0.1.11 &middot; SHA-256: b7d112cbf234a1010246cfb012cf2e328ae2f27d80d52f22ecad23f3765878f0">Download for Windows
             <small>x64 &middot; launcher</small></a>
           <!--LINUX-BEGIN-->
-          <a class="btn alt" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.10-linux-x86_64" download="WOS-Launcher-0.1.10" title="Tested in WSL only &middot; glibc 2.30+ &middot; launcher 0.1.10 &middot; SHA-256: f2007389206fac8a75c38a7d674a399ddeb9fdec3e816314d41aad4f80afb24a">Download for Linux
+          <a class="btn alt" href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11-linux-x86_64" download="WOS-Launcher-0.1.11" title="glibc 2.30+ &middot; launcher 0.1.11 &middot; SHA-256: ce1f88380a61b21956da04d10ebbe8c0cfd19db0d41e359e12fcc89eb8c1b866">Download for Linux
             <small>x86_64 &middot; launcher &middot; beta, unranked</small></a>
           <!--LINUX-END-->
         </div>
@@ -88,10 +88,10 @@
           <!--LINUX-END-->
         </p>
         <p class="launch-note"><strong class="nvidia">Optional NVIDIA RTX enhancements</strong><br>
-          DLSS Super Resolution and DLAA on Vulkan<br>
-          <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#guided-setup-windows-x64">Windows setup</a>
+          DLSS Super Resolution and DLAA on Vulkan: press D on the launcher&rsquo;s Play screen<br>
+          By hand: <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#guided-setup-windows-x64">Windows</a>
           <!--LINUX-BEGIN-->
-          &middot; <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#native-linux-setup">Linux setup</a>
+          &middot; <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#native-linux-setup">Linux</a>
           <!--LINUX-END-->
         </p>
         <p class="launch-note"><a href="zones.html">Download surf &amp; bhop map zones</a> by tier for World of Surf and Shavit timers, or <a href="https://github.com/ProtoAus/world-of-surf-zones/releases/latest/download/world-of-surf-zones.7z">get the full 7z</a>.</p>
