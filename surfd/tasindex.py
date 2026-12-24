@@ -235,7 +235,9 @@ def plays_as_checked(data):
             return False
         if sample:
             out = next(poses, [])
-            if len(out) < SAMPLE_COLS or out[1:11] != line.split()[1:11]:
+            # Require the checked position and velocity in order. Angles,
+            # flags and buttons are display fields; placeholders become zero.
+            if len(out) < SAMPLE_COLS or out[1:7] != line.split()[1:7]:
                 return False
     return next(poses, None) is None
 

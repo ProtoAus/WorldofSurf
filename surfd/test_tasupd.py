@@ -394,6 +394,22 @@ class Service(unittest.TestCase):
         stored = list((self.store.parent / 'recs').rglob('*.rec'))
         self.assertEqual([p.read_bytes() for p in stored], [body])
 
+    def test_download_keeps_bot_poses_with_placeholder_moves(self):
+        c, _ = self.sign_in(ALICE)
+        raw = b''.join(b' '.join(line.split()[:13]) + b' -\n'
+                       if line[:1].isdigit() or line.startswith(b'-') else line
+                       for line in rec().splitlines(True))
+        uploaded = self.upload(c, raw).get_json()
+        self.assertEqual(uploaded['state'], 'shown', uploaded)
+        with self.app.test_client().get('/tasup/run/%d.rec' % uploaded['id']) as resp:
+            self.assertEqual(resp.status_code, 200)
+            display = resp.get_data()
+        def poses(data):
+            return [s.split() for s in data.splitlines() if s[:1].isdigit() or s.startswith(b'-')]
+        self.assertEqual(len(poses(display)), len(fx.simulate()[0]))
+        self.assertEqual([p[:7] for p in poses(display)], [p[:7] for p in poses(raw)])
+        self.assertTrue(all(p[13] == b'0' for p in poses(display)))
+
     def test_download_accepts_extra_columns_without_publishing_them(self):
         c, _ = self.sign_in(ALICE)
         original = rec()

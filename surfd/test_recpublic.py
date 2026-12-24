@@ -162,8 +162,15 @@ def main():
         gap = fh.read()
     check("the graph fixture keeps its retry break, not the extra field",
           recpublic.public_bytes(gap, True), gap.replace(b"retry 5 1", b"retry 5").replace(b'begin\n', b'moves keys\nbegin\n'))
-    check("preserve valid pose, finish and retry prefixes, not arbitrary suffixes", recpublic.public_bytes(bad, True),
-          b"moves keys\nbegin\n" + pose.replace(b"450 -2e2 -0.0", b"1 -1 0") + b"\nend 1\nretry 2\n")
+    check("preserve valid poses and finish; neutralize non-finite moves and omit suffixes",
+          recpublic.public_bytes(bad, True), b"moves keys\nbegin\n"
+          + pose.replace(b"450 -2e2 -0.0", b"1 -1 0") + b"\n"
+          + (pose.replace(b"450 -2e2 -0.0", b"0 -1 0") + b"\n") * 2 + b"end 1\nretry 2\n")
+    for field in range(7):
+        broken = pose.split()
+        broken[field] = b'nan'
+        check('invalid time/position/velocity rejected at column %d' % field,
+              recpublic.public_bytes(b'begin\n' + b' '.join(broken) + b'\n', True), b'moves keys\nbegin\n')
     hd = {"tickrate": "0.01", "leg": "0"}
     check("head_value: flags masked, plat/prof/inprof left out, own sampled clock counted, an import's or a stage"
           " slice's kept, movetickrate 0 as the tickrate",

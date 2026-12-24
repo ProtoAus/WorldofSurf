@@ -10,7 +10,7 @@ import re
 import struct
 import tempfile
 
-VERSION = "7"           # part of /api/replay's ETag: a filter change is a new copy
+VERSION = "8"           # part of /api/replay's ETag: a filter change is a new copy
 PREFIX = 4096           # native line limit including LF; drain longer records without emitting any part
 CHUNK = 65536           # bytes /api/replay writes at a time
 
@@ -130,12 +130,15 @@ def _display_record(words):
     if key[:1] in b"-0123456789":
         # WT_C_MOVE is 11..13, followed by the v4 contact normal. Never pass an
         # unrecognised suffix through as part of a pose.
-        # tasindex.plays_as_checked checks the first 14 columns. A complete
-        # normal is optional. Neither an extra column nor a future field may
-        # remove a valid pose or leak the suffix into a spectator download.
+        # tasplaus checks time, position and velocity in a 14+ column row.
+        # A bot may put placeholders in the remaining display fields. Keep
+        # the checked pose, never the nonnumeric token or an unknown suffix.
         if len(words) >= 14:
+            if not all(map(_number, words[:7])):
+                return None
             words = words[:17] if len(words) >= 17 and all(map(_number, words[14:17])) else words[:14]
-        if len(words) not in (10, 11, 14, 17) or not all(map(_number, words)):
+            words[7:14] = [v if _number(v) else b'0' for v in words[7:14]]
+        elif len(words) not in (10, 11) or not all(map(_number, words)):
             return None
         for i, move in enumerate(words[11:14], 11):
             v = float(move)
@@ -226,7 +229,9 @@ def _body(text, words, end):
         return end
     if words[0] == b'takeover' and len(words) >= 3 and _number(words[1]):
         return text + end
-    if text.startswith(words[0]):
+    # Watch_Scan tokenizes events (including indented finishes), but
+    # recognizes a pose by the very first byte. Never promote a skipped pose.
+    if words[0][:1] not in b'-0123456789' or text.startswith(words[0]):
         line = _display_record(words)
         if line is not None:
             return line + end

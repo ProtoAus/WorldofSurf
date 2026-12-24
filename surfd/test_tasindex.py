@@ -551,6 +551,27 @@ class TasIndex(unittest.TestCase):
         with patch.object(T.recpublic, 'pieces', return_value=iter(R.public_bytes(raw, True).splitlines(True)[:-1])):
             self.assertFalse(T.plays_as_checked(raw))
 
+    def test_indexed_bot_placeholders_preserve_the_checked_line(self):
+        hdr = self.rec('surf_x', 321).split(b'begin\n')[0] + b'begin\n'
+        pose = b'1.01 2 3 4 5 6 7'
+        raw = hdr + pose + b' - 87.5 1 na 300 -20 -\n\tend 321 1.0 0 0\n'
+        self.upload(LEX, 'surf_x', 0, 321, body=raw)
+        self.sync()
+        rep = self.row(LEX, 'surf_x')['replay_id']
+        self.assertEqual(self.fetch(rep), (200, hdr + pose + b' 0 87.5 1 0 1 -1 0\nend 321 1 0 0\n'))
+        self.assertEqual(self.tasreps()[0][-1], hashlib.sha256(raw).hexdigest())
+        self.assertFalse(T.plays_as_checked(raw.replace(b' 6 7 ', b' 6 - ')))
+
+    def test_indented_events_are_not_indented_samples(self):
+        rec = self.rec('surf_x', 321)
+        for indent in (b'  ', b'\t'):
+            raw = rec + indent + b'cp 1 3\n' + indent + b'end 321 1.0 0 0\n'
+            self.assertTrue(T.plays_as_checked(raw))
+            self.assertEqual(R.public_bytes(raw, True).splitlines()[-2:], [b'cp 1 3', b'end 321 1 0 0'])
+            skipped = rec + indent + rec.splitlines()[-1] + b'\n'
+            self.assertFalse(T.plays_as_checked(skipped))
+            self.assertEqual(R.public_bytes(skipped, True), R.public_bytes(rec, True))
+
     def test_projected_upload_keeps_accepted_pose_prefixes(self):
         for n in (15, 16, 18):
             raw = self.rec('surf_x', 321, ' 7' * (n-14)).replace(b'begin\n', b'begin suffix\n')
