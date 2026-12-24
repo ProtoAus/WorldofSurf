@@ -21,6 +21,10 @@
 
 ## next
 
+### P2678 Finer Christmas snow
+
+- Snow underfoot has finer grains and little ridges, including the deep snow you can leave tracks in. The detail fades more gradually as you look across the floor in OpenGL and Vulkan.
+
 ### P2677 Cleaner game folders
 
 - New installs group voice icons with the other icons and omit two helper configs. You can still select the mounted Quake avatar in Settings and play KSF replays. Your own configs are untouched.
