@@ -201,6 +201,13 @@ def main():
                                  b'momdemo private\nmomquality 1 2 suffix\ndemodata 0\nbegin\nend 42 1.0 0.0 0 secret\n', True),
           b'foreign ksf\nksfdemo 2 93 615 FW\nksfground 0\nmomdemo 1\nmomquality 1 2\ndemodata 0\n'
           b'moves keys\nbegin\nend 42 1 0 0\n')
+    # A TAS upload may name any source; what follows the name (a hash, an account id) stays private.
+    check('an import from any other game keeps its label, never the rest of the line',
+          [recpublic.public_bytes(b'foreign ' + rest + b'\nbegin\n', True) for rest in
+           (b'othergame', b'othergame 0123abcd 76561198000000001', b'momentum 0123abcd 0 0', b'bad\xffname x',
+            b'n' * 129 + b' x', b'')],
+          [b'foreign othergame\nmoves keys\nbegin\n', b'foreign othergame\nmoves keys\nbegin\n',
+           b'foreign momentum\nmoves keys\nbegin\n'] + [b'moves keys\nbegin\n'] * 3)
     hdr = b'FTESURF-REC 14\ntickrate 0.015\nflags 4194304\nmoves recorded\nbegin\n'
     def row(t, c):
         return (b'board %s 1 0 0 1 100 10 0\n%s 1 2 3 4 5 6 7 8 0 0 300 -50 0\nin 0 2 %s 0 0 0 0 0 0 4 0\n'

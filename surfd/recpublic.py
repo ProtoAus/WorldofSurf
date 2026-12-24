@@ -83,7 +83,7 @@ def _display_header(text, words, end, ctx):
         # A client can match its own staged camera file without disclosing
         # its name. Not a path, receipt, credential or proof of ownership.
         return b'viewkey ' + hashlib.sha256(b'WOS-view-v1:' + words[1]).hexdigest().encode() + end
-    if key == b'foreign' and len(words) >= 2 and words[1] in (b'ksf', b'momentum', b'mom'):
+    if key == b'foreign' and len(words) >= 2 and _WORD.fullmatch(words[1]):    # the source's name only
         return b'foreign ' + words[1] + end
     if key == b'momdemo':
         return b'momdemo 1' + end
