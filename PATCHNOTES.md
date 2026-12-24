@@ -21,6 +21,10 @@
 
 ## next
 
+### P2704 Portal gun crosshair
+- The portal gun's crosshair shows from the first time you take the gun out. It used to be red and blue blocks on OpenGL and missing on Vulkan.
+- Without Portal installed, the portal gun uses your normal crosshair.
+
 ### P2703 One-click install for FSR 4
 - Radeon, Windows, Vulkan: Settings, Graphics has Get FSR 4. Install downloads AMD's two files (36 MB) from AMD's GitHub, checks them and puts them in place. Turn on then picks FSR 4, sets Anti-aliasing to Off and restarts video.
 

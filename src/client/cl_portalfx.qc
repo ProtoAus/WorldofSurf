@@ -297,6 +297,9 @@ float(vector scr) PG_Reticle =
 {
 	local float blue, orange;
 	if (!PG_IsWeapon(VM_Weapon())) return FALSE;
+	// A material drawn before Portal is mounted keeps the missing texture. Until then, or without Portal: the usual crosshair.
+	PG_Assets();
+	if (!pg_retail_reticle) return FALSE;
 	blue = orange = FALSE;
 	if (pg_localwire)
 	{

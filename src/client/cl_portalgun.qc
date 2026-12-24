@@ -34,7 +34,7 @@ entity(float which) PG_Access =
 #define PG_SEAM_LIFT (PG_EXIT_CLIP_BIAS + 0.03125)
 vector portal_exitclip_normal;
 float portal_exitclip_dist;
-float pg_retail_ring, pg_retail_particles, pg_checked_assets, pg_asset_mounts;
+float pg_retail_ring, pg_retail_particles, pg_retail_reticle, pg_checked_assets, pg_asset_mounts;
 
 // Pair identity follows the owner, not traversal permission. Sharing a pair
 // must not recolour it or make it look like it belongs to the guest.
@@ -66,6 +66,7 @@ void() PG_Assets =
 	pg_retail_ring = (PG_HasAsset("materials/models/portals/noise-blur-256x256.vtf") &&
 		PG_HasAsset("materials/models/portals/portal-blue-color.vtf") && PG_HasAsset("materials/models/portals/portal-orange-color.vtf"));
 	pg_retail_particles = (PG_HasAsset("materials/particle/particle_glow_01.vtf") && PG_HasAsset("materials/sprites/portalgun_effects.vtf"));
+	pg_retail_reticle = PG_HasAsset("materials/sprites/hud/portal_crosshairs.vtf");
 };
 #define PG_EXPAND_TIME 0.16
 

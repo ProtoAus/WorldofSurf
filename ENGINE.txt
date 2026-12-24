@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2704: the portal gun's crosshair waits for Portal's files (client QC only; no engine pin, protocol or qcbuild change).
 # P2703: sys_fsr4_install (menu only) downloads AMD's FSR 4 DLLs, checksums in the engine (client engine; the menu works on older engines; no protocol or qcbuild change).
 # P2702: workshop knife, gun and glove finishes and bare arms on Vulkan (client engine; no protocol or qcbuild change).
 # P2701: an exact depth row for drawn vertices on OpenGL and Vulkan, and depthpush, decal and polygon offsets on Vulkan (client engine; no protocol or qcbuild change).
@@ -1299,7 +1300,7 @@ commit   abb3725a22ade2867bc70902953845ac747147ad
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2703
-patch    2703
+patch    2704
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

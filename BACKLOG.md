@@ -1,8 +1,7 @@
 # BACKLOG.md
 
-## P2701 and P2702 — found on the way (25 Dec 2026)
+## P2702 — follow-up (25 Dec 2026)
 
-- The portal gun's own crosshair is missing on the first draw of a session: OpenGL shows red and blue blocks, Vulkan nothing. ftesurf_pg_reticle loads its picture one step before Portal's files are mounted, and nobody asks again.
 - Each new workshop finish builds a Vulkan pipeline when it is first drawn (12 to 27 ms), because a finish's constants are part of its program.
 
 ## P2697 — FSR 3.1 and FSR 4 follow-ups (25 Dec 2026)
