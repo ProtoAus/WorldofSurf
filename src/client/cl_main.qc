@@ -481,6 +481,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	Xmas_Init();                    // P2287
 	Snds_RegisterCvars();           // build 66, env_soundscape
 	GA_Register();                 // local movement Foley from mounted CSS
+	Pad_Register();
 	registercommand("surfsfx_info");
 	MA_Register();                 // opt-in local altitude tone and A/D drums
 	WP_Register();                 // mounted viewmodels, no bind overrides
@@ -2217,10 +2218,11 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 	  chain.  In the keys' own order: the link box, a chat draft, then a panel.
 	*/
 	Pad_Track(evtype, scanx, devid);        // P2689
+	if (evtype == IE_KEYDOWN) pr_active = pad_last;
 	key = scanx;
 	if (evtype == IE_JOYAXIS)               // P2691: the pointer's stick, and the buttons that click with it
 	{
-		if (PadCur_Axis(scanx, chary)) return TRUE;
+		if (PadCur_Axis(scanx, chary, devid)) return TRUE;
 	}
 	else if (evtype == IE_KEYDOWN || evtype == IE_KEYUP) key = PadCur_Key(evtype, scanx);
 	else if (evtype == IE_MOUSEABS) PadCur_Mouse(scanx, chary);
@@ -2650,6 +2652,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Snds_Frame();
 	GA_Frame();                    // actual local body, after camera/body capture
 	SurfSfx_Frame(notmenu && !worldonly && !jargonview);   // P2474: a video with its HUD hidden keeps them
+	PadRumble_Frame();             // P2692: from what SurfSfx_Frame just found
 	Noclip_Frame();                // P2227: a resting wheel's noclip speed
 	MA_Frame(notmenu);              // same body, bounded local audio only
 

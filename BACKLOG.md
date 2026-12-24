@@ -1083,7 +1083,9 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   gamescope only. lextest.md has the list. A Deck player's `in_deviceids` and layout name would settle most reports.
 - The stick's cursor in a window is ours, drawn over the desktop's own, which stays where the mouse left it.
 - Text still needs a keyboard or Steam's on-screen one; there is no letter picker of our own.
-- Linux ignores devices that are joysticks and not gamepads (BTN_GAMEPAD unset), as XInput does. No rumble.
+- Linux ignores devices that are joysticks and not gamepads (BTN_GAMEPAD unset), as XInput does.
+- P2692 rumble: strengths (cl_pad.qc PadRumble_Of, pad_rumble 0.6) were chosen without feeling them. Right at the strafe
+  threshold the light motor flutters, as the sound does. The old joystick API on Windows (`joystick 1`) has no rumble.
 - The launcher's own windows and ftesurf.sh's dialogs are not made for a controller (Steam's desktop layout moves the mouse).
 - Settings > Controller has no "restore defaults" of its own; Key bindings' button resets both.
 

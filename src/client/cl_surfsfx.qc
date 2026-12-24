@@ -6,6 +6,8 @@
 #define SFA_VOICES 4
 #define SFA_RANGE 1200
 #define SFA_FLOOR (1 / 255)
+#define SFA_WIND_TOP 0.35       // the most SurfSfx_WindLevel and SurfSfx_RampLevel give
+#define SFA_RAMP_TOP 0.32
 // P2274: a rider heard from outside your own eye (third person, spectating, other surfers) is mixed
 // this much over your first-person slide, so it carries.
 #define SFA_WATCH 1.35
@@ -20,11 +22,20 @@ string sfa_wind_path[SFA_WIND_VARIANTS], sfa_slide_path[SFA_RAMP_VARIANTS], sfa_
 float sfa_wind_trim[SFA_WIND_VARIANTS], sfa_slide_trim[SFA_RAMP_VARIANTS];
 float sfa_wind_pick, sfa_slide_pick, sfa_wind_skin, sfa_wind, sfa_rampat, sfa_count, sfa_stress;
 float sfa_air_gain, sfa_air_pitch;
+float sfa_feel_ramp, sfa_feel_wind;     // P2692: your own slide and strafe warning, 0..1, whatever their volumes are
 // P2274: the focus rider (you, or who you watch), its ramp plane and the slide's stereo side.
 vector sfa_rampn;
 float sfa_pan, sfa_boost, sfa_who, sfa_nsrc;
 .float sfa_skin, sfa_level, sfa_pitch, sfa_speed, sfa_rank;
 .entity sfa_owner, sfa_source;
+
+float pr_low, pr_high, pr_active;       // P2692, cl_pad.qc: the motors now; a controller is what plays
+
+float() Pad_Rumbles =
+{
+	if (!pr_active || !checkbuiltin(gp_rumble)) return FALSE;
+	return cvar("pad_rumble") > 0;
+};
 
 float(float c, float push, float cap) SurfSfx_Grade =
 {
@@ -414,12 +425,14 @@ float() SurfSfx_ReplayStrafe =
 // 5 (P2474) the rider of the open replay, from its sample (cl_watch.qc Watch_Sample); live riders stay quiet.
 void(float active) SurfSfx_Frame =
 {
-	local float mix, dt, ground, contact, wantwind, wantslide, wantair, speed, skip, spec, fresh;
+	local float mix, dt, ground, contact, wantwind, wantslide, wantair, speed, skip, spec, fresh, rumble, level;
 	local vector vel, feet, n;
 	local entity b;
 
 	mix = bound(0, cvar("cl_game_sfx"), 1);
-	if (!active || !mix || intermission || serverkeyfloat(SERVERKEY_PAUSESTATE) || rw_on)
+	rumble = Pad_Rumbles();
+	sfa_feel_ramp = sfa_feel_wind = 0;
+	if (!active || (!mix && !rumble) || intermission || serverkeyfloat(SERVERKEY_PAUSESTATE) || rw_on)
 	{
 		SurfSfx_Reset();
 		return;
@@ -454,7 +467,8 @@ void(float active) SurfSfx_Frame =
 	}
 	SurfSfx_Remote((cvar("sfx_lobby") && sfa_who != 5) ? mix * bound(0, cvar("sfx_ramp"), 1) : 0, dt, skip);
 
-	if ((sfa_wind_pick < 0 && sfa_slide_pick < 0 && !sfa_air_path) || (rec_gh_on && sfa_who != 5) || !sfa_who)
+	// The sounds are CS:S's; a player without it can still feel them.
+	if ((sfa_wind_pick < 0 && sfa_slide_pick < 0 && !sfa_air_path && !rumble) || (rec_gh_on && sfa_who != 5) || !sfa_who)
 	{
 		SurfSfx_StopLocal();
 		return;
@@ -530,6 +544,7 @@ void(float active) SurfSfx_Frame =
 	if (contact)
 	{
 		sfa_rampat = cltime;
+		if (sfa_who <= 2) sfa_feel_ramp = SurfSfx_RampLevel(speed) / SFA_RAMP_TOP;
 		if (sfa_slide_pick >= 0)
 		{
 			wantslide = sfa_boost * mix * bound(0, cvar("sfx_ramp"), 1) * SurfSfx_RampLevel(speed);
@@ -559,12 +574,13 @@ void(float active) SurfSfx_Frame =
 	// through short contact gaps rather than sounding a false warning while riding.
 	// It reads your input (or the replay's recorded command), so it is never another rider's.
 	if (sfa_who <= 2 || sfa_who == 5)
-	if (sfa_wind_pick >= 0 && !ground && !contact && cltime - sfa_rampat > 0.08 && cvar("sfx_strafe") > 0)
+	if (!ground && !contact && cltime - sfa_rampat > 0.08 && (cvar("sfx_strafe") > 0 || rumble))
 	{
-		if (sfa_who == 5)
-			wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_ReplayStrafe();
-		else if (serverkeyfloat("pm_physicsmode") == 1)
-			wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * SurfSfx_StrafeLevel(vel);
+		level = 0;
+		if (sfa_who == 5) level = SurfSfx_ReplayStrafe();
+		else if (serverkeyfloat("pm_physicsmode") == 1) level = SurfSfx_StrafeLevel(vel);
+		if (sfa_wind_pick >= 0) wantwind = mix * bound(0, cvar("sfx_strafe"), 1) * level;
+		if (sfa_who <= 2) sfa_feel_wind = level / SFA_WIND_TOP;
 	}
 
 	if (!sfa_local && (wantwind >= SFA_FLOOR || wantslide >= SFA_FLOOR || wantair >= SFA_FLOOR)) sfa_local = spawn();
@@ -609,6 +625,8 @@ void() SurfSfx_Info =
 		              (sfa_local.origin - SurfSfx_EarOrigin()) * v_right / SFA_PAN_DIST, sfa_local.velocity));
 	}
 	print(sprintf("surfsfx: listener %v (other surfers within %gu)\n", SurfSfx_EarOrigin(), SFA_RANGE));
+	print(sprintf("surfsfx: rumble %s; ramp %.2f, strafe %.2f; motors heavy %.2f, light %.2f\n",
+	              Pad_Rumbles() ? "on" : "off", sfa_feel_ramp, sfa_feel_wind, pr_low, pr_high));
 	for (b = pb_list; b; b = b.pb_nextbody)
 		if (b.pb_slot && b.pb_n && b.pb_rcell)
 			print(sprintf("surfsfx: rider #%g at %.0fu, ramp %g, speed %.0f, sample age %.2fs, voice %g\n",

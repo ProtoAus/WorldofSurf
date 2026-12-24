@@ -54,8 +54,13 @@ float(float evtype, float scan) PadCur_Key =
 
 float() PadCur_Looks = { return Spec_Active() || (rec_wt_open && wt_cam_look); };
 
-float(float axis, float value) PadCur_Axis =
+float(float axis, float value, float devid) PadCur_Axis =
 {
+	if (fabs(value) > 0.5)          // P2692: a stick or trigger in use, though a key was the last press
+	{
+		pr_active = TRUE;
+		pad_dev = devid;
+	}
 	if (axis == PAD_RT_RIGHT) pc_stick_x = value;
 	else if (axis == PAD_RT_DOWN) pc_stick_y = value;
 	else return FALSE;
@@ -115,6 +120,35 @@ void(vector scr) PadCur_Frame =
 	{
 		if (PadCur_Looks()) PadCur_Look(d_x * 360 * cvar("joyyawsensitivity"), d_y * 360 * cvar("joypitchsensitivity"));
 	}
+};
+
+// P2692: weak spins do not turn a motor, so anything that is there starts at 12%.
+float(float feel) PadRumble_Of = { return min(feel * 4, 0.12) + 0.88 * bound(0, feel, 1); };
+
+/*
+  P2692: the heavy motor is the slide, by ramp speed; the light one the strafe warning, by its sound's level.
+  Each word lasts 0.4 s, so a menu, a map change or a hang cannot leave a motor on. A steady one is said
+  again every 0.15 s, a change after 0.03: more often is only work for the pad.
+*/
+float pr_saidlow, pr_saidhigh, pr_time;
+void() PadRumble_Frame =
+{
+	local float k, dt, wait;
+
+	k = Pad_Rumbles() ? bound(0, cvar("pad_rumble"), 1) : 0;
+	dt = bound(0, clframetime, 0.08);
+	pr_low = SurfSfx_Fade(pr_low, k * PadRumble_Of(sfa_feel_ramp), dt, 0.12);
+	pr_high = SurfSfx_Fade(pr_high, k * PadRumble_Of(sfa_feel_wind), dt, 0.12);
+	if (pr_low < 0.02) if (!sfa_feel_ramp || !k) pr_low = 0;
+	if (pr_high < 0.02) if (!sfa_feel_wind || !k) pr_high = 0;
+	if (!pr_low && !pr_high && !pr_saidlow && !pr_saidhigh) return;
+	wait = 0.15;
+	if (fabs(pr_low - pr_saidlow) > 0.03 || fabs(pr_high - pr_saidhigh) > 0.03 || (!pr_low && !pr_high)) wait = 0.03;
+	if (cltime - pr_time < wait && cltime >= pr_time) return;
+	pr_time = cltime;
+	pr_saidlow = pr_low;
+	pr_saidhigh = pr_high;
+	if (checkbuiltin(gp_rumble)) gp_rumble(pad_dev, pr_low * 65535, pr_high * 65535, 400);
 };
 
 void() PadCur_Draw =

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2692 Controller rumble
+- Controllers rumble on ramps, stronger the faster you go, and buzz lightly when you turn too sharply in an air strafe.
+- Settings, Controller, Rumble sets the strength or turns it off. It works with the surf sounds muted too.
+
 ### P2691 Controllers in every window
 - With a controller, the right stick moves a pointer in the windows a map opens, such as the HUD editor, results and replays. A clicks, X right-clicks and B closes.
 - Spectating works from a controller: the triggers switch player, Y changes the camera and B goes back.

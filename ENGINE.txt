@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2692: controller rumble (client engine: in_evdev.c, in_win.c; QC works without it; no protocol or qcbuild change).
 # P2691: a controller moves a pointer in the windows a map opens and works spectate and replays; spectate clicks work with the default binds (client QC only; the pin moves for P2688 to P2690; no protocol or qcbuild change).
 # P2690: Steam's keyboard and the full-screen size in SteamOS's Game Mode (client engine; no protocol or qcbuild change).
 # P2689: Settings, Controller; default controller buttons, written once per install (client engine, menu and client QC; the QC works on older engines; no protocol or qcbuild change).
@@ -1276,7 +1277,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   36065c97a24a0fbfbff4a6b69e2d69560901b637
+commit   a66ed654964f3d932e503aea22065e3c36380067
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1288,8 +1289,8 @@ commit   36065c97a24a0fbfbff4a6b69e2d69560901b637
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2691
-patch    2691
+tag      patch-2692
+patch    2692
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

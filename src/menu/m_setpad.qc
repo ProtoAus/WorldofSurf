@@ -32,6 +32,21 @@ void(string cv, string label, string hint, float top) MSet_PadSpeed =
 	if (r != v) MSet_RagSet(cv, r / 36);
 };
 
+// P2692: a new strength is felt at once, on both motors
+void() MSet_PadRumble =
+{
+	local float cy, v, r;
+	cy = MSet_FilterRow("Rumble", "Ramp speed and sharp strafes", "pad_rumble vibration haptics");
+	if (cy < 0) return;
+	v = bound(0, rint(cvar("pad_rumble") * 10), 10);
+	mset_ragslide = v / 10;
+	r = MSet_Slider("set_padrumble", "set_padrumble_down", "set_padrumble_up", cy, v / 10, 10, v ? sprintf("%g%%", v * 10) : "Off", MSet_RagSlide);
+	r = bound(0, rint(mset_ragslide * 10) + r, 10);
+	if (r == v) return;
+	MSet_RagSet("pad_rumble", r / 10);
+	if (pad_layout && checkbuiltin(gp_rumble)) gp_rumble(pad_dev, r * 6553, r * 6553, 250);
+};
+
 void() MSet_Pad =
 {
 	local float cy, hit, n, i, y;
@@ -56,6 +71,7 @@ void() MSet_Pad =
 	hit = MSet_Seg("set_padinvert", cy, "Off|On", cvar("joyadvaxisu_scale") < 0);
 	if (hit >= 0) MSet_RagSet("joyadvaxisu_scale", hit ? -1 : 1);
 	MSet_RagSlider("joyexponent", "Stick curve", "Above 1, small pushes are finer", '1 3 0.1', 1, "%.1f");
+	MSet_PadRumble();
 	MSet_PadDead("joyyawthreshold", "joypitchthreshold", "Right stick dead zone", "Raise it if the view drifts");
 	MSet_PadDead("joysidethreshold", "joyforwardthreshold", "Left stick dead zone", "Raise it if you drift on foot");
 	if (!checkbuiltin(findkeysforcommandex) || !checkbuiltin(setkeybind)) return;

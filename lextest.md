@@ -1,6 +1,6 @@
 # lextest.md — things waiting on a human
 
-## P2688 to P2691 — controllers and SteamOS (needs a Steam Deck, and any real pad on Linux; tested here with simulated pads and gamescope)
+## P2688 to P2692 — controllers and SteamOS (needs a Steam Deck, and any real pad on Linux; tested here with simulated pads and gamescope)
 
 - Game Mode: add the game to Steam (Desktop Mode, right-click WOS-Launcher or ftesurf.sh, Add to Steam), layout "Gamepad with Mouse Trackpad". Do sticks and buttons work, once each and not twice? Is the picture full screen and sharp?
 - Press a text field in Game Mode: does Steam's keyboard open, type, and close when you leave the field?
@@ -9,6 +9,7 @@
 - A real Xbox, PlayStation or Nintendo pad, by cable and Bluetooth: are the face buttons where the labels say? Unplug it while holding a direction: you must stop.
 - Spectate a friend on a normal lobby: RT/LT or Mouse 1/2 switch player, Y or Space the camera, B or Esc leaves. (Run here only with Battle Surf bots.)
 - Watch a replay by pad: the pointer, Y pauses, the D-pad seeks 5 s, B closes. Not run here.
+- P2692 rumble, any pad on Windows or Linux and the Deck: a steady rumble on ramps that grows with speed, a light buzz when an air strafe turns too sharply, nothing on the ground, in menus, after alt-tab or after quitting. Is 60% too strong or too weak? Settings, Controller, Rumble pulses when changed; Off is silent.
 - Is 360 degrees a second a good default turn speed for surfing on a stick?
 
 ## P2687 — Steam Deck (needs somebody with a Deck; tested here on KDE's own desktop and keyboard, not on a Deck)

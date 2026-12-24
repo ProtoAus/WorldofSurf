@@ -880,6 +880,7 @@ void() Describe_Client =
 	cvar_setdescription("sfx_ramp_variant", "Ramp slide sound style. 0 Rough, 1 Smooth, 2 Metal.");
 	cvar_setdescription("sfx_ramp_stereo", "How much the ramp sound pans to its side. From 0 (none) to 1 (full).");
 	cvar_setdescription("sfx_lobby", "Hear other surfers' ramp sounds and stick swings and hits. 0 off, 1 on.");
+	cvar_setdescription("pad_rumble", "Controller rumble from ramp speed and too sharp strafes. 0 off, up to 1 full strength.");
 	cvar_setdescription("cl_game_sfx", "Volume of game movement sounds. 0 off, 1 full.");
 	cvar_setdescription("cl_game_sfx_rev", "Set by the game; leave it alone. Remembers a sound settings update.");
 	cvar_setdescription("ui_tooltip_delay", "Seconds to wait before a tooltip appears, from 0 to 2.");

@@ -4,6 +4,7 @@
   (keys.c); names follow places, so GP_A is the lowest of the four whatever its label.
 */
 float(float devid) gp_getlayout = #0:gp_getlayout;
+void(float devid, float low, float high, float ms) gp_rumble = #0:gp_rumble;   // heavy and light motor, 0..65535
 string(string s, float n, string sep) Gfx_Field;       // sh_gfx.qc
 
 #define PAD_PLAYSTATION 3       // enum controllertype_e (input.h)
@@ -13,6 +14,9 @@ string(string s, float n, string sep) Gfx_Field;       // sh_gfx.qc
 
 float pad_layout;               // the last controller's kind, 0 before its first button
 float pad_last;                 // the last press was a controller's, not a key's
+float pad_dev;                  // the last controller
+
+void() Pad_Register = { registercvar("pad_rumble", "0.6", 32); };       // P2692: archive; 0 is off
 
 float(string k) Pad_Name = { return !strncmp(k, "GP_", 3); };
 float(float scan) Pad_Key = { return Pad_Name(keynumtostring(scan)); };
@@ -26,6 +30,7 @@ void(float evtype, float scan, float devid) Pad_Track =
 	pad_last = Pad_Key(scan);
 	if (!pad_last) return;
 	pad_layout = 1;
+	pad_dev = devid;
 	if (checkbuiltin(gp_getlayout)) pad_layout = max(1, gp_getlayout(devid));
 };
 

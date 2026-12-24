@@ -8975,6 +8975,7 @@ void() m_init =
 		print("Tool brushes: hidden again (Shown in Graphics lasts one session)\n");
 	}
 	GA_RegisterLevel();                       // Available in Audio before joining a map.
+	Pad_Register();
 	registercvar("ls_wireangle", "0", 32);     // P1453: loading-screen map models, degrees above side on
 	// P1707 (Lex, 22 Nov): a console `map` read no zones on bhop_overthinker (0; the picker's game 7, crc = the lobby's).
 	// Every game this client hosts reads the published copy (sv_zones.qc; sv_phys.c's caps too); dedicated servers --
