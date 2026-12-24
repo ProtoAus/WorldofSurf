@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2679 — snow on the old winter maps
+
+- With Christmas on, load surf_frost (or surf_christmas) and stand outside, then walk under a roof. Snow should fall outside, stop at the roof, and look the same as on any other map. Snowmen, trees and gifts should be at the start and stage zones only. Change the renderer once in Settings and check the snow comes back.
+
 ## P2678 + P2680 — Christmas snow in motion
 
 P2680 filled in the soft band between near and far. On a snowy start, look down, tilt slowly toward the horizon and then move quickly across the floor. Does the finer grain stay put without a line of blur or crawling glitter? Compare `r_xmas_snowpatch 0` with deep snow enabled before map load. Check both renderers if possible. Still images and a shader fade sweep passed on Linux; motion and Windows visuals are pending.

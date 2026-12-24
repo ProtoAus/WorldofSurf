@@ -32,7 +32,7 @@ var float xmas_coverset = -1;   // what r_snowcover was last set to; -1 unknown,
 string xmas_map;
 float xmas_zonesig, xmas_zonecheck, xmas_props, xmas_deep, xmas_probed, xmas_deep_loaded;
 int xmas_zonegen;
-float xmas_stepkind;       // 1 mounted CS:S snow1..6, 2 christmas/snowstep1..8, 3 winter/snow1..4, -1 none
+float xmas_stepkind;       // 1 mounted CS:S snow1..6, 2 christmas/snowstep1..8, -1 none
 float xmas_havehat;
 
 entity xp_ent[XMAS_PROPS];
@@ -176,15 +176,6 @@ void() Xmas_StepsLoad =
 	{
 		xmas_stepkind = 2;
 		for (i = 1; i <= 8; i = i + 1) precache_sound(sprintf("christmas/snowstep%g.wav", i));
-		return;
-	}
-	n = 0;
-	for (i = 1; i <= 4; i = i + 1)
-		if (Snow_Exists(sprintf("sound/winter/snow%g.wav", i))) n = n + 1;
-	if (n == 4)
-	{
-		xmas_stepkind = 3;
-		for (i = 1; i <= 4; i = i + 1) precache_sound(sprintf("winter/snow%g.wav", i));
 	}
 };
 
@@ -192,7 +183,6 @@ string(vector feet, float step) Xmas_SnowStep =
 {
 	if (xmas_stepkind == 1) return sprintf("player/footsteps/snow%g.wav", 1 + 2 * floor(random() * 3) + (step & 1));
 	if (xmas_stepkind == 2) return sprintf("christmas/snowstep%g.wav", 1 + floor(random() * 8));
-	if (xmas_stepkind == 3) return sprintf("winter/snow%g.wav", 1 + floor(random() * 4));
 	return "";
 };
 
@@ -1218,10 +1208,10 @@ void() Xmas_WarmSnow =
 	if (cvar("r_glsl_warm") <= 0 || cvar("r_mapready_budget") <= 0) return;
 
 	if (cvar("r_snow") > 0 && cvar("r_snow_density") > 0 && cvar("r_snow_alpha") > 0)
-	if (Snow_Exists("models/christmas/flakes.iqm") || Snow_Exists("models/snow/flakes.iqm"))
+	if (Snow_Exists("models/christmas/flakes.iqm"))
 	{
 		shaderforname("ftesurf_snow");      // the model's own material, even with a rolling mask
-		if (snow_v2 && !cvar("r_snow_indoor"))
+		if (!cvar("r_snow_indoor") && Snow_CanRoll())
 			shaderforname("ftesurf/warm_flakes", "{\n{\nprogram ftesurf_snow2\nmap $blackimage\n}\n}\n");
 	}
 	// Start zones can arrive after the world. Don't read the previous map's table here.
@@ -1295,12 +1285,16 @@ void() Xmas_Shutdown =
 	if (!strcmp(cvar_string("r_colourcorrection"), XMAS_GRADE)) cvar_set("r_colourcorrection", "");
 };
 
-// After Winter_Frame: the final camera, before renderscene.
+// The final camera, before renderscene.
 void() Xmas_Frame =
 {
 	local float want, sig, i, pl, props, deep;
 	local vector eye, zmn, zmx;
-	if (strcmp(serverkey("map"), xmas_map)) Xmas_Load();
+	if (strcmp(serverkey("map"), xmas_map))
+	{
+		Xmas_Date();
+		Xmas_Load();
+	}
 	xmas_on = Xmas_On();
 	want = Xmas_SnowCover() ? bound(0, cvar("r_xmas_floor"), 1) : 0;
 	if (xmas_coverok)

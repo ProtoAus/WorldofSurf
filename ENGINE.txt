@@ -1,6 +1,7 @@
 # The engine build this QuakeC requires.
 # P2681: Vulkan prepares fogged prop fades at load, and the dither setting no longer rebuilds world shaders (client engine; no protocol or qcbuild change).
 # P2680: stronger mid-distance grain in the Christmas snow (client engine, HL2 plugin and GL patch shader; no protocol or qcbuild change).
+# P2679: Christmas snow is generated on every map; baked masks, per-map props, mist and weather retired (client QC and packaging; no engine pin, protocol or qcbuild change).
 # P2669: r_srclight_warm lights a dense map's props while it loads, r_pose_simd animates on SSE2, both on by default (client engine and HL2 plugin, ship together; no protocol or qcbuild change).
 # P2678: finer floor and deep Christmas snow with a smoother detail fade (client engine, HL2 plugin and GL patch shader; no protocol or qcbuild change).
 # P2677: select the mounted avatar without a helper cfg; group voice icons and publish ramp geometry without a duplicate (client engine, client QC and packaging; no protocol or qcbuild change).

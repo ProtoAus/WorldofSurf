@@ -215,8 +215,7 @@ void(string rendererdescription) CSQC_RendererRestarted =
 	snow_gl = (strstrofs(rendererdescription, "OpenGL", 0) >= 0 || strstrofs(rendererdescription, "EGL", 0) == 0);
 	snow_vk2 = checkextension("FTESURF_VK_SNOW2");
 	Snow_Lost();                    // P1286: the map's snow shader
-	Winter_Load();                  // Reload map decorations and mist after vid_restart
-	Weather_Load();                 // same cold path, also replaces sky/ice force-shader handles
+	Xmas_Date();                    // Refresh the seasonal date after vid_restart.
 	// P2515: materials, effects and handles that were made once and then drawn by a freed name
 	RM_Lost(); RM_LegsLost(); RampWear_Register(); Emit_Lost(); CF_Lost(); TOV_Lost();
 	Portal_Lost(); PG_Lost(); WP_Lost(); WPU_Lost(); Body_FadeLost();

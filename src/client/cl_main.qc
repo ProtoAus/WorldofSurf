@@ -225,10 +225,9 @@ void() CSQC_WorldLoaded =
 	Decal_LoadForMap();		// P1489: infodecals, overlays and the sky camera, from the same lump
 	cl_worldloading = FALSE;	// P1489
 	cl_worldmapname = "";
-	Winter_Load();                 // P1302: bounded map setup only
-	Xmas_Load();                   // P2287
-	Xmas_WarmSnow();               // P2358: after Winter_Load refreshed the seasonal date, before activation
-	Weather_Load();                // P1309: opt-in, cached geometry/roof/audio only
+	Xmas_Date();                   // Refresh the seasonal gate before setup and shader warm-up.
+	Xmas_Load();
+	Xmas_WarmSnow();
 	Inv_SantaLoad();               // P1304: warm model/entity, never equip-time disk I/O
 	Sun_LoadForMap();               // Patch 874
 	Sun_MapLight();                 // P1723/P1724/P1725
@@ -480,7 +479,6 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	Snow_Init();                    // P1286
 	Winter_Init();                  // P1302
 	Xmas_Init();                    // P2287
-	Weather_Init();                 // P1309
 	Snds_RegisterCvars();           // build 66, env_soundscape
 	GA_Register();                 // local movement Foley from mounted CSS
 	registercommand("surfsfx_info");
@@ -1003,7 +1001,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	print("FTESurf CSQC loaded\n");
 };
 
-void() CSQC_Shutdown = { TrickUI_Clear(); Xmas_Shutdown(); SurfSfx_Reset(); Stick_Shutdown(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); Weather_Free(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
+void() CSQC_Shutdown = { TrickUI_Clear(); Xmas_Shutdown(); SurfSfx_Reset(); Stick_Shutdown(); LO_Reset(); VRec_Shutdown(); Tour_Shutdown(); TASUI_Close(); TASShare_Reset(); TimeScale_PredictRelease(); TimeScale_ThreadRelease(); MA_Shutdown(); Archive_ClientCancel(); Friends_MenuClear(); Scores_NativeClose(); if (obc_dirty) OBC_Save(); };
 
 /*
   Forced view angles from the server -- svc_setangle, its relative form, and
@@ -2621,21 +2619,17 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		Ev_Draw();                 // labels remain a separate HUD pass
 
 		// P49: emit before renderscene's particle pass, with the final camera.
-		Weather_Resume();
 		Snow_Frame();              // P1319: replacement must act before map precipitation
 		Emit_Frame();
 		RampWear_Frame();
 		Joke_ScoreFrame();         // P2216: needs RampWear_Frame's load
-		Winter_Frame();
-		Xmas_Frame();              // P2287: after the winter props, the same final camera
-		Weather_Frame();
+		Xmas_Frame();              // Zone decorations, snow and tracks use the final camera.
 		Paint_Frame();
 	}
 	else
 	{
 		snow_active = FALSE;
 		PTrail_Overview();
-		Weather_Suspend();        // no delayed thunder/flash on leaving the overview
 	}
 	Share_Frame();                  // Patch 777: the pick reads the same camera
 	Archive_ClientFrame();
@@ -3699,9 +3693,6 @@ float(string cmd) CSQC_ConsoleCommand =
 	// is drawing" is nearly always either a handle of 0 or a cfg that did not
 	// parse, and those two have different fixes.
 	if (Emit_ConsoleCommand(cmd))
-		return TRUE;
-	if (Weather_ConsoleCommand(cmd)) return TRUE;
-	if (Winter_ConsoleCommand(cmd))
 		return TRUE;
 
 	// Build 66.  `snd_report` -- which soundscape won, how far away, how many

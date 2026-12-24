@@ -678,8 +678,7 @@ string(string id, float row) HE_OptDef =
 		                     "|The map's screen fades and camera shakes.";
 		if (row == 11) return "r_winter_props|Holiday decorations|t||"
 		                     "|Snowmen, trees and gifts beside the start and stage zones while Christmas is on. No collision or gameplay changes.";
-		if (row == 12) return "r_mist|Light mist|t||"
-		                     "|Small shader wisps near selected lights.";
+		if (row == 12) return "r_snow|Falling snow|t|||Generate snow around the camera on any map during Christmas. Snow everywhere also lets flakes fall indoors.";
 		if (row == 13) return "r_christmas|Christmas|c|2 1 0|auto;on;off|Snow on the floors and in the air, decorations and deep snow at the starts, a slight fog, a snowy colour grade and festive sounds. Auto is on from 1 Dec to 8 Jan.";
 		if (row == 14) return "r_rampwear|Ramp marks|t|||Cosmetic scratches on baked ramps. On by default; dirt has its own strength below.";
 		if (row == 15) return "r_rampwear_dirt|Ramp dirt|c|0 0.5 1|off;half;full|Dirt strength when Ramp marks is on. Off by default; surfaces stay close using raster depth bias.";

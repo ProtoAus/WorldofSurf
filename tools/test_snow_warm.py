@@ -18,11 +18,12 @@ void(...) print = #1;
 #define XMAS_PATCHMODEL "patch.iqm"
 #define FALSE 0
 #define TRUE 1
-float gl, mode, xmas_season, snow_v2, xmas_coverok, budget, warm, sky, indoor, ground, patch;
-float model, legacy, floor_model, floor_program, reads, base_calls, rolling_calls, patch_calls;
+float gl, mode, xmas_season, can_roll, xmas_coverok, budget, warm, sky, indoor, ground, patch;
+float model, floor_model, floor_program, reads, base_calls, rolling_calls, patch_calls;
 float snow_gl, snow_vk2, xmas_on, floor_ext, xs_n, xmas_zonesig, xmas_zonecheck, rebound;
 float xs_ent[2];
 float() Milk_Supported = { return gl; };
+float() Snow_CanRoll = { return can_roll; };
 float(string s) checkextension = {
     if (s != "FTESURF_SOURCE_FLOOR_SNOW") print("FAIL unexpected extension\n");
     return floor_ext;
@@ -43,7 +44,6 @@ float(string name) cvar = {
 float(string path) Snow_Exists = {
     reads += 1;
     if (path == "models/christmas/flakes.iqm") return model;
-    if (path == "models/snow/flakes.iqm") return legacy;
     if (path == XMAS_PATCHMODEL) return floor_model;
     if (path == "glsl/ftesurf_snowpatch2.glsl") return floor_program;
     print("FAIL unhandled asset\n"); return 0;
@@ -68,7 +68,7 @@ void() skip = {
     if (reads) print("FAIL inactive asset I/O\n");
 };
 void() main = {
-    snow_gl = xmas_season = snow_v2 = xmas_coverok = budget = warm = sky = ground = patch = 1;
+    snow_gl = xmas_season = can_roll = xmas_coverok = budget = warm = sky = ground = patch = 1;
     model = floor_model = floor_program = 1;
     mode = 0; skip();
     mode = 2; expect(1,1,1);
@@ -101,9 +101,9 @@ void() main = {
     sky = 1; expect(1,1,0);
     sky = 0; patch = 1; expect(0,0,1);
     sky = indoor = 1; expect(1,0,1);
-    indoor = snow_v2 = 0; expect(1,0,1); snow_v2 = 1;
+    indoor = can_roll = 0; expect(1,0,1); can_roll = 1;
     model = 0; expect(0,0,1);
-    legacy = 1; expect(1,1,1);
+    model = 1; expect(1,1,1);
     ground = 0; expect(1,1,0); ground = 1;
     xmas_coverok = 0; expect(1,1,0); xmas_coverok = 1;
     floor_model = 0; expect(1,1,0); floor_model = 1;

@@ -22,13 +22,10 @@ def evaluate(expression, values, christmas):
 
 def source_cases():
     winter = (ROOT/'src/client/cl_winter.qc').read_text(encoding='utf-8')
-    weather = (ROOT/'src/client/cl_weather.qc').read_text(encoding='utf-8')
     snow = (ROOT/'src/client/cl_snow.qc').read_text(encoding='utf-8')
     ramp = (ROOT/'src/client/cl_rampwear.qc').read_text(encoding='utf-8')
     hud = (ROOT/'src/client/cl_hudedit.qc').read_text(encoding='utf-8')
     assert 'if (v == 2) return xmas_season;' in winter and 'return (v != 0);' in winter
-    load = re.search(r'^\s*wx_enabled = (\(Xmas_On\(\).*);', weather, re.M)[1]
-    frame = re.search(r'^\s*enabled = (\(Xmas_On\(\).*);', weather, re.M)[1]
     snowframe = snow.split('void() Snow_Frame =', 1)[1]
     skip = re.search(r'if (\(!Xmas_On\(\).*?\)) return;', snowframe)[1]
     assert snowframe.index(skip) < snowframe.index('addentity(')
@@ -37,23 +34,15 @@ def source_cases():
     assert 'if (deep && !xmas_deep) Xmas_PatchBuild();' in xmas
     cases = []
     for christmas in [0, 1]:
-        for storm in [0, 1]:
-            for flakes in [0, 1, 2]:
-                values = {'r_weather': storm, 'r_snow': flakes, 'r_weather_test': 2}
-                active = evaluate(frame, values, christmas)
-                assert active == evaluate(load, values, christmas)
-                snowy = not evaluate(skip, values, christmas)
-                assert active == bool(christmas and storm)
-                assert snowy == bool(christmas and flakes)
-                cases.append([christmas, storm, flakes, active, snowy])
-    assert any(row[-1] and row[-2] for row in cases)
-    body = winter.split('void() Winter_Frame =', 1)[1]
-    assert body.index('if (!Xmas_On()) return;') < body.index('addentity(')
-    disabled=weather.split('void() Weather_Frame',1)[1].split('// CSQC_WorldLoaded',1)[0]
-    assert 'if (wx_enabled) Weather_Free();' in disabled and 'return;' in disabled
-    free=weather.split('void() Weather_Free',1)[1].split('void() Weather_Init',1)[0]
-    assert all('stopsound('+name in free for name in ['wx_out','wx_in','wx_thunder'])
-    assert 'wx_flash = wx_thunderat = 0' in free
+        for flakes in [0, 1, 2]:
+            snowy = not evaluate(skip, {'r_snow': flakes}, christmas)
+            assert snowy == bool(christmas and flakes)
+            cases.append([christmas, flakes, snowy])
+    assert any(row[-1] for row in cases)
+    # P2679: no per-map manifests, masks or weather bakes come back.
+    for path in (ROOT/'src/client').glob('*.qc'):
+        text = path.read_text(encoding='utf-8')
+        assert not re.search(r'gfx/(winter|weather|snowmask)/|Weather_|Winter_(Load|Frame)', text), path
     for name, default in [('r_christmas', '2'), ('r_rampwear', '1'), ('r_rampwear_dirt', '0')]:
         assert re.search(r'registercvar\("'+name+r'", "'+default+'",',winter+ramp)
         assert re.search(r'^set '+name+' '+default+'$',(ROOT/'ftesurf/cfg/default.cfg').read_text(),re.M)
@@ -68,7 +57,22 @@ def source_cases():
 
 class SeasonalDefaultsTests(unittest.TestCase):
     def test_seasonal_defaults(self):
-        self.assertEqual(len(source_cases()), 12)
+        self.assertEqual(len(source_cases()), 6)
+
+    def test_every_map_uses_the_same_snow_steps_and_settings(self):
+        client = ROOT/'src/client'
+        winter, xmas, audio, hud = ((client/f'cl_{name}.qc').read_text(encoding='utf-8')
+                                    for name in ('winter', 'xmas', 'gameaudio', 'hudedit'))
+        for text in (winter, xmas, audio, (client/'cl_snow.qc').read_text(encoding='utf-8')):
+            self.assertNotRegex(text, r'surf_(colin|christmas|frost|bluewinter|iceworld)')
+        display = hud.split('if (id == "display")', 1)[1].split('return "";', 1)[0]
+        rows = [int(n) for n in re.findall(r'if \(row == (\d+)\)', display)]
+        self.assertEqual(rows, list(range(len(rows))))
+        for row in ('r_snow|', 'r_xmas_floor|', 'r_xmas_snowpatch|', 'r_winter_props|'):
+            self.assertIn('return "' + row, display)
+        self.assertIn('want = Xmas_SnowCover() ? bound(0, cvar("r_xmas_floor"), 1) : 0;', xmas)
+        self.assertIn('if (!Xmas_On() || floornz < 0.7 || !Xmas_SnowCover()) return "";', winter)
+        self.assertIn('return (Xmas_On() && Xmas_SnowCover() && cvar("cl_game_sfx") > 0);', audio)
 
 
 def main():

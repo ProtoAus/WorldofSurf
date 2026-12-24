@@ -437,8 +437,6 @@ $ShipGameFiles = @(
     'ftesurf/gfx/icons/talking_off.png'
     # P1286: the snow event's flake field (tools/snowflakes.py); the models glob does not recurse.
     'ftesurf/models/christmas/flakes.iqm'
-    # Normal snow has its own namespace; the models glob does not recurse.
-    'ftesurf/models/snow/flakes.iqm'
     # P1302 CC0 holiday meshes keep their original license beside the palette.
     'ftesurf/models/christmas/LICENSE-Kenney.txt'
 )
@@ -462,21 +460,20 @@ $ShipGlobs = @(
     # move and still must: the Pi's run.sh execs it at boot.  lobby_local.cfg
     # stays denied by the unanchored tripwire below wherever it sits.
     @{ Path = 'ftesurf/cfg/lobby';      Filter = '*.cfg'; Deny = @('lobby_local.cfg') }
-    # P1408: snowcover/weather_sky v1-v2 are only the winter tests' "before" baselines (v3 ships).
-    @{ Path = 'ftesurf/glsl';           Filter = '*'; Deny = @('*.prev', 'ftesurf_snowcover_v1.glsl',
-        'ftesurf_snowcover_v2.glsl', 'ftesurf_weather_sky_v1.glsl', 'ftesurf_weather_sky_v2.glsl') }
+    # P2679: the per-map winter programs (P1302-P1332) are inputs of old tests only. Snow needs
+    # ftesurf_snow, ftesurf_snow2 and ftesurf_snowpatch2; the floor snow is the engine's own.
+    @{ Path = 'ftesurf/glsl';           Filter = '*'; Deny = @('*.prev', 'ftesurf_snowcover_v*.glsl',
+        'ftesurf_weather_sky_v*.glsl', 'ftesurf_ice_v1.glsl', 'ftesurf_mist.glsl', 'ftesurf_snowpatch.glsl') }
     # P1892's per-map priority warm lists (gl_shader.c MapReady_Priority reads glsl/mapwarm/<map>.txt). The glob above
     # does not recurse: 0.1.73 shipped without them. Installed launchers take any ftesurf/glsl/ path (ftesurf_update.rs).
     @{ Path = 'ftesurf/glsl/mapwarm';   Filter = '*.txt' }
     @{ Path = 'ftesurf/models';         Filter = '*' }
     # P1408: export.cfg is r_exportalleffects output (cfg/test/b56p) and ftesurf_src.cfg a test fixture.
     @{ Path = 'ftesurf/particles';      Filter = '*'; Deny = @('export.cfg', 'ftesurf_src.cfg', '*.pre*') }
-    # P1278 ramp wear (tools/rampwear.py) and P1286 snow masks (tools/snowmask.py), untracked like the particle
-    # bakes; under gfx/ because installed launchers refuse a feed naming data/ or textures/ subfolders (P1293)
+    # P1278 ramp wear (tools/rampwear.py), untracked like the particle bakes; under gfx/ because installed
+    # launchers refuse a feed naming data/ or textures/ subfolders (P1293)
     @{ Path = 'ftesurf/gfx/rampwear';   Filter = '*.txt' }
     @{ Path = 'ftesurf/gfx/rampwear';   Filter = '*.png' }
-    @{ Path = 'ftesurf/gfx/snowmask';   Filter = '*.txt' }
-    @{ Path = 'ftesurf/gfx/snowmask';   Filter = '*.png' }
     @{ Path = 'ftesurf/scripts';        Filter = '*' }
     # Keep the three font faces and both OFL notices, never install backup copies.
     @{ Path = 'ftesurf/gfx/fonts';      Filter = '*'; Deny = @('*.prev') }
@@ -513,16 +510,11 @@ $ShipGlobs = @(
     # them are not part of the install.  LAST, so shipguard's --mutate indices for
     # the thirteen above (quoted in its docstring and AGENTS.md) do not move.
     @{ Path = 'ftesurf/gfx/env';        Filter = 'xray*.jpg' }
-    # P1302-P1319 runtime-only winter media. These are non-recursive: no source
-    # archives, bake reports, personal settings or .prev files belong here.
-    @{ Path = 'ftesurf/models/christmas'; Filter = '*.iqm' }
-    @{ Path = 'ftesurf/models/christmas'; Filter = '*.png' }
-    @{ Path = 'ftesurf/models/gibs/winterweather'; Filter = '*.iqm' }
-    @{ Path = 'ftesurf/gfx/weather';    Filter = '*.png' }
-    @{ Path = 'ftesurf/gfx/weather';    Filter = '*.roof' }
-    @{ Path = 'ftesurf/gfx/winter';     Filter = '*.txt' }
-    @{ Path = 'ftesurf/sound/winter';   Filter = '*.wav' }
-    @{ Path = 'ftesurf/sound/winter';   Filter = '*.ogg' }
+    # Christmas models and the two deep-snow grids. P2679: snow is generated on every map, so the
+    # baked masks, per-map decorations, weather meshes and their sounds no longer ship.
+    @{ Path = 'ftesurf/models/christmas'; Filter = '*.iqm'; Deny = @('mist.iqm') }
+    @{ Path = 'ftesurf/models/christmas'; Filter = '*.png'; Deny = @('mist-noise.png') }
+    @{ Path = 'ftesurf/models/gibs/winterweather'; Filter = 'snowpatch2*.iqm' }
     # P2287: Christmas bells, ho ho ho, snow steps and the unlock chime (tools/xmas_sounds.py, original).
     @{ Path = 'ftesurf/sound/christmas'; Filter = '*.wav' }
     @{ Path = 'ftesurf/sound/christmas'; Filter = '*.ogg' }
@@ -561,6 +553,7 @@ $DenyPatterns = @(
     '^ftesurf/ftesurf\.cfg$'           # NOT particles/ftesurf.cfg -- see above
     '^ftesurf/cfg/(ksfplayback|quake_player)\.cfg$'
     '^ftesurf/gfx/thumbnails/'
+    '^ftesurf/(gfx/(snowmask|weather|winter)|sound/winter|models/snow)/'  # P2679
     '(^|/)lobby_local\.cfg$'           # SURFD_KEY
     '(^|/)installed\.lst$'
     '(^|/)conhistory\.txt$'

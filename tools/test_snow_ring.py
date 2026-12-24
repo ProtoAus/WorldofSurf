@@ -36,7 +36,7 @@ float(float x) floor = #14;
 string(int x) itos = #17;
 #define TRUE 1
 #define FALSE 0
-float snow_v2, snow_rdens, snow_rtop, cluster, limit, pvslimit, usepvs;
+float snow_rdens, snow_rtop, cluster, limit, pvslimit, usepvs;
 float lookups;
 float(float x) fabs = { return x < 0 ? -x : x; };
 float(float x) rint = { return floor(x + 0.5); };
@@ -84,7 +84,7 @@ void() Snow_MaskUpload = { print("upload\n"); snow_mdirty = 0; };
 '''
 
 
-def mask_case(source, wide):
+def mask_case(source):
     def func(name):
         pos = source.index(' ' + name + ' =\n')
         return source[source.rindex('\n', 0, pos):source.index('\n};', pos) + 3] + '\n'
@@ -104,7 +104,6 @@ def mask_case(source, wide):
         code += f'{kind} buf_{key}[{size}];\n'
         init.append(f'snow_{key} = &buf_{key}[0];')
     code += 'void() main = { local float i;\n' + '\n'.join(init)
-    code += f'\nsnow_v2 = {int(wide)}; snow_mw = {128 if wide else 64};\n'
     code += '''
     snow_ringx[4096] = 12345; snow_ringy[4096] = -12345;
     Snow_MaskRings();
@@ -119,9 +118,9 @@ def mask_case(source, wide):
         Snow_MaskFrame('{32*x} {32*y} {z}');
         if (snow_pvstests > pvslimit) print("FAIL total visibility budget\\n");
         print("cursors ", ftos(snow_mcursor), " ", ftos(snow_pvscur), "\\n");
-        for (i = 0; i < 4096 * {1+wide}; i = i + 1)
+        for (i = 0; i < 8192; i = i + 1)
             print(itos(snow_mtex[i]), "\\n");
-        if (snow_mtex[{4096*(1+wide)}] != 0i) print("FAIL overrun\\n");
+        if (snow_mtex[8192] != 0i) print("FAIL overrun\\n");
         '''
         if frame in (5, 6, 7, 8):
             code += 'if (lookups) print("FAIL redundant PVS scan\\n");\n'
@@ -130,13 +129,13 @@ def mask_case(source, wide):
     return code + 'print("done\\n");\n};\n'
 
 
-def expected(wide):
+def expected():
     ring = sorted(((dx, dy) for dy in range(-32, 32) for dx in range(-32, 32)),
                   key=lambda d: max(abs(d[0]), abs(d[1])))
     for dx, dy in ring:
         yield f'R {dx} {dy}'
     closed = 0xff00ffff
-    step = 1 + wide
+    step = 2    # texels a cell: where snow stops, where it starts
     tags = {}
     tex = [closed] * (N*N*step)
     epoch = px = py = last = scan_z = 0
@@ -154,8 +153,7 @@ def expected(wide):
                         (i // N - y + 32) % N + y - 32 not in range(py-32, py+32)):
                     tags.pop(i, None)
                     tex[step*i] = 0xffffffff
-                    if wide:
-                        tex[step*i+1] = closed
+                    tex[step*i+1] = closed
         if max(abs(x-px), abs(y-py)) > 8 or on != enabled:
             tags.clear()
             pending = False
@@ -199,9 +197,8 @@ def expected(wide):
                 tags[i] = (cx, cy, height, epoch)
                 bot = 32768 + height - 100 if (not on or free or (i+cl) & 1) else 65535
                 density = 128 if cx < 0 else 255
-                val = [0xff000000 | (density << 16) | ((bot & 255) << 8) | (bot >> 8)]
-                if wide:
-                    val.append(0xff0039b0)  # 32768 + 12345, big-endian height
+                val = [0xff000000 | (density << 16) | ((bot & 255) << 8) | (bot >> 8),
+                       0xff0039b0]  # 32768 + 12345, big-endian height
                 dirty |= tex[i*step:i*step+step] != val
                 tex[i*step:i*step+step] = val
             if refresh:
@@ -220,21 +217,20 @@ def expected(wide):
 
 def main(compiler, vm):
     source = (ROOT / 'src/client/cl_snow.qc').read_text()
-    for wide in [False, True]:
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)
-            (p / 'mask.qc').write_text(mask_case(source, wide))
-            (p / 'progs.src').write_text('progs.dat\nmask.qc\n')
-            subprocess.run([str(Path(compiler).resolve()), '-Tfte', '-O2'], cwd=p, check=True)
-            out = subprocess.check_output([str(Path(vm).resolve()), 'progs.dat'], cwd=p, text=True)
-            # The very first perimeter is a single point (QC can print -0).
-            lines = [line.replace(' -0', ' 0') if line.startswith('R ') else line
-                     for line in out.splitlines()]
-            rows = list(expected(wide))
-            for i, (got, want) in enumerate(zip(lines, rows, strict=True)):
-                if got != want:
-                    raise SystemExit(f'mask v{1+wide} row {i}: got {got!r}, expected {want!r}')
-            print(f'PASS mask v{1+wide}: {len(rows)} ordered records, {len(FRAMES)} frames')
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp)
+        (p / 'mask.qc').write_text(mask_case(source))
+        (p / 'progs.src').write_text('progs.dat\nmask.qc\n')
+        subprocess.run([str(Path(compiler).resolve()), '-Tfte', '-O2'], cwd=p, check=True)
+        out = subprocess.check_output([str(Path(vm).resolve()), 'progs.dat'], cwd=p, text=True)
+        # The very first perimeter is a single point (QC can print -0).
+        lines = [line.replace(' -0', ' 0') if line.startswith('R ') else line
+                 for line in out.splitlines()]
+        rows = list(expected())
+        for i, (got, want) in enumerate(zip(lines, rows, strict=True)):
+            if got != want:
+                raise SystemExit(f'mask row {i}: got {got!r}, expected {want!r}')
+        print(f'PASS mask: {len(rows)} ordered records, {len(FRAMES)} frames')
 
 
 if __name__ == '__main__':

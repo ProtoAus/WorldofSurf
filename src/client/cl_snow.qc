@@ -1,14 +1,12 @@
 // FTESurf P1286: the snow event's falling snow. Fields on the eye draw models/christmas/flakes*.iqm
-// (tools/snowflakes.py); glsl/ftesurf_snow.glsl moves every flake, with no per-flake CPU work.
-// P2287: r_snow 1 snows on every map while Christmas is on (cl_winter.qc Xmas_On), 0 never.
-// A map with a baked sky mask (tools/snowmask.py: gfx/snowmask/<map>.txt + .png, P1293) uses it; any
-// other map gets a rolling mask round the eye from upward traces (Snow_MaskFrame), so flakes fall only
-// where the sky is open. r_snow_indoor 1 ignores both masks (snow everywhere, e.g. a map with no sky).
+// (tools/snowflakes.py); shaders move the flakes, with no per-flake CPU work.
+// P2679: every map gets the same live rolling mask from upward traces (Snow_MaskFrame), so flakes fall only
+// where the sky is open; there are no baked masks or map lists. r_snow_indoor 1 is the one unmasked mode.
+// A renderer that cannot draw the mask leaves the map's own precipitation alone.
 // r_snow_debug 1 colours each flake by the mask value it read and hides none.
-// With the v2 assets, OpenGL and P2377 Vulkan use the rolling mask on every map (a baked mask is 2D: on
-// surf_colin_blaster_69000 it let every stage's snow show through the sky), each cell also holds the sky's height over
-// it (no flakes above it) and is closed while the eye's PVS cannot see its column (r_snow_pvs). Glass comes from the
-// roof's own surface flags (Source SURF_TRANS), not getsurfacenearpoint, which scans every face in the map.
+// Each cell also holds the sky's height over it (no flakes above it) and is closed while the eye's PVS cannot
+// see its column (r_snow_pvs). Glass comes from the roof's own surface flags (Source SURF_TRANS), not
+// getsurfacenearpoint, which scans every face in the map.
 
 float() Xmas_On;
 void() Xmas_Lost;
@@ -22,23 +20,17 @@ string snow_model;
 float snow_active;
 float() Snow_ReplacementActive = { return snow_active; };
 string snow_map;
-string snow_shader;         // "" while the map has no baked mask
-string snow_maskz;          // the baked mask's "z0 zrange 1" for the shader
-string snow_maskxyb;        // and its "x0 y0 cell"
-float  snow_maskon;         // the mask mode last bound: -1 unknown, 0 none, 1 baked, 2 rolling
+float  snow_maskon;         // -1 unknown, 0 everywhere, 2 rolling
 float  snow_have;           // 0 unknown, 1 the flake model is installed, -1 not (an older install on a lobby)
-float  snow_rolls;          // this install's ftesurf_snow.glsl reads the rolling mask (an older one misreads it)
-float  snow_v2;             // and has ftesurf_snow2.glsl (P2293 mask: two texels a cell)
+float  snow_program;        // -1 unchecked, 0 absent, 1 GL shader present
 
 // Rolling mask: SNOW_MN x SNOW_MN cells round the eye, addressed by world cell mod SNOW_MN (the shader
 // does the same), so a move re-traces only the cells that came into the window. Heights are 16 bits
 // (r high, g low) = z + 32768. P2293 (ftesurf_snow2): two texels a cell, [2i] the height snow stops at
 // (0 open to the floor, 65535 never: solid, a roof with no sky over it, or out of the PVS) and b = the
-// share of flakes, [2i+1] the height it starts at (the sky; 65535 none). The older program reads one
-// texel a cell, the stop height only (SNOW_MW = SNOW_MN then).
+// share of flakes, [2i+1] the height it starts at (the sky; 65535 none).
 #define SNOW_MN 64
 #define SNOW_MNI 64i
-#define SNOW_RTIMAGE "ftesurf_snowmask_rt"
 #define SNOW_RTIMAGE2 "ftesurf_snowmask2_rt"
 #define SNOW_CLOSED (255i | (255i << 8i) | (255i << 24i))
 int   *snow_mtex;           // RGBA texels, SNOW_MW a row
@@ -52,7 +44,7 @@ float *snow_mvis;           // 1 in the PVS, 0 not, as of epoch snow_mvep
 float *snow_mvep;
 float *snow_ringx;          // P2361: signed offsets in visit order, nearest first
 float *snow_ringy;
-float snow_mw;              // texels a mask row: SNOW_MN, or 2 * SNOW_MN for ftesurf_snow2
+#define SNOW_MW (2i * SNOW_MNI)
 float snow_mcell, snow_mpx, snow_mpy, snow_mcursor, snow_mdirty, snow_mtraces, snow_mtr;
 float snow_pvsep, snow_pvscl, snow_pvscur, snow_pvstests, snow_pvson;
 float snow_tracez;          // eye height at the last vertical rescan
@@ -66,7 +58,6 @@ float(string path) Snow_Exists;
 void() Snow_Init =
 {
 	registercvar("r_snow", "1", CVAR_ARCHIVE);
-	registercvar("r_snow_maps", "surf_christmas surf_christmas2 surf_christmas3 surf_frost surf_bluewinter surf_iceworld"); // P1286, unused since P2287
 	registercvar("r_snow_indoor", "0", CVAR_ARCHIVE);   // P2321: saved, and a Settings row (Snow everywhere)
 	registercvar("r_snow_range", "1024");           // half the box's width; the box is half as tall
 	registercvar("r_snow_speed", "70", CVAR_ARCHIVE);
@@ -95,14 +86,7 @@ void() Snow_Init =
 	registercvar("r_snow_layers", "1", CVAR_ARCHIVE); // 1 or 2 copies of the 64000-flake field (P2293: was 2)
 	snow_maskon = -1;
 	snow_pvscl = -3;
-	// The mask layout follows the installed program: a lobby's csprogs can be newer than the install's glsl.
-	snow_v2 = Snow_Exists("glsl/ftesurf_snow2.glsl");
-};
-
-// list holds word as a whole word
-float(string list, string word) Snow_InList =
-{
-	return strstrofs(strcat(" ", list, " "), strcat(" ", word, " ")) >= 0;
+	snow_program = -1;
 };
 
 float(string path) Snow_Exists =
@@ -115,27 +99,27 @@ float(string path) Snow_Exists =
 	return TRUE;
 };
 
-// The map's own copy of scripts/snow.shader's block, its mask bound. Again after a renderer restart.
-void() Snow_MakeShader =
+// Vulkan embeds the two-texel program; it does not need a loose GL shader.
+float() Snow_CanRoll =
 {
-	shaderforname(snow_shader, sprintf("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap $nosrgb:$nearest:gfx/snowmask/%s.png\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n", snow_map));
+	if (snow_vk2) return TRUE;
+	if (!snow_gl) return FALSE;
+	if (snow_program < 0) snow_program = Snow_Exists("glsl/ftesurf_snow2.glsl");
+	return snow_program;
 };
 
 void() Snow_MakeRollingShader =
 {
 	// Plain clampmap: any other image flag finds another texture than r_uploadimage's (cl_steampic.qc).
-	if (snow_vk2 && snow_v2)
+	if (snow_vk2)
 		shaderforname("ftesurf_snow/rollingvk", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap ", SNOW_RTIMAGE2, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
-	else if (snow_v2)
-		shaderforname("ftesurf_snow/rolling2", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow2\nclampmap ", SNOW_RTIMAGE2, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
 	else
-		shaderforname("ftesurf_snow/rolling", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow\nclampmap ", SNOW_RTIMAGE, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
+		shaderforname("ftesurf_snow/rolling2", strcat("{\nsort additive\ncull disable\nnomipmaps\nnopicmip\n{\nprogram ftesurf_snow2\nclampmap ", SNOW_RTIMAGE2, "\nblendfunc blend\nrgbgen const 1 1 1\n}\n}\n"));
 };
 
 void() Snow_MaskUpload =
 {
-	if (snow_v2) r_uploadimage(SNOW_RTIMAGE2, (int)snow_mw, SNOW_MNI, snow_mtex);
-	else r_uploadimage(SNOW_RTIMAGE, SNOW_MNI, SNOW_MNI, snow_mtex);
+	r_uploadimage(SNOW_RTIMAGE2, SNOW_MW, SNOW_MNI, snow_mtex);
 	snow_mdirty = FALSE;
 };
 
@@ -155,7 +139,7 @@ void() Snow_MaskReset =
 		memcpy(&snow_mvep[n], snow_mvep, n * 4i);
 	}
 	memcpy(snow_mcy, snow_mcx, n * 4i);
-	if (snow_v2) memcpy(&snow_mtex[n], snow_mtex, n * 4i);
+	memcpy(&snow_mtex[n], snow_mtex, n * 4i);
 	snow_pvspending = FALSE;
 	snow_mcursor = snow_pvscur = 0;
 	snow_mdirty = TRUE;
@@ -183,7 +167,7 @@ void() Snow_MaskRings =
 void() Snow_MaskAlloc =
 {
 	if (snow_mtex) return;
-	snow_mtex = memalloc(SNOW_MN * SNOW_MN * 2 * 4);    // room for either layout
+	snow_mtex = memalloc(SNOW_MN * SNOW_MN * 2 * 4);
 	snow_mcx = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mcy = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_mz = memalloc(SNOW_MN * SNOW_MN * 4);
@@ -194,7 +178,6 @@ void() Snow_MaskAlloc =
 	snow_mvep = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_ringx = memalloc(SNOW_MN * SNOW_MN * 4);
 	snow_ringy = memalloc(SNOW_MN * SNOW_MN * 4);
-	snow_mw = snow_v2 ? 2 * SNOW_MN : SNOW_MN;
 	Snow_MaskRings();
 	Snow_MaskReset();
 };
@@ -262,12 +245,6 @@ void(float i) Snow_MaskTexel =
 	if (!snow_mvis[i] && cvar("r_snow_pvs")) bot = 32767;
 	code = (int)bound(0, rint(bot + 32768), 65535);
 	code = (code >> 8i) | ((code & 255i) << 8i) | ((int)rint(snow_mden[i] * 255) << 16i) | (255i << 24i);
-	if (!snow_v2)
-	{
-		if (snow_mtex[i] != code) snow_mdirty = TRUE;
-		snow_mtex[i] = code;
-		return;
-	}
 	topc = (int)bound(0, rint(snow_mtop[i] + 32768), 65535);
 	topc = (topc >> 8i) | ((topc & 255i) << 8i) | (255i << 24i);
 	i = i * 2;
@@ -305,12 +282,8 @@ void(float c, float isx) Snow_MaskCloseLine =
 		snow_mbot[i] = 32767; snow_mtop[i] = 32767; snow_mden[i] = 1; snow_mvis[i] = 1;
 		// Snow_MaskTexel for a closed line: full density in the first texel,
 		// no density channel in the second. The entire line is dirty anyway.
-		if (snow_v2)
-		{
-			snow_mtex[i * 2] = -1i;
-			snow_mtex[i * 2 + 1] = SNOW_CLOSED;
-		}
-		else snow_mtex[i] = -1i;
+		snow_mtex[i * 2] = -1i;
+		snow_mtex[i * 2 + 1] = SNOW_CLOSED;
 	}
 	snow_mdirty = TRUE;
 };
@@ -412,50 +385,22 @@ void(vector eye) Snow_MaskFrame =
 
 void() Snow_Load =
 {
-	local float fh, n;
-	local string line;
-
-	if (snow_map != "")
-		strunzone(snow_map);
+	if (snow_map != "") strunzone(snow_map);
 	snow_map = strzone(serverkey("map"));
-	if (snow_shader != "")
-		strunzone(snow_shader);
-	snow_shader = "";
 	snow_maskon = -1;
 	snow_lasteye = '0 0 0'; snow_motion = snow_spin = '0 0 0';
-	snow_rolls = Snow_Exists("glsl/ftesurf_xmasgrade.glsl");   // shipped with the rolling mask (P2287)
 	Snow_MaskReset();
-	// "snowmask 1 <map> x0 y0 cell width height z0 zrange"; no PNG, no mask (a missing image reads as roofs)
-	fh = fopen(sprintf("gfx/snowmask/%s.txt", snow_map), FILE_READ);
-	if (fh >= 0)
-	{
-		line = fgets(fh);
-		fclose(fh);
-		n = tokenize(line);
-		if (n >= 10 && argv(0) == "snowmask" && stof(argv(1)) == 1 && Snow_Exists(sprintf("gfx/snowmask/%s.png", snow_map)))
-		{
-			if (snow_maskz != "")
-				strunzone(snow_maskz);
-			if (snow_maskxyb != "")
-				strunzone(snow_maskxyb);
-			snow_maskz = strzone(sprintf("%s %s 1", argv(8), argv(9)));
-			snow_maskxyb = strzone(sprintf("%s %s %s", argv(3), argv(4), argv(5)));
-			snow_shader = strzone(sprintf("ftesurf_snow/%s", snow_map));
-			Snow_MakeShader();
-		}
-	}
-	print(sprintf("snow: %s, mask %s\n", snow_map, (snow_shader != "") ? "baked" : "rolling"));
 };
 
 // CSQC_RendererRestarted: vid_restart frees every shader and image, so the handle in .forceshader names another.
 void() Snow_Lost =
 {
 	snow_tiers = 0;
-	if (snow_shader != "")
-		Snow_MakeShader();
+	snow_program = -1;
+	snow_have = 0;
 	// The image before the shader naming it: a shader made first keeps a failed placeholder, and
 	// shaderforname returns that cached shader from then on. The startup restart comes before both.
-	if ((snow_gl || (snow_vk2 && snow_v2)) && snow_mtex)
+	if (snow_mtex && Snow_CanRoll())
 	{
 		Snow_MaskUpload();
 		Snow_MakeRollingShader();
@@ -554,13 +499,14 @@ void() Snow_Frame =
 		return;
 	}
 
+	if (!snow_gl && !snow_vk2) return;
+	mode = cvar("r_snow_indoor") ? 0 : 2;
+	if (mode == 2 && !Snow_CanRoll()) return;
 	if (strcmp(serverkey("map"), snow_map))
 		Snow_Load();
 	if (!snow_have)
 	{
 		snow_model = "models/christmas/flakes.iqm";
-		if (!Snow_Exists(snow_model))
-			snow_model = "models/snow/flakes.iqm"; // older content / rollback
 		snow_have = Snow_Exists(snow_model) ? 1 : -1;
 		if (snow_have < 0)
 			print("snow: models/christmas/flakes.iqm is not installed; no snow\n");
@@ -581,17 +527,9 @@ void() Snow_Frame =
 		snow_maskon = -1;
 	}
 	eye = getproperty(VF_ORIGIN);
-	// Before P2377 the Vulkan snow program only understood baked masks (origin in world units).
-	// P2293: with ftesurf_snow2 the rolling mask wins over a baked one (PVS, sky height).
-	mode = 0;
-	if (!cvar("r_snow_indoor"))
-	{
-		if ((snow_gl || snow_vk2) && snow_v2) mode = 2;
-		else mode = (snow_shader != "") ? 1 : ((snow_gl && snow_rolls) ? 2 : 0);
-	}
 	if (mode == 2)
 	{
-		// P2358: indoor and baked snow never need the rolling material or its grid.
+		// Indoor override never needs the rolling material or its grid.
 		if (!snow_mtex)
 		{
 			Snow_MaskAlloc();
@@ -603,17 +541,12 @@ void() Snow_Frame =
 	if (mode != snow_maskon)
 	{
 		snow_maskon = mode;
-		if (mode == 1)
-		{
-			cvar_set("r_snow_maskz", snow_maskz);
-			cvar_set("r_snow_maskxy", snow_maskxyb);
-			snow_ent.forceshader = shaderforname(snow_shader);
-		}
-		else if (mode == 2)
+		if (mode == 2)
 		{
 			cvar_set("r_snow_maskz", "-32768 65535 2");
 			cvar_set("r_snow_maskxy", sprintf("%g %g %g", snow_mpx - SNOW_MN / 2, snow_mpy - SNOW_MN / 2, snow_mcell));
-			snow_ent.forceshader = shaderforname(snow_vk2 ? "ftesurf_snow/rollingvk" : (snow_v2 ? "ftesurf_snow/rolling2" : "ftesurf_snow/rolling"));
+			snow_ent.forceshader = shaderforname(snow_vk2 ? "ftesurf_snow/rollingvk" : "ftesurf_snow/rolling2");
+			if (!snow_ent.forceshader) { snow_maskon = -1; return; }
 		}
 		else
 		{
@@ -666,8 +599,8 @@ void() Snow_Info =
 				if (snow_mden[i] < 1) glass = glass + 1;
 			}
 		}
-	print(sprintf("snow: %s on %g, mask mode %g (0 none, 1 baked, 2 rolling) v%g, cell %g, traces %g\n",
-	              snow_map, snow_active, snow_maskon, snow_v2 ? 2 : 1, snow_mcell, snow_mtraces));
+	print(sprintf("snow: %s on %g, mask mode %g (0 everywhere, 2 rolling), cell %g, traces %g\n",
+	              snow_map, snow_active, snow_active ? snow_maskon : -1, snow_mcell, snow_mtraces));
 	if (snow_active) print(sprintf("snow: %g layers, %g triangles per layer, %s\n", snow_layers, snow_groups * 16000, snow_ent.model));
 	print(sprintf("snow: open cells %g/%g, PVS-hidden %g, glass %g\n", open, SNOW_MN * SNOW_MN, hidden, glass));
 	print(sprintf("snow: motion %v spin %v, PVS epoch %g cluster %g\n", snow_motion, snow_spin, snow_pvsep, snow_pvscl));

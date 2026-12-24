@@ -19,37 +19,13 @@ class WinterRenderingTests(unittest.TestCase):
         dot = sum(cross[i]*v[0][2][i] for i in range(3))
         self.assertLess(dot, 0) # old indices give positive: detector really distinguishes
 
-    def test_close_mist_is_continuous_and_projected_area_bounded(self):
-        def scale(dist):
-            score = 4*(48/max(32, dist))**2
-            return 48*math.sqrt(min(score, .12/4)/score)
-        for boundary in [32, 160, 192, 277, 280, 554.256]:
-            self.assertLess(abs(scale(boundary-.001)-scale(boundary+.001)), .001)
-        for d in [0, 16, 32, 64, 128, 192, 277, 550, 900]:
-            self.assertGreater(scale(d), 0)
-            self.assertLessEqual(4*4*(scale(d)/max(32,d))**2, .120001)
-        qc=(ROOT/'src/client/cl_winter.qc').read_text()
-        self.assertNotIn('dist < 192', qc)
-        self.assertNotIn('wi_area + score >', qc)
-        self.assertIn('e.scale = e.wi_radius * sqrt(share /', qc)
-
     def test_geometry_lift_not_only_driver_depth_bias(self):
         qc=(ROOT/'src/client/cl_rampwear.qc').read_text()
         self.assertIn('rw_pos[t * 3 + j] + normalize(rw_nrm[t]) * rw_lift', qc)
-        self.assertIn('"r_rampwear_lift", "2"', qc)
+        self.assertIn('"r_rampwear_lift", "0.03125"', qc)
         self.assertIn('rw_rad[s] = stof(argv(4)) + rw_lift;', qc)
         for n in [(0,0,1),(.8,0,.6),(0,-.6,.8)]:
             lifted=tuple(x*2 for x in n)
             self.assertAlmostEqual(sum(x*y for x,y in zip(n,lifted)), 2)
-
-    def test_weather_has_late_identity_retry_and_persistent_sky(self):
-        qc=(ROOT/'src/client/cl_weather.qc').read_text()
-        self.assertIn('wx_pending = TRUE; wx_retry = time + 0.25;',qc)
-        self.assertIn('if (time >= wx_retry) Weather_Load();',qc)
-        self.assertIn('addentity(wx_sky); // persistent',qc)
-        self.assertIn('lightstyle(0, wx_style, wx_stylecolour)',qc)
-        self.assertIn('if (!strcmp(wx_map, serverkey("map")))',qc)
-        self.assertIn('registercommand("weather_info")',qc)
-        self.assertIn('r_weather_test 1',qc)
 
 if __name__=='__main__': unittest.main()

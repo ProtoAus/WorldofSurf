@@ -301,12 +301,6 @@ __pycache__/
 #  fonts negation below can take effect.  It is not a dead line -- do not delete.
 /ftesurf/gfx/*
 !/ftesurf/gfx/fonts/
-# P1302: authored/provisional holiday placements, not downloaded map data.
-!/ftesurf/gfx/winter/
-/ftesurf/gfx/winter/*
-!/ftesurf/gfx/winter/surf_christmas.txt
-!/ftesurf/gfx/winter/surf_frost.txt
-!/ftesurf/gfx/winter/surf_bluewinter.txt
 # P1453: the loading screen's map models, made by tools/loadwire.py from tools/loadwire_picks.txt.
 !/ftesurf/gfx/loadwire/
 /ftesurf/gfx/loadwire/*

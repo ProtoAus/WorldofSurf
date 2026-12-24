@@ -29,6 +29,12 @@
 
 - The snow keeps the same fine grain from your feet to the far wall. There is no soft band in the middle any more.
 
+### P2679 The same Christmas snow on every map
+
+- Falling snow is now always generated around you, with no separate files for a few maps. It still stops at roofs, and Snow everywhere still lets it fall indoors.
+- Snowmen, trees and gifts still appear at start and stage zones. The extra hand-placed ones on surf_christmas, surf_frost and surf_bluewinter are gone, and so are the old light mist and winter weather options, which were off by default.
+- New installs are smaller, without the old winter models and sounds.
+
 ### P2678 Finer Christmas snow
 
 - Snow underfoot has finer grains and little ridges, including the deep snow you can leave tracks in. The detail fades more gradually as you look across the floor in OpenGL and Vulkan.

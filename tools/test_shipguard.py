@@ -201,6 +201,16 @@ class ShipGuardTests(unittest.TestCase):
         for retired in ('cfg/quake_player.cfg', 'cfg/ksfplayback.cfg'):
             self.assertNotIn(retired, self.files)
 
+    def test_generated_snow_ships_without_the_per_map_media(self):
+        for needed in ('models/christmas/flakes.iqm', 'models/christmas/flakes16.iqm', 'glsl/ftesurf_snow.glsl',
+                       'glsl/ftesurf_snow2.glsl', 'glsl/ftesurf_snowpatch2.glsl', 'glsl/ftesurf_xmasgrade.glsl',
+                       'models/gibs/winterweather/snowpatch2.iqm', 'models/gibs/winterweather/snowpatch2_far.iqm',
+                       'sound/christmas/snowstep1.wav', 'models/christmas/snowman.iqm', 'models/christmas/palette.png'):
+            self.assertIn(needed, self.files)
+        retired = re.compile(r'(gfx/(snowmask|weather|winter)|sound/winter|models/snow)/|winterweather/(?!snowpatch2)'
+                             r'|christmas/mist|glsl/ftesurf_(snowcover|weather_sky|ice_v1|mist|snowpatch\.)')
+        self.assertEqual([path for path in self.files if retired.search(path)], [])
+
     def test_historical_glob_omissions_are_caught(self):
         for directory, literal in (('ftesurf/gfx/icons', 'gfx/icons/worldofsurf-256'),
                                    ('ftesurf/maps/zones/local', 'maps/zones/local/')):
@@ -258,7 +268,9 @@ class ShipGuardTests(unittest.TestCase):
         release = Path(shipguard.RELEASE).read_text(encoding='utf-8-sig')
         patterns = shipguard.ps_strings(shipguard.ps_array(release, 'DenyPatterns'))
         for path in ('ftesurf/cfg/ksfplayback.cfg', 'ftesurf/cfg/quake_player.cfg',
-                     'ftesurf/gfx/thumbnails/speaking_off.png',
+                     'ftesurf/gfx/thumbnails/speaking_off.png', 'ftesurf/gfx/snowmask/surf_frost.png',
+                     'ftesurf/gfx/winter/surf_frost.txt', 'ftesurf/gfx/weather/lightning.png',
+                     'ftesurf/sound/winter/thunder.ogg', 'ftesurf/models/snow/flakes.iqm',
                      'ftesurf/data/mapdl.net.txt', 'ftesurf/data/mapdl.net.tmp',
                      'ftesurf/data/mapmeta.net.txt', 'ftesurf/data/mapdeps.net.txt',
                      'ftesurf/data/mapmedia.tmp', 'ftesurf/data/mapbuild.txt', 'ftesurf/maps/settings/local/surf_fixture.cfg',
