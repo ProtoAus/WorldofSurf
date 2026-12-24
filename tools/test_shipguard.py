@@ -207,9 +207,19 @@ class ShipGuardTests(unittest.TestCase):
                        'models/gibs/winterweather/snowpatch2.iqm', 'models/gibs/winterweather/snowpatch2_far.iqm',
                        'sound/christmas/snowstep1.wav', 'models/christmas/snowman.iqm', 'models/christmas/palette.png'):
             self.assertIn(needed, self.files)
-        retired = re.compile(r'(gfx/(snowmask|weather|winter)|sound/winter|models/snow)/|winterweather/(?!snowpatch2)'
+        retired = re.compile(r'(gfx/(snowmask|weather|winter)|sound/winter(?!/thunder-out\.wav$)|models/snow)/|winterweather/(?!snowpatch2)'
                              r'|christmas/mist|glsl/ftesurf_(snowcover|weather_sky|ice_v1|mist|snowpatch\.)')
         self.assertEqual([path for path in self.files if retired.search(path)], [])
+
+    def test_sound_names_without_the_folder_are_checked(self):
+        # P2684: cl_bomb.qc plays winter/thunder-out.wav, which 0.2.8 left out of the package
+        self.assertIn('sound/winter/thunder-out.wav', self.files)
+        self.assertEqual(shipguard.own_sounds('winter/thunder-out.wav'), ['sound/winter/thunder-out.wav'])
+        self.assertIn('sound/ragman/impact3.wav', shipguard.own_sounds('ragman/impact%g.wav'))
+        self.assertNotIn('sound/ragman/impact2_big.wav', shipguard.own_sounds('ragman/impact%g.wav'))
+        self.assertEqual(shipguard.own_sounds('physics/concrete/concrete_impact_hard%g.wav'), [])
+        lost = self.files - {'sound/winter/thunder-out.wav'}
+        self.assertEqual(shipguard.classify('sound/winter/thunder-out.wav', 'sound', lost, self.dirs)[0], 'MISS')
 
     def test_historical_glob_omissions_are_caught(self):
         for directory, literal in (('ftesurf/gfx/icons', 'gfx/icons/worldofsurf-256'),

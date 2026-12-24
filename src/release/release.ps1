@@ -345,6 +345,8 @@ $ShipGameFiles = @(
     'ftesurf/sound/ragman/homerun_big.wav'
     'ftesurf/sound/ragman/impact2_big.wav'
     'ftesurf/sound/ragman/ball_fire_big.wav'
+    # P2684: Bomb Surf's explosion rumble and super-hit whoosh (cl_bomb.qc); the other winter sounds stay out (P2679)
+    'ftesurf/sound/winter/thunder-out.wav'
     'ftesurf/scripts/ragman.doll'
     # P2464: sticks thrown clear in a crash (cl_carry.qc RM_LooseThrow)
     'ftesurf/scripts/ragman_bat.doll'
@@ -553,7 +555,7 @@ $DenyPatterns = @(
     '^ftesurf/ftesurf\.cfg$'           # NOT particles/ftesurf.cfg -- see above
     '^ftesurf/cfg/(ksfplayback|quake_player)\.cfg$'
     '^ftesurf/gfx/thumbnails/'
-    '^ftesurf/(gfx/(snowmask|weather|winter)|sound/winter|models/snow)/'  # P2679
+    '^ftesurf/(gfx/(snowmask|weather|winter)|sound/winter(?!/thunder-out\.wav$)|models/snow)/'  # P2679, P2684
     '(^|/)lobby_local\.cfg$'           # SURFD_KEY
     '(^|/)installed\.lst$'
     '(^|/)conhistory\.txt$'

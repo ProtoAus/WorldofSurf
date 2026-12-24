@@ -21,6 +21,10 @@
 
 ## next
 
+### P2684 Bomb rumble back
+
+- Bomb Surf explosions have their long rumble again, and a super hit its whoosh. New installs of 0.2.8 were missing that sound; updated games kept it.
+
 ## 0.2.8 2026-12-24
 
 ### P2682 Dust after switching to OpenGL

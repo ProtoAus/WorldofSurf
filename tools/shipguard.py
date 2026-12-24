@@ -531,6 +531,32 @@ def enclosing_call(prefix):
     return None
 
 
+SOUND_EXT = (".wav", ".ogg", ".mp3")
+
+
+def own_sounds(lit):
+    """P2684: the "sound/..." files a sound name means, named the engine's way.
+
+    sound() and precache_sound() take a name relative to sound/, which no ASSET_ROOT
+    matches: 0.2.8 shipped without winter/thunder-out.wav while cl_bomb.qc played it.
+    Only files in our own tree count; the rest are the mounted games' sounds, which we
+    never ship. A built name (impact%g.wav) means every file it can become."""
+    s = lit.replace("\\", "/")
+    if s.startswith("sound/") or "/" not in s or not s.lower().endswith(SOUND_EXT):
+        return []
+    if any(c not in PATHCH for c in s) or "%" in os.path.dirname(s):
+        return []
+    d = "sound/" + os.path.dirname(s)
+    full = os.path.join(ROOT, "ftesurf", d)
+    want = re.escape(os.path.basename(s)).replace("%g", "[0-9]+").replace("%s", "[^/]+")
+    return [d + "/" + n for n in sorted(os.listdir(full)) if re.fullmatch(want, n)] if os.path.isdir(full) else []
+
+
+def literal_paths(lit):
+    """candidates(), plus the files this literal names for sound()."""
+    return candidates(lit) + own_sounds(lit)
+
+
 def classify(lit, call, files, dirs, suffix=""):
     """-> (verdict, detail).  verdict in SHIPPED/DENIED/RUNTIME/MISS/PATTERN."""
     s = lit.replace("\\", "/")
@@ -614,7 +640,7 @@ def main():
     rows = []
     for path in sorted(glob.glob(os.path.join(SRCDIR, "**", "*.qc"), recursive=True)):
         for line, lit, prefix, suffix in qc_literals(path):
-            for cand in candidates(lit):
+            for cand in literal_paths(lit):
                 call = enclosing_call(prefix)
                 v, why = classify(cand, call, files, dirs, suffix)
                 rows.append((v, cand, call,
@@ -684,7 +710,7 @@ def mutate(n):
     found = []
     for path in sorted(glob.glob(os.path.join(SRCDIR, "**", "*.qc"), recursive=True)):
         for line, lit, prefix, suffix in qc_literals(path):
-            for cand in candidates(lit):
+            for cand in literal_paths(lit):
                 call = enclosing_call(prefix)
                 before, _ = classify(cand, call, base, dirs, suffix)
                 after, why = classify(cand, call, hid, hdirs, suffix)
