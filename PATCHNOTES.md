@@ -21,6 +21,10 @@
 
 ## next
 
+### P2680 Even Christmas snow
+
+- The snow keeps the same fine grain from your feet to the far wall. There is no soft band in the middle any more.
+
 ### P2678 Finer Christmas snow
 
 - Snow underfoot has finer grains and little ridges, including the deep snow you can leave tracks in. The detail fades more gradually as you look across the floor in OpenGL and Vulkan.
@@ -56,6 +60,11 @@
 ### P2670 Get DLSS files from Graphics
 
 - Settings > Graphics links to the setup guide and NVIDIA downloads. Confirm the size before opening a download in your browser. The game does not install anything for you.
+
+### P2669 Fewer hitches on dense maps
+
+- Maps full of lights and props now light those props while loading, not the first time you see them. On bhop_canals the worst hitches are about a third shorter in OpenGL and Vulkan. Loading takes about 0.1 seconds longer there.
+- Animated models cost less CPU time. Nothing looks different.
 
 ### P2668 Optional DLSS 5 Neural Rendering on Vulkan
 

@@ -1,4 +1,6 @@
 # The engine build this QuakeC requires.
+# P2680: stronger mid-distance grain in the Christmas snow (client engine, HL2 plugin and GL patch shader; no protocol or qcbuild change).
+# P2669: r_srclight_warm lights a dense map's props while it loads, r_pose_simd animates on SSE2, both on by default (client engine and HL2 plugin, ship together; no protocol or qcbuild change).
 # P2678: finer floor and deep Christmas snow with a smoother detail fade (client engine, HL2 plugin and GL patch shader; no protocol or qcbuild change).
 # P2677: select the mounted avatar without a helper cfg; group voice icons and publish ramp geometry without a duplicate (client engine, client QC and packaging; no protocol or qcbuild change).
 # P2676: Surf mover 24, matching client prediction, HUD and readers. Viewing copies recover local cameras. No qcbuild change.
@@ -1260,7 +1262,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   fa758b676422f26675ab50b3d4fd7181d00ceef6
+commit   e01c4c13a15c505fc24ca30b6409bcff3878ae63
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1272,8 +1274,8 @@ commit   fa758b676422f26675ab50b3d4fd7181d00ceef6
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2678
-patch    2678
+tag      patch-2680
+patch    2680
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
