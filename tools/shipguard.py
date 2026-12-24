@@ -316,6 +316,8 @@ DENY_PREFIX = {
                             "HL2/CS:S packs). Normal absence, and it is reported "
                             "per-map rather than averaged away.",
     "data/runs/": "Player recordings. data/** is gitignored player data.",
+    "data/review/": "P2398: the run copies an admin's Review tab downloads (m_review.qc) and plays back (cl_watch.qc), "
+                    "written at runtime; private, never release input.",
     "data/probe/": "Test scaffolding in m_main.qc.",
     "data/online/": "Runtime board cache (cl_online.qc).",
 }
