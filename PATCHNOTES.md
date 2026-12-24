@@ -21,6 +21,10 @@
 
 ## next
 
+### P2681 Smoother first visits in Vulkan
+
+- Vulkan prepares fading props in fog before you reach them, so the first run on a new map should not stop for a moment to build them.
+
 ### P2680 Even Christmas snow
 
 - The snow keeps the same fine grain from your feet to the far wall. There is no soft band in the middle any more.
