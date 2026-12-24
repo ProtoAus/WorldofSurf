@@ -21,6 +21,14 @@
 
 ## next
 
+### P2702 Workshop skins on Vulkan
+- Knife, glove and gun skins from the workshop now show on Vulkan. Knives such as the Huntsman were plain black.
+- Bare arms under fingerless gloves draw properly on Vulkan too.
+
+### P2701 Ramp wear and portals no longer flicker
+- Ramp wear no longer flickers or loses whole patches as you look around, on OpenGL and Vulkan. It was worst far from the middle of a big map.
+- Portal gun portals no longer flicker into the wall or ramp they are on. Vulkan had it worst.
+
 ### P2697 AMD FSR 3.1 and FSR 4 on Vulkan
 - Settings, Graphics, Upscaler has FSR 3.1 on Vulkan, for NVIDIA, AMD and Intel cards. It builds each picture from several frames, so a lower Render scale keeps more detail than with FSR 1. Set Anti-aliasing to Off to use it.
 - At Render scale 1x FSR 3.1 is an anti-aliasing mode. Choose it for the picture, not for speed: it asks more of the graphics card than FSR 1 and usually lowers the frame rate a little. FSR 1 stays the default.

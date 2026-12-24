@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P2701 and P2702 — ramp wear, portals and workshop skins (tested here on an NVIDIA card, OpenGL and Vulkan)
+
+- surf_colin_blaster_69000 on Vulkan: surf a few far-out ramps with Ramp Wear on, and place portals on walls and ramps. Does anything still blink as you turn? If so, send `viewpos`.
+- Your Huntsman on Vulkan: does the finish look as it does on OpenGL? Try the gloves and guns too.
+- An AMD or Intel card on Vulkan: do the skins show there?
+
 ## P2697 — FSR 3.1 and FSR 4 (Vulkan)
 
 - Settings > Graphics: Renderer Vulkan, Anti-aliasing Off, Upscaler FSR 3.1, Render scale 0.67x, then 1x. Play a map you know at your normal frame rate. Are edges calmer than with FSR 1 without the picture feeling soft or late? Watch other players, the knife, falling snow and thin rails for trails.
