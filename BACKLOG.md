@@ -1078,6 +1078,15 @@ once the reload clock is rebased -- scratchpad p1716_rebase.py), giving a "re-si
   yet), so most Windows players never send one. Making it the default is the owner's call (it is raw input timing).
 - A stage row is not judged (its run may have ended without a receipt); runs before NOEV_SINCE are not judged.
 
+## P2688-P2691 controllers on Linux and SteamOS -- what they leave (24 Dec)
+- Never run on a Steam Deck, under Steam itself or with a physical pad: simulated devices, a VM's uinput and headless
+  gamescope only. lextest.md has the list. A Deck player's `in_deviceids` and layout name would settle most reports.
+- The stick's cursor in a window is ours, drawn over the desktop's own, which stays where the mouse left it.
+- Text still needs a keyboard or Steam's on-screen one; there is no letter picker of our own.
+- Linux ignores devices that are joysticks and not gamepads (BTN_GAMEPAD unset), as XInput does. No rumble.
+- The launcher's own windows and ftesurf.sh's dialogs are not made for a controller (Steam's desktop layout moves the mouse).
+- Settings > Controller has no "restore defaults" of its own; Key bindings' button resets both.
+
 ## P1694 controller tag -- what it leaves (21 Nov, worldofsurf-6f)
 - Deploy order: surfd's next generation before the client release (an older surfd drops `pad=1`; no backfill -- a
   one-off `_rec_finish_pad` pass over replays with files could add one). Lobby QC may go first. Set sv_rank_padcount 1

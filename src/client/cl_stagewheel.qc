@@ -3,7 +3,7 @@
 #define SW_TAU 6.28318530718
 float sw_open, sw_key, sw_count, sw_pages, sw_page, sw_first, sw_size;
 int sw_generation;
-vector sw_aim;
+vector sw_aim, sw_stick;
 float sw_leg[ZONE_MAX + 1];             // 0 Main, positive stage, negative bonus
 
 // Match SV_ZoneFindLeg: an end or a checkpoint alone is not a destination. Collapse
@@ -93,6 +93,7 @@ float() SW_Command =
 		sw_generation = zone_generation;
 		sw_pages = ceil(sw_count / SW_SLICES);
 		SW_Page(0);
+		sw_stick = '0 0 0';
 		sw_open = TRUE;
 		return TRUE;
 	}
@@ -114,12 +115,22 @@ float(float ev, float x, float y) SW_Input =
 		if (vlen(sw_aim) > 96) sw_aim = normalize(sw_aim) * 96;
 		return TRUE;
 	}
+	if (ev == IE_JOYAXIS)
+	{	// P2689: the right stick points. Back at rest it leaves the choice, as a mouse does.
+		if (x == PAD_RT_RIGHT) sw_stick_x = y;
+		else if (x == PAD_RT_DOWN) sw_stick_y = y;
+		else return FALSE;
+		if (vlen(sw_stick) > 0.6) sw_aim = normalize(sw_stick) * 96;
+		return TRUE;
+	}
 	if (ev != IE_KEYDOWN && ev != IE_KEYUP) return FALSE;
-	if (x == K_ESCAPE && ev == IE_KEYDOWN)
+	if ((x == K_ESCAPE || x == K_GP_B) && ev == IE_KEYDOWN)
 	{
 		sw_open = FALSE;
 		return TRUE;
 	}
+	if (x == K_GP_DPAD_LEFT) x = K_MWHEELUP;
+	if (x == K_GP_DPAD_RIGHT) x = K_MWHEELDOWN;
 	if (x != K_MWHEELUP && x != K_MWHEELDOWN) return FALSE;
 	if (ev == IE_KEYDOWN && sw_pages > 1) SW_Page(sw_page + (x == K_MWHEELDOWN ? 1 : -1));
 	return TRUE;

@@ -38,6 +38,7 @@ client/cl_scene.qc            // P1345: visual-only native overview predicate, b
 sui_sys.qc
 shared/sh_ui.qc
 shared/sh_uikit.qc          // P1896: the UI kit (shared controls; tools/uikit.md)
+shared/sh_pad.qc            // P2689: controller button names
 shared/sh_unlock.qc         // P2287: the item-unlocked card (cl_unlock.qc, m_unlock.qc)
 // Patch 467: the feedback renderer, the same file menu.dat compiles.  Engine
 // builtins only; client/cl_milk.qc (the sky) is its owner here.
@@ -409,5 +410,6 @@ client/cl_battle.qc         // P2467: Battle Surf HUD, board, balls, dizzy bodie
 client/cl_hitbox.qc         // P2495: hitboxes (hitboxes / hud_hitboxes); after cl_battle (Battle_BallPos), before cl_main
 client/cl_describe.qc      // P2302: console descriptions of the client cvars and commands (CSQC_Init calls it)
 client/cl_stagewheel.qc
+client/cl_pad.qc             // P2691: after cl_battle (Battle_Disc2D), cl_watch, cl_spectate and cl_keycfg; before cl_main hooks
 client/cl_tricks.qc         // P2600: after cl_gfx (chips) and cl_spectate; before cl_main hooks
 client/cl_main.qc

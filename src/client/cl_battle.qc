@@ -2098,7 +2098,7 @@ void(vector scr, float sc) Battle_Picker =
 	}
 	Font_Set(ui_font_ui);
 	px = Font_Px(12 * sc);
-	HUD_TextC([scr_x * 0.5, y + h - px * 1.6], "Press 1-4  ·  !red !blue !auto in chat  ·  Esc to close", px, '0.75 0.75 0.75', 1);
+	HUD_TextC([scr_x * 0.5, y + h - px * 1.6], pad_last ? "D-pad: left red  ·  right blue  ·  up auto  ·  down spectate" : "Press 1-4  ·  !red !blue !auto in chat  ·  Esc to close", px, '0.75 0.75 0.75', 1);
 };
 
 void(vector c, float r, vector col, float a) Battle_Disc2D =
@@ -2229,6 +2229,10 @@ void(vector scr) Battle_HudBody =
 float(float evtype, float scanx, float chary, float devid) Battle_InputEvent =
 {
 	local float bit;
+	if (scanx == K_GP_DPAD_LEFT) scanx = 49;        // P2689: a controller's, as the picker says
+	else if (scanx == K_GP_DPAD_RIGHT) scanx = 50;
+	else if (scanx == K_GP_DPAD_UP) scanx = 51;
+	else if (scanx == K_GP_DPAD_DOWN) scanx = 52;
 	// The number row, as a CS team menu: '1' is scan 49. An up is ours only if its down was.
 	bit = (scanx >= 49 && scanx <= 52) ? pow(2, scanx - 49) : 0;
 	if (evtype == IE_KEYUP && bit && (btl_pickdown & bit))

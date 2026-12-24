@@ -4,6 +4,7 @@
 float mset_key_refresh, mset_key_arm, mset_key_until;
 float mset_key_capture, mset_key_slot, mset_key_eat; // action index + 1, slot, captured scan
 float mset_key_result;
+float mset_key_pad;             // P2689: the capture waits for a controller's button, not a key
 float mset_key_page[KC_N];
 string mset_key_status;
 
@@ -61,11 +62,11 @@ void() MSet_Leave =
 	MSet_Clear();
 };
 
-string(float i, float slot) MSet_KeyId = { return sprintf("set_key_%g_%g", i, slot); };
+string(float i, float slot, float pad) MSet_KeyId = { return sprintf("set_%s_%g_%g", pad ? "pad" : "key", i, slot); };
 
 float(float evtype, float scan, float ch) MSet_Input =
 {
-	local float i, slot, old, clearing;
+	local float i, slot, old, clearing, pad;
 
 	if (evtype != IE_KEYDOWN && evtype != IE_KEYUP) return FALSE;
 	if (mset_key_eat && scan == mset_key_eat)
@@ -77,6 +78,16 @@ float(float evtype, float scan, float ch) MSet_Input =
 	if (clearing)
 	if (MSet_SearchKey(evtype, scan, ch)) return TRUE;
 	if (evtype != IE_KEYDOWN || !KC_KeyOk(scan)) return FALSE;
+	pad = Pad_Key(scan);
+	if (clearing && !sui_text_focus())
+	if (scan == K_GP_LSHOULDER || scan == K_GP_RSHOULDER)
+	{
+		MSet_Open((mset_sec + ((scan == K_GP_LSHOULDER) ? MSET_COUNT - 1 : 1)) % MSET_COUNT);
+		mset_padfocus = TRUE;
+		return TRUE;
+	}
+	if (!clearing && pad)
+	if (Pad_Stick(keynumtostring(scan))) return TRUE;
 	// Scroll can move a different key under a stationary mouse between events.
 	if (scan == K_MOUSE1 || scan == K_MOUSE2) _sui_rehover();
 	if (!clearing)
@@ -86,12 +97,19 @@ float(float evtype, float scan, float ch) MSet_Input =
 		mset_key_capture = 0;
 		mset_key_eat = scan;
 		if (scan == K_ESCAPE) return TRUE;
-		if (scan == K_MOUSE1 && !sui_is_hovered(MSet_KeyId(i, slot))) return TRUE;
+		if (pad != mset_key_pad)
+		{	// a click cancels; any other key of the wrong kind says so
+			if (scan == K_MOUSE1) return TRUE;
+			mset_key_result = i;
+			KC_Say(pad ? "Buttons are in Settings, Controller" : "That is a key, not a button");
+			return TRUE;
+		}
+		if (scan == K_MOUSE1 && !sui_is_hovered(MSet_KeyId(i, slot, FALSE))) return TRUE;
 	}
 	else
 	{
-		if (scan != K_MOUSE2 || !_hover_action_count) return FALSE;
-		if (strncmp(_hover_actions[0], "set_key_", 8)) return FALSE;
+		if ((scan != K_MOUSE2 && scan != K_GP_X) || !_hover_action_count) return FALSE;
+		if (strncmp(_hover_actions[0], "set_key_", 8) && strncmp(_hover_actions[0], "set_pad_", 8)) return FALSE;
 		i = stof(Gfx_Field(_hover_actions[0], 2, "_"));
 		slot = stof(Gfx_Field(_hover_actions[0], 3, "_"));
 		if (i < 0 || i >= KC_N) return FALSE;
@@ -113,22 +131,30 @@ float(float evtype, float scan, float ch) MSet_Input =
 	return TRUE;
 };
 
-void(float i, float y) MSet_KeySlots =
+// Row i's keys, or its controller buttons (pad), and a + to add one. A slot is the key's place among them all.
+void(float i, float y, float pad) MSet_KeySlots =
 {
-	local float s, first, w, x, waiting, kept, next;
+	local float s, n, count, first, w, x, waiting, kept, next;
 	local string id, k, text;
 
-	first = mset_key_page[i];
+	count = 0;
+	for (s = 0; s < kc_cnt[i]; s = s + 1)
+		if (Pad_Name(Gfx_Field(kc_keys[i], s, " ")) == pad) count = count + 1;
+	first = (mset_key_page[i] <= count) ? mset_key_page[i] : 0;
 	x = mset_cx;
-	w = min(130, floor((mset_cw - 12 - ((kc_cnt[i] >= 3) ? 48 : 0)) / 3));
-	for (s = first; s < first + 3 && s <= kc_cnt[i]; s = s + 1)
+	w = min(130, floor((mset_cw - 12 - ((count >= 3) ? 48 : 0)) / 3));
+	n = -1;
+	for (s = 0; s <= kc_cnt[i]; s = s + 1)
 	{
-		id = MSet_KeyId(i, s);
 		k = Gfx_Field(kc_keys[i], s, " ");
-		waiting = (mset_key_capture == i + 1 && mset_key_slot == s);
+		if (k != "" && Pad_Name(k) != pad) continue;
+		n = n + 1;
+		if (n < first || n >= first + 3) continue;
+		id = MSet_KeyId(i, s, pad);
+		waiting = (mset_key_capture == i + 1 && mset_key_slot == s && mset_key_pad == pad);
 		kept = FALSE;
 		if (k != "") kept = KC_IsKept(stringtokeynum(k));
-		text = waiting ? "Press key" : ((k == "") ? "+" : KC_KeyLabel(k));
+		text = waiting ? (pad ? "Press button" : "Press key") : ((k == "") ? "+" : KC_KeyLabel(k));
 		if (UK_ButtonEx(id, [x, y], [w, MSET_CH], text, 14, UK_PLAIN, !kept, waiting))
 		{
 			MSet_Blur();
@@ -136,17 +162,19 @@ void(float i, float y) MSet_KeySlots =
 			mset_key_until = 0;
 			mset_key_capture = i + 1;
 			mset_key_slot = s;
+			mset_key_pad = pad;
 		}
 		if (!kept && sui_is_hovered(id))
 		{
-			sui_tooltip_for(id, waiting ? "Esc cancels. Click here again for Mouse 1." : "Click to bind. Right-click to clear.", 2);
+			sui_tooltip_for(id, waiting ? (pad ? "Esc cancels." : "Esc cancels. Click here again for Mouse 1.")
+			                            : (pad ? "A to change. X or right-click to clear." : "Click to bind. Right-click to clear."), 2);
 		}
 		x = x + w + 6;
 	}
-	if (kc_cnt[i] >= 3)
+	if (count >= 3)
 	{
-		next = (first + 3 <= kc_cnt[i]) ? first + 3 : 0;
-		if (MT_Button(sprintf("set_more_%g", i), [x, y], [42, MSET_CH], next ? ">" : "<"))
+		next = (first + 3 <= count) ? first + 3 : 0;
+		if (MT_Button(sprintf("set_more%g_%g", pad, i), [x, y], [42, MSET_CH], next ? ">" : "<"))
 			mset_key_page[i] = next;
 	}
 };
@@ -191,9 +219,9 @@ void() MSet_Keys =
 		aliases = sprintf("keyboard bindings %s %s %s %s %s %s", KC_F(i, 0), KC_F(i, 2), KC_F(i, 3), KC_F(i, 4), KC_F(i, 6), kc_keys[i]);
 		if (i == 5 || i == 40) aliases = strcat(aliases, " crouch");
 		if (!MSet_Match(label, hint, aliases)) continue;
-		if (mset_key_capture == i + 1) hint = "Press a key or Esc to cancel";
+		if (mset_key_capture == i + 1 && !mset_key_pad) hint = "Press a key or Esc to cancel";
 		else if (mset_key_result == i && cltime < mset_key_until) hint = mset_key_status;
 		y = MSet_Row(label, hint);
-		if (y >= 0) MSet_KeySlots(i, y);
+		if (y >= 0) MSet_KeySlots(i, y, FALSE);
 	}
 };

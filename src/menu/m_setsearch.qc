@@ -62,6 +62,7 @@ float(string label, string hint, string aliases) MSet_Match =
 		if (aliases == "cl_maxfps") text = strcat(text, " graphics fps_max performance");
 		if (strstrofs(aliases, "vid_vsync") >= 0) text = strcat(text, " graphics performance");
 	}
+	if (mset_group == MSET_PAD) text = strcat(text, " gamepad joystick pad steam deck binds");
 	if (mset_group == MSET_KEYS) text = strcat(text, " binds keybinds keyboard controls");
 	if (mset_group == MSET_AUDIO) text = strcat(text, " sound");
 	for (i = 0; i < mset_searching; i = i + 1)

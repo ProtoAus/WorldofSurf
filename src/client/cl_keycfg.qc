@@ -1060,12 +1060,14 @@ float(float evtype, float scanx, float chary, float devid) KC_CaptureEvent =
 	}
 	if (kc_cap_i < 0 || evtype != IE_KEYDOWN || chat_rep)
 		return FALSE;               // a key held from before keeps its repeats and release
+	if (Pad_Stick(keynumtostring(scanx)))
+		return TRUE;
 	kc_eatkey = scanx;
 	// A click binds Mouse 1 only on the waiting chip; anywhere else it cancels.
 	if (scanx == K_ESCAPE || (scanx == K_MOUSE1 && (kc_hov_i != kc_cap_i || kc_hov_s != kc_cap_s)))
 		KC_Say("cancelled");
 	else
-		KC_Assign(kc_cap_i, kc_cap_s, scanx);
+		KC_Assign(kc_cap_i, Pad_Key(scanx) ? kc_cnt[kc_cap_i] : kc_cap_s, scanx);     // P2689: a controller's button is added, the key stays
 	kc_cap_i = -1;
 	return TRUE;
 };

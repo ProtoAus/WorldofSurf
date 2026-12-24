@@ -1,11 +1,22 @@
 # lextest.md — things waiting on a human
 
+## P2688 to P2691 — controllers and SteamOS (needs a Steam Deck, and any real pad on Linux; tested here with simulated pads and gamescope)
+
+- Game Mode: add the game to Steam (Desktop Mode, right-click WOS-Launcher or ftesurf.sh, Add to Steam), layout "Gamepad with Mouse Trackpad". Do sticks and buttons work, once each and not twice? Is the picture full screen and sharp?
+- Press a text field in Game Mode: does Steam's keyboard open, type, and close when you leave the field?
+- Desktop Mode, started from the desktop: the Deck acts as mouse and keyboard until its layout is switched to a gamepad (hold the Menu button). Do the sticks work after that?
+- Settings > Controller: bind one of the back buttons (L4, R4, L5, R5), clear it with X, change the turn speed.
+- A real Xbox, PlayStation or Nintendo pad, by cable and Bluetooth: are the face buttons where the labels say? Unplug it while holding a direction: you must stop.
+- Spectate a friend on a normal lobby: RT/LT or Mouse 1/2 switch player, Y or Space the camera, B or Esc leaves. (Run here only with Battle Surf bots.)
+- Watch a replay by pad: the pointer, Y pauses, the D-pad seeks 5 s, B closes. Not run here.
+- Is 360 degrees a second a good default turn speed for surfing on a stick?
+
 ## P2687 — Steam Deck (needs somebody with a Deck; tested here on KDE's own desktop and keyboard, not on a Deck)
 
 - Desktop mode, game started from the desktop: tap a menu's search box or the name field. Does the keyboard open, and do letters, Backspace and Enter arrive? Then Steam + X, Steam's own keyboard: does that type too?
 - Can the menus be used by touch alone? In a run, a touch must do nothing.
 - Settings > Graphics > Renderer: Vulkan, then Ray tracing: One bounce. Look at water or shiny metal. Is it visible, and what is the frame rate? In the console, `r_raytrace_vk` should say 1. If it says 0 or the picture is wrong, send the log.
-- Game Mode (added to Steam as a non-Steam game): does Steam's keyboard type in the menus? There is no gamepad support on Linux, so it needs a keyboard and mouse controller layout.
+- Game Mode (added to Steam as a non-Steam game): does Steam's keyboard type in the menus?
 
 ## P2667 — game fixes (requires the matching engine, plugin and QC)
 

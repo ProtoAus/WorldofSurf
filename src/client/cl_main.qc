@@ -2208,7 +2208,7 @@ float(float evtype, float scanx, float chary, float devid) CL_InputEvent =
 */
 float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 {
-	local float took;
+	local float took, key;
 
 	/*
 	  Patch 667: ONE CHARACTER OF A PASTE, from the engine after the player said
@@ -2216,6 +2216,14 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 	  and for nothing else: it is no key, so it runs no bind and goes down no
 	  chain.  In the keys' own order: the link box, a chat draft, then a panel.
 	*/
+	Pad_Track(evtype, scanx, devid);        // P2689
+	key = scanx;
+	if (evtype == IE_JOYAXIS)               // P2691: the pointer's stick, and the buttons that click with it
+	{
+		if (PadCur_Axis(scanx, chary)) return TRUE;
+	}
+	else if (evtype == IE_KEYDOWN || evtype == IE_KEYUP) key = PadCur_Key(evtype, scanx);
+	else if (evtype == IE_MOUSEABS) PadCur_Mouse(scanx, chary);
 	if (evtype == IE_PASTE)
 	{
 		if (chary > 126)
@@ -2252,7 +2260,7 @@ float(float evtype, float scanx, float chary, float devid) CSQC_InputEvent =
 	if (evtype == IE_MOUSEABS) { cl_ptr_real = [scanx, chary]; cl_ptr_real_t = gettime(0); cl_ptr_real_ok = TRUE; }
 	else if (evtype == IE_FOCUS && (scanx == 0 || chary == 0)) cl_ptr_real_ok = FALSE;
 	cl_input_real = TRUE;
-	took = CL_InputEvent(evtype, scanx, chary, devid);
+	took = CL_InputEvent(evtype, key, (key == scanx) ? chary : 0, devid);
 	cl_input_real = FALSE;
 	if (!took) MA_Key(evtype, scanx);   // observes declined gameplay keys; never consumes one
 	return took;
@@ -2384,6 +2392,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	  rec_wt_on false on every frame that is not a replay, and one float test is
 	  the entire cost of that.
 	*/
+	if (notmenu) PadCur_Frame(scr);  // P2691
 	Online_MigrateFrame();
 	Online_Prefetch();              // Patch 781: the sections, ahead of the board
 	Watch_Frame((notmenu && !chat_typing && !(UI_CursorHeld() & ~UIC_WATCH)));
@@ -2972,6 +2981,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		// it must not sit under a panel that looks like the one being typed at.
 		Account_Draw(scr);
 		Unl_Draw(scr);                  // P2287: the unlock card; yields to the link box, the frame's last sui bracket
+		PadCur_Draw();
 	}
 	else
 	{

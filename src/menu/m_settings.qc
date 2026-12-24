@@ -10,8 +10,9 @@
 #define MSET_GFX        1
 #define MSET_AUDIO      2
 #define MSET_KEYS       3
-#define MSET_ONLINE     4
-#define MSET_COUNT      5
+#define MSET_PAD        4       // P2689
+#define MSET_ONLINE     5
+#define MSET_COUNT      6
 #define MSET_READONLY   32      // CVAR_TYPEFLAG_READONLY
 #define MSET_CH         32      // control height
 #define MSET_GAP        8       // between rows
@@ -20,6 +21,7 @@
 #define MSET_RAMP_MIX   0.7     // sfx_ramp's default against sfx_air and sfx_strafe (sh_gameaudio.qc)
 
 float mset_ragslide, mset_gfxmore;
+float mset_padfocus;            // P2689: put a controller's cursor on the first row of what was just opened
 float mset_sec, mset_rows, mset_stacked, mset_contenth, mset_y;
 float mset_w, mset_rh, mset_lw, mset_cx, mset_cw, mset_railw, mset_scrolling;
 vector mset_scroll, mset_content, mset_panesize, mset_view;
@@ -28,6 +30,7 @@ string(float s) MSet_Name =
 {
 	if (s == MSET_GENERAL) return "General";
 	if (s == MSET_KEYS) return "Key bindings";
+	if (s == MSET_PAD) return "Controller";
 	if (s == MSET_GFX) return "Graphics";
 	if (s == MSET_AUDIO) return "Audio";
 	return "Online & privacy";
@@ -37,6 +40,7 @@ string(float s) MSet_Sub =
 {
 	if (s == MSET_GENERAL) return "The usual settings";
 	if (s == MSET_KEYS) return "Keyboard and mouse";
+	if (s == MSET_PAD) return "Sticks and buttons";
 	if (s == MSET_GFX) return "Frame rate and quality";
 	if (s == MSET_AUDIO) return "Volume and surf sounds";
 	return "Terms, updates, journal";
@@ -46,6 +50,7 @@ string(float s) MSet_Blurb =
 {
 	if (s == MSET_GENERAL) return "The settings most players change. The other sections have the rest.";
 	if (s == MSET_KEYS) return "Click a key to change it, + to add, right-click to clear. Esc cancels.";
+	if (s == MSET_PAD) return sprintf("%s on a button changes it, + adds one, %s clears it. %s / %s change section.", Pad_Label("GP_A"), Pad_Label("GP_X"), Pad_Label("GP_LSHOULDER"), Pad_Label("GP_RSHOULDER"));
 	if (s == MSET_GFX) return "Hover a setting for details. Some changes need a fresh map load.";
 	if (s == MSET_AUDIO) return "Changes apply at once.";
 	return "Lobbies, the board and story need the online terms. F2 opens these pages anywhere.";
@@ -56,6 +61,7 @@ string(float s) MSet_Word =
 {
 	if (s == MSET_GENERAL) return "general";
 	if (s == MSET_KEYS) return "keys";
+	if (s == MSET_PAD) return "controller";
 	if (s == MSET_GFX) return "graphics";
 	if (s == MSET_AUDIO) return "audio";
 	return "online";
@@ -469,6 +475,7 @@ void() MSet_WarmRow =
 
 #include "m_setgfx.qc"
 #include "m_setkeys.qc"
+#include "m_setpad.qc"
 
 // ---------------------------------------------------------------- sections --
 
@@ -603,7 +610,7 @@ float(float width) MSet_Strip =
 
 void(vector pos, vector size) MSet_Pane =
 {
-	local float top, i;
+	local float top, i, first;
 	sui_style_panel(pos, size, 12, 1);
 	sui_push_frame(pos, size);
 	MSet_Search(size_x);
@@ -621,6 +628,7 @@ void(vector pos, vector size) MSet_Pane =
 	                      [0, mset_scrolling ? 14 : 0], 40);
 	mset_y = 0;
 	mset_rows = 0;
+	first = _action_elements_index;
 	for (i = 0; i < MSET_COUNT; i = i + 1)
 	{
 		mset_group = i;
@@ -628,9 +636,16 @@ void(vector pos, vector size) MSet_Pane =
 		mset_heading = mset_searching;
 		if (mset_group == MSET_GENERAL) MSet_General();
 		else if (mset_group == MSET_KEYS) MSet_Keys();
+		else if (mset_group == MSET_PAD) MSet_Pad();
 		else if (mset_group == MSET_GFX) MSet_Graphics();
 		else if (mset_group == MSET_AUDIO) MSet_Audio();
 		else MSet_Online();
+	}
+	if (mset_padfocus && first < _action_elements_index)
+	{
+		deactivate_mouse_cursor();
+		_sui_mouse_move(_action_elements[first].pos + _action_elements[first].size * 0.5, FALSE);
+		mset_padfocus = FALSE;
 	}
 	if (mset_searching && !mset_rows)
 		sui_text('4 12 0', SZ_LABEL, "No matching settings. Try another word.", COL_DIM, 1, 0);
@@ -642,6 +657,7 @@ void(vector pos, vector size) MSet_Pane =
 void(vector size) MSet_Draw =
 {
 	local float h;
+	if (!mset_open && pad_last) mset_padfocus = TRUE;
 	mset_open = TRUE;
 	mt_fit_used = 0;                // MT_Place's per-frame cache slots, as MT_Draw resets them
 	if (menu_screen == SCREEN_VISUALS)
@@ -678,7 +694,7 @@ void() MSet_Probe =
 // hud_ragdoll [page]: the ragdoll rows are on General now.
 void(string page) MSet_OpenRagdoll = { MSet_Open(MSET_GENERAL); };
 
-// ui_settings [general|graphics|audio|keys|online|probe]; the removed sections' words open General.
+// ui_settings [general|graphics|audio|keys|controller|online|probe]; the removed sections' words open General.
 void(string arg) MSet_Command =
 {
 	local float i;

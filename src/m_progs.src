@@ -21,6 +21,7 @@ shared/sh_zonefile.qc
 sui_sys.qc
 shared/sh_ui.qc
 shared/sh_uikit.qc          // P1896: the UI kit (shared controls; tools/uikit.md)
+shared/sh_pad.qc            // P2689: controller button names
 shared/sh_unlock.qc         // P2287: the item-unlocked card; prototypes m_unlock.qc's hooks for m_main/m_friends
 menu/m_textsel.qc           // P2473: select and copy a menu chat's history (m_chat.qc, m_tournament.qc)
 // Patch 467: the feedback renderer, shared with csprogs like sui_sys.qc.

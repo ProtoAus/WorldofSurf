@@ -20,8 +20,8 @@ string(float i) KC_Def =
 	if (i == 1)  return "back|Back|+back||s|Movement|back";
 	if (i == 2)  return "left|Strafe left|+moveleft||a|Movement|strafe left";
 	if (i == 3)  return "right|Strafe right|+moveright||d|Movement|strafe right";
-	if (i == 4)  return "jump|Jump|+jump||SPACE MWHEELUP MWHEELDOWN|Movement|jump";
-	if (i == 5)  return "duck|Duck|+duck||LCTRL|Movement|duck";
+	if (i == 4)  return "jump|Jump|+jump||SPACE MWHEELUP MWHEELDOWN GP_A GP_RTRIGGER|Movement|jump";
+	if (i == 5)  return "duck|Duck|+duck||LCTRL GP_B GP_LTRIGGER|Movement|duck";
 	if (i == 6)  return "walk|Walk|+speed||LSHIFT|Movement|walk";
 	if (i == 7)  return "turnleft|Turn left|+left||q MOUSE1|Movement|turn left";
 	if (i == 8)  return "turnright|Turn right|+right||e MOUSE2|Movement|turn right";
@@ -31,15 +31,15 @@ string(float i) KC_Def =
 	if (i == 12) return "player|Player|player_edit|hud_player|p|Menus|player";   // Patch 806; 898 player_edit
 	if (i == 13) return "entview|Entity view|ent_view|||Tools|ent view";   // Patch 809; P1400 shown among Tools
 	if (i == 14) return "savemenu|Save menu|save_menu|saveloc_menu;mom_saveloc_close|z|Saves|save menu";
-	if (i == 15) return "save|Save|sl_save|mom_saveloc_create|1|Saves|save";
-	if (i == 16) return "load|Load (hold)|+sl_hold|sl_load;+mom_saveloc_current;mom_saveloc_current|2|Saves|load";
+	if (i == 15) return "save|Save|sl_save|mom_saveloc_create|1 GP_DPAD_UP|Saves|save";
+	if (i == 16) return "load|Load (hold)|+sl_hold|sl_load;+mom_saveloc_current;mom_saveloc_current|2 GP_DPAD_DOWN|Saves|load";
 	if (i == 17) return "delete|Delete|sl_del|mom_saveloc_remove_current|4|Saves|delete save";
-	if (i == 18) return "prev|Previous save|sl_prev|mom_saveloc_nav_prev||Saves|prev save";
-	if (i == 19) return "next|Next save|sl_next|mom_saveloc_nav_next||Saves|next save";
-	if (i == 20) return "restart|Restart run|goto_start|say !m|m|Run|restart";
-	if (i == 21) return "reset|Reset stage|reset|say !r|r|Run|reset";     // Patch 848
+	if (i == 18) return "prev|Previous save|sl_prev|mom_saveloc_nav_prev|GP_DPAD_LEFT|Saves|prev save";
+	if (i == 19) return "next|Next save|sl_next|mom_saveloc_nav_next|GP_DPAD_RIGHT|Saves|next save";
+	if (i == 20) return "restart|Restart run|goto_start|say !m|m GP_Y|Run|restart";
+	if (i == 21) return "reset|Reset stage|reset|say !r|r GP_X|Run|reset";     // Patch 848
 	if (i == 22) return "respawn|Go to spawn|goto_spawn|||Run|spawn";     // Patch 845
-	if (i == 23) return "rewind|Rewind|rewind||t BACKSPACE|Run|rewind";
+	if (i == 23) return "rewind|Rewind|rewind||t BACKSPACE GP_RSHOULDER|Run|rewind";
 	if (i == 24) return "noclip|Noclip|noclip||v|Run|noclip";
 	if (i == 25) return "paint|Paint (hold)|paint|+paint|MOUSE3|Run|paint";     // Patch 772; 898 on MOUSE3
 	if (i == 26) return "share|Share (look at a player)|share||f|Run|share";  // Patch 777
@@ -50,10 +50,10 @@ string(float i) KC_Def =
 	if (i == 30) return "zoneedit|Zone editor|zone_edit|||Tools|zones";
 	if (i == 31) return "linegraph|Run graph|linegraph|||Tools|run graph";
 	if (i == 32) return "ghost|Race ghost|ghost||g|Tools|ghost";
-	if (i == 33) return "scores|Scores (hold)|+showscores||TAB|Game|scores";
+	if (i == 33) return "scores|Scores (hold)|+showscores||TAB GP_VIEW|Game|scores";
 	if (i == 34) return "chat|Chat|messagemode|chat_open||Game|chat";
 	if (i == 35) return "console|Console|toggleconsole||`|Game|console";
-	if (i == 36) return "menu|Main menu|togglemenu||ESCAPE|Game|menu";
+	if (i == 36) return "menu|Main menu|togglemenu||ESCAPE GP_MENU|Game|menu";
 	if (i == 37) return "journal|Patch notes|ui_journal|ui_updates|F2|Menus|notes";   // P1862: listed under Menus
 	if (i == 38) return "screenshot|Screenshot|screenshot||F9|Game|screenshot";
 	if (i == 39) return "fullscreen|Fullscreen|fullscreen_toggle|vid_toggle|F11|Game|fullscreen";
@@ -64,7 +64,7 @@ string(float i) KC_Def =
 	if (i == 44) return "slot3|Knife (slot 3)|slot3|||Game|weapon knife";
 	if (i == 45) return "inspect|Inspect weapon|inspect|||Game|weapon look";
 	if (i == 46) return "drop|Drop weapon|drop|||Game|weapon";
-	if (i == 47) return "stagewheel|Stage wheel (hold)|+stagewheel||b|Menus|stage wheel";
+	if (i == 47) return "stagewheel|Stage wheel (hold)|+stagewheel||b GP_LSHOULDER|Menus|stage wheel";
 	if (i == 48) return "dlss_compare|Compare DLSS NR (hold)|+dlss_compare|||Game|NR compare";
 	return "";
 };
@@ -113,6 +113,8 @@ string(string k) KC_KeyLabel =
 		return "";
 	if (strlen(k) == 1)
 		return strtoupper(k);
+	if (Pad_Name(k))
+		return Pad_Label(k);
 	if (k == "BACKSPACE")  return "Bksp";
 	if (k == "SPACE")      return "Space";
 	if (k == "LCTRL" || k == "CTRL")   return "Ctrl";
@@ -331,6 +333,39 @@ void(float i, float s) KC_Clear =
 	KC_SetBind(ok, "");
 	KC_Say(sprintf("%s cleared from %s", KC_KeyLabel(old), KC_F(i, 1)));
 	KC_Changed();
+};
+
+/*
+  P2689: the controller's default binds, once per install (ui_padbinds): a config from before them has none.
+  One that binds a button already keeps its own, plus what the engine used to do for a button with no bind.
+*/
+void() KC_PadFirstBinds =
+{
+	local float i, j, own;
+	local string d, k;
+
+	own = FALSE;
+	for (i = 0; i < 2; i = i + 1)
+	{
+		for (j = 0; j < KC_N; j = j + 1)
+		{
+			d = KC_F(j, 4);
+			d = substring(d, strstrofs(strcat(d, " GP_"), "GP_", 0), -1);
+			for (k = Gfx_Field(d, 0, " "); k != ""; k = Gfx_Field(d, 0, " "))
+			{
+				d = substring(d, strlen(k) + 1, -1);
+				if (!i && getkeybind(stringtokeynum(k)) != "") own = TRUE;
+				if (i && !own) KC_SetBind(stringtokeynum(k), KC_F(j, 2));
+			}
+		}
+	}
+	if (!own) return;
+	d = "GP_LSHOULDER +jump GP_VIEW +showscores GP_DPAD_UP +forward GP_DPAD_DOWN +back GP_DPAD_LEFT +moveleft GP_DPAD_RIGHT +moveright";
+	for (i = 0; i < 12; i = i + 2)
+	{
+		j = stringtokeynum(Gfx_Field(d, i, " "));
+		if (getkeybind(j) == "") KC_SetBind(j, Gfx_Field(d, i + 1, " "));
+	}
 };
 
 void() KC_Reset =

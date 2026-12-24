@@ -907,7 +907,9 @@ float(float evtype, float scanx, float chary, float devid) Spec_InputEvent =
 		return FALSE;
 	}
 
+	// Mouse 1 and 2 turn by default, but here they step (P2691); in the countdown they do neither.
 	if (Keys_TurnAny(scanx))
+	if (!bit || spc_stat < 0 || (!spc_stat && getstatf(STAT_FS_SPEC) < 0))
 		return TRUE;
 	// An auto-repeat of a press taken here, into the countdown too.
 	if (bit)
@@ -1063,7 +1065,7 @@ void(vector scr) Spec_Draw =
 	HUD_TextC(p, s, sz, '1 1 1', 0.95);
 	p_y = p_y + Font_Px(sz) + 3 * ui_cv_scale;
 	sz = 6.5 * ui_cv_scale;
-	HUD_TextC(p, "mouse1 next  -  mouse2 prev  -  space camera  -  esc back",
+	HUD_TextC(p, pad_last ? strcat(Pad_Label("GP_RTRIGGER"), " next  -  ", Pad_Label("GP_LTRIGGER"), " prev  -  ", strcat(Pad_Label("GP_Y"), " camera  -  ", Pad_Label("GP_B"), " back")) : "mouse1 next  -  mouse2 prev  -  space camera  -  esc back",
 	          sz, '0.70 0.73 0.78', 0.85);
 	p_y = p_y + Font_Px(sz) + 3 * ui_cv_scale;
 	if (getstatf(STAT_FS_TIMERSTATE) == TS_RUNNING)

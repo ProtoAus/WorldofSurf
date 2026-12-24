@@ -21,6 +21,24 @@
 
 ## next
 
+### P2691 Controllers in every window
+- With a controller, the right stick moves a pointer in the windows a map opens, such as the HUD editor, results and replays. A clicks, X right-clicks and B closes.
+- Spectating works from a controller: the triggers switch player, Y changes the camera and B goes back.
+- Spectating with a mouse: Mouse 1 and Mouse 2 switch player again. With the default binds they did nothing.
+
+### P2690 SteamOS Game Mode
+- Pressing a text field in Game Mode opens Steam's keyboard, and leaving the field closes it.
+- Exclusive full screen with no size set fills the screen. In Game Mode it used to drop to 320x200.
+
+### P2689 Controller settings
+- Settings has a Controller page: turn and look speed, invert, stick curve, dead zones and every button. Labels follow your controller: Xbox, PlayStation or Nintendo.
+- Controllers have buttons from the start: A or RT jumps, B or LT ducks, X resets the stage, Y restarts, LB opens the stage wheel, RB rewinds, the D-pad saves and loads. Buttons you had already bound stay.
+- The menus work from a controller. LB and RB change the settings section, X clears a button and B goes back.
+- With a bat, stick or ball in hand, RT and LT act as the two mouse buttons.
+
+### P2688 Controllers on Linux and the Steam Deck
+- Linux reads game controllers: Xbox, PlayStation, Nintendo and the Steam Deck's own controls and back buttons. Plug one in at any time.
+
 ### P2687 Steam Deck: on-screen keyboard, touch and offline play
 - Linux: tapping a text field opens the on-screen keyboard of KDE, the desktop SteamOS uses, and what you type arrives.
 - Linux: the menus work with a touchscreen. During a run, touches do nothing.

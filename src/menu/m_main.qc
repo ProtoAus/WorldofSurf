@@ -7077,6 +7077,7 @@ void(string arg) MSet_Command;
 void(string page) MSet_OpenRagdoll;
 void() MSet_Leave;
 string(string cmd) MSet_Key;
+void() KC_PadFirstBinds;                // P2689: sh_keycfg.qc
 float(float evtype, float scan, float ch) MSet_Input;
 void() MH_Poll;
 void() MH_Probe;
@@ -9033,6 +9034,12 @@ void() m_init =
 	MVR_Recover();                      // P1747: settings a recording that never finished left behind
 	if (getkeybind(K_F8) == "")         // P1746: the map upload window (the service decides who may upload)
 		localcmd_local("bind F8 ui_mapupload\n");
+	registercvar("ui_padbinds", "0", 32);
+	if (!cvar("ui_padbinds"))           // P2689: a controller's default buttons
+	{
+		KC_PadFirstBinds();
+		cvar_set("ui_padbinds", "1");
+	}
 	if (ms_consent < FS_TERMS_VERSION)
 		menu_screen = SCREEN_TERMS;
 	else if (ms_consent >= FS_TERMS_ONLINE && ms_consent < FS_TERMS_JOURNAL && !cvar("ui_bootcheck"))
@@ -9590,10 +9597,26 @@ float(float evtype, float scanx, float chary, float devid) Menu_InputEvent =
 		if (!ui_synth_aim)
 			ui_synth_pending = TRUE;
 	}
+	Pad_Track(evtype, scanx, devid);
+	if (evtype == IE_KEYDOWN)
+	if (sui_text_focus() || sui_field_focused() != "")
+	if (Pad_Key(scanx))
+	{	// P2689: in a text field a controller's button leaves it; A then presses the field again, which asks for the keyboard
+		if (sui_is_last_clicked(sui_text_input_focused_id)) sui_reset_actions();
+		sui_text_unfocus();
+		sui_clear_input();
+		if (scanx == K_GP_B) return TRUE;
+	}
 	if (Unl_MenuInput(evtype, scanx))   // P2287: the unlock card's keys while it is up
 		return TRUE;
 	if (menu_screen == SCREEN_SETTINGS || menu_screen == SCREEN_VISUALS)
 	if (MSet_Input(evtype, scanx, chary)) return TRUE;
+	if (evtype == IE_KEYDOWN && scanx == K_GP_B)
+	{	// P2689: back, everywhere Esc is
+		local float back = Menu_InputEvent(evtype, K_ESCAPE, 27, devid);
+		pad_last = TRUE;
+		return back;
+	}
 	if (evtype == IE_KEYDOWN && scanx == K_F2)
 	if (ms_consent >= FS_TERMS_VERSION)
 	{
