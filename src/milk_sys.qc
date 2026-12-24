@@ -142,6 +142,13 @@ float() RT2D_Supported =
 	return rt2d_supported;
 };
 
+// CSQC_RendererRestarted: P2682: the last second's answers are the old renderer's. The map's emitters are built
+// again within it, and after Vulkan -> OpenGL they kept the green stand-in dust until the next map.
+void() Milk_ForgetRenderer =
+{
+	milk_supported_at = rt2d_supported_at = -10;
+};
+
 // One material.  `maps` is a run of "map ..." lines.
 void(string name, string prog, string maps) Milk_Mat =
 {

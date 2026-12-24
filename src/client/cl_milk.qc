@@ -197,6 +197,7 @@ void() TOV_Lost;
 void(string rendererdescription) CSQC_RendererRestarted =
 {
 	cl_scene_worldonly = FALSE;
+	Milk_ForgetRenderer();          // P2682: before anything below asks which renderer runs
 	Milk_Invalidate();
 	MilkSky_ThumbnailClose();
 	ms_thumb_next = ms_palette_next = 0;

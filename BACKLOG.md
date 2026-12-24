@@ -1,9 +1,5 @@
 # BACKLOG.md
 
-## Switching Vulkan to OpenGL turns some particles green (24 Dec 2026)
-
-- On surf_frost, start in Vulkan (or go OpenGL, Vulkan, OpenGL), set `vid_renderer gl` and `vid_restart`: small flakes near the player become large glowing green dots until the game is restarted. OpenGL to Vulkan is fine. Released 0.2.7 does the same, so it is older than P2679. Cause not looked into yet.
-
 ## P2679 — retired winter media still in the repo (24 Dec 2026)
 
 - P2679 removed the per-map weather, props, mist and baked snow masks (Lex, 24 Dec: generated snow only). These inputs no longer ship and nothing in `src/` loads them, but they stay in the repo until someone confirms the bake tools are done with too: `ftesurf/models/gibs/winterweather/surf_*.iqm`, `ftesurf/sound/winter/`, `ftesurf/models/christmas/mist*`, `ftesurf/glsl/ftesurf_{snowcover_v*,weather_sky_v*,ice_v1,mist,snowpatch}.glsl`, `tools/{snowmask,winter_chunks,winter_placements,winter_theme,winter_weather,weather_audio}.py`, `tools/legacy-winter/`.

@@ -21,6 +21,10 @@
 
 ## next
 
+### P2682 Dust after switching to OpenGL
+
+- Switching from Vulkan to OpenGL during a game no longer turns a map's fine dust into big glowing green dots.
+
 ### P2681 Smoother first visits in Vulkan
 
 - Vulkan prepares fading props in fog before you reach them, so the first run on a new map should not stop for a moment to build them.
