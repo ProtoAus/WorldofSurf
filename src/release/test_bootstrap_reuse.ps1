@@ -67,6 +67,35 @@ try {
     $dirtyNow = [ordered]@{ root = $root; commit = $commit; source_sha256 = $srcSha; dirty_source = @('?? new.rs') }
     Check 'dirty current source: refused' { Throws { Use-PublishedBootstrap $dirtyNow $good } '*dirty*' }
 
+    # The one launcher that may ship unsigned: a fixture pin for the mechanics, then the real pin's own refusals.
+    $exe = Join-Path $good 'WOS-Launcher-0.1.48.exe'
+    $pin = [ordered]@{ version = '9.9.9'; commit = $commit; sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower(); size = $pe.Length
+        url = 'https://invalid.example/u.exe'; run = 'https://invalid.example/run'; rustc = 'rustc 1.97.1'; target = 'x86_64-pc-windows-msvc' }
+    Check 'unsigned: the approved file and commit are accepted, provenance says it is not signed' {
+        $r = Use-UnsignedBootstrap $source $exe $pin
+        ($r.provenance.builder -like '*not code-signed*') -and ($r.provenance.commit -ceq $commit) -and ($r.provenance.source_sha256 -ceq $srcSha) -and
+            ($r.provenance.sha256 -ieq $pin.sha256) -and ($r.binary -ceq $exe)
+    }
+    Check 'unsigned: the next release can reuse it from the published record' {
+        $u = (Use-UnsignedBootstrap $source $exe $pin).provenance
+        $next = Fixture 'after-unsigned' $pe @{ rustc = $u.rustc; target = $u.target; sha256 = $u.sha256; builder = $u.builder }
+        (Use-PublishedBootstrap $source $next).provenance.sha256 -ieq $pin.sha256
+    }
+    Check 'unsigned: another commit refused' { Throws { Use-UnsignedBootstrap ([ordered]@{ root = $root; commit = 'd' * 40; source_sha256 = $srcSha; dirty_source = @() }) $exe $pin } '*only launcher 9.9.9*' }
+    Check 'unsigned: dirty source refused' { Throws { Use-UnsignedBootstrap $dirtyNow $exe $pin } '*dirty*' }
+    Check 'unsigned: other bytes of the same size refused' { Throws { Use-UnsignedBootstrap $source (Join-Path $tamper 'WOS-Launcher-0.1.48.exe') $pin } '*not the approved launcher*' }
+    Check 'unsigned: missing file refused, names the download' { Throws { Use-UnsignedBootstrap $source (Join-Path $root 'none.exe') $pin } '*missing*invalid.example/u.exe*' }
+    Check 'release.ps1 assigns none of the names bootstrap.ps1 keeps in script scope (it dot-sources it; names ignore case)' {
+        $lib = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'bootstrap.ps1')); $rel = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'release.ps1'))
+        $names = @([regex]::Matches($lib, '(?m)^\$script:(\w+) = ') | ForEach-Object { $_.Groups[1].Value })
+        $names.Count -ge 3 -and @($names | Where-Object { $rel -match "(?im)^\s*\`$(script:)?$_\s*=" }).Count -eq 0
+    }
+    Check 'unsigned: the real pin is launcher 0.1.11 and refuses the fixture' {
+        ($script:UnsignedLauncherPin.version -ceq '0.1.11') -and
+            (Throws { Use-UnsignedBootstrap $source $exe } '*only launcher 0.1.11*') -and
+            (Throws { Use-UnsignedBootstrap ([ordered]@{ root = $root; commit = $script:UnsignedLauncherPin.commit; source_sha256 = $srcSha; dirty_source = @() }) $exe } '*not the approved launcher 0.1.11*')
+    }
+
     if (-not (Test-WindowsHost)) {
         Check 'Invoke-NativeRaw: exit code and lines' {
             $r = Invoke-NativeRaw @('sh', '-c', 'echo one; echo two; exit 3')

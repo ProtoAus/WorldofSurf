@@ -111,6 +111,21 @@ release must build the Linux launcher from the same launcher commit: the two mus
 set. Without `-WindowsBootstrapRun`, a Linux host reuses the previous release's Windows launcher
 (`-ReuseWindowsBootstrap`, same source only).
 
+Launcher 0.1.11 for existing installs (Lex, 24 Dec 2026): it may go out unsigned, once, because SignPath is not set up
+and the launcher it replaces is unsigned too. For the next release:
+
+1. Cherry-pick the page commit from branch `launcher-page-0111`: the buttons take the release's launcher tokens again
+   and "Old launcher" goes. `release.ps1` refuses the option below while the page still has that line.
+2. Use one clean Quakers-Launcher checkout at `1d3c203d254112f13c742a25d8bf10a2a5f5b709` (tag `wos-launcher-0.1.11`)
+   as `-LauncherRoot`, and drop `-WindowsLauncherRoot` and `-ReuseWindowsBootstrap`.
+3. Pass `-UnsignedWindowsBootstrap <WOS-Launcher-0.1.11.exe>`, fetched from
+   `https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11.exe`. `Use-UnsignedBootstrap` accepts that commit and
+   SHA-256 and nothing else.
+
+Releases after that one go back to `-ReuseWindowsBootstrap`, with the same launcher checkout. Installed games replace
+the launcher themselves from the feed's "launcher" entry, after a test start, and keep the old copy in
+`.ftesurf-updater/launcher-previous`.
+
 The 128 MiB stage budget is the normal published 0.1.45/0.1.46 budget, not a
 bypass: their Windows stages are 125.72/126.87 MiB, already above the 80 MiB
 small-stage default. Keep the per-file limit and deny checks; review the actual

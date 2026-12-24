@@ -161,6 +161,40 @@ function Use-PublishedBootstrap ($Source, [string]$From) {
     }
 }
 
+# The one Windows launcher that may enter a release without an Authenticode signature (Lex, 24 Dec 2026: 0.1.11 may go
+# out unsigned while SignPath is not set up; the launcher it replaces, 8de1339's, is unsigned too). One exact file: the
+# exe the launcher repo's CI built from this commit, as the download page has served it since 24 Dec. The signed feed
+# still names its hash, so an install takes these bytes and no others. A later launcher needs a signature
+# (Use-CIBootstrap) or its own decision here; the release after this one reuses the file (Use-PublishedBootstrap).
+$script:UnsignedLauncherPin = [ordered]@{
+    version = '0.1.11'; commit = '1d3c203d254112f13c742a25d8bf10a2a5f5b709'
+    sha256 = 'b7d112cbf234a1010246cfb012cf2e328ae2f27d80d52f22ecad23f3765878f0'; size = 3932672
+    url = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11.exe'
+    run = 'https://github.com/ProtoAus/Quakers-Launcher/actions/runs/51525805491'
+    rustc = 'rustc 1.100.1 (20ddd0171 2026-11-25)'; target = 'x86_64-pc-windows-msvc'
+}
+
+function Use-UnsignedBootstrap ($Source, [string]$File, $Pin = $script:UnsignedLauncherPin) {
+    if ($Source.dirty_source.Count) { throw 'the Windows launcher source is dirty' }
+    if ($Source.commit -cne $Pin.commit) { throw "only launcher $($Pin.version) ($($Pin.commit)) may ship unsigned, not $($Source.commit)" }
+    if (-not $File) { throw "no file given; fetch $($Pin.url)" }
+    $File = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($File)
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "missing $File (fetch $($Pin.url))" }
+    if ((Get-Item -LiteralPath $File).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'a linked launcher file is not allowed' }
+    $sha = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
+    if ((Get-Item -LiteralPath $File).Length -ne $Pin.size -or $sha -ine $Pin.sha256) { throw "$File is not the approved launcher $($Pin.version) ($($Pin.sha256))" }
+    [ordered]@{
+        binary = $File
+        provenance = [ordered]@{
+            commit = $Source.commit; source_sha256 = $Source.source_sha256
+            dirty_source = $Source.dirty_source; rustc = $Pin.rustc; target = $Pin.target
+            sha256 = $sha
+            builder = "GitHub Actions $($Pin.run); not code-signed (approved for launcher $($Pin.version) only)"
+            policy = 'separate archive bootstrap; never replaced by the ordinary update manifest'
+        }
+    }
+}
+
 # P1913, Linux host: the Windows bootstrap from the launcher repo's CI (.github/workflows/windows.yml), signed through
 # SignPath Foundation. Get-CIBootstrapRun saves GitHub's own record of the run and its artifact zips (gh, github.com);
 # Use-CIBootstrap checks them offline: the run built THIS clean commit on main from a manual dispatch and succeeded (its
