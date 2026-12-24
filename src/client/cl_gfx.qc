@@ -215,6 +215,7 @@ string(float row) Gfx_Inert =
 		if (row >= 45 && row <= 48)
 		{
 			if (cvar("r_latewarp") != 2) return "Presenter only";
+			if (row >= 47 && !Milk_Supported()) return "OpenGL only";	// P2700: Vulkan draws no wider view and has no mesh
 			if (latewarp_target() < 0) return "Presenter inactive";
 			if (row == 45 && cvar("r_latewarp_cap") < 0 && !latewarp_target()) return "No adaptive cap";
 			if (row == 46 && latewarp_target() > 0) return "Adaptive pacing";
@@ -222,6 +223,11 @@ string(float row) Gfx_Inert =
 	}
 	if (row >= 51 && row <= 54 && Milk_Supported())
 		return "Vulkan only";
+	// P2700: the Presenter owns the window's images, and Reflex paces only the frames that do
+	if (row == 52 && cvar("r_latewarp") == 2 && Gfx_LateWarpVkPresenter())
+	if (checkbuiltin(latewarp_target))
+	if (latewarp_target() >= 0)
+		return "Off with Presenter";
 	if (row == 54)
 	{
 		local string smooth;
@@ -778,7 +784,7 @@ void(vector scr) Gfx_Draw =
 		val = "Late look reads the mouse just before each frame goes out.";
 		if (cvar("r_latewarp") == 2)
 		{
-			val = "Presenter needs Wayland OpenGL. Other GL windows use Late look.";
+			val = "Presenter needs Linux with Wayland. Elsewhere it is Late look.";
 			if (checkbuiltin(latewarp_target))
 			if (latewarp_target() >= 0)
 			{
@@ -790,9 +796,10 @@ void(vector scr) Gfx_Draw =
 		if (!Milk_Supported())
 		{
 			if (!Gfx_LateWarpRuns()) val = "LateWarp requires OpenGL.";
-			else if (cvar("r_latewarp") == 2) val = "Presenter needs OpenGL. Vulkan uses Late look.";
+			else if (cvar("r_latewarp") == 2 && !Gfx_LateWarpVkPresenter()) val = "Presenter needs OpenGL. Vulkan uses Late look.";
 		}
 		sui_text(at, [hint, hint], val, SUI_THEME_ACCENT, 1, 0);
+		if (Milk_Supported())
 		sui_text(at + [0, hint * 1.5, 0], [hint, hint], "Try Overscan if the edges stretch during quick turns.", SUI_THEME_MUTED, 1, 0);
 		// P2693: Smooth Motion's restart, where the setting is (the renderer row's own button is on another tab).
 		if (Gfx_SmoothPending() && checkbuiltin(video_renderer))

@@ -36,6 +36,11 @@
 - Ramp wear no longer flickers or loses whole patches as you look around, on OpenGL and Vulkan. It was worst far from the middle of a big map.
 - Portal gun portals no longer flicker into the wall or ramp they are on. Vulkan had it worst.
 
+### P2700 LateWarp's Presenter on Vulkan
+- Linux with Wayland: Settings, Graphics, LateWarp has the Presenter on Vulkan too. It shows new pictures between frames, turned to your mouse and moved along with you, for when your FPS is below your monitor's refresh rate.
+- It costs some frame rate when the graphics card is already full. NVIDIA Reflex is off while it runs. Overscan and Depth grid are for OpenGL only.
+- Vulkan: switching VSync or NVIDIA Reflex no longer freezes the game for about a second.
+
 ### P2699 Bomb Surf: blown up means out
 - When the bomb blows you up you are out until the next round starts. The game no longer tells you to press a key to get up, and no key, restart or load brings the view back early.
 - You keep looking at your own body, and can turn the camera, when there is nobody left to watch. That is also so when you play alone.
@@ -54,6 +59,9 @@
 - At Render scale 1x FSR 3.1 is an anti-aliasing mode. Choose it for the picture, not for speed: it asks more of the graphics card than FSR 1 and usually lowers the frame rate a little. FSR 1 stays the default.
 - Radeon cards on Windows also get FSR 4, AMD's machine learning version, with two extra files from AMD (P2703 installs them). Experimental.
 - OpenGL: the main menu's Graphics page has ray tracing and the other OpenGL options again. In 0.2.10 it took OpenGL for Vulkan, though the panel in a map was right.
+
+### P2696 Late look on Vulkan reads your mouse later
+- With LateWarp on, Vulkan now waits until your frame is drawn and only then reads the mouse, so turning lags less. It shows most when the graphics card is busy and you use an FPS cap.
 
 ### P2695 Steam Deck: Desktop Mode controls and keyboard
 - Started from Steam in Desktop Mode, the sticks, D-pad and buttons are now separate controls. Steam used to send its desktop keys instead, with the left stick and the D-pad both as arrow keys.

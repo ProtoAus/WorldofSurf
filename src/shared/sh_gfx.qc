@@ -158,6 +158,11 @@ float() Gfx_LateWarpRuns =
 {
 	return Milk_Supported() || strstrofs(cvar_description("r_latewarp"), "Vulkan") >= 0;
 };
+// P2700: this engine's Presenter runs on Vulkan as well (r_latewarp.c keeps these words for us)
+float() Gfx_LateWarpVkPresenter =
+{
+	return strstrofs(cvar_description("r_latewarp"), "OpenGL or Vulkan") >= 0;
+};
 
 string(float row) Gfx_Def =
 {
@@ -400,7 +405,7 @@ string(float row) Gfx_Def =
 	// P2276: engine speed blur (OpenGL). Live, the next frame; no pass below r_speedblur_minspeed.
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
-	if (row == 44) return "r_latewarp|Mode|0 1 2|Off;Late look;Presenter||Late look reads the mouse just before each swap. Presenter also follows movement between frames on Wayland with OpenGL. Everywhere else it is Late look. A recorded run keeps its starting mode.";
+	if (row == 44) return "r_latewarp|Mode|0 1 2|Off;Late look;Presenter||Late look reads the mouse just before each swap. Presenter also shows new pictures between frames, turned to your mouse and moved along: for when your FPS is below your monitor. It needs Linux with Wayland. Elsewhere it is Late look. A recorded run keeps its starting mode.";
 	if (row == 51) return "vk_dlss|DLSS SR|0 2 1 3 4 5|Off;DLAA;Quality;Balanced;Performance;Ultra||NVIDIA Super Resolution upscales. DLAA smooths edges at full size. Needs RTX, Vulkan and MSAA off. Put the companion and SR runtime in dlss next to the game executable. Restart the game.";
 	if (row == 53) return "vk_dlss_nr|DLSS 5 NR|0 1 2 3|Off;Subtle;Medium;Full||NVIDIA Neural Rendering, with or without SR. Needs Windows Vulkan, compatible RTX and Anti-aliasing Off. Put fte-ngx-sr.dll (companion) and nvngx_dlssnr.dll (NR runtime) in dlss next to the game executable. Restart the game.";
 	if (row == 52) return "vk_reflex|NVIDIA Reflex|0 1 2|Off;On;On + Boost||Holds each frame back until the graphics card is ready for it, so your mouse is read later. Vulkan on NVIDIA cards. Boost also keeps the card's clock up.";
@@ -424,8 +429,8 @@ string(float row) Gfx_Def =
 			"||Hz offsets need Adaptive Sync. At 360 Hz, Hz - 20 means 340 FPS. A lower game cap stays in effect. Fixed FPS limits just the presenter. Turn off Sync wait to pace by that cap alone.");
 	}
 	if (row == 46) return "r_latewarp_vsync|Sync wait|0 1|Off;On||Wait for a compositor callback between presentations. Automatic pacing skips the wait when an adaptive cap is active. This does not change the game's VSync setting.";
-	if (row == 47) return "r_latewarp_overscan|Overscan|0 5 10 15 20 25|Off;5%;10%;15%;20%;25%||Draw extra scenery at each edge to reduce stretching on fast turns. More costs GPU time. The visible field of view and HUD size stay the same.";
-	if (row == 48) return "r_latewarp_posgrid|Depth grid|32 16 8 4 2|32 px;16 px;8 px;4 px;2 px||Spacing of depth samples used to move the view. Smaller cells give finer detail but take more GPU time. Start with 8 px.";
+	if (row == 47) return "r_latewarp_overscan|Overscan|0 5 10 15 20 25|Off;5%;10%;15%;20%;25%||Draw extra scenery at each edge to reduce stretching on fast turns. More costs GPU time. The visible field of view and HUD size stay the same. OpenGL only.";
+	if (row == 48) return "r_latewarp_posgrid|Depth grid|32 16 8 4 2|32 px;16 px;8 px;4 px;2 px||Spacing of depth samples used to move the view. Smaller cells give finer detail but take more GPU time. Start with 8 px. OpenGL only: Vulkan follows every pixel.";
 	if (row == 49) return "r_latewarp_viewmodel|Viewmodel|0 1|Turn with scene;Hold steady||Hold the first-person model in place while the world moves. Applies to both Late look and Presenter.";
 	if (row == 42) return "hl2_detail_dist|Grass distance|1 1.5 2 3 4|1x;1.5x;2x;3x;4x||How far the grass and small plants some maps scatter on the ground still draw, as a multiple of the map's own distance. Farther costs frame rate on grassy maps.";
 	// P2365: engine r_upscale (OpenGL; Vulkan since P2371); r_upscale_sharpen sets RCAS's strength. Live, the next frame.

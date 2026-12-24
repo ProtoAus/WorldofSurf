@@ -55,10 +55,15 @@ string(float row) MSet_GfxHint =
 		mode = MSet_RagValue("r_latewarp", 0);
 		if (row == 49) return mode ? "" : "Enable LateWarp first";
 		if (mode != 2) return "Presenter only";
+		if ((row == 47 || row == 48) && !Milk_Supported()) return "OpenGL only";	// P2700
 		if (latewarp_target() < 0) return "Presenter inactive";
 		if (row == 45 && cvar("r_latewarp_cap") < 0 && !latewarp_target()) return "No adaptive cap";
 		if (row == 46 && latewarp_target() > 0) return "Adaptive pacing";
 	}
+	if (row == 52 && !Milk_Supported() && MSet_RagValue("r_latewarp", 0) == 2 && Gfx_LateWarpVkPresenter())	// P2700
+	if (checkbuiltin(latewarp_target))
+	if (latewarp_target() >= 0)
+		return "Off with Presenter";
 	return "";
 };
 

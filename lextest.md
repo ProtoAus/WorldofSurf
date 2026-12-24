@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2700, P2696 — LateWarp on Vulkan (Linux with Wayland; tested here on hidden screens only)
+
+- Settings, Graphics, LateWarp, Mode: Presenter, with `cl_maxfps 90` on your real monitor. Does turning feel smooth? Does anything smear or tear at the edges or round the knife while you surf past things?
+- Your usual settings with Late look and with Presenter: which feels better? `r_latewarp_stats` says whether the Presenter runs.
+- Finish a run with the Presenter on, then watch its replay.
+- An AMD or Intel card on Linux: does the Presenter start?
+
 ## P2701 and P2702 — ramp wear, portals and workshop skins (tested here on an NVIDIA card, OpenGL and Vulkan)
 
 - surf_colin_blaster_69000 on Vulkan: surf a few far-out ramps with Ramp Wear on, and place portals on walls and ramps. Does anything still blink as you turn? If so, send `viewpos`.
