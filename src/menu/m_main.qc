@@ -4647,7 +4647,13 @@ void(float eventmax) ui_launch_mode =
 	  no refactor that walks past it.  Continuing after the screen closes is
 	  screen_name's job: its continue button calls ui_launch again, which
 	  re-runs this gate and passes.
+
+	  P2687: only a launch that asks for a lobby.  Offline nobody sees the name,
+	  and a Steam Deck with no keyboard could not start a map.  ui_connect has
+	  its own gate.
 	*/
+	float lobby = !Mgs_Gx(ms_selected) && !Mgs_Local(ms_selected) && (race != "" || ui_online_opt());
+	if (lobby && ms_consent >= FS_TERMS_ONLINE)
 	if (ui_name_gate(1, 0))
 		return;
 
@@ -4669,7 +4675,7 @@ void(float eventmax) ui_launch_mode =
 	// Only a data-marked Story Play passes eventmax. Ordinary launches clear
 	// earlier requests, including another attempt on the exact same map.
 	ui_eventfog_target(eventmax ? mapname : "");
-	if (!Mgs_Gx(ms_selected) && !Mgs_Local(ms_selected) && (race != "" || ui_online_opt()))
+	if (lobby)
 	if (Lob_JoinAskMode(mapname, race))
 	{
 		/*

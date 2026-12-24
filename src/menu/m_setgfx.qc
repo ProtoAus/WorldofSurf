@@ -103,7 +103,7 @@ void() MSet_RayRow =
 	{
 		if (!(cvar_type("r_raytrace_vk") & MSET_READONLY) || cvar("r_raytrace_vk") != 1)
 		{
-			MSet_Info(cy, "", "Needs Vulkan ray queries", COL_DIM);
+			MSet_Info(cy, "", "Not supported by this GPU or driver", COL_DIM);
 			return;
 		}
 		sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_r_raytrace",

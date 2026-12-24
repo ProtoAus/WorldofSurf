@@ -21,6 +21,13 @@
 
 ## next
 
+### P2687 Steam Deck: on-screen keyboard, touch and offline play
+- Linux: tapping a text field opens the on-screen keyboard of KDE, the desktop SteamOS uses, and what you type arrives.
+- Linux: the menus work with a touchscreen. During a run, touches do nothing.
+- Linux: on-screen keyboards that bring their own layout type the right letters. The first one used to act as Escape.
+- Playing offline no longer asks for a name. Lobbies still do.
+- Settings says when your graphics card or its driver cannot do Vulkan ray tracing. AMD and Intel cards that have it can use it too, not only NVIDIA.
+
 ## 0.2.9 2026-12-24
 
 ### P2684 Bomb rumble back

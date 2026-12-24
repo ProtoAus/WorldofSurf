@@ -1631,10 +1631,13 @@ void(__inout string text, __inout float cursor) _sui_text_paste =
 };
 #endif
 
+// P2687: a field with the keyboard is drawn here, each frame. On-screen keyboards open for it (Wayland; an older engine lacks it).
+void(vector pos, vector size) textfield_active = #0:textfield_active;
+
 void(string id, vector pos, vector size, __inout string text, __inout float cursor) sui_text_input =
 {
 	float focus, at, known;
-	vector o;
+	vector o, osz;
 
 	known = _sui_tm_on;
 	_sui_tm_on = FALSE;
@@ -1731,6 +1734,13 @@ void(string id, vector pos, vector size, __inout string text, __inout float curs
 	{
 		sui_text_input_focused = TRUE;
 		sui_text_input_focused_id = id;
+		if (checkbuiltin(textfield_active))
+		{
+			o = pos;
+			osz = size;
+			sui_transform_box(o, osz);
+			textfield_active(o, osz);
+		}
 		float char = 0;
 		float scan = 0;
 		while(sui_get_input(char, scan))

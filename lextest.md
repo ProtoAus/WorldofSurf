@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P2687 — Steam Deck (needs somebody with a Deck; tested here on KDE's own desktop and keyboard, not on a Deck)
+
+- Desktop mode, game started from the desktop: tap a menu's search box or the name field. Does the keyboard open, and do letters, Backspace and Enter arrive? Then Steam + X, Steam's own keyboard: does that type too?
+- Can the menus be used by touch alone? In a run, a touch must do nothing.
+- Settings > Graphics > Renderer: Vulkan, then Ray tracing: One bounce. Look at water or shiny metal. Is it visible, and what is the frame rate? In the console, `r_raytrace_vk` should say 1. If it says 0 or the picture is wrong, send the log.
+- Game Mode (added to Steam as a non-Steam game): does Steam's keyboard type in the menus? There is no gamepad support on Linux, so it needs a keyboard and mouse controller layout.
+
 ## P2667 — game fixes (requires the matching engine, plugin and QC)
 
 - Trick Surf: start at 0, first ramp or booster 1 in the route, guide, HUD and replay. Test a ramp with its named spine/top, a quick same-ramp double touch and a deliberate late one. A different ramp must still fail. Report map, route and exact contact name for an unrecognised pair.
