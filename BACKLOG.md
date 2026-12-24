@@ -1,5 +1,11 @@
 # BACKLOG.md
 
+## 0.2.8 release follow-ups (24 Dec 2026)
+
+- surf_utopia's start hall: Vulkan shows a warm round light patch on the left wall and lighter upper walls, OpenGL shows
+  neither. The same in 0.2.7 and 0.2.8 (software-rendered release pictures, same spot, default settings). Find which one
+  matches Source, then the cause.
+
 ## P2679 — retired winter media still in the repo (24 Dec 2026)
 
 - P2679 removed the per-map weather, props, mist and baked snow masks (Lex, 24 Dec: generated snow only). These inputs no longer ship and nothing in `src/` loads them, but they stay in the repo until someone confirms the bake tools are done with too: `ftesurf/models/gibs/winterweather/surf_*.iqm`, `ftesurf/sound/winter/`, `ftesurf/models/christmas/mist*`, `ftesurf/glsl/ftesurf_{snowcover_v*,weather_sky_v*,ice_v1,mist,snowpatch}.glsl`, `tools/{snowmask,winter_chunks,winter_placements,winter_theme,winter_weather,weather_audio}.py`, `tools/legacy-winter/`.

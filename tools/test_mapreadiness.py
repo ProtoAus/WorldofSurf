@@ -138,8 +138,8 @@ static void Sys_KeepAlive(void) {}
 static void *Hash_Get(void *h,const char *s) {(void)h;return strcmp(s,"known")?NULL:&history;}
 static void GLSLWarm_Load(void) {}
 static void GLSLWarm_Save(void) {save_calls++;}
-static void *Shader_BeginPermutation(program_t *p,unsigned n) {
- assert(!p->permu[n]); compile_calls++;now+=charge;
+static void *Shader_BeginPermutation(program_t *p,unsigned n,const char *raylib,int temporal) {
+ assert(!raylib && !temporal && !p->permu[n]); compile_calls++;now+=charge;
  if(fail_compile)return NULL;
  if(++linking>peak)peak=linking;
  return (void *)(uintptr_t)(n+100);
