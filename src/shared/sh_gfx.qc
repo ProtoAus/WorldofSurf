@@ -119,6 +119,9 @@ string(float row) Gfx_DLSSStatus =
 		if (Milk_Supported() || cvar("r_upscale") < 3 || !(cvar_type("vk_fsr_status") & 32)) return "";
 		// Its files first, then what runs.
 		cv = cvar_string("vk_fsr4_status");
+#ifdef CSQC
+		if (cv == "Not installed") cv = "Install: main menu, Settings";
+#endif
 		if (cvar("r_upscale") >= 4 && cv != "" && cv != "Ready") return cv;
 		cv = "vk_fsr_status";
 	}
@@ -434,7 +437,7 @@ string(float row) Gfx_Def =
 		if (cvar_string("vk_fsr4_status") == "")
 			return strcat("r_upscale|Upscaler (FSR)|0 1 3|Bilinear;FSR 1;FSR 3.1||", fsr);
 		return strcat("r_upscale|Upscaler (FSR)|0 1 3 4|Bilinear;FSR 1;FSR 3.1;FSR 4||", fsr,
-			" FSR 4 is AMD's machine learning version for newer Radeon cards: put amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll in a folder named fsr next to the game executable, then restart the game.");
+			" FSR 4 is AMD's machine learning version for newer Radeon cards. Get FSR 4 in the main menu's Settings, Graphics installs it.");
 	}
 	if (row == 43) return "r_upscale|Upscaler (FSR)|0 1|Bilinear;AMD FSR 1||How a render scale below 1x is stretched to your screen. FSR 1 keeps edges sharp and sharpens the result (r_upscale_sharpen, 0 to 1); bilinear is plain and blurrier. FSR 3.1 needs Vulkan.";
 

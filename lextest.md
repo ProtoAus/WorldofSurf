@@ -17,7 +17,7 @@
 ## P2697 — FSR 3.1 and FSR 4 (Vulkan)
 
 - Settings > Graphics: Renderer Vulkan, Anti-aliasing Off, Upscaler FSR 3.1, Render scale 0.67x, then 1x. Play a map you know at your normal frame rate. Are edges calmer than with FSR 1 without the picture feeling soft or late? Watch other players, the knife, falling snow and thin rails for trails.
-- A Radeon RX 6000, 7000 or 9000 on Windows (nobody here has one): the Upscaler row should offer FSR 4 and say which files are missing. With `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` in a folder named `fsr` next to the game executable and a restart, what does the line under the setting say, and is the picture right? `vk_fsr_status` in the console names the version that really runs.
+- A Radeon RX 6000, 7000 or 9000 on Windows (nobody here has one): main menu, Settings, Graphics, Renderer Vulkan: is there a Get FSR 4 row (P2703)? Click Install, then Turn on. What does the line under Upscaler say after that, and is the picture right? `vk_fsr_status` in the console names the version that really runs.
 - Any Radeon or Intel card, Windows or Linux: does FSR 3.1 start, and is the picture as bright as with FSR 1?
 
 ## P2695 — Steam Deck, second round (needs a Deck; tested here with simulated pads on KDE, without Steam itself)

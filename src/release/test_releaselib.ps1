@@ -69,6 +69,9 @@ Check 'template: Windows RTX setup is always available; Linux setup only with Li
     $tpl.Outside.Contains('href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#guided-setup-windows-x64"') -and
     $tpl.Inside.Contains($linuxSetup) -and -not $tpl.Outside.Contains($linuxSetup)
 }
+Check 'template: FSR 4 is installed in the game, with a guide, on every page (P2703)' {
+    $tpl.Outside.Contains('Get FSR 4 &middot; <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/fsr#amd-fsr-4-on-vulkan">')
+}
 Check 'template: launcher installs into its own folder; Windows-only page has no Linux shell instructions' {
     $tpl.Outside.Contains('The launcher installs the game into its own folder') -and -not $tpl.Outside.Contains('chmod')
 }

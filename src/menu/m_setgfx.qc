@@ -208,9 +208,40 @@ void() MSet_DLSSFiles =
 	}
 };
 
+// P2703: the engine downloads AMD's two FSR 4 files from AMD's GitHub, checks them and puts them in place.
+// Returns 0 = nothing to install (no Radeon, not Windows or Vulkan, or already there), 1 = can, 2 = coming, 3 = restart video.
+float(float start) sys_fsr4_install = #0:sys_fsr4_install;
+void() MSet_FSR4Files =
+{
+	local float cy, w, state;
+	local string hint;
+	if (!checkbuiltin(sys_fsr4_install)) return;
+	state = sys_fsr4_install(0);
+	if (!state) return;
+	hint = cvar_string("vk_fsr4_status");
+	if (!MSet_Match("Get FSR 4", hint, "amd radeon fsr download install dll upscaler")) return;
+	cy = MSet_ColouredRow("Get FSR 4", hint, Gfx_LabelColour(43));
+	if (cy < 0) return;
+	w = min(176, mset_cw);
+	if (state == 3)
+	{
+		if (MT_Button("set_fsr4_on", [mset_cx, cy], [w, MSET_CH], "Turn on", 3))
+		{
+			cvar_set("r_upscale", "4");      // not localcmd: the restart goes in front of queued commands
+			cvar_set("vid_multisample", "0");
+			video_renderer(GFX_RESTART);
+		}
+		sui_tooltip_at([mset_cx, cy], [w, MSET_CH], "set_fsr4_on", "Picks FSR 4, sets Anti-aliasing to Off (FSR smooths edges itself) and restarts video. The screen may go black briefly.", 2);
+		return;
+	}
+	if (MT_Button("set_fsr4_get", [mset_cx, cy], [w, MSET_CH], state == 2 ? "Downloading" : "Install (36 MB)", state == 2 ? 0 : 3) && state == 1)
+		sys_fsr4_install(1);
+	sui_tooltip_at([mset_cx, cy], [w, MSET_CH], "set_fsr4_get", "Downloads AMD's two FSR 4 files from AMD's GitHub into the game's fsr folder and checks them. FSR 4 is for newer Radeon cards; on others AMD's files run FSR 3.1.", 2);
+};
+
 // P2597 (Lex 22 Dec): the rows that move frame rate or image quality most, then the rest behind
 // More settings. Gfx_Def row numbers, plus the local movie preset.
-#define MSET_GFX_MAIN "31 43 32 51 53 files 33 ray 44 52 54 1 2 38 16 8 37 50 41"
+#define MSET_GFX_MAIN "31 43 fsr4 32 51 53 files 33 ray 44 52 54 1 2 38 16 8 37 50 41"
 #define MSET_GFX_MORE "11 27 29 28 36 15 14 12 13 30 34 35 3 5 6 9 7 10 39 40"
 
 void(float row, string extra) MSet_GfxRow =
@@ -339,6 +370,7 @@ void() MSet_Graphics =
 		if (k == "") break;
 		if (!strcmp(k, "ray")) MSet_RayRow();
 		else if (k == "files") MSet_DLSSFiles();
+		else if (k == "fsr4") MSet_FSR4Files();
 		else MSet_GfxRow(stof(k), " performance fps");
 	}
 	if (!mset_searching)
