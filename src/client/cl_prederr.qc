@@ -23,7 +23,7 @@ float  pe_cool;                 // no new report before this
 // P2311: moves this client never predicted, by when they stop counting: its own frame stall (the lobby's forced moves
 // and lost commands follow), the last frame in a mode that predicts nothing (its exit restores the body), and the last
 // change of the tournament play phase (Tour_StartReset / a false start's !m move every competitor).
-float  pe_lastrt, pe_stall_t, pe_mode_t, pe_tour_t;
+float  pe_lastrt, pe_stall_t, pe_mode_t, pe_hold_t, pe_tour_t;
 string pe_tphase;
 string() Tour_PlayPhase;            // cl_tournament.qc
 string pe_identity;             // exact context binding, zoned for the lifetime of the job
@@ -70,7 +70,7 @@ float  pe_ak_rt[PE_AKS], pe_ak_t[PE_AKS], pe_ak_ack[PE_AKS], pe_ak_sent[PE_AKS],
 vector pe_ak_org[PE_AKS], pe_ak_vel[PE_AKS];
 float  pe_ak_n;
 var float pe_ak_last = -1;
-// P1405: the published name (*tn; P2299: STAT_FS_ROUTENAME where fs_routename is "1") per ack row, as a generation into the last 8 names (0 = never renamed),
+// P1405: the published name (*tn; P2299: STAT_FS_ROUTENAME where fs_routename is "1" or "2") per ack row, as a generation into the last 8 names (0 = never renamed),
 // so a replay restores the name in effect where it starts (review 2: the header's is 1.5 s after the error).
 float  pe_ak_gen[PE_AKS];
 float  pe_nm_gen;
@@ -136,8 +136,8 @@ void(float ack) PE_AckSnap =
 	pe_ak_org[k]  = predinput_origin;
 	pe_ak_vel[k]  = predinput_velocity;
 	pe_ak_gp[k]   = predinput_onground + 2 * predinput_pmtype;
-	if (serverkey("fs_routename") == "1")
-		nm = getstats(STAT_FS_ROUTENAME);  // P2299: the name the mirror judges on, as of this ack
+	if (serverkey("fs_routename") == "1" || serverkey("fs_routename") == "2")
+		nm = TG_RouteStatName(getstats(STAT_FS_ROUTENAME));  // P2299: the name the mirror judges on, as of this ack
 	else
 		nm = getplayerkeyvalue(player_localnum, "*tn");
 	if (nm != pe_nm_cur)
@@ -211,6 +211,14 @@ void(string msg) PE_ServerPrint =
 		PE_ExpectAt(cltime, servercommandframe - 2, "noclip turned on or off");
 		PE_Note(sprintf("expect at cltime %.3f: noclip turned on or off", cltime));
 	}
+	// P2708: the menu's trick select. Its HUD record says so too (TrickUI_HudRecord), after the snap is judged.
+	// Longer than a player's name can be, so a rename notice cannot be it.
+	if (strlen(serverkey("fs_tricks")) && !strncmp(msg, "Trick Surf: ", 12))
+	if (strstrofs(msg, " practice: start 0 on ", 12) > 12)
+	{
+		PE_ExpectAt(cltime, servercommandframe - 2, "the server placed the player at a trick start");
+		PE_Note(sprintf("expect at cltime %.3f: a trick start", cltime));
+	}
 };
 
 // P1920: the accept parks the body at the pause (SV_MsAccept, MOVETYPE_NONE) when the server decides: seconds
@@ -250,6 +258,7 @@ void() PE_MapReset =
 		pe_nm_g[i] = 0;
 	}
 	pe_join_t = cltime;
+	pe_hold_t = 0;
 	pe_rp_on = FALSE;                   // P1404
 	pe_ak_last = -1;                    // P1403
 	PE_ResetExpected();
@@ -323,7 +332,7 @@ float(string stem, string identity) PE_WriteContext =
 	fputs(f, sprintf("activator name \"%s\" fs_tn \"%s\"\n", PE_Txt(getplayerkeyvalue(player_localnum, "*tn"), 64),
 	                 PE_Txt(serverkey("fs_tn"), 8)));   // P1405; fs_tn "" = a lobby that does not publish names
 	fputs(f, sprintf("route name \"%s\" fs_routename \"%s\"\n", PE_Txt(getstats(STAT_FS_ROUTENAME), 64),
-	                 PE_Txt(serverkey("fs_routename"), 8)));   // P2299: the names column reads this when it is "1"
+	                 PE_Txt(serverkey("fs_routename"), 8)));   // P2299: the names column reads this when it is "1" or "2"
 	fputs(f, "names 0 \"\"");                // the ack rows' last column: generation -> name
 	for (i = 0; i < 8; i = i + 1)
 		if (pe_nm_g[i] > 0)
@@ -549,6 +558,8 @@ string() PE_Unpredicted =
 		return "just left ghost, spectating, watching, rewinding or TAS (the lobby restores the body)";
 	if (pe_tphase == "countdown" || (pe_tour_t && cltime - pe_tour_t < rtt + 1))
 		return "a tournament round's start (the lobby resets competitors)";
+	if (pe_hold_t && cltime - pe_hold_t < rtt + 0.5)
+		return "Battle or Bomb Surf held or placed the player";
 	return "";
 };
 
@@ -582,6 +593,11 @@ void() PE_Frame =
 	pe_lastrt = gettime(0);
 	if (rec_gh_on || Spec_Active() || rec_wt_on || rw_on || taso_state == 1 || getstatf(STAT_FS_TASPAUSE) == 1)
 		pe_mode_t = cltime;
+	// P2708: a round's spawn, death and freeze are the lobby's (MOVETYPE_NONE there, on the stat with the snapshot
+	// that moves the body): 184 of 190 reports from those lobbies were this.
+	if (btl_on)
+	if (getstatf(STAT_FS_MOVETYPE) == MOVETYPE_NONE)
+		pe_hold_t = cltime;
 	if (Tour_PlayPhase() != pe_tphase)
 	{
 		if (pe_tphase != "")

@@ -363,8 +363,32 @@ void() PutClientInServer =
   Connect / disconnect
 ===========================================================================
 */
+// P2707: the name with the command it changed on, for STAT_FS_ROUTENAME. A stat is the newest packet's while the
+// client's replay can start one packet back, so the name alone does not say which commands it was judged on. A
+// change found as a command begins was made after the one before it.
+.string run_tnstat, run_tnseen;
+.float  run_tncmd;
+void(entity p) SV_NameStat =
+{
+	if (p.run_tnstat != "")
+	if (p.targetname == p.run_tnseen)
+		return;
+	if (p.run_tnstat != "") strunzone(p.run_tnstat);
+	if (p.run_tnseen != "") strunzone(p.run_tnseen);
+	p.run_tnseen = (p.targetname == "") ? "" : strzone(p.targetname);
+	p.run_tnstat = strzone(sprintf("%.0f %s", p.run_tncmd, p.targetname));
+};
+
+void(entity p) SV_NameStatReset =
+{
+	if (p.run_tnstat != "") strunzone(p.run_tnstat);
+	p.run_tnstat = "";
+	p.run_tncmd = 0;                    // a new connection counts its commands from the start
+};
+
 void() ClientConnect =
 {
+	SV_NameStatReset(self);
 	SV_BankNewAttempt(self);
 	self.bank_first = self.bank_attempt;    // P2291: SV_BankOwnCause
 	self.run_timescale = 1;
@@ -863,6 +887,9 @@ void() SV_PreThinkCommand =
 // before the engine moves the body.  Its early returns come back here too.
 void() PlayerPreThink =
 {
+	SV_NameStat(self);
+	if (input_cmd_kind)
+		self.run_tncmd = input_cmd_sequence_hi * 65536 + input_cmd_sequence_lo;
 	SV_TsPre(self);                     // P2462
 	self.sb_premt = self.run_movetick;  // P2305: before this piece's move, so a barrier knows if it ran a tick
 	SV_TickInputStat(self);     // P2280
@@ -1241,6 +1268,7 @@ void() PlayerPostThink =
 	SV_PlayerPostThinkBody();
 	if (p.stick_view) if (time >= p.stick_view || !Stick_Playing(p)) Stick_View(p, FALSE);
 	SV_FlagsPublish(p);
+	SV_NameStat(p);
 };
 
 /*

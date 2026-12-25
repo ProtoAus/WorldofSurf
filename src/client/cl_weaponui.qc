@@ -162,7 +162,8 @@ void() WPU_Apply =
 	if ((wp_weapon == FS_WEAPON_KNIFE && kind > 0) || pistol)
 	{
 		WPU_SourcePose();
-		if (VM_Cvar("cl_knife_arms") && cvar("r_drawviewmodel") > 0)     // P1280: hidden with the knife (WP_Frame)
+		// P1280, P2709: hidden with the gun (WP_Frame), the scope included.
+		if (VM_Cvar("cl_knife_arms") && cvar("r_drawviewmodel") > 0 && !WP_IsScoped())
 		{
 			hands = KCAT_Hands();
 			WPU_Part(0, hands);

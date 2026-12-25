@@ -383,7 +383,8 @@ float(float w) PG_IsWeapon = { return w == FS_WEAPON_PORTALGUN || w == FS_WEAPON
 // P1754: "K <crc16 of the STAT_FS_WOPCUR string> <its length>" then nine run clocks -- cursor, next, prev, first,
 // last, +2, -2, +3, -3: T a running clock a load resumes at T ticks, -2 - T a finished run's T, -1 none (SV_WarpOpClk).
 #define STAT_FS_WOPCLK 213
-#define STAT_FS_ROUTENAME 214   // P2120/P2299: the seat's authoritative targetname (every map since P2299)
+#define STAT_FS_ROUTENAME 214   // P2120/P2299: the seat's authoritative targetname (every map since P2299); P2707
+                                // (serverinfo fs_routename "2"): "<command> <name>", the command the name changed on
 #define STAT_FS_TICKINPUT 215   // P2280: 1 while this player's run recording allows per-tick input (engine CL_TickInputActive)
 #define STAT_FS_BLOOM 216       // P2403: 1 + global tonemap bloom scale (0 = older server, use lump)
 #define WOPCLK_ROWS 9

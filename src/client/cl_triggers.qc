@@ -283,7 +283,11 @@ float   tg_chainid;             // counts chains: a latch no replay of this chai
 float   tg_chainspan, tg_rttcmds;   // commands the last chain replayed: the round trip, in commands
 string(float i, float seq) TG_NameFor;
 float  tg_tnlive;               // P1405: serverinfo fs_tn is "1", read with it
-float  tg_route_live;          // P2299: serverinfo fs_routename "1" (every map; P2120 had two)
+float  tg_route_live;          // P2299: serverinfo fs_routename "1" or "2" (every map; P2120 had two)
+string tg_route_stat;          // P2707: the seat stat as sent (zoned): "<command> <name>" where fs_routename is "2"
+string tg_route_old;           // P2707: the seed before the last change (zoned), which commands up to
+float  tg_route_at;            // this one were judged on (0: not known)
+float  tg_route_pend;          // P2707: this chain started at or before tg_route_at; the seed stands after it
 string tg_route_seed;          // P2120: zoned seat stat, freed on seed change or map load
 string tg_route_name;          // seed or the latest immediate route rename in this replay
 float  tg_route_unk;           // P2299: a warp op since the seed; the lobby's name is not known here
@@ -2181,6 +2185,18 @@ float(float i, float seq) TG_FireBarrier =
 	return 1;
 };
 
+// P2707: the name in the seat stat.
+string(string s) TG_RouteStatName =
+{
+	local float i;
+	if (serverkey("fs_routename") != "2")
+		return s;
+	i = strstrofs(s, " ", 0);
+	if (i < 0)
+		return "";
+	return substring(s, i + 1, strlen(s) - i - 1);
+};
+
 /*
   Chain-start seeding: on the chain's first command predmove_org0 is the
   acked position (after a warp op predicted at that command, its destination:
@@ -2193,16 +2209,29 @@ void(float seq) TG_ChainStart =
 	local vector base;
 	local string name;
 
+	tg_route_pend = FALSE;
 	if (tg_route_live)
 	{
 		name = getstats(STAT_FS_ROUTENAME);
-		if (name != tg_route_seed)
+		if (name != tg_route_stat)
 		{
-			if (tg_route_seed != "")
-				strunzone(tg_route_seed);
+			if (tg_route_stat != "")
+				strunzone(tg_route_stat);
+			tg_route_stat = (name == "") ? "" : strzone(name);
+			if (tg_route_old != "")
+				strunzone(tg_route_old);
+			tg_route_old = tg_route_seed;
+			name = TG_RouteStatName(tg_route_stat);
 			tg_route_seed = (name == "") ? "" : strzone(name);
+			tg_route_at = (serverkey("fs_routename") == "2") ? stof(tg_route_stat) : 0;
 		}
-		tg_route_name = tg_route_seed;
+		// P2707: stats are the newest packet's, the state a chain starts from is often the packet's before it (every
+		// frame that read one; always at low ping). Started from the name a pad has yet to give, the pad refuses its
+		// own entry and never pays its exit (surf_tendies, 20 u).
+		if (tg_route_at >= seq)
+		if (tg_route_at < clientcommandframe + 64)      // else another connection's count
+			tg_route_pend = TRUE;
+		tg_route_name = tg_route_pend ? tg_route_old : tg_route_seed;
 		tg_route_unk = FALSE;
 		// The last chain's tg_chain0/tg_chainid/tg_chainspan, as the P1563 loop below. A changed stat is
 		// resent once its loss is noticed: a round trip (+8, as WarpOp_DestMayFlip) bounds every hold.
@@ -2213,8 +2242,8 @@ void(float seq) TG_ChainStart =
 				tg_rl_seq = 0;      // that chain replayed its command and did not fire it
 			else if (tg_rl_seq < seq)
 			{
-				if (!strcasecmp(tg_route_seed, tg_rl_name))
-					tg_rl_seq = 0;  // the stat has it
+				if (tg_route_at >= tg_rl_seq || !strcasecmp(tg_route_seed, tg_rl_name))
+					tg_rl_seq = 0;  // the stat has it (P2707: or was sent past it)
 				else if (seq - tg_rl_seq <= tg_chainspan + 8)
 				if (!strcasecmp(tg_route_seed, tg_rl_pre))
 				{
@@ -2446,9 +2475,16 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	}
 
 	hadroute = tg_route_live;
-	tg_route_live = (!io_over && serverkey("fs_routename") == "1");
+	tg_route_live = (!io_over && (serverkey("fs_routename") == "1" || serverkey("fs_routename") == "2"));
 	if (hadroute != tg_route_live || seq < tg_lastseq || (seq == tg_lastseq && predmove_offset <= tg_lastoffset))
 		TG_ChainStart(seq);
+	if (tg_route_pend)
+	if (seq > tg_route_at)
+	{	// P2707: before the warp below, which can be this command's
+		tg_route_name = tg_route_seed;
+		tg_route_unk = FALSE;
+		tg_route_pend = FALSE;
+	}
 	if (tg_route_wseq == seq)
 	{
 		// P2299: SV_MapStateReset clears the name on a warp, a stage restart keeps it and a load restores
@@ -2713,7 +2749,13 @@ void() Trig_LoadForMap =
 	tg_route_live = FALSE;
 	if (tg_route_seed != "")
 		strunzone(tg_route_seed);
-	tg_route_seed = tg_route_name = "";
+	if (tg_route_old != "")
+		strunzone(tg_route_old);
+	if (tg_route_stat != "")
+		strunzone(tg_route_stat);
+	tg_route_seed = tg_route_name = tg_route_old = tg_route_stat = "";
+	tg_route_at = 0;
+	tg_route_pend = FALSE;
 	tg_route_unk = FALSE;
 	tg_route_wseq = -1;
 	tg_rl_seq = 0;
