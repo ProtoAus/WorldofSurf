@@ -641,6 +641,7 @@ void() SV_RegisterStats =
 	// not the *tn userinfo, which queues behind the reliable channel. Every map since P2299.
 	clientstat(STAT_FS_ROUTENAME, EV_STRING, run_tnstat);             // P2707: SV_NameStat
 	forceinfokey(world, "fs_routename", "2");
+	forceinfokey(world, "fs_pcname", "1");      // P2714: delayed renames too run on the player's command clock (SV_PcEligible)
 	clientstat(STAT_FS_LEGTRACK,       EV_FLOAT,  run_leg_track);     // Patch 1051: goto_start's choice
 	clientstat(STAT_FS_LEGSEG,         EV_FLOAT,  run_leg_seg);
 	clientstat(STAT_FS_SLSAVEACK,      EV_FLOAT, rec_sl_answer_tag);

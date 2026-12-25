@@ -2,7 +2,11 @@
 
 ## P2707 to P2712 — follow-ups (25 Dec 2026)
 
-- P2707: a `trigger_push` with a name filter is not predicted at all: about 22 units of correction a command inside one (bhop_4tele, bhop_sqee, surf_ace, surf_instantdeath, surf_legends, surf_parc_colore, surf_starlight, surf_treespam, surf_weirdcore).
+- P2714: name-filtered boosters with their own Disable/Enable rows (surf_cement, surf_citypop, one on surf_monolith) stay the server's: the mirror does not follow a delayed Enable.
+- P2714: name-filtered teleports that rename their toucher stay the server's (surf_kitsune, surf_lt_unicorn, surf_mesa_revo, surf_monolith_css, surf_pantheon, surf_pantheon_css, surf_papertown, surf_r-ne): a late snap.
+- P2714: a load drops the queued renames born after its save by run tick alone, so one from another attempt at a lower tick still lands (as before), and one queued before the count restarted is lost (a save and load inside its delay).
+- P2714: an exit boost behind a name filter is not predicted on a stage restart or a load, where the server pays it: it shows a round trip late, as before.
+- P2714: bhop_sqee names the player `activator` at 0.09 s and `default` at 0.10 s; one command over 10 ms can span both, and its fail teleports then see neither. As before; at most one due rename per command, on both sides, would fix it.
 - P2707: surf_papertown's first bonus teleport (a rename and a teleport in one command) is predicted one command early after a warp: one correction to where the teleport put you anyway. The same in 0.2.11.
 - P2707: dying while standing in a surf_tendies pad gives one 20-unit nudge after the respawn. The same in 0.2.11.
 - P2707: an exit that renames in the same command as another trigger's entry has no arm: of 292 maps only surf_papertown has two such triggers side by side, and the second refuses the name.

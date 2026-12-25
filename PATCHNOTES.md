@@ -25,6 +25,12 @@
 - A left or right push that dips a little hardly slows you down in the air any more: a pull back on the left stick now counts for a quarter there. Pulling straight back still brakes.
 - Settings, Controller, Back in the air sets how much: 100% is how it was, at 0% the stick never brakes in the air. On the ground, on ladders, in water and in noclip it always works fully, and so does a back key or button.
 
+### P2714 More boosts without the tug at high ping
+- Boosts that only work once, or only after another trigger, are now predicted: surf_ace, surf_parc_colore, surf_starlight, surf_treespam and surf_weirdcore no longer pull you back when you enter one.
+- Jump pads and boosts that need another trigger first now launch you at once, not a ping later: bhop_uncanny, surf_2525, surf_monolith_css, surf_papertown, surf_sandtrap2, surf_tendies and surf_vitamin_e.
+- bhop_sqee: the launch pads start the moment you land. At high ping you used to stand still first and then jerk upwards.
+- TAS: stepping back past a trigger no longer lets its delayed boost lock or unlock arrive afterwards.
+
 ### P2713 Binding a Steam Deck or a controller
 - Settings, Controller and Settings, Key bindings now both take keys and controller buttons. Steam's layout decides which of the two a button sends, and the wrong page used to refuse it.
 - Settings, Controller has a Last press line: it shows what your controller sends, a controller button or a keyboard key.

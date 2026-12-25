@@ -6684,13 +6684,16 @@ void() SV_IODelayThink =
 
 // P1211: the delayed rows the client mirror predicts (cl_triggers.qc TG_PcAdd) count down in the
 // activator's own command time, not world time, so both sides land them before the same move.
-// SV_PcTick, at PlayerPreThink after the edges: fire what has nothing left, then spend this
+// SV_PcTick, at PlayerPreThink after the edges: fire what is due, then spend this
 // command's msec. Still vbsp_iodelay edicts, so SV_TrigPending and CancelPending see them.
-.float pc_on, pc_rem, pc_ord;   // on a vbsp_iodelay: counting, ms left, creation order
-float  sv_pc_live;              // an upper bound; 0 skips the scan
+.float pc_tick;                  // on any vbsp_iodelay: the run's tick it was queued on, 0 outside one (P2714)
+float(entity e) SV_PcBornTick;   // sv_timer.qc
+.float pc_on, pc_due, pc_ord;   // on a vbsp_iodelay: counting, the player's pc_clk it is due at, creation order
+.float pc_clk, pc_next;         // on a player: ms counted while anything waits, the earliest pc_due (0 nothing; a
+                                // removed row can leave it early, never late): the edict scan runs only when it is due
 float  sv_pc_ord;
 
-// Must match the mirror's rows: RunScriptCode in the velocity grammar, or AddOutput gravity,
+// Must match the mirror's rows: RunScriptCode in the velocity grammar, or AddOutput gravity or (P2714) targetname,
 // aimed at the activator, with no fired-with value.
 float(entity o, entity act, string val) SV_PcEligible =
 {
@@ -6707,26 +6710,35 @@ float(entity o, entity act, string val) SV_PcEligible =
 		return FALSE;
 	p = strtolower(o.vbsp_io_param);
 	sp = strstrofs(p, " ", 0);
-	return ((sp < 0) ? p : substring(p, 0, sp)) == "gravity";
+	p = (sp < 0) ? p : substring(p, 0, sp);
+	return p == "gravity" || p == "targetname";
 };
 
 void(entity e) SV_PcTick =
 {
 	local entity d, oself, best;
-	local float ms, n;
+	local float next;
 
-	if (sv_pc_live <= 0)
+	if (!e.pc_next)
 		return;
 	// Due first, earliest due first as Source's event queue, ties oldest first (the mirror does
 	// the same, reviews 1-2), one at a time: a delivery can spawn or cancel others, so rescan.
-	while (TRUE)
+	while (e.pc_next <= e.pc_clk)
 	{
 		best = world;
+		next = 0;
 		for (d = find(world, classname, "vbsp_iodelay"); d; d = find(d, classname, "vbsp_iodelay"))
-			if (d.pc_on && d.enemy == e && d.pc_rem <= 0)
-			if (!best || d.pc_rem < best.pc_rem || (d.pc_rem == best.pc_rem && d.pc_ord < best.pc_ord))
-				best = d;
+			if (d.pc_on && d.enemy == e)
+			{
+				if (!next || d.pc_due < next)
+					next = d.pc_due;
+				if (!best || d.pc_due < best.pc_due || (d.pc_due == best.pc_due && d.pc_ord < best.pc_ord))
+					best = d;
+			}
+		e.pc_next = next;
 		if (!best)
+			return;             // removed by a reset or a CancelPending
+		if (next > e.pc_clk)
 			break;
 		if (cvar("developer"))
 			dprint(sprintf("pc: %s's %s '%s' lands\n", e.netname, best.owner.vbsp_io_input, best.owner.vbsp_io_param));
@@ -6740,19 +6752,11 @@ void(entity e) SV_PcTick =
 		SV_IODelayThink();              // removes best before it delivers
 		self = oself;
 	}
-	ms = rint(frametime * 1000);
-	n = 0;
-	for (d = find(world, classname, "vbsp_iodelay"); d; d = find(d, classname, "vbsp_iodelay"))
-		if (d.pc_on)
-		{
-			if (d.enemy == e)
-				d.pc_rem = d.pc_rem - ms;
-			n = n + 1;
-		}
-	sv_pc_live = n;
+	e.pc_clk = e.pc_clk + rint(frametime * 1000);
 };
 
-// ClientDisconnect: the next player in this edict must not inherit the count.
+// ClientDisconnect, and ClientConnect for the end edges of a player who has left: the next player in this edict must
+// not inherit the count, nor a row its cleared pc_next would never land.
 void(entity e) SV_PcForget =
 {
 	local entity d, nx;
@@ -6762,6 +6766,7 @@ void(entity e) SV_PcForget =
 		if (d.pc_on && d.enemy == e)
 			remove(d);
 	}
+	e.pc_clk = e.pc_next = 0;
 };
 
 void(entity src, string name, entity act) SV_FireOutputBody =
@@ -6852,14 +6857,19 @@ void(entity src, string name, entity act) SV_FireOutputBody =
 			d.owner = o;
 			d.enemy = act;
 			SV_BankSnapshot(d);
+			if (act.classname == "player")
+				d.pc_tick = SV_PcBornTick(act);
 			d.vbsp_io_param = val;
 			if (SV_PcEligible(o, act, val))
 			{
 				d.pc_on = TRUE;         // P1211: SV_PcTick, not a think
-				d.pc_rem = rint(o.vbsp_io_delay * 1000);
+				if (!act.pc_next)
+					act.pc_clk = 1;     // from 1: a due time is never 0; restarted here, the clock stays exact
+				d.pc_due = act.pc_clk + rint(o.vbsp_io_delay * 1000);
+				if (!act.pc_next || d.pc_due < act.pc_next)
+					act.pc_next = d.pc_due;
 				sv_pc_ord = sv_pc_ord + 1;
 				d.pc_ord = sv_pc_ord;
-				sv_pc_live = sv_pc_live + 1;
 			}
 			else
 			{
@@ -7144,6 +7154,20 @@ float(entity d, entity p, float ctx) SV_MapStateRow =
 	if (!strcmp(substring(k, 0, 10), "classname "))
 		return TRUE;
 	return FALSE;
+};
+
+// P2714: a load or a respawn gives the player its own name (and contexts): a write queued after that state (a run tick
+// past `tick`; -1: any) is another life's. One queued before a save is part of what it saved, and still lands.
+void(entity p, float ctx, float tick) SV_MapStateDropRows =
+{
+	local entity e, nx;
+	for (e = find(world, classname, "vbsp_iodelay"); e; e = nx)
+	{
+		nx = find(e, classname, "vbsp_iodelay");
+		if (e.pc_tick > tick)
+		if (SV_MapStateRow(e, p, ctx))
+			remove(e);
+	}
 };
 
 // P1874: is t one of the start area's own sources at an arm -- a trigger p still stands in, or a spent

@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # P2715: pad_airback, how much of the left stick's back counts in the air (client and menu QC only); no engine pin, protocol or qcbuild change.
+# P2714: pushes that rename their toucher, name-filtered basevelocity boosters, OnLand and delayed renames are predicted; the server runs delayed renames on the player's command clock, serverinfo fs_pcname 1 (server and client QC; each works with the older other; no engine pin or qcbuild change).
 # P2713: a Linux client stopped by a signal quits cleanly and saves, 24-bit Vulkan swapchain at vid_bpp 0 (engine); both bind pages take keys and controller buttons and save at once, the Last press row (menu QC); WOS-Launcher without a terminal (launcher). No protocol or qcbuild change.
 # P2712: the Scout's scope slows the mouse; zoom_sensitivity_ratio (client engine and QC; the QC leaves the mouse alone on an engine without the cvar; no protocol or qcbuild change).
 # P2711: WOS-Launcher 0.1.12's DLSS page (launcher only).

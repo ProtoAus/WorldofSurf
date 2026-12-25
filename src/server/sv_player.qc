@@ -190,6 +190,7 @@ void() PutClientInServer =
 	  map entity on the NEXT map.
 	*/
 	SV_TpDestReset(self);             // Patch 1050: first, so its OnEndTouch writes are cleared below
+	SV_MapStateDropRows(self, TRUE, -1);      // P2714: and those still queued
 	self.targetname   = "";
 	self.run_srcclass = "";           // Patch 865: AddOutput classname, same reasoning
 	self.run_namesrc = self.run_classsrc = world;     // P1874
@@ -398,6 +399,7 @@ void(entity p) SV_NameStatReset =
 void() ClientConnect =
 {
 	SV_NameStatReset(self);
+	SV_PcForget(self);                 // P2714: rows an end edge queued on this edict after its last player left
 	SV_BankNewAttempt(self);
 	self.bank_first = self.bank_attempt;    // P2291: SV_BankOwnCause
 	self.run_timescale = 1;

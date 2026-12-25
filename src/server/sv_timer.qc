@@ -15803,6 +15803,14 @@ float(entity e) SV_TimerTicks =
 	return floor(SV_TimerElapsed(e) / run_t_tick + 0.5);
 };
 
+// P2714: a queued map output's pc_tick, on the count a save writes as `ticks`.
+float(entity e) SV_PcBornTick =
+{
+	if (e.run_t_state != TS_RUNNING)
+		return 0;
+	return SV_TimerTicks(e);
+};
+
 /*
   THE COUNTED CLOCK.  Ticks of simulation this run actually consumed, excluding
   any spent with the clock held.

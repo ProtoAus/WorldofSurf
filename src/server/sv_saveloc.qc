@@ -2563,6 +2563,7 @@ float(entity e, float id, float retry, float rows) SV_SaveApplyStateRows =
 		e.run_srcclass = savedcls;     // Patch 865: the class filters' marker
 		e.run_namesrc = e.run_classsrc = world;     // P1874: restored, not written by a trigger
 		SV_ZoneFilterSnap(e);                       // P2364: nor reads the name before the load
+		SV_MapStateDropRows(e, hasctx, ticks);
 	}
 	if (hasctx)
 	{

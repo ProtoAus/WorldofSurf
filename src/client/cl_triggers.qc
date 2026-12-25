@@ -297,6 +297,7 @@ var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (c
 // still shows the old name, as P1563's latch held *tn -- a changed stat is resent only once its loss is noticed.
 string tg_rl_name, tg_rl_pre;
 float  tg_rl_seq, tg_rl_chain, tg_rl_end;       // P2707: tg_rl_end, given by an exit
+float  tg_pcname;              // P2714: serverinfo fs_pcname "1": delayed renames run on the player's command clock
 float  tg_route_wblind;        // P2299: the warp op at tg_route_wseq went blind (the body did not move here)
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
@@ -570,6 +571,7 @@ string(string want) TT_CaseFix =
 #define EV_END      2
 #define EV_MAPSPAWN 3
 #define EV_JUMP     4           // Patch 1025: OnJump, mirrored only for basevelocity rows
+#define EV_LAND     5           // P2714: OnLand, mirrored only for renames of the player
 
 #define IN_EN       1
 #define IN_DIS      2
@@ -652,6 +654,7 @@ void(string why) PE_Expect;     // P1238
 .float tg_seenoff;               // Patch 1025: predmove_offset of the last touch (tick parts)
 .float tg_fctx;                  // Patch 1037: passes only while the server ignores contexts
 .float tg_fname;                 // P1405: its filter turns on the player's name; judged per touch
+.float tg_fboost;                // P2714: TG_BoostSource's: judged only by the replayed name (fs_routename)
 #define TG_RING     64          // Patch 1025: commands of tg_io_in kept per slot
 float  *tg_inring;              // [(slot * TG_RING + seq % TG_RING) * 2] = in after seq, [+1] = seq
 float  *tg_orgring;             // [(seq % TG_RING) * 4] = predicted origin after seq, [+3] = seq
@@ -669,6 +672,7 @@ float(string lk) TG_IOEvOf =
 	if (lk == "onendtouch")   return EV_END;
 	if (lk == "onmapspawn")   return EV_MAPSPAWN;
 	if (lk == "onjump")       return EV_JUMP;
+	if (lk == "onland")       return EV_LAND;
 	return EV_OTHER;
 };
 
@@ -806,7 +810,7 @@ void(string key, string val) TG_IOParse =
 	io_delay[io_n] = (nt > 3) ? stof(argv(3)) : 0;
 	io_times[io_n] = (nt > 4) ? stof(argv(4)) : -1;
 	io_tgt[io_n]   = argv(0);
-	if (parm == IOP_GRAV)
+	if (parm == IOP_GRAV || (parm == IOP_TNAME && io_delay[io_n] > 0))
 		tg_pc_rows = 1;
 	if (inp == IN_VSVEL)
 	if (io_delay[io_n] > 0)
@@ -826,8 +830,9 @@ float(float s) TG_IOSource =
 };
 
 // P2120 (two audited maps), P2299 (every map): a player rename this mirror replays at the command it
-// fires -- a predicted slot's touch edge, delay 0, unlimited (a finite count is shared with every other
-// player), a real name ("" is also AddOutput classname's row). Others reach the client through the seed.
+// fires, or (P2714) its delay later through TG_PcAdd -- a predicted slot's touch edge or landing, unlimited (a finite
+// count is shared with every other player), a real name ("" is also AddOutput classname's row). Others reach the
+// client through the seed.
 float(float o) TG_RouteNameRow =
 {
 	local float s;
@@ -836,9 +841,11 @@ float(float o) TG_RouteNameRow =
 		return FALSE;               // nested: [-1] aborts the VM
 	if (!tg_kind[s])
 		return FALSE;
-	if ((io_ev[o] != EV_START && io_ev[o] != EV_END) || io_inp[o] != IN_ADDOUT || io_parm[o] != IOP_TNAME ||
-	    io_delay[o] != 0 || io_times[o] >= 0 || !FS_IsActivator(io_tgt[o]) || io_tnv[o] == "")
+	if ((io_ev[o] != EV_START && io_ev[o] != EV_END && io_ev[o] != EV_LAND) || io_inp[o] != IN_ADDOUT ||
+	    io_parm[o] != IOP_TNAME || io_times[o] >= 0 || !FS_IsActivator(io_tgt[o]) || io_tnv[o] == "")
 		return FALSE;
+	if (io_ev[o] == EV_LAND && tg_kind[s] != TG_EVENT)
+		return FALSE;               // TG_PredictMove fires landings for events alone
 	return TRUE;
 };
 
@@ -852,6 +859,25 @@ float(float s) TG_RouteNameSource =
 		if (TG_RouteNameRow(o))         // nested: `&&` would call it for every row of every slot
 			return TRUE;
 	return FALSE;
+};
+
+// P2714: a name-filtered push whose own rows only rename its toucher (surf_ace's boosts take the name that let the
+// player in, so they push for one command; surf_weirdcore's refuses whoever has left it).
+float(float s) TG_PushNamesOK =
+{
+	local float o, n;
+	if (io_over || tg_kind[s] != TG_PUSH || (tg_flags[s] & TG_SF_PUSH_ONCE))
+		return FALSE;
+	n = 0;
+	for (o = 0; o < io_n; o = o + 1)
+	{
+		if (io_src[o] != s)
+			continue;
+		if (!TG_RouteNameRow(o))
+			return FALSE;
+		n = n + 1;
+	}
+	return n;
 };
 
 // P1563: a booster whose every own row the mirror pays -- delay-0 unlimited renames of the player and
@@ -981,6 +1007,21 @@ float(float o) TG_IOBvelOK =
 	return io_ev[o] == EV_START || io_ev[o] == EV_END || io_ev[o] == EV_JUMP;
 };
 
+// P2714: a name-filtered event that pays its toucher a basevelocity row the mirror sets, renaming or not (bhop_uncanny's
+// exit boosts). Its boost came a round trip late, and cl_prederror cannot see it: the server's state brings the carrier.
+float(float s) TG_BoostSource =
+{
+	local float o;
+	if (io_over || tg_kind[s] != TG_EVENT)
+		return FALSE;
+	for (o = 0; o < io_n; o = o + 1)
+		if (io_src[o] == s && io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_BVEL)
+		if (FS_IsActivator(io_tgt[o]))
+		if (TG_IOBvelOK(o))
+			return TRUE;
+	return FALSE;
+};
+
 float(float s) TG_IOOwnerBad =
 {
 	local float o;
@@ -1095,14 +1136,14 @@ float(float o, float seq) TG_IOApply =
 };
 
 /*
-  P1211: the mirror's half of SV_PcTick. A gravity row (any delay) or a delayed velocity row
+  P1211: the mirror's half of SV_PcTick. A gravity row (any delay), a delayed velocity row or a delayed rename (P2714)
   fired by command S's move lands at the pre-move of the first command K whose start is its
   delay or more after S's end, in summed command msec: delay - (clock(K-1) - clock(S)) <= 0.
   The clock is absolute (tg_pc_clk, per seq), so a 1.7 s row outlives the 64-command ring.
   A replay from the ack M keeps the entries born by M that had not landed by M (the server's
   state has the rest) and lets this chain's own edges re-add the others.
 */
-#define TG_PC_MAX 16
+#define TG_PC_MAX 32
 #define TG_PC_W   4             // tg_pc rows, in birth order: [k*4] row, [+1] born seq, [+2] clock at birth, [+3] seq it landed at (0 not yet)
 float  *tg_pc;
 float  tg_pc_n, tg_pc_now;      // entries; the clock at the start of the piece being predicted
@@ -1111,6 +1152,8 @@ float  tg_pm_seq, tg_pm_off;    // the last pre-move piece, for the chain test
 float  tg_grav, tg_pm_gravon;   // the gravity this chain predicts, once a chain has started
 vector tg_pm_vel;               // TG_PreMove's velocity, for cl_warpop.qc's hook
 float  tg_pm_velon;
+string tg_pm_name;              // P2714: a delayed rename landed before this piece's move (TG_PredictMove gives it)
+float  tg_pm_nameon;
 
 void(float o, float seq) TG_PcAdd =
 {
@@ -1147,12 +1190,43 @@ float(float seq) TG_PcClock =
 	return (tg_pc_clk[k + 1] == seq) ? tg_pc_clk[k] : -1;
 };
 
+// P2714: a warp drops the player's queued renames (SV_MapStateReset, a load; a stage restart keeps them: the seed's).
+// Marked as landed at the warp, so a replay from before it still sees them.
+void(float seq) TG_PcDropNames =
+{
+	local float k, o;
+	for (k = 0; k < tg_pc_n; k = k + 1)
+	{
+		o = tg_pc[k * TG_PC_W];
+		if (io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_TNAME)
+		if (!tg_pc[k * TG_PC_W + 3])
+			tg_pc[k * TG_PC_W + 3] = seq;
+	}
+};
+
+// P2714: a name cleared at command `at` with no warp op here: an arm in a start zone or a respawn, which drops the
+// renames queued by then (SV_MapStateReset).
+void(float at, float seq) TG_PcForgetNames =
+{
+	local float k, o;
+	for (k = tg_pc_n - 1; k >= 0; k = k - 1)
+	{
+		o = tg_pc[k * TG_PC_W];
+		if (io_inp[o] != IN_ADDOUT || io_parm[o] != IOP_TNAME || tg_pc[k * TG_PC_W + 1] > at)
+			continue;
+		if (tg_pc[k * TG_PC_W + 3] == seq)
+			tg_pm_nameon = 0;           // TG_PreMove landed it just now
+		TG_PcDrop(k);
+	}
+};
+
 // Every pre-move piece (cl_warpop.qc). held: the spectate hold, which the server does not tick.
 void(float seq, float seconds, float offset, float held, vector vel, float grav) TG_PreMove =
 {
 	local float k, o, m, cm, cm1, left, pass, best, bleft;
 
 	tg_pm_velon = 0;
+	tg_pm_nameon = 0;
 	tg_pm_vel = vel;
 	if (!tg_pc_rows)
 		return;                 // nothing on this map to schedule: the engine's gravity stands
@@ -1232,7 +1306,12 @@ void(float seq, float seconds, float offset, float held, vector vel, float grav)
 		k = best;
 		o = tg_pc[k * TG_PC_W];
 		tg_pc[k * TG_PC_W + 3] = seq;
-		if (io_inp[o] == IN_ADDOUT)
+		if (io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_TNAME)
+		{
+			tg_pm_name = io_tnv[o];     // the last one landing is the name this command's touches meet
+			tg_pm_nameon = 1;
+		}
+		else if (io_inp[o] == IN_ADDOUT)
 			tg_grav = io_gv[o];
 		else
 		{
@@ -1241,6 +1320,7 @@ void(float seq, float seconds, float offset, float held, vector vel, float grav)
 		}
 		if (tg_cv_debug)
 			print(sprintf("^5trig^7: seq %g pc row %g lands: %s\n", seq, o,
+			              (io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_TNAME) ? sprintf("name '%s'", io_tnv[o]) :
 			              (io_inp[o] == IN_ADDOUT) ? sprintf("gravity %g", io_gv[o])
 			                                       : sprintf("velocity %v -> %v", vel, tg_pm_vel)));
 	}
@@ -1252,16 +1332,40 @@ void(float seq, float seconds, float offset, float held, vector vel, float grav)
 	tg_pc_clk[k + 1] = seq;
 };
 
+// P2299: a replayed rename made on command seq: its touches (isend 0) or, seen from the next one on, its exits or a
+// delayed row (isend 1, as SV_NameStatPrev stamps both).
+void(string nm, float seq, float isend) TG_RouteRename =
+{
+	local string pre;
+	tg_rl_end = isend;
+	if (tg_rl_seq != seq || strcasecmp(tg_rl_name, nm))
+	{
+		pre = (tg_route_name == "") ? "" : strzone(tg_route_name);     // before: it can be tg_rl_name
+		if (tg_rl_pre != "")
+			strunzone(tg_rl_pre);
+		if (tg_rl_name != "")
+			strunzone(tg_rl_name);
+		tg_rl_pre = pre;
+		tg_rl_name = strzone(nm);
+		tg_rl_seq = seq;
+	}
+	tg_rl_chain = tg_chainid;   // re-fired by this chain's replay
+	tg_route_name = nm;
+	tg_route_unk = FALSE;
+};
+
 void(float i, float ev, float seq) TG_IOFireEv =
 {
 	local float o, cs;
-	local string pre, rlpre;
+	local string pre;
 	for (o = 0; o < io_n; o = o + 1)
 	{
 		if (io_src[o] != i || io_ev[o] != ev)
 			continue;
 		if (ev == EV_JUMP && !(io_inp[o] == IN_ADDOUT && (io_parm[o] == IOP_BVEL || io_parm[o] == IOP_GRAV)))
 			continue;		// an OnJump state row demoted what it aims at
+		if (ev == EV_LAND && !(io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_TNAME))
+			continue;		// P2714: and an OnLand one
 		if (io_inp[o] == IN_ADDOUT && io_parm[o] == IOP_GRAV)
 		{
 			// P1211: lands at the next pre-move (delay 0) or later, as SV_PcTick does
@@ -1275,6 +1379,7 @@ void(float i, float ev, float seq) TG_IOFireEv =
 			// targets are the activator (other targets are no carrier of ours).
 			if (tg_endexact && TG_IOBvelOK(o))
 			if (FS_IsActivator(io_tgt[o]))
+			if (!(ev == EV_END && tg_ent[i].tg_fboost && tg_ent[i].tg_rnwarp))      // P2714: a reset's SV_ClearCarrier wipes it
 			{
 				// P2478: the engine stores bvset / (1 + tick/2); a ported row's carrier stays whole,
 				// as the server's SV_IOAddOutput keeps it, so the cash-out pays CS:S's 2015 for 2000.
@@ -1317,21 +1422,13 @@ void(float i, float ev, float seq) TG_IOFireEv =
 				// name: their OnEndTouch rename never stands, whenever this mirror's grace fires it.
 				if (ev == EV_END && tg_ent[i].tg_rnwarp)
 					continue;
-				tg_rl_end = (ev == EV_END);
-				if (tg_rl_seq != seq || strcasecmp(tg_rl_name, io_tnv[o]))
+				if (io_delay[o] > 0)
 				{
-					rlpre = (tg_route_name == "") ? "" : strzone(tg_route_name);   // before: it can be tg_rl_name
-					if (tg_rl_pre != "")
-						strunzone(tg_rl_pre);
-					if (tg_rl_name != "")
-						strunzone(tg_rl_name);
-					tg_rl_pre = rlpre;
-					tg_rl_name = strzone(io_tnv[o]);
-					tg_rl_seq = seq;
+					if (tg_pcname)
+						TG_PcAdd(o, seq);   // P2714: a server that runs them on the world's clock: the seed's
+					continue;
 				}
-				tg_rl_chain = tg_chainid;   // re-fired by this chain's replay
-				tg_route_name = io_tnv[o];
-				tg_route_unk = FALSE;
+				TG_RouteRename(io_tnv[o], seq, ev == EV_END);
 				if (tg_cv_debug)
 					print(sprintf("^5trig^7: seq %g IO #%g sets route name '%s'\n", seq, i, tg_route_name));
 				continue;
@@ -2234,6 +2331,8 @@ void(float seq) TG_ChainStart =
 			tg_route_pend = TRUE;
 		tg_route_name = tg_route_pend ? tg_route_old : tg_route_seed;
 		tg_route_unk = FALSE;
+		if (!tg_route_pend && tg_route_seed == "")
+			TG_PcForgetNames(tg_route_at, seq);
 		// The last chain's tg_chain0/tg_chainid/tg_chainspan, as the P1563 loop below. A changed stat is
 		// resent once its loss is noticed: a round trip (+8, as WarpOp_DestMayFlip) bounds every hold.
 		held = FALSE;
@@ -2463,7 +2562,7 @@ void(float seat, float seq, float msec) CSQC_PredictPlayerMove =
 
 void(float seat, float seq, float msec) TG_PredictMove =
 {
-	local float i, hit, k, hadroute, nodest;
+	local float i, hit, k, hadroute, nodest, stay, kept;
 	local vector smin, smax, org1, b0, b1;
 
 	if (!cvar("cl_triggers")) return;
@@ -2477,6 +2576,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 
 	hadroute = tg_route_live;
 	tg_route_live = (!io_over && (serverkey("fs_routename") == "1" || serverkey("fs_routename") == "2"));
+	tg_pcname = (serverkey("fs_pcname") == "1");
 	if (hadroute != tg_route_live || seq < tg_lastseq || (seq == tg_lastseq && predmove_offset <= tg_lastoffset))
 		TG_ChainStart(seq);
 	if (tg_route_pend)
@@ -2496,6 +2596,8 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		tg_route_name = "";
 		tg_route_unk = TRUE;
 		tg_rl_seq = 0;              // a rename before the warp says nothing about the name after it
+		TG_PcDropNames(seq);
+		tg_pm_nameon = 0;
 		// A stay the warp takes the body out of ended at the op on the lobby (SV_TouchRelocate): its END rename
 		// is wiped. One the body is in after this command's move (the lobby's first touch there) goes on here,
 		// and its later END stands. A blind op has not moved the body here: every stay is the warp's.
@@ -2513,6 +2615,12 @@ void(float seat, float seq, float msec) TG_PredictMove =
 				if (k)
 					tg_ent[i].tg_rnwarp = seq;
 			}
+	}
+	if (tg_pm_nameon)
+	{	// P2714: SV_PcTick, before this command's move; after TG_ChainStart, which seeds the name on a chain's first
+		tg_pm_nameon = 0;
+		if (tg_route_live)
+			TG_RouteRename(tg_pm_name, seq - (predmove_offset <= 0), TRUE);     // a later piece: SV_NameStatPrev stamps seq
 	}
 	if (seq - tg_chain0 > tg_chainspan)
 		tg_chainspan = seq - tg_chain0;     // P1563: the round trip, for TG_NameFor's hold
@@ -2591,14 +2699,18 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			TG_TeleNote(i, seq, TG_TN_CONTEXT);
 			continue;
 		}
+		kept = FALSE;
 		if (tg_ent[i].tg_fname)
 		{
+			// SV_TouchFilter keeps a refused toucher that is already inside: its OnEndTouch still comes (P1563 events,
+			// P2714 a push that renames), and no second OnStartTouch.
+			stay = (tg_io_in[i] && (tg_kind[i] == TG_EVENT || (tg_kind[i] == TG_PUSH && tg_io_own[i])));
 			// P2299: the seat's stat seeds it at the ack, as the rows ran (*tn rides the reliable channel:
 			// surf_sofia's `other_name` reached a 330 ms client 2 s late and fired a teleport the lobby refused).
 			if (tg_route_live)
 			{
 				if (tg_route_unk)
-				if (!(tg_kind[i] == TG_EVENT && tg_io_in[i]))
+				if (!stay)
 				{
 					TG_TeleNote(i, seq, TG_TN_WARP);
 					if (tg_cv_debug >= 2)
@@ -2607,7 +2719,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 				}
 				tf_rtname = tg_route_name;
 			}
-			else if (!tg_tnlive)
+			else if (!tg_tnlive || (tg_kind[i] == TG_PUSH && tg_io_own[i]) || tg_ent[i].tg_fboost)     // P2714: these need the stat
 			{
 				TG_TeleNote(i, seq, TG_TN_NONAME);
 				continue;
@@ -2617,13 +2729,10 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			tf_rtmode = 1;
 			tf_ctxmode = 1;
 			hit = TF_EvalD(tg_filtidx[i], 0);
-			if (tg_route_live && tg_route_unk)
-				hit = TFR_PASS;         // only an event already inside gets here: kept, as the refusal below
+			kept = (hit != TFR_PASS || (tg_route_live && tg_route_unk));
 			tf_rtmode = 0;
 			tf_ctxmode = 0;
-			// P1563: SV_TouchFilter keeps an event's toucher that is already inside (its OnEndTouch)
-			if (hit != TFR_PASS)
-			if (!(tg_kind[i] == TG_EVENT && tg_io_in[i]))
+			if (kept && !stay)
 			{
 				TG_TeleNote(i, seq, hit == TFR_UNKNOWN ? TG_TN_UNKNOWN : TG_TN_REFUSED);
 				if (tg_cv_debug >= 2)
@@ -2651,6 +2760,9 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			{
 				if (TG_IOEdge(i, seq) && tg_io_once[i])
 					TG_IOPush(i, 0, seq, -1);   // spent for this seat
+				if (!kept && tg_bvel_ok && tg_endexact)
+				if (!predmove_wasground && predmove_onground)
+					TG_IOFireEv(i, EV_LAND, seq);   // P2714: SV_TriggerIOTouch
 			}
 			continue;
 		}
@@ -2668,6 +2780,12 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			hit = TG_FireSpeed(i, seq);
 		else if (tg_kind[i] == TG_BARRIER)
 			hit = TG_FireBarrier(i, seq);
+		else if (kept)
+		{
+			hit = 0;
+			if (predmove_pmtype != TG_PM_OLD_SPECTATOR && predmove_pmtype != TG_PM_SPECTATOR)
+				TG_IOEdge(i, seq);
+		}
 		else
 			hit = TG_FirePush(i, seq);
 
@@ -3223,7 +3341,8 @@ void() Trig_LoadForMap =
 		// own rows the mirror replays, zone boxes and lobbies without names stay the server's.
 		if (r == TFR_UNKNOWN && !tf_over)   // fs_tn is read per touch: it can arrive after a changelevel's load
 		if (!tg_ent[i].tg_isbox)
-		if ((tg_kind[i] != TG_EVENT && !TG_IOSource(i)) || (tg_kind[i] == TG_EVENT && (TG_IONameEventOK(i) || TG_RouteNameSource(i))))
+		if ((tg_kind[i] != TG_EVENT && !TG_IOSource(i)) || TG_PushNamesOK(i) ||
+		    (tg_kind[i] == TG_EVENT && (TG_IONameEventOK(i) || TG_RouteNameSource(i) || TG_BoostSource(i))))
 		{
 			tf_rtmode = 1;
 			tf_ctxmode = 1;
@@ -3234,6 +3353,10 @@ void() Trig_LoadForMap =
 			if (r != TFR_UNKNOWN)
 			{
 				tg_ent[i].tg_fname = TRUE;
+				if (TG_BoostSource(i))
+				if (!TG_IONameEventOK(i))
+				if (!TG_RouteNameSource(i))
+					tg_ent[i].tg_fboost = TRUE;
 				tg_c_fname = tg_c_fname + 1;
 				TG_NoteServerTele(i);   // a snap on a stale name is the server's (PE_ServerTele)
 				continue;

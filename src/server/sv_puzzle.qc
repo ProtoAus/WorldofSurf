@@ -111,7 +111,6 @@ void(entity p) SV_PuzzleCancel =
 	{
 		nx = find(d, classname, "vbsp_iodelay");
 		if (d.enemy != p && (!d.puzzle_caller || d.puzzle_caller.puzzle_slot != num_for_edict(p))) continue;
-		if (d.pc_on) sv_pc_live = max(0, sv_pc_live - 1);
 		remove(d);
 	}
 	for (e = p.puzzle_parts; e; e = e.puzzle_next)
