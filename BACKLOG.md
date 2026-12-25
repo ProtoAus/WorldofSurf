@@ -1,5 +1,14 @@
 # BACKLOG.md
 
+## P2707 to P2712 — follow-ups (25 Dec 2026)
+
+- P2707: a `trigger_push` with a name filter is not predicted at all: about 22 units of correction a command inside one (bhop_4tele, bhop_sqee, surf_ace, surf_instantdeath, surf_legends, surf_parc_colore, surf_starlight, surf_treespam, surf_weirdcore).
+- P2707: surf_papertown's first bonus teleport (a rename and a teleport in one command) is predicted one command early after a warp: one correction to where the teleport put you anyway. The same in 0.2.11.
+- P2707: dying while standing in a surf_tendies pad gives one 20-unit nudge after the respawn. The same in 0.2.11.
+- P2707: an exit that renames in the same command as another trigger's entry has no arm: of 292 maps only surf_papertown has two such triggers side by side, and the second refuses the name.
+- P2710: players who chose a DLSS mode in launcher 0.1.11 had anti-aliasing set to Off by it, and nothing gives it back.
+- P2710: `r_projection` views, split screen and VR get no anti-aliasing while DLSS is on (it cannot draw them); the network graph's "msaa" shows the setting, not what is used.
+
 ## P2702 — follow-up (25 Dec 2026)
 
 - Each new workshop finish builds a Vulkan pipeline when it is first drawn (12 to 27 ms), because a finish's constants are part of its program.
