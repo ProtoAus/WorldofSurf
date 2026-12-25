@@ -1418,6 +1418,7 @@ void() CSQC_Input_Frame =
 	SaveLoc_InputFrame();
 	WarpOp_InputFrame();            // Patch 753: a queued op rides this command
 	PreStrafe_InputFrame();
+	Pad_AirBack();                  // P2715: before the trainer, which grades the command as sent
 	TimeScale_InputFrame();
 
 	/*

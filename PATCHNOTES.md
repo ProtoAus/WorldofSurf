@@ -21,6 +21,10 @@
 
 ## next
 
+### P2715 A slider for pulling back in the air on a controller
+- Settings, Controller, Back in the air: how much of a pull back on the left stick counts while you are in the air. Turn it down if left and right on the stick brake you by accident; at 0% they never do.
+- It starts at 100%, which is how it was. On the ground, on ladders, in water and in noclip the stick always works fully, and so does a back key or button.
+
 ### P2713 Binding a Steam Deck or a controller
 - Settings, Controller and Settings, Key bindings now both take keys and controller buttons. Steam's layout decides which of the two a button sends, and the wrong page used to refuse it.
 - Settings, Controller has a Last press line: it shows what your controller sends, a controller button or a keyboard key.

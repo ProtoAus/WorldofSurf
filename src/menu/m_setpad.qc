@@ -47,6 +47,19 @@ void() MSet_PadRumble =
 	if (pad_layout && checkbuiltin(gp_rumble)) gp_rumble(pad_dev, r * 6553, r * 6553, 250);
 };
 
+// P2715: at 0 a stick cannot brake in the air at all, so it ships whole
+void() MSet_PadAirBack =
+{
+	local float cy, v, r;
+	cy = MSet_FilterRow("Back in the air", "Left stick. Low: no stray braking", "pad_airback brake strafe surf stick down");
+	if (cy < 0) return;
+	v = bound(0, rint(cvar("pad_airback") * 20), 20);
+	mset_ragslide = v / 20;
+	r = MSet_Slider("set_padairback", "set_padairback_down", "set_padairback_up", cy, v / 20, 20, sprintf("%g%%", v * 5), MSet_RagSlide);
+	r = bound(0, rint(mset_ragslide * 20) + r, 20);
+	if (r != v) MSet_RagSet("pad_airback", r / 20);
+};
+
 // P2713: whether the last press came as a button or as a key: a controller's layout in Steam decides that.
 void() MSet_PadLast =
 {
@@ -95,6 +108,7 @@ void() MSet_Pad =
 	MSet_RagSlider("joyexponent", "Stick curve", "Above 1, small pushes are finer", '1 3 0.1', 1, "%.1f");
 	MSet_PadRumble();
 	MSet_PadDead("joyyawthreshold", "joypitchthreshold", "Right stick dead zone", "Raise it if the view drifts");
+	MSet_PadAirBack();
 	MSet_PadDead("joysidethreshold", "joyforwardthreshold", "Left stick dead zone", "Raise it if you drift on foot");
 	if (!checkbuiltin(findkeysforcommandex) || !checkbuiltin(setkeybind)) return;
 	if (!mset_key_capture && cltime >= mset_key_refresh) KC_Refresh();

@@ -9,14 +9,19 @@ string(string s, float n, string sep) Gfx_Field;       // sh_gfx.qc
 
 #define PAD_PLAYSTATION 3       // enum controllertype_e (input.h)
 #define PAD_NINTENDO    4
-#define PAD_RT_RIGHT    3       // IE_JOYAXIS's axis: the right stick
+#define PAD_LT_DOWN     1       // IE_JOYAXIS's axis: the left stick
+#define PAD_RT_RIGHT    3       // the right one
 #define PAD_RT_DOWN     4
 
 float pad_layout;               // the last controller's kind, 0 before its first button
 float pad_last;                 // the last press was a controller's, not a key's
 float pad_dev;                  // the last controller
 
-void() Pad_Register = { registercvar("pad_rumble", "0.6", 32); };       // P2692: archive; 0 is off
+void() Pad_Register =
+{
+	registercvar("pad_rumble", "0.6", 32);          // P2692: archive; 0 is off
+	registercvar("pad_airback", "1", 32);           // P2715: the share of a pull back that counts in the air
+};
 
 float(string k) Pad_Name = { return !strncmp(k, "GP_", 3); };
 float(float scan) Pad_Key = { return Pad_Name(keynumtostring(scan)); };

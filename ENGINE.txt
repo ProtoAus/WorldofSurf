@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2715: pad_airback, how much of the left stick's back counts in the air (client and menu QC only); no engine pin, protocol or qcbuild change.
 # P2713: a Linux client stopped by a signal quits cleanly and saves, 24-bit Vulkan swapchain at vid_bpp 0 (engine); both bind pages take keys and controller buttons and save at once, the Last press row (menu QC); WOS-Launcher without a terminal (launcher). No protocol or qcbuild change.
 # P2712: the Scout's scope slows the mouse; zoom_sensitivity_ratio (client engine and QC; the QC leaves the mouse alone on an engine without the cvar; no protocol or qcbuild change).
 # P2711: WOS-Launcher 0.1.12's DLSS page (launcher only).
@@ -1311,7 +1312,7 @@ commit   2808be13e826f1e13b7b8d4be85702104e1c0668
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2713
-patch    2713
+patch    2715
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

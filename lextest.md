@@ -33,6 +33,10 @@
 - A Radeon RX 6000, 7000 or 9000 on Windows (nobody here has one): main menu, Settings, Graphics, Renderer Vulkan: is there a Get FSR 4 row (P2703)? Click Install, then Turn on. What does the line under Upscaler say after that, and is the picture right? `vk_fsr_status` in the console names the version that really runs.
 - Any Radeon or Intel card, Windows or Linux: does FSR 3.1 start, and is the picture as bright as with FSR 1?
 
+## P2715 — Back in the air on a controller (measured here with a simulated pad)
+
+- Settings, Controller, Back in the air at 0%, 50% and 100%: which feels right for surfing with one stick? It ships at 100%. At 0% the stick cannot brake in the air at all, which bhop landings may miss.
+
 ## P2713 — Steam Deck, third round (needs a Deck; tested here with simulated pads and gamescope, without Steam itself)
 
 - The first Deck log (24 and 25 Dec, 0.2.10 and 0.2.11) has 7 starts in Game Mode; all drew on Vulkan, 4 ended by SIGINT (Steam's Exit game), which lost the binds.

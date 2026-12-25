@@ -8,6 +8,7 @@
 float  pc_to[PC_N];             // what each button was at its press, so the release is the same key's
 vector pc_stick, pc_pos;
 float  pc_show, pc_time;           // the pointer is ours to draw; last frame's cltime
+float  pc_updown;                  // P2715: the left stick, down is positive
 
 float(float scan) PadCur_Index =
 {
@@ -52,6 +53,26 @@ float(float evtype, float scan) PadCur_Key =
 	return k ? k : scan;
 };
 
+// P2715: in the air a sideways push that dips a little is also a pull back, which turns the wish and brakes. pad_airback
+// keeps that share of the back. The left stick's only: a held +back key stays whole, and so does the stick on the
+// ground, on a ladder, swimming and in noclip.
+void() Pad_AirBack =
+{
+	local float k;
+
+	if (input_movevalues_x >= 0 || !pc_updown || Keys_Held(FSK_BACK)) return;
+	k = bound(0, cvar("pad_airback"), 1);
+	if (k >= 1 || getstatf(STAT_FS_MOVETYPE) != MOVETYPE_WALK) return;
+	if (getstatf(STAT_FS_PMFLAGS) & PMF_LADDER) return;
+	// The predicted flag, because the stat is a round trip late; but that flag is 0 where a teleport put you, 2 units up,
+	// until you move. There the stat is right and you are not rising or falling.
+	if (pmove_onground) return;
+	if (getstatf(STAT_FS_FLAGS) & FL_ONGROUND)
+	if (time - ga_phook > 0.25 || fabs(pmove_vel_z) < 1) return;
+	if (GA_Water(pmove_org) >= 2) return;
+	input_movevalues_x = input_movevalues_x * k;
+};
+
 float() PadCur_Looks = { return Spec_Active() || (rec_wt_open && wt_cam_look); };
 
 float(float axis, float value, float devid) PadCur_Axis =
@@ -61,6 +82,7 @@ float(float axis, float value, float devid) PadCur_Axis =
 		pr_active = TRUE;
 		pad_dev = devid;
 	}
+	if (axis == PAD_LT_DOWN) pc_updown = value;
 	if (axis == PAD_RT_RIGHT) pc_stick_x = value;
 	else if (axis == PAD_RT_DOWN) pc_stick_y = value;
 	else return FALSE;
