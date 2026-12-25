@@ -163,6 +163,13 @@ string(float row) Gfx_DLSSStatus =
 		if (cvar("r_upscale") >= 4 && cv != "" && cv != "Ready") return cv;
 		cv = "vk_fsr_status";
 	}
+	else if (row == 32)
+	{
+		if (Milk_Supported() || !Gfx_DLSSScaled()) return "";
+		if ((cvar("vk_dlss") && cvar_string("vk_dlss_status") == "Active") ||
+			(cvar("vk_dlss_nr") && cvar_string("vk_dlss_nr_status") == "Active")) return "Not used while DLSS is on";
+		return "";
+	}
 	else if (row == 51) cv = "vk_dlss_status";
 	else if (row == 53) cv = "vk_dlss_nr_status";
 	else return "";

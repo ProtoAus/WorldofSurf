@@ -40,9 +40,7 @@ string(float row) MSet_GfxHint =
 	}
 	if (row == 39 || row == 40)
 	if (!MSet_RagValue("r_shadows_active", MSet_RagValue("r_shadows", 0) == 2)) return "Needs shadow maps";
-	if (row == 32 && !Milk_Supported() && Gfx_DLSSScaled())
-	if ((MSet_RagValue("vk_dlss", 0) && Gfx_DLSSStatus(51) == "Active") ||
-		(MSet_RagValue("vk_dlss_nr", 0) && Gfx_DLSSStatus(53) == "Active")) return "Not used while DLSS is on";
+	if (row == 32) return Gfx_DLSSStatus(row);
 	if (row == 43)
 	{
 		if (!Gfx_UpscaleRuns()) return "Needs scale below 1x";
