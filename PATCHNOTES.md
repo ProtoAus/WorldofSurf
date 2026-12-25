@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.12 2026-12-25
+
 ### P2712 The Scout's scope slows your mouse
 - Your mouse turns slower through the Scout's scope, as in Counter-Strike: just under half speed at the first zoom and a sixth at the second. Before, zooming in only changed the picture.
 - Settings, General, Scope sensitivity (zoom_sensitivity_ratio) makes it faster or slower. 1 is Counter-Strike's own setting. 2.25 turns as fast as before at the first zoom.
