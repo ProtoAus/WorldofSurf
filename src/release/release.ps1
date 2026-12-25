@@ -131,7 +131,7 @@ param(
     # P1913, Linux host: the id of a launcher-repo "windows" workflow run (a manual run on main with "sign") whose
     # SignPath-signed exe becomes the Windows bootstrap; it must have built -WindowsLauncherRoot's clean commit.
     [string] $WindowsBootstrapRun,
-    # Linux host: WOS-Launcher-0.1.11.exe, the one Windows launcher that may ship without a code signature. Its commit
+    # Linux host: WOS-Launcher-0.1.12.exe, the one Windows launcher that may ship without a code signature. Its commit
     # and SHA-256 are fixed in bootstrap.ps1 (Use-UnsignedBootstrap); the next release reuses it (-ReuseWindowsBootstrap).
     [string] $UnsignedWindowsBootstrap,
     # No inferred live feed or update rollback/Force override. Retained platforms need bytes.

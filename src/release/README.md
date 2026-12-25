@@ -111,16 +111,15 @@ release must build the Linux launcher from the same launcher commit: the two mus
 set. Without `-WindowsBootstrapRun`, a Linux host reuses the previous release's Windows launcher
 (`-ReuseWindowsBootstrap`, same source only).
 
-Launcher 0.1.11 for existing installs (Lex, 24 Dec 2026): it may go out unsigned, once, because SignPath is not set up
-and the launcher it replaces is unsigned too. For the next release:
+Launcher 0.1.12 for existing installs (Lex, 25 Dec 2026): it may go out unsigned, once, like 0.1.11 in 0.2.10, because
+SignPath is not set up. For 0.2.12:
 
-1. Cherry-pick the page commit from branch `launcher-page-0111`: the buttons take the release's launcher tokens again
-   and "Old launcher" links fixed copies of the launchers before it (`ftesurf/launcher/WOS-Launcher-old-*` on R2, saved
-   as WOS-Launcher-old[.exe], a name installed games never replace). `release.ps1` refuses the option below until then.
-2. Use one clean Quakers-Launcher checkout at `1d3c203d254112f13c742a25d8bf10a2a5f5b709` (tag `wos-launcher-0.1.11`)
+1. The page's "Old launcher" stays: fixed copies of the launchers before 0.1.11 (`ftesurf/launcher/WOS-Launcher-old-*` on
+   R2, saved as WOS-Launcher-old[.exe], a name installed games never replace).
+2. Use one clean Quakers-Launcher checkout at `e2719bc7516567cb19aeae80df69f4e8d5dfcbe5` (tag `wos-launcher-0.1.12`)
    as `-LauncherRoot`, and drop `-WindowsLauncherRoot` and `-ReuseWindowsBootstrap`.
-3. Pass `-UnsignedWindowsBootstrap <WOS-Launcher-0.1.11.exe>`, fetched from
-   `https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11.exe`. `Use-UnsignedBootstrap` accepts that commit and
+3. Pass `-UnsignedWindowsBootstrap <WOS-Launcher-0.1.12.exe>`, fetched from
+   `https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.12.exe`. `Use-UnsignedBootstrap` accepts that commit and
    SHA-256 and nothing else.
 
 Releases after that one go back to `-ReuseWindowsBootstrap`, with the same launcher checkout. Installed games replace

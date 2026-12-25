@@ -161,16 +161,16 @@ function Use-PublishedBootstrap ($Source, [string]$From) {
     }
 }
 
-# The one Windows launcher that may enter a release without an Authenticode signature (Lex, 24 Dec 2026: 0.1.11 may go
-# out unsigned while SignPath is not set up; the launcher it replaces, 8de1339's, is unsigned too). One exact file: the
-# exe the launcher repo's CI built from this commit, as the download page has served it since 24 Dec. The signed feed
+# The one Windows launcher that may enter a release without an Authenticode signature (Lex, 25 Dec 2026: 0.1.12 may go
+# out unsigned like 0.1.11, which it replaces, while SignPath is not set up). One exact file: the exe the launcher
+# repo's CI built from this commit. The signed feed
 # still names its hash, so an install takes these bytes and no others. A later launcher needs a signature
 # (Use-CIBootstrap) or its own decision here; the release after this one reuses the file (Use-PublishedBootstrap).
 $script:UnsignedLauncherPin = [ordered]@{
-    version = '0.1.11'; commit = '1d3c203d254112f13c742a25d8bf10a2a5f5b709'
-    sha256 = 'b7d112cbf234a1010246cfb012cf2e328ae2f27d80d52f22ecad23f3765878f0'; size = 3932672
-    url = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.11.exe'
-    run = 'https://github.com/ProtoAus/Quakers-Launcher/actions/runs/51525805491'
+    version = '0.1.12'; commit = 'e2719bc7516567cb19aeae80df69f4e8d5dfcbe5'
+    sha256 = '19ee9e52a1387e8eed7f4b3bb944c6d15a059d2c5bd75b91f361ad15456773c7'; size = 3928064
+    url = 'https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.12.exe'
+    run = 'https://github.com/ProtoAus/Quakers-Launcher/actions/runs/51755894601'
     rustc = 'rustc 1.100.1 (20ddd0171 2026-11-25)'; target = 'x86_64-pc-windows-msvc'
 }
 

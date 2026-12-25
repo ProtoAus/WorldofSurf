@@ -64,11 +64,10 @@
 - P2562: share (+use) presses a wired func_button within 24 units of where the use trace met a prop, battle maps only. Touch-activated buttons (SF_BUTTON_TOUCH) are still not implemented in general; a swing presses a damage-activated one on battle maps.
 - P2563: at 150 ms the shown parry flight and the server's differ by 55-176 units when the server's arrives (it starts where the ball met the body) and P2498's correction eases it. The server holds a ball reaching a real player who holds a bat and faces it for ping + 0.03 s (at most 0.3); bots never parry. Speed cap 6000 u/s (10 parries from a full whack). Test commands: battle ballme [distance], battle volley.
 
-## WOS-Launcher 0.1.11 follow-ups (P2558, 21 Dec 2026; 0.1.11 with NVIDIA setup, 24 Dec)
-- The page's buttons are launcher 0.1.11 (dl.proto.bar/ftesurf/launcher/, saved as WOS-Launcher-0.1.11[.exe]); "Old launcher" links the release's. Installs still get the feed's 8de1339 launcher (8 s feed cap) through the engine's refresh. NEXT RELEASE: Lex said yes (24 Dec) to 0.1.11 for every install, unsigned; the steps are in src/release/README.md (-UnsignedWindowsBootstrap, plus the page and patch-note commit on branch launcher-page-0111). A later Windows launcher needs SignPath set up (no secrets/vars yet) or Lex's word again.
-- Until then the engine refreshes the WOS-Launcher(.exe) copy 0.1.11 puts in a new install back to the feed's launcher; the in-game restart runs that one. Players who hit "error decoding response body" start WOS-Launcher-0.1.11 themselves.
+## WOS-Launcher follow-ups (0.1.12, 25 Dec 2026)
+- 0.1.12 is the page's and the feed's launcher since 0.2.12, unsigned (Lex, 25 Dec). A later Windows launcher needs SignPath set up (no secrets/vars yet) or Lex's word again.
 - The engine's own feed check (qkupdate.c) was not audited for the same short-timeout pattern.
-- 0.1.11 NVIDIA setup (D on the Play screen): checked in the 0.2.7 game on native Linux only. Open: a real Windows PC (Visual Studio 2022 Build Tools, signature check), Neural Rendering once a newer Windows game is out, Proton (declined for now). A prebuilt adapter would remove the compiler step; it needs a check of the NVIDIA SDK licence against the GPL first.
+- NVIDIA setup (D on the Play screen): checked in the 0.2.7 game on native Linux only. Open: a real Windows PC (Visual Studio 2022 Build Tools, signature check), Neural Rendering once a newer Windows game is out, Proton (declined for now). A prebuilt adapter would remove the compiler step; it needs a check of the NVIDIA SDK licence against the GPL first.
 
 ## Report follow-ups after P2555-P2557 (21 Dec 2026)
 

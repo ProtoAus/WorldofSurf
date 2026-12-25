@@ -26,6 +26,7 @@
 - Settings, General, Scope sensitivity (zoom_sensitivity_ratio) makes it faster or slower. 1 is Counter-Strike's own setting. 2.25 turns as fast as before at the first zoom.
 
 ### P2711 A clearer DLSS page in the launcher
+- The game updates your launcher to version 0.1.12 by itself.
 - WOS-Launcher, Play screen, D: the page now only downloads NVIDIA DLSS, says what it is, and tells you where to turn it on in the game. The Quality, DLAA and OpenGL choices are gone, as the game's settings do all of that.
 
 ### P2710 NVIDIA DLSS uses your Render scale

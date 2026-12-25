@@ -90,10 +90,10 @@ try {
         $names = @([regex]::Matches($lib, '(?m)^\$script:(\w+) = ') | ForEach-Object { $_.Groups[1].Value })
         $names.Count -ge 3 -and @($names | Where-Object { $rel -match "(?im)^\s*\`$(script:)?$_\s*=" }).Count -eq 0
     }
-    Check 'unsigned: the real pin is launcher 0.1.11 and refuses the fixture' {
-        ($script:UnsignedLauncherPin.version -ceq '0.1.11') -and
-            (Throws { Use-UnsignedBootstrap $source $exe } '*only launcher 0.1.11*') -and
-            (Throws { Use-UnsignedBootstrap ([ordered]@{ root = $root; commit = $script:UnsignedLauncherPin.commit; source_sha256 = $srcSha; dirty_source = @() }) $exe } '*not the approved launcher 0.1.11*')
+    Check 'unsigned: the real pin is launcher 0.1.12 and refuses the fixture' {
+        ($script:UnsignedLauncherPin.version -ceq '0.1.12') -and
+            (Throws { Use-UnsignedBootstrap $source $exe } '*only launcher 0.1.12*') -and
+            (Throws { Use-UnsignedBootstrap ([ordered]@{ root = $root; commit = $script:UnsignedLauncherPin.commit; source_sha256 = $srcSha; dirty_source = @() }) $exe } '*not the approved launcher 0.1.12*')
     }
 
     if (-not (Test-WindowsHost)) {
