@@ -69,7 +69,7 @@
 - P2563: at 150 ms the shown parry flight and the server's differ by 55-176 units when the server's arrives (it starts where the ball met the body) and P2498's correction eases it. The server holds a ball reaching a real player who holds a bat and faces it for ping + 0.03 s (at most 0.3); bots never parry. Speed cap 6000 u/s (10 parries from a full whack). Test commands: battle ballme [distance], battle volley.
 
 ## WOS-Launcher follow-ups (0.1.12, 25 Dec 2026)
-- 0.1.12 is the page's and the feed's launcher since 0.2.12, unsigned (Lex, 25 Dec). A later Windows launcher needs SignPath set up (no secrets/vars yet) or Lex's word again.
+- 0.1.12 is the page's and the feed's launcher since 0.2.12, unsigned (Lex, 25 Dec). Linux has 0.1.13 since 0.2.13. A later Windows launcher needs SignPath set up (no secrets/vars yet) or Lex's word again.
 - The engine's own feed check (qkupdate.c) was not audited for the same short-timeout pattern.
 - NVIDIA setup (D on the Play screen): checked in the 0.2.7 game on native Linux only. Open: a real Windows PC (Visual Studio 2022 Build Tools, signature check), Neural Rendering once a newer Windows game is out, Proton (declined for now). A prebuilt adapter would remove the compiler step; it needs a check of the NVIDIA SDK licence against the GPL first.
 

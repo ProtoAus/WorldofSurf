@@ -122,7 +122,9 @@ SignPath is not set up. For 0.2.12:
    `https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.12.exe`. `Use-UnsignedBootstrap` accepts that commit and
    SHA-256 and nothing else.
 
-Releases after that one go back to `-ReuseWindowsBootstrap`, with the same launcher checkout. Installed games replace
+Releases after that one go back to `-ReuseWindowsBootstrap`, with the same launcher checkout. Since 0.2.13 that is the
+Windows one only (`-WindowsLauncherRoot`): Linux has 0.1.13 (tag `wos-launcher-0.1.13`, a Linux-only fix) from `-LauncherRoot`.
+Installed games replace
 the launcher themselves from the feed's "launcher" entry, after a test start, and keep the old copy in
 `.ftesurf-updater/launcher-previous`.
 
