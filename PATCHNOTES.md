@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.11 2026-12-25
+
 ### P2705 A ball that shows where you are going
 - Settings, General, Player model has a third choice: Ball. Every player you see is a light blue ball with a red arrow pointing the way they are moving, also in replays. Only you see it.
 - In first person the same arrow sits at the bottom of the view. cl_ball_arrow 0 hides it there. Battle Surf and Bomb Surf keep the normal bodies.
