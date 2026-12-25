@@ -1995,6 +1995,7 @@ void(float id) Rec_ViewSaved =
 	// Four arguments: the three-argument form computes its end as `used - start`
 	// rather than `used`.  See server/sv_timer.qc.
 	buf_writefile(fh, rec_rp_view, 0, lines);
+	Save_Pack(fh);
 	fclose(fh);
 	// Patch 443: and the one that DID write says where, because the path is
 	// under the client's root (CL_SaveRoot) and the server's own is a different tree --

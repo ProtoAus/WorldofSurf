@@ -169,7 +169,7 @@ void() Ov_LoadForMap =
 	ov_think = FALSE;
 	if (!vbsp_ov_seen_n)
 		return;
-	getentitytoken(0);
+	Lump_Walk("", "env_screenoverlay");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

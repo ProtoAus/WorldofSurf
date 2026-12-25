@@ -185,7 +185,7 @@ void() LO_Load =
 	// Keep only named references and prop candidates (including unlit collision candidates).
 	for (pass = 0; pass < 2; pass = pass + 1)
 	{
-		n = 0; getentitytoken(0);
+		n = 0; Lump_Walk("", "prop_* @named");
 		while (LO_Read(temp))
 		{
 			if (temp->name != "" || substring(temp->classname, 0, 5) == "prop_")
@@ -202,7 +202,7 @@ void() LO_Load =
 	lo_state->apiOrigin = checkbuiltin(LO_DrawOrigin);
 	lo_state->apiOffset = checkbuiltin(LO_DrawOffset);
 	// Incoming I/O can move references or change consumer body/pose fields absent from the listener.
-	getentitytoken(0);
+	Lump_Walk("", "@io");
 	while ((key = getentitytoken()) != "")
 	{
 		if (key == "{" || key == "}") continue;

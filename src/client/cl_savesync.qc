@@ -295,6 +295,7 @@ float(string src, string dst, vector o) SaveSync_CopyPic =
 					fputs(fh, sprintf("FTESURF-TRAIL 1 %s -1 0\n", s));
 					for (i = 1; i < n; i = i + 1)
 						fputs(fh, strcat(bufstr_get(b, i), "\n"));
+					Save_Pack(fh);
 					fclose(fh);
 					ok = TRUE;
 				}

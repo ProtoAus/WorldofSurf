@@ -696,6 +696,90 @@ float(float apply) Gfx_ResetAll =
 	return n;
 };
 
+/*
+  P2726: Low, Medium and High: the rows that move the frame rate most, set at once. High is what a fresh install has.
+  Measured on an RTX 2080 SUPER at 3840x2160's pixels, bhop_canals: shadows take 1.4 of 3.2 ms, bloom 0.2, anti-aliasing
+  at 4x rather than 2x 0.2; prop distance 0.4 of 2.2 on surf_demise. Render scale, the upscalers, LateWarp and the map's own effects
+  are the player's and stay as they are.
+*/
+#define GFX_PRESET_LOW    1
+#define GFX_PRESET_MEDIUM 2
+#define GFX_PRESET_HIGH   3
+#define GFX_PRESET_ROWS   "38 32 33 16 50 1 2"
+
+string(float preset) Gfx_PresetName =
+{
+	if (preset == GFX_PRESET_LOW) return "Low";
+	if (preset == GFX_PRESET_MEDIUM) return "Medium";
+	return "High";
+};
+
+// What a row is at a preset; "" leaves it alone.
+string(float preset, float row) Gfx_PresetValue =
+{
+	local string def;
+	def = Gfx_DefaultValue(row);
+	if (def == "") return "";
+	// DLSS and FSR 3 or 4 smooth edges themselves and want anti-aliasing off.
+	if (row == 32)
+	if (!Milk_Supported())
+	{
+		if (cvar("vk_dlss")) if (cvar_string("vk_dlss_status") == "Active") return "";
+		if (cvar("r_upscale") >= 3) return "";
+	}
+	if (preset == GFX_PRESET_HIGH) return def;
+	if (row == 38 || row == 33) return "0";                         // shadows, reflection AA
+	if (preset == GFX_PRESET_MEDIUM)
+	{
+		if (row == 32) return "2";
+		if (row == 16) return "20000";
+		return def;
+	}
+	if (row == 32) return "0";
+	if (row == 16) return "12000";
+	if (row == 50) return "0";                                      // bloom
+	if (row == 1) return "3";                                       // water, dithered
+	return "2";                                                     // glass, dithered
+};
+
+// Rows that differ from a preset; apply sets them.
+float(float preset, float apply) Gfx_Preset =
+{
+	local float i, n, row;
+	local string cv, want;
+	n = 0;
+	for (i = 0; ; i = i + 1)
+	{
+		row = stof(Gfx_Field(GFX_PRESET_ROWS, i, " "));
+		if (!row) break;
+		want = Gfx_PresetValue(preset, row);
+		if (want == "") continue;
+		cv = Gfx_Field(Gfx_Def(row), 0, "|");
+		if (stof(cvar_string(cv)) == stof(want)) continue;
+		n = n + 1;
+		if (apply) localcmd(sprintf("seta %s \"%s\"\n", cv, want));
+	}
+	return n;
+};
+
+// The preset the rows are at now, 0 when none.
+float() Gfx_PresetNow =
+{
+	local float p;
+	for (p = GFX_PRESET_HIGH; p >= GFX_PRESET_LOW; p = p - 1)
+		if (!Gfx_Preset(p, FALSE)) return p;
+	return 0;
+};
+
+float(string s) Gfx_PresetFrom =
+{
+	s = strtolower(s);
+	if (s == "low" || s == "1") return GFX_PRESET_LOW;
+	if (s == "medium" || s == "2") return GFX_PRESET_MEDIUM;
+	if (s == "high" || s == "3") return GFX_PRESET_HIGH;
+	return 0;
+};
+
 // The tooltip line: what the default reads as on this row, or "" when the row has none.
 string(float row) Gfx_DefaultName =
 {

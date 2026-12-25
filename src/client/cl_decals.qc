@@ -480,7 +480,7 @@ void() Decal_LoadForMap =
 	vbsp_skyroom_scale = 0;
 	opened = FALSE;
 
-	getentitytoken(0);
+	Lump_Walk("", "infodecal info_overlay sky_camera");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

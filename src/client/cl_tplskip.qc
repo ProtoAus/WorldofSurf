@@ -24,7 +24,7 @@ void(float force) Tpl_ClLoad =
 	names = knames = "\n";
 	wild = kwild = "";
 	opened = FALSE;
-	getentitytoken(0);
+	Lump_Walk("", "point_template");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

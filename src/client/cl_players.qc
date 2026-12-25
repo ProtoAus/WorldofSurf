@@ -395,12 +395,30 @@ float(float slot, string epoch) Players_Ready =
 	return !strcmp(ready, strcat(epoch, "-", getplayerkeyvalue(slot, "userid")));
 };
 
+// P2725: who is here, you first, then slot order. Asked for every slot's keys ten times a second, not every frame.
+float pl_here[PL_MAXSLOT];
+float pl_heren, pl_hereat;
+void(string epoch) Players_HereFrame =
+{
+	local float i;
+	if (cltime >= pl_hereat)
+	if (cltime < pl_hereat + 0.1)
+		return;
+	pl_hereat = cltime;
+	pl_heren = 0;
+	if (Players_Ready(player_localnum, epoch))
+		{ pl_here[pl_heren] = player_localnum; pl_heren = pl_heren + 1; }
+	for (i = 0; i < PL_MAXSLOT; i = i + 1)
+		if (i != player_localnum)
+		if (Players_Ready(i, epoch))
+			{ pl_here[pl_heren] = i; pl_heren = pl_heren + 1; }
+};
+
 float() Tour_HudActive;     // P2327: cl_tournament.qc
 void(vector scr) Players_DrawHud =
 {
 	local float i, k, n, cap, sz, lh, pad, nw, sw, tw, bw, x, y, ty, showst, showt, watch, watchw, spec, showlist;
-	local float slots[PL_MAXSLOT];
-	local string nm, s, epoch;
+	local string nm, s;
 	local vector p, c;
 
 	if (rec_wt_on) return;
@@ -412,13 +430,8 @@ void(vector scr) Players_DrawHud =
 	watch = spec ? stof(getplayerkeyvalue(player_localnum, "spectator_target")) - 1 : -1;
 	if (watch == player_localnum || watch < 0 || watch >= PL_MAXSLOT) watch = -1;
 	if (!showlist && !spec) return;
-	epoch = serverkey("fs_historyepoch");
-	n = 0;
-	if (Players_Ready(player_localnum, epoch))
-		{ slots[n] = player_localnum; n = n + 1; }
-	for (i = 0; i < PL_MAXSLOT; i = i + 1)
-		if (i != player_localnum && Players_Ready(i, epoch))
-			{ slots[n] = i; n = n + 1; }
+	Players_HereFrame(serverkey("fs_historyepoch"));
+	n = pl_heren;
 	if (!ui_he_open && (!n || (n < 2 && !cvar("hud_players_solo")))) showlist = FALSE;
 	if (!showlist && !spec) return;
 	cap = bound(2, cvar("hud_players_rows"), 32);
@@ -435,8 +448,8 @@ void(vector scr) Players_DrawHud =
 	tw = showt ? stringwidth("88:88.888", TRUE, [sz, sz]) : 0;
 	for (k = 0; k < min(n, cap); k = k + 1)
 	{
-		nw = max(nw, stringwidth(strdecolorize(getplayerkeyvalue(slots[k], "name")), TRUE, [sz, sz]));
-		Players_Run(slots[k]);
+		nw = max(nw, stringwidth(strdecolorize(getplayerkeyvalue(pl_here[k], "name")), TRUE, [sz, sz]));
+		Players_Run(pl_here[k]);
 		if (showst) sw = max(sw, stringwidth(Players_StageText(), TRUE, [sz, sz]));
 		if (showt) tw = max(tw, stringwidth(Players_TimeText(), TRUE, [sz, sz]));
 	}
@@ -468,11 +481,11 @@ void(vector scr) Players_DrawHud =
 			HUD_Text([x, y + ty, 0], sprintf("+%g more", n - cap + 1), sz, SUI_THEME_DIM, 1);
 			break;
 		}
-		nm = Chat_Fit(strdecolorize(getplayerkeyvalue(slots[i], "name")), nw, sz);
-		c = Players_RGB(slots[i]);
-		Players_Plate([p_x - bw, y], [bw, lh - 3], slots[i] == player_localnum, slots[i] == watch);
-		HUD_Text([x, y + ty, 0], nm, sz, slots[i] == watch ? SUI_THEME_FOCUS : c, 1);
-		Players_Run(slots[i]);
+		nm = Chat_Fit(strdecolorize(getplayerkeyvalue(pl_here[i], "name")), nw, sz);
+		c = Players_RGB(pl_here[i]);
+		Players_Plate([p_x - bw, y], [bw, lh - 3], pl_here[i] == player_localnum, pl_here[i] == watch);
+		HUD_Text([x, y + ty, 0], nm, sz, pl_here[i] == watch ? SUI_THEME_FOCUS : c, 1);
+		Players_Run(pl_here[i]);
 		if (showst)
 		{
 			s = Players_StageText();

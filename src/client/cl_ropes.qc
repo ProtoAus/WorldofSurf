@@ -72,7 +72,7 @@ void() Ropes_LoadForMap =
 	// One record per rope point: "nextkey\torigin\tslack\twidth\tmaterial\ttexscale"
 	names = buf_create();
 	recs = buf_create();
-	getentitytoken(0);
+	Lump_Walk("", "move_rope keyframe_rope");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

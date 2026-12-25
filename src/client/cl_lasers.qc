@@ -163,7 +163,7 @@ void(float want) Laser_LoadForMap =
 	nl = nn = nt = lost = 0;
 
 	// Pass 1: the lasers, and the names they want.
-	getentitytoken(0);
+	Lump_Walk("", "env_laser env_beam");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -288,7 +288,7 @@ void(float want) Laser_LoadForMap =
 	// Pass 2: every entity carrying a wanted name.  One name may be on many.
 	if (nn > 0)
 	{
-		getentitytoken(0);
+		Lump_Walk("", "@named");
 		while ((tok = getentitytoken()) != "")
 		{
 			if (tok != "{")

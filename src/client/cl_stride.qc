@@ -304,6 +304,18 @@ float(entity e, float side, float upper, float grounded, float dt, float swing) 
 	sizefactor = e.scale;
 	if (side > 0) { weight = e.rm_touch_l; palm = e.rm_palm_l; }
 	else { weight = e.rm_touch_r; palm = e.rm_palm_r; }
+	if (weight <= 0)
+	{	// P2725: a hand on nothing feels for a wall twenty times a second, and not at all in the air
+		probe = (side > 0) ? e.rm_feel_l : e.rm_feel_r;
+		if (!grounded || (cltime >= probe && cltime < probe + 0.05))
+		{
+			if (side > 0) e.rm_touch_l = 0;
+			else e.rm_touch_r = 0;
+			return 0;
+		}
+		if (side > 0) e.rm_feel_l = cltime;
+		else e.rm_feel_r = cltime;
+	}
 	makevectors(e.angles);
 	fw = v_forward; left = -v_right;
 	shoulder = skel_get_boneabs(e.skeletonindex, upper);

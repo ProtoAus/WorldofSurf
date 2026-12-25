@@ -68,7 +68,7 @@ void() SrcDoll_Load =
 	local entity e;
 
 	SrcDoll_Reset();
-	getentitytoken(0);
+	Lump_Walk("", "prop_ragdoll prop_physics_ragdoll");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

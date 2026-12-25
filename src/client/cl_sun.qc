@@ -73,7 +73,7 @@ void() Sun_LoadForMap =
 	found = FALSE;
 	want = "";
 
-	getentitytoken(0);
+	Lump_Walk("", "env_sun");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -144,7 +144,7 @@ void() Sun_LoadForMap =
 		// A second walk for the target: it may come before or after the sun.
 		found = FALSE;
 		torg = '0 0 0';
-		getentitytoken(0);
+		Lump_Walk("", "@named");
 		while (!found && (tok = getentitytoken()) != "")
 		{
 			if (tok != "{")
@@ -323,7 +323,7 @@ void() Tint_Load =
 	local vector org, c;
 	local float k, mi, seen, animated;
 	tint_n = 0;
-	getentitytoken(0);
+	Lump_Walk("", "prop_*");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -419,7 +419,7 @@ void() Sun_MapLight =
 	havesc = havecsm = csmle = havele = FALSE;
 	csmdist = 0;
 	scdir = csmdir = ledir = sccol = skyamb = skyambhdr = lesun = lesunhdr = '0 0 0';
-	getentitytoken(0);
+	Lump_Walk("", "shadow_control light_environment env_cascade_light @io");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

@@ -218,7 +218,7 @@ void(float want) Fx_LoadForMap =
 		return;                 // counted by Sprite_LoadForMap's walk: no lump walk on a map with neither
 	names = hash_createtab(64, EV_VECTOR);
 	// Pass 1: every named entity's origin (first of each name, as BeamUpdateVars finds it).
-	getentitytoken(0);
+	Lump_Walk("", "@named");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -236,7 +236,7 @@ void(float want) Fx_LoadForMap =
 			hash_add(names, strtolower(tn), org, HASH_REPLACE | EV_VECTOR);
 	}
 	// Pass 2: the sources.
-	getentitytoken(0);
+	Lump_Walk("", "point_tesla env_beam");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

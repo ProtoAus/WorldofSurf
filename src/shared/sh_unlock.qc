@@ -91,6 +91,8 @@ float(float id) Unl_Owned =
 float() Unl_Next =
 {
 	local float i;
+	if (unl_pend == "")         // P2725: asked every frame, and almost always so
+		return 0;
 	for (i = 1; i <= UNL_MAX; i = i + 1)
 	{
 		if (!Unl_Has(unl_pend, i))

@@ -429,7 +429,7 @@ void() Fish_LoadForMap =
 	if (!vbsp_fish_seen || !cvar("vbsp_fish"))
 		return;
 	visofs = 0;
-	getentitytoken(0);
+	Lump_Walk("", "func_fish_pool");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

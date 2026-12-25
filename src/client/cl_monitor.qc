@@ -28,7 +28,7 @@ void() Monitor_LoadForMap =
 	registercvar("vbsp_monitors", "1");
 	// cameras "name\torigin\tangles\tfov"; monitors "name\ttarget\torigin"; links "monitor\tcamera"
 	cams = buf_create(); mons = buf_create(); links = buf_create();
-	getentitytoken(0);
+	Lump_Walk("", "point_camera func_monitor info_camera_link");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{") continue;

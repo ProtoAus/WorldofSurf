@@ -148,6 +148,7 @@ float qp_blood_ready[9], qp_blood_count, qp_oil_ready[5];
 .vector rm_drive; // signed ground travel; a reversal passes through zero
 .float rm_commit; // stride amplitude, not a movement speed
 .float rm_push, rm_duck, rm_step_l, rm_step_r, rm_touch_l, rm_touch_r;
+.float rm_feel_l, rm_feel_r;       // P2725: when each hand last felt for a wall
 .float rm_heading, rm_turn_from, rm_turn_span, rm_turn_time, rm_bat_stance;
 .vector rm_shuffle; // boot yaw spread about the pelvis, left and right lift (0..1)
 float rm_local_side, rm_fly_alpha;

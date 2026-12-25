@@ -332,7 +332,7 @@ void() Explode_LoadForMap =
 		precache_sound("weapons/debris1.wav");
 		precache_sound("weapons/debris2.wav");
 	}
-	getentitytoken(0);
+	Lump_Walk("", "env_explosion");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

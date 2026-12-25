@@ -414,7 +414,7 @@ void() APW_Resolve =
 	local string tok, key, nm, mdl, sorg;
 	local entity w;
 
-	getentitytoken(0);
+	Lump_Walk("", "@named");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -635,7 +635,7 @@ void() Portal_LoadForMap =
 		precache_model("models/ftesurf_portal.obj");
 	}
 
-	getentitytoken(0);				// reset to the start of the lump
+	Lump_Walk("", "func_lod func_areaportalwindow linked_portal_door");				// reset to the start of the lump
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -883,7 +883,7 @@ string() Portal_Signature =
 
 	n = nw = nl = 0;
 	first = wfirst = lfirst = "";
-	getentitytoken(0);
+	Lump_Walk("", "func_lod func_areaportalwindow linked_portal_door");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

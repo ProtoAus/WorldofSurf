@@ -276,7 +276,7 @@ float() Zone_LoadFromBsp =
 		else if (pass == 1) want = ZONE_STAGE;
 		else if (pass == 2) want = ZONE_CHECKPOINT;
 		else                want = ZONE_END;
-		getentitytoken(0);				// reset to the start of the lump
+		Lump_Walk("", "trigger_momentum_timer_*");				// reset to the start of the lump
 		while ((tok = getentitytoken()) != "")
 		{
 			if (tok != "{")

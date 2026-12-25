@@ -1132,6 +1132,18 @@ float() Gfx_Console =
 		Gfx_Reset();
 		return TRUE;
 	}
+	if (a1 == "preset")         // P2726
+	{
+		n = Gfx_PresetFrom(a2);
+		if (!n)
+		{
+			n = Gfx_PresetNow();
+			print(sprintf("gfx_menu preset: now %s. Use: gfx_menu preset low|medium|high\n", n ? Gfx_PresetName(n) : "your own mix"));
+			return TRUE;
+		}
+		print(sprintf("graphics: %s, %g settings changed\n", Gfx_PresetName(n), Gfx_Preset(n, TRUE)));
+		return TRUE;
+	}
 	if (a1 == "defaults")
 	{
 		n = 0;
@@ -1154,7 +1166,7 @@ float() Gfx_Console =
 	}
 	if (a1 != "")
 	{
-		print("gfx_menu [open | close | page|tab <n> | cycle <n> | status [n] | reset | defaults | resetpos | move|press|release|click <x> <y>]\n");
+		print("gfx_menu [open | close | page|tab <n> | cycle <n> | status [n] | preset <name> | reset | defaults | resetpos | move|press|release|click <x> <y>]\n");
 		return TRUE;
 	}
 

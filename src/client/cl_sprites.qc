@@ -1415,7 +1415,7 @@ void() Sprite_LoadOccluders =
 	  targets, lowercased between newlines; a window can follow its pane in the lump.
 	*/
 	panes = "\n";
-	getentitytoken(0);
+	Lump_Walk("", "func_areaportalwindow");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -1431,7 +1431,7 @@ void() Sprite_LoadOccluders =
 			panes = strcat(panes, strtolower(tn), "\n");
 	}
 
-	getentitytoken(0);
+	Lump_Walk("", "@brush");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -1871,7 +1871,7 @@ void() Sprite_LoadForMap =
 	Glow_ParamSet(0, 0, 0, 0);
 
 	Tpl_ClLoad(FALSE);                  // P1432: before the walk (it resets the lump tokens)
-	getentitytoken(0);
+	Lump_Walk("", "env_sprite env_sprite_oriented env_glow point_spotlight beam_spotlight env_spritetrail env_lightglow env_laser env_beam point_tesla env_explosion func_fish_pool point_worldtext env_screenoverlay env_shooter");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

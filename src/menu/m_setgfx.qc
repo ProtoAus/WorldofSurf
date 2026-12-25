@@ -360,6 +360,42 @@ void() MSet_Renderer =
 	sui_tooltip_at([x, cy], [restart, MSET_CH], "set_vid_restart", GFX_RESTART_TIP, 2);
 };
 
+/*
+  P2726: one press for the settings that move the frame rate. A first launch on graphics built into the processor starts
+  on Medium (software rendering on Low): m_main.qc asks here when the terms are first accepted, and only while every
+  graphics setting is still at its default. An install that has accepted them before is never touched.
+*/
+void() MSet_PresetRegister = { registercvar("ui_gfx_picked", "", 32); };	// archived: the preset a first launch picked
+void() MSet_PresetFirst =
+{
+	local string kind;
+	local float p;
+	if (!(cvar_type("vid_gpu_kind") & MSET_READONLY)) return;
+	kind = cvar_string("vid_gpu_kind");
+	if (kind == "integrated") p = GFX_PRESET_MEDIUM;
+	else if (kind == "software") p = GFX_PRESET_LOW;
+	else return;
+	if (Gfx_ResetAll(FALSE)) return;
+	Gfx_Preset(p, TRUE);
+	localcmd(sprintf("seta ui_gfx_picked %g\n", p));
+	print(sprintf("graphics: starting on %s, this PC's graphics are %s (Settings, Graphics, Preset)\n", Gfx_PresetName(p),
+	              kind == "integrated" ? "built into the processor" : "software only"));
+};
+void() MSet_Preset =
+{
+	local float cy, now, hit;
+	local string hint;
+	now = Gfx_PresetNow();
+	if (now && now == cvar("ui_gfx_picked")) hint = "Picked for this PC on first launch";
+	else hint = now ? "Sets the costly settings at once" : "Your own mix; a press sets them all";
+	cy = MSet_FilterRow("Preset", hint, "preset quality low medium high performance fps weak laptop integrated gfx_menu");
+	if (cy < 0) return;
+	sui_tooltip_at([0, mset_y - mset_rh - MSET_GAP], [mset_w, mset_rh], "set_gfx_preset",
+		"Sets Shadows, Anti-aliasing, Reflection AA, Prop distance, Bloom, Water and Glass. Low is the fastest. High is what a fresh install has.\nThe other settings stay as they are. gfx_menu preset low|medium|high", 2);
+	hit = MSet_Seg("set_gfx_preset", cy, "Low|Medium|High", now - 1);
+	if (hit >= 0) Gfx_Preset(hit + 1, TRUE);
+};
+
 void() MSet_Graphics =
 {
 	local float i, row, cy, hit;
@@ -367,6 +403,7 @@ void() MSet_Graphics =
 
 	Gfx_DLSSMigrate();
 	MSet_Renderer();
+	MSet_Preset();
 	// P2440 added both MENU latewarp_option and real water checks. Earlier
 	// MENU engines answer checkextension by name alone, even on Vulkan.
 	ui_gfx_waterbudget = ui_gfx_waterscreen = FALSE;

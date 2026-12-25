@@ -428,6 +428,7 @@ void(float id, float ticks) Trail_Save =
 		if (stof(bufstr_get(raw, last)) <= t)
 			break;
 	buf_writefile(f, raw, 0, last + 1);
+	Save_Pack(f);
 	fclose(f);
 	// A press's snapshot (Trail_RewindPrefix) is a copy of the live line: marked while its last row is still there.
 	if (raw == tr_raw || (last >= 0 && last < tr_rawn && tick == tr_tick && !strcmp(bufstr_get(raw, last), bufstr_get(tr_raw, last))))

@@ -2926,7 +2926,7 @@ void() Trig_LoadForMap =
 	tg_svmv_n = 0;                  // P2300
 
 	Tpl_ClLoad(TRUE);               // P1425: before this walk (it resets the lump tokens)
-	getentitytoken(0);
+	Lump_Walk("", "trigger_* filter_* func_conveyor info_player_counterterrorist info_player_terrorist @named @io");
 	opened = FALSE;
 	while ((tok = getentitytoken()) != "")
 	{

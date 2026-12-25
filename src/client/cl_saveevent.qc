@@ -76,3 +76,12 @@ float() SaveEvent_Slop = { return sl_event_slop; };
 float() SaveEvent_Ticks = { return sl_event_ticks; };
 float() SaveEvent_Tag = { return sl_event_tag; };
 vector() SaveEvent_Origin = { return sl_event_origin; };
+
+// P2727: before the fclose of a save's line or camera file: the engine keeps it gzipped, packed on another thread, and
+// unpacks it for fopen (FILE_READ) and buf_loadfile, so every reader here gets the same lines. A small file stays as it is.
+float(float fh) file_pack = #0:file_pack;
+void(float fh) Save_Pack =
+{
+	if (checkbuiltin(file_pack))
+		file_pack(fh);
+};

@@ -419,7 +419,7 @@ void() Fog_LoadFromWorld =
 	vbsp_fog_skyhave  = FALSE;
 	best = world;
 
-	getentitytoken(0);
+	Lump_Walk("", "sky_camera env_fog_controller");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

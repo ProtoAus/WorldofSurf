@@ -22,7 +22,7 @@ void() Trk_ClLoad =
 	if (trk_clmap)
 		strunzone(trk_clmap);
 	trk_clmap = strzone(serverkey("map"));
-	getentitytoken(0);
+	Lump_Walk("", "path_track");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

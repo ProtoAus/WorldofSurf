@@ -21,6 +21,28 @@
 
 ## next
 
+### P2727 Smaller save files
+- Saves made during a run take about a quarter of the space. An older version of the game can load such a save, but without the run's line and replay camera from before it.
+- Your old saves stay as they are. To shrink them too, type saves_compact in the console and play on; it says when it is done.
+
+### P2726 Graphics presets: Low, Medium, High
+- Settings, Graphics has a Preset row: one press sets shadows, anti-aliasing, reflections, prop distance, bloom, water and glass. On bhop_canals Medium gives about 65% more fps than High at 1080p, and twice as much at 4K.
+- High is what you have now if you never changed a setting. Anti-aliasing stays as it is while DLSS or FSR 3 or 4 is on.
+- New installs on a PC without a graphics card start on Medium, or on Low if there is no graphics chip at all. Your own settings are not changed.
+
+### P2725 A bit more fps when little happens
+- The player list, unlock cards, hands and trails do less work in frames where nothing changes: about 9% more fps standing on bhop_canals.
+
+### P2724 Far more fps while moving on maps full of props
+- On bhop_canals fps used to halve as soon as you held a movement key. It went from 308 to 532 there; other maps with many props gain too.
+
+### P2723 No crash when you restart video during a map change
+- vid_restart, or changing a video setting, while the next map was loading could crash or freeze the game.
+
+### P2718 Maps load faster, and no freeze after they appear
+- Loading uses more of your processor's cores. surf_nyx went from 7.2 to 2.5 seconds, surf_starlight from 17.2 to 9.3, bhop_canals from 14.2 to 8.4, surf_kitsune2 from 5.0 to 3.7.
+- The game no longer freezes for up to two seconds just after a map appears.
+
 ### P2717 Ramp wear: more fps, and no more marks hanging in the sky
 - Marks on ramps you can't see from where you are no longer show up in the sky.
 - Ramp wear costs almost nothing now. On surf_nyx it could take half of your fps: 310 became 840 in one spot.

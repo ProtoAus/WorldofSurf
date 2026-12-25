@@ -208,6 +208,11 @@ void(float id) PTrail_DrawOne =
 	if (now - fabs(ptr_pts[(id * PT_RING + h) * 4 + 3]) >= life && now - ptr_meta[m + PM_FED] > 0.1)
 		return;                         // all faded, and the body is gone
 	rgb = [ptr_meta[m + PM_R], ptr_meta[m + PM_R + 1], ptr_meta[m + PM_R + 2]];
+	// P2725: points faded out for good leave the ring's count, so a body standing still does not read them every frame
+	for (; n > 1; n = n - 1)
+		if (now - fabs(ptr_pts[(id * PT_RING + (h - n + 1 + PT_RING) % PT_RING) * 4 + 3]) < life)
+			break;
+	ptr_meta[m + PM_N] = n;
 	open = FALSE;
 	p = '0 0 0';
 	for (k = n - 1; k >= 0; k = k - 1)
@@ -256,7 +261,8 @@ void() PTrail_DrawAll =
 	if (!ptr_made)
 		PTrail_Shader();
 	for (id = 0; id < PT_SLOTS; id = id + 1)
-		PTrail_DrawOne(id);
+		if (ptr_meta[id * PT_META + PM_N] >= 1)
+			PTrail_DrawOne(id);
 };
 
 float(string cmd) PTrail_ConsoleCommand =

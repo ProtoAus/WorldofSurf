@@ -85,7 +85,7 @@ void() Wt_LoadForMap =
 	wt_n = vbsp_wt_n = vbsp_wt_skip = 0;
 	if (!vbsp_wt_seen)
 		return;
-	getentitytoken(0);
+	Lump_Walk("", "point_worldtext");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

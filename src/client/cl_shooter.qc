@@ -188,7 +188,7 @@ void() Sh_LoadForMap =
 	sh_n = vbsp_sh_n = vbsp_sh_skip = vbsp_sh_shots = sh_busy = gib_live = gib_cur = 0;
 	if (!vbsp_sh_seen_n)
 		return;
-	getentitytoken(0);
+	Lump_Walk("", "env_shooter");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

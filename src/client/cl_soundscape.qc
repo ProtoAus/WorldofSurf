@@ -577,7 +577,7 @@ void() Snds_LoadEntities =
 	proxies = buf_create();         // proxy: "origin\tradius\tmain"
 	trigs = buf_create();           // trigger_soundscape: "model\ttriggerable\torigin"
 	tgnames = buf_create();         // env_soundscape_triggerable: "row\ttargetname"
-	getentitytoken(0);				// reset to the start of the lump
+	Lump_Walk("", "env_soundscape env_soundscape_proxy env_soundscape_triggerable trigger_soundscape");				// reset to the start of the lump
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")

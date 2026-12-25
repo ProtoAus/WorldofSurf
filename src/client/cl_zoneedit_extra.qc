@@ -1528,7 +1528,7 @@ void() ZoneEdit_TeleDests =
 	ze_tdn = 0;
 	ze_sdest_t = 0;                 // the cached answers index the old list
 	opened = FALSE;
-	getentitytoken(0);
+	Lump_Walk("", "info_teleport_destination");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{") continue;

@@ -936,6 +936,8 @@ float(string path) ui_file_exists =
 // (FS_TERMS_LINES was here until Patch 647.)
 
 float ms_consent;       // the FS_TERMS_VERSION on disk; 0 = none
+void() MSet_PresetRegister;     // P2726: m_setgfx.qc
+void() MSet_PresetFirst;
 
 /*
   Read the accepted version.  Returns 0 for "no record", which is also what a
@@ -1026,6 +1028,8 @@ float(float tier) ui_consent_write =
 		return FALSE;
 	}
 
+	if (!ms_consent)
+		MSet_PresetFirst();        // P2726: a first launch
 	ms_consent = tier;
 	ms_bgfor = -2;                 // re-evaluate online image permission
 
@@ -8976,6 +8980,7 @@ void() m_init =
 		print("Tool brushes: hidden again (Shown in Graphics lasts one session)\n");
 	}
 	Gfx_DLSSMigrate();                        // P2710
+	MSet_PresetRegister();                    // P2726
 	GA_RegisterLevel();                       // Available in Audio before joining a map.
 	Pad_Register();
 	registercvar("ls_wireangle", "0", 32);     // P1453: loading-screen map models, degrees above side on

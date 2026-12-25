@@ -2099,7 +2099,7 @@ void(string mname) Emit_Exposure =
 	got = motes = FALSE;
 	at = -1;
 	v = 0;
-	getentitytoken(0);
+	Lump_Walk("", "func_dustmotes @io");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -3333,7 +3333,7 @@ void() Emit_DropFires =
 	}
 
 	n = 0;
-	getentitytoken(0);
+	Lump_Walk("", "@brush");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
@@ -4016,7 +4016,7 @@ void() Emit_LoadForMap =
 	tple_n = tple_over = tple_skip = 0;
 	em_tplchild = pchild;
 	Tpl_ClLoad(FALSE);                  // walks the lump itself: before this walk starts
-	getentitytoken(0);
+	Lump_Walk("", "func_dustmotes func_dustcloud env_embers env_bubbles env_fire env_spark func_smokevolume env_smokestack info_particle_system func_precipitation env_steam env_steamjet");
 	while ((tok = getentitytoken()) != "")
 	{
 		if (tok != "{")
