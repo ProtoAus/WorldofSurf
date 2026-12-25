@@ -367,7 +367,7 @@ void() PutClientInServer =
 // client's replay can start one packet back, so the name alone does not say which commands it was judged on. A
 // change found as a command begins was made after the one before it.
 .string run_tnstat, run_tnseen;
-.float  run_tncmd, run_tnprev, run_tnnum;
+.float  run_tncmd, run_tnprev;
 void(entity p) SV_NameStat =
 {
 	if (p.run_tnstat != "")
@@ -392,7 +392,7 @@ void(entity p) SV_NameStatReset =
 {
 	if (p.run_tnstat != "") strunzone(p.run_tnstat);
 	p.run_tnstat = "";
-	p.run_tncmd = p.run_tnprev = p.run_tnnum = 0;     // a new connection counts its commands from the start
+	p.run_tncmd = p.run_tnprev = 0;     // a new connection counts its commands from the start
 };
 
 void() ClientConnect =
@@ -901,8 +901,7 @@ void() PlayerPreThink =
 	SV_NameStat(self);
 	self.run_tnprev = self.run_tncmd;
 	if (input_cmd_kind)
-		self.run_tnnum = input_cmd_sequence_hi * 65536 + input_cmd_sequence_lo;
-	self.run_tncmd = self.run_tnnum + !input_cmd_kind;     // one the time budget shortened has no number: the next
+		self.run_tncmd = input_cmd_sequence_hi * 65536 + input_cmd_sequence_lo;
 	SV_TsPre(self);                     // P2462
 	self.sb_premt = self.run_movetick;  // P2305: before this piece's move, so a barrier knows if it ran a tick
 	SV_TickInputStat(self);     // P2280

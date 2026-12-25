@@ -296,7 +296,7 @@ var float tg_route_wseq = -1;  // P2299: the command a warp op was applied at (c
 // P2299: the newest replayed rename, the name before it (zoned) and its command (0 none): held over a seed that
 // still shows the old name, as P1563's latch held *tn -- a changed stat is resent only once its loss is noticed.
 string tg_rl_name, tg_rl_pre;
-float  tg_rl_seq, tg_rl_chain;
+float  tg_rl_seq, tg_rl_chain, tg_rl_end;       // P2707: tg_rl_end, given by an exit
 float  tg_route_wblind;        // P2299: the warp op at tg_route_wseq went blind (the body did not move here)
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
@@ -1317,6 +1317,7 @@ void(float i, float ev, float seq) TG_IOFireEv =
 				// name: their OnEndTouch rename never stands, whenever this mirror's grace fires it.
 				if (ev == EV_END && tg_ent[i].tg_rnwarp)
 					continue;
+				tg_rl_end = (ev == EV_END);
 				if (tg_rl_seq != seq || strcasecmp(tg_rl_name, io_tnv[o]))
 				{
 					rlpre = (tg_route_name == "") ? "" : strzone(tg_route_name);   // before: it can be tg_rl_name
@@ -2242,7 +2243,7 @@ void(float seq) TG_ChainStart =
 				tg_rl_seq = 0;      // that chain replayed its command and did not fire it
 			else if (tg_rl_seq < seq)
 			{
-				if (tg_route_at > tg_rl_seq || !strcasecmp(tg_route_seed, tg_rl_name))
+				if (tg_route_at > tg_rl_seq - !tg_rl_end || !strcasecmp(tg_route_seed, tg_rl_name))
 					tg_rl_seq = 0;  // the stat has it (P2707: or was sent past it)
 				else if (seq - tg_rl_seq <= tg_chainspan + 8)
 				if (!strcasecmp(tg_route_seed, tg_rl_pre))
@@ -2482,7 +2483,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	if (seq > tg_route_at)
 	{	// P2707: before the warp below, which can be this command's. A name given by an exit on the stat's own command
 		// comes a packet later (the lobby runs a command's exits as the next begins): this replay's own stands till then.
-		if (tg_rl_seq != tg_route_at || tg_rl_chain != tg_chainid || strcasecmp(tg_route_seed, tg_rl_pre))
+		if (!tg_rl_end || tg_rl_seq != tg_route_at || tg_rl_chain != tg_chainid || strcasecmp(tg_route_seed, tg_rl_pre))
 			tg_route_name = tg_route_seed;
 		tg_route_unk = FALSE;
 		tg_route_pend = FALSE;
