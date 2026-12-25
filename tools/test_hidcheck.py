@@ -330,6 +330,39 @@ def case_clean():
           "clean run: deg_per_count is sensitivity*m_yaw = 0.0066")
 
 
+def scope_journal(announce=True, applied=0.444444448, value="0.444444448"):
+    """P2712: a scope slows the mouse for 20 frames; the engine writes the scale's changes as 'c' records."""
+    j = Journal()
+    yaw = 0.0
+    for i in range(60):
+        dx = (i % 7) - 3
+        zoomed = 20 <= i < 40
+        if announce and i == 20:
+            j.cvarchange("sensitivityscale", value)
+        if announce and i == 40:
+            j.cvarchange("sensitivityscale", "1")
+        j.frame(3000 + i)
+        if dx:
+            j.mouse(dx, 0)
+        yaw += j.k * (applied if zoomed else 1.0) * dx
+        j.view(dx, 0, 10.0, yaw)
+    return run(j.end())
+
+
+def case_scope_sensitivity():
+    r = scope_journal()
+    check(r.ok, "scope: a recorded sensitivity scale is followed (%s)" % (r.faults[:1] or "none"))
+    r = scope_journal(announce=False)
+    check(not r.ok and has_fault(r, "IDENTITY"), "scope: an unrecorded scale is still a fault")
+    r = scope_journal(applied=1.0)
+    check(not r.ok and has_fault(r, "IDENTITY"), "scope: a recorded scale the turns ignore is a fault")
+    r = scope_journal(applied=0.6)
+    check(not r.ok and has_fault(r, "IDENTITY"), "scope: turns at another scale than the recorded one are a fault")
+    for bad in ("nan", "inf", "half", "0", "-0.4", "9", "'\u00e9"):
+        check(has_fault(scope_journal(value=bad), "not a scale the game sets"),
+              "scope: sensitivityscale %s is a fault" % bad)
+
+
 def case_latewarp_record_is_a_note():
     """Patch 1938: 'lw <dt> <mode> <max> <positional>' declares the r_latewarp in force.  NOTE ONLY: a journal with and
     without it gives the same verdict, and a mutated delta is still a fault with it present."""
@@ -4177,7 +4210,7 @@ def case_synthetic_keyboard():
 
 def main():
     print("test_hidcheck.py -- the Patch 293 yaw identity\n")
-    for fn in (case_clean, case_latewarp_record_is_a_note, case_mutated_delta, case_subtle_mutation,
+    for fn in (case_clean, case_scope_sensitivity, case_latewarp_record_is_a_note, case_mutated_delta, case_subtle_mutation,
                case_strafe_not_governed, case_ghost_turn, case_wrap,
                case_filter_skips, case_pre293, case_stripped_header,
                case_pre305_downgrade, case_rejected_reports,

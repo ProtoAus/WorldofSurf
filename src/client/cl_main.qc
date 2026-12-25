@@ -2598,6 +2598,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	if (worldonly || jargonview || hud_external_view)
 	{
 		WP_OverviewFrame();         // discard hidden bursts, recoil and inspect events.
+		WP_ScopeSens(FALSE);
 		if (qp_livecamera_dist) PG_FXFrame(); // still submit world-space weapon effects
 	}
 	else

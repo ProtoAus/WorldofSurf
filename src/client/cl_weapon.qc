@@ -1007,8 +1007,23 @@ float() WP_IsScoped =
 		eligible && !rec_gh_on && !rec_wt_on && !rw_on);
 };
 
+// P2712: the mouse slows through your own scope as in CS:S. Only on an engine with zoom_sensitivity_ratio: an older one
+// does not write the change to the mouse journal, and the run's check would call the turns wrong.
+float wp_sensscale;
+void(float shown) WP_ScopeSens =
+{
+	local float s;
+	s = 1;
+	if (shown && !VM_IsMirroring()) if (WP_IsScoped()) if (cvar_description("zoom_sensitivity_ratio") != "")
+		s = ((wp_zoom == 1) ? 40 : 15) / 90 * bound(0.05, cvar("zoom_sensitivity_ratio"), 5);
+	if (s == wp_sensscale || (s == 1 && !wp_sensscale)) return;
+	wp_sensscale = s;
+	setsensitivityscaler(s);
+};
+
 void() WP_ScopeView =
 {
+	WP_ScopeSens(TRUE);
 	if (!WP_IsScoped()) return;
 	setproperty(VF_AFOV, (wp_zoom == 1) ? 40 : 15);
 	setproperty(VF_DRAWCROSSHAIR, FALSE);

@@ -456,7 +456,8 @@ VF_FREE     = 4     # the cursor was free (menu/console); counts reached neither
 # leftisright (r_xflip, alias r_mirrorworld) negates yaw downstream of the 'v'
 # tap; the engine's own gate carries the same term (in_generic.c, the r_xflip
 # factor in IN_Journal_CheckIdentity's pred).
-IDENTITY_CVARS = ("sensitivity", "m_yaw", "m_pitch", "m_filter", "m_accel", "leftisright")
+# P2712: sensitivityscale is no cvar; the engine writes its changes (a scope) as a 'c' under the header's name.
+IDENTITY_CVARS = ("sensitivity", "sensitivityscale", "m_yaw", "m_pitch", "m_filter", "m_accel", "leftisright")
 
 # P2390: the keyboard turn's rates (engine in_jrn_inputcvars) and the 'kt'/'kb' fields (engine input.h KTURN_*).
 TURN_CVARS = ("cl_yawspeed", "cl_yawspeed2", "cl_pitchspeed", "cl_anglespeedkey", "ruleset_allow_frj")
@@ -534,6 +535,14 @@ def _q_atoi_or(s, dflt):
         return q_atoi(s)
     except (ValueError, TypeError):
         return dflt
+
+
+def _scope_scale(s):
+    """P2712: whether the game can have set this sensitivityscale (15/90 * .05 to 40/90 * 5, or 1)."""
+    try:
+        return 0 < q_atof(s) <= 4
+    except ValueError:
+        return False
 
 
 def q_atoi(s):
@@ -1706,6 +1715,8 @@ def _check_hid(r, path, verbose, *, data, angle_authority):
                     unavailable.append(nm)
                 idover = dict(idover, **{nm: None})
                 continue
+            if nm == "sensitivityscale" and not _scope_scale(val):
+                r.fault("line %d: sensitivityscale %s is not a scale the game sets" % (lineno + 1, val[:32]))
             if nm in IDENTITY_CVARS:
                 idover = dict(idover, **{nm: val})    # new dict: earlier views keep theirs
         elif kind == "g":
@@ -4275,7 +4286,7 @@ def check_identity(r, head, views, controller=False, unavailable=False,
                 if mf is None or ma is None or mf or ma:
                     cache[id(ov)] = (None, None, True)
                 else:
-                    s_ = model_float(num("sensitivity") * model_float(scale))
+                    s_ = model_float(num("sensitivity") * num("sensitivityscale"))
                     mp = num("m_pitch")
                     # .ival uses Q_atoi, not Python float-string semantics.
                     lir = ov["leftisright"] if "leftisright" in ov else head.get("leftisright", "0")
