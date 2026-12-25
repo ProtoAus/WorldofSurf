@@ -21,9 +21,10 @@
 
 ## next
 
-### P2716 Trick Surf: ground strafe to 405
+### P2716 Trick Surf: ground strafe to 405, booster pads that boost
 - Trick Surf maps now have trick.surf's acceleration, 10 on the ground and 1000 in the air. A ground strafe tops out at 405 instead of 290.
 - You have to turn faster for it: about 294 degrees a second. If you turn with a key, set cl_yawspeed to 294.
+- Wedge pads boost again: run up one and off it without jumping and you keep your speed and fly up. They used to take up to half of it.
 - Pulling back in the air now stops you at once, at any speed. Other surf maps are unchanged.
 
 ## 0.2.13 2026-12-25

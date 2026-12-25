@@ -3,6 +3,7 @@
 ## P2716 — Trick Surf acceleration (measured in the server's mover, not played)
 
 - Any Trick Surf map: does a ground strafe reach about 405, and does the air feel like trick.surf's? With turn keys, `cl_yawspeed2 294` and +left2 / +right2.
+- Run up a booster wedge and off it without jumping (needs the new engine): does it throw you as on trick.surf? Holding jump there should feel as before.
 
 ## P2705 — ball player model (tested here on hidden screens, both renderers)
 
