@@ -1,4 +1,10 @@
 # The engine build this QuakeC requires.
+# P2712: the Scout's scope slows the mouse; zoom_sensitivity_ratio (client engine and QC; the QC leaves the mouse alone on an engine without the cvar; no protocol or qcbuild change).
+# P2711: WOS-Launcher 0.1.12's DLSS page (launcher only).
+# P2710: vk_dlss is 0 or 1 and draws at r_renderscale (client engine; menu and client QC show the old modes on older engines; no protocol or qcbuild change).
+# P2709: no hands in the Scout's scope (client QC only; no engine pin, protocol or qcbuild change).
+# P2708: Battle, Bomb and Trick Surf placements are expected by the prediction report (client QC only; no engine pin, protocol or qcbuild change).
+# P2707: STAT_FS_ROUTENAME carries the command the name changed on, serverinfo fs_routename 2 (server and client QC; each works with the older other; no engine pin or qcbuild change).
 # P2706: the 0.2.11 engine: P2695 to P2703 on P2694 (client engine; no protocol or qcbuild change).
 # P2705: cl_ragdoll_player 3, the ball player model with a velocity arrow (client and menu QC only; no engine pin, protocol or qcbuild change).
 # P2704: the portal gun's crosshair waits for Portal's files (client QC only; no engine pin, protocol or qcbuild change).

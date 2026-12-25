@@ -21,6 +21,27 @@
 
 ## next
 
+### P2712 The Scout's scope slows your mouse
+- Your mouse turns slower through the Scout's scope, as in Counter-Strike: just under half speed at the first zoom and a sixth at the second. Before, zooming in only changed the picture.
+- Settings, General, Scope sensitivity (zoom_sensitivity_ratio) makes it faster or slower. 1 is Counter-Strike's own setting. 2.25 turns as fast as before at the first zoom.
+
+### P2711 A clearer DLSS page in the launcher
+- WOS-Launcher, Play screen, D: the page now only downloads NVIDIA DLSS, says what it is, and tells you where to turn it on in the game. The Quality, DLAA and OpenGL choices are gone, as the game's settings do all of that.
+
+### P2710 NVIDIA DLSS uses your Render scale
+- Settings, Graphics: NVIDIA DLSS is now just Off or On. Render scale sets the resolution it works from. 0.67x was Quality, 0.5x was Performance, and 1x only smooths edges (DLAA). Your old choice is moved over once.
+- Turning DLSS on switches Anti-aliasing off, which DLSS needs. Turning it off puts it back.
+- Changing Render scale at 1x or below no longer freezes the game while every material reloads.
+
+### P2709 No hands in the scope
+- Your hands no longer show through the Scout's scope.
+
+### P2708 Fewer false prediction reports
+- Battle Surf, Bomb Surf and Trick Surf no longer ask you to send a prediction report when the game itself moved you.
+
+### P2707 Boost pads at high ping
+- Some boost pads only work for players who came through a certain part of the map. They no longer pull you back at high ping. surf_tendies and surf_trick_xmasjungle_b16_v4 had this.
+
 ## 0.2.11 2026-12-25
 
 ### P2705 A ball that shows where you are going
