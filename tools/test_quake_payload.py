@@ -14,14 +14,18 @@ GAME = {
     *(f"ftesurf/models/wos_quake/{name}.md5" for name in ("avatar", "crash", "gun", "axe", "rl_v_rock2", "rl_missile")),
     *(f"ftesurf/scripts/wos_quake/{name}.doll" for name in ("player", "gun", "axe")),
 }
-NOTICE = "notices/box3d.txt"
+# Libraries built into the engine whose licence must ship beside it, by the text's SHA-256
+NOTICES = {
+    "notices/box3d.txt": "da5e31a26bf3cfd5ba5c96d6823e480128c81e76c107ef9d3ee5d94789184b90",
+    "notices/fsr3.txt": "82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a",
+}
 RELEASE = (ROOT / "src/release/release.ps1").read_text(encoding="utf-8-sig")
 
 
 class QuakePayloadTest(unittest.TestCase):
     def test_existing_paths_only(self):
         required = set(shipguard.ps_strings(shipguard.ps_array(RELEASE, "QuakePayload")))
-        self.assertEqual(required, GAME | {NOTICE})
+        self.assertEqual(required, GAME | set(NOTICES))
         for path in required:
             self.assertTrue(updatefeed.managed(path), path)
         for path in ("fteplug_box3d_amd64.so", "fteplug_box3d_x64.dll", "ftesurf/progs/wos_quake/player.md5mesh"):
@@ -39,10 +43,8 @@ class QuakePayloadTest(unittest.TestCase):
             ))
         for path in GAME:
             self.assertTrue((ROOT / path).is_file(), path)
-        self.assertEqual(
-            hashlib.sha256((ROOT / "src/release" / NOTICE).read_bytes()).hexdigest(),
-            "da5e31a26bf3cfd5ba5c96d6823e480128c81e76c107ef9d3ee5d94789184b90",
-        )
+        for notice, digest in NOTICES.items():
+            self.assertEqual(hashlib.sha256((ROOT / "src/release" / notice).read_bytes()).hexdigest(), digest, notice)
 
 
 if __name__ == "__main__":

@@ -619,7 +619,7 @@ def main():
     print("ship set: %d files over %d globbed directories" % (len(files), len(globs)))
     if a.release_policy:
         import updatefeed
-        generated = {"INSTALL.txt", "VERSION.txt", "SOURCE.txt", "THIRD-PARTY.txt", "notices/bootstrap.txt", "notices/box3d.txt"}
+        generated = {"INSTALL.txt", "VERSION.txt", "SOURCE.txt", "THIRD-PARTY.txt", "notices/bootstrap.txt", "notices/box3d.txt", "notices/fsr3.txt"}
         # The resolver lowercases engine asset names. Policy is intentionally
         # case-sensitive, so use the authored explicit root/game spellings.
         declared = set()

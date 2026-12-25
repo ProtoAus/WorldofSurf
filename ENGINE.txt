@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2706: the 0.2.11 engine: P2695 to P2703 on P2694 (client engine; no protocol or qcbuild change).
 # P2705: cl_ragdoll_player 3, the ball player model with a velocity arrow (client and menu QC only; no engine pin, protocol or qcbuild change).
 # P2704: the portal gun's crosshair waits for Portal's files (client QC only; no engine pin, protocol or qcbuild change).
 # P2703: sys_fsr4_install (menu only) downloads AMD's FSR 4 DLLs, checksums in the engine (client engine; the menu works on older engines; no protocol or qcbuild change).
@@ -1290,7 +1291,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   e6d545a44c194078144d6e34d548eeed16282b74
+commit   2a20f77c9f92207953a399dc6c31d568d408e039
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1302,8 +1303,8 @@ commit   e6d545a44c194078144d6e34d548eeed16282b74
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2700
-patch    2705
+tag      patch-2706
+patch    2706
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

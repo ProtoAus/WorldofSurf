@@ -263,6 +263,7 @@ $QuakePayload = @(
     'ftesurf/scripts/wos_quake/gun.doll'
     'ftesurf/scripts/wos_quake/axe.doll'
     'notices/box3d.txt'
+    'notices/fsr3.txt'
 )
 $ShipGameFiles = @(
     # P2367: original Ragdoll Man. The model globs don't descend into subdirectories.
@@ -1334,6 +1335,8 @@ Native $PythonExe $noticeArgs 'bootstrap notices' | Out-Null
 $bootstrap.provenance['notices_sha256'] = (Get-FileHash -LiteralPath (Join-Path $StageDir 'notices/bootstrap.txt') -Algorithm SHA256).Hash
 # Box3D is statically linked into both release clients. The Linux stage copies notices/ below.
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'notices/box3d.txt') -Destination (Join-Path $StageDir 'notices/box3d.txt')
+# P2706: so is AMD FSR 3.1 (P2697, engine/vk/fsr3/LICENSE.txt); MIT asks for its text beside the binary.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'notices/fsr3.txt') -Destination (Join-Path $StageDir 'notices/fsr3.txt')
 
 # Gate 3 hashed the three binaries before they were copied.  A deploy in between (another
 # session's, on a shared machine) would ship a file nothing compared, under the old hash.
