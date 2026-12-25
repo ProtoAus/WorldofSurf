@@ -113,78 +113,11 @@ float() Gfx_UpscaleRuns =
 // NVIDIA's own scales (Quality and so on).
 float() Gfx_DLSSScaled = { return strstrofs(cvar_description("vk_dlss"), "r_renderscale") >= 0; };
 
-// Whether its files are there and this renderer can run it.
-float(float row) Gfx_DLSSCan =
-{
-	local string s;
-	if (Milk_Supported()) return FALSE;
-	s = cvar_string((row == 51) ? "vk_dlss_status" : "vk_dlss_nr_status");
-	return s == "Ready" || s == "Active" || s == "Turn off MSAA" || s == "Needs a render scale of 1 or less";
-};
-
-// DLSS needs multisampling off: turning it on in a menu does that, and turning it off puts the level back.
-// vk_dlss_msaa is that level, below 0 while OpenGL has it back and DLSS is still on for Vulkan.
-void(float row, float on) Gfx_DLSSMsaa =
-{
-	local float ms, keep, rest;
-	if (row != 51 && row != 53) return;
-	registercvar("vk_dlss_msaa", "0", 32);
-	if (row == 51) if (Gfx_DLSSScaled())
-	{
-		registercvar("vk_dlss_rev", "0", 32);
-		cvar_set("vk_dlss_rev", "2710");        // a choice made on this row is no old mode
-	}
-	ms = cvar("vid_multisample");
-	keep = cvar("vk_dlss_msaa");
-	rest = cvar((row == 51) ? "vk_dlss_nr" : "vk_dlss");
-	if (on)
-	{
-		if (!rest) if (!cvar((row == 51) ? "vk_dlss" : "vk_dlss_nr"))
-			cvar_set("vk_dlss_msaa", "0");      // left by a reset, which passes this by
-		if (ms <= 1 || !Gfx_DLSSCan(row)) return;
-		cvar_set("vk_dlss_msaa", ftos(ms));
-		cvar_set("vid_multisample", "0");
-	}
-	else if (!rest && keep)
-	{
-		if (keep > 1 && ms <= 1 && (Milk_Supported() || cvar("r_upscale") < 3))    // FSR 3.1 and 4 need it off too
-			cvar_set("vid_multisample", ftos(keep));
-		cvar_set("vk_dlss_msaa", "0");
-	}
-};
-
-void() Gfx_DLSSMsaaSync =
-{
-	local float ms, keep;
-	keep = cvar("vk_dlss_msaa");
-	if (!keep) return;
-	ms = cvar("vid_multisample");
-	if (!cvar("vk_dlss") && !cvar("vk_dlss_nr"))
-		cvar_set("vk_dlss_msaa", "0");
-	else if (Milk_Supported())
-	{
-		if (keep < 0) return;
-		if (ms <= 1) cvar_set("vid_multisample", ftos(keep));
-		cvar_set("vk_dlss_msaa", ftos(-keep));
-	}
-	else if (keep < 0)
-	{
-		if (ms != -keep)
-			cvar_set("vk_dlss_msaa", "0");      // changed by hand since
-		else if (Gfx_DLSSCan(cvar("vk_dlss") ? 51 : 53))
-		{
-			cvar_set("vid_multisample", "0");
-			cvar_set("vk_dlss_msaa", ftos(-keep));
-		}
-	}
-};
-
 // The old modes as a scale, once, when DLSS can run: vk_dlss 2 to 5 by themselves, 1 (Quality) by vk_dlss_rev.
 void() Gfx_DLSSMigrate =
 {
 	local float v;
 	local string s;
-	Gfx_DLSSMsaaSync();
 	if (Milk_Supported() || !Gfx_DLSSScaled()) return;
 	v = floor(cvar("vk_dlss"));
 	registercvar("vk_dlss_rev", "0", 32);       // archived
@@ -192,12 +125,24 @@ void() Gfx_DLSSMigrate =
 	if (v >= 1)
 	{
 		s = cvar_string("vk_dlss_status");
-		if (s != "Ready" && s != "Active") return;      // its files are away or MSAA is on: asked again then
-		s = (v == 1) ? "0.67" : (v == 2) ? "1" : (v == 3) ? "0.59" : (v == 4) ? "0.5" : "0.33";
+		if (s != "Ready" && s != "Active") return;      // its files are away: asked again then
 		cvar_set("vk_dlss", "1");
-		cvar_set("r_renderscale", s);
-		print(sprintf("DLSS: render scale sets its resolution now, yours is %sx (r_renderscale)\n", s));
+		if (cvar("vid_multisample") <= 1)       // else anti-aliasing had stopped it, and the scale was the player's
+		{
+			s = (v == 1) ? "0.67" : (v == 2) ? "1" : (v == 3) ? "0.59" : (v == 4) ? "0.5" : "0.33";
+			cvar_set("r_renderscale", s);
+			print(sprintf("DLSS: render scale sets its resolution now, yours is %sx (r_renderscale)\n", s));
+		}
 	}
+	cvar_set("vk_dlss_rev", "2710");
+};
+
+// A choice made on the menu's row is no old mode.
+void(float row) Gfx_DLSSPicked =
+{
+	if (row != 51) return;
+	if (!Gfx_DLSSScaled()) return;
+	registercvar("vk_dlss_rev", "0", 32);
 	cvar_set("vk_dlss_rev", "2710");
 };
 

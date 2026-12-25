@@ -30,7 +30,7 @@
 
 ### P2710 NVIDIA DLSS uses your Render scale
 - Settings, Graphics: NVIDIA DLSS is now just Off or On. Render scale sets the resolution it works from. 0.67x was Quality, 0.5x was Performance, and 1x only smooths edges (DLAA). Your old choice is moved over once.
-- Turning DLSS on switches Anti-aliasing off, which DLSS needs. Turning it off puts it back.
+- DLSS no longer waits for you to turn Anti-aliasing off. It does its own, and yours is back when DLSS is off or on OpenGL.
 - Changing Render scale at 1x or below no longer freezes the game while every material reloads.
 
 ### P2709 No hands in the scope

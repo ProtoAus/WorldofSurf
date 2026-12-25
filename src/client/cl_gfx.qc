@@ -412,7 +412,7 @@ void(float row, float i) Gfx_SetIndex =
 		else if (row <= 45 && checkbuiltin(latewarp_set)) latewarp_set(row == 45, stof(v));
 		return;
 	}
-	Gfx_DLSSMsaa(row, stof(v));
+	Gfx_DLSSPicked(row);
 	localcmd(sprintf("seta %s %s\n", Gfx_Cvar(row), v));
 };
 
