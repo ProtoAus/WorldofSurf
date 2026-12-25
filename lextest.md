@@ -35,7 +35,7 @@
 
 ## P2715 — Back in the air on a controller (measured here with a simulated pad)
 
-- Settings, Controller, Back in the air at 0%, 50% and 100%: which feels right for surfing with one stick? It ships at 100%. At 0% the stick cannot brake in the air at all, which bhop landings may miss.
+- Settings, Controller, Back in the air starts at 25% (Lex, 25 Dec: "lower it standard"): does surfing with one stick still brake by accident, and does pulling straight back still stop you when you want it? At 0% the stick cannot brake in the air at all.
 
 ## P2713 — Steam Deck, third round (needs a Deck; tested here with simulated pads and gamescope, without Steam itself)
 

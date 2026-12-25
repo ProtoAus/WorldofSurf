@@ -54,8 +54,9 @@ float(float evtype, float scan) PadCur_Key =
 };
 
 // P2715: in the air a sideways push that dips a little is also a pull back, which turns the wish and brakes. pad_airback
-// keeps that share of the back. The left stick's only: a held +back key stays whole, and so does the stick on the
-// ground, on a ladder, swimming and in noclip.
+// keeps that share of the back: at 0.25 a 20 degree dip acts as 5, and straight back still brakes as at 1 with surf's
+// air acceleration; at 0 it does not brake. The left stick's only: a held +back key stays whole, and so does the stick
+// on the ground, on a ladder, swimming and in noclip.
 void() Pad_AirBack =
 {
 	local float k;

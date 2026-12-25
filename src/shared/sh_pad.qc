@@ -20,7 +20,7 @@ float pad_dev;                  // the last controller
 void() Pad_Register =
 {
 	registercvar("pad_rumble", "0.6", 32);          // P2692: archive; 0 is off
-	registercvar("pad_airback", "1", 32);           // P2715: the share of a pull back that counts in the air
+	registercvar("pad_airback", "0.25", 32);        // P2715: the share of a pull back that counts in the air
 };
 
 float(string k) Pad_Name = { return !strncmp(k, "GP_", 3); };
