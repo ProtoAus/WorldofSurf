@@ -33,6 +33,14 @@
 - A Radeon RX 6000, 7000 or 9000 on Windows (nobody here has one): main menu, Settings, Graphics, Renderer Vulkan: is there a Get FSR 4 row (P2703)? Click Install, then Turn on. What does the line under Upscaler say after that, and is the picture right? `vk_fsr_status` in the console names the version that really runs.
 - Any Radeon or Intel card, Windows or Linux: does FSR 3.1 start, and is the picture as bright as with FSR 1?
 
+## P2713 — Steam Deck, third round (needs a Deck; tested here with simulated pads and gamescope, without Steam itself)
+
+- The first Deck log (24 and 25 Dec, 0.2.10 and 0.2.11) has 7 starts in Game Mode; all drew on Vulkan, 4 ended by SIGINT (Steam's Exit game), which lost the binds.
+- Bind something in Settings, leave with Steam's Exit game, start again: is it still bound?
+- Game Mode, Vulkan: are skies and dark walls smooth now? They were in 16-bit colour.
+- Settings, Controller, Last press: what does it say for R1, the D-pad and L4? With a Gamepad layout R1 is "R1/RB, a controller button"; with a keyboard layout it is a key. L4, L5, R4 and R5 send nothing until Steam's layout gives them something.
+- Bind R1 on the Controller page with a keyboard layout, then with a Gamepad layout. Does it work in a map both times?
+
 ## P2695 — Steam Deck, second round (needs a Deck; tested here with simulated pads on KDE, without Steam itself)
 
 - First the version, top left of the main menu. Before 0.2.10 the Linux game reads no controller. A copy started from Steam does not update itself until updates are switched on (F2 in the menu).
@@ -42,10 +50,10 @@
 
 ## P2688 to P2692 — controllers and SteamOS (needs a Steam Deck, and any real pad on Linux; tested here with simulated pads and gamescope)
 
-- Game Mode: add the game to Steam (Desktop Mode, right-click WOS-Launcher or ftesurf.sh, Add to Steam), layout "Gamepad with Mouse Trackpad". Do sticks and buttons work, once each and not twice? Is the picture full screen and sharp?
+- Game Mode: add the game to Steam (Desktop Mode, right-click ftesurf.sh, Add to Steam; a Deck does not offer it for WOS-Launcher), layout "Gamepad with Mouse Trackpad". Do sticks and buttons work, once each and not twice? Is the picture full screen and sharp?
 - Press a text field in Game Mode: does Steam's keyboard open, type, and close when you leave the field?
 - Desktop Mode, started from the desktop: the Deck acts as mouse and keyboard until its layout is switched to a gamepad (hold the Menu button). Do the sticks work after that?
-- Settings > Controller: bind one of the back buttons (L4, R4, L5, R5), clear it with X, change the turn speed.
+- Settings > Controller: bind one of the back buttons (L4, R4, L5, R5; under Steam give it something in the layout first), clear it with X, change the turn speed.
 - A real Xbox, PlayStation or Nintendo pad, by cable and Bluetooth: are the face buttons where the labels say? Unplug it while holding a direction: you must stop.
 - Spectate a friend on a normal lobby: RT/LT or Mouse 1/2 switch player, Y or Space the camera, B or Esc leaves. (Run here only with Battle Surf bots.)
 - Watch a replay by pad: the pointer, Y pauses, the D-pad seeks 5 s, B closes. Not run here.

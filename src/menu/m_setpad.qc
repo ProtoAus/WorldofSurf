@@ -47,6 +47,27 @@ void() MSet_PadRumble =
 	if (pad_layout && checkbuiltin(gp_rumble)) gp_rumble(pad_dev, r * 6553, r * 6553, 250);
 };
 
+// P2713: whether the last press came as a button or as a key: a controller's layout in Steam decides that.
+void() MSet_PadLast =
+{
+	local float cy;
+	local string k, t;
+	cy = MSet_FilterRow("Last press", "What your controller sends", "test button input steam deck layout");
+	if (cy < 0) return;
+	if (!mset_last)
+	{
+		sui_text([mset_cx, cy + 8], SZ_LABEL, "Press something", COL_DIM, 1, 0);
+		return;
+	}
+	k = keynumtostring(mset_last);
+	t = KC_KeyLabel(k);
+	if (Pad_Stick(k)) t = strcat((substring(k, 3, 1) == "L") ? "L stick " : "R stick ", strtolower(substring(k, 10, -1)));
+	else if (Pad_Name(k)) t = strcat(t, ", a controller button");
+	else if (!strncmp(k, "MOUSE", 5) || !strncmp(k, "MWHEEL", 6)) t = strcat(t, ", from a mouse");
+	else t = strcat(t, ", a keyboard key");
+	sui_text([mset_cx, cy + 8], SZ_LABEL, ui_fit_text(t, mset_cw, SZ_LABEL), Pad_Name(k) ? SUI_THEME_GOOD : COL_TEXT, 1, 0);
+};
+
 void() MSet_Pad =
 {
 	local float cy, hit, n, i, y;
@@ -65,6 +86,7 @@ void() MSet_Pad =
 		label = pad_layout ? strcat(MSet_Opt("|Controller|Xbox|PlayStation|Nintendo|Controller", pad_layout), " buttons") : cvar("in_steamdesktop") ? "Hold the Deck's Menu button" : "Press a button on it";
 		if (mset_cw >= 330) sui_text([mset_cx + 150, cy + 8], SZ_LABEL, ui_fit_text(label, mset_cw - 160, SZ_LABEL), pad_layout ? SUI_THEME_GOOD : COL_DIM, 1, 0);
 	}
+	MSet_PadLast();
 	MSet_PadSpeed("joyyawsensitivity", "Turn speed", "Right stick, degrees a second", 1080);
 	MSet_PadSpeed("joypitchsensitivity", "Look up / down speed", "Right stick, degrees a second", 720);
 	cy = MSet_FilterRow("Invert up / down", "Stick up looks down", "joyadvaxisu_scale invert");
@@ -83,7 +105,7 @@ void() MSet_Pad =
 		label = KC_F(i, 1);
 		hint = strcat(KC_F(i, 5), "  /  ", KC_F(i, 2));
 		if (!MSet_Match(label, hint, strcat("controller buttons ", KC_F(i, 0), " ", KC_F(i, 3)))) continue;
-		if (mset_key_capture == i + 1 && mset_key_pad) hint = "Press a button. Esc or a click cancels";
+		if (mset_key_capture == i + 1 && mset_key_pad) hint = "Press a button or key. Esc cancels";
 		else if (mset_key_result == i && cltime < mset_key_until) hint = mset_key_status;
 		y = MSet_Row(label, hint);
 		if (y >= 0) MSet_KeySlots(i, y, TRUE);

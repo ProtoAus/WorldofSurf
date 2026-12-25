@@ -29,7 +29,8 @@ part of this task. No game, native engine or QC build/test process was launched.
   Esc/N/Q/Ctrl-C declines. First-run decline stores update opt-out as before;
   download/launch decline exits without starting a game.
 - `--yes` and redirected automation cannot acquire a new prompt. First-run
-  permission still requires an interactive terminal or explicit --yes/--offline.
+  permission still requires an interactive terminal or explicit --yes/--offline
+  (P2713: without a terminal an installed game starts, permission unset).
 - Main progress is verified FILES; content meters are verified BYTES. Workers
   show live staged bytes. Received speed/ETA is approximate and separate; retries
   cannot manufacture verification, and resumed files count after successful hash

@@ -21,6 +21,13 @@
 
 ## next
 
+### P2713 Binding a Steam Deck or a controller
+- Settings, Controller and Settings, Key bindings now both take keys and controller buttons. Steam's layout decides which of the two a button sends, and the wrong page used to refuse it.
+- Settings, Controller has a Last press line: it shows what your controller sends, a controller button or a keyboard key.
+- Linux: Steam's Exit game keeps your binds and settings. It used to stop the game before they were saved. A bind made in Settings is now saved at once.
+- Linux: WOS-Launcher starts the game without a terminal too. It used to quit without a word when updates had never been turned on or off.
+- Vulkan on a Steam Deck and other AMD or Intel Linux machines could draw in 16-bit colour. It is 24-bit now.
+
 ## 0.2.12 2026-12-25
 
 ### P2712 The Scout's scope slows your mouse
