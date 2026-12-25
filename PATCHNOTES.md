@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.13 2026-12-25
+
 ### P2715 Left and right on a stick brake you far less in the air
 - A left or right push that dips a little hardly slows you down in the air any more: a pull back on the left stick now counts for a quarter there. Pulling straight back still brakes.
 - Settings, Controller, Back in the air sets how much: 100% is how it was, at 0% the stick never brakes in the air. On the ground, on ladders, in water and in noclip it always works fully, and so does a back key or button.
