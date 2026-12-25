@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P2716 — Trick Surf acceleration (measured in the server's mover, not played)
+
+- Any Trick Surf map: does a ground strafe reach about 405, and does the air feel like trick.surf's? With turn keys, `cl_yawspeed2 294` and +left2 / +right2.
+
 ## P2705 — ball player model (tested here on hidden screens, both renderers)
 
 - Settings, General, Player model, Ball. Watch a demo of a good and a bad board in third person: is the angle between the arrow and the ramp clear enough for the video?

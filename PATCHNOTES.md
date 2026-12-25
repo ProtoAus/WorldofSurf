@@ -21,6 +21,11 @@
 
 ## next
 
+### P2716 Trick Surf: ground strafe to 405
+- Trick Surf maps now have trick.surf's acceleration, 10 on the ground and 1000 in the air. A ground strafe tops out at 405 instead of 290.
+- You have to turn faster for it: about 294 degrees a second. If you turn with a key, set cl_yawspeed to 294.
+- Pulling back in the air now stops you at once, at any speed. Other surf maps are unchanged.
+
 ## 0.2.13 2026-12-25
 
 ### P2715 Left and right on a stick brake you far less in the air
