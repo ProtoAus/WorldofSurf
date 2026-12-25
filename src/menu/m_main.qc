@@ -8953,6 +8953,7 @@ void(vector screensize) screen_create =
 float ui_boot_at, ui_boot_done, ui_boot_begin, ui_boot_init_ms;
 float ui_boot_measured, ui_boot_first_ms, ui_boot_wait_ms, ui_boot_catalogue_ms;
 
+void() Gfx_DLSSMigrate;
 void() m_init =
 {
 	ui_boot_begin = gettime(1);
@@ -8974,6 +8975,7 @@ void() m_init =
 		cvar_set("hl2_hidetools", "1");
 		print("Tool brushes: hidden again (Shown in Graphics lasts one session)\n");
 	}
+	Gfx_DLSSMigrate();                        // P2710
 	GA_RegisterLevel();                       // Available in Audio before joining a map.
 	Pad_Register();
 	registercvar("ls_wireangle", "0", 32);     // P1453: loading-screen map models, degrees above side on

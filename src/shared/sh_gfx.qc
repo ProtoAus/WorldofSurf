@@ -109,6 +109,47 @@ float() Gfx_UpscaleRuns =
 	return scale == 1 && cvar("r_upscale") >= 3 && !Milk_Supported() && (cvar_type("vk_fsr_status") & 32);
 };
 
+// P2710: this engine's DLSS draws the scene at r_renderscale, so it is off or on. Before it, vk_dlss picked one of
+// NVIDIA's own scales (Quality and so on).
+float() Gfx_DLSSScaled = { return strstrofs(cvar_description("vk_dlss"), "r_renderscale") >= 0; };
+
+// Those as a scale, once, for a player whose DLSS runs: vk_dlss 2 to 5 by themselves, 1 (Quality) by vk_dlss_rev.
+void() Gfx_DLSSMigrate =
+{
+	local float v;
+	local string s;
+	if (Milk_Supported() || !Gfx_DLSSScaled()) return;
+	v = floor(cvar("vk_dlss"));
+	registercvar("vk_dlss_rev", "0", 32);    // archived
+	if (v < 2 && cvar("vk_dlss_rev") >= 2710) return;
+	cvar_set("vk_dlss_rev", "2710");
+	if (v < 1) return;
+	cvar_set("vk_dlss", "1");
+	s = cvar_string("vk_dlss_status");
+	if ((s != "Ready" && s != "Active") || cvar("vid_multisample") > 1) return;     // it drew at r_renderscale already
+	s = (v == 1) ? "0.67" : (v == 2) ? "1" : (v == 3) ? "0.59" : (v == 4) ? "0.5" : "0.33";
+	cvar_set("r_renderscale", s);
+	print(sprintf("DLSS: render scale sets its resolution now, yours is %sx (r_renderscale)\n", s));
+};
+
+// DLSS needs multisampling off: turning it on in a menu does that, and turning it off puts the level back.
+void(float row, float on) Gfx_DLSSMsaa =
+{
+	if (row != 51 && row != 53) return;
+	registercvar("vk_dlss_msaa", "0", 32);
+	if (on)
+	{
+		if (cvar("vid_multisample") <= 1) return;
+		cvar_set("vk_dlss_msaa", cvar_string("vid_multisample"));
+		cvar_set("vid_multisample", "0");
+	}
+	else if (!cvar(row == 51 ? "vk_dlss_nr" : "vk_dlss") && cvar("vk_dlss_msaa") > 1)
+	{
+		if (cvar("vid_multisample") <= 1) cvar_set("vid_multisample", cvar_string("vk_dlss_msaa"));
+		cvar_set("vk_dlss_msaa", "0");
+	}
+};
+
 // Only the renderer knows whether the requested mode actually started.
 string(float row) Gfx_DLSSStatus =
 {
@@ -116,6 +157,7 @@ string(float row) Gfx_DLSSStatus =
 	if (row == 54) return Gfx_SmoothHere() ? cvar_string("vk_smooth_motion_status") : "";
 	if (row == 43)
 	{
+		if (!Milk_Supported() && cvar("vk_dlss") && cvar_string("vk_dlss_status") == "Active") return "DLSS is on";
 		if (Milk_Supported() || cvar("r_upscale") < 3 || !(cvar_type("vk_fsr_status") & 32)) return "";
 		// Its files first, then what runs.
 		cv = cvar_string("vk_fsr4_status");
@@ -370,6 +412,9 @@ string(float row) Gfx_Def =
 	if (row == 30) return "vbsp_ropes|Ropes|0 1|Off;On||The map's ropes and cables.";   // cl_ropes.qc
 	// Patch 898's 2x was the default until Patch 1376 made it 1x with MSAA.  Live, the next frame.
 	// P2365: below 1x are FSR 1's presets (Performance 0.5, Balanced 0.59, Quality 0.67, Ultra Quality 0.77); r_upscale (row 43).
+	// P2710: 0.33 is the smallest DLSS takes.
+	if (row == 31 && Gfx_DLSSScaled())
+		return "r_renderscale|Render scale|0.33 0.5 0.59 0.67 0.77 1 1.5 2|0.33x;0.5x;0.59x;0.67x;0.77x;1x;1.5x;2x||The scene's resolution against the screen's. Below 1x draws fewer pixels and upscales them (see Upscaler and NVIDIA DLSS): faster, softer. Above 1x draws more and scales them down: sharper, much slower.";
 	if (row == 31) return "r_renderscale|Render scale|0.5 0.59 0.67 0.77 1 1.5 2|0.5x;0.59x;0.67x;0.77x;1x;1.5x;2x||The scene's resolution against the screen's. Below 1x draws fewer pixels and upscales them (see Upscaler): faster, softer. Above 1x draws more and scales them down: sharper, much slower.";
 	// Patch 1376: P1260's scene target and P1276's capture target read these every frame.
 	if (row == 32) return "vid_multisample|Anti-aliasing|0 2 4 8|Off;2x;4x;8x||Multisample anti-aliasing on the scene's edges.";
@@ -406,6 +451,8 @@ string(float row) Gfx_Def =
 	if (row == 41) return "r_speedblur|Speed blur|0 1|Off;On||Motion blur from your own speed, for the sense of it: near walls and ramps streak, never your turns, and where you are heading stays sharp. Starts at r_speedblur_minspeed (900 u/s); r_speedblur_shutter sets the strength.";
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
 	if (row == 44) return "r_latewarp|Mode|0 1 2|Off;Late look;Presenter||Late look reads the mouse just before each swap. Presenter also shows new pictures between frames, turned to your mouse and moved along: for when your FPS is below your monitor. It needs Linux with Wayland. Elsewhere it is Late look. A recorded run keeps its starting mode.";
+	if (row == 51 && Gfx_DLSSScaled())
+		return "vk_dlss|NVIDIA DLSS|0 1|Off;On||NVIDIA's upscaler. Render scale sets the resolution it starts from: lower is faster. At 1x it only smooths edges. It replaces Upscaler and turns Anti-aliasing off. Needs an RTX card, Vulkan and NVIDIA's files, which WOS-Launcher downloads (press D on its Play screen).";
 	if (row == 51) return "vk_dlss|DLSS SR|0 2 1 3 4 5|Off;DLAA;Quality;Balanced;Performance;Ultra||NVIDIA Super Resolution upscales. DLAA smooths edges at full size. Needs RTX, Vulkan and MSAA off. Put the companion and SR runtime in dlss next to the game executable. Restart the game.";
 	if (row == 53) return "vk_dlss_nr|DLSS 5 NR|0 1 2 3|Off;Subtle;Medium;Full||NVIDIA Neural Rendering, with or without SR. Needs Windows Vulkan, compatible RTX and Anti-aliasing Off. Put fte-ngx-sr.dll (companion) and nvngx_dlssnr.dll (NR runtime) in dlss next to the game executable. Restart the game.";
 	if (row == 52) return "vk_reflex|NVIDIA Reflex|0 1 2|Off;On;On + Boost||Holds each frame back until the graphics card is ready for it, so your mouse is read later. Vulkan on NVIDIA cards. Boost also keeps the card's clock up.";

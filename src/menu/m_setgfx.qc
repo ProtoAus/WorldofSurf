@@ -177,11 +177,11 @@ void() MSet_DLSSFiles =
 {
 	local float cy, w, x, pick, compact;
 	local string hint, tip;
-	hint = "First time? Start with Setup guide";
+	hint = "Close the game, press D in WOS-Launcher";
 	if (!MSet_Match("Get DLSS files", hint, "nvidia setup guide download install runtime github windows linux sr nr dll")) return;
 	if (cltime >= mset_dlss_until || cltime < mset_dlss_until - 5) mset_dlss_armed = 0;
-	if (mset_dlss_armed == 2) hint = "Download SR (about 57 MiB)?";
-	else if (mset_dlss_armed == 3) hint = "Download Windows NR (351 MiB)?";
+	if (mset_dlss_armed == 2) hint = "Download DLSS (about 57 MiB)?";
+	else if (mset_dlss_armed == 3) hint = "Download Neural Rendering (351 MiB)?";
 	else if (cltime < mset_dlss_error && cltime >= mset_dlss_error - 5) hint = "Browser unavailable. See console.";
 	cy = MSet_ColouredRow("Get DLSS files", hint, Gfx_LabelColour(51));
 	if (cy < 0) return;
@@ -191,14 +191,14 @@ void() MSet_DLSSFiles =
 	x = mset_cx;
 	pick = 0;
 	if (MT_Button("set_dlss_guide", [x, cy], [w, MSET_CH], compact ? "Guide" : "Setup guide", 3)) pick = 1;
-	tip = "Open the Linux and Windows setup guide on GitHub. The helpers build the companion and check downloads. Neither NVIDIA runtime includes the companion.";
+	tip = "WOS-Launcher does all of this for you: press D on its Play screen. This button opens the guide to doing it by hand, in your browser.";
 	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_guide", tip, 2);
 	x = x + w + 6;
-	if (MT_Button("set_dlss_sr", [x, cy], [w, MSET_CH], mset_dlss_armed == 2 ? "Confirm" : (compact ? "SR" : "SR runtime"))) pick = 2;
-	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_sr", "NVIDIA GitHub: Super Resolution / DLAA for this platform (about 57 MiB). Click twice to download in your browser. See Setup guide for the companion.", 2);
+	if (MT_Button("set_dlss_sr", [x, cy], [w, MSET_CH], mset_dlss_armed == 2 ? "Confirm" : "DLSS file")) pick = 2;
+	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_sr", "For setting it up by hand: NVIDIA's own DLSS file (about 57 MiB). Click twice to download it in your browser. The Setup guide says where it goes and what else is needed.", 2);
 	x = x + w + 6;
-	if (MT_Button("set_dlss_nr", [x, cy], [w, MSET_CH], mset_dlss_armed == 3 ? "Confirm" : (compact ? "NR" : "NR (Windows)"))) pick = 3;
-	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_nr", "NVIDIA RTX Remix: Windows Neural Rendering archive (351 MiB). Click twice to download in your browser. Extract lib/Windows_x86_64/rel/nvngx_dlssnr.dll. See Setup guide for the companion.", 2);
+	if (MT_Button("set_dlss_nr", [x, cy], [w, MSET_CH], mset_dlss_armed == 3 ? "Confirm" : "Neural file")) pick = 3;
+	sui_tooltip_at([x, cy], [w, MSET_CH], "set_dlss_nr", "For setting it up by hand on Windows: NVIDIA's Neural Rendering archive (351 MiB). Click twice to download it in your browser. The Setup guide says which file to take out of it.", 2);
 	if (!pick) return;
 	mset_dlss_error = 0;
 	if (pick == 1 || pick == mset_dlss_armed)
@@ -274,9 +274,9 @@ void(float row, string extra) MSet_GfxRow =
 	if (why != "") hint = strcat(why, ". ", hint);
 	if (row == 51 || row == 53)
 	{
-		if (!strcmp(why, "Missing dlss/fte-ngx-sr.dll") || !strcmp(why, "Missing dlss/fte-ngx-sr.so")) why = "Missing companion: see Setup guide";
+		if (!strcmp(why, "Missing dlss/fte-ngx-sr.dll") || !strcmp(why, "Missing dlss/fte-ngx-sr.so")) why = "Not installed: see Get DLSS files";
 		else if (!strcmp(why, "Update fte-ngx-sr.dll for NR")) why = "Update companion: see Setup guide";
-		else if (!strcmp(why, "Missing nvngx_dlss.dll")) why = "Missing SR runtime: Get DLSS files";
+		else if (!strcmp(why, "Missing nvngx_dlss.dll")) why = "NVIDIA file missing: see Get DLSS files";
 		else if (!strcmp(why, "Missing nvngx_dlssnr.dll")) why = "Missing NR runtime: Get DLSS files";
 		else if (!strcmp(why, "Needs Windows Vulkan")) why = "Linux: through Proton, see Setup guide";
 		if (row == 53)
@@ -325,7 +325,11 @@ void(float row, string extra) MSet_GfxRow =
 	value = Gfx_Field(vals, hit, " ");
 	if (value == "") return;
 	if (lw) latewarp_option(row - GFX_LW_FIRST, stof(value));
-	else localcmd(sprintf("seta %s %s\n", cv, value));
+	else
+	{
+		Gfx_DLSSMsaa(row, stof(value));
+		localcmd(sprintf("seta %s %s\n", cv, value));
+	}
 };
 
 void() MSet_Renderer =
@@ -360,6 +364,7 @@ void() MSet_Graphics =
 	local float i, row, cy, hit;
 	local string k;
 
+	Gfx_DLSSMigrate();
 	MSet_Renderer();
 	// P2440 added both MENU latewarp_option and real water checks. Earlier
 	// MENU engines answer checkextension by name alone, even on Vulkan.
