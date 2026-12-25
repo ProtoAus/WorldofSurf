@@ -21,6 +21,10 @@
 
 ## next
 
+### P2717 Ramp wear: more fps, and no more marks hanging in the sky
+- Marks on ramps you can't see from where you are no longer show up in the sky.
+- Ramp wear costs almost nothing now. On surf_nyx it could take half of your fps: 310 became 840 in one spot.
+
 ### P2716 Trick Surf: ground strafe to 405, booster pads that boost
 - Trick Surf maps now have trick.surf's acceleration, 10 on the ground and 1000 in the air. A ground strafe tops out at 405 instead of 290.
 - You have to turn faster for it: about 294 degrees a second. If you turn with a key, set cl_yawspeed to 294.

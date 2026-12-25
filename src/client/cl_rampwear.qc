@@ -25,6 +25,14 @@ int *rw_encoded;
 int *rw_decoded;
 int rw_encodedlen, rw_decodedlen, rw_offset, rw_bytepos, rw_width, rw_height;
 string(string digest, void *data, int length) rw_digest_ptr = #0:digest_ptr;
+// P2717: the engine keeps the triangles and draws the ramps each view can see (its PVS, as the world and decals).
+float(string shadername, void *verts, int *tris, int surfs) rw_mesh_set = #0:worldmesh_set;
+float(float reach) rw_mesh_draw = #0:worldmesh_draw;
+vector() rw_mesh_stats = #0:worldmesh_stats;
+float *rw_vert;                 // xyz, st, rgba, three to a triangle: worldmesh_set's and addtrisoup_simple's
+int *rw_tris;                   // triangles of each surface
+int *rw_index;                  // 0, 1, 2...: only an engine without worldmesh_set reads it
+float rw_mesh;                  // 1 the engine has the mesh, 0 this file draws
 
 float(string name) RampWear_MapOK =
 {
@@ -311,6 +319,12 @@ float(float cmdargc) RampWear_Command =
 	if (!strcmp(command, "rampwear_status"))
 	{
 		print(sprintf("rampwear: map %s surfaces %g triangles %g pending %g\n", rw_map, rw_n, rw_ntri, rw_req != 0));
+		if (rw_mesh)
+		{
+			size = rw_mesh_stats();
+			print(sprintf("rampwear: drawn by the engine, %g of %g ramps in front of you can be seen\n", size_x, size_y));
+		}
+		else print("rampwear: drawn by the script\n");
 		size = '0 0 0';
 		if (rw_shader != "") size = drawgetimagesize(rw_shader);
 		print(sprintf("rampwear: atlas pixels %g %g texture %s\n", size_x, size_y, rw_texture));
@@ -325,11 +339,49 @@ void() RampWear_Free =
 	{
 		memfree(rw_cen); memfree(rw_rad); memfree(rw_first); memfree(rw_cnt);
 		memfree(rw_pos); memfree(rw_st); memfree(rw_nrm);
+		memfree(rw_vert); memfree(rw_tris); memfree(rw_index);
+	}
+	if (rw_mesh)
+	{
+		rw_mesh = FALSE;
+		rw_mesh_set("", (void *)0i, (int *)0i, 0i);
 	}
 	if (rw_shader != "") strunzone(rw_shader);
 	if (rw_texture != "") strunzone(rw_texture);
 	rw_alloc = FALSE; rw_n = rw_ntri = 0;
 	rw_shader = rw_texture = "";
+};
+
+// The loaded triangles as the engine takes them; the normal rides in the colour, as the shader expects.
+void() RampWear_Mesh =
+{
+	local float s, t, j, k, e;
+	local vector col, p, st;
+	rw_vert = memalloc(sizeof(float) * 27 * rw_ntri);
+	rw_tris = memalloc(sizeof(int) * rw_n);
+	rw_index = memalloc(sizeof(int) * 3 * rw_ntri);
+	k = 0;
+	for (s = 0; s < rw_n; s = s + 1)
+	{
+		rw_tris[s] = rw_cnt[s];
+		e = rw_first[s] + rw_cnt[s];
+		for (t = rw_first[s]; t < e; t = t + 1)
+		{
+			col = rw_nrm[t] * 0.5 + '0.5 0.5 0.5';
+			for (j = t * 3; j < t * 3 + 3; j = j + 1)
+			{
+				rw_index[j] = j;
+				p = rw_pos[j]; st = rw_st[j];
+				rw_vert[k] = p_x; rw_vert[k + 1] = p_y; rw_vert[k + 2] = p_z;
+				rw_vert[k + 3] = st_x; rw_vert[k + 4] = st_y;
+				rw_vert[k + 5] = col_x; rw_vert[k + 6] = col_y; rw_vert[k + 7] = col_z; rw_vert[k + 8] = 1;
+				k = k + 9;
+			}
+		}
+	}
+	rw_mesh = FALSE;
+	if (checkbuiltin(rw_mesh_set))
+		rw_mesh = rw_mesh_set(rw_shader, rw_vert, rw_tris, rw_n);
 };
 
 void() RampWear_Load =
@@ -385,6 +437,7 @@ void() RampWear_Load =
 	strunzone(hash);
 	rw_modern = modern;
 	RampWear_Register();
+	RampWear_Mesh();
 	print(sprintf("rampwear: %s, %g surfaces, %g triangles, real lift %.3f units\n", mname, rw_n, rw_ntri, rw_lift));
 };
 
@@ -397,10 +450,18 @@ void() RampWear_Register =
 	              rw_modern ? "gl_dst_color gl_src_color" : "gl_dst_color gl_zero", rw_texture));
 };
 
+void(float a, float b) RampWear_Run =
+{
+	local int at, n;
+	at = rw_first[a] * 3;
+	n = (rw_first[b - 1] + rw_cnt[b - 1]) * 3; n = n - at;
+	addtrisoup_simple(rw_shader, 0i, (struct trisoup_simple_vert_s *)rw_vert, rw_index + at, n);
+};
+
 void() RampWear_Frame =
 {
-	local float i, t, e, j, reach;
-	local vector eye, fwd, d, col, image_size;
+	local float i, first, reach;
+	local vector eye, fwd, d, image_size;
 	if (rw_req)
 	if (gettime(0) - rw_at > 30) { rw_req = 0; print("rampwear: request timed out; use rampwear_download to retry\n"); }
 	RampWear_DecodeFrame();
@@ -417,19 +478,21 @@ void() RampWear_Frame =
 	if (!(image_size_x > 0 && image_size_y > 0)) return;
 	if (rw_imgw > 0)
 	if (image_size_x != rw_imgw || image_size_y != rw_imgh) return;
-	eye = getproperty(VF_ORIGIN); reach = bound(1024, cvar("r_rampwear_distance"), 24000);
+	reach = bound(1024, cvar("r_rampwear_distance"), 24000);
+	if (rw_mesh) { rw_mesh_draw(reach); return; }
+	// An engine before Patch 2717: this view's ramps by distance and side, neighbours in one call. No PVS here.
+	eye = getproperty(VF_ORIGIN);
 	makevectors(getproperty(VF_ANGLES)); fwd = v_forward;
-	R_BeginPolygon(rw_shader, 0, FALSE);
+	first = -1;
 	for (i = 0; i < rw_n; i = i + 1)
 	{
 		d = rw_cen[i] - eye;
-		if (vlen(d) - rw_rad[i] > reach || d * fwd < -rw_rad[i]) continue;
-		e = rw_first[i] + rw_cnt[i];
-		for (t = rw_first[i]; t < e; t = t + 1)
+		if (vlen(d) - rw_rad[i] > reach || d * fwd < -rw_rad[i])
 		{
-			col = rw_nrm[t] * 0.5 + '0.5 0.5 0.5';
-			for (j = 0; j < 3; j = j + 1) R_PolygonVertex(rw_pos[t * 3 + j], rw_st[t * 3 + j], col, 1);
-			R_EndPolygon();
+			if (first >= 0) RampWear_Run(first, i);
+			first = -1;
 		}
+		else if (first < 0) first = i;
 	}
+	if (first >= 0) RampWear_Run(first, rw_n);
 };
