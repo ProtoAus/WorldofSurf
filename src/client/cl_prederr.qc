@@ -212,8 +212,9 @@ void(string msg) PE_ServerPrint =
 		PE_Note(sprintf("expect at cltime %.3f: noclip turned on or off", cltime));
 	}
 	// P2708: the menu's trick select. Its HUD record says so too (TrickUI_HudRecord), after the snap is judged.
-	// Longer than a player's name can be, so a rename notice cannot be it.
+	// A player's name is shorter than this, and a rename notice (two names) is ruled out by its own words.
 	if (strlen(serverkey("fs_tricks")) && !strncmp(msg, "Trick Surf: ", 12))
+	if (strstrofs(msg, " changed their name to ") < 0)
 	if (strstrofs(msg, " practice: start 0 on ", 12) > 12)
 	{
 		PE_ExpectAt(cltime, servercommandframe - 2, "the server placed the player at a trick start");

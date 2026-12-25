@@ -367,7 +367,7 @@ void() PutClientInServer =
 // client's replay can start one packet back, so the name alone does not say which commands it was judged on. A
 // change found as a command begins was made after the one before it.
 .string run_tnstat, run_tnseen;
-.float  run_tncmd;
+.float  run_tncmd, run_tnprev;
 void(entity p) SV_NameStat =
 {
 	if (p.run_tnstat != "")
@@ -379,11 +379,20 @@ void(entity p) SV_NameStat =
 	p.run_tnstat = strzone(sprintf("%.0f %s", p.run_tncmd, p.targetname));
 };
 
+void(entity p) SV_NameStatPrev =
+{
+	local float now;
+	now = p.run_tncmd;
+	p.run_tncmd = p.run_tnprev;
+	SV_NameStat(p);
+	p.run_tncmd = now;
+};
+
 void(entity p) SV_NameStatReset =
 {
 	if (p.run_tnstat != "") strunzone(p.run_tnstat);
 	p.run_tnstat = "";
-	p.run_tncmd = 0;                    // a new connection counts its commands from the start
+	p.run_tncmd = p.run_tnprev = 0;     // a new connection counts its commands from the start
 };
 
 void() ClientConnect =
@@ -738,6 +747,7 @@ void() SV_PreThinkCommand =
 	  arms is handed to the mover on THIS command, which is the timing the touch
 	  path had.
 	*/
+	SV_NameStat(self);                  // P2707: what this command itself renamed so far
 	if (self.run_wasground)
 	if (!(self.flags & FL_ONGROUND))
 	if (self.velocity_z > 0)
@@ -746,6 +756,7 @@ void() SV_PreThinkCommand =
 	if (self.run_touchran)
 		SV_TriggerEndEdge(self);
 	SV_PcTick(self);                    // P1211: delayed rows in command time, after the edges that schedule them
+	SV_NameStatPrev(self);              // P2707: those renames already hold for this command's touches
 	SV_VsVelPost(self);                 // P1205: an OnEndTouch write, before this command's move (review 1)
 	SV_RocketCommand(self);             // blasts and fires on this command's clock (cl_rocket.qc RL_PreMove mirrors it)
 
@@ -888,6 +899,7 @@ void() SV_PreThinkCommand =
 void() PlayerPreThink =
 {
 	SV_NameStat(self);
+	self.run_tnprev = self.run_tncmd;
 	if (input_cmd_kind)
 		self.run_tncmd = input_cmd_sequence_hi * 65536 + input_cmd_sequence_lo;
 	SV_TsPre(self);                     // P2462

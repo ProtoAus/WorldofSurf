@@ -184,6 +184,7 @@ void() EndFrame =
 		if (clienttype(p) == CLIENTTYPE_NOTACLIENT)
 			break;
 		SV_FlagsPublish(p);
+		SV_NameStat(p);                 // P2707: a delayed rename ran after the packet's commands
 	}
 };
 
