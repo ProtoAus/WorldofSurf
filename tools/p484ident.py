@@ -82,6 +82,8 @@ def load_hid(path):
                 except ValueError:
                     pass
                 continue
+            if tok[0] == "c" and len(tok) > 3 and tok[2] in ("sensitivity", "sensitivityscale"):
+                return {}, []           # P2712: the scale changed (a scope), so the header's is not every row's
             if len(tok) == 2 and tok[0] not in skip:
                 head[tok[0]] = tok[1]
     return head, views

@@ -486,7 +486,7 @@ void() MSet_General =
 	local float cy, v, r, hit;
 	local string k;
 	MSet_SensRow();
-	if (cvar_description("zoom_sensitivity_ratio") != "")
+	if (strstrofs(cvar_description("zoom_sensitivity_ratio"), "Patch 2712", 0) >= 0)
 		MSet_RagSlider("zoom_sensitivity_ratio", "Scope sensitivity", "Mouse speed through the Scout's scope. 1 is the same as Counter-Strike", '0.1 3 0.05', 1, "%.2f");
 	MSet_TurnRows();
 	if (!mset_searching)

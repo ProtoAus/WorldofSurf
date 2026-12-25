@@ -538,9 +538,9 @@ def _q_atoi_or(s, dflt):
 
 
 def _scope_scale(s):
-    """P2712: whether the game can have set this sensitivityscale (15/90 * .05 to 40/90 * 5, or 1)."""
+    """P2712: whether the game can have set this sensitivityscale (15/90 * .05 = .0083 to 40/90 * 5 = 2.22)."""
     try:
-        return 0 < q_atof(s) <= 4
+        return 0.008 <= q_atof(s) <= 2.23
     except ValueError:
         return False
 
@@ -4671,8 +4671,10 @@ def check_identity(r, head, views, controller=False, unavailable=False,
     # by frame as before (its faults stand) but never reads clean: one `c` record around a frame lets any counts
     # make any turn, and a pitch past 90 frees the next frame's pitch (the clamp gate). Fleet, 6 Dec: 1 and 2 of
     # 541 journals.
-    if any(v[8] for v in views):
+    if any(set(v[8]) - {"sensitivityscale"} for v in views):
         r.info.setdefault("identity_blind", "the input scale or sign changed during the journal")
+    elif any(v[8] for v in views):      # P2712: the client's word, so never a clean reading either
+        r.info.setdefault("identity_blind", "the player used a scope during the journal")
     if any(abs(v[4]) >= V_PITCH_MAX for v in views):
         r.info.setdefault("identity_blind", "a view at or past pitch %g" % V_PITCH_MAX)
     # ...and so does a gain no mouse setting makes (|deg per count| past GAIN_MAX: a fraction of a count would turn

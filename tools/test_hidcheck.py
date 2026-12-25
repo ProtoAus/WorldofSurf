@@ -352,13 +352,16 @@ def scope_journal(announce=True, applied=0.444444448, value="0.444444448"):
 def case_scope_sensitivity():
     r = scope_journal()
     check(r.ok, "scope: a recorded sensitivity scale is followed (%s)" % (r.faults[:1] or "none"))
+    check("scope" in r.info.get("identity_blind", ""), "scope: the journal says a scope was used, and never reads clean")
+    check(scope_journal(applied=2.22222233, value="2.22222233").ok, "scope: the fastest the slider goes")
+    check(scope_journal(applied=0.00833333377, value="0.00833333377").ok, "scope: the slowest the slider goes")
     r = scope_journal(announce=False)
     check(not r.ok and has_fault(r, "IDENTITY"), "scope: an unrecorded scale is still a fault")
     r = scope_journal(applied=1.0)
     check(not r.ok and has_fault(r, "IDENTITY"), "scope: a recorded scale the turns ignore is a fault")
     r = scope_journal(applied=0.6)
     check(not r.ok and has_fault(r, "IDENTITY"), "scope: turns at another scale than the recorded one are a fault")
-    for bad in ("nan", "inf", "half", "0", "-0.4", "9", "'\u00e9"):
+    for bad in ("nan", "inf", "half", "0", "-0.4", "0.005", "2.5", "'\u00e9"):
         check(has_fault(scope_journal(value=bad), "not a scale the game sets"),
               "scope: sensitivityscale %s is a fault" % bad)
 
