@@ -1,4 +1,11 @@
 # The engine build this QuakeC requires.
+# P2727: file_pack (CSQC) keeps a save's trail.txt and run.view gzipped, saves_compact for old saves (client engine and QC; an older engine writes them plain, and loads a packed save without its line and camera; no protocol or qcbuild change).
+# P2726: graphics presets, vid_gpu_kind, a lighter preset on a first launch without a graphics card (client engine, menu and client QC; without the cvar nothing is picked; no protocol or qcbuild change).
+# P2725: script work that ran every frame for nothing (client QC only; no engine pin, protocol or qcbuild change).
+# P2724: prediction keeps each object's rotation and box between traces (engine, client and server; no protocol or qcbuild change).
+# P2723: vid_restart during a map change no longer crashes or hangs (client engine; no protocol or qcbuild change).
+# P2718-P2722: faster map loads: COM_ParallelFor and FTESurfParallel/1 for the HL2 plugin, hashed names, getentitytoken's class filter (engine, HL2 plugin, client QC; the QC works on older engines; no protocol or qcbuild change).
+# P2717: worldmesh_set, worldmesh_draw and worldmesh_stats (CSQC) draw ramp wear by the PVS (client engine and QC; the QC draws it itself on older engines; no protocol or qcbuild change).
 # P2716: Trick Surf maps run sv_accelerate 10, sv_airaccelerate 1000, sv_stopspeed 100 and pm_fixslopes 2.5, wedge pads that boost (cfg/maps/map_surf_trick_*.cfg; 2.5 needs the patch-2716 server and client engine, an older one reads it as 2; no QC, protocol or qcbuild change).
 # P2715: pad_airback, how much of the left stick's back counts in the air (client and menu QC only); no engine pin, protocol or qcbuild change.
 # P2714: pushes that rename their toucher, name-filtered basevelocity boosters, OnLand and delayed renames are predicted; the server runs delayed renames on the player's command clock, serverinfo fs_pcname 1 (server and client QC; each works with the older other; no engine pin or qcbuild change).
@@ -1301,7 +1308,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   090de8c46779171ea44c29f3e272d66bc266126f
+commit   020fffe5ffce4610586a3aa141f50b4d74bccdee
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1313,8 +1320,8 @@ commit   090de8c46779171ea44c29f3e272d66bc266126f
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2716
-patch    2716
+tag      patch-2727
+patch    2727
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
