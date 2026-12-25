@@ -2242,7 +2242,7 @@ void(float seq) TG_ChainStart =
 				tg_rl_seq = 0;      // that chain replayed its command and did not fire it
 			else if (tg_rl_seq < seq)
 			{
-				if (tg_route_at >= tg_rl_seq || !strcasecmp(tg_route_seed, tg_rl_name))
+				if (tg_route_at > tg_rl_seq || !strcasecmp(tg_route_seed, tg_rl_name))
 					tg_rl_seq = 0;  // the stat has it (P2707: or was sent past it)
 				else if (seq - tg_rl_seq <= tg_chainspan + 8)
 				if (!strcasecmp(tg_route_seed, tg_rl_pre))
@@ -2480,8 +2480,10 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		TG_ChainStart(seq);
 	if (tg_route_pend)
 	if (seq > tg_route_at)
-	{	// P2707: before the warp below, which can be this command's
-		tg_route_name = tg_route_seed;
+	{	// P2707: before the warp below, which can be this command's. A name given by an exit on the stat's own command
+		// comes a packet later (the lobby runs a command's exits as the next begins): this replay's own stands till then.
+		if (tg_rl_seq != tg_route_at || tg_rl_chain != tg_chainid || strcasecmp(tg_route_seed, tg_rl_pre))
+			tg_route_name = tg_route_seed;
 		tg_route_unk = FALSE;
 		tg_route_pend = FALSE;
 	}
