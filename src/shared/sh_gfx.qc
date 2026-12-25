@@ -173,6 +173,9 @@ string(float row) Gfx_DLSSStatus =
 		if (cv != "" && cv != "Ready" && cv != "Active" && cv != "Turn off MSAA") return cv;
 	}
 	else cv = "";
+	// P2710: DLSS leaves anti-aliasing unused by itself; FSR 3.1 does not.
+	if (cv != "Active")
+	if (row == 43 || !Gfx_DLSSScaled())
 	if (cvar("vid_multisample") > 1) return "Set Anti-aliasing to Off";
 	return cv;
 };
@@ -448,9 +451,9 @@ string(float row) Gfx_Def =
 	// P2308: the hl2 plugin's detail-prop distance (live; vmt/detail and the cell cull read it).
 	if (row == 44) return "r_latewarp|Mode|0 1 2|Off;Late look;Presenter||Late look reads the mouse just before each swap. Presenter also shows new pictures between frames, turned to your mouse and moved along: for when your FPS is below your monitor. It needs Linux with Wayland. Elsewhere it is Late look. A recorded run keeps its starting mode.";
 	if (row == 51 && Gfx_DLSSScaled())
-		return "vk_dlss|NVIDIA DLSS|0 1|Off;On||NVIDIA's upscaler. Render scale sets the resolution it starts from: lower is faster. At 1x it only smooths edges. It replaces Upscaler and turns Anti-aliasing off. Needs an RTX card, Vulkan and NVIDIA's files, which WOS-Launcher downloads (press D on its Play screen).";
+		return "vk_dlss|NVIDIA DLSS|0 1|Off;On||NVIDIA's upscaler. Render scale sets the resolution it starts from: lower is faster. At 1x it only smooths edges. It replaces Upscaler and Anti-aliasing. Needs an RTX card, Vulkan and NVIDIA's files, which WOS-Launcher downloads (press D on its Play screen).";
 	if (row == 51) return "vk_dlss|DLSS SR|0 2 1 3 4 5|Off;DLAA;Quality;Balanced;Performance;Ultra||NVIDIA Super Resolution upscales. DLAA smooths edges at full size. Needs RTX, Vulkan and MSAA off. Put the companion and SR runtime in dlss next to the game executable. Restart the game.";
-	if (row == 53) return "vk_dlss_nr|DLSS 5 NR|0 1 2 3|Off;Subtle;Medium;Full||NVIDIA Neural Rendering, with or without SR. Needs Windows Vulkan, compatible RTX and Anti-aliasing Off. Put fte-ngx-sr.dll (companion) and nvngx_dlssnr.dll (NR runtime) in dlss next to the game executable. Restart the game.";
+	if (row == 53) return "vk_dlss_nr|DLSS 5 NR|0 1 2 3|Off;Subtle;Medium;Full||NVIDIA Neural Rendering, with or without SR. Needs Windows, Vulkan and a compatible RTX card. Put fte-ngx-sr.dll (companion) and nvngx_dlssnr.dll (NR runtime) in dlss next to the game executable. Restart the game.";
 	if (row == 52) return "vk_reflex|NVIDIA Reflex|0 1 2|Off;On;On + Boost||Holds each frame back until the graphics card is ready for it, so your mouse is read later. Vulkan on NVIDIA cards. Boost also keeps the card's clock up.";
 	if (row == 54) return "vk_smooth_motion|Smooth Motion|0 1|Off;On||NVIDIA frame generation: your card shows a generated frame between every two real ones, so motion looks smoother. It adds a little input lag, and the fps counter still shows the real frames. Vulkan with an RTX 40 series card or newer.";
 	if (row == 45)
