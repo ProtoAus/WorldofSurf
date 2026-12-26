@@ -177,6 +177,7 @@ void() CSQC_WorldLoaded =
 	// arenas outlive a map change and only the CSQC globals are zeroed.
 	MA_Reset();
 	LineGraph_Reset();
+	RampWear_WorldLoaded();         // P2746
 	Trail_Reset();
 	Report_Init();                  // P1391: F3 opens the report panel unless F3 is bound
 	Scores_CompareClear();          // a board reference is for the map it was picked on
@@ -255,6 +256,10 @@ void() CSQC_WorldLoaded =
 	// for the same reason: the prediction hook needs the map's teleport/push/
 	// setspeed volumes before the first usercmd replays.  cl_triggers.qc.
 	Trig_LoadForMap();
+
+	// Patch 2731: the lines' 69 MiB behind the loading screen. The run's own line took them half a second into the
+	// map's first run, a 28 ms frame, and the next string collection copied the whole VM again (4 ms).
+	Line_Alloc();
 
 	/*
 	  Patch 278.  The lobby avatars' own particle effects.

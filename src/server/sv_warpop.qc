@@ -809,6 +809,11 @@ void(entity e) SV_TpEyeThink =
 	bd = 999999999;
 	for (t = tp_chain; t; t = t.tp_next)
 	{
+		// P2736: the box first. It turns nearly every teleport away, and the tests below are calls.
+		if (t.absmin_x > hi_x || t.absmax_x < lo_x)
+			continue;
+		if (t.absmin_y > hi_y || t.absmax_y < lo_y || t.absmin_z > hi_z || t.absmax_z < lo_z)
+			continue;
 		if (wasfreed(t))
 			continue;
 		if (!SV_TpIsTele(t) || t.solid == SOLID_NOT)
@@ -816,9 +821,6 @@ void(entity e) SV_TpEyeThink =
 		if (t.puzzle_slot && t.puzzle_slot != num_for_edict(e))
 			continue;
 		if (SV_Key2(t.StartDisabled, t.startdisabled))
-			continue;
-		if (t.absmin_x > hi_x || t.absmax_x < lo_x || t.absmin_y > hi_y || t.absmax_y < lo_y
-			|| t.absmin_z > hi_z || t.absmax_z < lo_z)
 			continue;
 		c = [bound(t.absmin_x, e.origin_x, t.absmax_x), bound(t.absmin_y, e.origin_y, t.absmax_y),
 		     bound(t.absmin_z, e.origin_z, t.absmax_z)];

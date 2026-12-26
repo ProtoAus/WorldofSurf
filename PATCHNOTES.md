@@ -21,6 +21,27 @@
 
 ## next
 
+### P2747 No more stutter when you push against a wall
+- Jumping or pushing into some walls and props dropped the game to 15 to 25 fps for a moment. In such a spot at the start of bhop_canals it now runs at about 300 fps instead of 60.
+- Movement is exactly the same: 38 recorded runs replay to the same result.
+
+### P2746 No more freeze when you enter a map online
+- The ramp wear of a map was downloaded again on every visit and froze the game for up to 70 ms, or 150 ms on your first visit. It is now fetched once and loaded bit by bit.
+
+### P2745 Smoother first seconds on a map
+- The longest pause in the first seconds went from 35 to 7 ms on bhop_canals and from 50 to 3 ms on surf_monolith.
+
+### P2742 Maps load in about 40% less time
+- On the test PC surf_affliction went from 9 to 5.5 seconds, bhop_canals from 10 to about 6 and surf_prosurf from 5.8 to 3.3.
+- A very large map can use up to 600 MB more memory while it loads, less on a PC with little memory.
+
+### P2738 Higher fps on many maps
+- Maps with many triggers, moving parts or effects run 10 to 28% faster: surf_tensor2, surf_demise, surf_despair, surf_monolith. In OpenGL all four maps measured gained 10 to 26%.
+- In a full lobby on surf_prosurf the game runs about 40% faster.
+
+### P2736 Lighter lobby servers
+- With nine players on surf_prosurf the server uses 13 to 22% less processor time.
+
 ### P2727 Smaller save files
 - Saves made during a run take about a quarter of the space. An older version of the game can load such a save, but without the run's line and replay camera from before it.
 - Your old saves stay as they are. To shrink them too, type saves_compact in the console and play on; it says when it is done.

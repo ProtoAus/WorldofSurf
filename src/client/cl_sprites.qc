@@ -3298,7 +3298,8 @@ void(vector eye) Sprite_SkyTick =
 		spr_skyburst = n;
 		rays = rays * 4;
 	}
-	look = min(n, max(256, rays));
+	// Patch 2733: 256 a frame to 240 fps, fewer above: the same looks a second, and none waits longer than it did there.
+	look = min(n, max(32 + 224 * min(clframetime * 240, 1), rays));
 	for (k = 0; k < look && rays > 0; k = k + 1)
 	{
 		if (spr_skynext >= n)

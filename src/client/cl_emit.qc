@@ -181,6 +181,12 @@ float  *em_eff;                 // index into em_fx; EK_PSYS: the handle itself;
 float  *em_kind;
 float  *em_acc;                 // fractional emission accumulator
 float  *em_want;                // this frame's demand; 0 means culled
+// Patch 2732: the emitters Emit_Frame looks at, ascending: in the view's PVS and within reach of the eye, a
+// margin over. Made again with Scene_PVSFrame's epoch (its verdicts change only then), 64 units of travel, or a
+// change of the emitters (em_candep 0). surf_despair walked its hundreds three times a frame for a few in view.
+float  *em_cand;
+float  em_candn, em_candep, em_candon, em_candds;
+vector em_candeye;
 float  *em_lit;                 // fire only: may carry a dlight
 float  *em_ltacc;
 float  *em_drop;                // fire only: 1 = Source lights it on what is under it
@@ -246,6 +252,7 @@ void() Emit_Alloc =
 	em_kind  = memalloc(sizeof(float) * EM_MAX);
 	em_acc   = memalloc(sizeof(float) * EM_MAX);
 	em_want  = memalloc(sizeof(float) * EM_MAX);
+	em_cand  = memalloc(sizeof(float) * EM_MAX);
 	em_probe = memalloc(sizeof(entity) * EM_MAX);
 	em_lit   = memalloc(sizeof(float) * EM_MAX);
 	em_ltacc = memalloc(sizeof(float) * EM_MAX);
@@ -2736,6 +2743,7 @@ float(vector bmin, vector bmax, vector vel, float jit, float rate, float burst,
 	em_kind[i]  = kind;
 	em_acc[i]   = random();         // stagger, so 339 emitters do not all fire
 	em_want[i]  = 0;                // on the same frame
+	em_candep   = 0;
 	em_lit[i]   = 0;
 	em_life[i]  = 0;
 	em_sph[i]   = 0;
@@ -3408,6 +3416,7 @@ void() Emit_DropFires =
 			org = em_mid[i];
 			org_z = org_z - k;
 			em_mid[i] = org;
+			em_candep = 0;
 		}
 	}
 
@@ -3854,6 +3863,7 @@ void() Emit_LoadForMap =
 		em_ratemax = EM_RATE_MAX;
 
 	em_n = 0;
+	em_candn = em_candep = 0;
 	SmokeVol_Reset();	// P1772
 	em_pinused = em_pinned = 0;
 	em_gen = em_gen + 1;                // P1432: a template copy's emitters went with them
@@ -4957,8 +4967,36 @@ float(float i) Emit_InPVS =
 	return Scene_InPVS(p, TRUE);
 };
 
+void(vector eye, float dscale) Emit_Cands =
+{
+	local float i, d;
+
+	em_candep = scene_pvs_epoch;
+	em_candon = scene_pvs_on;
+	em_candds = dscale;
+	em_candeye = eye;
+	em_candn = 0;
+	for (i = 0; i < em_n; i = i + 1)
+	{
+		em_want[i] = 0;
+		if (dscale > 0)
+		{
+			d = em_dist[i];
+			if (em_kind[i] == EK_FIRE)
+				d = max(d, FL_ORBREACH);        // Emit_Frame's orbfire reach
+			if (vlen(em_mid[i] - eye) - em_rad[i] > d * dscale + 65)
+				continue;
+		}
+		if (!Emit_InPVS(i))              // P1698
+			continue;
+		em_cand[em_candn] = i;
+		em_candn = em_candn + 1;
+	}
+};
+
 void() Emit_Frame =
 {
+	local float c;
 	local float i, n, ft, thr, budget, dscale, d, lights, lit, k, mdem, under;
 	local float wdust, wember, wbubble, wfire, wspark, wsmoke, wstack, wpsys, wunder, bfirst;
 	local float orbfire, firesize, norain;
@@ -5114,15 +5152,15 @@ void() Emit_Frame =
 	dm_alive = 0;
 	mdem = 0;
 	em_flin = em_flthin = 0;
-	i = 0;
-	while (i < em_n)
+	Scene_PVSFrame();
+	if (em_candep != scene_pvs_epoch || em_candon != scene_pvs_on || em_candds != dscale || vlen(eye - em_candeye) > 64)
+		Emit_Cands(eye, dscale);
+	for (c = 0; c < em_candn; c = c + 1)
 	{
+		i = em_cand[c];
 		em_want[i] = 0;
 		if (em_stop[i] || (norain && em_rain[i]))
-		{
-			i = i + 1;
 			continue;
-		}
 
 		k = em_kind[i];
 		if      (k == EK_DUST || k == EK_CLOUD) d = wdust;
@@ -5149,10 +5187,7 @@ void() Emit_Frame =
 		*/
 		else                                    d = 0;
 		if (!d)
-		{
-			i = i + 1;
 			continue;
-		}
 
 		orbfire = (k == EK_FIRE && em_eff[i] < 0 && em_fltex != RESSTATE_LOADED);
 		if (dscale > 0)
@@ -5161,15 +5196,7 @@ void() Emit_Frame =
 			// its own middle while its near face is at your feet.
 			d = vlen(em_mid[i] - eye) - em_rad[i];
 			if (d > (orbfire ? FL_ORBREACH : em_dist[i]) * dscale)
-			{
-				i = i + 1;
 				continue;
-			}
-		}
-		if (!Emit_InPVS(i))              // P1698
-		{
-			i = i + 1;
-			continue;
 		}
 		em_want[i] = em_rate[i];
 		// A sheet fire reaches as far as Source's and thins on the way, so the
@@ -5200,7 +5227,6 @@ void() Emit_Frame =
 			em_spdemand = em_spdemand + em_want[i] * em_burst[i];
 		else
 			em_demand = em_demand + em_want[i] * em_burst[i];
-		i = i + 1;
 	}
 	em_trthrottle = 1;
 	if (em_trdemand > EM_TRAIL_BUDGET)
@@ -5224,14 +5250,11 @@ void() Emit_Frame =
 
 	// ---- pass 2: spend
 	lit = 0;
-	i = 0;
-	while (i < em_n)
+	for (c = 0; c < em_candn; c = c + 1)
 	{
+		i = em_cand[c];
 		if (!em_want[i])
-		{
-			i = i + 1;
 			continue;
-		}
 
 		if (em_trail[i])
 			em_acc[i] = em_acc[i] + em_want[i] * em_trthrottle * ft;
@@ -5359,8 +5382,6 @@ void() Emit_Frame =
 				lit = lit + 1;
 			}
 		}
-
-		i = i + 1;
 	}
 
 	// P1416: one-shot bursts -- an event, so outside the budget, but capped a frame.  Out of range or

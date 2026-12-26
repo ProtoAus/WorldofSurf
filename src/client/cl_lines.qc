@@ -4035,7 +4035,7 @@ void(float s, float tplay, vector phead, float ahead, float alpha) Line_Draw =
 */
 void() Line_LabelsPlace =
 {
-	local float i, j, f, dt, a, room, cw, ch, nx, ny, x0, x1, y0, y1, x, y, key, dmax;
+	local float i, j, f, dt, a, room, cw, ch, nx, ny, x0, x1, y0, y1, x, y, key, dmax, nb, first, at;
 	local vector p, vs;
 
 	dt = bound(0, cltime - ln_labt, 0.1);
@@ -4057,8 +4057,35 @@ void() Line_LabelsPlace =
 		if (f > dmax)
 			dmax = f;
 	}
+	nb = LN_LB_BUCK;
+	first = -1;
+	if (ln_lab_n <= 16)
+	{
+		// Patch 2733: a few labels go into one list in the buckets' order (ln_lb_head[i] is label i's bucket),
+		// without the walks over every bucket.
+		nb = 1;
+		for (i = ln_lab_n - 1; i >= 0; i = i - 1)
+		{
+			f = floor(sqrt(ln_lab_d[i] / dmax) * (LN_LB_BUCK - 1));
+			ln_lb_head[i] = f;
+			at = -1;
+			for (j = first; j >= 0; j = ln_lab_nx[j])
+			{
+				if (ln_lb_head[j] >= f)
+					break;
+				at = j;
+			}
+			ln_lab_nx[i] = j;
+			if (at < 0)
+				first = i;
+			else
+				ln_lab_nx[at] = i;
+		}
+	}
+	else
 	for (j = 0; j < LN_LB_BUCK; j = j + 1)
 		ln_lb_head[j] = -1;
+	if (nb > 1)
 	for (i = ln_lab_n - 1; i >= 0; i = i - 1)      // backwards: a bucket keeps the queue's order
 	{
 		// The root: one label 12000 u off must not put every near one in one bucket.
@@ -4071,8 +4098,8 @@ void() Line_LabelsPlace =
 	ch = max(6 * ln_px, vs_y / 200);
 	nx = min(160, floor(vs_x / cw) + 1);
 	ny = min(floor(LN_LB_GRID / nx), floor(vs_y / ch) + 1);
-	for (j = 0; j < LN_LB_BUCK; j = j + 1)
-	for (i = ln_lb_head[j]; i >= 0; i = ln_lab_nx[i])
+	for (j = 0; j < nb; j = j + 1)
+	for (i = (nb > 1) ? ln_lb_head[j] : first; i >= 0; i = ln_lab_nx[i])
 	{
 		p = ln_lab_p[i];
 		x0 = max(0, floor((p_x - 2 * ln_px) / cw));

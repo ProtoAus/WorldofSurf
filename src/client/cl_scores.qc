@@ -2156,7 +2156,7 @@ void() Scores_RecentFrame =
 
 void() Scores_LinesFrame =
 {
-	local float i, k, j;
+	local float i, k, j, jobs;
 
 	Scores_RecentFrame();
 	if (sb_cmp >= 0 && !cvar("hud_compare")) Scores_CompareClear();
@@ -2196,7 +2196,21 @@ void() Scores_LinesFrame =
 			Online_MomClear();
 		}
 	}
+	// Patch 2733: the three walks below look for a line in one of these states; mostly none is.
+	jobs = FALSE;
+	if (sb_cmp >= 0)
+		jobs = TRUE;
+	else
+		for (i = 0; i < SB_LNMAX; i = i + 1)
+		{
+			k = sb_ln_st[i];
+			if (!k || k == SBL_ON)
+				continue;
+			jobs = TRUE;
+			break;
+		}
 	if (!rec_sb_momwant && !sb_ln_momfetch)
+	if (jobs)
 	for (j = -1; j < SB_LNMAX; j = j + 1)
 	{
 		i = (j < 0) ? sb_cmp : j;
@@ -2230,6 +2244,7 @@ void() Scores_LinesFrame =
 		}
 	}
 	else if (!RG_JobStart())             // Patch 746: a ghost's PB first: it is wanted now
+	if (jobs)
 		for (j = -1; j < SB_LNMAX; j = j + 1)
 		{
 			i = (j < 0) ? sb_cmp : j;
@@ -2284,6 +2299,8 @@ void() Scores_LinesFrame =
 		return;
 	if (sb_ln_tok < 1)
 		return;                             // Patch 649: no token yet (the block over sb_ln_tok)
+	if (!jobs)
+		return;
 	// Compare gets the next available download, without bypassing pacing.
 	for (j = -1; j < SB_LNMAX; j = j + 1)
 	{

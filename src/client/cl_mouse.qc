@@ -252,8 +252,11 @@ void() MPad_Frame =
 	ui_mp_acc = ui_mp_acc + [d_x / span, d_y / spanv, 0];
 
 	// A strafe key going down or up starts a sample, so the colour turns there.
+	// Patch 2733: else a sample is a pixel of movement or more. One every 8 ms was a fraction of a pixel long at
+	// ordinary turning, 120 strokes a frame for a line of twenty pixels; what is not sampled yet MPad_Draw draws.
 	if (ui_mp_acc_x || ui_mp_acc_y)
-	if (!ui_mp_len || iv != ui_mp_st || board_now - ui_mp_lastt >= max(0.004, MPad_Life() / (MPWIN - 2)))
+	if (!ui_mp_len || iv != ui_mp_st || (board_now - ui_mp_lastt >= max(0.004, MPad_Life() / (MPWIN - 2)) &&
+	    (fabs(ui_mp_acc_x) * ui_mp_bsize_x >= ui_mp_px_x || fabs(ui_mp_acc_y) * ui_mp_bsize_y >= ui_mp_px_y)))
 		MPad_Push();
 };
 

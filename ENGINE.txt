@@ -1,4 +1,16 @@
 # The engine build this QuakeC requires.
+# P2747: a player against triangles makes a plane only when it is needed (engine, client and server; the same movement bit for bit; no protocol or qcbuild change).
+# P2746: ramp wear is fetched once and read a few lines a frame; drawgetimagesize_async in CSQC (client QC and engine; an older engine reads the picture in one frame; no protocol or qcbuild change).
+# P2745: the server script's first string collection at map start (engine, server; no protocol or qcbuild change).
+# P2744: ramp wear's Vulkan pipeline is prepared at load (client engine; no protocol or qcbuild change).
+# P2743: every world's traces skip empty area-grid cells (engine, server; no protocol or qcbuild change).
+# P2737, P2739-P2742: faster map loads: light on several cores (FTESurfAsync/1 for the HL2 plugin), packed files unpacked ahead, shared graphics memory blocks (vk_memblocks), a wait that wakes (client engine and HL2 plugin; the plugin works on an older engine; no protocol or qcbuild change).
+# P2738: settings looked up by name remember the last answer (engine; no protocol or qcbuild change).
+# P2735-P2736: nodes know their cluster range, one SendFlags walk a wake, cheaper teleport views (HL2 plugin, server engine and QC; each works with the older other side; no protocol or qcbuild change).
+# P2734: drawroundbox (CSQC, menu QC) draws rounded boxes (client engine and QC; the QC draws them itself on an older engine; no protocol or qcbuild change).
+# P2730, P2732, P2733: triggers near the player, emitters in view, mouse trail and score panel (client QC only; no protocol or qcbuild change).
+# P2731: the run line's memory at load, two script memory faults (client QC and engine; each works with the older other side; no protocol or qcbuild change).
+# P2728-P2729: an index over info keys, one walk to tell whether a moving brush is in view (engine; no protocol or qcbuild change).
 # P2727: file_pack (CSQC) keeps a save's trail.txt and run.view gzipped, saves_compact for old saves (client engine and QC; an older engine writes them plain, and loads a packed save without its line and camera; no protocol or qcbuild change).
 # P2726: graphics presets, vid_gpu_kind, a lighter preset on a first launch without a graphics card (client engine, menu and client QC; without the cvar nothing is picked; no protocol or qcbuild change).
 # P2725: script work that ran every frame for nothing (client QC only; no engine pin, protocol or qcbuild change).
@@ -1308,7 +1320,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   020fffe5ffce4610586a3aa141f50b4d74bccdee
+commit   c084d4c65df3ea0175128896800342e9a278123d
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1320,8 +1332,8 @@ commit   020fffe5ffce4610586a3aa141f50b4d74bccdee
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-2727
-patch    2727
+tag      patch-2747
+patch    2747
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).

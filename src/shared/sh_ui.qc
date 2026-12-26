@@ -333,12 +333,28 @@ float(float v, float ratio) _sui_rnd_snap =
 	return ceil(v * ratio - 0.5) / ratio;
 };
 
+// Patch 2734: what follows, by the engine, once the corner's mask is made: the quads drawn, 0 if it drew nothing.
+float(vector pos, vector size, float radius, vector color, float alpha, vector ratio, float *made, string *names) drawroundbox = #0;
+float sui_rnd_nat;              // 1 the engine has it, -1 not, 0 not asked
+
 // Raw screen coordinates; the public wrapper transforms exactly once.
 void(vector pos, vector size, float radius, vector color, float alpha) _sui_round_draw =
 {
 	local float dw, dh, r, rr;
 	local string m;
 	local vector at, far;
+	if (sui_rnd_nat > 0)
+	{
+		r = drawroundbox(pos, size, radius, color, alpha, sui_style_pixel_ratio, sui_rnd_made, sui_rnd_name);
+		if (r)
+		{
+			sui_round_calls += 1;
+			sui_style_quads += r;
+			return;
+		}
+	}
+	else if (!sui_rnd_nat)
+		sui_rnd_nat = checkbuiltin(drawroundbox) ? 1 : -1;
 	if (size_x <= 0 || size_y <= 0) return;
 	r = max(0, min(radius, min(size_x, size_y) * 0.5));
 	if (r > 0 && !sui_rnd_off)

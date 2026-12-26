@@ -656,8 +656,23 @@ void(string why) PE_Expect;     // P1238
 .float tg_fname;                 // P1405: its filter turns on the player's name; judged per touch
 .float tg_fboost;                // P2714: TG_BoostSource's: judged only by the replayed name (fs_routename)
 #define TG_RING     64          // Patch 1025: commands of tg_io_in kept per slot
-float  *tg_inring;              // [(slot * TG_RING + seq % TG_RING) * 2] = in after seq, [+1] = seq
-float  *tg_orgring;             // [(seq % TG_RING) * 4] = predicted origin after seq, [+3] = seq
+float  *tg_inring;              // [(seq % TG_RING) * (TG_MAX + 1)] = how many owned slots are in after seq, then those (Patch 2730)
+float  *tg_orgring;             // [(seq % TG_RING) * 4] = predicted origin after seq, [+3] = seq (written with tg_inring's row)
+float  tg_ringrow;              // the row TG_RingTrusted answered from
+/*
+  Patch 2730: THE LISTS THE REPLAY WALKS. Every rendered frame replays each unacknowledged command, and each
+  command walked all the map's triggers three times (surf_prosurf: 653, eight commands a frame at 100 ms). Kinds,
+  boxes and ownership are fixed once Trig_LoadForMap returns, so a command walks
+    tg_l[0 ..)            tg_nearn slots whose box meets [tg_nearmn, tg_nearmx], the last sweep's box and a margin;
+    tg_l[TG_MAX ..)       tg_ownn owned slots;
+    tg_l[2 * TG_MAX ..)   tg_spdn setspeed slots;
+    tg_l[3 * TG_MAX ..)   tg_inn owned slots with tg_io_in set,
+  each ascending, so everything fires in the order the whole walk had.
+*/
+float  *tg_l;
+float  tg_nearn, tg_ownn, tg_spdn, tg_inn;
+vector tg_nearmn, tg_nearmx;
+float  tg_rnany;                // a slot has had tg_rnrow (1) or tg_rnwarp (2) set on this map
 float  tg_baseseq;              // the pre-move hook's command (cl_warpop.qc) and its origin
 vector tg_baseorg;              //   before any warp: the state a chain restarts from
 void() Body_TrigSeed;       // cl_body: retain snapshots across mirror reloads
@@ -1443,6 +1458,7 @@ void(float i, float ev, float seq) TG_IOFireEv =
 						strunzone(tg_ent[i].tg_rnpre);
 					tg_ent[i].tg_rnpre = pre;
 					tg_ent[i].tg_rnrow = o + 1;
+					tg_rnany = tg_rnany | 1;
 					tg_ent[i].tg_rnseq = seq;
 					tg_ent[i].tg_rntn = crc16(FALSE, tg_myname);
 				}
@@ -1466,6 +1482,22 @@ void(float i, float ev, float seq) TG_IOFireEv =
 	}
 };
 
+// Patch 2730: slot i, owned and just entered, into the list of those in (ascending).
+void(float i) TG_InAdd =
+{
+	local float j, k;
+
+	for (j = 3 * TG_MAX + tg_inn; j > 3 * TG_MAX; j = j - 1)
+	{
+		k = tg_l[j - 1];
+		if (k < i)
+			break;
+		tg_l[j] = k;
+	}
+	tg_l[j] = i;
+	tg_inn = tg_inn + 1;
+};
+
 // SV_TriggerIOTouch's entry half.  Called where the server calls it: after
 // the touch function's own gates, before the movement effect.
 float(float i, float seq) TG_IOEdge =
@@ -1477,6 +1509,8 @@ float(float i, float seq) TG_IOEdge =
 	if (tg_io_in[i])
 		return FALSE;
 	tg_io_in[i]   = 1;
+	if (tg_io_own[i])
+		TG_InAdd(i);
 	tg_io_endf[i] = 0;
 	tg_ent[i].tg_rnwarp = FALSE;    // P2299: a stay of its own
 	TG_IOFireEv(i, EV_START, seq);
@@ -1485,11 +1519,16 @@ float(float i, float seq) TG_IOEdge =
 
 void(float seq) TG_IOEndSweep =
 {
-	local float i;
-	for (i = 0; i < tg_n; i = i + 1)
+	local float i, j, k, n;
+
+	n = tg_inn;
+	tg_inn = 0;
+	for (j = 0; j < n; j = j + 1)
 	{
-		if (!tg_io_own[i] || !tg_io_in[i] || tg_io_endf[i])
-			continue;
+		i = tg_l[3 * TG_MAX + j];
+		k = 3 * TG_MAX + tg_inn;        // kept, unless it ends below
+		tg_l[k] = i;
+		tg_inn = tg_inn + 1;
 		if (tg_io_seen[i] == seq)
 		if (!tg_endexact || tg_ent[i].tg_seenoff == predmove_offset)
 			continue;	// Patch 1025: the server reads touches per tick part (P893)
@@ -1499,6 +1538,7 @@ void(float seq) TG_IOEndSweep =
 			// A disabled trigger ends here like any other.
 			tg_io_endf[i] = 1;
 			tg_io_in[i]   = 0;
+			tg_inn = tg_inn - 1;
 			continue;
 		}
 		// ABSOLUTE command time, not chain-local: the chain restarts every
@@ -1514,15 +1554,11 @@ void(float seq) TG_IOEndSweep =
 			continue;
 		tg_io_endf[i] = 1;
 		tg_io_in[i]   = 0;
+		tg_inn = tg_inn - 1;
 		if (tg_cv_debug >= 2)
 			print(sprintf("trig: seq %g #%g end edge\n", seq, i));
 		TG_IOFireEv(i, EV_END, seq);
 	}
-};
-
-float(float i, float s) TG_RingAt =
-{
-	return (i * TG_RING + (s - TG_RING * floor(s / TG_RING))) * 2;
 };
 
 // Patch 1025: TRUE when the last replay of command s (or the latest recorded command before it,
@@ -1540,26 +1576,11 @@ float(float s, vector org) TG_RingTrusted =
 			o_x = tg_orgring[k];
 			o_y = tg_orgring[k + 1];
 			o_z = tg_orgring[k + 2];
+			tg_ringrow = k / 4;
 			return vlen(o - org) < 1;
 		}
 	}
 	return FALSE;
-};
-
-// Patch 1025: slot i's tg_io_in after command s as the last replay of s left it, -1 if unknown.
-// A missing command ran no hook (held, or with exact ends or cl_triggers off), so the latest
-// recorded one at or before s, within TG_RING - 1, stands for it.
-float(float i, float s) TG_InAfter =
-{
-	local float d, k;
-
-	for (d = 0; d < TG_RING; d = d + 1)
-	{
-		k = TG_RingAt(i, s - d);
-		if (tg_inring[k + 1] == s - d)
-			return tg_inring[k];
-	}
-	return -1;
 };
 
 void(float s0) TG_IOCommit =
@@ -1923,6 +1944,59 @@ vector(vector a, vector b) TG_VMin =
 vector(vector a, vector b) TG_VMax =
 {
 	return [max(a_x, b_x), max(a_y, b_y), max(a_z, b_z)];
+};
+
+// Patch 2730: the slots near this sweep. The margin holds a round trip's travel, so the next commands and frames
+// stay inside it; the comparisons are TG_PredictMove's own, against the wider box.
+void(vector smin, vector smax) TG_NearBuild =
+{
+	local float i, m;
+	local vector b0, b1;
+
+	m = 512 + vlen(predmove_vel) * 0.25;
+	tg_nearmn = smin - [m, m, m];
+	tg_nearmx = smax + [m, m, m];
+	tg_nearn = 0;
+	for (i = 0; i < tg_n; i = i + 1)
+	{
+		if (!tg_kind[i])
+			continue;                       // demoted to server-only at load
+		b0 = tg_bmin[i];
+		b1 = tg_bmax[i];
+		if (tg_nearmn_x > b1_x || tg_nearmn_y > b1_y || tg_nearmn_z > b1_z)
+			continue;
+		if (tg_nearmx_x < b0_x || tg_nearmx_y < b0_y || tg_nearmx_z < b0_z)
+			continue;
+		tg_l[tg_nearn] = i;
+		tg_nearn = tg_nearn + 1;
+	}
+};
+
+// Patch 2730: the lists that hold for the map, at the end of its load.
+void() TG_Lists =
+{
+	local float i;
+
+	if (!tg_l)
+		tg_l = memalloc(sizeof(float) * TG_MAX * 4);
+	tg_ownn = tg_spdn = tg_inn = tg_nearn = 0;
+	tg_nearmn = '1 1 1';            // holds no sweep: the first command builds it
+	tg_nearmx = '-1 -1 -1';
+	for (i = 0; i < tg_n; i = i + 1)
+	{
+		if (!tg_kind[i])
+			continue;
+		if (tg_io_own[i])
+		{
+			tg_l[TG_MAX + tg_ownn] = i;
+			tg_ownn = tg_ownn + 1;
+		}
+		if (tg_kind[i] == TG_SPEED)
+		{
+			tg_l[2 * TG_MAX + tg_spdn] = i;
+			tg_spdn = tg_spdn + 1;
+		}
+	}
 };
 
 /*
@@ -2303,7 +2377,7 @@ string(string s) TG_RouteStatName =
 */
 void(float seq) TG_ChainStart =
 {
-	local float i, probe, r, trust, held;
+	local float i, j, k, probe, trust, held;
 	local vector base;
 	local string name;
 
@@ -2357,6 +2431,7 @@ void(float seq) TG_ChainStart =
 	}
 
 	// P1563: a rename the server has run (before seq) stands until *tn changes; later ones re-fire.
+	if (tg_rnany & 1)
 	for (i = 0; i < tg_n; i = i + 1)    // P1563: latches the last chain passed without re-firing
 		if (tg_kind[i] && tg_ent[i].tg_rnrow)
 		if (tg_ent[i].tg_rnseq >= tg_chain0 && tg_ent[i].tg_rnseq <= tg_chain0 + tg_chainspan)
@@ -2382,11 +2457,10 @@ void(float seq) TG_ChainStart =
 	if (tg_endexact && tg_inring && tg_orgring)
 		trust = TG_RingTrusted(seq - 1, base);
 
-	for (i = 0; i < tg_n; i = i + 1)
+	if (tg_rnany & 2)
+	for (j = 0; j < tg_ownn; j = j + 1)
 	{
-		if (!tg_kind[i])
-			continue;
-		if (tg_io_own[i])
+		i = tg_l[TG_MAX + j];
 		if (tg_ent[i].tg_rnwarp && tg_ent[i].tg_rnwarp < seq)
 		{
 			// P2299: the op is acked with the body in it: the lobby's stay there began after the op, its END stands.
@@ -2395,49 +2469,62 @@ void(float seq) TG_ChainStart =
 			if (trace_startsolid || trace_allsolid || trace_fraction < 1)
 				tg_ent[i].tg_rnwarp = 0;
 		}
-		if (tg_io_own[i])
+	}
+
+	// CONTINUATION, PENDING END, OR FRESH ENTRY -- decided by
+	// persistent stamps, because the chain restarts from the ack
+	// EVERY rendered frame.  "Seed fresh" re-fires START a hundred
+	// times a second; "seed from the probe" alone swallows the
+	// START of a warp-in (a teleport chain landing inside an
+	// enabler), which the server's empty touch-bits DO fire --
+	// both measured by p338c.  tg_io_lastin survives the restart:
+	// an overlap at or adjacent to the ack is the same continuous
+	// stay, whose START is committed; a gap is a materialisation
+	// and the edge is new.  A pending END (out at the ack, grace
+	// not yet elapsed -- on localhost the ack lands INSIDE the
+	// 0.05 s) survives too: in stays 1 and the persistent absolute
+	// stamp lets the sweep finish the grace.  A gated-off slot
+	// seeds fresh: the server's bits are empty for it as well, its
+	// touch returning at the gate.  Under exact ends a trusted ring says.
+	if (trust)
+	{
+		// Patch 1025: what the last replay of the ack left, as the server's touch bits
+		// do; a probe cannot see a teleport's or a warp's exit, nor a Disable since.
+		// Patch 2730: only the slots that are in, or were: nothing reads the others' stamps.
+		for (j = 0; j < tg_inn; j = j + 1)
+			tg_io_in[tg_l[3 * TG_MAX + j]] = 0;
+		k = tg_ringrow * (TG_MAX + 1);
+		tg_inn = tg_inring[k];
+		for (j = 0; j < tg_inn; j = j + 1)
 		{
-			// CONTINUATION, PENDING END, OR FRESH ENTRY -- decided by
-			// persistent stamps, because the chain restarts from the ack
-			// EVERY rendered frame.  "Seed fresh" re-fires START a hundred
-			// times a second; "seed from the probe" alone swallows the
-			// START of a warp-in (a teleport chain landing inside an
-			// enabler), which the server's empty touch-bits DO fire --
-			// both measured by p338c.  tg_io_lastin survives the restart:
-			// an overlap at or adjacent to the ack is the same continuous
-			// stay, whose START is committed; a gap is a materialisation
-			// and the edge is new.  A pending END (out at the ack, grace
-			// not yet elapsed -- on localhost the ack lands INSIDE the
-			// 0.05 s) survives too: in stays 1 and the persistent absolute
-			// stamp lets the sweep finish the grace.  A gated-off slot
-			// seeds fresh: the server's bits are empty for it as well, its
-			// touch returning at the gate.  Under exact ends a trusted ring says.
+			i = tg_inring[k + 1 + j];
+			tg_l[3 * TG_MAX + j] = i;
+			tg_io_in[i]    = 1;
+			tg_io_endf[i]  = 0;
+			tg_io_seen[i]  = seq - 1;
+			tg_io_stamp[i] = tg_io_tbase;
+		}
+		if (tg_cv_debug >= 2)
+			print(sprintf("trig: seed seq %g from the ring, %g in\n", seq, tg_inn));
+	}
+	else
+	{
+		tg_inn = 0;
+		for (j = 0; j < tg_ownn; j = j + 1)
+		{
+			i = tg_l[TG_MAX + j];
 			tg_io_endf[i] = 0;
 			tg_io_seen[i] = seq - 1;
-			r = -1;
-			if (trust)
-				r = TG_InAfter(i, seq - 1);
-			probe = 0;
-			if (r < 0)
-			{
-				other = tg_ent[i];
-				tracebox(predmove_org0, predmove_mins, predmove_maxs,
-				         predmove_org0,
-				         MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
-				probe = (trace_startsolid || trace_allsolid || trace_fraction < 1);
-			}
+			other = tg_ent[i];
+			tracebox(predmove_org0, predmove_mins, predmove_maxs,
+			         predmove_org0,
+			         MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
+			probe = (trace_startsolid || trace_allsolid || trace_fraction < 1);
 			if (tg_cv_debug >= 2)
-				print(sprintf("trig: seed #%g seq %g ring %g probe %g eff %g lastin %g in %g\n",
-			              i, seq, r, probe, TG_IOEff(i, seq), tg_io_lastin[i],
-			              tg_io_in[i]));
-			if (r >= 0)
-			{
-				// Patch 1025: what the last replay of the ack left, as the server's touch bits
-				// do; a probe cannot see a teleport's or a warp's exit, nor a Disable since.
-				tg_io_in[i]    = r;
-				tg_io_stamp[i] = r ? tg_io_tbase : 0;
-			}
-			else if (tg_io_in[i] && !probe && TG_IOEff(i, seq) && !tg_endexact)
+				print(sprintf("trig: seed #%g seq %g probe %g eff %g lastin %g in %g\n",
+				              i, seq, probe, TG_IOEff(i, seq), tg_io_lastin[i],
+				              tg_io_in[i]));
+			if (tg_io_in[i] && !probe && TG_IOEff(i, seq) && !tg_endexact)
 			{
 				// pending END: keep in + stamp.  Patch 1025: an exact end at the ack has
 				// fired already (its carrier is in the engine's ring for that sequence).
@@ -2453,9 +2540,17 @@ void(float seq) TG_ChainStart =
 				tg_io_in[i]    = 0;
 				tg_io_stamp[i] = 0;
 			}
+			if (tg_io_in[i])
+			{
+				k = 3 * TG_MAX + tg_inn;
+				tg_l[k] = i;
+				tg_inn = tg_inn + 1;
+			}
 		}
-		if (tg_kind[i] != TG_SPEED)
-			continue;
+	}
+	for (j = 0; j < tg_spdn; j = j + 1)
+	{
+		i = tg_l[2 * TG_MAX + j];
 		other = tg_ent[i];
 		tracebox(predmove_org0, predmove_mins, predmove_maxs, predmove_org0,
 		         MOVE_TRIGGERS | MOVE_OTHERONLY, TG_Probe());
@@ -2562,7 +2657,7 @@ void(float seat, float seq, float msec) CSQC_PredictPlayerMove =
 
 void(float seat, float seq, float msec) TG_PredictMove =
 {
-	local float i, hit, k, hadroute, nodest, stay, kept;
+	local float i, j, n, hit, k, hadroute, nodest, stay, kept;
 	local vector smin, smax, org1, b0, b1;
 
 	if (!cvar("cl_triggers")) return;
@@ -2601,9 +2696,9 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		// A stay the warp takes the body out of ended at the op on the lobby (SV_TouchRelocate): its END rename
 		// is wiped. One the body is in after this command's move (the lobby's first touch there) goes on here,
 		// and its later END stands. A blind op has not moved the body here: every stay is the warp's.
-		for (i = 0; i < tg_n; i = i + 1)
-			if (tg_kind[i] && tg_io_own[i] && tg_io_in[i])
-			{
+		for (j = 0; j < tg_inn; j = j + 1)
+		{
+				i = tg_l[3 * TG_MAX + j];
 				k = TRUE;
 				if (!tg_route_wblind)
 				{
@@ -2613,8 +2708,11 @@ void(float seat, float seq, float msec) TG_PredictMove =
 					k = !(trace_startsolid || trace_allsolid || trace_fraction < 1);
 				}
 				if (k)
+				{
 					tg_ent[i].tg_rnwarp = seq;
-			}
+					tg_rnany = tg_rnany | 2;
+				}
+		}
 	}
 	if (tg_pm_nameon)
 	{	// P2714: SV_PcTick, before this command's move; after TG_ChainStart, which seeds the name on a chain's first
@@ -2681,11 +2779,14 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	org1 = predmove_org;
 	smin = TG_VMin(predmove_org0, org1) + predmove_mins;
 	smax = TG_VMax(predmove_org0, org1) + predmove_maxs;
+	if (smin_x < tg_nearmn_x || smin_y < tg_nearmn_y || smin_z < tg_nearmn_z ||
+	    smax_x > tg_nearmx_x || smax_y > tg_nearmx_y || smax_z > tg_nearmx_z)
+		TG_NearBuild(smin, smax);
 
-	for (i = 0; i < tg_n; i = i + 1)
+	n = tg_nearn;
+	for (j = 0; j < n; j = j + 1)
 	{
-		if (!tg_kind[i])
-			continue;                       // demoted to server-only at load
+		i = tg_l[j];
 		b0 = tg_bmin[i];
 		b1 = tg_bmax[i];
 		if (smin_x > b1_x || smin_y > b1_y || smin_z > b1_z)
@@ -2801,9 +2902,12 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	// not after it, rising; before the end sweep, so a trigger the jump just left still counts.
 	if (tg_bvel_ok && tg_endexact && predmove_wasground)
 	if (!predmove_onground && predmove_vel_z > 0)
-		for (i = 0; i < tg_n; i = i + 1)
-			if (tg_kind[i] && tg_io_own[i] && tg_io_in[i] && TG_IOEff(i, seq))
+		for (j = 0; j < tg_inn; j = j + 1)
+		{
+			i = tg_l[3 * TG_MAX + j];
+			if (TG_IOEff(i, seq))
 				TG_IOFireEv(i, EV_JUMP, seq);
+		}
 
 	TG_IOEndSweep(seq);
 	if (tg_vs_on)                   // P1205: where the server applies it (SV_VsVelPost)
@@ -2816,18 +2920,16 @@ void(float seat, float seq, float msec) TG_PredictMove =
 	}
 	if (tg_endexact && tg_inring && tg_orgring)
 	{
-		k = (seq - TG_RING * floor(seq / TG_RING)) * 4;
+		i = seq - TG_RING * floor(seq / TG_RING);
+		k = i * 4;
 		tg_orgring[k]     = predmove_org_x;
 		tg_orgring[k + 1] = predmove_org_y;
 		tg_orgring[k + 2] = predmove_org_z;
 		tg_orgring[k + 3] = seq;
-		for (i = 0; i < tg_n; i = i + 1)
-			if (tg_io_own[i])
-			{
-				k = TG_RingAt(i, seq);
-				tg_inring[k]     = tg_io_in[i];
-				tg_inring[k + 1] = seq;
-			}
+		k = i * (TG_MAX + 1);
+		tg_inring[k] = tg_inn;
+		for (j = 0; j < tg_inn; j = j + 1)
+			tg_inring[k + 1 + j] = tg_l[3 * TG_MAX + j];
 	}
 };
 
@@ -2862,6 +2964,7 @@ void() Trig_LoadForMap =
 	for (i = 0; i < tg_n; i = i + 1)
 		remove(tg_ent[i]);
 	tg_n = 0;
+	tg_ownn = tg_spdn = tg_inn = tg_nearn = tg_rnany = 0;
 	Conveyor_Clear();
 	tt_n = 0;
 	tg_lastseq = tg_lastoffset = -1;
@@ -3393,19 +3496,18 @@ void() Trig_LoadForMap =
 	}
 
 	TG_IOResolve();
+	TG_Lists();                     // kinds, boxes and ownership are final here
 	Body_TrigSeed();
 	PE_MapReset();
 	if (!tg_inring)
 	{
-		tg_inring  = memalloc(sizeof(float) * TG_MAX * TG_RING * 2);
+		tg_inring  = memalloc(sizeof(float) * (TG_MAX + 1) * TG_RING);
 		tg_orgring = memalloc(sizeof(float) * TG_RING * 4);
 	}
 	if (tg_inring)
 	if (tg_orgring)
 	{
 		// Patch 1025: no command recorded on this map yet (-0.5 matches no sequence)
-		for (i = 0; i < tg_n * TG_RING; i = i + 1)
-			tg_inring[i * 2 + 1] = -0.5;
 		for (i = 0; i < TG_RING; i = i + 1)
 			tg_orgring[i * 4 + 3] = -0.5;
 	}
