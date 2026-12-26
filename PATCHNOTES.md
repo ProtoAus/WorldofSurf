@@ -21,6 +21,9 @@
 
 ## next
 
+### P2790 A new map in Battle Surf and Bomb Surf
+- surf_courtyard joins the two greatriver maps in Battle Surf and Bomb Surf, an hour each. Type !nominate courtyard to ask for it.
+
 ### P2747 No more stutter when you push against a wall
 - Jumping or pushing into some walls and props dropped the game to 15 to 25 fps for a moment. In such a spot at the start of bhop_canals it now runs at about 300 fps instead of 60.
 - Movement is exactly the same: 38 recorded runs replay to the same result.

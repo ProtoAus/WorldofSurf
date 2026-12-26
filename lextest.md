@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P2790 — surf_courtyard in Battle Surf and Bomb Surf (live on lobbies 11 and 12)
+
+- On Battle Surf #1 and Bomb Surf #1: do the two sides start in fair places, and do the push ramps feel right online?
+- Battle Surf: the map's only weapon is an AWP, so it has one stick to pick up and no loose baseballs (players still start with two). Is that what you want? Any other weapon_ entity in the map gives a loose ball there.
+
 ## P2716 — Trick Surf acceleration (measured in the server's mover, not played)
 
 - Any Trick Surf map: does a ground strafe reach about 405, and does the air feel like trick.surf's? With turn keys, `cl_yawspeed2 294` and +left2 / +right2.

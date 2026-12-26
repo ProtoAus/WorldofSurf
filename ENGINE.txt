@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# P2790: surf_courtyard (Lex's map) on the Battle and Bomb Surf lobbies: a third map in lobby11.cfg, lobby12.cfg and lobby.cfg's lobby_battle_maps (lobby cfgs only; no engine pin, protocol or qcbuild change). Patch high-water; P2748 to P2789 are claimed by others.
 # P2747: a player against triangles makes a plane only when it is needed (engine, client and server; the same movement bit for bit; no protocol or qcbuild change).
 # P2746: ramp wear is fetched once and read a few lines a frame; drawgetimagesize_async in CSQC (client QC and engine; an older engine reads the picture in one frame; no protocol or qcbuild change).
 # P2745: the server script's first string collection at map start (engine, server; no protocol or qcbuild change).
@@ -1333,7 +1334,7 @@ commit   c084d4c65df3ea0175128896800342e9a278123d
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-2747
-patch    2747
+patch    2790
 # P2613 after P2614: parallel OpenGL preparation and faster map sign-on (client engine). Keep patch high-water and qcbuild.
 # P2610: warm additive emissive Vulkan materials at load (client engine only). No qcbuild change.
 # P2605: moving model light blocker hints (HL2 client plugin, no qcbuild change).
