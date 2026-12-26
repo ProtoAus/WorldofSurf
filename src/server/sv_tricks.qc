@@ -103,14 +103,14 @@ float(float fh) Trick_Read =
 	tr_models = hash_createtab(1024, EV_FLOAT);
 	tr_ids = hash_createtab(8192, EV_FLOAT); tr_names = hash_createtab(8192, EV_FLOAT);
 	tr_brush = (entity *)memalloc((int)(gates + 1) * sizeof(entity));
-	tr_global = (float *)memalloc((int)(gates + 1) * sizeof(float));
-	tr_hits = (float *)memalloc((int)((FS_MAXPLAYERS + 1) * TR_CONTACTS) * sizeof(float));
-	tr_previous = (float *)memalloc((int)((FS_MAXPLAYERS + 1) * (gates + 1)) * sizeof(float));
-	tr_id = (float *)memalloc((int)(cnt + 2) * sizeof(float));
-	tr_tier = (float *)memalloc((int)(cnt + 2) * sizeof(float));
-	tr_cap = (float *)memalloc((int)(cnt + 2) * sizeof(float));
-	tr_results = (float *)memalloc((int)(cnt + 1) * sizeof(float));
-	tr_marks = (float *)memalloc((int)((FS_MAXPLAYERS + 1) * TRM_N * TRM_STRIDE) * sizeof(float));
+	tr_global = (float *)SV_NumAlloc((int)(gates + 1) * sizeof(float));
+	tr_hits = (float *)SV_NumAlloc((int)((FS_MAXPLAYERS + 1) * TR_CONTACTS) * sizeof(float));
+	tr_previous = (float *)SV_NumAlloc((int)((FS_MAXPLAYERS + 1) * (gates + 1)) * sizeof(float));
+	tr_id = (float *)SV_NumAlloc((int)(cnt + 2) * sizeof(float));
+	tr_tier = (float *)SV_NumAlloc((int)(cnt + 2) * sizeof(float));
+	tr_cap = (float *)SV_NumAlloc((int)(cnt + 2) * sizeof(float));
+	tr_results = (float *)SV_NumAlloc((int)(cnt + 1) * sizeof(float));
+	tr_marks = (float *)SV_NumAlloc((int)((FS_MAXPLAYERS + 1) * TRM_N * TRM_STRIDE) * sizeof(float));
 	if (!tr_brush || !tr_global || !tr_hits || !tr_id || !tr_tier || !tr_cap || !tr_results || !tr_previous || !tr_marks) return FALSE;
 	memfill8((__variant *)tr_marks, 0i, (int)((FS_MAXPLAYERS + 1) * TRM_N * TRM_STRIDE) * sizeof(float));
 	for (i = 1; i <= gates; ++i)

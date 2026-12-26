@@ -17,6 +17,7 @@ shared/sh_zones.qc
 shared/sh_portal.qc
 shared/sh_rocket.qc         // the rocket launcher's Quake numbers, shared with cl_rocket.qc's prediction
 
+server/sv_nummem.qc         // P2774: memory for numbers, before its users
 server/sv_plchain.qc        // P1406: StartFrame's player chain, before every walker
 server/sv_bank.qc
 server/sv_tpldefs.qc        // P1425: before sv_entities.qc (CheckSpawn, ED_ParseUnknownEpair)

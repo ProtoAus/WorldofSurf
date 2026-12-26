@@ -136,19 +136,19 @@ void() SV_SaveLocAlloc =
 		rec_sl_nb[i] = 0;
 		rec_sl_scanlob[i] = 0;
 	}
-	rec_sl_org  = memalloc(sizeof(vector) * FS_SLROWS);
-	rec_sl_vel  = memalloc(sizeof(vector) * FS_SLROWS);
-	rec_sl_pit  = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_yaw  = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_duck = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_id   = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_seq  = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_tick = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_seg  = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_cps  = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_placed = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_spine = memalloc(sizeof(float) * FS_SLROWS);
-	rec_sl_fin = memalloc(sizeof(float) * FS_SLROWS);
+	rec_sl_org  = SV_NumAlloc(sizeof(vector) * FS_SLROWS);
+	rec_sl_vel  = SV_NumAlloc(sizeof(vector) * FS_SLROWS);
+	rec_sl_pit  = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_yaw  = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_duck = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_id   = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_seq  = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_tick = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_seg  = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_cps  = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_placed = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_spine = SV_NumAlloc(sizeof(float) * FS_SLROWS);
+	rec_sl_fin = SV_NumAlloc(sizeof(float) * FS_SLROWS);
 };
 
 // Build 25.  A delete-all drives SV_SaveLocDelete once per row and must not
@@ -4588,7 +4588,7 @@ void(entity e) SV_RewindSample =
 	if (s < 1 || s > FS_MAXPLAYERS)
 		return;
 	if (!rw_slot[s])
-		rw_slot[s] = memalloc(sizeof(float) * (RW_PLAYBASE + 1) * RW_STRIDE);
+		rw_slot[s] = SV_NumAlloc(sizeof(float) * (RW_PLAYBASE + 1) * RW_STRIDE);
 	if (!rw_slot[s])                // PF_memalloc returns 0 under developer
 		return;
 	m = rw_slot[s];

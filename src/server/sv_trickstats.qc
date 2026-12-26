@@ -158,7 +158,7 @@ float(entity p) TrStats_Cache =
 		}
 	}
 	if (!s) return 0;
-	trst_data[s] = (float *)memalloc(TRST_BYTES);
+	trst_data[s] = (float *)SV_NumAlloc(TRST_BYTES);
 	if (!trst_data[s]) return 0;
 	trst_index[s] = hash_createtab(2048, EV_FLOAT);
 	trst_refs[s] = 1;

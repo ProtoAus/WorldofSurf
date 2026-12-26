@@ -145,7 +145,7 @@ void(entity p) SV_PeRow =
 	if (slot >= 0 && slot < FS_MAXPLAYERS)
 	{
 		if (!pe_raw[slot])
-			pe_raw[slot] = memalloc(sizeof(float) * PE_SV_ROWS * PE_RAWW);
+			pe_raw[slot] = SV_NumAlloc(sizeof(float) * PE_SV_ROWS * PE_RAWW);
 		p.pe_rr = TRUE;
 		r = pe_raw[slot];
 		k = (p.pe_rn - floor(p.pe_rn / PE_SV_ROWS) * PE_SV_ROWS) * PE_RAWW;

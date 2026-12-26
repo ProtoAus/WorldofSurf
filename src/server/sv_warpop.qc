@@ -529,10 +529,8 @@ string(vector o, vector a, vector v) SV_WopCurRow =
 	              sprintf("%.9g %.9g %.9g ", v_x, v_y, v_z));
 };
 
-float(vector o, vector a, vector v) SV_WopCurSig =
-{
-	return o_x * 1.1 + o_y * 1.3 + o_z * 1.7 + a_x * 0.7 + a_y * 0.9 + a_z * 3.1 + v_x * 0.11 + v_y * 0.13 + v_z * 0.17;
-};
+// P2779: products, not calls: ten of these every command.
+#define SV_WOPCURSIG(o, a, v) ((o) * '1.1 1.3 1.7' + (a) * '0.7 0.9 3.1' + (v) * '0.11 0.13 0.17')
 
 // P1754: list position pos's clock for STAT_FS_WOPCLK (its grammar in sh_defs.qc): a running clock is what
 // SV_SaveApplyStateRows resumes; a demoted or untimed row has none. base/cnt: SV_WarpOpCur's, read once.
@@ -605,12 +603,12 @@ void(entity e) SV_WarpOpCur =
 		}
 	}
 	sig = e.wop_ack + e.rec_sl_index * 4099.5 + e.rec_sl_count * 77.25 + e.rec_sl_ack * 0.37
-	      + SV_WopCurSig(e.rec_sl_curorg, e.rec_sl_curang, e.rec_sl_curvel)
-	      + 2 * SV_WopCurSig(e.wop_norg, e.wop_nang, e.wop_nvel) + 3 * SV_WopCurSig(e.wop_porg, e.wop_pang, e.wop_pvel)
-	      + 5 * SV_WopCurSig(e.wop_forg, e.wop_fang, e.wop_fvel) + 7 * SV_WopCurSig(e.wop_lorg, e.wop_lang, e.wop_lvel);
-	sig = sig + held * 31.7 + 23 * SV_WopCurSig('0 0 0', '0 0 0', holdvel);
+	      + SV_WOPCURSIG(e.rec_sl_curorg, e.rec_sl_curang, e.rec_sl_curvel)
+	      + 2 * SV_WOPCURSIG(e.wop_norg, e.wop_nang, e.wop_nvel) + 3 * SV_WOPCURSIG(e.wop_porg, e.wop_pang, e.wop_pvel)
+	      + 5 * SV_WOPCURSIG(e.wop_forg, e.wop_fang, e.wop_fvel) + 7 * SV_WOPCURSIG(e.wop_lorg, e.wop_lang, e.wop_lvel);
+	sig = sig + held * 31.7 + 23 * SV_WOPCURSIG('0 0 0', '0 0 0', holdvel);
 	for (k = 0; k < 4; k = k + 1)
-		sig = sig + (11 + 2 * k) * SV_WopCurSig(wop_xorg[k], wop_xang[k], wop_xvel[k]);
+		sig = sig + (11 + 2 * k) * SV_WOPCURSIG(wop_xorg[k], wop_xang[k], wop_xvel[k]);
 	// P1754: the same rows' clocks (a demotion moves one without moving a row).
 	idx = e.rec_sl_index;
 	cnt = e.rec_sl_count;

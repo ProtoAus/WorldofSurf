@@ -18153,16 +18153,51 @@ float(entity e) SV_ZoneFilterMask =
 	return m;
 };
 
+/*
+  P2779: how clear of every zone the last scan's sweep was, so the next commands need no scan.
+
+  zs_lo..zs_hi is the box around the whole sweep (both ends, the hull on).  On some axis it is a gap away
+  from a zone's box, and nothing that sweep holds can touch that zone: each of the three questions is asked
+  of points in it.  zs_room is the smallest such gap over the table, less one unit.  A later sweep that
+  reaches less than that past the old box on every axis is still a unit clear of every zone, so its scan
+  could only answer "none".  The unit is for Zone_ClipZ, whose clipped ends round.
+*/
+vector zs_lo, zs_hi;
+float  zs_room;             // above 0: the last scan touched nothing
+.vector run_zs_lo, run_zs_hi;
+.float  run_zs_room;
+.int    run_zs_gen;         // zone_generation it was measured on
+
 void(vector lastp, vector p, vector mn, vector mx, float track, float fblock) SV_ZoneScanF =
 {
-	local float z, ty, az, ez, azpri, ezpri, cp, cancel, pri;
+	local float z, ty, az, ez, azpri, ezpri, cp, cancel, pri, room, gap;
+	local vector lo, hi, v, w;
 
 	az = ez = cp = -1;
 	azpri = ezpri = 0;
 	cancel = FALSE;
 
+	lo = hi = lastp;
+	if (p_x < lo_x) lo_x = p_x; else hi_x = p_x;
+	if (p_y < lo_y) lo_y = p_y; else hi_y = p_y;
+	if (p_z < lo_z) lo_z = p_z; else hi_z = p_z;
+	lo = lo + mn;
+	hi = hi + mx;
+	room = 65536;
+
 	for (z = 0; z < zone_count; z = z + 1)
 	{
+		v = zone_zmins[z] - hi;
+		w = lo - zone_zmaxs[z];
+		gap = max(v_x, v_y, v_z, w_x, w_y, w_z);
+		if (gap > 1)
+		{
+			if (gap < room)
+				room = gap;
+			continue;
+		}
+		room = 0;
+
 		ty = zone_type[z];
 
 		if (ty == ZONE_BHOP || ty == ZONE_OVERBOUNCE)
@@ -18256,6 +18291,40 @@ void(vector lastp, vector p, vector mn, vector mx, float track, float fblock) SV
 	zs_ez = ez;
 	zs_cp = cp;
 	zs_cancel = cancel;
+	zs_lo = lo;
+	zs_hi = hi;
+	zs_room = room - 1;
+};
+
+// P2779: SV_ZoneScanF for a player's own command, or its answer where no zone can be in reach.
+void(entity e, vector lastp, vector p, vector mn, vector mx, float track, float fblock) SV_ZoneScanE =
+{
+	local vector lo, hi;
+	local float r;
+
+	zs_room = r = e.run_zs_room;
+	if (r > 0)
+	if (e.run_zs_gen == zone_generation)
+	{
+		lo = hi = lastp;
+		if (p_x < lo_x) lo_x = p_x; else hi_x = p_x;
+		if (p_y < lo_y) lo_y = p_y; else hi_y = p_y;
+		if (p_z < lo_z) lo_z = p_z; else hi_z = p_z;
+		lo = e.run_zs_lo - (lo + mn);
+		hi = hi + mx - e.run_zs_hi;
+		if (lo_x < r) if (lo_y < r) if (lo_z < r)
+		if (hi_x < r) if (hi_y < r) if (hi_z < r)
+		{
+			zs_az = zs_ez = zs_cp = -1;
+			zs_cancel = FALSE;
+			return;
+		}
+	}
+	SV_ZoneScanF(lastp, p, mn, mx, track, fblock);
+	e.run_zs_lo = zs_lo;
+	e.run_zs_hi = zs_hi;
+	e.run_zs_room = zs_room;
+	e.run_zs_gen = zone_generation;
 };
 
 void(vector lastp, vector p, vector mn, vector mx, float track) SV_ZoneScan =
@@ -18506,6 +18575,7 @@ void(entity e) SV_TimerFrame =
 	local float sz, sin, shit;      // build 43: OUR stage's own boundary box
 	local float tp, fblock;
 	local vector p, lastp;
+	local float zfar;               // P2779: this sweep touches no zone
 	local vector mn, mx;            // build 47: the hull the ruleset tests with
 
 	e.run_t_restnow = e.run_t_prerest;      // P1643: before the first return; a held body never gets here
@@ -18732,8 +18802,12 @@ void(entity e) SV_TimerFrame =
 
 	bhoptrack = e.run_t_track;      // P1561: the track this scan ranked ENDs for
 	fblock = SV_ZoneFilterMask(e);  // P2364
-	SV_ZoneScanF(lastp, p, mn, mx, e.run_t_track, fblock);	// build 88: the scan, shared with the verifier
-	SV_ZoneFilterNote(e, lastp, p, mn, mx, fblock);
+	SV_ZoneScanE(e, lastp, p, mn, mx, e.run_t_track, fblock);	// build 88: the scan, shared with the verifier
+	zfar = zs_room > 0;
+	if (zfar)
+		e.run_t_fnote = 0;
+	else
+		SV_ZoneFilterNote(e, lastp, p, mn, mx, fblock);
 	occupied = zs_az;
 	az = SV_ZoneOwnArm(e, occupied, p, mn, mx);
 	ez = zs_ez;
@@ -18880,7 +18954,8 @@ void(entity e) SV_TimerFrame =
 	reqcp = 0;
 	if (e.run_t_state == TS_RUNNING)
 	{
-		reqcp = SV_RequiredCollect(SV_RequiredRow(e), e.run_t_track, e.run_t_seg, lastp, p, mn, mx, fblock);
+		if (!zfar)
+			reqcp = SV_RequiredCollect(SV_RequiredRow(e), e.run_t_track, e.run_t_seg, lastp, p, mn, mx, fblock);
 		if (reqcp > e.run_t_cpmax)
 			SV_TimerCheckpoint(e, reqcp, SV_TimerTicks(e));
 	}

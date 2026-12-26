@@ -298,7 +298,7 @@ void(entity p, float ms, float force) TrLine_Sample =
 	if (s < 1 || s > FS_MAXPLAYERS || n < 0) return;
 	if (!n)
 	{
-		if (!trl_capture[s]) trl_capture[s] = (float *)memalloc(TL_BYTES);
+		if (!trl_capture[s]) trl_capture[s] = (float *)SV_NumAlloc(TL_BYTES);
 		if (!trl_capture[s]) { p.trl_n = -1; return; }
 		p.trl_period = 10; p.trl_warp = p.trick_warps;      // P2631: every tick at 100 Hz (was 40 ms)
 	}
@@ -340,7 +340,7 @@ void(entity p, float kind, float quiet) TrLine_Queue =
 	s = num_for_edict(p);
 	if (!p.trick_goal || s < 1 || s > FS_MAXPLAYERS) return;
 	p.trl_send = 0; id = tr_id[p.trick_goal];
-	if (!trl_out[s]) trl_out[s] = (float *)memalloc(TL_BYTES);
+	if (!trl_out[s]) trl_out[s] = (float *)SV_NumAlloc(TL_BYTES);
 	if (!trl_out[s]) return;
 	TrLine_Owner(p);
 	if (kind == TL_REC) { ms = TrLine_Record(id, quiet, trl_out[s]); quiet = FALSE; }   // `quiet` carries the code
