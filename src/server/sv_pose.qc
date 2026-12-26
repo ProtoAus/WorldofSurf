@@ -672,12 +672,12 @@ void() Pose_Frame =
 	}
 
 	n = 0;
-	av = find(world, classname, "lobbyavatar");
+	av = Lobby_AvNext(world);
 	while (av)
 	{
 		if (av.SendEntity)
 			n = n + 1;
-		av = find(av, classname, "lobbyavatar");
+		av = Lobby_AvNext(av);
 	}
 	pb_nav = n;
 

@@ -14259,7 +14259,7 @@ void() SV_TimerFinishFrame =
 	if (!run_finreq_work) return;
 	run_finreq_work = FALSE;
 	e = world;
-	while ((e = find(e, classname, "player")))
+	while ((e = SV_PlNext(e)))		// P2781
 	{
 		if (!e.run_t_finreq) continue;
 		e.run_t_finreq = FALSE;

@@ -1073,14 +1073,34 @@ void(entity p, float ghost) Lobby_AvatarGhost =
 	Pose_Look(p.lobby_av, p);
 };
 
+/*
+  P2781: find(e, classname, "lobbyavatar"), from the lowest edict an avatar has ever had on this map.
+  Three searches a tick began at world and read every entity the map has (xmasjungle: 1,524, 0.5 ms of
+  a 10 ms tick) before the first avatar, which spawns after them all.  A lower edict freed and used
+  again moves the start down, so nothing is missed.
+*/
+float lobby_avlo;	// 0: no avatar yet; a map's progs start at 0
+entity(entity e) Lobby_AvNext =
+{
+	if (!lobby_avlo)
+		return world;
+	if (e == world)
+		e = edict_num(lobby_avlo - 1);
+	return find(e, classname, "lobbyavatar");
+};
+
 void(entity p) Lobby_AvatarSpawn =
 {
 	local entity av;
+	local float n;
 
 	if (p.lobby_av)
 		return;
 
 	av = spawn();
+	n = num_for_edict(av);
+	if (!lobby_avlo || n < lobby_avlo)
+		lobby_avlo = n;
 	av.classname   = "lobbyavatar";
 	av.lobby_owner = p;
 	av.owner       = p;
@@ -1242,10 +1262,10 @@ void() Lobby_Resync =
 	}
 	else
 	{
-		av = find(world, classname, "lobbyavatar");
+		av = Lobby_AvNext(world);
 		while (av)
 		{
-			nx = find(av, classname, "lobbyavatar");
+			nx = Lobby_AvNext(av);
 			if (av.lobby_owner)
 				av.lobby_owner.lobby_av = world;
 			remove(av);
@@ -1573,7 +1593,7 @@ void() Lobby_Frame =
 	if (lobby_stream != lobby_streamwas)
 	{
 		lobby_streamwas = lobby_stream;
-		av = find(world, classname, "lobbyavatar");
+		av = Lobby_AvNext(world);
 		while (av)
 		{
 			if (!lobby_stream)
@@ -1584,7 +1604,7 @@ void() Lobby_Frame =
 				Pose_Look(av, av.lobby_owner);
 				Pose_Seed(av, av.lobby_owner);
 			}
-			av = find(av, classname, "lobbyavatar");
+			av = Lobby_AvNext(av);
 		}
 	}
 
@@ -1789,11 +1809,11 @@ void() Lobby_Frame =
 		}
 	}
 
-	av = find(world, classname, "lobbyavatar");
+	av = Lobby_AvNext(world);
 	while (av)
 	{
 		// Read the successor first: Lobby_AvatarPose can remove `av`.
-		nx = find(av, classname, "lobbyavatar");
+		nx = Lobby_AvNext(av);
 		Lobby_AvatarPose(av);
 		av = nx;
 	}

@@ -169,6 +169,7 @@ void() SV_UpdateMovementServerInfo =
 void() EndFrame =
 {
 	local entity p;
+	local float t;
 
 	if (vbsp_coast_blocked)
 		SV_CoastDoorResolveBlock();
@@ -181,8 +182,11 @@ void() EndFrame =
 	// P2291: flag writes from thinks reach STAT_FS_TIMERFLAGS too (client edicts come first, PF_clienttype).
 	for (p = nextent(world); p; p = nextent(p))
 	{
-		if (clienttype(p) == CLIENTTYPE_NOTACLIENT)
+		t = clienttype(p);
+		if (t == CLIENTTYPE_NOTACLIENT)
 			break;
+		if (t == CLIENTTYPE_DISCONNECTED)       // P2781: nobody to send a stat to
+			continue;
 		SV_FlagsPublish(p);
 		SV_NameStat(p);                 // P2707: a delayed rename ran after the packet's commands
 	}
